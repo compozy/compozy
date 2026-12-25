@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -5,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  LINUX_MIME_REGISTRATION_TIMEOUT_MS,
   linuxDesktopEntry,
   linuxDesktopIconTarget,
   registerLinuxDesktop,
@@ -12,7 +14,7 @@ import {
 
 import { DeepLinkQueue, lastDeepLink, parseDeepLink, productNavigationURL } from "../deep-link";
 
-// Invariant: only absolute, hostless product paths reach the renderer, and a pre-ready burst is last-wins exactly once.
+// Invariant: only absolute, hostless product paths reach the renderer, never an API document, and a pre-ready burst is last-wins exactly once.
 // Owner: desktop deep-link boundary. Canonical suite: deep-link.test.ts.
 describe("deep-link policy", () => {
   it("Should accept product paths and preserve their query", () => {
@@ -28,6 +30,11 @@ describe("deep-link policy", () => {
     "compozyos://open/../etc",
     "compozyos://open/%2e%2e/etc",
     "compozyos://open/..%5c..%5cetc",
+    // The URL parser removes the tab, so the path would become the host "evil.com".
+    "compozyos://open/%09/evil.com/x",
+    "compozyos://open/api/status",
+    "compozyos://open/%61pi/status?format=json",
+    "compozyos://open/%2561pi/status",
     "https://example.com/sessions/abc",
   ])("Should reject hostile target %s to the default view", input => {
     expect(parseDeepLink(input)).toEqual({ kind: "default" });
@@ -68,6 +75,19 @@ describe("Linux URI registration", () => {
     expect(entry).toContain("X-AppImage-Version=1.2.3\n");
     expect(entry).not.toContain("app open");
   });
+  it("Should write the launcher description in the desktop language", () => {
+    const preference = getLocalePreference();
+    const entry = () => linuxDesktopEntry("/tmp/CompozyOS.AppImage", "1.2.3");
+    try {
+      setLocalePreference("en");
+      expect(entry()).toContain("Comment=CompozyOS Electron desktop shell\n");
+      setLocalePreference("pt-BR");
+      expect(entry()).toContain("Comment=Aplicativo do CompozyOS para desktop em Electron\n");
+    } finally {
+      setLocalePreference(preference);
+    }
+  });
+
   it("Should escape executable field codes and reject new entry injection", () => {
     expect(linuxDesktopEntry('/tmp/a%u"$.AppImage', "1.2.3")).toContain(
       String.raw`a%%u\\"\\$.AppImage`
@@ -128,55 +148,63 @@ describe("Linux URI registration", () => {
 // Owner: desktop protocol registration. Canonical suite: deep-link.test.ts.
 describe.skipIf(process.platform === "win32")("stalled Linux MIME registration", () => {
   let directory: string | undefined;
-  let pidFile: string;
+  let childPID: number | undefined;
   let registration: PromiseSettledResult<void>;
   let childStopped = false;
 
-  // Arrange a real stalled process. The production deadline itself is five seconds.
+  // Arrange a real stalled process that ignores SIGTERM. Production defaults to 5,000ms;
+  // capture the child PID from the parent handle so scheduling jitter never races a PID file,
+  // and inject a shorter startup-tolerant deadline so SIGKILL enforcement runs without sleeping 5s.
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "compozy-mime-"));
     const executable = join(directory, "xdg-mime");
-    pidFile = join(directory, "child.pid");
     await writeFile(
       executable,
-      `#!${process.execPath}
-require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-process.on("SIGTERM", () => {});
-setInterval(() => {}, 1000);
+      `#!/bin/sh
+trap '' TERM
+exec sleep 60
 `
     );
     await chmod(executable, 0o755);
     vi.stubEnv("PATH", directory + delimiter + (process.env.PATH ?? ""));
     [registration] = await Promise.allSettled([
-      registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", directory),
+      registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", directory, undefined, undefined, {
+        timeoutMs: 400,
+        onSpawn: pid => {
+          childPID = pid;
+        },
+      }),
     ]);
-  }, 15_000);
+  });
 
   afterAll(async () => {
     vi.unstubAllEnvs();
     if (!directory) return;
     try {
-      if (!childStopped) {
-        const childPID = Number(await readFile(pidFile, "utf8"));
+      if (!childStopped && childPID !== undefined) {
         process.kill(childPID, "SIGKILL");
       }
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ESRCH") throw error;
+      if (code !== "ESRCH") throw error;
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });
 
-  it("Should terminate a stalled MIME registration process", async () => {
+  it("Should terminate a stalled MIME registration process", () => {
+    expect(LINUX_MIME_REGISTRATION_TIMEOUT_MS).toBe(5_000);
     expect(registration).toMatchObject({
       status: "rejected",
       reason: { killed: true, signal: "SIGKILL" },
     });
-    const childPID = Number(await readFile(pidFile, "utf8"));
-    expect(() => process.kill(childPID, 0)).toThrowError(
-      expect.objectContaining({ code: "ESRCH" })
-    );
+    expect(childPID).toBeTypeOf("number");
+    expect(childPID).toBeGreaterThan(0);
+    if (typeof childPID !== "number") {
+      throw new Error("expected stalled MIME registration child PID");
+    }
+    const pid = childPID;
+    expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     childStopped = true;
   });
 });

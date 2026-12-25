@@ -1,0 +1,18 @@
+{
+    "mobile_status_needs_you": "Needs you",
+    "mobile_status_needs_attention": "Needs attention",
+    "mobile_status_needs_your_answer": "Needs your answer",
+    "mobile_status_needs_your_approval": "Needs your approval",
+    "mobile_status_failed": "Failed",
+    "mobile_status_stuck": "Stuck",
+    "mobile_status_having_trouble": "Having trouble",
+    "mobile_status_working": "Working",
+    "mobile_status_waiting_on_sessions": "Waiting on sessions",
+    "mobile_status_monitoring": "Monitoring",
+    "mobile_status_done": "Done",
+    "mobile_status_idle": "Idle",
+    "mobile_status_stopped": "Stopped",
+    "mobile_status_unknown": "Unknown",
+    "mobile_status_new_session": "New session",
+    "mobile_status_all_projects": "All projects"
+}

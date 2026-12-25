@@ -9,6 +9,7 @@ import {
   normalizedRightRegion,
   openedRightRegion,
   patchedReviewPreference,
+  resizedCompanionRightRegion,
   resizedRightRegion,
   tabSelectedRightRegion,
   toggledRightRegion,
@@ -66,6 +67,11 @@ export const sessionRightRegionTransitions = {
     withSession(context, event.sessionId, value =>
       resizedRightRegion(value, event.size, event.panel)
     ),
+  companionResized: (
+    context: SessionRightRegionContext,
+    event: { sessionId: string; size: string }
+  ) =>
+    withSession(context, event.sessionId, value => resizedCompanionRightRegion(value, event.size)),
   reviewPreferenceChanged: (
     context: SessionRightRegionContext,
     event: { sessionId: string; patch: RightRegionReviewPatch }

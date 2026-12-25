@@ -4,6 +4,8 @@
  * extensions and preset-marketplace plugins, the daemon's fixed category order, featured, and the
  * flat search the page runs on the client.
  */
+import type { Locale } from "@compozy/i18n";
+import { localizedEntry } from "./marketplace-locales";
 import {
   extensionEntries,
   marketplaceEntryPath,
@@ -59,12 +61,29 @@ export const marketplaceCards: MarketplaceCard[] = sortCards([
   ...marketplacePlugins.map(pluginCard),
 ]);
 
+// Reuse every third-party plugin card across locales.
+const localizedCards = new Map<Locale, MarketplaceCard[]>([["en", marketplaceCards]]);
+
+export function marketplaceCardsFor(locale: Locale) {
+  const cached = localizedCards.get(locale);
+  if (cached) return cached;
+  const translated = new Map(
+    extensionEntries.map(entry => [entry.entry_id, toCard(localizedEntry(entry, locale))])
+  );
+  const cards = marketplaceCards.map(card =>
+    card.kind === "extension" ? (translated.get(card.id) ?? card) : card
+  );
+  localizedCards.set(locale, cards);
+  return cards;
+}
+
 /** The same entry's neighbours in its category, for the detail page. */
 export function relatedCards(
   card: Pick<MarketplaceCard, "id" | "category">,
-  limit = 6
+  limit = 6,
+  locale: Locale = "en"
 ): MarketplaceCard[] {
-  return inCategory(marketplaceCards, card.category)
+  return inCategory(marketplaceCardsFor(locale), card.category)
     .filter(item => item.id !== card.id)
     .slice(0, limit);
 }

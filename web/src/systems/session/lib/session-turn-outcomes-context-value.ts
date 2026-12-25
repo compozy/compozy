@@ -6,3 +6,6 @@ import type { SessionTurnOutcomes } from "./session-turn-outcomes";
 export const SessionTurnOutcomesContext = createContext<SessionTurnOutcomes | null>(null);
 
 export const SessionActiveTurnContext = createContext<string | undefined>(undefined);
+
+/** Whether the session currently has an active turn with a live status row underneath. */
+export const SessionThreadRunningContext = createContext(false);

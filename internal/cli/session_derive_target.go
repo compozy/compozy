@@ -55,7 +55,7 @@ func resolveSessionDeriveTarget(
 		resolution, resolveErr := resolveCommandWorkspace(ctx, cmd, deps, client, workspaceResolutionRequest{})
 		if resolveErr != nil {
 			return SessionDeriveTarget{}, fmt.Errorf(
-				"cli: resolve session %q workspace: %w",
+				commandLabel(cmd, "cli: resolve session %q workspace: %w"),
 				sessionID,
 				errors.Join(err, resolveErr),
 			)
@@ -63,7 +63,11 @@ func resolveSessionDeriveTarget(
 		target.WorkspaceRef = strings.TrimSpace(resolution.ID)
 		return target, nil
 	default:
-		return SessionDeriveTarget{}, fmt.Errorf("cli: resolve session %q workspace: %w", sessionID, err)
+		return SessionDeriveTarget{}, fmt.Errorf(
+			commandLabel(cmd, "cli: resolve session %q workspace: %w"),
+			sessionID,
+			err,
+		)
 	}
 	if *epochOut != nil {
 		return target, nil

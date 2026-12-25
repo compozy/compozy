@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** S4: the agent's home. Who it is, what it's doing, and what it has done for you. */
 import { ArrowRight, MessageSquarePlus, MessagesSquare, Play } from "@compozy/ui/icons";
 
@@ -6,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle, Button, type AgentAvatarState } fr
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import { agentCanResume } from "../../lib/agent-profile";
 import { agentPausePlain, type AgentTeamPlace } from "../../lib/agent-team";
+import { AgentCasesLink } from "@/systems/cases";
 import { AgentDiagnosticsBanner } from "../agent-diagnostics-banner";
 import {
   AgentActivitySection,
@@ -18,9 +21,11 @@ import { AgentProfileHero } from "./agent-profile-hero";
 import { AgentProfilePanels } from "./agent-profile-panels";
 import { AgentProfileSetup } from "./agent-profile-setup";
 import { AgentFindingsPanel, AgentRecentWork } from "./agent-profile-work";
-import { AgentAddPlace, AgentWorkingNow } from "./agent-where-it-works";
+import { AgentAddAnotherProjectRow, AgentAddPlace, AgentWorkingNow } from "./agent-where-it-works";
 
 function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatarState }) {
+  const locale = useLocale();
+
   const { identity, places } = page;
   if (!identity.alwaysOn) {
     return (
@@ -33,7 +38,7 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
         variant="secondary"
       >
         <MessageSquarePlus aria-hidden="true" />
-        New session
+        {m.agent_new_session({}, { locale })}
       </Button>
     );
   }
@@ -52,7 +57,7 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
   if (needing) {
     return (
       <Button onClick={() => page.placeActions.onOpen(needing)} size="sm" type="button">
-        See what it needs
+        {m.agent_see_what_it_needs({}, { locale })}
         <ArrowRight aria-hidden="true" />
       </Button>
     );
@@ -62,7 +67,7 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
     return (
       <Button onClick={page.onResumeAll} size="sm" type="button" variant="secondary">
         <Play aria-hidden="true" />
-        Resume
+        {m.agent_resume({}, { locale })}
       </Button>
     );
   }
@@ -74,20 +79,24 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
       variant="secondary"
     >
       <MessagesSquare aria-hidden="true" />
-      Open session
+      {m.agent_open_session({}, { locale })}
     </Button>
   );
 }
 
 function Stopped({ places }: { places: readonly AgentTeamPlace[] }) {
+  const locale = useLocale();
+
   const stopped = places.find(place => place.pauseReason && place.pauseReason !== "manual");
   if (!stopped?.pauseReason) return null;
   return (
     <Alert data-testid="agent-profile-stopped" variant="warning">
       <AlertTitle>
-        {agentCanResume(stopped.pauseReason) ? "Heartbeats kept failing" : "It can't resume"}
+        {agentCanResume(stopped.pauseReason)
+          ? m.agent_heartbeats_kept_failing({}, { locale })
+          : m.agent_it_cant_resume({}, { locale })}
       </AlertTitle>
-      <AlertDescription>{agentPausePlain(stopped.instance)}</AlertDescription>
+      <AlertDescription>{agentPausePlain(stopped.instance, locale)}</AlertDescription>
     </Alert>
   );
 }
@@ -111,6 +120,11 @@ function Going({ page }: { page: UseAgentProfile }) {
 
 export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
   const { identity, places, state } = page;
+  const singlePlace = identity.alwaysOn && places.length === 1 ? (places[0] ?? null) : null;
+  const canAddAnother =
+    identity.alwaysOn &&
+    places.length <= 1 &&
+    (places.length === 0 || places.some(place => agentCanResume(place.pauseReason)));
   return (
     <div className="@container flex flex-col gap-6" data-testid="agent-detail-page">
       <AgentProfileHero
@@ -118,6 +132,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
         identity={identity}
         line={page.headline}
         onSave={page.onSaveIdentity}
+        singlePlace={singlePlace}
         state={state}
       />
       {page.diagnostics.length > 0 ? (
@@ -126,7 +141,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
       <Stopped places={places} />
       <div className="grid grid-cols-1 items-start gap-5 @5xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
-          {identity.alwaysOn && places.length > 0 ? (
+          {identity.alwaysOn && places.length > 1 ? (
             <AgentWorkingNow
               actions={page.placeActions}
               add={page.add}
@@ -137,12 +152,23 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
             />
           ) : null}
           <Going page={page} />
+          {identity.alwaysOn ? <AgentCasesLink agentName={identity.name} /> : null}
         </div>
         <aside className="flex min-w-0 flex-col gap-6">
           <AgentFindingsPanel findings={page.findings} onOpen={page.onOpenFinding} />
           <AgentRecentWork items={page.work} onOpen={page.onOpenSession} />
           {page.fresh ? null : <AgentPlanCard provider={identity.provider} />}
           <AgentProfileSetup
+            addPlace={
+              canAddAnother ? (
+                <AgentAddAnotherProjectRow
+                  add={page.add}
+                  name={identity.name}
+                  places={places}
+                  provider={identity.provider}
+                />
+              ) : null
+            }
             onOpenBehavior={() => page.onOpenEditor("what-it-does")}
             onOpenCheckIns={() => page.onOpenEditor("check-ins")}
             model={page.model}

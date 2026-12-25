@@ -17,38 +17,54 @@ const (
 	progressCaptures = "progress-captures"
 )
 
+// panelProgressTab serves only the public read of the old tab.
+//
+// Deprecated: v0.10.0 removes this tab. Overview and each member view have the images.
 func panelProgressTab(
-	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange,
+	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange, locale panelLanguage,
 ) (contracts.PanelTab, error) {
-	var total int64
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ?", id).Scan(&total); err != nil {
-		return contracts.PanelTab{}, err
-	}
-	window := historyWindow(total, requested, progressWindowSize)
-	series, err := panelCaptureSeries(ctx, db, id, window)
-	if err != nil {
-		return contracts.PanelTab{}, err
-	}
-	block := panel.MediaStrip(contracts.PanelBlock{
-		ID: progressCaptures, Window: window, Series: series, Title: "No captures yet.",
-		Text: "Members add captures when they change something you can see.",
-	})
-	return panel.Tab(progressTab, "Progress", block), nil
+	block, err := panelCaptures(ctx, db, id, requested, locale)
+	block.Title, block.Text = locale.text("swarm_captures_empty"), locale.text("swarm_captures_hint")
+	return panel.Tab(progressTab, locale.text("swarm_progress"), block), err
 }
 
+// panelCaptures shows the images of all members. It has no window when no image exists.
+func panelCaptures(
+	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange, locale panelLanguage,
+) (contracts.PanelBlock, error) {
+	var total int64
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ?", id).Scan(&total); err != nil {
+		return contracts.PanelBlock{}, err
+	}
+	window := historyWindow(total, requested, progressWindowSize)
+	series, err := panelCaptureSeries(ctx, db, id, "", window, requested.From == 0)
+	return panel.MediaStrip(contracts.PanelBlock{
+		ID: progressCaptures, Role: roleImages, Title: locale.text("swarm_images"), Window: window, Series: series,
+	}), err
+}
+
+// panelCaptureSeries reads the captures of one author, or of all authors when author is empty.
+// The first image of a series is the state before the change. With opening, the result also has the
+// first image of each series in the window, although that image can be older than the window.
 func panelCaptureSeries(
 	ctx context.Context,
 	db *swarmStore,
-	id string,
+	id, author string,
 	window *contracts.PanelWindow,
+	opening bool,
 ) (series []contracts.PanelMediaSeries, err error) {
 	if window == nil {
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT series, seq, substr(caption, 1, 280), author_name,
-		created_at, thumb_asset_id, asset_id
-		FROM captures WHERE swarm_id = ? ORDER BY julianday(created_at), seq, rowid LIMIT ? OFFSET ?`,
-		id, window.Last-window.First+1, window.First-1)
+	rows, err := db.QueryContext(ctx, `WITH ordered AS (
+			SELECT series, seq, substr(caption, 1, 280) AS caption, author_name, created_at, thumb_asset_id, asset_id,
+				ROW_NUMBER() OVER (ORDER BY julianday(created_at), seq, rowid) AS position,
+				ROW_NUMBER() OVER (PARTITION BY series ORDER BY julianday(created_at), seq, rowid) AS place
+			FROM captures WHERE swarm_id = ?1 AND (?2 = '' OR author_name = ?2))
+		SELECT series, seq, caption, author_name, created_at, thumb_asset_id, asset_id
+		FROM ordered WHERE position BETWEEN ?3 AND ?4
+			OR (?5 AND place = 1 AND series IN (SELECT series FROM ordered WHERE position BETWEEN ?3 AND ?4))
+		ORDER BY position`, id, author, window.First, window.Last, opening)
 	if err != nil {
 		return nil, err
 	}

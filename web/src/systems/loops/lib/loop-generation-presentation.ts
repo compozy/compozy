@@ -1,42 +1,63 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopRosterNode, LoopRun, LoopRunGeneration } from "../types";
 import { isTerminalLoopStatus } from "./loop-formatters";
 import { isFailedRosterState, isUnsettledRosterState } from "./loop-run-state-copy";
 import { deriveCostEstimate } from "./loop-run-usage";
 
-const ORIGIN_LABELS: Record<LoopRunGeneration["origin"], string> = {
-  initial: "First round",
-  stop_when: "Stop condition",
-  reattempt: "Re-attempt",
-  gate_revise: "Gate revision",
-  gate_next_generation: "Gate continuation",
-  dod_retry: "Retry to meet the finish line",
-  ratchet_restore: "Restored best round",
-  requeue: "Retried by you",
-  operator_rerun: "Rerun by you",
-  fork_seed: "Forked run",
-};
+const originLabelsForLocale = (
+  locale = getLocale()
+): Record<LoopRunGeneration["origin"], string> => ({
+  initial: m.loops_first_round({}, { locale }),
+  stop_when: m.loops_stop_condition({}, { locale }),
+  reattempt: m.loops_re_attempt({}, { locale }),
+  gate_revise: m.loops_gate_revision({}, { locale }),
+  gate_next_generation: m.loops_gate_continuation({}, { locale }),
+  dod_retry: m.loops_retry_to_meet_the_finish_line({}, { locale }),
+  ratchet_restore: m.loops_restored_best_round({}, { locale }),
+  requeue: m.loops_retried_by_you({}, { locale }),
+  operator_rerun: m.loops_rerun_by_you({}, { locale }),
+  fork_seed: m.loops_forked_run({}, { locale }),
+});
 
 /** Formats persisted metric values consistently across run summaries and detail. */
-export function formatLoopScore(score: number | null | undefined): string | null {
-  return typeof score === "number" && Number.isFinite(score) ? score.toFixed(2) : null;
+export function formatLoopScore(
+  score: number | null | undefined,
+  locale = getLocale()
+): string | null {
+  return typeof score === "number" && Number.isFinite(score)
+    ? score.toLocaleString(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        useGrouping: false,
+      })
+    : null;
 }
 
 /** The daemon-owned best-generation projection; the client never recomputes it. */
 export function loopRunBestLabel(
-  run: Pick<LoopRun, "best_generation" | "best_score">
+  run: Pick<LoopRun, "best_generation" | "best_score">,
+  locale = getLocale()
 ): string | null {
   if (run.best_generation === null || run.best_generation === undefined) return null;
-  const score = formatLoopScore(run.best_score);
-  return score ? `Round ${run.best_generation} · ${score}` : `Round ${run.best_generation}`;
+  const score = formatLoopScore(run.best_score, locale);
+  return score
+    ? m.loops_round_best_generation_score(
+        { best_generation: run.best_generation, score },
+        { locale }
+      )
+    : m.loops_round_best_generation({ best_generation: run.best_generation }, { locale });
 }
 
 /** Human-readable provenance for one persisted generation. */
 export function loopGenerationOriginLabel(
   origin: LoopRunGeneration["origin"],
-  parentGeneration: number
+  parentGeneration: number,
+  locale = getLocale()
 ): string {
-  if (origin === "ratchet_restore") return `Restored from round ${parentGeneration}`;
-  return ORIGIN_LABELS[origin];
+  if (origin === "ratchet_restore")
+    return m.loops_restored_from_round_parentgeneration({ parentGeneration }, { locale });
+  return originLabelsForLocale(locale)[origin];
 }
 
 /** A Loop allows one metric criterion, so at most one persisted verdict carries a score. */
@@ -54,15 +75,16 @@ type LoopVerdictOutcome = LoopRunGeneration["verdicts"][number]["outcome"];
  * type — a new outcome fails the build here rather than leaking `invalid_output`
  * into the page as a sentence nobody wrote (UT-044).
  */
-const VERDICT_OUTCOME_LABELS = {
-  approved: "accepted",
-  rejected: "rejected",
-  awaiting_approval: "waiting for a decision",
-  blocked: "blocked",
-  error: "the check errored",
-  timeout: "the check timed out",
-  invalid_output: "the output did not match its schema",
-} as const satisfies Record<LoopVerdictOutcome, string>;
+const verdictOutcomeLabelsForLocale = (locale = getLocale()) =>
+  ({
+    approved: m.loops_verdict_accepted({}, { locale }),
+    rejected: m.loops_verdict_rejected({}, { locale }),
+    awaiting_approval: m.loops_waiting_for_a_decision({}, { locale }),
+    blocked: m.loops_verdict_blocked({}, { locale }),
+    error: m.loops_the_check_errored({}, { locale }),
+    timeout: m.loops_the_check_timed_out({}, { locale }),
+    invalid_output: m.loops_the_output_did_not_match_its_schema({}, { locale }),
+  }) as const satisfies Record<LoopVerdictOutcome, string>;
 
 const VERDICT_OUTCOME_TONES = {
   approved: "success",
@@ -106,16 +128,30 @@ export interface LoopGenerationRow {
   endedAt: string | null;
 }
 
-function outcomeOf(generation: LoopRunGeneration): { label: string; tone: LoopGenerationTone } {
+function outcomeOf(
+  generation: LoopRunGeneration,
+  locale = getLocale()
+): { label: string; tone: LoopGenerationTone } {
   const verdicts = generation.verdicts;
-  if (verdicts.length === 0) return { label: "no verdict recorded", tone: "neutral" };
+  if (verdicts.length === 0)
+    return { label: m.loops_no_verdict_recorded({}, { locale }), tone: "neutral" };
   const approved = verdicts.filter(verdict => verdict.outcome === "approved").length;
-  if (approved === verdicts.length) return { label: "accepted", tone: "success" };
+  if (approved === verdicts.length)
+    return { label: m.loops_accepted({}, { locale }), tone: "success" };
   if (approved === 0) {
     const first = verdicts[0].outcome;
-    return { label: VERDICT_OUTCOME_LABELS[first], tone: VERDICT_OUTCOME_TONES[first] };
+    return {
+      label: verdictOutcomeLabelsForLocale(locale)[first],
+      tone: VERDICT_OUTCOME_TONES[first],
+    };
   }
-  return { label: `partly accepted — ${approved} of ${verdicts.length}`, tone: "warning" };
+  return {
+    label: m.loops_partly_accepted_approved_of_count(
+      { approved, count: verdicts.length },
+      { locale }
+    ),
+    tone: "warning",
+  };
 }
 
 /**
@@ -167,12 +203,10 @@ export interface BuildGenerationHistoryInput {
  * because "this round cost that much" is a different fact from "the run has
  * spent this much", and only the roster records the first one.
  */
-export function buildGenerationHistory({
-  generations,
-  nodes,
-  runStatus,
-  bestGeneration,
-}: BuildGenerationHistoryInput): LoopGenerationRow[] {
+export function buildGenerationHistory(
+  { generations, nodes, runStatus, bestGeneration }: BuildGenerationHistoryInput,
+  locale = getLocale()
+): LoopGenerationRow[] {
   // Indexed once: a run with many rounds and a large roster would otherwise
   // rescan every loaded row for every round it draws.
   const byRound = new Map<number, LoopRosterNode[]>();
@@ -185,7 +219,7 @@ export function buildGenerationHistory({
     .sort((left, right) => right.generation - left.generation)
     .map(generation => {
       const roundNodes = byRound.get(generation.generation) ?? [];
-      const outcome = outcomeOf(generation);
+      const outcome = outcomeOf(generation, locale);
       const progressState = progressOf(roundNodes, runStatus);
       const tokens = roundNodes.reduce((total, node) => total + (node.usage?.tokens ?? 0), 0);
       const hasUsage = tokens > 0;
@@ -194,12 +228,16 @@ export function buildGenerationHistory({
         isBest: generation.generation === bestGeneration,
         outcomeLabel: outcome.label,
         tone: outcome.tone,
-        scoreLabel: formatLoopScore(loopGenerationScore(generation)),
-        originLabel: loopGenerationOriginLabel(generation.origin, generation.parent_generation),
+        scoreLabel: formatLoopScore(loopGenerationScore(generation), locale),
+        originLabel: loopGenerationOriginLabel(
+          generation.origin,
+          generation.parent_generation,
+          locale
+        ),
         stepResults: generation.outputs.length,
         progressState,
         tokens: hasUsage ? tokens : null,
-        costLabel: hasUsage ? deriveCostEstimate(tokens) : null,
+        costLabel: hasUsage ? deriveCostEstimate(tokens, locale) : null,
         // A round that never finished has no end time. An interrupted round is
         // the trap: its settled steps do have timestamps, and printing the last
         // of them reads as "the round ended here" when what actually happened is

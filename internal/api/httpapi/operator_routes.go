@@ -1,6 +1,9 @@
 package httpapi
 
-import "github.com/compozy/compozy/internal/remoteproto"
+import (
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/remoteproto"
+)
 
 func registerSignedOutOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	status := api.group("/status", remoteproto.ScopeSessions)
@@ -18,6 +21,7 @@ func registerSignedOutOperatorRoutes(api operatorRouteGroups, handlers *Handlers
 }
 
 func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
+	core.RegisterCaseRoutes(api.group("", remoteproto.ScopeSessions), handlers.BaseHandlers)
 	registerStatusRoutes(api, handlers)
 	registerOnboardingRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerFilesystemRoutes(api.group("", remoteproto.ScopeFilesR), handlers)
@@ -26,6 +30,7 @@ func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerWorkspaceRoutes(api, handlers)
 	registerWorktreeRoutes(api, handlers)
 	registerWindowManagerRoutes(api.group("", remoteproto.ScopeSessions), handlers)
+	registerBrowserRoutes(api, handlers)
 	registerTerminalRoutes(api.group("", remoteproto.ScopeTerminal), handlers)
 	registerCmdPaletteRoutes(api, handlers)
 	registerSessionRoutes(api, handlers)
@@ -45,7 +50,7 @@ func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerExtensionRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerSettingsRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerVaultRoutes(api, handlers)
-	registerProviderRoutes(api.group("", remoteproto.ScopeSessions), handlers)
+	registerProviderRoutes(api, handlers)
 	registerModelCatalogRoutes(api, handlers)
 	registerProviderUsageRoutes(api.group("", remoteproto.ScopeSettings), handlers)
 	registerOpenAIModelRoutes(api.group("", remoteproto.ScopeSessions), handlers)

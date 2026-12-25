@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/monitor"
@@ -28,7 +30,7 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		firedAt = mon.FiredAt.UTC().Format(time.RFC3339Nano)
 	}
 	checkFailedAt := ""
-	if !record.OwnerCheckFailedAt.IsZero() {
+	if record.OwnerCheckFailedAt != nil && !record.OwnerCheckFailedAt.IsZero() {
 		checkFailedAt = record.OwnerCheckFailedAt.UTC().Format(time.RFC3339Nano)
 	}
 	lastFiredAt := ""
@@ -39,13 +41,14 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 	if err != nil {
 		return err
 	}
-	targetScopes, err := json.Marshal(mon.TargetScopes)
+	targetScopes, err := encodeTargetScopes(mon)
 	if err != nil {
 		return fmt.Errorf("store: encode session monitor %s target scopes: %w", mon.ID, err)
 	}
 	params := sqlcgen.UpsertSessionMonitorParams{
 		ID: mon.ID, SessionID: mon.SessionID, WorkspaceID: record.WorkspaceID, ProfileID: record.ProfileID,
 		Kind: string(mon.Kind), Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until,
+		BrowserTabID: mon.BrowserTabID, StatusMin: int64(mon.StatusMin),
 		Pattern: mon.Pattern, TimeoutMs: record.Timeout.Milliseconds(), Status: string(mon.Status),
 		CreatedAt:  mon.CreatedAt.UTC().Format(time.RFC3339Nano),
 		DeadlineAt: mon.DeadlineAt.UTC().Format(time.RFC3339Nano),
@@ -161,12 +164,14 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 			return monitor.Record{}, fmt.Errorf("store: parse session monitor %s fired_at: %w", row.ID, err)
 		}
 	}
-	var checkFailed time.Time
+	var checkFailed *time.Time
 	if row.OwnerCheckFailedAt != "" {
-		if checkFailed, err = time.Parse(time.RFC3339Nano, row.OwnerCheckFailedAt); err != nil {
+		failedAt, err := time.Parse(time.RFC3339Nano, row.OwnerCheckFailedAt)
+		if err != nil {
 			return monitor.Record{}, fmt.Errorf(
 				"store: parse session monitor %s owner_check_failed_at: %w", row.ID, err)
 		}
+		checkFailed = &failedAt
 	}
 	var lastFired time.Time
 	if row.LastFiredAt != "" {
@@ -180,6 +185,7 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 	}
 	mon := monitor.Monitor{
 		ID: row.ID, SessionID: row.SessionID, Kind: monitor.Kind(row.Kind), Description: row.Description,
+		BrowserTabID: row.BrowserTabID, StatusMin: int(row.StatusMin),
 		TerminalID: row.TerminalID, Until: row.Until, Pattern: row.Pattern, Status: monitor.Status(row.Status),
 		CreatedAt: created, DeadlineAt: deadline, FiredAt: fired, Reason: row.Reason, ExitCode: exitCode,
 		Branch: row.Branch, FireCount: int(row.FireCount), LastFiredAt: lastFired,
@@ -193,6 +199,34 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		OwnerBinding: row.OwnerBinding, OwnerCheckFailedAt: checkFailed, Version: row.Version,
 		RepoKey: row.RepoKey, Cursor: row.PrCursor,
 	}, nil
+}
+
+// Older readers decode only an array and would time out an active next-idle
+// registration. Require a compatible reader until the condition is settled.
+type nextIdleScopes struct {
+	Scopes []monitor.TargetScope `json:"next_idle"`
+}
+
+func encodeTargetScopes(mon monitor.Monitor) ([]byte, error) {
+	if mon.Status == monitor.StatusActive && slices.Contains(mon.States, monitor.TargetStateNextIdle) {
+		return json.Marshal(nextIdleScopes{Scopes: mon.TargetScopes})
+	}
+	return json.Marshal(mon.TargetScopes)
+}
+
+func decodeTargetScopes(data []byte, mon *monitor.Monitor) error {
+	if len(data) != 0 && data[0] == '{' {
+		var saved nextIdleScopes
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return err
+		}
+		if len(saved.Scopes) == 0 || !slices.Contains(mon.States, monitor.TargetStateNextIdle) {
+			return errors.New("invalid next-idle target scopes")
+		}
+		mon.TargetScopes = saved.Scopes
+		return nil
+	}
+	return json.Unmarshal(data, &mon.TargetScopes)
 }
 
 // encodeMonitorTargets renders the session monitor columns; other kinds store empty arrays.
@@ -222,7 +256,7 @@ func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) erro
 	if err := json.Unmarshal([]byte(row.Targets), &mon.Targets); err != nil {
 		return fmt.Errorf("store: parse session monitor %s targets: %w", row.ID, err)
 	}
-	if err := json.Unmarshal([]byte(row.TargetScopes), &mon.TargetScopes); err != nil {
+	if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
 		return fmt.Errorf("store: parse session monitor %s target_scopes: %w", row.ID, err)
 	}
 	if len(mon.TargetScopes) == 0 {

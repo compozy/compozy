@@ -1,0 +1,41 @@
+---
+title: "compozy provider auth"
+description: "Inspecionar a autenticação de providers por CLI nativa e segredo vinculado"
+---
+
+## compozy provider auth
+
+Inspecionar a autenticação de providers por CLI nativa e segredo vinculado
+
+### Opções
+
+```
+  -h, --help   ajuda para auth
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                 |
+| -------------------------------------------------------------- | --------------------------------------------------------- |
+| [compozy provider auth login](/docs/cli/provider/auth/login)   | Executar localmente o comando de login nativo do provider |
+| [compozy provider auth status](/docs/cli/provider/auth/status) | Mostrar o status da autenticação do provider              |

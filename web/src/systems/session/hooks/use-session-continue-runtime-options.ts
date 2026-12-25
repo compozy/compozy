@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { type RuntimeCatalogProvider, useRuntimeModelCatalog } from "@/systems/model-catalog";
 import { useProviders } from "@/systems/providers";
@@ -30,6 +31,8 @@ export function useSessionContinueRuntimeOptions(
   enabled: boolean,
   { computerId, profile }: SessionDeriveScope
 ): SessionContinueRuntimeOptions {
+  const locale = useLocale();
+
   const remote = isRemoteComputerId(computerId);
   const userScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
   const workspace = useWorkspace(workspaceId, {
@@ -60,6 +63,6 @@ export function useSessionContinueRuntimeOptions(
     refreshing: catalog.refreshing,
     refresh: catalog.refresh,
     catalogError: catalog.error,
-    providerError: continueProviderError(workspace.data, providerSource.error),
+    providerError: continueProviderError(workspace.data, providerSource.error, locale),
   };
 }

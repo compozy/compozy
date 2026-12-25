@@ -17,7 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/skillscan"
 )
 
-func recordSidecarSnapshots(paths []string, snapshots map[string]filesnap.Snapshot) error {
+func recordSidecarSnapshots(paths []string, snapshots map[string]filesnap.Snapshot) {
 	for _, skillPath := range paths {
 		skillDir := filepath.Dir(skillPath)
 		for _, sidecarPath := range []string{
@@ -25,22 +25,19 @@ func recordSidecarSnapshots(paths []string, snapshots map[string]filesnap.Snapsh
 			filepath.Join(skillDir, compozyconfig.MCPJSONName),
 		} {
 			snapshot, err := filesnap.FromPath(sidecarPath)
-			if err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					continue
-				}
-
-				return fmt.Errorf("skills: snapshot sidecar %q: %w", sidecarPath, err)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
 			}
-
+			if err != nil {
+				// The load of this skill reports the problem. The other skills stay available.
+				snapshot = filesnap.Uncacheable()
+			}
 			snapshots[sidecarPath] = snapshot
 		}
 		if _, hasProvenance := snapshots[filepath.Join(skillDir, sidecarFileName)]; hasProvenance {
 			recordSkillPayloadSnapshots(skillDir, snapshots)
 		}
 	}
-
-	return nil
 }
 
 // Marketplace verification hashes the whole payload, so auxiliary edits must invalidate discovery too.
@@ -94,7 +91,7 @@ func mergedSkillList(globalSkills, workspaceSkills map[string]*Skill) []*Skill {
 			cloned := cloneSkill(skill)
 			if global := globalSkills[name]; global != nil {
 				cloned.Diagnostics.ShadowedDefinitions = append(
-					cloneSkillDefinitionRefs(cloned.Diagnostics.ShadowedDefinitions),
+					cloned.Diagnostics.ShadowedDefinitions,
 					shadowDefinitionRefsForWinner(global, time.Time{})...,
 				)
 			}
@@ -127,7 +124,33 @@ func mergedSkillLayers(layers ...map[string]*Skill) []*Skill {
 			merged[name] = winner
 		}
 	}
-	return cloneSortedSkillList(merged)
+	return sortedOwnedSkillList(merged)
+}
+
+func ownedSkillMapFromList(skills []*Skill) map[string]*Skill {
+	if len(skills) == 0 {
+		return map[string]*Skill{}
+	}
+	indexed := make(map[string]*Skill, len(skills))
+	for _, skill := range skills {
+		if skill == nil {
+			continue
+		}
+		indexed[strings.TrimSpace(skill.Meta.Name)] = skill
+	}
+	return indexed
+}
+
+func sortedOwnedSkillList(skillsByName map[string]*Skill) []*Skill {
+	if len(skillsByName) == 0 {
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(skillsByName))
+	ordered := make([]*Skill, 0, len(names))
+	for _, name := range names {
+		ordered = append(ordered, skillsByName[name])
+	}
+	return ordered
 }
 
 func mergedSkillListWithDisabled(globalSkills, workspaceSkills map[string]*Skill, disabledSkills []string) []*Skill {

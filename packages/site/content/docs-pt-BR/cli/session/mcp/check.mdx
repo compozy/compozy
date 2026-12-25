@@ -1,0 +1,52 @@
+---
+title: "compozy session mcp check"
+description: "Verificar novamente um servidor MCP da sessão"
+---
+
+## compozy session mcp check
+
+Verificar novamente um servidor MCP da sessão
+
+```
+compozy session mcp check <id> <name> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session mcp check sess_1234 linear
+  compozy session mcp check sess_1234 linear --owner extension:linear -o json
+```
+
+### Opções
+
+```
+  -h, --help           ajuda para check
+      --owner string   Responsável pela definição: manual ou extension:<name>
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session mcp check <id> <name> -o json
+```

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound, Trash2 } from "@compozy/ui/icons";
 
 import {
@@ -26,6 +28,8 @@ export function VaultSecretsCard({
   onSelect,
   onDelete,
 }: VaultSecretsCardProps) {
+  const locale = useLocale();
+
   const trimmedKind = secret.kind?.trim();
   const selectable = onSelect !== undefined;
   const title = vaultSecretTitle(secret.ref);
@@ -39,7 +43,7 @@ export function VaultSecretsCard({
     >
       <button
         aria-description={secret.ref}
-        aria-label={`Open ${title}`}
+        aria-label={m.vault_open_title({ title }, { locale })}
         className="flex min-w-0 flex-col gap-3 text-start rounded-sm focus-visible:outline-none focus-visible:shadow-focus-ring"
         data-testid={`vault-secrets-select-${secret.ref}`}
         disabled={!selectable}
@@ -82,7 +86,7 @@ export function VaultSecretsCard({
           {onDelete ? (
             <Button
               aria-description={secret.ref}
-              aria-label={`Delete ${title}`}
+              aria-label={m.vault_delete_title({ title }, { locale })}
               data-testid={`vault-secrets-delete-${secret.ref}`}
               onClick={event => {
                 event.stopPropagation();

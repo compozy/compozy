@@ -3,6 +3,7 @@ package observe
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,13 +133,13 @@ func seedObserveLoopExecution(
 			id, profile_id, workspace_id, loop_run_id, kind,
 			generation, node_id, item_index, attempt, cell_epoch, goal_control_epoch,
 			status, origin_kind, origin_ref, priority,
-			session_id, queued_at, claimed_at, started_at, ended_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			session_id, queued_at, claimed_at, started_at, heartbeat_at, ended_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		exec.ID, profileID, exec.WorkspaceID, exec.LoopRunID, string(kind),
 		generation, nodeID, itemIndex, attempt, cellEpoch, goalControlEpoch,
 		string(status), string(originKind), originRef, string(priority),
 		sessionID, store.FormatTimestamp(queuedAt),
-		formatOpt(exec.ClaimedAt), formatOpt(exec.StartedAt), formatOpt(exec.EndedAt),
+		formatOpt(exec.ClaimedAt), formatOpt(exec.StartedAt), formatOpt(exec.HeartbeatAt), formatOpt(exec.EndedAt),
 	); err != nil {
 		t.Fatalf("insert loop_execution %q: %v", exec.ID, err)
 	}
@@ -255,6 +256,85 @@ func TestLoopExecutionHealth(t *testing.T) {
 		}
 	})
 
+	t.Run("Should judge a started execution by its last sign of life", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name       string
+			kind       execution.Kind
+			sessionID  string
+			heartbeat  time.Duration
+			wantStatus string
+			wantStuck  []string
+		}{
+			{
+				name:       "Should report a Goal between two turns as healthy",
+				kind:       execution.KindGoalSegment,
+				heartbeat:  time.Minute,
+				wantStatus: executionHealthStatusOK,
+			},
+			{
+				name:       "Should report a long step with a recent heartbeat as healthy",
+				kind:       execution.KindWorker,
+				sessionID:  "sess-live",
+				heartbeat:  5 * time.Minute,
+				wantStatus: executionHealthStatusOK,
+			},
+			{
+				name:       "Should report a coordinator that waits for a slow gate as healthy",
+				kind:       execution.KindCoordinator,
+				heartbeat:  2 * time.Minute,
+				wantStatus: executionHealthStatusOK,
+			},
+			{
+				name:       "Should report a step without a session and with an old heartbeat as stuck",
+				kind:       execution.KindWorker,
+				heartbeat:  31 * time.Minute,
+				wantStatus: executionHealthStatusWarn,
+				wantStuck:  []string{"exec-long"},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t)
+				h.source.sessions = []*session.Info{
+					{ID: "sess-live", AgentName: "coder", WorkspaceID: h.workspaceID, State: session.StateActive},
+				}
+				now := h.observer.now()
+				startedAt := now.Add(-2 * time.Hour)
+				seedObserveLoopRun(
+					t, h.registry, "run-long", store.DefaultProfileID, h.workspaceID, "deploy", startedAt,
+				)
+				seedObserveLoopExecution(t, h.registry, &execution.Execution{
+					ID: "exec-long", WorkspaceID: h.workspaceID, LoopRunID: "run-long",
+					Kind: tc.kind, Status: execution.StatusRunning, SessionID: tc.sessionID,
+					QueuedAt: startedAt, ClaimedAt: startedAt, StartedAt: startedAt,
+					HeartbeatAt: now.Add(-tc.heartbeat),
+				}, now)
+
+				health, err := h.observer.Health(testutil.Context(t))
+				if err != nil {
+					t.Fatalf("Health() error = %v", err)
+				}
+				got := health.LoopExecutions
+				if got.Status != tc.wantStatus {
+					t.Errorf("LoopExecutions.Status = %q, want %q", got.Status, tc.wantStatus)
+				}
+				if got.ActiveOrphanExecutions != 0 {
+					t.Errorf("ActiveOrphanExecutions = %d, want 0", got.ActiveOrphanExecutions)
+				}
+				var stuck []string
+				for i := range got.StuckExecutions {
+					stuck = append(stuck, got.StuckExecutions[i].ExecutionID)
+				}
+				if !slices.Equal(stuck, tc.wantStuck) {
+					t.Errorf("StuckExecutions = %v, want %v", stuck, tc.wantStuck)
+				}
+			})
+		}
+	})
+
 	t.Run("Should wrap open execution and scheduler pause read errors", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -276,4 +356,48 @@ func TestLoopExecutionHealth(t *testing.T) {
 			t.Fatalf("Health(pauseErr) error = %v, want wrapped pause boom", err)
 		}
 	})
+
+	t.Run("Should list sessions at most once during Health when sessionSource is nil", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		ctx := testutil.Context(t)
+		now := h.now
+
+		seedObserveLoopRun(t, h.registry, "run-single-list", store.DefaultProfileID, h.workspaceID, "health", now)
+		seedObserveLoopExecution(t, h.registry, &execution.Execution{
+			ID: "exec-running-1", WorkspaceID: h.workspaceID, LoopRunID: "run-single-list",
+			Kind: execution.KindWorker, Status: execution.StatusRunning,
+			SessionID: "sess-missing", QueuedAt: now.Add(-time.Minute),
+			ClaimedAt: now.Add(-time.Minute), StartedAt: now.Add(-time.Minute),
+		}, now)
+
+		counting := &countingSessionListRegistry{GlobalDB: h.registry}
+		h.observer.sessionSource = nil
+		h.observer.registry = counting
+
+		health, err := h.observer.Health(ctx)
+		if err != nil {
+			t.Fatalf("Health() error = %v", err)
+		}
+		if health.LoopExecutions.ActiveOrphanExecutions != 1 {
+			t.Fatalf("ActiveOrphanExecutions = %d, want 1", health.LoopExecutions.ActiveOrphanExecutions)
+		}
+		if counting.listSessionsCalls != 1 {
+			t.Fatalf("ListSessions calls = %d, want 1 (reused between activeSnapshot and orphan check)",
+				counting.listSessionsCalls)
+		}
+	})
+}
+
+type countingSessionListRegistry struct {
+	*globaldb.GlobalDB
+	listSessionsCalls int
+}
+
+func (r *countingSessionListRegistry) ListSessions(
+	ctx context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	r.listSessionsCalls++
+	return r.GlobalDB.ListSessions(ctx, query)
 }

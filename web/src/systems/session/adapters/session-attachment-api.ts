@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClient,
   apiClientFor,
@@ -55,16 +57,53 @@ export async function uploadSessionAttachment(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwAttachmentError(response, error, "Couldn't save the attachment");
+    throwAttachmentError(
+      response,
+      error,
+      m.session_api_couldnt_save_the_attachment({}, { locale: getLocale() })
+    );
   }
   try {
-    return requireResponseData(data, response, "Couldn't save the attachment").attachment;
+    return requireResponseData(
+      data,
+      response,
+      m.session_api_couldnt_save_the_attachment({}, { locale: getLocale() })
+    ).attachment;
   } catch (error) {
     throw new SessionAttachmentApiError(
-      error instanceof Error ? error.message : "Couldn't save the attachment",
+      error instanceof Error
+        ? error.message
+        : m.session_api_couldnt_save_the_attachment({}, { locale: getLocale() }),
       response.status
     );
   }
+}
+
+/** Reads a saved file back, so an edited message can stage it again. */
+export async function readSessionAttachmentFile(
+  workspaceId: string,
+  sessionId: string,
+  attachment: { id: string; filename: string },
+  computerId?: ComputerId
+): Promise<File> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}/bytes",
+    {
+      params: {
+        path: {
+          workspace_id: sessionWorkspacePath(workspaceId),
+          session_id: sessionId,
+          attachment_id: attachment.id,
+        },
+      },
+      parseAs: "arrayBuffer",
+    }
+  );
+  const fallback = m.session_api_couldnt_read_the_attachment({}, { locale: getLocale() });
+  if (apiRequestFailed(response, error)) throwAttachmentError(response, error, fallback);
+  return new File([requireResponseData(data, response, fallback)], attachment.filename, {
+    type: response.headers.get("Content-Type") ?? "",
+  });
 }
 
 export async function deleteSessionAttachment(
@@ -89,6 +128,10 @@ export async function deleteSessionAttachment(
   if (response.status === 204) return;
   if (response.status === 404) return;
   if (apiRequestFailed(response, error)) {
-    throwAttachmentError(response, error, "Couldn't remove the attachment");
+    throwAttachmentError(
+      response,
+      error,
+      m.session_api_couldnt_remove_the_attachment({}, { locale: getLocale() })
+    );
   }
 }

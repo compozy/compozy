@@ -1,0 +1,4 @@
+{
+    "title": "Configuração inicial",
+    "pages": ["index", "answer", "cancel", "status"]
+}

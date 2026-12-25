@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -80,12 +82,9 @@ type failingFlusher struct {
 	writes int
 }
 
-func (f *failingFlusher) Write(p []byte) (int, error) {
+func (f *failingFlusher) Write([]byte) (int, error) {
 	f.writes++
-	if f.writes > 1 {
-		return 0, io.ErrClosedPipe
-	}
-	return len(p), nil
+	return 0, io.ErrClosedPipe
 }
 
 func (*failingFlusher) Flush() {}
@@ -170,32 +169,37 @@ func TestObserveAndSSEHelpers(t *testing.T) {
 func TestWriteSSERawWrapsStepFailuresWithContext(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name   string
-		failAt int
-		want   string
-	}{
-		{name: "ShouldWrapIDPrefixFailure", failAt: 1, want: "write sse id prefix"},
-		{name: "ShouldWrapEventPrefixFailure", failAt: 4, want: "write sse event prefix"},
-		{name: "ShouldWrapDataPrefixFailure", failAt: 7, want: "write sse data prefix"},
-		{name: "ShouldWrapPayloadFailure", failAt: 8, want: "write sse data payload"},
-		{name: "ShouldWrapTerminatorFailure", failAt: 9, want: "write sse message terminator"},
-	}
+	t.Run("ShouldCoalesceIntoOneWriteAndWrapFailureWithContext", func(t *testing.T) {
+		t.Parallel()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		writer := &failNthWriteFlusher{failAt: 1, err: io.ErrClosedPipe}
+		err := core.WriteSSERaw(writer, "msg-1", `"raw"`, "done")
+		if !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("WriteSSERaw() error = %v, want %v", err, io.ErrClosedPipe)
+		}
+		if err == nil || !strings.Contains(err.Error(), "write sse message") {
+			t.Fatalf("WriteSSERaw() error = %v, want context %q", err, "write sse message")
+		}
+		if writer.writes != 1 {
+			t.Fatalf("WriteSSERaw() writes = %d, want 1 coalesced write", writer.writes)
+		}
+	})
 
-			writer := &failNthWriteFlusher{failAt: tt.failAt, err: io.ErrClosedPipe}
-			err := core.WriteSSERaw(writer, "msg-1", `"raw"`, "done")
-			if !errors.Is(err, io.ErrClosedPipe) {
-				t.Fatalf("WriteSSERaw() error = %v, want %v", err, io.ErrClosedPipe)
-			}
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("WriteSSERaw() error = %v, want context %q", err, tt.want)
-			}
-		})
-	}
+	t.Run("ShouldWrapCommentWriteFailureWithContext", func(t *testing.T) {
+		t.Parallel()
+
+		writer := &failNthWriteFlusher{failAt: 1, err: io.ErrClosedPipe}
+		err := core.WriteSSEComment(writer, "keepalive")
+		if !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("WriteSSEComment() error = %v, want %v", err, io.ErrClosedPipe)
+		}
+		if err == nil || !strings.Contains(err.Error(), "write sse comment") {
+			t.Fatalf("WriteSSEComment() error = %v, want context %q", err, "write sse comment")
+		}
+		if writer.writes != 1 {
+			t.Fatalf("WriteSSEComment() writes = %d, want 1 coalesced write", writer.writes)
+		}
+	})
 }
 
 func TestConversionAndStatusHelpers(t *testing.T) {
@@ -279,7 +283,7 @@ func TestConversionAndStatusHelpers(t *testing.T) {
 				SpawnRole:       session.SpawnRoleAutoTitle,
 			},
 		},
-	}, "ws_alpha", store.ReadScope{ProfileID: store.DefaultProfileID})
+	}, "ws_alpha", store.ReadScope{ProfileID: store.DefaultProfileID}, 0)
 	if len(sessions) != 1 || sessions[0].ID != "sess-1" {
 		t.Fatalf("SessionPayloadsForWorkspace() = %#v", sessions)
 	}
@@ -789,8 +793,38 @@ func TestBaseHandlersWorkspaceFilteringAndDefaults(t *testing.T) {
 			Config contract.ConfigRuntimeStatusPayload `json:"config"`
 		}
 		testutil.DecodeJSONResponse(t, errorRecorder, &errorPayload)
-		if errorPayload.Config.Status != "error" || errorPayload.Config.ApplyState != "unavailable" {
-			t.Fatalf("config status = %#v, want unavailable error", errorPayload.Config)
+		if errorPayload.Config.Status != "error" || errorPayload.Config.ApplyState != "unavailable" ||
+			errorPayload.Config.Validated ||
+			!strings.Contains(errorPayload.Config.ValidationError, "active config state unavailable") {
+			t.Fatalf("config status = %#v, want an unavailable error with its cause", errorPayload.Config)
+		}
+
+		// Invariant: doctor never reports a broken config file as valid.
+		doctorRecorder := performRequest(t, errorFixture.Engine, http.MethodGet, "/doctor?only=config", nil)
+		var doctorPayload contract.DoctorPayload
+		testutil.DecodeJSONResponse(t, doctorRecorder, &doctorPayload)
+		if len(doctorPayload.Items) != 1 || doctorPayload.Items[0].Severity != contract.SeverityError ||
+			doctorPayload.Items[0].SuggestedCommand != "compozy config validate" {
+			t.Fatalf("doctor config items = %#v, want the config error and its next command", doctorPayload.Items)
+		}
+	})
+
+	t.Run("Should warn about config that waits for a restart and refuse an unknown filter", func(t *testing.T) {
+		t.Parallel()
+
+		doctorRecorder := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=config", nil)
+		var doctorPayload contract.DoctorPayload
+		testutil.DecodeJSONResponse(t, doctorRecorder, &doctorPayload)
+		if len(doctorPayload.Items) != 1 || doctorPayload.Items[0].Code != contract.CodeConfigRestartRequired ||
+			doctorPayload.Items[0].SuggestedCommand != "compozy daemon restart" {
+			t.Fatalf("doctor config items = %#v, want the pending restart", doctorPayload.Items)
+		}
+
+		unknownRecorder := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=providers", nil)
+		if unknownRecorder.Code != http.StatusBadRequest ||
+			!strings.Contains(unknownRecorder.Body.String(), "runtime.providers") {
+			t.Fatalf("unknown filter = %d %s, want 400 with the valid names",
+				unknownRecorder.Code, unknownRecorder.Body.String())
 		}
 	})
 
@@ -1151,6 +1185,7 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			{"kind_match=not", "unsupported kind_match"},
 			{"model=codex", "invalid model"},
 			{"ancestor_scope=full", "unsupported ancestor_scope"},
+			{"search_fields=body", "unsupported search_fields"},
 		} {
 			resp := performRequest(t, fixture.Engine, http.MethodGet, "/sessions?all_workspaces=true&"+tc.query, nil)
 			var payload contract.ErrorPayload
@@ -1771,6 +1806,17 @@ func TestBaseHandlersListSessionsErrorBranches(t *testing.T) {
 	}
 }
 
+// lineageOnlyCallers refuses the policy read that a catalog event does not need.
+type lineageOnlyCallers struct{ instanceID string }
+
+func (lineageOnlyCallers) InstanceCaller(context.Context, string) (agentinstance.Caller, error) {
+	return agentinstance.Caller{}, errors.New("unexpected caller policy read")
+}
+
+func (c lineageOnlyCallers) OriginatingInstanceID(context.Context, string) (string, error) {
+	return c.instanceID, nil
+}
+
 func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 	t.Parallel()
 
@@ -1864,6 +1910,46 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 		})
 	}
 
+	t.Run("Should resolve a session event to its instance without reading the caller policy", func(t *testing.T) {
+		t.Parallel()
+		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "stream.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+			AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := make(chan session.CatalogEvent, 1)
+		events <- session.CatalogEvent{Sequence: 1, SessionID: "descendant", ProfileID: store.DefaultProfileID}
+		close(events)
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{
+			SubscribeCatalogFn: func(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+				return events, func() {}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+			Store:     db.Instances(),
+			Authority: agentinstance.Authority{Callers: lineageOnlyCallers{instanceID: instance.ID}},
+		}
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(
+			t.Context(), "GET", "/sessions/catalog-stream?all_workspaces=true", nil,
+		))
+		body := response.Body.String()
+		if response.Code != 200 || strings.Count(body, "event: agent_instance.updated\n") != 1 ||
+			!strings.Contains(body, instance.ID) {
+			t.Fatalf("stream %d: %s", response.Code, body)
+		}
+	})
+
 	t.Run("Should upgrade a scoped resumable stream and release its subscription on disconnect", func(t *testing.T) {
 		t.Parallel()
 		scopes := make(chan session.CatalogScope, 1)
@@ -1937,19 +2023,63 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 		}
 	})
 
+	t.Run("Should identify both children when they request Browser sign-in at the same time", func(t *testing.T) {
+		t.Parallel()
+		parent := &session.Info{
+			ID: "parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws_beta", State: session.StateActive,
+		}
+		sources := []string{"child-a", "child-b"}
+		manager := &testutil.StubSessionManager{SubscribeCatalogFn: func(
+			ctx context.Context, scope session.CatalogScope,
+		) (<-chan session.CatalogEvent, func(), error) {
+			catalog := new(session.Manager)
+			events, cancel, err := catalog.SubscribeSessionCatalogEvents(ctx, scope)
+			if err != nil {
+				return nil, nil, err
+			}
+			at := time.Now().UTC()
+			for _, source := range sources {
+				catalog.PublishBrowserLoginAttention(ctx, parent, source, at)
+			}
+			cancel()
+			return events, func() {}, nil
+		}}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		resp := performRequest(t, fixture.Engine, http.MethodGet, "/sessions/catalog-stream?all_workspaces=true", nil)
+		body := resp.Body.String()
+		if resp.Code != http.StatusOK || strings.Count(body, "event: session_attention_changed\n") != len(sources) ||
+			strings.Count(body, `"session_id":"parent"`) != len(sources) {
+			t.Fatalf("parent attention stream = %d %s", resp.Code, body)
+		}
+		for _, source := range sources {
+			if strings.Count(body, `"source_session_id":"`+source+`"`) != 1 {
+				t.Fatalf("expected one sign-in from %s in %s", source, body)
+			}
+		}
+	})
+
 	t.Run("Should stream workspace-identified catalog wakes through one global endpoint", func(t *testing.T) {
 		t.Parallel()
 
-		events := make(chan session.CatalogEvent, 2)
+		events := make(chan session.CatalogEvent, 3)
 		events <- session.CatalogEvent{
-			Kind:        session.CatalogEventUpserted,
-			WorkspaceID: "ws_beta",
-			SessionID:   "sess_beta",
+			Kind:         session.CatalogEventUpserted,
+			WorkspaceID:  "ws_beta",
+			SessionID:    "sess_beta",
+			TurnProgress: true,
 		}
 		events <- session.CatalogEvent{
 			Kind:        session.CatalogEventDeleted,
 			WorkspaceID: "ws_alpha",
 			SessionID:   "sess_deleted",
+		}
+		events <- session.CatalogEvent{
+			Name: session.CatalogEventNameAttention, ProfileID: store.DefaultProfileID,
+			WorkspaceID: "ws_direct", SessionID: "sess_direct",
+			Attention: &session.AttentionEvent{
+				SessionID: "sess_direct", WorkspaceID: "ws_direct", Class: session.AttentionNeedsYou,
+				From: session.BadgeRunning, To: session.BadgeWaitingForInput, At: time.Now().UTC(),
+			},
 		}
 		close(events)
 		canceled := false
@@ -1995,8 +2125,15 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 			t.Fatalf("subscribed scope = %#v, want non-replay aggregate", subscribedScope)
 		}
 		body := resp.Body.String()
+		if strings.Contains(body, `"source_session_id"`) {
+			t.Fatalf("direct attention included a source session: %s", body)
+		}
+		if strings.Count(body, `"activity_only"`) != 1 || !strings.Contains(body, `"activity_only":true`) {
+			t.Fatalf("only the wake of a running turn must say activity_only: %s", body)
+		}
 		for _, want := range []string{
 			"event: session_catalog_changed",
+			"event: session_attention_changed",
 			`"kind":"upserted"`,
 			`"workspace_id":"ws_beta"`,
 			`"session_id":"sess_beta"`,
@@ -2238,6 +2375,153 @@ func dialEventStream(t *testing.T, origin, path string) *websocket.Conn {
 	return connection
 }
 
+type accountStreamStub struct {
+	core.AccountService
+	subscribe func(string) (account.Subscription, error)
+}
+
+func (s accountStreamStub) Subscribe(after string) (account.Subscription, error) {
+	return s.subscribe(after)
+}
+
+// Invariant: both transports of the account stream resume from the same cursor and send the replay,
+// the live events, and the final eviction event before they end.
+// Owner: shared HTTP/UDS handlers; canonical stream handler edge suite.
+func TestBaseHandlersStreamAccountTransports(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		name, query, cursor string
+		upgrade             bool
+	}{
+		{name: "Should stream SSE after the sequence parameter", query: "?after_sequence=7", cursor: "7"},
+		{name: "Should stream SSE after the shared cursor", query: "?last_event_id=8&after_sequence=7", cursor: "8"},
+		{name: "Should upgrade after the shared cursor", query: "?last_event_id=8", cursor: "8", upgrade: true},
+		{name: "Should upgrade after the sequence parameter", query: "?after_sequence=7", cursor: "7", upgrade: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			cursors, events, done := make(chan string, 1), make(chan account.Event), make(chan struct{})
+			event := func(id string) account.Event { return account.Event{ID: id, Event: "account_changed"} }
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{Account: accountStreamStub{
+				subscribe: func(after string) (account.Subscription, error) {
+					cursors <- after
+					return account.Subscription{
+						Replay: []account.Event{event("9")}, Events: events, Done: done, Close: func() {},
+						Eviction: func() *account.Event { return new(event("11")) },
+					}, nil
+				},
+			}})
+			router := gin.New()
+			router.GET("/account/stream", handlers.StreamAccount)
+			server := httptest.NewServer(router)
+			t.Cleanup(server.Close)
+			go func() {
+				defer close(done)
+				select {
+				case events <- event("10"):
+				case <-t.Context().Done():
+				}
+			}()
+
+			var stream strings.Builder
+			if testCase.upgrade {
+				connection := dialEventStream(t, server.URL, "/account/stream"+testCase.query)
+				for range 3 {
+					_, payload, err := connection.ReadMessage()
+					if err != nil {
+						t.Fatalf("read frame after %q: %v", stream.String(), err)
+					}
+					stream.Write(payload)
+				}
+				if _, payload, err := connection.ReadMessage(); err == nil {
+					t.Fatalf("socket stayed open after eviction: %q", payload)
+				}
+			} else {
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+					server.URL+"/account/stream"+testCase.query, http.NoBody)
+				if err != nil {
+					t.Fatal(err)
+				}
+				response, err := server.Client().Do(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = io.Copy(&stream, response.Body)
+				if err := errors.Join(err, response.Body.Close()); err != nil {
+					t.Fatal(err)
+				}
+				if got := response.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/event-stream") {
+					t.Fatalf("content type = %q", got)
+				}
+			}
+			if got := <-cursors; got != testCase.cursor {
+				t.Fatalf("cursor = %q, want %q", got, testCase.cursor)
+			}
+			var ids []string
+			for line := range strings.Lines(stream.String()) {
+				if id, ok := strings.CutPrefix(strings.TrimSpace(line), "id: "); ok {
+					ids = append(ids, id)
+				}
+			}
+			if !slices.Equal(ids, []string{"9", "10", "11"}) {
+				t.Fatalf("event IDs = %v in %q", ids, stream.String())
+			}
+		})
+	}
+}
+
+// Invariant: an upgraded event stream sends heartbeat comments that a browser page can see, and a
+// heartbeat never mixes with the frame of an event.
+// Owner: shared HTTP/UDS handlers; canonical stream handler edge suite.
+func TestBaseHandlersEventStreamHeartbeat(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send complete heartbeats between the events of an upgraded stream", func(t *testing.T) {
+		t.Parallel()
+		const total = 200
+		events := make(chan account.Event)
+		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+			EventStreamPingInterval: time.Millisecond,
+			Account: accountStreamStub{subscribe: func(string) (account.Subscription, error) {
+				return account.Subscription{Events: events, Close: func() {}}, nil
+			}},
+		})
+		router := gin.New()
+		router.GET("/account/stream", handlers.StreamAccount)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		connection := dialEventStream(t, server.URL, "/account/stream")
+		if err := connection.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for index := range total {
+				select {
+				case events <- account.Event{ID: strconv.Itoa(index), Event: "account_changed"}:
+				case <-t.Context().Done():
+					return
+				}
+			}
+		}()
+
+		var received, heartbeats int
+		for received < total || heartbeats == 0 {
+			_, payload, err := connection.ReadMessage()
+			if err != nil {
+				t.Fatalf("read frame after %d events and %d heartbeats: %v", received, heartbeats, err)
+			}
+			switch frame := string(payload); {
+			case frame == ": heartbeat\n\n":
+				heartbeats++
+			case strings.HasPrefix(frame, fmt.Sprintf("id: %d\n", received)) &&
+				strings.Count(frame, "\n\n") == 1 && strings.HasSuffix(frame, "\n\n"):
+				received++
+			default:
+				t.Fatalf("frame after %d events = %q", received, frame)
+			}
+		}
+	})
+}
+
 // Invariant: explicit refresh distinguishes missing branches, unavailable providers and cached facts.
 // Owner: shared HTTP/UDS handlers; canonical session handler edge suite.
 func TestBaseHandlersRefreshSessionPullRequest(t *testing.T) {
@@ -2346,6 +2630,7 @@ func TestSessionPayloadOptionalRelations(t *testing.T) {
 				t.Context(),
 				reader,
 				&session.Info{ID: "detail", Name: "Detail"},
+				0,
 			)
 			if err != nil || payload.ID != "detail" || payload.Name != "Detail" || payload.Queue == nil ||
 				payload.Queue.Cap != 7 {

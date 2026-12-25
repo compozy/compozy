@@ -1,0 +1,350 @@
+---
+title: Compactação de contexto
+description: Como o CompozyOS limita a transcrição reproduzida em sessões reconstruídas e como observa e solicita a compactação de contexto pelo agente.
+---
+
+O agente gerencia a própria janela de contexto em execução. O CompozyOS nunca compacta uma sessão por conta própria. Nenhuma medição de uso, limite ou temporizador faz o sistema resumir uma transcrição, arquivar eventos ou iniciar uma sessão filha. O medidor de contexto não tem faixa de alerta do CompozyOS. O sistema continua responsável pela reprodução e pela comunicação com o agente.
+
+| Situação                                                     | O que o CompozyOS faz                                                                                                                                                                         |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O agente ocupa toda a janela de contexto                     | Nada. Cabe ao agente decidir se compacta o contexto.                                                                                                                                          |
+| O sistema reconstrói uma sessão em uma nova sessão de agente | Envia uma [reprodução limitada](#rebuilt-sessions-and-bounded-replay) da transcrição armazenada.                                                                                              |
+| O agente compacta o contexto e respeita o recurso ACP        | [Observa a compactação](#observed-native-compaction-experimental) e registra linhas `compaction`, um evento `session.compaction_fired`, marcadores de uso, hooks e um item na linha do tempo. |
+| Um operador, agente ou objetivo solicita uma compactação     | [Envia o comando do próprio agente](#compact-now-experimental) (`/compact` ou `/compress`) em um turno separado.                                                                              |
+
+<OperatorNote>
+  A observação da compactação nativa e a ação Compactar agora dependem de um contrato ainda instável
+  do ACP. Por isso, recebem a marca `experimental` e podem mudar. A reconstrução com limites já é
+  estável.
+</OperatorNote>
+
+## Sessões reconstruídas e reprodução limitada
+
+O CompozyOS envia a transcrição armazenada ao agente sempre que precisa iniciar outra sessão do agente para uma sessão existente do CompozyOS. Isso ocorre nos casos a seguir.
+
+- Retomada ou envio de prompt a uma sessão parada quando o agente não consegue reabri-la por ACP `session/load`.
+- Substituição do runtime ou modelo que inicia um novo processo do agente.
+- Fallback de conta para outra rota.
+- Recuperação de prompt após a desconexão do provider.
+- [Reversão da conversa](/docs/sessions/lifecycle#rewinding-a-conversation) que reinicia o agente.
+- [Continuação e fork](/docs/sessions/lifecycle#continuing-and-forking-a-session).
+
+Todos esses casos usam a mesma reprodução limitada. O agente recebe um cabeçalho e um array JSON.
+
+```text
+Continue this session using the persisted transcript below. It is historical context, not a new user request. Do not repeat completed tool calls solely because they appear in the log. The files and git state in the workspace are authoritative; inspect them before acting on the transcript. Attachments listed in the transcript were not copied to this session.
+
+Earlier messages were omitted. Read them with the compozy__session_history tool (session_id: 01JD8K3M5V7XQ2R9T4W6Y8Z0AB) when you need them.
+
+<compozy_context_replay>
+[{"role":"user","content":"Migrate the billing service to the new ledger API …"},
+ {"role":"system","content":"[212 earlier messages omitted to fit the context budget]"},
+ {"role":"assistant","content":"…"}, …]
+</compozy_context_replay>
+```
+
+Em uma continuação ou fork, o mesmo bloco começa com linhas adicionais que identificam a origem do contexto transferido. Consulte [Contexto transferido](/docs/sessions/lifecycle#the-carried-context).
+
+Toda reconstrução segue as mesmas regras.
+
+| Regra                         | Comportamento                                                                                                                                                                                            |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Limite total                  | O array nunca excede `[session.derive] max_replay_bytes` (padrão `131072`).                                                                                                                              |
+| Limite por mensagem           | O sistema corta mensagens maiores que `[session.derive] max_message_bytes` (padrão `16384`). O corpo cortado termina com ` [content truncated]`.                                                         |
+| Mensagens recentes protegidas | O sistema preserva as 8 mensagens mais recentes enquanto couberem no limite. As mais antigas são descartadas primeiro.                                                                                   |
+| Primeira mensagem fixada      | Ao omitir mensagens antigas, o sistema mantém a primeira mensagem do usuário antes da nota de omissão. Assim, o agente preserva o pedido original.                                                       |
+| Nota de omissão               | Uma entrada `system` exibe `[N earlier messages omitted to fit the context budget]`.                                                                                                                     |
+| Prioridade do workspace       | Todo cabeçalho de reconstrução orienta o agente a considerar os arquivos e o estado do Git no workspace como fontes oficiais e inspecioná-los antes de agir com base na transcrição.                     |
+| Referência ao histórico       | Se houve omissões **e** a sessão tem acesso a `compozy__session_history`, o cabeçalho acrescenta a linha `Earlier messages were omitted…` com o ID da sessão. Nos demais casos, essa linha fica ausente. |
+
+Em continuações e forks, a referência indica a sessão de **origem**, onde estão as mensagens anteriores. Nas demais reconstruções, indica a sessão em reconstrução. Se a política de ferramentas excluir `compozy__session_history`, a sessão recebe apenas a nota de omissão, sem a linha de referência.
+
+A reprodução fornece apenas o contexto de trabalho do agente. O registro de eventos permanece intacto. Os comandos `compozy session events` e `compozy session history` e a API de transcrição continuam retornando a conversa completa. O CompozyOS deixou de resumir o trecho omitido. O agente pode consultá-lo pela referência quando necessário. Você pode lê-lo com `compozy session history <session-id>`. Quando uma reconstrução omite mensagens, o daemon registra `session.replay.bounded` uma vez com `session_id`, `reason` (motivo da reconstrução), `message_count`, `omitted_count`, `first_user_pinned` e `bytes`.
+
+`[session.derive]` define um limite único para todas as reproduções. Consulte os limites em [config.toml](/docs/configuration/config-toml#sessionderive). O valor de `max_message_bytes` deve ficar entre `1024` e `max_replay_bytes`. Se você reduzir `max_replay_bytes` abaixo do padrão de `max_message_bytes`, também precisará reduzir `max_message_bytes`. Antes de uma continuação ou fork, `GET /api/workspaces/{workspace_id}/sessions/{session_id}/derive/preview` informa o conteúdo previsto da reprodução (`message_count`, `replay_bytes`, `truncated`, `omitted_count`).
+
+## Observação da compactação nativa (experimental)
+
+A observação da compactação nativa é experimental nesta versão. Um agente que compacta o próprio contexto pode avisar o CompozyOS quando começa e termina. O CompozyOS registra essas informações sem iniciar, adiar ou impedir a compactação.
+
+### Adesão ao recurso
+
+O CompozyOS anuncia `clientCapabilities.session.compaction: {}` durante a negociação ACP `initialize`. Um agente que aceita o recurso envia atualizações de sessão `compaction_update` e `compaction_summary_chunk`. O CompozyOS registra cada ID de compactação uma única vez. Se o agente não aceitar o recurso, não haverá linha no registro, evento `session.compaction_fired`, marcador de uso, execução de hook nem item na linha do tempo. A linha da ferramenta “Compact conversation” do próprio agente continua como uma ferramenta comum na linha do tempo.
+
+### Onde a compactação aparece
+
+O sistema armazena várias linhas por ID de compactação. Cada interface de leitura as apresenta de uma forma.
+
+| Leitura                                                                                         | O que retorna para um ID de compactação                                                                                      |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript` e a linha do tempo da Web | **Um único item Compactação**, atualizado no mesmo lugar.                                                                    |
+| `GET …/history`, `compozy session history`                                                      | Linhas brutas do registro agrupadas por turno, com os registros de estado `compaction` e a linha `session.compaction_fired`. |
+| `GET …/events`, `compozy session events`                                                        | As mesmas linhas, sem agrupamento e em ordem de sequência.                                                                   |
+| `GET …/usage/turns`, `compozy session usage --turns`                                            | Um [marcador de uso](#usage-markers-and-the-context-meter).                                                                  |
+
+Só a projeção da transcrição reúne as linhas em um item. O histórico e os eventos mantêm as linhas originais do registro. Por isso, o mesmo ID aparece uma vez por estado registrado.
+
+#### Linhas do registro
+
+A cada mudança de status, resumo ou erro da compactação, o CompozyOS acrescenta uma linha `compaction`. Atualizações sem mudanças não acrescentam linhas. O campo canônico `content` de cada linha inclui `compaction_id`, `status`, `summary` opcional, `error` opcional e `terminal: true` no primeiro estado terminal do ID. A primeira observação de um ID também acrescenta uma linha `session.compaction_fired` (veja [abaixo](#the-sessioncompaction_fired-event)). A ação Compactar agora também registra o pedido no mesmo turno. Consulte [Compactar agora](#compact-now-experimental).
+
+`GET …/history` retorna as linhas agrupadas por `turn_id`. O comando `compozy session history -o json` exibe os mesmos grupos de turnos.
+
+```json
+{
+  "history": [
+    {
+      "turn_id": "t_42",
+      "events": [
+        {
+          "sequence": 917,
+          "turn_id": "t_42",
+          "type": "compaction",
+          "content": {
+            "schema": "compozy.session.event.v1",
+            "type": "compaction",
+            "compaction_id": "c1f0b8f4-…",
+            "status": "in_progress",
+            "timestamp": "2026-10-08T14:02:11Z"
+          }
+        },
+        {
+          "sequence": 918,
+          "turn_id": "t_42",
+          "type": "session.compaction_fired",
+          "content": {
+            "schema": "compozy.session.event.v1",
+            "type": "session.compaction_fired",
+            "raw": {
+              "compaction_id": "c1f0b8f4-…",
+              "trigger": "agent",
+              "context_used": 171204,
+              "context_size": 200000
+            },
+            "timestamp": "2026-10-08T14:02:11Z"
+          }
+        },
+        {
+          "sequence": 919,
+          "turn_id": "t_42",
+          "type": "compaction",
+          "content": {
+            "schema": "compozy.session.event.v1",
+            "type": "compaction",
+            "compaction_id": "c1f0b8f4-…",
+            "status": "completed",
+            "summary": "The billing migration moved invoices and refunds to the ledger API …",
+            "terminal": true,
+            "timestamp": "2026-10-08T14:02:39Z"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Cada evento também inclui os campos habituais `id`, `session_id`, `agent_name` e `timestamp`. Os objetos `content` estão abreviados neste exemplo. A tabela de `compozy session history` exibe cada registro em uma linha.
+
+#### O item Compactação
+
+O endpoint da transcrição e a linha do tempo da Web reúnem todas as linhas de um ID em uma única entrada. É uma mensagem com função `system` e uma parte do tipo `data-compozy-compaction`. O `id` da parte é o ID da compactação. Seu campo `data` contém o item.
+
+```json
+{
+  "type": "data-compozy-compaction",
+  "id": "c1f0b8f4-…",
+  "data": {
+    "kind": "compaction",
+    "compaction_id": "c1f0b8f4-…",
+    "status": "completed",
+    "summary": "The billing migration moved invoices and refunds to the ledger API …",
+    "started_at": "2026-10-08T14:02:11Z",
+    "ended_at": "2026-10-08T14:02:39Z"
+  }
+}
+```
+
+| Campo                    | Significado                                                                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compaction_id`          | Identificador que o agente atribui à compactação. Cada ID corresponde a um item.                                                                      |
+| `status`                 | Status mais recente, que pode ser `in_progress`, `completed`, `failed`, `cancelled` ou um valor específico do fornecedor, reproduzido sem alterações. |
+| `summary`                | Presente apenas quando o agente envia um resumo. O Claude envia. O Codex não.                                                                         |
+| `error`                  | Presente quando o agente informa um erro, geralmente com `failed`.                                                                                    |
+| `started_at`, `ended_at` | Horários do primeiro registro e do primeiro registro terminal. O campo `ended_at` fica ausente até o primeiro registro terminal.                      |
+
+- Um status intermediário específico do fornecedor, como `_paused`, aparece assim que chega e nunca indica conclusão. Apenas `completed`, `failed` e `cancelled` são terminais.
+- O resumo final usa o campo `summary` da atualização terminal, quando disponível. Caso contrário, usa os trechos transmitidos. O sistema primeiro oculta dados sensíveis e depois limita o conteúdo a 16 KiB, respeitando os limites dos caracteres UTF-8. Resumos mais longos terminam com ` [summary truncated]` e nunca excedem o limite após a ocultação. Os trechos nunca aparecem individualmente. O item permanece em `in_progress` até a atualização terminal.
+- Se o agente corrigir uma compactação encerrada com um novo resumo, remoção de erro ou outro status terminal, o sistema atualiza o item no mesmo lugar e registra a correção em outra linha. O evento `session.compaction_fired` e os hooks abaixo não são disparados novamente. O campo `ended_at` mantém o horário do primeiro estado terminal.
+
+A linha do tempo da Web mostra uma linha compacta com **Compactando contexto…**, **Contexto compactado**, **Falha ao compactar o contexto** ou **Compactação de contexto cancelada**. Quando há um resumo do agente, expanda a linha para lê-lo.
+
+### O evento `session.compaction_fired`
+
+Na primeira observação de cada ID de compactação, o CompozyOS registra um evento `session.compaction_fired`. O campo `content.raw` tem esta estrutura.
+
+```json
+{
+  "compaction_id": "c1f0b8f4-…",
+  "trigger": "agent",
+  "context_used": 171204,
+  "context_size": 200000
+}
+```
+
+O campo `trigger` recebe `requested` quando a compactação ocorre em um turno iniciado pelo CompozyOS para um [pedido de compactação](#compact-now-experimental) via CLI, HTTP, Web, ferramenta nativa ou objetivo. Nos demais casos, recebe `agent`. Os valores de `context_used` e `context_size` vêm do último relatório de uso com uma leitura de contexto anterior à primeira atualização da compactação. Leituras anteriores a outra compactação já encerrada são ignoradas. Sem esse relatório, os campos recebem `null` neste evento. Leia o evento com `compozy session events <session-id> --type session.compaction_fired`.
+
+### Marcadores de uso e medidor de contexto
+
+Os dados de uso da sessão (`GET /api/workspaces/{workspace_id}/sessions/{session_id}/usage/turns`, `compozy session usage --turns`) incluem um marcador `compactions[]` para cada compactação observada.
+
+```json
+{
+  "turn_id": "t_42",
+  "sequence": 919,
+  "at": "2026-10-08T14:02:39Z",
+  "compaction_id": "c1f0b8f4-…",
+  "trigger": "agent",
+  "status": "completed",
+  "context_used": 171204,
+  "context_size": 200000
+}
+```
+
+Apenas compactações observadas com um evento `session.compaction_fired` geram marcadores, em ordem de `sequence`. Os campos `turn_id`, `sequence`, `at` e `status` descrevem o registro mais recente do ID. Assim, um marcador passa de `in_progress` a `completed` quando a compactação termina. Quando desconhecidos, `context_used` e `context_size` ficam **ausentes**, sem valor `null`. O marcador não tem outro campo de limite.
+
+Após o primeiro status terminal de uma compactação, o objeto de contexto dos dados de uso (`GET …/usage`, `compozy session usage`) informa `state: "unknown"` e omite `used` e `size`. Isso permanece até o agente enviar outro relatório de uso com um valor de `used` do contexto. Relatórios apenas com contadores de tokens e totais de tokens nas respostas de prompts não restauram a ocupação. O primeiro status terminal limpa a ocupação acumulada, inclusive no turno da compactação, e preserva contadores e custos. Somente uma nova observação real de uso restaura `used` e `size`. Isso também vale ao reler ou reabrir a sessão. O medidor nunca apresenta o valor anterior à compactação como atual. O CompozyOS não define um limite de contexto próprio. Os dados de uso não incluem esse campo e o medidor da Web não tem faixa de alerta.
+
+### Hooks
+
+O hook `context.pre_compact` dispara na primeira atualização de um ID de compactação e `context.post_compact` dispara no máximo uma vez, no primeiro status terminal. Se a primeira observação já for terminal, o sistema executa primeiro o hook anterior e depois o posterior. Ambos usam o mesmo tipo de dados e servem apenas para observação. Um hook não pode impedir nem alterar a compactação. O único campo que aceita alteração é `labels`. Uma falha do hook gera um aviso no log sem afetar o registro.
+
+O **primeiro** status terminal de um ID fixa dois pontos. Ele determina quando `context.post_compact` dispara, com `status`, `summary` e `error` daquele registro, e o limite antes do qual as leituras de contexto deixam de contar. Uma correção posterior atualiza o item Compactação e o status **mais recente** informado como resultado por `compozy session compact` e pelos objetivos. Ela não dispara hooks novamente, preserva `ended_at` e mantém o limite.
+
+```json
+{"event":"context.pre_compact","session_id":"…","turn_id":"…","compaction_id":"c1f0b8f4-…","trigger":"agent"}
+{"event":"context.post_compact","session_id":"…","turn_id":"…","compaction_id":"c1f0b8f4-…","trigger":"agent","status":"completed","summary":"…"}
+```
+
+Os exemplos estão abreviados. Todos os dados também incluem `timestamp` e os campos comuns de contexto da sessão. Selecione os hooks com o filtro `compaction_trigger` (`requested` ou `agent`). Consulte o [catálogo de eventos de hooks](/docs/hooks/event-catalog#context-events-experimental) e a [referência de filtros](/docs/hooks/declaration#matchers).
+
+## Compactar agora (experimental)
+
+Compactar agora é experimental nesta versão. A ação pede ao agente que compacte o próprio contexto. Ela depende do comando que o agente anuncia na última atualização `available_commands_update`. Usa `compact` ou, na ausência dele, `compress`. O CompozyOS envia um turno de prompt separado com o texto exato `/<command>` e entrega de **manutenção**.
+
+- O turno não expande skills, não usa complementos do harness nem executa o hook `input.pre_submit`.
+- Ele não inclui instruções de inicialização nem avança o estado de entrega dessas instruções.
+- Ele não inclui nem consome reproduções de retomada pendentes ou contexto importado. Esses dados acompanham o próximo prompt comum uma única vez.
+
+O sistema registra de forma persistente a obrigação de fazer uma reprodução adiada. Se a substituição do runtime ou a recuperação reconstruir a sessão do agente e o turno seguinte for apenas de manutenção, o sistema salva o bloco de reprodução limitada com o vínculo aceito do agente nos metadados da sessão (`pending_resume_replay`). O bloco persiste após o turno de manutenção, uma parada, a reinicialização do daemon e a retomada nativa por `session/load`, que restaura o bloco salvo sem reconstruí-lo. O próximo prompt comum entrega o bloco uma vez e o remove. Se o daemon não conseguir salvar a remoção, registra `session.replay.consumption_persist_failed` e mantém a obrigação. Limpar a conversa ou voltar a um ponto anterior descarta a reprodução pendente.
+
+O sistema registra o turno como qualquer outro. Ele inclui uma linha de entrada com o texto `/<command>`, um evento `session.compaction.requested` com `session_id`, `command` e `requested_by` que faz a compactação informar `trigger: "requested"`, além das atualizações de compactação enviadas pelo agente. O campo `requested_by` identifica quem fez o pedido.
+
+| `requested_by` | Solicitante                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli`          | `compozy session compact` identifica uma requisição HTTP ou UDS cujo `User-Agent` começa com `compozy-cli`. Essa verificação tem prioridade. |
+| `web`          | A interface Web envia uma requisição com o cabeçalho `X-Compozy-Client-ID` iniciado por `web-`.                                              |
+| `tool`         | A ferramenta nativa `compozy__session_compact`.                                                                                              |
+| `goal`         | O turno de compactação gerenciado pelo executor de objetivos.                                                                                |
+| `http`         | Qualquer outro solicitante via HTTP ou UDS.                                                                                                  |
+
+Esse valor atribui a origem para auditoria e não autentica o solicitante. Quem enviar um desses cabeçalhos fica registrado com a origem correspondente.
+
+A CLI, as operações HTTP e UDS, a ferramenta nativa, a ação na Web e o executor de objetivos usam o mesmo fluxo. Uma solicitação durante um turno ou outro pedido de compactação em andamento falha com `session_busy`. Se o agente não anunciar nenhum dos dois comandos, a solicitação falha com `compaction_unsupported`. Se a sessão estiver parada ou ainda iniciando, o sistema retorna o erro existente `session_not_promptable`.
+
+### CLI
+
+```bash
+$ compozy session compact 01JD8K3M5V7XQ2R9T4W6Y8Z0AB
+Compaction requested: /compact (prompt 01JD8M0Q4R2S6T8V0W2X4Y6Z8C)
+Compaction completed
+
+$ compozy session compact 01JD8K3M5V7XQ2R9T4W6Y8Z0AB -o json
+{
+  "session_id": "01JD8K3M5V7XQ2R9T4W6Y8Z0AB",
+  "prompt_id": "01JD8M0Q4R2S6T8V0W2X4Y6Z8C",
+  "command": "compact",
+  "outcome": "completed"
+}
+```
+
+O comando só aceita as flags herdadas `-o`, `--json` e `--profile`. Ele acompanha os eventos da sessão até o fim do turno de compactação. A saída para leitura humana começa com a linha `Compaction requested`. A opção `-o json` exibe apenas o objeto de quatro chaves, `-o jsonl` o exibe como um registro e `-o toon` exibe um objeto chamado `session_compact`. O campo `outcome` tem um dos valores a seguir.
+
+| `outcome`                          | Significado                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `completed`, `failed`, `cancelled` | Status terminal atual da compactação observada ao fim do turno.                       |
+| `turn_completed`                   | O turno terminou e o registro de compactação mais recente, se houver, não é terminal. |
+| `turn_failed`                      | O turno falhou e o registro de compactação mais recente, se houver, não é terminal.   |
+
+O resultado segue o registro de compactação mais recente do turno, mesmo que já tenha havido um estado terminal. Se o agente corrigir uma compactação concluída antes do fim do turno (de `completed` para `failed` ou de `failed` para `completed`), vale o status corrigido.
+
+Em caso de recusa, o comando exibe a mensagem de erro do daemon. A opção `-o json` grava `{"error": …, "code": …}` em stderr.
+
+```bash
+$ compozy session compact 01JD8K3M5V7XQ2R9T4W6Y8Z0AB
+error: session: prompt already in progress
+$ compozy session compact 01JD8P1…
+error: session: agent does not advertise a compaction command
+```
+
+A primeira recusa é `session_busy` e a segunda é `compaction_unsupported`. Consulte as flags na referência gerada de [`compozy session compact`](/docs/cli/session/compact).
+
+### HTTP e UDS
+
+`POST /api/workspaces/{workspace_id}/sessions/{session_id}/compact` (`compactSession`, experimental) aceita o corpo `{}` e responde antes do término do turno.
+
+```http
+HTTP/1.1 202 Accepted
+{"session_id":"01JD8K3M5V7XQ2R9T4W6Y8Z0AB","prompt_id":"01JD8M0Q4R2S6T8V0W2X4Y6Z8C","command":"compact","status":"accepted"}
+```
+
+| Condição                                                | Status | `code`                     |
+| ------------------------------------------------------- | ------ | -------------------------- |
+| Há um turno ou outro pedido de compactação em andamento | `409`  | `session_busy`             |
+| O agente não anuncia `compact` nem `compress`           | `409`  | `compaction_unsupported`   |
+| Sessão não encontrada                                   | `404`  | Erros de sessão existentes |
+| A sessão está parada ou ainda está iniciando            | `400`  | `session_not_promptable`   |
+
+O corpo do erro é `{"error": "session: prompt already in progress", "code": "session_busy"}`. O código `202` indica que a solicitação foi aceita. O campo `prompt_id` identifica o turno de compactação. Acompanhe o resultado pelos eventos desse turno (`GET …/events?turn_id=<prompt_id>`) ou pelo item Compactação.
+
+### Ferramenta nativa
+
+Os agentes usam `compozy__session_compact` do conjunto `compozy__sessions` (risco `mutating`, experimental) com a entrada `{"session_id": "01JD8K3M5V7XQ2R9T4W6Y8Z0AB"}`. A ferramenta atua em uma sessão ociosa do workspace do solicitante e retorna o mesmo corpo que a resposta HTTP `202`. O sistema registra o pedido com `requested_by: "tool"`.
+
+A ferramenta recusa a operação nas mesmas duas situações e retorna o mesmo código estruturado e texto de erro da CLI e de HTTP no formato habitual de erro de ferramenta.
+
+```json
+{
+  "code": "session_busy",
+  "tool_id": "compozy__session_compact",
+  "message": "session: prompt already in progress"
+}
+```
+
+O campo `code` contém `session_busy` durante um turno ou outro pedido de compactação em andamento e `compaction_unsupported` quando o agente não anuncia nenhum dos dois comandos. Decida como agir com base em `code`. Nenhuma das recusas usa o código genérico `tool_conflict`. Em `POST /api/tools/{id}/invoke`, ambas retornam respostas `409` com esses códigos, como na operação específica de compactação. As demais falhas mantêm os códigos de erro padrão das ferramentas. Uma sessão inativa constitui entrada inválida.
+
+### Web
+
+O botão **Compactar agora** fica abaixo do medidor na barra lateral de contexto da sessão. Ele só aparece quando a sessão anuncia `compact` ou `compress`. Fica desativado durante um turno, enquanto a própria solicitação está em andamento ou se a sessão está parada ou iniciando. Uma recusa (`session_busy` ou `compaction_unsupported`) aparece abaixo do botão com o texto original do daemon. Outras falhas exibem “Não foi possível solicitar a compactação. Tente novamente.” A mensagem desaparece na próxima tentativa ou no fim do turno. A Web envia seu ID de cliente com a solicitação e o daemon registra `requested_by: "web"`.
+
+A tabela mostra o que aparece na Web durante e após a compactação pelo agente.
+
+| Local                            | O que aparece                                                                                                                                                                                                                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linha do tempo                   | Um item Compactação por ID, atualizado no mesmo lugar. Pode mostrar “Compactando contexto…”, “Contexto compactado”, “Falha ao compactar o contexto” com o erro do agente ou “Compactação de contexto cancelada”. Outros status aparecem sem alterações. Expanda “Resumo” para ler o resumo do agente, se houver. |
+| Lista de turnos na barra lateral | Um marcador por compactação observada. “Compactação do agente” indica iniciativa do agente e “Compactação solicitada” indica um pedido. O marcador inclui o status (`in_progress` aparece como “em andamento”, os demais permanecem iguais) e os tokens antes → depois, quando conhecidos.                       |
+| Medidor de contexto              | Entre o primeiro status terminal e o próximo relatório de uso do agente, o medidor e a dica exibem “Uso de contexto desconhecido” e “Contexto compactado. Aguardando o próximo relatório de uso do agente.” Nos demais casos sem dados, aparece “Este agente ainda não informou o uso do contexto.”              |
+
+O valor anterior do marcador vem de `context_used`. O valor posterior vem do primeiro relatório de uso de um turno posterior antes da próxima compactação. Cada valor só aparece quando conhecido. O medidor e a lista de turnos consultam o uso a cada registro de compactação, ao terminar a solicitação de Compactar agora e a cada atualização de uso. Assim, a compactação aparece ainda durante o turno.
+
+### Objetivo
+
+O turno de compactação de contexto do executor de objetivos usa o mesmo comando anunciado no fluxo gerenciado de prompts. Isso preserva a identidade do prompt, os controles de consistência, o cancelamento e a recuperação, sem consumir um turno do objetivo. O resultado segue o status atual do registro de compactação mais recente do turno. O valor `completed` indica sucesso. Os valores `failed` e `cancelled` indicam insucesso. Uma correção antes do fim do turno (de `completed` para `failed` ou de `failed` para `completed`) muda o resultado. Após uma compactação observada como `completed`, o contexto do objetivo permanece em `unknown` até que outro relatório inclua `used` e um `size` positivo. Só o uso ou apenas contadores não bastam. Se o agente não informar o ciclo de vida da compactação, vale a regra existente. Um término normal do turno conta como sucesso e o contexto fica em `pending`. O próximo relatório mais recente precisa mostrar `used` abaixo do valor anterior à compactação. Caso contrário, o objetivo recria o contexto inicial. Um agente que não anuncia nenhum dos comandos segue diretamente o fluxo existente de recriação. Consulte [Contexto e recuperação](/docs/loops/goals#context-and-recovery).
+
+## Notas de atualização
+
+Não é necessária nenhuma etapa manual.
+
+- **O histórico arquivado anteriormente é restaurado.** Versões anteriores arquivavam a parte central de sessões longas quando o contexto ultrapassava um limite. A migração `00009` do banco de sessões restaura esses eventos e reconstrói as entradas da transcrição e as rotas de ferramentas. O histórico completo de uma sessão compactada volta a aparecer em `compozy session history` e `compozy session events`. Ele também volta à transcrição, à busca, à estrutura e às âncoras de fork e reversão usadas pela linha do tempo da Web. Eventos removidos por reversão da conversa continuam arquivados. Hoje, só a reversão arquiva eventos. Na próxima leitura ou reconstrução de uma sessão já revertida, o sistema refaz a base de reprodução da reversão com os eventos restaurados.
+- **Os registros antigos de `session.compaction_fired` ficam como histórico opaco.** Linhas gravadas antes da atualização preservam os dados originais em `compozy session events`. Elas nunca geram marcadores de uso nem itens na linha do tempo.
+- **Configurações descontinuadas são arquivadas sem recusa.** O guia de migração lista o que o daemon arquiva de `config.toml` e o que ignora. Se não puder gravar o arquivo, o daemon continua o carregamento. Os valores descontinuados ficam inativos e a próxima leitura repete a tentativa. Consulte [Remoção da memória](/docs/migration#memory-removal).

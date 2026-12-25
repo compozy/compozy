@@ -1,4 +1,16 @@
-import type { SessionReportData } from "../types";
+import type { SessionReportData } from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
+import type {
+  AgentInstanceProposalDisposition,
+  AgentInstanceReadStatus,
+  CheckSummary,
+  ReadEvidence,
+  UnsatisfiedRead,
+} from "@/systems/agent";
+import { type ThreadMessageLike } from "./session-report-picks";
+
+export { pickedProposal } from "./session-report-picks";
 
 export interface ReportProposal {
   title: string;
@@ -22,6 +34,7 @@ export interface ReportToolSummary {
   writes_done: number;
   writes_maybe: number;
   denied: number;
+  errors?: number;
 }
 
 /**
@@ -50,7 +63,14 @@ export interface ReportPayload {
   /** Picks are durable; without it, the pick is read from the chat (older reports). */
   picksTracked: boolean;
   picks: ReportPick[];
+  /** Durable dismiss/snooze states keyed by 0-based proposal index. */
+  dispositions: AgentInstanceProposalDisposition[];
+  /** Informational briefing summary for `scheduled_briefing` reports. */
+  summary?: CheckSummary;
   toolCalls?: ReportToolSummary;
+  readStatus?: AgentInstanceReadStatus;
+  readEvidence: ReadEvidence[];
+  unsatisfiedReads: UnsatisfiedRead[];
   occurrenceId?: string;
   /** A proposed skill's review (S9); the card offers Review, not pick. */
   skillReviewId?: string;
@@ -132,12 +152,93 @@ function picksOf(value: unknown): ReportPick[] {
 function toolSummary(value: unknown): ReportToolSummary | undefined {
   const raw = record(value);
   if (!raw) return undefined;
+  const errors = count(raw.errors);
   return {
     total: count(raw.total),
     writes_done: count(raw.writes_done),
     writes_maybe: count(raw.writes_maybe),
     denied: count(raw.denied),
+    ...(errors > 0 ? { errors } : {}),
   };
+}
+
+function dispositionsOf(value: unknown): AgentInstanceProposalDisposition[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const raw = record(item);
+    if (!raw || typeof raw.proposal_index !== "number") return [];
+    const state = raw.state === "dismissed" || raw.state === "snoozed" ? raw.state : null;
+    if (!state) return [];
+    return [
+      {
+        instance_id: text(raw.instance_id) ?? "",
+        report_id: text(raw.report_id) ?? "",
+        proposal_index: raw.proposal_index,
+        state,
+        snoozed_until: text(raw.snoozed_until) ?? null,
+        actor: text(raw.actor) ?? "operator",
+        updated_at: text(raw.updated_at) ?? "",
+      },
+    ];
+  });
+}
+
+function summaryOf(value: unknown, locale: Locale): CheckSummary | undefined {
+  const raw = record(value);
+  if (!raw) return undefined;
+  const title = text(raw.title);
+  const body = text(raw.body);
+  if (!title && !body) return undefined;
+  const itemKeys = Array.isArray(raw.item_keys)
+    ? raw.item_keys.flatMap(entry => (text(entry) ? [entry as string] : []))
+    : undefined;
+  return {
+    title: title ?? m.session_status_scheduled_briefing({}, { locale }),
+    body: body ?? "",
+    ...(itemKeys && itemKeys.length > 0 ? { item_keys: itemKeys } : {}),
+  };
+}
+
+const READ_STATUSES = new Set<AgentInstanceReadStatus>([
+  "ok",
+  "incomplete_read",
+  "skipped",
+  "failed",
+]);
+
+function readStatusOf(value: unknown): AgentInstanceReadStatus | undefined {
+  const status = text(value) as AgentInstanceReadStatus | undefined;
+  return status && READ_STATUSES.has(status) ? status : undefined;
+}
+
+function readEvidenceOf(value: unknown): ReadEvidence[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const raw = record(item);
+    const readId = text(raw?.read_id);
+    if (!raw || !readId) return [];
+    return [
+      {
+        read_id: readId,
+        tool_id: text(raw.tool_id) ?? "",
+        call_seq: count(raw.call_seq),
+        resource_ref: text(raw.resource_ref) ?? "",
+        ...(text(raw.baseline_ref) ? { baseline_ref: text(raw.baseline_ref) } : {}),
+        summary: text(raw.summary) ?? "",
+        complete: raw.complete === true,
+      },
+    ];
+  });
+}
+
+function unsatisfiedReadsOf(value: unknown): UnsatisfiedRead[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const raw = record(item);
+    const readId = text(raw?.read_id);
+    if (!raw || !readId) return [];
+    return [{ read_id: readId, reason: text(raw.reason) ?? "" }];
+  });
 }
 
 function eventSource(value: unknown): ReportEventSource | undefined {
@@ -194,7 +295,7 @@ function itemSources(raw: Record<string, unknown>, proposals: readonly unknown[]
 }
 
 /** The bounded per-kind payload, read defensively: a malformed field reads as absent. */
-export function reportPayload(data: SessionReportData): ReportPayload {
+export function reportPayload(data: SessionReportData, locale: Locale): ReportPayload {
   const raw = (
     typeof data.payload === "object" && data.payload !== null ? data.payload : {}
   ) as Record<string, unknown>;
@@ -203,7 +304,12 @@ export function reportPayload(data: SessionReportData): ReportPayload {
     proposals: proposals.flatMap(proposalOf),
     picksTracked: raw.picks_tracked === true,
     picks: picksOf(raw.picks),
+    dispositions: dispositionsOf(raw.dispositions),
+    summary: summaryOf(raw.summary, locale),
     toolCalls: toolSummary(raw.tool_calls),
+    readStatus: readStatusOf(raw.read_status),
+    readEvidence: readEvidenceOf(raw.read_evidence),
+    unsatisfiedReads: unsatisfiedReadsOf(raw.unsatisfied_reads),
     occurrenceId: text(raw.occurrence_id),
     skillReviewId: text(raw.skill_review_id),
     source: eventSource(raw.source),
@@ -222,8 +328,53 @@ export function reportPayload(data: SessionReportData): ReportPayload {
   };
 }
 
-/** The live fields a report read projects: picks, proposal status and tool calls. */
-const PROJECTED_FIELDS = ["proposals", "picks", "picks_tracked", "tool_calls", "occurrence_id"];
+/** True when a report is an informational scheduled briefing rather than a write-activity card. */
+export function isScheduledBriefingReport(
+  data: Pick<SessionReportData, "kind">,
+  payload: Pick<ReportPayload, "reason" | "summary">
+): boolean {
+  if (data.kind === "scheduled_briefing") return true;
+  return (
+    data.kind === "activity" &&
+    (payload.reason === "scheduled_briefing" || payload.summary !== undefined)
+  );
+}
+
+export type ActiveProposalDisposition =
+  | { state: "dismissed" }
+  | { state: "snoozed"; snoozedUntil: string };
+
+/** Active disposition for one 0-based proposal index; expired snoozes read as unresolved again. */
+export function activeProposalDisposition(
+  dispositions: readonly AgentInstanceProposalDisposition[],
+  index: number,
+  nowMs: number = Date.now()
+): ActiveProposalDisposition | null {
+  const entry = dispositions.find(item => item.proposal_index === index);
+  if (!entry) return null;
+  if (entry.state === "dismissed") return { state: "dismissed" };
+  if (entry.state === "snoozed" && entry.snoozed_until) {
+    const wakeAt = Date.parse(entry.snoozed_until);
+    if (Number.isFinite(wakeAt) && wakeAt > nowMs) {
+      return { state: "snoozed", snoozedUntil: entry.snoozed_until };
+    }
+  }
+  return null;
+}
+
+/** The live fields a report read projects: picks, dispositions, summary, read audit, and tool calls. */
+const PROJECTED_FIELDS = [
+  "proposals",
+  "picks",
+  "picks_tracked",
+  "dispositions",
+  "summary",
+  "tool_calls",
+  "read_status",
+  "read_evidence",
+  "unsatisfied_reads",
+  "occurrence_id",
+];
 
 /**
  * The transcript's copy of a report with the daemon's current projection laid over it. Without a
@@ -239,48 +390,13 @@ export function withProjection(data: SessionReportData, projected: unknown): Ses
   return { ...data, payload };
 }
 
-interface ThreadMessageLike {
-  role?: string;
-  createdAt?: Date;
-  content?: unknown;
-}
-
-function messageText(message: ThreadMessageLike) {
-  if (!Array.isArray(message.content)) return "";
-  return message.content
-    .map(part =>
-      (part as { type?: string; text?: string }).type === "text"
-        ? (part as { text?: string }).text
-        : ""
-    )
-    .join("")
-    .trim();
-}
-
-/** A choice sends its title as an ordinary prompt, so that prompt is the record of the pick. */
-export function pickedProposal(
-  messages: readonly ThreadMessageLike[],
-  proposals: readonly { title: string }[],
-  reportedAt: string
-): string | undefined {
-  const since = Date.parse(reportedAt);
-  const titles = new Set(proposals.map(proposal => proposal.title));
-  for (const message of messages) {
-    if (message.role !== "user") continue;
-    if (message.createdAt && message.createdAt.getTime() < since) continue;
-    const said = messageText(message);
-    if (titles.has(said)) return said;
-  }
-  return undefined;
-}
-
 interface ReportPartLike {
   type?: string;
   name?: string;
   data?: unknown;
 }
 
-function reportPartData(part: unknown): SessionReportData | null {
+export function reportPartData(part: unknown): SessionReportData | null {
   const candidate = part as ReportPartLike | null;
   if (!candidate || typeof candidate !== "object") return null;
   const named =
@@ -291,8 +407,8 @@ function reportPartData(part: unknown): SessionReportData | null {
 }
 
 /** A brake pause: the `failure` report with reason `unattended`. */
-export function isUnattendedPause(data: SessionReportData) {
-  return data.kind === "failure" && reportPayload(data).reason === "unattended";
+export function isUnattendedPause(data: SessionReportData, locale: Locale) {
+  return data.kind === "failure" && reportPayload(data, locale).reason === "unattended";
 }
 
 type PauseIndex = ReadonlyMap<string, SessionReportData>;
@@ -303,13 +419,13 @@ const pausesByMessage = new WeakMap<object, readonly SessionReportData[]>();
 // Per messages array: every pause report on the thread shares one index.
 const indexByThread = new WeakMap<readonly unknown[], PauseIndex>();
 
-function messagePauses(message: ThreadMessageLike): readonly SessionReportData[] {
+function messagePauses(message: ThreadMessageLike, locale: Locale): readonly SessionReportData[] {
   const cached = pausesByMessage.get(message);
   if (cached) return cached;
   const pauses = Array.isArray(message.content)
     ? message.content.flatMap(part => {
         const data = reportPartData(part);
-        return data && isUnattendedPause(data) ? [data] : [];
+        return data && isUnattendedPause(data, locale) ? [data] : [];
       })
     : [];
   pausesByMessage.set(message, pauses);
@@ -321,14 +437,15 @@ function messagePauses(message: ThreadMessageLike): readonly SessionReportData[]
  * and shared by every pause report on it.
  */
 export function newestUnattendedPauses(
-  messages: readonly ThreadMessageLike[] | undefined
+  messages: readonly ThreadMessageLike[] | undefined,
+  locale: Locale = getLocale()
 ): PauseIndex {
   if (!messages) return EMPTY_INDEX;
   const cached = indexByThread.get(messages);
   if (cached) return cached;
   const index = new Map<string, SessionReportData>();
   for (const message of messages) {
-    for (const data of messagePauses(message)) {
+    for (const data of messagePauses(message, locale)) {
       const current = index.get(data.instance_id);
       if (!current || data.created_at > current.created_at) index.set(data.instance_id, data);
     }
@@ -343,7 +460,8 @@ export function newestUnattendedPauses(
  */
 export function newestUnattendedReportId(
   messages: readonly ThreadMessageLike[] | undefined,
-  instanceId: string
+  instanceId: string,
+  locale: Locale
 ): string | undefined {
-  return newestUnattendedPauses(messages).get(instanceId)?.report_id;
+  return newestUnattendedPauses(messages, locale).get(instanceId)?.report_id;
 }

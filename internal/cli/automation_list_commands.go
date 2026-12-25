@@ -6,6 +6,19 @@ import (
 )
 
 func newAutomationJobsCommand(deps commandDeps) *cobra.Command {
+	cmd := newAutomationJobListCommand(deps)
+	list := newAutomationJobListCommand(deps)
+	list.Use = "list"
+	list.Short = "List automation jobs"
+	cmd.AddCommand(list,
+		newAutomationJobsCreateCommand(deps), newAutomationJobsGetCommand(deps),
+		newAutomationJobsUpdateCommand(deps), newAutomationJobsDeleteCommand(deps),
+		newAutomationJobsTriggerCommand(deps), newAutomationJobsHistoryCommand(deps))
+	return cmd
+}
+
+func newAutomationJobListCommand(deps commandDeps) *cobra.Command {
+	var agent string
 	var (
 		scopeRaw     string
 		workspaceRef string
@@ -46,6 +59,7 @@ func newAutomationJobsCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 
+			query.AgentName = agent
 			query.AllWorkspaces = wantsAllWorkspaces(cmd)
 			page, err := client.ListAutomationJobs(cmd.Context(), query)
 			if err != nil {
@@ -69,19 +83,16 @@ func newAutomationJobsCommand(deps commandDeps) *cobra.Command {
 		false,
 		"Filter by enabled state; use --enabled=false for disabled jobs",
 	)
-	cmd.Flags().StringVar(&targetRaw, "target", "", "Filter by target: agent, loop, or task")
+	cmd.Flags().StringVar(&targetRaw, "target", "", "Filter by target (agent, agent_instance, loop or task)")
+	cmd.Flags().StringVar(&agent, "agent", "", "Filter by exact agent name")
 	cmd.Flags().StringVar(&loopName, "loop", "", "Filter by loop target name")
 	cmd.Flags().StringVar(&search, "query", "", "Search jobs by name, agent, prompt, scope, source, or schedule")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after this automation job cursor")
 	cmd.Flags().IntVar(&limit, "limit", automationpkg.DefaultListLimit, "Maximum jobs per page")
 
-	cmd.AddCommand(
-		newAutomationJobsCreateCommand(deps), newAutomationJobsGetCommand(deps),
-		newAutomationJobsUpdateCommand(deps), newAutomationJobsDeleteCommand(deps),
-		newAutomationJobsTriggerCommand(deps), newAutomationJobsHistoryCommand(deps),
-	)
 	addAllWorkspacesFlag(cmd)
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -141,8 +152,7 @@ func newAutomationTriggersCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().
 		StringVar(&scopeRaw, automationScopeKey, "", "Filter by scope: user (aliases: @user, global) or workspace")
-	cmd.Flags().
-		StringVar(&workspaceRef, "workspace", "", "Override workspace filter (ID, name, or path)")
+	cmd.Flags().StringVar(&workspaceRef, "workspace", "", "Override workspace filter (ID, name, or path)")
 	cmd.Flags().StringVar(&eventRaw, automationEventKey, "", "Filter by activation event")
 	cmd.Flags().
 		StringVar(&sourceRaw, automationSourceKey, "", "Filter by definition source: config, package, or dynamic")
@@ -165,6 +175,7 @@ func newAutomationTriggersCommand(deps commandDeps) *cobra.Command {
 	)
 	addAllWorkspacesFlag(cmd)
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

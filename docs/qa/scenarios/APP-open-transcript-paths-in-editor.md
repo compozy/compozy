@@ -4,7 +4,7 @@ area: APP
 title: Open file paths from an assistant message in the editor
 persona: Dora
 journey: J-desktop-attach-daily
-expected: In the packaged desktop app, a plain click on a path in an assistant message opens it in the project's Files app as a tab beside the session, and Command or Control click opens it at its line in the last-used Open in target (Configured editor until another is chosen); outside-workspace and credential paths ask first and Cancel opens nothing; failures toast; browser tabs open the viewer on a plain click and show no Open in control; the Settings Editor command applies without restart.
+expected: In the packaged desktop app, a plain click on a path in an assistant message opens it in the project's Files app as a tab beside the session, and Command or Control click opens it at its line in the last-used editor (Configured editor until another is chosen); outside-workspace and credential paths ask first and Cancel opens nothing; failures toast; browser tabs open the viewer on a plain click and show no Open in control; the Settings Editor command applies without restart.
 entry_points: packaged desktop main window transcript (inline code and markdown links in assistant messages); Files app viewer Open in; Settings › General › Editor command; compozy config set desktop.editor_command
 qa_status: partial
 bug_ids:
@@ -32,6 +32,19 @@ Control click is unchanged. Steps 2 and 8 are rewritten again for this.
 QA impact (#2154): on native Windows hosts (browser tabs as well as Desktop), `daemon.os` from
 `/api/runtime/identity` and Windows drive paths in session/workspace metadata enable Windows path
 resolution in transcript links, so `C:\...` paths render as file links instead of `[blocked]`.
+
+QA impact 2026-12-23 (Files app UX): Command or Control click still opens the last-used editor, else the
+Configured editor. The new terminals and Default app never become that target. The steps do not change.
+Not walked.
+
+QA impact (settings read, 2026-12-24): a daemon that is too slow to answer the settings read does not
+take the Configured editor away. The app uses the last command that it read from the same daemon. Step 9
+is new. Not walked.
+
+QA impact 2026-12-24 (inherited conversation): a path in the earlier conversation of a continued or
+forked session now opens in the directory of the session that wrote it. Use a session whose source
+ran in another worktree. Expand the earlier conversation, then use a plain click and a Command or
+Control click on a path. Both open the file of the source worktree. Not walked.
 
 Introduced for issue #1167 (spec `open-paths-in-editor`, US-001–US-007). Walk it once on the
 integrated branch with a real packaged desktop app and a real editor (for example VS Code with
@@ -63,6 +76,10 @@ Walk:
    lands on Settings › General. Restore the working command and click again without restarting.
 8. Open the same session in a browser tab on the same daemon: a plain click opens the Files app tab,
    its viewer has no Open in control, and Command or Control click also opens the Files app tab.
+9. After one successful Command or Control click, suspend the lab daemon process (`kill -STOP <pid>`) and
+   click the same path again: the Configured editor opens the file after about two seconds and no toast
+   appears. Resume the process (`kill -CONT <pid>`), change the editor command, and click again: the app
+   uses the new command.
 
 Owning automated coverage: web `file-path-links.test.ts` (UT-030/UT-031), `message-markdown.test.tsx`
 (UT-040–UT-046, UT-048), `session-messages.test.tsx` (UT-044 reply card), Settings

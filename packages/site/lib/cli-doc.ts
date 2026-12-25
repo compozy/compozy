@@ -3,6 +3,9 @@
  * Ported from `web/src/drafts/docs/cli.ts`; the Cobra generator and its pages stay unchanged.
  */
 
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_cli";
+
 export interface CliFlag {
   short: string;
   long: string;
@@ -39,11 +42,13 @@ export interface CliHeading {
 
 const FENCE = "```\\n([\\s\\S]*?)\\n```";
 const USAGE = new RegExp(`^${FENCE}`, "m");
-const SYNOPSIS = /^### Synopsis\n+([\s\S]*?)(?=\n#{2,3} |$)/;
-const EXAMPLES = new RegExp(`### Examples\\n+${FENCE}\\n*`);
-const OPTIONS = new RegExp(`### Options\\n+${FENCE}\\n*`);
-const INHERITED = new RegExp(`### Options inherited from parent commands\\n+${FENCE}\\n*`);
-const SUBCOMMANDS = /## Subcommands\n+((?:\|.*\n?)+)/;
+const SYNOPSIS = /^### (?:Synopsis|Sinopse)\n+([\s\S]*?)(?=\n#{2,3} |$)/;
+const EXAMPLES = new RegExp(`### (?:Examples|Exemplos)\\n+${FENCE}\\n*`);
+const OPTIONS = new RegExp(`### (?:Options|Opções)\\n+${FENCE}\\n*`);
+const INHERITED = new RegExp(
+  `### (?:Options inherited from parent commands|Opções herdadas dos comandos superiores)\\n+${FENCE}\\n*`
+);
+const SUBCOMMANDS = /## (?:Subcommands|Subcomandos)\n+((?:\|.*\n?)+)/;
 const FLAG = /^\s*(?:(-\w), )?(--[\w-]+)(?: ([A-Za-z]\S*))?\s{2,}(.*)$/;
 const ROW = /^\| \[([^\]]+)\]\(\/docs\/([^)]+)\)\s*\| (.*?)\s*\|$/;
 /** The generator opens every command page with the command as an h2. */
@@ -125,7 +130,9 @@ function usageOf(body: string): { usage: string; rest: string } {
   const after = body.slice(synopsis[0].length).trimStart();
   return {
     usage: (last[1] ?? "").trim(),
-    rest: [prose ? `### Synopsis\n\n${prose}` : "", after].filter(Boolean).join("\n\n"),
+    rest: [prose ? `${synopsis[0].split("\n", 1)[0]}\n\n${prose}` : "", after]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }
 
@@ -164,6 +171,8 @@ export function readCliDoc(slug: string, source: string, description: string): C
 
 /** The anchor id Fumadocs gives a heading (github-slugger rules, without duplicate counters). */
 export function headingSlug(text: string): string {
+  if (text === "Formatos de saída") return "output-formats";
+  if (text === "Sinopse") return "synopsis";
   return text
     .trim()
     .toLowerCase()
@@ -182,28 +191,41 @@ export function cliHeadings(rest: string): CliHeading[] {
   return headings;
 }
 
+const sectionTitles = {
+  Usage: m.docs_cli_usage,
+  Subcommands: m.docs_cli_subcommands,
+  Examples: m.docs_cli_examples,
+  Options: m.docs_cli_options,
+  "Inherited options": m.docs_cli_inherited,
+};
+
+export function cliSectionTitle(title: keyof typeof sectionTitles, locale: Locale) {
+  return sectionTitles[title]({}, { locale });
+}
+
 export interface CliSection {
-  title: string;
+  title: keyof typeof sectionTitles;
   count: number;
 }
 
 /** The template's own sections, in page order, with how many entries each holds. */
 export function cliSections(cli: CliDoc): CliSection[] {
-  return [
+  const sections: CliSection[] = [
     { title: "Usage", count: cli.usage ? 1 : 0 },
     { title: "Subcommands", count: cli.subcommands.length },
     { title: "Examples", count: cli.examples.length },
     { title: "Options", count: cli.flags.length },
     { title: "Inherited options", count: cli.inherited.length },
-  ].filter(section => section.count > 0);
+  ];
+  return sections.filter(section => section.count > 0);
 }
 
 /** "On this page": the template's sections, then the headings of whatever the generator added. */
-export function cliToc(cli: CliDoc): CliHeading[] {
+export function cliToc(cli: CliDoc, locale: Locale = "en"): CliHeading[] {
   return [
     ...cliSections(cli).map(section => ({
       id: headingSlug(section.title),
-      title: section.title,
+      title: cliSectionTitle(section.title, locale),
       depth: 2 as const,
     })),
     ...cliHeadings(cli.rest),

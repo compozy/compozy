@@ -15,6 +15,12 @@ export const DIALOG_TONE_EYEBROW: Record<DialogTone, string> = {
   neutral: "text-muted-foreground",
 };
 
+/**
+ * Text column of an icon header with a title and no eyebrow or description. The
+ * column takes the 26px height of the well, so the single line sits on its center.
+ */
+export const DIALOG_TITLE_ONLY_CLASS = "flex min-h-6.5 flex-col justify-center";
+
 /** Extra classes for the `KindIcon tone="well"` plate; `neutral` adds none. */
 export const DIALOG_ICON_WELL_TONE: Record<DialogTone, string | undefined> = {
   brand: "bg-brand-tint text-brand-strong",

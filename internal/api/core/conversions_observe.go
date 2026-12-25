@@ -23,6 +23,7 @@ func ObserveHealthPayloadFromHealth(health *observepkg.Health) contract.ObserveH
 	}
 	return contract.ObserveHealthPayload{
 		Status:             health.Status,
+		Reasons:            observeHealthReasonPayloads(health.Reasons),
 		UptimeSeconds:      health.UptimeSeconds,
 		ActiveSessions:     health.ActiveSessions,
 		ActiveAgents:       health.ActiveAgents,
@@ -35,6 +36,20 @@ func ObserveHealthPayloadFromHealth(health *observepkg.Health) contract.ObserveH
 		Activities:         SessionActivityHealthPayloadsFromObserve(health.Activities),
 		Version:            health.Version,
 	}
+}
+
+func observeHealthReasonPayloads(reasons []observepkg.HealthReason) []contract.ObserveHealthReasonPayload {
+	if len(reasons) == 0 {
+		return nil
+	}
+	payloads := make([]contract.ObserveHealthReasonPayload, 0, len(reasons))
+	for _, reason := range reasons {
+		payloads = append(payloads, contract.ObserveHealthReasonPayload{
+			Code: reason.Code, Severity: reason.Severity, Count: reason.Count,
+			LastAt: optionalTime(reason.LastAt), Message: reason.Message,
+		})
+	}
+	return payloads
 }
 
 // LoopExecutionHealthPayloadFromObserve converts observer Loop-execution health into the shared status payload.

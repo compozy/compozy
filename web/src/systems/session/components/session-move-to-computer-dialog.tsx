@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import {
@@ -6,6 +9,7 @@ import {
 } from "../hooks/use-session-move-dialog";
 import type { SessionPayload } from "../types";
 import { SessionMoveAccessDialog } from "./session-move-access-dialog";
+import { SessionMoveChildren } from "@/systems/session/components/session-move-children";
 import { SessionMoveReleaseBlock } from "./session-move-release-block";
 import { SessionMoveToComputerDialogView } from "./session-move-to-computer-dialog-view";
 
@@ -31,6 +35,7 @@ export function SessionMoveToComputerDialog({
   onOpenComputers,
 }: SessionMoveToComputerDialogProps) {
   const dialog = useSessionMoveDialog({
+    preflightEnabled: open,
     source,
     sourceComputer,
     onClose: () => onOpenChange(false),
@@ -50,6 +55,8 @@ export function SessionMoveToComputerDialog({
   return (
     <MoveDialogContent
       dialog={dialog}
+      source={source}
+      sourceComputer={sourceComputer}
       open={open && !dialog.progress?.moved}
       onOpenChange={onOpenChange}
       onOpenComputers={onOpenComputers}
@@ -57,14 +64,20 @@ export function SessionMoveToComputerDialog({
   );
 }
 
-function moveDialogSubmit(dialog: SessionMoveDialogState) {
+function moveDialogSubmit(dialog: SessionMoveDialogState, locale: Locale) {
   switch (dialog.phase) {
     case "writers-changed":
-      return { label: "Stop and move", submit: dialog.confirmWriters };
+      return {
+        label: m.session_moves_stop_and_move({}, { locale }),
+        submit: dialog.confirmWriters,
+      };
     case "failed":
-      return { label: "Try again", submit: dialog.retry };
+      return { label: m.session_moves_try_again({}, { locale }), submit: dialog.retry };
     case "progress":
-      return { label: `Move to ${dialog.targetName}`, submit: dialog.submit };
+      return {
+        label: m.session_moves_move_to_name({ name: dialog.targetName }, { locale }),
+        submit: dialog.submit,
+      };
     default:
       return { label: dialog.model.primaryLabel, submit: dialog.submit };
   }
@@ -72,17 +85,24 @@ function moveDialogSubmit(dialog: SessionMoveDialogState) {
 
 function MoveDialogContent({
   dialog,
+  source,
+  sourceComputer,
   open,
   onOpenChange,
   onOpenComputers,
-}: Pick<SessionMoveToComputerDialogProps, "open" | "onOpenChange" | "onOpenComputers"> & {
+}: Pick<
+  SessionMoveToComputerDialogProps,
+  "open" | "onOpenChange" | "onOpenComputers" | "source" | "sourceComputer"
+> & {
   dialog: SessionMoveDialogState;
 }) {
+  const locale = useLocale();
+
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
-  const { label, submit } = moveDialogSubmit(dialog);
+  const { label, submit } = moveDialogSubmit(dialog, locale);
   const refusal = dialog.preflightError
-    ? { message: dialog.preflightError, actionLabel: "Try again", onAction: dialog.retryPreflight }
+    ? { message: dialog.preflightError }
     : dialog.sessionRefusal;
   return (
     <SessionMoveToComputerDialogView
@@ -117,11 +137,28 @@ function MoveDialogContent({
       }
       selectedId={dialog.selectedId}
       sessionRefusal={refusal}
+      refusalDetails={
+        dialog.sessionRefusal?.code === "move_live_descendants" ? (
+          <SessionMoveChildren
+            key={dialog.preflightUpdatedAt}
+            source={source}
+            computerId={sourceComputer}
+            refresh={dialog.refreshPreflight}
+          />
+        ) : null
+      }
+      onRetryPreflight={dialog.retryPreflight ?? (() => void dialog.refreshPreflight())}
+      refreshing={dialog.isPreflightFetching}
       source={dialog.source}
       steps={progress?.steps}
       stepsNote={
         progress?.note ??
-        (progress?.committed ? `Waiting for ${dialog.targetName} to start the session.` : null)
+        (progress?.committed
+          ? m.session_moves_waiting_for_target_name_to_start_the_session(
+              { target_name: dialog.targetName },
+              { locale }
+            )
+          : null)
       }
       targetLoading={dialog.targetLoading}
       targets={dialog.targets}

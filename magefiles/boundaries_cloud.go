@@ -25,9 +25,11 @@ func cloudBoundaryViolations() ([]string, error) {
 			}
 			// The integration-tagged harness runs its own cloud and provider fixture.
 			switch name {
-			case "internal/testutil/remotetest/cloud_integration.go",
+			case "internal/testutil/remotetest/apple_identity_integration.go",
+				"internal/testutil/remotetest/cloud_integration.go",
 				"internal/testutil/remotetest/identity_integration.go",
 				"internal/testutil/remotetest/resend_integration.go",
+				"internal/testutil/remotetest/revenuecat_integration.go",
 				"internal/testutil/remotetest/stripe_integration.go",
 				"internal/testutil/remotetest/cmd/remotetest/activation.go",
 				"internal/testutil/remotetest/cmd/remotetest/billing.go",

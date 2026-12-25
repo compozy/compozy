@@ -3,14 +3,10 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -45,8 +41,8 @@ type sessionPromptCommandFlags struct {
 }
 
 var (
-	errPromptIdentityPairRequired = errors.New("cli: --message-id and --idempotency-key must be provided together")
-	errPromptIdentityBlank        = errors.New("cli: prompt identity flags must not be blank")
+	errPromptIdentityPairRequired = cliErrorf("cli: --message-id and --idempotency-key must be provided together")
+	errPromptIdentityBlank        = cliErrorf("cli: prompt identity flags must not be blank")
 )
 
 func newSessionPromptCommand(deps commandDeps) *cobra.Command {
@@ -70,6 +66,7 @@ func newSessionPromptCommand(deps commandDeps) *cobra.Command {
 		"",
 		"Stable command idempotency key for an explicit retry",
 	)
+	addMessageFileFlag(cmd)
 	cmd.Flags().StringArrayVar(&flags.attachmentPaths, "attachment", nil, "Attach a file path (repeatable)")
 	bindSessionPromptRuntimeFlags(cmd, &flags.runtime)
 	bindSessionPromptOriginFlags(cmd, flags)
@@ -78,10 +75,13 @@ func newSessionPromptCommand(deps commandDeps) *cobra.Command {
 
 func newSessionPromptCobraCommand(deps commandDeps, flags *sessionPromptCommandFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:   "prompt <id> <message>",
+		Use:   "prompt <id> [message]",
 		Short: "Send a prompt to a session",
 		Example: `  # Send a follow-up prompt to an active session
   compozy session prompt sess_1234 "Summarize the current changes."
+
+  # Send a long message from a file, or from standard input with -
+  compozy session prompt sess_1234 --message-file ./brief.md
 
   # Select the runtime snapshot for this prompt
   compozy session prompt sess_1234 "Review the patch." \
@@ -123,21 +123,21 @@ func (flags *sessionPromptCommandFlags) validateArgs(cmd *cobra.Command, args []
 		}
 	}
 	if modeCount > 1 {
-		return errors.New("cli: choose only one of --queue, --interrupt, or --steer")
+		return cliErrorf("cli: choose only one of --queue, --interrupt, or --steer")
 	}
 	if err := warnExpectedTurnAlias(cmd); err != nil {
 		return err
 	}
 	if (cmd.Flags().Changed("expected-turn") || cmd.Flags().Changed("expected-turn-id")) &&
 		strings.TrimSpace(flags.expectedTurnID) == "" {
-		return errors.New("cli: --expected-turn must not be blank")
+		return cliErrorf("cli: --expected-turn must not be blank")
 	}
-	if len(args) != 2 {
-		return fmt.Errorf("cli: session prompt accepts 2 args, received %d", len(args))
+	if err := validateSessionMessageArgs(cmd, args); err != nil {
+		return err
 	}
 	for _, path := range flags.attachmentPaths {
 		if strings.TrimSpace(path) == "" {
-			return errors.New("cli: --attachment path must not be blank")
+			return cliErrorf("cli: --attachment path must not be blank")
 		}
 	}
 	return flags.validateOriginFlags(cmd)
@@ -150,7 +150,11 @@ func (flags *sessionPromptCommandFlags) run(deps commandDeps) func(*cobra.Comman
 			return err
 		}
 		if mode == OutputJSONL && (flags.queue || flags.interrupt || flags.steer) {
-			return errors.New("cli: busy-input prompt actions do not support jsonl output")
+			return cliErrorf("cli: busy-input prompt actions do not support jsonl output")
+		}
+		args, err = sessionMessageArgs(cmd, args)
+		if err != nil {
+			return err
 		}
 		messageID, idempotencyKey, err := flags.promptIdentity(cmd)
 		if err != nil {
@@ -165,7 +169,7 @@ func (flags *sessionPromptCommandFlags) run(deps commandDeps) func(*cobra.Comman
 			return err
 		}
 		if runtimeSelection != nil && flags.steer {
-			return errors.New("cli: runtime selection applies only to submitted prompts")
+			return cliErrorf("cli: runtime selection applies only to submitted prompts")
 		}
 		if !flags.steer {
 			flags.credentials, err = flags.originCredentials(cmd, deps, client)
@@ -180,7 +184,13 @@ func (flags *sessionPromptCommandFlags) run(deps commandDeps) func(*cobra.Comman
 		if mode == OutputJSONL {
 			return flags.streamJSONL(cmd, client, args, runtimeSelection, messageID, idempotencyKey)
 		}
-		record, err := runSessionPromptAction(cmd, client, args, flags, runtimeSelection, messageID, idempotencyKey)
+		live := newSessionPromptLiveOutput(cmd, mode, args[0], messageID)
+		record, err := runSessionPromptAction(
+			live.context(), client, args, flags, runtimeSelection, messageID, idempotencyKey,
+		)
+		if live.shows(&record, err) {
+			return live.finish(record.Events, err)
+		}
 		if err != nil {
 			return err
 		}
@@ -203,21 +213,18 @@ func (flags *sessionPromptCommandFlags) streamJSONL(
 }
 
 func runSessionPromptAction(
-	cmd *cobra.Command,
+	ctx context.Context,
 	client sessionPromptClient,
 	args []string,
 	flags *sessionPromptCommandFlags,
 	runtime *contract.PromptRuntimeSelectionPayload,
 	messageID, idempotencyKey string,
 ) (SessionPromptRecord, error) {
-	if cmd == nil {
-		return SessionPromptRecord{}, errors.New("cli: command is required")
-	}
 	if client == nil {
-		return SessionPromptRecord{}, errors.New("cli: daemon client is required")
+		return SessionPromptRecord{}, cliErrorf("cli: daemon client is required")
 	}
 	if flags.steer {
-		return client.SteerSessionPrompt(cmd.Context(), args[0], contract.SteerPromptRequest{
+		return client.SteerSessionPrompt(ctx, args[0], contract.SteerPromptRequest{
 			Text: args[1], MessageID: messageID, IdempotencyKey: idempotencyKey,
 			ExpectedTurnID: strings.TrimSpace(flags.expectedTurnID), Attachments: flags.attachments,
 		})
@@ -233,7 +240,7 @@ func runSessionPromptAction(
 	if flags.interrupt {
 		request.Mode = contract.PromptModeInterrupt
 	}
-	return sendSessionPromptWithOrigin(cmd.Context(), client, args[0], request, flags.credentials)
+	return sendSessionPromptWithOrigin(ctx, client, args[0], request, flags.credentials)
 }
 
 func (flags *sessionPromptCommandFlags) promptIdentity(cmd *cobra.Command) (string, string, error) {
@@ -246,7 +253,7 @@ func promptIdentityFromFlags(
 	rawIdempotencyKey string,
 ) (string, string, error) {
 	if cmd == nil {
-		return "", "", errors.New("cli: command is required")
+		return "", "", cliErrorf("cli: command is required")
 	}
 	messageChanged := cmd.Flags().Changed("message-id")
 	idempotencyChanged := cmd.Flags().Changed("idempotency-key")
@@ -256,11 +263,11 @@ func promptIdentityFromFlags(
 	if !messageChanged {
 		messageID, err := store.NewID("msg")
 		if err != nil {
-			return "", "", fmt.Errorf("cli: generate prompt message id: %w", err)
+			return "", "", wrapCLIError("cli: generate prompt message id", err)
 		}
 		idempotencyKey, err := store.NewID("idem")
 		if err != nil {
-			return "", "", fmt.Errorf("cli: generate prompt idempotency key: %w", err)
+			return "", "", wrapCLIError("cli: generate prompt idempotency key", err)
 		}
 		return messageID, idempotencyKey, nil
 	}
@@ -314,7 +321,7 @@ func newSessionEventsCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if follow {
-				return streamSessionEvents(cmd, client, args[0], query)
+				return streamSessionEvents(cmd, client, deps.pollInterval, args[0], query)
 			}
 
 			events, err := client.SessionEvents(cmd.Context(), args[0], query)
@@ -347,7 +354,7 @@ func streamPromptEventsJSONL(
 
 		var payload any
 		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			return fmt.Errorf("cli: decode prompt event: %w", err)
+			return wrapCLIError("cli: decode prompt event", err)
 		}
 		return writeJSONLine(cmd, payload)
 	})
@@ -404,74 +411,4 @@ func newSessionHistoryCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().Int64Var(&afterSequence, "after", 0, "Show turns after the supplied event sequence")
 	cmd.Flags().StringVar(&archive, "archive", "active", "Select active, archived, or all events")
 	return cmd
-}
-
-func streamSessionEvents(
-	cmd *cobra.Command,
-	client sessionEventStreamClient,
-	id string,
-	query SessionEventQuery,
-) error {
-	mode, err := resolveOutputFormat(cmd)
-	if err != nil {
-		return err
-	}
-
-	encoder := json.NewEncoder(cmd.OutOrStdout())
-	encoder.SetEscapeHTML(false)
-
-	err = client.StreamSessionEvents(cmd.Context(), id, query, "", func(event SSEEvent) error {
-		var payload SessionEventRecord
-		if len(event.Data) > 0 {
-			if err := json.Unmarshal(event.Data, &payload); err != nil {
-				return fmt.Errorf("cli: decode session stream event: %w", err)
-			}
-		}
-		if payload.Type == "" {
-			payload.Type = event.Event
-		}
-
-		switch mode {
-		case OutputJSON, OutputJSONL:
-			if err := encoder.Encode(payload); err != nil {
-				return err
-			}
-		case OutputToon:
-			if err := writeRawCommandOutput(cmd, renderToonObject("event", []string{
-				sessionSequenceKey,
-				extensionTypeKey,
-				sessionAgentNameKey,
-				sessionTurnIDKey,
-				cliOutputTimestampKey,
-				cliContentKey,
-			}, []string{
-				strconv.FormatInt(payload.Sequence, 10),
-				payload.Type,
-				payload.AgentName,
-				payload.TurnID,
-				formatTime(payload.Timestamp),
-				compactJSON(payload.Content),
-			})); err != nil {
-				return err
-			}
-		default:
-			if err := writeRawCommandOutput(cmd, strings.Join([]string{
-				stringOrDash(formatTime(payload.Timestamp)),
-				stringOrDash(payload.Type),
-				stringOrDash(payload.AgentName),
-				stringOrDash(compactJSON(payload.Content)),
-			}, "  ")); err != nil {
-				return err
-			}
-		}
-
-		if payload.Type == session.EventTypeSessionStopped {
-			return errStopSSE
-		}
-		return nil
-	})
-	if errors.Is(err, errStopSSE) {
-		return nil
-	}
-	return err
 }

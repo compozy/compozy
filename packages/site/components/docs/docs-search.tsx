@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_search";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Search across every docs page: grouped by section, filterable, keyboard-driven, on the site's index. */
 import {
@@ -18,6 +20,7 @@ import {
   cn,
 } from "@compozy/ui";
 import { CornerDownRight } from "@compozy/ui/icons";
+import { sitePath } from "@/lib/site-locale";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
@@ -29,8 +32,8 @@ import {
   type DocsSearchSuggestion,
   type ResultGroup,
 } from "@/components/docs/docs-search-results";
+import type { DocsFrameSection } from "@/components/docs/docs-frame";
 import { useDocsSearch } from "@/components/docs/hooks/use-docs-search";
-import type { DocsTab } from "@/lib/docs-shell";
 
 const CHIP = cn(
   "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border px-3 text-[13px] transition-colors",
@@ -40,7 +43,8 @@ const CHIP_ON = "border-site-light-350 bg-site-light-100 text-fg";
 const CHIP_OFF = "border-site-light-100 bg-transparent text-muted-foreground hover:text-fg";
 
 interface DocsSearchProps {
-  tabs: readonly DocsTab[];
+  /** The navigation that the sidebar frame gets. Its titles answer a query before the server does. */
+  sections: readonly DocsFrameSection[];
   total: number;
   suggested: readonly DocsSearchSuggestion[];
   /** Top-level folder icons by path segment, as the sidebar draws them. */
@@ -91,23 +95,35 @@ function Results(props: {
   icons: DocsSearchProps["icons"];
   onOpen: (url: string) => void;
 }) {
-  if (props.failed && props.query.trim()) {
-    return (
+  const locale = useSiteLocale();
+  const failure =
+    props.failed && props.query.trim() ? (
       <div role="status" className="flex flex-col items-center gap-4 px-4 py-10 text-center">
-        <p className="m-0 text-[14px] text-muted-foreground">Search is unavailable right now.</p>
+        <p className="m-0 text-[14px] text-muted-foreground">
+          {m.docs_search_error({}, { locale })}
+        </p>
         <Button type="button" variant="outline" size="sm" onClick={props.retry}>
-          Try again
+          {m.docs_search_retry({}, { locale })}
         </Button>
       </div>
+    ) : null;
+  if (props.groups.length === 0) {
+    if (failure) return failure;
+    if (props.loading) {
+      return (
+        <p role="status" className="m-0 px-4 py-10 text-center text-[14px] text-muted-foreground">
+          {m.docs_search_loading({}, { locale })}
+        </p>
+      );
+    }
+    return (
+      <CommandEmpty className="px-4 py-10 text-center text-[14px] text-muted-foreground">
+        {m.docs_search_empty({ query: props.query.trim() }, { locale })}
+      </CommandEmpty>
     );
   }
   return (
     <>
-      {props.loading && props.groups.length === 0 ? null : (
-        <CommandEmpty className="px-4 py-10 text-center text-[14px] text-muted-foreground">
-          No page matches “{props.query.trim()}”.
-        </CommandEmpty>
-      )}
       {props.groups.map(group => (
         <CommandGroup key={group.key} heading={group.heading}>
           {group.rows.map(row => (
@@ -120,16 +136,18 @@ function Results(props: {
           ))}
         </CommandGroup>
       ))}
+      {failure}
     </>
   );
 }
 
 function Palette(props: DocsSearchProps & { onClose: () => void }) {
+  const locale = useSiteLocale();
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [tag, setTag] = useState<DocsTab | null>(null);
+  const [tag, setTag] = useState<DocsFrameSection | null>(null);
   const { hits, loading, failed, retry } = useDocsSearch(query, tag?.label ?? null);
-  const groups = resultGroups(props, query, hits, tag);
+  const groups = resultGroups(props, query, hits, tag, locale);
   const urls = groups.flatMap(group => group.rows.map(row => row.url));
   // The highlighted row. cmdk moves it only when the query text changes, so a section filter that
   // swaps the results would leave nothing for Enter to open: fall back to the first row shown.
@@ -137,7 +155,7 @@ function Palette(props: DocsSearchProps & { onClose: () => void }) {
   const active = urls.includes(picked) ? picked : (urls[0] ?? "");
   const open = (url: string) => {
     props.onClose();
-    router.push(url);
+    router.push(sitePath(url, locale));
   };
   return (
     <Command
@@ -151,12 +169,15 @@ function Palette(props: DocsSearchProps & { onClose: () => void }) {
         variant="quiet"
         value={query}
         onValueChange={setQuery}
-        placeholder={`Search ${props.total} pages`}
+        placeholder={m.docs_search_search_pages(
+          { count: props.total.toLocaleString(locale) },
+          { locale }
+        )}
         className="h-12 text-[16px]"
       />
       <div
         role="group"
-        aria-label="Section"
+        aria-label={m.docs_search_section({}, { locale })}
         className={cn("docs-tabs flex gap-1.5 overflow-x-auto border-y px-3 py-2.5", LINE)}
       >
         <button
@@ -165,17 +186,17 @@ function Palette(props: DocsSearchProps & { onClose: () => void }) {
           onClick={() => setTag(null)}
           className={cn(CHIP, tag === null ? CHIP_ON : CHIP_OFF)}
         >
-          All
+          {m.docs_search_all({}, { locale })}
         </button>
-        {props.tabs.map(tab => (
+        {props.sections.map(section => (
           <button
-            key={tab.id}
+            key={section.id}
             type="button"
-            aria-pressed={tag?.id === tab.id}
-            onClick={() => setTag(tab)}
-            className={cn(CHIP, tag?.id === tab.id ? CHIP_ON : CHIP_OFF)}
+            aria-pressed={tag?.id === section.id}
+            onClick={() => setTag(section)}
+            className={cn(CHIP, tag?.id === section.id ? CHIP_ON : CHIP_OFF)}
           >
-            {tab.label}
+            {section.label}
           </button>
         ))}
       </div>
@@ -198,16 +219,16 @@ function Palette(props: DocsSearchProps & { onClose: () => void }) {
       >
         <span className="inline-flex items-center gap-1.5">
           <Kbd>↑</Kbd>
-          <Kbd>↓</Kbd> Navigate
+          <Kbd>↓</Kbd> {m.docs_search_navigate({}, { locale })}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <Kbd>
             <CornerDownRight className="size-3" aria-hidden />
           </Kbd>
-          Open
+          {m.docs_search_open({}, { locale })}
         </span>
         <span className="ml-auto inline-flex items-center gap-1.5">
-          <Kbd>esc</Kbd> Close
+          <Kbd>esc</Kbd> {m.docs_search_close({}, { locale })}
         </span>
       </div>
     </Command>
@@ -216,6 +237,7 @@ function Palette(props: DocsSearchProps & { onClose: () => void }) {
 
 /** The palette. Its body mounts only while open, so every opening starts from an empty query. */
 export function DocsSearch(props: DocsSearchProps) {
+  const locale = useSiteLocale();
   const { search, close, searchOpener } = useDocsChrome();
   return (
     <Dialog open={search} onOpenChange={open => !open && close()}>
@@ -226,8 +248,10 @@ export function DocsSearch(props: DocsSearchProps) {
         className="site-docs top-[12vh] w-[calc(100%-2rem)] max-w-[680px] translate-y-0 overflow-hidden rounded-[18px] border border-site-light-150 bg-[#111111] p-0 shadow-[0_40px_120px_var(--site-dark-600)] sm:max-w-[680px]"
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>Search the docs</DialogTitle>
-          <DialogDescription>Search {props.total} pages</DialogDescription>
+          <DialogTitle>{m.docs_search_search({}, { locale })}</DialogTitle>
+          <DialogDescription>
+            {m.docs_search_search_pages({ count: props.total.toLocaleString(locale) }, { locale })}
+          </DialogDescription>
         </DialogHeader>
         <Palette {...props} onClose={close} />
       </DialogContent>

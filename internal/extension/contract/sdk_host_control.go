@@ -1,12 +1,18 @@
 package contract
 
 import (
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 var sdkHostControlTypes = []NamedType{
+	{Name: "HeartbeatSourceRequest", Value: source.Request{}},
+	{Name: "HeartbeatSourceItem", Value: source.Item{}},
+	{Name: "HeartbeatSourceResult", Value: source.Result{}},
+	{Name: "HeartbeatSourceLimits", Value: source.Limits{}},
+	{Name: "HeartbeatSourceWorkspaceRef", Value: source.WorkspaceRef{}},
 	{Name: "SessionChangedNotification", Value: SessionChangedNotification{}},
 	{Name: "LoopExecutionRecord", Value: execution.Record{}},
 	{Name: "LoopExecutionKind", Value: execution.Kind("")},

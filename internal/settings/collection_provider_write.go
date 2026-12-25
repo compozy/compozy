@@ -155,6 +155,19 @@ func (s *service) putProviderLocked(
 		return mutationResultForCollection(CollectionProviders, ScopeUser, "", WriteTargetGlobalConfig), nil
 	}
 
+	if err := s.writeProviderOverlay(ctx, target, name, values, settings, windowOnly); err != nil {
+		return MutationResult{}, err
+	}
+	return mutationResultAtPath(
+		mutationResultForProvider(target.Kind(), classification.liveOnly && len(secretWrites) == 0),
+		target.Path(),
+	), nil
+}
+
+func (s *service) writeProviderOverlay(
+	ctx context.Context, target compozyconfig.WriteTarget, name string,
+	values map[string]any, settings ProviderSettings, windowOnly bool,
+) error {
 	if _, err := s.editConfigOverlay(
 		ctx,
 		"",
@@ -170,13 +183,10 @@ func (s *service) putProviderLocked(
 			return editor.SetTable(path, values)
 		},
 	); err != nil {
-		return MutationResult{}, fmt.Errorf("settings: write provider %q: %w", name, err)
+		return fmt.Errorf("settings: write provider %q: %w", name, err)
 	}
 
-	return mutationResultAtPath(
-		mutationResultForProvider(target.Kind(), classification.liveOnly && len(secretWrites) == 0),
-		target.Path(),
-	), nil
+	return nil
 }
 
 // providerTableWriteTarget resolves the global write target of a provider table rebuild and
@@ -197,11 +207,7 @@ func (s *service) preserveProviderOptionalFields(
 	name string,
 	settings ProviderSettings,
 ) (ProviderSettings, error) {
-	if (settings.AuthLoginCmdSet || strings.TrimSpace(settings.AuthLoginCmd) != "") &&
-		(settings.AuthACPMethodSet || strings.TrimSpace(settings.AuthACPMethod) != "") &&
-		(settings.VertexSet || settings.Vertex != nil) &&
-		settings.RuntimeMCP != "" && settings.SteerCapability != "" &&
-		settings.SessionEnv != nil && settings.AutoCompactWindow != nil {
+	if providerOptionalFieldsSet(settings) {
 		return settings, nil
 	}
 	cfg, _, err := s.loadConfig(ctx, ScopeUser, "", "")
@@ -382,4 +388,12 @@ func vaultSecretOwnerPrefix(namespace string, owner string) (string, error) {
 		return "", fmt.Errorf("settings: invalid secret owner %q: %w", normalizedOwner, err)
 	}
 	return prefix, nil
+}
+
+func providerOptionalFieldsSet(settings ProviderSettings) bool {
+	return (settings.AuthLoginCmdSet || strings.TrimSpace(settings.AuthLoginCmd) != "") &&
+		(settings.AuthACPMethodSet || strings.TrimSpace(settings.AuthACPMethod) != "") &&
+		(settings.VertexSet || settings.Vertex != nil) &&
+		settings.RuntimeMCP != "" && settings.SteerCapability != "" &&
+		settings.SessionEnv != nil && settings.AutoCompactWindow != nil
 }

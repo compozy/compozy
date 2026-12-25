@@ -58,6 +58,7 @@ func (m *Manager) Supervise(ctx context.Context, now time.Time) error {
 		}
 	}
 	m.retryChildSettleWakes(ctx)
+	m.retryDeferredSpawnWakes(ctx)
 	return errors.Join(errs...)
 }
 
@@ -90,9 +91,10 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	warning := state.QuietWarning != nil && !target.supervisionWarningRecordedAt.Equal(state.QuietWarning.WarnedAt)
 	stop := !target.supervisionStopAt.IsZero() && !now.Before(target.supervisionStopAt)
 	target.mu.Unlock()
-	if changed {
-		m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), true, "")
+	if m.retryEarlyStopClassification(ctx, target) || changed {
+		m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), settledTurn{})
 	}
+	m.flushEarlyStopRetry(ctx, target)
 	target.supervisionInspectMu.Unlock()
 	if attentionChanged {
 		if err := m.recordSupervisionEvent(ctx, target, events.SessionSupervisionSourceError, state); err != nil {
@@ -201,6 +203,7 @@ func workSignalEqual(a, b WorkSignal) bool {
 		a.Ref == b.Ref &&
 		a.ValidUntil.Equal(b.ValidUntil) &&
 		a.StaleAttention == b.StaleAttention &&
+		a.OutsideRuntime == b.OutsideRuntime &&
 		a.AttentionReason == b.AttentionReason
 }
 

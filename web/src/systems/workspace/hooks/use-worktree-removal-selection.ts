@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/workspace";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
@@ -20,16 +23,21 @@ export interface WorktreeRemovalBatch {
  */
 export function worktreeCleanupReason(
   entry: WorktreeNestEntry,
-  workspaceId: string
+  workspaceId: string,
+  locale: Locale = getLocale()
 ): string | null {
   if (entry.discovered) return null;
   const row = entry.worktree;
-  if (!row) return "Worktree is not ready for removal";
-  if (row.workspace_id !== workspaceId) return "Belongs to another workspace";
-  if (!row.profile_name) return "Owning profile is unavailable";
-  if (row.profile_archived) return "Archived profile — restore the profile first";
-  if (row.agent_activity !== "idle") return "Worktree has an active session";
-  if (row.state !== "ready" && row.state !== "missing") return "Worktree is not ready for removal";
+  if (!row) return m.workspace_worktree_is_not_ready_for_removal({}, { locale });
+  if (row.workspace_id !== workspaceId)
+    return m.workspace_belongs_to_another_workspace({}, { locale });
+  if (!row.profile_name) return m.workspace_owning_profile_is_unavailable({}, { locale });
+  if (row.profile_archived)
+    return m.workspace_archived_profile_restore_the_profile_first({}, { locale });
+  if (row.agent_activity !== "idle")
+    return m.workspace_worktree_has_an_active_session_9({}, { locale });
+  if (row.state !== "ready" && row.state !== "missing")
+    return m.workspace_worktree_is_not_ready_for_removal({}, { locale });
   return null;
 }
 
@@ -91,12 +99,16 @@ export function useWorktreeRemovalSelection(
   entries: readonly WorktreeNestEntry[],
   onRemove: ((batch: WorktreeRemovalBatch) => void) | undefined
 ) {
+  const locale = useLocale();
+
   const { store } = useStoreBinding(workspaceId, () => selectionLogic.createStore());
   const context = useSelector(store, snapshot => snapshot.context);
-  const eligible = entries.filter(entry => worktreeCleanupReason(entry, workspaceId) === null);
+  const eligible = entries.filter(
+    entry => worktreeCleanupReason(entry, workspaceId, locale) === null
+  );
   const selectedIds = new Set(context.selected.map(row => row.key));
   const toggle = (entry: WorktreeNestEntry, shift = false) => {
-    if (worktreeCleanupReason(entry, workspaceId)) return;
+    if (worktreeCleanupReason(entry, workspaceId, locale)) return;
     const anchor = eligible.findIndex(row => row.key === context.anchor);
     const end = eligible.findIndex(row => row.key === entry.key);
     const range =
@@ -116,7 +128,7 @@ export function useWorktreeRemovalSelection(
     // remaining unchecked rows look selected.
     allEligibleSelected: eligible.length > 0 && eligible.every(row => selectedIds.has(row.key)),
     selectedIds,
-    reason: (entry: WorktreeNestEntry) => worktreeCleanupReason(entry, workspaceId),
+    reason: (entry: WorktreeNestEntry) => worktreeCleanupReason(entry, workspaceId, locale),
     start: () => store.trigger.start(),
     clear,
     selectAll,

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { isLoopEntityKind, type LoopEntityKind } from "./loop-input-kinds";
 
 export type LoopRequestFieldControl =
@@ -197,28 +199,32 @@ export function loopRequestFieldLabel(field: Pick<LoopRequestField, "name">): st
 
 function parseFieldValue(
   field: LoopRequestField,
-  raw: string
+  raw: string,
+  locale = getLocale()
 ): { value?: unknown; error?: string } {
   const label = loopRequestFieldLabel(field);
   const trimmed = raw.trim();
   if (trimmed === "") {
-    return field.required ? { error: `${label} is required.` } : {};
+    return field.required ? { error: m.loops_label_is_required({ label }, { locale }) } : {};
   }
   switch (field.control.kind) {
     case "select": {
       const option = field.control.options.find(candidate => candidate.token === raw);
-      return option ? { value: option.value } : { error: `${label} must be an offered value.` };
+      return option
+        ? { value: option.value }
+        : { error: m.loops_label_must_be_an_offered_value({ label }, { locale }) };
     }
     case "boolean":
       if (trimmed === "true") return { value: true };
       if (trimmed === "false") return { value: false };
-      return { error: `${label} must be Yes or No.` };
+      return { error: m.loops_label_must_be_yes_or_no({ label }, { locale }) };
     case "number":
     case "integer": {
       const parsed = Number(trimmed);
-      if (!Number.isFinite(parsed)) return { error: `${label} must be a number.` };
+      if (!Number.isFinite(parsed))
+        return { error: m.loops_label_must_be_a_number({ label }, { locale }) };
       if (field.control.kind === "integer" && !Number.isInteger(parsed)) {
-        return { error: `${label} must be a whole number.` };
+        return { error: m.loops_label_must_be_a_whole_number({ label }, { locale }) };
       }
       return { value: parsed };
     }
@@ -230,28 +236,29 @@ function parseFieldValue(
         const parsed: unknown = JSON.parse(trimmed);
         return Array.isArray(parsed) && parsed.every(value => typeof value === "string")
           ? { value: parsed }
-          : { error: `${label} must contain only entity IDs.` };
+          : { error: m.loops_label_must_contain_only_entity_ids({ label }, { locale }) };
       } catch {
-        return { error: `${label} must contain only entity IDs.` };
+        return { error: m.loops_label_must_contain_only_entity_ids({ label }, { locale }) };
       }
     }
     default:
       try {
         return { value: JSON.parse(trimmed) as unknown };
       } catch {
-        return { error: `${label} must be JSON.` };
+        return { error: m.loops_label_must_be_json({ label }, { locale }) };
       }
   }
 }
 
 export function checkLoopRequestFields(
   fields: readonly LoopRequestField[],
-  values: Readonly<Record<string, string>>
+  values: Readonly<Record<string, string>>,
+  locale = getLocale()
 ): LoopRequestPayloadCheck {
   const errors: Record<string, string> = {};
   const payload: Record<string, unknown> = {};
   for (const field of fields) {
-    const { value, error } = parseFieldValue(field, values[field.name] ?? "");
+    const { value, error } = parseFieldValue(field, values[field.name] ?? "", locale);
     if (error) {
       errors[field.name] = error;
       continue;
@@ -262,25 +269,31 @@ export function checkLoopRequestFields(
   return ok ? { ok, errors, payload } : { ok, errors };
 }
 
-export function checkLoopRequestJson(text: string, schema: unknown): LoopRequestPayloadCheck {
+export function checkLoopRequestJson(
+  text: string,
+  schema: unknown,
+  locale = getLocale()
+): LoopRequestPayloadCheck {
   const trimmed = text.trim();
   if (trimmed === "") {
     const required = stringList(asRecord(schema)?.required);
     if (required.length === 0) return { ok: true, errors: {}, payload: {} };
     return {
       ok: false,
-      errors: Object.fromEntries(required.map(key => [key, `${key} is required.`])),
+      errors: Object.fromEntries(
+        required.map(key => [key, m.loops_key_is_required({ key }, { locale })])
+      ),
     };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { ok: false, errors: { payload: "Payload must be JSON." } };
+    return { ok: false, errors: { payload: m.loops_payload_must_be_json({}, { locale }) } };
   }
   const record = asRecord(schema);
   if (record?.type === "object" && asRecord(parsed) === null) {
-    return { ok: false, errors: { payload: "Payload must be an object." } };
+    return { ok: false, errors: { payload: m.loops_payload_must_be_an_object({}, { locale }) } };
   }
   const missing = stringList(record?.required).filter(key => {
     const value = asRecord(parsed);
@@ -289,7 +302,9 @@ export function checkLoopRequestJson(text: string, schema: unknown): LoopRequest
   if (missing.length > 0) {
     return {
       ok: false,
-      errors: Object.fromEntries(missing.map(key => [key, `${key} is required.`])),
+      errors: Object.fromEntries(
+        missing.map(key => [key, m.loops_key_is_required({ key }, { locale })])
+      ),
     };
   }
   return { ok: true, errors: {}, payload: asRecord(parsed) ?? { value: parsed } };

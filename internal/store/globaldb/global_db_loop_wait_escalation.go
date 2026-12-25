@@ -19,7 +19,8 @@ type waitEscalationCell struct {
 	itemIndex        int
 }
 
-// EscalateDueLoopWaitsPage advances one stable page of authored wait ladders.
+// EscalateDueLoopWaitsPage advances one stable page of authored wait ladders. A row failure is
+// joined to the returned error and does not hold the later rows of the page.
 func (g *LoopRepo) EscalateDueLoopWaitsPage(
 	ctx context.Context,
 	now time.Time,
@@ -28,20 +29,32 @@ func (g *LoopRepo) EscalateDueLoopWaitsPage(
 ) (looppkg.WaitEscalationCursor, error) {
 	cells, next, err := g.listDueLoopWaitEscalations(ctx, now, cursor, limit)
 	if err != nil {
-		return looppkg.WaitEscalationCursor{}, err
+		return cursor, err
 	}
 	completed := cursor
+	var rowErrs []error
 	for _, cell := range cells {
-		if err := g.escalateDueLoopWait(ctx, now.UTC(), cell); err != nil {
-			if errors.Is(err, looppkg.ErrTransitionConflict) || errors.Is(err, looppkg.ErrInvalidTransition) {
-				completed = waitEscalationCursorForCell(cell)
-				continue
-			}
-			return completed, err
+		rowErr := g.escalateDueLoopWait(ctx, now.UTC(), cell)
+		if errors.Is(rowErr, looppkg.ErrTransitionConflict) || errors.Is(rowErr, looppkg.ErrInvalidTransition) {
+			rowErr = nil
+		}
+		if rowErr != nil && stopsLoopDuePage(ctx, rowErr) {
+			rowErrs = append(rowErrs, cell.row().wrap("escalate due wait", rowErr))
+			return completed, errors.Join(rowErrs...)
+		}
+		if rowErr != nil {
+			rowErr = g.reportBlockedLoopWait(ctx, cell.row(), rowErr, now)
+		}
+		if rowErr != nil {
+			rowErrs = append(rowErrs, cell.row().wrap("escalate due wait", rowErr))
 		}
 		completed = waitEscalationCursorForCell(cell)
 	}
-	return next, nil
+	return next, errors.Join(rowErrs...)
+}
+
+func (c waitEscalationCell) row() loopDueRow {
+	return loopDueRow{runID: c.runID, generation: c.generation, nodeID: c.nodeID, itemIndex: c.itemIndex}
 }
 
 func waitEscalationCursorForCell(cell waitEscalationCell) looppkg.WaitEscalationCursor {

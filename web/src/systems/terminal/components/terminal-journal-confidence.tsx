@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 
 import { cn, Pill } from "@compozy/ui";
@@ -12,7 +13,9 @@ export function TerminalJournalConfidence({
   detectedBy: TerminalDetectedBy;
   testId?: string;
 }) {
-  const confidence = terminalConfidenceCopy(detectedBy);
+  const locale = useLocale();
+
+  const confidence = terminalConfidenceCopy(detectedBy, locale);
   return (
     <Pill
       className={cn(confidence.estimated && "gap-1")}

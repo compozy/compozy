@@ -15,14 +15,16 @@ type SessionNavigationReader interface {
 	TranscriptOutline(context.Context, string) (transcript.OutlineResult, error)
 }
 
-// SessionTranscriptSearch searches retained projected messages using literal text.
+// SessionTranscriptSearch searches retained projected messages by literal text or by words.
 func (h *BaseHandlers) SessionTranscriptSearch(c *gin.Context) {
 	limit, err := ParseOptionalInt(c.Query("limit"))
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	query, err := (transcript.SearchQuery{Query: c.Query("q"), Limit: limit}).Normalize()
+	query, err := (transcript.SearchQuery{
+		Query: c.Query("q"), Limit: limit, Match: transcript.SearchMatchMode(c.Query("match")),
+	}).Normalize()
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
@@ -44,7 +46,7 @@ func (h *BaseHandlers) SessionTranscriptSearch(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// SessionTranscriptOutline returns the full retained sent-message trail.
+// SessionTranscriptOutline returns the full retained operator-message trail.
 func (h *BaseHandlers) SessionTranscriptOutline(c *gin.Context) {
 	id, _, ok := h.routeSessionRead(c)
 	if !ok {

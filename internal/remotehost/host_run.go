@@ -12,7 +12,9 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud bool) error {
+// start opens remote access. A requested start tells the cloud and needs every address of cfg. A start of the daemon
+// needs only the tunnel listener, and the minute sweep opens the other addresses when they become available.
+func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, requested bool) error {
 	identity := h.identity
 	keys, err := loadHostKeys(h.account, identity, h.opts.Now())
 	if err != nil {
@@ -24,7 +26,10 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 	}
 	// #nosec G118 -- the run owns cancel until its listeners and workers have joined.
 	lifetime, cancel := context.WithCancel(h.ctx)
-	run := &hostRun{ctx: lifetime, cancel: cancel, authority: keys.ca, syncEndpoint: h.opts.SyncIngress}
+	run := &hostRun{
+		ctx: lifetime, cancel: cancel, authority: keys.ca, syncEndpoint: h.opts.SyncIngress, startedAt: h.opts.Now(),
+		published: publishedAddresses{wake: make(chan struct{}, 1)},
+	}
 	run.setIngressConfig(cfg)
 	link := &controlLink{
 		cloud: h.cloud, id: identity.ComputerID, key: keys.signing, verifier: verifier,
@@ -35,6 +40,7 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 	}
 	sessions, err := NewSessions(ctx, h.store, identity, verifier, SessionOptions{
 		Now: h.opts.Now, RequireApproval: cfg.RequireDeviceApproval, MaxScopes: cfg.MaxScopes, Report: link.report,
+		Logger: h.opts.Logger,
 	})
 	if err != nil {
 		cancel()
@@ -52,31 +58,22 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 		}
 	}
 	run.handler = h.newListenerHandler(identity, keys, run)
-	var hosted string
-	var initial remoteproto.HostedTunnel
-	publish := func(endpoints []string, bound string) error {
-		hosted = bound
-		if !syncCloud {
-			return nil
+	if requested {
+		err = h.openRequestedListeners(ctx, run, cfg)
+	} else {
+		tunnel := []listenAddress{{ListenerTunnel, cfg.Listener}}
+		err = run.listeners.apply(
+			run.ctx, h.opts.Logger, tunnel, run.handler, func([]string, string) error { return nil },
+		)
+		if err == nil {
+			h.refreshListenersLocked(run, cfg)
 		}
-		if err := h.cloud.UpdateRemoteAccess(ctx, identity.ComputerID, keys.signing, true, endpoints); err != nil {
-			return err
-		}
-		if cfg.CloudRoute.Enabled && !h.config.CloudRoute.Enabled {
-			var err error
-			initial, err = h.provisionHosted(ctx, run, bound)
-			if err != nil {
-				return errors.Join(err, h.cloud.UpdateRemoteAccess(ctx, identity.ComputerID, keys.signing, false, nil))
-			}
-		}
-		return nil
 	}
-	if err := run.listeners.apply(run.ctx, cfg, run.handler, publish); err != nil {
+	if err != nil {
 		cancel()
 		return err
 	}
-	h.run = run
-	h.replaceHostedRoute(run, hosted, initial)
+	h.run, h.fault = run, nil
 	run.syncIngress(ctx)
 	run.workers.Go(func() {
 		link.run(run.ctx)
@@ -85,6 +82,35 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 		}
 	})
 	run.workers.Go(func() { h.sweepSessions(run) })
+	run.workers.Go(func() { h.publishLoop(run) })
+	return nil
+}
+
+func (h *Host) openRequestedListeners(ctx context.Context, run *hostRun, cfg config.RemoteConfig) error {
+	desired, err := h.listenerAddresses(cfg)
+	if err != nil {
+		return err
+	}
+	var hosted string
+	var initial remoteproto.HostedTunnel
+	publish := func(endpoints []string, bound string) error {
+		hosted = bound
+		if err := h.updateRemoteAccess(ctx, run, true, endpoints); err != nil {
+			return err
+		}
+		if cfg.CloudRoute.Enabled && !h.config.CloudRoute.Enabled {
+			var err error
+			initial, err = h.provisionHosted(ctx, run, bound)
+			if err != nil {
+				return errors.Join(err, h.updateRemoteAccess(ctx, run, false, nil))
+			}
+		}
+		return nil
+	}
+	if err := run.listeners.apply(run.ctx, h.opts.Logger, desired, run.handler, publish); err != nil {
+		return err
+	}
+	h.replaceHostedRoute(run, hosted, initial)
 	return nil
 }
 
@@ -140,7 +166,7 @@ func (h *Host) newListenerHandler(identity Identity, keys hostKeys, run *hostRun
 				}
 				return nil
 			},
-			wrapTunnelHandler: h.opts.WrapTunnelHandler,
+			wrapTunnelHandler: h.opts.WrapTunnelHandler, guard: newTunnelGuard(h.opts.Now), logger: h.opts.Logger,
 		}
 		return handler.outer()
 	}
@@ -156,11 +182,10 @@ func (h *Host) sweepSessions(run *hostRun) {
 		case <-run.ctx.Done():
 			return
 		case <-expiry.C:
-			run.syncIngress(run.ctx)
-			if err := run.sessions.Expire(run.ctx); err != nil {
-				h.opts.Logger.Warn("Remote session expiry failed", "error", err)
-			}
+			h.tickExpiry(run)
 		case <-sweep.C:
+			run.syncIngress(run.ctx)
+			h.followNetwork(run)
 			if !run.unlinked.Load() {
 				if err := run.sessions.Sweep(run.ctx); err != nil {
 					h.opts.Logger.Warn("Remote session sweep failed", "error", err)
@@ -168,6 +193,45 @@ func (h *Host) sweepSessions(run *hostRun) {
 			}
 		}
 	}
+}
+
+func (h *Host) tickExpiry(run *hostRun) {
+	hasLive, leaseExpired := run.expiryWorkPending()
+	if hasLive {
+		run.sessions.expireLiveRequests()
+	}
+	h.warnUnconfirmedAccess(run)
+	if !leaseExpired {
+		return
+	}
+	run.syncIngress(run.ctx)
+	if err := run.sessions.expireLease(run.ctx); err != nil {
+		h.opts.Logger.Warn("Remote session expiry failed", "error", err)
+	}
+}
+
+// warnUnconfirmedAccess logs once when phone access becomes unconfirmed.
+func (h *Host) warnUnconfirmedAccess(run *hostRun) {
+	age, unconfirmed := run.sessions.unconfirmedPhoneAccess(run.startedAt)
+	if unconfirmed && !run.accessWarned {
+		h.opts.Logger.Warn("remotehost: mobile access unconfirmed", "snapshot_age", age)
+	}
+	run.accessWarned = unconfirmed
+}
+
+func (r *hostRun) expiryWorkPending() (hasLive bool, leaseExpired bool) {
+	if r == nil || r.sessions == nil {
+		return false, false
+	}
+	r.sessions.mu.RLock()
+	hasLive = len(r.sessions.live) > 0
+	lease := r.sessions.admission.lease
+	blocked := r.sessions.admission.blocked
+	r.sessions.mu.RUnlock()
+	if lease.Sequence > 0 && !blocked && lease.ValidUntil <= r.sessions.now().Unix() {
+		leaseExpired = true
+	}
+	return hasLive, leaseExpired
 }
 
 func (r *hostRun) close() {

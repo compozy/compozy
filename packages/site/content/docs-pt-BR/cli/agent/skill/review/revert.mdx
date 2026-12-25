@@ -1,0 +1,45 @@
+---
+title: "compozy agent skill review revert"
+description: "Reverter uma revisão de skill"
+---
+
+## compozy agent skill review revert
+
+Reverter uma revisão de skill
+
+```
+compozy agent skill review revert <review-id> [flags]
+```
+
+### Opções
+
+```
+      --expected-digest string   Exigir o digest exibido na revisão
+  -h, --help                     ajuda para revert
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent skill review revert <review-id> -o json
+```

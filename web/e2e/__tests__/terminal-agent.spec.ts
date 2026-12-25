@@ -24,6 +24,7 @@ import {
 } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
 import { profilesOperatorSelectors, sessionWindowSelectors } from "../fixtures/selectors";
+import { openTerminalJournal } from "../fixtures/terminal-window";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
 
@@ -107,7 +108,7 @@ async function startAgentHarness(appPage: Page, runtime: BrowserRuntime): Promis
   await sessionUI.composerTextarea.fill("hold native approval");
   await sessionUI.composerTextarea.press("Enter");
   await expect(appPage.getByText("native approval ready")).toBeVisible({ timeout: 20_000 });
-  await expect(sessionUI.stopButton).toBeVisible({ timeout: 20_000 });
+  await sessionUI.expectStopAvailable(true, { timeout: 20_000 });
   const descriptor = await readHostedMcpDescriptor(
     path.join(runtime.paths.homeDir, "logs", "acpmock", `${MOCK_AGENT}.jsonl`)
   );
@@ -133,6 +134,25 @@ async function approveOnce(harness: AgentHarness, appPage: Page): Promise<void> 
   await expect(harness.sessionUI.permissionPrompt).toBeHidden();
 }
 
+/** The operator lets this agent type into every terminal of the workspace, for example from Settings. */
+async function allowTerminalInput(harness: AgentHarness, runtime: BrowserRuntime): Promise<void> {
+  if (!runtime.requestOperatorJSON) {
+    throw new Error("this runtime does not accept operator requests");
+  }
+  await runtime.requestOperatorJSON(
+    `/api/tool-approval-grants?workspace_id=${encodeURIComponent(harness.workspace.id)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        tool_id: "compozy__terminal_write",
+        decision: "allow",
+        scope: "agent",
+        agent_name: MOCK_AGENT,
+      }),
+    }
+  );
+}
+
 async function stopHoldingTurn(harness: AgentHarness, appPage: Page): Promise<void> {
   const sessionBase = `/api/workspaces/${encodeURIComponent(
     harness.workspace.id
@@ -143,7 +163,7 @@ async function stopHoldingTurn(harness: AgentHarness, appPage: Page): Promise<vo
       (new URL(response.url()).pathname === `${sessionBase}/prompt/cancel` ||
         new URL(response.url()).pathname === `${sessionBase}/stop`)
   );
-  await harness.sessionUI.stopButton.click();
+  await harness.sessionUI.stopSession();
   // The background process scan may already count the agent's terminal shell, which turns
   // Stop into a confirm dialog. Keep the shell: the test still reads that terminal afterwards.
   const keepProcesses = appPage.getByTestId("stop-session-keep-processes");
@@ -313,6 +333,7 @@ test("E2E-003: deliberate agent exec stays discoverable from approval through jo
     // Explicit opening materializes exactly one window for this terminal identity.
     await expect(terminalWindow).toHaveCount(1);
     // Keep the process live until its exact window and output have been observed.
+    await allowTerminalInput(harness, runtime);
     const released = await harness.client.callTool({
       name: "compozy__terminal_write",
       arguments: { terminal_id: terminalId, data: "continue\n" },
@@ -350,7 +371,7 @@ test("E2E-003: deliberate agent exec stays discoverable from approval through jo
     const row = await journalEntry();
     if (!row) throw new Error("Approved terminal exec was absent from the journal.");
     const journalWindow = await ensureAppWindow(appPage, "Terminal", "terminal");
-    await journalWindow.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(journalWindow);
     await expect(journalWindow.getByTestId(`terminal-journal-row-${row.command_id}`)).toBeVisible();
   } finally {
     await teardownHostedMcp(harness.connection, activeCall);
@@ -501,21 +522,86 @@ test("E2E-005: hidden input is delivered by length and can be rejected cleanly",
   }
 });
 
-test("E2E-006: terminal writes stay promptless across terminal generations", async ({
+test("E2E-021: a password prompt is answered in the conversation and its terminal opens beside it", async ({
   appPage,
   runtime,
 }) => {
   const harness = await startAgentHarness(appPage, runtime);
+  let activeCall: ReturnType<Client["callTool"]> | undefined;
+  try {
+    const script = [
+      "stty -echo",
+      "printf 'Password:'",
+      "IFS= read -r secret",
+      "stty echo",
+      "printf '\\n<redacted:%s>\\n' \"${#secret}\"",
+      "IFS= read -r line",
+    ].join("; ");
+    const pending = harness.client.callTool({
+      name: "compozy__terminal_exec",
+      arguments: { command: "/bin/sh", args: ["-c", script], visible: true, yield_ms: 250 },
+      _meta: { toolCallId: "e2e-terminal-detected-password" },
+    });
+    activeCall = pending;
+    await approveOnce(harness, appPage);
+    const execution = readToolResult<TerminalToolResult>(await pending);
+    activeCall = undefined;
+    expect(execution).toMatchObject({ still_running: true });
+    const terminalId = execution.terminal_id;
+    const terminalWindow = terminalWindowFor(appPage, terminalId);
+
+    // The agent asked nothing. The daemon saw a program that reads with the echo off.
+    const field = harness.sessionWin.locator('[data-terminal-input-card] input[type="password"]');
+    await expect(field).toBeVisible({ timeout: 20_000 });
+    await expect(terminalWindow).toHaveCount(0);
+    const card = harness.sessionWin.locator("[data-terminal-input-card]");
+    await expect(card).toContainText("Password:");
+    const secret = "s3cret-value";
+    await field.fill(secret);
+    await card.getByRole("button", { name: "Send" }).click();
+    await expect
+      .poll(async () => (await terminalScreen(runtime, harness.workspace.id, terminalId)).content)
+      .toContain(`<redacted:${secret.length}>`);
+    expect((await terminalScreen(runtime, harness.workspace.id, terminalId)).content).not.toContain(
+      secret
+    );
+    await expect(card).toHaveCount(0);
+
+    // The header button shows the terminal beside the chat, then hides only the view.
+    const toggle = harness.sessionWin.getByRole("button", { name: /^Terminal, 1 open/ });
+    await toggle.click();
+    await expect(terminalWindow.getByTestId(`terminal-pane-${terminalId}`)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(harness.sessionWin).toBeVisible();
+    await toggle.click();
+    await expect(terminalWindow).toHaveCount(0);
+    await expect(toggle).toBeVisible();
+  } finally {
+    await teardownHostedMcp(harness.connection, activeCall);
+  }
+});
+
+test("E2E-006: terminal input asks once and an agent grant covers later terminals", async ({
+  appPage,
+  runtime,
+}) => {
+  const harness = await startAgentHarness(appPage, runtime);
+  let activeCall: ReturnType<Client["callTool"]> | undefined;
   try {
     const firstTerminal = await openAgentTerminal(harness, "shared-input-a");
-    const firstWrite = await harness.client.callTool({
+    // The agent limited to reads may not type a command before the operator allows it.
+    activeCall = harness.client.callTool({
       name: "compozy__terminal_write",
       arguments: { terminal_id: firstTerminal, data: "printf 'shared-first\\n'\\n" },
       _meta: { toolCallId: "e2e-terminal-first-write" },
     });
+    await approveOnce(harness, appPage);
+    const firstWrite = await activeCall;
+    activeCall = undefined;
     expect(firstWrite.isError).toBeFalsy();
-    await expect(harness.sessionUI.permissionPrompt).toBeHidden();
 
+    await allowTerminalInput(harness, runtime);
     const followUp = await harness.client.callTool({
       name: "compozy__terminal_write",
       arguments: { terminal_id: firstTerminal, data: "printf 'shared-follow-up\\n'\\n" },
@@ -533,7 +619,7 @@ test("E2E-006: terminal writes stay promptless across terminal generations", asy
     expect(secondWrite.isError).toBeFalsy();
     await expect(harness.sessionUI.permissionPrompt).toBeHidden();
   } finally {
-    await teardownHostedMcp(harness.connection, undefined);
+    await teardownHostedMcp(harness.connection, activeCall);
   }
 });
 
@@ -709,7 +795,7 @@ test("E2E-020: profile switches isolate terminals and aggregate journal owners",
             .content
       )
       .toContain("profile-terminal-b-row");
-    await terminalWindow.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(terminalWindow);
     await expect(terminalWindow.getByTestId("terminal-journal")).toContainText(
       "profile-terminal-b-row"
     );
@@ -737,8 +823,7 @@ test("E2E-020: profile switches isolate terminals and aggregate journal owners",
     // The aggregate lens changes the data, not the desktop: the default
     // profile's windows stay, and any of them journals every owner.
     terminalWindow = terminalWindowFor(appPage, inputTerminalId);
-    await expect(terminalWindow.getByTestId("terminal-journal-toggle")).toBeVisible();
-    await terminalWindow.getByTestId("terminal-journal-toggle").click();
+    await openTerminalJournal(terminalWindow);
     const aggregateJournal = terminalWindow.getByTestId("terminal-journal");
     await expect(aggregateJournal).toContainText("profile-default-row");
     await expect(aggregateJournal).toContainText("profile-terminal-b-row");

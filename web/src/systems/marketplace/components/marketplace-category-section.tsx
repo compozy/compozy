@@ -1,7 +1,10 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
+import { categoryLabel } from "../lib/marketplace-installed-view";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
-import { buttonVariants, Section } from "@compozy/ui";
+import { buttonVariants, cn, Section } from "@compozy/ui";
 
 import type { MarketplaceSection } from "../types";
 import { MarketplaceCatalogRow, type MarketplaceRowInventory } from "./marketplace-catalog-row";
@@ -26,23 +29,27 @@ function MarketplaceCategorySection({
   actions,
   inventory,
 }: MarketplaceCategorySectionProps) {
+  const locale = useLocale();
+
+  const label = categoryLabel(section.id, section.label, locale);
   return (
     <Section
-      aria-label={section.label}
+      aria-label={label}
       data-testid={`marketplace-category-${section.id}`}
-      headClassName="flex-row flex-wrap items-center justify-between gap-y-1 pb-0 @md/section:items-center"
-      label={section.label}
+      headClassName="flex-row flex-wrap items-center justify-between gap-y-1 pb-0"
+      label={label}
       right={
         // The primitive's link look on a real link: navigation keeps the link role.
         <Link
-          aria-label={`View all ${section.label}`}
-          className={buttonVariants({ size: "sm", variant: "link" })}
+          aria-label={m.marketplace_view_all_label({ label }, { locale })}
+          // The button's own padding hangs in the gutter, so the chevron ends on the card edge.
+          className={cn(buttonVariants({ size: "sm", variant: "link" }), "-me-2.5")}
           data-testid={`marketplace-view-all-${section.id}`}
           params={{ category: section.id }}
           to="/marketplace/categories/$category"
         >
-          View all
-          <span className="tabular-nums">· {section.total}</span>
+          {m.marketplace_view_all({}, { locale })}
+          <span className="tabular-nums">· {section.total.toLocaleString(locale)}</span>
           <ChevronRight aria-hidden="true" className="size-3 rtl:rotate-180" />
         </Link>
       }

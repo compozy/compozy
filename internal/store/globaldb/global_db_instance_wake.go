@@ -22,6 +22,10 @@ func (r *InstanceRepo) WakeState(ctx context.Context, id string) (heartbeat.Inst
 		return heartbeat.InstanceWakeState{}, err
 	}
 	state := instanceWakeState(row)
+	state.LatestTriageReason, err = r.readQueries.GetLatestTriageReason(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return state, err
+	}
 	state.LastReason, err = r.readQueries.GetInstanceWakeDiagnostic(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
@@ -66,13 +70,15 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		manual = 1
 	}
 	params := sqlcgen.AdmitInstanceWakeParams{
-		ExpectedDue:   req.ExpectedDue,
-		InstanceID:    req.InstanceID,
-		OccurrenceID:  req.OccurrenceID,
-		Now:           store.FormatTimestamp(req.Now),
-		NextWakeAt:    store.FormatTimestamp(req.NextWakeAt),
-		ManualCheck:   manual,
-		MaxConcurrent: int64(req.MaxConcurrent),
+		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
+		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
+		ExpectedDue:          req.ExpectedDue,
+		InstanceID:           req.InstanceID,
+		OccurrenceID:         req.OccurrenceID,
+		Now:                  store.FormatTimestamp(req.Now),
+		NextWakeAt:           store.FormatTimestamp(req.NextWakeAt),
+		ManualCheck:          manual,
+		MaxConcurrent:        int64(req.MaxConcurrent),
 	}
 	ids, err := json.Marshal(req.EventIDs)
 	if err != nil {
@@ -85,6 +91,10 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		"admit instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			valid, err := validateInstanceEventBatch(ctx, q, req)
+			if err != nil || !valid {
+				return err
+			}
 			count, err := q.AdmitInstanceWake(ctx, params)
 			if err != nil || count == 0 {
 				return err
@@ -100,13 +110,28 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 			); err != nil {
 				return err
 			}
-			if err := q.RecordInstanceEventBatch(ctx, sqlcgen.RecordInstanceEventBatchParams{
+			bound, err := q.RecordInstanceEventBatch(ctx, sqlcgen.RecordInstanceEventBatchParams{
 				InstanceID:   req.InstanceID,
 				OccurrenceID: sql.NullString{String: req.OccurrenceID, Valid: true},
 				EventIds:     string(ids),
-			}); err != nil {
+				Scheduled:    boolInt64(req.Scheduled),
+			})
+			if err != nil {
 				return err
 			}
+			if req.Scheduled && bound != 1 {
+				return errors.New("scheduled event admission lost its job")
+			}
+			recordHeartbeatSourceOutcomes(
+				ctx,
+				tx,
+				req.InstanceID,
+				req.OccurrenceID,
+				req.Sources,
+				req.Now,
+				req.ExpiresAt,
+			)
+			recordCaseSightings(ctx, tx, req.InstanceID, req.OccurrenceID, req.Sources, req.Now)
 			admitted = true
 			return nil
 		},
@@ -151,6 +176,7 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 						ExpectedDue: req.ExpectedDue,
 						Now:         store.FormatTimestamp(req.Now),
 						NextWakeAt:  store.FormatTimestamp(req.NextWakeAt),
+						EventWakeAt: store.FormatTimestamp(eventWakeAt(req)),
 					},
 				)
 				if err != nil || count == 0 {
@@ -168,24 +194,43 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 			if err := q.InsertInstanceWakeEvent(
 				ctx,
 				sqlcgen.InsertInstanceWakeEventParams{
-					ID:         id,
-					InstanceID: req.InstanceID,
-					Source:     source,
-					Result:     "skipped",
-					Reason:     req.Reason,
-					Detail:     req.Detail,
-					CreatedAt:  store.FormatTimestamp(req.Now),
-					ExpiresAt:  store.FormatTimestamp(req.ExpiresAt),
+					SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
+					SourcesAsked: sql.NullInt64{
+						Int64: int64(max(req.SourcesAsked, len(req.Sources))),
+						Valid: true,
+					},
+					ID:               id,
+					InstanceID:       req.InstanceID,
+					Source:           source,
+					Result:           "skipped",
+					ReadStatus:       "skipped",
+					UnsatisfiedReads: "[]",
+					ReadEvidence:     "[]",
+					Reason:           req.Reason,
+					Detail:           req.Detail,
+					CreatedAt:        store.FormatTimestamp(req.Now),
+					ExpiresAt:        store.FormatTimestamp(req.ExpiresAt),
 				},
 			); err != nil {
 				return err
 			}
+			recordHeartbeatSourceOutcomes(ctx, tx, req.InstanceID, id, req.Sources, req.Now, req.ExpiresAt)
+			recordCaseSightings(ctx, tx, req.InstanceID, "", req.Sources, req.Now, id)
 			changed = true
 			return nil
 		},
 	)
 	return changed, err
 }
+
+// eventWakeAt never delays a waiting event beyond the next ambient check.
+func eventWakeAt(req heartbeat.SkipRequest) time.Time {
+	if req.EventWakeAt.IsZero() || req.EventWakeAt.After(req.NextWakeAt) {
+		return req.NextWakeAt
+	}
+	return req.EventWakeAt
+}
+
 func instanceWakeState(row sqlcgen.AgentInstanceWakeState) heartbeat.InstanceWakeState {
 	return heartbeat.InstanceWakeState{
 		UnattendedTurns:     row.UnattendedTurns,

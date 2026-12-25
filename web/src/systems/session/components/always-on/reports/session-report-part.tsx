@@ -1,3 +1,7 @@
+import type { SessionReportData } from "@compozy/client-core";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 /**
@@ -11,8 +15,10 @@ import { use, type ReactNode } from "react";
 import { Button } from "@compozy/ui";
 
 import {
+  ReportToolCalls,
   agentInstanceBinding,
   agentInstanceCheckInsOptions,
+  type AgentInstanceCheckIn,
   type AgentInstancePayload,
 } from "@/systems/agent";
 
@@ -20,8 +26,7 @@ import { useReportSource } from "../../../hooks/use-report-source";
 import { reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { useSessionReportPart } from "../../../hooks/use-session-report-part";
-import { isLostWake, reportPayload } from "../../../lib/session-report";
-import type { SessionReportData } from "../../../types";
+import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
 import type { ReportAgent } from "../../../lib/session-report-identity";
@@ -35,11 +40,10 @@ import { ResumeAction, UnattendedPauseReport } from "./unattended-pause-report";
 import { ActivityReport, ProposalReport } from "./proposal-report";
 import { Notice, SettledAsk } from "./report-entry";
 import { RotatedMarker } from "./rotated-marker";
+import { ScheduledBriefingCard } from "./scheduled-briefing-card";
 import { SkillReviewCard } from "./skill-review-card";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
-
-const MAYBE_NOT_RECEIVED = (label: string) => `This may not have reached ${label}.`;
 
 function AskButton({ prompt, children }: { prompt: string; children: ReactNode }) {
   const send = use(SessionReportSendContext);
@@ -48,6 +52,63 @@ function AskButton({ prompt, children }: { prompt: string; children: ReactNode }
     <Button onClick={() => send(prompt)} size="sm" type="button" variant="secondary">
       {children}
     </Button>
+  );
+}
+
+function formatFailureBody(
+  detail: string | undefined,
+  incomplete: boolean,
+  streak: number,
+  locale: Locale
+): string {
+  const headline =
+    detail ||
+    (incomplete
+      ? m.session_background_required_external_reads_were_incomplete_so_no_absence({}, { locale })
+      : m.session_background_the_check_stopped_before_it_was_done({}, { locale }));
+  return streak > 1
+    ? m.session_background_headline_thats_streak_in_a_row({ headline, streak }, { locale })
+    : headline;
+}
+
+function FailureReportDetail({
+  hasAudit,
+  incomplete,
+  instance,
+  payload,
+  ticks,
+}: {
+  hasAudit: boolean;
+  incomplete: boolean;
+  instance: AgentInstancePayload | undefined;
+  payload: ReturnType<typeof reportPayload>;
+  ticks: readonly AgentInstanceCheckIn[];
+}) {
+  const locale = useLocale();
+
+  return (
+    <div className="flex flex-col gap-3">
+      {hasAudit ? (
+        <ReportToolCalls
+          defaultOpen={incomplete}
+          instance={instance}
+          occurrence={payload.occurrenceId}
+          readEvidence={payload.readEvidence}
+          readStatus={payload.readStatus}
+          summary={payload.toolCalls}
+          unsatisfiedReads={payload.unsatisfiedReads}
+        />
+      ) : null}
+      {ticks.length > 0 ? (
+        <div className="flex max-w-xs flex-col gap-1.5">
+          <CheckTicks checkIns={ticks} />
+          <span className="text-eyebrow text-subtle">
+            {m.session_background_after_2({}, { locale })} {instance?.fatigue_limit}{" "}
+            {m.session_background_failures_in_a_row_heartbeats_pause_on_their({}, { locale })}
+          </span>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -60,29 +121,31 @@ function FailureReport({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const computerId = useCurrentComputerId();
-  const { detail } = reportPayload(data);
+  const payload = reportPayload(data, locale);
+  const { detail, reason, readStatus, readEvidence, unsatisfiedReads, toolCalls } = payload;
+  const incomplete =
+    reason === "incomplete_read" || readStatus === "incomplete_read" || unsatisfiedReads.length > 0;
+  const hasAudit =
+    incomplete || readEvidence.length > 0 || Boolean(toolCalls && toolCalls.total > 0);
   const { data: checkIns } = useQuery({
     ...agentInstanceCheckInsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance),
   });
   const ticks = [...(checkIns?.check_ins ?? [])].reverse();
-  const streak = instance?.failure_streak ?? 0;
-  const body = [
-    detail || "The check stopped before it was done.",
-    streak > 1 ? `That's ${streak} in a row.` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const body = formatFailureBody(detail, incomplete, instance?.failure_streak ?? 0, locale);
+  const showHeartbeatLink = Boolean(instance && !isRemoteComputerId(computerId));
   return (
     <Notice
       actions={
         <>
-          <AskButton prompt="Try that check again and tell me what stopped it.">
-            Try again
+          <AskButton prompt={m.session_background_try_check_again_prompt({}, { locale })}>
+            {m.session_background_try_again_2({}, { locale })}
           </AskButton>
-          {instance && !isRemoteComputerId(computerId) ? (
+          {showHeartbeatLink && instance ? (
             <Button
               onClick={() =>
                 void navigate({
@@ -95,7 +158,7 @@ function FailureReport({
               type="button"
               variant="ghost"
             >
-              See heartbeat
+              {m.session_background_see_heartbeat({}, { locale })}
             </Button>
           ) : null}
         </>
@@ -103,17 +166,22 @@ function FailureReport({
       agent={agent}
       body={body}
       detail={
-        ticks.length > 0 ? (
-          <div className="flex max-w-xs flex-col gap-1.5">
-            <CheckTicks checkIns={ticks} />
-            <span className="text-eyebrow text-subtle">
-              After {instance?.fatigue_limit} failures in a row, heartbeats pause on their own.
-            </span>
-          </div>
+        hasAudit || ticks.length > 0 ? (
+          <FailureReportDetail
+            hasAudit={hasAudit}
+            incomplete={incomplete}
+            instance={instance}
+            payload={payload}
+            ticks={ticks}
+          />
         ) : null
       }
       state="failed"
-      title="I couldn't finish this check"
+      title={
+        incomplete
+          ? m.session_background_couldnt_verify_this_check({}, { locale })
+          : m.session_background_i_couldnt_finish_this_check({}, { locale })
+      }
       when={reportClock(data.created_at)}
     />
   );
@@ -129,7 +197,9 @@ function FailureBody({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
-  const { reason, detail } = reportPayload(data);
+  const locale = useLocale();
+
+  const { reason, detail } = reportPayload(data, locale);
   const when = reportClock(data.created_at);
   if (isLostWake(data.kind, undefined, reason)) {
     return (
@@ -161,7 +231,9 @@ function ExpiredApproval({
   data: SessionReportData;
   instances: readonly AgentInstancePayload[];
 }) {
-  const payload = reportPayload(data);
+  const locale = useLocale();
+
+  const payload = reportPayload(data, locale);
   const { agent, session } = useReportSource(payload.sessionId, instances);
   const provider = payload.expiredBy === "provider";
   const tool = payload.tool === "provider" ? undefined : payload.tool;
@@ -173,25 +245,33 @@ function ExpiredApproval({
     <SettledAsk
       actions={
         <AskButton
-          prompt={subject ? `Try ${subject} again, I'm here now.` : "Try that again, I'm here now."}
+          prompt={
+            subject
+              ? m.session_background_try_subject_again_prompt({ subject }, { locale })
+              : m.session_background_try_that_again_prompt({}, { locale })
+          }
         >
-          Ask it to try again
+          {m.session_background_ask_it_to_try_again({}, { locale })}
         </AskButton>
       }
       agent={agent}
-      outcome={provider ? "Didn't happen" : "Didn't run"}
+      outcome={
+        provider
+          ? m.session_background_didnt_happen({}, { locale })
+          : m.session_background_didnt_run({}, { locale })
+      }
       session={session}
       subject={subject}
       title={
         provider
-          ? `${agent.label}'s request ended early`
-          : `${agent.label}'s request went unanswered`
+          ? m.session_background_label_s_request_ended_early({ label: agent.label }, { locale })
+          : m.session_background_label_s_request_went_unanswered({ label: agent.label }, { locale })
       }
       when={reportClock(data.created_at)}
       why={
         provider
-          ? "The agent stopped waiting for an answer before you got to it."
-          : "Nobody answered in time, so it wasn't allowed."
+          ? m.session_background_the_agent_stopped_waiting_for_an_answer_before({}, { locale })
+          : m.session_background_nobody_answered_in_time_so_it_wasnt_allowed({}, { locale })
       }
     />
   );
@@ -206,15 +286,22 @@ function InterruptedReport({
   data: SessionReportData;
   instances: readonly AgentInstancePayload[];
 }) {
-  const source = useReportSource(reportPayload(data).sessionId, instances);
+  const locale = useLocale();
+
+  const source = useReportSource(reportPayload(data, locale).sessionId, instances);
   return (
     <Notice
       actions={
-        <AskButton prompt="Pick the work back up where it stopped.">Pick it back up</AskButton>
+        <AskButton prompt={m.session_background_pick_it_back_up_prompt({}, { locale })}>
+          {m.session_background_pick_it_back_up({}, { locale })}
+        </AskButton>
       }
       agent={agent}
-      body={`CompozyOS restarted while ${source.agent.label} was waiting for your answer, so its work stopped there.`}
-      title={`${source.agent.label}'s work stopped`}
+      body={m.session_background_compozy_os_restarted_while_label_was_waiting_for(
+        { label: source.agent.label },
+        { locale }
+      )}
+      title={m.session_background_label_s_work_stopped({ label: source.agent.label }, { locale })}
       when={reportClock(data.created_at)}
     />
   );
@@ -233,9 +320,11 @@ function ReportBody({
   instances: readonly AgentInstancePayload[];
   unsure: boolean;
 }) {
+  const locale = useLocale();
+
   switch (data.kind) {
     case "proposal": {
-      const { skillReviewId } = reportPayload(data);
+      const { skillReviewId } = reportPayload(data, locale);
       return skillReviewId ? (
         <SkillReviewCard
           agent={agent}
@@ -247,14 +336,20 @@ function ReportBody({
         <ProposalReport agent={agent} data={data} instance={instance} unsure={unsure} />
       );
     }
+    case "scheduled_briefing":
+      return <ScheduledBriefingCard agent={agent} data={data} instance={instance} />;
     case "activity":
-      return <ActivityReport agent={agent} data={data} instance={instance} />;
+      return isScheduledBriefingReport(data, reportPayload(data, locale)) ? (
+        <ScheduledBriefingCard agent={agent} data={data} instance={instance} />
+      ) : (
+        <ActivityReport agent={agent} data={data} instance={instance} />
+      );
     case "failure":
       return <FailureBody agent={agent} data={data} instance={instance} />;
     case "approval_expired":
       return <ExpiredApproval data={data} instances={instances} />;
     case "interrupted": {
-      const { cause, detail } = reportPayload(data);
+      const { cause, detail } = reportPayload(data, locale);
       return isLostWake(data.kind, cause) ? (
         <WakeLostReport
           agent={agent}
@@ -269,8 +364,8 @@ function ReportBody({
       return (
         <Notice
           agent={agent}
-          body="I tried to start a fresh conversation and couldn't, so we stay here. You don't need to do anything."
-          title="Still in this conversation"
+          body={m.session_background_i_tried_to_start_a_fresh_conversation_and({}, { locale })}
+          title={m.session_background_still_in_this_conversation({}, { locale })}
           when={reportClock(data.created_at)}
         />
       );
@@ -278,14 +373,14 @@ function ReportBody({
       return (
         <>
           <ContextRotatedNotice agent={agent} when={reportClock(data.created_at)} />
-          <RotatedMarker predecessorId={reportPayload(data).sessionId} />
+          <RotatedMarker predecessorId={reportPayload(data, locale).sessionId} />
         </>
       );
     case "rotation_deferred":
       return (
         <ContextBlockedReport
           agent={agent}
-          blockers={reportPayload(data).blockers}
+          blockers={reportPayload(data, locale).blockers}
           when={reportClock(data.created_at)}
         />
       );
@@ -295,21 +390,28 @@ function ReportBody({
 }
 
 export function SessionReportPart({ data: published }: { data: SessionReportData }) {
+  const locale = useLocale();
   const { data, instance, instances, agent, digest, resumable, leads, unsure } =
     useSessionReportPart(published);
+  const showDigest = Boolean(leads && digest);
+  const showBody = !digest?.foldedIds.has(data.report_id);
+  const showUnsure = Boolean(unsure && data.kind !== "proposal");
+  if (!showDigest && !showBody && !showUnsure) {
+    return null;
+  }
   return (
     <div
-      className="flex min-w-0 flex-col gap-5 py-2 wrap-anywhere"
+      className="flex min-w-0 flex-col gap-5 wrap-anywhere"
       data-testid={`session-report-${data.kind}`}
     >
-      {leads && digest ? (
+      {showDigest && digest ? (
         <AwayDigest
           action={digest.paused && resumable ? <ResumeAction instances={[resumable]} /> : undefined}
           agent={agent}
           digest={digest}
         />
       ) : null}
-      {digest?.foldedIds.has(data.report_id) ? null : (
+      {showBody ? (
         <ReportBody
           agent={agent}
           data={data}
@@ -317,9 +419,11 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
           instances={instances}
           unsure={unsure}
         />
-      )}
-      {unsure && data.kind !== "proposal" ? (
-        <p className="text-eyebrow text-subtle">{MAYBE_NOT_RECEIVED(agent.label)}</p>
+      ) : null}
+      {showUnsure ? (
+        <p className="text-eyebrow text-subtle">
+          {m.session_background_this_may_not_have_reached_label({ label: agent.label }, { locale })}
+        </p>
       ) : null}
     </div>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { metadata, viewport } from "@/app/layout";
+import { generateMetadata, viewport } from "@/app/[locale]/layout";
 import { siteConfig } from "../site-config";
 
 vi.mock("next/font/google", () => ({
@@ -13,13 +13,15 @@ vi.mock("next/font/local", () => ({
 
 describe("static public route metadata", () => {
   it("publishes canonical metadata for the blog index", async () => {
-    const { blogMetadata: metadata } = await import("@/app/blog/metadata");
+    const { blogMetadata } = await import("@/app/[locale]/blog/metadata");
+    const metadata = blogMetadata("en");
 
     expect(metadata.title).toBe("AI Agent Engineering Guides and Experiments");
     expect(metadata.description).toBe(
       "Practical experiments, guides, and reusable tools for reviewing AI agent work, recovering interrupted tasks, and building automation you can inspect."
     );
     expect(metadata.alternates?.canonical).toBe("/blog/");
+    expect(metadata.alternates?.types).toEqual({ "application/rss+xml": "/blog/feed.xml" });
     expect(metadata.openGraph?.title).toBe(metadata.title);
     expect(metadata.openGraph?.description).toBe(metadata.description);
     expect(metadata.openGraph?.url).toBe("https://compozy.com/blog/");
@@ -32,7 +34,8 @@ describe("static public route metadata", () => {
   });
 
   it("publishes canonical metadata for the changelog index", async () => {
-    const { changelogMetadata: metadata } = await import("@/app/changelog/metadata");
+    const { changelogMetadata } = await import("@/app/[locale]/changelog/metadata");
+    const metadata = changelogMetadata("en");
 
     expect(metadata.title).toBe("Changelog");
     expect(metadata.description).toBe(
@@ -53,9 +56,10 @@ describe("static public route metadata", () => {
     });
   });
 
-  it("keeps root metadata aligned with site identity and design tokens", () => {
+  it("keeps root metadata aligned with site identity and design tokens", async () => {
+    const metadata = await generateMetadata({ params: Promise.resolve({ locale: "en" }) });
     expect(siteConfig.description).toBe(
-      "The autonomous control plane for your agents. See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you."
+      "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you."
     );
     expect(metadata.metadataBase?.toString()).toBe("https://compozy.com/");
     expect(metadata.applicationName).toBe(siteConfig.name);
@@ -77,7 +81,7 @@ describe("static public route metadata", () => {
       card: "summary_large_image",
       title: siteConfig.name,
       description: siteConfig.description,
-      images: ["/opengraph-image"],
+      images: ["/opengraph-image/"],
     });
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.manifest).toBe("/site.webmanifest");

@@ -210,6 +210,8 @@ type Store interface {
 	// PathOwnedByAnyWorkspace reports whether a live record in any workspace owns the path.
 	PathOwnedByAnyWorkspace(context.Context, string) (bool, error)
 	List(context.Context, string) ([]Worktree, error)
+	// ListUnremoved is List without the tombstones of removed worktrees, which only accumulate.
+	ListUnremoved(context.Context, string) ([]Worktree, error)
 	ListRecoverable(context.Context) ([]Worktree, error)
 	DeletePending(context.Context, string, string) error
 	DeleteRunMaterialization(context.Context, string, string, string) error
@@ -227,6 +229,8 @@ type Store interface {
 	SetState(context.Context, string, string, State, time.Time) error
 	SaveStatus(context.Context, string, string, Status) error
 	GetStatus(context.Context, string, string) (*Status, error)
+	// ListStatuses returns the cached statuses of a workspace by worktree ID.
+	ListStatuses(ctx context.Context, workspaceID string, includeRemoved bool) (map[string]Status, error)
 	InsertExitOperation(context.Context, ExitOperation) error
 	FinishExitOperation(context.Context, string, string, string, string, time.Time) (bool, error)
 	ListRunningExitOperations(context.Context) ([]ExitOperation, error)

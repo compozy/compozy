@@ -1,5 +1,7 @@
 "use client";
 
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
+import type { Locale } from "@compozy/i18n";
 import { useEffect, useState } from "react";
 
 /** One entry of the `/api/search` response (fumadocs advanced search). */
@@ -36,7 +38,6 @@ export function groupHits(hits: readonly SearchHit[]): SearchPageHit[] {
   const pages = new Map<string, SearchPageHit>();
   for (const hit of hits) {
     const url = hit.url.split("#", 1)[0] ?? hit.url;
-    if (!url.startsWith("/docs")) continue;
     let page = pages.get(url);
     if (!page) {
       page = { url, title: "", excerpt: null, breadcrumbs: hit.breadcrumbs ?? [] };
@@ -49,7 +50,24 @@ export function groupHits(hits: readonly SearchHit[]): SearchPageHit[] {
 }
 
 /** The search route as the site serves it: `trailingSlash` would answer `/api/search` with a 308. */
-const SEARCH_PATH = "/api/search/";
+function searchUrl(locale: Locale): URL {
+  const url = new URL("/api/search/", window.location.origin);
+  if (locale !== "en") url.searchParams.set("locale", locale);
+  return url;
+}
+
+const warmed = new Set<Locale>();
+
+/**
+ * Sends a request without a query when the palette opens. A server that just started then builds
+ * its index while the reader types. Nothing waits for the answer, and the first query reports a
+ * route that does not work.
+ */
+export function warmSearchIndex(locale: Locale) {
+  if (warmed.has(locale)) return;
+  warmed.add(locale);
+  fetch(searchUrl(locale)).catch(() => {});
+}
 
 interface SearchState {
   key: string;
@@ -63,8 +81,9 @@ interface SearchState {
  * are cached; a failed request shows as `failed` and `retry` asks again.
  */
 export function useDocsSearch(query: string, tag: string | null) {
+  const locale = useSiteLocale();
   const needle = query.trim();
-  const key = `${needle}\n${tag ?? ""}`;
+  const key = `${locale}\n${needle}\n${tag ?? ""}`;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SearchState>({
     key: "",
@@ -77,7 +96,7 @@ export function useDocsSearch(query: string, tag: string | null) {
     if (cache.has(key)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      const url = new URL(SEARCH_PATH, window.location.origin);
+      const url = searchUrl(locale);
       url.searchParams.set("query", needle);
       if (tag) url.searchParams.set("tag", tag);
       fetch(url, { signal: controller.signal })
@@ -98,12 +117,17 @@ export function useDocsSearch(query: string, tag: string | null) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [key, needle, tag, attempt]);
+  }, [locale, key, needle, tag, attempt]);
   const retry = () => setAttempt(current => current + 1);
   const cached = cache.get(key);
   if (!needle) return { hits: [], loading: false, failed: false, retry };
   if (cached) return { hits: cached, loading: false, failed: false, retry };
   const settled = state.key === key && state.attempt === attempt;
   // While a new query is in flight the previous results stay up, so the list does not flash empty.
-  return { hits: state.hits, loading: !settled, failed: settled && state.failed, retry };
+  return {
+    hits: state.key.startsWith(locale + "\n") ? state.hits : [],
+    loading: !settled,
+    failed: settled && state.failed,
+    retry,
+  };
 }

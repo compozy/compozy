@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2, Gauge, TextCursorInput } from "@compozy/ui/icons";
 
 import { PageContent, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
@@ -27,21 +29,28 @@ interface LoopRunFormSkeletonProps {
  * whole.
  */
 export function LoopRunFormSkeleton({ name }: LoopRunFormSkeletonProps) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex min-h-0 flex-1 flex-col"
       data-testid="loop-run-form-loading"
-      label="Loading run form"
+      label={m.loops_loading_run_form({}, { locale })}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <PageContent className={RUN_FORM_PAGE_CLASS} density="route">
           <div className={RUN_FORM_STACK_CLASS}>
-            <LoopPageLedeSkeleton lede={2} name={name} prefix="Run" tags={2} />
+            <LoopPageLedeSkeleton
+              lede={2}
+              name={name}
+              prefix={m.loops_run_2({}, { locale })}
+              tags={2}
+            />
             <LoopRailSectionSkeleton
               gist={GIST}
               icon={<TextCursorInput aria-hidden="true" className="size-3.5" />}
               open
-              title="Inputs"
+              title={m.loops_inputs({}, { locale })}
             >
               <div className="flex flex-col gap-4 px-4 py-3">
                 {placeholderSlots("input", 2).map(slot => (
@@ -56,16 +65,16 @@ export function LoopRunFormSkeleton({ name }: LoopRunFormSkeletonProps) {
             <LoopRailSectionSkeleton
               gist={GIST}
               icon={<FolderGit2 aria-hidden="true" className="size-3.5" />}
-              title="Environment"
+              title={m.loops_environment({}, { locale })}
             />
             <LoopRailSectionSkeleton
               gist={GIST}
               icon={<Gauge aria-hidden="true" className="size-3.5" />}
-              title="Limits"
+              title={m.loops_limits({}, { locale })}
             />
             <LoopRunFormActions
               busy
-              note={IDLE_ACTION_NOTE}
+              note={IDLE_ACTION_NOTE(locale)}
               onDryRun={noop}
               onRun={noop}
               pendingKind={null}

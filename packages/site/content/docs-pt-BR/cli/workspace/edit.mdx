@@ -1,0 +1,58 @@
+---
+title: "compozy workspace edit"
+description: "Editar um workspace registrado"
+---
+
+## compozy workspace edit
+
+Editar um workspace registrado
+
+```
+compozy workspace edit <name-or-id> [flags]
+```
+
+### Exemplos
+
+```
+  # Renomear um workspace
+  compozy workspace edit checkout-api --name checkout
+
+  # Remover o agente padrão do workspace
+  compozy workspace edit checkout-api --default-agent ""
+```
+
+### Opções
+
+```
+      --add-dir stringArray      Diretório adicional a incluir (repetível)
+      --default-agent string     Substituir o agente padrão do workspace (deixe vazio para remover)
+  -h, --help                     ajuda para edit
+      --name string              Renomear o workspace
+      --remove-dir stringArray   Diretório adicional a remover (repetível)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy workspace edit <name-or-id> -o json
+```

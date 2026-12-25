@@ -6,7 +6,8 @@
 // Boundary IN: LoadBalancingSection and toHostLoadView.
 // Boundary OUT: Daemon HTTP mutations (covered in use-local-computer-settings.test.tsx).
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@compozy/ui";
@@ -28,6 +29,35 @@ function renderSection(props: Parameters<typeof LoadBalancingSection>[0]) {
 }
 
 describe("LoadBalancingSection (US-015)", () => {
+  it("localizes the weight labels but submits the same numeric preference for the same computer", () => {
+    const previous = getLocalePreference();
+    const onChangeComputerWeight = vi.fn();
+    const view = renderSection({
+      local: LOCAL_COMPUTER,
+      computers: COMPUTERS_PRO,
+      enabled: true,
+      defaultOpen: true,
+      onToggleEnabled: vi.fn(),
+      onChangeLocalWeight: vi.fn(),
+      onChangeComputerWeight,
+    });
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("computers-load-balancing-summary")).toHaveTextContent(
+        "studio preferencial"
+      );
+      const field = screen.getByTestId("load-balancing-weight-cmp_7f3k2q9x");
+      expect(field).toHaveTextContent("Apenas manual");
+      fireEvent.change(field, { target: { value: "0" } });
+      expect(onChangeComputerWeight).toHaveBeenCalledWith("cmp_7f3k2q9x", 0);
+    } finally {
+      view.unmount();
+      setLocalePreference(previous);
+    }
+  });
+
   it("hides when fewer than 2 connected computers exist and load balancing is off", () => {
     const { container } = renderSection({
       local: LOCAL_COMPUTER,

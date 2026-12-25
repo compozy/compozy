@@ -46,6 +46,9 @@ func (h *BaseHandlers) UploadSessionAttachment(c *gin.Context) {
 		h.respondError(c, statusForSessionAttachmentError(err), fmt.Errorf("read session attachment upload: %w", err))
 		return
 	}
+	if !admitMobileUpload(c, name, data) {
+		return
+	}
 	manager, ok := h.sessionAttachmentWriter(c)
 	if !ok {
 		return
@@ -97,10 +100,20 @@ func (h *BaseHandlers) ReadSessionAttachmentBytes(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, errors.New("session attachment store returned a nil reader"))
 		return
 	}
-	c.Header("Content-Type", ref.MIMEType)
-	c.Header("Content-Length", fmt.Sprintf("%d", ref.Bytes))
-	c.Status(http.StatusOK)
-	_, copyErr := io.Copy(c.Writer, reader)
+	// The ID names the digest of the bytes, so one address never changes its content.
+	tag := `"` + ref.SHA256 + `"`
+	c.Header(cacheControlHeader, "private, max-age=31536000, immutable")
+	c.Header("ETag", tag)
+	c.Header(contentTypeOptionsHeader, contentTypeNoSniff)
+	var copyErr error
+	if thumbnailMatches(c.GetHeader("If-None-Match"), tag) {
+		c.Status(http.StatusNotModified)
+	} else {
+		c.Header("Content-Type", ref.MIMEType)
+		c.Header("Content-Length", fmt.Sprintf("%d", ref.Bytes))
+		c.Status(http.StatusOK)
+		_, copyErr = io.Copy(c.Writer, reader)
+	}
 	closeErr := reader.Close()
 	if readErr := errors.Join(copyErr, closeErr); readErr != nil {
 		h.logSessionReadError(
@@ -222,7 +235,7 @@ func readSessionAttachmentFile(reader *multipart.Reader, maxFileBytes int64) (st
 		return "", nil, fmt.Errorf("%w: read attachment multipart field: %w", errInvalidSessionAttachmentUpload, err)
 	}
 	name := part.FileName()
-	if part.FormName() != "file" || strings.TrimSpace(name) == "" {
+	if part.FormName() != fileField || strings.TrimSpace(name) == "" {
 		closeErr := part.Close()
 		return "", nil, errors.Join(
 			fmt.Errorf("%w: exactly one attachment file field is required", errInvalidSessionAttachmentUpload),

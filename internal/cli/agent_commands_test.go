@@ -16,12 +16,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/automation/model"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
@@ -175,6 +177,63 @@ func TestAgentListAndInfoCommands(t *testing.T) {
 			!strings.Contains(toon, "context=1m, thinking=true") || !strings.Contains(toon, "project_profile") ||
 			!strings.Contains(toon, "profile, user") {
 			t.Fatalf("agent info toon output = %q, want TOON agent object", toon)
+		}
+	})
+}
+
+func TestAgentDefinitionLanguage(t *testing.T) {
+	t.Run("Should translate agent metadata and keep authored values and TOON unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := AgentRecord{
+			Name:            "waiting",
+			Label:           "pending",
+			Kind:            "on_demand",
+			Layer:           "project_profile",
+			Permissions:     "approve-reads",
+			Prompt:          "always_on",
+			WorkspaceAccess: "unrestricted",
+			ReasoningEffort: "max",
+			Speed:           contract.SpeedFast,
+			Shadows:         []contract.AgentDefinitionShadowPayload{{Layer: "profile"}, {Layer: "user"}},
+			EffectiveRuntime: &contract.AgentEffectiveRuntimePayload{
+				Permissions: "approve-edits",
+				Sources: contract.AgentEffectiveRuntimeSources{
+					Permissions: contract.AgentRuntimeValueSourceConfigOverride,
+				},
+				SessionEnvStatus: []contract.SettingsProviderCredentialStatusPayload{
+					{Name: "TOKEN", SecretRef: "env:TOKEN", Source: "env", Present: true, Required: false},
+				},
+			},
+		}
+		detail := agentBundle(&record)
+		got, err := detail.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"sob demanda", "máximo", "rápida", "perfil do projeto", "perfil, usuário", "aprovar leituras",
+			"aprovar edições (configuração específica)", "Acesso ao workspace", "sem restrições", "variável de ambiente",
+			"env:TOKEN", "pending", "waiting", "always_on",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		list, err := agentListBundle([]AgentRecord{record}).human()
+		if err != nil || !strings.Contains(list, "perfil do projeto") || !strings.Contains(list, "aprovar leituras") {
+			t.Fatalf("agent list = %q, error = %v", list, err)
+		}
+		toon, err := detail.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"project_profile", "profile, user", "approve-reads", "approve-edits",
+			"config_override", "env:TOKEN,env,true,false",
+		} {
+			if !strings.Contains(toon, want) {
+				t.Fatalf("missing %q in TOON %q", want, toon)
+			}
 		}
 	})
 }
@@ -873,6 +932,79 @@ func TestAgentUpdateCommand(t *testing.T) {
 	})
 }
 
+func TestAgentDefinitionValidationLanguage(t *testing.T) {
+	t.Run("Should keep the original agent name and route keys in translated errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, badName := normalizePublicAgentName("  Code Review ")
+		_, badKey := parseAgentFallbackRoute("fallback_chain[0]", "provider=claude,waiting=value")
+		_, badCommand := parseAgentFallbackRoutes("coder", []string{"provider=claude,model=opus,command=REGION=us"})
+		for _, tc := range []struct {
+			err                 error
+			english, portuguese string
+		}{
+			{badName, "must start with a lowercase letter", "o nome \"Code Review\" deve começar com uma letra minúscula"},
+			{badKey, "unknown key", "fallback_chain[0]: chave desconhecida \"waiting\""},
+			{
+				badCommand,
+				"command is missing an executable",
+				"fallback_chain[0].command: falta um executável no comando", //nolint:misspell // pt-BR catalog text
+			},
+			{errAppearanceBackgroundNeedsSymbol, "applies to an icon", "Use também --appearance-icon ou --appearance-emoji"},
+		} {
+			if tc.err == nil || !strings.Contains(tc.err.Error(), tc.english) {
+				t.Fatalf("raw error = %v", tc.err)
+			}
+			got, ok := renderHumanExecutionError(tc.err)
+			if !ok || !strings.Contains(got, tc.portuguese) {
+				t.Fatalf("human error = %q, want %q", got, tc.portuguese)
+			}
+		}
+	})
+}
+
+func TestAgentMutationLanguage(t *testing.T) {
+	t.Run("Should accept a Portuguese confirmation only with a Portuguese deletion prompt", func(t *testing.T) {
+		for _, tc := range []struct {
+			locale, answer, prompt string
+			confirmed              bool
+		}{
+			{cliPortuguese, "SIM", "Excluir o agente \"waiting\"? [s/N] ", true},
+			{cliPortuguese, "y", "Excluir o agente \"waiting\"? [s/N] ", true},
+			{cliPortuguese, "", "Excluir o agente \"waiting\"? [s/N] ", false},
+			{"en", "s", "Delete agent \"waiting\"? [y/N] ", false},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			cmd := newRootCommand(newWorkspaceTestDeps(t, &stubClient{}))
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			cmd.SetIn(strings.NewReader(tc.answer + "\n"))
+			err := confirmAgentDelete(cmd, "waiting", false, func(io.Reader) bool { return true })
+			if (err == nil) != tc.confirmed || stderr.String() != tc.prompt {
+				t.Fatalf("language %q answer %q: prompt %q, error %v", tc.locale, tc.answer, stderr.String(), err)
+			}
+		}
+	})
+	t.Run("Should localize a nested prompt error and keep its English cause for structured output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(
+			t,
+			newWorkspaceTestDeps(t, &stubClient{}),
+			"agent",
+			"create",
+			"coder",
+			"--provider",
+			"claude",
+		)
+		if err == nil || !strings.Contains(err.Error(), "cli: --prompt or --prompt-file is required") {
+			t.Fatalf("create error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "solicitação de criação do agente: cli: informe --prompt ou --prompt-file") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
+
 func TestAgentDeleteCommand(t *testing.T) {
 	t.Parallel()
 
@@ -1171,6 +1303,45 @@ func TestAgentIdentityFlags(t *testing.T) {
 	})
 }
 
+func TestAgentInstanceLanguage(t *testing.T) {
+	t.Run(
+		"Should localize instance state and daily limits without rounding costs or changing data",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			instance := contract.AgentInstancePayload{
+				ID: "running", AgentName: "active", State: "paused", Scope: "queued",
+				PauseReason: "daily_budget", ChecksEnabled: true,
+				DailyBudget: &contract.AgentInstanceDailyBudgetLimits{Tokens: new(int64(2500)), USD: new(1.25)},
+				DailyBudgetUsage: &contract.AgentInstanceDailyBudgetUsage{
+					Day: "2026-04-03", Tokens: 1, KnownUSD: "0.0000130", HasUnpricedUsage: true,
+				},
+			}
+			text := instanceText(instance)
+			for _, want := range []string{
+				"running\tactive\tpausada", "Motivo da pausa: limite diário atingido", "Verificações: ativadas",
+				"Orçamento diário: 2.500 tokens / US$ 1,25 estimados", "Hoje (03/04/2026): 1 token / US$ 0,0000130 estimados",
+				"parte do uso não tem preço definido",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in %q", want, text)
+				}
+			}
+			if got := instanceActionText(instance, "pause"); got != "Instância active pausada em queued\n" {
+				t.Fatalf("pause result = %q", got)
+			}
+			t.Setenv("COMPOZY_LANG", "en")
+			if got := instanceText(
+				instance,
+			); !strings.Contains(
+				got,
+				"Today (2026-04-03): 1 tokens / $0.0000130 estimated USD",
+			) {
+				t.Fatalf("original budget = %q", got)
+			}
+		},
+	)
+}
+
 func TestAgentInstanceCommands(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1181,9 +1352,14 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
+		{"dismiss", []string{"dismiss", "triage", "report-test", "2"}, "Proposal 2 dismissed\n"},
+		{"snooze", []string{"snooze", "ainst-test", "report-test", "2", "--workspace", "work", "--until", "2027-01-09T08:00:00Z"}, "Proposal 2 snoozed until 2027-01-09T08:00:00Z\n"},
+		{"unsnooze", []string{"unsnooze", "ainst-test", "report-test", "2", "--json"}, "{\"cleared\":true}\n"},
 		{"pause", []string{"pause", "ainst-test"}, "Triage Lead paused in Global\n"},
 		{"resume", []string{"resume", "ainst-test"}, "Triage Lead resumed in Global\n"},
 		{"archive", []string{"archive", "ainst-test"}, "Triage Lead archived in Global. Its sessions stay in history.\n"},
+		{"unarchive by ID", []string{"unarchive", "ainst-test", "--global"}, "Triage Lead restored in Global\n"},
+		{"unarchive by name", []string{"unarchive", "triage", "--global"}, "Triage Lead restored in Global\n"},
 		{"checks off", []string{"checks", "off", "ainst-test"}, "Checks off for Triage Lead in Global\n"},
 		{"ensure-main", []string{"ensure-main", "ainst-test"}, "Main session: sess-main\n"},
 		{"clear-main", []string{"clear-main", "ainst-test"}, "Triage Lead main session cleared in Global. " +
@@ -1205,23 +1381,42 @@ func TestAgentInstanceCommands(t *testing.T) {
 				switch r.URL.Path {
 				case "/api/profiles":
 					body = `[{"name":"default","state":"active"}]`
+				case "/api/workspaces/work":
+					body = `{"workspace":{"id":"ws-work","name":"work"}}`
 				case "/api/agent-instances",
 					"/api/agent-instances/adopt",
 					"/api/agent-instances/ainst-test/pause",
 					"/api/agent-instances/ainst-test/resume",
+					"/api/agent-instances/ainst-test/unarchive",
 					"/api/agent-instances/ainst-test/ensure-main":
-					if r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
-						r.URL.Query().Get("peers") == "true" {
+					switch {
+					case tc.name == "dismiss" && r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet:
+						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
+							t.Errorf("dismiss scope=%s", r.URL.RawQuery)
+						}
+						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
+					case r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
+						r.URL.Query().Get("state") == "archived":
+						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
+							t.Errorf("unexpected archive scope: %s", r.URL.RawQuery)
+						}
+						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
+					case r.URL.Path == "/api/agent-instances" &&
+						r.Method == http.MethodGet &&
+						r.URL.Query().Get("peers") == "true":
 						if query := r.URL.Query(); query.Get("all_workspaces") != "true" ||
 							query.Get("profile") != "default" || query.Get("all_profiles") == "true" ||
 							query.Get("workspace") != "" {
 							t.Errorf("unexpected peer list scope: %s", r.URL.RawQuery)
 						}
 						body = `{"instances":[],"peers_note":"Access restrictions hid every peer candidate."}`
-					} else if r.Method != http.MethodPost {
+					case r.Method != http.MethodPost:
 						t.Errorf("unexpected method %s", r.Method)
 					}
 				case "/api/agent-instances/ainst-test":
+					if tc.name == "snooze" {
+						body = `{"instance":{"id":"ainst-test","agent_name":"triage","workspace_id":"ws-work"}}`
+					}
 					if r.Method == http.MethodDelete {
 						w.WriteHeader(204)
 						return
@@ -1242,6 +1437,26 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/reports/report-test/dismiss",
+					"/api/agent-instances/ainst-test/reports/report-test/snooze",
+					"/api/agent-instances/ainst-test/reports/report-test/unsnooze":
+					var request contract.AgentInstanceSnoozeRequest
+					if err := json.NewDecoder(r.Body).
+						Decode(&request); err != nil || request.Proposal == nil || *request.Proposal != 1 || r.Method != "POST" ||
+						!strings.HasSuffix(r.URL.Path, "/"+tc.name) {
+						t.Errorf("%s request=%+v err=%v", r.URL.Path, request, err)
+					}
+					switch tc.name {
+					case "snooze":
+						if request.Until != "2027-01-09T08:00:00Z" {
+							t.Errorf("until=%s", request.Until)
+						}
+						body = `{"disposition":{"state":"snoozed","snoozed_until":"2027-01-09T08:00:00Z"}}`
+					case "dismiss":
+						body = `{"disposition":{"state":"dismissed"}}`
+					case "unsnooze":
+						body = `{"cleared":true}`
+					}
 				case "/api/agent-instances/ainst-test/reports/report-test/pick":
 					var request contract.AgentInstancePickRequest
 					if err := json.NewDecoder(r.Body).
@@ -1274,7 +1489,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 				})},
 			}
 			args := append([]string{"agent", "instance"}, tc.args...)
-			if !slices.Contains(tc.args, "--all-workspaces") {
+			if !slices.Contains(tc.args, "--all-workspaces") && !slices.Contains(tc.args, "--workspace") &&
+				!slices.Contains(tc.args, "--global") {
 				args = append(args, "--global")
 			}
 			stdout, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
@@ -1284,6 +1500,89 @@ func TestAgentInstanceCommands(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		verb, code string
+		status     int
+	}{
+		{"dismiss", "proposal_disposition_operator_only", 403},
+		{"unsnooze", "report_not_found", 404},
+		{"dismiss", "proposal_already_picked", 409},
+		{"snooze", "invalid_snooze_time", 422},
+	} {
+		t.Run("Should return exit one and the daemon code for "+tc.code, func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					body := `{"instance":{"id":"ainst-test"}}`
+					if req.URL.Path == "/api/profiles" {
+						body = `[{"name":"default","state":"active"}]`
+					} else if req.Method == http.MethodPost {
+						res.WriteHeader(tc.status)
+						body = `{"code":"` + tc.code + `","error":"invalid proposal"}`
+					}
+					if _, err := res.WriteString(body); err != nil {
+						return nil, err
+					}
+					return res.Result(), nil
+				})},
+			}
+			args := []string{"agent", "instance", tc.verb, "ainst-test", "report", "1", "--global", "--json"}
+			if tc.verb == "snooze" {
+				args = append(args, "--until", "2020-01-01T00:00:00Z")
+			}
+			exit, stdout, stderr := executeRootCommandWithExit(t, newWorkspaceTestDeps(t, client), args...)
+			var failure contract.ErrorPayload
+			if err := json.Unmarshal(
+				[]byte(stderr),
+				&failure,
+			); err != nil || exit != 1 || stdout != "" ||
+				failure.Code != tc.code {
+				t.Fatalf("exit=%d stdout=%q stderr=%q err=%v", exit, stdout, stderr, err)
+			}
+		})
+	}
+
+	for _, verb := range []string{"dismiss", "snooze", "unsnooze"} {
+		t.Run("Should refuse "+verb+" from an agent before client creation", func(t *testing.T) {
+			t.Parallel()
+			deps := newWorkspaceTestDeps(t, nil)
+			deps.getenv = func(key string) string {
+				if key == agentidentity.EnvSessionID {
+					return "session"
+				}
+				return ""
+			}
+			deps.newClient = func(ClientTarget) (DaemonClient, error) {
+				t.Error("unexpected client")
+				return nil, errors.New("unexpected client")
+			}
+			_, _, err := executeRootCommand(t, deps, "agent", "instance", verb, "ainst-test", "report", "1", "--global")
+			if err == nil || !strings.Contains(err.Error(), "proposal_disposition_operator_only") {
+				t.Fatalf("operator guard: %v", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		code string
+	}{
+		{"zero", []string{"dismiss", "ainst-test", "report", "0"}, "proposal_out_of_range"},
+		{"missing time", []string{"snooze", "ainst-test", "report", "1"}, "invalid_snooze_time"},
+		{"invalid time", []string{"snooze", "ainst-test", "report", "1", "--until", "tomorrow"}, "invalid_snooze_time"},
+	} {
+		t.Run("Should reject invalid proposal input "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			args := append([]string{"agent", "instance"}, tc.args...)
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, nil), args...)
+			if err == nil || !strings.Contains(err.Error(), tc.code) {
+				t.Fatalf("expected %s, got %v", tc.code, err)
+			}
+		})
+	}
 	t.Run("Should refuse a pick from an agent session before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		deps := newWorkspaceTestDeps(t, nil)
@@ -1326,6 +1625,101 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		status string
+		exit   int
+	}{
+		{"ok", 0}, {"skipped", 0}, {"failed", 1}, {"incomplete_read", 1}, {"no-wait", 0}, {"conflict", 2},
+	} {
+		t.Run("Should poll a read preview and exit for "+tc.status+" [IT-003]", func(t *testing.T) {
+			t.Parallel()
+			var polls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				var body string
+				switch r.URL.Path {
+				case "/api/agent-instances":
+					body = `{"instances":[{"id":"ainst-test"}]}`
+				case "/api/agent-instances/ainst-test/check":
+					var req contract.AgentInstanceCheckRequest
+					if err := json.NewDecoder(r.Body).
+						Decode(&req); err != nil || req.Mode != "read_preview" || req.Instruction == nil ||
+						*req.Instruction != "Verify A" || len(req.RequiredReads) != 1 ||
+						req.RequiredReads[0].ExpectedArgs["threadId"] != "A" {
+						t.Errorf("preview request %+v: %v", req, err)
+					}
+					w.WriteHeader(http.StatusAccepted)
+					body = `{"preview":true,"state":"running","occurrence_id":"occ-test"}`
+				case "/api/agent-instances/ainst-test/occurrences/occ-test":
+					polls.Add(1)
+					body = `{"preview":true,"state":"finished","read_status":"` + tc.status + `"}`
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+				if _, err := io.WriteString(w, body); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			target, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+					return server.Client().Transport.RoundTrip(r)
+				})},
+			}
+			args := []string{
+				"agent",
+				"instance",
+				"check",
+				"ainst-test",
+				"--global",
+				"--json",
+				"--read-preview",
+				"--instruction",
+				"Verify A",
+				"--require-read",
+				"id=thread,tool=mcp__fixture__read,arg:threadId=A,complete=true",
+			}
+			switch tc.status {
+			case "no-wait":
+				args = append(args, "--no-wait")
+			case "conflict":
+				args = append(args, "--dry-run")
+			}
+			stdout, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			if tc.exit == 0 && err != nil {
+				t.Fatal(err)
+			}
+			if tc.exit > 0 {
+				exit, ok := errors.AsType[*commandExitError](err)
+				if !ok || exit.cliExitCode() != tc.exit {
+					t.Fatalf("exit error %v", err)
+				}
+				if tc.exit == 2 {
+					return
+				}
+			}
+			if tc.status == "no-wait" {
+				var start contract.AgentInstanceCheckResponse
+				decodeJSONOutput(t, stdout, &start)
+				if polls.Load() != 0 || !start.Preview || start.State != "running" || start.OccurrenceID != "occ-test" {
+					t.Fatalf("start %+v", start)
+				}
+				return
+			}
+			var row contract.AgentInstanceOccurrenceResponse
+			decodeJSONOutput(t, stdout, &row)
+			if polls.Load() != 1 || !row.Preview || row.State != "finished" || row.ReadStatus != tc.status {
+				t.Fatalf("occurrence %+v", row)
+			}
+		})
+	}
 	for _, command := range []string{"check", "occurrence"} {
 		t.Run("Should read the completed occurrence through "+command, func(t *testing.T) {
 			t.Parallel()
@@ -1429,7 +1823,149 @@ func TestAgentInstanceCommands(t *testing.T) {
 	})
 }
 
+func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
+	t.Run("Should localize preview results and keep read evidence and tool identifiers", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.AgentInstanceOccurrenceResponse{
+			Preview: true, Result: "failed", Reason: "incomplete_read",
+			PreviewProposals: []agentinstance.PreviewProposal{
+				{Title: "queued", Body: "cancelled"}, //nolint:misspell // persisted enum fixture
+			},
+			ReadStatus:       "incomplete_read",
+			UnsatisfiedReads: []model.UnsatisfiedRead{{ReadID: "waiting", Reason: "tool_error"}},
+			ReadEvidence: []agentinstance.ReadEvidence{
+				{
+					ReadID:      "read",
+					ToolID:      "write",
+					CallSeq:     3,
+					ResourceRef: "queued",
+					BaselineRef: "ok",
+					Summary:     "failure",
+				},
+			},
+			ToolCalls: []agentinstance.CheckInToolCall{
+				{
+					Seq:            3,
+					ToolID:         "write",
+					Access:         "read",
+					Outcome:        "error",
+					Decision:       "allowed",
+					ErrorCode:      "error",
+					MatchedReadIDs: []string{"read"},
+				},
+			},
+		}
+		got, err := instanceOccurrenceText(t.Context(), nil, "unused", result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"Prévia: falhou (leitura incompleta)\n", "Estado da leitura: leitura incompleta\n",
+			"waiting erro da ferramenta\n",
+			"read write #3 queued ok completa=não failure\n", "3 write leitura erro permitida  error correspondências=read\n",
+			"queued\ncancelled\n", //nolint:misspell // persisted enum fixture
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+	})
+}
+
+func TestAgentProposalReportLanguage(t *testing.T) {
+	t.Run("Should localize proposal reports and preserve user titles and IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		report := contract.AgentInstanceReportPayload{
+			ID: "waiting", Kind: "proposal", State: "delivered",
+			Proposals: []contract.AgentInstanceProposal{
+				{Title: "failure", AutoAcceptStatus: contract.AutoAcceptPicked},
+				{Title: "pending", AutoAcceptStatus: contract.AutoAcceptNone},
+			},
+			Picks: []agentinstance.Pick{{ProposalIndex: 0, State: "queued"}},
+			Dispositions: []agentinstance.ProposalDisposition{
+				{ProposalIndex: 1, State: agentinstance.ProposalDispositionSnoozed, SnoozedUntil: new(fixedTestNow)},
+			},
+			ToolCalls: agentinstance.CheckInToolSummary{Total: 1200, WritesDone: 1, WritesMaybe: 2, Denied: 1},
+		}
+		got := instanceReportsText(
+			contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{report}},
+		)
+		for _, want := range []string{
+			"waiting\tproposta\tentregue\n",
+			"1 failure [na fila; aceitação automática: selecionada]",
+			"2 pending [adiada até 03/04/2026 12:00:00 +00:00; aceitação automática: nenhuma]",
+			"ferramentas: 1.200 (1 gravação concluída, 2 possíveis gravações, 1 chamada negada) 0 erros",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+	})
+}
+
+func TestAgentCheckInLanguage(t *testing.T) {
+	testQuietFooter(t)
+	t.Run("Should localize quiet evidence without hiding source failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.QuietCheckInsResponse{
+			Groups: []agentinstance.QuietCheckGroup{
+				{AgentName: "sample-agent", Reason: "nothing_found", Count: 1000, Evidence: "unknown"},
+			},
+			SourceFailures: []agentinstance.QuietSourceFailure{{SourceID: "alarms"}},
+			UnknownTotal:   1000}
+		got := instanceQuietText(result)
+		for _, want := range []string{"sample-agent", "Nada encontrado", "Resultados das origens não registrados", "1.000", "1 origem falhou neste período."} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		got = instanceQuietText(result)
+		if !strings.Contains(got, "Nothing found") || !strings.Contains(got, "1 source failed in this period.") {
+			t.Fatalf("English output: %s", got)
+		}
+	})
+	t.Run("Should format check-in dates, counts and proposal states for the operator", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		check := contract.AgentInstanceCheckInPayload{
+			CreatedAt: fixedTestNow, Result: "quiet",
+			ToolCalls: []agentinstance.CheckInToolCall{
+				{Access: "write", Decision: "allowed", Outcome: "error"},
+				{Access: "read", Decision: "denied"},
+			},
+			Proposals: agentinstance.CheckInProposalSummary{
+				AutoAccepted: 1,
+				Waiting:      1000,
+				Dispositions: []agentinstance.ProposalDisposition{
+					{ProposalIndex: 1, State: agentinstance.ProposalDispositionDismissed},
+				},
+			},
+		}
+		result := contract.AgentInstanceCheckInsResponse{CheckIns: []contract.AgentInstanceCheckInPayload{check}}
+		got := instanceCheckInsText(result)
+		for _, want := range []string{
+			"QUANDO\tRESULTADO\tFERRAMENTAS\tPROPOSTAS\n",
+			"03/04/2026 12:00:00 +00:00\tsem novidades\t2 (1 gravação, 1 chamada negada)",
+			"1 aceita automaticamente, 1.000 aguardando\n  Proposta 2 dispensada\n  1 erro\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := instanceCheckInsText(
+			result,
+		); !strings.Contains(
+			got,
+			"2 (1 writes, 1 denied)\t1 auto-accepted, 1000 waiting\n  Proposal 2 dismissed\n  1 errors\n",
+		) {
+			t.Fatalf("English check-in = %q", got)
+		}
+	})
+}
+
 func TestAgentReadCommands(t *testing.T) {
+	testQuietTimeFilters(t)
 	t.Run("Should render proposal state and tool summaries in CLI text", func(t *testing.T) {
 		t.Parallel()
 		reports := instanceReportsText(
@@ -1474,6 +2010,8 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should read away reports", "GET", "/api/agent-instances/ainst-test/away", `{"last_seen_at":null,"quiet_check_ins":2,"reports":[]}`, []string{"agent", "instance", "away", "ainst-test", "--global", "-o", "json"}},
 		{"Should mark an instance seen", "POST", "/api/agent-instances/ainst-test/away", `{"last_seen_at":"2026-11-01T12:00:00Z"}`, []string{"agent", "instance", "mark-seen", "ainst-test", "--global", "-o", "json"}},
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
+		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
+		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1484,11 +2022,27 @@ func TestAgentReadCommands(t *testing.T) {
 					w.WriteHeader(404)
 					return
 				}
-				if strings.HasSuffix(tc.path, "check-ins") && r.URL.Query().Get("limit") != "10" {
+				if strings.HasSuffix(tc.path, "/check-ins") && r.URL.Query().Get("limit") != "10" {
 					t.Error("missing page limit")
+				}
+				if tc.name == "Should read quiet groups as JSON" &&
+					(r.URL.Query().Get("since") == "" || r.URL.Query().Get("reason") != "nothing_found") {
+					t.Error("missing quiet filters")
+				}
+				if tc.name == "Should forward check-in evidence filters" &&
+					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
+					t.Error("missing evidence filters")
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")
+				}
+				if tc.name == "Should read quiet groups as JSON" ||
+					tc.name == "Should forward check-in evidence filters" {
+					for _, name := range []string{"since", "until"} {
+						if _, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get(name)); err != nil {
+							t.Errorf("%s was not normalized: %v", name, err)
+						}
+					}
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := io.WriteString(w, tc.body); err != nil {
@@ -1523,6 +2077,32 @@ func TestAgentReadCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAgentDraftLanguage(t *testing.T) {
+	t.Run("Should translate only the human draft errors and preserve the original command errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args                 []string
+			original, translated string
+		}{
+			{[]string{"Review work"}, "cli: --provider is required", "cli: informe --provider"},
+			{
+				[]string{"Review work", "--provider", "claude"},
+				"cli: instruction drafting unavailable",
+				"cli: a geração de instruções está indisponível",
+			},
+		} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"agent", "draft"}, tc.args...)...)
+			if err == nil || err.Error() != tc.original {
+				t.Fatalf("draft %q error = %v", tc.args, err)
+			}
+			if got, ok := renderHumanExecutionError(err); !ok || got != "erro: "+tc.translated {
+				t.Fatalf("draft %q human error = %q", tc.args, got)
+			}
+		}
+	})
 }
 
 func TestAgentDraftCommand(t *testing.T) {
@@ -1578,6 +2158,51 @@ func TestAgentDraftCommand(t *testing.T) {
 
 // Invariant: CLI decisions bind the shown digest, and explicit digests remain authoritative.
 // Owning layer: CLI transport; canonical suite: TestAgentSkillReviewCommands.
+func TestAgentSkillReviewLanguage(t *testing.T) {
+	t.Run("Should localize the skill review and leave the lesson, evidence and diff intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		review := contract.AgentSkillReviewPayload{
+			ID:         "pending",
+			Name:       "high",
+			Kind:       "edit",
+			State:      "approved",
+			DecidedVia: "auto_approve",
+			DecidedAt:  new(fixedTestNow),
+			Lesson: &contract.AgentSkillLesson{
+				Cue:        "low",
+				Lesson:     "edit",
+				Evidence:   "modified",
+				Confidence: "high",
+			},
+			RunsAutomatically: contract.AgentSkillAutomaticContents{Hooks: 1, MCPServers: 1, Scripts: 2300},
+			Changes: []contract.AgentSkillFileChange{
+				{Path: "SKILL.md", Change: "modified"},
+				{Path: "binary", Change: "removed"},
+			},
+			BaseFiles: []contract.AgentSkillBaseFile{
+				{Path: "SKILL.md", Content: "pending\n", Redacted: true},
+				{Path: "binary", Binary: true, Size: 1},
+			},
+			Files: []contract.AgentSkillDraftFile{{Path: "SKILL.md", Content: "approved\n"}},
+		}
+		got := agentSkillReviewText(review)
+		for _, want := range []string{
+			"high (edição) · aprovada", "Lição (nível de confiança alto)", "Lição:     edit", "Evidência: modified",
+			"1 hook, 1 servidor MCP (base: 0 hooks, 0 servidores MCP)", "Scripts de apoio: 2.300 (base: 0)",
+			"Arquivos: 1 alteração, 0 adições, 1 remoção", "SKILL.md: o diff pode ocultar", "-pending\n+approved\n",
+			"Arquivo binário binary (1 byte) removido",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		table := agentSkillReviewTable([]contract.AgentSkillReviewPayload{review})
+		if !strings.Contains(table, "aprovação automática") || !strings.Contains(table, "03/04/2026 12:00:00 +00:00") {
+			t.Fatalf("review table = %q", table)
+		}
+	})
+}
+
 func TestAgentSkillReviewCommands(t *testing.T) {
 	for _, action := range []string{"list", "show", "approve", "reject", "revert"} {
 		t.Run("Should forward skill review "+action, func(t *testing.T) {
@@ -1805,10 +2430,44 @@ func TestResolveInstanceIDShouldRefuseAnAgentNameOwnedBySeveralProfiles(t *testi
 		!strings.Contains(err.Error(), "ainst-b (home)") {
 		t.Fatalf("ambiguous resolve error = %v, want both owners named", err)
 	}
+	restore := &cobra.Command{Use: "unarchive <agent-or-instance-id>"}
+	restore.SetContext(t.Context())
+	if _, err := resolveInstanceID(restore, client, "triage", "@user"); err == nil ||
+		!strings.Contains(err.Error(), "multiple archives") {
+		t.Fatalf("ambiguous archive selection = %v", err)
+	}
 	id, err := resolveInstanceID(cmd, agentInstanceNameClient{instances: client.instances[:1]}, "triage", "")
 	if err != nil || id != "ainst-a" {
 		t.Fatalf("single resolve = %q, %v", id, err)
 	}
+}
+
+func TestAgentInstanceSourceLanguage(t *testing.T) {
+	t.Run("Should keep source IDs, digest text and script errors intact in a localized preview", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var result contract.AgentInstanceCheckResponse
+		data := `{"gate":"would_run","sources":[
+			{"id":"active","result":"ok","items":1234,"duration_ms":1500},
+			{"id":"off","result":"disabled","error":{"code":"source_scripts_disabled","detail":"scripts are disabled"}},
+			{"id":"failed","result":"failing","error":{"code":"source_exit_nonzero","detail":"scripts are disabled"}}
+		],"digest":[{"key":"running","summary":"active"}]}`
+		if err := json.Unmarshal([]byte(data), &result); err != nil {
+			t.Fatal(err)
+		}
+		text := instanceCheckText(result, "triage", nil)
+		for _, want := range []string{
+			"Executaria: sim", "Fontes:", "active    ok  1.234 itens  (1.500 ms)",
+			"source_scripts_disabled: os scripts estão desativados", "source_exit_nonzero: scripts are disabled",
+			"Resumo:\n  running  active",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %q", want, text)
+			}
+		}
+		if result.Sources[1].Error.Detail != "scripts are disabled" {
+			t.Fatalf("source error changed to %q", result.Sources[1].Error.Detail)
+		}
+	})
 }
 
 func TestAgentInstanceSourceOutput(t *testing.T) {
@@ -1824,6 +2483,7 @@ func TestAgentInstanceSourceOutput(t *testing.T) {
 		{name: "Should show all source statuses", action: "show", want: "Sources\n  new-issues  forge-github/issues  ok  1 item  polled 15:00\n  deploys  script failed-deploys  failing  source_exit_nonzero: exit 1: gh: authentication required (2 in a row)\n  pending  forge-github/issues  pending_first_poll\n  disabled  script off  disabled  source_scripts_disabled: scripts are disabled\n  linear  linear/issues  unavailable  source_kind_unavailable: extension linear is not enabled in compozy\n  unapproved  script new  unapproved  source_script_unapproved: review first\n"},
 		{name: "Should preserve source status JSON", action: "show", json: true, want: `"status":"pending_first_poll"`},
 		{name: "Should preview source items and digest", action: "check", dry: true, body: `{"gate":"would_run","sources":[{"id":"new-issues","result":"ok","items":1,"duration_ms":412},{"id":"deploys","result":"ok","items":2,"duration_ms":5}],"digest":[{"key":"source:new-issues:repo#1201","summary":"#1201 Terminal"}]}`, want: "Would run: yes\nSources:\n  new-issues  forge-github/issues  ok  1 item  (412 ms)\n  deploys  script failed-deploys  ok  2 items  (5 ms)\nDigest:\n  source:new-issues:repo#1201  #1201 Terminal\n"},
+		{name: "Should show the case of each source item", action: "check", dry: true, body: `{"gate":"digest_unchanged","sources":[{"id":"deploys","result":"ok","items":2,"duration_ms":5}],"digest":[],"cases":[{"source_id":"deploys","item_key":"SHOP-482-retry-2","case_key":"SHOP-482","case_id":"case_7Qm2"},{"source_id":"deploys","item_key":"SHOP-530"}]}`, want: "Would run: no\nSources:\n  deploys  script failed-deploys  ok  2 items  (5 ms)\nDigest:\n\nSOURCE   ITEM              CASE KEY  CASE\ndeploys  SHOP-482-retry-2  SHOP-482  case_7Qm2 (existing)\ndeploys  SHOP-530          none      new\n"},
 		{name: "Should preserve check results when source references cannot be read", action: "check", dry: true, showFails: true, body: `{"gate":"digest_empty","sources":[{"id":"new-issues","result":"ok","items":0,"duration_ms":1}]}`, want: "Would run: no\nSources:\n  new-issues    ok  0 items  (1 ms)\nDigest:\n"},
 		{name: "Should explain an empty source gate", action: "check", body: `{"gate":"digest_empty","sources":[{"id":"new-issues","result":"ok","items":0,"duration_ms":1}],"digest":[]}`, want: "Would run: no\nSources:\n  new-issues  forge-github/issues  ok  0 items  (1 ms)\nDigest:\n"},
 		{name: "Should show source errors", action: "check", dry: true, body: `{"gate":"digest_empty","sources":[{"id":"deploys","result":"failing","items":0,"error":{"code":"source_timeout","detail":"timed out"}}],"digest":[]}`, want: "Would run: no\nSources:\n  deploys  script failed-deploys  failing  0 items  (0 ms)\n    source_timeout: timed out\nDigest:\n"},
@@ -1936,6 +2596,33 @@ func TestAgentKindFlagAlias(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "agent_kind_invalid") ||
 				!strings.Contains(err.Error(), compozyconfig.ErrAgentKindInvalid.Error()) {
 				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestAgentReadPreviewLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	for _, item := range []struct {
+		name       string
+		flags      []string
+		code, hint string
+	}{
+		{"Should separate preview and dry run", []string{"--read-preview", "--dry-run"},
+			"conflicting_check_mode", "use --read-preview ou --dry-run"},
+		{"Should require preview for instructions", []string{"--instruction", "active"},
+			"preview_fields_require_read_preview", "inclua --read-preview"},
+		{"Should identify an invalid read rule", []string{"--read-preview", "--require-read", "id=one,id=two"},
+			"invalid_required_read_spec", "verifique o ID"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			args := append([]string{"agent", "instance", "check", "ainst-test", "--global"}, item.flags...)
+			_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), args...)
+			if err == nil || err.Error() != item.code || cliExitCodeForError(err) != 2 {
+				t.Fatalf("check error = %v", err)
+			}
+			if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, item.code+": "+item.hint) {
+				t.Fatalf("check guidance = %q", text)
 			}
 		})
 	}

@@ -1,0 +1,54 @@
+---
+title: "compozy session move-to-computer list"
+description: "Listar transferências entre computadores"
+---
+
+## compozy session move-to-computer list
+
+Listar transferências entre computadores
+
+### Sinopse
+
+Liste transferências entre computadores. --open mostra as transferências abertas em todos os computadores vinculados acessíveis, inclusive aquelas que perderam o controlador. A coluna controller indica this, other ou none. A lista permite apenas leitura.
+
+```
+compozy session move-to-computer list [flags]
+```
+
+### Exemplos
+
+```
+  compozy session move-to-computer list --open
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para list
+      --open   Listar transferências abertas em computadores acessíveis
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session move-to-computer list -o json
+```

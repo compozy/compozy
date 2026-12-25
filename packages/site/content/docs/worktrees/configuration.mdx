@@ -24,28 +24,36 @@ teardown_command = ""
 teardown_timeout = "10m"
 # Deadline for `git worktree add`; raise it for very large repositories.
 checkout_timeout = "15m"
+# Lets child checkouts, such as `own` Swarm members, share unchanged files with the caller's checkout.
+clone_child_checkouts = true
 # Git discovery and cached status freshness.
 discovery_cache_ttl = "30s"
 ```
 
 ## Worktree fields
 
-| Field                  | Default                   | Validation                           |
-| ---------------------- | ------------------------- | ------------------------------------ |
-| `root`                 | `$COMPOZY_HOME/worktrees` | Empty or absolute path.              |
-| `run_branch_namespace` | `run/`                    | Lowercase namespace ending in `/`.   |
-| `copy_list`            | empty                     | Non-empty relative Git pathspecs.    |
-| `setup_command`        | empty                     | Shell command; empty skips setup.    |
-| `teardown_command`     | empty                     | Shell command; empty skips teardown. |
-| `setup_timeout`        | `10m`                     | Positive Go duration.                |
-| `teardown_timeout`     | `10m`                     | Positive Go duration.                |
-| `checkout_timeout`     | `15m`                     | Positive Go duration.                |
-| `discovery_cache_ttl`  | `30s`                     | Positive Go duration.                |
+| Field                   | Default                   | Validation                           |
+| ----------------------- | ------------------------- | ------------------------------------ |
+| `root`                  | `$COMPOZY_HOME/worktrees` | Empty or absolute path.              |
+| `run_branch_namespace`  | `run/`                    | Lowercase namespace ending in `/`.   |
+| `copy_list`             | empty                     | Non-empty relative Git pathspecs.    |
+| `setup_command`         | empty                     | Shell command; empty skips setup.    |
+| `teardown_command`      | empty                     | Shell command; empty skips teardown. |
+| `setup_timeout`         | `10m`                     | Positive Go duration.                |
+| `teardown_timeout`      | `10m`                     | Positive Go duration.                |
+| `checkout_timeout`      | `15m`                     | Positive Go duration.                |
+| `clone_child_checkouts` | `true`                    | `true` or `false`.                   |
+| `discovery_cache_ttl`   | `30s`                     | Positive Go duration.                |
 
 Changing `root` affects new managed Worktrees only; it does not move existing checkouts. The copy
 list and setup command apply only during managed creation, not adoption. Only ignored, untracked
 files matching `copy_list` are candidates, so keep secret-bearing pathspecs narrow and never copy a
 file that the new checkout should not receive.
+
+A copy has no limit on the number of files. `checkout_timeout` also limits the time that Git has to list
+the files. When Git cannot return the complete list, creation fails and no part of the list is copied. A
+symbolic link whose target is missing is skipped. On a filesystem that can share blocks, such as APFS, a copy
+uses no extra disk space until one of the two files changes.
 
 ## Apply and verify
 
@@ -75,6 +83,91 @@ repository-specific setup and teardown. See the complete
 [config.toml reference](/docs/configuration/config-toml) and
 [lifecycle matrix](/docs/configuration/lifecycle-matrix).
 
+## Share unchanged files with child checkouts
+
+A child checkout that starts from the caller's commit, such as an `own` Swarm member, can share the
+disk blocks of unchanged files with the caller's checkout. Git writes the remaining files. The new
+checkout has the content of the commit, and later edits in one checkout never appear in the other.
+
+This applies only to those child checkouts. Worktrees that you create, adopt or start from another
+base do not change.
+
+| System                               | Behavior                                           |
+| ------------------------------------ | -------------------------------------------------- |
+| macOS with APFS                      | Shares unchanged files.                            |
+| Linux with btrfs or XFS with reflink | Shares unchanged files. Not measured on Linux yet. |
+| Other systems and filesystems        | Uses a plain Git checkout.                         |
+
+Both checkouts must be on the same volume. The caller's uncommitted changes and untracked files never
+reach the child. `copy_list` does not apply to child checkouts. On macOS, a shared file also keeps the
+modification time and extended attributes of the caller's file.
+
+The Git `post-checkout` hook runs once for each checkout. When files are shared, the hook receives
+`GIT_DIR`, as after `git checkout` in a linked worktree. If your hook runs Git in another repository,
+unset `GIT_DIR` first.
+
+`du` counts the full size of each checkout, because it does not detect shared blocks. Compare the free
+space of the volume instead.
+
+### Turn sharing off
+
+`worktrees.clone_child_checkouts` defaults to `true` and applies live to later creations only.
+Existing checkouts do not change. Set the key in the user or workspace scope. Creation does not read
+a value from a profile scope.
+
+```bash
+compozy config set worktrees.clone_child_checkouts false --scope workspace
+compozy config get worktrees.clone_child_checkouts
+compozy config unset worktrees.clone_child_checkouts --scope workspace
+```
+
+### Check which method was used
+
+Each child checkout that starts from the caller's commit writes one INFO event to
+`$COMPOZY_HOME/logs/compozy.log`. This example omits the time fields:
+
+```json
+{
+  "level": "INFO",
+  "msg": "worktree child checkout ready",
+  "worktree_id": "wt-8c1f0a2be4d97a35",
+  "method": "clone",
+  "cloned_files": 31690,
+  "git_files": 1
+}
+```
+
+`method` is `clone` when at least one file was shared. `cloned_files` and `git_files` count the shared
+files and the regular files that Git wrote. `method` is `git` when Git wrote every file, and `reason`
+gives the cause:
+
+| Reason                   | Cause                                                              |
+| ------------------------ | ------------------------------------------------------------------ |
+| `disabled`               | `worktrees.clone_child_checkouts` is `false`.                      |
+| `unsupported_platform`   | The operating system is not macOS or Linux.                        |
+| `unsupported_filesystem` | The filesystem cannot share blocks between the two paths.          |
+| `donor_unavailable`      | The caller's checkout is missing or belongs to another repository. |
+| `sparse_checkout`        | The repository uses sparse checkout.                               |
+| `object_format`          | The repository does not use SHA-1 objects.                         |
+| `line_endings`           | `core.autocrlf` is `true` or `core.eol` is `crlf`.                 |
+| `index_version`          | The new checkout does not use a supported Git index version 2.     |
+| `path_collision`         | Two paths differ only in case or Unicode form.                     |
+| `clone_failed`           | No file was shared, so Git wrote every file.                       |
+
+These reasons are not errors. The checkout is complete in each case.
+
+### Before a downgrade
+
+An older daemon rejects a config file that contains `clone_child_checkouts`. Before you downgrade,
+unset the key in every scope that sets it: user, profile and workspace.
+
+```bash
+compozy config unset worktrees.clone_child_checkouts --scope user
+compozy config unset worktrees.clone_child_checkouts --scope workspace
+```
+
+CompozyOS never adds this key by itself.
+
 ## Teardown on removal
 
 Set `worktrees.teardown_command` to clean up resources started by setup, for example
@@ -92,7 +185,9 @@ It uses the same shell and allowlisted environment as setup: `PATH`, `HOME`, `LA
 Each stdout/stderr stream is captured up to 16 KiB and redacted as a whole, including multiline
 secrets. When the command finishes, the worktree event stream publishes the captured output as
 `worktree.teardown_output` with `stream` and `chunk`. A launch failure, nonzero exit or timeout emits `worktree.teardown_failed`
-with a bounded diagnostic and continues removal. A timeout terminates the command's process group.
+with a bounded diagnostic and continues removal. At the timeout, the command and the processes that it
+started receive `SIGTERM`, and `SIGKILL` three seconds later when they still run. Setup commands stop in
+the same way.
 Removal rechecks checkout identity and unpushed-work risks after teardown; commands should be safe to retry.
 These events do not change the recorded setup result.
 

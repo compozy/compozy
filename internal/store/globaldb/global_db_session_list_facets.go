@@ -57,7 +57,7 @@ func appendSessionCatalogListFacets(
 	}{
 		{"workspace_id", excludedWorkspaces, facets.WorkspaceMatch},
 		{sessionCatalogKindExpression, facets.Kinds, facets.KindMatch},
-		{"agent_name", facets.Agents, facets.AgentsMatch},
+		{sessionCatalogAgentColumn, facets.Agents, facets.AgentsMatch},
 	} {
 		where, args, err = appendSessionFacetSet(where, args, facet.expression, facet.values, facet.match)
 		if err != nil {

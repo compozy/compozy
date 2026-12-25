@@ -16,13 +16,23 @@ import (
 
 var errSessionListWorkspaceResolution = errors.New("api: session list workspace resolution failed")
 
+// includeCapabilitiesKey is true by default. With false, a row leaves out what a reader takes only
+// from one session.
+const includeCapabilitiesKey = "include_capabilities"
+
+// sessionRowParts names the optional parts of a catalog row that a reader asked for.
+type sessionRowParts struct {
+	health       bool
+	capabilities bool
+}
+
 // ListSessions returns one bounded page from the shared public session catalog.
 func (h *BaseHandlers) ListSessions(c *gin.Context) {
 	c.Request = c.Request.WithContext(h.toolReadContext(c.Request.Context()))
 	if !h.requireOperatorOrGrantedAgent(c, "session catalog") {
 		return
 	}
-	query, includeHealth, err := h.parseSessionListQuery(c)
+	query, parts, err := h.parseSessionListQuery(c)
 	if err != nil {
 		if isProfileDomainError(err) {
 			respondProfileError(c, err)
@@ -45,17 +55,25 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	if query.ExcludeInstanceMain {
-		instances, err := h.instanceFacets(c, query, false)
-		if err != nil {
+	if !applySessionCatalogInstanceThreads(c, &query) {
+		return
+	}
+	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+		return
+	}
+	if _, err := h.instanceFacets(c, &query, false); err != nil {
+		if !c.Writer.Written() {
 			h.instanceError(c, err)
-			return
 		}
-		query.InstanceMainIDs = instances.mainIDs
+		return
 	}
 	query.Folder = strings.TrimSpace(c.Query("folder"))
-	page, err := pager.ListPage(c.Request.Context(), query)
+	page, err := h.AgentInstances.CatalogPage(c.Request.Context(), pager, &query)
 	if err != nil {
+		if _, ok := errors.AsType[*store.LabelError](err); ok {
+			respondLabelError(c, err)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, session.ErrListQueryInvalid) || errors.Is(err, session.ErrListCursorInvalid) {
 			status = http.StatusBadRequest
@@ -63,95 +81,117 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
-	response, err := h.sessionCatalogPageResponse(c.Request.Context(), page, query.SkipTotal, includeHealth)
+	response, err := h.sessionCatalogPageResponse(c.Request.Context(), page, query.SkipTotal, parts)
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
+	response.InstanceThreads = sessionCatalogInstanceThreadsEcho(query.InstanceThreads)
 	c.JSON(http.StatusOK, response)
 }
 
 func (h *BaseHandlers) sessionCatalogPageResponse(
 	ctx context.Context,
 	page session.ListPage,
-	skipTotal, includeHealth bool,
+	skipTotal bool,
+	parts sessionRowParts,
 ) (contract.SessionCatalogResponse, error) {
-	payloads, err := h.sessionPayloadsWithOptionalHealth(ctx, page.Sessions, includeHealth)
+	payloads, err := h.sessionCatalogRows(ctx, page.Sessions, page.Placements, parts)
 	if err != nil {
 		return contract.SessionCatalogResponse{}, err
 	}
-	ApplySessionPlacements(payloads, page.Placements)
-	var ancestors []contract.SessionPayload
-	for chunk := range slices.Chunk(page.Ancestors, session.MaxListLimit) {
-		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
-		if err != nil {
-			return contract.SessionCatalogResponse{}, err
-		}
-		ApplySessionPlacements(rows, page.Placements)
-		ancestors = append(ancestors, rows...)
+	ancestors, err := h.sessionCatalogRows(ctx, page.Ancestors, page.Placements, parts)
+	if err != nil {
+		return contract.SessionCatalogResponse{}, err
 	}
 	var total *int
 	if !skipTotal {
 		total = &page.Total
 	}
+	ApplySessionLabels(payloads, page.Labels)
+	ApplySessionLabels(ancestors, page.Labels)
 	return contract.SessionCatalogResponse{
+		LabelCatalogRevision: page.Labels.Revision, LabelBuckets: page.Labels.Buckets,
 		Sessions:  payloads,
 		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
-			NextCursor: page.NextCursor,
-			HasMore:    page.HasMore,
-			Total:      total,
-			Working:    page.Working,
-			NeedsYou:   page.NeedsYou,
-			Limit:      page.Limit,
+			Unit: page.Labels.Unit, NextCursor: page.NextCursor,
+			HasMore:  page.HasMore,
+			Total:    total,
+			Working:  page.Working,
+			NeedsYou: page.NeedsYou,
+			Limit:    page.Limit,
 		},
 	}, nil
+}
+
+// sessionCatalogRows decorates rows in batches that the health read accepts.
+func (h *BaseHandlers) sessionCatalogRows(
+	ctx context.Context,
+	infos []*session.Info,
+	placements map[string]store.SessionPlacement,
+	parts sessionRowParts,
+) ([]contract.SessionPayload, error) {
+	result := make([]contract.SessionPayload, 0, len(infos))
+	for chunk := range slices.Chunk(infos, session.MaxListLimit) {
+		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, parts.health)
+		if err != nil {
+			return nil, err
+		}
+		ApplySessionPlacements(rows, placements)
+		if !parts.capabilities || MobileRequest(ctx) {
+			slimSessionRows(rows)
+		}
+		result = append(result, rows...)
+	}
+	return result, nil
 }
 
 func isSessionListWorkspaceError(err error) bool {
 	return errors.Is(err, errSessionListWorkspaceResolution)
 }
 
-func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery, bool, error) {
+func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery, sessionRowParts, error) {
 	readScope, allWorkspaces, workspaceID, err := h.parseSessionCatalogReadScope(c)
 	if err != nil {
 		if errors.Is(err, session.ErrCatalogScopeInvalid) {
-			return session.ListQuery{}, false, fmt.Errorf("%w: %v", session.ErrListQueryInvalid, err)
+			return session.ListQuery{}, sessionRowParts{}, fmt.Errorf("%w: %v", session.ErrListQueryInvalid, err)
 		}
 		if isProfileDomainError(err) {
-			return session.ListQuery{}, false, err
+			return session.ListQuery{}, sessionRowParts{}, err
 		}
-		return session.ListQuery{}, false, fmt.Errorf("%w: %w", errSessionListWorkspaceResolution, err)
+		return session.ListQuery{}, sessionRowParts{}, fmt.Errorf("%w: %w", errSessionListWorkspaceResolution, err)
 	}
 	workspaceIDs, err := h.parseSessionListWorkspaceIDs(c, allWorkspaces)
 	if err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
 	flags, err := parseSessionListFlags(c)
 	if err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
 	badges, err := session.ParseBadgeFilters(c.QueryArray("badge"))
 	if err != nil {
-		return session.ListQuery{}, false, fmt.Errorf("%w: %w", session.ErrListQueryInvalid, err)
+		return session.ListQuery{}, sessionRowParts{}, fmt.Errorf("%w: %w", session.ErrListQueryInvalid, err)
 	}
 	limit, err := ParseOptionalInt(c.Query("limit"))
 	if err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
 	sessionType, err := parseSessionListType(c.Query("type"))
 	if err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
 	subagents, err := parseSessionListSubagents(c.Query("subagents"))
 	if err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
 	board, err := parseSessionListBoardFilters(c)
 	if err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
 	query := session.ListQuery{
+		Folder:                    strings.TrimSpace(c.Query("folder")),
 		ExcludeFinishedAutomation: board.excludeFinishedAutomation,
 		ExcludeAutomation:         board.excludeAutomation,
 
@@ -172,7 +212,7 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		RootSessionID:    strings.TrimSpace(c.Query("root")),
 		// Lists every session outside one tree, such as the parents a session may move under.
 		ExcludeRootSessionID: strings.TrimSpace(c.Query("exclude_root")),
-		SearchFields:         strings.TrimSpace(c.Query("search_fields")),
+		SearchTitleAgent:     flags.searchTitleAgent,
 		Search:               strings.TrimSpace(c.Query("q")),
 		Resumable:            flags.resumable,
 		AttentionOnly:        flags.attentionOnly,
@@ -188,12 +228,19 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		},
 	}
 	if err := h.applySessionListFacets(c, &query); err != nil {
-		return session.ListQuery{}, false, err
+		return session.ListQuery{}, sessionRowParts{}, err
 	}
-	return query, flags.includeHealth, nil
+	return query, flags.parts, nil
 }
 
 func (h *BaseHandlers) applySessionListFacets(c *gin.Context, query *session.ListQuery) error {
+	labels, err := parseLabelQuery(c)
+	if err != nil {
+		return err
+	}
+	if labels.Enabled() {
+		query.Labels = &labels
+	}
 	params := c.Request.URL.Query()
 	if params.Has("agent") && params.Has("agents") {
 		return fmt.Errorf("%w: agent and agents cannot be combined", session.ErrListQueryInvalid)
@@ -223,10 +270,11 @@ func (h *BaseHandlers) applySessionListFacets(c *gin.Context, query *session.Lis
 
 type sessionListFlags struct {
 	skipTotal        bool
-	includeHealth    bool
+	parts            sessionRowParts
 	includeAncestors bool
 	resumable        bool
 	attentionOnly    bool
+	searchTitleAgent bool
 }
 
 func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
@@ -236,7 +284,7 @@ func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
 		target *bool
 	}{
 		{"skip_total", &flags.skipTotal},
-		{"include_health", &flags.includeHealth},
+		{"include_health", &flags.parts.health},
 		{"include_ancestors", &flags.includeAncestors},
 		{"resumable", &flags.resumable},
 		{"attention", &flags.attentionOnly},
@@ -247,7 +295,24 @@ func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
 		}
 		*flag.target = value
 	}
+	titleAgent, err := session.ParseListSearchFields(c.Query("search_fields"))
+	if err != nil {
+		return sessionListFlags{}, err
+	}
+	flags.searchTitleAgent = titleAgent
+	flags.parts.capabilities, err = parseIncludeCapabilities(c)
+	if err != nil {
+		return sessionListFlags{}, err
+	}
 	return flags, nil
+}
+
+// parseIncludeCapabilities keeps the complete row for a reader that does not decline a part of it.
+func parseIncludeCapabilities(c *gin.Context) (bool, error) {
+	if strings.TrimSpace(c.Query(includeCapabilitiesKey)) == "" {
+		return true, nil
+	}
+	return parseBoolQuery(c, includeCapabilitiesKey)
 }
 
 type sessionListBoardFilters struct {

@@ -14,7 +14,11 @@ type sessionClientAPI interface {
 		string,
 		transcript.SearchQuery,
 	) (contract.SessionTranscriptSearchResponse, error)
+	SearchSessions(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error)
 	GetSessionOutline(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
+	GetSessionTrace(context.Context, string, transcript.TraceQuery) (contract.SessionTraceResponse, error)
+	GetSessionSearchIndex(context.Context) (contract.SessionSearchIndexStatus, error)
+	RebuildSessionSearchIndex(context.Context) (contract.SessionSearchIndexStatus, error)
 	ListSessions(context.Context, SessionListQuery) (SessionListPage, error)
 	CreateSession(context.Context, CreateSessionRequest) (SessionRecord, error)
 	GetSession(context.Context, string) (SessionRecord, error)
@@ -30,7 +34,7 @@ type sessionClientAPI interface {
 	MoveSessionToLater(context.Context, string, contract.MoveSessionToLaterRequest) (SessionRecord, error)
 	ResumeSessionFromLater(context.Context, string, bool) (SessionRecord, error)
 	MarkSessionSeen(context.Context, string) (SessionRecord, error)
-	SetSessionPinned(context.Context, string, bool) (SessionRecord, error)
+	SetSessionPinned(context.Context, string, string, bool) (SessionRecord, error)
 	UnarchiveSession(context.Context, string) (SessionRecord, error)
 	RenameSession(context.Context, string, RenameSessionRequest) (SessionRecord, error)
 	SetSessionParent(context.Context, string, SetSessionParentRequest) (SessionRecord, error)

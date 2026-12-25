@@ -1,0 +1,181 @@
+---
+title: Cliente
+description: Localize o daemon, confira a identidade dele e obtenha um cliente conectado.
+---
+
+<SdkLangBar />
+
+## Conexão
+
+Crie um cliente conectado. Os dois clientes verificam a identidade do daemon antes de devolver a conexão.
+Um processo local fora do navegador dispensa o token de aplicativo.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+Compozy.connect(options?: ConnectOptions): Promise<Compozy>
+```
+
+No Node, Bun e Deno, o cliente verifica `baseUrl`, `COMPOZY_URL`, o arquivo `daemon.json` no diretório do daemon e `http://127.0.0.1:2123`, nessa ordem.
+No navegador, o cliente usa `baseUrl` ou `http://localhost:2123`.
+
+<SdkFields title="Opções">
+  <SdkField name="baseUrl" type="string">
+    Seleciona um daemon antes de consultar `COMPOZY_URL` e a configuração local. Use uma URL HTTP(S)
+    sem credenciais, parâmetros de consulta ou fragmento.
+  </SdkField>
+  <SdkField name="token" type="string">
+    Token de aplicativo enviado como bearer token. Se você omitir o valor, Node, Bun e Deno usarão
+    `COMPOZY_APP_TOKEN`.
+  </SdkField>
+  <SdkField name="home" type="string">
+    Diretório do daemon com prioridade sobre `COMPOZY_HOME` e `~/.compozy`. Navegadores não leem
+    esse diretório.
+  </SdkField>
+  <SdkField name="timeoutMs" type="number">
+    Tempo limite da verificação de identidade. O padrão é 5000.
+  </SdkField>
+  <SdkField name="fetch" type="typeof fetch">
+    Implementação de fetch para runtimes que não incluem essa função.
+  </SdkField>
+  <SdkField name="clientId" type="string">
+    Valor enviado em `X-Compozy-Client-ID`. O padrão é `sdk-ts`.
+  </SdkField>
+  <SdkField name="onVersionMismatch" type="(versions: { client: string; daemon: string }) => void">
+    O cliente chama esta função se a versão principal ou secundária do daemon diferir da versão do
+    cliente. A conexão prossegue. Sem esta função, o cliente registra um aviso.
+  </SdkField>
+</SdkFields>
+
+```ts title="Exemplo"
+import { Compozy } from "@compozy/client";
+
+const compozy = await Compozy.connect({ baseUrl: "http://127.0.0.1:2123" });
+console.log(`Connected to CompozyOS ${compozy.daemon.version}`);
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+func New(ctx context.Context, opts ...Option) (*Client, error)
+```
+
+O cliente verifica `WithBaseURL`, `COMPOZY_URL`, o socket Unix (`WithSocket` ou `daemon.sock` no diretório do daemon) e o endereço TCP no arquivo `daemon.json` desse diretório.
+Se a versão principal ou secundária do daemon diferir da versão do cliente, o cliente registra um aviso e prossegue com a conexão.
+
+<SdkFields title="Campos">
+  <SdkField name="WithBaseURL" type="string">
+    Seleciona uma origem HTTP antes de consultar o ambiente e a configuração local.
+  </SdkField>
+  <SdkField name="WithSocket" type="string">
+    Seleciona o socket Unix que o cliente tenta usar antes do registro TCP no diretório do daemon.
+  </SdkField>
+  <SdkField name="WithHome" type="string">
+    Seleciona o diretório do daemon com prioridade sobre `COMPOZY_HOME` e `~/.compozy`.
+  </SdkField>
+  <SdkField name="WithToken" type="string">
+    Define o bearer token enviado a cada solicitação. O padrão é `COMPOZY_APP_TOKEN`.
+  </SdkField>
+  <SdkField name="WithHTTPClient" type="*http.Client">
+    Usa o cliente HTTP configurado pelo solicitante sem modificá-lo.
+  </SdkField>
+  <SdkField name="WithLogger" type="*slog.Logger">
+    Seleciona o logger para avisos de versão do daemon. O padrão é `slog.Default()`.
+  </SdkField>
+  <SdkField name="WithClientID" type="string">
+    Define o cabeçalho `X-Compozy-Client-ID`. O padrão é `sdk-go`.
+  </SdkField>
+</SdkFields>
+
+```go title="Exemplo"
+import "github.com/compozy/compozy/sdk/go/client"
+
+c, err := client.New(ctx, client.WithBaseURL("http://127.0.0.1:2123"))
+if err != nil {
+    return err
+}
+fmt.Println(c.DaemonVersion())
+```
+
+</SdkSymbol>
+
+## Identidade do daemon
+
+Identidade que o daemon informou quando o cliente se conectou.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+compozy.daemon: DaemonIdentity
+```
+
+<SdkFields title="Opções">
+  <SdkField name="version" type="string" />
+  <SdkField name="httpHost" type="string" />
+  <SdkField name="httpPort" type="number" />
+  <SdkField name="pid" type="number" />
+  <SdkField name="userHomeDir" type="string">
+    Fica vazio se o daemon não informar o valor.
+  </SdkField>
+  <SdkField name="startedAt" type="string">
+    Fica vazio se o daemon não informar o valor.
+  </SdkField>
+</SdkFields>
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+func (c *Client) DaemonVersion() string
+```
+
+O cliente Go armazena apenas a versão.
+
+</SdkSymbol>
+
+## Iniciar um daemon privado
+
+O ponto de entrada `@compozy/client/node`, exclusivo do Node, adiciona `Compozy.start()`.
+Esse método se conecta ao daemon em execução no diretório escolhido. Se não houver um daemon, inicia um.
+O método `close({ stopDaemon: true })` para apenas o daemon iniciado por este cliente e somente se `daemon.json` ainda indicar aquele processo.
+O cliente procura o binário em `binaryPath`, `COMPOZY_BIN`, no pacote `@compozy/cli` instalado e em `PATH`, nessa ordem.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+Compozy.start(options?: StartOptions): Promise<Compozy>
+compozy.close(options?: { stopDaemon?: boolean }): Promise<void>
+```
+
+<SdkFields title="Opções">
+  <SdkField name="home" type="string">
+    Diretório do daemon. O cliente cria o diretório se ele não existir. O padrão é `COMPOZY_HOME`,
+    seguido de `~/.compozy`.
+  </SdkField>
+  <SdkField name="timeoutMs" type="number">
+    Tempo limite para iniciar. O padrão é 30000.
+  </SdkField>
+  <SdkField name="binaryPath" type="string">
+    Caminho do binário `compozy`.
+  </SdkField>
+</SdkFields>
+
+Assim como `connect()`, `StartOptions` também aceita `token`, `fetch`, `clientId` e `onVersionMismatch`.
+
+```ts title="Exemplo"
+import { Compozy } from "@compozy/client/node";
+
+const compozy = await Compozy.start({
+  home: "/tmp/my-app-home",
+  timeoutMs: 30000,
+});
+console.log(compozy.daemon.version);
+await compozy.close({ stopDaemon: true });
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go" none />

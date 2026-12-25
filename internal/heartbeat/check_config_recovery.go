@@ -52,3 +52,12 @@ func (s *CheckService) RecoverConfiguration(ctx context.Context, matches func(Ch
 		}
 	}
 }
+
+// Triage can use a different provider from the main session.
+func (s *CheckService) TriageProvider(ctx context.Context, id string) string {
+	target, err := s.environment.ResolveCheck(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return target.TriageProvider
+}

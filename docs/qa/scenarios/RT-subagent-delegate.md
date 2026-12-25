@@ -27,6 +27,11 @@ Spec: `.compozy/tasks/subagents/` (`_spec.md` Business Rules 1–18 and Delivery
 with real Claude and Codex providers; automated owners are IT-001…IT-032 and E2E-001, E2E-007,
 E2E-008, which use acpmock.
 
+From an approve-all Codex parent with `mode=agent-full-access`, delegate on the inherited
+runtime with `permission_mode=approve-reads` and omit ACP options. The child starts at approve-reads
+without the parent's full-access mode and keeps compatible inherited runtime options. A request
+that explicitly selects an unrestricted mode with narrower permissions is refused.
+
 1. **Golden path (real providers).** In a Claude session, prompt: "Ask Sol in Codex for a
    recommendation and the three biggest risks on <brief>; keep working meanwhile." Expect one
    `compozy__subagent_capabilities` call, one `compozy__subagent_delegate` with `mode` async and a Codex
@@ -269,3 +274,20 @@ Retry through the same roster route. Confirm the child history and roster row di
 
 See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
 for archive eligibility, filters, and pending delivery. The manual walk is pending.
+
+## User-scope (`@user`) subagent routes
+
+1. For a delegated subagent owned by a User-scope parent, call `GET /api/workspaces/@user/sessions/{session_id}/subagents` and `GET /api/workspaces/@user/subagents/{subagent_id}`. Confirm HTTP 200 with the delegated row.
+2. Run cancel (`POST .../cancel`), archive (`POST .../archive`), unarchive (`POST .../unarchive`), rename (`PATCH`), and delete (`DELETE`) against `/api/workspaces/@user/subagents/{subagent_id}` as an operator and as the owning User-scope parent. Confirm each succeeds with the same status codes and shapes as project-scoped routes.
+3. Verify isolation: requesting a project-scoped subagent under `/api/workspaces/@user/...` or a User-scope subagent under `/api/workspaces/{project_id}/...` returns HTTP 404.
+4. Verify worktree rejection: adding `?worktree=...` or `?worktree_id=...` to `/api/workspaces/@user/subagents/{subagent_id}` returns HTTP 400 with `user_scope_worktree_unsupported`.
+5. Verify `TargetUser` access policy and ownership: when an agent caller lacks a `TargetUser` grant, reads and actions return HTTP 404; when granted, an unrelated project-scoped caller may read but mutations (`cancel`, `archive`, `PATCH`, `DELETE`) against the User-scope parent's subagent return HTTP 404.
+
+Automated coverage: `TestListSessionSubagentsUserScope` and `TestUserScopeSubagentRoutesAndPolicy` in `internal/api/core/subagents_test.go`. Real-provider manual walk is pending.
+
+## Case tracking
+
+2026-12-23 impact flag: reset to untested. From a proposal with two signals, delegate with `signal_keys` naming one:
+the case links the child to that signal as recorded. Add an unknown key: the delegation still starts and returns a
+warning. Replay with other keys and confirm the link does not change. A task of a case starts with the line that names
+`compozy__case_conclude`; a task outside a case has no line.

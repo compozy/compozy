@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,11 +20,11 @@ import (
 const serviceInstallVerb = "install"
 
 var (
-	errLocalDaemonAlreadyRunning = errors.New("cli: daemon already running")
+	errLocalDaemonAlreadyRunning = cliErrorf("cli: daemon already running")
 	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
-	errServiceDaemonChanged      = errors.New("cli: the user service daemon changed before attachment. Retry bootstrap")
-	errServiceDidNotStart        = errors.New(
-		"cli: the user service did not start a daemon for this home. Check the service manager log",
+	errServiceDaemonChanged      = cliErrorf("cli: the user service daemon changed before attachment. Retry bootstrap")
+	errServiceDidNotStart        = cliErrorf(
+		"cli: the user service did not start a daemon for this home. Check logs/compozy.log in the CompozyOS home",
 	)
 )
 
@@ -33,6 +35,7 @@ type userService interface {
 	Registration(context.Context) (service.Registration, error)
 	MainPID(context.Context) (int, error)
 	Start(context.Context) error
+	Stop(context.Context) error
 }
 
 func (deps commandDeps) openUserService(paths config.HomePaths, executable string) (userService, error) {
@@ -71,7 +74,7 @@ func serviceVerb(
 			}
 			result, err := run(manager, cmd.Context())
 			if err != nil {
-				return err
+				return serviceOperationError(err)
 			}
 			if name == serviceInstallVerb && result.Installed {
 				probe := bootstrapDaemonProbe{deps: deps, homePaths: paths}
@@ -95,16 +98,48 @@ func serviceVerb(
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				switch {
 				case result.Warning == service.NoManager:
-					return "This computer has no supported user service manager.", nil
+					return humanLabel("This computer has no supported user service manager."), nil
 				case result.Running:
-					return fmt.Sprintf("CompozyOS service is running (%s).", result.Manager), nil
+					return fmt.Sprintf(humanLabel("CompozyOS service is running (%s)."), result.Manager), nil
 				case result.Installed:
-					return "CompozyOS service is installed and stopped.", nil
+					return humanLabel("CompozyOS service is installed and stopped."), nil
 				default:
-					return "CompozyOS service is not installed.", nil
+					return humanLabel("CompozyOS service is not installed."), nil
 				}
 			}})
 		}}
+}
+
+// startUserServiceDaemon starts or joins the daemon of the enabled user service. A detached daemon
+// beside that service would hold the home, and the service manager would not restart it. The second
+// result is false when this home has no enabled service.
+func startUserServiceDaemon(
+	ctx context.Context, deps commandDeps, paths config.HomePaths,
+) (DaemonStatus, bool, error) {
+	var registration service.Registration
+	manager, err := deps.openUserService(paths, os.Args[0])
+	if err == nil {
+		registration, err = manager.Registration(ctx)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "cli: read the user service registration", "error", err)
+		return DaemonStatus{}, false, nil
+	}
+	if !registration.Enabled {
+		return DaemonStatus{}, false, nil
+	}
+	pid, err := checkedServicePID(ctx, deps, paths, manager)
+	if err != nil {
+		return DaemonStatus{}, true, err
+	}
+	if pid == 0 {
+		if err := manager.Start(ctx); err != nil {
+			return DaemonStatus{}, true, serviceOperationError(err)
+		}
+	}
+	probe := bootstrapDaemonProbe{deps: deps, homePaths: paths}
+	status, err := waitForServiceDaemon(ctx, &probe, manager, deps.bootstrapAttachTimeout, nil)
+	return status, true, err
 }
 
 func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (bool, error) {
@@ -115,7 +150,12 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 	}
 	registration, err := manager.Registration(ctx)
 	if err != nil {
-		return false, writeBootstrapFailure(e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
+		return false, writeBootstrapFailure(
+			e.cmd,
+			bootstrapPhaseResolve,
+			bootstrapProbeUnavailable,
+			serviceOperationError(err),
+		)
 	}
 	if !registration.Enabled {
 		return false, nil
@@ -152,8 +192,9 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 				e.options.minimumRuntime,
 				e.options.appVersion,
 			); err != nil {
-				err = fmt.Errorf(
-					"cli: wait for active turns to end, stop the user service, and reopen the desktop app: %w", err,
+				err = wrapCLIError(
+					"cli: wait for active turns to end, stop the user service, and reopen the desktop app",
+					err,
 				)
 				return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeListeningUnhealthy, err)
 			}
@@ -188,7 +229,7 @@ func (e *bootstrapExecution) startOrWaitForService(
 			}
 		}
 		if err := manager.Start(ctx); err != nil {
-			return DaemonStatus{}, err
+			return DaemonStatus{}, serviceOperationError(err)
 		}
 	}
 	return e.waitForUserService(ctx, probe, manager)
@@ -231,7 +272,8 @@ func waitForServiceDaemon(
 	defer cancel()
 	boot := serviceBootWait{deadline: time.Now().Add(probe.deps.startTimeout)}
 	return pollUntil(ctx, timeout, probe.deps.pollInterval, nil,
-		"cli: the user service daemon did not become ready. Check 'compozy service status' and the service manager log",
+		"cli: the user service daemon did not become ready. "+
+			"Check 'compozy service status' and logs/compozy.log in the CompozyOS home",
 		func(ctx context.Context, _ pollEvent) (DaemonStatus, bool, error) {
 			pid, err := checkedServicePID(ctx, probe.deps, probe.homePaths, manager)
 			if ctx.Err() != nil {
@@ -284,7 +326,7 @@ func checkedServicePID(
 ) (int, error) {
 	pid, err := manager.MainPID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, serviceOperationError(err)
 	}
 	info, running, err := daemonInfo(paths, deps)
 	if err != nil || !running || info.PID == pid {
@@ -293,7 +335,7 @@ func checkedServicePID(
 	// The manager can replace its process between the PID and discovery reads.
 	pid, err = manager.MainPID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, serviceOperationError(err)
 	}
 	info, running, err = daemonInfo(paths, deps)
 	if err == nil && running && info.PID != pid {
@@ -324,4 +366,32 @@ func serviceDaemonExit(cmd *cobra.Command, err error, launchd bool) error {
 	default:
 		return err
 	}
+}
+
+// Only the service manager supplies these operation labels. Keep paths and
+// errors from the operating system verbatim.
+func serviceOperationError(err error) error {
+	if !usePortuguese() || !strings.HasPrefix(err.Error(), "service: ") {
+		return err
+	}
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		if format != OutputHuman {
+			return err.Error()
+		}
+		cause := errors.Unwrap(err)
+		if cause == nil {
+			return humanLabel(err.Error())
+		}
+		label, found := strings.CutSuffix(err.Error(), ": "+cause.Error())
+		if !found {
+			return err.Error()
+		}
+		for _, prefix := range []string{"service: create directory for ", "service: write "} {
+			if path, ok := strings.CutPrefix(label, prefix); ok {
+				label = fmt.Sprintf(humanLabel(prefix+"%s"), path)
+				return label + ": " + humanCLIErrorText(cause)
+			}
+		}
+		return humanLabel(label) + ": " + humanCLIErrorText(cause)
+	}}
 }

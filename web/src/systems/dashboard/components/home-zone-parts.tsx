@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow } from "@compozy/ui";
 
 import { HOME_AGENTS_DETAIL, HOME_AGENTS_ROW_GRID } from "./home-zone-shape";
@@ -7,16 +9,22 @@ import { HOME_AGENTS_DETAIL, HOME_AGENTS_ROW_GRID } from "./home-zone-shape";
 
 /** The agents table's column heads. */
 export function HomeAgentsHeader() {
+  const locale = useLocale();
+
   return (
     <div
       aria-hidden="true"
       className={`grid ${HOME_AGENTS_ROW_GRID} items-center gap-3 border-b border-line-soft px-4 py-2`}
     >
-      <Eyebrow className="text-subtle">Agent</Eyebrow>
-      <Eyebrow className="text-end text-subtle">Active</Eyebrow>
-      <Eyebrow className={`text-end text-subtle ${HOME_AGENTS_DETAIL}`}>Sessions</Eyebrow>
-      <Eyebrow className={`text-end text-subtle ${HOME_AGENTS_DETAIL}`}>Failed</Eyebrow>
-      <Eyebrow className="text-end text-subtle">Runtime</Eyebrow>
+      <Eyebrow className="text-subtle">{m.dashboard_agent({}, { locale })}</Eyebrow>
+      <Eyebrow className="text-end text-subtle">{m.dashboard_active({}, { locale })}</Eyebrow>
+      <Eyebrow className={`text-end text-subtle ${HOME_AGENTS_DETAIL}`}>
+        {m.dashboard_sessions({}, { locale })}
+      </Eyebrow>
+      <Eyebrow className={`text-end text-subtle ${HOME_AGENTS_DETAIL}`}>
+        {m.dashboard_failed({}, { locale })}
+      </Eyebrow>
+      <Eyebrow className="text-end text-subtle">{m.dashboard_runtime({}, { locale })}</Eyebrow>
     </div>
   );
 }

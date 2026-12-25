@@ -16,6 +16,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithSessionMonitorService(deps.SessionMonitors),
 		httpapi.WithSessionProcessService(deps.SessionProcesses),
 		httpapi.WithSessionComponentService(deps.SessionComponents),
+		httpapi.WithSessionSearchIndex(deps.SessionSearchIndex),
 		httpapi.WithDaemonDrainController(deps.DrainController),
 		httpapi.WithSessionCatalog(deps.Registry),
 		httpapi.WithSchedulerService(deps.Scheduler),
@@ -51,6 +52,8 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithWorkspaceAccessPolicy(deps.WorkspaceAccess),
 		httpapi.WithWindowManagerProvider(deps.WindowManagers),
 		httpapi.WithTerminalProvider(deps.Terminals),
+		httpapi.WithBrowser(deps.Browser),
+		httpapi.WithBrowserLogins(deps.BrowserLogins),
 		httpapi.WithAgentCatalog(deps.AgentCatalog),
 		httpapi.WithAgentDefinitionSync(deps.AgentDefinitionSync),
 		httpapi.WithAgentHistoryPurgers(deps.SoulHistoryPurger, deps.HeartbeatPurger),
@@ -60,6 +63,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithComputers(deps.Computers),
 		httpapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		httpapi.WithProviderUsageService(deps.ProviderUsage),
+		httpapi.WithProviderAdapterService(deps.ProviderAdapters),
 		httpapi.WithContextWindowResolver(sessionContextWindowResolver{catalog: deps.ModelCatalog}),
 		httpapi.WithMarketplaceCatalogService(deps.MarketplaceCatalog),
 		httpapi.WithVoiceModelStore(deps.VoiceModels),
@@ -76,15 +80,32 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithHeartbeatWakeEventReader(deps.WakeEvents),
 		httpapi.WithSkillsRegistry(deps.SkillsRegistry),
 		httpapi.WithSkillResourceSyncer(deps.SkillResources),
+	}
+	options = append(options, httpRuntimeOptions(deps)...)
+	options = append(options, httpClockOptions(deps)...)
+	options = append(options, httpRemoteAccessOptions(deps)...)
+	return append(options, httpProjectFileOptions(deps)...)
+}
+
+func httpRuntimeOptions(deps *RuntimeDeps) []httpapi.Option {
+	return []httpapi.Option{
 		httpapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		httpapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		httpapi.WithTelemetryStatus(deps.TelemetryStatus),
+		httpapi.WithHeldSources(deps.HeldSources),
 		httpapi.WithDeadEntitySource(deps.DeadEntities),
 		httpapi.WithExtensionService(deps.Extensions),
 		httpapi.WithOpenAPIDocument(runtimeOpenAPIDocument),
 	}
-	options = append(options, httpRemoteAccessOptions(deps)...)
-	return append(options, httpProjectFileOptions(deps)...)
+}
+
+// httpClockOptions forwards the daemon clock so HTTP handlers read the same
+// time source as the daemon, including an injected test clock.
+func httpClockOptions(deps *RuntimeDeps) []httpapi.Option {
+	if deps.Now == nil {
+		return nil
+	}
+	return []httpapi.Option{httpapi.WithNow(deps.Now)}
 }
 
 func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
@@ -94,10 +115,6 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithLogger(deps.Logger),
 		udsapi.WithStartedAt(deps.StartedAt),
 		udsapi.WithSessionManager(deps.Sessions),
-		udsapi.WithSubagentService(deps.Subagents),
-		udsapi.WithSessionMonitorService(deps.SessionMonitors),
-		udsapi.WithSessionProcessService(deps.SessionProcesses),
-		udsapi.WithSessionComponentService(deps.SessionComponents),
 		udsapi.WithDaemonDrainController(deps.DrainController),
 		udsapi.WithSessionCatalog(deps.Registry),
 		udsapi.WithSchedulerService(deps.Scheduler),
@@ -115,12 +132,10 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithSessionAttachmentStore(deps.SessionAttachments),
 		udsapi.WithSessionFileSearcher(deps.SessionFiles),
 		udsapi.WithFileTreeReader(deps.FileTree),
-		udsapi.WithSessionChangesReader(deps.SessionChanges),
 		udsapi.WithToolApprovalIssuer(deps.ToolApprovals),
 		udsapi.WithToolApprovalGrantService(deps.ApprovalGrants),
 		udsapi.WithApprovalCoordinator(deps.ApprovalCoordinator),
 		udsapi.WithCmdPalette(deps.CmdPalette),
-		udsapi.WithSessionPanels(deps.SessionPanels),
 		udsapi.WithClarifyBroker(deps.Clarify),
 		udsapi.WithSettingsService(deps.Settings),
 		udsapi.WithProviderAuthSuccess(deps.OnProviderAuthSuccess),
@@ -144,6 +159,7 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithComputers(deps.Computers),
 		udsapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		udsapi.WithProviderUsageService(deps.ProviderUsage),
+		udsapi.WithProviderAdapterService(deps.ProviderAdapters),
 		udsapi.WithContextWindowResolver(sessionContextWindowResolver{catalog: deps.ModelCatalog}),
 		udsapi.WithMarketplaceCatalogService(deps.MarketplaceCatalog),
 		udsapi.WithVoiceModelStore(deps.VoiceModels),
@@ -161,15 +177,35 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithSkillsRegistry(deps.SkillsRegistry),
 		udsapi.WithSkillResourceSyncer(deps.SkillResources),
 	}
+	if deps.Now != nil {
+		options = append(options, udsapi.WithNow(deps.Now))
+	}
+	options = append(options, udsSessionServiceOptions(deps)...)
 	options = append(options, udsRuntimeOptions(deps)...)
 	return append(options, udsRemoteAccessOptions(deps)...)
 }
 
+// udsSessionServiceOptions connects the services that read or control sessions beside the manager.
+func udsSessionServiceOptions(deps *RuntimeDeps) []udsapi.Option {
+	return []udsapi.Option{
+		udsapi.WithSubagentService(deps.Subagents),
+		udsapi.WithSessionMonitorService(deps.SessionMonitors),
+		udsapi.WithSessionProcessService(deps.SessionProcesses),
+		udsapi.WithSessionComponentService(deps.SessionComponents),
+		udsapi.WithSessionSearchIndex(deps.SessionSearchIndex),
+		udsapi.WithSessionPanels(deps.SessionPanels),
+		udsapi.WithSessionChangesReader(deps.SessionChanges),
+	}
+}
+
 func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
 	return []udsapi.Option{
+		udsapi.WithBrowser(deps.Browser),
+		udsapi.WithBrowserLogins(deps.BrowserLogins),
 		udsapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		udsapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		udsapi.WithTelemetryStatus(deps.TelemetryStatus),
+		udsapi.WithHeldSources(deps.HeldSources),
 		udsapi.WithDeadEntitySource(deps.DeadEntities),
 		udsapi.WithExtensionService(deps.Extensions),
 		udsapi.WithHostedMCP(deps.HostedMCP),

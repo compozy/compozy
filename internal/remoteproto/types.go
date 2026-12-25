@@ -64,6 +64,8 @@ type Scope string
 const (
 	ScopeSessions Scope = "sessions:operate"
 	ScopeTerminal Scope = "terminal:operate"
+	ScopeBrowserR Scope = "browsers:read"
+	ScopeBrowserW Scope = "browsers:operate"
 	ScopeFilesR   Scope = "files:read"
 	ScopeFilesW   Scope = "files:write"
 	ScopeTasks    Scope = "tasks:operate"
@@ -71,8 +73,12 @@ const (
 	ScopeAdmin    Scope = "remote:admin"
 )
 
-func DefaultScopes(admin bool) []Scope {
+// HostScopes excludes new grants until an authenticated host advertises support.
+func HostScopes(admin, browserScopes bool) []Scope {
 	scopes := []Scope{ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings}
+	if browserScopes {
+		scopes = append(scopes, ScopeBrowserR, ScopeBrowserW)
+	}
 	if admin {
 		scopes = append(scopes, ScopeAdmin)
 	}
@@ -81,7 +87,8 @@ func DefaultScopes(admin bool) []Scope {
 
 func (s Scope) Valid() bool {
 	switch s {
-	case ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings, ScopeAdmin:
+	case ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings, ScopeAdmin,
+		ScopeBrowserR, ScopeBrowserW:
 		return true
 	default:
 		return false
@@ -106,6 +113,8 @@ type GrantClaims struct {
 	ExpiresAt     int64        `json:"exp"`
 	Browser       bool         `json:"brw,omitzero"`
 	SecurityEpoch uint64       `json:"sep"`
+	// Kind records the device kind for audit only. The computer gate reads the snapshot kind.
+	Kind DeviceKind `json:"dk,omitzero"`
 }
 
 type MintRequest struct {
@@ -142,11 +151,16 @@ type SecuritySnapshot struct {
 	Devices       []SnapshotDevice `json:"devices"`
 }
 
+// SnapshotDevice fields added after the first release are omitzero. Released computers ignore them.
 type SnapshotDevice struct {
 	DeviceID DeviceID `json:"device_id"`
 	JKTs     []string `json:"jkts"`
 	Admin    bool     `json:"admin"`
 	Scopes   []Scope  `json:"scopes"`
+	// Kind is empty for devices of a released cloud. The computer treats an empty kind as mobile.
+	Kind DeviceKind `json:"kind,omitzero"`
+	// PushAttestation is the compact JWS that binds the phone's push key to its device key.
+	PushAttestation string `json:"push_attestation,omitzero"`
 }
 
 type HostedPeer struct {
@@ -240,6 +254,24 @@ type ComputerChallenge struct {
 	Nonce string `json:"nonce"`
 }
 
+// HasBrowserScopes distinguishes an upgraded device snapshot from a legacy one.
+func (s SecuritySnapshot) HasBrowserScopes() bool {
+	return slices.ContainsFunc(s.Devices, func(d SnapshotDevice) bool {
+		return slices.Contains(d.Scopes, ScopeBrowserR) || slices.Contains(d.Scopes, ScopeBrowserW)
+	})
+}
+
+// ComputerAuthentication is the computer's first control link frame (the control hello).
+// Version and Capabilities are stored on every connect. Released clouds ignore them.
 type ComputerAuthentication struct {
-	Signature string `json:"signature"`
+	LegacySnapshotEpoch uint64   `json:"legacy_snapshot_epoch,omitzero"`
+	BrowserScopes       bool     `json:"browser_scopes,omitempty"`
+	Signature           string   `json:"signature"`
+	Version             string   `json:"version,omitzero"`
+	Capabilities        []string `json:"capabilities,omitzero"`
+}
+
+// HasCapability reports whether the hello lists capability.
+func (a ComputerAuthentication) HasCapability(capability string) bool {
+	return slices.Contains(a.Capabilities, capability)
 }

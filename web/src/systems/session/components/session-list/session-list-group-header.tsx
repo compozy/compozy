@@ -1,4 +1,6 @@
-import { useState } from "react";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
+import { useState, type ReactNode } from "react";
 
 import { StatusDot, cn } from "@compozy/ui";
 
@@ -18,7 +20,6 @@ import {
   type SessionListGroupSpec,
 } from "../../lib/session-list-groups";
 import { AlwaysOnCreateMenu } from "../always-on/always-on-create-menu";
-import { AlwaysOnCollapsedSignal } from "../always-on/always-on-signals";
 import { SessionListCreateMenu } from "./session-list-create-menu";
 import { SessionListGroupFolderDialog } from "./session-list-group-folder-dialog";
 import { SessionListGroupProjectMenu } from "./session-list-group-project-menu";
@@ -26,8 +27,8 @@ import { SessionListGroupToggle } from "./session-list-group-toggle";
 
 /**
  * Collapsed header signal: needs-you outranks working; an open group shows its rows
- * instead. The sidebar header passes `states={false}`: its leading column carries
- * needs-you and working (#1926), so the right keeps the always-on signal alone.
+ * instead. The sidebar header passes `states={false}` because its leading column carries
+ * needs-you and working (#1926).
  */
 export function SessionListGroupSignal({
   group,
@@ -36,17 +37,13 @@ export function SessionListGroupSignal({
   group: SessionListGroupSpec;
   states?: boolean;
 }) {
-  const scope = group.kind === "project" ? sessionListGroupTarget(group).workspaceId : null;
-  return (
-    <>
-      {scope ? <AlwaysOnCollapsedSignal computerId={group.computerId} workspaceId={scope} /> : null}
-      {states ? <SessionGroupSignal group={group} /> : null}
-    </>
-  );
+  return states ? <SessionGroupSignal group={group} /> : null;
 }
 
 function SessionGroupSignal({ group }: { group: SessionListGroupSpec }) {
-  const label = sessionListGroupSignalLabel(group);
+  const locale = useLocale();
+
+  const label = sessionListGroupSignalLabel(group, locale);
   if (label === null) return null;
   if (group.needsYou > 0) {
     return <StatusDot tone="attn" size="sm" label={label} data-slot="session-group-needs-you" />;
@@ -99,6 +96,8 @@ export interface SessionListGroupHeaderProps {
   arrange?: SessionListGroupArrange;
   /** Suppresses create/folder controls (offline or lacking `sessions:operate`). */
   readOnly?: boolean;
+  /** The always-on drawer toggle (Drawer placement): after the group toggle, before the `+`. */
+  drawer?: ReactNode;
 }
 
 /** How a project header takes part in project folders: drag, drop edge, and its Move ▸ verbs. */
@@ -197,12 +196,17 @@ export function SessionListGroupHeader({
   testIdPrefix,
   arrange,
   readOnly = false,
+  drawer,
 }: SessionListGroupHeaderProps) {
+  const locale = useLocale();
+
   const target = sessionListGroupTarget(group);
   const folder = useSessionListGroupFolderCreate(target);
   const testId = `${testIdPrefix}-group-${group.key}`;
   const name = sessionListGroupName(group);
-  const where = group.computerName ? `${name} on ${group.computerName}` : name;
+  const where = group.computerName
+    ? m.session_sidebar_name_on_computer({ name, computer: group.computerName }, { locale })
+    : name;
   const muted = readOnly || group.offline === true;
   const alwaysOn = muted ? undefined : groupAlwaysOn(group, target.workspaceId, name);
   const [addingAlwaysOn, setAddingAlwaysOn] = useState(false);
@@ -211,7 +215,10 @@ export function SessionListGroupHeader({
     variant: "quiet",
     size: "icon-xs",
     className: "text-subtle",
-    label: { session: `New session in ${where}`, menu: `New session or folder in ${where}` },
+    label: {
+      session: m.session_sidebar_new_session_in_where({ where }, { locale }),
+      menu: m.session_sidebar_new_session_or_folder_in_where({ where }, { locale }),
+    },
     onNewSession: newSession,
     onNewFolder: folder.openDialog,
     testId,
@@ -245,6 +252,7 @@ export function SessionListGroupHeader({
             onToggle={onToggle}
             testId={testId}
           />
+          {drawer}
           {muted ? null : alwaysOn ? (
             <AlwaysOnCreateMenu
               {...createMenu}

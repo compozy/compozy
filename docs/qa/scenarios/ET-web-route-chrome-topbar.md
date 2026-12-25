@@ -48,3 +48,14 @@ then 300px and back: the selected status appears once (quick pill or Filter chip
 to its named toggle below 336px, and a live query keeps its field visible. Switch away and back
 and confirm the controls adapt to the restored pane width. The owning component suite and
 E2E-023 run in CI; local QA is prohibited during release mode, so this walk remains unverified.
+
+QA impact 2026-12-24: the window head at phone width. Not walked. In a window below 448px, open a Loop
+run, a Loop, an automation, Vault, the Loop editor, Home and an always-on session. Below 448px:
+
+1. The page name is readable. Back stands for the parent names, and they come back when the window widens.
+2. Each action shows its icon only. A screen reader and a pointer hint still give its full name.
+3. Status text beside the actions is hidden from sight only. A paused always-on agent keeps its label.
+4. The slash between two names has the same space on each side, and a count keeps its gap to the name.
+
+While a run or an automation loads, the head reads Run or Automation, never an id. Vault shows no
+count until the list loads, and none when the load fails.

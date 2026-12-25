@@ -48,6 +48,7 @@ import {
   useLoopsAggregate,
 } from "@/systems/loops";
 import { onboardingStatusOptions, useOnboardingStatus } from "@/systems/onboarding";
+import { useWindowManagerDocumentClientId } from "@/systems/os";
 import { providerUsageOptions } from "@/systems/provider-usage";
 import { defaultUsageEnvelope } from "@/systems/provider-usage/mocks";
 import {
@@ -879,6 +880,38 @@ describe("route query preloading", () => {
     setActiveWorkspaceId(workspace.id);
   });
 
+  it("Should start one document lock on navigation and share it with the shell without blocking the route", async () => {
+    const queryClient = createQueryClient();
+    const ready = createDeferred<void>();
+    const request = vi.fn(
+      async (name: string, _options: LockOptions, claim: LockGrantedCallback<unknown>) => {
+        await ready.promise;
+        return claim({ name, mode: "exclusive" });
+      }
+    );
+    vi.stubGlobal("navigator", { locks: { request } });
+    try {
+      await invokeLoader(AppRoute, { ...context(queryClient), preload: true });
+      expect(request).not.toHaveBeenCalled();
+
+      const navigation = invokeLoader(AppRoute, { ...context(queryClient), preload: false });
+      expect(request).toHaveBeenCalledOnce();
+      await expect(navigation).resolves.toBeUndefined();
+
+      const shell = renderHook(() => useWindowManagerDocumentClientId());
+      expect(shell.result.current).toBeUndefined();
+      await act(async () => ready.resolve());
+      await waitFor(() => expect(shell.result.current).toBeTruthy());
+      expect(request).toHaveBeenCalledOnce();
+      expect(request.mock.calls[0]?.[0]).toMatch(`:${shell.result.current}`);
+      shell.unmount();
+    } finally {
+      window.dispatchEvent(new Event("pagehide"));
+      vi.unstubAllGlobals();
+      queryClient.clear();
+    }
+  });
+
   // The usage tray read is optional to the desktop: an unanswered /api/provider-usage must neither
   // hold the app route nor delay the warmups beside it, and it still warms the acting profile's key.
   it("Should settle the app route and start its warmups while the usage read is unanswered", async () => {
@@ -1462,7 +1495,7 @@ describe("route query preloading", () => {
       "open-design"
     );
 
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     await waitFor(() => expect(mounted.result.current.list.data?.[0]?.name).toBe("general"));
     expect(adapterMocks.fetchAgents).toHaveBeenCalledTimes(2);
     expect(adapterMocks.fetchAgents).toHaveBeenLastCalledWith(

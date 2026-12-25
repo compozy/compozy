@@ -7,10 +7,13 @@ import (
 	"unicode"
 
 	"github.com/joho/godotenv"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 func parseDotEnvDocument(raw string) dotEnvParseResult {
-	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	normalized := strings.TrimPrefix(raw, fileutil.UTF8ByteOrderMark)
+	normalized = strings.ReplaceAll(normalized, "\r\n", "\n")
 	normalized = strings.ReplaceAll(normalized, "\r", "\n")
 	lines := strings.Split(normalized, "\n")
 	finalNewline := len(lines) > 0 && lines[len(lines)-1] == ""

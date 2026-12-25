@@ -15,11 +15,14 @@ import (
 
 func planSubscription(s sqlcgen.Subscription) plan.Subscription {
 	return plan.Subscription{
-		ID: s.ID, AccountID: s.AccountID, Source: s.Source, Status: s.Status, PriceID: s.PriceID.String,
+		ID: s.ID, AccountID: s.AccountID.String, Source: s.Source, Status: s.Status, PriceID: s.PriceID.String,
 		Interval: s.Interval.String, CustomerID: s.StripeCustomerID.String,
 		CurrentPeriodEnd: s.CurrentPeriodEnd.Time, CancelAtPeriodEnd: s.CancelAtPeriodEnd,
 		LastPaymentAt: s.LastPaymentAt.Time, EndsAt: s.EndsAt.Time,
 		LastInvoiceID: s.LastInvoiceID.String, RefundablePayment: s.RefundablePayment,
+		StoreProductID: s.StoreProductID.String, StoreTransactionID: s.StoreOriginalTransactionID.String,
+		StoreEnvironment: s.StoreEnvironment.String, StoreStatus: s.StoreStatus.String,
+		RevenueCatSyncedAt: s.RevenuecatSyncedAt.Time,
 	}
 }
 
@@ -37,6 +40,11 @@ func (q *Queries) InsertStripeEvent(ctx context.Context, id, kind string, now ti
 	return count == 1, err
 }
 
+// StripeEventRecorded lets a repeated event stop before it costs a Stripe request.
+func (q *Queries) StripeEventRecorded(ctx context.Context, id string) (bool, error) {
+	return q.generated.StripeEventRecorded(ctx, id)
+}
+
 func (q *Queries) MarkStripeEventProcessed(ctx context.Context, id string, now time.Time) error {
 	return q.generated.MarkStripeEventProcessed(ctx, sqlcgen.MarkStripeEventProcessedParams{
 		EventID: id, ProcessedAt: timestamp(now),
@@ -46,6 +54,15 @@ func (q *Queries) MarkStripeEventProcessed(ctx context.Context, id string, now t
 func (q *Queries) BillingSubscription(ctx context.Context, id string) (plan.Subscription, error) {
 	row, err := q.generated.BillingSubscription(ctx, id)
 	return planSubscription(row), err
+}
+
+// BillingSubscriptionVersion also returns the time of the last change, so a caller that read the row without
+// a lock can find a later change.
+func (q *Queries) BillingSubscriptionVersion(
+	ctx context.Context, id string,
+) (plan.Subscription, time.Time, error) {
+	row, err := q.generated.BillingSubscription(ctx, id)
+	return planSubscription(row), row.UpdatedAt.Time, err
 }
 
 func (q *Queries) SaveStripeSubscription(ctx context.Context, s plan.Subscription, now time.Time) error {

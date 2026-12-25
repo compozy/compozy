@@ -59,7 +59,7 @@ jobs:
           cp scripts/sqlite-contention/*.go baseline/scripts/sqlite-contention/
           go build -p 2 -o "$RUNNER_TEMP/contention-head" ./scripts/sqlite-contention
           cd baseline
-          go build -p 2 -o "$RUNNER_TEMP/contention-baseline" ./scripts/sqlite-contention
+          go build -tags sqlite_contention_baseline -p 2 -o "$RUNNER_TEMP/contention-baseline" ./scripts/sqlite-contention
       - name: Measure on the same runner, sequentially
         env:
           EXPERIMENT_HEAD: ${{ github.sha }}
@@ -178,10 +178,10 @@ jobs:
         run: |
           for report in "$RUNNER_TEMP"/sqlite-reader-contention/*.txt; do
             test -f "$report" || continue
-            printf '\n### %s\n\n```text\n' "$(basename "$report")" >> "$GITHUB_STEP_SUMMARY"
-            cat "$report" >> "$GITHUB_STEP_SUMMARY"
-            printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
-          done
+            printf '\n### %s\n\n```text\n' "$(basename "$report")"
+            cat "$report"
+            printf '\n```\n'
+          done >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -256,7 +256,7 @@ type EffectAcknowledgement struct {
 
 // Validate rejects acknowledgements that cannot preserve delivery identity.
 func (a EffectAcknowledgement) Validate() error {
-	if a.Entry.LoopRunID == "" || a.Entry.WorkspaceID == "" || len(a.Entry.DeliveryID) != 64 ||
+	if a.Entry.LoopRunID == "" || len(a.Entry.DeliveryID) != 64 ||
 		!a.Outcome.Valid() || a.At.IsZero() || a.Duration < 0 {
 		return fmt.Errorf("%w: effect acknowledgement identity is invalid", ErrValidation)
 	}

@@ -23,39 +23,65 @@ function loadPdfLib(workerFactory: () => Worker): Promise<{ lib: PdfLib; worker:
   return libPromise;
 }
 
-/** Loads the PDF at `url` (with credentials) and the first page's aspect for placeholders. */
-export function usePdfDocument(url: string, workerFactory: () => Worker): PdfLoadState {
-  const [state, setState] = React.useState<{ url: string; load: PdfLoadState }>({
-    url,
-    load: { status: "loading" },
-  });
+const LOADING: PdfLoadState = { status: "loading" };
+
+/**
+ * The document of `source`. A new source with the same `documentKey` is a new version: the version
+ * on screen stays usable until the new one is ready. Any other new source starts from loading.
+ */
+export function usePdfDocument(
+  source: string | Blob,
+  workerFactory: () => Worker,
+  documentKey: string | Blob = source
+): PdfLoadState {
+  const [state, setState] = React.useState<{
+    source: string | Blob;
+    documentKey: string | Blob;
+    load: PdfLoadState;
+  }>({ source, documentKey, load: LOADING });
+  // Destroys the document on screen, which outlives the load of its next version.
+  const releaseShownRef = React.useRef<(() => void) | null>(null);
+  React.useEffect(
+    () => () => {
+      releaseShownRef.current?.();
+      releaseShownRef.current = null;
+    },
+    [documentKey]
+  );
   React.useEffect(() => {
     let cancelled = false;
-    let destroy: (() => void) | null = null;
+    let release: (() => void) | null = null;
+    const settle = (load: PdfLoadState) => {
+      releaseShownRef.current?.();
+      releaseShownRef.current = release;
+      release = null;
+      setState({ source, documentKey, load });
+    };
     void loadPdfLib(workerFactory)
       .then(async ({ lib, worker }) => {
         if (cancelled) return;
         // Wasm decoders would need `wasm-unsafe-eval` under the daemon CSP; the JS paths suffice.
-        const task = lib.getDocument({ url, worker, withCredentials: true, useWasm: false });
-        destroy = () => void task.destroy();
+        const input =
+          typeof source === "string"
+            ? { url: source, withCredentials: true }
+            : { data: await source.arrayBuffer() };
+        if (cancelled) return;
+        const task = lib.getDocument({ ...input, worker, useWasm: false });
+        release = () => void task.destroy();
         const pdf = await task.promise;
         if (cancelled) return;
         const first = await pdf.getPage(1);
         const viewport = first.getViewport({ scale: 1 });
-        if (!cancelled) {
-          setState({
-            url,
-            load: { status: "ready", pdf, aspect: viewport.height / viewport.width },
-          });
-        }
+        if (!cancelled) settle({ status: "ready", pdf, aspect: viewport.height / viewport.width });
       })
       .catch(() => {
-        if (!cancelled) setState({ url, load: { status: "error" } });
+        if (!cancelled) settle({ status: "error" });
       });
     return () => {
       cancelled = true;
-      destroy?.();
+      release?.();
     };
-  }, [url, workerFactory]);
-  return state.url === url ? state.load : { status: "loading" };
+  }, [source, workerFactory, documentKey]);
+  if (state.documentKey !== documentKey) return LOADING;
+  return state.source === source || state.load.status === "ready" ? state.load : LOADING;
 }

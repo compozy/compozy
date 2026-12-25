@@ -1,8 +1,8 @@
 // Suite: the agent's home
 // Invariant: an on-demand agent shows no Always-on sections (UT-074), no route behind activity
 //   reads as unknown, never as no activity, and the Model row is the runtime selector itself.
-// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels and the plan
-//   card, which read their own daemon routes.
+// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels, the plan
+//   card and the cases link, which read their own daemon routes.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +17,12 @@ import { activityFixture } from "../../mocks/team-fixtures";
 import { AgentProfileHome } from "../agent-profile/agent-profile-home";
 
 vi.mock("../agent-profile/agent-profile-panels", () => ({ AgentProfilePanels: () => null }));
+vi.mock("@/systems/cases", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/cases")>()),
+  AgentCasesLink: ({ agentName }: { agentName: string }) => (
+    <span data-testid="agent-cases">{agentName}</span>
+  ),
+}));
 vi.mock("@/systems/dashboard", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/dashboard")>()),
   HomePulseHeatmap: () => null,
@@ -156,9 +162,17 @@ function setupTitles() {
 }
 
 describe("AgentProfileHome", () => {
-  it("Should show where an always-on agent works and its setup rows", () => {
-    render(<AgentProfileHome page={pageFixture()} />);
-    expect(screen.getByText("Where it's working")).toBeVisible();
+  it("Should hide Where it's working when places.length <= 1, showing hero scope badge and Add to another project in Setup", () => {
+    const userPlace = agentPlaceFromInstance(
+      agentInstanceFixture({ workspace_id: "", scope: "@user" }),
+      new Map()
+    );
+    render(<AgentProfileHome page={pageFixture({ places: [userPlace] })} />);
+    expect(screen.queryByText("Where it's working")).not.toBeInTheDocument();
+    expect(screen.getByTestId("profile-1to1-place-badge")).toHaveTextContent("Working in User");
+    expect(screen.getByTestId("agent-add-another-project")).toHaveTextContent(
+      "Add to another project"
+    );
     expect(screen.getByText("Setup")).toBeVisible();
     expect(setupTitles()).toEqual([
       "Instructions",
@@ -168,6 +182,23 @@ describe("AgentProfileHome", () => {
       "Tools",
       "Permissions",
     ]);
+  });
+
+  it("Should show full AgentWorkingNow when places.length > 1 and hide the 1:1 scope badge", () => {
+    const first = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-1", workspace_id: "ws-compozy", scope: "compozy" }),
+      new Map([["ws-compozy", "compozy"]])
+    );
+    const second = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-2", workspace_id: "ws-advos", scope: "advos" }),
+      new Map([["ws-advos", "advos"]])
+    );
+    render(<AgentProfileHome page={pageFixture({ places: [first, second] })} />);
+    expect(screen.getByText("Where it's working")).toBeVisible();
+    expect(screen.queryByTestId("profile-1to1-place-badge")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-add-another-project")).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-place-ws-compozy")).toBeVisible();
+    expect(screen.getByTestId("agent-place-ws-advos")).toBeVisible();
   });
 
   it("Should keep the setup labels on a read-only agent and lock what it can't edit", () => {
@@ -214,6 +245,15 @@ describe("AgentProfileHome", () => {
     expect(screen.getByTestId("agent-profile-kind")).toHaveTextContent("On-demand");
   });
 
+  it.each([
+    ["the activity is still loading", { activity: undefined }],
+    ["no route answers the activity", { activity: null }],
+    ["it is the first day of the agent", { fresh: true }],
+  ])("Should keep the cases link while %s", (_name, state) => {
+    render(<AgentProfileHome page={pageFixture(state)} />);
+    expect(screen.getByTestId("agent-cases")).toHaveTextContent("triage");
+  });
+
   it("Should say activity is unavailable when no route answers", () => {
     render(<AgentProfileHome page={pageFixture({ activity: null })} />);
     expect(screen.getByText("Activity isn't available yet")).toBeVisible();
@@ -242,16 +282,23 @@ describe("AgentProfileHome", () => {
 
   it("Should offer Resume, never Pause, for a paused place holding a failure report", async () => {
     const instance = agentInstanceFixture({
+      id: "inst-paused",
+      workspace_id: "ws-compozy",
+      scope: "compozy",
       state: "paused",
       pause_reason: "fatigue",
       needs_attention: true,
     });
     const place = agentPlaceFromInstance(instance, new Map());
+    const other = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-other", workspace_id: "ws-advos", scope: "advos" }),
+      new Map()
+    );
     const onToggle = vi.fn();
     render(
       <AgentProfileHome
         page={pageFixture({
-          places: [place],
+          places: [place, other],
           state: "needs-you",
           placeActions: {
             onArchive: vi.fn(),
@@ -264,17 +311,25 @@ describe("AgentProfileHome", () => {
       />
     );
     expect(place.state).toBe("needs-you");
-    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Resume" }));
+    const card = screen.getByTestId(`agent-place-${place.scope}`);
+    expect(within(card).queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    await userEvent.setup().click(within(card).getByRole("button", { name: "Resume" }));
     expect(onToggle).toHaveBeenCalledWith(place);
   });
 
   it("Should turn on skill auto-approve for one place with only that field", async () => {
-    const place = agentPlaceFromInstance(agentInstanceFixture(), new Map());
+    const place = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-1", workspace_id: "ws-compozy", scope: "compozy" }),
+      new Map()
+    );
+    const other = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-2", workspace_id: "ws-advos", scope: "advos" }),
+      new Map()
+    );
     const onSkillAutoApprove = vi.fn();
     renderHome(
       pageFixture({
-        places: [place],
+        places: [place, other],
         placeActions: {
           onArchive: vi.fn(),
           onOpen: vi.fn(),
@@ -284,7 +339,8 @@ describe("AgentProfileHome", () => {
         },
       })
     );
-    const toggle = screen.getByRole("switch", { name: "Auto-approve skills" });
+    const card = screen.getByTestId(`agent-place-${place.scope}`);
+    const toggle = within(card).getByRole("switch", { name: "Auto-approve skills" });
     expect(toggle).not.toBeChecked();
 
     await userEvent.setup().click(toggle);
@@ -294,12 +350,21 @@ describe("AgentProfileHome", () => {
 
   it("Should show skill auto-approve on and hold the switch while it saves", () => {
     const place = agentPlaceFromInstance(
-      agentInstanceFixture({ skill_auto_approve: true }),
+      agentInstanceFixture({
+        id: "inst-1",
+        workspace_id: "ws-compozy",
+        scope: "compozy",
+        skill_auto_approve: true,
+      }),
+      new Map()
+    );
+    const other = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-2", workspace_id: "ws-advos", scope: "advos" }),
       new Map()
     );
     renderHome(
       pageFixture({
-        places: [place],
+        places: [place, other],
         placeActions: {
           onArchive: vi.fn(),
           onOpen: vi.fn(),
@@ -309,7 +374,8 @@ describe("AgentProfileHome", () => {
         },
       })
     );
-    const toggle = screen.getByRole("switch", { name: "Auto-approve skills" });
+    const card = screen.getByTestId(`agent-place-${place.scope}`);
+    const toggle = within(card).getByRole("switch", { name: "Auto-approve skills" });
     expect(toggle).toBeChecked();
     // The @compozy/ui Switch (base-ui) marks a disabled switch with aria-disabled, not `disabled`.
     expect(toggle).toHaveAttribute("aria-disabled", "true");
@@ -318,15 +384,23 @@ describe("AgentProfileHome", () => {
   it("Should say it can't resume when a failure report holds a deleted definition's place", () => {
     const place = agentPlaceFromInstance(
       agentInstanceFixture({
+        id: "inst-1",
+        workspace_id: "ws-compozy",
+        scope: "compozy",
         state: "paused",
         pause_reason: "definition_missing",
         needs_attention: true,
       }),
       new Map()
     );
-    render(<AgentProfileHome page={pageFixture({ places: [place], state: "needs-you" })} />);
-    expect(screen.getByText("Can't resume")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    const other = agentPlaceFromInstance(
+      agentInstanceFixture({ id: "inst-2", workspace_id: "ws-advos", scope: "advos" }),
+      new Map()
+    );
+    render(<AgentProfileHome page={pageFixture({ places: [place, other], state: "needs-you" })} />);
+    const card = screen.getByTestId(`agent-place-${place.scope}`);
+    expect(within(card).getByText("Can't resume")).toBeVisible();
+    expect(within(card).queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
   });
 
   it("Should explain a place that can't resume, and offer no Resume", () => {

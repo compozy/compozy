@@ -1,0 +1,44 @@
+---
+title: "compozy remote devices"
+description: "Gerenciar os dispositivos permitidos neste computador"
+---
+
+## compozy remote devices
+
+Gerenciar os dispositivos permitidos neste computador
+
+### Opções
+
+```
+  -h, --help   ajuda para devices
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                            | Descrição                                             |
+| ------------------------------------------------------------------ | ----------------------------------------------------- |
+| [compozy remote devices approve](/docs/cli/remote/devices/approve) | Decidir uma aprovação de dispositivo pendente         |
+| [compozy remote devices deny](/docs/cli/remote/devices/deny)       | Decidir uma aprovação de dispositivo pendente         |
+| [compozy remote devices list](/docs/cli/remote/devices/list)       | Listar dispositivos e aprovações locais               |
+| [compozy remote devices revoke](/docs/cli/remote/devices/revoke)   | Revogar um dispositivo da sua conta                   |
+| [compozy remote devices scopes](/docs/cli/remote/devices/scopes)   | Definir os escopos deste dispositivo neste computador |

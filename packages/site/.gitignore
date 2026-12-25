@@ -23,3 +23,17 @@ tsconfig.tsbuildinfo
 !/content/docs/sdk/events.mdx
 !/content/docs/sdk/errors.mdx
 /lib/sdk-reference-data.json
+
+# The reference generators also emit localized data and pages.
+/content/docs-pt-BR/api/*.mdx
+/content/docs-pt-BR/api/meta.json
+!/content/docs-pt-BR/api/index.mdx
+/lib/api-reference-data.pt-BR.json
+/content/docs-pt-BR/sdk/*.mdx
+/content/docs-pt-BR/sdk/meta.json
+!/content/docs-pt-BR/sdk/index.mdx
+!/content/docs-pt-BR/sdk/client.mdx
+!/content/docs-pt-BR/sdk/prompt.mdx
+!/content/docs-pt-BR/sdk/events.mdx
+!/content/docs-pt-BR/sdk/errors.mdx
+/lib/sdk-reference-data.pt-BR.json

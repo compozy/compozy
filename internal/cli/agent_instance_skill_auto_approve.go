@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -50,7 +49,7 @@ func setAgentInstanceSkillAutoApprove(
 ) error {
 	client, ok := base.(agentInstanceSkillAutoApproveClient)
 	if !ok {
-		return errors.New("cli: instance skill auto-approve unavailable")
+		return cliErrorf("cli: instance skill auto-approve unavailable")
 	}
 	ctx := withClientAgentCredentials(cmd.Context(), agentCredentialsFromEnv(deps))
 	result, err := client.SetAgentInstanceSkillAutoApprove(ctx, id, action == agentInstanceSkillAutoApproveOn)
@@ -65,7 +64,11 @@ func skillAutoApproveText(instance contract.AgentInstancePayload) string {
 	if label == "" {
 		label = instance.AgentName
 	}
-	return fmt.Sprintf("Skill auto-approve is %s for %s.\n", onOffState(instance.SkillAutoApprove), label)
+	return fmt.Sprintf(
+		humanLabel("Skill auto-approve is %s for %s.\n"),
+		humanState("approval.", onOffState(instance.SkillAutoApprove)),
+		label,
+	)
 }
 
 func onOffState(on bool) string {

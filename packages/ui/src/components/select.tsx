@@ -6,6 +6,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { MENU_POPUP_MOTION } from "./dropdown-menu-motion";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 
 const Select = SelectPrimitive.Root;
 
@@ -32,17 +33,23 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
 function SelectTrigger({
   className,
   size = "default",
+  variant = "outline",
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default";
+  /** `quiet` has no frame at rest: for a picker in a window head, beside the title. */
+  variant?: "outline" | "quiet";
 }) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
+      data-variant={variant}
       className={cn(
-        "flex w-fit items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 text-small-body hover:border-line-strong whitespace-nowrap text-fg transition-colors duration-fast outline-none select-none data-popup-open:border-line-strong focus-visible:outline-none focus-visible:shadow-focus-ring focus-visible:border-line-strong disabled:cursor-not-allowed disabled:border-line-soft disabled:bg-sunken disabled:text-disabled disabled:opacity-100 aria-invalid:border-destructive data-placeholder:text-subtle data-[size=default]:h-input data-[size=sm]:h-control-compact data-[size=sm]:px-2.5 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/select-trigger flex w-fit items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 text-small-body hover:border-line-strong whitespace-nowrap text-fg transition-colors duration-fast outline-none select-none data-popup-open:border-line-strong focus-visible:outline-none focus-visible:shadow-focus-ring focus-visible:border-line-strong disabled:cursor-not-allowed disabled:border-line-soft disabled:bg-sunken disabled:text-disabled disabled:opacity-100 aria-invalid:border-destructive data-placeholder:text-subtle data-[size=default]:h-input data-[size=sm]:h-control-compact data-[size=sm]:px-2.5 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        variant === "quiet" &&
+          "gap-1.5 border-transparent bg-transparent text-muted-foreground hover:border-transparent hover:bg-surface-2 hover:text-fg data-popup-open:border-transparent data-popup-open:bg-surface-2 data-popup-open:text-fg data-[size=sm]:px-2",
         className
       )}
       {...props}
@@ -50,7 +57,7 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <ChevronDownIcon className="pointer-events-none size-4 text-subtle transition-transform duration-base ease-out data-popup-open:rotate-180 data-popup-open:text-fg motion-reduce:transition-none" />
+          <ChevronDownIcon className="pointer-events-none size-4 text-subtle group-data-[variant=quiet]/select-trigger:size-3.5 transition-transform duration-base ease-out data-popup-open:rotate-180 data-popup-open:text-fg motion-reduce:transition-none" />
         }
       />
     </SelectPrimitive.Trigger>
@@ -79,7 +86,7 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
-        className="isolate z-50"
+        className={cn("isolate z-50", HIDE_WITH_TRIGGER)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
@@ -104,7 +111,7 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-label"
-      className={cn("eyebrow px-1.5 py-1 text-muted-foreground", className)}
+      className={cn("eyebrow-caps px-2.5 pt-1.5 pb-1 text-subtle", className)}
       {...props}
     />
   );

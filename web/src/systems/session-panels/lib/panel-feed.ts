@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
 // Pure view model of the `feed` block (`_dx.md` "Block catalog (v1)", US-021, UT-046). The
 // program owns the data: it serves a window of items, ranges on demand, and filtered or searched
 // results. The host owns only view state: scroll, the marked item and the dismissed divider.
@@ -64,12 +66,13 @@ function timeMs(iso: string | undefined): number | null {
 }
 
 /** "Today", "Yesterday", or a short month and day, in the operator's time zone. */
-export function feedDayLabel(ms: number, nowMs: number): string {
-  if (localDayKey(ms) === localDayKey(nowMs)) return "Today";
+export function feedDayLabel(ms: number, nowMs: number, locale: Locale): string {
+  if (localDayKey(ms) === localDayKey(nowMs)) return m.panels_today({}, { locale });
   const yesterday = new Date(nowMs);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (localDayKey(ms) === localDayKey(yesterday.getTime())) return "Yesterday";
-  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (localDayKey(ms) === localDayKey(yesterday.getTime()))
+    return m.panels_yesterday({}, { locale });
+  return new Date(ms).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 /** The index of the first item at or after `unreadFrom`, or -1. */
@@ -97,14 +100,15 @@ export function feedUnreadCount(
 export function feedRows(
   items: readonly PanelItem[],
   unreadFrom: number | null | undefined,
-  nowMs: number
+  nowMs: number,
+  locale: Locale = getLocale()
 ): FeedRow[] {
   const unreadIndex = feedUnreadIndex(items, unreadFrom);
   let previousDay = "";
   return items.map((item, index) => {
     const ms = timeMs(item.time);
     const dayKey = ms === null ? previousDay : localDayKey(ms);
-    const day = ms !== null && dayKey !== previousDay ? feedDayLabel(ms, nowMs) : null;
+    const day = ms !== null && dayKey !== previousDay ? feedDayLabel(ms, nowMs, locale) : null;
     previousDay = dayKey;
     return {
       item,

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { HttpResponse } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { WorktreeBulkRemoveDialog } from "../worktree-bulk-remove-dialog";
@@ -17,7 +17,7 @@ import {
 import type { WorktreeRefusal } from "../../lib/worktree-refusal";
 import { WorktreeAdoptDialog } from "../worktree-adopt-dialog";
 import { WorktreeMissingResolutionDialog } from "../worktree-missing-resolution-dialog";
-import { DELETE_BRANCH_HINT } from "../worktree-remove-copy";
+import * as m from "@compozy/i18n/messages/workspace";
 import { WorktreeRemoveDialog } from "../worktree-remove-dialog";
 
 const DIRTY_RISK = {
@@ -130,7 +130,9 @@ export const RemoveWithBranchDeletion: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const optIn = body.getByRole("checkbox", { name: "Also delete local branch" });
     await expect(optIn).toBeChecked();
-    await expect(optIn).toHaveAccessibleDescription(DELETE_BRANCH_HINT);
+    await expect(optIn).toHaveAccessibleDescription(
+      m.workspace_kept_if_it_is_the_main_checkouts_branch_or_the_default()
+    );
     const path = body.getByText(LONG_WORKTREE_PATH);
     await expect(path.scrollWidth).toBeLessThanOrEqual(path.clientWidth);
   },
@@ -394,7 +396,8 @@ export const BulkForceConfirmation: Story = {
     );
     await userEvent.click(await body.findByRole("button", { name: /^Remove \d+ worktrees$/ }));
     await userEvent.click(await body.findByRole("button", { name: "Force remove…" }));
-    await body.findByTestId("worktree-bulk-force-dialog");
+    const confirmation = within(await body.findByTestId("worktree-bulk-force-dialog"));
+    await waitFor(() => expect(confirmation.getByRole("button", { name: "Cancel" })).toHaveFocus());
   },
 };
 
@@ -446,6 +449,7 @@ export const BulkRemoveDiscovered: Story = {
     await userEvent.click(await body.findByRole("button", { name: "Remove 2 worktrees" }));
     await body.findByText("Stale Git entry cleared. Branch kept.");
     await userEvent.click(await body.findByRole("button", { name: "Force remove…" }));
-    await body.findByTestId("worktree-bulk-force-dialog");
+    const confirmation = within(await body.findByTestId("worktree-bulk-force-dialog"));
+    await waitFor(() => expect(confirmation.getByRole("button", { name: "Cancel" })).toHaveFocus());
   },
 };

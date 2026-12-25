@@ -1,0 +1,56 @@
+---
+title: "compozy scheduler"
+description: "Inspecionar e controlar o envio de trabalho pelo agendador de Loops"
+---
+
+## compozy scheduler
+
+Inspecionar e controlar o envio de trabalho pelo agendador de Loops
+
+### Exemplos
+
+```
+  # Mostrar o estado de pausa do agendador e a pressão na fila
+  compozy scheduler status
+
+  # Pausar novos envios do agendador e manter reservas ativas
+  compozy scheduler pause --reason "incident response"
+
+  # Pausar e aguardar até 30 segundos pelo fim das reservas ativas
+  compozy scheduler drain --timeout 30s
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para scheduler
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                | Descrição                                                                         |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| [compozy scheduler drain](/docs/cli/scheduler/drain)   | Pausar o envio de trabalho e aguardar a conclusão das reservas de execução ativas |
+| [compozy scheduler pause](/docs/cli/scheduler/pause)   | Pausar novos envios do agendador                                                  |
+| [compozy scheduler resume](/docs/cli/scheduler/resume) | Retomar os envios do agendador                                                    |
+| [compozy scheduler status](/docs/cli/scheduler/status) | Mostrar a pausa do agendador e a pressão na fila                                  |

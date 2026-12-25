@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_providers";
 import { useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -52,6 +54,7 @@ function isProviderInspectorValid(
 }
 
 export function useSettingsProvidersPage() {
+  const locale = useLocale();
   const query = useSettingsProviders();
   const putMutation = usePutSettingsProvider();
   const deleteMutation = useDeleteSettingsProvider();
@@ -160,7 +163,10 @@ export function useSettingsProvidersPage() {
     restart: page.restart,
     inspector: withLiveInspectedEntry(inspectorFlow.inspector, providers),
     inspectorIsValid,
-    inspectorError: inspectorFlow.saveError,
+    inspectorError:
+      inspectorFlow.saveError !== null && typeof inspectorFlow.saveError !== "string"
+        ? m.settings_providers_failed_to_save_provider({}, { locale })
+        : inspectorFlow.saveError,
     inspectorWarnings: putMutation.data?.warnings,
     inspectorIsSaving: inspectorFlow.pendingSave !== null,
     openInspect,

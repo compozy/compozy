@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
 import * as React from "react";
 
@@ -7,6 +9,7 @@ import { Folder } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../input-group";
+import { HIDE_WITH_TRIGGER } from "../popup-anchor";
 
 export interface DirectoryPickerSuggestion {
   /** Text the field takes when the suggestion is chosen — usually the path plus a separator. */
@@ -47,16 +50,23 @@ function DirectoryPickerInput({
   onValueChange,
   suggestions,
   onBrowse,
-  browseLabel = "Browse…",
+  browseLabel: providedBrowseLabel,
   browsePending = false,
   invalid = false,
-  suggestionsLabel = "Folder suggestions",
+  suggestionsLabel: providedSuggestionsLabel,
   rootClassName,
   className,
   disabled,
   onKeyDown,
   ...inputProps
 }: DirectoryPickerInputProps) {
+  const locale = useLocale();
+  const browseLabel =
+    providedBrowseLabel === undefined ? m.ui_controls_browse({}, { locale }) : providedBrowseLabel;
+  const suggestionsLabel =
+    providedSuggestionsLabel === undefined
+      ? m.ui_controls_folder_suggestions({}, { locale })
+      : providedSuggestionsLabel;
   const [open, setOpen] = React.useState(false);
   // Read only when Tab completes, so it lives in a ref rather than render state.
   const highlighted = React.useRef<DirectoryPickerSuggestion | undefined>(undefined);
@@ -118,7 +128,11 @@ function DirectoryPickerInput({
           />
         </AutocompletePrimitive.InputGroup>
         <AutocompletePrimitive.Portal>
-          <AutocompletePrimitive.Positioner align="start" className="isolate z-50" sideOffset={6}>
+          <AutocompletePrimitive.Positioner
+            align="start"
+            className={cn("isolate z-50", HIDE_WITH_TRIGGER)}
+            sideOffset={6}
+          >
             <AutocompletePrimitive.Popup
               className="max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-fg shadow-pop duration-fast app-motion-safe:data-closed:animate-out data-closed:fade-out-0 app-motion-safe:data-open:animate-in data-open:fade-in-0"
               data-slot="directory-picker-suggestions"

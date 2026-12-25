@@ -1,12 +1,16 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { Button, Empty, type TerminalEngineLoader } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { TerminalAttachmentSocketFactory } from "../hooks/use-terminal-attachment";
+import { useTerminalDirectory } from "../hooks/use-terminal-directory";
 import { useTerminalWindowBodyController } from "../hooks/use-terminal-window-body-controller";
 import { exitNoticeFromTerminal } from "../lib/terminal-exit";
 import {
@@ -26,7 +30,11 @@ import { TerminalInputRequestStack } from "./terminal-input-request-stack";
 import { TerminalPane, type TerminalPaneSelectionActions } from "./terminal-pane";
 import { TerminalPipeLogPane } from "./terminal-pipe-log-pane";
 import { TerminalPipeLogSkeleton } from "./terminal-skeletons";
-import { terminalWorktreeLabel, type TerminalWindowActions } from "../lib/terminal-window-actions";
+import {
+  terminalWorktreeLabel,
+  type TerminalOwnerSession,
+  type TerminalWindowActions,
+} from "../lib/terminal-window-actions";
 
 const EMPTY_RESOLVED: readonly TerminalResolvedInputRequest[] = [];
 
@@ -55,6 +63,10 @@ export interface TerminalWindowBodyProps {
   engineLoader?: TerminalEngineLoader;
   hostChrome?: boolean;
   compact?: boolean;
+  /** The head has room for the owner or the folder, not for both. */
+  narrow?: boolean;
+  /** The session whose agent opened this terminal. */
+  owner?: TerminalOwnerSession;
   /** `[terminal].detached_ttl`, already phrased when known. */
   detachedTtl?: string;
   terminalCount?: number;
@@ -97,10 +109,17 @@ function TerminalInteractiveWindowBody({
   engineLoader,
   hostChrome = false,
   compact = false,
+  narrow = false,
+  owner,
   detachedTtl,
   terminalCount,
   limit,
 }: TerminalWindowBodyProps) {
+  const requests = useRef<HTMLDivElement>(null);
+  function focusRequest() {
+    const field = requests.current?.querySelector<HTMLInputElement>("[data-terminal-answer]");
+    (field ?? requests.current)?.focus();
+  }
   const controller = useTerminalWindowBodyController({
     terminal,
     workspaceId,
@@ -116,6 +135,7 @@ function TerminalInteractiveWindowBody({
         : null,
     socketFactory,
     readOnly,
+    asksForSecret: inputRequests.some(request => request.redacted),
     actions,
   });
   const { connection } = controller;
@@ -130,7 +150,9 @@ function TerminalInteractiveWindowBody({
           limit={limit}
           {...newTerminal}
           worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+          narrow={narrow}
           onViewJournal={onViewJournal}
+          owner={owner}
           recording={recording}
           statusExtra={headerStatusExtra}
           terminal={{ ...terminal, viewers: pane?.viewers ?? terminal.viewers }}
@@ -159,7 +181,15 @@ function TerminalInteractiveWindowBody({
         limit={limit}
         {...newTerminal}
         worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+        activity={controller.activity}
+        directory={controller.directory}
+        narrow={narrow}
+        owner={owner}
+        needsInput={inputRequests.length > 0}
+        onFocusRequest={!readOnly && inputRequests.length > 0 ? focusRequest : undefined}
+        unreadBell={controller.bell.unread}
         onStop={controller.stop}
+        onStartRecording={controller.startRecording}
         onStopRecording={controller.stopRecording}
         onViewJournal={onViewJournal}
         recording={recording}
@@ -168,6 +198,20 @@ function TerminalInteractiveWindowBody({
         terminalCount={terminalCount}
       />
       <TerminalPane
+        visible={actions.visible}
+        focused={actions.focused === true}
+        holdingInput={controller.holdingInput}
+        onClose={actions.onCloseWindow}
+        key={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
+        files={controller.files}
+        directory={controller.directory}
+        onBell={controller.bell.onBell}
+        getDroppedFilePath={actions.getDroppedFilePath}
+        menuActions={{
+          newShell: newTerminal.onNewTerminal,
+          startRecording: recording ? undefined : controller.startRecording,
+          stopRecording: recording ? controller.stopRecording : undefined,
+        }}
         attachment={attachment}
         compact={compact}
         engineLoader={engineLoader}
@@ -181,6 +225,8 @@ function TerminalInteractiveWindowBody({
         pane={pane}
         requestRegion={
           <div
+            ref={requests}
+            tabIndex={-1}
             aria-live="polite"
             className="relative z-10 max-h-1/2 flex-none overflow-y-auto"
             role="status"
@@ -191,6 +237,7 @@ function TerminalInteractiveWindowBody({
               onReject={request => actions.onRejectInputRequest(request)}
               pending={inputRequests}
               resolved={resolvedInputRequests}
+              terminal={terminal}
               titles={inputRequestTitles}
             />
           </div>
@@ -214,10 +261,13 @@ function TerminalPipeWindowBody({
   actions,
   onViewJournal,
   hostChrome = false,
+  narrow = false,
+  owner,
   terminalCount,
   limit,
 }: TerminalWindowBodyProps) {
   const scope = terminalScope(workspaceId, profile, false, computerId);
+  const { directory } = useTerminalDirectory({ terminal, actions, profile, readOnly });
   const newTerminal = terminalNewTerminalProps(actions, readOnly);
   return (
     <>
@@ -226,6 +276,9 @@ function TerminalPipeWindowBody({
         limit={limit}
         {...newTerminal}
         worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+        directory={directory}
+        narrow={narrow}
+        owner={owner}
         onSignal={
           readOnly || terminal.state !== "running" ? undefined : () => actions.onStop(terminal.id)
         }
@@ -238,6 +291,7 @@ function TerminalPipeWindowBody({
       {pipeOutput ? (
         <TerminalPipeLogPane
           exit={exitNoticeFromTerminal(terminal)}
+          onClose={actions.onCloseWindow}
           firstLineNumber={pipeOutput.firstLineNumber}
           lines={pipeOutput.lines}
           selectionActions={terminalSelectionActions(actions, terminal.id)}
@@ -259,6 +313,8 @@ function TerminalPipeFetchedOutput({
   scope: TerminalProfileQueryScope;
   terminal: TerminalInfo;
 }) {
+  const locale = useLocale();
+
   const output = useQuery(terminalRetainedOutputQuery(scope, terminal.id));
 
   // Waiting and failing must never read as an empty log — an empty log is a
@@ -277,13 +333,13 @@ function TerminalPipeFetchedOutput({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.terminal_retry({}, { locale })}
             </Button>
           }
           className="max-w-md"
           description={output.error instanceof Error ? output.error.message : undefined}
           icon={AlertCircle}
-          title="Couldn't load the captured output"
+          title={m.terminal_couldnt_load_the_captured_output({}, { locale })}
         />
       </div>
     );
@@ -291,6 +347,7 @@ function TerminalPipeFetchedOutput({
   return (
     <TerminalPipeLogPane
       exit={exitNoticeFromTerminal(terminal)}
+      onClose={actions.onCloseWindow}
       firstLineNumber={1}
       lines={splitTerminalOutput(output.data.content)}
       selectionActions={terminalSelectionActions(actions, terminal.id)}

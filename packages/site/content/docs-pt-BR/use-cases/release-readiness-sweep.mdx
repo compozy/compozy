@@ -1,0 +1,92 @@
+---
+title: Verificação de uma versão antes do lançamento
+description: Use Loops do CompozyOS e sessões gerenciadas para executar verificações e manter o histórico e as evidências.
+---
+
+A preparação de uma versão exige registrar verificações de documentação, build, integração, notas de migração e riscos para o operador. No CompozyOS, organize essas verificações em um [Loop](/docs/loops) com critérios determinísticos ou use sessões nomeadas para verificações pontuais.
+
+Cada objeto do runtime tem uma função.
+
+| Objeto do runtime | Função neste caso de uso                                                                | Responsável habitual                                                     |
+| ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Execução do Loop  | Programa de verificação com testes, critérios de aprovação e resultado final.           | O operador ou uma automação agendada inicia a execução.                  |
+| Execução de nó    | Uma tentativa por nó, gerenciada pelo daemon (`coordinator`, `worker`, `goal_segment`). | O daemon concede a reserva, mantém os heartbeats e finaliza a tentativa. |
+| Sessão            | Processo persistente do agente que lê arquivos, executa comandos e relata evidências.   | O agente produz as evidências do trabalho.                               |
+
+## Preparação
+
+Comece com um workspace registrado.
+
+```bash
+compozy workspace add /Users/you/project --name project
+```
+
+## Fluxo
+
+<Mermaid
+  chart={`flowchart TD
+    Start[Operador ou agendamento inicia o Loop] --> Plan[Coordenador do Loop planeja a geração]
+    Plan --> Exec[Daemon assume a execução do worker]
+    Exec --> Session[Sessão gerenciada executa verificações e reúne evidências]
+    Session --> Gate{Critério de aprovação}
+    Gate -->|passou| Done[Loop concluído]
+    Gate -->|falhou| Repair[Próxima geração ou recuperação da quarentena]`}
+  caption="A verificação inclui planejamento do Loop, tentativas dos workers gerenciadas pelo daemon, critérios de aprovação e histórico persistente."
+/>
+
+Inicie um Loop de lançamento ou inspecione um Loop ativo e suas tentativas de execução.
+
+```bash
+compozy loop run --name release-readiness --workspace project -o json
+compozy loop status --run-id lr-8f21 -o json
+compozy loop executions --run-id lr-8f21 -o json
+```
+
+Para uma verificação manual específica, inicie uma sessão dedicada. Registre a conversa e o diff.
+
+```bash
+compozy session new --workspace project --agent reviewer --name release-docs -o json
+compozy session prompt sess_1234 "Verify release documentation. Report mismatches, missing examples, and commands used."
+compozy session history sess_1234
+```
+
+Leia o resultado completo de uma execução ou salve uma saída extensa em disco.
+
+```bash
+compozy loop execution show --run-id lr-8f21 --execution run-4c1e -o json
+compozy loop execution result --run-id lr-8f21 --execution run-4c1e --output release-report.txt
+```
+
+## Evidências a guardar
+
+| Evidências            | Comando                                                          | Por que importa                                                                  |
+| --------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Status do Loop        | `compozy loop status --run-id lr-8f21 -o json`                   | Mostra o resultado final, as decisões de cada verificação e os totais de tokens. |
+| Histórico de execução | `compozy loop executions --run-id lr-8f21 -o json`               | Mostra cada tentativa, repetição, status e ID da sessão vinculada.               |
+| Resultado da execução | `compozy loop execution result --run-id lr-8f21 --execution ...` | Lê os bytes exatos do resultado dentro do limite, sem truncá-los.                |
+| Histórico da sessão   | `compozy session history sess_1234`                              | Preserva o raciocínio e os comandos usados na verificação do agente.             |
+
+## Verificações úteis antes do lançamento
+
+| Área de verificação                      | O que o agente ou a verificação deve comprovar                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Verificar exemplos da CLI                | Todos os comandos dos documentos editados existem na referência gerada da CLI.                                |
+| Conferir as rotas OpenAPI documentadas   | A documentação corresponde às rotas HTTP e UDS implementadas e aos contratos gerados do SDK.                  |
+| Revisar o suporte a provedores e agentes | Os textos públicos listam apenas os IDs de provedores e os adaptadores de agentes implementados.              |
+| Testar a documentação de primeiro uso    | Um novo operador consegue instalar o produto, iniciar o daemon, criar um workspace e iniciar uma sessão.      |
+| Registrar riscos de lançamento pendentes | Cada impedimento aparece em uma decisão de verificação ou no relatório da sessão, com próximos passos claros. |
+
+## Diagnóstico de falhas
+
+| Sintoma                              | Primeira verificação                               | Correção provável                                                                |
+| ------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Nó em quarentena                     | `compozy loop nodes --run-id lr-8f21 -o json`      | Corrija a causa e execute `compozy loop node requeue`.                           |
+| Falha ou nova tentativa de execução  | `compozy loop executions --run-id lr-8f21 -o json` | Inspecione o erro de execução e o histórico da sessão indicada por `session_id`. |
+| A sessão parou durante a verificação | `compozy session status sess_1234 -o json`         | Consulte [Depurar uma sessão com falha](/docs/guides/debug-a-failed-session).    |
+
+## Páginas relacionadas
+
+- [Execuções e recuperação de Loops](/docs/loops/executions) explica como inspecionar execuções, paginar resultados e recuperar vários nós em quarentena.
+- [Depurar uma sessão com falha](/docs/guides/debug-a-failed-session) ajuda quando uma sessão vinculada ao lançamento para de avançar.
+- [Referência da CLI de Loops](/docs/cli/loop) lista os comandos e as flags de `compozy loop`.
+- [Como usar esta documentação](/docs/how-to-use-these-docs) indica aos revisores da versão uma sequência de leitura entre guias, casos de uso e referências.

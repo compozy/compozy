@@ -21,6 +21,10 @@ isolated lab with a scripted ACP driver or a real provider; the automated owners
 dispatch tests for both methods, the shared runner tests, the boot reaper test, and the daemon Goal
 E2E that proves judge sessions stay stopped and visible.
 
+Repeat the Loop agent-judge leg with a Claude judge configured for approve-all. The temporary
+judge launches with deny-all permissions, applies compatible ACP options from the criterion,
+and produces a verdict without selecting the agent's default `bypassPermissions` mode.
+
 1. **Consent.** With an extension that declares only `session.read`, call `sessions/verdict`. Expect
    the unauthorized code and no session created. Grant `session.verdict` and repeat: the call is
    admitted.

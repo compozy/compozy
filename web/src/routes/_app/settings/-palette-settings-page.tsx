@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Alert, AlertDescription, Button, ConfirmDialog, Switch } from "@compozy/ui";
@@ -12,6 +14,8 @@ import {
 } from "@/systems/settings";
 
 export function PaletteSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsPalettePage();
   const [resetOpen, setResetOpen] = useState(false);
   useSettingsTopbar();
@@ -39,30 +43,30 @@ export function PaletteSettingsPage() {
         </Alert>
       ) : null}
 
-      <SettingsGroup title="Palette">
+      <SettingsGroup title={m.web_routes_palette({}, { locale })}>
         <SettingRow
           control={
             <Switch
-              aria-label="Agent fallback"
+              aria-label={m.web_routes_agent_fallback({}, { locale })}
               checked={page.section.fallback_agent_enabled}
               data-testid="settings-palette-fallback-agent"
               disabled={page.isSaving}
               onCheckedChange={checked => page.setFallbackAgentEnabled(checked)}
             />
           }
-          label="Agent fallback"
+          label={m.web_routes_agent_fallback({}, { locale })}
         />
         <SettingRow
           control={
             <Switch
-              aria-label="Palette personalization"
+              aria-label={m.web_routes_palette_personalization({}, { locale })}
               checked={page.section.personalization}
               data-testid="settings-palette-personalization"
               disabled={page.isSaving}
               onCheckedChange={checked => page.setPersonalization(checked)}
             />
           }
-          label="Palette personalization"
+          label={m.web_routes_palette_personalization({}, { locale })}
         />
         <SettingRow
           control={
@@ -74,22 +78,25 @@ export function PaletteSettingsPage() {
               variant="secondary"
               onClick={() => setResetOpen(true)}
             >
-              Reset
+              {m.web_routes_reset({}, { locale })}
             </Button>
           }
           description={page.scopeLabel}
-          label="Reset palette personalization"
+          label={m.web_routes_reset_palette_personalization({}, { locale })}
         />
       </SettingsGroup>
 
       <ConfirmDialog
-        cancelLabel="Cancel"
-        confirmLabel="Reset personalization"
-        description={`This removes learned ranking and recents for ${page.scopeLabel}. Pins stay in place.`}
+        cancelLabel={m.web_routes_cancel({}, { locale })}
+        confirmLabel={m.web_routes_reset_personalization({}, { locale })}
+        description={m.web_routes_this_removes_learned_ranking_and_recents_for_scope(
+          { scope_label: page.scopeLabel },
+          { locale }
+        )}
         error={page.resetError}
         isPending={page.isResetting}
         open={resetOpen}
-        title="Reset palette personalization?"
+        title={m.web_routes_reset_palette_personalization_9({}, { locale })}
         tone="warning"
         onConfirm={async () => {
           try {

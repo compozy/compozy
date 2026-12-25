@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -35,6 +37,40 @@ func (c *daemonClient) doJSON(
 	responseBody any,
 ) (err error) {
 	return c.doJSONWithClient(ctx, method, path, query, requestBody, responseBody, c.httpClient)
+}
+
+// doDownloadJSON waits for a daemon that downloads a package or a source. The daemon limits the download itself, so
+// the unary budget must not cancel a slow transfer that still receives data.
+func (c *daemonClient) doDownloadJSON(
+	ctx context.Context,
+	method string,
+	path string,
+	requestBody any,
+	responseBody any,
+) error {
+	return c.doJSONWithClient(ctx, method, path, nil, requestBody, responseBody, c.streamHTTPClient())
+}
+
+// doJSONWithWait sends a request whose work can take the given time before the daemon answers.
+func (c *daemonClient) doJSONWithWait(
+	ctx context.Context,
+	wait time.Duration,
+	method string,
+	path string,
+	query url.Values,
+	requestBody any,
+	responseBody any,
+) error {
+	return c.doJSONWithClient(ctx, method, path, query, requestBody, responseBody, c.clientForWait(wait))
+}
+
+// clientForWait adds the time of the work to the limit for an answer. A client without a limit keeps none.
+func (c *daemonClient) clientForWait(wait time.Duration) *http.Client {
+	client := *c.httpClient
+	if client.Timeout > 0 {
+		client.Timeout += wait
+	}
+	return &client
 }
 
 func (c *daemonClient) doJSONWithClient(
@@ -61,7 +97,9 @@ func (c *daemonClient) doJSONWithClient(
 	}
 	defer mergeResponseBodyCloseError(&err, response, method, path)
 
-	return c.decodeJSONResponse(ctx, method, path, response, responseBody)
+	return clientTimeoutError(
+		ctx, client, method, path, c.decodeJSONResponse(ctx, method, path, response, responseBody),
+	)
 }
 
 func (c *daemonClient) doAgentJSON(
@@ -79,7 +117,9 @@ func (c *daemonClient) doAgentJSON(
 	}
 	defer mergeResponseBodyCloseError(&err, response, method, path)
 
-	return c.decodeJSONResponse(ctx, method, path, response, responseBody)
+	return clientTimeoutError(
+		ctx, c.httpClient, method, path, c.decodeJSONResponse(ctx, method, path, response, responseBody),
+	)
 }
 
 func (c *daemonClient) decodeJSONResponse(
@@ -127,10 +167,14 @@ func (c *daemonClient) doSSE(
 	if handler == nil {
 		return drainResponseBody(http.MethodGet, path, response.Body)
 	}
-	if err := decodeSSE(ctx, response.Body, handler); err != nil {
-		return err
-	}
-	return nil
+	return decodeSSE(ctx, response.Body, func(event SSEEvent) error {
+		// A session event can also have the name error. Only the last frame of a stream that failed
+		// has no ID.
+		if event.Event == clientErrorKey && event.ID == "" {
+			return readAPIErrorBody(http.StatusInternalServerError, "", event.Data)
+		}
+		return handler(event)
+	})
 }
 
 func mergeResponseBodyCloseError(
@@ -145,7 +189,7 @@ func mergeResponseBodyCloseError(
 	if err := response.Body.Close(); err != nil {
 		*target = errors.Join(
 			*target,
-			fmt.Errorf("cli: close %s %s response body: %w", method, path, err),
+			wrapCLIError("cli: close %s %s response body", err, method, path),
 		)
 	}
 }
@@ -171,6 +215,19 @@ type clientAgentCredentialsContextKey struct{}
 
 func withClientAgentCredentials(ctx context.Context, credentials agentidentity.Credentials) context.Context {
 	return context.WithValue(ctx, clientAgentCredentialsContextKey{}, credentials)
+}
+
+type clientAgentShellContextKey struct{}
+
+// withClientAgentShell marks the requests of a tool or approval command that runs in the shell of a managed
+// session.
+func withClientAgentShell(ctx context.Context, deps commandDeps) context.Context {
+	credentials := agentCredentialsFromEnv(deps)
+	caller := cmp.Or(credentials.SessionID, credentials.AgentName)
+	if caller == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, clientAgentShellContextKey{}, caller)
 }
 
 func clientAgentCredentials(ctx context.Context) agentidentity.Credentials {
@@ -232,7 +289,7 @@ func (c *daemonClient) doRequestWithJSON(
 	if requestBody != nil {
 		payload, err := json.Marshal(requestBody)
 		if err != nil {
-			return nil, fmt.Errorf("cli: encode %s %s request: %w", options.Method, options.Path, err)
+			return nil, wrapCLIError("cli: encode %s %s request", err, options.Method, options.Path)
 		}
 		options.Body = bytes.NewReader(payload)
 		options.ContentType = clientJSONMediaType
@@ -260,10 +317,10 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 	options clientReaderRequest,
 ) (*http.Response, error) {
 	if ctx == nil {
-		return nil, errors.New("cli: context is required")
+		return nil, cliErrorf("cli: context is required")
 	}
 	if options.Client == nil {
-		return nil, errors.New("cli: http client is required")
+		return nil, cliErrorf("cli: http client is required")
 	}
 	options.Query = profileQueryValues(ctx, options.Query)
 
@@ -274,7 +331,7 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 
 	req, err := http.NewRequestWithContext(ctx, options.Method, target, options.Body)
 	if err != nil {
-		return nil, fmt.Errorf("cli: build %s %s request: %w", options.Method, options.Path, err)
+		return nil, wrapCLIError("cli: build %s %s request", err, options.Method, options.Path)
 	}
 	req.Header.Set("User-Agent", defaultUserAgentName)
 	maps.Copy(req.Header, options.Headers)
@@ -294,16 +351,22 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		req.Header.Set("Last-Event-ID", strings.TrimSpace(options.LastEventID))
 	}
 	setAgentIdentityHeaders(req, options.Credentials)
+	if caller, ok := ctx.Value(clientAgentShellContextKey{}).(string); ok {
+		req.Header.Set(agentidentity.HeaderShellSession, caller)
+	}
 
 	response, err := options.Client.Do(req)
 	if err != nil {
 		if c.target.kind == clientTargetLocal && isDaemonUnavailableTransportError(err) {
 			return nil, newDaemonUnavailableError(c.target.socketPath, options.Method, options.Path, err)
 		}
-		return nil, fmt.Errorf("cli: %s %s via %s: %w", options.Method, options.Path, c.target.displayName(), err)
+		err = wrapCLIError("cli: %s %s via %s", err, options.Method, options.Path, c.target.displayName())
+		return nil, clientTimeoutError(ctx, options.Client, options.Method, options.Path, err)
 	}
 	return response, nil
 }
+
+const daemonUnavailableMessage = "CompozyOS daemon is not reachable at %s while requesting %s %s."
 
 func newDaemonUnavailableError(socketPath string, method string, path string, err error) error {
 	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
@@ -312,7 +375,7 @@ func newDaemonUnavailableError(socketPath string, method string, path string, er
 		Category: contract.CategoryDaemon,
 		Title:    "Daemon unavailable",
 		Message: fmt.Sprintf(
-			"CompozyOS daemon is not reachable at %s while requesting %s %s.",
+			daemonUnavailableMessage,
 			socketPath,
 			method,
 			path,
@@ -323,7 +386,7 @@ func newDaemonUnavailableError(socketPath string, method string, path string, er
 		diagnosticspkg.WithSuggestedCommand("compozy daemon start"),
 		diagnosticspkg.WithEvidence(map[string]any{
 			"socket_path":     socketPath,
-			"method":          method,
+			clientMethodKey:   method,
 			automationPathKey: path,
 			"cause":           err,
 		}),
@@ -358,6 +421,9 @@ func setAgentIdentityHeaders(req *http.Request, credentials agentidentity.Creden
 	}
 }
 
+// clientStreamEventLimit accepts the largest tool result that the daemon writes as one event.
+const clientStreamEventLimit = 64 << 20
+
 func decodeSSE(ctx context.Context, reader io.Reader, handler SSEHandler) error {
-	return sse.Decode(ctx, reader, handler)
+	return sse.DecodeWithLimit(ctx, reader, clientStreamEventLimit, handler)
 }

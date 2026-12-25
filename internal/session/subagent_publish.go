@@ -88,6 +88,13 @@ func (s *subagentService) SubscribeSubagentUpdates(
 	return sub.channel, cancel, nil
 }
 
+// SubagentSubscriberCount reports the active update subscribers watching parent.
+func (s *subagentService) SubagentSubscriberCount(parent string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.subscribers[parent])
+}
+
 func (s *subagentService) publish(_ context.Context, row *store.SessionSubagent) {
 	s.publishUpdate(row.ParentSessionID, row.ID, &SubagentUpdate{
 		ParentSessionID: row.ParentSessionID,

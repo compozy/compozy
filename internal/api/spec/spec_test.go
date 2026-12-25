@@ -154,10 +154,7 @@ func TestValidateOperationRegistry(t *testing.T) {
 func TestDocumentDescribesAgentNameRequestConstraints(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe strict authored and required agent identities", func(t *testing.T) {
 		t.Parallel()
@@ -267,10 +264,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 	t.Run("Should describe workspace profile hints", func(t *testing.T) {
 		t.Parallel()
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		workspace := jsonResponseSchema(t, operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet), http.StatusOK)
 		hints := propertySchema(t, workspace, "profile_hints")
 		if hints.Type == nil || !hints.Type.Is("array") || hints.Items == nil || hints.Items.Value == nil {
@@ -284,10 +278,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 func TestDocumentDescribesSessionAttachmentContracts(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe multipart upload, binary attachment reads, and deletion", func(t *testing.T) {
 		t.Parallel()
@@ -357,10 +348,7 @@ func validRegistryOperation() OperationSpec {
 func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	tests := []struct {
 		name  string
@@ -564,6 +552,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				workspace := operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet)
 				assertParameter(t, workspace, "registration_only", openapi3.ParameterInQuery, false)
 				assertParameter(t, workspace, "include_profile_providers", openapi3.ParameterInQuery, false)
+				assertParameter(t, workspace, "include_sessions", openapi3.ParameterInQuery, false)
 				missing := jsonResponseSchema(t, workspace, http.StatusNotFound)
 				if len(missing.OneOf) != 2 {
 					t.Fatalf("workspace 404 variants = %d, want workspace and profile errors", len(missing.OneOf))
@@ -641,6 +630,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}{
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/stop", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/archive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints", method: http.MethodGet},
+					{
+						path:   "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
+						method: http.MethodPost,
+					},
+					{path: "/api/workspaces/{workspace_id}/checkpoints/recover", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},
@@ -655,6 +650,35 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					assertParameter(t, operation, "profile", openapi3.ParameterInQuery, false)
 					assertParameterAbsent(t, operation, "all_profiles", openapi3.ParameterInQuery)
 				}
+			},
+		},
+		{
+			name: "Should describe checkpoint profile errors and recovery evidence",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const workspace = "/api/workspaces/{workspace_id}"
+				const sessionPath = workspace + "/sessions/{session_id}"
+				list := operationFor(t, doc, sessionPath+"/checkpoints", http.MethodGet)
+				preview := operationFor(t, doc, sessionPath+"/rewind/preview", http.MethodPost)
+				recoverOp := operationFor(t, doc, workspace+"/checkpoints/recover", http.MethodPost)
+				for _, op := range []*openapi3.Operation{list, preview, recoverOp} {
+					for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict} {
+						variants := jsonResponseSchema(t, op, status).OneOf
+						if len(variants) != 2 || variants[0].Ref != "#/components/schemas/ErrorPayload" ||
+							variants[1].Ref != "#/components/schemas/ProfileErrorPayload" {
+							t.Fatalf("%s HTTP %d error variants = %v", op.OperationID, status, variants)
+						}
+					}
+				}
+				plan := jsonResponseSchema(t, preview, http.StatusOK)
+				assertNotRequired(t, plan, "recovery_token")
+				assertSchemaIncludesType(t, propertySchema(t, plan, "recovery_token"), "string")
+				assertRequired(t, jsonRequestSchema(t, recoverOp), "checkout_root", "acknowledge", "recovery_token")
+				receipt := jsonResponseSchema(t, recoverOp, http.StatusOK)
+				assertNotRequired(t, receipt, "acknowledged_recovery_ids")
+				ids := propertySchema(t, receipt, "acknowledged_recovery_ids")
+				assertSchemaIncludesType(t, ids, "array")
+				assertSchemaIncludesType(t, ids.Items.Value, "string")
 			},
 		},
 		{
@@ -719,6 +743,34 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			},
 		},
 		{
+			name: "Should require a family revision for side chat deletion",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const path = "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}"
+				op := operationFor(t, doc, path, http.MethodDelete)
+				assertParameter(t, op, "expected_family_revision", openapi3.ParameterInQuery, true)
+				assertRequired(t, jsonResponseSchema(t, op, http.StatusBadRequest), "error")
+			},
+		},
+		{
+			name: "Should describe unavailable side chat operations with ErrorPayload",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const sessionPath = "/api/workspaces/{workspace_id}/sessions/{session_id}"
+				for _, op := range []*openapi3.Operation{
+					operationFor(t, doc, sessionPath+"/sides", http.MethodGet),
+					operationFor(t, doc, sessionPath+"/promote", http.MethodPost),
+					operationFor(t, doc, sessionPath+"/sides/{side_id}", http.MethodDelete),
+				} {
+					assertRequired(t, jsonResponseSchema(t, op, http.StatusServiceUnavailable), "error")
+					response := op.Responses.Status(http.StatusServiceUnavailable).Value
+					if response.Content.Get("application/json").Schema.Ref != "#/components/schemas/ErrorPayload" {
+						t.Fatalf("%s: expected a 503 ErrorPayload", op.OperationID)
+					}
+				}
+			},
+		},
+		{
 			name: "ShouldDescribeSessionListRequiredFieldsAndEnums",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
@@ -731,6 +783,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, listSessions, "skip_total", openapi3.ParameterInQuery, false)
 				assertParameter(t, listSessions, "search_fields", openapi3.ParameterInQuery, false)
 				facetsOperation := operationFor(t, doc, "/api/sessions/facets", "GET")
+				workspaceList := operationFor(t, doc, "/api/workspaces/{workspace_id}/sessions", http.MethodGet)
+				for _, op := range []*openapi3.Operation{listSessions, workspaceList, facetsOperation} {
+					forbidden := jsonResponseSchema(t, op, http.StatusForbidden)
+					assertRequired(t, forbidden, "error")
+					assertNotRequired(t, forbidden, "code")
+					response := op.Responses.Status(http.StatusForbidden).Value
+					if response.Content.Get("application/json").Schema.Ref != "#/components/schemas/ErrorPayload" {
+						t.Fatalf("%s: expected a 403 ErrorPayload", op.OperationID)
+					}
+				}
 				assertParameter(t, facetsOperation, "parent", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "root", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "resumable", openapi3.ParameterInQuery, false)
@@ -1030,6 +1092,21 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, transcriptOperation, "limit", openapi3.ParameterInQuery, false)
 				assertParameter(t, transcriptOperation, "before_sequence", openapi3.ParameterInQuery, false)
 				assertParameterAbsent(t, transcriptOperation, "after_sequence", openapi3.ParameterInQuery)
+				assertEnumValues(
+					t,
+					parameterSchema(t, transcriptOperation, "tool_images", openapi3.ParameterInQuery),
+					contract.SessionToolImagesInline,
+					contract.SessionToolImagesReference,
+				)
+				imageOperation := operationFor(
+					t,
+					doc,
+					"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
+					"GET",
+				)
+				assertParameter(t, imageOperation, "digest", openapi3.ParameterInPath, true)
+				assertParameter(t, imageOperation, "tool_call_id", openapi3.ParameterInQuery, true)
+				assertResponseStatus(t, imageOperation, 404)
 				transcriptResponse := jsonResponseSchema(t, transcriptOperation, 200)
 				assertRequired(
 					t,
@@ -1400,7 +1477,20 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				request := jsonRequestSchema(t, answer)
 				assertNotRequired(t, request, "workspace_id", "agent_name", "fallback")
 				response := jsonResponseSchema(t, answer, 200)
-				assertRequired(t, response, "choice", "text", "fallback")
+				assertRequired(t, response, "choice", "choice_indices", "text", "fallback")
+				assertSchemaIncludesType(t, propertySchema(t, request, "cancel"), "boolean")
+				assertSchemaIncludesType(t, propertySchema(t, response, "canceled"), "boolean")
+				items := propertySchema(t, request, "answers").Items.Value
+				assertSchemaIncludesType(t, propertySchema(t, items, "choice_index"), "integer")
+				assertSchemaIncludesType(t, propertySchema(t, items, "choice_indices"), "array")
+				assertSchemaIncludesType(t, propertySchema(t, items, "text"), "string")
+				assertRequired(
+					t,
+					propertySchema(t, response, "answers").Items.Value,
+					"choice",
+					"choice_indices",
+					"text",
+				)
 				assertResponseStatus(t, answer, 400)
 				assertResponseStatus(t, answer, 404)
 				assertResponseStatus(t, answer, 409)
@@ -1432,7 +1522,14 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				createJob := operationFor(t, doc, "/api/automation/jobs", "POST")
 				createJobSchema := jsonRequestSchema(t, createJob)
-				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "prompt", "schedule")
+				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "schedule")
+				assertNotRequired(t, createJobSchema, "prompt", "required_reads", "target_kind")
+				propertySchema(t, createJobSchema, "prompt")
+				propertySchema(t, createJobSchema, "required_reads")
+				jobs := operationFor(t, doc, "/api/automation/jobs", "GET")
+				assertParameter(t, jobs, "agent_name", openapi3.ParameterInQuery, false)
+				assertEnumValues(t, parameterSchema(t, jobs, "target", openapi3.ParameterInQuery),
+					"agent", "loop", "task", "agent_instance")
 				assertNotRequired(t, createJobSchema, "workspace_id", "enabled", "retry", "fire_limit")
 				assertEnumValues(
 					t,
@@ -1794,6 +1891,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				errorSchema := jsonResponseSchema(t, invoke, 202)
 				errorPayload := propertySchema(t, errorSchema, "error")
 				assertRequired(t, errorPayload, "code", "message")
+				propertySchema(t, errorPayload, "input_schema")
+				assertNotRequired(t, errorPayload, "input_schema")
 				assertEnumValues(
 					t,
 					propertySchema(t, errorPayload, "code"),
@@ -2217,10 +2316,7 @@ func TestExtensionAuthoringComponentSchemas(t *testing.T) {
 	t.Run("Should expose closed validation contracts", func(t *testing.T) {
 		t.Parallel()
 
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		severity := document.Components.Schemas["IssueSeverity"]
 		if severity == nil || severity.Value == nil {
 			t.Fatal("IssueSeverity component is missing")
@@ -2558,10 +2654,7 @@ func contains(values []string, target string) bool {
 
 func TestDocumentSchemaComponents(t *testing.T) {
 	t.Parallel()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	t.Run("Should publish named components and retain the existing component names", func(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"SessionPayload", "WorkspacePayload", "SendPromptResultPayload", "SessionCompactRequest", "OptionalStringList"} {
@@ -2675,12 +2768,13 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		correctLegacySessionStreamSchemas(t, baseline)
 		applyApprovedAdditiveSchemaChanges(t, baseline)
 		addExtensionTranscriptComponentSchemas(t, baseline)
+		addSessionSentReplySchema(t, baseline)
 		// #1867: side is appended to the existing lineage/derivation vocabulary.
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")
 		}
-		if addMCPReloadErrorFields(baseline) == 0 {
-			t.Fatal("approved MCP reload error fields: no historical error schemas found")
+		if addMCPErrorFields(baseline) == 0 {
+			t.Fatal("approved MCP error fields: no historical error schemas found")
 		}
 		// #1845: extension operation errors name refused input ids and the invalid ones among them.
 		if addExtensionInputErrorFields(baseline) == 0 {
@@ -2691,6 +2785,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved extension input state field: no historical extension input schemas found")
 		}
 		addNativeReadPagingSchemas(t, baseline)
+		addLogsPageSchemas(t, baseline)
 		addManualJobWaitParameters(t, baseline)
 		if addToolDescriptorSchemaFields(baseline) == 0 {
 			t.Fatal("approved output_views and remote_scope additions: no historical tool descriptors found")
@@ -2698,7 +2793,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addRemoteToolInvokeResponses(baseline)
 		addComputerPlacementSchemas(t, baseline)
 		addSettingsMCPHeaderPresence(t, baseline)
+		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
+		correctSessionTimeoutRemovalRelease(t, baseline)
+		deprecateObservabilityTranscriptSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
 		addWindowManagerTabHookSchemas(t, baseline)
@@ -2759,6 +2857,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		if addProviderEnabledFields(baseline) == 0 {
 			t.Fatal("approved provider enabled addition: no historical provider payload schemas found")
 		}
+		// Provider summaries describe the ACP adapter that CompozyOS installs.
+		if addProviderAdapterField(baseline) == 0 {
+			t.Fatal("approved provider adapter addition: no historical provider summary schema found")
+		}
 		// #1326: launches on a disabled provider return their own tool error code.
 		if addToolErrorCode(baseline, string(tools.ErrorCodeProviderDisabled)) == 0 {
 			t.Fatal("approved provider_disabled tool error: no historical tool error enums found")
@@ -2775,10 +2877,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addOTelStatusSchema(t, baseline)
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document: %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -2876,6 +2975,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
+		// A session list and a search accept a choice to leave out the repeated capabilities of each row.
+		addSessionCatalogCapabilitiesParameter(t, baseline, current)
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
@@ -2917,12 +3018,31 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSwarmSessionSchemaFields(t, baseline, oldComponents)
 		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
 		assertExtensionAssetDocument(t, doc)
-		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
-		addLoopExecutionHookEvents(t, baseline)
+		addBrowserAndLoopHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
+		// #2471: catalog reads accept instance_threads and echo the applied mode. It runs
+		// before the facet parameters, which insert at their index in the current document.
+		addSessionCatalogInstanceThreads(t, baseline)
 		addSessionCatalogListFacetParameters(t, baseline, current)
+		// #2471: the session detail read names the main of the always-on thread that holds it.
+		addSessionInstanceThreadMainField(t, baseline, newComponents)
+		addSessionQuestionnaireFields(t, baseline, newComponents)
+		addSessionLabelFields(t, baseline, newComponents)
+		addSessionRewindFields(t, baseline)
+		addTranscriptSearchWords(t, baseline, current)
+		addTranscriptToolImages(t, baseline, current)
+		addBrowserAnnotationFields(t, baseline, newComponents)
+		addBrowserUXSchemas(t, baseline, newComponents)
+		addUnifiedToolCallFields(t, baseline, newComponents)
+		addTerminalActivityClose(t, baseline, newComponents)
+		addTerminalScreenModes(t, baseline)
+		assertTerminalJournalOutputSchema(t, newComponents)
+		addTerminalAppearance(t, baseline)
+		addTerminalOwnershipContext(t, baseline)
+		addMobileAppSchemas(t, baseline)
+		addToolReadAgentNotFoundBody(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -2936,6 +3056,19 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			)
 		}
 	})
+}
+
+// A tool read answers 404 with a tool error for an unknown agent. The profile error stays the first body.
+func addToolReadAgentNotFoundBody(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	for _, read := range []struct{ path, method string }{
+		{"/api/tools", "get"}, {"/api/tools/search", "post"}, {"/api/toolsets", "get"},
+	} {
+		responses := nodeAt(t, baseline, "paths", read.path, read.method, "responses")
+		notFound := nodeAt(t, responses, "404", "content", "application/json")
+		toolError := nodeAt(t, responses, "500", "content", "application/json", "schema")
+		notFound["schema"] = map[string]any{"oneOf": []any{notFound["schema"], toolError}}
+	}
 }
 
 // Marketplace catalog metadata and discovery notices are approved additive contracts.
@@ -2974,6 +3107,180 @@ func addMarketplacePluginCatalogSchemas(value any) {
 	}
 }
 
+// The historical Window Manager schemas predate the Browser API.
+// Pin the new Browser fields on the current document without changing historical request requirements.
+func addBrowserUXSchemas(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	old := nodeAt(t, baseline, "components", "schemas")
+	nodeAt(t, old, "WindowManagerOpenWindowPayload", "properties")["activate"] = map[string]any{
+		"type": "boolean", "nullable": true,
+	}
+	nodeAt(t, old, "WindowManagerWindowSpecPayload", "properties")["beside_window_id"] = map[string]any{
+		"type": "string", "nullable": true,
+	}
+	// The historical catalog stream defines the attention event inline.
+	if matched := addSchemaPropertiesBySignature(
+		nodeAt(t, baseline, "paths", "/api/sessions/catalog-stream"),
+		[]string{"session_id", "from", "to", "class", "at"},
+		0,
+		[]string{"source_session_id"},
+		map[string]any{"source_session_id": map[string]any{"type": "string"}},
+		current,
+	); matched != 1 {
+		t.Fatalf("matched %d historical session attention schemas, want 1", matched)
+	}
+	for _, addition := range []struct {
+		schema, fields string
+		required       bool
+	}{
+		{"BrowserError", "awake cause held_by limit own_tab_ids release_after_seconds scope", false},
+		{"OpenRequest", "background session_id", false},
+		{"WaitRequest", "control_available", false},
+		{"SettingsBrowserPayload", "finished_tab_timeout human_control_timeout idle_tab_timeout", false},
+		{"CloseResult", "tab", false},
+		{"LoginResult", "close_reason", false},
+		{"SaveScreenshotResult", "title url", false},
+		{"SessionAttentionEventPayload", "source_session_id", false},
+		{"TabOrigin", "creator_id session_id", false},
+		{"TabSnapshot", "attach_cause closed_at", false},
+		{"TabSnapshot", "audible group home_session_id life muted pinned position use", true},
+		{"TabPage", "agents_active audible awake catalog pending_logins total", true},
+		{"StatusResult", "asleep awake limit", true},
+		{"WaitResult", "condition", true},
+	} {
+		schema := nodeAt(t, current, addition.schema)
+		required, _ := schema["required"].([]any)
+		for field := range strings.FieldsSeq(addition.fields) {
+			nodeAt(t, schema, "properties", field)
+			if slices.Contains(required, any(field)) != addition.required {
+				t.Fatalf("%s.%s must have required=%t", addition.schema, field, addition.required)
+			}
+		}
+	}
+}
+
+// Prompt and steer requests and queued input payloads accept optional browser annotations.
+func addBrowserAnnotationFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for _, change := range []struct {
+		component string
+		signature []string
+	}{
+		{"SendPromptRequest", []string{"attachments", "messages", "message_id", "idempotency_key"}},
+		{"SteerPromptRequest", []string{"attachments", "text", "expected_turn_id", "message_id", "idempotency_key"}},
+		{"SessionInputPayload", []string{"queue_generation", "enqueued_at", "delivery", "session_id"}},
+	} {
+		source := nodeAt(t, components, change.component, "properties")
+		field := nodeAt(t, source, "browser_annotations")
+		if field["type"] != "array" ||
+			nodeAt(t, field, "items")["$ref"] != "#/components/schemas/PromptBrowserAnnotation" {
+			t.Fatalf("%s.browser_annotations must be an array of PromptBrowserAnnotation", change.component)
+		}
+		if addSchemaPropertiesBySignature(
+			baseline,
+			change.signature,
+			0,
+			[]string{"browser_annotations"},
+			source,
+			components,
+		) == 0 {
+			t.Fatalf("no historical match for browser annotations on %s", change.component)
+		}
+	}
+}
+
+// Unified tool calls add optional canonical identity, outcome, visibility, and presentation fields to UIMessagePart.
+func addUnifiedToolCallFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := nodeAt(t, components, "UIMessagePart", "properties")
+	presentation := nodeAt(t, source, "toolPresentation")
+	oneOf, _ := presentation["oneOf"].([]any)
+	var ref string
+	if len(oneOf) == 2 {
+		if first, ok := oneOf[0].(map[string]any); ok {
+			ref, _ = first["$ref"].(string)
+		}
+	}
+	if ref != "#/components/schemas/ToolPresentationPart" {
+		t.Fatal("UIMessagePart.toolPresentation must reference ToolPresentationPart")
+	}
+	fields := []string{
+		"canonicalToolId",
+		"mcpServer",
+		"mcpTool",
+		"toolCategory",
+		"toolIdentityStrength",
+		"toolKind",
+		"toolOutcome",
+		"toolPresentation",
+		"toolTarget",
+		"toolVisibility",
+	}
+	if addSchemaPropertiesBySignature(
+		baseline,
+		[]string{"toolCallId", "toolName", "parentToolCallId", "preliminary"},
+		0,
+		fields,
+		source,
+		components,
+	) == 0 {
+		t.Fatal("no historical match for unified tool call fields on UIMessagePart")
+	}
+}
+
+func addSessionLabelFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for _, c := range []struct {
+		component         string
+		signature, fields []string
+	}{
+		{"SessionPayload", []string{"id", "agent_name", "attachable", "runtime", "state"}, []string{
+			"label_root_id", "session_labels", "label_revision", "label_sort_key", "label_last_activity_at",
+		}},
+		{"SessionCatalogResponse", []string{"sessions", "page", "ancestors"}, []string{"label_buckets", "label_catalog_revision"}},
+		{"SessionCatalogPagePayload", []string{"has_more", "next_cursor", "working", "needs_you"}, []string{"unit"}},
+		{"SessionCatalogFacetsResponse", []string{"by_profile", "by_workspace", "facets"}, []string{"label_buckets", "label_catalog_revision"}},
+		{"ProfileRemovalSummary", []string{"palette_pins", "palette_usage"}, []string{"session_label_groups", "session_labels", "session_label_assignments"}},
+	} {
+		source := components[c.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, c.signature, 0, c.fields, source, components) == 0 {
+			t.Fatalf("missing historical %s schema for session labels", c.component)
+		}
+	}
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions"} {
+		op := baseline["paths"].(map[string]any)[path].(map[string]any)["get"].(map[string]any)
+		for _, v := range op["parameters"].([]any) {
+			p := v.(map[string]any)
+			if p["name"] == "sort" {
+				s := p["schema"].(map[string]any)
+				s["enum"] = append(s["enum"].([]any), "label")
+			}
+		}
+	}
+}
+
+func addSessionQuestionnaireFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	metadata := []string{"mode", "questions", "description", "recommended", "choice_descriptions"}
+	for _, change := range []struct {
+		component string
+		signature []string
+		fields    []string
+	}{
+		{"PendingInteractionPayload", []string{"interaction_id", "provider_request_id", "kind"}, append(slices.Clone(metadata), "choices_only")},
+		{"ClarificationPendingPayload", []string{"asked_at", "question", "request_id"}, metadata},
+		{"ClarificationAnswerRequest", []string{"choice_index", "text"}, []string{"cancel", "answers"}},
+		{"ClarifyAnswer", []string{"choice", "text", "fallback"}, []string{
+			"answers", "canceled", "outcome", "interaction_id", "request_id", "resolved_answer",
+		}},
+	} {
+		source := components[change.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, change.signature, 0, change.fields, source, components) == 0 {
+			t.Fatalf("no historical match for additive fields on %s", change.component)
+		}
+	}
+}
+
 // addClarifyChoicesOnlyField approves the always-present flag that tells the operator
 // whether a pending clarification accepts free text or only a listed choice.
 func addClarifyChoicesOnlyField(t *testing.T, baseline map[string]any) {
@@ -2997,10 +3304,58 @@ func addClarifyChoicesOnlyField(t *testing.T, baseline map[string]any) {
 		t.Fatal("choices_only already exists in the historical clarification baseline")
 	}
 	properties["choices_only"] = map[string]any{"type": "boolean"}
+	properties["multiple"] = map[string]any{"type": "boolean"}
+	properties["truncated_choices"] = map[string]any{"type": "integer"}
 	required, _ := node["required"].([]any)
-	required = append(required, "choices_only")
+	required = append(required, "choices_only", "multiple", "truncated_choices")
 	slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 	node["required"] = required
+
+	answerRequest := nodeAt(t,
+		baseline,
+		"paths", "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer",
+		"post", "requestBody", "content", "application/json", "schema",
+	)
+	answerProperties, ok := answerRequest["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("approved choice_indices addition: answer request has no properties")
+	}
+	answerProperties["choice_indices"] = map[string]any{
+		"type":  "array",
+		"items": map[string]any{"type": "integer"},
+	}
+
+	answerResponse := nodeAt(t,
+		baseline,
+		"paths", "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer",
+		"post", "responses", "200", "content", "application/json", "schema",
+	)
+	answerResponseProperties, ok := answerResponse["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("approved choice_indices addition: answer response has no properties")
+	}
+	answerResponseProperties["choice_indices"] = map[string]any{
+		"type":  "array",
+		"items": map[string]any{"type": "integer"},
+	}
+	answerRequired, _ := answerResponse["required"].([]any)
+	answerRequired = append(answerRequired, "choice_indices")
+	slices.SortFunc(answerRequired, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	answerResponse["required"] = answerRequired
+}
+
+// nodeAt walks nested object keys and fails the test when a key is missing.
+func nodeAt(t *testing.T, root map[string]any, keys ...string) map[string]any {
+	t.Helper()
+	node := root
+	for _, key := range keys {
+		next, ok := node[key].(map[string]any)
+		if !ok {
+			t.Fatalf("approved schema addition: missing object %q", key)
+		}
+		node = next
+	}
+	return node
 }
 
 func addBoundarySteerDelivery(value any) int {
@@ -3354,6 +3709,32 @@ func TestSchemaComponentNameCollisions(t *testing.T) {
 	})
 }
 
+func TestSchemaComponentReleasedNames(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep released names on their types when a case type has the same name", func(t *testing.T) {
+		t.Parallel()
+		names, err := operationComponentNames()
+		if err != nil {
+			t.Fatalf("component names: %v", err)
+		}
+		owners := map[string]string{}
+		for typeOf, name := range names {
+			owners[name] = typeOf.PkgPath() + "." + typeOf.Name()
+		}
+		const internal = "github.com/compozy/compozy/internal/"
+		for name, casesName := range map[string]string{
+			"AgentRef": "CaseAgentRef", "Change": "CaseChange", "Event": "CaseEvent", "Graph": "CaseGraph",
+		} {
+			if owner := owners[name]; owner == "" || strings.HasPrefix(owner, internal+"cases.") {
+				t.Errorf("%s belongs to %q, want its released type", name, owner)
+			}
+			if owner := owners[casesName]; owner != internal+"cases."+name {
+				t.Errorf("%s belongs to %q", casesName, owner)
+			}
+		}
+	})
+}
+
 func streamVariantSchema(t *testing.T, schema *openapi3.Schema, name string) *openapi3.Schema {
 	t.Helper()
 	for _, variant := range schema.AnyOf {
@@ -3444,6 +3825,7 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 	workspace["parameters"] = append(workspace["parameters"].([]any),
 		parameter("registration_only", "boolean"),
 		parameter("include_profile_providers", "boolean"),
+		parameter("include_sessions", "boolean"),
 		parameter("profile", "string"), parameter("all_profiles", "boolean"))
 	workspace404 := workspace["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	profile404 := paths["/api/profiles/{name}"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
@@ -3527,6 +3909,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	}
 	if addToolErrorCode(baseline, string(tools.ErrorCodeAttentionRequiresAction)) == 0 {
 		t.Fatal("approved mark-seen tool error: no historical tool error enums found")
+	}
+	// A tool scope that names an unknown agent has its own code; existing codes stay unchanged.
+	if addToolErrorCode(baseline, string(tools.ErrorCodeAgentNotFound)) == 0 {
+		t.Fatal("approved unknown agent tool error: no historical tool error enums found")
 	}
 	// #1149: additive Goal wait status and attention reasons; no existing value is removed.
 	if addGoalWaitSchemas(baseline) == 0 {
@@ -3919,22 +4305,26 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// Daemon status and update apply expose optional restart fields while a replacement is pending.
+// Daemon status, update status, and update apply expose optional restart fields while a replacement is pending.
 func addRuntimeRestartSchemas(baseline map[string]any) {
 	paths := baseline["paths"].(map[string]any)
 	status := paths["/api/status"].(map[string]any)["get"].(map[string]any)
+	update := paths["/api/settings/update"].(map[string]any)["get"].(map[string]any)
 	apply := paths["/api/settings/update/apply"].(map[string]any)["post"].(map[string]any)
 	for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
 		status = status[key].(map[string]any)
+		update = update[key].(map[string]any)
 		apply = apply[key].(map[string]any)
 	}
 	daemon := status["daemon"].(map[string]any)["properties"].(map[string]any)
-	daemon["runtime_restart"] = map[string]any{
-		"type": "object", "nullable": true, "required": []any{"replacement_available"},
-		"properties": map[string]any{
-			"installed_version":     map[string]any{"type": "string"},
-			"replacement_available": map[string]any{"type": "boolean"},
-		},
+	for _, properties := range []map[string]any{daemon, update} {
+		properties["runtime_restart"] = map[string]any{
+			"type": "object", "nullable": true, "required": []any{"replacement_available"},
+			"properties": map[string]any{
+				"installed_version":     map[string]any{"type": "string"},
+				"replacement_available": map[string]any{"type": "boolean"},
+			},
+		}
 	}
 	apply["restart_operation_id"] = map[string]any{"type": "string"}
 }
@@ -4257,6 +4647,27 @@ func addTerminalErrorCode(value any, code string) int {
 		}
 	}
 	return count
+}
+
+func addTerminalActivityClose(t *testing.T, baseline, currentComponents map[string]any) {
+	t.Helper()
+	// The activity read postdates the baseline. Pin its additive display field separately.
+	activity := nodeAt(t, currentComponents, "TerminalActivityPayload")
+	required, _ := activity["required"].([]any)
+	if nodeAt(t, activity, "properties", "command")["type"] != "string" || slices.Contains(required, any("command")) {
+		t.Fatal("terminal activity command must be an optional string")
+	}
+	if addTerminalErrorCode(baseline, string(terminalpkg.ErrorCodeActivityChanged)) == 0 {
+		t.Fatal("approved terminal activity conflict: no historical terminal error enums found")
+	}
+	closeOp := nodeAt(t, baseline, "paths", terminalPath+"/{id}", "delete")
+	// The existing 409 response covers activity conflicts. Only the optional body field is new.
+	nodeAt(t, closeOp, "responses", "409")
+	properties := nodeAt(t, closeOp, "requestBody", "content", "application/json", "schema", "properties")
+	if _, exists := properties["if_idle_revision"]; exists {
+		t.Fatal("terminal close already has if_idle_revision in historical baseline")
+	}
+	properties["if_idle_revision"] = map[string]any{"type": "string"}
 }
 
 func addTerminalExecWorktree(t *testing.T, baseline map[string]any) {
@@ -4787,10 +5198,7 @@ func TestSessionStreamRawFrameContract(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the raw transcript frame emitted by the session stream writer", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		for _, path := range []string{"/api/sessions/{session_id}/stream", "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"} {
 			schema := responseSchema(
 				t,
@@ -4898,7 +5306,7 @@ func addProviderUsageSettingsSection(t *testing.T, baseline map[string]any) {
 				values[8] == "shell" &&
 				values[9] == "observability" {
 				next := append([]any{}, values[:9]...)
-				next = append(next, "provider-usage")
+				next = append(next, "provider-usage", "provider-adapters")
 				node["enum"] = append(next, values[9:]...)
 				changes++
 			}
@@ -5089,6 +5497,13 @@ func addShellSettingsSchemaFields(t *testing.T, baseline map[string]any) {
 		}
 		sessionProperties["computers"] = map[string]any{
 			"type": "string", "nullable": true, "enum": []any{"together", "separate"},
+		}
+		// #2471: the session list's always-on placement.
+		if _, exists := sessionProperties["always_on"]; exists {
+			t.Fatal("approved always-on placement addition: always_on already exists in the historical baseline")
+		}
+		sessionProperties["always_on"] = map[string]any{
+			"type": "string", "nullable": true, "enum": []any{"inline", "strip", "drawer"},
 		}
 	}
 }
@@ -5448,6 +5863,48 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 	}
 }
 
+// addSessionCatalogInstanceThreads inserts the always-on thread mode after
+// exclude_instance_main on each catalog read and adds its optional echo to the
+// page and facets responses.
+func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	mode := func() map[string]any {
+		return map[string]any{"type": "string", "enum": []any{"include", "exclude", "only"}}
+	}
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		operation := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := operation["parameters"].([]any)
+		at := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "exclude_instance_main"
+		})
+		if at < 0 {
+			t.Fatalf("approved instance_threads: %s has no exclude_instance_main parameter", path)
+		}
+		operation["parameters"] = slices.Insert(parameters, at+1, any(map[string]any{
+			"in": "query", "name": "instance_threads", "schema": mode(),
+		}))
+		schema := operation
+		for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
+			next, ok := schema[key].(map[string]any)
+			if !ok {
+				t.Fatalf("approved instance_threads: %s response has no %s", path, key)
+			}
+			schema = next
+		}
+		schema["instance_threads"] = mode()
+	}
+}
+
+func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
+		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
+		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
+	}
+}
+
 func addSessionCatalogListFacetParameters(t *testing.T, baseline, current map[string]any) {
 	t.Helper()
 	oldPaths := baseline["paths"].(map[string]any)
@@ -5509,6 +5966,39 @@ func expectedSessionCatalogListFacetParameters(path string) map[string]map[strin
 			"schema": map[string]any{"type": "string", "enum": []any{"matching", "thread"}, "default": "matching"},
 		}
 	}
+	for _, name := range []string{"include_labels", "unlabeled", "label", "exclude_label", "without_label_group", "label_sort_group", "label_sort_order", "label_catalog_revision", "label_view", "label_group_by", "label_bucket", "folder", "q", "search_fields", "attention", "board_column", "badge", "sort"} {
+		if name == "folder" && path != "/api/sessions/facets" {
+			break
+		}
+		schema := map[string]any{"type": "string"}
+		param := map[string]any{"name": name, "in": "query", "schema": schema}
+		switch name {
+		case "include_labels", "unlabeled", "attention":
+			schema["type"] = "boolean"
+		case "label", "exclude_label", "without_label_group", "label_sort_order", "board_column":
+			schema["type"] = "array"
+			schema["items"] = map[string]any{"type": "string"}
+			param["style"] = "form"
+			param["explode"] = true
+		case "label_view":
+			schema["enum"] = []any{"rows", "threads"}
+		case "search_fields":
+			schema["enum"] = []any{"title_agent"}
+		case "sort":
+			schema["enum"] = []any{
+				"recent",
+				"created",
+				"name",
+				"last_activity",
+				"attention",
+				"navigator",
+				"manual",
+				"pinned",
+				"label",
+			}
+		}
+		parameters[name] = param
+	}
 	return parameters
 }
 
@@ -5536,6 +6026,43 @@ func addSessionCatalogAncestorsSchema(t *testing.T, baseline map[string]any) {
 			t.Fatalf("session ancestors: %s has no sessions schema", path)
 		}
 		properties["ancestors"] = properties["sessions"]
+	}
+}
+
+// addSessionCatalogCapabilitiesParameter inserts include_capabilities after include_health on each session
+// list. The document comparison reads only the schema of a parameter, and it has no history of the search.
+// So the helper also pins the parameter in the current document.
+func addSessionCatalogCapabilitiesParameter(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	want := map[string]any{
+		"in": "query", "name": "include_capabilities", "schema": map[string]any{"type": "boolean"},
+	}
+	named := func(name string) func(any) bool {
+		return func(parameter any) bool { return parameter.(map[string]any)["name"] == name }
+	}
+	for _, path := range []string{
+		"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/search",
+	} {
+		parameters, _ := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
+		index := slices.IndexFunc(parameters, named("include_capabilities"))
+		if index < 0 {
+			t.Fatalf("%s: include_capabilities parameter is missing", path)
+		}
+		actual := maps.Clone(parameters[index].(map[string]any))
+		delete(actual, "description")
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("%s: include_capabilities parameter = %#v, want %#v", path, actual, want)
+		}
+		if path == "/api/sessions/search" {
+			continue
+		}
+		operation := nodeAt(t, baseline, "paths", path, "get")
+		historical, _ := operation["parameters"].([]any)
+		health := slices.IndexFunc(historical, named("include_health"))
+		if health < 0 {
+			t.Fatalf("%s: historical list parameters are missing include_health", path)
+		}
+		operation["parameters"] = slices.Insert(historical, health+1, any(want))
 	}
 }
 
@@ -5918,10 +6445,7 @@ func addAgentIdentitySchemas(t *testing.T, baseline map[string]any) {
 func TestAgentMemoryOpenAPI(t *testing.T) {
 	t.Run("Should expose experimental memory operations on both transports", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		for _, operation := range agentMemoryOperations() {
 			rendered := operationFor(t, doc, operation.Path, operation.Method)
 			if rendered.Extensions["x-stability"] != "experimental" {
@@ -6246,6 +6770,56 @@ func addSettingsProviderLastProbeAt(value any) int {
 			properties["last_probe_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true}
 			count++
 		}
+	}
+	return count
+}
+
+// addProviderAdapterField adds the optional managed adapter status to provider summaries.
+func addProviderAdapterField(value any) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addProviderAdapterField(child)
+		}
+	case map[string]any:
+		for child := range maps.Values(node) {
+			count += addProviderAdapterField(child)
+		}
+		properties, ok := node["properties"].(map[string]any)
+		if !ok || properties["reviewer_mode"] == nil || properties["runtime_strategy"] == nil ||
+			properties["auth_status"] == nil || properties["adapter"] != nil {
+			return count
+		}
+		text := func() map[string]any { return map[string]any{"type": "string"} }
+		flag := func() map[string]any { return map[string]any{"type": "boolean"} }
+		properties["adapter"] = map[string]any{
+			"type": "object", "nullable": true,
+			"required": []any{
+				"auto_update", "baseline_version", "can_roll_back", "can_update", "held", "package", "state",
+			},
+			"properties": map[string]any{
+				"auto_update": flag(), "available_version": text(), "baseline_version": text(),
+				"can_roll_back": flag(), "can_update": flag(), "held": flag(), "installed_version": text(),
+				"last_check_at": map[string]any{"type": "string", "format": "date-time", "nullable": true},
+				"last_error": map[string]any{
+					"type": "object", "nullable": true, "required": []any{"at", "message"},
+					"properties": map[string]any{
+						"at": map[string]any{
+							"type":   "string",
+							"format": "date-time",
+						},
+						"message": text(),
+						"version": text(),
+					},
+				},
+				"package": text(), "previous_version": text(),
+				"state": map[string]any{"type": "string", "enum": []any{
+					"not_installed", "current", "update_available", "installing", "failed", "blocked",
+				}},
+			},
+		}
+		count++
 	}
 	return count
 }
@@ -6600,10 +7174,7 @@ func addInstanceReadSchemas(t *testing.T, baseline map[string]any) {
 func TestSessionLinkedWorkSummary(t *testing.T) {
 	t.Run("Should expose the pull request count in the session summary", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		schema := doc.Components.Schemas["SessionLinkedWorkSummary"].Value
 		assertRequired(t, schema, "total", "needs_you", "pull_requests")
 		if !schema.Properties["pull_requests"].Value.Type.Is("integer") {
@@ -6734,10 +7305,7 @@ func addApprovalAccessScope(value any) int {
 // addAgentMCPAttachmentSchemas applies only approved additive shapes before historical comparison.
 func addAgentMCPAttachmentSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	doc, err := Document()
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := sharedSpecDocument(t)
 	encoded, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -7002,10 +7570,19 @@ func addWindowManagerTabHookSchemas(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// loop-substrate adds nine loop.execution.* lifecycle events after agent.instance.proposal.picked.
-func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
+// Browser events precede agent.instance.proposal.picked. Loop execution events follow it.
+func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	events := []any{
+	browserEvents := []any{
+		string(hooks.HookBrowserPreNavigate),
+		string(hooks.HookBrowserNavigated),
+		string(hooks.HookBrowserConsoleError),
+		string(hooks.HookBrowserControlTaken),
+		string(hooks.HookBrowserLoginRequested),
+		string(hooks.HookBrowserTabOpened),
+		string(hooks.HookBrowserTabClosed),
+	}
+	loopEvents := []any{
 		string(hooks.HookLoopExecutionEnqueued),
 		string(hooks.HookLoopExecutionPreClaim),
 		string(hooks.HookLoopExecutionClaimed),
@@ -7021,9 +7598,13 @@ func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
 	walk = func(value any) {
 		switch node := value.(type) {
 		case map[string]any:
-			if values, ok := node["enum"].([]any); ok &&
-				slices.Contains(values, any(string(hooks.HookAgentInstanceProposalPicked))) {
-				node["enum"] = append(values, events...)
+			values, _ := node["enum"].([]any)
+			if index := slices.Index(values, any(string(hooks.HookAgentInstanceProposalPicked))); index >= 0 {
+				if index == 0 || values[index-1] != string(hooks.HookTerminalLimitRejected) {
+					t.Fatal("expected terminal.limit_rejected before agent.instance.proposal.picked")
+				}
+				values = slices.Insert(values, index, browserEvents...)
+				node["enum"] = append(values, loopEvents...)
 				changes++
 			}
 			for _, child := range node {
@@ -7037,7 +7618,7 @@ func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
 	}
 	walk(baseline)
 	if changes != 5 {
-		t.Fatalf("approved loop.execution hook events: updated %d historical enums, want 5", changes)
+		t.Fatalf("approved browser and loop hook events: updated %d historical enums, want 5", changes)
 	}
 }
 
@@ -7290,7 +7871,7 @@ func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string
 		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
 		{
 			"SessionPayload",
-			[]string{"agent_name", "attachable", "runtime", "state"},
+			[]string{"id", "agent_name", "attachable", "runtime", "state"},
 			[]string{"computer_move", "computer_move_request"},
 			0,
 		},
@@ -7437,22 +8018,26 @@ func addExtensionInputStateField(value any) int {
 	return count
 }
 
-// MCP reload failures return retry information before prompt acceptance.
-func addMCPReloadErrorFields(value any) int {
+// MCP reload failures include retry information. Tool errors can also include the target input schema.
+func addMCPErrorFields(value any) int {
 	count := 0
 	switch node := value.(type) {
 	case []any:
 		for _, child := range node {
-			count += addMCPReloadErrorFields(child)
+			count += addMCPErrorFields(child)
 		}
 	case map[string]any:
 		for _, child := range node {
-			count += addMCPReloadErrorFields(child)
+			count += addMCPErrorFields(child)
 		}
-		properties, ok := node["properties"].(map[string]any)
-		if ok &&
-			((properties["error"] != nil && properties["current_turn_id"] != nil && properties["unknown_keys"] != nil) ||
-				(properties["tool_id"] != nil && properties["reason_codes"] != nil && properties["partial_result"] != nil)) {
+		properties, _ := node["properties"].(map[string]any)
+		toolError := properties["tool_id"] != nil && properties["reason_codes"] != nil &&
+			properties["partial_result"] != nil
+		if toolError {
+			properties["input_schema"] = map[string]any{}
+		}
+		if toolError ||
+			(properties["error"] != nil && properties["current_turn_id"] != nil && properties["unknown_keys"] != nil) {
 			properties["retryable"] = map[string]any{"type": "boolean"}
 			properties["client_message_id"] = map[string]any{"type": "string"}
 			properties["provider_error"] = map[string]any{"type": "string"}
@@ -7552,7 +8137,8 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 				properties["mode"] != nil {
 				properties["definition_digest"] = map[string]any{"type": "string"}
 			}
-			if properties["lineage"] != nil && properties["runtime"] != nil && properties["queue"] != nil {
+			if properties["id"] != nil && properties["lineage"] != nil && properties["runtime"] != nil &&
+				properties["queue"] != nil {
 				properties["mcp_summary"] = sessionProperties["mcp_summary"]
 			}
 			if properties["auth_acp_method"] != nil && properties["runtime_provider"] != nil &&

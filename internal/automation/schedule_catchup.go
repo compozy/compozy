@@ -3,8 +3,6 @@ package automation
 import (
 	"strings"
 	"time"
-
-	gocron "github.com/go-co-op/gocron/v2"
 )
 
 func scheduleCatchUpPolicy(schedule *ScheduleSpec, fallback SchedulerCatchUpPolicy) SchedulerCatchUpPolicy {
@@ -28,12 +26,11 @@ func nextRunAfterMissed(job Job, missedAt time.Time, now time.Time, location *ti
 
 	switch job.Schedule.Mode {
 	case ScheduleModeCron:
-		cronImpl := gocron.NewDefaultCron(false)
-		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, location, now); err != nil {
+		fires, err := newCronFires(job.Schedule.Expr, resolveJobLocation(job.Schedule.Timezone, location), now)
+		if err != nil {
 			return nil
 		}
-		next := cronImpl.Next(now)
+		next := fires.next(now)
 		if next.IsZero() {
 			return nil
 		}
@@ -128,7 +125,12 @@ func latestMissedRunAt(job Job, missedAt time.Time, now time.Time, location *tim
 		}
 		return missedAt.Add(time.Duration(int64(elapsed/interval)) * interval)
 	case ScheduleModeCron:
-		return latestMissedCronRunAt(job.Schedule.Expr, missedAt, now, location)
+		return latestMissedCronRunAt(
+			job.Schedule.Expr,
+			missedAt,
+			now,
+			resolveJobLocation(job.Schedule.Timezone, location),
+		)
 	default:
 		return missedAt
 	}
@@ -140,8 +142,8 @@ func latestMissedCronRunAt(
 	now time.Time,
 	location *time.Location,
 ) time.Time {
-	cronImpl := gocron.NewDefaultCron(false)
-	if err := cronImpl.IsValid(strings.TrimSpace(expression), location, missedAt); err != nil {
+	fires, err := newCronFires(expression, location, missedAt)
+	if err != nil {
 		return missedAt
 	}
 
@@ -149,14 +151,14 @@ func latestMissedCronRunAt(
 	upper := now
 	for upper.Sub(lower) > time.Second {
 		midpoint := lower.Add(upper.Sub(lower) / 2)
-		next := cronImpl.Next(midpoint)
+		next := fires.next(midpoint)
 		if next.IsZero() || next.After(now) {
 			upper = midpoint
 			continue
 		}
 		lower = midpoint
 	}
-	latest := cronImpl.Next(lower)
+	latest := fires.next(lower)
 	if latest.IsZero() || latest.After(now) {
 		return missedAt
 	}

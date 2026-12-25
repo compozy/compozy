@@ -9,10 +9,7 @@ import (
 func TestRolesRoutesAndSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should register list and detail on HTTP and UDS", func(t *testing.T) {
 		t.Parallel()

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 )
@@ -14,9 +13,10 @@ const extensionPermanentQueryKey = "permanent"
 // has no workspace scope, so the combination is invalid usage (exit 2).
 func validateExtensionPermanentRemoveFlags(permanent bool, workspaceRef string) error {
 	if permanent && strings.TrimSpace(workspaceRef) != "" {
-		return withCommandExitCode(2, errors.New(
-			"cli: --permanent applies to the global built-in; do not combine it with --workspace",
-		))
+		return withCommandExitCode(
+			2,
+			cliErrorf("cli: --permanent applies to the global built-in; do not combine it with --workspace"),
+		)
 	}
 	return nil
 }
@@ -39,7 +39,8 @@ func removeExtensionPermanently(
 func extensionPermanentRemoveHuman(item extensionRemoveItem) string {
 	name := strings.TrimSpace(item.Name)
 	return fmt.Sprintf(
-		"Removed %s permanently. It will not return on restart or update.\nRestore it with: compozy extension restore %s",
+		humanLabel("Removed %s permanently. It will not return on restart or update.\n"+
+			"Restore it with: compozy extension restore %s"),
 		name,
 		name,
 	)

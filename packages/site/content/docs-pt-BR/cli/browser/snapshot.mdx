@@ -1,0 +1,47 @@
+---
+title: "compozy browser snapshot"
+description: "Ler o texto visível e as referências dos elementos. Incluir uma imagem sem salvar um artefato."
+---
+
+## compozy browser snapshot
+
+Ler o texto visível e as referências dos elementos. Incluir uma imagem sem salvar um artefato.
+
+```
+compozy browser snapshot <tab_id> [flags]
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para snapshot
+      --include-image      incluir imagem
+      --max-bytes uint     máximo de bytes
+      --workspace string   ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy browser snapshot <tab_id> -o json
+```

@@ -73,15 +73,19 @@ func startSkillsWatcher(
 }
 
 // workspaceSkillsConfigReader returns skills settings that are reloaded only after their config files change.
+// It refuses a personal profile root that resolves inside the workspace.
 type workspaceSkillsConfigReader interface {
 	SkillsConfig(ws workspacepkg.Workspace, profileName string) (compozyconfig.SkillsConfig, error)
 }
 
+// workspaceSkillWatcherRoots leaves out the folders of a project that does not load, and it reports the
+// project. The watcher reads the configuration on each poll, so it finds a repaired project itself.
 func workspaceSkillWatcherRoots(
 	homePaths compozyconfig.HomePaths,
 	registry workspaceRegistryReader,
 	profiles extensionProfileCatalog,
 	configs workspaceSkillsConfigReader,
+	tracker *heldSourceTracker,
 ) func(context.Context) ([]string, error) {
 	if registry == nil || configs == nil {
 		return nil
@@ -99,19 +103,17 @@ func workspaceSkillWatcherRoots(
 		}
 		roots := make([]string, 0, len(workspaces)*len(profileNames)*4)
 		seen := make(map[string]struct{}, cap(roots))
-		for _, workspace := range workspaces {
+		var held heldSources
+		for idx := range workspaces {
+			workspace := &workspaces[idx]
 			for _, profileName := range profileNames {
-				if err := workspacepkg.ValidatePersonalProfileRoot(
-					workspace.RootDir, homePaths.HomeDir, homePaths.ProfilesDir, profileName,
-				); err != nil {
-					return nil, err
-				}
-				skillsConfig, err := configs.SkillsConfig(workspace, profileName)
+				// SkillsConfig refuses a personal profile root inside the workspace before it reads settings.
+				skillsConfig, err := configs.SkillsConfig(*workspace, profileName)
 				if err != nil {
-					return nil, fmt.Errorf(
-						"daemon: load skill watcher roots for workspace %q profile %q: %w",
-						workspace.ID, profileName, err,
-					)
+					if workspace.ArchivedAt == nil {
+						held = append(held, heldProjectLayer(workspace, profileName, err))
+					}
+					continue
 				}
 				for _, root := range compozyconfig.WorkspaceDiscoveryRoots(
 					workspace.RootDir, workspace.AdditionalDirs, homePaths, profileName,
@@ -129,6 +131,7 @@ func workspaceSkillWatcherRoots(
 				}
 			}
 		}
+		tracker.report(ctx, "skill folders", held.withoutLayersOfHeldProjects())
 
 		return roots, nil
 	}
@@ -153,12 +156,12 @@ func workspaceAgentWatcherRoots(
 		}
 		roots := make([]string, 0, len(workspaces)*len(profileNames)*3)
 		seen := make(map[string]struct{}, cap(roots))
+		validator := workspacepkg.NewProfileRootValidator(homePaths.HomeDir, homePaths.ProfilesDir)
 		for _, workspace := range workspaces {
 			for _, profileName := range profileNames {
-				if err := workspacepkg.ValidatePersonalProfileRoot(
-					workspace.RootDir, homePaths.HomeDir, homePaths.ProfilesDir, profileName,
-				); err != nil {
-					return nil, err
+				if err := validator.Validate(workspace.RootDir, profileName); err != nil {
+					// The skill roots have the same rule, and they report the project.
+					continue
 				}
 				for _, root := range compozyconfig.WorkspaceDiscoveryRoots(
 					workspace.RootDir,
@@ -189,12 +192,12 @@ func activeResourceProfileNames(
 	if profiles == nil {
 		return []string{compozyconfig.DefaultProfileDirName}, nil
 	}
-	listed, err := profiles.List(ctx)
+	identities, err := profileIdentities(ctx, profiles)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: list profiles for resource watcher: %w", err)
 	}
-	profileNames := make([]string, 0, len(listed))
-	for _, profile := range listed {
+	profileNames := make([]string, 0, len(identities))
+	for _, profile := range identities {
 		if profile.State == profilepkg.StateActive {
 			profileNames = append(profileNames, profile.Name)
 		}
@@ -203,6 +206,24 @@ func activeResourceProfileNames(
 		profileNames = append(profileNames, compozyconfig.DefaultProfileDirName)
 	}
 	return profileNames, nil
+}
+
+// profileIdentities avoids the owned-work counts of List, because watchers read profiles on each poll.
+func profileIdentities(ctx context.Context, profiles extensionProfileCatalog) ([]profilepkg.Profile, error) {
+	if reader, ok := profiles.(interface {
+		ListIdentities(context.Context) ([]profilepkg.Profile, error)
+	}); ok {
+		return reader.ListIdentities(ctx)
+	}
+	listed, err := profiles.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	identities := make([]profilepkg.Profile, len(listed))
+	for i := range listed {
+		identities[i] = listed[i].Profile
+	}
+	return identities, nil
 }
 
 func stopSkillsWatcher(ctx context.Context, cancel context.CancelFunc, done <-chan struct{}) error {

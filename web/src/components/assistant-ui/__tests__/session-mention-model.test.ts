@@ -6,6 +6,7 @@ import {
   withSessionMentionRecent,
   writeSessionMentionRecents,
 } from "@/systems/session";
+import { canMentionPath } from "@/systems/session/lib/path-mention-token";
 
 import { createSessionCommandFormatter } from "../session-command-formatter";
 import { agentMentionDirectives, sessionMentionDirectives } from "../session-directive-registry";
@@ -14,7 +15,9 @@ import {
   detectMentionTrigger,
   emphasizeMatch,
   fileMentionItem,
+  isAgentCommandPrefix,
   mentionDirectiveFormatter,
+  parseAgentCommandMessage,
   parseMentionDirectiveId,
   pathMentionToken,
   sessionMentionItem,
@@ -57,6 +60,52 @@ describe("detectMentionTrigger", () => {
   });
 });
 
+describe("agent command syntax", () => {
+  it.each([
+    ['@opencode:"compact"', { agent: "opencode", name: "compact", args: "" }],
+    [
+      '@opencode:"compact keep decisions"',
+      { agent: "opencode", name: "compact", args: "keep decisions" },
+    ],
+    ['  @coder_2:"deploy --force"  ', { agent: "coder_2", name: "deploy", args: "--force" }],
+  ])("Should parse %j as one whole-message command", (text, expected) => {
+    expect(parseAgentCommandMessage(text)).toEqual(expected);
+  });
+
+  it.each([
+    ['@opencode:"compact" trailing', "trailing text"],
+    ['@opencode:"compact', "unterminated quote"],
+    ['@opencode:"compact\nsecond"', "newline"],
+    ["@opencode:compact", "missing quotes"],
+    ['@OpenCode:"compact"', "non-canonical slug"],
+    ['@opencode:""', "empty body"],
+    ['@opencode:"Compact"', "non-canonical command"],
+    ['@opencode:"a b" and more', "trailing text after args"],
+  ])("Should leave %j as prompt text (%s)", text => {
+    expect(parseAgentCommandMessage(text)).toBeNull();
+  });
+
+  it("Should keep the argument suffix inside the quotes verbatim", () => {
+    expect(parseAgentCommandMessage('@opencode:"deploy   keep decisions  "')).toEqual({
+      agent: "opencode",
+      name: "deploy",
+      args: "  keep decisions  ",
+    });
+  });
+
+  it("Should suppress the picker once the command prefix is complete", () => {
+    const text = '@opencode:"compact';
+    expect(isAgentCommandPrefix(text, 0)).toBe(true);
+    expect(detectMentionTrigger(text, text.length)).toBeNull();
+  });
+
+  it("Should keep the picker for an ordinary agent mention prefix", () => {
+    const text = "@open";
+    expect(isAgentCommandPrefix(text, 0)).toBe(false);
+    expect(detectMentionTrigger(text, text.length)).toEqual({ offset: 0, query: "open" });
+  });
+});
+
 describe("mention tokens", () => {
   it("Should serialize file, folder, quoted and session picks to the daemon token", () => {
     expect(
@@ -96,6 +145,16 @@ describe("mention tokens", () => {
     expect(pathMentionToken("@notes.md")).toBe('@"@notes.md"');
     expect(pathMentionToken("session:notes.md")).toBe('@"session:notes.md"');
     expect(pathMentionToken("docs/session:notes.md")).toBe("@docs/session:notes.md");
+  });
+
+  it("Should refuse a path that no token of the daemon's grammar can name", () => {
+    for (const path of ['my "a".ts', '"a".ts', 'src/"a"', "a\nb.ts", "a\rb.ts"]) {
+      expect(canMentionPath(path)).toBe(false);
+    }
+    // Without quotes around it, a quote inside a path is an ordinary character.
+    for (const path of ['src/a"b.ts', "docs/My Notes.md", "src/a.ts"]) {
+      expect(canMentionPath(path)).toBe(true);
+    }
   });
 
   it("Should label chips by name, folder with a slash, untitled session by id", () => {
@@ -217,6 +276,16 @@ describe("buildMentionMenuModel", () => {
       { text: ".go", match: false },
     ]);
     expect(emphasizeMatch("main.go", "zz")).toEqual([{ text: "main.go", match: false }]);
+  });
+
+  it.each([
+    ["Gestão de notas", "gestao", "Gestão"],
+    ["Plano de gesta\u0303o", "GESTÃO", "gesta\u0303o"],
+    ["İstanbul 2026", "bul 20", "bul 20"],
+  ])("Should emphasize the original characters of %j for %j", (text, query, emphasized) => {
+    const segments = emphasizeMatch(text, query);
+    expect(segments.map(segment => segment.text).join("")).toBe(text);
+    expect(segments.filter(segment => segment.match)).toEqual([{ text: emphasized, match: true }]);
   });
 });
 

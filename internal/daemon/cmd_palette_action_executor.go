@@ -66,6 +66,9 @@ func (e *cmdPaletteActionExecutor) ApprovalRequired(
 	if request.Descriptor.Action.Kind != cmdpalette.ActionKindTool {
 		return request.Descriptor.Destructive, nil
 	}
+	if err := deniedCmdPaletteTool(request.Descriptor.Action); err != nil {
+		return false, err
+	}
 	view, err := e.tools.Get(ctx, cmdPaletteToolScope(request), toolspkg.ToolID(request.Descriptor.Action.Tool))
 	if err != nil {
 		return false, fmt.Errorf("cmd palette: inspect tool policy: %w", err)
@@ -76,9 +79,12 @@ func (e *cmdPaletteActionExecutor) ApprovalRequired(
 var errCmdPaletteToolDenied = errors.New("cmd palette: tool is not available as a palette action")
 
 func deniedCmdPaletteTool(action cmdpalette.Action) error {
-	// Palette tool actions run with operator scope even when called by an agent.
-	if action.Kind == cmdpalette.ActionKindTool &&
-		toolspkg.ToolID(action.Tool) == toolspkg.ToolIDAgentInstanceSkillAutoApprove {
+	// Operator-scoped actions must name their target before approval. A caller cannot select it through arguments.
+	if action.Kind != cmdpalette.ActionKindTool {
+		return nil
+	}
+	id := toolspkg.ToolID(action.Tool)
+	if id == toolspkg.ToolIDAgentInstanceSkillAutoApprove || id == toolspkg.ToolIDToolCall {
 		return fmt.Errorf("%w: %s", errCmdPaletteToolDenied, action.Tool)
 	}
 	return nil
@@ -88,9 +94,6 @@ func (e *cmdPaletteActionExecutor) ExecuteAction(
 	ctx context.Context,
 	request cmdpalette.ExecutionRequest,
 ) (cmdpalette.ExecutionResult, error) {
-	if err := deniedCmdPaletteTool(request.Descriptor.Action); err != nil {
-		return cmdpalette.ExecutionResult{}, err
-	}
 	requiresApproval, err := e.ApprovalRequired(ctx, request)
 	if err != nil {
 		return cmdpalette.ExecutionResult{}, err

@@ -32,3 +32,7 @@ export function panelGraphLinks(
   }
   return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
+
+export function panelGraphNodeTitle(nodes: readonly PanelNode[], id: string): string {
+  return nodes.find(node => node.id === id)?.title ?? id;
+}

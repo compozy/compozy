@@ -49,31 +49,37 @@ func (p *fakePTY) latest() *fakeProc {
 }
 
 type fakeProc struct {
-	reader         *io.PipeReader
-	output         *io.PipeWriter
-	done           chan struct{}
-	completeOnce   sync.Once
-	closeOnce      sync.Once
-	mu             sync.Mutex
-	input          bytes.Buffer
-	resizes        []fakeResize
-	exit           terminalpty.Exit
-	completeErr    error
-	spec           ProcSpec
-	pid            int
-	reads          atomic.Int32
-	redactedWrites atomic.Int32
-	echoWrites     atomic.Bool
-	echoEnabled    bool
-	lineEditing    bool
-	visibilitySeen chan struct{}
-	visibilityWait <-chan struct{}
-	writeStarted   chan struct{}
-	writeRelease   <-chan struct{}
-	writeErr       error
-	partialBytes   int
-	partialErr     error
-	killErr        error
+	beforeHangup    func()
+	afterHangup     func(context.Context)
+	inputQueued     atomic.Bool
+	processActivity terminalpty.ProcessActivity
+	reader          *io.PipeReader
+	output          *io.PipeWriter
+	done            chan struct{}
+	completeOnce    sync.Once
+	closeOnce       sync.Once
+	mu              sync.Mutex
+	input           bytes.Buffer
+	resizes         []fakeResize
+	exit            terminalpty.Exit
+	completeErr     error
+	spec            ProcSpec
+	pid             int
+	reads           atomic.Int32
+	redactedWrites  atomic.Int32
+	echoWrites      atomic.Bool
+	echoEnabled     bool
+	lineEditing     bool
+	foregroundGroup int
+	stateErr        error
+	visibilitySeen  chan struct{}
+	visibilityWait  <-chan struct{}
+	writeStarted    chan struct{}
+	writeRelease    <-chan struct{}
+	writeErr        error
+	partialBytes    int
+	partialErr      error
+	killErr         error
 }
 
 type fakeResize struct {
@@ -84,6 +90,37 @@ type fakeResize struct {
 func newFakeProc(pid int) *fakeProc {
 	reader, output := io.Pipe()
 	return &fakeProc{reader: reader, output: output, done: make(chan struct{}), pid: pid, echoEnabled: true}
+}
+
+func (p *fakeProc) ProcessActivity(context.Context) terminalpty.ProcessActivity {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.processActivity
+}
+
+func (p *fakeProc) HangupIfIdle(ctx context.Context, admit terminalpty.HangupAdmission) (bool, error) {
+	if p.beforeHangup != nil {
+		p.beforeHangup()
+	}
+	activity := p.ProcessActivity(ctx)
+	if !activity.Verified || activity.Subprocess || activity.Foreground || ctx.Err() != nil {
+		return false, nil
+	}
+	sent, err := admit(func() error {
+		if p.afterHangup != nil {
+			return nil
+		}
+		return p.Kill(terminalpty.SignalHUP)
+	})
+	if sent && p.afterHangup != nil {
+		p.afterHangup(ctx)
+		return false, nil
+	}
+	return sent, err
+}
+
+func (p *fakeProc) PromptInputDrained(context.Context) bool {
+	return !p.inputQueued.Load()
 }
 
 func (p *fakeProc) Reader() io.Reader { return countingReader{Reader: p.reader, count: &p.reads} }
@@ -162,6 +199,28 @@ func (p *fakeProc) WriteRedacted(input []byte) (terminalpty.RedactedWriteResult,
 	return terminalpty.RedactedWriteResult{BytesDelivered: written}, err
 }
 
+func (p *fakeProc) TerminalState() (terminalpty.TerminalState, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return terminalpty.TerminalState{
+		Foreground: p.foregroundGroup > 0, ForegroundGroup: p.foregroundGroup,
+		LineModeKnown: true, Canonical: !p.lineEditing, Echo: p.echoEnabled,
+	}, p.stateErr
+}
+
+func (p *fakeProc) setForeground(group int) {
+	p.mu.Lock()
+	p.foregroundGroup = group
+	p.processActivity.Foreground = group > 0
+	p.mu.Unlock()
+}
+
+func (p *fakeProc) failTerminalState(err error) {
+	p.mu.Lock()
+	p.stateErr = err
+	p.mu.Unlock()
+}
+
 func (p *fakeProc) enableWriteEcho() { p.echoWrites.Store(true) }
 
 func (p *fakeProc) blockWrites(started chan struct{}, release <-chan struct{}, err error) {
@@ -187,6 +246,13 @@ func (p *fakeProc) failKill(err error) {
 func (p *fakeProc) hideInputEcho() {
 	p.mu.Lock()
 	p.echoEnabled = false
+	p.mu.Unlock()
+}
+
+// startLineEditing puts the terminal in the mode of a shell prompt: no echo and no line mode.
+func (p *fakeProc) startLineEditing() {
+	p.mu.Lock()
+	p.echoEnabled, p.lineEditing = false, true
 	p.mu.Unlock()
 }
 
@@ -811,6 +877,81 @@ func withShortInputRequestTTL() Option {
 	return func(service *Service) error {
 		service.inputRequestTTL = 100 * time.Millisecond
 		return nil
+	}
+}
+
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newTestClock() *testClock {
+	return &testClock{now: time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)}
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) advance(step time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(step)
+	c.mu.Unlock()
+}
+
+func testAgentActor() Actor {
+	return Actor{
+		Kind: ActorKindAgent, ID: "agent", ProfileID: "profile-a",
+		SessionID: "session-child", RunID: "run-a", Generation: 1,
+	}
+}
+
+// openAgentShell opens the shell of a subagent whose run is still open.
+func openAgentShell(t *testing.T, manager *Service, starter *fakePTY) (*session, *fakeProc) {
+	t.Helper()
+	handle, err := manager.Open(t.Context(), OpenRequest{
+		WS: "workspace-a", Shell: "sh", Actor: testAgentActor(),
+		Capabilities: Capabilities{Interactive: true}, Cols: 80, Rows: 24,
+	})
+	if err != nil {
+		t.Fatalf("Open(agent) error = %v", err)
+	}
+	return handle.(*session), starter.latest()
+}
+
+func withTestSessionHome(home string, err error) Option {
+	return WithSessionHomeResolver(func(context.Context, string, string, string) (string, error) {
+		return home, err
+	})
+}
+
+// emitPrompt prints text and waits until the emulator shows it on the cursor line.
+func emitPrompt(t *testing.T, target *session, proc *fakeProc, text, line string) {
+	t.Helper()
+	target.mu.RLock()
+	before := target.outputs
+	target.mu.RUnlock()
+	if err := proc.emit([]byte(text)); err != nil {
+		t.Fatalf("emit(%q) error = %v", text, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snapshot, err := target.vt.CursorLine(t.Context())
+		if err != nil {
+			t.Fatalf("CursorLine() error = %v", err)
+		}
+		target.mu.RLock()
+		printed := target.outputs > before
+		target.mu.RUnlock()
+		if printed && !snapshot.Busy && snapshot.Content == line {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cursor line = %q, want %q", snapshot.Content, line)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

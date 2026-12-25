@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { apiClient, apiRequestFailed, defaultApiErrorMessage } from "@/lib/api-client";
 
@@ -46,7 +48,7 @@ function rosterStateFilter(value?: string | null): LoopRosterFilter["state"] {
   if (state === undefined) return undefined;
   if (!isLoopRosterStateFilter(state)) {
     throw new LoopReadError(
-      `Unsupported roster state filter: ${state}`,
+      m.loops_unsupported_roster_state_filter_state({ state }, { locale: getLocale() }),
       400,
       "invalid_node_state",
       {
@@ -61,16 +63,24 @@ function timelineViewFilter(value?: string | null): LoopTimelineFilter["view"] {
   const view = normalizeOptionalText(value);
   if (view === undefined) return undefined;
   if (!isLoopTimelineView(view)) {
-    throw new LoopReadError(`Unsupported timeline view filter: ${view}`, 400, "invalid_request", {
-      allowed: LOOP_TIMELINE_VIEWS.join(","),
-    });
+    throw new LoopReadError(
+      m.loops_unsupported_timeline_view_filter_view({ view }, { locale: getLocale() }),
+      400,
+      "invalid_request",
+      {
+        allowed: LOOP_TIMELINE_VIEWS.join(","),
+      }
+    );
   }
   return view;
 }
 
-const BRIEFING_FAILED = "Failed to read this run's status";
-const ROSTER_FAILED = "Failed to read this run's steps";
-const TIMELINE_FAILED = "Failed to read this run's story";
+const briefingFailedForLocale = (locale = getLocale()) =>
+  m.loops_failed_to_read_this_runs_status({}, { locale });
+const rosterFailedForLocale = (locale = getLocale()) =>
+  m.loops_failed_to_read_this_runs_steps({}, { locale });
+const timelineFailedForLocale = (locale = getLocale()) =>
+  m.loops_failed_to_read_this_runs_story({}, { locale });
 
 /**
  * Every read rejection the daemon can structure, kept structured.
@@ -84,7 +94,7 @@ const TIMELINE_FAILED = "Failed to read this run's story";
 function readError(fallback: string, response: Response, error: unknown): LoopsApiError {
   const message =
     response.status === 404
-      ? "Loop run not found"
+      ? m.loops_loop_run_not_found({}, { locale: getLocale() })
       : defaultApiErrorMessage(fallback, response, error);
   const { code, details } = reasonEnvelope(error);
   if (code !== "") {
@@ -100,7 +110,13 @@ function readError(fallback: string, response: Response, error: unknown): LoopsA
  */
 function readData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
-    throw new LoopsApiError(`${fallback}: empty response (${response.status})`, response.status);
+    throw new LoopsApiError(
+      m.loops_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
+      response.status
+    );
   }
   return data;
 }
@@ -120,10 +136,10 @@ export async function getLoopRunBriefing(
   );
 
   if (apiRequestFailed(response, error)) {
-    throw readError(BRIEFING_FAILED, response, error);
+    throw readError(briefingFailedForLocale(), response, error);
   }
 
-  return readData(data, response, BRIEFING_FAILED);
+  return readData(data, response, briefingFailedForLocale());
 }
 
 export async function getLoopRunRoster(
@@ -151,10 +167,10 @@ export async function getLoopRunRoster(
   );
 
   if (apiRequestFailed(response, error)) {
-    throw readError(ROSTER_FAILED, response, error);
+    throw readError(rosterFailedForLocale(), response, error);
   }
 
-  return readData(data, response, ROSTER_FAILED);
+  return readData(data, response, rosterFailedForLocale());
 }
 
 export async function getLoopRunTimeline(
@@ -184,8 +200,8 @@ export async function getLoopRunTimeline(
   );
 
   if (apiRequestFailed(response, error)) {
-    throw readError(TIMELINE_FAILED, response, error);
+    throw readError(timelineFailedForLocale(), response, error);
   }
 
-  return readData(data, response, TIMELINE_FAILED);
+  return readData(data, response, timelineFailedForLocale());
 }

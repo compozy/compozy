@@ -48,11 +48,17 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 		Enabled:           true,
 		ComponentRenderer: hostedComponentRenderer{state: state},
 		ActiveTurnID:      state.hostedComponentTurnID,
-		BindNonceTTL:      state.cfg.Tools.HostedMCP.BindNonceTTL(),
-		ExpectedBinary:    executable,
-		HomePaths:         d.homePaths,
-		Logger:            state.logger,
-		Now:               d.now,
+		AwaitResume: func(ctx context.Context, sessionID, originRun string) (string, int64, bool) {
+			if manager, ok := state.sessions.(*session.Manager); ok {
+				return manager.AwaitAsyncResume(ctx, sessionID, originRun)
+			}
+			return "", 0, false
+		},
+		BindNonceTTL:   state.cfg.Tools.HostedMCP.BindNonceTTL(),
+		ExpectedBinary: executable,
+		HomePaths:      d.homePaths,
+		Logger:         state.logger,
+		Now:            d.now,
 		Registry: func() toolspkg.Registry {
 			if state == nil {
 				return nil
@@ -79,6 +85,11 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 			}
 			return state.toolProjectionEpoch.Changes()
 		},
+		ProjectionFailed: func(ctx context.Context, sessionID string) {
+			if manager, ok := state.sessions.(*session.Manager); ok {
+				manager.ReportHostedToolsUnavailable(ctx, sessionID)
+			}
+		},
 	})
 }
 
@@ -95,6 +106,7 @@ func (l hostedMCPLauncherAdapter) Launch(
 		SessionID:   req.SessionID,
 		ProfileID:   req.ProfileID,
 		WorkspaceID: req.WorkspaceID,
+		WorktreeID:  req.WorktreeID,
 		AgentName:   req.AgentName,
 	})
 }
@@ -165,6 +177,10 @@ func (l hostedMCPLauncherAdapter) WaitForBindToolDigest(ctx context.Context, ses
 		return "", &session.HostedMCPReadinessError{Cause: err}
 	}
 	return digest, err
+}
+
+func (l hostedMCPLauncherAdapter) BindStarted(sessionID string) bool {
+	return l.service.BindStarted(sessionID)
 }
 
 func (l hostedMCPLauncherAdapter) InitialToolDigest(sessionID string) (string, bool) {

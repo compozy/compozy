@@ -1,7 +1,10 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 /** The marks and values the session list's Filter facets draw in their menus and chips. */
 import { KindIcon, providerKindIconRegistry, type FilterOption } from "@compozy/ui";
 
-import { AgentMark, useAgentIdentityView } from "@/systems/agent/identity-view";
+import { AgentMark } from "@/systems/agent/components/agent-mark";
+import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { RuntimeModelFilter, runtimeModelFilterOptions } from "@/systems/runtime";
 
 import { useSessionListModelCatalog } from "../../hooks/use-session-list-filter-sources";
@@ -33,25 +36,35 @@ export function SessionListFilterChipValues({
   values: readonly string[];
   options: readonly FilterOption<string>[];
 }) {
+  const locale = useLocale();
+
   const picked = values.map(
     value => options.find(option => option.value === value) ?? { value, label: value }
   );
   const shown = picked.slice(0, 2);
   const rest = picked.length - shown.length;
+  // An option without a mark reserves no place for one, so its label starts the chip.
+  const marked = shown.flatMap(option =>
+    "icon" in option && option.icon ? [{ value: option.value, icon: option.icon }] : []
+  );
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="flex shrink-0 items-center gap-0.5">
-        {shown.map(option => (
-          <span
-            className="grid size-3 shrink-0 place-items-center overflow-hidden *:size-3!"
-            key={option.value}
-          >
-            {"icon" in option ? option.icon : null}
-          </span>
-        ))}
-      </span>
+      {marked.length > 0 ? (
+        <span className="flex shrink-0 items-center gap-0.5">
+          {marked.map(({ value, icon }) => (
+            <span
+              className="grid size-3 shrink-0 place-items-center overflow-hidden *:size-3!"
+              key={value}
+            >
+              {icon}
+            </span>
+          ))}
+        </span>
+      ) : null}
       <span className="max-w-36 truncate">
-        {shown.length === 0 ? "Select" : shown.map(option => option.label).join(", ")}
+        {shown.length === 0
+          ? m.session_sidebar_select({}, { locale })
+          : shown.map(option => option.label).join(", ")}
       </span>
       {rest > 0 ? <span className="shrink-0 text-subtle tabular-nums">+{rest}</span> : null}
     </span>
@@ -60,8 +73,10 @@ export function SessionListFilterChipValues({
 
 /** The Model chip names its models from the catalog the picker lists. */
 export function SessionListModelChipValues({ values }: { values: readonly string[] }) {
+  const locale = useLocale();
+
   const { providers, models } = useSessionListModelCatalog();
-  const options = runtimeModelFilterOptions(providers, models, values).map(option => ({
+  const options = runtimeModelFilterOptions(providers, models, values, locale).map(option => ({
     value: option.value,
     label: option.label,
     icon: <SessionListProviderMark provider={option.provider} />,

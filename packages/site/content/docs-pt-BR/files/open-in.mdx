@@ -1,0 +1,65 @@
+---
+title: "Abrir em outro app"
+description: "Envie um arquivo ou uma pasta do CompozyOS para um editor instalado, um terminal, o aplicativo padrão ou o Finder."
+---
+
+No app desktop, o cabeçalho do visualizador de arquivos tem um botão **Abrir em**. Ele abre o arquivo em um editor instalado na linha que você está lendo, em um terminal ou no aplicativo padrão, ou o mostra no Finder. A aba do navegador não tem o botão Abrir em, pois uma página não pode iniciar programas no computador. Um projeto em um [computador remoto](/docs/computers) também não tem o botão, pois os arquivos não estão neste computador.
+
+## Escolha um aplicativo
+
+O botão tem duas partes. A parte principal, como **Abrir em Cursor**, abre o arquivo com a opção atual. A seta **Escolher aplicativo** abre o menu.
+
+| Item                                                                                               | Função                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Abrir em Editor configurado** ou **Abrir em** seguido do primeiro editor detectado               | Abre o arquivo com [`[desktop] editor_command`](/docs/configuration/config-toml#desktop), se definido, ou no primeiro editor instalado. Se nenhum estiver disponível, a opção **Escolha um editor em Configurações** abre as Configurações. |
+| **Abrir em ▸** um editor                                                                           | Lista os demais editores instalados.                                                                                                                                                                                                        |
+| **Abrir em ▸ Aplicativo padrão**                                                                   | Abre o arquivo com o app que o sistema usa para esse tipo. Pastas não têm este item.                                                                                                                                                        |
+| **Abrir em ▸** um terminal                                                                         | Abre um terminal instalado na pasta ou na pasta que contém o arquivo.                                                                                                                                                                       |
+| **Abrir em ▸ Atualizar lista**                                                                     | Detecta de novo os apps instalados.                                                                                                                                                                                                         |
+| **Abrir em ▸ Configurações do editor…**                                                            | Abre Configurações › Geral.                                                                                                                                                                                                                 |
+| **Mostrar no Finder** (macOS), **Mostrar na pasta** (Linux) ou **Mostrar no Explorador** (Windows) | Mostra o arquivo na pasta sem abri-lo.                                                                                                                                                                                                      |
+
+O mesmo menu também contém as ações que não saem do CompozyOS, como **Adicionar ao chat**, as ações de cópia e **Baixar**. Consulte [Navegue pela árvore](/docs/files/files-app#browse-the-tree).
+
+## Editores e terminais compatíveis
+
+- **Editores:** Cursor, VS Code, VS Code Insiders, VSCodium, Windsurf, Antigravity IDE, Kiro, Trae, Zed, Sublime Text, IntelliJ IDEA, WebStorm, GoLand, PyCharm, CLion, Rider, PhpStorm, RubyMine, RustRover, Android Studio, Fleet, Xcode, Nova, TextMate e Emacs. O CompozyOS encontra Kiro, Nova, TextMate e Emacs somente no macOS.
+- **Terminais no macOS:** Terminal, iTerm, Ghostty, Warp, WezTerm, kitty e Alacritty.
+- **Terminais no Linux:** Ghostty, WezTerm, kitty, Alacritty, GNOME Terminal, Ptyxis, Konsole, Xfce Terminal e foot.
+- **Terminal no Windows:** Windows Terminal.
+
+Para usar outro editor, defina [`[desktop] editor_command`](/docs/configuration/config-toml#desktop).
+
+O app considera um editor instalado quando encontra o comando no `PATH` do shell de login ou, no macOS, quando o aplicativo está em `/Applications`, `/System/Applications` ou `~/Applications`. No macOS, o CompozyOS procura terminais somente nessas pastas. Ele ignora um app em qualquer outra pasta, como a de um projeto.
+
+A parte principal do botão mostra o ícone da marca do editor, quando disponível, ou um ícone genérico de editor. Editores cuja linha de comando aceita um número de linha abrem o arquivo na linha atual. Fleet, Nova e Emacs abrem o arquivo sem indicar a linha. No macOS, Zed, Sublime Text, Xcode e TextMate só abrem na linha quando o comando deles está no `PATH`.
+
+Quando você abre um arquivo em um editor, esse editor passa a ser a opção principal em todos os arquivos e janelas. Um terminal, o aplicativo padrão e o Finder nunca se tornam a opção principal. Até você usar um editor, a opção principal é o editor configurado, se houver, depois o primeiro editor detectado e, por fim, o Finder.
+
+## Clique com Cmd em um caminho na conversa
+
+Um clique simples em um caminho de arquivo na mensagem do assistente abre o arquivo no app Arquivos do projeto. No app desktop, pressione <kbd>Cmd</kbd> no macOS ou <kbd>Ctrl</kbd> no Windows e Linux enquanto clica. O caminho abre diretamente no último editor usado. Até você escolher um editor, o app usa o comando de editor configurado ou, se estiver vazio, o editor de texto do sistema. A dica do caminho mostra “Abrir em Arquivos” e identifica o destino, por exemplo, “⌘ + clique abre no Cursor”.
+
+Em uma aba do navegador, clicar com uma tecla modificadora abre o app Arquivos como um clique simples.
+
+## Verificações de segurança
+
+O app desktop toma todas as decisões de abertura. A página fornece apenas o caminho e a linha.
+
+- Para um arquivo fora do projeto ou da worktree da sessão, o app pergunta **Abrir um arquivo fora deste projeto?** Ele mostra o caminho completo e a mensagem “Ele fica fora do projeto da sessão.”
+- Para um [arquivo de credenciais](/docs/files#sensitive-file-names) dentro do projeto, como `.env` ou uma chave privada, o app pergunta **Abrir um arquivo que pode conter credenciais?** A mensagem informa “Ele pode conter credenciais, como chaves ou tokens.” Os arquivos `.env.example`, `.env.sample` e `.env.template` abrem sem confirmação.
+- **Aplicativo padrão** nunca abre um programa, script, instalador ou atalho, pois o app poderia executar o arquivo. A mensagem é “O aplicativo padrão pode executar este arquivo. Abra o arquivo em um editor.” Para um tipo de arquivo que o CompozyOS não conhece, o app pergunta **Abrir este arquivo com o aplicativo padrão?** O sistema escolhe o aplicativo, que pode estar fora das pastas de aplicativos em que o CompozyOS procura.
+- **Cancelar** não abre nada.
+- O app inicia os programas diretamente com argumentos fixos, sem passar por um shell. Assim, o nome de um arquivo não pode injetar um comando.
+- Se o arquivo não existir, você verá “Arquivo não encontrado” seguido de `<path>`. Se o editor configurado não iniciar, a notificação mostrará “Não foi possível abrir o editor. Confira o comando do editor em Configurações.” e um link para Configurações. Se um editor tiver sido desinstalado desde a última detecção, o app mostrará uma mensagem como “Cursor não está mais disponível” e atualizará a lista.
+
+## Onde encontrar Abrir em
+
+- No cabeçalho do visualizador, para o arquivo aberto.
+- No menu **Mais ações** do visualizador e ao clicar com o botão direito no caminho no cabeçalho.
+- No estado **Fora deste projeto**, para abrir um caminho que o visualizador não lê.
+- Na árvore de arquivos, clique com o botão direito em uma linha ou pressione <kbd>Shift</kbd>+<kbd>F10</kbd> nela para abrir o mesmo menu. Pastas abrem sem número de linha.
+- Em **Opções de exibição**, acima da árvore, para a raiz do projeto ou da worktree.
+- No cabeçalho de um arquivo alterado, no painel **Alterações** da sessão, **Mais ações** abre o mesmo menu com **Abrir em Arquivos** como primeira opção. Os editores abrem o arquivo na primeira linha alterada. Arquivos excluídos não têm esse menu.
+
+Em uma aba do navegador e em projetos de um computador remoto, os menus de Arquivos mantêm as ações que não dependem de outro app: copiar, **Baixar**, **Adicionar ao chat** e as ações de pasta. Em uma aba do navegador, os cabeçalhos de Alterações não têm o menu **Mais ações**.

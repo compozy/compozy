@@ -34,6 +34,11 @@ export interface VoiceEngine {
   accept: () => void;
   close: () => void;
   /**
+   * Loads a downloaded model ahead of the first part. When it cannot load, `onFailed` stops the
+   * dictation that needs it and the dialog shows why; it returns false if none needs it anymore.
+   */
+  preload: (onFailed: () => boolean) => void;
+  /**
    * Whether the composer accepts prompts now. A model that finishes loading while it does not
    * leaves dictation idle instead of opening the microphone.
    */
@@ -125,6 +130,14 @@ export function useVoiceEngine(
     );
   }, [loadEngine, queryClient, state]);
 
+  const preload = useCallback((onFailed: () => boolean) => {
+    prepareLocalEngine().catch((cause: unknown) => {
+      if (!onFailed()) return;
+      setError(cause instanceof Error ? cause.message : String(cause));
+      setStep("failed");
+    });
+  }, []);
+
   const transcribe = useMemo(
     () =>
       kind === "local"
@@ -149,6 +162,7 @@ export function useVoiceEngine(
       waitingRef.current = false;
       setStep("closed");
     }, []),
+    preload,
     allowStart: useCallback((allowed: boolean) => {
       startAllowedRef.current = allowed;
     }, []),

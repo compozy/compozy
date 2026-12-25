@@ -6,6 +6,7 @@
 // writers review marks what is new.
 // Owning layer: the pure views in `components/session-move-*`; data wiring is out of scope.
 // Canonical suite: this file. Read models live in lib/__tests__/session-move.test.ts.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -32,6 +33,7 @@ import {
 import type { SessionMoveNote, SessionMoveRequestStatus } from "../../lib/session-move-view";
 import { SessionMoveWritersReview } from "../session-move-dialog-parts";
 import { SessionMoveDivider } from "../session-move-divider";
+import { SessionMoveReleaseBlock } from "../session-move-release-block";
 import { SessionMoveRequestCardView } from "../session-move-request-card-view";
 import { SessionMoveTargetList } from "../session-move-target-list";
 import {
@@ -77,6 +79,23 @@ describe("UT-062: move dialog view", () => {
     const { onSubmit } = renderDialog();
     fireEvent.click(screen.getByTestId("session-move-submit"));
     expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("Should show why every destination refused the move before the picker opens", () => {
+    const onRetryPreflight = vi.fn();
+    const refusal = "The computers don’t share enough Git history.";
+    const { onSubmit } = renderDialog({
+      selectedId: null,
+      targets: [{ ...MOVE_TARGET_DEVBOX, refusal }, MOVE_TARGET_OFFLINE],
+      onRetryPreflight,
+    });
+    const reasons = within(screen.getByTestId("session-move-destination")).getByRole("alert");
+    expect(reasons).toHaveTextContent(MOVE_TARGET_DEVBOX.name);
+    expect(reasons).toHaveTextContent(refusal);
+    expect(reasons).toHaveTextContent("workstation is offline");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryPreflight).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("Should not submit while an offline row is selected", () => {
@@ -152,7 +171,7 @@ describe("UT-066: ignored-files warning in the dialog", () => {
 describe("UT-063: SessionMoveDivider", () => {
   it("Should read as one sentence naming both computers", () => {
     withUI(<SessionMoveDivider from={MOVE_MACBOOK} to={MOVE_DEVBOX_COMPUTER} />);
-    const divider = screen.getByRole("separator", { name: "Session moved from MacBook to devbox" });
+    const divider = screen.getByRole("group", { name: "Session moved from MacBook to devbox" });
     expect(divider).toHaveTextContent(/^Session moved·MacBookdevbox$/);
   });
 
@@ -166,7 +185,8 @@ describe("UT-063: SessionMoveDivider", () => {
         to={MOVE_DEVBOX_COMPUTER}
       />
     );
-    fireEvent.click(screen.getByTestId("session-move-divider-from"));
+    const divider = screen.getByRole("group", { name: "Session moved from MacBook to devbox" });
+    fireEvent.click(within(divider).getByRole("button", { name: "MacBook" }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("from");
     expect(screen.queryByTestId("session-move-divider-to")).toBeNull();
   });
@@ -320,6 +340,26 @@ describe("UT-068: the card's computer list", () => {
       target: { value: MOVE_TARGET_STUDIO.name },
     });
     await waitFor(() => expect(within(group).getAllByRole("radio")).toHaveLength(1));
+  });
+});
+
+describe("Release and move block", () => {
+  it.each([
+    [1, "Mais 1 item ignorado será excluído junto com ela."],
+    [3, "Mais 3 itens ignorados serão excluídos junto com ela."],
+  ])("Should count %d ignored items in one Portuguese sentence", (ignoredCount, sentence) => {
+    withUI(
+      <LocaleProvider locale="pt-BR">
+        <SessionMoveReleaseBlock
+          branch="feat/login"
+          files={[]}
+          ignoredCount={ignoredCount}
+          targetName="devbox"
+        />
+      </LocaleProvider>
+    );
+
+    expect(screen.getByText(sentence)).toBeInTheDocument();
   });
 });
 

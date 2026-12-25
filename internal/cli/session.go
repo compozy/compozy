@@ -1,8 +1,7 @@
 package cli
 
 import (
-	"errors"
-
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/session"
@@ -87,7 +86,7 @@ func newSessionStopCommand(deps commandDeps) *cobra.Command {
 
 func newSessionRemoveCommand(deps commandDeps) *cobra.Command {
 	flags := processPolicyFlags{}
-	var withChildren bool
+	var withChildren, yes bool
 	cmd := &cobra.Command{
 		Use:   "remove <id>",
 		Short: "Remove a session and its persisted history",
@@ -106,6 +105,9 @@ func newSessionRemoveCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := confirmDestructive(cmd, deps, sessionRemoveQuestion(&info, withChildren), yes); err != nil {
+				return err
+			}
 			if err := client.DeleteSession(cmd.Context(), args[0], withChildren, flags.policy()); err != nil {
 				return err
 			}
@@ -119,7 +121,16 @@ func newSessionRemoveCommand(deps commandDeps) *cobra.Command {
 		false,
 		"Also remove the session's child sessions, recursively, deepest first; a failure leaves the rest in place",
 	)
+	bindConfirmFlag(cmd, &yes)
 	return cmd
+}
+
+func sessionRemoveQuestion(info *SessionRecord, withChildren bool) string {
+	label := "Delete session %s (%s) and its history for good?"
+	if withChildren {
+		label = "Delete session %s (%s), its child sessions and their history for good?"
+	}
+	return fmt.Sprintf(humanLabel(label), info.ID, stringOrDash(info.Name))
 }
 
 func newSessionStatusCommand(deps commandDeps) *cobra.Command {
@@ -167,10 +178,10 @@ func newSessionResumeCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if latest && len(args) > 0 {
-				return errors.New("cli: --latest cannot be combined with a session id")
+				return cliErrorf("cli: --latest cannot be combined with a session id")
 			}
 			if !latest && len(args) == 0 {
-				return errors.New("session_resume_ambiguous: pass a session id or --latest")
+				return cliErrorf("session_resume_ambiguous: pass a session id or --latest")
 			}
 			sessionID := ""
 			if latest {
@@ -215,10 +226,10 @@ func newSessionResumeCommand(deps commandDeps) *cobra.Command {
 
 func sessionResumeArgs(_ *cobra.Command, args []string) error {
 	if len(args) > 1 {
-		return errors.New("cli: expected at most one session id")
+		return cliErrorf("cli: expected at most one session id")
 	}
 	if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
-		return errors.New("cli: session id is required")
+		return cliErrorf("cli: session id is required")
 	}
 	return nil
 }
@@ -294,16 +305,16 @@ func newSessionApproveCommand(deps commandDeps) *cobra.Command {
 			request.TurnID = strings.TrimSpace(request.TurnID)
 			request.Decision = strings.TrimSpace(request.Decision)
 			if request.RequestID == "" && request.TurnID == "" {
-				return errors.New("cli: --request-id or --turn-id is required")
+				return cliErrorf("cli: --request-id or --turn-id is required")
 			}
 			if request.Decision == "" {
-				return errors.New("cli: --decision is required")
+				return cliErrorf("cli: --decision is required")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
 				return err
 			}
-			result, err := client.ApproveSession(cmd.Context(), args[0], request)
+			result, err := client.ApproveSession(withClientAgentShell(cmd.Context(), deps), args[0], request)
 			if err != nil {
 				return err
 			}

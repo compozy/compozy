@@ -114,7 +114,7 @@ describe("DeleteButton", () => {
         "data-phase",
         "confirmed"
       );
-      act(() => vi.advanceTimersByTime(500));
+      void act(() => vi.advanceTimersByTime(500));
       expect(screen.getByRole("group", { name: "Close Review" })).toHaveAttribute(
         "data-phase",
         "rest"
@@ -139,7 +139,7 @@ describe("DeleteButton", () => {
         />
       );
       expect(onPhaseChange).not.toHaveBeenCalled();
-      act(() => vi.advanceTimersByTime(500));
+      void act(() => vi.advanceTimersByTime(500));
       expect(onPhaseChange).toHaveBeenCalledExactlyOnceWith("rest");
       // The owner decides: until it passes "rest", the controlled button keeps its phase.
       expect(screen.getByRole("group", { name: "Close Review" })).toHaveAttribute(

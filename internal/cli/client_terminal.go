@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -31,7 +30,7 @@ type TerminalAttachOptions struct {
 
 type TerminalClient interface {
 	workspaceLookupClient
-	CreateTerminal(context.Context, string, TerminalCreateRequest) (contract.TerminalInfoPayload, error)
+	CreateTerminal(context.Context, string, string, TerminalCreateRequest) (contract.TerminalInfoPayload, error)
 	ListTerminals(context.Context, string) ([]contract.TerminalInfoPayload, error)
 	GetTerminal(context.Context, string, string) (contract.TerminalInfoPayload, error)
 	DeleteTerminal(context.Context, string, string, string) (TerminalExitRecord, error)
@@ -42,11 +41,13 @@ var _ TerminalClient = (*daemonClient)(nil)
 
 func (c *daemonClient) CreateTerminal(
 	ctx context.Context,
-	workspace string,
+	workspace, sessionID string,
 	request TerminalCreateRequest,
 ) (contract.TerminalInfoPayload, error) {
+	query := terminalContextQuery()
+	setTerminalString(query, "session_id", strings.TrimSpace(sessionID))
 	var response contract.TerminalResponse
-	if err := c.doJSON(ctx, http.MethodPost, terminalClientPath(workspace), nil, request, &response); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, terminalClientPath(workspace), query, request, &response); err != nil {
 		return contract.TerminalInfoPayload{}, err
 	}
 	return response.Terminal, nil
@@ -57,7 +58,9 @@ func (c *daemonClient) ListTerminals(
 	workspace string,
 ) ([]contract.TerminalInfoPayload, error) {
 	var response contract.TerminalListResponse
-	if err := c.doJSON(ctx, http.MethodGet, terminalClientPath(workspace), nil, nil, &response); err != nil {
+	if err := c.doJSON(
+		ctx, http.MethodGet, terminalClientPath(workspace), terminalContextQuery(), nil, &response,
+	); err != nil {
 		return nil, err
 	}
 	return response.Terminals, nil
@@ -69,7 +72,7 @@ func (c *daemonClient) GetTerminal(
 ) (contract.TerminalInfoPayload, error) {
 	var response contract.TerminalResponse
 	path := terminalClientPath(workspace) + "/" + url.PathEscape(strings.TrimSpace(id))
-	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &response); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, path, terminalContextQuery(), nil, &response); err != nil {
 		return contract.TerminalInfoPayload{}, err
 	}
 	return response.Terminal, nil
@@ -86,7 +89,7 @@ func (c *daemonClient) DeleteTerminal(
 		return TerminalExitRecord{}, err
 	}
 	if response.Exit == nil {
-		return TerminalExitRecord{}, errors.New("terminal close response is missing exit")
+		return TerminalExitRecord{}, cliErrorf("terminal close response is missing exit")
 	}
 	var exitSignal *string
 	if response.Exit.Signal != nil {
@@ -95,6 +98,11 @@ func (c *daemonClient) DeleteTerminal(
 	return TerminalExitRecord{
 		Cause: string(response.Exit.Cause), Code: response.Exit.Code, Signal: exitSignal, At: response.Exit.At,
 	}, nil
+}
+
+// terminalContextQuery asks for the owner, the program, and the input state of a terminal.
+func terminalContextQuery() url.Values {
+	return url.Values{"include_context": {toolBoolTrue}}
 }
 
 func terminalClientPath(workspace string) string {

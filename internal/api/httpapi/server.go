@@ -58,6 +58,8 @@ type Server struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
+	componentImages       ComponentImageLimits
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -99,6 +101,7 @@ type Server struct {
 	computers             core.ComputersService
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
+	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
@@ -119,6 +122,7 @@ type Server struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	agentLoader           core.AgentLoader
 	resourceAuth          []gin.HandlerFunc
@@ -308,6 +312,8 @@ func New(opts ...Option) (*Server, error) {
 	server.ensureEngine()
 	server.staticSource = staticSource.source
 	server.handlers = newHandlers(server.handlerConfig(staticSource.fs))
+	server.handlers.Browser = server.browser
+	server.handlers.BrowserLogins = server.browserLogins
 	ginutil.QuietDebug(func() {
 		RegisterRoutes(server.engine, server.handlers)
 	})

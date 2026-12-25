@@ -1,0 +1,75 @@
+---
+title: Extensões
+description: Instale ou crie pacotes com skills, agentes, automações, layouts, hooks, servidores MCP, interfaces de provedores e ferramentas de subprocessos.
+---
+
+Uma extensão reúne recursos e comportamentos do runtime em um pacote instalável com um único manifesto. Por padrão, a instalação ativa a extensão em todos os perfis. Ao desativá-la em um perfil, você mantém o pacote instalado e oculta os recursos apenas nesse perfil.
+
+Use extensões para distribuir recursos ou comportamentos do runtime entre máquinas ou equipes com um único comando de instalação. Para instruções locais, uma skill pode bastar. Para vários recursos, interfaces de provedores ou um serviço da Host API que se comunica com o daemon, use uma extensão. O pacote terá manifesto, nível de confiança, estado de ativação por perfil e ciclo de vida operacional.
+
+<OperatorNote>
+  Extensões apenas de recursos distribuem arquivos que o CompozyOS já carrega, como skills, agentes,
+  Loops, automações e layouts. Elas não executam código da extensão. Extensões com código também
+  podem oferecer hooks, servidores MCP, ferramentas e subprocessos via JSON-RPC após a verificação
+  das permissões. O nível de confiança da origem determina quais extensões são elegíveis.
+</OperatorNote>
+
+Para criar uma extensão executável, comece por [Crie sua primeira extensão](/docs/guides/build-your-first-extension). Com três comandos, passe de um diretório vazio a uma ferramenta que pode chamar. Nas extensões executáveis, comece pelo código. Nas extensões apenas de recursos, escreva `extension.toml` manualmente e use o mesmo processo de build e desenvolvimento no workspace.
+
+Para adicionar, ativar, desativar, inspecionar, atualizar ou remover uma extensão, comece pela página de instalação.
+
+Para acessar páginas, declare cada [método da Host API do navegador](/docs/browser/automation#extension-host-api) necessário para a extensão.
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/extensions/develop"
+    label="Desenvolvimento"
+    title="Crie extensões"
+    description="Inicialize, compile, valide, desenvolva e recarregue extensões. Consulte logs, interfaces de provedores e acesso à Host API."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/extensions/manifest"
+    label="Manifesto"
+    title="Referência do manifesto da extensão"
+    description="Consulte os campos de `extension.toml`, o que `build` gera e quando escrever o manifesto manualmente."
+    meta="Referência"
+  />
+  <RouteRow
+    href="/docs/extensions/permissions"
+    label="Permissões"
+    title="Permissões e áreas de consentimento"
+    description="Consulte a lista fechada de permissões da Host API, o resumo de consentimento e os limites de concessão por origem."
+    meta="Referência"
+  />
+  <RouteRow
+    href="/docs/extensions/commands"
+    label="Comandos"
+    title="Comandos fornecidos por extensões"
+    description="Apresente uma ferramenta como comando para o operador. Veja caminhos aninhados, flags projetadas e as diferenças entre `exec` e `tool invoke`."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/extensions/publish"
+    label="Publicação"
+    title="Publique uma extensão"
+    description="Distribua pelo GitHub Releases ou pelo Git com arquivos de resumo criptográfico, sem depender de aprovação em um catálogo."
+    meta="Distribuição"
+  />
+  <RouteRow
+    href="/docs/extensions/secrets"
+    label="Segredos"
+    title="Vincule segredos à extensão"
+    description="Vincule nomes de variáveis de ambiente a referências do Vault por instância sem expor valores secretos."
+    meta="Operação"
+  />
+  <RouteRow
+    href="/docs/extensions/install"
+    label="Instalação"
+    title="Instale e opere extensões"
+    description="Consulte origens, confiança, consentimento, atualização, ativação, desativação, remoção, procedência e solução de problemas."
+    meta="Operação"
+  />
+</RouteList>

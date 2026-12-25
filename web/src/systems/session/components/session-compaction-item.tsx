@@ -1,9 +1,13 @@
+import type { SessionCompactionItemData } from "@compozy/client-core";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Ban, CircleDashed, FoldVertical } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import { Disclosure, Marker, type MarkerTone, Spinner } from "@compozy/ui";
 
-import type { SessionCompactionItemData } from "../types";
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { MessageMarkdown } from "./message-markdown";
 
 export interface SessionCompactionItemProps {
@@ -22,7 +26,7 @@ interface CompactionView {
 // the three terminal words have a sentence of their own. Anything else is a
 // vendor status (for example `…_paused`) passed through verbatim — not finished,
 // so it never borrows a terminal sentence or tone.
-function compactionView(status: string): CompactionView {
+function compactionView(status: string, locale: Locale): CompactionView {
   switch (status) {
     case "in_progress":
       return {
@@ -34,28 +38,28 @@ function compactionView(status: string): CompactionView {
             className="size-3 text-subtle"
           />
         ),
-        label: "Compacting context…",
+        label: m.session_inspector_compacting_context({}, { locale }),
         emphasized: true,
       };
     case "completed":
       return {
         tone: "neutral",
         icon: <FoldVertical />,
-        label: "Context compacted",
+        label: m.session_inspector_context_compacted({}, { locale }),
         emphasized: true,
       };
     case "failed":
       return {
         tone: "destructive",
         icon: <AlertCircle />,
-        label: "Context compaction failed",
+        label: m.session_inspector_context_compaction_failed({}, { locale }),
         emphasized: true,
       };
     case "cancelled":
       return {
         tone: "neutral",
         icon: <Ban />,
-        label: "Context compaction cancelled",
+        label: m.session_inspector_context_compaction_cancelled({}, { locale }),
         emphasized: false,
       };
     default:
@@ -70,7 +74,10 @@ function compactionView(status: string): CompactionView {
  * row follows the item from "Compacting context…" to its terminal state.
  */
 export function SessionCompactionItem({ item }: SessionCompactionItemProps) {
-  const view = compactionView(item.status);
+  const locale = useLocale();
+  const [summaryOpen, setSummaryOpen] = useDisclosureChoice(`compaction:${item.compaction_id}`);
+
+  const view = compactionView(item.status, locale);
   const failed = item.status === "failed";
   const summary = item.summary?.trim() ? item.summary : null;
   const error = failed && item.error?.trim() ? item.error : null;
@@ -95,14 +102,16 @@ export function SessionCompactionItem({ item }: SessionCompactionItemProps) {
       </Marker>
       {summary ? (
         <Disclosure
-          label="Summary"
+          label={m.session_inspector_summary({}, { locale })}
+          open={summaryOpen === true}
+          onOpenChange={setSummaryOpen}
           size="md"
           className="ml-1"
           contentProps={{ className: "pt-0.5" }}
           data-testid="session-compaction-summary"
         >
           <div
-            aria-label="Compaction summary"
+            aria-label={m.session_inspector_compaction_summary({}, { locale })}
             data-testid="session-compaction-summary-content"
             role="region"
             tabIndex={0}

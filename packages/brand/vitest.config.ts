@@ -1,8 +1,9 @@
+import { messageCatalogs } from "../i18n/scripts/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [viteReact()],
+  plugins: [messageCatalogs(), viteReact()],
   test: {
     name: "brand",
     environment: "node",

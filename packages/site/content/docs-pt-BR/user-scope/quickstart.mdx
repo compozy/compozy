@@ -1,0 +1,114 @@
+---
+title: "Inicie sua primeira sessão de usuário"
+description: "Crie uma sessão de agente sem projeto, envie um prompt, reinicie o daemon e retome a sessão pelo app web e pela CLI."
+---
+
+Ao fim deste guia, você terá uma sessão de agente na sua pasta pessoal, sem projeto, que sobrevive à reinicialização do daemon. Ela aparece em **Usuário** no app web e com `--workspace @user` na CLI.
+
+Reserve cerca de cinco minutos. As etapas mantêm o trabalho existente intacto e não registram projetos.
+
+## Antes de começar
+
+- O daemon está em execução (`compozy status`) na versão v0.4.0 ou posterior.
+- O agente padrão funciona. O comando `compozy session new --agent general` deve funcionar em qualquer projeto.
+- Você **não** precisa registrar um projeto. Este guia funciona mesmo sem projetos.
+
+## Etapa 1 — Escolha Usuário no app web
+
+1. Abra o seletor de workspaces na barra superior, no indicador ao lado do globo.
+2. Escolha **Usuário**. A opção fica entre **Todos os projetos** e os seus projetos.
+
+O indicador mostra **Usuário** com o símbolo `~` e a tela muda para o desktop do usuário. Sessões, Tarefas, Loops, Automações, Terminal e Início mostram apenas o trabalho do usuário.
+
+3. Clique em **Nova sessão** e envie a primeira mensagem. Por exemplo, _“Em que pasta você está?”_.
+
+O agente responde com sua pasta pessoal ou a pasta configurada em `[user_scope] work_dir`. Como o destino já é Usuário, o seletor de projetos não aparece.
+
+## Etapa 2 — Repita pela CLI
+
+```bash
+compozy session new --user --agent general --name weekly-review
+```
+
+```text
+Session
+=======
+ID:               sess-68508fb136f50621
+Name:             weekly-review
+Agent:            general
+Workspace:        /Users/you
+State:            active
+Badge:            idle
+```
+
+A saída está abreviada. `--user` é a forma curta de `--workspace @user`. A linha `Workspace` mostra a pasta de execução da sessão, que independe de um projeto registrado. Copie o `ID` da sua saída.
+
+Scripts podem ler a mesma resposta em JSON.
+
+```bash
+compozy session new --user --agent general --name inbox-triage -o json
+```
+
+```json
+{
+  "id": "sess-f9ee7ec76d2fff42",
+  "scope": "user",
+  "effective_workspace_access": "",
+  "profile_name": "default",
+  "name": "inbox-triage",
+  "state": "active"
+}
+```
+
+O campo `workspace_id` fica ausente porque o trabalho do usuário não pertence a um workspace. O valor de `scope` é `"user"`.
+
+<OperatorNote>
+  Você não pode combinar `--user` com `--workspace`, `--cwd`, `--worktree` ou `--new-worktree`. O
+  trabalho do usuário nunca tem worktree nem registra a pasta de execução.
+</OperatorNote>
+
+## Etapa 3 — Envie um prompt
+
+```bash
+compozy session prompt <session-id> "Reply with only your current working directory path."
+```
+
+A resposta indica o diretório de trabalho, por exemplo, `/Users/you`. Assim como nas sessões de projeto, o primeiro prompt inicia o processo do agente.
+
+## Etapa 4 — Liste as sessões de usuário
+
+```bash
+compozy session list --workspace @user
+```
+
+```text
+Sessions
+========
+ID                     Profile  Name           Agent    State   Workspace
+sess-f9ee7ec76d2fff42  default  inbox-triage   general  active  /Users/you
+sess-68508fb136f50621  default  weekly-review  general  active  /Users/you
+```
+
+A saída mostra apenas as colunas relevantes. A lista inclui somente as sessões de usuário do perfil atual. Use `--all-workspaces` para vê-las junto com as sessões de todos os projetos. No app web, abra [Todos os projetos](/docs/all-projects). Essas sessões têm a identificação **Usuário**.
+
+## Etapa 5 — Reinicie e retome
+
+```bash
+compozy daemon stop
+compozy daemon start
+compozy session prompt <session-id> "What did I ask you before? One sentence."
+```
+
+O agente se lembra da interação anterior. As sessões de usuário retomam o trabalho como as sessões de projeto. No app web, a sessão continua na lista Usuário depois que você recarrega a página.
+
+## O que você criou
+
+- Uma sessão no escopo do usuário do seu perfil, em execução em `[user_scope] work_dir`.
+- Nenhum novo projeto registrado. A saída de `compozy workspace list` permanece igual.
+- A mesma sessão acessível pelo app web (**Usuário**), pela CLI (`--workspace @user`) e por HTTP/UDS (`/api/workspaces/@user/sessions/<id>`).
+
+## Próximos passos
+
+- Execute um Loop no escopo do usuário com `compozy loop run <loop> --workspace @user`.
+- Com Usuário em foco, abra um terminal nesse escopo pelo app Terminal.
+- Para que um agente sempre ativo trabalhe em todos os projetos, consulte [Conceda acesso total a um agente](/docs/user-scope/unrestricted-agents).

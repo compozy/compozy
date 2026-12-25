@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComponentBlock } from "../component-block";
@@ -101,7 +102,15 @@ describe("ComponentBlock", () => {
     const { rerender } = render(view(cardBlock([broken])), { onCaughtError });
 
     expect(onCaughtError).toHaveBeenCalled();
-    expect(screen.getByText("Could not show this component.")).toBeVisible();
+    const failure = screen.getByText("Could not show this component.");
+    expect(failure).toBeVisible();
+    const previous = getLocalePreference();
+    try {
+      act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByText("Não foi possível mostrar este componente.")).toBe(failure);
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
     expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
 
     rerender(view(cardBlock([], "Updated block")));
@@ -220,6 +229,38 @@ describe("ComponentBlock", () => {
     }
   });
 
+  // The total stands beside the ring, so the ring center holds only the share of a part.
+  it("Should show the share of the hovered part in the center of a ring breakdown", () => {
+    const { container } = render(
+      <ComponentBlock
+        block={cardBlock([
+          {
+            type: "breakdown",
+            props: {
+              variant: "ring",
+              items: [
+                { label: "Compute", value: 75 },
+                { label: "Storage", value: 25 },
+              ],
+            },
+          },
+        ])}
+      />
+    );
+
+    const breakdown = container.querySelector<HTMLElement>(
+      '[data-slot="component-block-breakdown"]'
+    ) as HTMLElement;
+    const ring = breakdown.querySelector("svg")?.parentElement as HTMLElement;
+    expect(ring).toHaveTextContent(/^$/);
+
+    fireEvent.pointerEnter(screen.getByText("Storage").closest("li") as HTMLElement);
+    expect(ring).toHaveTextContent(/^25%$/);
+
+    fireEvent.pointerLeave(breakdown);
+    expect(ring).toHaveTextContent(/^$/);
+  });
+
   // UT-060
   it("Should color a stat delta by goodWhen and copy a totals table as TSV", async () => {
     const stat = (goodWhen: "up" | "down"): BlockNode => ({
@@ -313,7 +354,15 @@ describe("ComponentBlock", () => {
     };
     const { unmount } = render(<ComponentBlock block={cardBlock([choice])} onChoose={onChoose} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Ship Monday/ }));
+    // A chord such as Command+2 belongs to the host and never answers the question.
+    const second = screen.getByRole("button", { name: /Ship Monday/ });
+    expect(fireEvent.keyDown(second, { key: "2", metaKey: true })).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+    fireEvent.keyDown(second, { key: "2" });
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
+
+    onChoose.mockClear();
+    fireEvent.click(second);
     expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
 
     unmount();
@@ -457,6 +506,192 @@ describe("ComponentBlock", () => {
     for (const image of images) {
       expect(image).toHaveAttribute("crossorigin", "anonymous");
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+    }
+  });
+
+  it("Should use only the current host image and release it on replacement and unmount", async () => {
+    const create = vi.fn(() => "blob:component-image");
+    const revoke = vi.fn();
+    let resolveOld!: (blob: Blob) => void;
+    const pending = new Promise<Blob>(resolve => {
+      resolveOld = resolve;
+    });
+    const loadImage = vi.fn((_url: string, _signal: AbortSignal) =>
+      Promise.resolve(new Blob(["image"]))
+    );
+    loadImage.mockReturnValueOnce(pending);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL = create;
+        static override revokeObjectURL = revoke;
+      }
+    );
+    const view = (url: string) => (
+      <ComponentBlock
+        loadImage={loadImage}
+        block={cardBlock([{ type: "image", props: { url, alt: "Chart" } }])}
+      />
+    );
+    try {
+      const { rerender, unmount } = render(view("https://cdn.example/old.png"));
+      const image = () => screen.getByAltText("Chart");
+      expect(image()).not.toHaveAttribute("src");
+      rerender(view("https://cdn.example/current.png"));
+      expect(loadImage.mock.calls[0]?.[1].aborted).toBe(true);
+      resolveOld(new Blob(["late"]));
+      await waitFor(() => expect(image()).toHaveAttribute("src", "blob:component-image"));
+      expect(create).toHaveBeenCalledTimes(1);
+      loadImage.mockRejectedValueOnce(new Error("Not found"));
+      rerender(view("https://cdn.example/missing.png"));
+      expect(image()).not.toHaveAttribute("src");
+      expect(revoke).toHaveBeenCalledWith("blob:component-image");
+
+      rerender(view("https://cdn.example/final.png"));
+      await waitFor(() => expect(image()).toHaveAttribute("src", "blob:component-image"));
+      unmount();
+      expect(revoke).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["image", "avatar"] as const)(
+    "Should never reuse a revoked %s URL when a source returns during a replacement",
+    async kind => {
+      const revoke = vi.fn();
+      const requests: string[] = [];
+      vi.stubGlobal("IntersectionObserver", undefined);
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static override createObjectURL = vi.fn(() => "blob:first");
+          static override revokeObjectURL = revoke;
+        }
+      );
+      vi.stubGlobal(
+        "Image",
+        class {
+          complete = true;
+          naturalWidth = 1;
+          set src(value: string) {
+            requests.push(value);
+          }
+        }
+      );
+      let resolveNext!: (blob: Blob) => void;
+      const next = new Promise<Blob>(resolve => {
+        resolveNext = resolve;
+      });
+      const loadImage = vi
+        .fn<() => Promise<Blob>>()
+        .mockResolvedValueOnce(new Blob(["first"]))
+        .mockReturnValueOnce(next)
+        .mockRejectedValueOnce(new Error("offline"));
+      const view = (url: string) => (
+        <ComponentBlock
+          loadImage={loadImage}
+          block={cardBlock([
+            kind === "image"
+              ? { type: "image", props: { url, alt: "Chart" } }
+              : {
+                  type: "metadata",
+                  props: { items: [{ label: "Owner", value: "Ana Souza", image: url }] },
+                },
+          ])}
+        />
+      );
+      try {
+        const first = "https://cdn.example/first.png";
+        const { container, rerender } = render(view(first));
+        await waitFor(() =>
+          expect(container.querySelector("img")).toHaveAttribute("src", "blob:first")
+        );
+        rerender(view("https://cdn.example/second.png"));
+        expect(revoke).toHaveBeenCalledWith("blob:first");
+        requests.length = 0;
+        rerender(view(first));
+        await act(async () => resolveNext(new Blob(["late"])));
+        expect(loadImage).toHaveBeenCalledTimes(3);
+        expect(container.querySelector("img[src]")).toBeNull();
+        expect(requests).not.toContain("blob:first");
+        if (kind === "avatar") expect(screen.getByText("AS")).toBeVisible();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it("Should request metadata, table and timeline avatars only when each avatar becomes visible", async () => {
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private readonly targets = new Set<Element>();
+        private readonly callback: (entries: { isIntersecting: boolean }[]) => void;
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          this.callback = callback;
+        }
+        observe(target: Element) {
+          this.targets.add(target);
+          observed.set(target, () => this.callback([{ isIntersecting: true }]));
+        }
+        disconnect() {
+          for (const target of this.targets) observed.delete(target);
+        }
+      }
+    );
+    const loadImage = vi.fn((_src: string, _signal: AbortSignal) =>
+      Promise.reject(new Error("offline"))
+    );
+    const urls = [
+      "https://example.com/a",
+      "https://example.com/b",
+      "https://example.com/c",
+    ] as const;
+    try {
+      const { container, unmount } = render(
+        <ComponentBlock
+          loadImage={loadImage}
+          block={cardBlock([
+            {
+              type: "metadata",
+              props: { items: [{ label: "Owner", value: "Ana Souza", image: urls[0] }] },
+            },
+            {
+              type: "table",
+              props: {
+                columns: [{ key: "person", label: "Lead", kind: "person" }],
+                rows: [{ cells: { person: { text: "Ian Cho", image: urls[1] } } }],
+              },
+            },
+            {
+              type: "timeline",
+              props: {
+                variant: "agenda",
+                entries: [{ title: "Review", people: [{ name: "Dan Yang", image: urls[2] }] }],
+              },
+            },
+          ])}
+        />
+      );
+      expect(loadImage).not.toHaveBeenCalled();
+      const avatars = container.querySelectorAll('[data-slot="avatar"]');
+      expect(avatars).toHaveLength(3);
+      for (const [index, avatar] of Array.from(avatars).entries()) {
+        expect(avatar).toHaveTextContent(["AS", "IC", "DY"][index]!);
+        const reveal = observed.get(avatar);
+        expect(reveal).toBeDefined();
+        await act(async () => reveal!());
+        expect(loadImage).toHaveBeenCalledTimes(index + 1);
+        expect(loadImage.mock.calls[index]?.[0]).toBe(urls[index]);
+        expect(observed.has(avatar)).toBe(false);
+      }
+      unmount();
+      expect(observed.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 	"github.com/compozy/compozy/internal/testutil"
@@ -26,15 +27,17 @@ const (
 )
 
 func TestDaemonHostedBrowser(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should bind the browser session and close its live streams on revocation (IT-072)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 1, 4, 5, 10, 15, 18, 22, 23 and 24.
-		useHostedBundle(t)
+		bundle := useHostedBundle(t)
 		f, fake := newHostedAuthFixture(t)
 		home := filepath.Join(root, "session")
 		project := t.TempDir()
 		configureComputerACP(t, home)
-		host, _, _ := startHostedDaemon(t, f, home, "")
+		host, _, _ := startHostedDaemon(t, f, home, "", bundle)
 		hostname := enableHostedBrowser(t, host, false)
 		browser := startHostedBrowser(t, f, fake, hostedFixtureEmail, hostname)
 		var manifest struct{ Display string }
@@ -91,10 +94,11 @@ func TestDaemonHostedBrowser(t *testing.T) {
 	})
 
 	t.Run("Should wait for the same browser key and require a fresh code after approval (IT-080)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 1, 3, 4, 18 and 24. The browser polls the real persisted approval.
-		useHostedBundle(t)
+		bundle := useHostedBundle(t)
 		f, fake := newHostedAuthFixture(t)
-		host, _, _ := startHostedDaemon(t, f, filepath.Join(root, "approval"), "")
+		host, _, _ := startHostedDaemon(t, f, filepath.Join(root, "approval"), "", bundle)
 		hostname := enableHostedBrowser(t, host, true)
 		browser := startHostedBrowser(t, f, fake, hostedFixtureEmail, hostname)
 		assertBrowserApprovalFlow(t, browser, host, hostname, true)
@@ -105,9 +109,9 @@ func TestDaemonHostedBrowser(t *testing.T) {
 	t.Run(
 		"Should isolate account peers and revoke each browser device across its own origins (IT-073, IT-077)",
 		func(t *testing.T) {
+			t.Parallel()
 			// Safety Invariants 1, 4, 10, 11, 20, 22, 23 and 24.
-			useHostedBundle(t)
-			assertHostedBrowserPeers(t, root)
+			assertHostedBrowserPeers(t, root, useHostedBundle(t))
 		},
 	)
 }
@@ -373,13 +377,13 @@ func hostedBrowserApprovalDevice(t *testing.T, host daemonAccountFixture, id str
 	return ""
 }
 
-func assertHostedBrowserPeers(t *testing.T, root string) {
+func assertHostedBrowserPeers(t *testing.T, root string, bundle daemon.Option) {
 	t.Helper()
 	f, fake := newHostedAuthFixture(t)
-	first, _, _ := startHostedDaemon(t, f, filepath.Join(root, "a1"), "")
-	second, secondID := startAdditionalHostedDaemon(t, f, filepath.Join(root, "a2"), hostedFixtureEmail, false)
+	first, _, _ := startHostedDaemon(t, f, filepath.Join(root, "a1"), "", bundle)
+	second, secondID := startAdditionalHostedDaemon(t, f, filepath.Join(root, "a2"), hostedFixtureEmail, false, bundle)
 	const foreignEmail = "other-browser-owner@example.test"
-	foreign, _ := startAdditionalHostedDaemon(t, f, filepath.Join(root, "b1"), foreignEmail, true)
+	foreign, _ := startAdditionalHostedDaemon(t, f, filepath.Join(root, "b1"), foreignEmail, true, bundle)
 	firstHost := enableHostedBrowser(t, first, false)
 	secondHost := enableHostedBrowser(t, second, false)
 	foreignHost := enableHostedBrowser(t, foreign, false)

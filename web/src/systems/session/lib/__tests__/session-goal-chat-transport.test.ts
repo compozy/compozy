@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createGoalAwareFetch } from "../session-goal-chat-transport";
+import { createGoalAwareFetch, GOAL_FAILURE_HEADER } from "../session-goal-chat-transport";
 import type { SessionGoalCommandResult } from "../../types";
 
 function result(
@@ -104,6 +104,7 @@ describe("createGoalAwareFetch", () => {
       expect(onResult).toHaveBeenCalledWith(payload, "/goal ship it");
       if (outcome === "error") {
         expect(response.status).toBe(409);
+        expect(response.headers.get(GOAL_FAILURE_HEADER)).toBe("1");
         expect(response.headers.get("content-type")).toContain("text/plain");
         await expect(response.text()).resolves.toBe(expectedFailure);
         expect(expectedFailure).not.toBe(reason);
@@ -156,6 +157,7 @@ describe("createGoalAwareFetch", () => {
 
     const response = await goalFetch("/prompt", { method: "POST" });
 
+    expect(response.headers.get(GOAL_FAILURE_HEADER)).toBe("1");
     await expect(response.text()).resolves.toBe(
       "Goal command failed. Refresh Goal status, then retry."
     );

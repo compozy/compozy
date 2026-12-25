@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 import { useId } from "react";
 
@@ -71,6 +74,7 @@ export interface SessionListPinnedProps {
  */
 export function SessionListPinned(props: SessionListPinnedProps) {
   const { view, pinnedOverride, filtering, testIdPrefix, shelf = false } = props;
+  const locale = useLocale();
   const headerId = useId();
   const pinned: MultiComputerPinnedRead | undefined = pinnedOverride ?? view.pinned;
   if (!pinned || pinned.loading) return null;
@@ -87,18 +91,18 @@ export function SessionListPinned(props: SessionListPinnedProps) {
     <section
       role="group"
       aria-labelledby={headerId}
-      className="pb-1"
+      className="shrink-0 pb-2 data-collapsed:pb-0"
       data-collapsed={collapsed ? "true" : undefined}
       data-testid={testId}
     >
-      <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-sm">
+      <div className="sticky top-0 z-10 grid min-w-0 grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-1 bg-sunken py-1 pe-1">
         <SessionListGroupToggle
           collapsed={collapsed}
-          count={sessionListPinnedCount(pinned, filtering)}
+          count={sessionListPinnedCount(pinned, filtering, locale)}
+          sectionIcon={<Icon as={Pin} size="lg" className="text-subtle" aria-hidden="true" />}
           identity={
-            <span id={headerId} className="flex min-w-0 items-center gap-1.5 font-medium text-fg">
-              <Icon as={Pin} size="sm" className="shrink-0 text-faint" aria-hidden="true" />
-              Pinned
+            <span id={headerId} className="min-w-0 truncate text-item-title font-semibold text-fg">
+              {m.session_sidebar_pinned_heading({}, { locale })}
             </span>
           }
           onToggle={() => view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY)}
@@ -117,6 +121,8 @@ export function SessionListPinned(props: SessionListPinnedProps) {
 function SessionListPinnedShelf(
   props: SessionListPinnedProps & { pinned: MultiComputerPinnedRead; testId: string }
 ) {
+  const locale = useLocale();
+
   const { pinned, testId, filtering, view } = props;
   if (pinned.failed && pinned.sessions.length === 0) {
     return <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />;
@@ -126,11 +132,15 @@ function SessionListPinnedShelf(
       <Empty
         className="px-3 py-8"
         data-testid={`${testId}-empty`}
-        description={filtering ? undefined : "Choose Pin to top on a session to keep it here."}
+        description={
+          filtering
+            ? undefined
+            : m.session_sidebar_choose_pin_to_top_on_a_session_to({}, { locale })
+        }
         fill={false}
         icon={Pin}
         size="compact"
-        title={`${emptyForScope(filtering ? "matching pinned sessions" : "pinned sessions", view.scopeLabel)}.`}
+        title={`${emptyForScope(filtering ? m.session_sidebar_matching_pinned_sessions({}, { locale }) : m.session_sidebar_pinned_sessions({}, { locale }), view.scopeLabel, locale)}.`}
       />
     );
   }
@@ -141,7 +151,20 @@ function SessionListPinnedShelf(
   );
 }
 
-function SessionListPinnedRows({
+/**
+ * A section's threads: nested by the list's hierarchy, or one row per session, whatever parent it
+ * keeps, where each row stands alone.
+ */
+function pinnedSectionThreads(
+  sessions: readonly SessionPayload[],
+  flat: boolean | undefined,
+  locale: Locale
+) {
+  if (!flat) return buildSessionListThreads(sessions, "", undefined, locale);
+  return sessions.flatMap(session => buildSessionListThreads([session], "", undefined, locale));
+}
+
+export function SessionListPinnedRows({
   view,
   pinned,
   collapsedThreads,
@@ -152,8 +175,18 @@ function SessionListPinnedRows({
   sessionActions,
   testIdPrefix,
   filtering,
-}: SessionListPinnedProps & { pinned: MultiComputerPinnedRead }) {
-  const threads = buildSessionListThreads(pinned.sessions, "");
+  pinnedSection = true,
+  flat,
+}: SessionListPinnedProps & {
+  pinned: MultiComputerPinnedRead;
+  /** False where the rows are not pins (the Always-on shelf): a pinned row keeps its pin mark. */
+  pinnedSection?: boolean;
+  /** Every row stands alone (the Always-on shelf): a main nested under another stays its own agent. */
+  flat?: boolean;
+}) {
+  const locale = useLocale();
+
+  const threads = pinnedSectionThreads(pinned.sessions, flat, locale);
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const paged = pinned.more || pinned.failed;
   // A search can list a carried row as a root, so pins reorder only over the unfiltered section.
@@ -179,7 +212,7 @@ function SessionListPinnedRows({
   const listContent = (
     <SessionListLocationContext value={locationOf}>
       <SessionListBadgeContext value={badgeOf}>
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           <SessionListThreadCatalog
             threads={threads}
             collapsedThreads={collapsedThreads}
@@ -222,7 +255,7 @@ function SessionListPinnedRows({
     </SessionListLocationContext>
   );
   return (
-    <SessionListPinnedSectionContext value>
+    <SessionListPinnedSectionContext value={pinnedSection}>
       {pinned.computerBySessionId ? (
         <SessionListComputerContext value={pinned.computerBySessionId}>
           {listContent}

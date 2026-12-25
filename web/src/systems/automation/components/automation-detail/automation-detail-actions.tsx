@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Pencil, Play } from "@compozy/ui/icons";
 
 import {
@@ -6,6 +8,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   MenuTreeItems,
+  TopbarAction,
   TopbarOverflowIcon,
 } from "@compozy/ui";
 
@@ -37,33 +40,35 @@ export function AutomationDetailActions({
   onRunNow,
   onEdit,
 }: AutomationDetailActionsProps) {
+  const locale = useLocale();
+
   if (!view.canRunNow && !view.canEdit) return null;
   return (
     <>
       {view.canRunNow ? (
-        <Button
+        <TopbarAction
           data-testid="automation-run-now-btn"
           disabled={runNow.disabled || runNow.pending}
+          icon={<Play aria-hidden="true" />}
+          label={
+            runNow.pending
+              ? m.automation_starting({}, { locale })
+              : m.automation_run_now({}, { locale })
+          }
           onClick={onRunNow}
-          size="sm"
           type="button"
           variant="neutral"
-        >
-          <Play aria-hidden="true" />
-          {runNow.pending ? "Starting…" : "Run now"}
-        </Button>
+        />
       ) : null}
       {view.canEdit ? (
-        <Button
+        <TopbarAction
           data-testid="automation-edit-btn"
+          icon={<Pencil aria-hidden="true" />}
+          label={m.automation_edit({}, { locale })}
           onClick={onEdit}
-          size="sm"
           type="button"
           variant="ghost"
-        >
-          <Pencil aria-hidden="true" />
-          Edit
-        </Button>
+        />
       ) : null}
     </>
   );
@@ -87,6 +92,8 @@ export function AutomationDetailOverflow({
   onInspect,
   onDelete,
 }: AutomationDetailOverflowProps) {
+  const locale = useLocale();
+
   const nodes = automationMenuNodes(
     view,
     {
@@ -102,12 +109,13 @@ export function AutomationDetailOverflow({
       inspect: "automation-inspect-menu-btn",
       copyId: "automation-copy-id-btn",
       delete: "automation-delete-btn",
-    }
+    },
+    locale
   );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label="More actions"
+        aria-label={m.automation_more_actions({}, { locale })}
         data-testid="automation-detail-overflow"
         render={<Button size="icon-sm" type="button" variant="ghost" />}
       >

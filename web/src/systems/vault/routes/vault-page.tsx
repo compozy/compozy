@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, KeyRound, Plus, RefreshCw, Trash2 } from "@compozy/ui/icons";
 
 import {
@@ -8,6 +10,7 @@ import {
   ListingToolbar,
   MonoId,
   Spinner,
+  TopbarAction,
   useTopbarSlot,
 } from "@compozy/ui";
 
@@ -24,12 +27,14 @@ import type { VaultSecret } from "../types";
 type VaultPageModel = ReturnType<typeof useVaultPage>;
 
 export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
+  const locale = useLocale();
+
   const page = useVaultPage(search);
 
   useTopbarSlot({
     glyph: <KeyRound />,
-    count: page.isLoading ? undefined : page.counts.total,
-    crumb: "Vault",
+    count: vaultHeadCount(page),
+    crumb: m.vault_vault({}, { locale }),
     actions: <VaultTopbarActions page={page} />,
     // Search, namespace and view are static controls: they stay put while the list loads.
     toolbar: <VaultListingToolbar page={page} />,
@@ -37,7 +42,7 @@ export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
 
   return (
     <ListingPage data-testid="vault-shell">
-      <VaultSecurityNote />
+      <VaultSecurityNote browser={page.namespace === "browser"} />
 
       <VaultPageContent page={page} />
 
@@ -79,24 +84,31 @@ export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
   );
 }
 
+/** The first read is pending or failed: there is no count yet, and a 0 would mean an empty vault. */
+function vaultHeadCount(page: VaultPageModel): number | undefined {
+  if (page.isLoading) return undefined;
+  if (page.queryError && page.secrets.length === 0) return undefined;
+  return page.counts.total;
+}
+
 function VaultRefreshIcon({ isRefetching }: { isRefetching: boolean }) {
   return isRefetching ? <Spinner className="size-3.5" /> : <RefreshCw />;
 }
 
 function VaultTopbarActions({ page }: { page: VaultPageModel }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-2" data-testid="vault-topbar-actions">
-      <Button
+      <TopbarAction
         data-testid="vault-page-refresh"
         disabled={page.isRefetching}
+        icon={<VaultRefreshIcon isRefetching={page.isRefetching} />}
+        label={m.vault_refresh({}, { locale })}
         onClick={() => void page.refetch()}
-        size="sm"
         type="button"
         variant="ghost"
-      >
-        <VaultRefreshIcon isRefetching={page.isRefetching} />
-        Refresh
-      </Button>
+      />
       <Button
         data-testid="vault-page-create"
         onClick={page.openCreate}
@@ -105,21 +117,23 @@ function VaultTopbarActions({ page }: { page: VaultPageModel }) {
         variant="secondary"
       >
         <Plus />
-        New secret
+        {m.vault_new_secret({}, { locale })}
       </Button>
     </div>
   );
 }
 
 function VaultListingToolbar({ page }: { page: VaultPageModel }) {
+  const locale = useLocale();
+
   return (
     <ListingToolbar>
       <ListingToolbar.Leading>
         <ListingToolbar.Search
-          aria-label="Search secrets"
+          aria-label={m.vault_search_secrets({}, { locale })}
           data-testid="vault-page-prefix"
           onChange={page.setPrefix}
-          placeholder="Search secrets"
+          placeholder={m.vault_search_secrets({}, { locale })}
           value={page.prefix}
         />
         <ListingToolbar.Filters>
@@ -135,11 +149,13 @@ function VaultListingToolbar({ page }: { page: VaultPageModel }) {
 
 /** Deep-link failure wins, then a blocking list error, then the list itself. */
 function VaultPageContent({ page }: { page: VaultPageModel }) {
+  const locale = useLocale();
+
   if (page.selectionError) {
     return (
       <Empty
         data-testid="vault-page-selection-error"
-        description="The requested secret was deleted or is unavailable."
+        description={m.vault_the_requested_secret_was_deleted_or_is_unavailable({}, { locale })}
         icon={AlertCircle}
         title={page.selectionError}
       />
@@ -158,13 +174,13 @@ function VaultPageContent({ page }: { page: VaultPageModel }) {
             variant="secondary"
           >
             <VaultRefreshIcon isRefetching={page.isRefetching} />
-            Retry
+            {m.vault_retry({}, { locale })}
           </Button>
         }
         data-testid="vault-page-error"
         description={page.queryError}
         icon={AlertCircle}
-        title="Couldn't load your secrets"
+        title={m.vault_couldnt_load_your_secrets({}, { locale })}
       />
     );
   }
@@ -179,11 +195,10 @@ function VaultPageContent({ page }: { page: VaultPageModel }) {
           type="button"
         >
           <Plus />
-          New secret
+          {m.vault_new_secret({}, { locale })}
         </Button>
       }
-      emptyDescription="Add an API key or token so agents and extensions can use it."
-      emptyTitle="No secrets yet"
+      namespace={page.namespace}
       error={page.queryError ? new Error(page.queryError) : null}
       isLoading={page.isLoading}
       onDelete={page.openDelete}
@@ -214,25 +229,35 @@ function VaultDeleteDialog({
   onClose,
   onConfirm,
 }: VaultDeleteDialogProps) {
+  const locale = useLocale();
+
   const sessionScope = target ? isSessionScopedVaultRef(target.ref) : false;
   const title = target ? vaultSecretTitle(target.ref) : "";
   const confirmTypingValue = target && !sessionScope ? title : undefined;
   return (
     <ConfirmDialog
       open={target !== null}
-      title={title ? `Delete ${title}?` : "Delete secret?"}
+      title={
+        title
+          ? m.vault_delete_title_9({ title }, { locale })
+          : m.vault_delete_secret({}, { locale })
+      }
       description={
         target ? (
           <span className="flex flex-col gap-1">
-            <span>Anything that uses {title} stops working.</span>
+            <span>
+              {m.vault_anything_that_uses({}, { locale })}
+              {title}
+              {m.vault_stops_working({}, { locale })}
+            </span>
             <MonoId preserveCase value={target.ref} />
           </span>
         ) : null
       }
       error={error}
       isPending={isDeleting}
-      cancelLabel="Cancel"
-      confirmLabel="Delete secret"
+      cancelLabel={m.vault_cancel({}, { locale })}
+      confirmLabel={m.vault_delete_secret_9({}, { locale })}
       confirmIcon={Trash2}
       confirmTyping={confirmTypingValue}
       contentProps={{

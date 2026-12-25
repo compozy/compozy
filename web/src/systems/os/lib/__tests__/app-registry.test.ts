@@ -8,8 +8,14 @@ import { useTopbarSlot } from "@compozy/ui";
 
 import { OsWindowSurface } from "../../components/os-window-surface";
 import { OS_APPS, dockApps, matchSessionInstance, resolveAppForPath } from "../app-registry";
+import {
+  browserHomeRoute,
+  browserOpenTarget,
+  browserRouteHome,
+  browserWindowInstanceKey,
+} from "../browser-window-identity";
 import { filesOpenTarget, filesProjectForOpen } from "../files-open-target";
-import type { OsAppId } from "../os-types";
+import type { OsAppId, OsWindow } from "../os-types";
 import { defaultOsWindowRoute } from "../window-manager-view";
 import { pickLastCreatedSession } from "../last-created-session";
 import type { SessionPayload } from "@/systems/session";
@@ -59,6 +65,127 @@ describe("app registry", () => {
     expect(pickLastCreatedSession([archivedNewer])).toBeNull();
   });
 
+  it("Should register Browser with static routes and no instance in the pathname", () => {
+    expect(defaultOsWindowRoute("browser")).toEqual({ pathname: "/browser", search: {} });
+    expect(OS_APPS.browser.title("en")).toBe("Browser");
+    expect(OS_APPS.browser.title("pt-BR")).toBe("Navegador");
+    expect(OS_APPS.browser).toMatchObject({
+      dock: { group: 1 },
+      badge: "browser",
+    });
+    for (const pathname of ["/browser", "/browser/journal", "/browser/brw_4a"]) {
+      expect(resolveAppForPath(pathname)).toMatchObject({
+        app: { id: "browser" },
+        instanceKey: null,
+      });
+    }
+  });
+
+  // The layout migration writes the same keys. Its table is in `internal/windowmanager`.
+  it.each([
+    ["ws_a", "/browser", {}, "ws_a"],
+    ["ws_a", "/browser/brw_1", {}, "ws_a"],
+    ["ws_a", "/browser/brw_1", { session: "ses_1" }, "ws_a:session:ses_1"],
+    ["ws_a", "/browser", { session: "ses_1" }, "ws_a:session:ses_1"],
+    ["ws_a", "/browser", { session: " " }, "ws_a"],
+    ["ws_a", "/browser/journal", {}, "ws_a:journal"],
+    ["ws_a", "/browser/journal", { session: "ses_1" }, "ws_a:journal"],
+    ["user", "/browser", {}, "@user"],
+    ["global", "/browser", {}, "global"],
+    ["global", "/browser/journal", {}, "global:journal"],
+    ["global", "/browser/brw_1", { workspace: "ws_a" }, "ws_a"],
+    ["global", "/browser/brw_1", { workspace: "@user", session: "ses_1" }, "@user:session:ses_1"],
+    ["ws_a", "/browser/brw_1", { computer: "c1", session: "ses_1" }, "c1:ws_a:session:ses_1"],
+    ["global", "/browser", { computer: "c1" }, "c1:global"],
+  ])(
+    "Should key the Browser window on desktop %s at %s with %j as %s",
+    (desk, path, search, key) => {
+      const route = { pathname: path, search };
+      expect(browserWindowInstanceKey(route, desk)).toBe(key);
+      // The route a Browser writes for itself names the same Browser.
+      const home = browserRouteHome(route, desk);
+      if (home && path !== "/browser/journal")
+        expect(browserWindowInstanceKey(browserHomeRoute(home, "brw_1"), desk)).toBe(key);
+    }
+  );
+
+  it("Should never name a page in All projects without its owner", () => {
+    const global = { workspaceId: "global", computerId: "local", sessionId: "" };
+    expect(browserHomeRoute(global, "brw_1")).toEqual({ pathname: "/browser", search: {} });
+    expect(browserHomeRoute({ ...global, workspaceId: "@user" }, "brw_1")).toEqual({
+      pathname: "/browser/brw_1",
+      search: { workspace: "@user" },
+    });
+  });
+
+  it("Should give each Browser one window and leave its page alone unless the open names one", () => {
+    const route = { pathname: "/browser/brw_1", search: { workspace: "ws_a", session: "ses_1" } };
+    const open = {
+      id: "w1",
+      app: "browser",
+      instanceKey: "ws_a:session:ses_1",
+      route,
+    } as unknown as OsWindow;
+    const state = { windows: { w1: open }, focusOrder: ["w1"], partition: "ws_a" };
+    const start = { pathname: "/browser", search: { session: "ses_1" } };
+    expect(
+      browserOpenTarget({ app: "browser", route: start, forceNewInstance: true }, state)
+    ).toEqual({ app: "browser", instanceKey: "ws_a:session:ses_1" });
+    const page = { pathname: "/browser/brw_2", search: { session: "ses_1" } };
+    expect(browserOpenTarget({ app: "browser", route: page, afterWindowId: "w1" }, state)).toEqual({
+      app: "browser",
+      instanceKey: "ws_a:session:ses_1",
+      route: page,
+    });
+    expect(browserOpenTarget({ app: "browser", forceNewInstance: true }, state)).toEqual({
+      app: "browser",
+      instanceKey: "ws_a",
+      route: { pathname: "/browser", search: {} },
+      forceNewInstance: true,
+    });
+  });
+
+  it("Should give a Browser a second window only for a page that the operator opens in a split", () => {
+    const search = { session: "ses_1" };
+    const page = { pathname: "/browser/brw_2", search };
+    const instanceKey = "ws_a:session:ses_1";
+    const open = { id: "w1", app: "browser", instanceKey, route: page } as unknown as OsWindow;
+    const state = { windows: { w1: open }, focusOrder: ["w1"], partition: "ws_a" };
+    const split = { app: "browser", forceNewInstance: true, placement: "split" } as const;
+    expect(browserOpenTarget({ ...split, route: page }, state)).toEqual({
+      ...split,
+      instanceKey,
+      route: page,
+    });
+    // A split that names no page, and a page without a new window, focus the open window.
+    const start = { pathname: "/browser", search };
+    expect(browserOpenTarget({ ...split, route: start }, state)).not.toHaveProperty(
+      "forceNewInstance"
+    );
+    expect(
+      browserOpenTarget({ app: "browser", placement: "split", route: page }, state)
+    ).not.toHaveProperty("forceNewInstance");
+    expect(
+      browserOpenTarget({ app: "browser", forceNewInstance: true, route: page }, state)
+    ).not.toHaveProperty("forceNewInstance");
+
+    // With two windows, a page opens where it shows. Another page goes to the last window used.
+    const beside = { ...open, id: "w2", route: { pathname: "/browser/brw_3", search } };
+    const pair = { ...state, windows: { w1: open, w2: beside }, focusOrder: ["w1", "w2"] };
+    expect(browserOpenTarget({ app: "browser", route: beside.route }, pair)).toEqual({
+      app: "browser",
+      instanceKey,
+      windowId: "w2",
+      route: beside.route,
+    });
+    const other = { pathname: "/browser/brw_4", search };
+    expect(browserOpenTarget({ app: "browser", route: other }, pair)).toEqual({
+      app: "browser",
+      instanceKey,
+      route: other,
+    });
+  });
+
   it("Should resolve each terminal path as its own lazy app instance", () => {
     const resolved = resolveAppForPath("/terminal/term-4aa01f22e6c3");
     expect(resolved?.app.id).toBe("terminal");
@@ -72,8 +199,9 @@ describe("app registry", () => {
     expect(ids).not.toContain("jobs");
     expect(ids).not.toContain("triggers");
     expect(ids.indexOf("automations")).toBe(ids.indexOf("loops") + 1);
+    expect(OS_APPS.automations.title("en")).toBe("Automations");
+    expect(OS_APPS.automations.title("pt-BR")).toBe("Automações");
     expect(OS_APPS.automations).toMatchObject({
-      title: "Automations",
       paths: ["/automations"],
       dock: { group: 2 },
     });
@@ -85,7 +213,9 @@ describe("app registry", () => {
     const group = dockApps().find(apps => apps.some(app => app.id === "agents")) ?? [];
     const ids = group.map(app => app.id);
     expect(ids.indexOf("files")).toBe(ids.indexOf("agents") + 1);
-    expect(OS_APPS.files).toMatchObject({ title: "Files", paths: ["/files"], dock: { group: 2 } });
+    expect(OS_APPS.files.title("en")).toBe("Files");
+    expect(OS_APPS.files.title("pt-BR")).toBe("Arquivos");
+    expect(OS_APPS.files).toMatchObject({ paths: ["/files"], dock: { group: 2 } });
   });
 
   it("Should key one Files window per project, whichever surface opens it (UT-046)", () => {
@@ -217,6 +347,26 @@ const FALLBACK_CASES: readonly FallbackCase[] = [
   { app: "automations", label: "a job", pathname: "/automations/jobs/morning-digest" },
   { app: "automations", label: "a trigger", pathname: "/automations/triggers/rerun-delivery" },
   { app: "marketplace", label: "Browse", pathname: "/marketplace", strip: true },
+  {
+    app: "marketplace",
+    label: "a search",
+    pathname: "/marketplace",
+    search: { q: "review" },
+    strip: true,
+  },
+  {
+    app: "marketplace",
+    label: "the MCP servers",
+    pathname: "/marketplace",
+    search: { kind: "mcps" },
+    strip: true,
+  },
+  {
+    app: "marketplace",
+    label: "a category",
+    pathname: "/marketplace/categories/productivity",
+    strip: true,
+  },
   { app: "marketplace", label: "Installed", pathname: "/marketplace/installed", strip: true },
   { app: "marketplace", label: "an entry", pathname: "/marketplace/compozy-catalog%2Fskills" },
   {
@@ -294,6 +444,28 @@ describe("app loading fallbacks", () => {
     }
   );
 
+  // The page that then loads takes over the same shape: sections of cards on the home, one grid of
+  // cards for a search and for a category, and the server list for the MCPs kind.
+  it.each([
+    { label: "the home", pathname: "/marketplace", search: {}, cardGrids: 3 },
+    { label: "a search", pathname: "/marketplace", search: { q: "review" }, cardGrids: 1 },
+    { label: "a category", pathname: "/marketplace/categories/design", search: {}, cardGrids: 1 },
+    { label: "the MCP servers", pathname: "/marketplace", search: { kind: "mcps" }, cardGrids: 0 },
+  ])(
+    "Should load $label into $cardGrids grids of catalog cards",
+    ({ pathname, search, cardGrids }) => {
+      const Fallback = OS_APPS.marketplace.LoadingFallback;
+      if (!Fallback) throw new Error("marketplace has no loading fallback");
+
+      render(createElement(Fallback, { route: { pathname, search }, aggregate: false }));
+
+      expect(screen.queryAllByTestId("marketplace-grid-skeleton")).toHaveLength(cardGrids);
+      expect(screen.queryAllByTestId("settings-page-mcp-loading")).toHaveLength(
+        cardGrids === 0 ? 1 : 0
+      );
+    }
+  );
+
   it.each(FALLBACK_CASES.filter(({ strip }) => strip))(
     "Should publish $app's strip on $label into the frame's strip row above the body and leave the head alone",
     ({ app, pathname, search = {}, aggregate = false }) => {
@@ -304,7 +476,7 @@ describe("app loading fallbacks", () => {
       const { container } = render(
         createElement(
           OsWindowSurface,
-          { title: definition.title },
+          { title: definition.title("en") },
           createElement(Fallback, { route: { pathname, search }, aggregate })
         )
       );
@@ -315,7 +487,7 @@ describe("app loading fallbacks", () => {
       expect(body?.querySelector('[data-slot="toolbar-skeleton"]')).toBeNull();
       expect(row?.compareDocumentPosition(body as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       // Only the strip is published: the head still names the window.
-      expect(screen.getByTestId("topbar-title-text")).toHaveTextContent(definition.title);
+      expect(screen.getByTestId("topbar-title-text")).toHaveTextContent(definition.title("en"));
       expect(screen.getAllByRole("status")).toHaveLength(1);
       expect([...(row?.querySelectorAll(FOCUSABLE) ?? [])]).toEqual([]);
     }

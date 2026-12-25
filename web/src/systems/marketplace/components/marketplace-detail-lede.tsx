@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 
@@ -5,7 +8,7 @@ import { Pill, Time } from "@compozy/ui";
 
 import { ExtensionFormatBadge } from "@/systems/extensions";
 
-import { marketplaceSourceLabel } from "../lib/marketplace-installed-view";
+import { COMPOZY_CATALOG_SOURCE, marketplaceSourceLabel } from "../lib/marketplace-installed-view";
 import type { MarketplaceCatalogEntryResponse } from "../types";
 import { MarketplaceEntryLogo } from "./marketplace-entry-logo";
 import { marketplaceTierLabel } from "./marketplace-ui";
@@ -21,10 +24,12 @@ interface MarketplaceDetailLedeProps {
  * in the OS head.
  */
 function MarketplaceDetailLede({ data }: MarketplaceDetailLedeProps) {
+  const locale = useLocale();
+
   const entry = data.entry;
   const blocked = entry.trust?.decision === "blocked";
   const description = entry.description?.trim();
-  const meta = ledeMeta(data);
+  const meta = ledeMeta(data, locale);
 
   return (
     <header
@@ -39,7 +44,7 @@ function MarketplaceDetailLede({ data }: MarketplaceDetailLedeProps) {
           </h1>
           {entry.trust?.registry_tier === "unverified" ? (
             <Pill form="hollow" size="xs" tone="warning">
-              unverified
+              {m.marketplace_unverified({}, { locale })}
             </Pill>
           ) : null}
           <ExtensionFormatBadge format={entry.format} />
@@ -63,9 +68,9 @@ function MarketplaceDetailLede({ data }: MarketplaceDetailLedeProps) {
         ) : null}
         {blocked ? (
           <p className="mt-2 text-form-hint text-destructive">
-            Blocked by extensions policy.
+            {m.marketplace_blocked_by_extensions_policy({}, { locale })}
             <Link className="ms-1 underline underline-offset-3" to="/settings/extensions">
-              Settings › Extensions
+              {m.marketplace_settings_extensions({}, { locale })}
             </Link>
           </p>
         ) : null}
@@ -79,7 +84,7 @@ interface LedeMetaItem {
   node: ReactNode;
 }
 
-function ledeMeta(data: MarketplaceCatalogEntryResponse): LedeMetaItem[] {
+function ledeMeta(data: MarketplaceCatalogEntryResponse, locale = getLocale()): LedeMetaItem[] {
   const entry = data.entry;
   const items: LedeMetaItem[] = [];
   if (entry.author) items.push({ key: "author", node: <span>{entry.author}</span> });
@@ -88,17 +93,22 @@ function ledeMeta(data: MarketplaceCatalogEntryResponse): LedeMetaItem[] {
     key: "source",
     node: (
       <span data-testid="marketplace-detail-source" title={entry.source}>
-        From {marketplaceSourceLabel(entry.source)}
+        {entry.source === COMPOZY_CATALOG_SOURCE
+          ? m.marketplace_from_compozyos_catalog({}, { locale })
+          : m.marketplace_from_source(
+              { source: marketplaceSourceLabel(entry.source, locale) },
+              { locale }
+            )}
       </span>
     ),
   });
-  items.push({ key: "tier", node: <span>{marketplaceTierLabel(entry.tier)}</span> });
+  items.push({ key: "tier", node: <span>{marketplaceTierLabel(entry.tier, locale)}</span> });
   if (entry.updated_at) {
     items.push({
       key: "updated",
       node: (
         <span>
-          Updated <Time iso={entry.updated_at} />
+          {m.marketplace_updated({}, { locale })} <Time iso={entry.updated_at} />
         </span>
       ),
     });

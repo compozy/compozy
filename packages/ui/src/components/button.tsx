@@ -38,7 +38,14 @@ function Button({ className, variant = "default", size = "default", kbd, ...prop
             children: (
               <>
                 {props.children as React.ReactNode}
-                <Kbd aria-hidden="true">{kbd}</Kbd>
+                {/* The plate reset is direct here: a host such as TooltipTrigger replaces
+                    `data-slot`, so the slot selectors of Kbd do not always match. */}
+                <Kbd
+                  aria-hidden="true"
+                  className="min-w-0 bg-transparent px-0 text-current opacity-80 inset-ring-0"
+                >
+                  {kbd}
+                </Kbd>
               </>
             ),
           })}

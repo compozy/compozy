@@ -1,0 +1,47 @@
+---
+title: "compozy account"
+description: "Gerenciar a conta do Compozy Cloud neste computador"
+---
+
+## compozy account
+
+Gerenciar a conta do Compozy Cloud neste computador
+
+### Opções
+
+```
+  -h, --help   ajuda para account
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                              | Descrição                                             |
+| ---------------------------------------------------- | ----------------------------------------------------- |
+| [compozy account delete](/docs/cli/account/delete)   | Excluir sua conta do Compozy Cloud                    |
+| [compozy account devices](/docs/cli/account/devices) | Gerenciar os dispositivos conectados à sua conta      |
+| [compozy account email](/docs/cli/account/email)     | Definir suas preferências de e-mail do produto        |
+| [compozy account login](/docs/cli/account/login)     | Entrar pelo navegador                                 |
+| [compozy account logout](/docs/cli/account/logout)   | Sair da conta neste computador                        |
+| [compozy account status](/docs/cli/account/status)   | Mostrar o status da conta, do plano e do dispositivo  |
+| [compozy account token](/docs/cli/account/token)     | Gerenciar tokens de conta para uso local no CI        |
+| [compozy account upgrade](/docs/cli/account/upgrade) | Abrir a página de pagamento do plano Pro no navegador |

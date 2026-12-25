@@ -102,6 +102,11 @@ returned has none), `transcript_epoch` until the first clear or rewind. Pass 0 a
 case. `lineage` carries `kind`, `parent_session_id`, `root_session_id`, `ttl_expires_at` and `spawn_budget` in the
 compact result; the permission policy is in the full result.
 
+For [session checkpoints](/docs/sessions/checkpoints), `compozy__session_checkpoints` and
+`compozy__session_rewind_preview` return the list and preview in both compact and full results.
+Use the preview's `transcript_epoch`, `generation` and `max_sequence` together for rewind.
+Only the preview supplies the complete `restore_plan_digest`. Check `files_next_cursor` for more paths.
+
 Excerpt from a session waiting on a permission prompt:
 
 ```json

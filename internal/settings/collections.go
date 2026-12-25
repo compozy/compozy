@@ -458,7 +458,9 @@ func (s *service) providerCredentialStatus(
 	switch {
 	case vault.IsEnvRef(secretRef):
 		status.Source = settingsCredentialSourceEnv
-		status.Present = s.envPresent(strings.TrimSpace(strings.TrimPrefix(secretRef, "env:")))
+		// A reference that CompozyOS refuses to read counts as a missing credential.
+		envName, err := vault.EnvNameFromRef(secretRef)
+		status.Present = err == nil && s.envPresent(envName)
 		return status, nil
 	case vault.IsSecretRef(secretRef):
 		status.Source = "vault"

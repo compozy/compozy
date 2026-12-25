@@ -93,6 +93,8 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
+	// RequireSenderReservation prevents a background retry from creating a new admission without the original sender.
+	RequireSenderReservation bool `json:"require_sender_reservation,omitempty"`
 	// ExtensionNotice attributes generated content to the host-bound extension even when a tool call triggered it.
 	ExtensionNotice   bool                                       `json:"extension_notice,omitempty"`
 	WorkspaceID       string                                     `json:"workspace_id"`
@@ -129,9 +131,13 @@ type SessionPromptStatusParams struct {
 
 // SessionPromptStatusResult reports the state of the prompt identified by the admission.
 type SessionPromptStatusResult struct {
-	State        session.PromptAdmissionState `json:"state"`
-	TurnID       string                       `json:"turn_id,omitempty"`
-	QueueEntryID string                       `json:"queue_entry_id,omitempty"`
+	// ReceiptMissing distinguishes an absent key from an admission that can still commit.
+	ReceiptMissing bool `json:"receipt_missing,omitempty"`
+	// ReservationRetryable permits the same request to reclaim a reservation before dispatch.
+	ReservationRetryable bool                         `json:"reservation_retryable,omitempty"`
+	State                session.PromptAdmissionState `json:"state"`
+	TurnID               string                       `json:"turn_id,omitempty"`
+	QueueEntryID         string                       `json:"queue_entry_id,omitempty"`
 }
 
 // SessionRuntimeSetParams durably selects the default runtime for future prompts.
@@ -254,22 +260,25 @@ type SessionHealthGetParams = SessionTargetParams
 // SessionStatusGetParams identifies one authored-context session status row.
 type SessionStatusGetParams = SessionTargetParams
 
-// ListLogsParams filters workspace runtime logs.
+// ListLogsParams filters one page of the workspace runtime logs. The default limit is 200 rows. A limit
+// above 1,000 reads 1,000 rows. A full page can have more matching rows: send its lowest sequence as
+// before_seq to read older rows, or its highest sequence as after_seq to read newer rows.
 type ListLogsParams struct {
-	WorkspaceID   string    `json:"workspace_id"`
-	SessionID     string    `json:"session_id,omitempty"`
-	AgentName     string    `json:"agent_name,omitempty"`
-	Type          string    `json:"type,omitempty"`
-	RunID         string    `json:"run,omitempty"`
-	ActorKind     string    `json:"actor_kind,omitempty"`
-	ActorID       string    `json:"actor_id,omitempty"`
-	Provider      string    `json:"provider,omitempty"`
-	Outcome       string    `json:"outcome,omitempty"`
-	Component     string    `json:"component,omitempty"`
-	ErrorOnly     bool      `json:"error_only,omitempty"`
-	AfterSequence int64     `json:"after_seq,omitempty"`
-	Since         time.Time `json:"since,omitzero"`
-	Limit         int       `json:"limit,omitempty"`
+	WorkspaceID    string    `json:"workspace_id"`
+	SessionID      string    `json:"session_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	Type           string    `json:"type,omitempty"`
+	RunID          string    `json:"run,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	Provider       string    `json:"provider,omitempty"`
+	Outcome        string    `json:"outcome,omitempty"`
+	Component      string    `json:"component,omitempty"`
+	ErrorOnly      bool      `json:"error_only,omitempty"`
+	AfterSequence  int64     `json:"after_seq,omitempty"`
+	BeforeSequence int64     `json:"before_seq,omitempty"`
+	Since          time.Time `json:"since,omitzero"`
+	Limit          int       `json:"limit,omitempty"`
 }
 
 // SkillsListParams filters skills by workspace scope.

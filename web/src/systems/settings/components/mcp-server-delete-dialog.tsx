@@ -1,6 +1,10 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
 
 import { ConfirmDialog } from "@compozy/ui";
+
+import { inlineMessage } from "@/lib/inline-message";
 
 import type { SettingsMCPServerEntry } from "../types";
 
@@ -27,6 +31,8 @@ export function MCPServerDeleteDialog({
   onClose,
   onConfirm,
 }: MCPServerDeleteDialogProps) {
+  const locale = useLocale();
+
   const next = target?.source_metadata.shadowed_sources?.[0];
 
   return (
@@ -34,22 +40,29 @@ export function MCPServerDeleteDialog({
       open={Boolean(target)}
       tone="destructive"
       icon={Trash2}
-      title={target ? `Remove ${target.name}?` : "Remove server?"}
-      description="Sessions stop using it from their next message, and the keys and sign-in saved for it are deleted. You can add it again anytime."
+      title={
+        target
+          ? m.settings_mcp_remove_name({ name: target.name }, { locale })
+          : m.settings_mcp_remove_server({}, { locale })
+      }
+      description={m.settings_mcp_sessions_stop_using_it_from_their_next_message({}, { locale })}
       note={
         target && next ? (
           <span data-testid="settings-mcp-servers-delete-shadowed">
-            <SettingsSourceBadge source={next} /> also has a{" "}
-            <span className="font-mono">{target.name}</span> server. That one takes over after you
-            remove this one.
+            {inlineMessage(
+              (source, name) =>
+                m.settings_mcp_source_also_has_name_server({ source, name }, { locale }),
+              <SettingsSourceBadge source={next} />,
+              <span className="font-mono">{target.name}</span>
+            )}
           </span>
         ) : undefined
       }
       noteTone="info"
       error={error}
       isPending={isDeleting}
-      cancelLabel="Cancel"
-      confirmLabel="Remove server"
+      cancelLabel={m.settings_mcp_cancel({}, { locale })}
+      confirmLabel={m.settings_mcp_remove_server_9({}, { locale })}
       confirmIcon={Trash2}
       contentProps={{ "data-testid": "settings-mcp-servers-delete" }}
       noteProps={{ "data-testid": "settings-mcp-servers-delete-fallback" }}

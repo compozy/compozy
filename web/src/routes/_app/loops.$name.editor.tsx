@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -5,7 +7,13 @@ import { createOsRouteSync } from "@/systems/os";
 
 export const Route = createFileRoute("/_app/loops/$name/editor")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Editor" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_editor({}, { locale: getLocale() });
+        },
+      },
+    },
   }),
   loaderDeps: ({ search }) => ({ workspace: search.workspace }),
   loader: async ({ context, deps, params }) =>

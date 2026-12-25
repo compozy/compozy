@@ -1,12 +1,15 @@
-import { useState } from "react";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Brain } from "@compozy/ui/icons";
 
 import { TranscriptDisclosure } from "@compozy/ui";
 
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { compactSessionSummary } from "../lib/session-summary";
 
 import { cn } from "@/lib/utils";
 import { MessageMarkdown } from "@/systems/session/components/message-markdown";
+import { SessionShimmerLabel } from "@/systems/session/components/session-shimmer-label";
 
 export interface ThinkingBlockProps {
   thinking: string;
@@ -65,7 +68,9 @@ export function ThinkingBlock({
   revealOpen = false,
   onRevealRelease,
 }: ThinkingBlockProps) {
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const locale = useLocale();
+
+  const [userOpen, setUserOpen] = useDisclosureChoice("row");
   const live = !thinkingComplete;
   // Live reasoning rests as one line of what it is thinking now; its body opens
   // on its own only inside a work group the reader already disclosed.
@@ -90,14 +95,16 @@ export function ThinkingBlock({
           data-testid="thinking-trigger"
           aria-expanded={open}
           onClick={toggle}
-          className="flex w-full min-w-0 items-center rounded-sm px-1 py-0.5 text-left focus-visible:shadow-focus-ring focus-visible:outline-none"
+          className="flex min-h-transcript-line w-full min-w-0 items-center rounded-sm px-1 text-left focus-visible:shadow-focus-ring focus-visible:outline-none"
         >
           {preview ? (
             <span className="session-thinking-pulse min-w-0 truncate text-small-body text-subtle">
               {preview}
             </span>
           ) : (
-            <span className="session-shimmer text-small-body">Thinking…</span>
+            <SessionShimmerLabel className="text-small-body">
+              {m.transcript_cards_thinking({}, { locale })}
+            </SessionShimmerLabel>
           )}
         </button>
       ) : (
@@ -108,7 +115,7 @@ export function ThinkingBlock({
           icon={<Brain aria-hidden="true" className="size-3 shrink-0 text-subtle" />}
           label={
             <>
-              Thought
+              {m.transcript_cards_thought({}, { locale })}
               {preview ? (
                 <span className="ml-transcript-inline-gap text-faint">{preview}</span>
               ) : null}
@@ -119,7 +126,7 @@ export function ThinkingBlock({
       )}
       {open ? (
         <div
-          aria-label="Reasoning"
+          aria-label={m.transcript_cards_reasoning({}, { locale })}
           data-slot="thinking-detail"
           data-testid="thinking-content"
           role="region"
@@ -127,7 +134,7 @@ export function ThinkingBlock({
           className={cn(
             "mt-0.5 mb-1 ml-transcript-detail-indent max-h-60 overflow-y-auto border-l border-line pl-transcript-detail-gutter",
             "text-transcript-body leading-relaxed text-subtle select-text",
-            "[&_p]:text-fg/50 [&_li]:text-fg/50 [&_strong]:text-fg/60",
+            "[&_p]:text-subtle [&_li]:text-subtle [&_strong]:text-muted-foreground",
             "focus-visible:shadow-focus-ring focus-visible:outline-none"
           )}
         >

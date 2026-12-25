@@ -1,11 +1,11 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_core";
 import { TriangleAlert } from "@compozy/ui/icons";
 import { useId } from "react";
 
 import { Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 
 import type { RuntimeProviderOption } from "./types";
-
-const CATALOG_ISSUES_LABEL = "Model list issues";
 
 interface CatalogIssueRow {
   id: string;
@@ -49,6 +49,7 @@ export function RuntimeCatalogIssues({
   providerIssues,
 }: RuntimeCatalogIssuesProps) {
   const titleId = useId();
+  const catalogIssuesLabel = m.web_core_model_list_issues({}, { locale: useLocale() });
   const rows = catalogIssueRows(status, providers, providerIssues);
   if (rows.length === 0) return null;
 
@@ -56,8 +57,8 @@ export function RuntimeCatalogIssues({
     <Popover>
       <PopoverTrigger
         type="button"
-        aria-label={CATALOG_ISSUES_LABEL}
-        title={CATALOG_ISSUES_LABEL}
+        aria-label={catalogIssuesLabel}
+        title={catalogIssuesLabel}
         data-testid="runtime-selector-catalog-issues"
         className="grid size-6 shrink-0 place-items-center rounded-sm text-warning outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:shadow-focus-ring data-[popup-open]:bg-surface-2"
       >
@@ -71,7 +72,7 @@ export function RuntimeCatalogIssues({
         data-testid="runtime-selector-catalog-issues-popup"
       >
         <Eyebrow id={titleId} className="px-0.5 text-muted-foreground">
-          {CATALOG_ISSUES_LABEL}
+          {catalogIssuesLabel}
         </Eyebrow>
         <ul className="flex min-w-0 flex-col gap-2 px-0.5 wrap-anywhere">
           {rows.map(row => (

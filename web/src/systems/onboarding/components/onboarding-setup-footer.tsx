@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, Spinner, cn } from "@compozy/ui";
 
 import { ONBOARDING_SUMMARY_ID, type OnboardingSummary } from "../lib/onboarding-summary";
@@ -29,12 +31,13 @@ export function OnboardingSetupFooter({
   onBack,
   onContinue,
 }: OnboardingSetupFooterProps) {
+  const locale = useLocale();
   const danger = summary.tone === "destructive";
 
   return (
     <footer
       data-slot="onboarding-setup-footer"
-      className="flex min-h-setup-footer flex-none flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-4 py-2"
+      className="flex min-h-setup-footer flex-none flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-4 py-2 md:px-6"
     >
       <div
         className="flex min-w-0 grow basis-48 flex-col gap-0.5 wrap-anywhere"
@@ -53,7 +56,7 @@ export function OnboardingSetupFooter({
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {actions.canGoBack ? (
           <Button variant="ghost" size="lg" onClick={onBack} disabled={actions.busy}>
-            Back
+            {m.onboarding_back({}, { locale })}
           </Button>
         ) : null}
         <Button

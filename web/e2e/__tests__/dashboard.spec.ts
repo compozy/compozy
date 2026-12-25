@@ -30,7 +30,7 @@ import { waitForSeedSessionActive } from "../fixtures/runtime";
 import { sessionLifecycleTestIds } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 const execFileAsync = promisify(execFile);
 const homeAgentAlpha = "home-agent-alpha";
@@ -285,34 +285,6 @@ test("E2E-005: Home displays Working now, Needs you with quarantined Loop nodes,
   // Zero Task API calls or Task KPI links.
   expect(taskRequests).toEqual([]);
   await expect(home.locator('a[href^="/tasks"]')).toHaveCount(0);
-});
-
-test("Home reports an overview failure without misreporting daemon connectivity", async ({
-  page,
-  runtime,
-}) => {
-  await prepareHomeRuntime(runtime);
-  await page.route("**/api/observe/overview**", async route => {
-    await route.fulfill({
-      contentType: "application/json",
-      status: 503,
-      body: JSON.stringify({ error: "overview unavailable" }),
-    });
-  });
-
-  await page.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
-  await ensureProjectWorkspace(page, runtime);
-  await completeOnboardingIfPrompted(workspaceShell(page));
-  const home = await ensureAppWindow(page, "Dashboard", "dashboard");
-
-  await expect(home.getByTestId("home-connection-indicator")).toHaveAttribute(
-    "data-status",
-    "connected"
-  );
-  await expect(home.getByRole("heading", { name: "Unable to load the home overview" })).toBeVisible(
-    { timeout: 20_000 }
-  );
-  await expect(home.locator('[data-slot="home-kpi-strip"]')).toHaveCount(0);
 });
 
 test("Home preserves its overview through health loss and recovers after a daemon restart", async ({

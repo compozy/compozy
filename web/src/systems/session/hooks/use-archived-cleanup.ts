@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -64,7 +66,7 @@ export interface ArchivedCleanupModel {
   stop: () => void;
 }
 
-export const ALL_PROJECTS = "All projects";
+export const getAllProjects = m.session_actions_all_projects;
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -127,13 +129,15 @@ export function useArchivedCleanup({
   scope,
   projectName,
 }: ArchivedCleanupInput): ArchivedCleanupModel {
+  const locale = useLocale();
+
   const store = useStore(cleanupDialogLogic);
   const { open, options, dismissedRunId } = useSelector(store, snapshot => snapshot.context);
   const run = useQuery(sessionHistoryCleanupRunOptions(profile)).data ?? null;
   const active = run?.state === "running" ? run : null;
   // A finished run's outcome shows in its own scope until seen; progress shows everywhere.
   const ended = run && !active && run.id !== dismissedRunId && runInScope(run, scope) ? run : null;
-  const phase = cleanupPhase(active ?? ended);
+  const phase = cleanupPhase(active ?? ended, locale);
   const { count, ...preview } = useCleanupPreview({
     profile,
     scope,
@@ -190,6 +194,8 @@ function useCleanupPreview({
   /** What the dry run counted up to, on the daemon's clock; confirming is fenced to it. */
   count?: CleanupCount;
 } {
+  const locale = useLocale();
+
   const unchecked = nothingChecked(options.what);
   const counted = unchecked ? { ...options, what: DEFAULT_CLEANUP_OPTIONS.what } : options;
   const previewable = cleanupPreviewable(counted);
@@ -203,7 +209,9 @@ function useCleanupPreview({
     impact: shown ? plan && cleanupImpactFromPlan(plan, projectName) : EMPTY_CLEANUP_IMPACT,
     counts: plan?.choices,
     counting: previewable && (preview.isFetching || preview.isPlaceholderData),
-    previewError: preview.error ? errorText(preview.error, "The count failed.") : null,
+    previewError: preview.error
+      ? errorText(preview.error, m.session_actions_the_count_failed({}, { locale }))
+      : null,
     count: plan && {
       archivedBefore: plan.archived_before ?? undefined,
       countedAt: plan.counted_at,
@@ -213,6 +221,8 @@ function useCleanupPreview({
 
 /** Starting and stopping the profile's run; each answer becomes the run read at once. */
 function useCleanupRunMutations(profile: string) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const runKey = sessionKeys.historyCleanupRun(profile);
   const start = useMutation({
@@ -220,7 +230,9 @@ function useCleanupRunMutations(profile: string) {
       startSessionHistoryCleanup(profile, request),
     onSuccess: started => queryClient.setQueryData(runKey, started),
     onError: error => {
-      toast.error(errorText(error, "Couldn’t start cleaning up history"));
+      toast.error(
+        errorText(error, m.session_actions_couldnt_start_cleaning_up_history({}, { locale }))
+      );
       // A 409 means another window or the CLI started one: show its progress.
       void queryClient.invalidateQueries({ queryKey: runKey });
     },
@@ -228,7 +240,10 @@ function useCleanupRunMutations(profile: string) {
   const stop = useMutation({
     mutationFn: () => stopSessionHistoryCleanup(profile),
     onSuccess: stopped => queryClient.setQueryData(runKey, stopped),
-    onError: error => toast.error(errorText(error, "Couldn’t stop cleaning up history")),
+    onError: error =>
+      toast.error(
+        errorText(error, m.session_actions_couldnt_stop_cleaning_up_history({}, { locale }))
+      ),
   });
   return { start, stop };
 }
@@ -243,6 +258,8 @@ function useRunEndAnnouncement(
   projectName: (workspaceId: string) => string,
   onSettled: (runId: string) => void
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const watched = useRef<string | null>(null);
   const announce = useEffectEvent((ended: SessionHistoryCleanupRun) => {
@@ -256,20 +273,23 @@ function useRunEndAnnouncement(
       toast.success(
         deletedSentence(
           ended.deleted,
-          ended.all_workspaces ? ALL_PROJECTS : projectName(ended.workspace_id ?? "")
+          ended.all_workspaces
+            ? getAllProjects({}, { locale })
+            : projectName(ended.workspace_id ?? ""),
+          locale
         ),
         { id }
       );
     } else if (ended.state === "stopped") {
-      toast.message(stoppedSentence(ended), { id });
+      toast.message(stoppedSentence(ended, locale), { id });
     } else {
-      toast.error("Some sessions weren’t deleted", {
+      toast.error(m.session_actions_some_sessions_werent_deleted({}, { locale }), {
         id,
-        description: "Open Clean up history to see which, and try them again.",
+        description: m.session_actions_open_clean_up_history_to_see_which_and({}, { locale }),
       });
     }
     // Only an outcome with nothing to list or retry closes the dialog.
-    if (cleanupPhase(ended).kind === "form") onSettled(ended.id);
+    if (cleanupPhase(ended, locale).kind === "form") onSettled(ended.id);
   });
   useEffect(() => {
     if (!run) return;

@@ -1,0 +1,49 @@
+---
+title: Tokens da conta para CI e ambientes sem interface gráfica
+description: Use COMPOZY_ACCOUNT_TOKEN para acessar o daemon local do CompozyOS em runners de CI e automações sem interface gráfica.
+icon: Key
+---
+
+Entrar pelo navegador é pouco prático em runners de CI temporários ou máquinas sem interface gráfica controladas por scripts. Com um token da conta, basta uma variável de ambiente para usar o daemon local do CompozyOS. Você dispensa o registro do dispositivo e não concede acesso a computadores remotos.
+
+## Crie um token
+
+Crie um token com nome em **Configurações → Conta → Tokens da conta** ou em um terminal com a conta conectada.
+
+```bash
+compozy account token create --name ci
+```
+
+O CompozyOS mostra o segredo (`cpzat_…`) uma única vez. Guarde-o no gerenciador de segredos do provedor de CI.
+
+## Use um token em CI ou em execuções sem interface gráfica
+
+Exporte `COMPOZY_ACCOUNT_TOKEN` no ambiente que inicia o daemon do CompozyOS.
+
+```bash
+export COMPOZY_ACCOUNT_TOKEN="cpzat_..."
+compozy daemon start
+compozy session list -o json
+```
+
+Quando a CLI inicia um daemon desvinculado do terminal, ela transmite o token por uma variável interna. O daemon remove ambas as variáveis do ambiente antes de iniciar qualquer processo de agente, terminal ou hook. Ele mantém o token na memória durante toda a execução. Informe `COMPOZY_ACCOUNT_TOKEN` sempre que iniciar ou reiniciar uma instalação autenticada por token.
+
+## O que um token da conta permite
+
+- **Uso exclusivo do daemon local.** O token libera sessões locais, workspaces, Loops, tarefas, ferramentas e automações nessa instalação.
+- **Restrições de acesso remoto e da conta.** O token não pode listar ou adicionar computadores remotos, ativar o acesso remoto nem gerenciar dispositivos. Também não pode alterar preferências de e-mail, criar outros tokens ou abrir a página de pagamento. Essas chamadas falham com `account_token_local_only`.
+- **Sem registro de dispositivo.** A troca do token não cria um registro de dispositivo, não registra uma chave de dispositivo nem incrementa a época de segurança da conta.
+- **Reutilização entre runners.** Vários jobs de CI ou contêineres podem iniciar ao mesmo tempo com o mesmo token. O Compozy Cloud acompanha cada instalação ativa separadamente.
+
+## Nova troca e revogação
+
+O daemon troca `COMPOZY_ACCOUNT_TOKEN` na inicialização. Depois, enquanto está ocioso, repete a troca no máximo uma vez a cada 24 horas. Um runner de CI novo precisa alcançar o Compozy Cloud e concluir a primeira troca para entrar. Após o login, o daemon em execução mantém o acesso durante falhas temporárias de rede ou indisponibilidade da nuvem.
+
+Liste e revogue os tokens em **Configurações → Conta → Tokens da conta** ou pela CLI.
+
+```bash
+compozy account token list
+compozy account token revoke atk_8d2k1m
+```
+
+Após a revogação, as instalações que usam o token passam para `reauth_required` (`token_revoked`) na próxima troca. Os turnos de agentes em execução terminam antes que a instalação exija outro token ou login interativo.

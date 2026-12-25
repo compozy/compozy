@@ -91,6 +91,7 @@ func setMoveReleaseScopes(
 
 // IT-006. Real capture and release across the local API, CLI, native tools and a scoped device.
 func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
+	t.Parallel()
 	t.Run("Should recheck reviewed files and honor the remote device scopes", func(t *testing.T) {
 		var edit atomic.Pointer[moveCheckoutEdit]
 		lab := newMoveDaemonLab(t, t.TempDir(), editSourceAtPrepare(&edit))
@@ -144,7 +145,7 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			"--preview",
 			"--json",
 		}
-		if code := cli.ExecuteContext(t.Context(), args, &stdout, &stderr); code != 0 {
+		if code := cli.ExecuteContextInHome(t.Context(), controller.home, args, &stdout, &stderr); code != 0 {
 			t.Fatalf("release preview exit %d: %s", code, &stderr)
 		}
 		var fromCLI contract.ReleaseCheckoutPreview
@@ -221,7 +222,7 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 					"--yes",
 					"--json",
 				}
-				if code := cli.ExecuteContext(t.Context(), args, &stdout, &stderr); code != 0 {
+				if code := cli.ExecuteContextInHome(t.Context(), controller.home, args, &stdout, &stderr); code != 0 {
 					t.Fatalf("release exit %d: %s", code, &stderr)
 				}
 				raw = stdout.Bytes()

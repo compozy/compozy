@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Bell, ChevronDown, Command, LayoutGrid } from "@compozy/ui/icons";
 
 import {
@@ -233,6 +235,7 @@ function MenuBarIdentity({
   OsMenuBarProps,
   "workspace" | "logoMenu" | "workspaceMenu" | "scopeControl" | "hostedControl"
 >) {
+  const locale = useLocale();
   // Compact (<960px, `OS_COMPACT_BREAKPOINT`): the shell stops passing `menus`;
   // mark, globe toggle, and chip stay leading. Hidden actions stay in the palette.
   const wrapMenus = Boolean(logoMenu || workspaceMenu);
@@ -259,7 +262,10 @@ function MenuBarIdentity({
   return (
     <div data-slot="os-menubar-identity" className="contents [&>*]:[app-region:no-drag]">
       {wrapMenus ? (
-        <Menubar aria-label="System menu" className={cn("shrink-0 gap-0.5", WINDOW_NO_DRAG)}>
+        <Menubar
+          aria-label={m.shell_system_menu({}, { locale })}
+          className={cn("shrink-0 gap-0.5", WINDOW_NO_DRAG)}
+        >
           {logoControl}
         </Menubar>
       ) : (
@@ -268,7 +274,7 @@ function MenuBarIdentity({
       {scopeControl}
       {wrapMenus ? (
         <Menubar
-          aria-label="Project"
+          aria-label={m.shell_project({}, { locale })}
           className={cn(
             "min-w-20 gap-0.5 @max-[26rem]/bar:min-w-15 @max-[23rem]/bar:min-w-14",
             WINDOW_NO_DRAG
@@ -309,10 +315,11 @@ export function OsMenuBar({
   className,
   ...props
 }: OsMenuBarProps) {
+  const locale = useLocale();
   return (
     <header
       data-slot="os-menubar"
-      aria-label="System bar"
+      aria-label={m.shell_system_bar({}, { locale })}
       className={cn(
         "flex h-menubar shrink-0 items-center bg-rail select-none",
         WINDOW_DRAG,
@@ -354,7 +361,7 @@ export function OsMenuBar({
               <span aria-hidden="true" className="mx-1.5 h-4.5 w-px shrink-0 bg-line" />
               <Menubar
                 data-slot="os-menubar-menus"
-                aria-label="App menus"
+                aria-label={m.shell_app_menus({}, { locale })}
                 className={cn("shrink-0 gap-0.5", WINDOW_NO_DRAG)}
               >
                 {menus}
@@ -375,10 +382,10 @@ export function OsMenuBar({
             )}
           >
             {pager}
-            <ControlTooltip label="All desktops">
+            <ControlTooltip label={m.shell_all_desktops({}, { locale })}>
               <Control
                 data-slot="os-menubar-desktops"
-                aria-label="All desktops"
+                aria-label={m.shell_all_desktops({}, { locale })}
                 aria-haspopup={onDesktopsClick ? "dialog" : undefined}
                 aria-expanded={onDesktopsClick ? desktopsOpen : undefined}
                 className={cn(ICON_BUTTON, desktopsOpen && "bg-rail-selected text-fg")}
@@ -399,7 +406,11 @@ export function OsMenuBar({
             ) : null}
             <Control
               data-slot="os-menubar-bell"
-              aria-label={notifications ? `Attention, ${notifications} waiting` : "Attention"}
+              aria-label={
+                notifications
+                  ? m.shell_attention_waiting({ notifications }, { locale })
+                  : m.shell_attention({}, { locale })
+              }
               aria-haspopup={wrapBellTrigger ? "true" : undefined}
               className={ICON_BUTTON}
               wrap={wrapBellTrigger}
@@ -415,14 +426,14 @@ export function OsMenuBar({
             <ControlTooltip
               label={
                 <>
-                  Command palette
+                  {m.shell_command_palette({}, { locale })}
                   {commandShortcutLabel ? <Kbd>{commandShortcutLabel}</Kbd> : null}
                 </>
               }
             >
               <Control
                 data-slot="os-menubar-command"
-                aria-label="Command palette"
+                aria-label={m.shell_command_palette({}, { locale })}
                 aria-keyshortcuts={commandKeyShortcuts || undefined}
                 className={ICON_BUTTON}
                 onClick={onCommandClick}

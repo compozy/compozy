@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -51,7 +50,7 @@ func applyAutomationScheduleReliability(
 	input automationScheduleReliabilityInput,
 ) error {
 	if schedule == nil {
-		return errors.New("cli: automation schedule is required")
+		return cliErrorf("cli: automation schedule is required")
 	}
 	if cmd.Flags().Changed(automationCatchUpPolicyKey) {
 		policy, err := parseAutomationCatchUpPolicy(input.CatchUpPolicyRaw)
@@ -64,7 +63,7 @@ func applyAutomationScheduleReliability(
 		schedule.MisfireGraceSeconds = input.MisfireGraceSeconds
 	}
 	if err := schedule.Validate(automationScheduleKey); err != nil {
-		return fmt.Errorf("cli: %w", err)
+		return automationValidationError(err)
 	}
 	return nil
 }
@@ -76,7 +75,7 @@ func parseAutomationCatchUpPolicy(raw string) (automationpkg.SchedulerCatchUpPol
 	}
 	policy := automationpkg.SchedulerCatchUpPolicy(value)
 	if err := policy.Validate("catch_up_policy"); err != nil {
-		return "", fmt.Errorf("cli: --%s: %w", automationCatchUpPolicyKey, err)
+		return "", automationValidationError(fmt.Errorf("--%s: %w", automationCatchUpPolicyKey, err))
 	}
 	return policy, nil
 }
@@ -84,7 +83,7 @@ func parseAutomationCatchUpPolicy(raw string) (automationpkg.SchedulerCatchUpPol
 func parseAutomationScheduleFlag(raw string) (automationpkg.ScheduleSpec, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return automationpkg.ScheduleSpec{}, errors.New("cli: --schedule is required")
+		return automationpkg.ScheduleSpec{}, cliErrorf("cli: --schedule is required")
 	}
 
 	lower := strings.ToLower(value)
@@ -106,7 +105,7 @@ func parseAutomationScheduleFlag(raw string) (automationpkg.ScheduleSpec, error)
 	}
 
 	if err := spec.Validate(automationScheduleKey); err != nil {
-		return automationpkg.ScheduleSpec{}, fmt.Errorf("cli: %w", err)
+		return automationpkg.ScheduleSpec{}, automationValidationError(err)
 	}
 	return spec, nil
 }
@@ -114,7 +113,7 @@ func parseAutomationScheduleFlag(raw string) (automationpkg.ScheduleSpec, error)
 func normalizeAutomationAtTime(raw string) (string, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return "", errors.New("cli: at-schedule timestamp is required")
+		return "", cliErrorf("cli: at-schedule timestamp is required")
 	}
 
 	for _, layout := range []string{
@@ -129,8 +128,7 @@ func normalizeAutomationAtTime(raw string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf(
-		"cli: invalid at-schedule timestamp %q: use RFC3339 or YYYY-MM-DDTHH:MM",
+	return "", cliErrorf("cli: invalid at-schedule timestamp %q: use RFC3339 or YYYY-MM-DDTHH:MM",
 		value,
 	)
 }

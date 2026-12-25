@@ -63,7 +63,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 			)
 		}
 		if nextCursor > cursor || len(page.Entries) > 0 {
-			if err := h.writeTranscriptDeltaPage(writer, sessionID, info, *page, nextCursor); err != nil {
+			if err := h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, *page, nextCursor); err != nil {
 				return cursor, generation, err
 			}
 			cursor = nextCursor
@@ -105,6 +105,7 @@ func (h *BaseHandlers) queryTranscriptChangesPage(
 }
 
 func (h *BaseHandlers) writeTranscriptDeltaPage(
+	ctx context.Context,
 	writer FlushWriter,
 	sessionID string,
 	info *session.Info,
@@ -112,10 +113,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 	cursor int64,
 ) error {
 	workspaceID, workspacePath := h.streamWorkspaceFields(info)
-	entries := page.Entries
-	if entries == nil {
-		entries = []transcript.Entry{}
-	}
+	entries := transcriptEntriesFor(ctx, page.Entries)
 	return WriteSSE(writer, SSEMessage{
 		ID:   strconv.FormatInt(cursor, 10),
 		Name: contract.SessionStreamEventTranscriptDelta,

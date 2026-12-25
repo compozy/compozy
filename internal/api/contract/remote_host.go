@@ -8,15 +8,18 @@ import (
 )
 
 const (
-	RemotePath        = "/api/remote"
-	RemoteLinkPath    = RemotePath + "/link"
-	RemoteDevicesPath = remoteproto.RemoteDevicesPath
+	RemotePath         = "/api/remote"
+	RemoteLinkPath     = RemotePath + "/link"
+	RemoteDevicesPath  = remoteproto.RemoteDevicesPath
+	RemotePushTestPath = RemotePath + "/push/test"
 )
 
 type RemoteStatusResponse remotehost.Status
 type RemotePatchRequest remotehost.Patch
 type RemoteDeviceResponse remotehost.Device
 type RemoteDevicePatchRequest remotehost.DevicePatch
+type RemotePushTestRequest remoteproto.PushTestRequest
+type RemotePushTestResponse remoteproto.PushTestResult
 
 type RemoteDevicesResponse struct {
 	Devices []RemoteDeviceResponse `json:"devices"`

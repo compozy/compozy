@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { PackageX } from "@compozy/ui/icons";
 import { useRef } from "react";
 
@@ -47,6 +49,8 @@ function MarketplaceDetail({
 }
 
 function MarketplaceDetailNotFound({ onBack }: { onBack: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className={cn(PAGE_CONTENT_GUTTER, "flex flex-col pb-20")}>
       <Empty
@@ -54,11 +58,11 @@ function MarketplaceDetailNotFound({ onBack }: { onBack: () => void }) {
         className="py-14"
         titleAs="h2"
         icon={PackageX}
-        title="This item is no longer in the marketplace"
-        description="The catalog source no longer returns this entry."
+        title={m.marketplace_this_item_is_no_longer_in_the_marketplace({}, { locale })}
+        description={m.marketplace_the_catalog_source_no_longer_returns_this_entry({}, { locale })}
         action={
           <Button onClick={onBack} size="sm" type="button" variant="neutral">
-            Back to marketplace
+            {m.marketplace_back_to_marketplace({}, { locale })}
           </Button>
         }
       />

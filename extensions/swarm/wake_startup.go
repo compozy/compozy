@@ -13,9 +13,13 @@ import (
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-const reconcileInterval = 30 * time.Second
+const (
+	reconcileInterval     = 30 * time.Second
+	quiescentReconcileTTL = 10 * time.Minute
+)
 
 type backgroundSwarm struct {
 	workspace, swarm string
@@ -24,19 +28,25 @@ type backgroundSwarm struct {
 type backgroundWork struct {
 	mu      sync.Mutex
 	notices map[backgroundSwarm]map[string]*sdk.SessionChangedNotification
-	panels  map[string]struct{}
+	// panels holds the caller sessions per workspace. An empty session refreshes every swarm.
+	panels map[string]map[string]struct{}
 }
 
-func (w *backgroundWork) refresh(workspace string) {
+func (w *backgroundWork) refresh(workspace, session string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.panels == nil {
-		w.panels = make(map[string]struct{})
+		w.panels = make(map[string]map[string]struct{})
 	}
-	w.panels[workspace] = struct{}{}
+	if w.panels[workspace] == nil {
+		w.panels[workspace] = make(map[string]struct{})
+	}
+	w.panels[workspace][session] = struct{}{}
 }
 
-func (w *backgroundWork) drain() (map[backgroundSwarm]map[string]*sdk.SessionChangedNotification, map[string]struct{}) {
+func (w *backgroundWork) drain() (
+	map[backgroundSwarm]map[string]*sdk.SessionChangedNotification, map[string]map[string]struct{},
+) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	notices, panels := w.notices, w.panels
@@ -48,6 +58,7 @@ func (p *provider) queueSessionChange(frame *sdk.SessionChangedNotification) {
 	if frame.Annotation.Namespace != Name || frame.WorkspaceID == "" || frame.Annotation.Key == "" {
 		return
 	}
+	p.markWorkspaceActive(frame.WorkspaceID)
 	w := &p.background
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -87,17 +98,47 @@ func (p *provider) runReconciliation(ctx context.Context, host *sdk.HostAPI) err
 
 func (p *provider) runBackgroundBatch(ctx context.Context, host sessionHost) {
 	notices, panels := p.background.drain()
-	if panels == nil {
-		panels = make(map[string]struct{})
-	}
+	refreshes := make(map[string]swarmCatalogs)
 	for key, swarm := range notices {
 		frames := slices.Collect(maps.Values(swarm))
-		p.checkWorkspace(ctx, key.workspace, host, frames...)
-		panels[key.workspace] = struct{}{}
+		if refreshes[key.workspace] == nil {
+			refreshes[key.workspace] = make(swarmCatalogs)
+		}
+		refreshes[key.workspace][key.swarm] = p.checkWorkspace(ctx, key.workspace, host, frames...)
 	}
-	for workspace := range panels {
-		p.checkPanels(ctx, workspace, host)
+	for workspace, sessions := range panels {
+		catalogs := refreshes[workspace]
+		if catalogs == nil {
+			catalogs = make(swarmCatalogs)
+			refreshes[workspace] = catalogs
+		}
+		for session := range sessions {
+			id := p.participantSwarm(ctx, workspace, session)
+			if _, known := catalogs[id]; !known {
+				catalogs[id] = nil
+			}
+		}
 	}
+	for workspace, catalogs := range refreshes {
+		p.checkPanels(ctx, workspace, host, catalogs)
+	}
+}
+
+// participantSwarm resolves the swarm that a participant's tool call changed.
+// It returns every swarm when the caller is not a participant.
+func (p *provider) participantSwarm(ctx context.Context, workspace, session string) string {
+	if session == "" {
+		return everySwarm
+	}
+	db, err := p.stores.open(ctx, workspace)
+	if err != nil {
+		return everySwarm
+	}
+	caller, err := lookupSession(ctx, db, session)
+	if err != nil {
+		return everySwarm
+	}
+	return caller.swarmID
 }
 
 func (p *provider) reconcileStoredWorkspaces(ctx context.Context, host sessionHost) {
@@ -124,24 +165,89 @@ func (p *provider) reconcileStoredWorkspaces(ctx context.Context, host sessionHo
 		if _, err := os.Stat(filepath.Join(root, entry.Name(), databaseName)); err != nil {
 			continue
 		}
-		p.checkWorkspace(ctx, workspace, host)
-		p.queuePanelRefresh(workspace)
+		now := p.now()
+		if p.shouldSkipQuiescentWorkspace(ctx, workspace, now) {
+			continue
+		}
+		catalog, quiescentCandidate, err := p.checkWorkspaceWithCatalog(ctx, workspace, host, now)
+		if err == nil && catalog != nil {
+			allBadgesOK := p.checkPanels(ctx, workspace, host, swarmCatalogs{everySwarm: catalog})
+			if quiescentCandidate && allBadgesOK && !p.hasOpenPanelView(workspace) {
+				p.markWorkspaceQuiescent(workspace, now)
+			}
+		} else {
+			p.queuePanelRefresh(workspace)
+		}
 	}
+}
+
+func (p *provider) now() time.Time {
+	if p.nowFunc != nil {
+		return p.nowFunc()
+	}
+	return time.Now()
+}
+
+func (p *provider) markWorkspaceActive(workspace string) {
+	p.quiescentMu.Lock()
+	delete(p.quiescentWorkspaces, workspace)
+	p.quiescentMu.Unlock()
+}
+
+func (p *provider) markWorkspaceQuiescent(workspace string, now time.Time) {
+	p.quiescentMu.Lock()
+	if p.quiescentWorkspaces == nil {
+		p.quiescentWorkspaces = make(map[string]time.Time)
+	}
+	p.quiescentWorkspaces[workspace] = now
+	p.quiescentMu.Unlock()
+}
+
+func (p *provider) shouldSkipQuiescentWorkspace(ctx context.Context, workspace string, now time.Time) bool {
+	p.quiescentMu.Lock()
+	quiescentSince, ok := p.quiescentWorkspaces[workspace]
+	p.quiescentMu.Unlock()
+	if !ok || now.Sub(quiescentSince) >= quiescentReconcileTTL {
+		return false
+	}
+	if p.hasOpenPanelView(workspace) {
+		return false
+	}
+	db, err := p.stores.open(ctx, workspace)
+	if err != nil || db.readOnly {
+		return false
+	}
+	active, err := workspaceHasActiveWork(ctx, db, now)
+	return err == nil && !active
 }
 
 func (p *provider) checkWorkspace(
 	ctx context.Context, workspace string, host sessionHost, frames ...*sdk.SessionChangedNotification,
-) {
+) map[string]contracts.AnnotatedSessionSummary {
+	// checkWorkspaceWithCatalog logs reconciliation errors directly.
+	catalog, _, err := p.checkWorkspaceWithCatalog(ctx, workspace, host, p.now(), frames...)
+	if err != nil {
+		return nil
+	}
+	return catalog
+}
+
+func (p *provider) checkWorkspaceWithCatalog(
+	ctx context.Context, workspace string, host sessionHost, now time.Time, frames ...*sdk.SessionChangedNotification,
+) (map[string]contracts.AnnotatedSessionSummary, bool, error) {
 	check, cancel := context.WithTimeout(ctx, reconcileInterval)
-	err := p.reconcileWorkspace(check, workspace, host, time.Now(), frames...)
+	catalog, quiescent, err := p.reconcileWorkspaceWithCatalog(check, workspace, host, now, frames...)
 	cancel()
 	if err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Could not reconcile swarms", "workspace_id", workspace, "error", err)
 	}
+	return catalog, quiescent, err
 }
 
-func (p *provider) checkPanels(ctx context.Context, workspace string, host sessionHost) {
+func (p *provider) checkPanels(
+	ctx context.Context, workspace string, host sessionHost, catalogs swarmCatalogs,
+) bool {
 	check, cancel := context.WithTimeout(ctx, reconcileInterval)
 	defer cancel()
-	p.refreshPanels(check, workspace, host)
+	return p.refreshPanelsWithCatalogs(check, workspace, host, catalogs)
 }

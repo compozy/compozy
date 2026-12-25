@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { CornerUpLeft } from "@compozy/ui/icons";
 
 import { Icon } from "@compozy/ui";
@@ -19,10 +21,11 @@ export interface OsPaletteBreadcrumbProps {
  * pushing the query field around.
  */
 export function OsPaletteBreadcrumb({ breadcrumb }: OsPaletteBreadcrumbProps) {
+  const locale = useLocale();
   const last = breadcrumb.visible.length - 1;
   return (
     <nav
-      aria-label="Location"
+      aria-label={m.shell_location({}, { locale })}
       data-testid="os-palette-breadcrumb"
       className={cn(
         "flex items-center gap-1.5 pt-2 pb-1.5 text-eyebrow text-muted-foreground",
@@ -32,7 +35,7 @@ export function OsPaletteBreadcrumb({ breadcrumb }: OsPaletteBreadcrumbProps) {
       <Icon as={CornerUpLeft} size="sm" className="shrink-0 text-subtle" aria-hidden="true" />
       {breadcrumb.truncated ? (
         <>
-          <span data-slot="os-palette-crumb-more" title="Earlier levels">
+          <span data-slot="os-palette-crumb-more" title={m.shell_earlier_levels({}, { locale })}>
             …
           </span>
           <span aria-hidden="true" className="text-faint">

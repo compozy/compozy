@@ -26,6 +26,7 @@ const (
 		terminalpkg.ErrorCodeSubscriberLimitReached,
 	)
 	TerminalErrorExited                 TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeExited)
+	TerminalErrorActivityChanged        TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeActivityChanged)
 	TerminalErrorExpired                TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeExpired)
 	TerminalErrorInteractiveUnavailable TerminalErrorCode = TerminalErrorCode(
 		terminalpkg.ErrorCodeInteractiveUnavailable,

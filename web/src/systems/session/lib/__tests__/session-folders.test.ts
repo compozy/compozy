@@ -33,7 +33,7 @@ import {
   pinnedReorderBatches,
   placeId,
   sectionsVisibleOrder,
-  SESSION_BULK_MOVE_DIFFERENT_COMPUTERS,
+  getSessionBulkMoveDifferentComputers,
   sessionBulkMove,
   sessionBulkMoveBlockedReason,
   sessionBulkMoveIds,
@@ -143,6 +143,20 @@ describe("buildSessionListSections", () => {
     ]);
     expect(sections.folders[2]!.threads).toEqual([]);
     expect(ids(sections.root)).toEqual(["root-a"]);
+  });
+
+  it("Should keep the thread of an unchanged session when another session changes", () => {
+    const rows = [session("root-a"), session("child", undefined, "root-a"), session("root-b")];
+    const [first, second] = buildSessionListThreads(rows, "");
+    const renamed = { ...rows[2]!, name: "Renamed" };
+    const next = buildSessionListThreads([rows[0]!, rows[1]!, renamed], "");
+    expect(next[0]).toBe(first);
+    expect(next[1]).not.toBe(second);
+    expect(next[1]?.session).toBe(renamed);
+
+    const child = { ...rows[1]!, name: "Renamed child" };
+    const [changed] = buildSessionListThreads([rows[0]!, child, renamed], "");
+    expect(changed?.childSessions).toEqual([child]);
   });
 
   it.each([
@@ -380,7 +394,8 @@ describe("visibleSessionOrder", () => {
     const group = projectSessionGroup(
       "ws",
       { all: 1, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws", name: "Project" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws", name: "Project" }], lens: { profile: "default" } },
+      "en"
     );
     const view: SessionListOrderSource = {
       groups: [group],
@@ -854,7 +869,8 @@ describe("project folders", () => {
         { id: "ws-c", name: "C" },
       ],
       lens: { profile: "default" },
-    }
+    },
+    "en"
   );
   const folder = (id: string, position: number) => ({
     id,
@@ -899,13 +915,13 @@ describe("project folders", () => {
     const served = groups.filter(group => group.key === "project:ws-b");
     const input = { workspaces, lens: { profile: "default" }, placements: layout.placements };
 
-    const hidden = projectGroupsForView(served, { ...input, showEmpty: false });
+    const hidden = projectGroupsForView(served, { ...input, showEmpty: false }, "en");
     const calm = buildProjectGroupTree(hidden, layout, { hideEmptyFolders: true });
     // f1 holds only empty projects and hides with them; f2 holds none and stays for a drop.
     expect(calm.folders.map(node => [node.folder.id, node.groups.length])).toEqual([["f2", 0]]);
     expect(calm.root.map(group => group.key)).toEqual(["project:ws-b"]);
 
-    const shown = projectGroupsForView(served, { ...input, showEmpty: true });
+    const shown = projectGroupsForView(served, { ...input, showEmpty: true }, "en");
     const full = buildProjectGroupTree(shown, layout);
     expect(full.folders[0]!.groups.map(group => [group.key, group.total])).toEqual([
       ["project:ws-a", 0],
@@ -919,7 +935,7 @@ describe("project folders", () => {
     ]);
     // Without a placed User or with nothing registered, nothing extra joins.
     expect(
-      projectGroupsForView(served, { workspaces: [], lens: input.lens, showEmpty: true })
+      projectGroupsForView(served, { workspaces: [], lens: input.lens, showEmpty: true }, "en")
     ).toEqual(served);
   });
 
@@ -1005,7 +1021,7 @@ describe("cross-computer folder move and drag refusal (T-F2)", () => {
       remoteKey,
     ]);
     expect(move.computerIds).toEqual(["local", "cmp_devbox"]);
-    expect(sessionBulkMoveBlockedReason(move)).toBe(SESSION_BULK_MOVE_DIFFERENT_COMPUTERS);
+    expect(sessionBulkMoveBlockedReason(move)).toBe(getSessionBulkMoveDifferentComputers());
   });
 
   it("Should flag another computer as refused while dragging across computers", () => {

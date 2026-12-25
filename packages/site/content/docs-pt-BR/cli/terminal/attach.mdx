@@ -1,0 +1,42 @@
+---
+title: "compozy terminal attach"
+description: "Conectar a um terminal em execução"
+---
+
+## compozy terminal attach
+
+Conectar a um terminal em execução
+
+```
+compozy terminal attach <id> [flags]
+```
+
+### Opções
+
+```
+      --after-seq uint     Retomar após esta sequência de bytes
+      --cols uint16        Colunas do terminal (padrão 80)
+  -h, --help               ajuda para attach
+      --rows uint16        Linhas do terminal (padrão 24)
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando grava um fluxo de terminal interativo. As flags herdadas `-o, --output` e `--json` não serializam os bytes do terminal conectado.
+
+| Formato | Saída em fluxo                  |
+| ------- | ------------------------------- |
+| `human` | Exibição interativa no terminal |
+| `json`  | Sem suporte                     |
+| `jsonl` | Sem suporte                     |
+| `toon`  | Sem suporte                     |

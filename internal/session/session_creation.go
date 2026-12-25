@@ -122,6 +122,16 @@ func (m *Manager) EnsureCreated(ctx context.Context, optsInput *CreateOpts) (Ens
 		return EnsureCreatedResult{SessionID: desiredID, Outcome: EnsureCreatedOutcomeExistingMatch}, nil
 	}
 
+	ctx, releaseSlot, err := m.holdAgentSlot(ctx, 0, nil)
+	if err != nil {
+		return EnsureCreatedResult{}, creationError(
+			EffectKnownFalse,
+			SessionCreationCodeInvalid,
+			err,
+		)
+	}
+	var created *Session
+	defer func() { releaseSlot(created) }()
 	spec, err := m.prepareCreateStart(ctx, &opts)
 	if err != nil {
 		return EnsureCreatedResult{}, creationError(
@@ -130,7 +140,7 @@ func (m *Manager) EnsureCreated(ctx context.Context, optsInput *CreateOpts) (Ens
 			err,
 		)
 	}
-	created, err := m.startSession(ctx, &spec)
+	created, err = m.startSession(ctx, &spec)
 	if err != nil {
 		return EnsureCreatedResult{}, creationError(
 			EffectUnknown,

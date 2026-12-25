@@ -3,9 +3,11 @@
     "icon": "Activity",
     "pages": [
         "lifecycle",
+        "checkpoints",
         "board",
         "linked-work",
         "mentions",
+        "search",
         "control-plane",
         "orchestration",
         "safe-spawn",

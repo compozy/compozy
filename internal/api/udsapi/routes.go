@@ -32,6 +32,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerAppSDKRoutes(api, handlers)
 		core.RegisterIngressRoutes(api, handlers.BaseHandlers)
 		core.RegisterMigrationNoticeRoutes(api, handlers.BaseHandlers)
+		core.RegisterCaseRoutes(api, handlers.BaseHandlers)
 		registerOnboardingRoutes(api, handlers)
 		registerFilesystemRoutes(api, handlers)
 		registerNotificationRoutes(api, handlers)
@@ -39,6 +40,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerWorkspaceRoutes(api, handlers)
 		registerWorktreeRoutes(api, handlers)
 		registerWindowManagerRoutes(api, handlers)
+		registerBrowserRoutes(api, handlers)
 		registerTerminalRoutes(api, handlers)
 		registerCmdPaletteRoutes(api, handlers)
 		registerSessionRoutes(api, handlers)
@@ -65,6 +67,10 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerProviderUsageRoutes(api, handlers)
 	})
 	signIn.Validate()
+
+	if engine, ok := router.(*gin.Engine); ok {
+		engine.NoRoute(core.RespondRouteNotFound)
+	}
 }
 
 func registerSignedOutRoutes(api gin.IRouter, handlers *Handlers) {
@@ -270,6 +276,8 @@ func registerSettingsRoutes(api gin.IRouter, handlers *Handlers) {
 	settings.PATCH("/attention", handlers.UpdateSettingsAttention)
 	settings.GET("/provider-usage", handlers.GetSettingsProviderUsage)
 	settings.PATCH("/provider-usage", handlers.UpdateSettingsProviderUsage)
+	settings.GET("/provider-adapters", handlers.GetSettingsProviderAdapters)
+	settings.PATCH("/provider-adapters", handlers.UpdateSettingsProviderAdapters)
 	settings.GET("/shell", handlers.GetSettingsShell)
 	settings.PATCH("/shell", handlers.UpdateSettingsShell)
 
@@ -325,6 +333,9 @@ func registerProviderRoutes(api gin.IRouter, handlers *Handlers) {
 		providers.GET("", handlers.ListProviders)
 		providers.GET("/:provider_id", handlers.GetProvider)
 		providers.POST("/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+		providers.POST("/:provider_id/adapter/check", handlers.CheckProviderAdapter)
+		providers.POST("/:provider_id/adapter/update", handlers.UpdateProviderAdapter)
+		providers.POST("/:provider_id/adapter/rollback", handlers.RollbackProviderAdapter)
 	}
 }
 

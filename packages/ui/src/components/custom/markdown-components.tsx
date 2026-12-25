@@ -18,13 +18,15 @@ import {
   MarkdownParagraph,
   MarkdownStrong,
   MarkdownTable,
+  MarkdownTaskMark,
   MarkdownTd,
   MarkdownTh,
   MarkdownUl,
 } from "./markdown-prose-parts";
 import { INLINE_CODE_CLASS } from "./markdown-prose-constants";
+import { MARKDOWN_TASK_TAG } from "./markdown-tasks";
 
-const MARKDOWN_PROSE_COMPONENTS: Partial<Components> = {
+const MARKDOWN_PROSE_COMPONENTS = {
   a: MarkdownAnchor,
   strong: MarkdownStrong,
   blockquote: MarkdownBlockquote,
@@ -44,6 +46,7 @@ const MARKDOWN_PROSE_COMPONENTS: Partial<Components> = {
   td: MarkdownTd,
   code: MarkdownInlineCode,
   inlineCode: MarkdownInlineCode,
-};
+  [MARKDOWN_TASK_TAG]: MarkdownTaskMark,
+} as Partial<Components>;
 
 export { INLINE_CODE_CLASS, MARKDOWN_PROSE_COMPONENTS };

@@ -5,7 +5,10 @@ const (
 	coreIconArrowRight    = "arrow-right"
 	coreIconArrowUp       = "arrow-up"
 	coreIconArrowDown     = "arrow-down"
+	coreIconActivity      = "activity"
+	coreIconRoute         = "route"
 	coreAppAgents         = "agents"
+	coreAppDashboard      = "dashboard"
 	coreAppExtensions     = "extensions"
 	coreAppFiles          = "files"
 	coreAppAutomations    = "automations"
@@ -38,5 +41,6 @@ const (
 	coreSectionViews      = "Views"
 	coreSectionTiling     = "Tiling"
 	coreSectionApps       = "Apps"
+	coreSectionBrowser    = "Browser"
 	coreSectionProfiles   = "Profiles"
 )

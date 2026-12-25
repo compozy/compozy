@@ -28,7 +28,7 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent, pa
 		}
 		query.search = strings.TrimSpace(*payload.Query)
 	}
-	query.first, query.last = 0, 0
+	query.first, query.last, query.flat = 0, 0, false
 	input.selection.clearMessageFocus()
 	return v.updateInput(ctx, input, event.Updates)
 }
@@ -74,11 +74,15 @@ func (v *swarmPanelView) focusMessages(
 	if event.ReadThrough < 0 || block == nil || event.ReadThrough > block.Window.Last && !event.Newest {
 		return nil
 	}
-	if err := markPanelRead(ctx, v.scope.db, v.tree.Header.ID, event.ReadThrough, event.Newest); err != nil {
-		return err
+	// Only a view that shows every message to the operator proves that the operator saw them.
+	query := input.selection.messageQuery(input.messages, input.locale)
+	if !query.narrowed() {
+		if err := markPanelRead(ctx, v.scope.db, v.tree.Header.ID, event.ReadThrough, event.Newest); err != nil {
+			return err
+		}
 	}
 	if event.Newest {
-		input.messages.first, input.messages.last = 0, 0
+		input.messages.first, input.messages.last, input.messages.flat = 0, 0, false
 		input.selection.ref = 0
 	}
 	return v.updateInput(ctx, input, updates)
@@ -94,15 +98,15 @@ func (v *swarmPanelView) messageRange(
 	selection := v.input.selection
 	query.first, query.last = event.First, event.Last
 	if event.Citation {
-		query = panelMessageQuery{first: event.First, last: event.Last}
+		query = panelMessageQuery{first: event.First, last: event.Last, flat: true}
 		if selection.graphFocused() || selection.ref != 0 {
 			input := v.input
 			input.messages = query
 			input.selection.clearMessageFocus()
 			return v.updateInput(ctx, input, updates)
 		}
-	} else if selection.graphFocused() || event.First == 1 && (len(query.filters) > 0 || query.search != "") {
-		// A filtered window can span sparse message numbers. Query backward from its edge.
+	} else if selection.graphFocused() || event.First == 1 && query.sparse() {
+		// A sparse window can have gaps between message numbers. Query backward from its edge.
 		query.first = 0
 	}
 	if v.needsReset {
@@ -110,7 +114,9 @@ func (v *swarmPanelView) messageRange(
 		input.messages = query
 		return v.updateInput(ctx, input, updates)
 	}
-	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query))
+	read := selection.messageQuery(query, v.input.locale)
+	read.questions = v.questions
+	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, read)
 	if err != nil {
 		return err
 	}
@@ -134,7 +140,7 @@ func panelRangePrepends(
 	event panelBlockEvent, query panelMessageQuery, current *contracts.PanelWindow, page contracts.PanelWindow,
 ) bool {
 	return !event.Citation && event.Last == current.First-1 &&
-		(query.first == 0 || page.Last == event.Last || len(query.filters) > 0 || query.search != "")
+		(query.first == 0 || page.Last == event.Last || query.sparse())
 }
 
 func (v *swarmPanelView) publishMessageRange(
@@ -149,7 +155,7 @@ func (v *swarmPanelView) publishMessageRange(
 		label = block.Label
 		items = append(items, block.Items...)
 	case page.more:
-		label = "Go to newest"
+		label = v.input.locale.text("swarm_newest")
 	}
 	if window.HasEarlier != block.Window.HasEarlier || window.Total != block.Window.Total || label != block.Label {
 		if err := v.patchMessageRange(updates, collection, window, label); err != nil {

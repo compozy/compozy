@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -40,7 +39,7 @@ func newAgentDraftCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&runtime.ReasoningEffort, "reasoning-effort", "", "Reasoning effort for the draft")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(runtime.Provider) == "" {
-			return errors.New("cli: --provider is required")
+			return cliErrorf("cli: --provider is required")
 		}
 		base, err := clientFromDeps(deps)
 		if err != nil {
@@ -48,7 +47,7 @@ func newAgentDraftCommand(deps commandDeps) *cobra.Command {
 		}
 		client, ok := base.(agentDraftClient)
 		if !ok {
-			return errors.New("cli: instruction drafting unavailable")
+			return cliErrorf("cli: instruction drafting unavailable")
 		}
 		result, err := client.DraftAgentInstructions(
 			cmd.Context(),

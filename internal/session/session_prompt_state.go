@@ -6,12 +6,29 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // beginExclusivePromptSetupForRequest claims a turn and starts its tool set under the session lock.
 func (s *Session) beginExclusivePromptSetupForRequest(
 	req promptRequest,
 	cancel context.CancelFunc,
+) (*AgentProcess, error) {
+	return s.beginPromptSetupAfter(req, cancel, "")
+}
+
+// A late answer can claim an idle slot only until another turn claims it.
+func (s *Session) canResumeAfterLocked(predecessor string) bool {
+	return s.currentTurnID == predecessor || (s.currentTurnID == "" && s.lastReleasedTurnID == predecessor)
+}
+
+// beginPromptSetupAfter retires the predecessor and publishes the new owner
+// under one lock. A stale handoff must never displace a newer user prompt.
+func (s *Session) beginPromptSetupAfter(
+	req promptRequest,
+	cancel context.CancelFunc,
+	predecessor string,
 ) (*AgentProcess, error) {
 	if s == nil {
 		return nil, errors.New("session: session is required")
@@ -28,6 +45,15 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	if err := checkStopActor(s.State, s.stopActor, s.pendingStopActor, req.refuseIfStoppedBy); err != nil {
 		return nil, err
 	}
+	if s.sideDeleteReserved {
+		return nil, ErrSessionNotActive
+	}
+	if predecessor != "" {
+		if !s.canResumeAfterLocked(predecessor) {
+			return nil, ErrPromptInProgress
+		}
+		s.clearPromptStateLocked(predecessor)
+	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {
 		return nil, err
@@ -38,7 +64,7 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	s.currentPromptMessage = strings.TrimSpace(req.authoredMessage)
 	s.currentPromptDelivery = req.delivery
 	s.currentPromptMeta = req.meta.Normalize()
-	s.currentTurnHopFloor = promptMetaHop(s.currentPromptMeta)
+	s.currentTurnHop.init(s.currentPromptMeta)
 	s.currentSkillInvocations = cloneSkillInvocations(req.skillInvocations)
 	s.currentPromptCancel = cancel
 	s.currentPromptCancelTurn = ""
@@ -112,7 +138,21 @@ func (s *Session) isPromptingLocked() bool {
 // turnAwaitsAgentLocked reports a turn in flight that waits on the agent, not on the
 // operator's answer to a pending permission or clarify request. The caller holds s.mu.
 func (s *Session) turnAwaitsAgentLocked() bool {
-	return s.isPromptingLocked() && len(s.PendingInteractions) == 0
+	if !s.isPromptingLocked() {
+		return false
+	}
+	return !HasBlockingInteraction(s.PendingInteractions)
+}
+
+// HasBlockingInteraction reports whether an operator decision prevents the turn from continuing.
+func HasBlockingInteraction(interactions []store.PendingInteraction) bool {
+	for _, interaction := range interactions {
+		if interaction.Kind != store.PendingInteractionKindClarify ||
+			interaction.Payload.Mode != toolspkg.ClarifyModeNonblocking {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Session) isCurrentPromptAgentWaiting() bool {
@@ -154,19 +194,15 @@ func (s *Session) currentPromptCompletion() <-chan struct{} {
 	return s.currentPromptDone
 }
 
-// asyncSlotSnapshot reads every admission signal the resume wait needs in a
-// single critical section: the active turn id, its completion channel, the
-// exclusive setup counter and its completion channel. Reading them through
-// separate locks can observe turn A's id together with turn B's freshly
-// allocated channel after A cleared and B claimed the slot, which would make a
-// waiter block on B instead of A (#2220 review Major).
-func (s *Session) asyncSlotSnapshot() (turnID string, done <-chan struct{}, setupCount int, setupDone <-chan struct{}) {
+// asyncSlotSnapshot captures prompt and setup completion under one lock.
+// A replacement turn must never supply the completion channel for its predecessor.
+func (s *Session) asyncSlotSnapshot() (done <-chan struct{}, setupCount int, setupDone <-chan struct{}) {
 	if s == nil {
-		return "", nil, 0, nil
+		return nil, 0, nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.currentTurnID, s.currentPromptDone, s.promptSetupCount, s.promptSetupDone
+	return s.currentPromptDone, s.promptSetupCount, s.promptSetupDone
 }
 
 func (s *Session) setCurrentTurnSource(source TurnSource) {
@@ -187,7 +223,7 @@ func (s *Session) setCurrentPromptMeta(meta acp.PromptMeta) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.currentPromptMeta = meta.Normalize()
-	s.currentTurnHopFloor = max(s.currentTurnHopFloor, promptMetaHop(s.currentPromptMeta))
+	s.currentTurnHop.recordMeta(s.currentPromptMeta)
 }
 
 func (s *Session) setCurrentPromptMessage(message string) {

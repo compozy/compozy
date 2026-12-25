@@ -13,10 +13,6 @@ import (
 
 const agyEditToolName = "Edit"
 
-func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error) {
-	return normalizeAgyToolCall(event, p.agyToolProjection(event.ToolCallID))
-}
-
 func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentEvent, error) {
 	if event.Type != EventTypeToolCall && event.Type != EventTypeToolResult {
 		return event, nil
@@ -53,21 +49,12 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 			}
 		}
 	}
-	encodedInput := event.ToolInput()
-	if strings.HasPrefix(name, "mcp__"+toolmeta.HostedServerName+"__") {
-		var wire struct {
-			Input json.RawMessage `json:"rawInput"`
-		}
-		if err := json.Unmarshal(event.Raw, &wire); err != nil {
-			return event, nil
-		}
-		encodedInput = wire.Input
-	} else if input != nil {
-		encoded, err := json.Marshal(input)
-		if err != nil {
-			return AgentEvent{}, fmt.Errorf("acp: encode agy tool input: %w", err)
-		}
-		encodedInput = encoded
+	encodedInput, keepProviderShape, err := agyEncodedToolInput(event, name, input)
+	if err != nil {
+		return AgentEvent{}, err
+	}
+	if keepProviderShape {
+		return event, nil
 	}
 	event = event.WithTool(name, encodedInput, failed).WithToolKind(kind)
 	status := event.ToolStatus()
@@ -75,6 +62,34 @@ func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentE
 		status = string(acpsdk.ToolCallStatusFailed)
 	}
 	return event.WithProviderToolMetadata(event.ParentToolCallID(), name, status), nil
+}
+
+func agyEncodedToolInput(
+	event AgentEvent,
+	name string,
+	input map[string]any,
+) (json.RawMessage, bool, error) {
+	encodedInput := event.ToolInput()
+	_, hasServer := input["ServerName"].(string)
+	_, hasTool := input["ToolName"].(string)
+	if strings.HasPrefix(name, "mcp__"+toolmeta.HostedServerName+"__") ||
+		hasServer && hasTool && input["Arguments"] != nil {
+		var wire struct {
+			Input json.RawMessage `json:"rawInput"`
+		}
+		if err := json.Unmarshal(event.Raw, &wire); err != nil {
+			return nil, true, nil
+		}
+		return wire.Input, false, nil
+	}
+	if input != nil {
+		encoded, err := json.Marshal(input)
+		if err != nil {
+			return nil, false, fmt.Errorf("acp: encode agy tool input: %w", err)
+		}
+		return encoded, false, nil
+	}
+	return encodedInput, false, nil
 }
 
 func agyToolObject(value any) map[string]any {
@@ -106,16 +121,13 @@ func agyExecute(event AgentEvent, title string, input, output map[string]any) (s
 	return "Bash", failed
 }
 
-func (p *AgentProcess) agyToolProjection(id string) toolCallProjection {
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
-	if active == nil {
+func (a *activePromptState) agyToolProjection(id string) toolCallProjection {
+	if a == nil {
 		return toolCallProjection{}
 	}
-	active.sendMu.Lock()
-	defer active.sendMu.Unlock()
-	return active.seenToolCalls[strings.TrimSpace(id)]
+	a.sendMu.Lock()
+	defer a.sendMu.Unlock()
+	return a.seenToolCalls[strings.TrimSpace(id)]
 }
 
 func agyHostedTool(title string, input map[string]any) string {
@@ -151,6 +163,15 @@ func agyHostedTool(title string, input map[string]any) string {
 		return ""
 	}
 	return "mcp__" + toolmeta.HostedServerName + "__" + candidate
+}
+
+// AGY attribution affects presentation only. It cannot defer a provider gate.
+func agyRoutedPermission(request acpsdk.RequestPermissionRequest) (hostedToolCall, bool) {
+	input := agyToolObject(request.ToolCall.RawInput)
+	if input["ServerName"] != toolmeta.HostedServerName || input["ToolName"] != toolmeta.RouterToolID {
+		return hostedToolCall{}, false
+	}
+	return newHostedToolCall(toolmeta.RouterToolID, input["Arguments"])
 }
 
 func agyHostedToolID(candidate string) bool {
@@ -214,7 +235,7 @@ func agyTodos(input map[string]any) ([]map[string]any, bool) {
 		default:
 			return nil, false
 		}
-		todos = append(todos, map[string]any{"content": title, "status": status})
+		todos = append(todos, map[string]any{contentField: title, "status": status})
 	}
 	return todos, true
 }
@@ -223,7 +244,7 @@ func agyEditPresentation(input, raw map[string]any, previousName string) (string
 	if input != nil {
 		return agyEditInput(input, raw, previousName), input
 	}
-	if content, ok := raw["content"].([]any); ok {
+	if content, ok := raw[contentField].([]any); ok {
 		for _, value := range content {
 			if diff, ok := value.(map[string]any); ok && diff["type"] == "diff" {
 				input = make(map[string]any)
@@ -243,7 +264,7 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 	agyCopyString(input, "file_path", "Path", "TargetFile")
 	agyCopyString(input, "old_string", "Target", "TargetContent")
 	agyCopyString(input, "new_string", "Replacement", "ReplacementContent")
-	agyCopyString(input, "content", "Content", "CodeContent")
+	agyCopyString(input, contentField, "Content", "CodeContent")
 	locations, ok := raw["locations"].([]any)
 	if ok && len(locations) > 0 {
 		location := agyToolObject(locations[0])
@@ -254,7 +275,7 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 			input["line"] = line
 		}
 	}
-	content, ok := raw["content"].([]any)
+	content, ok := raw[contentField].([]any)
 	if !ok {
 		content = nil
 	}
@@ -279,7 +300,7 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 	if _, exists := input["new_string"]; exists {
 		return agyEditToolName
 	}
-	if _, exists := input["content"]; exists || previousName == providerNativeToolIDWrite {
+	if _, exists := input[contentField]; exists || previousName == providerNativeToolIDWrite {
 		return providerNativeToolIDWrite
 	}
 	return agyEditToolName

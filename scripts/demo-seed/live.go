@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kballard/go-shellquote"
 
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/fileutil"
 )
@@ -28,9 +30,23 @@ const (
 	liveOwnedName     = "demo-live-sessions.json"
 )
 
-// liveOptions locates the binaries the live companion drives.
+// liveOptions locates the binaries the live companion drives and selects the states it holds.
 type liveOptions struct {
 	home, configFile, compozy, mockDriver, webDist string
+	// swarm includes the Swarm walkthrough, whose team asks one more question, and the result swarms.
+	swarm bool
+	// rearmDelay is how long an ended state stays ended. Zero starts it again at the next check.
+	rearmDelay time.Duration
+}
+
+// scenarios lists the live states that these options hold.
+func (o liveOptions) scenarios() []liveScenario {
+	if o.swarm {
+		return slices.Concat(liveScenarios, resultScenarios())
+	}
+	return slices.DeleteFunc(slices.Clone(liveScenarios), func(scenario liveScenario) bool {
+		return scenario.behavior == liveSwarm
+	})
 }
 
 // liveRun owns the daemon and prompt clients for one live session set.
@@ -75,7 +91,7 @@ func runLive(ctx context.Context, options liveOptions, output io.Writer) (err er
 	if err := run.archivePreviousSessions(ctx); err != nil {
 		return err
 	}
-	for _, scenario := range liveScenarios {
+	for _, scenario := range options.scenarios() {
 		if err := run.startScenario(ctx, scenario); err != nil {
 			return err
 		}
@@ -121,10 +137,20 @@ func (r *liveRun) configureMockProviders() (func() error, error) {
 		{table: []string{"tools", "clarify"}, key: "timeout", injected: "0s"},
 	}
 	for provider, agent := range map[string]string{"claude": mockClaudeAgent, "codex": mockCodexAgent} {
-		overrides = append(overrides, liveOverride{
-			table: []string{"providers", provider}, key: fieldCommand,
-			injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
-		})
+		table := []string{"providers", provider}
+		overrides = append(overrides,
+			liveOverride{
+				table: table, key: fieldCommand,
+				injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
+			},
+			// The mock has no account. Without this, each session start needs the real CLI signed in.
+			// The config refuses sign-in settings beside this mode, so live mode clears the home's own.
+			liveOverride{table: table, key: "auth_mode", injected: string(config.ProviderAuthModeNone)},
+			liveOverride{table: table, key: "auth_status_command", injected: ""},
+			liveOverride{table: table, key: "auth_login_command", injected: ""},
+			liveOverride{table: table, key: "auth_acp_method", injected: ""},
+			liveOverride{table: table, key: "credential_slots", injected: []any{}},
+		)
 	}
 	return applyLiveConfig(r.options.configFile, append(overrides, liveDefaults(r.options.configFile)...))
 }
@@ -157,6 +183,10 @@ func (r *liveRun) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Env = []string{
 		"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), "COMPOZY_HOME=" + r.options.home,
 		"COMPOZY_WEB_DIST_DIR=" + r.options.webDist,
+	}
+	// The staging demo computer runs live mode against the staging cloud.
+	if cloud := os.Getenv("COMPOZY_CLOUD_URL"); cloud != "" {
+		cmd.Env = append(cmd.Env, "COMPOZY_CLOUD_URL="+cloud)
 	}
 	return cmd
 }
@@ -299,7 +329,10 @@ func (r *liveRun) badges(ctx context.Context) (map[string]string, error) {
 }
 
 // holdUntilDone re-sends a prompt when its state ended; permission and clarify asks time out.
+// A state must stay ended for rearmDelay first, so an E2E flow can see that nothing waits.
 func (r *liveRun) holdUntilDone(ctx context.Context) error {
+	scenarios := r.options.scenarios()
+	endedAt := map[string]time.Time{}
 	ticker := time.NewTicker(liveRearmInterval)
 	defer ticker.Stop()
 	for {
@@ -316,11 +349,22 @@ func (r *liveRun) holdUntilDone(ctx context.Context) error {
 			fmt.Fprintln(r.output, "demo seed: live check failed:", err)
 			continue
 		}
-		for _, scenario := range liveScenarios {
+		for _, scenario := range scenarios {
 			expected := expectedBadge(scenario.behavior)
-			if expected == "" || badges[r.ids[scenario.key]] == expected {
+			if expected == "" {
 				continue
 			}
+			if badges[r.ids[scenario.key]] == expected {
+				delete(endedAt, scenario.key)
+				continue
+			}
+			if _, ended := endedAt[scenario.key]; !ended {
+				endedAt[scenario.key] = time.Now()
+			}
+			if time.Since(endedAt[scenario.key]) < r.options.rearmDelay {
+				continue
+			}
+			delete(endedAt, scenario.key)
 			if err := r.prompt(ctx, r.ids[scenario.key], scenario.prompt); err != nil {
 				fmt.Fprintln(r.output, err)
 			}

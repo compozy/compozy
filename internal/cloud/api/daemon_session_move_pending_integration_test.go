@@ -230,6 +230,7 @@ func waitMoveFixtureTranscript(t *testing.T, daemon daemonAccountFixture, worksp
 }
 
 func TestDaemonSessionMovePending(t *testing.T) {
+	t.Parallel()
 	// IT-004. A live turn keeps the source writable until A atomically closes the gate.
 	t.Run("Should cancel by input or move after the turn drains", func(t *testing.T) {
 		fixture := newMoveACPFixture(t)
@@ -296,6 +297,7 @@ func TestDaemonSessionMovePending(t *testing.T) {
 
 // IT-009. The proposal is made through the real hosted MCP transport of the provider.
 func TestDaemonSessionMoveAgentProposal(t *testing.T) {
+	t.Parallel()
 	t.Run("Should accept named and omitted suggestions and reject an unknown computer", func(t *testing.T) {
 		fixture := newMoveACPFixture(t)
 		lab := newMoveDaemonLab(t, t.TempDir(), nil, moveLabOptions{sourceACP: fixture.configure})
@@ -347,6 +349,7 @@ func TestDaemonSessionMoveAgentProposal(t *testing.T) {
 
 // IT-016. A remote operator can reconfirm revisions and dismiss proposals via each controller surface.
 func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
+	t.Parallel()
 	t.Run("Should re-ask for remote writers and relay card dismissal", func(t *testing.T) {
 		fixture := newMoveACPFixture(t)
 		root := t.TempDir()
@@ -400,7 +403,7 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 					reply.expect(t, http.StatusOK, move.MoveID)
 					accepted = authJSON[contract.ComputerMoveStatusResponse](t, reply)
 				case "CLI":
-					readMoveCLI(t, &accepted, "confirm", move.MoveID, "--yes")
+					readMoveCLI(t, controller.home, &accepted, "confirm", move.MoveID, "--yes")
 				case "native":
 					input := struct {
 						MoveID string `json:"move_id"`
@@ -422,7 +425,7 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 		id := lab.session(t, "Dismiss remotely")
 		card := submitMoveFixtureProposal(t, lab, id)
 		var dismissed contract.DismissComputerMoveResponse
-		readMoveCLI(t, &dismissed, "dismiss", card.RequestID)
+		readMoveCLI(t, controller.home, &dismissed, "dismiss", card.RequestID)
 		if dismissed.Status != "dismissed" {
 			t.Fatalf("dismiss response = %+v", dismissed)
 		}

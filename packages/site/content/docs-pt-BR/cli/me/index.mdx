@@ -1,0 +1,60 @@
+---
+title: "compozy me"
+description: "Inspecionar a sessão atual do agente gerenciada pelo CompozyOS"
+---
+
+## compozy me
+
+Inspecionar a sessão atual do agente gerenciada pelo CompozyOS
+
+```
+compozy me [flags]
+```
+
+### Exemplos
+
+```
+  # Mostrar a identidade da sessão gerenciada atual
+  compozy me
+
+  # Imprimir o estado do autor da chamada em formato legível por máquinas
+  compozy me -o json
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para me
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy me -o json
+```
+
+## Subcomandos
+
+| Comando                                    | Descrição                                                            |
+| ------------------------------------------ | -------------------------------------------------------------------- |
+| [compozy me context](/docs/cli/me/context) | Inspecionar o contexto de situação limitado à sessão atual do agente |

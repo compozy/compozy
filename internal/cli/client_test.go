@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -576,6 +578,45 @@ func TestUnixSocketClientSessionPromptTerminalContract(t *testing.T) {
 		}
 		if record.Events[0].Text != "partial before disconnect" || record.Events[1].Type != "error" {
 			t.Fatalf("doSessionPrompt() events = %#v, want partial chunk then terminal error", record.Events)
+		}
+	})
+
+	t.Run("Should report an event before the turn ends", func(t *testing.T) {
+		t.Parallel()
+
+		seen := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			if _, err := io.WriteString(w, "data: {\"type\":\"agent_message\",\"text\":\"first\"}\n\n"); err != nil {
+				t.Errorf("write the first event: %v", err)
+			}
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("flush the first event: %v", err)
+			}
+			select {
+			case <-seen:
+			case <-r.Context().Done():
+				return
+			}
+			if _, err := io.WriteString(w, "data: {\"type\":\"done\"}\n\n"); err != nil {
+				t.Errorf("write the last event: %v", err)
+			}
+		}))
+		t.Cleanup(server.Close)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		ctx = withSessionPromptObserver(ctx, func(event *AgentEventRecord) error {
+			if event.Text == "first" {
+				close(seen)
+			}
+			return nil
+		})
+		record, err := testDaemonHTTPClient(t, server).doSessionPrompt(
+			ctx, http.MethodPost, "/api/workspaces/ws-1/sessions/sess-1/prompt", SessionPromptRequest{Message: "hello"},
+		)
+		if err != nil || len(record.Events) != 2 {
+			t.Fatalf("doSessionPrompt() = %#v, %v, want both events", record.Events, err)
 		}
 	})
 
@@ -1892,6 +1933,31 @@ func TestUnixSocketClientToolMethodsReturnStructuredErrors(t *testing.T) {
 
 func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the inner input schema in the hosted UDS client [UT-055]", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{
+			target:               LocalClientTarget("/tmp/compozy.sock"),
+			hostedMCPCallTimeout: time.Second,
+			streamClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return newHTTPResponse(
+					http.StatusBadRequest,
+					`{"error":{"code":"tool_invalid_input","tool_id":"mcp__fixture__echo","message":"invalid tool request","reason_codes":["schema_invalid"],"input_schema":{"type":"object"}}}`,
+				), nil
+			})},
+		}
+		_, err := client.CallHostedMCP(
+			t.Context(),
+			mcppkg.HostedCallRequest{
+				BindID:   "bind",
+				ToolName: "compozy__tool_call",
+				Input:    []byte(`{"tool_id":"mcp__fixture__echo"}`),
+			},
+		)
+		failure, ok := errors.AsType[*toolAPIError](err)
+		if !ok || string(failure.Response().Error.InputSchema) != `{"type":"object"}` {
+			t.Fatalf("schema error = %v", err)
+		}
+	})
 
 	t.Run("Should fetch a complete large catalog after a projection notification", func(t *testing.T) {
 		t.Parallel()
@@ -2121,6 +2187,39 @@ func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 		})
 	})
 
+	t.Run("Should wait for a bind that is slower than a unary request", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			daemon, err := NewClient(LocalClientTarget("/tmp/compozy.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, ok := daemon.(*daemonClient)
+			if !ok {
+				t.Fatalf("daemon client = %T, want *daemonClient", daemon)
+			}
+			transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(2 * defaultUnixSocketClientTimeout):
+					return newHTTPResponse(http.StatusOK, `{"bind_id":"bind-slow"}`), nil
+				}
+			})
+			client.httpClient.Transport = transport
+			client.streamClient.Transport = transport
+
+			bind, err := client.BindHostedMCP(
+				t.Context(),
+				mcppkg.HostedBindRequest{SessionID: "sess-1", Nonce: "nonce"},
+			)
+			if err != nil || bind.BindID != "bind-slow" {
+				t.Fatalf("BindHostedMCP() = %#v, %v, want the slow bind", bind, err)
+			}
+		})
+	})
+
 	for _, tc := range []struct {
 		name    string
 		timeout time.Duration
@@ -2333,6 +2432,152 @@ func TestUnixSocketClientStreamsSessionEvents(t *testing.T) {
 		}
 		if len(events) != 1 || events[0].ID != "evt-1" || events[0].Event != "tool_call" {
 			t.Fatalf("events = %#v, want one tool_call event", events)
+		}
+	})
+}
+
+// Invariant: the log list hides the bounded pages of the daemon. It returns the rows and the order of one
+// complete read.
+func TestUnixSocketClientListLogsReadsAllPages(t *testing.T) {
+	t.Parallel()
+
+	const retained = 2350
+	start := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
+	ledger := make([]store.EventSummary, 0, retained)
+	for index := range retained {
+		ledger = append(ledger, store.EventSummary{
+			ID:        fmt.Sprintf("sum-%d", index+1),
+			Sequence:  int64(index + 1),
+			Timestamp: start.Add(time.Duration(index) * time.Second),
+		})
+	}
+	// These rows arrived early with a late event time, so the arrival order is not the event-time order.
+	ledger[900].Timestamp = start.Add(24 * time.Hour)
+	ledger[10].Timestamp = start.Add(24 * time.Hour)
+
+	byEventTime := func(rows []store.EventSummary) []store.EventSummary {
+		return slices.SortedStableFunc(slices.Values(rows), func(a, b store.EventSummary) int {
+			return a.Timestamp.Compare(b.Timestamp)
+		})
+	}
+	read := func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
+		if query.ReadsForward() {
+			first := int(query.AfterSequence)
+			return ledger[first:min(first+query.Limit, retained)], nil
+		}
+		last := retained
+		if query.BeforeSequence > 0 {
+			last = int(query.BeforeSequence) - 1
+		}
+		return byEventTime(ledger[max(0, last-query.Limit):last]), nil
+	}
+	parameter := func(t *testing.T, values url.Values, name string) int64 {
+		t.Helper()
+		if !values.Has(name) {
+			return 0
+		}
+		value, err := strconv.ParseInt(values.Get(name), 10, 64)
+		if err != nil {
+			t.Fatalf("query %s = %q: %v", name, values.Get(name), err)
+		}
+		return value
+	}
+	newClient := func(t *testing.T, requests *[]url.Values) *daemonClient {
+		t.Helper()
+		return &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				values := req.URL.Query()
+				*requests = append(*requests, values)
+				page, err := store.ReadEventSummaryPage(req.Context(), store.EventSummaryQuery{
+					AfterSequence:  parameter(t, values, "after_seq"),
+					BeforeSequence: parameter(t, values, "before_seq"),
+					Limit:          int(parameter(t, values, "limit")),
+				}, read)
+				if err != nil {
+					return nil, err
+				}
+				response := contract.LogsListResponse{
+					Truncated:     page.Truncated,
+					NextBeforeSeq: page.NextBeforeSequence,
+					NextAfterSeq:  page.NextAfterSequence,
+				}
+				for _, event := range page.Events {
+					response.Events = append(
+						response.Events, contract.LogEventPayload{ID: event.ID, Timestamp: event.Timestamp},
+					)
+				}
+				body, err := json.Marshal(response)
+				if err != nil {
+					return nil, err
+				}
+				return newHTTPResponse(http.StatusOK, string(body)), nil
+			})},
+		}
+	}
+
+	for _, tc := range []struct {
+		name  string
+		query LogsListQuery
+		want  []store.EventSummary
+	}{
+		{name: "Should return all rows without a limit", want: byEventTime(ledger)},
+		{
+			name: "Should return the newest rows across pages", query: LogsListQuery{Last: 1500},
+			want: byEventTime(ledger[retained-1500:]),
+		},
+		{
+			name: "Should return all rows after a sequence", query: LogsListQuery{AfterSequence: 100},
+			want: ledger[100:],
+		},
+		{
+			name: "Should return the first rows after a sequence", query: LogsListQuery{AfterSequence: 100, Last: 1200},
+			want: ledger[100:1300],
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var requests []url.Values
+			events, err := newClient(t, &requests).ListLogs(t.Context(), tc.query)
+			if err != nil {
+				t.Fatalf("ListLogs() error = %v", err)
+			}
+			got := make([]string, 0, len(events))
+			for index := range events {
+				got = append(got, events[index].ID)
+			}
+			want := make([]string, 0, len(tc.want))
+			for index := range tc.want {
+				want = append(want, tc.want[index].ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("ListLogs() returned %d rows in another order or set, want %d rows", len(got), len(want))
+			}
+			// A daemon of an earlier release returns the complete result only when the request has no limit.
+			if requests[0].Has("limit") != (tc.query.Last > 0) {
+				t.Fatalf("first request = %v, want the limit of the caller", requests[0])
+			}
+		})
+	}
+
+	t.Run("Should refuse a page cursor that does not move", func(t *testing.T) {
+		t.Parallel()
+
+		var requests int
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				requests++
+				if requests > 2 {
+					return nil, errors.New("the client read the same page again")
+				}
+				return newHTTPResponse(http.StatusOK, `{"events":[],"truncated":true,"next_before_seq":7}`), nil
+			})},
+		}
+		_, err := client.ListLogs(t.Context(), LogsListQuery{})
+		if err == nil || !strings.Contains(err.Error(), "without a new cursor") {
+			t.Fatalf("ListLogs() error = %v, want a refused cursor", err)
 		}
 	})
 }
@@ -3265,7 +3510,7 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 		t.Run("Should read retained history for owner "+workspaceID, func(t *testing.T) {
 			t.Parallel()
 			for _, method := range []string{
-				"transcript", "transcript/search", "transcript/outline", "status", "events", "history", "stream",
+				"transcript", "transcript/search", "transcript/outline", "trace", "status", "events", "history", "stream",
 			} {
 				t.Run("Should load "+method, func(t *testing.T) {
 					t.Parallel()
@@ -3315,6 +3560,8 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 						)
 					case "transcript/outline":
 						_, err = client.GetSessionOutline(t.Context(), "sess-target")
+					case "trace":
+						_, err = client.GetSessionTrace(t.Context(), "sess-target", transcript.TraceQuery{})
 					case "status":
 						_, err = client.GetSessionStatus(t.Context(), "sess-target")
 					case "events":
@@ -3339,6 +3586,32 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should name the scope of a search across sessions", func(t *testing.T) {
+		t.Parallel()
+
+		for workspace, want := range map[string]string{
+			"":          "all_workspaces=true&limit=20&q=flaky",
+			"ws-target": "limit=20&q=flaky&workspace_id=ws-target",
+		} {
+			var got string
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					got = req.URL.Path + "?" + req.URL.RawQuery
+					return newHTTPResponse(http.StatusOK, `{"sessions":[],"messages":[],"targets":[]}`), nil
+				})},
+			}
+			if _, err := client.SearchSessions(
+				t.Context(), SessionSearchAllQuery{Text: "flaky", Workspace: workspace, Limit: 20},
+			); err != nil {
+				t.Fatalf("SearchSessions(%q) error = %v", workspace, err)
+			}
+			if want = "/api/sessions/search?" + want; got != want {
+				t.Fatalf("SearchSessions(%q) request = %q, want %q", workspace, got, want)
+			}
+		}
+	})
 
 	t.Run("Should never scan the paged session catalog", func(t *testing.T) {
 		t.Parallel()
@@ -3749,6 +4022,91 @@ func TestUnixSocketClientExtensionMethods(t *testing.T) {
 			preview.DeclaredProfiles[0].Name != "default" {
 			t.Fatalf("PreviewExtensionInstall() = %#v, %v", preview, err)
 		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		call func(context.Context, *daemonClient) error
+	}{
+		{"an extension preview", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.PreviewExtensionInstall(ctx, InstallExtensionRequest{})
+			return err
+		}},
+		{"an extension install", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.InstallExtension(ctx, InstallExtensionRequest{})
+			return err
+		}},
+		{"an extension update", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.UpdateExtension(ctx, "ext-a", UpdateExtensionRequest{})
+			return err
+		}},
+		{"an update of all extensions", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.UpdateExtensions(ctx, UpdateExtensionsRequest{})
+			return err
+		}},
+		{"a new marketplace source", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.AddMarketplaceSource(ctx, contract.AddMarketplaceSourceRequest{})
+			return err
+		}},
+		{"an enabled marketplace source", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.UpdateMarketplaceSource(ctx, "team", contract.UpdateMarketplaceSourceRequest{})
+			return err
+		}},
+		{"a refresh of one marketplace source", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.RefreshMarketplaceSource(ctx, "team")
+			return err
+		}},
+		{"a refresh of the marketplace", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.RefreshMarketplace(ctx)
+			return err
+		}},
+	} {
+		t.Run("Should wait for the slow download of "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					select {
+					case <-time.After(10 * time.Minute):
+						return newHTTPResponse(http.StatusOK, `{}`), nil
+					case <-req.Context().Done():
+						return nil, req.Context().Err()
+					}
+				})
+				client := &daemonClient{
+					target:       LocalClientTarget("/tmp/compozy.sock"),
+					httpClient:   &http.Client{Transport: transport, Timeout: defaultUnixSocketClientTimeout},
+					streamClient: &http.Client{Transport: transport},
+				}
+				if err := tc.call(t.Context(), client); err != nil {
+					t.Fatalf("request with a slow download = %v, want the answer of the daemon", err)
+				}
+			})
+		})
+	}
+
+	t.Run("Should wait for a move to another profile that copies many files", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet {
+					return newHTTPResponse(http.StatusOK, `{}`), nil
+				}
+				select {
+				case <-time.After(10 * time.Minute):
+					return newHTTPResponse(http.StatusOK, `{}`), nil
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				}
+			})
+			client := &daemonClient{
+				target:       LocalClientTarget("/tmp/compozy.sock"),
+				httpClient:   &http.Client{Transport: transport, Timeout: defaultUnixSocketClientTimeout},
+				streamClient: &http.Client{Transport: transport},
+			}
+			if _, err := client.MoveSessionToProfile(t.Context(), "sess-a", MoveSessionToProfileRequest{}); err != nil {
+				t.Fatalf("MoveSessionToProfile() error = %v, want the answer of the daemon", err)
+			}
+		})
 	})
 
 	t.Run("Should enable an extension", func(t *testing.T) {
@@ -4697,6 +5055,42 @@ func TestUnixSocketClientSessionWaitLifetime(t *testing.T) {
 			t.Fatalf("WaitSession() error = %v, want caller cancellation", err)
 		}
 	})
+
+	t.Run("Should wait for a file restore that is slower than a unary request", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			daemon, err := NewClient(LocalClientTarget("/tmp/compozy.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, ok := daemon.(*daemonClient)
+			if !ok {
+				t.Fatalf("daemon client = %T, want *daemonClient", daemon)
+			}
+			transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet {
+					return newHTTPResponse(
+						http.StatusOK,
+						`{"session":{"id":"sess-1","workspace_id":"ws-1"}}`,
+					), nil
+				}
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(2 * defaultUnixSocketClientTimeout):
+					return newHTTPResponse(http.StatusOK, `{"rewind":{"files_restored":true}}`), nil
+				}
+			})
+			client.httpClient.Transport = transport
+			client.streamClient.Transport = transport
+
+			result, err := client.RewindSession(t.Context(), "sess-1", SessionRewindRequest{RestoreFiles: true})
+			if err != nil || !result.Rewind.FilesRestored {
+				t.Fatalf("RewindSession() = %#v, %v, want the slow restore", result.Rewind, err)
+			}
+		})
+	})
 }
 
 func TestDoRequestSetsHeaders(t *testing.T) {
@@ -4732,6 +5126,68 @@ func TestDoRequestSetsHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("doSSE() error = %v", err)
 	}
+}
+
+func TestDoSSEStreamEvents(t *testing.T) {
+	t.Parallel()
+
+	stream := func(t *testing.T, body string, handler SSEHandler) error {
+		t.Helper()
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return newHTTPResponse(http.StatusOK, body), nil
+			})},
+		}
+		return client.doSSE(t.Context(), "/api/logs/stream", nil, "", handler)
+	}
+
+	t.Run("Should fail when the daemon ends the stream with an error", func(t *testing.T) {
+		t.Parallel()
+
+		var seen []string
+		body := "id: 1\nevent: done\ndata: {}\n\nevent: error\ndata: {\"error\":\"log store is closed\"}\n\n"
+		err := stream(t, body, func(event SSEEvent) error {
+			seen = append(seen, event.Event)
+			return nil
+		})
+		if err == nil || err.Error() != "log store is closed" {
+			t.Fatalf("doSSE() error = %v, want the error of the daemon", err)
+		}
+		if got := cliExitCodeForError(err); got != agentidentity.ExitUnavailable {
+			t.Fatalf("exit code = %d, want %d", got, agentidentity.ExitUnavailable)
+		}
+		if !slices.Equal(seen, []string{"done"}) {
+			t.Fatalf("handled events = %q, want only done", seen)
+		}
+	})
+
+	t.Run("Should deliver a session event with the name error", func(t *testing.T) {
+		t.Parallel()
+
+		var seen SSEEvent
+		err := stream(t, "id: 7\nevent: error\ndata: {\"type\":\"error\"}\n\n", func(event SSEEvent) error {
+			seen = event
+			return nil
+		})
+		if err != nil || seen.ID != "7" {
+			t.Fatalf("doSSE() = %#v, %v, want event 7", seen, err)
+		}
+	})
+
+	t.Run("Should deliver a tool result larger than one mebibyte", func(t *testing.T) {
+		t.Parallel()
+
+		const size = 3 << 20
+		delivered := 0
+		err := stream(t, "id: 1\ndata: "+strings.Repeat("r", size)+"\n\n", func(event SSEEvent) error {
+			delivered = len(event.Data)
+			return nil
+		})
+		if err != nil || delivered != size {
+			t.Fatalf("doSSE() delivered %d bytes and %v, want %d", delivered, err, size)
+		}
+	})
 }
 
 func TestClientCallersShouldOwnResponseBodies(t *testing.T) {
@@ -5477,6 +5933,98 @@ func TestTriggerAutomationJobWaitBudget(t *testing.T) {
 	})
 }
 
+func TestClientRequestWaitBudget(t *testing.T) {
+	t.Parallel()
+	// Invariant: the answer limit starts after the longest work that the request can cause.
+	// Owner: CLI HTTP client.
+	const answerLimit = time.Minute
+	waitMS := (30 * time.Second).Milliseconds()
+	for _, item := range []struct {
+		name      string
+		wait      time.Duration
+		unlimited bool
+		call      func(context.Context, *daemonClient) error
+	}{
+		{
+			name: "Should add the requested yield of a terminal command",
+			wait: 30 * time.Second,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.ExecTerminal(ctx, "ws-a", TerminalExecRequest{Command: "true", YieldMs: int(waitMS)})
+				return err
+			},
+		},
+		{
+			name: "Should add the default yield of a terminal command",
+			wait: 10 * time.Second,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.ExecTerminal(ctx, "ws-a", TerminalExecRequest{Command: "true"})
+				return err
+			},
+		},
+		{
+			name: "Should add the wait of a usage refresh",
+			wait: 30 * time.Second,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.RefreshProviderUsage(ctx, contract.ProviderUsageRefreshRequest{WaitMS: &waitMS})
+				return err
+			},
+		},
+		{
+			name: "Should add the longest approval and answer of a tool",
+			wait: hostedMCPLongestFiniteWait,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.InvokeTool(ctx, toolspkg.ToolIDToolInfo.String(), ToolInvokeRequest{})
+				return err
+			},
+		},
+		{
+			name:      "Should not limit the download of an extension install",
+			unlimited: true,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.InstallExtension(ctx, InstallExtensionRequest{})
+				return err
+			},
+		},
+		{
+			name:      "Should not limit the download of an extension update",
+			unlimited: true,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.UpdateExtensions(ctx, UpdateExtensionsRequest{})
+				return err
+			},
+		},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				errSent := errors.New("request sent")
+				var budget time.Duration
+				var limited bool
+				transport := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					var deadline time.Time
+					deadline, limited = r.Context().Deadline()
+					budget = time.Until(deadline)
+					return nil, errSent
+				})
+				client := &daemonClient{
+					target:       LocalClientTarget("/tmp/compozy.sock"),
+					httpClient:   &http.Client{Transport: transport, Timeout: answerLimit},
+					streamClient: &http.Client{Transport: transport},
+				}
+				if err := item.call(t.Context(), client); !errors.Is(err, errSent) {
+					t.Fatalf("request error = %v, want %v", err, errSent)
+				}
+				if limited == item.unlimited || (limited && budget != item.wait+answerLimit) {
+					t.Fatalf("request budget = %s, limited = %t, want %s", budget, limited, item.wait+answerLimit)
+				}
+				if client.httpClient.Timeout != answerLimit {
+					t.Fatal("shared client timeout changed")
+				}
+			})
+		})
+	}
+}
+
 func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
 	t.Parallel()
 
@@ -5603,4 +6151,138 @@ func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
 	if err != nil || amended.Succeeded != 2 {
 		t.Fatalf("BulkAmendLoopNodes() = %#v, %v", amended, err)
 	}
+}
+
+func TestDaemonTransportLanguage(t *testing.T) {
+	t.Run("Should keep the HTTP method, path and decoder cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var result map[string]any
+		err := decodeJSONResponseBody(http.MethodGet, "/api/active", strings.NewReader("{"), &result)
+		assertErrorContains(t, err, "decode GET /api/active response")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, io.ErrUnexpectedEOF) ||
+			!strings.Contains(got, "falha ao decodificar a resposta de GET /api/active") {
+			t.Fatalf("human response = %q", got)
+		}
+	})
+
+	t.Run("Should keep the required path field name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := requirePathValue("session_id", " ")
+		assertErrorContains(t, err, "session_id is required")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe session_id") {
+			t.Fatalf("human request = %q", got)
+		}
+	})
+}
+
+func TestAgentClientLanguage(t *testing.T) {
+	t.Run("Should retain the recovery command when the agent list cannot reach the daemon", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/active.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return nil, os.ErrNotExist
+			})},
+		}
+		_, err := client.ListAgents(t.Context(), AgentQuery{})
+		assertErrorContains(t, err, "cli: list agents: Daemon unavailable")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Daemon indisponível") || !strings.Contains(got, "compozy daemon start") ||
+			!strings.Contains(got, "GET /api/agents") {
+			t.Fatalf("agent list = %q", got)
+		}
+	})
+
+	t.Run("Should keep the role name and original parser cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{"))}, nil
+			})},
+		}
+		_, err := client.GetRole(t.Context(), "active", RoleQuery{})
+		assertErrorContains(t, err, "cli: get role: cli: decode GET /api/roles/active response")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, io.ErrUnexpectedEOF) ||
+			!strings.Contains(
+				got,
+				"falha ao consultar a função: cli: falha ao decodificar a resposta de GET /api/roles/active",
+			) {
+			t.Fatalf("role error = %q", got)
+		}
+	})
+}
+
+func TestSubagentLookupLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name       string
+		list       bool
+		english    string
+		translated string
+	}{
+		{"Should keep the parent ID", true, "session_not_found: Session active not found.",
+			"session_not_found: sessão active não encontrada."},
+		{"Should keep the subagent ID", false, "subagent_not_found: subagent active not found",
+			"subagent_not_found: subagente active não encontrado"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/sessions/active" {
+						return newHTTPResponse(200, "{\"session\":{\"id\":\"active\",\"workspace_id\":\"ws\"}}"), nil
+					}
+					return newHTTPResponse(404, "{\"code\":\"subagent_error\",\"error\":\"request refused\"}"), nil
+				})},
+			}
+			var err error
+			if item.list {
+				_, err = client.ListSessionSubagents(t.Context(), "active", SubagentListQuery{})
+			} else {
+				_, err = client.GetSubagent(t.Context(), "ws", "active")
+			}
+			if err == nil || err.Error() != item.english || cliExitCodeForError(err) != 1 {
+				t.Fatalf("subagent lookup error = %v", err)
+			}
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.HasSuffix(got, item.translated) {
+				t.Fatalf("human lookup error = %q", got)
+			}
+		})
+	}
+}
+
+func TestSupportDownloadLanguage(t *testing.T) {
+	t.Run("Should explain a missing destination before sending the request", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{}
+		err := client.DownloadSupportBundle(t.Context(), "active", nil)
+		assertErrorContains(t, err, "support bundle download writer is required")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe o destino para salvar o pacote de suporte") {
+			t.Fatalf("missing destination = %q", got)
+		}
+	})
+
+	t.Run("Should preserve both body errors and close the response once", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		body := &responseBodyProbe{reader: iotest.ErrReader(io.ErrUnexpectedEOF), closeErr: io.ErrClosedPipe}
+		client := &daemonClient{httpClient: &http.Client{
+			Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+			}),
+		}}
+		err := client.DownloadSupportBundle(t.Context(), "active", io.Discard)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, io.ErrClosedPipe) || body.closeCalls.Load() != 1 {
+			t.Fatalf("download error = %v, closes = %d", err, body.closeCalls.Load())
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao baixar o pacote de suporte") ||
+			!strings.Contains(got, "falha ao fechar a resposta do download do pacote de suporte") {
+			t.Fatalf("human download error = %q", got)
+		}
+	})
 }

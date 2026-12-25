@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
@@ -55,7 +56,7 @@ func (s CatalogScope) matches(event CatalogEvent) bool {
 		// subscribers of the owning profile reconcile it.
 		return s.AllWorkspaces && s.ReadScope.Matches(event.ProfileID)
 	}
-	if event.Kind == CatalogEventHistoryCleanup {
+	if event.Kind == CatalogEventHistoryCleanup || event.Kind == CatalogEventLabelCatalog {
 		// One cleanup run serves the whole profile, whichever list watches it.
 		return s.ReadScope.Matches(event.ProfileID)
 	}
@@ -94,6 +95,7 @@ const (
 	// archived-history cleanup. It names only the owning profile: clients reread
 	// the cleanup run.
 	CatalogEventHistoryCleanup CatalogEventKind = "history_cleanup"
+	CatalogEventLabelCatalog   CatalogEventKind = "label_catalog"
 )
 
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
@@ -101,6 +103,8 @@ type CatalogEvent struct {
 	DeletedSession           *Info
 	InstanceID               string
 	NameChanged              bool
+	ActivityOnly             bool
+	Archived                 bool
 	ExecutionLocationChanged bool
 	Sequence                 int64
 	Name                     CatalogEventName
@@ -113,6 +117,9 @@ type CatalogEvent struct {
 	Attention                *AttentionEvent
 	OperatorNotification     *OperatorNotification
 	MCPAuthGrantRejection    *mcpauth.GrantRejection
+	// TurnProgress marks a wake for the tools or the progress of a running turn. Unlike
+	// ActivityOnly, it never covers a request to the operator, and subscribers receive it.
+	TurnProgress bool
 }
 
 type sessionCatalogBroadcaster struct {
@@ -173,15 +180,20 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 	if event.InstanceID == "" && strings.TrimSpace(event.SessionID) == "" &&
 		event.Name != CatalogEventNameMCPAuthGrantRejected &&
 		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup &&
-		(event.Kind != CatalogEventLayout || strings.TrimSpace(event.WorkspaceID) == "") {
+		event.Kind != CatalogEventLabelCatalog &&
+		event.Kind != CatalogEventLayout {
 		return 0
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.nextSequence++
 	event.Sequence = b.nextSequence
-	// The committed grant rejection feeds the durable bell. The desktop signal is live-only.
-	if event.Name != CatalogEventNameMCPAuthGrantRejected {
+	// Attention edges and grant rejections are live-only; durable attention state
+	// lives in the bell and catalog. Explicit operator notices stay in the bounded
+	// replay ring so a client resuming from Last-Event-ID recovers notices missed
+	// during a brief disconnect (the client deduplicates by notification_id).
+	if event.Name != CatalogEventNameMCPAuthGrantRejected &&
+		event.Name != CatalogEventNameAttention {
 		b.replay = append(b.replay, event)
 		if len(b.replay) > sessionCatalogReplayLimit {
 			b.replay = append([]CatalogEvent(nil), b.replay[len(b.replay)-sessionCatalogReplayLimit:]...)
@@ -228,6 +240,21 @@ func (m *Manager) SubscribeSessionCatalogEvents(
 	return broadcaster.subscribe(ctx, scope)
 }
 
+type catalogObserver struct {
+	extension bool
+	notify    func(CatalogEvent)
+}
+
+// AddSessionCatalogObserver installs a manager-lifetime observer for session and side chat changes.
+func (m *Manager) AddSessionCatalogObserver(observe func(CatalogEvent)) {
+	if observe == nil {
+		return
+	}
+	m.catalogEventsMu.Lock()
+	defer m.catalogEventsMu.Unlock()
+	m.catalogObservers = append(m.catalogObservers, catalogObserver{notify: observe})
+}
+
 func (m *Manager) publishSessionCatalogEvent(event CatalogEvent) {
 	m.publishSessionCatalogEventCount(event)
 }
@@ -236,18 +263,24 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 	if m == nil {
 		return 0
 	}
+	m.statusSummaryGen.Add(1)
 	m.catalogEventsMu.Lock()
 	broadcaster := m.catalogEvents
-	observe := m.extensionCatalogObserver
+	observers := m.catalogObservers
 	m.catalogEventsMu.Unlock()
 	published := 0
 	if broadcaster != nil {
 		catalogEvent := event
 		catalogEvent.DeletedSession = nil
+		catalogEvent.ActivityOnly = false
 		published = broadcaster.publish(catalogEvent)
 	}
-	if observe != nil && event.Name == CatalogEventNameChanged && event.SessionID != "" {
-		observe(event)
+	if event.SessionID != "" {
+		for _, observer := range observers {
+			if event.Name == CatalogEventNameChanged || (!observer.extension && event.Name == CatalogEventNameSide) {
+				observer.notify(event)
+			}
+		}
 	}
 	return published
 }
@@ -256,7 +289,19 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 	if session == nil || !catalogWakeEventType(event.Type) {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo())
+	// A new turn cancels the creator's sleep timer. Tool progress does not
+	// change the session facts that the Browser needs.
+	switch event.Type {
+	case acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeDone, acp.EventTypeError:
+		change.ActivityOnly = false
+	case acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeRuntimeProgress:
+		change.ActivityOnly = true
+		change.TurnProgress = true
+	default:
+		change.ActivityOnly = true
+	}
+	m.publishSessionCatalogEvent(change)
 }
 
 // PublishHistoryCleanupChanged wakes every catalog subscriber of one profile
@@ -276,18 +321,26 @@ func (m *Manager) PublishSessionCatalogChanged(ctx context.Context, sessionID st
 	if m == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
+	if session, ok := m.Get(strings.TrimSpace(sessionID)); ok {
+		change := sessionCatalogEventFromInfo(CatalogEventUpserted, session.IdentityInfo())
+		change.ActivityOnly = true
+		m.publishSessionCatalogEvent(change)
+		return
+	}
 	info, err := m.StoredStatus(ctx, sessionID)
 	if err != nil || info == nil {
 		return
 	}
-	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
+	change := sessionCatalogEventFromInfo(CatalogEventUpserted, info)
+	change.ActivityOnly = true
+	m.publishSessionCatalogEvent(change)
 }
 
 func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent {
 	if info != nil && isSideLineage(info.Lineage) {
 		return CatalogEvent{
 			Name: CatalogEventNameSide, Kind: kind, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
-			SessionID: info.Lineage.ParentSessionID, SideSessionID: info.ID,
+			SessionID: info.Lineage.ParentSessionID, SideSessionID: info.ID, Archived: info.ArchivedAt != nil,
 		}
 	}
 	if !isPublicSessionCatalogInfo(info) {
@@ -299,6 +352,7 @@ func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent
 		ProfileID:   strings.TrimSpace(info.ProfileID),
 		WorkspaceID: strings.TrimSpace(info.WorkspaceID),
 		SessionID:   strings.TrimSpace(info.ID),
+		Archived:    info.ArchivedAt != nil,
 	}
 }
 
@@ -319,6 +373,24 @@ func catalogWakeEventType(eventType string) bool {
 	}
 }
 
+// PublishBrowserLoginAttention signals one committed child request to the parent.
+// The child retains the pending interaction and its attention counters.
+func (m *Manager) PublishBrowserLoginAttention(
+	ctx context.Context,
+	parent *Info,
+	sourceSessionID string,
+	at time.Time,
+) {
+	if !m.shouldPublishOperatorAttentionEvent(ctx, parent) {
+		return
+	}
+	m.publishSessionCatalogEvent(sessionAttentionCatalogEvent(AttentionEvent{
+		SessionID: parent.ID, SourceSessionID: sourceSessionID,
+		ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
+		From: BadgeForInfo(parent), To: BadgeWaitingForInput, Class: AttentionNeedsYou, At: at,
+	}))
+}
+
 func sessionAttentionCatalogEvent(event AttentionEvent) CatalogEvent {
 	cloned := event
 	return CatalogEvent{
@@ -327,6 +399,16 @@ func sessionAttentionCatalogEvent(event AttentionEvent) CatalogEvent {
 		WorkspaceID: strings.TrimSpace(event.WorkspaceID),
 		SessionID:   strings.TrimSpace(event.SessionID),
 		Attention:   &cloned,
+	}
+}
+
+// PublishInstanceMainChanged invalidates the session row using the committed instance identity.
+func (m *Manager) PublishInstanceMainChanged(profileID, workspaceID, mainID string) {
+	if mainID != "" {
+		m.publishSessionCatalogEvent(CatalogEvent{
+			Name: CatalogEventNameChanged, Kind: CatalogEventUpserted,
+			ProfileID: profileID, WorkspaceID: workspaceID, SessionID: mainID,
+		})
 	}
 }
 

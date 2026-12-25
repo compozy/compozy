@@ -1,0 +1,107 @@
+---
+title: Conecte uma interface de chat
+description: Encaminhe o fluxo de mensagens de interface do daemon pelo seu servidor até um chat do AI SDK.
+icon: MessageSquare
+---
+
+> Recurso experimental nesta versão. Os nomes e formatos podem mudar na próxima versão sem período de descontinuação. Fixe a versão exata.
+
+Neste guia, você conecta uma rota de servidor do Next.js a uma sessão e exibe a resposta com o AI SDK da Vercel. O navegador se comunica com o seu servidor. O servidor se conecta ao CompozyOS. Se o servidor for um processo local, esse caminho dispensa tokens de app e configuração de CORS no daemon.
+
+Primeiro, conclua o [guia rápido de Node](/docs/apps). Guarde os IDs do workspace e da sessão que criou. Antes de encaminhar solicitações, seu app deve autenticar os usuários e autorizar as sessões às quais cada um pode enviar prompts. Neste exemplo com uma única sessão, os IDs ficam no servidor.
+
+## Instale os clientes
+
+Execute o comando em um app Next.js existente que use o App Router.
+
+```bash
+npm install --save-exact @compozy/client ai @ai-sdk/react
+```
+
+O lockfile deve registrar as dependências do CompozyOS e do AI SDK. No ambiente do servidor, defina `COMPOZY_WORKSPACE_ID` e `COMPOZY_SESSION_ID` com os IDs existentes. Use `COMPOZY_URL` se o servidor precisar de um endereço explícito para o daemon.
+
+## Adicione a rota
+
+Crie a rota `app/chat/route.ts` do app.
+
+```ts
+import { Compozy } from "@compozy/client";
+import type { UIMessage } from "ai";
+
+export async function POST(request: Request) {
+  const workspaceId = process.env.COMPOZY_WORKSPACE_ID;
+  const sessionId = process.env.COMPOZY_SESSION_ID;
+  if (!workspaceId || !sessionId) {
+    return Response.json({ error: "Configure the workspace and session IDs." }, { status: 503 });
+  }
+  const { messages } = (await request.json()) as { messages: UIMessage[] };
+  const latest = messages.at(-1);
+  const message = latest?.parts
+    .filter(part => part.type === "text")
+    .map(part => part.text)
+    .join("\n");
+  if (latest?.role !== "user" || !message) {
+    return Response.json({ error: "Send a user message with text." }, { status: 400 });
+  }
+  const compozy = await Compozy.connect();
+  return compozy.promptResponse({
+    workspaceId,
+    sessionId,
+    message,
+    signal: request.signal,
+  });
+}
+```
+
+`promptResponse()` preserva o status, o corpo e o cabeçalho de fluxo `x-vercel-ai-ui-message-stream: v1` do daemon. Ele encaminha os blocos de mensagens de interface sem encapsulá-los ou convertê-los.
+
+## Exiba as mensagens
+
+Crie `app/page.tsx`.
+
+```tsx
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useState } from "react";
+
+export default function Chat() {
+  const [input, setInput] = useState("");
+  const { messages, sendMessage, status, error } = useChat({
+    transport: new DefaultChatTransport({ api: "/chat" }),
+  });
+  return (
+    <main>
+      {messages.map(message => (
+        <p key={message.id}>
+          {message.parts.map((part, index) =>
+            part.type === "text" ? <span key={index}>{part.text}</span> : null
+          )}
+        </p>
+      ))}
+      {error && <p role="alert">{error.message}</p>}
+      <form
+        onSubmit={event => {
+          event.preventDefault();
+          if (!input.trim()) return;
+          void sendMessage({ text: input });
+          setInput("");
+        }}
+      >
+        <label htmlFor="message">Message</label>
+        <input id="message" value={input} onChange={event => setInput(event.target.value)} />
+        <button disabled={status !== "ready"}>Send</button>
+      </form>
+    </main>
+  );
+}
+```
+
+Inicie o servidor de desenvolvimento do app e envie uma mensagem. Sua mensagem deve aparecer primeiro. Em seguida, o texto do agente chega aos poucos na mesma página. O navegador envia a solicitação para `/chat`. O bundle do navegador não contém tokens do daemon.
+
+## Trate trabalhos aceitos e desconexões
+
+Uma sessão ocupada pode retornar JSON com status `202` e o resultado de aceitação ou enfileiramento. Essa resposta tem um formato diferente do fluxo de mensagens da interface. Se o app usar `mode: "queue"` intencionalmente, trate esse caso na camada de transporte e exiba a posição na fila. Evite enviar a resposta ao parser do fluxo. Erros do daemon também mantêm o status e o corpo de erro originais.
+
+Fechar a página ou cancelar a solicitação da rota interrompe a leitura. Um turno já admitido continua em execução. Reabra a transcrição persistente ou use `compozy.events("streamSession", …)` para recuperar o progresso. Use `sessions.cancelSessionPrompt` quando o usuário pedir explicitamente o cancelamento.

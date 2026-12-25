@@ -36,21 +36,24 @@ describe("mapComputerRead (T-F4)", () => {
     expect(isComputerCounted("offline_empty")).toBe(false);
     expect(isComputerCounted("connecting")).toBe(false);
     expect(isComputerCounted("failed")).toBe(false);
+    expect(isComputerCounted("denied")).toBe(false);
     expect(isComputerCounted("needs_pro")).toBe(false);
     expect(isComputerCounted("incompatible")).toBe(false);
 
+    expect(isComputerUncounted("denied")).toBe(true);
     expect(isComputerUncounted("needs_pro")).toBe(false);
     expect(
       uncountedComputerNames([
         { name: "MacBook Pro", read: "ok" },
         { name: "devbox", read: "failed" },
+        { name: "locked", read: "denied" },
         { name: "homelab", read: "offline_empty" },
         { name: "hetzner", read: "connecting" },
         { name: "mini-build", read: "needs_pro" },
         { name: "gpu-vm", read: "incompatible" },
         { name: "workstation", read: "offline" },
       ])
-    ).toEqual(["devbox", "homelab", "hetzner", "gpu-vm"]);
+    ).toEqual(["devbox", "locked", "homelab", "hetzner", "gpu-vm"]);
   });
 
   it("Should format header detail strings and check sessions:operate scope", () => {
@@ -59,6 +62,7 @@ describe("mapComputerRead (T-F4)", () => {
       "Offline · 2h ago"
     );
     expect(computerReadDetail(null, "connecting")).toBe("Connecting…");
+    expect(computerReadDetail(null, "denied")).toBe("Access denied");
     expect(computerReadDetail(null, "needs_pro")).toBe("Needs Pro");
     expect(computerReadDetail(null, "incompatible")).toBe("Update needed");
     expect(

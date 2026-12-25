@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { TreeBranchNode, cn } from "@compozy/ui";
@@ -62,6 +64,8 @@ export function SessionListProjectFolders({
   readOnly = false,
   testIdPrefix,
 }: SessionListProjectFoldersProps) {
+  const locale = useLocale();
+
   const dnd = useProjectFoldersDnd(readOnly ? undefined : layout, tree, computerId);
   const { folderFolds: collapsed, toggleFolder } = useSessionSidebarState();
   const foldKeyFor = (id: string) =>
@@ -97,9 +101,12 @@ export function SessionListProjectFolders({
   };
   const render = (group: SessionListGroupSpec, folderId: string | null) =>
     renderGroup(group, [ranks.get(group.key) ?? 0], arrangeFor(group, folderId));
+  const userRootGroups = tree.root.filter(group => group.scope.kind === "user");
+  const projectRootGroups = tree.root.filter(group => group.scope.kind !== "user");
 
   return (
     <div className="flex flex-col gap-1">
+      {userRootGroups.map(group => render(group, null))}
       {tree.folders.map(({ folder, groups }, index) => (
         <SessionListFolder
           key={folder.id}
@@ -125,7 +132,9 @@ export function SessionListProjectFolders({
           testIdPrefix={`${testIdPrefix}-project`}
         >
           {groups.length === 0 ? (
-            <p className="px-2 py-1 text-micro text-subtle">Drag a project here.</p>
+            <p className="px-2 py-1 text-micro text-subtle">
+              {m.session_sidebar_drag_a_project_here({}, { locale })}
+            </p>
           ) : (
             groups.map(group => (
               <TreeBranchNode arm="header" key={group.key} data-slot="project-folder-member">
@@ -144,10 +153,10 @@ export function SessionListProjectFolders({
           dnd.indicator?.kind === "root" && "bg-brand-tint ring-1 ring-brand ring-inset"
         )}
       >
-        {tree.root.map(group => render(group, null))}
+        {projectRootGroups.map(group => render(group, null))}
         {tree.root.length === 0 && draggingFoldered ? (
           <p className="px-2 py-2 text-micro text-subtle">
-            Drop here to take it out of the folder.
+            {m.session_sidebar_drop_here_to_take_it_out_of_the({}, { locale })}
           </p>
         ) : null}
         {tree.root.length === 0 && tree.folders.length === 0 && emptyMessage !== null ? (

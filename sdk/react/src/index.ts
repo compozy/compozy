@@ -45,7 +45,7 @@ export { showToast } from "./view-effects.js";
 export type { ToastOptions } from "./view-effects.js";
 export { ViewRenderer } from "./view-renderer.js";
 export type { ViewRendererOptions } from "./view-renderer.js";
-export { panel, panelBlocks, tab, tabs } from "@compozy/extension-sdk";
+export { panel, panelBlocks, panelLocale, tab, tabs } from "@compozy/extension-sdk";
 export type {
   Panel,
   PanelAction,
@@ -53,6 +53,7 @@ export type {
   PanelAnnotation,
   PanelAnnotationMatch,
   PanelBlock,
+  PanelCause,
   PanelConfirmation,
   PanelEdge,
   PanelField,
@@ -64,7 +65,11 @@ export type {
   PanelMediaSeries,
   PanelMetric,
   PanelNode,
+  PanelPart,
+  PanelPartError,
+  PanelPresentation,
   PanelRange,
+  PanelReceipt,
   PanelRow,
   PanelRowGroup,
   PanelRowSession,
@@ -82,6 +87,7 @@ export type {
   PanelEvent,
   PanelHandlers,
   PanelOpenRequest,
+  PanelPartRequest,
   PanelReadRequest,
   PanelSession,
 } from "@compozy/extension-sdk";

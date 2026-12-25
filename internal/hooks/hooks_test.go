@@ -802,6 +802,88 @@ func TestDispatchInputPreSubmitAppliesMatchingHooksInOrder(t *testing.T) {
 	})
 }
 
+// Invariant: a hook of one profile runs for each event of that profile, also when no session caused the event.
+func TestProfileHooksRunForEventsWithoutASession(t *testing.T) {
+	t.Parallel()
+
+	const owner = "profile-marketing"
+	for _, tc := range []struct {
+		event    HookEvent
+		dispatch func(context.Context, *Hooks) error
+	}{
+		{event: HookWorktreePreRemove, dispatch: func(ctx context.Context, hooks *Hooks) error {
+			_, err := hooks.DispatchWorktreePreRemove(ctx, WorktreePreRemovePayload{
+				Worktree: WorktreeContext{ProfileID: owner, WorkspaceID: "ws-1"},
+			})
+			return err
+		}},
+		{event: HookWindowManagerWindowOpened, dispatch: func(ctx context.Context, hooks *Hooks) error {
+			_, err := hooks.DispatchWindowManagerWindowOpened(
+				ctx, WindowManagerPayload{ProfileID: owner, WorkspaceID: "ws-1"},
+			)
+			return err
+		}},
+		{event: HookRemotePushSent, dispatch: func(ctx context.Context, hooks *Hooks) error {
+			_, err := hooks.DispatchRemotePushSent(ctx, RemotePushPayload{ProfileID: owner})
+			return err
+		}},
+		{event: HookAgentSoulSnapshotResolved, dispatch: func(ctx context.Context, hooks *Hooks) error {
+			_, err := hooks.DispatchAgentSoulSnapshotResolved(ctx, AgentSoulSnapshotResolvedPayload{ProfileID: owner})
+			return err
+		}},
+		{event: HookAgentSoulMutationAfter, dispatch: func(ctx context.Context, hooks *Hooks) error {
+			_, err := hooks.DispatchAgentSoulMutationAfter(ctx, AgentSoulMutationAfterPayload{ProfileID: owner})
+			return err
+		}},
+		{event: HookAgentHeartbeatPolicyResolved, dispatch: func(ctx context.Context, hooks *Hooks) error {
+			_, err := hooks.DispatchAgentHeartbeatPolicyResolved(
+				ctx, AgentHeartbeatPolicyResolvedPayload{ProfileID: owner},
+			)
+			return err
+		}},
+	} {
+		t.Run("Should run the hook of the owner for "+tc.event.String(), func(t *testing.T) {
+			t.Parallel()
+			seen := make(chan string, 2)
+			executor := NewNativeExecutor(func(_ context.Context, hook RegisteredHook, _ []byte) ([]byte, error) {
+				seen <- hook.ProfileID
+				return []byte(`{}`), nil
+			})
+			hooks := newTestHooks(
+				t,
+				WithNativeDeclarations([]HookDecl{
+					{
+						Name: "marketing", HookPlacement: &HookPlacement{ProfileID: owner},
+						Event: tc.event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative,
+					},
+					{
+						Name: "engineering", HookPlacement: &HookPlacement{ProfileID: "profile-engineering"},
+						Event: tc.event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative,
+					},
+				}),
+				WithExecutorResolver(testExecutorResolver(map[string]Executor{
+					"marketing": executor, "engineering": executor,
+				})),
+			)
+			if err := hooks.Rebuild(t.Context()); err != nil {
+				t.Fatalf("Rebuild() error = %v", err)
+			}
+			if err := tc.dispatch(t.Context(), hooks); err != nil {
+				t.Fatalf("dispatch %s error = %v", tc.event, err)
+			}
+			hooks.Close()
+			close(seen)
+			var owners []string
+			for profileID := range seen {
+				owners = append(owners, profileID)
+			}
+			if !reflect.DeepEqual(owners, []string{owner}) {
+				t.Fatalf("hooks ran for profiles %q, want only %q", owners, owner)
+			}
+		})
+	}
+}
+
 func TestDispatchSessionPreCreateAppliesPatch(t *testing.T) {
 	t.Parallel()
 

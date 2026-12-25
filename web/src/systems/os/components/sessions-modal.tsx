@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
 import {
@@ -19,11 +21,6 @@ import {
   type SessionPayload,
   useSessionSidebarState,
   type SessionListViewModel,
-  SessionDeleteDialog,
-  SessionProcessChoiceDialog,
-  SessionLaterDialog,
-  SessionRenameDialog,
-  type useSessionLifecycleActions,
   type SessionCreateOpenOptions,
   subagentRevealStore,
 } from "@/systems/session";
@@ -40,78 +37,26 @@ export interface OsSessionsModalProps {
   sessionActions: SessionLifecycleActionHandlers;
 }
 
-/** Keeps the catalog mounted beneath its derive and lifecycle confirmation dialogs. */
-export function OsSessionsDialogHost({
-  open,
+/** The catalog under the derive dialogs its rows open. Its host loads it on first open. */
+export function OsSessionsCatalog({
+  workspaceId,
+  dismissalBlocked,
   onOpenChange,
-  disconnected,
-  view,
-  currentWorkspaceId,
-  onNewSession,
-  lifecycle,
-}: Pick<
-  OsSessionsModalProps,
-  "open" | "onOpenChange" | "disconnected" | "view" | "onNewSession"
-> & {
+  ...modal
+}: OsSessionsModalProps & {
   /** The derive host's fallback workspace for a child without its own. */
-  currentWorkspaceId?: string | null;
-  lifecycle: ReturnType<typeof useSessionLifecycleActions>;
+  workspaceId: string | null;
 }) {
   return (
-    <>
-      <OsSessionsDeriveHost
-        workspaceId={currentWorkspaceId ?? null}
-        onLanded={() => onOpenChange(false)}
-      >
-        {({ deriveOpen }) => (
-          <OsSessionsModal
-            open={open}
-            onOpenChange={onOpenChange}
-            dismissalBlocked={
-              lifecycle.deleteDialog.open ||
-              lifecycle.processDialog.open ||
-              lifecycle.renameDialog.open ||
-              lifecycle.laterDialog.open ||
-              deriveOpen
-            }
-            sessions={view.catalog?.sessions ?? []}
-            disconnected={disconnected}
-            view={view}
-            onNewSession={onNewSession}
-            sessionActions={lifecycle.actions}
-          />
-        )}
-      </OsSessionsDeriveHost>
-      {lifecycle.deleteDialog.session ? (
-        <SessionDeleteDialog
-          open={lifecycle.deleteDialog.open}
-          onOpenChange={lifecycle.deleteDialog.onOpenChange}
-          session={lifecycle.deleteDialog.session}
-          sessions={lifecycle.deleteDialog.sessions}
-          results={lifecycle.deleteDialog.results}
-          onRetry={lifecycle.deleteDialog.onRetry}
-          isDeleting={lifecycle.deleteDialog.isDeleting}
-          processCount={lifecycle.deleteDialog.processCount}
-          childSessions={lifecycle.deleteDialog.childSessions}
-          sideChats={lifecycle.deleteDialog.sideChats}
-          onConfirm={lifecycle.deleteDialog.onConfirm}
-          subagents={lifecycle.deleteDialog.subagents}
+    <OsSessionsDeriveHost workspaceId={workspaceId} onLanded={() => onOpenChange(false)}>
+      {({ deriveOpen }) => (
+        <OsSessionsModal
+          {...modal}
+          onOpenChange={onOpenChange}
+          dismissalBlocked={dismissalBlocked || deriveOpen}
         />
-      ) : null}
-      {lifecycle.processDialog.open ? (
-        <SessionProcessChoiceDialog {...lifecycle.processDialog} />
-      ) : null}
-      {lifecycle.laterDialog.open ? <SessionLaterDialog {...lifecycle.laterDialog} /> : null}
-      {lifecycle.renameDialog.session ? (
-        <SessionRenameDialog
-          open={lifecycle.renameDialog.open}
-          onOpenChange={lifecycle.renameDialog.onOpenChange}
-          session={lifecycle.renameDialog.session}
-          isRenaming={lifecycle.renameDialog.isRenaming}
-          onConfirm={lifecycle.renameDialog.onConfirm}
-        />
-      ) : null}
-    </>
+      )}
+    </OsSessionsDeriveHost>
   );
 }
 
@@ -130,6 +75,7 @@ export function OsSessionsModal({
   onNewSession,
   sessionActions,
 }: OsSessionsModalProps) {
+  const locale = useLocale();
   const jumpToSession = useAttentionJump();
   const { collapsedThreadIds, subagentThreadIds, setThreadBranch } = useSessionSidebarState();
 
@@ -163,9 +109,9 @@ export function OsSessionsModal({
         data-testid="os-sessions-modal"
         className="top-[9vh] flex h-[min(var(--height-modal-md),70vh)] max-h-[70vh] w-full translate-y-0 flex-col overflow-hidden shell-wide:top-[16vh] sm:w-detail-inspector-inline sm:max-w-none"
       >
-        <DialogTitle className="sr-only">Sessions</DialogTitle>
+        <DialogTitle className="sr-only">{m.shell_sessions({}, { locale })}</DialogTitle>
         <DialogDescription className="sr-only">
-          Filter sessions and open one in the current workspace.
+          {m.shell_filter_sessions_and_open_one_in_the_current({}, { locale })}
         </DialogDescription>
         <SessionList
           view={view}
@@ -181,7 +127,7 @@ export function OsSessionsModal({
           header={visibleCount => (
             <div className="flex items-center gap-2 px-3 pt-3 pb-1.5">
               <Eyebrow className="min-w-0 flex-1 text-subtle">
-                Sessions{" "}
+                {m.shell_sessions({}, { locale })}{" "}
                 {visibleCount !== null ? (
                   <span className="ml-1 text-faint">{visibleCount}</span>
                 ) : null}
@@ -190,7 +136,7 @@ export function OsSessionsModal({
                 type="button"
                 variant="quiet"
                 size="icon-sm"
-                aria-label="Close sessions"
+                aria-label={m.shell_close_sessions({}, { locale })}
                 onClick={() => handleOpenChange(false)}
               >
                 <Icon as={X} size="sm" />

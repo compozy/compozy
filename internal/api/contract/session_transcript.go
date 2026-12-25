@@ -6,6 +6,12 @@ const (
 	SessionStreamFrameRaw        = "raw"
 	SessionStreamFrameTranscript = "transcript"
 
+	// SessionToolImagesInline keeps the image bytes inside each tool output.
+	SessionToolImagesInline = "inline"
+	// SessionToolImagesReference replaces the bytes with one tool_images list of
+	// {mime, bytes, digest} in each tool output.
+	SessionToolImagesReference = "reference"
+
 	SessionStreamEventTranscriptSnapshot  = "transcript_snapshot"
 	SessionStreamEventTranscriptDelta     = "transcript_delta"
 	SessionStreamEventGoalSnapshotChanged = "goal_snapshot_changed"
@@ -75,5 +81,8 @@ type SessionConsumerDegradedPayload struct {
 // SessionTranscriptSearchResponse is the bounded full-history search result.
 type SessionTranscriptSearchResponse = transcript.SearchResult
 
-// SessionTranscriptOutlineResponse is the full retained sent-message trail.
+// SessionTranscriptOutlineResponse is the full retained operator-message trail.
 type SessionTranscriptOutlineResponse = transcript.OutlineResult
+
+// SessionTraceResponse is one page of turns and tool calls without their input and output.
+type SessionTraceResponse = transcript.TracePage

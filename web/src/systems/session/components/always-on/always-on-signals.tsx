@@ -1,95 +1,50 @@
-import { Eyebrow } from "@compozy/ui";
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useAgentInstancesState } from "@/systems/agent";
 
-import type { ComputerId } from "@/lib/computer-scope";
-import { AgentMark } from "@/systems/agent/components/agent-mark";
-import {
-  GLOBAL_SCOPE,
-  agentAvatarAppearance,
-  agentInstanceAvatarState,
-  useAgentInstances,
-  type AgentInstancePayload,
-} from "@/systems/agent";
-
-import { instancesInScope, projectGroupInstances } from "../../lib/always-on-scope";
+import type { SessionListViewModel } from "../../hooks/session-list-view-types";
+import { alwaysOnTargetUnread, type AlwaysOnDrawerTarget } from "../../lib/always-on-drawer-target";
+import { alwaysOnCounted } from "../../lib/always-on-scope";
+import { AlwaysOnReadStatus } from "../session-list/session-list-group-note";
 import { AlwaysOnRow, type AlwaysOnRowProps } from "./always-on-row";
 
-type ScopedRowProps = Omit<AlwaysOnRowProps, "instances" | "scopeName">;
-
-/** The row labeled Global, above every project. */
-export function AlwaysOnGlobalRow(props: ScopedRowProps & { instances?: never }) {
-  const instances = instancesInScope(useAgentInstances(props.computerId), GLOBAL_SCOPE);
-  return (
-    <AlwaysOnRow
-      {...props}
-      instances={instances}
-      label={<Eyebrow className="pr-1.5 text-faint">Global</Eyebrow>}
-      scopeName="Global"
-    />
-  );
+/**
+ * One scope's avatar strip under Avatar strip placement (#2471 US-005, US-006): a project group
+ * (User-scope agents in the User group), a profile group, or a headerless list's agents in view.
+ * Nothing renders under another placement, while placement is suspended or on a computer that
+ * predates `instance_threads` (both leave `alwaysOnPlacement` inline), before the instance read
+ * answers, or with no non-archived agent here. A failed read shows the read-error notice, and so
+ * does a profile here the read could not reach, beside the agents it did.
+ */
+export function AlwaysOnScopeRow({ view, ...props }: AlwaysOnScopeRowProps) {
+  // Mount the instance read only under Strip, so another placement does no work (US-002).
+  return view.alwaysOnPlacement === "strip" ? <AlwaysOnScopeStrip {...props} /> : null;
 }
 
-/** One project's row, under its name or in its lane's header. */
-export function AlwaysOnProjectRow({
-  workspaceId,
-  name,
-  computerId,
-  ...props
-}: ScopedRowProps & { workspaceId: string; name: string; computerId?: ComputerId }) {
-  return (
-    <AlwaysOnRow
-      {...props}
-      computerId={computerId}
-      instances={projectGroupInstances(useAgentInstances(computerId), workspaceId)}
-      scopeName={name}
-    />
-  );
-}
+type AlwaysOnScopeRowProps = Omit<AlwaysOnRowProps, "instances" | "computerId"> & {
+  view: Pick<SessionListViewModel, "alwaysOnPlacement">;
+  target: AlwaysOnDrawerTarget;
+};
 
-/** A closed project still shows who wants you, by face rather than a dot. */
-export function AlwaysOnCollapsedSignal({
-  workspaceId,
-  computerId,
-}: {
-  workspaceId: string;
-  computerId?: ComputerId;
-}) {
-  const waiting = projectGroupInstances(useAgentInstances(computerId), workspaceId).filter(
-    instance => agentInstanceAvatarState(instance) === "needs-you"
-  );
-  const lead = waiting[0];
-  if (!lead) return null;
+function AlwaysOnScopeStrip({ target, ...props }: Omit<AlwaysOnScopeRowProps, "view">) {
+  const remote = isRemoteComputerId(target.computerId);
+  const read = useAgentInstancesState(remote ? target.computerId : undefined);
+  // A failed read is not "no agents": the rows exclude them, so the mounted status reports it, as
+  // it reports a profile here the read could not reach beside the agents it did.
+  const failed = read.settled && read.failed;
+  const unread = read.settled && alwaysOnTargetUnread(target, read.unreadProfiles);
   return (
-    <span className="flex items-center gap-1" data-testid="always-on-collapsed-signal">
-      <AgentMark
-        appearance={agentAvatarAppearance(lead.resolved_appearance, lead.agent_name)}
-        label={`${lead.label} needs you`}
-        size={20}
-        state="needs-you"
-        surfaceClassName="ring-sunken"
+    <>
+      <AlwaysOnReadStatus
+        failure={failed || unread ? { retry: read.retry } : null}
+        testId={`always-on-strip-${target.key}-read`}
       />
-      {waiting.length > 1 ? (
-        <span className="text-micro text-muted-foreground">+{waiting.length - 1}</span>
+      {read.settled && !failed ? (
+        <AlwaysOnRow
+          {...props}
+          computerId={remote ? target.computerId : undefined}
+          instances={alwaysOnCounted(target.select(read.instances))}
+        />
       ) : null}
-    </span>
-  );
-}
-
-/** Spawned sessions stay ordinary rows and cards, with who started them. */
-export function AlwaysOnCreatorBadge({
-  creator,
-  surface = "ring-sunken",
-}: {
-  creator: AgentInstancePayload;
-  surface?: string;
-}) {
-  return (
-    <AgentMark
-      appearance={agentAvatarAppearance(creator.resolved_appearance, creator.agent_name)}
-      data-testid="always-on-creator-badge"
-      label={`Started by ${creator.label}`}
-      quietIdle
-      size={16}
-      surfaceClassName={surface}
-    />
+    </>
   );
 }

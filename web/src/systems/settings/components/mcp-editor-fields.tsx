@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Eyebrow,
   Field,
@@ -64,36 +66,38 @@ export function MCPNameSection({
   onBlur?: () => void;
   onChange: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <FormSection
       data-testid="settings-mcp-editor-identity"
       icon={FolderOpen}
-      title="Name and where to use it"
+      title={m.settings_mcp_name_and_where_to_use_it({}, { locale })}
     >
       <Field data-invalid={error ? "true" : undefined}>
         <Input
           aria-describedby="mcp-editor-name-description"
           aria-invalid={error ? true : undefined}
-          aria-label="Name"
+          aria-label={m.settings_mcp_name({}, { locale })}
           className="font-mono"
           data-testid="settings-mcp-servers-editor-name-input"
           disabled={!isCreate}
           id="mcp-editor-name"
           onBlur={onBlur}
           onChange={event => onChange(event.target.value)}
-          placeholder="Name, like linear"
+          placeholder={m.settings_mcp_name_like_linear({}, { locale })}
           value={name}
         />
         {error ? <FieldError>{error}</FieldError> : null}
         <FieldDescription id="mcp-editor-name-description">
           {isCreate
-            ? "Agents see this name next to its tools."
-            : "Agents know the server by this name, so it can't change."}
+            ? m.settings_mcp_agents_see_this_name_next_to_its_tools({}, { locale })
+            : m.settings_mcp_agents_know_the_server_by_this_name_so({}, { locale })}
         </FieldDescription>
       </Field>
       {scopeChoice ? (
         <RadioCardGroup
-          aria-label="Use it in"
+          aria-label={m.settings_mcp_use_it_in({}, { locale })}
           className="grid-cols-1 @sm/editor:grid-cols-2"
           data-testid="settings-mcp-servers-editor-scope"
           disabled={scopeChoice.disabled}
@@ -102,13 +106,16 @@ export function MCPNameSection({
             {
               value: "user",
               icon: Globe,
-              title: "All projects",
+              title: m.settings_mcp_all_projects({}, { locale }),
               "data-testid": "settings-mcp-servers-editor-scope-user",
             },
             {
               value: "workspace",
               icon: FolderOpen,
-              title: `Only ${scopeChoice.projectName}`,
+              title: m.settings_mcp_only_project_name(
+                { project_name: scopeChoice.projectName },
+                { locale }
+              ),
               titleClassName: "min-w-0 flex-1 wrap-anywhere whitespace-normal",
               "data-testid": "settings-mcp-servers-editor-scope-workspace",
             },
@@ -129,9 +136,13 @@ export function MCPTargetField({
   availableTargets: SettingsMCPServerTarget[];
   onChange: (target: SettingsMCPServerTarget) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div>
-      <MCPFieldLabel htmlFor="mcp-editor-target">Saved in</MCPFieldLabel>
+      <MCPFieldLabel htmlFor="mcp-editor-target">
+        {m.settings_mcp_saved_in({}, { locale })}
+      </MCPFieldLabel>
       <NativeSelect
         id="mcp-editor-target"
         className="font-mono"
@@ -141,7 +152,7 @@ export function MCPTargetField({
       >
         {availableTargets.map(candidate => (
           <NativeSelectOption key={candidate} value={candidate}>
-            {mcpTargetLabel(candidate)}
+            {mcpTargetLabel(candidate, locale)}
           </NativeSelectOption>
         ))}
       </NativeSelect>

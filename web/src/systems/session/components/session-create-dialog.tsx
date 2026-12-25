@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Clock, Play, TriangleAlert } from "@compozy/ui/icons";
 import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
@@ -86,6 +88,8 @@ function SessionCreateDialog({
   notice,
   submitDisabled = false,
 }: SessionCreateDialogProps) {
+  const locale = useLocale();
+
   const submitErrorId = useId();
   const restoreFocusOnCloseRef = useRef(restoreFocusOnClose);
   useLayoutEffect(() => {
@@ -134,7 +138,7 @@ function SessionCreateDialog({
         <EntityDialogHeader
           icon={Play}
           onClose={isSubmitting ? undefined : () => handleOpenChange(false)}
-          title="Start session"
+          title={m.session_dialogs_start_session({}, { locale })}
         />
 
         <fieldset className="min-w-0 border-0 p-0" disabled={launchPending}>
@@ -146,7 +150,7 @@ function SessionCreateDialog({
         </fieldset>
 
         <form
-          aria-label="Start session"
+          aria-label={m.session_dialogs_start_session({}, { locale })}
           aria-describedby={submitError ? submitErrorId : undefined}
           className="contents"
           onSubmit={handleSubmit}
@@ -194,7 +198,12 @@ function SessionCreateDialog({
                 role="status"
               >
                 <Clock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                <span>Creating the environment. The session starts once it is ready.</span>
+                <span>
+                  {m.session_dialogs_creating_the_environment_the_session_starts_once_it(
+                    {},
+                    { locale }
+                  )}
+                </span>
               </p>
             ) : null}
 
@@ -205,7 +214,7 @@ function SessionCreateDialog({
                 data-testid="session-create-pending-status"
                 role="status"
               >
-                Starting your session…
+                {m.session_dialogs_starting_your_session({}, { locale })}
               </p>
             ) : null}
           </EntityDialogBody>
@@ -226,7 +235,7 @@ function SessionCreateDialog({
             isSaving={isSubmitting}
             onCancel={handleCancel}
             primaryDisabled={!canSubmit}
-            primaryLabel="Start session"
+            primaryLabel={m.session_dialogs_start_session({}, { locale })}
             primaryTestId="session-create-submit"
             primaryType="submit"
           />

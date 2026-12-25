@@ -96,6 +96,10 @@ func (m *Manager) finalizeStoppedOwned(
 	}
 
 	errs = appendLifecycleErr(errs, m.finalizeStoppedRuntimeResources(ctx, session, waitErr))
+	// The record of the last turn writes to this recorder.
+	if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
+		m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+	}
 	errs = appendLifecycleErr(errs, m.closeSessionRecorder(session))
 	session.stopFinalizationErr = errors.Join(errs...)
 	return m.finishStoppedPersistence(ctx, session)
@@ -115,6 +119,8 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
+	m.markSearchPending(ctx, session.ID)
+	session.drainSupervisionInspection()
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
@@ -122,6 +128,16 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	if subagentService != nil {
 		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
 	}
+}
+
+// drainSupervisionInspection waits for any in-flight prompt or work-supervision
+// lifecycle-edge publication to exit before a stop boundary returns.
+func (s *Session) drainSupervisionInspection() {
+	if s == nil {
+		return
+	}
+	s.supervisionInspectMu.Lock()
+	defer s.supervisionInspectMu.Unlock()
 }
 
 // Keep the durable receipt pending while reporting the verified process exit truthfully.

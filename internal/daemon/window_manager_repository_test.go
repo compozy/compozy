@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,9 +18,11 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/compozy/compozy/internal/clientstate"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestWindowManagerRepository(t *testing.T) {
@@ -365,11 +368,752 @@ func daemonTestTab(id windowmanager.WindowID) windowmanager.Tab {
 	}
 }
 
+func browserRepairFixture(t *testing.T) (daemonWindowManagerFixture, windowmanager.WorkspaceID, *browserLayoutIndex) {
+	t.Helper()
+	f := newDaemonWindowManagerFixture(t)
+	ws := windowmanager.WorkspaceID(f.workspace.ID)
+	index := &browserLayoutIndex{
+		tabs: map[string]windowmanager.BrowserHome{
+			"brw_old": {Restorable: true}, "brw_next": {Restorable: true}, "brw_neighbor": {Restorable: true},
+		},
+		next: map[string]string{"": "brw_next"},
+	}
+	f.registry.runtimes[testWindowManagerProfileID].repository.browserHomes = func(
+		context.Context, string, string,
+	) (*browserLayoutIndex, error) {
+		return index, nil
+	}
+	s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+	tab := daemonTestTab("view")
+	s.Desktops[0].Tabs = []windowmanager.Tab{tab}
+	s.Desktops[0].ActiveTabID = tab.ID
+	s.Windows["view"] = windowmanager.Window{
+		ID: "view", App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+		InstanceKey: new(string(ws)),
+		Route:       windowmanager.RouteIntent{Pathname: "/browser/brw_old", Search: windowmanager.RouteSearch{}},
+	}
+	if err := f.repository.Commit(t.Context(), daemonWindowManagerCommit(s, 0)); err != nil {
+		t.Fatal(err)
+	}
+	return f, ws, index
+}
+
 // Invariant: a load reconciles retired app state, and the New Tabs older releases seeded into
 // empty desktops, durably exactly once, with one observable log.
 // Owning layer: daemon repository/clientstate SQLite; canonical suite: window_manager_repository_test.go.
 func TestWindowManagerRepositoryReconcile(t *testing.T) {
 	t.Parallel()
+	for _, action := range []string{"open", "navigate"} {
+		t.Run("Should resolve a session page link in one "+action+" commit", func(t *testing.T) {
+			t.Parallel()
+			f, ws, index := browserRepairFixture(t)
+			ctx := t.Context()
+			// Awake and dormant pages both have a restorable catalog entry.
+			index.tabs["brw_link"] = windowmanager.BrowserHome{SessionID: "team", Restorable: true}
+			view, err := f.manager.RegisterClient(ctx, windowmanager.ClientRegistration{WorkspaceID: ws})
+			if err != nil {
+				t.Fatal(err)
+			}
+			route := windowmanager.RouteIntent{Pathname: "/browser/brw_link", Search: windowmanager.RouteSearch{}}
+			request := windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: 1, ClientID: &view.ClientID, Actor: windowmanager.Actor{Kind: "web"},
+				Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+					ID: "new", App: windowmanager.BrowserAppID, InstanceKey: new(string(ws)), Route: route,
+				}},
+			}
+			if action == "navigate" {
+				request.Payload = windowmanager.NavigateWindowCommand{WindowID: "view", Route: route}
+			}
+			check := func(s windowmanager.Snapshot, client *windowmanager.ClientView) {
+				t.Helper()
+				if s.Revision != 2 || len(s.Windows) != 2 || s.Windows["view"].Route.Pathname != "/browser/brw_old" ||
+					client == nil || client.FocusedWindowID == nil {
+					t.Fatalf("link changed the workspace Browser or lost focus: %+v, client=%+v", s, client)
+				}
+				linked := s.Windows[*client.FocusedWindowID]
+				if linked.Route.Pathname != route.Pathname || string(linked.Route.Search["session"]) != `"team"` ||
+					linked.InstanceKey == nil || *linked.InstanceKey != string(ws)+":session:team" {
+					t.Fatalf("session link = %+v", linked)
+				}
+			}
+			preview, err := f.manager.Preview(ctx, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(preview.Snapshot, preview.Client)
+			result, err := f.manager.Execute(ctx, request)
+			if err != nil || !result.Applied || len(route.Search) != 0 {
+				t.Fatalf("link applied=%v, caller search=%v, error=%v", result.Applied, route.Search, err)
+			}
+			check(result.Snapshot, result.Client)
+			reloaded, err := f.manager.Snapshot(ctx, ws)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(reloaded, result.Client)
+			index.tabs["brw_link"] = windowmanager.BrowserHome{SessionID: "another", Restorable: true}
+			moved, err := f.manager.Snapshot(ctx, ws)
+			w := moved.Windows[*result.Client.FocusedWindowID]
+			if err != nil || moved.Revision != 3 || w.Route.Pathname != "/browser" ||
+				string(w.Route.Search["session"]) != `"team"` {
+				t.Fatalf("the old Browser followed a later page move: %+v, error=%v", w, err)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ page, want string }{
+		{"brw_closed", "/browser/brw_closed"},
+		{"brw_archived", "/browser/brw_archived"},
+		{"brw_shelved", "/browser/brw_next"},
+		{"brw_unknown", "/browser/brw_unknown"},
+	} {
+		t.Run("Should preserve the link rule for "+tc.page, func(t *testing.T) {
+			t.Parallel()
+			f, ws, index := browserRepairFixture(t)
+			index.tabs["brw_closed"] = windowmanager.BrowserHome{Closed: true}
+			index.tabs["brw_archived"] = windowmanager.BrowserHome{SessionID: "past", Closed: true}
+			index.tabs["brw_shelved"] = windowmanager.BrowserHome{SessionID: "past"}
+			index.closed = func(id string) (bool, error) { return id == "past", nil }
+			route := windowmanager.RouteIntent{Pathname: "/browser/" + tc.page, Search: windowmanager.RouteSearch{}}
+			result, err := f.manager.Execute(t.Context(), windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: 1, Actor: windowmanager.Actor{Kind: "cli"},
+				Payload: windowmanager.NavigateWindowCommand{WindowID: "view", Route: route},
+			})
+			if err != nil || !result.Applied || len(result.Snapshot.Windows) != 1 ||
+				result.Snapshot.Windows["view"].Route.Pathname != route.Pathname {
+				t.Fatalf("link = %+v, error = %v", result, err)
+			}
+			got, err := f.manager.Snapshot(t.Context(), ws)
+			view := got.Windows["view"].Route
+			if err != nil || view.Pathname != tc.want || view.Search["session"] != nil {
+				t.Fatalf("link after load = %+v, want %s, error = %v", view, tc.want, err)
+			}
+			if tc.page != "brw_shelved" && got.Revision != result.Snapshot.Revision {
+				t.Fatalf("link caused a repair at revision %d", got.Revision)
+			}
+		})
+	}
+
+	t.Run("Should open a closed session page in its Browser and keep it there after Reopen", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		row := workspacedb.BrowserTab{
+			ID: "brw_link", HomeSessionID: sql.NullString{String: "team", Valid: true}, Closed: true, Life: 3,
+		}
+		update := func() {
+			index.tabs[row.ID] = newBrowserLayoutIndex([]workspacedb.BrowserTab{row}, nil, nil, nil).tabs[row.ID]
+		}
+		update()
+		result, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+			WorkspaceID: ws, ExpectedRevision: 1, Actor: windowmanager.Actor{Kind: "web"},
+			Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+				ID: "link", App: windowmanager.BrowserAppID, InstanceKey: new(string(ws)),
+				Route: windowmanager.RouteIntent{Pathname: "/browser/brw_link", Search: windowmanager.RouteSearch{}},
+			}},
+		})
+		if err != nil || !result.Applied {
+			t.Fatalf("open link: %+v, error = %v", result, err)
+		}
+		check := func(want string, revision windowmanager.Revision) {
+			t.Helper()
+			s, err := f.manager.Snapshot(ctx, ws)
+			w := s.Windows["link"]
+			if err != nil || s.Revision != revision || w.Route.Pathname != want ||
+				string(w.Route.Search["session"]) != `"team"` || w.InstanceKey == nil ||
+				*w.InstanceKey != string(ws)+":session:team" || s.Windows["view"].Route.Pathname != "/browser/brw_old" {
+				t.Fatalf("session link = %+v, revision = %d, error = %v", w, s.Revision, err)
+			}
+		}
+		check("/browser/brw_link", 2)
+		row.Closed, row.Life = false, 4
+		update()
+		check("/browser/brw_link", 2)
+		row.Closed, row.Life = true, 5
+		update()
+		check("/browser", 3)
+	})
+
+	t.Run("Should keep an agent link in the background on the global desktop until the next close", func(t *testing.T) {
+		t.Parallel()
+		f, project, index := browserRepairFixture(t)
+		ctx := t.Context()
+		const ws = windowmanager.GlobalDesktopWorkspaceID
+		index.tabs["brw_closed"] = windowmanager.BrowserHome{SessionID: "team", Closed: true, Life: 1}
+		view, err := f.manager.RegisterClient(ctx, windowmanager.ClientRegistration{WorkspaceID: ws})
+		if err != nil {
+			t.Fatal(err)
+		}
+		route := func(page string) windowmanager.RouteIntent {
+			return windowmanager.RouteIntent{
+				Pathname: "/browser/" + page,
+				Search:   windowmanager.RouteSearch{"workspace": json.RawMessage(fmt.Sprintf("%q", project))},
+			}
+		}
+		first, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+			WorkspaceID: ws, Actor: windowmanager.Actor{Kind: "web"}, ClientID: &view.ClientID,
+			Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+				ID: "work", App: windowmanager.BrowserAppID, InstanceKey: new(string(project)), Route: route("brw_old"),
+			}},
+		})
+		if err != nil || !first.Applied {
+			t.Fatalf("open project Browser: %v", err)
+		}
+		link, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+			WorkspaceID: ws, ExpectedRevision: first.Snapshot.Revision, ClientID: &view.ClientID,
+			Actor:   windowmanager.Actor{Kind: "agent"},
+			Payload: windowmanager.NavigateWindowCommand{WindowID: "work", Route: route("brw_closed")},
+		})
+		if err != nil || !link.Applied || link.Client == nil || link.Client.FocusedWindowID == nil ||
+			*link.Client.FocusedWindowID != "work" || len(link.Changes.WindowIDs) != 1 {
+			t.Fatalf("agent took focus: %+v, error = %v", link, err)
+		}
+		id := link.Changes.WindowIDs[0]
+		got, err := f.manager.Snapshot(ctx, ws)
+		w := got.Windows[id]
+		if err != nil || got.Revision != link.Snapshot.Revision || w.Route.Pathname != "/browser/brw_closed" ||
+			w.InstanceKey == nil || *w.InstanceKey != string(project)+":session:team" ||
+			got.Windows["work"].Route.Pathname != "/browser/brw_old" ||
+			got.Desktops[0].ActiveTabID != got.Windows["work"].TabID {
+			t.Fatalf("global link = %+v, error = %v", got, err)
+		}
+		// Reopen and close can both finish between two layout reads.
+		index.tabs["brw_closed"] = windowmanager.BrowserHome{SessionID: "team", Closed: true, Life: 3}
+		got, err = f.manager.Snapshot(ctx, ws)
+		if err != nil || got.Windows[id].Route.Pathname != "/browser" || got.Revision != link.Snapshot.Revision+1 {
+			t.Fatalf("new close kept a stale link: %+v, error = %v", got.Windows[id], err)
+		}
+	})
+
+	t.Run("Should repair a closed link in history and after undo without moving the live view", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		index.tabs["brw_closed"] = windowmanager.BrowserHome{Closed: true}
+		execute := func(rev windowmanager.Revision, command windowmanager.Command) windowmanager.Snapshot {
+			t.Helper()
+			result, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: rev, Actor: windowmanager.Actor{Kind: "web"}, Payload: command,
+			})
+			if err != nil || !result.Applied || result.Snapshot.Revision != rev+1 {
+				t.Fatalf("%s at revision %d: %+v, error = %v", command.CommandID(), rev, result, err)
+			}
+			return result.Snapshot
+		}
+		execute(1, windowmanager.NavigateWindowCommand{WindowID: "view",
+			Route: windowmanager.RouteIntent{Pathname: "/browser/brw_closed", Search: windowmanager.RouteSearch{}},
+		})
+		execute(2, windowmanager.UpdateDesktopCommand{DesktopID: "desktop-default", Name: "Renamed"})
+		got, err := f.manager.Snapshot(ctx, ws)
+		if err != nil || got.Revision != 3 || got.Windows["view"].Route.Pathname != "/browser/brw_closed" ||
+			len(
+				got.History.Undo,
+			) != 1 || got.History.Undo[0].Before.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("live link and history = %+v, error = %v", got, err)
+		}
+		execute(3, windowmanager.CloseWindowCommand{WindowID: "view", Scope: windowmanager.CloseScopeTab})
+		undone := execute(4, windowmanager.UndoLayoutCommand{})
+		if undone.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("undo restored the closed link: %+v", undone.Windows["view"])
+		}
+	})
+
+	t.Run("Should forget a closed link after a daemon restart", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		index.tabs["brw_closed"] = windowmanager.BrowserHome{Closed: true}
+		result, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+			WorkspaceID: ws, ExpectedRevision: 1, Actor: windowmanager.Actor{Kind: "web"},
+			Payload: windowmanager.NavigateWindowCommand{WindowID: "view",
+				Route: windowmanager.RouteIntent{Pathname: "/browser/brw_closed", Search: windowmanager.RouteSearch{}},
+			},
+		})
+		if err != nil || !result.Applied {
+			t.Fatalf("navigate to closed link: %v", err)
+		}
+		f.repository.browserHomes = f.registry.runtimes[testWindowManagerProfileID].repository.browserHomes
+		cold, err := f.repository.Load(ctx, ws)
+		if err != nil || cold.Windows["view"].Route.Pathname != "/browser/brw_next" || cold.Revision != 3 {
+			t.Fatalf("cold reload = %+v, error = %v", cold, err)
+		}
+	})
+
+	t.Run("Should reuse the session Browser and keep the other client on its own window", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		index.tabs["brw_a"] = windowmanager.BrowserHome{SessionID: "team", Restorable: true}
+		index.tabs["brw_b"] = windowmanager.BrowserHome{SessionID: "team", Restorable: true}
+		register := func() windowmanager.ClientView {
+			t.Helper()
+			view, err := f.manager.RegisterClient(ctx, windowmanager.ClientRegistration{WorkspaceID: ws})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return view
+		}
+		client, observer := register(), register()
+		execute := func(rev windowmanager.Revision, cmd windowmanager.Command) windowmanager.Result {
+			t.Helper()
+			result, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: rev, ClientID: &client.ClientID, Payload: cmd,
+				Actor: windowmanager.Actor{Kind: "operator"},
+			})
+			if err != nil || !result.Applied || result.Snapshot.Revision != rev+1 {
+				t.Fatalf("command %s = %+v, error = %v", cmd.CommandID(), result, err)
+			}
+			return result
+		}
+		execute(1, windowmanager.OpenWindowCommand{Activate: new(false), Window: windowmanager.WindowSpec{
+			ID: "team", App: windowmanager.BrowserAppID, InstanceKey: new(string(ws) + ":session:team"),
+			Route: windowmanager.RouteIntent{Pathname: "/browser", Search: windowmanager.RouteSearch{
+				"session": json.RawMessage(`"team"`),
+			}},
+		}})
+		for i, page := range []string{"/browser/brw_a", "/browser/brw_b"} {
+			route := windowmanager.RouteIntent{Pathname: page, Search: windowmanager.RouteSearch{}}
+			var cmd windowmanager.Command = windowmanager.NavigateWindowCommand{WindowID: "view", Route: route}
+			if i == 1 {
+				execute(3, windowmanager.ActivateTabCommand{WindowID: "view"})
+				cmd = windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+					ID: "duplicate", App: windowmanager.BrowserAppID, Route: route, InstanceKey: new(string(ws)),
+				}}
+			}
+			got := execute(windowmanager.Revision(2+2*i), cmd)
+			w := got.Snapshot.Windows["team"]
+			if len(got.Snapshot.Windows) != 2 || got.Snapshot.Windows["view"].Route.Pathname != "/browser/brw_old" ||
+				w.Route.Pathname != page || string(w.Route.Search["session"]) != `"team"` ||
+				got.Snapshot.Desktops[0].ActiveTabID != w.TabID || got.Client == nil ||
+				got.Client.FocusedWindowID == nil || *got.Client.FocusedWindowID != "team" {
+				t.Fatalf("link selection = %+v", got)
+			}
+		}
+		clients, err := f.manager.Clients(ctx, ws)
+		if err != nil || len(clients) != 2 {
+			t.Fatalf("clients = %+v, error = %v", clients, err)
+		}
+		for _, view := range clients {
+			if view.ClientID == observer.ClientID && (view.FocusedWindowID == nil || *view.FocusedWindowID != "view") {
+				t.Fatalf("link moved the other client: %+v", view)
+			}
+		}
+	})
+
+	t.Run("Should accept navigation after a page closes only in history", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		renamed, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+			WorkspaceID: ws, ExpectedRevision: 1,
+			Payload: windowmanager.UpdateDesktopCommand{DesktopID: "desktop-default", Name: "Renamed"},
+		})
+		if err != nil || !renamed.Applied {
+			t.Fatalf("rename desktop: %v", err)
+		}
+		navigate := func(revision windowmanager.Revision, page string) windowmanager.Snapshot {
+			t.Helper()
+			result, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: revision,
+				Payload: windowmanager.NavigateWindowCommand{
+					WindowID: "view", Mode: windowmanager.NavigateReplace,
+					Route: windowmanager.RouteIntent{Pathname: page, Search: windowmanager.RouteSearch{}},
+				},
+			})
+			if err != nil || !result.Applied || result.Snapshot.Windows["view"].Route.Pathname != page {
+				t.Fatalf("navigate to %s at revision %d: applied=%v error=%v", page, revision, result.Applied, err)
+			}
+			return result.Snapshot
+		}
+		shown := navigate(renamed.Snapshot.Revision, "/browser/brw_next")
+		index.tabs["brw_old"] = windowmanager.BrowserHome{}
+		got, err := f.manager.Snapshot(ctx, ws)
+		if err != nil || got.Revision != shown.Revision || len(got.History.Undo) != 1 ||
+			got.History.Undo[0].Before.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("history repair = %+v, error = %v", got, err)
+		}
+		navigate(shown.Revision, "/browser/brw_neighbor")
+	})
+
+	t.Run("Should save hidden page repairs with the next command at the original revision", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		execute := func(revision windowmanager.Revision, command windowmanager.Command) windowmanager.Snapshot {
+			t.Helper()
+			result, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: revision, Payload: command,
+			})
+			if err != nil || !result.Applied {
+				t.Fatalf("%s at revision %d: applied=%v error=%v", command.CommandID(), revision, result.Applied, err)
+			}
+			return result.Snapshot
+		}
+		closed := execute(1, windowmanager.CloseWindowCommand{WindowID: "view", Scope: windowmanager.CloseScopeTab})
+		key := windowManagerSnapshotKey(testWindowManagerProfileID)
+		before := getDaemonState(t, &f, key)
+		index.tabs["brw_old"] = windowmanager.BrowserHome{}
+		got, err := f.manager.Snapshot(ctx, ws)
+		if err != nil || got.Revision != closed.Revision || len(got.History.Undo) != 1 ||
+			got.History.Undo[0].Before.Windows["view"].Route.Pathname != "/browser/brw_next" ||
+			len(got.ClosedEntries) != 1 || got.ClosedEntries[0].Windows[0].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("hidden repairs = %+v, error = %v", got, err)
+		}
+		if after := getDaemonState(t, &f, key); after.Rev != before.Rev || !bytes.Equal(after.Value, before.Value) {
+			t.Fatal("a hidden repair wrote the stored snapshot")
+		}
+		undo := execute(closed.Revision, windowmanager.UndoLayoutCommand{})
+		stored := getDaemonState(t, &f, key)
+		if undo.Windows["view"].Route.Pathname != "/browser/brw_next" || stored.Rev != before.Rev+1 ||
+			bytes.Contains(stored.Value, []byte("brw_old")) {
+			t.Fatal("undo did not save the repaired selection and history in a single commit")
+		}
+		redo := execute(undo.Revision, windowmanager.RedoLayoutCommand{})
+		reopened := execute(redo.Revision, windowmanager.ReopenCommand{})
+		if reopened.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("reopened page = %+v", reopened.Windows["view"])
+		}
+	})
+
+	t.Run("Should notify every subscriber once and preserve an in-flight Browser selection", func(t *testing.T) {
+		t.Parallel()
+		f, ws, index := browserRepairFixture(t)
+		ctx := t.Context()
+		subscribe := func() windowmanager.Subscription {
+			t.Helper()
+			sub, err := f.manager.Subscribe(ctx, windowmanager.SubscriptionRequest{WorkspaceID: ws})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := sub.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			return sub
+		}
+		first, second := subscribe(), subscribe()
+		previous := first.Fence().Snapshot.Revision
+		index.tabs["brw_old"] = windowmanager.BrowserHome{}
+		got, err := f.manager.Snapshot(ctx, ws)
+		if err != nil || got.Revision != previous+1 || got.Windows["view"].Route.Pathname != "/browser/brw_next" {
+			t.Fatalf("visible repair = %+v, error = %v", got, err)
+		}
+		navigate := func(revision windowmanager.Revision, path string) (windowmanager.Result, error) {
+			return f.manager.Execute(ctx, windowmanager.CommandRequest{
+				WorkspaceID: ws, ExpectedRevision: revision,
+				Payload: windowmanager.NavigateWindowCommand{
+					WindowID: "view", Mode: windowmanager.NavigateReplace,
+					Route: windowmanager.RouteIntent{Pathname: path, Search: windowmanager.RouteSearch{}},
+				},
+			})
+		}
+		same, err := navigate(previous, "/browser/brw_next")
+		if err != nil || same.Applied || same.Snapshot.Revision != got.Revision {
+			t.Fatalf("repeat selection = %+v, error = %v", same, err)
+		}
+		for _, sub := range []windowmanager.Subscription{first, second} {
+			select {
+			case update := <-sub.Updates():
+				event := update.Event
+				if event == nil || event.Revision != got.Revision || event.Actor.Kind != "system" ||
+					!reflect.DeepEqual(event.Changes.WindowIDs, []windowmanager.WindowID{"view"}) {
+					t.Fatalf("repair event = %+v", event)
+				}
+			default:
+				t.Fatal("missing repair event")
+			}
+			select {
+			case update := <-sub.Updates():
+				t.Fatalf("duplicate repair update = %+v", update)
+			default:
+			}
+		}
+		selected, err := navigate(previous, "/browser/brw_neighbor")
+		if err != nil || !selected.Applied || selected.Snapshot.Revision != got.Revision+1 ||
+			selected.Snapshot.Windows["view"].Route.Pathname != "/browser/brw_neighbor" {
+			t.Fatalf("client selection = %+v, error = %v", selected, err)
+		}
+		if _, err := navigate(got.Revision, "/browser/brw_next"); !errors.Is(err, windowmanager.ErrRevisionConflict) {
+			t.Fatalf("expected a conflict after another client command, got %v", err)
+		}
+	})
+
+	t.Run("Should keep a new project tab through focus and reconcile it on a cold restore", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		empty := func(context.Context, string, string) (*browserLayoutIndex, error) {
+			return &browserLayoutIndex{}, nil
+		}
+		f.repository.browserHomes = empty
+		if _, err := f.repository.Load(ctx, ws); !errors.Is(err, windowmanager.ErrSnapshotNotFound) {
+			t.Fatalf("initial layout error = %v", err)
+		}
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		const id = "direct-browser"
+		tab := daemonTestTab(id)
+		s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+		s.Desktops[0].ActiveTabID = tab.ID
+		s.Windows[id] = windowmanager.Window{
+			ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+			Route: windowmanager.RouteIntent{Pathname: "/browser/brw_window", Search: windowmanager.RouteSearch{}},
+		}
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		live, err := f.repository.Load(ctx, ws)
+		if err != nil || live.Revision != s.Revision || live.Windows[id].ID != id {
+			t.Fatalf("fresh tab lost on reload, revision=%d, error=%v", live.Revision, err)
+		}
+		f.repository.service = workspaceDeletingClientState{Service: f.engine}
+		if err := f.repository.DeleteWorkspace(ctx, ws); !errors.Is(err, windowmanager.ErrWorkspaceNotFound) {
+			t.Fatalf("purge error = %v", err)
+		}
+		f.repository.service = f.engine
+		live, err = f.repository.Load(ctx, ws)
+		if err != nil || live.Windows[id].ID != id {
+			t.Fatalf("failed purge discarded a resolving link: %v", err)
+		}
+		restarted, err := newWindowManagerRepository(f.engine, testWindowManagerProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		restarted.browserHomes = empty
+		cold, err := restarted.Load(ctx, ws)
+		if err != nil || len(cold.Windows) != 1 || cold.Windows[id].Route.Pathname != "/browser" {
+			t.Fatalf("restart did not select Start, windows=%v, error=%v", cold.Windows, err)
+		}
+	})
+
+	t.Run("Should select Start for closed pages and preserve unresolved links", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		catalog := map[string]windowmanager.BrowserHome{"brw_existing": {Restorable: true}}
+		f.repository.browserHomes = func(context.Context, string, string) (*browserLayoutIndex, error) {
+			return &browserLayoutIndex{tabs: catalog}, nil
+		}
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		for _, id := range []windowmanager.WindowID{"existing", "closed", "resolving"} {
+			tab := daemonTestTab(id)
+			s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+			s.Desktops[0].ActiveTabID = tab.ID
+			s.Windows[id] = windowmanager.Window{
+				ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+				Route: windowmanager.RouteIntent{
+					Pathname: "/browser/brw_" + string(id), Search: windowmanager.RouteSearch{},
+				},
+			}
+		}
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		delete(catalog, "brw_existing")
+		catalog["brw_closed"] = windowmanager.BrowserHome{}
+		got, err := f.repository.Load(ctx, ws)
+		if err != nil || len(got.Windows) != 3 || got.Windows["resolving"].Route.Pathname != "/browser/brw_resolving" ||
+			got.Windows["closed"].Route.Pathname != "/browser" || got.Windows["existing"].Route.Pathname != "/browser" {
+			t.Fatalf("windows after external close = %v, error = %v", got.Windows, err)
+		}
+	})
+
+	t.Run("Should select the next page after an external close on either desktop", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		project := windowmanager.WorkspaceID(f.workspace.ID)
+		for _, desktop := range []windowmanager.WorkspaceID{project, windowmanager.GlobalDesktopWorkspaceID} {
+			t.Run("Should consult the owner after focus on "+string(desktop), func(t *testing.T) {
+				const id = "project-tab"
+				const browserID = "brw_project"
+				open := map[string]windowmanager.BrowserHome{browserID: {Restorable: true}}
+				f.repository.browserHomes = func(
+					_ context.Context, _ string, owner string,
+				) (*browserLayoutIndex, error) {
+					if owner != string(project) {
+						t.Fatalf("unexpected tab owner %q", owner)
+					}
+					return &browserLayoutIndex{tabs: open, next: map[string]string{"": "brw_next"}}, nil
+				}
+				s := daemonWindowManagerSnapshot(desktop, 1, "Primary")
+				tab := daemonTestTab(id)
+				s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+				s.Desktops[0].ActiveTabID = tab.ID
+				search := windowmanager.RouteSearch{}
+				if desktop == windowmanager.GlobalDesktopWorkspaceID {
+					search["workspace"] = json.RawMessage(fmt.Sprintf("%q", project))
+				}
+				s.Windows[id] = windowmanager.Window{
+					ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+					Route: windowmanager.RouteIntent{Pathname: "/browser/" + browserID, Search: search},
+				}
+				if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+					t.Fatal(err)
+				}
+				live, err := f.repository.Load(ctx, desktop)
+				if err != nil || live.Windows[id].ID != id {
+					t.Fatalf("live tab missing: %v", err)
+				}
+				live.Revision++
+				if err := f.repository.Commit(ctx, daemonWindowManagerCommit(live, s.Revision)); err != nil {
+					t.Fatal(err)
+				}
+				delete(open, browserID)
+				closed, err := f.repository.Load(ctx, desktop)
+				if err != nil || len(closed.Windows) != 1 || closed.Windows[id].Route.Pathname != "/browser/brw_next" {
+					t.Fatalf("closed tab survived reload: windows=%v error=%v", closed.Windows, err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should migrate the saved remote view without a local store or a network read", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		tab := daemonTestTab("remote")
+		s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+		s.Desktops[0].ActiveTabID = tab.ID
+		s.Windows["remote"] = windowmanager.Window{ID: "remote", App: windowmanager.BrowserAppID,
+			DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+			Route: windowmanager.RouteIntent{Pathname: "/browser/brw_remote", Search: windowmanager.RouteSearch{
+				"computer": json.RawMessage(`"remote"`), "session": json.RawMessage(`"team"`)}}}
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.repository.migrateBrowserLayout(ctx, ws, &browserLayoutLookup{ctx: ctx}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.repository.Load(ctx, ws)
+		view := got.Windows["remote"]
+		if err != nil || view.Route.Pathname != "/browser/brw_remote" || view.InstanceKey == nil ||
+			*view.InstanceKey != "remote:"+string(ws)+":session:team" {
+			t.Fatalf("remote view = %+v, %v", view, err)
+		}
+	})
+	t.Run("Should reconcile Browser views that exist only in history and closed entries", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		s := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		tab := daemonTestTab("past")
+		w := windowmanager.Window{
+			ID:        "past",
+			App:       windowmanager.BrowserAppID,
+			DesktopID: s.Desktops[0].ID,
+			TabID:     tab.ID,
+			Route: windowmanager.RouteIntent{
+				Pathname: "/browser/brw_old",
+				Search:   windowmanager.RouteSearch{"session": json.RawMessage(`"archived"`)},
+			},
+		}
+		before := windowmanager.State{
+			Desktops: append([]windowmanager.Desktop(nil), s.Desktops...),
+			Windows:  map[windowmanager.WindowID]windowmanager.Window{"past": w},
+		}
+		before.Desktops[0].Tabs = []windowmanager.Tab{tab}
+		before.Desktops[0].ActiveTabID = tab.ID
+		s.History.Undo = []windowmanager.HistoryEntry{
+			{Before: before, After: windowmanager.State{Desktops: s.Desktops, Windows: s.Windows}},
+		}
+		s.ClosedEntries = []windowmanager.ClosedEntry{
+			{
+				DesktopID: w.DesktopID,
+				Windows:   []windowmanager.Window{w},
+				Tabs:      []windowmanager.ClosedTab{{ID: tab.ID, Root: tab.Root}},
+			},
+		}
+		index := &browserLayoutIndex{closed: func(id string) (bool, error) { return id == "archived", nil }}
+		lookup := &browserLayoutLookup{ctx: ctx, indexes: map[string]*browserLayoutIndex{string(ws): index}}
+		got, changed, err := f.repository.reconcileBrowserWindows(ctx, ws, s, lookup)
+		if err != nil || !changed || len(got.ClosedEntries) != 0 || len(got.History.Undo[0].Before.Windows) != 0 {
+			t.Fatalf("archived view survived in history = %+v, %v", got, err)
+		}
+	})
+	t.Run("Should restore global Browser windows only from their local workspace and profile", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		s := daemonWindowManagerSnapshot(windowmanager.GlobalDesktopWorkspaceID, 1, "Primary")
+		project := windowmanager.WorkspaceID(f.workspace.ID)
+		bound := windowmanager.RouteSearch{"workspace": json.RawMessage(fmt.Sprintf("%q", project))}
+		user := windowmanager.RouteSearch{"workspace": json.RawMessage(`"@user"`)}
+		missing := windowmanager.RouteSearch{"workspace": json.RawMessage(`"ws_0123456789abcdef"`)}
+		remote := windowmanager.RouteSearch{
+			"workspace": bound["workspace"],
+			"computer":  json.RawMessage(`"remote"`),
+		}
+		for id, route := range map[windowmanager.WindowID]windowmanager.RouteIntent{
+			"home":    {Pathname: "/browser", Search: windowmanager.RouteSearch{}},
+			"journal": {Pathname: "/browser/journal", Search: bound},
+			"project": {Pathname: "/browser/brw_first", Search: bound},
+			"user":    {Pathname: "/browser/brw_second", Search: user},
+			"wrong":   {Pathname: "/browser/brw_second", Search: bound},
+			"remote":  {Pathname: "/browser/brw_remote", Search: remote},
+			"stale":   {Pathname: "/browser/brw_stale", Search: missing},
+			"unavailable": {Pathname: "/browser/brw_unavailable", Search: windowmanager.RouteSearch{
+				"workspace": json.RawMessage(`"ws_fedcba9876543210"`),
+			}},
+		} {
+			tab := daemonTestTab(id)
+			s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+			s.Windows[id] = windowmanager.Window{
+				ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID, Route: route,
+			}
+		}
+		s.Desktops[0].ActiveTabID = s.Desktops[0].Tabs[0].ID
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		reads := map[string]int{}
+		f.repository.browserHomes = func(
+			_ context.Context, profile, ws string,
+		) (*browserLayoutIndex, error) {
+			if profile != testWindowManagerProfileID {
+				t.Fatalf("unexpected profile %q", profile)
+			}
+			reads[ws]++
+			switch ws {
+			case "ws_0123456789abcdef":
+				return nil, workspacepkg.ErrWorkspaceNotFound
+			case string(project):
+				return &browserLayoutIndex{
+					tabs: map[string]windowmanager.BrowserHome{"brw_first": {Restorable: true}},
+				}, nil
+			case "@user":
+				return &browserLayoutIndex{
+					tabs: map[string]windowmanager.BrowserHome{"brw_second": {Restorable: true}},
+				}, nil
+			case "ws_fedcba9876543210":
+				return nil, errors.New("browser store unavailable")
+			default:
+				return nil, fmt.Errorf("unexpected browser database %q", ws)
+			}
+		}
+		got, err := f.repository.Load(ctx, s.WorkspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Windows["wrong"].Route.Pathname != "/browser" || len(got.Windows) != 8 ||
+			reads[string(project)] != 1 || reads["@user"] != 1 {
+			t.Fatalf("windows = %v, database reads = %v", got.Windows, reads)
+		}
+		if _, ok := got.Windows["unavailable"]; !ok {
+			t.Fatal("a failed Browser lookup removed the unavailable window")
+		}
+		for _, id := range []windowmanager.WindowID{"project", "user", "stale", "unavailable", "remote"} {
+			if got.Windows[id].Route.Pathname != s.Windows[id].Route.Pathname {
+				t.Fatalf("window %s lost its selected page: %+v", id, got.Windows[id])
+			}
+		}
+	})
+
 	t.Run("Should persist and log reconciliation once across repeated loads [IT-009]", func(t *testing.T) {
 		t.Parallel()
 		fixture := newDaemonWindowManagerFixture(t)
@@ -894,7 +1638,7 @@ func TestWindowManagerSnapshotMigration(t *testing.T) {
 		err = f.registry.reconcilePartitions(
 			ctx,
 			true,
-			func(m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
+			func(ctx context.Context, m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
 				_, err := m.Snapshot(ctx, partition)
 				visited = visited || partition == windowmanager.UserDesktopWorkspaceID && err == nil
 				return err
@@ -926,6 +1670,38 @@ func TestWindowManagerSnapshotMigration(t *testing.T) {
 				[]byte(`{"original":true}`),
 			) {
 			t.Fatalf("corrupt migration was not retained and diagnosed: %s", logs.String())
+		}
+		_, err := f.engine.Get(t.Context(), clientstate.WorkspaceID(ws), windowManagerStateDomain,
+			windowManagerLegacyKey(testWindowManagerProfileID))
+		if !errors.Is(err, clientstate.ErrNotFound) {
+			t.Fatalf("healthy backup was not expired: %v", err)
+		}
+	})
+	t.Run("Should expire the backups of the other workspaces when one workspace cannot be read", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		putDaemonState(t, &f, windowManagerSnapshotKey(testWindowManagerProfileID), daemonLegacySnapshot(t, ws, false))
+		if _, err := f.repository.Load(t.Context(), ws); err != nil {
+			t.Fatal(err)
+		}
+		damaged := clientstate.WorkspaceID(windowmanager.GlobalDesktopWorkspaceID)
+		if _, err := f.engine.Apply(t.Context(), damaged, windowManagerStateDomain,
+			[]clientstate.Op{{
+				Kind: clientstate.OpPut, Key: windowManagerLegacyKey(testWindowManagerProfileID), Value: []byte(`{}`),
+			}},
+			clientstate.ApplyOptions{},
+		); err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		f.registry.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+		f.registry.engine = unreadableWorkspaceClientState{Engine: f.engine, workspace: damaged}
+		if err := f.registry.expireMigrationBackups(t.Context(), "v0.8.0"); err != nil {
+			t.Fatalf("expireMigrationBackups() error = %v, want the start to continue", err)
+		}
+		if !strings.Contains(logs.String(), "window_manager.migration_retention_skipped") {
+			t.Fatalf("the workspace that failed was not diagnosed: %s", logs.String())
 		}
 		_, err := f.engine.Get(t.Context(), clientstate.WorkspaceID(ws), windowManagerStateDomain,
 			windowManagerLegacyKey(testWindowManagerProfileID))
@@ -1547,6 +2323,23 @@ func assertFailedMigrationSurvivesRestart(t *testing.T, f *daemonWindowManagerFi
 		!bytes.Equal(getDaemonState(t, f, windowManagerLegacyKey(testWindowManagerProfileID)).Value, raw) {
 		t.Fatalf("restart=%+v error=%v", s, err)
 	}
+}
+
+// unreadableWorkspaceClientState models one workspace with a damaged entry.
+type unreadableWorkspaceClientState struct {
+	*clientstate.Engine
+	workspace clientstate.WorkspaceID
+}
+
+func (s unreadableWorkspaceClientState) List(
+	ctx context.Context,
+	ws clientstate.WorkspaceID,
+	domain string,
+) ([]clientstate.Entry, error) {
+	if ws == s.workspace {
+		return nil, errors.New("corrupt envelope")
+	}
+	return s.Engine.List(ctx, ws, domain)
 }
 
 // listCountingClientState counts whole-domain listings through the client-state boundary.

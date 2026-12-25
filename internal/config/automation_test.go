@@ -633,9 +633,88 @@ prompt = "Review {{ index .Data \"change\" }}"
 		if err := trigger.Validate("trigger"); err == nil {
 			t.Fatal("cross-scope target accepted")
 		}
-		job := AutomationJob{TargetKind: automationpkg.TargetKindAgentInstance}
-		if err := job.validateTarget("job"); err == nil {
-			t.Fatal("scheduled instance target accepted")
+	})
+	t.Run("Should load a trigger instance target without a prompt and check a given prompt", func(t *testing.T) {
+		workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
+		writeFile(t, homePaths.ConfigFile, `
+[[automation.triggers]]
+scope = "global"
+name = "event-review"
+event = "ext.acme.changed"
+agent = "reviewer"
+target_kind = "agent_instance"
+`)
+		cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Automation.Triggers) != 1 {
+			t.Fatalf("triggers: %+v", cfg.Automation.Triggers)
+		}
+		trigger := cfg.Automation.Triggers[0]
+		if trigger.TargetKind != automationpkg.TargetKindAgentInstance || trigger.Prompt != "" {
+			t.Fatalf("target: %+v", trigger)
+		}
+		trigger.Prompt = "Review {{ .Unknown"
+		if err := trigger.Validate("trigger"); err == nil {
+			t.Fatal("invalid prompt template accepted")
+		}
+		trigger.TargetKind, trigger.Prompt = automationpkg.TargetKindAgent, ""
+		if err := trigger.Validate("trigger"); err == nil {
+			t.Fatal("agent target without a prompt accepted")
 		}
 	})
+	t.Run(
+		"Should load a scheduled instance without a prompt and reject invalid responsibility settings",
+		func(t *testing.T) {
+			workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
+			writeFile(t, homePaths.ConfigFile, `
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/repo"
+name = "briefing"
+target_kind = "agent_instance"
+agent = "reviewer"
+target_instance_scope = "/repo"
+expires_at = "2031-01-01T00:00:00Z"
+delivery_mode = "report_always"
+respect_quiet_window = false
+failure_limit = 3
+[automation.jobs.schedule]
+mode = "cron"
+expr = "0 9 * * *"
+timezone = "America/Sao_Paulo"
+[[automation.jobs.required_reads]]
+id = "thread"
+tool = "mcp__fixture__read"
+expected_args = {threadId = "A"}
+require_complete = true
+`)
+			cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := cfg.Automation.Jobs[0]
+			if len(job.RequiredReads) != 1 || job.RequiredReads[0].ExpectedArgs["threadId"] != "A" ||
+				job.RequiredReads[0].RequireComplete == nil || !*job.RequiredReads[0].RequireComplete ||
+				job.DeliveryMode != "report_always" || job.RespectQuietWindow == nil || *job.RespectQuietWindow ||
+				job.Schedule.Timezone != "America/Sao_Paulo" || job.ExpiresAt == "" || job.TargetInstanceScope != "/repo" ||
+				job.FailureLimit != 3 {
+				t.Fatalf("scheduled job: %+v", job)
+			}
+			for _, change := range []func(*AutomationJob){
+				func(j *AutomationJob) { j.TargetInstanceScope = "other" },
+				func(j *AutomationJob) { j.Schedule.Timezone = "No/Such_Zone" },
+				func(j *AutomationJob) { j.DeliveryMode = "unknown" },
+				func(j *AutomationJob) { j.ExpiresAt = "yesterday" },
+				func(j *AutomationJob) { j.FailureLimit = -1 },
+			} {
+				invalid := job
+				change(&invalid)
+				if err := invalid.Validate("job"); err == nil {
+					t.Fatalf("accepted %+v", invalid)
+				}
+			}
+		},
+	)
 }

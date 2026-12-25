@@ -130,6 +130,39 @@ func TestResolveAgentCallerFromEnv(t *testing.T) {
 	}
 }
 
+func TestAgentIdentityLanguage(t *testing.T) {
+	t.Run("Should translate the caller guidance and preserve the structured failure and exit code", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{})
+		exit, stdout, stderr := executeRootCommandWithExit(t, deps, "me", "context")
+		if exit != agentidentity.ExitIdentityRequired || stdout != "" {
+			t.Fatalf("identity exit = %d, stdout = %q", exit, stdout)
+		}
+		for _, want := range []string{
+			"erro: Erro de identidade do agente",
+			"os comandos de agente exigem COMPOZY_SESSION_ID", //nolint:misspell // pt-BR catalog text
+			"tente: execute este comando em uma sessão de agente " + //nolint:misspell // pt-BR catalog text
+				"gerenciada pelo CompozyOS",
+		} {
+			if !strings.Contains(stderr, want) {
+				t.Fatalf("missing %q in %q", want, stderr)
+			}
+		}
+		exit, _, stderr = executeRootCommandWithExit(t, deps, "me", "context", "-o", "json")
+		var payload struct {
+			Error agentidentity.ErrorPayload `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(stderr), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if exit != agentidentity.ExitIdentityRequired || payload.Error.Code != "identity_required" ||
+			payload.Error.Message != "COMPOZY_SESSION_ID is required for agent commands" ||
+			payload.Error.Action != "run this command from a CompozyOS-managed agent session" {
+			t.Fatalf("identity exit = %d, error = %+v", exit, payload.Error)
+		}
+	})
+}
+
 func TestAgentCommandErrorRendering(t *testing.T) {
 	t.Parallel()
 

@@ -1,0 +1,18 @@
+{
+    "web_attachments_remove_unsupported": "Remover arquivos incompatíveis",
+    "web_attachments_agent_no_images": "Este agente não aceita imagens",
+    "web_attachments_agent_no_pdf": "Este agente não aceita arquivos PDF",
+    "web_attachments_images_blocked": "Este agente não aceita imagens.",
+    "web_attachments_pdf_blocked": "Este agente não aceita arquivos PDF.",
+    "web_attachments_both_blocked": "Este agente não aceita imagens nem arquivos PDF.",
+    "web_attachments_attachments": "Anexos",
+    "web_attachments_saving": "Salvando…",
+    "web_attachments_saving_file": "Salvando {name}",
+    "web_attachments_save_failed": "Não foi possível salvar {name}",
+    "web_attachments_remove_unsupported_hint": "Remova os arquivos incompatíveis",
+    "web_attachments_preview": "Visualizar {name}",
+    "web_attachments_remove": "Remover {name}",
+    "web_attachments_retry": "Tentar enviar de novo",
+    "web_attachments_send": "Enviar mensagem",
+    "web_attachments_inactive": "A sessão não está ativa"
+}

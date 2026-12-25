@@ -2,8 +2,14 @@ package globaldb
 
 var userScopeMigrationInventory = []string{
 	"workspace_deletion_intents",
+	// Retain legacy workspace provenance for pending desktop purges.
+	"pending_desktop_partition_purges",
 	"profile_selections",
 	"attention_workspace_mutes",
+	// The case ledger is created after the User-scope migration and keeps workspace provenance.
+	"cases",
+	"case_keys",
+	"case_attempts",
 	"agent_heartbeat_revisions",
 	"agent_heartbeat_snapshots",
 	"agent_heartbeat_wake_events",
@@ -19,8 +25,11 @@ var userScopeMigrationInventory = []string{
 	"worktree_exit_ops",
 	"session_work_links",
 	"session_health",
+	// Checkout rewind recovery is created after the User-scope migration and keeps its workspace reference.
+	"checkout_rewind_recovery",
 	"session_prompt_admissions",
 	"sessions",
+	"session_label_state",
 	"session_process_observations",
 	"session_monitors",
 	"session_derivations",

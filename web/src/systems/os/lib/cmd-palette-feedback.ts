@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { UserFeedbackTone } from "@/lib/user-feedback";
 
 import type { CmdPaletteInvokeResult, ResolvedPaletteCommand } from "./cmd-palette-types";
@@ -39,16 +41,21 @@ export function canRetry(command: ResolvedPaletteCommand, code: string | undefin
  */
 export function invokeCompletedFeedback(
   command: ResolvedPaletteCommand,
-  result: CmdPaletteInvokeResult
+  result: CmdPaletteInvokeResult,
+  locale: Locale = getLocale()
 ): PaletteFeedback {
   if (result.status === APPROVAL_PENDING_STATUS) {
     return {
-      message: `${command.title} needs approval before it runs`,
+      message: m.shell_commands_needs_approval_before_it_runs({ title: command.title }, { locale }),
       tone: "info",
       retryable: false,
     };
   }
-  return { message: `${command.title} finished`, tone: "success", retryable: false };
+  return {
+    message: m.shell_commands_finished({ title: command.title }, { locale }),
+    tone: "success",
+    retryable: false,
+  };
 }
 
 /** The failure report: the command by name, then the runtime's reason verbatim. */
@@ -68,9 +75,13 @@ export function invokeFailedFeedback(
  * A landing that changes the active workspace names the switch, so the shell
  * moving underneath the operator is never a silent context jump (US-017.EC-3).
  */
-export function workspaceSwitchFeedback(workspaceName: string, target: string): PaletteFeedback {
+export function workspaceSwitchFeedback(
+  workspaceName: string,
+  target: string,
+  locale: Locale = getLocale()
+): PaletteFeedback {
   return {
-    message: `Switched to ${workspaceName} to open ${target}`,
+    message: m.shell_commands_switched_to_to_open({ workspaceName, target }, { locale }),
     tone: "info",
     retryable: false,
   };

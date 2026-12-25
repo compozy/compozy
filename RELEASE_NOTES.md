@@ -1,3 +1,722 @@
+## 0.8.18 - 2026-12-25
+
+### Bug Fixes
+
+- Import Chrome logins on macOS 27 through the desktop app (#2555)
+- Open the English changelog and restore the config reference on compozy.com (#2558)
+
+### Performance Improvements
+
+- Make the compozy.com docs light and send the security headers (#2559)
+
+### Testing
+
+- Match the login proof kit to macOS and Chrome behavior
+
+### Release Notes
+
+#### Fixes
+
+##### Import Chrome logins on macOS 27
+
+- **Import from Chrome** now works when macOS 27 blocks the Chrome folder. Before, the import stopped with no cause and no action.
+- If macOS blocks the folder, the message has **Open System Settings**. In **Files & Folders**, find **CompozyOS** and turn on **Google Chrome**. Then return to CompozyOS and try again.
+- The CompozyOS app reads the folder, so your agents do not receive this access. If you gave Full Disk Access to `compozy` only for this import, you can turn it off after the update.
+- On macOS 27, the sync needs the open app. If the app is closed, the sync waits and continues after you open it.
+
+## 0.8.17 - 2026-12-24
+
+### Bug Fixes
+
+- Build the documentation site without the Go toolchain (#2491)
+- Start the live demo without a provider sign-in (#2495)
+- Read the Android bridge sources as UTF-8 on EAS (#2496)
+- Show an end date for complimentary Pro in the phone app (#2502)
+- Open the card of a notification after Android ended the app (#2503)
+- Open the queue from a group of Android notifications (#2501)
+- Keep a busy browser page open and its links in the snapshot (#2507)
+- Stop retrying deleted-session windows every five seconds (#2512)
+- Render the browser control prototype without raw markup (#2534)
+- Answer clarification questions in User-scope sessions (#2403)
+- Repair the main checks that failed after the always-on placement change (#2541)
+- Keep the focus in repeated browser prompts and update the page after a sign-in pop-up (#2535)
+- Correct the browser defects from the manual QA walk (#2539)
+- Keep the images of an open swarm message and the cursors of a session trace
+- Correct the browser findings from the review and the QA walk (#2548)
+- Retry the saved scroll position of a browser tab after a failed attempt
+- Keep the keyboard focus on the line of a split beside a native page
+- Correct the seven open browser bugs from the QA walk (#2550)
+- Keep the failed page in the history when a new address opens
+- Open the phone app after a purchase and show the plans after a subscription ends (#2552)
+
+### Features
+
+- Make the integrated terminal usable beside agents (#2505)
+- Overhaul the Files app (#2504)
+- Sharpen the integrated browser and complete its navigation and dialogs (#2511)
+- Choose how always-on agents appear in the CompozyOS Session List (#2474)
+- Search every session by what was said in it (#2509)
+- Redesign the Swarm panel around the result, the open items and the run (#2510)
+- Import Chrome logins into the integrated browser (#2508)
+- Follow one alert through every agent that worked on it (#2506)
+
+### Performance Improvements
+
+- Check the bundled runtime once per desktop start (#2513)
+- Apply the live transcript once per paint on the phone (#2516)
+- Parse only the open block of a streaming reply on the phone (#2520)
+- Stop repainting live status text on every frame (#2522)
+- Highlight only the new text of a streaming code block (#2519)
+- Write drafts once per pause and render only changed board cards (#2514)
+- Halve the telemetry index that orders events by time (#2517)
+- Poll hosted tool lists less and stop their fallback bursts (#2526)
+- Start fewer Git processes for a changes summary (#2530)
+- Load only the payloads that a resume or side chat can carry (#2525)
+- Read Goal results and the newest usage without the full ledger (#2523)
+- Release an idle agent while its terminal keeps running (#2518)
+- Read message trail previews without tool output (#2515)
+- Keep composer text out of the thread root (#2524)
+- Label event pages from part headers and send transcripts without a copy (#2529)
+- Store tool output once per session database (#2521)
+- Shrink old session databases in the background (#2527)
+
+### Refactoring
+
+- Split the metadata step of a committed browser page
+- Keep the browser login queries with the other browser queries
+
+### Testing
+
+- Run the push seal test before the synctest bubbles (#2494)
+- Give the certificate test page the stream hub of a real page
+
+### Release Notes
+
+#### Features
+
+##### Choose where always-on agents appear in the Session List
+
+Set `shell.sessions.always_on` to `inline` (default), `strip` or `drawer` to choose how windows show
+always-on agents until a window picks its own placement. Manage it with
+`compozy config get|set|unset shell.sessions.always_on`, `compozy__config_set` or
+`PATCH /api/settings/shell`. Other values fail with
+`shell.sessions.always_on: must be inline, strip or drawer`.
+
+`GET /api/sessions` and the session facets read accept `instance_threads=include|exclude|only`.
+`exclude` removes every always-on agent's thread (its main session and the sessions nested under it)
+from the page, total and facets; `only` returns just those threads. Responses echo the applied value.
+
+##### Import your Chrome logins
+
+- On a Mac with Google Chrome, **Browser** can import your Chrome logins. Select **Import from Chrome** on the start view. The logins go to **Default** and **Agents**, and your agents can use these accounts.
+- **Keep in sync** copies later changes from Chrome. **Choose sites** limits the import. **Remove imported logins** takes the logins back from every browser profile that received them.
+- When an agent requests a sign-in, you can answer with **Import from Chrome** on the request card.
+- The import needs the CompozyOS desktop app and the daemon that comes with it. See [Chrome logins](https://compozy.com/docs/browser/chrome-logins) for the requirements and the limits of the protection.
+
+## Migration notes
+
+- `browser.cookie_import_enabled` is now `true` by default. CompozyOS reads nothing from Chrome before you start an import. An explicit `false` stays.
+- On a Mac, the desktop app now encrypts its cookies. Do not go back to an earlier version of the app. An earlier version cannot read the encrypted cookies and can damage its cookie store.
+- `compozy browser profiles import`, `compozy browser profiles import-sources` and their API routes are deprecated. They name the replacement and leave in v0.10.0. No release could complete an import with them.
+
+##### Browser pages stay sharp and usable while they move and load
+
+Streamed Browser pages are now sharp on high-density displays, also while you scroll. The picture
+stays in place during a resize, and only a viewer on a slow link gets a lower quality for a time.
+A slow viewer no longer slows the other viewers of the same page.
+
+**Remote viewers now get up to 30 pictures each second.** The previous default limit was 12, so the
+stream can use more network traffic. To return to that limit, edit the user `config.toml` on the
+computer that runs the page. Set `max_fps = 12` under `[browser.remote]`, then run
+`compozy config reload`.
+
+You can use a page as soon as it appears. Browser no longer covers it until every image loads:
+
+- **Slow pages.** After 10 seconds, the toolbar shows **Still loading** and **Stop**.
+- **New tab.** A new tab opens immediately and shows its address, also when the server is slow.
+- **New address.** An address that you enter during a load replaces the load.
+- **Control.** The toolbar now shows who has control, so the page does not move when control changes.
+- **Address field.** Enter opens a complete address or searches for your text. The field completes
+  the name of a site that you visited. An open tab with a similar title is no longer the first choice.
+
+Keys in a streamed page now work as on your computer. A key that you hold repeats, the numeric keypad
+works, and shortcuts such as Option+Left on a Mac follow your system, also when the page runs on
+Linux. A hover menu closes when the pointer leaves the page.
+
+A page that does not load now shows the cause:
+
+- **Local server.** Browser shows **Waiting for** and the address, then opens the page when the
+  server starts. It waits for 10 minutes or until you select **Stop**.
+- **Certificate.** A page with an untrusted certificate shows its fingerprint and **Trust and open**.
+  On **This computer**, this replaces the message box, except in a sign-in pop-up. Your decision also
+  covers images and data from the same origin. A streamed page can trust only local addresses, such
+  as `localhost`. Browser asks again when the certificate changes or after you clear the browser
+  profile. Agents cannot trust a certificate.
+- **Blocked page.** When a Browser rule or a hook blocks a link, **Go back** returns to the page that
+  had the link.
+
+A tab now keeps up to 50 history entries and its scroll position when it sleeps or when CompozyOS
+restarts. Incognito tabs do not. **Back** and **Forward** open saved addresses again. They never send
+a form again.
+
+In the desktop app, two tabs of the same site keep their own zoom. A page without a background is
+white. A site can copy text, enter full screen or lock the pointer immediately after your click or
+key press, without a prompt. An agent cannot cause these actions.
+
+Questions from a page and HTTP sign-in on **This computer** now open in Browser, above the page. You
+can sign in without a streamed tab, so **Open streamed** is gone. If you select **Leave** after a
+link or a form, Browser can ask you to repeat your last action. It never sends a form again for you.
+When you close a tab with unsaved changes, its page can now ask first. **Stay** keeps the tab.
+
+**Reload** on a page of **This computer** now loads only that page. Before, it loaded the CompozyOS
+window again. `prompt()` also works on these pages.
+
+On both runtimes, **Reload** opens a POST result with GET. It does not send the form again.
+This also applies to `compozy browser navigate --reload` and `compozy__browser_navigate` with
+`reload: true`. A site that accepts only POST at that address can return an error.
+
+The find bar, notices, agent controls and annotation marks now show above a page of **This
+computer**. Before, the page covered them.
+
+You can now see where an agent acts. A pointer with the session title shows each hover, click, drag and
+scroll. **Find on page** also marks the match on a streamed page.
+
+A new streamed tab no longer has an empty page behind its first page, so **Back** is unavailable there.
+
+Pages of **This computer** keep more of your work:
+
+- **Sign-ins.** Browser saves cookies before the app closes. Before, a sign-in from the last seconds
+  could be lost.
+- **Custom socket.** The app connects when `daemon.socket` has a custom path. If the connection fails,
+  Browser shows the cause.
+- **Failed pages.** The error and **Retry** stay after the CompozyOS window loads again.
+
+While you type in the desktop app, an agent action on a page of **This computer** waits for a pause of
+two seconds. Your keys stay in the app.
+
+Agents get more precise answers. An uncaught exception or a rejected promise now appears in the
+console log with its position. A covered target names the element that covers it.
+
+## Migration notes
+
+- **New settings.** In `[browser]` of the user `config.toml`, `stream_max_fps` sets the limit for
+  viewers on this computer, from 1 to 60. The default is 30. `render_density` accepts 1 or 2. The
+  default is 2. Set it to 1 to use less memory and CPU. It applies when Chromium starts next.
+- **Remote limit.** An explicit `browser.remote.max_fps` stays, and it now takes effect up to 30.
+  Previously, no value above 12 had an effect. Quality and width limits do not change.
+- **Pixel ratio.** Streamed pages now report `devicePixelRatio` 2 and can load larger images.
+- **User agent.** Pages in Browser now see a Chromium user agent without `HeadlessChrome`, CompozyOS or
+  Electron. Update a page or server rule that finds Browser by one of these names.
+- **Agent actions while you type.** An action on a page of **This computer** can now fail with
+  `browser_operator_typing`. If `retryable` is true, try again after the pause. If not, inspect the
+  page first.
+- **Open a slow page.** `compozy browser open` and `compozy__browser_open` still wait for the page to
+  load. If the wait reaches 30 seconds, they now return the open tab with `loading: true`. Before,
+  they failed and removed the tab. The new `readiness` option sets the end of the wait, and `none`
+  returns the tab before the server answers. An older remote computer refuses this option.
+- **Console watches.** A `console_error` watch and the `browser.console_error` hook now also start for
+  uncaught exceptions, rejected promises and browser errors. A watch can end earlier than before.
+- **Key names.** A `press` action with a key name that is not in the documentation still works in
+  this release and returns a `warning`. The next release refuses it.
+- **Stream clients.** If you wrote a client for the Browser stream, send `page_info` in
+  `display.features` and read `page_info` messages. Older clients get `navigation` messages for title
+  and address changes until v0.8.18 removes them.
+- **Database.** The upgrade adds one column and one table. Open tabs and browser profiles stay. An
+  older release refuses the upgraded databases. Restore a complete pre-upgrade backup before you run
+  an older release.
+
+#### Highlights
+
+##### Old session files become smaller in the background
+
+CompozyOS now stores each long tool input or output one time in a session database. Earlier releases
+often stored the same text more than one time.
+
+**The local background process (daemon) also converts the databases of your stopped sessions.** Their
+files become smaller, and the content of the sessions does not change. There is no setting, and you do not
+have to do anything. A file that has little space to return keeps its size.
+
+- **Start.** The conversion starts two minutes after the daemon is ready. It converts one database at a
+  time, and the largest is first. A restart does not repeat finished sessions.
+- **CPU.** The conversion uses up to 25% of one CPU core on average while old databases remain. One step can
+  use a full core for a short time.
+- **Disk space.** For a short time, the disk holds a second copy of one database. The conversion of a
+  database needs free space of its file size plus 256 MiB. Without that space, the daemon tries again later.
+- **Your work is first.** If you open a session during its conversion, the conversion stops and continues
+  later. For a very large database, the session can take longer to open.
+
+## Migration notes
+
+- **First start.** The first start after the upgrade opens each session database one time to update it. With
+  many sessions, this start can take longer than usual.
+- **Earlier releases.** An earlier release refuses the upgraded databases. Restore a complete pre-upgrade
+  backup before you run an earlier release.
+
+## 0.8.16 - 2026-12-23
+
+### Bug Fixes
+
+- Keep session images in memory and behind the app lock (#2477)
+- Align phone request limits and sign-in quotas (#2478)
+- Omit the bytes of tool images from phone reads (#2476)
+- Accept only our links in the phone app and turn remote updates off (#2487)
+- Stop the crash and the blank screen of the phone app after a sign-out (#2488)
+- Keep the keyboard and the pointer in the correct place in desktop Browser pages (#2483)
+- Remove the daemon configuration race and stabilize cloud integration tests (#2486)
+
+### Features
+
+- Add view options and filters to the phone session list (#2475)
+
+### Performance Improvements
+
+- Keep the mobile app responsive in live sessions (#2479)
+- Reduce the size of the session reads that serve a phone (#2480)
+
+## 0.8.15 - 2026-12-22
+
+### Bug Fixes
+
+- Keep Swarm members out of Needs you between messages (#2421)
+- Make Swarm coordination reliable across daemon restarts (#2429)
+- Use the shared session title helper in the browser
+- Return keyboard focus to the desktop when a browser page becomes inactive
+- Route the first browser click to the active frame
+
+### Features
+
+- Share unchanged files with Swarm member checkouts (#2434)
+- Generate a one-page overview for every spec (#2448)
+- Add the CompozyOS mobile app (#2470)
+- Keep agent browser pages in the background, grouped by session (#2439)
+
+### Performance Improvements
+
+- Cut the boot upgrade time of large session histories (#2405)
+- Cut daemon, web and desktop resource use (#2408)
+
+### Refactoring
+
+- Separate CLI response handling from API error parsing
+
+### Testing
+
+- Complete one remote job while the controller is stopped
+- Format the remote automation run assertion
+- Cover the combined hook catalog and display recovery after an alert
+- Follow keyboard input from the cross-site frame to the address field
+- Separate shared desktop sizing from agent control in the browser fixture
+- Wait for pointer delivery before the first browser frame and dock menu clicks
+
+### Release Notes
+
+#### Features
+
+##### Each session shares one Browser with its subagents
+
+A top-level session and its subagents share one Browser in each workspace.
+The tab strip groups their pages by the session that opened them.
+Open **Browser** from the dock for workspace pages. Type in the address field to find tabs, development servers and recent addresses.
+
+Pages on **This computer** and streamed pages now share the same right-click menu.
+Right-click a link and select **Open in new tab** to open it in the background.
+Cmd-click on macOS, Ctrl-click on Windows and Linux, and middle-click now open links in a background tab next to the source tab.
+Use the icon in the address field to review blocked pop-ups.
+A download from your click on a persistent streamed page can save directly on your computer without another prompt.
+Downloads from agent actions wait for **Save** in **Downloads**. The desktop app also holds files it cannot link to your action.
+Save these files before you close the app window or the Incognito tab.
+
+**Close tab** now closes the page immediately, even during an agent action or a sign-in.
+Previously, some tabs stayed open or required confirmation. Closing the window alone leaves the tabs open.
+Right-click a tab and select **Reopen closed tab** to recover the last eligible tab in this Browser.
+You can also press Cmd+Shift+T on macOS or Ctrl+Shift+T on Windows and Linux.
+The tab keeps its ID, group and address. Selecting it loads the page again without form entries.
+
+You can recover eligible tabs among the last 50 closed in each Browser for up to seven days.
+Incognito tabs and tabs from cleared or deleted browser profiles cannot return.
+Restore an archived session before you try to reopen its tabs.
+
+Your CompozyOS shortcuts now work on **This computer** and on streamed pages. Cmd+T opens a page in the same Browser.
+The page receives shortcuts such as Cmd+K first. CompozyOS runs the command only if the page does not use the shortcut.
+
+A double click or a triple click now selects text in a streamed page.
+The click that gives you control of a streamed page now keeps your next keys, and your first drag is complete.
+A window that a streamed page opens, such as a sign-in window, now stays open when control of the tab changes during its start.
+
+When a subagent asks you to sign in, you now get a notification with its name and the reason.
+Select the notification to open the parent session. You do not get it while you are in the
+conversation of the parent or of that subagent. Previously, the request was only listed in **Needs you**.
+
+## Migration notes
+
+- **Saved windows.** Earlier layouts could have one window per page. The upgrade combines ordinary
+  windows for the same Browser on each desktop. Pinned and split windows stay in place.
+  Use the tab strip to select a page. Journal keeps its own window.
+- **Idle tabs.** In `[browser]`, `idle_tab_timeout` keeps its default of `"30m"`. It now puts unused
+  persistent tabs to sleep. Previously, it closed them. Select a sleeping tab to load the page again.
+  If your client waited for an `idle` close, check for `state: "dormant"`.
+  Close a tab explicitly to remove it from the list. Incognito tabs still close after the timeout.
+- **New settings.** Set `finished_tab_timeout` to change the delay before eligible tabs sleep after
+  the session that opened them ends. The default is `"2m"`. Set `human_control_timeout` to change
+  how long you keep control without input. The default is `"30s"`. Both keys are optional.
+- **Agent requests.** A request to show a page could previously open a window outside the conversation.
+  Agent pages now open in the background by default. Use `reveal: true` only when the operator needs
+  to see the page. The session must be visible on the active desktop. The request never takes keyboard
+  focus. It expires after ten seconds. The page stays in the background while you control the
+  current page or use the keyboard in Browser. A window you closed during that turn stays closed.
+  The workspace Browser receives only a signal.
+  Select the page in its group to see it.
+- **Agent sign-ins on desktop.** If you use the desktop app, sign in again once for each site your agents need.
+  Agents now open pages in headless Chromium. Their separate **Agents** browser profile (`compozy_agents`) starts without your cookies.
+  Ask the agent to call `compozy__browser_request_login`. Select **Open tab**, sign in and select **Done signing in**.
+  On a host with a cookie import adapter, you can instead import cookies into **Agents** in **Settings → Browser**.
+  Agents keep that sign-in after you quit the app. Your browser profile keeps its own sign-ins.
+  Installations that never used the desktop app still use `default` for agents.
+  If an agent receives `browser_desktop_unavailable` with `cause: "background_unsupported"`, open the URL without `browser_profile` or `runtime`.
+- **Desktop apps.** An older desktop app can still ask whether to allow a pop-up or omit the sound indicator.
+  A desktop tab you open in the background loads when you select it.
+  If no window can show the page, the CLI and HTTP API can return a tab with `state: "dormant"`.
+- **API clients.** Tab snapshots keep `origin.background` until v0.10.0. This field does not tell
+  you which page is visible. Use `origin.creator_kind` to identify the creator type and
+  `home_session_id` to find the Browser. Older clients can still close a tab by ID alone.
+  Send the listed `life` with each close to prevent a retry from closing a reopened tab.
+  Reopen returns the same ID with a new `life` and `state: "dormant"`.
+
+##### CompozyOS installs, updates and rolls back provider adapters
+
+Claude, Codex, Qwen Code and the providers that use Pi need an adapter package from npm. CompozyOS
+now installs that adapter itself and starts it directly, so a new session no longer runs `npx`
+first. The first install is the version that this release was tested with. If an install fails, the
+session still starts with `npx`.
+
+The provider details in **Settings → Providers** show the installed version and any available
+update.
+
+- **Updates.** The daemon now reads npm about every 6 hours. It installs a release that is at least
+  24 hours old, and uses it only after the adapter answers a test start. Running sessions keep their
+  version. If the active version does not start, CompozyOS uses the previous one.
+- **Turn off automatic updates.** Turn off **Update adapters automatically** in Settings →
+  Providers, or run `compozy config set provider_adapters.auto_update false`. The daemon still reads
+  npm to show available updates, and the first session start still installs the adapter.
+- **Roll back.** Select **Roll back to** the previous version in the provider details, or run
+  `compozy provider adapter rollback claude`. Automatic updates then wait for a newer release or for
+  your next manual update.
+
+A provider with your own command, a pinned version or extra arguments runs unchanged. The adapters
+use disk space in `$COMPOZY_HOME/tools/acp`.
+
+## Migration notes
+
+The upgrade needs no action. If you restore a pre-upgrade backup to run an older release but keep
+the current `config.toml`, remove its `[provider_adapters]` section first. An older release refuses
+a file with that section.
+
+##### Added a one-page overview to every new spec
+
+A spec from the bundled Spec Cycle extension has many long files. A new spec now also gets
+`_overview.html`, one page of about 2,000 words that explains what you approve: the problem, what
+changes, the rules, the decisions, what stays out and the delivery order. Read it before you approve
+the spec. It opens in the Files app or in a browser with no network.
+
+The agent writes a short `_overview.md` with the new `cy-spec-page` skill, in the language of your
+chat. The new `ext__spec_cycle__render_overview` tool checks it, adds counts, slices, tests and
+decisions from the spec files, and writes the page. It reports every problem at once with its line
+number and changes nothing until the text is correct. The page is a static file. When a spec file
+changes after the page text, the next render adds a notice with the changed files.
+
+`cy-create-spec` makes the page before it asks for approval. For an existing spec, ask any session
+to use `cy-spec-page`. The spec files stay the authority. No action is required.
+
+##### Swarm members share unchanged files with the lead's checkout
+
+A Swarm member with its own working copy can now share the disk blocks of unchanged files with the
+checkout of the session that added it. Before, each member added a full copy of the tracked files to
+the disk.
+
+- **Where it works.** macOS with APFS, and Linux with btrfs or XFS with reflink. Linux sharing was not
+  measured. Other systems keep the plain Git checkout.
+- **What the member gets.** The same content as a normal checkout of the commit. Uncommitted changes
+  and untracked files of the caller never reach the member. Other worktrees do not change.
+- **Disk use.** `du` still counts the full size of each checkout, because it does not detect shared
+  blocks.
+- **Off switch.** Set `worktrees.clone_child_checkouts` to `false`. The key applies live to later
+  creations only.
+- **Diagnosis.** The log event `worktree child checkout ready` gives the `method` and, for plain Git,
+  the `reason`.
+
+**Before a downgrade:** an older daemon rejects a config file that contains
+`worktrees.clone_child_checkouts`. If you set the key, run
+`compozy config unset worktrees.clone_child_checkouts` for each scope that contains it.
+
+#### Fixes
+
+##### Built CompozyOS with the Go 1.27.5 security release
+
+Release binaries and the container image now build with Go 1.27.5. This picks up the upstream
+security fixes in `encoding/json`, `mime/multipart`, `net/http`, `crypto/x509`, cgo, the `go`
+command, the compiler and the linker from Go 1.27.4 and Go 1.27.5. Source builds require Go 1.27.5.
+No operator action is required.
+
+##### Made Swarm coordination reliable across daemon restarts and cheaper to follow
+
+Swarm no longer loses a wake when the daemon starts or stops. The wake waits and Swarm sends it when
+the daemon accepts work. An interrupted `ext__swarm__add` returns a retry instruction, accepts
+`runtime: null` and shortens a long assignment label with a warning.
+
+A new member reads the feed from its brief instead of the full history. `ext__swarm__read` accepts
+`view: "focus"` to cut messages that do not address the reader. `ext__swarm__status` reports the last
+turn, provider error, unread messages and outstanding wake of each member, and `compact: true`
+returns a shorter roster.
+
+The lead receives one notice when a member ends its turn without a report. Swarm repeats a quiet
+notice only after new activity. No operator action is required.
+
+##### Swarm members no longer appear in Needs you after they report
+
+A Swarm member that finished its work could return to **Needs you** as "Stopped before delivering".
+This happened when an old monitor fired or another member sent it a message. Members and helpers now
+settle normally, and the lead receives no extra warning for those turns. Swarm still tells the lead
+when the whole swarm goes quiet. Continued, forked and side sessions no longer get the warning
+either. Questions, permission requests and failures still appear in **Needs you**.
+
+#### Highlights
+
+##### Less repeated work in the daemon, the web app and commands
+
+This release removes repeated work from many paths of CompozyOS. The times below are CI medians of
+single operations, before and after. They do not show the total CPU or memory of a running daemon.
+
+- **Home.** The activity read of Home fell from 36.6 ms to 0.15 ms. The first read after a daemon
+  start still counts the stored events.
+- **Usage.** The token usage read of a session fell from 512 µs to 31 µs.
+- **MCP.** The MCP state of a session fell from 3.07 ms to 0.80 ms. When a large
+  provider file changes but its MCP servers do not, the check fell from 73.2 ms to 6.6 ms.
+- **Skills.** A repeated scan of 200 unchanged skills fell from 12.0 ms to 2.6 ms.
+- **Session history.** One page of session events fell from 8.8 ms to 5.7 ms.
+- **Commands.** A repeated configuration load fell from 112 µs to 8 µs.
+- **Archive.** Archiving a session tree now reads only that tree. Before, the cost grew with the
+  project: in one CI run with about 960 sessions, an archive blocked other writes for 7.2 s.
+
+The web app downloads less. The code highlight worker fell from 10.8 MB to 46 KB, and the stylesheet
+from 514 KB to 417 KB. The app also no longer reads every session with the project details. In one
+local measurement of a project with 554 sessions, that response was 4.9 MB, and all but about 108 KB
+of it was sessions. The write-ahead log of the main database, which had reached 144 MB on one
+computer, now shrinks to at most 16 MB after a checkpoint.
+
+Some behavior changes with this work:
+
+- **File checkpoints.** The first checkpoint of a repository now imports it in the background, for
+  up to 10 minutes. Messages in that time have no file snapshot, so a rewind restores only the
+  conversation. A linked global Git ignore file no longer prevents file checkpoints.
+- **First cleanup.** One moved session no longer stops the cleanup of old checkpoints. The first
+  cleanup after the update can do much Git work and removes snapshots that are past their retention
+  time.
+- **Skill logs.** `skills.injection.suppressed` is now one record per turn with a `skills` list. If
+  you read its `skill` or `source` field, read the list instead.
+
+## Migration notes
+
+The upgrade adds one index to the main database and changes no stored data. An older release refuses
+the upgraded database. There is no in-place downgrade. Restore a complete pre-upgrade backup before
+running an older binary.
+
+## 0.8.14 - 2026-12-21
+
+### Bug Fixes
+
+- Replace rail language menu with country flags and custom combobox (#2386)
+- Normalize vertical spacing across agent session messages (#2387)
+- Stop notification storm, stack toasts, and add parent escalation (#2383)
+- Recover interrupted Antigravity swarm setup (#2391)
+- Report session label manage denial as workspace access denied (#2381)
+- Resolve @user scope for subagent routes (#2377)
+- Align integrated browser flows with current prototype states
+- Keep prototypes and drafts free of data hooks
+- Keep API adapters out of prototype imports
+- Import API error classes from their new modules
+- Keep the session message receiver free of hosted native tools
+- Format the API error class imports
+- Stop Cobra completion callbacks from retaining CLI command trees
+- Keep CompozyOS tools reachable above the Codex 2,048-tool limit (#2395)
+- Reconcile terminal input and preserve idle close safety
+- Preserve terminal preview sources and recover hidden output safely
+- Resolve terminal lint findings, activity query typing, and exit frame seq
+- Format terminal appearance setting keys
+- Replace CSI strip regex with parser and fix Uint8Array assertion
+
+### Features
+
+- Make the session spawn max_children default configurable (#2378)
+- Scope browser data to the CompozyOS profile and unpin All Projects (#2384)
+- Unified cross-harness tool calls, inspectors, and quiet permission audit (#2388)
+- Mark assistant answers sent to other sessions (#2392)
+- Close idle terminals safely and improve navigation, recovery and agent handoff (#2394)
+
+### Testing
+
+- Drive the language perf census through the rail combobox
+- Isolate checkpoint tests from global git excludes and macOS temp symlinks
+- Stabilize desktop zoom refit and dismiss close-conflict toast in terminal e2e
+
+## 0.8.13 - 2026-12-20
+
+### Bug Fixes
+
+- Keep composer tools beside the runtime selector (#2369)
+- Overhaul the integrated browser UX, sharpness, control and restore (#2366)
+- Close the remaining integrated browser defects after the overhaul (#2372)
+- Keep subagents read-only and send write work to child sessions
+- Close integrated browser popups once when their opener tab closes (#2376)
+
+### Features
+
+- Localize CompozyOS in English and Brazilian Portuguese (#2359)
+
+## 0.8.12 - 2026-12-19
+
+### Bug Fixes
+
+- Keep sandboxed same-user processes from blocking rewind file restore
+- Reread pending clarifications after a session rewind
+- Format the opaque process attribution test
+- Format the Needs you thread container change
+- Let a background MCP summary refresh pass the idle rewind fence
+- Keep rewind preview pages stable across background MCP summaries
+- Restore Browser tabs and keep desktop pages attached (#2358)
+
+### Features
+
+- Deliver side chat v2 with multiple chats, full composer, delete and promote (#2354)
+- Ship the CompozyOS integrated browser across daemon, desktop, and web (#2356)
+
+## 0.8.11 - 2026-12-18
+
+### Bug Fixes
+
+- Keep the label picker next to a regrouped session row (#2338)
+- Inject deterministic host load in IT-091 placement test (#2324)
+- Stabilize archived session lists and honor label group controls (#2346)
+- Finish large session history upgrades at CompozyOS boot (#2334)
+- Preserve session messages and report failed Swarm wakes (#2347)
+- Recover sign-in after sleep and stabilize Windows providers and sessions (#2351)
+- Classify standard extension RPC errors as deterministic tool failures (#2331)
+- List checkout rewind recovery in the User-scope migration inventory
+- Render each session row once beside the Needs you and Pinned tabs
+- Keep rewind file restore and checkpoint search selection usable
+- Resume crashed sessions beside unverified checkout writers
+- Split the Sessions API reference page under the Vercel size limit
+- Keep title children from blocking rewind and restore Needs you root context
+- Keep the sessions sheet closed when a window becomes phone width
+- Keep a root thread when the Needs you tab shows all its children
+- Type the Needs you dedupe test threads as SessionThreadModel
+
+### Features
+
+- Show session labels on the CompozyOS landing page (#2341)
+- Group sessions by multiple labels in List and Kanban (#2348)
+- Unify always-on agents, scheduled responsibilities, and read-only previews (#2352)
+- Add CompozyOS session checkpoint rewind and shadow Git file restore (#2350)
+- Answer clarification questions with multiple choices (#2238)
+- Simplify the session header (#2353)
+
+### Testing
+
+- Expect unpicked always-on proposals to need the operator
+- Keep unrelated IT-006 cases on their own Needs you fixtures
+- Wait for the session actions menu to close after an item click
+
+## 0.8.10 - 2026-12-17
+
+### Bug Fixes
+
+- Keep streamed transcript text continuous across session.mcp_changed (#2320)
+- Mock process inspection in CLI integration daemon harness (#2321)
+- Avoid the child wake race in session label transport tests
+- Keep one session facets read per catalog wake with labels
+- Refresh label rows in every workspace on label catalog wakes
+
+### Features
+
+- Add session labels with filter, sort and grouping (#2330)
+
+### Performance Improvements
+
+- Optimize CI verification, E2E sharding, flakes, and release pipeline (#2318)
+
+## 0.8.9 - 2026-12-16
+
+### Bug Fixes
+
+- Publish computer signing keys in the CompozyOS Cloud directory (#2291)
+- Show only operator messages in the session message trail (#2290)
+- Prevent stale Swarm wakes and clarify notification outcomes (#2305)
+- Gate provider usage settings on active profile and wait for upgrade stream effect (#2310)
+- Eliminate globaldb migration semaphore starvation and split monolithic reopen test (#2309)
+- Eliminate Playwright E2E races in Loops Suspense, rail resize, upgrade toast, and runtime slider (#2312)
+- Revalidate remote host commit checks across benign epoch advances (#2311)
+- Prevent MCP catalog poll lockout and stale hosted list cache (#2307)
+- Ignore non-ACP lifecycle events in Goal terminal proof and isolate restart subtest (#2315)
+
+### Features
+
+- Pause for required decisions and collect session questionnaires (#2302)
+
+### Performance Improvements
+
+- Resolve daemon CPU saturation, heap retention, telemetry DB bloat, and UI fetch storms (#2299)
+- Defer secondary Loop views when opening the catalog in a split (#2304)
+- Share Storybook dev servers across pure-Storybook E2E specs (#2317)
+- Fast-path at-head sqlite migration and globaldb opens (#2316)
+
+### Testing
+
+- Speed up slowest web and desktop Vitest suites without dropping coverage (#2314)
+
+## 0.8.8 - 2026-12-13
+
+### Bug Fixes
+
+- Wait for remote prompts that start an agent and stop calling a live computer offline (#2268)
+- Switch the CompozyOS focus indicator from cyan to a quiet grey (#2270)
+- Keep agent cards compact and separate activity from descriptions (#2273)
+- Show extension panels on CompozyOS remote computer sessions (#2277)
+- Align session metadata and keep computer headers on one line (#2274)
+- Keep the live transcript steady across grouped tools and incoming messages (#2276)
+- Carry extra workspace dirs across computers instead of refusing (#2266)
+- Reset message hop budget on operator steer and preserve swarm delivery (#2279)
+- Keep dictated speech after edits and stop early when the model cannot load (#2283)
+- Keep failed tool row status glyph next to the text (#2282)
+- Give the Windows ACL PowerShell script enough time to cold start (#2284)
+- Restore automatic session titles under approve-all permissions (#2286)
+- Recover blocked session moves between computers (#2287)
+
+### Features
+
+- Add session ACP command invocation (#2241)
+
+### Testing
+
+- Separate remote panel ownership from palette scope in IT-032 (#2281)
+- Cover the 390px menubar fit with narrow-layout regression checks (#2269)
+- Assert the context rail commands section and Send /compact anyway fallback
+
+### Release Notes
+
+#### Fixes
+
+##### Extension panels on remote computer sessions
+
+- A session on a remote computer now shows its extension panels, such as the Swarm panel. The head toggles, sidebar group icons, panel content, actions and panel images come from the remote computer through the computer bridge.
+- Both computers need this release. An older remote daemon refuses a bridged panel open and the panel shows its unavailable state.
+
+##### Voice dictation keeps what you said
+
+- Undo after you discard a dictation and edit the draft now brings back all the dictated text, after your edit. Before, the text already shown was lost.
+- After you edit the draft during a recording, finished parts keep showing up after your text. Before, they stayed hidden until you finished.
+- When the graphics card cannot load the on-device model, dictation pauses and shows the reason at once. What you said is kept, and recording goes on after a successful retry.
+- A dictation stays on the engine it started on. Configuring `session.voice.endpoint` during an on-device dictation no longer sends the rest of its audio to that endpoint.
+- The on-device model no longer counts as ready when one of its files is missing or cut short. Downloading again fetches only those files.
+
 ## 0.8.7 - 2026-12-12
 
 ### Bug Fixes

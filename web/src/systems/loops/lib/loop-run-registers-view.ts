@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopBriefing, LoopFanoutRollup, LoopRosterNode, LoopTimelineEntry } from "../types";
 import type { LoopGraph } from "./loop-graph";
 import { type LoopNodePanelModel, buildNodePanel } from "./loop-node-panel-view";
@@ -49,11 +51,14 @@ export interface LoopRosterReach {
 /** The exact continuation, with the run id the command actually requires. */
 export const LOOP_ROSTER_CONTINUATION_COMMAND = "compozy loop nodes --run <run id> --all";
 
-export function loopRosterReachNote(reach: LoopRosterReach): string | null {
+export function loopRosterReachNote(reach: LoopRosterReach, locale = getLocale()): string | null {
   if (reach.isTruncated) {
-    return `This run has more steps than one read returns. Showing the first ${reach.loadedCount}.`;
+    return m.loops_this_run_has_more_steps_than_one_read(
+      { loadedCount: reach.loadedCount },
+      { locale }
+    );
   }
-  return reach.isComplete ? null : "Still reading this run's steps…";
+  return reach.isComplete ? null : m.loops_still_reading_this_runs_steps({}, { locale });
 }
 
 export interface LoopRunRegisters {
@@ -84,24 +89,30 @@ function roundsIn(nodes: readonly LoopRosterNode[]): number[] {
   return [...rounds].sort((left, right) => right - left);
 }
 
-export function projectLoopRunRegisters(input: LoopRunRegistersInput): LoopRunRegisters {
+export function projectLoopRunRegisters(
+  input: LoopRunRegistersInput,
+  locale = getLocale()
+): LoopRunRegisters {
   const { briefing, nodes, rollups, timeline, graph } = input;
   const rosterIsComplete = input.rosterIsComplete ?? true;
   const round = input.round ?? briefing?.progress.round ?? roundsIn(nodes)[0] ?? 1;
   return {
-    briefing: briefing ? buildBriefingView(briefing) : null,
-    outcome: briefing ? buildRunOutcome(briefing) : null,
+    briefing: briefing ? buildBriefingView(briefing, locale) : null,
+    outcome: briefing ? buildRunOutcome(briefing, locale) : null,
     progress: briefing
-      ? buildStepsProgress({
-          progress: briefing.progress,
-          nodes,
-          rollups,
-          graph,
-          rosterIsComplete,
-        })
+      ? buildStepsProgress(
+          {
+            progress: briefing.progress,
+            nodes,
+            rollups,
+            graph,
+            rosterIsComplete,
+          },
+          locale
+        )
       : null,
-    dag: buildRunDag({ graph, nodes, rollups, round }),
-    beats: buildStoryBeats(timeline, input.lineage),
+    dag: buildRunDag({ graph, nodes, rollups, round }, locale),
+    beats: buildStoryBeats(timeline, input.lineage, locale),
     round,
     loadedEventCount: timeline.length,
     reach: {
@@ -142,9 +153,10 @@ export function selectNodePanel(
   nodes: readonly LoopRosterNode[],
   selection: LoopNodeSelection | null,
   graph: LoopGraph | null,
-  prunedSessionIds?: ReadonlySet<string>
+  prunedSessionIds?: ReadonlySet<string>,
+  locale = getLocale()
 ): LoopNodePanelModel | null {
   const node = selectedRosterNode(nodes, selection);
   if (!node) return null;
-  return buildNodePanel({ node, graph, prunedSessionIds });
+  return buildNodePanel({ node, graph, prunedSessionIds }, locale);
 }

@@ -4,6 +4,7 @@ import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/
 import { useProfileReadScope } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
+import { qualifySessionGroupFoldKey } from "../lib/session-group-fold-keys";
 import type { SessionListGroupBy } from "../lib/session-list-preferences";
 import { sessionSidebarStore, useSessionSidebarState } from "./use-session-sidebar-state";
 
@@ -30,32 +31,12 @@ export function sessionGroupFoldLens(
   return JSON.stringify([scope, profileFoldIdentity(profile), groupBy]);
 }
 
-export function qualifySessionGroupFoldKey(
-  foldLens: string,
-  key: string,
-  computerId?: ComputerId
-): string {
-  const normalizedComputer = normalizeComputerId(computerId);
-  if (!isRemoteComputerId(normalizedComputer)) return `${foldLens}\u0000${key}`;
-  if (
-    key.startsWith(`project:${normalizedComputer}:`) ||
-    key.startsWith(`profile:${normalizedComputer}:`) ||
-    key.startsWith("computer:")
-  ) {
-    return `${foldLens}\u0000${key}`;
-  }
-  if (key.startsWith("project:")) {
-    return `${foldLens}\u0000project:${normalizedComputer}:${key.slice("project:".length)}`;
-  }
-  if (key.startsWith("profile:")) {
-    return `${foldLens}\u0000profile:${normalizedComputer}:${key.slice("profile:".length)}`;
-  }
-  return `${foldLens}\u0000project:${normalizedComputer}:${key}`;
-}
-
 export interface SessionGroupFolds {
   isCollapsed: (key: string) => boolean;
   toggle: (key: string) => void;
+  /** A group's always-on drawer, stored under the same qualified id as its fold. */
+  isDrawerOpen: (key: string) => boolean;
+  toggleDrawer: (key: string) => void;
 }
 
 /**
@@ -90,5 +71,7 @@ export function useSessionGroupFolds(
       (resolvedProfile && !remote ? sidebar.groupFlag(`${fallbackLens}\u0000${key}`) : undefined) ??
       sidebar.groupFolds.has(groupId(key)),
     toggle: key => sidebar.toggleGroup(groupId(key)),
+    isDrawerOpen: key => sidebar.drawerOpen(groupId(key)),
+    toggleDrawer: key => sidebar.toggleDrawer(groupId(key)),
   };
 }

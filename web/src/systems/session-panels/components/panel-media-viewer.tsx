@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -6,6 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  hasKeyModifier,
 } from "@compozy/ui";
 import { AlertCircle, ArrowLeft, ArrowRight, RefreshCw } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
@@ -36,6 +39,8 @@ export interface PanelMediaViewerProps<T extends PanelMediaViewerItem = PanelMed
 }
 
 function FailedStage({ caption, onRetry }: { caption: string; onRetry?: () => void }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex size-full flex-col items-center justify-center gap-3 p-8 text-center"
@@ -44,14 +49,14 @@ function FailedStage({ caption, onRetry }: { caption: string; onRetry?: () => vo
       <AlertCircle aria-hidden="true" className="size-6 text-destructive" />
       <div className="flex max-w-md flex-col gap-1">
         <p className="m-0 text-item-title font-medium text-fg-strong">
-          Couldn&apos;t load this image
+          {m.panels_couldnt_load_this_image({}, { locale })}
         </p>
         <p className="m-0 text-small-body text-muted-foreground">{caption}</p>
       </div>
       {onRetry ? (
         <Button onClick={onRetry} size="sm" type="button" variant="secondary">
           <RefreshCw aria-hidden="true" className="size-3.5" />
-          Retry
+          {m.panels_retry({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -74,6 +79,8 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
   renderDescription,
   renderActions,
 }: PanelMediaViewerProps<T>) {
+  const locale = useLocale();
+
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const total = items.length;
   const safeIndex = total > 0 ? Math.max(0, Math.min(index, total - 1)) : 0;
@@ -85,6 +92,7 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
     if (next >= 0 && next < total && next !== safeIndex) onIndexChange(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (hasKeyModifier(event)) return;
     if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))
       return;
     const target =
@@ -114,7 +122,7 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
           <div className="flex items-baseline gap-2">
             <DialogTitle className="min-w-0 wrap-anywhere leading-snug">{item.caption}</DialogTitle>
             <span className="shrink-0 text-micro text-subtle tabular-nums">
-              {safeIndex + 1} of {total}
+              {safeIndex + 1} {m.panels_of({}, { locale })} {total}
             </span>
           </div>
           <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-micro wrap-anywhere text-muted-foreground">
@@ -164,7 +172,7 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
               variant="secondary"
             >
               <ArrowLeft aria-hidden="true" className="size-3.5" />
-              Previous
+              {m.panels_previous({}, { locale })}
             </Button>
             <Button
               aria-keyshortcuts="ArrowRight"
@@ -174,7 +182,7 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
               type="button"
               variant="secondary"
             >
-              Next
+              {m.panels_next({}, { locale })}
               <ArrowRight aria-hidden="true" className="size-3.5" />
             </Button>
           </div>

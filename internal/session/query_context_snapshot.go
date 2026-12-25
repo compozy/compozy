@@ -2,9 +2,12 @@ package session
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -18,47 +21,75 @@ type ContextEvents struct {
 	ClearedBy   *contextusage.ClearedBy
 }
 
-// ContextEvents derives context history and its boundaries from one ledger snapshot.
-func (m *Manager) ContextEvents(ctx context.Context, id string) (ContextEvents, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{Types: []string{
-		acp.EventTypeUsage, acp.EventTypeDone, acp.EventTypePromptDelivery,
-		acp.EventTypeError, events.SessionTurnQuiesced,
-		events.SessionCompactionFired, acp.EventTypeCompaction,
-	}})
-	if err != nil {
-		return ContextEvents{}, err
+// ContextEvents derives context history and its boundaries from one ledger snapshot. A stored session
+// reads its complete history. A live session, which clients read again after each usage event, reads only
+// the events that are newer than its previous read.
+func (m *Manager) ContextEvents(ctx context.Context, id string) (snapshot ContextEvents, err error) {
+	target := strings.TrimSpace(id)
+	for attempt := range 2 {
+		opened, cleanup, openErr := m.openQueryRecorder(ctx, target)
+		if openErr != nil {
+			return ContextEvents{}, openErr
+		}
+		var reader store.EventReader = opened
+		history := newContextHistory()
+		if session, ok := m.Get(target); ok {
+			if recorder, live := session.liveContextHistory(); recorder != nil {
+				reader, history = recorder, live
+			}
+		}
+
+		snapshot, err = history.read(ctx, reader)
+		cleanupErr := cleanup()
+		if err == nil {
+			if cleanupErr != nil {
+				return ContextEvents{}, cleanupErr
+			}
+			return snapshot, nil
+		}
+		if cleanupErr != nil {
+			err = errors.Join(err, cleanupErr)
+		}
+		if errors.Is(err, store.ErrClosed) && attempt == 0 {
+			if _, waitErr := m.waitForSessionFinalization(ctx, target); waitErr != nil {
+				return ContextEvents{}, fmt.Errorf(
+					"session: wait for finalization for %q after closed recorder: %w", target, waitErr,
+				)
+			}
+			continue
+		}
+		return ContextEvents{}, fmt.Errorf("session: query context events for %q: %w", target, err)
 	}
-	return contextEventsFromRows(rows)
+	return ContextEvents{}, fmt.Errorf("session: query context events for %q: %w", target, err)
 }
 
-func contextEventsFromRows(rows []store.SessionEvent) (ContextEvents, error) {
-	var result ContextEvents
-	usage, err := appendUsageEventsFromRows(make([]UsageEventEnvelope, 0), rows)
-	if err != nil {
-		return result, err
-	}
-	deliveries, err := appendDeliveryEventsFromRows(make([]DeliveryEventEnvelope, 0), rows)
-	if err != nil {
-		return result, err
+// contextEventsFromHistory takes the boundary rows and the decoded events of the same history. The result
+// cannot grow into the memory of the history.
+func contextEventsFromHistory(
+	boundaries []store.SessionEvent,
+	usage []UsageEventEnvelope,
+	deliveries []DeliveryEventEnvelope,
+) (ContextEvents, error) {
+	result := ContextEvents{
+		WorkTime: sessionWorkTime(boundaries, deliveries),
+		Usage:    slices.Clip(usage), Deliveries: slices.Clip(deliveries),
 	}
 	hasCompaction := false
-	for _, row := range rows {
+	for _, row := range boundaries {
 		if row.Type == acp.EventTypeDone {
 			result.Settled = SettledTurn{TurnID: row.TurnID, Sequence: row.Sequence}
 		}
 		hasCompaction = hasCompaction || row.Type == acp.EventTypeCompaction
 	}
-	if hasCompaction {
-		result.Compactions, err = compactionMarkersFromRows(rows)
-		if err != nil {
-			return ContextEvents{}, err
-		}
-		result.ClearedBy, err = compactionClearBoundaryFromRows(rows)
-		if err != nil {
-			return ContextEvents{}, err
-		}
+	if !hasCompaction {
+		return result, nil
 	}
-	result.Usage, result.Deliveries = usage, deliveries
-	result.WorkTime = sessionWorkTime(rows, deliveries)
+	var err error
+	if result.Compactions, err = compactionMarkersFromRows(boundaries, usage); err != nil {
+		return ContextEvents{}, err
+	}
+	if result.ClearedBy, err = compactionClearBoundaryFromRows(boundaries); err != nil {
+		return ContextEvents{}, err
+	}
 	return result, nil
 }

@@ -64,6 +64,16 @@ func (c *Client) UpdateRemoteAccess(
 	return c.computerJSON(ctx, http.MethodPatch, computerPath(id), body, nil, Credentials{}, key)
 }
 
+// PublishDirectAddresses replaces the direct addresses of a computer and leaves its remote access state unchanged.
+func (c *Client) PublishDirectAddresses(
+	ctx context.Context, id remoteproto.ComputerID, key ed25519.PrivateKey, addresses []string,
+) error {
+	body := struct {
+		Endpoints []string `json:"endpoints"`
+	}{addresses}
+	return c.computerJSON(ctx, http.MethodPatch, computerPath(id), body, nil, Credentials{}, key)
+}
+
 func (c *Client) UnlinkComputer(ctx context.Context, id remoteproto.ComputerID, device Credentials) error {
 	return c.deviceJSON(ctx, device, http.MethodDelete, computerPath(id), nil, nil)
 }
@@ -122,11 +132,8 @@ func (c *Client) computerJSONWithin(
 }
 
 func (c *Client) OpenComputerControl(ctx context.Context, id remoteproto.ComputerID) (*websocket.Conn, error) {
-	c.mu.Lock()
-	backoff := c.backoff
-	c.mu.Unlock()
-	if backoff != nil && c.now().Before(backoff.RetryAt) {
-		return nil, backoff
+	if failure := c.backoff.active(computerEndpoints, c.now()); failure != nil {
+		return nil, failure
 	}
 	dial, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -136,7 +143,7 @@ func (c *Client) OpenComputerControl(ctx context.Context, id remoteproto.Compute
 		if response != nil && response.Body != nil {
 			defer response.Body.Close()
 			defer drain(dial, response.Body)
-			return nil, c.readFailure(response)
+			return nil, c.readFailure(computerEndpoints, response)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

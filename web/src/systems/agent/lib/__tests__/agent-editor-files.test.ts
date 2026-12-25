@@ -208,6 +208,7 @@ Watch issues.
   it("Should give a new action an id the file accepts, never a taken one", () => {
     expect(actionIdFor("Triage new issues!", [])).toBe("triage-new-issues");
     expect(actionIdFor("42 things", ["things"])).toBe("things-2");
+    expect(actionIdFor("Publicar correção", [])).toBe("publicar-correcao");
     expect(actionIdFor("", [])).toBe("action");
   });
 
@@ -535,7 +536,16 @@ describe("check-in activity", () => {
   const at = (hour: number, minute = 0) => new Date(2026, 10, 1, hour, minute).toISOString();
   type Row = Omit<
     AgentInstanceCheckIn,
-    "occurrence_id" | "tool_calls" | "tools_status" | "proposals"
+    | "occurrence_id"
+    | "tool_calls"
+    | "tools_status"
+    | "proposals"
+    | "read_evidence"
+    | "unsatisfied_reads"
+    | "sources"
+    | "quiet_reason"
+    | "evidence"
+    | "called_model"
   > &
     Partial<AgentInstanceCheckIn>;
   const rows = (items: readonly Row[]): AgentInstanceCheckIn[] =>
@@ -544,8 +554,37 @@ describe("check-in activity", () => {
       proposals: { auto_accepted: 0, waiting: 0 },
       tool_calls: [],
       tools_status: "enabled",
+      read_evidence: [],
+      unsatisfied_reads: [],
+      sources: [],
+      quiet_reason: "",
+      evidence: "recorded",
+      called_model: false,
       ...item,
     }));
+
+  it("Should carry the cases of its picked proposals on a heartbeat", () => {
+    const picked = {
+      id: "case-1",
+      attempt_id: "attempt-1",
+      proposal_index: 0,
+      proposal_title: "Look",
+    };
+    const told = { result: "reported", reason: "reported" } as const;
+    const { recent } = checkInActivity(
+      rows([
+        { ...told, id: "c1", created_at: at(9) },
+        {
+          ...told,
+          id: "c2",
+          created_at: at(10),
+          proposals: { auto_accepted: 0, waiting: 0, cases: [picked] },
+        },
+      ]),
+      now
+    );
+    expect(recent.map(item => item.cases)).toEqual([[picked], undefined]);
+  });
 
   it("Should not call a skipped heartbeat quiet", () => {
     const { recent } = checkInActivity(
@@ -555,7 +594,7 @@ describe("check-in activity", () => {
     expect(recent.map(item => item.title)).toEqual(["Skipped"]);
   });
 
-  it("Should fold quiet runs and keep what mattered", () => {
+  it("Should leave quiet heartbeats to the grouped read and keep what mattered", () => {
     const { recent, past } = checkInActivity(
       rows([
         { id: "c1", result: "quiet", reason: "digest_empty", created_at: at(9) },
@@ -574,14 +613,18 @@ describe("check-in activity", () => {
           reason: "digest_empty",
           created_at: new Date(2026, 9, 31, 9).toISOString(),
         },
+        { id: "c6", result: "skipped", reason: "quiet_window", created_at: at(7) },
       ]),
-      now
+      now,
+      "en",
+      at(8)
     );
-    expect(past.map(item => item.cell)).toEqual(["quiet", "quiet", "told", "failed"]);
+    expect(past.map(item => item.cell)).toEqual(["quiet", "quiet", "quiet", "told", "failed"]);
     expect(recent.map(item => item.title)).toEqual([
       "Couldn't finish",
       "Told you something",
-      "2 quiet heartbeats",
+      // Older than the recorded history, so no group counts it.
+      "Skipped",
     ]);
     expect(recent[0]?.description).toBe("It ran out of time.");
     expect(recent[1]?.description).toBe("Tokens are stuck.");
@@ -618,6 +661,7 @@ describe("check-in activity", () => {
       outcome: "ok",
       effect: "done",
       duration_ms: 420,
+      matched_read_ids: [],
     };
     const { recent } = checkInActivity(
       rows([

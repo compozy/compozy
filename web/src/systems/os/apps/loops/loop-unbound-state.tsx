@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Repeat2 } from "@compozy/ui/icons";
 
 import { Empty } from "@compozy/ui";
@@ -17,6 +19,7 @@ interface LoopUnboundStateProps {
  * the first load never flashes an empty state.
  */
 export function LoopUnboundState({ scope, description, testId }: LoopUnboundStateProps) {
+  const locale = useLocale();
   return (
     <div
       aria-busy={scope === null || undefined}
@@ -28,7 +31,7 @@ export function LoopUnboundState({ scope, description, testId }: LoopUnboundStat
           className="max-w-md"
           description={description}
           icon={Repeat2}
-          title="Opened without a project"
+          title={m.shell_apps_opened_without_a_project({}, { locale })}
         />
       )}
     </div>

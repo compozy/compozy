@@ -79,7 +79,7 @@ func (s *Service) useHostLinkLocked(ctx context.Context) error {
 	next.AccountID, next.TokenName = s.linkedAccountID, ""
 	next.Profile = remoteproto.AccountSummary{Email: s.linkedEmail}
 	next.LastValidatedAt = s.clock.Now()
-	if err := s.transitionLocked(ctx, next, deviceSession{}); err != nil {
+	if err := s.transitionLocked(ctx, &next, deviceSession{}); err != nil {
 		return err
 	}
 	s.sendProgressLocked(SignInEvent{State: string(SignedIn)})
@@ -103,7 +103,7 @@ func (s *Service) ObserveHostLink(ctx context.Context, id, reason string) error 
 		if s.installation.Source == SourceLink {
 			next := s.installation
 			next.LastValidatedAt = s.clock.Now()
-			if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, next); err != nil {
+			if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, &next); err != nil {
 				return err
 			}
 			s.installation = next
@@ -135,7 +135,7 @@ func (s *Service) rejectDeviceLocked(reason string) error {
 		if err := s.useHostLinkLocked(s.ctx); err != nil {
 			return err
 		}
-		return s.credentials.remove(refreshEntry, id)
+		return s.credentials.removeSession(s.ctx, id)
 	}
 	return s.signedOutLocked(s.ctx, ReauthRequired, reason)
 }

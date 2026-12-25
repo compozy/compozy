@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { StateGlyphState } from "@compozy/ui";
 
 import type { LoopRun, LoopRunStatus } from "../types";
@@ -70,11 +72,11 @@ export interface LoopRunsRosterModel {
   emptyState: LoopRunsEmptyState | null;
 }
 
-const GROUP_LABELS: Record<LoopRunGroupId, string> = {
-  "needs-you": "Needs you",
-  active: "Active",
-  recent: "Recent",
-};
+const groupLabelsForLocale = (locale = getLocale()): Record<LoopRunGroupId, string> => ({
+  "needs-you": m.loops_needs_you({}, { locale }),
+  active: m.loops_active({}, { locale }),
+  recent: m.loops_recent({}, { locale }),
+});
 
 /** Group order is the server's ranking, restated so the page cannot drift from it. */
 const GROUP_ORDER: readonly LoopRunGroupId[] = ["needs-you", "active", "recent"];
@@ -91,63 +93,74 @@ function groupOf(run: LoopRun): LoopRunGroupId {
  * line worth reading is not on the list read, which is exactly the N+1 the
  * server-owned summary exists to avoid.
  */
-const LIVE_SUMMARIES: Partial<Record<LoopRunStatus, string>> = {
-  running: "moving on its own",
-  watching: "watching for its event",
-  queued: "waiting for a free slot",
-  paused: "paused by an operator",
-  blocked: "blocked and waiting",
-};
+const liveSummariesForLocale = (locale = getLocale()): Partial<Record<LoopRunStatus, string>> => ({
+  running: m.loops_moving_on_its_own({}, { locale }),
+  watching: m.loops_watching_for_its_event({}, { locale }),
+  queued: m.loops_waiting_for_a_free_slot({}, { locale }),
+  paused: m.loops_paused_by_an_operator({}, { locale }),
+  blocked: m.loops_blocked_and_waiting({}, { locale }),
+});
 
-const ATTENTION_SUMMARIES: Record<string, string> = {
-  approval: "an approval is waiting",
-  quarantine: "a step needs a decision",
-  request: "a question is waiting",
-};
+const attentionSummariesForLocale = (locale = getLocale()): Record<string, string> => ({
+  approval: m.loops_an_approval_is_waiting({}, { locale }),
+  quarantine: m.loops_a_step_needs_a_decision({}, { locale }),
+  request: m.loops_a_question_is_waiting({}, { locale }),
+});
 
-function summaryLine(run: LoopRun): string | null {
+function summaryLine(run: LoopRun, locale = getLocale()): string | null {
   if (run.historical) return null;
   const attention = run.attention;
   if (attention) {
-    const base = ATTENTION_SUMMARIES[attention.kind] ?? "waiting on you";
+    const base =
+      attentionSummariesForLocale(locale)[attention.kind] ?? m.loops_waiting_on_you({}, { locale });
     const gate = run.active_gate_id?.trim();
-    return gate && attention.kind === "approval" ? `${base} on “${gate}”` : base;
+    return gate && attention.kind === "approval"
+      ? m.loops_base_on_gate({ base, gate }, { locale })
+      : base;
   }
   const status = statusOf(run);
-  return status ? (LIVE_SUMMARIES[status] ?? null) : null;
+  return status ? (liveSummariesForLocale(locale)[status] ?? null) : null;
 }
 
-function progressLabel(run: LoopRun): string {
+function progressLabel(run: LoopRun, locale = getLocale()): string {
   const progress = run.progress;
   if (!isLiveLoopRun(run)) {
     const rounds = Math.max(progress.round, 1);
-    return rounds === 1 ? "1 round" : `${rounds} rounds`;
+    return rounds === 1
+      ? m.loops_1_round({}, { locale })
+      : m.loops_rounds_rounds({ rounds }, { locale });
   }
-  if (progress.steps_total <= 0) return "not started";
-  const base = `step ${progress.steps_done} of ${progress.steps_total}`;
+  if (progress.steps_total <= 0) return m.loops_not_started({}, { locale });
+  const base = m.loops_step_steps_done_of_steps_total(
+    { steps_done: progress.steps_done, steps_total: progress.steps_total },
+    { locale }
+  );
   // The round counter earns its place only past round 1, on every surface.
-  return progress.round > 1 ? `${base} · round ${progress.round}` : base;
+  return progress.round > 1
+    ? m.loops_base_round_round({ base, round: progress.round }, { locale })
+    : base;
 }
 
-function buildRow(run: LoopRun): LoopRunRow {
+function buildRow(run: LoopRun, locale = getLocale()): LoopRunRow {
   const needsYou = !run.historical && Boolean(run.attention);
   return {
     run,
     // A run that needs a person leads with that fact, not with the mechanism
     // that produced it.
-    statusLabel: needsYou ? "Needs you" : loopStatusLabel(run.status),
+    statusLabel: needsYou ? m.loops_needs_you({}, { locale }) : loopStatusLabel(run.status, locale),
     statusGlyph: needsYou ? "attention" : loopStatusGlyph(run.status),
     statusStill: run.historical,
     needsYou,
-    summaryLine: summaryLine(run),
-    progressLabel: progressLabel(run),
+    summaryLine: summaryLine(run, locale),
+    progressLabel: progressLabel(run, locale),
   };
 }
 
 export function buildRunsRoster(
   runs: readonly LoopRun[],
   outcome: LoopOutcomeValue = "all",
-  hasActiveFilters = outcome !== "all"
+  hasActiveFilters = outcome !== "all",
+  locale = getLocale()
 ): LoopRunsRosterModel {
   const filtered = outcome === "all" ? runs : runs.filter(run => run.status === outcome);
   const buckets = new Map<LoopRunGroupId, LoopRunRow[]>();
@@ -155,12 +168,12 @@ export function buildRunsRoster(
     const id = groupOf(run);
     const rows = buckets.get(id);
     // Server order is preserved by appending: grouping partitions, it never sorts.
-    if (rows) rows.push(buildRow(run));
-    else buckets.set(id, [buildRow(run)]);
+    if (rows) rows.push(buildRow(run, locale));
+    else buckets.set(id, [buildRow(run, locale)]);
   }
   const groups = GROUP_ORDER.filter(id => (buckets.get(id)?.length ?? 0) > 0).map(id => ({
     id,
-    label: GROUP_LABELS[id],
+    label: groupLabelsForLocale(locale)[id],
     rows: buckets.get(id) ?? [],
   }));
   return {
@@ -170,52 +183,78 @@ export function buildRunsRoster(
     emptyState:
       filtered.length === 0
         ? {
-            title: hasActiveFilters ? "No runs match this filter" : "No runs yet",
+            title: hasActiveFilters
+              ? m.loops_no_runs_match_this_filter({}, { locale })
+              : m.loops_no_runs_yet({}, { locale }),
             body: hasActiveFilters
-              ? "Clear the filter to see the rest of this workspace's runs."
-              : "Start a loop from the catalog and its runs will collect here.",
-            actionLabel: hasActiveFilters ? "Clear filter" : "Browse loops",
+              ? m.loops_clear_the_filter_to_see_the_rest_of({}, { locale })
+              : m.loops_start_a_loop_from_the_catalog_and_its({}, { locale }),
+            actionLabel: hasActiveFilters
+              ? m.loops_clear_filter({}, { locale })
+              : m.loops_browse_loops({}, { locale }),
           }
         : null,
   };
 }
 
 /** Compact token count for a run's budget cell (`412K`, `2.4M`, `12K`, `0`). */
-export function formatTokenCount(tokens: number): string {
+export function formatTokenCount(tokens: number, locale = getLocale()): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return "0";
   if (tokens >= 1_000_000) {
     const millions = tokens / 1_000_000;
-    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
+    return m.loops_value_m(
+      {
+        value: Number.isInteger(millions)
+          ? millions
+          : millions.toLocaleString(locale, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+              useGrouping: false,
+            }),
+      },
+      { locale }
+    );
   }
   if (tokens >= 1_000) {
     const thousands = tokens / 1_000;
     // One-decimal precision, matching `formatTokenBudget` (1500 -> "1.5K", never "2K").
-    return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}K`;
+    return m.loops_value_k(
+      {
+        value: Number.isInteger(thousands)
+          ? thousands
+          : thousands.toLocaleString(locale, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+              useGrouping: false,
+            }),
+      },
+      { locale }
+    );
   }
   return String(Math.round(tokens));
 }
 
-const ORIGIN_KIND_LABELS: Record<string, string> = {
-  manual: "Started by you",
-  user: "Started by you",
-  operator: "Started by you",
-  cli: "Command line",
+const originKindLabelsForLocale = (locale = getLocale()): Record<string, string> => ({
+  manual: m.loops_started_by_you({}, { locale }),
+  user: m.loops_started_by_you({}, { locale }),
+  operator: m.loops_started_by_you({}, { locale }),
+  cli: m.loops_command_line({}, { locale }),
   http: "API",
-  uds: "Local call",
-  native_tool: "An agent",
-  agent: "An agent",
-  schedule: "Scheduled",
-  webhook: "Triggered",
-  trigger: "Triggered",
-  event: "Triggered",
-  session: "From a session",
-};
+  uds: m.loops_local_call({}, { locale }),
+  native_tool: m.loops_an_agent({}, { locale }),
+  agent: m.loops_an_agent({}, { locale }),
+  schedule: m.loops_scheduled_2({}, { locale }),
+  webhook: m.loops_triggered({}, { locale }),
+  trigger: m.loops_triggered({}, { locale }),
+  event: m.loops_triggered({}, { locale }),
+  session: m.loops_from_a_session({}, { locale }),
+});
 
 /** Machine ids (`sess_01J…`, `looprun-8f3a…`) are not names; they stay off the line. */
 const MACHINE_REF = /^[a-z]+[_-][A-Za-z0-9_-]{6,}$/;
 
-function originPart(kind: string, ref: string): string {
-  const label = ORIGIN_KIND_LABELS[kind] ?? kind;
+function originPart(kind: string, ref: string, locale = getLocale()): string {
+  const label = originKindLabelsForLocale(locale)[kind] ?? kind;
   const showRef = ref !== "" && kind !== "session" && !MACHINE_REF.test(ref);
   if (!label) return showRef ? ref : "";
   return showRef ? `${label} · ${ref}` : label;
@@ -231,16 +270,17 @@ export function loopRunOriginLine(
   run: Pick<
     LoopRun,
     "started_origin_kind" | "started_by_kind" | "started_by_ref" | "started_origin_ref"
-  >
+  >,
+  locale = getLocale()
 ): string {
   const originKind = run.started_origin_kind || "";
   const originRef = run.started_origin_ref || "";
-  if (originKind && originRef) return originPart(originKind, originRef);
+  if (originKind && originRef) return originPart(originKind, originRef, locale);
   const actorKind = run.started_by_kind || "";
   const actorRef = run.started_by_ref || "";
-  if (actorKind && actorRef) return originPart(actorKind, actorRef);
-  if (originKind) return originPart(originKind, "");
-  if (actorKind) return originPart(actorKind, "");
+  if (actorKind && actorRef) return originPart(actorKind, actorRef, locale);
+  if (originKind) return originPart(originKind, "", locale);
+  if (actorKind) return originPart(actorKind, "", locale);
   return originRef || actorRef || "—";
 }
 
@@ -284,8 +324,14 @@ export interface LoopBudgetBar {
  * opt-in budgets off) show the raw token count with no fill; a set budget renders
  * a clamped fill that warns near the ceiling and turns danger at/over it.
  */
-export function loopBudgetBar(run: Pick<LoopRun, "tokens_used" | "budget_tokens">): LoopBudgetBar {
-  const tokensLabel = `${formatTokenCount(run.tokens_used)} tok`;
+export function loopBudgetBar(
+  run: Pick<LoopRun, "tokens_used" | "budget_tokens">,
+  locale = getLocale()
+): LoopBudgetBar {
+  const tokensLabel = m.loops_value_tok(
+    { value: formatTokenCount(run.tokens_used, locale) },
+    { locale }
+  );
   if (!run.budget_tokens || run.budget_tokens <= 0) {
     return { tokensLabel, hasCap: false, percent: null, tone: "neutral" };
   }

@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useRef } from "react";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -10,14 +12,14 @@ import { useOsShell } from "./use-os-shell";
 
 export type OpenTargetFn = (target: OpenTarget, failureMessage?: string) => void;
 
-const DEFAULT_FAILURE = "Couldn't open this item. Try again.";
-
 /**
  * Binds `openTarget` to the shell: the live command partition, the menubar
  * destination, and one held open that runs once its desktop is live. A newer
  * open replaces a held one.
  */
 export function useOpenTarget(): OpenTargetFn {
+  const locale = useLocale();
+
   const { coordinator } = useOsShell();
   const { dataScope, desktopWorkspaceId } = useActiveWorkspace();
   const commandPartition = useDesktop(state =>
@@ -41,7 +43,10 @@ export function useOpenTarget(): OpenTargetFn {
     );
   }, [commandPartition, coordinator, desktopWorkspaceId]);
 
-  return (target, failureMessage = DEFAULT_FAILURE) => {
+  return (
+    target,
+    failureMessage = m.shell_commands_couldnt_open_this_item_try_again({}, { locale })
+  ) => {
     pendingRef.current = null;
     void openTarget(target, {
       coordinator,

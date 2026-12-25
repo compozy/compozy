@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -25,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -33,12 +35,22 @@ const moveTestID = "mv_00000000000000000000000001"
 
 type moveTestWorktrees struct {
 	estimateErr error
+	historyErr  error
 	rebundle    func(worktree.MoveCapture, []string) (worktree.MoveCapture, error)
 	MoveWorktrees
 	capture func(context.Context, worktree.CaptureOptions) (worktree.MoveCapture, error)
 }
 
-func (w moveTestWorktrees) EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error) {
+func (w moveTestWorktrees) CheckMoveHistory(context.Context, worktree.Worktree, []string) error {
+	return w.historyErr
+}
+
+func (w moveTestWorktrees) EstimateMove(
+	context.Context,
+	worktree.Worktree,
+	int64,
+	[]string,
+) (worktree.MoveEstimate, error) {
 	return worktree.MoveEstimate{Branch: "topic"}, w.estimateErr
 }
 func (w moveTestWorktrees) MoveOrigin(context.Context, string) (string, error) {
@@ -126,19 +138,19 @@ func newMoveTestSource(t *testing.T, options ...Option) (*harness, *Session, *Mo
 
 func completedMoveSource(t *testing.T, service *MoveService, phase string) store.SessionMove {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		row, err := service.Journal(t.Context(), moveTestID)
-		if err == nil && row.Phase == phase && row.RuntimeResume != "pending" {
-			return row
-		}
-		if time.Now().After(deadline) {
-			// Name the settled journal state, so a failed run shows why the move stopped.
-			t.Fatalf("move journal did not settle in %s: phase=%q pending=%q resume=%q code=%q message=%q err=%v",
-				phase, row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage, err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	// The freeze task can persist an abort before it resumes the provider.
+	// Wait for the owner to finish instead of polling the intermediate state.
+	budget := service.options.WriterStopTimeout + testutil.Scaled(t, defaultLifecycleTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
+	defer cancel()
+	requireMoveOK(t, service.manager.WaitForPromptDrains(ctx))
+	row, err := service.Journal(t.Context(), moveTestID)
+	requireMoveOK(t, err)
+	if row.Phase != phase || row.RuntimeResume == store.MovePending {
+		t.Fatalf("expected settled move in %s: phase=%q pending=%q resume=%q code=%q message=%q",
+			phase, row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage)
 	}
+	return row
 }
 
 func TestSessionMoveSource(t *testing.T) {
@@ -212,11 +224,7 @@ func TestSessionMoveSource(t *testing.T) {
 				t.Fatal("admission fingerprint is empty")
 			}
 			requireMoveContains(t, row.AdmittedJSON, "dev server")
-			select {
-			case <-captured:
-			case <-time.After(5 * time.Second):
-				t.Fatal("provider did not stop and capture did not start")
-			}
+			testutil.Receive(t, "provider stops and capture starts", 5*time.Second, captured)
 			completedMoveSource(t, service, store.MoveExporting)
 			requireMoveEqual(t, []string{"fence", "compare", "provider", "writer", "capture"}, calls)
 			replay, err := service.Admit(t.Context(), input)
@@ -227,6 +235,56 @@ func TestSessionMoveSource(t *testing.T) {
 			requireMoveError(t, err, ErrMoveConflict)
 		},
 	)
+
+	t.Run("Should abort before capture if a child terminal leaves another process running", func(t *testing.T) {
+		t.Parallel()
+		_, _, service, input := newMoveTestSource(t)
+		terminal := MoveWriter{Kind: "terminal", ID: "term-1", OwnerSessionID: "child", PID: 17}
+		input.Admission.ConfirmedWriters = []MoveWriter{terminal}
+		var stopped atomic.Bool
+		service.env.ListWriters = func(context.Context, *Info) ([]MoveWriter, error) {
+			if stopped.Load() {
+				return []MoveWriter{{Kind: "process", ID: "19", OwnerSessionID: "child", PID: 19}}, nil
+			}
+			return []MoveWriter{terminal}, nil
+		}
+		service.env.StopWriter = func(_ context.Context, _ *Info, writer MoveWriter) error {
+			if writer != terminal || stopped.Swap(true) {
+				return errors.New("unexpected writer stop")
+			}
+			return nil
+		}
+		_, err := service.Admit(t.Context(), input)
+		requireMoveOK(t, err)
+		row := completedMoveSource(t, service, store.MoveAborted)
+		requireMoveEqual(t, moveWritersChangedCode, row.ErrorCode)
+		requireMoveEqual(t, "resumed", row.RuntimeResume)
+	})
+
+	t.Run("Should name the time limit when the copy uses all of it", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		var elapsed atomic.Int64
+		_, _, service, input := newMoveTestSource(
+			t,
+			WithNow(func() time.Time { return start.Add(time.Duration(elapsed.Load())) }),
+		)
+		service.worktrees = moveTestWorktrees{
+			capture: func(context.Context, worktree.CaptureOptions) (worktree.MoveCapture, error) {
+				elapsed.Store(int64(service.options.PhaseTimeout))
+				return worktree.MoveCapture{}, &worktree.ErrMoveGitTimeout{
+					Command: "bundle",
+					Cause:   context.DeadlineExceeded,
+				}
+			},
+		}
+		_, err := service.Admit(t.Context(), input)
+		requireMoveOK(t, err)
+		row := completedMoveSource(t, service, store.MoveAborted)
+		requireMoveEqual(t, "move_timeout", row.ErrorCode)
+		requireMoveContains(t, row.ErrorMessage, "session.move.phase_timeout")
+		requireMoveContains(t, row.ErrorMessage, "git bundle")
+	})
 
 	t.Run("Should record stopped writers and resume after an oversized bundle", func(t *testing.T) {
 		t.Parallel()
@@ -284,6 +342,9 @@ func TestSessionMoveSource(t *testing.T) {
 		requireMoveEqual(t, "move_writer_stop_failed", row.ErrorCode)
 		requireMoveEqual(t, "resumed", row.RuntimeResume)
 		requireMoveContains(t, row.ErrorMessage, "dev server")
+		snapshot, _, err := decodeMoveSource(&row)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, true, snapshot.AbortSettled)
 		requireMoveEqual(t, int64(2), stopCalls.Load())
 		select {
 		case budget := <-observed:
@@ -342,6 +403,19 @@ func TestSessionMoveConversation(t *testing.T) {
 			})
 			requireMoveOK(t, err)
 			collectEvents(t, sent.Events)
+			output := strings.TrimSpace(strings.Repeat("long tool output ", 200))
+			for _, event := range []acp.AgentEvent{
+				{Type: acp.EventTypeUserMessage, Text: "Run the tool"},
+				{Type: acp.EventTypeToolCall, ToolCallID: "call", Title: "Bash"},
+				{
+					Type: acp.EventTypeToolResult, ToolCallID: "call",
+					Raw: []byte(`{"status":"completed","rawOutput":"` + output + `"}`),
+				},
+				{Type: acp.EventTypeDone},
+			} {
+				event.TurnID, event.Timestamp = "turn-tool", time.Now().UTC()
+				requireMoveOK(t, h.manager.recordEvent(ctx, source, event))
+			}
 			var derived DeriveResult
 			if kind == store.LineageKindContinue {
 				derived, err = h.manager.ContinueSession(ctx, h.continueOpts(source, "derive-before-moving"))
@@ -384,9 +458,13 @@ func TestSessionMoveConversation(t *testing.T) {
 			}
 			requireMoveEqual(
 				t,
-				[]string{"Start the migration", "Now run the tests", "Read the notes", "Child work before moving"},
+				[]string{
+					"Start the migration", "Now run the tests", "Read the notes", "Run the tool",
+					"Child work before moving",
+				},
 				messages,
 			)
+			requireMoveContains(t, string(data), output)
 		})
 	}
 	// Invariant: a re-move exports attachments installed under an arrived predecessor's local ID.
@@ -532,6 +610,38 @@ func TestSessionMoveConversation(t *testing.T) {
 		page, _, err := h.manager.InheritedTranscript(t.Context(), source.Info(), transcript.PageQuery{Limit: 1})
 		requireMoveOK(t, err)
 		requireMoveEqual(t, "old", page.Entries[0].Message.ID)
+	})
+
+	t.Run("Should read an image of the copied conversation", func(t *testing.T) {
+		t.Parallel()
+		h, source, _ := newMoveGateFixture(t, store.MoveRoleTarget, store.MoveActive, false)
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte("screenshot-bytes")))
+		read := func() (transcript.ToolImage, bool) {
+			t.Helper()
+			image, found, err := h.manager.TranscriptToolImage(t.Context(), source.ID, "call", digest)
+			requireMoveOK(t, err)
+			return image, found
+		}
+		if _, found := read(); found {
+			t.Fatal("found an image before the session had a copied conversation")
+		}
+		path := store.SessionMetaFile(source.SessionDir())
+		meta, err := store.ReadSessionMeta(path)
+		requireMoveOK(t, err)
+		meta.Lineage = store.NormalizeSessionLineage(meta.ID, meta.Lineage)
+		meta.Lineage.Kind = store.LineageKindMove
+		requireMoveOK(t, store.WriteSessionMeta(path, &meta))
+		entry := moveTestText("old", "assistant", "Look")
+		entry.Message.Parts = append(entry.Message.Parts, transcript.UIMessagePart{
+			Type: "tool-Read", ToolCallID: "call",
+			Output: []byte(`{"raw":{"data":"c2NyZWVuc2hvdC1ieXRlcw==","mimeType":"image/avif"}}`),
+		})
+		data, err := json.Marshal(movedTranscript{Items: []transcript.Entry{entry}, Generation: 1})
+		requireMoveOK(t, err)
+		requireMoveOK(t, os.WriteFile(filepath.Join(source.SessionDir(), movedTranscriptFile), data, 0o600))
+		if image, found := read(); !found || string(image.Data) != "screenshot-bytes" {
+			t.Fatalf("copied image = %+v, %t", image, found)
+		}
 	})
 }
 
@@ -886,6 +996,118 @@ func TestSessionMoveKeyRetirement(t *testing.T) {
 
 func TestSessionMoveSharedWorktree(t *testing.T) {
 	t.Parallel()
+	t.Run("Should admit child input during a preview and retry an undecided move", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, _ := newMoveTestSource(t)
+		ctx := t.Context()
+		child := registerMoveChild(t, h, service, source.ID, store.LineageKindSpawn, SessionTypeSpawned, StateStopped)
+		service.env.HasActiveGoal = func(context.Context, *Info) (bool, error) {
+			_, release, err := h.manager.guardMove(ctx, child, moveQueuedTurn)
+			if err != nil {
+				return false, err
+			}
+			release()
+			return false, nil
+		}
+		_, err := service.Inspect(ctx, source.ID, "")
+		requireMoveOK(t, err)
+
+		_, unlock, err := h.manager.lockMoveAdmission(ctx, source.ID, true)
+		requireMoveOK(t, err)
+		_, release, err := h.manager.guardMove(ctx, child, moveQueuedTurn)
+		unlock()
+		if err == nil {
+			release()
+			t.Fatal("child input overlapped exclusive source admission")
+		}
+		requireMoveError(t, err, ErrPromptInProgress)
+		_, release, err = h.manager.guardMove(ctx, child, moveQueuedTurn)
+		requireMoveOK(t, err)
+		release()
+	})
+	t.Run("Should serialize child writes with freeze and release the child after abort", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, input := newMoveTestSource(t)
+		ctx := t.Context()
+		// Prompt reads persisted metadata before move admission. Exercise a real
+		// stopped child, including its metadata and the hierarchy catalog entry.
+		spawned, err := h.manager.Spawn(ctx, &SpawnOpts{
+			AgentName: "coder", ParentSessionID: source.ID, TTL: time.Minute, NotifyCreatorSet: true,
+		})
+		requireMoveOK(t, err)
+		child := spawned.ID
+		requireMoveOK(t, h.manager.Stop(ctx, child))
+		_, release, err := h.manager.GuardSessionMoveWrite(ctx, child)
+		requireMoveOK(t, err)
+		_, unlock, err := h.manager.lockMoveAdmission(ctx, source.ID, true)
+		release()
+		if err == nil {
+			unlock()
+			t.Fatal("source could freeze during an admitted child write")
+		}
+		requireMoveError(t, err, ErrPromptInProgress)
+
+		service.worktrees = moveTestWorktrees{capture: fixtureMoveCapture}
+		_, err = service.Admit(ctx, input)
+		requireMoveOK(t, err)
+		completedMoveSource(t, service, store.MoveExporting)
+		_, err = h.manager.Resume(ctx, child)
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+		_, err = h.manager.Prompt(ctx, child, "resume work")
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+		_, release, err = h.manager.GuardSessionMoveWriter(ctx, child)
+		if err == nil {
+			release()
+			t.Fatal("child could launch a writer during export")
+		}
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+
+		_, err = service.Decide(ctx, input.MoveID, MoveDecisionInput{Decision: moveDecisionAbort})
+		requireMoveOK(t, err)
+		_, release, err = h.manager.GuardSessionMoveWrite(ctx, child)
+		requireMoveOK(t, err)
+		release()
+	})
+	t.Run("Should allow a stopped spawned child but still detect unrelated worktree users", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, _ := newMoveTestSource(t)
+		db := service.journal.(*globaldb.GlobalDB)
+		now := h.manager.now()
+		ctx := t.Context()
+		requireMoveOK(t, db.Worktrees.Insert(ctx, worktree.Worktree{
+			ID: "wt_family", WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID, Name: "Family",
+			Path: h.workspace, Branch: "topic", State: worktree.StateReady, Origin: worktree.OriginManual,
+			SetupState: worktree.SetupNone, CreatedAt: now, UpdatedAt: now,
+		}))
+		info, err := h.manager.Status(ctx, source.ID)
+		requireMoveOK(t, err)
+		info.WorktreeID = "wt_family"
+		child := store.SessionInfo{
+			ID:            "sess-2222222222222222",
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   h.workspaceID,
+			AgentName:     "coder",
+			Provider:      "claude",
+			WorktreeID:    info.WorktreeID,
+			SessionType:   string(SessionTypeSpawned),
+			State:         string(StateStopped),
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: source.ID,
+				RootSessionID:   source.ID,
+				SpawnDepth:      1,
+				Kind:            store.LineageKindSpawn,
+			},
+		}
+		requireMoveOK(t, db.RegisterSession(ctx, &child))
+		requireMoveOK(t, service.checkSourceEligibility(ctx, info))
+		keep, err := db.HasOtherMoveCheckoutBinding(ctx, h.workspaceID, info.WorktreeID, source.ID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, true, keep)
+		child.ID, child.SessionType, child.Lineage = "sess-3333333333333333", string(SessionTypeUser), nil
+		requireMoveOK(t, db.RegisterSession(ctx, &child))
+		requireMoveEqual(t, "move_worktree_shared", MoveErrorCode(service.checkSourceEligibility(ctx, info)))
+	})
 	t.Run("Should refuse a managed checkout bound to another session", func(t *testing.T) {
 		t.Parallel()
 		h, source, service, _ := newMoveTestSource(t)
@@ -1038,6 +1260,7 @@ func TestSessionMoveSourceRefusals(t *testing.T) {
 		err        error
 	}{
 		{"Should refuse a detached head", "move_detached_head", worktree.ErrMoveDetachedHead},
+		{"Should refuse an open merge", "move_operation_in_progress", worktree.ErrMoveOperationInProgress},
 		{"Should refuse unpushed LFS content", "move_lfs_unpushed", worktree.ErrMoveLFSUnpushed},
 		{"Should refuse dirty nested repositories", "move_nested_repo_dirty", &worktree.ErrMoveNestedRepoDirty{Path: "nested"}},
 		{"Should refuse an oversized estimate", "move_bundle_too_large", &worktree.ErrMoveBundleTooLarge{Size: 201 << 20, Limit: 200 << 20, Estimated: true}},
@@ -1086,18 +1309,20 @@ func registerMoveChild(
 	lineageKind store.LineageKind,
 	kind Type,
 	state State,
-) {
+) string {
 	t.Helper()
+	const childID = "sess-2222222222222222"
 	db := s.journal.(*globaldb.GlobalDB)
 	lineage := &store.SessionLineage{ParentSessionID: parent, RootSessionID: parent, SpawnDepth: 1, Kind: lineageKind}
 	if lineageKind == store.LineageKindSide {
 		lineage.OriginAgentName = "coder"
 	}
 	requireMoveOK(t, db.RegisterSession(t.Context(), &store.SessionInfo{
-		ID: "sess-2222222222222222", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+		ID: childID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
 		AgentName: "coder", Provider: "claude", SessionType: string(kind), Lineage: lineage,
 		State: string(state), RuntimeStatus: store.SessionRuntimeUnbound,
 	}))
+	return childID
 }
 
 func assertMoveRefusal(

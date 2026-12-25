@@ -1,6 +1,8 @@
 // Same-turn work projection. Mixed activity retains chronological order in one
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
+import { type Locale } from "@compozy/i18n";
+import { toolIdentity } from "@/systems/session/lib/tool-identity";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
 import {
@@ -9,7 +11,7 @@ import {
   reasoningRowFromCluster,
 } from "./session-timeline.logic";
 import { workGroupId } from "./session-timeline-group-identity";
-import { summarizeToolGroup } from "./session-timeline-summary";
+import { isInternalRead, summarizeToolGroup } from "./session-timeline-summary";
 import type {
   DeriveSessionRowsOptions,
   SessionLiveToolRow,
@@ -18,6 +20,25 @@ import type {
   SessionWorkRow,
   SessionWorkEntry,
 } from "./session-timeline.logic";
+
+// Completing the second call replaces two lines with one summary. While the
+// turn is still open, keep the live line's space so the entire pinned history
+// doesn't bounce by a line and a gap on every subsequent start and finish.
+// Only the newest segment can grow this way. Mixed work has its own busy label.
+export function betweenGroupedCalls(rows: readonly SessionRow[]): boolean {
+  const marker = rows.at(-1);
+  const group = rows.at(-2);
+  return (
+    marker?.kind === "working" &&
+    group?.kind === "work" &&
+    group.turnId === marker.turnId &&
+    group.active &&
+    group.summary !== null &&
+    group.summary.parts.length > 0 &&
+    !group.entries.some(entry => entry.kind === "reasoning") &&
+    rows.at(-3)?.kind !== "live-tool"
+  );
+}
 
 /** A narrative segment retains its identity while its calls settle. */
 export function liveToolRowId(turnId: string | undefined, anchorToolCallId: string): string {
@@ -31,7 +52,7 @@ function splitAroundLiveRow(entries: SessionWorkEntry[]) {
   const after: SessionWorkEntry[] = [];
   for (const entry of entries) {
     if (entry.kind === "reasoning") return null;
-    if (entry.kind === "tool" && entry.status === "running") {
+    if (entry.kind === "tool" && entry.status === "running" && !isInternalRead(entry)) {
       // A receipt between parallel calls needs the ordered work disclosure.
       if (after.length) return null;
       running.push(entry);
@@ -49,7 +70,8 @@ export function workRowsFromCluster(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
   atActiveTail: boolean,
-  usedGroupIds: Set<string>
+  usedGroupIds: Set<string>,
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   // A supervised terminal splits the display, but the surrounding calls still
@@ -80,34 +102,17 @@ export function workRowsFromCluster(
       }
       if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
     } else if (split) {
-      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live));
+      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live, locale));
       if (split.running.length) rows.push(liveToolRow(tools[0]!, split.running, options));
       if (split.after.length)
-        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live));
+        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live, locale));
     } else {
       const groupId = workGroupId(segment, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
-      const running = tools.filter(tool => tool.status === "running").length;
-      const stopped = tools.filter(tool => tool.status === "interrupted").length;
-      const thinking = reasoning.some(part => isStreamingState(part.state));
-      const label = [
-        `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
-        ...(reasoning.length
-          ? [`${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`]
-          : []),
-        ...(running ? [`${running} running`] : []),
-        ...(thinking ? ["thinking"] : []),
-        ...(stopped ? [`${stopped} stopped`] : []),
-      ].join(" · ");
       rows.push(
         settledWorkRow(
           segment,
-          {
-            label,
-            parts: [],
-            entryCount: tools.length,
-            failedCount: tools.filter(tool => tool.isError).length,
-          },
+          summarizeToolGroup(tools, locale, reasoning),
           groupId,
           options,
           live
@@ -117,7 +122,7 @@ export function workRowsFromCluster(
     segment = [];
   };
   for (const entry of entries) {
-    if (entry.kind === "tool" && isDeliberateTerminalTool(entry.toolName)) {
+    if (entry.kind === "tool" && isDeliberateTerminalTool(toolIdentity(entry))) {
       flush();
       const groupId = workGroupId([entry], { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
@@ -152,7 +157,8 @@ function settledWorkRows(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
   usedGroupIds: Set<string>,
-  active: boolean
+  active: boolean,
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   let chunk: SessionWorkEntry[] = [];
@@ -166,7 +172,7 @@ function settledWorkRows(
     } else {
       const groupId = workGroupId(tools, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
-      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools), groupId, options, active));
+      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools, locale), groupId, options, active));
     }
     chunk = [];
   };

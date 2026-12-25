@@ -1,3 +1,10 @@
 package core
 
-const unknownValue = "unknown"
+const (
+	unknownValue             = "unknown"
+	trueValue                = "true"
+	cacheControlHeader       = "Cache-Control"
+	cacheControlNoStore      = "no-store"
+	contentTypeOptionsHeader = "X-Content-Type-Options"
+	contentTypeNoSniff       = "nosniff"
+)

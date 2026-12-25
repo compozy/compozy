@@ -15,6 +15,25 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeSessions, true
 	}
 	switch toolID {
+	case toolspkg.ToolIDBrowserStatus,
+		toolspkg.ToolIDBrowserList,
+		toolspkg.ToolIDBrowserGet,
+		toolspkg.ToolIDBrowserSnapshot,
+		toolspkg.ToolIDBrowserWait,
+		toolspkg.ToolIDBrowserLogs,
+		toolspkg.ToolIDBrowserJournal,
+		toolspkg.ToolIDBrowserProfiles:
+		return remoteproto.ScopeBrowserR, true
+	case toolspkg.ToolIDBrowserOpen,
+		toolspkg.ToolIDBrowserClose,
+		toolspkg.ToolIDBrowserReopen,
+		toolspkg.ToolIDBrowserNavigate,
+		toolspkg.ToolIDBrowserControl,
+		toolspkg.ToolIDBrowserSaveScreenshot,
+		toolspkg.ToolIDBrowserAct,
+		toolspkg.ToolIDBrowserEvaluate,
+		toolspkg.ToolIDBrowserRequestLogin:
+		return remoteproto.ScopeBrowserW, true
 	case toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalRead,
 		toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose,
 		toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalList:
@@ -24,7 +43,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		toolspkg.ToolIDWorktreeInspect,
 		toolspkg.ToolIDLoopDiff:
 		return remoteproto.ScopeFilesR, true
-	case toolspkg.ToolIDWorktreeCreate, toolspkg.ToolIDWorktreeRemove:
+	case toolspkg.ToolIDWorktreeCreate, toolspkg.ToolIDWorktreeRemove, toolspkg.ToolIDSessionCheckpointsRecover:
 		return remoteproto.ScopeFilesW, true
 	case toolspkg.ToolIDToolList, toolspkg.ToolIDToolSearch, toolspkg.ToolIDToolInfo,
 		toolspkg.ToolIDSkillList, toolspkg.ToolIDSkillSearch, toolspkg.ToolIDSkillView,
@@ -38,6 +57,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		toolspkg.ToolIDHooksEnable, toolspkg.ToolIDHooksDisable,
 		toolspkg.ToolIDProviderModelsCurate, toolspkg.ToolIDProviderModelsRefresh,
 		toolspkg.ToolIDProviderUsageList, toolspkg.ToolIDProviderUsageRefresh,
+		toolspkg.ToolIDProviderAdapterStatus, toolspkg.ToolIDProviderAdapterManage,
 		toolspkg.ToolIDExtensionsList, toolspkg.ToolIDExtensionsInfo, toolspkg.ToolIDExtensionsInventory,
 		toolspkg.ToolIDExtensionsInstall, toolspkg.ToolIDExtensionsUpdate, toolspkg.ToolIDExtensionsRemove,
 		toolspkg.ToolIDExtensionsEnable, toolspkg.ToolIDExtensionsDisable, toolspkg.ToolIDExtensionsInit,
@@ -59,17 +79,24 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 	case toolspkg.ToolIDSessionList, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionPrompt,
 		toolspkg.ToolIDSessionArchive, toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionCleanup,
 		toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater, toolspkg.ToolIDSessionMarkSeen,
+		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin,
 		toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionLink, toolspkg.ToolIDSessionUnlink,
 		toolspkg.ToolIDSessionReparent, toolspkg.ToolIDSessionMove, toolspkg.ToolIDSessionMoveToProfile,
+		toolspkg.ToolIDSessionLabelCatalog,
+		toolspkg.ToolIDSessionLabelManage,
+		toolspkg.ToolIDSessionLabelsGet,
+		toolspkg.ToolIDSessionLabelsUpdate,
 		toolspkg.ToolIDSessionReorder, toolspkg.ToolIDSessionFolderList, toolspkg.ToolIDSessionFolderCreate,
 		toolspkg.ToolIDSessionFolderRename, toolspkg.ToolIDSessionFolderDelete, toolspkg.ToolIDSessionFolderReorder,
 		toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionHistory, toolspkg.ToolIDSessionEvents,
 		toolspkg.ToolIDSessionComputerMoveStatus, toolspkg.ToolIDSessionComputerMoveReleaseCheckout,
 		toolspkg.ToolIDSessionPanelList, toolspkg.ToolIDSessionPanelRead,
-		toolspkg.ToolIDSessionDescribe, toolspkg.ToolIDSessionSearch, toolspkg.ToolIDSessionOutline,
+		toolspkg.ToolIDSessionDescribe, toolspkg.ToolIDSessionSearch, toolspkg.ToolIDSessionSearchAll,
+		toolspkg.ToolIDSessionOutline, toolspkg.ToolIDSessionTrace,
 		toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionCompact,
 		toolspkg.ToolIDSessionPromptCancel, toolspkg.ToolIDSessionPendingInteractions,
 		toolspkg.ToolIDSessionInputsList, toolspkg.ToolIDSessionInputsClear, toolspkg.ToolIDSessionInputReplace,
+		toolspkg.ToolIDSessionCheckpoints, toolspkg.ToolIDSessionRewindPreview,
 		toolspkg.ToolIDSessionInputCancel, toolspkg.ToolIDSessionInputPromote, toolspkg.ToolIDSessionRewind,
 		toolspkg.ToolIDSessionProcessesList, toolspkg.ToolIDSessionProcessesTerminate, toolspkg.ToolIDSessionHealth,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,

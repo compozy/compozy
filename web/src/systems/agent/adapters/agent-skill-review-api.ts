@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -6,6 +8,7 @@ import {
   defaultApiErrorMessage,
   requireResponseData,
 } from "@/lib/api-client";
+import { errorText } from "@/lib/daemon-error-message";
 
 import type { AgentSkillReviewPayload } from "../types";
 
@@ -15,13 +18,16 @@ export class AgentSkillReviewApiError extends Error {
   readonly code: string;
   /** Why a revert was refused (`superseded`, `changed_on_disk`, ...); empty for other refusals. */
   readonly reason: string;
+  /** The daemon's own text, which names the operation of an install conflict. */
+  readonly detail: string;
 
-  constructor(message: string, status: number, code = "", reason = "") {
+  constructor(message: string, status: number, code = "", reason = "", detail = message) {
     super(message);
     this.name = "AgentSkillReviewApiError";
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.detail = detail;
   }
 }
 
@@ -46,7 +52,8 @@ function failure(fallback: string, response: Response, error: unknown) {
     defaultApiErrorMessage(fallback, response, error),
     response.status,
     apiErrorCode(error) ?? "",
-    errorReason(error)
+    errorReason(error),
+    errorText(error, "error")
   );
 }
 
@@ -63,18 +70,32 @@ export async function fetchAgentSkillReview(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw failure("Failed to fetch the skill review", response, error);
+    throw failure(
+      m.agent_failed_to_fetch_the_skill_review({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch the skill review").review;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_the_skill_review({}, { locale: getLocale() })
+  ).review;
 }
 
 export type AgentSkillReviewDecision = "approve" | "reject" | "revert";
 
-const DECISION_FALLBACK: Record<AgentSkillReviewDecision, string> = {
-  approve: "Failed to approve",
-  reject: "Failed to reject",
-  revert: "Failed to revert",
-};
+const DECISION_FALLBACK = (locale: Locale): Record<AgentSkillReviewDecision, string> => ({
+  get approve() {
+    return m.agent_failed_to_approve({}, { locale });
+  },
+  get reject() {
+    return m.agent_failed_to_reject({}, { locale });
+  },
+  get revert() {
+    return m.agent_failed_to_revert({}, { locale });
+  },
+});
 
 /** Approves, rejects or reverts the exact contents the operator read, named by their digest. */
 export async function decideAgentSkillReview(
@@ -92,7 +113,7 @@ export async function decideAgentSkillReview(
       : decision === "revert"
         ? await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/revert", options)
         : await apiClientFor(ref.computerId).POST("/api/agent-skill-reviews/{id}/reject", options);
-  const fallback = DECISION_FALLBACK[decision];
+  const fallback = DECISION_FALLBACK(getLocale())[decision];
   if (apiRequestFailed(response, error)) throw failure(fallback, response, error);
   return requireResponseData(data, response, fallback).review;
 }
@@ -118,7 +139,7 @@ export function skillInstallConflictOp(error: unknown) {
   if (!(error instanceof AgentSkillReviewApiError) || error.code !== "skill_install_conflict") {
     return null;
   }
-  return /\(op ([^)\s]+)\)/.exec(error.message)?.[1] ?? "";
+  return /\(op ([^)\s]+)\)/.exec(error.detail)?.[1] ?? "";
 }
 
 /** The installed skill changed after an edit was proposed: Approve can never apply, Reject still can. */

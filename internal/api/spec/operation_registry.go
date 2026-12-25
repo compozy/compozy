@@ -1,6 +1,8 @@
 package spec
 
-var operationRegistry = buildOperationRegistry()
+import "sync"
+
+var operationRegistry = sync.OnceValue(buildOperationRegistry)
 
 func buildOperationRegistry() []OperationSpec {
 	groups := [][]OperationSpec{
@@ -18,6 +20,7 @@ func buildOperationRegistry() []OperationSpec {
 		remoteBrowserOperations(),
 		ingressOperations(),
 		migrationNoticeOperations(),
+		caseOperations(),
 		computerOperations(),
 		registryExtensionOperations(),
 		registryHookOperations(),
@@ -38,6 +41,7 @@ func buildOperationRegistry() []OperationSpec {
 		registryWorkspaceOperations(),
 		registryProjectFileOperations(),
 		registryProjectFileBytesOperations(),
+		registryFilePreviewOperations(),
 		registryProjectSearchOperations(),
 		registryProjectChangeOperations(),
 		registryWorktreeOperations(),

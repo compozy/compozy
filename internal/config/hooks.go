@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -437,13 +439,13 @@ func hookDeclarationResolver(decl hookspkg.HookDecl) (hookspkg.Executor, error) 
 }
 
 func cloneHookDecls(src []hookspkg.HookDecl) []hookspkg.HookDecl {
-	if len(src) == 0 {
+	if src == nil {
 		return nil
 	}
 
-	cloned := make([]hookspkg.HookDecl, 0, len(src))
-	for _, decl := range src {
-		cloned = append(cloned, cloneHookDecl(decl))
+	cloned := make([]hookspkg.HookDecl, len(src))
+	for i, decl := range src {
+		cloned[i] = cloneHookDecl(decl)
 	}
 
 	return cloned
@@ -452,10 +454,10 @@ func cloneHookDecls(src []hookspkg.HookDecl) []hookspkg.HookDecl {
 func cloneHookDecl(src hookspkg.HookDecl) hookspkg.HookDecl {
 	cloned := src
 	cloned.HookPlacement = src.ClonePlacement()
-	cloned.Args = cloneStrings(src.Args)
-	cloned.Env = mergeStringMaps(nil, src.Env)
-	cloned.SecretEnv = mergeStringMaps(nil, src.SecretEnv)
-	cloned.Metadata = mergeStringMaps(nil, src.Metadata)
+	cloned.Args = slices.Clone(src.Args)
+	cloned.Env = maps.Clone(src.Env)
+	cloned.SecretEnv = maps.Clone(src.SecretEnv)
+	cloned.Metadata = maps.Clone(src.Metadata)
 	cloned.Enabled = cloneBoolPtr(src.Enabled)
 	cloned.Matcher = cloneHookMatcher(src.Matcher)
 	return cloned

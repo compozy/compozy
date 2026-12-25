@@ -7,10 +7,11 @@ import (
 
 // sessionStartLifecycle owns all mutable state for sessions still starting.
 type sessionStartLifecycle struct {
-	mu      sync.Mutex
-	runs    map[string]*sessionStartRun
-	wg      sync.WaitGroup
-	closing bool
+	mu          sync.Mutex
+	runs        map[string]*sessionStartRun
+	stopWaiters map[*startStopWaiter]struct{}
+	wg          sync.WaitGroup
+	closing     bool
 }
 
 // sessionResumeLifecycle owns coalesced stopped-session resume runs.

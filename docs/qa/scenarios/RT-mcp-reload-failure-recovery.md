@@ -44,7 +44,29 @@ Steps:
    persisted user message and one provider delivery. Repeat step 7 with a runtime that was bound
    successfully and then idle-released, keeping the MCP catalog unchanged.
 
-Pass: steps 2, 4, 6, 7 and 8 as described. Failed binds leave the previous activation fingerprint
+9. Start a session with an agent that connects its tools during the first prompt, and one with the
+   `codex` provider behind a custom command. Repeat the projection fault of step 7 for both. Each
+   turn runs. The transcript shows one line in the language of the interface: "CompozyOS tools did
+   not load. The agent works without them until your next message." Check the Web app and the phone.
+   Clear the fault and send a message. The agent has the tools, and the history is complete.
+10. Delay the first projection for 25 seconds. Stop the proxy process after 5 seconds, and let the
+    agent start a second one. The second proxy gets the tools, and the daemon builds them only once.
+
+Pass: steps 2, 4, 6, 7, 8, 9 and 10 as described. Failed binds leave the previous activation fingerprint
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md
+
+## Claude hosted tools on Windows
+
+Start Claude with the default command. Repeat with Node and the installed `@agentclientprotocol/claude-agent-acp/dist/index.js` entry point.
+Verify that the local bridge binds before the first prompt. List and call a permitted hosted tool. Stop the session and check listener cleanup.
+Set `session_mcp_transport = "stdio"` explicitly. Verify that a failed bind prevents prompt delivery.
+
+## Worktree identity after a failed load
+
+Select the Open Design profile. Create a session in a managed worktree with the ACP fixture.
+Write different HTML to `docs/design/example/index.html` in each checkout. Record both SHA-256 values.
+Release the idle runtime. Force the next native load to fail and let the session replay its history.
+Check the worktree ID at creation, native load and replay. Each launch must use the same worktree and a new nonce.
+Call `ext__open_design__lint_artifact` from the resumed session. Verify that the output contains only the worktree digest.

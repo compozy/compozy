@@ -1,0 +1,55 @@
+---
+title: "Primeiros passos"
+description: "Instale o CompozyOS, escolha entre o app desktop e a CLI, execute uma sessão completa e consulte o mesmo estado no navegador."
+---
+
+Comece pelo app desktop ou pelo comando `compozy`. Ambos usam o mesmo daemon e o mesmo estado persistente do runtime. Você pode alternar entre eles com uma única instalação.
+
+<OperatorNote>
+  Todas as etapas usam o mesmo daemon local e o mesmo histórico no SQLite. A sessão criada no Início
+  rápido é real. Você vai consultá-la na página sobre a interface web.
+</OperatorNote>
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/getting-started/installation"
+    label="Instalar"
+    title="Instale o CompozyOS"
+    description="Instale o app desktop para uma configuração interativa ou o comando compozy para gerenciar o runtime pelo terminal."
+    meta="Etapa 1"
+  />
+  <RouteRow
+    href="/docs/getting-started/desktop-app"
+    label="Desktop"
+    title="Comece pelo app desktop"
+    description="Conecte-se a um runtime existente ou inicie o runtime verificado que acompanha o app. Entre uma vez com Google ou GitHub. Conheça os procedimentos de atualização e recuperação."
+    meta="Interativo"
+  />
+  <RouteRow
+    href="/docs/getting-started/quick-start"
+    label="Executar"
+    title="Inicie o daemon, entre na conta e opere uma sessão"
+    description="Inicie o daemon, entre uma vez e crie uma sessão real. Conecte-se enquanto ela está ativa, consulte o histórico persistente e encerre a sessão ao terminar."
+    meta="Etapa 2"
+  />
+  <RouteRow
+    href="/docs/getting-started/first-agent"
+    label="Criar"
+    title="Seu primeiro agente personalizado"
+    description="Crie uma definição mínima em AGENT.md e salve-a no caminho correto do runtime. Confirme que o CompozyOS encontra a definição no workspace atual."
+    meta="Etapa 3"
+  />
+  <RouteRow
+    href="/docs/getting-started/web-ui"
+    label="Observar"
+    title="Acesse o mesmo runtime pelo navegador"
+    description="Abra a interface web e consulte a sessão que já criou. Compare a visualização do navegador com o estado do daemon que você viu na CLI."
+    meta="Etapa 4"
+  />
+</RouteList>
+
+## Próximos passos
+
+Depois de iniciar o daemon e criar uma sessão, consulte o restante da documentação por conceito do runtime. [Sessões](/docs/sessions) explica a unidade de trabalho persistente que você criou. [Agentes](/docs/agents) descreve como o sistema resolve definições e supervisiona providers. [Configuração](/docs/configuration) indica que arquivo ou variável de ambiente alterar para ajustar o comportamento observado.

@@ -200,6 +200,10 @@ func allowedProviderModelResidue(
 		rel == "packages/site/content/docs/configuration/config-toml.mdx" {
 		return strings.Contains(line, "flat keys") || strings.Contains(line, "are no longer")
 	}
+	if rel == "packages/site/content/docs-pt-BR/agents/providers.mdx" ||
+		rel == "packages/site/content/docs-pt-BR/configuration/config-toml.mdx" {
+		return strings.Contains(line, "deixou de aceitar")
+	}
 	if field != "supported_models" {
 		return false
 	}

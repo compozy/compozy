@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { toneText } from "../../lib/tone";
@@ -23,11 +25,13 @@ export interface LiveBadgeProps extends Omit<React.ComponentProps<"span">, "chil
  */
 function LiveBadge({
   tone = "success",
-  label = "Live",
+  label: providedLabel,
   pulse = true,
   className,
   ...props
 }: LiveBadgeProps) {
+  const locale = useLocale();
+  const label = providedLabel === undefined ? m.ui_controls_live({}, { locale }) : providedLabel;
   return (
     <span
       aria-live="polite"

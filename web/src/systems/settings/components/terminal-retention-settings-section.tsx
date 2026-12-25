@@ -1,24 +1,36 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Input } from "@compozy/ui";
 
 import { SettingRow } from "./setting-row";
 import { SettingsByteField } from "./settings-byte-field";
 import { SettingsGroup } from "./settings-group";
 import type { TerminalSettingsSectionProps } from "./terminal-settings-section-types";
-import { validatePositiveDuration } from "../lib/terminal-settings-duration";
+import {
+  validateDurationOrZero,
+  validatePositiveDuration,
+} from "../lib/terminal-settings-duration";
 
 export function TerminalRetentionSettingsSection({
   draft,
+  resetRevision,
   patch,
   validationErrors,
   onValidationError,
 }: TerminalSettingsSectionProps) {
+  const locale = useLocale();
+  // An older daemon omits the key, so there is nothing to set. A cleared field is not absent.
+  const showAgentIdle =
+    draft.agent_idle_ttl !== undefined || Boolean(validationErrors.agent_idle_ttl);
+
   return (
-    <SettingsGroup title="Retention">
+    <SettingsGroup title={m.settings_forms_retention({}, { locale })}>
       <SettingRow
         control={
           <SettingsByteField
+            key={resetRevision}
             data-testid="settings-terminal-scrollback"
-            label="Scrollback kept per terminal"
+            label={m.settings_forms_scrollback_kept_per_terminal({}, { locale })}
             minBytes={1}
             onChange={value => {
               onValidationError?.("scrollback_bytes", null);
@@ -30,43 +42,64 @@ export function TerminalRetentionSettingsSection({
         }
         data-testid="settings-terminal-scrollback-row"
         error={validationErrors.scrollback_bytes}
-        label="Scrollback kept per terminal"
+        label={m.settings_forms_scrollback_kept_per_terminal({}, { locale })}
       />
       <SettingRow
         control={
           <Input
-            aria-label="Reclaim idle terminals after"
+            aria-label={m.settings_forms_reclaim_idle_terminals_after({}, { locale })}
             data-testid="settings-terminal-detached-ttl"
             onChange={event => {
               const value = event.target.value;
-              onValidationError?.("detached_ttl", validatePositiveDuration(value));
+              onValidationError?.("detached_ttl", validatePositiveDuration(value, locale));
               patch("detached_ttl", value);
             }}
-            placeholder="e.g. 24h"
+            placeholder={m.settings_forms_e_g_24h({}, { locale })}
             value={draft.detached_ttl ?? ""}
           />
         }
         data-testid="settings-terminal-detached-ttl-row"
         error={validationErrors.detached_ttl}
-        label="Reclaim idle terminals after"
+        label={m.settings_forms_reclaim_idle_terminals_after({}, { locale })}
       />
+      {showAgentIdle ? (
+        <SettingRow
+          control={
+            <Input
+              aria-label={m.settings_forms_close_idle_agent_terminals_after({}, { locale })}
+              data-testid="settings-terminal-agent-idle-ttl"
+              onChange={event => {
+                const value = event.target.value;
+                onValidationError?.("agent_idle_ttl", validateDurationOrZero(value, locale));
+                patch("agent_idle_ttl", value);
+              }}
+              placeholder={m.settings_forms_e_g_10m({}, { locale })}
+              value={draft.agent_idle_ttl ?? ""}
+            />
+          }
+          data-testid="settings-terminal-agent-idle-ttl-row"
+          description={m.settings_forms_close_idle_agent_terminals_never({}, { locale })}
+          error={validationErrors.agent_idle_ttl}
+          label={m.settings_forms_close_idle_agent_terminals_after({}, { locale })}
+        />
+      ) : null}
       <SettingRow
         control={
           <Input
-            aria-label="Keep exited terminals readable for"
+            aria-label={m.settings_forms_keep_exited_terminals_readable_for({}, { locale })}
             data-testid="settings-terminal-exit-retention"
             onChange={event => {
               const value = event.target.value;
-              onValidationError?.("exit_retention", validatePositiveDuration(value));
+              onValidationError?.("exit_retention", validatePositiveDuration(value, locale));
               patch("exit_retention", value);
             }}
-            placeholder="e.g. 15m"
+            placeholder={m.settings_forms_e_g_15m({}, { locale })}
             value={draft.exit_retention ?? ""}
           />
         }
         data-testid="settings-terminal-exit-retention-row"
         error={validationErrors.exit_retention}
-        label="Keep exited terminals readable for"
+        label={m.settings_forms_keep_exited_terminals_readable_for({}, { locale })}
       />
     </SettingsGroup>
   );

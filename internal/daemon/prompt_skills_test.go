@@ -439,7 +439,9 @@ func TestSkillsCatalogAugmenterFiltersBeforeCatalogSignature(t *testing.T) {
 			t.Fatalf("full catalog = %q, want native skill", full)
 		}
 		policy := ResolvedHarnessContext{Policy: ResolvedHarnessPolicy{
-			SkillInjectionFilter: func(_ context.Context, skill *skillspkg.Skill) bool { return skill.Meta.Name != "native" },
+			SkillInjectionFilter: func(context.Context) (func(*skillspkg.Skill) bool, func()) {
+				return func(skill *skillspkg.Skill) bool { return skill.Meta.Name != "native" }, func() {}
+			},
 		}}
 		filtered, err := augmenter.AugmentWithPolicy(t.Context(), sess, "second", &policy)
 		if err != nil {
@@ -511,7 +513,8 @@ func TestSessionCommandServiceProjectsAndRevalidatesExactSkillSources(t *testing
 		for _, descriptor := range catalog.Commands {
 			tokens = append(tokens, descriptor.CanonicalToken)
 		}
-		if got, want := strings.Join(tokens, ","), "/goal,/side,/worktree,/compact,/ops:review,/review"; got != want {
+		const want = "/btw,/goal,/side,/worktree,/compact,/ops:review,/review"
+		if got := strings.Join(tokens, ","); got != want {
 			t.Fatalf("Catalog() tokens = %q, want %q", got, want)
 		}
 		invocations, err := commandpkg.ParseSkillInvocations("Please /ops:review this", catalog)
@@ -1204,6 +1207,12 @@ func TestSessionCommandToolGrantPlan(t *testing.T) {
 		if err != nil || len(plan.Grants) != 1 || plan.Grants[0].Source != "skill:swarm/swarm" ||
 			plan.RestrictedCommand != "" {
 			t.Fatalf("operator grant plan = %+v, %v", plan, err)
+		}
+		// The agent takes the bare name after admission. The admitted skill keeps its grants.
+		info.AdvertisedCommands = []store.SessionAdvertisedCommand{{Name: "swarm", Description: "Agent swarm"}}
+		homonym, err := service.PlanPromptToolGrants(t.Context(), info, agent, invocations)
+		if err != nil || len(homonym.Grants) != 1 || homonym.Grants[0].Source != "skill:swarm/swarm" {
+			t.Fatalf("grant plan with an agent homonym = %+v, %v", homonym, err)
 		}
 		info.Type = session.SessionTypeSpawned
 		info.Lineage = &store.SessionLineage{

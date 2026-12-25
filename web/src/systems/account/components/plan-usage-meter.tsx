@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn, Pill, Progress, ProgressLabel, ProgressValue, StackedProgress } from "@compozy/ui";
@@ -16,7 +18,10 @@ export interface PlanUsageMeterProps {
    * - `>10` = continuous Progress bar
    */
   limit: number | null;
-  /** Plural noun for contextual readout, e.g. "remote computers" or "hosted routes". */
+  /**
+   * Plural noun for the readout, e.g. "remote computers" or "hosted routes". The full layout shows
+   * the label beside the number, so there only the accessible name carries the noun.
+   */
   unitLabel?: string;
   /** Copy when `limit === 0`, default "Part of Pro". */
   lockedLabel?: string;
@@ -46,35 +51,26 @@ export function PlanUsageMeter({
   used,
   limit,
   unitLabel,
-  lockedLabel = "Part of Pro",
-  unlimitedLabel = "Unlimited on Pro",
+  lockedLabel,
+  unlimitedLabel,
   needsProCount = 0,
   action,
   compact = false,
   className,
 }: PlanUsageMeterProps) {
+  const locale = useLocale();
   const unitSuffix = unitLabel ? ` ${unitLabel}` : "";
-  const ariaPrefix = typeof label === "string" ? label : "Plan usage";
+  const ariaPrefix = typeof label === "string" ? label : m.account_plan_usage({}, { locale });
 
   if (limit === 0) {
     return (
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center justify-between gap-2",
-          compact ? "text-meta" : "text-small-body",
-          className
-        )}
-        data-slot="plan-usage-meter"
-        data-state="locked"
-      >
-        {label ? <span className="font-medium text-fg">{label}</span> : null}
-        <div className="flex items-center gap-2">
-          <Pill size="xs" tone="brand">
-            {lockedLabel}
-          </Pill>
-          {action}
-        </div>
-      </div>
+      <LockedUsageMeter
+        action={action}
+        className={className}
+        compact={compact}
+        label={label}
+        lockedLabel={lockedLabel}
+      />
     );
   }
 
@@ -94,34 +90,30 @@ export function PlanUsageMeter({
 
   if (limit === null) {
     return (
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center justify-between gap-2",
-          compact ? "text-meta" : "text-small-body",
-          className
-        )}
-        data-slot="plan-usage-meter"
-        data-state="unlimited"
-      >
-        {label ? <span className="font-medium text-fg">{label}</span> : null}
-        <div className="flex items-center gap-2">
-          <span className="text-meta text-muted-foreground tabular-nums">
-            {used}
-            {unitSuffix}
-          </span>
-          <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-          <span className="text-meta text-subtle">{unlimitedLabel}</span>
-          {action}
-        </div>
-      </div>
+      <UnlimitedUsageMeter
+        action={action}
+        className={className}
+        compact={compact}
+        label={label}
+        unitSuffix={unitSuffix}
+        unlimitedLabel={unlimitedLabel}
+        used={used}
+      />
     );
   }
 
-  const readout = `${used} of ${limit}${unitSuffix}`;
+  const accessibleReadout = m.account_used_of_limit_unit_suffix(
+    { used, limit, unit_suffix: unitSuffix },
+    { locale }
+  );
+  const readout = compact
+    ? accessibleReadout
+    : m.account_used_of_limit_unit_suffix({ used, limit, unit_suffix: "" }, { locale });
 
   if (limit <= MAX_DISCRETE_SEGMENTS) {
     return (
       <DiscreteUsageMeter
+        accessibleReadout={accessibleReadout}
         action={action}
         ariaPrefix={ariaPrefix}
         className={className}
@@ -136,6 +128,7 @@ export function PlanUsageMeter({
 
   return (
     <ContinuousUsageMeter
+      accessibleReadout={accessibleReadout}
       action={action}
       ariaPrefix={ariaPrefix}
       className={className}
@@ -153,6 +146,83 @@ type UsageMeterViewProps = Pick<
   "action" | "className" | "compact" | "label" | "used"
 > & { ariaPrefix: string };
 
+/** `readout` is what the row shows; `accessibleReadout` also names the unit. */
+type UsageReadoutProps = { accessibleReadout: string; limit: number; readout: string };
+
+type CapStateProps = Pick<PlanUsageMeterProps, "action" | "className" | "compact" | "label">;
+
+function LockedUsageMeter({
+  action,
+  className,
+  compact,
+  label,
+  lockedLabel,
+}: CapStateProps & Pick<PlanUsageMeterProps, "lockedLabel">) {
+  const locale = useLocale();
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center justify-between gap-2",
+        compact ? "text-meta" : "text-small-body",
+        className
+      )}
+      data-slot="plan-usage-meter"
+      data-state="locked"
+    >
+      {label ? <span className="font-medium text-fg">{label}</span> : null}
+      <div className="flex items-center gap-2">
+        <Pill size="xs" tone="brand">
+          {lockedLabel ?? m.account_part_of_pro({}, { locale })}
+        </Pill>
+        {action}
+      </div>
+    </div>
+  );
+}
+
+function UnlimitedUsageMeter({
+  action,
+  className,
+  compact,
+  label,
+  unitSuffix,
+  unlimitedLabel,
+  used,
+}: CapStateProps &
+  Pick<PlanUsageMeterProps, "unlimitedLabel" | "used"> & {
+    unitSuffix: string;
+  }) {
+  const locale = useLocale();
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center justify-between gap-2",
+        compact ? "text-meta" : "text-small-body",
+        className
+      )}
+      data-slot="plan-usage-meter"
+      data-state="unlimited"
+    >
+      {label ? <span className="font-medium text-fg">{label}</span> : null}
+      <div className="flex items-center gap-2">
+        <span className="text-meta text-muted-foreground tabular-nums">
+          {used}
+          {unitSuffix ? (
+            <span className={compact ? undefined : "sr-only"}>{unitSuffix}</span>
+          ) : null}
+        </span>
+        <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
+        <span className="text-meta text-subtle">
+          {unlimitedLabel ?? m.account_unlimited_on_pro({}, { locale })}
+        </span>
+        {action}
+      </div>
+    </div>
+  );
+}
+
 function DowngradedUsageMeter({
   action,
   ariaPrefix,
@@ -162,8 +232,16 @@ function DowngradedUsageMeter({
   needsProCount,
   used,
 }: UsageMeterViewProps & { needsProCount: number }) {
+  const locale = useLocale();
+
   const total = used + needsProCount;
-  const summary = `${used} active · ${needsProCount} need Pro`;
+  const summary =
+    needsProCount === 1
+      ? m.account_needs_pro_single({ used }, { locale })
+      : m.account_used_active_needs_pro_count_need_pro(
+          { used, needs_pro_count: needsProCount },
+          { locale }
+        );
 
   if (compact) {
     return (
@@ -176,8 +254,8 @@ function DowngradedUsageMeter({
           ariaLabel={`${ariaPrefix}: ${summary}`}
           className="h-1 w-20 shrink-0"
           segments={[
-            { value: used, tone: "brand", label: "Active" },
-            { value: needsProCount, tone: "neutral", label: "Needs Pro" },
+            { value: used, tone: "brand", label: m.account_active({}, { locale }) },
+            { value: needsProCount, tone: "neutral", label: m.account_needs_pro({}, { locale }) },
           ]}
           total={total}
         />
@@ -204,8 +282,8 @@ function DowngradedUsageMeter({
         ariaLabel={`${ariaPrefix}: ${summary}`}
         className="h-1"
         segments={[
-          { value: used, tone: "brand", label: "Active" },
-          { value: needsProCount, tone: "neutral", label: "Needs Pro" },
+          { value: used, tone: "brand", label: m.account_active({}, { locale }) },
+          { value: needsProCount, tone: "neutral", label: m.account_needs_pro({}, { locale }) },
         ]}
         total={total}
       />
@@ -214,6 +292,7 @@ function DowngradedUsageMeter({
 }
 
 function ContinuousUsageMeter({
+  accessibleReadout,
   action,
   ariaPrefix,
   className,
@@ -222,7 +301,7 @@ function ContinuousUsageMeter({
   limit,
   readout,
   used,
-}: UsageMeterViewProps & { limit: number; readout: string }) {
+}: UsageMeterViewProps & UsageReadoutProps) {
   const state = used >= limit ? "at-limit" : "within-limit";
   const pct = Math.max(0, Math.min(100, Math.round((used / limit) * 100)));
 
@@ -234,7 +313,7 @@ function ContinuousUsageMeter({
         data-state={state}
       >
         <meter
-          aria-label={`${ariaPrefix}: ${readout}`}
+          aria-label={`${ariaPrefix}: ${accessibleReadout}`}
           className="sr-only"
           max={limit}
           min={0}
@@ -274,6 +353,7 @@ function ContinuousUsageMeter({
 }
 
 function DiscreteUsageMeter({
+  accessibleReadout,
   action,
   ariaPrefix,
   className,
@@ -282,10 +362,7 @@ function DiscreteUsageMeter({
   limit,
   readout,
   used,
-}: UsageMeterViewProps & {
-  limit: number;
-  readout: string;
-}) {
+}: UsageMeterViewProps & UsageReadoutProps) {
   const fillClass = used >= limit ? "bg-brand" : "bg-fg";
 
   if (compact) {
@@ -296,7 +373,7 @@ function DiscreteUsageMeter({
         data-state={used >= limit ? "at-limit" : "within-limit"}
       >
         <meter
-          aria-label={`${ariaPrefix}: ${readout}`}
+          aria-label={`${ariaPrefix}: ${accessibleReadout}`}
           className="sr-only"
           max={limit}
           min={0}
@@ -338,7 +415,7 @@ function DiscreteUsageMeter({
         </div>
       </div>
       <meter
-        aria-label={`${ariaPrefix}: ${readout}`}
+        aria-label={`${ariaPrefix}: ${accessibleReadout}`}
         className="sr-only"
         max={limit}
         min={0}

@@ -1,0 +1,49 @@
+---
+title: "compozy workspace"
+description: "Gerenciar workspaces registrados"
+---
+
+## compozy workspace
+
+Gerenciar workspaces registrados
+
+### Opções
+
+```
+  -h, --help   ajuda para workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                      | Descrição                                                         |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| [compozy workspace add](/docs/cli/workspace/add)             | Registrar um workspace                                            |
+| [compozy workspace archive](/docs/cli/workspace/archive)     | Arquivar um workspace sem remover seus dados                      |
+| [compozy workspace edit](/docs/cli/workspace/edit)           | Editar um workspace registrado                                    |
+| [compozy workspace folder](/docs/cli/workspace/folder)       | Agrupar workspaces em pastas na raiz                              |
+| [compozy workspace info](/docs/cli/workspace/info)           | Mostrar um workspace com detalhes efetivos                        |
+| [compozy workspace list](/docs/cli/workspace/list)           | Listar workspaces registrados                                     |
+| [compozy workspace move](/docs/cli/workspace/move)           | Mover um workspace para uma pasta da raiz ou de volta para a raiz |
+| [compozy workspace remove](/docs/cli/workspace/remove)       | Remover o registro do workspace e o histórico de sessões paradas  |
+| [compozy workspace reorder](/docs/cli/workspace/reorder)     | Fixar uma ordem manual dos workspaces em uma pasta ou na raiz     |
+| [compozy workspace unarchive](/docs/cli/workspace/unarchive) | Desarquivar um workspace sem remover seus dados                   |

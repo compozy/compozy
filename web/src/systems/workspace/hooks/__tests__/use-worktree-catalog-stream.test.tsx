@@ -123,7 +123,7 @@ describe("useWorktreeCatalogStream", () => {
       expect(queryClient.getQueryState(untouched)?.isInvalidated).toBe(false);
       if (reason === "error") expect(view.result.current).toBe("stale");
       invalidate.mockClear();
-      act(() => vi.advanceTimersByTime(WORKTREE_REREAD_MAX_WAIT_MS));
+      void act(() => vi.advanceTimersByTime(WORKTREE_REREAD_MAX_WAIT_MS));
       expect(invalidate).not.toHaveBeenCalled();
     } finally {
       view.unmount();
@@ -236,6 +236,94 @@ describe("useWorktreeCatalogStream", () => {
       queryClient.clear();
       vi.useRealTimers();
     }
+  });
+
+  // Invariant: a frame during a read does not abort that read. One more read then collects every
+  // frame that arrived. A list that needs more time than the pause between frames stays current.
+  describe("slow reads", () => {
+    const key = workspaceKeys.worktrees("ws_alpha");
+    interface SlowRead {
+      signal: AbortSignal;
+      resolve: (value: { generation: number }) => void;
+    }
+
+    async function openSlowList(
+      run: (list: {
+        reads: SlowRead[];
+        frame: () => Promise<void>;
+        answer: (read: number, generation: number) => Promise<void>;
+        data: () => unknown;
+      }) => Promise<void>
+    ) {
+      vi.useFakeTimers();
+      const { source, queryClient, view } = setup([{ id: "ws_alpha" }]);
+      const reads: SlowRead[] = [];
+      queryClient.setQueryData(key, { generation: 0 });
+      const unsubscribe = new QueryObserver(queryClient, {
+        queryKey: key,
+        staleTime: Infinity,
+        queryFn: ({ signal }) =>
+          new Promise<{ generation: number }>(resolve => {
+            reads.push({ signal, resolve });
+          }),
+      }).subscribe(() => {});
+      try {
+        await run({
+          reads,
+          frame: () =>
+            act(async () => {
+              source.emit("worktree_catalog_changed", {
+                kind: "updated",
+                workspace_id: "ws_alpha",
+                worktree_id: "wt_one",
+              });
+              await vi.advanceTimersByTimeAsync(WORKTREE_REREAD_COALESCE_MS);
+            }),
+          answer: (read, generation) =>
+            act(async () => {
+              reads[read]!.resolve({ generation });
+              await vi.advanceTimersByTimeAsync(0);
+            }),
+          data: () => queryClient.getQueryData(key),
+        });
+      } finally {
+        unsubscribe();
+        view.unmount();
+        queryClient.clear();
+        vi.useRealTimers();
+      }
+    }
+
+    it("Should complete a read during frames and collect them with one more read", () =>
+      openSlowList(async ({ reads, frame, answer, data }) => {
+        for (let count = 0; count < 5; count += 1) await frame();
+        expect(reads).toHaveLength(1);
+        expect(reads[0]!.signal.aborted).toBe(false);
+
+        await answer(0, 1);
+        expect(data()).toEqual({ generation: 1 });
+        expect(reads).toHaveLength(2);
+
+        // The second read can be older than a frame that arrives now.
+        await frame();
+        expect(reads).toHaveLength(2);
+        await answer(1, 2);
+        expect(reads).toHaveLength(3);
+        await answer(2, 3);
+        expect(data()).toEqual({ generation: 3 });
+        expect(reads).toHaveLength(3);
+      }));
+
+    it("Should start a read again when it does not end", () =>
+      openSlowList(async ({ reads, frame, answer, data }) => {
+        await frame();
+        await frame();
+        await act(async () => vi.advanceTimersByTimeAsync(30_000));
+        expect(reads).toHaveLength(2);
+        expect(reads[0]!.signal.aborted).toBe(true);
+        await answer(1, 2);
+        expect(data()).toEqual({ generation: 2 });
+      }));
   });
 
   it.each([useWorktrees, () => useWorktreeListings([{ id: "a" }])])(
@@ -412,7 +500,10 @@ describe("useWorktreeCatalogStream", () => {
     });
 
     await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceKeys.worktrees("ws_beta") })
+      expect(invalidate).toHaveBeenCalledWith(
+        { queryKey: workspaceKeys.worktrees("ws_beta") },
+        { cancelRefetch: false }
+      )
     );
     expect(
       queryClient.getQueryState(workspaceKeys.worktreeDetail("ws_beta", "wt_one"))?.isInvalidated
@@ -421,9 +512,10 @@ describe("useWorktreeCatalogStream", () => {
       queryClient.getQueryState(workspaceKeys.worktreeDetail("ws_alpha", "wt_other"))?.isInvalidated
     ).toBe(false);
     // The other workspace's cache is untouched.
-    expect(invalidate).not.toHaveBeenCalledWith({
-      queryKey: workspaceKeys.worktrees("ws_alpha"),
-    });
+    expect(invalidate).not.toHaveBeenCalledWith(
+      { queryKey: workspaceKeys.worktrees("ws_alpha") },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should retain the daemon failure reason after the accepted row rolls back", () => {
@@ -479,9 +571,15 @@ describe("useWorktreeCatalogStream", () => {
     act(() => source.emit("open"));
 
     await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceKeys.worktrees("ws_alpha") })
+      expect(invalidate).toHaveBeenCalledWith(
+        { queryKey: workspaceKeys.worktrees("ws_alpha") },
+        { cancelRefetch: false }
+      )
     );
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceKeys.worktrees("ws_beta") });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: workspaceKeys.worktrees("ws_beta") },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should promote the stream to live and back to stale within one generation", () => {

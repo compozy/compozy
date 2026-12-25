@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment } from "react";
 
 import { Kbd, KbdGroup, cn } from "@compozy/ui";
@@ -18,6 +20,7 @@ export function ShortcutBindingKeys({
   compact = false,
   className,
 }: ShortcutBindingKeysProps) {
+  const locale = useLocale();
   const primaryModifier = primaryShortcutModifier(
     typeof navigator === "undefined" ? "" : navigator.platform
   );
@@ -31,7 +34,7 @@ export function ShortcutBindingKeys({
       {overridden ? (
         // An override keeps the keys' own ink; one quiet dot marks it.
         <span
-          aria-label="Overridden shortcut"
+          aria-label={m.shell_overridden_shortcut({}, { locale })}
           className="size-1.5 shrink-0 rounded-full bg-fg-2"
           data-slot="shortcut-override-marker"
           role="img"

@@ -270,3 +270,20 @@ func TestNativeSessionAwareToolInfo(t *testing.T) {
 		t.Fatalf("session diagnostic = %#v, want available and callable", withSession)
 	}
 }
+func TestSessionLabelGrants(t *testing.T) {
+	t.Parallel()
+	t.Run("Should deny catalog and assignment tools when the source is disabled", func(t *testing.T) {
+		t.Parallel()
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Sessions: nativeTestSessionManager("ws-1"), Workspaces: nativeTestWorkspaceService(t),
+		}, toolsDisabledPolicyInputs())
+		scope := toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-1"}
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionLabelCatalog, toolspkg.ToolIDSessionLabelManage, toolspkg.ToolIDSessionLabelsGet, toolspkg.ToolIDSessionLabelsUpdate} {
+			view, err := registry.DiagnosticGet(t.Context(), scope, id)
+			if err != nil || view.Decision.Callable ||
+				!slices.Contains(view.Decision.ReasonCodes, toolspkg.ReasonSourceDisabled) {
+				t.Fatalf("%s decision %+v %v", id, view.Decision, err)
+			}
+		}
+	})
+}

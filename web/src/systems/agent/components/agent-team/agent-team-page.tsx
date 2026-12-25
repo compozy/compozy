@@ -1,5 +1,7 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** S2: the Agents window's body. A team to meet first, a catalog to search second. */
-import { Users2 } from "@compozy/ui/icons";
+import { Bot } from "@compozy/ui/icons";
 
 import { Button, Empty, type ListingViewMode } from "@compozy/ui";
 
@@ -34,6 +36,8 @@ export function AgentTeamPage({
   onCreate,
   onClearFilters,
 }: AgentTeamPageProps) {
+  const locale = useLocale();
+
   if (status === "loading") return <AgentFleetSkeleton view={view} />;
   if (status === "first-run-empty") {
     return (
@@ -49,12 +53,12 @@ export function AgentTeamPage({
               size="sm"
               type="button"
             >
-              New agent
+              {m.agent_new_agent({}, { locale })}
             </Button>
           }
-          description="An agent is an assistant with its own instructions and model. Create one to start working with it."
-          icon={Users2}
-          title="No agents yet"
+          description={m.agent_an_agent_is_an_assistant_with_its_own({}, { locale })}
+          icon={Bot}
+          title={m.agent_no_agents_yet({}, { locale })}
         />
       </div>
     );
@@ -74,12 +78,12 @@ export function AgentTeamPage({
               type="button"
               variant="ghost"
             >
-              Clear filters
+              {m.agent_clear_filters({}, { locale })}
             </Button>
           }
-          description="Try a different search or clear the active filters."
-          icon={Users2}
-          title="No agents match"
+          description={m.agent_try_a_different_search_or_clear_the_active({}, { locale })}
+          icon={Bot}
+          title={m.agent_no_agents_match({}, { locale })}
         />
       </div>
     );
@@ -91,7 +95,7 @@ export function AgentTeamPage({
       {alwaysOn.length > 0 ? (
         <AgentTeamSection
           actions={actions}
-          label="Always-on"
+          kind="always_on"
           members={alwaysOn}
           pageSize={ALWAYS_ON_PAGE}
           view={view}
@@ -102,7 +106,7 @@ export function AgentTeamPage({
       {onDemand.length > 0 ? (
         <AgentTeamSection
           actions={actions}
-          label="On-demand"
+          kind="on_demand"
           members={onDemand}
           pageSize={ON_DEMAND_PAGE}
           view={view}

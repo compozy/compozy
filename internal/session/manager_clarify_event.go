@@ -67,8 +67,9 @@ func (m *Manager) publishClarifyEvent(
 	if ctx == nil {
 		return nil, errors.New("session: clarification event context is required")
 	}
-	if event.Status == toolspkg.ClarifyStatusResolved {
-		event.ResolvedBy = resolvedByFromContext(ctx, pendingInteractionActorOperator)
+	if event.Status == toolspkg.ClarifyStatusResolved ||
+		(event.Status == toolspkg.ClarifyStatusCanceled && event.ResolvedBy != "") {
+		event.ResolvedBy = resolvedByFromContext(ctx, PendingInteractionActorOperator)
 	}
 	if err := event.Validate(); err != nil {
 		return nil, err
@@ -91,9 +92,19 @@ func (m *Manager) publishClarifyEvent(
 	if queued {
 		wake = func() { m.startNextQueuedInputPrompt(sessionID) }
 	}
+	if err := m.appendClarifyTranscriptEvent(ctx, event); err != nil {
+		return wake, m.handleClarifyTranscriptFailure(ctx, active, event, attentionCommitted, err)
+	}
+	return wake, nil
+}
+
+func (m *Manager) appendClarifyTranscriptEvent(
+	ctx context.Context, event toolspkg.ClarifyEvent,
+) error {
+	sessionID := strings.TrimSpace(event.Request.SessionID)
 	payload, err := json.Marshal(clarifyEventWirePayload(event))
 	if err != nil {
-		return wake, m.handleClarifyTranscriptFailure(ctx, active, event, attentionCommitted, err)
+		return fmt.Errorf("session: encode clarification payload: %w", err)
 	}
 	turnID := "clarify:" + event.Request.RequestID
 	content, err := transcript.MarshalAgentEvent(acp.AgentEvent{
@@ -104,22 +115,24 @@ func (m *Manager) publishClarifyEvent(
 		Raw:       payload,
 	}.WithRequestID(event.Request.RequestID).WithResolvedBy(event.ResolvedBy))
 	if err != nil {
-		return wake, m.handleClarifyTranscriptFailure(ctx, active, event, attentionCommitted, err)
+		return fmt.Errorf("session: encode clarification transcript event: %w", err)
 	}
-	persisted, _, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
+	persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
 		ID:        event.Request.RequestID + "-" + string(event.Status),
 		SessionID: sessionID,
 		TurnID:    turnID,
 		Type:      EventTypeClarify,
-		AgentName: info.AgentName,
+		AgentName: event.Request.AgentName,
 		Content:   content,
 		Timestamp: event.At.UTC(),
 	})
 	if err != nil {
-		return wake, m.handleClarifyTranscriptFailure(ctx, active, event, attentionCommitted, err)
+		return fmt.Errorf("session: append durable clarification event: %w", err)
 	}
-	m.publishSessionEvent(ctx, active, persisted)
-	return wake, nil
+	if inserted {
+		m.publishSessionEventByID(ctx, sessionID, persisted)
+	}
+	return nil
 }
 
 func (m *Manager) handleClarifyTranscriptFailure(

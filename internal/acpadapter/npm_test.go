@@ -1,0 +1,273 @@
+package acpadapter
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	"github.com/compozy/compozy/internal/subprocess"
+)
+
+func TestNPMRegistryAnswers(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake npm is a shell script")
+	}
+	// npm prints a bare string when a list or an object has only one value.
+	answers := map[string]string{
+		"pi-acp":       `{"versions":["1.0.0","1.1.0"],"time":{"created":"2026-01-01T00:00:00Z","1.0.0":"2026-01-01T00:00:00Z","1.1.0":"bad"},"dist-tags":{"latest":"1.0.0"}}`,
+		"pi-acp@1.0.0": `"1.0.0"`,
+		"pi-acp@1.1.0": `{"version":"1.1.0","deprecated":"use 1.2.0"}`,
+		"pi-acp@1.2.0": `"1.1.0"`,
+	}
+	bin := t.TempDir()
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\ncase \"$2\" in\n")
+	for spec, answer := range answers {
+		script.WriteString(spec + ") echo '" + answer + "' ;;\n")
+	}
+	script.WriteString("*) exit 1 ;;\nesac\n")
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script.String()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := npmCLI{
+		environment: func() []string { return []string{"PATH=" + bin} },
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	t.Run("Should read the releases that have a publish time", func(t *testing.T) {
+		t.Parallel()
+		releases, err := client.releases(t.Context(), "pi-acp")
+		if err != nil {
+			t.Fatalf("releases() error = %v", err)
+		}
+		if releases.latest != "1.0.0" || len(releases.releases) != 1 || releases.releases[0].version != "1.0.0" {
+			t.Fatalf("releases() = %v, want only 1.0.0", releases)
+		}
+	})
+	for version, want := range map[string]bool{"1.0.0": false, "1.1.0": true} {
+		t.Run("Should read the deprecation of "+version, func(t *testing.T) {
+			t.Parallel()
+			got, err := client.deprecated(t.Context(), "pi-acp", version)
+			if err != nil || got != want {
+				t.Fatalf("deprecated() = %v, %v, want %v", got, err, want)
+			}
+		})
+	}
+	t.Run("Should reject an answer for another version", func(t *testing.T) {
+		t.Parallel()
+		if _, err := client.deprecated(t.Context(), "pi-acp", "1.2.0"); err == nil {
+			t.Fatal("deprecated() accepted another version")
+		}
+	})
+	t.Run("Should stop the output read when a detached child keeps the output open", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			output, _ := io.Pipe()
+			read := make(chan error, 1)
+			go func() {
+				_, err := io.Copy(io.Discard, output)
+				read <- err
+			}()
+			if err := drainNPMOutput(output, read); !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("drainNPMOutput() error = %v, want io.ErrClosedPipe", err)
+			}
+		})
+	})
+	t.Run("Should trust the npm cache only for a locked install", func(t *testing.T) {
+		t.Parallel()
+		bin, dir := t.TempDir(), t.TempDir()
+		script := "#!/bin/sh\necho \"$@\" > arguments\n"
+		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		client := client
+		client.environment = func() []string { return []string{"PATH=" + bin} }
+		for want, req := range map[string]installRequest{
+			"ci --prefer-offline ":     {locked: true},
+			"install --prefer-online ": {},
+		} {
+			if err := client.install(t.Context(), dir, req); err != nil {
+				t.Fatalf("install() error = %v", err)
+			}
+			arguments, err := os.ReadFile(filepath.Join(dir, "arguments"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(arguments); !strings.HasPrefix(got, want) || strings.Count(got, "--prefer") != 1 {
+				t.Errorf("npm arguments = %q, want %q first", got, want)
+			}
+		}
+	})
+	t.Run("Should own the lockfile settings and leave the version policy to the user", func(t *testing.T) {
+		t.Parallel()
+		// npm reads a flag before an .npmrc file.
+		bin, dir := t.TempDir(), t.TempDir()
+		script := "#!/bin/sh\necho \"$@\" > arguments\n"
+		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		client := client
+		client.environment = func() []string { return []string{"PATH=" + bin} }
+		if err := client.install(t.Context(), dir, installRequest{}); err != nil {
+			t.Fatalf("install() error = %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "arguments"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		arguments := strings.Fields(string(data))
+		for _, want := range []string{"--save=true", "--package-lock=true", "--package-lock-only=false"} {
+			if !slices.Contains(arguments, want) {
+				t.Errorf("npm arguments = %v, want %s", arguments, want)
+			}
+		}
+		for _, argument := range arguments {
+			if strings.HasPrefix(argument, "--before") || strings.HasPrefix(argument, "--min-release-age") {
+				t.Errorf("npm argument %s overrides the version policy of the user", argument)
+			}
+		}
+	})
+	t.Run("Should report an npm failure", func(t *testing.T) {
+		t.Parallel()
+		if _, err := client.releases(t.Context(), "unknown"); err == nil {
+			t.Fatal("releases() accepted a failed npm")
+		}
+	})
+}
+
+func TestLocalNPMEnvironment(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should drop only the settings that move an install", func(t *testing.T) {
+		t.Parallel()
+		keep := []string{"PATH=/bin", "npm_config_registry=https://npm.example", "npm_config_cafile=/ca.pem"}
+		env := append(
+			slices.Clone(keep),
+			"npm_config_prefix=/usr",
+			"NPM_CONFIG_GLOBAL=true",
+			"npm_config_omit=dev",
+			"npm_config_dry-run=true",
+			"INIT_CWD=/repo",
+		)
+		if got := localNPMEnvironment(env); !slices.Equal(got, keep) {
+			t.Fatalf("localNPMEnvironment() = %v, want %v", got, keep)
+		}
+	})
+}
+
+func TestLaunchEnvironment(t *testing.T) {
+	t.Parallel()
+
+	home, project := t.TempDir(), t.TempDir()
+	cwd := filepath.Join(project, "packages", "app")
+	if err := os.MkdirAll(cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for file, content := range map[string]string{
+		filepath.Join(home, ".npmrc"): "registry=https://npm.example\n" +
+			"proxy = http://user:${PROXY_SECRET}@proxy.example\nhttps-proxy=http://home.example\nnoproxy=${UNKNOWN}\n",
+		filepath.Join(cwd, ".npmrc"): "https-proxy=\"http://project.example\"\n",
+	} {
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := []string{"PATH=/bin", "HOME=" + home, "PROXY_SECRET=pa$$word"}
+
+	t.Run("Should put the project executables before PATH", func(t *testing.T) {
+		t.Parallel()
+		value, _ := subprocess.LookupEnv(LaunchEnvironment(base, cwd), "PATH")
+		got := filepath.SplitList(value)
+		want := []string{
+			filepath.Join(cwd, "node_modules", ".bin"),
+			filepath.Join(project, "packages", "node_modules", ".bin"),
+			filepath.Join(project, "node_modules", ".bin"),
+		}
+		if len(got) <= len(want) || !slices.Equal(got[:len(want)], want) || got[len(got)-1] != "/bin" {
+			t.Fatalf("PATH = %v, want %v first and /bin last", got, want)
+		}
+	})
+
+	t.Run("Should export the proxy settings that npx exports", func(t *testing.T) {
+		t.Parallel()
+		env := LaunchEnvironment(base, cwd)
+		for name, want := range map[string]string{
+			"npm_config_proxy":       "http://user:pa$$word@proxy.example",
+			"npm_config_https_proxy": "http://project.example",
+			"npm_config_noproxy":     "${UNKNOWN}",
+		} {
+			if got, _ := subprocess.LookupEnv(env, name); got != want {
+				t.Errorf("%s = %q, want %q", name, got, want)
+			}
+		}
+		if _, ok := subprocess.LookupEnv(env, "npm_config_registry"); ok {
+			t.Error("the registry setting reached the adapter")
+		}
+	})
+
+	t.Run("Should keep a proxy setting of the caller", func(t *testing.T) {
+		t.Parallel()
+		env := LaunchEnvironment(append(slices.Clone(base), "npm_config_proxy=http://caller.example"), cwd)
+		if got, _ := subprocess.LookupEnv(env, "npm_config_proxy"); got != "http://caller.example" {
+			t.Fatalf("npm_config_proxy = %q, want the caller value", got)
+		}
+	})
+
+	t.Run("Should ignore the letter case of a caller setting", func(t *testing.T) {
+		t.Parallel()
+		env := LaunchEnvironment(append(slices.Clone(base), "NPM_CONFIG_HTTPS_PROXY=http://caller.example"), cwd)
+		if got, ok := subprocess.LookupEnv(env, "npm_config_https_proxy"); ok && got != "http://caller.example" {
+			t.Fatalf("npm_config_https_proxy = %q, want only the caller value", got)
+		}
+	})
+
+	t.Run("Should export the Node options that npx exports", func(t *testing.T) {
+		t.Parallel()
+		empty, custom := t.TempDir(), filepath.Join(t.TempDir(), "custom-npmrc")
+		file := "node-options = --max-old-space-size=8192 --use-system-ca ; for the proxy\n"
+		if err := os.WriteFile(custom, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		quoted := filepath.Join(t.TempDir(), "quoted-npmrc")
+		if err := os.WriteFile(quoted, []byte("node-options=\"--title=a#b\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		const fromFile = "--max-old-space-size=8192 --use-system-ca"
+		for _, tc := range []struct {
+			name string
+			env  []string
+			want string
+		}{
+			{"Should read the user file", []string{"npm_config_userconfig=" + custom}, fromFile},
+			{"Should read the user file of an uppercase name", []string{"NPM_CONFIG_USERCONFIG=" + custom}, fromFile},
+			{"Should keep a comment sign in quotes", []string{"npm_config_userconfig=" + quoted}, "--title=a#b"},
+			{
+				"Should replace NODE_OPTIONS of the caller",
+				[]string{"npm_config_userconfig=" + custom, "NODE_OPTIONS=--no-warnings"},
+				fromFile,
+			},
+			{
+				"Should prefer the environment setting of npm",
+				[]string{"npm_config_userconfig=" + custom, "NPM_CONFIG_NODE_OPTIONS=--trace-warnings"},
+				"--trace-warnings",
+			},
+			{"Should keep NODE_OPTIONS without an npm setting", []string{"NODE_OPTIONS=--no-warnings"}, "--no-warnings"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				env := LaunchEnvironment(append([]string{"PATH=/bin", "HOME=" + empty}, tc.env...), empty)
+				if got, _ := subprocess.LookupEnv(env, "NODE_OPTIONS"); got != tc.want {
+					t.Fatalf("NODE_OPTIONS = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	})
+}

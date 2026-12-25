@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import "@xyflow/react/style.css";
 
 import { DagNodeCard, useMeasure } from "@compozy/ui";
@@ -138,6 +140,8 @@ export function PanelDagCanvas({
   onSelect,
   onHover,
 }: PanelDagCanvasProps) {
+  const locale = useLocale();
+
   const { resolvedTheme } = useThemePreference();
   const [ref, bounds] = useMeasure<HTMLElement>();
   const pannable = bounds.width > 0 && layout.width * MIN_READABLE_ZOOM > bounds.width - 16;
@@ -195,7 +199,7 @@ export function PanelDagCanvas({
             className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-canvas via-canvas/80 to-transparent"
           />
           <span className="pointer-events-none absolute top-2.5 right-3 z-20 rounded-pill border border-line bg-canvas/90 px-2 py-0.5 text-micro text-muted-foreground">
-            Drag to pan
+            {m.panels_drag_to_pan({}, { locale })}
           </span>
         </>
       ) : null}

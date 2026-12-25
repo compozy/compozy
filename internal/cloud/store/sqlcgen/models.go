@@ -29,6 +29,7 @@ type Account struct {
 	ContactRetryAt         pgtype.Timestamptz
 	ActivatedAt            pgtype.Timestamptz
 	ProEndedAt             pgtype.Timestamptz
+	Locale                 pgtype.Text
 }
 
 type AccountContactAddress struct {
@@ -42,10 +43,12 @@ type AccountDeletionIdentityHold struct {
 }
 
 type AccountDeletionJob struct {
-	AccountID   string
-	RequestedAt pgtype.Timestamptz
-	Step        int16
-	RetryAt     pgtype.Timestamptz
+	AccountID        string
+	RequestedAt      pgtype.Timestamptz
+	Step             int16
+	RetryAt          pgtype.Timestamptz
+	Locale           pgtype.Text
+	StoreCleanupDone bool
 }
 
 type AccountEmailOutbox struct {
@@ -84,6 +87,18 @@ type BillingCheckout struct {
 	ExpiredAt pgtype.Timestamptz
 }
 
+type BillingJob struct {
+	ID            string
+	AccountID     pgtype.Text
+	Kind          string
+	Key           string
+	State         string
+	Attempts      int32
+	NextAttemptAt pgtype.Timestamptz
+	LastError     pgtype.Text
+	CreatedAt     pgtype.Timestamptz
+}
+
 type BrowserCode struct {
 	CodeSha256      []byte
 	AccountID       string
@@ -102,6 +117,12 @@ type CloudDpopReplay struct {
 	ExpiresAt pgtype.Timestamptz
 }
 
+type CloudEmailClaim struct {
+	AccountID    string
+	DeliveryKey  string
+	ClaimedUntil pgtype.Timestamptz
+}
+
 type CloudEmailDelivery struct {
 	AccountID   string
 	DeliveryKey string
@@ -115,17 +136,21 @@ type CloudInstallationsSeen struct {
 }
 
 type CloudOauthAttempt struct {
-	StateSha256      []byte
-	DeviceCodeSha256 []byte
-	BrowserRequest   []byte
-	Provider         string
-	CookieSha256     []byte
-	PkceVerifierEnc  []byte
-	NonceSha256      []byte
-	MaxAgeZero       bool
-	CreatedAt        pgtype.Timestamptz
-	ExpiresAt        pgtype.Timestamptz
-	ConsumedAt       pgtype.Timestamptz
+	StateSha256         []byte
+	DeviceCodeSha256    []byte
+	BrowserRequest      []byte
+	Provider            string
+	CookieSha256        []byte
+	PkceVerifierEnc     []byte
+	NonceSha256         []byte
+	MaxAgeZero          bool
+	CreatedAt           pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	ConsumedAt          pgtype.Timestamptz
+	MobileRedirectUri   pgtype.Text
+	MobileCodeChallenge pgtype.Text
+	MobilePurpose       pgtype.Text
+	MobileClientState   pgtype.Text
 }
 
 type CloudRestore struct {
@@ -152,22 +177,24 @@ type CloudWebSession struct {
 }
 
 type Computer struct {
-	ID             string
-	AccountID      string
-	Name           string
-	Platform       string
-	Version        string
-	ComputerJwk    []byte
-	TlsRootSha256  string
-	RemoteEnabled  bool
-	PlanLimited    bool
-	LastSessionAt  pgtype.Timestamptz
-	LastControlAt  pgtype.Timestamptz
-	LinkedAt       pgtype.Timestamptz
-	UnlinkedAt     pgtype.Timestamptz
-	LeaseSequence  int64
-	ControlLinkID  pgtype.Text
-	InstallationID pgtype.Text
+	ID              string
+	AccountID       string
+	Name            string
+	Platform        string
+	Version         string
+	ComputerJwk     []byte
+	TlsRootSha256   string
+	RemoteEnabled   bool
+	PlanLimited     bool
+	LastSessionAt   pgtype.Timestamptz
+	LastControlAt   pgtype.Timestamptz
+	LinkedAt        pgtype.Timestamptz
+	UnlinkedAt      pgtype.Timestamptz
+	LeaseSequence   int64
+	ControlLinkID   pgtype.Text
+	InstallationID  pgtype.Text
+	ReportedVersion pgtype.Text
+	Capabilities    []string
 }
 
 type ComputerApprovedKey struct {
@@ -206,6 +233,9 @@ type Device struct {
 	Admin                bool
 	RevokedAt            pgtype.Timestamptz
 	LastSeenAt           pgtype.Timestamptz
+	Platform             pgtype.Text
+	Model                pgtype.Text
+	LastFreshAuthAt      pgtype.Timestamptz
 }
 
 type DeviceApproval struct {
@@ -254,6 +284,13 @@ type DeviceKey struct {
 	CreatedAt        pgtype.Timestamptz
 	ActivatedAt      pgtype.Timestamptz
 	RevokedAt        pgtype.Timestamptz
+}
+
+type DeviceRefreshRotation struct {
+	SessionID       string
+	SuccessorSha256 []byte
+	OperationSha256 []byte
+	SecurityEpoch   int64
 }
 
 type DeviceScope struct {
@@ -322,6 +359,88 @@ type LinkToken struct {
 	ResultComputerID pgtype.Text
 }
 
+type MobileAuthCode struct {
+	CodeSha256    []byte
+	AccountID     pgtype.Text
+	Provider      string
+	Purpose       string
+	DeviceID      pgtype.Text
+	CodeChallenge string
+	RedirectUri   string
+	FreshAuth     bool
+	NewAccount    bool
+	CreatedAt     pgtype.Timestamptz
+	ExpiresAt     pgtype.Timestamptz
+	UsedAt        pgtype.Timestamptz
+}
+
+type ProviderCredential struct {
+	Provider        string
+	Subject         string
+	AccountID       string
+	RefreshTokenEnc []byte
+	CreatedAt       pgtype.Timestamptz
+	UnreadableSince pgtype.Timestamptz
+}
+
+type PushOutbox struct {
+	ID            string
+	EventID       string
+	DeviceID      string
+	AccountID     string
+	ComputerID    string
+	SessionID     string
+	RequestID     pgtype.Text
+	GroupKey      string
+	Seq           int64
+	Kind          string
+	Fallback      pgtype.Text
+	Payload       []byte
+	State         string
+	Reason        pgtype.Text
+	Attempts      int32
+	NextAttemptAt pgtype.Timestamptz
+	ProviderCode  pgtype.Text
+	CreatedAt     pgtype.Timestamptz
+	TerminalAt    pgtype.Timestamptz
+}
+
+type PushRegistration struct {
+	DeviceID        string
+	Platform        string
+	Token           string
+	Environment     string
+	PushAttestation pgtype.Text
+	PushKid         pgtype.Text
+	NeedsYou        bool
+	Finished        bool
+	MutedComputers  []string
+	UpdatedAt       pgtype.Timestamptz
+}
+
+type PushResolvedMarker struct {
+	AccountID  string
+	ComputerID string
+	RequestID  string
+	ExpiresAt  pgtype.Timestamptz
+}
+
+type ReauthEmailCode struct {
+	DeviceID   string
+	CodeSha256 []byte
+	Attempts   int32
+	CreatedAt  pgtype.Timestamptz
+	ExpiresAt  pgtype.Timestamptz
+}
+
+type RevenuecatEvent struct {
+	EventID    string
+	AccountRef pgtype.Text
+	Type       string
+	ReceivedAt pgtype.Timestamptz
+	AppliedAt  pgtype.Timestamptz
+}
+
 type SecurityEvent struct {
 	ID          int64
 	AccountID   pgtype.Text
@@ -350,6 +469,12 @@ type SlotReservation struct {
 	ReleasedAt pgtype.Timestamptz
 }
 
+type StorePurchaseIntent struct {
+	AccountID string
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
 type StripeEvent struct {
 	EventID     string
 	Type        string
@@ -358,32 +483,38 @@ type StripeEvent struct {
 }
 
 type Subscription struct {
-	ID                string
-	Source            string
-	AccountID         string
-	StripeCustomerID  pgtype.Text
-	Status            string
-	PriceID           pgtype.Text
-	Interval          pgtype.Text
-	CurrentPeriodEnd  pgtype.Timestamptz
-	CancelAtPeriodEnd bool
-	LastPaymentAt     pgtype.Timestamptz
-	EndsAt            pgtype.Timestamptz
-	GrantedBy         pgtype.Text
-	StripeSyncedAt    pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
-	LastInvoiceID     pgtype.Text
-	RefundablePayment bool
+	ID                         string
+	Source                     string
+	AccountID                  pgtype.Text
+	StripeCustomerID           pgtype.Text
+	Status                     string
+	PriceID                    pgtype.Text
+	Interval                   pgtype.Text
+	CurrentPeriodEnd           pgtype.Timestamptz
+	CancelAtPeriodEnd          bool
+	LastPaymentAt              pgtype.Timestamptz
+	EndsAt                     pgtype.Timestamptz
+	GrantedBy                  pgtype.Text
+	StripeSyncedAt             pgtype.Timestamptz
+	UpdatedAt                  pgtype.Timestamptz
+	LastInvoiceID              pgtype.Text
+	RefundablePayment          bool
+	StoreProductID             pgtype.Text
+	StoreOriginalTransactionID pgtype.Text
+	StoreEnvironment           pgtype.Text
+	StoreStatus                pgtype.Text
+	RevenuecatSyncedAt         pgtype.Timestamptz
 }
 
 type Tunnel struct {
-	ComputerID      string
-	CfTunnelID      pgtype.Text
-	Hostname        string
-	State           string
-	Generation      int64
-	CreatedAt       pgtype.Timestamptz
-	DeleteAfter     pgtype.Timestamptz
-	HostedOrigin    pgtype.Text
-	AdminTakedownAt pgtype.Timestamptz
+	ComputerID         string
+	CfTunnelID         pgtype.Text
+	Hostname           string
+	State              string
+	Generation         int64
+	CreatedAt          pgtype.Timestamptz
+	DeleteAfter        pgtype.Timestamptz
+	HostedOrigin       pgtype.Text
+	AdminTakedownAt    pgtype.Timestamptz
+	ProviderLeaseUntil pgtype.Timestamptz
 }

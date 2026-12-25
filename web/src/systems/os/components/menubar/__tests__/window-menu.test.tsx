@@ -242,7 +242,22 @@ describe("WindowMenu split and arrange", () => {
   it("Should list no retired window control [US-018.AC-1]", () => {
     renderMenu(2);
     const menu = screen.getByTestId("os-menu-window");
-    expect(menu).not.toHaveTextContent(/minimi[sz]e|zoom|float|maximi[sz]e|merge all/i);
+    expect(menu).not.toHaveTextContent(
+      /minimi[sz]e|zoom|float|maximi[sz]e|merge all|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right/i
+    );
+    for (const id of [
+      "window.minimize",
+      "window.zoom",
+      "window.toggle_floating",
+      "window.tile.top-left",
+      "window.tile.top-right",
+      "window.tile.bottom-left",
+      "window.tile.bottom-right",
+      "window.merge_all",
+      "window.tab.detach",
+    ]) {
+      expect(screen.queryByTestId(`os-menubar-command-${id}`)).toBeNull();
+    }
   });
 });
 

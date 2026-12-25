@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
@@ -55,7 +54,7 @@ func publishExtensionGeneration(
 	}
 	config, err := deps.loadConfig()
 	if err != nil {
-		return nil, fmt.Errorf("cli: load GitHub publish configuration: %w", err)
+		return nil, wrapCLIError("cli: load GitHub publish configuration", err)
 	}
 	client := registrygithub.NewClient(
 		config.Extensions.Sources.GitHub.BaseURL,

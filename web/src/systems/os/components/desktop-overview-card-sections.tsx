@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DeleteButton,
@@ -23,8 +26,10 @@ import type { DesktopOverviewItem } from "../lib/desktops-overview-model";
 /** Tab rows a card lists before it counts the rest as "+N more" (US-014.EC-3). */
 const DESKTOP_CARD_TAB_ROWS = 4;
 
-function tabCount(count: number): string {
-  return `${count} tab${count === 1 ? "" : "s"}`;
+function tabCount(count: number, locale: Locale = getLocale()): string {
+  return count === 1
+    ? m.shell_1_tab({}, { locale })
+    : m.shell_tabs({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /** The card's layout thumbnail; pressing it switches to the desktop. */
@@ -43,12 +48,13 @@ export function DesktopCardThumbnail({
   thumbnailRef: RefObject<HTMLButtonElement | null> | undefined;
   onSwitch: () => void;
 }) {
+  const locale = useLocale();
   const apps = new Map<string, OsAppId>();
   for (const tab of desktop.tabs) for (const member of tab.members) apps.set(member.id, member.app);
   return (
     <button
       ref={thumbnailRef}
-      aria-label={`${active ? "Current desktop" : "Switch to"} ${desktop.name}${needsYou ? " — needs you" : ""}`}
+      aria-label={`${active ? m.shell_current_desktop({}, { locale }) : m.shell_switch_to({}, { locale })} ${desktop.name}${needsYou ? m.shell_needs_you_3({}, { locale }) : ""}`}
       className="block w-full rounded-md outline-none focus-visible:shadow-focus-ring disabled:cursor-not-allowed"
       data-slot="desktops-overview-card"
       disabled={busy}
@@ -93,6 +99,7 @@ export function DesktopCardNameRow({
   onStartRename: () => void;
   onDelete: (destinationId: string | null) => void;
 }) {
+  const locale = useLocale();
   return (
     <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <GripVertical
@@ -101,12 +108,18 @@ export function DesktopCardNameRow({
       />
       <span className="min-w-0 wrap-anywhere font-medium text-fg">{desktop.name}</span>
       <span className="shrink-0 text-meta text-muted-foreground">
-        {tabCount(desktop.tabs.length)}
+        {tabCount(desktop.tabs.length, locale)}
       </span>
-      {needsYou ? <StatusDot label="Needs you" size="sm" tone="attn" /> : null}
+      {needsYou ? (
+        <StatusDot label={m.shell_needs_you({}, { locale })} size="sm" tone="attn" />
+      ) : null}
       <span className="ms-auto flex shrink-0 items-center gap-0.5">
         {closing === null && desktop.switchShortcut ? <Kbd>{desktop.switchShortcut}</Kbd> : null}
-        <DesktopCardAction disabled={busy} label="Rename" onClick={onStartRename}>
+        <DesktopCardAction
+          disabled={busy}
+          label={m.shell_rename({}, { locale })}
+          onClick={onStartRename}
+        >
           <Pencil aria-hidden="true" className="size-3.75" />
         </DesktopCardAction>
         {desktopCount > 1 ? (
@@ -118,7 +131,7 @@ export function DesktopCardNameRow({
             phase={closing?.phase ?? "rest"}
             canConfirm={!needsDestination || (closing?.destinationId ?? "") !== ""}
             disabled={busy}
-            label={`Close ${desktop.name}`}
+            label={m.shell_close({ name: desktop.name }, { locale })}
             onConfirm={() => onDelete(needsDestination ? (closing?.destinationId ?? null) : null)}
             onPhaseChange={phase => {
               if (phase === "rest") setClosing(null);
@@ -149,10 +162,13 @@ export function DesktopCardCloseDestination({
   closing: DesktopCardClosing;
   setClosing: Dispatch<SetStateAction<DesktopCardClosing | null>>;
 }) {
+  const locale = useLocale();
   const destinations = desktops.filter(candidate => candidate.id !== desktop.id);
   return (
     <label className="flex min-w-0 flex-wrap items-center gap-2 text-small-body text-muted-foreground">
-      <span className="shrink-0">Move {tabCount(desktop.movableTabCount)} to</span>
+      <span className="shrink-0">
+        {m.shell_move_to_2({ tabCount: tabCount(desktop.movableTabCount, locale) }, { locale })}
+      </span>
       <NativeSelect
         className="min-w-0 flex-[1_1_8rem]"
         disabled={busy}
@@ -160,7 +176,9 @@ export function DesktopCardCloseDestination({
         onChange={event => setClosing({ phase: "open", destinationId: event.currentTarget.value })}
       >
         {closing.destinationId === "" ? (
-          <NativeSelectOption value="">Choose a desktop</NativeSelectOption>
+          <NativeSelectOption value="">
+            {m.shell_choose_a_desktop({}, { locale })}
+          </NativeSelectOption>
         ) : null}
         {destinations.map(destination => (
           <NativeSelectOption key={destination.id} value={destination.id}>
@@ -190,10 +208,14 @@ export function DesktopCardTabList({
   onChooseTab: (windowId: string) => void;
   onTabPointerDown: ((tabId: string, event: PointerEvent<HTMLElement>) => void) | undefined;
 }) {
+  const locale = useLocale();
   const shown = desktop.tabs.slice(0, DESKTOP_CARD_TAB_ROWS);
   const hidden = desktop.tabs.length - shown.length;
   return (
-    <ul aria-label={`Tabs on ${desktop.name}`} className="flex flex-col gap-0.5">
+    <ul
+      aria-label={m.shell_tabs_on({ name: desktop.name }, { locale })}
+      className="flex flex-col gap-0.5"
+    >
       {shown.map(tab => (
         <li key={tab.id}>
           <DesktopOverviewTabRow
@@ -208,11 +230,15 @@ export function DesktopCardTabList({
         </li>
       ))}
       {hidden > 0 ? (
-        <li className="px-1 pt-1 text-meta text-muted-foreground">+{hidden} more</li>
+        <li className="px-1 pt-1 text-meta text-muted-foreground">
+          {m.shell_more({ hidden }, { locale })}
+        </li>
       ) : null}
       {dropTarget ? (
         <li className="mt-1 rounded-sm border border-dashed border-brand py-1 text-center text-meta text-brand-strong">
-          Move {dragKind} here
+          {dragKind === "tab"
+            ? m.shell_move_tab_here({}, { locale })
+            : m.shell_move_window_here({}, { locale })}
         </li>
       ) : null}
     </ul>

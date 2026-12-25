@@ -109,10 +109,13 @@ const (
 	ErrorCodeSubagentLaterFollowsParent ErrorCode = "subagent_later_follows_parent"
 	// ErrorCodeSessionLaterStopFailed reports a Move to Later whose stop failed,
 	// leaving the session out of Later.
-	ErrorCodeSessionLaterStopFailed ErrorCode = "session_later_stop_failed"
+	ErrorCodeSessionLaterStopFailed   ErrorCode = "session_later_stop_failed"
+	ErrorCodeSessionLaterInstanceMain ErrorCode = "session_later_instance_main"
 	// ErrorCodeAttentionRequiresAction reports a Needs you that waits on an answer,
 	// a sign-in, or a stop and cannot be marked as seen.
 	ErrorCodeAttentionRequiresAction ErrorCode = "attention_requires_action"
+	// ErrorCodeAgentNotFound reports a tool scope that names an agent without a definition.
+	ErrorCodeAgentNotFound ErrorCode = "agent_not_found"
 	// ErrorCodeAgentInstanceNotFound reports a message target agent with no instance in scope.
 	ErrorCodeAgentInstanceNotFound ErrorCode = "agent_instance_not_found"
 	// ErrorCodeAgentInstanceStarting reports a target instance without a main session yet.
@@ -124,9 +127,10 @@ const (
 
 // ToolError carries stable reason codes with a wrapped cause.
 type ToolError struct {
-	Retryable       bool   `json:"retryable,omitzero"`
-	ClientMessageID string `json:"client_message_id,omitempty"`
-	ProviderError   string `json:"provider_error,omitempty"`
+	InputSchema     json.RawMessage `json:"input_schema,omitempty"`
+	Retryable       bool            `json:"retryable,omitzero"`
+	ClientMessageID string          `json:"client_message_id,omitempty"`
+	ProviderError   string          `json:"provider_error,omitempty"`
 
 	Code          ErrorCode                  `json:"code"`
 	ToolID        ToolID                     `json:"tool_id,omitempty"`

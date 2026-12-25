@@ -11,6 +11,7 @@ export class StubContainer extends DurableObject {
   #probes = 0;
   #requests = 0;
 
+  /** A status of 0 ends each request with an error, as a container that exits does. */
   reset(ready: boolean, status: number): void {
     this.#ready = ready;
     this.#status = status;
@@ -33,9 +34,10 @@ export class StubContainer extends DurableObject {
     }
 
     this.#requests += 1;
+    if (this.#status === 0) throw new Error("The container exited.");
     const instance = this.ctx.id.name;
 
-    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+    if (this.#status === 200 && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const { 0: client, 1: server } = new WebSocketPair();
       server.accept();
       server.addEventListener("message", () => server.send(instance ?? ""));

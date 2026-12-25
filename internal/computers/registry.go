@@ -94,6 +94,10 @@ type registryEntry struct {
 	link  *connection
 	run   *supervisor
 	fault error
+	// learned is the last route list that the store accepted, and online the last presence. The account
+	// refresh of each minute compares them, so an unchanged computer costs no write and no reconnect.
+	learned []store.ComputerRoute
+	online  bool
 }
 
 func New(ctx context.Context, store store.ComputerStore, accounts Account, cloud Cloud, opts ...Option) *Registry {
@@ -102,7 +106,7 @@ func New(ctx context.Context, store store.ComputerStore, accounts Account, cloud
 	r := &Registry{
 		ctx: lifetime, cancel: cancel, done: make(chan struct{}),
 		store: store, account: accounts, cloud: cloud,
-		clock: clockwork.NewRealClock(), logger: slog.Default(), routeHTTP: routeClient,
+		clock: clockwork.NewRealClock(), logger: slog.Default(), routeHTTP: routeClients(lifetime),
 		routeRecoveryDelay: defaultRouteRecoveryDelay,
 	}
 	for _, opt := range opts {
@@ -131,7 +135,7 @@ func (r *Registry) watchIdentity() {
 	for r.ctx.Err() == nil {
 		lifetime, identity := r.account.IdentityLifetime()
 		if identity.State == account.SignedIn && identity.AccountID != "" {
-			s, err := r.activate(lifetime, identity)
+			s, err := r.activate(lifetime, &identity)
 			if err == nil {
 				r.watchScope(s)
 				r.dropScope(s)
@@ -184,10 +188,10 @@ func (r *Registry) current() (*registryScope, error) {
 	if identity.State != account.SignedIn || identity.AccountID == "" {
 		return nil, account.ErrSignInRequired
 	}
-	return r.activate(lifetime, identity)
+	return r.activate(lifetime, &identity)
 }
 
-func (r *Registry) activate(lifetime context.Context, identity account.Installation) (*registryScope, error) {
+func (r *Registry) activate(lifetime context.Context, identity *account.Installation) (*registryScope, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil || lifetime.Err() != nil {
@@ -377,14 +381,34 @@ func (s *registryScope) refreshRoutes() {
 	}
 }
 
+// learnRoutes stores the advertised routes when they differ from the last accepted list.
+func (s *registryScope) learnRoutes(
+	entry *registryEntry, advertised []store.ComputerRoute,
+) ([]store.ComputerRoute, error) {
+	if entry.learned != nil && slices.EqualFunc(entry.learned, advertised, func(a, b store.ComputerRoute) bool {
+		return a.Kind == b.Kind && a.Address == b.Address
+	}) {
+		return slices.Clone(entry.view.Routes), nil
+	}
+	routes, err := s.registry.store.LearnComputerRoutes(s.ctx, s.accountID, entry.view.ID, advertised)
+	if err == nil {
+		entry.learned = advertised
+	}
+	return routes, err
+}
+
 func (s *registryScope) refreshComputerRoutes(entry *registryEntry, info remoteproto.AccountComputer) {
-	store := s.registry.store
-	routes, err := store.LearnComputerRoutes(s.ctx, s.accountID, entry.view.ID, advertisedRoutes(info))
+	routes, err := s.learnRoutes(entry, advertisedRoutes(info))
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.registry.logger.WarnContext(s.ctx, "Could not refresh remote routes", "computer_id", entry.view.ID)
 		}
 		return
+	}
+	returned := info.Online && !entry.online
+	entry.online = info.Online
+	if returned && entry.run != nil {
+		entry.run.nudge()
 	}
 	if info.PlanLimited && entry.view.Enabled {
 		slices.SortFunc(routes, compareRoutes)

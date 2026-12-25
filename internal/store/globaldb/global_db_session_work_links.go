@@ -160,7 +160,7 @@ func (g *SessionRepo) SessionWorkFamily(ctx context.Context, ids []string) ([]st
 				ID:           r.ID,
 				WorkspaceID:  r.WorkspaceID,
 				ProfileID:    r.ProfileID,
-				Name:         r.Name.String,
+				Name:         r.Name,
 				WorktreeID:   r.WorktreeID,
 				WorktreeName: r.WorktreeName,
 				Branch:       r.Branch,

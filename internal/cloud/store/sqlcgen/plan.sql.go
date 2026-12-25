@@ -39,11 +39,14 @@ func (q *Queries) LockPlanAccount(ctx context.Context, id string) (string, error
 }
 
 const planSubscriptions = `-- name: PlanSubscriptions :many
-SELECT id, source, account_id, stripe_customer_id, status, price_id, interval, current_period_end, cancel_at_period_end, last_payment_at, ends_at, granted_by, stripe_synced_at, updated_at, last_invoice_id, refundable_payment FROM subscriptions WHERE account_id = $1
-ORDER BY (source = 'stripe') DESC, last_payment_at DESC NULLS LAST,
+SELECT id, source, account_id, stripe_customer_id, status, price_id, interval, current_period_end, cancel_at_period_end, last_payment_at, ends_at, granted_by, stripe_synced_at, updated_at, last_invoice_id, refundable_payment, store_product_id, store_original_transaction_id, store_environment, store_status, revenuecat_synced_at FROM subscriptions WHERE account_id = $1::text
+ORDER BY (source IN ('apple', 'google_play')) DESC,
+    CASE WHEN source IN ('apple', 'google_play') THEN id END,
+    (source = 'stripe') DESC, last_payment_at DESC NULLS LAST,
     coalesce(ends_at, current_period_end) DESC NULLS LAST, id
 `
 
+// Store rows come first, oldest first (store row IDs sort by creation time), then Stripe.
 func (q *Queries) PlanSubscriptions(ctx context.Context, accountID string) ([]Subscription, error) {
 	rows, err := q.db.Query(ctx, planSubscriptions, accountID)
 	if err != nil {
@@ -70,6 +73,11 @@ func (q *Queries) PlanSubscriptions(ctx context.Context, accountID string) ([]Su
 			&i.UpdatedAt,
 			&i.LastInvoiceID,
 			&i.RefundablePayment,
+			&i.StoreProductID,
+			&i.StoreOriginalTransactionID,
+			&i.StoreEnvironment,
+			&i.StoreStatus,
+			&i.RevenuecatSyncedAt,
 		); err != nil {
 			return nil, err
 		}

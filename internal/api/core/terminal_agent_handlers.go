@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
@@ -79,15 +80,28 @@ func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	includeModes, err := ParseOptionalBool(c.Query("include_modes"))
+	if err != nil {
+		h.respondTerminalError(c, terminalRequestError(err))
+		return
+	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	result, err := handle.Screen(c.Request.Context(), terminalpkg.ReadOptions{
-		View: c.Query("view"), MaxBytes: maxBytes, SinceSeq: sinceSeq,
+		IncludeModes: includeModes,
+		View:         c.Query("view"), MaxBytes: maxBytes, SinceSeq: sinceSeq,
 		FromLine: from, ToLine: to, Grep: c.Query("grep"),
 	})
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.TerminalReadResponseFromDomain(*result))
+	response := contract.TerminalReadResponseFromDomain(*result)
+	response.InputPending = response.InputPending && withContext
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
@@ -111,15 +125,24 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 		)
 		return
 	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	result, err := handle.Wait(
 		c.Request.Context(),
-		terminalpkg.WaitCondition{Until: request.Until, Pattern: request.Pattern, TimeoutMs: request.TimeoutMs},
+		terminalpkg.WaitCondition{
+			Until: request.Until, Pattern: request.Pattern, TimeoutMs: request.TimeoutMs, ReturnOnInput: withContext,
+		},
 	)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.TerminalWaitResponseFromDomain(*result))
+	response := contract.TerminalWaitResponseFromDomain(*result)
+	response.InputPending = response.InputPending && withContext
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *BaseHandlers) SignalTerminal(c *gin.Context) {
@@ -148,6 +171,11 @@ func (h *BaseHandlers) ListTerminalInputRequests(c *gin.Context) {
 	if !ok {
 		return
 	}
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	requests, err := service.InputRequests(
 		c.Request.Context(),
 		strings.TrimSpace(c.Param("workspace_id")),
@@ -172,6 +200,11 @@ func (h *BaseHandlers) ListTerminalInputRequests(c *gin.Context) {
 	if err != nil {
 		h.respondTerminalMappedError(c, http.StatusInternalServerError, err)
 		return
+	}
+	if !withContext {
+		for index, request := range response.Pending {
+			response.Pending[index] = request.WithoutContext()
+		}
 	}
 	c.JSON(http.StatusOK, response)
 }
@@ -260,6 +293,40 @@ func (h *BaseHandlers) ControlTerminalRecording(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, contract.TerminalRecordingResponse{
 		Recording: contract.TerminalRecordingPayloadFromDomain(recording, state),
+	})
+}
+
+// GetTerminalJournalOutput reads one live tail only after the journal has
+// established the command owner in the selected workspace and profile.
+func (h *BaseHandlers) GetTerminalJournalOutput(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	service, profileID, ok := h.terminalService(c, false)
+	if !ok {
+		return
+	}
+	workspaceID := strings.TrimSpace(c.Param("workspace_id"))
+	if _, ok = h.terminalActor(c, workspaceID, profileID, "terminal.read"); !ok {
+		return
+	}
+	commandID := strings.TrimSpace(c.Param("command_id"))
+	if commandID == "" {
+		h.respondTerminalError(c, terminalRequestError(errors.New("command_id is required")))
+		return
+	}
+	page, err := service.Journal().Query(c.Request.Context(), workspaceID, store.ReadScope{ProfileID: profileID},
+		terminalpkg.Query{CommandID: commandID, Limit: 1})
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	if len(page.Entries) != 1 || page.Entries[0].ID != commandID || page.Entries[0].ProfileID != profileID {
+		h.respondTerminalError(c, &terminalpkg.Error{
+			Code: terminalpkg.ErrorCodeNotFound, Message: "terminal command not found", Err: terminalpkg.ErrNotFound,
+		})
+		return
+	}
+	c.JSON(http.StatusOK, contract.TerminalJournalOutputResponse{
+		CommandID: commandID, Content: terminalpkg.JournalOutputText(page.Entries[0].OutputTail), Untrusted: true,
 	})
 }
 

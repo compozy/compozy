@@ -1,0 +1,85 @@
+---
+title: Ratchets
+description: "Mantenha a geração com a melhor pontuação, recuse regressões e restaure a referência aceita antes da próxima correção direcionada."
+---
+
+Um ratchet permite melhorar uma característica mensurável sem partir de uma regressão. Adicione uma métrica a um critério de verificação automática. O CompozyOS registra cada pontuação finita e mantém a melhor geração elegível. Quando um candidato recusado segue para correção direcionada, essa geração serve de referência.
+
+Use um ratchet quando um valor escalar tiver uma direção clara, como aumentar a pontuação de uma avaliação, reduzir a latência ou diminuir o tamanho de um artefato. Uma definição em `compozy.loop/v1` admite apenas um critério com métrica. Evite combinar várias metas concorrentes em um número sem explicar o cálculo.
+
+## Declare a métrica
+
+Esta etapa de decisão maximiza a pontuação de um avaliador. Para passar, um candidato deve superar a melhor pontuação atual em pelo menos `0.05`. A condição `stop_when` encerra a execução quando a melhor pontuação aceita chega a `0.9`.
+
+```yaml
+contract:
+  stop_when: "best.score >= 0.9"
+
+graph:
+  nodes:
+    - id: improve
+      class: action
+      kind: run-agent
+      params:
+        agent: "{{ .inputs.worker }}"
+        prompt: |
+          Improve the candidate against the definition of done.
+          {{ with .previous }}
+          Repair these prior issues: {{ .verdicts.quality.blocking_issues }}
+          {{ end }}
+          {{ with .best }}
+          Preserve the useful parts of best generation {{ .generation }}, score {{ .score }}.
+          {{ end }}
+
+    - id: quality
+      class: control
+      kind: gate
+      criteria:
+        - id: score
+          type: agent-judge
+          agent: reviewer
+          rubric: >
+            Score the candidate from 0 to 1 against the definition of done. Approve only when
+            the cited evidence supports every required outcome.
+          metric:
+            direction: maximize
+            min_delta: 0.05
+      verdict_policy: revise_until_clean
+      on_result:
+        fail: revise
+      max_revisions: 8
+
+  edges:
+    - { from: improve, to: quality }
+```
+
+Uma pontuação aprovada atualiza `best` antes de o CompozyOS avaliar `stop_when`. Enquanto a condição for falsa, o CompozyOS inicia uma geração nova do corpo completo com `origin: stop_when`. Quando a melhor pontuação aceita chega a `0.9`, a execução termina em `done`. Uma regressão recusada segue a rota explícita `revise`.
+
+A opção `minimize` usa o mesmo contrato com a comparação invertida. Sem `min_delta`, o padrão é `0`. Um empate ainda falha porque a melhora precisa ser estrita.
+
+## Critérios para escolher a melhor geração
+
+Um candidato só se torna a melhor geração se atender a todas as condições.
+
+1. A métrica declarada produziu uma pontuação numérica finita.
+2. O veredito conjunto da etapa de decisão é `approved`. Uma pontuação suficiente não compensa a falha de outro critério.
+3. A pontuação supera estritamente a melhor atual na direção declarada, com diferença de pelo menos `min_delta`.
+
+A primeira pontuação finita aprovada estabelece a referência inicial. Uma primeira pontuação recusada, bloqueada ou inválida não define a melhor geração. Pontuações obrigatórias ausentes, não numéricas, iguais a `NaN` ou infinitas produzem `invalid_output` e nunca avançam o ratchet.
+
+## Restaure a melhor geração
+
+Quando a métrica de um candidato regride e `fail` aponta para `revise`, o CompozyOS inicia uma correção direcionada.
+
+- O sistema executa de novo os produtores da etapa de decisão que determinou a rota, a própria etapa e seus dependentes.
+- As saídas reaproveitadas vêm da melhor geração, sem usar a geração recusada como referência.
+- A nova geração registra `origin: ratchet_restore` e define `parent_generation` com o número da melhor geração.
+- O campo `previous.*` ainda descreve a geração que acabou de ser recusada. Assim, a correção preserva o diagnóstico mesmo usando uma referência mais antiga.
+
+Se ainda não houver uma geração elegível, a revisão usa a geração anterior e registra `gate_revise`. O CompozyOS nunca inventa uma referência. Se a etapa direcionar falhas para `next_generation`, essa rota inicia uma nova passagem pelo corpo inteiro com `gate_next_generation` ou `dod_retry` na verificação do critério de conclusão. Ela não reutiliza saídas anteriores.
+
+## A melhor geração continua disponível após o esgotamento dos limites
+
+Limites de iterações e revisões, orçamentos, estagnação e o disjuntor de falhas continuam limitando o ratchet. Se a execução terminar em `exhausted` ou `stalled` após registrar o melhor candidato, ela preserva `best_generation` e `best_score`. A visualização do resultado na web aponta para essa geração. O comando `compozy loop status -o json` expõe os mesmos campos persistidos. Consulte a melhor geração antes de considerar a última tentativa vencedora.
+
+Consulte os formatos de resposta e o histórico de origens em [Execução e acompanhamento](/docs/loops/running). Para os contratos de pontuação de critérios de comando, avaliador e extensão, consulte a [referência da DSL](/docs/loops/dsl-reference#metric-criteria).

@@ -34,6 +34,7 @@ func TestTranslateAgyHostedToolCalls(t *testing.T) {
 		{"Should normalize the running hosted title", "Running mcp_compozy-hosted-tools_compozy__notify?", `{"title":"Notice"}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should resolve a server-qualified running tool", "Running compozy__notify", `{"ServerName":"compozy-hosted-tools","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should preserve a deferred hosted call", "MCP Tool compozy__notify", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
+		{"Should preserve the outer third-party MCP input", "mcp__github__lookup", `{"ServerName":"github","ToolName":"lookup","Arguments":{"query":"a"}}`, "mcp__github__lookup"},
 		{"Should preserve the named MCP proxy", "Run call_mcp_tool", `{"ServerName":"compozy-hosted-tools","ToolName":"compozy__notify","Arguments":{"title":"Notice"}}`, "mcp__compozy-hosted-tools__compozy__notify"},
 		{"Should leave another server unchanged", "Run mcp_other_server_compozy__notify", `{}`, "Run mcp_other_server_compozy__notify"},
 		{"Should reject a hosted server prefix collision", "Run mcp_compozy-hosted-tools_extra_compozy__notify", `{}`, "Run mcp_compozy-hosted-tools_extra_compozy__notify"},
@@ -334,7 +335,7 @@ func translateAgyTestUpdate(t *testing.T, proc *AgentProcess, update string) Age
 	if err := json.Unmarshal([]byte(`{"sessionId":"sess-direct","update":`+update+`}`), &notification); err != nil {
 		t.Fatal(err)
 	}
-	event, err := proc.translateSessionUpdate(notification, json.RawMessage(update), "turn-agy")
+	event, err := proc.translateSessionUpdate(notification, json.RawMessage(update), proc.currentPrompt())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2720,6 +2721,59 @@ func TestCompactionAssembler(t *testing.T) {
 }
 
 func TestSessionUpdateDefensiveDiscriminator(t *testing.T) {
+	t.Run("Should retain a late tool announcement without forwarding it to a replacement turn", func(t *testing.T) {
+		t.Parallel()
+		p := newElicitationTestProcess(t)
+		p.bindSessionRoute("sess-boundary")
+		p.hostedIdentity = hostedToolIdentity{launched: true, codex: true}
+		old := beginACPTestRun(t, p, "old")
+		raw := wireSessionNotification{
+			SessionID: "sess-boundary",
+			Update: json.RawMessage(
+				`{"sessionUpdate":"tool_call","toolCallId":"late","title":"notify","status":"in_progress",
+			"rawInput":{"server":"compozy-hosted-tools","tool":"compozy__notify","arguments":{}}}`,
+			),
+		}
+		update := &boundSessionUpdate{params: mustMarshalJSON(raw), raw: raw, kind: EventTypeToolCall}
+		target := p.captureSessionTarget(update)
+		p.endPrompt(old)
+		next := beginACPTestRun(t, p, "next")
+		if err := p.routeBoundSessionUpdate(target, update); err != nil {
+			t.Fatal(err)
+		}
+		if events := drainObservedPrompt(p, next); len(events) != 0 {
+			t.Fatalf("replacement turn received a stale tool event: %+v", events)
+		}
+		request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "late"}}
+		if call, ok := p.hostedToolCall(request); !ok || call.toolID != "compozy__notify" {
+			t.Errorf("lost approval metadata: %+v, found=%t", call, ok)
+		}
+	})
+
+	t.Run("Should stop the current triage prompt if its predecessor captured the mode change", func(t *testing.T) {
+		t.Parallel()
+		p := &AgentProcess{SessionID: "provider", executionPolicy: ExecutionPolicyTriage}
+		old := beginACPTestRun(t, p, "old")
+		raw := wireSessionNotification{
+			SessionID: "provider",
+			Update:    json.RawMessage(`{"sessionUpdate":"current_mode_update","currentModeId":"full-access"}`),
+		}
+		update := &boundSessionUpdate{params: mustMarshalJSON(raw), raw: raw, kind: sessionUpdateCurrentMode}
+		target := p.captureSessionTarget(update)
+		p.endPrompt(old)
+		canceled := false
+		active, err := p.beginPrompt(t.Context(), "new", 16, func() { canceled = true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = p.routeBoundSessionUpdate(target, update)
+		events := drainObservedPrompt(p, active)
+		if !errors.Is(err, ErrTriageUnsupported) || !canceled || len(events) != 1 || events[0].Type != EventTypeError ||
+			events[0].TurnID != "new" {
+			t.Fatalf("mode change error=%v, canceled=%v, events=%+v", err, canceled, events)
+		}
+	})
+
 	t.Run("Should classify chunk first as compaction and preserve unknown updates as system", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
@@ -3394,6 +3448,7 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 		}
 		defer first.endPrompt(active)
 		request := acpsdk.RequestPermissionRequest{
+			Meta:      map[string]any{PermissionProviderToolCallIDMetaKey: "provider-1"},
 			SessionId: "sess-direct",
 			ToolCall: acpsdk.ToolCallUpdate{
 				Kind:     new(acpsdk.ToolKindEdit),
@@ -3411,7 +3466,10 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 			t.Fatal(err)
 		}
 		events := collectEventsUntilCount(t, active.events, 2)
-		if events[1].ResolvedByValue() != "timeout" {
+		if events[0].ProviderToolCallID() != "provider-1" || events[1].ProviderToolCallID() != "provider-1" {
+			t.Fatal("pending or resolved permission lost its provider ID")
+		}
+		if events[1].ToolIdentity().Outcome != "timed_out" || events[1].ResolvedByValue() != "timeout" {
 			t.Fatalf("expiry actor=%q", events[1].ResolvedByValue())
 		}
 
@@ -3430,7 +3488,11 @@ func TestExpiredPermissionRepeatSuppression(t *testing.T) {
 			t.Fatalf("repeat outcome=%+v", response.Outcome)
 		}
 		event := collectEventsUntilCount(t, next.events, 1)[0]
-		if event.ResolvedByValue() != "repeat_denied" || replacement.HasPendingPermission() {
+		if event.ProviderToolCallID() != "" {
+			t.Fatal("provider request supplied its own daemon link")
+		}
+		if event.OriginalDenialActor() != "timeout" || event.ToolIdentity().Outcome != "timed_out" ||
+			event.ResolvedByValue() != "repeat_denied" || replacement.HasPendingPermission() {
 			t.Fatalf("repeat event=%+v pending=%v", event, replacement.HasPendingPermission())
 		}
 		if _, err := replacement.RequestPermission(t.Context(), request); !errors.Is(err, ErrPermissionExpired) {
@@ -3555,6 +3617,7 @@ func TestHostedToolPermissionGates(t *testing.T) {
 	titleOnly := claudeRequest("", "", hostedName)
 	titleOnly.ToolCall.Meta = nil
 	bridges := map[string]string{
+		"agy": "agy acp", "gemini": "gemini --acp", "pi": "pi", "opencode": "opencode acp",
 		"claude": "npx -y @agentclientprotocol/claude-agent-acp",
 		"codex":  "npx -y @agentclientprotocol/codex-acp@latest",
 	}
@@ -3587,6 +3650,41 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		if response.Outcome.Selected == nil || string(response.Outcome.Selected.OptionId) != want {
 			t.Fatalf("outcome = %+v, want %s", response.Outcome, want)
 		}
+	}
+
+	for _, bridge := range []string{"agy", "gemini", "pi", "opencode", "claude", "codex"} {
+		t.Run("Should require verified hosted provenance for "+bridge, func(t *testing.T) {
+			t.Parallel()
+			proc, active := newProcess(t, compozyconfig.PermissionModeApproveEdits, bridge, "minted")
+			request := codexRequest("compozy-hosted-tools")
+			request.ToolCall.Meta = claudeRequest("compozy-hosted-tools", "dynamic", hostedName).ToolCall.Meta
+			request.ToolCall.Title = new("MCP Tool compozy__worktree_create")
+			verified := bridge == "claude" || bridge == "codex"
+			response, err := proc.handleRequestPermission(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verified {
+				assertOutcome(t, response, "allow-once")
+			} else {
+				assertOutcome(t, response, "reject-once")
+				receipts := collectEventsUntilCount(t, active.events, 2)
+				if receipts[0].Decision != "" || receipts[1].ToolIdentity().Outcome != "timed_out" ||
+					receipts[1].Resource != *request.ToolCall.Title {
+					t.Fatal(receipts)
+				}
+			}
+			proc.executionPolicy = ExecutionPolicyTriage
+			response, err = proc.handleRequestPermission(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verified {
+				assertOutcome(t, response, "allow-once")
+			} else {
+				assertOutcome(t, response, "reject-once")
+			}
+		})
 	}
 
 	for _, mode := range []compozyconfig.PermissionMode{
@@ -3697,6 +3795,170 @@ func TestHostedToolPermissionGates(t *testing.T) {
 		return <-result
 	}
 
+	for _, bridge := range []string{"claude", "codex"} {
+		t.Run(
+			"Should allow reads under the same daemon policy when only the router prompts on "+bridge+" [UT-056]",
+			func(t *testing.T) {
+				t.Parallel()
+				proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, bridge, "minted")
+				proc.permissionTimeout = 5 * time.Second
+				const target = "compozy__tool_list"
+				read := daemonRequest(target, acpsdk.ToolKindRead)
+				read.ToolCall.RawInput = map[string]any{"limit": 5}
+				for _, routed := range []bool{false, true} {
+					if routed {
+						args := map[string]any{"tool_id": target, "arguments": read.ToolCall.RawInput}
+						gate := claudeRequest(
+							"compozy-hosted-tools",
+							"dynamic",
+							"mcp__compozy-hosted-tools__compozy__tool_call",
+						)
+						gate.ToolCall.RawInput = args
+						if bridge == "codex" {
+							gate = codexRequest("compozy-hosted-tools")
+							gate.ToolCall.RawInput = map[string]any{
+								"server":    "compozy-hosted-tools",
+								"tool":      "compozy__tool_call",
+								"arguments": args,
+							}
+						}
+						display, _ := proc.attributedPermission(gate, permissionActorProvider)
+						if permissionToolID(display) != target ||
+							string(mustMarshalJSON(display.ToolCall.RawInput)) != `{"limit":5}` {
+							t.Fatal("routed read omitted its target or arguments")
+						}
+						assertOutcome(t, answerPrompt(t, proc, active, gate, permissionActorProvider), "allow-once")
+					}
+					response, err := proc.resolvePermissionRequest(t.Context(), read, permissionActorSystem)
+					if err != nil {
+						t.Fatal(err)
+					}
+					assertOutcome(t, response, "allow-once")
+					if receipt := collectEventsUntilCount(t, active.events, 1)[0]; receipt.Decision == "" {
+						t.Fatal("the daemon prompted for a read")
+					}
+				}
+			},
+		)
+		t.Run(
+			"Should apply the same daemon gate for routed and direct "+bridge+" requests [UT-056 UT-082]",
+			func(t *testing.T) {
+				t.Parallel()
+				proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, bridge, "minted")
+				proc.permissionTimeout = 5 * time.Second
+				const target = "compozy__worktree_create"
+				for _, routed := range []bool{false, true} {
+					id, args := target, input
+					if routed {
+						id = "compozy__tool_call"
+						args = map[string]any{"tool_id": target, "arguments": input}
+					}
+					gate := claudeRequest("compozy-hosted-tools", "dynamic", "mcp__compozy-hosted-tools__"+id)
+					gate.ToolCall.RawInput = args
+					if bridge == "codex" {
+						gate = codexRequest("compozy-hosted-tools")
+						gate.ToolCall.RawInput = map[string]any{
+							"server":    "compozy-hosted-tools",
+							"tool":      id,
+							"arguments": args,
+						}
+					}
+					if routed {
+						display, _ := proc.attributedPermission(gate, permissionActorProvider)
+						raw := buildPermissionEventRaw("request", decisionPending, display)
+						var receipt permissionEventRaw
+						if err := json.Unmarshal(
+							raw,
+							&receipt,
+						); err != nil || receipt.ToolID != target || receipt.ToolCall.Title != target ||
+							string(receipt.ToolInput) != `{"name":"fix-1200","workspace":"compozy"}` {
+							t.Fatalf("receipt %s %v", raw, err)
+						}
+					}
+					assertOutcome(t, answerPrompt(t, proc, active, gate, permissionActorProvider), "allow-once")
+					daemon := daemonRequest(target, acpsdk.ToolKindExecute)
+					changed := daemon
+					changed.ToolCall.RawInput = map[string]any{"name": "different"}
+					once := daemon
+					once.Options = options
+					if proc.answeredByHostedToolGate(daemon, permissionActorSystem, permissionSourceRule) ||
+						proc.consumeHostedApproval(changed) ||
+						proc.consumeHostedApproval(once) {
+						t.Fatal("ineligible prompt consumed an approval")
+					}
+					assertOutcome(t, answerPrompt(t, proc, active, changed, permissionActorSystem), "allow-once")
+					assertOutcome(t, answerPrompt(t, proc, active, once, permissionActorSystem), "allow-once")
+					response, err := proc.resolvePermissionRequest(t.Context(), daemon, permissionActorSystem)
+					if err != nil || len(active.events) != 0 {
+						t.Fatalf("repeated prompt: %v", err)
+					}
+					assertOutcome(t, response, "allow-once")
+				}
+			},
+		)
+	}
+	t.Run("Should separate ID-only denials and preserve the Codex receipt [UT-083]", func(t *testing.T) {
+		t.Parallel()
+		proc, active := newProcess(t, compozyconfig.PermissionModeApproveReads, "codex", "minted")
+		proc.permissionTimeout = 5 * time.Second
+		proc.permissionDenials = &PermissionDenials{}
+		for i, target := range []string{"compozy__worktree_create", "compozy__session_create"} {
+			id := fmt.Sprintf("announced-%d", i)
+			proc.observeHostedToolCall(
+				acpsdk.SessionUpdate{
+					ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
+						ToolCallId: acpsdk.ToolCallId(id),
+						RawInput: map[string]any{
+							"server":    "compozy-hosted-tools",
+							"tool":      "compozy__tool_call",
+							"arguments": map[string]any{"tool_id": target, "arguments": input},
+						},
+					},
+				},
+			)
+			request := acpsdk.RequestPermissionRequest{
+				SessionId: "sess-direct",
+				Options:   options,
+				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: acpsdk.ToolCallId(id), Kind: new(acpsdk.ToolKindExecute)},
+			}
+			result := make(chan error, 1)
+			go func() {
+				_, err := proc.resolvePermissionRequest(t.Context(), request, permissionActorProvider)
+				result <- err
+			}()
+			event := collectEventsUntilCount(t, active.events, 1)[0]
+			var receipt permissionEventRaw
+			if err := json.Unmarshal(
+				event.Raw,
+				&receipt,
+			); err != nil || event.Decision != "" || event.Title != target || receipt.ToolCall.ID != id || receipt.ToolID != target || len(receipt.Options) != 2 ||
+				receipt.Options[0].OptionID != "allow-once" {
+				t.Fatalf("pending %s = %s, %v", target, event.Raw, err)
+			}
+			if err := proc.ResolvePermission(
+				ApproveRequest{TurnID: "turn-hosted", Decision: string(decisionRejectOnce), ResolvedBy: "operator"},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+			collectEventsUntilCount(t, active.events, 1)
+			if i == 0 {
+				// Only expired prompts populate the repeat-denial cache.
+				display, _ := proc.attributedPermission(request, permissionActorProvider)
+				proc.permissionDenials.Record(permissionRequestDigest(display), proc.permissionDenials.Epoch())
+				response, err := proc.resolvePermissionRequest(t.Context(), request, permissionActorProvider)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOutcome(t, response, "reject-once")
+				if event := collectEventsUntilCount(t, active.events, 1)[0]; event.ResolvedByValue() != "repeat_denied" {
+					t.Fatal("the same announced call did not reuse its denial")
+				}
+			}
+		}
+	})
 	t.Run("Should not prompt for a Codex call identified by its announced tool call", func(t *testing.T) {
 		t.Parallel()
 		proc, active := newProcess(t, compozyconfig.PermissionModeApproveEdits, "codex", "minted")
@@ -3959,4 +4221,27 @@ func TestPrebindCommandAdmission(t *testing.T) {
 			t.Fatal("load snapshot lost")
 		}
 	})
+}
+
+func TestToolMetadataOnlyUpgrade(t *testing.T) {
+	t.Parallel()
+	proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+	active, err := proc.beginPrompt(t.Context(), "turn-meta", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.endPrompt(active)
+	for _, meta := range []string{`{"toolName":"lookup"}`, `{"toolName":"lookup","mcpServer":{"name":"catalog"}}`} {
+		raw := json.RawMessage(
+			`{"sessionId":"sess-direct","update":{"sessionUpdate":"tool_call","toolCallId":"tc","title":"lookup","kind":"other","status":"in_progress","_meta":{"claudeCode":` + meta + `}}}`,
+		)
+		if err := proc.handleSessionUpdate(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := collectEventsUntilCount(t, active.events, 2)
+	if events[0].ProviderMCPServer() != "" || events[1].ProviderMCPServer() != "catalog" ||
+		events[1].ProviderToolName() != "lookup" {
+		t.Fatal(events)
+	}
 }

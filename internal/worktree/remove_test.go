@@ -22,6 +22,21 @@ import (
 // Canonical suite: removal fencing, authoritative safety checks, and boot recovery.
 func TestServiceRemoveAndRecover(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve the checkout and removal state when reservation fails", func(t *testing.T) {
+		t.Parallel()
+		f := newRemovalTestFixture(t)
+		WithCheckoutReservations(refuseCheckout{path: f.item.Path})(f.service)
+		if _, err := f.service.Remove(t.Context(), f.workspace.ID, f.item.ID, true); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Remove returned %v", err)
+		}
+		if f.mustItem(t).State != StateReady || f.removeCalls.Load() != 0 {
+			t.Fatal("the removal fence changed without a reservation")
+		}
+		if _, err := os.Stat(f.item.Path); err != nil {
+			t.Fatalf("the checkout changed without a reservation: %v", err)
+		}
+	})
 	// Invariant UT-089: bound-side refusals identify both the side and its source; owner: removal safety.
 	t.Run("Should name a side and its source when refusing worktree removal", func(t *testing.T) {
 		t.Parallel()
@@ -857,7 +872,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 			t.Fatalf("stored removal = %#v, %v, want removed tombstone", stored, err)
 		}
 		commands := invocationCommands(fixture.runner.invocations())
-		if !containsCommandPrefix(commands, "--git-dir "+fixture.commonDir+" worktree remove ") {
+		if !hasCheckoutRemoval(commands, fixture.commonDir) {
 			t.Fatalf("Git calls = %#v, want non-force worktree removal", commands)
 		}
 		if containsCommandPrefix(commands, "update-ref -d ") {
@@ -936,10 +951,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		if getErr != nil || stored.State != StateReady {
 			t.Fatalf("stored refusal = %#v, %v, want ready", stored, getErr)
 		}
-		if containsCommandPrefix(
-			invocationCommands(fixture.runner.invocations()),
-			"--git-dir "+fixture.commonDir+" worktree remove ",
-		) {
+		if hasCheckoutRemoval(invocationCommands(fixture.runner.invocations()), fixture.commonDir) {
 			t.Fatal("dirty refusal invoked destructive Git removal")
 		}
 	})
@@ -959,10 +971,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		if !errors.Is(err, ErrDirtyRequiresForce) || refusalResult == nil {
 			t.Fatalf("Remove(TOCTOU) = %#v, %v, want dirty refusal", refusalResult, err)
 		}
-		if containsCommandPrefix(
-			invocationCommands(fixture.runner.invocations()),
-			"--git-dir "+fixture.commonDir+" worktree remove ",
-		) {
+		if hasCheckoutRemoval(invocationCommands(fixture.runner.invocations()), fixture.commonDir) {
 			t.Fatal("post-hook dirty state was removed")
 		}
 	})
@@ -1029,7 +1038,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		statusFailure := newRemovalTestFixture(t)
 		baseRun := statusFailure.runner.run
 		statusFailure.runner.run = func(call gitInvocation) gitResponse {
-			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch -z" {
+			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch --untracked-files=normal -z" {
 				return gitResponse{stderr: []byte("cannot read index"), err: errors.New("exit 128")}
 			}
 			return baseRun(call)
@@ -1642,6 +1651,13 @@ func linkTestCheckout(t *testing.T, commonDir, name string) (string, string) {
 	return path, adminGitDir
 }
 
+// hasCheckoutRemoval finds a `git worktree remove` for commonDir, with or without configuration options.
+func hasCheckoutRemoval(commands []string, commonDir string) bool {
+	return slices.ContainsFunc(commands, func(command string) bool {
+		return strings.HasPrefix(command, "--git-dir "+commonDir+" ") && strings.Contains(command, " worktree remove ")
+	})
+}
+
 func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 	t.Helper()
 	workspaceRoot := t.TempDir()
@@ -1690,7 +1706,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("someone-else\n")}
 			}
 			return gitResponse{stdout: []byte(fixture.item.Branch + "\n")}
-		case command == "status --porcelain=v2 --branch -z":
+		case command == "status --porcelain=v2 --branch --untracked-files=normal -z":
 			status := "# branch.oid head\x00# branch.head " + fixture.item.Branch + "\x00"
 			if fixture.dirty.Load() {
 				status += "? changed.txt\x00"
@@ -1720,7 +1736,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("  origin/feature/remove\n")}
 			}
 			return gitResponse{}
-		case strings.HasPrefix(command, "--git-dir "+commonDir+" worktree remove "):
+		case hasCheckoutRemoval([]string{command}, commonDir):
 			fixture.removeCalls.Store(fixture.removeCalls.Load() + 1)
 			if fixture.onRemove != nil {
 				fixture.onRemove()
@@ -1787,6 +1803,10 @@ func (g fixedSessionGuard) HasActiveSession(context.Context, string, string) (bo
 	return g.active, g.err
 }
 
+func (g fixedSessionGuard) ActiveSessionWorktrees(context.Context) (map[string]bool, error) {
+	return nil, g.err
+}
+
 func (g fixedSessionGuard) HasUnarchivedSession(context.Context, string, string) (bool, error) {
 	return g.bound, g.err
 }
@@ -1837,4 +1857,40 @@ type sideRemovalGuard struct{ fixedSessionGuard }
 
 func (sideRemovalGuard) SideSessionWorktreeBinding(context.Context, string, string, bool) (string, string, error) {
 	return "side-id", "source-id", nil
+}
+
+type refuseCheckout struct{ path string }
+
+func (r refuseCheckout) EnterShared(_ context.Context, path string) (func(), error) {
+	if path != r.path {
+		return nil, fmt.Errorf("unexpected checkout %q", path)
+	}
+	return nil, context.Canceled
+}
+
+// Measures collector work for a nested dependency tree, where per-entry cost must not grow with depth.
+func BenchmarkCollectNestedTrash(b *testing.B) {
+	b.ReportAllocs()
+	service := NewService(newMemoryWorktreeStore(), nil)
+	const files = 512
+	for b.Loop() {
+		b.StopTimer()
+		trash := filepath.Join(b.TempDir(), trashDirectory)
+		if err := prepareOwnedTrash(trash); err != nil {
+			b.Fatal(err)
+		}
+		leaf := filepath.Join(trash, "wt-nested", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
+		if err := os.MkdirAll(leaf, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		for index := range files {
+			if err := os.WriteFile(filepath.Join(leaf, strconv.Itoa(index)), nil, 0o600); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.StartTimer()
+		if err := service.collectTrashRoot(b.Context(), trash, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

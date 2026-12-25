@@ -5,6 +5,7 @@ export * from "./mcp";
 // Section metadata
 export {
   findSettingsSection,
+  getSettingsSectionGroups,
   SETTINGS_ROOT_PATH,
   SETTINGS_SECTION_GROUPS,
   SETTINGS_SECTIONS,
@@ -181,7 +182,7 @@ export {
   MCPSignInPopover,
   AttentionSystemStateChip,
   attentionSystemStateNote,
-  MCPSelectionStrip,
+  MCPServerDetail,
   MCPServerDeleteDialog,
   MCPServerEditor,
   MCPOverrideEditor,
@@ -189,6 +190,7 @@ export {
   MCPServersTableSkeleton,
   MCPServersManagementBody,
   MCPServersManagementDialogs,
+  MCPServersByRuntimeSkeleton,
   MCPServersByRuntimeView,
   SettingsPageRestartNotice,
   mcpServerRowTestId,
@@ -204,6 +206,7 @@ export {
   ProviderInspectView,
   ProviderLogo,
   ProviderModelCatalogStatus,
+  ProviderAdaptersGroup,
   ProviderUsageCollectionSection,
   ProviderUsageKeychainSection,
   ProviderUsageProvidersSection,

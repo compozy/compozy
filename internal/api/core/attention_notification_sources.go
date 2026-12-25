@@ -113,8 +113,8 @@ func (h *BaseHandlers) sessionNotificationItems(ctx context.Context) ([]contract
 		},
 	}
 	items := make([]contract.AttentionNotificationPayload, 0)
-	for _, query := range queries {
-		rows, err := sessionNotificationQueryItems(ctx, manager, query)
+	for i := range queries {
+		rows, err := sessionNotificationQueryItems(ctx, manager, &queries[i])
 		if err != nil {
 			return nil, err
 		}
@@ -124,11 +124,11 @@ func (h *BaseHandlers) sessionNotificationItems(ctx context.Context) ([]contract
 }
 
 func sessionNotificationQueryItems(
-	ctx context.Context, manager SessionPageManager, query session.ListQuery,
+	ctx context.Context, manager SessionPageManager, query *session.ListQuery,
 ) ([]contract.AttentionNotificationPayload, error) {
 	items := make([]contract.AttentionNotificationPayload, 0)
 	for {
-		page, err := manager.ListPage(ctx, query)
+		page, err := manager.ListPage(ctx, *query)
 		if err != nil {
 			return nil, err
 		}

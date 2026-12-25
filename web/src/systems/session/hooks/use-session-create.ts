@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -7,7 +9,10 @@ import { parseTerminalQuote } from "@/systems/terminal/parts";
 
 import { SessionCreateContext } from "../contexts/session-create-context-value";
 import { clearPendingTerminalQuote, holdPendingTerminalQuote } from "../lib/session-terminal-quote";
-import type { SessionCreateOpenOptions } from "../lib/session-create-target";
+import type {
+  SessionCreatedListener,
+  SessionCreateOpenOptions,
+} from "../lib/session-create-target";
 import type { SessionCreateStore } from "../stores/session-create-store";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
@@ -22,6 +27,8 @@ export function useSessionCreateStore(): SessionCreateStore {
 }
 
 export function useSessionCreateActions() {
+  const locale = useLocale();
+
   const store = useSessionCreateStore();
   const {
     dataScope,
@@ -37,11 +44,13 @@ export function useSessionCreateActions() {
   const scopedWorktree = useScopedWorktreeFilter(runtimeWorkspaceId, scopeId);
   const openForAgent = (agentName: string, options: SessionCreateOpenOptions = {}) => {
     if (!canStart) {
-      toast.error("Select an active workspace before starting a session.");
+      toast.error(
+        m.session_actions_select_an_active_workspace_before_starting_a_session({}, { locale })
+      );
       return;
     }
     if (!scopedWorktree.resolved) {
-      toast.error("Worktrees are not available yet. Try again.");
+      toast.error(m.session_actions_worktrees_are_not_available_yet_try_again({}, { locale }));
       return;
     }
     if (isSessionCreateSubmitting(store)) return;
@@ -60,6 +69,7 @@ export function useSessionCreateActions() {
       ...(options.computerId ? { computerId: options.computerId } : {}),
       ...(options.fixedComputer ? { fixedComputer: true } : {}),
       ...(options.folderId ? { folderId: options.folderId } : {}),
+      ...(options.onCreated ? { onCreated: options.onCreated } : {}),
       ...(options.workspaceId || options.profile
         ? { target: { project: options.workspaceId, profile: options.profile } }
         : {}),
@@ -71,11 +81,13 @@ export function useSessionCreateActions() {
 
   const openCreateDialog = (pendingPrompt?: string) => {
     if (!canStart) {
-      toast.error("Select an active workspace before starting a session.");
+      toast.error(
+        m.session_actions_select_an_active_workspace_before_starting_a_session({}, { locale })
+      );
       return;
     }
     if (!scopedWorktree.resolved) {
-      toast.error("Worktrees are not available yet. Try again.");
+      toast.error(m.session_actions_worktrees_are_not_available_yet_try_again({}, { locale }));
       return;
     }
     store.trigger.dialogOpened({
@@ -110,9 +122,14 @@ export function useSessionCreateActions() {
    * Starts session creation already pointed at one worktree, so the operator is
    * never asked to re-pick the environment they just came from.
    */
-  const openForWorktree = (workspaceId: string, worktreeId: string, computerId?: ComputerId) => {
+  const openForWorktree = (
+    workspaceId: string,
+    worktreeId: string,
+    computerId?: ComputerId,
+    onCreated?: SessionCreatedListener
+  ) => {
     if (workspaceId.trim() === "") {
-      toast.error("Choose a workspace before starting a session.");
+      toast.error(m.session_actions_choose_a_workspace_before_starting_a_session({}, { locale }));
       return;
     }
     if (isSessionCreateSubmitting(store)) return;
@@ -135,6 +152,7 @@ export function useSessionCreateActions() {
             target: { project: workspaceId, remoteWorktreeId: worktreeId },
           }
         : { environment: { kind: "worktree", worktreeId } }),
+      ...(onCreated ? { onCreated } : {}),
     });
   };
 

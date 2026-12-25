@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -49,7 +47,7 @@ func windowManagerConfigDiscovery(
 ) (configWindowManagerDiscovery, error) {
 	effective, err := windowmanager.EffectiveStoredKeymap(cfg.Shortcuts)
 	if err != nil {
-		return configWindowManagerDiscovery{}, fmt.Errorf("cli: resolve effective window-manager keymap: %w", err)
+		return configWindowManagerDiscovery{}, wrapCLIError("cli: resolve effective window-manager keymap", err)
 	}
 	return configWindowManagerDiscovery{
 		Config:    settingsWindowManagerPayloadFromConfig(cfg),

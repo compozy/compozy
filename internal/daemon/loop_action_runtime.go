@@ -64,6 +64,7 @@ type loopActionRuntime struct {
 	cancel                    context.CancelFunc
 	sem                       chan struct{}
 	spawnMu                   sync.Mutex
+	ownership                 loopActionOwnership
 	wg                        sync.WaitGroup
 	stopping                  atomic.Bool
 	heartbeatInterval         func(time.Duration) time.Duration
@@ -177,15 +178,13 @@ func (r *loopActionRuntime) startQueuedRun(
 	if r.stopping.Load() {
 		return
 	}
+	r.ownership.begin(snapshot.ID)
 	r.wg.Go(func() {
 		// Preserve composition-root recovery admission while the runtime owns cancellation.
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		stop := context.AfterFunc(r.root, cancel)
 		defer func() { stop(); cancel() }()
-		if err := r.executeStartedRun(runCtx, &snapshot, reason); err != nil &&
-			!errors.Is(err, context.Canceled) {
-			r.logError("daemon: execute loop action run", err, &payloadCopy)
-		}
+		r.finishQueuedRun(snapshot.ID, &payloadCopy, r.executeStartedRun(runCtx, &snapshot, reason))
 	})
 }
 

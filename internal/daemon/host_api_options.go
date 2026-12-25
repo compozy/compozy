@@ -28,6 +28,12 @@ func buildHostAPIOptions(
 	resourceStore resources.RawStore,
 ) []extensionpkg.HostAPIOption {
 	opts := []extensionpkg.HostAPIOption{
+		extensionpkg.WithHostAPIBrowser(func() extensionpkg.HostAPIBrowser {
+			if deps.Browser == nil {
+				return nil
+			}
+			return deps.Browser()
+		}),
 		extensionpkg.WithHostAPIAutomationGetter(deps.Automation),
 		extensionpkg.WithHostAPILoopExecutions(deps.LoopExecutions),
 		extensionpkg.WithHostAPIModelCatalogService(deps.ModelCatalog),

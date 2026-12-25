@@ -19,6 +19,7 @@ func registrySessionOperations() []OperationSpec {
 		clearSessionParentOperationSpec(),
 		moveSessionToProfileOperationSpec(),
 		getSessionCommandsOperationSpec(),
+		invokeSessionCommandOperationSpec(),
 		getSessionMCPOperationSpec(),
 		checkSessionMCPOperationSpec(),
 		searchSessionFilesOperationSpec(),

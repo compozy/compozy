@@ -1,0 +1,44 @@
+---
+title: "compozy agent skill review"
+description: "Revisar o conteúdo proposto para a skill antes da ativação"
+---
+
+## compozy agent skill review
+
+Revisar o conteúdo proposto para a skill antes da ativação
+
+### Opções
+
+```
+  -h, --help   ajuda para review
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                    | Descrição                      |
+| -------------------------------------------------------------------------- | ------------------------------ |
+| [compozy agent skill review approve](/docs/cli/agent/skill/review/approve) | Aprovar uma proposta de skill  |
+| [compozy agent skill review list](/docs/cli/agent/skill/review/list)       | Listar revisões de skills      |
+| [compozy agent skill review reject](/docs/cli/agent/skill/review/reject)   | Rejeitar uma proposta de skill |
+| [compozy agent skill review revert](/docs/cli/agent/skill/review/revert)   | Reverter uma revisão de skill  |
+| [compozy agent skill review show](/docs/cli/agent/skill/review/show)       | Mostrar uma revisão de skill   |

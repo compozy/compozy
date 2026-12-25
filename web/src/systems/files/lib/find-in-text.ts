@@ -1,9 +1,9 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import type { CodeViewerMatch } from "@compozy/ui";
 
 /** Matches past this many are not listed; the count reads "10,000+". */
 export const FIND_MATCH_LIMIT = 10_000;
-
-const COUNT = new Intl.NumberFormat("en-US");
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -45,14 +45,20 @@ export function firstMatchFrom(matches: readonly CodeViewerMatch[], line?: numbe
 }
 
 /** "3 of 17", "No results", or nothing before the first keystroke. */
-export function findCountLabel(find: {
-  query: string;
-  matches: readonly CodeViewerMatch[];
-  active: number | null;
-}): string {
+export function findCountLabel(
+  find: {
+    query: string;
+    matches: readonly CodeViewerMatch[];
+    active: number | null;
+  },
+  locale = getLocale()
+): string {
   if (find.query === "") return "";
-  if (find.matches.length === 0 || find.active === null) return "No results";
-  const total = COUNT.format(find.matches.length);
+  if (find.matches.length === 0 || find.active === null) return m.files_no_results({}, { locale });
+  const total = find.matches.length.toLocaleString(locale);
   const capped = find.matches.length >= FIND_MATCH_LIMIT ? `${total}+` : total;
-  return `${COUNT.format(find.active + 1)} of ${capped}`;
+  return m.files_value_of_capped(
+    { value: (find.active + 1).toLocaleString(locale), capped },
+    { locale }
+  );
 }

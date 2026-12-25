@@ -88,9 +88,10 @@ func (m *Manager) publishSubagentLifecycleEdge(ctx context.Context, before, afte
 	if service == nil {
 		return
 	}
-	// Terminal transcript queries wait for recorder finalization; that edge is
-	// delivered by finalizeStoppedOwned after releasing its finalization receipt.
-	if BadgeForInfo(before) != BadgeForInfo(after) && after.State != StateStopped &&
+	// Terminal transcript queries wait for recorder finalization; stopping and stopped
+	// edges are delivered by finalizeStoppedOwned after releasing its finalization receipt.
+	if BadgeForInfo(before) != BadgeForInfo(after) &&
+		after.State != StateStopped && after.State != StateStopping &&
 		after.Lineage != nil && after.Lineage.SpawnRole == store.SubagentSpawnRole {
 		m.logSubagentError(service.OnChildSettled(ctx, after.ID))
 	}
@@ -141,16 +142,21 @@ func (m *Manager) publishSubagentWakeCanceled(ctx context.Context, entry *store.
 		}
 	}
 }
-func (m *Manager) drainSubagentInputEvents(events <-chan acp.AgentEvent) (canceled, failed bool) {
+
+// drainSubagentInputEvents also reports a turn that the provider refused for a limit before any work.
+func (m *Manager) drainSubagentInputEvents(events <-chan acp.AgentEvent) (canceled, failed, limited bool) {
+	var progress promptRecoveryState
 	for event := range events {
+		progress.observeDelivered(event.Type)
 		if event.Type == acp.EventTypeError {
 			failed = true
+			_, limited = providerLimitReset(event)
 		}
 		if event.PromptStopReason == acp.PromptStopReasonCancelled {
 			canceled = true
 		}
 	}
-	return canceled, failed && !canceled
+	return canceled, failed && !canceled, limited && !canceled && !progress.workObserved
 }
 
 type subagentDispatchLockKey struct{}

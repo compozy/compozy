@@ -1,0 +1,53 @@
+---
+title: "compozy session side open"
+description: "Fazer uma pergunta paralela sem interromper a sessão"
+---
+
+## compozy session side open
+
+Fazer uma pergunta paralela sem interromper a sessão
+
+```
+compozy session side open <session-id> [message...] [flags]
+```
+
+### Opções
+
+```
+      --acp-option stringArray    Opção de configuração ACP como id=value (repetível)
+      --agent string              Agente da conversa paralela
+      --attachment stringArray    ID do anexo de origem ou caminho de arquivo local (repetível)
+  -h, --help                      ajuda para open
+      --idempotency-key string    Chave estável para nova tentativa (gerada se omitida)
+      --model string              Modelo da conversa paralela
+      --name string               Título para substituir o automático
+      --provider string           Provider da conversa paralela
+      --reasoning-effort string   Nível de raciocínio da conversa paralela
+      --speed string              Velocidade da conversa paralela (normal|fast)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session side open <session-id> [message...] -o json
+```

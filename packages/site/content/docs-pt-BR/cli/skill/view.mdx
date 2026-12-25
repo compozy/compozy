@@ -1,0 +1,57 @@
+---
+title: "compozy skill view"
+description: "Ler uma skill ou um de seus arquivos de recursos"
+---
+
+## compozy skill view
+
+Ler uma skill ou um de seus arquivos de recursos
+
+```
+compozy skill view <name> [flags]
+```
+
+### Exemplos
+
+```
+  # Renderizar uma skill como o bloco XML injetado nos agentes
+  compozy skill view code-review
+
+  # Ler um arquivo de recurso no diretório de uma skill
+  compozy skill view code-review --file references/checklist.md
+```
+
+### Opções
+
+```
+      --file string        Caminho relativo de arquivo no diretório da skill
+      --for-agent string   Resolver o conjunto efetivo de skills de um agente lógico
+  -h, --help               ajuda para view
+      --workspace string   Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy skill view <name> -o json
+```

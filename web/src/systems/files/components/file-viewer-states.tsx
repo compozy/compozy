@@ -1,17 +1,34 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
-import { Button, Empty, SkeletonText } from "@compozy/ui";
-import { AlertCircle, Ban, File, FileX, FolderX, ImageIcon, Lock } from "@compozy/ui/icons";
+import { Button, Empty, FileTypeIcon, SkeletonText } from "@compozy/ui";
+import {
+  AlertCircle,
+  Ban,
+  File,
+  FileX,
+  FolderTree,
+  FolderX,
+  Lock,
+  RefreshCw,
+  type LucideIcon,
+} from "@compozy/ui/icons";
 
-import { formatFileSize } from "../lib/format-file-size";
+import { formatFileSize } from "@/lib/format-file-size";
+
+/** Every state of the viewer pane has one text scale; the narrow tree panel takes the compact one. */
+const STATE_INSET = "px-6";
 
 export function FileViewerSelectState() {
+  const locale = useLocale();
+
   return (
     <Empty
-      size="compact"
       icon={File}
-      title="Select a file"
-      description="Pick a file in the tree to read it here."
+      title={m.files_select_a_file({}, { locale })}
+      description={m.files_pick_a_file_in_the_tree_to_read({}, { locale })}
+      className={STATE_INSET}
       data-testid="file-viewer-empty"
     />
   );
@@ -26,18 +43,58 @@ export function FileViewerLoadingState() {
 }
 
 export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?: ReactNode }) {
+  const locale = useLocale();
+
   return (
     <Empty
-      size="compact"
       icon={Ban}
-      title="Outside this project"
+      title={m.files_outside_this_project({}, { locale })}
       description={
-        <bdi dir="ltr" className="font-mono break-all">
+        <bdi dir="ltr" className="break-all">
           {path}
         </bdi>
       }
       action={openIn}
+      className={STATE_INSET}
       data-testid="file-viewer-outside"
+    />
+  );
+}
+
+/**
+ * A file that the viewer cannot show: its name, the reason, and what still helps.
+ * `icon` names a problem. Without it the state shows the icon of the file type.
+ */
+function UnshownFileState({
+  icon,
+  name,
+  reason,
+  detail,
+  action,
+  testId,
+}: {
+  icon?: LucideIcon;
+  name: string;
+  reason: string;
+  detail: ReactNode;
+  action?: ReactNode;
+  testId: string;
+}) {
+  return (
+    <Empty
+      icon={icon ?? <FileTypeIcon path={name} className="size-5" />}
+      titleAs="p"
+      title={<bdi dir="ltr">{name}</bdi>}
+      description={
+        <>
+          <span>{reason}</span>
+          {" · "}
+          {detail}
+        </>
+      }
+      action={action}
+      className={STATE_INSET}
+      data-testid={testId}
     />
   );
 }
@@ -45,28 +102,48 @@ export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?
 export function FileViewerNotFoundState({
   path,
   onRefreshTree,
+  onRevealFolder,
 }: {
   path: string;
   onRefreshTree?: () => void;
+  onRevealFolder?: (path: string) => void;
 }) {
+  const locale = useLocale();
+  const slash = path.lastIndexOf("/");
+  const folder = slash > 0 ? path.slice(0, slash) : null;
+
   return (
-    <Empty
-      size="compact"
+    <UnshownFileState
       icon={FileX}
-      title="File not found"
-      description={
-        <bdi dir="ltr" className="font-mono break-all">
+      name={path.slice(slash + 1)}
+      reason={m.files_file_not_found({}, { locale })}
+      detail={
+        <bdi dir="ltr" className="break-all">
           {path}
         </bdi>
       }
       action={
-        onRefreshTree ? (
-          <Button type="button" variant="outline" size="sm" onClick={onRefreshTree}>
-            Refresh tree
-          </Button>
-        ) : undefined
+        <>
+          {onRefreshTree ? (
+            <Button type="button" variant="outline" size="sm" onClick={onRefreshTree}>
+              <RefreshCw aria-hidden />
+              {m.files_refresh_tree({}, { locale })}
+            </Button>
+          ) : null}
+          {folder && onRevealFolder ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onRevealFolder(folder)}
+            >
+              <FolderTree aria-hidden />
+              {m.files_show_its_folder({}, { locale })}
+            </Button>
+          ) : null}
+        </>
       }
-      data-testid="file-viewer-not-found"
+      testId="file-viewer-not-found"
     />
   );
 }
@@ -75,51 +152,68 @@ export function FileViewerMessageState({
   title,
   description,
   testId,
+  compact = false,
   onRetry,
 }: {
   title: string;
   description?: ReactNode;
   testId: string;
+  /** For the tree panel. */
+  compact?: boolean;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
-      size="compact"
+      size={compact ? "compact" : "default"}
       icon={AlertCircle}
       title={title}
       description={description}
       action={
         onRetry ? (
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            Try again
+            {m.files_try_again({}, { locale })}
           </Button>
         ) : undefined
       }
+      className={compact ? "px-3" : STATE_INSET}
       data-testid={testId}
     />
   );
 }
 
-export function FileViewerBinaryState({ size }: { size: number }) {
+interface UnshownFileProps {
+  name: string;
+  size: number;
+  /** The ways out (`FileExitActions`). */
+  action?: ReactNode;
+}
+
+export function FileViewerBinaryState({ name, size, action }: UnshownFileProps) {
+  const locale = useLocale();
+
   return (
-    <Empty
-      size="compact"
-      icon={File}
-      title="Binary file"
-      description={`${formatFileSize(size)} · No preview`}
-      data-testid="file-viewer-binary"
+    <UnshownFileState
+      name={name}
+      reason={m.files_binary_file({}, { locale })}
+      detail={m.files_count_no_preview({ count: formatFileSize(size, locale) }, { locale })}
+      action={action}
+      testId="file-viewer-binary"
     />
   );
 }
 
-export function FileViewerImageTooLargeState({ size }: { size: number }) {
+export function FileViewerImageTooLargeState({ name, size, action }: UnshownFileProps) {
+  const locale = useLocale();
+
   return (
-    <Empty
-      size="compact"
-      icon={ImageIcon}
-      title="Image too large to preview"
-      description={formatFileSize(size)}
-      data-testid="file-viewer-image-too-large"
+    <UnshownFileState
+      name={name}
+      reason={m.files_image_too_large_to_preview({}, { locale })}
+      detail={formatFileSize(size, locale)}
+      action={action}
+      testId="file-viewer-image-too-large"
     />
   );
 }
@@ -133,30 +227,45 @@ export function FileViewerSensitiveState({
   revealing: boolean;
   onReveal: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
-      size="compact"
       icon={Lock}
-      title="Sensitive file"
-      description={`${formatFileSize(size)} · Its contents stay hidden until you show them.`}
+      title={m.files_sensitive_file({}, { locale })}
+      description={m.files_count_its_contents_stay_hidden_until_you_show(
+        { count: formatFileSize(size, locale) },
+        { locale }
+      )}
       action={
         <Button type="button" size="sm" disabled={revealing} onClick={onReveal}>
-          Show contents
+          {m.files_show_contents({}, { locale })}
         </Button>
       }
+      className={STATE_INSET}
       data-testid="file-viewer-sensitive"
     />
   );
 }
 
-export function FileTreeUnavailableState({ action }: { action?: ReactNode }) {
+export function FileTreeUnavailableState({
+  action,
+  compact = false,
+}: {
+  action?: ReactNode;
+  /** For the tree panel. */
+  compact?: boolean;
+}) {
+  const locale = useLocale();
+
   return (
     <Empty
-      size="compact"
+      size={compact ? "compact" : "default"}
       icon={FolderX}
-      title="This worktree is no longer on disk"
-      description="Its directory was removed, so there are no files to show."
+      title={m.files_this_worktree_is_no_longer_on_disk({}, { locale })}
+      description={m.files_its_directory_was_removed_so_there_are_no({}, { locale })}
       action={action}
+      className={compact ? "px-3" : STATE_INSET}
       data-testid="files-root-unavailable"
     />
   );

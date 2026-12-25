@@ -24,7 +24,7 @@ type suggestionTransitionContent struct {
 
 func (g *AutomationRepo) CreateSuggestion(
 	ctx context.Context,
-	suggestion automation.Suggestion,
+	suggestion *automation.Suggestion,
 	pendingCap int,
 ) (created automation.Suggestion, err error) {
 	if err := g.checkReady(ctx, "create automation suggestion"); err != nil {
@@ -199,7 +199,7 @@ func (g *AutomationRepo) ResolveSuggestion(
 			return automation.Suggestion{}, err
 		}
 		current.Status, current.ResolvedAt = to, &resolvedAt
-		observation, err = g.prepareSuggestionTransition(ctx, current, "")
+		observation, err = g.prepareSuggestionTransition(ctx, &current, "")
 		if err != nil {
 			return automation.Suggestion{}, err
 		}
@@ -305,9 +305,9 @@ func (g *AutomationRepo) RollbackSuggestionAcceptance(
 }
 
 func (g *AutomationRepo) normalizeSuggestionForCreate(
-	suggestion automation.Suggestion,
+	suggestion *automation.Suggestion,
 ) (automation.Suggestion, string, error) {
-	normalized := suggestion
+	normalized := *suggestion
 	normalized.ID = strings.TrimSpace(normalized.ID)
 	normalized.ProfileID = strings.TrimSpace(normalized.ProfileID)
 	if normalized.ID == "" {

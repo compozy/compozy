@@ -12,6 +12,7 @@ import {
   getSettingsObservability,
   getSettingsPersona,
   getSettingsProvider,
+  getSettingsProviderAdapters,
   getSettingsProviderUsage,
   getSettingsRestartStatus,
   getSettingsRoles,
@@ -94,7 +95,8 @@ export function settingsAttentionFilterForProfile(profile: string): SettingsAtte
   return profile === "default" ? { scope: "user" } : { scope: "profile", profile };
 }
 
-export function settingsUpdateOptions() {
+/** `restingInterval` applies while no update runs. */
+export function settingsUpdateOptions(restingInterval = SECTION_REFETCH_INTERVAL) {
   return queryOptions({
     queryKey: settingsKeys.updateStatus(),
     queryFn: ({ signal }) => getSettingsUpdate(signal),
@@ -102,7 +104,7 @@ export function settingsUpdateOptions() {
     // At rest this is a section read; a live operation makes it the progress
     // feed, so it tightens to 2s until the operation clears.
     refetchInterval: query =>
-      query.state.data?.operation ? UPDATE_OPERATION_POLL_INTERVAL : SECTION_REFETCH_INTERVAL,
+      query.state.data?.operation ? UPDATE_OPERATION_POLL_INTERVAL : restingInterval,
     retry: shouldRetrySettingsQuery,
   });
 }
@@ -152,9 +154,16 @@ export function settingsProviderUsageOptions() {
   return queryOptions({
     queryKey: settingsKeys.section("provider-usage"),
     queryFn: ({ signal }) => getSettingsProviderUsage(signal),
-    // The local daemon can answer while the browser is offline. Reread on reconnect.
-    networkMode: "always",
-    refetchOnReconnect: true,
+    staleTime: SECTION_STALE_TIME,
+    refetchInterval: SECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
+}
+
+export function settingsProviderAdaptersOptions() {
+  return queryOptions({
+    queryKey: settingsKeys.section("provider-adapters"),
+    queryFn: ({ signal }) => getSettingsProviderAdapters(signal),
     staleTime: SECTION_STALE_TIME,
     refetchInterval: SECTION_REFETCH_INTERVAL,
     retry: shouldRetrySettingsQuery,
@@ -195,12 +204,6 @@ export function settingsShellOptions() {
   return queryOptions({
     queryKey: settingsKeys.section("shell"),
     queryFn: ({ signal }) => getSettingsShell(signal),
-    // The shell section paints every client's Appearance fonts and is served by
-    // the local daemon, so a browser "offline" flag must not pause its reads.
-    // "always" turns reconnect refetches off by default; keep them so a read
-    // that failed while disconnected is retried when the connection returns.
-    networkMode: "always",
-    refetchOnReconnect: true,
     staleTime: SECTION_STALE_TIME,
     refetchInterval: SECTION_REFETCH_INTERVAL,
     retry: shouldRetrySettingsQuery,
@@ -327,7 +330,11 @@ export function settingsRuntimeMCPInventoryOptions(
   });
 }
 
-export function settingsRestartStatusOptions(operationId: string | null, enabled = true) {
+export function settingsRestartStatusOptions(
+  operationId: string | null,
+  enabled = true,
+  pollIntervalMs = RESTART_POLL_INTERVAL
+) {
   const active = Boolean(operationId) && enabled;
 
   return queryOptions({
@@ -338,10 +345,8 @@ export function settingsRestartStatusOptions(operationId: string | null, enabled
     refetchInterval: query =>
       isTerminalRestartStatus(query.state.data?.status) || isTerminalRestartError(query.state.error)
         ? false
-        : RESTART_POLL_INTERVAL,
+        : pollIntervalMs,
     refetchIntervalInBackground: true,
-    // The daemon is local: browser connectivity must not pause polling a restart.
-    networkMode: "always",
     retry: (failureCount, error) =>
       getErrorStatus(error) === 404 ? false : shouldRetrySettingsQuery(failureCount, error),
   });

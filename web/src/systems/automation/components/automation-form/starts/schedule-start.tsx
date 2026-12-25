@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { CalendarCheck, Repeat, Timer } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -6,32 +9,56 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  DEFAULT_SCHEDULE_TIMEZONES,
+  DateTimePicker,
   Field,
   FieldDescription,
   Input,
   PillGroup,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  TimePicker,
   Toggle,
   cn,
+  createDefaultOncePresets,
   type PillGroupItem,
 } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import {
+  ALL_DAYS,
   CRON_PARTS_HINT,
   SCHEDULE_EVERY_PICKS,
   SCHEDULE_QUICK_PICKS,
   scheduleClock,
   scheduleDayTime,
 } from "../../../lib/automation-form-schedule";
-import { localInputToDate, SCHEDULE_CONSTANTS, toRfc3339 } from "../../../lib/cron-engine";
+import { localInputToDate, scheduleConstants, toRfc3339 } from "../../../lib/cron-engine";
 import type { AutomationScheduleMode } from "../../../types";
 import { ScheduleReadout } from "./schedule-readout";
 
-const MODE_ITEMS: PillGroupItem<AutomationScheduleMode>[] = [
-  { value: "cron", label: withIcon(Repeat, "Repeats"), testId: "automation-schedule-mode-cron" },
-  { value: "every", label: withIcon(Timer, "Every…"), testId: "automation-schedule-mode-every" },
-  { value: "at", label: withIcon(CalendarCheck, "Once"), testId: "automation-schedule-mode-at" },
+const DEFAULT_TZ_VALUE = "__default__";
+
+const modeItemsForLocale = (locale = getLocale()): PillGroupItem<AutomationScheduleMode>[] => [
+  {
+    value: "cron",
+    label: withIcon(Repeat, m.automation_repeats({}, { locale })),
+    testId: "automation-schedule-mode-cron",
+  },
+  {
+    value: "every",
+    label: withIcon(Timer, m.automation_every_2({}, { locale })),
+    testId: "automation-schedule-mode-every",
+  },
+  {
+    value: "at",
+    label: withIcon(CalendarCheck, m.automation_once_2({}, { locale })),
+    testId: "automation-schedule-mode-at",
+  },
 ];
 
 function withIcon(Icon: typeof Repeat, label: string) {
@@ -45,27 +72,115 @@ function withIcon(Icon: typeof Repeat, label: string) {
 
 const READOUT_ID = "automation-schedule-readout";
 
+function buildTimezoneItems(
+  defaultZone: string | undefined,
+  explicitZone: string | undefined,
+  locale = getLocale()
+) {
+  const seen = new Set<string>();
+  const items: { value: string; label: string }[] = [
+    {
+      value: DEFAULT_TZ_VALUE,
+      label: defaultZone
+        ? m.automation_default_defaultzone({ defaultZone }, { locale })
+        : m.automation_default_utc({}, { locale }),
+    },
+  ];
+  const push = (id: string | undefined) => {
+    const trimmed = id?.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    items.push({ value: trimmed, label: trimmed });
+  };
+  push(explicitZone);
+  push(defaultZone);
+  for (const tz of DEFAULT_SCHEDULE_TIMEZONES) push(tz.id);
+  return items;
+}
+
+function ScheduleTimezonePicker({
+  draft,
+  form,
+}: {
+  draft: AutomationFormDraft;
+  form: AutomationFormModel;
+}) {
+  const locale = useLocale();
+
+  const explicitZone = draft.schedule.timezone?.trim() || "";
+  const items = buildTimezoneItems(form.timeZone, explicitZone, locale);
+  const selectedLabel =
+    items.find(item => item.value === (explicitZone || DEFAULT_TZ_VALUE))?.label ??
+    explicitZone ??
+    m.automation_default_utc({}, { locale });
+  return (
+    <div className="flex items-center gap-2">
+      <Select
+        onValueChange={next => {
+          if (typeof next !== "string") return;
+          form.onScheduleTimezone(next === DEFAULT_TZ_VALUE ? undefined : next);
+        }}
+        value={explicitZone || DEFAULT_TZ_VALUE}
+      >
+        <SelectTrigger
+          aria-label={m.automation_time_zone({}, { locale })}
+          className="h-8 w-48 bg-canvas text-small-body"
+          data-testid="automation-schedule-timezone-select"
+        >
+          <SelectValue>{selectedLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {items.map(item => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {form.effectiveTimeZone ? (
+        <span
+          className="font-mono text-form-hint text-subtle"
+          data-testid="automation-schedule-timezone"
+        >
+          · {form.effectiveTimeZone}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 interface ScheduleStartProps {
   draft: AutomationFormDraft;
   form: AutomationFormModel;
 }
 
-/** Schedule settings: Repeats (quick picks, days and a time, cron one level deeper), Every…, Once. */
+/** Schedule settings: Repeats (quick picks, days, TimePicker, cron disclosure), Every…, Once (DateTimePicker), and IANA timezone. */
 export function ScheduleStart({ draft, form }: ScheduleStartProps) {
+  const locale = useLocale();
+
   const schedule = draft.schedule;
+  const atDate = localInputToDate(schedule.time ?? "");
+
   return (
     <div className="flex flex-col gap-3">
-      <PillGroup
-        aria-label="Schedule type"
-        items={MODE_ITEMS}
-        onChange={form.onScheduleMode}
-        size="sm"
-        value={schedule.mode}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PillGroup
+          aria-label={m.automation_schedule_type({}, { locale })}
+          items={modeItemsForLocale(locale)}
+          onChange={form.onScheduleMode}
+          size="sm"
+          value={schedule.mode}
+        />
+        <ScheduleTimezonePicker draft={draft} form={form} />
+      </div>
       {schedule.mode === "cron" ? <RepeatsBuilder expr={schedule.expr ?? ""} form={form} /> : null}
       {schedule.mode === "every" ? (
         <div className="flex flex-col gap-3">
-          <div aria-label="Common intervals" className="flex flex-wrap gap-1.5" role="group">
+          <div
+            aria-label={m.automation_common_intervals({}, { locale })}
+            className="flex flex-wrap gap-1.5"
+            role="group"
+          >
             {SCHEDULE_EVERY_PICKS.map(pick => (
               <Toggle
                 className="font-mono"
@@ -81,7 +196,7 @@ export function ScheduleStart({ draft, form }: ScheduleStartProps) {
           <Input
             aria-describedby={READOUT_ID}
             aria-invalid={form.readout?.valid === false}
-            aria-label="Interval"
+            aria-label={m.automation_interval({}, { locale })}
             className="max-w-48 font-mono"
             onChange={event => form.onEveryInterval(event.target.value)}
             placeholder="30m"
@@ -91,23 +206,21 @@ export function ScheduleStart({ draft, form }: ScheduleStartProps) {
       ) : null}
       {schedule.mode === "at" ? (
         <div className="flex flex-wrap items-center gap-2.5">
-          <Input
+          <span className="sr-only" id="automation-once-at-label">
+            {m.automation_date_and_time({}, { locale })}
+          </span>
+          <DateTimePicker
             aria-describedby={READOUT_ID}
             aria-invalid={form.readout?.valid === false}
-            aria-label="Date and time"
-            className="w-auto"
-            onChange={event => form.onAtTime(event.target.value)}
-            type="datetime-local"
-            value={schedule.time ?? ""}
+            aria-labelledby="automation-once-at-label"
+            clearLabel={m.automation_clear_date_and_time({}, { locale })}
+            data-testid="automation-once-at-picker"
+            id="automation-once-at"
+            onValueChange={date => form.onAtTime(date ? toRfc3339(date) : "")}
+            placeholder={m.automation_pick_a_date_and_time_2({}, { locale })}
+            presets={createDefaultOncePresets(() => new Date(form.now), locale)}
+            value={atDate}
           />
-          <span
-            className="font-mono text-form-hint text-subtle"
-            data-testid="automation-schedule-timezone"
-          >
-            {form.timeZone
-              ? `· ${form.timeZone}${schedule.time ? ` (${toRfc3339(localInputToDate(schedule.time))})` : ""}`
-              : toRfc3339(localInputToDate(schedule.time ?? ""))}
-          </span>
         </div>
       ) : null}
       {/* Repeats places its readout above "Edit expression" (board VC-01). */}
@@ -119,17 +232,26 @@ export function ScheduleStart({ draft, form }: ScheduleStartProps) {
 }
 
 function RepeatsBuilder({ expr, form }: { expr: string; form: AutomationFormModel }) {
+  const locale = useLocale();
+
   const dayTime = scheduleDayTime(expr);
   const selectedDays = new Set(form.daysCleared ? [] : (dayTime?.days ?? []));
   // A shape the day picker can't show (every hour, a custom cron) disables it:
   // a click there would silently rewrite the schedule. Quick picks switch back.
   const builderApplies = dayTime !== null || form.daysCleared;
-  const [expressionOpen, setExpressionOpen] = useState(!builderApplies && !isQuickPick(expr));
+  const days = scheduleConstants(locale);
+  const [expressionOpen, setExpressionOpen] = useState(
+    !builderApplies && !isQuickPick(expr, locale)
+  );
 
   return (
     <div className="flex flex-col gap-3">
-      <div aria-label="Quick picks" className="flex flex-wrap gap-1.5" role="group">
-        {SCHEDULE_QUICK_PICKS.map(pick => (
+      <div
+        aria-label={m.automation_quick_picks({}, { locale })}
+        className="flex flex-wrap gap-1.5"
+        role="group"
+      >
+        {SCHEDULE_QUICK_PICKS(locale).map(pick => (
           <Toggle
             key={pick.expr}
             onPressedChange={() => form.onQuickPick(pick.expr)}
@@ -148,48 +270,38 @@ function RepeatsBuilder({ expr, form }: { expr: string; form: AutomationFormMode
         )}
         data-testid="automation-schedule-days-row"
       >
-        <span>On</span>
+        <span>{m.automation_on_days({}, { locale })}</span>
         <fieldset className="flex gap-1" disabled={!builderApplies}>
-          <legend className="sr-only">Days</legend>
-          {SCHEDULE_CONSTANTS.DOW_LONG.map((day, index) => (
+          <legend className="sr-only">{m.automation_days({}, { locale })}</legend>
+          {ALL_DAYS.map(day => (
             <Toggle
-              aria-label={day}
+              aria-label={days.DOW_LONG[day]}
               disabled={!builderApplies}
               key={day}
-              onPressedChange={() => form.onToggleDay(index)}
-              pressed={selectedDays.has(index)}
+              onPressedChange={() => form.onToggleDay(day)}
+              pressed={selectedDays.has(day)}
               size="sm"
             >
-              {SCHEDULE_CONSTANTS.DOW_SHORT[index].slice(0, 2)}
+              {days.DOW_SHORT[day].slice(0, 2)}
             </Toggle>
           ))}
         </fieldset>
-        <span>at</span>
-        <span className="inline-flex items-center gap-2">
-          <Input
-            aria-label="Time"
-            className="w-auto min-w-28 font-mono tabular-nums"
-            disabled={!builderApplies}
-            onChange={event => form.onTime(event.target.value)}
-            type="time"
-            value={scheduleClock(expr)}
-          />
-          {form.timeZone ? (
-            <span
-              className="font-mono text-form-hint text-subtle"
-              data-testid="automation-schedule-timezone"
-            >
-              · {form.timeZone}
-            </span>
-          ) : null}
-        </span>
+        <span>{m.automation_at({}, { locale })}</span>
+        <TimePicker
+          aria-label={m.automation_time({}, { locale })}
+          disabled={!builderApplies}
+          getNow={() => new Date(form.now)}
+          minuteStep={5}
+          onChange={form.onTime}
+          value={scheduleClock(expr)}
+        />
       </div>
       {form.readout ? <ScheduleReadout id={READOUT_ID} readout={form.readout} /> : null}
       <Collapsible onOpenChange={setExpressionOpen} open={expressionOpen}>
         <CollapsibleTrigger
           render={
             <Button className="h-auto px-0" size="sm" type="button" variant="link">
-              Edit expression
+              {m.automation_edit_expression({}, { locale })}
             </Button>
           }
         />
@@ -198,12 +310,12 @@ function RepeatsBuilder({ expr, form }: { expr: string; form: AutomationFormMode
             <Input
               aria-describedby={READOUT_ID}
               aria-invalid={form.readout?.valid === false && !form.daysCleared}
-              aria-label="Cron expression"
+              aria-label={m.automation_cron_expression({}, { locale })}
               className="max-w-64 font-mono"
               onChange={event => form.onCronExpr(event.target.value)}
               value={expr}
             />
-            <FieldDescription>{CRON_PARTS_HINT}</FieldDescription>
+            <FieldDescription>{CRON_PARTS_HINT(locale)}</FieldDescription>
           </Field>
         </CollapsibleContent>
       </Collapsible>
@@ -211,6 +323,6 @@ function RepeatsBuilder({ expr, form }: { expr: string; form: AutomationFormMode
   );
 }
 
-function isQuickPick(expr: string): boolean {
-  return SCHEDULE_QUICK_PICKS.some(pick => pick.expr === expr.trim());
+function isQuickPick(expr: string, locale = getLocale()): boolean {
+  return SCHEDULE_QUICK_PICKS(locale).some(pick => pick.expr === expr.trim());
 }

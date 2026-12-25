@@ -125,7 +125,7 @@ explicitly forbidden. Every write/delete/rollback against an existing file requi
 | History  | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
 | Rollback | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
 | Refresh  | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | n/a                    |
-| Compact  | `compozy agent context`        | `GET /api/agent/context`                                               | `agent.context.get`            | n/a                    |
+| Compact  | n/a                            | `GET /api/agent/context`                                               | `agent.context.get`            | n/a                    |
 
 CAS contract: every mutating transport carries `expected_digest` in the request body. HTTP
 `If-Match` headers are not honored — the body field is the deterministic CAS shape across CLI,
@@ -142,12 +142,17 @@ The response returns the new digest, previous digest, revision id, and bounded a
 metadata. Every successful mutation appends an `agent_soul_revisions` row before returning
 success.
 
+Text that you write in an editor stays in the history too. Before a managed write, delete, or
+rollback replaces a `SOUL.md` that changed outside CompozyOS, the service stores the current text as
+a revision with the actor `system`. Roll back to that revision to restore your text. If the service
+cannot store the text, the operation fails and the file does not change.
+
 ### Inspect, history, and rollback
 
 ```bash
 compozy agent soul inspect reviewer --json
 compozy agent soul history reviewer --json
-compozy agent soul rollback reviewer --revision rev_01J... --expected-digest sha256:current... --json
+compozy agent soul rollback reviewer --revision-id rev_01J... --expected-digest sha256:current... --json
 ```
 
 Rollback runs through the same validation and CAS path as a managed write. It rejects revisions

@@ -59,7 +59,7 @@ bytes; stop the daemon cleanly; back up the home.
    `config.retired_keys_archived`.
    The hook declaration that used `compaction_reason` loses that key (archived) and keeps running, observing every
    agent compaction; the same keys in an extension manifest are ignored with a warning. `compozy config set
-   memory.enabled true` is still refused (`cli: config path "memory.enabled" is not supported by config set`).
+   memory.enabled true` is still refused (`error: config path "memory.enabled" is not supported by config set`).
 3. The agent with memory toolsets starts its session; `tools.retired_ids_ignored` is logged and the rest of its
    policy applies. The extension loads with the memory entries dropped and `extension.retired_entries_ignored`
    warnings; its automation resource skips the `memory.consolidated` trigger with the same warning (entry

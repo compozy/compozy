@@ -16,8 +16,10 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/admission"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
+	"github.com/compozy/compozy/internal/doctor"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -72,6 +74,7 @@ type SessionManager = core.SessionManager
 type Observer interface {
 	core.Observer
 	session.Notifier
+	RuntimeSummary(ctx context.Context) (observe.RuntimeSummary, error)
 	Reconcile(ctx context.Context) (store.ReconcileResult, error)
 }
 
@@ -134,6 +137,20 @@ type observerRetentionStopper interface {
 	ShutdownRetention(context.Context) error
 }
 
+type observerOverviewCounter interface {
+	StartOverviewCounts(context.Context)
+	ShutdownOverviewCounts(context.Context) error
+}
+
+type observerEventSummaryStopper interface {
+	ShutdownEventSummaries(context.Context) error
+}
+
+var (
+	_ observerEventSummaryStopper = (*observe.Observer)(nil)
+	_ observerOverviewCounter     = (*observe.Observer)(nil)
+)
+
 type resourceReconcileDriverDeps struct {
 	Config              compozyconfig.Config
 	Logger              *slog.Logger
@@ -173,6 +190,7 @@ type extensionDevRuntime interface {
 }
 
 type extensionManagerDeps struct {
+	Browser           func() core.BrowserService
 	Registry          *extensionpkg.Registry
 	HomePaths         compozyconfig.HomePaths
 	Extensions        compozyconfig.ExtensionsConfig
@@ -222,48 +240,55 @@ type extensionLoopRunReader interface {
 type Daemon struct {
 	mu sync.Mutex
 
-	sessionMonitorOptions []monitor.Option
-	observeTerminal       func(terminal.Manager)
+	checkpointBootAttempts  int
+	checkpointBootBaseDelay time.Duration
+	sessionMonitorOptions   []monitor.Option
+	observeTerminal         func(terminal.Manager)
 
-	accountOptions       []account.Option
-	remoteAuthNow        func() time.Time
-	remoteHostClock      clockwork.Clock
-	automationClock      clockwork.Clock
-	computersOptions     []computers.Option
-	worktreeOptions      []worktree.Option
-	wrapRemoteTunnel     func(http.Handler) http.Handler
-	sshSetupOptions      sshsetup.Options
-	installCloudflared   func(context.Context, string) (string, error)
-	hostedRouteTransport http.RoundTripper
-	homePaths            compozyconfig.HomePaths
-	loadConfig           ConfigLoader
-	logger               *slog.Logger
-	closeLogger          func() error
-	now                  func() time.Time
-	pid                  func() int
-	processStartedAt     func(int) (time.Time, error)
-	processToken         func(int) (string, error)
-	acquireLock          func(path string, pid int) (*Lock, error)
-	openRegistry         registryOpener
-	newSessionManager    sessionManagerFactory
-	newObserver          observerFactory
-	initTelemetry        telemetryInitializer
-	newExtensionManager  extensionManagerFactory
-	newAutomationManager automationManagerFactory
-	newResourceReconcile resourceReconcileDriverFactory
-	httpFactory          ServerFactory
-	udsFactory           ServerFactory
-	signalProcess        func(int, syscall.Signal) error
-	processAlive         func(int) bool
-	executable           func() (string, error)
-	runtimeInstall       *runtimeInstall
-	exitProcess          func(int)
-	startDetached        detachedStartFunc
-	preflightReplacement restartPreflightFunc
-	signalCh             <-chan os.Signal
-	verifyBoundaries     bool
-	boundaryRoot         string
-	getenv               func(string) string
+	accountOptions                       []account.Option
+	cloudClientOptions                   []cloudclient.Option
+	remoteAuthNow                        func() time.Time
+	remoteHostClock                      clockwork.Clock
+	automationClock                      clockwork.Clock
+	computersOptions                     []computers.Option
+	worktreeOptions                      []worktree.Option
+	wrapRemoteTunnel                     func(http.Handler) http.Handler
+	sshSetupOptions                      sshsetup.Options
+	installCloudflared                   func(context.Context, string) (string, error)
+	hostedRouteTransport                 http.RoundTripper
+	hostedWebDistDir                     string
+	disableModelCatalogBackgroundRefresh bool
+	homePaths                            compozyconfig.HomePaths
+	loadConfig                           ConfigLoader
+	logger                               *slog.Logger
+	closeLogger                          func() error
+	processLogger                        bool
+	now                                  func() time.Time
+	hostLoadSource                       doctor.HostLoadSnapshotSource
+	pid                                  func() int
+	processStartedAt                     func(int) (time.Time, error)
+	processToken                         func(int) (string, error)
+	acquireLock                          func(path string, pid int) (*Lock, error)
+	openRegistry                         registryOpener
+	newSessionManager                    sessionManagerFactory
+	newObserver                          observerFactory
+	initTelemetry                        telemetryInitializer
+	newExtensionManager                  extensionManagerFactory
+	newAutomationManager                 automationManagerFactory
+	newResourceReconcile                 resourceReconcileDriverFactory
+	httpFactory                          ServerFactory
+	udsFactory                           ServerFactory
+	signalProcess                        func(int, syscall.Signal) error
+	processAlive                         func(int) bool
+	executable                           func() (string, error)
+	runtimeInstall                       *runtimeInstall
+	exitProcess                          func(int)
+	startDetached                        detachedStartFunc
+	preflightReplacement                 restartPreflightFunc
+	signalCh                             <-chan os.Signal
+	verifyBoundaries                     bool
+	boundaryRoot                         string
+	getenv                               func(string) string
 
 	readyCh          chan struct{}
 	readyClosed      bool

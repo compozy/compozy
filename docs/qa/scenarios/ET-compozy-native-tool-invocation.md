@@ -1,12 +1,12 @@
 ---
 id: ET-compozy-native-tool-invocation
 area: ET
-title: Invoke native tools through the Compozy namespaces
+title: Invoke native tools through the CompozyOS namespaces
 persona: Ada
 journey: J-validate-compozy-hard-cut
 expected: A managed session, including Codex on a macOS CGO-disabled build, and the operator CLI discover and invoke compozy__ native tools; hosted MCP advertises only compozy_host__ façade names from compozy-hosted-tools, and retired identifiers resolve as unknown without aliases.
 entry_points: compozy tool list|search|info|invoke -o json; managed session tool call; compozy mcp serve; hosted MCP tools/list and tools/call
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260727-runtime-legacy-identity;BUG-20260910-idle-session-high-cpu
 fix_status: fixed
 retest_status: pass
@@ -24,7 +24,7 @@ Go canary service passed three tests; Python and shell verification also passed.
 exercises managed session calls through `compozy-hosted-tools` without a CLI lease substitute.
 
 QA impact 2026-07-26: native ToolIDs, ToolsetIDs, and the hosted MCP façade now
-use the Compozy namespaces. Planning flag only; the next QA cycle owns real
+use the CompozyOS namespaces. Planning flag only; the next QA cycle owns real
 managed-session invocation plus explicit legacy-identifier rejection.
 
 QA impact 2026-08-13: reset because `compozy__config_get` now distinguishes an absent key with `config_path_not_found`, and extension-agent sessions share one skill resolver across native calls.
@@ -193,3 +193,17 @@ the same call with `--session` keeps the current behavior; `compozy__tool_info {
 `TestNativeSessionAwareAvailability`, `TestNativeSessionAwareToolInfo`,
 `TestDenialErrorForSessionRequired`, and the API tool error envelope suite. Current-head CI owns the
 integrated CLI/HTTP/UDS walk.
+
+## Native tool labels and child steps
+
+1. Invoke a catalogued tool such as `compozy__tool_search`. Compare the active and completed labels with the localized catalog.
+   The header shows the action and target. The inspector preserves the canonical ID.
+2. Use a fixture with an uncatalogued `compozy__*` ID. Expect `Using <name>` during execution and `Used <name>` on completion.
+   In `pt-BR`, expect `Usando <name>` and `Usou <name>`. The name omits the prefix and replaces underscores with spaces.
+3. Compare an MCP tool with an author-supplied `friendly_verb`. Its label stays verbatim across states and locales.
+4. Delegate work to a subagent that invokes two tools. Expand the parent row.
+   Each child connects to its parent through a curved branch. Check order and the absence of duplicate top-level steps.
+5. Inspect a successful read of a known MCP schema cache outside the workspace.
+   The internal reads disclosure retains the call. The default rows and work count exclude it.
+6. Repeat with a workspace JSON file and a failed cache read. Both stay visible.
+7. Reload in `en` and `pt-BR`. Compare labels, accessible names, child order and counts with the live session.

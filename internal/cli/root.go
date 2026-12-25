@@ -14,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
-	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -70,6 +69,8 @@ type commandDeps struct {
 	computerTarget                 func() (string, bool)
 	loadConfig                     func() (compozyconfig.Config, error)
 	windowManagerWarning           compozyconfig.LoadOption
+	configLoadWarning              func(error)
+	configOfflineNote              func()
 	resolveHome                    func() (compozyconfig.HomePaths, error)
 	resolveHomeForWorkspace        func(workspaceRoot string) (compozyconfig.HomePaths, error)
 	ensureHome                     func(compozyconfig.HomePaths) error
@@ -85,6 +86,7 @@ type commandDeps struct {
 	processMatchesStartTime        func(pid int, startedAt time.Time) bool
 	processOwnsFileLock            func(pid int, path string) (bool, error)
 	inspectDaemonLock              func(path string) (compozydaemon.LockOwner, error)
+	freeDiskBytes                  func(path string) (uint64, error)
 	executable                     func() (string, error)
 	getwd                          func() (string, error)
 	getenv                         func(string) string
@@ -113,10 +115,13 @@ type commandDeps struct {
 	inputIsTerminal                func(io.Reader) bool
 	outputIsTerminal               func(io.Writer) bool
 	runMCPServe                    mcpServeRunner
+	// progress prints what a long command waits for. It is nil when nobody reads stderr.
+	progress func(string, ...any)
 	// defaultLoadConfig and defaultNewClient record that withDefaults supplied these
 	// closures, so shell completion can rebuild them with warning output suppressed.
 	defaultLoadConfig bool
 	defaultNewClient  bool
+	homeOverride      string
 }
 
 // NewRootCommand constructs the CompozyOS v1 CLI command tree.
@@ -125,6 +130,7 @@ func NewRootCommand() *cobra.Command {
 }
 
 func newRootCommand(deps commandDeps) *cobra.Command {
+	completionDeps := deps
 	cmd := &cobra.Command{
 		Use:     rootCompozyKey,
 		Version: version.Current().Version,
@@ -142,7 +148,10 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	deps.windowManagerWarning = windowManagerWarningOutput(cmd)
+	deps.configLoadWarning = configLoadWarningOutput(cmd)
+	deps.configOfflineNote = configOfflineNoteOutput(cmd)
 	deps = deps.withDefaults()
+	deps.resolveHomeForWorkspace = projectHomeWarning(cmd, deps)
 	cmd.SetVersionTemplate("compozy {{.Version}}\n")
 	cmd.InitDefaultVersionFlag()
 	if deps.commandContext == nil {
@@ -154,7 +163,8 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 	registerRemovedGatewayCommands(cmd)
 	configureAccountGate(cmd, deps)
 	configureProfileIndependentCompletionCommands(cmd)
-	configureDynamicCompletions(cmd, deps)
+	configureDynamicCompletions(cmd, completionDeps)
+	configureLocalizedHelp(cmd)
 
 	return cmd
 }
@@ -170,6 +180,7 @@ func newVersionCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   rootVersionKey,
 		Short: "Print the CompozyOS version",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: struct {
@@ -193,13 +204,39 @@ func newVersionCommand() *cobra.Command {
 }
 
 func ExecuteContext(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
-	cmd := NewRootCommand()
+	return executeContextWithDeps(ctx, commandDeps{}, args, stdout, stderr)
+}
+
+// ExecuteContextInHome runs the CLI command tree against an explicit CompozyOS home
+// directory without mutating process-wide COMPOZY_HOME.
+func ExecuteContextInHome(
+	ctx context.Context,
+	home string,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	return executeContextWithDeps(ctx, commandDeps{homeOverride: home}, args, stdout, stderr)
+}
+
+func executeContextWithDeps(
+	ctx context.Context,
+	deps commandDeps,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	cmd := newRootCommand(deps)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 
-	if err := cmd.ExecuteContext(ctx); err != nil {
+	if err := unknownSubcommand(cmd, args); err != nil {
 		return writeExecutionError(stderr, args, err)
+	}
+	executed, err := cmd.ExecuteContextC(ctx)
+	if err != nil {
+		return writeExecutionError(stderr, args, commandValidationError(executed, err))
 	}
 	return 0
 }
@@ -220,62 +257,10 @@ func writeExecutionError(stderr io.Writer, args []string, err error) int {
 		}
 	}
 
-	if rendered, ok := renderHumanExecutionError(err); ok {
-		if _, writeErr := fmt.Fprintln(stderr, rendered); writeErr != nil {
-			return exitCode
-		}
-		return exitCode
-	}
-	if _, writeErr := fmt.Fprintf(stderr, "error: %v\n", err); writeErr != nil {
+	if _, writeErr := fmt.Fprintln(stderr, executionErrorText(args, err)); writeErr != nil {
 		return exitCode
 	}
 	return exitCode
-}
-
-func renderHumanExecutionError(err error) (string, bool) {
-	if removed, ok := errors.AsType[removedGatewayError](err); ok {
-		return removed.Error(), true
-	}
-	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
-		switch failure.payload.Code {
-		case "sign_in_required":
-			return accountSignInHint, true
-		case "installation_linked_to_other_account", "logout_requires_unlink":
-			return failure.payload.Error, true
-		}
-	}
-	if rendered, ok := renderAppTokenExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderSkillExposureExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderSkillSourceExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderProfileExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderTerminalExecutionError(err); ok {
-		return rendered, true
-	}
-	item, ok := diagnosticspkg.ItemFromError(err)
-	if !ok {
-		return "", false
-	}
-
-	title := strings.TrimSpace(item.Title)
-	if title == "" {
-		title = diagnosticspkg.Redact(err.Error())
-	}
-	lines := []string{"error: " + title}
-	if detail := strings.TrimSpace(item.Message); detail != "" && detail != title {
-		lines = append(lines, "  "+detail)
-	}
-	if command := strings.TrimSpace(item.SuggestedCommand); command != "" {
-		lines = append(lines, "try: "+command)
-	}
-	return strings.Join(lines, "\n"), true
 }
 
 func marshalWorktreeRemovalExecutionError(
@@ -295,8 +280,8 @@ func marshalWorktreeRemovalExecutionError(
 			[]string{
 				cliCodeKey,
 				"changed_files",
-				"insertions",
-				"deletions",
+				cliInsertionsKey,
+				cliDeletionsKey,
 				"unpushed_commits",
 				"exists_on_remote",
 				"leftover_files",
@@ -387,46 +372,8 @@ func marshalDaemonAPIExecutionError(args []string, payload contract.ErrorPayload
 		}{Type: automationErrorKey, Error: payload})
 		return append(encoded, '\n'), err == nil
 	case OutputToon:
-		return []byte(renderToonObject("error", []string{clientMessageKey}, []string{payload.Error})), true
-	default:
-		return nil, false
-	}
-}
-
-func marshalDiagnosticExecutionError(args []string, err error) ([]byte, bool) {
-	item, ok := diagnosticspkg.ItemFromError(err)
-	// Terminal's public contract requires JSON even for Cobra validation errors,
-	// which do not carry a diagnostic item. Keep every other command's existing
-	// human/JSONL error contract unchanged.
-	if !ok && (requestedOutputFormat(args) != OutputJSON || len(args) == 0 || args[0] != terminalCommandKey) {
-		return nil, false
-	}
-	if encoded, terminalError := marshalTerminalDiagnosticExecutionError(args, err); terminalError {
-		return encoded, true
-	}
-	payload := contract.ErrorPayload{Error: diagnosticspkg.Redact(err.Error())}
-	if ok {
-		payload.Diagnostic = &item
-	}
-	switch requestedOutputFormat(args) {
-	case OutputJSON:
-		encoded, marshalErr := json.Marshal(payload)
-		if marshalErr != nil {
-			return nil, false
-		}
-		return encoded, true
-	case OutputJSONL:
-		encoded, marshalErr := json.Marshal(struct {
-			Type  string                `json:"type"`
-			Error contract.ErrorPayload `json:"error"`
-		}{
-			Type:  clientErrorKey,
-			Error: payload,
-		})
-		if marshalErr != nil {
-			return nil, false
-		}
-		return append(encoded, '\n'), true
+		message := payload.Error + checkpointErrorHint(payload)
+		return []byte(renderToonObject("error", []string{clientMessageKey}, []string{message})), true
 	default:
 		return nil, false
 	}

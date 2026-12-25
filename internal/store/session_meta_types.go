@@ -92,7 +92,9 @@ type SessionMeta struct {
 	// RestartBoundary snapshots the last dispatched turn without adding transcript events.
 	// Older metadata omits it and is recovered from the existing prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
+	EarlyStopRetry  SessionEarlyStopRetry     `json:"early_stop_retry,omitzero"`
 	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
+	SidePromotion   *SessionSidePromotion   `json:"side_promotion,omitzero"`
 	Derivation      *SessionDerivation      `json:"derivation,omitzero"`
 	ImportedContext *SessionImportedContext `json:"imported_context,omitzero"`
 
@@ -108,6 +110,24 @@ type SessionMeta struct {
 	ParentSoulDigest string    `json:"parent_soul_digest,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// SessionEarlyStopRetry identifies an unanswered settlement independently of the
+// last dispatched prompt. An async clarification can start a turn without a dispatch.
+type SessionEarlyStopRetry struct {
+	// Boundary retains the settled turn's binding when a later command fails before it starts.
+	Boundary *SessionRestartCheckpoint `json:"boundary,omitzero"`
+	// AlarmPending separates delivery from classification. A dismissed alarm must stay dismissed.
+	AlarmPending    bool   `json:"alarm_pending,omitempty"`
+	TurnID          string `json:"turn_id"`
+	CreatorID       string `json:"creator_id"`
+	TranscriptEpoch int64  `json:"transcript_epoch"`
+}
+
+// Clone keeps the route snapshot private to each retry.
+func (r SessionEarlyStopRetry) Clone() SessionEarlyStopRetry {
+	r.Boundary = CloneSessionRestartCheckpoint(r.Boundary)
+	return r
 }
 
 // SessionRestartCheckpoint binds recovery to the policy and route accepted at dispatch.
@@ -311,6 +331,10 @@ func (m *SessionMeta) clearEmptyRuntimeBindingState() {
 
 // Validate ensures the metadata file remains aligned with the session index schema.
 func (m *SessionMeta) Validate() error {
+	return m.validate(false)
+}
+
+func (m *SessionMeta) validate(lineageNormalized bool) error {
 	if m == nil {
 		return errors.New("store: session meta is required")
 	}
@@ -331,10 +355,7 @@ func (m *SessionMeta) Validate() error {
 			return err
 		}
 	}
-	if err := ValidateSessionLineage(m.ID, m.Lineage); err != nil {
-		return err
-	}
-	if err := ValidateSessionLineageForType(m.SessionType, m.Lineage); err != nil {
+	if err := validateSessionMetaLineage(m.ID, m.SessionType, m.Lineage, lineageNormalized); err != nil {
 		return err
 	}
 	if m.Failure != nil {
@@ -370,8 +391,31 @@ func (m *SessionMeta) Validate() error {
 	return nil
 }
 
+func validateSessionMetaLineage(
+	sessionID string,
+	sessionType string,
+	lineage *SessionLineage,
+	lineageNormalized bool,
+) error {
+	if lineage != nil {
+		var err error
+		if lineageNormalized {
+			err = validateNormalizedSessionLineage(sessionID, lineage)
+		} else {
+			err = ValidateSessionLineage(sessionID, lineage)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ValidateSessionLineageForType(sessionType, lineage)
+}
+
 // validateSessionAdvertisedCommands rejects invalid or duplicate advertised commands.
 func validateSessionAdvertisedCommands(commands []SessionAdvertisedCommand) error {
+	if len(commands) == 0 {
+		return nil
+	}
 	seenCommands := make(map[string]struct{}, len(commands))
 	for _, command := range commands {
 		if err := command.Validate(); err != nil {
@@ -430,21 +474,18 @@ func validateSessionCreationMetadata(meta *SessionMeta) error {
 	if err := identity.Validate(); err != nil {
 		return err
 	}
-	profileRef, err := meta.CreationProfile.Ref()
+	canonicalProfile, err := meta.CreationProfile.CanonicalJSON()
 	if err != nil {
 		return err
 	}
-	if profileRef != identity.CreationProfileRef {
+	if profileRefFromCanonical(canonicalProfile) != identity.CreationProfileRef {
 		return fmt.Errorf("store: session creation profile ref does not match profile body")
 	}
-	policyDigest, err := meta.CreationProfile.PolicySpecDigest()
-	if err != nil {
-		return err
-	}
+	policyDigest := policySpecDigestFromCanonical(canonicalProfile)
 	if policyDigest != identity.PolicySpecDigest {
 		return fmt.Errorf("store: session policy digest does not match profile body")
 	}
-	creationDigest, err := meta.CreationProfile.CreationDigest(*meta.CreationOptions)
+	creationDigest, err := creationDigestFromPolicy(meta.CreationProfile.Version, policyDigest, *meta.CreationOptions)
 	if err != nil {
 		return err
 	}

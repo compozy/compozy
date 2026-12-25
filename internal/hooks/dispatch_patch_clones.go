@@ -70,10 +70,6 @@ func toolResultPatchDenied(patch ToolResultPatch) bool {
 	return patch.Deny
 }
 
-func coordinatorSpawnPatchDenied(patch CoordinatorSpawnPatch) bool {
-	return patch.Deny
-}
-
 func loopControlPatchDenied(patch LoopControlPatch) bool {
 	return patch.Deny
 }

@@ -1,0 +1,44 @@
+---
+title: "compozy marketplace"
+description: "Descobrir recursos do CompozyOS disponíveis para instalação"
+---
+
+## compozy marketplace
+
+Descobrir recursos do CompozyOS disponíveis para instalação
+
+### Opções
+
+```
+  -h, --help   ajuda para marketplace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                            | Descrição                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------- |
+| [compozy marketplace categories](/docs/cli/marketplace/categories) | Listar categorias do Marketplace e suas contagens |
+| [compozy marketplace info](/docs/cli/marketplace/info)             | Mostrar um item do Marketplace                    |
+| [compozy marketplace refresh](/docs/cli/marketplace/refresh)       | Atualizar o catálogo do Marketplace               |
+| [compozy marketplace search](/docs/cli/marketplace/search)         | Buscar ou explorar o Marketplace                  |
+| [compozy marketplace sources](/docs/cli/marketplace/sources)       | Gerenciar origens de plugins do Marketplace       |

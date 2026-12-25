@@ -2,18 +2,21 @@ package sessionprocess
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -255,19 +258,23 @@ func TestTerminationAuditFailure(t *testing.T) {
 			indexed[id] = Process{PID: id.PID, TerminalID: "terminal", Owner: Owner{SessionID: "sess-test"}}
 		}
 		results, err := service.terminateTargets(t.Context(), ids, indexed)
-		if !errors.Is(err, source.failure) || len(results) != 2 || source.closes != 2 || source.audits != 2 {
-			t.Fatalf("results=%v closes=%d audits=%d error=%v", results, source.closes, source.audits, err)
+		if !errors.Is(err, source.failure) || len(results) != 2 || source.closes.Load() != 2 || source.audits != 2 {
+			t.Fatalf("results=%v closes=%d audits=%d error=%v", results, source.closes.Load(), source.audits, err)
 		}
 	})
 }
 
 type failingAuditSource struct {
 	attributionSource
-	failure        error
-	closes, audits int
+	failure error
+	closes  atomic.Int32
+	audits  int
 }
 
-func (s *failingAuditSource) CloseTerminal(context.Context, Process) error { s.closes++; return nil }
+func (s *failingAuditSource) CloseTerminal(context.Context, Process) error {
+	s.closes.Add(1)
+	return nil
+}
 func (s *failingAuditSource) RecordTermination(context.Context, Process, Result) error {
 	s.audits++
 	return s.failure
@@ -378,7 +385,7 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 			},
 		}
 		owners := []Owner{owner}
-		snap, err := service.refresh(t.Context(), owners, false)
+		snap, err := service.refresh(t.Context(), owners)
 		if err != nil || len(snap.Processes) != 1 || identity(snap.Processes[0].ScannedProcess) != id ||
 			snap.Processes[0].Kind != kindBackground {
 			t.Fatalf("detached process not retained: snapshot=%+v err=%v", snap, err)
@@ -389,7 +396,7 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		if err := child.Wait(); err != nil {
 			t.Fatal(err)
 		}
-		snap, err = service.refresh(t.Context(), owners, false)
+		snap, err = service.refresh(t.Context(), owners)
 		if err != nil || len(snap.Processes) != 0 || len(service.observations) != 0 {
 			t.Fatalf("exited process retained: snapshot=%+v observations=%+v err=%v", snap, service.observations, err)
 		}
@@ -449,6 +456,65 @@ func TestAfterStopBudget(t *testing.T) {
 	})
 }
 
+// Invariant: the cleanup of a stopped session reports a captured process only while that exact process runs.
+// Owner/canonical suite: sessionprocess orchestration with real OS identity checks.
+func TestAfterStopReportsOnlyLiveProcesses(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("process inspection unsupported")
+	}
+	live, err := procutil.InspectProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused := live
+	reused.StartedAt = live.StartedAt.Add(-time.Hour)
+	child := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone, inspectErr := procutil.InspectProcess(child.Process.Pid)
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(); err == nil {
+		t.Fatal("killed child reported success")
+	}
+	if inspectErr != nil {
+		t.Fatal(inspectErr)
+	}
+	for _, tc := range []struct {
+		name    string
+		process procutil.ScannedProcess
+		warns   bool
+	}{
+		{"Should accept a process that already exited", gone, false},
+		{"Should accept a PID that a new process owns", reused, false},
+		{"Should report a live process that lost its ownership evidence", live, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			service := &Service{
+				runCtx: t.Context(), source: attributionSource{}, store: discardObservations{},
+				observations: make(map[Identity]Observation), logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				snapshot: Snapshot{Supported: true, Processes: []Process{
+					{ScannedProcess: tc.process, Owner: Owner{SessionID: "sess-stopped"}},
+				}},
+			}
+			service.AfterStop("sess-stopped", func(context.Context) error { return nil })
+			service.work.Wait()
+			output := logs.String()
+			if warned := strings.Contains(output, "Session process termination unverified"); warned != tc.warns {
+				t.Fatalf("termination warning = %t, want %t:\n%s", warned, tc.warns, output)
+			}
+			if tc.warns && !strings.Contains(output, "process ownership could not be verified") {
+				t.Fatalf("termination warning has no cause:\n%s", output)
+			}
+		})
+	}
+}
+
 type cleanupDeadlineSource struct {
 	attributionSource
 	seen chan context.Context
@@ -487,6 +553,39 @@ func TestUnauthorizedTerminationTargets(t *testing.T) {
 			}
 		}
 	})
+	for _, tc := range []struct{ name, owner, outcome string }{
+		{"Should report the exit of a process that the caller already saw", "sess-caller", "already_exited"},
+		{"Should not report the exit of a process of another session", "sess-other", "unproven"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS == "windows" {
+				t.Skip("process inspection unsupported")
+			}
+			exitedProcess, err := procutil.InspectProcess(os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			exitedProcess.StartedAt = exitedProcess.StartedAt.Add(-time.Hour)
+			service := &Service{
+				runCtx: t.Context(), source: attributionSource{}, store: discardObservations{},
+				observations: make(map[Identity]Observation), logger: slog.New(slog.DiscardHandler),
+				snapshot: Snapshot{Supported: true, Processes: []Process{
+					{ScannedProcess: exitedProcess, Owner: Owner{SessionID: tc.owner}},
+				}},
+			}
+			results, err := service.Terminate(
+				t.Context(), "sess-caller", []Identity{identity(exitedProcess)}, Targets,
+				func(o Owner) bool { return o.SessionID == "sess-caller" },
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(results) != 1 || results[0].Outcome != tc.outcome {
+				t.Fatalf("Terminate() = %+v, want outcome %q", results, tc.outcome)
+			}
+		})
+	}
 }
 
 // Invariant: cleanup registered before a resume cannot signal the new run's processes.
@@ -683,16 +782,99 @@ func (discardObservations) SaveProcessObservations(context.Context, []Observatio
 // Owning layer/canonical suite: sessionprocess attribution and capture.
 func TestProcessCaptureCancellation(t *testing.T) {
 	t.Run("Should cancel a queued scan without waiting for its predecessor", func(t *testing.T) {
-		var service Service
+		service := &Service{source: attributionSource{}}
 		if err := service.lockScan(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		defer service.scanGate.Release(1)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := service.refresh(ctx, nil, true); !errors.Is(err, context.Canceled) {
+		if _, err := service.Refresh(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("queued refresh error = %v", err)
 		}
+	})
+}
+
+type gatedOwnersSource struct {
+	attributionSource
+	reads   atomic.Int32
+	release chan struct{}
+}
+
+var errOwnersRead = errors.New("stop at the owner I/O boundary")
+
+func (s *gatedOwnersSource) Owners(ctx context.Context) ([]Owner, error) {
+	s.reads.Add(1)
+	select {
+	case <-s.release:
+		return nil, errOwnersRead
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Invariant: callers of a full scan share one that starts after their call, and no caller inherits
+// the cancellation of another.
+// Owning layer/canonical suite: sessionprocess capture scheduling, stopped at the owner I/O boundary.
+func TestSharedRefresh(t *testing.T) {
+	t.Parallel()
+	refresh := func(ctx context.Context, service *Service, result chan<- error) {
+		_, err := service.Refresh(ctx)
+		result <- err
+	}
+	t.Run("Should give the callers that arrive during a scan one later scan", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			source := &gatedOwnersSource{release: make(chan struct{})}
+			service := &Service{source: source}
+			results := make(chan error, 4)
+			go refresh(t.Context(), service, results)
+			synctest.Wait()
+			for range 3 {
+				go refresh(t.Context(), service, results)
+			}
+			synctest.Wait()
+			if reads := source.reads.Load(); reads != 1 {
+				t.Fatalf("scans during the first scan = %d, want 1", reads)
+			}
+			source.release <- struct{}{}
+			source.release <- struct{}{}
+			for range 4 {
+				if err := <-results; !errors.Is(err, errOwnersRead) {
+					t.Fatalf("refresh error = %v, want the shared scan error", err)
+				}
+			}
+			if reads := source.reads.Load(); reads != 2 {
+				t.Fatalf("scans for four callers = %d, want 2", reads)
+			}
+		})
+	})
+
+	t.Run("Should scan for the remaining callers after the first caller leaves", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			source := &gatedOwnersSource{release: make(chan struct{})}
+			service := &Service{source: source}
+			if err := service.lockScan(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			first, second := make(chan error, 1), make(chan error, 1)
+			firstCtx, leave := context.WithCancel(t.Context())
+			defer leave()
+			go refresh(firstCtx, service, first)
+			synctest.Wait()
+			go refresh(t.Context(), service, second)
+			synctest.Wait()
+			leave()
+			if err := <-first; !errors.Is(err, context.Canceled) {
+				t.Fatalf("first refresh error = %v, want canceled", err)
+			}
+			service.scanGate.Release(1)
+			source.release <- struct{}{}
+			if err := <-second; !errors.Is(err, errOwnersRead) {
+				t.Fatalf("second refresh error = %v, want its own scan result", err)
+			}
+		})
 	})
 }
 
@@ -956,4 +1138,266 @@ func (s *processDemandSource) ProcessActivity() (bool, bool) {
 func (s *processDemandSource) Owners(context.Context) ([]Owner, error) {
 	s.reads.Add(1)
 	return nil, errors.New("stop before OS scan")
+}
+
+func TestCheckoutSnapshot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should include only the working directory of an external process in checkout scans", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("process inspection unsupported")
+		}
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The scan must keep each byte of the path.
+		root = root + string(filepath.Separator) + "work tree\nsecond line"
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		child := exec.CommandContext(t.Context(), "/bin/sh", "-c", "read release || exit 0")
+		child.Dir = root
+		child.Env = []string{"PATH=/usr/bin:/bin"}
+		input, err := child.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := input.Close(); err != nil {
+				t.Errorf("close watcher input: %v", err)
+			}
+			if err := child.Wait(); err != nil {
+				t.Errorf("wait for watcher: %v", err)
+			}
+		}()
+		service := &Service{source: attributionSource{}, store: discardObservations{}}
+		snapshot, err := service.CheckoutSnapshot(t.Context())
+		if err != nil || !snapshot.Supported {
+			t.Fatalf("checkout scan supported = %t, error = %v", snapshot.Supported, err)
+		}
+		if !slices.ContainsFunc(snapshot.Processes, func(p Process) bool {
+			return p.CWD == root && p.Owner.SessionID == "" && p.PID == 0 && p.Command == "" && p.Argv0 == ""
+		}) {
+			t.Fatal("the checkout scan did not isolate the external working directory")
+		}
+		if len(service.snapshot.Processes) != 0 || len(service.observations) != 0 {
+			t.Fatal("the checkout scan published an external process")
+		}
+		public, err := service.Refresh(t.Context())
+		if err != nil || slices.ContainsFunc(public.Processes, func(p Process) bool {
+			return p.PID == child.Process.Pid || p.CWD == root
+		}) {
+			t.Fatalf("the process list did not exclude the external watcher: %v", err)
+		}
+	})
+
+	t.Run("Should identify the verified leader and attached tools in a protected group", func(t *testing.T) {
+		t.Parallel()
+		start := time.Unix(123, 0)
+		pid := os.Getpid() + 1
+		owner := Owner{SessionID: "session", LeaderPID: pid, LeaderStartedAt: start, Live: true}
+		root := t.TempDir()
+		raw := procutil.ProcessSnapshot{Supported: true, ScannedAt: start, Processes: []procutil.ScannedProcess{
+			{PID: pid, PGID: pid, StartedAt: start, CWD: root},
+			{PID: pid + 1, PGID: pid, PPID: pid, StartedAt: start, CWD: root},
+			{PID: pid + 2, PGID: pid, PPID: 1, StartedAt: start, CWD: root, Zombie: true},
+		}}
+		service := &Service{source: attributionSource{}}
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, false)
+		rows := snapshot.Processes
+		if snapshot.Incomplete || len(rows) != 2 || !slices.ContainsFunc(rows, func(p Process) bool {
+			return p.PID == pid && p.Owner == owner
+		}) || !slices.ContainsFunc(rows, func(p Process) bool {
+			return p.PID == pid+1 && p.Owner == owner && p.Kind == kindTool
+		}) {
+			t.Fatalf("runtime checkout rows = %+v", rows)
+		}
+		if len(scan.processes(groups)) != 0 {
+			t.Fatal("the protected group reached the public inventory")
+		}
+	})
+
+	t.Run("Should reject a session marker as proof of a reused leader PID", func(t *testing.T) {
+		t.Parallel()
+		start := time.Unix(123, 0)
+		pid := os.Getpid() + 1
+		owner := Owner{SessionID: "session", LeaderPID: pid, LeaderKernelToken: "original", Live: true}
+		raw := procutil.ProcessSnapshot{Supported: true, ScannedAt: start, Processes: []procutil.ScannedProcess{{
+			PID: pid, PGID: pid, StartedAt: start, SessionID: owner.SessionID, KernelToken: "reused", CWD: t.TempDir(),
+		}}}
+		service := &Service{source: attributionSource{}}
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, false)
+		rows := snapshot.Processes
+		if snapshot.Incomplete || len(rows) != 1 || rows[0].Owner.SessionID != owner.SessionID ||
+			rows[0].Owner.LeaderPID != 0 {
+			t.Fatalf("unverified runtime = %+v", rows)
+		}
+	})
+
+	t.Run("Should exempt an unreadable opaque process only outside sessions and terminals", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		start := time.Unix(123, 0)
+		pid := os.Getpid() + 1
+		parent := procutil.ScannedProcess{PID: pid, PGID: pid, StartedAt: start, CWD: t.TempDir()}
+		child := procutil.ScannedProcess{PID: pid + 1, PGID: pid, PPID: pid, StartedAt: start.Add(time.Second)}
+		owner := Owner{SessionID: "session", ProfileID: "profile", LeaderPID: pid, LeaderStartedAt: start, Live: true}
+		terminal := Terminal{ID: "terminal", PID: pid, StartedAt: start, Owner: owner}
+		service := &Service{source: attributionSource{}}
+		// A sandboxed browser renderer of the daemon user denies its directory like another user's process.
+		for _, kind := range []struct {
+			name      string
+			otherUser bool
+		}{{name: "another user", otherUser: true}, {name: "denied same user"}} {
+			verified, incomplete, err := collectCheckoutDirectories(ctx, []procutil.ScannedProcess{child},
+				func(int) (string, error) { return "", os.ErrPermission },
+				func(int) (procutil.ScannedProcess, error) { return child, nil },
+				func(int) bool { return kind.otherUser })
+			if err != nil || incomplete || len(verified) != 1 {
+				t.Fatalf(
+					"%s before attribution = %+v, incomplete = %t, error = %v",
+					kind.name,
+					verified,
+					incomplete,
+					err,
+				)
+			}
+			raw := procutil.ProcessSnapshot{
+				Supported: true,
+				ScannedAt: child.StartedAt,
+				Processes: append(verified, parent),
+			}
+			for _, tc := range []struct {
+				name      string
+				owners    []Owner
+				terminals []Terminal
+				blocked   bool
+			}{
+				{name: "system service"},
+				{name: "session descendant", owners: []Owner{owner}, blocked: true},
+				{name: "terminal group member", terminals: []Terminal{terminal}, blocked: true},
+			} {
+				scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete)
+				found := slices.ContainsFunc(snapshot.Processes, func(p Process) bool {
+					return p.PID == child.PID && p.CWD == "" && p.Owner.SessionID == owner.SessionID
+				})
+				if snapshot.Incomplete != tc.blocked || found != tc.blocked {
+					t.Fatalf("%s %s snapshot = %+v", kind.name, tc.name, snapshot)
+				}
+			}
+		}
+	})
+
+	t.Run("Should include an external PID 1 without disclosing its identity", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		scan := &attributionScan{
+			selfPID: 2,
+			byPID: map[int]procutil.ScannedProcess{
+				1: {PID: 1, CWD: root, Command: "external"},
+				2: {PID: 2, CWD: t.TempDir()},
+			},
+		}
+		snapshot := scan.checkoutSnapshot(nil, time.Now(), false)
+		rows := snapshot.Processes
+		if snapshot.Incomplete || len(rows) != 1 || rows[0].CWD != root || rows[0].PID != 0 || rows[0].Command != "" {
+			t.Fatalf("external checkout rows = %+v", rows)
+		}
+	})
+}
+
+func TestCheckoutDirectoryIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should exclude kernel threads before reading the working directory", func(t *testing.T) {
+		t.Parallel()
+		kernel := procutil.ScannedProcess{PID: os.Getpid() + 1, KernelThread: true, StartedAt: time.Unix(11, 0)}
+		verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{kernel},
+			func(int) (string, error) {
+				t.Error("read the working directory of a kernel thread")
+				return "", os.ErrNotExist
+			},
+			func(int) (procutil.ScannedProcess, error) { return kernel, nil }, func(int) bool { return false })
+		if err != nil || incomplete || len(verified) != 0 {
+			t.Fatalf("verified = %v, incomplete = %t, error = %v", verified, incomplete, err)
+		}
+	})
+	t.Run("Should refuse a live process with a missing cwd when foreign ownership is unproven", func(t *testing.T) {
+		t.Parallel()
+		p := procutil.ScannedProcess{PID: os.Getpid() + 1, StartedAt: time.Unix(11, 0)}
+		for _, readErr := range []error{nil, os.ErrNotExist} {
+			verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{p},
+				func(int) (string, error) { return "", readErr },
+				func(int) (procutil.ScannedProcess, error) { return p, nil }, func(int) bool { return false })
+			scan := newAttributionScan(procutil.ProcessSnapshot{Processes: verified}, nil, 0)
+			snapshot := scan.checkoutSnapshot(nil, time.Now(), incomplete)
+			if err != nil || !snapshot.Incomplete || len(verified) != 0 {
+				t.Fatalf("cwd error %v, snapshot = %+v, verified = %v, err = %v", readErr, snapshot, verified, err)
+			}
+		}
+	})
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name                    string
+		path                    string
+		readErr, inspectErr     error
+		reused, marked, foreign bool
+		want                    error
+	}{
+		{name: "Should accept a verified directory", path: root},
+		{name: "Should ignore an exited process", inspectErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
+		{name: "Should ignore an exit during the read", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
+		{name: "Should retain a non-dumpable process of the same user for attribution", readErr: os.ErrPermission},
+		{
+			name:    "Should refuse a non-dumpable process with a session marker",
+			readErr: os.ErrPermission, marked: true, want: errCheckoutScanIncomplete,
+		},
+		{name: "Should retain an unreadable system service for attribution", readErr: os.ErrPermission, foreign: true},
+		{name: "Should retain an absent directory for another user", foreign: true},
+		{name: "Should retain a readable directory for another user", path: root, foreign: true},
+		{
+			name:   "Should refuse a session marker without a directory after a change of user",
+			marked: true, foreign: true, want: errCheckoutScanIncomplete,
+		},
+		{name: "Should refuse a reused PID across users", foreign: true, reused: true, want: errCheckoutScanIncomplete},
+		{name: "Should refuse an absent directory for a live process", want: errCheckoutScanIncomplete},
+		{name: "Should refuse an unverified process", path: root, inspectErr: os.ErrPermission, want: errCheckoutScanIncomplete},
+		{name: "Should refuse a reused PID", path: root, reused: true, want: errCheckoutScanIncomplete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := procutil.ScannedProcess{PID: 1, StartedAt: time.Unix(11, 0), KernelToken: "original"}
+			if tc.marked {
+				p.SessionID = "session-with-changed-uid"
+			}
+			inspect := func(pid int) (procutil.ScannedProcess, error) {
+				current := p
+				current.PID = pid
+				if tc.reused {
+					current.KernelToken = "replacement"
+				}
+				return current, tc.inspectErr
+			}
+			err := verifyCheckoutDirectory(&p, tc.path, tc.readErr, inspect, func(int) bool { return tc.foreign })
+			if !errors.Is(err, tc.want) || (err == nil && p.CWD != tc.path) || (err != nil && p.CWD != "") {
+				t.Fatalf("directory = %q, error = %v, want %v", p.CWD, err, tc.want)
+			}
+		})
+	}
 }

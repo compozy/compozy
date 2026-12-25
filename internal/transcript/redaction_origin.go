@@ -2,9 +2,11 @@ package transcript
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 func redactPromptOrigin(meta *acp.PromptOriginMeta) *acp.PromptOriginMeta {
@@ -44,12 +46,74 @@ func DisplayEventContent(event store.SessionEvent) string {
 	}
 	display, err := json.Marshal(redactPromptOrigin(&origin).DisplayOrigin())
 	if err != nil {
-		return "null"
+		return jsonNullLiteral
 	}
 	fields["origin"] = display
 	content, err := json.Marshal(fields)
 	if err != nil {
-		return "null"
+		return jsonNullLiteral
+	}
+	return string(content)
+}
+
+// DisplayToolEvent holds one decode of a stored tool event for its identifier and display content.
+type DisplayToolEvent struct {
+	event   store.SessionEvent
+	decoded *decodedStoredEvent
+}
+
+// NewDisplayToolEvent decodes a stored tool event.
+func NewDisplayToolEvent(event store.SessionEvent) DisplayToolEvent {
+	return DisplayToolEvent{event: event, decoded: decodeStoredEvent(event)}
+}
+
+// ToolCallID returns the decoded tool call identifier, if any.
+func (e DisplayToolEvent) ToolCallID() string {
+	return strings.TrimSpace(e.decoded.parsed.ToolCallID)
+}
+
+// Content adds display facts to a copy of the envelope. Raw streams never call it.
+func (e DisplayToolEvent) Content(parts []UIMessagePart) string {
+	event, decoded := e.event, e.decoded
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(event.Content), &fields) != nil || fields == nil {
+		return event.Content
+	}
+	var part UIMessagePart
+	for _, candidate := range parts {
+		if candidate.ToolCallID != "" && candidate.ToolCallID == decoded.parsed.ToolCallID {
+			part = candidate
+			break
+		}
+	}
+	if part.ToolCallID == "" {
+		part.mergeStoredTool(decoded)
+	}
+	id := part.ToolIdentity()
+	// A call announcement does not claim a later result.
+	if event.Type == acp.EventTypeToolCall {
+		id.Outcome = decoded.agent.ToolIdentity().Outcome
+	}
+	display, err := json.Marshal(struct {
+		toolmeta.ToolIdentity
+		Presentation *ToolPresentationPart `json:"tool_presentation,omitempty"`
+	}{id, part.ToolPresentation})
+	if err != nil {
+		return event.Content
+	}
+	var additions map[string]json.RawMessage
+	if json.Unmarshal(display, &additions) != nil {
+		return event.Content
+	}
+	for key, value := range additions {
+		if key == "tool_kind" && len(fields[key]) != 0 {
+			continue
+		}
+		fields[key] = value
+	}
+	content, err := json.Marshal(fields)
+	if err != nil {
+		return event.Content
 	}
 	return string(content)
 }

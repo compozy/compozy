@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { MenubarContent, MenubarGroup, MenubarMenu, MenubarTrigger } from "@compozy/ui";
@@ -67,6 +69,7 @@ function GoAppCommands({ groups, onRun }: { groups: GoApp[][]; onRun: GoMenuProp
  * tracks the live client instead of a locally-computed flag.
  */
 export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
+  const locale = useLocale();
   const registry = usePaletteRegistry();
   const has = (commandId: string) => registry.byId.has(commandId);
   const dockGroups = dockApps().flatMap(group => {
@@ -78,7 +81,7 @@ export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
   });
   return (
     <MenubarMenu open={open} onOpenChange={onOpenChange}>
-      <MenubarTrigger>Go</MenubarTrigger>
+      <MenubarTrigger>{m.shell_go({}, { locale })}</MenubarTrigger>
       <MenubarContent align="start" data-testid="os-menu-go">
         <MenubarCommandGroups
           groups={[

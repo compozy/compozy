@@ -1,5 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 import type { DesktopBarControl } from "../lib/desktop-indicator-controls";
 
 /**
@@ -26,7 +28,7 @@ export function useDesktopIndicatorRoving(
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, key: string) => {
     const position = controls.findIndex(control => control.key === key);
-    if (position < 0) return;
+    if (position < 0 || hasKeyModifier(event)) return;
     let nextPosition: number | null = null;
     if (event.key === "ArrowLeft") nextPosition = Math.max(0, position - 1);
     if (event.key === "ArrowRight") nextPosition = Math.min(controls.length - 1, position + 1);

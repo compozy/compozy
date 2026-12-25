@@ -1,10 +1,13 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 
 import {
-  SESSION_BULK_MOVE_DIFFERENT_COMPUTERS,
+  getSessionBulkMoveDifferentComputers,
   sessionBulkMove,
   sessionBulkMoveBlockedReason,
   sessionBulkMoveIds,
@@ -39,8 +42,6 @@ export interface SessionBulkFolderSource {
 }
 
 /** A selection spanning groups names no single layout to move into. */
-export const SESSION_BULK_MOVE_MIXED_PAIRS =
-  "Select sessions from one project and profile to move them.";
 
 /**
  * Moves the list selection into a folder from the selection bar menu or by
@@ -60,8 +61,10 @@ export function useSessionListBulkFolders(options: {
   busy: boolean;
   onMoved: () => void;
 }) {
+  const locale = useLocale();
+
   const { source } = options;
-  const { move, selectionPair, pairBlockedReason } = bulkFolderSelection(options);
+  const { move, selectionPair, pairBlockedReason } = bulkFolderSelection(options, locale);
   const [pending, setPending] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [preview, setPreview] = useState<HTMLElement | null>(null);
@@ -78,7 +81,7 @@ export function useSessionListBulkFolders(options: {
       ? blockedFolderMove(pairBlockedReason, options.selectedIds, move.sessions.length, setPreview)
       : null;
   }
-  const blockedReason = pairBlockedReason ?? sessionBulkMoveBlockedReason(move);
+  const blockedReason = pairBlockedReason ?? sessionBulkMoveBlockedReason(move, locale);
   const folderIds = move.sessions.map(sessionFolderId);
   /** Writes the move of every selected root not already in `folderId`; resolves once settled. */
   const run = (target: SessionListLayout, folderId: string | null, name?: string) => {
@@ -88,8 +91,19 @@ export function useSessionListBulkFolders(options: {
     return target.moveSessions(ids, folderId).then(
       () => {
         setPending(false);
-        const destination = folderId === null ? "out of folders" : `to “${name ?? "folder"}”`;
-        toast.success(`Moved ${sessionCountLabel(ids.length)} ${destination}`);
+        const destination =
+          folderId === null
+            ? m.session_actions_out_of_folders({}, { locale })
+            : m.session_actions_to_folder(
+                { folder: name ?? m.session_actions_folder({}, { locale }) },
+                { locale }
+              );
+        toast.success(
+          m.session_actions_moved_value_destination(
+            { value: sessionCountLabel(ids.length, locale), destination },
+            { locale }
+          )
+        );
         options.onMoved();
       },
       // The layout write already rolled the list back and reported why; the
@@ -147,18 +161,21 @@ export function useSessionListBulkFolders(options: {
   };
 }
 
-function bulkFolderSelection({
-  source,
-  sessions,
-  selectedIds,
-  visibleOrder,
-}: {
-  source: SessionBulkFolderSource;
-  sessions: readonly SessionPayload[];
-  selectedIds: ReadonlySet<string>;
-  visibleOrder: readonly string[];
-}) {
-  const move = sessionBulkMove(sessions, selectedIds, visibleOrder);
+function bulkFolderSelection(
+  {
+    source,
+    sessions,
+    selectedIds,
+    visibleOrder,
+  }: {
+    source: SessionBulkFolderSource;
+    sessions: readonly SessionPayload[];
+    selectedIds: ReadonlySet<string>;
+    visibleOrder: readonly string[];
+  },
+  locale: Locale
+) {
+  const move = sessionBulkMove(sessions, selectedIds, visibleOrder, locale);
   const pairs = selectionPairs(move.sessions, source.pairOf);
   const distinctComputers = new Set(
     move.sessions.map(session => {
@@ -168,9 +185,9 @@ function bulkFolderSelection({
   );
   const pairBlockedReason =
     distinctComputers.size > 1
-      ? SESSION_BULK_MOVE_DIFFERENT_COMPUTERS
+      ? getSessionBulkMoveDifferentComputers({}, { locale })
       : pairs.length > 1
-        ? SESSION_BULK_MOVE_MIXED_PAIRS
+        ? m.session_actions_select_sessions_from_one_project_and_profile_to({}, { locale })
         : null;
   return { move, selectionPair: pairs.length === 1 ? (pairs[0] ?? null) : null, pairBlockedReason };
 }

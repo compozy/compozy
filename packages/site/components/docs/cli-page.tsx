@@ -1,9 +1,10 @@
 /** A CLI command page: the generated help text, laid out as a signature, examples and a flag table. */
+import type { Locale } from "@compozy/i18n";
 import { CopyIconButton, cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
 import { COMPOZY_CODE_THEMES } from "@compozy/ui/lib/code-theme";
 import { highlight } from "fumadocs-core/highlight";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -19,6 +20,7 @@ import {
   DocsTable,
 } from "@/components/docs/docs-prose";
 import {
+  cliSectionTitle,
   headingSlug,
   type CliCommand,
   type CliDoc,
@@ -140,19 +142,15 @@ function Subcommands({ commands }: { commands: readonly CliCommand[] }) {
   );
 }
 
-function SectionTitle({ title, count }: CliSection) {
+function SectionTitle({ title, count, locale }: CliSection & { locale: Locale }) {
   return (
     <h2 id={headingSlug(title)} className={HEADING}>
-      {title}
+      {cliSectionTitle(title, locale)}
       {title === "Usage" ? null : (
         <span className="docs-count font-mono text-[13px] text-subtle tabular-nums">{count}</span>
       )}
     </h2>
   );
-}
-
-function RestH2({ children }: ComponentProps<"h2">) {
-  return <DocsH2 id={headingSlug(textOf(children))}>{children}</DocsH2>;
 }
 
 function RestH3({ children }: ComponentProps<"h3">) {
@@ -173,7 +171,6 @@ function RestPre({ children }: ComponentProps<"pre">) {
 
 /** The remainder renders through the same prose components as every MDX page. */
 const REST_COMPONENTS: Components = {
-  h2: RestH2,
   h3: RestH3,
   a: DocsLink,
   code: DocsInlineCode,
@@ -181,42 +178,52 @@ const REST_COMPONENTS: Components = {
   table: DocsTable,
 };
 
-export function CliBody({ cli }: { cli: CliDoc }) {
+export function CliBody({ cli, locale = "en" }: { cli: CliDoc; locale?: Locale }) {
   return (
     <div className="[&>h2:first-child]:mt-0">
       {cli.usage ? (
         <>
-          <SectionTitle title="Usage" count={1} />
+          <SectionTitle locale={locale} title="Usage" count={1} />
           <Signature usage={cli.usage} />
         </>
       ) : null}
       {cli.subcommands.length > 0 ? (
         <>
-          <SectionTitle title="Subcommands" count={cli.subcommands.length} />
+          <SectionTitle locale={locale} title="Subcommands" count={cli.subcommands.length} />
           <Subcommands commands={cli.subcommands} />
         </>
       ) : null}
       {cli.examples.length > 0 ? (
         <>
-          <SectionTitle title="Examples" count={cli.examples.length} />
+          <SectionTitle locale={locale} title="Examples" count={cli.examples.length} />
           <Examples examples={cli.examples} />
         </>
       ) : null}
       {cli.flags.length > 0 ? (
         <>
-          <SectionTitle title="Options" count={cli.flags.length} />
+          <SectionTitle locale={locale} title="Options" count={cli.flags.length} />
           <FlagTable flags={cli.flags} />
         </>
       ) : null}
       {cli.inherited.length > 0 ? (
         <>
-          <SectionTitle title="Inherited options" count={cli.inherited.length} />
+          <SectionTitle locale={locale} title="Inherited options" count={cli.inherited.length} />
           <FlagTable flags={cli.inherited} />
         </>
       ) : null}
       {cli.rest ? (
         <div className={cn("mt-14", DOCS_PROSE)}>
-          <Markdown remarkPlugins={[remarkGfm]} components={REST_COMPONENTS}>
+          <Markdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              ...REST_COMPONENTS,
+              h2: ({ children }) => (
+                <DocsH2 locale={locale} id={headingSlug(textOf(children))}>
+                  {children}
+                </DocsH2>
+              ),
+            }}
+          >
             {cli.rest}
           </Markdown>
         </div>

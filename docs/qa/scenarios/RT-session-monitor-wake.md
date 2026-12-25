@@ -307,3 +307,41 @@ QA impact #1545 (CI-only verification; public-surface re-walk not run locally):
 
 For non-ended-early lifecycle attention, retain coverage across presence updates using the child
 transcript epoch and attention revision; a newer revision must invalidate the previous outcome.
+
+## Wait for a new settlement
+
+1. Register `states: ["idle"]` on an idle target. Expect an immediate wake.
+2. Register `states: ["next-idle"]` on two idle targets with `until: "all"`. Expect no wake.
+3. Complete a fast turn on one target. Restart the isolated daemon and let the second target settle.
+4. Verify one wake after both targets settle. Repeat with `until: "any"` and expect the first settlement.
+5. Check that queued input delays the idle match and a stopped target still counts.
+   In a separate lab, try an older daemon with an active `next-idle` monitor. Expect recovery to stop.
+   Resume with the current version. Cancel the monitor and verify the older version can recover.
+6. Repeat with a storage failure during settlement. Verify cancellation reports an error despite the final status.
+7. Restore storage and repeat cancellation from the owner session. Verify success.
+8. Register another `next-idle` monitor from a second session before shutdown. Stop the lab daemon.
+9. Run the offline query in the monitor guide. Expect one incompatible registration. Keep the current version.
+10. Cancel the late registration with the current version. Stop the daemon and verify zero registrations before testing the older reader.
+11. On AGY, let two terminal monitors fire before the owner finishes its turn.
+12. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.
+13. Register an `idle` monitor and a `next-idle` monitor on a live session. End its next turn with a
+    provider error. Verify that both monitors fire and report `failed`.
+14. Queue an input behind the failed turn. Verify that the monitor reports `running` until the input ends.
+15. Restart an isolated daemon whose monitor owner needs more than 30 seconds to start its provider.
+    Verify that the owner completes one start and its monitor stays active.
+
+## Wakes during a provider limit (planned, not walked)
+
+1. Script the mock provider to refuse each prompt of one session with a reset time two minutes from
+   now. Register two timer monitors that end before the reset.
+2. The first wake starts one turn, and the provider refuses it. Both wakes then stay in the queue. The
+   message box shows **Waits for the provider until** and the time. `compozy session input list` reports
+   `held: true`, `held_reason: "provider_limit"` and `held_until`. The session has no `held_input` signal.
+3. Send a prompt before the reset. It starts at once and shows the refusal. The wakes stay in the queue.
+4. Let the provider accept prompts after the reset. Each wake runs once without another action.
+5. Repeat steps 1 and 2, then select another provider for the session. The wakes run at once.
+6. Repeat steps 1 and 2 with two sessions on the same account and model. A successful prompt in one
+   session starts the wakes of both.
+7. Keep the refusal after the reset. The next `held_until` is at least one minute later, and the wait
+   doubles with each refusal.
+8. Restart the daemon during the wait. The wakes stay in the queue and none is lost.

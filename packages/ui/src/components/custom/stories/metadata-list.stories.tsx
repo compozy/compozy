@@ -79,13 +79,13 @@ export const Narrow: Story = {
     const canvas = within(canvasElement);
     const term = canvas.getByText("session");
     const value = canvas.getByText(sessionId);
-    expect(term.clientHeight).toBe(canvas.getByText("agent").clientHeight);
-    expect(value.clientHeight).toBe(canvas.getByText("claude").clientHeight);
-    expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    await expect(term.clientHeight).toBe(canvas.getByText("agent").clientHeight);
+    await expect(value.clientHeight).toBe(canvas.getByText("claude").clientHeight);
+    await expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       term.getBoundingClientRect().bottom
     );
     for (const item of [...canvas.getAllByRole("term"), ...canvas.getAllByRole("definition")]) {
-      expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
+      await expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
     }
   },
 };

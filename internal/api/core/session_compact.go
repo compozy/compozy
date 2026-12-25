@@ -29,7 +29,7 @@ func (h *BaseHandlers) CompactSession(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: session compaction unavailable"))
 		return
 	}
-	source := "http"
+	source := operatorViaHTTP
 	if strings.HasPrefix(c.Request.UserAgent(), operatorCLIUserAgent) {
 		source = operatorViaCLI
 	} else if strings.HasPrefix(c.GetHeader("X-Compozy-Client-ID"), "web-") {

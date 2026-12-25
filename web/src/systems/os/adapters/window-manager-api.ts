@@ -1,4 +1,6 @@
-import { apiBaseUrl, daemonFetch } from "@/lib/api-client";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { apiBaseUrl, apiErrorMessage, daemonFetch } from "@/lib/api-client";
 import { z } from "zod";
 
 import {
@@ -42,7 +44,11 @@ const profileErrorSchema = z.object({
 function managerPath(workspaceId: string): string {
   const normalized = workspaceId.trim();
   if (normalized === "") {
-    throw new WindowManagerApiError("Workspace ID is required.", 400, null);
+    throw new WindowManagerApiError(
+      m.shell_commands_workspace_id_is_required({}, { locale: getLocale() }),
+      400,
+      null
+    );
   }
   return `/api/workspaces/${encodeURIComponent(normalized)}/window-manager`;
 }
@@ -60,7 +66,11 @@ function managerUrl(
 ): string {
   const normalizedProfile = profile.trim();
   if (normalizedProfile === "") {
-    throw new WindowManagerApiError("Profile is required.", 400, null);
+    throw new WindowManagerApiError(
+      m.shell_commands_profile_is_required({}, { locale: getLocale() }),
+      400,
+      null
+    );
   }
   const query = new URLSearchParams({ ...params, profile: normalizedProfile });
   return `${managerPath(workspaceId)}${suffix}?${query.toString()}`;
@@ -71,7 +81,9 @@ async function responseJson(response: Response): Promise<unknown> {
     return await response.json();
   } catch (error) {
     throw new WindowManagerApiError(
-      error instanceof Error ? error.message : "CompozyOS returned invalid JSON.",
+      error instanceof Error
+        ? error.message
+        : m.shell_commands_compozy_os_returned_invalid_json({}, { locale: getLocale() }),
       response.status,
       null
     );
@@ -84,19 +96,23 @@ async function requireSuccess(response: Response, workspaceId: string): Promise<
 
   const profileError = profileErrorSchema.safeParse(body);
   if (profileError.success) {
-    const { message, code, action } = profileError.data.error;
+    const { message: detail, code, action } = profileError.data.error;
+    const message = apiErrorMessage(body) ?? detail;
     throw new WindowManagerApiError(message, response.status, {
       error: message,
       code,
       workspaceId,
       currentRevision: null,
       conflicts: [],
-      diagnostics: [{ code, path: null, message: `${message} ${action}` }],
+      // The daemon writes the action in English. A localized sentence is complete without it.
+      diagnostics: [
+        { code, path: null, message: message === detail ? `${message} ${action}` : message },
+      ],
     });
   }
 
   const parsed = parseWindowManagerError(body);
-  throw new WindowManagerApiError(parsed.error, response.status, parsed);
+  throw new WindowManagerApiError(apiErrorMessage(body) ?? parsed.error, response.status, parsed);
 }
 
 function jsonRequest(body: unknown, signal?: AbortSignal): RequestInit {

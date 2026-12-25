@@ -3,6 +3,7 @@ import { useSessionPageControls } from "@/hooks/routes/use-session-page-controls
 import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 
+import { useRemoteSessionGuard, useSessionWindowBindings } from "./use-session-window-bindings";
 import { useSessionWindowPullRequest } from "./use-session-window-pull-request";
 import { useSessionWindowSidebar } from "./use-session-window-sidebar";
 import {
@@ -13,6 +14,8 @@ import {
   type SessionPayload,
   SessionTransportChip,
   useSessionCommands,
+  useSessionCommandCatalog,
+  useSessionCompanionState,
   useSessionGoalHeader,
   useSessionInspectorState,
   useSessionReviewPanelState,
@@ -27,9 +30,13 @@ import {
 } from "@/systems/session";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { findComputerById, useComputers } from "@/systems/computers";
-import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
+import {
+  alwaysOnMainInstance,
+  useAgentInstancesState,
+  useSessionAgentMains,
+} from "@/systems/agent";
 import { useSessionPanelToggleShortcut } from "@/systems/session-panels/right-region";
+import { SessionCaseChip, useSessionCases } from "@/systems/cases";
 import type { WorktreePayload } from "@/systems/workspace";
 
 function toInspectorUsage(
@@ -50,19 +57,6 @@ function toInspectorUsage(
         workTime: usage.work_time,
       }
     : null;
-}
-
-function useRemoteSessionGuard() {
-  const computerId = useCurrentComputerId();
-  const isRemote = isRemoteComputerId(computerId);
-  const computers = useComputers({ enabled: isRemote });
-  const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
-  return {
-    remoteOfflineComputerName:
-      isRemote && remoteComputer?.status === "offline" ? remoteComputer.name : null,
-    remoteEntitlementPausedComputerName:
-      isRemote && remoteComputer?.status === "needs_pro" ? remoteComputer.name : null,
-  };
 }
 
 function buildWorktreeTopbarProps(
@@ -115,6 +109,27 @@ function alwaysOnClassificationKnown(
   return read.readProfiles.includes(profile) && !read.unreadProfiles.includes(profile);
 }
 
+/**
+ * Which sessions are always-on mains. A device that may not read the instances gets the mains alone
+ * from the session permission, so it can classify this session without the details of the agent.
+ */
+function alwaysOnMainsView(
+  read: ReturnType<typeof useAgentInstancesState>,
+  limited: ReturnType<typeof useSessionAgentMains>,
+  profile: string
+) {
+  const known = alwaysOnClassificationKnown(read, profile);
+  if (!known && limited.mains) {
+    return { mains: limited.mains, known: true, failed: false, detailsKnown: false };
+  }
+  return {
+    mains: read.instances,
+    known,
+    failed: !limited.pending && (read.failed || read.unreadProfiles.includes(profile)),
+    detailsKnown: known,
+  };
+}
+
 const NO_PANELS: readonly string[] = [];
 
 /** Coordinates session window reads and projects query state into inspector view models. */
@@ -130,7 +145,7 @@ export function useSessionWindowController(input: {
   origin?: SessionOriginView | null;
   onOpenOriginSource?: (sessionId: string) => void;
   /** The side chats head toggle, owned by the window's side chat host. */
-  sideChatsControl?: React.ReactNode;
+  sideChatsControl?: Parameters<typeof useSessionTopbarSlot>[0]["sideChatsControl"];
   /** The extension panel toggles, after Side chats; owned by the panel host. */
   panelsControl?: React.ReactNode;
   /** The extension panels active on the session, in display order (`session.panel.toggle`). */
@@ -163,17 +178,28 @@ export function useSessionWindowController(input: {
   });
   const inspector = useSessionInspectorState(sessionId);
   const review = useSessionReviewPanelState(sessionId);
+  const companion = useSessionCompanionState(sessionId);
   useSessionPanelToggleShortcut({ windowId, sessionId, activePanelIds });
   const usageEnabled = liveDataEnabled || inspector.open;
-  const sessionContext = useSessionContext(sessionId, workspaceId, session.state, {
-    enabled: usageEnabled,
-  });
+  // A background tab with the inspector open still reads usage on demand, but
+  // should not keep polling live usage/turns every 5s while unfocused or hidden.
+  const usageOptions =
+    usageEnabled && !liveDataEnabled && session.state !== "stopped"
+      ? { enabled: true, poll: false }
+      : { enabled: usageEnabled };
+  const sessionContext = useSessionContext(sessionId, workspaceId, session.state, usageOptions);
+  // Only the Context sidebar shows the per-turn rows. The composer meter needs the aggregate alone.
   const sessionUsageTurns = useSessionUsageTurns(sessionId, workspaceId, session.state, {
-    enabled: usageEnabled,
+    ...usageOptions,
+    enabled: inspector.open,
   });
   const sessionCommands = useSessionCommands(workspaceId, sessionId, { enabled: liveDataEnabled });
+  // Same query key as the menu projection: one read feeds both the composer and the inspector.
+  const sessionCommandCatalog = useSessionCommandCatalog(workspaceId, sessionId, {
+    enabled: liveDataEnabled,
+  });
   const inspectorUsage = toInspectorUsage(sessionContext.usage);
-  const clearDialog = useSessionClearDialog(controls.handleClear);
+  const clearDialog = useSessionClearDialog(controls);
   const transport = useSessionTransportState();
   const sidebar = useSessionWindowSidebar({
     sessionId,
@@ -212,8 +238,15 @@ export function useSessionWindowController(input: {
   });
 
   const instancesRead = useAgentInstancesState(computerId);
-  const instances = instancesRead.instances;
-  const successorId = sessionSuccessorId(session, instances);
+  const limitedMains = useSessionAgentMains(
+    session.profile_name,
+    computerId,
+    instancesRead.refused
+  );
+  const alwaysOnMains = alwaysOnMainsView(instancesRead, limitedMains, session.profile_name);
+  const alwaysOnInstance = alwaysOnMainInstance(instancesRead.instances, session.id) ?? null;
+  const alwaysOnMain = alwaysOnMains.mains.some(main => main.main_session_id === session.id);
+  const successorId = sessionSuccessorId(session, alwaysOnMains.mains);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
   const worktreeSlot = buildWorktreeTopbarProps(
@@ -223,8 +256,29 @@ export function useSessionWindowController(input: {
     onResolveMissingWorktree
   );
 
-  useSessionTopbarSlot({
+  const summary = session.instance_summary;
+  const companionCount = summary
+    ? (summary.pending_proposals_count ?? 0) +
+      (summary.pending_skill_reviews_count ?? 0) +
+      (summary.unread_failures_count ?? 0)
+    : undefined;
+
+  const { browser, terminal } = useSessionWindowBindings({
+    windowId,
     session,
+    workspaceId,
+    guard: remoteGuard,
+    enabled: liveDataEnabled,
+    successorId,
+  });
+
+  const sessionCases = useSessionCases(sessionId, { enabled: liveDataEnabled });
+  useSessionTopbarSlot({
+    caseChip: <SessionCaseChip cases={sessionCases} sessionId={sessionId} />,
+    browser,
+    terminal,
+    session,
+    alwaysOnMain,
     pullRequestExit: pullRequest.pullRequestExit,
     pullRequestRefresh: pullRequest.pullRequestRefresh,
     onSendPrompt: pullRequest.onSendPrompt,
@@ -246,10 +300,15 @@ export function useSessionWindowController(input: {
     inspectorOpen: inspector.open,
     reviewOpen: review.open,
     onReviewToggle: review.toggle,
+    companionOpen: companion.open,
+    companionAttention: alwaysOnInstance?.needs_attention ?? false,
+    companionCount,
+    onCompanionToggle: companion.toggle,
     sideChatsControl,
     panelsControl,
     sidebarOpen: sidebar.open,
     onSidebarToggle: sidebar.toggle,
+    windowLive: liveDataEnabled,
     transportChip: <SessionTransportChip windowLive={liveDataEnabled} />,
     hasLiveGoal: goal.hasLiveGoal,
     onInspectorToggle: inspector.toggle,
@@ -262,9 +321,11 @@ export function useSessionWindowController(input: {
   });
 
   return {
+    browser,
     controls,
     inspector,
     review,
+    companion,
     sidebar,
     sessionContext,
     sessionUsageTurns,
@@ -272,6 +333,8 @@ export function useSessionWindowController(input: {
     clearDialog,
     commandCatalog: sessionCommands.catalog,
     commandCatalogStatus: sessionCommands.isPending ? ("loading" as const) : ("ready" as const),
+    sessionCommandCatalog: sessionCommandCatalog.data,
+    sessionCommandCatalogLoading: sessionCommandCatalog.isLoading,
     refreshCommandCatalog: () => {
       void sessionCommands.refetch();
     },
@@ -279,11 +342,13 @@ export function useSessionWindowController(input: {
     onSendPrompt: pullRequest.onSendPrompt,
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
-    alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
-    /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
-    alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
-    alwaysOnMainReadFailed:
-      instancesRead.failed || instancesRead.unreadProfiles.includes(session.profile_name),
+    alwaysOnMain,
+    alwaysOnInstance,
+    /** Whether `alwaysOnMain` is known: a read of the mains succeeded and reached this profile. */
+    alwaysOnMainKnown: alwaysOnMains.known,
+    /** Whether a null `alwaysOnInstance` means "none here", not "this device may not read it". */
+    alwaysOnInstanceKnown: alwaysOnMains.detailsKnown,
+    alwaysOnMainReadFailed: alwaysOnMains.failed,
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

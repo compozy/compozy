@@ -1,6 +1,9 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { memo, useCallback, useState } from "react";
 
 import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Volume2 } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
@@ -47,6 +50,7 @@ function dockItemState(item: OsDockItemData): DockItemState {
 }
 
 function DockItemBody({ item }: { item: OsDockItemData }) {
+  const badge = item.pendingLogins ?? item.badge;
   const state = dockItemState(item);
   return (
     <>
@@ -61,11 +65,20 @@ function DockItemBody({ item }: { item: OsDockItemData }) {
           item.active ? "bg-fg" : "bg-muted-foreground"
         )}
       />
-      {item.badge ? (
+      {badge ? (
         <PillCount
           data-slot="os-dock-badge"
-          count={item.badge}
+          count={badge}
+          tone="attn"
+          solid
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
+        />
+      ) : null}
+      {item.audible && !badge ? (
+        <Volume2
+          data-slot="os-dock-sound"
+          aria-hidden="true"
+          className="absolute end-0.75 top-0.75 size-3.5 rounded-full bg-rail p-0.5 text-fg"
         />
       ) : null}
     </>
@@ -86,6 +99,8 @@ const DockItem = memo(function DockItem({
   running,
   active,
   badge,
+  pendingLogins,
+  audible,
   tabStop,
   onFocusItem,
   onSelect,
@@ -100,14 +115,16 @@ const DockItem = memo(function DockItem({
   disabled?: boolean;
   renderItemMenu?: OsDockProps["renderItemMenu"];
 }) {
-  const item = { id, name, icon, running, active, badge };
+  const locale = useLocale();
+
+  const item = { id, name, icon, running, active, badge, pendingLogins, audible };
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !!onSelect && !disabled);
-  const accessibleName = dockItemAccessibleName(item);
+  const accessibleName = dockItemAccessibleName(item, locale);
   const classes = cn(ITEM_BASE, onSelect && ITEM_INTERACTIVE, item.active && ITEM_ACTIVE);
   const tip = (
     <TooltipContent side="right" sideOffset={RAIL_TIP_SIDE_OFFSET}>
-      {item.name}
+      {item.icon === "browser" ? accessibleName : item.name}
     </TooltipContent>
   );
 
@@ -212,10 +229,11 @@ export function OsDock({
   disabled,
   renderItemMenu,
   foot,
-  "aria-label": ariaLabel = "Dock",
+  "aria-label": ariaLabel,
   className,
   ...props
 }: OsDockProps) {
+  const locale = useLocale();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStopId = dockTabStopId(items, focusedId);
 
@@ -227,7 +245,7 @@ export function OsDock({
     >
       <nav
         data-slot="os-dock"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? m.shell_dock({}, { locale })}
         className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overscroll-y-contain py-3.5"
         onKeyDown={onSelect ? event => moveDockRovingFocus(event, "vertical") : undefined}
       >

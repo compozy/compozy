@@ -26,7 +26,26 @@ const (
 func (s *subagentService) finalizeSubagentWithRetry(
 	ctx context.Context,
 	in store.SubagentFinalize,
-) (store.SessionSubagent, bool, error) {
+) (settled store.SessionSubagent, changed bool, err error) {
+	err = s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		var writeErr error
+		settled, changed, writeErr = s.store.FinalizeSubagent(ctx, in)
+		return writeErr
+	})
+	return settled, changed, err
+}
+
+// markFirstPromptAdmitted records that the child owns the task. Without the mark the settlement of
+// the child waits for a prompt that already ran, so a canceled caller must not cancel the write.
+func (s *subagentService) markFirstPromptAdmitted(ctx context.Context, id string) error {
+	return s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		return s.store.MarkFirstPromptAdmitted(ctx, id)
+	})
+}
+
+// retrySubagentWrite repeats a transition that the store could not admit in time. The attempts have
+// their own budget, so they outlive a canceled or expired caller.
+func (s *subagentService) retrySubagentWrite(ctx context.Context, write func(context.Context) error) error {
 	retryCtx, cancelRetry := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
 	defer cancelRetry()
 	delay := subagentFinalizeBackoff
@@ -34,28 +53,25 @@ func (s *subagentService) finalizeSubagentWithRetry(
 	for attempt := range subagentFinalizeAttempts {
 		if attempt > 0 {
 			if !waitForSubagentFinalize(retryCtx, delay) {
-				return store.SessionSubagent{}, false, errors.Join(lastErr, retryCtx.Err())
+				return errors.Join(lastErr, retryCtx.Err())
 			}
 			delay = min(2*delay, subagentFinalizeMaxDelay)
 		}
 		attemptCtx, cancel := context.WithTimeout(retryCtx, subagentFinalizeAttemptTime)
-		settled, changed, err := s.store.FinalizeSubagent(attemptCtx, in)
+		err := write(attemptCtx)
 		cancel()
-		if err == nil {
-			return settled, changed, nil
+		if err == nil || !isSubagentWriteRetryable(err) {
+			return err
 		}
 		lastErr = err
-		if !isSubagentFinalizeRetryable(err) {
-			return settled, changed, err
-		}
 	}
-	return store.SessionSubagent{}, false, lastErr
+	return lastErr
 }
 
-// isSubagentFinalizeRetryable reports whether the write failed because admission
+// isSubagentWriteRetryable reports whether the write failed because admission
 // timed out, rather than because the row or the request is invalid.
-func isSubagentFinalizeRetryable(err error) bool {
-	return errors.Is(err, context.DeadlineExceeded)
+func isSubagentWriteRetryable(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || store.IsSQLiteBusy(err)
 }
 
 func waitForSubagentFinalize(ctx context.Context, delay time.Duration) bool {

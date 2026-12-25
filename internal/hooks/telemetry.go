@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,12 @@ type HookRunWriter interface {
 type TelemetrySink interface {
 	WriteHookRecord(ctx context.Context, sessionID string, record HookRunRecord) error
 }
+
+// hookRecordTimeout limits the write of one hook run record or completion event.
+const hookRecordTimeout = 3 * time.Second
+
+// ErrHookRunWriterClosed reports that the store of a hook run writer accepts no more records.
+var ErrHookRunWriterClosed = errors.New("hooks: hook run writer is closed")
 
 type hookRunWriterContextKey struct{}
 
@@ -62,6 +69,7 @@ type dispatchReport struct {
 	DenyReason     string
 	FailedHook     string
 	FailedRequired bool
+	FailedCause    error
 }
 
 // WithHookRunWriter attaches a direct hook-run persistence writer to the context.
@@ -82,6 +90,12 @@ func HookRunWriterFromContext(ctx context.Context) HookRunWriter {
 		return nil
 	}
 	return writer
+}
+
+// hookRecordContext keeps the values of a hook context without its deadline and cancellation.
+// A hook that used all its time must still leave its record.
+func hookRecordContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), hookRecordTimeout)
 }
 
 func newHookMetrics() *hookMetrics {
@@ -202,43 +216,61 @@ func (h *Hooks) emitHookRun(
 
 	h.metrics.observeHookRun(record)
 
-	if writer := HookRunWriterFromContext(ctx); writer != nil {
-		if writeErr := writer.RecordHookRun(ctx, record); writeErr != nil {
-			h.logger.WarnContext(
-				ctx,
-				"hook.dispatch.telemetry_write_failed",
-				"hook",
-				hook.Name,
-				"event",
-				hook.Event.String(),
-				"error",
-				writeErr,
-			)
-		}
-		return
-	}
-
-	if h.telemetrySink == nil {
-		return
-	}
-
 	sessionID := sessionIDFromPayload(payload)
-	if strings.TrimSpace(sessionID) == "" {
+	h.persistHookRun(ctx, sessionID, record)
+	// The nesting limit refused this hook, so it did not finish.
+	if errors.Is(err, ErrDispatchDepthExceeded) {
 		return
 	}
+	h.notifyRunObserver(ctx, sessionID, record)
+}
 
-	if writeErr := h.telemetrySink.WriteHookRecord(ctx, sessionID, record); writeErr != nil {
+func (h *Hooks) persistHookRun(ctx context.Context, sessionID string, record HookRunRecord) {
+	ctx, cancel := hookRecordContext(ctx)
+	defer cancel()
+
+	hasSink := h.telemetrySink != nil && sessionID != ""
+	var writeErr error
+	if writer := HookRunWriterFromContext(ctx); writer != nil {
+		writeErr = writer.RecordHookRun(ctx, record)
+		// A session can stop before its async hook ends. The sink opens the stored session.
+		hasSink = hasSink && errors.Is(writeErr, ErrHookRunWriterClosed)
+	}
+	if hasSink {
+		writeErr = h.telemetrySink.WriteHookRecord(ctx, sessionID, record)
+	}
+	if writeErr != nil {
 		h.logger.WarnContext(
 			ctx,
 			"hook.dispatch.telemetry_write_failed",
 			"hook",
-			hook.Name,
+			record.HookName,
 			"event",
-			hook.Event.String(),
+			record.Event.String(),
 			"session_id",
 			sessionID,
 			"error",
 			writeErr,
+		)
+	}
+}
+
+func (h *Hooks) notifyRunObserver(ctx context.Context, sessionID string, record HookRunRecord) {
+	if h.runObserver == nil || sessionID == "" {
+		return
+	}
+	if err := h.runObserver.WriteHookRecord(ctx, sessionID, record); err != nil {
+		h.logger.WarnContext(
+			ctx,
+			"hook.dispatch.observer_failed",
+			"hook",
+			record.HookName,
+			"event",
+			record.Event.String(),
+			"session_id",
+			sessionID,
+			"error",
+			err,
 		)
 	}
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -261,6 +263,8 @@ function useAgentCreateProviders(
     workspaceProvidersLoading,
   }: AgentCreateDialogContext
 ) {
+  const locale = useLocale();
+
   const settingsProviders = useSettingsProviders();
   const globalProviderEntries = settingsProviders.data?.providers;
   const globalProviders: RuntimeProviderOption[] =
@@ -299,7 +303,10 @@ function useAgentCreateProviders(
     scope === "workspace"
       ? workspaceProvidersError
       : settingsProviders.error
-        ? errorMessage(settingsProviders.error, "Unable to load global provider settings.")
+        ? errorMessage(
+            settingsProviders.error,
+            m.agent_unable_to_load_global_provider_settings({}, { locale })
+          )
         : null;
 
   return { resolveDraft, providerOptions, providersLoading, providersError };

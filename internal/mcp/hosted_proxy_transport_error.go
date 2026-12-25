@@ -32,6 +32,8 @@ func hostedToolErrorStructuredContent(err error) any {
 	if toolErr, ok := errors.AsType[*tools.ToolError](err); ok {
 		return contract.ToolErrorResponse{Error: contract.ToolErrorPayload{
 			Retryable:       toolErr.Retryable,
+			InputSchema:     toolErr.InputSchema,
+			Details:         contract.ToolOperatorFailureDetails(toolErr.Operator),
 			ClientMessageID: toolErr.ClientMessageID,
 			ProviderError:   toolErr.ProviderError,
 			Code:            toolErr.Code,

@@ -21,6 +21,9 @@ type PanelReadQuery struct {
 	Tab   string `json:"tab"`
 	After int64  `json:"after"`
 	Limit int    `json:"limit"`
+	// Part selects one cut text, member or range. Cursor continues it.
+	Part   string `json:"part,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
 }
 
 type PanelReadResponse struct {
@@ -42,11 +45,9 @@ func (s *Service) Read(ctx context.Context, scope Scope, id string, query PanelR
 	if err != nil {
 		return PanelReadResponse{}, err
 	}
-	if query.Limit == 0 {
-		query.Limit = 50
-	}
-	if query.After < 0 || query.Limit < 1 || query.Limit > 200 {
-		return PanelReadResponse{}, invalidInput("after must be non-negative and limit must be between 1 and 200")
+	query, err = query.normalize()
+	if err != nil {
+		return PanelReadResponse{}, err
 	}
 	source, err := s.readSource(ctx, scope, item, query)
 	if err != nil {
@@ -98,7 +99,7 @@ func (s *Service) readSource(
 	if !item.Healthy {
 		return extensionprotocol.PanelSourceResult{}, unavailable(item.Extension)
 	}
-	input, err := json.Marshal(panelSourceInput{SessionID: scope.Session, PanelReadQuery: query})
+	input, err := sourceInput(scope, item, query)
 	if err != nil {
 		return extensionprotocol.PanelSourceResult{}, err
 	}
@@ -166,12 +167,44 @@ func (s *Service) fillRows(ctx context.Context, scope Scope, tree *extensionprot
 	})
 }
 
+// TextFormat localizes host labels and numbers without rewriting extension content.
+// Its zero value produces the English text used by the read protocol.
+type TextFormat struct {
+	Label        func(string) string
+	Number       func(string) string
+	SessionState func(string) string
+	Quantity     func(int64, string, string) string
+}
+
+func (f TextFormat) label(source string) string {
+	if f.Label != nil {
+		return f.Label(source)
+	}
+	return source
+}
+
+func (f TextFormat) number(value any) string {
+	text := fmt.Sprint(value)
+	if f.Number != nil {
+		return f.Number(text)
+	}
+	return text
+}
+
 func renderText(tree *extensionprotocol.Panel) string {
+	return TextFormat{}.Render(tree)
+}
+
+// Render walks the same blocks as the daemon, without touching the wire tree.
+func (f TextFormat) Render(tree *extensionprotocol.Panel) string {
 	var text strings.Builder
 	line := func(value string) {
 		if value != "" {
 			text.WriteString(value + "\n")
 		}
+	}
+	for _, warning := range tree.Warnings {
+		line(warning)
 	}
 	walker := panelWalker{skipVisualizationFallbacks: true, visit: func(block *extensionprotocol.PanelBlock) bool {
 		line(block.Title)
@@ -180,43 +213,37 @@ func renderText(tree *extensionprotocol.Panel) string {
 			line(block.State.Word)
 		}
 		line(block.Text)
-		renderBlockLabels(block, line)
-		renderAttention(block.Attention, line)
+		f.renderHeaderResult(block, line)
+		f.renderBlockLabels(block, line)
+		f.renderAttention(block.Attention, line)
 
 		for _, group := range block.Groups {
 			line(group.Title)
 			walkRows(group.Rows, func(row *extensionprotocol.PanelRow) {
-				line(row.Title)
-				line(row.Subtitle)
-				if row.Session != nil {
-					if row.Session.Available {
-						line(row.Session.State)
-					} else {
-						line("Session unavailable")
-					}
-				}
+				f.renderRow(row, line)
 			})
 		}
 		if block.Type != checksBlockType {
-			for _, item := range block.Items {
-				line(item.Text)
-				line(strings.TrimSpace(item.Author + " " + renderSpans(item.Spans)))
-				for _, media := range item.Media {
-					line(media.Caption)
-				}
+			for i := range block.Items {
+				f.renderItem(&block.Items[i], line)
 			}
 		}
-		renderUnavailableAttention(block.Attention, line)
+		if block.Truncated || block.Next != "" {
+			f.renderMore(block.Part, block.Next, line)
+		}
+		f.renderUnavailableAttention(block.Attention, line)
 		return true
 	}}
 	walker.walk(tree)
+	f.renderPart(tree.Detail, line)
+	f.renderPart(tree.Part, line)
 	return strings.TrimSpace(text.String())
 }
 
-func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
+func (f TextFormat) renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 	line(block.Hint)
 	line(block.Label)
-	if renderVisualization(block, line) {
+	if f.renderVisualization(block, line) {
 		return
 	}
 	line(renderSpans(block.Spans))
@@ -224,11 +251,14 @@ func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 		var value string
 		if err := json.Unmarshal(metric.Value, &value); err != nil {
 			value = string(metric.Value)
+			if value != "" && (value[0] == '-' || value[0] >= '0' && value[0] <= '9') {
+				value = f.number(value)
+			}
 		}
 		line(metric.Label + ": " + value)
 	}
 	for _, segment := range block.Segments {
-		line(fmt.Sprintf("%s: %g", segment.Label, segment.Value))
+		line(segment.Label + ": " + f.number(segment.Value))
 	}
 	for _, field := range block.Fields {
 		line(field.Label)
@@ -236,6 +266,7 @@ func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 	for _, node := range block.Nodes {
 		line(node.Title)
 	}
+	f.renderEdgeParts(block, line)
 	for _, lane := range block.Lanes {
 		line(lane.Title)
 	}

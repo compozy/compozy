@@ -1,0 +1,60 @@
+---
+title: "compozy session release-checkout"
+description: "Liberar uma worktree retida por uma sessão transferida"
+---
+
+## compozy session release-checkout
+
+Liberar uma worktree retida por uma sessão transferida
+
+### Sinopse
+
+Remova a worktree que uma sessão transferida manteve no computador anterior. A CLI sempre consulta a prévia de liberação primeiro. Ela mostra o caminho, o tamanho, os arquivos que não chegaram ao destino e os itens ignorados que também serão excluídos. A CLI pede confirmação antes de remover qualquer item. --preview imprime a prévia sem alterar dados. Se a worktree mudar após a prévia, a CLI imprime outra prévia e pergunta novamente. A branch permanece. Use --computer para uma worktree em outro computador.
+
+```
+compozy session release-checkout <session> [flags]
+```
+
+### Exemplos
+
+```
+  # Ler apenas a prévia
+  compozy session release-checkout sess_abc --preview
+
+  # Remover uma worktree mantida em devbox
+  compozy session release-checkout sess_abc --computer devbox
+```
+
+### Opções
+
+```
+  -h, --help      ajuda para release-checkout
+      --preview   Mostrar a worktree e as alterações que seriam removidas
+      --yes       Confirmar a prévia inicial de liberação
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session release-checkout <session> -o json
+```

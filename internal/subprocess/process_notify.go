@@ -25,10 +25,10 @@ func (p *Process) Notify(ctx context.Context, method string, params any) error {
 }
 
 func (t *transport) writeNotification(ctx context.Context, request rpcRequest) (err error) {
-	if !t.writeMu.TryLock() {
+	if !t.tryAcquireWrite() {
 		return errors.New("subprocess: notification skipped while the transport is writing")
 	}
-	defer t.writeMu.Unlock()
+	defer t.releaseWrite()
 	pipe, ok := t.process.stdin.(interface{ SetWriteDeadline(time.Time) error })
 	if !ok {
 		return errors.New("subprocess: notification requires a bounded pipe write")

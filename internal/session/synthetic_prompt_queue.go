@@ -11,6 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// syntheticPromptWaitMaxInterval also bounds how late a canceled or injected wake closes its stream,
+// except while the wake waits for a provider reset.
+const syntheticPromptWaitMaxInterval = 250 * time.Millisecond
+
 func (m *Manager) enqueueDurableSyntheticPrompt(
 	ctx context.Context,
 	session *Session,
@@ -39,8 +43,11 @@ func (m *Manager) enqueueDurableSyntheticPrompt(
 // A promoted wake completes its admission stream after confirmed injection into the live turn.
 func (m *Manager) waitSyntheticPromptPersistence(session *Session, admitted *store.SessionInputQueueEntry) bool {
 	ctx := m.fallbackLifecycleContext()
-	ticker := time.NewTicker(promptDeliveryCatchUpInterval)
-	defer ticker.Stop()
+	// A wake can wait for minutes behind a long turn, so the reads slow down to four each second. They
+	// slow down more while the provider refuses the session until its reset time.
+	interval := promptDeliveryCatchUpInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		entry, err := m.inputQueue.Get(ctx, session.ID, admitted.ID)
 		if err != nil {
@@ -62,28 +69,47 @@ func (m *Manager) waitSyntheticPromptPersistence(session *Session, admitted *sto
 				return false
 			}
 		}
-		if session.Info().State != StateActive {
+		if session.currentState() != StateActive {
 			return false
 		}
 		select {
 		case <-ctx.Done():
 			return false
-		case <-ticker.C:
+		case <-timer.C:
+			interval = min(2*interval, m.wakeReadInterval(session))
+			timer.Reset(interval)
 		}
 	}
 }
 
 // syntheticPromptMeta decodes a row's wake metadata. A row carrying several wakes names their count and a
-// neutral reason, so the transcript does not attribute every outcome to the first monitor.
+// neutral reason, so the transcript does not attribute every outcome to the first monitor or child.
 func syntheticPromptMeta(prompt *store.SessionInputSyntheticPrompt) (*acp.PromptSyntheticMeta, error) {
 	var meta *acp.PromptSyntheticMeta
 	if err := json.Unmarshal(prompt.Metadata, &meta); err != nil {
 		return nil, err
 	}
-	if wakes := prompt.CoalescedWakes(); wakes > 1 && meta != nil {
+	wakes := prompt.CoalescedWakes()
+	switch {
+	case wakes <= 1 || meta == nil:
+	case prompt.CoalesceKey == SpawnWakeCoalesceKey:
+		meta.Kind, meta.Reason = acp.PromptSyntheticKindSessionChild, "children_coalesced"
+		meta.Summary = fmt.Sprintf("%d child sessions", wakes)
+		meta.ChildSessionID, meta.ChildAgentName, meta.Badge = "", "", ""
+	default:
 		meta.Summary, meta.Reason = fmt.Sprintf("%d monitors", wakes), "monitor_coalesced"
 	}
 	return meta, nil
+}
+
+// pendingCoalescedWakes counts the merged wakes that a queue reader sees. A row with one child result still
+// reads as an ordinary wake of that child.
+func pendingCoalescedWakes(prompt *store.SessionInputSyntheticPrompt) int {
+	wakes := prompt.CoalescedWakes()
+	if wakes == 1 && prompt.CoalesceKey == SpawnWakeCoalesceKey {
+		return 0
+	}
+	return wakes
 }
 
 func queuedSyntheticKind(prompt *store.SessionInputSyntheticPrompt) string {

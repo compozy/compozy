@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -197,6 +199,10 @@ func TestRestartMigrationProgress(t *testing.T) {
 		if operation, err := store.Get("restart-migrating"); err != nil || operation.Progress != nil ||
 			operation.Status != RestartStatusStarting {
 			t.Fatalf("finished migration = %#v, %v; want progress cleared while still starting", operation, err)
+		}
+		report(globaldb.MigrationProgress{Stage: globaldb.MigrationStageSessionRecovery, Total: 4})
+		if got := journal(); got == nil || got.Stage != globaldb.MigrationStageSessionRecovery || got.Total != 4 {
+			t.Fatalf("next stage = %#v, want its first count at once", got)
 		}
 
 		if _, err := store.RecordProgress("restart-migrating", &RestartProgress{
@@ -611,6 +617,9 @@ func TestRequestRestartWritesOperationBeforeShutdownSignal(t *testing.T) {
 	if !signalObserved {
 		t.Fatal("signalProcess() was not called")
 	}
+	if got, want := helperRequest.logPath, homePaths.DaemonStdioLogFile; got != want {
+		t.Fatalf("relaunch helper log path = %q, want %q", got, want)
+	}
 	if got, want := operation.Status, RestartStatusStopping; got != want {
 		t.Fatalf("operation.Status = %q, want %q", got, want)
 	}
@@ -719,7 +728,11 @@ func TestRelaunchHelperWaitsForReleaseBeforeLaunchingReplacement(t *testing.T) {
 		}
 		return true
 	}
-	helper.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+	helper.startDetached = func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
+		// The replacement holds this file for its lifetime, so it cannot be the rotated log.
+		if req.logPath != homePaths.DaemonStdioLogFile {
+			t.Errorf("replacement log path = %q, want %q", req.logPath, homePaths.DaemonStdioLogFile)
+		}
 		close(launchStarted)
 		if _, err := store.Transition(operation.OperationID, restartTransition{
 			status: RestartStatusReady,
@@ -2184,11 +2197,18 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		homePaths := testHomePaths(t)
 
 		report := run(t, homePaths, nil)
-		if !report.OK || len(report.Migrations) != 1 || report.Migrations[0].Pending == 0 {
-			t.Fatalf("report = %+v, want a passing plan with pending migrations", report)
+		if !report.OK || len(report.Migrations) != 2 {
+			t.Fatalf("report = %+v, want a passing plan for the global and telemetry databases", report)
 		}
-		if _, err := os.Stat(homePaths.DatabaseFile); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("os.Stat(database) error = %v, want pre-flight to leave it absent", err)
+		for _, plan := range report.Migrations {
+			if plan.Pending == 0 {
+				t.Fatalf("plan = %+v, want pending migrations", plan)
+			}
+		}
+		for _, path := range []string{homePaths.DatabaseFile, telemetrydb.Path(homePaths.DatabaseFile)} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("os.Stat(%q) error = %v, want pre-flight to leave it absent", path, err)
+			}
 		}
 	})
 
@@ -2200,12 +2220,13 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		}
 
 		report := run(t, homePaths, nil)
-		if !report.OK || len(report.Migrations) != 1 {
-			t.Fatalf("report = %+v, want a passing plan", report)
+		if !report.OK || len(report.Migrations) != 2 {
+			t.Fatalf("report = %+v, want a passing plan for the global and telemetry databases", report)
 		}
-		plan := report.Migrations[0]
-		if plan.Pending != 0 || plan.Version != plan.HeadVersion || plan.HeadVersion == 0 {
-			t.Fatalf("plan = %+v, want the database at head with nothing pending", plan)
+		for _, plan := range report.Migrations {
+			if plan.Pending != 0 || plan.Version != plan.HeadVersion || plan.HeadVersion == 0 {
+				t.Fatalf("plan = %+v, want the database at head with nothing pending", plan)
+			}
 		}
 	})
 
@@ -2259,31 +2280,193 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		}
 	})
 
-	t.Run("Should fail on a global database ahead of this binary without changing it", func(t *testing.T) {
+	// Invariant: the pre-flight refuses each daemon-global database that boot refuses, so the running
+	// daemon stays up. Owner: restart pre-flight report.
+	for _, tc := range []struct {
+		name        string
+		stream      string
+		path        func(string) string
+		recordAhead string
+	}{
+		{
+			name:        "Should fail on a global database ahead of this binary",
+			stream:      globaldb.MigrationStream().Name,
+			path:        func(globalPath string) string { return globalPath },
+			recordAhead: `INSERT INTO goose_db_version_global (version_id, is_applied) VALUES (?, 1)`,
+		},
+		{
+			name:        "Should fail on a telemetry database ahead of this binary",
+			stream:      telemetrydb.MigrationStream().Name,
+			path:        telemetrydb.Path,
+			recordAhead: `INSERT INTO goose_db_version_telemetry (version_id, is_applied) VALUES (?, 1)`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			homePaths := testHomePaths(t)
+			if err := daemonTestStoreSeed.Clone(homePaths.DatabaseFile); err != nil {
+				t.Fatalf("daemon store seed Clone() error = %v", err)
+			}
+			const aheadVersion = int64(99990101000000)
+			db, err := sql.Open("sqlite", tc.path(homePaths.DatabaseFile))
+			if err != nil {
+				t.Fatalf("sql.Open() error = %v", err)
+			}
+			if _, err := db.ExecContext(testutil.Context(t), tc.recordAhead, aheadVersion); err != nil {
+				t.Fatalf("record ahead migration version: %v", err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatalf("db.Close() error = %v", err)
+			}
+
+			report := run(t, homePaths, nil)
+			if report.OK || report.Stage != RestartPreflightStageMigrations ||
+				!strings.Contains(report.Error, "ahead") || !strings.Contains(report.Error, "stream "+tc.stream) {
+				t.Fatalf("report = %+v, want an ahead-schema refusal of the %s stream", report, tc.stream)
+			}
+		})
+	}
+}
+
+// Invariant: concurrent ReadRestartOperation calls observe only complete, valid restart records
+// while restartStore repeatedly replaces restarts/<id>.json via fileutil.AtomicWriteFile.
+// Owner: internal/daemon restart journal; canonical suite: restart_test.go.
+func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should read valid snapshots concurrently with repeated progress writes", func(t *testing.T) {
 		t.Parallel()
+
 		homePaths := testHomePaths(t)
-		if err := daemonTestStoreSeed.Clone(homePaths.DatabaseFile); err != nil {
-			t.Fatalf("daemon store seed Clone() error = %v", err)
+		now := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
+		store := newRestartStore(homePaths, func() time.Time { return now })
+
+		const operationID = "restart-concurrent-read"
+		if _, err := store.Create(RestartOperation{
+			OperationID:        operationID,
+			Status:             RestartStatusPending,
+			OldPID:             4242,
+			OldStartedAt:       now,
+			OldSocketPath:      homePaths.DaemonSocket,
+			ActiveSessionCount: 1,
+		}); err != nil {
+			t.Fatalf("Create() error = %v", err)
 		}
-		const aheadVersion = int64(99990101000000)
-		db, err := sql.Open("sqlite", homePaths.DatabaseFile)
-		if err != nil {
-			t.Fatalf("sql.Open() error = %v", err)
-		}
-		if _, err := db.ExecContext(
-			testutil.Context(t),
-			`INSERT INTO goose_db_version_global (version_id, is_applied) VALUES (?, 1)`,
-			aheadVersion,
-		); err != nil {
-			t.Fatalf("record ahead migration version: %v", err)
-		}
-		if err := db.Close(); err != nil {
-			t.Fatalf("db.Close() error = %v", err)
+		for _, status := range []RestartStatus{
+			RestartStatusStopping,
+			RestartStatusWaitingRelease,
+			RestartStatusStarting,
+		} {
+			if _, err := store.Transition(operationID, restartTransition{status: status}); err != nil {
+				t.Fatalf("Transition(%s) error = %v", status, err)
+			}
 		}
 
-		report := run(t, homePaths, nil)
-		if report.OK || report.Stage != RestartPreflightStageMigrations || !strings.Contains(report.Error, "ahead") {
-			t.Fatalf("report = %+v, want an ahead-schema refusal", report)
+		const updates int64 = 40
+		ctx, cancel := context.WithCancel(t.Context())
+		readErr := make(chan error, 1)
+		readerStarted := make(chan struct{})
+		intermediateRead := make(chan struct{})
+		readyRead := make(chan struct{})
+		readerDone := make(chan struct{})
+		go func() {
+			defer close(readerDone)
+			started, sawIntermediate, sawReady := false, false, false
+			for {
+				select {
+				case <-ctx.Done():
+					readErr <- nil
+					return
+				default:
+				}
+				op, err := ReadRestartOperation(homePaths, operationID)
+				if err != nil {
+					readErr <- fmt.Errorf("ReadRestartOperation() error = %w", err)
+					return
+				}
+				if op.OperationID != operationID {
+					readErr <- fmt.Errorf("ReadRestartOperation().OperationID = %q, want %q", op.OperationID, operationID)
+					return
+				}
+				if !started {
+					started = true
+					close(readerStarted)
+				}
+				if !sawIntermediate && op.Progress != nil &&
+					op.Progress.Stage == "migrate_global" &&
+					op.Progress.Completed > 0 && op.Progress.Completed < updates &&
+					op.Progress.Total == updates {
+					sawIntermediate = true
+					close(intermediateRead)
+				}
+				if !sawReady && op.Status == RestartStatusReady && op.NewPID == 9900 {
+					sawReady = true
+					close(readyRead)
+				}
+			}
+		}()
+		var readerJoined atomic.Bool
+		stopReader := func() error {
+			cancel()
+			if !readerJoined.CompareAndSwap(false, true) {
+				return nil
+			}
+			return <-readErr
+		}
+		defer func() {
+			if err := stopReader(); err != nil {
+				t.Errorf("concurrent restart reader failed: %v", err)
+			}
+		}()
+
+		waitSignal := func(label string, ch <-chan struct{}) {
+			t.Helper()
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-ch:
+			case <-readerDone:
+				t.Fatalf("concurrent restart reader exited before %s: %v", label, stopReader())
+			case <-timer.C:
+				t.Fatalf("concurrent restart reader did not %s", label)
+			case <-t.Context().Done():
+				t.Fatalf("concurrent restart reader canceled before %s: %v", label, t.Context().Err())
+			}
+		}
+
+		waitSignal("start", readerStarted)
+
+		for step := int64(1); step <= updates; step++ {
+			recorded, err := store.RecordProgress(operationID, &RestartProgress{
+				Stage:     "migrate_global",
+				Completed: step,
+				Total:     updates,
+			})
+			if err != nil || !recorded {
+				t.Fatalf("RecordProgress(%d) = %t, %v; want true, nil", step, recorded, err)
+			}
+			if step == updates/2 {
+				waitSignal("observe intermediate progress update", intermediateRead)
+			}
+		}
+		if _, err := store.Transition(operationID, restartTransition{
+			status: RestartStatusReady,
+			newPID: 9900,
+		}); err != nil {
+			t.Fatalf("Transition(ready) error = %v", err)
+		}
+		waitSignal("observe ready transition", readyRead)
+
+		if err := stopReader(); err != nil {
+			t.Fatal(err)
+		}
+
+		final, err := ReadRestartOperation(homePaths, operationID)
+		if err != nil {
+			t.Fatalf("ReadRestartOperation(final) error = %v", err)
+		}
+		if final.Status != RestartStatusReady || final.NewPID != 9900 {
+			t.Fatalf("final operation = %+v, want ready with PID 9900", final)
 		}
 	})
 }

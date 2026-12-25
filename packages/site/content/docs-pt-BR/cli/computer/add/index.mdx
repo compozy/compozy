@@ -1,0 +1,41 @@
+---
+title: "compozy computer add"
+description: "Adicionar um computador a este controlador"
+---
+
+## compozy computer add
+
+Adicionar um computador a este controlador
+
+### Opções
+
+```
+  -h, --help   ajuda para add
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                        |
+| -------------------------------------------------------------- | ------------------------------------------------ |
+| [compozy computer add account](/docs/cli/computer/add/account) | Adicionar um computador já vinculado à sua conta |
+| [compozy computer add ssh](/docs/cli/computer/add/ssh)         | Configurar um computador via SSH                 |

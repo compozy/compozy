@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
 /**
  * The one project menu every project surface opens, right-click or `…`: New ▸, Open files,
  * Move ▸, then Archive stopped, Archive and Remove last. A surface passes the verbs it can reach; a verb it
@@ -77,32 +79,47 @@ export function hasProjectMenuVerbs(verbs: ProjectMenuVerbs): boolean {
  * group in project folders) only the surface's own verbs remain. An archived project offers
  * Unarchive and Remove only: it is out of navigation, so nothing starts or moves in it.
  */
-export function projectMenuTree({
-  workspace,
-  verbs,
-  choose,
-  testId = `project-menu-${workspace?.id ?? "none"}`,
-}: {
-  workspace: Pick<WorkspacePayload, "id" | "archived_at"> | undefined;
-  verbs: ProjectMenuVerbs;
-  choose: (action: ProjectMenuAction) => void;
-  testId?: string;
-}): MenuTreeNode[] {
+export function projectMenuTree(
+  {
+    workspace,
+    verbs,
+    choose,
+    testId = `project-menu-${workspace?.id ?? "none"}`,
+  }: {
+    workspace: Pick<WorkspacePayload, "id" | "archived_at"> | undefined;
+    verbs: ProjectMenuVerbs;
+    choose: (action: ProjectMenuAction) => void;
+    testId?: string;
+  },
+  locale: Locale = getLocale()
+): MenuTreeNode[] {
   const archived = Boolean(workspace?.archived_at);
   const live: ProjectMenuVerbs = archived ? {} : verbs;
   return tidyMenuTree([
     {
       kind: "sub",
       id: "new",
-      label: "New",
+      label: m.workspace_new({}, { locale }),
       icon: Plus,
       testId: `${testId}-new`,
       children: [
-        item("new-session", "New session", Plus, live.newSession, `${testId}-new-session`),
-        item("new-folder", "New folder", FolderPlus, live.newFolder, `${testId}-new-folder`),
+        item(
+          "new-session",
+          m.workspace_new_session({}, { locale }),
+          Plus,
+          live.newSession,
+          `${testId}-new-session`
+        ),
+        item(
+          "new-folder",
+          m.workspace_new_folder({}, { locale }),
+          FolderPlus,
+          live.newFolder,
+          `${testId}-new-folder`
+        ),
         item(
           "add-always-on",
-          "Add always-on agent",
+          m.workspace_add_always_on_agent({}, { locale }),
           Bot,
           live.addAlwaysOn,
           `${testId}-add-always-on`
@@ -110,17 +127,27 @@ export function projectMenuTree({
       ].filter(isNode),
     },
     ...[
-      item("open-files", "Open files", FolderOpen, live.openFiles, `${testId}-open-files`),
+      item(
+        "open-files",
+        m.workspace_open_files({}, { locale }),
+        FolderOpen,
+        live.openFiles,
+        `${testId}-open-files`
+      ),
     ].filter(isNode),
     { kind: "separator", id: "s-move" },
-    ...(live.move ? [moveSubmenu(live.move, live.move.testId ?? testId)] : []),
+    ...(live.move ? [moveSubmenu(live.move, live.move.testId ?? testId, locale)] : []),
     { kind: "separator", id: "s-lifecycle" },
-    ...(live.archiveStopped ? [archiveStoppedItem(live.archiveStopped, testId)] : []),
-    ...(workspace ? lifecycleItems(archived, choose, testId) : []),
+    ...(live.archiveStopped ? [archiveStoppedItem(live.archiveStopped, testId, locale)] : []),
+    ...(workspace ? lifecycleItems(archived, choose, testId, locale) : []),
   ]);
 }
 
-function moveSubmenu(move: ProjectMenuMove, testId: string): MenuTreeNode {
+function moveSubmenu(
+  move: ProjectMenuMove,
+  testId: string,
+  locale: Locale = getLocale()
+): MenuTreeNode {
   // The current folder is checked, not hidden, as in the session row's Move ▸.
   const folderRows: MenuTreeNode[] = move.folders.map(folder => {
     const current = folder.id === move.folderId;
@@ -139,7 +166,7 @@ function moveSubmenu(move: ProjectMenuMove, testId: string): MenuTreeNode {
     folderRows.push({
       kind: "item",
       id: "move-out",
-      label: "Move out of folder",
+      label: m.workspace_move_out_of_folder({}, { locale }),
       icon: FolderOutput,
       testId: `${testId}-move-out`,
       onSelect: () => move.onMove(null),
@@ -147,18 +174,35 @@ function moveSubmenu(move: ProjectMenuMove, testId: string): MenuTreeNode {
   }
   const order: MenuTreeNode[] = move.order
     ? [
-        orderItem("up", "Move project up", ArrowUp, move.order.up, `${testId}-up`),
-        orderItem("down", "Move project down", ArrowDown, move.order.down, `${testId}-down`),
+        orderItem(
+          "up",
+          m.workspace_move_project_up({}, { locale }),
+          ArrowUp,
+          move.order.up,
+          `${testId}-up`
+        ),
+        orderItem(
+          "down",
+          m.workspace_move_project_down({}, { locale }),
+          ArrowDown,
+          move.order.down,
+          `${testId}-down`
+        ),
       ]
     : [];
   return {
     kind: "sub",
     id: "move",
-    label: "Move",
+    label: m.workspace_move({}, { locale }),
     icon: FolderInput,
     testId: `${testId}-move-to`,
     children: [
-      { kind: "group", id: "folder", label: "Folder", children: folderRows },
+      {
+        kind: "group",
+        id: "folder",
+        label: m.workspace_folder({}, { locale }),
+        children: folderRows,
+      },
       { kind: "separator", id: "s-order" },
       ...order,
     ],
@@ -167,12 +211,13 @@ function moveSubmenu(move: ProjectMenuMove, testId: string): MenuTreeNode {
 
 function archiveStoppedItem(
   archiveStopped: NonNullable<ProjectMenuVerbs["archiveStopped"]>,
-  testId: string
+  testId: string,
+  locale: Locale = getLocale()
 ): MenuTreeNode {
   return {
     kind: "item",
     id: "archive-stopped",
-    label: "Archive stopped",
+    label: m.workspace_archive_stopped({}, { locale }),
     icon: ArchiveX,
     disabled: archiveStopped.running,
     testId: `${testId}-archive-stopped`,
@@ -183,13 +228,16 @@ function archiveStoppedItem(
 function lifecycleItems(
   archived: boolean,
   choose: (action: ProjectMenuAction) => void,
-  testId: string
+  testId: string,
+  locale: Locale = getLocale()
 ): MenuTreeNode[] {
   return [
     {
       kind: "item",
       id: "archive",
-      label: archived ? "Unarchive project" : "Archive project",
+      label: archived
+        ? m.workspace_unarchive_project({}, { locale })
+        : m.workspace_archive_project({}, { locale }),
       icon: archived ? ArchiveRestore : Archive,
       testId: `${testId}-archive`,
       onSelect: () => choose("archive"),
@@ -197,7 +245,7 @@ function lifecycleItems(
     {
       kind: "item",
       id: "remove",
-      label: "Remove project",
+      label: m.workspace_remove_project({}, { locale }),
       icon: Trash2,
       destructive: true,
       testId: `${testId}-remove`,

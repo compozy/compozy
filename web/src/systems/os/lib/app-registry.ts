@@ -13,6 +13,7 @@ import {
 import type { OsAppId, OsWindowFallbackProps } from "./os-types";
 import { AgentsWindowFallback } from "../apps/agents/agents-window-fallback";
 import { AutomationsWindowFallback } from "../apps/automations/automations-window-fallback";
+import { BrowserWindowFallback } from "../apps/browser/browser-window-fallback";
 import { FilesWindowFallback } from "../apps/files/files-window-fallback";
 import { LoopsWindowFallback } from "../apps/loops/loops-window-fallback";
 import { MarketplaceWindowFallback } from "../apps/marketplace/marketplace-window-fallback";
@@ -22,12 +23,15 @@ import { SettingsWindowFallback } from "../apps/settings/settings-window-fallbac
 import { TerminalWindowFallback } from "../apps/terminal/terminal-window-fallback";
 import { UsageWindowFallback } from "../apps/usage/usage-window-fallback";
 import { VaultWindowFallback } from "../apps/vault/vault-window-fallback";
+import { browserWindowHead } from "@/systems/browser";
 import { DashboardWindowSkeleton } from "@/systems/dashboard/skeleton";
 
 export interface OsAppDefinition extends OsAppDescriptor {
   /** Warms the app's index caches; loaders and unfocused mounts share it. */
   preload?: (qc: QueryClient, ctx: { workspaceId: string | null }) => Promise<void>;
   Controller: ComponentType<{ windowId: string }>;
+  /** Classes for the window head, when the app shows more than its name there. */
+  headClassName?: string;
   /**
    * The window body while the app's code loads, shaped like the route it is about to render. It is
    * mounted eagerly in the shell and shown before the app's own providers exist, so it stays
@@ -47,6 +51,7 @@ const APP_LOADERS: Record<OsAppId, () => Promise<{ default: OsAppDefinition["Con
   session: () => import("../apps/session/session-window").then(m => ({ default: m.SessionWindow })),
   terminal: () =>
     import("../apps/terminal/terminal-window").then(m => ({ default: m.TerminalWindow })),
+  browser: () => import("../apps/browser/browser-window").then(m => ({ default: m.BrowserWindow })),
   agents: () => import("../apps/agents/agents-window").then(m => ({ default: m.AgentsWindow })),
   files: () => import("../apps/files/files-window").then(m => ({ default: m.FilesWindow })),
   vault: () => import("../apps/vault/vault-window").then(m => ({ default: m.VaultWindow })),
@@ -63,6 +68,12 @@ const APP_LOADERS: Record<OsAppId, () => Promise<{ default: OsAppDefinition["Con
 /** Shares the lazy controller import without mounting a window or starting its effects. */
 export function preloadOsAppCode(app: OsAppId): Promise<unknown> {
   return APP_LOADERS[app]();
+}
+
+async function preloadBrowser(qc: QueryClient, { workspaceId }: { workspaceId: string | null }) {
+  if (!workspaceId) return;
+  const { preloadBrowserRoute } = await import("@/routes/_app/-route-preload");
+  return preloadBrowserRoute(qc, workspaceId);
 }
 
 async function preloadDashboard(qc: QueryClient): Promise<void> {
@@ -111,6 +122,13 @@ export const OS_APPS: Record<OsAppId, OsAppDefinition> = {
     ...OS_APP_DESCRIPTORS.terminal,
     Controller: lazy(APP_LOADERS.terminal),
     LoadingFallback: TerminalWindowFallback,
+  },
+  browser: {
+    ...OS_APP_DESCRIPTORS.browser,
+    preload: preloadBrowser,
+    Controller: lazy(APP_LOADERS.browser),
+    headClassName: browserWindowHead,
+    LoadingFallback: BrowserWindowFallback,
   },
   "new-tab": {
     ...OS_APP_DESCRIPTORS["new-tab"],

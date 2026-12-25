@@ -7,10 +7,18 @@ import (
 
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/mention"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 type agentEventPayload struct {
+	toolIdentity             *toolmeta.ToolIdentity
+	toolIdentityEnriched     bool
+	toolPresentation         *toolmeta.ToolPresentationSnapshot
+	providerMCPServer        string
+	providerToolCallID       string
+	originalDenialActor      string
 	expiresAt                *time.Time
 	parentToolCallID         string
 	providerToolName         string
@@ -18,6 +26,7 @@ type agentEventPayload struct {
 	providerToolAsync        bool
 	subagentCard             json.RawMessage
 	sessionMessageCard       json.RawMessage
+	browserToolResult        json.RawMessage
 	origin                   *PromptOriginMeta
 	goal                     *GoalPromptMeta
 	delivery                 *DeliveryManifest
@@ -40,6 +49,7 @@ type agentEventPayload struct {
 	skillInvocations         []commandpkg.Invocation
 	mentions                 []mention.Mention
 	attachments              []EventAttachment
+	browserAnnotations       json.RawMessage
 	nativeTask               *NativeTaskObservation
 }
 
@@ -69,6 +79,7 @@ func normalizeAgentEventPayload(payload *agentEventPayload) *agentEventPayload {
 		payload.resolvedBy == "" && !payload.hasProviderToolFacts() &&
 		len(payload.subagentCard) == 0 &&
 		len(payload.sessionMessageCard) == 0 &&
+		len(payload.browserToolResult) == 0 &&
 		!payload.hasTool && !payload.toolPrechecked && !payload.toolResultUpdate && !payload.hasStructuredFacts() {
 		return nil
 	}
@@ -79,12 +90,18 @@ func (payload *agentEventPayload) hasStructuredFacts() bool {
 	return payload.expiresAt != nil || payload.promptRuntime != nil || payload.availableCommands != nil ||
 		payload.delivery != nil ||
 		payload.goal != nil || payload.origin != nil || len(payload.skillInvocations) > 0 ||
-		len(payload.mentions) > 0 || len(payload.attachments) > 0 || payload.nativeTask != nil ||
+		len(
+			payload.browserAnnotations,
+		) > 0 || len(payload.mentions) > 0 || len(payload.attachments) > 0 || payload.nativeTask != nil ||
 		payload.canonicalUsageProjection || payload.providerUsageMissing
 }
 
 func (payload *agentEventPayload) hasProviderToolFacts() bool {
-	return payload.parentToolCallID != "" || payload.providerToolName != "" || payload.toolStatus != "" ||
+	return payload.toolIdentityEnriched || payload.providerMCPServer != "" ||
+		payload.providerToolCallID != "" || payload.originalDenialActor != "" ||
+		payload.parentToolCallID != "" ||
+		payload.providerToolName != "" ||
+		payload.toolStatus != "" ||
 		payload.providerToolAsync
 }
 
@@ -106,6 +123,9 @@ func (e AgentEvent) AvailableCommandSet() *AvailableCommandSet {
 
 // WithSkillInvocations returns an event carrying isolated admitted slash metadata.
 func (e AgentEvent) WithSkillInvocations(invocations []commandpkg.Invocation) AgentEvent {
+	if len(invocations) == 0 && len(e.currentPayload().skillInvocations) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.skillInvocations = append([]commandpkg.Invocation(nil), invocations...)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -122,6 +142,9 @@ func (e AgentEvent) SkillInvocations() []commandpkg.Invocation {
 
 // WithMentions returns an event carrying isolated verified mention metadata.
 func (e AgentEvent) WithMentions(mentions []mention.Mention) AgentEvent {
+	if len(mentions) == 0 && len(e.currentPayload().mentions) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.mentions = append([]mention.Mention(nil), mentions...)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -136,8 +159,28 @@ func (e AgentEvent) Mentions() []mention.Mention {
 	return append([]mention.Mention(nil), e.payload.mentions...)
 }
 
+func (e AgentEvent) WithBrowserAnnotations(raw json.RawMessage) AgentEvent {
+	if len(raw) == 0 && len(e.currentPayload().browserAnnotations) == 0 {
+		return e
+	}
+	payload := e.clonePayload()
+	payload.browserAnnotations = CloneRawMessage(raw)
+	e.payload = normalizeAgentEventPayload(payload)
+	return e
+}
+
+func (e AgentEvent) BrowserAnnotations() json.RawMessage {
+	if e.payload == nil {
+		return nil
+	}
+	return CloneRawMessage(e.payload.browserAnnotations)
+}
+
 // WithAttachments returns an event carrying isolated attachment metadata.
 func (e AgentEvent) WithAttachments(attachments []EventAttachment) AgentEvent {
+	if len(attachments) == 0 && len(e.currentPayload().attachments) == 0 {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.attachments = append([]EventAttachment(nil), attachments...)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -186,8 +229,23 @@ func (e *AgentEvent) MessageIDValue() string {
 
 // WithRequestID returns an event carrying its externally addressable request identity.
 func (e AgentEvent) WithRequestID(requestID string) AgentEvent {
+	requestID = strings.TrimSpace(requestID)
+	if e.Type != EventTypePermission && requestID == e.currentPayload().requestID {
+		return e
+	}
 	payload := e.clonePayload()
-	payload.requestID = strings.TrimSpace(requestID)
+	payload.requestID = requestID
+	// The ACP emitter builds the receipt before assigning its request ID.
+	if e.Type == EventTypePermission && len(e.Raw) > 0 {
+		var receipt struct {
+			ProviderToolCallID  string `json:"provider_tool_call_id"`
+			OriginalDenialActor string `json:"original_denial_actor"`
+		}
+		if json.Unmarshal(e.Raw, &receipt) == nil {
+			payload.providerToolCallID = receipt.ProviderToolCallID
+			payload.originalDenialActor = receipt.OriginalDenialActor
+		}
+	}
 	e.payload = normalizeAgentEventPayload(payload)
 	return e
 }
@@ -212,6 +270,9 @@ func (e AgentEvent) WithToolDetail(
 	failed bool,
 	errorDetail string,
 ) AgentEvent {
+	if name == "" && len(input) == 0 && !failed && errorDetail == "" && !e.currentPayload().hasTool {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.toolName = name
 	payload.toolInput = CloneRawMessage(input)
@@ -250,8 +311,12 @@ func (e AgentEvent) ToolResultUpdate() bool {
 
 // WithToolKind returns an event carrying the normalized tool kind.
 func (e AgentEvent) WithToolKind(kind string) AgentEvent {
+	kind = strings.TrimSpace(kind)
+	if current := e.currentPayload(); kind == current.toolKind && (kind == "" || current.hasTool) {
+		return e
+	}
 	payload := e.clonePayload()
-	payload.toolKind = strings.TrimSpace(kind)
+	payload.toolKind = kind
 	payload.hasTool = payload.hasTool || payload.toolKind != ""
 	e.payload = normalizeAgentEventPayload(payload)
 	return e
@@ -301,6 +366,9 @@ func (e AgentEvent) HasToolPayload() bool {
 
 // WithDelivery returns an event carrying an isolated confirmed delivery receipt.
 func (e AgentEvent) WithDelivery(manifest *DeliveryManifest) AgentEvent {
+	if manifest == nil && e.currentPayload().delivery == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.delivery = cloneDeliveryManifest(manifest)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -316,6 +384,9 @@ func (e AgentEvent) DeliveryManifest() *DeliveryManifest {
 }
 
 func (e AgentEvent) WithGoalPromptMeta(goal *GoalPromptMeta) AgentEvent {
+	if goal == nil && e.currentPayload().goal == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.goal = CloneGoalPromptMeta(goal)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -330,6 +401,9 @@ func (e AgentEvent) GoalPromptMeta() *GoalPromptMeta {
 }
 
 func (e AgentEvent) WithPromptOrigin(origin *PromptOriginMeta) AgentEvent {
+	if origin == nil && e.currentPayload().origin == nil {
+		return e
+	}
 	payload := e.clonePayload()
 	payload.origin = ClonePromptOriginMeta(origin)
 	e.payload = normalizeAgentEventPayload(payload)
@@ -340,4 +414,68 @@ func (e AgentEvent) PromptOrigin() *PromptOriginMeta {
 		return nil
 	}
 	return ClonePromptOriginMeta(e.payload.origin)
+}
+
+// WithToolIdentity freezes both a descriptor hit and a completed miss.
+func (e AgentEvent) WithToolIdentity(
+	id toolmeta.ToolIdentity,
+	presentation *toolmeta.ToolPresentationSnapshot,
+) AgentEvent {
+	payload := e.clonePayload()
+	id.Target = safeToolPreview(id.Target)
+	id.MCPServer, id.MCPTool = redact.String(id.MCPServer), redact.String(id.MCPTool)
+	payload.toolIdentity, payload.toolIdentityEnriched = &id, true
+	payload.toolPresentation = nil
+	if presentation != nil {
+		snapshot := *presentation
+		snapshot.Preview = safeToolPreview(snapshot.Preview)
+		if snapshot.Source != toolmeta.PresentationSourceDescriptor ||
+			toolmeta.ValidateDescriptorMetadata(snapshot.Label, "") != nil {
+			snapshot.Label = ""
+		}
+		payload.toolPresentation = &snapshot
+	}
+	e.payload = payload
+	return e
+}
+
+// The codec can restore snapshots that predate the current descriptor validation.
+func safeToolPreview(value string) string {
+	const maxRunes = 256
+	value = strings.Join(strings.Fields(redact.String(value)), " ")
+	if len(value) > maxRunes {
+		runes := []rune(value)
+		return string(runes[:min(len(runes), maxRunes)])
+	}
+	return value
+}
+
+func (e AgentEvent) ToolIdentityEnriched() bool {
+	return e.payload != nil && e.payload.toolIdentityEnriched
+}
+
+func (e AgentEvent) ToolIdentity() toolmeta.ToolIdentity {
+	if e.ToolIdentityEnriched() {
+		return *e.payload.toolIdentity
+	}
+	if e.Type == EventTypePermission {
+		return toolmeta.ToolIdentity{
+			Outcome: toolmeta.PermissionOutcome(e.Decision, e.ResolvedByValue(), e.OriginalDenialActor()),
+		}
+	}
+	return toolmeta.ToolIdentity{}
+}
+
+func (e AgentEvent) ToolPresentation() *toolmeta.ToolPresentationSnapshot {
+	if e.payload == nil || e.payload.toolPresentation == nil {
+		return nil
+	}
+	return new(*e.payload.toolPresentation)
+}
+
+func (e AgentEvent) ProviderMCPServer() string {
+	if e.payload == nil {
+		return ""
+	}
+	return e.payload.providerMCPServer
 }

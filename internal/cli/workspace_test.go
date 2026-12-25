@@ -952,3 +952,96 @@ func TestWorkspaceLayoutCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkspaceOutputLanguage(t *testing.T) {
+	t.Run(
+		"Should localize session, permission, skill and profile details without changing commands",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			workspace := WorkspaceRecord{ID: "ws-1", Name: "active", CreatedAt: fixedTestNow, UpdatedAt: fixedTestNow}
+			detail := workspaceDetailBundle(WorkspaceDetailRecord{
+				Workspace: workspace,
+				Sessions:  []SessionRecord{{ID: "sess-1", State: "idle", UpdatedAt: fixedTestNow}},
+				Agents:    []AgentRecord{{Name: "running", Permissions: "approve-reads"}},
+				Skills:    []WorkspaceSkillRecord{{Name: "active", Source: "user", Dir: "/profile"}},
+				ProfileHints: []contract.WorkspaceProfileHintPayload{
+					{
+						Name: "active", Message: "This workspace declares content for profile \"active\".",
+						Action: "compozy profile create active",
+					},
+					{Name: "other", Message: "running"},
+				},
+			})
+			got, err := detail.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{
+				"03/04/2026 12:00:00", "ociosa", "aprovar leituras", "usuário", "conteúdo para o perfil \"active\"",
+				"compozy profile create active", "running", "/profile",
+			} {
+				if !strings.Contains(got, part) {
+					t.Fatalf("missing %q in %q", part, got)
+				}
+			}
+			toon, err := detail.toon()
+			if err != nil || !strings.Contains(toon, formatTime(fixedTestNow)) ||
+				!strings.Contains(toon, "approve-reads") ||
+				!strings.Contains(toon, "This workspace declares content") {
+				t.Fatalf("workspace TOON = %q, %v", toon, err)
+			}
+		},
+	)
+	t.Run("Should distinguish the root marker from a folder with the same name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		layout := workspaceLayoutBundle(contract.WorkspaceLayoutResponse{
+			Folders:    []contract.WorkspaceFolderPayload{{ID: "f1", Name: "(root)", Position: 1234}},
+			Placements: []contract.WorkspacePlacementPayload{{WorkspaceID: "active", FolderID: "f1", Position: 5678}},
+		})
+		got, err := layout.human()
+		if err != nil || !strings.Contains(got, "pasta") || !strings.Contains(got, "(raiz)") ||
+			strings.Count(got, "(root)") != 2 || !strings.Contains(got, "1.234") || !strings.Contains(got, "5.678") {
+			t.Fatalf("layout = %q, %v", got, err)
+		}
+		toon, err := layout.toon()
+		if err != nil || !strings.Contains(toon, "folder,f1,(root),(root),1234") ||
+			!strings.Contains(toon, "(root),5678") {
+			t.Fatalf("layout TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestWorkspaceResolutionLanguage(t *testing.T) {
+	t.Run("Should preserve causes, paths and setup syntax across nested failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const cwd = "/active/my workspace"
+		missing := &workspacePathNotRegisteredError{path: cwd}
+		client := &stubClient{getWorkspaceRegistrationFn: func(context.Context, string) (WorkspaceRecord, error) {
+			return WorkspaceRecord{}, missing
+		}}
+		_, err := resolveWorkspaceCandidate(t.Context(), nil, client, cwd, workspaceResolutionCWD)
+		failure := &workspaceResolutionError{CWD: cwd, Cause: err}
+		got, ok := renderHumanExecutionError(failure)
+		if !ok || !errors.Is(failure, missing) || !workspaceResolutionAllowsGlobalFallback(failure) ||
+			!strings.Contains(got, "usando o diretório atual") || !strings.Contains(got, "não está registrado") ||
+			!strings.Contains(
+				got,
+				"compozy workspace add \"/active/my workspace\"",
+			) || !strings.Contains(got, workspaceEnvName) {
+			t.Fatalf("workspace resolution = %q, %v", got, failure)
+		}
+		raw := failure.errorPayload().Error
+		if !strings.Contains(raw, "from cwd") || !strings.Contains(raw, "is not registered") || raw != failure.Error() {
+			t.Fatalf("workspace error payload = %q", raw)
+		}
+	})
+	t.Run("Should preserve external lookup failure messages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("running")
+		err := workspaceCandidateError("active", workspaceResolutionFlag, cause)
+		if !strings.Contains(humanCLIErrorText(err), "\"active\" usando a flag --workspace: running") ||
+			!strings.Contains(err.Error(), "from flag: running") || !errors.Is(err, cause) {
+			t.Fatalf("workspace lookup = %v", err)
+		}
+	})
+}

@@ -170,7 +170,11 @@ func TestReferenceExtensionsEndToEnd(t *testing.T) {
 			t.Fatalf("clarify install status = %#v, want active/healthy", clarifyTool)
 		}
 
-		secretPID := waitForStartedPID(t, harness.secretStartsPath, 2, 10*time.Second)
+		secretPID := waitForStartedPID(t, harness.secretStartsPath, 1, 10*time.Second)
+		// The later installs do not affect this extension, so its first process still runs.
+		if starts := waitForNonEmptyFileLines(t, harness.secretStartsPath, 10*time.Second); len(starts) != 1 {
+			t.Fatalf("secret-guard starts = %q, want one process after the installs of other extensions", starts)
+		}
 		secretHandshake := waitForHandshakeMarker(t, harness.secretHandshakePath, secretPID, 10*time.Second)
 		if secretHandshake.Request.ProtocolVersion != "1" {
 			t.Fatalf("secret handshake protocol = %q, want 1", secretHandshake.Request.ProtocolVersion)
@@ -621,6 +625,18 @@ func (h *referenceHarness) assertClarificationRoundTrip(t *testing.T, session cl
 		},
 	})
 	h.assertOneClarificationRoundTrip(t, session, referenceClarificationCase{
+		input: json.RawMessage(
+			`{"question":" Which lanes? ","choices":[" Stable ","Canary"],"multiple":true}`,
+		),
+		question: "Which lanes?",
+		choices:  []string{"Stable", "Canary"},
+		multiple: true,
+		request:  cli.ClarificationAnswerRequest{ChoiceIndices: []int{1, 0}},
+		want: cli.ClarificationAnswerRecord{
+			ChoiceIndices: []int{1, 0},
+		},
+	})
+	h.assertOneClarificationRoundTrip(t, session, referenceClarificationCase{
 		input:    json.RawMessage(`{"question":" What deployment label? "}`),
 		question: "What deployment label?",
 		request:  cli.ClarificationAnswerRequest{Text: " canary-42 "},
@@ -635,6 +651,7 @@ type referenceClarificationCase struct {
 	input    json.RawMessage
 	question string
 	choices  []string
+	multiple bool
 	request  cli.ClarificationAnswerRequest
 	want     cli.ClarificationAnswerRecord
 	viaHTTP  bool
@@ -686,6 +703,9 @@ func (h *referenceHarness) assertOneClarificationRoundTrip(
 	}
 	if pending.Question != testCase.question || !slices.Equal(pending.Choices, testCase.choices) {
 		t.Fatalf("pending clarification = %#v, want normalized question and choices", pending)
+	}
+	if pending.Multiple != testCase.multiple {
+		t.Fatalf("pending clarification multiple = %t, want %t", pending.Multiple, testCase.multiple)
 	}
 	httpPending := h.listSessionClarificationsHTTP(t, session)
 	if len(httpPending.Clarifications) != 1 || httpPending.Clarifications[0].RequestID != pending.RequestID {
@@ -743,6 +763,13 @@ func assertReferenceClarificationAnswer(
 	}
 	if !choiceMatches || got.Text != want.Text || got.Fallback != want.Fallback {
 		t.Fatalf("clarification answer = %#v, want %#v", got, want)
+	}
+	if !slices.Equal(got.ChoiceIndices, want.ChoiceIndices) {
+		t.Fatalf(
+			"clarification choice_indices = %v, want %v",
+			got.ChoiceIndices,
+			want.ChoiceIndices,
+		)
 	}
 }
 

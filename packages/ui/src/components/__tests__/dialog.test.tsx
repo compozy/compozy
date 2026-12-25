@@ -1,5 +1,5 @@
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "../dropdown-menu";
 import { HelpTip } from "../custom/help-tip";
 import { OverlayContainerContext } from "../hooks/use-overlay-container";
 import { TooltipProvider } from "../tooltip";
@@ -48,7 +57,72 @@ function RerenderingDialogExample() {
   );
 }
 
+function MenuOpenedDialog() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <button type="button">Earlier control</button>
+      <DropdownMenu>
+        <DropdownMenuTrigger>More</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onClick={() => setOpen(true)}>Rename</DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>Move</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem onClick={() => setOpen(true)}>New folder</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogTitle>Name</DialogTitle>
+          {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- it takes focus before layout effects */}
+          <input aria-label="name" autoFocus />
+          <DropdownMenu>
+            <DropdownMenuTrigger>Icon</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>Star</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 describe("Dialog", () => {
+  it.each([
+    { item: "Rename", path: "" },
+    { item: "New folder", path: "{ArrowDown}{ArrowRight}" },
+  ])(
+    "Should return focus to the menu trigger after the item $item opened the dialog",
+    async ({ item, path }) => {
+      const user = userEvent.setup();
+      render(<MenuOpenedDialog />);
+      const trigger = screen.getByRole("button", { name: "More" });
+
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(screen.getByRole("menuitem", { name: "Rename" })).toHaveFocus());
+      if (path) await user.keyboard(path);
+      await waitFor(() => expect(screen.getByRole("menuitem", { name: item })).toHaveFocus());
+      await user.keyboard("{Enter}");
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+      // A menu inside the dialog records its own opener, which must not become the target.
+      await user.click(within(dialog).getByRole("button", { name: "Icon" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Star" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      await user.click(within(dialog).getByRole("textbox", { name: "name" }));
+      await user.keyboard("{Escape}");
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await waitFor(() => expect(trigger).toHaveFocus());
+    }
+  );
+
   it("Should transfer focus before hiding the origin of a nested dialog", async () => {
     const user = userEvent.setup();
     function NestedDialog() {

@@ -101,8 +101,8 @@ describe("UT-128 cloud edge Worker", () => {
   it("sends other routes to whichever instance is ready", async () => {
     for (const ready of ["cloud-0", "cloud-1"]) {
       await Promise.all([
-        cloud0.reset(ready === "cloud-0", 200),
-        cloud1.reset(ready === "cloud-1", 200),
+        cloud0.reset(ready === "cloud-0", ready === "cloud-0" ? 200 : 503),
+        cloud1.reset(ready === "cloud-1", ready === "cloud-1" ? 200 : 503),
       ]);
       const response = await mf.dispatchFetch(`${ORIGIN}/v1/account`);
       expect(response.status).toBe(200);
@@ -134,7 +134,7 @@ describe("UT-128 cloud edge Worker", () => {
   it("returns 503 with Retry-After when both instances are unready", async () => {
     await Promise.all([cloud0.reset(false, 200), cloud1.reset(false, 200)]);
 
-    const response = await mf.dispatchFetch(`${ORIGIN}/v1/account`);
+    const response = await mf.dispatchFetch(`${ORIGIN}/v1/session/refresh`, { method: "POST" });
 
     expect(response.status).toBe(503);
     expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
@@ -156,6 +156,50 @@ describe("UT-128 cloud edge Worker", () => {
     const [first, second] = await Promise.all([cloud0.counts(), cloud1.counts()]);
     expect(first.requests + second.requests).toBe(1);
     expect(first.probes + second.probes).toBe(1);
+  });
+
+  it("does not check an instance again for each request of a burst", async () => {
+    const reads = 20;
+    for (let sent = 0; sent < reads; sent += 1) {
+      const response = await mf.dispatchFetch(`${ORIGIN}/v1/account`);
+      expect(response.status).toBe(200);
+      await response.arrayBuffer();
+    }
+    const [first, second] = await Promise.all([cloud0.counts(), cloud1.counts()]);
+    expect(first.requests + second.requests).toBe(reads);
+    expect(first.probes + second.probes).toBeLessThan(reads);
+  });
+
+  it.each([
+    { failure: "closes", status: 503 },
+    { failure: "exited", status: 0 },
+  ])("moves a read when an instance $failure after its last check", async ({ status }) => {
+    const initial = await mf.dispatchFetch(REVALIDATE, { method: "POST" });
+    const { instance } = (await initial.json()) as { instance: string };
+    const [preferred, alternate] = instance === "cloud-0" ? [cloud0, cloud1] : [cloud1, cloud0];
+    await Promise.all([preferred.reset(false, status), alternate.reset(true, 200)]);
+
+    const response = await mf.dispatchFetch(`${ORIGIN}/v1/computers/control?computer_id=cmp_A`, {
+      headers: { Upgrade: "websocket" },
+    });
+
+    expect(response.status).toBe(101);
+    response.webSocket?.accept();
+    response.webSocket?.close();
+    expect((await alternate.counts()).requests).toBe(1);
+  });
+
+  it("never sends an interrupted write to the other instance", async () => {
+    const initial = await mf.dispatchFetch(REVALIDATE, { method: "POST" });
+    const { instance } = (await initial.json()) as { instance: string };
+    const [preferred, alternate] = instance === "cloud-0" ? [cloud0, cloud1] : [cloud1, cloud0];
+    await Promise.all([preferred.reset(true, 0), alternate.reset(true, 200)]);
+
+    const response = await mf.dispatchFetch(REVALIDATE, { method: "POST" });
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ code: "cloud_unavailable" });
+    expect(await alternate.counts()).toEqual({ probes: 0, requests: 0 });
   });
 
   it("derives the client IP and coarse location at the edge", async () => {

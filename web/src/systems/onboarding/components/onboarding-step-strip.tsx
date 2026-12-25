@@ -1,11 +1,8 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { Check } from "@compozy/ui/icons";
 
 import { cn } from "@compozy/ui";
-
-const STEPS: { step: number; label: string }[] = [
-  { step: 1, label: "Model" },
-  { step: 2, label: "Project" },
-];
 
 export interface OnboardingStepStripProps {
   step: number;
@@ -27,9 +24,14 @@ function stateFor(entry: number, step: number): StepState {
  * reached. A segment beyond `maxStep` is disabled — you cannot skip a question.
  */
 export function OnboardingStepStrip({ step, maxStep, busy, onSelect }: OnboardingStepStripProps) {
+  const locale = useLocale();
+  const STEPS: { step: number; label: string }[] = [
+    { step: 1, label: m.onboarding_model({}, { locale }) },
+    { step: 2, label: m.onboarding_project({}, { locale }) },
+  ];
   return (
     <nav
-      aria-label="Setup progress"
+      aria-label={m.onboarding_setup_progress({}, { locale })}
       data-slot="onboarding-step-strip"
       className="grid min-h-setup-steps flex-none grid-cols-2 border-b border-line"
     >
@@ -47,6 +49,8 @@ export function OnboardingStepStrip({ step, maxStep, busy, onSelect }: Onboardin
             onClick={() => onSelect(entry.step)}
             className={cn(
               "relative flex items-center gap-2 px-3 py-1.5 text-start wrap-anywhere sm:gap-2.5 sm:px-4 text-small-body font-medium",
+              // The outer edges line up with the header, the body and the footer.
+              "first:ps-4 last:pe-4 md:first:ps-6 md:last:pe-6",
               "transition-colors duration-base focus-visible:shadow-focus-inset focus-visible:outline-none",
               "after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:transition-colors after:duration-shell-slow",
               reached ? "after:bg-fg" : "after:bg-line",

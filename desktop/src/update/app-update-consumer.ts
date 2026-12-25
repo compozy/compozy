@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_update";
 import { randomUUID } from "node:crypto";
 
 import { decideAppUpdateAction } from "./consumer-policy";
@@ -10,6 +11,8 @@ const DOWNLOAD_IDLE_MS = 60 * 1000;
 const INSTALLER_WATCHDOG_MS = 5 * 60 * 1000;
 const QUIT_WATCHDOG_MS = 30 * 1000;
 const LEASE_RENEWAL_MS = 30 * 1000;
+const PROGRESS_REPORT_MS = 5 * 1000;
+const PROGRESS_REPORT_POINTS = 5;
 
 export type AppUpdateTransitions = UpdateTransitionPort;
 
@@ -25,6 +28,7 @@ export class AppUpdateConsumer {
   readonly #currentVersion: string;
   readonly #transitions: UpdateTransitionPort;
   readonly #installer: AppUpdateInstaller;
+  readonly #confirmRestart: (() => Promise<boolean>) | undefined;
   readonly #now: () => Date;
   readonly #onError: (error: Error) => void;
   readonly #executorGeneration = randomUUID();
@@ -35,12 +39,14 @@ export class AppUpdateConsumer {
     currentVersion: string;
     transitions: UpdateTransitionPort;
     installer: AppUpdateInstaller;
+    confirmRestart?: () => Promise<boolean>;
     now?: () => Date;
     onError: (error: Error) => void;
   }) {
     this.#currentVersion = options.currentVersion;
     this.#transitions = options.transitions;
     this.#installer = options.installer;
+    this.#confirmRestart = options.confirmRestart;
     this.#now = options.now ?? (() => new Date());
     this.#onError = options.onError;
   }
@@ -116,9 +122,10 @@ export class AppUpdateConsumer {
     renewal.unref();
     try {
       let lastProgress = 0;
+      const reportDue = progressReports(() => this.#now().getTime());
       const downloaded = await withInstallerDeadline(
         APPLY_WATCHDOG_MS,
-        "The app update download timed out. Retry the update.",
+        m.desktop_update_download_timeout({}, { locale: "en" }),
         async (signal, heartbeat) =>
           await this.#installer.download(
             appOperation,
@@ -128,6 +135,7 @@ export class AppUpdateConsumer {
                 lastProgress = percent;
                 heartbeat();
               }
+              if (!reportDue(percent)) return;
               await updateCurrent(async value => {
                 signal.throwIfAborted();
                 return await this.#transitions.progress(
@@ -166,15 +174,43 @@ export class AppUpdateConsumer {
       );
       await withInstallerDeadline(
         INSTALLER_WATCHDOG_MS,
-        "The app installer did not become ready. Retry the update.",
+        m.desktop_update_installer_timeout({}, { locale: "en" }),
         async signal => await this.#installer.prepareInstall(signal)
       );
+      // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
+      if (this.#confirmRestart) {
+        await updateCurrent(
+          async value => await this.#transitions.fence(identity(value, this.#executorGeneration))
+        );
+      }
+      const restart = (await this.#confirmRestart?.()) ?? true;
       clearInterval(renewal);
       await transitionQueue;
+      if (!restart) {
+        // The journal permits only restarted or failed after handoff. A deferral can retry
+        // immediately and consumes none of the consecutive installer failure budget.
+        await this.#transitions.phase({
+          ...identity(current, this.#executorGeneration),
+          phase: "failed",
+          percent: -1,
+          lastError: m.desktop_update_restart_deferred({}, { locale: "en" }),
+          outcome: "failed",
+          watchdogDeadline: "clear",
+        });
+        return;
+      }
+      if (this.#confirmRestart) {
+        // The operation watcher reads the journal again before Electron exits.
+        // Persist a full restart window after the operator accepts.
+        current = await this.#transitions.renew(
+          identity(current, this.#executorGeneration),
+          new Date(this.#now().getTime() + INSTALLER_WATCHDOG_MS)
+        );
+      }
       await this.#transitions.fence(identity(current, this.#executorGeneration));
       await withInstallerDeadline(
         QUIT_WATCHDOG_MS,
-        "The app could not restart to finish its update. Retry the update.",
+        m.desktop_update_restart_failed({}, { locale: "en" }),
         async signal => await this.#installer.quitAndInstall(signal)
       );
       this.#scheduleDeadline(current);
@@ -253,19 +289,37 @@ export class AppUpdateConsumer {
   }
 }
 
+/**
+ * Decides which progress events go to the journal, because each report starts a process.
+ * The "applying" phase already reported 0. The end of the download is always reported.
+ */
+function progressReports(now: () => number): (percent: number) => boolean {
+  let reported = 0;
+  let reportedAt = now();
+  return percent => {
+    if (percent === reported) return false;
+    const at = now();
+    const due =
+      percent === 100 ||
+      Math.abs(percent - reported) >= PROGRESS_REPORT_POINTS ||
+      at - reportedAt >= PROGRESS_REPORT_MS;
+    if (!due) return false;
+    reported = percent;
+    reportedAt = at;
+    return true;
+  };
+}
+
 class InstallerDeadlineError extends Error {}
 
-/** Journals a safe failure that names the network error instead of a generic install failure. */
+/** The update journal always uses the English catalog, even when the shell uses another language. */
 function installFailureMessage(cause: unknown): string {
   if (cause instanceof InstallerDeadlineError) return cause.message;
   const networkError = findNetworkError(cause, 0);
   if (networkError) {
-    return (
-      `The app update could not be downloaded. The connection failed with ${networkError}. ` +
-      "Check your network connection, then retry the update."
-    );
+    return m.desktop_update_network_failed({ error: networkError }, { locale: "en" });
   }
-  return "The app update could not be installed.";
+  return m.desktop_update_install_failed({}, { locale: "en" });
 }
 
 function findNetworkError(error: unknown, depth: number): string | undefined {

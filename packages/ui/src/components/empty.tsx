@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { BoxIcon, ChevronRightIcon } from "../icons";
@@ -105,6 +107,7 @@ function Empty({
   className,
   ...props
 }: EmptyProps) {
+  const locale = useLocale();
   const isFill = fill ?? !framed;
   const scale = EMPTY_SCALES[size];
   const iconContent = resolveIconContent(icon, scale.glyph);
@@ -178,7 +181,7 @@ function Empty({
               aria-hidden="true"
               className="size-3.5 shrink-0 transition-transform duration-fast ease-out group-open/cause:rotate-90 motion-reduce:transition-none"
             />
-            Details
+            {m.ui_details({}, { locale })}
           </summary>
           <div
             data-slot="empty-cause-detail"

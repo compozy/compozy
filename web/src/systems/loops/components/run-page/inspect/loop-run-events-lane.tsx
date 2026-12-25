@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { ChevronDown } from "@compozy/ui/icons";
 
@@ -51,10 +53,15 @@ interface LoopRunEventsLaneProps extends Omit<ComponentProps<"div">, "children">
  * through the fenced cursor, so a reload never costs the beginning of a run.
  */
 export function LoopRunEventsLane({ read, className, ...props }: LoopRunEventsLaneProps) {
+  const locale = useLocale();
+
   const { beats, view, hasOlder, isLoading, isError, isLoadingOlder, onLoadOlder } = read;
   if (beats.length === 0 && isLoading && !isError) {
     return (
-      <SkeletonRegion data-testid="loop-run-events-loading" label="Loading events">
+      <SkeletonRegion
+        data-testid="loop-run-events-loading"
+        label={m.loops_loading_events({}, { locale })}
+      >
         <LoopRunEventsRowsSkeleton />
       </SkeletonRegion>
     );
@@ -65,10 +72,12 @@ export function LoopRunEventsLane({ read, className, ...props }: LoopRunEventsLa
         data-testid="loop-run-events-empty"
         description={
           isError
-            ? "This run's events could not be read. The run itself is unaffected."
-            : "Nothing has been recorded for this run yet."
+            ? m.loops_this_runs_events_could_not_be_read_the({}, { locale })
+            : m.loops_nothing_has_been_recorded_for_this_run_yet({}, { locale })
         }
-        title={isError ? "Events unavailable" : "No events"}
+        title={
+          isError ? m.loops_events_unavailable({}, { locale }) : m.loops_no_events({}, { locale })
+        }
       />
     );
   }
@@ -101,7 +110,7 @@ export function LoopRunEventsLane({ read, className, ...props }: LoopRunEventsLa
           className="border-t border-line-soft px-4 py-2 text-form-hint text-faint"
           data-testid="loop-run-events-notable-only"
         >
-          Notable beats only — raw activity is not being read for this lane.
+          {m.loops_notable_beats_only_raw_activity_is_not_being({}, { locale })}
         </p>
       ) : null}
       {hasOlder && onLoadOlder ? (
@@ -116,7 +125,9 @@ export function LoopRunEventsLane({ read, className, ...props }: LoopRunEventsLa
             variant="ghost"
           >
             <ChevronDown aria-hidden="true" />
-            {isLoadingOlder ? "Loading earlier events…" : "Load earlier events"}
+            {isLoadingOlder
+              ? m.loops_loading_earlier_events({}, { locale })
+              : m.loops_load_earlier_events({}, { locale })}
           </Button>
         </div>
       ) : null}

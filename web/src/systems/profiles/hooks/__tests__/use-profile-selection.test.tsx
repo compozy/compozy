@@ -85,7 +85,7 @@ describe("global profile selection", () => {
   ])("Should keep $label selected across workspace and breadth switches", async ({ view }) => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useProfileReadScope(), { wrapper });
-    act(() => setProfileView(view));
+    void act(() => setProfileView(view));
 
     for (const move of [
       () => setActiveWorkspaceId("ws-beta"),
@@ -105,7 +105,7 @@ describe("global profile selection", () => {
   it("Should create into the remembered Global profile while All profiles is selected", async () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useProfileReadScope(), { wrapper });
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
 
     await waitFor(() => expect(result.current.destination).toBe("marketing"));
     expect(result.current.aggregate).toBe(true);
@@ -140,7 +140,7 @@ describe("global profile selection", () => {
     expect(result.current.destination).toBe("marketing");
 
     selection.mockResolvedValue({ scope: "global", profile: "default" });
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     await waitFor(() => expect(result.current.destinationOwner?.name).toBe("default"));
     expect(selection).toHaveBeenCalledTimes(3);
   });
@@ -249,7 +249,7 @@ describe("global profile selection", () => {
         <ProfilePin profile="open-design">{children}</ProfilePin>
       </QueryClientProvider>
     );
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     const { result } = renderHook(
       () => ({
         read: useProfileReadScope(),
@@ -400,7 +400,7 @@ describe("global profile selection", () => {
       () => ({ read: useProfileReadScope(), switchProfile: useSwitchProfile() }),
       { wrapper }
     );
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     await waitFor(() => expect(result.current.read.destination).toBe("marketing"));
 
     await act(async () => {
@@ -478,7 +478,7 @@ describe("global profile selection", () => {
       const { wrapper } = createWrapper();
       vi.mocked(putProfileSelection).mockRejectedValue(error);
       const { result } = renderHook(() => useSwitchProfile(), { wrapper });
-      act(() => setProfileView({ kind: "aggregate" }));
+      void act(() => setProfileView({ kind: "aggregate" }));
 
       await act(async () => {
         await result.current
@@ -487,7 +487,7 @@ describe("global profile selection", () => {
       });
 
       expect(localProfileView()).toEqual({ kind: "aggregate" });
-      flushStorage(profileViewStore);
+      void flushStorage(profileViewStore);
       const persisted = JSON.parse(window.localStorage.getItem("compozy:profile-view") ?? "{}");
       expect(persisted.context.view).toEqual(kept ? { kind: "aggregate" } : null);
     }
@@ -495,7 +495,7 @@ describe("global profile selection", () => {
 
   it("Should keep All profiles across a reload and resolve a concrete view from the daemon", async () => {
     setProfileView({ kind: "aggregate" });
-    flushStorage(profileViewStore);
+    void flushStorage(profileViewStore);
     const persisted = window.localStorage.getItem("compozy:profile-view");
     // Simulate a fresh document: in-memory state is gone, storage survives.
     profileViewStore.trigger.viewCleared();
@@ -504,7 +504,7 @@ describe("global profile selection", () => {
     expect(localProfileView()).toEqual({ kind: "aggregate" });
 
     setProfileView({ kind: "profile", profile: "open-design" });
-    flushStorage(profileViewStore);
+    void flushStorage(profileViewStore);
     await rehydrateProfileViewStore();
     expect(localProfileView()).toBeNull();
     const { wrapper } = createWrapper();

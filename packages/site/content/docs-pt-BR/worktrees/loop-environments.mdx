@@ -1,0 +1,91 @@
+---
+title: "Ambientes de Loops"
+description: "Execute ações de agentes de Loops na raiz do workspace, em uma worktree, em uma nova worktree por execução ou em um diretório interno."
+---
+
+A configuração do Loop ou um nó que inicia agentes define o ambiente. Um único objeto com campos definidos substitui o antigo campo `params.cwd`.
+
+## Modos e precedência
+
+| Modo        | Campo adicional obrigatório | Resultado                                                              |
+| ----------- | --------------------------- | ---------------------------------------------------------------------- |
+| `root`      | Nenhum                      | Executa na raiz do workspace pai.                                      |
+| `worktree`  | `worktree_ref`              | Executa em uma worktree pronta desse workspace.                        |
+| `per_run`   | Nenhum                      | Cria uma worktree por instância de execução ou ramificação de fan-out. |
+| `directory` | `directory`                 | Executa em um diretório interno.                                       |
+
+Um ambiente explícito do nó tem prioridade sobre o padrão do Loop. Na ausência de ambos, a execução usa `root`. `run-loop` repassa o ambiente pai, exceto quando o filho resolve seu próprio padrão. Apenas `run-agent` e `goal` aceitam ambiente no nó.
+
+Com `worktree`, as sessões de agentes e as ações de ferramentas de extensão com caminhos relativos ao workspace usam a worktree pronta selecionada. Por exemplo, uma ação de extensão que lê um arquivo o encontra nessa worktree. Uma chamada direta sem contexto de worktree de Loop continua usando a raiz do workspace.
+
+O editor web oferece `root` e `worktree`, além de Herdar para remover uma substituição. A API e a CLI ainda aceitam `directory` e `per_run`. Ao carregar esses valores no app web, o editor os mostra apenas para leitura. Outras gravações e publicações os preservam até você escolher uma opção compatível com o app web.
+
+## Defina o padrão de um Loop
+
+### 1. Escreva um arquivo de configuração
+
+```yaml title="loop-config.yaml"
+environment:
+  mode: worktree
+  worktree_ref: feature-auth
+```
+
+### 2. Aplique a configuração
+
+```bash
+compozy loop configure --name release-review --workspace . --file loop-config.yaml -o json
+```
+
+### 3. Consulte o ambiente efetivo na resposta
+
+Resultado esperado
+
+```json
+{
+  "effective_config": {
+    "environment": {
+      "mode": "worktree",
+      "worktree_ref": "feature-auth"
+    }
+  }
+}
+```
+
+Para criar um checkout novo a cada execução, altere o objeto da seguinte forma.
+
+```yaml
+environment:
+  mode: per_run
+```
+
+## Substitua o ambiente de um nó
+
+```yaml
+nodes:
+  - id: verify-api
+    kind: run-agent
+    params:
+      agent: reviewer
+      prompt: Review the API changes.
+      environment:
+        mode: directory
+        directory: packages/api
+```
+
+O diretório deve permanecer dentro do workspace responsável ou da worktree resolvida. Para uma worktree nomeada, use `mode: worktree` com `worktree_ref`. Um campo adicional incompatível retorna `environment_invalid`. Definir `environment` em outro tipo de nó retorna `environment_unsupported`.
+
+Para migrar as definições antigas, faça a substituição a seguir.
+
+```yaml
+# retired
+params:
+  cwd: packages/api
+
+# current
+params:
+  environment:
+    mode: directory
+    directory: packages/api
+```
+
+O formato antigo falha na validação com `environment_cwd_removed`. Ele nunca equivale à raiz.

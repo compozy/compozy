@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Coins, Gauge, History, Info, Search } from "@compozy/ui/icons";
 
 import {
@@ -49,12 +51,14 @@ export function LoopRunBriefingSkeleton() {
  * card's goal line, bar, counts and a few step rows. Presentational.
  */
 export function LoopRunStepsProgressSkeleton() {
+  const locale = useLocale();
+
   return (
     <LoopSectionSkeleton
       aria-hidden="true"
       data-testid="loop-run-progress-loading"
       icon={<Gauge aria-hidden="true" />}
-      title="Progress"
+      title={m.loops_progress({}, { locale })}
     >
       <div className={PROGRESS_CARD_CLASS}>
         <div className="p-4">
@@ -73,8 +77,14 @@ export function LoopRunStepsProgressSkeleton() {
 
 /** The activity section before the timeline has answered: its heading and card of beats. */
 export function LoopRunStorySkeleton() {
+  const locale = useLocale();
+
   return (
-    <LoopSectionSkeleton aria-hidden="true" icon={<History aria-hidden="true" />} title="Activity">
+    <LoopSectionSkeleton
+      aria-hidden="true"
+      icon={<History aria-hidden="true" />}
+      title={m.loops_activity({}, { locale })}
+    >
       <div className={STORY_CARD_CLASS}>
         <LoopRunStoryRowsSkeleton />
       </div>
@@ -84,24 +94,28 @@ export function LoopRunStorySkeleton() {
 
 /** The folded Inspect section: its real heading and closed chevron, a gist still unread. */
 function LoopRunInspectSkeleton() {
+  const locale = useLocale();
+
   return (
     <LoopSectionSkeleton
       aria-hidden="true"
       icon={<Search aria-hidden="true" />}
       open={false}
-      title="Inspect"
+      title={m.loops_inspect({}, { locale })}
     />
   );
 }
 
 /** The rail's usage, about and Inspect rows: static headings over placeholder values. */
 function LoopRunRailSkeleton() {
+  const locale = useLocale();
+
   return (
     <div aria-hidden="true" className={RAIL_CARD_CLASS}>
       <div className="px-4 py-4">
         <div className="mb-2 flex items-center gap-1.5">
           <Coins aria-hidden="true" className="size-3 text-muted-foreground" />
-          <Eyebrow className="text-subtle">Usage</Eyebrow>
+          <Eyebrow className="text-subtle">{m.loops_usage({}, { locale })}</Eyebrow>
         </div>
         <PropertyRowSkeleton count={4} />
         <SkeletonText className="mt-2.5 text-badge leading-normal" lines={2} />
@@ -109,13 +123,13 @@ function LoopRunRailSkeleton() {
       <div className="border-t border-line-soft px-4 py-4">
         <div className="flex w-full items-center gap-1.5 text-left">
           <Info aria-hidden="true" className="size-3 text-muted-foreground" />
-          <Eyebrow className="text-subtle">About this run</Eyebrow>
+          <Eyebrow className="text-subtle">{m.loops_about_this_run({}, { locale })}</Eyebrow>
         </div>
       </div>
       <div className="flex items-center border-t border-line-soft px-3 py-2">
         <Button disabled size="sm" tabIndex={-1} type="button" variant="ghost">
           <Search aria-hidden="true" />
-          Inspect
+          {m.loops_inspect({}, { locale })}
         </Button>
       </div>
     </div>
@@ -129,11 +143,13 @@ function LoopRunRailSkeleton() {
  * pending, so the run record arriving moves nothing.
  */
 export function LoopRunPageSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex min-h-0 flex-1 flex-col"
       data-testid="loop-run-detail-loading"
-      label="Loading run"
+      label={m.loops_loading_run({}, { locale })}
     >
       <LoopRunPageFrame
         main={

@@ -58,6 +58,9 @@ func (s *bootState) invalidateMCPApprovals(profileID, workspaceID string) {
 	s.mcpApprovals.mu.Lock()
 	delete(s.mcpApprovals.scopes, mcpApprovalScope{profileID, workspaceID})
 	s.mcpApprovals.mu.Unlock()
+	if clearer, ok := s.mcpAuthStatus.(interface{ ClearCatalogPolls() }); ok {
+		clearer.ClearCatalogPolls()
+	}
 	if s.toolProjectionEpoch != nil {
 		s.toolProjectionEpoch.Advance()
 	}
@@ -76,8 +79,7 @@ func mcpDefinitionConsent(
 		return ConsentDecision{}, err
 	}
 	decision := ConsentDecision{DefinitionDigest: digest}
-	if record.Owner.Kind == extensionResourceOwnerKind || record.Scope.Kind == resources.ResourceScopeKindUser ||
-		record.Scope.Kind == resources.ResourceScopeKindProfile {
+	if mcpRecordNeedsNoApproval(record) {
 		decision.Admitted = true
 		return decision, nil
 	}
@@ -92,7 +94,7 @@ func mcpDefinitionConsent(
 	if scope.WorkspaceID != "" && scope.WorkspaceID != workspaceID {
 		return decision, nil
 	}
-	externalDefault := state.cfg.Tools.Policy.ExternalDefault
+	externalDefault := state.currentConfig().Tools.Policy.ExternalDefault
 	var resolvedRootDir string
 	if state.workspaceResolver != nil && scope.WorkspaceID != "" {
 		profileName := daemonDefaultProfileName
@@ -124,6 +126,30 @@ func mcpDefinitionConsent(
 		return decision, err
 	}
 	return matchMCPApproval(decision, records, server.Name, sourceID, digest), nil
+}
+
+// mcpRecordNeedsNoApproval reports records that their owner already admitted, whatever they define.
+func mcpRecordNeedsNoApproval(record resources.Record[config.MCPServer]) bool {
+	return record.Owner.Kind == extensionResourceOwnerKind || record.Scope.Kind == resources.ResourceScopeKindUser ||
+		record.Scope.Kind == resources.ResourceScopeKindProfile
+}
+
+// mcpDefinitionAdmission is mcpDefinitionConsent without a digest that cannot change the verdict.
+// It still denies every record while the digest key is unavailable.
+func mcpDefinitionAdmission(
+	ctx context.Context,
+	state *bootState,
+	scope toolspkg.Scope,
+	record resources.Record[config.MCPServer],
+	server config.MCPServer,
+) (ConsentDecision, error) {
+	if !mcpRecordNeedsNoApproval(record) {
+		return mcpDefinitionConsent(ctx, state, scope, record, server)
+	}
+	if _, err := state.mcpDefinitionDigestKey(); err != nil {
+		return ConsentDecision{}, err
+	}
+	return ConsentDecision{Admitted: true}, nil
 }
 
 func matchMCPApproval(decision ConsentDecision, records []MCPApproval, name, sourceID, digest string) ConsentDecision {
@@ -195,6 +221,30 @@ func mcpSourceConsent(
 	scope toolspkg.Scope,
 	source toolspkg.SourceRef,
 ) (ConsentDecision, error) {
+	return decideMCPSource(ctx, state, scope, source, mcpDefinitionConsent)
+}
+
+// mcpSourceAdmission serves policy and projection reads, which use only the verdict.
+// Its DefinitionDigest can be empty. The MCP provider asks for this verdict when it resolves a tool
+// (WithMCPConsent), so a source without approval has no tool to call.
+func mcpSourceAdmission(
+	ctx context.Context,
+	state *bootState,
+	scope toolspkg.Scope,
+	source toolspkg.SourceRef,
+) (ConsentDecision, error) {
+	return decideMCPSource(ctx, state, scope, source, mcpDefinitionAdmission)
+}
+
+func decideMCPSource(
+	ctx context.Context,
+	state *bootState,
+	scope toolspkg.Scope,
+	source toolspkg.SourceRef,
+	decide func(
+		context.Context, *bootState, toolspkg.Scope, resources.Record[config.MCPServer], config.MCPServer,
+	) (ConsentDecision, error),
+) (ConsentDecision, error) {
 	if source.ResourceID == "" {
 		resolved, found, err := mcpSourceResource(ctx, state, source, "")
 		if err != nil {
@@ -229,7 +279,7 @@ func mcpSourceConsent(
 	if err := applyPublishedMCPEnablement(ctx, state, record, &server); err != nil {
 		return ConsentDecision{}, err
 	}
-	decision, err := mcpDefinitionConsent(ctx, state, scope, record, server)
+	decision, err := decide(ctx, state, scope, record, server)
 	decision.Disabled = server.IsDisabled()
 	return decision, err
 }
@@ -314,11 +364,15 @@ func (s settingsMCPConsent) RecordWorkspaceMCPWrite(
 
 func approvalTimestamp() time.Time { return time.Now().UTC() }
 
-func (s *bootState) mcpDefinitionDigest(server config.MCPServer) (string, error) {
+func (s *bootState) mcpDefinitionDigestKey() ([]byte, error) {
 	if s == nil || s.mcpDigestKeys == nil {
-		return "", errors.New("daemon: MCP digest key provider is required")
+		return nil, errors.New("daemon: MCP digest key provider is required")
 	}
-	key, err := s.mcpDigestKeys.Key()
+	return s.mcpDigestKeys.Key()
+}
+
+func (s *bootState) mcpDefinitionDigest(server config.MCPServer) (string, error) {
+	key, err := s.mcpDefinitionDigestKey()
 	if err != nil {
 		return "", err
 	}

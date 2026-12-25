@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useMutation,
   useMutationState,
@@ -71,7 +73,20 @@ export interface SessionFoldersState {
 }
 
 type CatalogEnvelope = InfiniteData<SessionCatalogPageResponse>;
-type Snapshot = { key: QueryKey; data: unknown }[];
+type PatchedEntry = { key: QueryKey; before: unknown; written: unknown };
+
+function isInfiniteCatalogKey(key: QueryKey, catalogPrefixLength: number): boolean {
+  if (key.length !== catalogPrefixLength + 1) return false;
+  const tail = key[catalogPrefixLength];
+  return typeof tail === "object" && tail !== null;
+}
+
+function isInfiniteCatalogEnvelope(value: unknown): value is CatalogEnvelope {
+  if (!value || typeof value !== "object") return false;
+  return (
+    Array.isArray(Reflect.get(value, "pages")) && Array.isArray(Reflect.get(value, "pageParams"))
+  );
+}
 
 /**
  * Session folders for one workspace and acting profile. Layout writes patch the
@@ -86,6 +101,8 @@ export function useSessionFolders(options: {
   /** Offline or lacking `sessions:operate`: reads in-memory cache only, no requests or verbs (`F10`, `F11`). */
   readOnly?: boolean;
 }): SessionFoldersState {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const computerId = normalizeComputerId(options.computerId);
   const remote = isRemoteComputerId(computerId);
@@ -98,35 +115,45 @@ export function useSessionFolders(options: {
   const foldersKey = keys.folders(workspaceId, options.profile);
   const catalogPrefix = [...keys.workspaceLists(workspaceId), "page"] as const;
 
-  const snapshot = (): Snapshot => [
-    ...queryClient
-      .getQueriesData({ queryKey: catalogPrefix })
-      .map(([key, data]) => ({ key, data })),
-    { key: foldersKey, data: queryClient.getQueryData(foldersKey) },
-  ];
-  /** Patches every served catalog page; `manual` says whether that page is in Manual sort. */
+  /** Patches every served infinite catalog envelope; `manual` says whether that page is in Manual sort. */
   const patchSessions = (
-    update: (sessions: readonly SessionPayload[], manual: boolean) => SessionPayload[]
+    update: (sessions: readonly SessionPayload[], manual: boolean) => SessionPayload[],
+    patched?: PatchedEntry[]
   ) => {
-    for (const [key, envelope] of queryClient.getQueriesData<CatalogEnvelope>({
+    for (const [key, envelope] of queryClient.getQueriesData<unknown>({
       queryKey: catalogPrefix,
     })) {
-      if (!envelope) continue;
-      const filters = key.at(-1) as { folder?: string; sort?: string } | undefined;
+      if (
+        !isInfiniteCatalogKey(key, catalogPrefix.length) ||
+        !isInfiniteCatalogEnvelope(envelope)
+      ) {
+        continue;
+      }
+      const filters = key[catalogPrefix.length] as { folder?: string; sort?: string };
       // A membership edit changes two independent cursor chains and their totals.
       // Keep their envelopes intact until the authoritative reread.
-      if (filters?.folder) continue;
-      const manual = filters?.sort === "manual";
-      queryClient.setQueryData<CatalogEnvelope>(key, {
+      if (filters.folder) continue;
+      const manual = filters.sort === "manual";
+      const next: CatalogEnvelope = {
         ...envelope,
         pages: patchCatalogPages(envelope.pages, sessions => update(sessions, manual)),
-      });
+      };
+      const held = queryClient.setQueryData<CatalogEnvelope>(key, next);
+      if (patched && held !== undefined) {
+        patched.push({ key, before: envelope, written: held });
+      }
     }
   };
-  const patchFolders = (update: (folders: SessionFolderPayload[]) => SessionFolderPayload[]) => {
-    queryClient.setQueryData<SessionFolderPayload[]>(foldersKey, folders =>
-      folders ? update(folders) : folders
-    );
+  const patchFolders = (
+    update: (folders: SessionFolderPayload[]) => SessionFolderPayload[],
+    patched?: PatchedEntry[]
+  ) => {
+    const before = queryClient.getQueryData<SessionFolderPayload[]>(foldersKey);
+    if (!before) return;
+    const held = queryClient.setQueryData<SessionFolderPayload[]>(foldersKey, update(before));
+    if (patched && held !== undefined) {
+      patched.push({ key: foldersKey, before, written: held });
+    }
   };
 
   const mutationKey = sessionLayoutMutationKey(workspaceId, options.profile, computerId);
@@ -148,12 +175,16 @@ export function useSessionFolders(options: {
     mutationFn: (run: LayoutWrite) => run.request(),
     onMutate: async (run: LayoutWrite) => {
       await queryClient.cancelQueries({ queryKey: keys.workspaceLists(workspaceId) });
-      const previous = snapshot();
-      run.optimistic?.();
-      return { previous };
+      const patched: PatchedEntry[] = [];
+      run.optimistic?.(patched);
+      return { patched };
     },
     onError: (error, run, context) => {
-      for (const entry of context?.previous ?? []) queryClient.setQueryData(entry.key, entry.data);
+      for (const entry of context?.patched ?? []) {
+        if (queryClient.getQueryData(entry.key) === entry.written) {
+          queryClient.setQueryData(entry.key, entry.before);
+        }
+      }
       toast.error(run.failure, { description: error instanceof Error ? error.message : undefined });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.workspaceLists(workspaceId) }),
@@ -177,28 +208,29 @@ export function useSessionFolders(options: {
   const folders = foldersQuery.data;
 
   const folderOrderWrite = (folderIds: readonly string[]): LayoutWrite => ({
-    failure: "Couldn't reorder the folders.",
+    failure: m.session_actions_couldnt_reorder_the_folders({}, { locale }),
     request: () =>
       targetComputer
         ? reorderSessionFolders(scope, folderIds, targetComputer)
         : reorderSessionFolders(scope, folderIds),
-    optimistic: () =>
+    optimistic: patched =>
       patchFolders(current => {
         const byId = new Map(current.map(folder => [folder.id, folder]));
         return folderIds.flatMap((id, position) => {
           const folder = byId.get(id);
           return folder ? [{ ...folder, position }] : [];
         });
-      }),
+      }, patched),
   });
 
   const layout: SessionListLayout = {
     folders,
     createFolder: async name => {
+      const created = targetComputer
+        ? createSessionFolder(scope, name, targetComputer)
+        : createSessionFolder(scope, name);
       try {
-        const folder = targetComputer
-          ? await createSessionFolder(scope, name, targetComputer)
-          : await createSessionFolder(scope, name);
+        const folder = await created;
         patchFolders(current => [folder, ...current]);
         await queryClient.invalidateQueries({ queryKey: foldersKey });
         return folder;
@@ -210,28 +242,30 @@ export function useSessionFolders(options: {
     },
     renameFolder: (folderId, name) =>
       write({
-        failure: "Couldn't rename the folder.",
+        failure: m.session_actions_couldnt_rename_the_folder({}, { locale }),
         request: () =>
           targetComputer
             ? renameSessionFolder(scope, folderId, name, targetComputer)
             : renameSessionFolder(scope, folderId, name),
-        optimistic: () =>
-          patchFolders(current =>
-            current.map(folder => (folder.id === folderId ? { ...folder, name } : folder))
+        optimistic: patched =>
+          patchFolders(
+            current =>
+              current.map(folder => (folder.id === folderId ? { ...folder, name } : folder)),
+            patched
           ),
       }),
     deleteFolder: folderId => {
       const update = (sessions: readonly SessionPayload[]) =>
         applyFolderRemoval(sessions, folderId);
       return write({
-        failure: "Couldn't delete the folder.",
+        failure: m.session_actions_couldnt_delete_the_folder({}, { locale }),
         request: () =>
           targetComputer
             ? deleteSessionFolder(scope, folderId, targetComputer)
             : deleteSessionFolder(scope, folderId),
-        optimistic: () => {
-          patchFolders(current => current.filter(folder => folder.id !== folderId));
-          patchSessions(update);
+        optimistic: patched => {
+          patchFolders(current => current.filter(folder => folder.id !== folderId), patched);
+          patchSessions(update, patched);
         },
         partitionEdit: { update, removedFolder: folders.find(folder => folder.id === folderId) },
       });
@@ -249,12 +283,12 @@ export function useSessionFolders(options: {
       const update = (sessions: readonly SessionPayload[]) =>
         applySessionMove(sessions, sessionId, folderId);
       fireAndForget({
-        failure: "Couldn't move the session.",
+        failure: m.session_actions_couldnt_move_the_session({}, { locale }),
         request: () =>
           targetComputer
             ? moveSessionToFolder(scope, sessionId, folderId, targetComputer)
             : moveSessionToFolder(scope, sessionId, folderId),
-        optimistic: () => patchSessions(update),
+        optimistic: patched => patchSessions(update, patched),
         partitionEdit: { update },
       });
     },
@@ -264,12 +298,12 @@ export function useSessionFolders(options: {
           ? applySessionsMovedFirst(sessions, folderId, sessionIds)
           : applySessionOrder(sessions, folderId, sessionIds);
       return write({
-        failure: "Couldn't move the sessions.",
+        failure: m.session_actions_couldnt_move_the_sessions({}, { locale }),
         request: () =>
           targetComputer
             ? reorderSessions(scope, folderId, sessionIds, targetComputer)
             : reorderSessions(scope, folderId, sessionIds),
-        optimistic: () => patchSessions(update),
+        optimistic: patched => patchSessions(update, patched),
         partitionEdit: { update },
       });
     },
@@ -277,12 +311,12 @@ export function useSessionFolders(options: {
       const update = (sessions: readonly SessionPayload[]) =>
         applySessionOrder(sessions, folderId, sessionIds);
       fireAndForget({
-        failure: "Couldn't reorder the sessions.",
+        failure: m.session_actions_couldnt_reorder_the_sessions({}, { locale }),
         request: () =>
           targetComputer
             ? reorderSessions(scope, folderId, sessionIds, targetComputer)
             : reorderSessions(scope, folderId, sessionIds),
-        optimistic: () => patchSessions(update),
+        optimistic: patched => patchSessions(update, patched),
         partitionEdit: { update },
       });
     },
@@ -293,6 +327,6 @@ export function useSessionFolders(options: {
 interface LayoutWrite {
   failure: string;
   request: () => Promise<unknown>;
-  optimistic?: () => void;
+  optimistic?: (patched: PatchedEntry[]) => void;
   partitionEdit?: PendingSessionLayoutEdit;
 }

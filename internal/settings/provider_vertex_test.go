@@ -59,8 +59,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 		})
 
 		_, err := service.PutCollectionItem(ctx, CollectionItemPutRequest{
-			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-			Name:              "claude",
+			Collection: CollectionProviders,
+			Name:       "claude",
 			Provider: &ProviderSettings{
 				VertexSet: true,
 				Vertex: &compozyconfig.ProviderVertexConfig{
@@ -118,8 +118,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 
 		// Saving unrelated provider fields with Vertex omitted must preserve the existing Vertex block.
 		_, err = service.PutCollectionItem(ctx, CollectionItemPutRequest{
-			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-			Name:              "claude",
+			Collection: CollectionProviders,
+			Name:       "claude",
 			Provider: &ProviderSettings{
 				DisplayName: "Claude (Vertex)",
 			},
@@ -146,8 +146,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 
 		// Explicitly disabling Vertex persists enabled = false without requiring project/location.
 		_, err = service.PutCollectionItem(ctx, CollectionItemPutRequest{
-			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-			Name:              "claude",
+			Collection: CollectionProviders,
+			Name:       "claude",
 			Provider: &ProviderSettings{
 				DisplayName: "Claude (Direct)",
 				VertexSet:   true,
@@ -171,8 +171,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 
 		// Explicitly clearing Vertex (VertexSet=true, Vertex=nil) removes the vertex table.
 		_, err = service.PutCollectionItem(ctx, CollectionItemPutRequest{
-			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-			Name:              "claude",
+			Collection: CollectionProviders,
+			Name:       "claude",
 			Provider: &ProviderSettings{
 				DisplayName: "Claude (Cleared)",
 				VertexSet:   true,
@@ -214,8 +214,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 		const secretCanary = "vertex-express-api-key-canary"
 		const secretRef = "vault:providers/gemini/vertex_api_key"
 		_, err := service.PutCollectionItem(ctx, CollectionItemPutRequest{
-			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-			Name:              "gemini",
+			Collection: CollectionProviders,
+			Name:       "gemini",
 			Provider: &ProviderSettings{
 				VertexSet: true,
 				Vertex: &compozyconfig.ProviderVertexConfig{
@@ -273,8 +273,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
 		service := testService(t, homePaths, Dependencies{})
 		_, err := service.PutCollectionItem(t.Context(), CollectionItemPutRequest{
-			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-			Name:              "claude",
+			Collection: CollectionProviders,
+			Name:       "claude",
 			Provider: &ProviderSettings{VertexSet: true, Vertex: &compozyconfig.ProviderVertexConfig{
 				Enabled: new(true), Location: "us-east5", Auth: compozyconfig.ProviderVertexAuthADC,
 			}},

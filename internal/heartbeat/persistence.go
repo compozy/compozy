@@ -150,6 +150,9 @@ const (
 	WakeReasonTriageInterrupted       WakeReason = "triage_interrupted"
 	WakeReasonTriageConfigUnavailable WakeReason = "triage_config_unavailable"
 	WakeReasonTriageFailed            WakeReason = "triage_failed"
+	WakeReasonIncompleteRead          WakeReason = "incomplete_read"
+	WakeReasonScheduledBriefing       WakeReason = "scheduled_briefing"
+	WakeReasonOutsideActiveDays       WakeReason = "outside_active_days"
 )
 
 // Snapshot is the immutable storage row for a resolved HEARTBEAT.md policy.

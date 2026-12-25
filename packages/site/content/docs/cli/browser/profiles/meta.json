@@ -1,0 +1,4 @@
+{
+    "title": "Profiles",
+    "pages": ["index", "clear", "create", "delete", "import", "import-sources", "list"]
+}

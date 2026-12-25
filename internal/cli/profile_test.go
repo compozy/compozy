@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"strings"
 	"testing"
@@ -256,6 +257,31 @@ func TestLoopExecutionCommandProfileSelection(t *testing.T) {
 	})
 }
 
+func TestProfileOutputLanguage(t *testing.T) {
+	t.Run("Should localize the archive notice without changing names or TOON", func(t *testing.T) {
+		result := contract.ArchiveProfileResponse{FrozenQueuedRuns: 1234, PausedAutomations: []string{"default"}}
+		t.Setenv("COMPOZY_LANG", "")
+		original, err := profileArchiveBundle("active", result).toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		archived := profileArchiveBundle("active", result)
+		human, err := archived.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Perfil active arquivado", "Automações pausadas (1): default", "1.234 execuções"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("profile archive = %q, want %q", human, want)
+			}
+		}
+		if got, err := archived.toon(); err != nil || got != original {
+			t.Fatalf("TOON = %q, %v, want %q", got, err, original)
+		}
+	})
+}
+
 func TestProfileCommandOutputContract(t *testing.T) {
 	t.Parallel()
 
@@ -281,38 +307,11 @@ func TestProfileCommandOutputContract(t *testing.T) {
 		}
 	})
 
-	t.Run("Should honor a legacy workspace selection with a deprecation warning", func(t *testing.T) {
+	t.Run("Should resolve and remember the global selection and ignore a retired workspace slot", func(t *testing.T) {
 		t.Parallel()
 		deps := profileTestDeps(t,
 			contract.ProfileSelection{
-				Scope: contract.ProfileSelectionScopeWorkspace, WorkspaceID: "ws-1", Profile: "default",
-			},
-			contract.ProfileSelection{Scope: contract.ProfileSelectionScopeGlobal, Profile: "marketing"},
-		)
-
-		output, stderr, err := executeRootCommand(t, deps, "profile", "current", "-o", "json")
-		if err != nil {
-			t.Fatalf("profile current error = %v", err)
-		}
-		var current profileCurrentRecord
-		if err := json.Unmarshal([]byte(output), &current); err != nil {
-			t.Fatalf("json.Unmarshal(profile current) error = %v", err)
-		}
-		want := profileCurrentRecord{Profile: "default", Source: "remembered", Workspace: "my-saas"}
-		if current != want {
-			t.Fatalf("profile current = %#v, want legacy workspace selection %#v", current, want)
-		}
-		if !strings.Contains(stderr, "deprecated and stop applying in v0.5.0") ||
-			!strings.Contains(stderr, "compozy profile use <name>") {
-			t.Fatalf("profile current stderr = %q, want the legacy selection deprecation warning", stderr)
-		}
-	})
-
-	t.Run("Should resolve and remember the global selection without a legacy workspace slot", func(t *testing.T) {
-		t.Parallel()
-		deps := profileTestDeps(t,
-			contract.ProfileSelection{
-				Scope: contract.ProfileSelectionScopeWorkspace, WorkspaceID: "ws-other", Profile: "default",
+				Scope: "workspace", WorkspaceID: "ws-1", Profile: "default",
 			},
 			contract.ProfileSelection{Scope: contract.ProfileSelectionScopeGlobal, Profile: "marketing"},
 		)
@@ -562,6 +561,48 @@ func TestUserWorkspaceReference(t *testing.T) {
 		)
 		if err != nil || got.ID != workspaceaccess.UserSelector || got.Source != workspaceResolutionFlag {
 			t.Fatalf("User reference = %#v, %v", got, err)
+		}
+	})
+}
+
+func TestProfileSelectionLanguage(t *testing.T) {
+	t.Run("Should keep the repository flag and selection keywords", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := profileRepoSelection(" , ")
+		assertErrorContains(t, err, "--repos requires all, none, or workspace IDs")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "use all, none ou IDs de workspaces com --repos") {
+			t.Fatalf("repository selection = %q", got)
+		}
+	})
+
+	t.Run("Should accept a Portuguese refusal without deleting the profile", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "delete"}
+		cmd.PersistentFlags().String(outputFlagName, string(OutputHuman), "")
+		cmd.SetIn(strings.NewReader("não\n"))
+		var prompt bytes.Buffer
+		cmd.SetErr(&prompt)
+		deps := commandDeps{inputIsTerminal: func(io.Reader) bool { return true }}
+		err := confirmProfileDelete(cmd, deps, "active", contract.DeleteProfilePlan{}, false)
+		assertErrorContains(t, err, "profile deletion declined")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "exclusão do perfil recusada") ||
+			!strings.Contains(prompt.String(), "active") {
+			t.Fatalf("profile refusal = %q, prompt = %q", got, prompt.String())
+		}
+	})
+
+	t.Run("Should keep the invalid shell name in a completion error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "active"}
+		cmd.Flags().Bool("no-descriptions", false, "")
+		configureCompletionOutput(cmd)
+		err := cmd.RunE(cmd, nil)
+		assertErrorContains(t, err, "unsupported completion shell \"active\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não está disponível para o shell \"active\"") {
+			t.Fatalf("completion error = %q", got)
 		}
 	})
 }

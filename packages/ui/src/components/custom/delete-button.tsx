@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as messages from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import { AnimatePresence, m } from "motion/react";
 import * as React from "react";
@@ -44,9 +47,9 @@ export interface DeleteButtonProps extends Omit<
   confirmedDuration?: number;
 }
 
-function announcement(phase: DeleteButtonPhase, label: string): string {
-  if (phase === "open") return `${label}: confirm or cancel`;
-  if (phase === "confirmed") return `${label}: confirmed`;
+function announcement(phase: DeleteButtonPhase, label: string, locale: Locale): string {
+  if (phase === "open") return messages.ui_controls_confirm_or_cancel({ label }, { locale });
+  if (phase === "confirmed") return messages.ui_controls_confirmed({ label }, { locale });
   return "";
 }
 
@@ -57,7 +60,7 @@ function announcement(phase: DeleteButtonPhase, label: string): string {
  */
 function DeleteButton({
   label,
-  cancelLabel = "Cancel",
+  cancelLabel: providedCancelLabel,
   confirmLabel,
   phase,
   defaultPhase = "rest",
@@ -72,6 +75,11 @@ function DeleteButton({
   className,
   ...props
 }: DeleteButtonProps) {
+  const locale = useLocale();
+  const cancelLabel =
+    providedCancelLabel === undefined
+      ? messages.ui_controls_cancel({}, { locale })
+      : providedCancelLabel;
   const { current, transition, binRef, cancelRef, go, cancel } = useDeleteButton({
     phase,
     defaultPhase,
@@ -126,8 +134,8 @@ function DeleteButton({
               <X aria-hidden="true" className="size-3.5" />
             </button>
             <button
-              aria-label={confirmLabel ?? `Confirm: ${label}`}
-              className="grid size-6 place-items-center rounded-pill bg-destructive text-destructive-foreground outline-none hover:brightness-110 focus-visible:shadow-focus-ring disabled:opacity-40"
+              aria-label={confirmLabel ?? messages.ui_controls_confirm({ label }, { locale })}
+              className="grid size-6 place-items-center rounded-pill bg-destructive text-destructive-ink outline-none hover:brightness-110 focus-visible:shadow-focus-ring disabled:opacity-40"
               data-slot="delete-button-confirm"
               disabled={!canConfirm || disabled}
               onClick={() => {
@@ -145,7 +153,8 @@ function DeleteButton({
             animate={{ opacity: 1 }}
             aria-label={label}
             className={cn(
-              "grid size-7 place-items-center rounded-pill outline-none focus-visible:shadow-focus-ring disabled:cursor-not-allowed",
+              // The bin fills the pill, and the pill clips a ring outside of it.
+              "grid size-7 place-items-center rounded-pill outline-none focus-visible:shadow-focus-inset disabled:cursor-not-allowed",
               !confirmed && "hover:bg-destructive-tint hover:text-destructive"
             )}
             data-slot="delete-button-bin"
@@ -166,7 +175,7 @@ function DeleteButton({
         )}
       </AnimatePresence>
       <span aria-live="polite" className="sr-only" role="status">
-        {announcement(current, label)}
+        {announcement(current, label, locale)}
       </span>
     </div>
   );

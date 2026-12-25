@@ -1,10 +1,16 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
+
+// worktreeFillSubmodulesCommand fills the submodule folders that Git leaves empty in a new worktree.
+const worktreeFillSubmodulesCommand = "git submodule update --init --recursive"
 
 func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 	return outputBundle{
@@ -16,9 +22,9 @@ func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 				{Label: automationNameValue, Value: stringOrDash(item.Name)},
 				{Label: worktreeBranchLabel, Value: stringOrDash(item.Branch)},
 				{Label: "Path", Value: stringOrDash(item.Path)},
-				{Label: authoredContextStateValue, Value: stringOrDash(item.State)},
-				{Label: cliOriginValue, Value: stringOrDash(item.Origin)},
-				{Label: "Agent Activity", Value: stringOrDash(item.AgentActivity)},
+				{Label: authoredContextStateValue, Value: stringOrDash(humanWorktreeState(item.State))},
+				{Label: cliOriginValue, Value: stringOrDash(humanState("worktree_origin.", item.Origin))},
+				{Label: "Agent Activity", Value: stringOrDash(humanLabel(item.AgentActivity))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -41,6 +47,10 @@ func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 	}
 }
 
+func humanWorktreeState(state string) string {
+	return humanState("worktree_state.", state)
+}
+
 func worktreeListBundle(items []WorktreeRecord) outputBundle {
 	if items == nil {
 		items = []WorktreeRecord{}
@@ -56,15 +66,22 @@ func worktreeListBundle(items []WorktreeRecord) outputBundle {
 			cliOriginKey, "dirty", "ahead", "behind", "agent_activity"},
 		func(item WorktreeRecord) []string {
 			return []string{
-				item.ID, item.ProfileName, item.Name, item.Branch, item.State, formatOptionalBool(item.Dirty),
-				formatOptionalInt(item.Ahead), formatOptionalInt(item.Behind), item.AgentActivity,
+				item.ID,
+				item.ProfileName,
+				item.Name,
+				item.Branch,
+				humanWorktreeState(item.State),
+				humanLabel(formatOptionalBool(item.Dirty)),
+				OutputHuman.optionalCount(item.Ahead),
+				OutputHuman.optionalCount(item.Behind),
+				humanLabel(item.AgentActivity),
 			}
 		},
 		func(item WorktreeRecord) []string {
 			return []string{
 				item.ID, item.ProfileName, item.Name, item.Branch, item.Path, item.State, item.Origin,
-				formatOptionalBool(item.Dirty), formatOptionalInt(item.Ahead),
-				formatOptionalInt(item.Behind), item.AgentActivity,
+				formatOptionalBool(item.Dirty), OutputToon.optionalCount(item.Ahead),
+				OutputToon.optionalCount(item.Behind), item.AgentActivity,
 			}
 		},
 	)
@@ -75,18 +92,35 @@ func worktreeInspectBundle(item WorktreeInspectRecord) outputBundle {
 		jsonValue: item,
 		human: func() (string, error) {
 			table, err := worktreeRecordBundle(item.Worktree).human()
-			if err != nil || item.Worktree.CreateError == "" {
+			title, rows := worktreeNotice(item.Worktree)
+			if err != nil || title == "" {
 				return table, err
 			}
-			failure, err := renderHumanSectionResult("Creation Failure", []keyValue{
-				{Label: "Phase", Value: stringOrDash(item.Worktree.PendingPhase)},
-				{Label: "Cause", Value: item.Worktree.CreateError},
-			})
-			return table + "\n" + failure, err
+			notice, err := renderHumanSectionResult(title, rows)
+			return table + "\n" + notice, err
 		},
 		toon: func() (string, error) {
 			return worktreeRecordBundle(item.Worktree).toon()
 		},
+	}
+}
+
+// worktreeNotice returns the section that tells the reader what the worktree needs. The title is empty when it needs
+// nothing. Only a ready worktree has empty submodules, and a ready worktree has no creation failure.
+func worktreeNotice(item WorktreeRecord) (title string, rows []keyValue) {
+	switch {
+	case item.CreateError != "":
+		return "Creation Failure", []keyValue{
+			{Label: "Phase", Value: stringOrDash(humanState("worktree_phase.", item.PendingPhase))},
+			{Label: "Cause", Value: item.CreateError},
+		}
+	case len(item.EmptySubmodules) > 0:
+		return "Empty Submodules", []keyValue{
+			{Label: "Folders", Value: strings.Join(item.EmptySubmodules, ", ")},
+			{Label: "Run in the worktree", Value: worktreeFillSubmodulesCommand},
+		}
+	default:
+		return "", nil
 	}
 }
 
@@ -97,9 +131,9 @@ func worktreeStatusBundle(item WorktreeStatusRecord) outputBundle {
 			return renderHumanSection("Worktree Status", []keyValue{
 				{Label: worktreeLabel, Value: stringOrDash(item.WorktreeID)},
 				{Label: "Branch", Value: stringOrDash(pointerStringValue(item.Status.Branch))},
-				{Label: "Dirty Files", Value: formatOptionalInt(item.Status.DirtyFiles)},
-				{Label: "Ahead", Value: formatOptionalInt(item.Status.Ahead)},
-				{Label: "Behind", Value: formatOptionalInt(item.Status.Behind)},
+				{Label: "Dirty Files", Value: OutputHuman.optionalCount(item.Status.DirtyFiles)},
+				{Label: "Ahead", Value: OutputHuman.optionalCount(item.Status.Ahead)},
+				{Label: "Behind", Value: OutputHuman.optionalCount(item.Status.Behind)},
 				{Label: "Read Error", Value: stringOrDash(item.Status.ReadError)},
 			}), nil
 		},
@@ -107,8 +141,8 @@ func worktreeStatusBundle(item WorktreeStatusRecord) outputBundle {
 			return renderToonObject("worktree_status",
 				[]string{worktreeIDKey, worktreeBranchKey, "dirty_files", "ahead", "behind", "read_error"},
 				[]string{item.WorktreeID, pointerStringValue(item.Status.Branch),
-					formatOptionalInt(item.Status.DirtyFiles), formatOptionalInt(item.Status.Ahead),
-					formatOptionalInt(item.Status.Behind), item.Status.ReadError},
+					OutputToon.optionalCount(item.Status.DirtyFiles), OutputToon.optionalCount(item.Status.Ahead),
+					OutputToon.optionalCount(item.Status.Behind), item.Status.ReadError},
 			), nil
 		},
 	}
@@ -128,18 +162,18 @@ func worktreeMutationBundle(
 	}
 	value := result{Action: action, Worktree: item, Branch: branch}
 	rows := []keyValue{
-		{Label: "Action", Value: action},
+		{Label: "Action", Value: humanWorktreeState(action)},
 		{Label: "ID", Value: stringOrDash(item.ID)},
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
-		{Label: authoredContextStateValue, Value: stringOrDash(item.State)},
+		{Label: authoredContextStateValue, Value: stringOrDash(humanWorktreeState(item.State))},
 	}
 	keys := []string{authoredContextActionKey, "id", automationNameKey, stateKey}
 	values := []string{action, item.ID, item.Name, item.State}
 	if branch != nil {
-		summary := worktreeBranchOutcomeSummary(*branch)
+		summary := OutputHuman.worktreeBranchOutcomeSummary(*branch)
 		rows = append(rows, keyValue{Label: "Branch", Value: summary})
 		keys = append(keys, "branch")
-		values = append(values, summary)
+		values = append(values, OutputToon.worktreeBranchOutcomeSummary(*branch))
 	}
 	return outputBundle{
 		jsonValue: value,
@@ -152,23 +186,40 @@ func worktreeMutationBundle(
 	}
 }
 
-func worktreeBranchOutcomeSummary(branch contract.WorktreeBranchOutcomePayload) string {
+func renderWorktreeRemovalExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	refusal, ok := errors.AsType[*worktreeRemovalAPIError](err)
+	if !ok || refusal == nil || refusal.Error() != err.Error() {
+		return "", false
+	}
+	message := strings.TrimSpace(refusal.payload.Error)
+	translated := OutputHuman.domainLabel("worktree_refusal.", message)
+	if translated == message {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + refusal.payload.Code + ": " + translated, true
+}
+
+func (format OutputFormat) worktreeBranchOutcomeSummary(branch contract.WorktreeBranchOutcomePayload) string {
 	name := stringOrDash(branch.Name)
 	if branch.Deleted {
-		return name + " deleted"
+		return name + format.label(" deleted")
 	}
-	summary := name + " kept (" + branch.Reason + ")"
+	reason := format.domainLabel("worktree_branch.", branch.Reason)
+	summary := fmt.Sprintf(format.label("%s kept (%s)"), name, reason)
 	if branch.Detail != "" {
-		summary += ": " + branch.Detail
+		summary += ": " + format.domainLabel("worktree_detail.", branch.Detail)
 	}
 	return summary
 }
 
-func formatOptionalInt(value *int) string {
+func (format OutputFormat) optionalCount(value *int) string {
 	if value == nil {
 		return "-"
 	}
-	return strconv.Itoa(*value)
+	return format.count(*value)
 }
 
 func formatOptionalBool(value *bool) string {
@@ -185,24 +236,27 @@ func pointerStringValue(value *string) string {
 	return *value
 }
 
-func worktreeRemovalBatchBundle(response contract.RemoveWorktreesResponse) outputBundle {
-	row := func(item contract.WorktreeRemovalResult) []string {
-		target := item.Target.Ref
-		if target == "" {
-			target = item.Target.Path
-		}
-		changed, unpushed, leftover := "-", "-", "-"
-		if item.Risk != nil {
-			changed = strconv.Itoa(item.Risk.ChangedFiles)
-			unpushed = strconv.Itoa(item.Risk.UnpushedCommits)
-			leftover = strconv.Itoa(item.Risk.LeftoverFiles)
-		}
-		branch := "-"
-		if item.Branch != nil {
-			branch = worktreeBranchOutcomeSummary(*item.Branch)
-		}
-		return []string{target, item.State, changed, unpushed, leftover, item.Code, item.Error, branch}
+func (format OutputFormat) worktreeRemovalRow(item contract.WorktreeRemovalResult) []string {
+	target := item.Target.Ref
+	if target == "" {
+		target = item.Target.Path
 	}
+	changed, unpushed, leftover := "-", "-", "-"
+	if item.Risk != nil {
+		changed = format.count(item.Risk.ChangedFiles)
+		unpushed = format.count(item.Risk.UnpushedCommits)
+		leftover = format.count(item.Risk.LeftoverFiles)
+	}
+	branch := "-"
+	if item.Branch != nil {
+		branch = format.worktreeBranchOutcomeSummary(*item.Branch)
+	}
+	state := format.domainLabel("worktree_state.", item.State)
+	message := format.domainLabel("worktree_refusal.", item.Error)
+	return []string{target, state, changed, unpushed, leftover, item.Code, message, branch}
+}
+
+func worktreeRemovalBatchBundle(response contract.RemoveWorktreesResponse) outputBundle {
 	return listBundle(
 		response,
 		response.Results,
@@ -216,10 +270,10 @@ func worktreeRemovalBatchBundle(response contract.RemoveWorktreesResponse) outpu
 			"unpushed_commits",
 			"leftover_files",
 			"code",
-			"error",
+			automationErrorKey,
 			worktreeBranchKey,
 		},
-		row,
-		row,
+		OutputHuman.worktreeRemovalRow,
+		OutputToon.worktreeRemovalRow,
 	)
 }

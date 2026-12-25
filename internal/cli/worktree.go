@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -35,9 +34,10 @@ func newWorktreeListCommand(deps commandDeps) *cobra.Command {
 	var refresh, includeRemoved bool
 	cmd := &cobra.Command{
 		Use: worktreeListVerb, Short: "List registered worktrees",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "worktrees")
+				return writeAggregateCatalog(cmd, deps, aggregateWorktrees)
 			}
 			client, workspaceID, err := worktreeCommandContext(cmd, deps, workspaceRef)
 			if err != nil {
@@ -55,6 +55,7 @@ func newWorktreeListCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&includeRemoved, "include-removed", false, "Include removed worktree records")
 	addAllWorkspacesFlag(cmd)
 	cmd.MarkFlagsMutuallyExclusive("refresh", "all-workspaces")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -225,17 +226,17 @@ func worktreeRemoveArgs(discoveredPath *string) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(*discoveredPath) == "" {
 			if len(args) == 0 {
-				return fmt.Errorf("cli: %q requires at least one worktree reference", cmd.CommandPath())
+				return cliErrorf("cli: %q requires at least one worktree reference", cmd.CommandPath())
 			}
 			for _, ref := range args {
 				if strings.TrimSpace(ref) == "" {
-					return fmt.Errorf("cli: worktree reference cannot be blank")
+					return cliErrorf("cli: worktree reference cannot be blank")
 				}
 			}
 			return nil
 		}
 		if len(args) != 0 {
-			return fmt.Errorf("cli: %q accepts either <ref> or --path, not both", cmd.CommandPath())
+			return cliErrorf("cli: %q accepts either <ref> or --path, not both", cmd.CommandPath())
 		}
 		return nil
 	}
@@ -336,7 +337,7 @@ func runWorktreeRemovalBatch(
 	if !dryRun {
 		for _, result := range response.Results {
 			if result.State != lifecycleRemovedKey || result.Code != "" {
-				return fmt.Errorf("cli: one or more worktrees could not be removed; inspect per-target results")
+				return cliErrorf("cli: one or more worktrees could not be removed; inspect per-target results")
 			}
 		}
 	}

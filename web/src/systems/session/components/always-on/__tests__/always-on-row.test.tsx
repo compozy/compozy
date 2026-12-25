@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
 
 import type { AgentInstancePayload } from "@/systems/agent";
@@ -11,7 +12,7 @@ import { agentInstanceFixture } from "@/systems/agent/mocks";
 
 import { AlwaysOnRow } from "../always-on-row";
 
-const { mockNavigate, mockApi, mockLineage } = vi.hoisted(() => ({
+const { mockNavigate, mockApi, mockLineage, mockOwner, mockSessionRead } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
   mockApi: {
     ensureMain: vi.fn(),
@@ -19,14 +20,37 @@ const { mockNavigate, mockApi, mockLineage } = vi.hoisted(() => ({
     resume: vi.fn(),
     seen: vi.fn(),
     archive: vi.fn(),
+    check: vi.fn(),
   },
-  mockLineage: new Map<string, { parent_session_id?: string; root_session_id?: string }>(),
+  mockLineage: new Map<
+    string,
+    { kind?: string; parent_session_id?: string; root_session_id?: string }
+  >(),
+  // The daemon-named thread main per session; a session without an entry models an older daemon.
+  mockOwner: new Map<string, string>(),
+  mockSessionRead: vi.fn<(id: string) => void>(),
 }));
 
 vi.mock("../../../hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("../../../hooks/use-sessions")>()),
   useSessionLineage: (id: string, enabled: boolean) =>
-    enabled && mockLineage.has(id) ? { id, lineage: mockLineage.get(id) } : undefined,
+    enabled && mockLineage.has(id)
+      ? {
+          id,
+          lineage: mockLineage.get(id),
+          instance_thread_main_session_id: mockOwner.get(id),
+        }
+      : undefined,
+}));
+
+// The thread walk loads each ancestor through the scoped detail read.
+vi.mock("../../../adapters/session-owner-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../../adapters/session-owner-api")>()),
+  fetchSessionById: async (id: string) => {
+    mockSessionRead(id);
+    if (!mockLineage.has(id)) throw new Error(`no session ${id}`);
+    return { id, lineage: mockLineage.get(id) };
+  },
 }));
 
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
@@ -36,6 +60,7 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   pauseAgentInstance: mockApi.pause,
   resumeAgentInstance: mockApi.resume,
   archiveAgentInstance: mockApi.archive,
+  runAgentInstanceCheck: mockApi.check,
 }));
 
 vi.mock("@/systems/computers", async importOriginal => ({
@@ -78,10 +103,13 @@ const seatNames = () =>
     .getAllByRole("button")
     .map(button => button.getAttribute("aria-label"));
 
+// #2471 US-005: the avatar strip restored from before #2352 (UT-040..UT-043).
 describe("AlwaysOnRow", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockLineage.clear();
+    mockOwner.clear();
+    mockSessionRead.mockReset();
     for (const call of Object.values(mockApi)) call.mockReset();
   });
 
@@ -120,7 +148,7 @@ describe("AlwaysOnRow", () => {
     await waitFor(() => expect(mockApi.seen).toHaveBeenCalledExactlyOnceWith(instance));
   });
 
-  it("Should open the remote conversation and archive the instance on its own computer", async () => {
+  it("UT-043: Should open the remote conversation and archive the instance on its own computer", async () => {
     const user = userEvent.setup();
     const instance = agentInstanceFixture();
     const { onOpenSession } = renderRow([instance], { computerId: "cmp_remote" });
@@ -162,7 +190,7 @@ describe("AlwaysOnRow", () => {
     ]);
   });
 
-  it("Should move the rest into +N and open the whole crew by state", async () => {
+  it("UT-041: Should move the rest into +N and open the whole crew by state", async () => {
     const user = userEvent.setup();
     const crew = Array.from({ length: 8 }, (_, index) =>
       agentInstanceFixture({ id: `i-${index}`, label: `Agent ${index}` })
@@ -171,7 +199,8 @@ describe("AlwaysOnRow", () => {
 
     await user.click(screen.getByRole("button", { name: "Show all 8 agents in compozy" }));
 
-    expect(screen.getByText("8 agents in compozy")).toBeInTheDocument();
+    // The visible title names the dialog.
+    expect(await screen.findByRole("dialog", { name: "8 agents in compozy" })).toBeVisible();
     expect(screen.getByText("8 resting")).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Find an agent" }), "Agent 5");
     expect(screen.getByRole("button", { name: /Agent 5/ })).toBeInTheDocument();
@@ -307,7 +336,7 @@ describe("AlwaysOnRow", () => {
     expect(screen.getByText("2 things are waiting for you to resume")).toBeInTheDocument();
   });
 
-  it("Should open the main session on click and mark the open one", async () => {
+  it("UT-040: Should open the main session on click and mark the open one", async () => {
     const user = userEvent.setup();
     const instance = agentInstanceFixture();
     const { onOpenSession } = renderRow([instance], { currentSessionId: "sess-main-triage" });
@@ -323,15 +352,18 @@ describe("AlwaysOnRow", () => {
     });
   });
 
-  it("Should mark the agent's seat and row while its side chat or a child under it is open", () => {
+  // Without the daemon-named main (an older daemon) the strip walks the parent chain.
+  it("Should mark the agent's seat and row while its side chat or a child under it is open", async () => {
     const triage = agentInstanceFixture();
     const review = agentInstanceFixture({
       id: "ainst-review",
       label: "Review",
       main_session_id: "sess-main-review",
     });
-    mockLineage.set("sess-side", { parent_session_id: "sess-main-triage" });
+    mockLineage.set("sess-side", { kind: "side", parent_session_id: "sess-main-triage" });
+    // Membership follows the parent chain, not the lineage root (#2471 BUG-2).
     mockLineage.set("sess-grandchild", {
+      kind: "spawn",
       parent_session_id: "sess-side",
       root_session_id: "sess-main-review",
     });
@@ -345,32 +377,103 @@ describe("AlwaysOnRow", () => {
         />
       )
     );
-    expect(screen.getByTestId(`always-on-seat-${triage.id}`)).toHaveAttribute(
-      "aria-current",
-      "page"
+    await waitFor(() =>
+      expect(screen.getByTestId(`always-on-seat-${triage.id}`)).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
     );
     expect(screen.getByTestId(`always-on-seat-${review.id}`)).not.toHaveAttribute("aria-current");
     expect(screen.getByTestId("always-on-row")).toHaveAttribute("data-current", "true");
     unmount();
 
     renderRow([triage, review], { currentSessionId: "sess-grandchild" });
-    expect(screen.getByTestId(`always-on-seat-${review.id}`)).toHaveAttribute(
-      "aria-current",
-      "page"
+    await waitFor(() =>
+      expect(screen.getByTestId(`always-on-seat-${triage.id}`)).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
     );
-    expect(screen.getByTestId(`always-on-seat-${triage.id}`)).not.toHaveAttribute("aria-current");
+    expect(mockSessionRead).toHaveBeenCalledWith("sess-side");
+    expect(screen.getByTestId(`always-on-seat-${review.id}`)).not.toHaveAttribute("aria-current");
   });
 
-  it("Should leave the row unmarked for a session no agent owns", () => {
+  it("Should mark the agent the daemon names without reading any ancestor [R14]", async () => {
+    const triage = agentInstanceFixture();
+    const review = agentInstanceFixture({
+      id: "ainst-review",
+      label: "Review",
+      main_session_id: "sess-main-review",
+    });
+    // Past a deleted continuation the parent has no detail to read; only the daemon places it.
+    mockLineage.set("sess-after-gone", { kind: "continue", parent_session_id: "sess-gone" });
+    mockOwner.set("sess-after-gone", "sess-main-review");
+    renderRow([triage, review], { currentSessionId: "sess-after-gone" });
+
+    await waitFor(() =>
+      expect(screen.getByTestId(`always-on-seat-${review.id}`)).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+    );
+    expect(screen.getByTestId(`always-on-seat-${triage.id}`)).not.toHaveAttribute("aria-current");
+    expect(mockSessionRead).not.toHaveBeenCalled();
+  });
+
+  it("Should leave the row unmarked when the daemon names no thread, without walking [R14]", async () => {
+    const instance = agentInstanceFixture();
+    // The client walk would read sess-side and claim this child; the daemon's membership wins.
+    mockLineage.set("sess-side", { kind: "side", parent_session_id: "sess-main-triage" });
+    mockLineage.set("sess-child", { kind: "spawn", parent_session_id: "sess-side" });
+    mockOwner.set("sess-child", "");
+    renderRow([instance], { currentSessionId: "sess-child" });
+
+    await waitFor(() => expect(screen.getByTestId("always-on-row")).toBeInTheDocument());
+    expect(screen.getByTestId(`always-on-seat-${instance.id}`)).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("always-on-row")).not.toHaveAttribute("data-current");
+    expect(mockSessionRead).not.toHaveBeenCalled();
+  });
+
+  it("Should leave the row unmarked for a child of an operator fork of the main [BUG-2]", async () => {
+    const instance = agentInstanceFixture();
+    mockLineage.set("sess-fork", {
+      kind: "fork",
+      parent_session_id: "sess-main-triage",
+      root_session_id: "sess-main-triage",
+    });
+    mockLineage.set("sess-fork-child", {
+      kind: "spawn",
+      parent_session_id: "sess-fork",
+      root_session_id: "sess-main-triage",
+    });
+    renderRow([instance], { currentSessionId: "sess-fork-child" });
+
+    // The walk settles once it has read the fork, which ends the thread.
+    await waitFor(() => expect(mockSessionRead).toHaveBeenCalledWith("sess-fork"));
+    await waitFor(() =>
+      expect(screen.getByTestId(`always-on-seat-${instance.id}`)).not.toHaveAttribute(
+        "aria-current"
+      )
+    );
+    expect(screen.getByTestId("always-on-row")).not.toHaveAttribute("data-current");
+  });
+
+  it("Should leave the row unmarked for a session no agent owns", async () => {
     const instance = agentInstanceFixture();
     mockLineage.set("sess-other", { parent_session_id: "sess-someone" });
     renderRow([instance], { currentSessionId: "sess-other" });
 
-    expect(screen.getByTestId(`always-on-seat-${instance.id}`)).not.toHaveAttribute("aria-current");
+    // The walk settles once its missing ancestor read fails.
+    await waitFor(() => expect(mockSessionRead).toHaveBeenCalledWith("sess-someone"));
+    await waitFor(() =>
+      expect(screen.getByTestId(`always-on-seat-${instance.id}`)).not.toHaveAttribute(
+        "aria-current"
+      )
+    );
     expect(screen.getByTestId("always-on-row")).not.toHaveAttribute("data-current");
   });
 
-  it("Should mark +N and the crew item when the open agent sits past the seats", async () => {
+  it("UT-041: Should mark +N and the crew item when the open agent sits past the seats", async () => {
     const user = userEvent.setup();
     const crew = Array.from({ length: 5 }, (_, index) =>
       agentInstanceFixture({
@@ -403,7 +506,7 @@ describe("AlwaysOnRow", () => {
     expect(screen.getByTestId("always-on-crew")).not.toHaveAttribute("data-current");
   });
 
-  it("Should create the main session again when it was lost", async () => {
+  it("UT-042: Should create the main session again when it was lost", async () => {
     const user = userEvent.setup();
     const instance = agentInstanceFixture({ main_session_id: "" });
     mockApi.ensureMain.mockResolvedValue({ ...instance, main_session_id: "sess-rebuilt" });
@@ -437,6 +540,50 @@ describe("AlwaysOnRow", () => {
       "aria-disabled",
       "true"
     );
+  });
+
+  it("UT-043: Should open nothing on a remote computer without sessions:operate", async () => {
+    const user = userEvent.setup();
+    const instance = agentInstanceFixture({ main_session_id: "" });
+    const { onOpenSession } = renderRow([instance], { computerId: "cmp_read_only" });
+
+    await user.click(screen.getByTestId(`always-on-seat-${instance.id}`));
+
+    expect(onOpenSession).not.toHaveBeenCalled();
+    expect(mockApi.ensureMain).not.toHaveBeenCalled();
+  });
+
+  it("Should offer the Inline row's Check now verb [US-005 AC-6]", async () => {
+    const user = userEvent.setup();
+    const instance = agentInstanceFixture();
+    mockApi.check.mockResolvedValue(undefined);
+    renderRow([instance]);
+
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByTestId(`always-on-seat-${instance.id}`),
+    });
+    await user.click(await screen.findByRole("menuitem", { name: "Check now" }));
+
+    await waitFor(() => expect(mockApi.check.mock.calls[0]?.[0]).toBe(instance));
+  });
+
+  it("Should name the strip and its crew in Brazilian Portuguese", async () => {
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      const crew = Array.from({ length: 4 }, (_, index) =>
+        agentInstanceFixture({ id: `i-${index}`, label: `Agent ${index}` })
+      );
+      renderRow(crew, { limit: 2, scopeName: "compozy" });
+
+      expect(screen.getByRole("toolbar", { name: "Agentes sempre ativos" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Mostrar todos os 4 agentes em compozy" })
+      ).toBeInTheDocument();
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should pause from the context menu", async () => {

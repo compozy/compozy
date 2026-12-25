@@ -53,6 +53,21 @@ const (
 	HostAPIMethodAssetsRegister           HostAPIMethod = "assets/register"
 	HostAPIMethodPanelsBadge              HostAPIMethod = "panels/badge"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
+	HostAPIMethodBrowserOpen              HostAPIMethod = "browser/open"
+	HostAPIMethodBrowserList              HostAPIMethod = "browser/list"
+	HostAPIMethodBrowserGet               HostAPIMethod = "browser/get"
+	HostAPIMethodBrowserClose             HostAPIMethod = "browser/close"
+	HostAPIMethodBrowserReopen            HostAPIMethod = "browser/reopen"
+	HostAPIMethodBrowserNavigate          HostAPIMethod = "browser/navigate"
+	HostAPIMethodBrowserSnapshot          HostAPIMethod = "browser/snapshot"
+	HostAPIMethodBrowserSaveScreenshot    HostAPIMethod = "browser/save_screenshot"
+	HostAPIMethodBrowserAct               HostAPIMethod = "browser/act"
+	HostAPIMethodBrowserWait              HostAPIMethod = "browser/wait"
+	HostAPIMethodBrowserLogs              HostAPIMethod = "browser/logs"
+	HostAPIMethodBrowserProfilesList      HostAPIMethod = "browser/profiles/list"
+	HostAPIMethodBrowserRequestLogin      HostAPIMethod = "browser/request_login"
+	HostAPIMethodBrowserJournalList       HostAPIMethod = "browser/journal/list"
+	HostAPIMethodBrowserJournalExport     HostAPIMethod = "browser/journal/export"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
 	HostAPIMethodAutomationJobsCreate     HostAPIMethod = "automation/jobs/create"
@@ -128,6 +143,21 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAssetsRegister,
 	HostAPIMethodPanelsBadge,
 	HostAPIMethodViewPatch,
+	HostAPIMethodBrowserOpen,
+	HostAPIMethodBrowserList,
+	HostAPIMethodBrowserGet,
+	HostAPIMethodBrowserClose,
+	HostAPIMethodBrowserReopen,
+	HostAPIMethodBrowserNavigate,
+	HostAPIMethodBrowserSnapshot,
+	HostAPIMethodBrowserSaveScreenshot,
+	HostAPIMethodBrowserAct,
+	HostAPIMethodBrowserWait,
+	HostAPIMethodBrowserLogs,
+	HostAPIMethodBrowserProfilesList,
+	HostAPIMethodBrowserRequestLogin,
+	HostAPIMethodBrowserJournalList,
+	HostAPIMethodBrowserJournalExport,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,
 	HostAPIMethodAutomationJobsCreate,

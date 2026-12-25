@@ -909,6 +909,8 @@ func TestExtensionStatusCodeMapsDomainErrors(t *testing.T) {
 		{name: "Should map undeclared bindings to bad request", err: extensionpkg.ErrExtensionEnvBindingUndeclared, want: http.StatusBadRequest},
 		{name: "Should map dangling bindings to bad request", err: extensionpkg.ErrExtensionEnvBindingDangling, want: http.StatusBadRequest},
 		{name: "Should map missing local paths to bad request", err: os.ErrNotExist, want: http.StatusBadRequest},
+		{name: "Should map a failed process start to unprocessable whatever its cause", err: &extensionpkg.ExtensionActivationError{Cause: os.ErrNotExist}, want: http.StatusUnprocessableEntity},
+		{name: "Should map a failed restore to internal error when a process did not start", err: fmt.Errorf("%w: %w", extensionpkg.ErrExtensionRestoreFailed, &extensionpkg.ExtensionActivationError{}), want: http.StatusInternalServerError},
 
 		{name: "Should map an unrelated plugin manifest to unprocessable", err: extensionpkg.ErrAgentPluginNotManifest, want: http.StatusUnprocessableEntity},
 		{name: "Should map an unsupported plugin schema to unprocessable", err: agentplugin.ErrSchemaUnsupported, want: http.StatusUnprocessableEntity},
@@ -1114,6 +1116,10 @@ func TestExtensionOperationErrorPayloads(t *testing.T) {
 			InputDefinitions: []extensionpkg.ManifestInput{{ID: "workspace", Prompt: "Workspace", Type: "identifier", Required: true,
 				Binding: marketplacepkg.InputBinding{Type: "url_query", Name: "workspace"}}}}, http.StatusUnprocessableEntity, diagnosticcontract.CodeExtensionInputsRequired},
 		{"invalid input", &extensionpkg.InputValidationError{InputID: "workspace", Reason: "value must be a string"}, http.StatusUnprocessableEntity, diagnosticcontract.CodeExtensionInputInvalid},
+		{"failed process start", errors.Join(
+			&extensionpkg.ExtensionActivationError{Message: "example did not start: exit status 1"},
+			errors.New("rollback at /private/registry"),
+		), http.StatusUnprocessableEntity, diagnosticcontract.CodeExtensionActivationFailed},
 	} {
 		t.Run("Should report "+tc.name+" with structured details", func(t *testing.T) {
 			t.Parallel()
@@ -1167,6 +1173,10 @@ func TestExtensionOperationErrorPayloads(t *testing.T) {
 			case diagnosticcontract.CodeExtensionInputInvalid:
 				if payload.InputID != "workspace" {
 					t.Fatalf("invalid input id = %s", payload.InputID)
+				}
+			case diagnosticcontract.CodeExtensionActivationFailed:
+				if payload.Error != "example did not start: exit status 1" {
+					t.Fatalf("error = %q, want only the cause of the failed start", payload.Error)
 				}
 			}
 		})

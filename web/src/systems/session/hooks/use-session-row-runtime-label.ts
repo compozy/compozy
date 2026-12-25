@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 
 import { sessionComputerOf } from "../lib/session-row-ref";
@@ -14,6 +17,8 @@ import { useSessionRuntimeLabel } from "./use-session-runtime-label";
  * agree on what runs next.
  */
 export function useSessionRowRuntimeLabel(session: SessionPayload): SessionRuntimeLabel {
+  const locale = useLocale();
+
   const computerId = sessionComputerOf(session);
   const { current, next } = sessionRuntimeProjection(session.runtime);
   const needsDefaults = !current && !!session.profile_name;
@@ -26,22 +31,27 @@ export function useSessionRowRuntimeLabel(session: SessionPayload): SessionRunti
     enabled: needsDefaults,
   });
   const runtime = useSessionRuntimeLabel(current ?? defaults, computerId, next);
-  if (!runtime) return { provider: "unknown", label: "Runtime not selected" };
+  if (!runtime)
+    return { provider: "unknown", label: m.session_actions_runtime_not_selected({}, { locale }) };
   if (!runtime.next || !current || !next) return runtime;
   // Labels leave speed out; a pending speed change names it on both sides so they differ.
   if ((current.speed ?? "normal") === (next.speed ?? "normal")) return runtime;
-  return { ...withSpeed(runtime, current.speed), next: withSpeed(runtime.next, next.speed) };
+  return {
+    ...withSpeed(runtime, current.speed, locale),
+    next: withSpeed(runtime.next, next.speed, locale),
+  };
 }
 
 /** Appends `Fast` to a label's names; a provider-only label keeps an empty model so the row shows its provider. */
 function withSpeed<T extends Omit<SessionRuntimeLabel, "next">>(
   label: T,
-  speed: string | undefined
+  speed: string | undefined,
+  locale: Locale
 ): T {
   if (speed !== "fast") return label;
   return {
     ...label,
-    label: `${label.label} Fast`,
-    model: label.model ? `${label.model} Fast` : "",
+    label: m.session_actions_label_fast({ label: label.label }, { locale }),
+    model: label.model ? m.session_actions_label_fast({ label: label.model }, { locale }) : "",
   };
 }

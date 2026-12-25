@@ -6,10 +6,10 @@ persona: Ada
 journey: J-load-skill-in-managed-session
 expected: A real managed Codex session whose startup is delayed beyond the hosted-MCP bind TTL and whose provider-aware catalog suppression omits an installed skill still discovers and loads its exact marker-bearing body through compozy__skill_view, without invoking the operator CLI or reading the skill file directly; managed environment markers make every compozy skill command fail before resolution or UDS access, while an operator can still read the same body with compozy skill view.
 entry_points: delayed managed session prompt; `compozy__skill_view`; managed-env `compozy skill`; operator `compozy skill view`
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260805-hosted-mcp-cold-start-nonce-expiry
 fix_status: fixed
-retest_status: pass
+retest_status:
 fix_commits: PR #323 remediation commit
 evidence: /Users/pedronauck/dev/qa-labs/compozy-skill-sources-final-rebased-20260825-20260825-230120-931206-lab/qa-artifacts/qa/observation-summary.json;/Users/pedronauck/dev/qa-labs/compozy-skill-sources-final-rebased-20260825-20260825-230120-931206-lab/qa-artifacts/qa/skill-sources/tool-skill-view.json
 last_report: docs/qa/reports/2026-08-25-skill-sources.md
@@ -45,3 +45,19 @@ explicit `@user`, using the real bundled resource projection and isolated SQLite
 `TestHarnessContextIntegrationMeasuresDeliveredSkillCatalogs/Should_load_a_managed_skill_resource`
 scenario also passed with a real session manager and ACP fixture subprocess under `-race`.
 This focused verification does not repeat the historical full provider walk above.
+
+QA impact 2026-12-24 (short manuals): the bundled manuals `native-tools`, `runtime-operations` and
+`tools-and-skills` are now short indexes with family files. Walk these steps in a managed session:
+
+1. Give the agent a task that needs one native operation, for example "delegate a review to a subagent".
+2. Confirm that it reads the two tool indexes and then only the matching family file, here
+   `references/native-tools-subagents.md`. The three reads must total less than 48 KB.
+3. Call `compozy__skill_view` with `{"name":"compozy","file":"references/loops.md","outline":true}`.
+   Expect `outline[]` with `level`, `heading` and `bytes`, and no `content`.
+4. Call it with one `section` from that outline. Expect only that heading with its subsections. The
+   length of `content` in bytes must equal `bytes` of the outline entry.
+5. Call it with a section that does not exist, then with `outline: true` and `section` together. Both
+   calls must return `tool_invalid_input`. The first message tells the agent to use the outline.
+6. Call it without the two inputs. Expect the complete document, as before.
+7. Start a session with skills disabled. Its startup prompt must contain both indexes one time, with the
+   denial rules, and no family file.

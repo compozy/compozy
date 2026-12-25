@@ -30,7 +30,10 @@ func (c *sessionDBClearCleanup) run(ctx context.Context, disposition sessionDBCl
 
 	switch disposition {
 	case sessionDBClearFinalizeCommitted:
-		return c.manager.finalizeCommittedSessionDBClear(cleanupCtx, c.owner, c.dbPath, c.manifest)
+		return errors.Join(
+			c.manager.protectPendingCheckout(cleanupCtx, c.owner.SessionID),
+			c.manager.finalizeCommittedSessionDBClear(cleanupCtx, c.owner, c.dbPath, c.manifest),
+		)
 	case sessionDBClearRollback:
 		return c.manager.restoreClearedConversationFailure(
 			cleanupCtx,

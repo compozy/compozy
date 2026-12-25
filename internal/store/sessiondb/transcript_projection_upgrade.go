@@ -21,6 +21,10 @@ const (
 	whitespaceProjectionVersion = 1
 	// sessionMessageProjectionVersion dropped real-provider session-message cards; version 3 projects them (#742).
 	sessionMessageProjectionVersion = 2
+	// costProjectionVersion missed provider reported costs; version 4 projects them (#1437).
+	costProjectionVersion = 3
+	// mcpChangedProjectionVersion split text on session.mcp_changed and dropped whitespace; version 5 keeps it continuous.
+	mcpChangedProjectionVersion = 4
 )
 
 const projectionUpgradeBatchSize = 512
@@ -58,28 +62,11 @@ func upgradeTranscriptProjectionTx(ctx context.Context, tx *store.WriteTx, sessi
 			transcript.ErrProjectionIncompatible, row.ProjectionVersion, transcript.ProjectionVersion)
 	}
 
-	keys := make(map[string]struct{})
-	if row.ProjectionVersion <= whitespaceProjectionVersion {
-		if err := collectWhitespaceProjectionEntryKeys(ctx, queries, keys); err != nil {
-			return err
-		}
+	hints := make(map[string]upgradeToolHints)
+	orderedKeys, err := collectTranscriptUpgradeEntryKeys(ctx, queries, row.ProjectionVersion, hints)
+	if err != nil {
+		return err
 	}
-	if row.ProjectionVersion <= sessionMessageProjectionVersion {
-		if err := collectSessionMessageProjectionEntryKeys(ctx, queries, keys); err != nil {
-			return err
-		}
-	}
-	if row.ProjectionVersion < 4 {
-		costKeys, err := queries.ListTranscriptCostEntryKeysForUpgrade(ctx)
-		if err != nil {
-			return fmt.Errorf("store: read transcript cost entries for upgrade: %w", err)
-		}
-		for _, key := range costKeys {
-			keys[key] = struct{}{}
-		}
-	}
-	orderedKeys := slices.AppendSeq(make([]string, 0, len(keys)), maps.Keys(keys))
-	slices.Sort(orderedKeys)
 
 	resolver := projectionSQLResolver{db: tx}
 	for _, key := range orderedKeys {
@@ -95,7 +82,9 @@ func upgradeTranscriptProjectionTx(ctx context.Context, tx *store.WriteTx, sessi
 		if loadErr != nil {
 			return loadErr
 		}
-		entry, projectErr := transcript.ProjectAssignedEntry(events, identity)
+		hint := hints[key]
+		identity.UpdatedSequence = max(identity.UpdatedSequence, hint.sequence)
+		entry, projectErr := transcript.ProjectAssignedEntry(events, identity, hint.decisions...)
 		if projectErr != nil {
 			return fmt.Errorf("store: reproject upgraded entry %q: %w", key, projectErr)
 		}
@@ -112,6 +101,49 @@ func upgradeTranscriptProjectionTx(ctx context.Context, tx *store.WriteTx, sessi
 		return fmt.Errorf("store: finish transcript projection upgrade: %w", err)
 	}
 	return nil
+}
+
+func collectTranscriptUpgradeEntryKeys(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	projectionVersion int64,
+	hints map[string]upgradeToolHints,
+) ([]string, error) {
+	keys := make(map[string]struct{})
+	if projectionVersion <= whitespaceProjectionVersion {
+		if err := collectWhitespaceProjectionEntryKeys(ctx, queries, keys); err != nil {
+			return nil, err
+		}
+	}
+	if projectionVersion <= sessionMessageProjectionVersion {
+		if err := collectSessionMessageProjectionEntryKeys(ctx, queries, keys); err != nil {
+			return nil, err
+		}
+	}
+	if projectionVersion <= costProjectionVersion {
+		costKeys, err := queries.ListTranscriptCostEntryKeysForUpgrade(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("store: read transcript cost entries for upgrade: %w", err)
+		}
+		for _, key := range costKeys {
+			keys[key] = struct{}{}
+		}
+	}
+	if projectionVersion <= mcpChangedProjectionVersion {
+		mcpKeys, err := queries.ListTranscriptMCPChangedEntryKeysForUpgrade(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("store: read transcript mcp-changed entries for upgrade: %w", err)
+		}
+		for _, key := range mcpKeys {
+			keys[key] = struct{}{}
+		}
+	}
+	if err := collectToolUpgradeEntries(ctx, queries, keys, hints); err != nil {
+		return nil, err
+	}
+	orderedKeys := slices.AppendSeq(make([]string, 0, len(keys)), maps.Keys(keys))
+	slices.Sort(orderedKeys)
+	return orderedKeys, nil
 }
 
 func collectWhitespaceProjectionEntryKeys(
@@ -239,4 +271,63 @@ func OpenSessionDBReadOnlyWithProjectionUpgrade(
 		return nil, fmt.Errorf("store: close upgraded transcript writer: %w", err)
 	}
 	return OpenSessionDBReadOnly(ctx, owner, path)
+}
+
+type upgradeToolHints struct {
+	sequence  int64
+	decisions []transcript.ToolDecision
+}
+
+// Replay the durable assignments in sequence order. The current route can refer to a reused ID.
+func collectToolUpgradeEntries(
+	ctx context.Context, queries *sqlcgen.Queries,
+	keys map[string]struct{}, hints map[string]upgradeToolHints,
+) error {
+	active := make(map[string]string)
+	var after int64
+	for {
+		rows, err := queries.ListTranscriptToolAndPermissionEntryKeysForUpgrade(
+			ctx,
+			sqlcgen.ListTranscriptToolAndPermissionEntryKeysForUpgradeParams{
+				AfterSequence: after, RowLimit: projectionUpgradeBatchSize,
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("store: read tool entries for upgrade: %w", err)
+		}
+		for _, row := range rows {
+			after = row.Sequence
+			key := row.TranscriptEntryKey
+			keys[key] = struct{}{}
+			event, update := transcript.AssignedToolEvent(store.SessionEvent{
+				Type: row.Type, Sequence: row.Sequence, Content: row.Content,
+			})
+			switch row.Type {
+			case acp.EventTypeToolCall:
+				// An empty first announcement opens a route. A later status cannot reopen a settled call.
+				_, seen := active[event.ToolCallID]
+				if event.ToolCallID != "" && (!update || !seen) {
+					active[event.ToolCallID] = key
+				}
+			case acp.EventTypeToolResult:
+				active[event.ToolCallID] = ""
+			case acp.EventTypePermission:
+				decision := transcript.PermissionDecision(event)
+				owner := active[decision.CallID]
+				if owner == "" || decision.Outcome == "" {
+					continue
+				}
+				active[decision.CallID] = ""
+				if owner != key {
+					hint := hints[owner]
+					hint.sequence = row.Sequence
+					hint.decisions = append(hint.decisions, decision)
+					hints[owner] = hint
+				}
+			}
+		}
+		if len(rows) < projectionUpgradeBatchSize {
+			return nil
+		}
+	}
 }

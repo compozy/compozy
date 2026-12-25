@@ -8,6 +8,8 @@ type completionArgSpec struct {
 type completionCommandSpec struct {
 	args     []completionArgSpec
 	variadic bool
+	// textFlag names the flag that makes the arguments free text, which has no candidate.
+	textFlag string
 }
 
 func singleArgSpec(kind completionKind) completionCommandSpec {
@@ -19,6 +21,23 @@ func variadicArgSpec(kind completionKind) completionCommandSpec {
 }
 
 var completionCommandTable = map[string]completionCommandSpec{
+	// Browser tab IDs
+	"browser close":             variadicArgSpec(kindBrowserTab),
+	"browser reopen":            singleArgSpec(kindClosedBrowserTab),
+	"browser update":            singleArgSpec(kindBrowserTab),
+	"browser trust-certificate": singleArgSpec(kindBrowserTab),
+
+	// Session labels
+	"session labels get":          singleArgSpec(kindSession),
+	"session labels update":       singleArgSpec(kindSession),
+	"session label update":        singleArgSpec(kindSessionLabel),
+	"session label archive":       singleArgSpec(kindSessionLabel),
+	"session label restore":       singleArgSpec(kindArchivedSessionLabel),
+	"session label reorder":       variadicArgSpec(kindSessionLabel),
+	"session label-group update":  singleArgSpec(kindSessionLabelGroup),
+	"session label-group delete":  singleArgSpec(kindSessionLabelGroup),
+	"session label-group reorder": variadicArgSpec(kindSessionLabelGroup),
+
 	// Session commands
 	"session stop":               singleArgSpec(kindSession),
 	"session remove":             singleArgSpec(kindSession),
@@ -66,8 +85,9 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session reorder":            variadicArgSpec(kindSession),
 	"session move-to-profile":    {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
 	"session release-checkout":   singleArgSpec(kindSession),
-	"session search":             singleArgSpec(kindSession),
+	"session search":             {args: []completionArgSpec{{kind: kindSession}}, textFlag: sessionSearchAllFlag},
 	"session outline":            singleArgSpec(kindSession),
+	"session trace":              singleArgSpec(kindSession),
 	"session pr":                 singleArgSpec(kindSession),
 	"session processes":          singleArgSpec(kindSession),
 	"session processes stop":     singleArgSpec(kindSession),
@@ -86,6 +106,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session tool-grant revoke":  singleArgSpec(kindSession),
 	"session side open":          singleArgSpec(kindSession),
 	"session side list":          singleArgSpec(kindSession),
+	"session side promote":       singleArgSpec(kindSideSession),
+	"session side delete":        singleArgSpec(kindSideSessionWithArchived),
 	"session subagents":          singleArgSpec(kindSession),
 	"session usage":              singleArgSpec(kindSession),
 	"session wait":               singleArgSpec(kindSession),
@@ -147,6 +169,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance show":               singleArgSpec(kindAgent),
 	"agent instance pause":              singleArgSpec(kindAgent),
 	"agent instance resume":             singleArgSpec(kindAgent),
+	"agent instance unarchive":          singleArgSpec(kindAgent),
 	"agent instance archive":            singleArgSpec(kindAgent),
 	"agent instance adopt":              singleArgSpec(kindAgent),
 	"agent instance ensure-main":        singleArgSpec(kindAgent),
@@ -159,21 +182,28 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance budget":             singleArgSpec(kindAgent),
 	"agent instance checks on":          singleArgSpec(kindAgent),
 	"agent instance checks off":         singleArgSpec(kindAgent),
+	"agent instance dismiss":            singleArgSpec(kindAgent),
+	"agent instance snooze":             singleArgSpec(kindAgent),
+	"agent instance unsnooze":           singleArgSpec(kindAgent),
 	"agent instance pick":               singleArgSpec(kindAgent),
 
 	"agent instance skill-auto-approve on":  singleArgSpec(kindAgent),
 	"agent instance skill-auto-approve off": singleArgSpec(kindAgent),
 
 	// Provider and provider models commands
-	"provider inspect":        singleArgSpec(kindProvider),
-	"provider auth status":    singleArgSpec(kindProvider),
-	"provider auth login":     singleArgSpec(kindProvider),
-	"provider models list":    singleArgSpec(kindProvider),
-	"provider models set":     {args: []completionArgSpec{{kind: kindProvider}, {kind: kindModel}}},
-	"provider models refresh": singleArgSpec(kindProvider),
-	"provider models status":  singleArgSpec(kindProvider),
-	"provider usage list":     singleArgSpec(kindProvider),
-	"provider usage refresh":  singleArgSpec(kindProvider),
+	"provider inspect":          singleArgSpec(kindProvider),
+	"provider auth status":      singleArgSpec(kindProvider),
+	"provider auth login":       singleArgSpec(kindProvider),
+	"provider models list":      singleArgSpec(kindProvider),
+	"provider models set":       {args: []completionArgSpec{{kind: kindProvider}, {kind: kindModel}}},
+	"provider models refresh":   singleArgSpec(kindProvider),
+	"provider models status":    singleArgSpec(kindProvider),
+	"provider usage list":       singleArgSpec(kindProvider),
+	"provider usage refresh":    singleArgSpec(kindProvider),
+	"provider adapter status":   singleArgSpec(kindProvider),
+	"provider adapter check":    singleArgSpec(kindProvider),
+	"provider adapter update":   singleArgSpec(kindProvider),
+	"provider adapter rollback": singleArgSpec(kindProvider),
 
 	// Profile commands
 	"profile use":       singleArgSpec(kindProfile),
@@ -233,6 +263,10 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"computer routes":  singleArgSpec(kindComputer),
 	"computer update":  singleArgSpec(kindComputer),
 
+	// Browser policy references use the same Vault identifiers as the vault commands.
+	"browser vault-policy set":    singleArgSpec(kindVault),
+	"browser vault-policy delete": singleArgSpec(kindVault),
+
 	// Vault commands
 	"vault get":    singleArgSpec(kindVault),
 	"vault put":    singleArgSpec(kindVault),
@@ -242,46 +276,76 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"toolsets info": singleArgSpec(kindToolset),
 }
 
+const (
+	extensionBuildCommand    = "extension build"
+	extensionInstallCommand  = "extension install"
+	extensionValidateCommand = "extension validate"
+)
+
 var completionCommandFileOptOut = map[string]struct{}{
-	"app open":           {},
-	"extension build":    {},
-	"extension dev":      {},
-	"extension install":  {},
-	"extension publish":  {},
-	"extension validate": {},
-	"workspace add":      {},
-	"worktree adopt":     {},
+	"browser upload":         {},
+	"app open":               {},
+	extensionBuildCommand:    {},
+	"extension dev":          {},
+	extensionInstallCommand:  {},
+	"extension publish":      {},
+	extensionValidateCommand: {},
+	"workspace add":          {},
+	"worktree adopt":         {},
 }
 
 var completionCommandOptOut = map[string]struct{}{
+	// Browser commands without positional completion.
+	"browser act":           {},
+	"browser artifact get":  {},
+	"browser control":       {},
+	"browser download":      {},
+	"browser evaluate":      {},
+	"browser get":           {},
+	"browser login ack":     {},
+	"browser login request": {},
+	"browser login resolve": {},
+	"browser login status":  {},
+	"browser logs":          {},
+	"browser navigate":      {},
+	"browser open":          {}, // user-supplied URL
+	"browser runtime":       {},
+	"browser screenshot":    {},
+	"browser snapshot":      {},
+	"browser upload":        {}, // keep file completion for upload paths
+	"browser wait":          {},
+
 	"session move-to-computer cancel":  {}, // move ID
 	"session move-to-computer confirm": {}, // move ID
 	"session move-to-computer dismiss": {}, // move request ID
 	"session move-to-computer status":  {}, // move ID
 	// New values / user-authored strings
-	"agent create":            {}, // new agent name
-	"agent draft":             {}, // natural-language goal
-	"app-token create":        {}, // new app token name
-	"extension init":          {}, // new extension name
-	"notify":                  {}, // notification title
-	"profile create":          {}, // new profile name
-	"session folder create":   {}, // new folder name
-	"skill create":            {}, // new skill name
-	"workspace folder create": {}, // new folder name
-	"worktree create":         {}, // new worktree name
+	"agent create":               {}, // new agent name
+	"agent draft":                {}, // natural-language goal
+	"app-token create":           {}, // new app token name
+	"extension init":             {}, // new extension name
+	"notify":                     {}, // notification title
+	"profile create":             {}, // new profile name
+	"session label create":       {}, // new label name
+	"session label-group create": {}, // new group name
+	"session folder create":      {}, // new folder name
+	"skill create":               {}, // new skill name
+	"workspace folder create":    {}, // new folder name
+	"worktree create":            {}, // new worktree name
 
 	// File/directory arguments (keep Cobra default file completion)
-	"app open":           {}, // file or directory path
-	"extension build":    {}, // directory path
-	"extension dev":      {}, // directory path
-	"extension install":  {}, // local path or marketplace source
-	"extension publish":  {}, // generation directory path
-	"extension validate": {}, // directory path
-	"workspace add":      {}, // workspace directory path
-	"worktree adopt":     {}, // linked worktree path
+	"app open":               {}, // file or directory path
+	extensionBuildCommand:    {}, // directory path
+	"extension dev":          {}, // directory path
+	extensionInstallCommand:  {}, // local path or marketplace source
+	"extension publish":      {}, // generation directory path
+	extensionValidateCommand: {}, // directory path
+	"workspace add":          {}, // workspace directory path
+	"worktree adopt":         {}, // linked worktree path
 
 	// Commands with built-in ValidArgs
-	"daemon profile": {}, // defines static ValidArgs
+	"browser logins sync": {}, // defines static ValidArgs
+	"daemon profile":      {}, // defines static ValidArgs
 
 	// Operation IDs, un-listable run IDs, and other non-entity IDs
 	"layout-profile delete":                {}, // window layout profile ID, not an agent profile
@@ -297,6 +361,10 @@ var completionCommandOptOut = map[string]struct{}{
 	"agent skill review reject":            {}, // skill review ID
 	"agent skill review revert":            {}, // skill review ID
 	"app-token update":                     {}, // app token ID
+	"case show":                            {}, // case ID (no completion source)
+	"case attempts":                        {}, // case ID (no completion source)
+	"case events":                          {}, // case ID (no completion source)
+	"case conclude":                        {}, // case ID (no completion source)
 	"app-token revoke":                     {}, // app token ID
 	"approvals show":                       {}, // tool approval request ID
 	"approvals cancel":                     {}, // tool approval request ID

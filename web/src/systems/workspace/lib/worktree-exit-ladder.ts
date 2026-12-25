@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extension_native";
+
 import type {
   WorktreeExitAction,
   WorktreeExitCleanupEvidence,
@@ -5,6 +8,19 @@ import type {
   WorktreeExitPlanPayload,
   WorktreeForgeCapabilities,
 } from "../types";
+
+/** Exit plans identify the forge by provider. Leave other providers' action labels intact. */
+export function forgeActionLabel(
+  provider: string | undefined,
+  action: string,
+  label: string,
+  locale: Locale
+): string {
+  if (provider !== "github") return label;
+  if (action === "open_pr") return m.extension_native_forge_github_open_pr({}, { locale });
+  if (action === "view_pr") return m.extension_native_forge_github_view_pr({}, { locale });
+  return label;
+}
 
 /**
  * Actions that open a dialog before anything runs. Purely a UI routing fact —

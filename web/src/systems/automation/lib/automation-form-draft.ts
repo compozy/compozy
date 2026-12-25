@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 /**
  * One editor draft for every automation. The Starts choice decides the daemon
  * entity out of sight: a schedule saves a job, an event or a link saves a
@@ -17,7 +18,6 @@ import type {
 } from "../types";
 import {
   automationJobToDraft,
-  automationJobUpdateFromDraft,
   automationTargetMode,
   automationTriggerToDraft,
   automationTriggerUpdateFromDraft,
@@ -28,6 +28,7 @@ import {
 } from "./automation-drafts";
 import {
   buildAutomationJobRequest,
+  buildAutomationJobUpdateRequest,
   buildAutomationTriggerRequest,
   projectAutomationJobRequest,
   projectAutomationTriggerRequest,
@@ -126,7 +127,8 @@ export function createAutomationFormDraft(
     start = "schedule",
     loop,
     computerId = LOCAL_COMPUTER_ID,
-  }: CreateAutomationFormDraftOptions = {}
+  }: CreateAutomationFormDraftOptions = {},
+  locale = getLocale()
 ): AutomationFormDraft {
   const job = createAutomationJobDraft(activeWorkspaceId);
   const draft: AutomationFormDraft = {
@@ -145,7 +147,7 @@ export function createAutomationFormDraft(
         loop_target: emptyLoopTarget(activeWorkspaceId, loop),
       }
     : draft;
-  return setAutomationFormStart(seeded, start);
+  return setAutomationFormStart(seeded, start, locale);
 }
 
 /** Switches the computer a new scheduled job will live on, clearing computer-local project selection. */
@@ -213,20 +215,20 @@ export function automationFormEvent(draft: Pick<AutomationFormDraft, "start" | "
 
 /**
  * Switches Starts. Conditions that no longer fit the new event are dropped, as
- * the trigger form always did.
+ * the trigger form always did. Always-on target, timezone, expiration, delivery
+ * mode, quiet-window override, and required reads stay preserved across switches.
  */
 export function setAutomationFormStart(
   draft: AutomationFormDraft,
-  start: AutomationStart
+  start: AutomationStart,
+  locale = getLocale()
 ): AutomationFormDraft {
   const next: AutomationFormDraft = { ...draft, start };
-  // Scheduled jobs cannot reach an always-on agent; they ask the agent instead.
-  if (start === "schedule" && next.target_kind === AGENT_INSTANCE_TARGET_KIND) {
-    next.target_kind = "agent";
-    next.target_instance_scope = undefined;
-  }
   if (start !== "schedule") {
-    const def = getEventDef(parseEventSelection(automationFormEvent(next)).catalogId);
+    const def = getEventDef(
+      parseEventSelection(automationFormEvent(next), locale).catalogId,
+      locale
+    );
     next.conditions = retainValidConditions(next.conditions, def);
   }
   return next;
@@ -235,9 +237,10 @@ export function setAutomationFormStart(
 /** Switches the event; conditions that no longer fit it are dropped. */
 export function setAutomationFormEvent(
   draft: AutomationFormDraft,
-  event: string
+  event: string,
+  locale = getLocale()
 ): AutomationFormDraft {
-  const def = getEventDef(parseEventSelection(event).catalogId);
+  const def = getEventDef(parseEventSelection(event, locale).catalogId, locale);
   return { ...draft, event, conditions: retainValidConditions(draft.conditions, def) };
 }
 
@@ -259,6 +262,9 @@ export function setAutomationFormDoes(
       ...draft,
       target_kind: AGENT_INSTANCE_TARGET_KIND,
       target_instance_scope: draft.target_instance_scope ?? "",
+      delivery_mode: draft.delivery_mode ?? "check",
+      respect_quiet_window: draft.respect_quiet_window ?? true,
+      required_reads: draft.required_reads ?? [],
       loop_target: undefined,
     };
   }
@@ -272,6 +278,7 @@ export function setAutomationFormDoes(
 
 /** The job create draft, only meaningful for schedule starts. */
 export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutomationJobRequest {
+  const isAgentInstance = draft.target_kind === AGENT_INSTANCE_TARGET_KIND;
   return {
     name: draft.name,
     agent_name: draft.agent_name,
@@ -284,6 +291,16 @@ export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutoma
     enabled: draft.enabled,
     retry: draft.retry,
     fire_limit: draft.fire_limit,
+    failure_limit: draft.failure_limit,
+    ...(draft.expires_at !== undefined ? { expires_at: draft.expires_at } : {}),
+    ...(isAgentInstance
+      ? {
+          target_instance_scope: draft.target_instance_scope ?? "",
+          delivery_mode: draft.delivery_mode ?? "check",
+          respect_quiet_window: draft.respect_quiet_window ?? true,
+          required_reads: draft.required_reads,
+        }
+      : {}),
   };
 }
 
@@ -348,8 +365,10 @@ export type AutomationFormRequest =
 /** The exact request the save sends, normalized by the shared request builders. */
 export function buildAutomationFormRequest(draft: AutomationFormDraft): AutomationFormRequest {
   if (automationFormEntity(draft) === "job") {
-    const create = buildAutomationJobRequest(automationFormJobDraft(draft));
-    return { entity: "job", create, update: automationJobUpdateFromDraft(create) };
+    const jobDraft = automationFormJobDraft(draft);
+    const create = buildAutomationJobRequest(jobDraft);
+    const update = buildAutomationJobUpdateRequest(jobDraft);
+    return { entity: "job", create, update };
   }
   const create = buildAutomationTriggerRequest(automationFormTriggerDraft(draft));
   return { entity: "trigger", create, update: automationTriggerUpdateFromDraft(create) };

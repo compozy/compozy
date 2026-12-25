@@ -16,7 +16,13 @@ export function useFixtureLinks(initial: readonly SessionLinkedWorkItem[]) {
     setItems(current => current.filter(entry => linkKey(entry) !== linkKey(item)));
     toast.message(`Unlinked ${linkShortName(item)}`, {
       description: linkUnlinkedNote(item),
-      action: { label: "Undo", onClick: () => setItems(current => [...current, item]) },
+      action: {
+        label: "Undo",
+        onClick: () =>
+          setItems(current =>
+            current.some(entry => linkKey(entry) === linkKey(item)) ? current : [...current, item]
+          ),
+      },
     });
   };
   const add = (added: readonly SessionLinkedWorkItem[]) =>

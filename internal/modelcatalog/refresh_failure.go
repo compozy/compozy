@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerexec"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/subprocess"
@@ -88,16 +89,26 @@ func (s SourceStatus) HeldCauseUnchanged(preflightErr error) bool {
 	return strings.Contains(s.LastError, RedactString(preflightErr.Error()))
 }
 
-// DiscoveryPreflight checks the effective discovery prerequisites without starting it or writing state.
-func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
-	return s.DiscoveryPreflightForScope(ctx, CatalogExecutionContext{})
+// UsesProfileCredentials reports whether the discovery prerequisites depend on the profile.
+func (s *LiveProviderSource) UsesProfileCredentials() bool {
+	if s == nil {
+		return false
+	}
+	provider := s.providerSnapshot()
+	return s.PreflightUsesProfileCredentials() || s.credentialSlots != nil &&
+		provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret &&
+		len(provider.EffectiveCredentialSlots()) > 0
 }
 
-// DiscoveryPreflightForScope checks the same profile bindings used by discovery.
-func (s *LiveProviderSource) DiscoveryPreflightForScope(
-	ctx context.Context,
-	scope CatalogExecutionContext,
-) (resultErr error) {
+// DiscoveryPreflight checks the prerequisites of a discovery that does not depend on the profile.
+func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
+	return s.ProfileDiscoveryPreflight(ctx, "")
+}
+
+// ProfileDiscoveryPreflight checks the effective discovery prerequisites of one profile without
+// starting it or writing state.
+func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, profileID string) (resultErr error) {
+	scope := CatalogExecutionContext{ProfileID: profileID}
 	secrets := &discoverySecrets{}
 	defer func() { resultErr = secrets.finish(nil, resultErr) }()
 	if s == nil {

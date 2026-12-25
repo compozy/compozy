@@ -121,16 +121,33 @@ type SettingsProviderItemPayload struct {
 }
 
 type SettingsMCPServerPayload struct {
-	ReadOnlyTools []string                      `json:"read_only_tools,omitempty"`
-	Headers       map[string]string             `json:"headers,omitempty"`
-	Name          string                        `json:"name"`
-	Transport     string                        `json:"transport,omitempty"`
-	Command       string                        `json:"command,omitempty"`
-	Args          []string                      `json:"args,omitempty"`
-	Env           map[string]string             `json:"env,omitempty"`
-	SecretEnv     map[string]string             `json:"secret_env,omitempty"`
-	URL           string                        `json:"url,omitempty"`
-	Auth          *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
+	ReadOnlyTools []string          `json:"read_only_tools,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Name          string            `json:"name"`
+	Transport     string            `json:"transport,omitempty"`
+	Command       string            `json:"command,omitempty"`
+	Args          []string          `json:"args,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+	SecretEnv     map[string]string `json:"secret_env,omitempty"`
+	// CWD is the start folder of a stdio server. A relative path belongs to the project.
+	CWD string `json:"cwd,omitempty"`
+	// HomePolicy is isolated or operator. An empty value is isolated.
+	HomePolicy string `json:"home_policy,omitempty"`
+	// ToolTimeout limits one tool call, for example "10m". An empty value uses [mcp].tool_call_timeout.
+	ToolTimeout string                        `json:"tool_timeout,omitempty"`
+	URL         string                        `json:"url,omitempty"`
+	Auth        *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
+}
+
+// SettingsMCPLaunchPayload shows the folder and the home that a stdio MCP server gets at its next start.
+type SettingsMCPLaunchPayload struct {
+	Folder string `json:"folder,omitempty"`
+	// FolderError explains why the server cannot start in its configured folder.
+	FolderError string `json:"folder_error,omitempty"`
+	// Home is isolated, operator or custom. The environment of the definition names a custom home.
+	Home string `json:"home"`
+	// HomeFolder is empty when a secret names the home folder.
+	HomeFolder string `json:"home_folder,omitempty"`
 }
 
 type SettingsMCPAuthConfigPayload struct {
@@ -202,6 +219,7 @@ type SettingsMCPAuthStatusPayload struct {
 }
 
 type SettingsMCPServerRuntimeStatusPayload struct {
+	FailureClass    string `json:"failure_class,omitempty"`
 	Configured      bool   `json:"configured"`
 	Initialized     bool   `json:"initialized"`
 	State           string `json:"state"`
@@ -242,6 +260,10 @@ type SettingsMCPServerItemPayload struct {
 	Args               []string                               `json:"args,omitempty"`
 	EnvKeys            []string                               `json:"env_keys,omitempty"`
 	SecretEnvKeys      []string                               `json:"secret_env_keys,omitempty"`
+	CWD                string                                 `json:"cwd,omitempty"`
+	HomePolicy         string                                 `json:"home_policy,omitempty"`
+	ToolTimeout        string                                 `json:"tool_timeout,omitempty"`
+	Launch             *SettingsMCPLaunchPayload              `json:"launch,omitzero"`
 	URL                string                                 `json:"url,omitempty"`
 	Auth               *SettingsMCPAuthConfigViewPayload      `json:"auth,omitzero"`
 	AuthStatus         *SettingsMCPAuthStatusPayload          `json:"auth_status,omitzero"`

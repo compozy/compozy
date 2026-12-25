@@ -280,6 +280,47 @@ describe("session terminal quote — pending create / chosen session", () => {
     expect(peekPendingTerminalQuote()?.text).toBe(later.text);
   });
 
+  it.each(["current", "choose", "create"])(
+    "Should keep error preview provenance through the %s handoff and prompt recovery",
+    target => {
+      const actions = createTerminalQuoteHostActions({
+        getActiveSessionId: () => SESSION_ID,
+        activateSession: vi.fn(),
+        openSessionPicker: holdChooseSessionTerminalQuote,
+        startSessionWithQuote: holdPendingTerminalQuote,
+      });
+      const preview = {
+        source: "error_preview",
+        origin: "terminal",
+        text: "Exit code 2\nedited <detail>",
+      } as const;
+      if (target === "current") actions.onSendSelection("term-one", preview);
+      if (target === "choose") {
+        actions.onChooseSession("term-one", preview);
+        consumeChooseSessionTerminalQuote(SESSION_ID);
+      }
+      if (target === "create") {
+        actions.onStartSession("term-one", preview);
+        stagePendingTerminalQuoteForSession(SESSION_ID);
+      }
+      const quote = peekSessionTerminalQuote(SESSION_ID);
+      const wire = composeQuotedPrompt("Why?", quote);
+      expect(wire).toBe(
+        [
+          '<terminal_context terminal="term-one" source="error_preview">',
+          "Exit code 2",
+          "edited &lt;detail&gt;",
+          "</terminal_context>",
+          "",
+          "Why?",
+        ].join("\n")
+      );
+      expect(splitQuotedPrompt(wire)).toEqual({ annotation: "Why?", quote });
+      expect(quote).not.toHaveProperty("fromLine");
+      expect(quote).not.toHaveProperty("toLine");
+    }
+  );
+
   it("Should hand the quote to the picker instead of holding it for the next thread", () => {
     const openSessionPicker = vi.fn();
     const actions = createTerminalQuoteHostActions({

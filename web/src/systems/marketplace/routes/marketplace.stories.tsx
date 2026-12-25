@@ -300,7 +300,7 @@ export const NameInUse: Story = {
   render: () => <StorybookWorkspaceSetup />,
 };
 
-/** Add in flight: the row dims and the trail reads Adding… until the daemon answers. */
+/** Add in flight: the entry identity dims and the trail reads Adding… until the daemon answers. */
 export const Installing: Story = {
   parameters: {
     ...appRouteParameters("/marketplace"),

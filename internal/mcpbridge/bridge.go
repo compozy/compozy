@@ -262,6 +262,7 @@ func (b *Bridge) listen(ctx context.Context) error {
 		Handler:           mux,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
+		ErrorLog:          slog.NewLogLogger(b.logger.Handler(), slog.LevelWarn),
 	}
 	go func() {
 		serveErr := b.http.Serve(listener)

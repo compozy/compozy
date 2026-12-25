@@ -84,7 +84,7 @@ func windowsPathParts(path string) (string, []string, error) {
 }
 
 func openWindowsRoot(path string, intent openIntent) (windows.Handle, error) {
-	name, err := windows.NewNTUnicodeString(windowsNativePath(path))
+	name, err := windows.NewNTUnicodeString(windowsVolumeRoot(path))
 	if err != nil {
 		return 0, fmt.Errorf("fileutil: encode root directory: %w", err)
 	}
@@ -316,6 +316,30 @@ func rejectWindowsPlainDirectory(handle windows.Handle) error {
 		return ErrDirectory
 	}
 	return nil
+}
+
+// Windows 10 can treat the drive alias itself as a reparse under OBJ_DONT_REPARSE.
+func windowsVolumeRoot(path string) string {
+	if len(path) == 3 && path[1:] == ":\\" {
+		drive, err := windows.UTF16PtrFromString(path[:2])
+		if err == nil {
+			var target [1024]uint16
+			if n, err := windows.QueryDosDevice(drive, &target[0], uint32(len(target))); err == nil {
+				if root := windowsLocalVolume(windows.UTF16ToString(target[:n])); root != "" {
+					return root
+				}
+			}
+		}
+	}
+	return windowsNativePath(path)
+}
+
+func windowsLocalVolume(target string) string {
+	number, ok := strings.CutPrefix(target, "\\Device\\HarddiskVolume")
+	if !ok || number == "" || strings.Trim(number, "0123456789") != "" {
+		return ""
+	}
+	return target + "\\"
 }
 
 func windowsNativePath(path string) string {

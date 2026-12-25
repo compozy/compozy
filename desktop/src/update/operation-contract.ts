@@ -22,7 +22,6 @@ const RUNTIME_OPERATION_PHASE_VALUES = [
   "rolled-back",
   "failed",
 ] as const;
-export type RuntimeOperationPhase = (typeof RUNTIME_OPERATION_PHASE_VALUES)[number];
 
 const UPDATE_TARGET_VALUES = ["runtime", "app"] as const;
 export type UpdateTarget = (typeof UPDATE_TARGET_VALUES)[number];
@@ -57,7 +56,8 @@ export interface RuntimeOperationState {
   readonly digest: string;
   readonly install_method: string;
   readonly backup_path?: string;
-  readonly phase: RuntimeOperationPhase;
+  /** A newer runtime can write a phase that this app does not know. It reads as in progress. */
+  readonly phase: string;
   readonly daemon_restarted: boolean;
 }
 
@@ -105,12 +105,15 @@ export function parseUpdateOperation(value: unknown): UpdateOperation {
   ) {
     throw new Error("The update operation is invalid.");
   }
-  if (value.runtime !== undefined) parseRuntimeOperation(value.runtime);
   if (value.app !== undefined) validateAppOperation(value.app);
+  if (value.runtime !== undefined) {
+    validateRuntimeOperation(value.runtime, value.app !== undefined);
+  }
   return value as unknown as UpdateOperation;
 }
 
-function parseRuntimeOperation(value: unknown): RuntimeOperationState {
+/** The app follows its own part, so a runtime phase that it does not know must not hide that part. */
+function validateRuntimeOperation(value: unknown, hasAppPart: boolean): void {
   if (!isRecord(value)) throw new Error("The runtime update operation is invalid.");
   for (const field of [
     "from_version",
@@ -126,13 +129,13 @@ function parseRuntimeOperation(value: unknown): RuntimeOperationState {
   }
   if (
     typeof value.phase !== "string" ||
-    !RUNTIME_PHASES.has(value.phase as RuntimeOperationPhase) ||
+    value.phase.trim() === "" ||
+    (!hasAppPart && !RUNTIME_PHASES.has(value.phase)) ||
     typeof value.daemon_restarted !== "boolean" ||
     (value.backup_path !== undefined && typeof value.backup_path !== "string")
   ) {
     throw new Error("The runtime update operation is invalid.");
   }
-  return value as unknown as RuntimeOperationState;
 }
 
 function validateAppOperation(value: unknown): void {

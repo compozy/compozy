@@ -95,7 +95,7 @@ describe("SessionProfileMoveDialog", () => {
       "Usage so far stays counted in default."
     );
     expect(screen.getByTestId("session-profile-move-worktree-note")).toHaveTextContent(
-      "the branch is checked out again for work"
+      "the branch is checked out again for work. Ignored files such as .env.local are copied too."
     );
     await user.click(screen.getByTestId("session-profile-move-submit"));
 
@@ -132,6 +132,33 @@ describe("SessionProfileMoveDialog", () => {
     );
     expect(screen.getByTestId("session-profile-move-submit")).toBeDisabled();
     expect(onBody).not.toHaveBeenCalled();
+  });
+
+  it("Should explain that labels stay with the source profile only when the root carries labels", () => {
+    handlers = [moveHandler(vi.fn())];
+    renderDialog(source);
+    expect(screen.queryByTestId("session-profile-move-labels-note")).toBeNull();
+  });
+
+  it("Should show the source profile labels note when the root carries labels", () => {
+    handlers = [moveHandler(vi.fn())];
+    renderDialog({
+      ...source,
+      session_labels: [
+        {
+          id: "sl-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: null,
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    expect(screen.getByTestId("session-profile-move-labels-note")).toHaveTextContent(
+      "Labels stay with default."
+    );
   });
 });
 

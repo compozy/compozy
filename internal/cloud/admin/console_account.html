@@ -1,63 +1,73 @@
 <!-- SPDX-License-Identifier: FSL-1.1-MIT -->
-{{ define "account" }}
+{{ define "account" }}{{ with .Account }}
 <div class="account-heading">
-  <p><strong>{{ .Profile.Email }}</strong> · {{ .Profile.Name }} · {{ .Profile.State }}</p>
+  <p><strong>{{ .Profile.Email }}</strong> · {{ .Profile.Name }} · {{ $.Value .Profile.State }}</p>
   <p><code>{{ .Profile.ID }}</code></p>
   <div class="actions">
     {{ if eq .Profile.State "active" }}<a href="/admin/confirm/suspend?account_id={{ .Profile.ID }}"
-      >Suspend</a
+      >{{ $.Locale.Text "native_admin_suspend" }}</a
     >{{ end }} {{ if eq .Profile.State "suspended" }}<a
       href="/admin/confirm/unsuspend?account_id={{ .Profile.ID }}"
-      >Unsuspend</a
+      >{{ $.Locale.Text "native_admin_unsuspend" }}</a
     >{{ end }} {{ if ne .Profile.State "deleting" }}
-    <a href="/admin/confirm/hosted-route-cap?account_id={{ .Profile.ID }}">Hosted-route cap</a>
-    <a href="/admin/confirm/complimentary-pro?account_id={{ .Profile.ID }}"
-      >Grant complimentary Pro</a
+    <a href="/admin/confirm/hosted-route-cap?account_id={{ .Profile.ID }}"
+      >{{ $.Locale.Text "native_admin_route_cap" }}</a
     >
-    <a href="/admin/confirm/start-deletion?account_id={{ .Profile.ID }}">Start deletion</a>
+    <a href="/admin/confirm/complimentary-pro?account_id={{ .Profile.ID }}"
+      >{{ $.Locale.Text "native_admin_grant_pro" }}</a
+    >
+    <a href="/admin/confirm/start-deletion?account_id={{ .Profile.ID }}"
+      >{{ $.Locale.Text "native_admin_delete" }}</a
+    >
     {{ end }}
     <form
       method="post"
       action="/admin/accounts/{{ .Profile.ID }}/export.json"
       data-download="compozy-account.json"
     >
-      <button type="submit">Export JSON</button>
+      <button type="submit">{{ $.Locale.Text "native_admin_export_json" }}</button>
       <p role="status"></p>
     </form>
   </div>
 </div>
 
 <section aria-labelledby="consent">
-  <h2 id="consent">Email consent</h2>
+  <h2 id="consent">{{ $.Locale.Text "native_admin_email_consent" }}</h2>
   <dl class="stats">
     <div>
-      <dt>Product news and offers</dt>
-      <dd>{{ if .Consent.OptIn }}Opted in{{ else }}Opted out{{ end }}</dd>
+      <dt>{{ $.Locale.Text "native_admin_news" }}</dt>
+      <dd>
+        {{ if .Consent.OptIn }}{{ $.Locale.Text "native_admin_opt_in" }}{{ else }}{{ $.Locale.Text
+        "native_admin_opt_out" }}{{ end }}
+      </dd>
     </div>
     <div>
-      <dt>Source</dt>
-      <dd>{{ if .Consent.Source }}{{ .Consent.Source }}{{ else }}—{{ end }}</dd>
+      <dt>{{ $.Locale.Text "native_admin_source" }}</dt>
+      <dd>{{ if .Consent.Source }}{{ $.Value .Consent.Source }}{{ else }}—{{ end }}</dd>
     </div>
     <div>
-      <dt>Last changed</dt>
-      <dd>{{ optionalTime .Consent.At }}</dd>
+      <dt>{{ $.Locale.Text "native_admin_last_changed" }}</dt>
+      <dd>{{ optionalTime $.Locale .Consent.At }}</dd>
     </div>
     <div>
-      <dt>Last synced with Resend</dt>
-      <dd>{{ optionalTime .Consent.SyncedAt }}{{ if .Consent.RetryAt }} · Sync pending{{ end }}</dd>
+      <dt>{{ $.Locale.Text "native_admin_resend_sync" }}</dt>
+      <dd>
+        {{ optionalTime $.Locale .Consent.SyncedAt }}{{ if .Consent.RetryAt }} {{ $.Locale.Text
+        "native_admin_sync_pending" }}{{ end }}
+      </dd>
     </div>
   </dl>
 </section>
 <section aria-labelledby="identities">
-  <h2 id="identities">Identities</h2>
+  <h2 id="identities">{{ $.Locale.Text "native_admin_identities" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">Provider</th>
-          <th scope="col">Email</th>
-          <th scope="col">Subject</th>
-          <th scope="col">Action</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_provider" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_email" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_subject" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_action" }}</th>
         </tr>
       </thead>
       <tbody>
@@ -67,15 +77,15 @@
           <td>{{ .Email }}</td>
           <td><code>{{ .Subject }}</code></td>
           <td>
-            {{ if ne $.Profile.State "deleting" }}<a
-              href="/admin/confirm/detach-identity?account_id={{ $.Profile.ID }}&amp;provider={{ .Provider }}&amp;target={{ .Subject }}"
-              >Detach identity</a
+            {{ if ne $.Account.Profile.State "deleting" }}<a
+              href="/admin/confirm/detach-identity?account_id={{ $.Account.Profile.ID }}&amp;provider={{ .Provider }}&amp;target={{ .Subject }}"
+              >{{ $.Locale.Text "native_admin_detach" }}</a
             >{{ end }}
           </td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="4">No identities.</td>
+          <td colspan="4">{{ $.Locale.Text "native_admin_no_identities" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -83,26 +93,26 @@
   </div>
 </section>
 <section aria-labelledby="installations">
-  <h2 id="installations">Installations</h2>
+  <h2 id="installations">{{ $.Locale.Text "native_admin_installations" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">ID</th>
-          <th scope="col">Source</th>
-          <th scope="col">Last seen</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_id" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_source" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_last_seen" }}</th>
         </tr>
       </thead>
       <tbody>
         {{ range .Installations }}
         <tr>
           <td><code>{{ .ID }}</code></td>
-          <td>{{ .Source }}</td>
-          <td>{{ optionalTime .LastSeen }}</td>
+          <td>{{ $.Value .Source }}</td>
+          <td>{{ optionalTime $.Locale .LastSeen }}</td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="3">No installations.</td>
+          <td colspan="3">{{ $.Locale.Text "native_admin_no_installations" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -110,17 +120,17 @@
   </div>
 </section>
 <section aria-labelledby="devices">
-  <h2 id="devices">Devices</h2>
+  <h2 id="devices">{{ $.Locale.Text "native_admin_devices" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">Name</th>
-          <th scope="col">ID</th>
-          <th scope="col">Kind</th>
-          <th scope="col">Last seen</th>
-          <th scope="col">State</th>
-          <th scope="col">Action</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_name" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_id" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_kind" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_last_seen" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_state" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_action" }}</th>
         </tr>
       </thead>
       <tbody>
@@ -128,21 +138,23 @@
         <tr>
           <td>{{ .Name }}</td>
           <td><code>{{ .ID }}</code></td>
-          <td>{{ .Kind }}</td>
-          <td>{{ optionalTime .LastSeen }}</td>
+          <td>{{ $.Value .Kind }}</td>
+          <td>{{ optionalTime $.Locale .LastSeen }}</td>
           <td>
-            {{ if .RevokedAt }}Revoked{{ else if .Admin }}Trusted for admin{{ else }}Active{{ end }}
+            {{ if .RevokedAt }}{{ $.Locale.Text "native_admin_revoked" }}{{ else if .Admin }}{{
+            $.Locale.Text "native_admin_trusted_admin" }}{{ else }}{{ $.Locale.Text
+            "native_admin_active" }}{{ end }}
           </td>
           <td>
-            {{ if and (not .RevokedAt) (ne $.Profile.State "deleting") }}<a
-              href="/admin/confirm/revoke-device?account_id={{ $.Profile.ID }}&amp;target={{ .ID }}"
-              >Revoke</a
+            {{ if and (not .RevokedAt) (ne $.Account.Profile.State "deleting") }}<a
+              href="/admin/confirm/revoke-device?account_id={{ $.Account.Profile.ID }}&amp;target={{ .ID }}"
+              >{{ $.Locale.Text "native_admin_revoke" }}</a
             >{{ end }}
           </td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="6">No devices.</td>
+          <td colspan="6">{{ $.Locale.Text "native_admin_no_devices" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -150,17 +162,17 @@
   </div>
 </section>
 <section aria-labelledby="sessions">
-  <h2 id="sessions">Device sessions</h2>
+  <h2 id="sessions">{{ $.Locale.Text "native_admin_sessions" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">Session</th>
-          <th scope="col">Device</th>
-          <th scope="col">Provider</th>
-          <th scope="col">Last used</th>
-          <th scope="col">State</th>
-          <th scope="col">Action</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_session" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_device" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_provider" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_last_used" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_state" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_action" }}</th>
         </tr>
       </thead>
       <tbody>
@@ -169,18 +181,21 @@
           <td><code>{{ .ID }}</code></td>
           <td><code>{{ .DeviceID }}</code></td>
           <td>{{ .Provider }}</td>
-          <td>{{ optionalTime .LastUsed }}</td>
-          <td>{{ if .RevokedAt }}Revoked{{ else }}Active{{ end }}</td>
+          <td>{{ optionalTime $.Locale .LastUsed }}</td>
           <td>
-            {{ if and (not .RevokedAt) (ne $.Profile.State "deleting") }}<a
-              href="/admin/confirm/revoke-session?account_id={{ $.Profile.ID }}&amp;target={{ .ID }}"
-              >Revoke</a
+            {{ if .RevokedAt }}{{ $.Locale.Text "native_admin_revoked" }}{{ else }}{{ $.Locale.Text
+            "native_admin_active" }}{{ end }}
+          </td>
+          <td>
+            {{ if and (not .RevokedAt) (ne $.Account.Profile.State "deleting") }}<a
+              href="/admin/confirm/revoke-session?account_id={{ $.Account.Profile.ID }}&amp;target={{ .ID }}"
+              >{{ $.Locale.Text "native_admin_revoke" }}</a
             >{{ end }}
           </td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="6">No device sessions.</td>
+          <td colspan="6">{{ $.Locale.Text "native_admin_no_sessions" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -188,17 +203,17 @@
   </div>
 </section>
 <section aria-labelledby="computers">
-  <h2 id="computers">Computers</h2>
+  <h2 id="computers">{{ $.Locale.Text "native_admin_computers" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">Computer</th>
-          <th scope="col">ID</th>
-          <th scope="col">Platform</th>
-          <th scope="col">Version</th>
-          <th scope="col">Last control link</th>
-          <th scope="col">Remote access</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_computer" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_id" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_platform" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_version" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_last_control" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_remote_access" }}</th>
         </tr>
       </thead>
       <tbody>
@@ -208,12 +223,16 @@
           <td><code>{{ .ID }}</code></td>
           <td>{{ .Platform }}</td>
           <td>{{ .Version }}</td>
-          <td>{{ optionalTime .LastControl }}</td>
-          <td>{{ if .UnlinkedAt }}Unlinked{{ else if .RemoteEnabled }}On{{ else }}Off{{ end }}</td>
+          <td>{{ optionalTime $.Locale .LastControl }}</td>
+          <td>
+            {{ if .UnlinkedAt }}{{ $.Locale.Text "native_admin_unlinked" }}{{ else if .RemoteEnabled
+            }}{{ $.Locale.Text "native_admin_on" }}{{ else }}{{ $.Locale.Text "native_admin_off"
+            }}{{ end }}
+          </td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="6">No computers.</td>
+          <td colspan="6">{{ $.Locale.Text "native_admin_no_computers" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -221,34 +240,34 @@
   </div>
 </section>
 <section aria-labelledby="tunnels">
-  <h2 id="tunnels">Tunnels</h2>
-  <p>Hosted-route cap <strong>{{ .Profile.CloudRoutesMax }}</strong></p>
+  <h2 id="tunnels">{{ $.Locale.Text "native_admin_tunnels" }}</h2>
+  <p>{{ $.Locale.Text "native_admin_route_cap" }} <strong>{{ $.HostedRoutes }}</strong></p>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">Hostname</th>
-          <th scope="col">State</th>
-          <th scope="col">Generation</th>
-          <th scope="col">Action</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_hostname" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_state" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_generation" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_action" }}</th>
         </tr>
       </thead>
       <tbody>
         {{ range .Tunnels }}
         <tr>
           <td><code>{{ .Hostname }}</code></td>
-          <td>{{ .State }}</td>
+          <td>{{ $.Value .State }}</td>
           <td>{{ .Generation }}</td>
           <td>
-            {{ if and (ne .State "deleted") (not .TakenDown) (ne $.Profile.State "deleting") }}<a
-              href="/admin/confirm/delete-tunnel?target={{ .Hostname }}"
-              >Delete tunnel</a
+            {{ if and (ne .State "deleted") (not .TakenDown) (ne $.Account.Profile.State "deleting")
+            }}<a href="/admin/confirm/delete-tunnel?target={{ .Hostname }}"
+              >{{ $.Locale.Text "native_admin_delete_tunnel" }}</a
             >{{ end }}
           </td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="4">No tunnels.</td>
+          <td colspan="4">{{ $.Locale.Text "native_admin_no_tunnels" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -256,35 +275,35 @@
   </div>
 </section>
 <section aria-labelledby="subscriptions">
-  <h2 id="subscriptions">Subscriptions</h2>
+  <h2 id="subscriptions">{{ $.Locale.Text "native_admin_subscriptions" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">Subscription</th>
-          <th scope="col">Source</th>
-          <th scope="col">State</th>
-          <th scope="col">Interval</th>
-          <th scope="col">Stripe customer</th>
-          <th scope="col">Ends</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_subscription" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_source" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_state" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_interval" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_stripe_customer" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_ends" }}</th>
         </tr>
       </thead>
       <tbody>
         {{ range .Subscriptions }}
         <tr>
           <td><code>{{ .ID }}</code></td>
-          <td>{{ .Source }}</td>
-          <td>{{ .Status }}</td>
-          <td>{{ .Interval }}</td>
+          <td>{{ $.Value .Source }}</td>
+          <td>{{ $.Value .Status }}</td>
+          <td>{{ $.Value .Interval }}</td>
           <td><code>{{ .Customer }}</code></td>
           <td>
-            {{ if .EndsAt }}{{ optionalTime .EndsAt }}{{ else }}{{ optionalTime .PeriodEnd }}{{ end
-            }}
+            {{ if .EndsAt }}{{ optionalTime $.Locale .EndsAt }}{{ else }}{{ optionalTime $.Locale
+            .PeriodEnd }}{{ end }}
           </td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="6">No subscriptions.</td>
+          <td colspan="6">{{ $.Locale.Text "native_admin_no_subscriptions" }}</td>
         </tr>
         {{ end }}
       </tbody>
@@ -292,15 +311,15 @@
   </div>
 </section>
 <section aria-labelledby="security-events">
-  <h2 id="security-events">Latest 50 security events</h2>
+  <h2 id="security-events">{{ $.Locale.Text "native_admin_events" }}</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
-          <th scope="col">ID</th>
-          <th scope="col">Event</th>
-          <th scope="col">Actor</th>
-          <th scope="col">Time</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_id" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_event" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_actor" }}</th>
+          <th scope="col">{{ $.Locale.Text "native_admin_time" }}</th>
         </tr>
       </thead>
       <tbody>
@@ -309,15 +328,15 @@
           <td><a href="/admin/events/{{ .ID }}">{{ .ID }}</a></td>
           <td><code>{{ .Type }}</code></td>
           <td>{{ .Actor }}</td>
-          <td>{{ timestamp .At }}</td>
+          <td>{{ timestamp $.Locale .At }}</td>
         </tr>
         {{ else }}
         <tr>
-          <td colspan="4">No security events.</td>
+          <td colspan="4">{{ $.Locale.Text "native_admin_no_events" }}</td>
         </tr>
         {{ end }}
       </tbody>
     </table>
   </div>
 </section>
-{{ end }}
+{{ end }}{{ end }}

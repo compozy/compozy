@@ -1,0 +1,122 @@
+---
+title: "Saída assistida"
+description: "Siga a sequência calculada pelo daemon para fazer commit e push, abrir um pull request e confirmar as evidências para a limpeza."
+---
+
+A saída assistida consulta o Git e a plataforma de hospedagem e retorna as ações seguras no momento. O daemon define a ordem, os rótulos, os motivos de bloqueio, o escopo do commit, o texto do pull request e as evidências para a limpeza.
+
+## Siga a sequência de ações
+
+### 1. Atualize o status local e o da plataforma Git
+
+```bash
+compozy worktree status feature-auth --workspace . --refresh --forge -o json
+```
+
+### 2. Consulte o plano
+
+```bash
+compozy worktree exit feature-auth --workspace . -o json
+```
+
+Para alterações locais com um remoto acessível, espere um resultado semelhante ao exemplo.
+
+```json
+{
+  "worktree_id": "wt_01...",
+  "primary": "commit",
+  "commit_scope": {
+    "changed_files": 4,
+    "insertions": 28,
+    "deletions": 6,
+    "untracked_files": ["internal/auth/token.go"]
+  },
+  "actions": [
+    { "action": "commit", "label": "Commit", "enabled": true },
+    { "action": "commit_push", "label": "Commit & push", "enabled": true },
+    {
+      "action": "open_pr",
+      "label": "Open PR",
+      "enabled": false,
+      "blocked_reason": "Push commits before opening pull requests."
+    }
+  ]
+}
+```
+
+Exiba `blocked_reason` exatamente como recebido. Branches atrasadas ou divergentes exigem pull, merge ou rebase sob controle do operador. O CompozyOS não faz essa correção.
+
+### 3. Execute uma das ações disponíveis
+
+```bash
+compozy worktree commit feature-auth --workspace . \
+  --message "feat: add session token refresh" --push -o json
+```
+
+Resultado esperado
+
+```json
+{ "op_id": "wtexit_01..." }
+```
+
+A operação continua se a conexão da solicitação cair. Acompanhe o fluxo da worktree para ver `worktree.exit_action_started`, os eventos de etapa, `worktree.exit_hook_output` sem dados sensíveis e exatamente um evento final de conclusão, falha ou cancelamento. Cancele apenas essa operação.
+
+```bash
+compozy worktree exit-cancel feature-auth --workspace . --op wtexit_01... -o json
+```
+
+O commit e o push executam os hooks Git do seu repositório. `worktree.exit_hook_output` mostra o que os hooks imprimem nas duas etapas. Cada comando Git tem 15 minutos para terminar. Depois desse limite, a operação falha e a mensagem informa que o Git não terminou. Deixe os hooks mais rápidos ou execute o comando em um terminal. Quando você cancela ou o limite acaba, o CompozyOS primeiro pede que o Git pare. Assim, o Git remove os próprios arquivos de lock e o próximo comando no repositório funciona.
+
+O push publica a branch com o próprio nome dela, mesmo que uma worktree antiga ainda tenha a branch base como upstream.
+
+### 4. Abra ou consulte o pull request
+
+Consulte o plano novamente após o push. Se `open_pr` estiver ativo, use o valor de `base`, a terminologia da plataforma, o suporte a rascunhos e `pr_prefill`.
+
+```bash
+compozy worktree pr feature-auth --workspace . \
+  --title "Add session token refresh" --body "Refresh expired sessions." \
+  --base main --draft -o json
+```
+
+`base` é sempre o nome de uma branch do remoto. Uma worktree pode começar em `origin/main`, em uma tag ou em um commit. O plano usa então a branch correspondente, ou a branch padrão do repositório quando o ponto de partida não é uma branch. Se o GitHub recusar o pull request, o erro inclui o motivo informado pelo GitHub.
+
+Tentar criar novamente um pull request que já está aberto retorna o existente. Se o plano oferecer `view_pr`, use a URL indicada para acessar o pull request.
+
+### 5. Consulte as evidências para a limpeza
+
+O plano também informa em `cleanup` se é seguro remover a worktree. Commits que não estão em nenhuma branch remota nem em outra branch local bloqueiam a limpeza, por exemplo com `2 commits are not pushed yet.` Uma branch remota com o mesmo nome não serve de prova, pois ela pode ser mais antiga que o seu último commit. Consulte [Remoção e recuperação](/docs/worktrees/removal-and-recovery).
+
+## Configuração do provider do GitHub
+
+O daemon registra e ativa a extensão integrada `forge-github` na inicialização. Ela atende a remotos de `github.com` e procura credenciais nesta ordem.
+
+1. `GITHUB_TOKEN` vinculado à instância.
+2. `gh auth token` no ambiente do operador que executa o daemon, com prazo de cinco segundos para consulta.
+3. Sem credencial.
+
+O remoto pode usar um alias de host SSH de `github.com`, por exemplo `git@github.com-work:org/repo.git`, ou o host `ssh.github.com`, que atende na porta 443. O daemon lê sua configuração de SSH para identificar a plataforma, e o Git continua a fazer push com o alias e a chave dele. No link do navegador, os aliases de `gitlab.com` e `bitbucket.org` funcionam do mesmo modo. Um alias de qualquer outro host mantém o próprio nome. Uma mudança na configuração de SSH passa a valer depois de cerca de dez minutos ou quando o daemon reinicia.
+
+Vincule o token pela entrada oculta. Mantenha o valor fora de argv.
+
+```bash
+compozy extension secrets set forge-github --env GITHUB_TOKEN
+compozy extension status forge-github -o json
+```
+
+O status esperado mostra apenas a presença do segredo e a saúde do provider. As capacidades da plataforma informam `credential_source: "binding"`. A saída nunca revela o valor do segredo. Consulte [Vínculos de segredos de extensões](/docs/extensions/secrets).
+
+Para usar a CLI nativa do GitHub como alternativa, autentique o mesmo ambiente do operador que inicia o daemon.
+
+```bash
+gh auth login
+gh auth status
+```
+
+O provider lê `gh auth token` para verificar as capacidades e mantém intacto o estado da CLI do GitHub.
+
+## Operação sem credenciais
+
+Sem vínculo ou login válido do `gh`, o status do Git e as ações locais de saída continuam disponíveis. O plano informa a causa `credential_absent`, omite a criação do pull request e pode apresentar `browser_url` a partir da URL de comparação do remoto. Abra essa URL manualmente. Nesse modo, o CompozyOS não afirma ter criado ou consultado um pull request.
+
+Outras causas seguras são `credential_expired`, `rate_limited` e `unsupported_remote`. Erros do provider nunca incluem valores de credenciais.

@@ -18,31 +18,43 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 	workspaceID windowmanager.WorkspaceID,
 	snapshot windowmanager.Snapshot,
 	entry clientstate.Entry,
-) (windowmanager.Snapshot, error) {
+	lookup windowmanager.BrowserHomeLookup,
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
 	// Decoding already applied any snapshot-version migration, so reconciliation
 	// sees retired app ids only after they were rewritten to their replacements.
 	reconciled, changed := windowmanager.ReconcileRegisteredApps(snapshot, corecmds.RegisteredApp)
+	reconciled, repaired, err := r.reconcileBrowserWindows(ctx, workspaceID, reconciled, lookup)
+	if err != nil {
+		return windowmanager.Snapshot{}, nil, err
+	}
 	pending, err := r.emptyDesktopsPending(ctx, workspaceID)
 	if err != nil {
-		return windowmanager.Snapshot{}, err
+		return windowmanager.Snapshot{}, nil, err
 	}
 	retired := false
 	if pending {
 		reconciled, retired = windowmanager.RetireEmptyDesktopPlaceholders(reconciled)
 	}
+	// Only boot and the one-time retirement must save hidden changes before the next commit.
+	var visible []windowmanager.WindowID
+	changed = changed || repaired || retired
+	if changed {
+		visible = windowmanager.RepairedWindowIDs(snapshot, reconciled)
+	}
+	persist := retired || len(visible) > 0 || (lookup != nil && changed)
 	var ops []clientstate.Op
-	if changed || retired {
+	if persist {
 		revision, err := windowmanager.NextTopologyRevision(snapshot.Revision)
 		if err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("reconciled snapshot revision: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("reconciled snapshot revision: %w", err)
 		}
 		reconciled.Revision = revision
 		if err := windowmanager.ValidateSnapshot(reconciled); err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("daemon: validate reconciled snapshot: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("daemon: validate reconciled snapshot: %w", err)
 		}
 		encoded, err := json.Marshal(reconciled)
 		if err != nil {
-			return windowmanager.Snapshot{}, fmt.Errorf("daemon: encode reconciled snapshot: %w", err)
+			return windowmanager.Snapshot{}, nil, fmt.Errorf("daemon: encode reconciled snapshot: %w", err)
 		}
 		ops = append(ops, clientstate.Op{Kind: clientstate.OpPut, Key: windowManagerSnapshotKey(r.profileID),
 			Value: encoded, IfRev: entry.Rev})
@@ -51,21 +63,21 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 		ops = append(ops, r.emptyDesktopsMarker())
 	}
 	if len(ops) == 0 {
-		return snapshot, nil
+		return reconciled, nil, nil
 	}
 	if _, err := r.service.Apply(ctx, clientstate.WorkspaceID(workspaceID), windowManagerStateDomain, ops,
 		clientstate.ApplyOptions{Origin: "window-manager.snapshot.reconcile"}); err != nil {
-		return windowmanager.Snapshot{}, mapWindowManagerStoreError("persist reconciled snapshot", err)
+		return windowmanager.Snapshot{}, nil, mapWindowManagerStoreError("persist reconciled snapshot", err)
 	}
 	r.emptyDesktopsSettled.Store(workspaceID, struct{}{})
-	if !changed && !retired {
-		return snapshot, nil
+	if !persist {
+		return reconciled, nil, nil
 	}
 	droppedApps, rewrittenRoutes := windowManagerReconciliationAudit(snapshot)
 	r.logger.Info("windowmanager.snapshot_reconciled", "workspace_id", workspaceID,
 		"profile_id", r.profileID, "dropped_apps", droppedApps, "rewritten_routes", rewrittenRoutes,
 		"retired_placeholders", retired, "revision", reconciled.Revision)
-	return reconciled, nil
+	return reconciled, visible, nil
 }
 
 // emptyDesktopsPending reports whether this profile's aggregate in the workspace may still hold the
@@ -140,4 +152,93 @@ func windowManagerReconciliationAudit(snapshot windowmanager.Snapshot) ([]string
 	}
 	slices.Sort(apps)
 	return apps, rewritten
+}
+
+func (r *windowManagerRepository) browserLinks(ws windowmanager.WorkspaceID) windowmanager.BrowserLinks {
+	value, _ := r.liveBrowserLayouts.Load(ws)
+	links, ok := value.(windowmanager.BrowserLinks)
+	if !ok {
+		return nil
+	}
+	return links
+}
+
+func (r *windowManagerRepository) trackBrowserLinks(
+	ctx context.Context, before, after *windowmanager.Snapshot, command windowmanager.CommandID,
+) {
+	if r.browserHomes == nil {
+		return
+	}
+	ws := after.WorkspaceID
+	links := r.browserLinks(ws).AfterCommit(before, after, command, r.BrowserLinkLookup(ctx))
+	if len(links) == 0 {
+		r.liveBrowserLayouts.Delete(ws)
+		return
+	}
+	r.liveBrowserLayouts.Store(ws, links)
+}
+
+// BrowserLinkLookup reads the current profile without consuming pending links.
+func (r *windowManagerRepository) BrowserLinkLookup(ctx context.Context) windowmanager.BrowserHomeLookup {
+	return &browserLayoutLookup{
+		ctx: ctx, profile: r.profileID, read: r.browserHomes, indexes: make(map[string]*browserLayoutIndex),
+	}
+}
+
+func (r *windowManagerRepository) reconcileBrowserWindows(
+	ctx context.Context,
+	workspaceID windowmanager.WorkspaceID,
+	snapshot windowmanager.Snapshot,
+	lookup windowmanager.BrowserHomeLookup,
+) (windowmanager.Snapshot, bool, error) {
+	if _, deferred := r.deferredBrowserLayouts.Load(workspaceID); deferred {
+		return snapshot, false, nil
+	}
+	var links windowmanager.BrowserLinks
+	if lookup == nil {
+		if r.browserHomes == nil {
+			return snapshot, false, nil
+		}
+		lookup = r.BrowserLinkLookup(ctx)
+		links = r.browserLinks(workspaceID)
+	}
+	out, changed := windowmanager.ReconcileBrowserLayout(snapshot, lookup, links)
+	return out, changed, ctx.Err()
+}
+
+func (r *windowManagerRepository) migrateBrowserLayout(
+	ctx context.Context,
+	ws windowmanager.WorkspaceID,
+	lookup windowmanager.BrowserHomeLookup,
+) error {
+	unlock, err := r.lockWorkspace(ctx, ws)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	r.writeMu.RLock()
+	defer r.writeMu.RUnlock()
+	if r.sealed {
+		return errWindowManagerProfileDeleted
+	}
+	removed, err := windowmanager.MigrateBrowserLayout(ctx, r.service, r.profileID, ws, lookup)
+	if err != nil {
+		r.deferredBrowserLayouts.Store(ws, struct{}{})
+		return err
+	}
+	r.deferredBrowserLayouts.Delete(ws)
+	if removed > 0 {
+		r.logger.InfoContext(
+			ctx,
+			"browser.layout.collapsed",
+			"profile_id",
+			r.profileID,
+			"workspace_id",
+			ws,
+			"windows_removed",
+			removed,
+		)
+	}
+	_, _, err = r.loadBrowserLayout(ctx, ws, lookup)
+	return err
 }

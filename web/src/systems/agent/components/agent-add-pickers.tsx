@@ -1,4 +1,8 @@
-import { Clock3, Globe, Plus, TriangleAlert } from "@compozy/ui/icons";
+import { agentAvatarAppearance } from "@compozy/client-core/identity";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
+import { Clock3, Plus, TriangleAlert, UserRound } from "@compozy/ui/icons";
 import type { ReactElement, ReactNode } from "react";
 
 import {
@@ -15,12 +19,7 @@ import {
   PopoverTrigger,
 } from "@compozy/ui";
 
-import {
-  agentAvatarAppearance,
-  agentLimitLine,
-  GLOBAL_SCOPE,
-  type AgentInstanceCapacity,
-} from "../lib/agent-instance";
+import { agentLimitLine, GLOBAL_SCOPE, type AgentInstanceCapacity } from "../lib/agent-instance";
 import type { AgentAppearancePayload, AgentGroupedCatalogItem } from "../types";
 import { AgentMark } from "./agent-mark";
 
@@ -40,7 +39,7 @@ const ICON_WELL = "grid size-button-icon-xs shrink-0 place-items-center rounded-
 export function AgentGlobalMark() {
   return (
     <span aria-hidden="true" className={ICON_WELL}>
-      <Globe className="size-3.5 text-muted-foreground" />
+      <UserRound className="size-3.5 text-muted-foreground" />
     </span>
   );
 }
@@ -87,9 +86,9 @@ function PlaceRow({
   );
 }
 
-/** The list row value of a place; Global's row reads "global" so search matches the word. */
-function placeRowValue(place: string) {
-  return place === GLOBAL_SCOPE ? "global" : place;
+/** The list row value of a place; User's row matches "user" and "personal" in search. */
+function placeRowValue(place: string, locale: Locale = getLocale()) {
+  return place === GLOBAL_SCOPE ? m.agent_user_personal({}, { locale }) : place;
 }
 
 export interface AgentPlaceOption {
@@ -98,7 +97,7 @@ export interface AgentPlaceOption {
 }
 
 export interface AgentPlaceListProps {
-  /** `@user` is Global. */
+  /** `@user` is User. */
   places: readonly AgentPlaceOption[];
   value?: string | null;
   onChange?: (place: string) => void;
@@ -108,7 +107,7 @@ export interface AgentPlaceListProps {
   heading?: string;
 }
 
-/** Global first, then every project, then the way out. The search box does the rest. */
+/** User first, then every project, then the way out. The search box does the rest. */
 export function AgentPlaceList({
   places,
   value,
@@ -117,26 +116,28 @@ export function AgentPlaceList({
   laterValue,
   heading,
 }: AgentPlaceListProps) {
-  const global = places.find(place => place.id === GLOBAL_SCOPE);
+  const locale = useLocale();
+
+  const userPlace = places.find(place => place.id === GLOBAL_SCOPE);
   const projects = places.filter(place => place.id !== GLOBAL_SCOPE);
   return (
     <CommandList className="max-h-72">
-      <CommandEmpty>No projects match your search.</CommandEmpty>
-      {global ? (
-        <CommandSelectGroup heading={heading}>
+      <CommandEmpty>{m.agent_no_projects_match_your_search({}, { locale })}</CommandEmpty>
+      {userPlace ? (
+        <CommandSelectGroup heading={heading ?? m.agent_personal({}, { locale })}>
           <PlaceRow
-            detail="Not tied to one project"
+            detail={m.agent_personal_not_tied_to_a_project_folder({}, { locale })}
             disabled={disabled}
             leading={<AgentGlobalMark />}
             onSelect={() => onChange?.(GLOBAL_SCOPE)}
             selected={value === GLOBAL_SCOPE}
-            title="Global"
-            value={placeRowValue(GLOBAL_SCOPE)}
+            title={m.agent_user({}, { locale })}
+            value={placeRowValue(GLOBAL_SCOPE, locale)}
           />
         </CommandSelectGroup>
       ) : null}
       {projects.length > 0 ? (
-        <CommandSelectGroup heading="Projects">
+        <CommandSelectGroup heading={m.agent_projects({}, { locale })}>
           {projects.map(project => (
             <PlaceRow
               disabled={disabled}
@@ -155,11 +156,11 @@ export function AgentPlaceList({
           <CommandSeparator />
           <CommandSelectGroup>
             <PlaceRow
-              detail="Create it now, start it later"
+              detail={m.agent_create_it_now_start_it_later({}, { locale })}
               leading={<AgentLaterMark />}
               onSelect={() => onChange?.(laterValue)}
               selected={value === laterValue}
-              title="Decide later"
+              title={m.agent_decide_later({}, { locale })}
               value="decide later"
             />
           </CommandSelectGroup>
@@ -218,8 +219,14 @@ function PickerFrame({
 
 /** One cell per always-on agent that is active: the limit is a full bar, not a sentence. */
 export function AgentLimitMeter({ capacity }: { capacity: AgentInstanceCapacity }) {
+  const locale = useLocale();
+
   return (
-    <span aria-label={agentLimitLine(capacity)} className="flex items-center gap-1" role="img">
+    <span
+      aria-label={agentLimitLine(capacity, locale)}
+      className="flex items-center gap-1"
+      role="img"
+    >
       {Array.from({ length: capacity.limit }, (_, index) => (
         <span className="h-2 flex-1 rounded-xxs bg-warning" key={index} />
       ))}
@@ -229,11 +236,14 @@ export function AgentLimitMeter({ capacity }: { capacity: AgentInstanceCapacity 
 
 /** The limit, shown as the full meter it is, with the way forward. */
 function LimitNotice({ capacity }: { capacity: AgentInstanceCapacity }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-2 px-2.5 py-2" data-testid="agent-add-limit">
       <AgentLimitMeter capacity={capacity} />
       <p className="text-small-body text-muted-foreground">
-        <span className="text-fg">{agentLimitLine(capacity)}.</span> Pause one to make room.
+        <span className="text-fg">{agentLimitLine(capacity, locale)}.</span>
+        {m.agent_pause_one_to_make_room({}, { locale })}
       </p>
     </div>
   );
@@ -280,13 +290,15 @@ function NothingLeft({
 }
 
 function CreateNewRow({ disabled, onCreateNew }: { disabled: boolean; onCreateNew: () => void }) {
+  const locale = useLocale();
+
   return (
     <>
       <CommandSeparator />
       <CommandSelectGroup>
         <CommandItem disabled={disabled} onSelect={onCreateNew} value="create new agent">
           <Plus aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-          <span className="text-small-body text-fg">Create new</span>
+          <span className="text-small-body text-fg">{m.agent_create_new({}, { locale })}</span>
         </CommandItem>
       </CommandSelectGroup>
     </>
@@ -318,13 +330,15 @@ export function AgentPicker({
   open,
   onOpenChange,
 }: AgentPickerProps) {
+  const locale = useLocale();
+
   const capped = capacity?.reached === true;
   const none = agents.length === 0;
   return (
     <PickerFrame
       onOpenChange={onOpenChange}
       open={open}
-      search={none ? undefined : "Search agents…"}
+      search={none ? undefined : m.agent_search_agents({}, { locale })}
       trigger={trigger}
     >
       {capacity?.reached ? <LimitNotice capacity={capacity} /> : null}
@@ -339,23 +353,27 @@ export function AgentPicker({
               variant="secondary"
             >
               <Plus aria-hidden="true" />
-              Create new
+              {m.agent_create_new({}, { locale })}
             </Button>
           }
-          title={`Add to ${name}`}
+          title={m.agent_add_to_name({ name }, { locale })}
         >
-          All your always-on agents already work here.
+          {m.agent_all_your_always_on_agents_already_work_here({}, { locale })}
         </NothingLeft>
       ) : (
         <CommandList className="max-h-72">
-          <CommandEmpty>No agents match your search.</CommandEmpty>
-          <CommandSelectGroup heading={`Add to ${name}`}>
+          <CommandEmpty>{m.agent_no_agents_match_your_search({}, { locale })}</CommandEmpty>
+          <CommandSelectGroup heading={m.agent_add_to_name({ name }, { locale })}>
             {agents.map(item => {
               const provider = item.agent.provider ?? "";
               const out = signedOut?.get(provider);
               return (
                 <PlaceRow
-                  detail={out ? `${out} isn't signed in` : (item.agent.description ?? undefined)}
+                  detail={
+                    out
+                      ? m.agent_out_isnt_signed_in({ out }, { locale })
+                      : (item.agent.description ?? undefined)
+                  }
                   disabled={capped || out !== undefined}
                   key={item.name}
                   leading={
@@ -413,37 +431,42 @@ export function AgentScopePicker({
   open,
   onOpenChange,
 }: AgentScopePickerProps) {
+  const locale = useLocale();
+
   const capped = capacity?.reached === true;
   const none = scopes.length === 0;
   return (
     <PickerFrame
       align="end"
-      highlighted={value ? placeRowValue(value) : undefined}
+      highlighted={value ? placeRowValue(value, locale) : undefined}
       onOpenChange={onOpenChange}
       open={open}
-      search={none ? undefined : "Search projects…"}
+      search={none ? undefined : m.agent_search_projects({}, { locale })}
       trigger={trigger}
     >
       {capacity?.reached ? <LimitNotice capacity={capacity} /> : null}
       {signedOut ? (
-        <PickerNotice action="Sign in" onAction={onSignIn}>
-          <span className="text-fg">{signedOut} isn't signed in,</span> so this agent can't start
-          yet.
+        <PickerNotice action={m.agent_sign_in({}, { locale })} onAction={onSignIn}>
+          <span className="text-fg">
+            {signedOut}
+            {m.agent_isnt_signed_in({}, { locale })}
+          </span>
+          {m.agent_so_this_agent_cant_start_yet({}, { locale })}
         </PickerNotice>
       ) : null}
       {onRetryScopes ? (
-        <PickerNotice action="Try again" onAction={onRetryScopes}>
-          <span className="text-fg">Couldn't load projects.</span>
+        <PickerNotice action={m.agent_try_again({}, { locale })} onAction={onRetryScopes}>
+          <span className="text-fg">{m.agent_couldnt_load_projects({}, { locale })}</span>
         </PickerNotice>
       ) : null}
       {none ? (
-        <NothingLeft title="Nowhere left to add it">
-          This agent already works in all your projects.
+        <NothingLeft title={m.agent_nowhere_left_to_add_it({}, { locale })}>
+          {m.agent_this_agent_already_works_in_all_your_projects({}, { locale })}
         </NothingLeft>
       ) : (
         <AgentPlaceList
           disabled={capped || signedOut !== null}
-          heading="Add to"
+          heading={m.agent_add_to({}, { locale })}
           onChange={onPick}
           places={scopes}
           value={value}

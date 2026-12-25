@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/dirpublish"
-
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
@@ -26,6 +25,49 @@ func preserveGeminiUserRestrictions(
 	if err != nil {
 		return err
 	}
+	if err := importGeminiPolicyPaths(source, settings, sourceHome, cwd, lookup); err != nil {
+		return err
+	}
+	policyPath := filepath.Join(sourceDir, "policies")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	policyDir, err := fileutil.OpenDirectory(policyPath)
+	if err == nil {
+		if err := policyDir.Close(); err != nil {
+			return fmt.Errorf("acp: cannot close personal Gemini policy directory: %w", err)
+		}
+		paths, ok := settings["policyPaths"].([]string)
+		if !ok && settings["policyPaths"] != nil {
+			return errors.New("acp: invalid personal Gemini policy paths")
+		}
+		settings["policyPaths"] = append(paths, policyPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("acp: cannot safely inspect personal Gemini policies: %w", err)
+	}
+	if err := copyGeminiRestrictions(source, settings); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	trust, _, err := fileutil.ReadRegularFile(filepath.Join(sourceDir, "trustedFolders.json"), limit)
+	if errors.Is(err, os.ErrNotExist) {
+		trust = []byte(`{}`)
+		err = nil
+	}
+	if err != nil {
+		return fmt.Errorf("acp: cannot safely read Gemini folder trust: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fileutil.AtomicWriteFile(filepath.Join(home, ".gemini", "trustedFolders.json"), trust, 0o600)
+}
+
+func importGeminiPolicyPaths(
+	source, settings map[string]any, sourceHome, cwd string, lookup func(string) (string, bool),
+) error {
 	for _, key := range []string{"policyPaths", "adminPolicyPaths"} {
 		values, exists := source[key]
 		if !exists || values == nil {
@@ -35,7 +77,7 @@ func preserveGeminiUserRestrictions(
 		if !ok {
 			return errors.New("acp: invalid personal Gemini policy paths")
 		}
-		normalized := make([]any, 0, len(paths))
+		normalized := make([]string, 0, len(paths))
 		for _, raw := range paths {
 			path, ok := raw.(string)
 			if !ok {
@@ -64,20 +106,10 @@ func preserveGeminiUserRestrictions(
 		}
 		settings[key] = normalized
 	}
-	policyPath := filepath.Join(sourceDir, "policies")
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	policyDir, err := fileutil.OpenDirectory(policyPath)
-	if err == nil {
-		if err := policyDir.Close(); err != nil {
-			return fmt.Errorf("acp: cannot close personal Gemini policy directory: %w", err)
-		}
-		paths, _ := settings["policyPaths"].([]any)
-		settings["policyPaths"] = append(paths, policyPath)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("acp: cannot safely inspect personal Gemini policies: %w", err)
-	}
+	return nil
+}
+
+func copyGeminiRestrictions(source, settings map[string]any) error {
 	userSecurity, err := geminiSettingsObject(source, "security")
 	if err != nil {
 		return err
@@ -87,14 +119,18 @@ func preserveGeminiUserRestrictions(
 		return err
 	}
 	if enforced, exists := auth["enforcedType"]; exists && enforced != nil && enforced != "" &&
-		enforced != "vertex-ai" {
+		enforced != geminiVertexAuth {
 		return errors.New("acp: personal Gemini enforced authentication conflicts with Vertex")
 	}
 	for _, section := range []struct {
 		name string
 		keys []string
 	}{
-		{"security", []string{"folderTrust", "environmentVariableRedaction", "enablePermanentToolApproval", "blockGitExtensions", "allowedExtensions", "toolSandboxing", "disableYoloMode", "disableAlwaysAllow", "enableConseca"}},
+		{"security", []string{
+			"folderTrust", "environmentVariableRedaction", "enablePermanentToolApproval",
+			"blockGitExtensions", "allowedExtensions", "toolSandboxing",
+			"disableYoloMode", "disableAlwaysAllow", "enableConseca",
+		}},
 		{"tools", []string{"core", "exclude", "confirmationRequired", "sandbox"}},
 		{"mcp", []string{"excluded", "allowed"}},
 		{"advanced", []string{"ignoreLocalEnv", "excludedEnvVars"}},
@@ -118,23 +154,9 @@ func preserveGeminiUserRestrictions(
 		return err
 	}
 	if mode, ok := general["defaultApprovalMode"].(string); ok && mode == "plan" {
-		settings["general"] = map[string]any{"defaultApprovalMode": "plan"}
+		settings["general"] = map[string]any{"defaultApprovalMode": mode}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	trust, _, err := fileutil.ReadRegularFile(filepath.Join(sourceDir, "trustedFolders.json"), limit)
-	if errors.Is(err, os.ErrNotExist) {
-		trust = []byte(`{}`)
-		err = nil
-	}
-	if err != nil {
-		return fmt.Errorf("acp: cannot safely read Gemini folder trust: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return fileutil.AtomicWriteFile(filepath.Join(home, ".gemini", "trustedFolders.json"), trust, 0o600)
+	return nil
 }
 
 // Hold the same route's publication lock from the first policy read through both atomic writes.
@@ -147,17 +169,17 @@ func withGeminiSettingsLock(ctx context.Context, home string, retry time.Duratio
 		return fmt.Errorf("acp: open private Gemini home: %w", err)
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
+	var lock *dirpublish.Lock
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		lock, lockErr := dirpublish.AcquireLock(dir, ".gemini")
-		if lockErr == nil {
-			defer func() { err = errors.Join(err, lock.Close()) }()
-			return write()
+		lock, err = dirpublish.AcquireLock(dir, ".gemini")
+		if err == nil {
+			break
 		}
-		if !errors.Is(lockErr, dirpublish.ErrBusy) {
-			return fmt.Errorf("acp: lock Gemini settings: %w", lockErr)
+		if !errors.Is(err, dirpublish.ErrBusy) {
+			return fmt.Errorf("acp: lock Gemini settings: %w", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -165,4 +187,6 @@ func withGeminiSettingsLock(ctx context.Context, home string, retry time.Duratio
 		case <-time.After(retry):
 		}
 	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	return write()
 }

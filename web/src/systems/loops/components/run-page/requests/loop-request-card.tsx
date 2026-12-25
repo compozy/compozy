@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Info } from "@compozy/ui/icons";
 
@@ -71,6 +73,8 @@ export function LoopRequestCard({
   onRequestFullContext,
   onSubmit,
 }: LoopRequestCardProps) {
+  const locale = useLocale();
+
   const idPrefix = useId();
   const promptId = `${idPrefix}-prompt`;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -132,8 +136,8 @@ export function LoopRequestCard({
       return;
     }
     const check = isRaw
-      ? checkLoopRequestJson(draft.raw, schema)
-      : checkLoopRequestFields(fields, draft.values);
+      ? checkLoopRequestJson(draft.raw, schema, locale)
+      : checkLoopRequestFields(fields, draft.values, locale);
     if (!check.ok) {
       setDraft(previous => ({ ...previous, errors: check.errors }));
       return;
@@ -213,7 +217,9 @@ export function LoopRequestCard({
               type="submit"
               variant={decision === "reject" ? "destructive-solid" : "primary"}
             >
-              {isReview ? LOOP_REQUEST_DECISION_LABEL[decision] : "Submit answer"}
+              {isReview
+                ? LOOP_REQUEST_DECISION_LABEL(locale)[decision]
+                : m.loops_submit_answer({}, { locale })}
             </Button>
             <span
               aria-live="polite"
@@ -222,7 +228,7 @@ export function LoopRequestCard({
               {isPending ? (
                 <>
                   <Spinner />
-                  Waiting for CompozyOS to record it.
+                  {m.loops_waiting_for_compozyos_to_record_it({}, { locale })}
                 </>
               ) : null}
             </span>

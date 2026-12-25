@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/spf13/cobra"
 )
@@ -22,6 +23,20 @@ type completionStubClient struct {
 	workspaceLayoutFn         func(context.Context) (contract.WorkspaceLayoutResponse, error)
 	listComputersFn           func(context.Context) (contract.ComputerListResponse, error)
 	listExtensionComponentsFn func(context.Context, string, string) (contract.ExtensionComponentsResponse, error)
+}
+
+func (c *completionStubClient) labelCatalog(
+	_ context.Context, archived bool, _ int, _ string,
+) (store.SessionLabelCatalog, error) {
+	if archived {
+		return store.SessionLabelCatalog{
+			Labels: []store.SessionLabel{{ID: "old", Name: "Retired", Archived: true}},
+		}, nil
+	}
+	return store.SessionLabelCatalog{
+		Groups: []store.SessionLabelGroup{{ID: "lg1", Name: "Priority"}},
+		Labels: []store.SessionLabel{{ID: "l1", Name: "Urgent"}},
+	}, nil
 }
 
 func (c *completionStubClient) ListSessionFolders(
@@ -298,6 +313,9 @@ func TestCompletionSourceMappings(t *testing.T) {
 			{kind: kindLoop, want: []string{"spec-loop\tRun specs"}},
 			{kind: kindAutomation, want: []string{"job-1\tNightly"}},
 			{kind: kindWorktree, want: []string{"wt-1\tfeat (feat/comp)"}},
+			{kind: kindSessionLabel, want: []string{"l1\tUrgent"}},
+			{kind: kindArchivedSessionLabel, want: []string{"old\tRetired"}},
+			{kind: kindSessionLabelGroup, want: []string{"lg1\tPriority"}},
 			{kind: kindSessionFolder, want: []string{"sfold-1\tSprint"}},
 			{kind: kindWorkspaceFolder, want: []string{"wfold-1\tClients"}},
 			{kind: kindExtension, want: []string{"ext-alpha\tAlpha ext"}},

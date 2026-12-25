@@ -176,6 +176,7 @@ func bashMarkerScript(nonce string) string {
 __compozy_active=0
 __compozy_ready=0
 __compozy_pct() {
+  local LC_ALL=C
   local value="$1" out="" char hex i
   for ((i=0; i<${#value}; i++)); do
     char="${value:i:1}"
@@ -184,23 +185,47 @@ __compozy_pct() {
   printf '%s' "$out"
 }
 __compozy_preexec() {
-  [[ "$__compozy_guard" == 1 || "$__compozy_ready" != 1 ]] && return
-  __compozy_guard=1
+  local __compozy_previous=$?
+  if [[ $__compozy_ready != 1 || $BASH_COMMAND == __compozy_precmd ||
+        ${FUNCNAME[1]-} == __compozy_* || $BASH_SUBSHELL != 0 ]]; then
+    return "$__compozy_previous"
+  fi
   __compozy_ready=0
   local command="$BASH_COMMAND"
   printf '\033]7113;v1;%s;S;cmd=%s;cwd=%s\033\\' "$__compozy_nonce" \
     "$(__compozy_pct "$command")" "$(__compozy_pct "$PWD")"
   __compozy_active=1
-  __compozy_guard=0
+  return "$__compozy_previous"
 }
 __compozy_precmd() {
   local status=$?
+  __compozy_ready=0
   if [[ "$__compozy_active" == 1 ]]; then printf '\033]7113;v1;%s;F;exit=%d\033\\' "$__compozy_nonce" "$status"; fi
   __compozy_active=0
-  __compozy_ready=1
+  return "$status"
 }
-trap '__compozy_preexec' DEBUG
-PROMPT_COMMAND="__compozy_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+__compozy_prompt() {
+  local __compozy_previous=$?
+  printf '\033]7113;v1;%s;P;cwd=%s\033\\' "$__compozy_nonce" "$(__compozy_pct "$PWD")"
+  __compozy_ready=1
+  return "$__compozy_previous"
+}
+# Decode only the shell's own quoted trap declaration. Keep the user's handler last.
+__compozy_debug=$(trap -p DEBUG)
+if [[ -n $__compozy_debug ]]; then
+  eval "__compozy_trap=( $__compozy_debug )"
+  trap "__compozy_preexec"$'\n'"${__compozy_trap[2]}" DEBUG
+  unset __compozy_trap
+else
+  trap '__compozy_preexec || :' DEBUG
+fi
+unset __compozy_debug
+if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a "* ]] &&
+   (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+  PROMPT_COMMAND=(__compozy_precmd "${PROMPT_COMMAND[@]}" __compozy_prompt)
+else
+  PROMPT_COMMAND=$'__compozy_precmd\n'"${PROMPT_COMMAND-}"$'\n__compozy_prompt'
+fi
 `
 }
 
@@ -209,6 +234,8 @@ func zshMarkerScript(nonce string) string {
 typeset -gi __compozy_active=0
 autoload -Uz add-zsh-hook
 __compozy_pct() {
+  emulate -L zsh
+  local LC_ALL=C
   local value="$1" out="" char hex i
   for ((i=1; i<=${#value}; i++)); do
     char="${value[i]}"
@@ -225,6 +252,7 @@ __compozy_precmd() {
   local __compozy_exit=$?
   if (( __compozy_active )); then printf '\033]7113;v1;%s;F;exit=%d\033\\' "$__compozy_nonce" "$__compozy_exit"; fi
   __compozy_active=0
+  printf '\033]7113;v1;%s;P;cwd=%s\033\\' "$__compozy_nonce" "$(__compozy_pct "$PWD")"
 }
 add-zsh-hook preexec __compozy_preexec
 add-zsh-hook precmd __compozy_precmd
@@ -233,6 +261,9 @@ add-zsh-hook precmd __compozy_precmd
 
 func fishMarkerScript(nonce string) string {
 	return `set -g __compozy_nonce ` + fishQuote(nonce) + `
+function __compozy_prompt --on-event fish_prompt
+  printf '\e]7113;v1;%s;P;cwd=%s\e\\' $__compozy_nonce (string escape --style=url -- $PWD)
+end
 function __compozy_preexec --on-event fish_preexec
   printf '\e]7113;v1;%s;S;cmd=%s;cwd=%s\e\\' $__compozy_nonce \
     (string escape --style=url -- $argv) (string escape --style=url -- $PWD)

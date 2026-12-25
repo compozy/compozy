@@ -31,6 +31,7 @@ type handlerConfig struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -75,6 +76,7 @@ type handlerConfig struct {
 	computers             core.ComputersService
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
+	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
@@ -94,6 +96,7 @@ type handlerConfig struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	appTokens             core.AppTokenManager
 	openAPI               *core.OpenAPIDocument

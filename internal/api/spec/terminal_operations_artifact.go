@@ -4,7 +4,7 @@ import "github.com/compozy/compozy/internal/api/contract"
 
 func terminalJournalOperation(transports []Transport, workspace ParameterSpec) OperationSpec {
 	params := withProfileScope(
-		workspace, enumQueryParam("actor", "Filter by actor kind", []string{"human", "agent"}),
+		workspace, enumQueryParam("actor", "Filter by actor kind", []string{"human", authoredContextAgentKey}),
 		queryParam("since", "Filter by relative duration", false), boolQueryParam("failed", "Only failed commands"),
 		queryParam("terminal_id", "Filter by terminal id", false), intQueryParam("limit", "Page size"),
 		queryParam("cursor", "Opaque page cursor", false),
@@ -20,6 +20,23 @@ func terminalJournalOperation(transports []Transport, workspace ParameterSpec) O
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalJournalResponse{}},
 			terminalErrorResponse(422, "Invalid journal query"),
+			terminalErrorResponse(503, "Terminal journal unavailable"),
+		},
+	)
+}
+
+func terminalJournalOutputOperation(transports []Transport, workspace ParameterSpec) OperationSpec {
+	return terminalOperation(
+		httpMethodGet,
+		terminalPath+"/journal/{command_id}/output",
+		"getTerminalJournalOutput",
+		"Read the sanitized output tail for one terminal command",
+		transports,
+		withProfileSelector(workspace, pathParam("command_id", "Terminal command id")),
+		nil,
+		[]ResponseSpec{
+			{Status: 200, Description: "OK", Body: contract.TerminalJournalOutputResponse{}},
+			terminalErrorResponse(404, "Terminal command not found"),
 			terminalErrorResponse(503, "Terminal journal unavailable"),
 		},
 	)

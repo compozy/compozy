@@ -1,28 +1,35 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { ownerDataScope } from "@/systems/workspace";
 import { notifyUser } from "@/lib/user-feedback";
 import type { OsOpenTarget } from "../lib/os-types";
 import { loopRequestLocation } from "@/systems/loops";
 import { mcpAuthNoticeLocation } from "@/systems/settings";
-import { terminalAttentionLocation } from "@/systems/terminal";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import type { OsAttentionRow } from "../lib/attention-model";
+import { BROWSER_LOGINS_RESOURCE } from "../lib/browser-login-notice";
 import { useAttentionJump } from "./use-attention-jump";
 import { useOpenTarget } from "./use-open-target";
 import { useOsShell } from "./use-os-shell";
-
-const NOTIFICATION_OPEN_FAILURE = "Couldn't open this notification. Try again.";
+import { useTerminalInputJump } from "./use-terminal-input-jump";
 
 export function useMenubarAttentionSelection(
   onOverlayOpenChange: (overlay: DesktopOverlay, open: boolean) => void
 ) {
+  const locale = useLocale();
+  const failureMessage = m.shell_commands_couldnt_open_this_notification_try_again({}, { locale });
   const { coordinator } = useOsShell();
   const jumpToSession = useAttentionJump();
+  const jumpToTerminalInput = useTerminalInputJump();
   const openItem = useOpenTarget();
   const open = (target: OsOpenTarget) => {
-    void coordinator
-      .userOpen(target)
-      .catch(() => notifyUser({ message: NOTIFICATION_OPEN_FAILURE, tone: "error" }));
+    void coordinator.userOpen(target).catch(() =>
+      notifyUser({
+        message: failureMessage,
+        tone: "error",
+      })
+    );
   };
 
   return (row: OsAttentionRow) => {
@@ -37,6 +44,10 @@ export function useMenubarAttentionSelection(
         });
         return;
       case "operator-notice":
+        if (row.resource === BROWSER_LOGINS_RESOURCE) {
+          open({ app: "settings", route: { pathname: "/settings/browser", search: {} } });
+          return;
+        }
         jumpToSession({
           sessionId: row.sessionId,
           workspaceId: row.workspaceId,
@@ -53,10 +64,7 @@ export function useMenubarAttentionSelection(
           open({ app: "loops", route });
           return;
         }
-        openItem(
-          { app: "loops", binding: ownerDataScope(row.workspaceId), route },
-          NOTIFICATION_OPEN_FAILURE
-        );
+        openItem({ app: "loops", binding: ownerDataScope(row.workspaceId), route }, failureMessage);
         return;
       }
       case "loop-request":
@@ -66,20 +74,11 @@ export function useMenubarAttentionSelection(
             binding: ownerDataScope(row.workspaceId),
             route: loopRequestLocation(row),
           },
-          NOTIFICATION_OPEN_FAILURE
+          failureMessage
         );
         return;
       case "terminal-input":
-        // Opens in place under All projects, bound to the terminal's own scope.
-        openItem(
-          {
-            app: "terminal",
-            instanceKey: row.terminalId,
-            binding: ownerDataScope(row.workspaceId),
-            route: terminalAttentionLocation(row.terminalId),
-          },
-          "Couldn't open this notification. Try again."
-        );
+        jumpToTerminalInput(row);
         return;
       case "retired-hook":
         open({ app: "settings", route: { pathname: "/settings/hooks", search: {} } });
@@ -95,7 +94,7 @@ export function useMenubarAttentionSelection(
               search: { from_bell: true },
             },
           },
-          NOTIFICATION_OPEN_FAILURE
+          failureMessage
         );
         return;
       }

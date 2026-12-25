@@ -68,17 +68,21 @@ interface MCPAuthorizeConfirmedState extends MCPAuthorizeAttempt {
   begin: SettingsMCPAuthBeginResponse;
 }
 
+export type MCPAuthorizeError =
+  | string
+  | { kind: "invalidRedirect" | "missingCredential" | "begin" | "exchange" };
+
 interface MCPAuthorizeBeginFailedState extends MCPAuthorizeAttempt {
   phase: "failed";
   stage: "begin";
-  error: string;
+  error: MCPAuthorizeError;
 }
 
 interface MCPAuthorizeCompletionFailedState extends MCPAuthorizeAttempt {
   phase: "failed";
   stage: "completion";
   begin: SettingsMCPAuthBeginResponse;
-  error: string;
+  error: MCPAuthorizeError;
 }
 
 export type MCPAuthorizeState =
@@ -136,13 +140,13 @@ type MCPAuthorizeEventPayloadMap = {
     value: string;
   };
   beginSucceeded: { attemptId: number; begin: SettingsMCPAuthBeginResponse };
-  beginFailed: { attemptId: number; error: string };
+  beginFailed: { attemptId: number; error: MCPAuthorizeError };
   exchangeSucceeded: {
     attemptId: number;
     onConfirmed: (server: string) => void;
     status: SettingsMCPAuthStatusResponse;
   };
-  exchangeFailed: { attemptId: number; error: string };
+  exchangeFailed: { attemptId: number; error: MCPAuthorizeError };
   statusObserved: {
     onConfirmed: (server: string) => void;
     status: string;
@@ -255,7 +259,7 @@ export function createMCPAuthorizeLogic() {
             ...context,
             phase: "failed",
             stage: "completion",
-            error: "Callback URL must be a complete HTTP or HTTPS URL.",
+            error: { kind: "invalidRedirect" },
           };
         }
         enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed);
@@ -293,7 +297,7 @@ export function createMCPAuthorizeLogic() {
           ...context,
           phase: "failed",
           stage: "completion",
-          error: "The provider did not return a confirmed credential.",
+          error: { kind: "missingCredential" },
         };
       },
       exchangeFailed: (context, event) => {
@@ -366,23 +370,25 @@ function enqueueBegin(
   mode: SettingsMCPAuthBeginMode,
   scopeApproval?: MCPAuthorizeScopeApproval
 ): void {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      trigger.beginSucceeded({
-        attemptId,
-        begin: await begin({
-          server,
-          filter,
-          mode,
-          ...(scopeApproval ? { scopeApproval } : {}),
-        }),
-      });
-    } catch (error) {
-      trigger.beginFailed({
-        attemptId,
-        error: errorMessage(error, "Sign-in couldn't start."),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        trigger.beginSucceeded({
+          attemptId,
+          begin: await begin({
+            server,
+            filter,
+            mode,
+            ...(scopeApproval ? { scopeApproval } : {}),
+          }),
+        });
+      } catch (error) {
+        trigger.beginFailed({
+          attemptId,
+          error: errorMessage(error, { kind: "begin" }),
+        });
+      }
+    })();
   });
 }
 
@@ -397,19 +403,21 @@ function enqueueExchange(
   const server = context.server;
   const filter = context.filter;
   const body = toExchangeBody(value);
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      trigger.exchangeSucceeded({
-        attemptId,
-        onConfirmed,
-        status: await exchange({ server, filter, body }),
-      });
-    } catch (error) {
-      trigger.exchangeFailed({
-        attemptId,
-        error: errorMessage(error, "Sign-in couldn't be finished."),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        trigger.exchangeSucceeded({
+          attemptId,
+          onConfirmed,
+          status: await exchange({ server, filter, body }),
+        });
+      } catch (error) {
+        trigger.exchangeFailed({
+          attemptId,
+          error: errorMessage(error, { kind: "exchange" }),
+        });
+      }
+    })();
   });
 }
 
@@ -426,6 +434,6 @@ function toExchangeBody(value: string): SettingsMCPAuthExchangeRequest {
   return { redirect_url: normalizeMCPRedirectURL(value) };
 }
 
-function errorMessage(error: unknown, fallback: string): string {
+function errorMessage(error: unknown, fallback: MCPAuthorizeError): MCPAuthorizeError {
   return error instanceof Error && error.message.trim() !== "" ? error.message : fallback;
 }

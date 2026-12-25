@@ -38,6 +38,7 @@ type RuntimeDeps struct {
 	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
 	SessionComponents   core.SessionComponentService
+	SessionSearchIndex  core.SessionSearchIndexService
 	Config              compozyconfig.Config
 	AgentProbeConfig    *agentProbeConfigState
 	HomePaths           compozyconfig.HomePaths
@@ -72,6 +73,7 @@ type RuntimeDeps struct {
 	RuntimeMemory       doctor.RuntimeMemorySnapshotSource
 	HostLoad            doctor.HostLoadSnapshotSource
 	TelemetryStatus     core.TelemetryStatusSource
+	HeldSources         core.HeldSourceReader
 	DeadEntities        doctor.DeadEntitySource
 	WorkspaceResolver   workspacepkg.RuntimeResolver
 	WorkspaceService    core.WorkspaceService
@@ -85,6 +87,7 @@ type RuntimeDeps struct {
 	Remote              core.RemoteHostService
 	Computers           core.ComputersService
 	ProviderUsage       core.ProviderUsageService
+	ProviderAdapters    core.ProviderAdapterService
 	MarketplaceCatalog  core.MarketplaceCatalogService
 	VoiceModels         *localmodel.Store
 	AgentContext        *situation.Service
@@ -110,10 +113,13 @@ type RuntimeDeps struct {
 	Resources           core.ResourceService
 	WindowManagers      *windowManagerRegistry
 	Terminals           *terminalpkg.Service
+	Browser             core.BrowserService
+	BrowserLogins       core.BrowserLoginService
 	AppTokens           *apptoken.Service
 	Ingress             *ingress.Manager
 	MigrationNotices    core.MigrationNoticeStore
 	StartedAt           time.Time
+	Now                 func() time.Time
 
 	OnProviderAuthSuccess func()
 	ProviderAuthVerdicts  *providers.AuthVerdicts

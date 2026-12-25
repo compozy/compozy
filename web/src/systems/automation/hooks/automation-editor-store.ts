@@ -113,18 +113,20 @@ export function createWorkspaceEditorLogic<T extends WorkspaceEditorValue, TResu
           workspaceId: event.workspaceId,
         };
         const mode = context.editor.mode;
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            const result = await event.execute();
-            trigger.submissionSucceeded({
-              ...request,
-              mode,
-              result,
-              successMessage: event.successMessage(mode, result),
-            });
-          } catch (error) {
-            trigger.submissionFailed({ ...request, failure: event.describeFailure(error) });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              const result = await event.execute();
+              trigger.submissionSucceeded({
+                ...request,
+                mode,
+                result,
+                successMessage: event.successMessage(mode, result),
+              });
+            } catch (error) {
+              trigger.submissionFailed({ ...request, failure: event.describeFailure(error) });
+            }
+          })();
         });
         return {
           ...context,

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -97,6 +98,20 @@ describe("AgentAuthoredFileEditor", () => {
     expect(onValidate).toHaveBeenCalledWith(expect.stringContaining("New constraint."));
     expect(await screen.findByText("Role is required")).toBeVisible();
     expect(screen.getByText("invalid")).toBeVisible();
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByText("inválido")).toBeVisible();
+      expect(screen.getByText("ativado")).toBeVisible();
+      expect(screen.getByText("Role is required")).toBeVisible();
+      expect(screen.getByTestId("agent-soul-textarea")).toBe(editor);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
 
     await user.click(screen.getByTestId("agent-soul-save"));
     expect(onSave).toHaveBeenCalledWith(

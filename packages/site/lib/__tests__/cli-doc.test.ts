@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cliHeadings, parseCli, readCliDoc } from "../cli-doc";
+import { cliToc, cliHeadings, parseCli, readCliDoc } from "../cli-doc";
 
 const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures/cli");
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
@@ -15,6 +15,48 @@ function fixture(name: string) {
 }
 
 describe("parseCli", () => {
+  it("preserves localized command syntax and maps the translated headings to stable fragments", () => {
+    const raw = [
+      "## compozy session",
+      "Gerencie sessões.",
+      "### Sinopse",
+      "Controle uma sessão.",
+      "```",
+      "compozy session [flags]",
+      "```",
+      "### Exemplos",
+      "```",
+      "  # Liste as sessões",
+      "  compozy session list",
+      "```",
+      "### Opções",
+      "```",
+      "  -h, --help   Exibir ajuda",
+      "```",
+      "### Opções herdadas dos comandos superiores",
+      "```",
+      "      --profile string   Perfil",
+      "```",
+      "## Subcomandos",
+      "| [compozy session list](/docs/cli/session/list) | Listar sessões |",
+      "## Formatos de saída",
+    ].join("\n");
+    const page = readCliDoc("cli/session", raw, "Gerencie sessões.");
+    expect(page?.usage).toBe("compozy session [flags]");
+    expect(page?.flags[0]?.long).toBe("--help");
+    expect(page?.inherited[0]?.long).toBe("--profile");
+    expect(page?.examples).toEqual([{ note: "Liste as sessões", code: "compozy session list" }]);
+    expect(page?.subcommands[0]?.path).toBe("cli/session/list");
+    expect(page && cliToc(page, "pt-BR").map(({ id, title }) => [id, title])).toEqual([
+      ["usage", "Uso"],
+      ["subcommands", "Subcomandos"],
+      ["examples", "Exemplos"],
+      ["options", "Opções"],
+      ["inherited-options", "Opções herdadas"],
+      ["synopsis", "Sinopse"],
+      ["output-formats", "Formatos de saída"],
+    ]);
+  });
   it("Should read a leaf command's usage, captioned examples, flags and inherited flags", () => {
     const { source, description } = fixture("session-prompt");
     const cli = parseCli(source, description);

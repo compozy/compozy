@@ -32,6 +32,11 @@ func WithHostedRouteTransport(transport http.RoundTripper) Option {
 	return func(d *Daemon) { d.hostedRouteTransport = transport }
 }
 
+// WithHostedWebDistDir overrides the web bundle directory served on the hosted app route.
+func WithHostedWebDistDir(dir string) Option {
+	return func(d *Daemon) { d.hostedWebDistDir = dir }
+}
+
 func WithRemoteHostClock(clock clockwork.Clock) Option {
 	return func(d *Daemon) { d.remoteHostClock = clock }
 }
@@ -70,7 +75,12 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 	if !ok || workers.account == nil {
 		return nil
 	}
-	app, err := httpapi.NewHostedAppHandler(state.logger, state.startedAt, workers.cloud.Origin())
+	app, err := httpapi.NewHostedAppHandlerFromDir(
+		state.logger,
+		state.startedAt,
+		workers.cloud.Origin(),
+		d.hostedWebDistDir,
+	)
 	if err != nil {
 		return fmt.Errorf("daemon: load hosted web app: %w", err)
 	}
@@ -107,7 +117,8 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		manager.SetMoveDecisionCrypto(host.SignMoveDecision, remoteproto.VerifyMoveDecision)
 	}
 	workers.remote = host
-	state.deps.Remote = host
+	workers.push = d.newMobilePush(state, host, state.cfg.Remote.Push)
+	state.deps.Remote = remoteHostService{Host: host, push: workers.push}
 	cleanup.add(func(context.Context) error { host.Close(); return nil })
 	return nil
 }
@@ -162,6 +173,15 @@ func (a daemonSettingsRuntimeApplier) applyRemoteConfig(
 ) *settingspkg.ApplyFailure {
 	host := a.state.runtimeWorkers.remote
 	if host == nil || reflect.DeepEqual(previous.Remote, next.Remote) {
+		return nil
+	}
+	if emitter := a.state.runtimeWorkers.push; emitter != nil {
+		emitter.Apply(next.Remote.Push)
+	}
+	// A push setting does not touch the listeners, so live phone sessions stay connected.
+	access := previous.Remote.Clone()
+	access.Push = next.Remote.Push
+	if reflect.DeepEqual(access, next.Remote) {
 		return nil
 	}
 	if err := host.ApplyConfig(ctx, next.Remote); err != nil {

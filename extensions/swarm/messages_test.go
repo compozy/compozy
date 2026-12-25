@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,8 @@ func TestPost(t *testing.T) {
 	t.Run("Should validate input and take authorship from the daemon caller", testPostValidation)
 	t.Run("Should refill a participant's post budget after two seconds", testPostRate)
 	t.Run("Should cap newly reserved wakes for members and exempt the operator", testWakeLimit)
+	t.Run("Should post as the selected member and keep the operator as its reporter [IT-006]", testPostAsMember)
+	t.Run("Should store the panel as the source of a composer message, also after a retry [IT-006]", testPanelPost)
 }
 
 func testConcurrentAppend(t *testing.T) {
@@ -103,11 +106,24 @@ func testPostValidation(t *testing.T) {
 	if err != nil || len(page.Messages) != 1 || page.Messages[0].Author != (messageAuthor{roleLead, roleLead}) {
 		t.Fatalf("read stored author = %#v, %v", page, err)
 	}
+	operator := operatorCall(c, "sess-lead")
 	cases := []struct {
 		name, code, detail string
 		call               call
 		input              postInput
 	}{
+		{"Should reject an unknown kind [UT-005]", "invalid_input", `"field":"kind"`, c,
+			postInput{RequestID: "kind", Text: "Hello", Kind: "gossip"}},
+		{"Should reject a long headline [UT-005]", "too_large", `"actual":121`, c,
+			postInput{RequestID: "headline", Text: "Hello", Headline: strings.Repeat("é", maxHeadline+1)}},
+		{"Should reject a headline of two lines [UT-005]", "invalid_input", `"field":"headline"`, c,
+			postInput{RequestID: "lines", Text: "Hello", Headline: "One\nTwo"}},
+		{"Should reject as_member without a member [UT-005]", "invalid_input", `"field":"as_member"`, operator,
+			postInput{RequestID: "member", Text: "Hello", AsMember: true}},
+		{"Should reject via from an agent [IT-006]", "invalid_input", `"field":"via"`, c,
+			postInput{RequestID: "via", Text: "Hello", Via: viaPanel}},
+		{"Should reject a reply to a missing message", "invalid_input", `"field":"reply_to"`, c,
+			postInput{RequestID: "reply", Text: "Hello", ReplyTo: new(999)}},
 		{"Should reject empty text", "invalid_input", `"field":"text"`, c, postInput{RequestID: "empty"}},
 		{"Should enforce byte size", "too_large", `"limit":32768`, c,
 			postInput{RequestID: "large", Text: strings.Repeat("x", maxMessageBytes+1)}},
@@ -257,6 +273,10 @@ func TestReadAndDone(t *testing.T) {
 	t.Run("Should return the sequence of an oversize historical message and continue paging", testReadOversizeMessage)
 	t.Run("Should replace the done report and reopen the assignment on a lead mention", testDoneReport)
 	t.Run("Should take done checkout facts from the Host API", testDoneWorktree)
+	t.Run("Should shorten only messages that do not concern the reader", testFocusedRead)
+	t.Run("Should name unread messages that address the author of a report", testReportUnreadMentions)
+	t.Run("Should record a report from the CLI as the selected member", testSelectedMemberReport)
+	t.Run("Should filter highlights without a loss of the messages between them [IT-019]", testHighlightsRead)
 }
 
 func testReadOversizeMessage(t *testing.T) {
@@ -309,8 +329,18 @@ func testNonparticipantRead(t *testing.T) {
 	t.Parallel()
 	c, id, _ := messageFixture(t, "api")
 	requirePost(t, c, postInput{Text: "@api hello", RequestID: "notify-api"})
+	other := memberCall(c, "api")
+	applySQL(t, c.db, `INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state, request_id,
+		limit_live_members, helpers_enabled, stall_minutes)
+		VALUES ('sw_other', ?, 'sess-other', 'Other', 'Other', 'open', 'other', 4, 1, 5)`, c.workspace)
+	foreign, err := read(t.Context(), other, readInput{SwarmID: "sw_other", Advance: new(true)})
+	if err != nil || foreign.ReadSeq != nil {
+		t.Fatalf("participant read of another swarm = %#v, %v", foreign, err)
+	}
+	_, err = post(t.Context(), other, postInput{SwarmID: "sw_other", Text: "Hello", RequestID: "foreign"})
+	wantCode(t, err, "invalid_input")
 	outside := memberCall(c, "outsider")
-	_, err := read(t.Context(), outside, readInput{})
+	_, err = read(t.Context(), outside, readInput{})
 	wantCode(t, err, "invalid_input")
 	result, err := read(t.Context(), outside, readInput{SwarmID: id, Advance: new(true)})
 	if err != nil || len(result.Messages) != 2 || result.ReadSeq != nil ||
@@ -373,6 +403,14 @@ func testDoneWorktree(t *testing.T) {
 func testDoneReport(t *testing.T) {
 	t.Parallel()
 	c, id, _ := messageFixture(t, "api")
+	headline := func(report *statusResult) string {
+		t.Helper()
+		index := slices.IndexFunc(report.Members, func(m memberSummary) bool { return m.Name == "api" })
+		if index < 0 || report.Members[index].Assignment == nil {
+			t.Fatalf("the member has no assignment: %+v", report.Members)
+		}
+		return report.Members[index].Assignment.Headline
+	}
 	_, err := done(t.Context(), c, doneInput{Summary: "complete", RequestID: "lead-done"})
 	wantCode(t, err, "forbidden")
 	api := memberCall(c, "api")
@@ -385,7 +423,9 @@ func testDoneReport(t *testing.T) {
 	if err != nil || replay.Seq != first.Seq || replay.Next != first.Next {
 		t.Fatalf("done replay = %#v, %v", replay, err)
 	}
-	second, err := done(t.Context(), api, doneInput{Summary: "revised", RequestID: "second"})
+	second, err := done(t.Context(), api, doneInput{
+		Summary: "revised", RequestID: "second", Headline: "Schema ready",
+	})
 	if err != nil || first.Seq == second.Seq || second.Next == "" ||
 		number(t, c.db, "SELECT done_summary_seq FROM members WHERE name = 'api'") != second.Seq {
 		t.Fatalf("revised done = %#v, %v", second, err)
@@ -396,7 +436,395 @@ func testDoneReport(t *testing.T) {
 	}
 	requirePost(t, c, postInput{Text: "@api Next assignment", RequestID: "follow-up"})
 	report, err = readStatus(t.Context(), c.db, id)
-	if err != nil || report.Assignments.Finished != 0 {
+	if err != nil || report.Assignments.Finished != 0 || headline(&report) != "" {
 		t.Fatalf("reopened assignments = %#v, %v", report.Assignments, err)
 	}
+	// The report of a member that left counts again.
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ? AND name = 'api'", id)
+	report, err = readStatus(t.Context(), c.db, id)
+	if err != nil || report.Assignments.Finished != 1 ||
+		headline(&report) != "Schema ready" {
+		t.Fatalf("assignments after the member left = %#v, %v", report.Assignments, err)
+	}
+}
+
+func testFocusedRead(t *testing.T) {
+	t.Parallel()
+	c, _, _ := messageFixture(t, "api", "docs")
+	api, docs := memberCall(c, "api"), memberCall(c, "docs")
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("detail ", 200)
+	unrelated := "A rapid check of web-api. " + long
+	plain := requirePost(t, docs, postInput{Text: unrelated, RequestID: "plain"})
+	cited := requirePost(t, docs, postInput{Text: long, RequestID: "cited"})
+	named := requirePost(t, docs, postInput{Text: "The api parser fails. " + long, RequestID: "named"})
+	addressed := requirePost(t, c, postInput{
+		Text: fmt.Sprintf("@api Apply #%d. %s", cited.Seq, long), RequestID: "addressed",
+	})
+	page, err := read(t.Context(), api, readInput{View: viewFocus})
+	if err != nil || len(page.Messages) != 4 || *page.ReadSeq != addressed.Seq {
+		t.Fatalf("focused page = %+v, %v", page, err)
+	}
+	for _, message := range page.Messages {
+		short := message.Seq == plain.Seq
+		if message.Excerpt != short || (len(message.Text) <= focusExcerpt) != short {
+			t.Errorf("message #%d (named #%d) excerpt = %t with %d bytes",
+				message.Seq, named.Seq, message.Excerpt, len(message.Text))
+		}
+	}
+	full, err := read(t.Context(), api, readInput{View: viewFocus, Seq: new(plain.Seq)})
+	if err != nil || len(full.Messages) != 1 || full.Messages[0].Excerpt || full.Messages[0].Text != unrelated {
+		t.Fatalf("message by number = %+v, %v", full, err)
+	}
+	empty, err := read(t.Context(), api, readInput{})
+	if err != nil || len(empty.Messages) != 0 || empty.Next == "" {
+		t.Fatalf("empty read = %+v, %v", empty, err)
+	}
+}
+
+func testReportUnreadMentions(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	api := memberCall(c, "api")
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	change := requirePost(t, c, postInput{Text: "@api Use v2 instead", RequestID: "change"})
+	note := requirePost(t, api, postInput{Text: "Checkpoint", RequestID: "note"})
+	report, err := done(t.Context(), api, doneInput{Summary: "Finished with v1", RequestID: "report"})
+	if err != nil || !slices.Equal(note.UnreadMentions, []int{change.Seq}) ||
+		!slices.Equal(report.UnreadMentions, []int{change.Seq}) || report.Next == doneNextHint {
+		t.Fatalf("note = %+v, report = %+v, %v", note, report, err)
+	}
+	roster, err := status(t.Context(), c, statusInput{SwarmID: id, Compact: true})
+	if err != nil || roster.Objective != nil || len(roster.Members) != 2 ||
+		!slices.Equal(roster.Members[1].UnreadMentions, []int{change.Seq}) || roster.Members[1].Unread != 1 ||
+		roster.Members[1].LastMessageSeq != int64(report.Seq) {
+		t.Fatalf("member delivery state = %+v, %v", roster.Members, err)
+	}
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	report, err = done(t.Context(), api, doneInput{Summary: "Finished with v2", RequestID: "revised"})
+	if err != nil || len(report.UnreadMentions) != 0 || report.Next != doneNextHint {
+		t.Fatalf("report after reading = %+v, %v", report, err)
+	}
+}
+
+func testSelectedMemberReport(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	c.caller, c.subject = sdk.ToolCaller{Kind: callerHuman}, "sess-api"
+	report, err := done(t.Context(), c, doneInput{Summary: "Finished", RequestID: "cli"})
+	if err != nil || number(t, c.db, "SELECT COUNT(*) FROM messages WHERE seq = ? AND author_name = 'api'",
+		report.Seq) != 1 {
+		t.Fatalf("CLI report = %+v, %v", report, err)
+	}
+	page, err := read(t.Context(), c, readInput{Seq: &report.Seq})
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].ReportedBy != roleOperator {
+		t.Fatalf("CLI report in the feed = %+v, %v", page, err)
+	}
+	var origin string
+	overview, err := status(t.Context(), c, statusInput{})
+	for _, member := range overview.Members {
+		if member.Name == "api" && member.Assignment != nil {
+			origin = member.Assignment.ReportedBy
+		}
+	}
+	if err != nil || origin != roleOperator {
+		t.Fatalf("status origin of the CLI report = %q, %v", origin, err)
+	}
+	// The host has no sender session for this call. The human stop policy of a member still applies.
+	if len(host.prompts) != 1 || !host.prompts[0].ExtensionNotice ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+		t.Fatalf("wake for the CLI report = %+v", host.prompts)
+	}
+	c.subject = "sess-lead"
+	_, err = done(t.Context(), c, doneInput{Summary: "Finished", RequestID: "cli-lead"})
+	wantCode(t, err, "forbidden")
+}
+
+func operatorCall(c call, session string) call {
+	c.caller, c.subject = sdk.ToolCaller{Kind: callerHuman}, session
+	c.invocation = "operator-" + session
+	return c
+}
+
+func testPostAsMember(t *testing.T) {
+	t.Parallel()
+	c, _, _ := messageFixture(t, "api")
+	operator := operatorCall(c, "sess-api")
+	posted := requirePost(t, operator, postInput{
+		Text:      "@lead The schema is ready.",
+		Kind:      kindHandoff,
+		Headline:  "Schema ready",
+		AsMember:  true,
+		RequestID: "handoff",
+	})
+	plain := requirePost(t, operator, postInput{Text: "Continue", RequestID: "plain"})
+	page, err := read(t.Context(), c, readInput{After: new(posted.Seq - 1)})
+	if err != nil || len(page.Messages) != 2 {
+		t.Fatalf("feed = %+v, %v", page, err)
+	}
+	handoff := page.Messages[0]
+	if handoff.Author != (messageAuthor{"api", roleMember}) || handoff.Kind != kindHandoff ||
+		handoff.Headline != "Schema ready" || handoff.ReportedBy != roleOperator || handoff.Via != "" {
+		t.Fatalf("handoff as a member = %+v", handoff)
+	}
+	if got := page.Messages[1]; got.Seq != plain.Seq || got.Author.Kind != roleOperator || got.Via != "" {
+		t.Fatalf("CLI post = %+v", got)
+	}
+}
+
+func testPanelPost(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	question := requirePost(t, memberCall(c, "api"), postInput{
+		Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask",
+	})
+	operator := operatorCall(c, "sess-lead")
+	source, err := panelRead(t.Context(), operator, panelReadInput{SessionID: "sess-lead"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(composer contracts.PanelBlock, invocation, text string) feedMessage {
+		t.Helper()
+		if composer.Submit == nil || composer.Submit.Field != fieldText {
+			t.Fatalf("composer = %+v", composer)
+		}
+		arguments := maps.Clone(composer.Submit.Action.Input)
+		arguments[fieldText] = panelJSON(composer.Text + text)
+		wire, err := json.Marshal(arguments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in postInput
+		if err := json.Unmarshal(wire, &in); err != nil {
+			t.Fatal(err)
+		}
+		caller := operator
+		caller.invocation = invocation
+		first, retry := requirePost(t, caller, in), requirePost(t, caller, in)
+		if first.Seq != retry.Seq {
+			t.Fatalf("a retry added message %d after %d", retry.Seq, first.Seq)
+		}
+		page, err := read(t.Context(), c, readInput{Seq: &first.Seq})
+		if err != nil || len(page.Messages) != 1 || page.Messages[0].Via != viaPanel {
+			t.Fatalf("message from a composer = %+v, %v", page, err)
+		}
+		return page.Messages[0]
+	}
+	needs := findSwarmPanelBlock(source.Tree.Tabs, needsList)
+	if needs == nil || len(needs.Groups[0].Rows) != 1 || needs.Groups[0].Rows[0].Code != needQuestion {
+		t.Fatalf("open question = %+v", needs)
+	}
+	answer := send(needs.Groups[0].Rows[0].Detail[0], "answer", "Port 4000")
+	if answer.ReplyTo != question.Seq || answer.Text != "@api Port 4000" {
+		t.Fatalf("answer = %+v", answer)
+	}
+	messages := slices.IndexFunc(source.Tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == messagesTab })
+	send(source.Tree.Tabs[messages].Blocks[1], "composer", "Continue")
+	status, err := readStatus(t.Context(), c.db, id)
+	if err != nil || len(status.questions) != 0 {
+		t.Fatalf("questions after the answer = %+v, %v", status.questions, err)
+	}
+}
+
+func testHighlightsRead(t *testing.T) {
+	t.Parallel()
+	for _, advance := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should keep or move the cursor with advance %t", advance), func(t *testing.T) {
+			t.Parallel()
+			c, _, _ := messageFixture(t, "api")
+			api := memberCall(c, "api")
+			if _, err := read(t.Context(), api, readInput{}); err != nil {
+				t.Fatal(err)
+			}
+			note := requirePost(t, c, postInput{Text: "@api Use port 4000", RequestID: "note"})
+			decision := requirePost(t, c, postInput{Text: "Keep v2", Kind: kindDecision, RequestID: "decision"})
+			in := readInput{Highlights: true}
+			if advance {
+				in.Advance = new(true)
+			}
+			page, err := read(t.Context(), api, in)
+			if err != nil || len(page.Messages) != 1 || page.Messages[0].Seq != decision.Seq {
+				t.Fatalf("highlights = %+v, %v", page, err)
+			}
+			waiting := number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM members WHERE name = 'api' AND outstanding_wake_id IS NOT NULL",
+			)
+			next, err := read(t.Context(), api, readInput{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if advance {
+				if waiting != 0 || len(next.Messages) != 0 {
+					t.Fatalf("wakes = %d, next page = %+v", waiting, next.Messages)
+				}
+				return
+			}
+			if waiting != 1 || len(next.Messages) != 2 || next.Messages[0].Seq != note.Seq {
+				t.Fatalf("wakes = %d, next page = %+v", waiting, next.Messages)
+			}
+		})
+	}
+}
+
+func TestMessageHeadline(t *testing.T) {
+	t.Parallel()
+	long := strings.TrimSpace(strings.Repeat("palavra ", 40))
+	for _, tc := range []struct{ name, authored, text, want string }{
+		{"keep the authored line", "Flush fixed", "Other text.", "Flush fixed"},
+		{"read the first sentence below a heading", "", "## Done\n\n**Fixed** the flush. More.", "Fixed the flush."},
+		{"cut a long text at a word", "", long, long[:len("palavra ")*15-1]},
+		{"name the kind of a code block", "", "```go\nfunc main() {}\n```", "Handoff"},
+	} {
+		t.Run("Should "+tc.name+" [UT-013]", func(t *testing.T) {
+			t.Parallel()
+			got := messageHeadline(tc.authored, kindHandoff, tc.text, "en")
+			if got != tc.want || len([]rune(got)) > maxHeadline {
+				t.Fatalf("headline = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMessageReceipts(t *testing.T) {
+	t.Parallel()
+	t.Run("Should derive the state from the read and the newest notification [UT-014]", testReceiptStates)
+	t.Run("Should follow a message through reads, a pause and a refused attempt [IT-018]", testReceiptJourney)
+	t.Run("Should record a read after the swarm finished", testReceiptAfterFinish)
+}
+
+func testReceiptAfterFinish(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	message := requirePost(t, operatorCall(c, "sess-lead"), postInput{Text: "@lead @api Last", RequestID: "last"})
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ?", id)
+	unread := messageReceipt{Name: "api", State: receiptNotDelivered}
+	requireReceipts(t, c, id, message.Seq, messageReceipt{Name: roleLead, State: receiptNotDelivered}, unread)
+
+	cursor := number(t, c.db, "SELECT read_seq FROM members WHERE swarm_id = ? AND name = 'lead'", id)
+	if page, err := read(t.Context(), c, readInput{Seq: &message.Seq}); err != nil || len(page.Messages) != 1 {
+		t.Fatalf("read after the end = %+v, %v", page, err)
+	}
+	requireReceipts(t, c, id, message.Seq, messageReceipt{Name: roleLead, State: receiptRead}, unread)
+	if _, err := read(t.Context(), c, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := number(t, c.db, "SELECT read_seq FROM members WHERE swarm_id = ? AND name = 'lead'", id); got != cursor {
+		t.Fatalf("a read after the end moved the cursor from %d to %d", cursor, got)
+	}
+}
+
+func requireReceipts(t *testing.T, c call, id string, seq int, want ...messageReceipt) {
+	t.Helper()
+	got, err := readReceipts(t.Context(), c.db, id, []int64{int64(seq)})
+	if err != nil || !slices.Equal(got[int64(seq)], want) {
+		t.Fatalf("receipts of message %d = %+v, %v, want %+v", seq, got, err, want)
+	}
+}
+
+func testReceiptStates(t *testing.T) {
+	t.Parallel()
+	const refuse = "UPDATE outbox SET state = 'refused', last_error = 'session_not_active'"
+	for _, tc := range []struct {
+		name, state, cause string
+		changes            []string
+	}{
+		{"wait although the read cursor passed the message", receiptWaiting, "",
+			[]string{"UPDATE members SET read_seq = 99 WHERE name = 'api'"}},
+		{"be read after a refused notification", receiptRead, "",
+			[]string{refuse, "UPDATE message_receipts SET read_at = '2026-12-11T13:30:00Z'"}},
+		{"wait for resume", receiptWaitingForResume, "", []string{"UPDATE outbox SET state = 'held'"}},
+		{"name the cause of a refusal", receiptNotNotified, "session_not_active", []string{refuse}},
+		{"report a notification without an answer", receiptNotConfirmed, "", []string{"UPDATE outbox SET state = 'lost'"}},
+		{"use a later notification that covers the message", receiptWaiting, "", []string{refuse, `INSERT INTO outbox
+			(swarm_id, target_name, first_unread_seq, covered_seq, reason, origin, state, idempotency_key, refuse_human_stop)
+			SELECT swarm_id, target_name, first_unread_seq, covered_seq, reason, origin, 'pending', 'retry', refuse_human_stop
+			FROM outbox`}},
+		{"report a member that left", receiptNotDelivered, "", []string{"UPDATE members SET state = 'retired' WHERE name = 'api'"}},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, id, _ := messageFixture(t, "api")
+			operator := operatorCall(c, "sess-lead")
+			first := requirePost(t, operator, postInput{Text: "@api First", RequestID: "first"})
+			second := requirePost(t, operator, postInput{Text: "@api Second", RequestID: "second"})
+			for _, change := range tc.changes {
+				applySQL(t, c.db, change)
+			}
+			for _, message := range []postResult{first, second} {
+				requireReceipts(t, c, id, message.Seq, messageReceipt{"api", tc.state, tc.cause})
+			}
+		})
+	}
+	t.Run("Should have no receipt for a message from before the migration", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+			VALUES (?, 20, 'operator', 'operator', 'note', '@api Hello', '["api"]')`, id)
+		requireReceipts(t, c, id, 20)
+	})
+}
+
+func testReceiptJourney(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "s1", "s2")
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-s1", roleMember, "s1", "idle"), snapshot(id, "sess-s2", roleMember, "s2", "idle"))
+	operator, s1, s2 := operatorCall(c, "sess-lead"), memberCall(c, "s1"), memberCall(c, "s2")
+	waiting := func(name string) messageReceipt { return messageReceipt{Name: name, State: receiptWaiting} }
+	seen := func(name string) messageReceipt { return messageReceipt{Name: name, State: receiptRead} }
+
+	first := requirePost(t, operator, postInput{Text: "@s1 First", RequestID: "first"})
+	all := requirePost(t, operator, postInput{Text: "@all Second", RequestID: "all"})
+	if _, err := read(ctx, s1, readInput{Seq: &all.Seq}); err != nil {
+		t.Fatal(err)
+	}
+	requireReceipts(t, c, id, first.Seq, waiting("s1"))
+	requireReceipts(t, c, id, all.Seq, waiting(roleLead), seen("s1"), waiting("s2"))
+
+	last := requirePost(t, c, postInput{Text: "Continue", RequestID: "last"})
+	page, err := read(ctx, s1, readInput{Author: roleLead, Advance: new(true)})
+	if err != nil || page.ReadSeq == nil || *page.ReadSeq != last.Seq {
+		t.Fatalf("filtered read = %+v, %v", page, err)
+	}
+	requireReceipts(t, c, id, first.Seq, waiting("s1"))
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 's3', 'member', 'live', 'sess-s3')`, id)
+	requireReceipts(t, c, id, all.Seq, waiting(roleLead), seen("s1"), waiting("s2"))
+
+	if _, err := read(ctx, s2, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pause(ctx, c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	held := requirePost(t, operator, postInput{Text: "@s2 Later", RequestID: "held"})
+	requireReceipts(t, c, id, held.Seq, messageReceipt{Name: "s2", State: receiptWaitingForResume})
+	refused := true
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if refused && p.SessionID == "sess-s2" {
+			return contracts.SessionPromptResult{}, hostFailure("session_not_active", "")
+		}
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	if _, err := resume(ctx, c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requireReceipts(t, c, id, held.Seq, messageReceipt{"s2", receiptNotNotified, "session_not_active"})
+	refused = false
+	requirePost(t, operator, postInput{Text: "@s2 Again", RequestID: "again"})
+	requireReceipts(t, c, id, held.Seq, waiting("s2"))
+	if _, err := read(ctx, s2, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requireReceipts(t, c, id, held.Seq, seen("s2"))
 }

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identityColorsFor } from "../../../lib/identity-palette";
+import { identityColorsFor } from "@compozy/client-core/identity";
 import {
   SYMBOL_PICKER_DEFAULT_LABELS,
   type SymbolKind,
@@ -295,6 +295,11 @@ describe("SymbolPicker", () => {
     expect(
       await screen.findByText('No emojis match "dragon". Try the Icons tab.')
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear search field" }));
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    await waitFor(() => expect(screen.queryByText(/No emojis match/)).not.toBeInTheDocument());
   });
 
   it("Should move the active option with the arrow keys and commit on Enter", async () => {

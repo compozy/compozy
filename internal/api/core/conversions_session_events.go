@@ -1,11 +1,11 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
-
 	"fmt"
 	"log/slog"
-
+	"slices"
 	"strings"
 	"time"
 
@@ -44,7 +44,7 @@ func SessionFailurePayloadFromStore(failure *store.SessionFailure) *contract.Ses
 // SessionEventPayloadFromEvent converts a session event into the shared payload.
 func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) contract.SessionEventPayload {
 	ref := workref.NewPath(sessionWorkspaceFromInfo(info))
-	origin, syntheticKind := sessionEventInputMetadata(event.Content)
+	metadata := decodeSessionEventMetadata(event)
 	payload := contract.SessionEventPayload{
 		ID:               event.ID,
 		SessionID:        event.SessionID,
@@ -56,14 +56,17 @@ func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) 
 		WorkspacePath:    ref.WorkspacePath,
 		EventCorrelation: sessionEventCorrelation(event),
 		Content:          PayloadJSON(transcript.DisplayEventContent(event)),
-		Goal:             sessionEventGoalPromptMeta(event.Content),
-		Origin:           origin,
-		SyntheticKind:    syntheticKind,
-		ProviderError:    sessionEventProviderError(event),
+		Goal:             metadata.goal,
+		Origin:           metadata.origin,
+		SyntheticKind:    metadata.syntheticKind,
+		ProviderError:    metadata.providerError,
 		Timestamp:        event.Timestamp,
 	}
 	if info != nil && info.Lineage != nil {
-		lineage := store.NormalizeSessionLineage(event.SessionID, info.Lineage)
+		// The page reads only the family identity, so skip the clone of the permission policy.
+		identity := *info.Lineage
+		identity.PermissionPolicy = store.SessionPermissionPolicy{}
+		lineage := store.NormalizeSessionLineage(event.SessionID, &identity)
 		payload.ParentSessionID = lineage.ParentSessionID
 		payload.RootSessionID = lineage.RootSessionID
 		payload.SpawnDepth = lineage.SpawnDepth
@@ -259,13 +262,125 @@ func parseSessionEventCorrelationTimestamp(value string) (*time.Time, error) {
 	return &normalized, nil
 }
 
-func sessionEventProviderError(event store.SessionEvent) *acp.ProviderErrorDiagnostic {
-	if event.Type != acp.EventTypeError {
-		return nil
-	}
+type sessionEventMetadata struct {
+	origin        *contract.PromptOriginMeta
+	goal          *contract.GoalPromptMeta
+	providerError *acp.ProviderErrorDiagnostic
+	syntheticKind string
+}
+
+// decodeSessionEventMetadata reads every envelope-derived field from one decode of the content.
+func decodeSessionEventMetadata(event store.SessionEvent) sessionEventMetadata {
 	decoded, err := transcript.UnmarshalAgentEvent(event.Content)
 	if err != nil {
-		return nil
+		return sessionEventMetadata{}
 	}
-	return decoded.ProviderError
+	metadata := sessionEventMetadata{
+		origin:        promptOriginPayload(decoded.PromptOrigin()),
+		goal:          goalPromptMetaPayload(decoded.GoalPromptMeta()),
+		syntheticKind: decoded.Synthetic.InputKind(),
+	}
+	if event.Type == acp.EventTypeError {
+		metadata.providerError = decoded.ProviderError
+	}
+	return metadata
+}
+
+type displayTranscriptReader interface {
+	TranscriptPage(context.Context, string, transcript.PageQuery) (transcript.Page, error)
+}
+
+type cachedDisplayEntry struct {
+	turnID        string
+	startSequence int64
+	endSequence   int64
+	partsByCallID map[string]transcript.UIMessagePart
+}
+
+func newCachedDisplayEntry(turnID string, entry transcript.Entry) cachedDisplayEntry {
+	partsByCallID := make(map[string]transcript.UIMessagePart, len(entry.Message.Parts))
+	for _, part := range entry.Message.Parts {
+		if part.ToolCallID != "" {
+			partsByCallID[part.ToolCallID] = part
+		}
+	}
+	return cachedDisplayEntry{
+		turnID:        turnID,
+		startSequence: entry.StartSequence,
+		endSequence:   entry.Sequence,
+		partsByCallID: partsByCallID,
+	}
+}
+
+func entryTurnID(entry transcript.Entry) string {
+	if len(entry.Message.Metadata) > 0 {
+		var meta struct {
+			TurnID string `json:"turn_id"`
+		}
+		if json.Unmarshal(entry.Message.Metadata, &meta) == nil && strings.TrimSpace(meta.TurnID) != "" {
+			return strings.TrimSpace(meta.TurnID)
+		}
+	}
+	return strings.TrimSpace(entry.Message.ID)
+}
+
+func (c *cachedDisplayEntry) lookup(
+	event store.SessionEvent, callID string,
+) (transcript.UIMessagePart, bool) {
+	if callID == "" || event.Sequence < c.startSequence || event.Sequence > c.endSequence {
+		return transcript.UIMessagePart{}, false
+	}
+	if strings.TrimSpace(event.TurnID) != c.turnID {
+		return transcript.UIMessagePart{}, false
+	}
+	part, ok := c.partsByCallID[callID]
+	return part, ok
+}
+
+// EnrichDisplayEventPage resolves only the assignments on the selected page.
+// A retained event remains readable when its projection is absent or archived.
+func EnrichDisplayEventPage(
+	ctx context.Context, reader displayTranscriptReader, sessionID string, events []store.SessionEvent,
+) []store.SessionEvent {
+	var result []store.SessionEvent
+	var cached []cachedDisplayEntry
+	for i, event := range events {
+		if event.Type != acp.EventTypeToolCall && event.Type != acp.EventTypeToolResult {
+			continue
+		}
+		if result == nil {
+			result = slices.Clone(events)
+		}
+		display := transcript.NewDisplayToolEvent(event)
+		var parts []transcript.UIMessagePart
+		if reader != nil && !event.Archived && event.Sequence > 0 && ctx.Err() == nil {
+			callID := display.ToolCallID()
+			for idx := range cached {
+				if part, ok := cached[idx].lookup(event, callID); ok {
+					parts = []transcript.UIMessagePart{part}
+					break
+				}
+			}
+			if parts == nil {
+				page, err := reader.TranscriptPage(
+					ctx,
+					sessionID,
+					transcript.PageQuery{AssignedSequence: event.Sequence, PartHeaders: true, Limit: 1},
+				)
+				if err == nil && len(page.Entries) == 1 {
+					entry := page.Entries[0]
+					parts = entry.Message.Parts
+					turnID := strings.TrimSpace(event.TurnID)
+					if turnID == "" || entryTurnID(entry) == turnID {
+						cached = append(cached, newCachedDisplayEntry(turnID, entry))
+					}
+				}
+			}
+		}
+		result[i].Content = display.Content(parts)
+	}
+	if result == nil {
+		return events
+	}
+	return result
 }

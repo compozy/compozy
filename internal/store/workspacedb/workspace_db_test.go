@@ -42,8 +42,8 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Status(first) error = %v", err)
 		}
-		if firstStatus.Version != 5 || firstStatus.AppliedCount != 5 {
-			t.Fatalf("Status(first) = %#v, want version/applied count 5", firstStatus)
+		if firstStatus.Version != 11 || firstStatus.AppliedCount != 11 {
+			t.Fatalf("Status(first) = %#v, want version/applied count 10", firstStatus)
 		}
 		assertTerminalSchema(ctx, t, db.DB())
 		if _, err := db.DB().ExecContext(ctx, `INSERT INTO terminal_recordings (
@@ -488,6 +488,45 @@ func TestOpen(t *testing.T) {
 		}
 	})
 
+	t.Run("Should open the stored database while the project folder is unavailable", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		const registrationID = "ws_4123456789abcdef"
+		options := Options{HomeDir: t.TempDir(), WorkspaceID: registrationID, WorkspaceRoot: t.TempDir()}
+		stored := openWorkspaceTestDB(ctx, t, options)
+		if _, err := stored.DB().ExecContext(ctx, `INSERT INTO terminal_recordings (
+			id, terminal_id, profile_id, digest, path, started_at, bytes, expires_at
+		) VALUES ('kept', 'terminal', 'profile', 'digest', '/kept', 1, 10, 100)`); err != nil {
+			t.Fatalf("seed stored database: %v", err)
+		}
+		if err := os.RemoveAll(options.WorkspaceRoot); err != nil {
+			t.Fatal(err)
+		}
+		pool, err := NewPool(options.HomeDir, func(context.Context, string) (ResolvedRoot, error) {
+			return ResolvedRoot{RootDir: options.WorkspaceRoot, RootUnavailable: true}, nil
+		})
+		if err != nil {
+			t.Fatalf("NewPool() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := pool.Close(testutil.Context(t)); err != nil {
+				t.Errorf("Pool.Close() error = %v", err)
+			}
+		})
+		database, err := pool.Open(ctx, registrationID)
+		if err != nil {
+			t.Fatalf("Pool.Open(unavailable folder) error = %v", err)
+		}
+		if database.Path() != stored.Path() {
+			t.Fatalf("database path = %q, want %q", database.Path(), stored.Path())
+		}
+		assertTerminalRecording(ctx, t, database.DB(), "kept")
+		if _, err := os.Stat(options.WorkspaceRoot); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("project folder stat = %v, want the open to leave it missing", err)
+		}
+	})
+
 	t.Run("Should open independent workspace roots concurrently", func(t *testing.T) {
 		t.Parallel()
 
@@ -579,6 +618,18 @@ func assertWorkspaceRecordCount(ctx context.Context, t *testing.T, db *sql.DB, i
 	}
 	if count != want {
 		t.Fatalf("record count for %q = %d, want %d", id, count, want)
+	}
+}
+
+func assertTerminalRecording(ctx context.Context, t *testing.T, db *sql.DB, id string) {
+	t.Helper()
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM terminal_recordings WHERE id = ?`, id).
+		Scan(&count); err != nil {
+		t.Fatalf("Query recording count for %q error = %v", id, err)
+	}
+	if count != 1 {
+		t.Fatalf("recording count for %q = %d, want 1", id, count)
 	}
 }
 

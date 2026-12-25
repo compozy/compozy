@@ -1,5 +1,10 @@
 // Foundation composites: identity marks, time, form scaffolds, selection lists.
 export { Icon, type IconProps, type IconSize } from "../components/icon";
+export {
+  LocaleFlag,
+  type LocaleFlagProps,
+  type LocaleFlagSize,
+} from "../components/custom/locale-flag";
 export { MonoId, type MonoIdProps, type MonoIdSize } from "../components/custom/mono-id";
 export { QrCode, type QrCodeProps, type QrCodeSize } from "../components/custom/qr-code";
 export { Time, type TimeMode, type TimeProps } from "../components/custom/time";
@@ -36,6 +41,11 @@ export {
   formatRelativeTime,
   type FormatDurationOptions,
 } from "../lib/format-time";
+export { useAbsoluteTime } from "../components/custom/hooks/use-absolute-time";
+export { useRelativeTick } from "../components/custom/hooks/use-relative-tick";
+export { localeFormatter } from "../lib/locale-formatter";
+export { foldSearchText, searchTextIncludes } from "../lib/search-text";
+export { isImeKey } from "../lib/ime-key";
 export { LaneTabs, type LaneTabsItem, type LaneTabsProps } from "../components/custom/lane-tabs";
 export {
   Avatar,
@@ -140,7 +150,7 @@ export {
   identitySurfaceFor,
   type IdentityColors,
   type IdentityTheme,
-} from "../lib/identity-palette";
+} from "@compozy/client-core/identity";
 export {
   runViewTransition,
   startTypedTransition,
@@ -150,4 +160,5 @@ export {
   VIEW_TRANSITION_TYPE,
   type RunViewTransitionOptions,
 } from "../lib/view-transition";
+export { writeClipboard } from "../lib/write-clipboard";
 export { useMeasure } from "../hooks/use-measure";

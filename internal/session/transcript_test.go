@@ -3,12 +3,14 @@ package session
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -286,6 +288,51 @@ func TestManagerTranscriptProjectionReads(t *testing.T) {
 		}
 		if rawCalls := recorder.QueryCalls(); len(rawCalls) != 0 {
 			t.Fatalf("raw event query calls = %#v, want none", rawCalls)
+		}
+	})
+
+	t.Run("Should read an image of a tool call by its digest", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		session := createSession(t, h)
+		recorder := session.recorderHandle()
+		for sequence, content := range []string{
+			`{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"call-1","tool_name":"Read"}`,
+			`{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"call-1","tool_name":"Read",` +
+				`"tool_result":{"raw_output":{"type":"image","mimeType":"image/avif","data":"c2NyZWVuc2hvdC1ieXRlcw=="}}}`,
+			// The provider uses the ID again in the next turn.
+			`{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"call-1","tool_name":"Read"}`,
+			`{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"call-1","tool_name":"Read",` +
+				`"tool_result":{"raw_output":{"type":"image","mimeType":"image/avif","data":"bGF0ZXItYnl0ZXM="}}}`,
+		} {
+			if err := recorder.Record(testutil.Context(t), store.SessionEvent{
+				Sequence: int64(sequence + 1), TurnID: fmt.Sprintf("turn-%d", sequence/2+1),
+				AgentName: session.Info().AgentName,
+				Type:      []string{acp.EventTypeToolCall, acp.EventTypeToolResult}[sequence%2],
+				Content:   content, Timestamp: time.Date(2026, 4, 3, 12, 0, sequence, 0, time.UTC),
+			}); err != nil {
+				t.Fatalf("Record(%d) error = %v", sequence, err)
+			}
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte("screenshot-bytes")))
+		for _, stopped := range []bool{false, true} {
+			if stopped {
+				if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
+					t.Fatalf("Stop() error = %v", err)
+				}
+			}
+			image, found, err := h.manager.TranscriptToolImage(testutil.Context(t), session.ID, "call-1", digest)
+			if err != nil || !found || image.MIME != "image/avif" || string(image.Data) != "screenshot-bytes" {
+				t.Fatalf("image (stopped %t) = %+v, %t, %v", stopped, image, found, err)
+			}
+			for _, missing := range [][2]string{{"call-1", strings.Repeat("0", 64)}, {"call-2", digest}} {
+				_, found, err := h.manager.TranscriptToolImage(
+					testutil.Context(t), session.ID, missing[0], missing[1],
+				)
+				if err != nil || found {
+					t.Fatalf("image of %v = %t, %v, want no image", missing, found, err)
+				}
+			}
 		}
 	})
 
@@ -708,10 +755,12 @@ func TestSubagentTranscriptResult(t *testing.T) {
 		messages  []string
 		turnError string
 		want      string
+		streamed  bool
 	}{
-		{"Should extract last nonempty answer", []string{"draft", "", "final answer"}, "", "final answer"},
-		{"Should not reuse prior turn answer", nil, "", ""},
-		{"Should report the error that ended the turn", []string{"partial"}, "provider rate limited", "partial"},
+		{"Should retain one triage reply across interleaved metadata", []string{`{"pro`, `posals":[`, `]}`}, "", `{"proposals":[]}`, true},
+		{"Should extract last nonempty answer", []string{"draft", "", "final answer"}, "", "final answer", false},
+		{"Should not reuse prior turn answer", nil, "", "", false},
+		{"Should report the error that ended the turn", []string{"partial"}, "provider rate limited", "partial", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -749,8 +798,20 @@ func TestSubagentTranscriptResult(t *testing.T) {
 			}
 			record("old", acp.EventTypeAgentMessage, "old answer")
 			record("current", acp.EventTypeUserMessage, "task")
-			for _, message := range tc.messages {
+			streamed := tc.streamed
+			if streamed {
+				record("current", acp.EventTypeAgentMessage, "checking")
+				record("current", acp.EventTypeToolCall, "")
+				record("current", acp.EventTypeToolResult, "")
+			}
+			for i, message := range tc.messages {
 				record("current", acp.EventTypeAgentMessage, message)
+				if streamed && i < len(tc.messages)-1 {
+					record("current", acp.EventTypeSystem, "session_info_update")
+					record("current", acp.EventTypeUsage, "")
+					record("current", "session.mcp_changed", "")
+					continue
+				}
 				if tc.turnError == "" {
 					record("current", acp.EventTypeDone, "")
 				}

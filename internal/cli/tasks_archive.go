@@ -87,14 +87,14 @@ func runTasksArchiveExportCommand(
 ) (runErr error) {
 	outPath := strings.TrimSpace(opts.outPath)
 	if outPath == "" {
-		return errors.New("cli: --out is required")
+		return cliErrorf("cli: --out is required")
 	}
 	if opts.allProfiles && cmd.Flags().Changed(profileFlagName) {
-		return withCommandExitCode(1, errors.New("cli: --profile and --all-profiles cannot be used together"))
+		return withCommandExitCode(1, cliErrorf("cli: --profile and --all-profiles cannot be used together"))
 	}
 	if outPath != tasksArchiveStdoutPath && !opts.force {
 		if _, err := os.Stat(filepath.Clean(outPath)); err == nil {
-			return withCommandExitCode(1, fmt.Errorf("%s exists; pass --force to overwrite", outPath))
+			return withCommandExitCode(1, cliErrorf("%s exists; pass --force to overwrite", outPath))
 		}
 	}
 	db, exists, err := openOfflineTaskArchiveDB(cmd.Context(), deps)
@@ -193,7 +193,7 @@ func resolveTaskArchiveExportFilter(
 	if !opts.allProfiles {
 		profileRef, err := commandProfileFlag(cmd)
 		if err != nil {
-			return globaldb.TaskArchiveExportFilter{}, fmt.Errorf("cli: read profile flag: %w", err)
+			return globaldb.TaskArchiveExportFilter{}, wrapCLIError(profileFlagReadError, err)
 		}
 		profileRef = strings.TrimSpace(profileRef)
 		if profileRef == "" && deps.getenv != nil {
@@ -224,7 +224,7 @@ func resolveOfflineArchiveProfileID(ctx context.Context, db *sql.DB, ref string)
 		if strings.EqualFold(trimmed, configDefaultKey) || trimmed == store.DefaultProfileID {
 			return store.DefaultProfileID, nil
 		}
-		return "", withCommandExitCode(1, fmt.Errorf("cli: profile %q not found", trimmed))
+		return "", withCommandExitCode(1, cliErrorf("cli: profile %q not found", trimmed))
 	}
 	var id string
 	err := db.QueryRowContext(
@@ -240,9 +240,9 @@ func resolveOfflineArchiveProfileID(ctx context.Context, db *sql.DB, ref string)
 		if strings.EqualFold(trimmed, configDefaultKey) || trimmed == store.DefaultProfileID {
 			return store.DefaultProfileID, nil
 		}
-		return "", withCommandExitCode(1, fmt.Errorf("cli: profile %q not found", trimmed))
+		return "", withCommandExitCode(1, cliErrorf("cli: profile %q not found", trimmed))
 	}
-	return "", fmt.Errorf("cli: resolve archive profile %q: %w", trimmed, err)
+	return "", wrapCLIError("cli: resolve archive profile %q", err, trimmed)
 }
 
 func resolveOfflineArchiveWorkspaceID(ctx context.Context, db *sql.DB, ref string) (string, error) {
@@ -267,7 +267,7 @@ func resolveOfflineArchiveWorkspaceID(ctx context.Context, db *sql.DB, ref strin
 	if errors.Is(err, sql.ErrNoRows) {
 		return trimmed, nil
 	}
-	return "", fmt.Errorf("cli: resolve archive workspace %q: %w", trimmed, err)
+	return "", wrapCLIError("cli: resolve archive workspace %q", err, trimmed)
 }
 
 func writeTaskArchiveExportOutput(
@@ -306,10 +306,10 @@ func writeTaskArchiveExclusiveFile(
 		if errors.Is(err, os.ErrExist) {
 			return globaldb.TaskArchiveExportSummary{}, withCommandExitCode(
 				1,
-				fmt.Errorf("%s exists; pass --force to overwrite", displayPath),
+				cliErrorf("%s exists; pass --force to overwrite", displayPath),
 			)
 		}
-		return globaldb.TaskArchiveExportSummary{}, fmt.Errorf("cli: create archive export file: %w", err)
+		return globaldb.TaskArchiveExportSummary{}, wrapCLIError("cli: create archive export file", err)
 	}
 	closed := false
 	defer func() {
@@ -328,11 +328,11 @@ func writeTaskArchiveExclusiveFile(
 		return summary, err
 	}
 	if err := file.Sync(); err != nil {
-		return summary, fmt.Errorf("cli: sync archive export file: %w", err)
+		return summary, wrapCLIError("cli: sync archive export file", err)
 	}
 	closed = true
 	if err := file.Close(); err != nil {
-		return summary, fmt.Errorf("cli: close archive export file: %w", err)
+		return summary, wrapCLIError("cli: close archive export file", err)
 	}
 	return summary, nil
 }
@@ -344,7 +344,7 @@ func writeTaskArchiveForceFile(
 	dir := filepath.Dir(cleanPath)
 	tmpFile, err := os.CreateTemp(dir, ".compozy-tasks-archive-*.tmp")
 	if err != nil {
-		return globaldb.TaskArchiveExportSummary{}, fmt.Errorf("cli: create temp archive export file: %w", err)
+		return globaldb.TaskArchiveExportSummary{}, wrapCLIError("cli: create temp archive export file", err)
 	}
 	tmpPath := tmpFile.Name()
 	closed := false
@@ -365,28 +365,34 @@ func writeTaskArchiveForceFile(
 		return summary, err
 	}
 	if err := tmpFile.Sync(); err != nil {
-		return summary, fmt.Errorf("cli: sync temp archive export file: %w", err)
+		return summary, wrapCLIError("cli: sync temp archive export file", err)
 	}
 	closed = true
 	if err := tmpFile.Close(); err != nil {
-		return summary, fmt.Errorf("cli: close temp archive export file: %w", err)
+		return summary, wrapCLIError("cli: close temp archive export file", err)
 	}
 	if err := os.Rename(tmpPath, cleanPath); err != nil {
-		return summary, fmt.Errorf("cli: publish archive export file: %w", err)
+		return summary, wrapCLIError("cli: publish archive export file", err)
 	}
 	renamed = true
 	return summary, nil
 }
 
 func tasksArchiveExportBundle(receipt tasksArchiveExportReceipt) outputBundle {
-	summary := fmt.Sprintf("Exported %d records to %s", receipt.TotalRecords, receipt.Path)
 	return outputBundle{
 		jsonValue: receipt,
 		jsonl: func(cmd *cobra.Command) error {
 			return writeJSONLineWithoutWorkspaceResolution(cmd, receipt)
 		},
 		human: func() (string, error) {
-			return summary, nil
+			if receipt.TotalRecords == 1 && usePortuguese() {
+				return fmt.Sprintf(humanLabel("Exported 1 record to %s"), receipt.Path), nil
+			}
+			return fmt.Sprintf(
+				humanLabel("Exported %s records to %s"),
+				humanNumber(receipt.TotalRecords),
+				receipt.Path,
+			), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject(

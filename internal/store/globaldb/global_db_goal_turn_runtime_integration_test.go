@@ -21,6 +21,7 @@ import (
 )
 
 func TestGoalReportTargetFollowsDurableClaim(t *testing.T) {
+	t.Parallel()
 	t.Run("Should expose a target only after the prepared work prompt is claimed", func(t *testing.T) {
 		t.Parallel()
 		db, key, executionID, now := seedGoalTurnRuntime(t, "run-goal-report-claim")
@@ -48,6 +49,7 @@ func TestGoalReportTargetFollowsDurableClaim(t *testing.T) {
 }
 
 func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
+	t.Parallel()
 	// Invariant: instance pause ownership survives maintenance between turn settlement and coordinator pause.
 	// Owner: Goal turn persistence; canonical turn lifecycle integration suite.
 	t.Run("Should retain an instance pause until the coordinator parks the run", func(t *testing.T) {
@@ -3414,6 +3416,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 }
 
 func TestGoalTurnReaderIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should paginate one run wide sequence without skips or duplicates", func(t *testing.T) {
 		t.Parallel()
 

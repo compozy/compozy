@@ -9,12 +9,27 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/mcpoauthpage"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 func TestRender(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, time.November, 19, 8, 41, 0, 0, time.UTC)
+
+	t.Run("Should render Brazilian times and preserve server names and scopes", func(t *testing.T) {
+		t.Parallel()
+		expiry := now.Add(time.Hour)
+		body := render(t, mcpoauthpage.Page{
+			Locale: uilocale.Portuguese, Outcome: mcpoauthpage.OutcomeConnected, Now: now, ExpiresAt: &expiry,
+			Server: &mcpoauthpage.Server{Name: "Server"}, Scopes: []string{"read:account"},
+		})
+		for _, value := range []string{"lang=\"pt-BR\"", "08:41", "Expira em 1 hora", "Server", "read:account", "Abrir CompozyOS"} {
+			if !strings.Contains(body, value) {
+				t.Errorf("rendered callback is missing %q", value)
+			}
+		}
+	})
 
 	t.Run("Should allow exactly the inline style and script through the CSP hashes", func(t *testing.T) {
 		t.Parallel()

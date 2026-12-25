@@ -387,15 +387,20 @@ func (j *windowsProcessJob) waitTimeoutError(timeout time.Duration) error {
 }
 
 func (j *windowsProcessJob) activeProcessesLocked() (uint32, error) {
+	return ActiveJobProcesses(j.handle, j.pid)
+}
+
+// ActiveJobProcesses counts live processes in a job while the caller owns its handle.
+func ActiveJobProcesses(handle windows.Handle, pid int) (uint32, error) {
 	var info windowsJobAccounting
 	if err := windows.QueryInformationJobObject(
-		j.handle,
+		handle,
 		windows.JobObjectBasicAccountingInformation,
 		uintptr(unsafe.Pointer(&info)),
 		uint32(unsafe.Sizeof(info)),
 		nil,
 	); err != nil {
-		return 0, fmt.Errorf("procutil: query windows job for process %d: %w", j.pid, err)
+		return 0, fmt.Errorf("procutil: query windows job for process %d: %w", pid, err)
 	}
 	return info.activeProcesses, nil
 }

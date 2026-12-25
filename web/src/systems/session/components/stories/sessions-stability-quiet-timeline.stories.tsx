@@ -61,8 +61,8 @@ export const ParallelLiveExpanded: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByTestId("live-tool-parallel"));
-    await waitFor(() => {
-      expect(canvas.getByTestId("live-tool-entries")).toBeVisible();
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("live-tool-entries")).toBeVisible();
     });
   },
 };
@@ -105,12 +105,12 @@ export const SteerProvenanceTop: Story = {
     viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
     viewport.scrollTop = 0;
     viewport.dispatchEvent(new Event("scroll"));
-    await waitFor(() => {
+    await waitFor(async () => {
       const meta = canvas.getAllByTestId("user-message-steer-meta")[0]!;
       const view = viewport.getBoundingClientRect();
       const rect = meta.getBoundingClientRect();
-      expect(rect.top >= view.top && rect.bottom <= view.bottom).toBe(true);
-      expect(meta).toHaveTextContent("Steered — delivered into the live turn");
+      await expect(rect.top >= view.top && rect.bottom <= view.bottom).toBe(true);
+      await expect(meta).toHaveTextContent("Steered — delivered into the live turn");
     });
   },
 };

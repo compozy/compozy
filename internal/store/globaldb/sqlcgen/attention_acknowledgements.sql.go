@@ -124,7 +124,9 @@ func (q *Queries) ListAcknowledgedAttention(ctx context.Context, arg ListAcknowl
 const listUnreadAutomationFailures = `-- name: ListUnreadAutomationFailures :many
 SELECT CAST('automation-failure:' || run.id AS TEXT) AS occurrence_id,
        run.id AS run_id, run.job_id, run.trigger_id, run.workspace_id,
-       CAST(COALESCE(run.ended_at, run.started_at) AS TEXT) AS occurred_at
+       CAST(COALESCE(run.ended_at, run.started_at) AS TEXT) AS occurred_at,
+       CAST(COALESCE(json_extract(run.metadata_json, '$.failure_streak'), 0) AS INTEGER) AS failure_streak,
+       CAST(COALESCE(json_extract(run.metadata_json, '$.paused_job'), 0) AS INTEGER) AS paused_job
 FROM automation_runs AS run
 WHERE run.status = 'failed'
   AND run.id IS NOT NULL
@@ -159,12 +161,14 @@ type ListUnreadAutomationFailuresParams struct {
 }
 
 type ListUnreadAutomationFailuresRow struct {
-	OccurrenceID string         `json:"occurrence_id"`
-	RunID        string         `json:"run_id"`
-	JobID        sql.NullString `json:"job_id"`
-	TriggerID    sql.NullString `json:"trigger_id"`
-	WorkspaceID  sql.NullString `json:"workspace_id"`
-	OccurredAt   string         `json:"occurred_at"`
+	OccurrenceID  string         `json:"occurrence_id"`
+	RunID         string         `json:"run_id"`
+	JobID         sql.NullString `json:"job_id"`
+	TriggerID     sql.NullString `json:"trigger_id"`
+	WorkspaceID   sql.NullString `json:"workspace_id"`
+	OccurredAt    string         `json:"occurred_at"`
+	FailureStreak int64          `json:"failure_streak"`
+	PausedJob     int64          `json:"paused_job"`
 }
 
 func (q *Queries) ListUnreadAutomationFailures(ctx context.Context, arg ListUnreadAutomationFailuresParams) ([]ListUnreadAutomationFailuresRow, error) {
@@ -190,6 +194,8 @@ func (q *Queries) ListUnreadAutomationFailures(ctx context.Context, arg ListUnre
 			&i.TriggerID,
 			&i.WorkspaceID,
 			&i.OccurredAt,
+			&i.FailureStreak,
+			&i.PausedJob,
 		); err != nil {
 			return nil, err
 		}

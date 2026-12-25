@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -17,8 +18,14 @@ type RegistryOption func(*RuntimeRegistry)
 type RuntimeRegistry struct {
 	checkInRecorder       CheckInRecorder
 	providers             []Provider
+	nativeBase            nativeBaseIndex
 	descriptorMetadata    descriptorMetadataIndex
 	validatedListings     validatedProviderListings
+	indexCache            registryIndexCache
+	evaluatorCache        registryEvaluatorCache
+	policyCache           registryPolicyCache
+	hostedCache           registryHostedCache
+	nextIndexVersion      atomic.Uint64
 	evaluator             PolicyEvaluator
 	policyInputs          PolicyInputs
 	policyResolver        PolicyInputResolver
@@ -60,6 +67,8 @@ func NewRegistry(opts ...RegistryOption) (*RuntimeRegistry, error) {
 	slices.SortFunc(registry.providers, func(a Provider, b Provider) int {
 		return strings.Compare(sourceKey(a.ID()), sourceKey(b.ID()))
 	})
+	registry.nativeBase = buildNativeBaseIndex(registry.providers)
+	registry.nextIndexVersion.Store(1)
 	return registry, nil
 }
 
@@ -237,7 +246,7 @@ func (r *RuntimeRegistry) DiagnosticGet(ctx context.Context, scope Scope, id Too
 			ReasonToolUnknown,
 		)
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, index.ids())
+	evaluator, err := r.evaluatorForIndex(ctx, scope, index)
 	if err != nil {
 		return ToolView{}, err
 	}
@@ -246,6 +255,10 @@ func (r *RuntimeRegistry) DiagnosticGet(ctx context.Context, scope Scope, id Too
 
 // Call runs the central provider-agnostic registry dispatch pipeline.
 func (r *RuntimeRegistry) Call(ctx context.Context, scope Scope, req CallRequest) (result ToolResult, err error) {
+	req, err = UnwrapRouterCall(req)
+	if err != nil {
+		return ToolResult{}, err
+	}
 	if r.callAdmission != nil {
 		if err := r.callAdmission(scope, req.ToolID); err != nil {
 			return ToolResult{}, err
@@ -345,56 +358,6 @@ func appendReason(reasons []ReasonCode, reason ReasonCode) []ReasonCode {
 		return reasons
 	}
 	return append(reasons, reason)
-}
-
-func denialErrorForView(view *ToolView) error {
-	id := view.Descriptor.ID
-	reasons := view.Decision.ReasonCodes
-	if view.Availability.Conflicted {
-		return NewToolError(
-			ErrorCodeConflict,
-			id,
-			fmt.Sprintf("tool %q is conflicted", id),
-			ErrToolConflict,
-			reasons...)
-	}
-	if view.Descriptor.Source.Kind == SourceMCP && slices.Contains(reasons, ReasonMCPAuthRequired) &&
-		!slices.Contains(reasons, ReasonSessionDenied) {
-		return MCPAuthRequiredError(
-			id,
-			firstNonEmpty(view.Descriptor.Source.RawServerName, view.Descriptor.Source.Owner),
-		)
-	}
-	if slices.Contains(reasons, ReasonSessionRequired) {
-		return NewOperatorToolError(
-			ErrorCodeDenied,
-			id,
-			fmt.Sprintf("tool %q requires a session", id),
-			ErrToolDenied,
-			SessionRequiredCause,
-			SessionRequiredRecovery,
-			reasons...,
-		)
-	}
-	if !view.Availability.Executable {
-		return NewToolError(
-			ErrorCodeUnavailable,
-			id,
-			fmt.Sprintf("tool %q is unavailable", id),
-			ErrToolUnavailable,
-			reasons...,
-		)
-	}
-	if slices.Contains(reasons, ReasonApprovalRequired) {
-		return NewToolError(
-			ErrorCodeApprovalRequired,
-			id,
-			fmt.Sprintf("tool %q requires approval", id),
-			ErrToolApprovalRequired,
-			reasons...,
-		)
-	}
-	return NewToolError(ErrorCodeDenied, id, fmt.Sprintf("tool %q is denied", id), ErrToolDenied, reasons...)
 }
 
 // cloneDescriptor isolates all mutable descriptor fields, including schemas and backend capability requirements.

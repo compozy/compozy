@@ -20,7 +20,7 @@ func loopStatusOutputBundle(response *contract.LoopRunResponse) outputBundle {
 		fields := []keyValue{
 			{Label: "ID", Value: stringOrDash(response.Run.ID)},
 			{Label: "Loop", Value: stringOrDash(response.Run.LoopName)},
-			{Label: automationStatusValue, Value: stringOrDash(string(response.Run.Status))},
+			{Label: automationStatusValue, Value: stringOrDash(humanLoopValue(string(response.Run.Status)))},
 		}
 		if reason := strings.TrimSpace(response.Run.PauseReason); reason != "" {
 			fields = append(fields, keyValue{Label: "Pause reason", Value: reason})
@@ -33,21 +33,21 @@ func loopStatusOutputBundle(response *contract.LoopRunResponse) outputBundle {
 			)
 		}
 		fields = append(fields,
-			keyValue{Label: "Completion", Value: stringOrDash(string(response.Run.CompletionState))},
-			keyValue{Label: cliGenerationValue, Value: strconv.FormatInt(response.Run.Generation, 10)},
-			keyValue{Label: "Best Generation", Value: formatOptionalInt64(response.Run.BestGeneration)},
-			keyValue{Label: "Best Score", Value: formatOptionalFloat64(response.Run.BestScore)},
-			keyValue{Label: cliCompletedValue, Value: stringOrDash(formatOptionalTime(response.Run.CompletedAt))},
+			keyValue{Label: "Completion", Value: stringOrDash(humanLoopValue(string(response.Run.CompletionState)))},
+			keyValue{Label: cliGenerationValue, Value: humanNumber(response.Run.Generation)},
+			keyValue{Label: "Best Generation", Value: humanLoopGeneration(response.Run.BestGeneration)},
+			keyValue{Label: "Best Score", Value: humanLoopDecimal(formatOptionalFloat64(response.Run.BestScore))},
+			keyValue{Label: cliCompletedValue, Value: stringOrDash(humanTimePtr(response.Run.CompletedAt))},
 		)
 		run := renderHumanSection("Loop run", fields)
 		rows := make([][]string, 0, len(response.Generations))
 		for _, generation := range response.Generations {
 			rows = append(rows, []string{
-				strconv.FormatInt(generation.Generation, 10),
-				strconv.FormatInt(generation.ParentGeneration, 10),
-				string(generation.Origin),
+				humanNumber(generation.Generation),
+				humanNumber(generation.ParentGeneration),
+				humanLoopValue(string(generation.Origin)),
 				formatLoopVerdicts(generation.Verdicts),
-				strconv.Itoa(len(generation.Outputs)),
+				OutputHuman.count(len(generation.Outputs)),
 			})
 		}
 		generations := renderHumanTable(
@@ -56,8 +56,8 @@ func loopStatusOutputBundle(response *contract.LoopRunResponse) outputBundle {
 			rows,
 		)
 		effective := renderHumanSection("Effective config", []keyValue{
-			{Label: "Iteration cap", Value: strconv.Itoa(response.EffectiveConfig.IterationCap)},
-			{Label: "Reattempt strategy", Value: string(response.EffectiveConfig.ReattemptStrategy)},
+			{Label: "Iteration cap", Value: OutputHuman.count(response.EffectiveConfig.IterationCap)},
+			{Label: "Reattempt strategy", Value: humanLoopValue(string(response.EffectiveConfig.ReattemptStrategy))},
 			{Label: cliSourcesValue, Value: formatLoopConfigSources(response.EffectiveConfig.Sources)},
 		})
 		return renderHumanBlocks(run, effective, generations), nil
@@ -160,10 +160,10 @@ func loopRunSummaryRow(run *contract.LoopRunPayload, now func() time.Time) []str
 	progress := "—"
 	if run.Progress.StepsTotal > 0 && !terminalLoopStatus(string(run.Status)) {
 		progress = fmt.Sprintf(
-			"step %d/%d · r%d",
-			run.Progress.StepsDone,
-			run.Progress.StepsTotal,
-			run.Progress.Round,
+			humanLabel("step %s/%s · r%s"),
+			OutputHuman.count(run.Progress.StepsDone),
+			OutputHuman.count(run.Progress.StepsTotal),
+			OutputHuman.count(run.Progress.Round),
 		)
 	}
 	duration := "—"
@@ -197,11 +197,11 @@ func formatLoopReadDuration(duration time.Duration) string {
 
 func loopRunStatusLabel(run *contract.LoopRunPayload) string {
 	if run.Attention != nil {
-		return loopNeedsYouLabel
+		return humanLabel(loopNeedsYouLabel)
 	}
-	status := string(run.Status)
+	status := humanLoopValue(string(run.Status))
 	if run.Terminal != nil && strings.TrimSpace(run.Terminal.ReasonCode) != "" &&
-		string(run.Terminal.Status) == status {
+		run.Terminal.Status == run.Status {
 		status += " (" + strings.TrimSpace(run.Terminal.ReasonCode) + ")"
 	}
 	return status
@@ -223,10 +223,10 @@ func loopRunSummaryTOONRow(run *contract.LoopRunPayload) []string {
 }
 
 func loopRunAttentionText(attention *contract.LoopRunAttention, now func() time.Time) string {
-	value := loopRunAttentionLabel(attention)
 	if attention == nil {
-		return value
+		return "—"
 	}
+	value := fmt.Sprintf("%s (%s)", humanLoopValue(attention.Kind), OutputHuman.count(attention.Count))
 	if age := formatAge(now, attention.Since); age != "" {
 		value += " · " + age
 	}
@@ -246,9 +246,9 @@ func formatLoopVerdicts(verdicts []contract.LoopGateVerdictPayload) string {
 	}
 	items := make([]string, 0, len(verdicts))
 	for _, verdict := range verdicts {
-		value := fmt.Sprintf("%s=%s", verdict.GateID, verdict.Outcome)
+		value := fmt.Sprintf("%s=%s", verdict.GateID, OutputHuman.domainLabel("loop_verdict.", string(verdict.Outcome)))
 		if verdict.Score != nil {
-			value += "@" + strconv.FormatFloat(*verdict.Score, 'f', -1, 64)
+			value += "@" + humanLoopDecimal(strconv.FormatFloat(*verdict.Score, 'f', -1, 64))
 		}
 		items = append(items, value)
 	}

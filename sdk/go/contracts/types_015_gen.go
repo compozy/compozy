@@ -2,237 +2,408 @@
 
 package contracts
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
+type LoopExecutionTerminalPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ProfileID       string          `json:"profile_id"`
+	WorkspaceID     string          `json:"workspace_id"`
+	ExecutionID     string          `json:"execution_id"`
+	LoopRunID       string          `json:"loop_run_id"`
+	LoopName        string          `json:"loop_name"`
+	NodeID          string          `json:"node_id"`
+	Kind            string          `json:"kind"`
+	Attempt         int64           `json:"attempt"`
+	SessionID       string          `json:"session_id"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	Status          string          `json:"status"`
+	TokensUsed      int64           `json:"tokens_used"`
+	ActorKind       string          `json:"actor_kind"`
+	ActorID         string          `json:"actor_id"`
+	OriginKind      string          `json:"origin_kind"`
+	OriginRef       string          `json:"origin_ref"`
+	Error           string          `json:"error,omitempty"`
+	FailureMetadata json.RawMessage `json:"failure_metadata,omitempty"`
 }
 
-type PanelFocus struct {
-	Tab string `json:"tab"`
-	Ref int64  `json:"ref"`
+type LoopExecutionsParams struct {
+	WorkspaceID string              `json:"workspace_id,omitempty"`
+	RunID       string              `json:"run_id,omitempty"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Kind        []LoopExecutionKind `json:"kind,omitempty"`
+	Status      LoopExecutionStatus `json:"status,omitempty"`
+	EndedSince  *time.Time          `json:"ended_since,omitempty"`
+	Cursor      string              `json:"cursor,omitempty"`
+	Limit       int                 `json:"limit,omitempty"`
 }
 
-type PanelHostCapabilities struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Blocks          []string `json:"blocks"`
-	Capabilities    []string `json:"capabilities"`
+type LoopExecutionsResponse struct {
+	Executions []LoopExecutionRecord `json:"executions"`
+	Page       LoopExecutionPage     `json:"page"`
 }
 
-type PanelItem struct {
-	Key        string        `json:"key,omitempty"`
-	Number     *int64        `json:"number,omitempty"`
-	Author     string        `json:"author,omitempty"`
-	Kind       string        `json:"kind,omitempty"`
-	Time       string        `json:"time,omitempty"`
-	Spans      []PanelSpan   `json:"spans,omitempty"`
-	Media      []PanelMedia  `json:"media,omitempty"`
-	ID         string        `json:"id,omitempty"`
-	Text       string        `json:"text,omitempty"`
-	Since      string        `json:"since,omitempty"`
-	Actions    []PanelAction `json:"actions,omitempty"`
-	Label      string        `json:"label,omitempty"`
-	Status     string        `json:"status,omitempty"`
-	StartMS    *int64        `json:"start_ms,omitempty"`
-	DurationMS *int64        `json:"duration_ms,omitempty"`
-	Duration   string        `json:"duration,omitempty"`
-	Detail     string        `json:"detail,omitempty"`
-	RepairNote string        `json:"repair_note,omitempty"`
-	Excerpt    string        `json:"excerpt,omitempty"`
+type LoopGatePostPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	OriginKind      string    `json:"origin_kind,omitempty"`
+	OriginRef       string    `json:"origin_ref,omitempty"`
+	GateID          string    `json:"gate_id,omitempty"`
+	// Outcome is the machine result already computed when the hook observes the gate.
+	Outcome string `json:"outcome,omitempty"`
+	// Score is the computed metric score, when the observed gate has a metric criterion.
+	Score *float64 `json:"score,omitempty"`
+	// BestGeneration is the durable best generation known when the hook observes the result.
+	BestGeneration *int64          `json:"best_generation,omitempty"`
+	Status         string          `json:"status,omitempty"`
+	ReasonCode     string          `json:"reason_code,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	Denied         bool            `json:"denied,omitempty"`
+	DenyReason     string          `json:"deny_reason,omitempty"`
 }
 
-type PanelLaneArc struct {
-	ID       string `json:"id"`
-	FromLane string `json:"from_lane"`
-	ToLane   string `json:"to_lane"`
-	At       int64  `json:"at"`
-	Kind     string `json:"kind"`
-	Label    string `json:"label,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+type LoopGatePrePatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
 }
 
-type PanelLink struct {
-	Label string `json:"label"`
-	URL   string `json:"url"`
+type LoopGatePrePayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	OriginKind      string    `json:"origin_kind,omitempty"`
+	OriginRef       string    `json:"origin_ref,omitempty"`
+	GateID          string    `json:"gate_id,omitempty"`
+	// Outcome is the machine result already computed when the hook observes the gate.
+	Outcome string `json:"outcome,omitempty"`
+	// Score is the computed metric score, when the observed gate has a metric criterion.
+	Score *float64 `json:"score,omitempty"`
+	// BestGeneration is the durable best generation known when the hook observes the result.
+	BestGeneration *int64          `json:"best_generation,omitempty"`
+	Status         string          `json:"status,omitempty"`
+	ReasonCode     string          `json:"reason_code,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	Denied         bool            `json:"denied,omitempty"`
+	DenyReason     string          `json:"deny_reason,omitempty"`
 }
 
-type PanelLogEntry struct {
-	ID        string   `json:"id"`
-	Action    string   `json:"action"`
-	Actor     string   `json:"actor,omitempty"`
-	Subject   string   `json:"subject,omitempty"`
-	After     string   `json:"after,omitempty"`
-	Quote     string   `json:"quote,omitempty"`
-	At        *int64   `json:"at,omitempty"`
-	TimeLabel string   `json:"time_label,omitempty"`
-	Status    string   `json:"status,omitempty"`
-	Group     string   `json:"group,omitempty"`
-	Thread    string   `json:"thread,omitempty"`
-	Merges    []string `json:"merges,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
+type LoopGenerationOrigin string
+
+const (
+	LoopGenerationOriginInitial            LoopGenerationOrigin = "initial"
+	LoopGenerationOriginStopWhen           LoopGenerationOrigin = "stop_when"
+	LoopGenerationOriginReattempt          LoopGenerationOrigin = "reattempt"
+	LoopGenerationOriginGateRevise         LoopGenerationOrigin = "gate_revise"
+	LoopGenerationOriginGateNextGeneration LoopGenerationOrigin = "gate_next_generation"
+	LoopGenerationOriginDodRetry           LoopGenerationOrigin = "dod_retry"
+	LoopGenerationOriginRatchetRestore     LoopGenerationOrigin = "ratchet_restore"
+)
+
+type LoopGenerationPostPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	// OriginKind identifies the actor or task source kind that started the loop.
+	OriginKind string `json:"origin_kind,omitempty"`
+	// OriginRef identifies the actor or task source reference that started the loop.
+	OriginRef string `json:"origin_ref,omitempty"`
+	// Origin is the closed loop-generation provenance value that explains why this generation exists.
+	Origin           LoopGenerationOrigin `json:"origin"`
+	ParentGeneration int64                `json:"parent_generation"`
+	Status           string               `json:"status,omitempty"`
+	ReasonCode       string               `json:"reason_code,omitempty"`
+	Details          json.RawMessage      `json:"details,omitempty"`
+	Denied           bool                 `json:"denied,omitempty"`
+	DenyReason       string               `json:"deny_reason,omitempty"`
 }
 
-type PanelLoop struct {
-	ID      string   `json:"id"`
-	From    string   `json:"from"`
-	To      string   `json:"to"`
-	Count   int      `json:"count"`
-	Label   string   `json:"label,omitempty"`
-	Reasons []string `json:"reasons,omitempty"`
-	Failed  bool     `json:"failed,omitzero"`
+type LoopGenerationPrePatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
 }
 
-type PanelMark struct {
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Ref   string `json:"ref"`
-	ID    string `json:"id,omitempty"`
-	Label string `json:"label,omitempty"`
-	Tone  string `json:"tone,omitempty"`
+type LoopGenerationPrePayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	ExecutionID     string    `json:"execution_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	LoopRunID       string    `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string    `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	LoopName        string    `json:"loop_name,omitempty"`
+	Generation      int       `json:"generation,omitempty"`
+	TaskID          string    `json:"task_id,omitempty"`
+	RunID           string    `json:"run_id,omitempty"`
+	RunKind         string    `json:"run_kind,omitempty"`
+	NodeID          string    `json:"node_id,omitempty"`
+	WorkflowID      string    `json:"workflow_id,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ActorKind       string    `json:"actor_kind,omitempty"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	// OriginKind identifies the actor or task source kind that started the loop.
+	OriginKind string `json:"origin_kind,omitempty"`
+	// OriginRef identifies the actor or task source reference that started the loop.
+	OriginRef string `json:"origin_ref,omitempty"`
+	// Origin is the closed loop-generation provenance value that explains why this generation exists.
+	Origin           LoopGenerationOrigin `json:"origin"`
+	ParentGeneration int64                `json:"parent_generation"`
+	Status           string               `json:"status,omitempty"`
+	ReasonCode       string               `json:"reason_code,omitempty"`
+	Details          json.RawMessage      `json:"details,omitempty"`
+	Denied           bool                 `json:"denied,omitempty"`
+	DenyReason       string               `json:"deny_reason,omitempty"`
 }
 
-type PanelMedia struct {
-	Asset   string `json:"asset"`
-	Caption string `json:"caption,omitempty"`
-	Meta    string `json:"meta,omitempty"`
-	Ref     string `json:"ref,omitempty"`
-	Time    string `json:"time,omitempty"`
+type LoopLifecyclePayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	Cause           string          `json:"cause,omitempty"`
+	ReasonCode      string          `json:"reason_code,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
 }
 
-type PanelMediaSeries struct {
-	ID        string       `json:"id"`
-	Title     string       `json:"title"`
-	Items     []PanelMedia `json:"items"`
-	Originals []string     `json:"originals,omitempty"`
+type LoopNodeTerminalPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	TaskStatus      string          `json:"task_status,omitempty"`
+	RunStatus       string          `json:"run_status,omitempty"`
+	FailureClass    string          `json:"failure_class,omitempty"`
+	Disposition     string          `json:"disposition,omitempty"`
+	Attempt         int             `json:"attempt,omitempty"`
+	Target          string          `json:"target,omitempty"`
+	Error           string          `json:"error,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
 }
 
-type PanelMetric struct {
-	Label string          `json:"label"`
-	Value json.RawMessage `json:"value"`
-	Hint  string          `json:"hint,omitempty"`
+type LoopObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
-type PanelMilestone struct {
-	ID    string `json:"id"`
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Label string `json:"label"`
-	Code  string `json:"code,omitempty"`
+type LoopRunUsage struct {
+	RunID      string `json:"run_id"`
+	LoopName   string `json:"loop_name,omitempty"`
+	TokensUsed int64  `json:"tokens_used"`
 }
 
-type PanelNode struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	ShortLabel string     `json:"short_label,omitempty"`
-	SessionID  string     `json:"session_id,omitempty"`
-	Subtitle   string     `json:"subtitle,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Status     string     `json:"status,omitempty"`
-	Owner      string     `json:"owner,omitempty"`
-	Badge      *int       `json:"badge,omitempty"`
-	Critical   bool       `json:"critical,omitzero"`
-	Meta       string     `json:"meta,omitempty"`
-	Detail     string     `json:"detail,omitempty"`
-	Link       *PanelLink `json:"link,omitempty"`
+type LoopStartedPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	Cause           string          `json:"cause,omitempty"`
+	ReasonCode      string          `json:"reason_code,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
 }
 
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
+type LoopTarget struct {
+	WorkspaceID  string            `json:"workspace_id"`
+	LoopName     string            `json:"loop_name"`
+	Inputs       map[string]any    `json:"inputs,omitempty"`
+	InputMapping map[string]string `json:"input_mapping,omitempty"`
+	InputCommand string            `json:"input_command,omitempty"`
 }
 
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
+type LoopTerminalPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	LoopRunID       string          `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string          `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	LoopName        string          `json:"loop_name,omitempty"`
+	Generation      int             `json:"generation,omitempty"`
+	TaskID          string          `json:"task_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	RunKind         string          `json:"run_kind,omitempty"`
+	NodeID          string          `json:"node_id,omitempty"`
+	WorkflowID      string          `json:"workflow_id,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ActorKind       string          `json:"actor_kind,omitempty"`
+	ActorID         string          `json:"actor_id,omitempty"`
+	OriginKind      string          `json:"origin_kind,omitempty"`
+	OriginRef       string          `json:"origin_ref,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	Cause           string          `json:"cause,omitempty"`
+	ReasonCode      string          `json:"reason_code,omitempty"`
+	Details         json.RawMessage `json:"details,omitempty"`
 }
 
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
+type LoopsUsageParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	RunID           string `json:"run_id"`
+	IncludeChildren bool   `json:"include_children"`
 }
 
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
+type LoopsUsageResult struct {
+	RunID       string         `json:"run_id"`
+	LoopName    string         `json:"loop_name,omitempty"`
+	TokensUsed  int64          `json:"tokens_used"`
+	Children    []LoopRunUsage `json:"children"`
+	TotalTokens int64          `json:"total_tokens"`
+	Scope       string         `json:"scope"`
+	Complete    bool           `json:"complete"`
+	Missing     []string       `json:"missing"`
 }
 
-type PanelSegment struct {
-	Value     float64 `json:"value"`
-	Tone      string  `json:"tone"`
-	Label     string  `json:"label"`
-	ID        string  `json:"id,omitempty"`
-	Formatted string  `json:"formatted,omitempty"`
-	Secondary string  `json:"secondary,omitempty"`
+type MarketplaceInputBindingPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
-type PanelSessionContext struct {
-	ID         string          `json:"id"`
-	Workspace  string          `json:"workspace"`
-	ProfileID  string          `json:"profile_id"`
-	Annotation PanelAnnotation `json:"annotation"`
+type MarketplaceInputPayload struct {
+	ID       string                         `json:"id"`
+	Prompt   string                         `json:"prompt"`
+	Type     string                         `json:"type"`
+	Required bool                           `json:"required"`
+	Binding  MarketplaceInputBindingPayload `json:"binding"`
+	Default  json.RawMessage                `json:"default,omitempty"`
 }
 
-type PanelSource struct {
-	Tool string `json:"tool"`
+type MessageDeltaPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	Role       *string `json:"role,omitempty"`
+	DeltaType  *string `json:"delta_type,omitempty"`
+	Text       *string `json:"text,omitempty"`
 }
 
-type PanelSourceResult struct {
-	Tree *Panel `json:"tree"`
-	More bool   `json:"more"`
+type MessageDeltaPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	LineageKind     string          `json:"lineage_kind,omitempty"`
+	ParentSessionID string          `json:"parent_session_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	SessionName     string          `json:"session_name,omitempty"`
+	SessionType     string          `json:"session_type,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	Workspace       string          `json:"workspace,omitempty"`
+	WorktreeID      string          `json:"worktree_id,omitempty"`
+	ACPSessionID    string          `json:"acp_session_id,omitempty"`
+	State           string          `json:"state,omitempty"`
+	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string          `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	TurnID          string          `json:"turn_id,omitempty"`
+	MessageID       string          `json:"message_id,omitempty"`
+	Role            string          `json:"role,omitempty"`
+	DeltaType       string          `json:"delta_type,omitempty"`
+	Text            string          `json:"text,omitempty"`
+	Raw             json.RawMessage `json:"raw,omitempty"`
 }
 
-type PanelSpan struct {
-	Type       string   `json:"type,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Name       string   `json:"name,omitempty"`
-	Ref        string   `json:"ref,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	Lane       string   `json:"lane,omitempty"`
-	From       int64    `json:"from,omitzero"`
-	To         int64    `json:"to,omitzero"`
-	Tone       string   `json:"tone,omitempty"`
-	Label      string   `json:"label,omitempty"`
-	ShortLabel string   `json:"short_label,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	DurationMS *int64   `json:"duration_ms,omitempty"`
-	Deps       []string `json:"deps,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	Detail     string   `json:"detail,omitempty"`
-	Rounds     *int     `json:"rounds,omitempty"`
-}
-
-type PanelStage struct {
-	ID       string   `json:"id"`
-	Label    string   `json:"label"`
-	Status   string   `json:"status"`
-	Meta     string   `json:"meta,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
-	Duration string   `json:"duration,omitempty"`
-	Progress *float64 `json:"progress,omitempty"`
+type MessageEndPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	Role       *string `json:"role,omitempty"`
+	DeltaType  *string `json:"delta_type,omitempty"`
+	Text       *string `json:"text,omitempty"`
 }

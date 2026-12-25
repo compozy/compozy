@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import {
   isSettingsStaleError,
   resolveRefetchedRevision,
@@ -18,6 +20,8 @@ import { useSettingsPage } from "./use-settings-page";
  * config through the section's apply semantics, Discard returns to the envelope.
  */
 export function useSettingsMarketplacePage() {
+  const locale = useLocale();
+
   const query = useSettingsMarketplace();
   const mutation = useUpdateSettingsMarketplace();
   const page = useSettingsPage({ currentSlug: "marketplace" });
@@ -42,8 +46,8 @@ export function useSettingsMarketplacePage() {
           submittedDraft,
           result.revision,
           result.restart_required
-            ? "Saved · restart required to apply"
-            : "Saved · applied immediately"
+            ? m.settings_forms_saved_restart_required_to_apply({}, { locale })
+            : m.settings_forms_saved_applied_immediately({}, { locale })
         );
       },
     });

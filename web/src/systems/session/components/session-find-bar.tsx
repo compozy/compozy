@@ -1,8 +1,13 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 import { useEffect, useRef, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   Button,
+  hasKeyModifier,
+  isImeKey,
   Kbd,
   KbdGroup,
   SearchInput,
@@ -12,6 +17,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 
+import { findStepOf } from "@/lib/find-step";
 import { cn } from "@/lib/utils";
 
 import { formatMessageTimestamp } from "../lib/format-timestamp";
@@ -20,6 +26,7 @@ import {
   findMatchIndex,
   findMatchSpeaker,
   findSnippetSegments,
+  type SessionFindSnippetSegment,
 } from "../lib/session-navigation";
 import type { SessionTranscriptSearchMatch } from "../types";
 import type { SessionFindModel } from "../hooks/use-session-navigation";
@@ -61,17 +68,23 @@ export interface SessionFindBarProps {
   onClose: () => void;
   /** The entry's timestamp when the host can resolve one from the loaded transcript. */
   resolveMatchTime?: (match: SessionTranscriptSearchMatch) => number | null;
+  /** The match's marked text when its words can be apart; the literal query marks it otherwise. */
+  resolveMatchSegments?: (match: SessionTranscriptSearchMatch) => SessionFindSnippetSegment[];
+  /** The other session that sent the message; the role names the speaker otherwise. */
+  resolveMatchSender?: (match: SessionTranscriptSearchMatch) => string | null;
   className?: string;
 }
 
 /** The host's own words for a jump that could not land (the store keeps the error as thrown). */
-function jumpErrorText(error: unknown): string {
+function jumpErrorText(error: unknown, locale: Locale): string {
   return error instanceof Error && error.message.length > 0
     ? error.message
-    : "Couldn't jump to that match";
+    : m.transcript_couldnt_jump_to_that_match({}, { locale });
 }
 
 function FindKeys() {
+  const locale = useLocale();
+
   return (
     <span
       className="inline-flex items-center gap-1.5 text-micro text-faint"
@@ -81,10 +94,10 @@ function FindKeys() {
         <Kbd>⏎</Kbd>
         <Kbd>⇧⏎</Kbd>
       </KbdGroup>
-      step
+      {m.transcript_step({}, { locale })}
       <span aria-hidden="true">·</span>
       <Kbd>Esc</Kbd>
-      close
+      {m.transcript_close_2({}, { locale })}
     </span>
   );
 }
@@ -93,7 +106,7 @@ function FindKeys() {
  * Find in conversation (S8): a 40px bar docked under the window head — never
  * an overlay. The field queries the daemon's full-history search; the count
  * says how many in the whole session; the list gives who/snippet/time and
- * marks hits behind a fold. Enter steps, Shift+Enter steps back, Esc closes;
+ * marks hits behind a fold. Enter or ⌘G steps, Shift goes back, Esc closes;
  * ↑/↓ move the selection without jumping. Jumping loads older history and
  * opens folds through the host's handlers; the reader owns the position.
  */
@@ -104,8 +117,12 @@ export function SessionFindBar({
   isSequenceFolded,
   onClose,
   resolveMatchTime,
+  resolveMatchSegments,
+  resolveMatchSender,
   className,
 }: SessionFindBarProps) {
+  const locale = useLocale();
+
   const inputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     inputRef.current?.focus();
@@ -120,18 +137,20 @@ export function SessionFindBar({
     find.activeSequence === null ? undefined : `session-find-match-${find.activeSequence}`;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       onClose();
       return;
     }
-    if (event.key === "Enter") {
+    const step = event.key === "Enter" ? (event.shiftKey ? -1 : 1) : findStepOf(event);
+    if (step !== null) {
       event.preventDefault();
-      if (hasMatches) find.step(event.shiftKey ? -1 : 1);
+      if (hasMatches) find.step(step);
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (!hasMatches) return;
+      if (!hasMatches || hasKeyModifier(event)) return;
       event.preventDefault();
       const delta = event.key === "ArrowDown" ? 1 : -1;
       const next = (activeIndex + delta + find.matches.length) % find.matches.length;
@@ -145,7 +164,7 @@ export function SessionFindBar({
   return (
     <form
       role="search"
-      aria-label="Find in conversation"
+      aria-label={m.transcript_find_in_conversation({}, { locale })}
       data-testid="session-find-bar"
       data-state={findBarState(find, hasQuery)}
       onKeyDown={handleKeyDown}
@@ -157,11 +176,11 @@ export function SessionFindBar({
           ref={inputRef}
           aria-activedescendant={activeId}
           aria-controls={hasMatches ? "session-find-matches" : undefined}
-          aria-label="Find in conversation"
+          aria-label={m.transcript_find_in_conversation({}, { locale })}
           containerClassName="min-w-0 flex-1 max-w-md"
           data-testid="session-find-input"
           onChange={find.setDraftQuery}
-          placeholder="Find in conversation"
+          placeholder={m.transcript_find_in_conversation({}, { locale })}
           value={find.draftQuery}
         />
         <span
@@ -172,9 +191,9 @@ export function SessionFindBar({
           <FindStatus find={find} hasQuery={hasQuery} activeIndex={activeIndex} />
         </span>
         {hasMatches ? (
-          <div className="flex shrink-0 items-center">
+          <div className="flex shrink-0 items-center gap-0.5">
             <FindIconButton
-              label="Previous match"
+              label={m.transcript_previous_match({}, { locale })}
               shortcut="⇧⏎"
               data-testid="session-find-previous"
               disabled={loadingOlder}
@@ -183,7 +202,7 @@ export function SessionFindBar({
               <ChevronUp aria-hidden="true" className="size-3" />
             </FindIconButton>
             <FindIconButton
-              label="Next match"
+              label={m.transcript_next_match({}, { locale })}
               shortcut="⏎"
               data-testid="session-find-next"
               disabled={loadingOlder}
@@ -204,11 +223,11 @@ export function SessionFindBar({
               inputRef.current?.focus();
             }}
           >
-            Try again
+            {m.transcript_try_again({}, { locale })}
           </Button>
         ) : null}
         <FindIconButton
-          label="Close find"
+          label={m.transcript_close_find({}, { locale })}
           shortcut="Esc"
           className="text-faint hover:text-fg"
           data-testid="session-find-close"
@@ -222,6 +241,8 @@ export function SessionFindBar({
         agentName={agentName}
         isSequenceFolded={isSequenceFolded}
         resolveMatchTime={resolveMatchTime}
+        resolveMatchSegments={resolveMatchSegments}
+        resolveMatchSender={resolveMatchSender}
         hasQuery={hasQuery}
       />
     </form>
@@ -245,37 +266,41 @@ function FindStatus({
   hasQuery: boolean;
   activeIndex: number;
 }) {
+  const locale = useLocale();
+
   if (!hasQuery) return <FindKeys />;
-  if (find.isError) return <span className="text-destructive">Couldn&apos;t search</span>;
+  if (find.isError)
+    return <span className="text-destructive">{m.transcript_couldnt_search({}, { locale })}</span>;
   if (find.jumpError !== null)
     return (
       <span className="text-destructive" data-testid="session-find-jump-error">
-        {jumpErrorText(find.jumpError)}
+        {jumpErrorText(find.jumpError, locale)}
       </span>
     );
   if (find.jump?.phase === "loading")
     return (
       <>
         <Spinner className="size-3" />
-        Loading older…<span aria-hidden="true">·</span>
-        {findCountLabel(activeIndex, find.matches.length, find.truncated)}
+        {m.transcript_loading_older({}, { locale })}
+        <span aria-hidden="true">·</span>
+        {findCountLabel(activeIndex, find.matches.length, find.truncated, locale)}
       </>
     );
   if (find.isPending)
     return (
       <>
         <Spinner className="size-3" />
-        Searching…
+        {m.transcript_searching({}, { locale })}
       </>
     );
   return (
     <>
-      {findCountLabel(activeIndex, find.matches.length, find.truncated)}
+      {findCountLabel(activeIndex, find.matches.length, find.truncated, locale)}
       {find.appended > 0 ? (
         <>
           <span aria-hidden="true">·</span>
           <span className="text-faint" data-testid="session-find-appended">
-            +{find.appended} new
+            +{find.appended} {m.transcript_new({}, { locale })}
           </span>
         </>
       ) : null}
@@ -288,10 +313,22 @@ function FindResults({
   agentName,
   isSequenceFolded,
   resolveMatchTime,
+  resolveMatchSegments,
+  resolveMatchSender,
   hasQuery,
-}: Pick<SessionFindBarProps, "find" | "agentName" | "isSequenceFolded" | "resolveMatchTime"> & {
+}: Pick<
+  SessionFindBarProps,
+  | "find"
+  | "agentName"
+  | "isSequenceFolded"
+  | "resolveMatchTime"
+  | "resolveMatchSegments"
+  | "resolveMatchSender"
+> & {
   hasQuery: boolean;
 }) {
+  const locale = useLocale();
+
   if (!hasQuery || find.isError || (find.matches.length === 0 && find.isPending)) return null;
   return (
     <div
@@ -302,7 +339,7 @@ function FindResults({
         <div
           id="session-find-matches"
           role="listbox"
-          aria-label="Matches"
+          aria-label={m.transcript_matches({}, { locale })}
           className="flex flex-col"
         >
           {find.matches.map(match => (
@@ -312,7 +349,11 @@ function FindResults({
               active={match.sequence === find.activeSequence}
               agentName={agentName}
               folded={isSequenceFolded?.(match.sequence) ?? false}
-              query={find.committedQuery}
+              segments={
+                resolveMatchSegments?.(match) ??
+                findSnippetSegments(match.snippet, find.committedQuery)
+              }
+              sender={resolveMatchSender?.(match) ?? null}
               timeMs={resolveMatchTime?.(match) ?? null}
               onJump={() => find.jumpTo(match.sequence)}
             />
@@ -324,7 +365,9 @@ function FindResults({
           data-testid="session-find-empty"
           role="status"
         >
-          No matches for &ldquo;{find.committedQuery}&rdquo; in this conversation.
+          {m.transcript_no_matches_for({}, { locale })}
+          {find.committedQuery}
+          {m.transcript_in_this_conversation({}, { locale })}
         </p>
       )}
       {find.truncated ? (
@@ -332,7 +375,8 @@ function FindResults({
           className="px-3 py-1.5 font-mono text-micro text-faint"
           data-testid="session-find-truncated"
         >
-          Showing the first {find.matches.length} matches · refine the search to see the rest
+          {m.transcript_showing_the_first({}, { locale })} {find.matches.length}{" "}
+          {m.transcript_matches_refine_the_search_to_see_the_rest({}, { locale })}
         </p>
       ) : null}
     </div>
@@ -344,7 +388,8 @@ function SessionFindMatchRow({
   active,
   agentName,
   folded,
-  query,
+  segments,
+  sender,
   timeMs,
   onJump,
 }: {
@@ -352,12 +397,15 @@ function SessionFindMatchRow({
   active: boolean;
   agentName: string;
   folded: boolean;
-  query: string;
+  segments: SessionFindSnippetSegment[];
+  sender: string | null;
   timeMs: number | null;
   onJump: () => void;
 }) {
+  const locale = useLocale();
+
   const { label } = useAgentIdentityView(agentName);
-  const time = timeMs === null ? "" : formatMessageTimestamp(timeMs);
+  const time = timeMs === null ? "" : formatMessageTimestamp(timeMs, locale);
   return (
     <button
       type="button"
@@ -375,10 +423,10 @@ function SessionFindMatchRow({
       )}
     >
       <span className="w-14 shrink-0 truncate text-eyebrow text-subtle">
-        {findMatchSpeaker(match.role, agentName ? label : "")}
+        {sender ?? findMatchSpeaker(match.role, agentName ? label : "", locale)}
       </span>
       <span className="min-w-0 flex-1 truncate">
-        {findSnippetSegments(match.snippet, query).map((segment, index) =>
+        {segments.map((segment, index) =>
           segment.match ? (
             <mark
               key={index}
@@ -399,7 +447,7 @@ function SessionFindMatchRow({
             className="ml-1.5 rounded-xxs bg-surface-2 px-1 font-mono text-mono-id text-faint"
             data-testid="session-find-folded"
           >
-            folded
+            {m.transcript_folded({}, { locale })}
           </span>
         ) : null}
       </span>

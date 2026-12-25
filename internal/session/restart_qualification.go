@@ -102,7 +102,7 @@ func (m *Manager) restartSpawnSkipReason(ctx context.Context, meta *store.Sessio
 			return "", err
 		}
 	}
-	budget := store.EffectiveSessionSpawnBudget(store.NormalizeSessionLineage(parent.ID, parent.Lineage).SpawnBudget)
+	budget := m.effectiveSpawnBudget(store.NormalizeSessionLineage(parent.ID, parent.Lineage).SpawnBudget)
 	if governance.depth+1 > budget.MaxDepth {
 		return "spawn_budget", nil
 	}

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
 
@@ -17,6 +19,8 @@ export interface SearchInputProps extends Omit<
   placeholder?: string;
   kbd?: React.ReactNode;
   containerClassName?: string;
+  /** Replaces the native input when a library brings its own, such as the emoji picker. */
+  control?: "input" | React.FunctionComponent<React.ComponentProps<"input">>;
 }
 
 /**
@@ -32,16 +36,20 @@ export interface SearchInputProps extends Omit<
 function SearchInput({
   value,
   onChange,
-  placeholder = "Search...",
+  placeholder: providedPlaceholder,
   kbd,
   className,
   containerClassName,
+  control: Control = "input",
   disabled,
   readOnly,
   defaultValue,
   ref,
   ...props
 }: SearchInputProps) {
+  const locale = useLocale();
+  const placeholder =
+    providedPlaceholder === undefined ? m.ui_controls_search({}, { locale }) : providedPlaceholder;
   const isControlled = value !== undefined;
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const mergedRef = useMergedRefs(inputRef, ref);
@@ -73,13 +81,13 @@ function SearchInput({
         aria-hidden="true"
         className="size-3 shrink-0 text-subtle group-focus-within/search:text-fg group-data-disabled/search:text-disabled"
       />
-      <input
+      <Control
         type="search"
         data-slot="search-input-control"
         placeholder={placeholder}
         ref={mergedRef}
         {...(isControlled ? { value } : { defaultValue })}
-        onChange={event => {
+        onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
           if (!isControlled) setUncontrolledFilled(event.target.value !== "");
           onChange?.(event.target.value);
         }}
@@ -97,7 +105,7 @@ function SearchInput({
           variant="quiet"
           size="icon-xs"
           data-slot="search-input-clear"
-          aria-label="Clear search field"
+          aria-label={m.ui_controls_clear_search_field({}, { locale })}
           tabIndex={-1}
           onMouseDown={event => event.preventDefault()}
           onClick={clear}

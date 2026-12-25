@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 
 import type { ForkSessionRequest } from "../adapters/session-derive-api";
@@ -17,15 +20,8 @@ import {
 import { useSessionDeriveCommittedChild } from "./use-session-derive-committed-child";
 import { forkMovedPreviewOf, sessionForkMovedCopy } from "../lib/session-move-fork";
 
-export const SESSION_FORK_TURN_UNSETTLED = "That turn hasn't settled yet.";
-export const SESSION_FORK_FENCE_CONFLICT =
-  "Transcript changed — reopen to fork from the current state.";
-
 /** A fork always lands in this window; a host without a session window opens it in its own. */
 const FORK_PLACEMENT: SessionDerivePlacement = "this-window";
-
-const CHILD_DELETED_MESSAGE =
-  "The session this request already created was deleted. Nothing new was created.";
 
 /** Why the last submit was refused: the two drawn refusals, or the daemon's own words. */
 type ForkRefusal =
@@ -33,19 +29,20 @@ type ForkRefusal =
   | { kind: "fence_conflict" }
   | { kind: "message"; text: string };
 
-function refusalText(refusal: ForkRefusal | null): string | null {
-  if (refusal?.kind === "fence_conflict") return SESSION_FORK_FENCE_CONFLICT;
+function refusalText(refusal: ForkRefusal | null, locale: Locale): string | null {
+  if (refusal?.kind === "fence_conflict")
+    return m.session_actions_transcript_changed_reopen_to_fork_from_the_current({}, { locale });
   if (refusal?.kind === "message") return refusal.text;
   return null;
 }
 
 /** `null` when the operator left: nothing is drawn. */
-function forkRefusal(error: Error): ForkRefusal | null {
+function forkRefusal(error: Error, locale: Locale): ForkRefusal | null {
   if (error instanceof SessionApiError) {
     if (error.code === "session_turn_in_progress") return { kind: "turn_unsettled" };
     if (error.code === "session_fence_conflict") return { kind: "fence_conflict" };
   }
-  const text = sessionDeriveFailureText(error);
+  const text = sessionDeriveFailureText(error, locale);
   return text === null ? null : { kind: "message", text };
 }
 
@@ -76,6 +73,8 @@ export function useSessionForkDialog({
   onClose,
   placement: handlers,
 }: UseSessionForkDialogInput) {
+  const locale = useLocale();
+
   const [refusal, setRefusal] = useState<ForkRefusal | null>(null);
   const idempotencyKey = useSessionDeriveIdempotencyKey();
   const messageId = point?.messageId.trim() ?? "";
@@ -127,7 +126,13 @@ export function useSessionForkDialog({
       {
         onSuccess: result => {
           if (result.derived.child_deleted || !result.session) {
-            setRefusal({ kind: "message", text: CHILD_DELETED_MESSAGE });
+            setRefusal({
+              kind: "message",
+              text: m.session_actions_the_session_this_request_already_created_was_deleted(
+                {},
+                { locale }
+              ),
+            });
             return;
           }
           onClose();
@@ -135,7 +140,7 @@ export function useSessionForkDialog({
         },
         onError: error => {
           committedChild.noteFailure(error);
-          setRefusal(forkRefusal(error));
+          setRefusal(forkRefusal(error, locale));
         },
       }
     );
@@ -153,8 +158,10 @@ export function useSessionForkDialog({
     previewView: preview.view,
     retryPreview: preview.retry,
     nativeClone,
-    previewRefusal: cutUnsettled ? SESSION_FORK_TURN_UNSETTLED : null,
-    submitError: refusalText(refusal),
+    previewRefusal: cutUnsettled
+      ? m.session_actions_that_turn_hasnt_settled_yet({}, { locale })
+      : null,
+    submitError: refusalText(refusal, locale),
     fenceConflict,
     isSubmitting,
     canSubmit,

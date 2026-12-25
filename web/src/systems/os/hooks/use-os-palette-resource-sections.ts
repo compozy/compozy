@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useExtensionInventory } from "@/systems/extensions";
 import { useMarketplaceCatalog } from "@/systems/marketplace";
 import { useVaultSecrets } from "@/systems/vault";
@@ -37,10 +38,12 @@ export function useOsPaletteResourceSections(
 }
 
 function useVaultSection(context: OsPaletteDomainContext) {
+  const locale = useLocale();
+
   const enabled = paletteDomainEnabled(context, "Vault");
   const vault = useVaultSecrets({}, { enabled });
   if (context.signals === null) return EMPTY_SECTION("Vault");
-  const rows = projectVaultRows(vault.data ?? [], context.scope, context.workspaceNames);
+  const rows = projectVaultRows(vault.data ?? [], context.scope, context.workspaceNames, locale);
   return section(
     "Vault",
     rows.map(row => rowSeed("Vault", row, [row.namespace, row.kind])),
@@ -48,12 +51,15 @@ function useVaultSection(context: OsPaletteDomainContext) {
     enabled,
     context.query,
     context.signals,
-    { limit: context.domainLimit, catalogTotal: rows.length }
+    { limit: context.domainLimit, catalogTotal: rows.length },
+    locale
   );
 }
 
 /** Marketplace installs land in the focused project, or at the user layer outside one. */
 function useMarketplaceSection(context: OsPaletteDomainContext) {
+  const locale = useLocale();
+
   const enabled = paletteDomainEnabled(context, "Marketplace");
   const projectId = context.scope.kind === "project" ? context.scope.workspaceId : null;
   const marketplace = useMarketplaceCatalog(
@@ -73,7 +79,7 @@ function useMarketplaceSection(context: OsPaletteDomainContext) {
           key: `marketplace:${item.source_ref}:${item.entry_id}`,
           label: item.name,
           detail: item.description,
-          workspaceLabel: workspaceLabel(context.scope, projectId, context.workspaceNames),
+          workspaceLabel: workspaceLabel(context.scope, projectId, context.workspaceNames, locale),
           app: "marketplace",
           route: marketplaceEntryRoute({
             source: item.source,
@@ -94,7 +100,8 @@ function useMarketplaceSection(context: OsPaletteDomainContext) {
     {
       limit: context.domainLimit,
       catalogTotal: marketplace.data?.pages[0]?.total ?? 0,
-    }
+    },
+    locale
   );
 }
 
@@ -102,6 +109,7 @@ function useExtensionSection(
   context: OsPaletteDomainContext,
   catalogs: OsPaletteWorkspaceCatalogs
 ) {
+  const locale = useLocale();
   const enabled = paletteDomainEnabled(context, "Extensions");
   const all = context.scope.kind === "all";
   // Outside All projects the inventory follows the destination: a project's, or User's.
@@ -125,8 +133,8 @@ function useExtensionSection(
       rowSeed("Extensions", {
         key: `extension:${workspaceId ?? "published"}:${extension.name}`,
         label: extension.name,
-        detail: extensionRowDetail(extension),
-        workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames),
+        detail: extensionRowDetail(extension, locale),
+        workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames, locale),
         app: "marketplace",
         route: marketplaceEntryRoute({
           source: extension.marketplace?.source,
@@ -148,6 +156,7 @@ function useExtensionSection(
       catalogTotal: all
         ? catalogs.publishedExtensions.length + catalogs.workspaceExtensions.length
         : published.data?.length,
-    }
+    },
+    locale
   );
 }

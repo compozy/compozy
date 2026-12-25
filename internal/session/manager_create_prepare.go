@@ -78,7 +78,7 @@ func (m *Manager) resolveCreateStartSpec(ctx context.Context, opts *CreateOpts) 
 		worktreeID:               location.worktreeID,
 		worktreeRoot:             location.worktreeRoot,
 		cwd:                      location.cwd,
-		promptOverlay:            strings.TrimSpace(opts.PromptOverlay),
+		promptOverlay:            overlayWithSideBoundary(lineage, opts.PromptOverlay),
 		contractOverlay:          strings.TrimSpace(opts.ContractOverlay),
 		runtimeMode:              strings.TrimSpace(opts.RuntimeMode),
 		sessionType:              sessionType,
@@ -216,6 +216,9 @@ func (m *Manager) createSessionLineage(
 ) (string, *store.SessionLineage, error) {
 	sessionID, err := m.createSessionID(opts.DesiredSessionID)
 	if err != nil {
+		return "", nil, err
+	}
+	if err := m.unlinkInferredParent(ctx, workspaceID, opts); err != nil {
 		return "", nil, err
 	}
 	lineage, err := m.normalizeCreateOptsLineage(ctx, sessionID, sessionType, workspaceID, opts)

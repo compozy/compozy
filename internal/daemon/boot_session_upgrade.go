@@ -2,8 +2,8 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -11,15 +11,34 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/store/sessiondb"
 )
 
-// bootSessionWorkers bounds per-session boot work that has to open a session database.
-const bootSessionWorkers = 4
+const (
+	minBootSessionWorkers = 4
+	// maxBootSessionWorkers bounds memory: each worker can hold the largest transcript entry of a session.
+	maxBootSessionWorkers = 12
+)
+
+// bootSessionWorkers bounds per-session boot work that has to open a session database. The work is
+// CPU-bound and the daemon serves no reads yet, so it uses half of the available processors.
+var bootSessionWorkers = bootSessionWorkerCount(runtime.GOMAXPROCS(0))
+
+func bootSessionWorkerCount(processors int) int {
+	return min(max(processors/2, minBootSessionWorkers), maxBootSessionWorkers)
+}
 
 type sessionDatabaseUpgrader interface {
 	UpgradeSessionDatabase(context.Context, string) error
+}
+
+type sessionRewindReader interface {
+	HasPendingRewind(context.Context, string) (bool, error)
+}
+
+type sessionRestartReader interface {
+	RestartInterruptionSettled(context.Context, string) (bool, error)
 }
 
 type bootSessionUpgradeOutcome int
@@ -28,26 +47,41 @@ const (
 	bootSessionUpgradeSkipped bootSessionUpgradeOutcome = iota
 	bootSessionUpgradeUnchanged
 	bootSessionUpgradeOpened
-	bootSessionUpgradeRefused
 )
 
-// bootSessionUpgradeProgress serializes the restart journal's counts across the worker pool.
-type bootSessionUpgradeProgress struct {
+// bootSessionProgress serializes the restart journal's counts of one stage across the worker pool.
+// A nil progress reports nothing.
+type bootSessionProgress struct {
 	mu        sync.Mutex
 	report    globaldb.MigrationProgressFunc
+	stage     string
 	total     int64
 	completed int64
 }
 
-func (p *bootSessionUpgradeProgress) start() {
-	p.report.Report(globaldb.MigrationProgress{
-		Stage: globaldb.MigrationStageSessionHistoryUpgrade, Total: p.total,
-	})
+// startBootSessionProgress reports a stage with a fixed total. A pass without work reports nothing.
+func startBootSessionProgress(
+	report globaldb.MigrationProgressFunc, stage string, total int,
+) *bootSessionProgress {
+	if total == 0 {
+		return nil
+	}
+	report.Report(globaldb.MigrationProgress{Stage: stage, Total: int64(total)})
+	return &bootSessionProgress{report: report, stage: stage, total: int64(total)}
 }
 
-// advance counts finished sessions. The last one is reported by the stage clearing instead.
-func (p *bootSessionUpgradeProgress) advance(count int64) {
-	if count <= 0 {
+// finish clears the stage from the journal. Each stage calls it on every exit, so a later boot step
+// never inherits its idle window.
+func (p *bootSessionProgress) finish() {
+	if p == nil {
+		return
+	}
+	p.report.Report(globaldb.MigrationProgress{Stage: p.stage, Done: true})
+}
+
+// advance counts finished work. The last count is reported by the stage clearing instead.
+func (p *bootSessionProgress) advance(count int64) {
+	if p == nil || count <= 0 {
 		return
 	}
 	p.mu.Lock()
@@ -56,9 +90,7 @@ func (p *bootSessionUpgradeProgress) advance(count int64) {
 	if p.completed >= p.total {
 		return
 	}
-	p.report.Report(globaldb.MigrationProgress{
-		Stage: globaldb.MigrationStageSessionHistoryUpgrade, Completed: p.completed, Total: p.total,
-	})
+	p.report.Report(globaldb.MigrationProgress{Stage: p.stage, Completed: p.completed, Total: p.total})
 }
 
 // upgradeBootSessionDatabases brings every retained session database to the current schema and
@@ -66,6 +98,8 @@ func (p *bootSessionUpgradeProgress) advance(count int64) {
 // against the same schema head is not opened again; every other session is verified by a bounded
 // worker pool. A coordinated-restart replacement reports each session to the restart journal, so
 // the desktop shows real counts while a large history upgrades instead of a frozen install stage.
+// A session that cannot be opened is held back and its files stay unchanged: corruption, a missing or
+// foreign database, an incompatible schema or a timeout of one session never stops the start.
 func upgradeBootSessionDatabases(
 	ctx context.Context,
 	state *bootState,
@@ -78,26 +112,12 @@ func upgradeBootSessionDatabases(
 		return infos, nil
 	}
 	startedAt := time.Now()
-	tracker := &bootSessionUpgradeProgress{report: progress, total: int64(len(infos))}
-	tracker.start()
-	// The journal clears the stage on every exit so a later boot step never inherits its idle window.
-	defer progress.Report(globaldb.MigrationProgress{Stage: globaldb.MigrationStageSessionHistoryUpgrade, Done: true})
+	tracker := startBootSessionProgress(progress, globaldb.MigrationStageSessionHistoryUpgrade, len(infos))
+	defer tracker.finish()
 
-	outcomes := make([]bootSessionUpgradeOutcome, len(infos))
-	pending := make([]int, 0, len(infos))
-	var settled int64
-	for index, info := range infos {
-		switch {
-		case info == nil || strings.TrimSpace(info.ID) == "":
-			settled++
-		case watermarks.verified(info.ID):
-			outcomes[index] = bootSessionUpgradeUnchanged
-			settled++
-		default:
-			pending = append(pending, index)
-		}
-	}
-	tracker.advance(settled)
+	refusals := make([]error, len(infos))
+	outcomes, pending := planBootSessionUpgrades(infos, watermarks)
+	tracker.advance(int64(len(infos) - len(pending)))
 
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(bootSessionWorkers)
@@ -107,14 +127,15 @@ func upgradeBootSessionDatabases(
 		}
 		info := infos[index]
 		group.Go(func() error {
-			outcome, err := upgradeBootSessionDatabase(groupCtx, state, upgrader, info)
-			if err != nil {
-				return err
+			err := upgrader.UpgradeSessionDatabase(groupCtx, info.ID)
+			if canceled := bootPassCanceled(groupCtx, err); canceled != nil {
+				return fmt.Errorf("daemon: retained session database upgrade canceled: %w", canceled)
 			}
-			if outcome == bootSessionUpgradeOpened {
-				watermarks.recordVerified(info.ID)
+			if err == nil {
+				outcomes[index] = bootSessionUpgradeOpened
+				recordUpgradedBootSession(groupCtx, state, watermarks, info)
 			}
-			outcomes[index] = outcome
+			refusals[index] = err
 			tracker.advance(1)
 			return nil
 		})
@@ -127,51 +148,73 @@ func upgradeBootSessionDatabases(
 	}
 
 	ready := make([]*session.Info, 0, len(infos))
-	counts := make(map[bootSessionUpgradeOutcome]int, 4)
+	counts := make(map[bootSessionUpgradeOutcome]int, 2)
 	for index, outcome := range outcomes {
-		counts[outcome]++
-		if outcome == bootSessionUpgradeUnchanged || outcome == bootSessionUpgradeOpened {
+		if outcome != bootSessionUpgradeSkipped {
+			counts[outcome]++
 			ready = append(ready, infos[index])
 		}
+	}
+	failures := bootSessionFailures(infos, refusals)
+	// An unchanged session counts as readable, because its boot proof reads the database file.
+	if err := sharedSessionStorageFailure(len(ready), failures); err != nil {
+		return nil, err
+	}
+	for index := range failures {
+		state.holdSession(ctx, bootStepDatabaseUpgrade, failures[index])
 	}
 	state.logger.InfoContext(ctx, "daemon: retained session databases ready",
 		"sessions", len(infos),
 		"unchanged_sessions", counts[bootSessionUpgradeUnchanged],
 		"opened_sessions", counts[bootSessionUpgradeOpened],
-		"refused_sessions", counts[bootSessionUpgradeRefused],
+		"refused_sessions", len(failures),
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
 }
 
-func upgradeBootSessionDatabase(
+// planBootSessionUpgrades returns the positions of the sessions that this boot must open.
+func planBootSessionUpgrades(
+	infos []*session.Info,
+	watermarks *bootSessionWatermarks,
+) ([]bootSessionUpgradeOutcome, []int) {
+	outcomes := make([]bootSessionUpgradeOutcome, len(infos))
+	pending := make([]int, 0, len(infos))
+	for index, info := range infos {
+		switch {
+		case info == nil || strings.TrimSpace(info.ID) == "":
+		case watermarks.verified(info.ID):
+			outcomes[index] = bootSessionUpgradeUnchanged
+		default:
+			pending = append(pending, index)
+		}
+	}
+	return outcomes, pending
+}
+
+// recordUpgradedBootSession records what this boot proved about a session it opened. The recovery reads
+// run here because the pool still holds the reader of the upgrade; recovery then opens only the
+// sessions without that proof. A failed read is no proof, and recovery reports it.
+func recordUpgradedBootSession(
 	ctx context.Context,
 	state *bootState,
-	upgrader sessionDatabaseUpgrader,
+	watermarks *bootSessionWatermarks,
 	info *session.Info,
-) (bootSessionUpgradeOutcome, error) {
-	if err := ctx.Err(); err != nil {
-		return bootSessionUpgradeSkipped, fmt.Errorf("daemon: retained session database upgrade canceled: %w", err)
+) {
+	if watermarks == nil {
+		return
 	}
-	err := upgrader.UpgradeSessionDatabase(ctx, info.ID)
-	if err == nil {
-		return bootSessionUpgradeOpened, nil
+	before, stamped := watermarks.stamp(info.ID)
+	rewindClear, restartSettled := false, false
+	if reader, ok := state.sessions.(sessionRewindReader); ok && stamped {
+		pending, err := reader.HasPendingRewind(ctx, info.ID)
+		rewindClear = err == nil && !pending
 	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return bootSessionUpgradeSkipped,
-			fmt.Errorf("daemon: retained session database upgrade canceled: %w", ctxErr)
+	// Only a session that a shutdown stopped is a candidate for the restart pass.
+	if reader, ok := state.sessions.(sessionRestartReader); ok && stamped && info.StopReason == store.StopShutdown {
+		settled, err := reader.RestartInterruptionSettled(ctx, info.ID)
+		restartSettled = err == nil && settled
 	}
-	identityRefused := errors.Is(err, sessiondb.ErrSessionDBOwnerMismatch) ||
-		errors.Is(err, sessiondb.ErrSessionDBOwnerMissing) ||
-		errors.Is(err, sessiondb.ErrSessionDBFamilyChanged)
-	if identityRefused &&
-		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		state.logger.WarnContext(ctx, "daemon: retained session database refused",
-			"session_id", info.ID,
-			"workspace_id", info.WorkspaceID,
-			"error", err,
-		)
-		return bootSessionUpgradeRefused, nil
-	}
-	return bootSessionUpgradeSkipped, fmt.Errorf("daemon: upgrade retained session database %q: %w", info.ID, err)
+	watermarks.recordVerified(info.ID)
+	watermarks.recordRecoveryReads(info.ID, before, rewindClear, restartSettled)
 }

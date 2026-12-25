@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -19,8 +18,10 @@ import (
 
 const (
 	sessionSQLiteStmtCacheLimit = 64
-	sessionSQLiteCacheKB        = -4096
-	sessionSQLiteMapBytes       = 16 << 20
+	// sessionSQLiteCacheKB holds the pages that the file mapping cannot serve: WAL frames and
+	// the pages of an open write transaction. A private page costs about twice its size in the
+	// SQLite allocator, and the allocator keeps its high-water mark for the life of the process.
+	sessionSQLiteCacheKB = -1024
 )
 
 type sessionSQLiteConnector struct {
@@ -31,9 +32,24 @@ type sessionSQLiteConnector struct {
 	readOnly   bool
 	identityMu sync.RWMutex
 	identity   os.FileInfo
+	// lease is set when the caller already holds the family for this handle.
+	lease *FamilyLease
+	// releaseFamily ends the use that keeps maintenance away while the handle is open.
+	releaseFamily func()
 }
 
-var _ driver.Connector = (*sessionSQLiteConnector)(nil)
+var (
+	_ driver.Connector = (*sessionSQLiteConnector)(nil)
+	_ io.Closer        = (*sessionSQLiteConnector)(nil)
+)
+
+// Close runs when the handle closes.
+func (c *sessionSQLiteConnector) Close() error {
+	if c.releaseFamily != nil {
+		c.releaseFamily()
+	}
+	return nil
+}
 
 func (c *sessionSQLiteConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	if ctx == nil {
@@ -42,11 +58,15 @@ func (c *sessionSQLiteConnector) Connect(ctx context.Context) (driver.Conn, erro
 	if c == nil || c.driver == nil {
 		return nil, errors.New("store: session sqlite connector is required")
 	}
-	lease, err := AcquireFamilyLease(ctx, c.path)
-	if err != nil {
-		return nil, err
+	lease := c.lease
+	if lease == nil {
+		acquired, err := AcquireFamilyLease(ctx, c.path)
+		if err != nil {
+			return nil, err
+		}
+		defer acquired.Release()
+		lease = acquired
 	}
-	defer lease.Release()
 	pinned, cleanPath, err := lease.pinFile(c.path)
 	if err != nil {
 		return nil, err
@@ -208,59 +228,6 @@ func closePinnedSessionSQLiteDriverConnection(
 	return closeSessionSQLiteDriverConnection(connection, primaryErr)
 }
 
-func openGuardedSessionSQLite(
-	ctx context.Context,
-	owner store.SessionDBOwner,
-	path string,
-	readOnly bool,
-) (*sql.DB, error) {
-	mode := "rw"
-	if readOnly {
-		mode = "ro"
-	}
-	connector := &sessionSQLiteConnector{
-		driver:   &sqlite.Driver{},
-		dsn:      sessionSQLiteOperationalDSN(path, mode),
-		path:     path,
-		owner:    owner,
-		readOnly: readOnly,
-	}
-	db := sql.OpenDB(connector)
-	if readOnly {
-		db.SetMaxOpenConns(1)
-		db.SetMaxIdleConns(1)
-	} else {
-		// SQLite serializes writes through one active transaction at a time; keeping two idle
-		// connections preserves warm statement caches for the writer and one concurrent reader
-		// without retaining excess page/statement cache memory across dozens of open sessions.
-		db.SetMaxOpenConns(8)
-		db.SetMaxIdleConns(2)
-	}
-	if err := db.PingContext(ctx); err != nil {
-		primaryErr := fmt.Errorf("store: open guarded session sqlite database %q: %w", path, err)
-		if closeErr := db.Close(); closeErr != nil {
-			primaryErr = errors.Join(
-				primaryErr,
-				fmt.Errorf("store: close rejected session sqlite database: %w", closeErr),
-			)
-		}
-		return nil, primaryErr
-	}
-	return db, nil
-}
-
-func sessionSQLiteModeDSN(path, mode string) string {
-	u := url.URL{Scheme: "file", Path: store.SqliteFilePath(path)}
-	query := u.Query()
-	query.Set("mode", mode)
-	u.RawQuery = query.Encode()
-	return u.String()
-}
-
-func sessionSQLiteOperationalDSN(path, mode string) string {
-	return sessionSQLiteModeDSN(path, mode)
-}
-
 func verifySessionDBOwnerConnection(
 	ctx context.Context,
 	connection sqlite.ExecQuerierContext,
@@ -405,7 +372,7 @@ func configureReadOnlySessionSQLiteConnection(
 		fmt.Sprintf("PRAGMA cache_size = %d", sessionSQLiteCacheKB),
 	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", sessionSQLiteMapBytes))
+		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", store.MaxSQLiteReadMapBytes()))
 	}
 	pragmas = append(pragmas, "PRAGMA query_only = ON")
 	for _, pragma := range pragmas {
@@ -446,7 +413,7 @@ func configureWritableSessionSQLiteConnection(
 		fmt.Sprintf("PRAGMA cache_size = %d", sessionSQLiteCacheKB),
 	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", sessionSQLiteMapBytes))
+		pragmas = append(pragmas, fmt.Sprintf("PRAGMA mmap_size = %d", store.MaxSQLiteReadMapBytes()))
 	}
 	for _, pragma := range pragmas {
 		if err := execSessionSQLiteConnectionPragma(ctx, connection, pragma); err != nil {

@@ -47,6 +47,12 @@ func (n Notification) render(withOutput bool) string {
 		"<status>" + status + "</status>",
 	}
 	lines = append(lines, targetLines(n.Outcome.Targets)...)
+	if mon.Kind == KindBrowser {
+		lines = append(lines, "<tab-id>"+sanitizeLine(mon.BrowserTabID)+"</tab-id>")
+		if n.Outcome.CloseReason != "" {
+			lines = append(lines, "<close-reason>"+sanitizeLine(n.Outcome.CloseReason)+"</close-reason>")
+		}
+	}
 	if mon.TerminalID != "" {
 		lines = append(lines, "<terminal-id>"+mon.TerminalID+"</terminal-id>")
 	}
@@ -89,6 +95,12 @@ func targetLines(targets []TargetStatus) []string {
 }
 
 func statusLine(mon Monitor, outcome Outcome) string {
+	if mon.Kind == KindBrowser {
+		if outcome.Reason == ReasonMatch {
+			return sanitizeLine(mon.Until)
+		}
+		return sanitizeLine(outcome.Reason)
+	}
 	if mon.Kind == KindSession && outcome.Reason == ReasonTimeout {
 		return "timed out before the condition was met; unmatched sessions may still be working"
 	}

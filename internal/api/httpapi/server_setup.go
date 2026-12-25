@@ -11,8 +11,6 @@ import (
 
 	"github.com/compozy/compozy/internal/api/ginutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
-
-	"github.com/gin-gonic/gin"
 )
 
 func newDefaultServer(homePaths compozyconfig.HomePaths) *Server {
@@ -101,10 +99,9 @@ func (s *Server) ensureEngine() {
 	}
 
 	s.engine = ginutil.NewEngine()
-	s.engine.Use(gin.Recovery())
-	s.engine.Use(requestLoggingMiddleware(s.logger))
-	s.engine.Use(s.appTokenAuthMiddleware())
-	s.engine.Use(corsMiddleware(s.host))
+	s.engine.Use(filePreviewBoundary(), requestLoggingMiddleware(s.logger, s.engine), ginutil.Recovery(s.logger))
+	s.engine.Use(outsideFilePreviews(s.appTokenAuthMiddleware()))
+	s.engine.Use(outsideFilePreviews(corsMiddleware(s.host)))
 	s.engine.Use(requestBodyLimitMiddlewareWithUploadLimits(
 		maxAPIRequestBodyBytes,
 		uploadRouteBodyLimits(s.config.Session),

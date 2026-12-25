@@ -1,6 +1,9 @@
 package daemon
 
-import "github.com/compozy/compozy/internal/api/contract"
+import (
+	"github.com/compozy/compozy/internal/api/contract"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 type nativeSessionTargetInput struct {
 	SessionID string `json:"session_id"`
@@ -47,8 +50,10 @@ type nativeSessionApproveInput struct {
 }
 
 type nativeSessionClarifyAnswerInput struct {
-	SessionID string `json:"session_id"`
-	RequestID string `json:"request_id"`
-	Choice    *int   `json:"choice"`
-	Text      string `json:"text"`
+	Cancel    bool                                `json:"cancel"`
+	Answers   []toolspkg.ClarifyItemAnswerRequest `json:"answers"`
+	SessionID string                              `json:"session_id"`
+	RequestID string                              `json:"request_id"`
+	Choice    *int                                `json:"choice"`
+	Text      string                              `json:"text"`
 }

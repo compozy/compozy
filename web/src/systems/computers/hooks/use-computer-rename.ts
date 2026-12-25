@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/computers";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -23,6 +25,8 @@ export interface ComputerRenameState {
  * CompozyOS Cloud first. A refusal stays in the dialog as an inline error.
  */
 export function useComputerRename(): ComputerRenameState {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [target, setTargetState] = useState<ComputerFixture | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,11 +51,13 @@ export function useComputerRename(): ComputerRenameState {
       setTargetState(null);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-      toast.success(`Renamed computer to ${vars.name}.`);
+      toast.success(m.computers_renamed_computer_to_name({ name: vars.name }, { locale }));
     },
     onError: (err, vars) => {
       if (vars.scope !== scope.current) return;
-      setError(err instanceof Error ? err.message : "Couldn't rename the computer.");
+      setError(
+        err instanceof Error ? err.message : m.computers_couldnt_rename_the_computer({}, { locale })
+      );
     },
   });
 

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import * as React from "react";
 
@@ -13,7 +15,7 @@ type MarkName = "bold" | "italic" | "strike" | "code" | "bulletList" | "orderedL
 
 interface ToolbarAction {
   name: Exclude<MarkName, "link">;
-  label: string;
+  label: typeof m.ui_controls_bold;
   icon: typeof Bold;
   run: (editor: Editor) => void;
 }
@@ -21,37 +23,37 @@ interface ToolbarAction {
 const ACTIONS: readonly ToolbarAction[] = [
   {
     name: "bold",
-    label: "Bold",
+    label: m.ui_controls_bold,
     icon: Bold,
     run: e => e.chain().focus().toggleBold().run(),
   },
   {
     name: "italic",
-    label: "Italic",
+    label: m.ui_controls_italic,
     icon: Italic,
     run: e => e.chain().focus().toggleItalic().run(),
   },
   {
     name: "strike",
-    label: "Strikethrough",
+    label: m.ui_controls_strikethrough,
     icon: Strikethrough,
     run: e => e.chain().focus().toggleStrike().run(),
   },
   {
     name: "code",
-    label: "Inline code",
+    label: m.ui_controls_inline_code,
     icon: Code,
     run: e => e.chain().focus().toggleCode().run(),
   },
   {
     name: "bulletList",
-    label: "Bulleted list",
+    label: m.ui_controls_bulleted_list,
     icon: List,
     run: e => e.chain().focus().toggleBulletList().run(),
   },
   {
     name: "orderedList",
-    label: "Numbered list",
+    label: m.ui_controls_numbered_list,
     icon: ListOrdered,
     run: e => e.chain().focus().toggleOrderedList().run(),
   },
@@ -85,6 +87,7 @@ function normalizeHref(raw: string): string | null {
 }
 
 function LinkControl({ editor, active }: { editor: Editor | null; active: boolean }) {
+  const locale = useLocale();
   const [open, setOpen] = React.useState(false);
   const [href, setHref] = React.useState("");
   // A typed address the editor refuses keeps the current link; only a blank one removes it.
@@ -110,7 +113,13 @@ function LinkControl({ editor, active }: { editor: Editor | null; active: boolea
     <Popover open={open} onOpenChange={openChange}>
       <PopoverTrigger
         render={
-          <Toggle aria-label="Link" disabled={!editor} pressed={active} size="sm" title="Link" />
+          <Toggle
+            aria-label={m.ui_controls_link({}, { locale })}
+            disabled={!editor}
+            pressed={active}
+            size="sm"
+            title={m.ui_controls_link({}, { locale })}
+          />
         }
       >
         <Link2 aria-hidden="true" />
@@ -119,7 +128,7 @@ function LinkControl({ editor, active }: { editor: Editor | null; active: boolea
         <form className="flex items-center gap-1.5" onSubmit={apply}>
           <Input
             aria-invalid={invalid}
-            aria-label="Link address"
+            aria-label={m.ui_controls_link_address({}, { locale })}
             autoFocus
             className="h-button-sm"
             onChange={event => setHref(event.target.value)}
@@ -127,7 +136,9 @@ function LinkControl({ editor, active }: { editor: Editor | null; active: boolea
             value={href}
           />
           <Button disabled={invalid} size="sm" type="submit">
-            {href.trim() === "" && active ? "Remove" : "Apply"}
+            {href.trim() === "" && active
+              ? m.ui_controls_remove({}, { locale })
+              : m.ui_controls_apply({}, { locale })}
           </Button>
         </form>
       </PopoverContent>
@@ -145,6 +156,7 @@ export function MarkdownEditorToolbar({
   disabled: boolean;
   label: string;
 }) {
+  const locale = useLocale();
   const active =
     useEditorState({
       editor,
@@ -171,13 +183,13 @@ export function MarkdownEditorToolbar({
     >
       {ACTIONS.map(action => (
         <Toggle
-          aria-label={action.label}
+          aria-label={action.label({}, { locale })}
           disabled={disabled || !editor}
           key={action.name}
           onPressedChange={() => editor && action.run(editor)}
           pressed={active[action.name]}
           size="sm"
-          title={action.label}
+          title={action.label({}, { locale })}
         >
           <action.icon aria-hidden="true" />
         </Toggle>

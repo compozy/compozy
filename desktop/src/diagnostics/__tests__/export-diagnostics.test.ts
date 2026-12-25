@@ -116,4 +116,117 @@ describe("desktop diagnostic exporter", () => {
       await rm(home, { recursive: true, force: true });
     }
   });
+
+  /** Exports the given log files of the run "boot-now", which follows the crash of "boot-crashed". */
+  async function exportedLogs(files: (home: string) => Record<string, readonly object[]>) {
+    const home = await mkdtemp(join(tmpdir(), "compozy-diagnostics-logs-"));
+    const logs = join(home, "logs");
+    const extracted = join(home, "extracted");
+    await mkdir(logs);
+    await mkdir(extracted);
+    try {
+      for (const [name, records] of Object.entries(files(home))) {
+        await writeFile(
+          join(logs, name),
+          records.map(record => `${JSON.stringify(record)}\n`).join("")
+        );
+      }
+      const { bundle_path: file } = await exportDiagnostics({
+        home,
+        logs,
+        report: {
+          schema_version: 1,
+          boot_id: "boot-now",
+          boot_phase: "error",
+          app_version: "1.0.0",
+          runtime_version: null,
+          runtime_owned: null,
+          current_error: null,
+          previous_crash: {
+            boot_id: "boot-crashed",
+            boot_phase: "product",
+            started_at: "2026-08-16T11:00:00Z",
+          },
+        },
+      });
+      await extract({ file, cwd: extracted });
+      const read = async (name: string) => await readFile(join(extracted, name), "utf8");
+      return {
+        desktop: await read("desktop.log"),
+        bootstrap: await read("desktop-bootstrap.jsonl"),
+      };
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+  const line = (boot: string, message: string, fields: object = {}) => ({
+    timestamp: "2026-08-16T12:00:00.000Z",
+    level: "ERROR",
+    boot_id: boot,
+    message,
+    ...fields,
+  });
+  const parse = (log: string) =>
+    log
+      .trimEnd()
+      .split("\n")
+      .map(text => JSON.parse(text) as Record<string, unknown>);
+
+  // Invariant: the bundle names the cause of a failure and has the run that crashed before it.
+  it("Should export the cause of each failure of this run and of the run that crashed", async () => {
+    const { desktop, bootstrap } = await exportedLogs(home => ({
+      "desktop.log.1": [line("boot-other", "An older run"), line("boot-crashed", "The crash")],
+      "desktop.log": [
+        line("boot-now", "bootstrap runtime", { error: `open ${join(home, "data")}: denied` }),
+        line("boot-now", "read the account", { error: "token=raw-secret", step: 7 }),
+      ],
+      "desktop-bootstrap.jsonl": [
+        line("boot-now", "The start failed", { phase: "start", status: "failed" }),
+      ],
+    }));
+    const exported = { timestamp: "2026-08-16T12:00:00.000Z", level: "error" };
+    expect(parse(desktop)).toEqual([
+      { ...exported, boot_id: "boot-crashed", message: "The crash" },
+      {
+        ...exported,
+        boot_id: "boot-now",
+        message: "bootstrap runtime",
+        error: `open ${join("[redacted]", "data")}: denied`,
+      },
+      {
+        ...exported,
+        boot_id: "boot-now",
+        message: "read the account",
+        error: "[redacted]",
+      },
+    ]);
+    expect(parse(bootstrap)).toEqual([
+      {
+        ...exported,
+        boot_id: "boot-now",
+        message: "The start failed",
+        phase: "start",
+        status: "failed",
+      },
+    ]);
+  });
+
+  // Invariant: `compozy app diagnose --bundle` accepts each archive: 16 KiB for a log, 48 KiB in all.
+  it("Should keep the newest complete lines of a long run inside the limits of the CLI", async () => {
+    const run = Array.from({ length: 400 }, (_, index) =>
+      line("boot-now", `Upgrading CompozyOS data, step ${index}`, { phase: "provision" })
+    );
+    const logs = await exportedLogs(() => ({
+      "desktop.log": run,
+      "desktop-bootstrap.jsonl.1": run.slice(0, 390),
+      "desktop-bootstrap.jsonl": run.slice(390),
+    }));
+    for (const log of [logs.desktop, logs.bootstrap]) {
+      const bytes = Buffer.byteLength(log);
+      expect(bytes).toBeLessThanOrEqual(16 * 1024);
+      expect(bytes).toBeGreaterThan(15 * 1024);
+      const messages = parse(log).map(record => record.message);
+      expect(messages).toEqual(run.slice(-messages.length).map(record => record.message));
+    }
+  });
 });

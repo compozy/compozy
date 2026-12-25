@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
@@ -15,6 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@compozy/ui";
+
+import { isSingular } from "@/lib/plural";
 
 import {
   buildInventoryRow,
@@ -94,7 +99,9 @@ export function LoopNodeInventoryView({
   onClearFilters,
   onLoadMore,
 }: LoopNodeInventoryViewProps) {
-  const rows = items.map(item => buildInventoryRow(item, nowMs));
+  const locale = useLocale();
+
+  const rows = items.map(item => buildInventoryRow(item, nowMs, locale));
   const filtered = loopFilter !== "" || runFilter !== "";
   return (
     <LoopNodeInventorySection>
@@ -103,10 +110,10 @@ export function LoopNodeInventoryView({
           {/* No count badges: the route publishes `{items, next_cursor}` and no
               totals, so a per-state number here would be invented (SD-007). */}
           <PillGroup
-            aria-label="Step inventory state"
+            aria-label={m.loops_step_inventory_state({}, { locale })}
             items={LOOP_NODE_INVENTORY_STATES.map(value => ({
               value,
-              label: LOOP_NODE_INVENTORY_LABELS[value],
+              label: LOOP_NODE_INVENTORY_LABELS(locale)[value],
               testId: `loop-node-inventory-state-${value}`,
             }))}
             onChange={onStateChange}
@@ -130,7 +137,7 @@ export function LoopNodeInventoryView({
               type="button"
               variant="ghost"
             >
-              Clear filters
+              {m.loops_clear_filters({}, { locale })}
             </Button>
           ) : null}
         </ListingToolbar.Leading>
@@ -159,16 +166,25 @@ function InventoryLoopFilter({
   loopOptions,
   onLoopFilterChange,
 }: Pick<LoopNodeInventoryViewProps, "loopFilter" | "loopOptions" | "onLoopFilterChange">) {
+  const locale = useLocale();
+
   return (
     <Select
       onValueChange={value => onLoopFilterChange(value === ALL_LOOPS ? "" : (value ?? ""))}
       value={loopFilter === "" ? ALL_LOOPS : loopFilter}
     >
-      <SelectTrigger className="w-48" data-testid="loop-node-inventory-loop-filter" size="sm">
-        <SelectValue>{loopFilter === "" ? "All loops" : loopFilter}</SelectValue>
+      <SelectTrigger
+        aria-label={m.loops_filter_by_loop({}, { locale })}
+        className="w-48"
+        data-testid="loop-node-inventory-loop-filter"
+        size="sm"
+      >
+        <SelectValue>
+          {loopFilter === "" ? m.loops_all_loops({}, { locale }) : loopFilter}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={ALL_LOOPS}>All loops</SelectItem>
+        <SelectItem value={ALL_LOOPS}>{m.loops_all_loops({}, { locale })}</SelectItem>
         {loopOptions.map(name => (
           <SelectItem key={name} value={name}>
             {name}
@@ -184,16 +200,23 @@ function InventoryRunFilter({
   runOptions,
   onRunFilterChange,
 }: Pick<LoopNodeInventoryViewProps, "runFilter" | "runOptions" | "onRunFilterChange">) {
+  const locale = useLocale();
+
   return (
     <Select
       onValueChange={value => onRunFilterChange(value === ALL_RUNS ? "" : (value ?? ""))}
       value={runFilter === "" ? ALL_RUNS : runFilter}
     >
-      <SelectTrigger className="w-48" data-testid="loop-node-inventory-run-filter" size="sm">
-        <SelectValue>{runFilter === "" ? "All runs" : runFilter}</SelectValue>
+      <SelectTrigger
+        aria-label={m.loops_filter_by_run({}, { locale })}
+        className="w-48"
+        data-testid="loop-node-inventory-run-filter"
+        size="sm"
+      >
+        <SelectValue>{runFilter === "" ? m.loops_all_runs({}, { locale }) : runFilter}</SelectValue>
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={ALL_RUNS}>All runs</SelectItem>
+        <SelectItem value={ALL_RUNS}>{m.loops_all_runs({}, { locale })}</SelectItem>
         {runOptions.map(id => (
           <SelectItem key={id} value={id}>
             {id}
@@ -227,15 +250,17 @@ function InventoryResults({
   onClearFilters: () => void;
   onLoadMore: () => void;
 }) {
+  const locale = useLocale();
+
   if (isLoading) return <LoopNodeInventorySkeleton state={state} view={view} />;
   if (rows.length === 0) {
-    const empty = inventoryEmptyCopy(state, filtered);
+    const empty = inventoryEmptyCopy(state, filtered, locale);
     return (
       <Empty
         action={
           filtered ? (
             <Button onClick={onClearFilters} size="sm" type="button" variant="secondary">
-              Clear filters
+              {m.loops_clear_filters({}, { locale })}
             </Button>
           ) : undefined
         }
@@ -251,6 +276,18 @@ function InventoryResults({
   return <InventoryRows rows={rows} {...page} />;
 }
 
+function inventoryCountLabel(count: number, hasMore: boolean, locale: Locale): string {
+  const singular = isSingular(count, locale);
+  if (hasMore) {
+    return singular
+      ? m.loops_showing_loaded_steps_one({ count }, { locale })
+      : m.loops_showing_loaded_steps_other({ count }, { locale });
+  }
+  return singular
+    ? m.loops_showing_all_steps_one({ count }, { locale })
+    : m.loops_showing_all_steps_other({ count }, { locale });
+}
+
 function InventoryFoot({
   hasMore,
   isFetchingNextPage = false,
@@ -262,13 +299,15 @@ function InventoryFoot({
   loadedCount: number;
   onLoadMore: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className={INVENTORY_FOOT_CLASS}>
       <span
         className="font-mono text-pill-group-badge text-faint"
         data-testid="loop-node-inventory-foot"
       >
-        {hasMore ? `Showing ${loadedCount} loaded · more available` : `Showing all ${loadedCount}`}
+        {inventoryCountLabel(loadedCount, hasMore, locale)}
       </span>
       {hasMore ? (
         <Button
@@ -279,7 +318,7 @@ function InventoryFoot({
           type="button"
           variant="secondary"
         >
-          {isFetchingNextPage ? "Loading…" : "Load more"}
+          {isFetchingNextPage ? m.loops_loading({}, { locale }) : m.loops_load_more({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -366,6 +405,8 @@ function InventoryCards({
   loadedCount: number;
   onLoadMore: () => void;
 }) {
+  const locale = useLocale();
+
   const bindingSearch = useWindowBindingSearch();
   return (
     <div>
@@ -384,7 +425,7 @@ function InventoryCards({
                   {row.label}
                 </span>
                 <span className="shrink-0 text-eyebrow text-fg-2">
-                  {LOOP_NODE_INVENTORY_LABELS[row.state]}
+                  {LOOP_NODE_INVENTORY_LABELS(locale)[row.state]}
                 </span>
               </span>
               <CatalogCard.Description className="line-clamp-2">

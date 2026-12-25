@@ -1,3 +1,4 @@
+import type { components } from "@compozy/client";
 import type { TranscriptMessage } from "../types";
 import { primarySessionFixture } from "./fixtures";
 
@@ -136,4 +137,48 @@ export const interleavedExchangesTranscript: TranscriptMessage[] = [
     },
     parts: [{ type: "text", text: "Session reply received.", state: "done" }],
   },
+];
+
+function sentAnswer(turn: string, text: string, interim: boolean) {
+  return {
+    id: turn,
+    role: "assistant",
+    parts: [{ type: "text", text, state: "done" }],
+    sent_replies: [
+      {
+        watch_id: "watch-retries",
+        message_id: "retries",
+        answer_id: `answer-${turn}`,
+        turn_id: turn,
+        sender_session_id: peer,
+        sender_workspace_id: workspace,
+        sender_title: billingPeer.name,
+        outcome: "completed",
+        interim,
+      },
+    ],
+  } satisfies TranscriptMessage & { sent_replies: components["schemas"]["SessionReplySent"][] };
+}
+
+export const sentRepliesTranscript = [
+  prompt("retries", "Can you check whether the retry limit applies to each job?", 15, {
+    kind: "session",
+    session_id: peer,
+    workspace_id: workspace,
+    title_at_send: billingPeer.name,
+    agent_name: billingPeer.agent_name,
+    hop: 1,
+    notify_on_complete: true,
+    reply_watch_id: "watch-retries",
+  }),
+  sentAnswer(
+    "turn-retries",
+    "The limit applies to each job. I’m waiting for the retry tests to finish.",
+    true
+  ),
+  sentAnswer(
+    "turn-results",
+    "All 12 tests passed. Requests in the same job share one retry counter.",
+    false
+  ),
 ];

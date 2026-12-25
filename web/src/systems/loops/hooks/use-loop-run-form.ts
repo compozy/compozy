@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent } from "react";
 
 import {
@@ -26,6 +27,8 @@ export function useLoopRunForm({
   gitBacked,
   onRunStarted,
 }: UseLoopRunFormOptions) {
+  const locale = useLocale();
+
   const contract = loop.definition.contract;
   const schema = loop.definition.inputs;
   // The run lands in the acting profile, including the remembered choice under the aggregate.
@@ -45,7 +48,7 @@ export function useLoopRunForm({
     isRunFormValid(schema, inputs) &&
     isLoopEnvironmentOverrideValid(overrides.environment, gitBacked);
   const busy = pendingRequest !== null;
-  const configOverrides = buildConfigOverrides(overrides, effectiveConfig);
+  const configOverrides = buildConfigOverrides(overrides, effectiveConfig, locale);
   const handleRunStarted = useEffectEvent((runId: string) => onRunStarted?.(runId));
 
   useEffect(() => {

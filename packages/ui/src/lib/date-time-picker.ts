@@ -57,13 +57,13 @@ export function dateTimePickerPresetValue(value: Date | (() => Date), min?: Date
 /** Formatters for the time list; built where the current zone is known. */
 export interface DateTimePickerSlotFormatters {
   time: Intl.DateTimeFormat;
-  /** The same time with the zone's short name, for a repeated hour. */
+  /** The same time with the UTC offset, for a repeated hour. */
   zoned: Intl.DateTimeFormat;
 }
 
 /**
  * The label of each slot. The two instants of a repeated hour (the day clocks
- * go back) would read the same, so those carry their zone name.
+ * go back) would read the same, so those carry their UTC offset.
  */
 export function dateTimePickerSlotLabels(
   slots: readonly Date[],

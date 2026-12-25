@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -93,7 +92,7 @@ func newLayoutProfileGetCommand(deps commandDeps) *cobra.Command {
 			return newWindowManagerCLIValidationError(
 				windowManagerCLIValidationInvalidValue,
 				layoutProfileIDArg,
-				fmt.Errorf("cli: no saved layout %q is visible to this workspace", profileID),
+				cliErrorf("cli: no saved layout %q is visible to this workspace", profileID),
 			)
 		},
 	}
@@ -179,7 +178,7 @@ func newLayoutProfileDeleteCommand(deps commandDeps) *cobra.Command {
 				return newWindowManagerCLIValidationError(
 					windowManagerCLIValidationRequired,
 					layoutProfileVersionFlag,
-					fmt.Errorf("cli: --%s is required", layoutProfileVersionFlag),
+					cliErrorf("cli: --%s is required", layoutProfileVersionFlag),
 				)
 			}
 			if err := client.DeleteWindowManagerLayoutProfile(
@@ -228,8 +227,7 @@ func layoutProfileScope(scope string, workspaceID string) (resources.ResourceSco
 		return resources.ResourceScope{}, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationUnsupported,
 			layoutProfileScopeFlag,
-			fmt.Errorf(
-				"cli: --%s must be %s or %s",
+			cliErrorf("cli: --%s must be %s or %s",
 				layoutProfileScopeFlag,
 				layoutProfileScopeWorkspace,
 				layoutProfileScopeGlobal,
@@ -248,18 +246,18 @@ func readLayoutProfileSpec(cmd *cobra.Command, file string) (json.RawMessage, er
 	}
 	var object map[string]json.RawMessage
 	if err := decodeStrictWindowManagerJSON(raw, &object); err != nil {
-		return nil, fmt.Errorf("cli: decode layout profile spec: %w", err)
+		return nil, wrapCLIError("cli: decode layout profile spec", err)
 	}
 	if object == nil {
 		return nil, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			layoutProfileSpecFile,
-			fmt.Errorf("cli: --%s must contain a JSON object", layoutProfileSpecFile),
+			cliErrorf("cli: --%s must contain a JSON object", layoutProfileSpecFile),
 		)
 	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, raw); err != nil {
-		return nil, fmt.Errorf("cli: compact layout profile spec: %w", err)
+		return nil, wrapCLIError("cli: compact layout profile spec", err)
 	}
 	return json.RawMessage(compact.Bytes()), nil
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 
 import { Check, ChevronRight } from "../../icons";
@@ -101,6 +103,7 @@ function labelToneClass(status: CheckTrackStatus): string {
 }
 
 function CheckDetail({ item }: { item: CheckTrackItem }) {
+  const locale = useLocale();
   return (
     <div
       className="flex flex-col gap-3 border-t border-line-soft bg-canvas-soft p-3.5 text-small-body"
@@ -114,7 +117,11 @@ function CheckDetail({ item }: { item: CheckTrackItem }) {
         </div>
       ) : null}
       {item.excerpt ? (
-        <Disclosure label="Technical details" size="sm" variant="inline">
+        <Disclosure
+          label={m.ui_controls_technical_details({}, { locale })}
+          size="sm"
+          variant="inline"
+        >
           <pre className="m-0 overflow-x-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-fg">
             {item.excerpt}
           </pre>
@@ -147,6 +154,7 @@ export function CheckTrackRow({
   /** False drops the waterfall bar and lets the label wrap. */
   timed?: boolean;
 }) {
+  const locale = useLocale();
   const hasDetail = hasCheckDetail(item);
 
   return (
@@ -180,7 +188,7 @@ export function CheckTrackRow({
             title={item.label}
           >
             {item.label}
-            <span className="sr-only">, {CHECK_STATUS_WORD[item.status]}</span>
+            <span className="sr-only">, {CHECK_STATUS_WORD[item.status]({}, { locale })}</span>
           </span>
           {hasDetail ? (
             <ChevronRight
@@ -201,7 +209,7 @@ export function CheckTrackRow({
             item.status === "running" ? "font-medium text-fg" : "text-subtle"
           )}
         >
-          {checkTimeLabel(item)}
+          {checkTimeLabel(item, locale)}
         </span>
       </button>
 

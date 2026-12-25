@@ -56,6 +56,7 @@ func parseCanonicalEvent(parsed event, payload map[string]any) event {
 		parsed.Text = authoredText
 	}
 	parsed.Attachments = eventAttachmentsFromValue(payload["attachments"])
+	parsed.BrowserAnnotations = rawMessageFromValue(payload["browser_annotations"])
 	parsed.StopReason = nestedString(payload, "stop_reason")
 	parsed.Error = nestedString(payload, "error")
 	parsed.Failure = sessionFailureFromValue(payload["failure"])

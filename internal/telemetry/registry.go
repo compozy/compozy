@@ -78,7 +78,10 @@ const (
 	AttrErrorType      attribute.Key = "error.type"
 )
 
-const AttrMCPProjectionLoop attribute.Key = "compozy.mcp.projection.loop"
+const (
+	AttrMCPProjectionLoop   attribute.Key = "compozy.mcp.projection.loop"
+	AttrMCPProjectionReason attribute.Key = "compozy.mcp.projection.reason"
+)
 
 // Values substituted by the per-key fallback policy.
 const (
@@ -115,6 +118,17 @@ const (
 const (
 	MCPProjectionHostedStream   = "hosted_stream"
 	MCPProjectionSessionSummary = "session_summary"
+)
+
+// Registered AttrMCPProjectionReason values: the input that made a cached projection obsolete.
+const (
+	MCPProjectionReasonFirst     = "first"
+	MCPProjectionReasonEpoch     = "epoch"
+	MCPProjectionReasonRedaction = "redaction"
+	MCPProjectionReasonPolicy    = "policy"
+	MCPProjectionReasonExternal  = "external"
+	MCPProjectionReasonNative    = "native"
+	MCPProjectionReasonInventory = "inventory"
 )
 
 // Registered AttrTokenType values.
@@ -154,6 +168,15 @@ const (
 )
 
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
+
+const (
+	MetricCaseWriteFailures                  = "compozy.cases.write_failures"
+	MetricCaseSummaryPending                 = "compozy.cases.summary_pending"
+	MetricCaseSummaryAge                     = "compozy.cases.summary_age"
+	MetricCaseAssemblyDuration               = "compozy.cases.assembly_duration"
+	MetricCaseRetentionRemoved               = "compozy.cases.retention_removed"
+	AttrCaseTransition         attribute.Key = "compozy.case.transition"
+)
 
 const (
 	acpSpanPrefix  = "acp "
@@ -204,9 +227,15 @@ var (
 		OutcomeProjectionDeclinedBusy, OutcomeProjectionDeclinedMissing, OutcomeProjectionDeclinedNotLive,
 		OutcomeProjectionDeclinedUnstable, OutcomeProjectionDeclinedError,
 	)
-	mcpProjectionLoops = newValueSet(MCPProjectionHostedStream, MCPProjectionSessionSummary)
-	tokenTypes         = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
-	costStatuses       = newValueSet(CostActual, CostEstimated)
+	mcpProjectionLoops   = newValueSet(MCPProjectionHostedStream, MCPProjectionSessionSummary)
+	mcpProjectionReasons = newValueSet(
+		MCPProjectionReasonFirst, MCPProjectionReasonEpoch, MCPProjectionReasonRedaction,
+		MCPProjectionReasonPolicy, MCPProjectionReasonExternal, MCPProjectionReasonNative,
+		MCPProjectionReasonInventory,
+	)
+	caseTransitions = newValueSet(caseTransitionNames...)
+	tokenTypes      = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
+	costStatuses    = newValueSet(CostActual, CostEstimated)
 	// toolRisks mirrors tools.RiskClass; internal/tools is instrumented with this package, so it cannot
 	// be imported here.
 	toolRisks    = newValueSet("read", "mutating", "open_world", "destructive")
@@ -302,6 +331,12 @@ var instruments = map[string]instrument{
 	MetricAgentActive:        {kind: kindGauge, unit: "{agent}", keys: newKeySet()},
 	MetricUptime:             {kind: kindGauge, unit: "s", keys: newKeySet()},
 	MetricMCPProjectionObservations: {
-		kind: kindCounter, unit: "{observation}", keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome),
+		kind: kindCounter, unit: "{observation}",
+		keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome, AttrMCPProjectionReason),
 	},
+	MetricCaseWriteFailures:    {kind: kindCounter, unit: "{failure}", keys: newKeySet(AttrCaseTransition)},
+	MetricCaseSummaryPending:   {kind: kindGauge, unit: "{case}", keys: newKeySet()},
+	MetricCaseSummaryAge:       {kind: kindGauge, unit: "s", keys: newKeySet()},
+	MetricCaseAssemblyDuration: {kind: kindHistogram, unit: "s", keys: newKeySet()},
+	MetricCaseRetentionRemoved: {kind: kindCounter, unit: "{case}", keys: newKeySet()},
 }

@@ -15,6 +15,7 @@ describe("product preload contract", () => {
     expect(PRODUCT_METHODS.has("dialog.pick_directory")).toBe(true);
     expect(PRODUCT_METHODS.has("files.open_in_editor")).toBe(true);
     expect(PRODUCT_METHODS.has("attention.set_badge")).toBe(true);
+    expect(PRODUCT_METHODS.has("attention.reveal")).toBe(true);
     expect(PRODUCT_METHODS.has("shell.execute")).toBe(false);
   });
 
@@ -87,6 +88,13 @@ describe("product preload contract", () => {
     expect(validProductResponse("attention.set_badge", { count: -4 })).toBe(false);
   });
 
+  it("Should reveal the window without parameters or a result", () => {
+    expect(validProductParams("attention.reveal", {})).toBe(true);
+    expect(validProductParams("attention.reveal", { path: "/sessions" })).toBe(false);
+    expect(validProductResponse("attention.reveal", null)).toBe(true);
+    expect(validProductResponse("attention.reveal", {})).toBe(false);
+  });
+
   it("Should accept only an absolute folder to open in and an absolute or canceled pick", () => {
     expect(validProductParams("dialog.pick_directory", {})).toBe(true);
     expect(validProductParams("dialog.pick_directory", { default_path: "/Users/ada" })).toBe(true);
@@ -148,13 +156,25 @@ describe("product preload contract", () => {
     expect(open({ path: "~//host/x", roots: [] })).toBe(false);
   });
 
-  it("Should accept only the three open results and the six error codes", () => {
+  it("Should accept only the four open target kinds", () => {
+    const list = (value: unknown) => validProductResponse("files.list_open_targets", value);
+    const target = { id: "x", label: "X", supportsLine: false };
+    const kinds = ["editor", "default", "terminal", "reveal"];
+    expect(list(kinds.map(kind => ({ ...target, kind })))).toBe(true);
+    expect(list([{ ...target, kind: "browser" }])).toBe(false);
+    expect(list([{ ...target, kind: "editor", bundle: "com.example" }])).toBe(false);
+  });
+
+  it("Should accept only the three open results and the declared error codes", () => {
     const result = (value: unknown) => validProductResponse("files.open_in_editor", value);
     expect(result({ status: "opened" })).toBe(true);
     expect(result({ status: "cancelled" })).toBe(true);
     for (const code of [
       "not_found",
       "not_a_file",
+      "unsafe_file",
+      "target_unknown",
+      "target_unavailable",
       "editor_invalid",
       "editor_unavailable",
       "editor_not_configured",

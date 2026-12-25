@@ -63,7 +63,7 @@ function LogoSection({
 }) {
   return (
     <section className="grid gap-4">
-      <h2 className="font-mono text-eyebrow font-medium uppercase tracking-badge text-subtle">
+      <h2 className="font-mono text-eyebrow font-medium uppercase tracking-eyebrow-caps text-subtle">
         {title}
       </h2>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3 md:grid-cols-4">
@@ -73,7 +73,7 @@ function LogoSection({
             className="grid min-h-28 place-items-center gap-3 bg-canvas-soft p-4 text-center"
           >
             <Logo aria-label={`${label} logo`} className="size-8 text-fg" />
-            <span className="font-mono text-badge font-medium uppercase tracking-badge text-muted-foreground">
+            <span className="font-mono text-badge font-medium uppercase tracking-eyebrow-caps text-muted-foreground">
               {label}
             </span>
           </div>
@@ -90,7 +90,7 @@ function LogoGallery({ group = "all" }: LogoGalleryProps) {
   return (
     <div className="grid w-[min(960px,calc(100vw-2rem))] gap-8 rounded-lg border border-line bg-canvas p-6 text-fg">
       <div className="grid gap-2">
-        <p className="font-mono text-eyebrow font-medium uppercase tracking-badge text-brand-strong">
+        <p className="font-mono text-eyebrow font-medium uppercase tracking-eyebrow-caps text-brand-strong">
           Logo registry
         </p>
         <h1 className="text-xl font-medium">Agent and integration logos</h1>

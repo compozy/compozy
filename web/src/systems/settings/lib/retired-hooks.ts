@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { HookCatalogEntry, SettingsHookEntry } from "../types";
 
 export interface HookRetirementInfo {
@@ -72,22 +74,22 @@ export function hasRetiredHookMatcher(
 export function buildHookRetirementInfo(
   event: string,
   replacement?: string | null,
-  matcherRetired = false
+  matcherRetired = false,
+  locale: Locale = getLocale()
 ): HookRetirementInfo {
   const trimmed = replacement?.trim() || null;
   const isSafetyHook = event === SAFETY_VETO_EVENT;
   let note: string;
   if (isSafetyHook) {
     note = trimmed
-      ? `Safety hook no longer vetoes claims. Use ${trimmed}.`
-      : "Safety hook no longer vetoes claims — no replacement.";
+      ? m.settings_forms_safety_hook_no_longer_vetoes_claims_use_trimmed({ trimmed }, { locale })
+      : m.settings_forms_safety_hook_no_longer_vetoes_claims_no_replacement({}, { locale });
   } else if (trimmed) {
-    note = `Retired — no longer runs. Use ${trimmed}.`;
+    note = m.settings_forms_retired_no_longer_runs_use_trimmed({ trimmed }, { locale });
   } else if (matcherRetired) {
-    note =
-      "Retired matcher filter — no longer runs. Remove the retired task filter from your settings file.";
+    note = m.settings_forms_retired_matcher_filter_no_longer_runs_remove_the({}, { locale });
   } else {
-    note = "Retired — no replacement.";
+    note = m.settings_forms_retired_no_replacement({}, { locale });
   }
   return {
     retired: true,
@@ -99,7 +101,8 @@ export function buildHookRetirementInfo(
 
 export function resolveHookRetirement(
   entry: { event: string; matcher?: SettingsHookEntry["declaration"]["matcher"] },
-  catalog?: HookCatalogEntry | null
+  catalog?: HookCatalogEntry | null,
+  locale: Locale = getLocale()
 ): HookRetirementInfo | null {
   if (catalog?.retired) {
     const event = catalog.event || entry.event;
@@ -108,13 +111,18 @@ export function resolveHookRetirement(
     const replacement =
       catalog.retirement_replacement?.trim() ||
       (event in RETIRED_HOOK_EVENTS ? RETIRED_HOOK_EVENTS[event] : "");
-    return buildHookRetirementInfo(event, replacement, matcherRetired);
+    return buildHookRetirementInfo(event, replacement, matcherRetired, locale);
   }
   if (entry.event in RETIRED_HOOK_EVENTS) {
-    return buildHookRetirementInfo(entry.event, RETIRED_HOOK_EVENTS[entry.event]);
+    return buildHookRetirementInfo(
+      entry.event,
+      RETIRED_HOOK_EVENTS[entry.event],
+      undefined,
+      locale
+    );
   }
   if (hasRetiredHookMatcher(entry.matcher)) {
-    return buildHookRetirementInfo(entry.event, null, true);
+    return buildHookRetirementInfo(entry.event, null, true, locale);
   }
   return null;
 }
@@ -135,7 +143,8 @@ function formatCommandLine(declaration: SettingsHookEntry["declaration"]): strin
  */
 export function buildHooksDisplayRows(
   hooks: readonly SettingsHookEntry[],
-  catalogHooks: readonly HookCatalogEntry[] = []
+  catalogHooks: readonly HookCatalogEntry[] = [],
+  locale: Locale = getLocale()
 ): HookDisplayRow[] {
   const catalogByName = new Map<string, HookCatalogEntry>();
   for (const item of catalogHooks) {
@@ -151,7 +160,8 @@ export function buildHooksDisplayRows(
     const catalog = catalogByName.get(entry.name);
     const retirement = resolveHookRetirement(
       { event: entry.declaration.event, matcher: entry.declaration.matcher },
-      catalog
+      catalog,
+      locale
     );
     return {
       name: entry.name,
@@ -175,7 +185,7 @@ export function buildHooksDisplayRows(
       enabled: false,
       matcher: item.matcher,
       commandLine: null,
-      retirement: resolveHookRetirement({ event: item.event, matcher: item.matcher }, item),
+      retirement: resolveHookRetirement({ event: item.event, matcher: item.matcher }, item, locale),
       settingsEntry: null,
     });
   }

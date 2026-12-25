@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import {
   destinationLabel,
   type DataScope,
@@ -15,12 +16,15 @@ interface ResolveSessionCreateDestinationOptions {
   userHomeDir?: string;
 }
 
-export function resolveSessionCreateDestination({
-  activeWorkspace,
-  projectWorkspaceId,
-  dataScope,
-  userHomeDir,
-}: ResolveSessionCreateDestinationOptions) {
+export function resolveSessionCreateDestination(
+  {
+    activeWorkspace,
+    projectWorkspaceId,
+    dataScope,
+    userHomeDir,
+  }: ResolveSessionCreateDestinationOptions,
+  locale: Locale
+) {
   const projectScoped =
     dataScope === undefined ? activeWorkspace !== undefined : dataScope?.kind === "project";
   const scope: DestinationKind = projectScoped ? "project" : "user";
@@ -31,7 +35,7 @@ export function resolveSessionCreateDestination({
   });
   return {
     binding,
-    destinationLabel: destinationLabel(scope, activeWorkspace?.name),
+    destinationLabel: destinationLabel(scope, activeWorkspace?.name, locale),
     environmentWorkspaceId: projectScoped ? (projectWorkspaceId ?? runtimeWorkspaceId ?? "") : "",
     runtimeWorkspaceId,
     scope,

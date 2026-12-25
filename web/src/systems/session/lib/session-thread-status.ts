@@ -1,3 +1,10 @@
+import {
+  isAgentEventPayload,
+  messageHasCompactionPart,
+  messageHasReportPart,
+} from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 // What the status row under the scroller needs from the thread messages: whether
 // the in-flight reply has content yet, and how the most recent settled turn
 // ended with its durable start/end instants. Pure over the assistant-ui message
@@ -9,11 +16,6 @@ import type {
   SessionStopAttribution,
 } from "@/systems/session/lib/session-working-status";
 import type { SessionPayload } from "@/systems/session/types";
-import {
-  isAgentEventPayload,
-  messageHasCompactionPart,
-  messageHasReportPart,
-} from "@/systems/session/lib/message-parts";
 import {
   isSessionCancellationEvent,
   isSessionErrorEvent,
@@ -92,10 +94,14 @@ function instantMs(value: unknown): number | null {
   return null;
 }
 
-const PROVIDER_FAILURE_WORDS: Record<string, string> = {
-  provider_rate_limited: "rate limited",
-  provider_auth_required: "sign-in expired",
-};
+const PROVIDER_FAILURE_WORDS = (locale: Locale): Record<string, string> => ({
+  get provider_rate_limited() {
+    return m.transcript_status_rate_limited({}, { locale });
+  },
+  get provider_auth_required() {
+    return m.transcript_status_sign_in_expired({}, { locale });
+  },
+});
 
 const SUPERVISION_STOPPED_EVENT = "session.supervision_stopped";
 const SUPERVISION_WARNING_EVENT = "session.supervision_warning";
@@ -110,6 +116,13 @@ const TERMINAL_MARKER_KINDS = new Set([
 const TURN_QUIESCED_EVENT = "session.turn_quiesced";
 const SESSION_STOPPED_EVENT = "session_stopped";
 const FAILED_STOP_REASONS = new Set(["error", "agent_crashed"]);
+
+/** Only a recorded cancellation attributes a session stop to the operator. */
+export function sessionStopCause(reason: string | undefined): "user" | "failure" | "other" {
+  const normalized = reason?.toLowerCase() ?? "";
+  if (FAILED_STOP_REASONS.has(normalized)) return "failure";
+  return INTERRUPT_STOP_REASONS.has(normalized) ? "user" : "other";
+}
 
 /** The session-level stop facts the status row reads beside the transcript. */
 export interface SessionStopFacts {
@@ -188,7 +201,8 @@ function turnReceiptAttribution(
 function sessionStopAttribution(
   facts: SessionStopFacts,
   noWorkMs: number | null,
-  recordedCause: string | undefined
+  recordedCause: string | undefined,
+  locale: Locale
 ): SessionStopAttribution | null {
   const stoppedState = facts.state === "stopped" || facts.state === "stopping";
   // The transcript can name the stop before the resource catches up. An active
@@ -204,7 +218,7 @@ function sessionStopAttribution(
     cause === "owner_released" ||
     reason === "owner_released"
   ) {
-    return { kind: "other", detail: "no longer needed" };
+    return { kind: "other", detail: m.transcript_status_no_longer_needed({}, { locale }) };
   }
   if (!stoppedState) return null;
   if (cause === "inactivity") return { kind: "inactivity", noWorkMs };
@@ -231,8 +245,7 @@ function sessionStopAttribution(
 // its own. The turn is the union of every trailing assistant message after the
 // operator's prompt: the authored segments plus a trailing terminal-only group,
 // which records how that turn ended. The prompt's own instant bounds the span.
-function lastTurnParts(messages: readonly ThreadStatusMessage[]) {
-  let lastIndex = messages.length - 1;
+function lastTurnParts(messages: readonly ThreadStatusMessage[], lastIndex = messages.length - 1) {
   while (lastIndex >= 0 && isCompactionMessage(messages[lastIndex])) lastIndex -= 1;
   const last = messages[lastIndex];
   if (!last || last.role !== "assistant") return null;
@@ -266,9 +279,25 @@ function lastTurnParts(messages: readonly ThreadStatusMessage[]) {
   };
 }
 
+// A session stop may have its own turn id. Resolve the same authored turn
+// as the status row, bounded at the stop so later resumed work stays live.
+export function pendingToolTurnAtSessionStop(
+  messages: readonly ThreadStatusMessage[],
+  stopIndex: number
+): string | undefined {
+  const turn = lastTurnParts(messages, stopIndex);
+  if (!turn?.turnId) return undefined;
+  return turn.parts.some(
+    part => part.kind === "tool" && part.turnId === turn.turnId && part.status === "running"
+  )
+    ? turn.turnId
+    : undefined;
+}
+
 export function lastSettledTurn(
   messages: readonly ThreadStatusMessage[],
-  facts: SessionStopFacts = {}
+  facts: SessionStopFacts = {},
+  locale: Locale = getLocale()
 ): SessionLastTurn | null {
   const turn = lastTurnParts(messages);
   if (!turn) return null;
@@ -325,7 +354,11 @@ export function lastSettledTurn(
       // The latest receipt for this turn wins on replay or reload.
       turnReceipt = turnReceiptAttribution(data, turnId) ?? turnReceipt;
     }
-    if (type === SESSION_STOPPED_EVENT && stopReason && FAILED_STOP_REASONS.has(stopReason)) {
+    if (
+      type === SESSION_STOPPED_EVENT &&
+      stopReason &&
+      sessionStopCause(stopReason) === "failure"
+    ) {
       failedByEvidence = true;
       failureCause = failureCause ?? stopReason.replaceAll("_", " ");
     }
@@ -341,9 +374,9 @@ export function lastSettledTurn(
     if (isAgentEventPayload(data) && isSessionCancellationEvent(data)) canceledByEvidence = true;
     if (isAgentEventPayload(data) && isSessionErrorEvent(data)) {
       failedByEvidence = true;
-      const provider = providerErrorView(data);
+      const provider = providerErrorView(data, locale);
       failureCause =
-        (provider ? PROVIDER_FAILURE_WORDS[provider.code] : undefined) ??
+        (provider ? PROVIDER_FAILURE_WORDS(locale)[provider.code] : undefined) ??
         data.failure?.kind?.replaceAll("_", " ") ??
         failureCause;
     }
@@ -351,7 +384,7 @@ export function lastSettledTurn(
   // A call still awaiting its result is live work — unless the daemon already
   // recorded the turn's end (its receipt, an interrupting stop): then the call
   // was cut short and the turn is settled.
-  const sessionStop = sessionStopAttribution(facts, noWorkMs, recordedCause);
+  const sessionStop = sessionStopAttribution(facts, noWorkMs, recordedCause, locale);
   if (
     awaitingResult &&
     turnReceipt === null &&

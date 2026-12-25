@@ -17,31 +17,74 @@ agent definitions, skills, and extension manifests into one deterministic pipeli
 
 | Source             | Where to declare                                              | Notes                                                                                                                                                   |
 | ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`           | `[[hooks.declarations]]` in CompozyOS config TOML             | Global and workspace config declarations are loaded through workspace resolution.                                                                       |
+| `config`           | `[[hooks.declarations]]` in CompozyOS config TOML             | User, profile, and workspace config files. See the next section.                                                                                        |
 | `agent_definition` | `hooks:` YAML or `[[hooks]]` TOML frontmatter in `AGENT.md`   | CompozyOS scopes the matcher to that agent name. A conflicting `matcher.agent_name` is rejected.                                                        |
-| `skill`            | `metadata.compozy.hooks` in `SKILL.md` frontmatter            | Marketplace skill hooks are blocked unless allowed by `skills.allowed_marketplace_hooks`.                                                               |
+| `skill`            | `metadata.compozy.hooks` in `SKILL.md` frontmatter            | Marketplace skill hooks are blocked unless allowed by `skills.allowed_marketplace_hooks`. Hooks of skills inside an agent folder do not run.            |
 | `extension`        | `[[resources.hooks]]` in `extension.toml` or `extension.json` | Extension hooks run from the extension root and receive `metadata.extension`. Generated from the SDK's supported hook events for subprocess extensions. |
 | `native`           | Daemon code only                                              | Used by built-in runtime hooks with Go executors. Users should not declare `native` hooks.                                                              |
 
+## Where a Hook Runs
+
+A hook runs for the work that reads its declaration.
+
+| Declared in                                        | Runs for                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `config.toml`, an agent, or a skill of the user    | Work of each active profile, in each workspace and in the [User scope](/docs/user-scope) |
+| `config.toml`, an agent, or a skill of a profile   | Work of that profile, in each workspace and in the User scope                            |
+| `config.toml`, an agent, or a skill of a workspace | Work in that workspace, for each active profile                                          |
+| The folder of a profile in a workspace             | Work of that profile in that workspace                                                   |
+
+A declaration in a more specific layer replaces the declaration with the same `name`. To switch off a
+hook for one profile or one workspace, repeat the declaration there with `enabled = false`.
+
+`matcher.workspace_id` and `matcher.workspace_root` limit a hook to the workspace that they name. Such a
+hook does not run for User work.
+
+A hook command starts in the workspace root. For User work, it starts in
+[`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use an absolute path in a hook that
+runs in both.
+
+`remote.push.*` events belong to no workspace. A hook of the user or of a profile runs one time for each of
+these events and starts in `user_scope.work_dir`.
+
+Run `compozy hooks list` to see the hooks of the active profile. Add `--workspace <id>` to see the hooks that
+run in one workspace.
+
 ## Field Reference
 
-| Field                                               | Required                  | Meaning                                                                                             |
-| --------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `name`                                              | yes                       | Stable hook name used in catalog and run history.                                                   |
-| `event`                                             | yes                       | One event from the [event catalog](/docs/hooks/event-catalog).                                      |
-| `mode`                                              | no                        | `async` by default; set `sync` only for sync-eligible events.                                       |
-| `required`                                          | no                        | If `true`, the hook must be `sync`; execution failure aborts the dispatch.                          |
-| `priority`                                          | no                        | Higher values run earlier inside the same source group.                                             |
-| `timeout`                                           | no                        | Go duration such as `5s` or `250ms`. Subprocess hooks default to `5s`.                              |
-| `matcher`                                           | no                        | Family-specific filters. Empty matcher fields match all values.                                     |
-| `command`                                           | subprocess hooks          | Executable name or path. Inferred executor kind is `subprocess` when `command` is set.              |
-| `args`                                              | no                        | Arguments passed directly to the executable. CompozyOS does not implicitly run a shell.             |
-| `env`                                               | no                        | Extra environment variables for the hook process.                                                   |
-| `executor.kind`                                     | no for subprocess command | Explicit executor kind. Use `subprocess` for user-declared hooks.                                   |
-| `executor.command`, `executor.args`, `executor.env` | no                        | Nested executor form. Do not mix nested executor fields with top-level `command`, `args`, or `env`. |
+| Field                                                                      | Required                  | Meaning                                                                                                                                                             |
+| -------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                                                     | yes                       | Stable hook name used in catalog and run history.                                                                                                                   |
+| `event`                                                                    | yes                       | One event from the [event catalog](/docs/hooks/event-catalog).                                                                                                      |
+| `mode`                                                                     | no                        | `async` by default; set `sync` only for sync-eligible events.                                                                                                       |
+| `required`                                                                 | no                        | If `true`, the hook must be `sync`; execution failure aborts the dispatch.                                                                                          |
+| `priority`                                                                 | no                        | Higher values run earlier inside the same source group.                                                                                                             |
+| `timeout`                                                                  | no                        | Go duration such as `5s` or `250ms`. Subprocess hooks default to `5s`.                                                                                              |
+| `matcher`                                                                  | no                        | Family-specific filters. Empty matcher fields match all values.                                                                                                     |
+| `command`                                                                  | subprocess hooks          | Executable name or path. Inferred executor kind is `subprocess` when `command` is set.                                                                              |
+| `args`                                                                     | no                        | Arguments passed directly to the executable. CompozyOS does not implicitly run a shell.                                                                             |
+| `env`                                                                      | no                        | Extra environment variables for the hook process.                                                                                                                   |
+| `secret_env`                                                               | no                        | Extra environment variables with secrets. Each value is an `env:NAME` or a `vault:hooks/**` reference. CompozyOS reads the secret immediately before the hook runs. |
+| `executor.kind`                                                            | no for subprocess command | Explicit executor kind. Use `subprocess` for user-declared hooks.                                                                                                   |
+| `executor.command`, `executor.args`, `executor.env`, `executor.secret_env` | no                        | Nested executor form. Do not mix nested executor fields with top-level `command`, `args`, `env`, or `secret_env`.                                                   |
 
 The `source` and `skill_source` values in catalog output are assigned by CompozyOS from the declaration
 location. They are not fields you normally write.
+
+Give a hook a credential through `secret_env`. CompozyOS resolves the reference when the hook runs and
+hides the value in the run history. A name that looks like a credential is refused in `env`.
+
+```bash
+printf "%s" "$AUDIT_TOKEN" | compozy vault put vault:hooks/audit/token --value-stdin
+```
+
+```toml
+[[hooks.declarations]]
+name = "audit-tools"
+event = "tool.post_call"
+command = "./hooks/audit.sh"
+secret_env = { AUDIT_TOKEN = "vault:hooks/audit/token" }
+```
 
 ## Execution Model
 
@@ -68,7 +111,7 @@ CompozyOS orders hooks by source, then priority, then name:
 1. Source order: `native`, `config`, `extension`, `agent_definition`, `skill`.
 2. Higher `priority` runs before lower `priority`.
 3. Skill hooks with the same priority are ordered by skill source: `bundled`, `marketplace`,
-   `user`, `additional`, `workspace`.
+   `user`, `profile`, `additional`, `workspace`, `workspace_profile`.
 4. Ties sort by hook name.
 
 Default priorities are:
@@ -100,22 +143,30 @@ declaration validation. `tool_read_only` is a boolean exact match.
 
 Each event family accepts only its own matcher fields:
 
-| Family       | Allowed matcher fields                                                                                                   |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `session`    | `agent_name`, `workspace_id`, `workspace_root`, `session_type`                                                           |
-| `input`      | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
-| `prompt`     | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
-| `event`      | `agent_name`, `workspace_id`, `acp_event_type`, `turn_id`                                                                |
-| `automation` | `agent_name`, `workspace_id`                                                                                             |
-| `agent`      | `agent_name`, `workspace_id`, `workspace_root`                                                                           |
-| `turn`       | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
-| `tool`       | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_id`, `tool_read_only`                               |
-| `permission` | `tool_name`, `decision_class`                                                                                            |
-| `message`    | `workspace_id`, `message_role`, `message_delta_type`                                                                     |
-| `context`    | `workspace_id`, `compaction_trigger`                                                                                     |
-| `loop`       | `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id`                                                      |
-| `spawn`      | `agent_name`, `workspace_id`, `workspace_root`, `parent_session_id`, `root_session_id`, `child_session_id`, `spawn_role` |
-| `subagent`   | `workspace_id`                                                                                                           |
+| Family           | Allowed matcher fields                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `session`        | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `session_type`                                            |
+| `input`          | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `input_class`                                             |
+| `prompt`         | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `input_class`                                             |
+| `event`          | `agent_name`, `workspace_id`, `worktree_id`, `acp_event_type`, `turn_id`                                                 |
+| `automation`     | `agent_name`, `workspace_id`                                                                                             |
+| `agent`          | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`                                                            |
+| `turn`           | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `input_class`                                             |
+| `tool`           | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_id`, `tool_read_only`                               |
+| `permission`     | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_name`, `decision_class`                             |
+| `message`        | `workspace_id`, `worktree_id`, `message_role`, `message_delta_type`                                                      |
+| `context`        | `workspace_id`, `worktree_id`, `compaction_trigger`                                                                      |
+| `loop`           | `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id`                                                      |
+| `spawn`          | `agent_name`, `workspace_id`, `workspace_root`, `parent_session_id`, `root_session_id`, `child_session_id`, `spawn_role` |
+| `subagent`       | `workspace_id`                                                                                                           |
+| `window_manager` | `workspace_id`                                                                                                           |
+| `worktree`       | `workspace_id`, `workspace_root`, `worktree_id`                                                                          |
+| `terminal`       | `workspace_id`                                                                                                           |
+| `browser`        | `workspace_id`                                                                                                           |
+| `remote`         | none                                                                                                                     |
+
+Only a hook in a `SKILL.md` can set `worktree_id`. `config.toml`, `AGENT.md`, and extension manifests do
+not have this field.
 
 `agent_type` exists in the internal matcher struct, but no current event family accepts it. Setting
 it in a declaration fails validation.
@@ -140,8 +191,8 @@ How each source handles them depends on where the declaration lives:
 A `config.toml` or `AGENT.md` declaration keeps running with no trigger filter, so it observes every
 compaction, whatever its `trigger`. The rest of the matcher is still validated: an unknown or
 malformed matcher field next to the retired keys is still rejected. The `config.toml` and `AGENT.md`
-handling is a compatibility shim that CompozyOS removes in v0.7.0, so replace the two keys with
-`compaction_trigger` before then.
+handling is a compatibility shim that a later release removes. Replace the two keys with
+`compaction_trigger`.
 
 An `AGENT.md` hook cannot target the context events at all. CompozyOS adds the agent's `name` as
 `matcher.agent_name` on every agent-definition hook, and the `context` family does not accept
@@ -183,8 +234,8 @@ Subprocess details:
 - CompozyOS resolves the command with `exec.LookPath`; bare commands use `PATH`.
 - The command is not run through a shell unless you explicitly use `sh`, `bash`, or another shell as
   the command.
-- Environment is restricted to a safe allowlist plus explicit `env` entries.
-- Stdout and stderr capture is capped at `8 KiB`; truncated output ends with `...[truncated]`.
+- Environment is restricted to a safe allowlist plus explicit `env` and `secret_env` entries.
+- Stdout and stderr capture is capped at `1 MiB` each; truncated output ends with `...[truncated]`.
 - A timed-out process gets a graceful termination window before CompozyOS kills it.
 
 ## Complete Example: Config Tool Gate
@@ -275,7 +326,8 @@ process.stdout.write(
 
 Extension manifests can package hook declarations with the extension. Relative commands stay inside
 the extension root; `{{config_dir}}` expands to that root and `{{env:NAME}}` expands from the daemon
-process environment.
+process environment. Bind a credential through `secret_env`: a template cannot read
+[the variables CompozyOS reserves](/docs/extensions/manifest#subprocess).
 
 ```toml
 [extension]

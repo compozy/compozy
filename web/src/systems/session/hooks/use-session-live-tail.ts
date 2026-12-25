@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useLocale } from "@compozy/i18n/react";
+import { useCallback, useEffect } from "react";
 import { shallowEqual } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,12 +16,14 @@ import {
   rescheduleSessionStreamBackedReads,
   retainSessionStreamLiveness,
 } from "../lib/session-stream-liveness";
+import type { SessionState } from "../types";
 import type { SessionTransportSnapshot } from "../lib/session-transport";
 import {
   createSessionLiveTailRuntime,
   SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS,
 } from "./session-live-tail-runtime";
 import { sessionLiveTailLogic } from "./session-live-tail-store";
+import { useSessionLiveTailWake } from "./use-session-live-tail-wake";
 import {
   defaultEventSourceFactory,
   type SessionStreamEventSourceFactory,
@@ -32,6 +35,10 @@ interface UseSessionLiveTailOptions {
   enabled?: boolean;
   eventSourceFactory?: SessionStreamEventSourceFactory;
   resetGeneration?: number;
+  /** Session state already resolved by an enclosing owner, avoiding a duplicate detail query. */
+  sessionState?: SessionState;
+  /** Skip the internal `sessionDetailOptions` observer when an enclosing owner supplies `sessionState`. */
+  skipDetailQuery?: boolean;
 }
 
 export function useSessionLiveTail({
@@ -40,19 +47,25 @@ export function useSessionLiveTail({
   enabled = true,
   eventSourceFactory,
   resetGeneration = 0,
+  sessionState: providedSessionState,
+  skipDetailQuery = false,
 }: UseSessionLiveTailOptions) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const store = useStore(sessionLiveTailLogic);
   const catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS;
   const queryEnabled = sessionId.trim() !== "";
   const projectLiveEnabled = enabled && workspaceId.trim() !== "";
-  const sessionState = useQuery({
+  const fallbackSessionState = useQuery({
     ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    enabled: queryEnabled && projectLiveEnabled,
+    enabled:
+      !skipDetailQuery && providedSessionState === undefined && queryEnabled && projectLiveEnabled,
   }).data?.state;
+  const sessionState = providedSessionState ?? fallbackSessionState;
   const transcriptQuery = useInfiniteQuery({
-    ...sessionTranscriptOptions(workspaceId, sessionId, computerId),
+    ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
     enabled: queryEnabled,
   });
   const streamShouldOpen =
@@ -94,9 +107,11 @@ export function useSessionLiveTail({
     });
   }, [sessionState, store, transcriptQuery.error, transcriptQuery.isError]);
 
+  useSessionLiveTailWake(store, computerId, canOpenStream);
+
   const transport = useSelector(
     store,
-    snapshot => transportSnapshot(snapshot.context),
+    snapshot => transportSnapshot(snapshot.context, canOpenStream),
     shallowEqual
   );
   const streamLive = transport.phase === "live" && !transport.catchingUp;
@@ -117,41 +132,60 @@ export function useSessionLiveTail({
       ? "error"
       : "success";
 
+  const { fetchNextPage, refetch } = transcriptQuery;
+  const loadOlder = useCallback(() => {
+    void fetchNextPage();
+  }, [fetchNextPage]);
+  const retry = useCallback(() => {
+    if (workspaceId.trim() === "") void refetch();
+    else store.trigger.manualRecoveryRequested();
+  }, [refetch, store, workspaceId]);
+
   return {
-    messages: threadMessagesForTranscript(transcriptQuery.data),
+    messages: threadMessagesForTranscript(transcriptQuery.data, locale),
     status: transcriptStatus,
     isPending: transcriptQuery.isPending,
     isError: transcriptQuery.isError,
     error: transcriptQuery.error,
     hasOlder: transcriptQuery.hasNextPage,
     isFetchingOlder: transcriptQuery.isFetchingNextPage,
-    loadOlder: () => {
-      void transcriptQuery.fetchNextPage();
-    },
-    retry: () => {
-      if (workspaceId.trim() === "") void transcriptQuery.refetch();
-      else store.trigger.manualRecoveryRequested();
-    },
+    loadOlder,
+    retry,
     transport,
   };
 }
 
-function transportSnapshot(context: {
-  catchingUp: boolean;
-  degradedAt: number | null;
-  failure: SessionTransportSnapshot["failure"];
-  historyReset: SessionTransportSnapshot["historyReset"];
-  lastLiveAt: number | null;
-  reconnectAttempt: number;
-  transportPhase: SessionTransportSnapshot["phase"];
-}): SessionTransportSnapshot {
+/**
+ * A live stream keeps one snapshot from frame to frame: its frames move only the store's
+ * `lastLiveAt`, which no surface reads until the stream stops being live. A drop, a stop or a
+ * paused window publishes the exact instant of the last frame.
+ *
+ * A transport that gave up reads failed until a frame arrives, also while it tries again by
+ * itself: the notice and its Try again must not come and go with each automatic attempt.
+ */
+function transportSnapshot(
+  context: {
+    catchingUp: boolean;
+    degradedAt: number | null;
+    failure: SessionTransportSnapshot["failure"];
+    historyReset: SessionTransportSnapshot["historyReset"];
+    lastLiveAt: number | null;
+    liveEdgeAt: number | null;
+    reconnectAttempt: number;
+    transportPhase: SessionTransportSnapshot["phase"];
+  },
+  streamEnabled: boolean
+): SessionTransportSnapshot {
+  const live = streamEnabled && context.transportPhase === "live";
+  const reopening =
+    context.transportPhase === "connecting" || context.transportPhase === "waiting-reconnect";
   return {
     catchingUp: context.catchingUp,
     degradedAt: context.degradedAt,
     failure: context.failure,
     historyReset: context.historyReset,
-    lastLiveAt: context.lastLiveAt,
-    phase: context.transportPhase,
+    lastLiveAt: live ? (context.liveEdgeAt ?? context.lastLiveAt) : context.lastLiveAt,
+    phase: reopening && context.failure !== null ? "failed" : context.transportPhase,
     reconnectAttempt: context.reconnectAttempt,
   };
 }

@@ -13,9 +13,11 @@ func newSessionMoveToProfileCommand(deps commandDeps) *cobra.Command {
 		Long: "Copy a stopped user session into another profile and archive the original. The copy is a " +
 			"fork owned by the target profile and carries the conversation; the original keeps its profile " +
 			"and history, and past usage stays with it. A worktree is released and its branch checked out " +
-			"again in a new worktree owned by the target profile. Refused for a running, archived, or child " +
+			"again in a new worktree owned by the target profile. Git-ignored files such as .env.local are " +
+			"copied to the new worktree. Folders named in session.move.ignored_regenerable, such as " +
+			"node_modules, are not copied. Refused for a running, archived, or child " +
 			"session, live descendants, unarchived descendants outside its subagent archive family, or a worktree " +
-			"with uncommitted changes. " +
+			"with uncommitted changes or with more ignored files than a move can copy. " +
 			"Stopped subagents in its archive family are archived with the original. " +
 			"Archived, stopped descendants stay in the source profile. To place a session " +
 			"in a folder, use session move.",
@@ -46,7 +48,9 @@ func sessionProfileMoveBundle(response *MoveSessionToProfileResponse, now func()
 			if err != nil {
 				return "", err
 			}
-			rows := []keyValue{{Label: "Original", Value: stringOrDash(response.Original.ID) + " (archived)"}}
+			rows := []keyValue{
+				{Label: "Original", Value: stringOrDash(response.Original.ID) + humanLabel(" (archived)")},
+			}
 			if response.WorktreeID != "" {
 				rows = append(rows,
 					keyValue{Label: worktreeLabel, Value: response.WorktreeID},

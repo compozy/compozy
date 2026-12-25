@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/account";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -59,6 +61,8 @@ export interface UpgradeSheetController {
  * - Handles cancelled checkout waits and errors cleanly
  */
 export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSheetController {
+  const locale = useLocale();
+
   const waitingTimeoutMs = options.waitingTimeoutMs ?? UPGRADE_CHECKOUT_TIMEOUT_MS;
   const queryClient = useQueryClient();
 
@@ -66,7 +70,7 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
   const [checkoutPhase, setPhase] = useState<UpgradeSheetPhase>("select");
   const [interval, setCheckoutInterval] = useState<UpgradeInterval>("year");
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutFailure, setCheckoutFailure] = useState<{ cause: unknown } | null>(null);
   const [checkoutCancelled, setCheckoutCancelled] = useState(false);
   const [isStartingCheckout, setIsStartingCheckout] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
@@ -87,7 +91,7 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
 
   const markUpgraded = useCallback(() => {
     setPhase("done");
-    setCheckoutError(null);
+    setCheckoutFailure(null);
     setCheckoutCancelled(false);
     invalidateBillingQueries();
   }, [invalidateBillingQueries]);
@@ -164,7 +168,7 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
     setCheckoutInterval(next?.interval ?? "year");
     setPhase("select");
     setCheckoutUrl(null);
-    setCheckoutError(null);
+    setCheckoutFailure(null);
     setCheckoutCancelled(false);
     setIsStartingCheckout(false);
     setIsCheckingStatus(false);
@@ -175,7 +179,7 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
     (chosen: UpgradeInterval) => {
       if (isStartingCheckout) return;
       setCheckoutInterval(chosen);
-      setCheckoutError(null);
+      setCheckoutFailure(null);
       setCheckoutCancelled(false);
       setIsStartingCheckout(true);
 
@@ -192,7 +196,7 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
             markUpgraded();
             return;
           }
-          setCheckoutError(describeBillingApiError(err, "Couldn't start checkout. Try again."));
+          setCheckoutFailure({ cause: err });
         })
         .finally(() => {
           setIsStartingCheckout(false);
@@ -219,21 +223,27 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
         if (fresh.plan === "pro") {
           markUpgraded();
         } else {
-          toast.message("Still on Free. Finish checkout in your browser, then check again.");
+          toast.message(m.account_still_on_free_finish_checkout_in_your_browser({}, { locale }));
         }
       })
       .catch(err => {
-        toast.error(describeBillingApiError(err, "Couldn't check your plan right now."));
+        toast.error(
+          describeBillingApiError(
+            err,
+            m.account_couldnt_check_your_plan_right_now({}, { locale }),
+            locale
+          )
+        );
       })
       .finally(() => {
         setIsCheckingStatus(false);
       });
-  }, [isCheckingStatus, queryClient, invalidateBillingQueries, markUpgraded]);
+  }, [isCheckingStatus, queryClient, invalidateBillingQueries, markUpgraded, locale]);
 
   const handleCancelWaiting = useCallback(() => {
     setPhase("select");
     setCheckoutCancelled(true);
-    setCheckoutError(null);
+    setCheckoutFailure(null);
   }, []);
 
   const handleCompleteUpgrade = useCallback(() => {
@@ -258,7 +268,13 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
     phase,
     interval,
     checkoutUrl,
-    checkoutError,
+    checkoutError: checkoutFailure
+      ? describeBillingApiError(
+          checkoutFailure.cause,
+          m.account_couldnt_start_checkout_try_again({}, { locale }),
+          locale
+        )
+      : null,
     checkoutCancelled,
     isStartingCheckout,
     isCheckingStatus,

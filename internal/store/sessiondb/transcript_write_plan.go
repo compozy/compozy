@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,6 +23,8 @@ type transcriptWritePlan struct {
 	after        transcript.ProjectionState
 	nextSequence int64
 	events       []store.SessionEvent
+	contents     []storedContent
+	blobs        []sqlcgen.InsertContentBlobParams
 	entryKeys    []string
 	entries      []preparedTranscriptEntry
 	toolRoutes   map[string]string
@@ -128,6 +131,9 @@ func (s *SessionDB) prepareTranscriptWrite(
 			assignedDecoded[key] = append(assignedDecoded[key], assignment.Decoded)
 		}
 		affected[key] = struct{}{}
+		if owner := assignment.DecisionEntryKey; owner != "" {
+			affected[owner] = struct{}{}
+		}
 		for _, completed := range assignment.CompletedKeys {
 			affected[completed] = struct{}{}
 		}
@@ -135,14 +141,27 @@ func (s *SessionDB) prepareTranscriptWrite(
 	plan.entries, err = s.prepareTranscriptEntries(
 		ctx, tx, projector, plan.nextSequence, affected, assigned, assignedDecoded,
 	)
+	if err != nil {
+		return plan, err
+	}
+	if err := plan.encodeContents(ctx, sqlcgen.New(tx)); err != nil {
+		return plan, err
+	}
 	plan.after = projector.State()
 	plan.toolRoutes = projector.ToolRoutes()
-	return plan, err
+	return plan, nil
 }
 
 func (s *SessionDB) findIdenticalEvent(
 	ctx context.Context, db projectionDB, event store.SessionEvent,
 ) (store.SessionEvent, bool, error) {
+	// Check the answer in the same snapshot as the append. The commit fence
+	// repeats this check if another handle clears or rewinds the conversation.
+	if event.Type == store.SessionReplySentEvent {
+		if err := checkReplyAnswer(ctx, db, event); err != nil {
+			return store.SessionEvent{}, false, err
+		}
+	}
 	row, err := sqlcgen.New(db).GetEventByID(ctx, event.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionEvent{}, false, nil
@@ -155,10 +174,41 @@ func (s *SessionDB) findIdenticalEvent(
 	if err != nil {
 		return store.SessionEvent{}, false, err
 	}
-	if !sessionEventsHaveIdenticalIdentity(existing, event) {
+	if !isStoredEvent(row.ContentEncoding, existing, event) {
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
+	// An equal identity proves the original bytes, also when the blob of the row is lost.
+	existing.Content = event.Content
 	return existing, true, nil
+}
+
+// isStoredEvent compares an event with the stored form of a row. The references of a row identify
+// the original bytes. Its restored text does not, because it can hold the notice of a lost blob.
+func isStoredEvent(encoding int64, stored, candidate store.SessionEvent) bool {
+	if encoding == contentReferenced {
+		literals := longEventLiterals(candidate.Type, candidate.Content)
+		if len(literals) == 0 {
+			// Text that already looks like a reference is not the content that the reference replaced.
+			return false
+		}
+		candidate.Content = referenceContentLiterals(candidate.Content, literals)
+	}
+	return sessionEventsHaveIdenticalIdentity(stored, candidate)
+}
+
+func checkReplyAnswer(ctx context.Context, db projectionDB, event store.SessionEvent) error {
+	var reply store.SessionReplySent
+	if err := json.Unmarshal([]byte(event.Content), &reply); err != nil {
+		return fmt.Errorf("store: decode reply marker: %w", err)
+	}
+	entry, found, err := (projectionSQLResolver{db: db}).ReplySourceEntryIdentity(ctx, reply.AnswerID)
+	if err != nil {
+		return err
+	}
+	if !found || entry.Kind != transcript.EntryKindAssistant || entry.TurnID != event.TurnID {
+		return store.ErrReplyAnswerGone
+	}
+	return nil
 }
 
 func (s *SessionDB) prepareTranscriptEntries(
@@ -186,7 +236,7 @@ func (s *SessionDB) prepareTranscriptEntries(
 		}
 		entry, err := s.prepareAssignedEntry(
 			ctx, db, projector.State().Generation, nextSequence, candidate,
-			assigned[identity.Key], assignedDecoded[identity.Key],
+			assigned[identity.Key], assignedDecoded[identity.Key], projector.Decisions(identity.Key),
 		)
 		if err != nil {
 			return nil, err
@@ -212,7 +262,7 @@ func (s *SessionDB) prepareTranscriptEntries(
 					nextSequence,
 					identity,
 					assigned[identity.Key],
-					assignedDecoded[identity.Key],
+					assignedDecoded[identity.Key], projector.Decisions(identity.Key),
 				)
 				if err != nil {
 					return nil, err
@@ -231,10 +281,11 @@ func (s *SessionDB) prepareTranscriptEntries(
 func (s *SessionDB) prepareAssignedEntry(
 	ctx context.Context, db projectionDB, generation int64, nextSequence int64,
 	identity transcript.EntryIdentity, added []store.SessionEvent, addedDecoded []*transcript.DecodedEvent,
+	decisions []transcript.ToolDecision,
 ) (preparedTranscriptEntry, error) {
 	if identity.Kind == transcript.EntryKindAssistant || identity.Kind == transcript.EntryKindComponent {
 		entry, count, parts, err := s.prepareFoldedEntry(
-			ctx, db, generation, nextSequence, identity, added, addedDecoded,
+			ctx, db, generation, nextSequence, identity, added, addedDecoded, decisions,
 		)
 		if err != nil {
 			return preparedTranscriptEntry{}, err
@@ -298,8 +349,13 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 					return err
 				}
 			}
+			for _, blob := range plan.blobs {
+				if err := queries.InsertContentBlob(ctx, blob); err != nil {
+					return fmt.Errorf("store: insert content blob: %w", err)
+				}
+			}
 			for i, event := range plan.events {
-				if err := insertSessionEvent(ctx, tx, event, plan.entryKeys[i]); err != nil {
+				if err := insertSessionEvent(ctx, queries, event, plan.contents[i], plan.entryKeys[i]); err != nil {
 					return err
 				}
 			}

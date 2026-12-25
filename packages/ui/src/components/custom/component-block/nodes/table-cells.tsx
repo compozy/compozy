@@ -1,21 +1,16 @@
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Cell renderers for the `table` node, one per column `kind`
  * (`text | number | delta | badge | bar | sparkline | person | link | date`).
  * Cell shapes follow `_dx.md`: `string | number | {text, tone} | number[] | {text, image?} | {text, url}`.
  */
+import { BlockAvatar } from "./image-node";
 import { ArrowUpRight, Check, CircleAlert, TriangleAlert } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "../../../avatar";
 import { Chart } from "../../chart/chart";
 import { formatNumber, isFiniteNumber, withRealMinus } from "../../chart/chart-format";
 import { Pill } from "../../pill";
-import {
-  BADGE_PILL_TONE,
-  BLOCK_IMAGE_REQUEST,
-  blockTone,
-  initials,
-  isHttpsUrl,
-} from "../block-utils";
+import { BADGE_PILL_TONE, blockTone, isHttpsUrl } from "../block-utils";
 import type { BlockTone, TableCell, TableColumn } from "../types";
 
 export type TableAlignment = "left" | "center" | "right";
@@ -26,8 +21,9 @@ const BAR_ALIGNMENT: Record<TableAlignment, string> = {
 };
 
 function DeltaChip({ value, format }: { value: number; format?: string }) {
+  const locale = useLocale();
   const sign = value > 0 ? "+" : value < 0 ? "−" : "";
-  const magnitude = withRealMinus(formatNumber(Math.abs(value), format ?? "number"));
+  const magnitude = withRealMinus(formatNumber(Math.abs(value), format ?? "number", false, locale));
   return (
     <span
       className={cn(
@@ -56,6 +52,7 @@ function BarCell({
   max: number;
   format?: string;
 }) {
+  const locale = useLocale();
   const share = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   return (
     <span
@@ -70,7 +67,9 @@ function BarCell({
           style={{ width: `${Math.max(4, share * 100)}%` }}
         />
       </span>
-      <span className="font-medium text-fg">{formatNumber(value, format ?? "number")}</span>
+      <span className="font-medium text-fg">
+        {formatNumber(value, format ?? "number", false, locale)}
+      </span>
     </span>
   );
 }
@@ -94,10 +93,7 @@ function SparkCell({ values, label }: { values: readonly number[]; label: string
 function PersonCell({ text, image }: { text: string; image?: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <Avatar className="size-5 shrink-0 data-[size=sm]:size-5" size="sm">
-        {isHttpsUrl(image) ? <AvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={image} /> : null}
-        <AvatarFallback className="text-count">{initials(text)}</AvatarFallback>
-      </Avatar>
+      <BlockAvatar name={text} image={image} />
       <span className="truncate">{text}</span>
     </span>
   );
@@ -178,13 +174,19 @@ function NumberCell({
   column: TableColumn;
   max: number;
 }) {
+  const locale = useLocale();
   const kind = column.kind ?? "text";
   if (kind === "delta") return <DeltaChip format={column.format} value={value} />;
   if (kind === "bar") {
     return <BarCell alignment={alignment} format={column.format} max={max} value={value} />;
   }
-  if (kind === "date") return <span className="tabular-nums">{formatNumber(value, "date")}</span>;
-  return <span className="tabular-nums">{formatNumber(value, column.format ?? "number")}</span>;
+  if (kind === "date")
+    return <span className="tabular-nums">{formatNumber(value, "date", false, locale)}</span>;
+  return (
+    <span className="tabular-nums">
+      {formatNumber(value, column.format ?? "number", false, locale)}
+    </span>
+  );
 }
 
 function StringCell({ text, column }: { text: string; column: TableColumn }) {

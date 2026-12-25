@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import {
   type SessionPayload,
   SessionSidebar,
@@ -155,6 +157,7 @@ export function SessionWindowLoadingFrame({
   windowId: string;
   sessionId: string;
 }) {
+  const computerId = useCurrentComputerId();
   const sidebar = useSessionWindowSidebar({ windowId, sessionId });
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -165,7 +168,7 @@ export function SessionWindowLoadingFrame({
             <SessionWindowSidebarRail
               windowId={windowId}
               sidebar={sidebar}
-              currentSessionId={sessionId}
+              currentSessionId={sessionRowKeyFor({ id: sessionId, computerId })}
             />
           </div>
         }

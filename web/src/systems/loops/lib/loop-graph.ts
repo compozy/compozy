@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopDefinition, LoopDefinitionGraph } from "../types";
 
 /** The closed node-class vocabulary from the OpenAPI contract; color never encodes class. */
@@ -217,12 +219,15 @@ export function readLoopGraph(definition: Pick<LoopDefinition, "graph">): LoopGr
 }
 
 /** The node-class label rendered as neutral mono text (never color-coded). */
-export function nodeClassLabel(node: LoopGraphNode): string {
-  if (node.nodeClass === "control" && node.kind === "fan-out") return "control · fan-out";
-  if (node.nodeClass === "control" && node.kind === "route") return "control · route";
-  if (node.nodeClass === "control" && node.kind === "ask") return "control · ask";
-  if (node.nodeClass === "control" && node.isGate) return "control · gate";
-  return node.nodeClass ?? "node";
+export function nodeClassLabel(node: LoopGraphNode, locale = getLocale()): string {
+  if (node.nodeClass === "control" && node.kind === "fan-out")
+    return m.loops_control_fan_out({}, { locale });
+  if (node.nodeClass === "control" && node.kind === "route")
+    return m.loops_control_route({}, { locale });
+  if (node.nodeClass === "control" && node.kind === "ask")
+    return m.loops_control_ask({}, { locale });
+  if (node.nodeClass === "control" && node.isGate) return m.loops_control_gate({}, { locale });
+  return node.nodeClass ? loopNodeClassWord(node.nodeClass, locale) : m.loops_node({}, { locale });
 }
 
 /** The node this graph parks on between ticks; null when the loop has no watch source. */
@@ -279,34 +284,41 @@ export function topoOrder(graph: LoopGraph): string[] {
   return ordered;
 }
 
-export function strategySummary(node: LoopGraphNode): string | null {
+export function strategySummary(node: LoopGraphNode, locale = getLocale()): string | null {
   if (!node.strategy) return null;
   const parts = [node.strategy.kind];
   if (node.strategy.threshold) parts.push(node.strategy.threshold);
-  if (node.strategy.missing) parts.push(`missing ${node.strategy.missing}`);
+  if (node.strategy.missing)
+    parts.push(m.loops_missing_missing({ missing: node.strategy.missing }, { locale }));
   return parts.join(" ");
 }
 
-export function iterationNamesSummary(node: LoopGraphNode): string | null {
+export function iterationNamesSummary(node: LoopGraphNode, locale = getLocale()): string | null {
   const parts: string[] = [];
-  if (node.bindAs) parts.push(`as ${node.bindAs}`);
-  if (node.indexAs) parts.push(`index ${node.indexAs}`);
+  if (node.bindAs) parts.push(m.loops_as_bindas({ bindAs: node.bindAs }, { locale }));
+  if (node.indexAs) parts.push(m.loops_index_indexas({ indexAs: node.indexAs }, { locale }));
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
-export function routeSummary(node: LoopGraphNode): string | null {
+export function routeSummary(node: LoopGraphNode, locale = getLocale()): string | null {
   if (node.kind !== "route" && node.routes.length === 0) return null;
   const count = node.routes.length;
-  const parts = [count === 1 ? "1 route" : `${count} routes`];
+  const parts = [
+    count === 1 ? m.loops_1_route({}, { locale }) : m.loops_count_routes({ count }, { locale }),
+  ];
 
-  parts.push(node.defaultRoute ? `default ${node.defaultRoute}` : "no default");
+  parts.push(
+    node.defaultRoute
+      ? m.loops_default_defaultroute({ defaultRoute: node.defaultRoute }, { locale })
+      : m.loops_no_default({}, { locale })
+  );
   return parts.join(" · ");
 }
 
 /** The fan-out summary line (`batch 1 · seq · ≤64`) shown under a fan-out node. */
-export function fanOutSummary(node: LoopGraphNode): string | null {
-  const strategy = strategySummary(node);
-  const iteration = iterationNamesSummary(node);
+export function fanOutSummary(node: LoopGraphNode, locale = getLocale()): string | null {
+  const strategy = strategySummary(node, locale);
+  const iteration = iterationNamesSummary(node, locale);
   if (
     node.batchSize === undefined &&
     node.maxParallel === undefined &&
@@ -317,11 +329,39 @@ export function fanOutSummary(node: LoopGraphNode): string | null {
     return null;
   }
   const parts: string[] = [];
-  if (node.batchSize !== undefined) parts.push(`batch ${node.batchSize}`);
+  if (node.batchSize !== undefined)
+    parts.push(m.loops_batch_batchsize({ batchSize: node.batchSize }, { locale }));
   if (node.maxParallel !== undefined)
-    parts.push(node.maxParallel <= 1 ? "seq" : `×${node.maxParallel}`);
+    parts.push(node.maxParallel <= 1 ? m.loops_seq({}, { locale }) : `×${node.maxParallel}`);
   if (node.maxFanOut !== undefined) parts.push(`≤${node.maxFanOut}`);
   if (strategy) parts.push(strategy);
   if (iteration) parts.push(iteration);
   return parts.join(" · ");
+}
+
+export function loopNodeClassWord(value: string, locale = getLocale()): string {
+  switch (value) {
+    case "action":
+      return m.loops_node_class_action({}, { locale });
+    case "control":
+      return m.loops_node_class_control({}, { locale });
+    case "source":
+      return m.loops_node_class_source({}, { locale });
+    case "gate":
+      return m.loops_node_class_gate({}, { locale });
+    case "fan-out":
+      return m.loops_node_class_fan_out({}, { locale });
+    case "collect":
+      return m.loops_node_class_collect({}, { locale });
+    case "branch":
+      return m.loops_node_class_branch({}, { locale });
+    case "sub-loop":
+      return m.loops_node_class_sub_loop({}, { locale });
+    case "route":
+      return m.loops_node_class_route({}, { locale });
+    case "ask":
+      return m.loops_node_class_ask({}, { locale });
+    default:
+      return value;
+  }
 }

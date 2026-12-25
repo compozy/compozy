@@ -1,4 +1,4 @@
-import type { SessionMoveEvent } from "../lib/session-move-events";
+import type { SessionMoveEvent } from "@compozy/client-core";
 import type { EnqueueObject } from "@xstate/store";
 
 import type {
@@ -17,6 +17,8 @@ export const RECONNECT_BASE_DELAY_MS = 250;
 export const RECONNECT_MAX_DELAY_MS = 4_000;
 /** Reconnects tried before the live view gives up and says so (US-018.AC-2). */
 export const MAX_RECONNECT_ATTEMPTS = 6;
+/** After the live view gave up, it tries by itself again after this time, and then each time. */
+export const FAILED_RECONNECT_RETRY_MS = 30_000;
 export const SURFACE_REFRESH_DELAY_MS = 120;
 export const TRANSCRIPT_RECOVERY_DELAY_MS = 5_000;
 export const TRANSCRIPT_RECOVERY_MAX_DELAY_MS = 60_000;
@@ -129,13 +131,15 @@ export interface SessionLiveTailContext {
   catchUpThrough: number | null;
   /** When the transport stopped being live; `null` while live. */
   degradedAt: number | null;
-  /** Retries exhausted: how many and when. */
+  /** Retries exhausted: how many and when. An automatic attempt keeps it until a frame arrives. */
   failure: SessionTransportFailure | null;
   generation: number;
   /** A reset snapshot replaced loaded history with another generation. */
   historyReset: SessionTransportHistoryReset | null;
   /** When the last frame applied. */
   lastLiveAt: number | null;
+  /** When the current live stretch began; the frames after it move only `lastLiveAt`. */
+  liveEdgeAt: number | null;
   lastTranscriptError: unknown | null;
   overflowed: boolean;
   pendingFrames: readonly SessionLiveTailFrame[];
@@ -159,6 +163,7 @@ export type SessionLiveTailEvents = {
   configured: { at: number; enabled: boolean; runtime: SessionLiveTailRuntime };
   degradedReceived: { generation: number; throughSequence: number };
   disposed: Record<never, never>;
+  failedRetryElapsed: { generation: number };
   frameReceived: { at: number; frame: SessionLiveTailFrame; generation: number };
   goalChanged: { generation: number };
   manualRecoveryRequested: Record<never, never>;
@@ -179,6 +184,8 @@ export type SessionLiveTailEvents = {
   };
   terminalRefreshFinished: { generation: number };
   transcriptObserved: { error: unknown | null; sessionState?: string };
+  /** The computer, the network or the document came back: a wait can end now. */
+  wakeRequested: Record<never, never>;
 };
 
 export type SessionLiveTailEnqueue = EnqueueObject<
@@ -193,6 +200,7 @@ export interface SessionLiveTailTrigger {
   applyStarted: (event: SessionLiveTailEvents["applyStarted"]) => void;
   commandsChanged: (event: SessionLiveTailEvents["commandsChanged"]) => void;
   degradedReceived: (event: SessionLiveTailEvents["degradedReceived"]) => void;
+  failedRetryElapsed: (event: SessionLiveTailEvents["failedRetryElapsed"]) => void;
   frameReceived: (event: SessionLiveTailEvents["frameReceived"]) => void;
   goalChanged: (event: SessionLiveTailEvents["goalChanged"]) => void;
   queryRecoveryElapsed: (event: SessionLiveTailEvents["queryRecoveryElapsed"]) => void;

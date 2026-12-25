@@ -1,0 +1,55 @@
+---
+title: "compozy agent soul write"
+description: "Criar ou substituir SOUL.md pelo editor gerenciado"
+---
+
+## compozy agent soul write
+
+Criar ou substituir SOUL.md pelo editor gerenciado
+
+```
+compozy agent soul write <agent> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent soul write coder --file SOUL.md --expected-digest sha256:old --workspace checkout-api --json
+```
+
+### Opções
+
+```
+      --expected-digest string   Digest atual esperado de Soul para CAS
+      --file string              Ler o conteúdo do contexto criado de um arquivo
+  -h, --help                     ajuda para write
+      --idempotency-key string   Chave de idempotência opcional
+      --stdin                    Ler o conteúdo do contexto criado de stdin
+      --workspace string         Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent soul write <agent> -o json
+```

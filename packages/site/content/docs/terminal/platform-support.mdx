@@ -15,6 +15,9 @@ support from the route, operating-system label, or presence of a Terminal launch
 macOS, Linux, and Windows use the full local terminal path. Windows runs through ConPTY, with the
 process tree owned by a Job Object so closing a terminal also ends its descendants.
 
+On macOS and Linux, an `INT` signal goes to the program in the foreground, as Ctrl-C does. Windows does not detect
+prompts by itself. Agents there must send an explicit input request.
+
 ## Default shell
 
 A terminal opened without a shell runs `[terminal].default_shell` when it is set. Otherwise macOS
@@ -28,3 +31,44 @@ Limits are also explicit. Terminal count, viewer count, dimensions, frame size, 
 recording retention come from the daemon configuration. Hitting a limit returns a typed error such as
 `terminal_limit_reached` or `subscriber_limit_reached`; CompozyOS does not silently queue an
 interactive terminal.
+
+A limit never stops a command that runs. When a background command continues after its yield time, it
+keeps its process and gets a terminal, also above the terminal limit. When the daemon refuses a command
+at a limit, the error says that the command did not start. You can try again after you close a terminal.
+
+## Cursor, contrast, and scrollback
+
+Open **Settings → Terminal** to change these preferences. Save to apply them to open terminal windows.
+The default values in `config.toml` are as follows.
+
+```toml
+[terminal.appearance]
+cursor_style = "block"
+cursor_blink = true
+scrollback_lines = 5000
+minimum_contrast_ratio = 0.0
+```
+
+Choose `block`, `bar`, or `underline` for the cursor. A read-only view has a stationary outline cursor.
+The emulator keeps 1,000 to 50,000 lines. The daemon's `terminal.scrollback_bytes` limit is independent.
+Automatic contrast (`0`) uses a minimum of 4.5 in light themes and preserves the original colors in dark themes.
+Set a ratio from 1 to 21 to override the automatic value. A ratio of 1 preserves the original colors.
+
+## Scrollback after a reload
+
+The daemon keeps the last `terminal.scrollback_bytes` of each terminal, 1 MiB by default. When you reload
+the page or open the terminal again, CompozyOS restores that output with its colors. Older output is gone.
+
+## Reconnect to a full-screen program
+
+A hidden window can release its graphics resources. Its terminal continues to run.
+When the window returns, CompozyOS fits the grid again. If output was lost, it requests the current screen.
+Wait for recovery before typing. A screen refresh cannot restore lost scrollback.
+
+HTTP and UDS clients may request `GET /api/workspaces/{workspace_id}/terminals/{id}/read?view=screen&include_modes=true`.
+Apply the optional `mode_preamble` before the snapshot at its sequence, then apply only newer output.
+This restores modes such as the alternate screen, application cursor keys, mouse reporting, and bracketed paste.
+Do not forward terminal query replies during replay.
+
+A stream attachment replays the retained output in several `OUTPUT` frames of at most 32 KiB each. When
+`ATTACHED` reports `truncated`, write its `preamble` before the first of these frames.

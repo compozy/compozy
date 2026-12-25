@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { THEME_CHROME_COLOR, applyTheme } from "../lib/apply-theme";
 import {
   DEFAULT_FONT_LABEL,
-  FONT_CATALOG,
+  fontCatalog,
   FONT_STORAGE_KEY,
   applyFontAppearance,
   cssFontFamily,
@@ -302,12 +302,20 @@ describe("font appearance runtime", () => {
     expect(DEFAULT_FONT_LABEL.sans).toBe("Figtree");
     // Geist, Inter and Instrument Sans ship as Interface choices, never as Code faces.
     expect(
-      FONT_CATALOG.filter(entry => entry.roles.includes("sans")).map(entry => entry.label)
+      fontCatalog("en")
+        .filter(entry => entry.roles.includes("sans"))
+        .map(entry => entry.label)
     ).toEqual(["Geist", "Inter", "Instrument Sans", "JetBrains Mono", "System"]);
-    expect(FONT_CATALOG.filter(entry => entry.roles.includes("mono")).map(e => e.label)).toEqual([
-      "JetBrains Mono",
-      "System",
-    ]);
+    expect(
+      fontCatalog("pt-BR")
+        .filter(entry => entry.label === "Sistema")
+        .map(entry => entry.family)
+    ).toEqual(["system-ui", "ui-monospace"]);
+    expect(
+      fontCatalog("en")
+        .filter(entry => entry.roles.includes("mono"))
+        .map(e => e.label)
+    ).toEqual(["JetBrains Mono", "System"]);
     // A choice stored before the brand change still paints and downloads its face.
     applyFontAppearance(root, { sans: "", mono: "JetBrains Mono Variable" });
     expect(fontVariables().mono).toBe('"JetBrains Mono Variable"');

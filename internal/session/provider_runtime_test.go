@@ -344,20 +344,36 @@ func TestPrepareProviderForStartExposesAuthMetadataAndIsolatedHome(t *testing.T)
 		}
 	})
 
-	t.Run("Should hand the session MCP HTTP bridge choice to the ACP start", func(t *testing.T) {
-		t.Parallel()
-		manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}
-		resolved := compozyconfig.ResolvedAgent{Provider: "copilot", Harness: compozyconfig.ProviderHarnessACP,
-			AuthMode: compozyconfig.ProviderAuthModeNativeCLI, EnvPolicy: compozyconfig.ProviderEnvPolicyFiltered,
-			HomePolicy: compozyconfig.ProviderHomePolicyOperator, SessionMCP: true, SessionMCPOverHTTP: true}
-		opts, err := manager.prepareProviderForStart(t.Context(), &Session{}, resolved, acp.StartOpts{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if opts.ProviderConfig == nil || !opts.ProviderConfig.SessionMCPOverHTTP() {
-			t.Fatalf("start provider config = %#v, want the HTTP session MCP bridge", opts.ProviderConfig)
-		}
-	})
+	for _, tc := range []struct {
+		name      string
+		transport compozyconfig.MCPServerTransport
+	}{
+		{name: "Should preserve an unset MCP transport at ACP start"},
+		{name: "Should pass the stdio MCP transport to ACP start", transport: compozyconfig.MCPServerTransportStdio},
+		{name: "Should pass the HTTP MCP transport to ACP start", transport: compozyconfig.MCPServerTransportHTTP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}
+			transport := tc.transport
+			config := compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
+				"claude": {SessionMCPTransport: transport},
+			}}
+			resolved, err := config.ResolveAgent(compozyconfig.AgentDef{
+				Name: "tester", Provider: "claude", Prompt: "Test the transport.",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts, err := manager.prepareProviderForStart(t.Context(), &Session{}, resolved, acp.StartOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if opts.ProviderConfig == nil || opts.ProviderConfig.SessionMCPTransport != transport {
+				t.Fatalf("start provider config = %#v, want MCP transport %q", opts.ProviderConfig, transport)
+			}
+		})
+	}
 
 	t.Run(
 		"Should expose provider auth metadata without injecting native credentials",
@@ -1198,7 +1214,13 @@ func TestProviderTelemetryForwardingYieldsToAgentEnvironment(t *testing.T) {
 				"OTEL_EXPORTER_OTLP_ENDPOINT": {Ref: "env:AGENT_OTLP", Required: true},
 			},
 		}
-		opts, err := manager.sessionStartOpts(&sessionStartSpec{sessionID: "sess-9c1e"}, &Session{}, resolved, nil)
+		opts, err := manager.sessionStartOpts(
+			t.Context(),
+			&sessionStartSpec{sessionID: "sess-9c1e"},
+			&Session{},
+			resolved,
+			nil,
+		)
 		if err != nil {
 			t.Fatalf("sessionStartOpts() error = %v", err)
 		}
@@ -1596,7 +1618,7 @@ func TestPiBridgeStartupFailures(t *testing.T) {
 			t.Fatal("inline command bypassed bridge")
 		}
 	})
-	t.Run("Should persist a typed startup warning before the first prompt exists", func(t *testing.T) {
+	t.Run("Should keep the session available after a Pi bridge warning [UT-081]", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		session := createSession(t, h)
@@ -1611,6 +1633,9 @@ func TestPiBridgeStartupFailures(t *testing.T) {
 		}
 		events, err := session.recorderHandle().
 			Query(t.Context(), store.EventQuery{Type: acp.EventTypeRuntimeWarning, Limit: 10})
+		if _, statusErr := h.manager.Status(t.Context(), session.ID); statusErr != nil {
+			t.Fatal(statusErr)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

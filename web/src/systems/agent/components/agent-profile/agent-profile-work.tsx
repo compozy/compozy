@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** What the agent has actually done: findings first, then the running log. */
 import { Check } from "@compozy/ui/icons";
 
@@ -26,9 +28,11 @@ export function FindingRow({
   finding: Pick<AgentFinding, "title" | "scope" | "when"> & { waiting?: boolean };
   onOpen: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <button
-      aria-label={`Open: ${finding.title}`}
+      aria-label={m.agent_open_title({ title: finding.title }, { locale })}
       className={cn(
         HOME_RUN_ROW_CLASS,
         "w-full text-start wrap-anywhere transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
@@ -46,7 +50,7 @@ export function FindingRow({
       </span>
       {finding.waiting ? (
         <Pill size="sm" tone="attn">
-          Your call
+          {m.agent_your_call({}, { locale })}
         </Pill>
       ) : null}
     </button>
@@ -60,9 +64,11 @@ export function AgentFindingsPanel({
   findings: readonly AgentFinding[];
   onOpen: (finding: AgentFinding) => void;
 }) {
+  const locale = useLocale();
+
   if (findings.length === 0) return null;
   return (
-    <Section count={findings.length} label="What it found">
+    <Section count={findings.length} label={m.agent_what_it_found({}, { locale })}>
       <Panel bodyClassName="p-0" className="overflow-hidden">
         <div className="divide-y divide-line-soft">
           {findings.map(finding => (
@@ -81,11 +87,13 @@ export function AgentRecentWork({
   items: readonly AgentWorkItem[];
   onOpen: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   if (items.length === 0) return null;
   return (
-    <Section label="Recent work">
+    <Section label={m.agent_recent_work({}, { locale })}>
       <Panel>
-        <Timeline ariaLabel="Recent work" className="gap-3">
+        <Timeline ariaLabel={m.agent_recent_work({}, { locale })} className="gap-3">
           {items.map(item => (
             <TimelineEvent
               description={item.detail}

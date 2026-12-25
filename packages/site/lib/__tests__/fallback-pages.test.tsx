@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import ErrorPage from "@/app/error";
-import NotFound from "@/app/not-found";
+import ErrorPage from "@/app/[locale]/error";
+import NotFound from "@/app/[locale]/not-found";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/missing",
@@ -45,22 +45,20 @@ describe("fallback pages", () => {
 
     render(<ErrorPage error={error} retry={retry} />);
 
-    expect(screen.getByText("Render failure")).toBeDefined();
-    expect(
-      screen.getByRole("heading", { name: "The site hit a recoverable boundary." })
-    ).toBeDefined();
-    expect(screen.getByText(/Retry the boundary/)).toBeDefined();
-    expect(screen.getByText("Digest digest-123")).toBeDefined();
+    expect(screen.getByText("Page error")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "This page didn't load." })).toBeDefined();
+    expect(screen.getByText(/send the code below and the page address/)).toBeDefined();
+    expect(screen.getByText("Error code digest-123")).toBeDefined();
     expect(screen.queryByText(/postgres:\/\/user:password/)).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry boundary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("uses a stable fallback detail when the runtime does not provide a digest", () => {
     render(<ErrorPage error={new Error("render failed")} retry={vi.fn()} />);
 
-    expect(screen.getByText("Runtime boundary failure")).toBeDefined();
+    expect(screen.getByText("No error code")).toBeDefined();
     expect(screen.queryByText("render failed")).toBeNull();
   });
 });

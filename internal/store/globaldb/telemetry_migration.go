@@ -29,6 +29,9 @@ const (
 	// MigrationStageSessionHistoryUpgrade names the boot pass that brings every retained session
 	// database to the current schema and transcript projection before the daemon serves requests.
 	MigrationStageSessionHistoryUpgrade = "session_history_upgrade"
+	// MigrationStageSessionRecovery names the boot passes that check interrupted sessions after the
+	// database upgrade. Each pass counts its own sessions, so the stage can start again from zero.
+	MigrationStageSessionRecovery = "session_recovery"
 )
 
 // MigrationProgress reports rows completed by one data-volume-dependent migration stage.

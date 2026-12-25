@@ -5,6 +5,7 @@
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
 // Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source.
 // Boundary OUT: rendering (components suite), daemon refresh semantics (Go service suite).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -16,11 +17,8 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
 
-import {
-  getProviderUsage,
-  ProviderUsageApiError,
-  refreshProviderUsage,
-} from "../../adapters/provider-usage-api";
+import { getProviderUsage, refreshProviderUsage } from "../../adapters/provider-usage-api";
+import { ProviderUsageApiError } from "../../adapters/provider-usage-error";
 import { providerUsageKeys } from "../../lib/query-keys";
 import {
   codexOkTarget,
@@ -131,6 +129,38 @@ describe("provider usage hooks", () => {
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.viewModel?.rows).toHaveLength(2);
+  });
+
+  it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
+    const { queryClient, wrapper } = setup();
+    const queryKey = providerUsageKeys.envelope("default");
+    // Keep the query's two retries, but remove the delay and return a fresh body for each read.
+    queryClient.setQueryDefaults(queryKey, { retryDelay: 0 });
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      jsonResponse({ code: "provider_usage_unavailable", error: "Internal service detail" }, 503)
+    );
+    const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
+    await waitFor(() => expect(result.current.errorMessage).toBe("provider usage is unavailable"));
+    expect(queryClient.getQueryState(queryKey)?.error).toMatchObject({
+      code: "provider_usage_unavailable",
+      status: 503,
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(result.current.errorMessage).toBe(
+        "Os dados de uso dos provedores estão indisponíveis."
+      );
+      expect(result.current.daemonUnavailable).toBe(false);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should keep cached rows and flag the daemon unavailable after a network error (UT-062)", async () => {
@@ -385,7 +415,7 @@ describe("provider usage hooks", () => {
         queryClient.setQueryData(key, { ...final, revision: 19 });
       });
       expect(toast.warning).not.toHaveBeenCalled();
-      act(() => queryClient.setQueryData(key, final));
+      void act(() => queryClient.setQueryData(key, final));
       if (intent === "explicit" && outcome === "failure") {
         expect(toast.warning).toHaveBeenCalledWith("Claude usage still needs attention (work)", {
           description: "Keychain access denied",
@@ -393,7 +423,7 @@ describe("provider usage hooks", () => {
       }
       const warningCount = intent === "explicit" && outcome === "failure" ? 1 : 0;
       expect(toast.warning).toHaveBeenCalledTimes(warningCount);
-      act(() => queryClient.setQueryData(key, { ...final, revision: 22 }));
+      void act(() => queryClient.setQueryData(key, { ...final, revision: 22 }));
       expect(toast.warning).toHaveBeenCalledTimes(warningCount);
       expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     }
@@ -412,7 +442,7 @@ describe("provider usage hooks", () => {
     const { result } = renderHook(() => useRefreshProviderUsage("work"), { wrapper });
     act(() => result.current.mutate({ intent: "explicit" }));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(providerUsageKeys.envelope("work"), {
         ...initial,
         revision: 21,
@@ -420,7 +450,7 @@ describe("provider usage hooks", () => {
       })
     );
     expect(toast.warning).not.toHaveBeenCalled();
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(providerUsageKeys.envelope("work"), {
         ...initial,
         revision: 22,
@@ -468,7 +498,7 @@ describe("provider usage hooks", () => {
       } else unmount();
       if (timing === "after") act(() => respond(jsonResponse(initial)));
       await waitFor(() => expect(invalidate).toHaveBeenCalled());
-      act(() =>
+      void act(() =>
         queryClient.setQueryData(
           providerUsageKeys.envelope("work"),
           usageEnvelope([statusTargets().keychainDenied], { profile_id: "work", revision: 21 })

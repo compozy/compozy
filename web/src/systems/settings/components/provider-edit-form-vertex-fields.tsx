@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { KeyRound, ShieldCheck } from "@compozy/ui/icons";
 
@@ -32,30 +35,32 @@ interface ProviderVertexFieldsProps {
   onChange: ProviderDraftChange;
 }
 
-const VERTEX_AUTH_CARDS: ReadonlyArray<{
+function vertexAuthCards(locale: Locale): ReadonlyArray<{
   value: ProviderVertexAuth;
   title: string;
   description: string;
   claudeDescription?: string;
   icon: typeof ShieldCheck;
   testId: string;
-}> = [
-  {
-    value: "adc",
-    title: "ADC (gcloud / Service Account)",
-    description: "Uses local gcloud ADC or an explicit service account credentials file ref.",
-    icon: ShieldCheck,
-    testId: "settings-providers-editor-vertex-auth-adc",
-  },
-  {
-    value: "api_key",
-    title: "API key (Express Mode)",
-    description: "Authenticates Gemini with a Vertex AI Express Mode API key ref.",
-    claudeDescription: "Gemini only. Claude on Google Vertex AI uses ADC.",
-    icon: KeyRound,
-    testId: "settings-providers-editor-vertex-auth-api_key",
-  },
-];
+}> {
+  return [
+    {
+      value: "adc",
+      title: m.settings_providers_vertex_adc({}, { locale }),
+      description: m.settings_providers_vertex_adc_hint({}, { locale }),
+      icon: ShieldCheck,
+      testId: "settings-providers-editor-vertex-auth-adc",
+    },
+    {
+      value: "api_key",
+      title: m.settings_providers_vertex_express({}, { locale }),
+      description: m.settings_providers_vertex_express_hint({}, { locale }),
+      claudeDescription: m.settings_providers_vertex_express_gemini({}, { locale }),
+      icon: KeyRound,
+      testId: "settings-providers-editor-vertex-auth-api_key",
+    },
+  ];
+}
 
 /**
  * Google Vertex AI backend settings for native Claude and Gemini ACP providers.
@@ -64,31 +69,32 @@ const VERTEX_AUTH_CARDS: ReadonlyArray<{
  * accepted here; plaintext credential values are never read or stored on Vertex config.
  */
 export function ProviderVertexFields({ draft, onChange }: ProviderVertexFieldsProps) {
+  const locale = useLocale();
   const toggleLabelId = useId();
   const toggleDescriptionId = useId();
   const family = providerVertexFamily(draft);
 
   if (!family && !draft.vertex_enabled) return null;
 
-  const errors = validateProviderVertexDraft(draft);
+  const errors = validateProviderVertexDraft(draft, locale);
 
   return (
     <FormSection
       data-testid="settings-providers-editor-vertex"
-      description="Route this provider through Google Cloud Vertex AI instead of the default endpoint."
-      title="Google Vertex AI"
+      description={m.settings_providers_vertex_route({}, { locale })}
+      title={m.settings_providers_vertex_title({}, { locale })}
     >
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-form-label font-medium text-fg" id={toggleLabelId}>
-            Use Google Vertex AI
+            {m.settings_providers_vertex_use({}, { locale })}
           </p>
           <p className="text-form-hint text-muted-foreground" id={toggleDescriptionId}>
             {draft.auth_mode === "none"
-              ? "Choose an authentication mode before enabling Vertex AI."
+              ? m.settings_providers_vertex_choose_mode({}, { locale })
               : family
-                ? "Disabling keeps your saved Vertex AI settings so you can turn it back on later."
-                : "Turn off Google Vertex AI or switch back to an eligible acp provider."}
+                ? m.settings_providers_vertex_saved({}, { locale })
+                : m.settings_providers_vertex_switch({}, { locale })}
           </p>
         </div>
         <Switch
@@ -128,6 +134,7 @@ interface VertexEnabledFieldsProps {
 }
 
 function VertexEnabledFields({ draft, errors, family, onChange }: VertexEnabledFieldsProps) {
+  const locale = useLocale();
   const isClaude = family === "claude";
   const isADC = draft.vertex_auth === "adc";
   const locationPlaceholder = isClaude ? "us-east5" : "global";
@@ -137,12 +144,12 @@ function VertexEnabledFields({ draft, errors, family, onChange }: VertexEnabledF
       <ModalSettingsFieldRow
         control={
           <RadioCardGroup
-            aria-label="Vertex authentication"
+            aria-label={m.settings_providers_vertex_auth_label({}, { locale })}
             className="w-full @lg/provider:grid-cols-2"
             data-testid="settings-providers-editor-vertex-auth"
             value={draft.vertex_auth}
             onValueChange={auth => onChange(current => withProviderVertexAuth(current, auth))}
-            options={VERTEX_AUTH_CARDS.map(card => ({
+            options={vertexAuthCards(locale).map(card => ({
               value: card.value,
               title: card.title,
               description: (isClaude && card.claudeDescription) || card.description,
@@ -155,11 +162,11 @@ function VertexEnabledFields({ draft, errors, family, onChange }: VertexEnabledF
         data-testid="settings-providers-editor-vertex-auth-field"
         description={
           isClaude
-            ? "Claude on Google Vertex AI uses ADC."
-            : "Choose how Gemini authenticates to Google Vertex AI."
+            ? m.settings_providers_vertex_auth_claude({}, { locale })
+            : m.settings_providers_vertex_auth_gemini({}, { locale })
         }
         error={errors.auth}
-        label="Authentication"
+        label={m.settings_providers_vertex_auth({}, { locale })}
       />
 
       {isADC ? (
@@ -194,6 +201,7 @@ function VertexADCFields({
   locationPlaceholder,
   onChange,
 }: VertexAuthModeFieldsProps) {
+  const locale = useLocale();
   return (
     <>
       <VertexProjectLocationFields
@@ -222,12 +230,17 @@ function VertexADCFields({
           />
         }
         data-testid="settings-providers-editor-vertex-credentials-file-ref"
-        description="Leave empty to use local gcloud ADC, or set env:VAR or vault:providers/<provider>/<slot>."
+        description={m.settings_providers_vertex_file_hint(
+          { reference: "vault:providers/<provider>/<slot>" },
+          { locale }
+        )}
         error={errors.credentials_file_ref}
         label={
           <>
-            Credentials file ref
-            <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+            {m.settings_providers_vertex_file_ref({}, { locale })}
+            <Eyebrow className="ms-1.5 text-subtle">
+              {m.settings_providers_optional({}, { locale })}
+            </Eyebrow>
           </>
         }
       />
@@ -241,6 +254,7 @@ function VertexExpressModeFields({
   locationPlaceholder,
   onChange,
 }: VertexAuthModeFieldsProps) {
+  const locale = useLocale();
   return (
     <>
       <ModalSettingsFieldRow
@@ -259,11 +273,14 @@ function VertexExpressModeFields({
           />
         }
         data-testid="settings-providers-editor-vertex-api-key-ref"
-        description="Reference only: env:GOOGLE_API_KEY or vault:providers/gemini/<slot>."
+        description={m.settings_providers_vertex_key_hint(
+          { reference: "vault:providers/gemini/<slot>" },
+          { locale }
+        )}
         error={draft.vertex_api_key_ref.trim() ? errors.api_key_ref : undefined}
         label={
           <>
-            API key ref
+            {m.settings_providers_vertex_key_ref({}, { locale })}
             <RequiredMark />
           </>
         }
@@ -294,6 +311,7 @@ function VertexProjectLocationFields({
   required,
   onChange,
 }: VertexProjectLocationFieldsProps) {
+  const locale = useLocale();
   return (
     <div className="grid gap-4 @lg/provider:grid-cols-2">
       <ModalSettingsFieldRow
@@ -315,11 +333,13 @@ function VertexProjectLocationFields({
         error={draft.vertex_project.trim() ? errors.project : undefined}
         label={
           <>
-            Project ID
+            {m.settings_providers_vertex_project_id({}, { locale })}
             {required ? (
               <RequiredMark />
             ) : (
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             )}
           </>
         }
@@ -344,11 +364,13 @@ function VertexProjectLocationFields({
         error={draft.vertex_location.trim() ? errors.location : undefined}
         label={
           <>
-            Location / Region
+            {m.settings_providers_vertex_region({}, { locale })}
             {required ? (
               <RequiredMark />
             ) : (
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             )}
           </>
         }

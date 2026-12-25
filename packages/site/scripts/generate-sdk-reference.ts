@@ -4,6 +4,7 @@
  * the OpenAPI document, the SDK samples, the TypeScript and Go clients' generated sources, and the
  * TypeScript `PromptInput`.
  */
+import { portugueseSdk } from "../lib/reference-locales";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -42,17 +43,17 @@ async function readGoSource(): Promise<string> {
 }
 
 /** Removes stubs this generator wrote earlier, so a dropped resource does not leave a page behind. */
-async function cleanGenerated(): Promise<void> {
-  const entries = await fs.readdir(OUT_DIR);
+async function cleanGenerated(output: string): Promise<void> {
+  const entries = await fs.readdir(output);
   const removals: Array<Promise<void>> = [];
   const reads = entries.flatMap(entry =>
     entry.endsWith(".mdx")
-      ? [fs.readFile(path.join(OUT_DIR, entry), "utf8").then(text => ({ entry, text }))]
+      ? [fs.readFile(path.join(output, entry), "utf8").then(text => ({ entry, text }))]
       : []
   );
   for (const { entry, text } of await Promise.all(reads)) {
     if (text.includes(`_generated: ${SDK_GENERATED_MARKER}`)) {
-      removals.push(fs.rm(path.join(OUT_DIR, entry), { force: true }));
+      removals.push(fs.rm(path.join(output, entry), { force: true }));
     }
   }
   await Promise.all(removals);
@@ -75,15 +76,29 @@ async function main(): Promise<void> {
     tsSseTypes,
     tsPrompt,
   });
-  await fs.mkdir(OUT_DIR, { recursive: true });
-  await cleanGenerated();
-  await Promise.all([
-    ...reference.resources.map(resource =>
-      fs.writeFile(path.join(OUT_DIR, `${resource.slug}.mdx`), renderResourceStub(resource), "utf8")
-    ),
-    fs.writeFile(path.join(OUT_DIR, "meta.json"), renderSdkMeta(reference), "utf8"),
-    fs.writeFile(DATA_FILE, `${JSON.stringify(reference)}\n`, "utf8"),
-  ]);
+  for (const [locale, model, output, file] of [
+    ["en", reference, OUT_DIR, DATA_FILE],
+    [
+      "pt-BR",
+      portugueseSdk(reference),
+      path.join(SITE, "content/docs-pt-BR/sdk"),
+      path.join(SITE, "lib/sdk-reference-data.pt-BR.json"),
+    ],
+  ] as const) {
+    await fs.mkdir(output, { recursive: true });
+    await cleanGenerated(output);
+    await Promise.all([
+      ...model.resources.map(resource =>
+        fs.writeFile(
+          path.join(output, `${resource.slug}.mdx`),
+          renderResourceStub(resource, locale),
+          "utf8"
+        )
+      ),
+      fs.writeFile(path.join(output, "meta.json"), renderSdkMeta(model, locale), "utf8"),
+      fs.writeFile(file, `${JSON.stringify(model)}\n`, "utf8"),
+    ]);
+  }
   console.log(
     `[generate-sdk-reference] ${reference.stats.operations} operations on ${reference.stats.resources} resources`
   );

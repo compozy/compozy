@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
-import { expect, within } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { storybookMswParameters } from "@/storybook/msw";
@@ -9,6 +9,7 @@ import { SessionChatRuntimeProvider } from "@/systems/session/components/session
 import { primarySessionFixture } from "@/systems/session/mocks";
 import {
   billingPeer,
+  sentRepliesTranscript,
   interleavedExchangesTranscript,
   swarmAndOperatorTranscript,
 } from "@/systems/session/mocks/session-message-transcripts";
@@ -77,5 +78,15 @@ export const InterleavedExchanges: Story = {
     await expect(
       await canvas.findByRole("article", { name: "Reply from Billing reviewer, completed" })
     ).toBeVisible();
+  },
+};
+
+export const SentReplies: Story = {
+  args: { subagentNavigation: { openSession: fn() } },
+  parameters: messages(sentRepliesTranscript),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Interim reply")).toBeVisible();
+    await expect(canvas.getAllByTestId("session-sent-replies")).toHaveLength(2);
   },
 };

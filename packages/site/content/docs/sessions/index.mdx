@@ -14,6 +14,9 @@ durable record after the session stops. Read it with
 CompozyOS never summarizes a session's history, and only a conversation rewind that you request
 archives events. [Context compaction](/docs/sessions/compaction) describes what it does observe and bound.
 
+Use [session checkpoints](/docs/sessions/checkpoints) to discard one or more prompts in the same
+session. In an isolated Git checkout, you can preview and restore the affected files.
+
 Session-scoped Vault refs use `vault:sessions/<session_id>/<name>`. They are ordinary encrypted
 Vault records filtered by the session prefix, and the session inspector shows only redacted metadata
 for those refs.
@@ -47,6 +50,9 @@ Diagrams render with strict security and HTML labels disabled. They are isolated
 than interactive SVG: diagram links and callbacks are not active. The renderer loads only when a
 completed Mermaid fence needs it; ordinary messages and streaming fences do not load Mermaid.
 
+A diagram never contacts another website. A diagram that names an external image, or a style that
+loads one, stays as source.
+
 ## Attach files to prompts
 
 Upload a file with [`compozy session attachments upload <session-id> <file>`](/docs/cli/session/attachments/upload)
@@ -58,9 +64,11 @@ and are opened only when the bound ACP agent advertises the negotiated capabilit
 kind.
 
 The v1 store accepts PNG, JPEG, WebP, PDF, Markdown, and plain text. Each file is limited to 10 MiB
-and each prompt to 10 files by default. CompozyOS ignores client-supplied `Content-Type` and detects
-MIME from file bytes. For valid UTF-8 text, a `.md`, `.markdown`, or `.mdown` name selects Markdown;
-otherwise CompozyOS uses plain text. Image bytes are preserved as received, including EXIF metadata.
+and each prompt to 10 files by default. The files of one prompt can have at most 22 MiB in total,
+because a larger message does not fit in the input of the coding agent. A larger prompt returns `413`
+with the code `prompt_attachments_too_large` and does not reach the agent. CompozyOS ignores
+client-supplied `Content-Type` and detects MIME from file bytes. For valid UTF-8 text, a `.md`,
+`.markdown`, or `.mdown` name selects Markdown; otherwise CompozyOS uses plain text. Image bytes are preserved as received, including EXIF metadata.
 Images require ACP image input and PDFs require embedded context. Markdown and plain text fall back to
 text blocks when embedded context is unavailable.
 
@@ -131,6 +139,55 @@ Pinned sessions are included by default. Use `--pinned only` or `--pinned exclud
 out, together with the sessions their pins carry, and `--sort pinned` with `--pinned only` to list
 them in your Pinned order.
 
+## Label a session thread
+
+Use a label such as **Release** to find work across projects and User. Each profile on each
+computer has its own catalog. In **Settings → Labels**, create standalone labels or organize them
+into groups. Choose **Single** for a group such as Priority, where High replaces Urgent.
+Choose **Multiple** for a group such as Area, where Web and API can apply together.
+
+In **View options → Group by**, choose any named group. A thread with Web and API
+appears once in each section. Each section counts it once. Only threads without an
+Area label appear in **No Area**. You can select each copy separately. If you select
+both copies, a bulk action applies to the thread once.
+
+Assign labels to the top-level session. Its children follow its labels, even when only a child
+matches your search. Pinning a child keeps the same label owner. Nesting one thread under another
+temporarily sets aside the inner thread's selection. Detach it to restore that selection, including
+any labels renamed or archived in the meantime.
+
+From the project directory, set `SESSION_ID` to the top-level session ID. This example uses
+`jq` to capture the new label ID.
+
+```sh
+label=$(compozy session label create Release -o json | jq -r '.label.id')
+compozy session labels update "$SESSION_ID" --add "$label"
+compozy session list --label "$label" --label-view threads --limit 1 -o json
+```
+
+If Release already exists, find its ID with `compozy session label list`. Use
+`compozy session list --include-labels -o json` to find a child's `label_root_id`.
+With `--label-view threads`, a page of one can contain several matching sessions.
+The total counts threads. Ancestors outside the filter provide context and take no page slots.
+
+When combining label pages across computers with `--sort last_activity`, compare
+`label_last_activity_at` on each row or, in thread view, on the thread owner. The owner
+can appear in `ancestors` when only a child matches. This timestamp keeps a rename after
+a turn finishes from moving that thread ahead of a more recent conversation.
+
+Repeat `--label` to match any selected value in each group. Selecting Web and API together
+with High finds High threads in either area. Standalone values form their own set.
+Use `--exclude-label` to rule out a value, `--without-label-group` to find threads missing a
+particular group, or `--unlabeled` to find threads with no labels at all.
+
+Archiving a label keeps it on existing threads. You can remove it, filter by it, or restore it
+before assigning it again. Deleting a group moves its labels to Ungrouped. If a change to Single
+would discard a selection, resolve the conflicts first, including archived or nested work.
+
+A replacement takes over its source's selection. A fork or an independent top-level continuation
+starts without labels. A copy in another profile or on another computer also starts without labels.
+See [session commands](/docs/cli/session) and [label columns](/docs/sessions/board#label-columns).
+
 ## Pinned sessions
 
 Pin a session to keep it at the top of the session list. Use **Pin to top** on the row (the pin
@@ -152,23 +209,38 @@ Reordering works where the list shows one project and profile, and is off while 
 
 ```bash
 compozy session pin sess-123
+compozy session pin sess-456 --workspace @user
 compozy session unpin sess-123
 compozy session reorder sess-456 sess-123 --pinned  # put sess-456 above sess-123 in Pinned
 compozy session list --pinned only --sort pinned    # what is pinned, in your Pinned order
 compozy session list --pinned exclude               # everything else
 ```
 
-- A pin survives stop, archive, Later, and a daemon restart. Archived and parked sessions show a pin
-  mark in those views and return to Pinned when you restore them.
-- Subagent sessions follow their parent and cannot be pinned; neither can an always-on agent's main
-  session. Pinning a session carries its subagents along with it.
+- A pin survives a stop, a daemon restart, a session archive, and Later.
+- You can pin and reorder an always-on agent's main session. Rotation transfers its pin, order, labels, and folder to the new main.
+- [Archiving the instance](/docs/agents/heartbeat#archive-and-restore-an-instance) removes the pin. Restoring the instance leaves the main unpinned.
+- Subagents follow their parent. Pin the parent to keep its subagents with it.
 - Pinning a session inside a pinned session's subtree keeps it under the outer pin; it gets its own
   place in Pinned when you unpin the outer one.
 - The Kanban board ignores pins.
 
+The toolbar's **Pinned** toggle shows only your pins. Beside it, **Always-on agents** (the Bot
+button) shows only the main sessions of your always-on agents in scope, on every computer in view,
+each with its location. While off it counts those agents and shows a dot when one needs you or is
+working. A remote computer older than v0.8.6 is left out with a note.
+
 HTTP clients use `POST` and `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/pin`.
+Use `PUT /api/workspaces/{workspace_id}/session-order/sessions` with `{"pinned": true, "session_ids": [...]}` to reorder the pins.
+Agents use `compozy__session_pin` and `compozy__session_unpin` with `session_id` and an optional `workspace`.
+Use `@user` for User scope.
+
+If the main rotates first, both pin operations return `409 session_superseded`.
+Use `details.current_main_session_id` from the HTTP or UDS error to retry on the current main.
 
 ## Later
+
+An always-on main stays available. Later returns `409 session_later_instance_main` before it stops the main, its children, or their monitors.
+Use `compozy agent instance pause <agent-or-id>` to pause autonomous work.
 
 Move a session to Later when you want to come back to it without archiving it. Later stops
 everything under the session: its active turn and runtime, its monitors, timers, and pending wakes,
@@ -217,9 +289,9 @@ the session header.
 compozy session mark-seen sess-123
 ```
 
-- It clears a turn that ended early ("Stopped before delivering"), a return from Later, and the
-  failure of a stopped session. The session leaves Needs you, and that stays true after a reload
-  or a daemon restart.
+- It clears a failed turn ("Turn failed"), a turn that ended early ("Stopped before delivering"),
+  a return from Later, and the failure of a stopped session. The session leaves Needs you, and that
+  stays true after a reload or a daemon restart.
 - It acknowledges one occurrence; it does not mute the session. The next early stop, the next
   return from Later, or the next failure brings Needs you back.
 - A session waiting on a permission answer, a question, a sign-in, or a stop cannot be marked as
@@ -485,6 +557,12 @@ If the session has a worktree, the worktree moves too: the daemon removes the or
 checkout, keeps the branch and every commit, and checks the branch out again in a new worktree
 owned by the target profile. The copy runs in that new worktree.
 
+Git does not keep ignored files such as `.env.local` or a local database, so the daemon copies them
+to the new worktree. The version from the original replaces the version that `copy_list` or the setup
+command makes. Ignored folders with a name in
+[`session.move.ignored_regenerable`](/docs/configuration/config-toml#sessionmove), such as
+`node_modules`, are not copied. The setup command can make them again.
+
 The move is refused, with the reason in the dialog, when the session:
 
 - is running (stop it first)
@@ -492,16 +570,20 @@ The move is refused, with the reason in the dialog, when the session:
 - is archived, nested under another session (make it top-level first), or is a subagent or spawned worker
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
   detached checkout, or a worktree that belongs to a task run
+- has a worktree with ignored files that the move cannot read or copy, or with more than 200,000
+  ignored files or 10 GiB of them (delete them, move them out of the worktree, or add their folder
+  names to `session.move.ignored_regenerable`)
 - changed worktrees while the move was starting (try again)
 - continued the conversation through an agent switch that replaced an earlier session
 
 If a step fails after the original was archived, the daemon undoes the move: it releases the new
-checkout, checks the branch out again for the original profile, unarchives the original, and
-binds it to that worktree. If that recovery cannot finish, the error says what is left; the
-session and the branch are never deleted, and the rollback is retried the next time you move the
-session or the daemon starts. If the daemon stops in the middle of a move, it settles the move when
-it starts again: a move whose copy was already created is completed, and any other is undone, so the
-original ends up unarchived and bound to a checkout of its branch.
+checkout, checks the branch out again for the original profile, returns the ignored files,
+unarchives the original, and binds it to that worktree. If that recovery cannot finish, the error
+says what is left; the session, the branch and the copied files are never deleted, and the rollback
+is retried the next time you move the session or the daemon starts. If the daemon stops in the
+middle of a move, it settles the move when it starts again: a move whose copy was already created is
+completed, and any other is undone, so the original ends up unarchived and bound to a checkout of
+its branch with its ignored files.
 
 Stopped subagents in the original's archive family are archived with it.
 Archived, stopped descendants stay in the source profile with their lineage pointing to the
@@ -569,6 +651,20 @@ a notice that tells the agent what moved and what did not.
 Only your own top-level user sessions can move. Subagent, spawned, side chat, always-on main, and
 automation sessions cannot. A browser that reaches the computer through a hosted route can see a
 move's status, but it cannot start, confirm, or cancel a move.
+
+If messages are queued, leave the dialog open. It checks again while the queue drains.
+Once the messages have been sent, you can review the destination.
+
+If child sessions block the move, the dialog lists them, including nested sessions.
+Choose **Close side chat**, **Stop subagent**, or **Stop session** and confirm each action.
+If the source couldn’t verify a stop, select **Retry stop**. The dialog checks again after
+each action. Review any remaining processes, including terminals left running by stopped
+children, before starting the move. Stopped children keep their worktree on the source.
+
+A shallow clone can move when the computers share a commit on every branch of history
+that Git truncated. If the destination couldn’t fetch the missing commits, check its access
+to the remote. If the computers still lack shared history, run `git fetch --unshallow origin`
+on the source. Select **Try again** to refresh the list without starting a move.
 
 ### What moves and what stays
 
@@ -645,6 +741,13 @@ not restart.
 After the commit, the move always completes on the target, and cancel is refused. If the target
 is offline, the source shows **Waiting for \{computer\} to start the session** until it is back.
 
+If the agent cannot start on the target, for example because its provider is not signed in there,
+the session stops and your message waits in its queue. Correct the cause or select another
+provider, then resume the session. The agent receives the message once, with the notice about the
+new computer. If the provider fails again, the message stays in the queue. The move does not
+create pull request monitors in this case, and the notice tells the agent. Send or remove the
+queued message before you move the session again.
+
 The computer that runs the move is the one your app talks to. If it goes away before the commit,
 the source cancels the move at its own deadline. After the commit, any of your computers can finish
 the move. `compozy session move-to-computer list --open` shows the open moves on every reachable
@@ -659,14 +762,23 @@ Common refusals:
 | `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents here** there.  |
 | `move_session_busy_interaction` | Answer the pending question first.                                  |
 | `move_queued_input`             | Clear or send the session's queued messages first.                  |
-| `move_live_descendants`         | Finish or stop the session's subagents first.                       |
+| `move_live_descendants`         | Close side chats and stop subagents or child sessions.              |
+| `move_shallow_repository`       | Fetch the missing Git history on the source computer.               |
+| `move_operation_in_progress`    | Finish or abort the open merge or rebase on the source first.       |
 | `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
+| `move_policy_unsupported`       | The target cannot apply a workspace permission setting.             |
 | `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
 | `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
+| `move_timeout`                  | A step used all of `session.move.phase_timeout`. Set a longer time. |
 | `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
 | `move_committed`                | The move is committed and cannot be cancelled.                      |
 | `session_moved`                 | The session moved. Write to it on its new computer.                 |
 | `session_move_in_progress`      | The session is moving. Wait for the move to finish.                 |
+
+Extra directories registered with a project (`--add-dir`) are matched to the
+same directory on the target by name. When the target has no matching extra
+directory, the move still proceeds and a warning names the skipped directory;
+that grant is not applied on the target.
 
 ### Let the agent propose a move
 
@@ -692,7 +804,7 @@ compozy session release-checkout sess_1234 --preview
 The CLI prints the preflight facts and asks once. `--yes` skips the questions, `--no-wait` returns
 when the move is accepted, and `--add-project` clones the project on the target. Exit codes: `0`
 moved (or accepted with `--no-wait`), `1` failed after the start, `2` refused at preflight, `3`
-cancelled. `compozy session describe --json` shows the latest hop as `computer_move`, with its
+cancelled. `compozy session status <id> -o json` shows the latest hop as `computer_move`, with its
 `phase`, `source`, `target`, and `worktree.disposition`.
 
 HTTP and UDS expose the same operations: `POST /api/session-moves/preflight`,
@@ -729,6 +841,12 @@ an awaited reply, a Loop run, or a task lease (`waiting_on: "sessions"`), otherw
 `done` follows once the last of that work closes. The [sessions board](/docs/sessions/board) groups
 every badge into Needs you, Working, In review, and Done.
 
+A turn that ends with a provider error is not a finished result. The session stays active and reads
+`needs-attention` with `attention: "turn_failed"`. The row shows "Turn failed". The next prompt
+clears it. You also clear it when you open the session or choose **Mark as seen**. A turn that you
+cancel is not a failure. If the session is open in front of you while the turn fails, it reads
+`idle`. The session that created it still receives the failure.
+
 A child session can settle normally when its creator has an active session monitor that includes `idle`
 (the default includes it) or a reply watch for that turn. The unseen result reads `done`, and
 the row and header offer no **Mark as seen** action. A child that ends a turn without answering
@@ -738,11 +856,17 @@ neither form of coverage. The row and the header's **Mark as seen** tooltip expl
 stopped before delivering. Its parent receives one wake with the child's final answer, even when
 the parent opted out of completion wakes. A session monitor that covers the child's
 `needs-attention` state is the sole wake path for that alarm.
+Pending child input delays the warning, even if the warning has already entered the parent's queue.
+A pause keeps the warning pending. The parent can still receive warnings from other children.
+If you cancel the last input before it starts, supervision checks the original turn again.
+The parent receives one warning if that turn still needs attention.
 The alarm asks the parent to review the answer without assuming a code or PR deliverable. A queued
 alarm is discarded when the child starts another turn or its early-stop occurrence is cleared or
 replaced. Viewing the child alone does not cancel the parent's alarm. The mark
-survives runtime release and daemon restarts, and the child's next prompt clears it. Subagents and
-top-level sessions are never marked. A pull request opened during the turn, including on a branch
+survives runtime release and daemon restarts, and the child's next prompt clears it. Subagents,
+top-level sessions, continued or forked sessions, and side chats are never marked. Swarm members and
+helpers are never marked either: they report through the Swarm feed and stand by between messages,
+and Swarm tells the lead when the whole swarm goes quiet. A pull request opened during the turn, including on a branch
 the turn just created, counts as delivery. An answer after the latest creator message consumed
 by that turn also counts, including a follow-up sent without `notify_on_complete`. Earlier-turn
 answers do not cover an unanswered follow-up. When the pull request lookup fails for a transient
@@ -784,8 +908,10 @@ workspace. Exactly one scope is required. The server applies the same scope to r
 events, so a workspace subscriber cannot receive another workspace's session. Each
 `session_catalog_changed` event identifies an `upserted` or `deleted` session and includes its
 authoritative `workspace_id`. The event is a wake signal, not a row delta: reconcile the counted
-catalog page after every event. `Last-Event-ID` resumes from a non-negative stream sequence within
-the selected scope.
+catalog page after every event. The optional `activity_only: true` field marks an `upserted` event of
+a running turn that only used a tool or made progress. A client can read that row later, because a new
+state or a new request sends its own event. `Last-Event-ID` resumes from a non-negative stream
+sequence within the selected scope.
 
 The catalog route also accepts a WebSocket upgrade. Each text message contains one complete SSE
 frame with the same event name, JSON data, and event id. Browser clients use this transport for the

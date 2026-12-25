@@ -2,197 +2,239 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
-type FireLimitConfig struct {
-	Max    int    `json:"max"`
-	Window string `json:"window"`
+type ContextPreCompactPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	CompactionID    string    `json:"compaction_id"`
+	Trigger         string    `json:"trigger"`
+	Status          string    `json:"status,omitempty"`
+	Summary         string    `json:"summary,omitempty"`
+	Error           string    `json:"error,omitempty"`
 }
 
-type ForgeCapabilitiesRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
+type ControlPatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
 }
 
-type ForgeCapabilitiesResponse struct {
-	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
-	Served              bool       `json:"served"`
-	Available           bool       `json:"available"`
-	Winner              string     `json:"winner,omitempty"`
-	Provider            string     `json:"provider,omitempty"`
-	ServedRemote        string     `json:"served_remote,omitempty"`
-	RequestNoun         string     `json:"request_noun,omitempty"`
-	OpenActionLabel     string     `json:"open_action_label,omitempty"`
-	ViewActionLabel     string     `json:"view_action_label,omitempty"`
-	SupportsDraft       bool       `json:"supports_draft,omitempty"`
-	CompareURLTemplate  string     `json:"compare_url_template,omitempty"`
-	TemplatePaths       []string   `json:"template_paths,omitempty"`
-	CredentialSource    string     `json:"credential_source,omitempty"`
-	DefaultBranch       string     `json:"default_branch,omitempty"`
-	Cause               string     `json:"cause,omitempty"`
-	RetryAfter          *time.Time `json:"retry_after,omitempty"`
+type ControlState struct {
+	Owner      string `json:"owner"`
+	Epoch      uint64 `json:"epoch"`
+	Draining   bool   `json:"draining"`
+	Annotating bool   `json:"annotating"`
+	DevTools   bool   `json:"devtools"`
+	LoginReqID string `json:"login_req_id,omitempty"`
 }
 
-type ForgeChecks struct {
-	State       string   `json:"state"`
-	Passed      int      `json:"passed"`
-	Failed      int      `json:"failed"`
-	Pending     int      `json:"pending"`
-	FailedNames []string `json:"failed_names"`
+type CoordinatorContext struct {
+	ProfileID            string `json:"profile_id,omitempty"`
+	WorkspaceID          string `json:"workspace_id,omitempty"`
+	Workspace            string `json:"workspace,omitempty"`
+	AgentName            string `json:"agent_name,omitempty"`
+	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
+	TaskID               string `json:"task_id,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	WorkflowID           string `json:"workflow_id,omitempty"`
+	Provider             string `json:"provider,omitempty"`
+	Model                string `json:"model,omitempty"`
 }
 
-type ForgePRCandidate struct {
-	HeadRepository string `json:"head_repository,omitempty"`
-	Number         int    `json:"number"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url"`
-	Branch         string `json:"branch"`
-	State          string `json:"state"`
+type CoordinatorLifecyclePayload struct {
+	Event                HookEvent `json:"event"`
+	Timestamp            time.Time `json:"timestamp"`
+	ProfileID            string    `json:"profile_id,omitempty"`
+	WorkspaceID          string    `json:"workspace_id,omitempty"`
+	Workspace            string    `json:"workspace,omitempty"`
+	AgentName            string    `json:"agent_name,omitempty"`
+	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
+	TaskID               string    `json:"task_id,omitempty"`
+	RunID                string    `json:"run_id,omitempty"`
+	WorkflowID           string    `json:"workflow_id,omitempty"`
+	Provider             string    `json:"provider,omitempty"`
+	Model                string    `json:"model,omitempty"`
+	DecisionKind         string    `json:"decision_kind,omitempty"`
+	Decision             string    `json:"decision,omitempty"`
+	StopReason           string    `json:"stop_reason,omitempty"`
+	Error                string    `json:"error,omitempty"`
 }
 
-type ForgePRCreateRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Head       string   `json:"head"`
-	HeadSHA    string   `json:"head_sha,omitempty"`
-	Base       string   `json:"base"`
-	Title      string   `json:"title"`
-	Body       string   `json:"body,omitempty"`
-	Draft      bool     `json:"draft,omitempty"`
+type CoordinatorPreSpawnPayload struct {
+	Event                HookEvent `json:"event"`
+	Timestamp            time.Time `json:"timestamp"`
+	ProfileID            string    `json:"profile_id,omitempty"`
+	WorkspaceID          string    `json:"workspace_id,omitempty"`
+	Workspace            string    `json:"workspace,omitempty"`
+	AgentName            string    `json:"agent_name,omitempty"`
+	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
+	TaskID               string    `json:"task_id,omitempty"`
+	RunID                string    `json:"run_id,omitempty"`
+	WorkflowID           string    `json:"workflow_id,omitempty"`
+	Provider             string    `json:"provider,omitempty"`
+	Model                string    `json:"model,omitempty"`
+	Reason               string    `json:"reason,omitempty"`
+	Denied               bool      `json:"denied,omitempty"`
+	DenyReason           string    `json:"deny_reason,omitempty"`
 }
 
-type ForgePRCreateResponse struct {
-	Status string `json:"status"`
-	Number int    `json:"number,omitempty"`
-	URL    string `json:"url,omitempty"`
-	Cause  string `json:"cause,omitempty"`
+type CoordinatorSpawnPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	AgentName  *string `json:"agent_name,omitempty"`
+	Provider   *string `json:"provider,omitempty"`
+	Model      *string `json:"model,omitempty"`
 }
 
-type ForgePRReadRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Number     int      `json:"number"`
+type CopyEffect struct {
+	Content string `json:"content"`
 }
 
-type ForgePRSearchRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Query      string   `json:"query,omitempty"`
-	Page       int      `json:"page,omitempty"`
-	Limit      int      `json:"limit,omitempty"`
+type CountedCursorPagePayload struct {
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore    bool   `json:"has_more"`
+	Total      int    `json:"total"`
+	Limit      int    `json:"limit"`
 }
 
-type ForgePRSearchResponse struct {
-	Items   []ForgePRCandidate `json:"items"`
-	HasMore bool               `json:"has_more"`
+type DescribeHookEvent struct {
+	Event   HookEvent `json:"event"`
+	Profile string    `json:"profile,omitempty"`
 }
 
-type ForgeReview struct {
-	ID          string     `json:"id"`
-	Author      string     `json:"author,omitempty"`
-	IsBot       bool       `json:"is_bot,omitempty"`
-	State       string     `json:"state"`
-	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
-	Commit      string     `json:"commit,omitempty"`
+type DescribeInput struct {
+	ID       string               `json:"id"`
+	Prompt   string               `json:"prompt"`
+	Type     string               `json:"type"`
+	Required bool                 `json:"required"`
+	Binding  DescribeInputBinding `json:"binding"`
+	Default  json.RawMessage      `json:"default,omitempty"`
 }
 
-type ForgeReviewThread struct {
-	ID     string `json:"id"`
-	Commit string `json:"commit,omitempty"`
+type DescribeInputBinding struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
-type ForgeReviews struct {
-	Items             []ForgeReview       `json:"items"`
-	Threads           []ForgeReviewThread `json:"threads,omitempty"`
-	UnresolvedThreads int                 `json:"unresolved_threads"`
-	Truncated         bool                `json:"truncated,omitempty"`
+type DescribePayload struct {
+	Name                 string                           `json:"name"`
+	Version              string                           `json:"version"`
+	Description          string                           `json:"description,omitempty"`
+	Provides             []string                         `json:"provides"`
+	Permissions          []string                         `json:"permissions"`
+	RequiresEnv          []string                         `json:"requires_env,omitempty"`
+	Inputs               []DescribeInput                  `json:"inputs,omitempty"`
+	Profiles             []DescribeProfile                `json:"profiles,omitempty"`
+	Resources            DescribeResources                `json:"resources"`
+	Subprocess           DescribeSubprocess               `json:"subprocess"`
+	Tools                []ExtensionToolRuntimeDescriptor `json:"tools,omitempty"`
+	HookEvents           []DescribeHookEvent              `json:"hook_events,omitempty"`
+	HeartbeatSourceKinds []HeartbeatSourceKind            `json:"heartbeat_source_kinds,omitempty"`
+	WatchSourceKinds     []string                         `json:"watch_source_kinds,omitempty"`
+	CmdPaletteViews      []string                         `json:"cmd_palette_views,omitempty"`
+	CommandGroups        []ExtensionCommandGroupSpec      `json:"command_groups,omitempty"`
+	SDK                  DescribeSDKInfo                  `json:"sdk"`
 }
 
-type ForgeStatusRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Branch     string   `json:"branch"`
-	Base       string   `json:"base,omitempty"`
-	HeadSHA    string   `json:"head_sha,omitempty"`
+type DescribeProfile struct {
+	Name        string                      `json:"name"`
+	Color       string                      `json:"color,omitempty"`
+	Icon        string                      `json:"icon,omitempty"`
+	Emoji       string                      `json:"emoji,omitempty"`
+	Defaults    DescribeProfileDefaults     `json:"defaults,omitzero"`
+	Credentials []DescribeProfileCredential `json:"credentials,omitempty"`
 }
 
-type ForgeStatusResponse struct {
-	Title              string        `json:"title,omitempty"`
-	Checks             *ForgeChecks  `json:"checks,omitempty"`
-	Reviews            *ForgeReviews `json:"reviews,omitempty"`
-	ReviewsUnavailable bool          `json:"reviews_unavailable,omitempty"`
-	ReviewDecision     string        `json:"review_decision,omitempty"`
-	Mergeable          string        `json:"mergeable,omitempty"`
-	UpdatedAt          *time.Time    `json:"updated_at,omitempty"`
-	Selection          string        `json:"selection,omitempty"`
-	RetryAfter         *time.Time    `json:"retry_after,omitempty"`
-	Provider           string        `json:"provider"`
-	PRNumber           *int          `json:"pr_number,omitempty"`
-	PRState            *string       `json:"pr_state,omitempty"`
-	PRURL              string        `json:"pr_url,omitempty"`
-	Head               string        `json:"head,omitempty"`
-	Base               string        `json:"base,omitempty"`
-	HeadSHA            string        `json:"head_sha,omitempty"`
-	Draft              *bool         `json:"draft,omitempty"`
-	Merged             *bool         `json:"merged,omitempty"`
-	FetchedAt          time.Time     `json:"fetched_at"`
-	Cause              string        `json:"cause,omitempty"`
+type DescribeProfileCredential struct {
+	Provider string `json:"provider"`
+	Slot     string `json:"slot"`
 }
 
-type FormBody struct {
-	Fields   []FormField `json:"fields"`
-	Submit   *RowAction  `json:"submit,omitempty"`
-	OnSubmit string      `json:"on_submit,omitempty"`
+type DescribeProfileDefaults struct {
+	Agent    string `json:"agent,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
-type FormField struct {
-	ID          string            `json:"id"`
-	Type        string            `json:"type"`
-	Label       string            `json:"label"`
-	Placeholder string            `json:"placeholder,omitempty"`
-	Required    bool              `json:"required,omitempty"`
-	Options     []string          `json:"options,omitempty"`
-	Directories bool              `json:"directories,omitempty"`
-	Default     any               `json:"default,omitempty"`
-	Error       string            `json:"error,omitempty"`
-	EmptyHint   string            `json:"empty_hint,omitempty"`
-	OnChange    string            `json:"on_change,omitempty"`
-	OnBlur      string            `json:"on_blur,omitempty"`
-	EventCount  int64             `json:"event_count,omitempty"`
-	Requires    map[string]string `json:"requires,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
+type DescribeResourcePath struct {
+	Path    string `json:"path"`
+	Profile string `json:"profile,omitempty"`
 }
 
-type GridBody struct {
-	Sections []GridSection `json:"sections"`
+type DescribeResources struct {
+	Skills        []DescribeResourcePath `json:"skills,omitempty"`
+	Loops         []DescribeResourcePath `json:"loops,omitempty"`
+	Agents        []DescribeResourcePath `json:"agents,omitempty"`
+	Automation    []DescribeResourcePath `json:"automation,omitempty"`
+	Layouts       []DescribeResourcePath `json:"layouts,omitempty"`
+	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
+	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
+	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
 }
 
-type GridSection struct {
-	Title string     `json:"title,omitempty"`
-	Tiles []GridTile `json:"tiles"`
+type DescribeSDKInfo struct {
+	Name              string `json:"name"`
+	Version           string `json:"version"`
+	ProtocolVersion   string `json:"protocol_version"`
+	MinCompozyVersion string `json:"min_compozy_version"`
 }
 
-type GridTile struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	Image    Image             `json:"image"`
-	Badge    *ViewBadge        `json:"badge,omitempty"`
-	Actions  []RowAction       `json:"actions,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
+type DescribeSubprocess struct {
+	Command string            `json:"command"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
 }
 
-type HeartbeatActorKind string
-
-type HeartbeatActorPayload struct {
-	Kind HeartbeatActorKind `json:"kind"`
-	Ref  string             `json:"ref,omitempty"`
+type DetailBody struct {
+	IsLoading bool        `json:"is_loading,omitempty"`
+	Markdown  string      `json:"markdown,omitempty"`
+	Metadata  []MetaField `json:"metadata,omitempty"`
+	Actions   []RowAction `json:"actions,omitempty"`
 }
 
-type HeartbeatAuthorityPayload struct {
-	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
-	Actions       []ActionDecl        `json:"actions"`
-	Digest        string              `json:"digest"`
-	Status        string              `json:"status"`
-	CheckIns      CheckInsPolicy      `json:"check_ins"`
+type DiagnosticItem struct {
+	ID               string         `json:"id"`
+	Code             string         `json:"code"`
+	Severity         string         `json:"severity"`
+	Category         string         `json:"category"`
+	Title            string         `json:"title"`
+	Message          string         `json:"message"`
+	SuggestedCommand string         `json:"suggested_command,omitempty"`
+	DocURL           string         `json:"doc_url,omitempty"`
+	DataFreshness    string         `json:"data_freshness"`
+	Evidence         map[string]any `json:"evidence,omitempty"`
 }
 
-type HeartbeatConfigProvenancePayload struct {
-	Digest string                       `json:"digest"`
-	Subset HeartbeatConfigSubsetPayload `json:"subset"`
+type Dialog struct {
+	DialogID      string `json:"dialog_id,omitempty"`
+	DocumentGen   uint64 `json:"document_gen,omitempty"`
+	Type          string `json:"type"`
+	Message       string `json:"message"`
+	DefaultPrompt string `json:"default_prompt"`
+}
+
+type DialogResponse struct {
+	DialogID    string `json:"dialog_id,omitempty"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Accept      bool   `json:"accept"`
+	PromptText  string `json:"prompt_text,omitempty"`
 }

@@ -1,7 +1,10 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   Bot,
   FolderTree,
   Gauge,
+  Globe,
   KeyRound,
   LayoutDashboard,
   MessagesSquare,
@@ -21,7 +24,7 @@ import type { PixelSize } from "./window-manager-types";
 
 export interface OsAppDescriptor {
   id: OsAppId;
-  title: string;
+  title: (locale: Locale) => string;
   icon: LucideIcon;
   /** Route prefixes owned by this app's window subtree. */
   paths: readonly string[];
@@ -29,7 +32,7 @@ export interface OsAppDescriptor {
   minimumSize?: PixelSize;
   /** Dock strip group, sessions launcher, or null for menubar-only settings. */
   dock: { group: 1 | 2 | 3 | 4 } | "sessions-launcher" | null;
-  badge?: "sessions" | "loops" | "terminal";
+  badge?: "sessions" | "loops" | "terminal" | "browser";
   /**
    * The window names its project in its own head (Files' project picker), so the chrome's
    * All projects badge would repeat it ahead of the app identity.
@@ -52,6 +55,10 @@ export const SESSION_EMPTY_PATH = "/sessions";
 export function matchSessionInstance(pathname: string): string | null {
   const match = SESSION_PATH_PATTERN.exec(pathname);
   return match ? decodeURIComponent(match[1]) : null;
+}
+
+export function matchBrowserInstance(pathname: string): string | null {
+  return /^\/browser\/(brw_[0-9a-z]+)$/.exec(pathname)?.[1] ?? null;
 }
 
 export function matchTerminalInstance(pathname: string): string | null {
@@ -81,14 +88,14 @@ export function filesAppRoute(
 export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   dashboard: {
     id: "dashboard",
-    title: "Dashboard",
+    title: locale => m.shell_commands_dashboard({}, { locale }),
     icon: LayoutDashboard,
-    paths: ["/", "/activity"],
+    paths: ["/", "/activity", "/cases", "/quiet-heartbeats"],
     dock: { group: 1 },
   },
   session: {
     id: "session",
-    title: "Session",
+    title: locale => m.shell_commands_session({}, { locale }),
     icon: MessagesSquare,
     paths: [SESSION_EMPTY_PATH],
     dock: "sessions-launcher",
@@ -97,7 +104,7 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   terminal: {
     id: "terminal",
-    title: "Terminal",
+    title: locale => m.shell_commands_terminal({}, { locale }),
     icon: SquareTerminal,
     paths: ["/terminal"],
     minimumSize: { width: OS_WINDOW_MIN_WIDTH, height: OS_WINDOW_MIN_HEIGHT },
@@ -105,23 +112,31 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
     badge: "terminal",
     matchInstance: matchTerminalInstance,
   },
+  browser: {
+    id: "browser",
+    title: locale => m.shell_commands_browser({}, { locale }),
+    icon: Globe,
+    paths: ["/browser"],
+    dock: { group: 1 },
+    badge: "browser",
+  },
   "new-tab": {
     id: "new-tab",
-    title: "New tab",
+    title: locale => m.shell_commands_new_tab({}, { locale }),
     icon: Plus,
     paths: ["/new-tab"],
     dock: null,
   },
   agents: {
     id: "agents",
-    title: "Agents",
+    title: locale => m.shell_commands_agents({}, { locale }),
     icon: Bot,
     paths: ["/agents"],
     dock: { group: 2 },
   },
   files: {
     id: "files",
-    title: "Files",
+    title: locale => m.shell_commands_files({}, { locale }),
     icon: FolderTree,
     paths: [FILES_APP_PATH],
     dock: { group: 2 },
@@ -130,7 +145,7 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   loops: {
     id: "loops",
-    title: "Loops",
+    title: locale => m.shell_commands_loops({}, { locale }),
     icon: Repeat2,
     paths: ["/loops", "/loop-runs"],
     dock: { group: 2 },
@@ -138,35 +153,35 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   automations: {
     id: "automations",
-    title: "Automations",
+    title: locale => m.shell_commands_automations({}, { locale }),
     icon: Zap,
     paths: ["/automations"],
     dock: { group: 2 },
   },
   marketplace: {
     id: "marketplace",
-    title: "Marketplace",
+    title: locale => m.shell_commands_marketplace({}, { locale }),
     icon: Store,
     paths: ["/marketplace"],
     dock: { group: 3 },
   },
   vault: {
     id: "vault",
-    title: "Vault",
+    title: locale => m.shell_commands_vault({}, { locale }),
     icon: KeyRound,
     paths: ["/vault"],
     dock: { group: 4 },
   },
   usage: {
     id: "usage",
-    title: "Usage",
+    title: locale => m.shell_commands_usage({}, { locale }),
     icon: Gauge,
     paths: ["/usage"],
     dock: null,
   },
   settings: {
     id: "settings",
-    title: "Settings",
+    title: locale => m.shell_commands_settings({}, { locale }),
     icon: Settings,
     paths: ["/settings"],
     dock: null,

@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -244,6 +246,7 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 			installedPath := bootstrapRuntimePath(homePaths)
 			bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
 			writeFile(t, installedPath, "current-runtime")
+			writeFile(t, filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"0011223344556677"), "older-runtime")
 			if !test.missingBundle {
 				writeFile(t, bundlePath, "replacement-runtime")
 			}
@@ -335,8 +338,9 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					} else {
 						assertErrorContains(t, err, "stopped progressing at 1024 of 2048 rows")
 					}
-					copies, globErr := filepath.Glob(filepath.Join(homePaths.BinDir, ".compozy-bootstrap-backup-*"))
-					if restarts != 1 || globErr != nil || len(copies) != 1 {
+					// The copy of an earlier failure stays too, because this run did not succeed.
+					copies, globErr := filepath.Glob(filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"*"))
+					if restarts != 1 || globErr != nil || len(copies) != 2 {
 						t.Fatalf(
 							"restart failure lost recovery copy: restarts=%d, copies=%v, err=%v",
 							restarts,
@@ -356,16 +360,16 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					replaced, execution.bundleRequired, test.replaced, test.bundleRequired,
 				)
 			}
-			wantRestarts := 0
+			wantRestarts, wantCopies := 0, 1
 			if test.replaced {
-				wantRestarts = 1
+				wantRestarts, wantCopies = 1, 0
 			}
 			if restarts != wantRestarts {
 				t.Fatalf("restart requests = %d, want %d", restarts, wantRestarts)
 			}
-			copies, err := filepath.Glob(filepath.Join(homePaths.BinDir, ".compozy-bootstrap-backup-*"))
-			if err != nil || len(copies) != 0 {
-				t.Fatalf("successful replacement left recovery copies %v, %v", copies, err)
+			copies, err := filepath.Glob(filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"*"))
+			if err != nil || len(copies) != wantCopies {
+				t.Fatalf("recovery copies = %v, %v, want %d", copies, err, wantCopies)
 			}
 			if test.migration == "advancing" {
 				assertBootstrapMigrationEvents(t, events.String(), []int{0, 0, 50, 100})
@@ -379,20 +383,8 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 }
 
 func TestProvisionBundledRuntime(t *testing.T) {
-	if installedPath := os.Getenv("COMPOZY_BOOTSTRAP_PATH_PROBE"); installedPath != "" {
-		probeRunningBootstrapReplacement(t, installedPath)
-		return
-	}
 	t.Run("Should preserve the executable path seen by an older running daemon", func(t *testing.T) {
 		t.Parallel()
-		binary, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload, err := os.ReadFile(binary)
-		if err != nil {
-			t.Fatal(err)
-		}
 		root, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -405,13 +397,37 @@ func TestProvisionBundledRuntime(t *testing.T) {
 			t.Fatal(err)
 		}
 		installedPath := bootstrapRuntimePath(homePaths)
-		if err := os.WriteFile(installedPath, payload, 0o700); err != nil {
+		buildBootstrapProbeBinary(t, installedPath)
+		metadata := compozyupdate.DesktopProvenanceMetadata{
+			AppVersion: "0.3.0", Channel: "stable", RuntimeVersion: "0.3.0",
+		}
+		if err := compozyupdate.WriteDesktopProvenance(homePaths, installedPath, metadata); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), installedPath, "-test.run=^TestProvisionBundledRuntime$")
-		cmd.Env = append(os.Environ(), "COMPOZY_BOOTSTRAP_PATH_PROBE="+installedPath)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("running runtime replacement: %v\n%s", err, output)
+		// Windows os.Stat defers reading the file ID until SameFile, after the path changes.
+		previous := bootstrapRuntimeFileIdentity(t, installedPath)
+		probe := startBootstrapPathProbe(t, installedPath)
+
+		bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
+		writeFile(t, bundlePath, "new-runtime")
+		install, err := installBootstrapRuntime(&bootstrapProvisionRequest{
+			homePaths: homePaths, installedPath: installedPath, bundlePath: bundlePath,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Released daemons resolve their executable at restart time, after this replacement.
+		got := probe.finishAndReadExecutable(t)
+		if got != installedPath {
+			t.Fatalf("executable after replacement = %q, want %q", got, installedPath)
+		}
+		payload, err := os.ReadFile(installedPath)
+		if err != nil || string(payload) != "new-runtime" {
+			t.Fatalf("installed runtime = %q, %v; want new runtime", payload, err)
+		}
+		backup := bootstrapRuntimeFileIdentity(t, install.backupPath)
+		if !os.SameFile(previous, backup) {
+			t.Fatal("recovery copy no longer holds the previous runtime")
 		}
 	})
 
@@ -651,41 +667,122 @@ func TestProvisionBundledRuntime(t *testing.T) {
 	})
 }
 
-func probeRunningBootstrapReplacement(t *testing.T, installedPath string) {
+type runningBootstrapPathProbe struct {
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	stderr *bytes.Buffer
+	waited bool
+}
+
+func (p *runningBootstrapPathProbe) stopAndWait() {
+	if p.waited {
+		return
+	}
+	// Best-effort teardown so Windows TempDir cleanup and stderr reads never race a live probe.
+	_ = p.stdin.Close()
+	if p.cancel != nil {
+		p.cancel()
+	}
+	if p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
+	_ = p.cmd.Wait()
+	p.waited = true
+}
+
+func findBootstrapProbeRepoRoot(t *testing.T) string {
 	t.Helper()
-	homePaths, err := compozyconfig.ResolveHomePathsFrom(filepath.Dir(filepath.Dir(installedPath)))
+	dir, err := os.Getwd()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("os.Getwd() error = %v", err)
 	}
-	metadata := compozyupdate.DesktopProvenanceMetadata{
-		AppVersion: "0.3.0", Channel: "stable", RuntimeVersion: "0.3.0",
+	for {
+		if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("locate go.mod from working directory %q", dir)
+		}
+		dir = parent
 	}
-	if err := compozyupdate.WriteDesktopProvenance(homePaths, installedPath, metadata); err != nil {
-		t.Fatal(err)
+}
+
+func buildBootstrapProbeBinary(t *testing.T, outputPath string) {
+	t.Helper()
+	repoRoot := findBootstrapProbeRepoRoot(t)
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", outputPath, "./internal/testutil/bootstrapprobe")
+	cmd.Dir = repoRoot
+	cmd.Env = os.Environ()
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build bootstrap probe binary: %v\n%s", err, strings.TrimSpace(string(output)))
 	}
-	// Windows os.Stat defers reading the file ID until SameFile, after the path changes.
-	previous := bootstrapRuntimeFileIdentity(t, installedPath)
-	bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
-	writeFile(t, bundlePath, "new-runtime")
-	install, err := installBootstrapRuntime(&bootstrapProvisionRequest{
-		homePaths: homePaths, installedPath: installedPath, bundlePath: bundlePath,
-	})
+}
+
+func startBootstrapPathProbe(t *testing.T, installedPath string) *runningBootstrapPathProbe {
+	t.Helper()
+	probeCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	cmd := exec.CommandContext(probeCtx, installedPath)
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		t.Fatal(err)
+		cancel()
+		t.Fatalf("bootstrap probe stdin pipe: %v", err)
 	}
-	// Released daemons resolve their executable at restart time, after this replacement.
-	got, err := os.Executable()
-	if err != nil || got != installedPath {
-		t.Fatalf("executable after replacement = %q, %v; want %q", got, err, installedPath)
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		t.Fatalf("bootstrap probe stdout pipe: %v", err)
 	}
-	payload, err := os.ReadFile(installedPath)
-	if err != nil || string(payload) != "new-runtime" {
-		t.Fatalf("installed runtime = %q, %v; want new runtime", payload, err)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatalf("start bootstrap probe %q: %v", installedPath, err)
 	}
-	backup := bootstrapRuntimeFileIdentity(t, install.backupPath)
-	if !os.SameFile(previous, backup) {
-		t.Fatal("recovery copy no longer holds the previous runtime")
+	probe := &runningBootstrapPathProbe{
+		cmd:    cmd,
+		cancel: cancel,
+		stdin:  stdin,
+		stdout: bufio.NewReader(stdoutPipe),
+		stderr: &stderr,
 	}
+	t.Cleanup(probe.stopAndWait)
+	ready, err := probe.stdout.ReadString('\n')
+	if err != nil || strings.TrimSpace(ready) != "ready" {
+		probe.stopAndWait()
+		t.Fatalf("bootstrap probe ready = %q, %v (stderr=%q)", ready, err, stderr.String())
+	}
+	return probe
+}
+
+func (p *runningBootstrapPathProbe) finishAndReadExecutable(t *testing.T) string {
+	t.Helper()
+	if _, err := p.stdin.Write([]byte("check\n")); err != nil {
+		p.stopAndWait()
+		t.Fatalf("signal bootstrap probe: %v (stderr=%q)", err, p.stderr.String())
+	}
+	if err := p.stdin.Close(); err != nil {
+		p.stopAndWait()
+		t.Fatalf("close bootstrap probe stdin: %v", err)
+	}
+	line, readErr := p.stdout.ReadString('\n')
+	waitErr := p.cmd.Wait()
+	p.waited = true
+	if p.cancel != nil {
+		p.cancel()
+	}
+	if readErr != nil || waitErr != nil {
+		t.Fatalf(
+			"bootstrap probe exit: line=%q readErr=%v waitErr=%v stderr=%q",
+			line,
+			readErr,
+			waitErr,
+			p.stderr.String(),
+		)
+	}
+	return strings.TrimSpace(line)
 }
 
 func bootstrapRuntimeFileIdentity(t *testing.T, path string) os.FileInfo {
@@ -1286,7 +1383,6 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 }
 
 type testUserService struct {
-	userService
 	result      service.Result
 	enabled     bool
 	usesBinary  bool
@@ -1294,13 +1390,24 @@ type testUserService struct {
 	previousPID int
 	starts      int
 	onStart     func()
+	onStop      func()
+	uninstalls  int
 	queryPID    func(context.Context) (int, error)
 }
 
 func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
 func (s *testUserService) Status(context.Context) (service.Result, error)  { return s.result, nil }
 func (s *testUserService) Registration(context.Context) (service.Registration, error) {
-	return service.Registration{Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+	return service.Registration{OwnsHome: s.enabled, Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+}
+func (s *testUserService) Uninstall(context.Context) (service.Result, error) {
+	s.uninstalls++
+	s.enabled = false
+	return s.result, nil
+}
+func (s *testUserService) Stop(context.Context) error {
+	s.onStop()
+	return nil
 }
 func (s *testUserService) MainPID(ctx context.Context) (int, error) {
 	if s.queryPID != nil {
@@ -2175,12 +2282,355 @@ func TestDaemonBootstrapDesktopHandoff(t *testing.T) {
 		})
 	}
 
+	// An update replaces a running desktop runtime. The replacement publishes daemon.json only when it is
+	// ready, so until then only its status answer says that it serves.
+	for _, tc := range []struct {
+		name       string
+		readyPhase bootstrapReadyPhase
+		wantStatus string
+	}{
+		{
+			name:       "Should hand over an updated runtime at the serving phase when asked",
+			readyPhase: bootstrapReadyPhaseServing, wantStatus: "draining",
+		},
+		{
+			name:       "Should wait for an updated runtime to run by default",
+			readyPhase: bootstrapReadyPhaseReady, wantStatus: daemonRunningStatus,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const previousPID, replacementPID = 4242, 4343
+			status := DaemonStatus{
+				Status: daemonRunningStatus, PID: previousPID, Version: "1.1.0", StartedAt: fixedTestNow,
+				HTTPHost: "127.0.0.1", HTTPPort: 2123,
+			}
+			published, polls := true, 0
+			deps := newTestDeps(t, &stubClient{
+				daemonStatusFn: func(context.Context) (DaemonStatus, error) { return status, nil },
+				triggerSettingsRestartFn: func(context.Context) (SettingsRestartActionRecord, error) {
+					published = false
+					status = serving(status, "resumeBootInterruptedSessions")
+					return SettingsRestartActionRecord{OperationID: "desktop-update"}, nil
+				},
+				getSettingsRestartStatusFn: func(context.Context, string) (SettingsRestartStatusRecord, error) {
+					polls++
+					restart := SettingsRestartStatusRecord{
+						OldPID: previousPID,
+						Status: contract.RestartOperationStarting,
+					}
+					switch polls {
+					case 1:
+						restart.Status = contract.RestartOperationStopping
+					case 2:
+						restart.Status = contract.RestartOperationWaitingRelease
+					case 3:
+						// The previous daemon still answers, so its status is no handover.
+					case 4:
+						status.PID, status.Version = replacementPID, "1.2.0"
+					default:
+						published = true
+						status.Status, status.Readiness = daemonRunningStatus, nil
+						restart.Status, restart.NewPID = contract.RestartOperationReady, replacementPID
+					}
+					return restart, nil
+				},
+			}).withDefaults()
+			home, err := deps.resolveHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			status.Socket = home.DaemonSocket
+			deps.pollInterval = time.Millisecond
+			deps.processAlive = func(int) bool { return true }
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				if !published {
+					return compozydaemon.Info{}, os.ErrNotExist
+				}
+				return compozydaemon.Info{PID: status.PID, Port: status.HTTPPort, StartedAt: fixedTestNow}, nil
+			}
+			deps.spawnBootstrapRuntime = func(context.Context, compozyconfig.HomePaths, string) (daemonProcess, error) {
+				t.Error("bootstrap must not launch a second daemon beside the replacement")
+				return nil, errors.New("unexpected launch")
+			}
+			var output bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+			cmd.SetOut(&output)
+			cmd.Flags().String(outputFlagName, string(OutputJSONL), "")
+			execution := bootstrapExecution{
+				cmd: cmd, deps: deps, homePaths: home, installedPath: bootstrapRuntimePath(home),
+				bundlePath: filepath.Join(t.TempDir(), "bundle"), runtimeVersion: "1.2.0",
+				options: bootstrapOptions{
+					minimumRuntime: ">=1.2.0", appVersion: "1.2.0", channel: "stable", readyPhase: tc.readyPhase,
+				},
+			}
+			writeFile(t, execution.installedPath, "previous-runtime")
+			writeFile(t, execution.bundlePath, "replacement-runtime")
+			if err := compozyupdate.WriteDesktopProvenance(home, execution.installedPath,
+				compozyupdate.DesktopProvenanceMetadata{
+					AppVersion: "1.1.0", Channel: "stable", RuntimeVersion: "1.1.0",
+				}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := execution.resolveAndStart(); err != nil {
+				t.Fatalf("bootstrap error = %v; output=%s", err, output.String())
+			}
+			events := decodeBootstrapEvents(t, output.String())
+			ready := events[len(events)-1]
+			if ready.Phase != bootstrapPhaseReady || ready.Resolution != bootstrapResolutionProvision ||
+				ready.Daemon == nil || !ready.Daemon.Owned || ready.Daemon.PID != replacementPID ||
+				ready.Daemon.Status != tc.wantStatus {
+				t.Fatalf("final event = %#v, want the owned replacement pid %d with status %q",
+					ready, replacementPID, tc.wantStatus)
+			}
+			var phases []string
+			for _, event := range events[:len(events)-1] {
+				if event.Phase == bootstrapPhaseProvision && event.Readiness != nil {
+					phases = append(phases, event.Readiness.Phase)
+				}
+			}
+			want := []string{string(contract.DaemonReadinessStopping), string(contract.DaemonReadinessStarting)}
+			if phases = slices.Compact(phases); !slices.Equal(phases, want) {
+				t.Fatalf("replacement phases = %v, want %v; events=%#v", phases, want, events)
+			}
+		})
+	}
+
 	t.Run("Should reject an unknown ready phase", func(t *testing.T) {
 		fixture := newBootstrapLockOwnerFixture(t)
 		_, _, err := executeRootCommand(t, fixture.deps, "daemon", "bootstrap", "--ready-phase", "later")
 		assertErrorContains(t, err, `--ready-phase "later" is invalid`)
 		if fixture.spawns != 0 {
 			t.Fatalf("spawned children = %d, want none for an invalid flag", fixture.spawns)
+		}
+	})
+}
+
+func TestBootstrapEventLanguage(t *testing.T) {
+	t.Run("Should translate migration progress only for human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		progress := contract.RestartProgress{Stage: "active", Completed: 1, Total: 4}
+		if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "Preparação: Atualizando os dados do CompozyOS (25%).\n" {
+			t.Fatalf("human progress = %q", got)
+		}
+		out.Reset()
+		if err := writeBootstrapRestartStatus(cmd, contract.RestartOperationStopping); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "Preparação: O runtime anterior do CompozyOS está encerrando.\n" {
+			t.Fatalf("human restart state = %q", got)
+		}
+		out.Reset()
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSONL)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+			t.Fatal(err)
+		}
+		var event bootstrapEvent
+		if err := json.Unmarshal(out.Bytes(), &event); err != nil || event.Phase != bootstrapPhaseProvision ||
+			event.Message != "Upgrading CompozyOS data (25%)." || event.Migration != "active" {
+			t.Fatalf("JSONL = %q, err = %v", out.String(), err)
+		}
+	})
+
+	t.Run("Should preserve details that match a product progress message", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		cause := errors.New(bootstrapUpgradeMessage)
+		err := writeBootstrapFailure(cmd, bootstrapPhaseStart, bootstrapProbeUnavailable, cause)
+		if !errors.Is(err, cause) || out.String() != "Inicialização: "+cause.Error()+"\n" {
+			t.Fatalf("event = %q, err = %v", out.String(), err)
+		}
+	})
+}
+
+func TestBootstrapProvisionLanguage(t *testing.T) {
+	t.Run("Should show the missing bundle path and keep the original event message", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		dir := t.TempDir()
+		path := filepath.Join(dir, "running")
+		cause := provisionBundledRuntime(path, filepath.Join(dir, "target"))
+		assertErrorContains(t, cause, "is missing or is not a regular file")
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		err := writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, cause)
+		if !errors.Is(err, cause) || !strings.Contains(out.String(), "o runtime incluído em") ||
+			!strings.Contains(out.String(), path) {
+			t.Fatalf("human event = %q, err = %v", out.String(), err)
+		}
+		out.Reset()
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSON)); err != nil {
+			t.Fatal(err)
+		}
+		err = writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, cause)
+		var event bootstrapEvent
+		if !errors.Is(err, cause) || json.Unmarshal(out.Bytes(), &event) != nil || event.Message != cause.Error() {
+			t.Fatalf("JSON event = %q, err = %v", out.String(), err)
+		}
+	})
+
+	t.Run("Should identify the path that blocks a recovery copy", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), "active")
+		writeFile(t, path, "running")
+		_, err := bootstrapReplacementBackupPath(filepath.Join(path, "binary"))
+		assertErrorContains(t, err, "is not a directory")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, path) || !strings.Contains(got, "não é uma pasta") {
+			t.Fatalf("human backup error = %q", got)
+		}
+	})
+}
+
+func TestBootstrapCompatibilityLanguage(t *testing.T) {
+	t.Run("Should keep the required version and structured compatibility reason", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateBootstrapCompatibility(DaemonStatus{Version: "1.0.0"}, ">=2.0.0", "")
+		failure, ok := errors.AsType[*bootstrapCompatibilityFailure](err)
+		if !ok || failure.Reason != "runtime_below_minimum" || failure.Needed != ">=2.0.0" {
+			t.Fatalf("compatibility error = %v", err)
+		}
+		assertErrorContains(t, err, "runtime 1.0.0 does not satisfy >=2.0.0")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o runtime 1.0.0 não atende ao requisito >=2.0.0") {
+			t.Fatalf("human requirement = %q", got)
+		}
+	})
+
+	t.Run("Should retain the installed and minimum desktop versions", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := DaemonStatus{Version: "2.2.0", MinAppVersion: "2.1.0"}
+		err := validateBootstrapCompatibility(status, ">=1.0.0", "1.9.0")
+		assertErrorContains(t, err, "installed app is 1.9.0")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o runtime 2.2.0 exige o app CompozyOS 2.1.0") ||
+			!strings.Contains(got, "A versão instalada é 1.9.0") {
+			t.Fatalf("human version error = %q", got)
+		}
+	})
+}
+
+func TestBootstrapServiceLanguage(t *testing.T) {
+	t.Run("Should preserve the ownership exit code and recovery command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := withCommandExitCode(service.ConflictExitCode, service.ErrDaemonConflict)
+		var stderr bytes.Buffer
+		code := writeExecutionError(&stderr, []string{"service", "install"}, err)
+		if code != service.ConflictExitCode || !strings.Contains(stderr.String(), "um daemon fora do serviço") ||
+			!strings.Contains(
+				stderr.String(),
+				"compozy daemon stop",
+			) || !strings.Contains(err.Error(), service.ConflictMessage) {
+			t.Fatalf("conflict = %d, %q, %v", code, stderr.String(), err)
+		}
+	})
+	t.Run("Should retain a quoted path and the system error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("active")
+		original := fmt.Errorf("service: write %q: %w", "/tmp/with: space", cause)
+		err := serviceOperationError(original)
+		if err.Error() != original.Error() || !errors.Is(err, original) || !errors.Is(err, cause) {
+			t.Fatalf("service error = %v", err)
+		}
+		if got := humanCLIErrorText(err); got != "service: falha ao gravar \"/tmp/with: space\": active" {
+			t.Fatalf("service message = %q", got)
+		}
+	})
+	t.Run("Should retain the systemd failure on the PID lookup path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		manager := &testUserService{queryPID: func(context.Context) (int, error) {
+			return 0, fmt.Errorf("service: read systemd main PID: %w", os.ErrNotExist)
+		}}
+		_, err := checkedServicePID(t.Context(), commandDeps{}, compozyconfig.HomePaths{}, manager)
+		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(humanCLIErrorText(err), "PID principal do systemd") {
+			t.Fatalf("service PID error = %v", err)
+		}
+	})
+	t.Run("Should preserve the service timeout sentinel", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		wait := serviceBootWait{}
+		err := wait.observe(0)
+		if !errors.Is(err, errServiceDidNotStart) || !strings.Contains(err.Error(), "user service did not start") {
+			t.Fatalf("service timeout = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o serviço de usuário não iniciou um daemon") {
+			t.Fatalf("human timeout = %q", got)
+		}
+	})
+
+	t.Run("Should keep the lock owner PID and localize the nested failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &bootstrapLockOwnerBusy{pid: 1234, cause: errLocalDaemonAlreadyRunning}
+		if !errors.Is(err, errLocalDaemonAlreadyRunning) || !strings.Contains(err.Error(), "daemon already running") {
+			t.Fatalf("lock error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "pid=1234 mantém o bloqueio do runtime") ||
+			!strings.Contains(got, "o daemon já está em execução") {
+			t.Fatalf("human lock error = %q", got)
+		}
+	})
+}
+
+func TestBootstrapReadinessLanguage(t *testing.T) {
+	t.Run("Should keep the accepted readiness values in the localized error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseBootstrapReadyPhase("active")
+		assertErrorContains(t, err, `--ready-phase "active" is invalid; use "ready" or "serving"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `valor inválido para --ready-phase: "active". Use "ready" ou "serving"`) {
+			t.Fatalf("human phase = %q", got)
+		}
+	})
+
+	t.Run("Should preserve the runtime path and cause for a single attempt", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := enrichBootstrapStartFailure(mustTestHomePaths(t), "active", 1, context.DeadlineExceeded)
+		assertErrorContains(t, err, `runtime "active" did not become ready after 1 attempts: context deadline exceeded`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(got, `o runtime "active" não ficou pronto após 1 tentativa: tempo limite excedido`) {
+			t.Fatalf("human attempts = %q", got)
+		}
+	})
+
+	t.Run("Should report the captured output from its first complete line", func(t *testing.T) {
+		t.Parallel()
+		homePaths := mustTestHomePaths(t)
+		logPath := homePaths.DaemonStdioLogFile
+		if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+			t.Fatalf("MkdirAll(logs) error = %v", err)
+		}
+		output := strings.Repeat("deprecated ", 100) + "\nduplicate column name\n"
+		if err := os.WriteFile(logPath, []byte(output), 0o600); err != nil {
+			t.Fatalf("WriteFile(daemon output) error = %v", err)
+		}
+		err := enrichBootstrapStartFailure(homePaths, "active", 1, context.DeadlineExceeded)
+		assertErrorContains(t, err, "after 1 attempts (duplicate column name): context deadline exceeded")
+	})
+
+	t.Run("Should format fractional seconds only for human timeouts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := bootstrapMutationTimeout(1500*time.Millisecond, errors.New("active"))
+		assertErrorContains(t, err, "did not finish within 1.5s; inspect the runtime log before retrying: active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não terminou em 1,5s.") || !strings.HasSuffix(got, ": active") {
+			t.Fatalf("human timeout = %q", got)
 		}
 	})
 }

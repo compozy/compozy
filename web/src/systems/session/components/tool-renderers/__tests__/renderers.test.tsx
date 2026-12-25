@@ -371,6 +371,21 @@ describe("GenericContent", () => {
       expect(screen.getByText(expected, { exact: false })).toBeInTheDocument();
     }
   );
+
+  it("leaves a result that holds only images to the row", () => {
+    const { container } = render(
+      <GenericContent
+        message={makeMessage({
+          toolName: "CustomTool",
+          toolInput: { frame: "hero" },
+          toolResult: { images: [{ mime: "image/png", bytes: 12, digest: "a".repeat(64) }] },
+        })}
+      />
+    );
+
+    expect(container).toHaveTextContent("hero");
+    expect(container).not.toHaveTextContent("image/png");
+  });
 });
 
 describe("Per-tool renderers inside the SessionToolCallRow inline body (task 25 — no regression)", () => {

@@ -52,6 +52,10 @@ func (s *session) readOutput() {
 }
 
 func (s *session) consumeMarkerFacts(facts []MarkerFacts) {
+	facts = s.observeActivity(facts)
+	if len(facts) == 0 {
+		return
+	}
 	s.markerMu.Lock()
 	defer s.markerMu.Unlock()
 	if err := s.manager.journal.ConsumeMarkerFacts(s.ctx, s.Info(), facts); err != nil {
@@ -88,6 +92,7 @@ func readProcessOutput(ctx context.Context, reader io.Reader, output chan<- outp
 	}
 }
 
+// acceptOutput borrows input: every retaining consumer copies it before the call returns.
 func (s *session) acceptOutput(input []byte) {
 	if len(input) == 0 {
 		return
@@ -105,22 +110,35 @@ func (s *session) acceptOutput(input []byte) {
 	s.ring.SetModePreamble(input)
 	start, end := s.ring.Append(input)
 	s.lastActivity = s.manager.now()
+	s.outputAt = s.lastActivity
+	s.outputs++
 	s.bumpRevisionLocked()
 	subscribers := make([]*subscription, 0, len(s.subscribers))
 	for _, subscriber := range s.subscribers {
 		subscribers = append(subscribers, subscriber)
 	}
 	s.mu.Unlock()
-	vtInput := slices.Concat(s.vtCarry, input)
-	complete, carry := splitCompleteUTF8(vtInput)
+	s.feedEmulator(input, end)
+	// Each subscriber queue clones the payload that it retains.
+	frame := Frame{Op: terminalwire.ServerOpOutput, Seq: start, Payload: input}
+	for _, subscriber := range subscribers {
+		subscriber.deliver(frame, end)
+	}
+}
+
+// feedEmulator writes complete runes to the screen of a PTY. The emulator copies its input.
+func (s *session) feedEmulator(input []byte, end uint64) {
+	if s.vt == nil {
+		return
+	}
+	if len(s.vtCarry) > 0 {
+		input = slices.Concat(s.vtCarry, input)
+	}
+	complete, carry := splitCompleteUTF8(input)
 	s.vtCarry = append(s.vtCarry[:0], carry...)
 	completeEnd := end - uint64(len(carry))
 	if _, err := s.vt.WriteAt(complete, completeEnd); err != nil && !errors.Is(err, terminalvt.ErrClosed) {
 		s.manager.logger.Warn("terminal: feed emulator", "terminal_id", s.info.ID, "error", err)
-	}
-	frame := Frame{Op: terminalwire.ServerOpOutput, Seq: start, Payload: append([]byte(nil), input...)}
-	for _, subscriber := range subscribers {
-		subscriber.deliver(frame, end)
 	}
 }
 
@@ -139,8 +157,10 @@ func (s *session) acceptRedactedInput(characters int) {
 		subscribers = append(subscribers, subscriber)
 	}
 	s.mu.Unlock()
-	if _, err := s.vt.WriteAt(rendered, end); err != nil && !errors.Is(err, terminalvt.ErrClosed) {
-		s.manager.logger.Warn("terminal: feed redacted marker to emulator", "terminal_id", s.info.ID, "error", err)
+	if s.vt != nil {
+		if _, err := s.vt.WriteAt(rendered, end); err != nil && !errors.Is(err, terminalvt.ErrClosed) {
+			s.manager.logger.Warn("terminal: feed redacted marker to emulator", "terminal_id", s.info.ID, "error", err)
+		}
 	}
 	payload, err := json.Marshal(redactedInputFramePayload{
 		Seq: terminalSequenceString(start), Characters: marker.Characters,
@@ -159,6 +179,7 @@ func (s *session) acceptFilteredOutput() {
 	s.manager.observeJournalOutput(s.Info(), nil)
 	s.mu.Lock()
 	s.lastActivity = s.manager.now()
+	s.outputAt = s.lastActivity
 	s.bumpRevisionLocked()
 	s.mu.Unlock()
 }
@@ -167,6 +188,9 @@ func (s *session) programTitleChanged(title string) {
 	if title == "" {
 		return
 	}
+	// Lock order: eventMu, then mu. See publishForeground.
+	s.eventMu.Lock()
+	defer s.eventMu.Unlock()
 	s.mu.Lock()
 	if s.titlePinned || s.info.Title == title {
 		s.mu.Unlock()

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, Ref } from "react";
 
 import { useAttachmentRail } from "@/components/assistant-ui/hooks/use-attachment-rail";
@@ -35,6 +37,8 @@ export function SessionAttachmentGallery({
   ref: externalRef,
   ...props
 }: SessionAttachmentGalleryProps) {
+  const locale = useLocale();
+
   const { overflow, railRef, trackRef } = useAttachmentRail(items.length);
   if (items.length === 0) {
     return null;
@@ -72,7 +76,7 @@ export function SessionAttachmentGallery({
       />
       <ul
         ref={trackRef}
-        aria-label="Attachments"
+        aria-label={m.composer_attachments({}, { locale })}
         className={cn(
           "att-rail__track m-0 flex list-none flex-nowrap",
           "items-start justify-end gap-1.5",

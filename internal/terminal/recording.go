@@ -146,6 +146,10 @@ func (s *session) beginRecording(ctx context.Context) (RecordingRef, error) {
 			Code: ErrorCodeRecordingAlreadyStarted, Message: "terminal recording is already active", Err: ErrRecording,
 		}
 	}
+	if err := s.admitActivityStart(); err != nil {
+		s.recordingMu.Unlock()
+		return RecordingRef{}, err
+	}
 	s.recording = recording
 	s.recordingMu.Unlock()
 	releaseID = false

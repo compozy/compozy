@@ -4,7 +4,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"time"
@@ -17,7 +16,7 @@ const mcpAuthInputCopyCleanupTimeout = 250 * time.Millisecond
 func prepareCancellableMCPAuthInput(file *os.File) (*os.File, func() error, error) {
 	rawConnection, err := file.SyscallConn()
 	if err != nil {
-		return nil, nil, fmt.Errorf("cli: access MCP authorization input handle: %w", err)
+		return nil, nil, wrapCLIError("cli: access MCP authorization input handle", err)
 	}
 
 	var duplicateHandle windows.Handle
@@ -44,14 +43,14 @@ func prepareCancellableMCPAuthInput(file *os.File) (*os.File, func() error, erro
 	duplicate := os.NewFile(uintptr(duplicateHandle), file.Name()+"-cancellable-source")
 	if duplicate == nil {
 		return nil, nil, errors.Join(
-			errors.New("cli: create cancellable MCP authorization input source"),
+			cliErrorf("cli: create cancellable MCP authorization input source"),
 			wrapMCPAuthInputHandleError("close duplicate", windows.CloseHandle(duplicateHandle)),
 		)
 	}
 	bridgeReader, bridgeWriter, err := os.Pipe()
 	if err != nil {
 		return nil, nil, errors.Join(
-			fmt.Errorf("cli: create cancellable MCP authorization input bridge: %w", err),
+			wrapCLIError("cli: create cancellable MCP authorization input bridge", err),
 			wrapMCPAuthInputHandleError("close duplicate", duplicate.Close()),
 		)
 	}
@@ -76,7 +75,7 @@ func prepareCancellableMCPAuthInput(file *os.File) (*os.File, func() error, erro
 				copyErr = nil
 			}
 		case <-time.After(mcpAuthInputCopyCleanupTimeout):
-			copyErr = errors.New("cli: timed out waiting for cancellable MCP authorization input copy shutdown")
+			copyErr = cliErrorf("cli: timed out waiting for cancellable MCP authorization input copy shutdown")
 		}
 		return errors.Join(
 			wrapMCPAuthInputHandleError("cancel duplicate", cancelErr),
@@ -93,5 +92,5 @@ func wrapMCPAuthInputHandleError(action string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: %s MCP authorization input handle: %w", action, err)
+	return &cliContextError{label: "cli: " + action + " MCP authorization input handle", cause: err}
 }

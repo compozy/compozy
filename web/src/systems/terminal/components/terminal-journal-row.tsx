@@ -1,7 +1,10 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Play } from "@compozy/ui/icons";
 
 import {
   Button,
+  hasKeyModifier,
   OwnerAvatar,
   Pill,
   TableCell,
@@ -9,6 +12,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  formatAbsoluteTime,
 } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -22,6 +26,8 @@ import { TerminalJournalConfidence } from "./terminal-journal-confidence";
 
 export interface TerminalJournalRowProps {
   entry: TerminalJournalEntry;
+  /** The zone of the reader, for the clock column. */
+  timeZone: string;
   selected: boolean;
   /** The table is one composite: exactly one row is the Tab stop. */
   focusStop: boolean;
@@ -42,8 +48,10 @@ export interface TerminalJournalRowProps {
  */
 /** An id that is a machine id has no agent to name, so the kind label keeps standing in. */
 function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] }) {
+  const locale = useLocale();
+
   const identity = useAgentIdentityView(actor.id);
-  const label = terminalJournalActorLabel(actor);
+  const label = terminalJournalActorLabel(actor, locale);
   if (actor.kind !== "agent") {
     return (
       <>
@@ -70,6 +78,7 @@ function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] 
 
 export function TerminalJournalRow({
   entry,
+  timeZone,
   selected,
   focusStop,
   showOwner = false,
@@ -77,11 +86,17 @@ export function TerminalJournalRow({
   onSelect,
   onReplay,
 }: TerminalJournalRowProps) {
-  const outcome = terminalExitCopy({
-    cause: entry.exit_cause,
-    code: entry.exit_code,
-    signal: entry.signal,
-  });
+  const locale = useLocale();
+  const startedAt = formatAbsoluteTime(entry.started_at, locale);
+
+  const outcome = terminalExitCopy(
+    {
+      cause: entry.exit_cause,
+      code: entry.exit_code,
+      signal: entry.signal,
+    },
+    locale
+  );
   return (
     <TableRow
       aria-selected={selected}
@@ -94,7 +109,7 @@ export function TerminalJournalRow({
       // reachable by Tab, chosen by Enter or Space. A click-only row hides the
       // journal from anyone not using a mouse.
       onKeyDown={event => {
-        if (event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget || hasKeyModifier(event)) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const sibling =
@@ -112,9 +127,13 @@ export function TerminalJournalRow({
       tabIndex={focusStop ? 0 : -1}
     >
       <TableCell>
-        <span className="font-mono tabular-nums whitespace-nowrap text-fg text-transcript-meta">
-          {formatTerminalJournalClock(entry.started_at)}
-        </span>
+        <time
+          className="font-mono tabular-nums whitespace-nowrap text-fg text-transcript-meta"
+          dateTime={entry.started_at}
+          title={startedAt}
+        >
+          {formatTerminalJournalClock(entry.started_at, { timeZone })}
+        </time>
       </TableCell>
       <TableCell>
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -158,7 +177,7 @@ export function TerminalJournalRow({
         <>
           <TableCell>
             <span className="text-form-input text-subtle">
-              {terminalApprovalCopy(entry.approval)}
+              {terminalApprovalCopy(entry.approval, locale)}
             </span>
           </TableCell>
           <TableCell>
@@ -173,7 +192,7 @@ export function TerminalJournalRow({
                 <TooltipTrigger
                   render={
                     <Button
-                      aria-label={`Replay ${entry.command}`}
+                      aria-label={m.terminal_replay_command({ command: entry.command }, { locale })}
                       data-testid={`terminal-journal-replay-${entry.command_id}`}
                       onClick={event => {
                         event.stopPropagation();
@@ -187,7 +206,9 @@ export function TerminalJournalRow({
                 >
                   <Play aria-hidden="true" />
                 </TooltipTrigger>
-                <TooltipContent side="left">Replay this recording</TooltipContent>
+                <TooltipContent side="left">
+                  {m.terminal_replay_this_recording({}, { locale })}
+                </TooltipContent>
               </Tooltip>
             ) : null}
           </TableCell>

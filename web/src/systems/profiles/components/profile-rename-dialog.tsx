@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { TextCursorInput } from "@compozy/ui/icons";
 
@@ -15,7 +17,7 @@ import {
   SkeletonRegion,
 } from "@compozy/ui";
 
-import { PROFILE_PERMANENT_LINE } from "../lib/profile-copy";
+import { profilePermanentLine } from "../lib/profile-copy";
 import { PERMANENT_PROFILE } from "../lib/profile-rows";
 import type { RenameProfilePlan } from "../types";
 import { ProfileRenamePlan, ProfileRenamePlanSkeleton } from "./profile-rename-plan";
@@ -55,6 +57,7 @@ export function ProfileRenameDialog({
   error = null,
   onRename,
 }: ProfileRenameDialogProps) {
+  const locale = useLocale();
   const [touched, setTouched] = useState(false);
   const permanent = profile === PERMANENT_PROFILE;
   const ready = plan !== undefined && newName.trim() !== "";
@@ -62,23 +65,31 @@ export function ProfileRenameDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={dialogShellClass("sm")}
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
         data-testid="profile-rename-dialog"
         showCloseButton={false}
+        unframed
       >
-        <EntityDialogHeader eyebrow="Profiles" icon={TextCursorInput} title={`Rename ${profile}`} />
+        <EntityDialogHeader
+          eyebrow={m.profiles_profiles({}, { locale })}
+          icon={TextCursorInput}
+          onClose={isPending ? undefined : () => onOpenChange(false)}
+          title={m.profiles_rename({ profile }, { locale })}
+        />
         <EntityDialogBody>
           {permanent ? (
             <p
               className="text-small-body text-muted-foreground"
               data-testid="profile-rename-permanent"
             >
-              {PROFILE_PERMANENT_LINE}
+              {profilePermanentLine(locale)}
             </p>
           ) : (
             <div className="flex flex-col gap-3">
               <Field data-invalid={error !== null ? true : undefined}>
-                <FieldLabel htmlFor="profile-rename-name">New name</FieldLabel>
+                <FieldLabel htmlFor="profile-rename-name">
+                  {m.profiles_new_name({}, { locale })}
+                </FieldLabel>
                 <Input
                   id="profile-rename-name"
                   value={newName}
@@ -92,7 +103,7 @@ export function ProfileRenameDialog({
                 {error !== null ? <FieldError>{error}</FieldError> : null}
               </Field>
               {planLoading && touched ? (
-                <SkeletonRegion label="Checking what this will change">
+                <SkeletonRegion label={m.profiles_checking_what_this_will_change({}, { locale })}>
                   <ProfileRenamePlanSkeleton />
                 </SkeletonRegion>
               ) : null}
@@ -109,10 +120,10 @@ export function ProfileRenameDialog({
         </EntityDialogBody>
         {permanent ? (
           <EntityDialogFooter
-            cancelLabel="Close"
+            cancelLabel={m.profiles_close({}, { locale })}
             cancelTestId="profile-rename-cancel"
             onCancel={() => onOpenChange(false)}
-            primaryLabel="Rename"
+            primaryLabel={m.profiles_rename_2({}, { locale })}
             primaryDisabled
             primaryTestId="profile-rename-confirm"
           />
@@ -125,7 +136,7 @@ export function ProfileRenameDialog({
               if (plan !== undefined) onRename(plan.revision);
             }}
             primaryDisabled={!ready || planLoading}
-            primaryLabel="Rename"
+            primaryLabel={m.profiles_rename_2({}, { locale })}
             primaryTestId="profile-rename-confirm"
           />
         )}

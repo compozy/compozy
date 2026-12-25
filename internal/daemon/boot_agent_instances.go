@@ -60,6 +60,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		agentinstance.WithClock(d.now),
 		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
 			state.standingContext.forgetRosters()
+			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
 			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
 		}),
 		agentinstance.WithLifecycleHooks(newInstanceLifecycleHooks(state.hookDispatcher, definitions)),
@@ -73,10 +74,11 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		Clock:                 d.now,
 		WithDailyBudgetUpdate: instanceBudgetUpdateCommit(state),
 		AfterSeen:             instanceSeenPublisher(manager),
+		AfterDisposition:      func(instance agentinstance.Instance) { publishProposalChange(manager, instance) },
 		QueueCap:              state.cfg.Session.BusyInput.QueueCap,
 		AfterPicks:            instancePickEffects(state, repo, manager, definitions),
 		ReadPeer:              definitions.instancePeer,
-		ReadAttention:         repo.NeedsAttention,
+		ReadCatalog:           repo.InstanceCatalog,
 		Metrics:               repo.Metrics,
 		Service:               service, Store: repo, Reports: provider.InstanceReports(),
 		WakeState: repo.WakeState, CountActive: repo.CountActive,
@@ -255,7 +257,7 @@ func instancePickEffects(state *bootState, repo *globaldb.InstanceRepo, manager 
 		if err != nil {
 			return err
 		}
-		manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+		publishProposalChange(manager, instance)
 		var failures []error
 		for _, pick := range picks {
 			state.logger.InfoContext(

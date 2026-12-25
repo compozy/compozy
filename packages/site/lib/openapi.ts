@@ -1,3 +1,4 @@
+import { portugueseDocument } from "./reference-locales";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -22,4 +23,8 @@ async function loadDocument() {
 
 export const openapi = createOpenAPI({
   input: { [COMPOZY_OPENAPI_ID]: loadDocument },
+});
+
+export const portugueseOpenapi = createOpenAPI({
+  input: { [COMPOZY_OPENAPI_ID]: async () => portugueseDocument(await loadDocument()) },
 });

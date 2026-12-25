@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   sessionWindowInstanceKey,
   sessionWindowRouteComputer,
@@ -10,11 +11,12 @@ import {
   requestSessionLinkDialog,
   requestSessionParentPicker,
   requestSessionMoveToComputer,
+  requestSessionRewindPicker,
   requestSessionSameSetup,
   sessionRowKey,
 } from "@/systems/session";
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   ownerDataScope,
   sameDataScope,
   type DataScope,
@@ -53,6 +55,8 @@ export function useOsPaletteLandingActions({
   registeredWorkspaces,
   dataScope,
 }: UseOsPaletteLandingActionsOptions) {
+  const locale = useLocale();
+
   const { manager, coordinator } = useOsShell();
   const jumpToSession = useAttentionJump();
   const pickDestination = (target: {
@@ -105,17 +109,18 @@ export function useOsPaletteLandingActions({
     ) {
       const name =
         binding.kind === "user"
-          ? DESTINATION_COPY.user
+          ? destinationCopy(locale).user
           : (registeredWorkspaces.find(workspace => workspace.id === binding.workspaceId)?.name ??
             session.workspaceLabel ??
             binding.workspaceId);
-      notifyUser(workspaceSwitchFeedback(name, session.title));
+      notifyUser(workspaceSwitchFeedback(name, session.title, locale));
     }
     jumpToSession({
       sessionId: session.sessionId,
       agentName: session.agentName,
       workspaceId: session.workspaceId,
       ...(remote ? { computerId: session.computerId } : {}),
+      ...(session.find ? { find: session.find } : {}),
     });
   };
 
@@ -182,6 +187,10 @@ export function useOsPaletteLandingActions({
     moveToComputer: (sessionId: string) => {
       close();
       requestSessionMoveToComputer(sessionId);
+    },
+    rewindSession: (sessionId: string) => {
+      close();
+      requestSessionRewindPicker(sessionId);
     },
     pickDestination,
     selectWorktree: (entry: OsPaletteWorktreeResult) => {

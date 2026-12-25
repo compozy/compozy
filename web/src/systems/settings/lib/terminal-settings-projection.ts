@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   TERMINAL_SETTINGS_KEYS,
   terminalSettingsInvalidKeyMessage,
@@ -5,6 +6,13 @@ import {
   type TerminalSettingsKey,
   type TerminalSettingsProjection,
 } from "./terminal-settings-types";
+
+const appearanceSchema = z.object({
+  cursor_style: z.enum(["block", "bar", "underline"]),
+  cursor_blink: z.boolean(),
+  scrollback_lines: z.number().int().min(1000).max(50000),
+  minimum_contrast_ratio: z.union([z.literal(0), z.number().min(1).max(21)]),
+});
 
 export type { TerminalSettingsProjection } from "./terminal-settings-types";
 export { terminalSettingsInvalidKeyMessage };
@@ -26,6 +34,8 @@ export function readTerminalSettings(config: unknown): TerminalSettingsProjectio
   const values: Partial<TerminalSettingsConfig> = {};
   const invalidKeys: TerminalSettingsKey[] = [];
   for (const key of TERMINAL_SETTINGS_KEYS) {
+    // Older daemons omit these keys. Never write unsupported fields back.
+    if ((key === "appearance" || key === "agent_idle_ttl") && terminal[key] == null) continue;
     const parsed = parseTerminalSetting(key, terminal[key]);
     if (parsed === undefined) {
       invalidKeys.push(key);
@@ -41,9 +51,14 @@ function parseTerminalSetting(
   value: unknown
 ): TerminalSettingsConfig[TerminalSettingsKey] | undefined {
   switch (key) {
+    case "appearance": {
+      const parsed = appearanceSchema.safeParse(value);
+      return parsed.success ? parsed.data : undefined;
+    }
     case "default_shell":
     case "detached_ttl":
     case "exit_retention":
+    case "agent_idle_ttl":
       return typeof value === "string" ? value : undefined;
     case "shell_integration":
     case "recording":

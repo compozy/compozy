@@ -73,3 +73,49 @@ func (p *MCPProvider) projectionAvailability(
 	}
 	return result
 }
+
+func (p *MCPProvider) resolveProjectionAvailabilityInto(
+	ctx context.Context,
+	scope Scope,
+	entries []*registryEntry,
+	dest map[ToolID]Availability,
+) {
+	if pinned, found := p.pinnedProjectionInputs(ctx, scope); found {
+		for _, entry := range entries {
+			source := entry.descriptor.Source
+			source.RawToolName = ""
+			value, known := pinned.availability[source]
+			if !known {
+				value = Unavailable(ReasonBackendNotExecutable)
+			}
+			if len(value.ReasonCodes) > 0 {
+				value.ReasonCodes = slices.Clone(value.ReasonCodes)
+			}
+			dest[entry.descriptor.ID] = validateProjectionAvailability(value)
+		}
+		return
+	}
+	sources := make(map[string]Availability)
+	for _, entry := range entries {
+		source := entry.descriptor.Source
+		source.RawToolName = ""
+		key := sourceKey(source)
+		availability, found := sources[key]
+		if !found {
+			handle := &mcpHandle{
+				descriptor:  entry.descriptor,
+				exec:        p.exec,
+				auth:        p.auth,
+				scope:       scope,
+				reliability: p.reliability,
+				provider:    p,
+			}
+			availability = validateProjectionAvailability(handle.Availability(ctx, scope))
+			sources[key] = availability
+		}
+		if len(availability.ReasonCodes) > 0 {
+			availability.ReasonCodes = slices.Clone(availability.ReasonCodes)
+		}
+		dest[entry.descriptor.ID] = availability
+	}
+}

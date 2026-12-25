@@ -121,6 +121,237 @@ import type {
   BrowseDirectoryData,
   BrowseDirectoryErrors,
   BrowseDirectoryResponses,
+  BrowserActData,
+  BrowserActErrors,
+  BrowserActResponses,
+  BrowserAnnotationCancelData,
+  BrowserAnnotationCancelErrors,
+  BrowserAnnotationCancelResponses,
+  BrowserAnnotationCommitData,
+  BrowserAnnotationCommitErrors,
+  BrowserAnnotationCommitResponses,
+  BrowserAnnotationStartData,
+  BrowserAnnotationStartErrors,
+  BrowserAnnotationStartResponses,
+  BrowserArtifactData,
+  BrowserArtifactErrors,
+  BrowserArtifactResponses,
+  BrowserAttachTicketData,
+  BrowserAttachTicketErrors,
+  BrowserAttachTicketResponses,
+  BrowserBulkCloseData,
+  BrowserBulkCloseErrors,
+  BrowserBulkCloseResponses,
+  BrowserCloseData,
+  BrowserCloseErrors,
+  BrowserCloseResponses,
+  BrowserControlData,
+  BrowserControlErrors,
+  BrowserControlResponses,
+  BrowserCookieBatchData,
+  BrowserCookieBatchErrors,
+  BrowserCookieBatchForProfileData,
+  BrowserCookieBatchForProfileErrors,
+  BrowserCookieBatchForProfileResponses,
+  BrowserCookieBatchResponses,
+  BrowserDownloadData,
+  BrowserDownloadDismissData,
+  BrowserDownloadDismissErrors,
+  BrowserDownloadDismissResponses,
+  BrowserDownloadErrors,
+  BrowserDownloadResponses,
+  BrowserDownloadsData,
+  BrowserDownloadsErrors,
+  BrowserDownloadsResponses,
+  BrowserEvaluateData,
+  BrowserEvaluateErrors,
+  BrowserEvaluateResponses,
+  BrowserFindData,
+  BrowserFindErrors,
+  BrowserFindResponses,
+  BrowserGetData,
+  BrowserGetErrors,
+  BrowserGetResponses,
+  BrowserImportSourcesData,
+  BrowserImportSourcesErrors,
+  BrowserImportSourcesResponses,
+  BrowserInstallData,
+  BrowserInstallErrors,
+  BrowserInstallResponses,
+  BrowserJournalExportData,
+  BrowserJournalExportErrors,
+  BrowserJournalExportResponses,
+  BrowserJournalFacetsAllData,
+  BrowserJournalFacetsAllErrors,
+  BrowserJournalFacetsAllResponses,
+  BrowserJournalFacetsData,
+  BrowserJournalFacetsErrors,
+  BrowserJournalFacetsResponses,
+  BrowserJournalListAllData,
+  BrowserJournalListAllErrors,
+  BrowserJournalListAllResponses,
+  BrowserJournalListData,
+  BrowserJournalListErrors,
+  BrowserJournalListResponses,
+  BrowserListAllData,
+  BrowserListAllErrors,
+  BrowserListAllResponses,
+  BrowserListData,
+  BrowserListErrors,
+  BrowserListResponses,
+  BrowserLoginAckData,
+  BrowserLoginAckErrors,
+  BrowserLoginAckResponses,
+  BrowserLoginGetData,
+  BrowserLoginGetErrors,
+  BrowserLoginGetResponses,
+  BrowserLoginImportOperationData,
+  BrowserLoginImportOperationErrors,
+  BrowserLoginImportOperationResponses,
+  BrowserLoginImportRemoveData,
+  BrowserLoginImportRemoveErrors,
+  BrowserLoginImportRemoveResponses,
+  BrowserLoginImportSitesData,
+  BrowserLoginImportSitesErrors,
+  BrowserLoginImportSitesResponses,
+  BrowserLoginImportSourceProfilesData,
+  BrowserLoginImportSourceProfilesErrors,
+  BrowserLoginImportSourceProfilesResponses,
+  BrowserLoginImportStartData,
+  BrowserLoginImportStartErrors,
+  BrowserLoginImportStartResponses,
+  BrowserLoginImportStatusData,
+  BrowserLoginImportStatusErrors,
+  BrowserLoginImportStatusResponses,
+  BrowserLoginImportUpdateData,
+  BrowserLoginImportUpdateErrors,
+  BrowserLoginImportUpdateResponses,
+  BrowserLoginListData,
+  BrowserLoginListErrors,
+  BrowserLoginListResponses,
+  BrowserLoginResolveData,
+  BrowserLoginResolveErrors,
+  BrowserLoginResolveResponses,
+  BrowserLogsData,
+  BrowserLogsErrors,
+  BrowserLogsResponses,
+  BrowserNavigateData,
+  BrowserNavigateErrors,
+  BrowserNavigateResponses,
+  BrowserOpenData,
+  BrowserOpenErrors,
+  BrowserOpenResponses,
+  BrowserPdfData,
+  BrowserPdfErrors,
+  BrowserPdfResponses,
+  BrowserPickData,
+  BrowserPickErrors,
+  BrowserPickResponses,
+  BrowserProfileClearData,
+  BrowserProfileClearErrors,
+  BrowserProfileClearForProfileData,
+  BrowserProfileClearForProfileErrors,
+  BrowserProfileClearForProfileResponses,
+  BrowserProfileClearPreviewData,
+  BrowserProfileClearPreviewErrors,
+  BrowserProfileClearPreviewForProfileData,
+  BrowserProfileClearPreviewForProfileErrors,
+  BrowserProfileClearPreviewForProfileResponses,
+  BrowserProfileClearPreviewResponses,
+  BrowserProfileClearResponses,
+  BrowserProfileCreateData,
+  BrowserProfileCreateErrors,
+  BrowserProfileCreateForProfileData,
+  BrowserProfileCreateForProfileErrors,
+  BrowserProfileCreateForProfileResponses,
+  BrowserProfileCreateResponses,
+  BrowserProfileDeleteData,
+  BrowserProfileDeleteErrors,
+  BrowserProfileDeleteForProfileData,
+  BrowserProfileDeleteForProfileErrors,
+  BrowserProfileDeleteForProfileResponses,
+  BrowserProfileDeleteResponses,
+  BrowserProfileImportData,
+  BrowserProfileImportErrors,
+  BrowserProfileImportForProfileData,
+  BrowserProfileImportForProfileErrors,
+  BrowserProfileImportForProfileResponses,
+  BrowserProfileImportResponses,
+  BrowserProfilesData,
+  BrowserProfilesErrors,
+  BrowserProfilesForProfileData,
+  BrowserProfilesForProfileErrors,
+  BrowserProfilesForProfileResponses,
+  BrowserProfilesResponses,
+  BrowserRecentVisitsData,
+  BrowserRecentVisitsErrors,
+  BrowserRecentVisitsForProfileData,
+  BrowserRecentVisitsForProfileErrors,
+  BrowserRecentVisitsForProfileResponses,
+  BrowserRecentVisitsResponses,
+  BrowserRelayTicketData,
+  BrowserRelayTicketErrors,
+  BrowserRelayTicketResponses,
+  BrowserReopenData,
+  BrowserReopenErrors,
+  BrowserReopenLatestData,
+  BrowserReopenLatestErrors,
+  BrowserReopenLatestResponses,
+  BrowserReopenResponses,
+  BrowserRequestLoginData,
+  BrowserRequestLoginErrors,
+  BrowserRequestLoginResponses,
+  BrowserRuntimeData,
+  BrowserRuntimeErrors,
+  BrowserRuntimeResponses,
+  BrowserSaveScreenshotData,
+  BrowserSaveScreenshotErrors,
+  BrowserSaveScreenshotResponses,
+  BrowserServersAllData,
+  BrowserServersAllErrors,
+  BrowserServersAllResponses,
+  BrowserServersData,
+  BrowserServersErrors,
+  BrowserServersResponses,
+  BrowserSnapshotData,
+  BrowserSnapshotErrors,
+  BrowserSnapshotResponses,
+  BrowserStatusData,
+  BrowserStatusErrors,
+  BrowserStatusResponses,
+  BrowserStylePreviewData,
+  BrowserStylePreviewErrors,
+  BrowserStylePreviewResponses,
+  BrowserTrustCertificateData,
+  BrowserTrustCertificateErrors,
+  BrowserTrustCertificateResponses,
+  BrowserUpdateData,
+  BrowserUpdateErrors,
+  BrowserUpdateResponses,
+  BrowserUploadsData,
+  BrowserUploadsErrors,
+  BrowserUploadsResponses,
+  BrowserVaultDeleteData,
+  BrowserVaultDeleteErrors,
+  BrowserVaultDeleteForProfileData,
+  BrowserVaultDeleteForProfileErrors,
+  BrowserVaultDeleteForProfileResponses,
+  BrowserVaultDeleteResponses,
+  BrowserVaultPoliciesData,
+  BrowserVaultPoliciesErrors,
+  BrowserVaultPoliciesForProfileData,
+  BrowserVaultPoliciesForProfileErrors,
+  BrowserVaultPoliciesForProfileResponses,
+  BrowserVaultPoliciesResponses,
+  BrowserVaultPutData,
+  BrowserVaultPutErrors,
+  BrowserVaultPutForProfileData,
+  BrowserVaultPutForProfileErrors,
+  BrowserVaultPutForProfileResponses,
+  BrowserVaultPutResponses,
+  BrowserWaitData,
+  BrowserWaitErrors,
+  BrowserWaitResponses,
   BulkAmendLoopNodesData,
   BulkAmendLoopNodesErrors,
   BulkAmendLoopNodesResponses,
@@ -184,6 +415,9 @@ import type {
   CheckoutAccountData,
   CheckoutAccountErrors,
   CheckoutAccountResponses,
+  CheckProviderAdapterData,
+  CheckProviderAdapterErrors,
+  CheckProviderAdapterResponses,
   CheckSessionMCPData,
   CheckSessionMCPErrors,
   CheckSessionMCPResponses,
@@ -250,6 +484,9 @@ import type {
   CreateAutomationTriggerData,
   CreateAutomationTriggerErrors,
   CreateAutomationTriggerResponses,
+  CreateFilePreviewData,
+  CreateFilePreviewErrors,
+  CreateFilePreviewResponses,
   CreateLoopData,
   CreateLoopErrors,
   CreateLoopResponses,
@@ -279,6 +516,9 @@ import type {
   CreateWorkspaceResponses,
   CreateWorktreeData,
   CreateWorktreeErrors,
+  CreateWorktreeFilePreviewData,
+  CreateWorktreeFilePreviewErrors,
+  CreateWorktreeFilePreviewResponses,
   CreateWorktreeResponses,
   CurateProviderModelData,
   CurateProviderModelErrors,
@@ -331,6 +571,9 @@ import type {
   DeleteSessionFolderErrors,
   DeleteSessionFolderResponses,
   DeleteSessionResponses,
+  DeleteSessionSideData,
+  DeleteSessionSideErrors,
+  DeleteSessionSideResponses,
   DeleteSettingsHookData,
   DeleteSettingsHookErrors,
   DeleteSettingsHookResponses,
@@ -379,6 +622,9 @@ import type {
   DismissAccountSignInNoticesData,
   DismissAccountSignInNoticesErrors,
   DismissAccountSignInNoticesResponses,
+  DismissAgentInstanceProposalData,
+  DismissAgentInstanceProposalErrors,
+  DismissAgentInstanceProposalResponses,
   DismissAutomationSuggestionData,
   DismissAutomationSuggestionErrors,
   DismissAutomationSuggestionResponses,
@@ -418,6 +664,9 @@ import type {
   DuplicateAgentData,
   DuplicateAgentErrors,
   DuplicateAgentResponses,
+  EditSessionLabelsData,
+  EditSessionLabelsErrors,
+  EditSessionLabelsResponses,
   EnableSkillData,
   EnableSkillErrors,
   EnableSkillResponses,
@@ -526,6 +775,15 @@ import type {
   GetBrowserStatusData,
   GetBrowserStatusErrors,
   GetBrowserStatusResponses,
+  GetCaseAttemptsData,
+  GetCaseAttemptsErrors,
+  GetCaseAttemptsResponses,
+  GetCaseData,
+  GetCaseErrors,
+  GetCaseEventsData,
+  GetCaseEventsErrors,
+  GetCaseEventsResponses,
+  GetCaseResponses,
   GetCmdPalettePersonalizationData,
   GetCmdPalettePersonalizationErrors,
   GetCmdPalettePersonalizationResponses,
@@ -574,6 +832,9 @@ import type {
   GetGlobalSessionStatusData,
   GetGlobalSessionStatusErrors,
   GetGlobalSessionStatusResponses,
+  GetGlobalSessionTraceData,
+  GetGlobalSessionTraceErrors,
+  GetGlobalSessionTraceResponses,
   GetGlobalSessionTranscriptData,
   GetGlobalSessionTranscriptErrors,
   GetGlobalSessionTranscriptOutlineData,
@@ -630,6 +891,12 @@ import type {
   GetMarketplaceSectionsData,
   GetMarketplaceSectionsErrors,
   GetMarketplaceSectionsResponses,
+  GetMobileRuntimeOptionsData,
+  GetMobileRuntimeOptionsErrors,
+  GetMobileRuntimeOptionsResponses,
+  GetMobileSessionOptionsData,
+  GetMobileSessionOptionsErrors,
+  GetMobileSessionOptionsResponses,
   GetObserveOverviewData,
   GetObserveOverviewErrors,
   GetObserveOverviewResponses,
@@ -727,6 +994,12 @@ import type {
   GetSessionInheritedTranscriptData,
   GetSessionInheritedTranscriptErrors,
   GetSessionInheritedTranscriptResponses,
+  GetSessionInteractionData,
+  GetSessionInteractionErrors,
+  GetSessionInteractionResponses,
+  GetSessionLabelsData,
+  GetSessionLabelsErrors,
+  GetSessionLabelsResponses,
   GetSessionMCPData,
   GetSessionMCPErrors,
   GetSessionMCPResponses,
@@ -737,9 +1010,15 @@ import type {
   GetSessionRecapErrors,
   GetSessionRecapResponses,
   GetSessionResponses,
+  GetSessionSearchIndexData,
+  GetSessionSearchIndexErrors,
+  GetSessionSearchIndexResponses,
   GetSessionStatusData,
   GetSessionStatusErrors,
   GetSessionStatusResponses,
+  GetSessionTraceData,
+  GetSessionTraceErrors,
+  GetSessionTraceResponses,
   GetSessionTranscriptData,
   GetSessionTranscriptErrors,
   GetSessionTranscriptOutlineData,
@@ -782,6 +1061,9 @@ import type {
   GetSettingsPersonaData,
   GetSettingsPersonaErrors,
   GetSettingsPersonaResponses,
+  GetSettingsProviderAdaptersData,
+  GetSettingsProviderAdaptersErrors,
+  GetSettingsProviderAdaptersResponses,
   GetSettingsProviderData,
   GetSettingsProviderErrors,
   GetSettingsProviderResponses,
@@ -824,8 +1106,14 @@ import type {
   GetSupportBundleData,
   GetSupportBundleErrors,
   GetSupportBundleResponses,
+  GetTerminalActivityData,
+  GetTerminalActivityErrors,
+  GetTerminalActivityResponses,
   GetTerminalData,
   GetTerminalErrors,
+  GetTerminalJournalOutputData,
+  GetTerminalJournalOutputErrors,
+  GetTerminalJournalOutputResponses,
   GetTerminalResponses,
   GetToolData,
   GetToolErrors,
@@ -877,6 +1165,9 @@ import type {
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandErrors,
   InvokeCmdPaletteCommandResponses,
+  InvokeSessionCommandData,
+  InvokeSessionCommandErrors,
+  InvokeSessionCommandResponses,
   InvokeSessionPanelActionData,
   InvokeSessionPanelActionErrors,
   InvokeSessionPanelActionResponses,
@@ -904,6 +1195,9 @@ import type {
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceQuietCheckInsData,
+  ListAgentInstanceQuietCheckInsErrors,
+  ListAgentInstanceQuietCheckInsResponses,
   ListAgentInstanceReportsData,
   ListAgentInstanceReportsErrors,
   ListAgentInstanceReportsResponses,
@@ -961,6 +1255,9 @@ import type {
   ListBrowserPeersData,
   ListBrowserPeersErrors,
   ListBrowserPeersResponses,
+  ListCasesData,
+  ListCasesErrors,
+  ListCasesResponses,
   ListCmdPaletteClientsData,
   ListCmdPaletteClientsErrors,
   ListCmdPaletteClientsResponses,
@@ -1090,9 +1387,15 @@ import type {
   ListRuntimeMCPServersData,
   ListRuntimeMCPServersErrors,
   ListRuntimeMCPServersResponses,
+  ListSessionAgentChoicesData,
+  ListSessionAgentChoicesErrors,
+  ListSessionAgentChoicesResponses,
   ListSessionChangeBasesData,
   ListSessionChangeBasesErrors,
   ListSessionChangeBasesResponses,
+  ListSessionCheckpointsData,
+  ListSessionCheckpointsErrors,
+  ListSessionCheckpointsResponses,
   ListSessionClarificationsData,
   ListSessionClarificationsErrors,
   ListSessionClarificationsResponses,
@@ -1117,6 +1420,9 @@ import type {
   ListSessionInteractionsData,
   ListSessionInteractionsErrors,
   ListSessionInteractionsResponses,
+  ListSessionLabelsData,
+  ListSessionLabelsErrors,
+  ListSessionLabelsResponses,
   ListSessionLinkedWorkData,
   ListSessionLinkedWorkErrors,
   ListSessionLinkedWorkResponses,
@@ -1327,6 +1633,12 @@ import type {
   PreviewSessionDeriveData,
   PreviewSessionDeriveErrors,
   PreviewSessionDeriveResponses,
+  PreviewSessionRewindData,
+  PreviewSessionRewindErrors,
+  PreviewSessionRewindResponses,
+  PreviewSessionSearchData,
+  PreviewSessionSearchErrors,
+  PreviewSessionSearchResponses,
   PreviewWindowManagerCommandData,
   PreviewWindowManagerCommandErrors,
   PreviewWindowManagerCommandResponses,
@@ -1336,6 +1648,9 @@ import type {
   PromoteSessionInputData,
   PromoteSessionInputErrors,
   PromoteSessionInputResponses,
+  PromoteSessionSideData,
+  PromoteSessionSideErrors,
+  PromoteSessionSideResponses,
   PutAgentHeartbeatData,
   PutAgentHeartbeatErrors,
   PutAgentHeartbeatResponses,
@@ -1384,6 +1699,9 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadComponentImageData,
+  ReadComponentImageErrors,
+  ReadComponentImageResponses,
   ReadExtensionAssetData,
   ReadExtensionAssetErrors,
   ReadExtensionAssetResponses,
@@ -1393,6 +1711,12 @@ import type {
   ReadFileContentData,
   ReadFileContentErrors,
   ReadFileContentResponses,
+  ReadFilePreviewData,
+  ReadFilePreviewErrors,
+  ReadFilePreviewResponses,
+  ReadGlobalSessionTranscriptImageData,
+  ReadGlobalSessionTranscriptImageErrors,
+  ReadGlobalSessionTranscriptImageResponses,
   ReadLoopExecutionResultData,
   ReadLoopExecutionResultErrors,
   ReadLoopExecutionResultResponses,
@@ -1408,6 +1732,9 @@ import type {
   ReadSessionPanelData,
   ReadSessionPanelErrors,
   ReadSessionPanelResponses,
+  ReadSessionTranscriptImageData,
+  ReadSessionTranscriptImageErrors,
+  ReadSessionTranscriptImageResponses,
   ReadTerminalData,
   ReadTerminalErrors,
   ReadTerminalResponses,
@@ -1420,12 +1747,18 @@ import type {
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
+  RebuildSessionSearchIndexData,
+  RebuildSessionSearchIndexErrors,
+  RebuildSessionSearchIndexResponses,
   ReconfirmPeerComputerMoveData,
   ReconfirmPeerComputerMoveErrors,
   ReconfirmPeerComputerMoveResponses,
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
+  RecoverCheckoutRewindData,
+  RecoverCheckoutRewindErrors,
+  RecoverCheckoutRewindResponses,
   RefreshMarketplaceCatalogData,
   RefreshMarketplaceCatalogErrors,
   RefreshMarketplaceCatalogResponses,
@@ -1633,6 +1966,9 @@ import type {
   RollbackAgentSoulData,
   RollbackAgentSoulErrors,
   RollbackAgentSoulResponses,
+  RollbackProviderAdapterData,
+  RollbackProviderAdapterErrors,
+  RollbackProviderAdapterResponses,
   RunLoopData,
   RunLoopErrors,
   RunLoopResponses,
@@ -1657,6 +1993,9 @@ import type {
   SearchSessionFilesData,
   SearchSessionFilesErrors,
   SearchSessionFilesResponses,
+  SearchSessionsData,
+  SearchSessionsErrors,
+  SearchSessionsResponses,
   SearchSessionToolsData,
   SearchSessionToolsErrors,
   SearchSessionToolsResponses,
@@ -1696,6 +2035,9 @@ import type {
   SignalTerminalData,
   SignalTerminalErrors,
   SignalTerminalResponses,
+  SnoozeAgentInstanceProposalData,
+  SnoozeAgentInstanceProposalErrors,
+  SnoozeAgentInstanceProposalResponses,
   SpawnAgentSessionData,
   SpawnAgentSessionErrors,
   SpawnAgentSessionResponses,
@@ -1711,6 +2053,9 @@ import type {
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
+  StateCaseOutcomeData,
+  StateCaseOutcomeErrors,
+  StateCaseOutcomeResponses,
   SteerSessionPromptData,
   SteerSessionPromptErrors,
   SteerSessionPromptResponses,
@@ -1732,6 +2077,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TestRemotePushData,
+  TestRemotePushErrors,
+  TestRemotePushResponses,
   TranscribeVoiceData,
   TranscribeVoiceErrors,
   TranscribeVoiceResponses,
@@ -1741,6 +2089,9 @@ import type {
   TriggerSettingsRestartData,
   TriggerSettingsRestartErrors,
   TriggerSettingsRestartResponses,
+  UnarchiveAgentInstanceData,
+  UnarchiveAgentInstanceErrors,
+  UnarchiveAgentInstanceResponses,
   UnarchiveProfileData,
   UnarchiveProfileErrors,
   UnarchiveProfileResponses,
@@ -1777,6 +2128,9 @@ import type {
   UnregisterWindowManagerClientData,
   UnregisterWindowManagerClientErrors,
   UnregisterWindowManagerClientResponses,
+  UnsnoozeAgentInstanceProposalData,
+  UnsnoozeAgentInstanceProposalErrors,
+  UnsnoozeAgentInstanceProposalResponses,
   UpdateAgentData,
   UpdateAgentErrors,
   UpdateAgentInstanceData,
@@ -1804,6 +2158,12 @@ import type {
   UpdateProfileData,
   UpdateProfileErrors,
   UpdateProfileResponses,
+  UpdateProviderAdapterData,
+  UpdateProviderAdapterErrors,
+  UpdateProviderAdapterResponses,
+  UpdateSessionLabelsData,
+  UpdateSessionLabelsErrors,
+  UpdateSessionLabelsResponses,
   UpdateSessionPresenceData,
   UpdateSessionPresenceErrors,
   UpdateSessionPresenceResponses,
@@ -1831,6 +2191,9 @@ import type {
   UpdateSettingsPersonaData,
   UpdateSettingsPersonaErrors,
   UpdateSettingsPersonaResponses,
+  UpdateSettingsProviderAdaptersData,
+  UpdateSettingsProviderAdaptersErrors,
+  UpdateSettingsProviderAdaptersResponses,
   UpdateSettingsProviderUsageData,
   UpdateSettingsProviderUsageErrors,
   UpdateSettingsProviderUsageResponses,
@@ -1882,6 +2245,9 @@ import type {
   WakeAgentHeartbeatData,
   WakeAgentHeartbeatErrors,
   WakeAgentHeartbeatResponses,
+  WithdrawCaseOutcomeData,
+  WithdrawCaseOutcomeErrors,
+  WithdrawCaseOutcomeResponses,
 } from "./types.gen.js";
 
 export type Options<
@@ -2370,7 +2736,30 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Archive an agent instance
+   * Read quiet groups and failed sources across recorded check-ins
+   */
+  public listAgentInstanceQuietCheckIns<ThrowOnError extends boolean = true>(
+    options?: Options<ListAgentInstanceQuietCheckInsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceQuietCheckInsResponses,
+    ListAgentInstanceQuietCheckInsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAgentInstanceQuietCheckInsResponses,
+      ListAgentInstanceQuietCheckInsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/quiet-check-ins",
+      ...options,
+    });
+  }
+
+  /**
+   * Archive an agent instance and its main session
    */
   public archiveAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<ArchiveAgentInstanceData, ThrowOnError>
@@ -2479,7 +2868,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Check an agent instance
+   * Run a check, inspect gates or preview read-only tools
    */
   public checkAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<CheckAgentInstanceData, ThrowOnError>
@@ -2611,6 +3000,33 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Dismiss an instance proposal
+   */
+  public dismissAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<DismissAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    DismissAgentInstanceProposalResponses,
+    DismissAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DismissAgentInstanceProposalResponses,
+      DismissAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Pick an instance proposal
    */
   public pickAgentInstanceProposal<ThrowOnError extends boolean = true>(
@@ -2638,6 +3054,60 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Snooze an instance proposal until a future RFC3339 time within 90 days
+   */
+  public snoozeAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<SnoozeAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    SnoozeAgentInstanceProposalResponses,
+    SnoozeAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      SnoozeAgentInstanceProposalResponses,
+      SnoozeAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/snooze",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Clear an instance proposal snooze
+   */
+  public unsnoozeAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<UnsnoozeAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    UnsnoozeAgentInstanceProposalResponses,
+    UnsnoozeAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnsnoozeAgentInstanceProposalResponses,
+      UnsnoozeAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/unsnooze",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Resume an agent instance
    */
   public resumeAgentInstance<ThrowOnError extends boolean = true>(
@@ -2651,6 +3121,29 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/resume",
+      ...options,
+    });
+  }
+
+  /**
+   * Restore an agent instance and its main session
+   */
+  public unarchiveAgentInstance<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveAgentInstanceData, ThrowOnError>
+  ): RequestResult<
+    UnarchiveAgentInstanceResponses,
+    UnarchiveAgentInstanceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnarchiveAgentInstanceResponses,
+      UnarchiveAgentInstanceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/unarchive",
       ...options,
     });
   }
@@ -4438,6 +4931,3284 @@ export class automation extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/dismiss",
       ...options,
+    });
+  }
+}
+
+export class workspaces extends HeyApiClient {
+  /**
+   * Browser journal list across all projects and User
+   */
+  public browserJournalListAll<ThrowOnError extends boolean = true>(
+    options: Options<BrowserJournalListAllData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalListAllResponses,
+    BrowserJournalListAllErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserJournalListAllResponses,
+      BrowserJournalListAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-journal",
+      ...options,
+    });
+  }
+
+  /**
+   * List journal facets across all projects and User
+   */
+  public browserJournalFacetsAll<ThrowOnError extends boolean = true>(
+    options: Options<BrowserJournalFacetsAllData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalFacetsAllResponses,
+    BrowserJournalFacetsAllErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserJournalFacetsAllResponses,
+      BrowserJournalFacetsAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-journal/facets",
+      ...options,
+    });
+  }
+
+  /**
+   * List up to 32 recent visits
+   */
+  public browserRecentVisitsForProfile<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserRecentVisitsForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserRecentVisitsForProfileResponses,
+    BrowserRecentVisitsForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserRecentVisitsForProfileResponses,
+      BrowserRecentVisitsForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-journal/recent-visits",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profiles
+   */
+  public browserProfilesForProfile<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserProfilesForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfilesForProfileResponses,
+    BrowserProfilesForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserProfilesForProfileResponses,
+      BrowserProfilesForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile create
+   */
+  public browserProfileCreateForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileCreateForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileCreateForProfileResponses,
+    BrowserProfileCreateForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileCreateForProfileResponses,
+      BrowserProfileCreateForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser profile delete
+   */
+  public browserProfileDeleteForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileDeleteForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileDeleteForProfileResponses,
+    BrowserProfileDeleteForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      BrowserProfileDeleteForProfileResponses,
+      BrowserProfileDeleteForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile clear
+   */
+  public browserProfileClearForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileClearForProfileResponses,
+    BrowserProfileClearForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileClearForProfileResponses,
+      BrowserProfileClearForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/clear",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a browser profile clear
+   */
+  public browserProfileClearPreviewForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearPreviewForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileClearPreviewForProfileResponses,
+    BrowserProfileClearPreviewForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserProfileClearPreviewForProfileResponses,
+      BrowserProfileClearPreviewForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/clear-preview",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
+   */
+  public browserProfileImportForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileImportForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileImportForProfileResponses,
+    BrowserProfileImportForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileImportForProfileResponses,
+      BrowserProfileImportForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/cookies/import",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
+   */
+  public browserCookieBatchForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserCookieBatchForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserCookieBatchForProfileResponses,
+    BrowserCookieBatchForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserCookieBatchForProfileResponses,
+      BrowserCookieBatchForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/cookies/import-batch",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser servers across all projects and User
+   */
+  public browserServersAll<ThrowOnError extends boolean = true>(
+    options: Options<BrowserServersAllData, ThrowOnError>
+  ): RequestResult<BrowserServersAllResponses, BrowserServersAllErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserServersAllResponses,
+      BrowserServersAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-servers",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault delete
+   */
+  public browserVaultDeleteForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultDeleteForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultDeleteForProfileResponses,
+    BrowserVaultDeleteForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      BrowserVaultDeleteForProfileResponses,
+      BrowserVaultDeleteForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-vault-policies",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault policies
+   */
+  public browserVaultPoliciesForProfile<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserVaultPoliciesForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultPoliciesForProfileResponses,
+    BrowserVaultPoliciesForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserVaultPoliciesForProfileResponses,
+      BrowserVaultPoliciesForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-vault-policies",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault put
+   */
+  public browserVaultPutForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultPutForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultPutForProfileResponses,
+    BrowserVaultPutForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      BrowserVaultPutForProfileResponses,
+      BrowserVaultPutForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-vault-policies",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser relay ticket
+   */
+  public browserRelayTicket<ThrowOnError extends boolean = true>(
+    options: Options<BrowserRelayTicketData, ThrowOnError>
+  ): RequestResult<BrowserRelayTicketResponses, BrowserRelayTicketErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserRelayTicketResponses,
+      BrowserRelayTicketErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/desktop-relay/ticket",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser status
+   */
+  public browserStatus<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserStatusData, ThrowOnError>
+  ): RequestResult<BrowserStatusResponses, BrowserStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      BrowserStatusResponses,
+      BrowserStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/engine",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser install
+   */
+  public browserInstall<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserInstallData, ThrowOnError>
+  ): RequestResult<BrowserInstallResponses, BrowserInstallErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      BrowserInstallResponses,
+      BrowserInstallErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/engine/install",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser import sources (deprecated, remove in v0.10.0). Use /api/browser/logins.
+   */
+  public browserImportSources<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserImportSourcesData, ThrowOnError>
+  ): RequestResult<
+    BrowserImportSourcesResponses,
+    BrowserImportSourcesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserImportSourcesResponses,
+      BrowserImportSourcesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/import-sources",
+      ...options,
+    });
+  }
+
+  /**
+   * Remove the imported logins from CompozyOS. The source browser does not change.
+   */
+  public browserLoginImportRemove<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserLoginImportRemoveData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportRemoveResponses,
+    BrowserLoginImportRemoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      BrowserLoginImportRemoveResponses,
+      BrowserLoginImportRemoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the state of the imported logins. An agent reads only the coarse state.
+   */
+  public browserLoginImportStatus<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserLoginImportStatusData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportStatusResponses,
+    BrowserLoginImportStatusErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserLoginImportStatusResponses,
+      BrowserLoginImportStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins",
+      ...options,
+    });
+  }
+
+  /**
+   * Change the sync of the imported logins or dismiss the offer
+   */
+  public browserLoginImportUpdate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportUpdateData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportUpdateResponses,
+    BrowserLoginImportUpdateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      BrowserLoginImportUpdateResponses,
+      BrowserLoginImportUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Import logins from Chrome or Dia. Only an app window can start it.
+   */
+  public browserLoginImportStart<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportStartData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportStartResponses,
+    BrowserLoginImportStartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserLoginImportStartResponses,
+      BrowserLoginImportStartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/import",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the result of an import. The daemon keeps results until it stops.
+   */
+  public browserLoginImportOperation<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportOperationData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportOperationResponses,
+    BrowserLoginImportOperationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserLoginImportOperationResponses,
+      BrowserLoginImportOperationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/operations/{operation_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * List the sites with logins in a Chrome or Dia profile
+   */
+  public browserLoginImportSites<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportSitesData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportSitesResponses,
+    BrowserLoginImportSitesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserLoginImportSitesResponses,
+      BrowserLoginImportSitesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/sites",
+      ...options,
+    });
+  }
+
+  /**
+   * List the Chrome or Dia profiles of this Mac
+   */
+  public browserLoginImportSourceProfiles<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserLoginImportSourceProfilesData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportSourceProfilesResponses,
+    BrowserLoginImportSourceProfilesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      BrowserLoginImportSourceProfilesResponses,
+      BrowserLoginImportSourceProfilesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/source-profiles",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser list across all projects and User
+   */
+  public browserListAll<ThrowOnError extends boolean = true>(
+    options: Options<BrowserListAllData, ThrowOnError>
+  ): RequestResult<BrowserListAllResponses, BrowserListAllErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserListAllResponses,
+      BrowserListAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browsers",
+      ...options,
+    });
+  }
+
+  /**
+   * Serve one file of an isolated HTML preview; HEAD is also accepted
+   */
+  public readFilePreview<ThrowOnError extends boolean = true>(
+    options: Options<ReadFilePreviewData, ThrowOnError>
+  ): RequestResult<ReadFilePreviewResponses, ReadFilePreviewErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadFilePreviewResponses,
+      ReadFilePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/file-previews/{token}/{path}",
+      ...options,
+    });
+  }
+
+  /**
+   * List workspace terminals
+   */
+  public listTerminalsAggregate<ThrowOnError extends boolean = true>(
+    options?: Options<ListTerminalsAggregateData, ThrowOnError>
+  ): RequestResult<
+    ListTerminalsAggregateResponses,
+    ListTerminalsAggregateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListTerminalsAggregateResponses,
+      ListTerminalsAggregateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/terminals",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the profile's workspace folders and manual workspace order
+   */
+  public getWorkspaceLayout<ThrowOnError extends boolean = true>(
+    options?: Options<GetWorkspaceLayoutData, ThrowOnError>
+  ): RequestResult<GetWorkspaceLayoutResponses, GetWorkspaceLayoutErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetWorkspaceLayoutResponses,
+      GetWorkspaceLayoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-folders",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a root workspace folder
+   */
+  public createWorkspaceFolder<ThrowOnError extends boolean = true>(
+    options: Options<CreateWorkspaceFolderData, ThrowOnError>
+  ): RequestResult<
+    CreateWorkspaceFolderResponses,
+    CreateWorkspaceFolderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateWorkspaceFolderResponses,
+      CreateWorkspaceFolderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-folders",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Delete a workspace folder; its workspaces return to the root
+   */
+  public deleteWorkspaceFolder<ThrowOnError extends boolean = true>(
+    options: Options<DeleteWorkspaceFolderData, ThrowOnError>
+  ): RequestResult<
+    DeleteWorkspaceFolderResponses,
+    DeleteWorkspaceFolderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      DeleteWorkspaceFolderResponses,
+      DeleteWorkspaceFolderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-folders/{folder_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Rename a workspace folder
+   */
+  public renameWorkspaceFolder<ThrowOnError extends boolean = true>(
+    options: Options<RenameWorkspaceFolderData, ThrowOnError>
+  ): RequestResult<
+    RenameWorkspaceFolderResponses,
+    RenameWorkspaceFolderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      RenameWorkspaceFolderResponses,
+      RenameWorkspaceFolderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-folders/{folder_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Set the complete workspace folder order
+   */
+  public reorderWorkspaceFolders<ThrowOnError extends boolean = true>(
+    options: Options<ReorderWorkspaceFoldersData, ThrowOnError>
+  ): RequestResult<
+    ReorderWorkspaceFoldersResponses,
+    ReorderWorkspaceFoldersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      ReorderWorkspaceFoldersResponses,
+      ReorderWorkspaceFoldersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-order/folders",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Move a workspace into a folder or back to the root
+   */
+  public moveWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<MoveWorkspaceData, ThrowOnError>
+  ): RequestResult<MoveWorkspaceResponses, MoveWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      MoveWorkspaceResponses,
+      MoveWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-order/move",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Set the manual workspace order in a folder or the root
+   */
+  public reorderWorkspaces<ThrowOnError extends boolean = true>(
+    options: Options<ReorderWorkspacesData, ThrowOnError>
+  ): RequestResult<ReorderWorkspacesResponses, ReorderWorkspacesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      ReorderWorkspacesResponses,
+      ReorderWorkspacesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspace-order/workspaces",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List active or archived workspaces
+   */
+  public listWorkspaces<ThrowOnError extends boolean = true>(
+    options?: Options<ListWorkspacesData, ThrowOnError>
+  ): RequestResult<ListWorkspacesResponses, ListWorkspacesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListWorkspacesResponses,
+      ListWorkspacesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces",
+      ...options,
+    });
+  }
+
+  /**
+   * Register a workspace
+   */
+  public createWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<CreateWorkspaceData, ThrowOnError>
+  ): RequestResult<CreateWorkspaceResponses, CreateWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CreateWorkspaceResponses,
+      CreateWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Resolve or register a workspace from a path
+   */
+  public resolveWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<ResolveWorkspaceData, ThrowOnError>
+  ): RequestResult<ResolveWorkspaceResponses, ResolveWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ResolveWorkspaceResponses,
+      ResolveWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Delete a registered workspace
+   */
+  public deleteWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<DeleteWorkspaceData, ThrowOnError>
+  ): RequestResult<DeleteWorkspaceResponses, DeleteWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      DeleteWorkspaceResponses,
+      DeleteWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Get one resolved workspace with related data
+   */
+  public getWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<GetWorkspaceData, ThrowOnError>
+  ): RequestResult<GetWorkspaceResponses, GetWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetWorkspaceResponses,
+      GetWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Update a registered workspace
+   */
+  public updateWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<UpdateWorkspaceData, ThrowOnError>
+  ): RequestResult<UpdateWorkspaceResponses, UpdateWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateWorkspaceResponses,
+      UpdateWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * archive a workspace without removing its data
+   */
+  public archiveWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<ArchiveWorkspaceData, ThrowOnError>
+  ): RequestResult<ArchiveWorkspaceResponses, ArchiveWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ArchiveWorkspaceResponses,
+      ArchiveWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{id}/archive",
+      ...options,
+    });
+  }
+
+  /**
+   * unarchive a workspace without removing its data
+   */
+  public unarchiveWorkspace<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveWorkspaceData, ThrowOnError>
+  ): RequestResult<UnarchiveWorkspaceResponses, UnarchiveWorkspaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      UnarchiveWorkspaceResponses,
+      UnarchiveWorkspaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{id}/unarchive",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser artifact
+   */
+  public browserArtifact<ThrowOnError extends boolean = true>(
+    options: Options<BrowserArtifactData, ThrowOnError>
+  ): RequestResult<BrowserArtifactResponses, BrowserArtifactErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserArtifactResponses,
+      BrowserArtifactErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-artifacts/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Close selected tabs
+   */
+  public browserBulkClose<ThrowOnError extends boolean = true>(
+    options: Options<BrowserBulkCloseData, ThrowOnError>
+  ): RequestResult<BrowserBulkCloseResponses, BrowserBulkCloseErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserBulkCloseResponses,
+      BrowserBulkCloseErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-close",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser journal list
+   */
+  public browserJournalList<ThrowOnError extends boolean = true>(
+    options: Options<BrowserJournalListData, ThrowOnError>
+  ): RequestResult<BrowserJournalListResponses, BrowserJournalListErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserJournalListResponses,
+      BrowserJournalListErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-journal",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser journal export
+   */
+  public browserJournalExport<ThrowOnError extends boolean = true>(
+    options: Options<BrowserJournalExportData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalExportResponses,
+    BrowserJournalExportErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserJournalExportResponses,
+      BrowserJournalExportErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-journal/export",
+      ...options,
+    });
+  }
+
+  /**
+   * List journal facets
+   */
+  public browserJournalFacets<ThrowOnError extends boolean = true>(
+    options: Options<BrowserJournalFacetsData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalFacetsResponses,
+    BrowserJournalFacetsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserJournalFacetsResponses,
+      BrowserJournalFacetsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-journal/facets",
+      ...options,
+    });
+  }
+
+  /**
+   * List up to 32 recent visits (deprecated, remove in v0.8.15)
+   */
+  public browserRecentVisits<ThrowOnError extends boolean = true>(
+    options: Options<BrowserRecentVisitsData, ThrowOnError>
+  ): RequestResult<BrowserRecentVisitsResponses, BrowserRecentVisitsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserRecentVisitsResponses,
+      BrowserRecentVisitsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-journal/recent-visits",
+      ...options,
+    });
+  }
+
+  /**
+   * List pending sign-in requests
+   */
+  public browserLoginList<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginListData, ThrowOnError>
+  ): RequestResult<BrowserLoginListResponses, BrowserLoginListErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserLoginListResponses,
+      BrowserLoginListErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-login-requests",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profiles (deprecated, remove in v0.8.15)
+   */
+  public browserProfiles<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfilesData, ThrowOnError>
+  ): RequestResult<BrowserProfilesResponses, BrowserProfilesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserProfilesResponses,
+      BrowserProfilesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile create (deprecated, remove in v0.8.15)
+   */
+  public browserProfileCreate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileCreateData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileCreateResponses,
+    BrowserProfileCreateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileCreateResponses,
+      BrowserProfileCreateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser profile delete (deprecated, remove in v0.8.15)
+   */
+  public browserProfileDelete<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileDeleteData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileDeleteResponses,
+    BrowserProfileDeleteErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      BrowserProfileDeleteResponses,
+      BrowserProfileDeleteErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile clear (deprecated, remove in v0.8.15)
+   */
+  public browserProfileClear<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearData, ThrowOnError>
+  ): RequestResult<BrowserProfileClearResponses, BrowserProfileClearErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserProfileClearResponses,
+      BrowserProfileClearErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a browser profile clear (deprecated, remove in v0.8.15)
+   */
+  public browserProfileClearPreview<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearPreviewData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileClearPreviewResponses,
+    BrowserProfileClearPreviewErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserProfileClearPreviewResponses,
+      BrowserProfileClearPreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
+   */
+  public browserCookieBatch<ThrowOnError extends boolean = true>(
+    options: Options<BrowserCookieBatchData, ThrowOnError>
+  ): RequestResult<BrowserCookieBatchResponses, BrowserCookieBatchErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserCookieBatchResponses,
+      BrowserCookieBatchErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
+   */
+  public browserProfileImport<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileImportData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileImportResponses,
+    BrowserProfileImportErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileImportResponses,
+      BrowserProfileImportErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/import",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reopen the last closed tab
+   */
+  public browserReopenLatest<ThrowOnError extends boolean = true>(
+    options: Options<BrowserReopenLatestData, ThrowOnError>
+  ): RequestResult<BrowserReopenLatestResponses, BrowserReopenLatestErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserReopenLatestResponses,
+      BrowserReopenLatestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-reopen",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser servers
+   */
+  public browserServers<ThrowOnError extends boolean = true>(
+    options: Options<BrowserServersData, ThrowOnError>
+  ): RequestResult<BrowserServersResponses, BrowserServersErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserServersResponses,
+      BrowserServersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-servers",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault delete (deprecated, remove in v0.8.15)
+   */
+  public browserVaultDelete<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultDeleteData, ThrowOnError>
+  ): RequestResult<BrowserVaultDeleteResponses, BrowserVaultDeleteErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      BrowserVaultDeleteResponses,
+      BrowserVaultDeleteErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-vault-policies",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault policies (deprecated, remove in v0.8.15)
+   */
+  public browserVaultPolicies<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultPoliciesData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultPoliciesResponses,
+    BrowserVaultPoliciesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserVaultPoliciesResponses,
+      BrowserVaultPoliciesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-vault-policies",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault put (deprecated, remove in v0.8.15)
+   */
+  public browserVaultPut<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultPutData, ThrowOnError>
+  ): RequestResult<BrowserVaultPutResponses, BrowserVaultPutErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      BrowserVaultPutResponses,
+      BrowserVaultPutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-vault-policies",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser list
+   */
+  public browserList<ThrowOnError extends boolean = true>(
+    options: Options<BrowserListData, ThrowOnError>
+  ): RequestResult<BrowserListResponses, BrowserListErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserListResponses,
+      BrowserListErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser open
+   */
+  public browserOpen<ThrowOnError extends boolean = true>(
+    options: Options<BrowserOpenData, ThrowOnError>
+  ): RequestResult<BrowserOpenResponses, BrowserOpenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserOpenResponses,
+      BrowserOpenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser close
+   */
+  public browserClose<ThrowOnError extends boolean = true>(
+    options: Options<BrowserCloseData, ThrowOnError>
+  ): RequestResult<BrowserCloseResponses, BrowserCloseErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      BrowserCloseResponses,
+      BrowserCloseErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser get
+   */
+  public browserGet<ThrowOnError extends boolean = true>(
+    options: Options<BrowserGetData, ThrowOnError>
+  ): RequestResult<BrowserGetResponses, BrowserGetErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserGetResponses,
+      BrowserGetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Update a tab
+   */
+  public browserUpdate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserUpdateData, ThrowOnError>
+  ): RequestResult<BrowserUpdateResponses, BrowserUpdateErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      BrowserUpdateResponses,
+      BrowserUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser act
+   */
+  public browserAct<ThrowOnError extends boolean = true>(
+    options: Options<BrowserActData, ThrowOnError>
+  ): RequestResult<BrowserActResponses, BrowserActErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserActResponses,
+      BrowserActErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/act",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser annotation start
+   */
+  public browserAnnotationStart<ThrowOnError extends boolean = true>(
+    options: Options<BrowserAnnotationStartData, ThrowOnError>
+  ): RequestResult<
+    BrowserAnnotationStartResponses,
+    BrowserAnnotationStartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserAnnotationStartResponses,
+      BrowserAnnotationStartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/start",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser annotation cancel
+   */
+  public browserAnnotationCancel<ThrowOnError extends boolean = true>(
+    options: Options<BrowserAnnotationCancelData, ThrowOnError>
+  ): RequestResult<
+    BrowserAnnotationCancelResponses,
+    BrowserAnnotationCancelErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      BrowserAnnotationCancelResponses,
+      BrowserAnnotationCancelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser annotation commit
+   */
+  public browserAnnotationCommit<ThrowOnError extends boolean = true>(
+    options: Options<BrowserAnnotationCommitData, ThrowOnError>
+  ): RequestResult<
+    BrowserAnnotationCommitResponses,
+    BrowserAnnotationCommitErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserAnnotationCommitResponses,
+      BrowserAnnotationCommitErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/commit",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser style preview
+   */
+  public browserStylePreview<ThrowOnError extends boolean = true>(
+    options: Options<BrowserStylePreviewData, ThrowOnError>
+  ): RequestResult<BrowserStylePreviewResponses, BrowserStylePreviewErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserStylePreviewResponses,
+      BrowserStylePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/style-preview",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser attach ticket
+   */
+  public browserAttachTicket<ThrowOnError extends boolean = true>(
+    options: Options<BrowserAttachTicketData, ThrowOnError>
+  ): RequestResult<BrowserAttachTicketResponses, BrowserAttachTicketErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserAttachTicketResponses,
+      BrowserAttachTicketErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/attach-ticket",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Trust the current browser certificate
+   */
+  public browserTrustCertificate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserTrustCertificateData, ThrowOnError>
+  ): RequestResult<
+    BrowserTrustCertificateResponses,
+    BrowserTrustCertificateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserTrustCertificateResponses,
+      BrowserTrustCertificateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser control
+   */
+  public browserControl<ThrowOnError extends boolean = true>(
+    options: Options<BrowserControlData, ThrowOnError>
+  ): RequestResult<BrowserControlResponses, BrowserControlErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserControlResponses,
+      BrowserControlErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/control",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List tab downloads
+   */
+  public browserDownloads<ThrowOnError extends boolean = true>(
+    options: Options<BrowserDownloadsData, ThrowOnError>
+  ): RequestResult<BrowserDownloadsResponses, BrowserDownloadsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserDownloadsResponses,
+      BrowserDownloadsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser download
+   */
+  public browserDownload<ThrowOnError extends boolean = true>(
+    options: Options<BrowserDownloadData, ThrowOnError>
+  ): RequestResult<BrowserDownloadResponses, BrowserDownloadErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserDownloadResponses,
+      BrowserDownloadErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Dismiss a download. This operation is idempotent.
+   */
+  public browserDownloadDismiss<ThrowOnError extends boolean = true>(
+    options: Options<BrowserDownloadDismissData, ThrowOnError>
+  ): RequestResult<
+    BrowserDownloadDismissResponses,
+    BrowserDownloadDismissErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserDownloadDismissResponses,
+      BrowserDownloadDismissErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser evaluate
+   */
+  public browserEvaluate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserEvaluateData, ThrowOnError>
+  ): RequestResult<BrowserEvaluateResponses, BrowserEvaluateErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserEvaluateResponses,
+      BrowserEvaluateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/evaluate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Find text on the current page
+   */
+  public browserFind<ThrowOnError extends boolean = true>(
+    options: Options<BrowserFindData, ThrowOnError>
+  ): RequestResult<BrowserFindResponses, BrowserFindErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserFindResponses,
+      BrowserFindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/find",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser request login
+   */
+  public browserRequestLogin<ThrowOnError extends boolean = true>(
+    options: Options<BrowserRequestLoginData, ThrowOnError>
+  ): RequestResult<BrowserRequestLoginResponses, BrowserRequestLoginErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserRequestLoginResponses,
+      BrowserRequestLoginErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser login get
+   */
+  public browserLoginGet<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginGetData, ThrowOnError>
+  ): RequestResult<BrowserLoginGetResponses, BrowserLoginGetErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserLoginGetResponses,
+      BrowserLoginGetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser login ack
+   */
+  public browserLoginAck<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginAckData, ThrowOnError>
+  ): RequestResult<BrowserLoginAckResponses, BrowserLoginAckErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserLoginAckResponses,
+      BrowserLoginAckErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/ack",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser login resolve
+   */
+  public browserLoginResolve<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginResolveData, ThrowOnError>
+  ): RequestResult<BrowserLoginResolveResponses, BrowserLoginResolveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserLoginResolveResponses,
+      BrowserLoginResolveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser logs
+   */
+  public browserLogs<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLogsData, ThrowOnError>
+  ): RequestResult<BrowserLogsResponses, BrowserLogsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserLogsResponses,
+      BrowserLogsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser navigate
+   */
+  public browserNavigate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserNavigateData, ThrowOnError>
+  ): RequestResult<BrowserNavigateResponses, BrowserNavigateErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserNavigateResponses,
+      BrowserNavigateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/navigate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser pdf
+   */
+  public browserPdf<ThrowOnError extends boolean = true>(
+    options: Options<BrowserPdfData, ThrowOnError>
+  ): RequestResult<BrowserPdfResponses, BrowserPdfErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserPdfResponses,
+      BrowserPdfErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/pdf",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser pick
+   */
+  public browserPick<ThrowOnError extends boolean = true>(
+    options: Options<BrowserPickData, ThrowOnError>
+  ): RequestResult<BrowserPickResponses, BrowserPickErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserPickResponses,
+      BrowserPickErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/pick",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reopen a tab
+   */
+  public browserReopen<ThrowOnError extends boolean = true>(
+    options: Options<BrowserReopenData, ThrowOnError>
+  ): RequestResult<BrowserReopenResponses, BrowserReopenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserReopenResponses,
+      BrowserReopenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/reopen",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser runtime
+   */
+  public browserRuntime<ThrowOnError extends boolean = true>(
+    options: Options<BrowserRuntimeData, ThrowOnError>
+  ): RequestResult<BrowserRuntimeResponses, BrowserRuntimeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserRuntimeResponses,
+      BrowserRuntimeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/runtime",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser save screenshot
+   */
+  public browserSaveScreenshot<ThrowOnError extends boolean = true>(
+    options: Options<BrowserSaveScreenshotData, ThrowOnError>
+  ): RequestResult<
+    BrowserSaveScreenshotResponses,
+    BrowserSaveScreenshotErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserSaveScreenshotResponses,
+      BrowserSaveScreenshotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/screenshot",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser snapshot
+   */
+  public browserSnapshot<ThrowOnError extends boolean = true>(
+    options: Options<BrowserSnapshotData, ThrowOnError>
+  ): RequestResult<BrowserSnapshotResponses, BrowserSnapshotErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserSnapshotResponses,
+      BrowserSnapshotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/snapshot",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser uploads
+   */
+  public browserUploads<ThrowOnError extends boolean = true>(
+    options: Options<BrowserUploadsData, ThrowOnError>
+  ): RequestResult<BrowserUploadsResponses, BrowserUploadsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserUploadsResponses,
+      BrowserUploadsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      ...formDataBodySerializer,
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/uploads",
+      ...options,
+      headers: {
+        "Content-Type": null,
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser wait
+   */
+  public browserWait<ThrowOnError extends boolean = true>(
+    options: Options<BrowserWaitData, ThrowOnError>
+  ): RequestResult<BrowserWaitResponses, BrowserWaitErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserWaitResponses,
+      BrowserWaitErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/wait",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read project file content
+   */
+  public readFileContent<ThrowOnError extends boolean = true>(
+    options: Options<ReadFileContentData, ThrowOnError>
+  ): RequestResult<ReadFileContentResponses, ReadFileContentErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadFileContentResponses,
+      ReadFileContentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/content",
+      ...options,
+    });
+  }
+
+  /**
+   * List project file entries
+   */
+  public listFileEntries<ThrowOnError extends boolean = true>(
+    options: Options<ListFileEntriesData, ThrowOnError>
+  ): RequestResult<ListFileEntriesResponses, ListFileEntriesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListFileEntriesResponses,
+      ListFileEntriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/entries",
+      ...options,
+    });
+  }
+
+  /**
+   * Find project files
+   */
+  public findFiles<ThrowOnError extends boolean = true>(
+    options: Options<FindFilesData, ThrowOnError>
+  ): RequestResult<FindFilesResponses, FindFilesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      FindFilesResponses,
+      FindFilesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/find",
+      ...options,
+    });
+  }
+
+  /**
+   * Create or renew the isolated preview of a project HTML file
+   */
+  public createFilePreview<ThrowOnError extends boolean = true>(
+    options: Options<CreateFilePreviewData, ThrowOnError>
+  ): RequestResult<CreateFilePreviewResponses, CreateFilePreviewErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CreateFilePreviewResponses,
+      CreateFilePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/previews",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Stream project file bytes
+   */
+  public readFileBytes<ThrowOnError extends boolean = true>(
+    options: Options<ReadFileBytesData, ThrowOnError>
+  ): RequestResult<ReadFileBytesResponses, ReadFileBytesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadFileBytesResponses,
+      ReadFileBytesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/raw/{path}",
+      ...options,
+    });
+  }
+
+  /**
+   * Search project file contents
+   */
+  public searchFileContents<ThrowOnError extends boolean = true>(
+    options: Options<SearchFileContentsData, ThrowOnError>
+  ): RequestResult<SearchFileContentsResponses, SearchFileContentsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      SearchFileContentsResponses,
+      SearchFileContentsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/files/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session changes
+   */
+  public getSessionChanges<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionChangesData, ThrowOnError>
+  ): RequestResult<GetSessionChangesResponses, GetSessionChangesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSessionChangesResponses,
+      GetSessionChangesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session changes
+   */
+  public listSessionChangeBases<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionChangeBasesData, ThrowOnError>
+  ): RequestResult<
+    ListSessionChangeBasesResponses,
+    ListSessionChangeBasesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionChangeBasesResponses,
+      ListSessionChangeBasesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/bases",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session changes
+   */
+  public getSessionChangeContents<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionChangeContentsData, ThrowOnError>
+  ): RequestResult<
+    GetSessionChangeContentsResponses,
+    GetSessionChangeContentsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionChangeContentsResponses,
+      GetSessionChangeContentsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/contents",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session changes
+   */
+  public getSessionChangePatches<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionChangePatchesData, ThrowOnError>
+  ): RequestResult<
+    GetSessionChangePatchesResponses,
+    GetSessionChangePatchesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionChangePatchesResponses,
+      GetSessionChangePatchesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/patches",
+      ...options,
+    });
+  }
+
+  /**
+   * Read project file content
+   */
+  public readSessionFileContent<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionFileContentData, ThrowOnError>
+  ): RequestResult<
+    ReadSessionFileContentResponses,
+    ReadSessionFileContentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadSessionFileContentResponses,
+      ReadSessionFileContentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/content",
+      ...options,
+    });
+  }
+
+  /**
+   * List project file entries
+   */
+  public listSessionFileEntries<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionFileEntriesData, ThrowOnError>
+  ): RequestResult<
+    ListSessionFileEntriesResponses,
+    ListSessionFileEntriesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionFileEntriesResponses,
+      ListSessionFileEntriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries",
+      ...options,
+    });
+  }
+
+  /**
+   * Find project files
+   */
+  public findSessionFiles<ThrowOnError extends boolean = true>(
+    options: Options<FindSessionFilesData, ThrowOnError>
+  ): RequestResult<FindSessionFilesResponses, FindSessionFilesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      FindSessionFilesResponses,
+      FindSessionFilesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/find",
+      ...options,
+    });
+  }
+
+  /**
+   * Stream session file bytes
+   */
+  public readSessionFileBytes<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionFileBytesData, ThrowOnError>
+  ): RequestResult<
+    ReadSessionFileBytesResponses,
+    ReadSessionFileBytesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadSessionFileBytesResponses,
+      ReadSessionFileBytesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/raw/{path}",
+      ...options,
+    });
+  }
+
+  /**
+   * Search project file contents
+   */
+  public searchSessionFileContents<ThrowOnError extends boolean = true>(
+    options: Options<SearchSessionFileContentsData, ThrowOnError>
+  ): RequestResult<
+    SearchSessionFileContentsResponses,
+    SearchSessionFileContentsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      SearchSessionFileContentsResponses,
+      SearchSessionFileContentsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/search",
+      ...options,
+    });
+  }
+
+  /**
+   * List workspace terminals
+   */
+  public listTerminals<ThrowOnError extends boolean = true>(
+    options: Options<ListTerminalsData, ThrowOnError>
+  ): RequestResult<ListTerminalsResponses, ListTerminalsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListTerminalsResponses,
+      ListTerminalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals",
+      ...options,
+    });
+  }
+
+  /**
+   * Create an interactive terminal
+   */
+  public createTerminal<ThrowOnError extends boolean = true>(
+    options: Options<CreateTerminalData, ThrowOnError>
+  ): RequestResult<CreateTerminalResponses, CreateTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CreateTerminalResponses,
+      CreateTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Download one terminal spill artifact
+   */
+  public downloadTerminalArtifact<ThrowOnError extends boolean = true>(
+    options: Options<DownloadTerminalArtifactData, ThrowOnError>
+  ): RequestResult<
+    DownloadTerminalArtifactResponses,
+    DownloadTerminalArtifactErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      DownloadTerminalArtifactResponses,
+      DownloadTerminalArtifactErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/artifacts/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Execute one supervised workspace command
+   */
+  public execTerminal<ThrowOnError extends boolean = true>(
+    options: Options<ExecTerminalData, ThrowOnError>
+  ): RequestResult<ExecTerminalResponses, ExecTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ExecTerminalResponses,
+      ExecTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/exec",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List pending terminal input requests
+   */
+  public listTerminalInputRequests<ThrowOnError extends boolean = true>(
+    options: Options<ListTerminalInputRequestsData, ThrowOnError>
+  ): RequestResult<
+    ListTerminalInputRequestsResponses,
+    ListTerminalInputRequestsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListTerminalInputRequestsResponses,
+      ListTerminalInputRequestsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/input-requests",
+      ...options,
+    });
+  }
+
+  /**
+   * Query terminal command history
+   */
+  public queryTerminalJournal<ThrowOnError extends boolean = true>(
+    options: Options<QueryTerminalJournalData, ThrowOnError>
+  ): RequestResult<
+    QueryTerminalJournalResponses,
+    QueryTerminalJournalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      QueryTerminalJournalResponses,
+      QueryTerminalJournalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/journal",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the sanitized output tail for one terminal command
+   */
+  public getTerminalJournalOutput<ThrowOnError extends boolean = true>(
+    options: Options<GetTerminalJournalOutputData, ThrowOnError>
+  ): RequestResult<
+    GetTerminalJournalOutputResponses,
+    GetTerminalJournalOutputErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetTerminalJournalOutputResponses,
+      GetTerminalJournalOutputErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output",
+      ...options,
+    });
+  }
+
+  /**
+   * Download one terminal recording
+   */
+  public downloadTerminalRecording<ThrowOnError extends boolean = true>(
+    options: Options<DownloadTerminalRecordingData, ThrowOnError>
+  ): RequestResult<
+    DownloadTerminalRecordingResponses,
+    DownloadTerminalRecordingErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      DownloadTerminalRecordingResponses,
+      DownloadTerminalRecordingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/recordings/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.
+   */
+  public deleteTerminal<ThrowOnError extends boolean = true>(
+    options: Options<DeleteTerminalData, ThrowOnError>
+  ): RequestResult<DeleteTerminalResponses, DeleteTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      DeleteTerminalResponses,
+      DeleteTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read one terminal
+   */
+  public getTerminal<ThrowOnError extends boolean = true>(
+    options: Options<GetTerminalData, ThrowOnError>
+  ): RequestResult<GetTerminalResponses, GetTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetTerminalResponses,
+      GetTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read terminal activity and the revision for an idle-only close
+   */
+  public getTerminalActivity<ThrowOnError extends boolean = true>(
+    options: Options<GetTerminalActivityData, ThrowOnError>
+  ): RequestResult<GetTerminalActivityResponses, GetTerminalActivityErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetTerminalActivityResponses,
+      GetTerminalActivityErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/activity",
+      ...options,
+    });
+  }
+
+  /**
+   * Mint a single-use terminal attach ticket
+   */
+  public mintTerminalAttachTicket<ThrowOnError extends boolean = true>(
+    options: Options<MintTerminalAttachTicketData, ThrowOnError>
+  ): RequestResult<
+    MintTerminalAttachTicketResponses,
+    MintTerminalAttachTicketErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      MintTerminalAttachTicketResponses,
+      MintTerminalAttachTicketErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/attach-ticket",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Answer one terminal input request
+   */
+  public answerTerminalInputRequest<ThrowOnError extends boolean = true>(
+    options: Options<AnswerTerminalInputRequestData, ThrowOnError>
+  ): RequestResult<
+    AnswerTerminalInputRequestResponses,
+    AnswerTerminalInputRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AnswerTerminalInputRequestResponses,
+      AnswerTerminalInputRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reject one terminal input request
+   */
+  public rejectTerminalInputRequest<ThrowOnError extends boolean = true>(
+    options: Options<RejectTerminalInputRequestData, ThrowOnError>
+  ): RequestResult<
+    RejectTerminalInputRequestResponses,
+    RejectTerminalInputRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RejectTerminalInputRequestResponses,
+      RejectTerminalInputRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/reject",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read bounded untrusted terminal output
+   */
+  public readTerminal<ThrowOnError extends boolean = true>(
+    options: Options<ReadTerminalData, ThrowOnError>
+  ): RequestResult<ReadTerminalResponses, ReadTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadTerminalResponses,
+      ReadTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/read",
+      ...options,
+    });
+  }
+
+  /**
+   * Start or stop terminal recording
+   */
+  public controlTerminalRecording<ThrowOnError extends boolean = true>(
+    options: Options<ControlTerminalRecordingData, ThrowOnError>
+  ): RequestResult<
+    ControlTerminalRecordingResponses,
+    ControlTerminalRecordingErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ControlTerminalRecordingResponses,
+      ControlTerminalRecordingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/recording",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Signal one running terminal
+   */
+  public signalTerminal<ThrowOnError extends boolean = true>(
+    options: Options<SignalTerminalData, ThrowOnError>
+  ): RequestResult<SignalTerminalResponses, SignalTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      SignalTerminalResponses,
+      SignalTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/signal",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Wait for one terminal condition
+   */
+  public waitTerminal<ThrowOnError extends boolean = true>(
+    options: Options<WaitTerminalData, ThrowOnError>
+  ): RequestResult<WaitTerminalResponses, WaitTerminalErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      WaitTerminalResponses,
+      WaitTerminalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/terminals/{id}/wait",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read one workspace window-manager snapshot
+   */
+  public getWindowManagerSnapshot<ThrowOnError extends boolean = true>(
+    options: Options<GetWindowManagerSnapshotData, ThrowOnError>
+  ): RequestResult<
+    GetWindowManagerSnapshotResponses,
+    GetWindowManagerSnapshotErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetWindowManagerSnapshotResponses,
+      GetWindowManagerSnapshotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager",
+      ...options,
+    });
+  }
+
+  /**
+   * List connected window-manager clients
+   */
+  public listWindowManagerClients<ThrowOnError extends boolean = true>(
+    options: Options<ListWindowManagerClientsData, ThrowOnError>
+  ): RequestResult<
+    ListWindowManagerClientsResponses,
+    ListWindowManagerClientsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListWindowManagerClientsResponses,
+      ListWindowManagerClientsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/clients",
+      ...options,
+    });
+  }
+
+  /**
+   * Register a window-manager client view
+   */
+  public registerWindowManagerClient<ThrowOnError extends boolean = true>(
+    options: Options<RegisterWindowManagerClientData, ThrowOnError>
+  ): RequestResult<
+    RegisterWindowManagerClientResponses,
+    RegisterWindowManagerClientErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RegisterWindowManagerClientResponses,
+      RegisterWindowManagerClientErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/clients",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Unregister a window-manager client view
+   */
+  public unregisterWindowManagerClient<ThrowOnError extends boolean = true>(
+    options: Options<UnregisterWindowManagerClientData, ThrowOnError>
+  ): RequestResult<
+    UnregisterWindowManagerClientResponses,
+    UnregisterWindowManagerClientErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      UnregisterWindowManagerClientResponses,
+      UnregisterWindowManagerClientErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/clients/{client_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Execute one semantic window-manager command
+   */
+  public executeWindowManagerCommand<ThrowOnError extends boolean = true>(
+    options: Options<ExecuteWindowManagerCommandData, ThrowOnError>
+  ): RequestResult<
+    ExecuteWindowManagerCommandResponses,
+    ExecuteWindowManagerCommandErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ExecuteWindowManagerCommandResponses,
+      ExecuteWindowManagerCommandErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/commands",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Export one declarative window layout
+   */
+  public exportWindowManagerLayout<ThrowOnError extends boolean = true>(
+    options: Options<ExportWindowManagerLayoutData, ThrowOnError>
+  ): RequestResult<
+    ExportWindowManagerLayoutResponses,
+    ExportWindowManagerLayoutErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ExportWindowManagerLayoutResponses,
+      ExportWindowManagerLayoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/layout",
+      ...options,
+    });
+  }
+
+  /**
+   * Replace one declarative window layout
+   */
+  public replaceWindowManagerLayout<ThrowOnError extends boolean = true>(
+    options: Options<ReplaceWindowManagerLayoutData, ThrowOnError>
+  ): RequestResult<
+    ReplaceWindowManagerLayoutResponses,
+    ReplaceWindowManagerLayoutErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      ReplaceWindowManagerLayoutResponses,
+      ReplaceWindowManagerLayoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/layout",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List layout profiles visible to one workspace
+   */
+  public listWindowManagerLayoutProfiles<ThrowOnError extends boolean = true>(
+    options: Options<ListWindowManagerLayoutProfilesData, ThrowOnError>
+  ): RequestResult<
+    ListWindowManagerLayoutProfilesResponses,
+    ListWindowManagerLayoutProfilesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListWindowManagerLayoutProfilesResponses,
+      ListWindowManagerLayoutProfilesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/layout-profiles",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete one workspace-visible layout profile
+   */
+  public deleteWindowManagerLayoutProfile<ThrowOnError extends boolean = true>(
+    options: Options<DeleteWindowManagerLayoutProfileData, ThrowOnError>
+  ): RequestResult<
+    DeleteWindowManagerLayoutProfileResponses,
+    DeleteWindowManagerLayoutProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      DeleteWindowManagerLayoutProfileResponses,
+      DeleteWindowManagerLayoutProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/layout-profiles/{profile_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Create or replace one workspace-visible layout profile
+   */
+  public putWindowManagerLayoutProfile<ThrowOnError extends boolean = true>(
+    options: Options<PutWindowManagerLayoutProfileData, ThrowOnError>
+  ): RequestResult<
+    PutWindowManagerLayoutProfileResponses,
+    PutWindowManagerLayoutProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      PutWindowManagerLayoutProfileResponses,
+      PutWindowManagerLayoutProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/layout-profiles/{profile_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Validate one declarative window layout
+   */
+  public validateWindowManagerLayout<ThrowOnError extends boolean = true>(
+    options: Options<ValidateWindowManagerLayoutData, ThrowOnError>
+  ): RequestResult<
+    ValidateWindowManagerLayoutResponses,
+    ValidateWindowManagerLayoutErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ValidateWindowManagerLayoutResponses,
+      ValidateWindowManagerLayoutErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/layout/validate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read window layout migration status
+   */
+  public getWindowManagerMigration<ThrowOnError extends boolean = true>(
+    options: Options<GetWindowManagerMigrationData, ThrowOnError>
+  ): RequestResult<
+    GetWindowManagerMigrationResponses,
+    GetWindowManagerMigrationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetWindowManagerMigrationResponses,
+      GetWindowManagerMigrationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/migration",
+      ...options,
+    });
+  }
+
+  /**
+   * Acknowledge or retry window layout migration
+   */
+  public updateWindowManagerMigration<ThrowOnError extends boolean = true>(
+    options: Options<UpdateWindowManagerMigrationData, ThrowOnError>
+  ): RequestResult<
+    UpdateWindowManagerMigrationResponses,
+    UpdateWindowManagerMigrationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UpdateWindowManagerMigrationResponses,
+      UpdateWindowManagerMigrationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/migration",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview one semantic window-manager command
+   */
+  public previewWindowManagerCommand<ThrowOnError extends boolean = true>(
+    options: Options<PreviewWindowManagerCommandData, ThrowOnError>
+  ): RequestResult<
+    PreviewWindowManagerCommandResponses,
+    PreviewWindowManagerCommandErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreviewWindowManagerCommandResponses,
+      PreviewWindowManagerCommandErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/window-manager/preview",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Create or renew the isolated preview of a worktree HTML file
+   */
+  public createWorktreeFilePreview<ThrowOnError extends boolean = true>(
+    options: Options<CreateWorktreeFilePreviewData, ThrowOnError>
+  ): RequestResult<
+    CreateWorktreeFilePreviewResponses,
+    CreateWorktreeFilePreviewErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateWorktreeFilePreviewResponses,
+      CreateWorktreeFilePreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Stream worktree file bytes
+   */
+  public readWorktreeFileBytes<ThrowOnError extends boolean = true>(
+    options: Options<ReadWorktreeFileBytesData, ThrowOnError>
+  ): RequestResult<
+    ReadWorktreeFileBytesResponses,
+    ReadWorktreeFileBytesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadWorktreeFileBytesResponses,
+      ReadWorktreeFileBytesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/raw/{path}",
+      ...options,
+    });
+  }
+}
+
+export class cases extends HeyApiClient {
+  /**
+   * Find cases by their signals and work
+   */
+  public listCases<ThrowOnError extends boolean = true>(
+    options?: Options<ListCasesData, ThrowOnError>
+  ): RequestResult<ListCasesResponses, ListCasesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListCasesResponses,
+      ListCasesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a case and its work history
+   */
+  public getCase<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseData, ThrowOnError>
+  ): RequestResult<GetCaseResponses, GetCaseErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseResponses,
+      GetCaseErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read attempts of a case step
+   */
+  public getCaseAttempts<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseAttemptsData, ThrowOnError>
+  ): RequestResult<GetCaseAttemptsResponses, GetCaseAttemptsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseAttemptsResponses,
+      GetCaseAttemptsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/attempts",
+      ...options,
+    });
+  }
+
+  /**
+   * Read case events in time order
+   */
+  public getCaseEvents<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseEventsData, ThrowOnError>
+  ): RequestResult<GetCaseEventsResponses, GetCaseEventsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseEventsResponses,
+      GetCaseEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/events",
+      ...options,
+    });
+  }
+
+  /**
+   * Withdraw the result that you stated
+   */
+  public withdrawCaseOutcome<ThrowOnError extends boolean = true>(
+    options: Options<WithdrawCaseOutcomeData, ThrowOnError>
+  ): RequestResult<WithdrawCaseOutcomeResponses, WithdrawCaseOutcomeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      WithdrawCaseOutcomeResponses,
+      WithdrawCaseOutcomeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/outcome",
+      ...options,
+    });
+  }
+
+  /**
+   * State how a case ended
+   */
+  public stateCaseOutcome<ThrowOnError extends boolean = true>(
+    options: Options<StateCaseOutcomeData, ThrowOnError>
+  ): RequestResult<StateCaseOutcomeResponses, StateCaseOutcomeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StateCaseOutcomeResponses,
+      StateCaseOutcomeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/outcome",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 }
@@ -8052,6 +11823,56 @@ export class settings extends HeyApiClient {
   }
 
   /**
+   * Read the managed ACP adapter settings section
+   */
+  public getSettingsProviderAdapters<ThrowOnError extends boolean = true>(
+    options?: Options<GetSettingsProviderAdaptersData, ThrowOnError>
+  ): RequestResult<
+    GetSettingsProviderAdaptersResponses,
+    GetSettingsProviderAdaptersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSettingsProviderAdaptersResponses,
+      GetSettingsProviderAdaptersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-adapters",
+      ...options,
+    });
+  }
+
+  /**
+   * Update the managed ACP adapter settings section
+   */
+  public updateSettingsProviderAdapters<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSettingsProviderAdaptersData, ThrowOnError>
+  ): RequestResult<
+    UpdateSettingsProviderAdaptersResponses,
+    UpdateSettingsProviderAdaptersErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateSettingsProviderAdaptersResponses,
+      UpdateSettingsProviderAdaptersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/provider-adapters",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Read the provider usage settings section
    */
   public getSettingsProviderUsage<ThrowOnError extends boolean = true>(
@@ -8587,484 +12408,53 @@ export class migrationNotices extends HeyApiClient {
   }
 }
 
-export class providers extends HeyApiClient {
-  /**
-   * List provider model catalog entries across providers
-   */
-  public listProviderModels<ThrowOnError extends boolean = true>(
-    options?: Options<ListProviderModelsData, ThrowOnError>
-  ): RequestResult<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListProviderModelsResponses,
-      ListProviderModelsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/models",
-      ...options,
-    });
-  }
-
-  /**
-   * Refresh provider model catalog sources across providers
-   */
-  public refreshProviderModels<ThrowOnError extends boolean = true>(
-    options?: Options<RefreshProviderModelsData, ThrowOnError>
-  ): RequestResult<
-    RefreshProviderModelsResponses,
-    RefreshProviderModelsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).post<
-      RefreshProviderModelsResponses,
-      RefreshProviderModelsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/models/refresh",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * List provider model catalog entries for one provider
-   */
-  public listProviderModelsByProvider<ThrowOnError extends boolean = true>(
-    options: Options<ListProviderModelsByProviderData, ThrowOnError>
-  ): RequestResult<
-    ListProviderModelsByProviderResponses,
-    ListProviderModelsByProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListProviderModelsByProviderResponses,
-      ListProviderModelsByProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models",
-      ...options,
-    });
-  }
-
-  /**
-   * Curate one provider model through the live settings lifecycle
-   */
-  public curateProviderModel<ThrowOnError extends boolean = true>(
-    options: Options<CurateProviderModelData, ThrowOnError>
-  ): RequestResult<CurateProviderModelResponses, CurateProviderModelErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CurateProviderModelResponses,
-      CurateProviderModelErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models/curate",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Refresh provider model catalog sources for one provider
-   */
-  public refreshProviderModelsByProvider<ThrowOnError extends boolean = true>(
-    options: Options<RefreshProviderModelsByProviderData, ThrowOnError>
-  ): RequestResult<
-    RefreshProviderModelsByProviderResponses,
-    RefreshProviderModelsByProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      RefreshProviderModelsByProviderResponses,
-      RefreshProviderModelsByProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models/refresh",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List provider model catalog source status for one provider
-   */
-  public getProviderModelStatusByProvider<ThrowOnError extends boolean = true>(
-    options: Options<GetProviderModelStatusByProviderData, ThrowOnError>
-  ): RequestResult<
-    GetProviderModelStatusByProviderResponses,
-    GetProviderModelStatusByProviderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetProviderModelStatusByProviderResponses,
-      GetProviderModelStatusByProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/providers/{provider_id}/models/status",
-      ...options,
-    });
-  }
-
-  /**
-   * List provider model catalog source status across providers
-   */
-  public getProviderModelStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetProviderModelStatusData, ThrowOnError>
-  ): RequestResult<
-    GetProviderModelStatusResponses,
-    GetProviderModelStatusErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      GetProviderModelStatusResponses,
-      GetProviderModelStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/model-catalog/sources/status",
-      ...options,
-    });
-  }
-
-  /**
-   * Read cached provider usage (experimental)
-   *
-   * @stability experimental
-   */
-  public listProviderUsage<ThrowOnError extends boolean = true>(
-    options?: Options<ListProviderUsageData, ThrowOnError>
-  ): RequestResult<ListProviderUsageResponses, ListProviderUsageErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListProviderUsageResponses,
-      ListProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/provider-usage",
-      ...options,
-    });
-  }
-
-  /**
-   * Read cached provider usage (experimental)
-   *
-   * @stability experimental
-   */
-  public getProviderUsage<ThrowOnError extends boolean = true>(
-    options: Options<GetProviderUsageData, ThrowOnError>
-  ): RequestResult<GetProviderUsageResponses, GetProviderUsageErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetProviderUsageResponses,
-      GetProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/provider-usage/providers/{provider_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Refresh provider usage (experimental)
-   *
-   * @stability experimental
-   */
-  public refreshProviderUsage<ThrowOnError extends boolean = true>(
-    options?: Options<RefreshProviderUsageData, ThrowOnError>
-  ): RequestResult<
-    RefreshProviderUsageResponses,
-    RefreshProviderUsageErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).post<
-      RefreshProviderUsageResponses,
-      RefreshProviderUsageErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/provider-usage/refresh",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * List providers and declared auth status
-   */
-  public listProviders<ThrowOnError extends boolean = true>(
-    options?: Options<ListProvidersData, ThrowOnError>
-  ): RequestResult<ListProvidersResponses, ListProvidersErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListProvidersResponses,
-      ListProvidersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one provider and declared auth status
-   */
-  public getProvider<ThrowOnError extends boolean = true>(
-    options: Options<GetProviderData, ThrowOnError>
-  ): RequestResult<GetProviderResponses, GetProviderErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetProviderResponses,
-      GetProviderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Run a non-interactive provider auth status probe
-   */
-  public probeProviderAuth<ThrowOnError extends boolean = true>(
-    options: Options<ProbeProviderAuthData, ThrowOnError>
-  ): RequestResult<ProbeProviderAuthResponses, ProbeProviderAuthErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ProbeProviderAuthResponses,
-      ProbeProviderAuthErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/providers/{provider_id}/auth/probe",
-      ...options,
-    });
-  }
-}
-
-export class notifications extends HeyApiClient {
-  /**
-   * List unread operator notifications across all workspaces and source profiles
-   */
-  public listAttentionNotifications<ThrowOnError extends boolean = true>(
-    options?: Options<ListAttentionNotificationsData, ThrowOnError>
-  ): RequestResult<
-    ListAttentionNotificationsResponses,
-    ListAttentionNotificationsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListAttentionNotificationsResponses,
-      ListAttentionNotificationsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/notifications/attention",
-      ...options,
-    });
-  }
-
-  /**
-   * Acknowledge an exact notification snapshot
-   */
-  public acknowledgeAttentionNotifications<ThrowOnError extends boolean = true>(
-    options: Options<AcknowledgeAttentionNotificationsData, ThrowOnError>
-  ): RequestResult<
-    AcknowledgeAttentionNotificationsResponses,
-    AcknowledgeAttentionNotificationsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      AcknowledgeAttentionNotificationsResponses,
-      AcknowledgeAttentionNotificationsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/notifications/attention/acknowledge",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-}
-
-export class observe extends HeyApiClient {
-  /**
-   * Get the observer-backed home overview
-   */
-  public getObserveOverview<ThrowOnError extends boolean = true>(
-    options?: Options<GetObserveOverviewData, ThrowOnError>
-  ): RequestResult<GetObserveOverviewResponses, GetObserveOverviewErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetObserveOverviewResponses,
-      GetObserveOverviewErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/observe/overview",
-      ...options,
-    });
-  }
-
-  /**
-   * List the newest permission decisions with their initiators
-   */
-  public listPermissionEntries<ThrowOnError extends boolean = true>(
-    options?: Options<ListPermissionEntriesData, ThrowOnError>
-  ): RequestResult<
-    ListPermissionEntriesResponses,
-    ListPermissionEntriesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListPermissionEntriesResponses,
-      ListPermissionEntriesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/permissions",
-      ...options,
-    });
-  }
-
-  /**
-   * Read daily permission totals by agent and decision
-   */
-  public getPermissionRollup<ThrowOnError extends boolean = true>(
-    options?: Options<GetPermissionRollupData, ThrowOnError>
-  ): RequestResult<GetPermissionRollupResponses, GetPermissionRollupErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetPermissionRollupResponses,
-      GetPermissionRollupErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/permissions/rollup",
-      ...options,
-    });
-  }
-}
-
-export class onboarding extends HeyApiClient {
-  /**
-   * Clear the onboarding completion flag
-   */
-  public resetOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<ResetOnboardingData, ThrowOnError>
-  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).delete<
-      ResetOnboardingResponses,
-      ResetOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the first-run onboarding completion status
-   */
-  public getOnboardingStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetOnboardingStatusData, ThrowOnError>
-  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOnboardingStatusResponses,
-      GetOnboardingStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Mark first-run onboarding as completed
-   */
-  public completeOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<CompleteOnboardingData, ThrowOnError>
-  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      CompleteOnboardingResponses,
-      CompleteOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding/complete",
-      ...options,
-    });
-  }
-}
-
-export class openai extends HeyApiClient {
-  /**
-   * List provider models using the OpenAI-compatible model shape
-   */
-  public listOpenAIModels<ThrowOnError extends boolean = true>(
-    options?: Options<ListOpenAIModelsData, ThrowOnError>
-  ): RequestResult<ListOpenAIModelsResponses, ListOpenAIModelsErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListOpenAIModelsResponses,
-      ListOpenAIModelsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/openai/v1/models",
-      ...options,
-    });
-  }
-}
-
 export class sessions extends HeyApiClient {
+  /**
+   * List the providers and models a phone can select for a session
+   */
+  public getMobileRuntimeOptions<ThrowOnError extends boolean = true>(
+    options?: Options<GetMobileRuntimeOptionsData, ThrowOnError>
+  ): RequestResult<
+    GetMobileRuntimeOptionsResponses,
+    GetMobileRuntimeOptionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetMobileRuntimeOptionsResponses,
+      GetMobileRuntimeOptionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/mobile/runtime-options",
+      ...options,
+    });
+  }
+
+  /**
+   * List the workspaces and agents a phone can pick for a new session
+   */
+  public getMobileSessionOptions<ThrowOnError extends boolean = true>(
+    options?: Options<GetMobileSessionOptionsData, ThrowOnError>
+  ): RequestResult<
+    GetMobileSessionOptionsResponses,
+    GetMobileSessionOptionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetMobileSessionOptionsResponses,
+      GetMobileSessionOptionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/mobile/session-options",
+      ...options,
+    });
+  }
+
   /**
    * List processes grouped by session, including left-running processes
    */
@@ -9097,6 +12487,70 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/processes/terminate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a public HTTPS image for the local transcript
+   *
+   * @stability experimental
+   */
+  public readComponentImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadComponentImageData, ThrowOnError>
+  ): RequestResult<ReadComponentImageResponses, ReadComponentImageErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReadComponentImageResponses,
+      ReadComponentImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-components/image",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read profile label definitions
+   */
+  public listSessionLabels<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionLabelsData, ThrowOnError>
+  ): RequestResult<ListSessionLabelsResponses, ListSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListSessionLabelsResponses,
+      ListSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-labels",
+      ...options,
+    });
+  }
+
+  /**
+   * Edit profile label definitions
+   */
+  public editSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<EditSessionLabelsData, ThrowOnError>
+  ): RequestResult<EditSessionLabelsResponses, EditSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      EditSessionLabelsResponses,
+      EditSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-labels/edits",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -9789,6 +13243,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List the agents a session can continue with and the main sessions of always-on agents
+   */
+  public listSessionAgentChoices<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionAgentChoicesData, ThrowOnError>
+  ): RequestResult<
+    ListSessionAgentChoicesResponses,
+    ListSessionAgentChoicesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListSessionAgentChoicesResponses,
+      ListSessionAgentChoicesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/agent-choices",
+      ...options,
+    });
+  }
+
+  /**
    * Archive every stopped thread of one workspace or all workspaces that is not running, waiting on the operator, holding queued input, pinned, in Later, or an always-on agent's main session; dry_run reports the same result without archiving
    */
   public archiveStoppedSessions<ThrowOnError extends boolean = true>(
@@ -9948,6 +13425,93 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/history-cleanup/stop",
+      ...options,
+    });
+  }
+
+  /**
+   * Search sessions by title and by the text of their messages
+   */
+  public searchSessions<ThrowOnError extends boolean = true>(
+    options: Options<SearchSessionsData, ThrowOnError>
+  ): RequestResult<SearchSessionsResponses, SearchSessionsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      SearchSessionsResponses,
+      SearchSessionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the state of the text index of every session
+   */
+  public getSessionSearchIndex<ThrowOnError extends boolean = true>(
+    options?: Options<GetSessionSearchIndexData, ThrowOnError>
+  ): RequestResult<
+    GetSessionSearchIndexResponses,
+    GetSessionSearchIndexErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSessionSearchIndexResponses,
+      GetSessionSearchIndexErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/index",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete the text index and build it again from the stored sessions
+   */
+  public rebuildSessionSearchIndex<ThrowOnError extends boolean = true>(
+    options?: Options<RebuildSessionSearchIndexData, ThrowOnError>
+  ): RequestResult<
+    RebuildSessionSearchIndexResponses,
+    RebuildSessionSearchIndexErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RebuildSessionSearchIndexResponses,
+      RebuildSessionSearchIndexErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/index/rebuild",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the messages around one search match and a window of the matches of its session
+   */
+  public previewSessionSearch<ThrowOnError extends boolean = true>(
+    options: Options<PreviewSessionSearchData, ThrowOnError>
+  ): RequestResult<
+    PreviewSessionSearchResponses,
+    PreviewSessionSearchErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      PreviewSessionSearchResponses,
+      PreviewSessionSearchErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/preview",
       ...options,
     });
   }
@@ -10313,6 +13877,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read the turns and tool calls of a session without their input and output for a Global session
+   */
+  public getGlobalSessionTrace<ThrowOnError extends boolean = true>(
+    options: Options<GetGlobalSessionTraceData, ThrowOnError>
+  ): RequestResult<
+    GetGlobalSessionTraceResponses,
+    GetGlobalSessionTraceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetGlobalSessionTraceResponses,
+      GetGlobalSessionTraceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/trace",
+      ...options,
+    });
+  }
+
+  /**
    * Get a bounded materialized transcript page for a Global session
    */
   public getGlobalSessionTranscript<ThrowOnError extends boolean = true>(
@@ -10331,6 +13918,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/transcript",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one image of a tool output that a transcript page references for a Global session
+   */
+  public readGlobalSessionTranscriptImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadGlobalSessionTranscriptImageData, ThrowOnError>
+  ): RequestResult<
+    ReadGlobalSessionTranscriptImageResponses,
+    ReadGlobalSessionTranscriptImageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadGlobalSessionTranscriptImageResponses,
+      ReadGlobalSessionTranscriptImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/transcript/images/{digest}",
       ...options,
     });
   }
@@ -10382,7 +13992,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Search retained transcript messages with bounded literal matches for a Global session
+   * Search retained transcript messages by literal text or by words for a Global session
    */
   public searchGlobalSessionTranscript<ThrowOnError extends boolean = true>(
     options: Options<SearchGlobalSessionTranscriptData, ThrowOnError>
@@ -10527,6 +14137,33 @@ export class sessions extends HeyApiClient {
       ...options,
       headers: {
         "Content-Type": null,
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Acknowledge inspected records with the recovery token and report refs pending cleanup
+   */
+  public recoverCheckoutRewind<ThrowOnError extends boolean = true>(
+    options: Options<RecoverCheckoutRewindData, ThrowOnError>
+  ): RequestResult<
+    RecoverCheckoutRewindResponses,
+    RecoverCheckoutRewindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RecoverCheckoutRewindResponses,
+      RecoverCheckoutRewindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/checkpoints/recover",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
         ...options.headers,
       },
     });
@@ -10899,6 +14536,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List active user checkpoints from newest to oldest
+   */
+  public listSessionCheckpoints<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionCheckpointsData, ThrowOnError>
+  ): RequestResult<
+    ListSessionCheckpointsResponses,
+    ListSessionCheckpointsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionCheckpointsResponses,
+      ListSessionCheckpointsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints",
+      ...options,
+    });
+  }
+
+  /**
    * List the live pending clarification for a session
    */
   public listSessionClarifications<ThrowOnError extends boolean = true>(
@@ -10922,7 +14582,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Answer a live session clarification
+   * Answer or cancel a live session questionnaire
    */
   public answerSessionClarification<ThrowOnError extends boolean = true>(
     options: Options<AnswerSessionClarificationData, ThrowOnError>
@@ -10986,6 +14646,33 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands",
       ...options,
+    });
+  }
+
+  /**
+   * Invoke one advertised agent command in a session
+   */
+  public invokeSessionCommand<ThrowOnError extends boolean = true>(
+    options: Options<InvokeSessionCommandData, ThrowOnError>
+  ): RequestResult<
+    InvokeSessionCommandResponses,
+    InvokeSessionCommandErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InvokeSessionCommandResponses,
+      InvokeSessionCommandErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -11213,6 +14900,69 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions",
       ...options,
+    });
+  }
+
+  /**
+   * Get the stored outcome of one session interaction
+   */
+  public getSessionInteraction<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionInteractionData, ThrowOnError>
+  ): RequestResult<
+    GetSessionInteractionResponses,
+    GetSessionInteractionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionInteractionResponses,
+      GetSessionInteractionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read root assignments
+   */
+  public getSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionLabelsData, ThrowOnError>
+  ): RequestResult<GetSessionLabelsResponses, GetSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSessionLabelsResponses,
+      GetSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels",
+      ...options,
+    });
+  }
+
+  /**
+   * Change root assignments
+   */
+  public updateSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSessionLabelsData, ThrowOnError>
+  ): RequestResult<UpdateSessionLabelsResponses, UpdateSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateSessionLabelsResponses,
+      UpdateSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -11774,6 +15524,24 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Promote a side chat to an independent session
+   */
+  public promoteSessionSide<ThrowOnError extends boolean = true>(
+    options: Options<PromoteSessionSideData, ThrowOnError>
+  ): RequestResult<PromoteSessionSideResponses, PromoteSessionSideErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      PromoteSessionSideResponses,
+      PromoteSessionSideErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/promote",
+      ...options,
+    });
+  }
+
+  /**
    * Cancel the active session prompt
    */
   public cancelSessionPrompt<ThrowOnError extends boolean = true>(
@@ -11958,7 +15726,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Rewind a conversation before one durable user message
+   * Rewind a conversation. File restore requires the preview digest and files:write.
    */
   public rewindSessionConversation<ThrowOnError extends boolean = true>(
     options: Options<RewindSessionConversationData, ThrowOnError>
@@ -11976,6 +15744,33 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview discarded messages. Only the file plan and recovery details require files:read.
+   */
+  public previewSessionRewind<ThrowOnError extends boolean = true>(
+    options: Options<PreviewSessionRewindData, ThrowOnError>
+  ): RequestResult<
+    PreviewSessionRewindResponses,
+    PreviewSessionRewindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreviewSessionRewindResponses,
+      PreviewSessionRewindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -12061,6 +15856,24 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Delete a side chat, its replaced predecessors and their delegated subagents
+   */
+  public deleteSessionSide<ThrowOnError extends boolean = true>(
+    options: Options<DeleteSessionSideData, ThrowOnError>
+  ): RequestResult<DeleteSessionSideResponses, DeleteSessionSideErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      DeleteSessionSideResponses,
+      DeleteSessionSideErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}",
+      ...options,
     });
   }
 
@@ -12258,6 +16071,24 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read the turns and tool calls of a session without their input and output
+   */
+  public getSessionTrace<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionTraceData, ThrowOnError>
+  ): RequestResult<GetSessionTraceResponses, GetSessionTraceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSessionTraceResponses,
+      GetSessionTraceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/trace",
+      ...options,
+    });
+  }
+
+  /**
    * Get a bounded materialized transcript page
    */
   public getSessionTranscript<ThrowOnError extends boolean = true>(
@@ -12276,6 +16107,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one image of a tool output that a transcript page references
+   */
+  public readSessionTranscriptImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionTranscriptImageData, ThrowOnError>
+  ): RequestResult<
+    ReadSessionTranscriptImageResponses,
+    ReadSessionTranscriptImageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadSessionTranscriptImageResponses,
+      ReadSessionTranscriptImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
       ...options,
     });
   }
@@ -12327,7 +16181,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Search retained transcript messages with bounded literal matches
+   * Search retained transcript messages by literal text or by words
    */
   public searchSessionTranscript<ThrowOnError extends boolean = true>(
     options: Options<SearchSessionTranscriptData, ThrowOnError>
@@ -12614,6 +16468,552 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive",
+      ...options,
+    });
+  }
+}
+
+export class providers extends HeyApiClient {
+  /**
+   * List provider model catalog entries across providers
+   */
+  public listProviderModels<ThrowOnError extends boolean = true>(
+    options?: Options<ListProviderModelsData, ThrowOnError>
+  ): RequestResult<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListProviderModelsResponses,
+      ListProviderModelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/models",
+      ...options,
+    });
+  }
+
+  /**
+   * Refresh provider model catalog sources across providers
+   */
+  public refreshProviderModels<ThrowOnError extends boolean = true>(
+    options?: Options<RefreshProviderModelsData, ThrowOnError>
+  ): RequestResult<
+    RefreshProviderModelsResponses,
+    RefreshProviderModelsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RefreshProviderModelsResponses,
+      RefreshProviderModelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/models/refresh",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * List provider model catalog entries for one provider
+   */
+  public listProviderModelsByProvider<ThrowOnError extends boolean = true>(
+    options: Options<ListProviderModelsByProviderData, ThrowOnError>
+  ): RequestResult<
+    ListProviderModelsByProviderResponses,
+    ListProviderModelsByProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListProviderModelsByProviderResponses,
+      ListProviderModelsByProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models",
+      ...options,
+    });
+  }
+
+  /**
+   * Curate one provider model through the live settings lifecycle
+   */
+  public curateProviderModel<ThrowOnError extends boolean = true>(
+    options: Options<CurateProviderModelData, ThrowOnError>
+  ): RequestResult<CurateProviderModelResponses, CurateProviderModelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CurateProviderModelResponses,
+      CurateProviderModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models/curate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Refresh provider model catalog sources for one provider
+   */
+  public refreshProviderModelsByProvider<ThrowOnError extends boolean = true>(
+    options: Options<RefreshProviderModelsByProviderData, ThrowOnError>
+  ): RequestResult<
+    RefreshProviderModelsByProviderResponses,
+    RefreshProviderModelsByProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RefreshProviderModelsByProviderResponses,
+      RefreshProviderModelsByProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models/refresh",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List provider model catalog source status for one provider
+   */
+  public getProviderModelStatusByProvider<ThrowOnError extends boolean = true>(
+    options: Options<GetProviderModelStatusByProviderData, ThrowOnError>
+  ): RequestResult<
+    GetProviderModelStatusByProviderResponses,
+    GetProviderModelStatusByProviderErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetProviderModelStatusByProviderResponses,
+      GetProviderModelStatusByProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/providers/{provider_id}/models/status",
+      ...options,
+    });
+  }
+
+  /**
+   * List provider model catalog source status across providers
+   */
+  public getProviderModelStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetProviderModelStatusData, ThrowOnError>
+  ): RequestResult<
+    GetProviderModelStatusResponses,
+    GetProviderModelStatusErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetProviderModelStatusResponses,
+      GetProviderModelStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/model-catalog/sources/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Read cached provider usage (experimental)
+   *
+   * @stability experimental
+   */
+  public listProviderUsage<ThrowOnError extends boolean = true>(
+    options?: Options<ListProviderUsageData, ThrowOnError>
+  ): RequestResult<ListProviderUsageResponses, ListProviderUsageErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListProviderUsageResponses,
+      ListProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-usage",
+      ...options,
+    });
+  }
+
+  /**
+   * Read cached provider usage (experimental)
+   *
+   * @stability experimental
+   */
+  public getProviderUsage<ThrowOnError extends boolean = true>(
+    options: Options<GetProviderUsageData, ThrowOnError>
+  ): RequestResult<GetProviderUsageResponses, GetProviderUsageErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetProviderUsageResponses,
+      GetProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-usage/providers/{provider_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Refresh provider usage (experimental)
+   *
+   * @stability experimental
+   */
+  public refreshProviderUsage<ThrowOnError extends boolean = true>(
+    options?: Options<RefreshProviderUsageData, ThrowOnError>
+  ): RequestResult<
+    RefreshProviderUsageResponses,
+    RefreshProviderUsageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RefreshProviderUsageResponses,
+      RefreshProviderUsageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/provider-usage/refresh",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * List providers and declared auth status
+   */
+  public listProviders<ThrowOnError extends boolean = true>(
+    options?: Options<ListProvidersData, ThrowOnError>
+  ): RequestResult<ListProvidersResponses, ListProvidersErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListProvidersResponses,
+      ListProvidersErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers",
+      ...options,
+    });
+  }
+
+  /**
+   * Get one provider and declared auth status
+   */
+  public getProvider<ThrowOnError extends boolean = true>(
+    options: Options<GetProviderData, ThrowOnError>
+  ): RequestResult<GetProviderResponses, GetProviderErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetProviderResponses,
+      GetProviderErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the npm registry for a newer adapter release without an install
+   */
+  public checkProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<CheckProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    CheckProviderAdapterResponses,
+    CheckProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CheckProviderAdapterResponses,
+      CheckProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/check",
+      ...options,
+    });
+  }
+
+  /**
+   * Use the previous adapter version for new sessions
+   */
+  public rollbackProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<RollbackProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    RollbackProviderAdapterResponses,
+    RollbackProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RollbackProviderAdapterResponses,
+      RollbackProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/rollback",
+      ...options,
+    });
+  }
+
+  /**
+   * Start an install of the newest adapter release for new sessions
+   */
+  public updateProviderAdapter<ThrowOnError extends boolean = true>(
+    options: Options<UpdateProviderAdapterData, ThrowOnError>
+  ): RequestResult<
+    UpdateProviderAdapterResponses,
+    UpdateProviderAdapterErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UpdateProviderAdapterResponses,
+      UpdateProviderAdapterErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/adapter/update",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a non-interactive provider auth status probe
+   */
+  public probeProviderAuth<ThrowOnError extends boolean = true>(
+    options: Options<ProbeProviderAuthData, ThrowOnError>
+  ): RequestResult<ProbeProviderAuthResponses, ProbeProviderAuthErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ProbeProviderAuthResponses,
+      ProbeProviderAuthErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/providers/{provider_id}/auth/probe",
+      ...options,
+    });
+  }
+}
+
+export class notifications extends HeyApiClient {
+  /**
+   * List unread operator notifications across all workspaces and source profiles
+   */
+  public listAttentionNotifications<ThrowOnError extends boolean = true>(
+    options?: Options<ListAttentionNotificationsData, ThrowOnError>
+  ): RequestResult<
+    ListAttentionNotificationsResponses,
+    ListAttentionNotificationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAttentionNotificationsResponses,
+      ListAttentionNotificationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/notifications/attention",
+      ...options,
+    });
+  }
+
+  /**
+   * Acknowledge an exact notification snapshot
+   */
+  public acknowledgeAttentionNotifications<ThrowOnError extends boolean = true>(
+    options: Options<AcknowledgeAttentionNotificationsData, ThrowOnError>
+  ): RequestResult<
+    AcknowledgeAttentionNotificationsResponses,
+    AcknowledgeAttentionNotificationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AcknowledgeAttentionNotificationsResponses,
+      AcknowledgeAttentionNotificationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/notifications/attention/acknowledge",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+}
+
+export class observe extends HeyApiClient {
+  /**
+   * Get the observer-backed home overview
+   */
+  public getObserveOverview<ThrowOnError extends boolean = true>(
+    options?: Options<GetObserveOverviewData, ThrowOnError>
+  ): RequestResult<GetObserveOverviewResponses, GetObserveOverviewErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetObserveOverviewResponses,
+      GetObserveOverviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/observe/overview",
+      ...options,
+    });
+  }
+
+  /**
+   * List the newest permission decisions with their initiators
+   */
+  public listPermissionEntries<ThrowOnError extends boolean = true>(
+    options?: Options<ListPermissionEntriesData, ThrowOnError>
+  ): RequestResult<
+    ListPermissionEntriesResponses,
+    ListPermissionEntriesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListPermissionEntriesResponses,
+      ListPermissionEntriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/permissions",
+      ...options,
+    });
+  }
+
+  /**
+   * Read daily permission totals by agent and decision
+   */
+  public getPermissionRollup<ThrowOnError extends boolean = true>(
+    options?: Options<GetPermissionRollupData, ThrowOnError>
+  ): RequestResult<GetPermissionRollupResponses, GetPermissionRollupErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetPermissionRollupResponses,
+      GetPermissionRollupErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/permissions/rollup",
+      ...options,
+    });
+  }
+}
+
+export class onboarding extends HeyApiClient {
+  /**
+   * Clear the onboarding completion flag
+   */
+  public resetOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<ResetOnboardingData, ThrowOnError>
+  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).delete<
+      ResetOnboardingResponses,
+      ResetOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the first-run onboarding completion status
+   */
+  public getOnboardingStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetOnboardingStatusData, ThrowOnError>
+  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOnboardingStatusResponses,
+      GetOnboardingStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Mark first-run onboarding as completed
+   */
+  public completeOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<CompleteOnboardingData, ThrowOnError>
+  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CompleteOnboardingResponses,
+      CompleteOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding/complete",
+      ...options,
+    });
+  }
+}
+
+export class openai extends HeyApiClient {
+  /**
+   * List provider models using the OpenAI-compatible model shape
+   */
+  public listOpenAIModels<ThrowOnError extends boolean = true>(
+    options?: Options<ListOpenAIModelsData, ThrowOnError>
+  ): RequestResult<ListOpenAIModelsResponses, ListOpenAIModelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListOpenAIModelsResponses,
+      ListOpenAIModelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/openai/v1/models",
       ...options,
     });
   }
@@ -13080,6 +17480,28 @@ export class remote extends HeyApiClient {
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Send a test notification to the phones of this account
+   */
+  public testRemotePush<ThrowOnError extends boolean = true>(
+    options?: Options<TestRemotePushData, ThrowOnError>
+  ): RequestResult<TestRemotePushResponses, TestRemotePushErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      TestRemotePushResponses,
+      TestRemotePushErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/push/test",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
       },
     });
   }
@@ -13644,1381 +18066,6 @@ export class support extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/support/bundles/{operation_id}/download",
-      ...options,
-    });
-  }
-}
-
-export class workspaces extends HeyApiClient {
-  /**
-   * List workspace terminals
-   */
-  public listTerminalsAggregate<ThrowOnError extends boolean = true>(
-    options?: Options<ListTerminalsAggregateData, ThrowOnError>
-  ): RequestResult<
-    ListTerminalsAggregateResponses,
-    ListTerminalsAggregateErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options?.client ?? this.client).get<
-      ListTerminalsAggregateResponses,
-      ListTerminalsAggregateErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/terminals",
-      ...options,
-    });
-  }
-
-  /**
-   * Read the profile's workspace folders and manual workspace order
-   */
-  public getWorkspaceLayout<ThrowOnError extends boolean = true>(
-    options?: Options<GetWorkspaceLayoutData, ThrowOnError>
-  ): RequestResult<GetWorkspaceLayoutResponses, GetWorkspaceLayoutErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetWorkspaceLayoutResponses,
-      GetWorkspaceLayoutErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-folders",
-      ...options,
-    });
-  }
-
-  /**
-   * Create a root workspace folder
-   */
-  public createWorkspaceFolder<ThrowOnError extends boolean = true>(
-    options: Options<CreateWorkspaceFolderData, ThrowOnError>
-  ): RequestResult<
-    CreateWorkspaceFolderResponses,
-    CreateWorkspaceFolderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      CreateWorkspaceFolderResponses,
-      CreateWorkspaceFolderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-folders",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Delete a workspace folder; its workspaces return to the root
-   */
-  public deleteWorkspaceFolder<ThrowOnError extends boolean = true>(
-    options: Options<DeleteWorkspaceFolderData, ThrowOnError>
-  ): RequestResult<
-    DeleteWorkspaceFolderResponses,
-    DeleteWorkspaceFolderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      DeleteWorkspaceFolderResponses,
-      DeleteWorkspaceFolderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-folders/{folder_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Rename a workspace folder
-   */
-  public renameWorkspaceFolder<ThrowOnError extends boolean = true>(
-    options: Options<RenameWorkspaceFolderData, ThrowOnError>
-  ): RequestResult<
-    RenameWorkspaceFolderResponses,
-    RenameWorkspaceFolderErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).patch<
-      RenameWorkspaceFolderResponses,
-      RenameWorkspaceFolderErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-folders/{folder_id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Set the complete workspace folder order
-   */
-  public reorderWorkspaceFolders<ThrowOnError extends boolean = true>(
-    options: Options<ReorderWorkspaceFoldersData, ThrowOnError>
-  ): RequestResult<
-    ReorderWorkspaceFoldersResponses,
-    ReorderWorkspaceFoldersErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      ReorderWorkspaceFoldersResponses,
-      ReorderWorkspaceFoldersErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-order/folders",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Move a workspace into a folder or back to the root
-   */
-  public moveWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<MoveWorkspaceData, ThrowOnError>
-  ): RequestResult<MoveWorkspaceResponses, MoveWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      MoveWorkspaceResponses,
-      MoveWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-order/move",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Set the manual workspace order in a folder or the root
-   */
-  public reorderWorkspaces<ThrowOnError extends boolean = true>(
-    options: Options<ReorderWorkspacesData, ThrowOnError>
-  ): RequestResult<ReorderWorkspacesResponses, ReorderWorkspacesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).put<
-      ReorderWorkspacesResponses,
-      ReorderWorkspacesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspace-order/workspaces",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List active or archived workspaces
-   */
-  public listWorkspaces<ThrowOnError extends boolean = true>(
-    options?: Options<ListWorkspacesData, ThrowOnError>
-  ): RequestResult<ListWorkspacesResponses, ListWorkspacesErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      ListWorkspacesResponses,
-      ListWorkspacesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces",
-      ...options,
-    });
-  }
-
-  /**
-   * Register a workspace
-   */
-  public createWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<CreateWorkspaceData, ThrowOnError>
-  ): RequestResult<CreateWorkspaceResponses, CreateWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CreateWorkspaceResponses,
-      CreateWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Resolve or register a workspace from a path
-   */
-  public resolveWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<ResolveWorkspaceData, ThrowOnError>
-  ): RequestResult<ResolveWorkspaceResponses, ResolveWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ResolveWorkspaceResponses,
-      ResolveWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/resolve",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Delete a registered workspace
-   */
-  public deleteWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<DeleteWorkspaceData, ThrowOnError>
-  ): RequestResult<DeleteWorkspaceResponses, DeleteWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).delete<
-      DeleteWorkspaceResponses,
-      DeleteWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Get one resolved workspace with related data
-   */
-  public getWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<GetWorkspaceData, ThrowOnError>
-  ): RequestResult<GetWorkspaceResponses, GetWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetWorkspaceResponses,
-      GetWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Update a registered workspace
-   */
-  public updateWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<UpdateWorkspaceData, ThrowOnError>
-  ): RequestResult<UpdateWorkspaceResponses, UpdateWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).patch<
-      UpdateWorkspaceResponses,
-      UpdateWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * archive a workspace without removing its data
-   */
-  public archiveWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<ArchiveWorkspaceData, ThrowOnError>
-  ): RequestResult<ArchiveWorkspaceResponses, ArchiveWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ArchiveWorkspaceResponses,
-      ArchiveWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{id}/archive",
-      ...options,
-    });
-  }
-
-  /**
-   * unarchive a workspace without removing its data
-   */
-  public unarchiveWorkspace<ThrowOnError extends boolean = true>(
-    options: Options<UnarchiveWorkspaceData, ThrowOnError>
-  ): RequestResult<UnarchiveWorkspaceResponses, UnarchiveWorkspaceErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      UnarchiveWorkspaceResponses,
-      UnarchiveWorkspaceErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{id}/unarchive",
-      ...options,
-    });
-  }
-
-  /**
-   * Read project file content
-   */
-  public readFileContent<ThrowOnError extends boolean = true>(
-    options: Options<ReadFileContentData, ThrowOnError>
-  ): RequestResult<ReadFileContentResponses, ReadFileContentErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ReadFileContentResponses,
-      ReadFileContentErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/files/content",
-      ...options,
-    });
-  }
-
-  /**
-   * List project file entries
-   */
-  public listFileEntries<ThrowOnError extends boolean = true>(
-    options: Options<ListFileEntriesData, ThrowOnError>
-  ): RequestResult<ListFileEntriesResponses, ListFileEntriesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ListFileEntriesResponses,
-      ListFileEntriesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/files/entries",
-      ...options,
-    });
-  }
-
-  /**
-   * Find project files
-   */
-  public findFiles<ThrowOnError extends boolean = true>(
-    options: Options<FindFilesData, ThrowOnError>
-  ): RequestResult<FindFilesResponses, FindFilesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      FindFilesResponses,
-      FindFilesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/files/find",
-      ...options,
-    });
-  }
-
-  /**
-   * Stream project file bytes
-   */
-  public readFileBytes<ThrowOnError extends boolean = true>(
-    options: Options<ReadFileBytesData, ThrowOnError>
-  ): RequestResult<ReadFileBytesResponses, ReadFileBytesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ReadFileBytesResponses,
-      ReadFileBytesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/files/raw/{path}",
-      ...options,
-    });
-  }
-
-  /**
-   * Search project file contents
-   */
-  public searchFileContents<ThrowOnError extends boolean = true>(
-    options: Options<SearchFileContentsData, ThrowOnError>
-  ): RequestResult<SearchFileContentsResponses, SearchFileContentsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      SearchFileContentsResponses,
-      SearchFileContentsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/files/search",
-      ...options,
-    });
-  }
-
-  /**
-   * Read session changes
-   */
-  public getSessionChanges<ThrowOnError extends boolean = true>(
-    options: Options<GetSessionChangesData, ThrowOnError>
-  ): RequestResult<GetSessionChangesResponses, GetSessionChangesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetSessionChangesResponses,
-      GetSessionChangesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes",
-      ...options,
-    });
-  }
-
-  /**
-   * Read session changes
-   */
-  public listSessionChangeBases<ThrowOnError extends boolean = true>(
-    options: Options<ListSessionChangeBasesData, ThrowOnError>
-  ): RequestResult<
-    ListSessionChangeBasesResponses,
-    ListSessionChangeBasesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListSessionChangeBasesResponses,
-      ListSessionChangeBasesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/bases",
-      ...options,
-    });
-  }
-
-  /**
-   * Read session changes
-   */
-  public getSessionChangeContents<ThrowOnError extends boolean = true>(
-    options: Options<GetSessionChangeContentsData, ThrowOnError>
-  ): RequestResult<
-    GetSessionChangeContentsResponses,
-    GetSessionChangeContentsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetSessionChangeContentsResponses,
-      GetSessionChangeContentsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/contents",
-      ...options,
-    });
-  }
-
-  /**
-   * Read session changes
-   */
-  public getSessionChangePatches<ThrowOnError extends boolean = true>(
-    options: Options<GetSessionChangePatchesData, ThrowOnError>
-  ): RequestResult<
-    GetSessionChangePatchesResponses,
-    GetSessionChangePatchesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetSessionChangePatchesResponses,
-      GetSessionChangePatchesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/patches",
-      ...options,
-    });
-  }
-
-  /**
-   * Read project file content
-   */
-  public readSessionFileContent<ThrowOnError extends boolean = true>(
-    options: Options<ReadSessionFileContentData, ThrowOnError>
-  ): RequestResult<
-    ReadSessionFileContentResponses,
-    ReadSessionFileContentErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ReadSessionFileContentResponses,
-      ReadSessionFileContentErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/content",
-      ...options,
-    });
-  }
-
-  /**
-   * List project file entries
-   */
-  public listSessionFileEntries<ThrowOnError extends boolean = true>(
-    options: Options<ListSessionFileEntriesData, ThrowOnError>
-  ): RequestResult<
-    ListSessionFileEntriesResponses,
-    ListSessionFileEntriesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListSessionFileEntriesResponses,
-      ListSessionFileEntriesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/entries",
-      ...options,
-    });
-  }
-
-  /**
-   * Find project files
-   */
-  public findSessionFiles<ThrowOnError extends boolean = true>(
-    options: Options<FindSessionFilesData, ThrowOnError>
-  ): RequestResult<FindSessionFilesResponses, FindSessionFilesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      FindSessionFilesResponses,
-      FindSessionFilesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/find",
-      ...options,
-    });
-  }
-
-  /**
-   * Stream session file bytes
-   */
-  public readSessionFileBytes<ThrowOnError extends boolean = true>(
-    options: Options<ReadSessionFileBytesData, ThrowOnError>
-  ): RequestResult<
-    ReadSessionFileBytesResponses,
-    ReadSessionFileBytesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ReadSessionFileBytesResponses,
-      ReadSessionFileBytesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/raw/{path}",
-      ...options,
-    });
-  }
-
-  /**
-   * Search project file contents
-   */
-  public searchSessionFileContents<ThrowOnError extends boolean = true>(
-    options: Options<SearchSessionFileContentsData, ThrowOnError>
-  ): RequestResult<
-    SearchSessionFileContentsResponses,
-    SearchSessionFileContentsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      SearchSessionFileContentsResponses,
-      SearchSessionFileContentsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/files/search",
-      ...options,
-    });
-  }
-
-  /**
-   * List workspace terminals
-   */
-  public listTerminals<ThrowOnError extends boolean = true>(
-    options: Options<ListTerminalsData, ThrowOnError>
-  ): RequestResult<ListTerminalsResponses, ListTerminalsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ListTerminalsResponses,
-      ListTerminalsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals",
-      ...options,
-    });
-  }
-
-  /**
-   * Create an interactive terminal
-   */
-  public createTerminal<ThrowOnError extends boolean = true>(
-    options: Options<CreateTerminalData, ThrowOnError>
-  ): RequestResult<CreateTerminalResponses, CreateTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      CreateTerminalResponses,
-      CreateTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Download one terminal spill artifact
-   */
-  public downloadTerminalArtifact<ThrowOnError extends boolean = true>(
-    options: Options<DownloadTerminalArtifactData, ThrowOnError>
-  ): RequestResult<
-    DownloadTerminalArtifactResponses,
-    DownloadTerminalArtifactErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      DownloadTerminalArtifactResponses,
-      DownloadTerminalArtifactErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/artifacts/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Execute one supervised workspace command
-   */
-  public execTerminal<ThrowOnError extends boolean = true>(
-    options: Options<ExecTerminalData, ThrowOnError>
-  ): RequestResult<ExecTerminalResponses, ExecTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      ExecTerminalResponses,
-      ExecTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/exec",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List pending terminal input requests
-   */
-  public listTerminalInputRequests<ThrowOnError extends boolean = true>(
-    options: Options<ListTerminalInputRequestsData, ThrowOnError>
-  ): RequestResult<
-    ListTerminalInputRequestsResponses,
-    ListTerminalInputRequestsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListTerminalInputRequestsResponses,
-      ListTerminalInputRequestsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/input-requests",
-      ...options,
-    });
-  }
-
-  /**
-   * Query terminal command history
-   */
-  public queryTerminalJournal<ThrowOnError extends boolean = true>(
-    options: Options<QueryTerminalJournalData, ThrowOnError>
-  ): RequestResult<
-    QueryTerminalJournalResponses,
-    QueryTerminalJournalErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      QueryTerminalJournalResponses,
-      QueryTerminalJournalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/journal",
-      ...options,
-    });
-  }
-
-  /**
-   * Download one terminal recording
-   */
-  public downloadTerminalRecording<ThrowOnError extends boolean = true>(
-    options: Options<DownloadTerminalRecordingData, ThrowOnError>
-  ): RequestResult<
-    DownloadTerminalRecordingResponses,
-    DownloadTerminalRecordingErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      DownloadTerminalRecordingResponses,
-      DownloadTerminalRecordingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/recordings/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Terminate one terminal
-   */
-  public deleteTerminal<ThrowOnError extends boolean = true>(
-    options: Options<DeleteTerminalData, ThrowOnError>
-  ): RequestResult<DeleteTerminalResponses, DeleteTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).delete<
-      DeleteTerminalResponses,
-      DeleteTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read one terminal
-   */
-  public getTerminal<ThrowOnError extends boolean = true>(
-    options: Options<GetTerminalData, ThrowOnError>
-  ): RequestResult<GetTerminalResponses, GetTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      GetTerminalResponses,
-      GetTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Mint a single-use terminal attach ticket
-   */
-  public mintTerminalAttachTicket<ThrowOnError extends boolean = true>(
-    options: Options<MintTerminalAttachTicketData, ThrowOnError>
-  ): RequestResult<
-    MintTerminalAttachTicketResponses,
-    MintTerminalAttachTicketErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      MintTerminalAttachTicketResponses,
-      MintTerminalAttachTicketErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/attach-ticket",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Answer one terminal input request
-   */
-  public answerTerminalInputRequest<ThrowOnError extends boolean = true>(
-    options: Options<AnswerTerminalInputRequestData, ThrowOnError>
-  ): RequestResult<
-    AnswerTerminalInputRequestResponses,
-    AnswerTerminalInputRequestErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      AnswerTerminalInputRequestResponses,
-      AnswerTerminalInputRequestErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Reject one terminal input request
-   */
-  public rejectTerminalInputRequest<ThrowOnError extends boolean = true>(
-    options: Options<RejectTerminalInputRequestData, ThrowOnError>
-  ): RequestResult<
-    RejectTerminalInputRequestResponses,
-    RejectTerminalInputRequestErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      RejectTerminalInputRequestResponses,
-      RejectTerminalInputRequestErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/reject",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read bounded untrusted terminal output
-   */
-  public readTerminal<ThrowOnError extends boolean = true>(
-    options: Options<ReadTerminalData, ThrowOnError>
-  ): RequestResult<ReadTerminalResponses, ReadTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      ReadTerminalResponses,
-      ReadTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/read",
-      ...options,
-    });
-  }
-
-  /**
-   * Start or stop terminal recording
-   */
-  public controlTerminalRecording<ThrowOnError extends boolean = true>(
-    options: Options<ControlTerminalRecordingData, ThrowOnError>
-  ): RequestResult<
-    ControlTerminalRecordingResponses,
-    ControlTerminalRecordingErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      ControlTerminalRecordingResponses,
-      ControlTerminalRecordingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/recording",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Signal one running terminal
-   */
-  public signalTerminal<ThrowOnError extends boolean = true>(
-    options: Options<SignalTerminalData, ThrowOnError>
-  ): RequestResult<SignalTerminalResponses, SignalTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      SignalTerminalResponses,
-      SignalTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/signal",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Wait for one terminal condition
-   */
-  public waitTerminal<ThrowOnError extends boolean = true>(
-    options: Options<WaitTerminalData, ThrowOnError>
-  ): RequestResult<WaitTerminalResponses, WaitTerminalErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      WaitTerminalResponses,
-      WaitTerminalErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/terminals/{id}/wait",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read one workspace window-manager snapshot
-   */
-  public getWindowManagerSnapshot<ThrowOnError extends boolean = true>(
-    options: Options<GetWindowManagerSnapshotData, ThrowOnError>
-  ): RequestResult<
-    GetWindowManagerSnapshotResponses,
-    GetWindowManagerSnapshotErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetWindowManagerSnapshotResponses,
-      GetWindowManagerSnapshotErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager",
-      ...options,
-    });
-  }
-
-  /**
-   * List connected window-manager clients
-   */
-  public listWindowManagerClients<ThrowOnError extends boolean = true>(
-    options: Options<ListWindowManagerClientsData, ThrowOnError>
-  ): RequestResult<
-    ListWindowManagerClientsResponses,
-    ListWindowManagerClientsErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListWindowManagerClientsResponses,
-      ListWindowManagerClientsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/clients",
-      ...options,
-    });
-  }
-
-  /**
-   * Register a window-manager client view
-   */
-  public registerWindowManagerClient<ThrowOnError extends boolean = true>(
-    options: Options<RegisterWindowManagerClientData, ThrowOnError>
-  ): RequestResult<
-    RegisterWindowManagerClientResponses,
-    RegisterWindowManagerClientErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      RegisterWindowManagerClientResponses,
-      RegisterWindowManagerClientErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/clients",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Unregister a window-manager client view
-   */
-  public unregisterWindowManagerClient<ThrowOnError extends boolean = true>(
-    options: Options<UnregisterWindowManagerClientData, ThrowOnError>
-  ): RequestResult<
-    UnregisterWindowManagerClientResponses,
-    UnregisterWindowManagerClientErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      UnregisterWindowManagerClientResponses,
-      UnregisterWindowManagerClientErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/clients/{client_id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Execute one semantic window-manager command
-   */
-  public executeWindowManagerCommand<ThrowOnError extends boolean = true>(
-    options: Options<ExecuteWindowManagerCommandData, ThrowOnError>
-  ): RequestResult<
-    ExecuteWindowManagerCommandResponses,
-    ExecuteWindowManagerCommandErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      ExecuteWindowManagerCommandResponses,
-      ExecuteWindowManagerCommandErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/commands",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Export one declarative window layout
-   */
-  public exportWindowManagerLayout<ThrowOnError extends boolean = true>(
-    options: Options<ExportWindowManagerLayoutData, ThrowOnError>
-  ): RequestResult<
-    ExportWindowManagerLayoutResponses,
-    ExportWindowManagerLayoutErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ExportWindowManagerLayoutResponses,
-      ExportWindowManagerLayoutErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/layout",
-      ...options,
-    });
-  }
-
-  /**
-   * Replace one declarative window layout
-   */
-  public replaceWindowManagerLayout<ThrowOnError extends boolean = true>(
-    options: Options<ReplaceWindowManagerLayoutData, ThrowOnError>
-  ): RequestResult<
-    ReplaceWindowManagerLayoutResponses,
-    ReplaceWindowManagerLayoutErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      ReplaceWindowManagerLayoutResponses,
-      ReplaceWindowManagerLayoutErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/layout",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * List layout profiles visible to one workspace
-   */
-  public listWindowManagerLayoutProfiles<ThrowOnError extends boolean = true>(
-    options: Options<ListWindowManagerLayoutProfilesData, ThrowOnError>
-  ): RequestResult<
-    ListWindowManagerLayoutProfilesResponses,
-    ListWindowManagerLayoutProfilesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ListWindowManagerLayoutProfilesResponses,
-      ListWindowManagerLayoutProfilesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/layout-profiles",
-      ...options,
-    });
-  }
-
-  /**
-   * Delete one workspace-visible layout profile
-   */
-  public deleteWindowManagerLayoutProfile<ThrowOnError extends boolean = true>(
-    options: Options<DeleteWindowManagerLayoutProfileData, ThrowOnError>
-  ): RequestResult<
-    DeleteWindowManagerLayoutProfileResponses,
-    DeleteWindowManagerLayoutProfileErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      DeleteWindowManagerLayoutProfileResponses,
-      DeleteWindowManagerLayoutProfileErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/layout-profiles/{profile_id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Create or replace one workspace-visible layout profile
-   */
-  public putWindowManagerLayoutProfile<ThrowOnError extends boolean = true>(
-    options: Options<PutWindowManagerLayoutProfileData, ThrowOnError>
-  ): RequestResult<
-    PutWindowManagerLayoutProfileResponses,
-    PutWindowManagerLayoutProfileErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).put<
-      PutWindowManagerLayoutProfileResponses,
-      PutWindowManagerLayoutProfileErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/layout-profiles/{profile_id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Validate one declarative window layout
-   */
-  public validateWindowManagerLayout<ThrowOnError extends boolean = true>(
-    options: Options<ValidateWindowManagerLayoutData, ThrowOnError>
-  ): RequestResult<
-    ValidateWindowManagerLayoutResponses,
-    ValidateWindowManagerLayoutErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      ValidateWindowManagerLayoutResponses,
-      ValidateWindowManagerLayoutErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/layout/validate",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Read window layout migration status
-   */
-  public getWindowManagerMigration<ThrowOnError extends boolean = true>(
-    options: Options<GetWindowManagerMigrationData, ThrowOnError>
-  ): RequestResult<
-    GetWindowManagerMigrationResponses,
-    GetWindowManagerMigrationErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      GetWindowManagerMigrationResponses,
-      GetWindowManagerMigrationErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/migration",
-      ...options,
-    });
-  }
-
-  /**
-   * Acknowledge or retry window layout migration
-   */
-  public updateWindowManagerMigration<ThrowOnError extends boolean = true>(
-    options: Options<UpdateWindowManagerMigrationData, ThrowOnError>
-  ): RequestResult<
-    UpdateWindowManagerMigrationResponses,
-    UpdateWindowManagerMigrationErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      UpdateWindowManagerMigrationResponses,
-      UpdateWindowManagerMigrationErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/migration",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Preview one semantic window-manager command
-   */
-  public previewWindowManagerCommand<ThrowOnError extends boolean = true>(
-    options: Options<PreviewWindowManagerCommandData, ThrowOnError>
-  ): RequestResult<
-    PreviewWindowManagerCommandResponses,
-    PreviewWindowManagerCommandErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      PreviewWindowManagerCommandResponses,
-      PreviewWindowManagerCommandErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/window-manager/preview",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Stream worktree file bytes
-   */
-  public readWorktreeFileBytes<ThrowOnError extends boolean = true>(
-    options: Options<ReadWorktreeFileBytesData, ThrowOnError>
-  ): RequestResult<
-    ReadWorktreeFileBytesResponses,
-    ReadWorktreeFileBytesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      ReadWorktreeFileBytesResponses,
-      ReadWorktreeFileBytesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/raw/{path}",
       ...options,
     });
   }
@@ -15772,6 +18819,16 @@ export class Compozy extends HeyApiClient {
     return (this._automation ??= new automation({ client: this.client }));
   }
 
+  private _workspaces?: workspaces;
+  get workspaces(): workspaces {
+    return (this._workspaces ??= new workspaces({ client: this.client }));
+  }
+
+  private _cases?: cases;
+  get cases(): cases {
+    return (this._cases ??= new cases({ client: this.client }));
+  }
+
   private _cmdPalette?: cmdPalette;
   get cmdPalette(): cmdPalette {
     return (this._cmdPalette ??= new cmdPalette({ client: this.client }));
@@ -15832,6 +18889,11 @@ export class Compozy extends HeyApiClient {
     return (this._migrationNotices ??= new migrationNotices({ client: this.client }));
   }
 
+  private _sessions?: sessions;
+  get sessions(): sessions {
+    return (this._sessions ??= new sessions({ client: this.client }));
+  }
+
   private _providers?: providers;
   get providers(): providers {
     return (this._providers ??= new providers({ client: this.client }));
@@ -15855,11 +18917,6 @@ export class Compozy extends HeyApiClient {
   private _openai?: openai;
   get openai(): openai {
     return (this._openai ??= new openai({ client: this.client }));
-  }
-
-  private _sessions?: sessions;
-  get sessions(): sessions {
-    return (this._sessions ??= new sessions({ client: this.client }));
   }
 
   private _profiles?: profiles;
@@ -15895,11 +18952,6 @@ export class Compozy extends HeyApiClient {
   private _support?: support;
   get support(): support {
     return (this._support ??= new support({ client: this.client }));
-  }
-
-  private _workspaces?: workspaces;
-  get workspaces(): workspaces {
-    return (this._workspaces ??= new workspaces({ client: this.client }));
   }
 
   private _tools?: tools;

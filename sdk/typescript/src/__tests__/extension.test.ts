@@ -25,7 +25,7 @@ import {
   ToolExecutionError,
 } from "../errors.js";
 import { panel, panelBlocks } from "../panel-blocks.js";
-import type { PanelSession } from "../session-panel.js";
+import { panelLocale, type PanelSession } from "../session-panel.js";
 import { TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
 import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
@@ -322,7 +322,13 @@ describe("Extension", () => {
         expect(trustedWorkspace).toEqual({ id: "workspace-1", root: "/workspace/one" });
         expect(invocationId).toBe("invocation-1");
         expect(caller).toEqual({ kind: "agent_session", session_id: "session-1" });
-        const answer = await askClarification({ question: "Deploy?", choices: ["yes", "no"] });
+        const answer = await askClarification({
+          question: "Deploy?",
+          description: "Deployment target",
+          recommended: 0,
+          choice_descriptions: ["Proceed", "Stop"],
+          choices: ["yes", "no"],
+        });
         return {
           content: [{ type: "text", text: `found ${input.query}: ${answer.text}` }],
           truncated: false,
@@ -381,6 +387,9 @@ describe("Extension", () => {
     expect(clarify).toHaveBeenCalledWith({
       invocation_id: "invocation-1",
       question: "Deploy?",
+      description: "Deployment target",
+      recommended: 0,
+      choice_descriptions: ["Proceed", "Stop"],
       choices: ["yes", "no"],
     });
   });
@@ -864,6 +873,8 @@ describe("Extension", () => {
     extension.sessionPanel("activity", {
       open: request => {
         handle.updates = request.updates;
+        expect(panelLocale(request.host)).toBe("pt-BR");
+        expect(panelLocale({ ...request.host, capabilities: [] })).toBe("en");
         return panel(panelBlocks.header({ title: request.session.id }));
       },
       event: async event => {
@@ -904,7 +915,11 @@ describe("Extension", () => {
             fold: false,
           },
         },
-        host: { protocol_version: 1, blocks: ["header"], capabilities: ["collection"] },
+        host: {
+          protocol_version: 1,
+          blocks: ["header"],
+          capabilities: ["collection", "locale:pt-BR"],
+        },
         args: { session: "sess_untrusted" },
       })
     ).resolves.toMatchObject({

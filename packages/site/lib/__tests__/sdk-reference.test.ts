@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { render, screen } from "@testing-library/react";
+import { LocaleProvider } from "@compozy/i18n/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -27,6 +28,8 @@ import {
   expandSdkOverview,
   sdkResourceMarkdown,
 } from "@/lib/sdk-reference-markdown";
+import { portugueseSdk } from "@/lib/reference-locales";
+import { sdkSearchData } from "@/lib/sdk-reference-markdown";
 import { sdkFacts } from "@/lib/sdk-reference";
 import type { SDKSampleManifest } from "@/lib/sdk-samples";
 
@@ -62,11 +65,28 @@ function find(reference: SdkReference, id: string) {
 }
 
 describe("SDK reference generator", () => {
+  it("localizes the reference, Markdown and search without changing calls or anchors", () => {
+    const translated = portugueseSdk(reference);
+    const original = find(reference, "listSessions");
+    const { resource, method } = find(translated, "listSessions");
+    expect(resource.title).toBe("Sessões");
+    expect(resource.slug).toBe(original.resource.slug);
+    expect(method.samples).toEqual(original.method.samples);
+    expect(method.summary).toBe("Listar sessões");
+    expect(original.method.summary).toBe("List sessions");
+    expect(sdkResourceMarkdown(resource, "pt-BR")).toContain("Listar sessões");
+    expect(renderResourceStub(resource, "pt-BR")).toContain("métodos no recurso Sessões");
+    const search = sdkSearchData("/docs/sdk/sessions", { headings: [], contents: [] }, "pt-BR");
+    expect(search.contents).toContainEqual({
+      heading: "listSessions",
+      content: expect.stringContaining("Listar sessões"),
+    });
+  });
   it("writes the same model, stubs and meta from the same inputs", () => {
     const again = buildSdkReference(inputs());
     expect(again).toEqual(reference);
-    expect(again.resources.map(renderResourceStub)).toEqual(
-      reference.resources.map(renderResourceStub)
+    expect(again.resources.map(resource => renderResourceStub(resource))).toEqual(
+      reference.resources.map(resource => renderResourceStub(resource))
     );
     expect(renderSdkMeta(again)).toBe(renderSdkMeta(reference));
   });
@@ -112,6 +132,17 @@ describe("SDK reference generator", () => {
     expect(label("streamSession")).toBe("sse");
     expect(label("sendSessionPrompt")).toBe("prompt");
     expect(label("listSessions")).toBeUndefined();
+  });
+
+  it("says if app tokens can call a method in the language of the page", () => {
+    const { resource, method } = find(reference, "listSessions");
+    const body = (app: boolean) =>
+      createElement(SdkResourceBody, { resource: { ...resource, ops: [{ ...method, app }] } });
+    render(body(true));
+    expect(screen.getByText("App tokens allowed")).toBeDefined();
+    cleanup();
+    render(LocaleProvider({ locale: "pt-BR", children: body(false) }));
+    expect(screen.getByText("Tokens de aplicativo negados")).toBeDefined();
   });
 });
 

@@ -28,6 +28,19 @@ func (r *Resolver) SetArchived(ctx context.Context, ref string, archived bool) (
 		return Workspace{}, err
 	}
 	updated.RootMissing = ws.RootMissing
+	r.clearMissingRoot(ws.ID, false, "")
 	r.Invalidate(ws.ID)
+	op := "unarchive"
+	if archived {
+		op = "archive"
+	}
+	if hookErr := r.notifyChangeHook(ctx, op, ws.ID); hookErr != nil {
+		r.logger.Warn(
+			"workspace: archive state updated before derived resource sync failed",
+			"workspace_id", ws.ID,
+			"archived", archived,
+			"error", hookErr,
+		)
+	}
 	return updated, nil
 }

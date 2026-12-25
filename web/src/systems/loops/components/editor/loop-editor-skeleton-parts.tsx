@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Eyebrow, Skeleton, SkeletonRegion } from "@compozy/ui";
 
 import { DOCK_BAR_CLASS, DOCK_CLASS, EDITOR_TOOLBAR_CLASS } from "./loop-editor-chrome-parts";
@@ -16,6 +18,8 @@ const CANVAS_STEPS = [
 
 /** The canvas as placeholder step cards over the validation dock's always-visible bar. */
 export function LoopEditorCanvasSkeleton() {
+  const locale = useLocale();
+
   return (
     <section className="relative flex min-h-0 flex-col bg-canvas">
       <div aria-hidden="true" className="relative min-h-0 flex-1 overflow-hidden">
@@ -25,7 +29,7 @@ export function LoopEditorCanvasSkeleton() {
       </div>
       <div className={DOCK_CLASS}>
         <div className={DOCK_BAR_CLASS}>
-          <Eyebrow className="text-subtle">Validation</Eyebrow>
+          <Eyebrow className="text-subtle">{m.loops_validation({}, { locale })}</Eyebrow>
           <Skeleton className="h-pill-xs w-16 rounded-pill" />
         </div>
       </div>
@@ -39,11 +43,13 @@ export function LoopEditorCanvasSkeleton() {
  * change and is not known yet). One status region; nothing in it takes focus.
  */
 export function LoopEditorStaticSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex min-h-0 flex-1 flex-col"
       data-testid="loop-editor-loading"
-      label="Loading Loop editor"
+      label={m.loops_loading_loop_editor({}, { locale })}
     >
       <div className="@container/editor flex min-h-0 flex-1 flex-col gap-0">
         <div aria-hidden="true" className={EDITOR_TOOLBAR_CLASS}>

@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_download";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** After the hero: the first few minutes, the terminal route, and every package in the release. */
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
@@ -16,15 +18,17 @@ import {
   type DownloadItem,
   type Platform,
 } from "@/lib/release/download-offer";
-import { INSTALL_METHODS, STEPS } from "./content";
+import type { Locale } from "@compozy/i18n";
+import { installMethods, firstRunSteps } from "./content";
 
 export function FirstRun({ platform }: { platform: Platform }) {
+  const locale = useSiteLocale();
   return (
     <section className={cn("border-t", HAIRLINE)}>
       <div className={cn(CONTAINER, "py-20 md:py-24")}>
-        <H3>After you download</H3>
+        <H3>{m.site_download_after({}, { locale })}</H3>
         <ol className="m-0 mt-8 grid list-none gap-8 p-0 md:grid-cols-3">
-          {STEPS[platform].map((step, index) => (
+          {firstRunSteps(locale)[platform].map((step, index) => (
             <li key={step.title} className="flex gap-4">
               <span className="font-mono text-[14px] text-subtle tabular-nums">{index + 1}</span>
               <div>
@@ -34,10 +38,7 @@ export function FirstRun({ platform }: { platform: Platform }) {
             </li>
           ))}
         </ol>
-        <Muted className="mt-10">
-          You'll need one agent CLI, like Claude Code, Codex, or Cursor, signed in the way it
-          normally is.
-        </Muted>
+        <Muted className="mt-10">{m.site_download_agent({}, { locale })}</Muted>
       </div>
     </section>
   );
@@ -46,6 +47,8 @@ export function FirstRun({ platform }: { platform: Platform }) {
 const TAB = "h-9 rounded-[10px] px-3.5 text-[14px]";
 
 export function FromTheTerminal() {
+  const locale = useSiteLocale();
+  const methods = installMethods(locale);
   return (
     <section className={cn("border-t", HAIRLINE)}>
       <div
@@ -55,23 +58,22 @@ export function FromTheTerminal() {
         )}
       >
         <Reveal>
-          <H2 size="sm">Prefer the terminal?</H2>
+          <H2 size="sm">{m.site_download_terminal({}, { locale })}</H2>
           <Lead className="mt-4 max-w-[480px] md:text-[18px]">
-            Install the compozy command on its own. It uses the same local runtime, sessions, and
-            settings as the app.
+            {m.site_download_command({}, { locale })}
           </Lead>
         </Reveal>
         <Reveal delay={0.1}>
           <div className="min-w-0 rounded-[22px] border border-site-light-120 bg-[#101010] p-2">
             <Tabs defaultValue="Installer" className="gap-0">
               <TabsList className="h-auto flex-wrap gap-1 border-b-0">
-                {INSTALL_METHODS.map(item => (
+                {methods.map(item => (
                   <TabsTrigger key={item.id} value={item.id} className={TAB}>
-                    {item.id}
+                    {item.id === "Installer" ? m.site_download_installer({}, { locale }) : item.id}
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {INSTALL_METHODS.map(item => (
+              {methods.map(item => (
                 <TabsContent key={item.id} value={item.id} className="min-w-0 p-5 pt-6">
                   {/* Long commands scroll inside the box instead of breaking mid-URL. */}
                   <InstallCommand
@@ -130,13 +132,13 @@ function Group({ label, note, items }: { label: string; note: string; items: Dow
   );
 }
 
-function releaseLinks(release: DesktopRelease) {
+function releaseLinks(release: DesktopRelease, locale: Locale) {
   const ready = release.status === "ready" ? release : null;
   return [
-    ["Release notes", release.releaseUrl],
-    ["Checksums", ready?.checksums?.url ?? release.releaseUrl],
-    ["Sigstore signature", ready?.signature?.url ?? release.releaseUrl],
-    ["All releases", "https://github.com/compozy/compozy/releases"],
+    [m.site_download_notes({}, { locale }), release.releaseUrl],
+    [m.site_download_checksums({}, { locale }), ready?.checksums?.url ?? release.releaseUrl],
+    [m.site_download_signature({}, { locale }), ready?.signature?.url ?? release.releaseUrl],
+    [m.site_download_releases({}, { locale }), "https://github.com/compozy/compozy/releases"],
   ] as const;
 }
 
@@ -148,18 +150,22 @@ export function AllDownloads({
   release: DesktopRelease;
   releaseDate: string | null;
 }) {
+  const locale = useSiteLocale();
   const [more, setMore] = useState(false);
-  const groups = [...desktopGroups(release), ...(more ? commandGroups(release) : [])];
+  const groups = [
+    ...desktopGroups(release, locale),
+    ...(more ? commandGroups(release, locale) : []),
+  ];
   return (
     <section id="all-downloads">
       <div className={cn(CONTAINER, "pb-20 md:pb-24")}>
         <Entrance>
           <div className="flex flex-wrap items-baseline justify-between gap-4">
-            <H2 size="sm">All downloads</H2>
+            <H2 size="sm">{m.site_download_all({}, { locale })}</H2>
             <p className="m-0 font-mono text-[14px] text-muted-foreground">
               {release.status === "ready"
                 ? [release.tag, releaseDate].filter(Boolean).join(" · ")
-                : "Latest release"}
+                : m.site_download_latest({}, { locale })}
             </p>
           </div>
         </Entrance>
@@ -177,11 +183,14 @@ export function AllDownloads({
         </div>
         <div className="mt-8 flex flex-wrap items-center justify-between gap-5">
           <Button variant="outline" onClick={() => setMore(value => !value)} aria-expanded={more}>
-            {more ? "Fewer packages" : "Command-line packages"}
+            {more ? m.site_download_less({}, { locale }) : m.site_download_packages({}, { locale })}
             <ChevronDown className={cn("transition-transform", more && "rotate-180")} />
           </Button>
-          <nav aria-label="Release files" className="flex flex-wrap gap-x-6 gap-y-2">
-            {releaseLinks(release).map(([label, href]) => (
+          <nav
+            aria-label={m.site_download_files({}, { locale })}
+            className="flex flex-wrap gap-x-6 gap-y-2"
+          >
+            {releaseLinks(release, locale).map(([label, href]) => (
               <a
                 key={label}
                 href={href}

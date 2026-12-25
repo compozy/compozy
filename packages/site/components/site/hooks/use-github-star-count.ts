@@ -4,18 +4,24 @@ import { useEffect, useState } from "react";
 
 import { loadGithubStars } from "@/components/site/github-stars-api";
 
-const OWNER = "compozy";
-const REPO = "compozy";
-
 /** One request per page load, shared by every component that shows the count. */
 let pending: Promise<number | null> | null = null;
 
-function starCount(): Promise<number | null> {
-  pending ??= loadGithubStars(OWNER, REPO, new AbortController().signal).catch(error => {
+/** A request without a count is forgotten, so the next component that mounts asks again. */
+async function requestStarCount(): Promise<number | null> {
+  try {
+    const stars = await loadGithubStars();
+    if (stars === null) pending = null;
+    return stars;
+  } catch (error) {
     console.warn("GitHub star count unavailable", error);
     pending = null;
     return null;
-  });
+  }
+}
+
+function starCount(): Promise<number | null> {
+  pending ??= requestStarCount();
   return pending;
 }
 
@@ -38,5 +44,3 @@ export function useGithubStarCount(): number | null {
 export function resetGithubStarCount() {
   pending = null;
 }
-
-export const STAR_FORMAT = new Intl.NumberFormat("en-US");

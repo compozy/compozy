@@ -1,0 +1,14 @@
+{
+    "title": "Acesso remoto",
+    "pages": [
+        "index",
+        "disable",
+        "enable",
+        "link",
+        "status",
+        "unlink",
+        "cloud-route",
+        "devices",
+        "push"
+    ]
+}

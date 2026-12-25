@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -1767,6 +1769,14 @@ func (q *deriveQueueSummaryHook) SessionInputQueueSummary(
 type deriveLedgerFault struct {
 	*globaldb.GlobalDB
 	dropDerived atomic.Bool
+	reads       atomic.Int32
+}
+
+func (l *deriveLedgerFault) ListEventSummaries(
+	ctx context.Context, query store.EventSummaryQuery,
+) ([]store.EventSummary, error) {
+	l.reads.Add(1)
+	return l.GlobalDB.ListEventSummaries(ctx, query)
 }
 
 func (l *deriveLedgerFault) WriteEventSummary(ctx context.Context, summary store.EventSummary) error {
@@ -2038,7 +2048,7 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 		calls := hookCalls.Load()
 		// Simulate the live-member refusal from an archive attempt before the replacement committed.
-		err = h.manager.archiveStoppingLiveMembers(ctx, sourceID, func() error {
+		err = h.manager.archiveStoppingLiveMembers(ctx, sourceID, func(context.Context) error {
 			return &archiveRequiresStoppedError{sessionID: sourceID, member: sourceID}
 		}, nil)
 		replaced, ok := errors.AsType[*store.SessionReplacedError](err)
@@ -2483,15 +2493,24 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		if !listed {
 			t.Fatalf("child %s not listed after restart", childID)
 		}
-		for attempt, want := range []int{1, 0} {
-			emitted, err := h.manager.ReconcileDerivedSessionEvents(testutil.Context(t), infos)
-			if err != nil || emitted != want {
-				t.Fatalf("ReconcileDerivedSessionEvents(#%d) = %d, %v, want %d", attempt+1, emitted, err, want)
+		for attempt, step := range []struct {
+			retainedSince time.Time
+			want          int
+		}{
+			// Retention removes the event of an older child, so its absence is no loss.
+			{retainedSince: result.Child.CreatedAt.Add(time.Hour)},
+			{want: 1},
+			{},
+		} {
+			emitted, err := h.manager.ReconcileDerivedSessionEvents(testutil.Context(t), infos, step.retainedSince)
+			if err != nil || emitted != step.want {
+				t.Fatalf("ReconcileDerivedSessionEvents(#%d) = %d, %v, want %d", attempt+1, emitted, err, step.want)
 			}
 		}
 		rows := h.derivedLedgerRows(t, childID)
-		if len(rows) != 1 {
-			t.Fatalf("session.derived rows after reconciliation = %d, want exactly 1", len(rows))
+		if len(rows) != 1 || !rows[0].Timestamp.Equal(result.Child.CreatedAt) {
+			t.Fatalf("session.derived rows after reconciliation = %+v, want one at the creation of the child %s",
+				rows, result.Child.CreatedAt)
 		}
 		var payload map[string]any
 		if err := json.Unmarshal(rows[0].ContentValue(), &payload); err != nil {
@@ -2503,6 +2522,31 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 		if rows := h.derivedLedgerRows(t, source.ID); len(rows) != 0 {
 			t.Fatalf("source session.derived rows = %d, want none", len(rows))
+		}
+	})
+
+	// Invariant: each start checks every retained child, so the check reads the ledger once for all.
+	t.Run("Should read the event ledger once for all derived children", func(t *testing.T) {
+		t.Parallel()
+		ledger := &deriveLedgerFault{}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			ledger.GlobalDB = db
+			return WithEventLedger(ledger)
+		})
+		source := h.newDeriveSource(t)
+		children := make([]*Info, 0, 2)
+		for _, key := range []string{"idem_ledger_first", "idem_ledger_second"} {
+			result, err := h.manager.ContinueSession(testutil.Context(t), h.continueOpts(source, key))
+			if err != nil {
+				t.Fatalf("ContinueSession(%s) error = %v", key, err)
+			}
+			children = append(children, result.Child)
+		}
+		ledger.reads.Store(0)
+		emitted, err := h.manager.ReconcileDerivedSessionEvents(testutil.Context(t), children, time.Time{})
+		if err != nil || emitted != 0 || ledger.reads.Load() != 1 {
+			t.Fatalf("ReconcileDerivedSessionEvents() = %d, %v with %d ledger reads, want 0 with 1 read",
+				emitted, err, ledger.reads.Load())
 		}
 	})
 
@@ -2743,6 +2787,230 @@ func TestDeriveReplayReadBudget(t *testing.T) {
 	})
 }
 
+// Invariant: a bounded payload read gives the same replay bytes as a read of every payload.
+// Owner: session replay window; canonical suite: this file, with the fork read budget.
+func TestReplayWindowMatchesFullRead(t *testing.T) {
+	t.Parallel()
+	const turns = 240
+	shared := strings.Repeat("the same tool output\n", 16)
+	for _, tc := range []struct {
+		name, command string
+		rewound       bool
+		output        func(turn int) string
+		maxRichRows   int64
+	}{
+		{name: "Should count copies of a tool output before the window", output: func(int) string { return shared }},
+		{
+			name: "Should quote slash commands for a native agy route", command: "agy acp",
+			output: func(turn int) string { return fmt.Sprintf("/output %d\n", turn%7) + shared },
+		},
+		{
+			name: "Should count copies in a rewind baseline", rewound: true,
+			output: func(turn int) string { return fmt.Sprintf("output %d\n", turn%9) + shared },
+		},
+		{
+			name:   "Should leave older payloads unread when no duplicate is carried",
+			output: func(turn int) string { return fmt.Sprintf("unique %d\n", turn) + shared }, maxRichRows: 300,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// The note of an open turn carries the current time.
+			now := time.Now().UTC()
+			h := newDeriveHarness(
+				t,
+				func(*globaldb.GlobalDB) Option { return WithNow(func() time.Time { return now }) },
+			)
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			workspace.Config.Session.Derive = compozyconfig.SessionDeriveConfig{
+				MaxReplayBytes:  8192,
+				MaxMessageBytes: 1024,
+			}
+			h.resolver.upsert(&workspace)
+			source := h.newDeriveSource(t)
+			db, ok := source.recorderHandle().(*sessiondb.SessionDB)
+			if !ok {
+				t.Fatal("expected a real session DB")
+			}
+			recordReplayWindowHistory(t, db, turns, tc.output)
+			events, err := db.Query(t.Context(), store.EventQuery{Archive: store.EventArchiveUnarchived})
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed := &replayWindowRecorder{deriveReplayReadCounter: &deriveReplayReadCounter{SessionDB: db}}
+			var full []transcript.Message
+			if tc.rewound {
+				covered := events[len(events)/3].Sequence
+				full, err = assembleConversationRewindPrefix(t.Context(), db, covered)
+				if err != nil {
+					t.Fatal(err)
+				}
+				encoded, err := json.Marshal(full)
+				if err != nil {
+					t.Fatal(err)
+				}
+				observed.rewind = &store.ConversationRewindState{
+					MessagesJSON: string(encoded), CoveredThroughSequence: covered,
+				}
+				events = eventsAfter(events, covered)
+			}
+			source.setRecorder(observed)
+			own, err := transcript.Assemble(events)
+			if err != nil {
+				t.Fatal(err)
+			}
+			full = transcript.Prune(append(full, own...), transcript.PruneOptions{Dedup: true})
+
+			options := rebuildReplayContext{
+				workspace: &workspace, historyAvailable: true, reason: "test", command: tc.command,
+			}
+			want, wantCount, err := h.manager.renderBoundedResumeReplay(source, full, nil, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, count, err := h.manager.buildResumeReplay(t.Context(), source, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want || count != wantCount {
+				t.Fatalf("resume replay (%d messages) = %s\nwant (%d messages) %s", count, got, wantCount, want)
+			}
+			carriesDuplicate := strings.Contains(got, "Duplicate tool output")
+			if carriesDuplicate == (tc.maxRichRows > 0) || !strings.Contains(got, "earlier messages omitted") {
+				t.Fatalf("fixture does not cover a bounded replay with its duplicates: %s", got)
+			}
+			if rows := observed.richRows.Load(); tc.maxRichRows > 0 && rows > tc.maxRichRows {
+				t.Fatalf("resume read %d payload rows of %d events, want at most %d", rows, len(events), tc.maxRichRows)
+			}
+
+			spec := deriveSpec{kind: store.LineageKindSide, workspaceID: h.workspaceID, sourceID: source.ID}
+			observed.richRows.Store(0)
+			snapshot, release, err := h.manager.readDeriveSnapshot(t.Context(), spec, &deriveTiming{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			if rows := observed.richRows.Load(); rows == 0 || (tc.maxRichRows > 0 && rows > tc.maxRichRows) {
+				t.Fatalf("side read %d payload rows of %d events, want at most %d", rows, len(events), tc.maxRichRows)
+			}
+			if snapshot.bodyStart == 0 || !snapshot.sourceTurnInProgress {
+				t.Fatalf("side snapshot start=%d open=%t, want a window with an open turn",
+					snapshot.bodyStart, snapshot.sourceTurnInProgress)
+			}
+			reference := snapshot
+			reference.messages, reference.bodyStart = full, 0
+			side, err := h.manager.buildImportedContext(t.Context(), &snapshot, spec, snapshot.budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSide, err := h.manager.buildImportedContext(t.Context(), &reference, spec, snapshot.budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(side.MessagesJSON, "compozy_turn_in_progress") || !reflect.DeepEqual(side, wantSide) {
+				t.Fatalf("side context = %+v\nwant %+v", side, wantSide)
+			}
+		})
+	}
+}
+
+// recordReplayWindowHistory records turns with streamed text, a tool whose output is replaced, a tool
+// that ends many turns later, archived events, and one open turn at the end. The final outputs use the
+// canonical, the legacy, and the loose event form in turn.
+func recordReplayWindowHistory(t *testing.T, db *sessiondb.SessionDB, turns int, output func(int) string) {
+	t.Helper()
+	sequence := 0
+	event := func(turn int, kind string, fields map[string]any) store.SessionEvent {
+		sequence++
+		fields["schema"], fields["type"] = transcript.CanonicalSchema, kind
+		content, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.SessionEvent{
+			ID: fmt.Sprintf("window-%d", sequence), TurnID: fmt.Sprintf("window-turn-%d", turn),
+			Type: kind, AgentName: "coder", Content: string(content),
+		}
+	}
+	result := func(turn int, id, body string) store.SessionEvent {
+		return event(turn, acp.EventTypeToolResult, map[string]any{
+			"tool_call_id": id, "tool_name": "read", "tool_result": map[string]any{"content": body},
+		})
+	}
+	finalResult := func(turn int, id, body string) store.SessionEvent {
+		stored := result(turn, id, body)
+		var fields map[string]any
+		switch turn % 3 {
+		case 0:
+			return stored
+		case 1:
+			fields = map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed", "title": "read",
+				"content": []any{map[string]any{
+					"type": "content", "content": map[string]any{"type": "text", "text": body},
+				}},
+			}
+		default:
+			fields = map[string]any{"toolCallId": id, "title": "read", "raw_output": map[string]any{"content": body}}
+		}
+		content, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored.Content = string(content)
+		return stored
+	}
+	for turn := range turns {
+		call, slow := fmt.Sprintf("call-%d", turn), fmt.Sprintf("slow-%d", turn)
+		batch := []store.SessionEvent{
+			event(turn, acp.EventTypeUserMessage, map[string]any{"text": fmt.Sprintf("/ask %d", turn)}),
+			event(turn, acp.EventTypeThought, map[string]any{"text": "thinking"}),
+			event(turn, acp.EventTypeAgentMessage, map[string]any{"text": fmt.Sprintf("reply %d", turn)}),
+			event(turn, acp.EventTypeAgentMessage, map[string]any{"text": "\n"}),
+			event(turn, acp.EventTypeAgentMessage, map[string]any{"text": "/end"}),
+			event(turn, acp.EventTypeToolCall, map[string]any{
+				"tool_call_id": call,
+				"tool_name":    "read",
+				"tool_input":   map[string]any{"path": strings.Repeat("p", 600)},
+			}),
+			event(turn, acp.EventTypeToolCall, map[string]any{"tool_call_id": slow, "tool_name": "wait"}),
+			result(turn, call, fmt.Sprintf("partial %d", turn)),
+			finalResult(turn, call, output(turn)),
+		}
+		if turn >= 100 {
+			batch = append(batch, result(turn, fmt.Sprintf("slow-%d", turn-100), output(turn-100)))
+		}
+		if turn%11 == 0 {
+			archived := event(turn, acp.EventTypeAgentMessage, map[string]any{"text": "archived"})
+			archived.Archived = true
+			batch = append(batch, archived)
+		}
+		if turn < turns-1 {
+			batch = append(batch, event(turn, acp.EventTypeDone, map[string]any{}))
+		}
+		if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type replayWindowRecorder struct {
+	*deriveReplayReadCounter
+	rewind *store.ConversationRewindState
+}
+
+func (r *replayWindowRecorder) ConversationRewindState(
+	ctx context.Context,
+) (store.ConversationRewindState, bool, error) {
+	if r.rewind != nil {
+		return *r.rewind, true, nil
+	}
+	return r.deriveReplayReadCounter.ConversationRewindState(ctx)
+}
+
 type deriveReplayReadCounter struct {
 	*sessiondb.SessionDB
 	richRows    atomic.Int64
@@ -2820,34 +3088,45 @@ func measureLegacyDeriveReplay(t *testing.T, db *sessiondb.SessionDB, config com
 func TestDeriveCarriedContextSurvivesRewind(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should begin the rewind restart's replay with the imported context", func(t *testing.T) {
-		t.Parallel()
-		h := newDeriveHarness(t)
-		source := h.newDeriveSource(t)
-		result, err := h.manager.ContinueSession(testutil.Context(t), h.continueOpts(source, "idem_rewind_child"))
-		if err != nil {
-			t.Fatalf("ContinueSession() error = %v", err)
-		}
-		childID := result.Child.ID
-		sendDeriveChildPrompt(t, h, childID, "child first ask", "msg_child_first", "idem_child_first")
-		rewind := h.rewindOpts(t, childID, "child first ask", "idem_child_rewind")
-		if _, err := h.manager.RewindConversation(testutil.Context(t), childID, rewind); err != nil {
-			t.Fatalf("RewindConversation(child) error = %v", err)
-		}
-		before := len(h.promptMessages())
-		sendDeriveChildPrompt(t, h, childID, "child second ask", "msg_child_second", "idem_child_second")
-		prompts := h.promptMessages()
-		if len(prompts) != before+1 {
-			t.Fatalf("prompt calls = %d, want %d", len(prompts), before+1)
-		}
-		replay := prompts[before]
-		if !strings.HasPrefix(replay, contextRebuiltMarkerSummary) ||
-			strings.Count(replay, resumeReplayOpenTag) != 1 ||
-			!strings.Contains(replay, "Start the migration") || strings.Contains(replay, "child first ask") ||
-			!strings.HasSuffix(replay, "child second ask") {
-			t.Fatalf("post-rewind prompt = %q, want the imported context replayed before the new ask", replay)
-		}
-	})
+	for _, kind := range []string{"fork", "continue"} {
+		t.Run("Should begin the rewind replay with the imported context of a "+kind+" child", func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			var childID string
+			if kind == "fork" {
+				result, err := h.manager.ForkSession(t.Context(), h.forkOpts(source, "idem_rewind_fork"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				childID = result.Child.ID
+			} else {
+				result, err := h.manager.ContinueSession(t.Context(), h.continueOpts(source, "idem_rewind_child"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				childID = result.Child.ID
+			}
+			sendDeriveChildPrompt(t, h, childID, "child first ask", "msg_child_first", "idem_child_first")
+			rewind := h.rewindOpts(t, childID, "child first ask", "idem_child_rewind")
+			if _, err := h.manager.RewindConversation(testutil.Context(t), childID, rewind); err != nil {
+				t.Fatalf("RewindConversation(child) error = %v", err)
+			}
+			before := len(h.promptMessages())
+			sendDeriveChildPrompt(t, h, childID, "child second ask", "msg_child_second", "idem_child_second")
+			prompts := h.promptMessages()
+			if len(prompts) != before+1 {
+				t.Fatalf("prompt calls = %d, want %d", len(prompts), before+1)
+			}
+			replay := prompts[before]
+			if !strings.HasPrefix(replay, contextRebuiltMarkerSummary) ||
+				strings.Count(replay, resumeReplayOpenTag) != 1 ||
+				!strings.Contains(replay, "Start the migration") || strings.Contains(replay, "child first ask") ||
+				!strings.HasSuffix(replay, "child second ask") {
+				t.Fatalf("post-rewind prompt = %q, want the imported context replayed before the new ask", replay)
+			}
+		})
+	}
 }
 
 func TestDeriveReceiptScope(t *testing.T) {
@@ -3504,11 +3783,6 @@ func TestForkSession(t *testing.T) {
 			t.Fatalf("ArchiveEvents(prefix) error = %v", err)
 		}
 		third := h.rewindOpts(t, source.ID, "Third step", "idem_rewind_compacted")
-		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); !errors.Is(
-			err, store.ErrConversationRewindTargetInvalid,
-		) {
-			t.Fatalf("RewindConversation(after compaction) error = %v, want ErrConversationRewindTargetInvalid", err)
-		}
 		opts := h.forkOpts(source, "idem_fork_compacted")
 		opts.MessageID = third.MessageID
 		result, err := h.manager.ForkSession(testutil.Context(t), opts)
@@ -3516,6 +3790,14 @@ func TestForkSession(t *testing.T) {
 			t.Fatalf("ForkSession(after compaction) = %+v, %v, want the anchor accepted", result, err)
 		}
 
+		third = h.rewindOpts(t, source.ID, "Third step", "idem_rewind_compacted")
+		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); err != nil {
+			t.Fatalf("RewindConversation(after archived prefix) error = %v", err)
+		}
+		retained := checkpointPage(t, h.manager, source.ID, 1)
+		if retained.Checkpoints[0].PromptPreview != "Now run the tests" {
+			t.Fatalf("retained prompt after compaction and rewind = %+v", retained.Checkpoints)
+		}
 		h2 := newDeriveHarness(t)
 		rewound := h2.newDeriveSource(t)
 		rewind := h2.rewindOpts(t, rewound.ID, "Now run the tests", "idem_rewind_then_turns")
@@ -4507,6 +4789,28 @@ func TestOpenSideContext(t *testing.T) {
 			t.Fatalf("stopped snapshot = %+v context=%+v", opened, context)
 		}
 	})
+	t.Run("Should refuse a side when the workspace that bounds its snapshot did not resolve", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		unavailable := errors.New("workspace is unavailable")
+		setResolveErr := func(err error) {
+			h.resolver.mu.Lock()
+			defer h.resolver.mu.Unlock()
+			h.resolver.resolveErr = err
+		}
+		spec := deriveSpec{kind: store.LineageKindSide, workspaceID: h.workspaceID, sourceID: source.ID}
+		setResolveErr(unavailable)
+		snapshot, release, err := h.manager.readDeriveSnapshot(t.Context(), spec, &deriveTiming{})
+		setResolveErr(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if _, err := h.manager.prepareDerive(t.Context(), spec, &snapshot); !errors.Is(err, unavailable) {
+			t.Fatalf("prepareDerive() error = %v, want the resolution error of the snapshot", err)
+		}
+	})
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should inherit the idle seed with native support %t", native), func(t *testing.T) {
 			t.Parallel()
@@ -4884,7 +5188,7 @@ func TestSideCommitRecoveryAndRaces(t *testing.T) {
 			result.Child.Derivation.Kind != store.LineageKindSide {
 			t.Fatalf("side receipt=%+v %v", receipt, err)
 		}
-		emitted, err := h.manager.ReconcileDerivedSessionEvents(t.Context(), []*Info{result.Child})
+		emitted, err := h.manager.ReconcileDerivedSessionEvents(t.Context(), []*Info{result.Child}, time.Time{})
 		if err != nil || emitted != 1 || len(h.derivedLedgerRows(t, result.ChildSessionID)) != 1 {
 			t.Fatalf("side reconciliation=%d %v", emitted, err)
 		}
@@ -4989,6 +5293,865 @@ func TestSideCommitRecoveryAndRaces(t *testing.T) {
 		rows, err := h.db.ListSessionSides(t.Context(), h.workspaceID, source.ID, true)
 		if err != nil || len(rows) != 0 {
 			t.Fatalf("orphan side after delete: %+v %v open=%+v/%v", rows, err, result, openErr)
+		}
+	})
+}
+
+func TestSessionLabelReplacement(t *testing.T) {
+	t.Parallel()
+	t.Run("Should transfer the selection twice and leave a replayed receipt inert", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		source := h.newDeriveSource(t)
+		child := h.stoppedReplacementWorker(ctx, t, source.ID)
+		owner := store.LabelOwner{SessionID: source.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID}
+		label, err := h.manager.EditLabelCatalog(
+			ctx,
+			owner.ProfileID,
+			store.SessionLabelEdit{Op: "create_label", Name: new("Release"), ExpectedRevision: "c0"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ChangeRootLabels(
+			ctx,
+			owner,
+			store.RootLabelChange{
+				ExpectedRevision: "r0",
+				CatalogRevision:  label.Revision,
+				Add:              []string{label.Label.ID},
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		first := h.continueOpts(source, "replace-once")
+		first.ReplaceSource = true
+		opts := first
+		for i := range 2 {
+			next, err := h.manager.ContinueSession(ctx, opts)
+			if err != nil || next.Child == nil {
+				t.Fatalf("replace %d: %+v %v", i, next, err)
+			}
+			if _, err := h.manager.RootLabels(ctx, owner); err == nil {
+				t.Fatal("replaced source remained writable")
+			}
+			owner.SessionID = next.Child.ID
+			result, err := h.manager.RootLabels(ctx, owner)
+			if err != nil || len(result.LabelIDs) != 1 || result.LabelIDs[0] != label.Label.ID {
+				t.Fatalf("successor %+v %v", result, err)
+			}
+			if i == 0 {
+				opts.SourceSessionID = owner.SessionID
+				opts.AgentName = "coder"
+				opts.IdempotencyKey = "replace-twice"
+			}
+		}
+		page, err := h.manager.ListPage(
+			ctx,
+			ListQuery{
+				WorkspaceID: h.workspaceID,
+				ReadScope:   store.ReadScope{ProfileID: owner.ProfileID},
+				Labels:      &store.LabelQuery{View: "threads", Positive: []string{label.Label.ID}},
+				Limit:       1,
+			},
+		)
+		if err != nil || page.Total != 1 || page.Labels.Members[child.ID].RootID != owner.SessionID {
+			t.Fatalf("carried child %+v %v", page, err)
+		}
+		broad, err := h.manager.ListPage(ctx, ListQuery{
+			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: owner.ProfileID},
+			Labels: &store.LabelQuery{View: "threads"}, Limit: 1,
+		})
+		if err != nil || broad.Total != 1 || broad.Labels.Members[child.ID].RootID != owner.SessionID ||
+			broad.Labels.Members[owner.SessionID].Revision != page.Labels.Members[owner.SessionID].Revision {
+			t.Fatalf("all-thread replacement projection %+v %v", broad, err)
+		}
+		updated, err := h.manager.ChangeRootLabels(
+			ctx,
+			owner,
+			store.RootLabelChange{
+				ExpectedRevision: page.Labels.Members[owner.SessionID].Revision,
+				CatalogRevision:  label.Revision,
+				Remove:           []string{label.Label.ID},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay, err := h.manager.ContinueSession(ctx, first)
+		if err != nil || !replay.Replayed {
+			t.Fatalf("receipt %+v %v", replay, err)
+		}
+		got, err := h.manager.RootLabels(ctx, owner)
+		if err != nil || got.Revision != updated.Revision || len(got.LabelIDs) != 0 {
+			t.Fatalf("replay changed selection %+v %v", got, err)
+		}
+	})
+}
+
+// The manager owns runtime resolution, attachment admission, and side replacement.
+// UT-001..005, UT-013, IT-001 and IT-003 exercise the real catalog and session databases.
+func TestSideDerivation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should hash local content and name in request order", func(t *testing.T) {
+		t.Parallel()
+		fs := newMoveTestAttachmentStore(t)
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+		source := h.newDeriveSource(t)
+		opts := h.sideOpts(source, "local-files")
+		opts.Attachments = []SideAttachmentInput{
+			{LocalFilePath: "snapshot.txt", DisplayName: "snapshot.txt", Bytes: []byte("original")},
+			{LocalFilePath: "second.txt", DisplayName: "second.txt", Bytes: []byte("second")},
+		}
+		result, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp := h.childMeta(t, result.ChildSessionID).Derivation.FirstPrompt
+		if len(fp.Attachments) != 2 ||
+			fp.Attachments[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("original"))) {
+			t.Fatalf("snapshot = %+v", fp)
+		}
+		for _, change := range []string{"bytes", "name", "order"} {
+			retry := opts
+			retry.Attachments = slices.Clone(opts.Attachments)
+			switch change {
+			case "bytes":
+				retry.Attachments[0].Bytes = []byte("changed")
+			case "name":
+				retry.Attachments[0].DisplayName = "changed.txt"
+			case "order":
+				slices.Reverse(retry.Attachments)
+			}
+			if _, err := h.manager.OpenSide(t.Context(), retry); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+				t.Fatalf("changed %s = %v", change, err)
+			}
+		}
+	})
+
+	t.Run("Should preserve the original request fingerprint and native eligibility", func(t *testing.T) {
+		t.Parallel()
+		got, err := deriveRequestFingerprint(
+			deriveSpec{kind: store.LineageKindSide, sourceID: "source", workspaceID: "ws", message: "why"},
+		)
+		if err != nil || got != "46ea3482efc382f247986caa786558b3770340f889ad6c0d5f97b9e349372602" {
+			t.Fatalf("fingerprint = %q, %v", got, err)
+		}
+		h, source := newNativeForkHarness(t)
+		opts := h.sideOpts(source, "same-runtime")
+		opts.AgentName = source.Info().AgentName
+		opts.Runtime = &SideRuntimeOverride{Provider: source.Info().EffectiveRuntime().Provider}
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil || opened.Seed != DeriveSeedNativeFork {
+			t.Fatalf("identical override = %+v, %v", opened, err)
+		}
+		opts.Runtime = nil
+		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+			t.Fatalf("omitted override = %v", err)
+		}
+	})
+	t.Run("Should inherit effort only for the same Claude model", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		meta := &store.SessionMeta{
+			AgentName:       "coder",
+			Provider:        "claude",
+			Model:           "claude-sonnet-4-5",
+			ReasoningEffort: "high",
+			Speed:           "normal",
+		}
+		agent := compozyconfig.AgentDef{
+			Name:            meta.AgentName,
+			Provider:        meta.Provider,
+			Model:           meta.Model,
+			ReasoningEffort: meta.ReasoningEffort,
+			Prompt:          "You are coder.",
+		}
+		for _, tc := range []struct{ model, effort string }{
+			{meta.Model, "high"}, {"claude-haiku-4-5", ""},
+		} {
+			spec := deriveSpec{kind: store.LineageKindSide, runtime: &DeriveRuntime{Model: tc.model}}
+			got, _, err := deriveChildRuntime(spec, meta, meta.AgentName, agent, &h.cfg)
+			if err != nil || got == nil || got.Model != tc.model || got.ReasoningEffort != tc.effort {
+				t.Fatalf("model %s = %+v, %v, want effort %q", tc.model, got, err, tc.effort)
+			}
+		}
+	})
+	t.Run("Should bypass the source route for a different agent or effort", func(t *testing.T) {
+		t.Parallel()
+		h, source := newNativeForkHarness(t)
+		opts := h.sideOpts(source, "different-agent")
+		opts.AgentName = " b "
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil || opened.Seed != DeriveSeedReplay || opened.Child.AgentName != "b" ||
+			opened.Child.Provider != "codex" {
+			t.Fatalf("different agent = %+v, %v", opened, err)
+		}
+		opts = h.sideOpts(source, "different-effort")
+		effort := "high"
+		if source.Info().EffectiveRuntime().ReasoningEffort == effort {
+			effort = "medium"
+		}
+		opts.Runtime = &SideRuntimeOverride{ReasoningEffort: effort}
+		opened, err = h.manager.OpenSide(t.Context(), opts)
+		if err != nil || opened.Seed != DeriveSeedReplay || opened.Child.ReasoningEffort != effort {
+			t.Fatalf("partial runtime = %+v, %v", opened, err)
+		}
+	})
+	t.Run("Should refuse invalid overrides before registration", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		opts := h.sideOpts(source, "invalid-side")
+		opts.AgentName = "no-such-agent"
+		if _, err := h.manager.OpenSide(t.Context(), opts); err == nil {
+			t.Fatal("unknown agent accepted")
+		}
+		opts.AgentName = ""
+		opts.Runtime = &SideRuntimeOverride{Speed: "invalid"}
+		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, ErrInvalidRuntimeOverride) {
+			t.Fatalf("invalid speed = %v", err)
+		}
+		if rows, err := h.db.ListSessionSidesForLifecycle(
+			t.Context(),
+			h.workspaceID,
+			source.ID,
+		); err != nil ||
+			len(rows) != 0 {
+			t.Fatalf("side rows = %+v, %v", rows, err)
+		}
+	})
+	for _, message := range []string{"", "Explain the attachment"} {
+		t.Run(fmt.Sprintf("Should recover exactly one first turn with text %t", message != ""), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			fs := newMoveTestAttachmentStore(t)
+			withFiles := func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) }
+			const key = "staged-side"
+			crash := &deriveAdmissionFault{failKey: deriveFirstAdmissionKey(key)}
+			h := newDeriveHarness(
+				t,
+				withFiles,
+				func(db *globaldb.GlobalDB) Option { crash.GlobalDB = db; return WithSessionPromptAdmissionStore(crash) },
+			)
+			source := h.newDeriveSource(t)
+			file := h.sideUpload(t, fs, source, "example")
+			opts := h.sideOpts(source, key)
+			opts.Message = message
+			opts.Attachments = []SideAttachmentInput{{SourceAttachmentID: file.ID}}
+			first, err := h.manager.OpenSide(ctx, opts)
+			if !errors.Is(err, errDeriveInjectedCrash) || first.Child == nil {
+				t.Fatalf("committed child = %+v, %v", first, err)
+			}
+			id := first.ChildSessionID
+			fp := h.childMeta(t, id).Derivation.FirstPrompt
+			want := []AttachmentMeta{AttachmentMetaFromRef(file)}
+			if fp.Message != message || !reflect.DeepEqual(attachmentMetaFromStore(fp.Attachments), want) {
+				t.Fatalf("persisted first turn = %+v", fp)
+			}
+			if err := fs.Delete(ctx, h.workspaceID, source.ID, file.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Stop(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			h.restartManager(t, withFiles)
+			if message == "" {
+				info, err := h.manager.Status(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.manager.ReconcileDerivedSessionEvents(ctx, []*Info{info}, time.Time{}); err != nil {
+					t.Fatal(err)
+				}
+				waitForDeriveConsumption(t, h, id)
+			}
+			retry, err := h.manager.OpenSide(ctx, opts)
+			if err != nil || !retry.Replayed || retry.ChildSessionID != id {
+				t.Fatalf("retry = %+v, %v", retry, err)
+			}
+			waitForDeriveConsumption(t, h, id)
+			events := managerUserPromptEvents(t, h.harness, id)
+			if len(events) != 1 || len(events[0].Attachments()) != 1 ||
+				events[0].Attachments()[0].SHA256 != file.SHA256 ||
+				events[0].Text != message {
+				t.Fatalf("user turns = %+v", events)
+			}
+			opts.Attachments = []SideAttachmentInput{{DisplayName: "new.txt", Bytes: []byte("changed")}}
+			if _, err := h.manager.OpenSide(ctx, opts); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+				t.Fatalf("changed attachment = %v", err)
+			}
+		})
+	}
+	t.Run("Should protect reverse order uploads from eviction during a concurrent sweep", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fs, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
+			Root:      t.TempDir(),
+			Retention: attachmentspkg.AttachmentRetention{MaxCount: 3, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			Limits:    attachmentspkg.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+		source := h.newDeriveSource(t)
+		a := h.sideUpload(t, fs, source, "first")
+		b := h.sideUpload(t, fs, source, "second")
+		c := h.sideUpload(t, fs, source, "third")
+		fs.RegisterStagingPins("parallel", map[string][]string{source.ID: {a.ID}})
+		defer fs.ReleaseStagingPins("parallel")
+		opts := h.sideOpts(source, "over-capacity")
+		opts.Attachments = []SideAttachmentInput{{SourceAttachmentID: b.ID}, {SourceAttachmentID: a.ID}}
+		swept := make(chan error, 1)
+		go func() { swept <- fs.Sweep(ctx) }()
+		_, err = h.manager.OpenSide(ctx, opts)
+		if sweepErr := <-swept; sweepErr != nil || !errors.Is(err, attachmentspkg.ErrTooLarge) {
+			t.Fatalf("open = %v, sweep = %v", err, sweepErr)
+		}
+		for _, ref := range []attachmentspkg.AttachmentRef{a, b, c} {
+			file, _, err := fs.Open(ctx, h.workspaceID, source.ID, ref.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	t.Run("Should discard a staged child directory on registration failure", func(t *testing.T) {
+		t.Parallel()
+		fs := newMoveTestAttachmentStore(t)
+		var childID string
+		fault := &deriveFaultStore{
+			before: func(info *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+				childID = info.ID
+				return errDeriveInjectedCrash
+			},
+		}
+		h := newDeriveHarness(t, fault.option, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+		source := h.newDeriveSource(t)
+		file := h.sideUpload(t, fs, source, "example")
+		opts := h.sideOpts(source, "rollback-files")
+		opts.Attachments = []SideAttachmentInput{{SourceAttachmentID: file.ID}}
+		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, errDeriveInjectedCrash) || childID == "" {
+			t.Fatalf("registration = %s, %v", childID, err)
+		}
+		if file, _, err := fs.Open(
+			t.Context(),
+			h.workspaceID,
+			childID,
+			file.ID,
+		); !errors.Is(
+			err,
+			attachmentspkg.ErrNotFound,
+		) {
+			if file != nil {
+				if closeErr := file.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+			}
+			t.Fatalf("discarded attachment = %v", err)
+		}
+	})
+}
+
+func (h *deriveHarness) sideUpload(
+	t *testing.T,
+	fs *attachmentspkg.FilesystemAttachmentStore,
+	source *Session,
+	text string,
+) attachmentspkg.AttachmentRef {
+	t.Helper()
+	ref, err := fs.Put(
+		t.Context(),
+		attachmentspkg.PutRequest{
+			WorkspaceID: h.workspaceID,
+			SessionID:   source.ID,
+			Name:        text + ".txt",
+			Data:        []byte(text),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
+// Force the archive guard to fail after the transaction has removed its first predecessor.
+type sideArchiveGuardCatalog struct{ *globaldb.GlobalDB }
+
+func (s *sideArchiveGuardCatalog) DeleteOwnedSideChainTx(
+	ctx context.Context, chain store.OwnedSideChain, _ bool,
+) error {
+	return s.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, true)
+}
+
+func assertRestrictedSideStart(t *testing.T, h *deriveHarness, id, agent string) {
+	t.Helper()
+	for _, call := range h.startCallsSnapshot() {
+		if call.CompozySessionID != id {
+			continue
+		}
+		if call.AgentName != agent || call.Permissions != compozyconfig.PermissionModeApproveReads ||
+			len(call.ACPOptions) != 1 || call.ACPOptions[0].ID != "thinking" ||
+			call.ACPOptions[0].BoolValue == nil || !*call.ACPOptions[0].BoolValue {
+			t.Fatalf("side launch = %s/%s/%+v", call.AgentName, call.Permissions, call.ACPOptions)
+		}
+		return
+	}
+	t.Fatalf("missing launch for %s", id)
+}
+
+// UT-004, UT-005 and IT-003 cover the manager and the replacement transaction.
+func TestSideAgentSwitch(t *testing.T) {
+	t.Parallel()
+	for _, work := range []string{"monitors", "replies", "children"} {
+		t.Run("Should refuse the switch while the side has "+work, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			side := h.openSide(t, source, "busy-owner")
+			now := h.manager.now()
+			var err error
+			switch work {
+			case "monitors":
+				err = h.db.SaveMonitor(ctx, monitor.Record{
+					Monitor: monitor.Monitor{
+						ID:          "mon-side",
+						SessionID:   side.ID,
+						Kind:        monitor.KindTimer,
+						Description: "Side timer",
+						Status:      monitor.StatusActive,
+						CreatedAt:   now,
+						DeadlineAt:  now.Add(time.Hour),
+					},
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: h.workspaceID,
+					Version:     1,
+				})
+			case "replies":
+				origin, marshalErr := json.Marshal(
+					map[string]any{
+						"kind":               "session",
+						"session_id":         side.ID,
+						"workspace_id":       h.workspaceID,
+						"hop":                1,
+						"notify_on_complete": true,
+					},
+				)
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				_, _, err = h.db.ClaimSessionPromptAdmission(ctx, store.SessionPromptAdmissionRequest{
+					ID:                 "side-admission",
+					WorkspaceID:        h.workspaceID,
+					SessionID:          source.ID,
+					MessageID:          "side-reply",
+					IdempotencyKey:     "reply-key",
+					Operation:          store.SessionPromptOperationPrompt,
+					FingerprintVersion: "session-prompt/v5",
+					RequestFingerprint: "sha256:side",
+					Mode:               store.SessionInputQueueModeQueue,
+					AuthoredText:       "reply",
+					Origin:             origin,
+					TurnID:             "reply-turn",
+					EventID:            "reply-event",
+					Now:                now,
+				})
+			case "children":
+				_, _, err = h.db.ReserveSubagent(ctx, &store.SessionSubagent{
+					ID:                 "subagent-side",
+					WorkspaceID:        h.workspaceID,
+					ParentSessionID:    side.ID,
+					ParentTurnID:       "turn",
+					Origin:             store.SubagentOriginDelegated,
+					IdempotencyKey:     "delegation",
+					RequestFingerprint: "fingerprint",
+					Title:              "Child",
+					Depth:              1,
+					WakePolicy:         store.SubagentWakePolicySettledOnly,
+					PendingTask:        new("inspect files"),
+					CreatedAt:          now,
+					UpdatedAt:          now,
+				})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := h.continueOpts(side, "switch-busy")
+			opts.ReplaceSource = true
+			_, err = h.manager.ContinueSession(ctx, opts)
+			blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err)
+			if !errors.Is(err, ErrDeriveSourceBusy) || !ok || blocked.Work != work {
+				t.Fatalf("switch with %s = %v", work, err)
+			}
+		})
+	}
+
+	t.Run("Should restrict inherited ACP options before binding a side chat or its successor", func(t *testing.T) {
+		t.Parallel()
+		h, source := newNativeForkHarness(t)
+		source.mu.Lock()
+		source.EffectivePermissions = string(compozyconfig.PermissionModeApproveReads)
+		source.ACPOptions = []acp.SessionConfigOptionSelection{
+			{ID: "mode", ValueID: "bypassPermissions"},
+			{ID: "thinking", BoolValue: new(true)},
+		}
+		source.mu.Unlock()
+
+		opts := h.sideOpts(source, "restricted-overlay")
+		opts.Runtime = &SideRuntimeOverride{Provider: "claude"}
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.Seed != DeriveSeedReplay {
+			t.Fatalf("seed = %q, want replay after narrowing the runtime", opened.Seed)
+		}
+		side, ok := h.manager.Get(opened.ChildSessionID)
+		if !ok {
+			t.Fatal("side runtime missing")
+		}
+		waitForCondition(t, "restricted side settled", func() bool { return !side.IsPrompting() })
+		assertRestrictedSideStart(t, h, side.ID, "coder")
+		if options := source.Info().ACPOptions; len(options) != 2 || options[0].ValueID != "bypassPermissions" {
+			t.Fatalf("source options changed: %+v", options)
+		}
+
+		routes := deriveRoutes(h.harness, deriveRouteOneCommand)
+		routes[0].ACPOptions = []compozyconfig.ACPOptionSelection{
+			{ID: "mode", ValueID: "agent-full-access"},
+			{ID: "thinking", BoolValue: new(true)},
+		}
+		setDeriveAgentB(t, h.harness, routes)
+		change := h.continueOpts(side, "restricted-route")
+		change.ReplaceSource, change.Route = true, 1
+		switched, err := h.manager.ContinueSession(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendDeriveChildPrompt(t, h, switched.Child.ID, "continue", "restricted-msg", "restricted-prompt")
+		assertRestrictedSideStart(t, h, switched.Child.ID, "b")
+	})
+
+	t.Run("Should reject an explicit unrestricted ACP override on a restricted side chat", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		source.SetEffectivePermissions(string(compozyconfig.PermissionModeApproveReads))
+		opts := h.sideOpts(source, "restricted-explicit")
+		opts.Runtime = &SideRuntimeOverride{
+			ACPOptions: []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "bypassPermissions"}},
+		}
+		if _, err := h.manager.OpenSide(
+			t.Context(),
+			opts,
+		); err == nil ||
+			!strings.Contains(err.Error(), "requires approve-all") {
+			t.Fatalf("explicit unrestricted override error = %v", err)
+		}
+	})
+
+	t.Run("Should apply the parent permission ceiling to an agent override", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		source.SetEffectivePermissions(string(compozyconfig.PermissionModeApproveReads))
+		opts := h.sideOpts(source, "restricted-agent")
+		opts.AgentName = "b"
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.Child.EffectivePermissions != source.Info().EffectivePermissions ||
+			opened.Child.AgentName != "b" || len(opened.Child.ACPOptions) != 0 {
+			t.Fatalf("agent override = %+v", opened.Child)
+		}
+	})
+
+	t.Run("Should preserve the permission ceiling and delete the entire switch chain", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		source.mu.Lock()
+		source.EffectivePermissions = "approve-reads"
+		source.Lineage.PermissionPolicy.WorkspacePaths = []string{filepath.Join(source.CWD, "allowed")}
+		source.mu.Unlock()
+		side := h.openSide(t, source, "restricted-side")
+		original := side.Info()
+		opts := h.continueOpts(side, "switch-side")
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrSideNotDerivable) {
+			t.Fatalf("non-replacing continue = %v", err)
+		}
+		if _, err := h.manager.ForkSession(ctx, h.forkOpts(side, "fork-side")); !errors.Is(err, ErrSideNotDerivable) {
+			t.Fatalf("fork = %v", err)
+		}
+		opts.ReplaceSource = true
+		switched, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tip := switched.Child
+		if !isSideLineage(tip.Lineage) || tip.Lineage.ParentSessionID != source.ID || tip.AgentName != "b" ||
+			tip.EffectivePermissions != original.EffectivePermissions || !reflect.DeepEqual(tip.Lineage.PermissionPolicy, original.Lineage.PermissionPolicy) {
+			t.Fatalf("successor = %+v, original = %+v", tip, original)
+		}
+		for _, archived := range []bool{false, true} {
+			rows, err := h.manager.ListSides(ctx, h.workspaceID, source.ID, archived)
+			if err != nil || len(rows) != 1 || rows[0].ID != tip.ID {
+				t.Fatalf("visible sides = %+v, %v", rows, err)
+			}
+		}
+		page, err := h.manager.ListPage(
+			ctx,
+			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range page.Sessions {
+			if item.ID == side.ID || item.ID == tip.ID {
+				t.Fatalf("side %q appeared in the main catalog", item.ID)
+			}
+		}
+		all, err := h.db.ListSessionSidesForLifecycle(ctx, h.workspaceID, source.ID)
+		if err != nil || len(all) != 2 {
+			t.Fatalf("lifecycle sides = %+v, %v", all, err)
+		}
+		chain, err := h.db.OwnedSideChain(ctx, h.workspaceID, tip.ID)
+		if err != nil || !slices.Equal(chain.Predecessors, []string{side.ID}) {
+			t.Fatalf("chain = %+v, %v", chain, err)
+		}
+		if err := h.manager.Stop(ctx, tip.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, archived := range []bool{true, false} {
+			if _, err := h.db.SetSessionArchived(ctx, h.workspaceID, source.ID, archived); err != nil {
+				t.Fatalf("main archive %t: %v", archived, err)
+			}
+			rows, err := h.db.ListSessionSides(ctx, h.workspaceID, source.ID, true)
+			if err != nil || len(rows) != 1 || rows[0].ID != tip.ID || (rows[0].ArchivedAt != nil) != archived {
+				t.Fatalf("archived tips = %+v, %v", rows, err)
+			}
+		}
+		h.manager.sessionCatalog = &sideArchiveGuardCatalog{GlobalDB: h.db}
+		if err := h.manager.Delete(ctx, tip.ID); !errors.Is(err, store.ErrSessionNotArchived) {
+			t.Fatalf("archive guard = %v", err)
+		}
+		h.manager.sessionCatalog = h.db
+		for _, id := range []string{side.ID, tip.ID} {
+			if _, err := h.manager.Status(ctx, id); err != nil {
+				t.Fatalf("rollback of %q: %v", id, err)
+			}
+		}
+		if successor, err := h.db.SessionReplacement(ctx, side.ID); err != nil || successor != tip.ID {
+			t.Fatalf("rollback successor = %q, %v", successor, err)
+		}
+		if _, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, tip.ID); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := h.db.ListSessionSidesForLifecycle(ctx, h.workspaceID, source.ID); err != nil || len(rows) != 0 {
+			t.Fatalf("remaining side rows = %+v, %v", rows, err)
+		}
+		for _, key := range []string{"restricted-side", "switch-side"} {
+			receipt, ok, err := h.db.SessionDerivationReceipt(ctx, h.workspaceID, key, store.DefaultProfileID)
+			if err != nil || !ok || receipt.ChildDeletedAt == nil {
+				t.Fatalf("deleted child receipt = %+v, %v", receipt, err)
+			}
+		}
+	})
+	t.Run("Should refuse pending interaction and queued work before replacement", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "busy-side")
+		opts := h.continueOpts(side, "switch-busy")
+		opts.ReplaceSource = true
+		side.mu.Lock()
+		side.PendingInteractions = []store.PendingInteraction{{}}
+		side.mu.Unlock()
+		_, err := h.manager.ContinueSession(ctx, opts)
+		side.mu.Lock()
+		side.PendingInteractions = nil
+		side.mu.Unlock()
+		if !errors.Is(err, ErrDeriveTurnInProgress) {
+			t.Fatalf("pending interaction = %v", err)
+		}
+		if _, _, err := h.db.EnqueueSessionInput(
+			ctx,
+			store.SessionInputQueueInsert{
+				ID:        "waiting",
+				SessionID: side.ID,
+				Text:      "queued",
+				QueueCap:  1,
+				Now:       h.manager.now(),
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveSourceBusy) {
+			t.Fatalf("queued replacement = %v", err)
+		}
+		if successor, err := h.db.SessionReplacement(ctx, side.ID); err != nil || successor != "" {
+			t.Fatalf("unexpected successor = %q, %v", successor, err)
+		}
+	})
+	t.Run("Should roll back a switch when the main session is archived at registration", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fault := &deriveFaultStore{}
+		h := newDeriveHarness(t, fault.option)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "archive-before-switch")
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		fault.mu.Lock()
+		fault.before = func(_ *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+			_, err := h.db.SetSessionArchived(ctx, h.workspaceID, source.ID, true)
+			return err
+		}
+		fault.mu.Unlock()
+		opts := h.continueOpts(side, "archived-parent")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrSessionArchived) {
+			t.Fatalf("archive race = %v", err)
+		}
+		if next, err := h.db.SessionReplacement(ctx, side.ID); err != nil || next != "" {
+			t.Fatalf("unexpected successor = %q, %v", next, err)
+		}
+	})
+	t.Run("Should reject a different main parent at registration", func(t *testing.T) {
+		t.Parallel()
+		fault := &deriveFaultStore{}
+		h := newDeriveHarness(t, fault.option)
+		source := h.newDeriveSource(t)
+		other := h.newDeriveSource(t)
+		side := h.openSide(t, source, "fixed-parent")
+		fault.mu.Lock()
+		fault.before = func(row *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+			row.Lineage.ParentSessionID = other.ID
+			return nil
+		}
+		fault.mu.Unlock()
+		opts := h.continueOpts(side, "wrong-parent")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(t.Context(), opts); err == nil {
+			t.Fatal("switch changed the main parent")
+		}
+		if _, ok, err := h.db.SessionDerivationReceipt(
+			t.Context(),
+			h.workspaceID,
+			opts.IdempotencyKey,
+			store.DefaultProfileID,
+		); err != nil ||
+			ok {
+			t.Fatalf("rolled back receipt = %t, %v", ok, err)
+		}
+	})
+}
+
+// UT-014 keeps the unread revision on the last complete, visible assistant reply.
+func TestSideReplyRevision(t *testing.T) {
+	t.Parallel()
+	t.Run("Should ignore a partial reply and retain the last completed chunk after archival", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "reply-revision")
+		revision := func() int64 {
+			rows, err := h.manager.ListSides(ctx, h.workspaceID, source.ID, true)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("sides = %+v, %v", rows, err)
+			}
+			return rows[0].LastReplyRevision
+		}
+		before := revision()
+		if before == 0 {
+			t.Fatal("missing initial reply revision")
+		}
+		if _, err := h.manager.Rename(ctx, h.workspaceID, side.ID, "New side name"); err != nil {
+			t.Fatal(err)
+		}
+		if got := revision(); got != before {
+			t.Fatalf("rename advanced revision to %d", got)
+		}
+		stream := make(chan acp.AgentEvent, 4)
+		turn := make(chan string, 1)
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			turn <- req.TurnID
+			stream <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: side.ID, TurnID: req.TurnID, Text: "partial text", Timestamp: time.Now().UTC()}
+			return stream, nil
+		}
+		h.driver.mu.Unlock()
+		events, err := h.manager.Prompt(ctx, side.ID, "another question")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeStream := sync.OnceFunc(func() { close(stream) })
+		defer closeStream()
+		waitForCondition(t, "partial assistant message persisted", func() bool {
+			for _, event := range readStoredEvents(t, side) {
+				if strings.Contains(event.Content, "partial text") {
+					return true
+				}
+			}
+			return false
+		})
+		if got := revision(); got != before {
+			t.Fatalf("streaming revision = %d, want %d", got, before)
+		}
+		opts := h.continueOpts(side, "switch-streaming")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveTurnInProgress) {
+			t.Fatalf("active turn replacement = %v", err)
+		}
+		emitDonePromptEvents(stream, side.ID, <-turn)
+		closeStream()
+		collectEvents(t, events)
+		var last int64
+		for _, event := range readStoredEvents(t, side) {
+			if event.Type == acp.EventTypeAgentMessage && event.Sequence > last {
+				last = event.Sequence
+			}
+		}
+		if got := revision(); got != last || got <= before {
+			t.Fatalf("completed revision = %d, want %d", got, last)
+		}
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			output := make(chan acp.AgentEvent, 2)
+			reason := acp.PromptStopReasonCancelled
+			if req.Message == "tool only" {
+				reason = acp.PromptStopReasonEndTurn
+				output <- (acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: req.TurnID, ToolCallID: "tool-only", Timestamp: time.Now().UTC()}).WithTool("Read", json.RawMessage(`{"path":"README.md"}`), false)
+			}
+			output <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, SessionID: side.ID, Timestamp: time.Now().UTC(), PromptStopReason: reason, StopReason: string(reason)}
+			close(output)
+			return output, nil
+		}
+		h.driver.mu.Unlock()
+		for _, message := range []string{"tool only", "cancel without output"} {
+			h.promptSource(t, side.ID, message)
+			if got := revision(); got != last {
+				t.Fatalf("%s advanced revision to %d", message, got)
+			}
+		}
+		if _, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, side.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := revision(); got != last {
+			t.Fatalf("archived revision = %d, want %d", got, last)
 		}
 	})
 }

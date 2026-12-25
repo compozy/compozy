@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderOpen, Globe, KeyRound, Plus, UserRound } from "@compozy/ui/icons";
 import { type ReactNode, useState } from "react";
 
@@ -69,6 +71,8 @@ function CopyPanelFooter({
   onCancel: () => void;
   onSubmit: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <Button
@@ -79,7 +83,7 @@ function CopyPanelFooter({
         disabled={submitting}
         onClick={onCancel}
       >
-        Cancel
+        {m.settings_mcp_cancel({}, { locale })}
       </Button>
       <Button
         type="button"
@@ -89,7 +93,9 @@ function CopyPanelFooter({
         data-testid="mcp-copy-panel-submit"
       >
         {submitting ? <Spinner className="size-3.5" /> : null}
-        {submitting ? "Adding…" : "Add to CompozyOS"}
+        {submitting
+          ? m.settings_mcp_adding({}, { locale })
+          : m.settings_mcp_add_to_compozyos({}, { locale })}
       </Button>
     </>
   );
@@ -108,30 +114,39 @@ function CopyScopePicker({
   submitting: boolean;
   onChange: (scope: CopyScope) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <RadioCardGroup<CopyScope>
-      aria-label="Use it in"
+      aria-label={m.settings_mcp_use_it_in({}, { locale })}
       className="flex flex-col gap-1"
       disabled={submitting}
       value={scope}
       onValueChange={onChange}
       options={[
-        { value: "user", icon: Globe, title: "All projects", description: "Any session" },
+        {
+          value: "user",
+          icon: Globe,
+          title: m.settings_mcp_all_projects({}, { locale }),
+          description: m.settings_mcp_any_session({}, { locale }),
+        },
         ...(profile
           ? [
               {
                 value: "profile" as const,
                 icon: UserRound,
-                title: "This profile",
-                description: `Sessions in ${profile}`,
+                title: m.settings_mcp_this_profile({}, { locale }),
+                description: m.settings_mcp_sessions_in_profile({ profile }, { locale }),
               },
             ]
           : []),
         {
           value: "workspace",
           icon: FolderOpen,
-          title: "Only this project",
-          description: workspaceId ? "Sessions in this project" : "Pick a project first",
+          title: m.settings_mcp_only_this_project({}, { locale }),
+          description: workspaceId
+            ? m.settings_mcp_sessions_in_this_project({}, { locale })
+            : m.settings_mcp_pick_a_project_first({}, { locale }),
           disabled: !workspaceId,
         },
       ]}
@@ -151,10 +166,14 @@ function CopyNameField({
   takenMessage: string | undefined;
   onChange: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   const taken = takenMessage !== undefined;
   return (
     <Field data-invalid={taken ? "true" : undefined}>
-      <FieldLabel htmlFor="mcp-copy-panel-name">Name in CompozyOS</FieldLabel>
+      <FieldLabel htmlFor="mcp-copy-panel-name">
+        {m.settings_mcp_name_in_compozyos({}, { locale })}
+      </FieldLabel>
       <Input
         aria-invalid={taken || undefined}
         className="font-mono"
@@ -163,20 +182,28 @@ function CopyNameField({
         onChange={event => onChange(event.target.value)}
         value={name}
       />
-      {taken ? <FieldError>{takenMessage}. Pick another name.</FieldError> : null}
+      {taken ? (
+        <FieldError>{m.settings_mcp_taken_name({ message: takenMessage }, { locale })}</FieldError>
+      ) : null}
     </Field>
   );
 }
 
 function CopyKeysNote({ keys }: { keys: string[] }) {
+  const locale = useLocale();
+
   if (keys.length === 0) return null;
   return (
     <p className="flex items-start gap-2 rounded-md bg-sunken px-2.5 py-2 text-meta text-muted-foreground shadow-hairline-inset">
       <KeyRound aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
       <span>
-        {keys.length === 1 ? "Its key " : "Its keys "}
+        {keys.length === 1
+          ? m.settings_mcp_its_key({}, { locale })
+          : m.settings_mcp_its_keys({}, { locale })}
         <span className="font-mono text-fg">{keys.join(", ")}</span>{" "}
-        {keys.length === 1 ? "moves" : "move"} into your vault. Nobody sees the value.
+        {keys.length === 1
+          ? m.settings_mcp_copy_single({}, { locale })
+          : m.settings_mcp_copy_many({}, { locale })}
       </span>
     </p>
   );
@@ -199,6 +226,8 @@ export function MCPCopyPanel({
   onSubmit,
   onClose,
 }: MCPCopyPanelProps) {
+  const locale = useLocale();
+
   const [scope, setScope] = useState<CopyScope>("user");
   const [name, setName] = useState(server.name);
   const nameTaken = failure?.code === NAME_TAKEN;
@@ -218,8 +247,16 @@ export function MCPCopyPanel({
       {...(mark
         ? { mark: <KindIcon aria-hidden="true" tone="well" size="sm" glyph={mark} /> }
         : { icon: Plus })}
-      title={`Add ${server.name} to CompozyOS`}
-      subtitle={`From ${runtimeName} · ${remote ? "Remote" : "Runs on this computer"}`}
+      title={m.settings_mcp_add_name_to_compozyos({ name: server.name }, { locale })}
+      subtitle={m.settings_mcp_from_runtime_name_value(
+        {
+          runtime_name: runtimeName,
+          value: remote
+            ? m.settings_mcp_source_remote({}, { locale })
+            : m.settings_mcp_source_local({}, { locale }),
+        },
+        { locale }
+      )}
       onClose={close}
       footer={
         <CopyPanelFooter
@@ -236,9 +273,12 @@ export function MCPCopyPanel({
         </Alert>
       ) : null}
       <p className="text-meta text-muted-foreground">
-        Every CompozyOS session can use it, whichever agent runs it. {runtimeName} keeps its own
-        copy.
-        {canTurnOff ? " You can turn its servers off for CompozyOS sessions." : ""}
+        {m.settings_mcp_every_compozyos_session_can_use_it_whichever_agent({}, { locale })}
+        {runtimeName}
+        {m.settings_mcp_keeps_its_own_copy({}, { locale })}
+        {canTurnOff
+          ? m.settings_mcp_you_can_turn_its_servers_off_for_compozyos({}, { locale })
+          : ""}
       </p>
       <CopyScopePicker
         onChange={setScope}

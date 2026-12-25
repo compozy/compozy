@@ -1,8 +1,9 @@
+import { deriveToolRowStatus } from "@compozy/client-core";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
-import { deriveToolRowStatus } from "@/systems/session/lib/message-parts";
 import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
 import type { SessionMessage } from "@/systems/session/types";
 import claudeGoalLive from "./fixtures/claude-goal-live.json";
@@ -15,7 +16,9 @@ import {
   type SessionTimelinePart,
   type SessionTimelineToolPart,
 } from "../session-timeline.logic";
+import { betweenGroupedCalls } from "../session-timeline-work";
 import { rowContainsPart } from "../session-timeline-reveal";
+import { createThreadRowSizes } from "../thread-row-sizes";
 import { estimateMessageSize } from "../timeline-row-estimates";
 
 function tool(
@@ -98,6 +101,18 @@ describe("session timeline derivation", () => {
     ).toBe(false);
   });
 
+  it("Should name the parts of one content after each message that holds it", () => {
+    // Invariant: a part without its own id or turn takes both from its message, also when two
+    // messages share one content array.
+    // Owner: transcript-to-timeline boundary; canonical suite: this file.
+    const content = [{ type: "text", text: "Done." }];
+    const named = (id: string) =>
+      toTimelineParts({ id, content }).map(part => [part.id, part.turnId]);
+    expect(named("turn-1")).toEqual([["turn-1:0", "turn-1"]]);
+    expect(named("turn-2")).toEqual([["turn-2:0", "turn-2"]]);
+    expect(named("turn-1")).toEqual([["turn-1:0", "turn-1"]]);
+  });
+
   // Captured Claude transcript_delta, before the Goal turn settled: Goal metadata
   // on invisible tool receipts/usage must not divide the completed work rail.
   it.each([true, false])("Should group captured Claude Goal work with active=%s", active => {
@@ -165,7 +180,7 @@ describe("session timeline derivation", () => {
     if (initial?.kind !== "work") throw new Error("expected mixed work");
     expect(initial.entries).toEqual(parts);
     expect(initial.summary).toMatchObject({ entryCount: 2, failedCount: 1 });
-    expect(initial.summary?.label).toBe("2 tools · 2 thoughts · 1 running · thinking");
+    expect(initial.summary?.label).toBe("Read 2 files · 2 thoughts · 1 running · thinking");
     expect(initial.active).toBe(true);
     const settledParts = parts.map(part =>
       part.kind === "tool" ? { ...part, status: "settled" as const } : { ...part, state: "done" }
@@ -217,12 +232,30 @@ describe("session timeline derivation", () => {
     const rows = deriveSessionRows(parts);
     expect(rows.map(row => row.kind)).toEqual(["work", "work", "work", "data", "work", "work"]);
     expect(rows[1]).toMatchObject({ summary: null, entries: [parts[2]] });
-    expect(rows[4]).toMatchObject({ summary: { label: "1 tool · 1 thought · 1 stopped" } });
+    expect(rows[4]).toMatchObject({ summary: { label: "Read file-4.ts · 1 thought · 1 stopped" } });
     expect(
       rows.flatMap<SessionTimelinePart>(row =>
         row.kind === "work" ? row.entries : row.kind === "data" ? row.parts : []
       )
     ).toEqual(parts);
+  });
+
+  it("Should translate the summary without changing the group identity or tool inputs", () => {
+    const previous = getLocalePreference();
+    const calls = [tool(1), tool(2)];
+    const before = deriveSessionRows(calls)[0];
+    try {
+      setLocalePreference("pt-BR");
+      const after = deriveSessionRows(calls)[0];
+      expect(after).toMatchObject({
+        id: before?.id,
+        kind: "work",
+        summary: { label: "Leu 2 arquivos" },
+      });
+      expect(calls).toEqual([tool(1), tool(2)]);
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should collapse a settled run of 8 into one semantic summary row", () => {
@@ -458,7 +491,7 @@ describe("session timeline derivation", () => {
     if (first?.kind !== "work" || last?.kind !== "work") throw new Error("expected work rows");
     // Reasoning is an entry, never an extra tool in the summary.
     expect(first.summary?.label).toBe("Read 2 files");
-    expect(last.summary?.label).toBe("1 tool · 1 thought");
+    expect(last.summary?.label).toBe("Read file-3.ts · 1 thought");
     expect(last.summary?.entryCount).toBe(1);
     expect(last.entries.map(entry => entry.id)).toEqual(["reason-break", "tool-3"]);
   });
@@ -598,6 +631,37 @@ describe("session timeline derivation", () => {
     expect(lone[0]).toMatchObject({ kind: "work", summary: null, active: true });
   });
 
+  const working = { kind: "working", id: "working", turnId: "turn-1" } as const;
+  const groupedThought = {
+    kind: "reasoning",
+    id: "thought",
+    turnId: "turn-1",
+    text: "Plan",
+  } as const;
+  const nextCall = tool(3, { status: "running", result: undefined });
+
+  it.each([
+    { stage: "a grouped pause", parts: [tool(1), tool(2), working], reserve: true },
+    { stage: "a single result", parts: [tool(1), working], reserve: false },
+    { stage: "the next live call", parts: [tool(1), tool(2), nextCall, working], reserve: false },
+    {
+      stage: "mixed reasoning",
+      parts: [groupedThought, tool(1), tool(2), working],
+      reserve: false,
+    },
+    {
+      stage: "a reply",
+      parts: [tool(1), tool(2), text("reply", "Done", "turn-1"), working],
+      reserve: false,
+    },
+    { stage: "turn completion", parts: [tool(1), tool(2)], reserve: false },
+  ])("Should determine live line reservation during $stage", ({ parts, reserve }) => {
+    const rows = deriveSessionRows(parts, {
+      activeTurnId: parts.at(-1)?.kind === "working" ? "turn-1" : undefined,
+    });
+    expect(betweenGroupedCalls(rows)).toBe(reserve);
+  });
+
   it("Should keep the trailing run of the active turn open even when fully settled", () => {
     const rows = deriveSessionRows(
       Array.from({ length: 3 }, (_, index) => tool(index + 1)),
@@ -688,7 +752,7 @@ describe("session timeline derivation", () => {
     // Fixed presentation order regardless of call order; the two same-path
     // Reads count as one distinct file.
     expect(workRow.summary?.label).toBe(
-      "Ran 1 command · Edited b.ts · Read a.ts · Searched once · Used 2 tools"
+      "Ran 1 command · Edited b.ts · Read a.ts · Searched once · 1 MCP call · Used 1 tool"
     );
   });
 
@@ -1127,7 +1191,7 @@ describe("session timeline derivation", () => {
       expect(foldRow.rows.map(row => row.kind)).toEqual(["work"]);
       expect(foldRow.rows[0]).toMatchObject({
         active: false,
-        summary: { label: "1 tool · 1 thought · 1 stopped" },
+        summary: { label: "Read file-1.ts · 1 thought · 1 stopped" },
         expanded: false,
         entries: [{ kind: "reasoning" }, { kind: "tool", status: "interrupted", state }],
       });
@@ -2192,7 +2256,7 @@ describe("allowed permission receipts", () => {
       {
         kind: "work",
         entries: [first, approval, second],
-        summary: { entryCount: 2, label: "2 tools · 2 running" },
+        summary: { entryCount: 2, label: "Read 2 files · 2 running" },
         active: true,
       },
     ]);
@@ -2269,7 +2333,8 @@ describe("allowed permission receipts", () => {
         kind: "work",
         active: true,
         summary: { entryCount: 2 },
-        entries: [{ kind: "tool" }, { kind: "data" }, { kind: "tool" }],
+        entries: [{ kind: "tool" }, { kind: "tool" }],
+        audit: [{ data: { request_id: "35", resolved_by } }],
       });
     }
   );
@@ -2345,6 +2410,35 @@ describe("allowed permission receipts", () => {
     expect(sessionRowEqual(bare, approved)).toBe(false);
     expect(sessionRowEqual(approved, always)).toBe(false);
     expect(sessionRowEqual(approved, approved)).toBe(true);
+  });
+
+  it("matches the provider id in the same turn and collects independent grants once", () => {
+    const grant = {
+      ...permission("grant", "tool-call-2"),
+      data: {
+        type: "permission",
+        request_id: "grant",
+        tool_call_id: "tool-call-2",
+        provider_tool_call_id: "tool-call-1",
+        decision: "allow-once",
+        resolved_by: "policy",
+      },
+    };
+    const orphan = {
+      ...grant,
+      id: "orphan",
+      data: { ...grant.data, request_id: "orphan", provider_tool_call_id: "unlinked" },
+    };
+    const rows = workRows(
+      deriveSessionRows([tool(1, { turnId: "older" }), tool(1), tool(2), grant, orphan])
+    );
+    expect(rows[0]?.approvals).toBeUndefined();
+    expect(rows[1]?.approvals?.get("tool-call-1")).toEqual([grant]);
+    expect(rows[1]?.approvals?.has("tool-call-2")).toBe(false);
+    expect(rows[1]?.audit).toEqual([orphan]);
+    expect(deriveSessionRows([orphan])).toMatchObject([
+      { kind: "work", entries: [], audit: [orphan] },
+    ]);
   });
 
   it("Should reserve height for a receipt the row shows", () => {
@@ -2520,5 +2614,198 @@ describe("transcript component cards", () => {
     expect(estimateMessageSize(content({ type: part.name, data: part.data }))).toBeGreaterThan(
       estimateMessageSize(content())
     );
+  });
+});
+
+it("counts distinct visible files and separates nonexecution outcomes in mixed work", () => {
+  const parts: SessionTimelinePart[] = [
+    tool(1, { toolVisibility: "internal", toolCategory: "read", toolOutcome: "completed" }),
+    tool(2, { toolVisibility: "internal", toolCategory: "read", toolOutcome: "failed" }),
+    tool(3, { args: { file_path: "/tmp/file-2.ts" } }),
+    tool(4, { toolOutcome: "declined", isError: true }),
+    tool(5, { toolOutcome: "timed_out", isError: true }),
+    tool(6, { toolOutcome: "canceled", isError: true }),
+    { kind: "reasoning", text: "why", turnId: "turn-1", id: "thought" },
+  ];
+  for (const locale of ["en", "pt-BR"] as const) {
+    const [row] = deriveSessionRows(parts, {}, locale);
+    expect(row).toMatchObject({
+      kind: "work",
+      summary: {
+        label: locale === "en" ? "Read 4 files · 1 thought" : "Leu 4 arquivos · 1 raciocínio",
+        entryCount: 5,
+        failedCount: 1,
+        declinedCount: 1,
+        timedOutCount: 1,
+        canceledCount: 1,
+      },
+    });
+  }
+});
+
+it("excludes declined and timed-out writes from the turn changed-files summary", () => {
+  const parts: SessionTimelinePart[] = [
+    tool(1, {
+      toolName: "Write",
+      args: { file_path: "/tmp/written.ts", content: "export const a = 1;\n" },
+      toolOutcome: "completed",
+    }),
+    tool(2, {
+      toolName: "Write",
+      args: { file_path: "/tmp/declined.ts", content: "export const b = 2;\n" },
+      toolOutcome: "declined",
+    }),
+    tool(3, {
+      toolName: "Write",
+      args: { file_path: "/tmp/timed-out.ts", content: "export const c = 3;\n" },
+      toolOutcome: "timed_out",
+    }),
+  ];
+  const rows = deriveSessionRows(parts, { foldSettledTurns: true });
+  const changed = rows.find(row => row.kind === "changed-files");
+  expect(changed).toBeDefined();
+  if (changed?.kind !== "changed-files") return;
+  expect(changed.files.map(file => file.path)).toEqual(["/tmp/written.ts"]);
+});
+
+it("summarizes directory listing tools as listings and keeps declined subagent calls as tried", () => {
+  const listed = deriveSessionRows([
+    tool(1, {
+      toolName: "list_directory",
+      canonicalToolId: "Glob",
+      toolCategory: "search",
+      toolTarget: "web/src",
+      args: { path: "web/src" },
+    }),
+    tool(2, {
+      toolName: "Glob",
+      canonicalToolId: "Glob",
+      toolCategory: "search",
+      toolTarget: "**/*.ts",
+      args: { pattern: "**/*.ts" },
+    }),
+  ]);
+  expect(listed[0]).toMatchObject({
+    kind: "work",
+    summary: { label: "Listed src · Searched once" },
+  });
+
+  const browsed = deriveSessionRows([
+    tool(1, { toolName: "compozy__browser_open", toolCategory: "mcp" }),
+    tool(2, { toolName: "compozy__browser_save_screenshot", toolCategory: "read" }),
+  ]);
+  expect(browsed[0]).toMatchObject({ kind: "work", summary: { label: "2 browser steps" } });
+
+  const declinedSubagent = deriveSessionRows([
+    tool(1, {
+      toolName: "compozy__subagent_capabilities",
+      toolCategory: "subagent",
+      toolOutcome: "declined",
+      isError: true,
+    }),
+    tool(2, {
+      toolName: "compozy__subagent_capabilities",
+      toolCategory: "subagent",
+      toolOutcome: "declined",
+      isError: true,
+    }),
+  ]);
+  expect(declinedSubagent[0]).toMatchObject({
+    kind: "work",
+    summary: { label: "Tried to check subagent capabilities", declinedCount: 2 },
+  });
+});
+// Invariant: a mounted row shows the current text of its failure. The client words a failure that
+// came without a text, so a language change replaces that text and nothing else.
+it("refreshes a failed call when only the text of its failure changes", () => {
+  const row = (error: string) =>
+    deriveSessionRows([tool(1, { isError: true, result: { error } })])[0]!;
+  expect(sessionRowEqual(row("Tool execution failed"), row("Tool execution failed"))).toBe(true);
+  expect(sessionRowEqual(row("Tool execution failed"), row("Falha ao executar a ferramenta"))).toBe(
+    false
+  );
+});
+it("compares the presentation by value and refreshes a metadata-only live change", () => {
+  const row = (label: string) =>
+    deriveSessionRows(
+      [
+        tool(1, {
+          status: "running",
+          result: undefined,
+          toolPresentation: { source: "descriptor", label },
+        }),
+      ],
+      { activeTurnId: "turn-1" }
+    )[0]!;
+  expect(sessionRowEqual(row("Inspect"), row("Inspect"))).toBe(true);
+  expect(sessionRowEqual(row("Inspect"), row("Review"))).toBe(false);
+});
+
+// Invariant: the height a row has before it is measured is near its real height, because the
+// difference is a jump of the scrollbar. Owner: the transcript height estimate.
+describe("transcript row heights", () => {
+  const sentence = "The daemon keeps every turn of the session. ";
+  const answer = (...content: unknown[]) => ({ id: "turn-1", role: "assistant", content });
+  const prose = (value: string) => ({ type: "text", text: value });
+  const read = { type: "tool-call", toolCallId: "call-1", toolName: "Read", result: "done" };
+
+  function paneOf(width: number): HTMLElement {
+    const pane = document.createElement("div");
+    Object.defineProperty(pane, "clientWidth", { configurable: true, value: width });
+    return pane;
+  }
+
+  it("Should follow the length of an answer and the space its lines have", () => {
+    const long = answer(prose(sentence.repeat(60)));
+    const height = estimateMessageSize(long, { width: 1_024, textScale: 1 });
+
+    expect(height).toBeGreaterThan(2 * estimateMessageSize(answer(prose(sentence))));
+    expect(estimateMessageSize(long, { width: 420, textScale: 1 })).toBeGreaterThan(height);
+    expect(estimateMessageSize(long, { width: 1_024, textScale: 1.25 })).toBeGreaterThan(height);
+  });
+
+  it("Should give an answer the same height in one part and in many", () => {
+    const text = sentence.repeat(20);
+    const middle = Math.floor(text.length / 2);
+
+    expect(
+      estimateMessageSize(answer(prose(text.slice(0, middle)), prose(text.slice(middle))))
+    ).toBe(estimateMessageSize(answer(prose(text))));
+  });
+
+  it("Should reserve one line for the work an answer folds, whatever the calls are", () => {
+    const calls = Array.from({ length: 12 }, (_, index) => ({ ...read, toolCallId: `c-${index}` }));
+    const folded = estimateMessageSize(answer(...calls, prose(sentence)));
+
+    expect(folded).toBeGreaterThan(estimateMessageSize(answer(prose(sentence))));
+    expect(folded).toBe(estimateMessageSize(answer(read, prose(sentence))));
+  });
+
+  it("Should stop a long prompt at the height where its bubble clamps", () => {
+    const prompt = (repeat: number) => ({
+      id: "prompt-1",
+      role: "user",
+      content: [prose(sentence.repeat(repeat))],
+    });
+
+    expect(estimateMessageSize(prompt(400))).toBeGreaterThan(estimateMessageSize(prompt(1)));
+    expect(estimateMessageSize(prompt(400))).toBe(estimateMessageSize(prompt(200)));
+  });
+
+  it("Should keep the height a row was given while its pane changes width", () => {
+    const message = answer(prose(sentence.repeat(60)));
+    const sizes = createThreadRowSizes();
+    const given = sizes.estimate(message, paneOf(1_024));
+
+    expect(sizes.estimate(message, paneOf(420))).toBe(given);
+    expect(createThreadRowSizes().estimate(message, paneOf(420))).toBeGreaterThan(given);
+  });
+
+  it("Should reopen a transcript with the heights it measured at the same width", () => {
+    const message = answer(prose(sentence));
+    createThreadRowSizes().measured(message, paneOf(1_024), 731);
+
+    expect(createThreadRowSizes().estimate(message, paneOf(1_024))).toBe(731);
+    expect(createThreadRowSizes().estimate(message, paneOf(420))).not.toBe(731);
   });
 });

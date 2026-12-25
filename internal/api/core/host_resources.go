@@ -10,7 +10,7 @@ import (
 )
 
 func (h *BaseHandlers) GetHostResources(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.JSON(http.StatusOK, h.hostResourceSample())
 }
 

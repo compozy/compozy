@@ -52,6 +52,8 @@ func (s *Session) metaLocked() store.SessionMeta {
 		AcceptedRoute:          store.CloneSessionAcceptedRoute(s.acceptedRoute),
 		Liveness:               store.CloneSessionLivenessMeta(s.Liveness),
 		RestartBoundary:        store.CloneSessionRestartCheckpoint(s.restartBoundary),
+		EarlyStopRetry:         s.earlyStopRetry.Clone(),
+		SidePromotion:          s.sidePromotion.Clone(),
 		Derivation:             store.CloneSessionDerivation(s.derivation),
 		ImportedContext:        store.CloneSessionImportedContext(s.importedContext),
 		CreationProfile:        profile,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, TriangleAlert } from "@compozy/ui/icons";
 
 import { Alert, AlertActions, AlertDescription, AlertTitle, Button, Spinner } from "@compozy/ui";
@@ -23,6 +25,8 @@ export function SessionStopAttentionNotice({
   isRetrying,
   onRetry,
 }: SessionStopAttentionNoticeProps) {
+  const locale = useLocale();
+
   return (
     <Alert
       aria-live="polite"
@@ -34,10 +38,10 @@ export function SessionStopAttentionNotice({
     >
       <TriangleAlert aria-hidden="true" className="size-3.5" />
       <AlertTitle data-testid="session-stop-attention-title">
-        Couldn&rsquo;t confirm the agent stopped.
+        {m.transcript_couldnt_confirm_the_agent_stopped({}, { locale })}
       </AlertTitle>
       <AlertDescription data-testid="session-stop-attention-message">
-        CompozyOS will keep trying. You can also try stopping it again now.
+        {m.transcript_compozy_os_will_keep_trying_you_can_also({}, { locale })}
       </AlertDescription>
       {onRetry ? (
         <AlertActions>
@@ -55,7 +59,7 @@ export function SessionStopAttentionNotice({
             ) : (
               <RefreshCw aria-hidden="true" className="size-3" />
             )}
-            Retry stop
+            {m.transcript_retry_stop({}, { locale })}
           </Button>
         </AlertActions>
       ) : null}

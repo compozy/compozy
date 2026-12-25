@@ -6,7 +6,7 @@ persona: Ada
 journey: J-switch-profile-terminal-scope
 expected: Every structured terminal surface resolves exactly one profile scope or an explicitly labelled all-profiles read; asking for both, asking for the aggregate on a change, contradicting a session's own profile, or calling with no project at all is each refused with its own reason, and an unresolvable scope returns nothing rather than everything.
 entry_points: compozy terminal list|get|journal|input-requests --profile and --all-profiles; compozy terminal attach|quote --profile; compozy terminal open|exec|kill|signal|respond|record; HTTP and UDS terminal routes with profile= and all_profiles=; terminal catalog stream; native terminal tools in a session with no project
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260826-terminal-attach-profile-scope
 fix_status: fixed
 retest_status: pass
@@ -15,6 +15,13 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-integrated-terminal-review-r2-20
 last_report: docs/qa/reports/2026-09-01-integrated-terminal-review-r2.md
 overlaps: ET-terminal-profile-segmentation; ET-profile-selection-precedence
 ---
+
+## Verify single-profile interactions (PR #2394)
+
+1. Request activity, a screen with modes, and one journal tail with `all_profiles=true`.
+2. Verify `profile_selection_conflict` even if the caller can list all profiles.
+3. Repeat each read with the owning profile. Check the computer and workspace used by the browser.
+4. Use a different profile for a conditional close. Verify no mutation reaches the original terminal.
 
 qa-impact: 2026-11-03 #1195 made terminal detail, the per-workspace catalog stream, and recording/artifact
 downloads accept the owner-labeled aggregate, and moved every terminal read onto the shared profile read

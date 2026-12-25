@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** Small pieces every team card and row shares. */
 import { Plus } from "@compozy/ui/icons";
 
@@ -37,24 +39,40 @@ function PlaceChip({ place }: { place: AgentTeamPlace }) {
 }
 
 /** Where it works: the busiest places by name, then a count, however many there are. */
-export function AgentPlaceChips({ member }: { member: AgentTeamMember }) {
+export function AgentPlaceChips({
+  member,
+  inCard = false,
+}: {
+  member: AgentTeamMember;
+  inCard?: boolean;
+}) {
+  const locale = useLocale();
+
   const places = [...member.places].sort((left, right) => placeOrder(left) - placeOrder(right));
   if (places.length === 0) {
     return (
       <span className="min-w-0 text-small-body text-pretty text-subtle">
-        Not working anywhere yet
+        {m.agent_not_working_anywhere_yet({}, { locale })}
       </span>
     );
   }
-  const rest = places.length - PLACES_SHOWN;
+  // Leave room for the count when more than two chips would stack in a narrow card.
+  const limit = inCard && places.length > 2 ? 1 : PLACES_SHOWN;
+  const rest = places.length - limit;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 @min-2xl/listing-row:max-w-60 @min-4xl/listing-row:max-w-96">
-      {places.slice(0, PLACES_SHOWN).map(place => (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-1.5 @min-2xl/listing-row:max-w-60 @min-4xl/listing-row:max-w-96",
+        inCard && "relative z-1 justify-end"
+      )}
+    >
+      {places.slice(0, limit).map(place => (
         <PlaceChip key={place.scope} place={place} />
       ))}
       {rest > 0 ? (
         <Pill className="shrink-0" form="plain" size="sm">
-          +{rest} more
+          +{rest}
+          {m.agent_more({}, { locale })}
         </Pill>
       ) : null}
     </div>
@@ -74,10 +92,15 @@ export interface AgentAddPlaceActions {
 export function AgentAddPlaceButton({
   member,
   add,
+  inCard = false,
 }: {
   member: AgentTeamMember;
   add: AgentAddPlaceActions;
+  inCard?: boolean;
 }) {
+  const locale = useLocale();
+
+  const labeled = inCard && member.places.length === 0;
   const taken = new Set(member.places.map(place => place.scope));
   return (
     <AgentScopePicker
@@ -88,12 +111,18 @@ export function AgentAddPlaceButton({
       signedOut={add.signedOut.get(member.provider ?? "") ?? null}
       trigger={
         <Button
-          aria-label={`Add ${member.label} to a project`}
-          size="icon-sm"
+          aria-label={
+            labeled
+              ? m.agent_add_to_project_label({ label: member.label }, { locale })
+              : m.agent_add_label_to_a_project({ label: member.label }, { locale })
+          }
+          className={inCard ? "relative z-1" : undefined}
+          size={labeled ? "sm" : "icon-sm"}
           type="button"
-          variant="quiet"
+          variant={inCard ? "secondary" : "quiet"}
         >
-          <Plus aria-hidden="true" />
+          <Plus aria-hidden="true" data-icon={labeled ? "inline-start" : undefined} />
+          {labeled ? m.agent_add_to_project({}, { locale }) : null}
         </Button>
       }
     />
@@ -103,24 +132,32 @@ export function AgentAddPlaceButton({
 export function AgentNowLine({
   member,
   lastCheckIn,
-  className,
+  inCard = false,
 }: {
   member: AgentTeamMember;
   lastCheckIn: string | null;
-  className?: string;
+  inCard?: boolean;
 }) {
-  const { text, tone } = agentNowLine(member, lastCheckIn);
+  const locale = useLocale();
+
+  const { text, tone } = agentNowLine(member, lastCheckIn, locale);
   const dot = AGENT_STATE_DOT[tone];
   const live = tone === "working" || tone === "needs-you";
   return (
     <span
       className={cn(
-        "flex min-w-0 items-center gap-2 text-small-body",
+        "flex min-w-0 items-start gap-2",
         live ? "text-fg" : "text-muted-foreground",
-        className
+        inCard ? "text-meta" : "text-small-body",
+        inCard && tone === "working" && "text-success",
+        inCard && tone === "needs-you" && "text-attn"
       )}
     >
-      {dot ? <StatusDot className="shrink-0" size="sm" tone={dot} /> : null}
+      {dot && !inCard ? (
+        <span className="inline-flex h-lh shrink-0 items-center">
+          <StatusDot size="sm" tone={dot} />
+        </span>
+      ) : null}
       <span
         className={
           tone === "needs-you" || tone === "paused" ? "wrap-anywhere" : "line-clamp-2 wrap-anywhere"
@@ -134,6 +171,8 @@ export function AgentNowLine({
 }
 
 export function AgentFlags({ member }: { member: AgentTeamMember }) {
+  const locale = useLocale();
+
   return (
     <>
       {member.origin ? (
@@ -148,7 +187,7 @@ export function AgentFlags({ member }: { member: AgentTeamMember }) {
       ) : null}
       {member.invalid ? (
         <Pill size="sm" tone="warning">
-          Can't start
+          {m.agent_cant_start({}, { locale })}
         </Pill>
       ) : null}
     </>

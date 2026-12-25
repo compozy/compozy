@@ -4,6 +4,7 @@ import { useIsMutating } from "@tanstack/react-query";
 
 import { isOperatorPrompt } from "../lib/session-message-payload";
 import { sessionKeys } from "../lib/query-keys";
+import type { SessionRuntimeRenderContextValue } from "../lib/session-runtime-render-context-value";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 
 interface CurrentMessageState {
@@ -12,13 +13,58 @@ interface CurrentMessageState {
   metadata?: unknown;
 }
 
+function deriveMessageActionGate({
+  context,
+  currentMessage,
+  isThreadRunning,
+  rewindsPending,
+}: {
+  context: SessionRuntimeRenderContextValue | null;
+  currentMessage: CurrentMessageState;
+  isThreadRunning: boolean;
+  rewindsPending: number;
+}) {
+  const messageId = typeof currentMessage.id === "string" ? currentMessage.id : "";
+  const durable =
+    context !== null &&
+    currentMessage.role === "user" &&
+    isOperatorPrompt(currentMessage.metadata) &&
+    messageId.length > 0 &&
+    context.durableMessageIds.has(messageId);
+  const hasOpenDecision = context?.hasOpenDecision ?? false;
+  const hasPendingInputs =
+    context?.hasPendingInputs ??
+    (context?.hasOpenDecision === undefined ? (context?.rewindBlocked ?? true) : false);
+  const busyForEdit =
+    isThreadRunning ||
+    context?.sessionRunning === true ||
+    rewindsPending > 0 ||
+    hasOpenDecision ||
+    hasPendingInputs ||
+    (context?.rewindBlocked ?? false);
+  const busyForRewind = rewindsPending > 0 || hasPendingInputs;
+
+  return {
+    context,
+    messageId,
+    durable,
+    busy: busyForEdit,
+    busyForEdit,
+    busyForRewind,
+    hasOpenDecision,
+    hasPendingInputs,
+  };
+}
+
 /**
- * The gates "Rewind to here" and "Fork from here" share. `durable`: a user
- * message the daemon-owned transcript holds (never an optimistic tail or an
- * assistant message). `busy`: a moving transcript has no fence to act on —
- * the thread runs (locally, or per the daemon for a turn started elsewhere), a
- * rewind is pending anywhere in this workspace, or rewind is blocked by an open
- * decision.
+ * Shared gates for message-level user actions ("Fork from here", "Edit message",
+ * and "Rewind to here"):
+ * - `durable`: a user message held by the daemon-owned transcript (never optimistic).
+ * - `busy` / `busyForEdit`: blocked whenever a turn runs, an open decision waits,
+ *   queued inputs exist, or a rewind mutation is in flight.
+ * - `busyForRewind`: blocked only while queued inputs exist or a rewind is in flight;
+ *   an active turn or cancelable open approval/clarification keeps "Rewind to here"
+ *   enabled so the operator can confirm **Stop and rewind** (`_uiux.md` S1).
  */
 export function useSessionMessageActionGate() {
   const computerId = useCurrentComputerId();
@@ -29,18 +75,5 @@ export function useSessionMessageActionGate() {
   const rewindsPending = useIsMutating({
     mutationKey: sessionKeys.forComputer(computerId).rewindConversation(workspaceId),
   });
-  const messageId = typeof currentMessage.id === "string" ? currentMessage.id : "";
-  const durable =
-    context !== null &&
-    currentMessage.role === "user" &&
-    isOperatorPrompt(currentMessage.metadata) &&
-    messageId.length > 0 &&
-    context.durableMessageIds.has(messageId);
-  const busy =
-    isThreadRunning ||
-    context?.sessionRunning === true ||
-    rewindsPending > 0 ||
-    (context?.rewindBlocked ?? true);
-
-  return { context, messageId, durable, busy };
+  return deriveMessageActionGate({ context, currentMessage, isThreadRunning, rewindsPending });
 }

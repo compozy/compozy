@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ComponentProps } from "react";
 import { Workflow } from "@compozy/ui/icons";
 
@@ -40,8 +43,6 @@ export interface AutomationDetailPanelProps {
   status: AutomationDetailStatus;
   /** The entity the route names; the loading skeleton holds the bands that kind has. */
   kind?: "job" | "trigger";
-  /** The routed id: the topbar names it until the automation's own name arrives. */
-  entityId?: string;
   /** Shown by the missing / other-project / error states. */
   statusMessage: string;
   entity: AutomationEntity | undefined;
@@ -74,7 +75,7 @@ export interface AutomationDetailPanelProps {
  */
 export function AutomationDetailPanel(props: AutomationDetailPanelProps) {
   // `status`/`statusMessage` belong to the unavailable states; the loaded page spreads the rest.
-  const { status, statusMessage, kind, entityId, ...loaded } = props;
+  const { status, statusMessage, kind, ...loaded } = props;
   const { entity, view, onBack } = loaded;
   // Transient overlays live above the branch that unmounts: a refetch that
   // briefly empties the record must not slam a sheet shut mid-read.
@@ -85,7 +86,7 @@ export function AutomationDetailPanel(props: AutomationDetailPanelProps) {
   if (status === "loading") {
     return (
       <>
-        <AutomationDetailLoadingChrome entityId={entityId} onBack={onBack} />
+        <AutomationDetailLoadingChrome onBack={onBack} />
         <AutomationDetailSkeleton kind={kind} />
       </>
     );
@@ -113,25 +114,21 @@ export function AutomationDetailPanel(props: AutomationDetailPanelProps) {
   );
 }
 
-/** The topbar while the automation loads: the way back and the routed id, as the router names it. */
-function AutomationDetailLoadingChrome({
-  entityId,
-  onBack,
-}: {
-  entityId?: string;
-  onBack: () => void;
-}) {
+/** The topbar while the automation loads: the way back and the kind of page, never the routed id. */
+function AutomationDetailLoadingChrome({ onBack }: { onBack: () => void }) {
+  const locale = useLocale();
+
   useTopbarSlot({
     onBack,
-    crumbs: [{ id: "catalog", label: "Automations", onSelect: onBack }],
-    crumb: entityId,
+    crumbs: [{ id: "catalog", label: m.automation_automations({}, { locale }), onSelect: onBack }],
+    crumb: m.automation_automation({}, { locale }),
   });
   return null;
 }
 
 type LoadedProps = Omit<
   AutomationDetailPanelProps,
-  "entity" | "view" | "status" | "statusMessage" | "kind" | "entityId"
+  "entity" | "view" | "status" | "statusMessage" | "kind"
 > &
   Omit<ComponentProps<"section">, "children"> & {
     entity: AutomationEntity;
@@ -143,13 +140,13 @@ type LoadedProps = Omit<
   };
 
 /** `Weekdays 09:00 → summarizer` / `Session stopped → software-delivery`. */
-function ruleGist(entity: AutomationEntity, ctx: SentenceContext): string {
+function ruleGist(entity: AutomationEntity, ctx: SentenceContext, locale = getLocale()): string {
   const starts = isAutomationTrigger(entity)
-    ? triggerEventLabel(entity)
-    : describeScheduleStarts(entity, ctx).headline;
+    ? triggerEventLabel(entity, locale)
+    : describeScheduleStarts(entity, ctx, undefined, locale).headline;
   const target = projectAutomationTarget(entity);
   const does = isRetiredAutomationTarget(entity)
-    ? "retired task target"
+    ? m.automation_retired_task_target_2({}, { locale })
     : target.kind === "loop"
       ? target.loopName
       : (ctx.agentLabel?.(target.agentName) ?? target.agentName);
@@ -182,9 +179,11 @@ function AutomationDetailLoaded({
   className,
   ...props
 }: LoadedProps) {
+  const locale = useLocale();
+
   useTopbarSlot({
     onBack,
-    crumbs: [{ id: "catalog", label: "Automations", onSelect: onBack }],
+    crumbs: [{ id: "catalog", label: m.automation_automations({}, { locale }), onSelect: onBack }],
     crumb: view.name,
     actions: (
       <AutomationDetailActions
@@ -214,7 +213,7 @@ function AutomationDetailLoaded({
     >
       {view.source === "dynamic" ? (
         <AutomationDeleteAction
-          consequence={automationDeleteConsequence(entity, sentenceContext.agentLabel)}
+          consequence={automationDeleteConsequence(entity, sentenceContext.agentLabel, locale)}
           hideTrigger
           isPending={state.isDeleting}
           key={`delete:${entity.id}`}
@@ -234,13 +233,13 @@ function AutomationDetailLoaded({
           updatedAt={entity.updated_at}
           view={view}
         />
-        <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
+        <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
           <main className="flex min-w-0 flex-col gap-6">
             <AutomationDetailSection
               data-testid="automation-rule-section"
-              gist={ruleGist(entity, sentenceContext)}
+              gist={ruleGist(entity, sentenceContext, locale)}
               icon={Workflow}
-              label="How it works"
+              label={m.automation_how_it_works({}, { locale })}
             >
               <AutomationRuleCard
                 entity={entity}

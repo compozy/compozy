@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { ListFilter } from "@compozy/ui/icons";
 
 import { Button, FiltersWithSearch, type Filter, type FilterFieldConfig } from "@compozy/ui";
@@ -19,24 +21,26 @@ export interface AutomationListFiltersProps {
 
 /** Automations filter chip bar for composition inside ListingToolbar.Filters. */
 function AutomationListFilters({ state, handlers, projectField }: AutomationListFiltersProps) {
+  const locale = useLocale();
+
   return (
     <FiltersWithSearch<string>
       allowMultiple={false}
       data-testid="automation-list-filters"
-      fields={buildAutomationFilterFields(projectField)}
+      fields={buildAutomationFilterFields(projectField, locale)}
       filters={automationFiltersToChips(state)}
       onChange={(next: Filter<string>[]) => applyAutomationFilterChips(next, handlers)}
       size="sm"
       trigger={
         <Button
-          aria-label="Add filter"
+          aria-label={m.automation_add_filter({}, { locale })}
           data-testid="automation-list-filters-add"
           size="sm"
           type="button"
           variant="ghost"
         >
           <ListFilter aria-hidden="true" />
-          Filter
+          {m.automation_filter({}, { locale })}
         </Button>
       }
     />

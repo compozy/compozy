@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+import { ptBR } from "react-day-picker/locale";
 import * as React from "react";
 import { DayPicker, getDefaultClassNames, type DayButton } from "react-day-picker";
 
@@ -24,6 +26,7 @@ function Calendar({
   components,
   ...props
 }: CalendarProps) {
+  const locale = useLocale();
   const defaultClassNames = getDefaultClassNames();
   const navButton = cn(
     buttonVariants({ variant: "quiet", size: "icon-sm" }),
@@ -32,6 +35,7 @@ function Calendar({
 
   return (
     <DayPicker
+      locale={locale === "pt-BR" ? ptBR : undefined}
       showOutsideDays={showOutsideDays}
       captionLayout={captionLayout}
       className={cn(
@@ -144,8 +148,9 @@ function CalendarDayButton({
       data-range-middle={modifiers.range_middle || undefined}
       className={cn(
         "relative flex aspect-square size-auto w-full min-w-8 rounded-sm font-normal text-inherit tabular-nums active:not-aria-[haspopup]:translate-y-0",
-        "data-today:shadow-[inset_0_0_0_1px_var(--color-line-strong)]",
-        "data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground data-[selected-single=true]:shadow-none data-[selected-single=true]:hover:bg-primary-hover",
+        // The rim and the focus ring are both shadows, so the rim gives way to the ring.
+        "not-focus-visible:not-data-selected-single:data-today:shadow-[inset_0_0_0_1px_var(--color-line-strong)]",
+        "data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground data-[selected-single=true]:hover:bg-primary-hover",
         "data-range-start:bg-primary data-range-start:text-primary-foreground data-range-end:bg-primary data-range-end:text-primary-foreground data-range-middle:rounded-none data-range-middle:bg-transparent",
         "disabled:text-disabled disabled:hover:bg-transparent",
         defaultClassNames.day,

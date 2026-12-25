@@ -34,7 +34,7 @@ func newToolApprovalsSetCommand(deps commandDeps) *cobra.Command {
 			return runToolApprovalCommand(cmd, deps, func(client toolApprovalClient) error {
 				resolution, ok := commandProfileResolution(cmd)
 				if !ok {
-					return errors.New("cli: profile resolution is required")
+					return cliErrorf("cli: profile resolution is required")
 				}
 				profileID := strings.TrimSpace(resolution.Profile.ID)
 				if profileID == "" && resolution.Profile.Name == configDefaultKey {
@@ -112,6 +112,7 @@ func newToolApprovalsListCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Override workspace (ID, name, or path)")
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -166,6 +167,16 @@ func resolveToolApprovalWorkspace(
 	return resolution.ID, nil
 }
 
+func renderToolApprovalExecutionError(err error) (string, bool) {
+	if !usePortuguese() || !errors.Is(err, toolspkg.ErrApprovalGrantInvalid) {
+		return "", false
+	}
+	if message, found := portugueseOutput()[err.Error()]; found {
+		return humanLabel(humanErrorPrefix) + message, true
+	}
+	return "", false
+}
+
 func toolApprovalGrantListBundle(response ToolApprovalGrantListRecord) outputBundle {
 	return listBundle(
 		response,
@@ -198,10 +209,10 @@ func toolApprovalGrantListBundle(response ToolApprovalGrantListRecord) outputBun
 				grant.ProfileName,
 				grant.ToolID.String(),
 				stringOrDash(grant.AgentName),
-				string(grant.Decision),
+				humanLabel(string(grant.Decision)),
 				stringOrDash(grant.AccessScope),
 				stringOrDash(grant.InputDigest),
-				formatTime(grant.LastUsedAt),
+				humanTime(grant.LastUsedAt),
 			}
 		},
 		func(grant ToolApprovalGrantRecord) []string {
@@ -231,8 +242,8 @@ func toolApprovalGrantSetBundle(grant ToolApprovalGrantRecord) outputBundle {
 				{Label: "Grant ID", Value: grant.ID},
 				{Label: authoredContextWorkspaceValue, Value: grant.WorkspaceID},
 				{Label: "Tool ID", Value: grant.ToolID.String()},
-				{Label: "Decision", Value: string(grant.Decision)},
-				{Label: automationScopeValue, Value: scope},
+				{Label: "Decision", Value: humanLabel(string(grant.Decision))},
+				{Label: automationScopeValue, Value: humanLabel(scope)},
 				{Label: agentOutputLabel, Value: stringOrDash(grant.AgentName)},
 			}), nil
 		},

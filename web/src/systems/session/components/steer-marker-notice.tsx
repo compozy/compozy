@@ -1,10 +1,11 @@
+import type { AgentEventPayload } from "@compozy/client-core";
 import { Marker, MarkerMeta } from "@compozy/ui";
 
 import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 
+import { DisclosureOwner } from "../contexts/disclosure-owner";
 import type { SteerMarkerView } from "../lib/steer-marker";
 import { useSteerProvenance } from "../hooks/use-steer-provenance";
-import type { AgentEventPayload } from "../types";
 
 /**
  * The legacy steer line: one quiet marker row when the daemon's marker names
@@ -60,10 +61,14 @@ export function SteerMarkerRow({
     return receipts.length === 0
       ? null
       : receipts.map(receipt => (
-          <SessionSteerReceipt key={receipt.messageId} provenance={receipt} />
+          <DisclosureOwner key={receipt.messageId} id={receipt.messageId}>
+            <SessionSteerReceipt provenance={receipt} />
+          </DisclosureOwner>
         ));
   }
-  return provenance
-    .receiptsForCluster(event, count)
-    .map(receipt => <SessionSteerReceipt key={receipt.messageId} provenance={receipt} />);
+  return provenance.receiptsForCluster(event, count).map(receipt => (
+    <DisclosureOwner key={receipt.messageId} id={receipt.messageId}>
+      <SessionSteerReceipt provenance={receipt} />
+    </DisclosureOwner>
+  ));
 }

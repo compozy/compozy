@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WindowManagerClientCommandReply } from "../lib/window-manager-client-command-frames";
 
@@ -12,7 +15,7 @@ import { paletteClientOp, type PaletteShellHandlers } from "../lib/cmd-palette-c
 import { writePaletteClipboard } from "../lib/cmd-palette-copy";
 import {
   dispatchPaletteCommand,
-  STALE_TARGET_REASON,
+  staleTargetReason,
   type CmdPaletteDispatch,
   type CmdPaletteRunOptions,
   type PaletteDispatchOutcome,
@@ -39,11 +42,17 @@ import { useProfileReadScope } from "@/systems/profiles";
  * Delivers one outcome. Retry rides the toast only where the feedback says
  * re-running is safe, so the button cannot outlive the judgement that allowed it.
  */
-function announce(feedback: PaletteFeedback, retry?: () => void): void {
+function announce(
+  feedback: PaletteFeedback,
+  retry?: () => void,
+  locale: Locale = getLocale()
+): void {
   notifyUser({
     message: feedback.message,
     tone: feedback.tone,
-    ...(feedback.retryable && retry ? { action: { label: "Retry", onClick: retry } } : {}),
+    ...(feedback.retryable && retry
+      ? { action: { label: m.shell_commands_retry({}, { locale }), onClick: retry } }
+      : {}),
   });
 }
 
@@ -96,6 +105,7 @@ export function useCmdPaletteDispatch({
   clientId,
   attachmentToken,
 }: UseCmdPaletteDispatchOptions): CmdPaletteDispatch {
+  const locale = useLocale();
   const { manager } = useOsShell();
   const queryClient = useQueryClient();
   const { destination, key: profileKey } = useProfileReadScope();
@@ -133,7 +143,9 @@ export function useCmdPaletteDispatch({
         clientOps,
         invoke: async (commandId, invokeArgs) => {
           if (workspaceId === null) {
-            throw new Error("This project is still connecting. Try again in a moment.");
+            throw new Error(
+              m.shell_commands_this_project_is_still_connecting_try_again_in({}, { locale })
+            );
           }
           const client = resolveInvokeClientId(clientId);
           const token = resolveInvokeAttachmentToken(attachmentToken);
@@ -176,7 +188,7 @@ export function useCmdPaletteDispatch({
           });
         },
         onFailure: (failed, reason, code) =>
-          announce(invokeFailedFeedback(failed, reason, code), retry),
+          announce(invokeFailedFeedback(failed, reason, code), retry, locale),
         // Raising the overlay clears any previous step first, so the intent is
         // written after it — a fresh palette must not drop the step it opened for.
         requestArgs: target => {
@@ -196,13 +208,17 @@ export function useCmdPaletteDispatch({
         onCompleted: (target, result) => {
           if (result.status === "approval_pending" && result.approval_id) {
             shell.openPaletteExecution();
-            requestPaletteApproval(target, {
-              id: result.approval_id,
-              profile: result.profile_lens.profile_name ?? destination,
-            });
+            requestPaletteApproval(
+              target,
+              {
+                id: result.approval_id,
+                profile: result.profile_lens.profile_name ?? destination,
+              },
+              locale
+            );
             return;
           }
-          announce(invokeCompletedFeedback(target, result));
+          announce(invokeCompletedFeedback(target, result, locale), undefined, locale);
         },
       },
     });
@@ -216,8 +232,12 @@ export function useCmdPaletteDispatch({
     if (command === undefined) {
       // Truthful UI: a chord or menu item pointing at a command the catalog no
       // longer carries reports that rather than doing nothing.
-      announce({ message: STALE_TARGET_REASON, tone: "error", retryable: false });
-      return { status: "refused", reason: STALE_TARGET_REASON };
+      announce(
+        { message: staleTargetReason(locale), tone: "error", retryable: false },
+        undefined,
+        locale
+      );
+      return { status: "refused", reason: staleTargetReason(locale) };
     }
     return await runCommand(command, options);
   };
@@ -228,14 +248,15 @@ export function useCmdPaletteDispatch({
     reply: WindowManagerClientCommandReply
   ) => {
     const handler = paletteClientOp(op);
-    if (handler === null) throw new Error(`Unsupported client operation: ${op}`);
+    if (handler === null)
+      throw new Error(m.shell_commands_unsupported_client_operation({ op }, { locale }));
     return await handler({ ...clientOps, reply }, payload);
   };
 
   const setPinned = async (command: ResolvedPaletteCommand, pinned: boolean) => {
     if (workspaceId === null) {
       notifyUser({
-        message: "This project is still connecting. Try again in a moment.",
+        message: m.shell_commands_this_project_is_still_connecting_try_again_in({}, { locale }),
         tone: "error",
       });
       return;
@@ -243,7 +264,10 @@ export function useCmdPaletteDispatch({
     try {
       await setCmdPalettePin(workspaceId, destination, command.id, pinned);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "could not be saved";
+      const reason =
+        error instanceof Error
+          ? error.message
+          : m.shell_commands_could_not_be_saved({}, { locale });
       notifyUser({ message: `${command.title} — ${reason}`, tone: "error" });
       return;
     }

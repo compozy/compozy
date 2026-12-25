@@ -83,11 +83,20 @@ type SessionTranscriptEpochStore interface {
 }
 
 // SessionLineageUpdate replaces the hierarchy fields of one session's lineage:
-// parent, root, depth, kind, and auto-stop. Governance fields stay untouched.
+// parent, root, depth, kind, and auto-stop. Only a worker take-over replaces
+// the full catalog row, including type and governance, in the same transaction.
 type SessionLineageUpdate struct {
 	SessionID string
 	Lineage   SessionLineage
 	UpdatedAt time.Time
+	TakeOver  *SessionTakeOver
+}
+
+// SessionTakeOver carries the stopped worker's new user row and any creation
+// identity that must match the existing registration.
+type SessionTakeOver struct {
+	Row      SessionInfo
+	Identity *SessionCreationIdentity
 }
 
 // SessionLineageStore rewrites persisted session hierarchy for a reparent.

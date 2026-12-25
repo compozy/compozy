@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { localeFormatter } from "../../lib/locale-formatter";
+import { getLocale } from "@compozy/i18n";
 /**
  * Time axis math for `LaneChart`. Long stretches where no lane has activity collapse into a
  * fixed `LANE_AXIS_BREAK_PX` gap, so short bursts stay readable on a long range.
@@ -123,16 +126,16 @@ export function laneAxisCssBetween(
   return `max(6px, calc(${deltaFrac.toFixed(5)} * (100% - ${fixed}px) + ${deltaBreaks * LANE_AXIS_BREAK_PX}px))`;
 }
 
-const CLOCK_FORMATTER = new Intl.DateTimeFormat(undefined, {
+const CLOCK_FORMATTER = localeFormatter(Intl.DateTimeFormat, {
   hour: "2-digit",
   minute: "2-digit",
   hour12: false,
 });
 
 /** Epoch milliseconds as a 24-hour clock (`16:19`). */
-export function formatLaneClock(ms: number): string {
+export function formatLaneClock(ms: number, locale = getLocale()): string {
   if (!Number.isFinite(ms)) return "";
-  return CLOCK_FORMATTER.format(new Date(ms));
+  return CLOCK_FORMATTER(locale).format(new Date(ms));
 }
 
 /** Evenly spaced ticks, skipping any tick that falls inside a collapsed break. */
@@ -140,7 +143,8 @@ export function buildLaneAxisTicks(
   fromMs: number,
   toMs: number,
   breaks: readonly LaneAxisBreak[],
-  count = 5
+  count = 5,
+  locale = getLocale()
 ): LaneAxisTick[] {
   const safeCount = Math.max(2, count);
   const ticks: LaneAxisTick[] = [];
@@ -150,18 +154,74 @@ export function buildLaneAxisTicks(
     ticks.push({
       id: `tick-${at}`,
       at,
-      label: formatLaneClock(at),
+      label: formatLaneClock(at, locale),
       point: placeOnLaneAxis(at, fromMs, toMs, breaks),
     });
   }
   return ticks;
 }
 
+/** The ticks at least `gap` of the axis apart, always with the first and the last one. */
+export function spacedLaneAxisTicks(
+  ticks: readonly LaneAxisTick[],
+  gap: number
+): ReadonlySet<string> {
+  const first = ticks[0];
+  const last = ticks.at(-1);
+  if (!first || !last) return new Set();
+  const kept = new Set([first.id, last.id]);
+  let previous = first.point.frac;
+  for (const tick of ticks) {
+    if (tick.point.frac - previous < gap || last.point.frac - tick.point.frac < gap) continue;
+    kept.add(tick.id);
+    previous = tick.point.frac;
+  }
+  return kept;
+}
+
 /** A collapsed gap as idle time (`12m idle`, `1h 5m idle`). */
-export function formatLaneIdle(ms: number): string {
+export function formatLaneIdle(ms: number, locale = getLocale()): string {
   const mins = Math.max(1, Math.round(ms / 60_000));
-  if (mins < 60) return `${mins}m idle`;
+  if (mins < 60) return m.ui_content_idle_minutes({ mins }, { locale });
   const hours = Math.floor(mins / 60);
   const rest = mins % 60;
-  return rest > 0 ? `${hours}h ${rest}m idle` : `${hours}h idle`;
+  return rest > 0
+    ? m.ui_content_idle_hours_minutes({ hours, rest }, { locale })
+    : m.ui_content_idle_hours({ hours }, { locale });
+}
+
+/** A stretch of the axis that the caller folds, with its own words. */
+export interface LaneChartFold {
+  id: string;
+  /** ISO 8601 bounds. */
+  from: string;
+  to: string;
+  label: string;
+  /** The records of the stretch are not complete: it is drawn open, not hatched. */
+  uncertain?: boolean;
+}
+
+export interface PlacedLaneFold extends LaneAxisBreak {
+  fold: LaneChartFold;
+}
+
+/** The folds inside the range, in time order. A fold never overlaps the one before it. */
+export function placeLaneFolds(
+  folds: readonly LaneChartFold[],
+  fromMs: number,
+  toMs: number
+): PlacedLaneFold[] {
+  const placed: PlacedLaneFold[] = [];
+  const sorted = folds
+    .map(fold => ({ fold, start: Date.parse(fold.from), end: Date.parse(fold.to) }))
+    .sort((a, b) => a.start - b.start);
+  let cursor = fromMs;
+  for (const item of sorted) {
+    const start = Math.max(cursor, item.start);
+    const end = Math.min(toMs, item.end);
+    if (!(end > start)) continue;
+    placed.push({ fold: item.fold, start, end });
+    cursor = end;
+  }
+  return placed;
 }

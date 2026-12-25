@@ -12,8 +12,12 @@ export function terminalKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...root, "aggregate", selection, profileKey] as const,
     detail: (scope: TerminalScopeKey, terminalId: string) =>
       [...root, "detail", scope.workspaceId, scope.profileKey, terminalId] as const,
+    activity: (scope: TerminalScopeKey, terminalId: string) =>
+      [...root, "activity", scope.workspaceId, scope.profileKey, terminalId] as const,
     read: (scope: TerminalScopeKey, terminalId: string, view: string) =>
       [...root, "read", scope.workspaceId, scope.profileKey, terminalId, view] as const,
+    /** The pending requests of every scope, for a stream that spans projects. */
+    allInputRequests: () => [...root, "input-requests"] as const,
     inputRequests: (scope: TerminalScopeKey) =>
       [...root, "input-requests", scope.workspaceId, scope.profileKey] as const,
     journalScope: (scope: TerminalScopeKey) =>

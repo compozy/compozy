@@ -671,7 +671,25 @@ func (j *fakeJudge) callCount() int {
 type fakeBudgetGuard struct {
 	mu        sync.Mutex
 	snapshots []BudgetBoundarySnapshot
+	reads     int
 	decisions map[BudgetBoundary][]BudgetDecision
+}
+
+// BudgetAllows announces the next scripted decision and leaves it for FlushAndCheck.
+func (g *fakeBudgetGuard) BudgetAllows(_ context.Context, snapshot BudgetBoundarySnapshot) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.reads++
+	if decisions := g.decisions[snapshot.Boundary]; len(decisions) > 0 {
+		return decisions[0].Allowed, nil
+	}
+	return true, nil
+}
+
+func (g *fakeBudgetGuard) readCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.reads
 }
 
 func (g *fakeBudgetGuard) FlushAndCheck(
@@ -697,6 +715,28 @@ func (g *fakeBudgetGuard) boundaries() []BudgetBoundarySnapshot {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]BudgetBoundarySnapshot(nil), g.snapshots...)
+}
+
+// fakeActionSlot models the place of one action in the concurrency limit of its runtime.
+type fakeActionSlot struct {
+	held      bool
+	releases  int
+	onAcquire func()
+}
+
+func (s *fakeActionSlot) Release() {
+	if s.held {
+		s.held = false
+		s.releases++
+	}
+}
+
+func (s *fakeActionSlot) Acquire(context.Context) error {
+	if !s.held {
+		s.held = true
+		s.onAcquire()
+	}
+	return nil
 }
 
 type fakeContextHealth struct {

@@ -1,0 +1,19 @@
+{
+    "mobile_session_title": "Sessão",
+    "mobile_session_back": "Voltar",
+    "mobile_session_cancel": "Cancelar",
+    "mobile_session_actions": "Ações da sessão",
+    "mobile_session_details": "Detalhes da sessão",
+    "mobile_session_details_hint": "Abre os detalhes da sessão",
+    "mobile_session_changes": "Alterações",
+    "mobile_session_loading": "Carregando a sessão",
+    "mobile_session_reconnecting": "Reconectando…",
+    "mobile_session_reconnecting_spoken": "Reconectando",
+    "mobile_session_unreachable_title": "Não foi possível abrir esta sessão",
+    "mobile_session_unreachable_body": "{computer} não responde. Verifique se está online e tente de novo.",
+    "mobile_session_try_again": "Tentar de novo",
+    "mobile_session_moved": "Esta sessão foi movida para {computer}.",
+    "mobile_session_moved_unnamed": "Esta sessão foi movida para outro computador.",
+    "mobile_session_gone": "Esta sessão não existe mais.",
+    "mobile_session_back_to_sessions": "Voltar às sessões"
+}

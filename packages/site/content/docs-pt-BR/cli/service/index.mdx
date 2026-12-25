@@ -1,0 +1,42 @@
+---
+title: "compozy service"
+description: "Gerenciar o daemon persistente do usuário"
+---
+
+## compozy service
+
+Gerenciar o daemon persistente do usuário
+
+### Opções
+
+```
+  -h, --help   ajuda para service
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                  | Descrição                               |
+| -------------------------------------------------------- | --------------------------------------- |
+| [compozy service install](/docs/cli/service/install)     | Instalar e iniciar o serviço do usuário |
+| [compozy service status](/docs/cli/service/status)       | Mostrar o status do serviço do usuário  |
+| [compozy service uninstall](/docs/cli/service/uninstall) | Parar e remover o serviço do usuário    |

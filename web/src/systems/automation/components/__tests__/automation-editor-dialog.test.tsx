@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+
 // Suite: Automation editor (S3)
 // Invariant: one dialog builds any automation; the draft, sentence bar, readiness and
 // displayed request agree, and edit mode locks what the daemon can't change.
@@ -52,6 +54,7 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   useAggregateDestination: () => aggregateDestination.value,
 }));
 
+import * as computersApi from "@/systems/computers/adapters/computers-api";
 import { AutomationEditorDialog } from "../automation-editor-dialog";
 import {
   automationCondition,
@@ -189,6 +192,44 @@ describe("AutomationEditorDialog", () => {
     expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Only if", "04Does"]);
   });
 
+  it("Should count the steps once when a schedule can run on more than one computer", async () => {
+    const computers = vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
+      local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+      computers: [
+        {
+          account_id: "acct_1",
+          id: "cmp_7f3k2q9x",
+          name: "devbox",
+          platform: "linux_x86_64",
+          version: "0.8.0",
+          protocol: { min: 1, max: 1 },
+          status: "connected",
+          enabled: true,
+          plan_state: "ok",
+          route_in_use: null,
+          routes: [],
+          scopes: ["sessions:operate"],
+          load_balancing_weight: 50,
+          diagnosis: null,
+          added_at: "2026-04-01T00:00:00Z",
+          last_connected_at: "2026-04-10T00:00:00Z",
+        },
+      ],
+    });
+    try {
+      render(<EditorHarness />);
+      await screen.findByTestId("automation-run-on-picker");
+
+      expect(sectionTitles()).toEqual(["01Name", "02Where it runs", "03Starts", "04Does"]);
+
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+
+      expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Only if", "04Does"]);
+    } finally {
+      computers.mockRestore();
+    }
+  });
+
   it("UT-091 rewrites the sentence on each change and gates Create on Ready", () => {
     const onSubmit = vi.fn();
     render(<EditorHarness onSubmit={onSubmit} />);
@@ -292,36 +333,68 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).not.toHaveTextContent("UTC");
   });
 
-  it("UT-095 reads out Every… and Once in plain words", () => {
-    render(<EditorHarness draft={readyDraft()} />);
+  it.each([
+    {
+      zone: "the automation time zone",
+      schedule: { mode: "cron" as const, expr: "0 9 * * *" },
+      timeZone: "America/Sao_Paulo",
+      relative: "in 17h",
+    },
+    {
+      zone: "the time zone of the job",
+      schedule: { mode: "cron" as const, expr: "0 9 * * *", timezone: "Asia/Tokyo" },
+      timeZone: "Asia/Tokyo",
+      relative: "in 5h",
+    },
+  ])("Should show the runs at their real times in $zone", ({ schedule, timeZone, relative }) => {
+    automationTimeZone.value = "America/Sao_Paulo";
+    render(<EditorHarness draft={readyDraft({ schedule })} />);
+    expect(readout()).toHaveTextContent(`Every day at 09:00 ${timeZone} · next ${relative}`);
+
+    togglePreview();
+    expect(screen.getByTestId("automation-preview")).toHaveTextContent(timeZone);
+    const [first] = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+    expect(first).toHaveTextContent(relative);
+    expect(first).toHaveTextContent("Thu Oct 8, 09:00");
+  });
+
+  it("UT-095 reads out Every… and Once in plain words and uses zero native time inputs", () => {
+    const { container } = render(<EditorHarness draft={readyDraft()} />);
+    expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId("automation-schedule-mode-every"));
     fireEvent.click(screen.getByRole("button", { name: "30m" }));
     expect(readout()).toHaveTextContent("Runs every 30 minutes, starting right after you save.");
 
     fireEvent.click(screen.getByTestId("automation-schedule-mode-at"));
-    fireEvent.change(screen.getByLabelText("Date and time"), {
-      target: { value: "2026-10-08T09:00" },
-    });
-    expect(readout()).toHaveTextContent("Runs once, in 14h (Thu Oct 8, 09:00 UTC), then stops.");
-    expect(sentence()).toHaveTextContent("Once on Thu Oct 8 at 09:00 UTC,");
+    const onceTrigger = screen
+      .getByTestId("automation-once-at-picker")
+      .querySelector<HTMLButtonElement>('[data-slot="date-time-picker-trigger"]');
+    expect(onceTrigger).not.toBeNull();
+    fireEvent.click(onceTrigger!);
+    fireEvent.click(screen.getByRole("button", { name: "In 1 hour" }));
+    expect(readout()).toHaveTextContent("Runs once, in 1h (Wed Oct 7, 20:00 UTC), then stops.");
+    expect(sentence()).toHaveTextContent("Once on Wed Oct 7 at 20:00 UTC,");
   });
 
-  it("UT-096 flags a past time and a malformed expression, and offers no time-zone control", () => {
-    render(<EditorHarness draft={readyDraft()} />);
+  it("UT-096 flags a past time and a malformed expression, and offers a per-job IANA time zone picker", () => {
+    const { unmount } = render(<EditorHarness draft={readyDraft()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit expression" }));
     fireEvent.change(screen.getByLabelText("Cron expression"), { target: { value: "0 9 * *" } });
     expect(screen.getByLabelText("Cron expression")).toHaveAttribute("aria-invalid", "true");
     expect(readout()).toHaveTextContent("Needs 5 parts: min · hour · day · month · weekday.");
     expect(status()).toHaveTextContent("Needs a fix");
+    expect(screen.getByTestId("automation-schedule-timezone-select")).toBeInTheDocument();
+    unmount();
 
-    fireEvent.click(screen.getByTestId("automation-schedule-mode-at"));
-    fireEvent.change(screen.getByLabelText("Date and time"), {
-      target: { value: "2026-10-01T09:00" },
-    });
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "at", time: "2026-10-01T09:00:00Z" } })}
+      />
+    );
     expect(readout()).toHaveTextContent("That time is in the past. It would never run.");
-    expect(screen.queryByLabelText(/time zone/i)).not.toBeInTheDocument();
+    expect(status()).toHaveTextContent("Needs a fix");
   });
 
   it("UT-097 offers exactly four events, and a hook start needs its name", () => {
@@ -359,7 +432,7 @@ describe("AutomationEditorDialog", () => {
       "Link automations always live in User. They aren't tied to one project."
     );
     fireEvent.change(screen.getByLabelText("Link name"), { target: { value: "deploy" } });
-    fireEvent.change(screen.getByLabelText("Webhook id"), { target: { value: "wbh_abc123" } });
+    fireEvent.change(screen.getByLabelText("Webhook ID"), { target: { value: "wbh_abc123" } });
     const secret = screen.getByLabelText(/Signing secret/);
     expect(secret).toHaveAttribute("type", "password");
     expect(screen.getByText(/CompozyOS never shows it again\./)).toBeInTheDocument();
@@ -404,6 +477,25 @@ describe("AutomationEditorDialog", () => {
     expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
   });
 
+  it("Should insert the project template unchanged from a localized event chip", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<EditorHarness draft={readyDraft()} />);
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
+      prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+      fireEvent.click(screen.getByRole("button", { name: "Inserir projeto" }));
+      expect(prompt).toHaveValue("Summarize yesterday's sessions.{{ .WorkspaceID }}");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("UT-100 shows the agent message hint per start and the Loop inputs with event mapping", () => {
     render(<EditorHarness draft={readyDraft()} />);
     expect(screen.getByText("Sent as written.")).toBeInTheDocument();
@@ -414,7 +506,7 @@ describe("AutomationEditorDialog", () => {
       within(details)
         .getAllByRole("button")
         .map(chip => chip.textContent)
-    ).toEqual(["session_id", "agent_name", "stop_reason", "workspace"]);
+    ).toEqual(["session_id", "agent_name", "stop_reason", "project"]);
     const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
     prompt.setSelectionRange(prompt.value.length, prompt.value.length);
     fireEvent.click(within(details).getByRole("button", { name: "Insert stop_reason" }));
@@ -430,20 +522,57 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).toHaveTextContent("start the Loop review-and-fix.");
   });
 
-  it("UT-101 offers agent, always-on, and Loop targets without Create a task, and moves always-on back to agent on schedule", () => {
-    render(<EditorHarness draft={readyDraft()} />);
+  it("UT-101 offers agent, always-on, and Loop targets without Create a task, and preserves always-on across Trigger <-> Schedule switches [IT-008]", async () => {
+    alwaysOnInstances.read = async () => [
+      agentInstanceFixture({
+        id: "ainst-project",
+        agent_name: "triage",
+        label: "Triage Lead",
+        workspace_id: "ws_test",
+        scope: "checkout-api",
+      }),
+    ];
+    render(
+      <EditorHarness
+        draft={readyDraft({
+          schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+        })}
+      />
+    );
 
     expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
-    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
+    expect(screen.getByTestId("automation-does-always-on")).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId("automation-does-always-on"));
+    expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("automation-always-on-schedule-fields")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("automation-delivery-report-always"));
+    fireEvent.click(screen.getByTestId("automation-respect-quiet-switch"));
+    fireEvent.click(screen.getByTestId("automation-required-read-add"));
+    fireEvent.change(screen.getByLabelText("Read ID"), { target: { value: "ana-thread" } });
+    fireEvent.change(screen.getByLabelText("Read tool"), {
+      target: { value: "mcp__gmail__get_thread" },
+    });
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
-    expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("automation-does-always-on"));
     expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(screen.getByTestId("automation-start-schedule"));
-    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
-    expect(screen.getByTestId("automation-does-agent")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("automation-schedule-timezone")).toHaveTextContent(
+      "· America/Sao_Paulo"
+    );
+    expect(screen.getByTestId("automation-delivery-report-always")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("automation-respect-quiet-switch")).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+    expect(screen.getByLabelText("Read ID")).toHaveValue("ana-thread");
+    expect(screen.getByLabelText("Read tool")).toHaveValue("mcp__gmail__get_thread");
   });
 
   it("UT-102 needs a fix when the Loop can't start this way or no agent exists", () => {
@@ -487,6 +616,10 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-options-toggle"));
     expect(screen.getByTestId("automation-missed-runs")).toBeInTheDocument();
+    const failureLimit = screen.getByLabelText("Failed runs in a row");
+    expect(failureLimit).toHaveValue(5);
+    fireEvent.change(failureLimit, { target: { value: "" } });
+    expect(failureLimit).toHaveValue(0);
     fireEvent.click(screen.getByTestId("automation-retry-backoff"));
     expect(screen.getByTestId("automation-options-summary")).toHaveTextContent(
       "Up to 3 retries · up to 12/hour · skip missed · on"
@@ -494,6 +627,7 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
     expect(screen.queryByTestId("automation-missed-runs")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Failed runs in a row")).not.toBeInTheDocument();
     unmount();
 
     const { unmount: unmountOff } = render(
@@ -629,7 +763,7 @@ describe("AutomationEditorDialog", () => {
     expect(screen.getByRole("button", { name: "Monday" })).toBeEnabled();
   });
 
-  it("m-16 saves an edit that keeps a one-shot time already past, but not a new past time", () => {
+  it("m-16 saves an edit that keeps a one-shot time already past, and needs a fix when cleared", () => {
     render(
       <EditorHarness
         draft={readyDraft({ schedule: { mode: "at", time: "2026-10-01T09:00:00Z" } })}
@@ -640,10 +774,50 @@ describe("AutomationEditorDialog", () => {
     expect(status()).toHaveTextContent("Ready");
     expect(submit()).toBeEnabled();
 
-    fireEvent.change(screen.getByLabelText("Date and time"), {
-      target: { value: "2026-10-02T09:00" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear date and time" }));
     expect(status()).toHaveTextContent("Needs a fix");
+  });
+
+  it("Should open and save a schedule that an agent wrote with weekday names", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "0 9 * * MON-FRI" } })}
+        mode="edit"
+      />
+    );
+
+    expect(readout()).toHaveTextContent("Every weekday at 09:00 UTC");
+    expect(screen.getByRole("button", { name: "Friday" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "false");
+    expect(submit()).toBeEnabled();
+  });
+
+  it("Should save an edit that keeps a schedule which the form cannot read", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "CRON_TZ=Asia/Tokyo 0 9 * * *" } })}
+        mode="edit"
+      />
+    );
+    expect(submit()).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Cron expression"), {
+      target: { value: "CRON_TZ=Asia/Tokyo 0 25 * * *" },
+    });
+    expect(submit()).toBeDisabled();
+  });
+
+  it("Should need a fix when all days of a saved schedule are cleared", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "0 8 * * 1" } })}
+        mode="edit"
+      />
+    );
+    expect(submit()).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Monday" }));
+    expect(submit()).toBeDisabled();
   });
 
   it("m-19 never submits while a save is pending", () => {
@@ -735,12 +909,24 @@ describe("AutomationEditorDialog", () => {
       return readyDraft({ start: "event", agent_name: "" });
     }
 
-    it("Should lock the always-on target on a schedule", () => {
-      render(<EditorHarness draft={readyDraft()} />);
+    it("Should allow the always-on target on a schedule with responsibility controls [IT-008]", async () => {
+      alwaysOnInstances.read = async () => [GLOBAL_TRIAGE];
+      render(<EditorHarness draft={readyDraft({ agent_name: "" })} />);
 
       const target = screen.getByTestId("automation-does-always-on");
-      expect(target).toBeDisabled();
-      expect(target).toHaveTextContent("Only events and links can reach an always-on agent");
+      expect(target).toBeEnabled();
+      fireEvent.click(target);
+
+      const agent = await screen.findByTestId("automation-always-on-agent");
+      await screen.findByRole("option", { name: "Triage Lead" });
+      fireEvent.change(agent, { target: { value: "triage" } });
+      fireEvent.change(screen.getByTestId("automation-always-on-scope"), { target: { value: "" } });
+
+      expect(screen.getByTestId("automation-always-on-schedule-fields")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-delivery-check")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-respect-quiet-switch")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-expires-at-picker")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-required-read-add")).toBeInTheDocument();
     });
 
     it("Should show no status while instances load", async () => {
@@ -797,4 +983,33 @@ describe("AutomationEditorDialog", () => {
       expect(screen.getByTestId("automation-always-on-scope")).toHaveValue("");
     });
   });
+});
+
+it("Should retain the edited name and schedule when the language changes", () => {
+  const previous = getLocalePreference();
+  try {
+    render(<EditorHarness draft={readyDraft()} />);
+    const input = screen.getByTestId("automation-name-input");
+    fireEvent.change(input, { target: { value: "my-name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Weekdays 9am" }));
+    const monday = screen.getByRole("button", { name: "Monday" });
+    monday.focus();
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByRole("button", { name: "segunda-feira" })).toBe(monday);
+    expect(monday).toHaveFocus();
+    expect(monday).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Dias úteis às 9h" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("automation-name-input")).toHaveValue("my-name");
+    fireEvent.click(monday);
+    expect(readout()).toHaveTextContent("0 9 * * 2-5");
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

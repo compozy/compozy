@@ -7,7 +7,11 @@ package api_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -36,6 +40,9 @@ import (
 const remoteFixtureEmail = "remote-lab@example.test"
 const remoteFixtureStream = "/api/terminals/test/stream"
 
+// remoteFixtureSessionStream is a stream that sessions:operate admits, so a phone can open it.
+const remoteFixtureSessionStream = "/api/workspaces/test/sessions/test/stream"
+
 type remoteHostLab struct {
 	test    authFixture
 	paths   config.HomePaths
@@ -47,15 +54,26 @@ type remoteHostLab struct {
 	member  remoteTestDevice
 }
 
+// labRemoteHost serves the host without the daemon emitter, so phones get no notification.
+type labRemoteHost struct{ *remotehost.Host }
+
+func (labRemoteHost) PushStatus(context.Context) remoteproto.PushStatus {
+	return remoteproto.PushStatus{}
+}
+
+func (labRemoteHost) SendTestPush(context.Context, remoteproto.DeviceID) (remoteproto.PushTestResult, error) {
+	return remoteproto.PushTestResult{}, errors.ErrUnsupported
+}
+
 func newRemoteHostLab(t *testing.T, f authFixture, home string) *remoteHostLab {
 	t.Helper()
-	t.Setenv("COMPOZY_HOME", home)
-	t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
 	paths, err := config.ResolveHomePathsFrom(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, "remote.db"))
+	dbPath := filepath.Join(home, "remote.db")
+	seedFreshDaemonAccountDB(t, dbPath)
+	db, err := globaldb.OpenGlobalDB(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +82,7 @@ func newRemoteHostLab(t *testing.T, f authFixture, home string) *remoteHostLab {
 			t.Errorf("close remote host database: %v", err)
 		}
 	})
-	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
+	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now), cloudclient.WithBaseURL(f.replica.Server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,12 +140,47 @@ func (l *remoteHostLab) start(t *testing.T, storage remotehost.Store, operator h
 	return remotetest.DialTunnel(t, address, descriptor, l.test.clock.Now)
 }
 
+// startHosted starts the computer with the hosted route on and connects to it as a phone does.
+func (l *remoteHostLab) startHosted(t *testing.T, storage remotehost.Store, operator http.Handler) *remotetest.Tunnel {
+	t.Helper()
+	giveHostedPro(t, l.test, l.owner.account)
+	cfg := config.DefaultRemoteConfig()
+	cfg.Listener = "127.0.0.1:0"
+	cfg.HostedListener = fmt.Sprintf("127.0.0.1:%d", testutil.FreeTCPPort(t))
+	cfg.CloudRoute.Enabled = true
+	l.startHost(t, storage, operator, cfg)
+	testutil.Eventually(t, "computer publishes its hosted hostname", 5*time.Second, func() bool {
+		return l.host.Status().CloudRoute.Hostname != nil
+	})
+	return dialHostedListener(t, l.test, *l.host.Status().CloudRoute.Hostname, cfg.HostedListener)
+}
+
+// holdHostedConnector keeps the hosted route without a connector process. The hosted listener
+// still serves the assigned hostname, so dialHostedListener takes the place of the edge.
+func holdHostedConnector(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func dialHostedListener(t *testing.T, f authFixture, hostname, listener string) *remotetest.Tunnel {
+	t.Helper()
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: listener})
+	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		req.Host = hostname
+		proxy.ServeHTTP(w, req)
+	}))
+	t.Cleanup(edge.Close)
+	address := edge.Listener.Addr().String()
+	return remotetest.DialTunnel(t, address, remotetest.TunnelDescriptor(t, address), f.clock.Now)
+}
+
 func (l *remoteHostLab) startHost(
 	t *testing.T, storage remotehost.Store, operator http.Handler, cfg config.RemoteConfig,
 ) {
 	t.Helper()
 	host, err := remotehost.NewHost(t.Context(), storage, l.cloud, l.service, cfg, remotehost.HostOptions{
 		Now: l.test.clock.Now, Operator: operator,
+		Home: l.paths.HomeDir, InstallCloudflared: holdHostedConnector,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +230,7 @@ func (l *remoteHostLab) startUDS(t *testing.T) {
 		udsapi.WithSessionManager(manager),
 		udsapi.WithObserver(observer),
 		udsapi.WithWorkspaceResolver(workspaces),
-		udsapi.WithRemoteHost(l.host),
+		udsapi.WithRemoteHost(labRemoteHost{Host: l.host}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -230,9 +283,12 @@ func remoteScopeFixture(closed *atomic.Bool) http.Handler {
 			p, _ := remotehost.PrincipalFromContext(c.Request.Context())
 			c.JSON(http.StatusOK, p.Scopes)
 		})
-		routes.Group(remoteFixtureStream, remoteproto.ScopeTerminal).GET("", func(c *gin.Context) {
-			serveTerminalFixture(c, closed)
-		})
+		for path, scope := range map[string]remoteproto.Scope{
+			remoteFixtureStream:        remoteproto.ScopeTerminal,
+			remoteFixtureSessionStream: remoteproto.ScopeSessions,
+		} {
+			routes.Group(path, scope).GET("", func(c *gin.Context) { serveTerminalFixture(c, closed) })
+		}
 	})
 }
 
@@ -259,12 +315,20 @@ func openRemoteTerminal(
 	t *testing.T, l *remoteHostLab, tunnel *remotetest.Tunnel, device remoteTestDevice, mint remoteproto.MintResponse,
 ) *websocket.Conn {
 	t.Helper()
-	socket := tunnel.OpenStream(t, l.input(t, http.MethodGet, remoteFixtureStream, nil, device, mint))
+	return openRemoteStream(t, l, tunnel, remoteFixtureStream, device, mint)
+}
+
+func openRemoteStream(
+	t *testing.T, l *remoteHostLab, tunnel *remotetest.Tunnel, path string, device remoteTestDevice,
+	mint remoteproto.MintResponse,
+) *websocket.Conn {
+	t.Helper()
+	socket := tunnel.OpenStream(t, l.input(t, http.MethodGet, path, nil, device, mint))
 	if err := socket.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, frame, err := socket.ReadMessage(); err != nil || string(frame) != "ready" {
-		t.Fatalf("remote terminal did not start: %v", err)
+		t.Fatalf("remote stream %s did not start: %v", path, err)
 	}
 	return socket
 }

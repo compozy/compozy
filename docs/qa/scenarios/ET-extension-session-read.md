@@ -27,3 +27,9 @@ qa_status: pending
 5. Subscribe to `message.start` and `message.end`. Have the provider send a usage
    update between two text deltas. Verify one start and one end for the same
    message ID, with the full redacted text in `message.end`.
+
+## Immediate turn observer (#1813)
+
+Subscribe to `sessions/changed` for an annotated session. Read the session on each notification without a delay.
+Hold a prompt until the subscriber receives `working` and the running turn ID. Complete the prompt.
+Verify that the subscriber receives `idle` and the same turn ID with state `completed`. Do not send another prompt.

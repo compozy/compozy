@@ -11,6 +11,11 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+const (
+	subagentSessionNotFound = "session_not_found: Session %s not found."
+	subagentIDNotFound      = "subagent_not_found: subagent %s not found"
+)
+
 type SubagentListQuery struct {
 	Archived string
 	Origin   string
@@ -38,7 +43,7 @@ func (c *daemonClient) ListSessionSubagents(
 	var result contract.SubagentListPayload
 	path, err := c.sessionScopedPath(ctx, id, "/subagents")
 	if err != nil {
-		return result, subagentClientError(err, "session_not_found", "Session "+id+" not found.")
+		return result, subagentClientError(err, subagentSessionNotFound, id)
 	}
 	values := url.Values{}
 	if query.Archived != "" {
@@ -57,7 +62,7 @@ func (c *daemonClient) ListSessionSubagents(
 		values.Set("limit", strconv.Itoa(query.Limit))
 	}
 	err = c.doJSON(ctx, http.MethodGet, path, values, nil, &result)
-	return result, subagentClientError(err, "session_not_found", "Session "+id+" not found.")
+	return result, subagentClientError(err, subagentSessionNotFound, id)
 }
 
 func (c *daemonClient) GetSubagent(ctx context.Context, workspaceID, id string) (contract.SubagentPayload, error) {
@@ -70,7 +75,7 @@ func (c *daemonClient) GetSubagent(ctx context.Context, workspaceID, id string) 
 		return result, err
 	}
 	err = c.doJSON(ctx, http.MethodGet, path, nil, nil, &result)
-	return result, subagentClientError(err, "subagent_not_found", "subagent "+id+" not found")
+	return result, subagentClientError(err, subagentIDNotFound, id)
 }
 
 func (c *daemonClient) CancelSubagent(
@@ -83,7 +88,7 @@ func (c *daemonClient) CancelSubagent(
 		return result, err
 	}
 	err = c.doJSON(ctx, http.MethodPost, path+"/cancel", nil, contract.SubagentCancelRequest{Reason: reason}, &result)
-	return result, subagentClientError(err, "subagent_not_found", "subagent "+id+" not found")
+	return result, subagentClientError(err, subagentIDNotFound, id)
 }
 
 // DeleteSubagent permanently removes a delegated subagent and its child session.
@@ -146,7 +151,7 @@ func subagentClientPath(workspaceID, id string) (string, error) {
 	return "/api/workspaces/" + url.PathEscape(workspaceID) + "/subagents/" + url.PathEscape(id), nil
 }
 
-func subagentClientError(err error, notFoundCode, notFoundMessage string) error {
+func subagentClientError(err error, notFoundLabel, id string) error {
 	if err == nil {
 		return nil
 	}
@@ -155,7 +160,7 @@ func subagentClientError(err error, notFoundCode, notFoundMessage string) error 
 		return err
 	}
 	if apiError.statusCode == http.StatusNotFound {
-		return fmt.Errorf("%s: %s", notFoundCode, notFoundMessage)
+		return cliErrorf(notFoundLabel, id)
 	}
 	if apiError.payload.Code != "" {
 		return fmt.Errorf("%s: %s", apiError.payload.Code, apiError.payload.Error)
@@ -184,5 +189,5 @@ func (c *daemonClient) findSubagent(ctx context.Context, id string) (contract.Su
 			return row, err
 		}
 	}
-	return contract.SubagentPayload{}, fmt.Errorf("subagent_not_found: subagent %s not found", id)
+	return contract.SubagentPayload{}, cliErrorf(subagentIDNotFound, id)
 }

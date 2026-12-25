@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"encoding/json"
+	"sync"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -14,54 +15,56 @@ const (
 	skillsCatalogKey = "catalog"
 )
 
-var skillTools = []toolspkg.Descriptor{
-	skillDescriptor(nativeDescriptor(
-		toolspkg.ToolIDSkillList,
-		"skill_list",
-		"Skill List",
-		"List skills with source origin through the existing skill registry.",
-		skillListInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
-		[]string{skillsSkillsKey, skillsCatalogKey},
-		[]string{"available skills", "skill registry"},
-	), skillCatalogOutputSchema),
-	skillDescriptor(nativeDescriptor(
-		toolspkg.ToolIDSkillSearch,
-		"skill_search",
-		"Skill Search",
-		"Search skills with source origin through the existing skill registry.",
-		skillSearchInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
-		[]string{skillsSkillsKey, skillsCatalogKey},
-		[]string{"find skills", "skill registry search"},
-	), skillCatalogOutputSchema),
-	skillDescriptor(nativeDescriptor(
-		toolspkg.ToolIDSkillView,
-		"skill_view",
-		"Skill View",
-		"Read one skill body or resource with source origin and exposure health.",
-		skillViewInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
-		[]string{skillsSkillsKey, skillsCatalogKey, "content"},
-		[]string{"skill body", "skill instructions"},
-	), skillViewOutputSchema),
-}
+var skillTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		skillDescriptor(nativeDescriptor(
+			toolspkg.ToolIDSkillList,
+			"skill_list",
+			"Skill List",
+			"List skills with source origin through the existing skill registry.",
+			skillListInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
+			[]string{skillsSkillsKey, skillsCatalogKey},
+			[]string{"available skills", "skill registry"},
+		), skillCatalogOutputSchema),
+		skillDescriptor(nativeDescriptor(
+			toolspkg.ToolIDSkillSearch,
+			"skill_search",
+			"Skill Search",
+			"Search skills with source origin through the existing skill registry.",
+			skillSearchInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
+			[]string{skillsSkillsKey, skillsCatalogKey},
+			[]string{"find skills", "skill registry search"},
+		), skillCatalogOutputSchema),
+		skillDescriptor(nativeDescriptor(
+			toolspkg.ToolIDSkillView,
+			"skill_view",
+			"Skill View",
+			"Read one skill body or resource, its outline, or one section, with source origin and exposure health.",
+			skillViewInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDCatalog},
+			[]string{skillsSkillsKey, skillsCatalogKey, "content"},
+			[]string{"skill body", "skill instructions"},
+		), skillViewOutputSchema),
+	}
+})
 
 func skillDescriptors() []toolspkg.Descriptor {
-	descriptors := make([]toolspkg.Descriptor, 0, len(skillTools))
-	for _, descriptor := range skillTools {
+	descriptors := make([]toolspkg.Descriptor, 0, len(skillTools()))
+	for _, descriptor := range skillTools() {
 		if descriptor.ID == toolspkg.ToolIDSkillList || descriptor.ID == toolspkg.ToolIDSkillSearch {
 			descriptor = withResultViews(descriptor, skillCatalogCompactSchema, string(descriptor.OutputSchema))
 		}
@@ -107,6 +110,16 @@ const skillViewInputSchema = `{
 		"file":{
 			"type":"string",
 			"description":"Skill-relative resource path exactly as listed by the skill, for example references/terminal.md."
+		},
+		"section":{
+			"type":"string",
+			"description":
+				"Heading of the document. Returns this heading with its text and subsections instead of the complete document."
+		},
+		"outline":{
+			"type":"boolean",
+			"description":
+				"Returns the headings of the document and their sizes in bytes, without the text. Do not combine with section."
 		}
 	},
 	"not":{"required":["name","command_id"]},
@@ -137,7 +150,7 @@ const skillCatalogOutputSchema = `{
 
 const skillViewOutputSchema = `{
 	"type":"object",
-	"required":["skill","content"],
+	"required":["skill"],
 	"properties":{
 		"skill":{
 			"type":"object",
@@ -174,7 +187,25 @@ const skillViewOutputSchema = `{
 				}
 			}
 		},
-		"content":{"type":"string"},
+		"content":{
+			"type":"string",
+			"description":"Complete document, or the requested section. Absent when outline is true."
+		},
+		"section":{"type":"string","description":"The requested section heading."},
+		"outline":{
+			"type":"array",
+			"description":"Headings in document order. Present only when outline is true.",
+			"items":{
+				"type":"object",
+				"required":["level","heading","bytes"],
+				"properties":{
+					"level":{"type":"integer"},
+					"heading":{"type":"string"},
+					"bytes":{"type":"integer","description":"Size of the heading with its text and subsections."}
+				},
+				"additionalProperties":false
+			}
+		},
 		"command_id":{"type":"string"},
 		"file":{"type":"string"}
 	},

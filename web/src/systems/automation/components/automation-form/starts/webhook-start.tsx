@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Info } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, Field, FieldDescription, FieldLabel, Input } from "@compozy/ui";
@@ -20,24 +22,29 @@ interface WebhookStartProps {
  * runs. The signing secret is write-only and never shown again.
  */
 export function WebhookStart({ draft, form }: WebhookStartProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-3">
       <Alert data-testid="automation-webhook-global-note" role="note" variant="info">
         <Info aria-hidden="true" />
         <AlertDescription>
           {automationLinkKeepsScope(draft) ? (
-            <>This link tells an always-on agent, so it lives where that agent runs.</>
+            <>{m.automation_this_link_tells_an_always_on_agent_so({}, { locale })}</>
           ) : (
             <>
-              Link automations always live in <b className="font-medium text-fg">User</b>. They
-              aren&apos;t tied to one project.
+              {m.automation_link_automations_always_live_in({}, { locale })}{" "}
+              <b className="font-medium text-fg">{m.automation_user({}, { locale })}</b>
+              {m.automation_they_arent_tied_to_one_project({}, { locale })}
             </>
           )}
         </AlertDescription>
       </Alert>
       <div className="grid grid-cols-1 gap-3 @md/automation:grid-cols-2">
         <Field>
-          <FieldLabel htmlFor="automation-webhook-slug">Link name</FieldLabel>
+          <FieldLabel htmlFor="automation-webhook-slug">
+            {m.automation_link_name({}, { locale })}
+          </FieldLabel>
           <Input
             className={MONO}
             data-testid="automation-webhook-slug"
@@ -48,7 +55,9 @@ export function WebhookStart({ draft, form }: WebhookStartProps) {
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="automation-webhook-id">Webhook id</FieldLabel>
+          <FieldLabel htmlFor="automation-webhook-id">
+            {m.automation_webhook_id({}, { locale })}
+          </FieldLabel>
           <Input
             className={MONO}
             data-testid="automation-webhook-id"
@@ -61,7 +70,8 @@ export function WebhookStart({ draft, form }: WebhookStartProps) {
       </div>
       <Field>
         <FieldLabel htmlFor="automation-webhook-secret">
-          Signing secret <span className="font-normal text-faint">write-only</span>
+          {m.automation_signing_secret({}, { locale })}{" "}
+          <span className="font-normal text-faint">{m.automation_write_only({}, { locale })}</span>
         </FieldLabel>
         <Input
           autoComplete="new-password"
@@ -74,7 +84,7 @@ export function WebhookStart({ draft, form }: WebhookStartProps) {
           value={draft.webhook_secret_value ?? ""}
         />
         <FieldDescription>
-          The other app signs each request with this. CompozyOS never shows it again.
+          {m.automation_the_other_app_signs_each_request_with_this({}, { locale })}
         </FieldDescription>
       </Field>
     </div>

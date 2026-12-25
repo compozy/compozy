@@ -108,12 +108,16 @@ func removePreparedRegularFile(
 	transactionCloseErr := move.transaction.Close()
 	removeTransactionErr := directory.RemoveAll(move.transactionName)
 	syncErr := directory.Sync()
-	return errors.Join(
+	err = errors.Join(
 		wrapDirectoryMovePostCommitError("close removed regular-file candidate", candidateCloseErr),
 		wrapDirectoryMovePostCommitError("close regular-file removal transaction", transactionCloseErr),
 		wrapDirectoryMovePostCommitError("remove regular-file removal transaction", removeTransactionErr),
 		wrapDirectoryMovePostCommitError("sync regular-file removal parent", syncErr),
 	)
+	if err != nil {
+		return errors.Join(ErrPublishedNotDurable, err)
+	}
+	return nil
 }
 
 func prepareRegularFileMoveCandidate(

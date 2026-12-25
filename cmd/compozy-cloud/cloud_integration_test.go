@@ -407,6 +407,14 @@ func TestCloudRestore(t *testing.T) {
 			[]byte("fixture-web-session"), account, at.Add(time.Hour))
 		source.Exec(t, `INSERT INTO %s.subscriptions (id, account_id, source, status, price_id, interval)
             VALUES ('sub_restore', $1, 'stripe', 'active', $2, 'month')`, account, remotetest.StripeMonthly)
+		source.Exec(t, `INSERT INTO %s.push_registrations (device_id, platform, token, environment, push_attestation)
+			VALUES ($1, 'fcm', 'restore-token', 'production', 'signed')`, string(owner.ID))
+		for _, state := range []string{"queued", "sending"} {
+			source.Exec(t, `INSERT INTO %s.push_outbox
+				(id, event_id, device_id, account_id, computer_id, session_id, group_key, seq, kind, payload, state)
+				VALUES ($1, $1, $2, $3, $4, 'ses_restore', 'group', 1, 'needs_you', '{}', $5)`,
+				"push-"+state, string(owner.ID), account, string(computer), state)
+		}
 
 		env := restoreFixtureEnvironment(t, nil)
 		env[envNeonDirect] = cfg.Postgres.DirectDSN
@@ -465,6 +473,9 @@ func TestCloudRestore(t *testing.T) {
             WHERE (id = 'acc_restore' AND security_epoch = 1006) OR (id = 'acc_restore_other' AND security_epoch = 1001)`, 2)
 		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.device_sessions WHERE revoked_at IS NOT NULL", 2)
 		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.cloud_web_sessions WHERE revoked_at IS NOT NULL", 1)
+		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.push_registrations", 0)
+		assertRestoreCount(t, restored, `SELECT count(*) FROM %s.push_outbox WHERE state = 'dropped'
+			AND reason = 'not_registered' AND payload IS NULL AND terminal_at IS NOT NULL`, 2)
 		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.devices", 2)
 		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.device_keys", 2)
 		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.identities WHERE subject = 'restore-subject'", 0)
@@ -531,7 +542,8 @@ func assertRestoreCount(t *testing.T, db *remotetest.Database, query string, exp
 func copyCloudRestorePoint(t *testing.T, source, target *remotetest.Database) {
 	t.Helper()
 	for _, relation := range []string{"accounts", "devices", "device_keys", "device_sessions",
-		"cloud_web_sessions", "computers", "subscriptions", "identities", "tunnels"} {
+		"cloud_web_sessions", "computers", "subscriptions", "identities", "tunnels", "push_registrations",
+		"push_outbox"} {
 		statement := fmt.Sprintf(
 			"INSERT INTO %s.%s SELECT * FROM %s.%s",
 			target.Schema,

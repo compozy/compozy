@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useAui } from "@assistant-ui/react";
 import { InputGroupButton } from "@compozy/ui";
 import { Paperclip } from "@compozy/ui/icons";
@@ -8,13 +10,16 @@ export type SessionAttachButtonViewProps = ComponentProps<typeof InputGroupButto
 export function SessionAttachButtonView({
   disabled = false,
   className,
-  title = "Attach files",
+  title: providedTitle,
   ...props
 }: SessionAttachButtonViewProps) {
+  const locale = useLocale();
+  const title = providedTitle ?? m.web_chat_attach_files({}, { locale });
+
   return (
     <InputGroupButton
       size="tool-icon"
-      aria-label="Attach files"
+      aria-label={m.web_chat_attach_files({}, { locale })}
       title={title}
       data-testid="composer-attach-button"
       disabled={disabled}
@@ -27,6 +32,8 @@ export function SessionAttachButtonView({
 }
 
 export function SessionAttachButton({ disabled = false }: { disabled?: boolean }) {
+  const locale = useLocale();
+
   const aui = useAui();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -35,7 +42,7 @@ export function SessionAttachButton({ disabled = false }: { disabled?: boolean }
       <input
         ref={inputRef}
         type="file"
-        aria-label="Choose attachments"
+        aria-label={m.web_chat_choose_attachments({}, { locale })}
         multiple
         className="sr-only"
         tabIndex={-1}

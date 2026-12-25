@@ -301,7 +301,7 @@ func spawnDetachedUpdateCoordinator(
 			"--executor-generation", operation.Holder.ExecutorGeneration,
 		},
 		sandbox: procutil.WithoutInternalHandoffEnv(os.Environ()),
-		logPath: d.homePaths.LogFile,
+		logPath: d.homePaths.DaemonStdioLogFile,
 	})
 	if err != nil {
 		return fmt.Errorf("daemon: spawn update coordinator: %w", err)

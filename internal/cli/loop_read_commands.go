@@ -4,9 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -42,9 +40,9 @@ func normalizeLoopReadError(runID string, err error) error {
 	}
 	switch strings.TrimSpace(apiErr.payload.Code) {
 	case loopRunNotFoundCode:
-		return withCommandExitCode(1, fmt.Errorf("loop run %q not found", strings.TrimSpace(runID)))
+		return withCommandExitCode(1, cliErrorf("loop run %q not found", strings.TrimSpace(runID)))
 	case looppkg.ErrTimelinePositionBeyondHead.Error():
-		return withCommandExitCode(1, errors.New(strings.TrimSpace(apiErr.payload.Error)))
+		return withCommandExitCode(1, loopTimelinePositionError(strings.TrimSpace(apiErr.payload.Error)))
 	default:
 		return err
 	}
@@ -57,7 +55,7 @@ func loopReadClient(cmd *cobra.Command, deps commandDeps, workspaceRef string) (
 	}
 	reads, ok := client.(loopRunReadClient)
 	if !ok {
-		return nil, "", errors.New("cli: daemon client does not support loop run reads")
+		return nil, "", cliErrorf("cli: daemon client does not support loop run reads")
 	}
 	return reads, workspaceID, nil
 }
@@ -87,90 +85,6 @@ func newLoopWhyCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func loopWhyOutputBundle(response contract.LoopBriefingResponse) outputBundle {
-	return outputBundle{
-		jsonValue: response,
-		jsonl: func(cmd *cobra.Command) error {
-			return writeJSONLine(cmd, response)
-		},
-		human: func() (string, error) {
-			label := strings.ToUpper(strings.ReplaceAll(string(response.Status), "-", " "))
-			if response.Tone == looppkg.BriefingToneNeedsYou {
-				label = loopNeedsYouLabel
-			}
-			lines := loopWhyHeadline(response, label)
-			if response.Detail != "" {
-				lines = append(lines, response.Detail)
-			}
-			if len(response.Blockers) == 0 && !terminalLoopStatus(string(response.Status)) {
-				lines = append(lines, fmt.Sprintf(
-					"Nothing needs you. %d of %d steps done.",
-					response.Progress.StepsDone,
-					response.Progress.StepsTotal,
-				))
-			}
-			for _, blocker := range response.Blockers {
-				if blocker.Unblocker != "" {
-					lines = append(lines, "Unblock: "+blocker.Unblocker)
-				}
-			}
-			if !terminalLoopStatus(string(response.Status)) {
-				lines = append(lines, fmt.Sprintf(
-					"Watch: compozy loop events %s --follow",
-					response.RunID,
-				))
-			}
-			return strings.Join(lines, "\n"), nil
-		},
-		toon: func() (string, error) {
-			raw, err := json.Marshal(response)
-			if err != nil {
-				return "", fmt.Errorf("cli: encode briefing toon: %w", err)
-			}
-			return string(raw), nil
-		},
-	}
-}
-
-func loopWhyHeadline(response contract.LoopBriefingResponse, label string) []string {
-	if response.Outcome == nil {
-		return []string{fmt.Sprintf("%s · round %d — %s", label, response.Progress.Round, response.Headline)}
-	}
-	rounds := "rounds"
-	if response.Progress.Round == 1 {
-		rounds = loopRoundLabel
-	}
-	lines := []string{fmt.Sprintf(
-		"%s · finished %s after %d %s (%s)",
-		label,
-		response.Outcome.At.Local().Format("2006-01-02 15:04"),
-		response.Progress.Round,
-		rounds,
-		stringOrDash(response.Usage.Duration),
-	)}
-	lines = append(lines, fmt.Sprintf(
-		"Spent %s tokens · $%.2f · %.0f%% of budget",
-		formatLoopTokenCount(response.Usage.Tokens),
-		response.Usage.CostUSD,
-		response.Usage.BudgetUsedPct,
-	))
-	for _, artifact := range response.Artifacts {
-		produced := artifact.Name
-		if artifact.Output != "" {
-			produced += fmt.Sprintf(" (output %q)", artifact.Output)
-		}
-		lines = append(lines, "Produced: "+produced)
-	}
-	return lines
-}
-
-func formatLoopTokenCount(tokens int64) string {
-	if tokens < 1000 {
-		return strconv.FormatInt(tokens, 10)
-	}
-	return strconv.FormatInt(tokens/1000, 10) + "k"
-}
-
 func newLoopEventsCommand(deps commandDeps) *cobra.Command {
 	var workspaceRef, view string
 	var after int64
@@ -182,7 +96,7 @@ func newLoopEventsCommand(deps commandDeps) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if after < 0 {
-				return withCommandExitCode(2, errors.New("--after must be nonnegative"))
+				return withCommandExitCode(2, cliErrorf("--after must be nonnegative"))
 			}
 			if err := validateLoopPageLimit(
 				limit,
@@ -192,7 +106,7 @@ func newLoopEventsCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if view != string(looppkg.TimelineViewNotable) && view != string(looppkg.TimelineViewAll) {
-				return withCommandExitCode(2, errors.New("--view must be notable or all"))
+				return withCommandExitCode(2, cliErrorf("--view must be notable or all"))
 			}
 			client, workspaceID, err := loopReadClient(cmd, deps, workspaceRef)
 			if err != nil {
@@ -229,52 +143,6 @@ func newLoopEventsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&follow, "follow", false, "Follow new events until the run is terminal")
 	cmd.Flags().StringVar(&view, "view", string(looppkg.TimelineViewNotable), "View: notable or all")
 	return cmd
-}
-
-func loopEventsOutputBundle(page contract.LoopTimelineResponse, entries []looppkg.TimelineEntry) outputBundle {
-	copyPage := page
-	copyPage.Entries = entries
-	bundle := listBundle(
-		copyPage,
-		entries,
-		"Loop events",
-		[]string{sequenceHeader, loopRoundHeader, "EVENT"},
-		"loop_events",
-		[]string{"seq", resourceKindKey, loopGenerationKey, loopNodeIDJSONKey, cliOutputTitleKey, "at"},
-		loopEventHumanRow,
-		loopEventTOONRow,
-	)
-	bundle.human = func() (string, error) {
-		rows := make([][]string, 0, len(entries))
-		for _, entry := range entries {
-			rows = append(rows, loopEventHumanRow(entry))
-		}
-		return renderLoopReadTable([]string{sequenceHeader, loopRoundHeader, "EVENT"}, rows), nil
-	}
-	return bundle
-}
-
-func loopEventHumanRow(entry looppkg.TimelineEntry) []string {
-	round := "—"
-	if entry.Generation > 0 {
-		round = "g" + strconv.FormatInt(entry.Generation, 10)
-	}
-	return []string{
-		strconv.FormatInt(entry.Seq, 10),
-		round,
-		entry.Title,
-	}
-}
-
-func loopEventTOONRow(entry looppkg.TimelineEntry) []string {
-	return []string{
-		strconv.FormatInt(entry.Seq, 10),
-		string(entry.Kind),
-		strconv.FormatInt(entry.Generation, 10),
-		string(entry.NodeID),
-		entry.Title,
-		entry.At.Format("2006-01-02T15:04:05Z07:00"),
-	}
 }
 
 func loadLoopTimeline(
@@ -403,7 +271,7 @@ func streamLoopEventsOnce(
 			}()
 			var payload contract.LoopRunEventPayload
 			if err := json.Unmarshal(event.Data, &payload); err != nil {
-				return fmt.Errorf("cli: decode loop event: %w", err)
+				return wrapCLIError("cli: decode loop event", err)
 			}
 			if payload.Seq <= *lastSequence {
 				return nil
@@ -433,7 +301,7 @@ func streamLoopEventsOnce(
 					Status string `json:"status"`
 				}
 				if err := json.Unmarshal(payload.Payload, &state); err != nil {
-					return fmt.Errorf("cli: decode loop terminal status: %w", err)
+					return wrapCLIError("cli: decode loop terminal status", err)
 				}
 				if terminalLoopStatus(state.Status) {
 					return errStopSSE
@@ -461,7 +329,7 @@ func writeFollowTimelineEntry(cmd *cobra.Command, entry looppkg.TimelineEntry) e
 	if mode == OutputJSON || mode == OutputJSONL {
 		return writeJSONLineWithoutWorkspaceResolution(cmd, entry)
 	}
-	return writeRawCommandOutput(cmd, strings.Join(loopEventHumanRow(entry), "\t"))
+	return writeRawCommandOutput(cmd, strings.Join(mode.loopEventRow(entry), "\t"))
 }
 
 func terminalLoopStatus(status string) bool {

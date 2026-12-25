@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolruntime"
 	"github.com/compozy/compozy/internal/workspace"
 )
 
@@ -264,23 +265,80 @@ func TestActiveChildWorkDeadline(t *testing.T) {
 	}
 }
 
+// Invariant: every live process stays visible as tool work, and only a process that outlives
+// the agent process is outside the provider runtime.
+func TestSessionWorkSourcesTools(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		source   toolruntime.ProcessSource
+		detached bool
+	}{
+		{"Should put a detached terminal outside the runtime", toolruntime.ProcessSourceTerminal, true},
+		{"Should keep a terminal that the agent releases inside the runtime", toolruntime.ProcessSourceTerminal, false},
+		{"Should keep a subprocess inside the runtime", toolruntime.ProcessSourceSubprocess, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			registry := toolruntime.NewRegistry(toolruntime.NewMemoryStore())
+			if _, err := registry.Register(t.Context(), toolruntime.RegisterConfig{
+				ID: "tool-1", Source: tt.source, PID: os.Getpid(), Command: "server", Detached: tt.detached,
+				Owner: toolruntime.ProcessOwner{SessionID: "sess-1", TerminalID: "term-1"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			sources := sessionWorkSources{state: &bootState{processRegistry: registry}}
+			signals, err := sources.tools(t.Context(), "sess-1")
+			if err != nil || len(signals) != 1 {
+				t.Fatalf("tools() = %+v, %v; want one signal", signals, err)
+			}
+			got := signals[0]
+			if got.Kind != session.WorkSignalToolRunning || got.Ref != "tool-1" ||
+				got.OutsideRuntime != tt.detached {
+				t.Fatalf("tools() signal = %+v, want tool work with OutsideRuntime %t", got, tt.detached)
+			}
+		})
+	}
+}
+
 func TestSessionWorkSourcesMonitors(t *testing.T) {
 	t.Parallel()
 	// Invariant: an idle monitor covers done as well as terminal targets, including
 	// an already admitted outcome. Owner: daemon monitor adapter; same canonical suite.
-	for _, badge := range []session.Badge{session.BadgeDone, session.BadgeIdle, session.BadgeStopped, session.BadgeFailed} {
-		t.Run("Should cover a settled child reported as "+string(badge), func(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		badge session.Badge
+		mark  string
+	}{
+		{name: "Should cover a settled child reported as done", badge: session.BadgeDone},
+		{name: "Should cover a settled child reported as idle", badge: session.BadgeIdle},
+		{name: "Should cover a settled child reported as stopped", badge: session.BadgeStopped},
+		{name: "Should cover a settled child reported as failed", badge: session.BadgeFailed},
+		{
+			name: "Should cover a live child whose turn failed", badge: session.BadgeFailed,
+			mark: store.FailedTurnMark("turn-1"),
+		},
+	} {
+		badge := tc.badge
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				now := time.Now()
-				child := &session.Info{ID: "child", WorkspaceID: "ws", ProfileID: store.DefaultProfileID,
-					State: session.StateActive, LastSettledRevision: 2, AttentionChangedAt: &now}
-				switch badge {
-				case session.BadgeIdle:
+				child := &session.Info{
+					ID:                  "child",
+					WorkspaceID:         "ws",
+					ProfileID:           store.DefaultProfileID,
+					State:               session.StateActive,
+					LastSettledRevision: 2,
+					AttentionChangedAt:  &now,
+					EndedEarlyTurnID:    tc.mark,
+				}
+				switch {
+				case badge == session.BadgeIdle:
 					child.LastSeenRevision = 2
-				case session.BadgeStopped:
+				case badge == session.BadgeStopped:
 					child.State, child.StopReason = session.StateStopped, store.StopCompleted
-				case session.BadgeFailed:
+				case badge == session.BadgeFailed && tc.mark == "":
 					child.State = session.StateStopped
 					child.Failure = &store.SessionFailure{Kind: store.FailureProcess}
 				}
@@ -359,6 +417,40 @@ func TestSessionWorkSourcesMonitors(t *testing.T) {
 		}
 		if sources.creatorMonitorCovers("creator", child, session.BadgeNeedsAttention) {
 			t.Fatal("a canceled monitor covered the child's alarm")
+		}
+		next, err := service.Create(t.Context(), monitor.Spec{
+			WorkspaceID: "ws", ProfileID: store.DefaultProfileID, SessionID: "creator",
+			Kind: monitor.KindSession, Description: "wait for the next settlement", Targets: []string{"child"},
+			States:       []string{monitor.TargetStateNextIdle},
+			TargetScopes: []monitor.TargetScope{{SessionID: "child", SettledRevision: 5}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sources.creatorMonitorCovers("creator", child, session.BadgeDone) {
+			t.Fatal("next-idle did not cover the upcoming settlement before the revision was assigned")
+		}
+		child.LastSettledRevision = 5
+		if sources.creatorMonitorCovers("creator", child, session.BadgeIdle) {
+			t.Fatal("next-idle covered the previous settlement")
+		}
+		child.State, child.EndedEarlyTurnID = session.StateActive, store.FailedTurnMark("turn-5")
+		if sources.creatorMonitorCovers("creator", child, session.BadgeFailed) {
+			t.Fatal("next-idle covered the failed turn of the previous settlement")
+		}
+		child.LastSettledRevision++
+		if !sources.creatorMonitorCovers("creator", child, session.BadgeFailed) {
+			t.Fatal("next-idle did not cover the failed turn of the new settlement")
+		}
+		child.EndedEarlyTurnID = ""
+		if sources.creatorMonitorCovers("creator", child, session.BadgeFailed) {
+			t.Fatal("a monitor that reads an idle child covered its failed turn")
+		}
+		if !sources.creatorMonitorCovers("creator", child, session.BadgeDone) {
+			t.Fatal("next-idle did not cover the new settlement")
+		}
+		if _, err := service.Cancel("creator", next.ID); err != nil {
+			t.Fatal(err)
 		}
 		if _, err := service.Create(t.Context(), monitor.Spec{
 			WorkspaceID: "ws", ProfileID: store.DefaultProfileID, SessionID: "creator",

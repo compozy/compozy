@@ -1,5 +1,6 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,6 +64,35 @@ describe("ToolApprovalGrantsSection", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("Should keep the rule draft and tool ID when the language changes", async () => {
+    const previous = getLocalePreference();
+    stubFetch([listHandler([allowGrant])]);
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      renderSection();
+      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+      const input = await screen.findByTestId("tool-approval-grant-tool-id");
+      fireEvent.change(input, { target: { value: "compozy__workspace_list" } });
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(await screen.findByRole("dialog", { name: "Criar uma regra" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Ferramenta")).toHaveValue("compozy__workspace_list");
+      expect(screen.getByText("Todos os agentes")).toBeInTheDocument();
+      act(() => {
+        setLocalePreference("en");
+      });
+      expect(await screen.findByLabelText("Tool")).toBe(input);
+      expect(input).toHaveValue("compozy__workspace_list");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should list and revoke User-owned read grants in User scope", async () => {

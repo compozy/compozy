@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"hash"
 	"slices"
 	"strings"
 	"sync"
@@ -36,23 +37,142 @@ type secretRegistration struct {
 // SecretSnapshot pairs the registered secrets with their reversible encodings,
 // derived once per change because redaction reads them for every string.
 type SecretSnapshot struct {
-	fingerprint [sha256.Size]byte
-	material    [sha256.Size]byte
-	values      []string
-	valueBytes  [][]byte
-	encodings   []string
+	fingerprint      [sha256.Size]byte
+	material         [sha256.Size]byte
+	values           []string
+	secretEncodings  [][6]string
+	minValueLen      int
+	hasBracketSecret bool
+
+	valueOnce    sync.Once
+	valueBytes   [][]byte
+	valueMatcher *multiPatternMatcher
+
+	encodingOnce    sync.Once
+	encodings       []string
+	encodingMatcher *multiPatternMatcher
+}
+
+var emptySecretSnapshot = &SecretSnapshot{
+	fingerprint: sha256.Sum256(nil),
+	material:    sha256.Sum256(nil),
 }
 
 func newDynamicSecretRegistry() *dynamicSecretRegistry {
 	registry := &dynamicSecretRegistry{values: make(map[string]secretRegistration)}
-	registry.snapshot.Store(&SecretSnapshot{fingerprint: sha256.Sum256(nil), material: sha256.Sum256(nil)})
+	registry.snapshot.Store(emptySecretSnapshot)
 	return registry
 }
 
 // ContainsRegisteredSecret reports whether value contains runtime-registered secret material.
 func ContainsRegisteredSecret(value string) bool {
-	for _, secret := range dynamicSecrets.valuesSnapshot() {
-		if strings.Contains(value, secret) {
+	return dynamicSecrets.snapshot.Load().containsValueString(value)
+}
+
+func (s *SecretSnapshot) getValueBytes() [][]byte {
+	s.valueOnce.Do(s.initValueMatcher)
+	return s.valueBytes
+}
+
+func (s *SecretSnapshot) initValueMatcher() {
+	if len(s.values) == 0 {
+		return
+	}
+	vb := make([][]byte, len(s.values))
+	for i, v := range s.values {
+		vb[i] = []byte(v)
+	}
+	s.valueBytes = vb
+	if len(s.values) > wmDirectLimit {
+		s.valueMatcher = newMultiPatternMatcher(s.values)
+	}
+}
+
+func (s *SecretSnapshot) containsValueString(text string) bool {
+	if s == nil || len(s.values) == 0 || len(text) < s.minValueLen {
+		return false
+	}
+	if len(s.values) <= wmDirectLimit {
+		for _, secret := range s.values {
+			if strings.Contains(text, secret) {
+				return true
+			}
+		}
+		return false
+	}
+	s.valueOnce.Do(s.initValueMatcher)
+	return s.valueMatcher.containsString(text)
+}
+
+func (s *SecretSnapshot) containsValueBytes(text []byte) bool {
+	if s == nil || len(s.values) == 0 || len(text) < s.minValueLen {
+		return false
+	}
+	s.valueOnce.Do(s.initValueMatcher)
+	if len(s.values) <= wmDirectLimit {
+		for _, secret := range s.valueBytes {
+			if bytes.Contains(text, secret) {
+				return true
+			}
+		}
+		return false
+	}
+	return s.valueMatcher.containsBytes(text)
+}
+
+func (s *SecretSnapshot) initEncodings() {
+	if len(s.secretEncodings) == 0 {
+		return
+	}
+	uniqueEncodings := make(map[string]struct{}, len(s.secretEncodings)*4)
+	for i := range s.secretEncodings {
+		for _, enc := range s.secretEncodings[i] {
+			if enc != "" {
+				uniqueEncodings[enc] = struct{}{}
+			}
+		}
+	}
+	encoded := make([]string, 0, len(uniqueEncodings))
+	for value := range uniqueEncodings {
+		encoded = append(encoded, value)
+	}
+	slices.SortFunc(encoded, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+	s.encodings = encoded
+	if len(encoded) > wmDirectLimit {
+		s.encodingMatcher = newMultiPatternMatcher(encoded)
+	}
+}
+
+func (s *SecretSnapshot) getEncodings() []string {
+	if s == nil || len(s.secretEncodings) == 0 {
+		return nil
+	}
+	s.encodingOnce.Do(s.initEncodings)
+	return s.encodings
+}
+
+func (s *SecretSnapshot) containsEncodingString(text string) bool {
+	if s == nil || len(s.secretEncodings) == 0 || text == "" {
+		return false
+	}
+	if len(s.secretEncodings) <= 2 {
+		for i := range s.secretEncodings {
+			for _, enc := range s.secretEncodings[i] {
+				if enc != "" && strings.Contains(text, enc) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	s.encodingOnce.Do(s.initEncodings)
+	if s.encodingMatcher != nil {
+		return s.encodingMatcher.containsString(text)
+	}
+	for _, enc := range s.encodings {
+		if strings.Contains(text, enc) {
 			return true
 		}
 	}
@@ -129,6 +249,10 @@ func (r *dynamicSecretRegistry) unregister(secret string) {
 }
 
 func (r *dynamicSecretRegistry) storeSnapshotLocked() {
+	if len(r.values) == 0 {
+		r.snapshot.Store(emptySecretSnapshot)
+		return
+	}
 	secrets := make([]string, 0, len(r.values))
 	for secret := range r.values {
 		secrets = append(secrets, secret)
@@ -137,39 +261,36 @@ func (r *dynamicSecretRegistry) storeSnapshotLocked() {
 		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
 	})
 	// An unrelated temporary registration can disappear without changing the lifetime of any retained secret.
-	registrations := make([]byte, 0, len(secrets)*8)
-	valueBytes := make([][]byte, len(secrets))
-	uniqueEncodings := make(map[string]struct{}, len(secrets)*4)
+	var regStack [16 * 8]byte
+	var registrations []byte
+	if len(secrets)*8 <= len(regStack) {
+		registrations = regStack[:0]
+	} else {
+		registrations = make([]byte, 0, len(secrets)*8)
+	}
+	secretEncodings := make([][6]string, len(secrets))
 	material := sha256.New()
-	var size [8]byte
+	var buf [256]byte
+	hasBracketSecret := false
 	for i, secret := range secrets {
 		reg := r.values[secret]
 		registrations = binary.LittleEndian.AppendUint64(registrations, reg.sequence)
-		secBytes := []byte(secret)
-		valueBytes[i] = secBytes
-		binary.LittleEndian.PutUint64(size[:], uint64(len(secret)))
-		// The concrete SHA-256 writer never returns an error.
-		_, _ = material.Write(size[:])
-		_, _ = material.Write(secBytes)
-		for _, enc := range reg.encodings {
-			if enc != "" {
-				uniqueEncodings[enc] = struct{}{}
-			}
+		secretEncodings[i] = reg.encodings
+		if !hasBracketSecret && (strings.IndexByte(secret, '[') >= 0 || strings.IndexByte(secret, ']') >= 0) {
+			hasBracketSecret = true
 		}
+		writeLengthPrefixedStringHash(material, &buf, secret)
 	}
-	encoded := make([]string, 0, len(uniqueEncodings))
-	for value := range uniqueEncodings {
-		encoded = append(encoded, value)
-	}
-	slices.SortFunc(encoded, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
-	})
+	minValueLen := len(secrets[len(secrets)-1])
+	var matSum [sha256.Size]byte
+	material.Sum(matSum[:0])
 	r.snapshot.Store(&SecretSnapshot{
-		values:      secrets,
-		valueBytes:  valueBytes,
-		encodings:   encoded,
-		fingerprint: sha256.Sum256(registrations),
-		material:    [sha256.Size]byte(material.Sum(nil)),
+		values:           secrets,
+		secretEncodings:  secretEncodings,
+		minValueLen:      minValueLen,
+		hasBracketSecret: hasBracketSecret,
+		fingerprint:      sha256.Sum256(registrations),
+		material:         matSum,
 	})
 }
 
@@ -186,20 +307,94 @@ func (s *SecretSnapshot) MayAffectCorpus(corpus *BinaryCorpus) bool {
 	if len(s.values) == 0 {
 		return false
 	}
-	for i, secret := range s.values {
-		if strings.Contains(corpus.plain, secret) {
-			return true
-		}
-		if len(corpus.decoded) > 0 && bytes.Contains(corpus.decoded, s.valueBytes[i]) {
-			return true
-		}
+	if s.containsValueString(corpus.plain) {
+		return true
 	}
-	for _, enc := range s.encodings {
-		if strings.Contains(corpus.plain, enc) {
-			return true
+	if len(corpus.decoded) > 0 && s.containsValueBytes(corpus.decoded) {
+		return true
+	}
+	return s.containsEncodingString(corpus.plain)
+}
+
+// EffectiveCorpusRevision hashes only the registered secrets in this snapshot that could affect corpus.
+// Equal revisions for the same clean corpus prove identical redaction results across unrelated secret churn.
+func (s *SecretSnapshot) EffectiveCorpusRevision(corpus *BinaryCorpus) ([sha256.Size]byte, bool) {
+	if s == nil || corpus == nil || corpus.anyCanonicalUnsafe {
+		return [sha256.Size]byte{}, false
+	}
+	if len(s.values) == 0 {
+		return [sha256.Size]byte{}, true
+	}
+	plainHit := s.containsValueString(corpus.plain)
+	decodedHit := len(corpus.decoded) > 0 && s.containsValueBytes(corpus.decoded)
+	encHit := s.containsEncodingString(corpus.plain)
+	if !plainHit && !decodedHit && !encHit {
+		return [sha256.Size]byte{}, true
+	}
+	var valueBytes [][]byte
+	if decodedHit {
+		valueBytes = s.getValueBytes()
+	}
+	hasher := sha256.New()
+	_, _ = hasher.Write([]byte{1})
+	var buf [256]byte
+	matchedAny := false
+	for i, secret := range s.values {
+		matched := s.secretMatchesCorpus(i, secret, valueBytes, corpus, plainHit, decodedHit, encHit)
+		// Replacing a matched secret inserts Marker ("[REDACTED]"); a secret containing '[' or ']'
+		// could then match across a newly introduced marker boundary, so include it whenever any
+		// secret matches this corpus.
+		if !matched && (!s.hasBracketSecret || !secretHasBracket(secret)) {
+			continue
+		}
+		if matched {
+			matchedAny = true
+		}
+		writeLengthPrefixedStringHash(hasher, &buf, secret)
+	}
+	if !matchedAny {
+		return [sha256.Size]byte{}, true
+	}
+	var sum [sha256.Size]byte
+	hasher.Sum(sum[:0])
+	return sum, true
+}
+
+func (s *SecretSnapshot) secretMatchesCorpus(
+	idx int,
+	secret string,
+	valueBytes [][]byte,
+	corpus *BinaryCorpus,
+	plainHit, decodedHit, encHit bool,
+) bool {
+	if plainHit && strings.Contains(corpus.plain, secret) {
+		return true
+	}
+	if decodedHit && bytes.Contains(corpus.decoded, valueBytes[idx]) {
+		return true
+	}
+	if encHit {
+		for _, enc := range s.secretEncodings[idx] {
+			if enc != "" && strings.Contains(corpus.plain, enc) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func secretHasBracket(secret string) bool {
+	return strings.IndexByte(secret, '[') >= 0 || strings.IndexByte(secret, ']') >= 0
+}
+
+func writeLengthPrefixedStringHash(hasher hash.Hash, buf *[256]byte, secret string) {
+	binary.LittleEndian.PutUint64(buf[:8], uint64(len(secret)))
+	_, _ = hasher.Write(buf[:8])
+	for rest := secret; rest != ""; {
+		n := copy(buf[:], rest)
+		_, _ = hasher.Write(buf[:n])
+		rest = rest[n:]
+	}
 }
 
 func (r *dynamicSecretRegistry) valuesSnapshot() []string {
@@ -207,7 +402,7 @@ func (r *dynamicSecretRegistry) valuesSnapshot() []string {
 }
 
 func (r *dynamicSecretRegistry) encodingsSnapshot() []string {
-	return r.snapshot.Load().encodings
+	return r.snapshot.Load().getEncodings()
 }
 
 // RegisteredSecretSnapshot captures one immutable set of registered secrets for redaction.

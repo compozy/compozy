@@ -1,0 +1,4 @@
+{
+    "title": "Vault Policy",
+    "pages": ["index", "delete", "list", "set"]
+}

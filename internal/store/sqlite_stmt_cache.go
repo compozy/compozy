@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
-	"io"
-	"reflect"
 	"sync"
 )
 
@@ -53,16 +51,21 @@ func WrapSQLiteConnWithStatementCache(conn driver.Conn, limit int) driver.Conn {
 		execer:   execer,
 		limit:    limit,
 		entries:  make(map[string]*cachedStmtEntry, min(limit, 32)),
+		aliases:  make(map[string]*cachedStmtEntry, min(limit, 32)),
 	}
 }
 
+const maxCachedStmtAliasesPerEntry = 4
+
 type cachedStmtEntry struct {
-	key     string
-	stmt    driver.Stmt
-	inUse   bool
-	evicted bool
-	prev    *cachedStmtEntry
-	next    *cachedStmtEntry
+	key        string
+	stmt       driver.Stmt
+	inUse      bool
+	evicted    bool
+	rawAlias   string
+	extraAlias []string
+	prev       *cachedStmtEntry
+	next       *cachedStmtEntry
 }
 
 type stmtCacheConn struct {
@@ -74,6 +77,7 @@ type stmtCacheConn struct {
 	mu       sync.Mutex
 	closed   bool
 	entries  map[string]*cachedStmtEntry
+	aliases  map[string]*cachedStmtEntry
 	head     *cachedStmtEntry
 	tail     *cachedStmtEntry
 }
@@ -188,18 +192,11 @@ func (c *stmtCacheConn) ExecContext(
 	query string,
 	args []driver.NamedValue,
 ) (driver.Result, error) {
-	normalized, kind := classifySQLiteStatement(query)
-	if kind == sqlStmtSchemaChange {
-		c.flushUnused()
-	}
-	if kind != sqlStmtCacheable {
-		return c.execer.ExecContext(ctx, query, args)
-	}
-	entry, err := c.acquire(ctx, normalized)
+	entry, bypassed, err := c.resolveEntry(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	if entry == nil {
+	if bypassed || entry == nil {
 		return c.execer.ExecContext(ctx, query, args)
 	}
 	stmtExec, ok := entry.stmt.(driver.StmtExecContext)
@@ -217,18 +214,11 @@ func (c *stmtCacheConn) QueryContext(
 	query string,
 	args []driver.NamedValue,
 ) (driver.Rows, error) {
-	normalized, kind := classifySQLiteStatement(query)
-	if kind == sqlStmtSchemaChange {
-		c.flushUnused()
-	}
-	if kind != sqlStmtCacheable {
-		return c.queryer.QueryContext(ctx, query, args)
-	}
-	entry, err := c.acquire(ctx, normalized)
+	entry, bypassed, err := c.resolveEntry(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	if entry == nil {
+	if bypassed || entry == nil {
 		return c.queryer.QueryContext(ctx, query, args)
 	}
 	stmtQuery, ok := entry.stmt.(driver.StmtQueryContext)
@@ -244,13 +234,60 @@ func (c *stmtCacheConn) QueryContext(
 	return &cachedSQLiteRows{rows: rows, cache: c, entry: entry}, nil
 }
 
-func (c *stmtCacheConn) acquire(ctx context.Context, key string) (*cachedStmtEntry, error) {
+// resolveEntry checks cached raw and normalized SQL keys before paying for lexical
+// classification. Only sqlStmtCacheable statements are ever entered into entries/aliases,
+// so any hit guarantees a single cacheable statement without re-scanning SQL text.
+func (c *stmtCacheConn) resolveEntry(ctx context.Context, query string) (*cachedStmtEntry, bool, error) {
+	if entry, hit := c.tryAcquireRaw(query); hit {
+		return entry, entry == nil, nil
+	}
+	normalized, kind := classifySQLiteStatement(query)
+	if kind == sqlStmtSchemaChange {
+		c.flushUnused()
+	}
+	if kind != sqlStmtCacheable {
+		return nil, true, nil
+	}
+	entry, err := c.acquire(ctx, normalized, query)
+	if err != nil {
+		return nil, false, err
+	}
+	return entry, entry == nil, nil
+}
+
+func (c *stmtCacheConn) tryAcquireRaw(query string) (*cachedStmtEntry, bool) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, false
+	}
+	entry, ok := c.entries[query]
+	if !ok && len(c.aliases) > 0 {
+		entry, ok = c.aliases[query]
+	}
+	if !ok {
+		c.mu.Unlock()
+		return nil, false
+	}
+	if entry.inUse {
+		// Nested query of the same SQL on one connection bypasses reuse.
+		c.mu.Unlock()
+		return nil, true
+	}
+	entry.inUse = true
+	c.moveToFrontLocked(entry)
+	c.mu.Unlock()
+	return entry, true
+}
+
+func (c *stmtCacheConn) acquire(ctx context.Context, key, rawQuery string) (*cachedStmtEntry, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return nil, nil
 	}
 	if entry, ok := c.entries[key]; ok {
+		c.recordAliasLocked(entry, rawQuery)
 		if entry.inUse {
 			// Nested query of the same SQL on one connection bypasses reuse.
 			c.mu.Unlock()
@@ -276,6 +313,7 @@ func (c *stmtCacheConn) acquire(ctx context.Context, key string) (*cachedStmtEnt
 		return nil, nil
 	}
 	if existing, ok := c.entries[key]; ok {
+		c.recordAliasLocked(existing, rawQuery)
 		if !existing.inUse {
 			existing.inUse = true
 			c.moveToFrontLocked(existing)
@@ -290,7 +328,7 @@ func (c *stmtCacheConn) acquire(ctx context.Context, key string) (*cachedStmtEnt
 	if len(c.entries) >= c.limit && c.tail != nil {
 		victim := c.tail
 		c.removeLocked(victim)
-		delete(c.entries, victim.key)
+		c.deleteEntryKeysLocked(victim)
 		if victim.inUse {
 			victim.evicted = true
 		} else {
@@ -300,12 +338,44 @@ func (c *stmtCacheConn) acquire(ctx context.Context, key string) (*cachedStmtEnt
 	entry := &cachedStmtEntry{key: key, stmt: stmt, inUse: true}
 	c.pushFrontLocked(entry)
 	c.entries[key] = entry
+	c.recordAliasLocked(entry, rawQuery)
 	c.mu.Unlock()
 
 	if evicted != nil {
 		_ = evicted.Close()
 	}
 	return entry, nil
+}
+
+func (c *stmtCacheConn) recordAliasLocked(entry *cachedStmtEntry, rawQuery string) {
+	if rawQuery == entry.key {
+		return
+	}
+	if _, exists := c.aliases[rawQuery]; exists {
+		return
+	}
+	if entry.rawAlias == "" {
+		entry.rawAlias = rawQuery
+		c.aliases[rawQuery] = entry
+		return
+	}
+	if len(entry.extraAlias)+1 >= maxCachedStmtAliasesPerEntry {
+		return
+	}
+	entry.extraAlias = append(entry.extraAlias, rawQuery)
+	c.aliases[rawQuery] = entry
+}
+
+func (c *stmtCacheConn) deleteEntryKeysLocked(entry *cachedStmtEntry) {
+	delete(c.entries, entry.key)
+	if entry.rawAlias != "" {
+		delete(c.aliases, entry.rawAlias)
+		entry.rawAlias = ""
+	}
+	for _, alias := range entry.extraAlias {
+		delete(c.aliases, alias)
+	}
+	entry.extraAlias = nil
 }
 
 func (c *stmtCacheConn) release(entry *cachedStmtEntry, discard bool) {
@@ -315,7 +385,7 @@ func (c *stmtCacheConn) release(entry *cachedStmtEntry, discard bool) {
 	if discard || entry.evicted || c.closed {
 		if current, ok := c.entries[entry.key]; ok && current == entry {
 			c.removeLocked(entry)
-			delete(c.entries, entry.key)
+			c.deleteEntryKeysLocked(entry)
 		}
 		toClose = entry.stmt
 	}
@@ -332,7 +402,8 @@ func (c *stmtCacheConn) flushUnused() {
 		next := entry.next
 		entry.prev = nil
 		entry.next = nil
-		delete(c.entries, entry.key)
+		entry.rawAlias = ""
+		entry.extraAlias = nil
 		if entry.inUse {
 			entry.evicted = true
 		} else {
@@ -340,6 +411,8 @@ func (c *stmtCacheConn) flushUnused() {
 		}
 		entry = next
 	}
+	clear(c.entries)
+	clear(c.aliases)
 	c.head = nil
 	c.tail = nil
 	c.mu.Unlock()
@@ -357,6 +430,8 @@ func (c *stmtCacheConn) drainAll() []driver.Stmt {
 		next := entry.next
 		entry.prev = nil
 		entry.next = nil
+		entry.rawAlias = ""
+		entry.extraAlias = nil
 		if entry.inUse {
 			entry.evicted = true
 		} else {
@@ -365,6 +440,7 @@ func (c *stmtCacheConn) drainAll() []driver.Stmt {
 		entry = next
 	}
 	clear(c.entries)
+	clear(c.aliases)
 	c.head = nil
 	c.tail = nil
 	return toClose
@@ -374,84 +450,4 @@ func (c *stmtCacheConn) cachedCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.entries)
-}
-
-type cachedSQLiteRows struct {
-	rows   driver.Rows
-	cache  *stmtCacheConn
-	entry  *cachedStmtEntry
-	closed bool
-}
-
-var (
-	_ driver.Rows                           = (*cachedSQLiteRows)(nil)
-	_ driver.RowsColumnTypeDatabaseTypeName = (*cachedSQLiteRows)(nil)
-	_ driver.RowsColumnTypeLength           = (*cachedSQLiteRows)(nil)
-	_ driver.RowsColumnTypeNullable         = (*cachedSQLiteRows)(nil)
-	_ driver.RowsColumnTypePrecisionScale   = (*cachedSQLiteRows)(nil)
-	_ driver.RowsColumnTypeScanType         = (*cachedSQLiteRows)(nil)
-	_ driver.RowsNextResultSet              = (*cachedSQLiteRows)(nil)
-)
-
-func (r *cachedSQLiteRows) Columns() []string { return r.rows.Columns() }
-
-func (r *cachedSQLiteRows) Next(dest []driver.Value) error { return r.rows.Next(dest) }
-
-func (r *cachedSQLiteRows) Close() error {
-	if r.closed {
-		return nil
-	}
-	r.closed = true
-	err := r.rows.Close()
-	r.cache.release(r.entry, err != nil)
-	return err
-}
-
-func (r *cachedSQLiteRows) ColumnTypeDatabaseTypeName(index int) string {
-	if typed, ok := r.rows.(driver.RowsColumnTypeDatabaseTypeName); ok {
-		return typed.ColumnTypeDatabaseTypeName(index)
-	}
-	return ""
-}
-
-func (r *cachedSQLiteRows) ColumnTypeLength(index int) (int64, bool) {
-	if typed, ok := r.rows.(driver.RowsColumnTypeLength); ok {
-		return typed.ColumnTypeLength(index)
-	}
-	return 0, false
-}
-
-func (r *cachedSQLiteRows) ColumnTypeNullable(index int) (bool, bool) {
-	if typed, ok := r.rows.(driver.RowsColumnTypeNullable); ok {
-		return typed.ColumnTypeNullable(index)
-	}
-	return false, false
-}
-
-func (r *cachedSQLiteRows) ColumnTypePrecisionScale(index int) (int64, int64, bool) {
-	if typed, ok := r.rows.(driver.RowsColumnTypePrecisionScale); ok {
-		return typed.ColumnTypePrecisionScale(index)
-	}
-	return 0, 0, false
-}
-
-func (r *cachedSQLiteRows) ColumnTypeScanType(index int) reflect.Type {
-	if typed, ok := r.rows.(driver.RowsColumnTypeScanType); ok {
-		return typed.ColumnTypeScanType(index)
-	}
-	return reflect.TypeFor[any]()
-}
-
-func (r *cachedSQLiteRows) HasNextResultSet() bool {
-	if typed, ok := r.rows.(driver.RowsNextResultSet); ok {
-		return typed.HasNextResultSet()
-	}
-	return false
-}
-
-func (r *cachedSQLiteRows) NextResultSet() error {
-	if typed, ok := r.rows.(driver.RowsNextResultSet); ok {
-		return typed.NextResultSet()
-	}
-	return io.EOF
 }

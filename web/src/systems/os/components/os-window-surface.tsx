@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Tooltip,
@@ -11,14 +13,18 @@ import {
 import { ArrowUpRight, X } from "@compozy/ui/icons";
 import * as React from "react";
 
+import { observeEdgeFade } from "@/lib/edge-fade";
+import { isInNestedScroller, scrollsVertically } from "@/lib/scroll-owner";
 import { cn } from "@/lib/utils";
 
-function OsWindowToolbar() {
+export function OsWindowToolbar() {
   const slot = useTopbarSlotValue();
   if (!slot?.toolbar) return null;
   return (
     <div
       data-slot="os-window-toolbar"
+      // A strip wider than the window scrolls to the side, and the fade shows that more follows.
+      ref={observeEdgeFade}
       className={cn(
         "no-scrollbar flex h-window-toolbar shrink-0 items-center gap-2.5 overflow-x-auto border-b border-line bg-canvas px-3",
         "[&_[data-slot=listing-toolbar]]:w-full [&_[data-slot=listing-toolbar]:not([data-wrap=true])]:flex-nowrap",
@@ -31,6 +37,16 @@ function OsWindowToolbar() {
   );
 }
 
+/** Where each scroller in a window body was at its last scroll event. */
+const observedScrollTops = new WeakMap<Element, number>();
+
+/** Whether a scroll event moved its scroller up or down: a sideways scroll leaves the offset. */
+function movedVertically(scroller: HTMLElement): boolean {
+  const moved = scroller.scrollTop !== (observedScrollTops.get(scroller) ?? 0);
+  observedScrollTops.set(scroller, scroller.scrollTop);
+  return moved;
+}
+
 function OsWindowBody({
   children,
   onScrolled,
@@ -41,15 +57,23 @@ function OsWindowBody({
   transitionName?: string;
 }) {
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const scrollTarget = event.target;
-    if (!(scrollTarget instanceof HTMLElement)) return;
-    onScrolled(scrollTarget.scrollTop > 2);
+    const body = event.currentTarget;
+    const scroller = event.target;
+    // React also reports the scroll of a menu that the content portals out of the window.
+    if (!(scroller instanceof HTMLElement) || !body.contains(scroller)) return;
+    if (!movedVertically(scroller)) return;
+    // A box inside the content that scrolls (a tool output) says nothing about the content's edge.
+    const nested =
+      scroller !== body &&
+      (scrollsVertically(body) || isInNestedScroller(scroller.parentElement, body));
+    if (!nested) onScrolled(scroller.scrollTop > 2);
   };
 
   return (
     <div
       data-slot="os-window-body"
-      className="flex min-h-0 flex-1 flex-col overflow-auto bg-canvas"
+      // `window` is the width that a page answers to, for example its gutter (PAGE_CONTENT_GUTTER).
+      className="@container/window flex min-h-0 flex-1 flex-col overflow-auto bg-canvas"
       // Named only while a window-manager drill runs (tokens-runtime.css): a permanent name made
       // every in-window <ViewTransition> also capture and cross-fade the whole body.
       data-view-transition-body={transitionName}
@@ -133,7 +157,23 @@ export function OsWindowSurface({
   children,
   ...props
 }: OsWindowSurfaceProps) {
+  const locale = useLocale();
   const [scrolled, setScrolled] = React.useState(false);
+  const controls =
+    onClose || onUnsplit ? (
+      <span className="flex items-center gap-0.5" data-slot="os-window-controls">
+        {onUnsplit ? (
+          <OsWindowHeadControl label={m.shell_move_to_new_tab({}, { locale })} onClick={onUnsplit}>
+            <ArrowUpRight aria-hidden="true" className="size-3.75" />
+          </OsWindowHeadControl>
+        ) : null}
+        {onClose ? (
+          <OsWindowHeadControl label={m.shell_close_window({}, { locale })} onClick={onClose}>
+            <X aria-hidden="true" className="size-3.75" />
+          </OsWindowHeadControl>
+        ) : null}
+      </span>
+    ) : undefined;
 
   return (
     <section
@@ -146,22 +186,7 @@ export function OsWindowSurface({
           data-slot="os-window-head"
           data-scrolled={scrolled ? "" : undefined}
           onPointerDown={onHeadPointerDown}
-          controls={
-            onClose || onUnsplit ? (
-              <span className="flex items-center gap-0.5" data-slot="os-window-controls">
-                {onUnsplit ? (
-                  <OsWindowHeadControl label="Move to new tab" onClick={onUnsplit}>
-                    <ArrowUpRight aria-hidden="true" className="size-3.75" />
-                  </OsWindowHeadControl>
-                ) : null}
-                {onClose ? (
-                  <OsWindowHeadControl label="Close window" onClick={onClose}>
-                    <X aria-hidden="true" className="size-3.75" />
-                  </OsWindowHeadControl>
-                ) : null}
-              </span>
-            ) : undefined
-          }
+          controls={controls}
           title={title}
           glyph={glyph}
           leading={leading}

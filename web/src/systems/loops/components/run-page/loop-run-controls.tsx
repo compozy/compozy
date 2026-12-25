@@ -1,6 +1,8 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, Pause, Play } from "@compozy/ui/icons";
 
-import { Button, cn } from "@compozy/ui";
+import { cn, TopbarAction } from "@compozy/ui";
 
 import { type LoopRunVerb, loopRunVerbs } from "../../lib/loop-node-controls";
 
@@ -28,6 +30,8 @@ export function LoopRunControls({
   className,
   ...props
 }: LoopRunControlsProps) {
+  const locale = useLocale();
+
   const verbs = loopRunVerbs(status, Boolean(pauseRequested));
   if (verbs.length === 0) return null;
   const pausing = status === "running" && Boolean(pauseRequested);
@@ -38,52 +42,50 @@ export function LoopRunControls({
       {...props}
     >
       {verbs.includes("pause") ? (
-        <Button
+        <TopbarAction
           type="button"
           variant="secondary"
-          size="sm"
           data-testid="loop-run-pause"
           disabled={pendingVerb === "pause"}
+          icon={<Pause aria-hidden="true" />}
+          label={m.loops_pause_2({}, { locale })}
           onClick={onPause}
-        >
-          <Pause className="size-3.5" aria-hidden="true" />
-          Pause
-        </Button>
+        />
       ) : null}
       {/* A requested pause has committed but not yet landed at the generation
           boundary; the daemon still reports `running`, so say so rather than
           offering a verb it would now reject. */}
       {pausing ? (
-        <Button type="button" variant="secondary" size="sm" data-testid="loop-run-pausing" disabled>
-          <Pause className="size-3.5" aria-hidden="true" />
-          Pausing…
-        </Button>
-      ) : null}
-      {verbs.includes("resume") ? (
-        <Button
+        <TopbarAction
           type="button"
           variant="secondary"
-          size="sm"
+          data-testid="loop-run-pausing"
+          disabled
+          icon={<Pause aria-hidden="true" />}
+          label={m.loops_pausing({}, { locale })}
+        />
+      ) : null}
+      {verbs.includes("resume") ? (
+        <TopbarAction
+          type="button"
+          variant="secondary"
           data-testid="loop-run-resume"
           disabled={pendingVerb === "resume"}
+          icon={<Play aria-hidden="true" />}
+          label={m.loops_resume({}, { locale })}
           onClick={onResume}
-        >
-          <Play className="size-3.5" aria-hidden="true" />
-          Resume
-        </Button>
+        />
       ) : null}
       {verbs.includes("cancel") ? (
-        <Button
+        <TopbarAction
           type="button"
           variant="destructive"
-          size="sm"
           data-testid="loop-run-cancel"
           disabled={pendingVerb === "cancel"}
+          icon={<Ban aria-hidden="true" />}
+          label={m.loops_cancel_run({}, { locale })}
           onClick={onCancel}
-        >
-          <Ban className="size-3.5" aria-hidden="true" />
-          Cancel run
-        </Button>
+        />
       ) : null}
     </div>
   );

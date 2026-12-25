@@ -100,7 +100,9 @@ func removalContract(value profilepkg.RemovalSummary) contract.ProfileRemovalSum
 		ConfigKeys: value.ConfigKeys, CredentialOverrides: value.CredentialOverrides,
 		DesktopPartitions: value.DesktopPartitions,
 		PaletteUsage:      value.PaletteUsage, PaletteQueryHits: value.PaletteQueryHits,
-		PalettePins: value.PalettePins, TerminalApprovals: value.TerminalApprovals,
+		SessionLabelGroups: value.SessionLabelGroups, SessionLabels: value.SessionLabels,
+		SessionLabelAssignments: value.SessionLabelAssignments,
+		PalettePins:             value.PalettePins, TerminalApprovals: value.TerminalApprovals,
 		EventSummaries: value.EventSummaries, ArchivedTaskRecords: value.ArchivedTaskRecords,
 	}
 }

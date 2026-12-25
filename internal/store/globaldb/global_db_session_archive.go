@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,7 +160,20 @@ func archiveSubagentFamilyIDs(
 	if archived {
 		for _, id := range ids {
 			if err := guardSessionReplacement(ctx, q, id, false); err != nil {
-				return nil, err
+				// A parent cascade includes both the hidden side and its visible successor.
+				// Direct archive requests still require an unreplaced session.
+				replaced, ok := errors.AsType[*store.SessionReplacedError](err)
+				if !ok || id == current.ID || !slices.Contains(ids, replaced.SuccessorID) {
+					return nil, err
+				}
+				member, lookupErr := sessionInWorkspace(ctx, exec, current.WorkspaceID, id)
+				if lookupErr != nil {
+					return nil, lookupErr
+				}
+				if member.Lineage == nil || member.Lineage.Kind != store.LineageKindSide ||
+					member.Lineage.ParentSessionID != current.ID || member.ProfileID != current.ProfileID {
+					return nil, err
+				}
 			}
 		}
 	}

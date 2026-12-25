@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,9 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
@@ -34,6 +37,7 @@ import (
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
@@ -91,6 +95,84 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/account/logout",
 		"POST /api/account/sign-in-notices/dismiss",
 		"POST /api/account/tokens",
+		"GET /api/browsers",
+		"GET /api/browser-profiles",
+		"POST /api/browser-profiles",
+		"GET /api/browser-profiles/:id/clear-preview",
+		"POST /api/browser-profiles/:id/clear",
+		"DELETE /api/browser-profiles/:id",
+		"POST /api/browser-profiles/:id/cookies/import",
+		"POST /api/browser-profiles/:id/cookies/import-batch",
+		"GET /api/browser-servers",
+		"GET /api/browser-vault-policies",
+		"PUT /api/browser-vault-policies",
+		"DELETE /api/browser-vault-policies",
+		"GET /api/browser-journal",
+		"GET /api/browser-journal/facets",
+		"GET /api/browser-journal/recent-visits",
+		"GET /api/browser/engine",
+		"GET /api/browser/import-sources",
+		"GET /api/browser/logins",
+		"PATCH /api/browser/logins",
+		"DELETE /api/browser/logins",
+		"POST /api/browser/logins/source-profiles",
+		"GET /api/browser/logins/sites",
+		"POST /api/browser/logins/import",
+		"GET /api/browser/logins/operations/:operation_id",
+		"POST /api/browser/engine/install",
+		"DELETE /api/workspaces/:workspace_id/browser-profiles/:id",
+		"DELETE /api/workspaces/:workspace_id/browser-vault-policies",
+		"GET /api/browsers/catalog-stream",
+		"GET /api/workspaces/:workspace_id/browser-login-requests",
+		"PATCH /api/workspaces/:workspace_id/browsers/:tab_id",
+		"POST /api/workspaces/:workspace_id/browser-close",
+		"POST /api/workspaces/:workspace_id/browser-reopen",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/reopen",
+		"DELETE /api/workspaces/:workspace_id/browsers/:tab_id",
+		"DELETE /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+		"GET /api/workspaces/:workspace_id/browser-artifacts/:id",
+		"GET /api/workspaces/:workspace_id/browser-journal",
+		"GET /api/workspaces/:workspace_id/browser-journal/export",
+		"GET /api/workspaces/:workspace_id/browser-journal/facets",
+		"GET /api/workspaces/:workspace_id/browser-journal/recent-visits",
+		"GET /api/workspaces/:workspace_id/browser-profiles",
+		"GET /api/workspaces/:workspace_id/browser-profiles/:id/clear-preview",
+		"GET /api/workspaces/:workspace_id/browser-servers",
+		"GET /api/workspaces/:workspace_id/browser-vault-policies",
+		"GET /api/workspaces/:workspace_id/browsers",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/logs",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/pdf",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/stream",
+		"POST /api/workspaces/:workspace_id/browser-profiles",
+		"POST /api/workspaces/:workspace_id/browser-profiles/:id/clear",
+		"POST /api/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
+		"POST /api/workspaces/:workspace_id/browser-profiles/:id/import",
+		"POST /api/workspaces/:workspace_id/browsers",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/act",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/attach-ticket",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/certificate-trust",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/control",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/find",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/navigate",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/pick",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/runtime",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/screenshot",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/uploads",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/wait",
+		"PUT /api/workspaces/:workspace_id/browser-vault-policies",
 		"DELETE /api/computers/:id",
 		"DELETE /api/computers/:id/routes/:route_id",
 		"DELETE /api/computers/setups/:setup_id",
@@ -123,6 +205,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"PATCH /api/remote",
 		"PATCH /api/remote/devices/:id",
 		"POST /api/remote/link",
+		"POST /api/remote/push/test",
 		"DELETE /api/ingress/bindings/:subject_kind/:subject_id",
 		"POST /api/ingress/bindings",
 		"GET /api/migration-notices",
@@ -192,11 +275,13 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/window-manager/stream",
 		"GET /api/workspaces/:workspace_id/terminals",
 		"GET /api/workspaces/:workspace_id/terminals/:id",
+		"GET /api/workspaces/:workspace_id/terminals/:id/activity",
 		"GET /api/workspaces/:workspace_id/terminals/:id/read",
 		"GET /api/workspaces/:workspace_id/terminals/:id/stream",
 		"GET /api/workspaces/:workspace_id/terminals/artifacts/:id",
 		"GET /api/workspaces/:workspace_id/terminals/input-requests",
 		"GET /api/workspaces/:workspace_id/terminals/journal",
+		"GET /api/workspaces/:workspace_id/terminals/journal/:command_id/output",
 		"GET /api/workspaces/:workspace_id/terminals/recordings/:id",
 		"GET /api/workspaces/:workspace_id/terminals/stream",
 		"POST /api/workspaces/:workspace_id/window-manager/clients",
@@ -224,6 +309,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/agents/:name/heartbeat/authority/approve",
 		"DELETE /api/agents/:name/heartbeat/authority/approve",
 		"POST /api/agent-instances/:id/reports/:report_id/pick",
+		"POST /api/agent-instances/:id/reports/:report_id/dismiss",
+		"POST /api/agent-instances/:id/reports/:report_id/snooze",
+		"POST /api/agent-instances/:id/reports/:report_id/unsnooze",
 		"POST /api/agents/:name/heartbeat/scripts/:script/approve",
 		"DELETE /api/agents/:name/heartbeat/scripts/:script/approve",
 		"GET /api/agents/:name/activity",
@@ -304,6 +392,11 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/observe/overview",
 		"DELETE /api/agent-instances/:id",
 		"GET /api/agent-instances",
+		"GET /api/cases/:id/attempts",
+		"GET /api/cases/:id/events",
+		"POST /api/cases/:id/outcome",
+		"DELETE /api/cases/:id/outcome",
+		"GET /api/cases/stream",
 		"GET /api/agent-skill-reviews",
 		"GET /api/agent-skill-reviews/:id",
 		"POST /api/agent-skill-reviews/:id/approve",
@@ -314,14 +407,21 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/agent-instances/:id",
 		"GET /api/agent-instances/:id/away",
 		"GET /api/agent-instances/:id/check-ins",
+		"GET /api/agent-instances/quiet-check-ins",
+		"GET /api/cases",
+		"GET /api/cases/:id",
 		"GET /api/agent-instances/:id/occurrences/:occurrence",
 		"GET /api/agent-instances/:id/reports",
 		"GET /api/permissions/rollup",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/pending-interactions",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/interactions/:request_id",
+		"GET /api/mobile/session-options",
+		"GET /api/mobile/runtime-options",
 		"POST /api/agent-instances",
 		"POST /api/agent-instances/:id/ensure-main",
 		"POST /api/agent-instances/:id/pause",
 		"POST /api/agent-instances/:id/resume",
+		"POST /api/agent-instances/:id/unarchive",
 		"POST /api/agent-instances/adopt",
 
 		"GET /api/openai/v1/models",
@@ -335,10 +435,14 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/roles",
 		"GET /api/roles/:role",
 		"GET /api/sessions",
+		"GET /api/sessions/agent-choices",
 		"GET /api/sessions/attention-summary",
 		"GET /api/sessions/facets",
 		"GET /api/sessions/finished-summary",
 		"GET /api/sessions/history-cleanup",
+		"GET /api/sessions/search",
+		"GET /api/sessions/search/index",
+		"GET /api/sessions/search/preview",
 		"GET /api/sessions/catalog-stream",
 		"GET /api/session-moves",
 		"GET /api/session-moves/:move_id",
@@ -366,6 +470,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/clarifications",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/events",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/commands",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/commands/:name/invoke",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/files",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/files/entries",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/files/content",
@@ -374,6 +479,10 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/files/content",
 		"GET /api/workspaces/:workspace_id/files/raw/*path",
 		"GET /api/workspaces/:workspace_id/worktrees/:worktree_id/files/raw/*path",
+		"POST /api/workspaces/:workspace_id/files/previews",
+		"POST /api/workspaces/:workspace_id/worktrees/:worktree_id/files/previews",
+		"GET /api/file-previews/:token/*path",
+		"HEAD /api/file-previews/:token/*path",
 		"GET /api/workspaces/:workspace_id/files/find",
 		"GET /api/workspaces/:workspace_id/files/search",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/files/find",
@@ -398,6 +507,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/transcript",
 		"GET /api/sessions/:session_id/components/:block_id/actions",
 		"POST /api/sessions/:session_id/components/:block_id/actions/:action_id",
+		"POST /api/session-components/image",
 		"GET /api/sessions/:session_id/components/library",
 		"POST /api/sessions/:session_id/components/resolve",
 		"GET /api/sessions/:session_id/transcript/inherited",
@@ -406,9 +516,13 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/history",
 		"GET /api/sessions/:session_id/stream",
 		"GET /api/sessions/:session_id/transcript/search",
+		"GET /api/sessions/:session_id/transcript/images/:digest",
 		"GET /api/sessions/:session_id/transcript/outline",
+		"GET /api/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/tools",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/attachments/:attachment_id/bytes",
@@ -437,6 +551,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/settings/attention",
 		"GET /api/settings/shell",
 		"GET /api/settings/provider-usage",
+		"GET /api/settings/provider-adapters",
 		"GET /api/settings/cmd-palette",
 		"GET /api/settings/window-manager",
 		"GET /api/settings/observability",
@@ -503,6 +618,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"PATCH /api/settings/attention",
 		"PATCH /api/settings/shell",
 		"PATCH /api/settings/provider-usage",
+		"PATCH /api/settings/provider-adapters",
 		"PATCH /api/settings/cmd-palette",
 		"PATCH /api/settings/general",
 		"PATCH /api/settings/persona",
@@ -549,6 +665,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/marketplace/refresh",
 		"POST /api/model-catalog/*catalog_path",
 		"POST /api/providers/:provider_id/auth/probe",
+		"POST /api/providers/:provider_id/adapter/check",
+		"POST /api/providers/:provider_id/adapter/update",
+		"POST /api/providers/:provider_id/adapter/rollback",
 		"POST /api/scheduler/drain",
 		"POST /api/scheduler/pause",
 		"POST /api/scheduler/resume",
@@ -583,16 +702,22 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/sessions/archive-stopped",
 		"POST /api/sessions/history-cleanup",
 		"POST /api/sessions/history-cleanup/stop",
+		"POST /api/sessions/search/index/rebuild",
 		"POST /api/sessions/:session_id/pull-request/refresh",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/approve",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications/:request_id/answer",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/compact",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/clear",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/checkpoints",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/rewind/preview",
+		"POST /api/workspaces/:workspace_id/checkpoints/recover",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/rewind",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/continue",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/fork",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/sides",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/sides",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/promote",
+		"DELETE /api/workspaces/:workspace_id/sessions/:session_id/sides/:side_id",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/derive/preview",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt/cancel",
@@ -620,6 +745,10 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/mark-seen",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/move",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/move-to-profile",
+		"GET /api/session-labels",
+		"POST /api/session-labels/edits",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/labels",
+		"PATCH /api/workspaces/:workspace_id/sessions/:session_id/labels",
 		"GET /api/workspaces/:workspace_id/session-folders",
 		"POST /api/workspaces/:workspace_id/session-folders",
 		"PATCH /api/workspaces/:workspace_id/session-folders/:folder_id",
@@ -846,10 +975,8 @@ func TestRemovedRoutesUseUnknownRouteBehaviorIT011(t *testing.T) {
 	} {
 		t.Run("Should use unknown route behavior for "+tc.method+" "+tc.path, func(t *testing.T) {
 			t.Parallel()
-			unknown := httptest.NewRecorder()
-			engine.ServeHTTP(unknown, httptest.NewRequestWithContext(t.Context(), tc.method, "/api/nope", http.NoBody))
-			response := httptest.NewRecorder()
-			engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			unknown := performRequest(t, engine, tc.method, "/api/nope", nil)
+			response := performRequest(t, engine, tc.method, tc.path, nil)
 			if response.Code != http.StatusNotFound || response.Code != unknown.Code ||
 				response.Body.String() != unknown.Body.String() ||
 				response.Header().Get("Content-Type") != unknown.Header().Get("Content-Type") {
@@ -874,7 +1001,12 @@ func TestWorktreeRoutesMatchTransportParityContractIT033(t *testing.T) {
 	handlers := newTestHandlers(t, &stubSessionManager{}, stubObserver{}, homePaths)
 	engine := newTestRouter(t, handlers)
 
-	apitestutil.AssertWorktreeRouteParity(t, apitestutil.WorktreeRouteKeysFromGin(engine.Routes()))
+	// A browser opens previews, so their routes are HTTP only.
+	apitestutil.AssertWorktreeRouteParity(
+		t,
+		apitestutil.WorktreeRouteKeysFromGin(engine.Routes()),
+		"POST /api/workspaces/:workspace_id/worktrees/:worktree_id/files/previews",
+	)
 }
 
 func TestRegisterRoutesSkipsNilHandlers(t *testing.T) {
@@ -925,6 +1057,7 @@ func TestDaemonAPIRoutesReturnForbiddenOnNonLoopbackHost(t *testing.T) {
 		"/api/settings/attention",
 		"/api/settings/shell",
 		"/api/settings/provider-usage",
+		"/api/settings/provider-adapters",
 		"/api/settings/window-manager",
 		"/api/settings/observability",
 		"/api/settings/hooks-extensions",
@@ -1054,6 +1187,10 @@ func TestSettingsAndExtensionMutationsReturnForbiddenOnNonLoopbackHost(t *testin
 		{method: http.MethodPatch, path: "/api/settings/attention", body: []byte(`{}`)},
 		{method: http.MethodPatch, path: "/api/settings/shell", body: []byte(`{}`)},
 		{method: http.MethodPatch, path: "/api/settings/provider-usage", body: []byte(`{}`)},
+		{method: http.MethodPatch, path: "/api/settings/provider-adapters", body: []byte(`{}`)},
+		{method: http.MethodPost, path: "/api/providers/claude/adapter/check"},
+		{method: http.MethodPost, path: "/api/providers/claude/adapter/update"},
+		{method: http.MethodPost, path: "/api/providers/claude/adapter/rollback"},
 		{method: http.MethodPatch, path: "/api/settings/window-manager", body: []byte(`{}`)},
 		{method: http.MethodPatch, path: "/api/settings/observability", body: []byte(`{}`)},
 		{method: http.MethodPatch, path: "/api/settings/hooks-extensions", body: []byte(`{}`)},
@@ -1211,7 +1348,7 @@ func TestMCPAuthCallbackHonorsLoopbackBindAndReturnsStaticPages(t *testing.T) {
 		var logs bytes.Buffer
 		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		engine := gin.New()
-		engine.Use(requestLoggingMiddleware(logger))
+		engine.Use(requestLoggingMiddleware(logger, engine))
 		engine.GET("/api/mcp/oauth/callback", func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
@@ -1267,6 +1404,8 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 				cfg := compozyconfig.DefaultShellConfig()
 				cfg.Sessions.Computers = compozyconfig.ShellSessionComputersTogether
 				cfg.Sessions.ComputersExplicit = true
+				cfg.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOnDrawer
+				cfg.Sessions.AlwaysOnExplicit = true
 				envelope.Shell = &settingspkg.ShellSection{Config: cfg}
 			}
 			return envelope, nil
@@ -1350,9 +1489,11 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 				var response contract.SettingsShellResponse
 				decodeJSONResponse(t, recorder, &response)
 				layout := response.Config.Sessions.Computers
+				placement := response.Config.Sessions.AlwaysOn
 				if response.Section != contract.SettingsSectionShell ||
-					layout == nil || *layout != contract.SettingsShellSessionComputersTogether {
-					t.Fatalf("shell response = %#v, want computers=together", response)
+					layout == nil || *layout != contract.SettingsShellSessionComputersTogether ||
+					placement == nil || *placement != contract.SettingsShellSessionAlwaysOnDrawer {
+					t.Fatalf("shell response = %#v, want computers=together and always_on=drawer", response)
 				}
 			},
 		},
@@ -1381,7 +1522,7 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 			wantStatus: http.StatusNotFound,
 			assertBody: func(t *testing.T, recorder *httptest.ResponseRecorder) {
 				t.Helper()
-				if !strings.Contains(recorder.Body.String(), "404") {
+				if !strings.Contains(recorder.Body.String(), `"code":"route_not_found"`) {
 					t.Fatalf("removed install body: %s", recorder.Body.String())
 				}
 			},
@@ -1537,6 +1678,49 @@ func TestCreateSessionHandlerAllowsMissingAgent(t *testing.T) {
 	)
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+}
+
+func TestSessionLabelCapability(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report unavailable label storage separately from an empty catalog", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		resp := performRequest(t, router, http.MethodGet, "/api/session-labels", nil)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		decodeJSONResponse(t, resp, &failure)
+		if resp.Code != http.StatusServiceUnavailable || failure.Code != "session_labels_unavailable" {
+			t.Fatalf("response %d %+v", resp.Code, failure)
+		}
+	})
+}
+
+func TestListSessionsHandlerRejectsUnsupportedInstanceThreads(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/api/sessions", "/api/sessions/facets"} {
+		t.Run("Should reject an unsupported instance_threads on "+path+" over HTTP", func(t *testing.T) {
+			t.Parallel()
+			router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+			resp := performRequest(
+				t,
+				router,
+				http.MethodGet,
+				path+"?all_workspaces=true&instance_threads=sideways",
+				nil,
+			)
+			var failure struct {
+				Code  string `json:"code"`
+				Error string `json:"error"`
+			}
+			decodeJSONResponse(t, resp, &failure)
+			if resp.Code != http.StatusBadRequest || failure.Code != "invalid_request" ||
+				failure.Error != "instance_threads: must be include, exclude or only" {
+				t.Fatalf("response %d %+v", resp.Code, failure)
+			}
+		})
 	}
 }
 
@@ -3127,10 +3311,11 @@ func TestPromptSessionHandlerPreservesRuntimeFailureDiagnostics(t *testing.T) {
 func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name       string
-		failure    error
-		wantStatus int
-		wantCode   string
+		name          string
+		failure       error
+		wantStatus    int
+		wantCode      string
+		wantMessageID string
 	}{
 		{
 			name:       "Should replace the generic prompt error with restart guidance",
@@ -3143,8 +3328,17 @@ func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 				Provider: "claude", ClientMessageID: "msg-restart",
 				Cause: &session.HostedMCPReadinessError{Cause: errors.New("hosted MCP bind unavailable")},
 			},
+			wantStatus:    http.StatusConflict,
+			wantCode:      session.MCPReloadFailedCode,
+			wantMessageID: "msg-restart",
+		},
+		{
+			name: "Should give restart guidance when the provider cannot start",
+			failure: &session.ProviderStartError{
+				Provider: "claude", Cause: errors.New("adapter executable is missing"),
+			},
 			wantStatus: http.StatusConflict,
-			wantCode:   session.MCPReloadFailedCode,
+			wantCode:   session.ProviderStartFailedCode,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3178,7 +3372,7 @@ func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 					tc.wantStatus,
 				)
 			}
-			if tc.wantCode != "" && (!refusal.Retryable || refusal.ClientMessageID != "msg-restart") {
+			if tc.wantCode != "" && (!refusal.Retryable || refusal.ClientMessageID != tc.wantMessageID) {
 				t.Fatalf("retryable refusal = %#v, want original prompt identity", refusal)
 			}
 		})
@@ -3316,7 +3510,7 @@ func TestPromptSessionHandlerSeparatesPromptExecutionFromDelivery(t *testing.T) 
 		req := httptest.NewRequestWithContext(
 			requestCtx,
 			http.MethodPost,
-			"/api/workspaces/ws-workspace/sessions/sess-123/prompt",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/prompt",
 			strings.NewReader(
 				`{"message":"hello","message_id":"msg-delivery-cancel","idempotency_key":"idem-delivery-cancel"}`,
 			),
@@ -3623,6 +3817,102 @@ func TestSessionInheritedTranscriptHandler(t *testing.T) {
 	)
 }
 
+type toolImageManagerStub struct {
+	*stubSessionManager
+	read func(id, toolCallID, digest string) (transcript.ToolImage, bool, error)
+}
+
+func (s toolImageManagerStub) TranscriptToolImage(
+	_ context.Context, id, toolCallID, digest string,
+) (transcript.ToolImage, bool, error) {
+	return s.read(id, toolCallID, digest)
+}
+
+// Invariant: the image route has the access rules of the transcript, and a browser can keep the
+// bytes of one digest but cannot run them as a document.
+func TestSessionTranscriptImageHandler(t *testing.T) {
+	t.Parallel()
+	const digest = "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
+	const call = "?tool_call_id=toolu_1%2Fa"
+	manager := toolImageManagerStub{
+		stubSessionManager: &stubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				info := apitestutil.NewSessionInfo(id)
+				if id == "foreign" {
+					info.WorkspaceID = "other"
+				}
+				return info, nil
+			},
+		},
+		read: func(id, toolCallID, wanted string) (transcript.ToolImage, bool, error) {
+			if id != "sess-a" {
+				t.Errorf("image reader called for session %q", id)
+			}
+			if toolCallID != "toolu_1/a" || wanted != digest {
+				return transcript.ToolImage{}, false, nil
+			}
+			return transcript.ToolImage{
+				MIME: "image/svg+xml", Digest: digest, Bytes: 6,
+				Data: []byte("<svg/>"),
+			}, true, nil
+		},
+	}
+	engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
+	read := func(path string, headers map[string]string) *httptest.ResponseRecorder {
+		return performRequestWithHeaders(
+			t, engine, http.MethodGet, "/api/workspaces/ws-workspace/sessions/"+path, nil, headers,
+		)
+	}
+
+	t.Run("Should serve the bytes as an inert image that a browser keeps", func(t *testing.T) {
+		t.Parallel()
+		reply := read("sess-a/transcript/images/"+digest+call, nil)
+		if reply.Code != http.StatusOK || reply.Body.String() != "<svg/>" {
+			t.Fatalf("image = HTTP %d %s", reply.Code, reply.Body)
+		}
+		for name, want := range map[string]string{
+			"Content-Type":           "image/svg+xml",
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control":          "private, max-age=31536000, immutable",
+			"ETag":                   `"` + digest + `"`,
+		} {
+			if got := reply.Header().Get(name); got != want {
+				t.Fatalf("%s = %q, want %q", name, got, want)
+			}
+		}
+		if policy := reply.Header().Get("Content-Security-Policy"); !strings.HasPrefix(policy, "sandbox;") {
+			t.Fatalf("Content-Security-Policy = %q, want a sandbox", policy)
+		}
+		known := read("sess-a/transcript/images/"+digest+call, map[string]string{"If-None-Match": `"` + digest + `"`})
+		if known.Code != http.StatusNotModified || known.Body.Len() != 0 {
+			t.Fatalf("known image = HTTP %d %s, want 304", known.Code, known.Body)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, path string
+		headers    map[string]string
+		status     int
+	}{
+		{"Should refuse a session of another workspace", "foreign/transcript/images/" + digest + call, nil, 404},
+		{"Should refuse a page of another site", "sess-a/transcript/images/" + digest + call,
+			map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		{"Should refuse a digest that is not a SHA-256", "sess-a/transcript/images/abc" + call, nil, 400},
+		{"Should require the tool call", "sess-a/transcript/images/" + digest, nil, 400},
+		{"Should report an image that the call does not have",
+			"sess-a/transcript/images/" + digest + "?tool_call_id=other", nil, 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reply := read(tc.path, tc.headers)
+			if reply.Code != tc.status || reply.Header().Get("Cache-Control") != "" {
+				t.Fatalf("GET %s = HTTP %d %v %s, want %d without a cache header",
+					tc.path, reply.Code, reply.Header(), reply.Body, tc.status)
+			}
+		})
+	}
+}
+
 func TestListAgentsAndHealthHandlers(t *testing.T) {
 	t.Parallel()
 
@@ -3831,6 +4121,76 @@ func TestApproveSessionHandlerValidatesAndRoutes(t *testing.T) {
 		}
 	})
 
+	// Invariant: the shell of an agent session cannot answer the request of that session, and a stale shell
+	// marker tells a person how to continue. Owner: session approval route. Suite: this file.
+	for _, tc := range []struct {
+		name    string
+		marker  string
+		status  int
+		code    string
+		message string
+	}{
+		{name: "Should approve for a person", status: http.StatusOK},
+		{name: "Should approve from the shell of another session", marker: "sess-2", status: http.StatusOK},
+		{
+			name: "Should refuse the shell of the session that asks", marker: "sess-1", status: http.StatusForbidden,
+			code: "session_approve_outside_lineage", message: "cannot answer its own request",
+		},
+		{
+			name: "Should explain an ended session to a person", marker: "sess-ended",
+			status: http.StatusUnauthorized, message: "clear COMPOZY_SESSION_ID and COMPOZY_AGENT",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var approved atomic.Bool
+			engine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					info := &session.Info{
+						ID: id, AgentName: "coder", ProfileID: store.DefaultProfileID,
+						WorkspaceID: "ws-workspace", State: session.StateActive,
+					}
+					if id == "sess-ended" {
+						info.State = session.StateStopped
+					}
+					return info, nil
+				},
+				ApproveFn: func(context.Context, string, acp.ApproveRequest) (session.ApprovalResult, error) {
+					approved.Store(true)
+					return session.ApprovalResult{Outcome: "applied", RequestID: "req-1"}, nil
+				},
+			}, stubObserver{}, homePaths))
+			headers := map[string]string{}
+			if tc.marker != "" {
+				headers[agentidentity.HeaderShellSession] = tc.marker
+			}
+			recorder := performRequestWithHeaders(
+				t,
+				engine,
+				http.MethodPost,
+				"/api/workspaces/ws-workspace/sessions/sess-1/approve",
+				[]byte(`{"request_id":"req-1","decision":"allow-once"}`),
+				headers,
+			)
+			if recorder.Code != tc.status || approved.Load() != (tc.status == http.StatusOK) {
+				t.Fatalf("approval = %d %s, approved = %v", recorder.Code, recorder.Body, approved.Load())
+			}
+			if tc.status == http.StatusOK {
+				var response contract.SessionApprovalResponse
+				decodeJSONResponse(t, recorder, &response)
+				if tc.marker != "" && response.ResolvedBy != "agent_session:"+tc.marker {
+					t.Fatalf("resolved_by = %q, want the session of the shell", response.ResolvedBy)
+				}
+				return
+			}
+			var payload contract.ErrorPayload
+			decodeJSONResponse(t, recorder, &payload)
+			if (tc.code != "" && payload.Code != tc.code) || !strings.Contains(payload.Error, tc.message) {
+				t.Fatalf("approval refusal = %#v", payload)
+			}
+		})
+	}
+
 	t.Run("Should valid request", func(t *testing.T) {
 		var (
 			gotID  string
@@ -3887,14 +4247,14 @@ func TestErrorResponsesUseConsistentShape(t *testing.T) {
 	}, stubObserver{}, homePaths))
 
 	recorder := performRequest(t, engine, http.MethodGet, "/api/sessions?all_workspaces=true", nil)
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	if recorder.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusGatewayTimeout)
 	}
 
 	var payload contract.ErrorPayload
 	decodeJSONResponse(t, recorder, &payload)
-	if payload.Error == "" {
-		t.Fatal("expected non-empty error payload")
+	if payload.Error != "The request took too long. Try again." || payload.Code != "request_timed_out" {
+		t.Fatalf("payload = %#v, want the timeout code and what to do", payload)
 	}
 }
 
@@ -3925,7 +4285,7 @@ func TestRequestLoggingClientIdentity(t *testing.T) {
 			engine := gin.New()
 			engine.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(
 				&logs, &slog.HandlerOptions{Level: slog.LevelDebug},
-			))))
+			)), engine))
 			engine.GET("/api/sessions", func(c *gin.Context) { c.Status(http.StatusOK) })
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/sessions", http.NoBody)
 			request.Header.Set("X-Compozy-Client-ID", tc.value)
@@ -3941,9 +4301,8 @@ func TestRequestLoggingClientIdentity(t *testing.T) {
 func TestRequestLoggingOmitsTerminalTicket(t *testing.T) {
 	var logs bytes.Buffer
 	engine := gin.New()
-	engine.Use(
-		requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
-	)
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	engine.Use(requestLoggingMiddleware(logger, engine))
 	engine.GET("/api/terminals/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
 	req := httptest.NewRequestWithContext(
 		t.Context(),
@@ -3968,9 +4327,10 @@ func TestRequestLoggingLevels(t *testing.T) {
 		t.Parallel()
 		var logs bytes.Buffer
 		started, finished := make(chan struct{}), make(chan struct{})
+		logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		engine := gin.New()
 		engine.Use(func(c *gin.Context) { c.Next(); close(finished) })
-		engine.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, nil))))
+		engine.Use(requestLoggingMiddleware(logger, engine))
 		engine.GET("/api/cancel", func(c *gin.Context) {
 			close(started)
 			<-c.Request.Context().Done()
@@ -4009,33 +4369,71 @@ func TestRequestLoggingLevels(t *testing.T) {
 		if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
 			t.Fatal(err)
 		}
-		if entry["status"] != float64(499) || entry["level"] != "WARN" {
+		if entry["status"] != float64(499) || entry["level"] != "DEBUG" {
 			t.Fatalf("canceled request log = %s", logs.String())
 		}
 	})
+	const (
+		sessionsRoute = "/api/sessions"
+		presenceRoute = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
+	)
 	for _, tc := range []struct {
-		name, method, wantLevel string
-		status                  int
-		configured              slog.Level
+		name, method, route, wantLevel string
+		status                         int
+		configured                     slog.Level
 	}{
-		{"Should omit successful polling at info", http.MethodGet, "", http.StatusOK, slog.LevelInfo},
-		{"Should retain successful polling at debug", http.MethodGet, "DEBUG", http.StatusOK, slog.LevelDebug},
-		{"Should omit successful preflights at info", http.MethodOptions, "", http.StatusOK, slog.LevelInfo},
-		{"Should retain mutations at info", http.MethodPost, "INFO", http.StatusOK, slog.LevelInfo},
-		{"Should retain rejected reads at warn", http.MethodGet, "WARN", http.StatusForbidden, slog.LevelInfo},
-		{"Should report client cancellations at warn", http.MethodGet, "WARN", 499, slog.LevelInfo},
-		{"Should retain failed reads at error", http.MethodGet, "ERROR", http.StatusServiceUnavailable, slog.LevelInfo},
+		{
+			name: "Should omit successful polling at info", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain successful polling at debug", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelDebug, wantLevel: "DEBUG",
+		},
+		{
+			name: "Should omit successful preflights at info", method: http.MethodOptions, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain mutations at info", method: http.MethodPost, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelInfo, wantLevel: "INFO",
+		},
+		{
+			name: "Should omit a presence renewal at info", method: http.MethodPost, route: presenceRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain a refused presence renewal at warn", method: http.MethodPost, route: presenceRoute,
+			status: http.StatusNotFound, configured: slog.LevelInfo, wantLevel: "WARN",
+		},
+		{
+			name: "Should retain rejected reads at warn", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusForbidden, configured: slog.LevelInfo, wantLevel: "WARN",
+		},
+		{
+			name: "Should omit a canceled read at info", method: http.MethodGet, route: sessionsRoute,
+			status: 499, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain a canceled mutation at info", method: http.MethodPost, route: sessionsRoute,
+			status: 499, configured: slog.LevelInfo, wantLevel: "INFO",
+		},
+		{
+			name: "Should retain failed reads at error", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusServiceUnavailable, configured: slog.LevelInfo, wantLevel: "ERROR",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: tc.configured}))
 			engine := gin.New()
-			engine.Use(requestLoggingMiddleware(logger))
-			engine.Handle(tc.method, "/api/sessions", func(c *gin.Context) {
+			engine.Use(requestLoggingMiddleware(logger, engine))
+			engine.Handle(tc.method, tc.route, func(c *gin.Context) {
 				c.JSON(tc.status, gin.H{"observed": true})
 			})
-			response := performRequest(t, engine, tc.method, "/api/sessions?token=private-query", nil)
+			path := strings.NewReplacer(":workspace_id", "ws-private", ":session_id", "sess-private").Replace(tc.route)
+			response := performRequest(t, engine, tc.method, path+"?token=private-query", nil)
 			if response.Code != tc.status || response.Body.String() != `{"observed":true}` {
 				t.Fatalf("response = %d %s", response.Code, response.Body.String())
 			}
@@ -4050,9 +4448,200 @@ func TestRequestLoggingLevels(t *testing.T) {
 				t.Fatalf("decode request log: %v", err)
 			}
 			if entry["level"] != tc.wantLevel || entry["method"] != tc.method ||
-				entry["status"] != float64(tc.status) || entry["path"] != "/api/sessions" ||
-				strings.Contains(logs.String(), "private-query") {
+				entry["status"] != float64(tc.status) || entry["path"] != tc.route || entry["surface"] != "http" ||
+				strings.Contains(logs.String(), "private") {
 				t.Fatalf("request log = %s", logs.String())
+			}
+		})
+	}
+}
+
+// Invariant: a stranger cannot fill the log through the public webhook address, and a refused delivery stays visible.
+func TestWebhookRequestLoggingLevels(t *testing.T) {
+	t.Parallel()
+	const endpointRoute = "/api/webhooks/global/:endpoint"
+	for _, tc := range []struct {
+		name, path, wantLevel string
+		status                int
+	}{
+		{name: "Should keep an unknown path at debug", path: "/api/webhooks/private", status: http.StatusNotFound, wantLevel: "DEBUG"},
+		{name: "Should keep an unknown endpoint at debug", status: http.StatusNotFound, wantLevel: "DEBUG"},
+		{name: "Should keep an invalid endpoint at debug", status: http.StatusBadRequest, wantLevel: "DEBUG"},
+		{name: "Should keep a limited request at debug", status: http.StatusTooManyRequests, wantLevel: "DEBUG"},
+		{name: "Should warn about a refused signature", status: http.StatusUnauthorized, wantLevel: "WARN"},
+		{name: "Should report a server failure", status: http.StatusInternalServerError, wantLevel: "ERROR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			engine := gin.New()
+			engine.Use(webhookRequestLoggingMiddleware(logger))
+			engine.POST(endpointRoute, func(c *gin.Context) { c.Status(tc.status) })
+			path := cmp.Or(tc.path, "/api/webhooks/global/private")
+			if response := performRequest(t, engine, http.MethodPost, path, nil); response.Code != tc.status {
+				t.Fatalf("status = %d, want %d", response.Code, tc.status)
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatalf("decode request log: %v: %s", err, logs.String())
+			}
+			if entry["level"] != tc.wantLevel || entry["surface"] != "webhook" ||
+				strings.Contains(logs.String(), "private") {
+				t.Fatalf("request log = %s", logs.String())
+			}
+		})
+	}
+}
+
+type failingComputers struct {
+	core.ComputersService
+	err error
+}
+
+func (s failingComputers) RoundTrip(
+	context.Context, remoteproto.ComputerID, *http.Request,
+) (*http.Response, error) {
+	return nil, s.err
+}
+
+// Invariant: the line of a request names why it failed and what it served, and it holds no request data.
+func TestRequestLoggingContent(t *testing.T) {
+	t.Parallel()
+	const (
+		transcriptRoute = "/api/workspaces/:workspace_id/sessions/:session_id/transcript"
+		transcriptPath  = "/api/workspaces/ws-private/sessions/sess-private/transcript?token=private-query"
+		bridgeRoute     = "/c/:computer_id/*path"
+		presenceRoute   = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
+		presencePath    = "/api/workspaces/ws-private/sessions/sess-private/presence"
+	)
+	fail := func(err error) func(*gin.Engine) {
+		return func(engine *gin.Engine) {
+			engine.GET(transcriptRoute, func(c *gin.Context) {
+				core.RespondError(c, http.StatusInternalServerError, err, true)
+			})
+		}
+	}
+	bridge := func(err error) func(*gin.Engine) {
+		return func(engine *gin.Engine) {
+			handlers := &core.BaseHandlers{Computers: failingComputers{err: err}}
+			engine.GET(transcriptRoute, func(c *gin.Context) { c.Status(http.StatusOK) })
+			engine.GET(bridgeRoute, handlers.BridgeComputer)
+		}
+	}
+	for _, tc := range []struct {
+		name, path string
+		method     string
+		canceled   bool
+		register   func(*gin.Engine)
+		status     int
+		want       map[string]any
+	}{
+		{
+			name: "Should keep a presence renewal for another computer at debug",
+			path: "/c/cmp_studio" + presencePath, method: http.MethodPost, status: http.StatusOK,
+			register: func(engine *gin.Engine) {
+				engine.POST(presenceRoute, func(c *gin.Context) { c.Status(http.StatusOK) })
+				engine.POST(bridgeRoute, func(c *gin.Context) {
+					ginutil.SetBridgedPath(c, presencePath)
+					c.Status(http.StatusOK)
+				})
+			},
+			want: map[string]any{"level": "DEBUG", "path": bridgeRoute, "bridge_path": presenceRoute},
+		},
+		{
+			name: "Should name the cause that the reply hides", path: transcriptPath,
+			register: fail(errors.New("database is locked")),
+			status:   http.StatusInternalServerError,
+			want:     map[string]any{"level": "ERROR", "error": "database is locked"},
+		},
+		{
+			name: "Should keep a failure that a cancellation hides", path: transcriptPath, canceled: true,
+			register: fail(errors.New("database is locked")),
+			status:   499,
+			want: map[string]any{
+				"level": "WARN", "error": "database is locked", "original_status": float64(http.StatusInternalServerError),
+			},
+		},
+		{
+			name: "Should not report a canceled read as a failure", path: transcriptPath, canceled: true,
+			register: fail(fmt.Errorf("read page: %w", context.Canceled)),
+			status:   499,
+			want:     map[string]any{"level": "DEBUG", "error": nil},
+		},
+		{
+			name: "Should name an offline computer and the route it serves", path: "/c/cmp_studio" + transcriptPath,
+			status:   http.StatusServiceUnavailable,
+			register: bridge(fmt.Errorf("%w: %w", computers.ErrOffline, errors.New("tunnel closed"))),
+			want: map[string]any{
+				"level": "WARN", "path": bridgeRoute, "bridge_path": transcriptRoute, "computer_id": "cmp_studio",
+				"error_code": computers.ErrOffline.Code, "error": "computer_offline: tunnel closed",
+			},
+		},
+		{
+			name: "Should keep a failed request of a connected computer at error",
+			path: "/c/cmp_studio/api/unknown/sess-private", status: http.StatusBadGateway,
+			register: bridge(fmt.Errorf("%w: %w", computers.ErrRequestFailed, errors.New("stream reset"))),
+			want: map[string]any{
+				"level": "ERROR", "bridge_path": "unidentified", "computer_id": "cmp_studio",
+				"error_code": computers.ErrRequestFailed.Code,
+			},
+		},
+		{
+			name: "Should separate the first byte of a stream from its life", path: transcriptPath,
+			register: func(engine *gin.Engine) {
+				engine.GET(transcriptRoute, func(c *gin.Context) {
+					if _, err := core.PrepareSSE(c); err != nil {
+						t.Error(err)
+					}
+				})
+			},
+			status: http.StatusOK,
+			want:   map[string]any{"level": "DEBUG", "streamed": true},
+		},
+		{
+			name: "Should name the check that refused a request", path: transcriptPath,
+			register: func(engine *gin.Engine) {
+				engine.Use(loopbackAPIGuard("0.0.0.0"))
+				engine.GET(transcriptRoute, func(c *gin.Context) { c.Status(http.StatusOK) })
+			},
+			status: http.StatusForbidden,
+			want:   map[string]any{"level": "WARN", "refusal": "loopback_only"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			engine := gin.New()
+			engine.Use(requestLoggingMiddleware(logger, engine), ginutil.Recovery(logger))
+			tc.register(engine)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			request := httptest.NewRequestWithContext(ctx, cmp.Or(tc.method, http.MethodGet), tc.path, http.NoBody)
+			request.Header.Set("Authorization", "Bearer private-credential")
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != tc.status {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, tc.status, response.Body.String())
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatalf("decode request log: %v: %s", err, logs.String())
+			}
+			for key, want := range tc.want {
+				if entry[key] != want {
+					t.Errorf("%s = %v, want %v", key, entry[key], want)
+				}
+			}
+			if _, timed := entry["first_byte_ms"]; timed != (tc.want["streamed"] == true) {
+				t.Errorf("first byte time present = %t", timed)
+			}
+			if strings.Contains(logs.String(), "private") {
+				t.Fatalf("request log contains request data: %s", logs.String())
 			}
 		})
 	}
@@ -4675,6 +5264,22 @@ func TestSessionProcessHandlers(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should report an unknown workspace of the process list without the internal causes", func(t *testing.T) {
+		t.Parallel()
+		handlers := newTestHandlersWithServices(t, &stubSessionManager{}, stubObserver{}, stubWorkspaceService{
+			GetFn: func(context.Context, string) (workspacepkg.Workspace, error) {
+				return workspacepkg.Workspace{}, fmt.Errorf("store: read row: %w", workspacepkg.ErrWorkspaceNotFound)
+			},
+		}, newTestHomePaths(t))
+		handlers.SessionProcesses = &handlerProcessService{}
+		response := performRequest(t, newTestRouter(t, handlers), http.MethodGet,
+			"/api/processes?workspace_id=ws-missing", nil)
+		var payload contract.ErrorPayload
+		decodeJSONResponse(t, response, &payload)
+		if response.Code != http.StatusNotFound || payload.Error != workspacepkg.ErrWorkspaceNotFound.Error() {
+			t.Fatalf("status=%d payload=%#v, want 404 with a short text", response.Code, payload)
+		}
+	})
 	t.Run("Should list process metadata and reject conflicting or foreign targets before mutation", func(t *testing.T) {
 		processes := &handlerProcessService{}
 		handlers := newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t))
@@ -4858,7 +5463,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			if verb == "archive" {
 				method, path = http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/archive?stop=true&processes=terminate"
 			}
-			request := httptest.NewRequestWithContext(ctx, method, path, http.NoBody)
+			request := httptest.NewRequestWithContext(ctx, method, "http://127.0.0.1"+path, http.NoBody)
 			response := httptest.NewRecorder()
 			newTestRouter(t, handlers).ServeHTTP(response, request)
 			if response.Code < 400 || processes.afterStop == nil || processes.calls != 0 {
@@ -4904,7 +5509,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 		request := httptest.NewRequestWithContext(
 			ctx,
 			http.MethodDelete,
-			"/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate",
 			http.NoBody,
 		)
 		response := httptest.NewRecorder()
@@ -4948,7 +5553,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 				request := httptest.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"/api/workspaces/ws-workspace/sessions/sess-123/stop",
+					"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stop",
 					strings.NewReader(tc.body),
 				)
 				request.Header.Set("Content-Type", "application/json")
@@ -4992,7 +5597,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
-				"/api/workspaces/ws-workspace/sessions/sess-123/stop",
+				"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stop",
 				strings.NewReader(body),
 			)
 			request.Header.Set("Content-Type", "application/json")
@@ -5106,6 +5711,18 @@ func (s *handlerProcessService) Terminate(
 	_, s.terminateHasDeadline = ctx.Deadline()
 	return s.results, nil
 }
+
+func (s *handlerProcessService) TerminateSessions(
+	ctx context.Context,
+	ids []string,
+	allowed func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	if len(ids) != 1 {
+		return nil, fmt.Errorf("process mutation sessions = %v, want one", ids)
+	}
+	return s.Terminate(ctx, ids[0], nil, sessionprocess.AllIncludingTools, allowed)
+}
+
 func (s *handlerProcessService) AfterStop(_ string, await func(context.Context) error) {
 	s.afterStop = await
 }

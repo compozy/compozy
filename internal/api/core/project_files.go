@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ type FileTreeReader interface {
 	List(context.Context, projectfiles.Root, string, projectfiles.ListOptions) (projectfiles.Listing, error)
 	Read(context.Context, projectfiles.Root, string, projectfiles.ReadOptions) (projectfiles.Content, error)
 	Open(context.Context, projectfiles.Root, string) (projectfiles.OpenedFile, error)
+	Stat(context.Context, projectfiles.Root, []string) ([]projectfiles.FileFacts, error)
 }
 
 func (h *BaseHandlers) ListFileEntries(c *gin.Context)        { h.listProjectFiles(c) }
@@ -204,6 +206,10 @@ func (h *BaseHandlers) readProjectFile(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 func (h *BaseHandlers) projectFileError(c *gin.Context, err error) {
+	if clientCanceled(c, err) {
+		h.respondError(c, statusClientClosedRequest, err)
+		return
+	}
 	status, code, message := http.StatusInternalServerError, "files_unavailable", "file read failed"
 	switch {
 	case errors.Is(err, projectfiles.ErrInvalidPath):
@@ -230,5 +236,11 @@ func (h *BaseHandlers) projectFileError(c *gin.Context, err error) {
 	case errors.Is(err, projectfiles.ErrNotADirectory):
 		status, code, message = 422, "not_a_directory", "path is not a directory"
 	}
+	cause := err
+	if pathError, ok := errors.AsType[*fs.PathError](err); ok {
+		// A project path is private, so the log keeps only the reason.
+		cause = pathError.Err
+	}
+	recordServerError(c, status, cause)
 	h.respondSessionFilesError(c, status, code, errors.New(message))
 }

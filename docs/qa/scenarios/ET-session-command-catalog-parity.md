@@ -48,3 +48,7 @@ accept the result. QA verdict 2026-10-22: passed in an isolated lab. A real Clau
 the `spec-cycle` `cy-create-spec` command id with `references/spec-template.md` and the bundled
 `compozy` command id through hosted MCP without an output-schema error; the results reported
 `source: "bundled"` and `command_source.kind` values `extension` and `bundled`.
+
+QA impact 2026-12-09 (acp commands): the catalog now feeds a typed invocation route, `POST …/commands/{name}/invoke`, with `advertised`/`resolved_command` receipts, explicit unadvertised opt-in, reject-if-busy, and `@agent:"..."` whole-message syntax. Re-walk the invoke route on HTTP and UDS, confirming builtin/skill refusals, advertised compact/compress resolution, unadvertised opt-in through the inspector's confirmation dialog, busy and stopped refusals, idempotent replay (`replayed: true`), catalog revision mismatch, and app/agent ingress returning 403; the catalog revision read itself must stay unchanged.
+
+QA impact 2026-12-12 (acp commands): the inspector's Commands section also names a command the catalog does not list, so the unadvertised opt-in is reachable for a name the agent never announced. Re-walk that path: type the name under "Other command" and run it — the request carries no `expected_catalog_revision`, the daemon answers `command_not_advertised`, the confirmation dialog opens, and the confirmed retry sends `allow_unadvertised: true` and reads "Sent (not advertised)". A command the catalog does list keeps its revision fence.

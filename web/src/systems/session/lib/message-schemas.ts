@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import { validateUIMessages } from "ai";
 import { z } from "zod";
 
@@ -19,6 +20,9 @@ const compozyEventDataSchema = z.looseObject({
   action: z.string().optional(),
   resource: z.string().optional(),
   decision: z.string().optional(),
+  resolved_by: z.string().optional(),
+  provider_tool_call_id: z.string().optional(),
+  original_denial_actor: z.string().optional(),
   error: z.string().optional(),
   usage: z
     .object({
@@ -165,7 +169,7 @@ function toolCallIdForValidation(part: Record<string, unknown>, toolName: string
   );
 }
 
-function normalizeToolPartForValidation(part: unknown): unknown {
+function normalizeToolPartForValidation(part: unknown, locale: Locale): unknown {
   if (!isToolPart(part) && !isDynamicToolPart(part)) {
     return part;
   }
@@ -199,7 +203,7 @@ function normalizeToolPartForValidation(part: unknown): unknown {
       delete validationPart.errorText;
       return validationPart;
     case "output-error":
-      validationPart.errorText = toolPartErrorText(part);
+      validationPart.errorText = toolPartErrorText(part, locale);
       delete validationPart.output;
       return validationPart;
     default:
@@ -207,7 +211,7 @@ function normalizeToolPartForValidation(part: unknown): unknown {
   }
 }
 
-function messagesForValidation(messages: unknown): unknown {
+function messagesForValidation(messages: unknown, locale: Locale): unknown {
   if (!Array.isArray(messages)) {
     return messages;
   }
@@ -220,12 +224,24 @@ function messagesForValidation(messages: unknown): unknown {
 
     let messageMutated = false;
     const normalizedParts = message.parts.map(part => {
-      const normalized = normalizeToolPartForValidation(part);
+      const normalized = normalizeToolPartForValidation(part, locale);
       if (normalized !== part) {
         messageMutated = true;
       }
       return normalized;
     });
+    // The AI SDK retains custom message fields only inside metadata.
+    if (message.role === "assistant" && Array.isArray(message.sent_replies)) {
+      mutated = true;
+      return {
+        ...message,
+        parts: normalizedParts,
+        metadata: {
+          ...(isRecord(message.metadata) ? message.metadata : {}),
+          sent_replies: message.sent_replies,
+        },
+      };
+    }
     if (!messageMutated) {
       return message;
     }
@@ -258,7 +274,7 @@ function restoreOriginalToolParts(
     let mutated = false;
     const restoredParts = parts.map((part, partIndex) => {
       const originalPart = originalParts[partIndex];
-      if (!isToolPart(originalPart)) {
+      if (!isToolPart(originalPart) && !isDynamicToolPart(originalPart)) {
         return part;
       }
       mutated = true;
@@ -369,13 +385,12 @@ async function withoutInvalidParts(messages: readonly unknown[]): Promise<Salvag
 
 async function validateMessages(messages: unknown): Promise<SessionMessage[]> {
   const capturedMetadata = capturePartMetadata(messages);
-  const validationMessages = messagesForValidation(messages);
+  const validationMessages = messagesForValidation(messages, getLocale());
   const validated = await validateUIMessages<SessionMessage>({
     messages: validationMessages,
     dataSchemas: dataSchemasForMessages(validationMessages),
   });
-  const withMetadata = reattachPartMetadata(validated, capturedMetadata);
-  return restoreOriginalToolParts(withMetadata, messages);
+  return reattachPartMetadata(restoreOriginalToolParts(validated, messages), capturedMetadata);
 }
 
 /**

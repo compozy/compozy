@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -198,6 +199,12 @@ func statusForSessionError(err error) int {
 }
 
 func statusForSessionEarlyError(err error) (int, bool) {
+	if typed, ok := errors.AsType[*session.RewindError](err); ok {
+		if refusal, known := rewindRefusals[typed.Code]; known {
+			return refusal.status, true
+		}
+		return http.StatusInternalServerError, true
+	}
 	if status, ok := statusForSideError(err); ok {
 		return status, true
 	}
@@ -207,7 +214,7 @@ func statusForSessionEarlyError(err error) (int, bool) {
 	if _, ok := errors.AsType[*session.RebindTimeoutError](err); ok {
 		return http.StatusGatewayTimeout, true
 	}
-	if _, ok := errors.AsType[*session.MCPReloadError](err); ok {
+	if isPromptStartRefusal(err) {
 		return http.StatusConflict, true
 	}
 	if errors.Is(err, store.ErrWorkspaceArchived) {
@@ -256,9 +263,18 @@ func statusForSessionValidationError(err error) (int, bool) {
 		isReasoningEffortUnsupportedFailure(err),
 		errors.Is(err, compozyconfig.ErrAgentProviderRequired),
 		errors.Is(err, skills.ErrAgentLocalInvalid),
+		errors.Is(err, session.ErrCommandNotAgentScoped),
+		errors.Is(err, session.ErrCommandAgentMismatch),
 		errors.Is(err, session.ErrPromptImagesUnsupported),
 		errors.Is(err, session.ErrPromptFilesUnsupported):
 		return http.StatusUnprocessableEntity, true
+	case isPromptAttachmentsTooLarge(err):
+		return http.StatusRequestEntityTooLarge, true
+	case errors.Is(err, session.ErrInvalidCommand):
+		return http.StatusBadRequest, true
+	case errors.Is(err, session.ErrCommandIngressForbidden),
+		errors.Is(err, session.ErrRuntimeSelectionWidensPermissions):
+		return http.StatusForbidden, true
 	default:
 		return 0, false
 	}
@@ -268,6 +284,11 @@ func statusForSessionConflictError(err error) (int, bool) {
 	switch {
 	case errors.Is(err, session.ErrCompactionUnsupported),
 		errors.Is(err, session.ErrPromptInProgress),
+		errors.Is(err, session.ErrCommandUnavailable),
+		errors.Is(err, commandpkg.ErrUnavailable),
+		errors.Is(err, session.ErrCommandNotAdvertised),
+		errors.Is(err, session.ErrCommandCatalogRevisionMismatch),
+		errors.Is(err, session.ErrCommandRewritten),
 		errors.Is(err, session.ErrSessionArchived),
 		errors.Is(err, session.ErrSessionProfileMoveOpen),
 		errors.Is(err, session.ErrSessionReparentRefused),

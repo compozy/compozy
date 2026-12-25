@@ -155,10 +155,35 @@ func (h *localToolHost) WriteTextFile(_ context.Context, path string, content st
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(resolvedPath), 0o755); err != nil {
-		return fmt.Errorf("acp: create parent directories for %q: %w", resolvedPath, err)
+	return h.permissions.writeFile(resolvedPath, []byte(content))
+}
+
+// writeFile writes a resolved path through its open root, so a link that appears after the
+// containment check cannot move the write out of the root.
+func (p permissionPolicy) writeFile(resolvedPath string, content []byte) (err error) {
+	rootPath, allowed := p.allowedRoot(resolvedPath)
+	if !allowed {
+		return fmt.Errorf("%w: %s", ErrPathOutsideWorkspace, resolvedPath)
 	}
-	if err := os.WriteFile(resolvedPath, []byte(content), 0o600); err != nil {
+	relative, err := filepath.Rel(rootPath, resolvedPath)
+	if err != nil {
+		return fmt.Errorf("acp: relate %q to root %q: %w", resolvedPath, rootPath, err)
+	}
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		return fmt.Errorf("acp: open root %q: %w", rootPath, err)
+	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("acp: close root %q: %w", rootPath, closeErr))
+		}
+	}()
+	if parent := filepath.Dir(relative); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return fmt.Errorf("acp: create parent directories for %q: %w", resolvedPath, err)
+		}
+	}
+	if err := root.WriteFile(relative, content, 0o600); err != nil {
 		return fmt.Errorf("acp: write %q: %w", resolvedPath, err)
 	}
 	return nil

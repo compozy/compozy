@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { RotateCcw, Trash2 } from "@compozy/ui/icons";
 
 import { Button, Spinner } from "@compozy/ui";
@@ -41,6 +43,8 @@ export function SessionDeleteActions({
   onConfirm,
   onRetry,
 }: SessionDeleteActionsProps) {
+  const locale = useLocale();
+
   const choice = retrying && !askOnRetry ? null : processChoice;
   const showRetry = retrying && choice === null;
   let confirmContent = (
@@ -73,7 +77,7 @@ export function SessionDeleteActions({
         disabled={isDeleting}
         data-testid="delete-dialog-cancel"
       >
-        {retrying ? "Close" : "Cancel"}
+        {retrying ? m.transcript_close({}, { locale }) : m.transcript_cancel({}, { locale })}
       </Button>
       {choice ? (
         <Button

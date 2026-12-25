@@ -339,6 +339,51 @@ func TestBuildInstallWizardInputAndBundleFormats(t *testing.T) {
 	})
 }
 
+func TestInstallLanguage(t *testing.T) {
+	t.Run("Should translate the wizard and keep the selected provider, model and file paths", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		wizard := newInstallWizardModel(installWizardInput{
+			Providers: []string{"waiting"}, ModelRequired: map[string]bool{"waiting": true},
+		})
+		if got := wizard.View().Content; !strings.Contains(got, "Selecione o provider padrão") {
+			t.Fatalf("provider view = %q", got)
+		}
+		enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+		wizard, _ = updateInstallWizardModel(t, wizard, enter)
+		wizard, _ = updateInstallWizardModel(t, wizard, enter)
+		if got := wizard.View().Content; !strings.Contains(got, "Provider selecionado: waiting") ||
+			!strings.Contains(got, "Erro: informe o modelo") || wizard.modelInput.Placeholder != "modelo padrão" {
+			t.Fatalf("model view = %q", got)
+		}
+		wizard.modelInput.SetValue("pending")
+		wizard, _ = updateInstallWizardModel(t, wizard, enter)
+		got := wizard.View().Content
+		for _, want := range []string{"Revise a configuração inicial", "pending", "aprovar tudo",
+			"~/.compozy/config.toml", "~/.compozy/agents/general/AGENT.md"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		wizard, _ = updateInstallWizardModel(t, wizard, enter)
+		if !wizard.done || wizard.provider != "waiting" || wizard.modelInput.Value() != "pending" {
+			t.Fatalf("confirmed state = %#v", wizard)
+		}
+	})
+	t.Run("Should preserve installation flags and permission mode in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := installBundle(installRecord{AgentName: "waiting", Permissions: "approve-all", Managed: true})
+		human, err := bundle.human()
+		if err != nil || !strings.Contains(human, "aprovar tudo") ||
+			!strings.Contains(human, "arquivo do agente existente reutilizado") {
+			t.Fatalf("human = %q, error = %v", human, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "approve-all") || !strings.Contains(toon, "false,true") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 func TestInstallWizardModelTransitions(t *testing.T) {
 	t.Parallel()
 

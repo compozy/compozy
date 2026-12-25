@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { CornerDownRight } from "@compozy/ui/icons";
 
@@ -23,12 +24,14 @@ export function ProfileDestinationChip({
   className,
   ...props
 }: ProfileDestinationChipProps) {
+  const locale = useLocale();
+
   return (
     <span
       data-slot="profile-destination-chip"
       data-testid="profile-destination-chip"
       role="img"
-      aria-label={destinationChipLabel(profile)}
+      aria-label={destinationChipLabel(profile, locale)}
       className={cn(
         "inline-flex h-pill-xs shrink-0 items-center gap-1.5 rounded-pill bg-surface-2 px-2",
         "text-eyebrow font-medium tracking-eyebrow text-muted-foreground",

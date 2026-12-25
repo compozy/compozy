@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -14,7 +16,8 @@ import {
 import { AgentMark } from "./agent-mark";
 import { AgentCommandList } from "./agent-command-list";
 import { formatCategoryLabel } from "../lib/agent-category";
-import { agentIdentityOf, humanizeAgentSlug } from "../lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { agentIdentityOf } from "../lib/agent-identity";
 import type { AgentPayload } from "../types";
 
 /** Chromeless pill sized to its content, matching the composer model picker's 28px `tool` pill geometry. */
@@ -36,6 +39,8 @@ export interface AgentCommandSelectProps {
   loading?: boolean;
   /** The catalog could not load; its message remains visible in the command empty state. */
   error?: string | null;
+  /** Names the field for a screen reader, which then reads the agent after it. */
+  fieldLabel?: string;
   triggerTestId?: string;
   triggerId?: string;
   className?: string;
@@ -54,10 +59,14 @@ export interface AgentCommandSelectProps {
  * runtime reports the mismatch separately.
  */
 function UnknownAgentValue({ name }: { name: string }) {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
       <span className="truncate font-mono text-mono-id text-fg">{name}</span>
-      <Eyebrow className="ml-auto shrink-0 text-warning">Not available</Eyebrow>
+      <Eyebrow className="ml-auto shrink-0 text-warning">
+        {m.agent_not_available({}, { locale })}
+      </Eyebrow>
     </span>
   );
 }
@@ -70,13 +79,15 @@ function CatalogStatus({
   catalogError: string | null;
   loading: boolean;
 }) {
+  const locale = useLocale();
+
   if (!catalogError && !loading) return null;
   return (
     <Eyebrow
       className={catalogError ? "ml-auto text-destructive" : "ml-auto text-muted-foreground"}
       data-testid="agent-command-select-catalog-status"
     >
-      {catalogError ? "Unavailable" : "Loading"}
+      {catalogError ? m.agent_unavailable({}, { locale }) : m.agent_loading({}, { locale })}
     </Eyebrow>
   );
 }
@@ -156,9 +167,11 @@ function ComposerAgentValue({
  * for assistive technology since the trigger has no other text to take its name from.
  */
 function AgentLabelPlaceholder() {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 items-center">
-      <span className="sr-only">Loading agents</span>
+      <span className="sr-only">{m.agent_loading_agents({}, { locale })}</span>
       <SkeletonText className="w-24" />
     </span>
   );
@@ -173,7 +186,14 @@ function EmptySelectionLabel({
   awaitingCatalog: boolean;
   label: string;
 }) {
-  if (catalogError) return <span className="truncate text-destructive">Unable to load agents</span>;
+  const locale = useLocale();
+
+  if (catalogError)
+    return (
+      <span className="truncate text-destructive">
+        {m.agent_unable_to_load_agents({}, { locale })}
+      </span>
+    );
   if (awaitingCatalog) return <AgentLabelPlaceholder />;
   return <span className="truncate text-muted-foreground">{label}</span>;
 }
@@ -273,16 +293,21 @@ export function AgentCommandSelect({
   agents,
   value,
   onChange,
-  placeholder = "Select an agent",
+  placeholder: placeholderProp,
   clearLabel,
   disabled,
   loading = false,
   error,
+  fieldLabel,
   triggerTestId,
   triggerId,
   className,
   variant = "field",
 }: AgentCommandSelectProps) {
+  const locale = useLocale();
+  const placeholder =
+    placeholderProp === undefined ? m.agent_select_an_agent({}, { locale }) : placeholderProp;
+
   const [open, setOpen] = useState(false);
   const selectedName = value?.trim() ? value : null;
   const selectedAgent = agents.find(agent => agent.name === selectedName) ?? null;
@@ -300,6 +325,7 @@ export function AgentCommandSelect({
     <CommandSelect open={open} onOpenChange={next => setOpen(next)}>
       <CommandSelectTrigger
         id={triggerId}
+        fieldLabel={fieldLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={loading || undefined}
@@ -308,6 +334,7 @@ export function AgentCommandSelect({
         disabled={disabled || loadingFirstPage}
         className={cn(variant === "composer" && COMPOSER_TRIGGER_CLASS, className)}
         selected={selectedAgent !== null}
+        variant={variant === "composer" ? "quiet" : "outline"}
       >
         <AgentCommandSelectValue
           selectedAgent={selectedAgent}
@@ -321,7 +348,7 @@ export function AgentCommandSelect({
       </CommandSelectTrigger>
       <CommandSelectShell
         className="min-w-64"
-        inputPlaceholder="Search agents..."
+        inputPlaceholder={m.agent_search_agents_9({}, { locale })}
         inputProps={{ "data-testid": "agent-command-input" }}
       >
         <AgentCommandList

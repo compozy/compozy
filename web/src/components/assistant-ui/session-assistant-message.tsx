@@ -1,10 +1,18 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
 import { AlertCircle } from "@compozy/ui/icons";
+import { use } from "react";
 
 import { cn } from "@/lib/utils";
 import { Marker } from "@compozy/ui";
-import { isGoalCommandFailureGuidance } from "@/systems/session/lib/session-goal-chat-transport";
+import { GOAL_FAILURE_MARKER } from "@/systems/session/lib/session-goal-chat-transport";
+import { SessionSentReplies } from "@/systems/session/components/session-messages/session-sent-replies";
 import { assistantMessageHasContent } from "@/systems/session/lib/session-thinking-state";
+import {
+  SessionActiveTurnContext,
+  SessionThreadRunningContext,
+} from "@/systems/session/lib/session-turn-outcomes-context-value";
 import { useAssistantMessagePlacement } from "./hooks/use-assistant-message-placement";
 import { MessageActions } from "./message-actions";
 import { formatMessageError, providerDiagnosticOwnsError } from "./session-thread-error";
@@ -27,7 +35,7 @@ function SessionMessageErrorNotice() {
     return message;
   });
 
-  if (error === null || isGoalCommandFailureGuidance(error)) {
+  if (error === null || error === GOAL_FAILURE_MARKER) {
     return null;
   }
 
@@ -52,20 +60,38 @@ function SessionMessageErrorNotice() {
  * content mounts the error marker alone.
  */
 export function AssistantMessage() {
-  const { traceCount, renders, hasRenderableContent, joinsPrevious, joinsNext } =
-    useAssistantMessagePlacement();
+  const locale = useLocale();
+
+  const {
+    traceCount,
+    renders,
+    hasRenderableContent,
+    isSteerReceiptOnly,
+    joinsPrevious,
+    joinsNext,
+    isTail,
+  } = useAssistantMessagePlacement();
+  const activeTurnId = use(SessionActiveTurnContext);
+  const threadRunning = use(SessionThreadRunningContext);
   const hasContent = useAuiState(state => assistantMessageHasContent(state.message.content));
   const isRunning = useAuiState(state => {
     const status = state.message.status;
     return status?.type === "running" || status?.type === "incomplete";
   });
+  // Read-only transcript projections omit `status.type = "running"`, so detect
+  // an active tail directly above the live status row via thread/turn state too.
+  // Completed steer-receipt-only messages keep turn-level separation even when
+  // they are the visible tail of a running thread.
+  const isActiveTail =
+    isRunning || (isTail && !isSteerReceiptOnly && (threadRunning || activeTurnId !== undefined));
 
   if (!renders) {
     return null;
   }
 
-  // One turn split across messages (a steer delivered mid-turn) keeps the turn's
-  // inline rhythm between its pieces; only the turn's last piece opens the gap.
+  // Consecutive assistant messages keep the inline rhythm; only a turn boundary
+  // opens the turn gap, and an active tail keeps inline spacing above the live
+  // status row.
   return (
     <MessagePrimitive.Root
       data-testid="assistant-message"
@@ -74,7 +100,7 @@ export function AssistantMessage() {
         joinsPrevious ? null : "pt-1",
         joinsNext
           ? "pb-transcript-inline-gap"
-          : isRunning
+          : isActiveTail
             ? "pb-transcript-message-y"
             : "pb-transcript-turn-gap"
       )}
@@ -85,11 +111,12 @@ export function AssistantMessage() {
             <AssistantMessageTimeline queueTraceCount={traceCount} />
           </SessionThreadErrorBoundary>
         ) : null}
+        <SessionSentReplies />
         <SessionMessageErrorNotice />
         {hasContent ? (
           <MessageActions
             align="start"
-            copyLabel="Copy message"
+            copyLabel={m.web_chat_copy_message({}, { locale })}
             testId="assistant-message-actions"
           />
         ) : null}

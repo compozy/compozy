@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { PillGroup, type PillGroupItem } from "@compozy/ui";
 
 import { shortcutSourceLabel } from "@/systems/os";
@@ -25,25 +27,27 @@ export function ShortcutSourceFilter({
   selected,
   onSelect,
 }: ShortcutSourceFilterProps) {
+  const locale = useLocale();
+
   if (sources.length <= 1) return null;
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
   const items: PillGroupItem[] = [
     {
       value: SHORTCUT_SOURCE_ALL,
-      label: "All sources",
+      label: m.settings_layout_all_sources({}, { locale }),
       badge: total,
       testId: `shortcut-source-${SHORTCUT_SOURCE_ALL}`,
     },
     ...sources.map(source => ({
       value: source,
-      label: shortcutSourceLabel(source),
+      label: shortcutSourceLabel(source, locale),
       badge: counts.get(source) ?? 0,
       testId: `shortcut-source-${source}`,
     })),
   ];
   return (
     <PillGroup
-      aria-label="Filter shortcuts by source"
+      aria-label={m.settings_layout_filter_shortcuts_by_source({}, { locale })}
       data-testid="shortcut-source-filter"
       items={items}
       onChange={onSelect}

@@ -15,7 +15,7 @@ Use `COPY.md` before changing any public or product-facing text:
 
 - marketing landing copy in `packages/site/components/landing/`
 - blog, launch posts, changelog, and metadata in `packages/site/content/`
-- runtime and protocol docs in `packages/site/content/runtime/` and `packages/site/content/protocol/`
+- docs in `packages/site/content/docs/` and `packages/site/content/docs-pt-BR/`
 - OpenGraph, SEO, site config, social snippets, and package descriptions
 - web UI labels, headings, empty states, errors, onboarding text, settings text, and toasts
 - CLI help and generated docs source text
@@ -201,7 +201,7 @@ When public copy needs to name 2–3 specific agent CLIs as examples (hero subhe
 
 Why this trio: these are the most recognizable ACP-compatible CLIs in the current CompozyOS ecosystem. Older copy used Claude Code, OpenClaw, and Hermes, or Gemini CLI and Pi, as the canonical examples. Replace those inline lists with the trio above unless the surrounding sentence has a specific reason to name a different driver (for example, a CLI-specific command example or a comparison to a named runtime).
 
-The full enumeration of supported drivers lives in `packages/site/components/landing/provider-data.ts` (`SUPPORTED_AGENT_PROVIDERS`). When public copy needs the total count, derive it from `SUPPORTED_AGENT_COUNT` instead of hardcoding a number.
+The full enumeration of supported drivers lives in `packages/site/components/landing/provider-data.ts` (`BUILTIN_PROVIDER_INTEGRATIONS`). When public copy needs the total count, derive it from `BUILTIN_PROVIDER_COUNT` instead of hardcoding a number.
 
 ### Factory Vocabulary
 
@@ -248,6 +248,14 @@ The full enumeration of supported drivers lives in `packages/site/components/lan
 - State the effect as “Continue this conversation in the selected worktree from the next turn. Files stay where they are.”
 - Reserve “Fork into a worktree…” for the separate flow that creates a new session. Do not describe the session environment as immutable or locked.
 
+### Session Questions
+
+- Use “Waiting for you” when the agent needs a decision to continue. Use “Optional” when it can keep working.
+- Ask one short question in the title. Use its description to explain what the answer changes.
+- Use “1 of 10” for the current position and “2 of 10 answered” for completed answers. “View all” opens the Questions panel.
+- “Recommended” marks a suggestion. “Next” changes questions. Only “Send answer” or “Send answers” submits the form.
+- “Cancel” dismisses the request. Confirm before discarding draft answers. Closing the panel keeps the draft.
+
 ### Linked Work Terms
 
 Linked work is the set of pull requests, branches and worktrees that belong to a session, separate from where its agent runs. The glossary entry **Linked Work** is authoritative. Nouns are `linked work`, `pull request` (`PR` in compact slots), `branch`, and `worktree`. "Linked" never means the session moved; "Runs here" is the only words for where it runs.
@@ -283,17 +291,39 @@ Linked work is the set of pull requests, branches and worktrees that belong to a
 - Inherited conversation: the collapsed row reads "Earlier conversation" for a switch, or "Earlier conversation · {n} messages" for other derived sessions. Expanded, "The agent gets the last {k} of {n} messages." (or "all {n} messages"; a native clone: "The agent continues from its own copy of this conversation.") keeps what is shown apart from what the agent received. A gone source reads "The source conversation is no longer available. The agent's carried context is unaffected."; other failures "Couldn't load the earlier conversation." with "Try again".
 - Never in this feature's copy: `branch` (git, worktrees, Loops), `chat`, "Handoff from X", a "Badge".
 
+### Session Checkpoint Rewind Terms
+
+A checkpoint is a durable user-turn boundary in a session that records conversation position and, in eligible Git checkouts, a working-tree snapshot for rewind. Rewind commits immediately without staging an undo/redo mode and keeps **Edit message** separate for inline fix-and-resend.
+
+- Message action row: **Fork from here**, **Edit message** (omitted on attachment-only messages with no text), and **Rewind to here** (available on durable user messages, including attachment-only turns, and enabled during active turns or open approvals/clarifications so you can confirm **Stop and rewind**; disabled only while queued messages wait or a rewind is in flight).
+- Confirmation dialog: title "Rewind session", description "Removes later turns so the agent continues cleanly from here.", target quote header "Rewind to before this message" (attachment-only messages read `[1 attachment]` / `[N attachments]`), impact summary "Discard {n} turns ({m} messages) from here onward.", scope heading "What to rewind" with **Conversation and files** and **Conversation only**, primary action **Rewind** ("Rewinding…" while pending) or **Stop and rewind** ("Stopping and rewinding…" while pending).
+- Active turn & queued blockers: active turn note reads "The current turn will stop before rewinding." (adding "The open approval prompt for this turn will also be canceled." when an approval or clarification is open); queued inputs block reads "Queued messages are waiting to send" with "Clear queued messages before rewinding this session."
+- File restore disclosures: section "Files to restore" with action tags "Modified", "Delete", and "Restore", tooltip "Ignored files such as .env, node_modules, and build outputs are never modified or deleted.", large-plan button "Load remaining files ({loaded} of {total})", and Git HEAD move notice "Commits were made since this checkpoint. Restoring files updates your working tree without resetting Git history."
+- Ineligibility & recovery: shared checkout reads "File restore isn't available here. Another session ({titles}) shares this checkout. You can still rewind the conversation." (omitting the parenthetical when conflicts are hidden so unauthorized session names are never disclosed). Non-Git folders read "File restore isn't available in non-Git folders. You can still rewind the conversation." Error actions use **Refresh preview**, **Try again**, **Recover checkout**, and (only after confirmed non-commit) **Switch to conversation only**.
+- Receipt toast: "Rewound {n} turns" or "Rewound {n} turns and restored {m} files", with a **Copy discarded prompt** button only when the discarded user message had text. Rewind never overwrites an unsent composer draft.
+- Checkpoint picker (`/rewind` and palette **Rewind to checkpoint…** in "This session"): search placeholder "Search checkpoints by prompt…", group heading "Checkpoints · newest first" (or "Matching checkpoints"), empty state "Nothing to rewind to yet." ("Send a message to create your first checkpoint."), filtered empty "No matching checkpoints.", and paging row "Load older checkpoints".
+- Never in this feature's copy: "daemon", "sequence", "epoch", "shadow repo", "git reset", or exclamation marks.
+
 ### Side Chat Terms
 
-A side chat is a hidden session that answers a side question about a session while that session keeps working. It is listed only under its source session. The glossary entry **Session** (derived kind `side`) is authoritative. Product term: "side chat"; wire term: `side`.
+A side chat is a hidden session that answers a side question about a session while that session keeps working. It is listed only under its source session until the operator promotes it. The glossary entry **Session** (derived kind `side`) is authoritative. Product term: "side chat"; wire term: `side`.
 
-- Labels: the head toggle "Side chats" (with the count of open side chats and the attention dot when one needs you); switcher row "New side chat"; header actions "Close side chat" and "Hide side chats"; the shortcut row "Toggle side chats" (⌘⌥S, Ctrl+Alt+S off macOS). An untitled side chat reads "Side chat".
-- Opening: typing `/side <question>` in the composer opens a side chat with that question; a bare `/side` opens an empty side chat whose composer reads "Ask a side question. The session keeps working." Nothing is added to the main thread. While it starts: "Opening the side chat…"; a failure reads "Couldn't open the side chat." with "Retry", which sends the same question once.
-- Main status chip, in the side panel header: "Main working" (only while the main session is prompting), "Main needs approval", "Main needs input", "Main finished", "Main failed", "Main stopped". While the main session's state is unknown the chip shows nothing.
-- Close: closing a side chat that is still answering asks "Stop this side chat and close it?", body "It's still answering. Closing stops it and removes it from the side chats.", action "Stop and close". A failed close reads "Couldn't close the side chat." A stopped side chat reads "This side chat stopped. Sending a message resumes it."
-- Delete confirmation: a session with side chats (closed ones included) adds "Also deletes its side chats."
-- Refusals (server-owned, shown where the question was typed): "Send a message first, then open a side chat.", "Unarchive this session first.", "Side chats can't open side chats.", "Side chats are available on your own sessions.", "Side chat questions can't include files yet. Send the question alone."
-- Never in this feature's copy: "fork", "branch", "thread", or "subagent" for a side chat. A side chat is not a fork: it never shows in the session list, and nothing flows back into its source except what the operator copies.
+- Labels: the head toggle "Side chats" in **More session actions** (with the count of open side chats, a working, unread, or attention mark, and the attention dot when a side chat or one of its subagents needs you); the shortcut row "Toggle side chats" (⌘⌥S, Ctrl+Alt+S off macOS). An untitled side chat reads "Side chat"; an unsent draft reads "New side chat" with the tag "Draft".
+- Header: one row. The title of the selected side chat, with its status mark, is the switcher. Its accessible name reads "All open side chats · {title}". The icon-only actions follow: `…` ("Actions for {title}"), "New side chat" (`+`), "Closed side chats" (archive icon, no text label or count), and "Hide side chats" (tooltip "Hide side chats · ⌘⌥S"). A non-empty draft beside other side chats also shows "Discard draft". The header has no tab strip and no main session status.
+- Switcher: a list of open side chats and drafts with status mark, title, and agent name ("Draft · {agent}" for drafts), then the footer action "New side chat". Above six entries it adds the filter "Filter by title or agent…"; no match reads "No matching side chats.". With nothing open the panel reads "No open side chats" with "New side chat".
+- Status marks, most urgent first: "Needs you" (a pending approval or question in the side chat or one of its subagents), "Working", "Failed", "Unread reply" (a completed reply you have not seen), "Stopped". A seen idle side chat shows no mark. Renaming, a canceled turn without output, or a subagent that settles alone never marks a side chat unread.
+- Rename: **Rename** in the `…` menu, F2 on the switcher, or a double-click on the title opens the title field in place ("Rename side chat"). Enter saves and Escape cancels. A blank title or one longer than 64 characters is refused in place.
+- Actions menu (`…`), in order: "Rename", "Stop" (only while it works), "Promote to session", then "Close" and "Delete". Stop keeps the side chat open; the toast reads "Side chat stopped".
+- Opening: the draft composer reads "Ask a side question. The session keeps working." Its send button reads "Ask in side chat". An active side chat reads "Reply in this side chat…" ("Queue a follow-up for this side chat…" while it works). Typing `/side <question>` or `/btw <question>` in the main composer opens a side chat with that question and any attached files; a bare `/side` or `/btw` with files sends the files alone. The main composer hint reads "Use /btw or /side to ask a question while the main session keeps working." Nothing is added to the main thread. While it starts: "Opening the side chat…"; a failure reads "Couldn't open the side chat. Try again." with "Retry", which sends the same question, files, agent, and runtime once. Its help reads "Your draft, files and agent selection stay in this side chat."
+- Composer: a side chat composer has the same agent, model, reasoning, speed, files, dictation, MCP, subagents, slash command, and `@` mention controls as the main composer. It never shows the worktree selector or the context meter. Commands that a side chat refuses stay in the slash list with their refusal as the note.
+- Bridges: selecting text in the main transcript shows "Ask in side chat". It opens a new draft that quotes the selection (2,000 characters at most); the draft heading reads "Ask about your selection". A side chat reply offers "Send to main", which adds the reply, or the text selected in it, to the main composer draft without sending it; the toast reads "Added to main composer". "Send to main" is absent when the main session is archived, moved, or replaced.
+- Subagent drill-in: a subagent of a side chat opens inside the panel. Its one-row header shows "Back to {side title}", the subagent title and status, then "Stop subagent" and "Open subagent as session" for a delegated subagent. A delegated subagent's approvals and questions are answered in place. A provider-native subagent shows "Read-only" with the help "You can follow this subagent's activity here. The agent that started it controls the work."
+- Close: closing a side chat that is still answering asks "Stop this side chat and close it?", body "It's still answering. Closing stops it and removes it from the side chats.", action "Stop and close". A failed close reads "Couldn't close the side chat." A stopped side chat reads "This side chat stopped. Sending a message resumes it." The "Closed side chats" popover lists closed side chats with agent and "{n} subagent(s)", the action "Reopen", and a delete icon ("Delete {title}"); an empty list reads "No closed side chats yet.".
+- Delete (side chat): the dialog reads "Delete "{title}"?" with "You can't undo this action." and the help "Your main session and other side chats stay unchanged." It lists only the losses that apply: "Active turn · Stops now", "Subagent(s) · {n} deleted", "Unsent draft · Discarded", and "History · Removed permanently". The subagent help reads "This includes archived subagents and those from earlier agents in this side chat. Active subagents stop first." The action reads "Delete side chat"; the toast reads "Side chat permanently deleted". If the side chat changed while the dialog was open, an amber note reads "{n} new subagent(s) started. Confirm to delete all {N}." (or "This side chat changed. Check the details and confirm again.") and the action becomes "Confirm delete". A side chat that was promoted meanwhile closes the dialog and refreshes the list. A delete that deleted nothing but could not restore every file keeps the dialog open without its action and reads "Some files could not be restored. The side chat was not deleted. Check the files before you try again."
+- Promote: "Promote to session" makes the side chat an independent session with the same history, ID, and subagents. It leaves the panel, and the notice reads "Promoted to session · {title}" with "Open session". The promoted session appears in the session list and loses every side chat restriction.
+- Delete confirmation (main session): a session with side chats (closed ones included) adds "Also deletes its side chats."
+- Refusals (server-owned, shown where the action was taken): "Write a question for the side chat.", "Send a message first, then open a side chat.", "Unarchive its session first.", "Side chats can't open side chats.", "Side chats are available on your own sessions.", "Side chats can't be forked. Promote this side chat to a session first.", "Side chats stay with their session.", "Change worktrees in the main session.", "Side chats can't be parked. Park the main session instead.", "Set Goals in the main session.", "Start Loops from the main session.", "Start governed workers from the main session, or delegate a subagent instead.", "Only side chats can be promoted.", and "This side chat changed while the dialog was open. Review the updated summary and confirm again." Unavailable attachment storage reads "The session attachment store is unavailable."
+- Never in this feature's copy: "fork", "branch", or "thread" for a side chat, and "subagent" for the side chat itself. A side chat is not a fork: it never shows in the session list until promoted, and nothing flows back into its source except what the operator sends with "Send to main".
 
 ### Session Compaction Terms
 
@@ -321,6 +351,7 @@ A subagent is a child agent session that another session's turn delegates one ta
 - Session list Pinned: the heading counts pins ("Pinned" with {n}, "100+" past that); a pin's carried child sessions nest under it uncounted. A pin's row menu reads "Move ▸" with "Move up" / "Move down" where it can move; a failed reorder toasts "Couldn't reorder the pinned sessions."
 - Session list Pinned location: a Pinned row's own line names where it lives as "{project folder} › {project} › {session folder}", leaving out what does not apply (no project in a project's own list); the row's tooltip and accessible name carry the same path ("in {path}").
 - Session list Pinned shelf: the toolbar toggle beside Archived and Later is named "Pinned" (with the pin count when known); its tooltip reads "Showing pinned sessions" when on and "Pinned" when off, and switching announces "Pinned sessions" / "Active sessions". An empty shelf reads "No pinned sessions in {profile} yet." (or "… in any profile yet.") with "Choose Pin to top on a session to keep it here."
+- Session list Always-on shelf (#2471): the fourth toolbar toggle, after Pinned, is named "Always-on agents" with the agent count when known and, while off, ", {n} needs you" or ", {n} working"; its tooltip reads "Showing always-on agents" when on and "Always-on agents" when off, and switching announces "Always-on agents" / "Active sessions". An empty shelf reads "No always-on agents in {profile} yet." with an "Add always-on agent" button; a filtered empty shelf reads "No matching always-on agents …". A remote computer that predates the shelf reads "{computer} runs an older CompozyOS. Its always-on agents show here after it updates."
 - Inspector: section "Subagents", "Subagents · {N} running", "Previous subagents ({N})", "Show {N} more", the action "Stop subagent", and the toast "Could not stop subagent".
 - Composer control: aria "Subagents, none yet", "Subagents, none running", "Subagents, couldn't load" (a failed read with nothing running), or "Subagents, {N} running" (plus ", {n} needs you"); the popover reuses the inspector's title and rows, and with no subagents reads "Nothing delegated yet." with "When the agent hands work to a subagent, it shows up here."; a failed read says "Couldn't load subagents." with "Try again".
 - Isolated subagents (own worktree): the card and inspector row show the branch, middle-truncated, and a PR link "#{n}" with aria "Pull request #{n}, {open|draft|merged|closed}". Hover labels: Worktree · Branch · Base · Commits · PR · Observed. Values: "{n} ahead", "clean" or "{n} changed", "#{n} {state}", "No pull request" when the forge answered there is none, "PR status unknown" when CompozyOS could not check (never "No PR"), and "{relative} ago". Facts not yet observed are absent, never zero.
@@ -332,6 +363,7 @@ A session message is a prompt one agent session sends to another; a reply wake b
 
 - Received message card: "From {title}" (a link), "From a deleted session" (no link), a "Reply requested" chip, an "In reply" chip when the message answers an earlier one (a button that shows the original when it is loaded; aria "In reply: show the original message"), and a mode chip only for "Steered", "Interrupted", or "Superseded" (queued and direct sends show none). Long bodies clamp with "Show more" / "Show less". Article name "Message from {title}" (", superseded" when superseded). While the sender's title loads, the label reads "another session". Consecutive messages from the same sender collapse into one group with the toggle "{title} · N messages" (only "N messages" while the title loads; "A deleted session · N messages" when deleted); the toggle shows the latest message and expands to all.
 - Reply card: "Reply from {title}" or "Reply from a deleted session", with the outcome word Completed · Failed · Canceled · Dropped · Unknown. Fixed bodies: "No reply text." · "The message was removed from the queue before it ran." · "No reply arrived in time. The message may still be pending; check the target session." (outcome "No reply", an expired reply watch) · "The message may not have been delivered; check the target session." · "The reply could not be read. Check the target session." A cut answer ends with "Reply truncated · Read the full turn". Article name "Reply from {title}, {outcome}" (", truncated" when cut).
+- Sent reply marker on the receiver’s answer: "Sent to {title}". Add "Interim reply" when the watch expects another answer.
 - Interim reply when continuation work is unavailable: "This is an interim reply. The remaining work could not be inspected. A follow-up reply will arrive when the target settles."
 - Sent card: "Sending to {title}" · "Sent to {title}" · "Could not send to {title}" (with the error), the state "Sending…", then the reply state "Waiting for reply" → Replied · Failed · Canceled · Dropped · No reply · Unknown. No reply state when no reply was requested. The sent card never says "Queued". Tool label: Send / Sending / Sent "a message".
 - Queue row: "From {title}" in the owner slot, the verbs are Steer (aria "Steer message from {title}") and Remove (aria "Remove message from {title}"); an agent row is never editable. Edit refusal (`input_agent_authored`): "This message was sent by another session and can't be edited. Cancel it instead."
@@ -340,21 +372,36 @@ A session message is a prompt one agent session sends to another; a reply wake b
 - Isolated subagent facts follow the Subagent Terms line above: "PR status unknown" when CompozyOS could not check, never "No PR"; "No pull request" only when the forge answered.
 - Never in this feature's copy: "thread", "worker", "inbox", "DM", "chat", or "No PR".
 
+### Session Labels Terms
+
+A session label classifies a top-level session thread within one owning profile and computer. Child sessions, subagents, and pinned descendants inherit their displayed root's labels and never own independent label assignments. Nouns are `label`, `group`, `Single`, `Multiple`, and `Ungrouped`; never "tag" in prose except as the compact icon fallback when no label name fits.
+
+- Settings → Labels (`/settings/labels`, palette `settings.labels`): actions are "New label", "New group", "Edit label", "Edit group", "Move up", "Move down", "Archive label", "Restore", and "Delete group". Toggle values are "Active" and "Archived". Empty states read "No labels yet", "No archived labels", and "No matching labels". Stale catalog banner reads "Labels changed in another window. Reload before editing." with "Reload". Offline remote banner reads "{computer} is offline. Showing saved labels as read-only." Deleting a group confirms how many labels move to Ungrouped while keeping assignments.
+- Root row & picker: menu verb is "Labels…", available only on top-level roots. Marks show a decorative color dot plus label name (accessible name "{Group}, {Label}" or "{Label}", plus ", Archived" when archived); text stays in foreground tones. Single groups use radio choices with "Clear {Group}"; Multiple and Ungrouped use checkboxes. Quick creation offers "Create “{query}”" -> "Create and apply", with "Retry" preserving the newly created label if assignment fails. "Manage labels" opens Settings → Labels for the initiating computer and profile.
+- Bulk labels: multi-selection opens the same picker for explicitly selected roots only, naming skipped descendants ("{n} child skipped" / "{n} children skipped") and replacement impact before "Apply to {n} sessions". Mixed computer/profile selections refuse with "Select sessions from one computer and profile to edit labels together." Partial failures offer per-root "Retry failed".
+- Filter & View options: Filter → Labels is the sole toolbar entry (no separate global Labels toolbar button). Predicates support `is`, `is not`, "No labels", and "No {Group}" with visible AND/OR chips ("{Group} is {A} or {B}" joined by "and"). View options offers Sort by → Labels ▸, Group by → {Single group}, and Kanban Columns → Status or {Single group}. Confirmed invalidation shows "Restore grouping" (List) or "Return to Status" (Kanban).
+- Kanban label columns: columns show all active values, used archived values (read-only), and "No {Group}" last. Drag and keyboard "Move to column" preview "Set {Group} to {Label}", "Clear {Group}", or "Create {Label} on {computer} and move". Remote missing-label creation confirms "Create {Label} on {computer} and move this session?" with "Create and move" and "Cancel"; partial failures keep the new label and offer "Retry assignment".
+- Ownership transfers: moving a labeled root across profiles or computers warns "Labels stay with {profile}" or "Labels stay on {source}"; unlabeled roots show no extra warning.
+
 ### Swarm Terms
 
-| Term        | Use                                                  |
-| ----------- | ---------------------------------------------------- |
-| Swarm       | The lead, members, and shared feed for one objective |
-| Lead        | The session that started the swarm                   |
-| Member      | A session added to the swarm                         |
-| Helper      | A member added by another member                     |
-| Objective   | The outcome supplied with `/swarm`                   |
-| Assignment  | The member's title and brief                         |
-| Messages    | The numbered feed. Cite an entry as `#12`            |
-| Mention     | `@name`, `@group`, or `@all`                         |
-| Standing by | A live member with no running turn                   |
-| Retired     | A member that permanently left the swarm             |
-| Capture     | An image attached to a message                       |
+| Term                    | Use                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| Swarm                   | The lead, members, and shared feed for one objective                                            |
+| Lead                    | The session that started the swarm                                                              |
+| Member                  | A session added to the swarm                                                                    |
+| Helper                  | A member added by another member                                                                |
+| Objective               | The outcome supplied with `/swarm`                                                              |
+| Task                    | The member's title and brief. Tool fields and agent text say `assignment`                       |
+| Conversation            | The numbered feed. Cite an entry as `#12`                                                       |
+| Team                    | The lead and the members, by group                                                              |
+| Mention                 | `@name`, `@group`, or `@all`                                                                    |
+| Outcome                 | How the swarm ended: Delivered, Partly delivered or Cancelled. Finished when the lead gave none |
+| Left for you            | What only the operator can do after the swarm ends. The action is Mark as handled               |
+| Ready                   | A live member with no running turn. Agent text says `standing by`                               |
+| Left the swarm          | A member that permanently left. The action and agent text say `retire`                          |
+| Closed without a report | The task of a member that left before it reported                                               |
+| Capture                 | An image attached to a message                                                                  |
 
 ### Session List Organization Terms
 
@@ -372,6 +419,23 @@ belong to one computer, project, and profile. Use the nouns `folder`, `project`,
 - For a folder move with a cross-computer selection, show "Sessions on different computers can't share a folder."
 - For an empty connected computer, show "No sessions on {computer} yet."
 - For Manual sort, show "Manual order applies inside one project and profile on one computer."
+
+### Session Search Terms
+
+**Search** finds a session by its title, its messages, or the files and commands that it used. **Find** stays for the text of one open session. Do not use "filter" for the text field, and do not name the index in the app.
+
+- Fields: palette root "Search apps, sessions, messages, and actions…"; Sessions view "Search titles and messages…"; session list "Search titles and messages" (aria "Search sessions").
+- Groups: "Sessions" · "Files and commands" · "In messages". A count that is not complete ends in "+".
+- Palette root rows: "Show all results in Sessions" · "Search all projects" · "Sessions that used {file}". List row on the Archived or Later view: "Search all sessions". Sessions view back button: "Back to commands".
+- Filters: "Written by" (Me · An agent) · "Project" · "Agent" · "Date" (Last 24 hours · Last 7 days · Last 30 days · Older than 30 days) · "Shelf" (Active · Later · Archived) · "File" · "Command". The typed keys (`from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:`, `cmd:`) stay English in every locale.
+- Authors: "You" · the agent name · "From {title}" · "From another session" · "Automation" · "{author} in {title}" for a child session.
+- Uses: "Read" · "Changed" · "Deleted" · "Moved" · "Ran", each with "once" or "{n} times".
+- Index notes: "Preparing message search · {n} of {total} sessions" · "Message search is missing some sessions · {n} of {total} sessions" · "Message search isn't available right now. These are title matches." · "{computer} shows title matches only. Update it to search messages."
+- Index notes of a linked computer: "{computer} is preparing message search · {n} of {total} sessions" · "Message search on {computer} is missing some sessions · {n} of {total} sessions" · "Message search isn't available on {computer} right now. It shows title matches only." · "{computer} didn't answer. These results don't include its sessions."
+- Limit note, also without results: "The search didn't read everything. Try a longer word or add a filter."
+- Filter problems name the value and the correction: "No project named “{name}”" · "No agent named “{name}”" · "“{value}” isn't a date. Use before:2026-12-31 or before:7d." · "“{value}” isn't an author. Use from:me or from:agent." · "“{value}” isn't a state. Use is:active, is:later or is:archived." · "Add a word to search, or use file: or cmd:."
+- No result: "No sessions match “{query}”" · "No archived sessions match “{query}”" · "No sessions in Later match “{query}”".
+- Preview: "{position} of {count}" · "No messages yet." · "This message is no longer in the session." · "The preview isn't available right now."
 
 ### Session Children in Archive and Delete
 
@@ -438,7 +502,7 @@ Nesting makes a session another session's child in the list; it never copies or 
 
 ### Mark as Seen Terms
 
-**Mark as seen** clears one occurrence of Needs you the operator has looked at: a turn that ended early, a return from Later, or a stopped session's failure. It never mutes the session; the next occurrence raises Needs you again. Never "dismiss", "snooze", "ignore", or "acknowledge" in UI copy.
+**Mark as seen** clears one occurrence of Needs you the operator has looked at: a failed turn, a turn that ended early, a return from Later, or a stopped session's failure. It never mutes the session; the next occurrence raises Needs you again. Never "dismiss", "snooze", "ignore", or "acknowledge" in UI copy.
 
 - Verb: "Mark as seen" (row `…` menu, context menu, Kanban card menu; header icon button with the same aria label and tooltip). Single-session controls show only while the daemon reports `attention_dismissible`; selection menus show it with an eligible-session count and disable it at zero. A pending answer, sign-in, or stop keeps its own control and never gets this verb.
 - Toast fallback: "Couldn't mark the session as seen."; a newer occurrence reads "session: attention changed before it was marked as seen: {id}"; daemon refusals read "session {id} needs you to answer its permission request / answer its question / sign in to its provider / stop its agent process / resolve the work signal it cannot check before it can be marked as seen".
@@ -472,6 +536,21 @@ Settings → Account → **Devices** and Settings → Computers share one rename
 - Validation: "Enter a name." when the trimmed name is empty; "Use a shorter name. Names can be up to 128 bytes, and accented letters and emoji count as more than one." past the CompozyOS Cloud limit, which counts UTF-8 bytes. A server refusal shows inline under the field and clears when you edit the name or save again; the fallbacks read "Couldn't rename the device.", "Couldn't rename the computer." and "Couldn't rename this computer."
 - Success toast: "Renamed device to {name}." · "Renamed computer to {name}." · "Renamed this computer to {name}."
 - Never in this feature's copy: "label", "alias", or "nickname" for the name.
+
+### Phone App Terms
+
+The CompozyOS app for iPhone and Android lets a Compozy Pro user follow, steer, and answer sessions on their computers. In stores and in copy the app is "CompozyOS". A phone is a device of kind `mobile`; its UI label is "Phone" (glossary **Phone**). The app uses the same nouns as the desktop: "Computer", "Session", "Agent", "Project", "Needs you", "Compozy Pro", and "Hosted route" for the desktop setting. The phone names the result "phone access" ("Phone access off"). Never "daemon", "tunnel", "grant", "scope", "pairing", or "handset" in app copy.
+
+- Tabs: "Sessions" · "Needs you" · "Computers" · "Settings". Session groups: "Needs you" · "Working" · "Recent". Filter: "All computers" or one computer name. Empty states: "No sessions yet" with "New session"; "Nothing needs you."; "No computer is online."
+- Sign-in: "Continue with Apple" (first), "Continue with Google", "Continue with GitHub". Errors: "Can't reach CompozyOS. Check your connection and try again." · "This account is suspended." · "Too many sign-in attempts. Try again in a few minutes." · "This phone was signed out."
+- Computer status, one per row and always as text: "Online" · "Offline" · "Phone access off" · "Phone access not allowed" · "Needs Pro" · "Waiting for approval" · "Needs update". Details: "Offline · last seen {time}"; "Waiting for approval on {computer}"; "{computer} denied this phone."; "Approval expired. Try again."; "Update CompozyOS on {computer} to use it from your phone."; "This computer does not allow phone access."; "Can't confirm access to {computer}"; "Can't verify {computer}. The connection was blocked."; "Starting phone access on {computer}…".
+- Phone-access guide: title "Set up your computer"; steps name the account provider ("Sign in with Apple on your computer") and the desktop setting "Hosted route" (Settings → Computers), the label that the desktop shows; share action "Send setup link". Desktop Settings → Computers adds "Get the CompozyOS app" with the store links, shown only when the hosted route is on.
+- Transcript and composer: "Jump to latest" · "Reconnecting…" · "Show full output" · "Queued" · "Not sent. Retry." · "Stop" (confirm with a native alert) · "This image is too large." · "Phones can attach images only." · "Allow camera access in Settings." · "This session moved to {computer}." · "This session no longer exists." · "This part can't be shown on the phone." · "Couldn't start the session on {computer}." · "Sign in on {computer}". Until answers ship on the phone, cards read "Answer on your computer".
+- Answers: the agent's own choice labels in the agent's order (for example "Allow once", "Allow for session", "Deny"). Resolved text: "Already answered on {device name}" · "Already answered on another device" · "Already answered on the computer" · "Already answered by an agent" · "This request expired." · "This request was canceled." · "This request is no longer available."
+- Notifications: decrypted title "{computer} · {session title}" and the request as the body (for example "Wants to run: go test ./..."). Fallback text "{computer} needs you" / "{computer} finished a turn"; with preview `none`, "CompozyOS: a session needs you" / "CompozyOS: a turn finished". Test push title "{computer} · Test notification". Android channels "Needs you" and "Finished". Settings: "Needs you" and "Finished" switches; blocked state "Notifications are off for CompozyOS" with "Open Settings".
+- Paywall and subscription: "Subscribe" · "Restore purchases" · "Account" · "You have Pro" · "Purchase pending. You'll get Pro when the store confirms it." · "Finishing your purchase…" · "We received your payment, but Pro is not active yet. Pull to refresh or contact support." · "No purchases to restore." · "This subscription belongs to another CompozyOS account." · "Can't load plans. Try again." Before billing ships to testers: "Compozy Pro required". "Manage subscription" opens the store page for a store subscription. For Stripe the app shows the text "Manage this subscription on compozy.com" with no link (store rule 3.1.1). Never a purchase link to the web.
+- Account and security: "Sign out" · "Delete account" · "Revoke" (other phones only) · "This phone" · "App lock". Sign-out failure: "This phone may still be listed. Revoke it from another device." Deletion: "That email doesn't match this account." and the store warning that a store subscription keeps billing until the user cancels it in the store.
+- Errors of the app: a screen that cannot open shows "Something went wrong" with "Try again" and "Back". Settings → About → "Copy diagnostics" copies the last error for support, and the alert says "Diagnostics copied".
 
 ### Surface Aliases
 
@@ -508,6 +587,7 @@ Three rules bind every row:
 | extension dev overlay                                               | "local development copy"                                                                                  | Menu verb "Unlink local copy".                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | session status tokens (`waiting-for-input`, `hung`, `unhealthy`, …) | "Needs your answer", "Stuck", "Having trouble", …                                                         | Display words only; the token stays on `data-badge`/aria. Color only states that need the user.                                                                                                                                                                                                                                                                                                                                                       |
 | permission `approve-edits` / `auto` / `approve-all`                 | "Accept edits" / "Auto-review" / "Full access"                                                            | Labels only; wire values are unchanged, and `deny-all` and `approve-reads` keep their labels. Exception to one-step-deeper: the value is reachable in the site docs, `packages/site/content/docs/sessions/permissions.mdx` (a label → value table), not in the UI.                                                                                                                                                                                    |
+| device kind `mobile`                                                | "Phone"                                                                                                   | Device lists show "Phone" with the model name. `mobile` stays in code, payloads, CLI JSON, and reference docs. Mirrored in the glossary Surface Names table.                                                                                                                                                                                                                                                                                          |
 | agent setup section                                                 | "Setup"                                                                                                   | Section label on the agent home. No canonical wire noun.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `SOUL.md`, page slug `what-it-does`                                 | "Instructions"                                                                                            | Setup row, page title, editor head, and aria. Exception: reachable at the page URL (`what-it-does`) and `agents/soul.mdx` in the site docs, not in the UI. Never "What it does" or "How it behaves".                                                                                                                                                                                                                                                  |
 | `HEARTBEAT.md`, `check_ins`, page slug `check-ins`                  | "Heartbeat"; one scheduled run is "a heartbeat"                                                           | Setup row and page title; copy reads "Next heartbeat", "Recent heartbeats", "Heartbeat is off". Exception: reachable at the page URL (`check-ins`) and `agents/heartbeat.mdx` in the site docs, not in the UI. Code identifiers (`checkIns`, `check-ins-view.tsx`) keep the wire noun. Not the task-lease Heartbeat.                                                                                                                                  |
@@ -549,6 +629,19 @@ Use those words only when discussing external systems or historical migration co
 
 - Settings → MCP servers row status: "Needs sign-in" (no grant yet), "Sign-in expired" (renewal is failing or cannot run), and "Sign-in ended" when the provider ended the grant and renewal cannot recover it. Under "Sign-in ended" the row shows "The provider ended this sign-in ({HTTP status} {OAuth code}). Sign in again." and the action reads **Reauthorize**. Show only the status and code, never the provider's description text.
 
+### Case Tracking Terms
+
+Terms: **case**, **signal**, **case step**, **attempt**, **result**, **evidence**, **quiet heartbeat**
+(glossary).
+
+- "Case" is the product term. Never "incident" or "trail".
+- "Resolved" is said only when the source or the operator said it. A merged pull request is
+  "Delivered", and ended work with no record is "Ended, no result recorded".
+- The views are "Path", "Lanes", "Graph" and "All events". The path is titled "Main path",
+  "Current path" or "Last path tried".
+- A derived link says "Derived"; an absent record says "Missing record". Never fill one with a guess.
+- Never summarize a period as quiet while a source failed or a source result was not recorded.
+
 ### Check-in Tools and Picks Terms
 
 - MCP authority overrides: "Treated as read-only"; "These tools can run in check-ins without being listed under What it can change." List each server and raw tool name in the approval notice and save confirmation. With overrides and no listed writes: "No tools listed; read-only overrides apply below". Never say "Nothing, reads only" when overrides exist.
@@ -561,6 +654,16 @@ Terms: **check-in action**, **auto-accept**, **pick**, **check-in authority** (g
 - Blocked reasons: "Not allowed in check-ins" (`check_in_write_not_allowed`), "Would need your approval" (`check_in_write_needs_approval`), "Not available in check-ins" (`check_in_tool_not_writable`), "Tool limit reached" (`check_in_tool_budget_exhausted`), "Blocked" for other codes.
 - Editor: section "What it can change" (empty: "Nothing, reads only"; helper "Check-ins run unattended. Only these tools can change things, and only if the agent could run them without asking."); section "Actions" with the toggle "Do it without asking me" (helper "Runs in the agent's main session with its own permissions.").
 - Never "auto-approve" for auto-accept, and never "read-only check-in" for a check-in that has tools.
+
+### Browser
+
+- Use **Browser** for the app and its start view. Call a live page a **tab**.
+- Use **Journal** for the activity record in the window, drawer, and settings.
+- Describe events in the past tense. For example, use “Clicked the Install button”. Never show action codes or typed values.
+- Write “You are driving” or “{Agent} is driving”. Use **Take control** and **Return to agent** for the actions.
+- Use **On this computer** and **Streamed** for runtime labels. Reserve “runtime” for Settings and tools.
+- Write “{Agent} needs you to sign in”. Use **Done signing in** for the action.
+- Show the profile name. Omit the default profile from tab rows. Never use a profile ID as a label.
 
 ### OS Shell Terms
 
@@ -588,6 +691,7 @@ Browse is grouped by **category**, never by source. Category labels are owned by
 - Categories, in display order: **Productivity**, **Communication**, **Design**, **Development**, **Data & Analytics**, **Cloud & Infrastructure**, **Finance & Payments**, **Sales & Marketing**, **Research & Learning**, **Security**, **AI & Agents**, **More**. **Featured** precedes them only when a CompozyOS-curated source features entries. Never color a category; tone lives only in the row action.
 - Section and page: the section heading is the category label; its link reads **View all · N** (accessible name "View all {Category}"), where N is the daemon's full count. The category page title is the label; its search reads "Search {Category}" (placeholder "Search {Category}…"); the end of a page reads **Load more**. An empty scoped search reads `No results for "{q}" in {Category}`; an empty category reads "Nothing in {Category} yet". An unknown id reads "This category doesn't exist" with **Back to Marketplace**.
 - Entry detail attribution: "From {source}", using the source's display name.
+- **What's inside** groups a kit by kind and never shows the wire kind: **Agents**, **Agent instructions** (`agent.soul`), **Heartbeats**, **Skills**, **MCP servers**, **Tools**, **Loops**, **Scheduled automations** (`automation.job`), **Automations on an event** (`automation.trigger`), **Hooks**, **Layouts**. A resource reads **Live** or **Shipped**; its id is the title of its name.
 - Row action (one per row, accessible name includes the entry name, e.g. "Add Notion"): **Add** → **Adding…** while it runs, then the toast "{name} added". After adding, the row reads **Set up** (a required value is missing or a server waits for sign-in), **Ready** (quiet check, no button), or **Turn on** (installed but off). When an installed server reports a failure, the row reads **Unavailable** with the daemon's reason as its description. When turning on fails after install, the row reads **Couldn't turn on** with **Retry** (accessible name "Retry turning on {name}") and the toast reads "Added {name} but couldn't turn it on". Use "Add" and "turn on", never "Install and enable" or "Activate", in this flow; the install review dialog's primary button also reads **Add**.
 - Live region (polite, one announcement per transition): "Adding {name}…" while Add runs; "{name} added · Ready", or "{name} added · Set up to finish" when a server waits for sign-in; "Added {name} but couldn't turn it on: {cause}" when the enable fails after install; "{name} turned on" after a Retry or Turn on succeeds. A failed Retry announces the daemon's message, which also becomes the Retry button's description ("Added but couldn't turn on: {cause}").
 - Catalog failure (nothing to show, with **Retry**): when the daemon reports its sources unreachable, "The marketplace is unreachable" / "No sources responded. Retry, or come back in a moment."; when the read itself fails (a daemon error), "Couldn't load the marketplace" / "Something went wrong while loading the catalog. Retry, or come back in a moment." Never call a daemon error unreachable.
@@ -1026,7 +1130,7 @@ Before shipping copy or product-facing text, verify:
 - The copy uses `CompozyOS` and `compozy` correctly.
 - Glossary terms are applied, especially `capability`, `skill`, `AGENT.md`, and `AGENTS.md`.
 - Inline example lists of agent CLIs use the canonical trio (Claude Code, Codex, and Cursor) unless a CLI-specific reason exists.
-- ACP driver/agent counts in public copy are derived from `PROVIDERS.length`, not a hardcoded number.
+- ACP driver/agent counts in public copy are derived from `BUILTIN_PROVIDER_COUNT`, not a hardcoded number.
 - Claim maturity is clear.
 - The promise leads: the autonomous control plane for your agents. Architecture ("one runtime, one state model", OS-purity tests) appears only as a why-it-holds mechanism, never in a headline slot.
 - No `wedge`, no `full-feature`, and no `simple`/`easy` claims without a metric behind them.
@@ -1073,7 +1177,11 @@ vertical name and count without extra words.
 
 The List toolbar and the Kanban header share one sliders button named "View options". Its menu holds
 "Sort by", "Group by" (only where a grouping applies), "Show empty projects" (under Project), "Filter" with
-"Hide child sessions" (Kanban only, because the List has no such filter). Beside it the List toolbar has
+"Hide child sessions" (Kanban only, because the List has no such filter), and in the List only "Always-on
+agents" with "Inline" · "Avatar strip" · "Drawer" (window choice, seeded by `shell.sessions.always_on`).
+Under Drawer each project header carries a toggle (Bot glyph, agent count, `99+` past 99, chevron)
+named "Always-on agents, {count}, {collapsed|expanded}" plus ", {n} needs you" or ", {n} working"
+while closed; a list without project headers shows one "Always-on agents" line at its top. Beside it the List toolbar has
 a fold menu with three choices: "Expand groups" (folders and project groups open, child session lists
 folded), "Expand all" and "Collapse all". The chosen one is checked, and the button's name, tooltip and
 glyph read the current state: "Groups expanded", "All expanded", "All collapsed", or "Expand or collapse"

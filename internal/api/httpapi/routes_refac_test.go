@@ -1,18 +1,28 @@
 package httpapi
 
 import (
+	"bufio"
+	"compress/gzip"
+	"context"
 	"encoding/json/v2"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	apispec "github.com/compozy/compozy/internal/api/spec"
+	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
 
@@ -66,6 +76,256 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse every route outside the mobile operation set for a phone", func(t *testing.T) {
+		t.Parallel()
+		// IT-030. Safety Invariant 3: a new route without a mobile decision fails this walk.
+		router := newRemoteOperatorRouter(newHandlers(nil), false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		registered := make(map[string]bool)
+		for _, route := range router.Routes() {
+			registered[route.Method+" "+route.Path] = true
+			if _, admitted := remotehost.MobileOperationFor(route.Method, route.Path); admitted {
+				continue
+			}
+			path := remoteRouteFixturePath(route.Path)
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(phone, route.Method, path, http.NoBody))
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(reply.Body.Bytes(), &payload); err != nil ||
+				reply.Code != http.StatusForbidden || payload.Code != "operation_not_allowed_for_device_kind" {
+				t.Fatalf("phone %s %s = HTTP %d %s, want 403 operation_not_allowed_for_device_kind",
+					route.Method, route.Path, reply.Code, reply.Body)
+			}
+		}
+		for _, op := range remotehost.MobileOperations {
+			if !registered[op.Method+" "+op.Route] {
+				t.Fatalf("mobile operation %s %s is not registered on the remote router", op.Method, op.Route)
+			}
+		}
+	})
+
+	t.Run("Should pass the query and the body of a phone request to the mobile gate", func(t *testing.T) {
+		t.Parallel()
+		router := newRemoteOperatorRouter(newHandlers(nil), false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		const path = "/api/workspaces/ws/sessions/sess"
+		for _, refused := range []struct{ method, path, body, field string }{
+			{http.MethodGet, path + "/changes?reveal=true", "", "reveal"},
+			{http.MethodPut, path + "/runtime", `{"runtime":{"acp_options":[]}}`, "runtime.acp_options"},
+		} {
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(
+				phone, refused.method, refused.path, strings.NewReader(refused.body),
+			))
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(reply.Body.Bytes(), &payload); err != nil ||
+				reply.Code != http.StatusForbidden || payload.Code != "field_not_allowed_for_device_kind" ||
+				payload.Field != refused.field {
+				t.Fatalf("phone %s %s = HTTP %d %s, want 403 for the field %s",
+					refused.method, refused.path, reply.Code, reply.Body, refused.field)
+			}
+		}
+	})
+
+	t.Run("Should admit a phone to a transcript without the bytes of tool images", func(t *testing.T) {
+		t.Parallel()
+		const imageBytes = "c2NyZWVuc2hvdC1ieXRlcw=="
+		manager := &stubSessionManager{
+			TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+				return transcript.Page{Entries: []transcript.Entry{{Message: transcript.UIMessage{
+					ID: "turn-1", Role: transcript.UIRoleAssistant,
+					Parts: []transcript.UIMessagePart{{
+						Type: "tool-Read", ToolCallID: "call-1", State: "output-available",
+						Output: []byte(`{"raw":{"raw_output":[{"type":"image","mimeType":"image/png","data":"` +
+							imageBytes + `"}]}}`),
+					}},
+				}}}}, nil
+			},
+		}
+		router := newRemoteOperatorRouter(newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)), false)
+		for _, caller := range []struct {
+			name  string
+			ctx   context.Context
+			bytes bool
+		}{
+			{"phone", apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions), false},
+			{"desktop", apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions), true},
+		} {
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequestWithContext(
+				caller.ctx, http.MethodGet, "/api/workspaces/ws-workspace/sessions/sess-a/transcript", http.NoBody,
+			))
+			body := reply.Body.String()
+			if reply.Code != http.StatusOK || !strings.Contains(body, `"mimeType":"image/png"`) ||
+				strings.Contains(body, imageBytes) != caller.bytes {
+				t.Fatalf("%s transcript = HTTP %d %s, want image bytes %t", caller.name, reply.Code, body, caller.bytes)
+			}
+		}
+	})
+
+	t.Run("Should compress a transcript for each remote caller that accepts gzip", func(t *testing.T) {
+		t.Parallel()
+		text := strings.Repeat("One line of a long answer. ", 200)
+		manager := &stubSessionManager{
+			TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+				return transcript.Page{Entries: []transcript.Entry{{Message: transcript.UIMessage{
+					ID: "turn-1", Role: transcript.UIRoleAssistant,
+					Parts: []transcript.UIMessagePart{{Type: "text", Text: text}},
+				}}}}, nil
+			},
+		}
+		router := newRemoteOperatorRouter(newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)), false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		desktop := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+		read := func(ctx context.Context, path, encoding string) *httptest.ResponseRecorder {
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
+			request.Header.Set("Accept-Encoding", encoding)
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, request)
+			return reply
+		}
+		const path = "/api/workspaces/ws-workspace/sessions/sess-a/transcript"
+		plain := read(phone, path, "")
+		if plain.Code != http.StatusOK || plain.Header().Get("Content-Encoding") != "" ||
+			!strings.Contains(plain.Body.String(), text) {
+			t.Fatalf("phone transcript = HTTP %d %v %s, want the plain page", plain.Code, plain.Header(), plain.Body)
+		}
+		for _, reply := range []*httptest.ResponseRecorder{
+			read(desktop, path, ""), read(phone, path, "gzip;q=0"),
+		} {
+			if reply.Header().Get("Content-Encoding") != "" || reply.Body.String() != plain.Body.String() {
+				t.Fatalf("transcript = %v %s, want the plain page", reply.Header(), reply.Body)
+			}
+		}
+		for name, caller := range map[string]context.Context{"phone": phone, "desktop": desktop} {
+			compressed := read(caller, path, "gzip, deflate, br")
+			if compressed.Code != http.StatusOK || compressed.Header().Get("Content-Encoding") != "gzip" ||
+				compressed.Header().Get("Vary") != "Accept-Encoding" || compressed.Body.Len() >= plain.Body.Len()/2 {
+				t.Fatalf("%s: compressed transcript = HTTP %d %v, %d bytes of %d",
+					name, compressed.Code, compressed.Header(), compressed.Body.Len(), plain.Body.Len())
+			}
+			reader, err := gzip.NewReader(compressed.Body)
+			if err != nil {
+				t.Fatalf("%s: gzip.NewReader() error = %v", name, err)
+			}
+			decoded, err := io.ReadAll(reader)
+			if err != nil || string(decoded) != plain.Body.String() {
+				t.Fatalf("%s: decoded transcript = %s, error %v, want the plain page", name, decoded, err)
+			}
+		}
+		refused := read(phone, path+"?limit=x", "gzip")
+		if refused.Code != http.StatusBadRequest || refused.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("small refusal = HTTP %d %v, want a plain 400", refused.Code, refused.Header())
+		}
+	})
+
+	t.Run("Should send a byte range of a JSON file without compression", func(t *testing.T) {
+		t.Parallel()
+		content := strings.Repeat(`{"line":"value"}`, 400)
+		router := gin.New()
+		router.Use(remoteCompression(nil))
+		router.GET("/file.json", func(c *gin.Context) {
+			c.Header("Content-Type", "application/json")
+			http.ServeContent(c.Writer, c.Request, "file.json", time.Time{}, strings.NewReader(content))
+		})
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/file.json", http.NoBody)
+		request.Header.Set("Accept-Encoding", "gzip")
+		request.Header.Set("Range", "bytes=16-4111")
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, request)
+		if reply.Code != http.StatusPartialContent || reply.Header().Get("Content-Encoding") != "" ||
+			reply.Body.String() != content[16:4112] {
+			t.Fatalf("range = HTTP %d %v, %d bytes, want the 4096 plain bytes",
+				reply.Code, reply.Header(), reply.Body.Len())
+		}
+	})
+
+	t.Run("Should deliver each compressed stream event before the next one", func(t *testing.T) {
+		t.Parallel()
+		router := gin.New()
+		router.Use(remoteCompression(nil))
+		next := make(chan struct{})
+		router.GET("/stream", func(c *gin.Context) {
+			writer, err := core.PrepareSSE(c)
+			if err != nil {
+				t.Errorf("PrepareSSE() error = %v", err)
+				return
+			}
+			for sequence := 1; sequence <= 2; sequence++ {
+				if err := core.WriteSSE(writer, core.SSEMessage{ID: strconv.Itoa(sequence), Data: "x"}); err != nil {
+					t.Errorf("WriteSSE(%d) error = %v", sequence, err)
+					return
+				}
+				select {
+				case <-next:
+				case <-c.Request.Context().Done():
+					return
+				}
+			}
+		})
+		caller := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+		server := httptest.NewUnstartedServer(router)
+		server.Config.BaseContext = func(net.Listener) context.Context { return caller }
+		server.Start()
+		t.Cleanup(server.Close)
+		// A lost flush blocks both sides, so the deadline turns it into a failure of this test.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		t.Cleanup(cancel)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/stream", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The client of the bridge also lets the transport ask for gzip and decode it.
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatalf("GET /stream error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := response.Body.Close(); err != nil {
+				t.Errorf("close stream: %v", err)
+			}
+		})
+		if !response.Uncompressed {
+			t.Fatalf("stream headers = %v, want a compressed stream", response.Header)
+		}
+		frames := bufio.NewReader(response.Body)
+		for _, want := range []string{"id: 1\ndata: \"x\"\n\n", "id: 2\ndata: \"x\"\n\n"} {
+			if frame := readExtensionSSEFrame(t, frames); frame != want {
+				t.Fatalf("stream frame = %q, want %q", frame, want)
+			}
+			select {
+			case next <- struct{}{}:
+			case <-ctx.Done():
+				t.Fatalf("the stream handler left before event %q", want)
+			}
+		}
+	})
+
+	t.Run("Should gate session controls and checkpoint recovery on their declared scopes", func(t *testing.T) {
+		t.Parallel()
+		router := newRemoteOperatorRouter(newHandlers(nil), false)
+		routes := map[string]remoteproto.Scope{
+			http.MethodGet + " /api/workspaces/ws/sessions/sess/checkpoints":     remoteproto.ScopeSessions,
+			http.MethodPost + " /api/workspaces/ws/sessions/sess/rewind/preview": remoteproto.ScopeSessions,
+			http.MethodPost + " /api/workspaces/ws/sessions/sess/rewind":         remoteproto.ScopeSessions,
+			http.MethodPost + " /api/workspaces/ws/checkpoints/recover":          remoteproto.ScopeFilesW,
+			http.MethodGet + " /api/cmd-palette/view-sessions/fixture/stream":    remoteproto.ScopeSessions,
+			http.MethodPost + " /api/cmd-palette/view-sessions/fixture/events":   remoteproto.ScopeSessions,
+			http.MethodDelete + " /api/cmd-palette/view-sessions/fixture":        remoteproto.ScopeSessions,
+			http.MethodPost + " /api/cmd-palette/views/fixture/open":             remoteproto.ScopeSettings,
+			http.MethodGet + " /api/sessions/agent-choices":                      remoteproto.ScopeSessions,
+			http.MethodGet + " /api/agents":                                      remoteproto.ScopeSettings,
+			http.MethodGet + " /api/agent-instances":                             remoteproto.ScopeSettings,
+		}
+		for route, want := range routes {
+			method, path, _ := strings.Cut(route, " ")
+			payload := expectRemoteRouteError(t, router, method, path, http.StatusForbidden, "remote_scope_denied")
+			if got := remoteproto.Scope(payload.Details["scope"]); got != want {
+				t.Fatalf("scope for %s = %q, want %q", route, got, want)
+			}
+		}
+	})
+
 	t.Run("Should reject excluded routes before the SPA can serve them", func(t *testing.T) {
 		t.Parallel()
 		for _, browser := range []bool{false, true} {
@@ -75,6 +335,21 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			expectRemoteRouteError(t, router, http.MethodGet, "/api/computers", http.StatusNotFound, "route_not_remote")
 			expectRemoteRouteError(t, router, http.MethodPost, "/api/agent/tasks/claim-next",
 				http.StatusNotFound, "route_not_remote")
+			// A preview URL has no device sign-in behind it, so the tunnel neither mints nor reads one.
+			for _, route := range []string{
+				"/api/workspaces/ws/files/previews", "/api/workspaces/ws/worktrees/wt/files/previews",
+			} {
+				expectRemoteRouteError(t, router, http.MethodPost, route, http.StatusNotFound, "route_not_remote")
+			}
+			expectRemoteRouteError(t, router, http.MethodGet, contract.FilePreviewPathPrefix+"token/docs/a.html",
+				http.StatusNotFound, "route_not_remote")
+			// A project file can end in the segments of a mint route and stays readable.
+			for _, route := range []string{
+				"/api/workspaces/ws/files/raw/files/previews",
+				"/api/workspaces/ws/worktrees/wt/files/raw/files/previews",
+			} {
+				expectRemoteRouteError(t, router, http.MethodGet, route, http.StatusForbidden, "remote_scope_denied")
+			}
 			code := "remote_bridge_not_transitive"
 			if browser {
 				code = "remote_bridge_browser_denied"
@@ -94,6 +369,19 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			routes.Group("/api/fixture", "").GET("", func(c *gin.Context) { c.Status(http.StatusOK) })
 		})
 	})
+}
+
+func remoteRouteFixturePath(route string) string {
+	if route == "/api/tools/:id/invoke" {
+		return "/api/tools/compozy__session_list/invoke"
+	}
+	parts := strings.Split(route, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, ":") || strings.HasPrefix(part, "*") {
+			parts[i] = "fixture"
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 func expectRemoteRouteError(

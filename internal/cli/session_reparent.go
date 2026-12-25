@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -32,7 +31,7 @@ func newSessionReparentCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parent := strings.TrimSpace(parentID)
 			if parent == "" && !topLevel {
-				return errors.New("set --parent <session-id> or --top-level")
+				return cliErrorf("set --parent <session-id> or --top-level")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {

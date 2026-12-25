@@ -30,10 +30,12 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	fingerprint, err := listcursor.Fingerprint(struct {
-		Breadth WorkspaceBreadth
-		Scope   store.ReadScope
-	}{breadth, scope})
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	fingerprint, err := terminalAggregateFingerprint(breadth, scope, withContext)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
@@ -60,6 +62,7 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 	defer closeStream()
 	stream := &terminalAggregateStream{
 		h: h, c: c, writer: writer, breadth: breadth, scope: scope, fingerprint: fingerprint, after: after,
+		withContext: withContext,
 	}
 	if err := stream.write(replay, reset, fence); err != nil {
 		h.logSSEWriteFailure("terminal.aggregate", err)
@@ -91,6 +94,20 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 	}
 }
 
+// terminalAggregateFingerprint binds a cursor to its selection and payload shape. A cursor from a
+// stream without context keeps the fingerprint that released clients hold.
+func terminalAggregateFingerprint(
+	breadth WorkspaceBreadth,
+	scope store.ReadScope,
+	withContext bool,
+) (string, error) {
+	return listcursor.Fingerprint(struct {
+		Breadth     WorkspaceBreadth
+		Scope       store.ReadScope
+		WithContext bool `json:",omitempty"`
+	}{breadth, scope, withContext})
+}
+
 // terminalAggregateStream writes one aggregate terminal SSE stream and tracks its replay position.
 type terminalAggregateStream struct {
 	h           *BaseHandlers
@@ -100,6 +117,7 @@ type terminalAggregateStream struct {
 	scope       store.ReadScope
 	fingerprint string
 	after       uint64
+	withContext bool
 }
 
 func (s *terminalAggregateStream) id(sequence uint64) string {
@@ -122,7 +140,11 @@ func (s *terminalAggregateStream) write(replay []terminalCatalogEvent, reset boo
 		return nil
 	}
 	for _, event := range replay {
-		name, payload, err := terminalCatalogPayload(event.Event)
+		if !s.withContext && terminalContextEvent(event.Event.Kind) {
+			s.after = event.Sequence
+			continue
+		}
+		name, payload, err := terminalCatalogPayload(event.Event, s.withContext)
 		if err != nil {
 			return err
 		}

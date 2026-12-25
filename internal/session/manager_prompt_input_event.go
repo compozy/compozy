@@ -14,48 +14,54 @@ import (
 )
 
 type promptRequest struct {
-	humanSpawnOrigin       bool
-	delivery               PromptDelivery
-	turnID                 string
-	runID                  string
-	target                 string
-	message                string
-	authoredMessage        string
-	messageID              string
-	idempotencyKey         string
-	expectedTurnID         string
-	eventID                string
-	runtime                *RuntimeSelection
-	turnSource             TurnSource
-	meta                   acp.PromptMeta
-	deliveryCtx            context.Context
-	prepareDelivery        PromptDeliveryPreparer
-	inputRecorded          bool
-	releaseSlotBeforeHooks bool
-	resumeStopped          bool
-	refuseIfStoppedBy      []string
-	commitDispatch         func(context.Context) error
-	commitGrantDispatch    func(context.Context, []commandpkg.Invocation) error
-	toolGrantPlan          *store.PromptToolGrantPlan
-	skillInvocations       []commandpkg.Invocation
+	extensionReplayBinding   *string
+	delivery                 PromptDelivery
+	turnID                   string
+	runID                    string
+	target                   string
+	message                  string
+	authoredMessage          string
+	messageID                string
+	idempotencyKey           string
+	expectedTurnID           string
+	eventID                  string
+	runtime                  *RuntimeSelection
+	turnSource               TurnSource
+	meta                     acp.PromptMeta
+	deliveryCtx              context.Context
+	prepareDelivery          PromptDeliveryPreparer
+	inputRecorded            bool
+	requireSenderReservation bool
+	releaseSlotBeforeHooks   bool
+	// rejectIfBusy refuses a busy target instead of steering or queueing.
+	rejectIfBusy bool
+	// forceAgentCommand marks the operator command admission path, whose exact
+	// text must pass the pre-submit hook before the durable dispatch commit.
+	forceAgentCommand   bool
+	resumeStopped       bool
+	refuseIfStoppedBy   []string
+	commitDispatch      func(context.Context) error
+	commitGrantDispatch func(context.Context, []commandpkg.Invocation) error
+	toolGrantPlan       *store.PromptToolGrantPlan
+	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
-	mentions []mention.Mention
+	mentions               []mention.Mention
+	attachments            []AttachmentMeta
+	browserAnnotationsJSON string
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the
 	// admission and queue rows, and unknown authorship stays false so session references fail closed.
 	humanIngress     bool
+	humanSpawnOrigin bool
 	appIngress       bool
-	attachments      []AttachmentMeta
 	notifyOnComplete bool
 	// supersede replaces the same sender's older undispatched message to this target.
 	supersede bool
 	// Accepted steering retries retain the complete normalized event, including its timestamp and correlation.
 	inputIdempotent bool
 	inputEvent      *acp.AgentEvent
-	// batch carries the queued entries dispatched in the same turn after this request's own input.
-	batch []queuedInput
-	// batchDropped reports a batched entry that left the batch before the turn started and went back
-	// to the queue on its own.
-	batchDropped func(entryID string)
+	queueEntryID    string
+	// Only the head of a queued batch carries followers and their release state.
+	batch *queuedPromptBatch
 	// queuedLinks are the spans that queued this request's inputs; its turn span starts as a root linked to them.
 	queuedLinks []trace.Link
 }
@@ -68,7 +74,7 @@ func (m *Manager) recordPromptInputEvent(
 	if req.inputRecorded {
 		return nil
 	}
-	if strings.TrimSpace(req.authoredMessage) == "" && len(req.attachments) == 0 {
+	if strings.TrimSpace(req.authoredMessage) == "" && len(req.attachments) == 0 && req.browserAnnotationsJSON == "" {
 		return errors.New("session: authored prompt message is required")
 	}
 	if session == nil {
@@ -87,6 +93,9 @@ func (m *Manager) recordPromptInputEvent(
 	event = event.WithPromptRuntime(promptRuntimeFromSelectionPointer(req.runtime))
 	event = event.WithSkillInvocations(req.skillInvocations)
 	event = event.WithMentions(req.mentions)
+	if req.browserAnnotationsJSON != "" {
+		event = event.WithBrowserAnnotations([]byte(req.browserAnnotationsJSON))
+	}
 	event = event.WithAttachments(promptEventAttachments(req.attachments))
 	if messageID := strings.TrimSpace(req.messageID); messageID != "" {
 		event = event.WithMessageID(messageID)
@@ -119,6 +128,7 @@ func (m *Manager) recordPromptInputEvent(
 				m.notifyAgentEvent(ctx, session, event)
 			}
 			req.inputRecorded = true
+			m.markSearchPending(ctx, req.target)
 			return nil
 		} else if !errors.Is(err, store.ErrClosed) {
 			return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
@@ -134,6 +144,7 @@ func (m *Manager) recordPromptInputEvent(
 		return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
 	}
 	req.inputRecorded = true
+	m.markSearchPending(ctx, req.target)
 	return nil
 }
 

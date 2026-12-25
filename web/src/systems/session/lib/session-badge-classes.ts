@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { sessionBadgeSignal, type SessionBadgeSignal } from "./session-badge";
 import type { SessionWaitingOn } from "./session-pull-request";
 
@@ -23,7 +24,8 @@ export const SESSION_TONE_WORD_CLASS: Record<SessionBadgeSignal["tone"], string>
 /** Tone class for the state word beside a mark. */
 export function sessionBadgeWordClass(
   badge: string | null | undefined,
-  waitingOn?: SessionWaitingOn | null
+  waitingOn?: SessionWaitingOn | null,
+  locale: Locale = getLocale()
 ): string {
-  return SESSION_TONE_WORD_CLASS[sessionBadgeSignal(badge, waitingOn).tone];
+  return SESSION_TONE_WORD_CLASS[sessionBadgeSignal(badge, waitingOn, locale).tone];
 }

@@ -1,9 +1,9 @@
+import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
 
-import type { AgentEventPayload, RuntimeActivityPayload } from "../../types";
 import { RuntimeActivityNotice } from "../runtime-activity-notice";
 
 const runtime: RuntimeActivityPayload = {
@@ -220,6 +220,46 @@ describe("RuntimeActivityNotice", () => {
     );
   });
 
+  it.each([
+    {
+      shape: "the cause of an adapter that puts it in data.details",
+      error:
+        '{"code":-32603,"message":"Internal error","data":{"details":"stream disconnected before completion"}}',
+      text: /^stream disconnected before completion$/,
+    },
+    {
+      shape: "a classified failure without its JSON and its metadata",
+      error:
+        '{"code":-32603,"message":"Internal error","data":{"details":"Selected model is at capacity"}}; provider_failure_kind=transient; next_action=retry; guidance=retry after the provider recovers',
+      text: /^The provider did not complete the request\. .* Selected model is at capacity$/,
+    },
+    {
+      shape: "a Codex error code that an older daemon stored",
+      error:
+        '{"code":-32603,"message":"Internal error","data":{"codexErrorInfo":"modelNotFound","details":"The model gpt-0 does not exist"}}',
+      text: /^The provider does not offer this model .* The model gpt-0 does not exist$/,
+    },
+    {
+      shape: "a message with the generic prefix",
+      error: '{"code":-32603,"message":"Internal error: Prompt is too long"}',
+      text: /^Prompt is too long$/,
+    },
+    {
+      shape: "a failure without any cause",
+      error: '{"code":-32603,"message":"Internal error"}',
+      text: /^The session stopped before completing this turn\.$/,
+    },
+  ])("shows $shape in plain words when only the turn failed", ({ error, text }) => {
+    render(
+      <RuntimeActivityNotice
+        event={{ type: "error", error, failure: { kind: "prompt_failure", summary: error } }}
+      />
+    );
+
+    expect(screen.getByTestId("session-error-notice")).toHaveTextContent("This turn failed");
+    expect(screen.getByTestId("session-error-detail")).toHaveTextContent(text);
+  });
+
   it("renders an auth lapse as a provider notice naming the provider, with the status command one step deeper", async () => {
     render(<RuntimeActivityNotice event={providerErrorEvent()} />);
 
@@ -271,6 +311,7 @@ describe("RuntimeActivityNotice", () => {
           occurrence_count: 3,
           first_seen_at: "2026-09-05T14:02:00Z",
           last_seen_at: "2026-09-05T14:09:00Z",
+          retry_at: "2026-11-03T09:00:00",
         })}
       />
     );
@@ -282,6 +323,9 @@ describe("RuntimeActivityNotice", () => {
     );
     expect(screen.getByTestId("session-error-detail")).toHaveTextContent(
       "Wait for the provider to recover, then send your message again."
+    );
+    expect(screen.getByTestId("provider-error-reset")).toHaveTextContent(
+      "The provider accepts requests again on Nov 3, 09:00."
     );
     const occurrence = screen.getByTestId("provider-error-occurrence");
     expect(occurrence).toHaveTextContent(/^3 times since \d{1,2}:\d{2}/);
@@ -491,6 +535,29 @@ describe("RuntimeActivityNotice", () => {
     );
     expect(notice).not.toHaveTextContent("transcript_marker");
     expect(screen.getByTestId("transcript-marker-summary")).toHaveTextContent(summary);
+  });
+
+  it("warns in the words of the interface that the CompozyOS tools did not load", () => {
+    const summary = "Tools unavailable.";
+    render(
+      <RuntimeActivityNotice
+        event={{
+          type: "transcript_marker.created",
+          text: summary,
+          title: "transcript_marker.tools_unavailable",
+          raw: {
+            kind: "transcript_marker.tools_unavailable",
+            occurred_at: "2026-12-24T12:05:00Z",
+            summary,
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByRole("alert")).toHaveAttribute("data-tone", "warning");
+    expect(screen.getByTestId("transcript-marker-summary")).toHaveTextContent(
+      "CompozyOS tools did not load. The agent works without them until your next message."
+    );
   });
 
   it("does not render non-runtime events", () => {

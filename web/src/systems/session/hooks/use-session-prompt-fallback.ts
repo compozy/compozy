@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionPromptRuntimeSnapshot } from "../contexts/session-prompt-runtime-context-value";
 import { notifyUser } from "@/lib/user-feedback";
@@ -51,6 +53,8 @@ export function useSessionPromptFallback({
   onCreated,
   onPickerOpened,
 }: SessionPromptFallbackOptions): SessionPromptFallback {
+  const locale = useLocale();
+
   const workspace = useActiveWorkspace();
   const createDialog = useSessionCreateStore();
   const createSession = useCreateSession();
@@ -71,7 +75,10 @@ export function useSessionPromptFallback({
       clearPendingTerminalQuote();
       const workspaceId = workspace.runtimeWorkspaceId;
       if (workspaceId === null) {
-        notifyUser({ message: "The active workspace is not ready.", tone: "error" });
+        notifyUser({
+          message: m.session_actions_the_active_workspace_is_not_ready({}, { locale }),
+          tone: "error",
+        });
         return "failed";
       }
 
@@ -85,7 +92,10 @@ export function useSessionPromptFallback({
       if (!agentResolves) {
         if (options.files?.length || options.runtime) {
           notifyUser({
-            message: "Choose an agent before sending. Your draft was kept.",
+            message: m.session_actions_choose_an_agent_before_sending_your_draft_was(
+              {},
+              { locale }
+            ),
             tone: "warning",
           });
           return "failed";
@@ -104,7 +114,7 @@ export function useSessionPromptFallback({
       const operation = createDialog.getSnapshot().context.operation;
       if (operation.status !== "submitting") return "ignored";
       const attempt = operation.attempt;
-      try {
+      const create = async () => {
         const session = await createSession.mutateAsync({
           agent_name: agentName,
           workspace: workspaceId,
@@ -118,12 +128,18 @@ export function useSessionPromptFallback({
         });
         onCreated({ ...session, workspace_id: session.workspace_id ?? workspaceId });
         createDialog.trigger.fallbackCompleted({ attempt });
+      };
+      try {
+        await create();
         return "created";
       } catch (error) {
-        const reason = error instanceof Error ? error.message : "The session could not be created.";
+        const reason =
+          error instanceof Error
+            ? error.message
+            : m.session_actions_the_session_could_not_be_created({}, { locale });
         createDialog.trigger.submissionFailed({
           attempt,
-          message: `Could not ask the agent: ${reason}`,
+          message: m.session_actions_could_not_ask_the_agent_reason({ reason }, { locale }),
         });
         return "failed";
       }

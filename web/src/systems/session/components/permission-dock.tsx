@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import type { PermissionRequest } from "@compozy/client-core";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   terminalBlockedRememberedDecisions,
@@ -8,7 +11,6 @@ import {
 
 import { usePermissionDock } from "../hooks/use-permission-dock";
 import { useSession } from "../hooks/use-sessions";
-import type { PermissionRequest } from "../types";
 import { PermissionDockView } from "./permission-dock-view";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
@@ -42,6 +44,8 @@ export function PermissionDock({
   countLabel,
   onResolved,
 }: PermissionDockProps) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   // The runtime classification governs both the visible actions and keyboard
   // shortcuts. A hidden remembered decision must not remain reachable by key.
@@ -67,7 +71,7 @@ export function PermissionDock({
     computerId,
     enabled: Boolean(sessionAgent),
   });
-  const agentName = sessionAgent ? agent.label : "The agent";
+  const agentName = sessionAgent ? agent.label : m.transcript_cards_the_agent_2({}, { locale });
   const catalogTitle = useKnownTerminalTitle(
     workspaceId,
     session.data?.profile_name,

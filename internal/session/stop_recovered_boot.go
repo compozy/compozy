@@ -4,31 +4,121 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
 // RecoverPendingStops settles pending stops and records unverified exits before boot admits work.
+// One session that cannot settle does not stop the pass: the returned RecoveryError names each of them,
+// and Resume, Delete and Clear still refuse such a session. Every other error ends the pass.
 func (m *Manager) RecoverPendingStops(ctx context.Context) error {
-	if err := m.ReconcileInactiveSessions(ctx); err != nil {
+	reconciledIDs, failures, err := m.reconcileInactiveSessions(ctx)
+	if err != nil {
 		return err
 	}
 	if err := m.SweepReplacementStops(ctx, m.now()); err != nil {
 		return err
 	}
-	infos, err := m.ListAll(ctx)
+	candidateIDs, err := m.pendingStopRecoveryCandidateIDs(ctx, reconciledIDs)
 	if err != nil {
 		return err
 	}
-	for _, info := range infos {
-		if info.ReplacedBySessionID != "" {
-			continue
-		}
+	candidateIDs = slices.DeleteFunc(candidateIDs, func(id string) bool {
+		return slices.ContainsFunc(failures, func(failure RecoveryFailure) bool { return failure.SessionID == id })
+	})
+	if len(candidateIDs) == 0 {
+		return recoveryError(failures)
+	}
+	candidates, unreadable, err := m.pendingStopCandidates(ctx, candidateIDs)
+	if err != nil {
+		return err
+	}
+	failures = append(failures, unreadable...)
+	for _, info := range candidates {
 		if err := m.recoverPendingSessionStop(ctx, info); err != nil {
-			return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
+			err = fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
+			if ctx.Err() != nil {
+				return err
+			}
+			failures = append(failures, NewRecoveryFailure(info.ID, info.WorkspaceID, err))
 		}
 	}
-	return nil
+	return recoveryError(failures)
+}
+
+// pendingStopCandidates reads the inactive sessions whose stop is not settled. It skips a session that
+// another one replaced, because the replacement owns that stop.
+func (m *Manager) pendingStopCandidates(ctx context.Context, ids []string) ([]*Info, []RecoveryFailure, error) {
+	replacements, err := m.sessionReplacements(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var failures []RecoveryFailure
+	candidates := make([]*Info, 0, len(ids))
+	for _, id := range ids {
+		if currentReplacementFromEdges(replacements, id) != "" {
+			continue
+		}
+		if _, active := m.Get(id); active {
+			continue
+		}
+		info, err := m.StoredStatus(ctx, id)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrSessionNotFound):
+			case ctx.Err() != nil:
+				return nil, nil, err
+			case errors.Is(err, ErrRecoveryPersistence):
+				failures = append(failures, NewRecoveryFailure(id, "", err))
+			default:
+				m.logger.Warn("session: skip unreadable pending stop metadata", "session_id", id, "error", err)
+			}
+			continue
+		}
+		candidates = append(candidates, info)
+	}
+	candidates, err = m.projectSessionMoves(ctx, candidates, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sortSessionInfos(candidates), failures, nil
+}
+
+func (m *Manager) pendingStopRecoveryCandidateIDs(ctx context.Context, reconciledIDs []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(reconciledIDs))
+	candidates := make([]string, 0, len(reconciledIDs))
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		candidates = append(candidates, id)
+	}
+	for _, id := range reconciledIDs {
+		add(id)
+	}
+	for _, id := range m.pendingStopSettlementIDs() {
+		add(id)
+	}
+	if m.sessionCatalog != nil {
+		rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true},
+			State:     string(StateStopping),
+			Archive:   store.SessionArchiveInclude,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("session: read stopping catalog for recovery: %w", err)
+		}
+		for index := range rows {
+			add(rows[index].ID)
+		}
+	}
+	slices.Sort(candidates)
+	return candidates, nil
 }
 
 func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) error {

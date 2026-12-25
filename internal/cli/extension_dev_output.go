@@ -76,7 +76,7 @@ func extensionLogResetBundle(snapshot ExtensionLogsRecord) outputBundle {
 			if err != nil {
 				return "", err
 			}
-			return renderHumanBlocks("Extension log stream reset · "+snapshot.StreamEpoch, logs), nil
+			return renderHumanBlocks(humanLabel("Extension log stream reset · ")+snapshot.StreamEpoch, logs), nil
 		},
 		toon: func() (string, error) {
 			logs, err := extensionLogsBundle(snapshot).toon()

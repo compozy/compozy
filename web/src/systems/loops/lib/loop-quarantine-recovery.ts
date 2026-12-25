@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type {
   LoopBulkNodeResponse,
   LoopBulkNodeResultItem,
@@ -115,77 +117,78 @@ export interface QuarantineReasonCopy {
 export function quarantineReasonCopy(
   reason: string,
   count: number,
-  singleLabel?: string
+  singleLabel?: string,
+  locale = getLocale()
 ): QuarantineReasonCopy {
   const single = count === 1;
-  const subject = single ? (singleLabel ?? "This step") : `${count} steps`;
+  const subject = single
+    ? (singleLabel ?? m.loops_this_step({}, { locale }))
+    : m.loops_count_steps({ count }, { locale });
   switch (reason) {
     case "upgrade_unclassified":
       return {
         title: single
-          ? `${subject} wasn't finished during the upgrade`
-          : `${count} steps weren't finished during the upgrade`,
+          ? m.loops_subject_wasnt_finished_during_the_upgrade({ subject }, { locale })
+          : m.loops_count_steps_werent_finished_during_the_upgrade({ count }, { locale }),
         detail: single
-          ? "It stopped mid-step during the upgrade, so CompozyOS couldn't tell if it finished. Retry it or cancel it."
-          : "They stopped mid-step during the upgrade, so CompozyOS couldn't tell if they finished. Retry them or cancel them.",
-        whatHappened:
-          "This step was still running when the upgrade started, so CompozyOS couldn't tell whether it finished. It won't rerun on its own — retry it if you want it to run again, or cancel it.",
-        changeActionLabel: "Change…",
-        changeAllLabel: "Change all…",
-        singleChangeLabel: "Change…",
+          ? m.loops_it_stopped_mid_step_during_the_upgrade_so({}, { locale })
+          : m.loops_they_stopped_mid_step_during_the_upgrade_so({}, { locale }),
+        whatHappened: m.loops_this_step_was_still_running_when_the_upgrade({}, { locale }),
+        changeActionLabel: m.loops_change({}, { locale }),
+        changeAllLabel: m.loops_change_all({}, { locale }),
+        singleChangeLabel: m.loops_change({}, { locale }),
       };
     case "retired_task_gate":
       return {
         title: single
-          ? `${subject} is blocked on a retired task check`
-          : `${count} steps are blocked on a retired task check`,
+          ? m.loops_subject_is_blocked_on_a_retired_task_check({ subject }, { locale })
+          : m.loops_count_steps_are_blocked_on_a_retired_task({ count }, { locale }),
         detail: single
-          ? "The task check this step waited on was removed. Retry it to run under the current step model, or cancel it."
-          : "The task check these steps waited on was removed. Retry them to run under the current step model, or cancel them.",
-        whatHappened:
-          "This step was held on a task gate that was removed in the upgrade. Retry it to re-run it now, or cancel it.",
-        changeActionLabel: "Change…",
-        changeAllLabel: "Change all…",
-        singleChangeLabel: "Change…",
+          ? m.loops_the_task_check_this_step_waited_on_was({}, { locale })
+          : m.loops_the_task_check_these_steps_waited_on_was({}, { locale }),
+        whatHappened: m.loops_this_step_was_held_on_a_task_gate({}, { locale }),
+        changeActionLabel: m.loops_change({}, { locale }),
+        changeAllLabel: m.loops_change_all({}, { locale }),
+        singleChangeLabel: m.loops_change({}, { locale }),
       };
     case "retired_watch_event":
       return {
         title: single
-          ? `${subject} is waiting on an event that no longer exists`
-          : `${count} steps are waiting on an event that no longer exists`,
+          ? m.loops_subject_is_waiting_on_an_event_that_no({ subject }, { locale })
+          : m.loops_count_steps_are_waiting_on_an_event_that({ count }, { locale }),
         detail: single
-          ? "Pick a new event for this step to wait on, then retry it."
-          : "Pick a new event for these steps to wait on, then retry them.",
-        whatHappened:
-          "This step was waiting for a retired task event that no longer fires. Choose what it should wait for now, then retry it.",
-        changeActionLabel: "Choose what to wait for…",
-        changeAllLabel: "Change all…",
-        singleChangeLabel: "Choose what to wait for…",
+          ? m.loops_pick_a_new_event_for_this_step_to({}, { locale })
+          : m.loops_pick_a_new_event_for_these_steps_to({}, { locale }),
+        whatHappened: m.loops_this_step_was_waiting_for_a_retired_task({}, { locale }),
+        changeActionLabel: m.loops_choose_what_to_wait_for({}, { locale }),
+        changeAllLabel: m.loops_change_all({}, { locale }),
+        singleChangeLabel: m.loops_choose_what_to_wait_for({}, { locale }),
       };
     case "retired_watch_field":
       return {
         title: single
-          ? `${subject} uses a filter field that no longer exists`
-          : `${count} steps use a filter field that no longer exists`,
+          ? m.loops_subject_uses_a_filter_field_that_no_longer({ subject }, { locale })
+          : m.loops_count_steps_use_a_filter_field_that_no({ count }, { locale }),
         detail: single
-          ? "Update the filter to use the new field and value, then retry it."
-          : "Update the filter to use the new field and value, then retry them.",
-        whatHappened:
-          "This step's filter references a retired task field. Update the filter with the replacement field and value, then retry it.",
-        changeActionLabel: "Change the filter…",
-        changeAllLabel: "Change all…",
-        singleChangeLabel: "Change the filter…",
+          ? m.loops_update_the_filter_to_use_the_new_field_2({}, { locale })
+          : m.loops_update_the_filter_to_use_the_new_field({}, { locale }),
+        whatHappened: m.loops_this_steps_filter_references_a_retired_task_field({}, { locale }),
+        changeActionLabel: m.loops_change_the_filter({}, { locale }),
+        changeAllLabel: m.loops_change_all({}, { locale }),
+        singleChangeLabel: m.loops_change_the_filter({}, { locale }),
       };
     default:
       return {
-        title: single ? `${subject} needs a decision` : `${count} steps need a decision`,
+        title: single
+          ? m.loops_subject_needs_a_decision({ subject }, { locale })
+          : m.loops_count_steps_need_a_decision({ count }, { locale }),
         detail: single
-          ? "Review what happened, then retry it or cancel it."
-          : "Review what happened, then retry them or cancel them.",
-        whatHappened: "This step needs your decision before the run can continue past it.",
-        changeActionLabel: "Change…",
-        changeAllLabel: "Change all…",
-        singleChangeLabel: "Change…",
+          ? m.loops_review_what_happened_then_retry_it_or_cancel({}, { locale })
+          : m.loops_review_what_happened_then_retry_them_or_cancel({}, { locale }),
+        whatHappened: m.loops_this_step_needs_your_decision_before_the_run({}, { locale }),
+        changeActionLabel: m.loops_change({}, { locale }),
+        changeAllLabel: m.loops_change_all({}, { locale }),
+        singleChangeLabel: m.loops_change({}, { locale }),
       };
   }
 }
@@ -224,22 +227,23 @@ export interface BulkQuarantineReport {
 function bulkRowDetail(
   outcome: string,
   code: string | undefined,
-  message: string | undefined
+  message: string | undefined,
+  locale = getLocale()
 ): string {
   switch (code) {
     case "node_amend_required":
-      return "Still uses a retired event or filter — change it first.";
+      return m.loops_still_uses_a_retired_event_or_filter_change({}, { locale });
     case "node_not_quarantined":
-      return "Already left the decision queue.";
+      return m.loops_already_left_the_decision_queue({}, { locale });
     case "node_busy":
-      return "Busy when the request ran — try again.";
+      return m.loops_busy_when_the_request_ran_try_again({}, { locale });
     default:
       if (message && message.trim() !== "") return message.trim();
-      if (outcome === "requeued") return "Queued to run again.";
-      if (outcome === "canceled") return "Canceled.";
-      if (outcome === "amended") return "Updated and ready to retry.";
-      if (outcome === "skipped") return "Skipped.";
-      return "Didn't go through.";
+      if (outcome === "requeued") return m.loops_queued_to_run_again({}, { locale });
+      if (outcome === "canceled") return m.loops_canceled_2({}, { locale });
+      if (outcome === "amended") return m.loops_updated_and_ready_to_retry({}, { locale });
+      if (outcome === "skipped") return m.loops_skipped_3({}, { locale });
+      return m.loops_didnt_go_through({}, { locale });
   }
 }
 
@@ -274,7 +278,8 @@ export function projectBulkQuarantineReport(
   reason: string,
   nodes: readonly LoopNodeLifecycle[],
   submittedEvents?: LoopWatchEventOverride[],
-  submittedNote?: string
+  submittedNote?: string,
+  locale = getLocale()
 ): BulkQuarantineReport {
   const labelsById = new Map(nodes.map(node => [node.nodeId, node.label]));
   const failed: BulkResultRow[] = [];
@@ -293,7 +298,7 @@ export function projectBulkQuarantineReport(
       label,
       outcome: kind,
       code: item.code ?? "",
-      detail: bulkRowDetail(item.outcome, item.code, item.message),
+      detail: bulkRowDetail(item.outcome, item.code, item.message, locale),
     };
     if (kind === "failed") failed.push(row);
     else if (kind === "skipped") skipped.push(row);

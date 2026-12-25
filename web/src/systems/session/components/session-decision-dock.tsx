@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { derivePendingPermissions } from "@compozy/client-core";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Dock } from "@compozy/ui";
@@ -5,10 +8,10 @@ import { Dock } from "@compozy/ui";
 import { useSessionClarifications } from "../hooks/use-session-clarifications";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
-import { derivePendingPermissions } from "../lib/pending-permissions";
+import { useSessionQuestionnaireQueue } from "@/systems/session/hooks/use-session-questionnaire";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
-import { ClarificationDock } from "./clarification-dock";
 import { PermissionDock } from "./permission-dock";
+import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { RelayedApprovalDock } from "./always-on/reports/relayed-approvals";
 
 export interface SessionDecisionDockProps {
@@ -20,7 +23,7 @@ export interface SessionDecisionDockProps {
 /**
  * Composer-zone decision host: permission and clarification asks leave the
  * transcript and dock here, one at a time — permissions first, then pending
- * clarifications — with a mono "1/N" counter when decisions queue up. The
+ * questionnaires — with a mono "1/N" counter when decisions queue up. The
  * transcript keeps only one-line receipts.
  */
 export function SessionDecisionDock({
@@ -28,11 +31,18 @@ export function SessionDecisionDock({
   sessionId,
   workspaceId,
 }: SessionDecisionDockProps) {
+  const locale = useLocale();
+
   const decisionMessages = useSessionDecisionMessages();
   // Decisions the daemon already settled behind the transcript's back (expired at a
   // restart) are not asks: the transcript renders their receipt, the dock never docks them.
   const expiredInteractions = useSessionRuntimeRenderContext()?.expiredInteractions;
   const clarifications = useSessionClarifications(workspaceId, sessionId, { enabled });
+  // A failed read offers nothing to answer. A question that closed on an unsent answer still shows.
+  const questionnaires = useSessionQuestionnaireQueue(
+    sessionId,
+    clarifications.error ? [] : (clarifications.data ?? [])
+  );
   // Locally-resolved ids hide a decided ask before the durable transcript /
   // pending-list catch up, so the next queued decision surfaces immediately.
   const [resolvedIds, setResolvedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -48,14 +58,9 @@ export function SessionDecisionDock({
       !resolvedIds.has(permissionOccurrenceKey(permission)) &&
       !expiredInteractions?.has(permissionOccurrenceKey(permission))
   );
-  const pendingClarifications = clarifications.error
-    ? []
-    : (clarifications.data ?? []).filter(
-        clarification => !resolvedIds.has(clarification.request_id)
-      );
   const permission = pendingPermissions[0];
   if (permission) {
-    const total = pendingPermissions.length + pendingClarifications.length;
+    const total = pendingPermissions.length + questionnaires.length;
     return (
       <PermissionDock
         enabled={enabled}
@@ -69,36 +74,39 @@ export function SessionDecisionDock({
     );
   }
 
-  if (clarifications.error) {
+  const total = questionnaires.length;
+  if (clarifications.error && total === 0) {
     return (
-      <Dock role="region" aria-label="Decision status" data-testid="session-decision-dock-error">
+      <Dock
+        role="region"
+        aria-label={m.composer_decision_status({}, { locale })}
+        data-testid="session-decision-dock-error"
+      >
         <Dock.Status className="mt-0" role="alert" tone="destructive">
-          Couldn’t load pending questions.
+          {m.composer_couldnt_load_pending_questions({}, { locale })}
         </Dock.Status>
       </Dock>
     );
   }
 
-  const total = pendingClarifications.length;
   if (total === 0) {
     // This session's own asks lead; only then do asks from the sessions it started dock.
     return <RelayedApprovalDock sessionId={sessionId} workspaceId={workspaceId} />;
   }
   const countLabel = total > 1 ? `1/${total}` : null;
 
-  const clarification = pendingClarifications[0];
+  const clarification = questionnaires[0];
   if (!clarification) {
     return null;
   }
   return (
-    <ClarificationDock
+    <SessionQuestionnaireDock
       enabled={enabled}
       key={clarification.request_id}
       clarification={clarification}
       sessionId={sessionId}
       workspaceId={workspaceId}
       countLabel={countLabel}
-      onResolved={() => markResolved(clarification.request_id)}
     />
   );
 }

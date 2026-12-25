@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -12,11 +13,40 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (h *BaseHandlers) PickAgentInstanceProposal(c *gin.Context) {
+const (
+	instanceOperator = "operator"
+	ProposalPick     = "pick"
+	ProposalDismiss  = "dismiss"
+	ProposalSnooze   = "snooze"
+	ProposalUnsnooze = "unsnooze"
+)
+
+func (h *BaseHandlers) PickAgentInstanceProposal(c *gin.Context) { h.changeProposal(c, ProposalPick) }
+func (h *BaseHandlers) DismissAgentInstanceProposal(c *gin.Context) {
+	h.changeProposal(c, ProposalDismiss)
+}
+func (h *BaseHandlers) SnoozeAgentInstanceProposal(c *gin.Context) {
+	h.changeProposal(c, ProposalSnooze)
+}
+func (h *BaseHandlers) UnsnoozeAgentInstanceProposal(c *gin.Context) {
+	h.changeProposal(c, ProposalUnsnooze)
+}
+
+func proposalOperatorError(verb string) error {
+	if verb == ProposalPick {
+		return agentinstance.ErrProposalPickOperatorOnly
+	}
+	return agentinstance.ErrDispositionOperatorOnly
+}
+
+func (h *BaseHandlers) changeProposal(c *gin.Context, verb string) {
 	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
 		c.JSON(
 			http.StatusForbidden,
-			contract.ErrorPayload{Code: "proposal_pick_operator_only", Error: "Only the operator can pick a proposal."},
+			contract.ErrorPayload{
+				Code:  proposalOperatorError(verb).Error(),
+				Error: "Only the operator can change a proposal.",
+			},
 		)
 		return
 	}
@@ -24,63 +54,136 @@ func (h *BaseHandlers) PickAgentInstanceProposal(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var request contract.AgentInstancePickRequest
+	var request contract.AgentInstanceSnoozeRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
-		h.respondError(c, 422, err)
-		return
-	}
-	if request.Proposal == nil {
-		c.JSON(
-			422,
-			contract.ErrorPayload{
-				Code:  agentinstance.ErrProposalRange.Error(),
-				Error: agentinstance.ErrProposalRange.Error(),
-			},
-		)
-		return
-	}
-	storage, ok := h.AgentInstances.Store.(agentinstance.PickStore)
-	if !ok {
-		h.respondError(c, 503, errors.New("proposal picks unavailable"))
-		return
-	}
-	var actions []agentinstance.ActionSnapshot
-	if h.AgentInstances.PickActions != nil {
-		var err error
-		actions, err = h.AgentInstances.PickActions(c.Request.Context(), instance.ID)
-		if err != nil {
-			h.respondError(c, 500, err)
-			return
+		cause := agentinstance.ErrProposalRange
+		if verb == ProposalSnooze && request.Proposal != nil {
+			cause = agentinstance.ErrInvalidSnoozeTime
 		}
+		c.JSON(http.StatusUnprocessableEntity, contract.ErrorPayload{Code: cause.Error(), Error: cause.Error()})
+		return
 	}
-	pick, err := storage.PickProposal(
+	result, err := h.AgentInstances.ChangeProposal(
 		c.Request.Context(),
-		agentinstance.PickRequest{
-			Actions: actions, InstanceID: instance.ID,
-			ReportID:      c.Param("report_id"),
-			ProposalIndex: *request.Proposal,
-			Actor:         "operator",
-			QueueCap:      h.AgentInstances.QueueCap,
-		},
+		instance,
+		verb,
+		c.Param("report_id"),
+		request.Proposal,
+		request.Until,
 	)
 	if err != nil {
-		if respondPickError(c, err) {
+		if status, code := ProposalError(err); status != 0 {
+			c.JSON(status, contract.ErrorPayload{Code: code, Error: code})
 			return
 		}
-		h.respondError(c, 500, err)
+		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
-	if h.AgentInstances.AfterPicks != nil {
-		if err := h.AgentInstances.AfterPicks(
-			context.WithoutCancel(c.Request.Context()),
-			instance.ID,
-			[]agentinstance.Pick{pick},
-		); err != nil {
+	c.JSON(http.StatusOK, result)
+}
+
+var errProposalsUnavailable = errors.New("proposal_storage_unavailable")
+
+// ChangeProposal serves an operator after the transport authorizes the instance and profile.
+func (api *AgentInstanceAPI) ChangeProposal(
+	ctx context.Context,
+	instance agentinstance.Instance,
+	verb, report string,
+	proposal *int,
+	until string,
+) (any, error) {
+	if proposal == nil || *proposal < 0 {
+		return nil, agentinstance.ErrProposalRange
+	}
+	if verb == ProposalPick {
+		return api.pickProposal(ctx, instance.ID, report, *proposal)
+	}
+	storage, ok := api.Store.(agentinstance.ProposalDispositionStore)
+	if !ok {
+		return nil, errProposalsUnavailable
+	}
+	req := agentinstance.ProposalDispositionRequest{
+		InstanceID: instance.ID, ReportID: report, ProposalIndex: *proposal, Actor: instanceOperator,
+	}
+	switch verb {
+	case ProposalUnsnooze:
+		cleared, err := storage.ClearProposalSnooze(ctx, instance.ID, report, *proposal)
+		if err != nil {
+			return nil, err
+		}
+		if cleared {
+			api.publishDisposition(ctx, instance, req, "cleared")
+		}
+		return contract.AgentInstanceUnsnoozeResponse{Cleared: cleared}, nil
+	case ProposalDismiss:
+		req.State = agentinstance.ProposalDispositionDismissed
+	case ProposalSnooze:
+		at, err := time.Parse(time.RFC3339Nano, until)
+		if err != nil {
+			return nil, agentinstance.ErrInvalidSnoozeTime
+		}
+		req.SnoozedUntil = new(at.UTC())
+		req.State = agentinstance.ProposalDispositionSnoozed
+	default:
+		return nil, errors.New("unknown proposal operation")
+	}
+	d, err := storage.SetProposalDisposition(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	api.publishDisposition(ctx, instance, req, string(d.State))
+	return contract.AgentInstanceDispositionResponse{Disposition: d}, nil
+}
+
+func (api *AgentInstanceAPI) publishDisposition(
+	ctx context.Context,
+	instance agentinstance.Instance,
+	req agentinstance.ProposalDispositionRequest,
+	state string,
+) {
+	slog.InfoContext(ctx, "instance.proposal.disposition", "instance_id", instance.ID, "report_id", req.ReportID,
+		"proposal_index", req.ProposalIndex, "state", state, "snoozed_until", req.SnoozedUntil)
+	if api.AfterDisposition != nil {
+		api.AfterDisposition(instance)
+	}
+}
+
+func (api *AgentInstanceAPI) pickProposal(
+	ctx context.Context,
+	id, report string,
+	index int,
+) (contract.AgentInstancePickResponse, error) {
+	var response contract.AgentInstancePickResponse
+	storage, ok := api.Store.(agentinstance.PickStore)
+	if !ok {
+		return response, errProposalsUnavailable
+	}
+	var actions []agentinstance.ActionSnapshot
+	if api.PickActions != nil {
+		var err error
+		actions, err = api.PickActions(ctx, id)
+		if err != nil {
+			return response, err
+		}
+	}
+	pick, err := storage.PickProposal(ctx, agentinstance.PickRequest{
+		Actions:       actions,
+		InstanceID:    id,
+		ReportID:      report,
+		ProposalIndex: index,
+		Actor:         instanceOperator,
+		QueueCap:      api.QueueCap,
+	})
+	if err != nil {
+		return response, err
+	}
+	if api.AfterPicks != nil {
+		if err := api.AfterPicks(context.WithoutCancel(ctx), id, []agentinstance.Pick{pick}); err != nil {
 			slog.WarnContext(
-				c.Request.Context(),
+				ctx,
 				"agent.instance.pick.effects_failed",
 				"instance_id",
-				instance.ID,
+				id,
 				"report_id",
 				pick.ReportID,
 				"error",
@@ -88,27 +191,37 @@ func (h *BaseHandlers) PickAgentInstanceProposal(c *gin.Context) {
 			)
 		}
 	}
-	c.JSON(200, contract.AgentInstancePickResponse{Pick: pick})
+	response.Pick = pick
+	return response, nil
 }
 
-func respondPickError(c *gin.Context, err error) bool {
+// ProposalError keeps the native and HTTP/UDS error contracts identical.
+func ProposalError(err error) (int, string) {
 	for _, mapping := range []struct {
 		cause  error
 		status int
-		code   string
 	}{
-		{agentinstance.ErrReportNotFound, 404, "report_not_found"},
-		{agentinstance.ErrProposalRange, 422, "proposal_out_of_range"},
-		{agentinstance.ErrReportNotProposal, 422, "report_not_proposal"},
-		{agentinstance.ErrAlreadyPicked, 409, "proposal_already_picked"},
-		{agentinstance.ErrInstanceNotActive, 409, "instance_not_active"},
-		{agentinstance.ErrNoMainSession, 409, "instance_no_main_session"},
-		{store.ErrSessionInputQueueFull, 409, "session_input_queue_full"},
+		{agentinstance.ErrProposalPickOperatorOnly, 403},
+		{agentinstance.ErrDispositionOperatorOnly, 403},
+		{agentinstance.ErrNotFound, 404},
+		{agentinstance.ErrReportNotFound, 404},
+		{agentinstance.ErrProposalRange, 422},
+		{agentinstance.ErrReportNotProposal, 422},
+		{agentinstance.ErrNotActionProposal, 422},
+		{agentinstance.ErrNotDispositionTracked, 422},
+		{agentinstance.ErrInvalidSnoozeTime, 422},
+		{agentinstance.ErrAlreadyPicked, 409},
+		{agentinstance.ErrAlreadyDismissed, 409},
+		{agentinstance.ErrInstanceNotActive, 409},
+		{agentinstance.ErrNoMainSession, 409},
+		{errProposalsUnavailable, 503},
 	} {
 		if errors.Is(err, mapping.cause) {
-			c.JSON(mapping.status, contract.ErrorPayload{Code: mapping.code, Error: mapping.code})
-			return true
+			return mapping.status, mapping.cause.Error()
 		}
 	}
-	return false
+	if errors.Is(err, store.ErrSessionInputQueueFull) {
+		return 409, "session_input_queue_full"
+	}
+	return 0, ""
 }

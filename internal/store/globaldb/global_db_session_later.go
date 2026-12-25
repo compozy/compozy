@@ -67,6 +67,12 @@ func (g *SessionRepo) ParkSession(ctx context.Context, park store.SessionLaterPa
 		if e := guardSessionReplacement(ctx, queries, sessionID, false); e != nil {
 			return e
 		}
+		if e := guardInstanceMainArchive(ctx, queries, sessionID); e != nil {
+			if errors.Is(e, store.ErrSessionIsInstanceMain) {
+				return store.ErrSessionLaterInstanceMain
+			}
+			return e
+		}
 		if current.ArchivedAt != nil {
 			return fmt.Errorf("%w: %s", store.ErrSessionArchived, sessionID)
 		}

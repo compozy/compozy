@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { sessionWindowInstanceKey } from "@/systems/os/lib/session-window-identity";
 import { use, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -28,7 +30,7 @@ import {
 } from "../lib/session-terminal-quote";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { sessionStore } from "../stores/session-store";
-import type { SessionCreateStore } from "../stores/session-create-store";
+import type { SessionCreateStore, SessionCreateError } from "../stores/session-create-store";
 import type { CreateSessionParams } from "../types";
 import { useCreateSession } from "./use-session-actions";
 import type { SessionEnvironmentModel } from "./use-session-environment";
@@ -68,7 +70,7 @@ interface SessionLanding {
 type SessionCreateFlow = ReturnType<SessionCreateStore["getSnapshot"]>["context"];
 
 type ValidatedSessionCreate =
-  | { ok: false; message: string }
+  | { ok: false; message: SessionCreateError }
   | {
       ok: true;
       agentName: string;
@@ -172,7 +174,7 @@ export function useSessionCreateSubmit({
       const readiness = environment.ensureReady();
       if (readiness === "blocked") {
         store.trigger.validationFailed({
-          message: "Choose an available environment before starting the session.",
+          message: { code: "environment" },
         });
         return;
       }
@@ -267,10 +269,17 @@ function validateSessionCreate(
   binding: ReturnType<typeof sessionCreateBinding>,
   agents: readonly AgentPayload[]
 ): ValidatedSessionCreate {
-  if (!binding) return { ok: false, message: "Choose a destination before starting the session." };
+  if (!binding)
+    return {
+      ok: false,
+      message: { code: "destination" },
+    };
   const agentName = flow.draft.agentName.trim();
   if (agentName.length === 0 || !agents.some(agent => agent.name === agentName)) {
-    return { ok: false, message: "Select an agent before starting the session." };
+    return {
+      ok: false,
+      message: { code: "agent" },
+    };
   }
   const sessionName = flow.draft.sessionName.trim();
   const folderId = flow.draft.folderId.trim();
@@ -304,9 +313,15 @@ async function openCreatedSession(
     landing.onShowInList
   ) {
     const showInList = landing.onShowInList;
-    toast.message("Session started outside this computer scope.", {
-      action: { label: "Show in list", onClick: showInList },
-    });
+    toast.message(
+      m.session_actions_session_started_outside_this_computer_scope({}, { locale: getLocale() }),
+      {
+        action: {
+          label: m.session_actions_show_in_list({}, { locale: getLocale() }),
+          onClick: showInList,
+        },
+      }
+    );
   }
   if (isRemoteComputerId(actualComputerId)) {
     await navigate({

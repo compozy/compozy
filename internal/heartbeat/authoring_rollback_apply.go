@@ -15,6 +15,9 @@ func (s *ManagedHeartbeatAuthoringService) applyAbsentRollback(
 	if err != nil {
 		return MutationResult{}, err
 	}
+	if err := s.preserveCurrent(ctx, target, current); err != nil {
+		return MutationResult{}, err
+	}
 	if err := target.managedPath.Remove(); err != nil {
 		return MutationResult{}, authoringDiagnosticError(
 			diagnosticHeartbeatPathError,
@@ -57,6 +60,9 @@ func (s *ManagedHeartbeatAuthoringService) applyBodyRollback(
 	}
 	snapshotID, revisionID, err := s.newPostMutationIDs()
 	if err != nil {
+		return MutationResult{}, err
+	}
+	if err := s.preserveCurrent(ctx, target, current); err != nil {
 		return MutationResult{}, err
 	}
 	if err := target.managedPath.Write([]byte(body), s.mode); err != nil {

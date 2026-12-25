@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { TextCursorInput } from "@compozy/ui/icons";
 
 import { Pill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@compozy/ui";
@@ -11,19 +13,21 @@ export interface LoopRunDiffInputsProps {
 }
 
 export function LoopRunDiffInputs({ inputs }: LoopRunDiffInputsProps) {
+  const locale = useLocale();
+
   if (inputs.length === 0) return null;
   return (
     <div className="overflow-hidden rounded-md bg-sunken" data-testid="loop-diff-inputs">
       <div className="flex items-center gap-1.5 border-b border-line-soft px-3 py-2">
         <TextCursorInput aria-hidden="true" className="size-3 text-subtle" />
-        <h3 className="eyebrow text-subtle">Inputs</h3>
+        <h3 className="eyebrow text-subtle">{m.loops_inputs({}, { locale })}</h3>
       </div>
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Input</TableHead>
-            <TableHead>Base</TableHead>
-            <TableHead>Against</TableHead>
+            <TableHead>{m.loops_input({}, { locale })}</TableHead>
+            <TableHead>{m.loops_base({}, { locale })}</TableHead>
+            <TableHead>{m.loops_against({}, { locale })}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -44,7 +48,7 @@ export function LoopRunDiffInputs({ inputs }: LoopRunDiffInputsProps) {
                   <LoopRunDiffValue value={row.against} />
                   {row.changed ? (
                     <Pill size="sm" tone={LOOP_DIFF_CHANGE_TONE.changed}>
-                      {LOOP_DIFF_CHANGE_LABEL.changed}
+                      {LOOP_DIFF_CHANGE_LABEL(locale).changed}
                     </Pill>
                   ) : null}
                 </span>

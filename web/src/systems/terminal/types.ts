@@ -2,12 +2,15 @@ import type { operations } from "@compozy/client";
 
 import type { TerminalInfo } from "./lib/terminal-contract-schema";
 
-export type { TerminalInfo } from "./lib/terminal-contract-schema";
+export type { TerminalActivity, TerminalInfo } from "./lib/terminal-contract-schema";
 
 type TerminalCreateRequest =
   operations["createTerminal"]["requestBody"]["content"]["application/json"];
 type TerminalTicketRequest =
   operations["mintTerminalAttachTicket"]["requestBody"]["content"]["application/json"];
+export type TerminalCloseRequest = NonNullable<
+  operations["deleteTerminal"]["requestBody"]
+>["content"]["application/json"];
 type TerminalSignalRequest =
   operations["signalTerminal"]["requestBody"]["content"]["application/json"];
 type TerminalJournalResponse =
@@ -16,7 +19,6 @@ type TerminalReadQuery = NonNullable<operations["readTerminal"]["parameters"]["q
 
 export type TerminalActorKind = TerminalJournalResponse["entries"][number]["actor"]["kind"];
 export type TerminalMode = TerminalInfo["mode"];
-export type TerminalRunState = TerminalInfo["state"];
 export type TerminalExitCause = NonNullable<TerminalInfo["exit"]>["cause"];
 export type TerminalSignal = TerminalSignalRequest["signal"];
 export type TerminalBoundRun = NonNullable<TerminalInfo["bound_run"]>;
@@ -44,7 +46,10 @@ export type TerminalFlowMode = NonNullable<
   NonNullable<operations["streamTerminal"]["parameters"]["query"]>["flow"]
 >;
 
-export type CreateTerminalInput = Omit<TerminalCreateRequest, "client_id">;
+export type CreateTerminalInput = Omit<TerminalCreateRequest, "client_id"> & {
+  /** The session this terminal belongs to. Sent in the query, which an older daemon ignores. */
+  session_id?: string;
+};
 
 export interface TerminalInputActorProjection {
   kind: TerminalActorKind;
@@ -62,6 +67,13 @@ export interface TerminalInputRequest {
   redacted: boolean;
   requested_at: string;
   requester: TerminalInputActorProjection;
+  /** `detected` when the daemon found the prompt. Absent from an older remote daemon. */
+  source?: "agent" | "detected";
+  /** Absent for a request that stays open while its prompt stays on screen. */
+  expires_at?: string;
+  session_id?: string;
+  /** The topmost parent of `session_id`. */
+  home_session_id?: string;
 }
 
 export type TerminalPendingInputRequest = TerminalInputRequest;

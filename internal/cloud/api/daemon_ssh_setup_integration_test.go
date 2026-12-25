@@ -34,7 +34,8 @@ import (
 )
 
 func TestDaemonSSHSetup(t *testing.T) {
-	// not parallel: reuse one fixture image and release build across independent cloud/host cases.
+	t.Parallel()
+	// Subtests stay serial so one fixture image and release build are reused without overloading Docker.
 	assets := prepareSSHFixtureAssets(t)
 	t.Run("Should install the service and finish a turn through controller restart (IT-020)", func(t *testing.T) {
 		testSSHServiceAndTurn(t, assets)
@@ -256,11 +257,15 @@ func testSSHPassword(t *testing.T, assets remotetest.SSHAssets) {
 		d.uds(t, http.MethodPost, sshSetupPath(id)+"/answer", answer).expect(t, http.StatusNoContent, "")
 	}
 	expectSSHSetupFailure(t, d, id, sshsetup.StepConnect, "ssh_auth_failed")
-	for _, path := range []string{logPath, filepath.Join(j.home, "compozy.db"), filepath.Join(j.home, "compozy.db-wal")} {
-		if data, err := os.ReadFile(path); err == nil && bytes.Contains(data, []byte(secret)) {
-			t.Fatalf("SSH password leaked into %s", filepath.Base(path))
+	assertPrivate := func(secret string) {
+		t.Helper()
+		for _, name := range []string{logPath, filepath.Join(j.home, "compozy.db"), filepath.Join(j.home, "compozy.db-wal")} {
+			if data, err := os.ReadFile(name); err == nil && bytes.Contains(data, []byte(secret)) {
+				t.Fatalf("SSH password leaked into %s", filepath.Base(name))
+			}
 		}
 	}
+	assertPrivate(secret)
 	stream.until(t, func(frame sse.Event) bool {
 		if bytes.Contains(frame.Data, []byte(secret)) {
 			t.Fatal("SSH password leaked into a computers event")
@@ -271,6 +276,21 @@ func testSSHPassword(t *testing.T, assets remotetest.SSHAssets) {
 		change := decodeDaemonAccountEvent[contract.ComputerEvent](t, frame).Data
 		return change.SetupID == id && change.State == sshsetup.Failed
 	})
+
+	// One answer serves every command of the setup and the connection to the computer.
+	const password = "ssh-fixture-correct"
+	if retry := startSSHSetup(t, d, "testhost", ""); retry != id {
+		t.Fatalf("password retry returned %s, want %s", retry, id)
+	}
+	waitSSHSetup(t, d, id, sshsetup.NeedsOperatorSecret)
+	d.uds(t, http.MethodPost, sshSetupPath(id)+"/answer", contract.ComputerSetupAnswer{
+		Kind: sshsetup.Secret, Value: password,
+	}).expect(t, http.StatusNoContent, "")
+	assertSSHSetupConnected(t, d, id)
+	if count := sshAuthentications(host); count != 1 {
+		t.Fatalf("the host accepted %d sign-ins for one answer, want 1", count)
+	}
+	assertPrivate(password)
 }
 
 func testSSHServiceResume(t *testing.T, assets remotetest.SSHAssets, occupied bool) {

@@ -1,0 +1,41 @@
+---
+title: "compozy session tool-grant"
+description: "Gerenciar permissões de ferramentas de uma sessão"
+---
+
+## compozy session tool-grant
+
+Gerenciar permissões de ferramentas de uma sessão
+
+### Opções
+
+```
+  -h, --help   ajuda para tool-grant
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                  | Descrição                                           |
+| ------------------------------------------------------------------------ | --------------------------------------------------- |
+| [compozy session tool-grant list](/docs/cli/session/tool-grant/list)     | Listar permissões de ferramentas ativas e revogadas |
+| [compozy session tool-grant revoke](/docs/cli/session/tool-grant/revoke) | Revogar uma permissão de ferramenta da sessão       |

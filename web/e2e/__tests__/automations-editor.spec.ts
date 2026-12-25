@@ -9,7 +9,7 @@ import { openAppWindow } from "../fixtures/os-navigation";
 import { automationOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 // Suite: Automations editor (S3) — the one dialog creates a job or a trigger.
 // Journeys: E2E-001 create steps (schedule), E2E-004 create steps (event) and E2E-005 (Loop entry).

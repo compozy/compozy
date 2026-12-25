@@ -191,7 +191,7 @@ func (h *BaseHandlers) terminalRequestAllowed(request *http.Request) bool {
 	if !requestorigin.HasBrowserRequestMetadata(request) {
 		return true
 	}
-	return requestorigin.RequestTargetAllowedForMode(request, h.Config.HTTP.Host, false) &&
+	return requestorigin.RequestTargetAllowedForMode(request, h.Config.HTTP.Host) &&
 		(strings.TrimSpace(request.Header.Get("Origin")) == "" || h.terminalOriginAllowed(request))
 }
 
@@ -206,7 +206,7 @@ func (h *BaseHandlers) terminalOriginAllowed(request *http.Request) bool {
 		return h.isUDSTransport() || remote && !principal.Browser && request.Host == remoteproto.TunnelHost
 	}
 	parsed, err := url.Parse(origin)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || (parsed.Scheme != operatorViaHTTP && parsed.Scheme != "https") {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(parsed.Host), strings.TrimSpace(request.Host))
@@ -413,4 +413,12 @@ func terminalExpectedSocketError(err error) bool {
 	}
 	closeErr, ok := errors.AsType[*websocket.CloseError](err)
 	return ok && closeErr.Code == websocket.CloseNormalClosure
+}
+
+// ShutdownTerminalStreams stops upgrades and waits for every terminal stream.
+func (h *BaseHandlers) ShutdownTerminalStreams(ctx context.Context) error {
+	if h == nil || h.terminalStreams == nil {
+		return nil
+	}
+	return h.terminalStreams.shutdown(ctx)
 }

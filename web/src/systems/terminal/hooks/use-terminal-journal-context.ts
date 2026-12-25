@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { createContext, use } from "react";
 
 import type { Filter } from "@compozy/ui";
@@ -36,13 +38,19 @@ export const TerminalJournalStateContext = createContext<TerminalJournalState | 
 export const TerminalJournalActionsContext = createContext<TerminalJournalActions | null>(null);
 
 export function useTerminalJournalState(): TerminalJournalState {
+  const locale = useLocale();
+
   const state = use(TerminalJournalStateContext);
-  if (state === null) throw new Error("Terminal journal state is unavailable");
+  if (state === null)
+    throw new Error(m.terminal_terminal_journal_state_is_unavailable({}, { locale }));
   return state;
 }
 
 export function useTerminalJournalActions(): TerminalJournalActions {
+  const locale = useLocale();
+
   const actions = use(TerminalJournalActionsContext);
-  if (actions === null) throw new Error("Terminal journal actions are unavailable");
+  if (actions === null)
+    throw new Error(m.terminal_terminal_journal_actions_are_unavailable({}, { locale }));
   return actions;
 }

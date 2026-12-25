@@ -1,0 +1,4 @@
+{
+    "title": "Login",
+    "pages": ["index", "ack", "request", "resolve", "status"]
+}

@@ -1,0 +1,53 @@
+---
+title: "compozy session checkpoints"
+description: "Listar mensagens do usuário que permitem voltar a esse ponto da sessão"
+---
+
+## compozy session checkpoints
+
+Listar mensagens do usuário que permitem voltar a esse ponto da sessão
+
+```
+compozy session checkpoints <session-id> [flags]
+```
+
+### Opções
+
+```
+      --cursor string   Próximo cursor da página anterior
+  -h, --help            ajuda para checkpoints
+      --limit int       Número máximo de checkpoints (1 a 200) (padrão 50)
+      --query string    Buscar no prompt completo antes da paginação
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session checkpoints <session-id> -o json
+```
+
+## Subcomandos
+
+| Comando                                                                      | Descrição                                                                              |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [compozy session checkpoints recover](/docs/cli/session/checkpoints/recover) | Liberar a restauração após inspecionar a cópia de trabalho e a referência de segurança |

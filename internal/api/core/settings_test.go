@@ -414,9 +414,14 @@ type stubSettingsUpdateController struct {
 	GetFn       func(context.Context) (compozyupdate.MultiState, error)
 	ApplyFn     func(context.Context, []compozyupdate.Target) (core.SettingsUpdateApply, error)
 	CancelFn    func(context.Context) (core.SettingsUpdateCancel, error)
+	RestartInfo *contract.RuntimeRestartPayload
 	GetCalls    int
 	ApplyCalls  int
 	CancelCalls int
+}
+
+func (s *stubSettingsUpdateController) RuntimeRestartStatus(context.Context) *contract.RuntimeRestartPayload {
+	return s.RestartInfo
 }
 
 func (s *stubSettingsUpdateController) CheckUpdate(ctx context.Context) (compozyupdate.MultiState, error) {
@@ -1351,6 +1356,30 @@ func TestGetSettingsUpdateReturnsCurrentSnapshot(t *testing.T) {
 		if fixture.Update.GetCalls != 1 {
 			t.Fatalf("GetCalls = %d, want 1", fixture.Update.GetCalls)
 		}
+		if strings.Contains(resp.Body.String(), "runtime_restart") {
+			t.Fatalf("update payload = %s, want no restart guidance", resp.Body.String())
+		}
+	})
+
+	t.Run("Should report a displaced executable on the read and on the check", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+		want := contract.RuntimeRestartPayload{ReplacementAvailable: true, InstalledVersion: "1.2.3"}
+		fixture.Update.RestartInfo = &want
+		for method, path := range map[string]string{
+			http.MethodGet:  "/api/settings/update",
+			http.MethodPost: "/api/settings/update/check",
+		} {
+			resp := performRequest(t, fixture.Engine, method, path, nil)
+			var payload contract.SettingsUpdateResponse
+			if err := json.Unmarshal(resp.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("%s %s error = %v", method, path, err)
+			}
+			if payload.RuntimeRestart == nil || *payload.RuntimeRestart != want {
+				t.Fatalf("%s %s runtime_restart = %#v, want %#v", method, path, payload.RuntimeRestart, want)
+			}
+		}
 	})
 
 	t.Run("Should publish unknown when the install method is unavailable", func(t *testing.T) {
@@ -2200,7 +2229,7 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		warning := resp.Header().Get("Warning")
 		if !strings.Contains(warning, "session_timeout is deprecated") ||
 			!strings.Contains(warning, "idle_release_after") ||
-			!strings.Contains(warning, "v0.5.0") {
+			!strings.Contains(warning, "v0.10.0") {
 			t.Fatalf("Warning = %q, want deprecation naming the replacement and removal release", warning)
 		}
 	})
@@ -4836,6 +4865,88 @@ func TestStreamSettingsObservabilityLogTailEmitsSSEEvent(t *testing.T) {
 	}
 }
 
+// Invariant: a viewer that leaves during a read ends the tail, and the tail never reads its own warnings.
+func TestStreamSettingsObservabilityLogTailEndsWhenTheViewerLeaves(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should stop at the first failed write without a new log line", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+		logPath := fixture.HomePaths.LogFile
+		if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+			t.Fatalf("WriteFile(log) error = %v", err)
+		}
+		daemonLog := &boundedDaemonLog{t: t, path: logPath}
+		fixture.Handlers.Logger = slog.New(slog.NewTextHandler(daemonLog, nil))
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		viewer := &leavingLogViewer{
+			ResponseRecorder: httptest.NewRecorder(),
+			opened:           func() { appendLine(t, logPath, "first line\nsecond line\nthird line\n") },
+			leave:            leave,
+		}
+
+		fixture.Engine.ServeHTTP(viewer, httptest.NewRequestWithContext(
+			ctx, http.MethodGet, "/api/settings/observability/log-tail", http.NoBody,
+		))
+
+		if body := viewer.Body.String(); !strings.Contains(body, "first line") {
+			t.Fatalf("stream body = %q, want the line before the viewer left", body)
+		}
+		if viewer.failedWrites != 1 || daemonLog.lines != 0 {
+			t.Fatalf(
+				"writes after the viewer left = %d and new log lines = %d, want 1 and 0",
+				viewer.failedWrites,
+				daemonLog.lines,
+			)
+		}
+	})
+}
+
+// leavingLogViewer accepts one frame and then fails like a closed connection, which also cancels its request.
+type leavingLogViewer struct {
+	*httptest.ResponseRecorder
+	opened       func()
+	leave        context.CancelFunc
+	accepted     bool
+	failedWrites int
+}
+
+func (v *leavingLogViewer) Flush() {
+	if v.opened != nil {
+		v.opened()
+		v.opened = nil
+	}
+	v.ResponseRecorder.Flush()
+}
+
+func (v *leavingLogViewer) Write(data []byte) (int, error) {
+	if v.accepted {
+		v.failedWrites++
+		v.leave()
+		return 0, errors.New("write tcp: broken pipe")
+	}
+	v.accepted = true
+	return v.ResponseRecorder.Write(data)
+}
+
+// boundedDaemonLog appends the daemon log to the file that the tail reads. The bound ends a tail that feeds itself.
+type boundedDaemonLog struct {
+	t     *testing.T
+	path  string
+	lines int
+}
+
+func (l *boundedDaemonLog) Write(line []byte) (int, error) {
+	l.t.Helper()
+	l.lines++
+	if l.lines <= 5 {
+		appendLine(l.t, l.path, string(line))
+	}
+	return len(line), nil
+}
+
 func mustJSON(t *testing.T, value any) []byte {
 	t.Helper()
 
@@ -5051,6 +5162,62 @@ func TestSettingsProviderUsageHandlers(t *testing.T) {
 	}
 }
 
+func TestSettingsProviderAdaptersHandlers(t *testing.T) {
+	t.Parallel()
+	newFixture := func(t *testing.T) (*stubSettingsService, func(method, body string) *httptest.ResponseRecorder) {
+		t.Helper()
+		service := &stubSettingsService{
+			GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
+				return settingspkg.SectionEnvelope{
+					Section:         req.Section,
+					Scope:           settingspkg.ScopeUser,
+					AvailableScopes: []settingspkg.ScopeKind{settingspkg.ScopeUser},
+					ProviderAdapters: &settingspkg.ProviderAdaptersSection{
+						Config: compozyconfig.DefaultProviderAdaptersConfig(),
+					},
+				}, nil
+			},
+		}
+		const path = "/api/settings/provider-adapters"
+		fixture := newSettingsHandlerFixture(t, "http", service, nil)
+		fixture.Engine.GET(path, fixture.Handlers.GetSettingsProviderAdapters)
+		fixture.Engine.PATCH(path, fixture.Handlers.UpdateSettingsProviderAdapters)
+		return service, func(method, body string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				response, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)),
+			)
+			return response
+		}
+	}
+	t.Run("Should read and update the adapter policy", func(t *testing.T) {
+		t.Parallel()
+		service, call := newFixture(t)
+		response := call(http.MethodGet, "")
+		var body contract.SettingsProviderAdaptersResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || !body.Config.AutoUpdate {
+			t.Fatalf("GET = %d %s", response.Code, response.Body.String())
+		}
+		response = call(http.MethodPatch, `{"config":{"auto_update":false}}`)
+		got := service.LastUpdateSectionRequest.ProviderAdapters
+		if response.Code != http.StatusOK || got == nil || got.AutoUpdate {
+			t.Fatalf("PATCH = %d %s, config %#v", response.Code, response.Body.String(), got)
+		}
+	})
+	t.Run("Should reject an incomplete policy", func(t *testing.T) {
+		t.Parallel()
+		_, call := newFixture(t)
+		for _, body := range []string{`{}`, `{"config":{}}`, `{"config":{"auto_update":true,"unknown":1}}`} {
+			if response := call(http.MethodPatch, body); response.Code != http.StatusBadRequest {
+				t.Fatalf("PATCH %s = %d %s", body, response.Code, response.Body.String())
+			}
+		}
+	})
+}
+
 func TestSettingsShellGrouping(t *testing.T) {
 	t.Run("Should map a partial computer layout update and return the stored layout", func(t *testing.T) {
 		t.Parallel()
@@ -5111,12 +5278,92 @@ func TestSettingsShellGrouping(t *testing.T) {
 		}
 	})
 
+	t.Run("Should map a partial always-on placement update and return the stored placement", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.DefaultShellConfig()
+		service := &stubSettingsService{
+			ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
+				if req.Shell == nil {
+					t.Fatal("missing shell config")
+				}
+				want := compozyconfig.ShellSessionsConfig{
+					AlwaysOn:         compozyconfig.ShellSessionAlwaysOnDrawer,
+					AlwaysOnExplicit: true,
+				}
+				if req.Shell.Sessions != want {
+					t.Fatalf("partial sessions = %#v, want %#v", req.Shell.Sessions, want)
+				}
+				cfg.Sessions.AlwaysOn = req.Shell.Sessions.AlwaysOn
+				cfg.Sessions.AlwaysOnExplicit = req.Shell.Sessions.AlwaysOnExplicit
+				return settingspkg.ApplyResult{
+					Section: settingspkg.SectionShell,
+					Scope:   settingspkg.ScopeUser,
+					Applied: true,
+				}, nil
+			},
+			GetSectionFn: func(context.Context, settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
+				return settingspkg.SectionEnvelope{
+					Section: settingspkg.SectionShell,
+					Scope:   settingspkg.ScopeUser,
+					Shell:   &settingspkg.ShellSection{Config: cfg},
+				}, nil
+			},
+		}
+		fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/api/settings/shell", nil)
+		var before contract.SettingsShellResponse
+		decodeJSON(t, response.Body.Bytes(), &before)
+		if response.Code != http.StatusOK || before.Config.Sessions.AlwaysOn != nil ||
+			strings.Contains(response.Body.String(), `"always_on"`) {
+			t.Fatalf(
+				"GET before update = %d %s, want omitted always-on placement",
+				response.Code,
+				response.Body.String(),
+			)
+		}
+
+		response = performRequest(
+			t, fixture.Engine, http.MethodPatch, "/api/settings/shell",
+			[]byte(`{"config":{"sessions":{"always_on":"drawer"}}}`),
+		)
+		var mutation contract.SettingsShellMutationResponse
+		decodeJSON(t, response.Body.Bytes(), &mutation)
+		want := before.Config.Sessions
+		want.AlwaysOn = new(contract.SettingsShellSessionAlwaysOnDrawer)
+		if response.Code != http.StatusOK || !mutation.Applied || !reflect.DeepEqual(mutation.Config.Sessions, want) {
+			t.Fatalf("PATCH = %d %#v, want session preferences %#v", response.Code, mutation, want)
+		}
+
+		response = performRequest(t, fixture.Engine, http.MethodGet, "/api/settings/shell", nil)
+		var after contract.SettingsShellResponse
+		decodeJSON(t, response.Body.Bytes(), &after)
+		if response.Code != http.StatusOK || !reflect.DeepEqual(after.Config.Sessions, want) {
+			t.Fatalf("GET after update = %d %#v, want session preferences %#v", response.Code, after, want)
+		}
+	})
+
 	for _, tc := range []struct {
 		name  string
+		field string
+		path  string
 		value string
 	}{
-		{name: "Should reject an unsupported computer layout before applying settings", value: "merged"},
-		{name: "Should reject an explicit empty computer layout before applying settings", value: ""},
+		{
+			name:  "Should reject an unsupported computer layout before applying settings",
+			field: "computers", path: "shell.sessions.computers", value: "merged",
+		},
+		{
+			name:  "Should reject an explicit empty computer layout before applying settings",
+			field: "computers", path: "shell.sessions.computers", value: "",
+		},
+		{
+			name:  "Should reject an unsupported always-on placement before applying settings",
+			field: "always_on", path: "shell.sessions.always_on", value: "sideways",
+		},
+		{
+			name:  "Should reject an explicit empty always-on placement before applying settings",
+			field: "always_on", path: "shell.sessions.always_on", value: "",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -5124,11 +5371,11 @@ func TestSettingsShellGrouping(t *testing.T) {
 			fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
 			response := performRequest(
 				t, fixture.Engine, http.MethodPatch, "/api/settings/shell",
-				fmt.Appendf(nil, `{"config":{"sessions":{"computers":%q}}}`, tc.value),
+				fmt.Appendf(nil, `{"config":{"sessions":{%q:%q}}}`, tc.field, tc.value),
 			)
 			if response.Code != http.StatusBadRequest ||
 				!strings.Contains(response.Body.String(), "shell_config_invalid") ||
-				!strings.Contains(response.Body.String(), "shell.sessions.computers") ||
+				!strings.Contains(response.Body.String(), tc.path) ||
 				service.ApplySectionCalls != 0 {
 				t.Fatalf(
 					"PATCH = %d %s, apply calls = %d",

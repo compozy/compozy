@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown } from "@compozy/ui/icons";
 
 import {
@@ -32,9 +34,11 @@ export function HomeSystemPanel({
   onOpenChange,
   loading = false,
 }: HomeSystemPanelProps) {
+  const locale = useLocale();
+
   if (loading) {
     return (
-      <SkeletonRegion label="Loading system status">
+      <SkeletonRegion label={m.dashboard_loading_system_status({}, { locale })}>
         <HomeSystemPanelSkeleton />
       </SkeletonRegion>
     );
@@ -51,7 +55,9 @@ export function HomeSystemPanel({
         >
           <Pill.Dot tone={system.allNormal ? "success" : "warning"} />
           <span className="shrink-0 text-small-body font-medium text-fg-strong">
-            {system.allNormal ? "All systems normal" : "Needs a look"}
+            {system.allNormal
+              ? m.dashboard_all_systems_normal({}, { locale })
+              : m.dashboard_needs_a_look({}, { locale })}
           </span>
           <span className="min-w-0 flex-1 wrap-anywhere text-small-body text-muted-foreground">
             {system.summary}

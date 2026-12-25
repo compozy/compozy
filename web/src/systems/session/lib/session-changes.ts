@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import type { DiffViewerChangeType, DiffViewerItem, FileTreeDecorations } from "@compozy/ui";
 
 import type {
@@ -60,8 +62,9 @@ export interface SessionChangeItemsOptions {
 }
 
 /**
- * The diff list in summary order. An item's version changes with the revision or the file's
- * fingerprint, so a refresh reloads exactly the files that moved.
+ * The diff list in summary order. A patch is the file against the merge base, so an item's version
+ * names those two and not the revision. A refresh reloads exactly the files that moved: on Branch
+ * scope a commit moves only HEAD, so it reloads nothing.
  */
 export function sessionChangeItems(
   summary: SessionChangesSummary,
@@ -70,7 +73,7 @@ export function sessionChangeItems(
   return summary.files.map(file => {
     const revealed = options.revealed.has(file.path);
     const gated = file.sensitive === true && !revealed;
-    const version = `${summary.revision}|${file.fingerprint}${revealed ? "|revealed" : ""}`;
+    const version = `${summary.base.merge_base_sha}|${file.fingerprint}${revealed ? "|revealed" : ""}`;
     const refusal = options.expandRefusals?.get(file.path);
     const expandBlock = refusal?.version === version ? refusal.reason : undefined;
     return {
@@ -168,13 +171,18 @@ export function changesHeadLabel(head: SessionChangesSummary["head"]): string {
 }
 
 /** The "No changes" sentence for the active scope (US-007.EC-1). */
-export function noChangesText(scope: SessionChangesScope, base: string): string {
-  return scope === "uncommitted" || !base ? "No uncommitted changes" : `No changes against ${base}`;
+export function noChangesText(scope: SessionChangesScope, base: string, locale: Locale): string {
+  return scope === "uncommitted" || !base
+    ? m.session_status_no_uncommitted_changes({}, { locale })
+    : m.session_status_no_changes_against_base({ base }, { locale });
 }
 
-const NUMBER = new Intl.NumberFormat("en-US");
+const NUMBER = {
+  en: new Intl.NumberFormat("en"),
+  "pt-BR": new Intl.NumberFormat("pt-BR"),
+};
 
 /** `+1,204` — a lower bound adds a trailing `+` (US-009.EC-1). */
-export function formatChangeCount(value: number, partial = false): string {
-  return `${NUMBER.format(value)}${partial ? "+" : ""}`;
+export function formatChangeCount(value: number, partial = false, locale: Locale): string {
+  return `${NUMBER[locale].format(value)}${partial ? "+" : ""}`;
 }

@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { getProviderUsage, ProviderUsageApiError } from "../adapters/provider-usage-api";
+import { getProviderUsage } from "../adapters/provider-usage-api";
+import { ProviderUsageApiError } from "../adapters/provider-usage-error";
 
 import { providerUsageKeys } from "./query-keys";
 

@@ -256,7 +256,8 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 		for _, tc := range []struct{ name, input, cause string }{
 			{"Should identify the declared field type", `{"query":42,"token":"secret-value"}`, `"$.query": expected [string]`},
 			{"Should identify a missing required field", `{"token":"secret-value"}`, `"$.query": required field missing`},
-			{"Should omit unexpected property names and values", `{"query":"ok","secret-key":"secret-value"}`, `"$": additional property is not allowed`},
+			{"Should list the permitted names and omit unexpected property names and values", `{"query":"ok","secret-key":"secret-value"}`, `"$": unknown argument; permitted: query, token`},
+			{"Should report every violation in a stable order", `{"token":7,"secret-key":"secret-value"}`, `"$.query": required field missing; "$.token": expected [string], got number; "$": unknown argument; permitted: query, token`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -811,6 +812,19 @@ func TestRuntimeRegistryDispatchApprovalBridge(t *testing.T) {
 
 func TestRuntimeRegistryDispatchHooksAndErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the trusted execution root across input hooks", func(t *testing.T) {
+		t.Parallel()
+		for _, original := range []CallRequest{{TrustedWorkspaceRoot: "/selected"}, {TrustedWorktreeID: "bound"}} {
+			got := mergeHookCallRequest(
+				original,
+				CallRequest{TrustedWorkspaceRoot: "/other", TrustedWorktreeID: "foreign"},
+			)
+			if got.TrustedWorkspaceRoot != original.TrustedWorkspaceRoot ||
+				got.TrustedWorktreeID != original.TrustedWorktreeID {
+				t.Fatal("a hook changed the trusted root")
+			}
+		}
+	})
 
 	t.Run("Should bind trusted scope before schema validation and provider invocation", func(t *testing.T) {
 		t.Parallel()
@@ -1263,6 +1277,45 @@ func TestRuntimeRegistryDispatchHooksAndErrors(t *testing.T) {
 func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve only the preview digest at the top level of a structured result", func(t *testing.T) {
+		t.Parallel()
+		const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		for _, tc := range []struct {
+			name   string
+			id     ToolID
+			token  string
+			fields []string
+			want   string
+		}{
+			{"Should keep the inspection digest", ToolIDSessionRewindPreview, digest, nil, digest},
+			{"Should redact a plain secret", ToolIDSessionRewindPreview, "secret", nil, redactedJSONValue},
+			{"Should redact a nonhex digest", ToolIDSessionRewindPreview, strings.Repeat("z", 64), nil, redactedJSONValue},
+			{"Should honor explicitly sensitive fields", ToolIDSessionRewindPreview, digest,
+				[]string{"recovery_token"}, redactedJSONValue},
+			{"Should redact a digest on another tool", ToolIDSessionStatus, digest, nil, redactedJSONValue},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				body := fmt.Sprintf(`{"recovery_token":%q,"nested":{"recovery_token":%q}}`, tc.token, digest)
+				processor := NewResultProcessor(4096, nil, tc.fields...)
+				result, err := processor.Sanitize(
+					t.Context(), Descriptor{ID: tc.id}, ToolResult{Structured: json.RawMessage(body)},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Token  string            `json:"recovery_token"`
+					Nested map[string]string `json:"nested"`
+				}
+				if err := json.Unmarshal(result.Structured, &got); err != nil || got.Token != tc.want ||
+					got.Nested["recovery_token"] != redactedJSONValue {
+					t.Fatalf("%s recovery digest = %s, %v", tc.id, result.Structured, err)
+				}
+			})
+		}
+	})
+
 	t.Run("Should redact every seeded secret in a result read outside the caller scope", func(t *testing.T) {
 		t.Parallel()
 		const (
@@ -1615,6 +1668,49 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 		}
 		if got := artifactStore.putCount(); got != 1 {
 			t.Fatalf("artifact Put calls = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should keep structured data when only the media exceeds the limit", func(t *testing.T) {
+		t.Parallel()
+
+		const limit = 1024
+		store := &recordingToolArtifactStore{}
+		processor := NewResultProcessor(limit, store)
+		descriptor := validDispatchDescriptor()
+		descriptor.SetMaxResultBytes(limit)
+		scope := Scope{WorkspaceID: "workspace-a"}
+		input := ToolResult{
+			Structured: json.RawMessage(`{"title":"Example"}`),
+			Preview:    "Browser snapshot",
+			Trust:      ResultTrustUntrustedModel,
+			Content: []ToolContent{
+				{Type: "text", Text: "Browser snapshot"},
+				{Type: "image", Data: json.RawMessage(`"` + strings.Repeat("aW1n", 512) + `"`), MIMEType: "image/png"},
+				{Type: "audio", Data: json.RawMessage(`"YXVkaW8="`), MIMEType: "audio/mpeg"},
+			},
+		}
+		result, err := processor.Finalize(t.Context(), scope, descriptor, input)
+		if err != nil || !result.Truncated || result.Bytes > limit || result.Trust != input.Trust ||
+			!bytes.Equal(result.Structured, input.Structured) || len(result.Content) != 1 ||
+			result.Content[0].Text != input.Preview || !strings.Contains(result.Preview, ToolIDToolArtifactRead.String()) ||
+			len(result.Artifacts) != 1 || store.putCount() != 1 {
+			t.Fatalf("limited snapshot = %#v, %v", result, err)
+		}
+		var stored ToolResult
+		if err := json.Unmarshal(store.lastContent(), &stored); err != nil {
+			t.Fatal(err)
+		}
+		if len(stored.Content) != 3 || !bytes.Equal(stored.Content[1].Data, input.Content[1].Data) ||
+			!bytes.Equal(stored.Content[2].Data, input.Content[2].Data) {
+			t.Fatal("The artifact lost the original media.")
+		}
+
+		input.Structured = json.RawMessage(fmt.Sprintf(`{"title":%q}`, strings.Repeat("x", 2*limit)))
+		result, err = processor.Finalize(t.Context(), scope, descriptor, input)
+		if err != nil || !result.Truncated || result.Bytes > limit || len(result.Structured) != 0 ||
+			len(result.Artifacts) != 1 || result.Preview != input.Preview {
+			t.Fatalf("oversized structured result = %#v, %v", result, err)
 		}
 	})
 
@@ -2047,6 +2143,8 @@ func TestInstanceCallApproval(t *testing.T) {
 		wantCall     bool
 	}{
 		{"pause", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveReads, false, true},
+		{"case statement", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeApproveReads, false, true},
+		{"case statement at deny all", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeDenyAll, false, false},
 		{"ensure main", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeApproveReads, false, true},
 		{"checks off", ToolIDAgentInstanceChecks, `{"enabled":false}`, "", PermissionModeApproveReads, false, true},
 		{"checks on", ToolIDAgentInstanceChecks, `{"enabled":true}`, "", PermissionModeApproveReads, false, false},
@@ -2058,9 +2156,15 @@ func TestInstanceCallApproval(t *testing.T) {
 		{"hook turns skill auto-approve on", ToolIDAgentInstanceSkillAutoApprove, `{"enabled":false}`,
 			`{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, "", PermissionModeApproveReads, false, true},
+		{"explicit dry run", ToolIDAgentInstanceCheck, `{"mode":"dry_run"}`, "", PermissionModeApproveReads, false, true},
+		{"read preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, "", PermissionModeApproveReads, false, true},
+		{"hook escalates preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, `{"mode":"run"}`, PermissionModeApproveReads, false, false},
+		{"explicit run", ToolIDAgentInstanceCheck, `{"mode":"run"}`, "", PermissionModeApproveReads, false, false},
+		{"default run", ToolIDAgentInstanceCheck, `{}`, "", PermissionModeApproveReads, false, false},
 		{"real check", ToolIDAgentInstanceCheck, `{"dry_run":false}`, "", PermissionModeApproveReads, false, false},
 		{"create", ToolIDAgentInstanceCreate, `{}`, "", PermissionModeApproveReads, false, false},
 		{"archive", ToolIDAgentInstanceArchive, `{}`, "", PermissionModeApproveReads, false, false},
+		{"unarchive", ToolIDAgentInstanceUnarchive, `{}`, "", PermissionModeApproveEdits, false, false},
 		{"hook escalates dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, `{"dry_run":false}`, PermissionModeApproveReads, false, false},
 		{"hook enables checks", ToolIDAgentInstanceChecks, `{"enabled":false}`, `{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"deny all", ToolIDAgentInstancePause, `{}`, "", PermissionModeDenyAll, false, false},
@@ -2107,8 +2211,9 @@ func TestInstanceCallApproval(t *testing.T) {
 			}
 			d.InputSchema = json.RawMessage(
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
+					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
-					`"force":{"type":"boolean"}},` +
+					`"force":{"type":"boolean"},"kind":{"type":"string"}},` +
 					`"additionalProperties":false}`,
 			)
 			provider := providerWithDescriptors(d.Source, d)
@@ -2570,4 +2675,222 @@ func TestValidateCallInputAcceptsEmptyClosedObject(t *testing.T) {
 	if err := validateCallInput(d, json.RawMessage(`{}`)); err != nil {
 		t.Fatalf("validateCallInput({}) = %v", err)
 	}
+}
+
+func TestRuntimeRegistryRouter(t *testing.T) {
+	t.Parallel()
+	const echo = "mcp__fixture__echo"
+	descriptor := func() Descriptor {
+		d := mcpDescriptor(echo, "fixture", "echo")
+		d.InputSchema = json.RawMessage(
+			`{"type":"object","properties":{"limit":{"type":"integer"},"message":{"type":"string"}}}`,
+		)
+		return d
+	}
+	route := func(input string) CallRequest {
+		return CallRequest{ToolID: ToolIDToolCall, Input: json.RawMessage(input)}
+	}
+	provider := func(d Descriptor) registryTestProvider {
+		return dispatchProviderWithSourceAndHandle(
+			d.Source,
+			d,
+			&registryTestHandle{
+				descriptor:   d,
+				availability: availableDispatchHandle(),
+				result:       ToolResult{Structured: json.RawMessage(`{"ok":true}`)},
+			},
+		)
+	}
+	inputs := DefaultPolicyInputs()
+	inputs.ExternalDefault = ExternalDefaultEnabled
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	t.Run("Should admit, approve, audit and execute only the inner call [UT-001 UT-005 UT-007]", func(t *testing.T) {
+		t.Parallel()
+		d := descriptor()
+		sink := &recordingToolEventSink{}
+		bridge := &recordingApprovalBridge{}
+		var calls, hooks, admissions int
+		handle := &registryTestHandle{
+			descriptor:   d,
+			availability: availableDispatchHandle(),
+			call: func(_ context.Context, req CallRequest) (ToolResult, error) {
+				calls++
+				return ToolResult{Structured: req.Input}, nil
+			},
+		}
+		pre := &recordingHookRunner{
+			pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+				hooks++
+				if req.ToolID != echo {
+					t.Fatalf("hook target %s", req.ToolID)
+				}
+				return req, hookAllowedDecision(), nil
+			},
+		}
+		registry := mustDispatchRegistry(
+			t,
+			dispatchProviderWithSourceAndHandle(d.Source, d, handle),
+			WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+			WithHookRunner(pre),
+			WithApprovalBridge(bridge),
+			WithToolEventSink(sink),
+			WithCallAdmission(func(_ Scope, id ToolID) error {
+				admissions++
+				if id != echo {
+					t.Fatalf("admission target %s", id)
+				}
+				return nil
+			}),
+		)
+		for i, tc := range []struct{ raw, want string }{
+			{`{"tool_id":"mcp__fixture__echo","arguments":{"message":"hi"}}`, `{"message":"hi"}`},
+			{`{"tool_id":"mcp__fixture__echo"}`, `{}`},
+		} {
+			result, err := registry.Call(t.Context(), Scope{SessionID: "session"}, route(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if calls != i+1 || hooks != calls || admissions != calls || len(bridge.calls) != calls {
+				t.Fatalf(
+					"call %d: calls=%d hooks=%d admissions=%d approvals=%d",
+					i,
+					calls,
+					hooks,
+					admissions,
+					len(bridge.calls),
+				)
+			}
+			if bridge.calls[i].req.ToolID != echo || result.EffectiveToolID != echo {
+				t.Fatalf(
+					"approval tool = %s, result tool = %s, want %s",
+					bridge.calls[i].req.ToolID,
+					result.EffectiveToolID,
+					echo,
+				)
+			}
+			if !result.RequiresStructured || string(result.Structured) != tc.want {
+				t.Fatalf("structured = %t, output = %s, want %s", result.RequiresStructured, result.Structured, tc.want)
+			}
+		}
+		if len(sink.snapshot()) == 0 {
+			t.Fatal("missing audit events")
+		}
+		for _, event := range sink.snapshot() {
+			if event.ToolID != echo || event.RoutedBy != ToolIDToolCall {
+				t.Fatalf("audit = %+v", event)
+			}
+		}
+	})
+	for _, tc := range []struct {
+		name, raw     string
+		code          ErrorCode
+		reason        ReasonCode
+		suffix        string
+		large, schema bool
+	}{
+		{"Should suggest discovery [UT-002]", `{"tool_id":"mcp__fixture__missing"}`, ErrorCodeNotFound, ReasonToolUnknown, "Call compozy__tool_search to find the tool ID.", false, false},
+		{"Should provide the target schema [UT-003]", `{"tool_id":"mcp__fixture__echo","arguments":{"limit":"five"}}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "", false, true},
+		{"Should refuse recursion [UT-004]", `{"tool_id":"compozy__tool_call"}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "compozy__tool_call cannot call itself.", false, false},
+		{"Should refuse arrays [UT-041]", `{"tool_id":"mcp__fixture__echo","arguments":["a"]}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "", false, false},
+		{"Should omit large schemas [UT-049]", `{"tool_id":"mcp__fixture__echo","arguments":{"limit":"five"}}`, ErrorCodeInvalidInput, ReasonSchemaInvalid, "", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := descriptor()
+			if tc.large {
+				d.InputSchema = bytes.Replace(
+					d.InputSchema,
+					[]byte(`"properties"`),
+					[]byte(`"description":"`+strings.Repeat("x", 33<<10)+`","properties"`),
+					1,
+				)
+			}
+			registry := mustDispatchRegistry(t, provider(d), WithPolicyInputs(inputs, ToolsetCatalog{}))
+			_, err := registry.Call(t.Context(), Scope{}, route(tc.raw))
+			failure, ok := errors.AsType[*ToolError](err)
+			if !ok || failure.Code != tc.code || !slices.Equal(failure.ReasonCodes, []ReasonCode{tc.reason}) ||
+				!strings.HasSuffix(failure.Message, tc.suffix) ||
+				tc.schema != (len(failure.InputSchema) > 0) ||
+				tc.schema && !bytes.Equal(failure.InputSchema, d.InputSchema) {
+				t.Fatalf("router error = %+v", err)
+			}
+		})
+	}
+	for _, reason := range []ReasonCode{ReasonPolicyDenied, ReasonVisibilityDenied, ReasonSessionDenied} {
+		t.Run("Should preserve direct denial for "+string(reason)+" [UT-006 UT-050]", func(t *testing.T) {
+			t.Parallel()
+			d := descriptor()
+			policy := inputs
+			switch reason {
+			case ReasonPolicyDenied:
+				deny, err := ParseToolPattern(echo)
+				if err != nil {
+					t.Fatal(err)
+				}
+				policy.DenyTools = []ToolPattern{deny}
+			case ReasonVisibilityDenied:
+				d.Visibility = VisibilityOperator
+			case ReasonSessionDenied:
+				policy.Session = SessionToolPolicy{
+					Enforced:   true,
+					Tools:      []ToolID{echo},
+					MCPServers: []string{"fixture"},
+				}
+				registry := mustDispatchRegistry(t, provider(d), WithPolicyInputs(policy, ToolsetCatalog{}))
+				if _, err := registry.Call(
+					t.Context(),
+					Scope{},
+					route(`{"tool_id":"mcp__fixture__echo"}`),
+				); err != nil {
+					t.Fatal(err)
+				}
+				d = mcpDescriptor("mcp__fixture__sibling", "fixture", "sibling")
+			}
+			registry := mustDispatchRegistry(t, provider(d), WithPolicyInputs(policy, ToolsetCatalog{}))
+			for _, req := range []CallRequest{{ToolID: d.ID}, route(fmt.Sprintf(`{"tool_id":%q}`, d.ID))} {
+				_, err := registry.Call(t.Context(), Scope{}, req)
+				if failure, ok := errors.AsType[*ToolError](
+					err,
+				); !ok || failure.Code != ErrorCodeDenied ||
+					!slices.Contains(failure.ReasonCodes, reason) {
+					t.Fatalf("denial = %v, want %s", err, reason)
+				}
+			}
+		})
+	}
+	t.Run("Should retain the same result artifact [UT-042]", func(t *testing.T) {
+		t.Parallel()
+		d := validDispatchDescriptor()
+		d.SetMaxResultBytes(4096)
+		store := &recordingToolArtifactStore{}
+		registry := mustDispatchRegistry(
+			t,
+			dispatchProviderWithHandle(
+				d,
+				&registryTestHandle{descriptor: d, availability: availableDispatchHandle(), result: ToolResult{
+					Content: []ToolContent{{Type: "text", Text: strings.Repeat("x", 4096)}},
+				}},
+			),
+			WithResultProcessor(NewResultProcessor(768, store)),
+		)
+		scope := Scope{WorkspaceID: "workspace-a"}
+		direct, err := registry.Call(
+			t.Context(),
+			scope,
+			CallRequest{ToolID: d.ID, Input: json.RawMessage(`{"query":"x"}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := registry.Call(
+			t.Context(),
+			scope,
+			route(`{"tool_id":"compozy__dispatch_probe","arguments":{"query":"x"}}`),
+		)
+		if err != nil || !result.Truncated || !direct.Truncated || len(result.Artifacts) != 1 ||
+			len(direct.Artifacts) != 1 ||
+			result.Artifacts[0].URI != direct.Artifacts[0].URI {
+			t.Fatalf("artifacts = %v, %v, %v", result.Artifacts, direct.Artifacts, err)
+		}
+	})
 }

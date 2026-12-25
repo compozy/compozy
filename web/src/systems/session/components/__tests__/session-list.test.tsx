@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   QueryClient,
   QueryClientProvider,
@@ -15,10 +16,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { formatAbsoluteTime, toast } from "@compozy/ui";
+import { formatAbsoluteTime, toast, UIProvider } from "@compozy/ui";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
@@ -28,6 +30,7 @@ import {
   setActiveWorkspaceId,
   workspacesListOptions,
   workspaceBadgeIdentity,
+  SHELL_WORKTREE_SCOPE,
   type DataScope,
 } from "@/systems/workspace";
 import { rehydrateProfileViewStore, resetProfileViews, setProfileView } from "@/systems/profiles";
@@ -36,10 +39,17 @@ import { providerListOptions, type ProviderSummary } from "@/systems/providers";
 import { computerRegistryKeys } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 
+import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { primaryAgentFixture } from "@/systems/agent/testing";
-import { agentsListOptions } from "@/systems/agent";
+import {
+  AgentInstanceApiError,
+  agentsListOptions,
+  type AgentInstancePayload,
+} from "@/systems/agent";
 
 import { primarySessionFixture } from "../../testing";
+import { sessionRuntimeWithModel } from "../../mocks/fixtures";
+import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
@@ -53,6 +63,7 @@ import {
   projectGroupsForView,
   projectGroupTreeGroups,
 } from "../../lib/workspace-folders";
+import { searchSessionFixtures } from "../../mocks/session-search-handlers";
 import { workspaceFolderFixture } from "../../mocks/workspace-layout-handlers";
 import {
   sessionListCatalogFixture,
@@ -67,11 +78,25 @@ import type { SessionPayload, WorkspacePlacementPayload } from "../../types";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
 import { useSubagentRoster } from "../../hooks/use-subagent-roster";
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionLabelCatalogOptions } from "../../lib/session-labels-query-options";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  sessionLabelViewKey,
+} from "../../lib/session-labels-view-state";
+import { sessionListShelfStore } from "../../lib/session-list-shelf";
+import { startSessionDeparture } from "../../stores/session-departures-store";
+import { useSessionListView } from "../../hooks/use-session-list-view";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
+import { SessionWindowPhoneContext } from "../../contexts/session-window-phone-context";
+import {
+  resolveSessionSidebarScope,
+  sessionSidebarStore,
+} from "../../hooks/use-session-sidebar-state";
 import { sessionWindowDrawerLogic } from "../../contexts/session-window-drawer-store";
 import { sessionParentPickerStore } from "../../hooks/use-session-parent-picker";
 import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/query-options";
 import { preloadSessionEntry } from "../../lib/session-entry-preload";
+import { sessionFindRequestStore } from "../../lib/session-find-request";
 import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListChildBranch } from "../session-list/session-list-child-branch";
@@ -79,20 +104,85 @@ import { SessionListSubagentBranch } from "../session-list/session-list-subagent
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
+import { sessionListVisibleCount } from "../session-list/session-list-core-helpers";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
+import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { ArchivedCleanup } from "../session-list/archived-cleanup";
 import { SessionSidebar } from "../session-sidebar";
 import { SessionViewOptionsMenu } from "../session-view-options-menu";
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import { SessionLabelPickerHost } from "../session-labels/session-label-picker-host";
+import { SessionLabelPicker } from "../session-labels/session-label-picker";
+import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { sessionMenuTree } from "../../lib/session-menu-tree";
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
-// The instance row isn't under test here, and these suites count catalog reads.
+const archivedCleanupDialog = vi.hoisted(() => ({ loads: 0 }));
+const renderedRows = vi.hoisted(() => [] as string[]);
+const mockListAgentInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
+// Profiles the next instance read could not reach, as the per-profile read reports them.
+const mockUnreadAgentProfiles = vi.hoisted(() => ({ profiles: [] as string[] }));
+const mockEnsureAgentInstanceMain = vi.hoisted(() =>
+  vi.fn(async (ref: { id: string; profile_name: string }) =>
+    agentInstanceFixture({
+      id: ref.id,
+      profile_name: ref.profile_name,
+      main_session_id: `sess-ensured-${ref.id}`,
+    })
+  )
+);
+const mockUnarchiveAgentInstance = vi.hoisted(() =>
+  vi.fn(async (ref: { id: string; profile_name: string }) =>
+    agentInstanceFixture({
+      id: ref.id,
+      profile_name: ref.profile_name,
+      state: "paused",
+    })
+  )
+);
+
+// The instance row isn't under test in legacy suites, and these suites count catalog reads.
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
-  fetchAgentInstances: async () => ({ instances: [], capacity: {} }),
+  fetchAgentInstances: async (profiles: readonly string[]) => {
+    const instances = await mockListAgentInstances();
+    // Like the per-profile read, only a requested profile can come back unread.
+    const unreadProfiles = mockUnreadAgentProfiles.profiles.filter(name => profiles.includes(name));
+    return { instances, capacity: {}, ...(unreadProfiles.length > 0 ? { unreadProfiles } : {}) };
+  },
+  ensureAgentInstanceMain: (...args: [{ id: string; profile_name: string }]) =>
+    mockEnsureAgentInstanceMain(...args),
+  unarchiveAgentInstance: (...args: [{ id: string; profile_name: string }]) =>
+    mockUnarchiveAgentInstance(...args),
 }));
+
+// Records each render of a row and keeps the real row.
+vi.mock("../session-list/session-list-row-view", async importOriginal => {
+  const actual = await importOriginal<typeof import("../session-list/session-list-row-view")>();
+  return {
+    ...actual,
+    SessionListRowView: (props: React.ComponentProps<typeof actual.SessionListRowView>) => {
+      renderedRows.push(props.session.id);
+      return <actual.SessionListRowView {...props} />;
+    },
+  };
+});
+
+// Counts the acquisition of the dialog's module and keeps the real dialog.
+vi.mock("../session-list/archived-cleanup-dialog", async importOriginal => {
+  archivedCleanupDialog.loads += 1;
+  return importOriginal<typeof import("../session-list/archived-cleanup-dialog")>();
+});
 
 // Dynamic JavaScript acquisition is an I/O boundary; these tests exercise the real query cache.
 vi.mock("@/systems/os/lib/app-registry", async importOriginal => ({
@@ -220,6 +310,8 @@ function renderList(
     /** The desktop shell the rail opens windows through; absent outside the shell. */
     shell?: OsShellHandle;
     drawer?: React.ContextType<typeof SubagentDrawerContext>;
+    /** The session window is phone width, as its split measures it. */
+    phone?: boolean;
   } = {}
 ) {
   const onSelect = vi.fn();
@@ -294,7 +386,11 @@ function renderList(
       <AgentIdentityProvider>
         <OsShellContext value={overrides.shell ?? null}>
           <SubagentDrawerContext value={overrides.drawer ?? null}>
-            <SessionClearContext value={overrides.clear ?? null}>{node}</SessionClearContext>
+            <SessionClearContext value={overrides.clear ?? null}>
+              <SessionWindowPhoneContext value={overrides.phone ?? false}>
+                {node}
+              </SessionWindowPhoneContext>
+            </SessionClearContext>
           </SubagentDrawerContext>
         </OsShellContext>
       </AgentIdentityProvider>
@@ -324,9 +420,8 @@ function renderList(
   };
 }
 
-// Invariant: a row names its agent by label in its accessible name and wears its face, while the
-// visible line leaves the name to the face's tooltip; a deleted agent falls back to the humanized
-// slug. Owner: SessionList row; canonical suite: this file.
+// Invariant: a row shows the catalog name beside its face when space permits.
+// The accessible name still identifies the agent when the label collapses.
 describe("SessionList agent identity", () => {
   const session = { ...sessions[0]!, agent_name: "code_implementer" };
 
@@ -339,7 +434,7 @@ describe("SessionList agent identity", () => {
     });
 
     expect(await screen.findByRole("button", { name: /Builder/ })).toBeInTheDocument();
-    expect(screen.queryByText("Builder")).not.toBeInTheDocument();
+    expect(screen.getByText("Builder")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByTestId(`session-agent-mark-${session.id}`)).toHaveAttribute(
       "data-slot",
       "agent-avatar"
@@ -407,6 +502,38 @@ describe("SessionList row title", () => {
   });
 });
 
+// Invariant: a phone-width session window heads its rail with the window's List | Kanban
+// controls, and a wider window leaves them to the head, so they never show twice.
+// Owner: SessionSidebar; canonical suite: this file.
+describe("SessionSidebar view controls", () => {
+  const shellView = () =>
+    resolveSessionSidebarScope(
+      sessionSidebarStore.getSnapshot().context.byScope,
+      SHELL_WORKTREE_SCOPE
+    ).view;
+  afterEach(() => {
+    sessionSidebarStore.trigger.viewChanged({ scopeId: SHELL_WORKTREE_SCOPE, view: "list" });
+  });
+
+  it("Should leave the view controls to the head in a wider window", () => {
+    renderList();
+    expect(screen.queryByTestId("session-sidebar-view-controls")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-view-toggle")).not.toBeInTheDocument();
+  });
+
+  it("Should head the rail with List and Kanban in a phone-width window", async () => {
+    const user = userEvent.setup();
+    renderList({ phone: true });
+    const controls = screen.getByTestId("session-sidebar-view-controls");
+    expect(within(controls).getByRole("button", { name: "List" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await user.click(within(controls).getByRole("button", { name: "Kanban" }));
+    expect(shellView()).toBe("kanban");
+  });
+});
+
 // Invariant: catalog intent warms one scoped session head before selection, without crossing a
 // workspace/profile boundary or rereading retained history. Owner: SessionList entry + Query cache.
 describe("SessionList entry preloading", () => {
@@ -466,7 +593,7 @@ describe("SessionList entry preloading", () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(readPaths).toEqual([
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
-      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript`,
+      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript?tool_images=reference`,
     ]);
     expect(onSelect).not.toHaveBeenCalled();
 
@@ -523,7 +650,7 @@ describe("SessionList entry preloading", () => {
     expect(readPaths).toEqual([
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
-      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript`,
+      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript?tool_images=reference`,
     ]);
     queryClient.clear();
   });
@@ -533,7 +660,7 @@ describe("SessionList entry preloading", () => {
     try {
       const { queryClient } = renderedEntry();
       fireEvent.pointerEnter(screen.getByTestId(`session-sidebar-session-${session.id}`));
-      act(() => setProfileView({ kind: "profile", profile: "other" }));
+      void act(() => setProfileView({ kind: "profile", profile: "other" }));
       await act(() => vi.advanceTimersByTimeAsync(100));
       expect(readPaths).toEqual([]);
       expect(queryClient.isFetching()).toBe(0);
@@ -551,7 +678,7 @@ describe("SessionList entry preloading", () => {
     const { queryClient } = renderedEntry();
     const preload = preloadSessionEntry(queryClient, session);
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
-    act(() => setProfileView({ kind: "profile", profile: "other" }));
+    void act(() => setProfileView({ kind: "profile", profile: "other" }));
     resolveDetail(Response.json({ session }));
     await preload;
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
@@ -664,13 +791,13 @@ describe("SessionList selection", () => {
   });
 
   // Invariant: hovering a row swaps its compact time for the actions, so the row
-  // target itself still reveals the full timestamp to mouse users.
-  it("keeps the full timestamp on the row target while hover hides the compact time", () => {
+  // target itself still reveals the full title and timestamp to mouse users.
+  it("keeps the full title and timestamp on the row target while hover hides the compact time", () => {
     renderList();
     const running = sessions.find(session => session.id === "running")!;
     expect(screen.getByTestId("session-sidebar-session-running")).toHaveAttribute(
       "title",
-      formatAbsoluteTime(running.updated_at)
+      `Running work\n${formatAbsoluteTime(running.updated_at)}`
     );
   });
 
@@ -751,7 +878,7 @@ describe("SessionList selection", () => {
     expect(screen.queryByTestId("session-row-actions-running")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("session-sidebar-session-stopped"));
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("2 selected");
-    await user.type(screen.getByRole("searchbox", { name: "Filter sessions" }), "Stopped");
+    await user.type(screen.getByRole("searchbox", { name: "Search sessions" }), "Stopped");
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent(
       "2 selected· 1 hidden"
     );
@@ -809,11 +936,30 @@ describe("SessionList selection", () => {
     expect(progress("other")).toBeInTheDocument();
     expect(progress("stopped")).not.toBeInTheDocument();
   });
+
+  // Invariant: single actions do not wait for each other. Only the row that works is locked, and
+  // its button can keep the focus, because a question about the row returns the focus to it.
+  it("Should lock only the row that works during a single action", async () => {
+    const user = userEvent.setup();
+    const { actions } = renderList({ actions: { pendingSessionIds: ["running"] } });
+    const working = screen.getByTestId("session-row-actions-running");
+    expect(working).toHaveAttribute("aria-disabled", "true");
+    expect(within(working).getByRole("status")).toBeInTheDocument();
+    working.focus();
+    expect(working).toHaveFocus();
+
+    const other = screen.getByTestId("session-row-actions-stopped");
+    expect(within(other).queryByRole("status")).not.toBeInTheDocument();
+    await user.click(other);
+    await user.click(await screen.findByTestId("session-row-archive-stopped"));
+    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(sessions[1]);
+  });
+
   it.each([{ ctrlKey: true }, { metaKey: true }])(
     "keeps editable filter shortcuts separate from bulk actions (%o)",
     modifier => {
       const { actions } = renderList();
-      const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+      const filter = screen.getByRole("searchbox", { name: "Search sessions" });
       expect(fireEvent.keyDown(filter, { key: "a", ...modifier })).toBe(true);
       fireEvent.keyUp(filter, { key: "a", ...modifier });
       expect(screen.queryByRole("toolbar", { name: "Selected sessions" })).not.toBeInTheDocument();
@@ -1077,6 +1223,40 @@ describe("SessionList subagents", () => {
     );
   });
 
+  // Invariant: a row on its way out leaves at once and comes back when its request gives it up.
+  // The root of a thread stays while a child that the archive does not take still needs it.
+  it("Should take a leaving session off the list and keep the root of a remaining child", () => {
+    const parent = row("parent");
+    const child = row("child", { lineage: lineage("parent") });
+    renderList({ sessions: [parent, child, row("alone")] });
+    const shown = () =>
+      screen
+        .queryAllByTestId(/^session-sidebar-session-/)
+        .map(element => element.getAttribute("data-session-id"));
+    const leave = (...rows: SessionPayload[]) => {
+      let release = () => {};
+      act(() => {
+        release = startSessionDeparture("archive", rows);
+      });
+      return () => act(() => release());
+    };
+    const before = shown();
+    expect([...before].sort()).toEqual(["alone", "child", "parent"]);
+
+    const returnAlone = leave(row("alone"));
+    expect(shown()).not.toContain("alone");
+    returnAlone();
+    expect(shown()).toEqual(before);
+
+    const returnRoot = leave(parent);
+    expect(shown()).toEqual(before);
+    const returnChild = leave(child);
+    expect(shown()).toEqual(["alone"]);
+    returnChild();
+    returnRoot();
+    expect(shown()).toEqual(before);
+  });
+
   it("UT-W18: a parent whose only child is the viewed subagent gets no child-session toggle", () => {
     const viewed = row("viewed-sub", { lineage: lineage("parent", "subagent") });
     renderList({ sessions: [row("parent", summary(1, 3))], revealedSession: viewed });
@@ -1123,7 +1303,7 @@ describe("SessionList subagents", () => {
   });
 
   // Invariant (spec-cycle panel S5): a folded branch with live children names them in words,
-  // needs you over working; an open branch, or one whose children all rest, keeps its count.
+  // attention comes first. An open branch keeps its count and describes activity separately.
   it("Should summarize a folded branch's live children in words", () => {
     const children = [
       row("one", {}),
@@ -1142,14 +1322,49 @@ describe("SessionList subagents", () => {
       "aria-expanded",
       "false"
     );
-    expect(screen.getByRole("button", { name: "Toggle 2 sessions · 1 needs you" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Toggle 2 sessions · 1 needs you · 1 working" })
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Toggle 1 child session" })).toBeVisible();
 
     list.update(children, { ...view, foldAll: "collapsed", openThreadIds: ["one"] });
-    expect(screen.getByRole("button", { name: "Toggle 3 child sessions" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
+    const expanded = screen.getByRole("button", { name: "Toggle 3 child sessions" });
+    expect(expanded).toHaveAttribute("aria-expanded", "true");
+    expect(expanded).toHaveTextContent("3 child sessions");
+    expect(expanded).toHaveAccessibleDescription("3 sessions · 2 working");
+  });
+
+  it("Should count idle children separately from finished and failed children", () => {
+    const list = renderList({
+      sessions: [
+        row("release", summary(1, 4)),
+        ...(["idle", "running", "idle", "done", "failed"] as const).map((badge, index) =>
+          row("worker-" + index, { lineage: lineage("release"), badge })
+        ),
+      ],
+      view: { ...view, foldAll: "collapsed" },
+    });
+    const group = screen.getByRole("group", { name: "Child sessions and subagents" });
+    const children = within(group).getByRole("button", { name: "5 sessions · 1 working · 2 idle" });
+    expect(children).toHaveAttribute("data-state", "failed");
+    expect(within(group).getByRole("button", { name: "1 of 4 subagents running" })).toHaveAttribute(
+      "aria-controls",
+      children.getAttribute("aria-controls")
     );
+
+    list.update(
+      [
+        row("release", summary(1, 4)),
+        row("worker-0", { lineage: lineage("release"), badge: "idle" }),
+        row("worker-1", { lineage: lineage("release"), badge: "idle" }),
+      ],
+      { ...view, foldAll: "collapsed" }
+    );
+    const idle = screen.getByRole("button", { name: "2 child sessions" });
+    expect(idle).toHaveTextContent("2 child sessions");
+    expect(screen.getByText("2 idle")).toBeInTheDocument();
+    expect(idle).toHaveAccessibleDescription("2 sessions · 2 idle");
+    expect(idle).toHaveAttribute("title", "2 sessions · 2 idle");
   });
 
   // Invariant (#1846): Expand groups folds child session lists like Collapse all, opens no
@@ -1347,6 +1562,29 @@ describe("SessionList subagents", () => {
       expect(queryClient.getQueryCache().find({ queryKey })?.getObserversCount()).toBe(1);
     });
 
+    // UT-060: the row shows and speaks the line that the board card shows.
+    it.each([
+      [{ outcome: "delivered", left: 2 }, "Delivered · 2 left for you"],
+      [{}, "3 members · 1 needs you · 2 working"],
+    ])("Should show and speak the group line of a lead with %o", (facts, text) => {
+      const lead = row("lead", {
+        annotation: {
+          namespace: "swarm",
+          key: "sw_1",
+          kind: "lead",
+          name: "lead",
+          fold: false,
+          ...facts,
+        },
+        annotated: { total: 3, needs_you: 1, waiting: 0, working: 2 },
+      });
+      renderList({ sessions: [lead] });
+      expect(screen.getByTestId("session-sidebar-group-summary-lead")).toHaveTextContent(text);
+      expect(screen.getByTestId("session-sidebar-session-lead")).toHaveAccessibleName(
+        expect.stringContaining(text)
+      );
+    });
+
     it("Should keep the expanded branch and its keyboard menu when annotations change", async () => {
       const user = userEvent.setup();
       const items = parentWithChildren(8);
@@ -1375,18 +1613,21 @@ describe("SessionList subagents", () => {
       await user.keyboard("{Enter}");
       expect(await screen.findByTestId("session-row-archive-child-8")).toBeVisible();
 
-      update([
-        {
-          ...parent,
-          annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
-          annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
-        },
-        ...items.slice(1),
-      ]);
+      const lead = {
+        ...parent,
+        annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+        annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
+      } satisfies SessionPayload;
+      update([lead, ...items.slice(1)]);
       expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
         "aria-label",
         "Toggle 8 members · 2 need you"
       );
+      // Panel attention and the catalog's working count must both reach assistive technology.
+      update([{ ...lead, annotated: { ...lead.annotated, working: 3 } }, ...items.slice(1)]);
+      const toggle = screen.getByTestId("session-sidebar-thread-toggle-parent");
+      expect(toggle).toHaveAccessibleName("Toggle 8 members · 2 need you · 3 working");
+      expect(toggle).toHaveAttribute("title", "8 members · 2 need you · 3 working");
       expect(screen.getByTestId("session-row-archive-child-8")).toBeVisible();
       await user.keyboard("{Escape}");
       await waitFor(() => expect(trigger).toHaveFocus());
@@ -1772,6 +2013,10 @@ describe("SessionList subagents", () => {
     ).toEqual(["attention", "running", "failed", "done"]);
     const open = (title: string) =>
       within(branch).getByRole("button", { name: `Open ${title} · claude · Coder` });
+    expect(within(open("Subagent 3")).getByText("Subagent 3")).toHaveAttribute(
+      "title",
+      "Subagent 3"
+    );
     expect(open("Subagent 3")).toHaveAttribute("aria-description", "Working");
     expect(open("Subagent 4")).toHaveAttribute("aria-description", "Done");
     // Only a subagent that needs you says its state in words; the glyph says the rest.
@@ -1831,7 +2076,7 @@ describe("SessionList subagents", () => {
       )
     );
     const { queryClient } = renderList({ sessions: [parent], subagentThreadIds: [parent.id] });
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(agentsListOptions("foreign-workspace", "marketing").queryKey, [
         { ...primaryAgentFixture, name: "coder", label: "Foreign Coder" },
       ])
@@ -2315,9 +2560,9 @@ describe("SessionList subagents", () => {
     expect(drawerStore.getSnapshot().context.selected?.subagent.id).toBe("sub-1");
   });
 
-  // Issue #919: with both kinds, the indicators are segments of one control; the selected
+  // Both controls own one branch. The selected
   // segment folds the branch, the chevron reopens the first list, one list shows at a time.
-  it("Should switch between child sessions and subagents through the segmented control", async () => {
+  it("Should switch between child sessions and subagents through the two row controls", async () => {
     const user = userEvent.setup();
     const parent = row("parent", summary(1, 2));
     const child = row("plain", { lineage: lineage("parent") });
@@ -2854,7 +3099,7 @@ describe("SessionList subagents", () => {
       // Until the session batch reports (a canceled confirmation never does), nothing is sent.
       expect(writes(fetcher)).toEqual([]);
       const onSettled = vi.mocked(handler!).mock.calls[0]![1]!;
-      act(() => onSettled([{ id: "parent", status: parent }]));
+      void act(() => onSettled([{ id: "parent", status: parent }]));
       if (written)
         await waitFor(() => expect(writes(fetcher)).toEqual([`POST ${subagentPath(written)}`]));
       else {
@@ -3199,6 +3444,30 @@ describe("SessionList Pinned", () => {
     vi.unstubAllGlobals();
   });
 
+  it("Should keep the pin, title, and fold key while translating the header", () => {
+    const previous = getLocalePreference();
+    const toggleGroup = vi.fn();
+    try {
+      setLocalePreference("en");
+      renderList({ sessions: [], view: { ...view, pinned: pinnedRead([pinned]), toggleGroup } });
+      const section = screen.getByTestId("session-sidebar-pinned");
+      expect(section).toHaveAccessibleName("Pinned");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(section).toHaveAccessibleName("Fixadas");
+      expect(within(section).getByTestId("session-sidebar-session-pinned")).toHaveTextContent(
+        "Launch plan"
+      );
+      fireEvent.click(screen.getByTestId("session-sidebar-pinned-toggle"));
+      expect(toggleGroup).toHaveBeenCalledExactlyOnceWith("pinned");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should list pinned sessions above the list and show no empty state below them", async () => {
     const user = userEvent.setup();
     const toggleGroup = vi.fn();
@@ -3334,7 +3603,7 @@ describe("SessionList Pinned", () => {
 
     await user.click(screen.getByTestId(`session-row-pin-${listed.id}`));
     await waitFor(() => expect(screen.getByText(`Pinned ${listed.name}.`)).toBeInTheDocument());
-    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.click(filter);
     update([], { ...view, pinned: pinnedRead([pinnedListed, pinned]) });
 
@@ -3458,8 +3727,8 @@ describe("SessionList Pinned", () => {
 // Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
 // project folder › project › session folder, with only the segments that apply and the full path
 // in its tooltip and name (the separators live in the folder segments, never the project; the
-// truncation order is measured in a real browser by `session-pinned-location.spec.ts`); the regular
-// list keeps its rows as they were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
+// truncation order is measured in a real browser by `storybook-web.spec.ts`); the regular
+// list uses the same line for its scoped project badge. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
 // an empty shelf says how to pin. Owner: SessionList through its sidebar host.
 describe("SessionList Pinned location and shelf", () => {
   const PROJECT = primarySessionFixture.workspace_id ?? "";
@@ -3534,8 +3803,8 @@ describe("SessionList Pinned location and shelf", () => {
     vi.unstubAllGlobals();
   });
 
-  it("Should show a pinned row's path on its own line in Pinned only, with the path in its tooltip", async () => {
-    const regular = { ...sessions[0]!, folder_id: "sf-releases" };
+  it("Should give pinned and regular rows one location line and lead each tooltip with the full title and the path", async () => {
+    const regular = { ...sessions[0]!, workspace_id: PROJECT, folder_id: "sf-releases" };
     renderList({ sessions: [regular], view: allProjects({ pinned: pinnedRead([pinned]) }) });
 
     const line = await screen.findByTestId("session-row-location-pinned");
@@ -3547,12 +3816,15 @@ describe("SessionList Pinned location and shelf", () => {
       ])
     );
     const target = screen.getByTestId("session-sidebar-session-pinned");
-    expect(target.getAttribute("title")).toMatch(/^Clients › compozy › Releases\n/);
+    expect(target.getAttribute("title")).toMatch(/^Launch plan\nClients › compozy › Releases\n/);
     expect(target).toHaveAccessibleName(/in Clients › compozy › Releases/);
-    // The project moved up to the location line; the regular row keeps its badge and no line.
-    expect(screen.queryByTestId("session-row-project-pinned")).not.toBeInTheDocument();
-    expect(screen.getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
-    expect(screen.queryByTestId(`session-row-location-${regular.id}`)).not.toBeInTheDocument();
+    expect(within(line).getByTestId("session-row-project-pinned")).toHaveTextContent("compozy");
+    const regularLine = screen.getByTestId(`session-row-location-${regular.id}`);
+    expect(segments(regularLine)).toEqual([["project", "compozy"]]);
+    expect(within(regularLine).getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
+    const regularTarget = screen.getByTestId(`session-sidebar-session-${regular.id}`);
+    expect(regularTarget).toHaveAccessibleName(/in compozy/);
+    expect(regularTarget.getAttribute("title")).toMatch(/^Running work\ncompozy\n/);
   });
 
   it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {
@@ -3563,9 +3835,8 @@ describe("SessionList Pinned location and shelf", () => {
       folder_id: undefined,
       computerId: "cmp_devbox",
     };
-    const { update } = renderList({
-      sessions: [],
-      view: allProjects({
+    const remoteView = (offline: boolean) =>
+      allProjects({
         pinned: pinnedRead([remote], {
           computerBySessionId: new Map([
             [
@@ -3575,17 +3846,37 @@ describe("SessionList Pinned location and shelf", () => {
                 name: "devbox",
                 platform: "linux_x86_64",
                 iconKind: "server",
-                offline: false,
+                offline,
               },
             ],
           ]),
         }),
-      }),
-    });
+      });
+    const { update } = renderList({ sessions: [], view: remoteView(false) });
     // Outside any project folder and session folder: the project alone, no separator.
     const line = await screen.findByTestId("session-row-location-remote");
     expect(segments(line)).toEqual([["project", "ws_elsewhere"]]);
     expect(within(screen.getByTestId("session-sidebar-pinned")).getByText("devbox")).toBeVisible();
+    const target = screen.getByTestId("session-sidebar-session-remote");
+    expect(target).toHaveAccessibleName(/on devbox/);
+    expect(target.getAttribute("title")).toContain("devbox");
+
+    update([], remoteView(true));
+    const offlineTarget = screen.getByTestId("session-sidebar-session-remote");
+    expect(offlineTarget).toHaveAccessibleName(/on devbox \(Offline\)/);
+    expect(offlineTarget.getAttribute("title")).toContain("devbox (Offline)");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(offlineTarget).toHaveAccessibleName(/devbox \(offline\)/);
+      expect(offlineTarget.getAttribute("title")).toContain("devbox (offline)");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
 
     // A project's own list implies the project: the session folder alone, or no line.
     update([], { ...view, pinned: pinnedRead([pinned]) });
@@ -3743,6 +4034,27 @@ describe("SessionList row copy actions", () => {
     await chooseItem(user, screen.getByRole("menuitem", { name: "Copy title" }));
     expect(writeText).toHaveBeenLastCalledWith("Stopped work");
     await waitFor(() => expect(success).toHaveBeenLastCalledWith("Title copied"));
+  });
+
+  it("Should confirm a Portuguese title copy without translating the session title", async () => {
+    const previous = getLocalePreference();
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const success = vi.spyOn(toast, "success");
+    try {
+      setLocalePreference("pt-BR");
+      renderList();
+      fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-stopped"));
+      const menu = await screen.findByRole("menu");
+      await openSubmenu(user, within(menu).getByRole("menuitem", { name: "Copiar" }));
+      await chooseItem(user, await screen.findByRole("menuitem", { name: "Copiar título" }));
+      expect(writeText).toHaveBeenLastCalledWith("Stopped work");
+      await waitFor(() => expect(success).toHaveBeenLastCalledWith("Título copiado"));
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should copy the session's branch name from Copy ▸", async () => {
@@ -3951,7 +4263,7 @@ describe("SessionList provider marks", () => {
         }),
       ],
     });
-    act(() =>
+    void act(() =>
       queryClient.setQueryData(agentsListOptions("ws", "marketing").queryKey, [
         {
           ...primaryAgentFixture,
@@ -4280,7 +4592,7 @@ describe("SessionList provider marks", () => {
     const user = userEvent.setup();
     renderList({ sessions: [row("keyed", { runtime: runtime("codex", "gpt-6.1-sol") })] });
 
-    await user.click(screen.getByRole("searchbox", { name: "Filter sessions" }));
+    await user.click(screen.getByRole("searchbox", { name: "Search sessions" }));
     while (document.activeElement !== rowButton("keyed")) await user.tab();
     const tooltip = { selector: '[data-slot="tooltip-content"]' };
     expect(await screen.findByText("Codex · GPT-6.1 Sol", tooltip)).toBeInTheDocument();
@@ -4355,6 +4667,39 @@ describe("SessionList folders and manual order", () => {
     }
   );
 
+  // Invariant: a catalog refresh renders the rows that changed and leaves the others asleep, while
+  // the handlers that the list keeps for them still reach the latest ones of its owners.
+  it.each(["plain", "folder"] as const)(
+    "Should render only the changed row when a refresh moves it in a %s list",
+    body => {
+      const before = fakeLayout();
+      const after = fakeLayout();
+      const viewWith = (layout: typeof before) =>
+        body === "folder" ? { ...view, layout } : { ...view };
+      const { onSelect, update } = renderList({ sessions: layoutRows, view: viewWith(before) });
+      const [rootOne, filedOne, rootTwo] = layoutRows;
+      const refresh = shareCatalogData(
+        { sessions: layoutRows },
+        { sessions: structuredClone([{ ...rootTwo!, name: "Renamed two" }, rootOne!, filedOne!]) }
+      ) as { sessions: SessionPayload[] };
+
+      renderedRows.length = 0;
+      update(refresh.sessions, viewWith(after));
+      expect(screen.getByText("Renamed two")).toBeInTheDocument();
+      expect([...new Set(renderedRows)]).toEqual(["r2"]);
+
+      fireEvent.click(screen.getByTestId("session-sidebar-session-r1"));
+      expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }));
+      if (body === "plain") return;
+      const header = screen.getByTestId("session-sidebar-folder-fb-header");
+      fireEvent.dragStart(rowContainer("r1"));
+      fireEvent.dragOver(header);
+      fireEvent.drop(header);
+      expect(after.moveSession).toHaveBeenCalledWith("r1", "fb");
+      expect(before.moveSession).not.toHaveBeenCalled();
+    }
+  );
+
   // BR-11: folders and manual order live in one (workspace, profile) pair; a list
   // spanning pairs has no layout, so filed sessions render as plain rows.
   it("Should render filed sessions as plain rows where no single pair owns the list", async () => {
@@ -4425,8 +4770,8 @@ describe("SessionList folders and manual order", () => {
     renderList({ sessions: rows, view: { ...view, aggregate: true, scopeLabel: null } });
     await userEvent
       .setup()
-      .type(screen.getByRole("searchbox", { name: "Filter sessions" }), "unmatched query");
-    expect(screen.getByText(/No matching sessions/)).toBeVisible();
+      .type(screen.getByRole("searchbox", { name: "Search sessions" }), "unmatched query");
+    expect(screen.getByText("No sessions match “unmatched query”")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-session-r1")).not.toBeInTheDocument();
   });
 
@@ -4442,6 +4787,7 @@ describe("SessionList folders and manual order", () => {
     ]);
     await user.click(screen.getByRole("menuitem", { name: "New session" }));
     expect(onNewSession).toHaveBeenCalledWith();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     await user.click(screen.getByTestId("session-sidebar-new"));
     await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
@@ -5378,7 +5724,8 @@ describe("SessionList breadth and Group by", () => {
           { workspace_id: "", facets: facet(1) },
         ],
       },
-      { workspaces: WORKSPACES, lens: { profile: "default" } }
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
     );
   const grouped = (overrides: Partial<SessionListViewModel> = {}) =>
     sessionListViewFixture({
@@ -5857,7 +6204,8 @@ describe("SessionList breadth and Group by", () => {
     const empty = projectSessionGroup(
       "ws-gamma",
       { all: 0, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ groups: [empty], showEmptyProjects: true }) });
 
@@ -5874,7 +6222,8 @@ describe("SessionList breadth and Group by", () => {
       projectSessionGroup(
         "ws-alpha",
         { all: total, working: 0, needs_you: 0 },
-        { workspaces: WORKSPACES, lens: { profile: "default" } }
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
       );
     const list = renderList({ sessions: [], view: grouped({ groups: [alpha(1)] }) });
     expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
@@ -5888,7 +6237,8 @@ describe("SessionList breadth and Group by", () => {
     const empty = projectSessionGroup(
       "ws-gamma",
       { all: 0, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ groups: [empty], showEmptyProjects: true }) });
 
@@ -5920,9 +6270,9 @@ describe("SessionList breadth and Group by", () => {
       ),
     ];
     expect(headers.map(header => header.dataset.testid)).toEqual([
+      "session-sidebar-group-user",
       "session-sidebar-group-project:ws-alpha",
       "session-sidebar-group-project:ws-beta",
-      "session-sidebar-group-user",
     ]);
     const beta = screen.getByTestId("session-sidebar-group-project:ws-beta");
     expect(beta).toHaveAttribute("aria-expanded", "false");
@@ -5950,7 +6300,8 @@ describe("SessionList breadth and Group by", () => {
           { workspace_id: "ws-beta", facets: { ...facet(4, 2), working: 3 } },
         ],
       },
-      { workspaces: WORKSPACES, lens: { profile: "default" } }
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
     );
     renderList({
       sessions: [],
@@ -5968,7 +6319,9 @@ describe("SessionList breadth and Group by", () => {
     expect(within(beta).queryByRole("img", { name: "2 need you" })).not.toBeInTheDocument();
     const alpha = screen.getByTestId("session-sidebar-group-project:ws-alpha");
     expect(
-      within(alpha.firstElementChild as HTMLElement).getByRole("img", { name: "1 session working" })
+      within(alpha.firstElementChild as HTMLElement).getByRole("img", {
+        name: "1 session working",
+      })
     ).toBeInTheDocument();
   });
 
@@ -6020,6 +6373,8 @@ describe("SessionList breadth and Group by", () => {
       view: { ...view, badgeOf, catalog: sessionListCatalogFixture({ failed: true, retry }) },
     });
     expect(screen.getByText("Couldn’t load sessions.")).toBeVisible();
+    // A list that nobody could read is not an empty one.
+    expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
     const buttons = screen.getAllByRole("button", { name: /Retry/ });
     expect(buttons).toHaveLength(1);
     await userEvent.setup().click(buttons[0]!);
@@ -6063,7 +6418,8 @@ describe("SessionList breadth and Group by", () => {
   it("Should split a project group under All profiles into profile pairs", async () => {
     const groups = projectSessionGroups(
       { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(2) }] },
-      { workspaces: WORKSPACES, lens: { all_profiles: true } }
+      { workspaces: WORKSPACES, lens: { all_profiles: true } },
+      "en"
     );
     expect(groups[0]!.pair).toBeNull();
     renderList({
@@ -6131,7 +6487,7 @@ describe("SessionList breadth and Group by", () => {
     await user.click(screen.getByTestId("session-sidebar-new"));
     await user.click(await screen.findByTestId("session-sidebar-add-always-on"));
 
-    for (const place of ["Global", "Alpha", "Beta"]) {
+    for (const place of ["User", "Alpha", "Beta"]) {
       expect(await screen.findByRole("option", { name: new RegExp(place) })).toBeInTheDocument();
     }
   });
@@ -6140,7 +6496,8 @@ describe("SessionList breadth and Group by", () => {
     const user = userEvent.setup();
     const groups = projectSessionGroups(
       { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(2) }] },
-      { workspaces: WORKSPACES, lens: { all_profiles: true } }
+      { workspaces: WORKSPACES, lens: { all_profiles: true } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ aggregate: true, scopeLabel: null, groups }) });
 
@@ -6182,12 +6539,16 @@ describe("SessionList breadth and Group by", () => {
       expect(screen.getByRole("menuitem", { name: "Archive project" })).toBeVisible();
     });
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     toggle.focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");
     await user.click(await screen.findByRole("menuitem", { name: "Remove project" }));
     expect(await screen.findByRole("dialog", { name: "Remove Alpha?" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Remove Alpha?" })).not.toBeInTheDocument()
+    );
 
     // No project behind the User group: the click falls through and no project menu opens.
     expect(fireEvent.contextMenu(screen.getByTestId("session-sidebar-group-user"))).toBe(true);
@@ -6196,11 +6557,16 @@ describe("SessionList breadth and Group by", () => {
 
   it("Should drag a remote group row into a folder on the same computer", async () => {
     listedFolders.set("ws-alpha", [{ ...FOLDER, name: "Remote folder", profile_id: "default" }]);
-    const remote = projectSessionGroup("ws-alpha", facet(1), {
-      workspaces: WORKSPACES,
-      lens: { profile: "default" },
-      computerId: "cmp_remote",
-    });
+    const remote = projectSessionGroup(
+      "ws-alpha",
+      facet(1),
+      {
+        workspaces: WORKSPACES,
+        lens: { profile: "default" },
+        computerId: "cmp_remote",
+      },
+      "en"
+    );
     renderList({ sessions: [], view: grouped({ groups: [remote] }) });
 
     const source = await screen.findByTestId("session-sidebar-session-a1");
@@ -6225,12 +6591,16 @@ describe("SessionList breadth and Group by", () => {
   });
 
   it("Should omit controller project mutations from a synthesized empty remote project header", async () => {
-    const groups = projectGroupsForView([], {
-      showEmpty: true,
-      workspaces: WORKSPACES,
-      lens: { profile: "default" },
-      computerId: "cmp_remote",
-    });
+    const groups = projectGroupsForView(
+      [],
+      {
+        showEmpty: true,
+        workspaces: WORKSPACES,
+        lens: { profile: "default" },
+        computerId: "cmp_remote",
+      },
+      "en"
+    );
     renderList({ sessions: [], view: grouped({ groups }) });
 
     const toggle = await screen.findByTestId("session-sidebar-group-project:ws-alpha");
@@ -6361,10 +6731,10 @@ describe("SessionList breadth and Group by", () => {
         .getByTestId("session-sidebar-group-project:ws-beta-header")
         .closest("[data-slot='project-folder-member']")
     ).not.toBeNull();
-    // Placed root projects lead in their order; never-placed ones follow in switcher order.
+    // User always sits first in Group by: Project, followed by project folders and root projects.
     expect(groupHeaders()).toEqual([
-      "session-sidebar-group-project:ws-beta",
       "session-sidebar-group-user",
+      "session-sidebar-group-project:ws-beta",
       "session-sidebar-group-project:ws-alpha",
     ]);
     // A project folder starts no session of its own.
@@ -6411,8 +6781,10 @@ describe("SessionList breadth and Group by", () => {
 
   // jsdom reports zero-size boxes, so every pointer lands on the target's lower half ("after").
   it("Should drag projects into, within, and out of a folder, and never a folder into a project", async () => {
+    // Unplaced `@user` sorts first in Group by: Project, so place `ws-alpha` first in root to test reordering it after `@user`.
     const { layout, view: foldered } = projectFoldered([
       { workspace_id: "ws-beta", folder_id: "wf-1", position: 0 },
+      { workspace_id: "ws-alpha", position: 0 },
     ]);
     renderList({ sessions: [], view: foldered });
     const header = (key: string) => screen.getByTestId(`session-sidebar-group-${key}-header`);
@@ -6513,11 +6885,533 @@ describe("SessionList breadth and Group by", () => {
     update([], grouped({ totals: { needsYou: 0, working: 0, idle: 0 } }));
     expect(screen.queryByTestId("session-sidebar-totals")).not.toBeInTheDocument();
   });
+
+  // Invariant: a text keeps only the groups that hold a match, counts those matches in the header,
+  // and marks the archived and the Later rows that it finds.
+  it("Should keep the groups that match a text and mark their archived and Later rows", async () => {
+    const matches = [
+      row("raise", "ws-alpha", {
+        name: "Raise the gateway timeout",
+        later: { parked_at: "2026-10-30T09:00:00Z", pending_messages: 0 },
+      }),
+      row("runbook", "ws-alpha", {
+        name: "Runbook: gateway timeouts",
+        state: "stopped",
+        archived_at: "2026-10-28T09:00:00Z",
+      }),
+    ];
+    const reads = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      const url = new URL((input as Request).url);
+      if (url.pathname !== "/api/sessions") return reads(input, init);
+      const found = url.searchParams.get("workspace_id") === "ws-alpha" ? matches : [];
+      return Response.json({
+        sessions: found,
+        page: { has_more: false, limit: 100, total: found.length },
+      });
+    });
+    renderList({
+      sessions: [],
+      view: grouped({
+        search: "gateway",
+        setSearch: vi.fn(),
+        groupFilters: { q: "gateway", archive: "include", later: "include", limit: 100 },
+      }),
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-sidebar-group-project:ws-beta")).not.toBeInTheDocument()
+    );
+    expect(screen.queryByTestId("session-sidebar-group-user")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-group-project:ws-alpha")).toHaveTextContent("2");
+    await screen.findByTestId("session-sidebar-session-runbook");
+    const rowOf = (id: string) =>
+      within(
+        screen
+          .getByTestId(`session-sidebar-session-${id}`)
+          .closest<HTMLElement>("[data-slot=session-list-row]")!
+      );
+    expect(rowOf("runbook").getByText("Archived")).toBeVisible();
+    expect(rowOf("raise").getByText("Later")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Search all sessions" })).not.toBeInTheDocument();
+  });
+
+  it("Should name the text once when no group holds a match", async () => {
+    const reads = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) =>
+      new URL((input as Request).url).pathname === "/api/sessions"
+        ? Response.json({ sessions: [], page: { has_more: false, limit: 100, total: 0 } })
+        : reads(input, init)
+    );
+    renderList({
+      sessions: [],
+      view: grouped({
+        search: "kubernetes",
+        setSearch: vi.fn(),
+        groupFilters: { q: "kubernetes", archive: "include", later: "include", limit: 100 },
+      }),
+    });
+
+    expect(await screen.findByText("No sessions match “kubernetes”")).toBeVisible();
+    expect(screen.queryByTestId("session-sidebar-group-project:ws-alpha")).not.toBeInTheDocument();
+  });
 });
 
 // Invariant: a rail that has not answered yet says so with row-shaped placeholders under one busy
 // status. It never poses as an empty list, and a refetch over rows it already has never swaps them
 // for placeholders. Owner: SessionList through its sidebar host (the canonical suite above).
+describe("SessionList search field", () => {
+  const field = () => screen.getByRole("searchbox", { name: "Search sessions" });
+
+  // Invariant: a search on a shelf stays there, and its last row carries the text to every session.
+  it.each([
+    { shelf: "archive", none: "No archived sessions match “audit”" },
+    { shelf: "later", none: "No sessions in Later match “audit”" },
+  ] as const)("Should leave the $shelf shelf with its text", async ({ shelf, none }) => {
+    const user = userEvent.setup();
+    const setShelf = vi.fn();
+    const setSearch = vi.fn();
+    renderList({ sessions: [], view: { ...view, shelf, search: "audit", setSearch, setShelf } });
+
+    expect(screen.getByText(none)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Search all sessions" }));
+    expect(setShelf).toHaveBeenCalledExactlyOnceWith("active");
+    expect(setSearch).not.toHaveBeenCalled();
+    expect(field()).toHaveFocus();
+  });
+
+  it("Should move from the field to the first result and clear the text with Escape", async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await user.type(field(), "Stopped");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("session-sidebar-session-stopped")).toHaveFocus();
+
+    await user.click(field());
+    await user.keyboard("{Escape}");
+    expect(field()).toHaveValue("");
+    expect(screen.getByTestId("session-sidebar-session-running")).toBeVisible();
+  });
+
+  it("Should return the list to its place when the text is cleared", () => {
+    renderList();
+    const scroller = () => document.querySelector<HTMLElement>("[data-session-list-scroll]")!;
+    scroller().scrollTop = 240;
+
+    fireEvent.change(field(), { target: { value: "Stopped" } });
+    expect(scroller().scrollTop).toBe(0);
+    fireEvent.change(field(), { target: { value: "" } });
+    expect(scroller().scrollTop).toBe(240);
+  });
+
+  // Invariant: a session where only a message has the text comes after the title matches, once, and
+  // the list says "no match" only when neither a title nor a message has it.
+  describe("in the messages", () => {
+    const corpus = [
+      { session: sessions[1]!, messages: [] },
+      {
+        session: { ...sessions[2]!, id: "spoken", name: "Nightly review" },
+        messages: [
+          {
+            sequence: 7,
+            author: "operator" as const,
+            at: "2026-10-28T09:00:00Z",
+            text: "The gateway stopped at night",
+          },
+        ],
+      },
+    ];
+    let answer: Promise<void>;
+    let truncated = { sessions: false, messages: false, targets: false };
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+    beforeEach(() => {
+      answer = Promise.resolve();
+      truncated = { sessions: false, messages: false, targets: false };
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL((input as Request).url);
+        if (url.pathname !== "/api/sessions/search") {
+          return Response.json({ error: "not found" }, { status: 404 });
+        }
+        await answer;
+        const found = searchSessionFixtures(corpus, url.searchParams.get("q") ?? "");
+        return Response.json({ ...found, truncated });
+      });
+    });
+    afterEach(() => {
+      fetcher.mockRestore();
+      resetProfileViews();
+    });
+
+    const searching = (
+      search: string,
+      overrides: Partial<SessionListViewModel> = {}
+    ): SessionListViewModel => ({
+      ...view,
+      search,
+      setSearch: vi.fn(),
+      groupFilters: { q: search },
+      messageScopes: [{ all_workspaces: true }],
+      ...overrides,
+    });
+    const filteredOut = (search: string) =>
+      searching(search, {
+        listFilters: {
+          ...DEFAULT_SESSION_LIST_FILTERS,
+          agent: { match: "is" as const, values: ["reviewer"] },
+        },
+        filtering: true,
+        catalog: sessionListCatalogFixture({ total: 0 }),
+      });
+
+    it("Should go from the title matches into the messages with the arrows and open at the message", async () => {
+      const user = userEvent.setup();
+      const setSearch = vi.fn();
+      const { onSelect } = renderList({
+        sessions: [sessions[1]!],
+        view: searching("stopped", { setSearch }),
+      });
+
+      const group = await screen.findByRole("region", { name: "In messages" });
+      const result = within(group).getByRole("button", { name: /Nightly review/ });
+      expect(result).toHaveTextContent("The gateway stopped at night");
+      expect(within(group).queryByText("Stopped work")).not.toBeInTheDocument();
+
+      await user.click(field());
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByTestId("session-sidebar-session-stopped")).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(result).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "spoken" }));
+      expect(sessionFindRequestStore.getSnapshot().context.request).toMatchObject({
+        session: sessionRowKey({ sessionId: "spoken" }),
+        sequence: 7,
+      });
+
+      await user.keyboard("{Escape}");
+      expect(setSearch).toHaveBeenCalledExactlyOnceWith("");
+      expect(field()).toHaveFocus();
+    });
+
+    it("Should keep the message rows when the filters leave no title match", async () => {
+      renderList({ sessions: [], view: filteredOut("gateway") });
+
+      expect(await screen.findByRole("region", { name: "In messages" })).toBeVisible();
+      expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+    });
+
+    // Invariant: a match stays in the list. A limited answer hides a message row only when the list
+    // has a row of the same session on screen, whatever the titles say.
+    it.each([
+      {
+        name: "with a filter that no title can pass",
+        count: "2+",
+        search: "from:me stopped",
+        listed: [],
+        truncated: { sessions: false, messages: true, targets: false },
+        rows: [/Stopped work/, /Stopped gateway/],
+      },
+      {
+        name: "with more titles than the answer has",
+        count: "1",
+        search: "stopped",
+        listed: [sessions[1]!],
+        truncated: { sessions: true, messages: false, targets: false },
+        rows: [/Stopped gateway/],
+      },
+    ])(
+      "Should keep each message row of a limited answer $name",
+      async ({ count, search, listed, truncated, rows }) => {
+        const said = [{ ...corpus[1]!.messages[0]!, text: "The gateway stopped at night" }];
+        const answered = searchSessionFixtures(
+          [
+            { session: sessions[1]!, messages: said },
+            {
+              session: { ...sessions[2]!, id: "unloaded", name: "Stopped gateway" },
+              messages: said,
+            },
+          ],
+          "from:me stopped"
+        );
+        const filters = search.includes(":") ? answered.query.filters : [];
+        fetcher.mockImplementation(async input =>
+          new URL((input as Request).url).pathname === "/api/sessions/search"
+            ? Response.json({ ...answered, query: { ...answered.query, filters }, truncated })
+            : Response.json({ error: "not found" }, { status: 404 })
+        );
+        renderList({ sessions: listed, view: searching(search) });
+
+        const group = await screen.findByRole("region", { name: "In messages" });
+        // Only a cut of this group makes its count open.
+        expect(within(group).getByText(count)).toBeVisible();
+        const results = within(group).getAllByRole("button", { name: /Stopped (work|gateway)/ });
+        expect(results).toHaveLength(rows.length);
+        for (const [index, title] of rows.entries())
+          expect(results[index]).toHaveTextContent(title);
+      }
+    );
+
+    // Invariant: a file or a command alone is a search too, so its sessions are results of the list.
+    it("Should show the sessions that used a file and open one at its last use", async () => {
+      const user = userEvent.setup();
+      const used = {
+        sequence: 41,
+        kind: "file" as const,
+        action: "edit" as const,
+        target: "packages/ui/src/tokens.css",
+        uses: 6,
+        at: "2026-10-28T09:00:00Z",
+      };
+      fetcher.mockImplementation(async input =>
+        new URL((input as Request).url).pathname === "/api/sessions/search"
+          ? Response.json(
+              searchSessionFixtures([{ ...corpus[1]!, targets: [used] }], "file:tokens.css")
+            )
+          : Response.json({ error: "not found" }, { status: 404 })
+      );
+      const { onSelect } = renderList({ sessions: [], view: filteredOut("file:tokens.css") });
+
+      const group = await screen.findByRole("region", { name: "Files and commands" });
+      const result = within(group).getByRole("button", { name: /Nightly review/ });
+      expect(result).toHaveTextContent("packages/ui/src/tokens.css");
+      expect(result).toHaveTextContent("Changed 6 times");
+      expect(screen.getByText("1 result")).toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+
+      await user.click(result);
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "spoken" }));
+      expect(sessionFindRequestStore.getSnapshot().context.request).toMatchObject({
+        session: sessionRowKey({ sessionId: "spoken" }),
+        sequence: 41,
+        text: "",
+      });
+    });
+
+    it("Should not blame the index when the search refuses a text", async () => {
+      fetcher.mockImplementation(async input =>
+        new URL((input as Request).url).pathname === "/api/sessions/search"
+          ? Response.json({ error: "use a search of 512 bytes or less" }, { status: 400 })
+          : Response.json({ error: "not found" }, { status: 404 })
+      );
+      renderList({ sessions: [], view: filteredOut("gateway ".repeat(80)) });
+
+      expect(
+        await screen.findByText("Search can't use this text. Try a shorter one.")
+      ).toBeVisible();
+      expect(screen.queryByText(/Message search isn't available/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^No sessions match/)).not.toBeInTheDocument();
+    });
+
+    // Invariant: the count that the list announces is exact, or the limit comes with it.
+    it.each([
+      {
+        name: "a cut search without results",
+        group: "messages",
+        shown: () => renderList({ sessions: [], view: filteredOut("ci") }),
+        count: "",
+      },
+      {
+        name: "more titles than the answer has, without a filter",
+        group: "sessions",
+        shown: () => renderList({ sessions: [sessions[1]!], view: searching("stopped work") }),
+        count: "1 result",
+      },
+    ])("Should say that $name did not read everything", async ({ group, shown, count }) => {
+      truncated = { ...truncated, [group]: true };
+      shown();
+
+      const limit = "The search didn't read everything. Try a longer word or add a filter.";
+      // One is the note on screen, and one is in the region that a screen reader reads.
+      await waitFor(() => expect(screen.getAllByText(limit)).toHaveLength(2));
+      expect(document.querySelector("[data-slot='session-list-search-count']")).toHaveTextContent(
+        `${count}${limit}`
+      );
+      expect(screen.queryByTestId("session-sidebar-filter-empty") !== null).toBe(count === "");
+    });
+
+    // Invariant: the route refuses a text that only has filters, so the list never sends one. It
+    // names the first bad value, or it asks for a word. The index has no part in it.
+    it.each([
+      { search: "project:nope ", says: "No project named “nope”", bad: true },
+      {
+        search: "before:yesterdayish project:nope ",
+        says: "“yesterdayish” isn't a date. Use before:2026-12-31 or before:7d.",
+        bad: true,
+      },
+      {
+        search: "project:alpha from:nobody ",
+        says: "“nobody” isn't an author. Use from:me or from:agent.",
+        bad: true,
+      },
+      {
+        search: "project:alpha is:archived ",
+        says: "Add a word to search, or use file: or cmd:.",
+        bad: false,
+      },
+      {
+        search: "project:alpha before:2026-1",
+        says: "Add a word to search, or use file: or cmd:.",
+        bad: false,
+      },
+    ])("Should answer $search without a search", async ({ search, says, bad }) => {
+      fetcher.mockImplementation(async input =>
+        new URL((input as Request).url).pathname === "/api/sessions/search"
+          ? Response.json({ error: "add a word to search" }, { status: 400 })
+          : Response.json({ error: "not found" }, { status: 404 })
+      );
+      renderList({
+        sessions: [],
+        view: { ...filteredOut(search), workspaces: [{ id: "ws_alpha", name: "Alpha" }] },
+      });
+
+      expect(await screen.findByText(says)).toBeVisible();
+      const paths = fetcher.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
+      expect(paths).not.toContain("/api/sessions/search");
+      expect(screen.queryByText(/Message search isn't available/)).not.toBeInTheDocument();
+      expect(screen.queryAllByText(/^No project named/)).toHaveLength(
+        says.startsWith("No project") ? 1 : 0
+      );
+      expect(screen.queryAllByText(/^No sessions match/)).toHaveLength(bad ? 1 : 0);
+    });
+
+    it("Should wait for the messages before it says that nothing matches", async () => {
+      let send = () => {};
+      answer = new Promise(resolve => {
+        send = resolve;
+      });
+      renderList({ sessions: [], view: filteredOut("kubernetes") });
+
+      await waitFor(() => {
+        const paths = fetcher.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
+        expect(paths).toContain("/api/sessions/search");
+      });
+      expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+      send();
+      const empty = await screen.findByTestId("session-sidebar-filter-empty");
+      expect(empty).toHaveTextContent("No sessions match “kubernetes”");
+      expect(within(empty).getByRole("button", { name: "Clear filters" })).toBeVisible();
+    });
+
+    // Invariant: the messages never come from a session that the shelf or a filter excludes, so
+    // each request has them all, and there is no request while a label cannot be read.
+    it.each([
+      { shelf: "active", archive: "include", later: "include" },
+      { shelf: "archive", archive: "only", later: "exclude" },
+      { shelf: "later", archive: "exclude", later: "only" },
+    ] as const)(
+      "Should ask only for the filtered sessions of the $shelf shelf",
+      async ({ shelf, archive, later }) => {
+        const scopeId = `message-filters-${shelf}`;
+        const requests: URLSearchParams[] = [];
+        let labelsAnswer = false;
+        fetcher.mockImplementation(async input => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+            "http://localhost"
+          );
+          if (url.pathname === "/api/sessions/search") {
+            requests.push(url.searchParams);
+            return Response.json(searchSessionFixtures(corpus, "gateway"));
+          }
+          if (url.pathname === "/api/session-labels" && labelsAnswer) {
+            return Response.json({
+              revision: "c2",
+              groups: [],
+              labels: [
+                {
+                  id: "lbl_urgent",
+                  name: "Urgent",
+                  name_key: "urgent",
+                  color: "#EF4444",
+                  group_id: null,
+                  position: 0,
+                  archived: false,
+                },
+              ],
+            });
+          }
+          if (url.pathname === "/api/sessions") {
+            return Response.json({
+              sessions: [],
+              label_catalog_revision: "c2",
+              page: { has_more: false, limit: 100, total: 0 },
+            });
+          }
+          return Response.json({ error: "unavailable" }, { status: 503 });
+        });
+        setProfileView({ kind: "profile", profile: "default" });
+        sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf });
+        sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy: "none" });
+        sessionSidebarStore.trigger.filtersChanged({
+          scopeId,
+          filters: {
+            ...DEFAULT_SESSION_LIST_FILTERS,
+            agent: { match: "is", values: ["reviewer"] },
+          },
+        });
+        sessionSidebarStore.trigger.labelViewChanged({
+          scopeId,
+          viewKey: sessionLabelViewKey("all", "default"),
+          view: {
+            ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+            include: [{ computerId: "local", profileId: "default", id: "lbl_urgent" }],
+          },
+        });
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        function WindowList() {
+          const windowView = useSessionListView({ scope: { kind: "all" }, search: "gateway" });
+          return (
+            <SessionSidebar
+              open
+              sessions={windowView.catalog?.sessions ?? []}
+              disconnected={false}
+              collapsedThreadIds={[]}
+              subagentThreadIds={[]}
+              view={windowView}
+              onThreadBranchChange={vi.fn()}
+              onSelectSession={vi.fn()}
+              onNewSession={vi.fn()}
+              sessionActions={sessionLifecycleActionsFixture()}
+            />
+          );
+        }
+        render(
+          <QueryClientProvider client={queryClient}>
+            <AgentIdentityProvider>
+              <WindowScopeContext value={scopeId}>
+                <WindowList />
+              </WindowScopeContext>
+            </AgentIdentityProvider>
+          </QueryClientProvider>
+        );
+
+        const labelCatalog = sessionLabelCatalogOptions("default");
+        await waitFor(() =>
+          expect(queryClient.getQueryState(labelCatalog.queryKey)?.status).toBe("error")
+        );
+        expect(requests).toEqual([]);
+
+        labelsAnswer = true;
+        await act(() => queryClient.refetchQueries({ queryKey: labelCatalog.queryKey }));
+        expect(await screen.findByRole("region", { name: "In messages" })).toBeVisible();
+        expect(requests).not.toHaveLength(0);
+        for (const request of requests) {
+          expect(Object.fromEntries(request)).toMatchObject({
+            q: "gateway",
+            profile: "default",
+            agents: "reviewer",
+            label: "lbl_urgent",
+            label_catalog_revision: "c2",
+            archive,
+            later,
+          });
+        }
+      }
+    );
+  });
+});
+
 describe("SessionList loading", () => {
   const loadingView = (overrides: Partial<SessionListViewModel> = {}) => ({
     ...view,
@@ -6537,7 +7431,7 @@ describe("SessionList loading", () => {
     ).toBeGreaterThan(3);
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
     // The rail's own controls are real and already usable while its rows load.
-    expect(screen.getByRole("searchbox", { name: "Filter sessions" })).toBeEnabled();
+    expect(screen.getByRole("searchbox", { name: "Search sessions" })).toBeEnabled();
     expect(screen.getByTestId("session-sidebar-new")).toBeEnabled();
 
     update(sessions, { ...view, catalog: sessionListCatalogFixture({ sessions }) });
@@ -6605,5 +7499,1900 @@ describe("SessionList loading", () => {
       region.querySelectorAll('[data-slot="session-list-row-skeleton"]').length
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
+  });
+
+  // UT-001: Root picker search, single select/replace/clear, multiple toggles, create success then
+  // failed apply offers saved definition for retry without changing root, and child row has no editor.
+  it("Should edit root labels via picker, offer retry on create-then-apply failure, and omit label editor on child rows (UT-001)", async () => {
+    const user = userEvent.setup();
+    const groups = [
+      {
+        id: "g-prio",
+        name: "Priority",
+        name_key: "priority",
+        mode: "single" as const,
+        position: 0,
+      },
+      { id: "g-area", name: "Area", name_key: "area", mode: "multiple" as const, position: 1 },
+    ];
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    let catalogLabels: Array<{
+      id: string;
+      name: string;
+      name_key: string;
+      color: string;
+      group_id: string | null;
+      position: number;
+      archived: boolean;
+    }> = [
+      {
+        id: "l-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "g-prio",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "l-high",
+        name: "High",
+        name_key: "high",
+        color: "#F97316",
+        group_id: "g-prio",
+        position: 1,
+        archived: false,
+      },
+      {
+        id: "l-web",
+        name: "Web",
+        name_key: "web",
+        color: "#3B82F6",
+        group_id: "g-area",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "l-api",
+        name: "API",
+        name_key: "api",
+        color: "#06B6D4",
+        group_id: "g-area",
+        position: 1,
+        archived: false,
+      },
+    ];
+    let catalogRev = "c1";
+    let rootRev = "r1";
+    let rootLabelIds = ["l-urgent"];
+    let failNextApply = false;
+    const patchBodies: unknown[] = [];
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/session-labels") && method === "GET") {
+        return jsonResp({ revision: catalogRev, groups, labels: catalogLabels });
+      }
+      if (url.includes("/api/session-labels/edits") && method === "POST") {
+        const created = {
+          id: "l-release",
+          name: "Release",
+          name_key: "release",
+          color: "#22C55E",
+          group_id: null,
+          position: 0,
+          archived: false,
+        };
+        catalogLabels = [...catalogLabels, created];
+        catalogRev = "c2";
+        return jsonResp({
+          revision: catalogRev,
+          groups,
+          labels: catalogLabels,
+          label: created,
+        });
+      }
+      if (url.includes("/labels") && method === "GET") {
+        return jsonResp({
+          root_id: "root-1",
+          revision: rootRev,
+          catalog_revision: catalogRev,
+          label_ids: rootLabelIds,
+        });
+      }
+      if (url.includes("/labels") && method === "PATCH") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          add?: string[];
+          remove?: string[];
+          clear_group?: string;
+        };
+        patchBodies.push(parsed);
+        if (failNextApply) {
+          failNextApply = false;
+          return jsonResp(
+            { code: "session_label_stale", error: "Root changed concurrently." },
+            409
+          );
+        }
+        const next = new Set(rootLabelIds);
+        if (parsed.clear_group) {
+          for (const l of catalogLabels) if (l.group_id === parsed.clear_group) next.delete(l.id);
+        }
+        for (const id of parsed.remove ?? []) next.delete(id);
+        for (const id of parsed.add ?? []) {
+          const added = catalogLabels.find(l => l.id === id);
+          if (added?.group_id === "g-prio") {
+            for (const l of catalogLabels) if (l.group_id === "g-prio") next.delete(l.id);
+          }
+          next.add(id);
+        }
+        rootLabelIds = [...next];
+        rootRev = `r${Number(rootRev.slice(1)) + 1}`;
+        return jsonResp({
+          root_id: "root-1",
+          revision: rootRev,
+          catalog_revision: catalogRev,
+          label_ids: rootLabelIds,
+        });
+      }
+      return jsonResp({});
+    });
+
+    const rootSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-1",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-1",
+      label_revision: "r1",
+      session_labels: [catalogLabels[0]!],
+    };
+    const childSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "child-1",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-1",
+      lineage: { parent_session_id: "root-1" } as SessionPayload["lineage"],
+    };
+
+    // Child row gets no Labels item in its menu tree; root row does.
+    const menuActions = {
+      pendingAction: null,
+      onRename: vi.fn(),
+      onStop: vi.fn(),
+      onArchive: vi.fn(),
+      onUnarchive: vi.fn(),
+      onDelete: vi.fn(),
+    };
+    const rootTree = sessionMenuTree({
+      session: rootSession,
+      actions: menuActions,
+      testIdPrefix: "session-row",
+      onCopy: vi.fn(),
+      onLabels: vi.fn(),
+    });
+    const childTree = sessionMenuTree({
+      session: childSession,
+      actions: menuActions,
+      testIdPrefix: "session-row",
+      onCopy: vi.fn(),
+      onLabels: vi.fn(),
+    });
+    expect(rootTree.some(node => node.kind === "item" && node.id === "labels")).toBe(true);
+    expect(childTree.some(node => node.kind === "item" && node.id === "labels")).toBe(false);
+
+    // Render picker directly against the live QueryClient + fetch handlers.
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const onOpenChange = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={onOpenChange} targets={[rootSession]} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // Replace Single value (Urgent -> High), then toggle Multiple values (Web + API).
+    await user.click(await screen.findByText("High"));
+    await waitFor(() => expect(rootLabelIds).toContain("l-high"));
+    await user.click(screen.getByText("Web"));
+    await waitFor(() => expect(rootLabelIds).toContain("l-web"));
+    await user.click(screen.getByText("API"));
+    await waitFor(() => expect(rootLabelIds).toContain("l-api"));
+
+    // Clear Single value.
+    await user.click(screen.getByRole("button", { name: /Clear Priority/i }));
+    await waitFor(() => expect(rootLabelIds).not.toContain("l-high"));
+
+    // Quick-create succeeds on catalog, then fails on root apply -> offers Retry without losing created label.
+    failNextApply = true;
+    const search = screen.getByRole("searchbox", { name: /Search labels/i });
+    await user.type(search, "Release");
+    await user.click(await screen.findByRole("button", { name: /Create .Release./i }));
+    await user.click(screen.getByRole("button", { name: /Create and apply/i }));
+    expect(
+      await screen.findByText(/Release was created, but could not be applied/i)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => expect(rootLabelIds).toContain("l-release"));
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
+  it("Should find a label without its accents and pick the spelling that was typed", async () => {
+    const user = userEvent.setup();
+    const label = (id: string, name: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#10B981",
+      group_id: null,
+      position,
+      archived: false,
+    });
+    const catalog = {
+      revision: "c1",
+      groups: [],
+      labels: [label("l-accent", "Revisão", 0), label("l-plain", "Revisao", 1)],
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = input instanceof Request ? input.url : String(input);
+      return new Response(JSON.stringify(url.includes("/api/session-labels") ? catalog : {}), {
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const targets = ["root-1", "root-2"].map(id => ({
+      ...primarySessionFixture,
+      id,
+      profile_name: "default",
+      label_root_id: id,
+      session_labels: [],
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={vi.fn()} targets={targets} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const box = (name: string) =>
+      within(screen.getByText(name).closest("label")!).getByRole("checkbox");
+    const search = await screen.findByRole("searchbox", { name: /Search labels/i });
+    await screen.findByText("Revisão");
+    await user.type(search, "revisao");
+
+    // An input method sends this Enter to accept its word, so it must not pick a label.
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+    expect(box("Revisao")).not.toBeChecked();
+
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(box("Revisao")).toBeChecked();
+    expect(box("Revisão")).not.toBeChecked();
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
+  // UT-005: Bulk picker skips non-root descendants, refuses mixed-owner application, and retries only failed root.
+  it("Should skip descendants, refuse mixed-owner bulk edits, and retry only failed roots (UT-005)", async () => {
+    const user = userEvent.setup();
+    const groups = [
+      {
+        id: "g-prio",
+        name: "Priority",
+        name_key: "priority",
+        mode: "single" as const,
+        position: 0,
+      },
+    ];
+    const catalogLabels = [
+      {
+        id: "l-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "g-prio",
+        position: 0,
+        archived: false,
+      },
+    ];
+    let failRoot2Once = true;
+    const patchedIds: string[] = [];
+    const rootStateById = new Map<string, { revision: string; labelIds: string[] }>([
+      ["root-1", { revision: "r1", labelIds: [] }],
+      ["root-2", { revision: "r1", labelIds: [] }],
+    ]);
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/session-labels") && method === "GET") {
+        return jsonResp({ revision: "c1", groups, labels: catalogLabels });
+      }
+      if (url.includes("/labels") && method === "GET") {
+        const match = /\/sessions\/([^/]+)\/labels/.exec(url);
+        const sid = match?.[1] ?? "";
+        const state = rootStateById.get(sid) ?? { revision: "r1", labelIds: [] };
+        return jsonResp({
+          root_id: sid,
+          revision: state.revision,
+          catalog_revision: "c1",
+          label_ids: state.labelIds,
+        });
+      }
+      if (url.includes("/labels") && method === "PATCH") {
+        const match = /\/sessions\/([^/]+)\/labels/.exec(url);
+        const sid = match?.[1] ?? "";
+        patchedIds.push(sid);
+        if (sid === "root-2" && failRoot2Once) {
+          failRoot2Once = false;
+          return jsonResp({ code: "session_label_stale", error: "Stale revision" }, 409);
+        }
+        rootStateById.set(sid, { revision: "r2", labelIds: ["l-urgent"] });
+        return jsonResp({
+          root_id: sid,
+          revision: "r2",
+          catalog_revision: "c1",
+          label_ids: ["l-urgent"],
+        });
+      }
+      return jsonResp({});
+    });
+
+    const root1: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-1",
+      name: "Root One",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-1",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const root2: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-2",
+      name: "Root Two",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-2",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const remoteRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-remote",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-remote",
+      session_labels: [],
+    };
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    // Mixed owners refuse bulk apply.
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={vi.fn()} targets={[root1, remoteRoot]} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(
+      await screen.findByText(
+        /Select sessions from one computer and profile to edit labels together/i
+      )
+    ).toBeInTheDocument();
+    unmount();
+
+    // Same-owner bulk apply with 1 skipped child and 1 partial failure -> retry only failed root-2.
+    const onOpenChange = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPickerContext value={vi.fn()}>
+            <SessionLabelPicker
+              open
+              onOpenChange={onOpenChange}
+              targets={[root1, root2]}
+              skippedCount={1}
+            />
+          </SessionLabelPickerContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText(/1 child skipped/i)).toBeInTheDocument();
+    await user.click(await screen.findByText("Urgent"));
+    await user.click(screen.getByRole("button", { name: /Apply to 2 sessions/i }));
+    expect(await screen.findByText(/Root Two/i)).toBeInTheDocument();
+    expect(patchedIds).toEqual(["root-1", "root-2"]);
+
+    patchedIds.length = 0;
+    await user.click(screen.getByRole("button", { name: /Retry failed/i }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(patchedIds).toEqual(["root-2"]);
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
+  it("Should open root picker via Shift+F10 context menu and return focus to initiating control on Escape via production SessionLabelPickerHost (UT-001)", async () => {
+    const user = userEvent.setup();
+    const root: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-kb",
+      name: "Keyboard root",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-kb",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(computerRegistryKeys.list(), { computers: [] });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/session-labels")) {
+        return new Response(
+          JSON.stringify({
+            revision: "c1",
+            groups: [
+              { id: "g-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+            ],
+            labels: [
+              {
+                id: "l-high",
+                name: "High",
+                name_key: "high",
+                color: "#F97316",
+                group_id: "g-prio",
+                position: 0,
+                archived: false,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.includes("/api/computers")) {
+        return new Response(JSON.stringify(DEFAULT_COMPUTERS_LIST), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <SessionLabelPickerHost>
+          <SessionSidebar
+            open
+            sessions={[root]}
+            collapsedThreadIds={[]}
+            subagentThreadIds={[]}
+            onThreadBranchChange={vi.fn()}
+            disconnected={false}
+            view={view}
+            onSelectSession={vi.fn()}
+            onNewSession={vi.fn()}
+            sessionActions={{
+              pendingAction: null,
+              pendingSessionIds: [],
+              onStop: vi.fn(),
+              onRename: vi.fn(),
+              onArchive: vi.fn(),
+              onUnarchive: vi.fn(),
+              onDelete: vi.fn(),
+              onStopMany: vi.fn(),
+              onArchiveMany: vi.fn(),
+              onUnarchiveMany: vi.fn(),
+              onMoveToLater: vi.fn(),
+              onMoveToLaterMany: vi.fn(),
+              onBackFromLater: vi.fn(),
+              onBackFromLaterMany: vi.fn(),
+              onMarkSeen: vi.fn(),
+              onMarkSeenMany: vi.fn(),
+              onMakeTopLevelMany: vi.fn(),
+              onMoveUnderMany: vi.fn(),
+              onDeleteMany: vi.fn(),
+            }}
+          />
+        </SessionLabelPickerHost>
+      ),
+    });
+    const catchAll = createRoute({ getParentRoute: () => rootRoute, path: "$" });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([catchAll]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <RouterProvider router={router} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const rowBtn = await screen.findByTestId("session-sidebar-session-root-kb");
+    rowBtn.focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    const labelsItem = await screen.findByRole("menuitem", { name: /^Labels…$/i });
+    await user.click(labelsItem);
+
+    // Picker opens through real SessionLabelPickerHost and displays catalog search + High label.
+    expect(await screen.findByTestId("session-label-picker")).toBeInTheDocument();
+    expect(await screen.findByText("High")).toBeInTheDocument();
+
+    // Pressing Escape closes the picker and production focus handling restores focus to the row control.
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-label-picker")).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("session-row-actions-root-kb"))
+    );
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+});
+
+describe("Always-on unified session list (IT-006)", () => {
+  afterEach(() => {
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+    mockEnsureAgentInstanceMain.mockReset();
+    mockUnarchiveAgentInstance.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  function alwaysOnSession(
+    id: string,
+    overrides: Partial<SessionPayload> = {},
+    summaryOverrides: Partial<NonNullable<SessionPayload["instance_summary"]>> = {}
+  ): SessionPayload {
+    return {
+      ...primarySessionFixture,
+      id,
+      name: "Release Captain",
+      agent_name: "release-captain",
+      runtime: sessionRuntimeWithModel("claude"),
+      instance_id: `ainst-${id}`,
+      instance_summary: {
+        active_schedules_count: 2,
+        checks_enabled: true,
+        daily_budget_exceeded: false,
+        instance_id: `ainst-${id}`,
+        last_check_at: "2026-12-18T00:00:00Z",
+        last_check_status: "ok",
+        next_wake_at: "2026-12-18T08:00:00Z",
+        pause_reason: "",
+        pending_proposals_count: 2,
+        pending_skill_reviews_count: 0,
+        state: "active",
+        unread_failures_count: 0,
+        ...summaryOverrides,
+      },
+      ...overrides,
+    };
+  }
+
+  it("Should render always-on mains inline with 24px AgentMark, plain status, no legacy strip, and zero nested buttons", () => {
+    const ao = alwaysOnSession("ao-1", { board_column: "needs_you" });
+    const regular: SessionPayload = {
+      ...primarySessionFixture,
+      id: "reg-1",
+      name: "Fix sidebar layout",
+      instance_id: undefined,
+      instance_summary: null,
+    };
+    renderList({ sessions: [ao, regular] });
+
+    expect(screen.queryByTestId("always-on-row")).toBeNull();
+    const rowButton = screen.getByTestId("session-sidebar-session-ao-1");
+    expect(rowButton).toHaveAttribute("data-always-on-row", "release-captain");
+    expect(screen.getByTestId("always-on-avatar-cell-ao-1")).toBeInTheDocument();
+    expect(screen.getByTestId("always-on-line2-ao-1")).toHaveTextContent("2 need you");
+    // Raw provider/model stays out of the row at rest (lives in hover card).
+    expect(rowButton).not.toHaveTextContent("claude-opus-5-5");
+    expect(rowButton).not.toHaveTextContent("Claude Opus");
+    // Zero nested interactive <button> inside <button>.
+    expect(rowButton.querySelector("button")).toBeNull();
+  });
+
+  it("Should switch mutually exclusive Needs you | Pinned tabs, deduplicate lower rows, and suppress Needs you under Attention sort", async () => {
+    const user = userEvent.setup();
+    const needsRow = alwaysOnSession("ao-needs", { board_column: "needs_you" });
+    const pinnedRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "pin-1",
+      name: "Pinned task",
+      pinned_at: "2026-12-18T00:00:00Z",
+    };
+    const quietRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "quiet-1",
+      name: "Quiet task",
+    };
+
+    const { update } = renderList({
+      sessions: [needsRow, quietRow],
+      view: sessionListViewFixture({
+        sort: "last_activity",
+        needsYou: { sessions: [needsRow], loading: false, more: false },
+        pinned: {
+          sessions: [pinnedRow],
+          loading: false,
+          more: false,
+          failed: false,
+          retry: vi.fn(),
+        },
+      }),
+    });
+
+    const tabs = screen.getByRole("group", { name: "Priority views" });
+    expect(within(tabs).getByRole("button", { name: /Needs you/i })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(within(tabs).getByRole("button", { name: /Pinned/i })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
+    expect(screen.getAllByTestId("session-sidebar-session-ao-needs")).toHaveLength(1);
+    expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
+
+    // Switching to Pinned hides Needs you rows and shows Pinned rows.
+    await user.click(within(tabs).getByRole("button", { name: /Pinned/i }));
+    expect(within(tabs).getByRole("button", { name: /Pinned/i })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();
+
+    // Sort by: Attention first suppresses the Needs you tab, leaving Pinned alone.
+    update(
+      [needsRow, quietRow],
+      sessionListViewFixture({
+        sort: "attention",
+        needsYou: { sessions: [needsRow], loading: false, more: false },
+        pinned: {
+          sessions: [pinnedRow],
+          loading: false,
+          more: false,
+          failed: false,
+          retry: vi.fn(),
+        },
+      })
+    );
+    expect(screen.queryByTestId("session-sidebar-priority-tabs")).toBeNull();
+    expect(screen.getByTestId("session-sidebar-pinned")).toBeInTheDocument();
+  });
+
+  // The folder list renders the lower rows too: a lone Needs you row stays out of it, a Needs you
+  // root stays there only as context for the children the tab omits, and a quiet root stays a
+  // thread when the tab shows its only child (a swarm lead with a member that asks).
+  it("Should keep a lone Needs you row out of the folder list and a Needs you root as context", () => {
+    const needsRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "needs-parent",
+      name: "Needs parent",
+      board_column: "needs_you",
+    };
+    const loneRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "lone-needs",
+      name: "Lone needs",
+      board_column: "needs_you",
+    };
+    const quietChild: SessionPayload = {
+      ...primarySessionFixture,
+      id: "quiet-child",
+      name: "Quiet child",
+      tree_parent_session_id: "needs-parent",
+    };
+    const quietLead: SessionPayload = {
+      ...primarySessionFixture,
+      id: "quiet-lead",
+      name: "Quiet lead",
+    };
+    const askingMember: SessionPayload = {
+      ...primarySessionFixture,
+      id: "asking-member",
+      name: "Asking member",
+      board_column: "needs_you",
+      tree_parent_session_id: "quiet-lead",
+    };
+    renderList({
+      sessions: [needsRow, quietChild, loneRow, quietLead, askingMember],
+      view: sessionListViewFixture({
+        sort: "last_activity",
+        needsYou: { sessions: [needsRow, loneRow, askingMember], loading: false, more: false },
+        layout: {
+          folders: [],
+          createFolder: vi.fn(),
+          renameFolder: vi.fn(async () => undefined),
+          deleteFolder: vi.fn(async () => undefined),
+          moveFolder: vi.fn(),
+          reorderFolders: vi.fn(),
+          moveSession: vi.fn(),
+          moveSessions: vi.fn(async () => undefined),
+          reorderSessions: vi.fn(),
+        },
+      }),
+    });
+
+    expect(screen.getAllByTestId("session-sidebar-session-lone-needs")).toHaveLength(1);
+    expect(
+      within(screen.getByTestId("session-sidebar-needs-you")).getByTestId(
+        "session-sidebar-session-lone-needs"
+      )
+    ).toBeInTheDocument();
+    const root = screen.getByTestId("session-sidebar-root");
+    expect(within(root).getByTestId("session-sidebar-thread-needs-parent")).toBeInTheDocument();
+    expect(within(root).getByTestId("session-sidebar-session-quiet-child")).toBeInTheDocument();
+    const leadThread = within(root).getByTestId("session-sidebar-thread-quiet-lead");
+    expect(
+      within(leadThread).getByTestId("session-sidebar-session-quiet-lead")
+    ).toBeInTheDocument();
+    expect(screen.getAllByTestId("session-sidebar-session-asking-member")).toHaveLength(1);
+    expect(
+      within(screen.getByTestId("session-sidebar-needs-you")).getByTestId(
+        "session-sidebar-session-asking-member"
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("Should render archived always-on agents with inline Restore and surface 409 agent_instance_conflict errors", async () => {
+    const user = userEvent.setup();
+    const errorToast = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const archivedAo = alwaysOnSession(
+      "ao-arch",
+      { archived_at: "2026-12-18T00:00:00Z", state: "stopped" },
+      { state: "archived", pending_proposals_count: 0 }
+    );
+
+    mockUnarchiveAgentInstance.mockResolvedValueOnce(
+      agentInstanceFixture({ id: "ainst-ao-arch", state: "paused" })
+    );
+
+    renderList({
+      sessions: [archivedAo],
+      view: sessionListViewFixture({ shelf: "archive" }),
+    });
+
+    expect(screen.getByTestId("always-on-line2-ao-arch")).toHaveTextContent("Archived · read-only");
+    const restoreBtn = screen.getByTestId("always-on-restore-ao-arch");
+    await user.click(restoreBtn);
+    await waitFor(() =>
+      expect(mockUnarchiveAgentInstance).toHaveBeenCalledWith({
+        id: "ainst-ao-arch",
+        profile_name: "default",
+      })
+    );
+
+    // 409 conflict surfaces the server conflict message via toast.
+    mockUnarchiveAgentInstance.mockRejectedValueOnce(
+      new AgentInstanceApiError(
+        "Another active Release Captain already exists in this scope.",
+        409,
+        "agent_instance_conflict"
+      )
+    );
+    await user.click(restoreBtn);
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith(
+        "Another active Release Captain already exists in this scope."
+      )
+    );
+  });
+
+  it("Should show conditional missing-main recovery bar and open the created main session via ensure-main", async () => {
+    const user = userEvent.setup();
+    const missing = agentInstanceFixture({
+      id: "ainst-missing",
+      label: "Inbox Watcher",
+      agent_name: "inbox-watcher",
+      workspace_id: "",
+      scope: "@user",
+      state: "active",
+      main_session_id: "",
+    });
+    mockListAgentInstances.mockResolvedValue([missing]);
+    mockEnsureAgentInstanceMain.mockResolvedValueOnce({
+      ...missing,
+      main_session_id: "sess-created-main",
+    });
+
+    const { onSelect } = renderList({
+      sessions: [],
+      view: sessionListViewFixture({ shelf: "active", allProjects: true }),
+    });
+
+    const startBtn = await screen.findByTestId("missing-main-start-ainst-missing");
+    expect(screen.getByTestId("missing-main-recovery-ainst-missing")).toHaveTextContent(
+      "Inbox Watcher"
+    );
+    await user.click(startBtn);
+
+    await waitFor(() =>
+      expect(mockEnsureAgentInstanceMain).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "ainst-missing" })
+      )
+    );
+    await waitFor(() =>
+      expect(onSelect).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "sess-created-main", agent_name: "inbox-watcher" })
+      )
+    );
+  });
+});
+
+// Invariant: the archive cleanup dialog, with its date picker and calendar locales, loads on the
+// first open and not with the session list.
+// Owning layer: the session list. Canonical suite: this file.
+describe("ArchivedCleanup", () => {
+  beforeEach(() => {
+    // The counts and the last run stay in flight: only the dialog's own load matters here.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {}))
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should load the cleanup dialog on the first open", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ArchivedCleanup
+          view={{ ...view, shelf: "archive", archivedCount: 3, allProjects: true }}
+          testIdPrefix="session-sidebar"
+        />
+      </QueryClientProvider>
+    );
+    const open = screen.getByTestId("session-sidebar-archived-cleanup-open");
+    expect(archivedCleanupDialog.loads).toBe(0);
+
+    fireEvent.click(open);
+    expect(await screen.findByTestId("archived-cleanup-confirm")).toBeInTheDocument();
+    expect(archivedCleanupDialog.loads).toBe(1);
+  });
+});
+
+// #2471 US-003/US-004/US-006: under Drawer a project header carries a toggle for its always-on
+// agents (count and signal from the instance read), the project's rows hold no agent, and the open
+// block reads `instance_threads=only`. Only the toggle moves a drawer; a closed one keeps a
+// needs-you request and the open session visible.
+describe("Always-on drawer (#2471)", () => {
+  const WORKSPACES = [{ id: "ws-alpha", name: "Alpha" }];
+  const facet = (all: number) => ({
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    all,
+    working: 0,
+    needs_you: 0,
+    finished: 0,
+    idle: all,
+    board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+  });
+  const groups = () =>
+    projectSessionGroups(
+      { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(1) }] },
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
+    );
+  const agents = (
+    count: number,
+    patch: (index: number) => Partial<AgentInstancePayload> = () => ({})
+  ) =>
+    Array.from({ length: count }, (_, index) =>
+      agentInstanceFixture({
+        id: `ainst-${index}`,
+        main_session_id: `sess-main-${index}`,
+        workspace_id: "ws-alpha",
+        ...patch(index),
+      })
+    );
+  const row = (id: string, patch: Partial<SessionPayload> = {}) =>
+    ({
+      ...primarySessionFixture,
+      id,
+      name: `Session ${id}`,
+      archived_at: null,
+      state: "active",
+      workspace_id: "ws-alpha",
+      profile_id: "default",
+      profile_name: "default",
+      ...patch,
+    }) as SessionPayload;
+  const MAIN = row("sess-main-0", { name: "Triage main", instance_id: "ainst-0" });
+  const OWN = row("own-1", { name: "My own work" });
+  const DRAWER_PROFILES = ["default", "marketing"].map(name => ({
+    id: name,
+    name,
+    color: "",
+    icon: "",
+    emoji: "",
+    archived_at: null,
+  }));
+
+  let opened: Set<string>;
+  let onlyStatus: number;
+  let details: Record<string, SessionPayload>;
+  let fetcher: MockInstance<typeof globalThis.fetch>;
+  const toggle = vi.fn<(key: string) => void>();
+
+  function drawerView(overrides: Partial<SessionListViewModel> = {}) {
+    return sessionListViewFixture({
+      ...view,
+      storedGroupBy: "project",
+      groupBy: "project",
+      groupByOptions: ["none", "project"],
+      groupFilters: { limit: 100, instance_threads: "exclude" },
+      groups: groups(),
+      alwaysOn: "drawer",
+      alwaysOnPlacement: "drawer",
+      placementParams: { instance_threads: "exclude" },
+      alwaysOnDrawers: { isOpen: key => opened.has(key), toggle },
+      ...overrides,
+    });
+  }
+
+  function catalogReads() {
+    return fetcher.mock.calls
+      .map(([input]) => new URL((input as Request).url))
+      .filter(url => url.pathname === "/api/sessions");
+  }
+
+  beforeEach(() => {
+    opened = new Set();
+    onlyStatus = 200;
+    details = {};
+    mockUnreadAgentProfiles.profiles = [];
+    toggle.mockReset();
+    fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL((input as Request).url);
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      if (url.pathname.endsWith("/session-folders")) return json({ folders: [] });
+      if (url.pathname === "/api/workspaces") return json({ workspaces: [] });
+      if (url.pathname === "/api/profiles") return json(DRAWER_PROFILES);
+      const detail = details[url.pathname.replace("/api/sessions/", "")];
+      if (detail) return json({ session: detail });
+      if (url.pathname !== "/api/sessions") return json({ error: "not found" }, 404);
+      const mode = url.searchParams.get("instance_threads");
+      if (mode === "only" && onlyStatus !== 200) return json({ error: "down" }, onlyStatus);
+      return json({
+        sessions: mode === "only" ? [MAIN] : [OWN],
+        page: { has_more: false, limit: 100 },
+        ...(mode ? { instance_threads: mode } : {}),
+      });
+    });
+  });
+
+  afterEach(() => {
+    fetcher.mockRestore();
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+    resetProfileViews();
+  });
+
+  it("UT-020/UT-022/UT-034: Should place the toggle after the group toggle and open a block of agent rows above the project's own", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(4));
+    const user = userEvent.setup();
+    const { update } = renderList({ sessions: [], view: drawerView() });
+
+    const drawer = await screen.findByRole("button", {
+      name: "Always-on agents, 4, collapsed",
+    });
+    expect(drawer).toHaveAttribute("aria-expanded", "false");
+    expect(drawer.previousElementSibling).toBe(
+      screen.getByTestId("session-sidebar-group-project:ws-alpha")
+    );
+    expect(drawer.nextElementSibling).not.toBeNull();
+    expect(await screen.findByText("My own work")).toBeInTheDocument();
+    expect(screen.queryByText("Triage main")).not.toBeInTheDocument();
+    // The project's rows read without instance threads.
+    expect(
+      catalogReads().every(url => url.searchParams.get("instance_threads") === "exclude")
+    ).toBe(true);
+
+    await user.click(drawer);
+    expect(toggle).toHaveBeenCalledWith("project:ws-alpha");
+
+    opened.add("project:ws-alpha");
+    update([], drawerView());
+    const block = await screen.findByTestId(
+      "session-sidebar-group-project:ws-alpha-always-on-drawer-block"
+    );
+    expect(await within(block).findByText("Triage main")).toBeInTheDocument();
+    expect(catalogReads().some(url => url.searchParams.get("instance_threads") === "only")).toBe(
+      true
+    );
+    const openToggle = screen.getByRole("button", { name: "Always-on agents, 4, expanded" });
+    expect(openToggle).toHaveAttribute("aria-expanded", "true");
+    expect(openToggle).toHaveAttribute("aria-controls", block.id);
+    expect(openToggle).not.toHaveAttribute("aria-current");
+    // The block sits above the project's own rows.
+    expect(
+      block.compareDocumentPosition(screen.getByText("My own work")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("Should page the open drawer with Load more past its first page", async () => {
+    const user = userEvent.setup();
+    mockListAgentInstances.mockResolvedValue(agents(11));
+    const mains = Array.from({ length: 11 }, (_, index) =>
+      row(`sess-main-${index}`, { name: `Agent main ${index}`, instance_id: `ainst-${index}` })
+    );
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      const url = new URL((input as Request).url);
+      if (url.pathname !== "/api/sessions" || url.searchParams.get("instance_threads") !== "only") {
+        return base(input, init);
+      }
+      const second = url.searchParams.get("cursor") === "page-2";
+      return new Response(
+        JSON.stringify({
+          sessions: second ? mains.slice(10) : mains.slice(0, 10),
+          page: second
+            ? { has_more: false, limit: 100 }
+            : { has_more: true, limit: 100, next_cursor: "page-2" },
+          instance_threads: "only",
+        }),
+        { headers: { "content-type": "application/json" } }
+      );
+    });
+    opened.add("project:ws-alpha");
+    renderList({ sessions: [], view: drawerView() });
+
+    const block = await screen.findByTestId(
+      "session-sidebar-group-project:ws-alpha-always-on-drawer-block"
+    );
+    expect(await within(block).findByText("Agent main 9")).toBeInTheDocument();
+    expect(within(block).queryByText("Agent main 10")).not.toBeInTheDocument();
+    await user.click(within(block).getByRole("button", { name: "Load more" }));
+    expect(await within(block).findByText("Agent main 10")).toBeInTheDocument();
+    expect(within(block).queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
+  it("UT-025: Should keep the toggle, with its signal, and hide the block while the project group is collapsed", async () => {
+    mockListAgentInstances.mockResolvedValue(
+      agents(2, index => (index === 0 ? { needs_attention: true } : {}))
+    );
+    opened.add("project:ws-alpha");
+    const toggleGroup = vi.fn<(key: string) => void>();
+    const user = userEvent.setup();
+    renderList({
+      sessions: [],
+      view: drawerView({ collapsedGroupKeys: new Set(["project:ws-alpha"]), toggleGroup }),
+    });
+
+    // The rows are hidden, so the toggle reads closed and keeps the signal (US-003 AC-6).
+    const drawer = await screen.findByRole("button", {
+      name: "Always-on agents, 2, collapsed, 1 needs you",
+    });
+    expect(drawer).toHaveAttribute("aria-expanded", "false");
+    expect(drawer.querySelector('[data-slot="always-on-drawer-needs-you"]')).not.toBeNull();
+    expect(
+      screen.queryByTestId("session-sidebar-group-project:ws-alpha-always-on-drawer-block")
+    ).not.toBeInTheDocument();
+    // Opening it shows its rows: the group expands, and the remembered open flag stays.
+    await user.click(drawer);
+    expect(toggleGroup).toHaveBeenCalledWith("project:ws-alpha");
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("Should open a closed drawer and expand its collapsed group from the toggle", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    const toggleGroup = vi.fn<(key: string) => void>();
+    const user = userEvent.setup();
+    renderList({
+      sessions: [],
+      view: drawerView({ collapsedGroupKeys: new Set(["project:ws-alpha"]), toggleGroup }),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" }));
+    expect(toggle).toHaveBeenCalledWith("project:ws-alpha");
+    expect(toggleGroup).toHaveBeenCalledWith("project:ws-alpha");
+  });
+
+  it("Should say the agents failed to load, and retry, instead of dropping the drawer", async () => {
+    const pending: ((reason: Error) => void)[] = [];
+    mockListAgentInstances.mockImplementation(
+      () => new Promise((_resolve, reject) => pending.push(reject))
+    );
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView() });
+
+    // The status region is mounted, and empty, before the read settles, so the failure only fills
+    // its text and screen readers announce it.
+    const prefix = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    const status = await screen.findByTestId(`${prefix}-status`);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.queryByTestId(`${prefix}-retry`)).not.toBeInTheDocument();
+
+    await act(async () => pending.forEach(reject => reject(new Error("down"))));
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(screen.getByTestId(`${prefix}-status`)).toBe(status);
+    expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
+    // Retry sits beside the region, not inside it.
+    const retry = screen.getByTestId(`${prefix}-retry`);
+    expect(status).not.toContainElement(retry);
+    let recover: (rows: AgentInstancePayload[]) => void = () => undefined;
+    mockListAgentInstances
+      .mockReset()
+      .mockImplementation(() => new Promise(resolve => (recover = resolve)));
+    await user.click(retry);
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    // While the reread runs, Retry stays mounted and focused, and the status keeps its text.
+    expect(retry).toBeInTheDocument();
+    expect(retry).toHaveFocus();
+    expect(status).toHaveTextContent("Couldn’t load always-on agents");
+    await act(async () => recover(agents(2)));
+    expect(
+      await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+    // Recovered: the region stays mounted and empties again.
+    expect(status).toBeEmptyDOMElement();
+  });
+
+  it("Should report a profile the read could not reach beside the agents it did, and reread [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    mockUnreadAgentProfiles.profiles = ["default"];
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView() });
+
+    const prefix = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    // The agents the read reached keep their toggle, and the gap is said with a Retry beside it.
+    expect(
+      await screen.findByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+    const status = screen.getByTestId(`${prefix}-status`);
+    expect(status).toHaveTextContent("Couldn’t load always-on agents");
+
+    const reads = mockListAgentInstances.mock.calls.length;
+    mockUnreadAgentProfiles.profiles = [];
+    await user.click(screen.getByTestId(`${prefix}-retry`));
+    await waitFor(() => expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+    expect(
+      screen.getByRole("button", { name: "Always-on agents, 2, collapsed" })
+    ).toBeInTheDocument();
+  });
+
+  it("Should report an unread profile as a failure where no agent here was read [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(1, () => ({ workspace_id: "ws-other" })));
+    mockUnreadAgentProfiles.profiles = ["default"];
+    renderList({ sessions: [], view: drawerView() });
+
+    const prefix = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    await waitFor(() =>
+      expect(screen.getByTestId(`${prefix}-status`)).toHaveTextContent(
+        "Couldn’t load always-on agents"
+      )
+    );
+    expect(screen.getByTestId(`${prefix}-retry`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
+  });
+
+  it("Should report once, at list level, an unread profile whose project group is hidden [#2471]", async () => {
+    // All profiles reads default and marketing; marketing's agents went unread, so its agent-only
+    // project has no rows and no read resident, and its group is hidden.
+    setProfileView({ kind: "aggregate" });
+    mockListAgentInstances.mockResolvedValue([]);
+    mockUnreadAgentProfiles.profiles = ["marketing"];
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView({ groups: [] }) });
+
+    const status = await screen.findByTestId("session-sidebar-always-on-read-status");
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
+
+    const reads = mockListAgentInstances.mock.calls.length;
+    mockUnreadAgentProfiles.profiles = [];
+    await user.click(screen.getByTestId("session-sidebar-always-on-read-retry"));
+    await waitFor(() => expect(mockListAgentInstances.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+  });
+
+  it("Should report a failed read at list level when no group is shown, and retry [#2471]", async () => {
+    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView({ groups: [] }) });
+
+    const status = await screen.findByTestId("session-sidebar-always-on-read-status");
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    mockListAgentInstances.mockReset().mockResolvedValue(agents(1));
+    await user.click(screen.getByTestId("session-sidebar-always-on-read-retry"));
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+  });
+
+  it("Should report a failed read at list level beside the shown group's own notice [#2471 O-1]", async () => {
+    // Under All projects a project that holds only agents is hidden without its agent read, so the
+    // list says so even while shown groups carry their own notices.
+    mockListAgentInstances.mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView({ allProjects: true }) });
+
+    const group = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    const list = "session-sidebar-always-on-read";
+    await waitFor(() =>
+      expect(screen.getByTestId(`${list}-status`)).toHaveTextContent(
+        "Couldn’t load always-on agents"
+      )
+    );
+    expect(screen.getByTestId(`${group}-status`)).toHaveTextContent(
+      "Couldn’t load always-on agents"
+    );
+    // One list-level notice, with its own Retry and test ids beside the group's.
+    expect(screen.getAllByTestId(`${list}-status`)).toHaveLength(1);
+    expect(screen.getAllByTestId(`${list}-retry`)).toHaveLength(1);
+    expect(screen.getByTestId(`${list}-retry`)).not.toBe(screen.getByTestId(`${group}-retry`));
+
+    mockListAgentInstances.mockReset().mockResolvedValue(agents(1));
+    await user.click(screen.getByTestId(`${list}-retry`));
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId(`${list}-status`)).toBeEmptyDOMElement());
+    expect(screen.getByTestId(`${group}-status`)).toBeEmptyDOMElement();
+  });
+
+  it("Should leave an unread profile to the shown group that reports it, never twice [#2471]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    mockUnreadAgentProfiles.profiles = ["default"];
+    renderList({ sessions: [], view: drawerView() });
+
+    const group = "session-sidebar-group-project:ws-alpha-always-on-drawer-read-status";
+    await waitFor(() =>
+      expect(screen.getByTestId(group)).toHaveTextContent("Couldn’t load always-on agents")
+    );
+    expect(screen.getByTestId("session-sidebar-always-on-read-status")).toBeEmptyDOMElement();
+    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
+  });
+
+  it("UT-026: Should show no toggle for a project without agents, and Inline shows none either", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(2, () => ({ workspace_id: "ws-other" })));
+    const { update } = renderList({ sessions: [], view: drawerView() });
+    // The toolbar's Always-on shelf toggle is always shown (US-007); only drawer toggles count.
+    const drawerToggles = () =>
+      document.querySelectorAll('[data-testid$="-always-on-drawer"]').length;
+    expect(await screen.findByText("My own work")).toBeInTheDocument();
+    expect(drawerToggles()).toBe(0);
+
+    mockListAgentInstances.mockResolvedValue(agents(2));
+    update([], drawerView({ alwaysOnPlacement: "inline", placementParams: {} }));
+    expect(await screen.findByText("My own work")).toBeInTheDocument();
+    expect(drawerToggles()).toBe(0);
+  });
+
+  it("UT-028: Should show the read-error notice with retry when the open drawer's read fails", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(1));
+    onlyStatus = 500;
+    opened.add("project:ws-alpha");
+    renderList({ sessions: [], view: drawerView() });
+
+    expect(
+      await screen.findByTestId(
+        "session-sidebar-group-project:ws-alpha-always-on-drawer-block-retry"
+      )
+    ).toBeInTheDocument();
+    // The header count stays from the instance read.
+    expect(
+      screen.getByRole("button", { name: "Always-on agents, 1, expanded" })
+    ).toBeInTheDocument();
+  });
+
+  it("UT-029: Should cap the count at 99+", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(100));
+    renderList({ sessions: [], view: drawerView() });
+
+    const drawer = await screen.findByRole("button", { name: "Always-on agents, 99+, collapsed" });
+    expect(within(drawer).getByText("99+")).toBeInTheDocument();
+  });
+
+  it("UT-033/UT-035: Should mark the closed toggle with the needs-you signal and the open agent", async () => {
+    mockListAgentInstances.mockResolvedValue(
+      agents(4, index => (index === 0 ? { needs_attention: true } : { activity: "working" }))
+    );
+    renderList({ sessions: [], view: drawerView(), currentSessionId: "sess-main-0" });
+
+    const drawer = await screen.findByRole("button", {
+      name: "Always-on agents, 4, collapsed, 1 needs you",
+    });
+    expect(drawer).toHaveAttribute("aria-current", "page");
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("UT-033: Should plate the toggle for a child of the main and not for a child of an operator fork of it [BUG-2]", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(1));
+    const lineage = (kind: string, parent: string) =>
+      ({ kind, parent_session_id: parent, root_session_id: "sess-main-0" }) as never;
+    details = {
+      "fork-1": row("fork-1", { lineage: lineage("fork", "sess-main-0") }),
+      "fork-child": row("fork-child", { lineage: lineage("spawn", "fork-1") }),
+      "child-1": row("child-1", { lineage: lineage("spawn", "sess-main-0") }),
+    };
+    const { update } = renderList({
+      sessions: [],
+      view: drawerView(),
+      currentSessionId: "fork-child",
+    });
+    const drawer = await screen.findByRole("button", { name: "Always-on agents, 1, collapsed" });
+    // The walk reads the fork's own lineage before it settles outside the thread.
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(
+          ([input]) => new URL((input as Request).url).pathname === "/api/sessions/fork-1"
+        )
+      ).toBe(true)
+    );
+    await waitFor(() => expect(drawer).not.toHaveAttribute("aria-current"));
+
+    update([], drawerView(), "child-1");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Always-on agents, 1, collapsed" })
+      ).toHaveAttribute("aria-current", "page")
+    );
+  });
+
+  it("UT-035: Should name the toggle in Brazilian Portuguese", async () => {
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      mockListAgentInstances.mockResolvedValue(
+        agents(4, index => ({ needs_attention: index === 0 }))
+      );
+      renderList({ sessions: [], view: drawerView() });
+      expect(
+        await screen.findByRole("button", {
+          name: "Agentes sempre ativos, 4, recolhida, 1 precisa de você",
+        })
+      ).toBeInTheDocument();
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
+  it("UT-050: Should put one drawer at the top of a flat list", async () => {
+    mockListAgentInstances.mockResolvedValue(agents(3));
+    renderList({
+      sessions: [OWN],
+      view: drawerView({
+        storedGroupBy: "none",
+        groupBy: "none",
+        groupByOptions: ["none"],
+        groups: [],
+        catalog: sessionListCatalogFixture({ sessions: [OWN] }),
+        scope: { kind: "project", workspaceId: "ws-alpha" },
+        lens: { profile: "default" },
+      }),
+    });
+
+    const drawer = await screen.findByRole("button", { name: "Always-on agents, 3, collapsed" });
+    expect(drawer.closest('[data-slot="always-on-top-drawer"]')).not.toBeNull();
+    expect(
+      drawer.compareDocumentPosition(screen.getByText("My own work")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("UT-010: Should offer the Always-on agents choice in the List's View options only", async () => {
+    const user = userEvent.setup();
+    const setAlwaysOn = vi.fn();
+    renderList({ view: { ...view, alwaysOn: "inline", setAlwaysOn } });
+
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    expect(await screen.findByTestId("session-sidebar-always-on-inline")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByRole("menuitemradio", { name: "Avatar strip" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitemradio", { name: "Drawer" }));
+    expect(setAlwaysOn).toHaveBeenCalledWith("drawer");
+  });
+});
+
+// #2471 US-005/US-006: under Avatar strip each project or profile group carries the restored strip
+// of its own agents (User-scope agents in the User group), the group's rows read without instance
+// threads, and a headerless list gets one strip at its top. A suspended placement renders none.
+describe("Always-on strip (#2471)", () => {
+  const WORKSPACES = [{ id: "ws-alpha", name: "Alpha" }];
+  const facet = (all: number) => ({
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    all,
+    working: 0,
+    needs_you: 0,
+    finished: 0,
+    idle: all,
+    board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+  });
+  const OWN = {
+    ...primarySessionFixture,
+    id: "own-1",
+    name: "My own work",
+    archived_at: null,
+    state: "active",
+    workspace_id: "ws-alpha",
+    profile_id: "default",
+    profile_name: "default",
+  } as SessionPayload;
+  const AGENTS = [
+    agentInstanceFixture({ id: "alpha-agent", workspace_id: "ws-alpha", label: "Alpha agent" }),
+    agentInstanceFixture({
+      id: "user-agent",
+      workspace_id: "",
+      scope: "@user",
+      label: "User agent",
+    }),
+    agentInstanceFixture({
+      id: "ops-agent",
+      workspace_id: "ws-alpha",
+      label: "Ops agent",
+      profile_id: "prof-ops",
+      profile_name: "ops",
+    }),
+  ];
+  let fetcher: MockInstance<typeof globalThis.fetch>;
+
+  function stripView(overrides: Partial<SessionListViewModel> = {}) {
+    return sessionListViewFixture({
+      ...view,
+      storedGroupBy: "project",
+      groupBy: "project",
+      groupByOptions: ["none", "project", "profile"],
+      groupFilters: { limit: 100, instance_threads: "exclude" },
+      groups: projectSessionGroups(
+        {
+          by_workspace: [
+            { workspace_id: "ws-alpha", facets: facet(1) },
+            { workspace_id: "", facets: facet(1) },
+          ],
+        },
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
+      ),
+      alwaysOn: "strip",
+      alwaysOnPlacement: "strip",
+      placementParams: { instance_threads: "exclude" },
+      ...overrides,
+    });
+  }
+
+  const seatsIn = (groupKey: string) =>
+    within(
+      within(
+        document.querySelector(`section[data-group-key="${groupKey}"]`) as HTMLElement
+      ).getByRole("toolbar", { name: "Always-on agents" })
+    )
+      .getAllByRole("button")
+      .map(seat => seat.dataset.testid);
+
+  beforeEach(() => {
+    mockListAgentInstances.mockResolvedValue(AGENTS);
+    fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL((input as Request).url);
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      if (url.pathname.endsWith("/session-folders")) return json({ folders: [] });
+      if (url.pathname === "/api/workspaces") return json({ workspaces: [] });
+      if (url.pathname !== "/api/sessions") return json({ error: "not found" }, 404);
+      const mode = url.searchParams.get("instance_threads");
+      return json({
+        sessions: [OWN],
+        page: { has_more: false, limit: 100 },
+        ...(mode ? { instance_threads: mode } : {}),
+      });
+    });
+  });
+
+  afterEach(() => {
+    fetcher.mockRestore();
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+  });
+
+  it("Should seat each project's agents under its header and User-scope agents in the User group [US-005 AC-1/AC-4/AC-5]", async () => {
+    renderList({ sessions: [], view: stripView() });
+
+    await screen.findAllByRole("toolbar", { name: "Always-on agents" });
+    expect(seatsIn("user")).toEqual(["always-on-seat-user-agent"]);
+    expect(seatsIn("project:ws-alpha")).toContain("always-on-seat-alpha-agent");
+    expect(seatsIn("project:ws-alpha")).not.toContain("always-on-seat-user-agent");
+    expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
+    // The strip replaces the drawer: no toggle, and the group rows carry no instance thread.
+    expect(screen.queryByRole("button", { name: /^Always-on agents,/ })).not.toBeInTheDocument();
+    const reads = fetcher.mock.calls
+      .map(([input]) => new URL((input as Request).url))
+      .filter(url => url.pathname === "/api/sessions");
+    expect(reads.every(url => url.searchParams.get("instance_threads") === "exclude")).toBe(true);
+  });
+
+  it("Should say the agents failed to load, and retry, instead of dropping the strip", async () => {
+    const pending: ((reason: Error) => void)[] = [];
+    mockListAgentInstances.mockImplementation(
+      () => new Promise((_resolve, reject) => pending.push(reject))
+    );
+    renderList({ sessions: [], view: stripView() });
+
+    // Mounted and empty before the read settles; the failure only fills its text.
+    const prefix = "always-on-strip-project:ws-alpha-read";
+    const status = await screen.findByTestId(`${prefix}-status`);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
+
+    await act(async () => pending.forEach(reject => reject(new Error("down"))));
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(screen.getByTestId(`${prefix}-status`)).toBe(status);
+    const retry = screen.getByTestId(`${prefix}-retry`);
+    expect(retry).toBeVisible();
+    expect(status).not.toContainElement(retry);
+    expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+
+    // While the reread runs, Retry stays mounted and focused, and the status keeps its text.
+    let recover: (rows: AgentInstancePayload[]) => void = () => undefined;
+    mockListAgentInstances
+      .mockReset()
+      .mockImplementation(() => new Promise(resolve => (recover = resolve)));
+    const user = userEvent.setup();
+    await user.click(retry);
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    expect(retry).toBeInTheDocument();
+    expect(retry).toHaveFocus();
+    expect(status).toHaveTextContent("Couldn’t load always-on agents");
+    await act(async () => recover(AGENTS));
+    expect(await screen.findAllByRole("toolbar", { name: "Always-on agents" })).not.toHaveLength(0);
+    expect(status).toBeEmptyDOMElement();
+  });
+
+  it("Should hide the strip with its collapsed group [US-005 EC-2]", async () => {
+    renderList({
+      sessions: [],
+      view: stripView({ collapsedGroupKeys: new Set(["project:ws-alpha"]) }),
+    });
+
+    await screen.findAllByRole("toolbar", { name: "Always-on agents" });
+    expect(screen.queryByTestId("always-on-seat-alpha-agent")).not.toBeInTheDocument();
+    expect(seatsIn("user")).toEqual(["always-on-seat-user-agent"]);
+  });
+
+  it("UT-051: Should put one strip in each profile group with that profile's agents in scope", async () => {
+    // The same profile's agents in User scope and in another project stay out (R1-01, BR-3).
+    mockListAgentInstances.mockResolvedValue([
+      ...AGENTS,
+      agentInstanceFixture({ id: "beta-agent", workspace_id: "ws-beta", label: "Beta agent" }),
+    ]);
+    const owners = [
+      { id: "default", name: "default", archived: false },
+      { id: "prof-ops", name: "ops", archived: false },
+    ];
+    const groups = profileSessionGroups(
+      {
+        by_profile: [
+          { profile_id: "default", facets: facet(1) },
+          { profile_id: "prof-ops", facets: facet(1) },
+        ],
+      },
+      { profiles: owners, scope: { kind: "project", workspaceId: "ws-alpha" } }
+    );
+    renderList({
+      sessions: [],
+      view: stripView({ storedGroupBy: "profile", groupBy: "profile", groups }),
+    });
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("toolbar", { name: "Always-on agents" })).toHaveLength(2)
+    );
+    expect(seatsIn("profile:default")).toEqual(["always-on-seat-alpha-agent"]);
+    expect(seatsIn("profile:prof-ops")).toEqual(["always-on-seat-ops-agent"]);
+  });
+
+  it("Should put one strip at the top of a flat list [US-006 AC-1]", async () => {
+    renderList({
+      sessions: [OWN],
+      view: stripView({
+        storedGroupBy: "none",
+        groupBy: "none",
+        groupByOptions: ["none"],
+        groups: [],
+        catalog: sessionListCatalogFixture({ sessions: [OWN] }),
+        scope: { kind: "project", workspaceId: "ws-alpha" },
+        lens: { profile: "default" },
+      }),
+    });
+
+    const strip = await screen.findByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).queryByTestId("always-on-seat-user-agent")).not.toBeInTheDocument();
+    expect(within(strip).getByTestId("always-on-seat-alpha-agent")).toBeInTheDocument();
+    expect(
+      strip.compareDocumentPosition(screen.getByText("My own work")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("Should render no strip while the placement is suspended by a filter or search [BR-8]", async () => {
+    // A results view renders Inline: the view model reports `inline` with no placement params.
+    renderList({
+      sessions: [],
+      view: stripView({
+        alwaysOnPlacement: "inline",
+        placementParams: {},
+        groupFilters: { limit: 100 },
+      }),
+    });
+
+    expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
+    expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { layout: "grouped", overrides: {} },
+    {
+      layout: "flat",
+      overrides: {
+        storedGroupBy: "none",
+        groupBy: "none",
+        groupByOptions: ["none"],
+        groups: [],
+        catalog: sessionListCatalogFixture({ sessions: [OWN] }),
+        scope: { kind: "project", workspaceId: "ws-alpha" },
+      } satisfies Partial<SessionListViewModel>,
+    },
+  ])(
+    "Should mount no always-on placement read under Inline ($layout) [US-002]",
+    async ({ overrides }) => {
+      renderList({
+        sessions: [OWN],
+        currentSessionId: "own-1",
+        view: stripView({
+          alwaysOn: "inline",
+          alwaysOnPlacement: "inline",
+          placementParams: {},
+          groupFilters: { limit: 100 },
+          ...overrides,
+        }),
+      });
+
+      expect(await screen.findAllByText("My own work")).not.toHaveLength(0);
+      // No drawer or strip, and none of the reads placement adds: the open session's lineage and
+      // any `instance_threads` catalog read. Group catalogs read the profile scope as before.
+      expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).not.toBeInTheDocument();
+      expect(document.querySelectorAll('[data-testid$="-always-on-drawer"]')).toHaveLength(0);
+      const urls = fetcher.mock.calls.map(([input]) => new URL((input as Request).url));
+      expect(urls.filter(url => url.pathname.startsWith("/api/sessions/"))).toEqual([]);
+      expect(urls.filter(url => url.searchParams.has("instance_threads"))).toEqual([]);
+    }
+  );
+});
+
+// Invariant (US-007): the Always-on shelf is a fourth toolbar shelf, exclusive with Archive, Later
+// and Pinned; its toggle counts the non-archived agents in scope and carries their loudest signal
+// while off; on, the list shows the agents' main sessions alone, flat, with location lines.
+// Owner: SessionList toolbar and shelf body (the Pinned shelf's suite above).
+describe("Always-on shelf (#2471)", () => {
+  const PROJECT = "ws-alpha";
+  const agents = (patches: Partial<AgentInstancePayload>[]) =>
+    patches.map((patch, index) =>
+      agentInstanceFixture({
+        id: `ainst-${index}`,
+        main_session_id: `sess-main-${index}`,
+        workspace_id: PROJECT,
+        ...patch,
+      })
+    );
+  const main = (id: string, patch: Partial<SessionPayload> = {}) =>
+    ({
+      ...primarySessionFixture,
+      id,
+      name: `Agent ${id}`,
+      archived_at: null,
+      state: "active",
+      workspace_id: PROJECT,
+      instance_id: `ainst-${id}`,
+      ...patch,
+    }) as SessionPayload;
+  const agentRead = (rows: SessionPayload[], extra: Partial<MultiComputerPinnedRead> = {}) => ({
+    sessions: rows,
+    loading: false,
+    failed: false,
+    more: false,
+    retry: vi.fn(),
+    ...extra,
+  });
+  const shelfView = (overrides: Partial<SessionListViewModel> = {}): SessionListViewModel => ({
+    ...view,
+    scope: { kind: "project", workspaceId: PROJECT },
+    ...overrides,
+  });
+
+  afterEach(() => {
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+  });
+
+  it("UT-060/UT-061/UT-064/UT-065: Should count the agents in scope, signal while off, and switch shelves", async () => {
+    mockListAgentInstances.mockResolvedValue(
+      agents([
+        { needs_attention: true },
+        { activity: "working" },
+        {},
+        // An archived row the wire may still carry (the payload type omits it) never counts.
+        { state: "archived" as AgentInstancePayload["state"] },
+        { workspace_id: "ws-other" },
+      ])
+    );
+    const user = userEvent.setup();
+    const setShelf = vi.fn();
+    const { update } = renderList({ sessions, view: shelfView({ setShelf }) });
+
+    const toggle = await screen.findByRole("button", {
+      name: "Always-on agents, 3, 1 needs you",
+    });
+    expect(toggle).toHaveAttribute("data-testid", "session-sidebar-always-on-shelf");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("session-sidebar-always-on-shelf-count")).toHaveTextContent("3");
+    expect(toggle.querySelector('[data-slot="session-always-on-toggle-needs_you"]')).not.toBeNull();
+    await user.click(toggle);
+    expect(setShelf).toHaveBeenLastCalledWith("always_on");
+
+    // On: the rows carry the signal, Pinned stays off, the toggle announces the shelf.
+    update(sessions, shelfView({ setShelf, shelf: "always_on", pinned: agentRead([]) }));
+    const on = screen.getByTestId("session-sidebar-always-on-shelf");
+    expect(on).toHaveAttribute("aria-pressed", "true");
+    expect(on).toHaveAccessibleName("Always-on agents, 3");
+    expect(on.querySelector('[data-slot^="session-always-on-toggle-"]')).toBeNull();
+    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    const announced = () =>
+      [...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent);
+    expect(announced()).toContain("Always-on agents");
+
+    // Pinned replaces it; off returns to the active list.
+    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
+    expect(setShelf).toHaveBeenLastCalledWith("pinned");
+    await user.click(on);
+    expect(setShelf).toHaveBeenLastCalledWith("active");
+  });
+
+  it("UT-062/UT-066/UT-067: Should list only the agents' main sessions, flat with their place, across computers", async () => {
+    const local = main("local-main", { name: "Triage" });
+    const remote = main("remote-main", {
+      name: "Nightly",
+      workspace_id: "ws_elsewhere",
+      computerId: "cmp_devbox",
+    });
+    const read = agentRead([local, remote], {
+      computerBySessionId: new Map([
+        [
+          sessionRowKey({ computerId: "cmp_devbox", sessionId: "remote-main" }),
+          {
+            id: "cmp_devbox",
+            name: "devbox",
+            platform: "linux_x86_64",
+            iconKind: "server",
+            offline: false,
+          },
+        ],
+      ]),
+      omitted: [{ id: "cmp_old", name: "oldbox" }],
+    });
+    const shelf = shelfView({
+      shelf: "always_on",
+      allProjects: true,
+      pinned: read,
+      badgeOf: session =>
+        workspaceBadgeIdentity(session.workspace_id, new Map([[PROJECT, "alpha"]])),
+      needsYou: { sessions: [sessions[0]!], loading: false, failed: false, more: false },
+    });
+    renderList({ sessions, view: shelf });
+
+    const body = await screen.findByTestId("session-sidebar-always-on-agents");
+    expect(within(body).getByText("Triage")).toBeVisible();
+    expect(within(body).getByText("Nightly")).toBeVisible();
+    expect(await screen.findByTestId("session-row-location-local-main")).toHaveTextContent("alpha");
+    expect(screen.getByTestId("session-sidebar-session-remote-main")).toHaveAccessibleName(
+      /on devbox/
+    );
+    // A computer that predates the shelf says so instead of listing its catalog (UT-039).
+    expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
+      "oldbox runs an older CompozyOS."
+    );
+    // No group rows, no Needs-you tab, no Pinned count read from the agents.
+    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
+    // The list's total is the agents it lists.
+    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
+  });
+
+  it("Should list a main nested under another main as its own shelf row [#2471]", async () => {
+    const outer = main("outer-main", { name: "Lead" });
+    // The inner agent's main keeps its stored parent; the shelf still lists it on its own.
+    const inner = main("inner-main", {
+      name: "Helper",
+      tree_parent_session_id: "outer-main",
+      lineage: { kind: "spawn", parent_session_id: "outer-main", root_session_id: "outer-main" },
+    } as Partial<SessionPayload>);
+    const read = agentRead([outer, inner]);
+    const shelf = shelfView({ shelf: "always_on", pinned: read });
+    renderList({ sessions, view: shelf });
+
+    // Both are rows of their own: the outer agent has no thread to fold the inner one into.
+    expect(await screen.findByTestId("session-sidebar-session-outer-main")).toBeVisible();
+    expect(screen.getByTestId("session-sidebar-session-inner-main")).toBeVisible();
+    expect(screen.queryByTestId("session-sidebar-thread-outer-main")).not.toBeInTheDocument();
+    // The header counts the rows it shows: two agents, not one thread.
+    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
+  });
+
+  it("UT-063: Should show no count and offer Add always-on agent on an empty shelf", async () => {
+    mockListAgentInstances.mockResolvedValue([]);
+    renderList({
+      sessions,
+      view: shelfView({
+        shelf: "always_on",
+        pinned: agentRead([]),
+        focusedWorkspaceId: PROJECT,
+        focusedScopeName: "alpha",
+      }),
+    });
+
+    const empty = await screen.findByTestId("session-sidebar-always-on-agents-empty");
+    expect(empty).toHaveTextContent(/No always-on agents/);
+    expect(within(empty).getByRole("button", { name: "Add always-on agent" })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId("session-sidebar-always-on-shelf")).toHaveAccessibleName(
+        "Always-on agents"
+      )
+    );
+    expect(screen.queryByTestId("session-sidebar-always-on-shelf-count")).not.toBeInTheDocument();
+  });
+
+  it("UT-065: Should name the toggle in Brazilian Portuguese", async () => {
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      mockListAgentInstances.mockResolvedValue(agents([{ activity: "working" }, {}]));
+      renderList({ sessions, view: shelfView() });
+      expect(
+        await screen.findByRole("button", { name: /^Agentes sempre ativos, 2, / })
+      ).toHaveAttribute("data-testid", "session-sidebar-always-on-shelf");
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 });

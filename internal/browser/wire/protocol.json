@@ -1,0 +1,85 @@
+{
+    "permessage_deflate": false,
+    "binary": { "server": "jpeg", "empty": "rtt_probe" },
+    "server": [
+        "viewport",
+        "frame_meta",
+        "cursor",
+        "control",
+        "pointer",
+        "dialog",
+        "file_chooser",
+        "annotation_ended",
+        "navigation",
+        "page_info",
+        "select_menu",
+        "context_menu",
+        "key_report",
+        "download",
+        "clipboard",
+        "find_result",
+        "popup",
+        "login_request",
+        "host_setup",
+        "error"
+    ],
+    "client": [
+        "ack",
+        "pause",
+        "resume",
+        "frame_cap",
+        "display",
+        "on_screen",
+        "passive_action",
+        "take_control",
+        "release_control",
+        "mouse",
+        "wheel",
+        "key",
+        "text",
+        "resize",
+        "navigate",
+        "dialog",
+        "select_menu",
+        "context_action",
+        "probe"
+    ],
+    "read": [
+        "ack",
+        "pause",
+        "resume",
+        "frame_cap",
+        "display",
+        "on_screen",
+        "passive_action",
+        "probe"
+    ],
+    "display": { "features": ["wide_window", "page_info"] },
+    "control": {
+        "features": [
+            "display",
+            "frame_meta",
+            "on_screen",
+            "passive_action",
+            "context_menu",
+            "opener_tab_id",
+            "key_report",
+            "resize_keys",
+            "client_features",
+            "key_details",
+            "pointer_left"
+        ]
+    },
+    "key": {
+        "optional": ["repeat", "location", "keypad", "platform"],
+        "platforms": ["mac", "windows", "linux"]
+    },
+    "mouse": { "optional": ["left"] },
+    "limits": {
+        "max_buffered_bytes": 8388608,
+        "max_in_flight": 6,
+        "max_in_flight_wide": 16,
+        "still_delay_ms": 200,
+        "motion_scale": 0.5
+    }
+}

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -47,11 +49,19 @@ export async function fetchAgentHeartbeat(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch heartbeat for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_fetch_heartbeat_for_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch heartbeat for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_fetch_heartbeat_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function validateAgentHeartbeat(
@@ -67,11 +77,19 @@ export async function validateAgentHeartbeat(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to validate heartbeat for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_validate_heartbeat_for_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to validate heartbeat for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_validate_heartbeat_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function putAgentHeartbeat(
@@ -88,15 +106,27 @@ export async function putAgentHeartbeat(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        defaultApiErrorMessage(`Failed to update heartbeat for "${name}"`, response, error)
+        defaultApiErrorMessage(
+          m.agent_editors_failed_to_update_heartbeat_for_name({ name }, { locale: getLocale() }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to update heartbeat for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_update_heartbeat_for_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to update heartbeat for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_update_heartbeat_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function deleteAgentHeartbeat(
@@ -113,15 +143,27 @@ export async function deleteAgentHeartbeat(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        defaultApiErrorMessage(`Failed to delete heartbeat for "${name}"`, response, error)
+        defaultApiErrorMessage(
+          m.agent_editors_failed_to_delete_heartbeat_for_name({ name }, { locale: getLocale() }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to delete heartbeat for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_delete_heartbeat_for_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to delete heartbeat for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_delete_heartbeat_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function fetchAgentHeartbeatHistory(
@@ -139,11 +181,22 @@ export async function fetchAgentHeartbeatHistory(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch heartbeat history for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_fetch_heartbeat_history_for_name(
+          { name },
+          { locale: getLocale() }
+        ),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch heartbeat history for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_fetch_heartbeat_history_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function rollbackAgentHeartbeat(
@@ -160,15 +213,27 @@ export async function rollbackAgentHeartbeat(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        defaultApiErrorMessage(`Failed to rollback heartbeat for "${name}"`, response, error)
+        defaultApiErrorMessage(
+          m.agent_editors_failed_to_rollback_heartbeat_for_name({ name }, { locale: getLocale() }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to rollback heartbeat for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_rollback_heartbeat_for_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to rollback heartbeat for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_rollback_heartbeat_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export interface FetchAgentHeartbeatStatusParams {
@@ -204,11 +269,22 @@ export async function fetchAgentHeartbeatStatus(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch heartbeat status for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_fetch_heartbeat_status_for_name(
+          { name },
+          { locale: getLocale() }
+        ),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch heartbeat status for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_fetch_heartbeat_status_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function wakeAgentHeartbeat(
@@ -224,11 +300,19 @@ export async function wakeAgentHeartbeat(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to wake heartbeat for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_wake_heartbeat_for_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to wake heartbeat for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_wake_heartbeat_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 /** The source kinds and scripts the agent's check-ins can read, and the daemon's limits. */
@@ -251,11 +335,22 @@ export async function fetchAgentHeartbeatSources(
   );
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch check-in sources for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_fetch_check_in_sources_for_name(
+          { name },
+          { locale: getLocale() }
+        ),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch check-in sources for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_fetch_check_in_sources_for_name({ name }, { locale: getLocale() })
+  );
 }
 
 /** A refused script approval with the daemon's code, e.g. `source_script_changed`. */
@@ -292,7 +387,10 @@ export async function approveAgentHeartbeatScript(
       signal,
     }
   );
-  const fallback = `Failed to approve script "${script}" for "${name}"`;
+  const fallback = m.agent_editors_failed_to_approve_script_script_for_name(
+    { script, name },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw new AgentHeartbeatScriptApprovalError(
       defaultApiErrorMessage(fallback, response, error),
@@ -320,7 +418,10 @@ export async function approveAgentHeartbeatAuthority(
       body: { sha256 },
     }
   );
-  const fallback = `Failed to approve check-in changes for "${name}"`;
+  const fallback = m.agent_editors_failed_to_approve_check_in_changes_for_name(
+    { name },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(defaultApiErrorMessage(fallback, response, error), response.status);
   }
@@ -353,7 +454,10 @@ export async function fetchAgentTools(
     },
     signal,
   });
-  const fallback = `Failed to list the tools of "${name}"`;
+  const fallback = m.agent_editors_failed_to_list_the_tools_of_name(
+    { name },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(defaultApiErrorMessage(fallback, response, error), response.status);
   }

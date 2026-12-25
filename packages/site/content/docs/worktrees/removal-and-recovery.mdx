@@ -67,6 +67,9 @@ not count as unpushed removal risk. This includes cherry-picked and rebased land
 commit IDs, even without an upstream or PR. Genuinely unique commits remain protected. Remote
 evidence uses locally available refs; fetch recent remote changes before retrying if needed.
 
+New files that Git does not track yet count as changed files. CompozyOS counts them even when the Git
+setting `status.showUntrackedFiles` hides them from `git status`. Ignored files do not count.
+
 Dirty or unpushed work returns a structured conflict instead of deleting it:
 
 ```json
@@ -152,7 +155,8 @@ repository lock while deleting files. Adoption refuses paths inside these trash 
 collector preserves live registered checkouts encountered there. A failed rename, including a different filesystem volume,
 uses the synchronous removal path. Reusing an ID with bytes still awaiting collection also uses
 that path, preserving the previous staged checkout. Checkouts with submodule metadata also retain synchronous Git
-removal and its existing safeguards. Safety checks and teardown still contribute to request time.
+removal and its existing safeguards. Git refuses to remove a checkout with filled submodules without `--force`,
+also when the submodules have no changes. Safety checks and teardown still contribute to request time.
 
 Without `--force`, removal rechecks the staged checkout before clearing its Git registration and
 restores it if new changes appeared during staging.
@@ -235,20 +239,21 @@ Expected result adds a `branch` outcome:
 ```
 
 The deletion follows Git's merged-only rule (`git branch -d`): the branch must be contained in its
-upstream, or in the main checkout's `HEAD` when it has no upstream. Add `--force` to delete a branch
-with unmerged commits as well. Some branches are always kept, and the outcome names why:
+upstream. Without an upstream, it must be in the main checkout's `HEAD` or in the remote branch that it
+started from. Add `--force` to delete a branch with unmerged commits as well. Some branches are always
+kept, and the outcome names why:
 
-| `reason`                | Kept because                                                                 |
-| ----------------------- | ---------------------------------------------------------------------------- |
-| `root_checkout_branch`  | The main checkout has the branch checked out.                                |
-| `default_branch`        | It is the remote default branch (`origin/HEAD`), or `main` without a remote. |
-| `not_fully_merged`      | It has commits that are not merged; retry with `--force` to delete them.     |
-| `checked_out_elsewhere` | Another worktree has the branch checked out.                                 |
-| `checkout_present`      | A directory reappeared at the recorded path; nothing there is touched.       |
-| `registration_present`  | Git still registers the worktree (for example, it is locked).                |
-| `branch_absent`         | The branch no longer exists, for example after per-run reclamation.          |
-| `no_branch`             | The worktree had no recorded branch.                                         |
-| `delete_failed`         | Git refused the deletion or the branch step could not run; see `detail`.     |
+| `reason`                | Kept because                                                             |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `root_checkout_branch`  | The main checkout has the branch checked out.                            |
+| `default_branch`        | It is the default branch of the remote, or `main` without a remote.      |
+| `not_fully_merged`      | It has commits that are not merged; retry with `--force` to delete them. |
+| `checked_out_elsewhere` | Another worktree has the branch checked out.                             |
+| `checkout_present`      | A directory reappeared at the recorded path; nothing there is touched.   |
+| `registration_present`  | Git still registers the worktree (for example, it is locked).            |
+| `branch_absent`         | The branch no longer exists, for example after per-run reclamation.      |
+| `no_branch`             | The worktree had no recorded branch.                                     |
+| `delete_failed`         | Git refused the deletion or the branch step could not run; see `detail`. |
 
 A kept branch is an outcome, not an error: the checkout removal or record dismissal has still
 succeeded. Repeating the same command on the already-removed or dismissed record retries only the
@@ -258,9 +263,9 @@ reviewed.
 For a missing record, `dismiss --delete-branch` first releases Git's stale registration for that
 record's path only, then deletes the branch. Other prunable worktrees stay registered.
 The registration must still match the saved branch and Git identity; a replacement registration
-is kept. When a remote exists but `origin/HEAD` is unknown, branch deletion is refused with
-`delete_failed` and diagnostic detail until the default is known. A failed Git read is reported as
-a failure, never as proof that the branch is already absent.
+is kept. When a remote exists but its default branch is unknown, branch deletion is refused with
+`delete_failed`. Run `git remote set-head <remote> --auto`, then repeat the command. A failed Git read is
+reported as a failure, never as proof that the branch is already absent.
 
 HTTP and UDS clients pass `delete_branch=true` (plus `force=true` for unmerged branches) on
 `DELETE /api/workspaces/{workspace_id}/worktrees/{worktree_id}` or

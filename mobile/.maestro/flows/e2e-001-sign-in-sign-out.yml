@@ -1,0 +1,23 @@
+# E2E-001 (US-001, US-002, US-003, US-007): sign in, see the demo computer, sign out, sign in again.
+# Sign-out revokes the device of the first sign-in. The computer list of the second sign-in can
+# load only with the credentials of a new device.
+appId: ${MAESTRO_APP_ID}
+name: E2E-001 sign in and sign out
+tags:
+  - ios
+  - android
+---
+- runFlow: ../subflows/fresh-start.yml
+- runFlow: ../subflows/sign-in.yml
+- runFlow: ../subflows/expect-demo-online.yml
+- runFlow: ../subflows/sign-out.yml
+
+# The sign-out holds after a restart.
+- launchApp
+- extendedWaitUntil:
+    visible: "Continue with Google"
+    timeout: 20000
+
+- runFlow: ../subflows/sign-in.yml
+- runFlow: ../subflows/expect-demo-online.yml
+- runFlow: ../subflows/sign-out.yml

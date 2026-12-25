@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-
 	"strings"
 )
 
@@ -51,17 +50,7 @@ func mergeProvider(base ProviderConfig, override ProviderConfig) ProviderConfig 
 	if override.NoneSecurity != "" {
 		merged.NoneSecurity = override.NoneSecurity
 	}
-	if strings.TrimSpace(override.AuthStatusCmd) != "" {
-		merged.AuthStatusCmd = override.AuthStatusCmd
-	}
-	if strings.TrimSpace(override.AuthLoginCmd) != "" {
-		merged.AuthLoginCmd = override.AuthLoginCmd
-	}
-	if override.EffectiveACPMethod() != "" {
-		merged.AuthACPMethod = override.EffectiveACPMethod()
-	} else if merged.EffectiveHarness() != ProviderHarnessACP {
-		merged.AuthACPMethod = ""
-	}
+	mergeProviderAuthCommands(&merged, override)
 	mergeProviderBoolRefs(&merged, override)
 	if override.SessionMCPTransport != "" {
 		merged.SessionMCPTransport = override.SessionMCPTransport
@@ -215,5 +204,19 @@ func indexMCPServersByName(servers []MCPServer) map[string]int {
 func mergeProviderCompactWindow(provider *ProviderConfig, value *int) {
 	if value != nil {
 		provider.AutoCompactWindow = new(*value)
+	}
+}
+
+func mergeProviderAuthCommands(merged *ProviderConfig, override ProviderConfig) {
+	if strings.TrimSpace(override.AuthStatusCmd) != "" {
+		merged.AuthStatusCmd = override.AuthStatusCmd
+	}
+	if strings.TrimSpace(override.AuthLoginCmd) != "" {
+		merged.AuthLoginCmd = override.AuthLoginCmd
+	}
+	if override.EffectiveACPMethod() != "" {
+		merged.AuthACPMethod = override.EffectiveACPMethod()
+	} else if merged.EffectiveHarness() != ProviderHarnessACP {
+		merged.AuthACPMethod = ""
 	}
 }

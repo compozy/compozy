@@ -13,20 +13,17 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (m *Manager) dispatchSpawnPreCreate(
+func (m *Manager) dispatchSpawnPreCreateWithPolicies(
 	ctx context.Context,
 	parent *Info,
 	optsInput *SpawnOpts,
 	lineage *store.SessionLineage,
-) (SpawnOpts, *store.SessionLineage, error) {
+	parentPolicy store.SessionPermissionPolicy,
+	childPolicy store.SessionPermissionPolicy,
+) (SpawnOpts, *store.SessionLineage, bool, error) {
 	opts := *optsInput
-	parentPolicy, err := m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, parent), parent.ID)
-	if err != nil {
-		return SpawnOpts{}, nil, err
-	}
-	childPolicy, err := m.effectiveSpawnAuthority(ctx, parent, &opts)
-	if err != nil {
-		return SpawnOpts{}, nil, err
+	if m.hooks.Spawn == nil {
+		return opts, lineage, false, nil
 	}
 	expectedSubagent := opts.Subagent
 	if expectedSubagent != nil {
@@ -47,13 +44,13 @@ func (m *Manager) dispatchSpawnPreCreate(
 			err,
 		); denied &&
 			opts.SpawnRole == store.SubagentSpawnRole {
-			return SpawnOpts{}, nil, &SubagentError{
+			return SpawnOpts{}, nil, false, &SubagentError{
 				Code:    subagentCapabilityDeniedCode,
 				Message: denial.Reason,
 				Err:     errors.Join(ErrSubagentCapabilityDenied, err),
 			}
 		}
-		return SpawnOpts{}, nil, fmt.Errorf("%w: %w", ErrSpawnPermissionDenied, err)
+		return SpawnOpts{}, nil, false, fmt.Errorf("%w: %w", ErrSpawnPermissionDenied, err)
 	}
 	if result.Denied {
 		reason := strings.TrimSpace(result.DenyReason)
@@ -61,50 +58,60 @@ func (m *Manager) dispatchSpawnPreCreate(
 			reason = "spawn denied by hook"
 		}
 		if opts.SpawnRole == store.SubagentSpawnRole {
-			return SpawnOpts{}, nil, &SubagentError{
+			return SpawnOpts{}, nil, false, &SubagentError{
 				Code:    subagentCapabilityDeniedCode,
 				Message: reason,
 				Err:     ErrSubagentCapabilityDenied,
 			}
 		}
-		return SpawnOpts{}, nil, fmt.Errorf("%w: %s", ErrSpawnPermissionDenied, reason)
+		return SpawnOpts{}, nil, false, fmt.Errorf("%w: %s", ErrSpawnPermissionDenied, reason)
 	}
 
 	if err := validateSubagentSpawnHook(opts.SpawnRole, expectedSubagent, &result); err != nil {
-		return SpawnOpts{}, nil, err
+		return SpawnOpts{}, nil, false, err
 	}
+	beforeAgent, beforeRole, beforeTTL := opts.AgentName, opts.SpawnRole, opts.TTL
 	opts.AgentName = strings.TrimSpace(result.AgentName)
 	opts.SpawnRole = normalizeSpawnRole(result.SpawnRole)
 	opts.TTL = time.Duration(result.TTLSeconds) * time.Second
 	narrowed := policyFromHookPermissionSet(result.ChildPermissions)
 	if err := ValidatePermissionSubset(childPolicy, narrowed); err != nil {
-		return SpawnOpts{}, nil, err
+		return SpawnOpts{}, nil, false, err
 	}
-	applySpawnHookPermissions(&opts, childPolicy, narrowed)
+	policyChanged := applySpawnHookPermissions(&opts, childPolicy, narrowed)
+	authorityChanged := policyChanged || opts.AgentName != beforeAgent
+	if !authorityChanged && opts.SpawnRole == beforeRole && opts.TTL == beforeTTL {
+		return opts, lineage, false, nil
+	}
 	normalized, err := normalizeSpawnOpts(&opts)
 	if err != nil {
-		return SpawnOpts{}, nil, err
+		return SpawnOpts{}, nil, false, err
 	}
 	lineage, err = m.spawnLineage(ctx, parent, &normalized)
 	if err != nil {
-		return SpawnOpts{}, nil, err
+		return SpawnOpts{}, nil, false, err
 	}
-	return normalized, lineage, nil
+	return normalized, lineage, authorityChanged, nil
 }
 
-func applySpawnHookPermissions(opts *SpawnOpts, childPolicy, narrowed store.SessionPermissionPolicy) {
+func applySpawnHookPermissions(opts *SpawnOpts, childPolicy, narrowed store.SessionPermissionPolicy) bool {
 	opts.PermissionPolicy = store.NormalizeSessionPermissionPolicy(opts.PermissionPolicy)
+	changed := !slices.Equal(opts.PermissionPolicy.Skills, narrowed.Skills) ||
+		!slices.Equal(opts.PermissionPolicy.WorkspacePaths, narrowed.WorkspacePaths)
 	opts.PermissionPolicy.Skills = narrowed.Skills
 	opts.PermissionPolicy.WorkspacePaths = narrowed.WorkspacePaths
 	if !slices.Equal(childPolicy.Tools, narrowed.Tools) {
 		opts.PermissionPolicy.Tools = narrowed.Tools
 		opts.PermissionPolicy.ToolsMode = store.PermissionList
 		opts.PermissionPolicy.MaterializedTools = false
+		changed = true
 	}
 	if !slices.Equal(childPolicy.MCPServers, narrowed.MCPServers) {
 		opts.PermissionPolicy.MCPServers = narrowed.MCPServers
 		opts.PermissionPolicy.MCPServersMode = store.PermissionList
+		changed = true
 	}
+	return changed
 }
 
 func validateSubagentSpawnHook(
@@ -128,19 +135,17 @@ func validateSubagentSpawnHook(
 	return nil
 }
 
-func (m *Manager) dispatchSpawnCreated(ctx context.Context, parent *Info, child *Info) error {
-	if parent == nil || child == nil || child.Lineage == nil {
+func (m *Manager) dispatchSpawnCreatedWithPolicies(
+	ctx context.Context,
+	parent *Info,
+	child *Info,
+	parentPolicy store.SessionPermissionPolicy,
+	childPolicy store.SessionPermissionPolicy,
+) error {
+	if m.hooks.Spawn == nil || parent == nil || child == nil || child.Lineage == nil {
 		return nil
 	}
 	lineage := store.NormalizeSessionLineage(child.ID, child.Lineage)
-	parentPolicy, err := m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, parent), parent.ID)
-	if err != nil {
-		return err
-	}
-	childPolicy, err := m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, child), child.ID)
-	if err != nil {
-		return err
-	}
 	payload := hookspkg.SpawnCreatedPayload{
 		Event:             hookspkg.HookSpawnCreated,
 		Timestamp:         m.now().UTC(),
@@ -148,7 +153,7 @@ func (m *Manager) dispatchSpawnCreated(ctx context.Context, parent *Info, child 
 		ParentPermissions: hookPermissionSetFromPolicy(parentPolicy),
 		ChildPermissions:  hookPermissionSetFromPolicy(childPolicy),
 	}
-	_, err = m.hooks.spawn().DispatchSpawnCreated(ctx, payload)
+	_, err := m.hooks.spawn().DispatchSpawnCreated(ctx, payload)
 	return err
 }
 

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { MonoId } from "../mono-id";
 
@@ -32,6 +33,35 @@ export const Small: Story = {
 /** With the inline copy affordance. */
 export const Copy: Story = {
   args: { value: "task_4QzPnzdNiF", copy: true },
+};
+
+/** The browser refuses the clipboard: the button says so instead of showing the check mark. */
+export const CopyFailure: Story = {
+  args: { value: "task_4QzPnzdNiF", copy: true },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: fn(async (_value: string) => {
+          throw new Error("blocked");
+        }),
+      },
+    });
+    try {
+      await userEvent.click(await canvas.findByRole("button", { name: "Copy identifier" }));
+      const failed = await canvas.findByRole("button", { name: "Copy failed" });
+      await expect(failed.getAttribute("data-copy-state")).toBe("failed");
+    } finally {
+      if (original) {
+        Object.defineProperty(navigator, "clipboard", original);
+      } else {
+        Reflect.deleteProperty(navigator as unknown as { clipboard?: unknown }, "clipboard");
+      }
+    }
+  },
 };
 
 /** Case-sensitive identifier (e.g. a Vault ref) — rendered and copied byte-for-byte. */

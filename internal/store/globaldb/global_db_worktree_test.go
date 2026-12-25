@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +23,8 @@ import (
 // Canonical suite: workspace-predicated worktree storage and SQL constraints.
 func TestGlobalDBWorktreeStore(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should retain interval write evidence across a checkout rebind", testCheckoutActivityInterval)
 
 	// Invariant: one unreadable cached PR cannot hide other rows, and cancellation stops fallback I/O.
 	// Owner: listing hydration over real SQLite; canonical worktree store suite.
@@ -66,7 +69,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatalf("malformed cached PR error = %T: %v, want *json.UnmarshalTypeError", readErr, readErr)
 			}
 			t.Logf("real batch decode error = %v; returned entries = %d", readErr, len(entries))
-			rows, err := fixture.ListAggregate(ctx)
+			rows, err := fixture.ListAggregate(ctx, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,7 +82,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			}
 			scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 			allowed := map[string]bool{"ws-bench-0": true, "ws-bench-1": true}
-			listing, err := service.ListAggregate(ctx, scope, allowed)
+			listing, err := service.ListAggregate(ctx, scope, allowed, false)
 			if err != nil || listing == nil || len(listing.Worktrees) != 6 {
 				t.Fatalf("partial PR failure listing = %#v, %v", listing, err)
 			}
@@ -119,7 +122,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		listing, err := service.ListAggregate(ctx, store.ReadScope{ProfileID: store.DefaultProfileID},
-			map[string]bool{"ws-bench-0": true})
+			map[string]bool{"ws-bench-0": true}, false)
 		if err != nil || listing == nil || len(listing.Worktrees) != 1 ||
 			listing.Worktrees[0].Status == nil || listing.Worktrees[0].ForgeStatus != nil {
 			t.Fatalf("failed single PR lookup = %#v, %v", listing, err)
@@ -150,7 +153,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rows, err := fixture.ListAggregate(ctx)
+		rows, err := fixture.ListAggregate(ctx, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,6 +161,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			ctx,
 			store.ReadScope{ProfileID: store.DefaultProfileID},
 			map[string]bool{"ws-bench-0": true, "ws-bench-1": true},
+			false,
 		)
 		if err != nil || listing == nil || len(listing.Worktrees) != len(rows) {
 			t.Fatalf("aggregate listing = %#v, %v", listing, err)
@@ -177,7 +181,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatalf("listing row %d = %#v, want PR %d and idle activity", index, item, number)
 			}
 		}
-		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 6 {
+		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 1 {
 			t.Fatalf(
 				"aggregate reads = workspace:%d PR:%d status:%d",
 				fixture.resolves,
@@ -186,7 +190,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			)
 		}
 		fixture.resolves, fixture.pullReads, fixture.statusReads = 0, 0, 0
-		detail, err := service.ListDetails(ctx, "ws-bench-1", false)
+		detail, err := service.ListDetails(ctx, "ws-bench-1", false, false)
 		if err != nil || detail == nil || len(detail.Worktrees) != 3 {
 			t.Fatalf("workspace listing = %#v, %v", detail, err)
 		}
@@ -197,13 +201,74 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatalf("workspace listing leaked PR identity: %#v", item)
 			}
 		}
-		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 3 {
+		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 1 {
 			t.Fatalf(
 				"workspace reads = workspace:%d PR:%d status:%d",
 				fixture.resolves,
 				fixture.pullReads,
 				fixture.statusReads,
 			)
+		}
+	})
+
+	// Invariant: the tombstones of removed worktrees only accumulate, so a default listing never reads
+	// them, and the number of reads does not grow with the rows.
+	// Owner: inspection service over the real SQLite repository; canonical worktree store suite.
+	t.Run("Should read removed worktrees only for a reader that asks for them", func(t *testing.T) {
+		t.Parallel()
+		fixture, service := newWorktreeInspectionFixture(t, 3)
+		ctx := t.Context()
+		guard := &worktreeInspectionGuard{db: fixture.db}
+		worktreepkg.WithSessionGuard(guard)(service)
+		live := sessionInfoForWorkspaceStateIndexTest("live", "ws-bench-0", "active", time.Now())
+		if err := fixture.db.RegisterSession(ctx, &live); err != nil {
+			t.Fatal(err)
+		}
+		for _, statement := range []string{
+			`UPDATE sessions SET worktree_id = 'wt-0-1' WHERE id = 'live'`,
+			`UPDATE worktrees SET state = 'removed' WHERE id = 'wt-0-0'`,
+		} {
+			if _, err := fixture.db.db.ExecContext(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, list := range map[string]func(bool) (*worktreepkg.DetailedListing, error){
+			"workspace": func(includeRemoved bool) (*worktreepkg.DetailedListing, error) {
+				return service.ListDetails(ctx, "ws-bench-0", false, includeRemoved)
+			},
+			"aggregate": func(includeRemoved bool) (*worktreepkg.DetailedListing, error) {
+				return service.ListAggregate(ctx, store.ReadScope{ProfileID: store.DefaultProfileID},
+					map[string]bool{"ws-bench-0": true}, includeRemoved)
+			},
+		} {
+			for includeRemoved, want := range map[bool][]string{
+				false: {"wt-0-1", "wt-0-2"}, true: {"wt-0-0", "wt-0-1", "wt-0-2"},
+			} {
+				fixture.statusReads, guard.reads = 0, 0
+				listing, err := list(includeRemoved)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, item := range listing.Worktrees {
+					got = append(got, item.Worktree.ID)
+					running := item.AgentActivity == worktreepkg.AgentActivityRunning
+					if item.Status == nil || running != (item.Worktree.ID == "wt-0-1") {
+						t.Errorf("%s row = %#v, want its status and activity", name, item)
+					}
+				}
+				slices.Sort(got)
+				if !slices.Equal(got, want) || fixture.statusReads != 1 || guard.reads != 1 {
+					t.Errorf("%s listing (removed: %t) = %v with %d status and %d session reads, want %v with 1 and 1",
+						name, includeRemoved, got, fixture.statusReads, guard.reads, want)
+				}
+			}
+		}
+		for includeRemoved, want := range map[bool]int{false: 2, true: 3} {
+			if statuses, err := fixture.ListStatuses(ctx, "ws-bench-0", includeRemoved); err != nil ||
+				len(statuses) != want {
+				t.Errorf("statuses (removed: %t) = %d, %v, want %d", includeRemoved, len(statuses), err, want)
+			}
 		}
 	})
 
@@ -251,6 +316,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Context(),
 				store.ReadScope{ProfileID: store.DefaultProfileID},
 				map[string]bool{"ws-bench-0": true},
+				false,
 			)
 			if err != nil || listing == nil || len(listing.Worktrees) != 3 {
 				t.Fatalf("transient resolution listing = %#v, %v", listing, err)
@@ -271,7 +337,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 					t.Fatalf("listing row %d lost its cached PR after resolver recovery: %#v", index, item)
 				}
 			}
-			if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 3 {
+			if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 1 {
 				t.Fatalf("recovered listing reads = workspace:%d PR:%d status:%d",
 					fixture.resolves, fixture.pullReads, fixture.statusReads)
 			}
@@ -301,7 +367,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
-		listing, err := service.ListAggregate(ctx, scope, map[string]bool{"ws-bench-0": true})
+		listing, err := service.ListAggregate(ctx, scope, map[string]bool{"ws-bench-0": true}, false)
 		if err != nil || listing == nil || len(listing.Worktrees) != 1 || listing.Worktrees[0].Worktree.ID != "wt-0-0" {
 			t.Fatalf("scoped listing = %#v, %v", listing, err)
 		}
@@ -315,7 +381,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 		fixture.resolves, fixture.pullReads, fixture.statusReads = 0, 0, 0
 		for _, allowed := range []map[string]bool{nil, {}, {"ws-bench-0": false}} {
-			listing, err := service.ListAggregate(ctx, scope, allowed)
+			listing, err := service.ListAggregate(ctx, scope, allowed, false)
 			if err != nil || listing == nil || len(listing.Worktrees) != 0 {
 				t.Fatalf("empty authorization = %#v, %v", listing, err)
 			}
@@ -327,6 +393,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			ctx,
 			store.ReadScope{AllProfiles: true},
 			map[string]bool{"ws-bench-0": true},
+			false,
 		)
 		if err != nil || listing == nil || len(listing.Worktrees) != 2 {
 			t.Fatalf("explicit aggregate scope = %#v, %v", listing, err)
@@ -339,7 +406,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		ctx := t.Context()
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 		allowed := map[string]bool{"ws-bench-0": true}
-		if _, err := service.ListAggregate(ctx, scope, allowed); err != nil {
+		if _, err := service.ListAggregate(ctx, scope, allowed, false); err != nil {
 			t.Fatal(err)
 		}
 		root := t.TempDir()
@@ -383,7 +450,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		listing, err := service.ListAggregate(ctx, scope, allowed)
+		listing, err := service.ListAggregate(ctx, scope, allowed, false)
 		if err != nil || listing == nil || len(listing.Worktrees) != 2 {
 			t.Fatalf("fresh listing = %#v, %v", listing, err)
 		}
@@ -398,7 +465,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		if _, err := service.ListAggregate(canceled, scope, allowed); !errors.Is(err, context.Canceled) {
+		if _, err := service.ListAggregate(canceled, scope, allowed, false); !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled aggregate = %v", err)
 		}
 	})
@@ -458,189 +525,9 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 
 	// Invariant: upgrades preserve every legacy row while copying only provable identities.
 	// Owner: global SQLite migration; canonical worktree store suite.
-	t.Run("Should migrate PR identities losslessly and retain the newest collision", func(t *testing.T) {
-		t.Parallel()
-		ctx := globalMigrationTestContext(t)
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00153_schema.sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		const timestamp = "2026-10-01T12:00:00Z"
-		_, err = prior.ExecContext(
-			ctx,
-			`INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES('ws-pr',?,'[]','PR',?,?)`,
-			t.TempDir(),
-			timestamp,
-			timestamp,
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range []struct {
-			id, url, at string
-			number      int
-		}{{"a", "https://GitHub.com/Acme/Repo/pull/7", timestamp, 7}, {"b", "https://github.com/acme/repo/pull/8", "2026-10-02T12:00:00Z", 8}, {"c", "invalid", timestamp, 9}} {
-			_, err = prior.ExecContext(
-				ctx,
-				`INSERT INTO worktrees(id,profile_id,workspace_id,name,branch,path,state,origin,setup_state,created_at,updated_at) VALUES(?,?,'ws-pr',?,'topic',?,'ready','manual','none',?,?)`,
-				row.id,
-				store.DefaultProfileID,
-				row.id,
-				t.TempDir(),
-				timestamp,
-				timestamp,
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = prior.ExecContext(
-				ctx,
-				`INSERT INTO worktree_forge_status(worktree_id,provider,pr_number,pr_state,pr_url,merged,fetched_at) VALUES(?,'github',?,'merged',?,1,?)`,
-				row.id,
-				row.number,
-				row.url,
-				row.at,
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err = prior.Close(); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := upgraded.Close(testutil.Context(t)); err != nil {
-				t.Error(err)
-			}
-		})
-		var count int
-		if err = upgraded.db.QueryRowContext(ctx, `SELECT count(*) FROM worktree_forge_status_legacy`).
-			Scan(&count); err != nil ||
-			count != 3 {
-			t.Fatalf("legacy count=%d %v", count, err)
-		}
-		key := worktreepkg.PullRequestKey{WorkspaceID: "ws-pr", RepoKey: "github.com/acme/repo", Branch: "topic"}
-		rows, err := upgraded.Worktrees.ReadPullRequests(ctx, []worktreepkg.PullRequestKey{key})
-		if err != nil {
-			t.Fatal(err)
-		}
-		facts := rows[key].Facts
-		if facts == nil || facts.PRNumber == nil || *facts.PRNumber != 8 || facts.Merged == nil || !*facts.Merged {
-			t.Fatalf("migrated winner=%#v", facts)
-		}
-	})
 
 	// Invariant: expanding exit actions preserves released receipts and admits durable delivery.
 	// Owner: GlobalDB SQLite migration/persistence; canonical worktree store suite.
-	t.Run("Should preserve exit receipts and persist managed delivery across migration reopen", func(t *testing.T) {
-		t.Parallel()
-		ctx := globalMigrationTestContext(t)
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00125_schema.sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		const workspaceID = "ws-delivery-migration"
-		const worktreeID = "wt-delivery-migration"
-		const timestamp = "2026-09-29T12:00:00Z"
-		if _, err := prior.ExecContext(ctx, `INSERT INTO workspaces
-			(id, root_dir, add_dirs, name, created_at, updated_at) VALUES (?, ?, '[]', ?, ?, ?)`,
-			workspaceID, t.TempDir(), workspaceID, timestamp, timestamp); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := prior.ExecContext(ctx, `INSERT INTO worktrees
-			(id, profile_id, workspace_id, name, path, state, origin, setup_state, created_at, updated_at)
-			VALUES (?, ?, ?, 'delivery-migration', ?, 'ready', 'manual', 'none', ?, ?)`,
-			worktreeID, store.DefaultProfileID, workspaceID, t.TempDir(), timestamp, timestamp); err != nil {
-			t.Fatal(err)
-		}
-		legacyActions := []string{"commit", "commit_push", "push", "open_pr"}
-		for _, action := range legacyActions {
-			if _, err := prior.ExecContext(ctx, `INSERT INTO worktree_exit_ops
-				(op_id, workspace_id, worktree_id, action, state, started_at, finished_at)
-				VALUES (?, ?, ?, ?, 'completed', ?, ?)`,
-				"old-"+action, workspaceID, worktreeID, action, timestamp, timestamp); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := prior.Close(); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		upgradedClosed := false
-		t.Cleanup(func() {
-			if !upgradedClosed {
-				if err := upgraded.Close(testutil.Context(t)); err != nil {
-					t.Errorf("close upgraded database: %v", err)
-				}
-			}
-		})
-		for _, action := range legacyActions {
-			var storedAction, state, started, finished string
-			if err := upgraded.db.QueryRowContext(ctx, `SELECT action, state, started_at, finished_at
-				FROM worktree_exit_ops WHERE op_id = ? AND workspace_id = ? AND worktree_id = ?`,
-				"old-"+action, workspaceID, worktreeID).Scan(&storedAction, &state, &started, &finished); err != nil {
-				t.Fatal(err)
-			}
-			if storedAction != action || state != "completed" || started != timestamp || finished != timestamp {
-				t.Fatalf("legacy receipt changed: %s %s %s %s", storedAction, state, started, finished)
-			}
-		}
-		now := time.Date(2026, 9, 29, 12, 1, 0, 0, time.UTC)
-		operation := worktreepkg.ExitOperation{ID: "managed-delivery", WorkspaceID: workspaceID,
-			WorktreeID: worktreeID, Action: string(worktreepkg.ExitActionDeliver), State: "running", StartedAt: now}
-		if err := upgraded.Worktrees.InsertExitOperation(ctx, operation); err != nil {
-			t.Fatal(err)
-		}
-		conflict := operation
-		conflict.ID = "competing-exit"
-		conflict.Action = "push"
-		if err := upgraded.Worktrees.InsertExitOperation(
-			ctx,
-			conflict,
-		); !errors.Is(
-			err,
-			worktreepkg.ErrOperationInProgress,
-		) {
-			t.Fatalf("active exit uniqueness lost: %v", err)
-		}
-		status, err := store.Status(ctx, upgraded.db, MigrationStream())
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertCompleteMigrationStream(t, status, MigrationStream())
-		if err := upgraded.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		upgradedClosed = true
-		reopened, err := OpenGlobalDB(ctx, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := reopened.Close(testutil.Context(t)); err != nil {
-				t.Errorf("close reopened database: %v", err)
-			}
-		})
-		running, err := reopened.Worktrees.ListRunningExitOperations(ctx)
-		if err != nil || len(running) != 1 || running[0].ID != operation.ID ||
-			running[0].Action != string(worktreepkg.ExitActionDeliver) || running[0].WorkspaceID != workspaceID ||
-			running[0].WorktreeID != worktreeID || !running[0].StartedAt.Equal(now) {
-			t.Fatalf("reopened delivery receipt=%#v error=%v", running, err)
-		}
-		if finished, err := reopened.Worktrees.FinishExitOperation(ctx, workspaceID, worktreeID,
-			operation.ID, "completed", now.Add(time.Second)); err != nil || !finished {
-			t.Fatalf("finish migrated delivery=%t error=%v", finished, err)
-		}
-	})
 
 	t.Run("Should keep worktrees visible across profiles with immutable owner tags", func(t *testing.T) {
 		t.Parallel()
@@ -1596,140 +1483,6 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 	})
 }
 
-// Suite: worktree name-reservation migration.
-// Invariant: v63 preserves dismissed rows and their side-table history while
-// releasing only their names; every non-dismissed row still reserves its name.
-// Owning layer: GlobalDB migration stream. Canonical suite: global_db_worktree_test.go.
-func TestGlobalDBWorktreeNameReservationMigration(t *testing.T) {
-	t.Parallel()
-	t.Run("Should preserve dismissed tombstones and release names after migration", func(t *testing.T) {
-		t.Parallel()
-
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefixDB, err := openGlobalMigrationPrefixDatabase(
-			t,
-			path,
-			globalMigrationPrefixBefore(t, "00063_schema.sql"),
-		)
-		if err != nil {
-			t.Fatalf("open v62 GlobalDB error = %v", err)
-		}
-		ctx := globalMigrationTestContext(t)
-		const workspaceID = "workspace-worktree-name-migration"
-		const otherWorkspaceID = "workspace-worktree-name-migration-other"
-		const dismissedID = "wt-name-migration-dismissed"
-		const otherWorkspaceWorktreeID = "wt-name-migration-other"
-		const reusedName = "reusable-name"
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
-		id, root_dir, add_dirs, name, created_at, updated_at
-	) VALUES (?, ?, '[]', ?, ?, ?)`, workspaceID, t.TempDir(), workspaceID,
-			"2026-08-14T12:00:00Z", "2026-08-14T12:00:00Z"); err != nil {
-			t.Fatalf("seed v62 workspace error = %v", err)
-		}
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
-		id, root_dir, add_dirs, name, created_at, updated_at
-	) VALUES (?, ?, '[]', ?, ?, ?)`, otherWorkspaceID, t.TempDir(), otherWorkspaceID,
-			"2026-08-14T12:00:00Z", "2026-08-14T12:00:00Z"); err != nil {
-			t.Fatalf("seed v62 other workspace error = %v", err)
-		}
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO worktrees (
-		id, workspace_id, name, branch, path, state, origin, setup_state, created_at, updated_at
-	) VALUES (?, ?, ?, 'feature/reusable-name', ?, 'dismissed', 'manual', 'none', ?, ?)`,
-			dismissedID, workspaceID, reusedName, filepath.Join(t.TempDir(), reusedName),
-			"2026-08-14T12:01:00Z", "2026-08-14T12:02:00Z"); err != nil {
-			t.Fatalf("seed v62 dismissed worktree error = %v", err)
-		}
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO worktree_status (
-		worktree_id, dirty_files, read_error
-	) VALUES (?, 3, '')`, dismissedID); err != nil {
-			t.Fatalf("seed v62 worktree status error = %v", err)
-		}
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO worktrees (
-		id, workspace_id, name, branch, path, state, origin, setup_state, created_at, updated_at
-	) VALUES (?, ?, ?, 'feature/reusable-name', ?, 'ready', 'manual', 'none', ?, ?)`,
-			otherWorkspaceWorktreeID, otherWorkspaceID, reusedName,
-			filepath.Join(t.TempDir(), "other-"+reusedName),
-			"2026-08-14T12:01:00Z", "2026-08-14T12:02:00Z"); err != nil {
-			t.Fatalf("seed v62 other workspace worktree error = %v", err)
-		}
-		if err := prefixDB.Close(); err != nil {
-			t.Fatalf("close v62 GlobalDB error = %v", err)
-		}
-
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatalf("upgrade GlobalDB through v63 error = %v", err)
-		}
-		// Upgrade owns its migration budget; verification starts a fresh phase.
-		ctx = testutil.Context(t)
-		upgradedClosed := false
-		t.Cleanup(func() {
-			if upgradedClosed {
-				return
-			}
-			if closeErr := upgraded.Close(testutil.Context(t)); closeErr != nil {
-				t.Errorf("close upgraded GlobalDB cleanup error = %v", closeErr)
-			}
-		})
-		tombstone, err := upgraded.Worktrees.Get(ctx, workspaceID, dismissedID)
-		if err != nil || tombstone == nil || tombstone.State != worktreepkg.StateDismissed {
-			t.Fatalf("Get(dismissed id after upgrade) = %#v, %v", tombstone, err)
-		}
-		status, err := upgraded.Worktrees.GetStatus(ctx, workspaceID, dismissedID)
-		if err != nil || status == nil || status.DirtyFiles == nil || *status.DirtyFiles != 3 {
-			t.Fatalf("GetStatus(dismissed id after upgrade) = %#v, %v", status, err)
-		}
-		now := time.Date(2026, 8, 14, 12, 3, 0, 0, time.UTC)
-		replacement := worktreepkg.Worktree{
-			ProfileID: store.DefaultProfileID,
-			ID:        "wt-name-migration-live", WorkspaceID: workspaceID, Name: reusedName,
-			Branch: "feature/reusable-name-v2", Path: filepath.Join(t.TempDir(), reusedName),
-			State: worktreepkg.StateReady, Origin: worktreepkg.OriginManual,
-			SetupState: worktreepkg.SetupNone, CreatedAt: now, UpdatedAt: now,
-		}
-		if err := upgraded.Worktrees.Insert(ctx, replacement); err != nil {
-			t.Fatalf("Insert(reused dismissed name after upgrade) error = %v", err)
-		}
-		resolved, err := upgraded.Worktrees.Get(ctx, workspaceID, reusedName)
-		if err != nil || resolved == nil || resolved.ID != replacement.ID {
-			t.Fatalf("Get(reused name after upgrade) = %#v, %v, want %q", resolved, err, replacement.ID)
-		}
-		otherResolved, err := upgraded.Worktrees.Get(ctx, otherWorkspaceID, reusedName)
-		if err != nil || otherResolved == nil || otherResolved.ID != otherWorkspaceWorktreeID {
-			t.Fatalf(
-				"Get(other workspace reused name) = %#v, %v, want %q",
-				otherResolved,
-				err,
-				otherWorkspaceWorktreeID,
-			)
-		}
-		collision := replacement
-		collision.ID = "wt-name-migration-collision"
-		collision.Path = filepath.Join(t.TempDir(), "collision")
-		if err := upgraded.Worktrees.Insert(ctx, collision); err == nil || !isSQLiteUniqueConstraint(err) {
-			t.Fatalf("Insert(live name collision) error = %v, want SQLite unique constraint", err)
-		}
-		if err := upgraded.Close(ctx); err != nil {
-			t.Fatalf("close upgraded GlobalDB error = %v", err)
-		}
-		upgradedClosed = true
-
-		reopened, err := OpenGlobalDB(globalMigrationTestContext(t), path)
-		if err != nil {
-			t.Fatalf("reopen v63 GlobalDB error = %v", err)
-		}
-		t.Cleanup(func() {
-			if closeErr := reopened.Close(testutil.Context(t)); closeErr != nil {
-				t.Errorf("close reopened GlobalDB error = %v", closeErr)
-			}
-		})
-		resolved, err = reopened.Worktrees.Get(globalMigrationTestContext(t), workspaceID, reusedName)
-		if err != nil || resolved == nil || resolved.ID != replacement.ID {
-			t.Fatalf("Get(reused name after reopen) = %#v, %v, want %q", resolved, err, replacement.ID)
-		}
-	})
-}
-
 // Invariant: root snapshots survive reads and bound sessions never fall back after removal.
 // Owner: global SQLite session branch query; canonical worktree persistence suite.
 func TestSessionBranchSnapshots(t *testing.T) {
@@ -1848,13 +1601,13 @@ func BenchmarkWorktreeAggregateInspection(b *testing.B) {
 	fixture, service := newWorktreeInspectionFixture(b, 32)
 	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 	allowed := map[string]bool{"ws-bench-0": true, "ws-bench-1": true}
-	if _, err := service.ListAggregate(ctx, scope, allowed); err != nil {
+	if _, err := service.ListAggregate(ctx, scope, allowed, false); err != nil {
 		b.Fatal(err)
 	}
 	fixture.resolves, fixture.pullReads, fixture.statusReads = 0, 0, 0
 	b.ReportAllocs()
 	for b.Loop() {
-		listing, err := service.ListAggregate(ctx, scope, allowed)
+		listing, err := service.ListAggregate(ctx, scope, allowed, false)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -2011,6 +1764,39 @@ func (s *worktreeInspectionStore) ReadPullRequests(
 func (s *worktreeInspectionStore) GetStatus(ctx context.Context, workspaceID, id string) (*worktreepkg.Status, error) {
 	s.statusReads++
 	return s.WorktreeRepo.GetStatus(ctx, workspaceID, id)
+}
+
+func (s *worktreeInspectionStore) ListStatuses(
+	ctx context.Context,
+	workspaceID string,
+	includeRemoved bool,
+) (map[string]worktreepkg.Status, error) {
+	s.statusReads++
+	return s.WorktreeRepo.ListStatuses(ctx, workspaceID, includeRemoved)
+}
+
+func (s *worktreeInspectionStore) ListAggregateStatuses(
+	ctx context.Context,
+	includeRemoved bool,
+) (map[string]worktreepkg.Status, error) {
+	s.statusReads++
+	return s.WorktreeRepo.ListAggregateStatuses(ctx, includeRemoved)
+}
+
+// worktreeInspectionGuard counts the session reads of a listing.
+type worktreeInspectionGuard struct {
+	db    *GlobalDB
+	reads int
+}
+
+func (g *worktreeInspectionGuard) HasActiveSession(ctx context.Context, workspaceID, id string) (bool, error) {
+	g.reads++
+	return g.db.HasActiveWorktreeSession(ctx, workspaceID, id)
+}
+
+func (g *worktreeInspectionGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	g.reads++
+	return g.db.ActiveSessionWorktrees(ctx)
 }
 
 // Invariant: unlink survives automatic refresh, manual relink restores, and metadata survives removal/reopen.

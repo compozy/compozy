@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
 import { withCatalogAncestors } from "../../lib/session-catalog-ancestors";
@@ -6,14 +8,13 @@ import { sessionListGroupFilters } from "../../lib/session-list-groups";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import { use } from "react";
 
-import { Button } from "@compozy/ui";
-
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useActiveWorkspace } from "@/systems/workspace";
 
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import { useSessionCatalog } from "../../hooks/use-session-catalog";
 import type { SessionListPartitions } from "../../hooks/use-session-list-partitions";
+import { useSessionListGroupMatches } from "../../hooks/use-session-list-group-matches";
 import { useSessionListGroupThreads } from "../../hooks/use-session-list-group-catalog";
 import { useSessionFolders } from "../../hooks/use-session-folders";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
@@ -22,6 +23,7 @@ import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-gro
 import { useSessionListGroups } from "../../hooks/use-session-list-groups";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import { matchedSessionListGroups } from "../../lib/session-list-group-matches";
 import { sessionListGroupRank, sessionListPairKey } from "../../lib/session-list-group-rows";
 import {
   sessionListGroupEmptyMessage,
@@ -31,7 +33,7 @@ import { threadVisibleOrder, type SessionThreadModel } from "../../lib/session-l
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import type { SessionListTarget, SessionPayload } from "../../types";
 import { SessionFolderDialogs } from "./session-folder-dialogs";
-import { GroupLoadFailure, GroupNote } from "./session-list-group-note";
+import { GroupLoadFailure, GroupNote, GroupPager } from "./session-list-group-note";
 import { SessionListSections } from "./session-list-sections";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
@@ -76,13 +78,15 @@ export function SessionListGroupBody(
     renderSubgroup: SessionListSubgroupRenderer;
   }
 ) {
+  const locale = useLocale();
+
   if (props.group.offline) return <SessionListOfflineGroupBody {...props} />;
   // An empty group spanning pairs reads nothing: Show empty projects can list every
   // registered project, and each open one would otherwise read its own facets (#1085).
   if (props.group.total === 0 && !props.group.pair) {
     return (
       <div className="pl-2.5">
-        <GroupNote>{sessionListGroupEmptyMessage(props.group, props.view.shelf)}</GroupNote>
+        <GroupNote>{groupEmptyMessage(props.group, props.view, locale)}</GroupNote>
       </div>
     );
   }
@@ -140,6 +144,8 @@ function SessionListGroupSplit({
   path: readonly number[];
   renderSubgroup: SessionListSubgroupRenderer;
 }) {
+  const locale = useLocale();
+
   const { view } = props;
   const { registeredWorkspaces: localWorkspaces } = useActiveWorkspace();
   const computerId = group.computerId ?? group.pair?.computerId ?? view.computerId;
@@ -153,7 +159,7 @@ function SessionListGroupSplit({
     workspaces,
     shelf: view.shelf,
     showAutomation: view.listFilters.automation,
-    filterParams: sessionListFacetParams(view.listFilters),
+    filterParams: { ...sessionListFacetParams(view.listFilters), ...view.placementParams },
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
     pinned: view.groupFilters.pinned,
@@ -161,6 +167,7 @@ function SessionListGroupSplit({
     computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds ?? view.matchedWorkspaceIds,
   });
+  const { matches } = useSessionListGroupMatches(split.groups, view);
   if (split.error) {
     return (
       <GroupLoadFailure
@@ -170,7 +177,7 @@ function SessionListGroupSplit({
     );
   }
   if (split.loading) return <SessionGroupRowsSkeleton />;
-  const subgroups = split.groups.map(subgroup => ({
+  const subgroups = matchedSessionListGroups(split.groups, matches).map(subgroup => ({
     ...subgroup,
     key: `${group.key}/${subgroup.key}`,
   }));
@@ -187,16 +194,25 @@ function SessionListGroupSplit({
     );
   }
   if (subgroups.length === 0) {
-    return <GroupNote>{sessionListGroupEmptyMessage(group, view.shelf)}</GroupNote>;
+    return <GroupNote>{groupEmptyMessage(group, view, locale)}</GroupNote>;
   }
   return (
     <div
-      className="flex flex-col gap-0.5 pl-2.5"
+      className="flex flex-col gap-1 pl-2.5"
       data-testid={`${props.testIdPrefix}-split-${group.key}`}
     >
       {subgroups.map((subgroup, index) => renderSubgroup(subgroup, [...path, index]))}
     </div>
   );
+}
+
+/** The words of a group with no row: with a text, that nothing in it matches. */
+function groupEmptyMessage(
+  group: SessionListGroupSpec,
+  view: SessionListViewModel,
+  locale: Locale
+): string {
+  return sessionListGroupEmptyMessage(group, view.shelf, locale, view.groupFilters.q);
 }
 
 function pairGroupReadTarget(group: SessionListGroupSpec, view: SessionListViewModel) {
@@ -287,6 +303,8 @@ function SessionListPairGroupContent({
   catalog: GroupCatalog;
   partitions?: SessionListPartitions;
 }) {
+  const locale = useLocale();
+
   const { view } = props;
   const groupSelection = use(SessionListGroupSelectionContext);
   const { computerId, readOnly } = pairGroupReadTarget(group, view);
@@ -310,7 +328,7 @@ function SessionListPairGroupContent({
   const drag = groupSelection?.drag;
   // A dragged selection moves inside one pair's layout; other groups never take its drop.
   const selectionDrag = selectionDragForPair(drag, pair);
-  const empty = sessionListGroupEmptyMessage(group, view.shelf);
+  const empty = groupEmptyMessage(group, view, locale);
   // The grouped dimension is the header: a profile group repeats no owner tag.
   // A split subgroup's own header and its parent's name both axes already.
   const ownerOf = !nested && group.kind === "project" && view.aggregate ? view.ownerOf : undefined;
@@ -318,7 +336,7 @@ function SessionListPairGroupContent({
   const sections = layout.sections;
   const hasSections = groupHasSessionSections(sections);
   return (
-    <div className="flex flex-col gap-0.5 pl-2.5">
+    <div className="flex flex-col gap-1 pl-2.5">
       {layout.layout && sections && (partitions || hasSections) ? (
         <>
           <SessionListSections
@@ -422,42 +440,6 @@ function GroupThreads({
       readOnly={readOnly}
       emptyMessage={emptyMessage}
     />
-  );
-}
-
-/** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
-function GroupPager({ catalog }: { catalog: GroupCatalog }) {
-  const showRetry = catalog.failed && catalog.sessions.length > 0;
-  return (
-    <>
-      {showRetry ? (
-        <GroupNote>
-          {catalog.loadMoreFailed ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
-          <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
-            Retry
-          </Button>
-        </GroupNote>
-      ) : null}
-      {catalog.paging || (catalog.hasMore && !showRetry) ? (
-        <GroupNote>
-          {catalog.hasMore && !showRetry ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={catalog.paging || undefined}
-              onClick={() => {
-                if (!catalog.paging) catalog.loadMore();
-              }}
-            >
-              Load more
-            </Button>
-          ) : null}
-          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
-        </GroupNote>
-      ) : null}
-    </>
   );
 }
 

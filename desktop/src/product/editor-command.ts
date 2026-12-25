@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { win32 } from "node:path";
 
 /**
@@ -47,7 +49,7 @@ function splitTemplate(template: string): string[] | EditorTemplateError {
       started = true;
     }
   }
-  if (quote) return new EditorTemplateError("unbalanced quote");
+  if (quote) return new EditorTemplateError(m.desktop_dialog_quote({}, { locale: getLocale() }));
   if (started) argv.push(current);
   return argv;
 }
@@ -61,21 +63,33 @@ export function parseEditorCommand(template: string): string[] | EditorTemplateE
   const argv = splitTemplate(template);
   if (argv instanceof EditorTemplateError) return argv;
   const [executable] = argv;
-  if (executable === undefined || executable === "") return new EditorTemplateError("is empty");
+  if (executable === undefined || executable === "")
+    return new EditorTemplateError(m.desktop_dialog_empty({}, { locale: getLocale() }));
   let hasPath = false;
   for (const arg of argv) {
     for (const [, name = ""] of arg.matchAll(PLACEHOLDER)) {
       if (!ALLOWED_PLACEHOLDERS.has(name)) {
         return new EditorTemplateError(
-          `unknown placeholder {${name}}; allowed: {path}, {line}, {col}`
+          m.desktop_dialog_placeholder(
+            {
+              name: "{" + name + "}",
+              path: "{path}",
+              line: "{line}",
+              col: "{col}",
+            },
+            { locale: getLocale() }
+          )
         );
       }
       if (name === "path") hasPath = true;
     }
   }
-  if (!hasPath) return new EditorTemplateError("must contain {path}");
+  if (!hasPath)
+    return new EditorTemplateError(
+      m.desktop_dialog_path_required({ path: "{path}" }, { locale: getLocale() })
+    );
   if (executable.includes("{")) {
-    return new EditorTemplateError("the executable cannot contain a placeholder");
+    return new EditorTemplateError(m.desktop_dialog_executable({}, { locale: getLocale() }));
   }
   return argv;
 }

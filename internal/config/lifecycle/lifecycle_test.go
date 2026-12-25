@@ -14,6 +14,18 @@ func TestClassifyPath(t *testing.T) {
 		wantErr       bool
 	}{
 		{
+			name:          "Should apply browser remote stream limits to new viewers",
+			path:          "browser.remote.max_width",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should apply the default browser runtime to new tabs",
+			path:          "browser.default_runtime",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
 			name:          "Should classify disabled skills as live",
 			path:          "skills.disabled_skills",
 			wantLifecycle: Live,
@@ -177,6 +189,13 @@ func TestClassifyPath(t *testing.T) {
 			wantPattern:   "terminal.*",
 		},
 		{
+			name:          "Should classify phone notification settings as live",
+			path:          "remote.push.preview",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+			wantPattern:   "remote.*",
+		},
+		{
 			name:          "Should classify the client request budget as live",
 			path:          "client.request_timeout",
 			wantLifecycle: Live,
@@ -221,6 +240,120 @@ func TestClassifyPath(t *testing.T) {
 			path:          "mcp.stdio.idle_timeout",
 			wantLifecycle: RestartRequired,
 			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify the config file MCP server list as live",
+			path:          "mcp_servers",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify remote access changes as live",
+			path:          "remote.direct.enabled",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify the default agent for new sessions",
+			path:          "defaults.agent",
+			wantLifecycle: SessionRebind,
+			wantDiffClass: DiffClassSessionRebind,
+		},
+		{
+			name:          "Should classify the default timezone as restart required",
+			path:          "defaults.timezone",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify the permission mode for new sessions",
+			path:          "permissions.mode",
+			wantLifecycle: SessionRebind,
+			wantDiffClass: DiffClassSessionRebind,
+		},
+		{
+			name:          "Should classify per-agent overrides for new sessions",
+			path:          "agents.overrides.reviewer.model",
+			wantLifecycle: SessionRebind,
+			wantDiffClass: DiffClassSessionRebind,
+		},
+		{
+			name:          "Should classify the Soul limits for new sessions",
+			path:          "agents.soul.max_body_bytes",
+			wantLifecycle: SessionRebind,
+			wantDiffClass: DiffClassSessionRebind,
+		},
+		{
+			name:          "Should classify the always-on rotation threshold as live",
+			path:          "agents.always_on.rotation_threshold",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify the always-on instance limit as restart required",
+			path:          "agents.always_on.max_active_instances",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify the heartbeat triage model as live",
+			path:          "agents.heartbeat.triage_models.codex",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify the heartbeat sources as restart required",
+			path:          "agents.heartbeat.sources.timeout",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify the app update check as restart required",
+			path:          "app.update_check",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify the case retention as live",
+			path:          "cases.retention",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify the session derivation for new sessions",
+			path:          "session.derive.max_replay_bytes",
+			wantLifecycle: SessionRebind,
+			wantDiffClass: DiffClassSessionRebind,
+		},
+		{
+			name:          "Should classify the tool result limit as restart required",
+			path:          "tools.default_max_result_bytes",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify the Loop breaker policy as live",
+			path:          "loops.breaker.threshold",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify the Loop input defaults as live",
+			path:          "loops.inputs.review.channel",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should classify the model catalog sources as restart required",
+			path:          "model_catalog.sources.models_dev.enabled",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
+			name:          "Should classify a removed autonomy key as live",
+			path:          "autonomy.scheduler.min_queued_age",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
 		},
 		{
 			name:    "Should reject unknown paths",

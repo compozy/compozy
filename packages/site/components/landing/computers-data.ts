@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_computers";
+import type { Locale } from "@compozy/i18n";
 /** Data for the landing Computers showcase (`remote-computers-09-computers-section`, ADR-014 §2). */
 
 export type ShowcaseTab = "computers" | "run-on" | "phone";
@@ -17,7 +19,7 @@ export interface LandingComputer {
   readonly attentionHint?: string;
 }
 
-export const LANDING_COMPUTERS: readonly LandingComputer[] = [
+export const computersFor = (locale: Locale): readonly LandingComputer[] => [
   {
     id: "cmp_studio",
     name: "studio",
@@ -45,12 +47,12 @@ export const LANDING_COMPUTERS: readonly LandingComputer[] = [
     name: "mini-build",
     platform: "macos",
     status: "needs_attention",
-    routeLabel: "via hosted route",
+    routeLabel: m.site_computers_hosted({}, { locale }),
     routesCount: 1,
     cpuPercent: 12,
     memPercent: 28,
     enabled: true,
-    attentionHint: "Claude signed out on mini-build",
+    attentionHint: m.site_computers_signed_out({}, { locale }),
   },
   {
     id: "cmp_hetzner",
@@ -81,10 +83,10 @@ export const FLEET_CANDIDATES: readonly FleetCandidate[] = [
 
 export const PHONE_HOSTED_URL = "https://studio-4a2b.compozy.run";
 
-export const PHONE_POINTS: readonly string[] = [
-  "Installable as a home-screen web app on iOS and Android",
-  "Device-scoped permissions and optional first-time approval",
-  "Switch between computers with hosted routes from one menu",
+export const phonePoints = (locale: Locale): readonly string[] => [
+  m.site_computers_app({}, { locale }),
+  m.site_computers_permissions({}, { locale }),
+  m.site_computers_switch({}, { locale }),
 ];
 
 export interface PhoneSessionRow {
@@ -95,26 +97,26 @@ export interface PhoneSessionRow {
   readonly detail: string;
 }
 
-export const PHONE_SESSIONS: readonly PhoneSessionRow[] = [
+export const phoneSessions = (locale: Locale): readonly PhoneSessionRow[] => [
   {
     id: "sess_1",
-    title: "Refactor checkout webhook retries",
+    title: m.site_computers_retry({}, { locale }),
     project: "api",
     status: "Needs you",
-    detail: "Approve command: git push origin fix/retries",
+    detail: m.site_computers_command({}, { locale }),
   },
   {
     id: "sess_2",
-    title: "Add Postgres index for session replay",
+    title: m.site_computers_index({}, { locale }),
     project: "api",
     status: "Working",
-    detail: "Running migration tests · 3m",
+    detail: m.site_computers_tests({}, { locale }),
   },
   {
     id: "sess_3",
-    title: "Audit OpenAPI client error codes",
+    title: m.site_computers_audit({}, { locale }),
     project: "web",
     status: "Done",
-    detail: "Ready for review · 14m ago",
+    detail: m.site_computers_review({}, { locale }),
   },
 ];

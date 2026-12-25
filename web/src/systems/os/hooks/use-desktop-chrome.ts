@@ -12,7 +12,9 @@ import {
 } from "@/systems/workspace";
 
 import type { OsShellHandle } from "../contexts/os-shell-context";
+import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import { ClientCommandChannel } from "../lib/client-command-channel";
+import { browserWindowCloseMemory } from "../lib/browser-window-close-memory";
 import { TerminalWindowClose } from "../lib/terminal-window-close";
 import { composeCloseGuards, UnsavedWindowClose } from "../lib/unsaved-window-close";
 import {
@@ -35,6 +37,8 @@ import { RoutingEntryLedger } from "../lib/routing-entry-ledger";
 import { subscribeWorkspaceSwitchBarrier } from "../lib/workspace-switch-barrier";
 import { WindowManagerRuntime } from "../runtime/window-manager-runtime";
 import { selectFocusedSessionComputer, selectFocusedSessionId } from "./use-focused-session-id";
+import { useBrowserReveals } from "./use-browser-reveals";
+import { useBrowserTabOpens } from "./use-browser-tab-opens";
 import { useGlobalShortcutReconciliation } from "./use-global-shortcut-reconciliation";
 import { useProfileSwitchWindowSweep } from "./use-profile-switch-window-sweep";
 import { useWindowScopePruning } from "./use-window-scope-pruning";
@@ -44,6 +48,7 @@ import { useWindowManagerStream } from "./use-window-manager-stream";
 import { useWindowPaletteIntent } from "./use-window-manager-store";
 
 export interface DesktopChromeModel {
+  restoring: boolean;
   terminalClose: TerminalWindowClose;
   /** Holds operator closes of windows whose editors have unsaved edits (#1653). */
   unsavedClose: UnsavedWindowClose;
@@ -61,6 +66,22 @@ function streamError(error: Error | WindowManagerErrorPayload): Error {
   return error instanceof Error ? error : new Error(error.error);
 }
 
+// Project a restored desk once instead of mounting all controls on an empty
+// layout first. A slow daemon must leave the controls usable. Later switches
+// keep the same mounted shell and its unsaved editors.
+const INITIAL_RESTORE_GRACE_MS = 200;
+
+function useInitialRestore(pending: boolean) {
+  const [waiting, setWaiting] = useState(pending);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setWaiting(false), INITIAL_RESTORE_GRACE_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  if (waiting && !pending) setWaiting(false);
+  return waiting && pending;
+}
+
 /**
  * Owns the workspace-scoped Query, stable client registration, fenced stream,
  * and the transient projection runtime. Query remains the only snapshot owner.
@@ -71,7 +92,8 @@ function streamError(error: Error | WindowManagerErrorPayload): Error {
  */
 export function useDesktopChrome(
   activeWorkspaceId: string | null,
-  terminalWorkspaceId: string | null = activeWorkspaceId
+  terminalWorkspaceId: string | null = activeWorkspaceId,
+  firstRun = false
 ): DesktopChromeModel {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -80,7 +102,7 @@ export function useDesktopChrome(
   // Desks belong to the profile this client acts as. Under the aggregate that is
   // the destination profile, so the desk and the work opened on it stay in the
   // same partition rather than drifting apart (ADR-005, US-026).
-  const profileId = useProfileReadScope().destination;
+  const { destination: profileId } = useProfileReadScope();
   const query = useQuery(windowManagerSnapshotOptions(activeWorkspaceId ?? "", profileId));
   // Scoped to the active workspace: a rebind stored in the workspace overlay has
   // to reach the shell's own keymap, or the chord would not dispatch until a
@@ -120,21 +142,6 @@ export function useDesktopChrome(
     activeWorkspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
       ? GLOBAL_DESKTOP_WORKSPACE_ID
       : terminalWorkspaceId;
-  useEffect(() => {
-    // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
-    manager.setCloseGuard(
-      composeCloseGuards(
-        unsavedClose.guard,
-        terminalClose.guard(terminalCloseWorkspaceId, queryClient)
-      ),
-      unsavedClose.settled
-    );
-    return () => {
-      unsavedClose.cancel();
-      terminalClose.cancel();
-      manager.setCloseGuard(null);
-    };
-  }, [manager, terminalClose, unsavedClose, terminalCloseWorkspaceId, profileId, queryClient]);
   // The seam is built deeper in the tree (it needs the shell's own handlers), so
   // the stream reaches it through a ref rather than the shell reaching upward.
   const [clientCommandChannel] = useState(() => new ClientCommandChannel());
@@ -152,6 +159,36 @@ export function useDesktopChrome(
     coordinator: new RoutingCoordinator(manager, bridge.port, entries),
     recoverClient: rejectedToken => recoverClient.current?.(rejectedToken),
   }));
+  useEffect(() => {
+    const browserCloses = browserWindowCloseMemory({
+      windows: () => manager.getState().windows,
+      partition: () => activeWorkspaceId,
+    });
+    // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
+    manager.setCloseGuard(
+      composeCloseGuards(
+        unsavedClose.guard,
+        terminalClose.guard(terminalCloseWorkspaceId, queryClient),
+        browserCloses.guard
+      ),
+      closed => {
+        unsavedClose.settled(closed);
+        browserCloses.settled(closed);
+      }
+    );
+    return () => {
+      unsavedClose.cancel();
+      terminalClose.cancel();
+      manager.setCloseGuard(null);
+    };
+  }, [
+    manager,
+    terminalClose,
+    unsavedClose,
+    terminalCloseWorkspaceId,
+    queryClient,
+    activeWorkspaceId,
+  ]);
   useEffect(() => {
     let lastRejected = "";
     recoverClient.current = rejectedToken => {
@@ -234,6 +271,26 @@ export function useDesktopChrome(
     }
   }, [client.status, configQuery.data, query.data, shell]);
 
+  // The preload buffers open_tab until a listener subscribes. Drain it only after hydration.
+  const canOpen = useAtom(shell.projection, windowManagerCommandsAvailable);
+  useBrowserTabOpens(shell, { profile: profileId, enabled: canOpen && !firstRun });
+
+  useBrowserReveals(shell, {
+    workspaceId: activeWorkspaceId,
+    profile: profileId,
+    enabled: canOpen && !firstRun,
+  });
+
+  const pending = useAtom(shell.projection, state => state.hydration === "pending");
+  const restoring = useInitialRestore(
+    pending &&
+      activeWorkspaceId !== null &&
+      !firstRun &&
+      !query.isError &&
+      !configQuery.isError &&
+      client.status !== "error"
+  );
+  // The shell connects the command runner. Do not accept operations before it mounts.
   useWindowManagerStream({
     workspaceId: activeWorkspaceId,
     profileId,
@@ -247,7 +304,7 @@ export function useDesktopChrome(
       destinationRoute,
       globalShortcuts: globalShortcuts.registrations,
     }),
-    enabled: client.status === "registered",
+    enabled: client.status === "registered" && !restoring,
     afterRevision: query.data?.revision ?? 0,
     onStatusChange: status => manager.setConnectionStatus(status),
     onNavigationEvent: manager.navigationEvents.receive,
@@ -259,10 +316,13 @@ export function useDesktopChrome(
       manager.setClient(view);
       shell.coordinator.reportAuthoritativeState();
       if (view.globalShortcuts.length > 0) {
-        void queryClient.invalidateQueries({
-          queryKey: windowManagerKeys.config(configWorkspaceId, client.clientId, profileId),
-          exact: true,
-        });
+        void queryClient.invalidateQueries(
+          {
+            queryKey: windowManagerKeys.config(configWorkspaceId, client.clientId, profileId),
+            exact: true,
+          },
+          { cancelRefetch: false }
+        );
       }
     },
     onClientCommand: (command, reply) => {
@@ -274,6 +334,7 @@ export function useDesktopChrome(
   });
 
   return {
+    restoring,
     terminalClose,
     unsavedClose,
     shell,

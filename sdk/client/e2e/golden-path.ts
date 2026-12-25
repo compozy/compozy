@@ -165,32 +165,34 @@ if (queued.kind === "accepted") {
 while (!(await firstIterator.next()).done) signal.throwIfAborted();
 
 const proxied = await session();
-const server = createServer(async (_request, response) => {
-  const disconnect = new AbortController();
-  response.once("close", () => disconnect.abort());
-  try {
-    const upstream = await compozy.promptResponse({
-      ...proxied,
-      message: "sdk proxy",
-      signal: disconnect.signal,
-    });
-    response.writeHead(upstream.status, Object.fromEntries(upstream.headers));
-    assert.ok(upstream.body);
-    const reader = upstream.body.getReader();
+const server = createServer((_request, response) => {
+  void (async () => {
+    const disconnect = new AbortController();
+    response.once("close", () => disconnect.abort());
     try {
-      while (!disconnect.signal.aborted) {
-        const next = await reader.read();
-        if (next.done) break;
-        response.write(next.value);
+      const upstream = await compozy.promptResponse({
+        ...proxied,
+        message: "sdk proxy",
+        signal: disconnect.signal,
+      });
+      response.writeHead(upstream.status, Object.fromEntries(upstream.headers));
+      assert.ok(upstream.body);
+      const reader = upstream.body.getReader();
+      try {
+        while (!disconnect.signal.aborted) {
+          const next = await reader.read();
+          if (next.done) break;
+          response.write(next.value);
+        }
+        response.end();
+      } finally {
+        await reader.cancel().catch(() => {});
       }
-      response.end();
-    } finally {
-      await reader.cancel().catch(() => {});
+    } catch (error) {
+      if (!disconnect.signal.aborted)
+        response.destroy(error instanceof Error ? error : new Error(String(error)));
     }
-  } catch (error) {
-    if (!disconnect.signal.aborted)
-      response.destroy(error instanceof Error ? error : new Error(String(error)));
-  }
+  })();
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");

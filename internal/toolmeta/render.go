@@ -14,7 +14,7 @@ var previewArgumentPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`
 
 const (
 	previewHintDelegate = "delegate"
-	previewHintNone     = "none"
+	PreviewHintNone     = "none"
 	previewHintPath     = "path"
 	previewHintQuery    = "query"
 )
@@ -83,7 +83,7 @@ func capQuotedPreview(value string, limit int) string {
 
 func buildPreview(toolID string, hint string, input map[string]any) string {
 	switch {
-	case hint == previewHintNone:
+	case hint == PreviewHintNone:
 		return ""
 	case hint == "command":
 		return terminalPreview(input)
@@ -119,7 +119,7 @@ func normalizePreviewHint(value string) string {
 	hint := oneLine(value)
 	normalized := strings.ToLower(hint)
 	switch normalized {
-	case "", "auto", previewHintNone, "command", previewHintPath, previewHintDelegate, previewHintQuery:
+	case "", "auto", PreviewHintNone, "command", previewHintPath, previewHintDelegate, previewHintQuery:
 		return normalized
 	}
 	if strings.HasPrefix(normalized, "arg:") {

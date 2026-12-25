@@ -1,0 +1,67 @@
+{
+    "cli": {
+        "version": ">= 18.4.0",
+        "appVersionSource": "remote",
+        "promptToConfigurePushNotifications": false
+    },
+    "build": {
+        "development": {
+            "env": {
+                "APP_VARIANT": "development"
+            },
+            "developmentClient": true,
+            "distribution": "internal"
+        },
+        "development-simulator": {
+            "extends": "development",
+            "ios": {
+                "simulator": true
+            }
+        },
+        "preview": {
+            "env": {
+                "APP_VARIANT": "preview"
+            },
+            "environment": "preview",
+            "distribution": "internal",
+            "android": {
+                "gradleCommand": ":app:assembleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+            }
+        },
+        "e2e": {
+            "env": {
+                "APP_VARIANT": "preview",
+                "EXPO_PUBLIC_E2E": "1",
+                "EXPO_PUBLIC_COMPOZY_CLOUD_URL": "https://staging.cloud.compozy.com"
+            },
+            "environment": "preview",
+            "distribution": "internal",
+            "ios": {
+                "simulator": true
+            },
+            "android": {
+                "buildType": "apk"
+            }
+        },
+        "production": {
+            "env": {
+                "APP_VARIANT": "production"
+            },
+            "environment": "production",
+            "autoIncrement": true,
+            "android": {
+                "gradleCommand": ":app:mergeReleaseNativeLibs :app:bundleRelease --max-workers=1 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a"
+            }
+        }
+    },
+    "submit": {
+        "production": {
+            "ios": {
+                "ascAppId": "6850792407"
+            },
+            "android": {
+                "track": "internal"
+            }
+        }
+    }
+}

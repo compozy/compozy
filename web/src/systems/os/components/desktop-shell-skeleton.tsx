@@ -1,6 +1,16 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Skeleton, SkeletonRegion } from "@compozy/ui";
 
-const RAIL_SLOTS = ["sessions", "desktops", "terminal", "agents", "loops", "automations"];
+const RAIL_SLOTS = [
+  "sessions",
+  "desktops",
+  "terminal",
+  "browser",
+  "agents",
+  "loops",
+  "automations",
+];
 
 /**
  * The desktop while the app route still resolves identity and workspaces: the same grid, menubar
@@ -8,9 +18,10 @@ const RAIL_SLOTS = ["sessions", "desktops", "terminal", "agents", "loops", "auto
  * instead of replacing a blank page. Static and query-free; it renders before any store exists.
  */
 export function DesktopShellSkeleton() {
+  const locale = useLocale();
   return (
     <SkeletonRegion
-      label="Loading CompozyOS"
+      label={m.shell_loading_compozy_os({}, { locale })}
       data-testid="os-desktop-loading"
       className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-rail"
     >

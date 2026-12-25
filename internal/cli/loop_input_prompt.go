@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -60,7 +59,7 @@ func normalizeLoopRunInput(field string, input dsl.Input, raw string) (any, erro
 		}
 		runtime, err := parseLoopRuntimeExpression(expression)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse runtime input %q: %w", field, err)
+			return nil, wrapCLIError("cli: parse runtime input %q", err, field)
 		}
 		return runtimeInputMap(runtime), nil
 	default:
@@ -92,7 +91,7 @@ func promptForMissingLoopInputs(
 		cmd.Context(), client, workspaceID, definition.Meta.Name,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve configured Loop input defaults: %w", err)
+		return nil, wrapCLIError("cli: resolve configured Loop input defaults", err)
 	}
 	satisfied := make(map[string]any, len(configured)+len(values))
 	maps.Copy(satisfied, configured)
@@ -109,23 +108,23 @@ func promptForMissingLoopInputs(
 		)
 		if choiceErr != nil {
 			if _, err := fmt.Fprintf(
-				cmd.ErrOrStderr(), "Catalog unavailable for %s: %v\n", field, choiceErr,
+				cmd.ErrOrStderr(), humanLabel("Catalog unavailable for %s: %v\n"), field, humanCLIErrorText(choiceErr),
 			); err != nil {
-				return nil, fmt.Errorf("cli: write Loop input catalog warning: %w", err)
+				return nil, wrapCLIError("cli: write Loop input catalog warning", err)
 			}
 		}
-		raw, err := promptLoopInputValue(cmd.ErrOrStderr(), reader, field, declaration, choices)
+		raw, err := promptLoopInputValue(cmd.Context(), cmd.ErrOrStderr(), reader, field, declaration, choices)
 		if err != nil {
 			return nil, err
 		}
 		value, err := parsePromptedLoopInput(declaration, raw)
 		if err != nil {
-			return nil, fmt.Errorf("cli: input %q: %w", field, err)
+			return nil, wrapCLIError("cli: input %q", err, field)
 		}
 		if err := loop.ValidateInputLayer(
 			definition, definition.Meta.Name, map[string]any{field: value}, loop.InputOriginRun,
 		); err != nil {
-			return nil, err
+			return nil, loopPromptValidationError(err)
 		}
 		values[field] = value
 	}
@@ -277,6 +276,7 @@ func loopEntityCatalogChoices(
 }
 
 func promptLoopInputValue(
+	ctx context.Context,
 	output io.Writer,
 	reader *bufio.Reader,
 	field string,
@@ -284,21 +284,24 @@ func promptLoopInputValue(
 	choices []string,
 ) (string, error) {
 	if _, err := fmt.Fprintf(
-		output, "%s (%s)\n", safeLoopPromptText(field), safeLoopPromptText(effectivePromptInputKind(input)),
+		output,
+		"%s (%s)\n",
+		safeLoopPromptText(field),
+		safeLoopPromptText(OutputHuman.domainLabel(loopInputDomain, effectivePromptInputKind(input))),
 	); err != nil {
-		return "", fmt.Errorf("cli: write Loop input prompt: %w", err)
+		return "", wrapCLIError("cli: write Loop input prompt", err)
 	}
 	for index, choice := range choices {
 		if _, err := fmt.Fprintf(output, "  %d) %s\n", index+1, safeLoopPromptText(choice)); err != nil {
-			return "", fmt.Errorf("cli: write Loop input choice: %w", err)
+			return "", wrapCLIError("cli: write Loop input choice", err)
 		}
 	}
-	if _, err := fmt.Fprint(output, "Value: "); err != nil {
-		return "", fmt.Errorf("cli: write Loop input prompt: %w", err)
+	if _, err := fmt.Fprint(output, humanLabel("Value: ")); err != nil {
+		return "", wrapCLIError("cli: write Loop input prompt", err)
 	}
-	line, err := reader.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("cli: read Loop input: %w", err)
+	line, err := readPromptLine(ctx, reader, output, "cli: read Loop input")
+	if err != nil {
+		return "", err
 	}
 	answer := strings.TrimSpace(line)
 	if selected, err := strconv.Atoi(answer); err == nil && selected >= 1 && selected <= len(choices) {

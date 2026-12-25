@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertActions,
@@ -21,10 +24,10 @@ import { ExtensionSetupSignInHint } from "./extension-setup-sign-in";
 import { pendingField, useExtensionSetupDialog } from "./use-extension-setup-dialog";
 
 // Only the extension process misses a daemon_env value; an MCP server reads the daemon environment.
-function daemonEnvNote(input: ExtensionInputStatus): string {
+function daemonEnvNote(input: ExtensionInputStatus, locale = getLocale()): string {
   return input.targets.includes("subprocess")
-    ? "Uses the daemon environment; the extension process does not receive it."
-    : "Uses the daemon environment. A value saved here is stored for the MCP server.";
+    ? m.marketplace_uses_the_daemon_environment_the_extension_process_does({}, { locale })
+    : m.marketplace_uses_the_daemon_environment_a_value_saved_here({}, { locale });
 }
 
 interface ExtensionSetupDialogProps {
@@ -38,6 +41,8 @@ interface ExtensionSetupDialogProps {
  * the current value, so Save sends only what the operator typed. Mount it only while open.
  */
 export function ExtensionSetupDialog({ extension, onClose }: ExtensionSetupDialogProps) {
+  const locale = useLocale();
+
   const {
     firstPending,
     fieldErrors,
@@ -68,21 +73,26 @@ export function ExtensionSetupDialog({ extension, onClose }: ExtensionSetupDialo
           ref={formRef}
         >
           <DialogHeader variant="ruled">
-            <DialogTitle>Set up {extension.name}</DialogTitle>
+            <DialogTitle>
+              {m.marketplace_set_up({}, { locale })} {extension.name}
+            </DialogTitle>
             <DialogDescription>
-              Leave a field empty to keep its current value. Secrets are never shown.
+              {m.marketplace_leave_a_field_empty_to_keep_its_current({}, { locale })}
             </DialogDescription>
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
             {state.isLoading ? (
-              <Spinner aria-label="Loading setup" data-testid="extension-setup-loading" />
+              <Spinner
+                aria-label={m.marketplace_loading_setup({}, { locale })}
+                data-testid="extension-setup-loading"
+              />
             ) : state.error ? (
               <Alert data-testid="extension-setup-load-error" variant="destructive">
-                <AlertTitle>Setup could not be loaded</AlertTitle>
+                <AlertTitle>{m.marketplace_setup_could_not_be_loaded({}, { locale })}</AlertTitle>
                 <AlertDescription>{state.error.message}</AlertDescription>
                 <AlertActions>
                   <Button onClick={() => void state.refetch()} size="sm" type="button">
-                    Retry
+                    {m.marketplace_retry({}, { locale })}
                   </Button>
                 </AlertActions>
               </Alert>
@@ -90,18 +100,18 @@ export function ExtensionSetupDialog({ extension, onClose }: ExtensionSetupDialo
               <>
                 {remaining.length > 0 ? (
                   <Alert data-testid="extension-setup-remaining" role="status" variant="warning">
-                    <AlertTitle>Still needs setup</AlertTitle>
+                    <AlertTitle>{m.marketplace_still_needs_setup({}, { locale })}</AlertTitle>
                     <AlertDescription>{remaining.join(", ")}</AlertDescription>
                   </Alert>
                 ) : null}
                 {saveError ? (
                   <Alert data-testid="extension-setup-save-error" variant="destructive">
-                    <AlertTitle>Setup was not saved</AlertTitle>
+                    <AlertTitle>{m.marketplace_setup_was_not_saved({}, { locale })}</AlertTitle>
                     <AlertDescription>{saveError.message}</AlertDescription>
                   </Alert>
                 ) : null}
                 <ExtensionInputFields
-                  annotate={definition => annotateInput(inputs, definition.id)}
+                  annotate={definition => annotateInput(inputs, definition.id, locale)}
                   disabled={save.isPending}
                   fieldErrors={fieldErrors}
                   form={form}
@@ -115,7 +125,7 @@ export function ExtensionSetupDialog({ extension, onClose }: ExtensionSetupDialo
           </div>
           <DialogFooter variant="ruled">
             <Button disabled={save.isPending} onClick={onClose} type="button" variant="ghost">
-              Cancel
+              {m.marketplace_cancel({}, { locale })}
             </Button>
             <Button
               data-testid="extension-setup-save"
@@ -123,7 +133,9 @@ export function ExtensionSetupDialog({ extension, onClose }: ExtensionSetupDialo
               type="submit"
             >
               {save.isPending ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-              {save.isPending ? "Saving…" : "Save"}
+              {save.isPending
+                ? m.marketplace_saving({}, { locale })
+                : m.marketplace_save({}, { locale })}
             </Button>
           </DialogFooter>
         </form>
@@ -139,28 +151,47 @@ export function ExtensionSetupDialog({ extension, onClose }: ExtensionSetupDialo
 
 function annotateInput(
   inputs: readonly ExtensionInputStatus[],
-  id: string
+  id: string,
+  locale = getLocale()
 ): ExtensionInputAnnotation | undefined {
   const input = inputs.find(item => item.id === id);
   if (!input) return undefined;
   switch (input.state) {
     case "set":
       return {
-        marker: <span className="text-form-hint whitespace-nowrap text-muted-foreground">Set</span>,
+        marker: (
+          <span className="text-form-hint whitespace-nowrap text-muted-foreground">
+            {m.marketplace_set({}, { locale })}
+          </span>
+        ),
       };
     case "invalid":
       return {
-        marker: <SetupStateMarker tone="destructive">Invalid</SetupStateMarker>,
-        description: "The stored value is no longer valid. Enter a new one.",
+        marker: (
+          <SetupStateMarker tone="destructive">
+            {m.marketplace_invalid({}, { locale })}
+          </SetupStateMarker>
+        ),
+        description: m.marketplace_the_stored_value_is_no_longer_valid_enter({}, { locale }),
       };
     case "daemon_env":
       return {
-        marker: <SetupStateMarker tone="warning">Missing</SetupStateMarker>,
-        description: daemonEnvNote(input),
+        marker: (
+          <SetupStateMarker tone="warning">
+            {m.marketplace_missing({}, { locale })}
+          </SetupStateMarker>
+        ),
+        description: daemonEnvNote(input, locale),
       };
     default:
       return input.required
-        ? { marker: <SetupStateMarker tone="warning">Missing</SetupStateMarker> }
+        ? {
+            marker: (
+              <SetupStateMarker tone="warning">
+                {m.marketplace_missing({}, { locale })}
+              </SetupStateMarker>
+            ),
+          }
         : undefined;
   }
 }

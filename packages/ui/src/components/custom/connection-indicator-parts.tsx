@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/ui_controls";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -17,15 +19,15 @@ export interface ConnectionIndicatorLabelProps extends React.ComponentProps<"spa
 
 interface StatusConfig {
   tone: PillTone;
-  label: string;
+  label: typeof m.ui_controls_connected;
   pulse: boolean;
 }
 
 const STATUS_CONFIG: Record<ConnectionStatus, StatusConfig> = {
-  connected: { tone: "success", label: "Connected", pulse: false },
-  connecting: { tone: "warning", label: "Connecting", pulse: true },
-  disconnected: { tone: "destructive", label: "Disconnected", pulse: false },
-  error: { tone: "destructive", label: "Connection error", pulse: false },
+  connected: { tone: "success", label: m.ui_controls_connected, pulse: false },
+  connecting: { tone: "warning", label: m.ui_controls_connecting, pulse: true },
+  disconnected: { tone: "destructive", label: m.ui_controls_disconnected, pulse: false },
+  error: { tone: "destructive", label: m.ui_controls_connection_error, pulse: false },
 };
 
 export function ConnectionIndicatorDot({
@@ -56,6 +58,7 @@ export function ConnectionIndicatorLabel({
   children,
   ...props
 }: ConnectionIndicatorLabelProps) {
+  const locale = useLocale();
   const context = useConnectionIndicatorContext(status);
   const config = STATUS_CONFIG[context.status];
 
@@ -72,7 +75,7 @@ export function ConnectionIndicatorLabel({
       data-variant={context.variant}
       {...props}
     >
-      {children ?? context.label ?? config.label}
+      {children ?? context.label ?? config.label({}, { locale })}
     </span>
   );
 }

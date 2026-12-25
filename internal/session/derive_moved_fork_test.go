@@ -242,18 +242,9 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 		},
 	})
 	requireMoveOK(t, err)
-	// Admit registers the freeze task before returning. Join the real Git capture
-	// within the move's deadline, then check the journal before consuming its bundle.
 	requireMoveEqual(t, store.MoveFreezing, admitted.Phase)
-	freezeCtx, cancel := context.WithDeadline(ctx, admitted.DeadlineAt)
-	defer cancel()
-	requireMoveOK(t, f.h.manager.WaitForPromptDrains(freezeCtx))
-	row, err := f.s.Journal(ctx, admitted.MoveID)
-	requireMoveOK(t, err)
-	if row.Phase != store.MoveExporting || row.RuntimeResume == "pending" {
-		t.Fatalf("move export did not complete: phase=%q pending=%q resume=%q code=%q message=%q",
-			row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage)
-	}
+	requireMoveEqual(t, moveTestID, admitted.MoveID)
+	row := completedMoveSource(t, f.s, store.MoveExporting)
 	manifest, paths, err := f.s.Payload(ctx, row.MoveID, row.Attempt)
 	requireMoveOK(t, err)
 	f.receipt = MovePreparedReceipt{

@@ -1,4 +1,7 @@
 "use client";
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_core";
 
 import { useEffect, useRef } from "react";
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -7,7 +10,11 @@ import { toast } from "@compozy/ui";
 
 import { refreshProviderUsage } from "../adapters/provider-usage-api";
 import { providerUsageKeys } from "../lib/query-keys";
-import { describeProviderUsageStatus, type ProviderUsageRowAction } from "../lib/status";
+import {
+  providerUsageErrorMessage,
+  describeProviderUsageStatus,
+  type ProviderUsageRowAction,
+} from "../lib/status";
 import { PROVIDER_USAGE_OPEN_MAX_AGE_SECONDS, targetsNeedingOpenRefresh } from "../lib/view-model";
 import type {
   ProviderUsageEnvelope,
@@ -34,22 +41,48 @@ interface RefreshFeedbackScope {
   subscriptions: Set<() => void>;
 }
 
-function notifyRefreshOutcome(profile: string, envelope: ProviderUsageEnvelope) {
+function notifyRefreshOutcome(
+  profile: string,
+  envelope: ProviderUsageEnvelope,
+  locale: Locale = getLocale()
+) {
   const unresolved = envelope.targets.filter(target => REFRESH_WARNING_STATUSES.has(target.status));
   if (unresolved.length === 0) return;
   const details = unresolved.slice(0, 3).map(target => {
-    const status = describeProviderUsageStatus(target, {
-      now: Date.now(),
-      isMacHost: envelope.keychain_supported,
-    });
+    const status = describeProviderUsageStatus(
+      target,
+      {
+        now: Date.now(),
+        isMacHost: envelope.keychain_supported,
+      },
+      locale
+    );
     const reason = target.error?.message.trim() || status?.text;
     return unresolved.length === 1 ? reason : `${target.provider_name}: ${reason}`;
   });
-  if (unresolved.length > 3) details.push(`${unresolved.length - 3} more. Open Usage for details.`);
+  if (unresolved.length > 3)
+    details.push(
+      m.web_core_value_more_open_usage_for_details(
+        { value: String(unresolved.length - 3) },
+        { locale }
+      )
+    );
   toast.warning(
     unresolved.length === 1
-      ? `${unresolved[0]?.provider_name} usage still needs attention (${profile})`
-      : `${unresolved.length} providers still need attention (${profile})`,
+      ? m.web_core_provider_name_usage_still_needs_attention_profile(
+          {
+            provider_name: String(unresolved[0]?.provider_name),
+            profile,
+          },
+          { locale }
+        )
+      : m.web_core_length_providers_still_need_attention_profile(
+          {
+            length: unresolved.length,
+            profile,
+          },
+          { locale }
+        ),
     { description: details.join(" · ") }
   );
 }
@@ -62,7 +95,8 @@ function isCollecting(target: ProviderUsageTarget): boolean {
 function watchRefreshOutcome(
   queryClient: QueryClient,
   scope: RefreshFeedbackScope,
-  initial: ProviderUsageEnvelope
+  initial: ProviderUsageEnvelope,
+  locale: Locale = getLocale()
 ) {
   const pending = new Set<string>();
   const outcomes = new Map<string, ProviderUsageTarget>();
@@ -92,7 +126,7 @@ function watchRefreshOutcome(
     }
     if (pending.size > 0) return;
     stop();
-    notifyRefreshOutcome(scope.profile, { ...current, targets: [...outcomes.values()] });
+    notifyRefreshOutcome(scope.profile, { ...current, targets: [...outcomes.values()] }, locale);
   };
   const unsubscribe = queryClient.getQueryCache().subscribe(event => {
     if (
@@ -117,6 +151,8 @@ function watchRefreshOutcome(
  * would on the revision bump.
  */
 export function useRefreshProviderUsage(profile: string) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const scoped = profile.trim();
   const feedbackScope = useRef<RefreshFeedbackScope | null>(null);
@@ -146,15 +182,17 @@ export function useRefreshProviderUsage(profile: string) {
         targets: envelope.targets.filter(target => !requested || requested.has(target.provider_id)),
       };
       if (!selected.targets.some(isCollecting)) {
-        notifyRefreshOutcome(scoped, selected);
+        notifyRefreshOutcome(scoped, selected, locale);
         return;
       }
       if (scope && scope === feedbackScope.current)
-        watchRefreshOutcome(queryClient, scope, selected);
+        watchRefreshOutcome(queryClient, scope, selected, locale);
     },
     onError: (error, { intent }) => {
       if (intent === "explicit") {
-        toast.error(`Couldn't refresh provider usage (${scoped})`, { description: error.message });
+        toast.error(m.web_core_couldnt_refresh_provider_usage_scoped({ scoped }, { locale }), {
+          description: providerUsageErrorMessage(error, locale),
+        });
       }
     },
     onSettled: () =>

@@ -1,3 +1,5 @@
+import { toolMetadata } from "./message-part-metadata";
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   ExportedMessageRepository,
   type ThreadMessage,
@@ -7,6 +9,7 @@ import {
 import type { SessionMessage } from "../types";
 import { flattenTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
 import { SESSION_MESSAGE_PART_NAME } from "./session-message-payload";
+import { createThreadPartCache, type ThreadPartContext } from "./thread-part-cache";
 import { toolPartResult } from "./tool-part-error";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
@@ -16,7 +19,13 @@ type ExportedThreadMessageItem = { message: ThreadMessage };
 type JSONValue = null | string | number | boolean | readonly JSONValue[] | JSONObject;
 type JSONObject = { readonly [key: string]: JSONValue };
 
-const threadMessageBySource = new WeakMap<SessionMessage, ThreadMessage>();
+/** A conversion and the language of the texts in it. */
+interface LocalizedConversion<Converted> {
+  converted: Converted;
+  locale: Locale;
+}
+
+const threadMessageBySource = new WeakMap<SessionMessage, LocalizedConversion<ThreadMessage>>();
 
 interface ThreadMessageSequenceCacheNode {
   children: WeakMap<ThreadMessage, ThreadMessageSequenceCacheNode>;
@@ -36,20 +45,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" ? value : undefined;
-}
-
-function jsonText(value: unknown): string {
-  if (value === undefined) {
-    return "";
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
 }
 
 function isJSONValue(value: unknown, depth: number = 0): value is JSONValue {
@@ -118,9 +113,12 @@ function threadPartMetadata(
 function toToolPart(
   record: Record<string, unknown>,
   type: string,
-  partIndex?: number
+  { locale, partIndex }: ThreadPartContext
 ): ThreadContentPart {
-  const toolName = type.slice("tool-".length).trim() || stringField(record, "toolName") || "tool";
+  const toolName =
+    (type === "dynamic-tool" ? "" : type.slice("tool-".length).trim()) ||
+    stringField(record, "toolName") ||
+    "tool";
   const toolCallId =
     stringField(record, "toolCallId") || stringField(record, "tool_call_id") || `${toolName}-call`;
   const input = record.input;
@@ -129,12 +127,14 @@ function toToolPart(
 
   return {
     type: "tool-call" as const,
+    ...toolMetadata(record),
     toolCallId,
     toolName,
     toolTitle: stringField(record, "title"),
     args: toJSONObject(input),
-    argsText: jsonText(input),
-    result: toolPartResult(record, isError),
+    // No surface reads the text form. Without one, assistant-ui serializes the complete input.
+    argsText: "",
+    result: toolPartResult(record, isError, locale),
     isError,
     ...threadPartMetadata(record, partIndex),
   } as ThreadContentPart;
@@ -202,35 +202,29 @@ function messageBoundaryFacts(message: SessionMessage): MessageBoundaryFacts {
 function withBoundaryFacts(
   part: Record<string, unknown>,
   type: string,
-  facts: MessageBoundaryFacts
+  { toolCalledAt, turnId }: ThreadPartContext
 ): Record<string, unknown> {
   let next = part;
-  if (facts.turnId && !stringField(part, "turn_id") && !stringField(part, "turnId")) {
-    next = { ...next, turnId: facts.turnId };
+  if (turnId && !stringField(part, "turn_id") && !stringField(part, "turnId")) {
+    next = { ...next, turnId };
   }
-  if (type.startsWith("tool-") && !stringField(part, "timestamp")) {
-    const timestamp = facts.toolCallTimes.get(stringField(part, "toolCallId") ?? "");
-    if (timestamp) next = { ...next, timestamp };
+  const isTool = type.startsWith("tool-") || type === "dynamic-tool";
+  if (isTool && toolCalledAt && !stringField(part, "timestamp")) {
+    next = { ...next, timestamp: toolCalledAt };
   }
   return next;
 }
 
-const NO_BOUNDARY_FACTS: MessageBoundaryFacts = { toolCallTimes: new Map() };
-
 function toThreadPart(
-  sourcePart: SessionMessagePart,
-  partIndex?: number,
-  facts: MessageBoundaryFacts = NO_BOUNDARY_FACTS
+  sourcePart: Record<string, unknown>,
+  context: ThreadPartContext
 ): ThreadContentPart | null {
-  if (!isRecord(sourcePart)) {
-    return null;
-  }
-
   const type = stringField(sourcePart, "type");
   if (!type) {
     return null;
   }
-  const part = withBoundaryFacts(sourcePart, type, facts);
+  const { partIndex } = context;
+  const part = withBoundaryFacts(sourcePart, type, context);
 
   if (type === "text") {
     return {
@@ -267,8 +261,8 @@ function toThreadPart(
     } as ThreadContentPart;
   }
 
-  if (type.startsWith("tool-")) {
-    return toToolPart(part, type, partIndex);
+  if (type.startsWith("tool-") || type === "dynamic-tool") {
+    return toToolPart(part, type, context);
   }
 
   if (type === "file") {
@@ -288,6 +282,25 @@ function toThreadPart(
   }
 
   return null;
+}
+
+const cachedThreadPart = createThreadPartCache(toThreadPart);
+
+function threadPartOf(
+  sourcePart: SessionMessagePart,
+  partIndex: number,
+  facts: MessageBoundaryFacts,
+  locale: Locale
+): ThreadContentPart | null {
+  if (!isRecord(sourcePart)) {
+    return null;
+  }
+  return cachedThreadPart(sourcePart, {
+    locale,
+    partIndex,
+    toolCalledAt: facts.toolCallTimes.get(stringField(sourcePart, "toolCallId") ?? ""),
+    turnId: facts.turnId,
+  });
 }
 
 // assistant-ui accepts a `system` message only as exactly one text part. Any other
@@ -314,12 +327,15 @@ function toThreadMetadata(message: SessionMessage): ThreadMessageLike["metadata"
   return { custom: message.metadata };
 }
 
-export function toThreadMessageLikes(messages: SessionMessage[]): ThreadMessageLike[] {
+export function toThreadMessageLikes(
+  messages: SessionMessage[],
+  locale: Locale = getLocale()
+): ThreadMessageLike[] {
   return messages.map(message => {
     const facts = messageBoundaryFacts(message);
     const parts =
       message.parts
-        ?.map((part, index) => toThreadPart(part, index, facts))
+        ?.map((part, index) => threadPartOf(part, index, facts, locale))
         .filter(part => part !== null) ?? [];
     const role = toThreadRole(message.role, parts);
     const status = role === "assistant" ? (message as SessionMessageWithStatus).status : undefined;
@@ -334,18 +350,18 @@ export function toThreadMessageLikes(messages: SessionMessage[]): ThreadMessageL
   });
 }
 
-function toReadonlyThreadMessage(message: SessionMessage): ThreadMessage {
+function toReadonlyThreadMessage(message: SessionMessage, locale: Locale): ThreadMessage {
   const cached = threadMessageBySource.get(message);
-  if (cached) return cached;
+  if (cached?.locale === locale) return cached.converted;
 
   const repository: { messages: ExportedThreadMessageItem[] } = ExportedMessageRepository.fromArray(
-    toThreadMessageLikes([message])
+    toThreadMessageLikes([message], locale)
   );
   const converted = repository.messages[0]?.message;
   if (!converted) {
     throw new Error(`Failed to convert transcript message "${message.id}"`);
   }
-  threadMessageBySource.set(message, converted);
+  threadMessageBySource.set(message, { converted, locale });
   return converted;
 }
 
@@ -371,12 +387,15 @@ function shareSequence(
   return messages;
 }
 
-export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMessage[] {
+export function toReadonlyThreadMessages(
+  messages: SessionMessage[],
+  locale: Locale = getLocale()
+): ThreadMessage[] {
   if (messages.length === 0) return emptyThreadMessages;
 
   // A streaming replacement has a new tail, so it cannot match any held view.
   // Only index prefixes when different histories actually share that tail.
-  const result = messages.map(toReadonlyThreadMessage);
+  const result = messages.map(item => toReadonlyThreadMessage(item, locale));
   const tail = result[result.length - 1]!;
   const known = sequencesByTail.get(tail);
   if (known && "children" in known) return shareSequence(known, result);
@@ -397,15 +416,19 @@ export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMess
 
 // TanStack Query replaces the data object on a transcript change. Scope the
 // complete projection to that exact value so unrelated renders skip both walks.
-const threadByTranscript = new WeakMap<SessionTranscriptData, ThreadMessage[]>();
+const threadByTranscript = new WeakMap<
+  SessionTranscriptData,
+  LocalizedConversion<ThreadMessage[]>
+>();
 
 export function threadMessagesForTranscript(
-  data: SessionTranscriptData | undefined
+  data: SessionTranscriptData | undefined,
+  locale: Locale = getLocale()
 ): ThreadMessage[] {
   if (!data) return emptyThreadMessages;
   const cached = threadByTranscript.get(data);
-  if (cached) return cached;
-  const messages = toReadonlyThreadMessages(flattenTranscriptMessages(data));
-  threadByTranscript.set(data, messages);
-  return messages;
+  if (cached?.locale === locale) return cached.converted;
+  const converted = toReadonlyThreadMessages(flattenTranscriptMessages(data), locale);
+  threadByTranscript.set(data, { converted, locale });
+  return converted;
 }

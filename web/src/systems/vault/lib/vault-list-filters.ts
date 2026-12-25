@@ -1,6 +1,8 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/vault";
 import type { Filter, FilterFieldsConfig } from "@compozy/ui";
 
-import type { VaultNamespaceFilter } from "./vault-route-search";
+import { parseVaultNamespaceFilter, type VaultNamespaceFilter } from "./vault-route-search";
 import { VAULT_NAMESPACES } from "../types";
 
 export interface VaultFilterState {
@@ -16,11 +18,11 @@ export interface VaultFilterHandlers {
  * filters by namespace server-side, so the chip's value maps straight to the
  * `namespace` query param — no client-side re-filtering.
  */
-export function buildVaultFilterFields(): FilterFieldsConfig<string> {
+export function buildVaultFilterFields(locale: Locale = getLocale()): FilterFieldsConfig<string> {
   return [
     {
       key: "namespace",
-      label: "Namespace",
+      label: m.vault_namespace({}, { locale }),
       type: "select",
       options: VAULT_NAMESPACES.map(value => ({ value, label: value })),
     },
@@ -46,12 +48,5 @@ export function applyVaultFilterChips(
   handlers: VaultFilterHandlers
 ): void {
   const value = chips.find(chip => chip.field === "namespace")?.values[0];
-  handlers.onNamespaceChange(asVaultNamespace(value));
-}
-
-function asVaultNamespace(value: string | undefined): VaultNamespaceFilter {
-  if (!value) return "all";
-  return (VAULT_NAMESPACES as readonly string[]).includes(value)
-    ? (value as VaultNamespaceFilter)
-    : "all";
+  handlers.onNamespaceChange(parseVaultNamespaceFilter(value) ?? "all");
 }

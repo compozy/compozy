@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -133,14 +132,14 @@ func newLoopCreateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if strings.TrimSpace(filePath) == "" && strings.TrimSpace(forkFrom) == "" {
-				return errors.New("cli: --file or --fork-from-name is required")
+				return cliErrorf("cli: --file or --fork-from-name is required")
 			}
 			if strings.TrimSpace(filePath) != "" && strings.TrimSpace(forkFrom) != "" {
-				return errors.New("cli: --file and --fork-from-name cannot be combined")
+				return cliErrorf("cli: --file and --fork-from-name cannot be combined")
 			}
 			if cmd.Flags().Changed("expected-version") {
 				if strings.TrimSpace(filePath) == "" {
-					return errors.New("cli: --expected-version requires --file")
+					return cliErrorf("cli: --expected-version requires --file")
 				}
 				definition, err := readLoopDefinitionFile(cmd.Context(), filePath)
 				if err != nil {
@@ -221,9 +220,9 @@ func newLoopValidateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			summary := "Loop validation failed"
+			summary := humanLabel("Loop validation failed")
 			if response.Valid {
-				summary = "Loop validation passed"
+				summary = humanLabel("Loop validation passed")
 			}
 			return writeCommandOutput(cmd, loopOutputBundle(response, summary))
 		},
@@ -309,7 +308,10 @@ func executeLoopRun(cmd *cobra.Command, deps commandDeps, options loopRunOptions
 	if err != nil {
 		return err
 	}
-	return writeCommandOutput(cmd, loopRunOutputBundle(response, fmt.Sprintf("Loop %s run requested", loopName)))
+	return writeCommandOutput(
+		cmd,
+		loopRunOutputBundle(response, fmt.Sprintf(humanLabel("Loop %s run requested"), loopName)),
+	)
 }
 
 func prepareLoopRunInputs(
@@ -330,7 +332,7 @@ func prepareLoopRunInputs(
 	}
 	var definition dsl.Definition
 	if err := loopResponse.Loop.Definition.Decode(&definition); err != nil {
-		return nil, fmt.Errorf("cli: decode Loop input declarations: %w", err)
+		return nil, wrapCLIError("cli: decode Loop input declarations", err)
 	}
 	values, err := normalizeLoopRunInputs(definition, rawInputs)
 	if err != nil {
@@ -391,7 +393,10 @@ func newLoopConfigureCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, loopOutputBundle(response, fmt.Sprintf("Loop %s configured", loopName)))
+			return writeCommandOutput(
+				cmd,
+				loopOutputBundle(response, fmt.Sprintf(humanLabel("Loop %s configured"), loopName)),
+			)
 		},
 	}
 	cmd.Flags().StringVar(&workspaceRef, loopWorkspaceKey, "", "Override workspace (ID, name, or path)")
@@ -433,6 +438,7 @@ func newLoopEditCommand(deps commandDeps) *cobra.Command {
 
 func newLoopDeleteCommand(deps commandDeps) *cobra.Command {
 	var workspaceRef, name string
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   loopDeleteKey,
 		Short: "Delete one user-authored Loop definition",
@@ -444,6 +450,10 @@ func newLoopDeleteCommand(deps commandDeps) *cobra.Command {
 			}
 			loopName, err := requiredLoopFlag(loopNameKey, name)
 			if err != nil {
+				return err
+			}
+			question := fmt.Sprintf(humanLabel("Delete the Loop %s for good?"), loopName)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
 				return err
 			}
 			if err := client.DeleteLoop(
@@ -459,6 +469,7 @@ func newLoopDeleteCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspaceRef, loopWorkspaceKey, "", "Override workspace (ID, name, or path)")
 	cmd.Flags().StringVar(&name, loopNameKey, "", "Loop name")
+	bindConfirmFlag(cmd, &yes)
 	mustMarkFlagRequired(cmd, loopNameKey)
 	return cmd
 }

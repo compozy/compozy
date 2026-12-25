@@ -1,6 +1,6 @@
 ---
 title: Use skills from your other tools
-description: Scan the skill folders your other agent tools already use, see where every skill came from, and expose a CompozyOS skill back to them — without copying a single file.
+description: "Scan the skill folders of your other agent tools, see where every skill came from, and expose a CompozyOS skill back to them without copying a single file."
 ---
 
 Most machines that run CompozyOS already have skills lying around: a `~/.agents/skills` library
@@ -375,9 +375,10 @@ unexposed review-checklist ← /repo/.agents/skills/review-checklist
 ```
 
 Removal is idempotent, and CompozyOS never removes a link it did not create — a link that is not in
-its ownership record is refused with `expose_foreign_link`. Removing the skill first cleans every
-recorded link. If a link became foreign or cleanup fails, removal stops with the retryable
-`skill_remove_blocked` error and preserves the skill and ownership record for repair.
+its ownership record is refused with `expose_foreign_link`.
+
+If you delete the skill folder, its links stay in the provider folders and point to nothing. The same
+command still removes them, because it uses the ownership record.
 
 ## Verify
 

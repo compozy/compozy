@@ -13,11 +13,7 @@ export interface SessionListAgentMarkProps {
   onClick?: (event: React.MouseEvent<HTMLElement>) => void;
 }
 
-/**
- * The agent's face on a row whose line no longer spells the agent's name: the name rides on a
- * hover tooltip after a short rest. The mark stays out of the a11y tree because the row's
- * accessible description already names the agent.
- */
+/** The tooltip keeps the full name available when the row has room only for the face. */
 export function SessionListAgentMark({
   sessionId,
   label,
@@ -32,7 +28,7 @@ export function SessionListAgentMark({
           <AgentMark
             aria-hidden="true"
             appearance={appearance}
-            className="relative z-10"
+            className="relative z-10 [&_[data-background=none]_[data-slot=sprite-icon]]:scale-125"
             data-testid={`session-agent-mark-${sessionId}`}
             label={label}
             onClick={onClick}

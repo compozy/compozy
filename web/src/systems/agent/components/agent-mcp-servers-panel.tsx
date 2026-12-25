@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Plug } from "@compozy/ui/icons";
 
 import { Button, Empty, ListingRow, Pill, Section, cn } from "@compozy/ui";
@@ -32,6 +34,8 @@ export function AgentMcpServersPanel({
   pendingNames = [],
   onRemovePending,
 }: AgentMcpServersPanelProps) {
+  const locale = useLocale();
+
   const mcpServers = agent.mcp_servers ?? [];
   const pending = new Set(pendingNames);
 
@@ -39,8 +43,8 @@ export function AgentMcpServersPanel({
     mcpServers.length === 0 ? (
       <Empty
         icon={Plug}
-        title="No MCP servers"
-        description="This agent does not declare any MCP servers."
+        title={m.agent_no_mcp_servers({}, { locale })}
+        description={m.agent_this_agent_does_not_declare_any_mcp_servers({}, { locale })}
         data-testid="agent-mcp-empty"
         fill={false}
         className="px-4 py-8"
@@ -109,10 +113,10 @@ export function AgentMcpServersPanel({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      aria-label={`Remove pending ${server.name}`}
+                      aria-label={m.agent_remove_pending_name({ name: server.name }, { locale })}
                       onClick={() => onRemovePending(server.name)}
                     >
-                      Remove
+                      {m.agent_remove({}, { locale })}
                     </Button>
                   ) : null}
                   <Pill
@@ -122,9 +126,9 @@ export function AgentMcpServersPanel({
                     data-testid={`agent-mcp-transport-${server.name}`}
                   >
                     {server.broken_reference
-                      ? "Broken reference"
+                      ? m.agent_broken_reference({}, { locale })
                       : server.reference
-                        ? "Reference"
+                        ? m.agent_reference({}, { locale })
                         : transport}
                   </Pill>
                 </ListingRow.Trail>
@@ -138,7 +142,7 @@ export function AgentMcpServersPanel({
   const action =
     !readOnly && onAdd ? (
       <Button type="button" variant="secondary" size="sm" onClick={onAdd}>
-        Add MCP server
+        {m.agent_add_mcp_server({}, { locale })}
       </Button>
     ) : null;
 
@@ -153,7 +157,7 @@ export function AgentMcpServersPanel({
 
   return (
     <Section
-      label="MCP servers"
+      label={m.agent_mcp_servers({}, { locale })}
       className={cn("min-w-0", className)}
       data-testid="agent-mcp-servers-panel"
     >

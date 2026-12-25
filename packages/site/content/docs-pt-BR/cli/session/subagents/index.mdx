@@ -1,0 +1,61 @@
+---
+title: "compozy session subagents"
+description: "Listar subagentes de uma sessão"
+---
+
+## compozy session subagents
+
+Listar subagentes de uma sessão
+
+```
+compozy session subagents <session-id> [flags]
+```
+
+### Opções
+
+```
+      --archived string    Filtrar por estado de arquivamento (exclude, include ou only)
+      --cursor string      Continuar a partir de um next_cursor opaco
+  -h, --help               ajuda para subagents
+      --limit int          Subagentes por página (1-200) (padrão 50)
+      --origin string      Filtrar por origem delegated ou provider_native
+      --status string      Filtrar por status separados por vírgula
+      --workspace string   Substituir workspace (ID, nome ou caminho). Acelera show/cancel/delete ao evitar a busca em vários workspaces
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session subagents <session-id> -o json
+```
+
+## Subcomandos
+
+| Comando                                                                      | Descrição                                                |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------- |
+| [compozy session subagents archive](/docs/cli/session/subagents/archive)     | Arquivar subagentes que concluíram o trabalho            |
+| [compozy session subagents cancel](/docs/cli/session/subagents/cancel)       | Cancelar subagentes delegados                            |
+| [compozy session subagents delete](/docs/cli/session/subagents/delete)       | Excluir permanentemente subagentes e suas sessões filhas |
+| [compozy session subagents rename](/docs/cli/session/subagents/rename)       | Renomear um subagente delegado                           |
+| [compozy session subagents show](/docs/cli/session/subagents/show)           | Mostrar um subagente e seu resultado                     |
+| [compozy session subagents unarchive](/docs/cli/session/subagents/unarchive) | Restaurar subagentes arquivados                          |

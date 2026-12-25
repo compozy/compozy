@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
+import { isImeKey } from "@compozy/ui";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import {
@@ -81,7 +82,7 @@ export function useReferenceAutocomplete(
   useEffect(() => {
     if (state.query === null) return;
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") store.trigger.dismissed();
+      if (event.key === "Escape" && !isImeKey(event)) store.trigger.dismissed();
     };
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
@@ -116,7 +117,7 @@ export function useReferenceAutocomplete(
       refresh(event.target);
     },
     onKeyDown: event => {
-      if (matches.length === 0) return;
+      if (matches.length === 0 || isImeKey(event)) return;
       if (event.key === "ArrowDown") {
         event.preventDefault();
         store.trigger.activeIndexChanged({ index: (visibleActiveIndex + 1) % matches.length });

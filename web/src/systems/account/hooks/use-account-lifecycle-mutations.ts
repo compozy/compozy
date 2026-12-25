@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/account";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -35,6 +37,7 @@ export function useAccountLifecycleMutations({
 }: UseAccountLifecycleMutationsInput) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const locale = useLocale();
   const tokensQuery = useQuery(accountTokensOptions(isSession));
 
   const [createTokenOpen, setCreateTokenOpen] = useState(false);
@@ -58,8 +61,8 @@ export function useAccountLifecycleMutations({
   );
 
   const tokens = useMemo<AccountTokenFixture[]>(
-    () => (tokensQuery.data?.tokens ?? []).map(toAccountTokenView),
-    [tokensQuery.data?.tokens]
+    () => (tokensQuery.data?.tokens ?? []).map(token => toAccountTokenView(token, locale)),
+    [tokensQuery.data?.tokens, locale]
   );
 
   const emailMutation = useMutation({
@@ -69,12 +72,16 @@ export function useAccountLifecycleMutations({
       queryClient.setQueryData(accountKeys.status(), updated);
       toast.success(
         updated.marketing_opt_in
-          ? "Subscribed to product news and offers."
-          : "Unsubscribed from product news and offers."
+          ? m.account_subscribed_to_product_news_and_offers({}, { locale })
+          : m.account_unsubscribed_from_product_news_and_offers({}, { locale })
       );
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to update email preference.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_update_email_preference_9({}, { locale })
+      );
     },
   });
 
@@ -87,7 +94,11 @@ export function useAccountLifecycleMutations({
       void queryClient.invalidateQueries({ queryKey: accountKeys.tokens() });
     },
     onError: err => {
-      setCreateTokenError(err instanceof Error ? err.message : "Failed to create account token.");
+      setCreateTokenError(
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_create_account_token_9({}, { locale })
+      );
     },
   });
 
@@ -97,10 +108,14 @@ export function useAccountLifecycleMutations({
     onSettled: () => setRevokingTokenId(null),
     onSuccess: (_data, token) => {
       void queryClient.invalidateQueries({ queryKey: accountKeys.tokens() });
-      toast.success(`Revoked account token "${token.name}".`);
+      toast.success(m.account_revoked_account_token_name({ name: token.name }, { locale }));
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to revoke account token.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_revoke_account_token({}, { locale })
+      );
     },
   });
 
@@ -113,7 +128,11 @@ export function useAccountLifecycleMutations({
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to dismiss sign-in notices.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_dismiss_sign_in_notices_9({}, { locale })
+      );
     },
   });
 
@@ -134,14 +153,16 @@ export function useAccountLifecycleMutations({
     },
     onError: err => {
       if (err instanceof AccountApiError && err.code === "confirm_email_mismatch") {
-        setDeleteError("That email doesn't match this account.");
+        setDeleteError(m.account_that_email_doesnt_match_this_account({}, { locale }));
         return;
       }
       if (err instanceof AccountApiError && err.code === "account_deleting") {
-        setDeleteError("Your account is being deleted. Try again in a few minutes.");
+        setDeleteError(m.account_your_account_is_being_deleted_try_again_in({}, { locale }));
         return;
       }
-      setDeleteError(err instanceof Error ? err.message : "Failed to delete account.");
+      setDeleteError(
+        err instanceof Error ? err.message : m.account_failed_to_delete_account_9({}, { locale })
+      );
     },
   });
 

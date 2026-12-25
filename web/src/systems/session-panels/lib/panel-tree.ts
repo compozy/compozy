@@ -1,9 +1,11 @@
+import { type Locale } from "@compozy/i18n";
 import { applyJSONPatch } from "@/lib/json-patch";
 
 import type {
   PanelBlock,
   PanelItem,
   PanelRow,
+  PanelTab,
   PanelTree,
   PanelViewCollection,
   PanelViewFrame,
@@ -121,51 +123,92 @@ function collectionItems<T>(items: readonly unknown[]): T[] {
   });
 }
 
-function applyCollectionToBlock(block: PanelBlock, collection: PanelViewCollection): void {
+function blockWithCollection(block: PanelBlock, collection: PanelViewCollection): PanelBlock {
   if (block.type === "feed") {
     const window = block.window ?? { first: 0, last: 0, total: 0, has_earlier: false };
-    block.items = updatedItems(
-      block.items ?? [],
-      collectionItems<PanelItem>(collection.items),
-      collection,
-      window.first
-    );
-    block.window = {
-      ...window,
-      ...(collection.first_seq != null ? { first: collection.first_seq } : {}),
-      ...(collection.last_seq != null ? { last: collection.last_seq } : {}),
+    return {
+      ...block,
+      items: updatedItems(
+        block.items ?? [],
+        collectionItems<PanelItem>(collection.items),
+        collection,
+        window.first
+      ),
+      window: {
+        ...window,
+        ...(collection.first_seq != null ? { first: collection.first_seq } : {}),
+        ...(collection.last_seq != null ? { last: collection.last_seq } : {}),
+      },
     };
-    return;
   }
   if (block.type === "list") {
     const group = block.groups?.length === 1 ? block.groups[0] : undefined;
     if (!group) throw new Error("A list collection update needs a list with one group.");
-    group.rows = updatedItems(
+    const rows = updatedItems(
       group.rows,
       collectionItems<PanelRow>(collection.items),
       collection,
       0
     );
-    return;
+    return { ...block, groups: [{ ...group, rows }] };
   }
   throw new Error(`Block ${collection.block} is not a feed or a list.`);
 }
 
-/** Applies one collection frame to a copy of `tree`. Exactly one block must carry the id. */
+/** Maps a list and keeps the same array when no element changed. */
+function mapShared<T>(items: T[], map: (item: T) => T): T[] {
+  let changed = false;
+  const next = items.map(item => {
+    const mapped = map(item);
+    if (mapped !== item) changed = true;
+    return mapped;
+  });
+  return changed ? next : items;
+}
+
+/** Replaces `target` in the tree. Only the path to it is copied: the other parts stay shared. */
+function withPanelBlock(tree: PanelTree, target: PanelBlock, replacement: PanelBlock): PanelTree {
+  const inHolder = <T extends object, K extends keyof T>(holder: T, key: K, next: T[K]): T =>
+    next === holder[key] ? holder : { ...holder, [key]: next };
+  const inBlocks = <T extends PanelBlock[] | undefined>(blocks: T): T =>
+    (blocks ? mapShared(blocks, inBlock) : blocks) as T;
+  const inTab = <T extends { blocks?: PanelBlock[] }>(tab: T): T =>
+    inHolder(tab, "blocks", inBlocks(tab.blocks));
+  const inRow = (row: PanelRow): PanelRow => {
+    const detailed = inHolder(row, "detail", inBlocks(row.detail));
+    if (!detailed.children) return detailed;
+    return inHolder(detailed, "children", mapShared(detailed.children, inRow));
+  };
+  const inBlock = (block: PanelBlock): PanelBlock => {
+    if (block === target) return replacement;
+    let next = inHolder(block, "blocks", inBlocks(block.blocks));
+    next = inHolder(next, "primary", inBlocks(next.primary));
+    next = inHolder(next, "secondary", inBlocks(next.secondary));
+    if (next.tabs) next = inHolder(next, "tabs", mapShared(next.tabs, inTab));
+    if (!next.groups) return next;
+    const groups = mapShared(next.groups, group =>
+      group.rows ? inHolder(group, "rows", mapShared(group.rows, inRow)) : group
+    );
+    return inHolder(next, "groups", groups);
+  };
+  let next = tree.header ? inHolder(tree, "header", inBlock(tree.header)) : tree;
+  next = inHolder(next, "blocks", inBlocks(next.blocks));
+  return next.tabs ? inHolder(next, "tabs", mapShared(next.tabs, inTab)) : next;
+}
+
+/** Applies one collection frame without a change to `tree`. Exactly one block must carry the id. */
 export function applyPanelCollection(tree: PanelTree, collection: PanelViewCollection): PanelTree {
-  const next = structuredClone(tree);
   const matches: PanelBlock[] = [];
-  walkPanelBlocks(next, block => {
+  walkPanelBlocks(tree, block => {
     if (block.id === collection.block) matches.push(block);
   });
   const target = matches.length === 1 ? matches[0] : undefined;
   if (!target) throw new Error(`Expected one block with id ${collection.block}.`);
-  applyCollectionToBlock(target, collection);
-  return next;
+  return withPanelBlock(tree, target, blockWithCollection(target, collection));
 }
 
-function patchedTree(tree: PanelTree, frame: PanelViewFrame): PanelTree {
-  const document = applyJSONPatch(tree, frame.patch?.ops ?? []);
+function patchedTree(tree: PanelTree, frame: PanelViewFrame, locale: Locale): PanelTree {
+  const document = applyJSONPatch(tree, frame.patch?.ops ?? [], locale);
   if (!isRecord(document)) throw new Error("The panel patch did not produce a tree.");
   return document as PanelTree;
 }
@@ -177,7 +220,8 @@ function patchedTree(tree: PanelTree, frame: PanelViewFrame): PanelTree {
  */
 export function applyPanelFrame(
   current: PanelSnapshot | null,
-  frame: PanelViewFrame
+  frame: PanelViewFrame,
+  locale: Locale
 ): PanelFrameOutcome {
   const full = frame.payload?.panel;
   if (full) return { kind: "applied", snapshot: { tree: full, revision: frame.revision } };
@@ -188,7 +232,7 @@ export function applyPanelFrame(
       if (frame.patch.from !== current.revision) return { kind: "resync", reason: "revision gap" };
       return {
         kind: "applied",
-        snapshot: { tree: patchedTree(current.tree, frame), revision: frame.revision },
+        snapshot: { tree: patchedTree(current.tree, frame, locale), revision: frame.revision },
       };
     }
     if (frame.collection) {
@@ -207,4 +251,9 @@ export function applyPanelFrame(
     return { kind: "resync", reason: error instanceof Error ? error.message : "invalid frame" };
   }
   return { kind: "applied", snapshot: { tree: current.tree, revision: frame.revision } };
+}
+
+/** The entry of a root tab in the tab row, in the words of the program. */
+export function panelTabItem({ id, title, badge }: PanelTab) {
+  return { value: id, label: title, count: badge ?? undefined };
 }

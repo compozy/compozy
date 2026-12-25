@@ -1,11 +1,13 @@
 import {
   Bot,
   FolderTree,
+  Globe,
   LayoutDashboard,
   MessagesSquare,
   SquareTerminal,
   Zap,
   type LucideIcon,
+  Settings,
 } from "@compozy/ui/icons";
 
 import type { DraftAppId } from "./model";
@@ -17,6 +19,8 @@ export const APP_ICON: Record<DraftAppId, LucideIcon> = {
   dashboard: LayoutDashboard,
   agents: Bot,
   automations: Zap,
+  browser: Globe,
+  settings: Settings,
 };
 
 export const APP_NAME: Record<DraftAppId, string> = {
@@ -26,4 +30,6 @@ export const APP_NAME: Record<DraftAppId, string> = {
   dashboard: "Dashboard",
   agents: "Agents",
   automations: "Automations",
+  browser: "Browser",
+  settings: "Settings",
 };

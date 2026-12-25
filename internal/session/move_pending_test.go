@@ -63,6 +63,34 @@ func fixtureMoveCapture(_ context.Context, input worktree.CaptureOptions) (workt
 
 func TestPendingSessionMove(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		refusal error
+	}{
+		{"Should reject missing shallow history after the turn before stopping the source", worktree.ErrMoveShallowRepository},
+		{"Should reject an open merge after the turn before stopping the source", worktree.ErrMoveOperationInProgress},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, source, moves, input := newMoveTestSource(t)
+			release := holdMoveTurn(t, source)
+			row, err := moves.Admit(t.Context(), input)
+			requireMoveOK(t, err)
+			requireMoveEqual(t, store.MovePending, row.Phase)
+			moves.worktrees = moveTestWorktrees{historyErr: tc.refusal, capture: fixtureMoveCapture}
+			release()
+			requireMoveOK(t, moves.recoverMoveSource(t.Context(), &row, false))
+			aborted := completedMoveSource(t, moves, store.MoveAborted)
+			requireMoveEqual(t, tc.refusal.Error(), aborted.ErrorCode)
+			snapshot, _, err := decodeMoveSource(&aborted)
+			requireMoveOK(t, err)
+			requireMoveEqual(t, false, snapshot.ProviderStopRequested)
+			info, err := h.manager.Status(t.Context(), source.ID)
+			requireMoveOK(t, err)
+			requireMoveEqual(t, StateActive, info.State)
+		})
+	}
+
 	// UT-030. The journal and the actual queue own the decision to start freezing.
 	t.Run("Should freeze once after the running turn settles", func(t *testing.T) {
 		t.Parallel()
@@ -163,8 +191,11 @@ func TestPendingSessionMove(t *testing.T) {
 		db := moves.journal.(*globaldb.GlobalDB)
 		testutil.Eventually(t, "the queued wake completes", 5*time.Second, func() bool {
 			loaded, err := db.GetSessionInputQueueEntry(t.Context(), source.ID, entry.ID)
-			return err == nil && loaded.Status == store.SessionInputQueueStatusSent && !source.IsPrompting()
+			return err == nil && loaded.Status == store.SessionInputQueueStatusSent &&
+				!source.IsPrompting() && source.CurrentTurnID() == ""
 		})
+		// Wait for finishPromptPump's post-turn queue re-kick to release move admission.
+		requireMoveOK(t, h.manager.WaitForPromptDrains(t.Context()))
 		requireMoveOK(t, moves.Recover(t.Context()))
 		completedMoveSource(t, moves, store.MoveExporting)
 	})
@@ -418,8 +449,11 @@ func TestPendingSessionMoveWriterDeadline(t *testing.T) {
 		db := moves.journal.(*globaldb.GlobalDB)
 		testutil.Eventually(t, "writer re-ask wake delivered", 5*time.Second, func() bool {
 			loaded, err := db.GetSessionInputQueueEntry(t.Context(), source.ID, entry.ID)
-			return err == nil && loaded.Status == store.SessionInputQueueStatusSent
+			return err == nil && loaded.Status == store.SessionInputQueueStatusSent &&
+				!source.IsPrompting() && source.CurrentTurnID() == ""
 		})
+		// Wait for finishPromptPump's post-turn queue re-kick to release move admission.
+		requireMoveOK(t, h.manager.WaitForPromptDrains(t.Context()))
 		stillPending, err := moves.Journal(t.Context(), input.MoveID)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, movePendingWriters, stillPending.PendingReason)

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Palette } from "@compozy/ui/icons";
 
@@ -36,6 +38,7 @@ export function ProfileIdentityDialog({
   error = null,
   onSave,
 }: ProfileIdentityDialogProps) {
+  const locale = useLocale();
   const [color, setColor] = useState(profile.color);
   const [symbol, setSymbol] = useState<SymbolValue>(() => symbolOf(profile));
   const [colorValid, setColorValid] = useState(true);
@@ -43,19 +46,20 @@ export function ProfileIdentityDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={dialogShellClass("sm")}
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
         data-testid="profile-identity-dialog"
         showCloseButton={false}
+        unframed
         onKeyDown={event => {
           // Frimousse handles arrow navigation at document level.
           if (event.key.startsWith("Arrow")) event.preventBaseUIHandler();
         }}
       >
         <EntityDialogHeader
-          eyebrow="Profiles"
+          eyebrow={m.profiles_profiles({}, { locale })}
           icon={Palette}
           onClose={isPending ? undefined : () => onOpenChange(false)}
-          title={`Edit ${profile.name}`}
+          title={m.profiles_edit({ name: profile.name }, { locale })}
         />
         <EntityDialogBody>
           <ProfileIdentityFields
@@ -83,7 +87,7 @@ export function ProfileIdentityDialog({
             });
           }}
           primaryDisabled={!colorValid}
-          primaryLabel="Save"
+          primaryLabel={m.profiles_save({}, { locale })}
           primaryTestId="profile-identity-confirm"
         />
       </DialogContent>

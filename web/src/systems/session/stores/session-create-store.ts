@@ -1,6 +1,14 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 
-import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import {
+  isAutoComputerId,
+  isRemoteComputerId,
+  LOCAL_COMPUTER_ID,
+  normalizeComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import type { TerminalQuote } from "@/systems/terminal/parts";
 
@@ -19,6 +27,7 @@ import {
   ROOT_ENVIRONMENT_TARGET,
   type SessionEnvironmentTarget,
 } from "../lib/session-environment-target";
+import type { SessionCreatedListener } from "../lib/session-create-target";
 import type { CreatedSessionPayload } from "../adapters/session-api";
 import type { CreateSessionParams } from "../types";
 
@@ -50,12 +59,35 @@ interface SessionCreatePendingSubmit {
   request: CreateSessionParams;
 }
 
+export type SessionCreateError =
+  | string
+  | { code: "destination" | "agent" | "environment" | "create" | "open" };
+
+export function sessionCreateErrorMessage(error: SessionCreateError, locale: Locale): string {
+  if (typeof error === "string") return error;
+  switch (error.code) {
+    case "destination":
+      return m.session_actions_choose_a_destination_before_starting_the_session({}, { locale });
+    case "agent":
+      return m.session_actions_select_an_agent_before_starting_the_session({}, { locale });
+    case "environment":
+      return m.session_actions_choose_an_available_environment_before_starting_the_session(
+        {},
+        { locale }
+      );
+    case "create":
+      return m.session_actions_failed_to_create_session({}, { locale });
+    case "open":
+      return m.session_actions_failed_to_open_the_created_session({}, { locale });
+  }
+}
+
 interface SessionCreateStoreContext {
   open: boolean;
   restoreFocusOnClose: boolean;
   mode: EntityMode;
   draft: SessionCreateDialogDraft;
-  submitError: string | null;
+  submitError: SessionCreateError | null;
   attempt: number;
   operation: SessionCreateOperation;
   /** Non-null while a worktree is materializing for a submit the operator already asked for. */
@@ -66,6 +98,8 @@ interface SessionCreateStoreContext {
   target: SessionCreateTargetSeed;
   /** True when opened from a computer or project `+`, fixing Run on to that computer (`R14`, `R15`). */
   fixedComputer: boolean;
+  /** The opening surface's listener; it ends with this opening of the dialog. */
+  onCreated: SessionCreatedListener | null;
 }
 
 /** A destination named by the surface that opened creation (a list group's `+`). */
@@ -102,16 +136,17 @@ type SessionCreateStoreEvents = {
     folderId?: string;
     /** Starts the inline destination pickers on this project and profile. */
     target?: Partial<SessionCreateTargetSeed>;
+    onCreated?: SessionCreatedListener;
   };
   dialogOpenChanged: { open: boolean };
   modeSelected: { mode: EntityMode };
   navigationCompleted: { attempt: number };
-  navigationFailed: { attempt: number; message: string };
+  navigationFailed: { attempt: number; message: SessionCreateError };
   navigationRequested: { attempt: number; execute: () => Promise<void> };
   environmentSelected: { environment: SessionEnvironmentTarget };
   environmentRestored: { environment: SessionEnvironmentTarget };
   sessionNameChanged: { sessionName: string };
-  submissionFailed: { attempt: number; message: string };
+  submissionFailed: { attempt: number; message: SessionCreateError };
   submissionRequested: {
     agentName: string;
     execute: () => Promise<CreatedSessionPayload>;
@@ -125,7 +160,7 @@ type SessionCreateStoreEvents = {
    */
   fallbackRequested: { agentName: string; workspaceId: string };
   fallbackCompleted: { attempt: number };
-  validationFailed: { message: string };
+  validationFailed: { message: SessionCreateError };
 };
 
 export const sessionCreateStoreLogic = createStoreLogic<
@@ -144,6 +179,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
     pendingPrompt: null,
     target: NO_TARGET_SEED,
     fixedComputer: false,
+    onCreated: null,
   },
   on: {
     dialogOpened: (context, event) => {
@@ -156,6 +192,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         pendingSubmit: null,
         pendingPrompt: event.pendingPrompt ?? null,
         fixedComputer: event.fixedComputer === true,
+        onCreated: event.onCreated ?? null,
         target: {
           project: event.target?.project?.trim() || null,
           profile: event.target?.profile?.trim() || null,
@@ -196,6 +233,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         operation: event.open ? { status: "idle" } : context.operation,
         pendingSubmit: null,
         pendingPrompt: event.open ? context.pendingPrompt : null,
+        onCreated: event.open ? context.onCreated : null,
         submitError: event.open ? context.submitError : null,
       };
     },
@@ -227,6 +265,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         operation: { status: "idle" },
         pendingSubmit: null,
         submitError: null,
+        onCreated: null,
       };
     },
     computerSelected: (context, event) => {
@@ -276,17 +315,19 @@ export const sessionCreateStoreLogic = createStoreLogic<
     submissionRequested: (context, event, enqueue) => {
       if (context.operation.status !== "idle") return;
       const attempt = context.attempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const session = await event.execute();
-          trigger.sessionCreated({ attempt, session });
-          trigger.navigationRequested({ attempt, execute: () => event.navigate(session) });
-        } catch (cause) {
-          trigger.submissionFailed({
-            attempt,
-            message: errorMessage(cause, "Failed to create session."),
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const session = await event.execute();
+            trigger.sessionCreated({ attempt, session });
+            trigger.navigationRequested({ attempt, execute: () => event.navigate(session) });
+          } catch (cause) {
+            trigger.submissionFailed({
+              attempt,
+              message: errorMessage(cause, { code: "create" }),
+            });
+          }
+        })();
       });
       return {
         ...context,
@@ -309,7 +350,12 @@ export const sessionCreateStoreLogic = createStoreLogic<
       ) {
         return;
       }
-      enqueue.effect(() => notifyUser({ message: event.message, tone: "error" }));
+      enqueue.effect(() =>
+        notifyUser({
+          message: sessionCreateErrorMessage(event.message, getLocale()),
+          tone: "error",
+        })
+      );
       return {
         ...context,
         operation: { status: "idle" },
@@ -317,12 +363,19 @@ export const sessionCreateStoreLogic = createStoreLogic<
         submitError: event.message,
       };
     },
-    sessionCreated: (context, event) => {
+    sessionCreated: (context, event, enqueue) => {
       if (
         context.operation.status !== "submitting" ||
         context.operation.attempt !== event.attempt
       ) {
         return;
+      }
+      const { onCreated, draft } = context;
+      if (onCreated) {
+        // Auto placement names its computer in the answer; without one the daemon used this one.
+        const requested = isAutoComputerId(draft.computerId) ? LOCAL_COMPUTER_ID : draft.computerId;
+        const computerId = normalizeComputerId(event.session.computer_id ?? requested);
+        enqueue.effect(() => onCreated(event.session, computerId));
       }
       return {
         ...context,
@@ -336,6 +389,7 @@ export const sessionCreateStoreLogic = createStoreLogic<
         },
         pendingSubmit: null,
         pendingPrompt: null,
+        onCreated: null,
       };
     },
     fallbackRequested: (context, event) => {
@@ -371,16 +425,18 @@ export const sessionCreateStoreLogic = createStoreLogic<
       ) {
         return;
       }
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.execute();
-          trigger.navigationCompleted({ attempt: event.attempt });
-        } catch (cause) {
-          trigger.navigationFailed({
-            attempt: event.attempt,
-            message: errorMessage(cause, "Failed to open the created session."),
-          });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.execute();
+            trigger.navigationCompleted({ attempt: event.attempt });
+          } catch (cause) {
+            trigger.navigationFailed({
+              attempt: event.attempt,
+              message: errorMessage(cause, { code: "open" }),
+            });
+          }
+        })();
       });
       return { ...context, operation: { attempt: event.attempt, status: "navigating" } };
     },
@@ -395,7 +451,12 @@ export const sessionCreateStoreLogic = createStoreLogic<
       ) {
         return;
       }
-      enqueue.effect(() => notifyUser({ message: event.message, tone: "error" }));
+      enqueue.effect(() =>
+        notifyUser({
+          message: sessionCreateErrorMessage(event.message, getLocale()),
+          tone: "error",
+        })
+      );
       return { ...context, operation: { status: "idle" }, submitError: event.message };
     },
   },
@@ -407,6 +468,6 @@ export function createSessionCreateStore(): SessionCreateStore {
   return sessionCreateStoreLogic.createStore();
 }
 
-function errorMessage(error: unknown, fallback: string): string {
+function errorMessage(error: unknown, fallback: SessionCreateError): SessionCreateError {
   return error instanceof Error && error.message.trim() !== "" ? error.message : fallback;
 }

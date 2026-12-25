@@ -1,4 +1,4 @@
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
+import { isAgentEventPayload } from "@compozy/client-core";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 
 interface QueueTraceMessage {
@@ -7,8 +7,19 @@ interface QueueTraceMessage {
   content?: unknown;
 }
 
+// Per content array: a stream delta replaces only the growing message, so the rest hit.
+const traceKindByContent = new WeakMap<object, { kind: string | null }>();
+
 function traceKind(message: QueueTraceMessage): string | null {
-  if (message.role !== "assistant") return null;
+  if (message.role !== "assistant" || !Array.isArray(message.content)) return null;
+  const cached = traceKindByContent.get(message.content);
+  if (cached) return cached.kind;
+  const kind = contentTraceKind(message);
+  traceKindByContent.set(message.content, { kind });
+  return kind;
+}
+
+function contentTraceKind(message: QueueTraceMessage): string | null {
   const parts = toTimelineParts(message);
   if (parts.length !== 1) return null;
   const part = parts[0]!;
@@ -29,9 +40,8 @@ function traceKind(message: QueueTraceMessage): string | null {
 /** Only presentation is clustered; each durable message keeps its identity and position. */
 export function queueClearTraceCount(
   messages: readonly QueueTraceMessage[],
-  id: string
+  index: number
 ): number | null {
-  const index = messages.findIndex(message => message.id === id);
   const message = messages[index];
   if (!message) return null;
   const kind = traceKind(message);

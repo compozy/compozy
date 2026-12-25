@@ -1,0 +1,79 @@
+---
+title: Revisar uma alteração
+description: Use uma sessão do CompozyOS para inspecionar uma alteração de código e registrar evidências da revisão.
+---
+
+Este fluxo atende a quem mantém um projeto e precisa consultar a revisão depois de fechar o terminal. O agente executa localmente. O CompozyOS gerencia a sessão, os eventos e o histórico.
+
+## Preparação
+
+Registre o repositório uma única vez.
+
+```bash
+compozy workspace add /Users/you/project --name project
+```
+
+## Fluxo
+
+<Workflow>
+  <WorkflowStep title="Iniciar uma sessão com nome">
+    Crie uma sessão no workspace registrado para usar o mesmo ID persistente nos próximos comandos.
+  </WorkflowStep>
+  <WorkflowStep title="Delimitar a revisão e pedir evidências">
+    Indique os arquivos, a branch ou o trecho do diff. Peça ao agente referências aos arquivos,
+    instruções de reprodução e riscos remanescentes.
+  </WorkflowStep>
+  <WorkflowStep title="Acompanhar o stream de eventos">
+    Acompanhe os eventos enquanto o agente lê arquivos, chama ferramentas e gera resultados.
+  </WorkflowStep>
+  <WorkflowStep title="Consultar o histórico final">
+    Após a execução, consulte os mesmos turnos no histórico, sem depender do conteúdo visível no
+    terminal.
+  </WorkflowStep>
+</Workflow>
+
+```bash
+compozy session new --workspace project --agent reviewer --name review-checkout -o json
+compozy session prompt sess_1234 "Review the current change. Return only actionable findings with file paths and evidence."
+compozy session events sess_1234 --follow
+compozy session history sess_1234
+```
+
+## Conferir o diff
+
+O **Painel de revisão** da janela da sessão mostra a mesma alteração que o agente está revisando. Abra a aba **Alterações** ou escolha **Revisar alterações** no menu do indicador de pull request.
+
+- **Branch** compara o worktree da sessão com a base de merge da branch de referência. A comparação inclui arquivos sem commit e sem rastreamento. **Sem commit** mostra apenas as alterações ainda não registradas em um commit.
+- O seletor `head → base` permite comparar com outra branch ou qualquer referência que o Git resolva, como `main~1`.
+- Um caminho de arquivo na revisão abre o visualizador na linha indicada. No app desktop, **Abrir em** envia o arquivo ao editor.
+- A aba Alterações se atualiza à medida que as chamadas de ferramentas terminam. Você vê as correções do agente sem recarregar a página.
+
+Leia o mesmo resumo e os patches no terminal ou envie-os a outro agente pela ferramenta nativa `compozy__session_changes`.
+
+```bash
+compozy session changes sess_1234 --base main
+compozy session changes sess_1234 --patch internal/server/handler.go -o json
+```
+
+Arquivos confidenciais como `.env` ficam ocultos até você usar `--reveal`. Consulte [Arquivos e alterações](/docs/files) para saber mais sobre o painel, o visualizador e a busca.
+
+## Evidências a guardar
+
+| Evidências                         | Comando                                      | Por que importa                                                               |
+| ---------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------- |
+| Identidade e status da sessão      | `compozy session status sess_1234 -o json`   | Mostra o workspace, o agente, o status e os detalhes de falhas.               |
+| Atividade de ferramentas e modelos | `compozy session events sess_1234 --last 50` | Mostra se o agente inspecionou as interfaces corretas.                        |
+| Resultado da revisão por turno     | `compozy session history sess_1234`          | Fornece um registro persistente para incluir em um PR ou nas notas da versão. |
+| Diff revisado                      | `compozy session changes sess_1234 -o json`  | Registra os arquivos, as contagens e a base exata da revisão.                 |
+
+## Diagnóstico de falhas
+
+| Sintoma                          | Primeira verificação                                 | Próxima página                                                      |
+| -------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
+| O agente revisou a árvore errada | `compozy workspace info project -o json`             | [Resolução do workspace](/docs/workspaces/resolver)                 |
+| A sessão não tem eventos úteis   | `compozy session events sess_1234 --last 50 -o json` | [Stream de eventos](/docs/sessions/events)                          |
+| O prompt seguinte não avança     | `compozy session status sess_1234 -o json`           | [Depurar uma sessão com falha](/docs/guides/debug-a-failed-session) |
+
+## Quando usar um Loop
+
+Para uma única revisão, use uma sessão comum. Use um [Loop](/docs/loops) e as [execuções de Loops](/docs/loops/executions) quando precisar repetir verificações, limitar tentativas ou manter um histórico de várias etapas entre agentes.

@@ -114,6 +114,57 @@ describe("SessionMessageTrail", () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(count));
   });
 
+  it("Should open with one read and collect later history changes with one more", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const answers: Array<(count: number) => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>(resolve => {
+            answers.push(count =>
+              resolve(
+                new Response(JSON.stringify(outline(count)), {
+                  headers: { "Content-Type": "application/json" },
+                })
+              )
+            );
+          })
+      )
+    );
+    // The reader opens a session whose outline is in the cache and is old.
+    client.setQueryData(sessionKeys.transcriptOutline(WORKSPACE_ID, SESSION_ID), outline(3), {
+      updatedAt: 1,
+    });
+    const trail = (refreshKey: string) => (
+      <QueryClientProvider client={client}>
+        <TooltipProvider delay={0}>
+          <SessionMessageTrail
+            onJumpToSequence={vi.fn()}
+            paneHeightPx={600}
+            refreshKey={refreshKey}
+            sessionId={SESSION_ID}
+            viewportTopSequence={25}
+            visibleRange={null}
+            workspaceId={WORKSPACE_ID}
+          />
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(trail("1:1:30:settled"));
+    expect(await screen.findAllByTestId("session-trail-tick")).toHaveLength(3);
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    rerender(trail("1:1:40:settled"));
+    rerender(trail("1:1:50:settled"));
+    await act(async () => answers[0]!(4));
+    await waitFor(() => expect(screen.getAllByTestId("session-trail-tick")).toHaveLength(4));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!(5));
+    await waitFor(() => expect(screen.getAllByTestId("session-trail-tick")).toHaveLength(5));
+    expect(answers).toHaveLength(2);
+  });
+
   it("Should render one tick per sent message with the reading anchor current and jump on click", async () => {
     const user = userEvent.setup();
     outlineResponse = outline(6);

@@ -1,11 +1,26 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
 
-import { Pill, StateGlyph, type StateGlyphState, useTopbarSlot } from "@compozy/ui";
+import { cn, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
-import { terminalDisplayTitle } from "../lib/terminal-copy";
-import type { TerminalNewWorktree } from "../lib/terminal-window-actions";
+import {
+  terminalHeadTitle,
+  terminalIndicator,
+  terminalProgram,
+  terminalTabLabel,
+} from "../lib/terminal-badge";
+import type { TerminalActivity } from "../lib/terminal-contract-schema";
+import type {
+  TerminalDirectoryActions,
+  TerminalNewWorktree,
+  TerminalOwnerSession,
+} from "../lib/terminal-window-actions";
 import type { TerminalInfo } from "../types";
-import { TerminalHeaderActions, TerminalWindowVerbs } from "./terminal-header-actions";
+import { TerminalHeaderActions } from "./terminal-header-actions";
+import { TerminalActivityStatus, TerminalDirectoryMenu } from "./terminal-identity";
+import { TerminalOwnerChip } from "./terminal-owner-chip";
 
 export interface TerminalRecordingState {
   /** Elapsed capture time, already formatted as `m:ss`. */
@@ -14,6 +29,15 @@ export interface TerminalRecordingState {
 
 export interface TerminalHeaderProps {
   terminal: TerminalInfo;
+  activity?: TerminalActivity;
+  directory?: TerminalDirectoryActions;
+  /** The session whose agent opened the terminal. Omit for a person's own terminal. */
+  owner?: TerminalOwnerSession;
+  /** The head has room for the owner or the folder, not for both. A recording outranks them. */
+  narrow?: boolean;
+  needsInput?: boolean;
+  onFocusRequest?: () => void;
+  unreadBell?: boolean;
   recording?: TerminalRecordingState | null;
   /** How many terminals this project has, for the cap trail. */
   terminalCount?: number;
@@ -22,6 +46,7 @@ export interface TerminalHeaderProps {
   onStop?: () => void;
   onSignal?: () => void;
   onWait?: () => void;
+  onStartRecording?: () => void;
   onStopRecording?: () => void;
   /** The worktree this terminal runs in, by name; omitted for the project root. */
   worktree?: string;
@@ -42,52 +67,19 @@ export interface TerminalHeaderProps {
   hostChrome?: boolean;
 }
 
-function terminalCapCount(terminalCount: number | undefined, limit: number | undefined) {
+function terminalCapCount(
+  terminalCount: number | undefined,
+  limit: number | undefined,
+  locale: Locale
+) {
   if (terminalCount === undefined || limit === undefined || terminalCount < limit || limit <= 0) {
     return null;
   }
   return (
     <span data-testid="terminal-cap-count">
-      {terminalCount} of {limit}
+      {terminalCount} {m.terminal_of({}, { locale })} {limit}
     </span>
   );
-}
-
-/**
- * The head's leading state mark, or null while the terminal is live. A live
- * shell is not activity — the process stays `running` for the terminal's whole
- * life, idle prompt included — so the head keeps the app glyph instead of an
- * animated mark that would claim work is happening. Once it ends, only a clean
- * exit earns the done check; a failing run stays neutral (information, not an
- * emergency — see `terminalExitCopy`), and a signal reads as stopped.
- */
-function terminalStateGlyph(terminal: TerminalInfo): StateGlyphState | null {
-  if (terminal.state === "running") return null;
-  if (terminal.exit?.cause === "signaled") return "stopped";
-  if (terminal.exit?.cause === "exited" && terminal.exit.code === 0) return "done";
-  return "idle";
-}
-
-/** Which status chips and action groups the head has for this terminal. */
-function terminalHeaderFlags({
-  terminal,
-  worktree,
-  recording,
-  onStop,
-  onSignal,
-  onWait,
-  onStopRecording,
-}: Pick<
-  TerminalHeaderProps,
-  "terminal" | "worktree" | "recording" | "onStop" | "onSignal" | "onWait" | "onStopRecording"
->) {
-  const isPipe = terminal.mode === "pipe";
-  const showViewers = !isPipe && terminal.viewers > 1;
-  const hasStatus = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
-  const hasTerminalActions = isPipe
-    ? Boolean(onWait || onSignal)
-    : Boolean((recording && onStopRecording) || onStop);
-  return { isPipe, showViewers, hasStatus, hasTerminalActions };
 }
 
 /** The head's status chips: worktree, recording, read-only log, and shared viewers. */
@@ -95,20 +87,25 @@ function TerminalHeaderStatus({
   worktree,
   isPipe,
   recording,
+  recordingLast,
   showViewers,
   viewers,
 }: {
   worktree: string | undefined;
   isPipe: boolean;
   recording: TerminalRecordingState | null | undefined;
+  /** A narrow head cuts the first chips, so the recording goes behind the others. */
+  recordingLast: boolean;
   showViewers: boolean;
   viewers: number;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {worktree ? (
         <Pill
-          aria-label={`Worktree ${worktree}`}
+          aria-label={m.terminal_worktree_worktree({ worktree }, { locale })}
           data-testid="terminal-worktree-chip"
           form="plain"
           size="sm"
@@ -119,20 +116,30 @@ function TerminalHeaderStatus({
         </Pill>
       ) : null}
       {recording ? (
-        <Pill data-testid="terminal-recording-chip" form="plain" size="sm" tone="neutral">
+        <Pill
+          className={cn(recordingLast && "@max-lg/topbar:order-last")}
+          data-testid="terminal-recording-chip"
+          form="plain"
+          size="sm"
+          tone="neutral"
+        >
           <Pill.Dot pulse tone="destructive" />
-          Recording {recording.elapsed}
+          <span>
+            {/* The dot and the time say it alone where the word would push them out of the head. */}
+            <span className="@max-lg/topbar:sr-only">{m.terminal_recording({}, { locale })}</span>{" "}
+            {recording.elapsed}
+          </span>
         </Pill>
       ) : null}
       {isPipe ? (
         <Pill data-testid="terminal-pipe-chip" form="plain" size="sm" tone="neutral">
           <Pill.Dot />
-          read-only log
+          {m.terminal_read_only_log({}, { locale })}
         </Pill>
       ) : null}
       {showViewers ? (
         <Pill
-          aria-label={`${viewers} ${viewers === 1 ? "viewer" : "viewers"}`}
+          aria-label={`${viewers} ${viewers === 1 ? m.terminal_viewer({}, { locale }) : m.terminal_viewers({}, { locale })}`}
           data-testid="terminal-viewers"
           form="plain"
           mono
@@ -152,20 +159,93 @@ function TerminalIdentityIcon({ isPipe }: { isPipe: boolean }) {
   return <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />;
 }
 
+type TerminalHeadIndicator = ReturnType<typeof terminalIndicator>;
+
+/** Whose terminal it is, and its folder when both fit. A narrow head shows a recording first. */
+function terminalHeadContext({
+  owner,
+  directory,
+  narrow = false,
+  recording,
+}: Pick<TerminalHeaderProps, "owner" | "directory" | "narrow" | "recording">) {
+  const shown = directory?.cwd && !(narrow && (owner || recording)) ? directory : undefined;
+  if (!owner && !shown) return undefined;
+  return (
+    <span className="flex min-w-0 items-center gap-0.5">
+      {owner ? <TerminalOwnerChip markOnly={narrow && Boolean(recording)} owner={owner} /> : null}
+      {shown ? <TerminalDirectoryMenu directory={shown} /> : null}
+    </span>
+  );
+}
+
+/** What the head says about the terminal now. An exit shows as the glyph of the name instead. */
+function terminalHeadStatus({
+  terminal,
+  indicator,
+  named,
+  worktree,
+  recording,
+  statusExtra,
+  onFocusRequest,
+}: Pick<
+  TerminalHeaderProps,
+  "terminal" | "worktree" | "recording" | "statusExtra" | "onFocusRequest"
+> & { indicator: TerminalHeadIndicator; named: boolean }) {
+  const isPipe = terminal.mode === "pipe";
+  const showViewers = !isPipe && terminal.viewers > 1;
+  const live = indicator?.kind === "exit" ? undefined : indicator;
+  const hasChips = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
+  if (!hasChips && !statusExtra && !live) return null;
+  return (
+    <>
+      {statusExtra}
+      {hasChips ? (
+        <TerminalHeaderStatus
+          isPipe={isPipe}
+          worktree={worktree}
+          recording={recording}
+          recordingLast={live?.kind !== "input"}
+          showViewers={showViewers}
+          viewers={terminal.viewers}
+        />
+      ) : null}
+      {live ? (
+        <TerminalActivityStatus indicator={live} named={named} onFocusRequest={onFocusRequest} />
+      ) : null}
+    </>
+  );
+}
+
+function terminalExitGlyph(indicator: TerminalHeadIndicator) {
+  if (indicator?.kind !== "exit") return {};
+  return {
+    glyph: <StateGlyph size="sm" state={indicator.state} label={indicator.label} />,
+    glyphPresentation: "state" as const,
+  };
+}
+
 /**
- * The terminal's identity row.
+ * The terminal's identity row: what runs, where, and its state.
  *
  * The name is stated once and at most two actions trail it — the head is where
  * a person orients, not where every verb lives.
  */
 export function TerminalHeader({
   terminal,
+  activity,
+  directory,
+  owner,
+  narrow = false,
+  needsInput = false,
+  onFocusRequest,
+  unreadBell = false,
   recording,
   terminalCount,
   limit,
   onStop,
   onSignal,
   onWait,
+  onStartRecording,
   onStopRecording,
   worktree,
   onNewTerminal,
@@ -175,85 +255,64 @@ export function TerminalHeader({
   statusExtra,
   hostChrome = false,
 }: TerminalHeaderProps) {
-  const { isPipe, showViewers, hasStatus, hasTerminalActions } = terminalHeaderFlags({
+  const locale = useLocale();
+
+  const indicator = terminalIndicator(terminal, activity, needsInput, unreadBell, locale);
+  const program = terminalProgram(terminal, activity);
+  const title = terminalHeadTitle(terminal, program, locale);
+  const context = terminalHeadContext({ owner, directory, narrow, recording });
+  // The raw terminal id lives in the journal detail; the head only shows the cap count.
+  const identityCount = terminalCapCount(terminalCount, limit, locale) ?? undefined;
+  const actions = (
+    <TerminalHeaderActions
+      newTerminalWorktrees={newTerminalWorktrees}
+      onNewTerminal={onNewTerminal}
+      onNewTerminalIn={onNewTerminalIn}
+      onSignal={onSignal}
+      onStartRecording={onStartRecording}
+      onStop={onStop}
+      onStopRecording={onStopRecording}
+      onViewJournal={onViewJournal}
+      onWait={onWait}
+      recording={recording}
+    />
+  );
+  const status = terminalHeadStatus({
     terminal,
+    indicator,
+    named: title === program,
     worktree,
     recording,
-    onStop,
-    onSignal,
-    onWait,
-    onStopRecording,
+    statusExtra,
+    onFocusRequest,
   });
-  const anyStatus = hasStatus || Boolean(statusExtra);
-  // The raw terminal id lives in the journal detail; the head only shows the cap count.
-  const identityCount = terminalCapCount(terminalCount, limit) ?? undefined;
-  // One hairline between groups, never a leading or doubled one: the OS head
-  // already rules status off from actions, so only the in-window row needs it.
-  const chipsLeadActions = anyStatus && !hostChrome;
-  const actions = (
-    <>
-      <TerminalHeaderActions
-        isPipe={isPipe}
-        leadingRule={chipsLeadActions}
-        onSignal={onSignal}
-        onStop={onStop}
-        onStopRecording={onStopRecording}
-        onWait={onWait}
-        recording={recording}
-      />
-      <TerminalWindowVerbs
-        leadingRule={hasTerminalActions || chipsLeadActions}
-        newTerminalWorktrees={newTerminalWorktrees}
-        onNewTerminal={onNewTerminal}
-        onNewTerminalIn={onNewTerminalIn}
-        onViewJournal={onViewJournal}
-      />
-    </>
-  );
-  const status = anyStatus ? (
-    <>
-      {statusExtra}
-      {hasStatus ? (
-        <TerminalHeaderStatus
-          isPipe={isPipe}
-          worktree={worktree}
-          recording={recording}
-          showViewers={showViewers}
-          viewers={terminal.viewers}
-        />
-      ) : null}
-    </>
-  ) : null;
-  const stateGlyph = terminalStateGlyph(terminal);
   useTopbarSlot(
     hostChrome
       ? {
-          ...(stateGlyph
-            ? {
-                glyph: <StateGlyph size="sm" state={stateGlyph} />,
-                glyphPresentation: "state" as const,
-              }
-            : {}),
-          crumb: terminalDisplayTitle(terminal),
+          ...terminalExitGlyph(indicator),
+          crumb: title,
+          tabLabel: terminalTabLabel(terminal, indicator, directory?.label, locale),
+          tabSignal: indicator,
+          context,
           count: identityCount,
           status,
           actions,
+          actionsDivider: false,
         }
       : null
   );
   if (hostChrome) return null;
   return (
     <header
-      className="flex min-h-window-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 border-line border-b bg-canvas px-4"
+      className="flex min-h-window-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line bg-canvas px-3 py-1.5"
       data-testid="terminal-header"
     >
       <span className="flex min-w-0 items-center gap-2">
-        <TerminalIdentityIcon isPipe={isPipe} />
-        <span className="truncate font-medium text-fg text-heading tracking-tight">
-          {terminalDisplayTitle(terminal)}
-        </span>
+        <TerminalIdentityIcon isPipe={terminal.mode === "pipe"} />
+        <span className="truncate font-medium text-fg text-heading tracking-tight">{title}</span>
         {identityCount}
       </span>
+      {context}
       <span aria-hidden="true" className="min-w-2 flex-1" />
       <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         {status}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -177,7 +176,16 @@ func (c *daemonClient) BindHostedMCP(
 	request mcppkg.HostedBindRequest,
 ) (mcppkg.HostedBindResponse, error) {
 	var response mcppkg.HostedBindResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/internal/hosted-mcp/bind", nil, request, &response); err != nil {
+	// The daemon limits the bind with the configured launch deadline, which can be longer than a unary request.
+	if err := c.doJSONWithClient(
+		ctx,
+		http.MethodPost,
+		"/api/internal/hosted-mcp/bind",
+		nil,
+		request,
+		&response,
+		c.streamHTTPClient(),
+	); err != nil {
 		return mcppkg.HostedBindResponse{}, err
 	}
 	return response, nil
@@ -226,9 +234,6 @@ func (c *daemonClient) StreamHostedMCPProjection(
 		query,
 		"",
 		func(event SSEEvent) error {
-			if event.Event == clientErrorKey {
-				return readAPIErrorBody(0, "", event.Data)
-			}
 			if event.Event == "projection_changed" {
 				snapshot, err := c.hostedMCPProjection(ctx, bindID, true)
 				if err != nil {
@@ -244,7 +249,7 @@ func (c *daemonClient) StreamHostedMCPProjection(
 			}
 			var snapshot mcppkg.HostedProjectionResponse
 			if err := json.Unmarshal(event.Data, &snapshot); err != nil {
-				return fmt.Errorf("cli: decode hosted MCP projection event: %w", err)
+				return wrapCLIError("cli: decode hosted MCP projection event", err)
 			}
 			if handler == nil {
 				return nil
@@ -268,7 +273,7 @@ func (c *daemonClient) CallHostedMCP(
 	request mcppkg.HostedCallRequest,
 ) (mcppkg.HostedCallResponse, error) {
 	if ctx == nil {
-		return mcppkg.HostedCallResponse{}, errors.New("cli: context is required")
+		return mcppkg.HostedCallResponse{}, cliErrorf("cli: context is required")
 	}
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		var cancel func()

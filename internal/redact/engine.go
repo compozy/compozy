@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -35,7 +36,15 @@ func ProcessEngine() *Engine {
 
 // RedactString removes secret material from free text.
 func (e *Engine) RedactString(value string) string {
-	return e.redactStringWithSecrets(value, dynamicSecrets.valuesSnapshot())
+	return e.redactStringWithSnapshot(value, dynamicSecrets.snapshot.Load())
+}
+
+func (e *Engine) redactStringWithSnapshot(value string, snapshot *SecretSnapshot) string {
+	if value == "" {
+		return ""
+	}
+	redacted := exactRedactStringWithSnapshot(value, snapshot)
+	return e.applyAdditiveHeuristics(redacted)
 }
 
 func (e *Engine) redactStringWithSecrets(value string, secrets []string) string {
@@ -43,8 +52,15 @@ func (e *Engine) redactStringWithSecrets(value string, secrets []string) string 
 		return ""
 	}
 	redacted := exactRedactStringWithSecrets(value, secrets)
+	return e.applyAdditiveHeuristics(redacted)
+}
+
+func (e *Engine) applyAdditiveHeuristics(redacted string) string {
 	if e == nil || !e.heuristicsEnabled {
 		return redacted
+	}
+	if strings.Contains(redacted, privateKeyBlockEnd) {
+		redacted = privateKeyBlockPattern.ReplaceAllString(redacted, Marker)
 	}
 	if len(redacted) >= minProviderTokenLength {
 		if mask := providerTokenCandidateMask(redacted); mask != 0 {

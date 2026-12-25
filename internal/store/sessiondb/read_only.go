@@ -72,8 +72,9 @@ func (c readOnlyOpenConfig) normalize() readOnlyOpenConfig {
 // ReadOnlySessionDB opens an existing per-session events database for queries
 // without creating, migrating, checkpointing, or otherwise mutating it.
 type ReadOnlySessionDB struct {
-	db    *sql.DB
-	owner store.SessionDBOwner
+	db              *sql.DB
+	owner           store.SessionDBOwner
+	outlinePreviews outlinePreviewCache
 }
 
 var _ store.EventReadCloser = (*ReadOnlySessionDB)(nil)
@@ -102,7 +103,7 @@ func (s *ReadOnlySessionDB) ConversationRewindTarget(
 	if s == nil {
 		return store.ConversationRewindTarget{}, errors.New("store: read-only session database is required")
 	}
-	return conversationRewindTarget(ctx, s.db, messageID)
+	return readConversationRewindTarget(ctx, s.db, messageID)
 }
 
 func (s *ReadOnlySessionDB) ConversationRewindState(
@@ -267,17 +268,7 @@ func (s *ReadOnlySessionDB) Query(
 	if ctx == nil {
 		return nil, errors.New("store: query read-only session database context is required")
 	}
-	plan, err := buildEventQuerySQL(sessionEventProjection(query), query)
-	if err != nil {
-		return nil, err
-	}
-
-	// dynamic-sql: buildEventQuerySQL composes the selected projection, optional filters, cursors, and limiting.
-	rows, err := s.db.QueryContext(ctx, plan.statement, plan.args...)
-	if err != nil {
-		return nil, fmt.Errorf("store: query read-only session events: %w", err)
-	}
-	return scanSessionEvents(ctx, rows, plan.reverse, s.owner.SessionID, "read-only session event")
+	return querySessionEvents(ctx, s.db, query, s.owner.SessionID, "read-only session event")
 }
 
 // EventWindowSequences finds the sequence bounds for events in [since, until).
@@ -291,13 +282,7 @@ func (s *ReadOnlySessionDB) EventWindowSequences(
 	if ctx == nil {
 		return 0, 0, errors.New("store: query event window context is required")
 	}
-	bounds, err := sqlcgen.New(s.db).EventWindowSequences(ctx, sqlcgen.EventWindowSequencesParams{
-		EventType: kind, Since: store.FormatTimestamp(since), Until: store.FormatTimestamp(until),
-	})
-	if err != nil {
-		return 0, 0, fmt.Errorf("store: locate read-only event window sequences: %w", err)
-	}
-	return bounds.FirstSequence, bounds.LastSequence, nil
+	return eventWindowSequences(ctx, s.db, kind, since, until)
 }
 
 // MaxEventSequence returns the current highest per-session event sequence.

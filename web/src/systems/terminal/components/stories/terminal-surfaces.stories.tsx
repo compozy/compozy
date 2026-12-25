@@ -23,11 +23,9 @@ import { TerminalJournalHead, TerminalJournalPanel } from "../terminal-journal-p
 import { TerminalGapSeam, TerminalStreamNotice } from "../terminal-notices";
 import { TerminalQuoteBlock, TerminalSelectionActions } from "../terminal-quote-block";
 import { TerminalRecordingPlayer } from "../terminal-recording-player";
+import { TerminalPasteDialog } from "../terminal-paste-dialog";
 import { TerminalVisualStage } from "./terminal-visual-stage";
 
-/**
- * The surfaces around the grid: questions, approvals, the journal, and replay.
- */
 const meta: Meta = {
   title: "systems/terminal/components/TerminalSurfaces",
   parameters: { layout: "fullscreen" },
@@ -37,6 +35,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const NOOP = fn();
+
+export const ConfirmPaste: Story = {
+  name: "Review multiline paste",
+  render: () => (
+    <TerminalPasteDialog
+      text={"cd packages/ui\nbun run dev"}
+      onCancel={NOOP}
+      onConfirm={NOOP}
+      restoreFocus={NOOP}
+    />
+  ),
+};
 
 /**
  * One minute into the request's frozen fifteen-minute lifetime, so the capture
@@ -344,7 +354,7 @@ export const SkippedContent: Story = {
   name: "VC-20 · Skipped content and falling behind",
   render: () => (
     <TerminalVisualStage>
-      <div className="flex flex-col gap-3 bg-terminal-bg px-3.5 py-3 font-mono text-terminal text-terminal-fg">
+      <div className="flex flex-col gap-3 bg-terminal-bg p-3 font-mono text-terminal text-terminal-fg">
         <span className="block">
           <span className="text-terminal-ansi-8">12:44:01</span> GET /api/journal 200 4.1ms
         </span>

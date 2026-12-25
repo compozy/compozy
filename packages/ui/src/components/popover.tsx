@@ -13,6 +13,8 @@ import {
   type PopoverMotionContextValue,
   usePopoverMotion,
 } from "./hooks/use-popover-motion";
+import { usePopupOpener } from "./hooks/use-popup-opener";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 import { useInitialState } from "./use-initial-state";
 
 type PopoverRootProps = PopoverPrimitive.Root.Props;
@@ -64,9 +66,11 @@ function AnimatedPopoverPopup({
   children,
   inert,
   "aria-hidden": ariaHidden,
+  popupRef,
   ...props
-}: PopoverPrimitive.Popup.Props) {
+}: PopoverPrimitive.Popup.Props & { popupRef: React.RefObject<HTMLDivElement | null> }) {
   const { open } = usePopoverMotion();
+  usePopupOpener(popupRef);
 
   return (
     <PopoverPrimitive.Popup
@@ -119,10 +123,11 @@ function PopoverContent({
             side={side}
             sideOffset={sideOffset}
             anchor={anchor}
-            className="isolate z-50"
+            className={cn("isolate z-50", anchor === undefined && HIDE_WITH_TRIGGER)}
           >
             <AnimatedPopoverPopup
               ref={mergedPopupRef}
+              popupRef={popupRef}
               data-slot="popover-content"
               initialFocus={resolvedInitialFocus}
               render={
@@ -145,7 +150,6 @@ function PopoverContent({
               }
               className={cn(
                 "z-50 flex w-72 max-w-(--available-width) origin-(--transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-small-body text-fg shadow-pop outline-hidden",
-                "in-[html[data-reduce-motion=true]]:transform-none!",
                 className
               )}
               {...props}

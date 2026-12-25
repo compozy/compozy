@@ -1,10 +1,13 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Field,
   FieldDescription,
   FieldError,
   FieldLabel,
   Input,
-  RadioCard,
+  RadioCardGroup,
   RequiredMark,
   Textarea,
 } from "@compozy/ui";
@@ -194,9 +197,9 @@ interface ChoiceOption {
   label: string;
 }
 
-const BOOLEAN_OPTIONS: readonly ChoiceOption[] = [
-  { token: "true", label: "Yes" },
-  { token: "false", label: "No" },
+const booleanOptionsForLocale = (locale = getLocale()): readonly ChoiceOption[] => [
+  { token: "true", label: m.loops_yes({}, { locale }) },
+  { token: "false", label: m.loops_no({}, { locale }) },
 ];
 
 function AnswerControl({
@@ -211,6 +214,8 @@ function AnswerControl({
   placeholder,
   onChange,
 }: AnswerControlProps) {
+  const locale = useLocale();
+
   if (field.control.kind === "select" || field.control.kind === "boolean") {
     return (
       <LoopRequestChoiceList
@@ -220,7 +225,9 @@ function AnswerControl({
         labelledBy={labelledBy}
         name={field.name}
         onChange={onChange}
-        options={field.control.kind === "select" ? field.control.options : BOOLEAN_OPTIONS}
+        options={
+          field.control.kind === "select" ? field.control.options : booleanOptionsForLocale(locale)
+        }
         value={value}
       />
     );
@@ -325,25 +332,21 @@ function LoopRequestChoiceList({
   onChange: (name: string, value: string) => void;
 }) {
   return (
-    <div
+    <RadioCardGroup
       aria-describedby={describedBy}
       aria-invalid={invalid || undefined}
       aria-labelledby={labelledBy}
-      className="flex flex-col gap-1.5"
+      className="gap-1.5"
       data-testid={`loop-request-field-${name}`}
-      role="radiogroup"
-    >
-      {options.map(option => (
-        <RadioCard
-          data-testid={`loop-request-option-${name}-${option.token}`}
-          disabled={disabled}
-          key={option.token}
-          onSelect={() => onChange(name, option.token)}
-          selected={value === option.token}
-          title={option.label}
-        />
-      ))}
-    </div>
+      disabled={disabled}
+      onValueChange={next => onChange(name, next)}
+      options={options.map(option => ({
+        value: option.token,
+        title: option.label,
+        "data-testid": `loop-request-option-${name}-${option.token}`,
+      }))}
+      value={value}
+    />
   );
 }
 
@@ -360,12 +363,14 @@ function RawPayloadField({
   disabled?: boolean;
   onRawChange: (value: string) => void;
 }) {
+  const locale = useLocale();
+
   const controlId = `${idPrefix}-payload`;
   const errorId = `${controlId}-error`;
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={controlId}>
-        Answer
+        {m.loops_answer({}, { locale })}
         <span className="font-mono text-mono-id text-faint">JSON</span>
       </FieldLabel>
       <Textarea

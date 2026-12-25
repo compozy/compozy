@@ -578,6 +578,46 @@ func TestManagerBusyInputQueue(t *testing.T) {
 			t.Fatalf("peeks = %d, want a third pass after two bounded passes", got)
 		}
 	})
+	for _, operation := range []string{"peek", "claim"} {
+		t.Run("Should start queued input in an idle session after "+operation+" failures", func(t *testing.T) {
+			t.Parallel()
+			database := openManagerInputQueueStore(t)
+			queueStore := &queueTransientFailureStore{GlobalDB: database}
+			h := newHarness(t, WithSessionInputQueueStore(queueStore))
+			registerManagerInputQueueWorkspace(t, database, h)
+			sess := createSession(t, h)
+			registerManagerInputQueueSession(t, database, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: "waiting", SessionID: sess.ID, Text: "send once", QueueCap: 1,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// The store stays busy for one bounded pass. No other turn or message kicks the queue after it.
+			failures := &queueStore.peekFailures
+			if operation == "claim" {
+				failures = &queueStore.claimFailures
+			}
+			failures.Store(maxQueuedInputSelectAttempts)
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+			if calls := managerPromptCalls(h); len(calls) != 0 {
+				t.Fatalf("prompt dispatch count = %d while the store is busy, want none", len(calls))
+			}
+			waitForCondition(t, "queued input dispatched after the store recovered", func() bool {
+				return len(managerPromptCalls(h)) > 0
+			})
+			if err := h.manager.WaitForPromptDrains(testutil.Context(t)); err != nil {
+				t.Fatal(err)
+			}
+			if calls := managerPromptCalls(
+				h,
+			); len(calls) != 1 ||
+				!promptRequestEndsWith(calls[0].Message, "send once") {
+				t.Fatalf("provider prompts = %+v, want the queued input once", calls)
+			}
+		})
+	}
 	t.Run("Should surface queue entry entropy failure before persistence", func(t *testing.T) {
 		t.Parallel()
 
@@ -1103,18 +1143,19 @@ func TestManagerBusyInputQueue(t *testing.T) {
 
 				releaseActiveOnce.Do(func() { close(releaseActive) })
 				collectEvents(t, active.Events)
+				waitCtx := testutil.Context(t)
 				select {
 				case got := <-service.expanded:
 					if !slices.Equal(got, wantInvocations) {
 						t.Fatalf("%s dispatched skill invocations = %#v, want %#v", test.name, got, wantInvocations)
 					}
-				case <-time.After(time.Second):
-					t.Fatalf("%s skill invocation did not reach command expansion", test.name)
+				case <-waitCtx.Done():
+					t.Fatalf("%s skill invocation did not reach command expansion: %v", test.name, waitCtx.Err())
 				}
 				select {
 				case <-dispatched:
-				case <-time.After(time.Second):
-					t.Fatalf("%s prompt did not dispatch", test.name)
+				case <-waitCtx.Done():
+					t.Fatalf("%s prompt did not dispatch: %v", test.name, waitCtx.Err())
 				}
 			})
 		}
@@ -3658,6 +3699,105 @@ func TestManagerBusyInputManagedLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should ignore non-ACP session lifecycle and hook events sharing the managed turn", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() {
+			if err := h.manager.Stop(testutil.Context(t), sess.ID); err != nil {
+				t.Errorf("Stop() error = %v", err)
+			}
+		})
+		ctx := testutil.Context(t)
+		promptID := "goal-prompt-mcp-lifecycle"
+		sess.setCurrentTurnID(promptID)
+		defer sess.setCurrentTurnID("")
+		if err := h.manager.RecordMCPChanged(ctx, sess.ID, MCPSummary{}); err != nil {
+			t.Fatalf("RecordMCPChanged(pre) error = %v", err)
+		}
+		if err := sess.recorderHandle().Record(ctx, store.SessionEvent{
+			ID:        "ev-mcp-reloaded-pre",
+			SessionID: sess.ID,
+			AgentName: sess.AgentName,
+			TurnID:    promptID,
+			Type:      EventTypeMCPReloaded,
+			Content:   `{"outcome":"applied"}`,
+			Timestamp: h.manager.now(),
+		}); err != nil {
+			t.Fatalf("Record(mcp_reloaded pre) error = %v", err)
+		}
+		for _, event := range []acp.AgentEvent{
+			{Type: acp.EventTypeSyntheticReentry, TurnID: promptID, Text: "managed objective"},
+			{Type: acp.EventTypeAgentMessage, TurnID: promptID, Text: "reply"},
+			{
+				Type:             acp.EventTypeDone,
+				TurnID:           promptID,
+				StopReason:       string(acp.PromptStopReasonEndTurn),
+				PromptStopReason: acp.PromptStopReasonEndTurn,
+				Usage:            &acp.TokenUsage{TotalTokens: new(int64(5))},
+			},
+		} {
+			if err := h.manager.recordEvent(ctx, sess, event); err != nil {
+				t.Fatalf("recordEvent(%s) error = %v", event.Type, err)
+			}
+		}
+		if err := h.manager.RecordMCPChanged(ctx, sess.ID, MCPSummary{Usable: 1, PendingReload: true}); err != nil {
+			t.Fatalf("RecordMCPChanged(post) error = %v", err)
+		}
+		for _, raw := range []store.SessionEvent{
+			{
+				ID:        "ev-hook-complete-post",
+				SessionID: sess.ID,
+				AgentName: sess.AgentName,
+				TurnID:    promptID,
+				Type:      eventspkg.HookDispatchComplete,
+				Content:   `{"type":"hook.dispatch.complete"}`,
+				Timestamp: h.manager.now(),
+			},
+			{
+				ID:        "ev-supervision-warning-post",
+				SessionID: sess.ID,
+				AgentName: sess.AgentName,
+				TurnID:    promptID,
+				Type:      eventspkg.SessionSupervisionWarning,
+				Content:   `{"phase":"quiet"}`,
+				Timestamp: h.manager.now(),
+			},
+		} {
+			if err := sess.recorderHandle().Record(ctx, raw); err != nil {
+				t.Fatalf("Record(%s) error = %v", raw.Type, err)
+			}
+		}
+
+		submission := ManagedInputSubmission{
+			Owner:         ManagedInputOwner{PromptID: promptID},
+			DispatchToken: "dispatch-mcp-lifecycle",
+		}
+		terminal, err := h.manager.managedInputTerminal(ctx, sess, submission)
+		if err != nil {
+			t.Fatalf("managedInputTerminal() error = %v", err)
+		}
+		if terminal.EventEndSeq != terminal.EventStartSeq+2 || terminal.Text != "reply" ||
+			terminal.Outcome != managedInputOutcomeCompleted || terminal.StopReason != acp.PromptStopReasonEndTurn ||
+			!terminal.TokensReported || terminal.TokensUsed != 5 {
+			t.Fatalf("managed terminal = %#v", terminal)
+		}
+
+		if err := h.manager.recordEvent(ctx, sess, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: promptID, Text: "late",
+		}); err != nil {
+			t.Fatalf("recordEvent(late) error = %v", err)
+		}
+		if _, err := h.manager.managedInputTerminal(ctx, sess, submission); err == nil ||
+			!strings.Contains(err.Error(), "managed input requires one final terminal event: agent_message") {
+			t.Fatalf(
+				"managedInputTerminal(late agent_message) error = %v, want final terminal event error",
+				err,
+			)
+		}
+	})
+
 	t.Run("Should reconcile revocation before canceling only the exact managed lease", func(t *testing.T) {
 		t.Parallel()
 
@@ -4482,6 +4622,48 @@ func (s *steerResolveFailureStore) ResolveSessionSteer(
 	return s.GlobalDB.ResolveSessionSteer(ctx, sessionID, entryID, delivery, now)
 }
 
+// queueTransientFailureStore fails the next armed calls of one queue operation, as a busy database does.
+type queueTransientFailureStore struct {
+	*globaldb.GlobalDB
+	peekFailures    atomic.Int32
+	claimFailures   atomic.Int32
+	releaseFailures atomic.Int32
+}
+
+func takeQueueFailure(remaining *atomic.Int32) error {
+	if remaining.Add(-1) >= 0 {
+		return errors.New("database is locked")
+	}
+	return nil
+}
+
+func (s *queueTransientFailureStore) PeekNextSessionInput(
+	ctx context.Context, sessionID string, deferredWakeIDs ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	if err := takeQueueFailure(&s.peekFailures); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
+}
+
+func (s *queueTransientFailureStore) ClaimSelectedSessionInput(
+	ctx context.Context, sessionID string, inputID string, now time.Time, deferredWakeIDs ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	if err := takeQueueFailure(&s.claimFailures); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredWakeIDs...)
+}
+
+func (s *queueTransientFailureStore) ReleaseSessionInput(
+	ctx context.Context, sessionID string, entryID string, now time.Time,
+) error {
+	if err := takeQueueFailure(&s.releaseFailures); err != nil {
+		return err
+	}
+	return s.GlobalDB.ReleaseSessionInput(ctx, sessionID, entryID, now)
+}
+
 // queuePeekDisagreementStore substitutes a ghost for its first disagreements eligible peeks.
 type drainQueueClaimStore struct {
 	*globaldb.GlobalDB
@@ -4490,9 +4672,9 @@ type drainQueueClaimStore struct {
 }
 
 func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
-	ctx context.Context, sessionID string, inputID string, now time.Time,
+	ctx context.Context, sessionID string, inputID string, now time.Time, deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now)
+	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredWakeIDs...)
 	if err == nil && claimed {
 		s.claimed <- struct{}{}
 		select {
@@ -4514,8 +4696,9 @@ type queuePeekDisagreementStore struct {
 func (s *queuePeekDisagreementStore) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID)
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
 	if err != nil || !found {
 		return entry, found, err
 	}
@@ -4581,8 +4764,9 @@ func (s *queuePersistenceRaceStore) EnqueueAdmittedSessionInput(
 func (s *queuePersistenceRaceStore) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID)
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
 	select {
 	case <-s.enqueueEntered:
 		if err == nil && !found {
@@ -4831,6 +5015,7 @@ func (l *recordingManagedInputLifecycle) waitAmbiguous(t *testing.T) ManagedInpu
 type steeringTestDriver struct {
 	*fakeDriver
 	steer       func(context.Context, *AgentProcess, string, string) (acp.SteerAttempt, error)
+	steerResult func(context.Context, *AgentProcess, string, string) (acp.SteerResult, error)
 	completion  <-chan error
 	attachments []acp.PromptAttachment
 }
@@ -4844,6 +5029,9 @@ func (d *steeringTestDriver) Steer(
 	attachments []acp.PromptAttachment,
 ) (acp.SteerResult, error) {
 	d.attachments = attachments
+	if d.steerResult != nil {
+		return d.steerResult(ctx, proc, turnID, text)
+	}
 	attempt, err := d.steer(ctx, proc, turnID, text)
 	return acp.SteerResult{Attempt: attempt, Completion: d.completion}, err
 }
@@ -5384,9 +5572,9 @@ func TestSubagentCanceledErrorPrecedence(t *testing.T) {
 				events <- event
 			}
 			close(events)
-			canceled, failed := (&Manager{}).drainSubagentInputEvents(events)
-			if !canceled || failed {
-				t.Fatal(canceled, failed)
+			canceled, failed, limited := (&Manager{}).drainSubagentInputEvents(events)
+			if !canceled || failed || limited {
+				t.Fatal(canceled, failed, limited)
 			}
 		})
 	}
@@ -5637,6 +5825,478 @@ func TestManagerPromptOriginHopFence(t *testing.T) {
 			t.Fatal("missing injected receipt")
 		})
 	}
+	for _, attempt := range []acp.SteerAttempt{acp.SteerAttemptInjected, acp.SteerAttemptPendingInjection} {
+		t.Run("Should reset the active turn hop on an operator steer with "+string(attempt), func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionInputQueueStore(db), WithSessionCatalog(db))
+			registerManagerInputQueueWorkspace(t, db, h)
+			h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+				p := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "operator-reset")
+				p.handle.caps.SteerCapability = compozyconfig.SteerCapabilityExtension
+				return p, nil
+			}
+			sess := createSession(t, h)
+			peer := createSession(t, h)
+			other := createSession(t, h)
+			third := createSession(t, h)
+			t.Cleanup(func() {
+				for _, target := range []*Session{sess, peer, other, third} {
+					reportSessionStop(t, h, target.ID)
+				}
+			})
+			events := make(chan acp.AgentEvent, 1)
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) { return events, nil }
+			release := sync.OnceFunc(func() { events <- acp.AgentEvent{Type: acp.EventTypeDone}; close(events) })
+			t.Cleanup(release)
+			h.driver.cancelHook = func(*fakeProcess) error { release(); return nil }
+			h.manager.driver = &steeringTestDriver{
+				fakeDriver: h.driver,
+				steer: func(context.Context, *AgentProcess, string, string) (acp.SteerAttempt, error) {
+					return attempt, nil
+				},
+			}
+			active, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message:        "incoming hop 8",
+				MessageID:      "msg-hop8",
+				IdempotencyKey: "key-hop8",
+				Origin: &acp.PromptOriginMeta{
+					Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
+					Hop: acp.MaxSessionMessageHops,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			drained := make(chan struct{})
+			go func() {
+				defer close(drained)
+				for range active.Events {
+					continue
+				}
+			}()
+			t.Cleanup(func() { release(); <-drained })
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil ||
+				hop != acp.MaxSessionMessageHops {
+				t.Fatalf("initial hop = %d, %v; want %d", hop, err, acp.MaxSessionMessageHops)
+			}
+			if _, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+				SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: other.ID,
+			}); !errors.Is(err, ErrSessionMessageHopLimit) {
+				t.Fatalf("pre-reset send error = %v, want ErrSessionMessageHopLimit", err)
+			}
+			if _, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message:        "continue",
+				MessageID:      "msg-op-steer",
+				IdempotencyKey: "key-op-steer",
+				Mode:           BusyInputModeSteer,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 0 {
+				t.Fatalf("post-operator-steer hop = %d, %v; want 0", hop, err)
+			}
+			afterReset, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+				SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: other.ID,
+			})
+			if err != nil || afterReset.Hop != 1 {
+				t.Fatalf("post-reset origin = %+v, %v; want hop 1", afterReset, err)
+			}
+			if _, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message:        "follow-up from other",
+				MessageID:      "msg-agent-steer",
+				IdempotencyKey: "key-agent-steer",
+				Mode:           BusyInputModeSteer,
+				Origin: &acp.PromptOriginMeta{
+					Kind: acp.PromptOriginKindSession, SessionID: other.ID, WorkspaceID: h.workspaceID, Hop: 4,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 4 {
+				t.Fatalf("post-agent-steer hop = %d, %v; want 4", hop, err)
+			}
+			forwarded, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+				SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: third.ID,
+			})
+			if err != nil || forwarded.Hop != 5 {
+				t.Fatalf("forwarded origin after reset = %+v, %v; want hop 5", forwarded, err)
+			}
+		})
+	}
+	for _, asyncFail := range []bool{false, true} {
+		name := "Should keep the active turn hop when an operator steer falls back after turn"
+		if asyncFail {
+			name = "Should revert the hop reset when a pending operator steer fails asynchronously"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(
+				t,
+				WithSessionInputQueueStore(db),
+				WithSessionCatalog(db),
+				WithSessionBusyInputConfig(compozyconfig.SessionBusyInputConfig{SteerBoundaryTimeout: time.Minute}),
+			)
+			registerManagerInputQueueWorkspace(t, db, h)
+			h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+				p := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "operator-fallback")
+				p.handle.caps.SteerCapability = compozyconfig.SteerCapabilityExtension
+				return p, nil
+			}
+			sess := createSession(t, h)
+			peer := createSession(t, h)
+			t.Cleanup(func() {
+				reportSessionStop(t, h, sess.ID)
+				reportSessionStop(t, h, peer.ID)
+			})
+			firstEvents := make(chan acp.AgentEvent, 1)
+			secondEvents := make(chan acp.AgentEvent, 1)
+			secondStarted := make(chan struct{}, 1)
+			var calls atomic.Int32
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				if calls.Add(1) == 1 {
+					return firstEvents, nil
+				}
+				secondStarted <- struct{}{}
+				return secondEvents, nil
+			}
+			releaseFirst := sync.OnceFunc(
+				func() { firstEvents <- acp.AgentEvent{Type: acp.EventTypeDone}; close(firstEvents) },
+			)
+			releaseSecond := sync.OnceFunc(
+				func() { secondEvents <- acp.AgentEvent{Type: acp.EventTypeDone}; close(secondEvents) },
+			)
+			t.Cleanup(func() { releaseFirst(); releaseSecond() })
+			h.driver.cancelHook = func(*fakeProcess) error { releaseFirst(); releaseSecond(); return nil }
+			var completion chan error
+			failPending := func() {}
+			if asyncFail {
+				completion = make(chan error, 1)
+				failPending = sync.OnceFunc(func() {
+					completion <- errors.New("async injection failed")
+					close(completion)
+				})
+				t.Cleanup(failPending)
+			}
+			h.manager.driver = &steeringTestDriver{
+				fakeDriver: h.driver,
+				completion: completion,
+				steer: func(context.Context, *AgentProcess, string, string) (acp.SteerAttempt, error) {
+					if asyncFail {
+						return acp.SteerAttemptPendingInjection, nil
+					}
+					return acp.SteerAttempt(""), errors.New("injection failed")
+				},
+			}
+			active, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message:        "incoming hop 8",
+				MessageID:      "msg-hop8-fallback",
+				IdempotencyKey: "key-hop8-fallback",
+				Origin: &acp.PromptOriginMeta{
+					Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
+					Hop: acp.MaxSessionMessageHops,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			drained := make(chan struct{})
+			go func() {
+				defer close(drained)
+				for range active.Events {
+					continue
+				}
+			}()
+			t.Cleanup(func() { releaseFirst(); releaseSecond(); <-drained })
+			res, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message:        "continue later",
+				MessageID:      "msg-op-fallback",
+				IdempotencyKey: "key-op-fallback",
+				Mode:           BusyInputModeSteer,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if asyncFail {
+				if res.SteerDelivery != store.SteerDeliveryPendingInjection {
+					t.Fatalf(
+						"pending steer delivery = %q, want %q",
+						res.SteerDelivery,
+						store.SteerDeliveryPendingInjection,
+					)
+				}
+				if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 0 {
+					t.Fatalf("active turn hop while operator steer pending = %d, %v; want 0", hop, err)
+				}
+				failPending()
+				testutil.Eventually(t, "reverted active turn hop", 5*time.Second, func() bool {
+					hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
+					return err == nil && hop == acp.MaxSessionMessageHops
+				})
+			} else if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil ||
+				hop != acp.MaxSessionMessageHops {
+				t.Fatalf(
+					"active turn hop after failed injection = %d, %v; want %d",
+					hop,
+					err,
+					acp.MaxSessionMessageHops,
+				)
+			}
+			releaseFirst()
+			select {
+			case <-secondStarted:
+			case <-time.After(5 * time.Second):
+				t.Fatal("queued operator turn did not start")
+			}
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 0 {
+				t.Fatalf("new operator turn hop = %d, %v; want 0", hop, err)
+			}
+		})
+	}
+	for _, confirm := range []bool{false, true} {
+		name := "Should restore memory-only hop floors when a pending operator steer fails"
+		if confirm {
+			name = "Should discard saved memory-only hop floors when a pending operator steer confirms"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(
+				t,
+				WithSessionInputQueueStore(db),
+				WithSessionCatalog(db),
+				WithSessionBusyInputConfig(compozyconfig.SessionBusyInputConfig{SteerBoundaryTimeout: time.Minute}),
+			)
+			registerManagerInputQueueWorkspace(t, db, h)
+			h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+				p := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "memory-floor")
+				p.handle.caps.SteerCapability = compozyconfig.SteerCapabilityExtension
+				return p, nil
+			}
+			sess := createSession(t, h)
+			peer := createSession(t, h)
+			other := createSession(t, h)
+			third := createSession(t, h)
+			t.Cleanup(func() {
+				for _, target := range []*Session{sess, peer, other, third} {
+					reportSessionStop(t, h, target.ID)
+				}
+			})
+			events := make(chan acp.AgentEvent, 1)
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) { return events, nil }
+			release := sync.OnceFunc(func() { events <- acp.AgentEvent{Type: acp.EventTypeDone}; close(events) })
+			t.Cleanup(release)
+			h.driver.cancelHook = func(*fakeProcess) error { release(); return nil }
+
+			opComp1 := make(chan error, 1)
+			var opErr1 error
+			if !confirm {
+				opErr1 = errors.New("pending steer rejected")
+			}
+			finishOp1 := sync.OnceFunc(func() { opComp1 <- opErr1; close(opComp1) })
+			t.Cleanup(finishOp1)
+
+			opComp2 := make(chan error, 1)
+			finishOp2 := sync.OnceFunc(func() { opComp2 <- errors.New("second steer rejected"); close(opComp2) })
+			t.Cleanup(finishOp2)
+
+			h.manager.driver = &steeringTestDriver{
+				fakeDriver: h.driver,
+				steerResult: func(_ context.Context, _ *AgentProcess, _ string, text string) (acp.SteerResult, error) {
+					switch {
+					case strings.Contains(text, "failed hop 8"):
+						return acp.SteerResult{}, errors.New("live agent steer failed")
+					case text == "operator pending 1":
+						return acp.SteerResult{Attempt: acp.SteerAttemptPendingInjection, Completion: opComp1}, nil
+					case text == "operator pending 2":
+						return acp.SteerResult{Attempt: acp.SteerAttemptPendingInjection, Completion: opComp2}, nil
+					default:
+						return acp.SteerResult{Attempt: acp.SteerAttemptInjected}, nil
+					}
+				},
+			}
+			active, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message: "operator turn", MessageID: "msg-op-turn", IdempotencyKey: "key-op-turn",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			drained := make(chan struct{})
+			go func() {
+				defer close(drained)
+				for range active.Events {
+					continue
+				}
+			}()
+			t.Cleanup(func() { release(); <-drained })
+			if _, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message: "failed hop 8", MessageID: "msg-agent-fail8", IdempotencyKey: "key-agent-fail8",
+				Mode: BusyInputModeSteer,
+				Origin: &acp.PromptOriginMeta{
+					Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
+					Hop: acp.MaxSessionMessageHops,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil ||
+				hop != acp.MaxSessionMessageHops {
+				t.Fatalf("memory-only hop floor = %d, %v; want %d", hop, err, acp.MaxSessionMessageHops)
+			}
+			opRes1, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message: "operator pending 1", MessageID: "msg-op-p1", IdempotencyKey: "key-op-p1",
+				Mode: BusyInputModeSteer,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if opRes1.SteerDelivery != store.SteerDeliveryPendingInjection {
+				t.Fatalf("op1 delivery = %q, want %q", opRes1.SteerDelivery, store.SteerDeliveryPendingInjection)
+			}
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 0 {
+				t.Fatalf("hop while op1 pending = %d, %v; want 0", hop, err)
+			}
+			if _, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message: "later agent hop 4", MessageID: "msg-agent-4", IdempotencyKey: "key-agent-4",
+				Mode: BusyInputModeSteer,
+				Origin: &acp.PromptOriginMeta{
+					Kind: acp.PromptOriginKindSession, SessionID: other.ID, WorkspaceID: h.workspaceID, Hop: 4,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 4 {
+				t.Fatalf("hop after later agent steer = %d, %v; want 4", hop, err)
+			}
+			finishOp1()
+			if !confirm {
+				testutil.Eventually(t, "restored memory-only hop floor", 5*time.Second, func() bool {
+					hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
+					return err == nil && hop == acp.MaxSessionMessageHops
+				})
+				if _, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+					SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: third.ID,
+				}); !errors.Is(err, ErrSessionMessageHopLimit) {
+					t.Fatalf("send after restored memory-only floor = %v, want ErrSessionMessageHopLimit", err)
+				}
+				return
+			}
+			testutil.Eventually(t, "confirmed op1 steer", 5*time.Second, func() bool {
+				got, err := h.manager.inputQueue.Get(t.Context(), sess.ID, opRes1.QueueEntryID)
+				return err == nil && got.SteerDelivery == store.SteerDeliveryInjected
+			})
+			opRes2, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+				Message: "operator pending 2", MessageID: "msg-op-p2", IdempotencyKey: "key-op-p2",
+				Mode: BusyInputModeSteer,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if opRes2.SteerDelivery != store.SteerDeliveryPendingInjection {
+				t.Fatalf("op2 delivery = %q, want %q", opRes2.SteerDelivery, store.SteerDeliveryPendingInjection)
+			}
+			finishOp2()
+			testutil.Eventually(t, "settled failed op2 steer", 5*time.Second, func() bool {
+				got, err := h.manager.inputQueue.Get(t.Context(), sess.ID, opRes2.QueueEntryID)
+				return err == nil && got.SteerDelivery == store.SteerDeliveryAfterTurn
+			})
+			if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 4 {
+				t.Fatalf("hop after op1 confirmed and op2 failed = %d, %v; want 4", hop, err)
+			}
+			forwarded, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+				SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: third.ID,
+			})
+			if err != nil || forwarded.Hop != 5 {
+				t.Fatalf("send after op1 confirmed and op2 failed = %+v, %v; want hop 5", forwarded, err)
+			}
+		})
+	}
+	t.Run("Should restore the hop floor when a superseded pending operator steer fails", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithSessionCatalog(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			p := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "superseded-pending")
+			p.handle.caps.SteerCapability = compozyconfig.SteerCapabilityExtension
+			return p, nil
+		}
+		sess := createSession(t, h)
+		peer := createSession(t, h)
+		other := createSession(t, h)
+		t.Cleanup(func() {
+			for _, target := range []*Session{sess, peer, other} {
+				reportSessionStop(t, h, target.ID)
+			}
+		})
+		events := make(chan acp.AgentEvent, 1)
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) { return events, nil }
+		release := sync.OnceFunc(func() { events <- acp.AgentEvent{Type: acp.EventTypeDone}; close(events) })
+		t.Cleanup(release)
+		h.driver.cancelHook = func(*fakeProcess) error { release(); return nil }
+
+		completion := make(chan error, 1)
+		failPending := sync.OnceFunc(func() {
+			completion <- errors.New("superseded steer rejected")
+			close(completion)
+		})
+		t.Cleanup(failPending)
+		h.manager.driver = &steeringTestDriver{
+			fakeDriver: h.driver,
+			completion: completion,
+			steer: func(context.Context, *AgentProcess, string, string) (acp.SteerAttempt, error) {
+				return acp.SteerAttemptPendingInjection, nil
+			},
+		}
+		active, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+			Message: "incoming hop 8", MessageID: "msg-hop8-sup", IdempotencyKey: "key-hop8-sup",
+			Origin: &acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: peer.ID, WorkspaceID: h.workspaceID,
+				Hop: acp.MaxSessionMessageHops,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		drained := make(chan struct{})
+		go func() {
+			defer close(drained)
+			for range active.Events {
+				continue
+			}
+		}()
+		t.Cleanup(func() { release(); <-drained })
+		res, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+			Message: "operator pending", MessageID: "msg-op-sup", IdempotencyKey: "key-op-sup",
+			Mode: BusyInputModeSteer,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.SteerDelivery != store.SteerDeliveryPendingInjection {
+			t.Fatalf("pending steer delivery = %q, want %q", res.SteerDelivery, store.SteerDeliveryPendingInjection)
+		}
+		if hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID); err != nil || hop != 0 {
+			t.Fatalf("hop while pending = %d, %v; want 0", hop, err)
+		}
+		superseded, err := h.manager.inputQueue.SupersedeBoundarySteers(
+			t.Context(), sess.ID, sess.CurrentTurnID(), "empty-interrupt",
+		)
+		if err != nil || len(superseded) != 1 || superseded[0] != res.QueueEntryID {
+			t.Fatalf("superseded = %v, %v; want [%s]", superseded, err, res.QueueEntryID)
+		}
+		failPending()
+		testutil.Eventually(t, "restored hop after superseded steer failed", 5*time.Second, func() bool {
+			hop, err := h.manager.CurrentTurnEffectiveHop(t.Context(), sess.ID)
+			return err == nil && hop == acp.MaxSessionMessageHops
+		})
+		if _, err := h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+			SenderSessionID: sess.ID, AgentName: "coder", TargetSessionID: other.ID,
+		}); !errors.Is(err, ErrSessionMessageHopLimit) {
+			t.Fatalf("send after superseded failure = %v, want ErrSessionMessageHopLimit", err)
+		}
+	})
 }
 
 // UT-010 UT-016: effective hop is the maximum of consumed origins and the active floor.
@@ -6765,7 +7425,7 @@ func TestManagerAgentQueueDelivery(t *testing.T) {
 						event,
 						open,
 					)
-				case <-time.After(3 * promptDeliveryCatchUpInterval):
+				case <-time.After(2 * syntheticPromptWaitMaxInterval):
 				}
 				completion <- nil
 			}
@@ -8622,6 +9282,48 @@ func (r *maxSequenceHookRecorder) MaxEventSequence(ctx context.Context) (int64, 
 
 func TestSideHumanPromptIngress(t *testing.T) {
 	t.Parallel()
+	// UT-006 covers both command aliases before ordinary prompt admission.
+	for _, command := range []string{"/btw", "/side"} {
+		t.Run("Should open an attachment-only question with "+command, func(t *testing.T) {
+			t.Parallel()
+			fs := newMoveTestAttachmentStore(t)
+			h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+			source := h.newDeriveSource(t)
+			file := h.sideUpload(t, fs, source, "question")
+			opts := SendPromptOpts{
+				Message:        command,
+				MessageID:      "bare-question",
+				IdempotencyKey: "bare-key",
+				AllowCommands:  true,
+				Caller:         PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}
+			if _, err := h.manager.SendPrompt(t.Context(), source.ID, opts); !errors.Is(err, ErrSideMessageRequired) {
+				t.Fatalf("bare command = %v", err)
+			}
+			opts.Attachments = []AttachmentMeta{AttachmentMetaFromRef(file)}
+			result, err := h.manager.SendPrompt(t.Context(), source.ID, opts)
+			if err != nil || result.Side == nil {
+				t.Fatalf("attachment question = %+v, %v", result, err)
+			}
+			waitForDeriveConsumption(t, h, result.Side.SessionID)
+			fp := h.childMeta(t, result.Side.SessionID).Derivation.FirstPrompt
+			if fp.Message != "" || len(fp.Attachments) != 1 || fp.Attachments[0].ID != file.ID {
+				t.Fatalf("first prompt = %+v", fp)
+			}
+			opts.Message = "/btw nested"
+			if _, err := h.manager.SendPrompt(
+				t.Context(),
+				result.Side.SessionID,
+				opts,
+			); !errors.Is(
+				err,
+				ErrSideNested,
+			) {
+				t.Fatalf("nested question = %v", err)
+			}
+		})
+	}
+
 	// Invariant: invalid modes cannot create a child; replay never reports a closed child as opened.
 	// Owner: prompt admission; canonical suite: TestSideHumanPromptIngress.
 	t.Run("Should reject an invalid mode before opening a side", func(t *testing.T) {
@@ -8826,37 +9528,39 @@ func TestSideHumanPromptIngress(t *testing.T) {
 			t.Fatalf("source namespace=%+v err=%v", distinct, err)
 		}
 	})
-	t.Run("Should deliver an agent's slash text verbatim", func(t *testing.T) {
-		t.Parallel()
-		h := newDeriveHarness(t)
-		source := h.newDeriveSource(t)
-		// UT-073
-		result, err := h.manager.SendPrompt(
-			t.Context(),
-			source.ID,
-			SendPromptOpts{
-				Message:        "/side literal",
-				MessageID:      "agent-msg",
-				IdempotencyKey: "agent-side",
-				Caller:         PromptCaller{Kind: LinkProvenanceAgent, ID: "caller"},
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Events != nil {
-			collectEvents(t, result.Events)
-		}
-		sides, err := h.manager.ListSides(t.Context(), h.workspaceID, source.ID, true)
-		if err != nil || len(sides) != 0 || result.Side != nil {
-			t.Fatalf("agent command opened side: %+v %v", result, err)
-		}
-		prompts := h.promptMessages()
-		if prompts[len(prompts)-1] != "/side literal" {
-			t.Fatalf("literal prompt=%q", prompts[len(prompts)-1])
-		}
-	})
-	t.Run("Should refuse attachments and Goals before recording side input", func(t *testing.T) {
+	for _, literal := range []string{"/side literal", "/btw literal"} {
+		t.Run("Should deliver agent text verbatim "+literal, func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			// UT-073
+			result, err := h.manager.SendPrompt(
+				t.Context(),
+				source.ID,
+				SendPromptOpts{
+					Message:        literal,
+					MessageID:      "agent-msg",
+					IdempotencyKey: "agent-side",
+					Caller:         PromptCaller{Kind: LinkProvenanceAgent, ID: "caller"},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Events != nil {
+				collectEvents(t, result.Events)
+			}
+			sides, err := h.manager.ListSides(t.Context(), h.workspaceID, source.ID, true)
+			if err != nil || len(sides) != 0 || result.Side != nil {
+				t.Fatalf("agent command opened side: %+v %v", result, err)
+			}
+			prompts := h.promptMessages()
+			if prompts[len(prompts)-1] != literal {
+				t.Fatalf("literal prompt=%q", prompts[len(prompts)-1])
+			}
+		})
+	}
+	t.Run("Should refuse malformed attachments and Goals before recording side input", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
@@ -8874,7 +9578,7 @@ func TestSideHumanPromptIngress(t *testing.T) {
 				Attachments:    []AttachmentMeta{{ID: "attachment"}},
 			},
 		)
-		if !errors.Is(err, ErrSideAttachmentsUnsupported) || len(readStoredEvents(t, source)) != before {
+		if !errors.Is(err, ErrValidation) || len(readStoredEvents(t, source)) != before {
 			t.Fatalf("attachment refusal=%v", err)
 		}
 		side := h.openSide(t, source, "goal-target")

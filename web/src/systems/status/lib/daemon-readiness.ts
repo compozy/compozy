@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { RuntimeIdentityPayload } from "../types";
 
 /**
@@ -12,7 +14,7 @@ export interface DaemonReadiness {
 /** A recovery step the runtime runs in its serving phase, in plain words. */
 export interface DaemonRecoveryStep {
   id: string;
-  label: string;
+  label: (locale: Locale) => string;
 }
 
 /** What the shell says while the runtime serves reads and still resumes sessions. */
@@ -23,18 +25,31 @@ export interface DaemonRecovery {
   stepIndex: number | null;
 }
 
-const DEFAULT_RECOVERY_LABEL = "Resuming your sessions";
-
 /**
  * The serving-phase steps a user can wait on, in the order the runtime runs them
  * (`internal/daemon/boot_components.go`). Other steps use the default line.
  */
 export const DAEMON_RECOVERY_STEPS: readonly DaemonRecoveryStep[] = [
-  { id: "reconcileBootInstances", label: "Restoring your agents" },
-  { id: "recoverBootDelegatedSessions", label: "Reconnecting subagents" },
-  { id: "resumeBootInterruptedSessions", label: "Resuming interrupted sessions" },
-  { id: "recoverBootMonitors", label: "Restoring monitors" },
-  { id: "bootFinalize", label: "Checking the session list" },
+  {
+    id: "reconcileBootInstances",
+    label: (locale: Locale) => m.web_core_restoring_your_agents({}, { locale }),
+  },
+  {
+    id: "recoverBootDelegatedSessions",
+    label: (locale: Locale) => m.web_core_reconnecting_subagents({}, { locale }),
+  },
+  {
+    id: "resumeBootInterruptedSessions",
+    label: (locale: Locale) => m.web_core_resuming_interrupted_sessions({}, { locale }),
+  },
+  {
+    id: "recoverBootMonitors",
+    label: (locale: Locale) => m.web_core_restoring_monitors({}, { locale }),
+  },
+  {
+    id: "bootFinalize",
+    label: (locale: Locale) => m.web_core_checking_the_session_list({}, { locale }),
+  },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,13 +74,15 @@ export function daemonReadiness(
  * counts: before it nothing answers, and after it `status` is `running` again.
  */
 export function daemonRecovery(
-  daemon: Pick<RuntimeIdentityPayload["daemon"], "readiness"> | undefined
+  daemon: Pick<RuntimeIdentityPayload["daemon"], "readiness"> | undefined,
+  locale: Locale = getLocale()
 ): DaemonRecovery | null {
   const readiness = daemonReadiness(daemon);
   if (readiness?.phase !== "serving") return null;
   const index = DAEMON_RECOVERY_STEPS.findIndex(step => step.id === readiness.step);
-  if (index < 0) return { label: DEFAULT_RECOVERY_LABEL, stepIndex: null };
-  return { label: DAEMON_RECOVERY_STEPS[index]!.label, stepIndex: index };
+  if (index < 0)
+    return { label: m.web_core_resuming_your_sessions({}, { locale }), stepIndex: null };
+  return { label: DAEMON_RECOVERY_STEPS[index]!.label(locale), stepIndex: index };
 }
 
 /**

@@ -307,7 +307,7 @@ describe("useActiveWorkspace", () => {
     // All projects with User focused: catalog order never picks a project desktop.
     expect(first.result.current.desktopWorkspaceId).toBe("global");
 
-    act(() => queryClient.setQueryData(workspaceKeys.list(), [beta, alpha]));
+    void act(() => queryClient.setQueryData(workspaceKeys.list(), [beta, alpha]));
     await waitFor(() => expect(first.result.current.projectWorkspaces[0]?.id).toBe(beta.id));
     expect(first.result.current.desktopWorkspaceId).toBe("global");
     expect(first.result.current.dataScope).toEqual({ kind: "all" });

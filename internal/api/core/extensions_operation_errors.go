@@ -19,7 +19,7 @@ func extensionOperationErrorPayload(
 	maskInternal bool,
 ) (contract.ExtensionOperationErrorPayload, bool) {
 	payload := contract.ExtensionOperationErrorPayload{}
-	message := ErrorPayloadForStatus(status, err, maskInternal).Error
+	message := extensionErrorMessage(status, err, maskInternal)
 	name := strings.TrimSpace(c.Param("name"))
 	kind := classifyExtensionError(err)
 	switch kind {
@@ -34,7 +34,8 @@ func extensionOperationErrorPayload(
 		extensionErrorInputOverwriteDenied,
 		extensionErrorDependenciesRequired,
 		extensionErrorDependencyGraphInvalid,
-		extensionErrorDependencyInUse:
+		extensionErrorDependencyInUse,
+		extensionErrorActivationFailed:
 		payload, _ = ExtensionAcquisitionErrorPayload(err)
 	case extensionErrorKindRemoved:
 		payload.Code = diagnosticcontract.CodeExtensionKindRemoved
@@ -339,6 +340,10 @@ func extensionAcquisitionKindPayload(err error) (contract.ExtensionOperationErro
 		if inUse, ok := errors.AsType[*extensionpkg.DependencyInUseError](err); ok {
 			payload.Dependents = slices.Clone(inUse.Dependents)
 		}
+	case extensionErrorActivationFailed:
+		payload.Code = diagnosticcontract.CodeExtensionActivationFailed
+		payload.Error = extensionErrorMessage(ExtensionStatusCode(err), err, true)
+		return payload, true
 	default:
 		return payload, false
 	}

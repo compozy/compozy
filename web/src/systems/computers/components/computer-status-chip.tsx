@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/computers";
 import type { ComponentProps } from "react";
 
 import { cn, Pill, Spinner, type PillTone } from "@compozy/ui";
@@ -10,15 +13,53 @@ interface StatusPresentation {
   spinning?: boolean;
 }
 
-const COMPUTER_STATUS_PRESENTATION: Record<ComputerStatus, StatusPresentation> = {
-  connected: { label: "Connected", tone: "success" },
-  connecting: { label: "Connecting", tone: "neutral", spinning: true },
-  offline: { label: "Offline", tone: "neutral" },
-  needs_attention: { label: "Needs attention", tone: "warning" },
-  incompatible: { label: "Incompatible", tone: "warning" },
-  needs_pro: { label: "Needs Pro", tone: "brand" },
-  disabled: { label: "Turned off", tone: "neutral" },
-};
+const COMPUTER_STATUS_PRESENTATION = (
+  locale: Locale
+): Record<ComputerStatus, StatusPresentation> => ({
+  connected: {
+    get label() {
+      return m.computers_connected({}, { locale });
+    },
+    tone: "success",
+  },
+  connecting: {
+    get label() {
+      return m.computers_connecting_9({}, { locale });
+    },
+    tone: "neutral",
+    spinning: true,
+  },
+  offline: {
+    get label() {
+      return m.computers_offline({}, { locale });
+    },
+    tone: "neutral",
+  },
+  needs_attention: {
+    get label() {
+      return m.computers_needs_attention({}, { locale });
+    },
+    tone: "warning",
+  },
+  incompatible: {
+    get label() {
+      return m.computers_incompatible({}, { locale });
+    },
+    tone: "warning",
+  },
+  needs_pro: {
+    get label() {
+      return m.computers_needs_pro({}, { locale });
+    },
+    tone: "brand",
+  },
+  disabled: {
+    get label() {
+      return m.computers_turned_off({}, { locale });
+    },
+    tone: "neutral",
+  },
+});
 
 export interface ComputerStatusChipProps extends Omit<ComponentProps<"span">, "children"> {
   status: ComputerStatus;
@@ -39,7 +80,9 @@ export function ComputerStatusChip({
   className,
   ...props
 }: ComputerStatusChipProps) {
-  const presentation = COMPUTER_STATUS_PRESENTATION[status];
+  const locale = useLocale();
+
+  const presentation = COMPUTER_STATUS_PRESENTATION(locale)[status];
   const content = (
     <>
       {presentation.spinning ? (

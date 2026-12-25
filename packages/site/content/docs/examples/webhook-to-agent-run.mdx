@@ -108,7 +108,12 @@ curl -sS -X POST "$webhook_url" \
   <WorkflowStep title="Freshness and replay are separate checks">
     The timestamp must fall inside a 5-minute window in either direction, and
     `X-Compozy-Webhook-Delivery-ID` must not have been seen while that window is open. A retrying
-    CI job that reuses its delivery id is deduplicated rather than run twice.
+    CI job that reuses its delivery id is deduplicated rather than run twice. The same timestamp and
+    body under a new id is refused too, so keep a value in the body that is unique for each event.
+  </WorkflowStep>
+  <WorkflowStep title="The answer does not wait for the agent">
+    CompozyOS answers when it accepts the run, and the run continues after `curl` ends. Read the
+    result with `compozy automation triggers history "$trigger_id"`.
   </WorkflowStep>
   <WorkflowStep title="The body becomes `.Data`">
     A JSON object's fields are exposed under `.Data` for both filters and prompt templates, plus

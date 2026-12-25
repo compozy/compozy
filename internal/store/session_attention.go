@@ -21,10 +21,25 @@ const (
 	PendingInteractionStatusTimedOut = "timed_out"
 	PendingInteractionStatusCanceled = "canceled"
 
-	PendingInteractionTitleMaxBytes      = 200
-	PendingInteractionPayloadMaxBytes    = 4096
+	PendingInteractionTitleMaxBytes   = 200
+	PendingInteractionPayloadMaxBytes = 4096
+	PendingClarifyPayloadMaxBytes     = 512 << 10
+	// An answered form also holds up to 20 × 4,000 characters at six JSON bytes each, plus framing.
+	ResolvedClarifyPayloadMaxBytes       = PendingClarifyPayloadMaxBytes + (512 << 10)
+	pendingDescriptionMaxBytes           = 1024
 	PendingInteractionResolutionMaxBytes = 240
-	PendingInteractionChoiceMaxBytes     = 120
+	// PendingInteractionChoiceMaxBytes bounds one stored choice label by its
+	// JSON-encoded size, the quotes excluded. The durable payload budget is an
+	// encoded budget, so the bound is measured on the encoded form: a label
+	// whose characters expand when it is encoded is shortened to what the
+	// payload can carry, instead of pushing the whole payload past the limit.
+	PendingInteractionChoiceMaxBytes = 120
+	// PendingInteractionAnswerTextMaxBytes bounds the winning answer's free-text
+	// companion. It is the structured winner's own limit, not the display limit
+	// of the resolution: the companion travels with the winning choice set, so a
+	// reader must observe the answer the operator gave. The limit leaves room
+	// for the rest of the durable payload inside PendingInteractionPayloadMaxBytes.
+	PendingInteractionAnswerTextMaxBytes = 2048
 )
 
 const (
@@ -53,7 +68,7 @@ type SessionAttention struct {
 	LastSeenAt             *time.Time
 	AttentionChangedAt     *time.Time
 	// EndedEarlyTurnID names the settled turn that ended without a delivery or open
-	// work signal; empty when the session's last turn did not stop early.
+	// work signal, or holds the FailedTurnMark of a failed turn. It is empty in all other cases.
 	EndedEarlyTurnID string
 	// Later is the operator's deferral of a stopped session; nil when it is not parked.
 	Later *SessionLater
@@ -100,16 +115,69 @@ func (a SessionAttention) Unseen() bool {
 	return a.LastSettledRevision > a.LastSeenRevision
 }
 
-// PendingInteractionPayload is the allowlisted display-only interaction body.
+// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
 type PendingInteractionPayload struct {
+	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
+	Mode               string                `json:"mode,omitempty"`
+	Description        string                `json:"description,omitempty"`
+	Recommended        *int                  `json:"recommended,omitempty"`
+	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
+	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
+
 	Action    string   `json:"action,omitempty"`
 	Resource  string   `json:"resource,omitempty"`
 	Choices   []string `json:"choices,omitempty"`
 	Decisions []string `json:"decisions,omitempty"`
-	ToolID    string   `json:"tool_id,omitempty"`
+	// ChoicesOnly marks a clarify question that refuses free-text answers.
+	ChoicesOnly bool `json:"choices_only,omitempty"`
+	// Multiple marks a clarify question answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. The stored resolution is display text; these indices are
+	// the structured winner, so a competing answer returns the same set instead of
+	// rebuilding it from labels.
+	AnswerIndices []int `json:"answer_indices,omitempty"`
+	// AnswerText carries the winning answer's free-text companion. It travels with
+	// the indices so the structured winner survives a truncated or ambiguous
+	// display resolution. A companion the durable budget cut short carries the
+	// truncation marker, so a shortened copy never reads as a complete one.
+	AnswerText string `json:"answer_text,omitempty"`
+	// AnswerTextTruncated records that the winning answer's free-text companion
+	// did not fit the durable budget at all. The mirror then carries no note
+	// body, and this flag says so: a reader never mistakes a companion the
+	// budget dropped for a note the operator never gave.
+	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
+	ToolID              string `json:"tool_id,omitempty"`
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`
+}
+
+type PendingClarifyAnswer struct {
+	Choice *int `json:"choice,omitempty"`
+	// ChoiceIndices carries the marked choices of a multiple question, in the
+	// order the operator marked them.
+	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
+	Text          string                     `json:"text,omitempty"`
+	Answers       []PendingClarifyItemAnswer `json:"answers,omitempty"`
+}
+type PendingClarifyItemAnswer struct {
+	Choice *int `json:"choice,omitempty"`
+	// ChoiceIndices carries the marked choices of a multiple questionnaire item.
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
+}
+type PendingClarifyItem struct {
+	Question           string   `json:"question"`
+	Description        string   `json:"description,omitempty"`
+	Choices            []string `json:"choices,omitempty"`
+	ChoicesOnly        bool     `json:"choices_only,omitempty"`
+	Recommended        *int     `json:"recommended,omitempty"`
+	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	// Multiple marks the item the operator answers with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// TruncatedChoices counts the choices dropped for exceeding the choice cap.
+	TruncatedChoices int `json:"truncated_choices,omitempty"`
 }
 
 // PendingInteraction is one restart-durable operator decision request.
@@ -189,10 +257,25 @@ func (r PendingInteractionCreate) Normalize() PendingInteractionCreate {
 	r.TurnID = strings.TrimSpace(r.TurnID)
 	r.Title = diagnostics.RedactAndBound(r.Title, PendingInteractionTitleMaxBytes)
 	r.Payload = normalizePendingInteractionPayload(r.Payload)
+	// A question accepted without room for its answer loses the operator's
+	// answer at commit time: the payload write rejects an encoded payload above
+	// the durable limit. The choice labels are shortened so the question keeps
+	// the room its answer needs.
+	r.Payload = FitPendingInteractionPayloadForAnswer(r.Payload, PendingInteractionPayloadLimit(r.Kind))
 	if !r.CreatedAt.IsZero() {
 		r.CreatedAt = r.CreatedAt.UTC()
 	}
 	return r
+}
+
+// PendingInteractionPayloadLimit reports the encoded size one interaction
+// payload may keep. A clarification carries a form or a questionnaire, so it
+// owns the larger budget; every other interaction keeps the small one.
+func PendingInteractionPayloadLimit(kind string) int {
+	if kind == PendingInteractionKindClarify {
+		return PendingClarifyPayloadMaxBytes
+	}
+	return PendingInteractionPayloadMaxBytes
 }
 
 // Validate rejects incomplete identities and payloads that cannot fit the public contract.
@@ -211,32 +294,52 @@ func (r PendingInteractionCreate) Validate() error {
 	if !ValidPendingInteractionKind(normalized.Kind) {
 		return fmt.Errorf("store: invalid pending interaction kind %q", normalized.Kind)
 	}
+	if len(normalized.Payload.Questions) > 20 {
+		return errors.New("store: too many clarification questions")
+	}
 	payload, err := json.Marshal(normalized.Payload)
 	if err != nil {
 		return fmt.Errorf("store: encode pending interaction payload: %w", err)
 	}
-	if len(payload) > PendingInteractionPayloadMaxBytes {
-		return fmt.Errorf("store: pending interaction payload exceeds %d bytes", PendingInteractionPayloadMaxBytes)
+	limit := PendingInteractionPayloadMaxBytes
+	if normalized.Kind == PendingInteractionKindClarify {
+		limit = PendingClarifyPayloadMaxBytes
+	}
+	if len(payload) > limit {
+		return fmt.Errorf("store: pending interaction payload exceeds %d bytes", limit)
 	}
 	return nil
 }
 
 // PendingInteractionTransition moves one pending record to another lifecycle status.
 type PendingInteractionTransition struct {
+	Answer            *PendingClarifyAnswer
 	InteractionID     string
 	Status            string
 	Resolution        string
 	ResolvedBy        string
 	At                time.Time
 	ContinuationInput *SessionInputQueueInsert
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. It is stored with the transition so a competing answer
+	// returns the same structured set instead of rebuilding it from labels.
+	AnswerIndices []int
+	// AnswerText carries the winning answer's free-text companion alongside the
+	// indices, so the structured winner survives a truncated display resolution.
+	AnswerText string
 }
 
 // Normalize applies the same secret and size boundary used by every read surface.
 func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
+	r.Answer = sanitizePendingClarifyAnswer(r.Answer)
 	r.InteractionID = strings.TrimSpace(r.InteractionID)
 	r.Status = strings.TrimSpace(r.Status)
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
-	r.ResolvedBy = diagnostics.RedactAndBound(strings.TrimSpace(r.ResolvedBy), PendingInteractionResolutionMaxBytes)
+	// The resolver is an identity such as device:<id>. Clients match it with their own ID.
+	r.ResolvedBy = diagnostics.RedactExactAndBound(r.ResolvedBy, PendingInteractionResolutionMaxBytes)
+	// The winning answer's companion reaches the payload the same way the
+	// resolution does: redacted and bounded before it can reach persistence.
+	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)
 	if !r.At.IsZero() {
 		r.At = r.At.UTC()
 	}
@@ -249,6 +352,9 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 // Validate ensures terminal transitions are explicit and attributable.
 func (r PendingInteractionTransition) Validate() error {
 	normalized := r.Normalize()
+	if normalized.Answer != nil && len(normalized.Answer.Answers) > 20 {
+		return errors.New("store: too many clarification answers")
+	}
 	if normalized.InteractionID == "" {
 		return errors.New("store: interaction id is required")
 	}
@@ -364,44 +470,6 @@ func ValidPendingInteractionStatus(status string) bool {
 		PendingInteractionStatusResolved,
 		PendingInteractionStatusTimedOut,
 		PendingInteractionStatusCanceled:
-		return true
-	default:
-		return false
-	}
-}
-
-func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
-	result := PendingInteractionPayload{
-		Action:    diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:  diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:   make([]string, 0, len(payload.Choices)),
-		Decisions: make([]string, 0, len(payload.Decisions)),
-		ToolID:    diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:  diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
-	}
-	for _, choice := range payload.Choices {
-		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {
-			result.Choices = append(result.Choices, normalized)
-		}
-	}
-	seen := make(map[string]struct{}, len(payload.Decisions))
-	for _, decision := range payload.Decisions {
-		normalized := strings.TrimSpace(decision)
-		if !validPendingInteractionDecision(normalized) {
-			continue
-		}
-		if _, exists := seen[normalized]; exists {
-			continue
-		}
-		seen[normalized] = struct{}{}
-		result.Decisions = append(result.Decisions, normalized)
-	}
-	return result
-}
-
-func validPendingInteractionDecision(value string) bool {
-	switch value {
-	case "allow-once", "allow-always", "reject-once", "reject-always":
 		return true
 	default:
 		return false

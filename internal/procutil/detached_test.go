@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -135,6 +136,64 @@ func TestSpawnDetachedLoggedProcessLifecycle(t *testing.T) {
 			t.Fatalf("started process = %#v, want captured child pid", started)
 		}
 		assertEventuallyNotAlive(t, started.Pid)
+	})
+}
+
+func TestOpenBoundedLog(t *testing.T) {
+	t.Parallel()
+
+	appendLine := func(t *testing.T, path, line string) {
+		t.Helper()
+		file, err := OpenBoundedLog(path)
+		if err != nil {
+			t.Fatalf("OpenBoundedLog() error = %v", err)
+		}
+		_, writeErr := file.WriteString(line)
+		if err := errors.Join(writeErr, file.Close()); err != nil {
+			t.Fatalf("write bounded log error = %v", err)
+		}
+	}
+	readLog := func(t *testing.T, path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("os.ReadFile(%q) error = %v", path, err)
+		}
+		return string(data)
+	}
+
+	t.Run("Should append to a log below the size limit", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "logs", "stdio.log")
+		appendLine(t, path, "first\n")
+		appendLine(t, path, "second\n")
+		if got := readLog(t, path); got != "first\nsecond\n" {
+			t.Fatalf("bounded log = %q, want both lines", got)
+		}
+		if _, err := os.Stat(path + ".1"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("previous log stat error = %v, want no previous copy", err)
+		}
+	})
+
+	t.Run("Should keep one previous copy of an oversized log", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "stdio.log")
+		if err := os.WriteFile(path+".1", []byte("oldest\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("previous\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(path, boundedLogMaxBytes+1); err != nil {
+			t.Fatal(err)
+		}
+		appendLine(t, path, "current\n")
+		if got := readLog(t, path); got != "current\n" {
+			t.Fatalf("bounded log size = %d, want only the new line", len(got))
+		}
+		if got := readLog(t, path+".1"); !strings.HasPrefix(got, "previous\n") {
+			t.Fatalf("previous log size = %d, want the oversized content", len(got))
+		}
 	})
 }
 

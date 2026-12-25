@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 
 import {
@@ -88,10 +90,15 @@ export function LoopNodeInventorySkeleton({
   state: LoopNodeInventoryState;
   view: ListingViewMode;
 }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       data-testid="loop-node-inventory-loading"
-      label={`Loading ${LOOP_NODE_INVENTORY_LABELS[state].toLowerCase()} steps`}
+      label={m.loops_loading_value_steps(
+        { value: LOOP_NODE_INVENTORY_LABELS(locale)[state].toLowerCase() },
+        { locale }
+      )}
     >
       {view === "cards" ? <InventoryCardsSkeleton /> : <InventoryRowsSkeleton />}
     </SkeletonRegion>

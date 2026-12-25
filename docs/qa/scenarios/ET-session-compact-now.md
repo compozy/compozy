@@ -66,7 +66,7 @@ that replay the recorded Claude compaction frames; the real-adapter walk is RT-s
 8. **Web (E2E-005, E2E-006).** Open the session's context rail from the composer context control; Compact now is
    a button in the rail's meter section (`data-testid="session-context-compact-now"`), not a popover.
    - Presence: it is present and enabled when the session is active, idle, and its agent advertises `compact` or
-     `compress`; it is absent when the agent advertises nothing; it is disabled while a turn streams, while its own
+     `compress`; when the agent advertises neither, the rail offers **Send /compact anyway**, which invokes `POST …/commands/compact/invoke` with `{"allow_unadvertised":true}` and shows "Sent (not advertised)"; either control is disabled while a turn streams, while its own
      request is in flight (`aria-busy`), and when the session is not active.
    - Choosing it sends one `POST …/compact` with `{}` and gets 202; the event records `requested_by: "web"`. The
      timeline shows one Compaction row (`session-compaction-item`, `data-status`) that reads "Compacting context…"

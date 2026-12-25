@@ -25,6 +25,9 @@ type discoveredRemovalTarget struct {
 
 // RemoveDiscoveredOptions carries the caller's acknowledgements for one target.
 type RemoveDiscoveredOptions struct {
+	// ProfileID is the profile that requests the removal. No registry row owns the checkout, so the hooks of
+	// this profile decide.
+	ProfileID string
 	// Force acknowledges dirty or unpushed loss on a live checkout.
 	Force bool
 	// ExpectStale freezes a confirmation that only clears a stale Git entry:
@@ -46,6 +49,11 @@ func (s *Service) RemoveDiscovered(
 	if strings.TrimSpace(path) == "" {
 		return nil, refusal(ErrRefInvalid, "path is required")
 	}
+	releaseCheckout, err := s.enterCheckout(ctx, canonicalComparablePath(path))
+	if err != nil {
+		return nil, err
+	}
+	defer releaseCheckout()
 	if _, err := s.capability.Check(ctx); err != nil {
 		return nil, err
 	}
@@ -68,7 +76,7 @@ func (s *Service) RemoveDiscovered(
 		return nil, err
 	}
 	if target.orphaned {
-		return s.removeDiscoveredOrphan(ctx, workspaceID, workspace, commonDir, target, force)
+		return s.removeDiscoveredOrphan(ctx, workspaceID, workspace, commonDir, target, options)
 	}
 	if options.ExpectStale && !target.stale {
 		return nil, refusal(
@@ -80,6 +88,7 @@ func (s *Service) RemoveDiscovered(
 		if err != nil || refusalResult != nil {
 			return refusalResult, err
 		}
+		item.ProfileID = options.ProfileID
 		if err := s.dispatchGate(ctx, EventPreRemove, HookPreRemovePayload{
 			Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: force, Risk: risk, Discovered: true,
 		}); err != nil {
@@ -185,15 +194,17 @@ func (s *Service) removeDiscoveredOrphan(
 	workspace Workspace,
 	commonDir string,
 	target discoveredRemovalTarget,
-	force bool,
+	options RemoveDiscoveredOptions,
 ) (*RemovalRefusal, error) {
+	force := options.Force
 	risk, refusalResult, err := s.evaluateOrphanedRemoval(ctx, workspace.Root, target.orphan, force)
 	if err != nil || refusalResult != nil {
 		return refusalResult, err
 	}
 	item := Worktree{
-		WorkspaceID: workspaceID, Name: discoveredLabel(target.entry), Branch: target.entry.Branch,
-		Path: target.orphan.path, GitDir: target.orphan.adminGitDir, State: StateReady,
+		ProfileID: options.ProfileID, WorkspaceID: workspaceID, Name: discoveredLabel(target.entry),
+		Branch: target.entry.Branch,
+		Path:   target.orphan.path, GitDir: target.orphan.adminGitDir, State: StateReady,
 	}
 	if err := s.dispatchGate(ctx, EventPreRemove, HookPreRemovePayload{
 		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: force, Risk: risk, Discovered: true,
@@ -270,12 +281,9 @@ func (s *Service) runDiscoveredRemoval(
 	target discoveredRemovalTarget,
 	force bool,
 ) (*RemovalRefusal, error) {
-	args := []string{gitDirFlag, commonDir, worktreeDescriptorName, exitRemoveAction}
-	if force {
+	args := liveCheckoutRemovalArgs(commonDir, force)
+	if force && target.entry.Locked {
 		args = append(args, "--force")
-		if target.entry.Locked {
-			args = append(args, "--force")
-		}
 	}
 	args = append(args, target.entry.Path)
 	_, stderr, err := s.runCheckoutRemoval(ctx, workspaceRoot, args...)

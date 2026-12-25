@@ -1,4 +1,6 @@
-import type { TopbarCrumb, TopbarSlotValue } from "@compozy/ui";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { type TopbarCrumb, type TopbarSlotValue, formatRelativeTime } from "@compozy/ui";
 
 export type LoopRunsTrailOptions =
   | {
@@ -12,9 +14,8 @@ export type LoopRunsTrailOptions =
       openRuns: () => void;
       openLoop?: () => void;
       loopName?: string;
-      runId: string;
-      /** Human label for the run leaf; falls back to the run id while the run loads. */
-      runLabel?: string;
+      /** From `loopRunCrumbLabel`. */
+      runLabel: string;
       onBack: () => void;
     }
   | {
@@ -24,46 +25,61 @@ export type LoopRunsTrailOptions =
       openLoop?: () => void;
       openRun: () => void;
       loopName?: string;
-      runId: string;
-      runLabel?: string;
+      /** From `loopRunCrumbLabel`. */
+      runLabel: string;
       onBack: () => void;
     };
 
 /**
+ * Names a run by when it started, and only "Run" until the run loads. The run id is not a name: it
+ * stays in About.
+ */
+export function loopRunCrumbLabel(
+  run: { created_at: string } | null | undefined,
+  now: number,
+  locale: Locale = getLocale()
+): string {
+  if (!run) return m.shell_apps_loop_run({}, { locale });
+  return m.shell_apps_run_from(
+    { relativeTime: formatRelativeTime(run.created_at, now, locale) },
+    { locale }
+  );
+}
+
+/**
  * Window-local drill-in trail for the Loops run area.
- * List: Loops › Runs. Detail: Loops › Runs › {loopName}? › {runLabel ?? runId}.
- * Compare: Loops › Runs › {loopName}? › {runLabel ?? runId} › Compare.
+ * List: Loops › Runs. Detail: Loops › Runs › {loopName}? › {runLabel}.
+ * Compare: Loops › Runs › {loopName}? › {runLabel} › Compare.
  */
 export function loopRunsTrail(
-  options: LoopRunsTrailOptions
+  options: LoopRunsTrailOptions,
+  locale: Locale = getLocale()
 ): Pick<TopbarSlotValue, "crumb" | "crumbs" | "onBack"> {
   const loops: TopbarCrumb = {
     id: "loops",
-    label: "Loops",
+    label: m.shell_apps_loops({}, { locale }),
     onSelect: options.openLoops,
   };
 
   if (options.level === "runs") {
-    return { crumb: "Runs", crumbs: [loops], onBack: options.onBack };
+    return { crumb: m.shell_apps_runs({}, { locale }), crumbs: [loops], onBack: options.onBack };
   }
 
   const runs: TopbarCrumb = {
     id: "runs",
-    label: "Runs",
+    label: m.shell_apps_runs({}, { locale }),
     onSelect: options.openRuns,
   };
   const loop = loopCrumb(options.loopName, options.openLoop);
   const parents = loop === undefined ? [loops, runs] : [loops, runs, loop];
-  const runLabel =
-    options.runLabel === undefined || options.runLabel === "" ? options.runId : options.runLabel;
 
   if (options.level === "run") {
-    return { crumb: runLabel, crumbs: parents, onBack: options.onBack };
+    return { crumb: options.runLabel, crumbs: parents, onBack: options.onBack };
   }
 
   return {
-    crumb: "Compare",
-    crumbs: [...parents, { id: "run", label: runLabel, onSelect: options.openRun }],
+    crumb: m.shell_apps_compare({}, { locale }),
+    crumbs: [...parents, { id: "run", label: options.runLabel, onSelect: options.openRun }],
     onBack: options.onBack,
   };
 }

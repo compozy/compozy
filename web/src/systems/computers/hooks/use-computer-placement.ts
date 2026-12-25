@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useContext } from "react";
 import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
 
@@ -34,6 +36,8 @@ export function useComputerPlacement(input: {
   workspace: string | null | undefined;
   projectComputerId?: string;
 }): ComputerPlacementState {
+  const locale = useLocale();
+
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
   const workspace = input.workspace?.trim() ?? "";
@@ -76,13 +80,15 @@ export function useComputerPlacement(input: {
 
   if (query.data) {
     const computerName =
-      query.data.computer_id === LOCAL_COMPUTER_ID ? "This computer" : query.data.name;
+      query.data.computer_id === LOCAL_COMPUTER_ID
+        ? m.computers_this_computer({}, { locale })
+        : query.data.name;
     return {
       isLoading: false,
       resolution: {
         computerId: query.data.computer_id,
         computerName,
-        reason: "Picks the least busy computer",
+        reason: m.computers_picks_the_least_busy_computer({}, { locale }),
       },
       placement: query.data,
       noEligible: false,

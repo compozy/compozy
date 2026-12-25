@@ -64,9 +64,16 @@ type Service struct {
 	attempt      *loginAttempt
 	progress     map[chan SignInEvent]struct{}
 	session      deviceSession
-	retryAt      time.Time
-	retryErr     error
-	backoff      time.Duration
+	retry        refreshRetry
+}
+
+// refreshRetry holds the wait after a failed refresh. Its times have no monotonic part, because that clock stops
+// while the computer sleeps.
+type refreshRetry struct {
+	err     error
+	backoff time.Duration
+	// background is the next scheduled attempt. access is the next attempt for a caller that waits for credentials.
+	background, access time.Time
 }
 
 type deviceSession struct {
@@ -98,9 +105,13 @@ func New(ctx context.Context, store Store, cloud Cloud, home string, opts ...Opt
 		return nil, err
 	}
 	if installation.State == SignedIn {
+		// An enrolled session already has a credential backend, even on a cold start.
+		if installation.Source == SourceSession {
+			s.credentials.fallback = nil
+		}
 		// An in-memory event cursor from an earlier daemon cannot resume this ring.
 		installation.AuthGeneration++
-		if err := store.SaveInstallationAccount(ctx, installation.AuthGeneration-1, installation); err != nil {
+		if err := store.SaveInstallationAccount(ctx, installation.AuthGeneration-1, &installation); err != nil {
 			return nil, err
 		}
 	}
@@ -141,7 +152,7 @@ func (s *Service) Status() Installation {
 	if s.attempt != nil && result.State != SignedIn {
 		result.State = SigningIn
 	}
-	return withVisibleNotices(result, s.clock.Now())
+	return withVisibleNotices(&result, s.clock.Now())
 }
 
 // SessionLifetime ends when the current identity stops owning remote connections.
@@ -161,7 +172,7 @@ func (s *Service) IdentityLifetime() (context.Context, Installation) {
 	return s.generation.ctx, s.installation
 }
 
-func (s *Service) transitionLocked(ctx context.Context, next Installation, session deviceSession) error {
+func (s *Service) transitionLocked(ctx context.Context, next *Installation, session deviceSession) error {
 	previous := s.installation.AuthGeneration
 	next.AuthGeneration = previous + 1
 	if err := s.store.SaveInstallationAccount(ctx, previous, next); err != nil {
@@ -172,12 +183,11 @@ func (s *Service) transitionLocked(ctx context.Context, next Installation, sessi
 	}
 	s.generation.cancel()
 	s.generation = newGeneration(s.ctx, next.AuthGeneration)
-	s.installation = next
+	s.installation = *next
 	s.updateGateLocked()
 	s.wakeGateLocked()
 	s.session = session
-	s.retryAt, s.backoff = time.Time{}, 0
-	s.retryErr = nil
+	s.retry = refreshRetry{}
 	s.signalRefresh()
 	return nil
 }
@@ -195,12 +205,12 @@ func (s *Service) signedOutLocked(ctx context.Context, state State, reason strin
 	next.State, next.SignedOutReason = state, reason
 	next.Source, next.AccountID, next.TokenName = "", "", ""
 	next.Profile, next.LastValidatedAt = remoteproto.AccountSummary{}, time.Time{}
-	if err := s.transitionLocked(ctx, next, deviceSession{}); err != nil {
+	if err := s.transitionLocked(ctx, &next, deviceSession{}); err != nil {
 		return err
 	}
 	s.sendProgressLocked(SignInEvent{State: string(state), SignedOutReason: reason})
 	if previous.Source == SourceSession && previous.AccountID != "" {
-		if err := s.credentials.remove(refreshEntry, previous.AccountID); err != nil {
+		if err := s.credentials.removeSession(ctx, previous.AccountID); err != nil {
 			s.logger.WarnContext(ctx, "Signed-out account credential could not be removed", "error", err)
 		}
 	}
@@ -227,7 +237,7 @@ func (s *Service) Logout(ctx context.Context) error {
 		return nil
 	}
 	if current.State == SignedIn && current.Source == SourceSession {
-		session, err := s.loadSession(current, session)
+		session, err := s.loadSession(&current, session)
 		if err != nil {
 			s.logger.WarnContext(ctx, "Account credential unavailable for cloud sign-out", "error", err)
 		} else if err := s.cloud.Logout(s.ctx, session.refresh, session.key); err != nil && reauthReason(err) == "" {
@@ -243,7 +253,7 @@ func (s *Service) Logout(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) loadSession(current Installation, session deviceSession) (deviceSession, error) {
+func (s *Service) loadSession(current *Installation, session deviceSession) (deviceSession, error) {
 	if session.key != nil {
 		return session, nil
 	}
@@ -272,12 +282,20 @@ func reauthReason(err error) string {
 }
 
 func (s *Service) postponeRefreshLocked(err error) {
-	s.backoff = min(maxRefreshBackoff, max(minRefreshBackoff, 2*s.backoff))
-	now := s.clock.Now()
-	s.retryAt = now.Add(max(s.backoff, cloudclient.RetryDelay(now, err)))
-	s.retryErr = err
+	now := s.wallNow()
+	backoff := min(maxRefreshBackoff, max(minRefreshBackoff, 2*s.retry.backoff))
+	asked := cloudclient.RetryDelay(now, err)
+	s.retry = refreshRetry{
+		err: err, backoff: backoff,
+		background: now.Add(max(backoff, asked)),
+		// The user waits here, so a long outage must not extend the wait after the network returns.
+		access: now.Add(max(minRefreshBackoff, asked)),
+	}
 	s.signalRefresh()
 }
+
+// wallNow omits the monotonic reading, so a deadline also passes while the computer sleeps.
+func (s *Service) wallNow() time.Time { return s.clock.Now().Round(0) }
 
 func (s *Service) refreshLoop() {
 	for s.ctx.Err() == nil {
@@ -286,7 +304,7 @@ func (s *Service) refreshLoop() {
 		var next time.Time
 		token := s.token != "" && (current.Source == SourceToken || current.State != SignedIn)
 		if token || (current.State == SignedIn && current.Source == SourceSession) {
-			next = cmp.Or(s.retryAt, current.LastValidatedAt.Add(dailyRefresh))
+			next = cmp.Or(s.retry.background, current.LastValidatedAt.Add(dailyRefresh))
 		}
 		s.mu.Unlock()
 		if next.IsZero() {
@@ -324,7 +342,7 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
 	s.mu.Lock()
-	current, session, retryAt, retryErr := s.installation, s.session, s.retryAt, s.retryErr
+	current, session, retry := s.installation, s.session, s.retry
 	valid := !s.closed && s.generation == g && current.State == SignedIn
 	s.mu.Unlock()
 	if !valid {
@@ -336,18 +354,16 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 	case SourceLink:
 		return cloudclient.Credentials{}, ErrSignInRequired
 	}
-	now := s.clock.Now()
-	if forAccess && session.usable(now) {
+	now := s.wallNow()
+	switch {
+	case forAccess && session.usable(now):
 		return cloudclient.Credentials{Key: session.key, AccessToken: session.access}, nil
+	case forAccess && now.Before(retry.access):
+		return cloudclient.Credentials{}, retry.err
+	case !forAccess && now.Before(cmp.Or(retry.background, current.LastValidatedAt.Add(dailyRefresh))):
+		return cloudclient.Credentials{}, nil
 	}
-	if now.Before(retryAt) ||
-		(!forAccess && retryAt.IsZero() && now.Before(current.LastValidatedAt.Add(dailyRefresh)) && !session.unsaved) {
-		if !forAccess {
-			return cloudclient.Credentials{}, nil
-		}
-		return cloudclient.Credentials{}, retryErr
-	}
-	session, err := s.rotateSession(current, session, now)
+	session, err := s.rotateSession(&current, session, now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if reason := reauthReason(err); reason != "" {
@@ -355,6 +371,13 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 			s.postponeRefreshLocked(stateErr)
 			return cloudclient.Credentials{}, stateErr
 		}
+		s.logger.Warn(
+			"Account refresh requires sign-in",
+			"signed_out_reason",
+			reason,
+			"code",
+			cloudclient.FailureCode(err),
+		)
 		return cloudclient.Credentials{}, err
 	}
 	if err == nil {
@@ -371,12 +394,21 @@ func (s deviceSession) usable(now time.Time) bool {
 	return !s.unsaved && s.access != "" && now.Before(s.accessExpires)
 }
 
-func (s *Service) rotateSession(current Installation, session deviceSession, now time.Time) (deviceSession, error) {
+func (s *Service) rotateSession(current *Installation, session deviceSession, now time.Time) (deviceSession, error) {
 	session, err := s.loadSession(current, session)
 	if err != nil || session.unsaved {
 		return session, err
 	}
-	tokens, err := s.cloud.Refresh(s.ctx, session.refresh, session.key)
+	rotationID, err := s.credentials.refreshRotation(s.ctx, current.AccountID, session.refresh)
+	if err != nil {
+		return session, err
+	}
+	tokens, err := s.cloud.Refresh(
+		s.ctx,
+		session.refresh,
+		session.key,
+		remoteproto.DeviceRefreshRequest{RotationID: rotationID},
+	)
 	if err != nil {
 		return session, err
 	}
@@ -395,13 +427,12 @@ func (s *Service) saveRefreshLocked(session deviceSession, now time.Time) error 
 		return err
 	}
 	next.LastValidatedAt = now
-	if err := s.store.SaveInstallationAccount(s.ctx, next.AuthGeneration, next); err != nil {
+	if err := s.store.SaveInstallationAccount(s.ctx, next.AuthGeneration, &next); err != nil {
 		return err
 	}
 	s.session.unsaved = false
 	s.installation = next
-	s.retryAt, s.backoff = time.Time{}, 0
-	s.retryErr = nil
+	s.retry = refreshRetry{}
 	s.signalRefresh()
 	return nil
 }

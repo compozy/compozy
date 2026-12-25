@@ -4,7 +4,7 @@ area: RT
 title: Answer a live agent clarification
 persona: Théo
 journey: J-answer-agent-requests
-expected: A live session derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
+expected: A blocking request derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
 entry_points: Web session timeline; compozy__clarify; compozy session clarify pending/answer; GET/POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications; compozy config get/set tools.clarify.timeout
 qa_status: untested
 bug_ids: BUG-20260917-clarify-timeout-config-set
@@ -19,11 +19,47 @@ overlaps: RT-021; MS-clarify-timeout-policy
 Start a managed session with hosted native tools, invoke `compozy__clarify` with choices, and answer from
 the Web timeline. Repeat with a free-text extension-tool question and answer through a different
 public surface. Confirm the live pending projection is exact, a second simultaneous question is
-rejected, choice numbering is one-based only in CLI presentation, and another workspace cannot list
+rejected, single-choice CLI numbering starts at one and batch JSON indices start at zero, and another workspace cannot list
 or answer the request. Reload the transcript after resolved, timeout, session-stop cancellation, and
 daemon-shutdown cancellation transitions; verify each receipt remains truthful and distinct from a
 permission request. Exercise keyboard focus, narrow layout, submission failure recovery, and refresh
 while pending as the experiential and edge-state sweep.
+
+## Questionnaires and cancellation
+
+1. Ask ten related questions in one blocking native call. Include a description, a recommended
+   choice at index zero, a choices-only item and a free-text item. Check that the session shows
+   **Waiting for you** without a working indicator. The recommendation must be unselected.
+2. Answer two questions, move back and edit one, then open **View all**. Check that all ten
+   questions appear in the right panel. Edit a later answer, close the panel and confirm the
+   carousel retains the edit. Try keyboard navigation and a narrow window.
+3. Reject an incomplete submission through the API. Finish the form in Web. Verify one ordered
+   result on the original tool call and no duplicate prompt. Retry with different answers after
+   a restart and confirm the stored result wins.
+4. Cancel a blank question. Repeat with a partially completed form, dismiss the discard dialog,
+   then confirm cancellation. Verify no partial answers, no continuation, one canceled receipt,
+   and removal of the waiting indicator. Cross-workspace cancellation must fail.
+5. Ask an optional question during an active turn. Verify the session can continue working and
+   the tool returns a pending request ID. Answer from the CLI. Observe exactly one continuation
+   in the same session. Repeat after the turn ends and with a full queue. A failed submission
+   must keep the draft available for retry.
+6. Send a batch through UDS and cancel from the CLI. Verify that an ACP or extension caller
+   treats cancellation separately from timeout and never applies a suggested choice.
+
+## An answer that comes second
+
+1. Type a written answer in the card and do not send it. Answer the same question from the CLI.
+   Send the card at once. Verify that the card stays, reads **Not sent**, names the recorded answer,
+   and keeps your text readable and selectable. No control can send it.
+2. Open the question in the side panel. The same text and reason are there. Select **Dismiss** and
+   check that the card and the panel close.
+3. Repeat with a finite timeout that expires before you send. The card says that the question
+   closed and keeps your text.
+4. Repeat with a text typed in the main composer. The notice starts with "Not sent" and names the
+   recorded answer. The text stays in the composer. Send it again: it goes to the agent as an
+   ordinary message.
+5. Cut the connection after you send and restore it, then send the same answer again. The recorded
+   answer is yours, so the card or the composer clears without a notice.
 
 QA impact 2026-07-15: new native and extension clarification flow, Web question card, CLI/HTTP/UDS
 answer surfaces, restart-required timeout config, and durable session evidence. Planning flag only;
@@ -175,6 +211,158 @@ QA impact 2026-12-01 — clarify-text: verify the pending GET always includes a 
 choices-only provider rejects text, and durable clarification events do not expose the field.
 Integration QA owns this walk.
 
+QA impact 2026-12-09 (clarification multi-select): an ACP `items.anyOf` array now renders as a
+multi-select question, marks choices with `aria-pressed`, and confirms through an explicit
+"Send answer" button; digits toggle instead of submitting. The provider receives the marked
+consts in its declared order and an optional `_custom` text. A mixed form drops unrenderable
+fields instead of declining, and more than 8 provider options truncate to the first 8 with a
+visible warning. Answer a real provider `question` with `multiple: true` in both the operator
+surface and the CLI (`--choices`), confirm the pending projection carries
+`multiple`/`truncated_choices`, and verify a generic array or numeric-only form still declines with
+the named `_meta` cause. Reset to `untested`; automated evidence lives in
+`internal/acp/elicitation_test.go`, `internal/tools/clarify_test.go`,
+`internal/daemon/clarify_bridge_test.go`, `internal/api/core/clarify_test.go`, and the Web
+questionnaire suite.
+
+QA impact 2026-12-10 (clarification multi-select review): the operator surface enables "Send answer"
+for custom text alone on a multiple question that allows free text, and a restart-orphaned answer
+keeps its free-text note. A competing answer to the same request returns the winning set and note
+instead of collapsing one marked option into `choice`. Walk a custom-only multi-select answer and a
+duplicate orphan answer with a note; selection state is covered by the questionnaire store suite.
+
+QA impact 2026-12-15 (clarification multi-select durable-answer corrections): a Codex `user_note`
+companion whose parent field cannot render is released as its own free-text question instead of
+vanishing with its parent, and the release pass runs after the render pass, so a companion whose
+key sorts before its parent is released too. An async elicitation that resumes after a transport
+failure restates the marked choice set — the provider values in the provider's declared order plus
+the trimmed companion note — so the operator's selection survives the recovery. The winning
+answer's free-text companion has its own 2048-byte limit (the structured winner's limit, not the
+240-byte display limit) and is redacted before it reaches persistence, so a credential typed into
+an answer never lands in the database in plain text. The durable payload budget is an encoded
+budget: a choice label is bounded by its JSON-encoded size, a question accepted without room for
+its answer is shortened so it keeps that room, and the answer's own overhead is reserved before the
+companion is sized. Walk a multi-select answer whose free-text note is long enough to be trimmed,
+confirm the stored note carries exactly one truncation marker and never reads as a complete copy,
+answer a question with eight options whose labels contain escapable characters, and confirm the
+question reaches the operator instead of failing at the durable create. Automated evidence lives in
+`internal/store/session_attention_answer_test.go`,
+`internal/store/globaldb/global_db_session_index_test.go`,
+`internal/acp/elicitation_companion_test.go` and
+`internal/acp/async_clarify_answer_text_test.go`. The scenario stays `untested`: no browser walk
+ran in this round, and the E2E and integration lanes were skipped, so the multi-select path was
+not exercised against a real provider.
+
+Observation 2026-12-15 (out of scope, not a defect of this delivery): the native
+`compozy__session_clarify_answer` tool still answers with one `choice` or one `text`
+(`internal/daemon/native_tool_session_orchestration_input.go` and
+`internal/tools/builtin/sessions_orchestration.go`); it cannot answer a multi-select question with a
+marked set. The multi-select answer path reaches the operator through the Web questionnaire, the
+HTTP/UDS answer endpoint, the CLI `--choices` flag and the extension `clarify/ask` surface. Widening the
+native orchestration tool is a separate surface and stays out of this SPEC's scope.
+
+Reconciliation 2026-12-15 (merge state resolved, not a defect): `origin/main` advanced during this
+round with `475b37a44` (#2302, "pause for required decisions and collect session questionnaires"),
+which reworked the same clarification surfaces, and then with `20a10be96` (#2305, the Swarm wake
+delivery). This branch was reconciled with both by merging `origin/main` and resolving the
+conflicting paths by hand, so both intents survive: the questionnaire of #2302 (ordered `questions`
+batches, `mode`, `description`, `recommended`, `choice_descriptions`, explicit cancellation) and
+the multi-select of #2238 (`multiple`, `choice_indices`, `truncated_choices`). #2305 touched only
+the Swarm surfaces and this file; its own change-impact entry coexists with this one.
+
+Scope the reconciliation changed (operator observation, not a defect):
+
+- **The multi-select lost its own surface.** #2302 replaced the clarification dock, its hook and its
+  stories with a questionnaire dock and Questions panel, and the survey's choice cap returned to 4.
+  The multi-select now rides the questionnaire instead of the dock: a questionnaire question carries
+  `multiple`, and the operator marks a set of choices in the dock or the panel.
+- **The three corrections that lived in the deleted dock were ported to the questionnaire.** The
+  per-instance truncation-notice id (a shared id pointed one question at another question's option
+  count), the singular wording for exactly one omitted option ("1 more option wasn't shown."), and
+  the marked-set selection with its optional free-text companion. Their automated evidence moved
+  with them to `web/src/systems/session/components/__tests__/session-questionnaire.test.tsx`.
+- **One correction kept its object.** The companion-of-note release — a Codex `user_note` companion
+  whose parent field cannot render is released as its own free-text question — is ACP-side, not
+  dock-side, and still lives in `internal/acp/elicitation_companion.go`. It needed no port.
+- **The choice cap stays at 8.** #2302 lowered the survey cap to 4; this change's own contract is
+  the raised cap, so the reconciled tool schema accepts 8 choices and reports `truncated_choices`
+  above it.
+
+Walk a provider `items.anyOf` multi-select through the questionnaire dock: mark two choices, confirm
+the pending projection carries `multiple`/`truncated_choices`, send the set with its optional note,
+and confirm the provider receives the marked consts in its declared order.
+
+Reconciliation review 2026-12-15 (multi-select answer surfaces): three answer surfaces carried a
+defect that the reconciliation review surfaced, and each is now covered by an automated check.
+
+- **The answer contract carries an array.** `choice_indices` is advertised as a required array on
+  the native tool output, the answer endpoint and the SDKs. A pending, canceled or batched answer
+  carries no marked set, so the field must still be `[]` and never `null`. Read the raw payload of a
+  pending and a canceled answer and confirm `choice_indices` is an empty array in both, and that a
+  marked answer still carries its indices.
+- **The CLI accepts a marked set in a questionnaire.** `--answers '[{"choice_indices":[0,2]}]'`
+  reaches the daemon, and a choices-only multi-select question can only be answered that way.
+  Confirm the marked set arrives at the daemon, that `--answers '[{"choice_indices":[0,2],"text":"and
+  more"}]'` carries the note beside the set, and that `--cancel --choices 1,3` and `--answers ... --
+  choices 1` are both refused as mixed answer forms instead of canceling or ignoring the set.
+- **The receipt shows the note.** A resolved single-question multi-select answer whose note arrived
+  through the CLI or the API shows the marked labels *and* the note. A competing answer to the same
+  request returns the winning set and its note.
+
+Durable-mirror review 2026-12-15 (the operator's note never vanishes from the mirror): the durable
+`answer_text` mirror dropped the operator's free-text companion silently when the last bytes of
+the durable budget could not hold the truncation marker. The note did not reach the operator — the
+canonical answer and the stored resolution still carried it — but the durable mirror read like the
+operator had never written a note, which is exactly what the marker exists to prevent. The mirror
+now keeps the room for the answer's own representation before the companion's body is sized.
+
+- **A shortened note carries the marker.** Read the stored payload of a resolved clarification whose
+  question fills the durable budget and confirm the stored note ends with exactly one truncation
+  marker. A shortened copy must never read as a complete one.
+- **A dropped note is recorded, not absent.** A question whose shape leaves no room for the note
+  nor for the marker stores `answer_text_truncated`, and the session's stored winner reports the
+  same marker. Confirm the reader can tell a dropped note from a note the operator never gave.
+- **A note the operator never gave records nothing.** A clarification answered with a choice alone
+  stores no companion and no loss record.
+- **A questionnaire keeps the room for its answer.** A questionnaire's labels live inside its items,
+  so the create-time fit could not shorten them and the question was accepted with no room for its
+  answer. Confirm a questionnaire whose items fill the durable budget still keeps its marked set and
+  its note at commit.
+
+Automated evidence: `internal/store/session_attention_answer_truncation_test.go` covers the exact
+budget band (the companion's budget between zero and the marker's own size), the payload at the
+limit, the recorded loss, the note the operator never gave, and the questionnaire fit; the
+durable mirror's own contracts (the multibyte truncation, the single marker, the encoded choice
+bound and the reserved answer room) keep their own suites in
+`internal/store/session_attention_answer_test.go`. The scenario stays `untested`: no browser walk
+is claimed.
+
+Durable-mirror review 2026-12-15, second round (N2 — the canonical answer also has to fit): the
+canonical answer — `payload.answer.text` and every questionnaire item's
+`payload.answer.answers[].text` — was stored with no bound, so it became the payload's irreducible
+floor. Past ~524 KB the fit had nothing left to shorten and the loss record had no room either:
+the mirror came back with neither `answer_text` nor `answer_text_truncated`, and the note
+vanished from the mirror a second time, silently. The canonical answer now gives up its room like
+every other text, and every shortened copy carries the truncation marker.
+
+- **A shortened canonical note carries the marker.** Resolve a clarification whose canonical
+  answer is larger than the whole durable budget and read the stored payload. Confirm the stored
+  canonical note ends with exactly one truncation marker, and that the stored payload stays inside
+  the durable limit.
+- **The mirror never comes back with neither note nor marker.** Sweep the canonical answer's own
+  size across the durable budget — not the payload's shape — and confirm every size leaves the
+  mirror readable: the note survives whole, survives with the marker, or its loss is recorded.
+  A silent drop is the defect this closes.
+- **A questionnaire's item note follows the same rule.** Confirm a questionnaire whose item notes
+  exceed the durable budget keeps its item count and its marked set, and that each shortened item
+  note carries the marker.
+- **The structured winner is never touched.** Confirm the marked set keeps its meaning after the
+  canonical note is shortened: the choice and the marked indices are unchanged.
+
+Automated evidence: `internal/store/session_attention_canonical_answer_test.go` covers the
+canonical answer at and beyond the durable budget, the questionnaire item note, the marked set's
+survival, the sweep across the budget and the stored JSON the reader sees. The scenario stays
+`untested`: no browser walk is claimed.
+
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
 makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk
@@ -200,3 +388,72 @@ terminal), plus the boundary idle/startup and invalid-status tests. Real-provide
 remains a Human Verification item; the local evidence is headless fakes and narrow package tests.
 
 In a narrow pane, focus an expanded multi-line question, scroll its full text with the keyboard, and confirm the queue position, timeout and answers are reachable. Collapse and reopen before answering.
+
+## User-scope sessions
+
+1. Start a session in the User scope (no project). Ask a blocking `compozy__clarify` question with
+   choices. Check that the question card appears, the session shows **Waiting for you**, and
+   `GET /api/workspaces/@user/sessions/:session_id/clarifications` lists exactly that request.
+2. Answer from the Web card. Verify the tool call resumes with the chosen answer and the transcript
+   keeps one resolved receipt after reload.
+3. Repeat with a nonblocking question during a live run. Verify the early pending result, then answer
+   through `compozy session clarify answer` and confirm one follow-up turn.
+4. Try to list or answer the User-scope request through a project route
+   (`/api/workspaces/<project>/sessions/:session_id/...`), and a project session's request through
+   `@user`. Both return not found and leave the request pending.
+
+Automated evidence: `internal/daemon/clarify_bridge_test.go` (User-scope ask/list/answer, nonblocking
+continuation and cross-scope rejection), `internal/api/core/clarify_test.go` (`@user` routes and
+cross-scope 404s) and `internal/tools/clarify_test.go` (event validation accepts the User scope).
+
+## Async Codex answers at the end of a turn
+
+1. Answer an asynchronous question while its prompt still runs. Check that the answer uses the current run.
+2. Repeat with the original prompt ending before the adapter applies the answer.
+3. Check the first text chunk and a hosted tool call on the new turn. Check that each occurs once.
+4. Submit another prompt while the new output waits for the old run to end. Check that the resumed run goes first.
+5. Submit two answers before the original sink closes. Verify that recovery retains the latest answer and all admitted text.
+6. Exceed the staging limit. Verify one terminal transport error after all admitted text, including when the first update exceeds the limit.
+7. Wait for idle. Confirm that the session releases the run and admits the next prompt.
+8. Start a user prompt as late output arrives. Only the winning turn receives its own messages.
+9. End the resumed run during replay. Verify that its tools, usage and overflow error never reach the next prompt.
+10. Fail the original prompt after the adapter advertises new commands. Check that the commands persist once without a new run.
+11. Fail the resumed sink before it opens. Confirm that the catalog reports the released session.
+12. Let an unused answer expire at the configured startup timeout. Late activity must not create a run.
+13. End the resumed turn while it reports commands and configuration. Verify that the session retains the latest values.
+14. Send text as the resumed turn takes control. Confirm that the transcript contains one copy with the correct turn ID.
+15. Let a new triage prompt start before the adapter reports an unsupported mode. Verify that the new prompt stops.
+16. Delay the original prompt's cleanup. Call `compozy__terminal_list` after the adapter reports a new active turn.
+17. Confirm that the call waits for the resumed run. Check that a live steering request keeps the original run.
+18. Repeat with a revoked bind, a canceled request and a replacement run. Verify that no terminal operation starts.
+19. Cancel the successor after replay. Check both run IDs. Neither can start a terminal operation.
+20. Pause translation, detach the sink and send a newer command set. Verify arrival order and the latest snapshot.
+21. Replace the prompt during retirement. Verify that the previous mode cannot replace the new selection.
+22. Fill the resume queue. Send command snapshots at the limit and after saturation. Verify the final snapshot and the ingest failure.
+23. Exit during attachment. Retain command and configuration changes. Verify that the retired turn emits no text.
+24. Buffer a configuration update. Apply a newer control response. Verify the resumed event preserves the newer selection.
+25. Announce a hosted tool before attachment. Cancel the handoff. Verify that the approval retains the tool identity.
+26. Pause replay after the idle signal. Verify that accepted output precedes completion and a full queue reports failure.
+27. Exit the process during the pause. Verify the sink closes without waiting for replay.
+28. Switch prompts while a hosted tool announcement is in progress. Keep the approval identity and exclude the old event.
+29. Finish decoding after the transfer. Only its live successor can receive the event.
+30. Finish decoding during process exit. Confirm that retired commands persist and the old text stays out of the transcript.
+31. Send 1,500 user echoes before the original prompt returns. Check the resumed text, tool ownership and next prompt.
+32. Block replay after activity for the two-minute attachment budget. Expect a timeout and verify the next prompt works.
+33. Move through the offered answers with Tab and with the arrow keys. Each answer in focus shows the
+    2px focus ring on its full outline, in the card and in the panel, in both themes.
+
+## Forms of MCP servers
+
+QA impact 2026-12-24. The questions of Claude and Codex show the description of each option. The
+form of an MCP server shows its message, asks for an approval when it has no fields, and renders
+boolean and plain enum fields. A form that no operator answered returns `cancel` to the server, not
+`decline`. Automated evidence: `internal/acp/elicitation_test.go`. Not walked with a real provider.
+
+1. Ask Claude for a choice between three options with a description each. Check that each choice shows its description.
+2. Connect an MCP server that sends a form without fields. Check that the question is the message, with "Accept" and "Decline".
+3. Accept once and decline once. The server must receive `accept` and then `decline`.
+4. Send a form with a boolean field, an enum field and a message. Check that the message is above the first question.
+5. Check that the server receives a JSON boolean and the enum value, not the label.
+6. Send a form with a required number field. No question appears, the server receives `cancel`, and the daemon log has one `elicitation.declined` warning with the field names.
+7. Let a form reach the clarification timeout. The server must receive `cancel` with the reason `timeout`.

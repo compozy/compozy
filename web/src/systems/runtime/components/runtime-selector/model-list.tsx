@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
 import { cn, Eyebrow, SkeletonRegion, SkeletonText } from "@compozy/ui";
@@ -95,9 +97,14 @@ function ModelListContents({
   listModel: RuntimeListModel;
   renderRow: RenderModelRow;
 }) {
+  const locale = useLocale();
+
   if (loading) {
     return (
-      <SkeletonRegion data-testid="runtime-selector-loading" label="Loading models">
+      <SkeletonRegion
+        data-testid="runtime-selector-loading"
+        label={m.web_core_loading_models({}, { locale })}
+      >
         <div aria-hidden="true" className={GROUP_HEAD_CLASS}>
           <SkeletonText className="w-20 text-eyebrow" />
         </div>
@@ -115,9 +122,9 @@ function ModelListContents({
         className="px-4 py-8 text-center text-small-body text-subtle"
         data-testid="runtime-selector-empty"
       >
-        No models match your search.
+        {m.web_core_no_models_match_your_search({}, { locale })}
         <br />
-        Try a provider name, a shorter query, or an exact model ID.
+        {m.web_core_try_a_provider_name_a_shorter_query_or({}, { locale })}
       </div>
     );
   }
@@ -186,6 +193,8 @@ export function ModelList({
   onCustomCommit,
   onStartExactEntry,
 }: ModelListProps) {
+  const locale = useLocale();
+
   const renderRow = (row: RuntimeGroupModel, showGlyph: boolean) => (
     <ModelRow
       key={row.cursor}
@@ -217,7 +226,7 @@ export function ModelList({
         <div
           role={showsOptions ? "listbox" : "status"}
           id={listId}
-          aria-label={showsOptions ? "Models" : undefined}
+          aria-label={showsOptions ? m.web_core_models({}, { locale }) : undefined}
           aria-multiselectable={showsOptions && multiselectable ? true : undefined}
           aria-live={showsOptions ? undefined : "polite"}
           data-testid="runtime-selector-list"

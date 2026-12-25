@@ -32,13 +32,14 @@ type ProviderProfile struct {
 	Subject, Name, Email, Issuer, Audience, Nonce string
 	GitHubID                                      int64
 	Verified                                      bool
-	AuthTime                                      *time.Time
+	AuthTime, IssuedAt                            *time.Time
 }
 
 type providerExchange struct {
 	profile   ProviderProfile
 	challenge string
 	nonce     string
+	redirect  string
 }
 
 type IdentityProvider struct {
@@ -50,6 +51,8 @@ type IdentityProvider struct {
 	browserProfile *ProviderProfile
 	browserGitHub  *ProviderProfile
 	turnstileHost  string
+	keysHidden     bool
+	apple          appleFixture
 }
 
 func StartIdentityProvider(
@@ -64,7 +67,7 @@ func StartIdentityProvider(
 		t.Fatal(err)
 	}
 	p := &IdentityProvider{key: key, now: now, browserProfile: browserProfile, turnstileHost: turnstileHost,
-		exchanges: make(map[string]providerExchange)}
+		exchanges: make(map[string]providerExchange), apple: newAppleFixture(t)}
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
 	p.Origin = server.URL
@@ -73,6 +76,8 @@ func StartIdentityProvider(
 		GoogleJWKS:      p.Origin + "/google/keys",
 		GitHubAuthorize: p.Origin + "/github/authorize", GitHubToken: p.Origin + "/github/token",
 		GitHubUser: p.Origin + "/github/user", GitHubEmails: p.Origin + "/github/emails",
+		AppleAuthorize: p.Origin + "/apple/authorize", AppleToken: p.Origin + "/apple/token",
+		AppleJWKS: p.Origin + "/apple/keys", AppleRevoke: p.Origin + "/apple/revoke",
 	}
 }
 
@@ -80,7 +85,11 @@ func (p *IdentityProvider) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/google/authorize", "/github/authorize":
 		p.authorize(w, r)
-	case "/google/keys":
+	case "/google/keys", "/apple/keys":
+		if p.hidesKeys() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		api.WriteJSON(w, http.StatusOK, map[string]any{"keys": []map[string]string{{
 			"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "test",
 			"n": base64.RawURLEncoding.EncodeToString(p.key.N.Bytes()),
@@ -88,6 +97,10 @@ func (p *IdentityProvider) serve(w http.ResponseWriter, r *http.Request) {
 		}}})
 	case "/google/token", "/github/token":
 		p.exchange(w, r)
+	case "/apple/token":
+		p.appleToken(w, r)
+	case "/apple/revoke":
+		p.appleRevoke(w, r)
 	case "/github/user", "/github/emails":
 		p.github(w, r)
 	case "/verify":
@@ -173,6 +186,10 @@ func (p *IdentityProvider) googleJWT(exchange providerExchange) (string, error) 
 	if profile.AuthTime != nil {
 		claims["auth_time"] = profile.AuthTime.Unix()
 	}
+	return p.signIdentity(claims)
+}
+
+func (p *IdentityProvider) signIdentity(claims map[string]any) (string, error) {
 	body, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
@@ -191,6 +208,7 @@ func (p *IdentityProvider) IssueCode(query url.Values, profile ProviderProfile) 
 	defer p.mu.Unlock()
 	p.exchanges[code] = providerExchange{
 		profile: profile, challenge: query.Get("code_challenge"), nonce: query.Get("nonce"),
+		redirect: query.Get("redirect_uri"),
 	}
 	return code
 }
@@ -232,6 +250,19 @@ func (p *IdentityProvider) SetBrowserGitHubProfile(profile ProviderProfile) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.browserGitHub = &profile
+}
+
+// HideKeys makes the signing keys unavailable until a call with false.
+func (p *IdentityProvider) HideKeys(hidden bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keysHidden = hidden
+}
+
+func (p *IdentityProvider) hidesKeys() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.keysHidden
 }
 
 func (p *IdentityProvider) Turnstile() (*turnstile.Client, error) {

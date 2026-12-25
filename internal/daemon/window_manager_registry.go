@@ -38,12 +38,14 @@ type windowManagerProfileRuntime struct {
 // set separate by construction — two profiles share the underlying store and
 // nothing else, so neither can ever observe the other's arrangement.
 type windowManagerRegistry struct {
-	engine     clientstate.Service
-	authorizer windowmanager.WorkspaceResolver
-	layouts    windowmanager.LayoutResourceRegistry
-	workspaces windowManagerWorkspaceLister
-	options    []windowmanager.Option
-	logger     *slog.Logger
+	browserHomes  browserLayoutSource
+	eventObserver func(profileID string) windowmanager.EventObserver
+	engine        clientstate.Service
+	authorizer    windowmanager.WorkspaceResolver
+	layouts       windowmanager.LayoutResourceRegistry
+	workspaces    windowManagerWorkspaceLister
+	options       []windowmanager.Option
+	logger        *slog.Logger
 
 	mu       sync.Mutex
 	closed   bool
@@ -133,12 +135,17 @@ func (r *windowManagerRegistry) buildLocked(profileID string) (*windowManagerPro
 	if err != nil {
 		return nil, err
 	}
+	repository.browserHomes = r.browserHomes
+	options := r.options
+	if r.eventObserver != nil {
+		options = append(slices.Clone(options), windowmanager.WithEventObserver(r.eventObserver(profileID)))
+	}
 	manager, err := windowmanager.NewService(
 		repository,
 		r.authorizer,
 		r.layouts,
 		r.defaults,
-		r.options...,
+		options...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create window manager for profile %q: %w", profileID, err)
@@ -219,7 +226,18 @@ func (r *windowManagerRegistry) CountDesktopPartitions(ctx context.Context, prof
 	if err != nil {
 		return 0, err
 	}
-	return len(partitions), nil
+	count := 0
+	for _, partition := range partitions {
+		err := r.authorizer.ResolveWorkspace(ctx, windowmanager.WorkspaceID(partition.workspaceID))
+		if errors.Is(err, windowmanager.ErrWorkspaceNotFound) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("daemon: count desktop partition in workspace %q: %w", partition.workspaceID, err)
+		}
+		count++
+	}
+	return count, nil
 }
 
 // PurgeDesktopPartitions removes every stored arrangement one profile owns.
@@ -265,40 +283,31 @@ type windowManagerDesktopPartition struct {
 	profileID   string
 }
 
+// desktopPartitions lists the stored layouts of one profile, or of every profile when profileID is
+// empty. A layout can outlive its workspace, so the caller must accept ErrWorkspaceNotFound.
 func (r *windowManagerRegistry) desktopPartitions(
 	ctx context.Context,
 	profileID string,
 ) ([]windowManagerDesktopPartition, error) {
 	profileID = strings.TrimSpace(profileID)
-	workspaceIDs, err := r.partitionWorkspaceIDs(ctx)
+	stored, err := r.partitionKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
-	partitions := make([]windowManagerDesktopPartition, 0, len(workspaceIDs))
-	for _, workspaceID := range workspaceIDs {
-		entries, err := r.engine.List(ctx, workspaceID, windowManagerStateDomain)
-		if errors.Is(err, clientstate.ErrWorkspaceNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf(
-				"daemon: list desktop partitions in workspace %q: %w",
-				workspaceID,
-				err,
-			)
-		}
+	partitions := make([]windowManagerDesktopPartition, 0, len(stored))
+	for _, workspace := range stored {
 		seen := map[string]bool{}
-		for _, entry := range entries {
-			owner, partitioned := windowManagerSnapshotProfile(entry.Key)
+		for _, key := range workspace.Keys {
+			owner, partitioned := windowManagerSnapshotProfile(key)
 			if !partitioned && profileID != "" {
-				owner, partitioned = statekeys.Profile(entry.Key)
+				owner, partitioned = statekeys.Profile(key)
 			}
 			if !partitioned || seen[owner] || (profileID != "" && owner != profileID) {
 				continue
 			}
 			seen[owner] = true
 			partitions = append(partitions, windowManagerDesktopPartition{
-				workspaceID: workspaceID, profileID: owner,
+				workspaceID: workspace.WorkspaceID, profileID: owner,
 			})
 		}
 	}

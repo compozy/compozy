@@ -15,10 +15,7 @@ import (
 func TestCostContractsExposeClosedProvenanceEnums(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	usageResponse := jsonResponseSchema(
 		t,

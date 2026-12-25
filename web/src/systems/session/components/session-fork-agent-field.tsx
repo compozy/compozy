@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Field, FieldLabel } from "@compozy/ui";
 
 import { AgentIdentityChip } from "@/systems/agent/components/agent-identity-mark";
@@ -9,9 +11,13 @@ export interface SessionForkAgentFieldProps {
 
 /** The agent, read-only: a fork is this agent; another agent is a Continue. */
 export function SessionForkAgentField({ agentName, provider }: SessionForkAgentFieldProps) {
+  const locale = useLocale();
+
   return (
     <Field>
-      <FieldLabel id="session-fork-agent-label">Agent</FieldLabel>
+      <FieldLabel id="session-fork-agent-label">
+        {m.session_dialogs_agent({}, { locale })}
+      </FieldLabel>
       <div
         aria-labelledby="session-fork-agent-label"
         className="flex min-h-input min-w-0 items-center gap-2 rounded-md border border-line-soft px-2.5 text-form-input text-fg"

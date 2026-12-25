@@ -12,7 +12,6 @@ import (
 
 const (
 	statusCommandKey          = "status"
-	doctorCommandKey          = "doctor"
 	statusDiagnosticsKey      = "diagnostics"
 	statusLogTailKey          = "log_tail"
 	statusMCPServersKey       = "mcp_servers"
@@ -32,6 +31,7 @@ func newStatusCommand(deps commandDeps) *cobra.Command {
 
   # Return machine-readable status for agents
   compozy status -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -44,46 +44,6 @@ func newStatusCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, statusBundle(&status, deps.now))
 		},
 	}
-}
-
-func newDoctorCommand(deps commandDeps) *cobra.Command {
-	var only []string
-	var exclude []string
-	var quiet bool
-
-	cmd := &cobra.Command{
-		Use:   doctorCommandKey,
-		Short: "Run runtime diagnostics",
-		Example: `  # Run diagnostics
-  compozy doctor
-
-  # Return diagnostic items for agents
-  compozy doctor -o json
-
-  # Run only provider and MCP diagnostics
-  compozy doctor --only provider --only mcp`,
-		PreRunE: func(cmd *cobra.Command, _ []string) error { return rejectMachineProfileFlag(cmd) },
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := clientFromDeps(deps)
-			if err != nil {
-				return err
-			}
-			result, err := client.Doctor(cmd.Context(), DoctorQuery{
-				Only:    only,
-				Exclude: exclude,
-				Quiet:   quiet,
-			})
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(cmd, doctorBundle(result))
-		},
-	}
-	configureMachineProfileFlag(cmd, false)
-	cmd.Flags().StringSliceVar(&only, "only", nil, "Run only the named probe ids or categories")
-	cmd.Flags().StringSliceVar(&exclude, "exclude", nil, "Exclude the named probe ids or categories")
-	cmd.Flags().BoolVar(&quiet, "quiet", false, "Omit OK diagnostics")
-	return cmd
 }
 
 func statusBundle(status *StatusRecord, now func() time.Time) outputBundle {
@@ -124,77 +84,56 @@ func writeStatusSection(cmd *cobra.Command, section string, value any) error {
 	return writeJSONLine(cmd, map[string]any{statusSectionKey: section, section: value})
 }
 
-func doctorBundle(result DoctorRecord) outputBundle {
-	return outputBundle{
-		jsonValue: result,
-		jsonl: func(cmd *cobra.Command) error {
-			return writeJSONLines(cmd, result.Items)
-		},
-		human: func() (string, error) {
-			rows := make([][]string, 0, len(result.Items))
-			for _, item := range result.Items {
-				rows = append(rows, []string{
-					item.Severity,
-					item.Category,
-					item.Code,
-					item.Title,
-					firstNonEmptyString(item.SuggestedCommand, "-"),
-				})
-			}
-			header := renderHumanSection("Doctor", []keyValue{
-				{Label: daemonStatusValue, Value: result.Status},
-				{Label: "Generated", Value: formatTime(result.GeneratedAt)},
-				{Label: cliDurationValue, Value: fmt.Sprintf("%dms", result.DurationMS)},
-				{Label: "Items", Value: strconv.Itoa(result.Summary.Total)},
-			})
-			table := renderHumanTable(
-				"Diagnostics",
-				[]string{cliSeverityValue, "Category", cliCodeValue, "Title", cliCommandValue},
-				rows,
-			)
-			return header + "\n\n" + table, nil
-		},
-		toon: func() (string, error) {
-			return renderToonObject("doctor", []string{daemonStatusKey, cliItemsKey, cliDurationMSKey}, []string{
-				result.Status,
-				strconv.Itoa(result.Summary.Total),
-				strconv.FormatInt(result.DurationMS, 10),
-			}), nil
-		},
+func statusSessionCount(sessions contract.SessionAggregatePayload) string {
+	label := "%s active / %s total"
+	if usePortuguese() && sessions.Active == 1 {
+		label = "%s active session / %s total"
 	}
+	return fmt.Sprintf(humanLabel(label), OutputHuman.count(sessions.Active), OutputHuman.count(sessions.Total))
+}
+
+func statusAttentionLabel(count int) string {
+	label := "%s loop executions"
+	if usePortuguese() && count == 1 {
+		label = "%s loop execution"
+	}
+	return fmt.Sprintf(humanLabel(label), OutputHuman.count(count))
 }
 
 func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 	daemonRows := []keyValue{
-		{Label: daemonStatusValue, Value: stringOrDash(status.Daemon.Status)},
+		{Label: daemonStatusValue, Value: stringOrDash(humanRuntimeState(status.Daemon.Status))},
 		{Label: cliPIDValue, Value: intOrDash(status.Daemon.PID)},
-		{Label: daemonStartedValue, Value: stringOrDash(formatTime(status.Daemon.StartedAt))},
+		{Label: daemonStartedValue, Value: stringOrDash(humanTime(status.Daemon.StartedAt))},
 		{Label: cliUptimeValue, Value: stringOrDash(formatAge(now, status.Daemon.StartedAt))},
 		{Label: "Socket", Value: stringOrDash(status.Daemon.Socket)},
 		{Label: "HTTP", Value: statusHTTPAddress(status)},
-		{Label: "Sessions", Value: fmt.Sprintf("%d active / %d total", status.Sessions.Active, status.Sessions.Total)},
-		{Label: "Health", Value: stringOrDash(status.Health.Status)},
-		{Label: "Subprocess Health", Value: stringOrDash(status.SubprocessHealth.Status)},
+		{Label: "Sessions", Value: statusSessionCount(status.Sessions)},
+		{Label: "Health", Value: stringOrDash(humanRuntimeState(status.Health.Status))},
+		{Label: "Subprocess Health", Value: stringOrDash(humanRuntimeState(status.SubprocessHealth.Status))},
 		{
 			Label: "Needs Attention",
-			Value: fmt.Sprintf("%d loop executions", statusNeedsAttentionExecutions(status.LoopExecutions)),
+			Value: statusAttentionLabel(statusNeedsAttentionExecutions(status.LoopExecutions)),
 		},
-		{Label: "Config", Value: stringOrDash(status.Config.Status)},
+		{Label: "Config", Value: stringOrDash(humanRuntimeState(status.Config.Status))},
 		{Label: "OTel", Value: statusOTelLine(status.OTel)},
-		{Label: "Log Tail", Value: stringOrDash(status.LogTail.Status)},
+		{Label: "Log Tail", Value: stringOrDash(humanRuntimeState(status.LogTail.Status))},
 	}
 	sections := []string{renderHumanSection(cliRuntimeValue, daemonRows)}
+	if len(status.Health.Reasons) > 0 {
+		sections = append(sections, statusHealthReasons(status.Health.Reasons))
+	}
 	if len(status.Providers) > 0 {
 		rows := make([][]string, 0, len(status.Providers))
 		for _, provider := range status.Providers {
 			defaultValue := ""
 			if provider.Default {
-				defaultValue = yesFlagName
+				defaultValue = humanLabel(yesFlagName)
 			}
 			rows = append(rows, []string{
 				provider.Name,
-				provider.State,
-				provider.Mode,
+				humanRuntimeState(provider.State),
+				humanRuntimeState(provider.Mode),
 				defaultValue,
 				firstNonEmptyString(provider.Message, "-"),
 			})
@@ -210,9 +149,9 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		for _, server := range status.MCPServers {
 			rows = append(rows, []string{
 				server.Name,
-				server.RuntimeStatus,
-				server.State,
-				strconv.Itoa(server.ToolCount),
+				humanRuntimeState(server.RuntimeStatus),
+				humanRuntimeState(server.State),
+				OutputHuman.count(server.ToolCount),
 				firstNonEmptyString(server.Reason, "-"),
 			})
 		}
@@ -229,6 +168,27 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		))
 	}
 	return strings.Join(sections, "\n\n")
+}
+
+// statusHealthReasons localizes the constant sentence of each reason and keeps its detail.
+func statusHealthReasons(reasons []contract.ObserveHealthReasonPayload) string {
+	rows := make([][]string, 0, len(reasons))
+	for _, reason := range reasons {
+		sentence, detail, _ := strings.Cut(reason.Message, ": ")
+		message := humanLabel(sentence)
+		if detail != "" {
+			message += ": " + detail
+		}
+		rows = append(rows, []string{
+			humanLabel(reason.Severity),
+			OutputHuman.count(reason.Count),
+			stringOrDash(humanTimePtr(reason.LastAt)),
+			message,
+		})
+	}
+	return renderHumanTable(
+		"Health reasons", []string{cliSeverityValue, "Count", "Last seen", authoredContextReasonValue}, rows,
+	)
 }
 
 func renderStatusToon(status *StatusRecord, now func() time.Time) string {
@@ -269,13 +229,13 @@ func statusOTelLine(otel *contract.OTelStatusPayload) string {
 	case otel == nil:
 		return "--"
 	case otel.State == statusOTelDisabled:
-		return statusOTelDisabled
+		return humanRuntimeState(statusOTelDisabled)
 	case otel.State == statusOTelInactive:
-		return "inactive (observability.enabled = false)"
+		return humanLabel("inactive (observability.enabled = false)")
 	}
 	line := fmt.Sprintf(
-		"%s · %s → %s · traces %s, metrics %s · sample %s",
-		otel.State,
+		humanLabel("%s · %s → %s · traces %s, metrics %s · sample %s"),
+		humanRuntimeState(otel.State),
 		otel.Protocol,
 		otel.EndpointHost,
 		statusOTelSignal(otel.Traces),
@@ -283,7 +243,7 @@ func statusOTelLine(otel *contract.OTelStatusPayload) string {
 		statusOTelSampleRatio(otel.SampleRatio),
 	)
 	if otel.ForwardToProviders {
-		line += " · forwarding to providers"
+		line += humanLabel(" · forwarding to providers")
 	}
 	return line
 }
@@ -291,13 +251,17 @@ func statusOTelLine(otel *contract.OTelStatusPayload) string {
 func statusOTelSignal(signal contract.OTelSignalStatusPayload) string {
 	switch {
 	case !signal.Enabled:
-		return cliOffValue
+		return humanLabel(cliOffValue)
 	case signal.LastErrorClass != "" && signal.FailedExports > 0:
-		return fmt.Sprintf("%s (%d failed)", signal.LastErrorClass, signal.FailedExports)
+		label := "%s (%s failed)"
+		if signal.FailedExports == 1 && usePortuguese() {
+			label = "%s (%s export failed)"
+		}
+		return fmt.Sprintf(humanLabel(label), signal.LastErrorClass, humanNumber(signal.FailedExports))
 	case signal.LastErrorClass != "":
 		return signal.LastErrorClass
 	case signal.LastExportAt.IsZero():
-		return statusOTelPending
+		return humanLabel(statusOTelPending)
 	default:
 		return "ok"
 	}
@@ -308,6 +272,9 @@ func statusOTelSampleRatio(ratio float64) string {
 	formatted := strconv.FormatFloat(ratio, 'f', -1, 64)
 	if !strings.Contains(formatted, ".") {
 		formatted += ".0"
+	}
+	if usePortuguese() {
+		return strings.Replace(formatted, ".", ",", 1)
 	}
 	return formatted
 }

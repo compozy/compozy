@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,8 @@ type worktreeServiceStub struct {
 	create          func(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, error)
 	createAccepted  func(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, error)
 	adopt           func(context.Context, string, string, string) (*worktree.Worktree, error)
-	listDetails     func(context.Context, string, bool) (*worktree.DetailedListing, error)
-	listAggregate   func(context.Context, store.ReadScope, map[string]bool) (*worktree.DetailedListing, error)
+	listDetails     func(context.Context, string, bool, bool) (*worktree.DetailedListing, error)
+	listAggregate   func(context.Context, store.ReadScope, map[string]bool, bool) (*worktree.DetailedListing, error)
 	remove          func(context.Context, string, string, bool) (*worktree.RemovalRefusal, error)
 	removeFound     func(context.Context, string, string, bool) (*worktree.RemovalRefusal, error)
 	deleteBranch    func(context.Context, string, string, bool) (worktree.BranchOutcome, error)
@@ -103,6 +104,15 @@ func TestWorktreeOwnerProjection(t *testing.T) {
 			t.Fatalf("WorktreePayloadFromInspection() owner = %#v, want complete owner label", payload)
 		}
 	})
+
+	t.Run("Should project the empty submodule folders", func(t *testing.T) {
+		t.Parallel()
+
+		payload := WorktreePayloadFromInspection(&worktree.Inspection{EmptySubmodules: []string{"libs/shared"}})
+		if !slices.Equal(payload.EmptySubmodules, []string{"libs/shared"}) {
+			t.Fatalf("payload empty submodules = %q, want libs/shared", payload.EmptySubmodules)
+		}
+	})
 }
 
 func TestProfileAwareWorktreeHandlers(t *testing.T) {
@@ -110,6 +120,7 @@ func TestProfileAwareWorktreeHandlers(t *testing.T) {
 
 	t.Run("Should exclude removed records unless explicitly included", func(t *testing.T) {
 		t.Parallel()
+		readRemoved := false
 		handlers := &BaseHandlers{
 			Workspaces: workspaceServiceStub{
 				resolve: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
@@ -117,7 +128,10 @@ func TestProfileAwareWorktreeHandlers(t *testing.T) {
 				},
 			},
 			Worktrees: worktreeServiceStub{
-				listDetails: func(context.Context, string, bool) (*worktree.DetailedListing, error) {
+				listDetails: func(
+					_ context.Context, _ string, _, includeRemoved bool,
+				) (*worktree.DetailedListing, error) {
+					readRemoved = includeRemoved
 					return &worktree.DetailedListing{
 						Worktrees: []worktree.Inspection{
 							{
@@ -162,8 +176,9 @@ func TestProfileAwareWorktreeHandlers(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 				t.Fatal(err)
 			}
-			if len(payload.Worktrees) != tc.count {
-				t.Fatalf("%s got %d records, want %d", tc.query, len(payload.Worktrees), tc.count)
+			if len(payload.Worktrees) != tc.count || readRemoved != (tc.count == 2) {
+				t.Fatalf("%s got %d records (removed rows read: %t), want %d",
+					tc.query, len(payload.Worktrees), readRemoved, tc.count)
 			}
 		}
 	})
@@ -276,7 +291,9 @@ func TestProfileAwareWorktreeHandlers(t *testing.T) {
 				}
 				return &worktree.Inspection{Worktree: ownedWorktree(id)}, nil
 			},
-			listDetails: func(_ context.Context, workspaceID string, refresh bool) (*worktree.DetailedListing, error) {
+			listDetails: func(
+				_ context.Context, workspaceID string, refresh, _ bool,
+			) (*worktree.DetailedListing, error) {
 				if workspaceID != "registry-alpha" || refresh {
 					t.Fatalf("ListDetails() scope = %q refresh=%t", workspaceID, refresh)
 				}
@@ -362,7 +379,7 @@ func TestWorktreeAggregate(t *testing.T) {
 					return []workspacepkg.Workspace{{ID: "ws-visible"}, {ID: "ws-other"}}, test.catalogErr
 				}},
 				Worktrees: worktreeServiceStub{listAggregate: func(
-					_ context.Context, scope store.ReadScope, allowed map[string]bool,
+					_ context.Context, scope store.ReadScope, allowed map[string]bool, _ bool,
 				) (*worktree.DetailedListing, error) {
 					called = true
 					if scope.ProfileID != "profile-marketing" || scope.AllProfiles ||
@@ -504,6 +521,10 @@ func (m *promptingSessionManager) CreateWorktreeForkAccepted(
 	return m.createAccepted(ctx, &(opts))
 }
 
+func (s worktreeObserverStub) EventSequenceHead(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (s worktreeObserverStub) QueryEvents(
 	ctx context.Context,
 	query store.EventSummaryQuery,
@@ -550,10 +571,10 @@ func (s worktreeServiceStub) Adopt(
 func (s worktreeServiceStub) ListDetails(
 	ctx context.Context,
 	workspaceID string,
-	refresh bool,
+	refresh, includeRemoved bool,
 ) (*worktree.DetailedListing, error) {
 	if s.listDetails != nil {
-		return s.listDetails(ctx, workspaceID, refresh)
+		return s.listDetails(ctx, workspaceID, refresh, includeRemoved)
 	}
 	return nil, fmt.Errorf("unexpected ListDetails call")
 }
@@ -562,9 +583,10 @@ func (s worktreeServiceStub) ListAggregate(
 	ctx context.Context,
 	scope store.ReadScope,
 	allowed map[string]bool,
+	includeRemoved bool,
 ) (*worktree.DetailedListing, error) {
 	if s.listAggregate != nil {
-		return s.listAggregate(ctx, scope, allowed)
+		return s.listAggregate(ctx, scope, allowed, includeRemoved)
 	}
 	return nil, fmt.Errorf("unexpected ListAggregate call")
 }

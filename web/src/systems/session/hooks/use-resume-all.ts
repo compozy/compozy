@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import {
@@ -16,6 +17,8 @@ const RESUME_ALL_FROM = 2;
  * error names only agents the brake still holds, so it clears once they resume from anywhere.
  */
 export function useResumeAll(instances: readonly AgentInstancePayload[], computerId?: ComputerId) {
+  const locale = useLocale();
+
   const resume = useResumeAgentInstances({ inline: true, computerId });
   const paused = instances.filter(agentInstancePausedUnattended);
   const stillPaused = new Set(paused.map(instance => instance.id));
@@ -26,7 +29,7 @@ export function useResumeAll(instances: readonly AgentInstancePayload[], compute
   const error =
     resume.error instanceof AgentResumeError
       ? failures.length > 0
-        ? agentResumeFailureCopy(failures)
+        ? agentResumeFailureCopy(failures, locale)
         : undefined
       : resume.error?.message;
   return {

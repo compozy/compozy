@@ -1,11 +1,12 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { hashKey, type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 
-import type { SessionTranscriptSearchMatch } from "../types";
+import type { SessionTranscriptSearchMatch, SessionTranscriptSearchMode } from "../types";
 import {
   sessionFindLogic,
   type SessionFindJumpHandlers,
@@ -36,6 +37,28 @@ interface SessionNavigationScope {
 }
 
 /**
+ * Rereads a navigation answer when the durable history changed. The read that starts with the
+ * reader already has the first history. A later change never aborts a read in progress, because a
+ * long history can need more time than the pause between two changes.
+ */
+function useHistoryReread(queryKey: QueryKey, refreshKey: string | undefined, canRead: boolean) {
+  const queryClient = useQueryClient();
+  const opened = useRef<string>(undefined);
+  const reader = hashKey(queryKey);
+  const reread = useEffectEvent((opening: boolean) => {
+    if (opening && queryClient.isFetching({ queryKey }) > 0) return;
+    void rereadWithoutAbort(queryClient, { queryKey });
+  });
+  useEffect(() => {
+    if (!canRead) opened.current = undefined;
+    if (!canRead || refreshKey === undefined) return;
+    const opening = opened.current !== reader;
+    opened.current = reader;
+    reread(opening);
+  }, [canRead, reader, refreshKey]);
+}
+
+/**
  * The sent-message outline over full retained history (S9). Refetches on
  * the host's refresh key; keeps the previous rows on screen while it does.
  */
@@ -49,50 +72,48 @@ export function useSessionTranscriptOutline({
   const deletionPending = useSessionDeletionPending(sessionId, computerId);
   const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = enabled && !deletionPending && !deleted;
-  const queryClient = useQueryClient();
   const query = useQuery(
     sessionTranscriptOutlineOptions(workspaceId, sessionId, canRead, computerId)
   );
-  useEffect(() => {
-    if (refreshKey === undefined || !canRead) return;
-    void queryClient.invalidateQueries({
-      queryKey: sessionKeys.forComputer(computerId).transcriptOutline(workspaceId, sessionId),
-      exact: true,
-    });
-  }, [canRead, computerId, queryClient, refreshKey, sessionId, workspaceId]);
+  useHistoryReread(
+    sessionKeys.forComputer(computerId).transcriptOutline(workspaceId, sessionId),
+    refreshKey,
+    canRead
+  );
   return query;
 }
 
 /**
- * Full-history literal search for one committed query (S8). A new query is a
- * new cache entry, so an older in-flight answer can never land on it; the
- * previous list stays visible until the next one resolves.
+ * Full-history search for one committed query (S8): the text as typed, or its
+ * words in any order. A new query is a new cache entry, so an older in-flight
+ * answer can never land on it; the previous list stays visible until the next
+ * one resolves.
  */
 export function useSessionTranscriptSearch({
   workspaceId,
   sessionId,
   query,
+  mode,
   refreshKey,
-}: SessionNavigationScope & { query: string }) {
+}: SessionNavigationScope & { query: string; mode?: SessionTranscriptSearchMode }) {
   const computerId = useCurrentComputerId();
   const deletionPending = useSessionDeletionPending(sessionId, computerId);
   const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = !deletionPending && !deleted;
-  const queryClient = useQueryClient();
   const options = sessionTranscriptSearchOptions(
     workspaceId,
     sessionId,
     query,
     undefined,
-    computerId
+    computerId,
+    mode
   );
   const search = useQuery({ ...options, enabled: options.enabled && canRead });
-  useEffect(() => {
-    if (refreshKey === undefined || !canRead) return;
-    void queryClient.invalidateQueries({
-      queryKey: sessionKeys.forComputer(computerId).transcriptSearchRoot(workspaceId, sessionId),
-    });
-  }, [canRead, computerId, queryClient, refreshKey, sessionId, workspaceId]);
+  useHistoryReread(
+    sessionKeys.forComputer(computerId).transcriptSearchRoot(workspaceId, sessionId),
+    refreshKey,
+    canRead
+  );
   return search;
 }
 
@@ -101,6 +122,8 @@ export interface UseSessionFindOptions extends SessionNavigationScope {
   open: boolean;
   /** Seed for the field (selected text when the bar opened). */
   initialQuery?: string;
+  /** How the text is read. A session opened from a search finds its words, the shortcut the text. */
+  mode?: SessionTranscriptSearchMode;
   handlers: SessionFindJumpHandlers;
 }
 
@@ -116,6 +139,7 @@ export function useSessionFind({
   sessionId,
   open,
   initialQuery = "",
+  mode = "literal",
   refreshKey,
   handlers,
 }: UseSessionFindOptions) {
@@ -133,6 +157,7 @@ export function useSessionFind({
   // A draft the debounce has not committed yet is a search in progress, not "no matches".
   const draftPending = normalizeTranscriptSearchQuery(input.draftValue) !== committed;
   const search = useSessionTranscriptSearch({
+    mode,
     query: open ? committed : "",
     refreshKey,
     sessionId,
@@ -163,6 +188,9 @@ export function useSessionFind({
 
   return {
     activeSequence,
+    // The list on screen answers the committed text, not the one before it.
+    answered:
+      !draftPending && committed.length > 0 && !search.isPending && !search.isPlaceholderData,
     appended,
     committedQuery: committed,
     draftQuery: input.draftValue,
@@ -176,6 +204,12 @@ export function useSessionFind({
       if (canRead) store.trigger.jumpRequested({ handlers, sequence });
     },
     matches,
+    mode,
+    /** Searches a text at once, over whatever the field holds. */
+    restart: (text: string) => {
+      store.trigger.queryChanged();
+      input.reset(text);
+    },
     retry: () => {
       if (canRead) void search.refetch();
     },

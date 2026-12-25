@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@/lib/utils";
 
 import type { DropEdge } from "../lib/drop-edge";
@@ -29,6 +31,7 @@ export interface OsDropZoneProps {
  * edge line, or the whole window under the swap modifier. Tint plus line, never color alone.
  */
 export function OsDropZone({ rect, edge, mode = "split" }: OsDropZoneProps) {
+  const locale = useLocale();
   return (
     <span
       aria-hidden="true"
@@ -42,7 +45,7 @@ export function OsDropZone({ rect, edge, mode = "split" }: OsDropZoneProps) {
           data-slot="os-drop-zone"
         >
           <span className="rounded-pill bg-elevated px-3 py-1 text-meta font-medium text-fg shadow-pop">
-            Swap
+            {m.shell_swap({}, { locale })}
           </span>
         </span>
       ) : (

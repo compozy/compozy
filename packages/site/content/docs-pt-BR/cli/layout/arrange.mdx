@@ -1,0 +1,56 @@
+---
+title: "compozy layout arrange"
+description: "Organizar janelas específicas ou aplicar um recurso de layout declarativo"
+---
+
+## compozy layout arrange
+
+Organizar janelas específicas ou aplicar um recurso de layout declarativo
+
+```
+compozy layout arrange [flags]
+```
+
+### Opções
+
+```
+      --actor-id string      Identificador opcional do autor
+      --arrangement string   Disposição: horizontal, vertical, grid, main_stack ou stack (obsoleto)
+      --client string        ID do cliente de apresentação conectado
+      --desktop string       ID do desktop
+      --frame string         Obsoleto. Frame ignorado. Removido na v0.8.0
+      --group string         Obsoleto. ID do grupo ignorado. Removido na v0.8.0
+  -h, --help                 ajuda para arrange
+      --keep-frames          Obsoleto. Ignorado. Removido na v0.8.0
+      --origin string        Rótulo de origem do comando (padrão "cli")
+      --resource string      ID do recurso de layout declarativo
+      --revision uint        Revisão esperada do workspace
+      --window stringArray   ID da janela participante. Repita para cada janela
+      --workspace string     Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy layout arrange -o json
+```

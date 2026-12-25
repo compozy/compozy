@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useSelector, useStore, type StoreFromStoreLogicCreator } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -5,6 +8,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   createMCPAuthorizeLogic,
   type MCPAuthorizeBegin,
+  type MCPAuthorizeError,
   type MCPAuthorizeExchange,
   type MCPAuthorizePriorStatus,
   type MCPAuthorizeState,
@@ -25,6 +29,20 @@ export function isMCPAuthorizeAwaiting(phase: MCPAuthorizePhase): boolean {
 
 export function isMCPAuthorizePending(phase: MCPAuthorizePhase): boolean {
   return phase === "reviewing_scopes" || phase === "beginning" || isMCPAuthorizeAwaiting(phase);
+}
+
+function authorizeErrorMessage(error: MCPAuthorizeError, locale: Locale): string {
+  if (typeof error === "string") return error;
+  switch (error.kind) {
+    case "invalidRedirect":
+      return m.settings_mcp_callback_url_must_be_a_complete_http_or({}, { locale });
+    case "missingCredential":
+      return m.settings_mcp_the_provider_did_not_return_a_confirmed_credential({}, { locale });
+    case "begin":
+      return m.settings_mcp_sign_in_couldnt_start({}, { locale });
+    case "exchange":
+      return m.settings_mcp_sign_in_couldnt_be_finished({}, { locale });
+  }
 }
 
 const mcpAuthorizeLogic = createMCPAuthorizeLogic();
@@ -70,6 +88,7 @@ export function useMCPAuthorize(options: MCPAuthorizeOptions = {}) {
 }
 
 export function useMCPAuthorizeModel(options: MCPAuthorizeModelOptions = {}) {
+  const locale = useLocale();
   const mode = isRemoteComputerId(options.computerId) ? "manual" : "automatic";
   const beginMutation = useBeginMCPAuth(options.computerId);
   const exchangeMutation = useExchangeMCPAuth(options.computerId);
@@ -177,7 +196,7 @@ export function useMCPAuthorizeModel(options: MCPAuthorizeModelOptions = {}) {
   const filter = activeState?.filter ?? null;
   const definition = useMCPAuthorizeDefinitionPoll(state, store, options, onConfirmed);
   const beginResponse = "begin" in state ? state.begin : null;
-  const error = state.phase === "failed" ? state.error : null;
+  const error = state.phase === "failed" ? authorizeErrorMessage(state.error, locale) : null;
 
   const authorize = {
     phase: state.phase,

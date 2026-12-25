@@ -1,9 +1,12 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { MonitorX } from "@compozy/ui/icons";
 import { shallowEqual } from "@xstate/store";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { Empty } from "@compozy/ui";
+import { WindowSeamLayer } from "@/systems/browser";
 import type { SessionPayload } from "@/systems/session";
 
 import {
@@ -13,16 +16,15 @@ import {
   type DeskDesktopModel,
   type OsDeskLayerModel,
 } from "../hooks/use-os-desk-layer";
-import { tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
+import { holdsSessionBrowser, tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
 import { useDesktop } from "../hooks/use-desktop";
 import { useOsShell } from "../hooks/use-os-shell";
 import { useOsSplitSeam } from "../hooks/use-os-split-seam";
-import { useOsTabDrag } from "../hooks/use-os-tab-drag";
+import { useOsTabDragPreviewTab, useOsTabDropTarget } from "../hooks/use-os-tab-drag-view";
 import type { OsWindow } from "../lib/os-types";
-import { sessionWindowLookupKey } from "../lib/session-window-identity";
+import { windowSessionLookup } from "../lib/window-session";
 import type { WindowPaneHosts } from "../lib/window-pane-hosts";
 import type { LayoutTab, TabProjection } from "../lib/window-manager-types";
-import type { TabDragState } from "../stores/os-tab-drag-store";
 import { OsDestinationPrompt } from "./os-destination-prompt";
 import { OsDropZone, OsRootDropZone } from "./os-drop-zone";
 import type { DesktopTransitionIntent } from "../stores/window-manager-store";
@@ -113,18 +115,27 @@ function OsWindowSlot({ hosts, windowId }: { hosts: WindowPaneHosts; windowId: s
 function LiveOsSplitSeam({ slot }: { slot: OsSplitSeamSlot }) {
   const { state, onPointerDown, onKeyDown, onDoubleClick } = useOsSplitSeam(slot.seam);
   if (slot.seam === undefined) return <OsSplitSeam axis={slot.axis} gap={slot.gap} />;
-  const { leadingWeight, trailingWeight } = slot.seam;
+  const { leadingWeight, trailingWeight, leadingWindowIds, trailingWindowIds } = slot.seam;
   const pair = leadingWeight + trailingWeight;
   return (
-    <OsSplitSeam
+    <WindowSeamLayer
+      windowIds={[...leadingWindowIds, ...trailingWindowIds]}
       axis={slot.axis}
       gap={slot.gap}
-      valueNow={pair > 0 ? Math.round((leadingWeight / pair) * 100) : undefined}
-      state={state}
-      onPointerDown={onPointerDown}
-      onKeyDown={onKeyDown}
-      onDoubleClick={onDoubleClick}
-    />
+    >
+      {line => (
+        <OsSplitSeam
+          ref={line}
+          axis={slot.axis}
+          gap={slot.gap}
+          valueNow={pair > 0 ? Math.round((leadingWeight / pair) * 100) : undefined}
+          state={state}
+          onPointerDown={onPointerDown}
+          onKeyDown={onKeyDown}
+          onDoubleClick={onDoubleClick}
+        />
+      )}
+    </WindowSeamLayer>
   );
 }
 
@@ -135,15 +146,12 @@ const renderSeam = (slot: OsSplitSeamSlot) => (
 /** The drop zone a drag shows over this tab's content, if its target is here. */
 function DropZones({
   tabId,
-  drag,
   projection,
 }: {
   tabId: string;
-  drag: TabDragState | null;
   projection: TabProjection | undefined;
 }) {
-  if (drag === null || drag.contentTabId !== tabId) return null;
-  const target = drag.target;
+  const target = useOsTabDropTarget(tabId);
   if (target === null) return null;
   if (target.kind === "root")
     return target.tabId === tabId ? <OsRootDropZone edge={target.edge} /> : null;
@@ -163,13 +171,11 @@ function DeskTabContent({
   active,
   hosts,
   sessionOf,
-  drag,
 }: {
   tab: LayoutTab;
   active: boolean;
   hosts: WindowPaneHosts;
   sessionOf: (win: OsWindow) => SessionPayload | undefined;
-  drag: TabDragState | null;
 }) {
   const { coordinator } = useOsShell();
   const windows = useDeskTabWindows(tab);
@@ -194,7 +200,7 @@ function DeskTabContent({
         onShowMember={windowId => void coordinator.userFocus(windowId)}
         gaps={gaps}
       >
-        <DropZones tabId={tab.id} drag={drag} projection={projection} />
+        <DropZones tabId={tab.id} projection={projection} />
       </OsSplitView>
     </div>
   );
@@ -215,6 +221,7 @@ function DeskLayer({
   transition: DesktopTransitionIntent | null;
   onTransitionComplete: () => void;
 }) {
+  const locale = useLocale();
   const { coordinator, manager } = useOsShell();
   const { incoming, interactive, style } = desktopLayerView({
     model,
@@ -222,15 +229,11 @@ function DeskLayer({
     viewportReady,
     transition,
   });
-  const drag = useOsTabDrag();
+  const previewTabId = useOsTabDragPreviewTab(model.desktop.id);
   const tabs = model.desktop.tabs;
   // A drag shows another tab's content as its drop target; nothing activates until the drop.
-  const previewing =
-    drag !== null &&
-    drag.session?.desktopId === model.desktop.id &&
-    drag.contentTabId !== null &&
-    tabs.some(tab => tab.id === drag.contentTabId);
-  const shownTabId = previewing ? drag.contentTabId : model.activeTabId;
+  const previewing = previewTabId !== null && tabs.some(tab => tab.id === previewTabId);
+  const shownTabId = previewing ? previewTabId : model.activeTabId;
   const windows = useDesktop(state => state.windows);
   const { visited, paneWindowIds, hosts } = useDeskTabPanes(
     tabs,
@@ -242,7 +245,10 @@ function DeskLayer({
 
   return (
     <section
-      data-screen-label={`Desktop ${model.desktop.order + 1}: ${model.desktop.name}`}
+      data-screen-label={m.shell_desktop(
+        { value: model.desktop.order + 1, name: model.desktop.name },
+        { locale }
+      )}
       data-desktop-id={model.desktop.id}
       data-active={model.active ? "true" : "false"}
       aria-hidden={!interactive}
@@ -259,7 +265,7 @@ function DeskLayer({
       {tabs.length === 0 ? (
         <div className="absolute inset-0 flex">
           <OsDestinationPrompt
-            label="This desktop is empty"
+            label={m.shell_this_desktop_is_empty({}, { locale })}
             windowId={null}
             testId="os-desk-empty"
           />
@@ -275,7 +281,6 @@ function DeskLayer({
             active={tabId === shownTabId}
             hosts={hosts}
             sessionOf={sessionOf}
-            drag={drag?.contentTabId === tabId ? drag : null}
           />
         );
       })}
@@ -310,11 +315,12 @@ export function OsDeskLayer({
   transition,
   onTransitionComplete,
 }: OsDeskLayerProps) {
+  const locale = useLocale();
   const { layerRef, desktops, viewportState } = model;
   const sessionIds = useDesktop(state => tabSessionIds(Object.values(state.windows)), shallowEqual);
-  const sessionById = useTabSessions(sessionIds);
-  const sessionOf = (win: OsWindow) =>
-    win.app === "session" ? sessionById.get(sessionWindowLookupKey(win)) : undefined;
+  const sessionBrowser = useDesktop(state => holdsSessionBrowser(Object.values(state.windows)));
+  const sessionById = useTabSessions(sessionIds, sessionBrowser);
+  const sessionOf = windowSessionLookup(sessionById);
   return (
     <div ref={layerRef} data-slot="os-desk-layer" className="absolute inset-0">
       {desktops.map(desktop => (
@@ -338,8 +344,8 @@ export function OsDeskLayer({
             framed
             icon={MonitorX}
             className="max-w-sm bg-card shadow-overlay"
-            title="Make the window wider to see your desktop"
-            description="You can also change this in Settings › Layouts."
+            title={m.shell_make_the_window_wider_to_see_your_desktop({}, { locale })}
+            description={m.shell_you_can_also_change_this_in_settings_layouts({}, { locale })}
           />
         </div>
       ) : null}

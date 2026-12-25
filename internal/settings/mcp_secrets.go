@@ -336,7 +336,7 @@ func (s *service) executeMCPSecretCleanupPlan(
 	root string,
 	name string,
 	target compozyconfig.WriteTarget,
-	plan mcpSecretCleanupPlan,
+	plan *mcpSecretCleanupPlan,
 	secretMutations []mcpSecretMutation,
 	importing bool,
 ) ([]string, error) {

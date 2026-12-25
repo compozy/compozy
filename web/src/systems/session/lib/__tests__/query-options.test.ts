@@ -5,19 +5,47 @@
 // re-asked on every event about it (#1184).
 // Boundary IN: TanStack session detail query options.
 // Boundary OUT: HTTP transport and lifecycle persistence, owned by their adapter/runtime suites.
+import {
+  deriveDecidedPermissionRequestIds,
+  derivePendingClarifyRequestIds,
+  derivePendingPermissions,
+} from "@compozy/client-core";
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
+import type { ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
+import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { createDeferred } from "@/test/event-recorder";
 
+import { SessionLabelApiError } from "../../adapters/session-labels-api";
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import type { SessionInteractionRecord, SessionPayload } from "../../types";
+import type {
+  NormalizedSessionTranscriptEntry,
+  SessionInteractionRecord,
+  SessionPayload,
+} from "../../types";
+import {
+  MAX_INACTIVE_ARTIFACT_CACHES,
+  MAX_INACTIVE_TRANSCRIPT_CACHES,
+  pruneInactiveSessionTranscripts,
+  pruneInactiveToolArtifacts,
+} from "../session-cache-bounds";
+import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "../session-detail-sync";
+import { indexTranscriptSequences } from "../session-navigation-transcript";
+import {
+  expiredInteractionsByRequest,
+  resolvedInteractionsByRequest,
+} from "../session-pending-interactions";
+import { transcriptMessageIDs } from "../session-thread-read-model";
 import {
   sessionAcrossProfilesOptions,
   sessionCommandsOptions,
   sessionDescendantsOptions,
+  sessionClarificationsOptions,
   sessionDetailOptions,
+  sessionExpiredInteractionsOptions,
   sessionInputsOptions,
   sessionResolvedInteractionsOptions,
   sessionScopedDetailOptions,
@@ -31,13 +59,22 @@ import {
   REMOTE_SESSION_REFETCH_MS,
   sessionBoardPageOptions,
   sessionCatalogOptions,
+  sessionCatalogPageQueryOptions,
   sessionFacetsOptions,
   sessionFoldersOptions,
   workspaceLayoutOptions,
 } from "../session-catalog-options";
 import { sessionKeys } from "../query-keys";
+import {
+  sessionArchivedLabelsOptions,
+  sessionLabelCatalogOptions,
+  sessionRootLabelsOptions,
+} from "../session-labels-query-options";
+import type { SessionLabelCatalogResponse } from "../session-labels-types";
+import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionProcessesOptions } from "../session-processes-query-options";
 import {
+  createSessionLiveQueryInvalidator,
   invalidateSessionLiveQueries,
   invalidateSessionMonitorsQueries,
   invalidateSessionProcessesQueries,
@@ -45,6 +82,7 @@ import {
   invalidateSessionOwnerLabelReads,
   invalidateSessionUsageQueries,
   invalidateWorkspaceSessionCatalog,
+  SESSION_DELTA_DETAIL_REFRESH_MS,
 } from "../session-query-invalidation";
 import {
   rescheduleSessionStreamBackedReads,
@@ -301,6 +339,18 @@ describe("sessionScopedDetailOptions", () => {
   });
 });
 
+describe("User-scope clarification reads", () => {
+  it("Should read a User session's questions and interactions, whose workspace id is empty", () => {
+    expect(sessionClarificationsOptions("", "sess_1").enabled).toBe(true);
+    expect(sessionExpiredInteractionsOptions("", "sess_1").enabled).toBe(true);
+    expect(sessionResolvedInteractionsOptions("", "sess_1").enabled).toBe(true);
+    expect(sessionClarificationsOptions("", "").enabled).toBe(false);
+    expect(sessionClarificationsOptions("", "sess_1", false).enabled).toBe(false);
+    expect(sessionExpiredInteractionsOptions("", "").enabled).toBe(false);
+    expect(sessionExpiredInteractionsOptions("", "sess_1", { enabled: false }).enabled).toBe(false);
+  });
+});
+
 describe("sessionResolvedInteractionsOptions", () => {
   const previousRows: SessionInteractionRecord[] = [
     {
@@ -340,7 +390,7 @@ describe("sessionResolvedInteractionsOptions", () => {
       "resolved",
       ["a", "b"],
     ]);
-    expect(sessionResolvedInteractionsOptions("", "sess_1").enabled).toBe(false);
+    expect(sessionResolvedInteractionsOptions("", "").enabled).toBe(false);
     expect(
       sessionResolvedInteractionsOptions("ws_alpha", "sess_1", { enabled: false }).enabled
     ).toBe(false);
@@ -651,6 +701,46 @@ describe("session read invalidation", () => {
     }
   });
   it.each([
+    { name: "usage", key: keys.usage, invalidate: invalidateSessionUsageQueries },
+    {
+      name: "monitors",
+      key: sessionKeys.monitors("ws", "session"),
+      invalidate: invalidateSessionMonitorsQueries,
+    },
+  ])(
+    "Should complete a $name read in progress and collect the wakes with one more read",
+    async ({ key, invalidate }) => {
+      const client = new QueryClient();
+      const reads: Array<{ signal: AbortSignal; resolve: (value: string) => void }> = [];
+      const secondRead = createDeferred<void>();
+      client.setQueryData(key, "before");
+      const unsubscribe = new QueryObserver(client, {
+        queryKey: key,
+        staleTime: Infinity,
+        queryFn: ({ signal }) =>
+          new Promise<string>(resolve => {
+            reads.push({ signal, resolve });
+            if (reads.length === 2) secondRead.resolve();
+          }),
+      }).subscribe(() => undefined);
+      try {
+        const wakes = Promise.all([1, 2, 3].map(() => invalidate(client, "ws", "session")));
+        expect(reads).toHaveLength(1);
+        expect(reads[0]!.signal.aborted).toBe(false);
+        reads[0]!.resolve("first");
+        await secondRead.promise;
+        expect(client.getQueryData(key)).toBe("first");
+        reads[1]!.resolve("second");
+        await wakes;
+        expect(client.getQueryData(key)).toBe("second");
+        expect(reads).toHaveLength(2);
+      } finally {
+        unsubscribe();
+        client.clear();
+      }
+    }
+  );
+  it.each([
     { name: "hash function", options: { queryKeyHashFn: () => "custom-monitor" } },
     { name: "explicit hash", options: { queryHash: "custom-monitor" } },
   ])("Should invalidate exact reads with a per-query $name", async ({ options }) => {
@@ -804,5 +894,378 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 
     const descendants = sessionDescendantsOptions(primarySessionFixture, "cmp_dev");
     expect(descendants.queryKey.slice(0, 2)).toEqual(["computer", "cmp_dev"]);
+  });
+});
+
+describe("session detail cache deduplication, delta coalescing, bounds, and memoized derivations (#2295)", () => {
+  it("Should mirror scoped and workspace detail payloads without breaching profile or computer isolation", () => {
+    const client = new QueryClient();
+    const marketingSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess_mirror",
+      workspace_id: "ws_alpha",
+      profile_name: "marketing",
+    };
+
+    mirrorSessionDetailToScoped(client, marketingSession);
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", "marketing"))).toEqual(
+      marketingSession
+    );
+    // Foreign profile and aggregate lenses must remain empty so 404 deep-link checks still run.
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", "default"))).toBeUndefined();
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", PROFILE_AGGREGATE))).toBeUndefined();
+
+    const userSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess_user_mirror",
+      workspace_id: "",
+      scope: "user",
+      profile_name: "default",
+    };
+    mirrorSessionScopedToDetail(client, userSession);
+    expect(
+      client.getQueryData(sessionKeys.detail(USER_SCOPE_SELECTOR, "sess_user_mirror"))
+    ).toEqual(userSession);
+    expect(client.getQueryData(sessionKeys.detail("ws_alpha", "sess_user_mirror"))).toBeUndefined();
+
+    mirrorSessionDetailToScoped(client, marketingSession, "cmp_remote");
+    expect(
+      client.getQueryData(
+        sessionKeys.forComputer("cmp_remote").byId("sess_mirror", PROFILE_AGGREGATE)
+      )
+    ).toEqual(marketingSession);
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", PROFILE_AGGREGATE))).toBeUndefined();
+
+    // An out-of-order response whose fetch started before a newer sibling write (or was aborted)
+    // must not overwrite the newer sibling cache entry.
+    const newerSession: SessionPayload = {
+      ...marketingSession,
+      name: "Newer Session Title",
+      state: "stopped",
+    };
+    const olderSession: SessionPayload = {
+      ...marketingSession,
+      name: "Stale Session Title",
+      state: "active",
+    };
+    const detailKey = sessionKeys.detail("ws_alpha", "sess_mirror");
+    client.setQueryData(detailKey, newerSession, { updatedAt: 20_000 });
+    mirrorSessionScopedToDetail(client, olderSession, undefined, { startedAt: 19_000 });
+    expect(client.getQueryData(detailKey)).toEqual(newerSession);
+
+    const abortedController = new AbortController();
+    abortedController.abort();
+    mirrorSessionScopedToDetail(client, olderSession, undefined, {
+      signal: abortedController.signal,
+      startedAt: 25_000,
+    });
+    expect(client.getQueryData(detailKey)).toEqual(newerSession);
+
+    client.clear();
+  });
+
+  it("Should coalesce rapid delta detail invalidations and never abort in-flight session fetches", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    const byIdKey = sessionKeys.byId("sess_live", "default");
+    let resolveFirst!: (value: string) => void;
+    const signals: AbortSignal[] = [];
+    const read = vi.fn(({ signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      if (signals.length === 1) {
+        return new Promise<string>(resolve => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve("fresh");
+    });
+    const observer = new QueryObserver(client, {
+      queryKey: byIdKey,
+      queryFn: read,
+      initialData: "initial",
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      const invalidate = createSessionLiveQueryInvalidator(
+        client,
+        "ws_alpha",
+        "sess_live",
+        undefined,
+        5_000
+      );
+      const first = invalidate("delta");
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // A rapid delta inside the coalesce window neither aborts nor refetches again.
+      now.mockReturnValue(10_000 + SESSION_DELTA_DETAIL_REFRESH_MS - 1);
+      await invalidate("delta");
+      expect(signals[0]?.aborted).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // Even a non-delta wake while the first read is still in flight preserves the in-flight read.
+      const nonDelta = invalidate();
+      expect(signals[0]?.aborted).toBe(false);
+
+      resolveFirst("first-done");
+      await Promise.all([first, nonDelta]);
+
+      // Once the delta window elapses, the next delta triggers a fresh read cleanly.
+      now.mockReturnValue(10_000 + SESSION_DELTA_DETAIL_REFRESH_MS * 2);
+      await invalidate("delta");
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(signals.every(signal => !signal.aborted)).toBe(true);
+    } finally {
+      unsubscribe();
+      now.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("Should cap inactive transcript and tool-artifact caches while retaining active and excluded entries", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const activeKey = sessionKeys.transcript("ws_alpha", "sess_active");
+    client.setQueryData(activeKey, { pages: [], pageParams: [] }, { updatedAt: 1 });
+    const observer = new QueryObserver(client, {
+      queryKey: activeKey,
+      queryFn: async () => ({ pages: [], pageParams: [] }),
+      enabled: false,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      const totalInactive = MAX_INACTIVE_TRANSCRIPT_CACHES + 4;
+      for (let i = 0; i < totalInactive; i++) {
+        client.setQueryData(
+          sessionKeys.transcript("ws_alpha", `sess_${i}`),
+          { pages: [], pageParams: [] },
+          { updatedAt: 100 + i }
+        );
+      }
+      const excludedKey = sessionKeys.transcript("ws_alpha", "sess_0");
+      const evicted = pruneInactiveSessionTranscripts(client, excludedKey);
+      expect(evicted).toBe(3);
+      expect(client.getQueryData(activeKey)).toBeDefined();
+      expect(client.getQueryData(excludedKey)).toBeDefined();
+      expect(client.getQueryData(sessionKeys.transcript("ws_alpha", "sess_1"))).toBeUndefined();
+      expect(
+        client.getQueryData(sessionKeys.transcript("ws_alpha", `sess_${totalInactive - 1}`))
+      ).toBeDefined();
+
+      const totalArtifacts = MAX_INACTIVE_ARTIFACT_CACHES + 3;
+      for (let i = 0; i < totalArtifacts; i++) {
+        client.setQueryData(
+          sessionKeys.toolArtifact("ws_alpha", `artifact://item-${i}`),
+          { pages: [], pageParams: [] },
+          { updatedAt: 200 + i }
+        );
+      }
+      expect(pruneInactiveToolArtifacts(client)).toBe(3);
+      expect(
+        client.getQueryData(sessionKeys.toolArtifact("ws_alpha", "artifact://item-0"))
+      ).toBeUndefined();
+      expect(
+        client.getQueryData(
+          sessionKeys.toolArtifact("ws_alpha", `artifact://item-${totalArtifacts - 1}`)
+        )
+      ).toBeDefined();
+    } finally {
+      unsubscribe();
+      client.clear();
+    }
+  });
+
+  it("Should return referentially stable memoized results for transcript, interaction, and sequence derivations", () => {
+    const messages: ThreadMessage[] = [
+      {
+        id: "m-1",
+        role: "assistant",
+        createdAt: new Date(0),
+        content: [{ type: "text", text: "Hello" }],
+        status: { type: "complete", reason: "stop" },
+        metadata: {
+          unstable_state: null,
+          unstable_annotations: [],
+          unstable_data: [],
+          steps: [],
+          custom: {},
+        },
+      },
+    ];
+    expect(transcriptMessageIDs(messages)).toBe(transcriptMessageIDs(messages));
+    expect(derivePendingPermissions(messages)).toBe(derivePendingPermissions(messages));
+    expect(deriveDecidedPermissionRequestIds(messages)).toBe(
+      deriveDecidedPermissionRequestIds(messages)
+    );
+    expect(derivePendingClarifyRequestIds(messages)).toBe(derivePendingClarifyRequestIds(messages));
+
+    const rows: SessionInteractionRecord[] = [
+      {
+        interaction_id: "int-1",
+        session_id: "sess-1",
+        kind: "permission",
+        provider_request_id: "req-1",
+        status: "resolved",
+        resolved_by: "operator",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    expect(expiredInteractionsByRequest(rows)).toBe(expiredInteractionsByRequest(rows));
+    expect(resolvedInteractionsByRequest(rows)).toBe(resolvedInteractionsByRequest(rows));
+
+    const entries: NormalizedSessionTranscriptEntry[] = [
+      {
+        sequence: 1,
+        start_sequence: 1,
+        message: {
+          id: "m-1",
+          role: "assistant",
+          parts: [{ type: "text", text: "Hello", state: "done" }],
+        },
+      },
+    ];
+    expect(indexTranscriptSequences(entries)).toBe(indexTranscriptSequences(entries));
+  });
+
+  it.each([
+    { code: "route_not_found", status: 404, polls: false },
+    { code: undefined, status: 405, polls: false },
+    { code: "computer_not_found", status: 404, polls: false },
+    { code: "profile_not_found", status: 404, polls: true },
+    { code: "session_labels_unavailable", status: 503, polls: true },
+  ])(
+    "Should set remote catalog polling to $polls for $status $code and recover after refresh",
+    async ({ code, status, polls }) => {
+      vi.useFakeTimers();
+      const client = new QueryClient();
+      const catalog: SessionLabelCatalogResponse = { revision: "c1", groups: [], labels: [] };
+      const fetchCatalog = vi
+        .fn(async () => catalog)
+        .mockRejectedValueOnce(
+          new SessionLabelApiError("Catalog unavailable", status, undefined, { code })
+        );
+      const observer = new QueryObserver(client, {
+        ...sessionLabelCatalogOptions("default", "cmp_omarchy"),
+        queryFn: fetchCatalog,
+      });
+      const unsubscribe = observer.subscribe(() => {});
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(observer.getCurrentResult().isError).toBe(true);
+        await vi.advanceTimersByTimeAsync(REMOTE_SESSION_REFETCH_MS);
+        expect(fetchCatalog).toHaveBeenCalledTimes(polls ? 2 : 1);
+        await observer.refetch();
+        expect(observer.getCurrentResult().data).toEqual(catalog);
+        const before = fetchCatalog.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(REMOTE_SESSION_REFETCH_MS);
+        expect(fetchCatalog).toHaveBeenCalledTimes(before + 1);
+      } finally {
+        unsubscribe();
+        client.clear();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  // UT-003: Distinct base identities only for stable label query inputs; preserve label_sort_order
+  // sequence without sorting; cursor stays outside the base key.
+  // Invariant: a catalog row keeps its object while its session is unchanged, wherever the order or
+  // a page boundary moves it, and a changed or removed session never keeps a stale row.
+  it("Should keep unchanged catalog rows referentially stable when the order moves them", () => {
+    const row = (id: string, name = id): SessionPayload => ({
+      ...structuredClone(primarySessionFixture),
+      id,
+      name,
+    });
+    const page = (sessions: SessionPayload[], ancestors: SessionPayload[] = []) => ({
+      sessions,
+      ancestors,
+      page: { has_more: false, limit: 50, total: sessions.length },
+    });
+    for (const options of [sessionCatalogOptions({}), sessionBoardPageOptions({})]) {
+      const client = new QueryClient();
+      const write = (pages: ReturnType<typeof page>[]) => {
+        client.setQueryDefaults(options.queryKey, { structuralSharing: options.structuralSharing });
+        return client.setQueryData(options.queryKey, {
+          pages,
+          pageParams: pages.map(() => undefined),
+        } as never)! as unknown as { pages: ReturnType<typeof page>[] };
+      };
+      const first = write([page([row("a"), row("b"), row("c")], [row("root")]), page([row("d")])]);
+      const [a, b, c] = first.pages[0]!.sessions;
+      const d = first.pages[1]!.sessions[0];
+
+      const same = write([page([row("a"), row("b"), row("c")], [row("root")]), page([row("d")])]);
+      expect(same).toBe(first);
+
+      const moved = write([
+        page([row("d"), row("a"), row("b", "Renamed")], [row("root")]),
+        page([row("c")]),
+      ]);
+      expect(moved.pages[0]!.sessions[0]).toBe(d);
+      expect(moved.pages[0]!.sessions[1]).toBe(a);
+      expect(moved.pages[0]!.sessions[2]).not.toBe(b);
+      expect(moved.pages[0]!.sessions[2]!.name).toBe("Renamed");
+      expect(moved.pages[1]!.sessions[0]).toBe(c);
+      expect(moved.pages[0]!.ancestors).toBe(first.pages[0]!.ancestors);
+
+      const removed = write([page([row("a")])]);
+      expect(removed.pages.map(item => item.sessions)).toEqual([[a]]);
+      expect(removed.pages[0]!.page.total).toBe(1);
+    }
+    const single = sessionCatalogPageQueryOptions({});
+    const share = single.structuralSharing as (
+      held: unknown,
+      next: unknown
+    ) => ReturnType<typeof page>;
+    const held = page([row("a"), row("b")]);
+    expect(share(held, page([row("b"), row("a")])).sessions).toEqual([
+      held.sessions[1],
+      held.sessions[0],
+    ]);
+    expect(share(held, page([row("b"), row("a")])).sessions[0]).toBe(held.sessions[1]);
+  });
+
+  it("Should key label catalogs, root labels, and label list queries by owner, bucket, order, and revision without sorting label_sort_order (UT-003)", () => {
+    const localDefault = sessionLabelCatalogOptions("default", "local").queryKey;
+    const localWork = sessionLabelCatalogOptions("work", "local").queryKey;
+    const remoteDefault = sessionLabelCatalogOptions("default", "cmp_omarchy").queryKey;
+    const archivedDefault = sessionArchivedLabelsOptions("default", "local").queryKey;
+    expect(localDefault).not.toEqual(localWork);
+    expect(localDefault).not.toEqual(remoteDefault);
+    expect(localDefault).not.toEqual(archivedDefault);
+
+    const rootA = sessionRootLabelsOptions(
+      { workspaceId: "ws-1", sessionId: "s-1", profile: "default" },
+      "local"
+    ).queryKey;
+    const rootB = sessionRootLabelsOptions(
+      { workspaceId: "ws-1", sessionId: "s-1", profile: "default" },
+      "cmp_omarchy"
+    ).queryKey;
+    expect(rootA).not.toEqual(rootB);
+
+    const orderAB = normalizeSessionListFilters({
+      label_sort_group: "g-prio",
+      label_sort_order: ["l-urgent", "l-high"],
+      label_catalog_revision: "c2",
+      label_group_by: "g-prio",
+      label_bucket: "l-urgent",
+      label_view: "threads",
+    });
+    const orderBA = normalizeSessionListFilters({
+      label_sort_group: "g-prio",
+      label_sort_order: ["l-high", "l-urgent"],
+      label_catalog_revision: "c2",
+      label_group_by: "g-prio",
+      label_bucket: "l-urgent",
+      label_view: "threads",
+    });
+    const otherBucket = normalizeSessionListFilters({ ...orderAB, label_bucket: "none" });
+    expect(orderAB.label_sort_order).toEqual(["l-urgent", "l-high"]);
+    expect(orderBA.label_sort_order).toEqual(["l-high", "l-urgent"]);
+    expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(orderBA));
+    expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(otherBucket));
   });
 });

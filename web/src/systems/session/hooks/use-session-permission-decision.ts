@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "@compozy/client-core";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -5,7 +6,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 
 import { approveSession, type PermissionDecision } from "../adapters/session-api";
-import type { PermissionRequest } from "../types";
 import { sessionExpiredInteractionsOptions } from "../lib/query-options";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { createSessionPermissionDecisionLogic } from "./session-permission-decision-store";

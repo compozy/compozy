@@ -1280,3 +1280,110 @@ func TestProviderCredentialSourceLabels(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderAuthLanguage(t *testing.T) {
+	t.Run("Should format the verdict and keep credential names, source values and machine fields", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := providerAuthStatusRecord{
+			Provider: "active", State: "needs_login", AuthMode: "native_cli", Code: "needs_login",
+			DisplayName: "Presence", Message: "Sign in locally with compozy provider auth login active.",
+			Login: authproviders.ProviderLoginDescriptor{
+				Configured: true, Presence: authproviders.ProviderLoginPresencePresent,
+				RecommendedAction: authproviders.ProviderFailureActionLogin, Executable: "running",
+			},
+			Credentials: []providerCredentialStatusItem{{
+				Name: "missing", TargetEnv: "SECRET", Source: "profile active (override)", Required: true,
+			}},
+		}
+		bundle := providerAuthStatusBundle(record)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"login necessário", "needs_login", "CLI nativa",
+			"Faça login localmente com compozy provider auth login active.",
+			"fazer login", "running", "missing", "SECRET", "perfil active (substituição)", "sim", "não",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("auth status = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "needs_login") || !strings.Contains(toon, "native_cli") {
+			t.Fatalf("auth TOON = %q, %v", toon, err)
+		}
+		data, err := json.Marshal(bundle.jsonValue)
+		if err != nil || !strings.Contains(string(data), "profile active (override)") {
+			t.Fatalf("auth JSON = %s, %v", data, err)
+		}
+	})
+	t.Run("Should only translate the diagnostic prefix on remote probes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := providerAuthProbeBundle(contract.ProviderAuthProbeResponse{
+			Provider: "active",
+			AuthStatus: contract.ProviderAuthStatusPayload{
+				State:   "unknown",
+				Message: "Provider ACP probe failed: active",
+			},
+			Probe: &contract.ProviderAuthProbeResult{Stderr: "No auth required."},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Falha na verificação ACP do provider: active") ||
+			!strings.Contains(got, "No auth required.") {
+			t.Fatalf("remote probe = %q, %v", got, err)
+		}
+	})
+	t.Run("Should keep provider display names apart from catalog values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := providerListBundle(contract.ProviderListResponse{Providers: []contract.ProviderSummaryPayload{{
+			Name: "active", DisplayName: "authenticated", Enabled: true,
+			AuthStatus: contract.ProviderAuthStatusPayload{State: "authenticated", Mode: "bound_secret"},
+		}}})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "authenticated") || !strings.Contains(got, "autenticado") ||
+			!strings.Contains(got, "segredo vinculado") || !strings.Contains(got, "sim") {
+			t.Fatalf("provider list = %q, %v", got, err)
+		}
+	})
+}
+
+func TestProviderLoginLanguage(t *testing.T) {
+	t.Run("Should keep the command and config path for a provider without native login", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := providerMissingAuthLoginCommandError("active", compozyconfig.ProviderConfig{
+			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+		})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `o provider "active" não define auth_login_command`) ||
+			!strings.Contains(got, "configure providers.active.auth_login_command") ||
+			!strings.Contains(err.Error(), "set providers.active.auth_login_command") {
+			t.Fatalf("human login failure = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should preserve agy command overrides and login instructions", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := providerMissingNativeCLIError("agy", compozyconfig.ProviderConfig{}, &providerNativeCLIStatusRecord{
+			Command: "agy_acp_server", Source: "auth_login_command",
+		})
+		got, ok := renderHumanExecutionError(err)
+		const hint = "O servidor independente" //nolint:misspell // pt-BR catalog text
+		if !ok || !strings.Contains(got, hint) || !strings.Contains(got, "providers.agy.auth_login_command") ||
+			!strings.Contains(got, "compozy provider auth login agy") ||
+			!strings.Contains(err.Error(), "The standalone server in providers.agy.auth_login_command") {
+			t.Fatalf("human agy hint = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should keep ACP method IDs and pass through unrelated failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := mapACPLoginError("running", false, &acp.AuthMethodUnavailableError{MethodID: "running"})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `método ACP "running"`) || !strings.Contains(err.Error(), "not advertised") {
+			t.Fatalf("human method = %q, machine = %v", got, err)
+		}
+		other := errors.New("active")
+		if !errors.Is(mapACPLoginError("running", false, other), other) {
+			t.Fatal("unexpected replacement of provider failure")
+		}
+	})
+}

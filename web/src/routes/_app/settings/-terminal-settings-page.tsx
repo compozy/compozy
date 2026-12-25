@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type SetStateAction } from "react";
 
 import { useSettingsGeneralPage } from "@/systems/settings/hooks/use-settings-general-page";
@@ -57,12 +60,19 @@ export function TerminalSettingsPage() {
       draft={page.draft}
       projection={projection}
       restart={page.restart}
+      resetRevision={page.resetRevision}
       saveBarState={saveBarState}
       setDraft={page.setDraft}
       setValidationError={setValidationError}
       validationErrors={validationErrors}
-      onReset={page.handleReset}
-      onReload={page.handleReloadLatest}
+      onReset={() => {
+        setValidationErrors({});
+        page.handleReset();
+      }}
+      onReload={() => {
+        setValidationErrors({});
+        page.handleReloadLatest();
+      }}
       onReapply={page.handleReapply}
       onSave={page.handleSave}
     />
@@ -73,6 +83,7 @@ function TerminalSettingsLoaded({
   draft,
   projection,
   restart,
+  resetRevision,
   saveBarState,
   setDraft,
   setValidationError,
@@ -85,6 +96,7 @@ function TerminalSettingsLoaded({
   draft: NonNullable<ReturnType<typeof useSettingsGeneralPage>["draft"]>;
   projection: ReturnType<typeof readTerminalSettings>;
   restart: ReturnType<typeof useSettingsGeneralPage>["restart"];
+  resetRevision: number;
   saveBarState: ReturnType<typeof useSettingsSaveBarState>;
   setDraft: ReturnType<typeof useSettingsGeneralPage>["setDraft"];
   setValidationError: (key: string) => (message: string | null) => void;
@@ -94,11 +106,17 @@ function TerminalSettingsLoaded({
   onReapply: () => void;
   onSave: () => void;
 }) {
-  const mergedErrors = mergeTerminalSettingsErrors(validationErrors, projection.invalidKeys);
+  const locale = useLocale();
+
+  const mergedErrors = mergeTerminalSettingsErrors(
+    validationErrors,
+    projection.invalidKeys,
+    locale
+  );
 
   return (
     <SettingsPageFrame
-      description="Changes apply to the next open or attach."
+      description={m.web_routes_terminal_changes({}, { locale })}
       restart={restart}
       saveBar={
         <SettingsSaveBar
@@ -115,6 +133,7 @@ function TerminalSettingsLoaded({
       {projection.status === "ready" ? (
         <TerminalSettingsSections
           draft={projection.values}
+          resetRevision={resetRevision}
           setDraft={update =>
             setDraft(previous => {
               const current = previous ?? draft;
@@ -131,11 +150,12 @@ function TerminalSettingsLoaded({
 
 function mergeTerminalSettingsErrors(
   validationErrors: Record<string, string | null>,
-  invalidKeys: readonly TerminalSettingsKey[]
+  invalidKeys: readonly TerminalSettingsKey[],
+  locale: Locale = getLocale()
 ): Record<string, string | null> {
   const next = { ...validationErrors };
   for (const key of invalidKeys) {
-    if (next[key] == null) next[key] = terminalSettingsInvalidKeyMessage(key);
+    if (next[key] == null) next[key] = terminalSettingsInvalidKeyMessage(key, locale);
   }
   return next;
 }

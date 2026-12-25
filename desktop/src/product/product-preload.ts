@@ -1,5 +1,10 @@
-import { contextBridge, ipcRenderer } from "electron";
+import type { Locale, LocalePreference } from "@compozy/i18n";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
+import { createBrowserBridge } from "../browser/renderer-bridge";
+import { pageZoomForKey, PRODUCT_ZOOM_CHANNEL } from "../window/zoom-policy";
+
+import { createProductRoutes } from "./product-routes";
 import {
   PRODUCT_IPC_CHANNEL,
   isProductEvent,
@@ -34,8 +39,29 @@ async function invoke<M extends ProductMethod>(
   return response;
 }
 
+// Resolve focus on the key event itself. A focus-change IPC can arrive after
+// a shortcut when the operator moves between a terminal and another window.
+window.addEventListener(
+  "keydown",
+  event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    const terminal =
+      event.target instanceof Element && !!event.target.closest('[data-slot="terminal-view"]');
+    const direction = pageZoomForKey(event, terminal, process.platform);
+    if (!direction) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    ipcRenderer.send(PRODUCT_ZOOM_CHANNEL, direction);
+  },
+  true
+);
+
+// Capture daemon mount requests before the product renderer subscribes.
+const browser = createBrowserBridge(ipcRenderer);
+
 contextBridge.exposeInMainWorld("compozyShell", {
   platform: process.platform,
+  browser,
   on(event: string, listener: (value: unknown) => void): () => void {
     if (!isProductEvent(event)) {
       throw new Error("The product event is not supported.");
@@ -51,12 +77,21 @@ contextBridge.exposeInMainWorld("compozyShell", {
     ipcRenderer.on(event, wrapped);
     return () => ipcRenderer.removeListener(event, wrapped);
   },
+  routes: createProductRoutes(ipcRenderer),
   globalShortcuts: {
     async sync(bindings: GlobalShortcutBinding[]): Promise<GlobalShortcutRegistration[]> {
       return await invoke("global_shortcuts.sync", { bindings });
     },
     async status(): Promise<GlobalShortcutRegistration[]> {
       return await invoke("global_shortcuts.status", {});
+    },
+  },
+  locale: {
+    async get(): Promise<LocalePreference | null> {
+      return await invoke("locale.get", {});
+    },
+    async set(preference: LocalePreference, locale: Locale): Promise<void> {
+      await invoke("locale.set", { preference, locale });
     },
   },
   theme: {
@@ -70,6 +105,10 @@ contextBridge.exposeInMainWorld("compozyShell", {
       const params: AttentionBadgeParams = { count };
       await invoke("attention.set_badge", params);
     },
+    /** Brings the product window forward, also from the Dock or the taskbar. */
+    async reveal(): Promise<void> {
+      await invoke("attention.reveal", {});
+    },
   },
   dialogs: {
     /** Opens the native folder dialog; resolves the chosen absolute path or `null` on cancel. */
@@ -78,6 +117,10 @@ contextBridge.exposeInMainWorld("compozyShell", {
     },
   },
   files: {
+    // Electron keeps native paths out of the renderer's File objects.
+    getDroppedFilePath(file: File): string {
+      return webUtils.getPathForFile(file);
+    },
     async listOpenTargets() {
       return await invoke("files.list_open_targets", {});
     },

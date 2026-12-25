@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useEffect } from "react";
@@ -12,7 +14,7 @@ import {
   invalidateSessionMutationQueries,
   useClearSessionConversation,
   useStopSession,
-  useSessionTranscriptThreadMessages,
+  useSessionTranscriptHasMessages,
   canPromptSession,
   isSessionRunning,
   isUserControllableSession,
@@ -44,14 +46,17 @@ export function useSessionPageControls(
   session: SessionPayload,
   options: UseSessionPageControlsOptions = {}
 ) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId(session.computerId);
   const remote = isRemoteComputerId(computerId);
   const aui = useAui();
   const queryClient = useQueryClient();
   const workspaceId = options.workspaceId ?? "";
   const getRuntimeSnapshot = options.getRuntimeSnapshot;
-  const messages = useAuiState(state => state.thread.messages);
-  const transcriptMessages = useSessionTranscriptThreadMessages();
+  // Only the presence of messages matters here: the arrays change on every streamed delta.
+  const hasLiveMessages = useAuiState(state => state.thread.messages.length > 0);
+  const hasTranscriptMessages = useSessionTranscriptHasMessages();
   const isRunning = useAuiState(state => state.thread.isRunning);
   const stopMutation = useStopSession();
   const unarchiveMutation = useUnarchiveSession();
@@ -110,7 +115,7 @@ export function useSessionPageControls(
         );
         return verdict;
       },
-      failureMessage: "Failed to stop the current prompt.",
+      failureMessage: m.web_core_failed_to_stop_the_current_prompt({}, { locale }),
       scope: "turn",
       turnId: activeTurnId,
     });
@@ -123,7 +128,7 @@ export function useSessionPageControls(
     sessionControlsAvailability({
       controlsState,
       effectiveRunning,
-      hasConversationContent: messages.length > 0 || transcriptMessages.length > 0,
+      hasConversationContent: hasLiveMessages || hasTranscriptMessages,
       pending: { busyInputPending, isClearing, isUnarchiving },
       session,
       userControllable,
@@ -167,12 +172,12 @@ export function useSessionPageControls(
     unarchiveMutation.mutate(session, {
       onError: error => {
         console.error("Failed to unarchive session", error);
-        toast.error("Couldn't unarchive this session.");
+        toast.error(m.web_core_couldnt_unarchive_this_session({}, { locale }));
       },
     });
   };
 
-  const handleClear = () => {
+  const handleClear = (onCleared?: () => void) => {
     if (remote || controlsBusy || !userControllable || effectiveRunning) {
       return;
     }
@@ -180,6 +185,7 @@ export function useSessionPageControls(
     clearMutation.mutate(sessionId, {
       onSuccess: () => {
         aui.thread.reset();
+        onCleared?.();
       },
     });
   };
@@ -187,6 +193,8 @@ export function useSessionPageControls(
   return {
     canClear: !remote && canClear,
     canPrompt,
+    /** Why the last clear failed; null before an attempt and after a success. */
+    clearError: clearMutation.error?.message ?? null,
     canRetryStop: userControllable,
     allowBusyInput: canPrompt,
     busyInputDefaultMode: sessionBusyInputDefaultMode(session),
@@ -208,9 +216,9 @@ export function useSessionPageControls(
     isStopRetrying,
     isStopping,
     isUnarchiving,
-    messages,
     queueCap: busyInput.queueCap,
     queuedPrompts: busyInput.queuedPrompts,
+    resetClear: () => clearMutation.reset(),
     stopAttention,
     /** The daemon answered the last turn stop with `nothing-in-flight` (US-009.EC-2); cleared by the store after a few seconds. */
     stopCompletionNote: controlsState.stopCompletion !== null,

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -13,12 +14,12 @@ import {
 } from "../adapters/session-derive-api";
 import { sessionDetailOptions } from "../lib/query-options";
 import {
-  SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED,
-  SESSION_COMPOSER_SWITCH_COMMITTED,
-  SESSION_COMPOSER_SWITCH_FAILED,
-  SESSION_COMPOSER_SWITCH_OPEN_CHILD,
-  SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED,
-  SESSION_COMPOSER_SWITCH_UNAVAILABLE,
+  getSessionComposerSwitchAttachmentsRefused,
+  getSessionComposerSwitchCommitted,
+  getSessionComposerSwitchFailed,
+  getSessionComposerSwitchOpenChild,
+  getSessionComposerSwitchOpenChildFailed,
+  getSessionComposerSwitchUnavailable,
   sessionComposerSwitchAgents,
   sessionComposerSwitchTarget,
 } from "../lib/session-composer-agent-switch";
@@ -66,11 +67,14 @@ function newIdempotencyKey(): string {
 export function useSessionComposerAgentSwitch({
   session,
   workspaceId,
-  computerId = session.computerId,
+  computerId: ownerComputerId,
   offered,
   availabilityError = null,
   openInThisWindow,
 }: UseSessionComposerAgentSwitchInput) {
+  const locale = useLocale();
+
+  const computerId = ownerComputerId ?? session.computerId;
   const owner = use(AgentIdentityScopeContext);
   const sessionKey = sessionRowKeyFor(session, computerId);
   const remote = isRemoteComputerId(computerId);
@@ -116,7 +120,7 @@ export function useSessionComposerAgentSwitch({
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED
+          : getSessionComposerSwitchOpenChildFailed({}, { locale })
       );
     }
   };
@@ -137,9 +141,9 @@ export function useSessionComposerAgentSwitch({
     }
     const { childSessionId, quote } = created;
     toast.error(message, {
-      description: SESSION_COMPOSER_SWITCH_COMMITTED,
+      description: getSessionComposerSwitchCommitted({}, { locale }),
       action: {
-        label: SESSION_COMPOSER_SWITCH_OPEN_CHILD,
+        label: getSessionComposerSwitchOpenChild({}, { locale }),
         onClick: () => void openCommittedChild(childSessionId, quote),
       },
     });
@@ -152,12 +156,13 @@ export function useSessionComposerAgentSwitch({
   const refuse = (error: unknown, sentQuote: TerminalQuote | null) => {
     let created = committed;
     if (error instanceof SessionDeriveCommittedError) {
-      store.trigger.childCommitted({ childSessionId: error.childSessionId, quote: sentQuote });
-      created ??= { childSessionId: error.childSessionId, quote: sentQuote };
+      const child = { childSessionId: error.childSessionId, quote: sentQuote };
+      store.trigger.childCommitted(child);
+      created = committed ?? child;
     }
-    const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
+    const failure = error instanceof Error ? sessionDeriveFailureText(error, locale) : "";
     if (failure === null) return;
-    report(failure || SESSION_COMPOSER_SWITCH_FAILED, created);
+    report(failure || getSessionComposerSwitchFailed({}, { locale }), created);
   };
 
   const submit = async ({
@@ -169,11 +174,11 @@ export function useSessionComposerAgentSwitch({
   }): Promise<boolean> => {
     if (!chosenTarget || !armed) return false;
     if (!target) {
-      report(SESSION_COMPOSER_SWITCH_UNAVAILABLE, committed);
+      report(getSessionComposerSwitchUnavailable({}, { locale }), committed);
       return false;
     }
     if (attachmentCount > 0) {
-      report(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED, committed);
+      report(getSessionComposerSwitchAttachmentsRefused({}, { locale }), committed);
       return false;
     }
     const sentQuote = peekSessionTerminalQuote(sessionKey);
@@ -185,7 +190,7 @@ export function useSessionComposerAgentSwitch({
       message,
       idempotency_key: armed.idempotencyKey,
     };
-    try {
+    const send = async (): Promise<boolean> => {
       const result = await mutation.mutateAsync({
         workspaceId,
         computerId,
@@ -196,12 +201,15 @@ export function useSessionComposerAgentSwitch({
       });
       const child = result.session;
       if (result.derived.child_deleted || !child) {
-        toast.error(SESSION_COMPOSER_SWITCH_FAILED);
+        toast.error(getSessionComposerSwitchFailed({}, { locale }));
         return false;
       }
       // A retry that replays the created session lands with the quote that request carried.
       land(child, child.id === armed.committedChildId ? armed.committedQuote : sentQuote);
       return true;
+    };
+    try {
+      return await send();
     } catch (error) {
       refuse(error, sentQuote);
       return false;

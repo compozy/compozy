@@ -1,0 +1,423 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { BROWSER_WIRE } from "@/generated/browser-wire";
+import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
+import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
+import { listenForWake, type StreamWakeSources } from "@/lib/stream-wake";
+import { browserApi } from "../adapters/browser-api";
+import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
+import { browserClientId } from "./browser-client-id";
+import { disconnectAfter } from "./browser-closing-pages";
+import { BrowserFrameQueue, type ArrivedPicture } from "./browser-frame-queue";
+import { browserEventError, browserStreamError, COPY_TOO_LARGE } from "./browser-stream-error";
+import { BrowserStreamPicture } from "./browser-stream-picture";
+import {
+  offeredInput,
+  parseBrowserEvent,
+  type BrowserClientFeature,
+  type BrowserFrameViewport,
+  type BrowserWireEvent,
+  type BrowserWireInput,
+} from "./browser-wire-messages";
+import type { BrowserScope } from "../types";
+
+export { PAGE_RESIZED } from "./browser-stream-picture";
+export type {
+  BrowserFrameViewport,
+  BrowserPoint,
+  BrowserWireEvent,
+  BrowserWireInput,
+} from "./browser-wire-messages";
+
+export interface StreamDisplay {
+  dpr: number;
+  cssWidth: number;
+  cssHeight: number;
+  deviceWidth: number;
+  theme?: string;
+}
+const shownElsewhere = "browser_tab_shown_elsewhere";
+export type BrowserStreamState =
+  | "connecting"
+  | "live"
+  | "degraded"
+  | "reconnecting"
+  | "elsewhere"
+  | "error";
+export interface BrowserWireOptions {
+  scope: BrowserScope;
+  tabId: string;
+  readOnly: boolean;
+  wake?: StreamWakeSources;
+  onFrame: (
+    jpeg: ArrayBuffer,
+    signal: AbortSignal,
+    viewport?: BrowserFrameViewport
+  ) => Promise<void> | void;
+  onEvent: (event: BrowserWireEvent) => void;
+  onTabMissing?: () => void;
+  onStatus: (state: BrowserStreamState, reason?: string) => void;
+}
+
+/**
+ * `wide_window` needs an acknowledgment on arrival and a client that skips old pictures. The frame
+ * queue and the message handler below do both. With `page_info`, `navigation` names a new document
+ * only, so a new title does not end the picture and its input.
+ */
+const clientFeatures: BrowserClientFeature[] = ["wide_window", "page_info"];
+
+export class BrowserWireClient {
+  private socket?: WebSocket;
+  private controller?: AbortController;
+  private retry?: ReturnType<typeof setTimeout>;
+  private failures = 0;
+  private paused = false;
+  private loading = false;
+  private dialogOpen = false;
+  private fps?: number;
+  private display?: StreamDisplay;
+  private buttonHeld = false;
+  private displayWaits = false;
+  private supportsDisplay = false;
+  private awaitingControl = false;
+  private onScreen = { on_screen: false, focused: false };
+  private offScreen = false;
+  /** Ends the wait for the next connection. */
+  private resume?: () => void;
+  private supportsOnScreen = false;
+  /** The features of the daemon on the present connection. */
+  private readonly offered = new Set<string>();
+  private readonly picture = new BrowserStreamPicture();
+  private watchdog?: ReturnType<typeof setTimeout>;
+
+  setDisplay(next: StreamDisplay) {
+    const last = this.display;
+    if (
+      last?.cssWidth === next.cssWidth &&
+      last.cssHeight === next.cssHeight &&
+      last.dpr === next.dpr &&
+      last.deviceWidth === next.deviceWidth &&
+      last.theme === next.theme
+    )
+      return;
+    this.display = next;
+    this.displayWaits = true;
+    this.flushDisplay();
+  }
+  /**
+   * A new size ends the picture and its input, so it waits until the operator releases the button.
+   * A page with an open dialog does not answer a new size.
+   */
+  private flushDisplay() {
+    if (!this.displayWaits || this.buttonHeld || this.dialogOpen) return;
+    this.displayWaits = false;
+    this.publishDisplay();
+  }
+  /**
+   * Tells the daemon whether this client shows the page, and whether the operator works in it.
+   * Only a focused client gets what the page copies. The end of the stream clears both.
+   * A new connection wakes a sleeping page, so a lost stream waits until the page is on screen.
+   */
+  setOnScreen(shown: boolean, inFocus: boolean) {
+    const returns = shown && this.offScreen;
+    this.offScreen = !shown;
+    if (returns) this.resume?.();
+    const next = { on_screen: shown, focused: shown && inFocus };
+    if (next.on_screen === this.onScreen.on_screen && next.focused === this.onScreen.focused)
+      return;
+    this.onScreen = next;
+    void this.publishOnScreen();
+  }
+  private async publishOnScreen() {
+    const signal = this.controller?.signal;
+    if (!this.supportsOnScreen || !signal) return;
+    const client_id = await browserClientId();
+    if (!signal.aborted) this.send({ type: "on_screen", client_id, ...this.onScreen });
+  }
+  private publishDisplay() {
+    const display = this.display;
+    if (!display) return;
+    this.sendDisplay();
+    this.send({ type: "frame_cap", max_width: display.deviceWidth, max_fps: this.fps });
+  }
+  private sendDisplay() {
+    const display = this.display;
+    if (display && this.supportsDisplay) {
+      this.invalidatePaint({ resized: true });
+      this.send({
+        type: "display",
+        dpr: display.dpr,
+        css_width: display.cssWidth,
+        css_height: display.cssHeight,
+        theme: display.theme,
+        ...(this.offered.has("client_features") && { features: clientFeatures }),
+      });
+    }
+  }
+  private invalidatePaint({ paused = this.paused, resized = false } = {}) {
+    this.picture.invalidate({ resized });
+    this.paused = paused;
+    this.watch();
+  }
+  private watch() {
+    clearTimeout(this.watchdog);
+    const signal = this.controller?.signal;
+    if (this.paused || !signal || signal.aborted || this.socket?.readyState !== WebSocket.OPEN)
+      return;
+    this.watchdog = setTimeout(() => {
+      this.send({ type: "probe" });
+      this.watchdog = setTimeout(() => this.reconnect(signal), 3000);
+    }, 10000);
+  }
+  constructor(private readonly options: BrowserWireOptions) {}
+
+  start(options?: { takeover: true }) {
+    this.close();
+    this.failures = 0;
+    this.options.onStatus("connecting");
+    void this.connect(options?.takeover);
+  }
+  close() {
+    this.resume = undefined;
+    clearTimeout(this.retry);
+    clearTimeout(this.watchdog);
+    this.controller?.abort();
+    this.picture.reset();
+    this.supportsDisplay = false;
+    this.supportsOnScreen = false;
+    this.offered.clear();
+    this.awaitingControl = false;
+    this.buttonHeld = false;
+    this.displayWaits = false;
+    this.socket?.close();
+    this.socket = undefined;
+  }
+  /** Keeps only the control of a page that closes. Nothing more goes to it or comes from it. */
+  closeAfter(close: Promise<unknown>) {
+    const socket = this.socket;
+    if (socket?.readyState === WebSocket.OPEN) {
+      this.send({ type: "pause" });
+      this.socket = undefined;
+      disconnectAfter(close, socket);
+    }
+    this.close();
+  }
+  send(input: BrowserWireInput): boolean {
+    // The button is up, also when the page cannot get this message.
+    if (input.type === "mouse" && !input.buttons) this.releaseButton();
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (this.options.readOnly && !BROWSER_WIRE.read.some(kind => kind === input.type)) return false;
+    if (socket.bufferedAmount > BROWSER_WIRE.limits.max_buffered_bytes) {
+      socket.close(4000, "Backpressure");
+      return false;
+    }
+    const pageInput =
+      ["mouse", "wheel", "text", "key"].includes(input.type) ||
+      // A reader gets no frames. The daemon checks its wheel against the page of this moment.
+      (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
+    if (pageInput && (this.paused || !this.picture.accepts(input))) return false;
+    const message = offeredInput(input, this.offered);
+    if (!message) return false;
+    socket.send(JSON.stringify(pageInput ? { ...message, ...this.picture.stamp(input) } : message));
+    // Only a press on the page has a release that is sure to follow.
+    if (input.type === "mouse" && input.action === "mousePressed") this.buttonHeld = true;
+    return true;
+  }
+  private releaseButton() {
+    this.buttonHeld = false;
+    if (!this.displayWaits) return;
+    // This release, and the buttons and keys that end with it in the same task, go first.
+    queueMicrotask(() => this.flushDisplay());
+  }
+  pause(paused: boolean) {
+    if (paused === this.paused) return;
+    this.invalidatePaint({ paused });
+    this.releaseButton();
+    if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
+  }
+  /** A page can load for a long time before its first picture. The end of the load starts the wait. */
+  setLoading(loading: boolean) {
+    if (loading === this.loading) return;
+    this.loading = loading;
+    this.watch();
+  }
+  /** An open dialog stops the pictures too. The connection stays while the daemon answers. */
+  setDialogOpen(open: boolean) {
+    if (open === this.dialogOpen) return;
+    this.dialogOpen = open;
+    this.watch();
+    this.flushDisplay();
+  }
+  setFrameCap(fps: number) {
+    if (!Number.isFinite(fps)) return;
+    this.fps = Math.max(0, Math.min(60, Math.round(fps)));
+    this.send({ type: "frame_cap", max_fps: this.fps });
+  }
+  private reconnect(signal: AbortSignal) {
+    if (signal.aborted) return;
+    this.close();
+    const delay = Math.min(15000, 400 * 2 ** this.failures++);
+    this.options.onStatus(this.offScreen ? "connecting" : "reconnecting");
+    // Only listen while a retry is pending. A burst of wake events spends one ticket.
+    this.controller = new AbortController();
+    const wake = this.controller;
+    const retry = () => {
+      if (wake.signal.aborted || this.offScreen) return;
+      this.resume = undefined;
+      wake.abort();
+      clearTimeout(this.retry);
+      void this.connect();
+    };
+    const resume = () => {
+      this.failures = 0;
+      retry();
+    };
+    this.resume = resume;
+    listenForWake(resume, wake.signal, this.options.wake);
+    this.retry = setTimeout(retry, delay);
+  }
+  private showElsewhere() {
+    this.close();
+    this.options.onStatus("elsewhere");
+  }
+  private async connect(takeover = false) {
+    const { scope, tabId, readOnly, onStatus } = this.options;
+    this.controller = new AbortController();
+    const { signal } = this.controller;
+    try {
+      const { ticket } = await browserApi.attachTicket(
+        scope,
+        tabId,
+        readOnly ? { mode: "read" } : { mode: "operate", ...(takeover && { takeover }) },
+        signal
+      );
+      if (signal.aborted) return;
+      let url = browserStreamUrl(scope, tabId, ticket);
+      // Receive the daemon's capabilities and apply the display before the first capture.
+      this.awaitingControl = this.display !== undefined;
+      const initiallyPaused = this.paused;
+      if (initiallyPaused || this.awaitingControl) url += "&paused=true";
+      if (isHostedBrowserMode())
+        url = appendHostedStreamTicket(url, await acquireHostedStreamTicket(url, signal));
+      if (signal.aborted) return;
+      const socket = new WebSocket(url);
+      this.socket = socket;
+      this.listen(socket, signal, initiallyPaused);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof BrowserApiError && error.code === shownElsewhere) {
+        this.showElsewhere();
+        return;
+      }
+      if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
+        onStatus("error", browserStreamError(error.message));
+        if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
+      } else this.reconnect(signal);
+    }
+  }
+  private async show({ jpeg, paint, viewport }: ArrivedPicture, signal: AbortSignal) {
+    const { onFrame, onStatus } = this.options;
+    if (paint.aborted || signal.aborted) return;
+    try {
+      await onFrame(jpeg, paint, viewport);
+      if (paint.aborted || signal.aborted) return;
+      this.picture.drawn();
+      this.failures = 0;
+      onStatus("live");
+      this.watch();
+    } catch {
+      if (paint.aborted || signal.aborted) return;
+      this.picture.failed();
+      this.watch();
+      onStatus(
+        "degraded",
+        m.browser_the_last_frame_could_not_be_displayed({}, { locale: getLocale() })
+      );
+    }
+  }
+  private listen(socket: WebSocket, signal: AbortSignal, initiallyPaused: boolean) {
+    const { onStatus, onEvent } = this.options;
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => {
+      if (signal.aborted) return;
+      this.watch();
+      if (this.paused) this.send({ type: "pause" });
+      else if (initiallyPaused && !this.awaitingControl) this.send({ type: "resume" });
+      if (this.display) this.publishDisplay();
+      else if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
+    };
+    socket.onclose = event => {
+      if (signal.aborted) return;
+      if (event.reason === shownElsewhere) this.showElsewhere();
+      else this.reconnect(signal);
+    };
+    socket.onerror = () => {
+      if (!signal.aborted) socket.close();
+    };
+    const pictures = new BrowserFrameQueue(picture => this.show(picture, signal));
+    socket.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (signal.aborted) return;
+      if (data instanceof ArrayBuffer) {
+        if (data.byteLength > BROWSER_WIRE.limits.max_buffered_bytes) {
+          this.reconnect(signal);
+          return;
+        }
+        // The answer tells the state of the link only, so it does not wait for the decode.
+        this.send({ type: "ack" });
+        const { signal: paint, viewport } = this.picture;
+        if (paint.aborted || this.paused) return;
+        if (data.byteLength) pictures.push({ jpeg: data, paint, viewport });
+        else if (this.picture.shown || this.loading || this.dialogOpen) this.watch();
+        return;
+      }
+      if (typeof data !== "string") return;
+      try {
+        const event = parseBrowserEvent(data);
+        if (!event) return;
+        if (event.type === "control") {
+          for (const feature of event.features ?? []) this.offered.add(feature);
+          if (event.features?.includes("resize_keys")) this.picture.resizeKeys = true;
+          if (event.features?.includes("client_features")) this.picture.resizeMotion = true;
+          if (event.features?.includes("display") && !this.supportsDisplay) {
+            this.supportsDisplay = true;
+            if (this.dialogOpen) this.displayWaits = true;
+            else this.sendDisplay();
+          }
+          if (event.features?.includes("on_screen") && !this.supportsOnScreen) {
+            this.supportsOnScreen = true;
+            void this.publishOnScreen();
+          }
+          if (this.awaitingControl) {
+            this.awaitingControl = false;
+            if (!this.paused) this.send({ type: "resume" });
+          }
+        }
+        if (event.type === "navigation") this.invalidatePaint();
+        if (event.type === "viewport") {
+          if (!this.picture.resize(event)) return;
+          this.watch();
+        }
+        if (event.type === "frame_meta") {
+          if (this.picture.announce(event)) this.watch();
+          return;
+        }
+        // Keep the page interactive after a stale answer, a refused copy or a repainted display.
+        if (
+          event.type === "error" &&
+          event.code !== "browser_stale_ref" &&
+          event.code !== COPY_TOO_LARGE &&
+          (event.code !== "browser_display_failed" || !this.picture.shown)
+        ) {
+          onStatus("degraded", browserEventError(event));
+        }
+        onEvent(event);
+      } catch {
+        onStatus(
+          "degraded",
+          m.browser_the_browser_sent_an_invalid_message({}, { locale: getLocale() })
+        );
+      }
+    };
+  }
+}

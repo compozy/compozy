@@ -46,12 +46,25 @@ type ComputerRequestAuth struct {
 }
 
 func computerView(row store.ControlComputer, now time.Time) Computer {
-	return Computer{
+	view := Computer{
 		ID: row.ID, AccountID: row.AccountID, Name: row.Name, Platform: row.Platform, Version: row.Version,
 		TLSRootSHA256: row.TLSRootSHA256, RemoteEnabled: row.RemoteEnabled, PlanLimited: row.PlanLimited,
 		Online:    row.RemoteEnabled && row.LinkID != "" && now.Before(row.LastControlAt.Add(remoteproto.LeaseTTL)),
 		Endpoints: row.Endpoints, LinkedAt: row.LinkedAt,
 	}
+	view.SigningJWK, view.SigningKID = publicSigningKey(row.Key)
+	return view
+}
+
+// publicSigningKey publishes the computer link key that signs session move
+// decisions. Target computers verify a move against this key. The projection
+// keeps only public members. It omits a stored key that is not valid.
+func publicSigningKey(key remoteproto.JWK) (*remoteproto.JWK, string) {
+	kid, err := key.Thumbprint()
+	if err != nil {
+		return nil, ""
+	}
+	return &remoteproto.JWK{Kty: key.Kty, Crv: key.Crv, X: key.X, Y: key.Y, Kid: kid}, kid
 }
 
 func (s *Service) LinkTokenAccount(ctx context.Context, raw string) (string, error) {
@@ -222,7 +235,7 @@ func (s *Service) ListComputers(ctx context.Context, principal DevicePrincipal) 
 	err := s.deviceTransaction(
 		ctx,
 		principal,
-		func(q *store.Queries, account store.ControlAccount, _ store.ControlDevice) error {
+		func(q *store.Queries, account store.ControlAccount, device store.ControlDevice) error {
 			now := s.config.Now()
 			tier, err := s.reconcilePlan(ctx, q, account.ID, now)
 			if err != nil {
@@ -234,7 +247,13 @@ func (s *Service) ListComputers(ctx context.Context, principal DevicePrincipal) 
 			}
 			computers = make([]Computer, 0, len(rows))
 			for _, row := range rows {
-				computers = append(computers, computerView(row, now))
+				view := computerView(row, now)
+				if deviceKind(device) == remoteproto.DeviceKindMobile {
+					if err := addPhoneFields(ctx, q, &view, row, device); err != nil {
+						return err
+					}
+				}
+				computers = append(computers, view)
 			}
 			if tier == plan.Pro {
 				return s.attachHostedRoutes(ctx, q, account.ID, now, computers)

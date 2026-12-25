@@ -1,0 +1,49 @@
+---
+title: "compozy marketplace sources"
+description: "Gerenciar origens de plugins do Marketplace"
+---
+
+## compozy marketplace sources
+
+Gerenciar origens de plugins do Marketplace
+
+### Sinopse
+
+Gerencie origens globais do marketplace de plugins.
+
+Estabilidade experimental.
+
+### Opções
+
+```
+  -h, --help   ajuda para sources
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                      | Descrição                                                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [compozy marketplace sources add](/docs/cli/marketplace/sources/add)         | Adicionar um repositório do GitHub, uma origem Git HTTPS ou uma pasta absoluta |
+| [compozy marketplace sources list](/docs/cli/marketplace/sources/list)       | Listar origens configuradas e diagnósticos                                     |
+| [compozy marketplace sources refresh](/docs/cli/marketplace/sources/refresh) | Atualizar uma origem configurada                                               |
+| [compozy marketplace sources remove](/docs/cli/marketplace/sources/remove)   | Remover uma origem personalizada e manter as extensões instaladas              |

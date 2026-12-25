@@ -1,9 +1,12 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
 import { parseDelimited } from "./delimited-text";
+import { SCROLLER_FOCUS_RING } from "./hooks/use-scroller-focus";
 import { useTableVirtualizer } from "./hooks/use-table-virtualizer";
 
 export interface FileTablePreviewProps extends Omit<React.ComponentProps<"div">, "children"> {
@@ -11,6 +14,8 @@ export interface FileTablePreviewProps extends Omit<React.ComponentProps<"div">,
   text: string;
   /** Field separator: `,` for CSV, a tab for TSV. */
   delimiter: string;
+  /** Accessible name of the scrolling table, which is a tab stop. */
+  "aria-label"?: string;
   /** Rendered instead of the table when the text holds no records. */
   empty?: React.ReactNode;
 }
@@ -44,9 +49,11 @@ function FileTablePreview({
   text,
   delimiter,
   empty = null,
+  "aria-label": ariaLabel,
   className,
   ...props
 }: FileTablePreviewProps) {
+  const locale = useLocale();
   const table = React.useMemo(() => parseDelimited(text, delimiter), [text, delimiter]);
   const widths = React.useMemo(
     () => columnWidths(table.header, table.rows, table.columnCount),
@@ -60,68 +67,82 @@ function FileTablePreview({
   const columns = Array.from({ length: table.columnCount }, (_, column) => column);
   return (
     <div
-      ref={scrollRef}
       data-slot="file-table-preview"
       data-row-count={table.rows.length}
       data-column-count={table.columnCount}
-      className={cn("min-h-0 flex-1 overflow-auto bg-canvas font-mono text-xs", className)}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-1 flex-col bg-canvas font-mono text-xs",
+        SCROLLER_FOCUS_RING,
+        className
+      )}
       {...props}
     >
-      {/* A real table laid out as a grid, so rows can be positioned for virtualization. */}
-      <table aria-rowcount={table.rows.length + 1} className="grid w-max min-w-full">
-        <thead className="sticky top-0 z-10 grid">
-          <tr
-            aria-rowindex={1}
-            className="grid bg-canvas-soft font-medium text-muted-foreground"
-            style={{ gridTemplateColumns: template }}
-          >
-            <th aria-label="Row" className={cn(CELL, "sticky start-0 bg-canvas-soft text-end")} />
-            {columns.map(column => (
+      <div
+        ref={scrollRef}
+        role="group"
+        aria-label={ariaLabel}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto outline-none"
+      >
+        {/* A real table laid out as a grid, so rows can be positioned for virtualization. */}
+        <table aria-rowcount={table.rows.length + 1} className="grid w-max min-w-full">
+          <thead className="sticky top-0 z-10 grid">
+            <tr
+              aria-rowindex={1}
+              className="grid bg-canvas-soft font-medium text-muted-foreground"
+              style={{ gridTemplateColumns: template }}
+            >
               <th
-                key={column}
-                scope="col"
-                title={table.header[column]}
-                className={cn(CELL, "text-start font-medium")}
-              >
-                {table.header[column] ?? ""}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="relative grid" style={{ height: totalSize }}>
-          {items.map(item => {
-            const row = table.rows[item.index] ?? [];
-            return (
-              <tr
-                key={item.key}
-                aria-rowindex={item.index + 2}
-                data-slot="file-table-preview-row"
-                className="absolute inset-x-0 grid bg-canvas text-fg hover:bg-sunken"
-                style={{
-                  gridTemplateColumns: template,
-                  height: ROW_HEIGHT,
-                  transform: `translateY(${item.start}px)`,
-                }}
-              >
+                aria-label={m.ui_content_row({}, { locale })}
+                className={cn(CELL, "sticky start-0 bg-canvas-soft text-end")}
+              />
+              {columns.map(column => (
                 <th
-                  scope="row"
-                  className={cn(
-                    CELL,
-                    "sticky start-0 bg-inherit text-end font-normal text-muted-foreground tabular-nums"
-                  )}
+                  key={column}
+                  scope="col"
+                  title={table.header[column]}
+                  className={cn(CELL, "text-start font-medium")}
                 >
-                  {item.index + 1}
+                  {table.header[column] ?? ""}
                 </th>
-                {columns.map(column => (
-                  <td key={column} title={row[column]} className={CELL}>
-                    {row[column] ?? ""}
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="relative grid" style={{ height: totalSize }}>
+            {items.map(item => {
+              const row = table.rows[item.index] ?? [];
+              return (
+                <tr
+                  key={item.key}
+                  aria-rowindex={item.index + 2}
+                  data-slot="file-table-preview-row"
+                  className="absolute inset-x-0 grid bg-canvas text-fg hover:bg-sunken"
+                  style={{
+                    gridTemplateColumns: template,
+                    height: ROW_HEIGHT,
+                    transform: `translateY(${item.start}px)`,
+                  }}
+                >
+                  <th
+                    scope="row"
+                    className={cn(
+                      CELL,
+                      "sticky start-0 bg-inherit text-end font-normal text-muted-foreground tabular-nums"
+                    )}
+                  >
+                    {item.index + 1}
+                  </th>
+                  {columns.map(column => (
+                    <td key={column} title={row[column]} className={CELL}>
+                      {row[column] ?? ""}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

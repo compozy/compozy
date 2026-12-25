@@ -45,25 +45,38 @@ const (
 // timeout path for scope checks without repeating its segments.
 var toolSurfaceToolsClarifyTimeoutSegments = strings.Split(toolSurfaceToolsClarifyTimeoutPath, ".")
 
+const mcpConfigKey = "mcp"
+
 // mcpStdioConfigSegments prefixes the boot-scoped stdio MCP process reuse keys.
-var mcpStdioConfigSegments = []string{"mcp", "stdio"}
+var mcpStdioConfigSegments = []string{mcpConfigKey, "stdio"}
 
 // mcpStatusProbeTimeoutSegments names the boot-scoped MCP status probe deadline.
-var mcpStatusProbeTimeoutSegments = []string{"mcp", "status_probe_timeout"}
+var mcpStatusProbeTimeoutSegments = []string{mcpConfigKey, "status_probe_timeout"}
+
+// mcpToolCallTimeoutSegments names the boot-scoped default limit of one MCP tool call.
+var mcpToolCallTimeoutSegments = []string{mcpConfigKey, "tool_call_timeout"}
 
 var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
+
+// sessionSpawnSegments prefixes the boot-scoped default spawn budget keys.
+var sessionSpawnSegments = []string{sessionConfigKey, "spawn"}
 
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
 
 	agentMutableConfigKinds = mergeAgentMutableConfigKinds(map[string]ValueKind{
+		browserConfigKey + "." + browserStreamMaxFPSKey:            ConfigValueInt,
+		browserConfigKey + "." + browserRenderDensityKey:           ConfigValueInt,
 		"provider_usage.enabled":                                   ConfigValueBool,
 		"provider_usage.refresh_interval":                          ConfigValueDuration,
+		"provider_adapters.auto_update":                            ConfigValueBool,
 		"subagents.result_max_chars":                               ConfigValueInt,
 		"app.update_check":                                         ConfigValueBool,
 		appUpdateCheckIntervalPath:                                 ConfigValueDuration,
 		toolSurfaceDefaultsAgentPath:                               ConfigValueString,
 		"user_scope.work_dir":                                      ConfigValueString,
+		"remote.push.enabled":                                      ConfigValueBool,
+		"remote.push.preview":                                      ConfigValueString,
 		"defaults.provider":                                        ConfigValueString,
 		configDefaultsModelPath:                                    ConfigValueString,
 		configDefaultsReasoningEffortPath:                          ConfigValueString,
@@ -96,6 +109,7 @@ var (
 		"agents.heartbeat.active_session_only":                     ConfigValueBool,
 		"agents.heartbeat.allow_active_hours_preferences":          ConfigValueBool,
 		toolSurfaceAgentsHeartbeatWakeEventRetentionPath:           ConfigValueDuration,
+		"cases.retention":                                          ConfigValueDuration,
 		"agents.heartbeat.quiet_backoff_cap":                       ConfigValueDuration,
 		"agents.heartbeat.max_interval":                            ConfigValueDuration,
 		"agents.heartbeat.max_concurrent_triage":                   ConfigValueInt,
@@ -127,6 +141,11 @@ var (
 		"session.busy_input.default_mode":                          ConfigValueString,
 		"session.busy_input.steer_boundary_timeout":                ConfigValueDuration,
 		"session.busy_input.queue_cap":                             ConfigValueInt,
+		"session.checkpoints.enabled":                              ConfigValueBool,
+		"session.checkpoints.capture_timeout":                      ConfigValueDuration,
+		"session.checkpoints.max_untracked_file_bytes":             ConfigValueInt64,
+		"session.checkpoints.max_checkpoints_per_session":          ConfigValueInt,
+		"session.checkpoints.retention":                            ConfigValueDuration,
 		"session.move.max_bundle_bytes":                            ConfigValueInt64,
 		"session.move.max_transcript_bytes":                        ConfigValueInt64,
 		"session.move.retention":                                   ConfigValueDuration,
@@ -139,6 +158,7 @@ var (
 		"session.messaging.rate_limit_window":                      ConfigValueDuration,
 		"session.messaging.reply_watch_ttl":                        ConfigValueDuration,
 		"session.messaging.queue_promote_after":                    ConfigValueDuration,
+		"session.spawn.max_children":                               ConfigValueInt,
 		toolSurfaceDaemonSubprocessHealthEscalationThresholdPath:   ConfigValueInt,
 		daemonLoadAgentNicenessPath:                                ConfigValueInt,
 		daemonLoadAdmissionThreshold:                               ConfigValueFloat,
@@ -154,6 +174,7 @@ var (
 		"shell.sessions.sort":                                      ConfigValueString,
 		"shell.sessions.group_by":                                  ConfigValueString,
 		"shell.sessions.computers":                                 ConfigValueString,
+		"shell.sessions.always_on":                                 ConfigValueString,
 		"shell.sessions.scope":                                     ConfigValueString,
 		"cmd_palette.fallback_targets":                             ConfigValueStringSlice,
 		"cmd_palette.personalization":                              ConfigValueBool,
@@ -180,6 +201,7 @@ func RedactedConfigMap(cfg *Config) map[string]any {
 	}
 	addQuietCompatibilityView(cfg, values)
 	addAutomationTimezoneView(cfg, values)
+	maskLoopInputSecrets(values)
 	return values
 }
 

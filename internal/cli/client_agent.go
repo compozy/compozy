@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,7 +23,7 @@ type AgentQuery struct {
 func (c *daemonClient) ListAgents(ctx context.Context, query AgentQuery) ([]AgentRecord, error) {
 	var response contract.AgentsResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/api/agents", agentValues(query), nil, &response); err != nil {
-		return nil, fmt.Errorf("cli: list agents: %w", err)
+		return nil, wrapCLIError("cli: list agents", err)
 	}
 	return response.Agents, nil
 }
@@ -39,7 +38,7 @@ func (c *daemonClient) GetAgent(ctx context.Context, name string, query AgentQue
 		nil,
 		&response,
 	); err != nil {
-		return AgentRecord{}, fmt.Errorf("cli: get agent: %w", err)
+		return AgentRecord{}, wrapCLIError("cli: get agent", err)
 	}
 	return response.Agent, nil
 }
@@ -50,7 +49,7 @@ func (c *daemonClient) CreateAgent(
 ) (AgentRecord, error) {
 	var response contract.AgentResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/api/agents", nil, request, &response); err != nil {
-		return AgentRecord{}, fmt.Errorf("cli: create agent: %w", err)
+		return AgentRecord{}, wrapCLIError("cli: create agent", err)
 	}
 	return response.Agent, nil
 }
@@ -62,7 +61,7 @@ func (c *daemonClient) UpdateAgent(
 ) (AgentRecord, error) {
 	var response contract.AgentResponse
 	if err := c.doJSON(ctx, http.MethodPut, agentPath(name), nil, request, &response); err != nil {
-		return AgentRecord{}, fmt.Errorf("cli: update agent: %w", err)
+		return AgentRecord{}, wrapCLIError("cli: update agent", err)
 	}
 	return response.Agent, nil
 }
@@ -81,7 +80,7 @@ func (c *daemonClient) DeleteAgent(
 		nil,
 		&response,
 	); err != nil {
-		return contract.DeleteAgentResponse{}, fmt.Errorf("cli: delete agent: %w", err)
+		return contract.DeleteAgentResponse{}, wrapCLIError("cli: delete agent", err)
 	}
 	return response, nil
 }
@@ -100,7 +99,7 @@ func (c *daemonClient) DuplicateAgent(
 		request,
 		&response,
 	); err != nil {
-		return AgentRecord{}, fmt.Errorf("cli: duplicate agent: %w", err)
+		return AgentRecord{}, wrapCLIError("cli: duplicate agent", err)
 	}
 	return response.Agent, nil
 }

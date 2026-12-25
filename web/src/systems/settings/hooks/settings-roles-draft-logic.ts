@@ -8,7 +8,7 @@ type RolesDraftFlow = {
   draftBaseRevision: string | undefined;
   hasDraftBaseRevision: boolean;
   draft: SettingsRolesConfig | null;
-  lastAppliedLabel: string | null;
+  hasApplied: boolean;
   nextAttempt: number;
   pendingSaveAttempt: number | null;
 };
@@ -16,7 +16,7 @@ type RolesDraftFlow = {
 interface RolesDraftInput {
   baseline: SettingsRolesConfig | null;
   baselineRevision?: string;
-  lastAppliedLabel: string | null;
+  hasApplied: boolean;
 }
 
 function readResultRevision(result: unknown): string | undefined {
@@ -44,7 +44,7 @@ export const settingsRolesDraftLogic = createStoreLogic<
     draftBaseRevision: undefined,
     hasDraftBaseRevision: false,
     draft: input.baseline,
-    lastAppliedLabel: input.lastAppliedLabel,
+    hasApplied: input.hasApplied,
     nextAttempt: 0,
     pendingSaveAttempt: null,
   }),
@@ -73,13 +73,15 @@ export const settingsRolesDraftLogic = createStoreLogic<
     saveRequested: (context, event, enqueue) => {
       if (!context.draft || context.pendingSaveAttempt !== null) return;
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.saveSucceeded({ attempt, nextRevision: readResultRevision(result) });
-        } catch {
-          trigger.saveFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.saveSucceeded({ attempt, nextRevision: readResultRevision(result) });
+          } catch {
+            trigger.saveFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingSaveAttempt: attempt };
     },
@@ -91,7 +93,7 @@ export const settingsRolesDraftLogic = createStoreLogic<
             baselineRevision: event.nextRevision ?? context.baselineRevision,
             draftBaseRevision: undefined,
             hasDraftBaseRevision: false,
-            lastAppliedLabel: "Saved · applied immediately",
+            hasApplied: true,
             pendingSaveAttempt: null,
           }
         : undefined,

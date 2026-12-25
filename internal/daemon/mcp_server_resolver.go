@@ -55,21 +55,22 @@ func resolveDaemonMCPServer(
 		return resolveDaemonMCPResource(ctx, state, source, name, definitionOwner)
 	}
 
-	// The publisher owns current declarations; boot config is only a fallback without it.
+	cfg := state.currentConfig()
+	// The publisher owns current declarations; the active config is only a fallback without it.
 	if state.toolMCPResources == nil {
-		for _, server := range state.cfg.MCPServers {
+		for _, server := range cfg.MCPServers {
 			if strings.TrimSpace(server.Name) == name {
 				return userResolvedMCPServer(server), nil
 			}
 		}
 	}
-	providerNames := make([]string, 0, len(state.cfg.Providers))
-	for providerName := range state.cfg.Providers {
+	providerNames := make([]string, 0, len(cfg.Providers))
+	for providerName := range cfg.Providers {
 		providerNames = append(providerNames, providerName)
 	}
 	slices.Sort(providerNames)
 	for _, providerName := range providerNames {
-		for _, server := range state.cfg.Providers[providerName].MCPServers {
+		for _, server := range cfg.Providers[providerName].MCPServers {
 			if strings.TrimSpace(server.Name) == name {
 				return userResolvedMCPServer(server), nil
 			}
@@ -85,10 +86,7 @@ func resolveDaemonMCPResource(
 	if state.mcpServerCatalog == nil {
 		return mcppkg.ResolvedServer{}, fmt.Errorf("daemon: MCP resource %q is unavailable", resourceID)
 	}
-	for _, record := range state.mcpServerCatalog.Snapshot() {
-		if strings.TrimSpace(record.ID) != resourceID {
-			continue
-		}
+	if record, found := state.mcpServerCatalog.FindByID(resourceID); found {
 		if strings.TrimSpace(record.Spec.Name) != name && record.Spec.EffectiveRuntimeName() != name {
 			return mcppkg.ResolvedServer{}, errors.New("daemon: MCP resource identity does not match source")
 		}
@@ -107,6 +105,10 @@ func resolveDaemonMCPResource(
 		if err != nil {
 			return mcppkg.ResolvedServer{}, err
 		}
+		projectDir, err := mcpProjectDir(ctx, state, target, server)
+		if err != nil {
+			return mcppkg.ResolvedServer{}, err
+		}
 		return mcppkg.ResolvedServer{
 			ReadOnlyOverrideOrigin: new(toolspkg.MCPReadOnlyOverrideOperatorConfig),
 			ConsentScope: mcpauth.ConsentScope{
@@ -114,9 +116,10 @@ func resolveDaemonMCPResource(
 				WorkspaceID: source.WorkspaceID,
 				ResourceID:  source.ResourceID,
 			},
-			Server:    server,
-			Target:    target,
-			HealthKey: extensionMCPHealthKey(ctx, state, record),
+			Server:     server,
+			Target:     target,
+			HealthKey:  extensionMCPHealthKey(ctx, state, record),
+			ProjectDir: projectDir,
 		}, nil
 	}
 	return mcppkg.ResolvedServer{}, fmt.Errorf("daemon: MCP resource %q is unavailable", resourceID)
@@ -344,10 +347,10 @@ func daemonMCPSources(ctx context.Context, state *bootState) ([]toolspkg.SourceR
 	if state == nil {
 		return nil, nil
 	}
-	sources := make([]toolspkg.SourceRef, 0, len(state.cfg.MCPServers))
+	cfg := state.currentConfig()
+	sources := make([]toolspkg.SourceRef, 0, len(cfg.MCPServers))
 	seen := map[string]struct{}{}
-	add := func(server compozyconfig.MCPServer, source toolspkg.SourceRef) {
-		name := server.EffectiveRuntimeName()
+	add := func(name string, source toolspkg.SourceRef) {
 		if name == "" {
 			return
 		}
@@ -362,34 +365,47 @@ func daemonMCPSources(ctx context.Context, state *bootState) ([]toolspkg.SourceR
 		source.RawServerName = name
 		sources = append(sources, source)
 	}
-	for _, server := range state.cfg.MCPServers {
+	for _, server := range cfg.MCPServers {
 		if state.toolMCPResources != nil && strings.TrimSpace(server.DefinitionSource) != "" {
 			continue
 		}
-		add(server, toolspkg.SourceRef{Scope: string(mcpauth.ScopeUser)})
+		add(server.EffectiveRuntimeName(), toolspkg.SourceRef{Scope: string(mcpauth.ScopeUser)})
 	}
-	providerNames := make([]string, 0, len(state.cfg.Providers))
-	for name := range state.cfg.Providers {
+	providerNames := make([]string, 0, len(cfg.Providers))
+	for name := range cfg.Providers {
 		providerNames = append(providerNames, name)
 	}
 	slices.Sort(providerNames)
 	for _, name := range providerNames {
-		for _, server := range state.cfg.Providers[name].MCPServers {
-			add(server, toolspkg.SourceRef{Scope: string(mcpauth.ScopeUser)})
+		for _, server := range cfg.Providers[name].MCPServers {
+			add(server.EffectiveRuntimeName(), toolspkg.SourceRef{Scope: string(mcpauth.ScopeUser)})
 		}
 	}
 	if state.mcpServerCatalog != nil {
-		for _, record := range state.mcpServerCatalog.Snapshot() {
-			profileID, workspaceID, err := mcpResourceProjectionOwner(ctx, state, record.Scope)
+		// An owner lookup can read the profile store, so it runs after the catalog lock.
+		type publishedSource struct {
+			id, name string
+			version  int64
+			scope    resources.ResourceScope
+		}
+		var published []publishedSource
+		state.mcpServerCatalog.Visit(func(record *resources.Record[compozyconfig.MCPServer]) bool {
+			published = append(published, publishedSource{
+				id: record.ID, name: record.Spec.EffectiveRuntimeName(), version: record.Version, scope: record.Scope,
+			})
+			return true
+		})
+		for _, record := range published {
+			profileID, workspaceID, err := mcpResourceProjectionOwner(ctx, state, record.scope)
 			if err != nil {
 				return nil, err
 			}
-			add(record.Spec, toolspkg.SourceRef{
-				ResourceID:      record.ID,
-				ResourceVersion: fmt.Sprint(record.Version),
+			add(record.name, toolspkg.SourceRef{
+				ResourceID:      record.id,
+				ResourceVersion: fmt.Sprint(record.version),
 				ProfileID:       profileID,
 				WorkspaceID:     workspaceID,
-				Scope:           string(record.Scope.Kind),
+				Scope:           string(record.scope.Kind),
 			})
 		}
 	}

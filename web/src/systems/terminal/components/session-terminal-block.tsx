@@ -1,6 +1,8 @@
 "use client";
 
-import { TerminalView, type TerminalEngineLoader } from "@compozy/ui";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
+import { cn, TerminalView, type TerminalEngineLoader } from "@compozy/ui";
 import { useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -49,6 +51,7 @@ export interface SessionTerminalBlockProps {
   engineLoader?: TerminalEngineLoader;
   /** The host runs this keystroke from the terminal, so the screen releases it. */
   isHostShortcut?: (event: KeyboardEvent) => boolean;
+  className?: string;
 }
 
 /**
@@ -79,7 +82,10 @@ function SessionTerminalBlockBody({
   socketFactory,
   engineLoader,
   isHostShortcut,
+  className,
 }: SessionTerminalBlockProps) {
+  const locale = useLocale();
+
   // Scoped as fully as the caller can name it: the block, the workspace and
   // profile when known, and the terminal. Length-prefixed so no id containing a
   // separator can collide with another.
@@ -130,13 +136,20 @@ function SessionTerminalBlockBody({
 
   return (
     <div
-      className="max-w-160 overflow-hidden rounded-lg border border-line-soft bg-terminal-bg"
+      className={cn(
+        "max-w-160 overflow-hidden rounded-lg border border-line-soft bg-terminal-bg",
+        className
+      )}
       data-live={live ? "true" : "false"}
       data-testid={`session-terminal-block-${terminalId}`}
     >
       <TerminalView
-        aria-label={live ? `${title} — watching` : `${title} — final screen`}
-        className="px-2.5 py-2 font-mono text-terminal-preview tracking-mono"
+        aria-label={
+          live
+            ? m.terminal_title_watching({ title }, { locale })
+            : m.terminal_title_final_screen({ title }, { locale })
+        }
+        className="py-2 pl-2.5 font-mono text-terminal-preview tracking-mono"
         {...(engineLoader ? { engineLoader } : {})}
         handleRef={replay.handleRef}
         // A distinct identity from the app's pane: the preview is a second
@@ -153,7 +166,7 @@ function SessionTerminalBlockBody({
           className="border-line-soft border-t px-2.5 py-1 font-mono text-eyebrow text-subtle"
           role="status"
         >
-          {terminalReplayFailedCopy()}
+          {terminalReplayFailedCopy(locale)}
         </p>
       ) : null}
     </div>

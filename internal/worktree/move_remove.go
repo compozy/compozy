@@ -158,6 +158,11 @@ func (s *Service) withRetainedCheckout(
 		return ErrNotFound
 	}
 	if exclusive {
+		releaseCheckout, err := s.enterCheckout(ctx, wt.Path)
+		if err != nil {
+			return err
+		}
+		defer releaseCheckout()
 		release, acquired := s.usage.tryAcquireExclusive(worktreeUsageKey(wt.WorkspaceID, wt.ID))
 		if !acquired {
 			return ErrMoveCheckoutInUse

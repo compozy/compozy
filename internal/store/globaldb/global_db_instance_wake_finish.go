@@ -14,26 +14,26 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func (r *InstanceRepo) Finish(ctx context.Context, req heartbeat.FinishRequest) (heartbeat.FinishResult, error) {
-	if err := validateInstanceWakeFinish(&req); err != nil {
+func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishRequest) (heartbeat.FinishResult, error) {
+	if err := validateInstanceWakeFinish(input); err != nil {
 		return heartbeat.FinishResult{}, err
 	}
-	original := req
 	result := heartbeat.FinishResult{}
 	err := store.ExecuteWriteOperation(
 		ctx,
 		r.db,
 		"finish instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			req = original
+			req := *input
 			result = heartbeat.FinishResult{}
 			q := sqlcgen.New(tx)
 			row, err := q.GetInstanceWakeState(ctx, req.InstanceID)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && row.OccurrenceID != req.OccurrenceID) {
+				// The instance is gone with its profile, or this occurrence is already finished.
+				return nil
+			}
 			if err != nil {
 				return err
-			}
-			if row.OccurrenceID != req.OccurrenceID {
-				return nil
 			}
 			if err := q.OrphanCheckInToolCalls(
 				ctx,
@@ -52,6 +52,7 @@ func (r *InstanceRepo) Finish(ctx context.Context, req heartbeat.FinishRequest) 
 				instance.ArchivedAt.Valid {
 				req.Result, req.Reason, req.Report = instanceWakeCanceledResult, instanceWakeCanceledResult, nil
 				req.NextWakeAt = time.Time{}
+				req.ReadAudit = agentinstance.ReadAudit{ReadStatus: string(heartbeat.WakeResultFailed)}
 			}
 			if err := deduplicateInstanceProposals(ctx, q, &req); err != nil {
 				return err
@@ -74,11 +75,12 @@ func (r *InstanceRepo) Finish(ctx context.Context, req heartbeat.FinishRequest) 
 				return err
 			}
 			req.NextWakeAt = nextInstanceWake(&req, quiet, failures)
-			result.Changed, err = finishInstanceOccurrence(ctx, q, &req, completed, quiet, failures)
+			result.Changed, err = finishInstanceOccurrence(ctx, tx, q, &req, completed, quiet, failures)
 			if err != nil {
 				return err
 			}
 
+			recordCaseFinish(ctx, tx, &req, row)
 			result.Picks, err = autoPickFinishedReport(ctx, tx, &req)
 			if err != nil {
 				return err
@@ -131,10 +133,10 @@ func nextInstanceWake(req *heartbeat.FinishRequest, quiet, failures int64) time.
 	}
 	// A rejected configuration fails the same way until the operator fixes it.
 	if req.Result == loopNodeOutputFailed && !countsAsCheckFailure(req) {
-		return heartbeat.NextCheckTime(req.Now, req.MaxInterval, req.InstanceID)
+		return heartbeat.NextAllowedCheckTime(req.Now, req.MaxInterval, req.InstanceID, req.Preferences)
 	}
 	if req.SourceMore && (req.Result == instanceWakeQuietResult || req.Result == instanceWakeReportedResult) {
-		return heartbeat.NextCheckTime(req.Now, req.MinInterval, req.InstanceID)
+		return heartbeat.NextAllowedCheckTime(req.Now, req.MinInterval, req.InstanceID, req.Preferences)
 	}
 	streak := int64(0)
 	if req.Result == instanceWakeQuietResult && !req.HasSources {
@@ -147,7 +149,12 @@ func nextInstanceWake(req *heartbeat.FinishRequest, quiet, failures int64) time.
 	if req.Result == instanceWakeQuietResult && req.QuietBackoffCap > 0 {
 		maximum = req.QuietBackoffCap
 	}
-	return heartbeat.NextCheckTime(req.Now, heartbeat.CheckBackoff(req.Interval, maximum, streak), req.InstanceID)
+	return heartbeat.NextAllowedCheckTime(
+		req.Now,
+		heartbeat.CheckBackoff(req.Interval, maximum, streak),
+		req.InstanceID,
+		req.Preferences,
+	)
 }
 
 func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) error {
@@ -186,6 +193,8 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 
 const instanceWakeCanceledResult = "cancelled" //nolint:misspell // Matches the persisted wake result.
 
+const instancePauseFatigue = "fatigue"
+
 const instanceWakeQuietResult = "quiet"
 
 func pauseFatiguedInstance(
@@ -196,7 +205,7 @@ func pauseFatiguedInstance(
 ) error {
 	if countsAsCheckFailure(req) && req.FatigueLimit > 0 && failures >= req.FatigueLimit {
 		if changed, err := q.PauseAgentInstance(ctx, sqlcgen.PauseAgentInstanceParams{
-			ID: req.InstanceID, PauseReason: "fatigue", UpdatedAt: store.FormatTimestamp(req.Now),
+			ID: req.InstanceID, PauseReason: instancePauseFatigue, UpdatedAt: store.FormatTimestamp(req.Now),
 		}); err != nil {
 			return err
 		} else if changed == 0 {
@@ -211,6 +220,9 @@ func pauseFatiguedInstance(
 			},
 		); err != nil {
 			return err
+		}
+		if req.Reason == heartbeat.ReasonIncompleteRead {
+			return nil
 		}
 		req.Report = &agentinstance.ReportInput{
 			Kind: instanceReportKindFailure,
@@ -241,12 +253,33 @@ func finishedInstancePause(
 	return &instance, nil
 }
 
-func recordFinishedWakeEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) error {
+func recordFinishedWakeEvent(
+	ctx context.Context,
+	tx *store.WriteTx,
+	q *sqlcgen.Queries,
+	req *heartbeat.FinishRequest,
+) error {
+	outcomesRecorded := writeHeartbeatSourceOutcomes(ctx, tx, req.InstanceID, func() error {
+		return q.FinishHeartbeatSourceOutcomes(
+			ctx,
+			sqlcgen.FinishHeartbeatSourceOutcomesParams{
+				InstanceID: req.InstanceID,
+				CheckID:    req.OccurrenceID,
+				ExpiresAt:  store.FormatTimestamp(req.ExpiresAt),
+			},
+		)
+	})
 	eventID, err := store.NewID("hwe")
 	if err != nil {
 		return err
 	}
+	missing, evidence, err := encodeReadAudit(req.ReadAudit)
+	if err != nil {
+		return err
+	}
 	if err := q.InsertInstanceWakeEvent(ctx, sqlcgen.InsertInstanceWakeEventParams{
+		SourceOutcomesFailed: boolInt64(!outcomesRecorded),
+		ReadStatus:           req.ReadStatus, UnsatisfiedReads: missing, ReadEvidence: evidence,
 		ID:           eventID,
 		InstanceID:   req.InstanceID,
 		Source:       req.Source,
@@ -277,7 +310,7 @@ func countFinishedCheck(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.
 // countsAsCheckFailure excludes provider configuration rejections: the triage turn never ran,
 // so the rejection must not advance the failure streak, fatigue pause, or unattended budget.
 func countsAsCheckFailure(req *heartbeat.FinishRequest) bool {
-	return req.Result == loopNodeOutputFailed && req.Reason != heartbeat.ReasonTriageConfigUnavailable
+	return req.Result == loopNodeOutputFailed && !heartbeat.IsTriageDiagnostic(req.Reason)
 }
 
 // finishInstanceWakeState clears the occurrence and persists streaks and the next deadline.
@@ -340,24 +373,33 @@ func finalizeCheckInActivity(
 
 func finishInstanceOccurrence(
 	ctx context.Context,
+	tx *store.WriteTx,
 	q *sqlcgen.Queries,
 	req *heartbeat.FinishRequest,
 	completed int,
 	quiet, failures int64,
 ) (bool, error) {
+	if err := settleScheduledEvent(ctx, q, req, completed); err != nil {
+		return false, err
+	}
 	if err := insertInstanceWakeReport(ctx, q, req); err != nil {
 		return false, err
 	}
-	if err := consumeFinishedInstanceEvents(ctx, q, *req, completed); err != nil {
+	if err := consumeFinishedInstanceEvents(ctx, q, req, completed); err != nil {
 		return false, err
 	}
-	if err := finishHeartbeatSources(ctx, q, *req, completed); err != nil {
+	// Scheduled checks consume their own event without advancing ambient sources or the digest.
+	ambientCompleted := completed
+	if req.Scheduled {
+		ambientCompleted = 0
+	}
+	if err := finishHeartbeatSources(ctx, q, req, ambientCompleted); err != nil {
 		return false, err
 	}
-	if err := recordFinishedWakeEvent(ctx, q, req); err != nil {
+	if err := recordFinishedWakeEvent(ctx, tx, q, req); err != nil {
 		return false, err
 	}
-	count, err := finishInstanceWakeState(ctx, q, req, completed, quiet, failures)
+	count, err := finishInstanceWakeState(ctx, q, req, ambientCompleted, quiet, failures)
 	return count == 1, err
 }
 

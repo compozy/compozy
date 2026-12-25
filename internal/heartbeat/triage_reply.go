@@ -116,12 +116,27 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 
 // TriageReplyOutcome converts provider output to a finalization that satisfies the report contract.
 func TriageReplyOutcome(reply string, digest CheckDigest, limit int, actions ...ActionDecl) TriageOutcome {
+	base, evidence, err := extractReadEvidence(reply)
+	if err != nil {
+		return invalidTriageReply(reply, err)
+	}
+	outcome := triageReply(base, digest, limit, actions...)
+	outcome.ReadEvidence = evidence
+	return outcome
+}
+
+func triageReply(reply string, digest CheckDigest, limit int, actions ...ActionDecl) TriageOutcome {
+	if digest.DeliveryMode == "report_always" || digest.ReadPreview && reply != triageQuietReply {
+		if outcome, handled := briefingReply(reply, digest); handled {
+			return outcome
+		}
+	}
 	proposals, err := ParseTriageReply(reply, digest, limit, actions...)
 	if err != nil {
 		return invalidTriageReply(reply, err)
 	}
 	if len(proposals) == 0 {
-		return TriageOutcome{Result: "quiet", Reason: "quiet"}
+		return TriageOutcome{Result: string(WakeResultQuiet), Reason: string(WakeReasonQuiet)}
 	}
 	var diagnostics []string
 	unwrapped, err := unwrapTriageFence(strings.TrimSpace(reply))
@@ -173,7 +188,7 @@ func TriageReplyOutcome(reply string, digest CheckDigest, limit int, actions ...
 	if err := validation.Validate(); err != nil {
 		return failedTriage("triage_output_invalid")
 	}
-	return TriageOutcome{Result: "reported", Reason: "reported", Report: report}
+	return TriageOutcome{Result: string(WakeResultReported), Reason: string(WakeReasonReported), Report: report}
 }
 
 // Source attribution comes from the admitted digest, never from provider-authored IDs.

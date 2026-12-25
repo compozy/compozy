@@ -59,6 +59,9 @@ func parsePutSettingsMCPServerRequest(c *gin.Context) (settingspkg.CollectionIte
 		Env:           cloneStringMap(body.Server.Env),
 		Headers:       cloneStringMap(body.Server.Headers),
 		SecretEnv:     cloneStringMap(body.Server.SecretEnv),
+		CWD:           strings.TrimSpace(body.Server.CWD),
+		HomePolicy:    compozyconfig.MCPHomePolicy(strings.TrimSpace(body.Server.HomePolicy)),
+		ToolTimeout:   strings.TrimSpace(body.Server.ToolTimeout),
 		URL:           strings.TrimSpace(body.Server.URL),
 	}
 	if body.Server.Auth != nil {

@@ -1618,6 +1618,9 @@ func (l *recordingHostedMCPLauncher) ToolDigest(context.Context, string) (string
 }
 
 func (l *recordingHostedMCPLauncher) WaitForBindToolDigest(ctx context.Context, sessionID string) (string, error) {
+	if err := l.WaitForBind(ctx, sessionID); err != nil {
+		return "", err
+	}
 	return l.ToolDigest(ctx, sessionID)
 }
 

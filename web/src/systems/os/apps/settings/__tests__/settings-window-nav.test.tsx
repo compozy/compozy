@@ -7,7 +7,10 @@
 // section's code loads. A section that fails to render shows its own error inside the section
 // area; the nav keeps working and another section still opens. A window still stored at the old
 // `/settings/layouts?command=<id>` shows Shortcuts focused on that command and replaces its route.
+// The nav, which scrolls, shows the open section when the window opens, when another section opens
+// and when a new width turns the strip into a rail.
 // Owner: Settings window navigation.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -52,6 +55,19 @@ vi.mock("@/routes/_app/settings/-mcp-settings-page", () => ({
 vi.mock("@/routes/_app/settings/-shortcuts-settings-page", () => ({
   ShortcutsSettingsPage: ({ focusCommandId }: { focusCommandId?: string }) => (
     <span data-testid="shortcuts-focus">{focusCommandId ?? "none"}</span>
+  ),
+}));
+
+// Records the initial owner query params forwarded to Settings → Labels.
+vi.mock("@/routes/_app/settings/-labels-settings-page", () => ({
+  LabelsSettingsPage: ({
+    labelOwner,
+  }: {
+    labelOwner?: { computerId?: string; profile?: string };
+  }) => (
+    <span data-testid="labels-owner">
+      {`${labelOwner?.computerId ?? "local"}:${labelOwner?.profile ?? "default"}`}
+    </span>
   ),
 }));
 
@@ -135,11 +151,11 @@ async function renderLoadedSettingsWindow() {
   return view;
 }
 
-async function renderNav(initialPath: string) {
+async function renderNav(initialPath: string, activeSlug = "general") {
   const onNavigate = vi.fn();
   const rootRoute = createRootRoute({
     component: () => (
-      <SettingsWindowNav activeSlug="general" connection="connected" onNavigate={onNavigate} />
+      <SettingsWindowNav activeSlug={activeSlug} connection="connected" onNavigate={onNavigate} />
     ),
   });
   const router = createRouter({
@@ -152,6 +168,44 @@ async function renderNav(initialPath: string) {
 }
 
 describe("SettingsWindowNav", () => {
+  it("Should preserve the search field and match both languages during a locale change", async () => {
+    const preference = getLocalePreference();
+    const user = userEvent.setup();
+    try {
+      setLocalePreference("en");
+      const { onNavigate } = await renderNav("/settings/general");
+      const search = screen.getByRole("searchbox", { name: "Search settings" });
+      await user.type(search, "Profiles");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("searchbox", { name: "Buscar nas configurações" })).toBe(search);
+      expect(search).toHaveFocus();
+      expect(search).toHaveValue("Profiles");
+      expect(screen.getByRole("link", { name: "Perfis" })).toBeInTheDocument();
+      await user.clear(search);
+      await user.type(search, "Perfis");
+      await user.click(screen.getByRole("link", { name: "Perfis" }));
+      expect(onNavigate).toHaveBeenCalledWith({ pathname: "/settings/profiles", search: {} });
+    } finally {
+      act(() => {
+        setLocalePreference(preference);
+      });
+    }
+  });
+
+  it("Should find Browser by cookie import and route the window below Terminal", async () => {
+    const user = userEvent.setup();
+    const { onNavigate } = await renderNav("/settings/general");
+    const links = screen.getAllByRole("link");
+    expect(links[links.indexOf(screen.getByRole("link", { name: "Terminal" })) + 1]).toBe(
+      screen.getByRole("link", { name: "Browser" })
+    );
+    await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "cookies");
+    await user.click(screen.getByRole("link", { name: "Browser" }));
+    expect(onNavigate).toHaveBeenCalledWith({ pathname: "/settings/browser", search: {} });
+  });
+
   it("Should hand a plain click to the shell even when the location already reads the section", async () => {
     const user = userEvent.setup();
     const { onNavigate, router } = await renderNav("/settings/profiles");
@@ -190,6 +244,57 @@ describe("SettingsWindowNav", () => {
       "href",
       "/settings/profiles"
     );
+  });
+});
+
+describe("Settings nav scroll position", () => {
+  it("Should show the open section when the window opens and when another section opens", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    cleanups.push(() => scroll.mockRestore());
+
+    const { queryClient, snapshotKey } = await renderSettingsWindow("/settings/shortcuts");
+    expect(scroll.mock.contexts).toContain(screen.getByTestId("settings-section-shortcuts"));
+    await screen.findByTestId("shortcuts-focus");
+
+    act(() => {
+      queryClient.setQueryData(
+        snapshotKey,
+        parseWindowManagerSnapshot(windowManagerStorySnapshot("/settings/labels"))
+      );
+    });
+    expect(scroll.mock.contexts).toContain(screen.getByTestId("settings-section-labels"));
+    await screen.findByTestId("labels-owner");
+  });
+
+  it("Should show the open section again only when the strip turns into a rail", async () => {
+    const callbacks = new Map<Element, ResizeObserverCallback>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          callbacks.set(target, this.callback);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    cleanups.push(() => vi.unstubAllGlobals());
+    await renderNav("/settings/profiles", "profiles");
+    const nav = screen.getByTestId("settings-section-nav");
+    const open = screen.getByTestId("settings-section-profiles");
+    const scroll = vi.spyOn(open, "scrollIntoView");
+    const resize = () => callbacks.get(nav)?.([], {} as ResizeObserver);
+
+    resize();
+    expect(scroll).not.toHaveBeenCalled();
+
+    // jsdom applies no container query, so the nav starts as a row, which is the strip. In a browser
+    // the query of the takeover width changes the direction.
+    nav.style.flexDirection = "column";
+    resize();
+    resize();
+    expect(scroll).toHaveBeenCalledOnce();
   });
 });
 
@@ -314,8 +419,7 @@ describe("Settings window section area", () => {
     const { queryClient, snapshotKey } = await renderSettingsWindow("/settings/mcp");
     const outlet = screen.getByTestId("settings-shell-outlet");
 
-    await act(async () => vi.dynamicImportSettled());
-    const failure = screen.getByRole("alert");
+    const failure = await screen.findByRole("alert");
     expect(outlet).toContainElement(failure);
     expect(failure).toHaveTextContent("MCP servers couldn't open");
     expect(screen.getByTestId("settings-section-appearance")).toBeInTheDocument();
@@ -327,8 +431,7 @@ describe("Settings window section area", () => {
       );
     });
 
-    await act(async () => vi.dynamicImportSettled());
-    expect(screen.getByRole("radiogroup", { name: "Wallpaper" })).toBeInTheDocument();
+    expect(await screen.findByRole("radiogroup", { name: "Wallpaper" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -390,5 +493,12 @@ describe("Settings window section area", () => {
     expect(screen.getByTestId("settings-section-layouts")).toHaveAttribute("aria-current", "page");
     await act(async () => vi.dynamicImportSettled());
     expect(navigateWindow).not.toHaveBeenCalled();
+  });
+
+  it("Should open Settings -> Labels and forward computer and profile owner params", async () => {
+    await renderSettingsWindow("/settings/labels?computer=remote-studio&profile=work");
+
+    expect(screen.getByTestId("settings-section-labels")).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByTestId("labels-owner")).toHaveTextContent("remote-studio:work");
   });
 });

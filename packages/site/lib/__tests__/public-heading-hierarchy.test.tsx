@@ -1,18 +1,24 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ErrorPage from "@/app/error";
-import HomePage from "@/app/(home)/page";
-import PricingPage from "@/app/(home)/pricing/page";
-import NotFound from "@/app/not-found";
-import BlogIndexPage from "@/app/blog/page";
-import BlogPostPage from "@/app/blog/[slug]/page";
-import CategoryArchivePage from "@/app/blog/categories/[category]/page";
-import ChangelogPage from "@/app/changelog/page";
-import PrivacyPage from "@/app/legal/privacy/page";
-import RefundsPage from "@/app/legal/refunds/page";
-import TermsPage from "@/app/legal/terms/page";
+import ErrorPage from "@/app/[locale]/error";
+import HomePage from "@/app/[locale]/(home)/page";
+import PricingPage from "@/app/[locale]/(home)/pricing/page";
+import NotFound from "@/app/[locale]/not-found";
+import BlogIndexPage from "@/app/[locale]/blog/page";
+import BlogPostPage from "@/app/[locale]/blog/[slug]/page";
+import CategoryArchivePage from "@/app/[locale]/blog/categories/[category]/page";
+import ChangelogPage from "@/app/[locale]/changelog/page";
+import PrivacyPage from "@/app/[locale]/legal/privacy/page";
+import RefundsPage from "@/app/[locale]/legal/refunds/page";
+import TermsPage from "@/app/[locale]/legal/terms/page";
+import MarketplaceEntryPage from "@/app/[locale]/marketplace/[entryId]/page";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
+import { contentRoot } from "@/lib/content-test-utils";
+import { findEntry } from "@/lib/marketplace-catalog";
+import { marketplacePlugins, pluginDisplayName } from "@/lib/marketplace-plugins";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -67,9 +73,17 @@ function expectNoSkippedHeadingLevels(): void {
   expect(jumps).toEqual([]);
 }
 
+/** The heading levels that an MDX page writes, in order. Fenced code has no headings. */
+function writtenLevels(source: string): number[] {
+  const text = source
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/^[ \t]*(`{3,}|~{3,}).*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "");
+  return Array.from(text.matchAll(/^(#{1,6})\s+\S/gm), match => match[1]?.length ?? 0);
+}
+
 describe("public heading hierarchy", () => {
   it("keeps the landing page to one primary heading", async () => {
-    render(await HomePage());
+    render(await HomePage({ params: Promise.resolve({ locale: "en" }) }));
 
     // The h1 is the locked hero headline (COPY.md §2 Hero Lock). Section h2 copy is owned by
     // components/landing/__tests__/landing.test.tsx; this suite owns the hierarchy itself,
@@ -80,7 +94,7 @@ describe("public heading hierarchy", () => {
   });
 
   it("keeps blog index and category archive pages to one primary heading", async () => {
-    render(await BlogIndexPage());
+    render(await BlogIndexPage({ params: Promise.resolve({ locale: "en" }) }));
     // The approved blog draft titles the front page and every category view "Blog".
     expectSingleH1("Blog");
     cleanup();
@@ -102,7 +116,7 @@ describe("public heading hierarchy", () => {
   });
 
   it("keeps changelog and fallback pages to one primary heading", async () => {
-    render(await ChangelogPage());
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Changelog");
     cleanup();
 
@@ -111,27 +125,58 @@ describe("public heading hierarchy", () => {
     cleanup();
 
     render(<ErrorPage error={new Error("render failed")} retry={vi.fn()} />);
-    expectSingleH1("The site hit a recoverable boundary.");
+    expectSingleH1("This page didn't load.");
   });
 
-  it("keeps pricing and legal pages to one primary heading without skipped levels", () => {
+  it("keeps pricing and legal pages to one primary heading without skipped levels", async () => {
     render(<PricingPage />);
     expectSingleH1("Free on your computer. Pro across all of them.");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<TermsPage />);
+    render(await TermsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Terms of Service");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<PrivacyPage />);
+    render(await PrivacyPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Privacy Policy");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<RefundsPage />);
+    render(await RefundsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Refund Policy");
     expectNoSkippedHeadingLevels();
+  });
+
+  it("keeps marketplace detail pages to one primary heading without skipped levels", async () => {
+    const extension = findEntry("github");
+    const plugin = marketplacePlugins[0];
+    if (!extension || !plugin) throw new Error("the catalog has no entry to render");
+    for (const [entryId, name] of [
+      [extension.entry_id, extension.name],
+      [plugin.id, pluginDisplayName(plugin.plugin)],
+    ] as const) {
+      render(await MarketplaceEntryPage({ params: Promise.resolve({ entryId }) }));
+      expectSingleH1(name);
+      expectNoSkippedHeadingLevels();
+      cleanup();
+    }
+  });
+
+  it("starts each docs page below the title that its frame renders, without skipped levels", () => {
+    const broken = ["docs", "docs-pt-BR"].flatMap(folder =>
+      readdirSync(resolve(contentRoot, folder), { recursive: true, encoding: "utf8" }).flatMap(
+        file => {
+          if (!file.endsWith(".mdx")) return [];
+          const levels = writtenLevels(readFileSync(resolve(contentRoot, folder, file), "utf8"));
+          const jumps = levels.some(
+            (level, index) => level === 1 || level - (levels[index - 1] ?? 1) > 1
+          );
+          return jumps ? [`${folder}/${file}`] : [];
+        }
+      )
+    );
+    expect(broken).toEqual([]);
   });
 });

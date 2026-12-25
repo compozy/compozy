@@ -4,65 +4,33 @@ package client
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// AsSessionAttentionEventPayload decodes this payload as SessionAttentionEventPayload.
-func (f StreamSessionCatalogFrame) AsSessionAttentionEventPayload() (*SessionAttentionEventPayload, error) {
-	var out SessionAttentionEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsOperatorNotificationEventPayload decodes this payload as OperatorNotificationEventPayload.
-func (f StreamSessionCatalogFrame) AsOperatorNotificationEventPayload() (*OperatorNotificationEventPayload, error) {
-	var out OperatorNotificationEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsAgentInstancePayload decodes this payload as AgentInstancePayload.
-func (f StreamSessionCatalogFrame) AsAgentInstancePayload() (*AgentInstancePayload, error) {
-	var out AgentInstancePayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsMCPAuthGrantRejectedEventPayload decodes this payload as MCPAuthGrantRejectedEventPayload.
-func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAuthGrantRejectedEventPayload, error) {
-	var out MCPAuthGrantRejectedEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StreamSessionCatalog Stream session catalog changes across workspaces
-func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionCatalogParams) (*Stream[StreamSessionCatalogFrame], error) {
-	path := "/api/sessions/catalog-stream"
+// QueryTerminalJournal Query terminal command history
+func (c *Client) QueryTerminalJournal(ctx context.Context, params QueryTerminalJournalParams) (*TerminalJournalResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/journal"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
+	if params.Actor != nil {
+		query.Set("actor", *params.Actor)
 	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	if params.Since != nil {
+		query.Set("since", *params.Since)
 	}
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
+	if params.Failed != nil {
+		query.Set("failed", strconv.FormatBool(*params.Failed))
 	}
-	if params.LastEventIDQuery != nil {
-		query.Set("last_event_id", *params.LastEventIDQuery)
+	if params.TerminalID != nil {
+		query.Set("terminal_id", *params.TerminalID)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -73,265 +41,229 @@ func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionC
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[StreamSessionCatalogFrame](ctx, c, "GET", path, headers, nil, "streamSessionCatalog")
+	var out TerminalJournalResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// StreamSessionComponentLiveParams carries the path, query, and header parameters.
-type StreamSessionComponentLiveParams struct {
-	SessionID   string  `url:"session_id"`
-	BlockID     string  `url:"block_id"`
+// ReadComponentImage Read a public HTTPS image for the local transcript Experimental: pin the exact SDK version.
+func (c *Client) ReadComponentImage(ctx context.Context, body ComponentImageRequest) (*[]byte, error) {
+	path := "/api/session-components/image"
+	var out []byte
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadExtensionAssetParams carries the path, query, and header parameters.
+type ReadExtensionAssetParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Extension   string  `url:"extension"`
+	Asset       string  `url:"asset"`
 	Profile     *string `url:"profile"`
-	ViewSession string  `url:"view_session"`
-	Token       string  `url:"token"`
 }
 
-// StreamSessionComponentLiveFrame preserves each response payload; select its variant using the event name or HTTP status.
-type StreamSessionComponentLiveFrame struct {
-	Raw json.RawMessage
-}
-
-var _ json.Unmarshaler = (*StreamSessionComponentLiveFrame)(nil)
-
-var _ json.Marshaler = StreamSessionComponentLiveFrame{}
-
-// UnmarshalJSON retains the complete event payload.
-func (f *StreamSessionComponentLiveFrame) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, &f.Raw)
-}
-
-// MarshalJSON returns the original event payload.
-func (f StreamSessionComponentLiveFrame) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.Raw)
-}
-
-// AsSessionComponentLiveFrame decodes this payload as SessionComponentLiveFrame.
-func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveFrame() (*SessionComponentLiveFrame, error) {
-	var out SessionComponentLiveFrame
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
+// ReadExtensionAsset Read a registered extension image Experimental: pin the exact SDK version.
+func (c *Client) ReadExtensionAsset(ctx context.Context, params ReadExtensionAssetParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{extension}", url.PathEscape(params.Extension))
+	path = strings.ReplaceAll(path, "{asset}", url.PathEscape(params.Asset))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// AsSessionComponentLiveClosedEvent decodes this payload as SessionComponentLiveClosedEvent.
-func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveClosedEvent() (*SessionComponentLiveClosedEvent, error) {
-	var out SessionComponentLiveClosedEvent
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
+// ReadFileBytesParams carries the path, query, and header parameters.
+type ReadFileBytesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Path        string  `url:"path"`
+	Download    *bool   `url:"download"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadFileBytes Stream project file bytes
+func (c *Client) ReadFileBytes(ctx context.Context, params ReadFileBytesParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/files/raw/{path}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
+	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// StreamSessionComponentLive Stream live transcript component frames Experimental: pin the exact SDK version.
-func (c *Client) StreamSessionComponentLive(ctx context.Context, params StreamSessionComponentLiveParams) (*Stream[StreamSessionComponentLiveFrame], error) {
-	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream"
+// ReadFileContentParams carries the path, query, and header parameters.
+type ReadFileContentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	WorktreeID  *string `url:"worktree_id"`
+	Path        string  `url:"path"`
+	Reveal      *bool   `url:"reveal"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadFileContent Read project file content
+func (c *Client) ReadFileContent(ctx context.Context, params ReadFileContentParams) (*FileContentResponse, error) {
+	path := "/api/workspaces/{workspace_id}/files/content"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.WorktreeID != nil {
+		query.Set("worktree_id", *params.WorktreeID)
+	}
+	query.Set("path", params.Path)
+	if params.Reveal != nil {
+		query.Set("reveal", strconv.FormatBool(*params.Reveal))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FileContentResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadFilePreviewParams carries the path, query, and header parameters.
+type ReadFilePreviewParams struct {
+	Token string `url:"token"`
+	Path  string `url:"path"`
+}
+
+// ReadFilePreview Serve one file of an isolated HTML preview; HEAD is also accepted
+func (c *Client) ReadFilePreview(ctx context.Context, params ReadFilePreviewParams) (*[]byte, error) {
+	path := "/api/file-previews/{token}/{path}"
+	path = strings.ReplaceAll(path, "{token}", url.PathEscape(params.Token))
+	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadGlobalSessionTranscriptImageParams carries the path, query, and header parameters.
+type ReadGlobalSessionTranscriptImageParams struct {
+	SessionID   string  `url:"session_id"`
+	Digest      string  `url:"digest"`
+	ToolCallID  string  `url:"tool_call_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadGlobalSessionTranscriptImage Read one image of a tool output that a transcript page references for a Global session
+func (c *Client) ReadGlobalSessionTranscriptImage(ctx context.Context, params ReadGlobalSessionTranscriptImageParams) (*[]byte, error) {
+	path := "/api/sessions/{session_id}/transcript/images/{digest}"
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	path = strings.ReplaceAll(path, "{digest}", url.PathEscape(params.Digest))
 	query := url.Values{}
+	query.Set("tool_call_id", params.ToolCallID)
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
-	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
-	query.Set("token", params.Token)
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[StreamSessionComponentLiveFrame](ctx, c, "GET", path, nil, nil, "streamSessionComponentLive")
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// StreamSettingsObservabilityLogTail Stream daemon log output for the observability settings screen
-func (c *Client) StreamSettingsObservabilityLogTail(ctx context.Context) (*Stream[SettingsLogTailEventPayload], error) {
-	path := "/api/settings/observability/log-tail"
-	return newStream[SettingsLogTailEventPayload](ctx, c, "GET", path, nil, nil, "streamSettingsObservabilityLogTail")
+// ReadLoopExecutionResultParams carries the path, query, and header parameters.
+type ReadLoopExecutionResultParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	ExecutionID string  `url:"execution_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+	Offset      *int64  `url:"offset"`
+	Limit       *int    `url:"limit"`
 }
 
-// StreamTerminalCatalogParams carries the path, query, and header parameters.
-type StreamTerminalCatalogParams struct {
-	WorkspaceID      string  `url:"workspace_id"`
-	LastEventID      *string `url:"Last-Event-ID"`
-	LastEventIDQuery *string `url:"last_event_id"`
-	Profile          *string `url:"profile"`
-	AllProfiles      *bool   `url:"all_profiles"`
-}
-
-// StreamTerminalCatalog Stream the workspace terminal catalog
-func (c *Client) StreamTerminalCatalog(ctx context.Context, params StreamTerminalCatalogParams) (*Stream[TerminalCatalogSnapshot], error) {
-	path := "/api/workspaces/{workspace_id}/terminals/stream"
+// ReadLoopExecutionResult Read one exact byte page of a Loop execution result
+func (c *Client) ReadLoopExecutionResult(ctx context.Context, params ReadLoopExecutionResultParams) (*ResultPage, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	path = strings.ReplaceAll(path, "{execution_id}", url.PathEscape(params.ExecutionID))
 	query := url.Values{}
-	if params.LastEventIDQuery != nil {
-		query.Set("last_event_id", *params.LastEventIDQuery)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if params.AllProfiles != nil {
 		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
+	if params.Offset != nil {
+		query.Set("offset", strconv.FormatInt(*params.Offset, 10))
 	}
-	return newStream[TerminalCatalogSnapshot](ctx, c, "GET", path, headers, nil, "streamTerminalCatalog")
-}
-
-// StreamTerminalsAggregateParams carries the path, query, and header parameters.
-type StreamTerminalsAggregateParams struct {
-	AllWorkspaces    *bool     `url:"all_workspaces"`
-	WorkspaceIds     *[]string `url:"workspace_ids"`
-	LastEventID      *string   `url:"Last-Event-ID"`
-	LastEventIDQuery *string   `url:"last_event_id"`
-	Profile          *string   `url:"profile"`
-	AllProfiles      *bool     `url:"all_profiles"`
-}
-
-// StreamTerminalsAggregate Stream the workspace terminal catalog
-func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerminalsAggregateParams) (*Stream[TerminalCatalogSnapshot], error) {
-	path := "/api/terminals/catalog-stream"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceIds != nil {
-		for _, value := range *params.WorkspaceIds {
-			query.Add("workspace_ids", value)
-		}
-	}
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
-	if params.LastEventIDQuery != nil {
-		query.Set("last_event_id", *params.LastEventIDQuery)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[TerminalCatalogSnapshot](ctx, c, "GET", path, headers, nil, "streamTerminalsAggregate")
-}
-
-// StreamWorktreeParams carries the path, query, and header parameters.
-type StreamWorktreeParams struct {
-	WorkspaceID   string  `url:"workspace_id"`
-	WorktreeID    string  `url:"worktree_id"`
-	AfterSequence *int64  `url:"after_sequence"`
-	LastEventID   *string `url:"Last-Event-ID"`
-}
-
-// StreamWorktree Stream durable worktree lifecycle events
-func (c *Client) StreamWorktree(ctx context.Context, params StreamWorktreeParams) (*Stream[map[string]any], error) {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	query := url.Values{}
-	if params.AfterSequence != nil {
-		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
-	}
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[map[string]any](ctx, c, "GET", path, headers, nil, "streamWorktree")
-}
-
-// StreamWorktreeCatalog Stream worktree catalog changes across workspaces
-func (c *Client) StreamWorktreeCatalog(ctx context.Context) (*Stream[WorktreeCatalogEventPayload], error) {
-	path := "/api/worktrees/catalog-stream"
-	return newStream[WorktreeCatalogEventPayload](ctx, c, "GET", path, nil, nil, "streamWorktreeCatalog")
-}
-
-// SummarizeFinishedSessionsParams carries the path, query, and header parameters.
-type SummarizeFinishedSessionsParams struct {
-	AllWorkspaces *bool     `url:"all_workspaces"`
-	WorkspaceID   *[]string `url:"workspace_id"`
-	EndedSince    *string   `url:"ended_since"`
-	GroupBy       *string   `url:"group_by"`
-	Tz            *string   `url:"tz"`
-	Profile       *string   `url:"profile"`
-	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// SummarizeFinishedSessions Count normally finished user sessions by day
-func (c *Client) SummarizeFinishedSessions(ctx context.Context, params SummarizeFinishedSessionsParams) (*FinishedSessionsSummaryResponse, error) {
-	path := "/api/sessions/finished-summary"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.GroupBy != nil {
-		query.Set("group_by", *params.GroupBy)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FinishedSessionsSummaryResponse
+	var out ResultPage
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// SummarizeLoopExecutionsParams carries the path, query, and header parameters.
-type SummarizeLoopExecutionsParams struct {
-	AllWorkspaces *bool     `url:"all_workspaces"`
-	WorkspaceID   *[]string `url:"workspace_id"`
-	EndedSince    *string   `url:"ended_since"`
-	GroupBy       *string   `url:"group_by"`
-	Tz            *string   `url:"tz"`
-	Profile       *string   `url:"profile"`
-	AllProfiles   *bool     `url:"all_profiles"`
+// ReadSessionAttachmentBytesParams carries the path, query, and header parameters.
+type ReadSessionAttachmentBytesParams struct {
+	WorkspaceID  string  `url:"workspace_id"`
+	SessionID    string  `url:"session_id"`
+	AttachmentID string  `url:"attachment_id"`
+	Profile      *string `url:"profile"`
+	AllProfiles  *bool   `url:"all_profiles"`
 }
 
-// SummarizeLoopExecutions Count finished worker and Goal executions by day
-func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLoopExecutionsParams) (*Summary, error) {
-	path := "/api/loop-executions/summary"
+// ReadSessionAttachmentBytes Read session attachment bytes
+func (c *Client) ReadSessionAttachmentBytes(ctx context.Context, params ReadSessionAttachmentBytesParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}/bytes"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{attachment_id}", url.PathEscape(params.AttachmentID))
 	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.GroupBy != nil {
-		query.Set("group_by", *params.GroupBy)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -341,89 +273,119 @@ func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLo
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out Summary
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// TerminateProcessesParams carries the path, query, and header parameters.
-type TerminateProcessesParams struct {
-	Profile *string `url:"profile"`
-}
-
-// TerminateProcesses Terminate identity-verified processes with missing or retained session owners
-func (c *Client) TerminateProcesses(ctx context.Context, params TerminateProcessesParams, body TerminateProcessesRequest) (*TerminateSessionProcessesResponse, error) {
-	path := "/api/processes/terminate"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminateSessionProcessesResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// TerminateSessionProcessesParams carries the path, query, and header parameters.
-type TerminateSessionProcessesParams struct {
+// ReadSessionFileBytesParams carries the path, query, and header parameters.
+type ReadSessionFileBytesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
+	Path        string  `url:"path"`
+	Download    *bool   `url:"download"`
 	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// TerminateSessionProcesses Terminate identity-verified session processes
-func (c *Client) TerminateSessionProcesses(ctx context.Context, params TerminateSessionProcessesParams, body TerminateSessionProcessesRequest) (*TerminateSessionProcessesResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/processes/terminate"
+// ReadSessionFileBytes Stream session file bytes
+func (c *Client) ReadSessionFileBytes(ctx context.Context, params ReadSessionFileBytesParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/files/raw/{path}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{path}", url.PathEscape(params.Path))
+	query := url.Values{}
+	if params.Download != nil {
+		query.Set("download", strconv.FormatBool(*params.Download))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadSessionFileContentParams carries the path, query, and header parameters.
+type ReadSessionFileContentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Path        string  `url:"path"`
+	Reveal      *bool   `url:"reveal"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadSessionFileContent Read project file content
+func (c *Client) ReadSessionFileContent(ctx context.Context, params ReadSessionFileContentParams) (*FileContentResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/files/content"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
+	query.Set("path", params.Path)
+	if params.Reveal != nil {
+		query.Set("reveal", strconv.FormatBool(*params.Reveal))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TerminateSessionProcessesResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out FileContentResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// TranscribeVoice Transcribe one recording through the configured speech-to-text endpoint
-func (c *Client) TranscribeVoice(ctx context.Context, body *UploadFile) (*VoiceTranscriptionResponse, error) {
-	path := "/api/voice/transcriptions"
-	var out VoiceTranscriptionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "multipart/form-data", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
+// ReadSessionPanelParams carries the path, query, and header parameters.
+type ReadSessionPanelParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Panel       string  `url:"panel"`
+	Tab         *string `url:"tab"`
+	After       *int64  `url:"after"`
+	Limit       *int    `url:"limit"`
+	Part        *string `url:"part"`
+	Cursor      *string `url:"cursor"`
+	Profile     *string `url:"profile"`
 }
 
-// TriggerAutomationJobParams carries the path, query, and header parameters.
-type TriggerAutomationJobParams struct {
-	ID      string  `url:"id"`
-	Wait    *bool   `url:"wait"`
-	Timeout *string `url:"timeout"`
-	Profile *string `url:"profile"`
-}
-
-// TriggerAutomationJob Start one automation job and return its admission receipt
-func (c *Client) TriggerAutomationJob(ctx context.Context, params TriggerAutomationJobParams) (*RunResponse, error) {
-	path := "/api/automation/jobs/{id}/trigger"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+// ReadSessionPanel Read a session panel as data Experimental: pin the exact SDK version.
+func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelParams) (*PanelReadResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{panel}", url.PathEscape(params.Panel))
 	query := url.Values{}
-	if params.Wait != nil {
-		query.Set("wait", strconv.FormatBool(*params.Wait))
+	if params.Tab != nil {
+		query.Set("tab", *params.Tab)
 	}
-	if params.Timeout != nil {
-		query.Set("timeout", *params.Timeout)
+	if params.After != nil {
+		query.Set("after", strconv.FormatInt(*params.After, 10))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Part != nil {
+		query.Set("part", *params.Part)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -431,19 +393,58 @@ func (c *Client) TriggerAutomationJob(ctx context.Context, params TriggerAutomat
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out RunResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+	var out PanelReadResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// TriggerSettingsRestart Trigger a daemon restart using the persisted relaunch helper flow
-func (c *Client) TriggerSettingsRestart(ctx context.Context) (*RestartActionResponse, error) {
-	path := "/api/settings/actions/restart"
-	var out RestartActionResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+// ReadSessionTranscriptImageParams carries the path, query, and header parameters.
+type ReadSessionTranscriptImageParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Digest      string  `url:"digest"`
+	ToolCallID  string  `url:"tool_call_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ReadSessionTranscriptImage Read one image of a tool output that a transcript page references
+func (c *Client) ReadSessionTranscriptImage(ctx context.Context, params ReadSessionTranscriptImageParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{digest}", url.PathEscape(params.Digest))
+	query := url.Values{}
+	query.Set("tool_call_id", params.ToolCallID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ReadTerminalParams carries the path, query, and header parameters.
+type ReadTerminalParams struct {
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	View           *string `url:"view"`
+	MaxBytes       *int    `url:"max_bytes"`
+	Grep           *string `url:"grep"`
+	SinceSeq       *string `url:"since_seq"`
+	From           *int    `url:"from"`
+	To             *int    `url:"to"`
+	IncludeModes   *bool   `url:"include_modes"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
 }

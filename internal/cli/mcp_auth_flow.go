@@ -51,11 +51,11 @@ func authorizeMCPServer(
 	}
 	if _, err := fmt.Fprintf(
 		cmd.ErrOrStderr(),
-		"Open this URL to authorize %s:\n%s\n",
+		commandLabel(cmd, "Open this URL to authorize %s:\n%s\n"),
 		target.Name,
 		begin.AuthorizationURL,
 	); err != nil {
-		return SettingsMCPAuthStatusRecord{}, fmt.Errorf("cli: write MCP authorization instructions: %w", err)
+		return SettingsMCPAuthStatusRecord{}, wrapCLIError("cli: write MCP authorization instructions", err)
 	}
 	exchangeCtx := authCtx
 	exchangeCancel := func() {}
@@ -75,10 +75,13 @@ func exchangeManualMCPAuth(
 	client MCPSettingsClient,
 	target SettingsMCPAuthTarget,
 ) (SettingsMCPAuthStatusRecord, error) {
-	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "Paste the full authorization redirect URL:"); err != nil {
-		return SettingsMCPAuthStatusRecord{}, fmt.Errorf("cli: write MCP authorization prompt: %w", err)
+	if _, err := fmt.Fprintln(
+		cmd.ErrOrStderr(),
+		commandLabel(cmd, "Paste the full authorization redirect URL:"),
+	); err != nil {
+		return SettingsMCPAuthStatusRecord{}, wrapCLIError("cli: write MCP authorization prompt", err)
 	}
-	input, err := readManualMCPAuthInputContext(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
+	input, err := readManualMCPAuthPrompt(ctx, cmd)
 	if err != nil {
 		return SettingsMCPAuthStatusRecord{}, err
 	}
@@ -94,11 +97,22 @@ func exchangeManualMCPAuth(
 		return SettingsMCPAuthStatusRecord{}, err
 	}
 	if !confirmedMCPAuthStatus(status) {
-		return SettingsMCPAuthStatusRecord{}, errors.New(
-			"cli: MCP authorization did not produce a confirmed credential",
-		)
+		return SettingsMCPAuthStatusRecord{}, cliErrorf("cli: MCP authorization did not produce a confirmed credential")
 	}
 	return status, nil
+}
+
+// readManualMCPAuthPrompt lets Ctrl-C end a hidden terminal read. The deadline of the authorization
+// keeps the read, so the terminal stays with the prompt until the operator answers.
+func readManualMCPAuthPrompt(ctx context.Context, cmd *cobra.Command) (string, error) {
+	read := func() (string, error) {
+		return readManualMCPAuthInputContext(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
+	}
+	file, ok := cmd.InOrStdin().(*os.File)
+	if !ok || !supportBundleInputIsTerminal(file) {
+		return read()
+	}
+	return readHiddenPrompt(cmd.Context(), file, cmd.ErrOrStderr(), read)
 }
 
 func readManualMCPAuthInputContext(ctx context.Context, input io.Reader, output io.Writer) (string, error) {
@@ -153,7 +167,7 @@ func readManualMCPAuthInputContextWithTerminal(
 }
 
 func mcpAuthorizationTimeoutError(err error) error {
-	return fmt.Errorf("cli: MCP authorization timed out: %w", err)
+	return wrapCLIError("cli: MCP authorization timed out", err)
 }
 
 func readManualMCPAuthInputWithTerminal(
@@ -165,29 +179,29 @@ func readManualMCPAuthInputWithTerminal(
 	if isTerminal(input) {
 		file, ok := input.(*os.File)
 		if !ok {
-			return "", errors.New("cli: terminal MCP authorization input must be an operating-system file")
+			return "", cliErrorf("cli: terminal MCP authorization input must be an operating-system file")
 		}
 		value, readErr := readPassword(int(file.Fd()))
 		_, newlineErr := fmt.Fprintln(output)
 		if readErr != nil {
-			wrappedReadErr := fmt.Errorf("cli: read hidden MCP authorization response: %w", readErr)
+			wrappedReadErr := wrapCLIError("cli: read hidden MCP authorization response", readErr)
 			if newlineErr != nil {
 				return "", errors.Join(
 					wrappedReadErr,
-					fmt.Errorf("cli: write hidden-input newline: %w", newlineErr),
+					wrapCLIError("cli: write hidden-input newline", newlineErr),
 				)
 			}
 			return "", wrappedReadErr
 		}
 		if newlineErr != nil {
-			return "", fmt.Errorf("cli: write hidden-input newline: %w", newlineErr)
+			return "", wrapCLIError("cli: write hidden-input newline", newlineErr)
 		}
 		return string(value), nil
 	}
 
 	value, err := bufio.NewReader(input).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("cli: read MCP authorization response: %w", err)
+		return "", wrapCLIError("cli: read MCP authorization response", err)
 	}
 	return value, nil
 }
@@ -195,10 +209,10 @@ func readManualMCPAuthInputWithTerminal(
 func manualMCPAuthExchangeRequest(input string) (SettingsMCPAuthExchangeRequest, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
-		return SettingsMCPAuthExchangeRequest{}, errors.New("cli: authorization redirect URL is required")
+		return SettingsMCPAuthExchangeRequest{}, cliErrorf("cli: authorization redirect URL is required")
 	}
 	if !strings.Contains(input, "://") {
-		return SettingsMCPAuthExchangeRequest{}, errors.New("cli: authorization redirect URL must be absolute")
+		return SettingsMCPAuthExchangeRequest{}, cliErrorf("cli: authorization redirect URL must be absolute")
 	}
 	return SettingsMCPAuthExchangeRequest{RedirectURL: input}, nil
 }

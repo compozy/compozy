@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Suspense,
   ViewTransition,
@@ -31,6 +33,8 @@ export interface SettingsSectionPageProps {
   focusCommandId?: string;
   /** The MCP server whose ended sign-in a notice opened Settings › MCP servers on. */
   mcpAuthTarget?: MCPAuthNoticeTarget;
+  /** Initial owning computer/profile when Manage labels opens Settings › Labels. */
+  labelOwner?: { computerId?: string; profile?: string };
 }
 
 type SectionComponent = ComponentType<SettingsSectionPageProps>;
@@ -48,6 +52,10 @@ const SECTION_LOADERS = {
   terminal: () =>
     import("@/routes/_app/settings/-terminal-settings-page").then(m => ({
       default: m.TerminalSettingsPage,
+    })),
+  browser: () =>
+    import("@/routes/_app/settings/-browser-settings-page").then(m => ({
+      default: m.BrowserSettingsPage,
     })),
   appearance: () =>
     import("./appearance-settings-pane").then(m => ({
@@ -100,6 +108,10 @@ const SECTION_LOADERS = {
   profiles: () =>
     import("@/routes/_app/settings/-profiles-settings-page").then(m => ({
       default: m.ProfilesSettingsPage,
+    })),
+  labels: () =>
+    import("@/routes/_app/settings/-labels-settings-page").then(m => ({
+      default: m.LabelsSettingsPage,
     })),
   palette: () =>
     import("@/routes/_app/settings/-palette-settings-page").then(m => ({
@@ -162,6 +174,26 @@ function focusCommandFromSearch(search: Record<string, unknown>): string | undef
  * (the keyed transition remounts the boundary per section), so the nav keeps working and another
  * section still opens.
  */
+function resolveOutletSectionProps(shownSlug: MappedSectionSlug, search: Record<string, unknown>) {
+  const focusCommandId = shownSlug === "shortcuts" ? focusCommandFromSearch(search) : undefined;
+  const mcpAuthTarget = shownSlug === "mcp" ? mcpAuthNoticeTargetFromSearch(search) : undefined;
+  const labelOwner =
+    shownSlug === "labels"
+      ? {
+          computerId: typeof search.computer === "string" ? search.computer : undefined,
+          profile: typeof search.profile === "string" ? search.profile : undefined,
+        }
+      : undefined;
+  // Each notice is its own activation: a later notice for the same target resets the lane,
+  // search and selection, while the operator's own selection holds until then.
+  const mcpAuthActivation = mcpAuthTarget
+    ? JSON.stringify([mcpAuthNoticeIdFromSearch(search) ?? null, mcpAuthTarget])
+    : shownSlug === "labels" && (labelOwner?.computerId || labelOwner?.profile)
+      ? JSON.stringify([labelOwner.computerId ?? null, labelOwner.profile ?? null])
+      : undefined;
+  return { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation };
+}
+
 function SettingsSectionOutlet({
   activeSlug,
   search,
@@ -169,15 +201,11 @@ function SettingsSectionOutlet({
   activeSlug: MappedSectionSlug;
   search: Record<string, unknown>;
 }) {
+  const locale = useLocale();
   const shownSlug = useDeferredValue(activeSlug);
   const SectionPage = SECTION_PAGES[shownSlug];
-  const focusCommandId = shownSlug === "shortcuts" ? focusCommandFromSearch(search) : undefined;
-  const mcpAuthTarget = shownSlug === "mcp" ? mcpAuthNoticeTargetFromSearch(search) : undefined;
-  // Each notice is its own activation: a later notice for the same target resets the lane,
-  // search and selection, while the operator's own selection holds until then.
-  const mcpAuthActivation = mcpAuthTarget
-    ? JSON.stringify([mcpAuthNoticeIdFromSearch(search) ?? null, mcpAuthTarget])
-    : undefined;
+  const { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation } =
+    resolveOutletSectionProps(shownSlug, search);
 
   return (
     <div
@@ -192,12 +220,17 @@ function SettingsSectionOutlet({
           enter={VIEW_TRANSITION_CLASS.fade}
           exit={VIEW_TRANSITION_CLASS.fade}
         >
-          <OsWindowErrorBoundary title={findSettingsSection(shownSlug)?.label ?? "Settings"}>
+          <OsWindowErrorBoundary
+            title={
+              findSettingsSection(shownSlug, locale)?.label ?? m.shell_apps_settings({}, { locale })
+            }
+          >
             <SectionPage
               // Another notice remounts the page, which seeds its lane and selection.
               key={mcpAuthActivation}
               focusCommandId={focusCommandId}
               mcpAuthTarget={mcpAuthTarget}
+              labelOwner={labelOwner}
             />
           </OsWindowErrorBoundary>
         </ViewTransition>

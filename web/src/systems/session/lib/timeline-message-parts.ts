@@ -1,3 +1,4 @@
+import { toolMetadata } from "./message-part-metadata";
 // Shared converter from an assistant-ui message to the pure `SessionTimelinePart[]`
 // the derive layer consumes. Extracted so both the render hook
 // (`use-assistant-message-timeline.ts`) and the virtualizer's per-row-kind size
@@ -75,20 +76,40 @@ function partParentToolCallId(part: Record<string, unknown>): string | undefined
   return stringField(metadata.compozy, "parentToolCallId") || undefined;
 }
 
+const NO_PARTS: readonly SessionTimelinePart[] = [];
+// A stream frame replaces the content of the live message only. Every other message keeps its
+// array, so the scans of the complete thread convert each settled message once.
+const partsByContent = new WeakMap<
+  readonly unknown[],
+  { messageId: string | undefined; parts: readonly SessionTimelinePart[] }
+>();
+
 /** Projects thread parts without discarding provider titles or original tool inputs. */
 export function toTimelineParts(message: {
   id?: string;
   content?: unknown;
-}): SessionTimelinePart[] {
-  const content = Array.isArray(message.content) ? message.content : [];
+}): readonly SessionTimelinePart[] {
+  const { content, id } = message;
+  if (!Array.isArray(content)) return NO_PARTS;
+  const known = partsByContent.get(content);
+  if (known && known.messageId === id) return known.parts;
+  const parts = contentTimelineParts(content, id);
+  partsByContent.set(content, { messageId: id, parts });
+  return parts;
+}
+
+function contentTimelineParts(
+  content: readonly unknown[],
+  messageId: string | undefined
+): SessionTimelinePart[] {
   const fallbackTurnId =
-    typeof message.id === "string" && message.id.length > 0 ? message.id : undefined;
+    typeof messageId === "string" && messageId.length > 0 ? messageId : undefined;
   return content.flatMap((part, index): SessionTimelinePart[] => {
     if (!isRecord(part)) return [];
     const id =
       stringField(part, "id") ??
       stringField(part, "toolCallId") ??
-      `${message.id ?? "message"}:${index}`;
+      `${messageId ?? "message"}:${index}`;
     const turnId = partTurnId(part, fallbackTurnId);
     const timestamp = partTimestamp(part);
     const state = stringField(part, "state");
@@ -125,11 +146,13 @@ export function toTimelineParts(message: {
       ];
     }
     if (type === "tool-call") {
+      const metadata = toolMetadata(part);
       const result = part.result;
       const isError = part.isError === true || state === "output-error";
       return [
         {
           kind: "tool",
+          ...metadata,
           id,
           toolCallId: stringField(part, "toolCallId") ?? id,
           toolName: stringField(part, "toolName") ?? "tool",
@@ -137,14 +160,16 @@ export function toTimelineParts(message: {
           args: recordField(part, "args"),
           result,
           isError,
-          status: isInterruptedState(state)
-            ? "interrupted"
-            : result === undefined &&
-                !isError &&
-                state !== "output-available" &&
-                state !== "output-error"
-              ? "running"
-              : "settled",
+          status: metadata.toolOutcome
+            ? "settled"
+            : isInterruptedState(state)
+              ? "interrupted"
+              : result === undefined &&
+                  !isError &&
+                  state !== "output-available" &&
+                  state !== "output-error"
+                ? "running"
+                : "settled",
           turnId,
           timestamp,
           state,

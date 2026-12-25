@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -25,16 +26,16 @@ func TestGeminiVertexSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		opts := StartOpts{
-			ProviderName:      "gemini",
-			ProviderStateRoot: t.TempDir(),
-			Cwd:               t.TempDir(),
+			ProviderName:    "gemini",
+			ProviderAuthEnv: inspectionProviderEnv(t.TempDir()),
+			Cwd:             t.TempDir(),
 			ProviderConfig: &compozyconfig.ProviderConfig{
 				Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)},
 			},
-			Env:                    []string{geminiSystemSettingsEnv + "=" + file},
-			GeminiSettingsMaxBytes: 1,
+			Env: []string{geminiSystemSettingsEnv + "=" + file},
 		}
-		if _, cleanup, err := prepareGeminiVertexSettings(t.Context(), opts); err == nil {
+		driver := New(WithGeminiSettingsLimits(1, time.Millisecond))
+		if _, cleanup, err := driver.prepareGeminiVertexSettings(t.Context(), opts); err == nil {
 			cleanup()
 			t.Fatal("accepted oversized settings")
 		} else if !strings.Contains(err.Error(), "cannot safely read Gemini settings") {
@@ -42,7 +43,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, cleanup, err := prepareGeminiVertexSettings(ctx, opts)
+		_, cleanup, err := new(Driver).prepareGeminiVertexSettings(ctx, opts)
 		cleanup()
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled preparation: %v", err)
@@ -83,12 +84,12 @@ func TestGeminiVertexSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := StartOpts{
-				ProviderName:      "gemini-cloud",
-				PreferredModel:    "gemini-3.5-flash-lite",
-				Cwd:               t.TempDir(),
-				ProviderStateRoot: t.TempDir(),
-				ProfileID:         "profile-a",
-				WorkspaceID:       "workspace-a",
+				ProviderName:    "gemini-cloud",
+				PreferredModel:  "gemini-3.5-flash-lite",
+				Cwd:             t.TempDir(),
+				ProviderAuthEnv: inspectionProviderEnv(t.TempDir()),
+				ProfileID:       "profile-a",
+				WorkspaceID:     "workspace-a",
 				ProviderConfig: &compozyconfig.ProviderConfig{
 					RuntimeProvider: "gemini",
 					Vertex:          &compozyconfig.ProviderVertexConfig{Project: "test-project", Location: "global"},
@@ -100,7 +101,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 					geminiSystemSettingsEnv + "=" + systemPath,
 				},
 			}
-			prepared, cleanup, err := prepareGeminiVertexSettings(t.Context(), opts)
+			prepared, cleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 			t.Cleanup(cleanup)
 			if err != nil {
 				t.Fatal(err)
@@ -111,12 +112,12 @@ func TestGeminiVertexSettings(t *testing.T) {
 			}
 			privateHome, _ := lookup("GEMINI_CLI_HOME")
 			overlay := filepath.Join(privateHome, ".gemini", "settings.json")
-			if !strings.HasPrefix(privateHome, opts.ProviderStateRoot+string(os.PathSeparator)) {
+			if !strings.HasPrefix(privateHome, opts.ProviderAuthEnv.HomePaths.HomeDir+string(os.PathSeparator)) {
 				t.Fatal("home escaped trusted root")
 			}
 			other := opts
 			other.ProfileID = "profile-b"
-			changed, changedCleanup, err := prepareGeminiVertexSettings(t.Context(), other)
+			changed, changedCleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(), other)
 			t.Cleanup(changedCleanup)
 			if err != nil {
 				t.Fatal(err)
@@ -126,7 +127,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 			}
 			other = opts
 			other.WorkspaceID = "workspace-b"
-			changed, changedCleanup, err = prepareGeminiVertexSettings(t.Context(), other)
+			changed, changedCleanup, err = new(Driver).prepareGeminiVertexSettings(t.Context(), other)
 			t.Cleanup(changedCleanup)
 			if err != nil {
 				t.Fatal(err)
@@ -153,12 +154,12 @@ func TestGeminiVertexSettings(t *testing.T) {
 				t.Fatalf("defaults = %q", defaults)
 			}
 			original, err := os.ReadFile(systemPath)
-			if err != nil || string(original) != string(systemSettings) {
+			if err != nil || !bytes.Equal(original, systemSettings) {
 				t.Fatalf("system policy modified: %s, %v", original, err)
 			}
 			original, err = os.ReadFile(userPath)
 			if signedIn {
-				if err != nil || string(original) != string(userSettings) {
+				if err != nil || !bytes.Equal(original, userSettings) {
 					t.Fatalf("saved selection modified: %s, %v", original, err)
 				}
 			} else if !os.IsNotExist(err) {
@@ -174,7 +175,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 			if err := os.WriteFile(marker, []byte("native-session"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			again, againCleanup, err := prepareGeminiVertexSettings(t.Context(), opts)
+			again, againCleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 			t.Cleanup(againCleanup)
 			if err != nil {
 				t.Fatal(err)
@@ -209,7 +210,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			_, cleanup, err := prepareGeminiVertexSettings(t.Context(),
+			_, cleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(),
 				StartOpts{
 					ProviderName: "gemini",
 					ProviderConfig: &compozyconfig.ProviderConfig{
@@ -233,10 +234,10 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 	t.Run("Should isolate and remove disposable inspection state", func(t *testing.T) {
 		t.Parallel()
 		opts := StartOpts{
-			ProviderName:      "gemini",
-			Cwd:               t.TempDir(),
-			ProviderStateRoot: t.TempDir(),
-			Inspection:        true,
+			ProviderName:    "gemini",
+			Cwd:             t.TempDir(),
+			ProviderAuthEnv: inspectionProviderEnv(t.TempDir()),
+			Inspection:      true,
 			ProviderConfig: &compozyconfig.ProviderConfig{
 				Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)},
 			},
@@ -245,12 +246,12 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 				geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json"),
 			},
 		}
-		first, cleanup, err := prepareGeminiVertexSettings(t.Context(), opts)
+		first, cleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(cleanup)
-		second, cleanupSecond, err := prepareGeminiVertexSettings(t.Context(), opts)
+		second, cleanupSecond, err := new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,16 +283,16 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 			}
 			provider := compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)}}
 			opts := StartOpts{
-				ProviderName:      "gemini",
-				ProviderConfig:    &provider,
-				Cwd:               t.TempDir(),
-				ProviderStateRoot: t.TempDir(),
+				ProviderName:    "gemini",
+				ProviderConfig:  &provider,
+				Cwd:             t.TempDir(),
+				ProviderAuthEnv: inspectionProviderEnv(t.TempDir()),
 				Env: []string{
 					"HOME=" + home,
 					geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json"),
 				},
 			}
-			prepared, cleanup, err := prepareGeminiVertexSettings(t.Context(), opts)
+			prepared, cleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 			t.Cleanup(cleanup)
 			if err != nil {
 				t.Fatal(err)
@@ -313,7 +314,7 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 				t.Fatal("user policy promoted to admin tier")
 			}
 			provider.HomePolicy = compozyconfig.ProviderHomePolicyIsolated
-			managed, err := compozyconfig.ResolveHomePathsFrom(opts.ProviderStateRoot)
+			managed, err := compozyconfig.ResolveHomePathsFrom(opts.ProviderAuthEnv.HomePaths.HomeDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -335,7 +336,7 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "trustedFolders.json"), []byte(trust), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			prepared, cleanup, err = prepareGeminiVertexSettings(t.Context(), opts)
+			prepared, cleanup, err = new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 			t.Cleanup(cleanup)
 			if err != nil {
 				t.Fatal(err)
@@ -376,11 +377,11 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(home, ".gemini", "settings.json")); err != nil {
 			t.Skipf("symlink unavailable: %v", err)
 		}
-		_, cleanup, err := prepareGeminiVertexSettings(t.Context(),
+		_, cleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(),
 			StartOpts{
-				ProviderName:      "gemini",
-				ProviderStateRoot: t.TempDir(),
-				Cwd:               t.TempDir(),
+				ProviderName:    "gemini",
+				ProviderAuthEnv: inspectionProviderEnv(t.TempDir()),
+				Cwd:             t.TempDir(),
 				ProviderConfig: &compozyconfig.ProviderConfig{
 					Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)},
 				},
@@ -443,9 +444,9 @@ func TestGeminiVertexRestrictionRevocation(t *testing.T) {
 			t.Fatal(err)
 		}
 		opts := StartOpts{
-			ProviderName:      "gemini",
-			ProviderStateRoot: t.TempDir(),
-			Cwd:               t.TempDir(),
+			ProviderName:    "gemini",
+			ProviderAuthEnv: inspectionProviderEnv(t.TempDir()),
+			Cwd:             t.TempDir(),
 			ProviderConfig: &compozyconfig.ProviderConfig{
 				Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)},
 			},
@@ -454,7 +455,7 @@ func TestGeminiVertexRestrictionRevocation(t *testing.T) {
 				geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json"),
 			},
 		}
-		prepared, cleanup, err := prepareGeminiVertexSettings(t.Context(), opts)
+		prepared, cleanup, err := new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 		t.Cleanup(cleanup)
 		if err != nil {
 			t.Fatal(err)
@@ -485,7 +486,7 @@ func TestGeminiVertexRestrictionRevocation(t *testing.T) {
 		if err := os.WriteFile(user, []byte(`{}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, cleanup, err = prepareGeminiVertexSettings(t.Context(), opts)
+		_, cleanup, err = new(Driver).prepareGeminiVertexSettings(t.Context(), opts)
 		t.Cleanup(cleanup)
 		if err != nil {
 			t.Fatal(err)

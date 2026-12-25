@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { AlertCircle, AlertTriangle, Check, ChevronDown, Search } from "@compozy/ui/icons";
 
@@ -31,6 +33,8 @@ export function LoopLinterDock({
   collapsed: collapsedProp,
   onToggleCollapsed,
 }: LoopLinterDockProps) {
+  const locale = useLocale();
+
   const [localCollapsed, setLocalCollapsed] = useState(true);
   const collapsed = collapsedProp ?? localCollapsed;
   const toggleCollapsed = onToggleCollapsed ?? (() => setLocalCollapsed(value => !value));
@@ -45,7 +49,7 @@ export function LoopLinterDock({
         aria-expanded={!collapsed}
         data-testid="loop-linter-toggle"
       >
-        <Eyebrow className="text-subtle">Validation</Eyebrow>
+        <Eyebrow className="text-subtle">{m.loops_validation({}, { locale })}</Eyebrow>
         <LinterDockCounterPills counters={counters} />
         <ChevronDown
           aria-hidden="true"
@@ -65,26 +69,30 @@ export function LoopLinterDock({
 }
 
 function LinterDockCounterPills({ counters }: { counters: LoopLintDockCounters }) {
+  const locale = useLocale();
+
   return (
     <>
       {counters.state === "pending" ? (
         <Pill size="xs" tone="neutral" data-testid="loop-linter-count">
-          Checking…
+          {m.loops_checking({}, { locale })}
         </Pill>
       ) : null}
       {counters.state === "unavailable" ? (
         <Pill size="xs" tone="destructive" data-testid="loop-linter-count">
-          Unavailable
+          {m.loops_unavailable({}, { locale })}
         </Pill>
       ) : null}
       {counters.errors !== undefined ? (
         <Pill size="xs" tone="destructive" data-testid="loop-linter-error-count">
-          {counters.errors} error{counters.errors === 1 ? "" : "s"}
+          {counters.errors} {m.loops_error({}, { locale })}
+          {counters.errors === 1 ? "" : "s"}
         </Pill>
       ) : null}
       {counters.warnings !== undefined ? (
         <Pill size="xs" tone="warning" data-testid="loop-linter-warning-count">
-          {counters.warnings} warning{counters.warnings === 1 ? "" : "s"}
+          {counters.warnings} {m.loops_warning({}, { locale })}
+          {counters.warnings === 1 ? "" : "s"}
         </Pill>
       ) : null}
     </>
@@ -100,6 +108,8 @@ function LinterDockBody({
   issues: readonly LoopValidationIssue[];
   onReveal: (nodeId: string) => void;
 }) {
+  const locale = useLocale();
+
   if (state === "unavailable") {
     return (
       <p
@@ -107,7 +117,7 @@ function LinterDockBody({
         data-testid="loop-linter-unavailable"
       >
         <AlertCircle aria-hidden="true" className="size-4" />
-        Couldn&apos;t check this Loop. Click Validate to try again.
+        {m.loops_couldnt_check_this_loop_click_validate_to_try({}, { locale })}
       </p>
     );
   }
@@ -115,7 +125,7 @@ function LinterDockBody({
     return (
       <p className="flex items-center gap-2 px-4 py-3 text-small-body text-subtle">
         <Spinner aria-hidden="true" className="size-4" />
-        Checking…
+        {m.loops_checking({}, { locale })}
       </p>
     );
   }
@@ -123,7 +133,7 @@ function LinterDockBody({
     return (
       <p className="flex items-center gap-2 px-4 py-3 text-small-body text-success">
         <Check aria-hidden="true" className="size-4" />
-        No problems found. Ready to publish.
+        {m.loops_no_problems_found_ready_to_publish({}, { locale })}
       </p>
     );
   }
@@ -141,6 +151,8 @@ function IssueRow({
   issue: LoopValidationIssue;
   onReveal: (nodeId: string) => void;
 }) {
+  const locale = useLocale();
+
   const blocking = isBlockingIssue(issue);
   return (
     <div
@@ -155,11 +167,15 @@ function IssueRow({
       )}
       <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="text-small-body leading-snug text-fg">
-          <span className="font-medium text-fg-strong">{issue.node_id || "Whole Loop"}</span> ·{" "}
-          {issue.message}
+          <span className="font-medium text-fg-strong">
+            {issue.node_id || m.loops_whole_loop({}, { locale })}
+          </span>{" "}
+          · {issue.message}
         </p>
         <p className="mt-0.5 text-form-hint text-subtle" title={issue.code}>
-          {blocking ? "Must be fixed before publishing" : "Won’t block publishing"}
+          {blocking
+            ? m.loops_must_be_fixed_before_publishing({}, { locale })
+            : m.loops_wont_block_publishing({}, { locale })}
         </p>
       </div>
       {issue.node_id ? (
@@ -172,7 +188,7 @@ function IssueRow({
           data-testid="loop-linter-reveal"
         >
           <Search aria-hidden="true" data-icon="inline-start" />
-          Show step
+          {m.loops_show_step({}, { locale })}
         </Button>
       ) : null}
     </div>

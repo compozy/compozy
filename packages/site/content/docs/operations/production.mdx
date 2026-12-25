@@ -23,7 +23,7 @@ For short-lived runners that only need local work, use an [account token](/docs/
 | Service user     | A dedicated OS user owns the daemon process.                                                                       |
 | Home directory   | `COMPOZY_HOME` is explicit, stable, and owned by the service user.                                                 |
 | CLI operations   | Operators use the same `COMPOZY_HOME` when running `compozy status`, `compozy session list`, and related commands. |
-| File permissions | The home directory is not world-writable; socket access is limited to the daemon user.                             |
+| File permissions | The home directory is not world-writable, and only the daemon user can open the socket.                            |
 
 Example:
 
@@ -31,8 +31,7 @@ Example:
 sudo install -d -o compozy -g compozy -m 0750 /var/lib/compozy
 ```
 
-CompozyOS creates its standard subdirectories with normal directory permissions, and the live UDS socket is
-chmodded to `0600`.
+CompozyOS creates its standard subdirectories with the mode `0700`. The live UDS socket has the mode `0600`.
 
 ## 2. Harden configuration
 
@@ -61,19 +60,39 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 
 [limits]
+# Optional. Background agent starts wait while this number of agents work.
 max_concurrent_agents = 20
 ```
 
 | Check         | Pass condition                                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| HTTP bind     | `[http].host` is `localhost` unless CompozyOS is intentionally protected by a reverse proxy or host firewall.                         |
+| HTTP bind     | `[http].host` is `localhost`, and you trust each account that can [use the HTTP port](#who-can-use-the-http-port).                    |
 | UDS path      | `[daemon].socket` is inside a directory owned by the daemon user.                                                                     |
 | Log level     | `[log].level` is `info` or `warn` for unattended operation; use `debug` only for short investigations.                                |
 | Limits        | Agent concurrency limits and host resource expectations match the host capacity.                                                      |
 | Provider auth | Native CLI providers are logged in for the service user, and `bound_secret` providers have resolvable `env:` or `vault:` credentials. |
+
+### Who can use the HTTP port
+
+The mode of the socket does not protect the HTTP port. Each process of each account on the host can
+connect to `localhost:2123` and use the operator API without a sign-in. It can read your sessions, and
+start an agent or a terminal that runs as the daemon user. CompozyOS has no setting that turns off the
+port or adds a sign-in to it.
+
+If the host has accounts or services that you do not trust, do one of these:
+
+- Run CompozyOS on its own host or virtual machine, or in a container with its own network.
+- On Linux, add a firewall rule that lets only the accounts of the operators connect to the port on the
+  loopback interface. For example, an nftables output rule can compare the account with `meta skuid`.
+  Then run `curl http://localhost:2123/api/status` from another account and check that it cannot connect.
+
+To use the daemon from another computer, use [Remote Computers](/docs/computers/remote-host). Do not put
+a reverse proxy in front of the port. The operator API answers `403` to a public host name, and to each
+request when `[http].host` is not a loopback host. A proxy that changes the `Host` header to
+`localhost` gives operator access to everyone who can reach the proxy.
 
 ## 3. Run under a service manager
 
@@ -88,11 +107,25 @@ The service manager should:
 
 For concrete service files, see [Daemon Operations](/docs/operations/daemon).
 
+For the daemon of your own user on macOS or Linux, CompozyOS can write and start the service:
+
+| Command                     | Result                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| `compozy service install`   | Installs and starts the user service: a LaunchAgent on macOS, a systemd user unit on Linux. |
+| `compozy service status`    | Shows if the user service is installed and if it runs.                                      |
+| `compozy service uninstall` | Stops the user service and removes it.                                                      |
+
+A dedicated OS user needs a service file that you write. Windows has no user service in CompozyOS.
+
 ## 4. Configure log retention
 
-CompozyOS writes structured logs to `$COMPOZY_HOME/logs/compozy.log`. Detached daemon startup also appends child
-stdout and stderr there. The daemon rotates this file directly from the LogSink configured under
-`[log]`; no external `logrotate` rule is required for the default file.
+CompozyOS writes structured logs to `$COMPOZY_HOME/logs/compozy.log`. The daemon rotates this file directly
+from the LogSink configured under `[log]`; no external `logrotate` rule is required for the default file.
+
+The raw stdout and stderr of a detached daemon go to `$COMPOZY_HOME/logs/daemon-stdio.log`. CompozyOS keeps
+one older copy when this file is larger than 5 MiB at a daemon start. A daemon in foreground mode
+also copies the structured log to stderr, so the service manager must rotate that output.
+See [Manage logs](/docs/operations/daemon#manage-logs).
 
 ```toml
 [log]
@@ -100,7 +133,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 ```
 
 | Check        | Pass condition                                                                                      |
@@ -137,24 +170,18 @@ Alert on:
 
 ## 6. Back up state
 
-Back up at least:
+[Back up the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home) on a schedule, while the
+daemon is stopped. If you cannot stop the daemon, use
+[the backup for a running daemon](/docs/operations/backup-and-restore#back-up-while-the-daemon-runs). It contains less.
 
-- `$COMPOZY_HOME/compozy.db` and SQLite sidecars
-- `$COMPOZY_HOME/sessions/`
-- `$COMPOZY_HOME/config.toml`
-- `$COMPOZY_HOME/agents/`
-- `$COMPOZY_HOME/skills/`
-
-Use one of the backup paths in [Database Operations](/docs/operations/database). For
-unattended hosts, prefer a scheduled cold backup when the daemon can be stopped. If it cannot be
-stopped, use SQLite `.backup` instead of copying only the main database files.
-
-| Check         | Pass condition                                                                        |
-| ------------- | ------------------------------------------------------------------------------------- |
-| Frequency     | Backup frequency matches the amount of session history you can afford to lose.        |
-| Coverage      | Backups include global and per-session databases plus config and content directories. |
-| Restore drill | A restore has been tested on a separate `COMPOZY_HOME`.                               |
-| Retention     | Old backups expire according to your storage and compliance needs.                    |
+| Check         | Pass condition                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Vault key     | You have a copy of `vault.key`, or of the key in `COMPOZY_VAULT_KEY` or the system keychain. Without it, no stored secret opens. |
+| Coverage      | The backup contains the complete home. External worktrees and project folders have their own backup.                             |
+| Frequency     | Backup frequency matches the amount of session history you can afford to lose.                                                   |
+| Access        | Only operators can read the backup, and it is encrypted when it leaves the host.                                                 |
+| Restore drill | A restore has been tested on [a separate computer or virtual machine](/docs/operations/backup-and-restore#test-a-backup).        |
+| Retention     | Old backups expire according to your storage and compliance needs.                                                               |
 
 ## 7. Reserve host resources
 
@@ -201,18 +228,22 @@ confirm status and health.
 
 ## Final readiness gate
 
-| Area             | Ready when                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| Daemon lifecycle | `compozy daemon start`, `compozy status`, and `compozy daemon stop` work under the service manager.         |
-| Socket           | The CLI can reach the configured UDS socket as the intended operator user.                                  |
-| HTTP             | HTTP is bound only where intended and health endpoints are reachable.                                       |
-| Logs             | Logs rotate and recent errors are actionable.                                                               |
-| Databases        | Backups include `compozy.db`, per-session `events.db` files, metadata, and sidecars.                        |
-| Sessions         | Create a test session, attach while it is active, stop it, then confirm status and history remain readable. |
-| Recovery         | Operators know how to restore a backup into a separate `COMPOZY_HOME` before touching production state.     |
+| Area             | Ready when                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Daemon lifecycle | `compozy daemon start`, `compozy status`, and `compozy daemon stop` work under the service manager.              |
+| Socket           | The CLI can reach the configured UDS socket as the intended operator user.                                       |
+| HTTP             | HTTP is bound to `localhost`, only accounts that you trust can use the port, and health endpoints are reachable. |
+| Logs             | Logs rotate and recent errors are actionable.                                                                    |
+| Databases        | Backups include `compozy.db`, per-session `events.db` files, metadata, and sidecars.                             |
+| Sessions         | Create a test session, attach while it is active, stop it, then confirm status and history remain readable.      |
+| Recovery         | Operators know how to restore a backup into a separate `COMPOZY_HOME` before touching production state.          |
+
+The gate fails if the backup does not contain the Vault key. Do
+[the restore procedure](/docs/operations/backup-and-restore#restore-a-backup) one time before you need it.
 
 ## Related pages
 
 - [Daemon Operations](/docs/operations/daemon) shows service manager setup.
-- [Database Operations](/docs/operations/database) gives backup and inspection commands.
+- [Back up, restore and move](/docs/operations/backup-and-restore) gives the backup and restore commands.
+- [Database Operations](/docs/operations/database) gives inspection commands.
 - [Troubleshooting](/docs/operations/troubleshooting) maps common failures to fixes.

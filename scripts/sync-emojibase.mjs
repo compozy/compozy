@@ -10,13 +10,12 @@ import { dirname, join } from "node:path";
 const root = process.cwd();
 const args = new Set(process.argv.slice(2));
 const resolve = createRequire(join(root, "packages/ui/package.json")).resolve;
-const files = [
-  { source: "emojibase-data/en/data.json", output: "web/public/assets/emojibase/en/data.json" },
-  {
-    source: "emojibase-data/en/messages.json",
-    output: "web/public/assets/emojibase/en/messages.json",
-  },
-];
+const files = ["en", "pt"].flatMap(locale =>
+  ["data.json", "messages.json"].map(name => ({
+    source: `emojibase-data/${locale}/${name}`,
+    output: `web/public/assets/emojibase/${locale}/${name}`,
+  }))
+);
 
 const drifted = [];
 for (const file of files) {

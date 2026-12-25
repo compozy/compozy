@@ -24,15 +24,30 @@ print('\n'.join(lines))
 if os.environ.get('GITHUB_STEP_SUMMARY'):
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
         summary.write('\n'.join(lines) + '\n')
+
 candidates = {task['package'] for task in hits if task.get('task') == 'test'}
-if candidates:
+event_name = os.environ.get('GITHUB_EVENT_NAME', '')
+force_audit = os.environ.get('CI_TURBO_COLD_AUDIT') == '1'
+if not candidates:
+    print('Cold cache audit: no cached test task in this lane.')
+elif event_name == 'pull_request' and not force_audit:
+    print('Cold cache audit: skipped on pull_request (audited on main and scheduled runs).')
+else:
     seed = os.environ.get('GITHUB_SHA', '')
     package = min(candidates, key=lambda name: hashlib.sha256((seed + name).encode()).hexdigest())
-    print(f'Cold cache audit: {package}#test', flush=True)
+    shard = os.environ.get('CI_WEB_SHARD', '')
     test_args = []
-    if package == 'compozy-web' and os.environ.get('CI_WEB_SHARD'):
-        test_args = ['--', '--shard=' + os.environ['CI_WEB_SHARD'], '--maxWorkers=75%', '--retry=2']
-    subprocess.run(['bunx', '--no-install', 'turbo', 'run', 'test', '--filter=' + package,
-                    '--cache=', '--concurrency=2', *test_args], check=True)
-else:
-    print('Cold cache audit: no cached test task in this lane.')
+    run_audit = True
+    if package == 'compozy-web' and shard:
+        parts = shard.split('/', 1)
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) > 0:
+            shard_index, shard_total = int(parts[0]), int(parts[1])
+            selected_shard = (int(hashlib.sha256((seed + package).encode()).hexdigest(), 16) % shard_total) + 1
+            if shard_index != selected_shard:
+                print(f'Cold cache audit: deferred to shard {selected_shard}/{shard_total} for this commit.')
+                run_audit = False
+        test_args = ['--', '--shard=' + shard, '--maxWorkers=75%']
+    if run_audit:
+        print(f'Cold cache audit: {package}#test', flush=True)
+        subprocess.run(['bunx', '--no-install', 'turbo', 'run', 'test', '--filter=' + package,
+                        '--cache=', '--concurrency=2', *test_args], check=True)

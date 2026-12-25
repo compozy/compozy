@@ -4,6 +4,7 @@
  * In narrow windows, collapses panel toggles into an accessible overflow menu
  * keeping any collapsed attention signal visible on the trigger.
  */
+import { useLocale } from "@compozy/i18n/react";
 import {
   Check,
   FileDiff,
@@ -26,7 +27,7 @@ import {
 } from "@compozy/ui";
 
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
+import { sideChatPanelToggle } from "@/systems/session/lib/session-side";
 
 import { PanelToggle } from "../panel-toggle";
 import {
@@ -183,6 +184,7 @@ export function SessionHeadActions({
   narrowMode = false,
   defaultOverflowOpen = false,
 }: SessionHeadActionsProps) {
+  const locale = useLocale();
   const sortedPanels = sortExtensionPanels(extensionPanels);
 
   if (narrowMode) {
@@ -212,7 +214,7 @@ export function SessionHeadActions({
         panel="review"
       />
       <SessionPanelToggle
-        {...SIDE_CHAT_PANEL_TOGGLE}
+        {...sideChatPanelToggle(locale)}
         attention={sideChatsAttention}
         count={sideChatsCount}
         onToggle={() => onToggleSideChats?.()}

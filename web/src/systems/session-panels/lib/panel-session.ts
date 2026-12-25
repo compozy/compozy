@@ -1,7 +1,9 @@
-import { SessionPanelApiError } from "../adapters/session-panels-api";
+import { getLocale } from "@compozy/i18n";
+import { SessionPanelApiError } from "./panel-api-error";
 import type { PanelViewFrame } from "../types";
 
 import { applyPanelFrame, type PanelSnapshot } from "./panel-tree";
+import { holdTabs, NO_HELD_TABS, type HeldTabs } from "./team-run/tab-cache";
 
 /** The program event that tells the panel which root tab the operator selected. */
 export const PANEL_TAB_SELECT_HANDLER = "tab.select";
@@ -29,13 +31,15 @@ export type PanelPhase =
 
 export interface PanelFailure {
   code: string;
-  message: string;
+  message?: string;
   details: Record<string, unknown>;
 }
 
 export interface PanelSessionContext {
   phase: PanelPhase;
   snapshot: PanelSnapshot | null;
+  /** The last content of each tab of a team presentation, from this connection only. */
+  heldTabs: HeldTabs;
   /** Program handlers that the latest frame declared live. */
   handlers: readonly string[];
   /**
@@ -64,6 +68,7 @@ export const PANEL_RESYNC_ATTEMPTS = 3;
 export const INITIAL_PANEL_SESSION: PanelSessionContext = {
   phase: "opening",
   snapshot: null,
+  heldTabs: NO_HELD_TABS,
   handlers: [],
   resync: "none",
   resyncAttempts: 0,
@@ -110,7 +115,7 @@ export const panelSessionTransitions = {
     context: PanelSessionContext,
     event: { frame: PanelViewFrame; missing?: readonly string[] }
   ): PanelSessionContext => {
-    const outcome = applyPanelFrame(null, event.frame);
+    const outcome = applyPanelFrame(null, event.frame, getLocale());
     if (outcome.kind !== "applied") {
       return {
         ...context,
@@ -123,6 +128,7 @@ export const panelSessionTransitions = {
       ...context,
       phase: missing.length > 0 ? "missing" : "open",
       snapshot: outcome.snapshot,
+      heldTabs: holdTabs(NO_HELD_TABS, outcome.snapshot.tree),
       handlers: event.frame.handlers ?? [],
       resync: "none",
       resyncAttempts: 0,
@@ -158,7 +164,7 @@ export const panelSessionTransitions = {
     event: { frame: PanelViewFrame }
   ): PanelSessionContext => {
     if (context.phase !== "open" && context.phase !== "missing") return context;
-    const outcome = applyPanelFrame(context.snapshot, event.frame);
+    const outcome = applyPanelFrame(context.snapshot, event.frame, getLocale());
     if (outcome.kind === "resync") {
       // Keep the last good tree; ask once until a full tree arrives.
       return askedForFullTree(context);
@@ -167,6 +173,7 @@ export const panelSessionTransitions = {
     return {
       ...context,
       snapshot: outcome.snapshot,
+      heldTabs: holdTabs(context.heldTabs, outcome.snapshot.tree),
       handlers: event.frame.handlers ?? [],
       resync: "none",
       resyncAttempts: 0,
@@ -215,8 +222,7 @@ export function panelFailure(error: unknown): PanelFailure {
   }
   return {
     code: "unavailable",
-    message:
-      error instanceof Error && error.message !== "" ? error.message : "The panel is unavailable.",
+    ...(error instanceof Error && error.message ? { message: error.message } : {}),
     details: {},
   };
 }

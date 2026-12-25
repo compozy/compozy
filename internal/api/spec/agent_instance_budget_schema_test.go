@@ -5,10 +5,7 @@ import "testing"
 func TestAgentInstanceDailyBudgetUpdateSchema(t *testing.T) {
 	t.Run("Should accept exactly one instance mutation with nonnegative optional caps", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		schema := document.Components.Schemas["AgentInstanceUpdateRequest"].Value
 		for _, tc := range []struct {
 			name  string

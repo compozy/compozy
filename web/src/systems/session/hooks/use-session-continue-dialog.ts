@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
@@ -27,9 +29,6 @@ import {
 import { useSessionDeriveCommittedChild } from "./use-session-derive-committed-child";
 
 export { SESSION_CONTINUE_DEFAULT_ROUTE } from "../lib/session-continue-runtime";
-
-const CHILD_DELETED_MESSAGE =
-  "The session this request already created was deleted. Nothing new was created.";
 
 /** Superset's rule: the first agent that is not the source's, else the source's own. */
 export function defaultContinueAgentName(
@@ -70,6 +69,8 @@ export function useSessionContinueDialog({
   onClose,
   placement: handlers,
 }: UseSessionContinueDialogInput) {
+  const locale = useLocale();
+
   const { scope, replaceSource } = continueScope(source, workspaceId);
   const agentsQuery = useAgents(workspaceId, { enabled: open, ...scope });
   const agents = (agentsQuery.data ?? []).filter(agent => agent.kind !== "always_on");
@@ -94,18 +95,21 @@ export function useSessionContinueDialog({
 
   const agentName = chosenAgent ?? defaultContinueAgentName(agents, source.agent_name);
   const agent = agents.find(candidate => candidate.name === agentName);
-  const routes = sessionDeriveRouteOptions(agent?.fallback_chain);
+  const routes = sessionDeriveRouteOptions(agent?.fallback_chain, locale);
   const selectedRoute = routes.some(option => option.route === route)
     ? route
     : SESSION_CONTINUE_DEFAULT_ROUTE;
   const runtimeOptions = useSessionContinueRuntimeOptions(workspaceId, open, scope);
-  const selection = resolveSessionContinueRuntime({
-    agent,
-    override: runtime,
-    models: runtimeOptions.models,
-    providers: runtimeOptions.providers,
-    route: selectedRoute,
-  });
+  const selection = resolveSessionContinueRuntime(
+    {
+      agent,
+      override: runtime,
+      models: runtimeOptions.models,
+      providers: runtimeOptions.providers,
+      route: selectedRoute,
+    },
+    locale
+  );
   const isSubmitting = mutation.isPending;
   // The measurement only informs Continue; when it failed or timed out the request still goes.
   const canSubmit = !isSubmitting && preview.settled && agent !== undefined;
@@ -136,7 +140,9 @@ export function useSessionContinueDialog({
       {
         onSuccess: result => {
           if (result.derived.child_deleted || !result.session) {
-            setSubmitError(CHILD_DELETED_MESSAGE);
+            setSubmitError(
+              m.session_actions_the_session_this_request_already_created_was_deleted({}, { locale })
+            );
             return;
           }
           onClose();
@@ -144,7 +150,7 @@ export function useSessionContinueDialog({
         },
         onError: error => {
           committedChild.noteFailure(error);
-          setSubmitError(sessionDeriveFailureText(error));
+          setSubmitError(sessionDeriveFailureText(error, locale));
         },
       }
     );

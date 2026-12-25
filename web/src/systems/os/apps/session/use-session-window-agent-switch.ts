@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
@@ -28,6 +30,7 @@ export function useSessionWindowAgentSwitch({
   sideChatInterceptor: SessionComposerSubmitInterceptor;
   openInThisWindow: (child: SessionPayload) => void;
 }) {
+  const locale = useLocale();
   const eligible = sessionComposerAgentSwitchOffered(session, { alwaysOnMain: false });
   const remote = isRemoteComputerId(computerId);
   const agentSwitch = useSessionComposerAgentSwitch({
@@ -37,7 +40,7 @@ export function useSessionWindowAgentSwitch({
     offered: eligible && alwaysOnMain === false,
     availabilityError:
       remote && eligible && alwaysOnMain === null && alwaysOnMainReadFailed
-        ? "Could not check always-on agents on this computer."
+        ? m.shell_apps_could_not_check_always_on_agents_on_this({}, { locale })
         : null,
     openInThisWindow,
   });

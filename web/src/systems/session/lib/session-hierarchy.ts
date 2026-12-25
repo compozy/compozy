@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import type { StateGlyphState } from "@compozy/ui";
 
 import { sessionBadgeSignal } from "./session-badge";
@@ -48,6 +50,12 @@ export function isSettledSubagentSession(session: SessionPayload): boolean {
 export function sessionTreeParentId(session: SessionPayload): string {
   if (sessionOriginKind(session) !== null) return "";
   return session.lineage?.parent_session_id ?? "";
+}
+
+/** The topmost session a session is governed under; itself when it has no parent. */
+export function sessionTreeRootId(session: SessionPayload): string {
+  const parentId = sessionTreeParentId(session);
+  return parentId ? session.lineage?.root_session_id || parentId : session.id;
 }
 
 /**
@@ -195,52 +203,60 @@ const CHILD_SIGNAL_RANK: Record<ChildSessionSignalState, number> = {
  * work is an inbox item, not an escalation.
  */
 export function childSessionSignalState(
-  children: readonly SessionPayload[]
+  children: readonly SessionPayload[],
+  locale: Locale = getLocale()
 ): ChildSessionSignalState | null {
   let signal: ChildSessionSignalState | null = null;
   for (const child of children) {
-    const { state } = sessionBadgeSignal(child.badge);
+    const { state } = sessionBadgeSignal(child.badge, undefined, locale);
     if (state !== "attention" && state !== "failed" && state !== "running") continue;
     if (signal === null || CHILD_SIGNAL_RANK[state] > CHILD_SIGNAL_RANK[signal]) signal = state;
   }
   return signal;
 }
 
-/** The folded summary of a child-session branch: the counts a closed branch must not hide. */
-export interface FoldedChildSummary {
+/** Counts and accessible text for the child branch. */
+export interface ChildSessionSummary {
+  activity: string;
+  idle: number;
   needsYou: number;
   working: number;
   text: string;
 }
 
-/**
- * The trailing summary of a folded branch with live children (`_uiux.md` S1 sessions rail):
- * "{n} sessions · {m} need you", else "{n} sessions · {w} working". A branch whose children
- * all rest has no summary and keeps its plain count.
- */
-export function foldedChildSummary(children: readonly SessionPayload[]): FoldedChildSummary | null {
+/** Summarize only reported states. A finished, failed or unknown child is not idle. */
+export function childSessionSummary(
+  children: readonly SessionPayload[],
+  locale: Locale = getLocale()
+): ChildSessionSummary | null {
   let needsYou = 0;
   let working = 0;
+  let idle = 0;
   for (const child of children) {
-    const { state } = sessionBadgeSignal(child.badge);
+    const { state } = sessionBadgeSignal(child.badge, undefined, locale);
     if (state === "attention") needsYou += 1;
     else if (state === "running") working += 1;
+    else if (child.badge === "idle") idle += 1;
   }
-  if (needsYou === 0 && working === 0) return null;
-  const total = `${children.length} ${children.length === 1 ? "session" : "sessions"}`;
-  const tail =
-    needsYou > 0
-      ? `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`
-      : `${working} working`;
-  return { needsYou, working, text: `${total} · ${tail}` };
+  if (!needsYou && !working && !idle) return null;
+  const activity = [
+    needsYou &&
+      `${needsYou} ${needsYou === 1 ? m.session_list_needs_you_2({}, { locale }) : m.session_list_need_you({}, { locale })}`,
+    working && m.session_list_working_working({ working }, { locale }),
+    idle && m.session_list_idle_idle({ idle }, { locale }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const text = `${children.length} ${children.length === 1 ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })} · ${activity}`;
+  return { needsYou, working, idle, activity, text };
 }
 
 /**
  * Active child work: a child that needs you, failed or stalled, or is in
  * flight — the states a folded branch signals on its toggle.
  */
-export function isActiveChildSession(session: SessionPayload): boolean {
-  const { state } = sessionBadgeSignal(session.badge);
+export function isActiveChildSession(session: SessionPayload, locale: Locale): boolean {
+  const { state } = sessionBadgeSignal(session.badge, undefined, locale);
   return state === "attention" || state === "failed" || state === "running";
 }
 
@@ -249,9 +265,12 @@ export function isActiveChildSession(session: SessionPayload): boolean {
  * hides it behind "Show more". Both parts keep their incoming list order, so
  * ties stay stable and a child returns to its place once it settles.
  */
-export function activeChildSessionsFirst(children: readonly SessionPayload[]): SessionPayload[] {
+export function activeChildSessionsFirst(
+  children: readonly SessionPayload[],
+  locale: Locale
+): SessionPayload[] {
   const active: SessionPayload[] = [];
   const rest: SessionPayload[] = [];
-  for (const child of children) (isActiveChildSession(child) ? active : rest).push(child);
+  for (const child of children) (isActiveChildSession(child, locale) ? active : rest).push(child);
   return [...active, ...rest];
 }

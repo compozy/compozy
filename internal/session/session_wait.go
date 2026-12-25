@@ -192,11 +192,8 @@ func (m *Manager) initializeWaitRegistration(
 	if outcome, ready := m.waitRegistry.next(registration); ready {
 		return outcome, true, nil
 	}
-	badge := BadgeForInfo(info)
-	if waitBadgeMatches(registration.until, badge) {
-		return m.waitRegistry.complete(registration, waitEdge{
-			badge: badge, epoch: pinnedEpoch, revision: info.AttentionRevision,
-		}), true, nil
+	if edge := waitEdgeForBadge(info, BadgeForInfo(info)); waitEdgeMatches(registration.until, edge) {
+		return m.waitRegistry.complete(registration, edge), true, nil
 	}
 	return WaitOutcome{}, false, nil
 }
@@ -236,6 +233,21 @@ func normalizeWaitRequest(
 	return normalized, until, nil
 }
 
+// InvalidWaitStateError preserves the original state and the accepted CLI values.
+type InvalidWaitStateError struct {
+	State Badge
+	Valid string
+}
+
+func (e *InvalidWaitStateError) Error() string {
+	return fmt.Sprintf("%v: %v: unknown session state %q (valid: %s)",
+		ErrWaitValidation, ErrWaitStateInvalid, e.State, e.Valid)
+}
+
+func (*InvalidWaitStateError) Unwrap() []error {
+	return []error{ErrWaitValidation, ErrWaitStateInvalid}
+}
+
 // NormalizeWaitBadges validates, deduplicates, and applies the settled-set
 // default used by every wait surface.
 func NormalizeWaitBadges(input []Badge) ([]Badge, error) {
@@ -248,13 +260,7 @@ func NormalizeWaitBadges(input []Badge) ([]Badge, error) {
 	for _, raw := range badges {
 		badge := Badge(strings.ToLower(strings.TrimSpace(string(raw))))
 		if !validWaitBadge(badge) {
-			return nil, fmt.Errorf(
-				"%w: %w: unknown session state %q (valid: %s)",
-				ErrWaitValidation,
-				ErrWaitStateInvalid,
-				raw,
-				waitBadgeVocabularyText(),
-			)
+			return nil, &InvalidWaitStateError{State: raw, Valid: waitBadgeVocabularyText()}
 		}
 		if _, exists := seen[badge]; exists {
 			continue
@@ -277,21 +283,32 @@ func waitBadgeVocabularyText() string {
 	return strings.Join(values, ", ")
 }
 
-func waitBadgeMatches(until map[Badge]struct{}, badge Badge) bool {
-	if _, ok := until[badge]; ok {
+// waitEdgeMatches also releases a wait for idle or failed after a failed turn, because that session makes
+// no progress without a new prompt. The reported state stays the badge.
+func waitEdgeMatches(until map[Badge]struct{}, edge waitEdge) bool {
+	if _, ok := until[edge.badge]; ok {
 		return true
 	}
 	_, waitsForIdle := until[BadgeIdle]
-	return (badge == BadgeDone || badge == BadgeWaiting) && waitsForIdle
+	if edge.turnFailed {
+		_, waitsForFailure := until[BadgeFailed]
+		return waitsForIdle || waitsForFailure
+	}
+	return (edge.badge == BadgeDone || edge.badge == BadgeWaiting) && waitsForIdle
+}
+
+func waitEdgeForBadge(info *Info, badge Badge) waitEdge {
+	return waitEdge{
+		badge: badge, epoch: info.TranscriptEpoch, revision: info.AttentionRevision,
+		turnFailed: TurnFailedAttention(info, badge),
+	}
 }
 
 func (m *Manager) publishWaitBadgeEdge(info *Info, badge Badge) {
 	if m == nil || m.waitRegistry == nil || info == nil {
 		return
 	}
-	m.waitRegistry.publish(strings.TrimSpace(info.ID), waitEdge{
-		badge: badge, epoch: info.TranscriptEpoch, revision: info.AttentionRevision,
-	})
+	m.waitRegistry.publish(strings.TrimSpace(info.ID), waitEdgeForBadge(info, badge))
 }
 
 func (m *Manager) publishWaitSessionGone(info *Info) {

@@ -1,6 +1,9 @@
 package hooks
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // AgentPreStartPayload is delivered before an agent process starts.
 type AgentPreStartPayload struct {
@@ -59,6 +62,7 @@ type AgentStoppedPatch = AgentLifecyclePatch
 
 // AuthoredContextProvenance carries redacted Soul/Heartbeat source identity.
 type AuthoredContextProvenance struct {
+	ProfileID        string `json:"profile_id,omitempty"`
 	WorkspaceID      string `json:"workspace_id,omitempty"`
 	AgentName        string `json:"agent_name,omitempty"`
 	SourcePath       string `json:"source_path,omitempty"`
@@ -70,6 +74,9 @@ type AuthoredContextProvenance struct {
 	Active           bool   `json:"active"`
 	Reason           string `json:"reason,omitempty"`
 }
+
+// HookProfileID returns the owner of the agent used to isolate profile-scoped declarations.
+func (p AuthoredContextProvenance) HookProfileID() string { return strings.TrimSpace(p.ProfileID) }
 
 // AuthoredMutationProvenance records who caused a managed authored-context mutation.
 type AuthoredMutationProvenance struct {

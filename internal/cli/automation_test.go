@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -1903,6 +1905,326 @@ func TestAutomationRunsCancel(t *testing.T) {
 		}
 		if got.ID != "run-stuck" || got.Status != automationpkg.RunCancelled || got.Error != "operator_canceled" {
 			t.Fatalf("cancel receipt = %#v", got)
+		}
+	})
+}
+
+func TestScheduledInstanceJobCommands(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send scheduled instance fields and preserve schedule details on update", func(t *testing.T) {
+		t.Parallel()
+		var created AutomationJobCreateRequest
+		var updated AutomationJobUpdateRequest
+		var listed AutomationJobQuery
+		job := JobRecord{ID: "job-1", ProfileName: "default", Scope: automationpkg.AutomationScopeGlobal}
+		deps := newDefaultProfileTestDeps(t, &stubClient{
+			createAutomationJobFn: func(_ context.Context, req AutomationJobCreateRequest) (JobRecord, error) {
+				created = req
+				job.TargetKind, job.AgentName, job.Name = req.TargetKind, req.AgentName, req.Name
+				job.Schedule, job.ExpiresAt = &created.Schedule, req.ExpiresAt
+				job.DeliveryMode, job.RespectQuietWindow = req.DeliveryMode, req.RespectQuietWindow
+				return job, nil
+			},
+			getAutomationJobFn: func(context.Context, string) (JobRecord, error) {
+				return job, nil
+			},
+			updateAutomationJobFn: func(_ context.Context, _ string, req AutomationJobUpdateRequest) (JobRecord, error) {
+				updated = req
+				job.Schedule, job.ExpiresAt = req.Schedule, req.ExpiresAt
+				return job, nil
+			},
+			listAutomationJobsFn: func(_ context.Context, q AutomationJobQuery) (AutomationJobListRecord, error) {
+				listed = q
+				return AutomationJobListRecord{Jobs: []JobRecord{job}}, nil
+			},
+			triggerAutomationJobFn: func(_ context.Context, id string, _ ...time.Duration) (RunRecord, error) {
+				return RunRecord{ID: "run-1", JobID: id, Status: automationpkg.RunCompleted}, nil
+			},
+		})
+		run := func(args ...string) []byte {
+			t.Helper()
+			cmd := append([]string{"automation", "jobs"}, args...)
+			out, _, err := executeRootCommand(t, deps, append(cmd, "--json")...)
+			if err != nil || !json.Valid([]byte(out)) {
+				t.Fatalf("%v: %s %v", cmd, out, err)
+			}
+			return []byte(out)
+		}
+		run(
+			"create",
+			"--name",
+			"calendar",
+			"--scope",
+			"global",
+			"--agent",
+			"coder",
+			"--target-kind",
+			"agent_instance",
+			"--schedule",
+			"0 8 * * *",
+			"--timezone",
+			"America/New_York",
+			"--expires-at",
+			"2031-01-01T00:00:00Z",
+			"--delivery-mode",
+			"report_always",
+			"--ignore-quiet-window",
+			"--failure-limit", "0",
+			"--require-read", "id=thread,tool=mcp__fixture__read,arg:threadId=A,complete=true",
+			"--require-read", "id=calendar,tool=mcp__calendar__*",
+		)
+		if len(created.RequiredReads) != 2 || created.RequiredReads[0].ExpectedArgs["threadId"] != "A" ||
+			created.RequiredReads[1].Tool != "mcp__calendar__*" ||
+			created.TargetKind != automationpkg.TargetKindAgentInstance || created.TargetInstanceScope != "global" ||
+			created.Schedule.Mode != automationpkg.ScheduleModeCron || created.Schedule.Expr != "0 8 * * *" ||
+			created.Prompt != "" ||
+			created.ExpiresAt == nil ||
+			created.DeliveryMode != "report_always" ||
+			created.RespectQuietWindow == nil ||
+			*created.RespectQuietWindow ||
+			created.FailureLimit == nil || *created.FailureLimit != 0 ||
+			created.Schedule.Timezone != "America/New_York" {
+			t.Fatalf("create: %+v", created)
+		}
+		run("list", "--target", "agent_instance", "--agent", "coder", "--limit", "1")
+		if listed.AgentName != "coder" || listed.Target != "agent_instance" || listed.Limit != 1 {
+			t.Fatalf("query: %+v", listed)
+		}
+		var receipt RunRecord
+		err := json.Unmarshal(run("trigger", job.ID, "--wait"), &receipt)
+		if err != nil || receipt.JobID != job.ID || receipt.Status != automationpkg.RunCompleted ||
+			receipt.SessionID != "" {
+			t.Fatalf("scheduled receipt: %+v %v", receipt, err)
+		}
+		run(
+			"update",
+			"job-1",
+			"--clear-timezone",
+			"--clear-expires-at",
+			"--respect-quiet-window",
+			"--require-read", "id=calendar,tool=mcp__calendar__list,complete=false",
+			"--delivery-mode",
+			"check",
+		)
+		if updated.RequiredReads == nil || len(*updated.RequiredReads) != 1 ||
+			(*updated.RequiredReads)[0].RequireComplete == nil ||
+			*(*updated.RequiredReads)[0].RequireComplete ||
+			!updated.ClearExpiresAt ||
+			updated.Schedule == nil ||
+			updated.Schedule.Timezone != "" ||
+			updated.Schedule.Expr != "0 8 * * *" ||
+			updated.RespectQuietWindow == nil ||
+			!*updated.RespectQuietWindow ||
+			updated.DeliveryMode == nil || updated.FailureLimit != nil ||
+			*updated.DeliveryMode != "check" {
+			t.Fatalf("update: %+v", updated)
+		}
+		run("update", "job-1", "--failure-limit", "3")
+		if updated.FailureLimit == nil || *updated.FailureLimit != 3 {
+			t.Fatalf("failure limit update: %+v", updated)
+		}
+		run("update", "job-1", "--clear-require-reads")
+		if updated.RequiredReads == nil || len(*updated.RequiredReads) != 0 {
+			t.Fatalf("clear: %+v", updated)
+		}
+	})
+}
+
+func TestAutomationScheduleLanguage(t *testing.T) {
+	t.Run("Should show a localized job schedule and leave the prompt and TOON untouched", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		job := sampleAutomationJobRecord()
+		job.Prompt = "every 30m"
+		job.Retry = automationpkg.RetryConfig{
+			Strategy: automationpkg.RetryStrategyBackoff, MaxRetries: 3, BaseDelay: "1.5s",
+		}
+		bundle := automationJobBundle(job)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "a cada 30m") || !strings.Contains(got, "every 30m") ||
+			!strings.Contains(got, "intervalo inicial: 1,5s") || !strings.Contains(got, "03/04/2026 13:00:00") {
+			t.Fatalf("job = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "every:30m,backoff:3:1.5s") {
+			t.Fatalf("job TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should show missed runs in trigger history without translating trigger names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		trigger := sampleAutomationTriggerRecord()
+		trigger.Name = "missed"
+		trigger.LastRun = &contract.AutomationLastRunPayload{
+			Status: automationpkg.RunCancelled, SkipReason: automationpkg.SchedulerSkipReasonGraceExceeded,
+			StartedAt: new(fixedTestNow.Add(-2 * time.Hour)),
+		}
+		bundle := automationTriggerListBundle(
+			AutomationTriggerListRecord{Triggers: []TriggerRecord{trigger}},
+			func() time.Time { return fixedTestNow },
+		)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "perdida há 2h") || !strings.Contains(got, "missed") {
+			t.Fatalf("triggers = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "canceled,2026-04-03T10:00:00Z") {
+			t.Fatalf("triggers TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestAutomationRunLanguage(t *testing.T) {
+	t.Run("Should preserve job IDs and upstream errors while localizing status and attempts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		run := sampleAutomationRunRecord()
+		run.JobID, run.Attempt, run.Error = "failed", 1234, "running"
+		run.Metadata = map[string]any{"reason": "loop_concurrency_conflict"}
+		bundle := automationRunBundle(run)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "tarefa:failed") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "running") || !strings.Contains(got, "concluída") ||
+			!strings.Contains(got, "conflito de execuções") {
+			t.Fatalf("run = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "job:failed") || !strings.Contains(toon, "completed,1234") ||
+			!strings.Contains(toon, "loop_concurrency_conflict") {
+			t.Fatalf("run TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should show the same localized time in history and across projects", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		runs := []RunRecord{sampleAutomationRunRecord()}
+		list := automationRunListBundle(AutomationRunListRecord{Runs: runs})
+		for _, render := range []func() (string, error){list.human, automationRunAggregateTable(runs, nil)} {
+			got, err := render()
+			if err != nil || !strings.Contains(got, "03/04/2026 12:00:00") || !strings.Contains(got, "concluída") {
+				t.Fatalf("history = %q, %v", got, err)
+			}
+		}
+	})
+}
+
+func TestAutomationSuggestionLanguage(t *testing.T) {
+	t.Run("Should localize suggestion details and acceptance while preserving job names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		suggestion := sampleAutomationSuggestionRecord()
+		suggestion.Payload.Name = "running"
+		got, err := automationSuggestionBundle(&suggestion).human()
+		if err != nil || !strings.Contains(got, "pendente") || !strings.Contains(got, "catálogo") ||
+			!strings.Contains(got, "a cada 30m") || !strings.Contains(got, "running") {
+			t.Fatalf("suggestion = %q, %v", got, err)
+		}
+		suggestion.Status = automationpkg.SuggestionStatusAccepted
+		bundle := automationSuggestionAcceptanceBundle(&AutomationSuggestionAcceptanceRecord{
+			Suggestion: suggestion, Job: suggestion.Payload,
+		})
+		got, err = bundle.human()
+		if err != nil || !strings.Contains(got, "sim") || !strings.Contains(got, "running") {
+			t.Fatalf("acceptance = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "accepted,job-1,running,true") {
+			t.Fatalf("acceptance TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve valid status tokens and rejected input in translated guidance", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseAutomationSuggestionStatus("completed")
+		if err == nil || !strings.Contains(err.Error(), "status must be one of") {
+			t.Fatalf("status error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Valor recebido") || !strings.Contains(got, "completed") ||
+			!strings.Contains(got, "dismissed") {
+			t.Fatalf("status guidance = %q", got)
+		}
+	})
+}
+
+func TestAutomationTargetLanguage(t *testing.T) {
+	t.Run("Should keep target options in the translated requirements", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateJobTargetFlags(automationCreateTargetInput{TargetKind: "agent_instance"})
+		if err == nil || !strings.Contains(err.Error(), "requires --agent") {
+			t.Fatalf("target error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "agent_instance exige --agent") ||
+			!strings.Contains(got, "--target-instance") {
+			t.Fatalf("target guidance = %q", got)
+		}
+	})
+	t.Run("Should localize nested input errors and preserve rejected data", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseAutomationLoopInputMappings([]string{"running"})
+		if err == nil || !strings.Contains(err.Error(), "expected key=value") {
+			t.Fatalf("input error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "interpretar --loop-input-mapping") ||
+			!strings.Contains(got, "esperado key=value") || !strings.Contains(got, "\"running\"") {
+			t.Fatalf("input guidance = %q", got)
+		}
+	})
+}
+
+func TestAutomationInputLanguage(t *testing.T) {
+	t.Run("Should retain flag values and the model error for an invalid schedule or retry", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, scheduleErr := parseAutomationScheduleFlag("every:0s")
+		_, retryErr := parseAutomationRetryFlag("backoff:0:2s")
+		for _, err := range []error{scheduleErr, retryErr} {
+			if err == nil || !strings.Contains(err.Error(), "must be positive") || errors.Unwrap(err) == nil {
+				t.Fatalf("validation = %v", err)
+			}
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, "deve ser positivo") {
+				t.Fatalf("validation guidance = %q", got)
+			}
+		}
+	})
+	t.Run("Should translate only the instructions for a rejected source and filter key", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, sourceErr := parseOptionalAutomationSource("active or idle")
+		got, ok := renderHumanExecutionError(sourceErr)
+		if !ok || !strings.Contains(got, "\"package\" ou \"dynamic\"") || !strings.Contains(got, "active or idle") {
+			t.Fatalf("source guidance = %q", got)
+		}
+		_, filterErr := parseAutomationFilterFlags([]string{"completed=ok"})
+		got, ok = renderHumanExecutionError(filterErr)
+		if !ok || !strings.Contains(got, "caminho de filtro") || !strings.Contains(got, "\"completed\"") {
+			t.Fatalf("filter guidance = %q", got)
+		}
+	})
+}
+
+func TestAutomationDeadlineLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	t.Run("Should keep the invalid deadline code and identify the flag", func(t *testing.T) {
+		cmd := &cobra.Command{Use: "create"}
+		var flags responsibilityFlags
+		flags.bind(cmd, false)
+		if err := cmd.ParseFlags([]string{"--expires-at", "tomorrow"}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := flags.expiry(cmd)
+		if err == nil || err.Error() != "invalid_expires_at: use an RFC3339 timestamp" {
+			t.Fatalf("deadline error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "use o formato RFC3339 para --expires-at") {
+			t.Fatalf("deadline guidance = %q", text)
+		}
+	})
+	t.Run("Should identify the schedule field and keep the timezone code", func(t *testing.T) {
+		input := automationJobCreateInput{ScheduleRaw: "every:1h", Timezone: "Local"}
+		_, err := input.schedule(&cobra.Command{})
+		if err == nil || !strings.Contains(err.Error(), "invalid_schedule_timezone: schedule.timezone") {
+			t.Fatalf("timezone error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "fuso horário da IANA em schedule.timezone") {
+			t.Fatalf("timezone guidance = %q", text)
 		}
 	})
 }

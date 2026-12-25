@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"encoding/json"
+	"sync"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -25,83 +26,83 @@ const (
 	sessionsSteerKey     = "steer"
 )
 
-var sessionTools = []toolspkg.Descriptor{
-	sessionListDescriptor(),
-	commandListDescriptor(),
-	sessionChangesDescriptor(),
-	sessionArchiveDescriptor(true),
-	sessionArchiveDescriptor(false),
-	sessionArchiveStoppedDescriptor(),
-	sessionCleanupDescriptor(),
-	sessionLaterDescriptor(),
-	sessionResumeLaterDescriptor(),
-	sessionMarkSeenDescriptor(),
-	sessionRenameDescriptor(),
-	sessionWorkLinkDescriptor(false),
-	sessionWorkLinkDescriptor(true),
-	sessionReparentDescriptor(),
-	sessionMoveToProfileDescriptor(),
-	sessionFolderListDescriptor(),
-	sessionFolderCreateDescriptor(),
-	sessionFolderRenameDescriptor(),
-	sessionFolderDeleteDescriptor(),
-	sessionFolderReorderDescriptor(),
-	sessionMoveDescriptor(),
-	sessionReorderDescriptor(),
-	sessionCreateDescriptor(),
-	sessionPromptDescriptor(),
-	sessionRewindDescriptor(),
-	sessionContinueDescriptor(),
-	sessionForkDescriptor(),
-	sessionSideOpenDescriptor(),
-	sessionSideListDescriptor(),
-	sessionRuntimeSetDescriptor(),
-	sessionWorktreeBindingDescriptor(true),
-	sessionWorktreeBindingDescriptor(false),
-	sessionRuntimeClearDescriptor(),
-	sessionInputsListDescriptor(),
-	sessionInputsClearDescriptor(),
-	sessionInputReplaceDescriptor(),
-	sessionInputCancelDescriptor(),
-	sessionInputPromoteDescriptor(),
-	sessionStatusDescriptor(),
-	sessionPendingInteractionsDescriptor(),
-	nativeDescriptor(
-		toolspkg.ToolIDSessionHistory,
-		"session_history",
-		"Session History",
-		"Read one bounded page of grouped turn history for one runtime session: the newest 10 turns by default; "+
-			"continue to older turns with page.next_before_sequence, or page forward from after_sequence. "+
-			"To read an agent's answer without tool payloads, pass type=agent_message and limit=1. "+
-			"Keep the same type filter while paging; limit counts matching turns, not bytes.",
-		sessionEventQueryInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, sessionsHistoryKey},
-		[]string{"session history", "turn history"},
-	),
-	sessionEventsDescriptor(),
-	sessionSearchDescriptor(),
-	sessionOutlineDescriptor(),
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDSessionDescribe,
-		"session_describe",
-		"Session Describe",
-		"Read a composite read-only session description with status, the newest event and turn history pages, "+
-			"and their page cursors (events_page, history_page).",
-		sessionEventQueryInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "describe"},
-		[]string{"session describe", "session detail"},
-	), sessionDescribeCompactOutputSchema, `{"type":"object"}`),
-}
+var sessionTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		sessionListDescriptor(),
+		commandListDescriptor(),
+		sessionChangesDescriptor(),
+		sessionArchiveDescriptor(true),
+		sessionArchiveDescriptor(false),
+		sessionArchiveStoppedDescriptor(),
+		sessionCleanupDescriptor(),
+		sessionLaterDescriptor(),
+		sessionResumeLaterDescriptor(),
+		sessionMarkSeenDescriptor(),
+		sessionPinDescriptor(true),
+		sessionPinDescriptor(false),
+		sessionRenameDescriptor(),
+		sessionWorkLinkDescriptor(false),
+		sessionWorkLinkDescriptor(true),
+		sessionReparentDescriptor(),
+		sessionMoveToProfileDescriptor(),
+		sessionLabelDescriptor(toolspkg.ToolIDSessionLabelCatalog),
+		sessionLabelDescriptor(toolspkg.ToolIDSessionLabelManage),
+		sessionLabelDescriptor(toolspkg.ToolIDSessionLabelsGet),
+		sessionLabelDescriptor(toolspkg.ToolIDSessionLabelsUpdate),
+		sessionFolderListDescriptor(),
+		sessionFolderCreateDescriptor(),
+		sessionFolderRenameDescriptor(),
+		sessionFolderDeleteDescriptor(),
+		sessionFolderReorderDescriptor(),
+		sessionMoveDescriptor(),
+		sessionReorderDescriptor(),
+		sessionCreateDescriptor(),
+		sessionPromptDescriptor(),
+		sessionCheckpointsDescriptor(),
+		sessionCheckpointsRecoverDescriptor(),
+		sessionRewindPreviewDescriptor(),
+		sessionRewindDescriptor(),
+		sessionContinueDescriptor(),
+		sessionForkDescriptor(),
+		sessionSideOpenDescriptor(),
+		sessionSideListDescriptor(),
+		sessionSidePromoteDescriptor(), sessionSideDeleteDescriptor(),
+		sessionRuntimeSetDescriptor(),
+		sessionWorktreeBindingDescriptor(true),
+		sessionWorktreeBindingDescriptor(false),
+		sessionRuntimeClearDescriptor(),
+		sessionInputsListDescriptor(),
+		sessionInputsClearDescriptor(),
+		sessionInputReplaceDescriptor(),
+		sessionInputCancelDescriptor(),
+		sessionInputPromoteDescriptor(),
+		sessionStatusDescriptor(),
+		sessionPendingInteractionsDescriptor(),
+		nativeDescriptor(
+			toolspkg.ToolIDSessionHistory,
+			"session_history",
+			"Session History",
+			"Read one bounded page of grouped turn history for one runtime session: the newest 10 turns by default; "+
+				"continue to older turns with page.next_before_sequence, or page forward from after_sequence. "+
+				"To read an agent's answer without tool payloads, pass type=agent_message and limit=1. "+
+				"Keep the same type filter while paging; limit counts matching turns, not bytes.",
+			sessionEventQueryInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+			[]string{sessionsSessionsKey, sessionsHistoryKey},
+			[]string{"session history", "turn history"},
+		),
+		sessionEventsDescriptor(),
+		sessionSearchDescriptor(),
+		sessionSearchAllDescriptor(),
+		sessionOutlineDescriptor(),
+		sessionTraceDescriptor(),
+		sessionDescribeDescriptor(),
+	}
+})
 
 func sessionListDescriptor() toolspkg.Descriptor {
 	descriptor := nativeDescriptor(
@@ -122,8 +123,8 @@ func sessionListDescriptor() toolspkg.Descriptor {
 }
 
 func sessionDescriptors() []toolspkg.Descriptor {
-	descriptors := make([]toolspkg.Descriptor, len(sessionTools))
-	copy(descriptors, sessionTools)
+	descriptors := make([]toolspkg.Descriptor, len(sessionTools()))
+	copy(descriptors, sessionTools())
 	return descriptors
 }
 
@@ -295,7 +296,18 @@ const sessionListInputSchema = `{
 			"description":"Effective provider/model selectors; provider/* matches any model of that provider."
 		},
 		"model_match":{"type":"string","enum":["is","is_not"]},
-		"include_ancestors":{"type":"boolean"},
+		"label":{"type":"array","items":{"type":"string","minLength":1}},
+"exclude_label":{"type":"array","items":{"type":"string","minLength":1}},
+"without_label_group":{"type":"array","items":{"type":"string","minLength":1}},
+"label_sort_order":{"type":"array","items":{"type":"string","minLength":1}},
+"label_group_by":{"type":"string","minLength":1},
+"label_bucket":{"type":"string","minLength":1},
+"label_view":{"type":"string","minLength":1},
+"label_catalog_revision":{"type":"string","minLength":1},
+"label_sort_group":{"type":"string","minLength":1},
+"unlabeled":{"type":"boolean"},
+"include_labels":{"type":"boolean"},
+"include_ancestors":{"type":"boolean"},
 		"ancestor_scope":{"type":"string","enum":["matching","thread"]},
 		"parent":{"type":"string"},
 		"root":{"type":"string"},
@@ -313,7 +325,8 @@ const sessionListInputSchema = `{
 			"description":"Pinned sessions and their carried subtrees; included by default. Sort pinned requires only."
 		},
 		"include_health":{"type":"boolean"},
-		"sort":{"type":"string","enum":["recent","created","name","last_activity","attention","navigator","manual","pinned"]},
+		"sort":{"type":"string","enum":["recent","created","name","last_activity",
+ "attention","navigator","manual","pinned","label"]},
 		"cursor":{"type":"string"},
 		"limit":{"type":"integer","minimum":1,"maximum":100}
 	},
@@ -386,7 +399,11 @@ const sessionListOutputSchema = `{
 	"type":"object",
 	"required":["sessions","page"],
 	"properties":{
-		"sessions":{"type":"array","items":{"type":"object","properties":{"branch":{"type":"string"},
+		"label_buckets":{"type":"array","items":{"type":"object"}},"label_catalog_revision":{"type":"string"},
+"sessions":{"type":"array","items":{"type":"object","properties":{
+"label_root_id":{"type":"string"},"label_revision":{"type":"string"},
+"label_sort_key":{"type":"object"},"session_labels":{"type":"array","items":{"type":"object"}},
+ "branch":{"type":"string"},
  "pull_request":{"type":["object","null"]},
  "pull_request_lookup":{"type":["object","null"]},
  "board_column":{"type":"string","enum":["needs_you","working","waiting","in_review","done"]},
@@ -399,6 +416,7 @@ const sessionListOutputSchema = `{
 			"type":"object",
 			"required":["has_more","total","limit"],
 			"properties":{
+"unit":{"type":"string"},"working":{"type":"integer"},"needs_you":{"type":"integer"},
 				"next_cursor":{"type":"string"},
 				"has_more":{"type":"boolean"},
 				"total":{"type":"integer","minimum":0},

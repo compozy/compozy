@@ -1,3 +1,5 @@
+import { revealDesktopWindow } from "./desktop-shell-bridge";
+
 /**
  * The system (OS) notification channel and its truthful platform state.
  *
@@ -23,6 +25,8 @@ export interface SystemNotificationOptions {
   body?: string;
   /** Collapses repeats of the same subject in the platform's own stack. */
   tag?: string;
+  /** Suppresses the platform notification sound when another alert already chimed. */
+  silent?: boolean;
   onActivate?: () => void;
 }
 
@@ -63,6 +67,30 @@ export async function requestSystemNotifications(): Promise<SystemNotificationSt
 }
 
 /**
+ * The notifications the platform may still show, by tag. The platform keeps them after the app
+ * comes forward, so the app closes the ones whose subject is handled.
+ */
+const shown = new Map<string, Notification>();
+
+function forget(tag: string, notification: Notification): void {
+  // A newer notification with the same tag replaced this one on screen and in the map.
+  if (shown.get(tag) === notification) shown.delete(tag);
+}
+
+/** Tags of the notifications the platform may still show. */
+export function shownSystemNotificationTags(): string[] {
+  return [...shown.keys()];
+}
+
+/** Withdraws the notification with this tag, when the platform still shows it. */
+export function closeSystemNotification(tag: string): void {
+  const notification = shown.get(tag);
+  if (!notification) return;
+  shown.delete(tag);
+  notification.close();
+}
+
+/**
  * Fires a system notification. Callers gate on the app being unfocused or
  * hidden — a visible app owns that moment with its toast, and firing both would
  * double-notify (Business Rule 18).
@@ -73,10 +101,18 @@ export function showSystemNotification(options: SystemNotificationOptions): bool
     const notification = new window.Notification(options.title, {
       ...(options.body ? { body: options.body } : {}),
       ...(options.tag ? { tag: options.tag } : {}),
+      ...(options.silent !== undefined ? { silent: options.silent } : {}),
     });
+    const { tag } = options;
+    if (tag) {
+      shown.set(tag, notification);
+      notification.onclose = () => forget(tag, notification);
+    }
     notification.onclick = () => {
       window.focus();
+      revealDesktopWindow();
       options.onActivate?.();
+      if (tag) forget(tag, notification);
       notification.close();
     };
     return true;

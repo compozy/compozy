@@ -1,5 +1,8 @@
 import type { TerminalSelectionRange } from "@compozy/ui";
+import type { ReactNode } from "react";
 
+import type { TerminalErrorPreview } from "./terminal-quote";
+import type { TerminalDirectoryTarget, TerminalFileTarget } from "./terminal-links";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 
 /** A ready worktree of the window's project: New can start a terminal in it. */
@@ -8,8 +11,35 @@ export interface TerminalNewWorktree {
   label: string;
 }
 
+/** Restart opens a fresh shell. A PTY's shell field can contain an agent's executable. */
+export interface TerminalRestart {
+  terminalId: string;
+  cwd: string;
+  worktreeId: string | null;
+  /** The session that owned the old shell. The new one stays with it. */
+  sessionId?: string;
+}
+
+export interface TerminalDirectoryActions {
+  cwd: string;
+  label: string;
+  onCopy: () => void;
+  onOpen?: () => void;
+  onRestart?: () => void;
+}
+
+/** The session behind a terminal that an agent opened, as the head names it. */
+export interface TerminalOwnerSession {
+  title: string;
+  /** The agent's face. The host draws it, because agents are not the terminal's to know. */
+  mark?: ReactNode;
+  /** Focuses the session window, or opens it. */
+  onOpen: () => void;
+}
+
 /** A ready worktree checkout of the window's project. The head names the one a terminal runs in. */
 export interface TerminalWorktreeCheckout {
+  id?: string;
   label: string;
   path: string;
   /** The profile that owns the worktree. */
@@ -77,6 +107,15 @@ export interface TerminalWindowActions {
    * names the one a terminal runs in, also when New offers no worktree.
    */
   terminalWorktrees?: readonly TerminalWorktreeCheckout[];
+  workspaceRoot?: string;
+  focused?: boolean;
+  visible?: boolean;
+  /** Closes this window. Offered once the terminal has ended. */
+  onCloseWindow?: () => void;
+  onRestartTerminal?: (source: TerminalRestart) => void;
+  onOpenDirectory?: (target: TerminalDirectoryTarget) => void;
+  onOpenFile?: (target: TerminalFileTarget) => void;
+  getDroppedFilePath?: (file: File) => string;
   /**
    * Closes a terminal from the limit dialog. Resolves `true` once the daemon
    * closed it and `false` when it refused, so a window waiting on that slot
@@ -87,6 +126,7 @@ export interface TerminalWindowActions {
   closePending?: boolean;
   onStop: (terminalId: string) => void;
   onWait: (terminalId: string) => void;
+  onStartRecording?: (terminalId: string) => void;
   onStopRecording?: (terminalId: string) => void;
   onAnswerInputRequest: (request: TerminalInputRequest, input: string) => void;
   onRejectInputRequest: (request: TerminalInputRequest) => void;
@@ -98,11 +138,20 @@ export interface TerminalWindowActions {
    * window has no opinion about *which* conversation a quote goes to — that is
    * the host's — but it will not offer the gesture until the host can answer.
    */
-  onSendSelection: (terminalId: string, selection: TerminalSelectionRange) => void;
+  onSendSelection: (
+    sourceId: string,
+    excerpt: TerminalSelectionRange | TerminalErrorPreview
+  ) => void;
   onCopySelection: (terminalId: string, selection: TerminalSelectionRange) => void;
   /** No conversation is open: the gesture offers a way in rather than failing. */
-  onChooseSession: (terminalId: string, selection: TerminalSelectionRange) => void;
-  onStartSession: (terminalId: string, selection: TerminalSelectionRange) => void;
+  onChooseSession: (
+    sourceId: string,
+    excerpt: TerminalSelectionRange | TerminalErrorPreview
+  ) => void;
+  onStartSession: (
+    sourceId: string,
+    excerpt: TerminalSelectionRange | TerminalErrorPreview
+  ) => void;
   /** True while a conversation is open to send to. */
   hasActiveSession: boolean;
   /** Raising the cap lives in Settings; the window only points at it. */

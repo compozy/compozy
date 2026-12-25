@@ -1,0 +1,17 @@
+{
+    "theme_interface_font": "Interface font",
+    "theme_code_font": "Code font",
+    "theme_couldnt_save_the": "Couldn't save the {subject}: {message}",
+    "theme_couldnt_save_the_try_again": "Couldn't save the {subject}. Try again.",
+    "theme_text_size": "text size",
+    "theme_letter_spacing": "letter spacing",
+    "theme_and": " and ",
+    "theme_system": "System",
+    "theme_small": "Small",
+    "theme_default": "Default",
+    "theme_large": "Large",
+    "theme_larger": "Larger",
+    "theme_tight": "Tight",
+    "theme_relaxed": "Relaxed",
+    "theme_wide": "Wide"
+}

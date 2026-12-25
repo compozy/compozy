@@ -34,11 +34,11 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 			if live {
 				continue
 			}
-			if _, err := m.store.SettleRun(ctx, run, RunFailed, "orphaned_after_restart", m.now()); err != nil {
+			if _, err := m.store.SettleRun(ctx, run, RunFailed, runOrphanedAfterRestart, m.now()); err != nil {
 				return fmt.Errorf("reconcile run %q: %w", run.ID, err)
 			}
 			m.logger.Info("automation.run.reconciled", "run_id", run.ID, "session_id", run.SessionID,
-				"reason", "orphaned_after_restart")
+				"reason", runOrphanedAfterRestart)
 		}
 	}
 	return nil

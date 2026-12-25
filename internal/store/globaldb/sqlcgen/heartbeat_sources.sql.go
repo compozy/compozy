@@ -332,3 +332,22 @@ func (q *Queries) UpdateHeartbeatSourceStatus(ctx context.Context, arg UpdateHea
 	)
 	return err
 }
+
+const warnHeartbeatSourceCaseConflict = `-- name: WarnHeartbeatSourceCaseConflict :exec
+UPDATE agent_instance_source_states
+SET last_error_detail = json_insert(COALESCE(NULLIF(last_error_detail, ''), '[]'), '$[#]', 'case_key_conflict')
+WHERE instance_id = ? AND source_id = ? AND COALESCE(last_error_code, '') = ''
+ AND CASE WHEN json_valid(COALESCE(NULLIF(last_error_detail, ''), '[]'))
+ THEN NOT EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(last_error_detail, ''), '[]')) WHERE value = 'case_key_conflict')
+ ELSE 0 END
+`
+
+type WarnHeartbeatSourceCaseConflictParams struct {
+	InstanceID string `json:"instance_id"`
+	SourceID   string `json:"source_id"`
+}
+
+func (q *Queries) WarnHeartbeatSourceCaseConflict(ctx context.Context, arg WarnHeartbeatSourceCaseConflictParams) error {
+	_, err := q.db.ExecContext(ctx, warnHeartbeatSourceCaseConflict, arg.InstanceID, arg.SourceID)
+	return err
+}

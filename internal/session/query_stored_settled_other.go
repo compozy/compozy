@@ -4,10 +4,32 @@ package session
 
 import "os"
 
-// platformFileID is empty where FileInfo carries no stable file id at stat time;
-// size and modification time alone identify the metadata file there.
-type platformFileID struct{}
+// platformFileID retains an eagerly-statted FileInfo (from File.Stat on an open handle)
+// so Windows captures volume and file-index identity before any subsequent replacement.
+type platformFileID struct {
+	info os.FileInfo
+}
 
-func platformFileIDOf(os.FileInfo) platformFileID {
-	return platformFileID{}
+func statMetaFileIdentity(path string) (metaFileIdentity, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return metaFileIdentity{}, err
+	}
+	info, statErr := file.Stat()
+	closeErr := file.Close()
+	if statErr != nil {
+		return metaFileIdentity{}, statErr
+	}
+	if closeErr != nil {
+		return metaFileIdentity{}, closeErr
+	}
+	return newMetaFileIdentity(info), nil
+}
+
+func platformFileIDOf(info os.FileInfo) platformFileID {
+	return platformFileID{info: info}
+}
+
+func (p platformFileID) equal(other platformFileID) bool {
+	return p.info != nil && other.info != nil && os.SameFile(p.info, other.info)
 }

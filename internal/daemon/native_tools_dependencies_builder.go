@@ -17,6 +17,7 @@ func (d *Daemon) nativeToolsDeps(
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
 		AgentInstances:          func() *core.AgentInstanceAPI { return state.agentInstances },
+		CaseLedger:              nativeCaseLedger(state),
 		AgentMemory:             state.agentMemory,
 		WorkspaceAccess:         state.accessPolicy,
 		WorkspaceAccessPrompter: nativeWorkspaceAccessPrompterForBoot(state),
@@ -25,6 +26,7 @@ func (d *Daemon) nativeToolsDeps(
 		Registry:                registryRef,
 		CmdPalette:              func() cmdpalette.Registry { return state.cmdPalette },
 		SessionPanels:           func() *sessionpanel.Service { return state.deps.SessionPanels },
+		SessionSearch:           func() core.SessionSearchIndexService { return state.deps.SessionSearchIndex },
 		ToolArtifacts:           state.toolArtifacts,
 		Config:                  state.cfg,
 		Skills:                  skillsRegistryAPI(state.skillsRegistry),
@@ -39,6 +41,7 @@ func (d *Daemon) nativeToolsDeps(
 		WorkspaceResolver:       state.workspaceResolver,
 		ModelCatalog:            state.deps.ModelCatalog,
 		ProviderUsage:           state.deps.ProviderUsage,
+		ProviderAdapters:        state.deps.ProviderAdapters,
 		ComponentActions:        state.transcriptComponents,
 		MarketplaceCatalog:      state.deps.MarketplaceCatalog,
 		Settings:                func() core.SettingsService { return state.deps.Settings },
@@ -66,6 +69,7 @@ func (d *Daemon) nativeToolsDeps(
 		TerminalExecApprover: state.terminalPermissions,
 		Monitors:             func() *monitorpkg.Service { return state.sessionMonitors },
 		Processes:            func() core.SessionProcessService { return sessionProcessService(state) },
+		Browser:              state.browserService,
 		Terminals: func() terminalpkg.Manager {
 			if state.terminals == nil {
 				return nil

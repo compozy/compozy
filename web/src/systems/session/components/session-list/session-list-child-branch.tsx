@@ -8,6 +8,7 @@ import {
 } from "../../hooks/use-session-list-child-branches";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
+import { SESSION_BRANCH_FRAME } from "./session-list-row-frame";
 import { SessionListBranchMore } from "./session-list-branch-more";
 
 export function SessionListChildBranch({
@@ -29,7 +30,7 @@ export function SessionListChildBranch({
     projection?.shown ?? (branches ? childSessions.slice(0, CHILD_BRANCH_LIMIT) : childSessions);
   const hidden = childSessions.length - shown.length;
   return (
-    <TreeBranch>
+    <TreeBranch className={SESSION_BRANCH_FRAME}>
       {shown.map(child => childRow(child))}
       {branches && (hidden > 0 || projection?.foldable) ? (
         <SessionListBranchMore

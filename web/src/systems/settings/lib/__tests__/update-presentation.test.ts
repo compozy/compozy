@@ -187,6 +187,82 @@ describe("settingsUpdateTracks", () => {
     expect(runtime.canApply).toBe(false);
   });
 
+  it.each([
+    [
+      "The app update download timed out. Retry the update.",
+      "O download da atualização do aplicativo excedeu o tempo limite. Tente atualizar novamente.",
+    ],
+    [
+      "The app installer did not become ready. Retry the update.",
+      "O instalador do aplicativo não ficou pronto a tempo. Tente atualizar novamente.",
+    ],
+    [
+      "Restart deferred. Save or discard your edits, then retry the update.",
+      "Reinicialização adiada. Salve ou descarte suas alterações e tente atualizar novamente.",
+    ],
+    [
+      "The app could not restart to finish its update. Retry the update.",
+      "O aplicativo não conseguiu reiniciar para concluir a atualização. Tente atualizar novamente.",
+    ],
+    [
+      "The app update could not be downloaded. The connection failed with net::ERR_CONNECTION_RESET. Check your network connection, then retry the update.",
+      "Não foi possível baixar a atualização do aplicativo. A conexão falhou com o erro net::ERR_CONNECTION_RESET. Verifique a conexão de rede e tente atualizar novamente.",
+    ],
+    [
+      "The app update could not be installed.",
+      "Não foi possível instalar a atualização do aplicativo.",
+    ],
+    [
+      "The app installer did not replace version v0.5.0-rc.1.",
+      "O instalador do aplicativo não substituiu a versão v0.5.0-rc.1.",
+    ],
+    [
+      "The app update did not reach the installer handoff before its deadline.",
+      "A instalação da atualização do aplicativo não começou dentro do prazo.",
+    ],
+    [
+      "The previous app install did not complete.",
+      "A instalação anterior do aplicativo não foi concluída.",
+    ],
+    [
+      "app attempt id does not match the operation",
+      "o ID da tentativa de atualização do aplicativo não corresponde à operação",
+    ],
+    [
+      "app artifact digest does not match the operation",
+      "o hash do arquivo do aplicativo não corresponde ao da operação",
+    ],
+    [
+      "installer returned net::ERR_NAME_NOT_RESOLVED (proxy.example)",
+      "installer returned net::ERR_NAME_NOT_RESOLVED (proxy.example)",
+    ],
+  ])(
+    "Should localize the archived app error without changing the snapshot for %s",
+    (detail, expected) => {
+      const failed = {
+        ...settingsUpdateAppAvailableFixture,
+        aggregate: "failed" as const,
+        app: {
+          ...settingsUpdateAppAvailableFixture.app!,
+          status: "failed" as const,
+          message:
+            "Automatic app update checks are paused after the previous install failed. Retry manually.",
+          last_error: detail,
+        },
+      };
+      const [, app] = settingsUpdateTracks(failed, "pt-BR");
+      expect(app.description).toBe(
+        "A instalação anterior falhou. As verificações automáticas de atualização do aplicativo estão pausadas. Tente de novo manualmente."
+      );
+      expect(settingsProductUpdate(failed, "pt-BR")).toMatchObject({
+        lastError: expected,
+        targets: ["app"],
+      });
+      expect(settingsProductUpdate(failed, "en").lastError).toBe(detail);
+      expect(failed.app.last_error).toBe(detail);
+    }
+  );
+
   it("Should allow a failed app install to retry after its operation has settled", () => {
     const failed = {
       ...settingsUpdateAppAvailableFixture,

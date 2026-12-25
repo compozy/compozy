@@ -11,6 +11,11 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const (
+	daemonSinceKey = "since"
+	daemonCodeKey  = "code"
+)
+
 func subagentRuntimePayload(target session.SubagentTarget) map[string]any {
 	return map[string]any{
 		daemonAgentField:              target.Agent,
@@ -103,16 +108,19 @@ func subagentPayload(s *session.Subagent) map[string]any {
 				Speed:           s.RuntimeSpeed,
 			},
 		),
-		"depth":            s.Depth,
-		"result":           s.Result,
-		"result_truncated": s.ResultTruncated,
-		"error":            s.Error,
-		"wait_timed_out":   s.WaitTimedOut,
-		"delivery":         s.Delivery,
-		"started_at":       s.StartedAt,
-		"settled_at":       s.SettledAt,
+		"depth":                    s.Depth,
+		"result":                   s.Result,
+		"result_truncated":         s.ResultTruncated,
+		watchEventsPayloadErrorKey: s.Error,
+		"wait_timed_out":           s.WaitTimedOut,
+		"delivery":                 s.Delivery,
+		"started_at":               s.StartedAt,
+		"settled_at":               s.SettledAt,
 	}
 	full := contract.SubagentFromDomain(s)
+	if len(s.Warnings) > 0 {
+		p[resultWarningsKey] = s.Warnings
+	}
 	p["isolation"] = full.Isolation
 	if full.ChildActivity != "" {
 		p["child_activity"] = string(full.ChildActivity)
@@ -139,7 +147,10 @@ func subagentInputFailure(err error) (toolspkg.ToolResult, error) {
 	return subagentInvalidResult(err.Error())
 }
 func subagentErrorResult(code, message string) (toolspkg.ToolResult, error) {
-	return structuredResult(map[string]any{"error": map[string]string{"code": code, "message": message}}, message)
+	return structuredResult(
+		map[string]any{watchEventsPayloadErrorKey: map[string]string{daemonCodeKey: code, "message": message}},
+		message,
+	)
 }
 
 func subagentFailure(err error, id string) (toolspkg.ToolResult, error) {

@@ -23,12 +23,13 @@ const sessionCatalogNavigatorBandExpression = `(CASE
  WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
  ELSE 3 END)`
 
-const sessionCatalogNavigatorOrderClause = " ORDER BY " + sessionCatalogNavigatorBandExpression +
-	" ASC, COALESCE(attention_changed_at, updated_at) DESC, id ASC"
-
-func sessionCatalogNavigatorCursorClause(position store.SessionCatalogPosition, primary string) (string, []any) {
+func sessionCatalogNavigatorCursorClause(
+	expr string,
+	position store.SessionCatalogPosition,
+	primary string,
+) (string, []any) {
 	band := *position.NavigatorBand
-	clause := `(` + sessionCatalogNavigatorBandExpression + ` > ? OR (` + sessionCatalogNavigatorBandExpression + ` = ? AND
+	clause := `(` + expr + ` > ? OR (` + expr + ` = ? AND
  (COALESCE(attention_changed_at, updated_at) < ? OR
  (COALESCE(attention_changed_at, updated_at) = ? AND id > ?))))`
 	return clause, []any{band, band, primary, primary, strings.TrimSpace(position.ID)}

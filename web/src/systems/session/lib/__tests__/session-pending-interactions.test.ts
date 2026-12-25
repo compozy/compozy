@@ -117,6 +117,14 @@ describe("pendingInteractionReason", () => {
   });
 });
 
+// Invariant: a question asked as nonblocking never becomes the needs-you reason.
+describe("pendingInteractionReason with optional questions", () => {
+  it("Should keep optional questions out of the needs-you reason", () => {
+    const optional = interaction({ kind: "clarify", title: "Which branch?", mode: "nonblocking" });
+    expect(pendingInteractionReason(sessionWith([optional]))).toBeNull();
+  });
+});
+
 describe("expiredInteractionsByRequest", () => {
   function record(overrides: Partial<SessionInteractionRecord>): SessionInteractionRecord {
     return {

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
 /**
  * Row derivation for the Settings shortcut table (S12).
  *
@@ -69,7 +71,8 @@ export function isCommandOverridden(
 
 export function buildShortcutTableRows(
   section: WindowManagerSettingsSection,
-  shadowed: readonly ShortcutConflict[]
+  shadowed: readonly ShortcutConflict[],
+  locale: Locale = getLocale()
 ): readonly ShortcutTableRow[] {
   const overrides = section.config.shortcuts;
   const defaults = section.config.shortcutDefaults;
@@ -87,7 +90,7 @@ export function buildShortcutTableRows(
       title: command.title,
       section: command.section,
       source: command.source,
-      sourceLabel: shortcutSourceLabel(command.source),
+      sourceLabel: shortcutSourceLabel(command.source, locale),
       bindings,
       overridden: isCommandOverridden(command.id, overrides),
       unbound: bindings.length === 0 && (defaults[command.id]?.length ?? 0) > 0,
@@ -95,16 +98,34 @@ export function buildShortcutTableRows(
         conflictWith === undefined
           ? null
           : conflictWith === null
-            ? "default unavailable"
-            : `default unavailable — conflicts with ${conflictWith}`,
+            ? m.settings_layout_default_unavailable({}, { locale })
+            : m.settings_layout_default_unavailable_conflicts_with_conflict_with(
+                {
+                  conflict_with: conflictWith,
+                },
+                { locale }
+              ),
       shadowedReason:
         shadow === undefined
           ? null
-          : `Shadowed while ${shadow.winner?.surface ?? "a local surface"} is focused — ${shadow.winner?.label ?? "its local action"} wins there.`,
-      retired: isRetiredShortcutId(command.id),
+          : m.settings_layout_shadowed_while_value_is_focused_value_1_wins(
+              {
+                value: String(
+                  shadow.winner?.surface ?? m.settings_layout_local_surface({}, { locale })
+                ),
+                value_1: String(
+                  shadow.winner?.label ?? m.settings_layout_local_action({}, { locale })
+                ),
+              },
+              { locale }
+            ),
+      retired: isRetiredShortcutId(command.id, locale),
     };
   });
-  return [...rows, ...retiredOverrideRows(overrides, new Set(rows.map(row => row.commandId)))];
+  return [
+    ...rows,
+    ...retiredOverrideRows(overrides, new Set(rows.map(row => row.commandId)), locale),
+  ];
 }
 
 /**
@@ -114,17 +135,18 @@ export function buildShortcutTableRows(
  */
 function retiredOverrideRows(
   overrides: WindowManagerShortcutMap,
-  listed: ReadonlySet<string>
+  listed: ReadonlySet<string>,
+  locale: Locale = getLocale()
 ): ShortcutTableRow[] {
   return Object.entries(overrides).flatMap(([commandId, bindings]) => {
-    if (!isRetiredShortcutId(commandId) || listed.has(commandId)) return [];
+    if (!isRetiredShortcutId(commandId, locale) || listed.has(commandId)) return [];
     return [
       {
         commandId,
-        title: retiredShortcutTitle(commandId),
+        title: retiredShortcutTitle(commandId, locale),
         section: "window",
         source: CORE_SHORTCUT_SOURCE,
-        sourceLabel: shortcutSourceLabel(CORE_SHORTCUT_SOURCE),
+        sourceLabel: shortcutSourceLabel(CORE_SHORTCUT_SOURCE, locale),
         bindings,
         overridden: true,
         unbound: false,

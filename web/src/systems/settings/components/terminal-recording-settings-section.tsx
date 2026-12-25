@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Input, Switch } from "@compozy/ui";
 
 import { SettingRow } from "./setting-row";
@@ -7,17 +9,20 @@ import type { TerminalSettingsSectionProps } from "./terminal-settings-section-t
 
 export function TerminalRecordingSettingsSection({
   draft,
+  resetRevision,
   patch,
   validationErrors,
   onValidationError,
 }: TerminalSettingsSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup title="Recording">
+    <SettingsGroup title={m.settings_forms_recording({}, { locale })}>
       <SettingRow
         control={
           <Switch
             aria-invalid={validationErrors.recording ? true : undefined}
-            aria-label="Record every terminal"
+            aria-label={m.settings_forms_record_every_terminal({}, { locale })}
             checked={draft.recording === true}
             data-testid="settings-terminal-recording"
             onCheckedChange={checked => {
@@ -28,7 +33,7 @@ export function TerminalRecordingSettingsSection({
         }
         data-testid="settings-terminal-recording-row"
         error={validationErrors.recording}
-        label="Record every terminal"
+        label={m.settings_forms_record_every_terminal({}, { locale })}
       />
       <SettingRow
         control={
@@ -36,7 +41,7 @@ export function TerminalRecordingSettingsSection({
             {draft.recording_retention_days === undefined ? (
               <Input
                 aria-invalid
-                aria-label="Keep recordings for, in days"
+                aria-label={m.settings_forms_keep_recordings_for_in_days({}, { locale })}
                 className="w-28 text-right font-mono"
                 data-testid="settings-terminal-recording-retention"
                 inputMode="numeric"
@@ -51,7 +56,8 @@ export function TerminalRecordingSettingsSection({
               />
             ) : (
               <SettingsNumberInput
-                aria-label="Keep recordings for, in days"
+                resetRevision={resetRevision}
+                aria-label={m.settings_forms_keep_recordings_for_in_days({}, { locale })}
                 className="w-28 text-right font-mono"
                 data-testid="settings-terminal-recording-retention"
                 min={1}
@@ -62,12 +68,14 @@ export function TerminalRecordingSettingsSection({
                 value={draft.recording_retention_days}
               />
             )}
-            <span className="text-form-label text-subtle">days</span>
+            <span className="text-form-label text-subtle">
+              {m.settings_forms_days({}, { locale })}
+            </span>
           </span>
         }
         data-testid="settings-terminal-recording-retention-row"
         error={validationErrors.recording_retention_days}
-        label="Keep recordings for"
+        label={m.settings_forms_keep_recordings_for({}, { locale })}
       />
     </SettingsGroup>
   );

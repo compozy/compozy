@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { buildHomeSystemModel, type HomeSystemModel } from "../lib/home-system";
@@ -14,13 +15,19 @@ export function useHomeSystem(
   hookFailuresToday: number | undefined,
   retentionDays: number | undefined
 ): HomeSystemState {
+  const locale = useLocale();
+
   const statusQuery = useQuery(statusOptions());
   return {
-    system: buildHomeSystemModel(statusQuery.data, {
-      hookRunsToday,
-      hookFailuresToday,
-      retentionDays,
-    }),
+    system: buildHomeSystemModel(
+      statusQuery.data,
+      {
+        hookRunsToday,
+        hookFailuresToday,
+        retentionDays,
+      },
+      locale
+    ),
     loading: statusQuery.isLoading,
   };
 }

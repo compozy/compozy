@@ -29,11 +29,12 @@ type panelRefresh struct {
 	selections map[panelSwarmSelection]string
 	sources    map[string]panelRefreshSource
 	history    map[panelHistoryPage][]contracts.PanelFilter
-	catalog    map[string]contracts.AnnotatedSessionSummary
+	catalogs   swarmCatalogs
 	background bool
 }
 
 type panelHistoryPage struct {
+	locale  panelLanguage
 	session string
 	offset  int
 }
@@ -47,7 +48,7 @@ func newPanelRefresh() *panelRefresh {
 }
 
 func (r *panelRefresh) base(
-	ctx context.Context, c call, sessionID, requestedSwarm string, historyOffset int,
+	ctx context.Context, c call, sessionID, requestedSwarm string, historyOffset int, locale panelLanguage,
 ) (panelRefreshSource, []contracts.PanelFilter, error) {
 	key := panelSwarmSelection{session: sessionID, swarm: requestedSwarm}
 	id, ok := r.selections[key]
@@ -68,10 +69,10 @@ func (r *panelRefresh) base(
 		source = loaded
 		r.sources[id] = source
 	}
-	page := panelHistoryPage{session: sessionID, offset: historyOffset}
+	page := panelHistoryPage{session: sessionID, offset: historyOffset, locale: locale}
 	history, ok := r.history[page]
 	if !ok {
-		loaded, err := panelHistory(ctx, c.db, sessionID, historyOffset)
+		loaded, err := panelHistory(ctx, c.db, sessionID, historyOffset, locale)
 		if err != nil {
 			return panelRefreshSource{}, nil, fmt.Errorf("page recent swarms: %w", err)
 		}
@@ -86,6 +87,9 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 	if err != nil {
 		return panelRefreshSource{}, err
 	}
+	if status.run, err = loadRunFacts(ctx, c.db, &status, time.Now()); err != nil {
+		return panelRefreshSource{}, err
+	}
 	if status.State == stateFinished {
 		if status.memberUsage == nil && !status.ReadOnly {
 			// Older snapshots can have a frozen total without a member breakdown.
@@ -98,7 +102,7 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 		}
 		return panelRefreshSource{status: status, usage: status.memberUsage}, nil
 	}
-	catalog := r.catalog
+	catalog := r.catalogs.find(id)
 	if catalog == nil {
 		catalog, err = annotatedSessions(ctx, c, id)
 		if err != nil {
@@ -114,6 +118,12 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 	}
 	if err != nil && ctx.Err() != nil {
 		return panelRefreshSource{}, ctx.Err()
+	}
+	if err != nil {
+		// The last stored usage stays on the panel. It is a minimum, because the use does not decrease.
+		slog.WarnContext(ctx, "Could not read Swarm usage for the panel", "swarm_id", id, "error", err)
+		status.Usage.Complete, status.usageUnknown = false, true
+		return panelRefreshSource{status: status, catalog: catalog, usage: status.memberUsage}, nil
 	}
 	status.Usage = usageForStatus(usage, status.Members)
 	return panelRefreshSource{status: status, catalog: catalog, usage: usage.reported}, nil

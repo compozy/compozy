@@ -16,6 +16,27 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Live tools after an incoming message
+
+1. Fill the transcript past the viewport and follow the end. Have a peer session send a
+   message. Let the receiver complete two reads, pause, then start another read in the same run.
+2. Compare the incoming card and the completed group across the pause and the next call.
+   Their top edges should stay still within one CSS pixel. The pause has no running label.
+   Only the latest active tool group keeps room for the next call. Stop the turn and check
+   that the space and running label disappear. If the daemon forcibly closes the session,
+   the unfinished call should show as stopped even when the stop has its own turn ID.
+   Check that a crash reads as a failure and a timeout does not say you stopped the turn.
+   Repeat with a text reply and with a mid-turn steer.
+3. Scroll up to read earlier messages. Have a peer and Swarm send updates while tools run.
+   The viewport should stay put and Jump to latest should remain available. Repeat just inside
+   the 40 px band after an upward gesture. Send an operator prompt to resume following.
+4. Deliver three consecutive messages from the same peer. Each arrival should replace
+   the latest card without an empty interval or a duplicate. Expand the group and check
+   that all three messages are in order.
+5. While reading history, open a native subagent whose invocation is on an older page.
+   As the drawer loads pages, the same message should stay at the same viewport offset.
+   If a page arrives after sending a prompt, the new turn should stay anchored to that prompt.
+
 ## Native approvals in tool groups
 
 1. Run two commands and two file reads in one turn. Interleave native approval receipts with
@@ -37,14 +58,36 @@ and the expanded list in step 3. The live provider and Find walk remains unverif
 ## Message trail across senders
 
 1. Open a wide session with the message trail enabled. Send a prompt, confirm a component
-   action, receive a peer message and trigger a Swarm notice. Paste the notice as a new
-   operator prompt. Compare the ticks in order with the retained transcript outline.
-2. Hover each tick, then use Tab and the arrow keys. Each preview and accessible name should
-   identify the recorded source when available. The notice and the identical operator prompt
-   must have separate ticks. Older rows without origin keep their original preview and label.
-3. Click the peer tick and press Enter on the notice tick. Each jump lands on the corresponding
-   message, including after a reload with the target outside the loaded window. Repeat with
-   only peer and extension messages. The trail remains available with two or more messages.
+   action, receive a peer message (`origin.kind = "session"`) and trigger a Swarm notice
+   (`origin.kind = "extension"`). Paste the notice text as a new operator prompt. Compare
+   the ticks in order with the retained transcript outline.
+2. Confirm that the peer message, Swarm notice, and synthetic wakes (`monitor`,
+   `session_reply`, `subagent`, `child_settled`) are excluded from the outline and rail,
+   while the direct operator prompts and confirmed component action appear in order with
+   operator-only ordinals and totals (`N of M`). Pasting the notice text as an operator
+   prompt creates an operator tick while the original notice stays excluded.
+3. Hover each tick, then use Tab and the arrow keys to verify previews, accessible names,
+   and jumps across reloaded unloaded history. Repeat in a session containing only peer,
+   extension, and synthetic messages (fewer than two operator messages): the trail stays
+   hidden.
+
+## Images of a tool output
+
+1. Ask an agent to read a PNG file and to call an MCP tool that returns two images. In the network
+   panel, open the transcript page and the stream. Neither has base64 image data. Each tool output
+   has `tool_images` with a type, a size and a digest.
+2. Each tool row shows thumbnails of one size below the closed row. The page does not move while
+   they load. A thumbnail outside the viewport makes no request until you scroll near it.
+3. Open a thumbnail with the mouse and with Enter. The image viewer shows the full image. Escape
+   closes it and returns focus to the thumbnail.
+4. Reload the page. The browser reads the images from its cache.
+5. Return a file that the browser cannot decode, such as HEIC. The row shows a notice with the type,
+   the size and Retry, and the other images stay visible. Expand the row. It does not print the
+   image blocks as JSON.
+6. Save a browser screenshot. The row shows the stored page image only once.
+7. Repeat steps 2 and 3 in a User session, in inherited conversation, and in a session on a second
+   computer. Read an image address with a session of another profile. The daemon refuses it.
+8. Read `GET …/transcript` without `tool_images`. The output still has the image bytes.
 
 ## Messaging tool transitions
 
@@ -58,6 +101,9 @@ turns with identical prose after reload.
 2026-08-20 retry: skipped by explicit user instruction. No real-provider transcript was created or inspected.
 
 story: As a person supervising agent work I read a calm, text-first transcript where settled work collapses to semantic summaries and only failures and the live tail demand attention.
+
+QA impact 2026-12-24: the images of a tool output now show below its row, and transcript pages carry
+references in place of their bytes. The section "Images of a tool output" is not walked yet.
 
 QA pass 2026-10-18 (issue #791, targeted): a real isolated Claude Goal reproduced
 one-row-per-call rendering. Goal-attributed hidden receipts and usage now preserve
@@ -259,7 +305,6 @@ The reported visual jump was not reproduced in either environment before the
 fix; see the PR for the measurements.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Per-pane deck tabs are retired; the bounded-summary note now names the desktop tab bar's tabs, whose titles still truncate inside their own tighter bound. Wording only; the summary bounds this scenario verifies are unchanged. Status unchanged.
-
 ### Narrow and keyboard review
 
 At 320 and 720 CSS pixels, open a tool with a long name and preview. Confirm the
@@ -272,8 +317,39 @@ remain visible without spinning or bouncing.
 
 In a 320px session, expand a tool group with a long read path, a mixed command result and a large payload. Check the filename, count and payload size, then focus the output, scroll with the keyboard and toggle Show all and Show less. Download must remain reachable. Inspect a failed artifact and a long activity detail. With reduced motion on, confirm the live label remains readable without spinning or pulsing.
 
+Use the mock agent, because a provider can shorten a long output itself. Let a command print one line of 5,000,000 characters and open its tool row. The window stays responsive. The row shows a part of the line with "Showing the first 64 KB of 4.8 MB". Show more adds text and states the new size, and Download saves the complete output. Repeat with a command that also writes to stderr, with a read of a terminal, and with a tool that takes one very long parameter.
+
+Copy the details of a closed tool row. The text contains the complete original input and output. Open the raw payload of the same row. A long payload shows its first part. Show all adds text, and Download saves the complete payload.
+
 Render one short and one wide Markdown table. Tab past the short table into the wide one and scroll with the arrow keys. Widen the pane until both fit and check that neither adds a tab stop or a generic Table landmark. Narrow the pane again and check that a long composed tool name is readable before expansion, including on touch. In a right-to-left view, inspect a wrapped turn label and the copy button on code with and without a caption. Check both loading blocks and text lines with reduced motion. They must reserve space immediately, stay transparent through the loading delay and then appear without a fade or shimmer.
 
 In a right-to-left pane, inspect the same source wrapped and horizontally scrollable. Confirm that the closing tag and semicolon remain in source order. Copy stays on the left, clear of the first character. Expand changed files and check a path containing an Arabic filename. Review opens the original path. Both totals and individual rows show the addition first, with each sign before its count.
 
 Tab past code that fits, then narrow the pane or stream a longer line. Check keyboard scrolling in both directions as content grows. When the code fits again, only the copy action should take focus.
+
+qa-impact: 2026-12-14 message trail operator filter. `GET .../transcript/outline` (and the right-edge message trail, `compozy session outline`, and `compozy__session_outline`) now excludes non-operator `user` messages — session-origin messages (`compozy__session_prompt`, swarm wakes, subagent/spawn initial prompts), extension-origin notices (`origin.kind = "extension"`), unknown origin kinds, and any synthetic-tagged rows — while retaining direct operator messages, explicit `operator`-origin prompts, and operator-confirmed `component`-origin card messages so tick ordinals and totals (`N of M`) count operator messages only. Status unchanged.
+
+## Uniform vertical spacing across split agent messages
+
+When an agent run spans multiple persisted assistant messages — across differing `turn_id` values such as `clarify:req-...` receipts, permissions, compactions, continuations, or always-on report messages — every visible agent-side row keeps one consistent inline rhythm (`7px` / `--spacing-transcript-inline-gap`) without blank bands or double-stacked margins:
+
+1. **Dock-only pending interactions:** while a pending clarification or generic pending permission lives in the composer dock, its durable transcript message mounts no empty `assistant-message` shell and adds no phantom vertical gap between surrounding tool rows.
+2. **Split agent messages and receipts:** a resolved clarification receipt (with its own `clarify:req-...` `turn_id`) and adjacent tool/thinking/prose messages join into one inline rhythm without re-adding top padding or a `18px` turn gap. Operator messages, synthetic wakes (`monitor`, `session_reply`, `subagent`, `child_settled`), and steer-receipt-only messages retain `18px` turn-gap boundaries.
+3. **Folded away-digest reports:** when an away digest folds non-leading `session.report` messages so they render no body or indeterminate note, those folded report messages mount no empty `assistant-message` shell between the leading digest card and subsequent messages.
+4. **Active running tail:** while the thread or active turn is running, the final agent-side message directly above `Working for ...` uses inline bottom spacing (`7px`) without extra top padding on the status rail; a completed steer-receipt-only message at the tail retains its `18px` turn gap.
+
+Verification 2026-12-20, Storybook + component suite only: verified via `SessionThread` Storybook captures (`QuietTimelineLiveRow` in dark and light themes and `FoldedTurns` in dark theme at `1440×900`, showing uniform inline spacing and clean turn boundaries) and `web/src/components/assistant-ui/__tests__/session-thread.test.tsx` regression coverage for dock-only pending interactions, split `turn_id` receipts, folded away-digest reports, active running tails, and steer-receipt/wake/operator boundaries. Live-runtime walk remains pending; frontmatter `qa_status` stays unchanged.
+
+## Markdown in an answer
+
+1. Ask for a checklist with done and open tasks, with one long task that wraps and one nested task. A
+   done task has a filled mark with a check and an open task has an empty mark. The mark takes the place
+   of the bullet, and the lines of a wrapped task align. A task in a numbered list keeps its number. In a
+   narrow window, a task that starts with a long file path keeps the path on the line of its mark.
+2. A screen reader reads each mark as "Done" or "Not done" in the language of the app. A click does not
+   change a mark. Reload and check that the state of each task is the same.
+3. Ask for a one-line code block with a language and a longer one without a language. The space above and
+   below the code is about the same, and a long line does not go under the copy button.
+4. Repeat in light and dark themes, in a reasoning panel and in a Markdown file in Files.
+
+QA impact 2026-12-24: this section is new and is not walked.

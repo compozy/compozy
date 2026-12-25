@@ -96,7 +96,46 @@ func shouldRetry(cfg RetryConfig, run *Run, attempt int, dispatchErr error) bool
 	if startup, ok := errors.AsType[*sessionStartupError](dispatchErr); ok && !retryableSessionStartup(startup.err) {
 		return false
 	}
+	if refusal, ok := errors.AsType[*providerRefusalError](dispatchErr); ok {
+		if delay, err := retryDelay(cfg, attempt); err == nil && !refusal.allowsRetryAfter(delay) {
+			return false
+		}
+	}
 	return attempt <= cfg.MaxRetries
+}
+
+// providerRefusalError is a prompt that the provider refused for a limit or a missing sign-in.
+type providerRefusalError struct {
+	message string
+	signIn  bool
+	// wait is the time from the refusal to the reset that the provider gave. Zero means unknown.
+	wait time.Duration
+}
+
+func (e *providerRefusalError) Error() string { return e.message }
+
+// allowsRetryAfter reports whether the next attempt can get another answer. An attempt before the
+// reset, or before a person signs in, only repeats the refusal.
+func (e *providerRefusalError) allowsRetryAfter(delay time.Duration) bool {
+	return !e.signIn && e.wait <= delay
+}
+
+func promptEventError(event *acp.AgentEvent, message string) error {
+	if event.ProviderError == nil {
+		return errors.New(message)
+	}
+	switch event.ProviderError.Code {
+	case acp.ProviderErrorAuthRequired:
+		return &providerRefusalError{message: message, signIn: true}
+	case acp.ProviderErrorRateLimited:
+		refusal := &providerRefusalError{message: message}
+		if retryAt := event.ProviderError.RetryAt; retryAt != nil {
+			refusal.wait = retryAt.Sub(event.Timestamp)
+		}
+		return refusal
+	default:
+		return errors.New(message)
+	}
 }
 
 type sessionStartupError struct{ err error }
@@ -170,7 +209,7 @@ func collectPromptError(ctx context.Context, events <-chan acp.AgentEvent) error
 				return nil
 			}
 			if trimmed := strings.TrimSpace(event.Error); trimmed != "" {
-				errs = append(errs, errors.New(trimmed))
+				errs = append(errs, promptEventError(&event, trimmed))
 			}
 		}
 	}

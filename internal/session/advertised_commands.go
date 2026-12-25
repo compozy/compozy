@@ -18,10 +18,33 @@ func (s *Session) replaceAdvertisedCommands(commands []store.SessionAdvertisedCo
 	}
 	s.mu.Lock()
 	s.AdvertisedCommands = store.CloneSessionAdvertisedCommands(commands)
+	s.advertisedCommandsGen++
 	if !observedAt.IsZero() && observedAt.After(s.UpdatedAt) {
 		s.UpdatedAt = observedAt.UTC()
 	}
 	s.mu.Unlock()
+}
+
+// advertisedCommandsView is the read-only copy that every Info of one command set shares.
+type advertisedCommandsView struct {
+	source   []store.SessionAdvertisedCommand
+	commands []store.SessionAdvertisedCommand
+}
+
+// advertisedCommandsViewLocked returns a copy of the current commands that callers must not change.
+// Updates replace the whole set, so the copy stays valid while the session holds the same set.
+// The view keeps its source reachable, which makes the address comparison exact.
+func (s *Session) advertisedCommandsViewLocked() []store.SessionAdvertisedCommand {
+	source := s.AdvertisedCommands
+	if len(source) == 0 {
+		return []store.SessionAdvertisedCommand{}
+	}
+	if view := s.commandsView.Load(); view != nil && len(view.source) == len(source) && &view.source[0] == &source[0] {
+		return view.commands
+	}
+	commands := slices.Clip(store.CloneSessionAdvertisedCommands(source))
+	s.commandsView.Store(&advertisedCommandsView{source: source, commands: commands})
+	return commands
 }
 
 func (m *Manager) persistAdvertisedCommandsFromEvent(
@@ -201,7 +224,8 @@ func (m *Manager) applyAdvertisedCommands(
 	if target.process == proc && !superseded &&
 		!slices.EqualFunc(previous, commands, store.SessionAdvertisedCommandsEqual) {
 		target.AdvertisedCommands = commands
-		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
+		target.advertisedCommandsGen++
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoSummaryLocked()))
 	}
 	if err != nil {
 		return fmt.Errorf("session: persist advertised commands: %w", err)

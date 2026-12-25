@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,6 +210,32 @@ func TestListBundleRendersJSONHumanAndToon(t *testing.T) {
 	}
 }
 
+func TestCommandOutputWithoutMachineRenderer(t *testing.T) {
+	t.Parallel()
+	bundle := outputBundle{
+		jsonValue: map[string]any{"id": "one", "state": "ready"},
+		human:     func() (string, error) { return "one", nil },
+	}
+	for _, tc := range []struct {
+		mode OutputFormat
+		want string
+	}{
+		{OutputJSONL, "{\"id\":\"one\",\"state\":\"ready\"}\n"},
+		{OutputToon, "{\n  \"id\": \"one\",\n  \"state\": \"ready\"\n}\n"},
+	} {
+		t.Run("Should print the JSON value as "+string(tc.mode), func(t *testing.T) {
+			t.Parallel()
+			cmd, output := newOutputTestCommand(t, tc.mode)
+			if err := writeCommandOutput(cmd, bundle); err != nil {
+				t.Fatalf("writeCommandOutput(%s) error = %v", tc.mode, err)
+			}
+			if output.String() != tc.want {
+				t.Fatalf("%s output = %q, want %q", tc.mode, output.String(), tc.want)
+			}
+		})
+	}
+}
+
 func TestVersionCommandFormats(t *testing.T) {
 	t.Parallel()
 
@@ -288,12 +315,18 @@ func TestTerminalListBundleShouldRenderHumanOutput(t *testing.T) {
 		rows, err := terminalListBundle(command, []contract.TerminalInfoPayload{{
 			ID: "term-9f21c04a3b17", ProfileName: "work", Title: "zsh — status",
 			State: "running", CreatedAt: fixed.Add(-2 * time.Minute),
+			Owner:      &contract.TerminalOwnerPayload{SessionID: "sess-child", HomeSessionID: "sess-root"},
+			Foreground: &contract.TerminalForegroundPayload{Command: "vim", StartedAt: fixed},
+		}, {
+			ID: "term-1c0b77de0a42", ProfileName: "work", Title: "zsh",
+			State: "running", CreatedAt: fixed.Add(-2 * time.Minute),
 		}}, func() time.Time { return fixed }).human()
 		if err != nil {
 			t.Fatalf("terminalListBundle().human() error = %v", err)
 		}
-		wantRows := "ID\tPROFILE\tTITLE\tSTATE\tCREATED\n" +
-			"term-9f21c04a3b17\twork\tzsh — status\trunning\t2m ago"
+		wantRows := "ID\tPROFILE\tTITLE\tSTATE\tSESSION\tPROGRAM\tCREATED\n" +
+			"term-9f21c04a3b17\twork\tzsh — status\trunning\tsess-child\tvim\t2m ago\n" +
+			"term-1c0b77de0a42\twork\tzsh\trunning\t--\t--\t2m ago"
 		if rows != wantRows {
 			t.Fatalf("terminal list = %q, want %q", rows, wantRows)
 		}
@@ -327,4 +360,37 @@ func TestTerminalQuoteShouldEscapeTerminalContext(t *testing.T) {
 	if escaped != wantEscaped {
 		t.Fatalf("terminalQuote() unsafe output = %q, want %q", escaped, wantEscaped)
 	}
+}
+
+func TestAggregateCatalogLanguage(t *testing.T) {
+	t.Run("Should preserve project, terminal and provider names in aggregate reports", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		headers := []string{cliProjectHeader, cliNameHeader, cliStateHeader}
+		for _, item := range []struct{ kind, value, want string }{
+			{"terminals", "running", "em execução"},
+			{"worktrees", "ready", "pronta"},
+			{"suggestions", "accepted", "aceita"},
+			{"agents", "running", "running"},
+		} {
+			got := renderAggregateTable(item.kind, headers, [][]string{{"User", "active", item.value}})
+			for _, value := range []string{"PROJETO", "User", "active", item.want} {
+				if !strings.Contains(got, value) {
+					t.Fatalf("%s table = %q, want %q", item.kind, got, value)
+				}
+			}
+		}
+	})
+
+	t.Run("Should distinguish User scope from a workspace called User", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, _ := newOutputTestCommand(t, OutputHuman)
+		cmd.SetContext(t.Context())
+		client := &stubClient{listWorkspacesFn: func(context.Context) ([]WorkspaceRecord, error) {
+			return []WorkspaceRecord{{ID: "ws", Name: "User"}}, nil
+		}}
+		labels, err := aggregateProjectLabels(cmd, client)
+		if err != nil || labels[""] != "Usuário" || labels["ws"] != "User" {
+			t.Fatalf("project labels = %v, %v", labels, err)
+		}
+	})
 }

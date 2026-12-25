@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -27,7 +26,7 @@ func writeAppDiagnosticBundleArchive(file *os.File, entries []appDiagnosticBundl
 	writer := gzip.NewWriter(file)
 	defer func() {
 		if closeErr := writer.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("app diagnose: close bundle gzip writer: %w", closeErr)
+			closeErr = wrapCLIError("app diagnose: close bundle gzip writer", closeErr)
 			if err == nil {
 				err = closeErr
 			} else {
@@ -42,7 +41,7 @@ func writeAppDiagnosticBundleArchive(file *os.File, entries []appDiagnosticBundl
 		}
 	}
 	if err := archive.Close(); err != nil {
-		return fmt.Errorf("app diagnose: close bundle archive: %w", err)
+		return wrapCLIError("app diagnose: close bundle archive", err)
 	}
 	return nil
 }
@@ -56,10 +55,10 @@ func writeAppDiagnosticBundleArchiveEntry(archive *tar.Writer, entry appDiagnost
 		Format:   tar.FormatGNU,
 	}
 	if err := archive.WriteHeader(header); err != nil {
-		return fmt.Errorf("app diagnose: write bundle entry header: %w", err)
+		return wrapCLIError("app diagnose: write bundle entry header", err)
 	}
 	if _, err := archive.Write(entry.Data); err != nil {
-		return fmt.Errorf("app diagnose: write bundle entry: %w", err)
+		return wrapCLIError("app diagnose: write bundle entry", err)
 	}
 	return nil
 }
@@ -70,11 +69,11 @@ func readAppDiagnosticBundleManifest(path string) (manifest appDiagnosticBundleM
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return appDiagnosticBundleManifest{}, fmt.Errorf("app diagnose: open app control bundle: %w", err)
+		return appDiagnosticBundleManifest{}, wrapCLIError("app diagnose: open app control bundle", err)
 	}
 	defer func() {
 		if closeErr := file.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("app diagnose: close app control bundle: %w", closeErr)
+			closeErr = wrapCLIError("app diagnose: close app control bundle", closeErr)
 			if err == nil {
 				err = closeErr
 			} else {
@@ -84,11 +83,11 @@ func readAppDiagnosticBundleManifest(path string) (manifest appDiagnosticBundleM
 	}()
 	gzipReader, err := gzip.NewReader(file)
 	if err != nil {
-		return appDiagnosticBundleManifest{}, fmt.Errorf("app diagnose: open app control bundle gzip stream: %w", err)
+		return appDiagnosticBundleManifest{}, wrapCLIError("app diagnose: open app control bundle gzip stream", err)
 	}
 	defer func() {
 		if closeErr := gzipReader.Close(); closeErr != nil {
-			closeErr = fmt.Errorf("app diagnose: close app control bundle gzip stream: %w", closeErr)
+			closeErr = wrapCLIError("app diagnose: close app control bundle gzip stream", closeErr)
 			if err == nil {
 				err = closeErr
 			} else {
@@ -109,7 +108,7 @@ func readAppDiagnosticBundleManifestArchive(archive *tar.Reader) (appDiagnosticB
 			break
 		}
 		if err != nil {
-			return appDiagnosticBundleManifest{}, fmt.Errorf("app diagnose: read app control bundle entry: %w", err)
+			return appDiagnosticBundleManifest{}, wrapCLIError("app diagnose: read app control bundle entry", err)
 		}
 		if err := validateAppDiagnosticBundleArchiveEntry(header, seen, totalBytes); err != nil {
 			return appDiagnosticBundleManifest{}, err
@@ -128,7 +127,7 @@ func readAppDiagnosticBundleManifestArchive(archive *tar.Reader) (appDiagnosticB
 		}
 	}
 	if len(manifestBytes) == 0 {
-		return appDiagnosticBundleManifest{}, errors.New("app diagnose: app control bundle has no manifest")
+		return appDiagnosticBundleManifest{}, cliErrorf("app diagnose: app control bundle has no manifest")
 	}
 	return decodeAppDiagnosticBundleManifest(manifestBytes)
 }
@@ -139,23 +138,23 @@ func validateAppDiagnosticBundleArchiveEntry(
 	totalBytes int64,
 ) error {
 	if header.Typeflag != tar.TypeReg || header.Size < 1 {
-		return errors.New("app diagnose: app control bundle has an invalid entry")
+		return cliErrorf("app diagnose: app control bundle has an invalid entry")
 	}
 	if header.Name == appDiagnosticBundleManifestFile {
 		if header.Size > appDiagnosticBundleContentMaxBytes {
-			return errors.New("app diagnose: app control bundle manifest exceeds its size limit")
+			return cliErrorf("app diagnose: app control bundle manifest exceeds its size limit")
 		}
 	} else if header.Size > appDiagnosticBundleLogTailMaxBytes {
-		return errors.New("app diagnose: app control bundle log entry exceeds its size limit")
+		return cliErrorf("app diagnose: app control bundle log entry exceeds its size limit")
 	}
 	if !isAppDiagnosticBundleArchiveEntryAllowed(header.Name) {
-		return errors.New("app diagnose: app control bundle contains an unexpected entry")
+		return cliErrorf("app diagnose: app control bundle contains an unexpected entry")
 	}
 	if _, found := seen[header.Name]; found {
-		return errors.New("app diagnose: app control bundle contains a duplicate entry")
+		return cliErrorf("app diagnose: app control bundle contains a duplicate entry")
 	}
 	if totalBytes+header.Size > appDiagnosticBundleContentMaxBytes {
-		return errors.New("app diagnose: app control bundle exceeds its size limit")
+		return cliErrorf("app diagnose: app control bundle exceeds its size limit")
 	}
 	return nil
 }
@@ -168,10 +167,10 @@ func isAppDiagnosticBundleArchiveEntryAllowed(name string) bool {
 func readAppDiagnosticBundleArchiveEntry(archive *tar.Reader, size int64) ([]byte, error) {
 	contents, err := io.ReadAll(io.LimitReader(archive, size+1))
 	if err != nil {
-		return nil, fmt.Errorf("app diagnose: read app control bundle manifest data: %w", err)
+		return nil, wrapCLIError("app diagnose: read app control bundle manifest data", err)
 	}
 	if int64(len(contents)) != size {
-		return nil, errors.New("app diagnose: app control bundle manifest is truncated")
+		return nil, cliErrorf("app diagnose: app control bundle manifest is truncated")
 	}
 	return contents, nil
 }
@@ -179,10 +178,10 @@ func readAppDiagnosticBundleArchiveEntry(archive *tar.Reader, size int64) ([]byt
 func discardAppDiagnosticBundleArchiveEntry(archive *tar.Reader, size int64) error {
 	read, err := io.Copy(io.Discard, io.LimitReader(archive, size+1))
 	if err != nil {
-		return fmt.Errorf("app diagnose: read app control bundle log entry: %w", err)
+		return wrapCLIError("app diagnose: read app control bundle log entry", err)
 	}
 	if read != size {
-		return errors.New("app diagnose: app control bundle log entry is truncated")
+		return cliErrorf("app diagnose: app control bundle log entry is truncated")
 	}
 	return nil
 }
@@ -190,15 +189,15 @@ func discardAppDiagnosticBundleArchiveEntry(archive *tar.Reader, size int64) err
 func decodeAppDiagnosticBundleManifest(manifestBytes []byte) (appDiagnosticBundleManifest, error) {
 	var manifest appDiagnosticBundleManifest
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
-		return appDiagnosticBundleManifest{}, fmt.Errorf("app diagnose: decode app control bundle manifest: %w", err)
+		return appDiagnosticBundleManifest{}, wrapCLIError("app diagnose: decode app control bundle manifest", err)
 	}
 	if manifest.SchemaVersion != appDiagnosticBundleManifestSchemaVersion ||
 		manifest.Kind != appDiagnosticBundleKind || strings.TrimSpace(manifest.GeneratedAt) == "" {
-		return appDiagnosticBundleManifest{}, errors.New("app diagnose: app control bundle manifest is incompatible")
+		return appDiagnosticBundleManifest{}, cliErrorf("app diagnose: app control bundle manifest is incompatible")
 	}
 	reportBytes, err := json.Marshal(manifest.Report)
 	if err != nil {
-		return appDiagnosticBundleManifest{}, fmt.Errorf("app diagnose: encode app control bundle report: %w", err)
+		return appDiagnosticBundleManifest{}, wrapCLIError("app diagnose: encode app control bundle report", err)
 	}
 	validatedReport, err := validateAppDiagnosticReport(reportBytes)
 	if err != nil {
@@ -211,16 +210,16 @@ func decodeAppDiagnosticBundleManifest(manifestBytes []byte) (appDiagnosticBundl
 func requireAppDiagnosticBundleFile(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("app diagnose: inspect app control bundle: %w", err)
+		return wrapCLIError("app diagnose: inspect app control bundle", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return errors.New("app diagnose: app control bundle path is invalid")
+		return cliErrorf("app diagnose: app control bundle path is invalid")
 	}
 	if info.Size() < 1 {
-		return errors.New("app diagnose: app control bundle is empty")
+		return cliErrorf("app diagnose: app control bundle is empty")
 	}
 	if info.Size() > appDiagnosticBundleMaxBytes {
-		return errors.New("app diagnose: app control bundle exceeds its size limit")
+		return cliErrorf("app diagnose: app control bundle exceeds its size limit")
 	}
 	return nil
 }

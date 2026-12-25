@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +42,7 @@ func newAutomationRunsCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			query.AllWorkspaces = wantsAllWorkspaces(cmd)
-			workspaceRef, flagErr := cmd.Flags().GetString("workspace")
+			workspaceRef, flagErr := cmd.Flags().GetString(workspaceSkillSource)
 			if flagErr != nil {
 				return flagErr
 			}
@@ -82,19 +80,20 @@ func newAutomationRunsCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, bundle)
 		},
 	}
-	cmd.Flags().String("workspace", "", "Filter by source project")
+	cmd.Flags().String(workspaceSkillSource, "", "Filter by source project")
 	addAllWorkspacesFlag(cmd)
 	cmd.Flags().StringVar(&jobID, "job-id", "", "Filter by automation job ID")
 	cmd.Flags().StringVar(&triggerID, "trigger-id", "", "Filter by automation trigger ID")
 	cmd.Flags().StringVar(&statusRaw, automationStatusKey, "", "Filter by run status")
 	cmd.Flags().
-		StringVar(&sinceRaw, "since", "", automationRunSinceHelp)
+		StringVar(&sinceRaw, cliSinceKey, "", automationRunSinceHelp)
 	cmd.Flags().
-		StringVar(&untilRaw, "until", "", automationRunUntilHelp)
+		StringVar(&untilRaw, cliUntilKey, "", automationRunUntilHelp)
 	cmd.Flags().IntVar(&last, "last", 50, "Maximum runs per page (0 uses 50; maximum 200)")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after page.next_cursor (time filters must be RFC3339)")
+	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Continue after page.next_cursor (time filters must be RFC3339)")
 	cmd.AddCommand(newAutomationRunsGetCommand(deps), newAutomationRunsCancelCommand(deps))
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -130,11 +129,10 @@ func parseAutomationRunListQuery(
 ) (AutomationRunQuery, error) {
 	query := AutomationRunQuery{Cursor: strings.TrimSpace(cursor)}
 	if query.Cursor != "" {
-		for _, filter := range []struct{ name, value string }{{"since", sinceRaw}, {"until", untilRaw}} {
+		for _, filter := range []struct{ name, value string }{{cliSinceKey, sinceRaw}, {cliUntilKey, untilRaw}} {
 			if value := strings.TrimSpace(filter.value); value != "" {
 				if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
-					return AutomationRunQuery{}, fmt.Errorf(
-						"cli: --%s must be RFC3339 when --cursor is set",
+					return AutomationRunQuery{}, cliErrorf("cli: --%s must be RFC3339 when --cursor is set",
 						filter.name,
 					)
 				}
@@ -152,13 +150,13 @@ func parseAutomationRunListQuery(
 	}
 	query.Status = status
 
-	since, err := parseAutomationOptionalTimeFlag(sinceRaw, "since", now)
+	since, err := parseAutomationOptionalTimeFlag(sinceRaw, cliSinceKey, now)
 	if err != nil {
 		return AutomationRunQuery{}, err
 	}
 	query.Since = since
 
-	until, err := parseAutomationOptionalTimeFlag(untilRaw, "until", now)
+	until, err := parseAutomationOptionalTimeFlag(untilRaw, cliUntilKey, now)
 	if err != nil {
 		return AutomationRunQuery{}, err
 	}
@@ -182,7 +180,7 @@ func resolveAutomationScopeWorkspace(
 	switch scope {
 	case automationpkg.AutomationScopeGlobal:
 		if trimmedWorkspace != "" {
-			return "", "", errors.New("cli: --workspace must be empty when --scope is global")
+			return "", "", cliErrorf("cli: --workspace must be empty when --scope is global")
 		}
 		return scope, "", nil
 	case automationpkg.AutomationScopeWorkspace:
@@ -198,13 +196,13 @@ func resolveAutomationScopeWorkspace(
 		}
 		return scope, resolution.ID, nil
 	default:
-		return "", "", fmt.Errorf("cli: unsupported automation scope %q", scope)
+		return "", "", cliErrorf("cli: unsupported automation scope %q", scope)
 	}
 }
 
 func parseRequiredAutomationScope(raw string) (automationpkg.Scope, error) {
 	if strings.TrimSpace(raw) == "" {
-		return "", errors.New("cli: --scope is required")
+		return "", cliErrorf("cli: --scope is required")
 	}
 	return parseOptionalAutomationScope(raw)
 }
@@ -216,7 +214,7 @@ func parseOptionalAutomationScope(raw string) (automationpkg.Scope, error) {
 	}
 	scope := automationpkg.Scope(trimmed).Normalize()
 	if err := scope.Validate(automationScopeKey); err != nil {
-		return "", fmt.Errorf("cli: %w", err)
+		return "", automationValidationError(err)
 	}
 	return scope, nil
 }
@@ -228,7 +226,7 @@ func parseOptionalAutomationSource(raw string) (automationpkg.JobSource, error) 
 	}
 	source := automationpkg.JobSource(trimmed)
 	if err := source.Validate(automationSourceKey); err != nil {
-		return "", fmt.Errorf("cli: %w", err)
+		return "", automationValidationError(err)
 	}
 	return source, nil
 }
@@ -240,7 +238,7 @@ func parseOptionalAutomationRunStatus(raw string) (automationpkg.RunStatus, erro
 	}
 	status := automationpkg.RunStatus(trimmed)
 	if err := status.Validate(automationStatusKey); err != nil {
-		return "", fmt.Errorf("cli: %w", err)
+		return "", automationValidationError(err)
 	}
 	return status, nil
 }
@@ -262,14 +260,11 @@ func parseAutomationRetryFlag(raw string) (*automationpkg.RetryConfig, error) {
 		payload := strings.TrimSpace(trimmed[len("backoff:"):])
 		parts := strings.Split(payload, ":")
 		if len(parts) != 2 {
-			return nil, fmt.Errorf(
-				`cli: invalid retry value %q: use "none", "backoff", or "backoff:<max_retries>:<base_delay>"`,
-				trimmed,
-			)
+			return nil, cliErrorf(automationRetryInvalid, trimmed)
 		}
 		maxRetries, err := strconv.Atoi(strings.TrimSpace(parts[0]))
 		if err != nil {
-			return nil, fmt.Errorf("cli: invalid retry max_retries %q: %w", parts[0], err)
+			return nil, wrapCLIError("cli: invalid retry max_retries %q", err, parts[0])
 		}
 		cfg = automationpkg.RetryConfig{
 			Strategy:   automationpkg.RetryStrategyBackoff,
@@ -277,14 +272,11 @@ func parseAutomationRetryFlag(raw string) (*automationpkg.RetryConfig, error) {
 			BaseDelay:  strings.TrimSpace(parts[1]),
 		}
 	default:
-		return nil, fmt.Errorf(
-			`cli: invalid retry value %q: use "none", "backoff", or "backoff:<max_retries>:<base_delay>"`,
-			trimmed,
-		)
+		return nil, cliErrorf(automationRetryInvalid, trimmed)
 	}
 
 	if err := cfg.Validate(automationRetryKey); err != nil {
-		return nil, fmt.Errorf("cli: %w", err)
+		return nil, automationValidationError(err)
 	}
 	return &cfg, nil
 }
@@ -303,15 +295,15 @@ func parseAutomationFilterFlags(flags []string) (map[string]string, error) {
 			}
 			key, value, ok := strings.Cut(trimmedEntry, "=")
 			if !ok {
-				return nil, fmt.Errorf("cli: invalid filter %q: use key=value", trimmedEntry)
+				return nil, cliErrorf("cli: invalid filter %q: use key=value", trimmedEntry)
 			}
 			key = strings.TrimSpace(key)
 			value = strings.TrimSpace(value)
 			if key == "" {
-				return nil, fmt.Errorf("cli: invalid filter %q: key is required", trimmedEntry)
+				return nil, cliErrorf("cli: invalid filter %q: key is required", trimmedEntry)
 			}
 			if value == "" {
-				return nil, fmt.Errorf("cli: invalid filter %q: value is required", trimmedEntry)
+				return nil, cliErrorf("cli: invalid filter %q: value is required", trimmedEntry)
 			}
 			filter[key] = value
 		}
@@ -320,7 +312,7 @@ func parseAutomationFilterFlags(flags []string) (map[string]string, error) {
 		return nil, nil
 	}
 	if err := automationpkg.ValidateTriggerFilter(filter, "filter"); err != nil {
-		return nil, fmt.Errorf("cli: %w", err)
+		return nil, automationValidationError(err)
 	}
 	return filter, nil
 }
@@ -343,10 +335,10 @@ func parseAutomationOptionalTimeFlag(
 
 	duration, err := time.ParseDuration(value)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("cli: invalid --%s value %q", flagName, value)
+		return time.Time{}, cliErrorf("cli: invalid --%s value %q", flagName, value)
 	}
 	if duration < 0 {
-		return time.Time{}, fmt.Errorf("cli: relative --%s must be positive: %q", flagName, value)
+		return time.Time{}, cliErrorf("cli: relative --%s must be positive: %q", flagName, value)
 	}
 
 	if now != nil {
@@ -357,7 +349,7 @@ func parseAutomationOptionalTimeFlag(
 
 func validateAutomationLast(last int) error {
 	if last < 0 || last > automationpkg.MaxListLimit {
-		return fmt.Errorf("cli: --last must be between 0 and 200: %d", last)
+		return cliErrorf("cli: --last must be between 0 and 200: %d", last)
 	}
 	return nil
 }

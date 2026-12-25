@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopNodeWait, LoopRosterNode, LoopRunRecord, LoopStepProgress } from "../types";
 import { isTerminalLoopStatus } from "./loop-formatters";
 import { humanizeLoopNodeId } from "./loop-node-labels";
@@ -55,8 +57,10 @@ export function stepChildRuns(rows: readonly LoopStepChildRunSlot[]): LoopStepCh
 }
 
 /** "1 child run" / "3 child runs" — the disclosure names what it holds. */
-export function childRunsToggleLabel(count: number): string {
-  return count === 1 ? "1 child run" : `${count} child runs`;
+export function childRunsToggleLabel(count: number, locale = getLocale()): string {
+  return count === 1
+    ? m.loops_1_child_run({}, { locale })
+    : m.loops_count_child_runs({ count }, { locale });
 }
 
 /**
@@ -134,7 +138,8 @@ export function childRunCurrentStep(
   progress: LoopStepProgress | null,
   nodes: readonly LoopRosterNode[],
   nowMs: number,
-  waits: readonly LoopChildRunWait[] = []
+  waits: readonly LoopChildRunWait[] = [],
+  locale = getLocale()
 ): LoopChildRunCurrentStep | null {
   if (isTerminalLoopStatus(status)) return null;
   const round = currentRound(progress, nodes);
@@ -157,13 +162,13 @@ export function childRunCurrentStep(
   }
   if (!lead) return null;
   const alsoActive = live.size - 1;
-  const parkReason = loopParkReason(lead.state);
+  const parkReason = loopParkReason(lead.state, locale);
   return {
     nodeId: lead.node_id,
     name: humanizeLoopNodeId(lead.node_id),
-    chip: loopRosterStateChip(lead.state),
+    chip: loopRosterStateChip(lead.state, locale),
     alsoActive,
-    detail: `${parkReason ? ` — ${parkReason}` : ""}${alsoActive > 0 ? ` · ${alsoActive} more active` : ""}`,
+    detail: `${parkReason ? ` — ${parkReason}` : ""}${alsoActive > 0 ? m.loops_alsoactive_more_active({ alsoActive }, { locale }) : ""}`,
     onStepSeconds: secondsSince(stepStartedAt(lead, waits), nowMs),
   };
 }
@@ -208,9 +213,12 @@ function grandchildRuns(round: number, nodes: readonly LoopRosterNode[]): LoopSt
  * the run record's own `progress` is not populated on the detail route, and a
  * label built from it would read "0 of 0" for a child that is halfway through.
  */
-function progressLabel(progress: LoopStepProgress | null): string {
+function progressLabel(progress: LoopStepProgress | null, locale = getLocale()): string {
   if (!progress || progress.steps_total <= 0) return "";
-  return `${progress.steps_done} of ${progress.steps_total} steps`;
+  return m.loops_steps_done_of_steps_total_steps(
+    { steps_done: progress.steps_done, steps_total: progress.steps_total },
+    { locale }
+  );
 }
 
 /** Everything a child row says about one child, from its detail, briefing, roster and wait cells. */
@@ -219,12 +227,13 @@ export function buildChildRunSummary(
   progress: LoopStepProgress | null,
   nodes: readonly LoopRosterNode[],
   nowMs: number,
-  waits: readonly LoopChildRunWait[] = []
+  waits: readonly LoopChildRunWait[] = [],
+  locale = getLocale()
 ): LoopChildRunSummary {
-  const label = progressLabel(progress);
+  const label = progressLabel(progress, locale);
   const elapsedSeconds = runElapsedSeconds(run, nowMs);
-  const clock = formatClockDuration(elapsedSeconds);
-  const currentStep = childRunCurrentStep(run.status, progress, nodes, nowMs, waits);
+  const clock = formatClockDuration(elapsedSeconds, locale);
+  const currentStep = childRunCurrentStep(run.status, progress, nodes, nowMs, waits, locale);
   return {
     runId: run.id,
     loopName: run.loop_name,
@@ -236,7 +245,10 @@ export function buildChildRunSummary(
     onStepLabel:
       currentStep?.onStepSeconds == null
         ? ""
-        : `${formatClockDuration(currentStep.onStepSeconds)} on this step`,
+        : m.loops_value_on_this_step(
+            { value: formatClockDuration(currentStep.onStepSeconds) },
+            { locale }
+          ),
     childRuns: grandchildRuns(currentRound(progress, nodes), nodes),
   };
 }

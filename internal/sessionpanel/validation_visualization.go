@@ -23,21 +23,21 @@ const (
 
 type panelVisualization struct {
 	validate func(*protocol.PanelBlock, string) error
-	render   func(*protocol.PanelBlock, func(string))
+	render   func(TextFormat, *protocol.PanelBlock, func(string))
 }
 
 var panelVisualizations = map[string]panelVisualization{
-	"stage_track":     {validateStageTrack, renderStageTrack},
-	"critical_path":   {validateCriticalPath, renderCriticalPath},
-	"budget_meter":    {validateBudgetMeter, renderBudgetMeter},
-	"dag":             {validateDAG, renderDAG},
-	"activity_log":    {validateActivityLog, renderActivityLog},
-	"lanes":           {validateLanes, renderLanes},
-	"branch_graph":    {validateBranchGraph, renderBranchGraph},
-	"conflict_matrix": {validateConflictMatrix, renderConflictMatrix},
-	"findings":        {validateFindings, renderFindings},
-	checksBlockType:   {validateChecks, renderChecks},
-	"run_transit":     {validateRunTransit, renderRunTransit},
+	"stage_track":     {validateStageTrack, TextFormat.renderStageTrack},
+	"critical_path":   {validateCriticalPath, TextFormat.renderCriticalPath},
+	"budget_meter":    {validateBudgetMeter, TextFormat.renderBudgetMeter},
+	"dag":             {validateDAG, TextFormat.renderDAG},
+	"activity_log":    {validateActivityLog, TextFormat.renderActivityLog},
+	"lanes":           {validateLanes, TextFormat.renderLanes},
+	"branch_graph":    {validateBranchGraph, TextFormat.renderBranchGraph},
+	"conflict_matrix": {validateConflictMatrix, TextFormat.renderConflictMatrix},
+	"findings":        {validateFindings, TextFormat.renderFindings},
+	checksBlockType:   {validateChecks, TextFormat.renderChecks},
+	"run_transit":     {validateRunTransit, TextFormat.renderRunTransit},
 }
 
 func validateVisualizationBlock(block *protocol.PanelBlock, path string) error {

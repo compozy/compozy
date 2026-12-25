@@ -157,7 +157,28 @@ func (f adminFixture) action(t *testing.T, form url.Values, action, kind string)
 }
 
 func TestCloudAdmin(t *testing.T) {
+	t.Parallel()
+	t.Run("Should translate the admin page without changing gate policy form values", func(t *testing.T) {
+		t.Parallel()
+		f := newAdminFixture(t, nil)
+		token := f.assertion(
+			t,
+			adminOperator,
+			"https://"+adminTeam,
+			adminAudience,
+			"known",
+			f.clock.Now().Add(time.Hour),
+		)
+		headers := map[string]string{accessHeader: token, "Accept-Language": "pt-BR"}
+		path := "/admin/confirm/gate-policy"
+		result := callAuth(t, f.replica, http.MethodGet, path, nil, nil, headers)
+		result.expect(t, http.StatusOK, "Alterar política de acesso")
+		result.expect(t, http.StatusOK, `value="enforce"`)
+		result.expect(t, http.StatusOK, `value="grace"`)
+		f.requestAdmin(t, http.MethodGet, path, nil).expect(t, http.StatusOK, "Change gate policy")
+	})
 	t.Run("Should refuse and log missing or unverifiable operator access (IT-108)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 31 and 36. Verification is against the test team's JWKS, never the account's application auth.
 		f := newAdminFixture(t, nil)
 		expires := f.clock.Now().Add(time.Hour)
@@ -202,12 +223,15 @@ func TestCloudAdmin(t *testing.T) {
 	})
 
 	t.Run("Should change entitlement and take down only the confirmed tunnel generation (IT-108)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 7, 9 and 31. Exercise browser actions through the real API, control link and provider client.
 		fake := newHostedFakeCloudflare(t)
 		f := newAdminFixture(t, func(cfg *cloud.Config) { cfg.HostedTunnels = fake.client })
 		owner := newBillingDevice(t, f.authFixture, "admin-hosted@example.test")
-		t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
-		client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
+		client, err := cloudclient.New(
+			cloudclient.WithClock(f.clock.Now),
+			cloudclient.WithBaseURL(f.replica.Server.URL),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,6 +305,7 @@ func TestCloudAdmin(t *testing.T) {
 	})
 
 	t.Run("Should scope exports and audit the operator's privacy and gate actions (IT-108)", func(t *testing.T) {
+		t.Parallel()
 		var stripe *remotetest.StripeFixture
 		resend := remotetest.StartResend(t)
 		f := newAdminFixture(t, func(cfg *cloud.Config) {
@@ -319,6 +344,12 @@ func TestCloudAdmin(t *testing.T) {
 		action := f.action(t, form, "detach-identity", "identity_detached")
 		f.requestAdmin(t, http.MethodGet, action.Header.Get("Location"), nil).
 			expect(t, http.StatusOK, "Please detach my Google identity.")
+		assertAuthRow(t, f.authFixture, "SELECT count(*) FROM identities", 1)
+		f.db.Exec(t, `INSERT INTO %s.identities (provider, subject, account_id, email)
+			VALUES ('apple', 'apple-export', $1, $2)`, owner.account, address)
+		form.Set("provider", "apple")
+		form.Set("target", "apple-export")
+		f.action(t, form, "detach-identity", "identity_detached")
 		assertAuthRow(t, f.authFixture, "SELECT count(*) FROM identities", 1)
 		assertAdminRevocations(t, f, owner, other)
 		assertAdminGatePolicy(t, f)

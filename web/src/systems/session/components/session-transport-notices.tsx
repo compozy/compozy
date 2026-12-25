@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { History, WifiOff } from "@compozy/ui/icons";
 
 import { Button, Marker } from "@compozy/ui";
@@ -6,16 +9,27 @@ import { useSessionTransportState } from "../hooks/use-session-transcript-thread
 import { formatMessageTimestamp } from "../lib/format-timestamp";
 import { describeSessionHistoryReset } from "../lib/session-transport";
 
+const PLURAL_RULES: Record<Locale, Intl.PluralRules> = {
+  en: new Intl.PluralRules("en"),
+  "pt-BR": new Intl.PluralRules("pt-BR"),
+};
+
 /**
  * Loaded, then lost (US-018.AC-2): retries ran out while the conversation was
  * on screen. What is shown is saved up to the last applied frame; the danger
  * glyph is earned — this is a real failure of the live view — and Try again
- * is the same recovery the sync-failed pane offers.
+ * is the same recovery the sync-failed pane offers. The live view also tries by
+ * itself; the notice stays until an update arrives.
  */
 export function SessionTransportFailureNotice() {
+  const locale = useLocale();
+
   const transport = useSessionTransportState();
   if (transport.phase !== "failed" || transport.failure === null) return null;
-  const lostAt = transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt);
+  const lostAt =
+    transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt, locale);
+  const { attempts } = transport.failure;
+  const one = PLURAL_RULES[locale].select(attempts) === "one";
   return (
     <Marker
       role="alert"
@@ -23,8 +37,14 @@ export function SessionTransportFailureNotice() {
       tone="destructive"
       icon={<WifiOff />}
     >
-      <b>{lostAt ? `Live updates stopped at ${lostAt}` : "Live updates stopped"}</b> — couldn&apos;t
-      reconnect after {transport.failure.attempts} tries. What you see is saved up to then.{" "}
+      <b>
+        {lostAt
+          ? m.transcript_live_updates_stopped_at_lost_at({ lost_at: lostAt }, { locale })
+          : m.transcript_live_updates_stopped({}, { locale })}
+      </b>{" "}
+      {one
+        ? m.transcript_reconnect_gave_up_one({ attempts }, { locale })
+        : m.transcript_reconnect_gave_up_other({ attempts }, { locale })}{" "}
       <Button
         type="button"
         variant="link"
@@ -35,7 +55,7 @@ export function SessionTransportFailureNotice() {
         onClick={transport.retry}
         data-testid="session-transport-failure-retry"
       >
-        Try again
+        {m.transcript_try_again({}, { locale })}
       </Button>
     </Marker>
   );
@@ -48,10 +68,12 @@ export function SessionTransportFailureNotice() {
  * as meta, never a modal.
  */
 export function SessionTransportHistoryResetNotice() {
+  const locale = useLocale();
+
   const transport = useSessionTransportState();
   const reset = transport.historyReset;
   if (reset === null) return null;
-  const sentence = describeSessionHistoryReset(reset);
+  const sentence = describeSessionHistoryReset(reset, locale);
   return (
     <Marker
       role="status"

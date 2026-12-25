@@ -1,6 +1,7 @@
 import type { ComponentBlockActionProps, TranscriptBlock } from "@compozy/ui";
 import type { ReactNode } from "react";
 
+import { loadComponentImage } from "../adapters/session-component-api";
 import { useComponentBlockActions } from "../hooks/use-component-block-actions";
 import type { ComponentLiveActions } from "../lib/component-live-frame";
 import { ComponentActionApprovalDialog } from "./component-action-approval-dialog";
@@ -33,7 +34,7 @@ export function ComponentBlockActionScope({
   const { request } = model.send;
   return (
     <>
-      {children(model.actions)}
+      {children({ ...model.actions, loadImage: loadComponentImage })}
       {request ? (
         <SendToSessionDialog
           busy={model.send.busy}

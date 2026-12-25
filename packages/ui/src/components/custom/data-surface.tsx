@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -60,7 +62,9 @@ function DataSurfaceRoot({ state, children, className, ...props }: DataSurfacePr
  * `SkeletonRegion`, which carries the status role, the busy flag and the visually hidden `label`,
  * so the skeleton shapes stay presentational.
  */
-function DataSurfaceLoading({ children, label = "Loading", ...props }: DataSurfaceLoadingProps) {
+function DataSurfaceLoading({ children, label: providedLabel, ...props }: DataSurfaceLoadingProps) {
+  const locale = useLocale();
+  const label = providedLabel === undefined ? m.ui_controls_loading({}, { locale }) : providedLabel;
   return (
     <SkeletonRegion data-surface-state="loading" label={label} {...props}>
       {children}

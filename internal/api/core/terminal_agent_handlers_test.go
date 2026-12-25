@@ -1,13 +1,19 @@
 package core
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -45,6 +51,11 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 			t.Fatalf("read status/body = %d/%s", read.Code, read.Body.String())
 		}
 
+		invalid := httptest.NewRecorder()
+		router.ServeHTTP(invalid, httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
+			"/api/workspaces/workspace-a/terminals/term-a/read?view=screen&include_modes=invalid", http.NoBody))
+		assertTerminalResponseCode(t, invalid, http.StatusBadRequest, terminalTransportInvalidRequest)
+
 		answer := httptest.NewRecorder()
 		request := httptest.NewRequestWithContext(testutil.Context(t),
 			http.MethodPost,
@@ -58,6 +69,72 @@ func TestTerminalAgentHandlersShouldPreserveUntrustedAndRedactedContracts(t *tes
 			t.Fatalf("answer status/body = %d/%s", answer.Code, answer.Body.String())
 		}
 	})
+}
+
+func assertTerminalResponseCode(t *testing.T, response *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	var payload contract.TerminalErrorResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode terminal error: %v", err)
+	}
+	if response.Code != status || payload.Error.Code != code {
+		t.Fatalf("status/code = %d/%q, want %d/%q", response.Code, payload.Error.Code, status, code)
+	}
+}
+
+func TestTerminalJournalOutput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, command, owner string
+	}{
+		{"Should reject a missing command", "missing", ""},
+		{"Should return sanitized output for the selected profile", "cmd-a", store.DefaultProfileID},
+		{"Should reject a different command in the same profile", "cmd-b", store.DefaultProfileID},
+		{"Should reject output from another profile", "cmd-a", "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			journal := &terminalAgentJournalStub{}
+			if tc.owner != "" {
+				journal.entries = []terminalpkg.CommandRow{
+					{
+						ID:        "cmd-a",
+						ProfileID: tc.owner,
+						OutputTail: []terminalpkg.OutputSegment{
+							{Kind: terminalpkg.OutputSegmentBytes, Text: "\x1b[31mbad\x1b[0m"},
+						},
+					},
+				}
+			}
+			provider := &terminalProviderStub{Manager: &terminalAgentManagerStub{journal: journal}}
+			handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
+			router := gin.New()
+			router.GET(
+				"/api/workspaces/:workspace_id/terminals/journal/:command_id/output",
+				handlers.GetTerminalJournalOutput,
+			)
+			got := httptest.NewRecorder()
+			request := httptest.NewRequestWithContext(testutil.Context(t), http.MethodGet,
+				"/api/workspaces/workspace-a/terminals/journal/"+tc.command+"/output", http.NoBody)
+			router.ServeHTTP(got, request)
+			if journal.query.CommandID != tc.command || journal.query.Limit != 1 || journal.scope.AllProfiles ||
+				journal.scope.ProfileID != store.DefaultProfileID {
+				t.Fatalf("unscoped output query: %#v, %#v", journal.query, journal.scope)
+			}
+			if tc.owner != store.DefaultProfileID || tc.command != "cmd-a" {
+				assertTerminalResponseCode(t, got, http.StatusNotFound, string(terminalpkg.ErrorCodeNotFound))
+				return
+			}
+			var output contract.TerminalJournalOutputResponse
+			if err := json.Unmarshal(got.Body.Bytes(), &output); err != nil {
+				t.Fatalf("decode journal output: %v", err)
+			}
+			if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" ||
+				output.CommandID != tc.command || output.Content != "bad" || !output.Untrusted {
+				t.Fatalf("output = %d, %s", got.Code, got.Body)
+			}
+		})
+	}
 }
 
 func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) { // IT-009, IT-029, IT-034, IT-037
@@ -200,4 +277,171 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 			journal.query,
 		)
 	}
+}
+
+// Invariant: released clients reject unknown fields, so a terminal read without include_context keeps
+// the released shape. The same read with include_context=true carries every session and activity field.
+func TestTerminalContextIsOptIn(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+	info := terminalpkg.Info{
+		ID: "term-a", WS: "workspace-a", ProfileID: store.DefaultProfileID, Mode: terminalpkg.ModePTY,
+		Owner: &terminalpkg.Owner{
+			SessionID: "sess-child", HomeSessionID: "sess-home", OpenedBy: terminalpkg.ActorKindAgent,
+		},
+		Foreground: &terminalpkg.Foreground{Command: "vim", StartedAt: time.Unix(1, 0).UTC()},
+	}
+	terminalFields := []string{`"owner"`, `"foreground"`}
+	pendingField := []string{`"input_pending"`}
+	requestFields := []string{`"source"`, `"expires_at"`, `"session_id"`, `"home_session_id"`}
+	const base = "/api/workspaces/workspace-a/terminals"
+
+	for _, testCase := range []struct {
+		name, method, path, body string
+		status                   int
+		fields                   []string
+	}{
+		{"list", http.MethodGet, base, "", http.StatusOK, terminalFields},
+		{"get", http.MethodGet, base + "/term-a", "", http.StatusOK, terminalFields},
+		{"create", http.MethodPost, base, `{}`, http.StatusCreated, terminalFields},
+		{"All projects list", http.MethodGet, "/api/terminals?all_workspaces=true", "", http.StatusOK, terminalFields},
+		{"read", http.MethodGet, base + "/term-a/read", "", http.StatusOK, pendingField},
+		{"wait", http.MethodPost, base + "/term-a/wait", `{"until":"exit"}`, http.StatusOK, pendingField},
+		{"input requests", http.MethodGet, base + "/input-requests", "", http.StatusOK, requestFields},
+	} {
+		t.Run("Should gate the context of "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &terminalContextManagerStub{info: info}
+			config := &BaseHandlerConfig{
+				TransportName: "udsapi",
+				Terminal:      terminalContextProviderStub{&terminalProviderStub{Manager: manager}, info},
+			}
+			if strings.HasPrefix(testCase.path, "/api/terminals") {
+				config.Workspaces = workspaceServiceStub{list: func(context.Context) ([]workspacepkg.Workspace, error) {
+					return []workspacepkg.Workspace{{ID: "workspace-a"}}, nil
+				}}
+			}
+			handlers := NewBaseHandlers(config)
+			router := gin.New()
+			router.GET("/api/terminals", handlers.ListTerminalAggregate)
+			router.GET("/api/workspaces/:workspace_id/terminals", handlers.ListTerminals)
+			router.POST("/api/workspaces/:workspace_id/terminals", handlers.CreateTerminal)
+			router.GET("/api/workspaces/:workspace_id/terminals/input-requests", handlers.ListTerminalInputRequests)
+			router.GET("/api/workspaces/:workspace_id/terminals/:id", handlers.GetTerminal)
+			router.GET("/api/workspaces/:workspace_id/terminals/:id/read", handlers.ReadTerminal)
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/wait", handlers.WaitTerminal)
+			serve := func(includeContext string) *httptest.ResponseRecorder {
+				t.Helper()
+				path := testCase.path
+				if includeContext != "" {
+					separator := "?"
+					if strings.Contains(path, "?") {
+						separator = "&"
+					}
+					path += separator + "include_context=" + includeContext
+				}
+				request := httptest.NewRequestWithContext(
+					t.Context(), testCase.method, path, strings.NewReader(testCase.body),
+				)
+				request.Header.Set("Content-Type", "application/json")
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				return response
+			}
+
+			for _, value := range []string{"", "false"} {
+				released := serve(value)
+				if released.Code != testCase.status || !strings.Contains(released.Body.String(), "term-a") {
+					t.Fatalf("status/body = %d/%s, want %d", released.Code, released.Body.String(), testCase.status)
+				}
+				for _, field := range testCase.fields {
+					if strings.Contains(released.Body.String(), field) {
+						t.Fatalf("include_context=%q body = %s, want no %s", value, released.Body.String(), field)
+					}
+				}
+			}
+			if manager.wait.ReturnOnInput {
+				t.Fatal("a released client must not get an early wait result that it cannot explain")
+			}
+			full := serve("true")
+			for _, field := range testCase.fields {
+				if full.Code != testCase.status || !strings.Contains(full.Body.String(), field) {
+					t.Fatalf("status/body = %d/%s, want %s", full.Code, full.Body.String(), field)
+				}
+			}
+			manager.opened = 0
+			invalid := serve("sometimes")
+			if invalid.Code < http.StatusBadRequest || invalid.Code >= http.StatusInternalServerError {
+				t.Fatalf("invalid include_context status/body = %d/%s", invalid.Code, invalid.Body.String())
+			}
+			if manager.opened != 0 {
+				t.Fatal("an invalid include_context must be refused before the process starts")
+			}
+		})
+	}
+}
+
+type terminalContextProviderStub struct {
+	*terminalProviderStub
+	info terminalpkg.Info
+}
+
+func (p terminalContextProviderStub) ListAggregate(context.Context, store.ReadScope) ([]terminalpkg.Info, error) {
+	return []terminalpkg.Info{p.info}, nil
+}
+
+// terminalContextManagerStub answers every read with all context fields set.
+type terminalContextManagerStub struct {
+	terminalManagerStub
+	info   terminalpkg.Info
+	wait   terminalpkg.WaitCondition
+	opened int
+}
+
+func (m *terminalContextManagerStub) Open(
+	context.Context, terminalpkg.OpenRequest,
+) (terminalpkg.Handle, error) {
+	m.opened++
+	return &terminalContextHandleStub{info: m.info, manager: m}, nil
+}
+
+func (m *terminalContextManagerStub) Handle(
+	context.Context, string, string, terminalpkg.ID,
+) (terminalpkg.Handle, error) {
+	return &terminalContextHandleStub{
+		info: m.info, screenResult: &terminalpkg.ReadResult{Content: "term-a", InputPending: true},
+		manager: m,
+	}, nil
+}
+
+func (m *terminalContextManagerStub) Get(
+	context.Context, string, string, terminalpkg.ID,
+) (*terminalpkg.Info, error) {
+	return &m.info, nil
+}
+
+func (m *terminalContextManagerStub) List(context.Context, string, store.ReadScope) ([]terminalpkg.Info, error) {
+	return []terminalpkg.Info{m.info}, nil
+}
+
+func (m *terminalContextManagerStub) InputRequests(
+	context.Context, string, store.ReadScope, terminalpkg.ID,
+) ([]terminalpkg.PendingInputRequest, error) {
+	return []terminalpkg.PendingInputRequest{{
+		ID: "input-a", TerminalID: m.info.ID, ProfileID: m.info.ProfileID,
+		Source: terminalpkg.InputSourceDetected, ExpiresAt: new(time.Unix(2, 0).UTC()),
+		SessionID: m.info.Owner.SessionID, HomeSessionID: m.info.Owner.HomeSessionID,
+	}}, nil
+}
+
+type terminalContextHandleStub struct {
+	terminalHandleStub
+	manager *terminalContextManagerStub
+}
+
+func (h *terminalContextHandleStub) Wait(
+	_ context.Context, condition terminalpkg.WaitCondition,
+) (*terminalpkg.WaitResult, error) {
+	h.manager.wait = condition
+	return &terminalpkg.WaitResult{Reason: "still_running", Screen: "term-a", InputPending: true}, nil
 }

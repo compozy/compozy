@@ -8,20 +8,22 @@ import (
 )
 
 type compactHealth struct {
-	Activities     []compactObserveActivity             `json:"activities,omitempty"`
-	AgentProbes    []compactObserveProbe                `json:"agent_probes,omitempty"`
-	Status         string                               `json:"status"`
-	UptimeSeconds  int64                                `json:"uptime_seconds"`
-	ActiveSessions int                                  `json:"active_sessions"`
-	ActiveAgents   int                                  `json:"active_agents"`
-	Persistence    compactPersistence                   `json:"persistence"`
-	Retention      compactRetention                     `json:"retention"`
-	Failures       contract.ObserveFailureHealthPayload `json:"failures"`
-	Version        string                               `json:"version"`
+	Reasons        []contract.ObserveHealthReasonPayload `json:"reasons,omitempty"`
+	Activities     []compactObserveActivity              `json:"activities,omitempty"`
+	AgentProbes    []compactObserveProbe                 `json:"agent_probes,omitempty"`
+	Status         string                                `json:"status"`
+	UptimeSeconds  int64                                 `json:"uptime_seconds"`
+	ActiveSessions int                                   `json:"active_sessions"`
+	ActiveAgents   int                                   `json:"active_agents"`
+	Persistence    compactPersistence                    `json:"persistence"`
+	Retention      compactRetention                      `json:"retention"`
+	Failures       contract.ObserveFailureHealthPayload  `json:"failures"`
+	Version        string                                `json:"version"`
 }
 
 func projectCompactHealth(p contract.ObserveHealthPayload) compactHealth {
 	return compactHealth{
+		Reasons:        p.Reasons,
 		Activities:     compactObserveActivities(p.Activities),
 		AgentProbes:    compactObserveProbes(p.AgentProbes),
 		Status:         p.Status,

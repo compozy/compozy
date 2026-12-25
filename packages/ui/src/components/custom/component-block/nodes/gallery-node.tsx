@@ -1,20 +1,17 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `gallery` node, ported from the AffectUI `pricing-plans-clean.tsx` card anatomy: a 2- or
  * 3-column grid (never a carousel) that falls back to one column below a 420 px card, with an
  * optional badge, hairline meta facts, `https:` tile links, and an in-place "N more" disclosure.
  */
+import { BlockImage } from "./image-node";
 import { useState, type ReactNode } from "react";
 
 import { ArrowUpRight, ChevronDown } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
 import { Pill } from "../../pill";
-import {
-  BADGE_PILL_TONE,
-  BLOCK_IMAGE_REQUEST,
-  blockTone,
-  isHttpsUrl,
-  moreLabel,
-} from "../block-utils";
+import { BADGE_PILL_TONE, blockTone, isHttpsUrl, moreLabel, notShownLabel } from "../block-utils";
 import type { GalleryItem, GalleryNode } from "../types";
 
 const TILE_CLASS =
@@ -46,12 +43,12 @@ function GalleryTile({ item }: { item: GalleryItem }) {
     <>
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-2">
         {isHttpsUrl(item.image) ? (
-          <img
+          <BlockImage
             alt={item.title}
             className="size-full object-cover"
             decoding="async"
             loading="lazy"
-            {...BLOCK_IMAGE_REQUEST}
+
             src={item.image}
           />
         ) : null}
@@ -118,6 +115,7 @@ function keyTiles(items: readonly GalleryItem[]): KeyedTile[] {
 }
 
 export function GalleryNodeView({ columns = 3, items, max, overflow }: GalleryNode["props"]) {
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
 
@@ -144,7 +142,9 @@ export function GalleryNodeView({ columns = 3, items, max, overflow }: GalleryNo
           onClick={() => setExpanded(prev => !prev)}
           type="button"
         >
-          <span className="tabular-nums">{expanded ? "Show less" : moreLabel(hidden)}</span>
+          <span className="tabular-nums">
+            {expanded ? m.ui_content_show_less({}, { locale }) : moreLabel(hidden, locale)}
+          </span>
           <ChevronDown
             aria-hidden="true"
             className={cn("size-3.5 text-faint", expanded && "rotate-180")}
@@ -153,7 +153,7 @@ export function GalleryNodeView({ columns = 3, items, max, overflow }: GalleryNo
       ) : null}
       {extra > 0 && (expanded || hidden === 0) ? (
         <p className="m-0 text-meta leading-4 text-subtle tabular-nums">
-          {moreLabel(extra)} not shown
+          {notShownLabel(extra, locale)}
         </p>
       ) : null}
     </div>

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Markdown } from "../markdown";
 import { INLINE_CODE_CLASS } from "../markdown-prose-constants";
 import { composeMarkdownSlots, type StreamMarkdownSlots } from "../markdown-slots";
 import { StreamMarkdown } from "../stream-markdown";
@@ -11,9 +12,16 @@ const renderMermaid = vi.hoisted(() => vi.fn());
 vi.mock("../../../lib/mermaid-renderer", () => ({ renderMermaidImage: renderMermaid }));
 
 describe("MarkdownMermaid", () => {
-  const code = "flowchart LR\n A --> B";
+  let code = "";
+  let diagrams = 0;
   beforeEach(() => {
     renderMermaid.mockReset();
+    // A settled diagram stays in the cache of the page, so each test draws its own source.
+    diagrams += 1;
+    code = `flowchart LR\n A --> B${diagrams}`;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("Should retain readable source while streaming without loading the renderer", () => {
@@ -33,12 +41,85 @@ describe("MarkdownMermaid", () => {
     expect(container.querySelector("code")).toHaveTextContent("A --> B");
   });
 
-  it("Should retain readable source when rendering fails", async () => {
+  // Invariant: a diagram that cannot be drawn is a plain code block, with its one copy button and
+  // no control for an image that does not exist.
+  it("Should show only the readable source when rendering fails", async () => {
     renderMermaid.mockRejectedValue(new Error("invalid diagram"));
     const { container } = render(<MarkdownMermaid code={code} streaming={false} />);
-    await waitFor(() => expect(renderMermaid).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fullscreen" })).not.toBeInTheDocument()
+    );
+    expect(renderMermaid).toHaveBeenCalledOnce();
     expect(container.querySelector("code")).toHaveTextContent("A --> B");
     expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("button", { name: "View source" })).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("Should draw a corrected diagram after the invalid one", async () => {
+    renderMermaid.mockRejectedValueOnce(new Error("invalid diagram"));
+    const { rerender } = render(<MarkdownMermaid code="not a diagram" streaming={false} />);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Fullscreen" })).toBeNull());
+    renderMermaid.mockResolvedValue("data:image/svg+xml,test");
+    rerender(<MarkdownMermaid code={code} streaming={false} />);
+    expect(await screen.findByRole("img", { name: "Mermaid diagram" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fullscreen" })).toBeEnabled();
+  });
+
+  // Invariant: the source is never on screen before the picture, and a source that the renderer
+  // refuses (invalid, too large, external resource) is.
+  it("Should hold the place of a diagram until the renderer settles", async () => {
+    let settle: (image: string | null) => void = () => {};
+    renderMermaid.mockReturnValue(
+      new Promise<string | null>(resolve => {
+        settle = resolve;
+      })
+    );
+    const { container } = render(<MarkdownMermaid code={code} streaming={false} />);
+    await waitFor(() => expect(renderMermaid).toHaveBeenCalledOnce());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(container.querySelector("code")).toBeNull();
+    settle(null);
+    await waitFor(() => expect(container.querySelector("code")).toHaveTextContent("A --> B"));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Should show a settled diagram in the first frame when its row returns", async () => {
+    renderMermaid.mockResolvedValue("data:image/svg+xml,test");
+    const first = render(<MarkdownMermaid code={code} streaming={false} />);
+    await screen.findByRole("img", { name: "Mermaid diagram" });
+    first.unmount();
+    render(<MarkdownMermaid code={code} streaming={false} />);
+    expect(screen.getByRole("img", { name: "Mermaid diagram" })).toHaveAttribute(
+      "src",
+      "data:image/svg+xml,test"
+    );
+    expect(renderMermaid).toHaveBeenCalledOnce();
+  });
+
+  it("Should draw only the diagrams that come near the screen", async () => {
+    const approach: (() => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(report: (entries: { isIntersecting: boolean }[]) => void) {
+          approach.push(() => report([{ isIntersecting: true }]));
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    renderMermaid.mockResolvedValue("data:image/svg+xml,test");
+    render(
+      <>
+        <MarkdownMermaid code={`${code} --> Far`} streaming={false} />
+        <MarkdownMermaid code={`${code} --> Near`} streaming={false} />
+      </>
+    );
+    expect(approach).toHaveLength(2);
+    approach[1]!();
+    await screen.findByRole("img", { name: "Mermaid diagram" });
+    expect(renderMermaid.mock.calls.map(([source]) => source)).toEqual([`${code} --> Near`]);
   });
 
   // Invariant: the fullscreen viewer supports zoom/reset and dismissal without
@@ -104,6 +185,7 @@ describe("MarkdownMermaid", () => {
     fireEvent.error(await screen.findByRole("img", { name: "Mermaid diagram" }));
     expect(screen.queryByRole("img")).toBeNull();
     expect(container.querySelector("code")).toHaveTextContent("A --> B");
+    expect(screen.queryByRole("button", { name: "Fullscreen" })).toBeNull();
   });
 });
 
@@ -137,6 +219,68 @@ describe("StreamMarkdown", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Reference")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="code-block"]')).not.toBeNull();
+  });
+
+  // Invariant: finished text shows exactly the marks that its author wrote. Only text that is still
+  // arriving gets the closing marks that it does not have yet.
+  it.each([
+    "what does *args do in Python?",
+    "pass **kwargs to it",
+    "the _private field",
+    "Files: src/**/*.ts",
+    "~~100 dollars",
+    "price is $$ and more",
+    "run `make",
+  ])("Should keep the unclosed marks of finished text as written: %s", text => {
+    const { container } = render(<StreamMarkdown>{text}</StreamMarkdown>);
+    expect(proseRoot(container)?.textContent?.trim()).toBe(text);
+  });
+
+  it("Should close an open mark only while the text is still arriving", () => {
+    const { container, rerender } = render(
+      <StreamMarkdown streaming>pass **kwargs to it</StreamMarkdown>
+    );
+    expect(proseRoot(container)).toHaveTextContent("pass kwargs to it");
+    rerender(<StreamMarkdown>pass **kwargs to it</StreamMarkdown>);
+    expect(proseRoot(container)).toHaveTextContent("pass **kwargs to it");
+  });
+
+  it("Should close an open mark in nested Markdown only while the message is still arriving", () => {
+    const nested = { blockquote: () => <Markdown>use **kwargs</Markdown> };
+    const { container, rerender } = render(
+      <StreamMarkdown streaming components={nested}>
+        {"> card"}
+      </StreamMarkdown>
+    );
+    expect(proseRoot(container)).toHaveTextContent("use kwargs");
+    rerender(<StreamMarkdown components={nested}>{"> card"}</StreamMarkdown>);
+    expect(proseRoot(container)).toHaveTextContent("use **kwargs");
+  });
+
+  // Invariant: the state of a task survives the safe config, which removes every input element.
+  it.each([
+    ["tight", "- [x] Ship it\n- [ ] Write the notes"],
+    ["loose", "- [x] Ship it\n\n- [ ] Write the notes"],
+    ["ordered", "1. [x] Ship it\n2. [ ] Write the notes"],
+  ])("Should show which tasks of a %s list are done", (_kind, source) => {
+    const { container } = render(<StreamMarkdown>{source}</StreamMarkdown>);
+    const [shipped, pending] = screen.getAllByRole("listitem");
+    expect(within(shipped!).getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(shipped).toHaveTextContent(/^Ship it$/);
+    expect(within(pending!).getByRole("img", { name: "Not done" })).toBeInTheDocument();
+    expect(pending).toHaveTextContent(/^Write the notes$/);
+    expect(container.querySelector("input")).toBeNull();
+  });
+
+  it("Should show the state of a task beside a slot while the answer streams", () => {
+    render(
+      <StreamMarkdown streaming slots={chipSlots()}>
+        {slotted([`- [x] Read ${TOKEN}`, "- [ ] Reply"])}
+      </StreamMarkdown>
+    );
+    const read = screen.getByTestId("slot-m0").closest("li")!;
+    expect(within(read).getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Not done" })).toBeInTheDocument();
   });
 
   it("Should render the reading density by default", () => {
@@ -431,5 +575,33 @@ describe("StreamMarkdown", () => {
       ["Blocked URL: undefined", "i [blocked]"],
       ["Blocked URL: undefined", "j [blocked]"],
     ]);
+    // The library names classes of a palette that the kit does not have.
+    expect(fallback.container.querySelector("[class*='gray']")).toBeNull();
+  });
+
+  it("Should keep unchanged earlier local links from re-rendering across streaming chunks", () => {
+    let linkRenders = 0;
+    function CountingLocalLink({ href, children }: { href: string; children: React.ReactNode }) {
+      linkRenders += 1;
+      return (
+        <button type="button" data-href={href}>
+          {children}
+        </button>
+      );
+    }
+    const firstBlock = "Inspect [config](internal/config.go:10).";
+    const { rerender } = render(
+      <StreamMarkdown streaming localLinkComponent={CountingLocalLink}>
+        {`${firstBlock}\n\nStreaming chunk 1`}
+      </StreamMarkdown>
+    );
+    expect(linkRenders).toBe(1);
+
+    rerender(
+      <StreamMarkdown streaming localLinkComponent={CountingLocalLink}>
+        {`${firstBlock}\n\nStreaming chunk 1 and chunk 2`}
+      </StreamMarkdown>
+    );
+    expect(linkRenders).toBe(1);
   });
 });

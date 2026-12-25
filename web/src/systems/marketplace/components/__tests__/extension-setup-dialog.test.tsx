@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act as localeAct } from "@testing-library/react";
 // Invariant: Setup labels key off the daemon `state`, saves only typed fields, and reports restart,
 // remaining missing inputs, daemon-env inputs and field errors (T-13).
 // Owner: the Setup dialog composition; HTTP is the mocked I/O boundary (MSW).
@@ -131,7 +133,7 @@ describe("ExtensionSetupDialog", () => {
     expect(within(legacy).getByText("Missing")).toBeInTheDocument();
     expect(within(legacy).queryByText("Set")).not.toBeInTheDocument();
     expect(legacy).toHaveTextContent(
-      "Uses the daemon environment; the extension process does not receive it."
+      "Uses the CompozyOS environment; the extension process does not receive it."
     );
   });
 
@@ -162,7 +164,7 @@ describe("ExtensionSetupDialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(requests.put).toEqual([{ inputs: {} }]);
     expect(info).toHaveBeenCalledWith(
-      "legacy_key still using the daemon environment; the extension process does not receive it."
+      "legacy_key still using the CompozyOS environment; the extension process does not receive it."
     );
   });
 
@@ -177,7 +179,7 @@ describe("ExtensionSetupDialog", () => {
 
     const legacy = field("legacy_key");
     expect(legacy).toHaveTextContent(
-      "Uses the daemon environment. A value saved here is stored for the MCP server."
+      "Uses the CompozyOS environment. A value saved here is stored for the MCP server."
     );
     expect(legacy).not.toHaveTextContent("the extension process does not receive it");
 
@@ -295,4 +297,24 @@ describe("ExtensionSetupDialog", () => {
     expect(screen.queryByTestId("extension-setup-remaining")).not.toBeInTheDocument();
     expect(screen.getByTestId("extension-setup-dialog")).toBeInTheDocument();
   });
+});
+
+it("Should preserve edited extension inputs when the language changes", async () => {
+  const previous = getLocalePreference();
+  try {
+    const { user } = await renderDialog();
+    const region = screen.getByTestId("extension-input-region");
+    await user.type(region, "west");
+    localeAct(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByTestId("extension-input-region")).toBe(region);
+    expect(region).toHaveValue("west");
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    expect(requests.put).toHaveLength(0);
+  } finally {
+    localeAct(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

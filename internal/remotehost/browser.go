@@ -89,7 +89,7 @@ func (s *Sessions) mintBrowser(ctx context.Context, token string, proof DPoPProo
 	}, s.now()); err != nil {
 		return MintResult{}, err
 	}
-	return s.mintWhenReady(ctx, grant)
+	return s.mintLogged(ctx, grant)
 }
 
 func (h listenerHandler) authenticateBrowser(next http.HandlerFunc) http.HandlerFunc {
@@ -169,8 +169,6 @@ func (s *Sessions) browserApproval(
 	id, jkt string,
 	proof DPoPProof,
 ) (remoteproto.BrowserApprovalStatus, error) {
-	s.serial.Lock()
-	defer s.serial.Unlock()
 	a, err := s.store.RemoteApprovalByID(ctx, id)
 	if errors.Is(err, ErrMissing) || (err == nil && a.JKT != jkt) {
 		return remoteproto.BrowserApprovalStatus{}, errBrowserApprovalNotFound
@@ -178,6 +176,8 @@ func (s *Sessions) browserApproval(
 	if err != nil {
 		return remoteproto.BrowserApprovalStatus{}, err
 	}
+	s.serial.Lock()
+	defer s.serial.Unlock()
 	if s.locallyRevoked[a.DeviceID] || !s.security.Snapshot().Allows(a.DeviceID, a.JKT, nil) {
 		return remoteproto.BrowserApprovalStatus{}, ErrDeviceRevoked
 	}

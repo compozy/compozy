@@ -40,7 +40,8 @@ func (s *service) appendPublishedMCPItems(
 	if err != nil {
 		return nil, err
 	}
-	for _, definition := range definitions {
+	for index := range definitions {
+		definition := &definitions[index]
 		found := false
 		for i := range items {
 			item := &items[i]
@@ -58,10 +59,10 @@ func (s *service) appendPublishedMCPItems(
 	return items, nil
 }
 
-func publishedMCPCollectionItem(definition MCPPublishedDefinition, req MCPAuthTargetRequest) mcpCollectionItem {
-	target := definition.ManagementTarget
+func publishedMCPCollectionItem(definition *MCPPublishedDefinition, req MCPAuthTargetRequest) mcpCollectionItem {
+	target, authTarget := definition.ManagementTarget, definition.Target
 	if target.Scope == "" {
-		target = definition.Target
+		target = authTarget
 	}
 	source := mcpAuthTargetRequest(target)
 	kind := SourceKindGlobalAgentFile
@@ -69,7 +70,7 @@ func publishedMCPCollectionItem(definition MCPPublishedDefinition, req MCPAuthTa
 		kind = SourceKindWorkspaceAgentFile
 	}
 	entry := mcpSourceEntry{
-		Server: definition.Server, AuthTarget: &definition.Target,
+		Server: definition.Server, AuthTarget: &authTarget,
 		Source: SourceRef{
 			Kind: kind, Scope: source.Scope, WorkspaceID: source.WorkspaceID, ProfileName: source.ProfileName,
 		},
@@ -88,7 +89,8 @@ func (s *service) resolvePublishedMCPDefinition(
 	}
 	var result mcpAuthDefinition
 	bestRank, matches := -1, 0
-	for _, definition := range definitions {
+	for i := range definitions {
+		definition := &definitions[i]
 		if definition.Server.Name != req.Name ||
 			(req.DefinitionSource != "" && definition.Server.DefinitionSource != req.DefinitionSource) {
 			continue
@@ -131,7 +133,7 @@ func publishedMCPScopeRank(scope mcpauth.Scope) int {
 	}
 }
 
-func publishedMCPAuthDefinition(definition MCPPublishedDefinition, requested mcpauth.Target) mcpAuthDefinition {
+func publishedMCPAuthDefinition(definition *MCPPublishedDefinition, requested mcpauth.Target) mcpAuthDefinition {
 	return mcpAuthDefinition{
 		target: definition.Target, server: definition.Server,
 		inherited:  !mcpAuthTargetCovers(requested, definition.Target.Normalize()),
@@ -160,7 +162,8 @@ func (s *service) mcpApprovalDefinitions(ctx context.Context, req MCPAuthTargetR
 		return nil, err
 	}
 	var definitions []mcpAuthDefinition
-	for _, definition := range published {
+	for i := range published {
+		definition := &published[i]
 		if definition.Server.Name == req.Name {
 			definitions = append(definitions, publishedMCPAuthDefinition(definition, requested))
 		}

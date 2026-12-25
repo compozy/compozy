@@ -32,6 +32,15 @@ WHERE id = sqlc.arg(id);
 -- name: ListSessionIDs :many
 SELECT id FROM sessions;
 
+-- name: ListSessionUpdateTimes :many
+SELECT id, updated_at FROM sessions ORDER BY updated_at DESC, id DESC;
+
+-- name: SessionExists :one
+SELECT EXISTS (SELECT 1 FROM sessions WHERE id = sqlc.arg(id)) AS found;
+
+-- name: CountSessions :one
+SELECT COUNT(*) FROM sessions;
+
 -- name: MarkSessionOrphaned :exec
 UPDATE sessions SET state = sqlc.arg(state), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
@@ -71,7 +80,8 @@ INSERT INTO sessions (
   acp_session_id, stop_actor, stop_seq, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
   subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json,
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
-  annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
+  annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
+  annotation_outcome, annotation_left, annotation_intent,
   created_at, updated_at
 ) SELECT
  sqlc.arg(initiator_kind), sqlc.arg(initiator_id),
@@ -95,7 +105,8 @@ INSERT INTO sessions (
   sqlc.arg(stall_reason), sqlc.arg(activity_json), sqlc.arg(transcript_epoch),
   sqlc.narg(soul_snapshot_id), sqlc.arg(soul_digest), sqlc.arg(parent_soul_digest),
   sqlc.narg(annotation_namespace), sqlc.narg(annotation_key), sqlc.narg(annotation_kind),
-  sqlc.narg(annotation_name), sqlc.arg(annotation_fold), sqlc.narg(annotation_intent),
+  sqlc.narg(annotation_name), sqlc.arg(annotation_fold),
+  sqlc.narg(annotation_outcome), sqlc.arg(annotation_left), sqlc.narg(annotation_intent),
   sqlc.arg(created_at), sqlc.arg(updated_at)
 WHERE sqlc.narg(worktree_id) IS NULL
    OR EXISTS (
@@ -211,3 +222,12 @@ WHERE sessions.id = sqlc.arg(id)
 -- name: SetSubagentSessionName :execrows
 UPDATE sessions SET name = sqlc.arg(name), updated_at = MAX(updated_at, sqlc.arg(now))
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND spawn_role = 'subagent';
+
+-- name: ListSessionThreadEdges :many
+SELECT id, CAST(parent_session_id AS TEXT) AS parent_id, lineage_kind AS kind
+FROM sessions
+WHERE parent_session_id > ''
+UNION ALL
+SELECT child_session_id, source_session_id, kind
+FROM session_derivations
+WHERE kind = 'continue' AND child_deleted_at IS NOT NULL;

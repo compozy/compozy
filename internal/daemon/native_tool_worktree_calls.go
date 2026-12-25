@@ -21,6 +21,8 @@ type nativeWorktreeListInput struct {
 	Workspace      string `json:"workspace"`
 	IncludeRemoved bool   `json:"include_removed"`
 	Refresh        bool   `json:"refresh"`
+	State          string `json:"state"`
+	Limit          int    `json:"limit"`
 }
 
 type nativeWorktreeRefInput struct {
@@ -56,18 +58,21 @@ func (n *daemonNativeTools) worktreeList(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	input.IncludeRemoved = input.IncludeRemoved || input.State == string(worktree.StateRemoved)
 	workspaceID, err := n.nativeWorkspaceID(ctx, req.ToolID, input.Workspace, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	listing, err := n.deps.Worktrees.ListDetails(ctx, workspaceID, input.Refresh)
+	listing, err := n.deps.Worktrees.ListDetails(ctx, workspaceID, input.Refresh, input.IncludeRemoved)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeWorktreeToolError(req.ToolID, err)
 	}
-	payload := core.WorktreesPayloadFromListing(listing, input.IncludeRemoved)
-	return (resultViews[contract.WorktreesResponse]{
+	payload := selectNativeWorktrees(
+		core.WorktreesPayloadFromListing(listing, input.IncludeRemoved), input.State, input.Limit,
+	)
+	return (resultViews[nativeWorktreesResponse]{
 		Compact: compactWorktrees,
-		Preview: func(contract.WorktreesResponse) string { return fmt.Sprintf("%d worktrees", len(payload.Worktrees)) },
+		Preview: func(nativeWorktreesResponse) string { return fmt.Sprintf("%d worktrees", len(payload.Worktrees)) },
 	}).result(req.View, payload)
 }
 
@@ -221,7 +226,7 @@ func (n *daemonNativeTools) worktreeRemoveDiscovered(
 	}
 	path := input.Path
 	refusal, err := n.deps.Worktrees.RemoveDiscovered(
-		ctx, workspaceID, path, worktree.RemoveDiscoveredOptions{Force: input.Force},
+		ctx, workspaceID, path, worktree.RemoveDiscoveredOptions{ProfileID: scope.ProfileID, Force: input.Force},
 	)
 	if refusal != nil {
 		partial, marshalErr := structuredResult(core.WorktreeRemovalRefusalPayload(*refusal), refusal.Code)
@@ -286,6 +291,6 @@ func (n *daemonNativeTools) worktreeRemoveBatch(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	result := core.RemoveWorktreeBatch(ctx, n.deps.Worktrees, workspaceID, request, nil, nil)
+	result := core.RemoveWorktreeBatch(ctx, n.deps.Worktrees, workspaceID, scope.ProfileID, request, nil, nil)
 	return structuredResult(result, fmt.Sprintf("%d worktree removal results", len(result.Results)))
 }

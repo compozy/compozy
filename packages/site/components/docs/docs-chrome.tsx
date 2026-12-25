@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_ui";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The docs overlays' shared state: the mobile drawer and the search palette, with ⌘K and Escape. */
 import { Sheet, SheetClose, SheetContent, SheetTitle, cn } from "@compozy/ui";
@@ -18,6 +20,7 @@ export function DocsChromeProvider({ children }: { children: ReactNode }) {
 
 /** The sidebar as a drawer below `lg`, opened from the header button. */
 export function DocsDrawer({ children }: { children: ReactNode }) {
+  const locale = useSiteLocale();
   const { menu, close } = useDocsChrome();
   return (
     <Sheet open={menu} onOpenChange={open => !open && close()}>
@@ -29,9 +32,9 @@ export function DocsDrawer({ children }: { children: ReactNode }) {
           LINE
         )}
       >
-        <SheetTitle className="sr-only">Docs navigation</SheetTitle>
+        <SheetTitle className="sr-only">{m.docs_ui_navigation({}, { locale })}</SheetTitle>
         <SheetClose
-          aria-label="Close navigation"
+          aria-label={m.docs_ui_close_nav({}, { locale })}
           className={cn(
             "mb-4 ml-auto flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-site-light-120 bg-transparent text-fg/80",
             FOCUS

@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import { decideAppUpdateAction } from "../consumer-policy";
@@ -68,6 +69,32 @@ describe("app update consumer policy", () => {
       }
     }
   );
+
+  it("Should consume a staged app although a newer runtime wrote a phase it does not know", () => {
+    const runtime = {
+      from_version: "1.0.0",
+      to_version: "1.1.0",
+      release_tag: "v1.1.0",
+      asset: "runtime.tar.gz",
+      digest: "sha256:abc",
+      install_method: "desktop-app",
+      daemon_restarted: true,
+      phase: "phase-of-a-newer-runtime",
+    };
+    const staged = operation(
+      "staged",
+      { waiting: "waiting-for-app", targets: ["runtime", "app"], runtime },
+      false
+    );
+    expect(decideAppUpdateAction(parseUpdateOperation(staged), "1.0.0", new Date())).toEqual({
+      kind: "install",
+    });
+    const { app: _app, ...runtimeOnly } = staged;
+    expect(() => parseUpdateOperation(runtimeOnly)).toThrow(
+      "The runtime update operation is invalid."
+    );
+  });
+
   it("Should consume only a staged operation handed to the app", () => {
     const staged = operation("staged", { waiting: "waiting-for-app" }, false);
     expect(decideAppUpdateAction(staged, "1.0.0", new Date())).toEqual({ kind: "install" });
@@ -133,5 +160,26 @@ describe("app update consumer policy", () => {
       kind: "fail-silent-install",
       reason: "The app installer did not replace version 1.0.0.",
     });
+  });
+
+  it("Should keep archived failures in English when the desktop uses Portuguese", () => {
+    const previous = getLocalePreference();
+    const now = new Date("2026-08-16T10:00:00Z");
+    try {
+      setLocalePreference("pt-BR");
+      for (const phase of ["applying", "installer-handoff"] as const) {
+        const expired = operation(phase);
+        const app = { ...expired.app!, watchdog_deadline: "2026-08-16T09:59:00Z" };
+        expect(decideAppUpdateAction({ ...expired, app }, "1.0.0", now)).toEqual({
+          kind: "fail-silent-install",
+          reason:
+            phase === "applying"
+              ? "The app update did not reach the installer handoff before its deadline."
+              : "The app installer did not replace version 1.0.0.",
+        });
+      }
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 });

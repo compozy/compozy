@@ -46,12 +46,29 @@ Use IT-094, IT-096, IT-098, IT-099, IT-104, and E2E-011 for the related automate
     try to sign in with another account and verify the support link remains available alongside the
     connection notice and **Try again**. Restore the Cloud and lift the suspension. Confirm the
     linked computer recovers on its next revalidation while the device signs in again.
+14. Open the signed-in Web app on the local address and watch its network requests. Confirm that
+    `/api/account/stream` answers with status 101 and stays open as a WebSocket. Rename this device
+    with `compozy account devices rename`. Confirm one `account.changed` message.
+    - Drop the connection after that message. Rename the device again and restore the connection. Confirm that
+      the next request has `last_event_id` and that the second change arrives.
+    - Repeat step 6 with the event ID in `last_event_id`. Expect `stream_reset`, as with `Last-Event-ID`.
+    - Read the stream with an SSE client. Confirm the same events and that `Last-Event-ID` still resumes it.
+    - Open the app on its hosted address. Confirm that the account stream uses SSE there.
 
 The S1b HTTP and Postgres integration suite covers the cloud portion with fake provider and Turnstile endpoints. Keep the staging walk pending until the real OAuth apps, Turnstile widget, and hosted listener are available.
 
 The daemon and Postgres integration suite covers enrollment, sign-out, cloud unavailability, and account stream isolation (IT-010, IT-011, IT-012, IT-099, IT-103).
 
 The hosted browser backend integration covers key activation, account ownership, peer discovery, and approval retry (UT-114, IT-072, IT-073, IT-077, IT-080). The hosted sign-in screens are exercised by E2E-006 after UI integration.
+
+### Cloud email language
+
+1. Sign in with Brazilian Portuguese as the preferred browser language. Enroll a second device.
+2. Check the Portuguese sign-in email. Verify the device name, location, and link.
+3. Sign in again in English. Enroll another device and check the English sign-in email.
+4. On a Portuguese test account, check both Pro expiry notices and the offline computer notice. Verify the UTC deadlines.
+5. Suspend the account from an English admin session. Check that the account owner receives the suspension email in Portuguese.
+6. Restore the account, sign in again in Portuguese, and delete it. Check the Portuguese deletion email after account removal.
 
 ### Verification in a short window
 

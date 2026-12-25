@@ -22,6 +22,11 @@ When `--until` is omitted, the target set is `waiting-for-input`, `waiting-for-a
 `stopped`, and `failed`. `done` satisfies `idle`. Explicit targets may also include `done`, `running`,
 `hung`, `unhealthy`, and `needs-attention`. Include `needs-attention` when an unverified stop should wake the caller for a retry.
 
+A turn that ends with an error leaves the session in `needs-attention` with
+`attention: "turn_failed"`. That session makes no progress without a new prompt, so the turn also
+ends a wait for `idle` or `failed`. The result reports `needs-attention`. A wait for `done` alone
+continues, because the turn has no result.
+
 The default timeout is 5 minutes. `--unbounded` keeps the CLI waiting through gapless, bounded server
 requests; the daemon never holds an unbounded HTTP/UDS request. Structured outcomes are
 `state-reached`, `timeout`, `session-gone`, `canceled`, and `overflow`.
@@ -106,8 +111,8 @@ When the receiver is busy, the order is operator input, then messages from other
 and subagent wakes, and enqueue time within each group. The queue cap counts operator and agent entries
 separately, so agents cannot fill the operator's slots, and `queue_position` is the real dispatch rank.
 An agent's `steer` never interrupts the receiver: if the provider cannot take an injection, or operator
-input is waiting, it waits in the queue behind that input. Steer replacement is per sender, so an agent
-cannot cancel another sender's or the operator's steer.
+input is waiting, it waits in the queue behind that input. A later message from the same sender preserves
+this queued input. Use `supersede: true` to replace your own pending messages explicitly.
 
 The hop counts forwarding depth. A message forwarded to a session that is not driving your current
 turn takes the turn's highest accepted hop plus one; steer also raises that value before provider
@@ -115,8 +120,11 @@ delivery. A message answering the session that started or joined your current tu
 its reply wake), or one sent with an `in_reply_to` that names a message that session sent you, keeps
 the turn's hop. A reply wake carries the hop you had when you sent the message, so an orchestrator
 that dispatches the next child after each completion stays at hop 1 however many stages it runs. A
-plain conversation between two sessions therefore stays at hop 1. A ninth forwarding
-hop returns `message_hop_limit`: ask the operator to continue in a fresh turn.
+plain conversation between two sessions therefore stays at hop 1. Operator input (a new prompt or a
+steer into the active turn) resets the hop budget to 0 for messages sent afterwards, and coordinated
+extension dispatches (such as a Swarm lead waking members) do not accumulate subordinate hops across
+rounds while external hops and the per sender→target rate budget still apply. A ninth forwarding
+hop returns `message_hop_limit`: ask the operator to continue or steer the session.
 
 Each sender→target pair has a rate budget, `session.messaging.rate_limit_messages` per
 `session.messaging.rate_limit_window` (30 per 10 minutes by default), counted from durable admissions.
@@ -131,13 +139,13 @@ Consecutive queued messages from other sessions and reply wakes run as one turn 
 its own message in the transcript with its own reply watch; operator input is never merged and always
 goes first. Send `supersede: true` to replace your own older message still queued for the same target.
 When the target has been in one turn longer than `session.messaging.queue_promote_after` (default 2
-minutes) and its provider supports steering, waiting agent messages and coalesced monitor wakes are
-injected into the live turn instead of waiting for it to end.
+minutes) and its provider supports steering, waiting agent messages, coalesced monitor wakes and
+child results are injected into the live turn instead of waiting for it to end.
 
 Native self-targeting returns `invalid_request`. To continue work in the same session, end the turn;
 to schedule work, use a subagent or send `compozy__session_prompt` to another session. This approved
 compatibility exception applies immediately. Existing v4 admission receipts still replay without
-origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.5.0.
+origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.10.0.
 
 The message tool's existing cross-workspace reach is unchanged. Origin includes the sender's
 workspace so readers can resolve that session correctly.
@@ -148,6 +156,16 @@ workspace so readers can resolve that session correctly.
 cannot exceed its parent. By default, CompozyOS queues a sanitized synthetic turn on the parent when
 the child completes a turn, stops, fails, or enters a needs-you state. A canceled child turn sends no
 completed wake. The wake never interrupts an active parent prompt.
+
+When a turn of the child ends with an error, the wake reports `failed` with the error. It never
+reports that turn as completed. The child needs attention with `attention: "turn_failed"` until its
+next prompt, or until you open it.
+
+Results of several children that wait for a busy parent merge into one queue entry, up to 64
+results. That entry takes no slot of the input queue, so a full queue does not refuse a result. A
+child that waits for an answer or an approval keeps its own entry. If the queue refuses that entry,
+CompozyOS offers it again until the parent accepts it or the child continues. A daemon restart ends
+these retries, and the child still shows its attention state.
 
 To hand one task to another agent, provider, or model from inside a turn and get the answer back
 without managing a child yourself, use [subagents](/docs/sessions/subagents) instead.
@@ -162,7 +180,8 @@ compozy spawn --agent researcher --ttl-seconds 3600 \
 `notify_creator` defaults to true on HTTP, UDS, and `compozy__session_spawn`. Set it explicitly to
 false to opt out for one child. This default has no `config.toml` key.
 An active reply watch for the turn or a session monitor that covers completion carries the wake
-instead. With queued input, the completion monitor waits for the queue to drain and the opted-in
+instead, also when the turn fails. With queued input, the completion monitor waits for the queue to
+drain and the opted-in
 completion wake can still report the finished turn.
 
 Provider, model, reasoning effort, and speed are optional child-runtime overrides on the CLI,
@@ -179,8 +198,13 @@ to the caller's workspace, and a session cannot target itself.
 | `compozy__session_spawn`          | Create a governed child with a required TTL and narrowed permissions. |
 | `compozy__session_stop`           | Stop another session; destructive approval policy applies.            |
 | `compozy__session_approve`        | Resolve another session's pending permission request.                 |
-| `compozy__session_clarify_answer` | Answer another session's pending clarification by choice or text.     |
+| `compozy__session_clarify_answer` | Answer or cancel another session's pending questionnaire.             |
 | `compozy__session_prompt_cancel`  | Cancel another session's active prompt without stopping the session.  |
+
+For a single question, pass a one-based `choice` or `text`. For a batch, send `answers` in
+the original order with a zero-based `choice_index` or `text` in each entry. Pass only
+`cancel: true` alongside the session and request IDs to dismiss the entire questionnaire.
+Cancellation queues no reply.
 
 Approval and clarification resolution survive daemon restart. A successful orphaned resolution
 returns `resolved-after-restart`; a race may return `already-resolved`, and a full durable input queue
@@ -207,11 +231,18 @@ Queued, dispatching, and running wakes for that work also count. A wake that ran
 turn can still produce a follow-up if it finished before the first reply was sent. If the daemon
 cannot inspect the remaining work, it sends the readable answer as interim and retries the check.
 The watch stays outstanding under its original TTL. Once no awaited work is left, the follow-up
-carries the target's latest top-level
-answer after the interim reply. If no later turn settled, the interim reply stands. The receiver
+carries the latest answer from a wake or an operator turn. An unrelated peer message cannot settle that wait.
+If no such turn settled, the interim reply stands. The receiver
 stopping, failing, or being deleted also triggers a follow-up. Once the daemon accepts a newer
 watched message from the same sender to the same target, it supersedes the pending follow-up.
-Each consumed message still receives its own first reply.
+When one turn answers several messages from one sender, that sender receives one wake.
+The wake lists the message IDs and reply watch IDs and includes the answer once.
+
+In the receiver's transcript, **Sent to** links the answer to each sender session.
+An **Interim reply** keeps its marker when a later answer arrives. The later answer has its own marker.
+CompozyOS records one `session_reply_sent` event per watch and reply turn that uses assistant text.
+The event identifies the watched input (`message_id`) and the selected assistant message (`answer_id`).
+Failure summaries and replies without assistant text leave the transcript unchanged.
 
 Intermediate turns do not wake the sender. A long-lived wait, such as a `pull_request` monitor
 that stays armed until the PR merges or the monitor times out, keeps the follow-up pending
@@ -240,7 +271,7 @@ Delivered and abandoned watches disappear from this list.
 Replies contain the last non-empty assistant message of the turn they report on, bounded to 12,000 Unicode
 characters. Truncated replies include a pointer to `compozy__session_history`; empty replies use
 `(no reply text)`. Outcomes are `completed`, `failed` (with an error summary), `canceled`, `dropped`
-(removed before execution), `expired` (no reply arrived within `reply_watch_ttl`), or `unknown`
+(with a reason for cancellation, replacement, or dispatch failure), `expired` (no reply arrived within `reply_watch_ttl`), or `unknown`
 (the reply could not be read or the message's delivery was uncertain). The wake states which
 occurred. If a target settles without another answer, the follow-up confirms that the interim
 reply stands.

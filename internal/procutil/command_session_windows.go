@@ -28,3 +28,23 @@ func SetWindowsCommandLine(command *exec.Cmd, commandLine string) {
 	}
 	command.SysProcAttr.CmdLine = commandLine
 }
+
+// AddWindowsInheritedHandles lets the child inherit the supplied handles in addition to its standard streams.
+// The caller owns the handles and must close them after the start attempt or a configuration error.
+func AddWindowsInheritedHandles(command *exec.Cmd, handles ...syscall.Handle) error {
+	for _, handle := range handles {
+		if err := windows.SetHandleInformation(
+			windows.Handle(handle),
+			windows.HANDLE_FLAG_INHERIT,
+			windows.HANDLE_FLAG_INHERIT,
+		); err != nil {
+			return err
+		}
+	}
+	if command.SysProcAttr == nil {
+		command.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	attr := command.SysProcAttr
+	attr.AdditionalInheritedHandles = append(attr.AdditionalInheritedHandles, handles...)
+	return nil
+}

@@ -250,8 +250,9 @@ Both execute the same tool through the same daemon route.
 | Intended for | Operators typing a verb                   | Agents and scripts holding a tool ID |
 
 Policy is identical: an approval-gated command is refused through `exec` exactly as through
-`tool invoke`, with the same deterministic error, and succeeds after `compozy tool approve` with the
-same `--approval-token`. A command backed by an unavailable tool reports that tool's reason code.
+`tool invoke`, with the same deterministic error, and succeeds after the operator runs
+`compozy tool approve` and passes the same `--approval-token`. An agent session cannot mint this
+token: it calls the `ext__*` tool natively, and CompozyOS asks the operator. A command backed by an unavailable tool reports that tool's reason code.
 
 Agents do not need `exec`. They already invoke `ext__*` tools natively; `exec` is the human skin over
 the same runtime.

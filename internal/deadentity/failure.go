@@ -22,6 +22,16 @@ func (s *Service) RecordFailure(
 	class FailureClass,
 	reason string,
 ) error {
+	return s.RecordFailureWithCode(ctx, key, class, "", reason)
+}
+
+// RecordFailureWithCode keeps the adapter's failure code separate from its diagnostic.
+func (s *Service) RecordFailureWithCode(
+	ctx context.Context,
+	key store.DeadEntityKey,
+	class FailureClass,
+	code, reason string,
+) error {
 	normalized, err := validateRequest(ctx, key)
 	if err != nil {
 		return err
@@ -47,7 +57,7 @@ func (s *Service) RecordFailure(
 		s.completeOperation(state, operation)
 		return nil
 	}
-	return s.recordPermanentFailure(ctx, normalized, state, operation, reason)
+	return s.recordPermanentFailure(ctx, normalized, state, operation, code, reason)
 }
 
 func (s *Service) recordTransientFailure(
@@ -67,9 +77,9 @@ func (s *Service) recordPermanentFailure(
 	key store.DeadEntityKey,
 	state *entityState,
 	operation *entityOperation,
-	reason string,
+	code, reason string,
 ) error {
-	entity, refreshing, action := s.preparePermanentFailure(key, state, operation, reason)
+	entity, refreshing, action := s.preparePermanentFailure(key, state, operation, code, reason)
 	if action != permanentFailurePersist {
 		s.completeOperation(state, operation)
 		return nil
@@ -84,7 +94,7 @@ func (s *Service) preparePermanentFailure(
 	key store.DeadEntityKey,
 	state *entityState,
 	operation *entityOperation,
-	reason string,
+	code, reason string,
 ) (store.DeadEntity, bool, permanentFailureAction) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -98,6 +108,7 @@ func (s *Service) preparePermanentFailure(
 	entity := store.DeadEntity{
 		DeadEntityKey: key,
 		Reason:        boundedReason(reason),
+		ReasonCode:    code,
 		MarkedAt:      s.now().UTC(),
 	}
 	return entity, state.dead, permanentFailurePersist

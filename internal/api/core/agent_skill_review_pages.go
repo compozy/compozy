@@ -48,7 +48,7 @@ func (api *AgentInstanceAPI) SkillReviewsPage(ctx context.Context, query agentin
 		return result, fmt.Errorf("%w: kind must be new or edit", errSkillReviewQuery)
 	}
 	switch query.DecidedVia {
-	case "", "operator", "auto_approve":
+	case "", instanceOperator, "auto_approve":
 	default:
 		return result, fmt.Errorf("%w: decided_via must be operator or auto_approve", errSkillReviewQuery)
 	}

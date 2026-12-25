@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { openAppWindow, sessionWindow } from "../fixtures/os-navigation";
-import { sessionWindowSelectors } from "../fixtures/selectors";
+import { sessionWindowSelectors, type SessionWindowSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import { createWorktreeRepo, type WorktreeRepoFixture } from "../fixtures/worktree-repo";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 /**
  * Worktree lifecycle against a real daemon and real git. The API is used only to
@@ -641,6 +641,16 @@ async function pollForBoundSession(runtime: BrowserRuntime, workspaceId: string)
   return bound;
 }
 
+/** Session details holds the full worktree binding chip; `null` expects no binding. */
+async function expectDetailsBinding(ui: SessionWindowSelectors, name: string | null) {
+  const details = await ui.openSessionDetails();
+  const binding = details.locator('[data-slot="session-worktree-binding-chip"]');
+  if (name === null) await expect(binding).toHaveCount(0);
+  else await expect(binding).toContainText(name);
+  await details.page().keyboard.press("Escape");
+  await expect(details).toBeHidden();
+}
+
 // Invariant: changing execution environments preserves the session and its window.
 // Owner: daemon/browser integration; canonical worktree lifecycle suite.
 for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
@@ -667,7 +677,6 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     const win = sessionWindow(appPage, session.id);
     const ui = sessionWindowSelectors(win, appPage);
     const chip = win.locator('[data-slot="session-environment-chip"]');
-    const headerBinding = win.locator('[data-slot="session-worktree-binding-chip"]');
     const headerBranch = win.locator(
       '[data-slot="session-pull-request-chip"] [data-slot="chip-branch"]'
     );
@@ -699,8 +708,8 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
       await expect(dialog).toBeHidden();
       await expect(chip).toHaveAttribute("data-binding", "worktree");
       await expect(chip).toHaveAccessibleName(new RegExp(target.name));
-      // The header must converge with the composer before another turn or reload.
-      await expect(headerBinding).toContainText(target.name);
+      // The header and Session details must converge with the composer before another turn or reload.
+      await expectDetailsBinding(ui, target.name);
       await expect(headerBranch).toHaveText(target.branch);
       await ui.composerTextarea.fill("Check binding continuity");
       await ui.composerTextarea.press("Enter");
@@ -724,7 +733,7 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     await chip.click();
     await appPage.getByRole("menuitem", { name: "Use workspace root", exact: true }).click();
     await expect(chip).toHaveAttribute("data-binding", "root");
-    await expect(headerBinding).toHaveCount(0);
+    await expectDetailsBinding(ui, null);
     await expect(headerBranch.filter({ hasText: second.branch })).toHaveCount(0);
     await expect(win).toBeVisible();
     expect(appPage.url()).toBe(originalURL);
@@ -766,14 +775,14 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     });
     await expect(chip).toHaveAccessibleName(new RegExp(first.name));
     await expect(chip).toHaveAttribute("data-binding", "worktree");
-    await expect(headerBinding).toContainText(first.name);
+    await expectDetailsBinding(ui, first.name);
     await expect(headerBranch).toHaveText(first.branch);
     await runtime.requestJSON(
       `/api/workspaces/${workspace.id}/sessions/${session.id}/worktree?expected_worktree_id=${first.id}`,
       { method: "DELETE" }
     );
     await expect(chip).toHaveAttribute("data-binding", "root");
-    await expect(headerBinding).toHaveCount(0);
+    await expectDetailsBinding(ui, null);
     await expect(headerBranch.filter({ hasText: first.branch })).toHaveCount(0);
     await expect(win).toBeVisible();
     expect(appPage.url()).toBe(originalURL);
@@ -882,8 +891,11 @@ test("operator runs the assisted exit from the worktree context", async ({ appPa
   await commit.locator('[data-slot="split-button-action"]').click();
   const progressSurface = appPage.locator('[data-slot="worktree-exit-progress-surface"]');
   await expect(progressSurface).toBeVisible();
+  // The dialog leaves when the daemon accepts the action, so Escape closes the details.
+  await expect(commit).toBeHidden();
   await appPage.keyboard.press("Escape");
-  await expect(appPage.locator('[data-slot="worktree-detail-dialog"]')).toBeHidden();
+  const details = appPage.locator('[data-slot="worktree-detail-dialog"]');
+  await expect(details).toBeHidden();
   await expect(progressSurface).toBeVisible();
   await expect(progressSurface.locator('[data-slot="worktree-exit-progress"]')).toHaveAttribute(
     "data-status",
@@ -891,6 +903,12 @@ test("operator runs the assisted exit from the worktree context", async ({ appPa
     { timeout: 30_000 }
   );
   await expect(progressSurface.getByRole("button", { name: "Remove worktree" })).toHaveCount(1);
+
+  // A second request opens the details again while the finished report is on screen.
+  await openWorkspaceNest(appPage, workspace.id);
+  await chooseNestRowAction(appPage, worktree.id, "context");
+  await expect(details).toBeVisible();
+  await expect(progressSurface).toBeVisible();
 });
 
 test("operator starts a session in a worktree from Global scope", async ({ appPage, runtime }) => {

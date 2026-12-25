@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-14
 expected: A user session's row menu (sessions modal, window sidebar, agent detail) and its window overflow offer "Fork session…" right after "Continue with another agent…" (in the row menu under "New from this ▸") (absent for archived, spawned, coordinator, and system rows). A durable user message shows "Fork from here" right before "Rewind to here" (absent for an optimistic tail, assistant messages, and read-only threads; disabled together with Rewind while the thread runs, a rewind is pending, or rewind is blocked). The dialog ("Fork session", eyebrow "Operate · Session", "Start a second session with the same agent and this conversation. This session stays unchanged.") shows the agent read-only as "{agent} · {provider}", the daemon-measured context line ("Carries over N messages" for the whole session from menus, "Carries over N of M messages" through the clicked message's turn), and "Uses the agent's own session clone." only when the preview reports `native_fork_possible`. It has no fork-point field and no Open in choice. A cut whose turn has not settled reads "That turn hasn't settled yet." and keeps Fork session disabled; a transcript that changed after opening reads "Transcript changed — reopen to fork from the current state." with Fork session disabled and Cancel reading Close; other refusals show the daemon message verbatim. A failed or slow measurement (bounded at 15 s) reads "Couldn't measure this session's context." or "Measuring this session's context took too long." with "The conversation still carries over." and "Try again"; Fork session stays available and posts without transcript fences (the daemon forks the transcript as it is and refuses an unsettled cut itself). Fork session shows "Starting the new session…" with Cancel and the close button still available (they stop waiting); a submit that outlives 60 s reads "Starting the new session took too long. Try again; if it was created, it opens." and Fork session replays the same idempotency key. It creates exactly one child with the same agent, and opens it in the same window, replacing the source there (a list outside any session window — sessions modal, agent detail — opens it in its own window). The child's status line shows "Forked from {source title}"; the inspector shows Origin "fork · through {message id}" (message cut) or "fork" (whole) and Seed "replay" / "native clone · loaded" / "native clone · failed — carried context used". The source keeps every turn and its `max_sequence`.
 entry_points: web session window overflow (fork-menu-item); session row overflow (session-row-fork-{id}) in the sessions modal, window sidebar, and agent detail; user message action (user-message-fork); SessionForkDialog (session-fork-dialog, session-fork-agent, session-derive-preview, session-derive-preview-native, session-fork-submit, session-fork-submit-error); SessionOriginPill (session-origin-pill); inspector Origin section (ledger-origin, ledger-seed); GET …/derive/preview[?message_id=]; POST …/fork
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260928-message-actions-enabled-during-remote-turn; BUG-20261006-derived-child-runtime-not-selected; BUG-20261006-derived-child-nested-under-source
 fix_status: fixed
 retest_status: pending
@@ -28,7 +28,7 @@ for the native line, one that advertises `session/fork` + `session/load`
 2. Click "Fork from here": the dialog shows the locked agent and "Carries over N of M messages · X B";
    there is no fork-point field and no Open in choice. Cancel closes without creating anything.
 3. Fork session: the same window now shows the child (same window id, no second session window);
-   the pill reads "Forked from {source title}" and opens the source; `GET …/transcript` on the source
+   the **Forked** link opens the source. Focus the link to read "Forked from {source title}"; `GET …/transcript` on the source
    reports the same `max_sequence` as before and all three turns remain.
 4. From the window overflow → "Fork session…": the line reads "Carries over N messages"; on the native agent
    (idle, bound) the line adds "Uses the agent's own session clone."; on a replay-only agent it does not.
@@ -116,3 +116,6 @@ change. Regressions: `session-fork-dialog.test.tsx`, `session-thread.test.tsx`, 
    longer available. The agent's carried context is unaffected."
 
 Automated evidence: `session-thread.test.tsx` "inherited conversation".
+
+qa-impact: 2026-12-24 the divider is a named group, not a separator. A screen reader reads its name
+and reaches the link to the source by role button. The move and subagent dividers do the same.

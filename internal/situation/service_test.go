@@ -275,13 +275,14 @@ func TestContextReportsEnforcedSpawnBudget(t *testing.T) {
 		}
 	}
 	tests := []struct {
-		name           string
-		info           *session.Info
-		wantChildren   int
-		wantActive     int
-		wantDepth      int
-		wantCanSpawn   bool
-		wantReasonPart string
+		name             string
+		info             *session.Info
+		spawnMaxChildren int
+		wantChildren     int
+		wantActive       int
+		wantDepth        int
+		wantCanSpawn     bool
+		wantReasonPart   string
 	}{
 		{
 			name: "Should resolve an unset provenance budget to the enforced defaults",
@@ -291,6 +292,16 @@ func TestContextReportsEnforcedSpawnBudget(t *testing.T) {
 			}),
 			wantChildren: store.DefaultSpawnMaxChildren,
 			wantCanSpawn: true,
+		},
+		{
+			name: "Should resolve an unset provenance budget to the configured session.spawn.max_children",
+			info: sessionInfo(session.SessionTypeUser, &store.SessionLineage{
+				ParentSessionID: "sess-parent", RootSessionID: "sess-root", SpawnDepth: 2,
+				Kind: store.LineageKindProvenance,
+			}),
+			spawnMaxChildren: 10,
+			wantChildren:     10,
+			wantCanSpawn:     true,
 		},
 		{
 			name: "Should report a coordinator budget from its lineage",
@@ -308,17 +319,19 @@ func TestContextReportsEnforcedSpawnBudget(t *testing.T) {
 				ParentSessionID: "sess-parent", RootSessionID: "sess-parent", SpawnDepth: 1,
 				SpawnBudget: store.SessionSpawnBudget{MaxChildren: 5, MaxDepth: 1, TTLSeconds: 3600},
 			}),
-			wantChildren:   store.DefaultSpawnMaxChildren,
-			wantDepth:      1,
-			wantCanSpawn:   false,
-			wantReasonPart: "compozy__subagent_delegate",
+			spawnMaxChildren: 10,
+			wantChildren:     5,
+			wantDepth:        1,
+			wantCanSpawn:     false,
+			wantReasonPart:   "compozy__subagent_delegate",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			payload, err := NewService(Deps{Now: fixedNow}).ContextForSession(t.Context(), tt.info)
+			payload, err := NewService(Deps{Now: fixedNow, SpawnMaxChildren: tt.spawnMaxChildren}).
+				ContextForSession(t.Context(), tt.info)
 			if err != nil {
 				t.Fatalf("ContextForSession() error = %v", err)
 			}

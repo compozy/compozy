@@ -116,9 +116,12 @@ func (s *MoveService) runMoveArrival(
 	defer cancel()
 	stop := context.AfterFunc(s.manager.fallbackLifecycleContext(), cancel)
 	defer stop()
-	if s.manager.deriveFirstMessageDispatched(ctx, row.SessionID, moveArrivalKey(row.MoveID)) {
-		resources.ArrivalSettled = true
-		return s.writeMoveTargetResources(ctx, row, resources)
+	delivered, err := s.moveArrivalDelivered(ctx, row)
+	if err != nil {
+		return err
+	}
+	if delivered {
+		return s.settleMoveArrival(ctx, row, resources)
 	}
 	if err := s.manager.recordMoveMarker(ctx, row, row.SessionID, transcript.MarkerSessionMoved,
 		fmt.Sprintf("Session moved · %s → %s", manifest.Source.Name, manifest.Target.Name)); err != nil {
@@ -129,8 +132,7 @@ func (s *MoveService) runMoveArrival(
 			return err
 		}
 		s.manager.logger.Warn("session move provider start failed", "move_id", row.MoveID, "error", err)
-		resources.ArrivalSettled = true
-		return s.writeMoveTargetResources(ctx, row, resources)
+		return s.holdMoveArrival(ctx, row, manifest, resources)
 	}
 	if resources.ArrivalPrompt == "" {
 		monitors := s.recreateMoveMonitors(ctx, row, manifest, resources)
@@ -139,7 +141,7 @@ func (s *MoveService) runMoveArrival(
 			return err
 		}
 	}
-	_, err := s.manager.SendPrompt(ctx, row.SessionID, SendPromptOpts{
+	_, err = s.manager.SendPrompt(ctx, row.SessionID, SendPromptOpts{
 		Message: resources.ArrivalPrompt, MessageID: deriveFirstMessageID(row.WorkspaceID, row.MoveID),
 		IdempotencyKey: moveArrivalKey(row.MoveID),
 	})
@@ -155,9 +157,9 @@ func (s *MoveService) runMoveArrival(
 		); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
+		return s.holdMoveArrival(ctx, row, manifest, resources)
 	}
-	resources.ArrivalSettled = true
-	return s.writeMoveTargetResources(ctx, row, resources)
+	return s.settleMoveArrival(ctx, row, resources)
 }
 
 func moveArrivalKey(id string) string { return id + ":arrival" }
@@ -169,22 +171,16 @@ func (s *MoveService) recreateMoveMonitors(
 	resources *moveTargetResources,
 ) []string {
 	lines := make([]string, 0, len(manifest.Monitors))
-	name := cmp.Or(manifest.Target.Name, manifest.Target.ComputerID)
-	for _, watch := range manifest.Monitors {
-		if watch.Kind != "pull_request" || watch.Undelivered {
-			label := cmp.Or(watch.Summary, watch.Kind+" "+watch.ID)
-			lines = append(lines, "Canceled monitor: "+label)
-			resources.MonitorsCanceled = append(resources.MonitorsCanceled, label)
+	for i := range manifest.Monitors {
+		watch := &manifest.Monitors[i]
+		if !watch.watchesPullRequest() {
+			lines = append(lines, resources.cancelMonitor(manifest, watch))
 			continue
 		}
-		if err := s.env.RecreatePRMonitor(ctx, row.SessionID, row.MoveID, watch); err != nil {
+		if err := s.env.RecreatePRMonitor(ctx, row.SessionID, row.MoveID, *watch); err != nil {
 			s.manager.logger.Warn("session move monitor recreation failed", "move_id", row.MoveID,
 				"pull_request", watch.Number, "error", diagnostics.RedactAndBound(err.Error(), 2048))
-			lines = append(lines, fmt.Sprintf("Couldn't watch PR #%d on %s.", watch.Number, name))
-			resources.MonitorsCanceled = append(
-				resources.MonitorsCanceled,
-				fmt.Sprintf("pull_request#%d", watch.Number),
-			)
+			lines = append(lines, resources.cancelMonitor(manifest, watch))
 		} else {
 			lines = append(lines, fmt.Sprintf("Watching PR #%d (%s) again.", watch.Number, watch.Repository))
 			resources.MonitorsRecreated = append(
@@ -194,6 +190,20 @@ func (s *MoveService) recreateMoveMonitors(
 		}
 	}
 	return lines
+}
+
+func (w *MoveMonitor) watchesPullRequest() bool { return w.Kind == "pull_request" && !w.Undelivered }
+
+// cancelMonitor records a monitor that does not run on the target and returns its line in the notice.
+func (r *moveTargetResources) cancelMonitor(manifest *MoveManifest, watch *MoveMonitor) string {
+	if !watch.watchesPullRequest() {
+		label := cmp.Or(watch.Summary, watch.Kind+" "+watch.ID)
+		r.MonitorsCanceled = append(r.MonitorsCanceled, label)
+		return "Canceled monitor: " + label
+	}
+	r.MonitorsCanceled = append(r.MonitorsCanceled, fmt.Sprintf("pull_request#%d", watch.Number))
+	target := cmp.Or(manifest.Target.Name, manifest.Target.ComputerID)
+	return fmt.Sprintf("Couldn't watch PR #%d on %s.", watch.Number, target)
 }
 
 func formatMoveArrival(manifest *MoveManifest, resources *moveTargetResources, monitorLines []string) string {

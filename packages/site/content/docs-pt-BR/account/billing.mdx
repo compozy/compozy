@@ -1,0 +1,39 @@
+---
+title: Gerencie o Compozy Pro
+description: Assine o Pro, gerencie os pagamentos recorrentes e consulte o prazo de reembolso do último pagamento.
+---
+
+## Assine o Pro
+
+Abra [Assinar o Compozy Pro](https://cloud.compozy.com/billing/upgrade) e continue com o Google ou o GitHub. Escolha a cobrança anual de US$ 79,99 por ano ou a mensal de US$ 9,99 por mês. A Stripe calcula os impostos aplicáveis e aceita códigos promocionais na página de pagamento. Após pagar, entre no CompozyOS com a mesma conta.
+
+Em uma instalação com sessão iniciada, `compozy account upgrade --annual` abre a página de pagamento anual. Para pagar por mês, omita `--annual`.
+
+## Assine o Pro no celular
+
+<Callout type="info" title="Em breve">
+  O app para celular ainda não está disponível na App Store nem no Google Play. Até o lançamento,
+  assine o Pro pelo navegador. Esta seção vale depois do lançamento.
+</Callout>
+
+No [app CompozyOS para celular](/docs/computers/phone-app), assine o Pro pela App Store ou pelo
+Google Play. A loja cobra a assinatura e define o preço no seu país. O Pro de qualquer origem vale em
+todos os dispositivos da conta. Você não pode iniciar um pagamento pela Stripe enquanto uma assinatura
+da loja estiver ativa, nem nos 15 minutos depois de iniciar uma compra na loja. Se uma assinatura da loja e uma da Stripe ficarem ativas ao mesmo
+tempo, a da loja continua. O Compozy Cloud cancela a da Stripe na hora, com reembolso proporcional, e
+envia um e-mail para você.
+
+Gerencie e cancele uma assinatura da loja nas configurações da App Store ou do Google Play. A loja
+cuida dos reembolsos dela. A exclusão da conta não cancela uma assinatura da loja. Cancele-a na loja.
+
+## Altere o plano ou a forma de pagamento
+
+Abra **Configurações → Conta → Gerenciar cobrança** para mudar a periodicidade, atualizar a forma de pagamento ou cancelar a renovação. A Stripe calcula o valor proporcional quando a periodicidade muda. Se você cancelar a renovação, o Pro continua ativo até o fim do período de cobrança atual.
+
+Se uma renovação falhar, o Pro continua ativo enquanto a Stripe tenta cobrar novamente. Use **Gerenciar cobrança** para atualizar o cartão. Se a Stripe cancelar a assinatura após as tentativas, a conta volta ao plano gratuito. [Os computadores passam a seguir os limites desse plano](/docs/computers/cloud-service#hosted-tunnels).
+
+## Reembolsos e exclusão da conta
+
+Solicite o reembolso integral pelo e-mail [support@compozy.com](mailto:support@compozy.com) em até 14 dias após o primeiro pagamento ou uma renovação anual. Consulte a [política de reembolso](https://compozy.com/legal/refunds).
+
+A exclusão da conta encerra o Pro concedido como cortesia e cancela imediatamente as assinaturas da Stripe que dão acesso ao plano. Aplica-se o mesmo prazo de reembolso. A API da conta informa o prazo da assinatura selecionada em `refund_eligible_until`, em UTC. Para renovações mensais, o valor é `null`.

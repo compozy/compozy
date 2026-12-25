@@ -140,10 +140,18 @@ func (p *provider) refreshRun(ctx context.Context, run *panelRun) {
 		cache.dirty = p.takeDirtySessions(run)
 		data := p.loadSnapshot(ctx, run.host, run.key, &cache)
 		cache.facts = data.Sessions
-		next, _ := buildPanel(&data, "", 0)
+		// Keep one source snapshot across languages and render only visible locales.
+		rendered := make(map[panelLanguage]*contracts.Panel)
 		retry := false
 		for _, view := range p.snapshotViews(run, &data) {
-			if !view.apply(ctx, &next) {
+			tree := rendered[view.locale]
+			if tree == nil {
+				model := view.locale.derive(&data)
+				next, _ := model.tree("", 0, nil)
+				tree = &next
+				rendered[view.locale] = tree
+			}
+			if !view.apply(ctx, tree) {
 				retry = true
 			}
 		}

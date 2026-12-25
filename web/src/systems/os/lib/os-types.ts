@@ -23,6 +23,7 @@ export type OsAppId =
   | "new-tab"
   | "session"
   | "terminal"
+  | "browser"
   | "agents"
   | "files"
   | "loops"
@@ -90,6 +91,8 @@ export type OsArrangePreset = "two-up" | "grid" | "main-stack" | "columns";
 export interface OsOpenTarget {
   app: OsAppId;
   instanceKey?: string;
+  /** The live instance to use when more than one has this identity. */
+  windowId?: string;
   route?: OsWindowRoute;
   /** Open as a new tab right after the tab holding this window. */
   afterWindowId?: string;
@@ -106,6 +109,16 @@ export interface OsOpenTarget {
   desktopId?: string;
   /** Classified navigation intent when the target resolves to a live window (ADR-011). */
   navigateMode?: OsNavigateMode;
+}
+
+/** A window that opens beside another one and never takes the focus. */
+export interface OsBackgroundOpen {
+  app: OsAppId;
+  instanceKey: string;
+  route: OsWindowRoute;
+  desktopId: string;
+  /** Omitted opens it beside the focused window. */
+  besideWindowId?: string;
 }
 
 /** Where `window.split.right` and `window.split.down` place the new pane. */
@@ -213,6 +226,7 @@ export interface WindowManagerController extends OsDesktopRuntime {
   setConnectionStatus(status: WindowManagerConnectionStatus): void;
   setLoadError(error: Error | null): void;
   openOrFocus(target: OsOpenTarget): WindowManagerOpenOutcome;
+  openInBackground(target: OsBackgroundOpen): WindowManagerCommandOutcome;
   closeWindow(id: string, viewOnly?: boolean): Promise<boolean>;
   focusWindow(id: string, options?: FocusWindowOptions): WindowManagerCommandOutcome;
   moveWindow(

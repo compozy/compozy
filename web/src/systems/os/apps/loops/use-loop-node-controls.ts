@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -7,7 +10,6 @@ import {
   loopControlAnswer,
   LoopLifecycleConflictError,
   type LoopAmendment,
-  type LoopControlAnswer,
   type LoopDefinition,
   type LoopGraph,
   LoopInputValidationError,
@@ -70,12 +72,33 @@ function amendedOutput(
   return newest.amended ?? newest.original;
 }
 
-function timetravelAnswer(failure: unknown, subject: string): LoopControlAnswer | null {
+type NodeControlError =
+  | { kind: "request"; message?: string }
+  | { kind: "invalidPayload"; message?: string }
+  | { kind: "closedWait" };
+
+function nodeControlErrorMessage(error: NodeControlError, locale: Locale): string {
+  switch (error.kind) {
+    case "request":
+      return error.message ?? m.shell_apps_the_request_did_not_go_through({}, { locale });
+    case "invalidPayload":
+      return m.shell_apps_that_payload_isnt_valid_json(
+        { value: error.message ?? m.shell_apps_unparseable({}, { locale }) },
+        { locale }
+      );
+    case "closedWait":
+      return m.shell_apps_this_wait_is_no_longer_open({}, { locale });
+  }
+}
+
+type AnswerInput = Parameters<typeof loopControlAnswer>[0];
+
+function timetravelAnswerInput(failure: unknown, subject: string): AnswerInput | null {
   if (!(failure instanceof LoopTimetravelError) && !(failure instanceof LoopRequestError)) {
     return null;
   }
   const details = failure.details;
-  return loopControlAnswer({
+  return {
     code: failure.code,
     message: failure.message,
     actualState: details.actual_state ?? "",
@@ -88,7 +111,7 @@ function timetravelAnswer(failure: unknown, subject: string): LoopControlAnswer 
     winnerReason: details.winner_reason ?? "",
     winnerRequestedAt: details.winner_requested_at ?? "",
     subject,
-  });
+  };
 }
 
 export function useLoopNodeControls(
@@ -96,12 +119,13 @@ export function useLoopNodeControls(
   runId: string,
   context: LoopNodeControlsContext
 ) {
+  const locale = useLocale();
   const [request, setRequest] = useState<LoopNodeVerbRequest | null>(null);
-  const [answer, setAnswer] = useState<LoopControlAnswer | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [answer, setAnswer] = useState<AnswerInput | undefined>(undefined);
+  const [error, setError] = useState<NodeControlError>();
   const [quarantineNodeId, setQuarantineNodeId] = useState<string | null>(null);
   const [timetravel, setTimetravel] = useState<LoopNodeTimetravelRequest | null>(null);
-  const [timetravelRefusal, setTimetravelRefusal] = useState<LoopControlAnswer | null>(null);
+  const [timetravelRefusal, setTimetravelRefusal] = useState<AnswerInput | null>(null);
   const [amendFieldErrors, setAmendFieldErrors] = useState<Readonly<Record<string, string>>>();
 
   const pauseNode = usePauseLoopNode();
@@ -139,7 +163,7 @@ export function useLoopNodeControls(
   const handleError = (failure: unknown, node: LoopNodeLifecycle) => {
     if (failure instanceof LoopLifecycleConflictError) {
       const conflict: LoopLifecycleConflictError = failure;
-      const resolved = loopControlAnswer({
+      const input: AnswerInput = {
         code: conflict.code,
         message: conflict.message,
         actualState: conflict.actualState,
@@ -149,17 +173,21 @@ export function useLoopNodeControls(
         winnerReason: conflict.winnerReason,
         winnerRequestedAt: conflict.winnerRequestedAt,
         subject: node.nodeId,
-      });
+      };
+      const resolved = loopControlAnswer(input, locale);
       // Information, not an error: the daemon answered, the state simply moved.
       toast.info(resolved.title, { description: resolved.detail });
-      setAnswer(resolved);
+      setAnswer(input);
       setError(undefined);
       return;
     }
-    const message = failure instanceof Error ? failure.message : "The request did not go through";
-    toast.error(message);
+    const issue: NodeControlError = {
+      kind: "request",
+      ...(failure instanceof Error ? { message: failure.message } : {}),
+    };
+    toast.error(nodeControlErrorMessage(issue, locale));
     setAnswer(undefined);
-    setError(message);
+    setError(issue);
   };
 
   const onVerb = (verb: LoopNodeVerb, node: LoopNodeLifecycle) => {
@@ -179,13 +207,17 @@ export function useLoopNodeControls(
   };
 
   const handleTimetravelFailure = (failure: unknown, node: LoopNodeLifecycle) => {
-    const resolved = timetravelAnswer(failure, node.nodeId);
-    if (resolved) {
+    const input = timetravelAnswerInput(failure, node.nodeId);
+    if (input) {
+      const resolved = loopControlAnswer(input, locale);
       toast.info(resolved.title, { description: resolved.detail });
-      setTimetravelRefusal(resolved);
+      setTimetravelRefusal(input);
       return;
     }
-    const message = failure instanceof Error ? failure.message : "The request did not go through";
+    const message =
+      failure instanceof Error
+        ? failure.message
+        : m.shell_apps_the_request_did_not_go_through({}, { locale });
     toast.error(message);
     setTimetravelRefusal(null);
   };
@@ -214,7 +246,7 @@ export function useLoopNodeControls(
           reason: trimmedReason === "" ? undefined : trimmedReason,
         },
       });
-      toast.success(`${node.nodeId} output amended`);
+      toast.success(m.shell_apps_output_amended({ nodeId: node.nodeId }, { locale }));
       closeTimetravel();
     } catch (failure) {
       if (failure instanceof LoopInputValidationError) {
@@ -245,7 +277,12 @@ export function useLoopNodeControls(
           reason: trimmedReason === "" ? undefined : trimmedReason,
         },
       });
-      toast.success(`Generation ${result.generation} opened from ${node.nodeId}`);
+      toast.success(
+        m.shell_apps_generation_opened_from(
+          { generation: result.generation, nodeId: node.nodeId },
+          { locale }
+        )
+      );
       closeTimetravel();
     } catch (failure) {
       handleTimetravelFailure(failure, node);
@@ -265,7 +302,10 @@ export function useLoopNodeControls(
       case "pause":
         pauseNode.mutate(
           { ...target, data: { mode: mode ?? "drain", ...reasonBody } },
-          { onSuccess: onSuccess(`${node.nodeId} paused`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_paused_2({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       case "resume":
@@ -273,7 +313,10 @@ export function useLoopNodeControls(
       case "resume-immediate":
         resumeNode.mutate(
           { ...target, data: { mode: mode ?? "plain" } },
-          { onSuccess: onSuccess(`${node.nodeId} resumed`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_resumed({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       case "resume-wait": {
@@ -284,17 +327,16 @@ export function useLoopNodeControls(
           parsed = payload && payload.trim() !== "" ? JSON.parse(payload) : {};
         } catch (parseError) {
           setAnswer(undefined);
-          setError(
-            `That payload isn't valid JSON: ${
-              parseError instanceof Error ? parseError.message : "unparseable"
-            }`
-          );
+          setError({
+            kind: "invalidPayload",
+            ...(parseError instanceof Error ? { message: parseError.message } : {}),
+          });
           return;
         }
         const itemIndex = loopNodeWaitResumeItemIndex(node);
         if (itemIndex === undefined) {
           setAnswer(undefined);
-          setError("This wait is no longer open.");
+          setError({ kind: "closedWait" });
           return;
         }
         resumeNode.mutate(
@@ -302,14 +344,20 @@ export function useLoopNodeControls(
             ...target,
             data: { mode: "plain", item_index: itemIndex, payload: parsed },
           },
-          { onSuccess: onSuccess(`${node.nodeId} resumed`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_resumed({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       }
       case "cancel":
         cancelNode.mutate(
           { ...target, data: reasonBody },
-          { onSuccess: onSuccess(`${node.nodeId} canceled`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_canceled({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       case "requeue":
@@ -317,7 +365,7 @@ export function useLoopNodeControls(
           { ...target, data: reasonBody },
           {
             onSuccess: () => {
-              toast.success(`${node.nodeId} requeued`);
+              toast.success(m.shell_apps_requeued({ nodeId: node.nodeId }, { locale }));
               closeDialog();
               setQuarantineNodeId(null);
             },
@@ -334,8 +382,8 @@ export function useLoopNodeControls(
   const rerunNode = timetravel?.verb === "rerun" ? timetravel.node : null;
   return {
     request,
-    answer,
-    error,
+    answer: answer && loopControlAnswer(answer, locale),
+    error: error && nodeControlErrorMessage(error, locale),
     isPending,
 
     isBusy: isPending || isTimetravelPending,
@@ -355,7 +403,7 @@ export function useLoopNodeControls(
     amendFieldErrors,
     rerunNode,
     rerunSet: buildRerunSet(context.graph, rerunNode?.nodeId ?? ""),
-    timetravelAnswer: timetravelRefusal,
+    timetravelAnswer: timetravelRefusal && loopControlAnswer(timetravelRefusal, locale),
     isTimetravelPending,
     commitAmend,
     commitRerun,

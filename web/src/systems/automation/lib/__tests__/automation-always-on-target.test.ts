@@ -139,14 +139,69 @@ describe("always-on trigger request", () => {
     expect(plain.create).not.toHaveProperty("workspace_id", "ws_alpha");
   });
 
-  it("falls back to Ask an agent when the start becomes a schedule", () => {
-    const draft = setAutomationFormDoes(
-      createAutomationFormDraft("ws_alpha", { start: "event" }),
+  it("IT-008 preserves always-on target, timezone, responsibility fields and required reads across Trigger <-> Schedule switches", () => {
+    const initial = setAutomationFormDoes(
+      {
+        ...createAutomationFormDraft("ws_alpha", { start: "schedule" }),
+        name: "ana-reply-watch",
+        agent_name: "triage",
+        target_instance_scope: "ws_alpha",
+        prompt: "Check whether Ana replied to the Q3 contract thread.",
+        schedule: { mode: "every", interval: "30m", timezone: "America/Sao_Paulo" },
+        delivery_mode: "report_always",
+        expires_at: "2026-10-15T18:00:00Z",
+        respect_quiet_window: false,
+        required_reads: [
+          {
+            id: "ana-thread",
+            tool: "mcp__gmail__get_thread",
+            expected_args: { threadId: "18f2a9c" },
+            require_complete: true,
+          },
+        ],
+      },
       "always-on",
       "ws_alpha"
     );
-    const scheduled = setAutomationFormStart(draft, "schedule");
-    expect(scheduled.target_kind).toBe("agent");
-    expect(scheduled.target_instance_scope).toBeUndefined();
+
+    const asEvent = setAutomationFormStart(initial, "event");
+    expect(asEvent.target_kind).toBe("agent_instance");
+    expect(asEvent.workspace_id).toBe("ws_alpha");
+    expect(asEvent.target_instance_scope).toBe("ws_alpha");
+    expect(asEvent.schedule.timezone).toBe("America/Sao_Paulo");
+    expect(asEvent.delivery_mode).toBe("report_always");
+    expect(asEvent.expires_at).toBe("2026-10-15T18:00:00Z");
+    expect(asEvent.respect_quiet_window).toBe(false);
+    expect(asEvent.required_reads).toEqual(initial.required_reads);
+
+    const backToSchedule = setAutomationFormStart(asEvent, "schedule");
+    expect(backToSchedule.target_kind).toBe("agent_instance");
+    expect(backToSchedule.workspace_id).toBe("ws_alpha");
+    expect(backToSchedule.target_instance_scope).toBe("ws_alpha");
+    expect(backToSchedule.schedule.timezone).toBe("America/Sao_Paulo");
+    expect(backToSchedule.delivery_mode).toBe("report_always");
+    expect(backToSchedule.expires_at).toBe("2026-10-15T18:00:00Z");
+    expect(backToSchedule.respect_quiet_window).toBe(false);
+    expect(backToSchedule.required_reads).toEqual(initial.required_reads);
+
+    const request = buildAutomationFormRequest(backToSchedule);
+    expect(request.entity).toBe("job");
+    expect(request.create).toMatchObject({
+      target_kind: "agent_instance",
+      target_instance_scope: "ws_alpha",
+      agent_name: "triage",
+      schedule: { mode: "every", interval: "30m", timezone: "America/Sao_Paulo" },
+      delivery_mode: "report_always",
+      expires_at: "2026-10-15T18:00:00Z",
+      respect_quiet_window: false,
+      required_reads: [
+        {
+          id: "ana-thread",
+          tool: "mcp__gmail__get_thread",
+          expected_args: { threadId: "18f2a9c" },
+          require_complete: true,
+        },
+      ],
+    });
   });
 });

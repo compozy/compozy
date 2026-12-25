@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Markdown, MetadataList } from "@compozy/ui";
 
 import type { CmdPaletteViewAction, CmdPaletteViewDetail } from "../lib/cmd-palette-types";
@@ -10,20 +12,21 @@ export function PaletteDetailView({
   detail: CmdPaletteViewDetail | null;
   onAction?: (action: CmdPaletteViewAction) => void;
 }) {
+  const locale = useLocale();
   if (detail === null) {
     return (
       <aside
         className="min-w-0 p-4 text-small-body text-muted-foreground"
         data-testid="palette-detail-empty"
       >
-        Select an item to inspect it.
+        {m.shell_select_an_item_to_inspect_it({}, { locale })}
       </aside>
     );
   }
   if (detail.is_loading) {
     return (
       <aside className="min-w-0 p-4" data-testid="palette-detail-loading">
-        <OsPaletteDetailSkeleton label="Loading details" />
+        <OsPaletteDetailSkeleton label={m.shell_loading_details({}, { locale })} />
       </aside>
     );
   }
@@ -31,7 +34,7 @@ export function PaletteDetailView({
     <aside
       className="min-w-0 p-4 wrap-anywhere"
       data-testid="palette-detail-pane"
-      aria-label="Item details"
+      aria-label={m.shell_item_details({}, { locale })}
     >
       {detail.markdown ? <Markdown compact>{detail.markdown}</Markdown> : null}
       {detail.metadata && detail.metadata.length > 0 ? (

@@ -13,31 +13,34 @@ import (
 
 // PendingInput is one durable input waiting for dispatch.
 type PendingInput struct {
-	HeldReason       string
-	HeldInstanceID   string
-	Held             bool
-	Origin           json.RawMessage
-	SyntheticKind    string
-	ID               string
-	SessionID        string
-	OwnerKind        string
-	OwnerID          string
-	MessageID        string
-	IdempotencyKey   string
-	TargetTurnID     string
-	Status           string
-	Mode             BusyInputMode
-	Delivery         string
-	SteerDelivery    store.SteerDeliveryMode
-	Text             string
-	QueueGeneration  int64
-	EnqueuedAt       time.Time
-	Runtime          *RuntimeSelection
-	SkillInvocations []commandpkg.Invocation
-	Mentions         []mention.Mention
-	Attachments      []AttachmentMeta
+	BrowserAnnotations []PromptBrowserAnnotation
+	HeldReason         string
+	HeldInstanceID     string
+	Held               bool
+	Origin             json.RawMessage
+	SyntheticKind      string
+	ID                 string
+	SessionID          string
+	OwnerKind          string
+	OwnerID            string
+	MessageID          string
+	IdempotencyKey     string
+	TargetTurnID       string
+	Status             string
+	Mode               BusyInputMode
+	Delivery           string
+	SteerDelivery      store.SteerDeliveryMode
+	Text               string
+	QueueGeneration    int64
+	EnqueuedAt         time.Time
+	Runtime            *RuntimeSelection
+	SkillInvocations   []commandpkg.Invocation
+	Mentions           []mention.Mention
+	Attachments        []AttachmentMeta
 	// CoalescedWakes counts the wakes a coalesced row carries; zero for any other row.
 	CoalescedWakes int
+	// HeldUntil is the time at which the provider accepts work again. Other holds have no end time.
+	HeldUntil *time.Time
 }
 
 type ClearPendingInputsResult struct {
@@ -76,11 +79,16 @@ const (
 
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
-	InstanceTarget *store.InstancePromptTarget
+	BrowserAnnotations []PromptBrowserAnnotation
+	// ExtensionReplayBinding identifies the host-authorized instance and request for a reserved prompt.
+	ExtensionReplayBinding string `json:"-"`
+	InstanceTarget         *store.InstancePromptTarget
 	// humanSpawnOrigin is attested by SendSpawnPrompt, never by a public request.
 	humanSpawnOrigin bool
-	Origin           *acp.PromptOriginMeta
-	NotifyOnComplete bool
+	// RequireSenderReservation restricts a background extension to a previously authorized sender.
+	RequireSenderReservation bool `json:"-"`
+	Origin                   *acp.PromptOriginMeta
+	NotifyOnComplete         bool
 	// Supersede replaces the same sender's older queued entry to the same target.
 	Supersede         bool
 	Message           string
@@ -94,6 +102,10 @@ type SendPromptOpts struct {
 	DeliveryContext   context.Context
 	Caller            PromptCaller
 	AllowCommands     bool
+	// ForceAgentCommand delivers the exact authored command text as an agent
+	// command, skipping skill and mention parsing. It is set only by the command
+	// admission path and still requires AllowCommands plus human ingress.
+	ForceAgentCommand bool
 	Attachments       []AttachmentMeta
 }
 
@@ -131,12 +143,13 @@ type SendPromptResult struct {
 
 // SteerPromptOpts carries one explicitly identified steering command.
 type SteerPromptOpts struct {
-	Attachments    []AttachmentMeta
-	Message        string
-	MessageID      string
-	IdempotencyKey string
-	ExpectedTurnID string
-	Runtime        *RuntimeSelection
-	AllowCommands  bool
-	Caller         PromptCaller
+	BrowserAnnotations []PromptBrowserAnnotation
+	Attachments        []AttachmentMeta
+	Message            string
+	MessageID          string
+	IdempotencyKey     string
+	ExpectedTurnID     string
+	Runtime            *RuntimeSelection
+	AllowCommands      bool
+	Caller             PromptCaller
 }

@@ -1,6 +1,10 @@
 package contract
 
-import "github.com/compozy/compozy/internal/remoteproto"
+import (
+	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+)
 
 // SessionsResponse wraps the shared session list payload.
 type SessionsResponse struct {
@@ -56,6 +60,9 @@ type SessionApprovalResponse struct {
 	RequestID        string `json:"request_id"`
 	Decision         string `json:"decision"`
 	ResolvedDecision string `json:"resolved_decision,omitempty"`
+	// ResolvedBy names the actor whose answer won, such as device:<id> or operator.
+	ResolvedBy string     `json:"resolved_by,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
 // AgentsResponse wraps the shared agent list payload.
@@ -158,9 +165,14 @@ type HookEventsResponse struct {
 	Events []HookEventPayload `json:"events"`
 }
 
-// LogsListResponse wraps the runtime logs payload.
+// LogsListResponse is one page of the runtime logs. A truncated page has more matching rows: read them
+// with the same filters and before_seq = next_before_seq, or after_seq = next_after_seq for a page that
+// used after_seq.
 type LogsListResponse struct {
-	Events []LogEventPayload `json:"events"`
+	Events        []LogEventPayload `json:"events"`
+	Truncated     bool              `json:"truncated"`
+	NextBeforeSeq int64             `json:"next_before_seq,omitzero"`
+	NextAfterSeq  int64             `json:"next_after_seq,omitzero"`
 }
 
 // WorkspacesResponse wraps the shared workspace list payload.

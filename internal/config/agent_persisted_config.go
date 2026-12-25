@@ -27,7 +27,12 @@ var retiredAgentKindTable = []string{AgentsDirName, retiredAgentKind}
 // The agents table is rendered as a unit and verified against the expected decoded values. A
 // document that does not parse is returned unchanged, so the config decoder reports the syntax
 // error with its position instead of a migration failure.
+var retiredAgentKindBytes = []byte(retiredAgentKind)
+
 func migrateRetiredAlwaysOnTable(contents []byte, source string) ([]byte, []string, error) {
+	if !bytesContainsAny(contents, retiredAgentKindBytes) {
+		return contents, nil, nil
+	}
 	var values map[string]any
 	if _, err := burnttoml.Decode(string(contents), &values); err != nil {
 		return contents, nil, nil

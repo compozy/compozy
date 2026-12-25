@@ -1,0 +1,53 @@
+---
+title: "compozy session move-to-computer status"
+description: "Consultar o status de uma transferência entre computadores"
+---
+
+## compozy session move-to-computer status
+
+Consultar o status de uma transferência entre computadores
+
+### Sinopse
+
+Consulte uma transferência entre computadores pelo ID. Se este computador desconhecer a transferência, o controlador consulta os computadores vinculados. A leitura não assume nem conduz a transferência.
+
+```
+compozy session move-to-computer status <move-id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session move-to-computer status mv_01JF8Q2Z7K4T --json
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para status
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session move-to-computer status <move-id> -o json
+```

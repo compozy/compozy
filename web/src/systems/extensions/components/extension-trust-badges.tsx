@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { extensionSourceKindLabel } from "../lib/extension-source-kind";
@@ -11,9 +14,10 @@ import {
   EXTENSION_OVERRIDES_PUBLISHED_LABEL,
 } from "./extension-trust-badge-constants";
 
-const DIGEST_MATCHED_HINT =
-  "Integrity only: the downloaded archive matches its published digest. It does not verify the publisher.";
-const CHECKSUM_VERIFIED_HINT = "The catalog pins this archive's checksum for a curated entry.";
+const digestMatchedHintForLocale = (locale = getLocale()) =>
+  m.extensions_integrity_only_the_downloaded_archive_matches_its_published({}, { locale });
+const checksumVerifiedHintForLocale = (locale = getLocale()) =>
+  m.extensions_the_catalog_pins_this_archives_checksum_for_a({}, { locale });
 
 function BadgeWithHint({
   hint,
@@ -46,10 +50,12 @@ function BadgeWithHint({
  * badge marks the exception, not the rule.
  */
 export function ExtensionFormatBadge({ format }: { format?: string | null }) {
+  const locale = useLocale();
+
   if (format?.trim() !== EXTENSION_AGENT_PLUGIN_FORMAT) return null;
   return (
     <Pill data-testid="extension-format-badge" mono size="xs">
-      {EXTENSION_AGENT_PLUGIN_LABEL}
+      {EXTENSION_AGENT_PLUGIN_LABEL(locale)}
     </Pill>
   );
 }
@@ -68,6 +74,8 @@ export function ExtensionTrustBadges({
   showRegistryTier?: boolean;
   showSource?: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {facts.dev ? (
@@ -77,13 +85,13 @@ export function ExtensionTrustBadges({
       ) : null}
       {facts.overridesPublished ? (
         <Pill data-testid="extension-overrides-published-badge" mono size="xs" tone="warning">
-          {EXTENSION_OVERRIDES_PUBLISHED_LABEL}
+          {EXTENSION_OVERRIDES_PUBLISHED_LABEL(locale)}
         </Pill>
       ) : null}
       {/* A dev overlay already says `dev`; repeating it as the source adds no information. */}
       {showSource && !(facts.dev && facts.source === EXTENSION_DEV_LABEL) ? (
         <Pill data-testid="extension-source-badge" mono size="xs">
-          {extensionSourceKindLabel(facts.source)}
+          {extensionSourceKindLabel(facts.source, locale)}
         </Pill>
       ) : null}
       {showRegistryTier && facts.registryTier ? (
@@ -93,16 +101,16 @@ export function ExtensionTrustBadges({
       ) : null}
       {facts.digestMatched ? (
         <BadgeWithHint
-          hint={DIGEST_MATCHED_HINT}
-          label={EXTENSION_DIGEST_MATCHED_LABEL}
+          hint={digestMatchedHintForLocale(locale)}
+          label={EXTENSION_DIGEST_MATCHED_LABEL(locale)}
           testId="extension-digest-matched-badge"
           tone="info"
         />
       ) : null}
       {facts.checksumVerified ? (
         <BadgeWithHint
-          hint={CHECKSUM_VERIFIED_HINT}
-          label={EXTENSION_CHECKSUM_VERIFIED_LABEL}
+          hint={checksumVerifiedHintForLocale(locale)}
+          label={EXTENSION_CHECKSUM_VERIFIED_LABEL(locale)}
           testId="extension-checksum-verified-badge"
           tone="success"
         />

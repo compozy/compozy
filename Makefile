@@ -8,7 +8,7 @@ else
 MAGE_RUN = $(MAGE)
 endif
 
-.PHONY: go-fixture-check deps deps-check fmt fmt-check lint go-lint source-policy source-size product-language-check test test-integration test-e2e-runtime test-e2e-web test-e2e-desktop test-e2e-desktop-nightly test-e2e test-e2e-nightly codegen codegen-check build build-go cross-build-windows boundaries verify help bun-lint bun-typecheck bun-test installer-check demo-seed desktop-dev desktop-build desktop-test desktop-lint
+.PHONY: go-fixture-check deps deps-check fmt fmt-check lint go-lint source-policy source-size product-language-check test test-integration test-e2e-runtime test-e2e-web test-e2e-desktop test-e2e-desktop-nightly test-e2e test-e2e-nightly test-e2e-nightly-only codegen codegen-check build build-go cross-build-windows boundaries verify help bun-lint bun-typecheck bun-test installer-check demo-seed desktop-dev desktop-build desktop-test desktop-lint
 
 DEMO_HOME ?= $(HOME)/.compozy-demo
 DEMO_PORT ?= 2124
@@ -57,10 +57,11 @@ test-e2e-web:
 	@$(MAGE_RUN) testE2EWeb
 
 test-e2e-desktop: web-build desktop-build
-	@runner=""; \
-	if [ "$$(uname -s)" = "Linux" ]; then runner="xvfb-run -a desktop/scripts/run-e2e-linux.sh"; fi; \
-	if [ -n "$$runner" ]; then $$runner; exit $$?; fi; \
-	$$runner bun run --cwd desktop test:e2e
+	@if [ "$$(uname -s)" = "Linux" ]; then \
+		xvfb-run -a -s "-screen 0 2560x1440x24" desktop/scripts/run-e2e-linux.sh; \
+	else \
+		bun run --cwd desktop test:e2e; \
+	fi
 
 test-e2e-desktop-nightly: web-build desktop-build
 	@runner=""; \
@@ -73,6 +74,9 @@ test-e2e:
 
 test-e2e-nightly:
 	@$(MAGE_RUN) testE2ENightly
+
+test-e2e-nightly-only:
+	@$(MAGE_RUN) testE2ENightlyOnly
 
 codegen:
 	@$(MAGE_RUN) codegen
@@ -115,9 +119,10 @@ installer-check:
 .PHONY: demo-seed-desktop demo-live
 
 # Holds running, Waiting and needs-you sessions on the seeded home until Ctrl-C.
+# DEMO_LIVE_FLAGS selects the states, for example "--live-swarm=false --live-rearm-delay=3m".
 demo-live: build web-build
 	@go build -o bin/acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
-	@go run ./scripts/demo-seed --home "$(DEMO_HOME)" --live
+	@go run ./scripts/demo-seed --home "$(DEMO_HOME)" --live $(DEMO_LIVE_FLAGS)
 
 
 demo-seed: build web-build

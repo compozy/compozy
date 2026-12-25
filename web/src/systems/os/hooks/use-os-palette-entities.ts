@@ -1,26 +1,11 @@
-import {
-  sessionIdOfWindowInstanceKey,
-  sessionWindowRouteComputer,
-} from "../lib/session-window-identity";
+import { useLocale } from "@compozy/i18n/react";
+import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { shallowEqual } from "@xstate/store";
-import { useEffect, useSyncExternalStore } from "react";
-
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
+import type { ProfileOwner } from "@/systems/profiles";
+import type { SessionFindTarget, SessionSearchResultView } from "@/systems/session";
 import {
-  getSessionDisplayTitle,
-  useSessionAgentLabelOf,
-  type SessionAgentLabelOf,
-  linkNumber,
-  useRemoteSessionsFanout,
-  useSessionCatalog,
-  useSessionMoveToComputerOffered,
-  useSessionSameSetupOffered,
-  type SessionPayload,
-} from "@/systems/session";
-import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
-import {
-  DESTINATION_COPY,
   SHELL_WORKTREE_SCOPE,
   useScopedWorktreeFilter,
   useWorktreeAggregate,
@@ -29,31 +14,21 @@ import {
   type WorktreeNestEntry,
 } from "@/systems/workspace";
 
-import { getOsAppDescriptor, osAppId } from "../lib/app-catalog";
-import { isNeedsYouSession } from "../lib/attention-model";
+import { osAppId } from "../lib/app-catalog";
 import type { OsAppId, OsWindowRoute, OsDesktopRuntimeStore } from "../lib/os-types";
-import {
-  pruneWindowSlotStores,
-  subscribeWindowSlotRegistry,
-  windowSlotRegistryVersion,
-  windowSlotSnapshot,
-} from "../lib/window-slot-registry";
-import { composePaletteSessionPage, keepServerSessions } from "../lib/palette-session-filters";
-import {
-  LINK_COMMAND,
-  MOVE_TO_COMPUTER_COMMAND,
-  MOVE_UNDER_COMMAND,
-  SAME_SETUP_COMMAND,
-} from "../lib/palette-session-commands";
-import {
-  groupWorktreeAggregate,
-  mergeRemotePaletteSessions,
-  projectPaletteWorktrees,
-} from "../lib/palette-remote-sessions";
+import { usePaletteFocusedSessionCommands } from "./use-os-palette-focused-session-commands";
+import { groupWorktreeAggregate, projectPaletteWorktrees } from "../lib/palette-remote-sessions";
 export { groupWorktreeAggregate };
 import { applyPaletteWorktreeSelection } from "../lib/os-palette-worktree-selection";
 import { useDesktop } from "./use-desktop";
+import { usePaletteTabs } from "./use-os-palette-tabs";
+import {
+  useOsPaletteSessionResults,
+  type OsPaletteSessionResults,
+  type UseOsPaletteSessionResultsOptions,
+} from "./use-os-palette-session-results";
 import type { CmdPaletteRankSignals } from "../lib/cmd-palette-types";
+import { paletteEntityQueryEnabled } from "../lib/palette-entity-query";
 import { normalizeRankingText } from "../lib/ranking/normalize";
 import { rankCandidates } from "../lib/ranking/rank";
 
@@ -67,6 +42,7 @@ export interface OsPaletteTabResult {
 
 export interface OsPaletteSessionResult {
   sessionId: string;
+  /** The row answers an earlier text, so it does not open. */
   busy?: boolean;
   title: string;
   agentName: string;
@@ -79,11 +55,13 @@ export interface OsPaletteSessionResult {
   computerName?: string;
   computerOffline?: boolean;
   route: OsWindowRoute;
+  /** The content of the row when a text found the session. */
+  view?: SessionSearchResultView;
+  /** The message that the session opens at, with the words that Find shows. */
+  find?: SessionFindTarget;
 }
 
-export interface OsPaletteEntities {
-  readonly sessions: readonly OsPaletteSessionResult[];
-  readonly sessionTotal: number;
+export interface OsPaletteEntities extends OsPaletteSessionResults {
   /** Every open tab across windows and desktops (US-021); empty hides the group. */
   readonly tabs: readonly OsPaletteTabResult[];
   readonly tabTotal: number;
@@ -91,14 +69,11 @@ export interface OsPaletteEntities {
   readonly worktrees: readonly OsPaletteWorktreeResult[];
   readonly worktreeTotal: number;
   selectWorktree(entry: OsPaletteWorktreeResult): void;
-  /** The focused session, when the query reaches its link command. */
   readonly linkSessionId?: string | null;
-  /** The focused session, when the query reaches its Move under… command. */
   readonly moveSessionId?: string | null;
-  /** The focused session, when the query reaches its New session with same setup command. */
   readonly sameSetupSessionId?: string | null;
-  /** The focused session, when the query reaches its Continue on another computer command. */
   readonly moveToComputerSessionId?: string | null;
+  readonly rewindSessionId?: string | null;
 }
 
 export interface OsPaletteWorktreeResult extends WorktreeNestEntry {
@@ -111,12 +86,14 @@ export interface UseOsPaletteEntitiesOptions {
   readonly activeWorkspaceId: string | null;
   /** `null` while the destination is unsettled: no session read runs. */
   readonly dataScope: DataScope | null;
+  /** The operator sent the text in the field to every project. */
+  readonly searchAllProjects?: boolean;
   /** The empty tab being replaced, so it never offers itself as a destination. */
   readonly destinationWindowId: string | null;
   readonly destination: boolean;
   readonly query: string;
   readonly signals: CmdPaletteRankSignals | null;
-  readonly workspaces: ReadonlyArray<{ id: string; name: string }>;
+  readonly workspaces: UseOsPaletteSessionResultsOptions["workspaces"];
 }
 
 function rankEntityRows<T>(
@@ -124,8 +101,7 @@ function rankEntityRows<T>(
   identify: (row: T) => { id: string; label: string; keywords?: readonly string[] },
   group: string,
   query: string,
-  signals: CmdPaletteRankSignals | null,
-  keepEmptyQuery: boolean
+  signals: CmdPaletteRankSignals | null
 ): { rows: readonly T[]; total: number } {
   if (signals === null) {
     const needle = normalizeRankingText(query).text;
@@ -142,7 +118,7 @@ function rankEntityRows<T>(
   }
   const normalizedLength = query.trim().normalize("NFKD").length;
   if (normalizedLength < signals.weights.min_entity_query_length) {
-    return keepEmptyQuery ? { rows, total: rows.length } : { rows: [], total: 0 };
+    return { rows: [], total: 0 };
   }
   if (normalizedLength > signals.weights.max_query_length) return { rows: [], total: 0 };
   const ranked = rankCandidates(
@@ -204,33 +180,25 @@ function paletteFocusedSessionCommand(
     id => ({ id, label: command.label, keywords: command.keywords }),
     "Session",
     query,
-    signals,
-    false
+    signals
   );
   return ranked.rows[0] ?? null;
 }
 
-/**
- * Entity rows the palette has always carried — sessions, open tabs and ready
- * worktrees — sourced for the projection.
- *
- * They are entities, not commands: the registry describes what the OS can *do*,
- * while these describe what it currently *holds*. The personalization slice
- * generalises this to every daemon domain; the shape here is what it grows from.
- */
+/** Entity rows the palette carries — sessions, open tabs, ready worktrees, and focused-session commands. */
 export function useOsPaletteEntities({
   open,
   activeWorkspaceId,
   dataScope,
+  searchAllProjects = false,
   destinationWindowId,
   destination,
   query,
   signals,
   workspaces,
 }: UseOsPaletteEntitiesOptions): OsPaletteEntities {
-  const remoteQuery = useDebouncedValue(query.trim());
-  const searchPending = remoteQuery !== query.trim();
-  const profile = useProfileReadScope();
+  const locale = useLocale();
+  const settledQuery = useDebouncedValue(query.trim());
   const queryEnabled = paletteEntityQueryEnabled(destination, query, signals);
   const focus = usePaletteFocus(open);
   const worktreeScopeId = focus?.worktreeScopeId ?? SHELL_WORKTREE_SCOPE;
@@ -247,92 +215,55 @@ export function useOsPaletteEntities({
   const worktreeFilter = useScopedWorktreeFilter(activeWorkspaceId, worktreeScopeId, {
     enabled: open && project,
   });
-  const sessionSearch = paletteSessionSearchAvailability({
+  const { localSessions, ...sessionResults } = useOsPaletteSessionResults({
     open,
     dataScope,
     destination,
+    query,
+    searchAllProjects,
+    settledQuery,
     signals,
-    query: remoteQuery,
+    workspaces,
+    worktree: worktreeFilter,
   });
-  const sessions = useSessionCatalog(
-    dataScope,
-    {
-      limit: 100,
-      q: remoteQuery,
-      search_fields: "title_agent",
-      ...(project ? { worktree: worktreeFilter.worktreeId } : {}),
-    },
-    sessionSearch.local && worktreeFilter.resolved
-  );
-  const remoteSessions = useRemoteSessionsFanout({
-    enabled: sessionSearch.remote,
-    filters: { q: remoteQuery, search_fields: "title_agent" },
+  const {
+    linkSessionId,
+    moveSessionId,
+    sameSetupSessionId,
+    moveToComputerSessionId,
+    rewindSessionId,
+  } = usePaletteFocusedSessionCommands({
+    focus,
+    query,
+    destination,
+    signals,
+    matchFocusedCommand: paletteFocusedSessionCommand,
   });
-  const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
-  const sessionRows = mergeRemotePaletteSessions(
-    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, {
-      dataScope,
-      workspaces,
-      query: remoteQuery,
-    }),
-    remoteSessions.remoteSessions
-  );
-  const focusedCommand = (command: { label: string; keywords: string[] }) =>
-    paletteFocusedSessionCommand(focus?.sessionId ?? null, command, query, destination, signals);
-  const linkSessionId = focusedCommand(LINK_COMMAND);
-  const moveSessionId = focus?.remote ? null : focusedCommand(MOVE_UNDER_COMMAND);
-  // Only a focused window that can start it listens (a live, local user session).
-  const sameSetupCandidate = focus?.remote ? null : focusedCommand(SAME_SETUP_COMMAND);
-  const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
-  const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
-  // Only a focused window whose host can start the move listens (`_uiux.md` S1).
-  const moveToComputerCandidate = sessionIdOfWindowInstanceKey(
-    focusedCommand(MOVE_TO_COMPUTER_COMMAND),
-    focus?.computerId
-  );
-  const moveToComputerOffered = useSessionMoveToComputerOffered(moveToComputerCandidate);
-  const moveToComputerSessionId = moveToComputerOffered ? moveToComputerCandidate : null;
-  const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
+  const tabs = usePaletteTabs(open, destinationWindowId, localSessions);
 
   const worktrees = projectPaletteWorktrees(
     dataScope,
     workspaces,
     worktreeListings,
-    worktreesQuery.data
+    worktreesQuery.data,
+    locale
   );
-  const rankedRows = rankEntityRows(
-    sessionRows,
-    row => ({
-      id: row.sessionId,
-      label: row.title,
-      keywords: [row.agentName, ...(row.owner === undefined ? [] : [row.owner.name])],
-    }),
-    "Sessions",
-    remoteQuery,
-    signals,
-    destination
-  );
-  const rankedSessions = sessionSearch.queried
-    ? keepServerSessions(rankedRows, sessionRows, signals?.weights.entity_section_visible_cap)
-    : rankedRows;
   const rankedTabs = rankEntityRows(
     tabs,
     row => ({ id: row.windowId, label: row.label, keywords: [row.desktopName] }),
     "Tabs",
     query,
-    signals,
-    false
+    signals
   );
   const rankedWorktrees = rankEntityRows(
     worktrees,
     row => ({ id: row.key, label: row.name, keywords: [row.branch] }),
     "Worktrees",
     query,
-    signals,
-    false
+    signals
   );
   return {
-    ...composePaletteSessionPage(sessionRows, rankedSessions, searchPending, sessions.paging),
+    ...sessionResults,
     tabs: rankedTabs.rows,
     tabTotal: rankedTabs.total,
     worktrees: rankedWorktrees.rows,
@@ -341,6 +272,7 @@ export function useOsPaletteEntities({
     moveSessionId,
     sameSetupSessionId,
     moveToComputerSessionId,
+    rewindSessionId,
     selectWorktree: entry =>
       applyPaletteWorktreeSelection({
         worktreeScopeId,
@@ -348,153 +280,4 @@ export function useOsPaletteEntities({
         entry,
       }),
   };
-}
-
-function paletteSessionSearchAvailability({
-  open,
-  dataScope,
-  destination,
-  signals,
-  query,
-}: Pick<UseOsPaletteEntitiesOptions, "open" | "dataScope" | "destination" | "signals" | "query">) {
-  const rankedSearch = paletteEntityQueryEnabled(destination, query, signals);
-  // The remote catalog can search even when the controller has no local project for ranking.
-  const remote = open && dataScope !== null && (rankedSearch || (signals === null && query !== ""));
-  return { local: open && rankedSearch, remote, queried: query !== "" && (rankedSearch || remote) };
-}
-
-function paletteEntityQueryEnabled(
-  destination: boolean,
-  query: string,
-  signals: CmdPaletteRankSignals | null
-): boolean {
-  const normalizedLength = query.trim().normalize("NFKD").length;
-  return (
-    destination ||
-    (signals !== null &&
-      normalizedLength >= signals.weights.min_entity_query_length &&
-      normalizedLength <= signals.weights.max_query_length)
-  );
-}
-
-/** `#944` when the query is that number and the session's lead carries it; never a guess. */
-function namedPullRequest(session: SessionPayload, query: string): string | undefined {
-  const lead = session.linked_work?.lead;
-  const number = lead ? linkNumber(lead) : null;
-  return number !== null && query.replace(/^#/, "") === String(number) ? `#${number}` : undefined;
-}
-
-function projectPaletteSessions(
-  sessions: readonly SessionPayload[],
-  profile: ReturnType<typeof useProfileReadScope>,
-  agentLabelOf: SessionAgentLabelOf,
-  {
-    dataScope,
-    workspaces,
-    query,
-  }: Pick<UseOsPaletteEntitiesOptions, "dataScope" | "workspaces" | "query">
-): OsPaletteSessionResult[] {
-  const scopedSessions = sessions.map(session => ({
-    session,
-    // Absent or empty is a User session.
-    workspaceId: session.workspace_id ?? "",
-  }));
-  const sessionRows: OsPaletteSessionResult[] = [];
-  const workspaceNameById = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  for (const { session, workspaceId } of scopedSessions) {
-    const agentName = session.agent_name?.trim() ?? "";
-    if (agentName === "") continue;
-    sessionRows.push({
-      sessionId: session.id,
-      title: getSessionDisplayTitle(session, agentLabelOf),
-      agentName,
-      workspaceId,
-      workspaceLabel:
-        dataScope?.kind === "all"
-          ? workspaceId === ""
-            ? DESTINATION_COPY.user
-            : (workspaceNameById.get(workspaceId) ?? workspaceId)
-          : undefined,
-      owner: profile.aggregate ? profile.ownerOf(session) : undefined,
-      pullRequestLabel: namedPullRequest(session, query),
-      route: {
-        pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(session.id)}`,
-        search: {},
-      },
-    });
-  }
-
-  return sessionRows;
-}
-
-const noopWindowSlotSubscribe = () => () => undefined;
-const closedWindowSlotVersion = () => 0;
-
-/** Reads live tab metadata only while visible; reopening observes the current stores. */
-export function usePaletteTabs(
-  open: boolean,
-  destinationWindowId: string | null,
-  sessions: readonly SessionPayload[]
-) {
-  // A closed palette has no tab rows. Do not wake its entity/query tree for
-  // geometry publications; opening reads the current projection immediately.
-  const desktopData = useDesktop(
-    state => (open ? { desktops: state.desktops, windows: state.windows } : null),
-    shallowEqual
-  );
-  useSyncExternalStore(
-    open ? subscribeWindowSlotRegistry : noopWindowSlotSubscribe,
-    open ? windowSlotRegistryVersion : closedWindowSlotVersion,
-    open ? windowSlotRegistryVersion : closedWindowSlotVersion
-  );
-  const liveWindowIds = Object.keys(desktopData?.windows ?? {}).join("\0");
-  useEffect(() => {
-    if (open) pruneWindowSlotStores(new Set(liveWindowIds.split("\0")));
-  }, [open, liveWindowIds]);
-
-  const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
-  const slots =
-    desktopData !== null
-      ? new Map(Object.values(desktopData.windows).map(win => [win.id, windowSlotSnapshot(win.id)]))
-      : new Map<string, ReturnType<typeof windowSlotSnapshot>>();
-  return desktopData === null
-    ? []
-    : projectPaletteTabs(open, destinationWindowId, sessions, desktopData, slots, agentLabelOf);
-}
-
-function projectPaletteTabs(
-  open: boolean,
-  destinationWindowId: string | null,
-  sessions: readonly SessionPayload[],
-  desktopData: Pick<OsDesktopRuntimeStore, "desktops" | "windows">,
-  slots: ReadonlyMap<string, ReturnType<typeof windowSlotSnapshot>>,
-  agentLabelOf: SessionAgentLabelOf
-): OsPaletteTabResult[] {
-  const tabs: OsPaletteTabResult[] = [];
-  if (open) {
-    const desktopNames = new Map(desktopData.desktops.map(desktop => [desktop.id, desktop.name]));
-    const sessionsById = new Map(sessions.map(session => [session.id, session]));
-    for (const win of Object.values(desktopData.windows)) {
-      const app = osAppId(win.app);
-      if (app === null) continue;
-      if (app === "new-tab" && win.id === destinationWindowId) continue;
-      const session = win.instanceKey !== null ? sessionsById.get(win.instanceKey) : undefined;
-      const slot = slots.get(win.id);
-      const label =
-        app === "session" && session
-          ? getSessionDisplayTitle(session, agentLabelOf)
-          : (slot?.tabLabel ??
-            (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title));
-      tabs.push({
-        windowId: win.id,
-        app,
-        label,
-        desktopName: desktopNames.get(win.desktopId) ?? "",
-        needsInput: session !== undefined && isNeedsYouSession(session),
-      });
-    }
-    tabs.sort((left, right) => left.label.localeCompare(right.label));
-  }
-
-  return tabs;
 }

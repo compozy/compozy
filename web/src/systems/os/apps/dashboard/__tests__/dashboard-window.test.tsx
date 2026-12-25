@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -76,7 +76,7 @@ async function renderWindow() {
   });
   const result = render(<RouterProvider router={router} />);
   await act(() => router.load());
-  return result;
+  return { ...result, router };
 }
 
 describe("DashboardWindow", () => {
@@ -89,9 +89,13 @@ describe("DashboardWindow", () => {
     desktop.windows["win-1"] = { desktopId: "desktop-1", shown: true };
   });
 
-  it("Should mount the home dashboard body while connected", async () => {
+  it("Should mount the home dashboard body while connected and report daemon connectivity independently", async () => {
     connection.status = "connected";
     await renderWindow();
+    expect(screen.getByTestId("home-connection-indicator")).toHaveAttribute(
+      "data-status",
+      "connected"
+    );
     expect(homeDashboardSpy).toHaveBeenCalledWith(expect.objectContaining({ liveEnabled: true }));
     expect(screen.queryByTestId("home-error")).toBeNull();
   });
@@ -107,6 +111,14 @@ describe("DashboardWindow", () => {
     connection.status = "connected";
     await renderWindow();
     expect(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+  });
+
+  it("Should open the cases from the window head, with no session or project yet", async () => {
+    connection.status = "connected";
+    sessionCreate.hasActiveWorkspace = false;
+    const { router } = await renderWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Cases" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cases"));
   });
 
   it("Should keep Home live while it remains visible without focus", async () => {

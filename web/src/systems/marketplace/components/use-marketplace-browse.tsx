@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useMarketplacePage } from "../hooks/use-marketplace-page";
 import { marketplaceKind, type MarketplaceSearch } from "../lib/marketplace-search";
 import { useAddMarketplaceDialog } from "./use-add-marketplace-dialog";
@@ -11,12 +13,20 @@ import { useMCPServerManagement } from "@/systems/settings";
  * (MCPs), row actions, every Add ▾ flow, the strip. Only the shown kind reads live data.
  */
 export function useMarketplaceBrowse(search: MarketplaceSearch, liveDataEnabled: boolean) {
+  const locale = useLocale();
+
   const query = search.q ?? "";
   const kind = marketplaceKind(search);
   const strip = useMarketplaceSearchStrip({
     kind,
-    label: kind === "mcps" ? "Search MCP servers" : "Search extensions",
-    placeholder: kind === "mcps" ? "Search MCP servers…" : "Search extensions…",
+    label:
+      kind === "mcps"
+        ? m.marketplace_search_mcp_servers_2({}, { locale })
+        : m.marketplace_search_extensions_2({}, { locale }),
+    placeholder:
+      kind === "mcps"
+        ? m.marketplace_search_mcp_servers({}, { locale })
+        : m.marketplace_search_extensions({}, { locale }),
     query,
     testId: "marketplace-search",
     to: "/marketplace",

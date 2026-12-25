@@ -24,7 +24,7 @@ import type { BrowserRuntime } from "../fixtures/runtime";
 import { browserAutomationOperatorFlowScenario } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 const execFileAsync = promisify(execFile);
 const automationFixture = path.resolve(
@@ -276,6 +276,9 @@ test("operator manages a dynamic job and verifies scheduled execution across dae
       .poll(async () => schedulerState(runtime, created.id).then(state => state?.registered))
       .toBe(true);
 
+    // The notices of the switch cover the window actions, and a notice stays while the pointer is on it.
+    await appPage.mouse.move(0, 0);
+    await expect(appPage.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
     await ui.detailRunNow.click();
     const completedRun = await waitForLatestRun(runtime, created.id, "completed");
     await expect(ui.run(completedRun.id)).toBeVisible();

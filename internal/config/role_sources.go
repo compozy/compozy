@@ -39,9 +39,7 @@ func CloneRoleFieldSources(sources RoleFieldSources) RoleFieldSources {
 	}
 	cloned := make(RoleFieldSources, len(sources))
 	for role, fields := range sources {
-		clonedFields := make(map[string]string, len(fields))
-		maps.Copy(clonedFields, fields)
-		cloned[role] = clonedFields
+		cloned[role] = maps.Clone(fields)
 	}
 	return cloned
 }

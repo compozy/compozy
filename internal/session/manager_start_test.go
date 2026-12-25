@@ -64,6 +64,33 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			}
 		},
 	)
+	t.Run("Should keep verdict-only sessions at deny-all under a full-access agent override", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace.Config.Agents.Overrides = map[string]compozyconfig.AgentOverride{
+			"coder": {Permissions: string(compozyconfig.PermissionModeApproveAll)},
+		}
+		h.resolver.upsert(&workspace)
+
+		created, err := h.manager.Create(t.Context(), new(CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, RuntimeMode: RuntimeModeVerdictOnly,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		start := h.driver.startCalls[0]
+		if start.Permissions != compozyconfig.PermissionModeDenyAll || len(start.ACPOptions) != 0 {
+			t.Fatalf("verdict-only launch = %s/%#v, want deny-all without unrestricted ACP options",
+				start.Permissions, start.ACPOptions)
+		}
+	})
 	t.Run("Should start with restricted permissions and no inherited unrestricted mode", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -1279,6 +1306,51 @@ func TestInstanceRotationAdmissionGuard(t *testing.T) {
 
 func TestCheckInHostedLaunch(t *testing.T) {
 	for _, tc := range []struct {
+		provider, command string
+		triage            bool
+	}{
+		{"codex", "", false},
+		{"agy", "", false},
+		{"claude", "", true},
+		{"codex-work", "codex-acp", false},
+		{"agy-work", "agy acp", false},
+	} {
+		t.Run("Should launch the catalog for "+tc.provider+" [UT-048 UT-085]", func(t *testing.T) {
+			t.Parallel()
+			manager := newHarness(t).manager
+			manager.hostedMCP = &recordingHostedMCPLauncher{}
+			var promptCatalog bool
+			manager.startupOverlay = startupPromptOverlayFunc(
+				func(_ context.Context, startup StartupPromptContext, prompt string) (string, error) {
+					promptCatalog = startup.HostedCatalog
+					return prompt, nil
+				},
+			)
+			runtime := sessionStartRuntime{agent: compozyconfig.ResolvedAgent{
+				Provider: tc.provider, Command: tc.command, Harness: compozyconfig.ProviderHarnessACP, SessionMCP: true,
+			}}
+			spec := sessionStartSpec{sessionID: "catalog", sessionType: SessionTypeUser, instanceID: "instance"}
+			opts := acp.StartOpts{
+				ProviderName: tc.provider, Command: tc.command,
+				MCPServers: []compozyconfig.MCPServer{
+					{Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "fixture"}},
+				},
+			}
+			if tc.triage {
+				spec.sessionType = SessionTypeTriage
+				opts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
+			}
+			if err := manager.assembleAcceptedStartupDefinition(t.Context(), &spec, &runtime, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			servers := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
+			if !promptCatalog || len(servers) != 1 || !slices.Contains(servers[0].Args, "--catalog") {
+				t.Fatal("missing catalog guidance or launch flag")
+			}
+		})
+	}
+
+	for _, tc := range []struct {
 		name                                   string
 		disabled, providerOff, launcherMissing bool
 		status                                 string
@@ -1651,7 +1723,7 @@ func TestRuntimeMCPStartup(t *testing.T) {
 			Command:  "accepted-driver",
 			Harness:  compozyconfig.ProviderHarnessACP,
 		}
-		opts, err := h.manager.sessionStartOpts(spec, active, resolved, nil)
+		opts, err := h.manager.sessionStartOpts(t.Context(), spec, active, resolved, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

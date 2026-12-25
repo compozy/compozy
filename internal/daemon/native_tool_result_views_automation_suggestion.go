@@ -20,7 +20,7 @@ type compactSuggestionRecord struct {
 	ResolvedAt  *time.Time                     `json:"resolved_at,omitempty"`
 }
 
-func compactSuggestion(p contract.AutomationSuggestionPayload) compactSuggestionRecord {
+func compactSuggestion(p *contract.AutomationSuggestionPayload) compactSuggestionRecord {
 	return compactSuggestionRecord{
 		ID:          p.ID,
 		ProfileID:   p.ProfileID,
@@ -39,8 +39,8 @@ var automationSuggestionListViews = resultViews[contract.AutomationSuggestionsRe
 		var rows []compactSuggestionRecord
 		if p.Suggestions != nil {
 			rows = make([]compactSuggestionRecord, len(p.Suggestions))
-			for i, value := range p.Suggestions {
-				rows[i] = compactSuggestion(value)
+			for i := range p.Suggestions {
+				rows[i] = compactSuggestion(&p.Suggestions[i])
 			}
 		}
 		return map[string]any{"suggestions": rows}
@@ -53,7 +53,7 @@ var automationSuggestionListViews = resultViews[contract.AutomationSuggestionsRe
 var automationSuggestionAcceptViews = resultViews[contract.AutomationSuggestionAcceptanceResponse]{
 	Compact: func(p contract.AutomationSuggestionAcceptanceResponse) any {
 		return map[string]any{
-			"suggestion":                compactSuggestion(p.Suggestion),
+			"suggestion":                compactSuggestion(&p.Suggestion),
 			nativeAutomationToolsJobKey: compactJob(p.Job),
 		}
 	},
@@ -62,7 +62,7 @@ var automationSuggestionAcceptViews = resultViews[contract.AutomationSuggestionA
 
 var automationSuggestionViews = resultViews[contract.AutomationSuggestionResponse]{
 	Compact: func(p contract.AutomationSuggestionResponse) any {
-		return map[string]any{"suggestion": compactSuggestion(p.Suggestion)}
+		return map[string]any{"suggestion": compactSuggestion(&p.Suggestion)}
 	},
 	Preview: func(p contract.AutomationSuggestionResponse) string { return p.Suggestion.ID },
 }

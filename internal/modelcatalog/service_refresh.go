@@ -109,24 +109,14 @@ func (s *CatalogService) refreshAllProviders(
 		if err := ctx.Err(); err != nil {
 			return statuses, err
 		}
-		providers := sourceProviders(source)
-		if len(providers) > 0 {
-			executionContext, contextErr := sourceExecutionContext(opts.SourceContexts, source.ID())
-			if contextErr != nil {
-				return statuses, contextErr
-			}
-			if !opts.Force {
-				if fresh, ok := freshSourceStatuses(ctx, s.store, source, "", executionContext, now); ok {
-					statuses = append(statuses, fresh...)
-					successes++
-					continue
-				}
-			}
-			storedProviders, err := s.storedProvidersForSource(ctx, source, executionContext, now)
-			if err != nil {
-				return statuses, err
-			}
-			providers = normalizedProviderIDs(append(providers, storedProviders...))
+		providers, fresh, err := s.refreshTargets(ctx, source, opts, now)
+		if err != nil {
+			return statuses, err
+		}
+		if fresh != nil {
+			statuses = append(statuses, fresh...)
+			successes++
+			continue
 		}
 		if len(providers) == 0 {
 			sourceStatuses, err := s.refreshSources(ctx, []Source{source}, opts, now)
@@ -183,6 +173,29 @@ func (s *CatalogService) refreshAllProviders(
 	return statuses, nil
 }
 
+func (s *CatalogService) refreshTargets(
+	ctx context.Context, source Source, opts RefreshOptions, now time.Time,
+) ([]string, []SourceStatus, error) {
+	providers := sourceProviders(source)
+	if len(providers) == 0 {
+		return nil, nil, nil
+	}
+	executionContext, err := sourceExecutionContext(opts.SourceContexts, source.ID())
+	if err != nil {
+		return nil, nil, err
+	}
+	if !opts.Force {
+		if fresh, ok := freshSourceStatuses(ctx, s.store, source, "", executionContext, now); ok {
+			return nil, fresh, nil
+		}
+	}
+	storedProviders, err := s.storedProvidersForSource(ctx, source, executionContext, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return normalizedProviderIDs(append(providers, storedProviders...)), nil, nil
+}
+
 type sourceRefreshSnapshot struct {
 	Source
 	once sync.Once
@@ -190,7 +203,10 @@ type sourceRefreshSnapshot struct {
 	err  error
 }
 
-var _ Source = (*sourceRefreshSnapshot)(nil)
+var (
+	_ Source                = (*sourceRefreshSnapshot)(nil)
+	_ sharedDiscoverySource = (*sourceRefreshSnapshot)(nil)
+)
 
 func (s *sourceRefreshSnapshot) ProviderIDs() []string {
 	return sourceProviders(s.Source)
@@ -213,6 +229,14 @@ func (s *sourceRefreshSnapshot) filterFallbackRows(rows []ModelRow) []ModelRow {
 		return filter.filterFallbackRows(rows)
 	}
 	return rows
+}
+
+// SharedDiscovery forwards the discovery of the source. A source that does not share has none.
+func (s *sourceRefreshSnapshot) SharedDiscovery(
+	executionContext CatalogExecutionContext,
+	now time.Time,
+) ([]ModelRow, time.Time, bool) {
+	return sharedSourceRows(s.Source, executionContext, now)
 }
 
 func (s *sourceRefreshSnapshot) ListModels(ctx context.Context, opts ListOptions) ([]ModelRow, error) {
@@ -249,7 +273,23 @@ func (s *CatalogService) refreshSource(
 			return nil, refreshOutcomeEmpty, err
 		}
 	} else if !opts.Force {
-		if statuses, fresh := freshSourceStatuses(ctx, s.store, source, opts.ProviderID, executionContext, now); fresh {
+		if statuses, fresh := acceptedSourceStatuses(ctx, s.store, source, opts, executionContext, now); fresh {
+			return statuses, refreshOutcomeSuccess, nil
+		}
+		// Another context of this profile may have already run the same discovery.
+		if shared, observedAt, ok := sharedSourceRows(source, executionContext, now); ok &&
+			!observedAt.Before(opts.DiscardBefore) {
+			// The discovery holds every row of the source. A stored provider can be a different one.
+			shared = filterRowsByProvider(shared, opts.ProviderID)
+			statuses, err := s.persistSourceRows(
+				ctx, source, opts.ProviderID, shared, executionContext, observedAt, false, "",
+			)
+			if err != nil {
+				return nil, refreshOutcomeEmpty, err
+			}
+			if len(shared) == 0 {
+				return statuses, refreshOutcomeEmpty, nil
+			}
 			return statuses, refreshOutcomeSuccess, nil
 		}
 	}
@@ -405,13 +445,14 @@ func refreshFlightScopeKey(providerKey string, opts RefreshOptions) string {
 	}
 	slices.Sort(contextParts)
 	return fmt.Sprintf(
-		"%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s",
+		"%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s\x00%s",
 		providerKey,
 		strings.TrimSpace(opts.SourceID),
 		executionContextScopeKey(opts.ExecutionContext),
 		strings.TrimSpace(opts.ExecutionContext.CommandFingerprint),
 		opts.Force,
 		opts.RetryFailedBefore.Format(time.RFC3339Nano),
+		opts.DiscardBefore.Format(time.RFC3339Nano),
 		strings.Join(contextParts, "\x1e"),
 	)
 }

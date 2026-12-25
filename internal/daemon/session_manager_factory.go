@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/toolmeta"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 )
@@ -26,6 +27,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 		}
 		return session.NewManager(
 			session.WithHomePaths(deps.HomePaths),
+			session.WithSessionCheckpoints(deps.Checkpoints),
 			session.WithNow(d.now),
 			session.WithLifecycleContext(ctx),
 			session.WithComponentLifetimeID(deps.ComponentLifetimeID),
@@ -55,6 +57,8 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			session.WithSessionBusyInputConfig(deps.SessionBusyInput),
 			session.WithSessionMessagingConfig(deps.SessionMessaging),
 			session.WithSessionDeriveConfig(deps.SessionDerive),
+			session.WithSpawnMaxChildren(deps.SpawnMaxChildren),
+			session.WithAgentLimit(deps.MaxConcurrentAgents),
 			session.WithSessionInputQueueStore(deps.SessionInputQueue),
 			session.WithSessionPromptAdmissionStore(deps.SessionPromptAdmission),
 			session.WithAttachmentOpener(deps.SessionAttachments),
@@ -87,4 +91,9 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			))),
 		)
 	}
+}
+
+// LookupToolMetadata reads the workspace index without starting MCP discovery.
+func (r *sessionMCPReadModel) LookupToolMetadata(workspaceID, toolID string) (toolmeta.DescriptorMetadata, bool) {
+	return r.registry.LookupToolMetadata(workspaceID, toolID)
 }

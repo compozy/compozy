@@ -20,6 +20,7 @@ func clearSessionSQLite(ctx context.Context, db *sql.DB) error {
 	return store.ExecuteWrite(ctx, db, func(ctx context.Context, tx *store.WriteTx) error {
 		queries := sqlcgen.New(tx)
 		clearSteps := []func(context.Context) error{
+			queries.ClearSessionCheckpoints,
 			queries.ClearConversationRewindReceipts,
 			queries.ClearConversationRewindState,
 			queries.ClearHookRuns,
@@ -28,6 +29,7 @@ func clearSessionSQLite(ctx context.Context, db *sql.DB) error {
 			queries.ClearTranscriptToolRoutes,
 			queries.ClearTranscriptEntries,
 			queries.ClearEvents,
+			queries.ClearContentBlobs,
 		}
 		for _, clear := range clearSteps {
 			if err := clear(ctx); err != nil {

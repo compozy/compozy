@@ -33,6 +33,7 @@ func (m *Service) prepareEnvironment(
 	ctx context.Context,
 	workspaceID string,
 	actor Actor,
+	settings Settings,
 	spec *ProcSpec,
 ) (func(), error) {
 	release := func() {}
@@ -59,6 +60,12 @@ func (m *Service) prepareEnvironment(
 		spec.UnsetEnv = append(spec.UnsetEnv, declared.Unset...)
 	}
 	spec.Env = processEnvironment(actor, spec.Env)
+	if settings.BrowserOpenHome != "" {
+		if err := setBrowserEnvironment(spec, settings.BrowserOpenHome); err != nil {
+			release()
+			return nil, err
+		}
+	}
 	return release, nil
 }
 

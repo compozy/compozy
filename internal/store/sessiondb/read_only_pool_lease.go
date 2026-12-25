@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -19,8 +20,10 @@ type readOnlyPoolLease struct {
 
 var _ store.EventReadCloser = (*readOnlyPoolLease)(nil)
 var _ store.EventMetadataReader = (*readOnlyPoolLease)(nil)
+var _ store.EventWindowReader = (*readOnlyPoolLease)(nil)
 var _ transcript.Reader = (*readOnlyPoolLease)(nil)
 var _ transcript.NavigationReader = (*readOnlyPoolLease)(nil)
+var _ transcript.FinishedReader = (*readOnlyPoolLease)(nil)
 var _ store.ConversationRewindReader = (*readOnlyPoolLease)(nil)
 
 func newReadOnlyPoolLease(
@@ -62,6 +65,19 @@ func (l *readOnlyPoolLease) MaxEventSequence(ctx context.Context) (int64, error)
 		return 0, err
 	}
 	return reader.MaxEventSequence(ctx)
+}
+
+func (l *readOnlyPoolLease) EventWindowSequences(
+	ctx context.Context, kind string, since, until time.Time,
+) (first, last int64, err error) {
+	if l == nil || l.entry == nil || l.entry.recorder == nil {
+		return 0, 0, errors.New("store: read-only pool lease recorder is required")
+	}
+	reader, ok := l.entry.recorder.(store.EventWindowReader)
+	if !ok {
+		return 0, 0, errors.New("store: pooled recorder has no event window projection")
+	}
+	return reader.EventWindowSequences(ctx, kind, since, until)
 }
 
 func (l *readOnlyPoolLease) eventMetadataReader() (store.EventMetadataReader, error) {
@@ -148,6 +164,20 @@ func (l *readOnlyPoolLease) navigationReader() (transcript.NavigationReader, err
 		return nil, errors.New("store: pooled recorder has no transcript navigation")
 	}
 	return reader, nil
+}
+
+func (l *readOnlyPoolLease) TranscriptFinished(
+	ctx context.Context,
+	query transcript.FinishedQuery,
+) (transcript.FinishedPage, error) {
+	if l == nil || l.entry == nil || l.entry.recorder == nil {
+		return transcript.FinishedPage{}, errors.New("store: read-only pool lease recorder is required")
+	}
+	reader, ok := l.entry.recorder.(transcript.FinishedReader)
+	if !ok {
+		return transcript.FinishedPage{}, errors.New("store: pooled recorder has no finished transcript reads")
+	}
+	return reader.TranscriptFinished(ctx, query)
 }
 
 func (l *readOnlyPoolLease) ConversationRewindTarget(

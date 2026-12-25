@@ -95,6 +95,27 @@ func TestAppTokenBrowserAdmission(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantOrigin: "http://127.0.0.1:2123",
 		},
+		{
+			name:   "Should keep the local renderer image route available without an app token",
+			method: http.MethodPost, path: "/api/session-components/image", origin: "http://127.0.0.1:2123",
+			wantStatus: http.StatusOK, wantOrigin: "http://127.0.0.1:2123",
+		},
+		{
+			name:   "Should deny component image requests from app tokens without an Origin",
+			method: http.MethodPost, path: "/api/session-components/image", credential: "cpz_app_valid",
+			wantStatus: http.StatusForbidden, wantCode: "app_token_route_forbidden",
+		},
+		{
+			name:   "Should deny component image requests from app tokens on the daemon origin",
+			method: http.MethodPost, path: "/api/session-components/image", credential: "cpz_app_valid",
+			origin: "http://127.0.0.1:2123", wantStatus: http.StatusForbidden, wantCode: "app_token_route_forbidden",
+		},
+		{
+			name:   "Should deny component image requests from app tokens on a granted origin",
+			method: http.MethodPost, path: "/api/session-components/image", credential: "cpz_app_valid",
+			origin: "http://a.test", allowedOrigin: true, wantStatus: http.StatusForbidden,
+			wantCode: "app_token_route_forbidden", wantOrigin: "http://a.test",
+		},
 		{name: "Should reject invalid app credentials without an Origin", method: http.MethodGet,
 			credential: "cpz_app_invalid", authError: apptoken.ErrUnauthenticated,
 			wantStatus: http.StatusUnauthorized, wantCode: "app_token_unauthenticated"},
@@ -404,6 +425,8 @@ func TestAppTokenAuthenticationFailureWindows(t *testing.T) {
 			request("", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
 		}
 		request("", "cpz_app_invalid", http.StatusTooManyRequests, "app_token_rate_limited")
+		// Another local process has no origin either. A bad token must not block its valid one.
+		request("", "cpz_app_valid", http.StatusOK, "")
 		now = now.Add(time.Minute)
 		request("http://a.test", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
 		request("", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
@@ -479,7 +502,7 @@ func TestAppTokenRequestLogging(t *testing.T) {
 			return apptoken.Token{ID: "apt_logged"}, nil
 		}}
 		router := gin.New()
-		router.Use(requestLoggingMiddleware(logger))
+		router.Use(requestLoggingMiddleware(logger, router))
 		server := &Server{host: "127.0.0.1:2123", appTokenAuth: auth}
 		WithAppTokenAuthLimiter(remotehost.NewAuthFailureLimiter(10, time.Minute, nil))(server)
 		router.Use(server.appTokenAuthMiddleware())

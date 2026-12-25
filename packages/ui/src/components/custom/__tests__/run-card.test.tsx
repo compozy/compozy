@@ -24,7 +24,7 @@ describe("RunCard", () => {
 
     const status = container.querySelector<HTMLElement>('[data-slot="run-card-status"]');
     expect(status?.dataset.tone).toBe(RUN_STATUS_TONE.in_progress);
-    expect(status?.textContent).toBe(RUN_STATUS_LABEL.in_progress);
+    expect(status?.textContent).toBe(RUN_STATUS_LABEL.in_progress());
 
     const monoId = container.querySelector<HTMLElement>('[data-slot="run-card-id"]');
     expect(monoId?.textContent).toContain(RUN_ID.toLowerCase());

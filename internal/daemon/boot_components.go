@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 )
 
 // bootStep names one serial boot step so its duration and the current step are observable.
@@ -23,6 +24,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootRuntimeFoundation", run: func() error { return d.bootRuntimeFoundation(ctx, state, cleanup) }},
 		{name: "bootSessionAttachments", run: func() error { return d.bootSessionAttachments(ctx, state, cleanup) }},
 		{name: "bootRuntime", run: func() error { return d.bootRuntime(ctx, state, cleanup) }},
+		{name: "bootSessionSearch", run: func() error { d.bootSessionSearch(state, cleanup); return nil }},
 		{name: "bootSessionRepair", run: func() error { return d.bootSessionRepair(ctx, state) }},
 		{name: "bootGoalSessionOutboxRelay",
 			run: func() error { return d.bootGoalSessionOutboxRelay(ctx, state, cleanup) },
@@ -50,7 +52,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootResourceWatchers", run: func() error { return d.bootResourceWatchers(ctx, state, cleanup) }},
 		{name: "bootSettings", run: func() error { return d.bootSettings(ctx, state, cleanup) }},
 		{name: "bootManagedDeliveries", run: func() error { return d.bootManagedDeliveries(ctx, state, cleanup) }},
-		{name: "bootSupportBundles", run: func() error { return d.bootSupportBundles(state, cleanup) }},
+		{name: "bootSupportBundles", run: func() error { return d.bootSupportBundles(ctx, state, cleanup) }},
 		{name: "bootAgentInstances", run: func() error { return d.bootAgentInstances(ctx, state) }},
 		{name: "bootProactiveChecks", run: func() error { return d.bootProactiveChecks(ctx, state, cleanup) }},
 		{name: "bootMCPDeclarationWatcher", run: func() error {
@@ -65,6 +67,8 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootProviderAuthStartup",
 			run: func() error { return d.bootProviderAuthStartup(ctx, state, cleanup) },
 		},
+		// The worker takes the boot watermarks before rewind recovery releases them.
+		{name: "bootSessionStorage", run: func() error { d.bootSessionStorage(ctx, state, cleanup); return nil }},
 	}
 	steps = append(steps, d.servingBootSteps(ctx, state, cleanup, bootStarted)...)
 	for _, step := range steps {
@@ -88,15 +92,25 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 func (d *Daemon) servingBootSteps(
 	ctx context.Context, state *bootState, cleanup *bootCleanup, bootStarted time.Time,
 ) []bootStep {
+	// Boot and the deferred queue run these steps in order, on one goroutine at a time.
+	var resumeFilter *session.CheckpointResumeFilter
 	return []bootStep{
 		// Everything below runs in the serving phase: the read model is reachable, and only now may
 		// recovery start providers, whose hosted MCP proxies need the listeners.
 		{name: "enterServingPhase", run: func() error { return d.enterServingPhase(ctx, state, bootStarted) }},
+		// The first build can take minutes, so it starts when clients can read its status.
+		{name: "startSessionSearch", run: func() error { startSessionSearch(ctx, state); return nil }},
 		{name: "prepareBootSessionWorkSources", run: func() error {
 			return d.prepareBootSessionWorkSources(ctx, state)
 		}},
 		{name: "reconcileBootDailyBudgetReceipts", run: func() error {
 			return reconcileBootDailyBudgetReceipts(ctx, state)
+		}},
+		{name: "recoverCheckpointRewinds", run: func() error {
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				resumeFilter = d.recoverBootCheckpointRewinds(ctx, state)
+				return ctx.Err()
+			})
 		}},
 		{name: "reconcileBootInstances", run: func() error {
 			return state.admitBootWork(
@@ -105,20 +119,44 @@ func (d *Daemon) servingBootSteps(
 			)
 		}},
 		{name: "recoverBootDelegatedSessions", run: func() error {
-			return state.admitBootWork(
-				ctx,
-				func(ctx context.Context) error { return recoverBootDelegatedSessions(ctx, state) },
-			)
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				blocked := resumeFilter
+				if blocked == nil {
+					state.logger.WarnContext(
+						ctx,
+						"Skipped delegated session recovery because the journal is unavailable",
+					)
+					return ctx.Err()
+				}
+				return recoverBootDelegatedSessions(blocked.WithContext(ctx), state)
+			})
 		}},
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
 				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					return resumeBootInterruptedSessions(ctx, state.sessions)
+					blocked, watermarks := resumeFilter, state.sessionWatermarks
+					state.sessionWatermarks = nil
+					if blocked == nil {
+						state.logger.WarnContext(
+							ctx,
+							"Skipped interrupted session resume because checkpoint recovery did not finish",
+						)
+						return ctx.Err()
+					}
+					if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks); err != nil {
+						return err
+					}
+					// The deferred queue continues after a failed step. Only a successful resume enables wakes.
+					if state.browser != nil {
+						state.browser.sessionRecovery.Store(blocked)
+					}
+					return nil
 				})
 			},
 		},
 		{name: "recoverBootMonitors", run: func() error { return recoverBootMonitors(ctx, state) }},
 		{name: "recoverBootSessionMoves", run: func() error { return recoverBootSessionMoves(ctx, state, cleanup) }},
+		{name: "startMobilePush", run: func() error { return startMobilePush(ctx, state, cleanup) }},
 		{name: "recoverBootReplyWatches", run: func() error { return recoverBootReplyWatches(ctx, state) }},
 		{name: "bootFinalize", run: func() error { return d.bootFinalize(ctx, state) }},
 		{name: "bootLoopActivation", run: func() error { return bootLoopActivation(ctx, state) }},
@@ -148,6 +186,10 @@ func reconcileBootDailyBudgetReceipts(ctx context.Context, state *bootState) err
 	if err != nil {
 		return fmt.Errorf("daemon: reconcile sessions before budget recovery: %w", err)
 	}
+	for _, refusal := range result.Refused {
+		state.holdSession(ctx, bootStepCatalog,
+			session.NewRecoveryFailure(refusal.SessionID, refusal.WorkspaceID, refusal.Err))
+	}
 	state.logger.Info("daemon: boot reconciliation complete",
 		"indexed_sessions", len(result.Indexed), "orphaned_sessions", len(result.Orphaned))
 	if recovery, ok := state.observer.(interface{ ReconcileDailyBudgetReceipts(context.Context) error }); ok {
@@ -166,6 +208,10 @@ func (d *Daemon) enterServingPhase(ctx context.Context, state *bootState, bootSt
 	d.serving.Store(true)
 	if marker, ok := state.sessions.(interface{ MarkTransportsListening() }); ok {
 		marker.MarkTransportsListening()
+	}
+	// The retained deletions can be many, so their cleanup never delays the start.
+	if cleaner, ok := state.sessions.(interface{ StartDeletedSessionCleanup() }); ok {
+		cleaner.StartDeletedSessionCleanup()
 	}
 	state.logger.InfoContext(ctx, "daemon: serving", "since_boot_ms", time.Since(bootStarted).Milliseconds())
 	return nil

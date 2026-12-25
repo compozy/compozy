@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/zalando/go-keyring"
 )
 
@@ -114,6 +116,32 @@ func TestVaultKeyringMigration(t *testing.T) {
 		}
 		if _, err := NewOSKeyProvider(t.TempDir(), ring).Key(); err == nil {
 			t.Fatal("another home accessed the migrated key")
+		}
+	})
+	t.Run("Should migrate a private key in a home that another Windows user can read", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "windows" {
+			t.Skip("requires Windows permissions")
+		}
+		home := t.TempDir()
+		if output, err := exec.CommandContext(t.Context(), "icacls", home, "/grant", "*S-1-1-0:(OI)(CI)R").
+			CombinedOutput(); err != nil {
+			t.Fatalf("grant: %v: %s", err, output)
+		}
+		if _, err := NewFileKeyProvider(home, func(string) (string, bool) { return "", false }).Key(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fileutil.ReadPrivateFile(filepath.Join(home, "vault.key")); err != nil {
+			t.Fatalf("ReadPrivateFile(vault.key) error = %v", err)
+		}
+		ring := &memoryKeyring{values: map[string]string{}}
+		if _, err := MigrateToKeyring(
+			t.Context(), home, newMemoryVaultStore(), ring, func() error { return nil },
+		); err != nil {
+			t.Fatalf("MigrateToKeyring() error = %v", err)
+		}
+		if err := RequireKeyringMigration(home); err != nil {
+			t.Fatalf("RequireKeyringMigration() error = %v", err)
 		}
 	})
 	for _, failure := range []string{"locked", "readback", "ciphertext", "activation"} {
@@ -599,6 +627,27 @@ func TestSecretRefValidationSupportsSessionNamespace(t *testing.T) {
 		}
 		if namespace != "profiles" {
 			t.Fatalf("SecretRefNamespace() = %q, want profiles", namespace)
+		}
+	})
+
+	t.Run("Should accept browser secrets and list prefixes [UT-033]", func(t *testing.T) {
+		t.Parallel()
+
+		if err := ValidateNamespace("browser"); err != nil {
+			t.Fatal(err)
+		}
+		ref := "vault:browser/example.org/login"
+		if err := ValidateSecretRefNamespace(ref, "browser"); err != nil {
+			t.Fatal(err)
+		}
+		for _, prefix := range []string{"vault:browser/", "vault:browser/example.org/"} {
+			namespace, err := SecretRefPrefixNamespace(prefix)
+			if err != nil || namespace != "browser" || !RefMatchesPrefix(ref, prefix) {
+				t.Fatalf("prefix %q namespace = %q, error = %v", prefix, namespace, err)
+			}
+		}
+		if err := ValidateSecretRef("vault:browser/"); !errors.Is(err, ErrUnsupportedSecretRef) {
+			t.Fatalf("empty browser secret error = %v", err)
 		}
 	})
 

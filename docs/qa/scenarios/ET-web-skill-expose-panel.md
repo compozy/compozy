@@ -36,3 +36,7 @@ QA plan 2026-08-25 (skill sources cycle): re-pointed from the `J-layer-profile-r
 ### Compact targets
 
 Open the target picker at 320px. Read the runtime name and hint, select two targets, and inspect a broken link, a foreign conflict and a partial failure. Verify the full path and result remain visible while repair and removal actions wrap below them.
+
+QA impact 2026-12-24 (web sweep): stop the daemon, then expose and unexpose a target. The panel
+says "Couldn't update exposures. The request failed. Try again." and Dismiss removes the notice.
+Automated owner: `use-skill-actions.test.tsx`.

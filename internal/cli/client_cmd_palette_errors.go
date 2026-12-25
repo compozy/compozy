@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -20,21 +21,39 @@ func (e *cmdPaletteAPIError) Error() string {
 	if e == nil {
 		return nilToolErrorString
 	}
+	return e.message(OutputJSON)
+}
+
+func renderCmdPaletteExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	failure, ok := errors.AsType[*cmdPaletteAPIError](err)
+	if !ok || failure == nil || failure.Error() != err.Error() {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + failure.message(OutputHuman), true
+}
+
+func (e *cmdPaletteAPIError) message(format OutputFormat) string {
 	switch e.payload.Error {
 	case cmdPaletteInvalidArgs:
-		return cmdPaletteInvalidArgumentsMessage(e.payload.Fields)
+		return format.cmdPaletteInvalidArgumentsMessage(e.payload.Fields)
 	case cmdPaletteNoShell:
-		return "no attached shell client — " + strings.TrimSpace(e.payload.Message)
+		return format.label("no attached shell client — ") + format.paletteDetail(strings.TrimSpace(e.payload.Message))
 	case "multiple_clients":
 		clients := make([]string, len(e.payload.Clients))
 		for index, client := range e.payload.Clients {
 			clients[index] = string(client)
 		}
-		return fmt.Sprintf("multiple attached clients — pass --client (%s)", strings.Join(clients, ", "))
+		return fmt.Sprintf(format.label("multiple attached clients — pass --client (%s)"), strings.Join(clients, ", "))
 	case "command_unavailable":
-		return "command unavailable — " + strings.TrimSpace(e.payload.Reason)
+		return format.label("command unavailable — ") + format.paletteDetail(strings.TrimSpace(e.payload.Reason))
 	default:
 		if message := strings.TrimSpace(e.payload.Message); message != "" {
+			if format == OutputHuman {
+				return humanPaletteFailure(e.payload.Error, message)
+			}
 			return message
 		}
 		return apiErrorMessage(e.payload.Error, e.status)
@@ -79,7 +98,7 @@ func cmdPaletteCommandNotFoundError(commandID string) error {
 	return &cmdPaletteAPIError{
 		statusCode: 404,
 		payload: contract.CmdPaletteError{
-			Error: "command_not_found", Message: "command not found: " + commandID,
+			Error: cmdPaletteNotFound, Message: "command not found: " + commandID,
 		},
 	}
 }
@@ -96,7 +115,7 @@ func parseCmdPaletteAPIError(statusCode int, status string, body []byte) (bool, 
 
 func cmdPaletteErrorCode(code string) bool {
 	switch strings.TrimSpace(code) {
-	case "command_not_found", cmdPaletteInvalidArgs, "command_unavailable", cmdPaletteNoShell,
+	case cmdPaletteNotFound, cmdPaletteInvalidArgs, "command_unavailable", cmdPaletteNoShell,
 		"multiple_clients", "already_running", "cannot_defer_secrets", "client_unauthorized",
 		"approval_not_found", "approval_terminal", "runtime_unavailable":
 		return true
@@ -105,21 +124,51 @@ func cmdPaletteErrorCode(code string) bool {
 	}
 }
 
-func cmdPaletteInvalidArgumentsMessage(fields map[string]string) string {
+func (format OutputFormat) cmdPaletteInvalidArgumentsMessage(fields map[string]string) string {
 	if len(fields) == 1 {
 		for field, reason := range fields {
 			if reason == configRequiredKey {
-				return fmt.Sprintf("invalid arguments — missing required %q", field)
+				return fmt.Sprintf(format.label("invalid arguments — missing required %q"), field)
 			}
 		}
 	}
 	keys := slices.Sorted(maps.Keys(fields))
 	details := make([]string, 0, len(keys))
 	for _, field := range keys {
-		details = append(details, field+": "+fields[field])
+		details = append(details, field+": "+format.paletteDetail(fields[field]))
 	}
 	if len(details) == 0 {
-		return "invalid arguments"
+		return format.label("invalid arguments")
 	}
-	return "invalid arguments — " + strings.Join(details, ", ")
+	return format.label("invalid arguments — ") + strings.Join(details, ", ")
+}
+
+func (format OutputFormat) paletteDetail(text string) string {
+	if format == OutputHuman && usePortuguese() {
+		if translated, ok := portugueseOutput()["palette_detail."+text]; ok {
+			return translated
+		}
+	}
+	return text
+}
+
+func humanPaletteFailure(code, message string) string {
+	switch code {
+	case cmdPaletteNotFound:
+		for _, prefix := range []string{"command not found: unknown command: ", "command not found: "} {
+			if id, ok := strings.CutPrefix(message, prefix); ok {
+				if id == "empty command id" {
+					return humanLabel("command not found: empty command id")
+				}
+				return humanLabel(prefix) + id
+			}
+		}
+	case "already_running":
+		if text, ok := strings.CutPrefix(message, "command already running: "); ok {
+			if id, found := strings.CutSuffix(text, " is already in flight"); found {
+				return fmt.Sprintf(humanLabel("command already running: %s is already in flight"), id)
+			}
+		}
+	}
+	return OutputHuman.paletteDetail(message)
 }

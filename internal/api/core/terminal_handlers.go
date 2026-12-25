@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +32,11 @@ func (h *BaseHandlers) CreateTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	// Validate the projection before the process starts.
+	if _, err := terminalContextRequested(c); err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	actor, err := h.bindTerminalHumanClient(c, workspaceID, profileID, request.ClientID, actor)
 	if err != nil {
 		h.respondTerminalError(c, err)
@@ -41,7 +45,7 @@ func (h *BaseHandlers) CreateTerminal(c *gin.Context) {
 	handle, err := service.Open(c.Request.Context(), terminalpkg.OpenRequest{
 		WS: workspaceID, Worktree: strings.TrimSpace(request.Worktree), Cwd: request.Cwd, Shell: request.Shell,
 		Cols: request.Cols, Rows: request.Rows, Title: terminalpkg.SanitizeTitle(request.Title),
-		Actor: actor,
+		Actor: actor, SessionID: strings.TrimSpace(c.Query("session_id")),
 	})
 	if err != nil {
 		h.respondTerminalError(c, err)
@@ -94,6 +98,23 @@ func (h *BaseHandlers) GetTerminal(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{terminalPayloadKey: payload})
 }
 
+func (h *BaseHandlers) GetTerminalActivity(c *gin.Context) {
+	service, profileID, ok := h.terminalService(c, false)
+	if !ok {
+		return
+	}
+	activity, err := service.Activity(
+		c.Request.Context(), strings.TrimSpace(c.Param("workspace_id")), profileID,
+		terminalpkg.ID(strings.TrimSpace(c.Param("id"))),
+	)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	c.Header(cacheControlHeader, cacheControlNoStore)
+	c.JSON(http.StatusOK, contract.TerminalActivityResponse{Activity: contract.TerminalActivityFromDomain(activity)})
+}
+
 func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 	service, profileID, ok := h.terminalService(c, true)
 	if !ok {
@@ -105,7 +126,7 @@ func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 		return
 	}
 	request := closeTerminalRequest{Signal: contract.TerminalSignal(terminalpkg.SignalHUP)}
-	if err := decodeOptionalTerminalJSON(c, &request); err != nil {
+	if err := decodeStrictJSONBody(c, &request); err != nil && !errors.Is(err, io.EOF) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
@@ -113,10 +134,26 @@ func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(errors.New("signal must be INT, TERM, KILL, or HUP")))
 		return
 	}
-	exit, err := service.Close(
-		c.Request.Context(), workspaceID, terminalpkg.ID(strings.TrimSpace(c.Param("id"))), actor,
-		terminalpkg.Signal(request.Signal),
-	)
+	id := terminalpkg.ID(strings.TrimSpace(c.Param("id")))
+	signal := terminalpkg.Signal(request.Signal)
+	var exit *terminalpkg.Exit
+	var err error
+	if request.IfIdleRevision != "" {
+		if signal != terminalpkg.SignalHUP {
+			h.respondTerminalError(c, terminalRequestError(errors.New("if_idle_revision requires HUP")))
+			return
+		}
+		exit, err = service.CloseIfIdle(
+			c.Request.Context(),
+			workspaceID,
+			id,
+			actor,
+			signal,
+			string(request.IfIdleRevision),
+		)
+	} else {
+		exit, err = service.Close(c.Request.Context(), workspaceID, id, actor, signal)
+	}
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
@@ -159,36 +196,35 @@ func (h *BaseHandlers) MintTerminalAttachTicket(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.Header("Referrer-Policy", "no-referrer")
 	c.JSON(http.StatusCreated, gin.H{"ticket": ticket.Token, "expires_at": ticket.ExpiresAt})
 }
 
-func decodeOptionalTerminalJSON(c *gin.Context, target any) error {
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	return nil
-}
-
 func (h *BaseHandlers) terminalInfoPayload(c *gin.Context, info terminalpkg.Info) (terminalInfoPayload, error) {
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		return terminalInfoPayload{}, err
+	}
 	identities, err := h.profileOwnerIdentities(c.Request.Context())
 	if err != nil {
 		return terminalInfoPayload{}, err
 	}
-	return terminalInfoFromDomain(info, identities[info.ProfileID].Name), nil
+	return terminalInfoForClient(info, identities[info.ProfileID].Name, withContext), nil
 }
 
 func (h *BaseHandlers) terminalInfoPayloads(c *gin.Context, infos []terminalpkg.Info) ([]terminalInfoPayload, error) {
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		return nil, err
+	}
 	identities, err := h.profileOwnerIdentities(c.Request.Context())
 	if err != nil {
 		return nil, err
 	}
 	payloads := make([]terminalInfoPayload, 0, len(infos))
 	for _, info := range infos {
-		payloads = append(payloads, terminalInfoFromDomain(info, identities[info.ProfileID].Name))
+		payloads = append(payloads, terminalInfoForClient(info, identities[info.ProfileID].Name, withContext))
 	}
 	return payloads, nil
 }

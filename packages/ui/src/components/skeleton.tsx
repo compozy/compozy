@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
@@ -9,9 +11,10 @@ import { cn } from "../lib/utils";
 // Compositor-only motion lives in tokens-runtime.css: `skeleton-shimmer` sweeps a
 // pseudo-element (transform) and `animate-skeleton-reveal` fades the block in after a
 // short delay (opacity). The host clips the sweep, hence `relative overflow-hidden`.
+// The fill is translucent ink, so a placeholder shows on every surface in both themes.
 function skeletonClass(reduced: boolean | null) {
   return cn(
-    "relative animate-skeleton-reveal overflow-hidden rounded-md bg-surface-2 motion-reduce:[animation-duration:0s]! in-data-[reduce-motion=true]:[animation-duration:0s]!",
+    "relative animate-skeleton-reveal overflow-hidden rounded-md bg-bar-fill motion-reduce:[animation-duration:0s]! in-data-[reduce-motion=true]:[animation-duration:0s]!",
     // Keep the reveal delay even when a provider alone requests reduced motion.
     reduced ? "[animation-duration:0s]!" : "skeleton-shimmer"
   );
@@ -46,7 +49,14 @@ export interface SkeletonRegionProps extends React.ComponentProps<"div"> {
  * The label comes first so `:last-child` selectors on the placeholder rows (the last row drops
  * its divider) still hold.
  */
-function SkeletonRegion({ label = "Loading", className, children, ...props }: SkeletonRegionProps) {
+function SkeletonRegion({
+  label: providedLabel,
+  className,
+  children,
+  ...props
+}: SkeletonRegionProps) {
+  const locale = useLocale();
+  const label = providedLabel === undefined ? m.ui_loading({}, { locale }) : providedLabel;
   return (
     <div
       data-slot="skeleton-region"

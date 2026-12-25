@@ -20,6 +20,9 @@ const (
 	shutdownMCPAuthRenewalBudget = mcpauth.DefaultRefreshTimeout + time.Second
 	// shutdownSessionDependenciesBudget bounds closing what stopping sessions were still using.
 	shutdownSessionDependenciesBudget = 3 * time.Second
+	// shutdownSessionSearchBudget bounds the join of the search indexer. The next start reads again
+	// what it could not save.
+	shutdownSessionSearchBudget = 2 * time.Second
 	// shutdownPersistBudget bounds the final persistence phase, including the checkpointed database
 	// close. It is granted even when the earlier phases spent the whole teardown budget.
 	shutdownPersistBudget = 4 * time.Second
@@ -93,7 +96,7 @@ func (d *Daemon) timeConcurrentShutdownStep(ctx context.Context, step string, ru
 	started := time.Now()
 	run()
 	d.runtimeLogger().InfoContext(ctx, "daemon: lifecycle step",
-		"phase", string(contract.DaemonReadinessStopping),
+		logKeyPhase, string(contract.DaemonReadinessStopping),
 		"step", step,
 		"duration_ms", time.Since(started).Milliseconds(),
 	)
@@ -113,14 +116,14 @@ func (d *Daemon) armShutdownWatchdog(budget time.Duration) (disarm func()) {
 		current := d.readiness.snapshot()
 		attrs := []any{
 			"budget_ms", budget.Milliseconds(),
-			"phase", string(current.phase),
+			logKeyPhase, string(current.phase),
 			"step", current.step,
 			"exit_code", shutdownWatchdogExitCode,
 		}
 		const message = "daemon: shutdown watchdog forcing process exit"
 		logger := d.runtimeLogger()
 		logger.Error(message, attrs...)
-		// The daemon logger may already be closed; the default logger still records the exit.
+		// An injected logger may already be closed. The default logger still records the exit.
 		if fallback := slog.Default(); fallback != logger {
 			fallback.Error(message, attrs...)
 		}

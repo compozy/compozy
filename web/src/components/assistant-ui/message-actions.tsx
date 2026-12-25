@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 
 import { cn } from "@/lib/utils";
@@ -5,7 +7,13 @@ import {
   formatMessageTimestamp,
   formatMessageTimestampFull,
 } from "@/systems/session/lib/format-timestamp";
-import { SessionForkMessageAction, SessionRewindMessageAction } from "@/systems/session";
+import {
+  SessionForkMessageAction,
+  SessionRewindMessageAction,
+  SessionRewindToHereAction,
+  SessionSendToMainAction,
+  useSessionMessageActionGate,
+} from "@/systems/session";
 import { CopyIconButton } from "@compozy/ui";
 import { deriveMessageActions } from "./message-actions.logic";
 import { useSessionThreadReadOnly } from "./hooks/use-session-thread-read-only";
@@ -21,13 +29,19 @@ export interface MessageActionsProps {
 }
 
 export function MessageActions({ align, copyLabel, testId }: MessageActionsProps) {
+  const locale = useLocale();
+
   const message = useAuiState(
     state => state.message as { content?: unknown; status?: { type?: string } }
   );
   const { source, timestampMs, streaming, visible } = deriveMessageActions(message);
   const readOnly = useSessionThreadReadOnly();
+  const gate = useSessionMessageActionGate();
+  const hasCopy = source.length > 0;
+  // Attachment-only durable user messages have empty text but still expose Fork and Rewind to here.
+  const hasDurableUserActions = align === "end" && !readOnly && gate.durable;
 
-  if (!visible) {
+  if (!visible && !hasDurableUserActions) {
     return null;
   }
 
@@ -36,25 +50,25 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
       <time
         data-testid={`${testId}-timestamp`}
         dateTime={new Date(timestampMs).toISOString()}
-        title={formatMessageTimestampFull(timestampMs)}
+        title={formatMessageTimestampFull(timestampMs, locale)}
         className="text-subtle tabular-nums"
       >
-        {formatMessageTimestamp(timestampMs)}
+        {formatMessageTimestamp(timestampMs, locale)}
       </time>
     ) : null;
 
-  const copy = (
+  const copy = hasCopy ? (
     <CopyIconButton
       value={source}
       copyLabel={copyLabel}
-      copiedLabel="Copied"
-      copiedToastLabel="Message copied"
-      copyFailedToastLabel="Couldn't copy message"
+      copiedLabel={m.web_chat_copied({}, { locale })}
+      copiedToastLabel={m.web_chat_message_copied({}, { locale })}
+      copyFailedToastLabel={m.web_chat_couldnt_copy_message({}, { locale })}
       disabled={streaming && source.length === 0}
       variant="quiet"
       data-testid={`${testId}-copy`}
     />
-  );
+  ) : null;
   return (
     <div
       data-testid={testId}
@@ -68,12 +82,14 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
             <>
               <SessionForkMessageAction />
               <SessionRewindMessageAction />
+              <SessionRewindToHereAction />
             </>
           )}
         </>
       ) : (
         <>
           {copy}
+          {streaming ? null : <SessionSendToMainAction text={source} />}
           {timestamp ? (
             <>
               <span aria-hidden="true" className="size-[3px] rounded-full bg-line-strong" />

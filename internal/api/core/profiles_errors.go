@@ -24,7 +24,7 @@ func respondProfileBindingError(c *gin.Context, err error) {
 
 func respondProfileError(c *gin.Context, err error) {
 	status, payload := profileErrorResponse(err)
-	c.AbortWithStatusJSON(status, payload)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), payload)
 }
 
 func respondProfileAdmissionError(c *gin.Context, err error) bool {

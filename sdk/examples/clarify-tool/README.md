@@ -13,6 +13,8 @@ The daemon binds each clarification to the extension and the active session and 
 agent scope itself. Extension code supplies only the question and optional choices; it cannot select
 another session or forge invocation authority.
 
+Pass `multiple: true` to ask for a set of choices; the answer then carries `choice_indices`.
+
 The SDK declaration is the source of identity, permissions, schemas, and subprocess metadata.
 `compozy extension build` generates the manifest.
 

@@ -1,14 +1,16 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert, Copy, FileText } from "@compozy/ui/icons";
 
 import { Button, FieldError, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
 import type { SessionDerivePreviewView } from "../lib/session-derive-view";
 
-const TURN_IN_PROGRESS = "A turn is still in progress; it will not be carried over.";
-const NATIVE_CLONE = "Uses the agent's own session clone.";
-const MEASURE_FAILED = "Couldn't measure this session's context.";
-const MEASURE_TIMED_OUT = "Measuring this session's context took too long.";
-const MEASURE_SKIPPABLE = "The conversation still carries over.";
+const getTurnInProgress = m.session_dialogs_a_turn_is_still_in_progress_it_will;
+const getNativeClone = m.session_dialogs_uses_the_agents_own_session_clone;
+const getMeasureFailed = m.session_dialogs_couldnt_measure_this_sessions_context;
+const getMeasureTimedOut = m.session_dialogs_measuring_this_sessions_context_took_too_long;
+const getMeasureSkippable = m.session_dialogs_the_conversation_still_carries_over;
 
 export interface SessionDerivePreviewLineProps {
   view: SessionDerivePreviewView;
@@ -38,8 +40,11 @@ export function SessionDerivePreviewLine({
   nativeClone = false,
   refusal = null,
   onRetry,
-  turnInProgressText = TURN_IN_PROGRESS,
+  turnInProgressText: providedTurnInProgressText,
 }: SessionDerivePreviewLineProps) {
+  const locale = useLocale();
+  const turnInProgressText = providedTurnInProgressText ?? getTurnInProgress({}, { locale });
+
   if (refusal !== null) {
     return (
       <FieldError
@@ -63,8 +68,12 @@ export function SessionDerivePreviewLine({
         <FieldError className="flex items-start gap-2 text-form-hint text-destructive">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
           <span className="flex flex-col gap-0.5">
-            <span>{view.reason === "timeout" ? MEASURE_TIMED_OUT : MEASURE_FAILED}</span>
-            <span className="text-subtle">{MEASURE_SKIPPABLE}</span>
+            <span>
+              {view.reason === "timeout"
+                ? getMeasureTimedOut({}, { locale })
+                : getMeasureFailed({}, { locale })}
+            </span>
+            <span className="text-subtle">{getMeasureSkippable({}, { locale })}</span>
           </span>
         </FieldError>
         {onRetry ? (
@@ -75,7 +84,7 @@ export function SessionDerivePreviewLine({
             type="button"
             variant="secondary"
           >
-            Try again
+            {m.session_dialogs_try_again({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -85,7 +94,7 @@ export function SessionDerivePreviewLine({
     // The measurement's own line, in its place: the glyph well and one line of the sentence.
     return (
       <SkeletonRegion
-        label="Measuring…"
+        label={m.session_dialogs_measuring({}, { locale })}
         className="flex items-start gap-2 text-form-hint"
         data-state="measuring"
         data-testid="session-derive-preview"
@@ -115,7 +124,7 @@ export function SessionDerivePreviewLine({
           <span data-testid="session-derive-preview-turn">{turnInProgressText}</span>
         ) : null}
         {nativeClone ? (
-          <span data-testid="session-derive-preview-native">{NATIVE_CLONE}</span>
+          <span data-testid="session-derive-preview-native">{getNativeClone({}, { locale })}</span>
         ) : null}
       </span>
     </p>

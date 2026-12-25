@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { UserRound } from "@compozy/ui/icons";
 import type { FormEvent } from "react";
 
@@ -22,6 +24,8 @@ export interface SessionProfileMoveDialogViewProps {
   profileName: string;
   /** The session runs in a worktree, which moves with it. */
   hasWorktree: boolean;
+  /** The root session currently carries labels, which stay with the source profile (`_uiux.md` §G). */
+  hasLabels?: boolean;
   /** Why the move cannot be tried, as far as the row knows; null when it can. */
   refusal: string | null;
   /** The daemon's refusal or failure after submit. */
@@ -41,11 +45,14 @@ export function SessionProfileMoveDialogView({
   targetName,
   profileName,
   hasWorktree,
+  hasLabels = false,
   refusal,
   error,
   pending,
   onSubmit,
 }: SessionProfileMoveDialogViewProps) {
+  const locale = useLocale();
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (pending && !nextOpen) return;
     onOpenChange(nextOpen);
@@ -67,21 +74,31 @@ export function SessionProfileMoveDialogView({
         unframed
       >
         <EntityDialogHeader
-          description={`A copy with this conversation starts in ${targetName}. This session is archived here and keeps its history.`}
-          eyebrow="Operate · Session"
+          description={m.session_moves_a_copy_with_this_conversation_starts_in_target(
+            { target_name: targetName },
+            { locale }
+          )}
+          eyebrow={m.session_moves_operate_session({}, { locale })}
           icon={UserRound}
           onClose={pending ? undefined : () => handleOpenChange(false)}
-          title="Move to profile"
+          title={m.session_moves_move_to_profile({}, { locale })}
         />
 
         <form className="contents" onSubmit={handleSubmit}>
           <EntityDialogBody className="flex flex-col gap-3 text-form-hint text-subtle">
             <p data-testid="session-profile-move-usage-note">
-              Usage so far stays counted in {profileName}.
+              {m.session_moves_usage_so_far_stays_counted_in({}, { locale })} {profileName}.
             </p>
             {hasWorktree ? (
               <p data-testid="session-profile-move-worktree-note">
-                Its worktree moves too: the branch is checked out again for {targetName}.
+                {m.session_moves_its_worktree_moves_too_the_branch_is_checked({}, { locale })}{" "}
+                {targetName}.{" "}
+                {m.session_moves_ignored_files_such_as_env_local_are_copied({}, { locale })}
+              </p>
+            ) : null}
+            {hasLabels ? (
+              <p data-testid="session-profile-move-labels-note">
+                {m.session_moves_labels_stay_with({}, { locale })} {profileName}.
               </p>
             ) : null}
             {refusal !== null ? (
@@ -110,7 +127,7 @@ export function SessionProfileMoveDialogView({
                 role="status"
               >
                 <Spinner aria-hidden="true" className="size-3" />
-                Moving the session…
+                {m.session_moves_moving_the_session({}, { locale })}
               </p>
             ) : null}
           </EntityDialogBody>
@@ -126,7 +143,7 @@ export function SessionProfileMoveDialogView({
             isSaving={pending}
             onCancel={() => handleOpenChange(false)}
             primaryDisabled={refusal !== null || pending}
-            primaryLabel={`Move to ${targetName}`}
+            primaryLabel={m.session_moves_move_to_name({ name: targetName }, { locale })}
             primaryTestId="session-profile-move-submit"
             primaryType="submit"
           />

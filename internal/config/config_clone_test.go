@@ -42,6 +42,9 @@ func TestCloneConfig(t *testing.T) {
 		provider.MCPServers[0].Env["TOKEN"] = "mutated"
 		cloned.Providers["codex"] = provider
 		*cloned.ModelCatalog.Sources.ModelsDev.Enabled = false
+		cloned.Agents.Overrides["coder"].FallbackChain[0].Model = "mutated"
+		cloned.Agents.Heartbeat.TriageModels["codex"] = "mutated"
+		cloned.Agents.Heartbeat.Sources.EnvAllow[0] = "mutated"
 		cloned.Roles.AutoTitle.FallbackChain[0].Model = "mutated"
 		cloned.RoleSources[RoleAutoTitle][RoleFieldModel] = RoleFieldSourceWorkspace
 		cloned.Skills.DisabledSkills[0] = "mutated"
@@ -52,6 +55,8 @@ func TestCloneConfig(t *testing.T) {
 		cloned.Extensions.Resources.AllowedKinds[0] = resources.ResourceKind("task")
 		cloned.Tools.Policy.TrustedSources[0] = "mutated"
 		cloned.Session.Attachments.AllowedMIME[0] = "mutated"
+		cloned.Session.Supervision.compatibilityQuietPolicy.StopGrace = 99
+		cloned.Worktrees.CopyList[0] = "mutated"
 		cloned.Automation.Jobs[0].Task.Owner.Ref = "mutated"
 		cloned.Automation.Jobs[0].LoopTarget.Inputs["nested"].(map[string]any)["value"] = "mutated"
 		cloned.Automation.Jobs[0].LoopTarget.InputMapping["topic"] = "mutated"
@@ -74,6 +79,16 @@ func TestCloneConfig(t *testing.T) {
 
 		if got := CloneConfig(nil); !reflect.DeepEqual(got, Config{}) {
 			t.Fatalf("CloneConfig(nil) = %#v, want zero Config", got)
+		}
+	})
+
+	t.Run("Should preserve DefaultWithHome empty slices and maps verbatim", func(t *testing.T) {
+		t.Parallel()
+
+		source := DefaultWithHome(HomePaths{HomeDir: "/tmp/compozy-clone-home"})
+		cloned := CloneConfig(&source)
+		if !reflect.DeepEqual(cloned, source) {
+			t.Fatalf("CloneConfig(DefaultWithHome) diverged from source")
 		}
 	})
 }
@@ -109,7 +124,20 @@ func configCloneFixture() Config {
 			Auth: MCPAuthConfig{Scopes: []string{"repo:read"}},
 		}},
 		Providers: map[string]ProviderConfig{
-			"codex": {MCPServers: []MCPServer{{Name: "provider", Env: map[string]string{"TOKEN": "one"}}}},
+			"codex": {
+				SteerCapability: SteerCapabilityConcurrentPrompt,
+				MCPServers:      []MCPServer{{Name: "provider", Env: map[string]string{"TOKEN": "one"}}},
+			},
+		},
+		Agents: AgentsConfig{
+			Overrides: map[string]AgentOverride{
+				"coder":   {FallbackChain: []RoleFallback{{Provider: "codex", Model: "gpt-5.6"}}},
+				"cleared": {FallbackChain: []RoleFallback{}},
+			},
+			Heartbeat: HeartbeatConfig{
+				TriageModels: map[string]string{"codex": "gpt-5.6-luna"},
+				Sources:      HeartbeatSourcesConfig{EnvAllow: []string{"SAFE_VAR"}},
+			},
 		},
 		ModelCatalog: ModelCatalogConfig{Sources: ModelCatalogSourcesConfig{
 			ModelsDev: ModelsDevSourceConfig{Enabled: &enabled},
@@ -128,9 +156,15 @@ func configCloneFixture() Config {
 			AllowedKinds: []resources.ResourceKind{resources.ResourceKind("tool")},
 		}},
 		Tools: ToolsConfig{Policy: ToolsPolicyConfig{TrustedSources: []string{"bundled"}}},
-		Session: SessionConfig{Attachments: SessionAttachmentsConfig{
-			AllowedMIME: []string{"image/png"},
-		}},
+		Session: SessionConfig{
+			Attachments: SessionAttachmentsConfig{
+				AllowedMIME: []string{"image/png"},
+			},
+			Supervision: SessionSupervisionConfig{
+				compatibilityQuietPolicy: &QuietPolicy{WarningAfter: 1, StopGrace: 2, StopAfterQuiet: 3},
+			},
+		},
+		Worktrees: WorktreesConfig{CopyList: []string{".env"}},
 		Automation: AutomationConfig{
 			Jobs: []AutomationJob{{
 				Task: &automationpkg.JobTaskConfig{

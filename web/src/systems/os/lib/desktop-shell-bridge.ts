@@ -1,3 +1,4 @@
+import type { Locale, LocalePreference } from "@compozy/i18n";
 import { z } from "zod";
 
 import type { ThemePreference } from "@/systems/theme";
@@ -36,6 +37,7 @@ export type OpenInEditorErrorCode =
   | "target_unavailable"
   | "not_found"
   | "not_a_file"
+  | "unsafe_file"
   | "editor_invalid"
   | "editor_unavailable"
   | "editor_not_configured"
@@ -50,7 +52,55 @@ export interface DesktopShellEventMap {
   "shell:summon": { command_id: string };
 }
 
+/** A key that the web shell uses while a page of the desktop app has the keyboard. */
+export interface DesktopBrowserChord {
+  /** The physical key of a shell command. */
+  code?: string;
+  /** The character of a Browser key. */
+  key?: string;
+  alt: boolean;
+  control: boolean;
+  meta: boolean;
+  shift: boolean;
+  /** The page gets the key first. */
+  page: boolean;
+}
+
+interface DesktopBrowserBridge {
+  authorize(tabId: string): Promise<{ src: string; partition: string }>;
+  setDisplay(tabId: string, fill: boolean, zoom: number): Promise<void>;
+  /** Absent on older desktop apps, which take a fixed set of keys. */
+  setKeymap?(keymap: DesktopBrowserChord[]): Promise<void>;
+  showDownload(id: string): Promise<void>;
+  /** Absent on older desktop apps, which keep no file for the operator. */
+  saveDownload?(id: string): Promise<void>;
+  pick(tabId: string, annotationId: string | null): Promise<void>;
+  on(
+    event:
+      | "open_tab"
+      | "release"
+      | "disconnected"
+      | "popup"
+      | "crash"
+      | "shortcut"
+      | "download"
+      | "turn"
+      | "pointer"
+      | "pick"
+      | "pick_cancelled"
+      | "devtools"
+      | "context_menu",
+    listener: (data: Record<string, unknown>) => void
+  ): () => void;
+  toggleDevTools(tabId: string): Promise<void>;
+}
+
 export interface CompozyShellBridge {
+  readonly browser?: DesktopBrowserBridge;
+  readonly locale?: {
+    get(): Promise<LocalePreference | null>;
+    set(preference: LocalePreference, locale: Locale): Promise<void>;
+  };
   readonly platform: string;
   on<Event extends keyof DesktopShellEventMap>(
     event: Event,
@@ -61,6 +111,13 @@ export interface CompozyShellBridge {
     status(): Promise<GlobalShortcutRegistrationWire[]>;
   };
   /**
+   * Product paths that the app asks the page to open. While a listener exists, the app does not
+   * reload the page for them. Absent on desktop shells that predate it.
+   */
+  readonly routes?: {
+    onOpen(listener: (path: string) => void): () => void;
+  };
+  /**
    * Reports the theme preference so native chrome and window backgrounds follow
    * it. Absent on desktop shells that predate theming.
    */
@@ -68,11 +125,13 @@ export interface CompozyShellBridge {
     set(preference: ThemePreference): Promise<void>;
   };
   /**
-   * Shows the open attention count on the app icon (macOS Dock, Linux launchers);
-   * `0` hides it. Absent on desktop shells that predate it.
+   * Shows the open attention count on the app icon (macOS Dock, Linux launchers,
+   * Windows taskbar); `0` hides it. Absent on desktop shells that predate it.
    */
   readonly attention?: {
     setBadgeCount(count: number): Promise<void>;
+    /** Restores and raises the app window. Absent on desktop shells that predate it. */
+    reveal?(): Promise<void>;
   };
   /**
    * Native OS dialogs. `pickDirectory` resolves the chosen absolute folder, or
@@ -86,6 +145,7 @@ export interface CompozyShellBridge {
    * natively and reads the editor command itself. Absent on desktop shells that predate it.
    */
   readonly files?: {
+    getDroppedFilePath?(file: File): string;
     listOpenTargets?(): Promise<OpenTarget[]>;
     openWith?(params: OpenInEditorParams & { target: string }): Promise<OpenInEditorResult>;
     openInEditor(params: OpenInEditorParams): Promise<OpenInEditorResult>;
@@ -95,6 +155,7 @@ export interface CompozyShellBridge {
 declare global {
   interface Window {
     compozyShell?: CompozyShellBridge;
+    compozyDesktop?: { browser?: DesktopBrowserBridge };
   }
 }
 
@@ -105,6 +166,11 @@ export function parseGlobalShortcutRegistrations(value: unknown): GlobalShortcut
 export function desktopShellBridge(): CompozyShellBridge | null {
   if (typeof window === "undefined") return null;
   return window.compozyShell ?? null;
+}
+
+export function desktopBrowserBridge(): DesktopBrowserBridge | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.compozyDesktop?.browser ?? window.compozyShell?.browser;
 }
 
 export function isDesktopShell(): boolean {
@@ -123,9 +189,25 @@ export function reportDesktopAttentionBadge(count: number): void {
     });
 }
 
+/**
+ * Brings the desktop app window forward. The page cannot do this: its own `window.focus()` leaves a
+ * minimized or covered native window where it is. A plain browser has no window to raise here.
+ */
+export function revealDesktopWindow(): void {
+  desktopShellBridge()
+    ?.attention?.reveal?.()
+    .catch((error: unknown) => {
+      console.warn("Failed to bring the desktop window forward", error);
+    });
+}
+
+/**
+ * One app the desktop shell can hand a path to. `default` takes files only; `terminal` opens a
+ * folder, or the folder of a file. A desktop shell that predates them lists neither.
+ */
 export interface OpenTarget {
   id: string;
   label: string;
-  kind: "editor" | "reveal";
+  kind: "editor" | "default" | "terminal" | "reveal";
   supportsLine: boolean;
 }

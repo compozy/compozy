@@ -11,6 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const configStringSliceExpected = "cli: config set %q expects a string slice payload, got %T"
+
 func maybeApplyConfigSetViaDaemon(
 	cmd *cobra.Command,
 	deps commandDeps,
@@ -26,7 +28,7 @@ func maybeApplyConfigSetViaDaemon(
 
 	client, running, err := daemonClientIfRunning(cmd.Context(), deps)
 	if err != nil {
-		return nil, fmt.Errorf("cli: inspect daemon reachability for config set: %w", err)
+		return nil, wrapCLIError("cli: inspect daemon reachability for config set", err)
 	}
 	if !running {
 		return nil, nil
@@ -36,17 +38,26 @@ func maybeApplyConfigSetViaDaemon(
 	switch {
 	case isSkillSourceMutation(path):
 		result, err = applyDaemonSkillSourceValue(cmd, deps, client, target, workspaceRef, path, value)
+		if _, notLoaded := errors.AsType[*configNotLoadedError](err); notLoaded {
+			// The same local write as below can correct a rejected skill source.
+			deps.warnConfigNotLoaded(err)
+			return nil, nil
+		}
 	case path[0] == compozyconfig.ProviderUsageConfigKey:
 		result, err = applyDaemonProviderUsageValue(cmd, deps, client, path, value)
+	case isProviderAdaptersMutation(path):
+		result, err = applyDaemonProviderAdaptersValue(cmd.Context(), client, path, value)
 	default:
 		cfg, loadErr := deps.loadConfig()
 		if loadErr != nil {
-			return nil, fmt.Errorf("cli: load current config for daemon-backed config set: %w", loadErr)
+			// The daemon also needs a valid configuration. A local write can correct the rejected value.
+			deps.warnConfigNotLoaded(loadErr)
+			return nil, nil
 		}
 		result, err = applyDaemonManagedConfigValue(cmd.Context(), client, &cfg, path, value)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cli: apply %q via daemon settings surface: %w", strings.Join(path, "."), err)
+		return nil, wrapCLIError("cli: apply %q via daemon settings surface", err, strings.Join(path, "."))
 	}
 
 	outputValue := value
@@ -86,8 +97,7 @@ func applyDaemonSkillSourceValue(
 ) (SettingsMutationRecord, error) {
 	values, ok := value.([]string)
 	if !ok {
-		return SettingsMutationRecord{}, fmt.Errorf(
-			"cli: config set %q expects a string slice payload, got %T",
+		return SettingsMutationRecord{}, cliErrorf(configStringSliceExpected,
 			strings.Join(path, "."), value,
 		)
 	}
@@ -128,7 +138,7 @@ func applyDaemonSkillSourceValue(
 	query := settingsSkillsScopeQuery{Scope: scope}
 	cfg, err := loadConfigForDisplayScope(cmd, deps, scopeRaw, workspaceRef)
 	if err != nil {
-		return SettingsMutationRecord{}, fmt.Errorf("cli: load current skill source config: %w", err)
+		return SettingsMutationRecord{}, wrapCLIError("cli: load current skill source config", err)
 	}
 	if path[1] == skillSourcesField {
 		cfg.Skills.Sources = append([]string{}, values...)
@@ -153,7 +163,7 @@ func updateSettingsSkillsAtScope(
 ) (SettingsMutationRecord, error) {
 	scoped, ok := client.(scopedSettingsSkillsClient)
 	if !ok {
-		return SettingsMutationRecord{}, errors.New("cli: daemon client does not support scoped skills settings")
+		return SettingsMutationRecord{}, cliErrorf("cli: daemon client does not support scoped skills settings")
 	}
 	return scoped.UpdateSettingsSkillsAtScope(ctx, query, request)
 }
@@ -171,7 +181,7 @@ func maybeUnsetWorkspaceSkillSourceViaDaemon(
 	}
 	client, running, err := daemonClientIfRunning(cmd.Context(), deps)
 	if err != nil {
-		return nil, fmt.Errorf("cli: inspect daemon reachability for config unset: %w", err)
+		return nil, wrapCLIError("cli: inspect daemon reachability for config unset", err)
 	}
 	if !running {
 		return nil, nil
@@ -206,7 +216,7 @@ func maybeUnsetWorkspaceSkillSourceViaDaemon(
 		UpdateSettingsSkillsRequest{Override: &override},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("cli: unset %q via daemon settings surface: %w", strings.Join(path, "."), err)
+		return nil, wrapCLIError("cli: unset %q via daemon settings surface", err, strings.Join(path, "."))
 	}
 	return &configUnsetRecord{
 		Path:             strings.Join(path, "."),
@@ -237,8 +247,7 @@ func applyDaemonManagedConfigValue(
 	case configSkillsKey:
 		values, ok := value.([]string)
 		if !ok {
-			return SettingsMutationRecord{}, fmt.Errorf(
-				"cli: config set %q expects a string slice payload, got %T",
+			return SettingsMutationRecord{}, cliErrorf(configStringSliceExpected,
 				strings.Join(path, "."),
 				value,
 			)
@@ -251,8 +260,7 @@ func applyDaemonManagedConfigValue(
 		case agentDisabledSkillsKey:
 			cfg.Skills.DisabledSkills = append([]string(nil), values...)
 		default:
-			return SettingsMutationRecord{}, fmt.Errorf(
-				"cli: config set %q is not daemon-managed",
+			return SettingsMutationRecord{}, cliErrorf("cli: config set %q is not daemon-managed",
 				strings.Join(path, "."),
 			)
 		}
@@ -277,8 +285,7 @@ func applyDaemonManagedConfigValue(
 			Config: settingsShellUpdatePayload(cfg.Shell, path),
 		})
 	default:
-		return SettingsMutationRecord{}, fmt.Errorf(
-			"cli: config set %q is not daemon-managed",
+		return SettingsMutationRecord{}, cliErrorf("cli: config set %q is not daemon-managed",
 			strings.Join(path, "."),
 		)
 	}
@@ -295,21 +302,28 @@ func maybeReloadConfigAfterLocalWrite(
 	}
 	client, running, err := daemonClientIfRunning(ctx, deps)
 	if err != nil {
-		return nil, fmt.Errorf("cli: inspect daemon reachability for config reload: %w", err)
+		return nil, wrapCLIError("cli: inspect daemon reachability for config reload", err)
 	}
 	if !running {
 		return nil, nil
 	}
 	result, err := client.ReloadSettings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("cli: reload config via daemon settings surface: %w", err)
+		return nil, wrapCLIError("cli: reload config via daemon settings surface", err)
 	}
-	record.Lifecycle = string(result.Lifecycle)
+	// The reload also applies other live edits. They do not make a key active that waits for a restart.
+	keyWaitsForRestart := record.RestartRequired && result.RestartRequired
+	// Another key waits for the restart, and this live key already has its value.
+	otherKeyWaits := !record.RestartRequired && result.RestartRequired && !result.Applied
+	keepRecord := keyWaitsForRestart || otherKeyWaits
+	if !keepRecord {
+		record.Lifecycle = string(result.Lifecycle)
+	}
 	record.ApplyRecordID = result.ApplyRecordID
 	record.ActiveGeneration = result.ActiveGeneration
 	record.ActiveConfigHash = result.ActiveConfigHash
-	if record.Status != configStatusOverridden {
-		record.Applied = result.Applied
+	if record.Status != configStatusOverridden && !otherKeyWaits {
+		record.Applied = result.Applied && !keyWaitsForRestart
 		record.NextAction = string(result.NextAction)
 	}
 	record.RestartRequired = result.RestartRequired
@@ -332,7 +346,7 @@ func supportsDaemonManagedConfigSet(path []string, target compozyconfig.WriteTar
 	}
 	return len(path) >= 2 &&
 		(path[0] == configAttentionKey || path[0] == configShellKey ||
-			path[0] == compozyconfig.ProviderUsageConfigKey)
+			path[0] == compozyconfig.ProviderUsageConfigKey || isProviderAdaptersMutation(path))
 }
 
 func settingsSkillsPayloadFromConfig(cfg compozyconfig.SkillsConfig) contract.SettingsSkillsConfigPayload {
@@ -382,15 +396,24 @@ func configMutationPath(raw string) ([]string, configSetValueKind, bool, error) 
 func parseDottedConfigPath(raw string) ([]string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return nil, errors.New("cli: config path is required")
+		return nil, cliErrorf("cli: config path is required")
 	}
 	if strings.ContainsAny(trimmed, "[]") {
-		return nil, fmt.Errorf("cli: config set does not support array paths: %q", trimmed)
+		return nil, cliErrorf("cli: config set does not support array paths: %q", trimmed)
 	}
 	for part := range strings.SplitSeq(trimmed, ".") {
 		if strings.TrimSpace(part) == "" {
-			return nil, fmt.Errorf("cli: config path %q contains an empty segment", trimmed)
+			return nil, cliErrorf("cli: config path %q contains an empty segment", trimmed)
 		}
 	}
-	return compozyconfig.ParseDottedConfigPath(trimmed)
+	path, err := compozyconfig.ParseDottedConfigPath(trimmed)
+	if err != nil {
+		const removed = "removed config key %q: use %q"
+		var key, replacement string
+		if _, scanErr := fmt.Sscanf(err.Error(), removed, &key, &replacement); scanErr == nil &&
+			fmt.Sprintf(removed, key, replacement) == err.Error() {
+			return nil, cliErrorf(removed, key, replacement)
+		}
+	}
+	return path, err
 }

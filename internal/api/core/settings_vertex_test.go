@@ -150,6 +150,5 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 		if got == nil || !got.VertexSet || got.Vertex != nil {
 			t.Fatalf("cleared vertex provider = %#v, want VertexSet=true Vertex=nil", got)
 		}
-
 	})
 }

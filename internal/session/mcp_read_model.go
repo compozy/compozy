@@ -32,6 +32,14 @@ type MCPServerApproval struct {
 	DefinitionDigest string `json:"definition_digest"`
 }
 
+// MCPServerLaunch shows the folder and the home that a stdio server gets after its approval.
+type MCPServerLaunch struct {
+	Folder      string `json:"folder,omitempty"`
+	FolderError string `json:"folder_error,omitempty"`
+	Home        string `json:"home"`
+	HomeFolder  string `json:"home_folder,omitempty"`
+}
+
 type MCPServerRow struct {
 	Scope         string             `json:"scope,omitempty"`
 	WorkspaceID   string             `json:"workspace_id,omitempty"`
@@ -40,6 +48,7 @@ type MCPServerRow struct {
 	Command       string             `json:"command,omitempty"`
 	Args          []string           `json:"args,omitempty"`
 	URL           string             `json:"url,omitempty"`
+	Launch        *MCPServerLaunch   `json:"launch,omitempty"`
 	Source        MCPServerSource    `json:"source"`
 	Approval      *MCPServerApproval `json:"approval,omitempty"`
 	Name          string             `json:"name"`
@@ -48,6 +57,7 @@ type MCPServerRow struct {
 	ToolCount     int                `json:"tool_count"`
 	CallableCount int                `json:"callable_count"`
 	Reason        string             `json:"reason"`
+	FailureClass  string             `json:"failure_class,omitempty"`
 }
 
 type RuntimeMCPRow struct {
@@ -131,7 +141,7 @@ func (m *Manager) MCPReadSnapshot(
 		active.mu.RLock()
 		state = active.activation.clone()
 		identity = active.mcpSummaryIdentityLocked()
-		meta = new(active.metaLocked())
+		meta = active.mcpRuntimeMetaLocked()
 		active.mu.RUnlock()
 	}
 	var hasReceipt bool
@@ -179,9 +189,19 @@ func (m *Manager) MCPReadSnapshot(
 		result.Pending = true
 	}
 	if result.Bound {
-		m.applyMCPPendingState(ctx, &result, state, identity.requiresReload, catalog, hasReceipt)
+		applyMCPPendingState(&result, state, identity.requiresReload, catalog, hasReceipt)
 	}
 	return result, nil
+}
+
+// mcpRuntimeMetaLocked copies only the identity that readMCPRuntimeContext reads from the metadata.
+func (s *Session) mcpRuntimeMetaLocked() *store.SessionMeta {
+	meta := &store.SessionMeta{
+		ID: s.ID, SessionType: string(normalizeSessionType(s.Type)),
+		ProfileID: s.ProfileID, WorkspaceID: s.WorkspaceID, Provider: s.Provider,
+	}
+	meta.SetWorktreeID(s.WorktreeID)
+	return meta
 }
 
 // readMCPRuntimeContext reads persisted identity; accepted launches retain their exact environment.
@@ -198,7 +218,7 @@ func (m *Manager) readMCPRuntimeContext(
 		}
 		meta = &stored
 	}
-	workspace, err := m.resolveResumeWorkspace(ctx, meta)
+	workspace, err := m.resolveStoredSessionConfig(ctx, meta)
 	if err != nil {
 		return "", nil, err
 	}
@@ -309,12 +329,16 @@ func (m *Manager) RecordMCPChanged(ctx context.Context, id string, summary MCPSu
 	return nil
 }
 
-func (m *Manager) applyMCPPendingState(
-	ctx context.Context, result *MCPRuntimeSnapshot, state activationState,
+// applyMCPPendingState compares the accepted activation with the inventory that result already holds.
+func applyMCPPendingState(
+	result *MCPRuntimeSnapshot, state activationState,
 	reloadRequired bool, catalog tools.AdvertisedCatalog, hasReceipt bool,
 ) {
 	result.Pending = result.Pending || state.runtimeMCP != result.Mode ||
-		m.currentRuntimeMCPDigest(ctx, state, result.Mode) != state.runtimeDigest
+		state.observedRuntimeMCPDigest(result.Mode, func() (runtimemcp.Snapshot, error) {
+			// An accepted launch context is the request that this inventory was read with.
+			return result.Inventory, nil
+		}) != state.runtimeDigest
 	if state.boundDigest != "" && reloadRequired {
 		result.Pending = result.Pending ||
 			state.boundDigest != activationFingerprint(catalog.Digest, result.Mode, state.runtimeDigest)

@@ -100,6 +100,10 @@ func (m *Manager) prepareResumeStart(ctx context.Context, source *store.SessionM
 	if spec.acpSessionID != "" {
 		spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
 	}
+	spec.transcriptEpoch, err = m.storedTranscriptEpoch(ctx, meta.ID)
+	if err != nil {
+		return sessionStartSpec{}, err
+	}
 	spec.restartBoundary = store.CloneSessionRestartCheckpoint(meta.RestartBoundary)
 	spec.stopReason = sessionMetaStopReason(&meta)
 	spec.stopDetail = strings.TrimSpace(meta.StopDetail)
@@ -125,6 +129,7 @@ func (m *Manager) startSession(ctx context.Context, spec *sessionStartSpec) (_ *
 	if err != nil {
 		return nil, err
 	}
+	releaseSpawnResumeAdmission(ctx)
 	if err := m.runAcceptedSessionStartAndDispatch(accepted); err != nil {
 		return nil, err
 	}
@@ -146,6 +151,7 @@ func (m *Manager) startAgentProcess(
 		)
 	}
 	logger.Info("session.provider_route.selected", "phase", spec.startAction, "attempt", spec.fallbackAttempt)
+	m.warnStartOverAgentLimit(ctx, logger, spec.sessionID)
 	proc, err := m.driver.Start(ctx, startOpts)
 	if _, accepted := acp.AcceptedSessionID(err); err == nil || accepted {
 		m.clearAgySignInFailure(startOpts, m.now().UTC())

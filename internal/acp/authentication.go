@@ -137,7 +137,10 @@ func runAuthSession(ctx context.Context, params authSessionParams) (err error) {
 	if ctx == nil {
 		return errors.New("acp: authentication context is required")
 	}
-	driver := New(WithControlTimeout(authproviders.DefaultProviderAuthCommandTimeout))
+	driver := New(
+		WithControlTimeout(authproviders.DefaultProviderAuthCommandTimeout),
+		WithLogger(inspectionLogger()),
+	)
 	if params.output != nil {
 		sinkLauncher := newLocalLauncher(driver.logger, driver.stopTimeout, 0)
 		sinkLauncher.stderrSink = params.output
@@ -187,14 +190,14 @@ func runAuthSession(ctx context.Context, params authSessionParams) (err error) {
 // launch policy without tools, MCP servers, or a hosted tool surface.
 func normalizeAuthStartOpts(req SessionInspectionRequest) (StartOpts, error) {
 	return normalizeStartOpts(StartOpts{
-		ProviderConfig:    inspectionProviderConfig(req),
-		ProviderStateRoot: req.ProviderStateRoot,
-		AgentName:         strings.TrimSpace(req.AgentName),
-		Command:           strings.TrimSpace(req.Command),
-		Cwd:               strings.TrimSpace(req.Cwd),
-		Env:               slices.Clone(req.Env),
-		Inspection:        true,
-		ToolHost:          authRefusingToolHost{},
+		ProviderConfig:  inspectionProviderConfig(req),
+		ProviderAuthEnv: inspectionProviderEnv(req.ProviderStateRoot),
+		AgentName:       strings.TrimSpace(req.AgentName),
+		Command:         strings.TrimSpace(req.Command),
+		Cwd:             strings.TrimSpace(req.Cwd),
+		Env:             slices.Clone(req.Env),
+		Inspection:      true,
+		ToolHost:        authRefusingToolHost{},
 	})
 }
 

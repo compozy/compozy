@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import * as React from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 
 import { DropdownMenuItem, DropdownMenuSeparator } from "../../dropdown-menu";
 import { Empty } from "../../empty";
@@ -40,6 +40,16 @@ function treeRow(canvasElement: HTMLElement, path: string): HTMLElement | null {
   return root?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ?? null;
 }
 
+/** The message takes the first row's place, and no row shows behind it. */
+async function expectMessageInsteadOfTree(canvasElement: HTMLElement, message: string) {
+  const text = await within(canvasElement).findByText(message);
+  await expect(text).toBeVisible();
+  const host = canvasElement.querySelector<HTMLElement>("file-tree-container");
+  await expect(host).not.toBeVisible();
+  const slot = text.closest('[data-slot^="file-tree-"]');
+  await expect(slot?.getBoundingClientRect().top).toBe(host?.getBoundingClientRect().top);
+}
+
 const explorerDecorations: FileTreeDecorations = {
   "node_modules/": { status: "ignored" },
   ".env": { sensitive: true },
@@ -58,7 +68,7 @@ function LazyExplorer({
   surface,
 }: {
   onExpand?: (dir: string) => void;
-  onSelect?: (path: string) => void;
+  onSelect?: FileTreeProps["onSelect"];
   surface?: FileTreeProps["surface"];
 }) {
   const [paths, setPaths] = React.useState<string[]>(ROOT_LISTING);
@@ -73,9 +83,9 @@ function LazyExplorer({
       loadingPaths={loading}
       decorations={explorerDecorations}
       selectedPath={selected}
-      onSelect={path => {
+      onSelect={(path, clicks) => {
         setSelected(path);
-        onSelect?.(path);
+        onSelect?.(path, clicks);
       }}
       onExpand={dir => {
         onExpand?.(dir);
@@ -125,6 +135,7 @@ const changeDecorations: FileTreeDecorations = {
 
 export const ChangedFiles: Story = {
   name: "Changed files",
+  tags: ["play-fn"],
   args: {
     "aria-label": "Changed files",
     paths: CHANGED_PATHS,
@@ -136,9 +147,25 @@ export const ChangedFiles: Story = {
     docs: {
       description: {
         story:
-          "The Changes sidebar shape: every changed path up front, expanded, with per-file `+N −M`, a destructive `C` for conflicts, and status badges.",
+          "The Changes sidebar shape: every changed path up front, expanded, with per-file `+N −M`, a destructive `C` for conflicts in the lane of the status letters, and status badges.",
       },
     },
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(treeRow(canvasElement, "internal/projectfiles/roots.go")).not.toBeNull()
+    );
+    const conflict = treeRow(canvasElement, "internal/projectfiles/roots.go")?.querySelector(
+      '[data-item-section="decoration"] > span > span:last-child'
+    );
+    const lane = treeRow(canvasElement, "internal/projectfiles/reader.go")?.querySelector(
+      '[data-item-section="git"]'
+    );
+    await expect(conflict).toHaveTextContent("C");
+    await expect(conflict?.getBoundingClientRect().left).toBeCloseTo(
+      lane?.getBoundingClientRect().left ?? Number.NaN,
+      0
+    );
   },
 };
 
@@ -191,6 +218,7 @@ export const DeepChangedFilesNarrow: Story = {
 
 export const FilterWithoutMatches: Story = {
   name: "Filter without matches",
+  tags: ["play-fn"],
   args: {
     "aria-label": "Project files",
     paths: CHANGED_PATHS,
@@ -200,16 +228,81 @@ export const FilterWithoutMatches: Story = {
       <p className="px-3 py-2 text-small-body text-muted-foreground">No loaded files match</p>
     ),
   },
+  play: async ({ canvasElement }) => {
+    await expectMessageInsteadOfTree(canvasElement, "No loaded files match");
+  },
 };
 
 export const EmptyFolder: Story = {
   name: "Empty folder",
+  tags: ["play-fn"],
   args: {
     "aria-label": "Project files",
     paths: [],
     empty: <Empty size="compact" title="This folder is empty" />,
   },
+  play: async ({ canvasElement }) => {
+    await expectMessageInsteadOfTree(canvasElement, "This folder is empty");
+  },
 };
+
+const statusArgs = {
+  "aria-label": "Project files",
+  paths: [
+    "docs/",
+    "docs/old.md",
+    "docs/guide.md",
+    "node_modules/",
+    "src/",
+    "src/added.ts",
+    "src/conflict.ts",
+    "src/modified.ts",
+    "src/new.ts",
+    "src/renamed.ts",
+    ".env",
+    "package.json",
+    "README.md",
+  ],
+  initialExpansion: "open",
+  selectedPath: "src/modified.ts",
+  decorations: {
+    "docs/old.md": { status: "deleted" },
+    "node_modules/": { status: "ignored" },
+    "src/added.ts": { status: "added" },
+    "src/conflict.ts": { status: "conflicted" },
+    "src/modified.ts": { status: "modified" },
+    "src/new.ts": { status: "untracked" },
+    "src/renamed.ts": { status: "renamed" },
+    ".env": { sensitive: true },
+  },
+} satisfies Story["args"];
+
+export const RowStates: Story = {
+  name: "Row states",
+  tags: ["play-fn"],
+  args: statusArgs,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Only the status letter has colour: a name keeps its ink, a deleted name is struck, and an ignored name is dim. The open file has a quiet fill. The ring is for the row that the keyboard focuses.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(treeRow(canvasElement, "src/modified.ts")).not.toBeNull());
+    // Focus is not a choice: the open file keeps its fill while the ring sits on another row.
+    treeRow(canvasElement, "src/new.ts")?.focus();
+    await expect(treeRow(canvasElement, "src/modified.ts")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  },
+};
+
+export const RowStatesLight: Story = { ...RowStates, globals: { theme: "light" } };
+
+export const ChangedFilesLight: Story = { ...ChangedFiles, globals: { theme: "light" } };
 
 export const RowMenu: Story = {
   name: "Row menu",

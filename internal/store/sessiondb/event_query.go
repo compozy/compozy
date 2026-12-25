@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	sessionEventColumns         = "id, sequence, turn_id, type, agent_name, content, archived, timestamp"
+	sessionEventColumns         = "id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding"
 	sessionEventMetadataColumns = "id, sequence, turn_id, type, agent_name, timestamp"
 )
 

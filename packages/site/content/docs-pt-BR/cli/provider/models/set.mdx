@@ -1,0 +1,49 @@
+---
+title: "compozy provider models set"
+description: "Selecionar um modelo do provider para o catálogo"
+---
+
+## compozy provider models set
+
+Selecionar um modelo do provider para o catálogo
+
+```
+compozy provider models set <provider> <model> [flags]
+```
+
+### Opções
+
+```
+      --default-effort string   Definir o nível de raciocínio padrão do modelo
+      --default-speed string    Definir a velocidade padrão do modelo
+      --deprecated              Definir se o modelo está obsoleto
+      --featured                Definir se o modelo tem destaque
+  -h, --help                    ajuda para set
+      --hidden                  Definir se o modelo fica oculto
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy provider models set <provider> <model> -o json
+```

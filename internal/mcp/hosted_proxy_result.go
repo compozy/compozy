@@ -20,48 +20,38 @@ func hostedToolResult(result tools.ToolResult) (*sdkmcp.CallToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	converted := &sdkmcp.CallToolResult{}
 	if len(result.Structured) > 0 {
 		if structured, err := decodeHostedJSON(result.Structured); err == nil && hostedStructuredObject(structured) {
-			content := []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedResultFallback(result)}}
+			converted.StructuredContent = structured
+			converted.Content = []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedResultFallback(result)}}
 			previewValue, previewErr := decodeHostedJSON([]byte(result.Preview))
 			if strings.TrimSpace(result.Preview) != "" &&
 				(previewErr != nil || !reflect.DeepEqual(previewValue, structured)) {
-				content = append(content, &sdkmcp.TextContent{Text: string(result.Structured)})
+				converted.Content = append(converted.Content, &sdkmcp.TextContent{Text: string(result.Structured)})
 			}
-			converted := &sdkmcp.CallToolResult{
-				StructuredContent: structured,
-				Content:           content,
-			}
-			return finishHostedToolResult(converted, result, isError)
 		}
 	}
-	if len(result.Content) == 0 {
-		converted := &sdkmcp.CallToolResult{
-			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: hostedResultFallback(result)},
-			},
-		}
-		return finishHostedToolResult(converted, result, isError)
-	}
-	content := make([]sdkmcp.Content, 0, len(result.Content))
 	for _, block := range result.Content {
-		converted, err := hostedToolContent(block)
+		// A structured result already supplies its text. Keep the accompanying media.
+		if converted.StructuredContent != nil {
+			kind := strings.TrimSpace(block.Type)
+			if kind != hostedProxyImageKey && kind != hostedProxyAudioKey {
+				continue
+			}
+		}
+		content, err := hostedToolContent(block)
 		if err != nil {
 			return nil, err
 		}
-		if converted != nil {
-			content = append(content, converted)
+		if content != nil {
+			converted.Content = append(converted.Content, content)
 		}
 	}
-	if len(content) == 0 {
-		converted := &sdkmcp.CallToolResult{
-			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: hostedResultFallback(result)},
-			},
-		}
-		return finishHostedToolResult(converted, result, isError)
+	if len(converted.Content) == 0 {
+		converted.Content = []sdkmcp.Content{&sdkmcp.TextContent{Text: hostedResultFallback(result)}}
 	}
-	return finishHostedToolResult(&sdkmcp.CallToolResult{Content: content}, result, isError)
+	return finishHostedToolResult(converted, result, isError)
 }
 
 // hostedDeclaredToolResult preserves structured envelopes for tools with declared result contracts.
@@ -99,7 +89,7 @@ func finishHostedToolResult(
 		return nil, errors.New("mcp: hosted tool result is required")
 	}
 	converted.IsError = isError
-	if converted.StructuredContent == nil && result.Truncated {
+	if result.Truncated {
 		converted.StructuredContent = newHostedResultEnvelope(result)
 	}
 	if result.Trust != "" {

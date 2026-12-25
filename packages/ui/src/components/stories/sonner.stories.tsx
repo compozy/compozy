@@ -106,6 +106,6 @@ export const ErrorPlay: Story = {
     const trigger = canvas.getByTestId("sonner-error-trigger");
     await userEvent.click(trigger);
     const body = await within(document.body).findByText("Daemon disconnected from the UDS socket.");
-    expect(body).toBeInTheDocument();
+    await expect(body).toBeInTheDocument();
   },
 };

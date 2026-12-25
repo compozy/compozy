@@ -33,7 +33,7 @@ func populateAnnotatedRelationQuery(
 	query *store.SessionCatalogRelationsQuery,
 	page []*Info,
 	active map[string]*Info,
-	filter ListQuery,
+	filter *ListQuery,
 ) {
 	for _, info := range page {
 		if info.Annotation != nil {

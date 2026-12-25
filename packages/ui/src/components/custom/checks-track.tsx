@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -38,15 +40,22 @@ export interface ChecksTrackProps {
  * Checks without any timing (product journeys, review bots) drop the time axis and wrap labels.
  */
 export function ChecksTrack({
-  title = "Automated checks",
+  title: providedTitle,
   headerAccessory,
   summary,
   items,
   totalDurationMs,
   defaultExpandedId = null,
-  emptyMessage = "No checks reported yet.",
+  emptyMessage: providedEmptyMessage,
   className,
 }: ChecksTrackProps) {
+  const locale = useLocale();
+  const title =
+    providedTitle === undefined ? m.ui_controls_automated_checks({}, { locale }) : providedTitle;
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.ui_controls_no_checks_reported_yet({}, { locale })
+      : providedEmptyMessage;
   const [expandedId, setExpandedId] = useState<string | null>(defaultExpandedId);
   const roving = useRovingRows({
     count: items.length,
@@ -63,7 +72,7 @@ export function ChecksTrack({
 
   return (
     <section
-      aria-label={title || "Automated checks"}
+      aria-label={title || m.ui_controls_automated_checks({}, { locale })}
       className={cn("flex min-w-0 flex-col gap-3", className)}
       data-slot="checks-track"
     >
@@ -89,13 +98,13 @@ export function ChecksTrack({
                 CHECKS_GRID_CLASS
               )}
             >
-              <span>Check</span>
+              <span>{m.ui_controls_check({}, { locale })}</span>
               <div className="flex items-center justify-between">
                 <span>0s</span>
-                <span>{formatCheckTime(scaleMs / 2)}</span>
-                <span>{formatCheckTime(scaleMs)}</span>
+                <span>{formatCheckTime(scaleMs / 2, locale)}</span>
+                <span>{formatCheckTime(scaleMs, locale)}</span>
               </div>
-              <span className="text-right">Time</span>
+              <span className="text-right">{m.ui_controls_time({}, { locale })}</span>
             </div>
           ) : null}
 

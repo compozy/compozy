@@ -1,0 +1,4 @@
+{
+    "title": "Serviço",
+    "pages": ["index", "install", "status", "uninstall"]
+}

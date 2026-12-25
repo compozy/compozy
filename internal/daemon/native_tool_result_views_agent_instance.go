@@ -9,6 +9,7 @@ import (
 )
 
 type compactAgentInstanceRecord struct {
+	TriageRemediation    *contract.TriageRemediation              `json:"triage_remediation,omitempty"`
 	ID                   string                                   `json:"id"`
 	AgentName            string                                   `json:"agent_name"`
 	Label                string                                   `json:"label"`
@@ -39,6 +40,7 @@ type compactAgentInstanceRecord struct {
 
 func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceRecord {
 	result := compactAgentInstanceRecord{
+		TriageRemediation:    p.TriageRemediation,
 		ID:                   p.ID,
 		AgentName:            p.AgentName,
 		Label:                p.Label,
@@ -75,6 +77,7 @@ func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceR
 }
 
 type compactAgentInstanceSource struct {
+	Warnings         []string      `json:"warnings,omitempty"`
 	ID               string        `json:"id"`
 	Kind             string        `json:"kind,omitempty"`
 	Script           string        `json:"script,omitempty"`
@@ -87,6 +90,7 @@ type compactAgentInstanceSource struct {
 
 func compactAgentSource(p heartbeat.HeartbeatSourceStatus) compactAgentInstanceSource {
 	return compactAgentInstanceSource{
+		Warnings:         p.Warnings,
 		ID:               p.ID,
 		Kind:             p.Kind,
 		Script:           p.Script,

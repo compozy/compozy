@@ -23,6 +23,8 @@ type hostedFakeCloudflare struct {
 	created     int
 	deleted     int
 	failDeletes int
+	requests    int
+	intercept   func(*http.Request) int
 	tunnels     map[string]fakeCloudflareTunnel
 	dns         map[string]fakeCloudflareDNS
 	client      *cloudflare.Client
@@ -66,6 +68,17 @@ func newHostedFakeCloudflare(t *testing.T) *hostedFakeCloudflare {
 }
 
 func (f *hostedFakeCloudflare) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.requests++
+	intercept := f.intercept
+	f.mu.Unlock()
+	if intercept != nil {
+		if status := intercept(r); status != 0 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(status)
+			return
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r.Header.Get("Authorization") != "Bearer fake-cloudflare-key" {
@@ -208,6 +221,19 @@ func (f *hostedFakeCloudflare) failNextDelete() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failDeletes++
+}
+
+// setIntercept runs before each request with no fixture lock. A status other than zero ends the request.
+func (f *hostedFakeCloudflare) setIntercept(intercept func(*http.Request) int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.intercept = intercept
+}
+
+func (f *hostedFakeCloudflare) requestCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests
 }
 
 func (f *hostedFakeCloudflare) counts() (created, deleted int) {

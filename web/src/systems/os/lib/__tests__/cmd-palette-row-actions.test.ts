@@ -17,7 +17,7 @@ import type {
   OsPaletteWorktreeResult,
 } from "../../hooks/use-os-palette-entities";
 import {
-  PALETTE_META_SECTION,
+  paletteMetaSection,
   filterRowActions,
   flattenRowActions,
   paletteRowActions,
@@ -119,7 +119,7 @@ describe("cmd-palette row actions — command rows (UT-125, UT-126)", () => {
     expect(titles).toContain("Pin");
     expect(titles).toContain("Set alias…");
     expect(titles).toContain("Set shortcut…");
-    expect(model.sections.at(-1)?.title).toBe(PALETTE_META_SECTION);
+    expect(model.sections.at(-1)?.title).toBe(paletteMetaSection());
   });
 
   it("Should mark the row's own action primary and lend it the registry chord", () => {
@@ -183,7 +183,7 @@ describe("cmd-palette row actions — unavailable command (UT-128)", () => {
     expect(model.available).toBe(false);
     expect(model.reason).toBe("extension notes is unhealthy (crash loop)");
     expect(primaryRowAction(model)).toBeNull();
-    expect(model.sections.map(section => section.title)).toEqual([PALETTE_META_SECTION]);
+    expect(model.sections.map(section => section.title)).toEqual([paletteMetaSection()]);
   });
 });
 
@@ -279,6 +279,7 @@ describe("cmd-palette row subject resolution", () => {
   const sources = {
     commands: [command({ id: "session.new" })],
     sessions: [SESSION],
+    messages: [{ ...SESSION, sessionId: "session:said", find: { text: "retry", sequence: 4 } }],
     tabs: [TAB],
     worktrees: [worktree()],
     domainRows: [DOMAIN_ROW],
@@ -288,6 +289,7 @@ describe("cmd-palette row subject resolution", () => {
   it("Should resolve every row kind back from its list value", () => {
     expect(resolvePaletteRowSubject(sources, "session.new")?.kind).toBe("command");
     expect(resolvePaletteRowSubject(sources, "session:session:refactor")?.kind).toBe("session");
+    expect(resolvePaletteRowSubject(sources, "message:session:said")?.kind).toBe("session");
     expect(resolvePaletteRowSubject(sources, "tab:window:loops")?.kind).toBe("tab");
     expect(resolvePaletteRowSubject(sources, "worktree:worktree:acme")?.kind).toBe("worktree");
     expect(resolvePaletteRowSubject(sources, "loop:lp_1")?.kind).toBe("domain");

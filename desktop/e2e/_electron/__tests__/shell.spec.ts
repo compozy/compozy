@@ -27,8 +27,13 @@ import {
   test,
   type DesktopInstance,
 } from "../fixtures";
+import {
+  installAcpMockDriver,
+  installRuntimeFixture,
+  installRuntimeUpdateCoordinator,
+} from "../go-fixtures";
 import { runCommand, startCommand, type RunningCommand } from "../process";
-import { completeOnboarding } from "../helpers";
+import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import { executableSha256File } from "../../../src/bootstrap/executable-digest";
 import {
   appWindow,
@@ -50,54 +55,6 @@ async function jsonCommand(
   arguments_: readonly string[]
 ): Promise<Record<string, unknown>> {
   return JSON.parse((await desktop.cli(arguments_)).stdout) as Record<string, unknown>;
-}
-
-async function ensureProjectWorkspaceID(desktop: DesktopInstance, product: Page): Promise<string> {
-  let added = false;
-  let workspaces: unknown = JSON.parse(
-    (await desktop.cli(["workspace", "list", "-o", "json"])).stdout
-  );
-  if (!Array.isArray(workspaces)) throw new Error("Workspace list did not return an array.");
-  if (workspaces.length === 0) {
-    added = true;
-    const projectRoot = join(desktop.home, "workspace");
-    await mkdir(projectRoot, { recursive: true });
-    await desktop.cli(["workspace", "add", projectRoot, "--name", "desktop-e2e", "-o", "json"]);
-    workspaces = JSON.parse((await desktop.cli(["workspace", "list", "-o", "json"])).stdout);
-  }
-  if (!Array.isArray(workspaces)) throw new Error("Workspace list did not return an array.");
-  const first = workspaces[0];
-  if (!first || typeof first !== "object") {
-    throw new Error("Workspace registration did not produce a catalog row.");
-  }
-  const id = Reflect.get(first, "id");
-  if (typeof id !== "string" || id.trim() === "") {
-    throw new Error("The first workspace has no stable id.");
-  }
-  if (added) {
-    await product.reload({ waitUntil: "domcontentloaded" });
-    await expect(product.getByTestId("os-desktop")).toBeVisible();
-    // The switcher names the current destination (All projects, User, or a project).
-    await product.locator('[data-slot="os-menubar-workspace"]').click();
-    await product.getByTestId(`os-workspace-option-${id}`).click();
-    await expect
-      .poll(async () => {
-        return await product.evaluate(async workspaceID => {
-          const response = await fetch(
-            `/api/workspaces/${encodeURIComponent(workspaceID)}/window-manager/clients`
-          );
-          if (!response.ok) return false;
-          const payload = (await response.json()) as { clients?: unknown[] };
-          return Array.isArray(payload.clients) && payload.clients.length > 0;
-        }, id);
-      })
-      .toBe(true);
-    await expect(product.getByTestId("os-global-scope-toggle")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
-  }
-  return id;
 }
 
 async function waitForGlobalShortcut(
@@ -234,9 +191,26 @@ async function expectDesktopTerminalGrid(
             | undefined
       );
       if (!grid) return false;
+      // Wait for the size-vote bar reflow or zoom refit to settle before
+      // reading the grid; a pre-reflow screen overflows its host container.
+      const matched = await terminalWindow.evaluate((root, expected) => {
+        const vote = root.querySelector('[data-testid="terminal-size-vote"]')?.textContent ?? "";
+        if (!vote.includes(expected)) return false;
+        const host = root.querySelector('[data-slot="terminal-view-host"]');
+        const screen = root.querySelector(".xterm-screen");
+        if (!host || !screen) return false;
+        const hostRect = host.getBoundingClientRect();
+        const screenRect = screen.getBoundingClientRect();
+        return (
+          hostRect.height > 0 &&
+          screenRect.height > 0 &&
+          screenRect.height <= hostRect.height + 1 &&
+          screenRect.width <= hostRect.width + 1
+        );
+      }, `${grid.cols}×${grid.rows}`);
+      if (!matched) return false;
       settledGrid = grid;
-      const vote = await terminalWindow.getByTestId("terminal-size-vote").textContent();
-      return vote?.includes(`${grid.cols}×${grid.rows}`) ?? false;
+      return true;
     })
     .toBe(true);
   if (!settledGrid) throw new Error("Terminal watcher has no settled grid.");
@@ -317,15 +291,7 @@ async function prepareLoginPathProvider(
     mkdir(fixtureDir, { recursive: true, mode: 0o700 }),
     mkdir(agentDir, { recursive: true, mode: 0o700 }),
   ]);
-  const build = await runCommand(
-    "go",
-    ["build", "-o", driver, "./internal/testutil/acpmock/cmd/acpmock-driver"],
-    { cwd: repositoryRoot, env: process.env }
-  );
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.trim() || "ACP provider fixture build failed.");
-  }
-  if (process.platform !== "win32") await chmod(driver, 0o700);
+  await installAcpMockDriver(driver);
 
   context.environment.COMPOZY_DESKTOP_TEST_DRIVER = driver;
   context.environment.COMPOZY_DESKTOP_TEST_FIXTURE = fixture;
@@ -397,27 +363,8 @@ async function corruptRuntimeBundle(context: {
   context.environment.COMPOZY_DESKTOP_BUNDLE_ROOT = bundleRoot;
 }
 
-async function buildRuntimeFixture(
-  output: string,
-  version: string,
-  environment: NodeJS.ProcessEnv
-): Promise<void> {
-  await mkdir(resolve(output, ".."), { recursive: true, mode: 0o700 });
-  const ldflags = [
-    `-X github.com/compozy/compozy/internal/version.Version=${version}`,
-    "-X github.com/compozy/compozy/internal/version.Commit=e2e",
-    "-X github.com/compozy/compozy/internal/version.BuildDate=2026-08-16T00:00:00Z",
-    "-X github.com/compozy/compozy/internal/version.MinAppVersion=0.0.0",
-  ].join(" ");
-  const build = await runCommand(
-    "go",
-    ["build", "-trimpath", "-ldflags", ldflags, "-o", output, "./cmd/compozy"],
-    { cwd: repositoryRoot, env: environment }
-  );
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.trim() || "Fixture build failed.");
-  }
-  if (process.platform !== "win32") await chmod(output, 0o700);
+async function buildRuntimeFixture(output: string, version: string): Promise<void> {
+  await installRuntimeFixture(output, version);
 }
 
 async function prepareRuntimeBundle(
@@ -430,7 +377,7 @@ async function prepareRuntimeBundle(
   const bundleRoot = join(context.home, `runtime-bundle-${version}`);
   const runtimeName = process.platform === "win32" ? "compozy.exe" : "compozy";
   const runtime = join(bundleRoot, runtimeName);
-  await buildRuntimeFixture(runtime, version, context.environment);
+  await buildRuntimeFixture(runtime, version);
   const digest = (await executableSha256File(runtime)).toString("hex");
   await writeFile(
     join(bundleRoot, "runtime-manifest.json"),
@@ -447,19 +394,8 @@ async function startRuntimeFixture(runtime: string, environment: NodeJS.ProcessE
   }
 }
 
-async function buildRuntimeUpdateCoordinator(
-  output: string,
-  environment: NodeJS.ProcessEnv
-): Promise<void> {
-  const build = await runCommand(
-    "go",
-    ["build", "-tags", "e2e", "-o", output, "./desktop/e2e/fixtures/runtimeupdate"],
-    { cwd: repositoryRoot, env: environment }
-  );
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.trim() || "Update coordinator fixture build failed.");
-  }
-  if (process.platform !== "win32") await chmod(output, 0o700);
+async function buildRuntimeUpdateCoordinator(output: string): Promise<void> {
+  await installRuntimeUpdateCoordinator(output);
 }
 
 async function seedRuntimeUpdateCache(home: string): Promise<void> {
@@ -580,7 +516,7 @@ test("E2E-003: runtime below the minimum stays on version-skew guidance", async 
   const desktop = await launchDesktop({
     prepare: async ({ environment, home }) => {
       const runtime = join(home, "bin", process.platform === "win32" ? "compozy.exe" : "compozy");
-      await buildRuntimeFixture(runtime, "0.3.0-beta.1", environment);
+      await buildRuntimeFixture(runtime, "0.3.0-beta.1");
       await startRuntimeFixture(runtime, environment);
     },
   });
@@ -830,9 +766,18 @@ test("an updated app replaces its stale app-owned runtime without deleting home 
 
   const updated = await launchDesktop({ home: first.home });
   await updated.product();
-  const after = await jsonCommand(updated, ["status", "-o", "json"]);
-  const afterDaemon = after.daemon as Record<string, unknown>;
-  expect(afterDaemon.status).toBe("running");
+  // The window opens when the replacement serves, which is before its daemon is ready.
+  let afterDaemon: Record<string, unknown> = {};
+  await expect
+    .poll(
+      async () => {
+        const after = await jsonCommand(updated, ["status", "-o", "json"]);
+        afterDaemon = after.daemon as Record<string, unknown>;
+        return afterDaemon.status;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe("running");
   expect(afterDaemon.pid).not.toBe(beforeDaemon.pid);
   expect(afterDaemon.version).not.toBe(beforeDaemon.version);
   expect(await readFile(sentinel, "utf8")).toBe("preserve me\n");
@@ -891,6 +836,55 @@ test("E2E-006: bounded startup failure exposes retry, logs, quit, and recovers a
   if (process.platform !== "win32") await chmod(join(desktop.home, "bin", runtimeName), 0o700);
   await desktop.boot.getByRole("button", { name: "Try again" }).click();
   await expect(await desktop.product()).toHaveTitle(/CompozyOS/u);
+});
+
+test("E2E-006: a product page that does not load shows its cause, and Try again opens one window", async ({
+  launchDesktop,
+}) => {
+  let ready = "";
+  const desktop = await launchDesktop({
+    prepare: async ({ home, environment }) => {
+      ready = join(home, "failing-product-ready");
+      environment.COMPOZY_DESKTOP_E2E_READY_FILE = ready;
+    },
+  });
+  await desktop.app.evaluate(({ session }) => {
+    session.defaultSession.webRequest.onBeforeRequest((details, reply) => {
+      reply({ cancel: details.resourceType === "mainFrame" });
+    });
+  });
+  await writeFile(ready, "ready\n", { flag: "wx", mode: 0o600 });
+  await expect(desktop.boot.getByText("The product window did not load.")).toBeVisible();
+  const windows = async () =>
+    await desktop.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  expect(await windows()).toBe(1);
+
+  await desktop.app.evaluate(({ session }) => {
+    session.defaultSession.webRequest.onBeforeRequest(null);
+  });
+  await desktop.boot.getByRole("button", { name: "Try again" }).click();
+  await expect((await desktop.product()).getByTestId("os-desktop")).toBeVisible();
+  await expect.poll(windows).toBe(1);
+});
+
+test("a page that failed to load during a runtime restart returns with the runtime", async ({
+  launchDesktop,
+}) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  await expect(product.getByTestId("os-desktop")).toBeVisible();
+  await desktop.cli(["daemon", "stop"]);
+  await desktop.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find(candidate =>
+      /^https?:/u.test(candidate.webContents.getURL())
+    );
+    if (!window) throw new Error("Product window missing before the reload.");
+    window.webContents.reload();
+  });
+  await expect(product.getByTestId("os-desktop")).toHaveCount(0);
+  await desktop.cli(["daemon", "start"]);
+  // The same runtime version answers, so only the failed load tells the shell to reload.
+  await expect(product.getByTestId("os-desktop")).toBeVisible({ timeout: 40_000 });
 });
 
 test("E2E-008 E2E-009: native chrome, geometry, and menu and shortcut zoom survive relaunch", async ({
@@ -964,13 +958,34 @@ test("E2E-008 E2E-009: native chrome, geometry, and menu and shortcut zoom survi
     window.maximize();
   });
   await desktop.closeShell();
-  const maximized = await launchDesktop({ home: desktop.home });
+  const ready = join(desktop.home, "maximized-product-ready");
+  const maximized = await launchDesktop({
+    home: desktop.home,
+    prepare: async ({ environment }) => {
+      environment.COMPOZY_DESKTOP_E2E_READY_FILE = ready;
+    },
+  });
+  await maximized.app.evaluate(({ app }) => {
+    app.once("browser-window-created", (_event, window) => {
+      window.webContents.once("did-start-loading", () => {
+        Reflect.set(globalThis, "__compozyVisibleWhileLoading", window.isVisible());
+      });
+    });
+  });
+  await writeFile(ready, "ready\n", { flag: "wx", mode: 0o600 });
   await maximized.product();
-  expect(
-    await maximized.app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().some(window => window.isMaximized())
+  await expect
+    .poll(
+      async () =>
+        await maximized.app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some(window => window.isMaximized())
+        )
     )
-  ).toBe(true);
+    .toBe(true);
+  // Maximize shows a hidden window. It must not put an empty window over the boot progress.
+  expect(
+    await maximized.app.evaluate(() => Reflect.get(globalThis, "__compozyVisibleWhileLoading"))
+  ).toBe(false);
   expect(
     await maximized.app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()
@@ -1294,9 +1309,11 @@ test("E2E-011: the daemon-served shell preserves Settings, Chromium effects, and
     ).toHaveText([
       "General",
       "Terminal",
+      "Browser",
       "Appearance",
       "Layouts",
       "Profiles",
+      "Labels",
       "Providers",
       "Provider usage",
       "Account",
@@ -1608,9 +1625,6 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
   let updateEnvironment: Readonly<Record<string, string>> = {};
   let updateHome = "";
   let updateProcess: RunningCommand | undefined;
-  let updateResult:
-    | Promise<{ readonly exitCode: number; readonly stderr: string; readonly stdout: string }>
-    | undefined;
   const desktop = await launchDesktop({
     prepare: async context => {
       updateHome = context.home;
@@ -1618,8 +1632,8 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       replacement = join(context.home, "bin", "compozy-next");
       coordinator = join(context.home, "runtime-update-fixture");
       await Promise.all([
-        buildRuntimeFixture(replacement, "0.3.1", context.environment),
-        buildRuntimeUpdateCoordinator(coordinator, context.environment),
+        buildRuntimeFixture(replacement, "0.3.1"),
+        buildRuntimeUpdateCoordinator(coordinator),
         seedRuntimeUpdateCache(context.home),
       ]);
     },
@@ -1632,7 +1646,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
     { env: updateEnvironment }
   );
   updateProcess = child;
-  updateResult = child.result;
+  const updateResult = child.result;
   await waitForUpdateOperation(updateHome);
   await product.goto(new URL("/settings/general", product.url()).toString(), {
     waitUntil: "domcontentloaded",
@@ -1651,7 +1665,6 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       // The daemon's named phase rides on data-phase; the visible label is plain words.
       await expect(progress).toHaveAttribute("data-phase", phase, { timeout: 30_000 });
     }
-    if (!updateResult) throw new Error("The runtime update fixture did not start.");
     const result = await updateResult;
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout.trim()).not.toBe("");
@@ -1678,7 +1691,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
   }
 });
 
-test("E2E-012: renderer crashes reload within budget and surface the crash-loop dialog", async ({
+test("E2E-012: renderer crashes reload within budget, then a dialog offers to reopen the window", async ({
   launchDesktop,
 }) => {
   const desktop = await launchDesktop();
@@ -1692,10 +1705,15 @@ test("E2E-012: renderer crashes reload within budget and surface the crash-loop 
   await desktop.app.evaluate(() => {
     Reflect.set(globalThis, "__compozyCrashDialogs", 0);
     Reflect.set(globalThis, "__compozyCrashDecisions", []);
-    Reflect.set(globalThis, "__compozyCrashDialogObserver", () => {
-      const count = Reflect.get(globalThis, "__compozyCrashDialogs") as number;
-      Reflect.set(globalThis, "__compozyCrashDialogs", count + 1);
-    });
+    Reflect.set(
+      globalThis,
+      "__compozyRecoveryPromptObserver",
+      ({ buttons }: { buttons: readonly string[] }) => {
+        const count = Reflect.get(globalThis, "__compozyCrashDialogs") as number;
+        Reflect.set(globalThis, "__compozyCrashDialogs", count + 1);
+        return buttons.indexOf("Reopen window");
+      }
+    );
     Reflect.set(globalThis, "__compozyCrashDecisionObserver", (decision: string) => {
       const decisions = Reflect.get(globalThis, "__compozyCrashDecisions") as string[];
       decisions.push(decision);
@@ -1739,6 +1757,22 @@ test("E2E-012: renderer crashes reload within budget and surface the crash-loop 
       async () => await desktop.app.evaluate(() => Reflect.get(globalThis, "__compozyCrashDialogs"))
     )
     .toBe(1);
+  await expect
+    .poll(async () => {
+      product = await desktop.product();
+      return await product
+        .getByTestId("os-desktop")
+        .isVisible()
+        .catch(() => false);
+    })
+    .toBe(true);
+  await expect(product).toHaveURL(originalURL);
+  await expect
+    .poll(
+      async () =>
+        await desktop.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    )
+    .toBe(1);
   expect(
     ((await jsonCommand(desktop, ["status", "-o", "json"])).daemon as Record<string, unknown>)
       .status
@@ -1750,6 +1784,7 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
 }) => {
   const desktop = await launchDesktop();
   const product = await desktop.product();
+  const loadedAt = await product.evaluate(() => performance.timeOrigin);
   await test.step("E2E-013 E2E-014: running deep links preserve the validation boundary", async () => {
     await desktop.spawnSecondary(["compozyos://open/agents"]);
     await expect(product).toHaveURL(/\/agents(?:\?|$)/u);
@@ -1794,6 +1829,8 @@ test("E2E-004 E2E-013 E2E-014: running deep links reject hostile paths and launc
         BrowserWindow.getAllWindows().some(window => window.isVisible())
       )
     ).toBe(true);
+    // Each link opened in the router of the same document.
+    expect(await product.evaluate(() => performance.timeOrigin)).toBe(loadedAt);
   });
 });
 
@@ -1816,8 +1853,60 @@ test("E2E-015 E2E-025: cold-start deep links and CLI paths preserve the validati
   await expect(product).toHaveURL(/\/loops(?:\?|$)/u);
   await hostile.cli(["app", "open", "/tasks"]);
   await expect(product).toHaveURL(/\/sessions(?:\?|$)/u);
-  for (const invalid of ["../etc", "/../etc", "//host", "/http://evil.com", "/bad\\path"]) {
+  for (const invalid of [
+    "../etc",
+    "/../etc",
+    "//host",
+    "/http://evil.com",
+    "/bad\\path",
+    "/api/status",
+  ]) {
     expect(await invalidAppOpenCode(hostile, invalid)).toBe("invalid_target_path");
+  }
+});
+
+test("E2E-015: an app link keeps an open Browser page loaded", async ({ launchDesktop }) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  await completeOnboarding(product);
+  const workspace = await ensureProjectWorkspaceID(desktop, product);
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end("<title>Kept page</title><h1>Kept page</h1>");
+  });
+  await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
+  try {
+    await desktop.cli(["app", "open", `/browser?workspace=${workspace}`]);
+    const address = appWindow(product, "browser").getByRole("combobox", {
+      name: "Address",
+      exact: true,
+    });
+    await address.fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    await address.press("Enter");
+    const guest = product.locator("[data-browser-guest] webview");
+    const page = async () =>
+      await guest.evaluate(async node => {
+        const view = node as Electron.WebviewTag;
+        return (await view.executeJavaScript("[document.title, performance.timeOrigin]")) as [
+          string,
+          number,
+        ];
+      });
+    // The guest rejects a script until its first page is ready.
+    await expect
+      .poll(async () => (await page().catch(() => [""]))[0], { timeout: 30_000 })
+      .toBe("Kept page");
+    const loaded = await page();
+    const opened = new URL(product.url());
+
+    await desktop.cli(["app", "open", "/settings/general"]);
+    await expect(product.getByTestId("settings-shell")).toBeVisible();
+    await desktop.cli(["app", "open", `${opened.pathname}${opened.search}`]);
+    await expect(guest).toBeInViewport();
+    expect(await page()).toEqual(loaded);
+  } finally {
+    server.closeAllConnections();
+    server.close();
   }
 });
 
@@ -1897,6 +1986,25 @@ test("Terminal E2E-013: packaged shell preserves terminal input, accelerators, r
         return productWindow.webContents.getZoomFactor();
       });
     const initialZoomFactor = await productZoomFactor();
+    const input = terminalWindow.locator(".xterm-helper-textarea");
+    await input.focus();
+    const size = terminalWindow.getByTestId("terminal-size-vote");
+    const initialVote = `${initialGrid.cols}×${initialGrid.rows}`;
+    await pressProductAccelerator(desktop, "=");
+    await expect(size).not.toContainText(initialVote);
+    const enlarged = await expectDesktopTerminalGrid(product, terminalWindow);
+    expect(enlarged.cols).toBeLessThan(initialGrid.cols);
+    expect(await productZoomFactor()).toBe(initialZoomFactor);
+    await pressProductAccelerator(desktop, "0");
+    await expect(size).toContainText(initialVote);
+    expect(await expectDesktopTerminalGrid(product, terminalWindow)).toMatchObject({
+      cols: initialGrid.cols,
+      rows: initialGrid.rows,
+    });
+    expect(await productZoomFactor()).toBe(initialZoomFactor);
+
+    // The same shortcut outside the grid must still scale and refit the page.
+    await input.blur();
     await pressProductAccelerator(desktop, "=");
     await expect.poll(productZoomFactor).not.toBe(initialZoomFactor);
     await expect
@@ -1904,6 +2012,9 @@ test("Terminal E2E-013: packaged shell preserves terminal input, accelerators, r
       .not.toContain(`${initialGrid.cols}×${initialGrid.rows}`);
     await expectDesktopTerminalGrid(product, terminalWindow);
     await pressProductAccelerator(desktop, "-");
+    await expect.poll(productZoomFactor).toBe(initialZoomFactor);
+    await expect(size).toContainText(initialVote);
+    await input.focus();
   } finally {
     await closeDesktopTerminalWatcher(product);
   }
@@ -2060,16 +2171,53 @@ test("E2E-034: packaged windows enforce security boundaries and intentional debu
   ).toEqual({
     nodeRequire: "undefined",
     nodeProcess: "undefined",
-    webviewConstructor: "HTMLElement",
+    webviewConstructor: "WebViewElement",
     windowOpen: null,
   });
+
+  // Observe the product gate's decision after its listener runs. The renderer has no grant.
+  const unapprovedSrc = "about:blank#tab=e2e&gen=1&nonce=unapproved";
+  const attachProbe = await nativeProduct.evaluateHandle(
+    (window: Electron.BrowserWindow, src: string) => {
+      let prevented: boolean | undefined;
+      const observe = (
+        event: Electron.Event,
+        _preferences: Electron.WebPreferences,
+        params: Record<string, string>
+      ) => {
+        if (params.src === src) prevented = event.defaultPrevented;
+      };
+      window.webContents.on("will-attach-webview", observe);
+      return {
+        prevented: () => prevented,
+        stop: () => {
+          window.webContents.off("will-attach-webview", observe);
+        },
+      };
+    },
+    unapprovedSrc
+  );
+  try {
+    await product.evaluate(src => {
+      const guest = document.createElement("webview");
+      guest.id = "unapproved-browser-guest";
+      guest.setAttribute("src", src);
+      document.body.append(guest);
+    }, unapprovedSrc);
+    await expect.poll(() => attachProbe.evaluate(probe => probe.prevented())).toBe(true);
+  } finally {
+    await attachProbe.evaluate(probe => probe.stop());
+    await attachProbe.dispose();
+    await product.evaluate(() => document.getElementById("unapproved-browser-guest")?.remove());
+  }
+
   const productResponse = await product.request.get(product.url());
   const productCSP = productResponse.headers()["content-security-policy"] ?? "";
   for (const directive of [
     "connect-src 'self'",
     "font-src 'self'",
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    "frame-src 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

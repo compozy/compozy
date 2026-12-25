@@ -2,6 +2,9 @@ package computers
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 
@@ -46,14 +49,9 @@ func (r *Registry) RoundTrip(
 	}
 	response, err := link.transportFor(out).RoundTrip(out)
 	if err != nil {
-		return nil, ErrOffline
+		return nil, bridgeFailure(link, err)
 	}
-	response.Header.Del("Set-Cookie")
-	for _, header := range localHeaders {
-		response.Header.Del(header)
-		response.Trailer.Del(header)
-	}
-	return response, nil
+	return isolateResponse(response)
 }
 
 func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerID) (*connection, error) {
@@ -66,7 +64,10 @@ func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerI
 	if !entry.view.Enabled {
 		return nil, ErrDisabled
 	}
-	if entry.link == nil || entry.link.mux.IsClosed() {
+	if entry.link == nil || entry.link.IsClosed() {
+		if entry.run != nil {
+			entry.run.nudge()
+		}
 		if entry.fault != nil {
 			return nil, entry.fault
 		}
@@ -96,12 +97,32 @@ func (c *connection) bridgeRequest(ctx context.Context, req *http.Request, r *Re
 	return out, nil
 }
 
+// bridgeFailure tells why a bridged request failed. Only a closed tunnel means the computer is offline.
+// The supervisor closes the tunnel when the route stops passing health checks.
+func bridgeFailure(link *connection, err error) error {
+	failure := ErrRequestFailed
+	if link.IsClosed() {
+		failure = ErrOffline
+	} else if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		failure = ErrResponseTimeout
+	}
+	return fmt.Errorf("%w: %w", failure, err)
+}
+
 // voiceTranscriptionPath mirrors contract.VoiceTranscriptionPath, which this package may not import.
 const voiceTranscriptionPath = "/api/voice/transcriptions"
 
 // WaitsForWork reports whether a bridged route answers only after slow work on the remote computer.
 func WaitsForWork(method, path string) bool {
-	return method == http.MethodPost && path == voiceTranscriptionPath
+	return method == http.MethodPost && (path == voiceTranscriptionPath || sessionPromptPath(path))
+}
+
+// sessionPromptPath matches /api/workspaces/{workspace_id}/sessions/{session_id}/prompt.
+// The remote daemon can start the agent runtime and reload its MCP tools before it answers a prompt.
+func sessionPromptPath(path string) bool {
+	parts := strings.Split(path, "/")
+	return len(parts) == 7 && parts[0] == "" && parts[1] == "api" && parts[2] == "workspaces" &&
+		parts[3] != "" && parts[4] == "sessions" && parts[5] != "" && parts[6] == "prompt"
 }
 
 func bridgePath(path string) bool {

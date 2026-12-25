@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { use, useState } from "react";
 
@@ -89,6 +91,7 @@ export function deriveUpgradeNoticeState({
  * elsewhere hides it here and a reload keeps it until then.
  */
 export function useOsUpgradeNotice(): UpgradeNoticeModel | null {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const profile = use(DeskProfileContext) ?? "";
   const workspaceId = useDesktop(state => state.snapshot?.workspaceId ?? "");
@@ -111,7 +114,10 @@ export function useOsUpgradeNotice(): UpgradeNoticeModel | null {
     mutationFn: () => updateWindowManagerMigration(workspaceId, profile, "ack"),
     onSuccess: settle,
     onError: () =>
-      notifyUser({ message: "Couldn't dismiss the notice. Try again.", tone: "error" }),
+      notifyUser({
+        message: m.shell_commands_couldnt_dismiss_the_notice_try_again({}, { locale }),
+        tone: "error",
+      }),
   });
   const retry = useMutation({
     // `at` is the status the retry was sent for; a 409 answers that status, not a later one.
@@ -123,7 +129,10 @@ export function useOsUpgradeNotice(): UpgradeNoticeModel | null {
         setRefusedAt(at);
         return;
       }
-      notifyUser({ message: "Couldn't move your layout to tabs. Try again.", tone: "error" });
+      notifyUser({
+        message: m.shell_commands_couldnt_move_your_layout_to_tabs_try_again({}, { locale }),
+        tone: "error",
+      });
     },
   });
   const state = deriveUpgradeNoticeState({

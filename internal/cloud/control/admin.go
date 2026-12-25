@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -45,9 +46,16 @@ func (s *Service) AdminRevokeSession(
 ) (int64, error) {
 	return s.adminAccountChange(ctx, accountID, operatorEmail, "device_session_revoked",
 		map[string]any{"session_id": sessionID}, func(q *store.Queries) (bool, error) {
-			updated, err := q.RevokeAdminDeviceSession(ctx, accountID, sessionID, s.config.Now())
-			if err != nil || !updated {
-				return updated, err
+			now := s.config.Now()
+			device, err := q.RevokeAdminDeviceSession(ctx, accountID, sessionID, now)
+			if errors.Is(err, store.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			if err := q.SignOutDevice(ctx, accountID, device, now); err != nil {
+				return false, err
 			}
 			return true, q.NotifyControlEvent(ctx, store.ControlEvent{
 				Type: remoteproto.ControlDevicesChanged, AccountID: accountID,
@@ -78,7 +86,7 @@ func (s *Service) AdminDetachIdentity(
 	ctx context.Context, accountID, operatorEmail, provider, subject, request string,
 ) (int64, error) {
 	request = strings.TrimSpace(request)
-	if (provider != "google" && provider != "github") || subject == "" || len(subject) > 256 ||
+	if !auth.SupportedProvider(provider) || subject == "" || len(subject) > 256 ||
 		!safeWrittenRequest(request) {
 		return 0, ErrInvalidInput
 	}

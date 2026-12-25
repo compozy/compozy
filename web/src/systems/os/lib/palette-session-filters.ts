@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * The palette Sessions view's state chips — Herdr's navigator filters in
  * palette form.
@@ -10,9 +12,7 @@
  * the `idle` badge and everything else in the band stays reachable under All —
  * the same deal Herdr's `i` filter makes.
  */
-import { getSessionDisplayTitle, toSessionBadge, type SessionPayload } from "@/systems/session";
-
-import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
+import { toSessionBadge, type SessionPayload } from "@/systems/session";
 
 import { attentionBand } from "./attention-order";
 
@@ -26,43 +26,46 @@ export const PALETTE_SESSION_FILTER_IDS = [
 
 export type PaletteSessionFilterId = (typeof PALETTE_SESSION_FILTER_IDS)[number];
 
+/** What a state filter reads. A session with a state that is not known has no badge. */
+export type PaletteSessionState = Partial<Pick<SessionPayload, "badge">>;
+
 export interface PaletteSessionFilter {
   readonly id: PaletteSessionFilterId;
-  readonly label: string;
+  readonly label: (locale: Locale) => string;
   /** Names the filter in the empty state, so a zero match says what it means. */
-  readonly emptyMessage: string;
-  matches(session: SessionPayload): boolean;
+  readonly emptyMessage: (locale: Locale) => string;
+  matches(session: PaletteSessionState, locale: Locale): boolean;
 }
 
 export const PALETTE_SESSION_FILTERS = {
   all: {
     id: "all",
-    label: "All",
-    emptyMessage: "No sessions in this project yet.",
+    label: locale => m.shell_commands_all({}, { locale }),
+    emptyMessage: locale => m.shell_commands_no_sessions_in_this_project_yet({}, { locale }),
     matches: () => true,
   },
   "needs-you": {
     id: "needs-you",
-    label: "Needs you",
-    emptyMessage: "No session needs you right now.",
-    matches: session => attentionBand(session.badge) === "needs-you",
+    label: locale => m.shell_commands_needs_you_3({}, { locale }),
+    emptyMessage: locale => m.shell_commands_no_session_needs_you_right_now({}, { locale }),
+    matches: (session, locale) => attentionBand(session.badge, locale) === "needs-you",
   },
   working: {
     id: "working",
-    label: "Working",
-    emptyMessage: "Nothing is running right now.",
-    matches: session => attentionBand(session.badge) === "working",
+    label: locale => m.shell_commands_working({}, { locale }),
+    emptyMessage: locale => m.shell_commands_nothing_is_running_right_now({}, { locale }),
+    matches: (session, locale) => attentionBand(session.badge, locale) === "working",
   },
   finished: {
     id: "finished",
-    label: "Finished",
-    emptyMessage: "Nothing finished right now.",
-    matches: session => attentionBand(session.badge) === "finished",
+    label: locale => m.shell_commands_finished_2({}, { locale }),
+    emptyMessage: locale => m.shell_commands_nothing_finished_right_now({}, { locale }),
+    matches: (session, locale) => attentionBand(session.badge, locale) === "finished",
   },
   idle: {
     id: "idle",
-    label: "Idle",
-    emptyMessage: "No idle sessions right now.",
+    label: locale => m.shell_commands_idle({}, { locale }),
+    emptyMessage: locale => m.shell_commands_no_idle_sessions_right_now({}, { locale }),
     matches: session => toSessionBadge(session.badge) === "idle",
   },
 } as const satisfies Record<PaletteSessionFilterId, PaletteSessionFilter>;
@@ -83,64 +86,29 @@ export type PaletteSessionFilterCounts = Record<PaletteSessionFilterId, number>;
  * sessions the chip already promised.
  */
 export function paletteSessionFilterCounts(
-  sessions: readonly SessionPayload[]
+  sessions: readonly PaletteSessionState[],
+  locale: Locale = getLocale()
 ): PaletteSessionFilterCounts {
   const counts = { all: 0, "needs-you": 0, working: 0, finished: 0, idle: 0 };
   for (const session of sessions) {
     for (const filter of PALETTE_SESSION_FILTER_LIST) {
-      if (filter.matches(session)) counts[filter.id] += 1;
+      if (filter.matches(session, locale)) counts[filter.id] += 1;
     }
   }
   return counts;
 }
 
-/** Typing narrows by what the row shows: its title and its agent. */
-export function matchesPaletteSessionQuery(session: SessionPayload, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
-  const title = getSessionDisplayTitle(session).toLowerCase();
-  const agent = (session.agent_name ?? "").toLowerCase();
-  return title.includes(needle) || agent.includes(needle);
-}
-
-export function filterPaletteSessions(
-  sessions: readonly SessionPayload[],
-  filterId: PaletteSessionFilterId,
-  query: string
-): SessionPayload[] {
-  const filter = paletteSessionFilter(filterId);
-  return sessions.filter(
-    session => filter.matches(session) && matchesPaletteSessionQuery(session, query)
-  );
-}
-
-/** Retain the previous session page while its replacement query is pending. */
 /**
- * The server searched facts the ranker can't see, such as a linked PR number or branch. Ranking
- * orders the rows it can read; every other row the server returned follows it, never dropped.
+ * The filters that a list can offer: All, and each state that it has. One state alone gives
+ * nothing to choose, so the list offers no filter. The active one stays, so that it can be left.
  */
-export function keepServerSessions(
-  ranked: { rows: readonly OsPaletteSessionResult[]; total: number },
-  rows: readonly OsPaletteSessionResult[],
-  /** Absent without ranking signals. */
-  cap: number | undefined
-): { rows: readonly OsPaletteSessionResult[]; total: number } {
-  const seen = new Set(ranked.rows.map(row => row.sessionId));
-  const rest = rows.filter(row => !seen.has(row.sessionId));
-  // Rows ranking cut for the cap are back in `rest`, so `ranked.total` would count them twice.
-  return { rows: [...ranked.rows, ...rest].slice(0, cap), total: ranked.rows.length + rest.length };
-}
-
-export function composePaletteSessionPage(
-  previousRows: readonly OsPaletteSessionResult[],
-  ranked: { rows: readonly OsPaletteSessionResult[]; total: number },
-  searchPending: boolean,
-  paging: boolean
-) {
-  const busy = searchPending || paging;
-  const rows = busy ? previousRows : ranked.rows;
-  return {
-    sessions: rows.map(session => ({ ...session, busy })),
-    sessionTotal: busy ? previousRows.length : ranked.total,
-  };
+export function paletteSessionFilterChoices(
+  counts: PaletteSessionFilterCounts | undefined,
+  active: PaletteSessionFilterId
+): readonly PaletteSessionFilter[] {
+  if (counts === undefined) return [];
+  const choices = PALETTE_SESSION_FILTER_LIST.filter(
+    ({ id }) => id === "all" || id === active || counts[id] > 0
+  );
+  return choices.length > 2 || active !== "all" ? choices : [];
 }

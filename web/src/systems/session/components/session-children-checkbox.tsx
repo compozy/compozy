@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Checkbox, Field, FieldLabel } from "@compozy/ui";
 
 import {
@@ -20,6 +22,8 @@ export function SessionChildrenCheckbox({
   disabled = false,
   showCheckbox = true,
 }: SessionChildrenCheckboxProps) {
+  const locale = useLocale();
+
   const id = `session-children-${action}`;
   const retry = choice.onRetryRead;
   return (
@@ -34,15 +38,18 @@ export function SessionChildrenCheckbox({
             onCheckedChange={checked => choice.onIncludedChange(checked === true)}
           />
           <FieldLabel htmlFor={id}>
-            Also {action} {choice.pending ? "child sessions" : childSessionCountLabel(choice.count)}
+            {m.transcript_also({}, { locale })} {action}{" "}
+            {choice.pending
+              ? m.transcript_child_sessions({}, { locale })
+              : childSessionCountLabel(choice.count, locale)}
           </FieldLabel>
         </Field>
       ) : null}
       {retry ? (
         <p role="alert" className="flex items-center gap-2 text-small-body text-destructive">
-          Couldn't read child sessions.
+          {m.transcript_couldnt_read_child_sessions({}, { locale })}
           <Button type="button" variant="ghost" size="sm" onClick={retry}>
-            Try again
+            {m.transcript_try_again({}, { locale })}
           </Button>
         </p>
       ) : null}

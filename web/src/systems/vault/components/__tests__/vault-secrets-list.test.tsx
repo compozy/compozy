@@ -1,9 +1,17 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { VaultSecret } from "../../types";
 import { VaultSecretSheet } from "../vault-secret-sheet";
 import { VaultSecretsList } from "../vault-secrets-list";
+import { VaultSecurityNote } from "../vault-security-note";
 
 const secrets: VaultSecret[] = [
   {
@@ -25,6 +33,45 @@ const secrets: VaultSecret[] = [
 ];
 
 describe("VaultSecretsList", () => {
+  it("Should switch languages without exposing a value or changing the selected reference", () => {
+    const previous = getLocalePreference();
+    const onSelect = vi.fn();
+    try {
+      render(<VaultSecretsList onSelect={onSelect} secrets={secrets} />);
+      const row = screen.getByTestId("vault-secrets-select-" + secrets[0].ref);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(row).toHaveAttribute("title", secrets[0].ref);
+      expect(screen.getByTestId("vault-secrets-select-" + secrets[0].ref)).toBe(row);
+      fireEvent.click(row);
+      expect(onSelect).toHaveBeenCalledOnce();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+  it("Should link the browser filter to origin policy settings even without secrets", async () => {
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: createRootRoute({
+        component: () => (
+          <>
+            <VaultSecurityNote browser />
+            <VaultSecretsList namespace="browser" secrets={[]} />
+          </>
+        ),
+      }),
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("link", { name: "Configure origin policy" })).toHaveAttribute(
+      "href",
+      "/settings/browser"
+    );
+    expect(screen.getByText("No browser secrets")).toBeInTheDocument();
+  });
+
   it("Should title rows by the friendly name and keep the full ref reachable", () => {
     render(<VaultSecretsList onSelect={vi.fn()} secrets={secrets} />);
 
@@ -126,6 +173,34 @@ describe("VaultSecretsList", () => {
 
 describe("VaultSecretSheet", () => {
   const secret = secrets[0];
+
+  it("Should expose origin settings for a browser secret opened from all namespaces", async () => {
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: createRootRoute({
+        component: () => (
+          <VaultSecretSheet
+            deleteIsDisabled={false}
+            onOpenChange={vi.fn()}
+            onReplace={vi.fn()}
+            onReplaceValueChange={vi.fn()}
+            onRequestDelete={vi.fn()}
+            open
+            replaceError={null}
+            replaceIsPending={false}
+            replaceIsValid={false}
+            replaceValue=""
+            secret={{ ...secret, namespace: "browser", ref: "vault:browser/checkout" }}
+          />
+        ),
+      }),
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("link", { name: "Configure origin policy" })).toHaveAttribute(
+      "href",
+      "/settings/browser"
+    );
+  });
 
   it("Should render the saved state and facts without plaintext values", () => {
     const { container } = render(

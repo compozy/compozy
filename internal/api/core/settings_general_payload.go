@@ -101,14 +101,14 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
-
 	if terminalProvided {
+		value.PreserveTerminalAppearance = payload.Terminal.Appearance == nil
+		value.PreserveTerminalAgentIdleTTL = strings.TrimSpace(payload.Terminal.AgentIdleTTL) == ""
 		value.Terminal, err = terminalSettingsFromPayload(payload.Terminal)
 		if err != nil {
 			return settingspkg.GeneralSettings{}, err
 		}
 	}
-
 	if err := value.Limits.Validate(); err != nil {
 		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
 	}
@@ -133,6 +133,9 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
+	if err := applyBrowserSettingsPayload(&value, payload.Browser); err != nil {
+		return settingspkg.GeneralSettings{}, err
+	}
 	value.Voice, err = voiceSettingsFromPayload(payload.Voice)
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
@@ -144,7 +147,6 @@ func generalSettingsFromPayload(
 		}
 		value.Timezone = &timezone
 	}
-
 	return value, nil
 }
 
@@ -161,12 +163,30 @@ func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (comp
 			fmt.Errorf("general.config.terminal.exit_retention: %w", err),
 		)
 	}
+	agentIdleTTL := compozyconfig.DefaultTerminalAgentIdleTTL
+	if raw := strings.TrimSpace(payload.AgentIdleTTL); raw != "" {
+		agentIdleTTL, err = time.ParseDuration(raw)
+		if err != nil {
+			return compozyconfig.TerminalConfig{}, NewSettingsValidationError(
+				fmt.Errorf("general.config.terminal.agent_idle_ttl: %w", err),
+			)
+		}
+	}
+	appearance := compozyconfig.DefaultTerminalConfig().Appearance
+	if input := payload.Appearance; input != nil {
+		appearance = compozyconfig.TerminalAppearanceConfig{
+			CursorStyle: input.CursorStyle, CursorBlink: input.CursorBlink,
+			ScrollbackLines: input.ScrollbackLines, MinimumContrastRatio: input.MinimumContrastRatio,
+		}
+	}
 	return compozyconfig.TerminalConfig{
+		Appearance:             appearance,
 		DefaultShell:           strings.TrimSpace(payload.DefaultShell),
 		ShellIntegration:       payload.ShellIntegration,
 		ScrollbackBytes:        payload.ScrollbackBytes,
 		DetachedTTL:            detachedTTL,
 		ExitRetention:          exitRetention,
+		AgentIdleTTL:           agentIdleTTL,
 		Recording:              payload.Recording,
 		RecordingRetentionDays: payload.RecordingRetentionDays,
 		MaxPerWorkspace:        payload.MaxPerWorkspace,
@@ -217,4 +237,59 @@ func idleReleaseAfterFromPayload(raw string) (*time.Duration, error) {
 		)
 	}
 	return &after, nil
+}
+
+func applyBrowserSettingsPayload(value *settingspkg.GeneralSettings, p *contract.SettingsBrowserPayload) error {
+	if p == nil {
+		return nil
+	}
+	b, err := browserSettingsFromPayload(p)
+	if err != nil {
+		return err
+	}
+	value.Browser = b
+	value.PreserveFinishedTabTimeout = p.FinishedTabTimeout == nil
+	value.PreserveIdleTabTimeout = p.IdleTabTimeout == nil
+	value.PreserveHumanControlTimeout = p.HumanControlTimeout == nil
+	return nil
+}
+
+func browserSettingsFromPayload(p *contract.SettingsBrowserPayload) (*compozyconfig.BrowserConfig, error) {
+	if p == nil {
+		return nil, nil
+	}
+	b := compozyconfig.DefaultBrowserConfig()
+	b.DefaultRuntime = p.DefaultRuntime
+	b.LinkTarget = p.LinkTarget
+	b.TerminalOpen = p.TerminalOpen
+	b.SearchEngine = p.SearchEngine
+	b.CustomSearchURL = p.CustomSearchURL
+	b.DefaultViewport = p.DefaultViewport
+	b.DefaultZoom = p.DefaultZoom
+	b.DefaultAppearance = p.DefaultAppearance
+	b.JournalRetentionDays = p.JournalRetentionDays
+	b.CookieImportEnabled = p.CookieImportEnabled
+	b.Remote = compozyconfig.BrowserRemoteConfig(p.Remote)
+	for _, field := range []struct {
+		name string
+		raw  *string
+		dst  *time.Duration
+	}{
+		{"finished_tab_timeout", p.FinishedTabTimeout, &b.FinishedTabTimeout},
+		{"idle_tab_timeout", p.IdleTabTimeout, &b.IdleTabTimeout},
+		{"human_control_timeout", p.HumanControlTimeout, &b.HumanControlTimeout},
+	} {
+		if field.raw == nil {
+			continue
+		}
+		duration, err := time.ParseDuration(strings.TrimSpace(*field.raw))
+		if err != nil {
+			return nil, NewSettingsValidationError(fmt.Errorf("general.config.browser.%s: %w", field.name, err))
+		}
+		*field.dst = duration
+	}
+	if err := b.Validate(); err != nil {
+		return nil, NewSettingsValidationError(err)
+	}
+	return &b, nil
 }

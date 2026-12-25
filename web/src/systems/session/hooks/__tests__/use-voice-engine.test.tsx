@@ -119,9 +119,14 @@ describe("useVoiceEngine", () => {
     expect(daemon.downloads).toBe(1);
 
     daemon.model = { ...absent, state: "ready", downloaded_bytes: absent.total_bytes };
-    await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    await waitFor(
+      () => {
+        expect(onLoaded).toHaveBeenCalledTimes(1);
+        expect(result.current.step).toBe("closed");
+      },
+      { timeout: 3_000 }
+    );
     expect(engine.prepare).toHaveBeenCalled();
-    expect(result.current.step).toBe("closed");
     expect(result.current.ready).toBe(true);
 
     await result.current.transcribe(new Blob(["opus"]), new AbortController().signal);

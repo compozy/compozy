@@ -68,7 +68,7 @@ func (r *AccountRepo) ReadInstallationAccount(ctx context.Context) (account.Inst
 func (r *AccountRepo) SaveInstallationAccount(
 	ctx context.Context,
 	previous int64,
-	installation account.Installation,
+	installation *account.Installation,
 ) error {
 	if err := r.checkReady(ctx, "save installation account"); err != nil {
 		return err

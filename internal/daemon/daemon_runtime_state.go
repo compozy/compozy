@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/sessionsearch"
 
 	"github.com/compozy/compozy/internal/situation"
 	"github.com/compozy/compozy/internal/skills"
@@ -36,12 +37,14 @@ type daemonRuntimeState struct {
 	profiles          *profile.Manager
 	runtimeWorkers    daemonRuntimeWorkers
 	terminals         *terminalpkg.Service
+	browser           *browserRuntime
 	situationContext  *situation.Service
 	standingContext   *standingContextAugmenter
 	sessions          SessionManager
 	sessionWakeBridge *sessionWakeBridge
 	sessionMonitors   *monitorpkg.Service
 	sessionProcesses  *sessionprocess.Service
+	sessionSearch     *sessionsearch.Indexer
 	loops             *loopRuntime
 	spawnReaper       *spawnReaper
 	toolRegistry      toolspkg.Registry
@@ -69,7 +72,9 @@ type daemonRuntimeState struct {
 	skillsRegistry    *skills.Registry
 	modelCatalog      *modelCatalogRuntime
 	mcpStdioPool      *mcppkg.StdioSessionPool
+	mcpRemoteSessions *mcppkg.RemoteSessionPool
 	providerUsage     *providerUsageRuntime
+	providerAdapters  *providerAdapterService
 	marketplace       *marketplaceRuntime
 	voiceModels       *localmodel.Store
 	skillsCancel      context.CancelFunc

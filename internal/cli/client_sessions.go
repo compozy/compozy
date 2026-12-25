@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 
-	"fmt"
-
 	"net/http"
 	"net/url"
 
@@ -285,7 +283,12 @@ func (c *daemonClient) RewindSession(
 	if err != nil {
 		return SessionRewindRecord{}, err
 	}
-	if err := c.doJSON(ctx, http.MethodPost, path, nil, request, &response); err != nil {
+	// A restore of many files takes longer than a unary request.
+	client := c.httpClient
+	if request.RestoreFiles {
+		client = c.streamHTTPClient()
+	}
+	if err := c.doJSONWithClient(ctx, http.MethodPost, path, nil, request, &response, client); err != nil {
 		return SessionRewindRecord{}, err
 	}
 	return response, nil
@@ -327,11 +330,11 @@ func (c *daemonClient) ApproveSession(
 func (c *daemonClient) PromptSession(ctx context.Context, id string, message string) ([]AgentEventRecord, error) {
 	messageID, err := store.NewID("msg")
 	if err != nil {
-		return nil, fmt.Errorf("cli: generate prompt message id: %w", err)
+		return nil, wrapCLIError("cli: generate prompt message id", err)
 	}
 	idempotencyKey, err := store.NewID("idem")
 	if err != nil {
-		return nil, fmt.Errorf("cli: generate prompt idempotency key: %w", err)
+		return nil, wrapCLIError("cli: generate prompt idempotency key", err)
 	}
 	record, err := c.SendSessionPrompt(ctx, id, SessionPromptRequest{
 		Message: message, MessageID: messageID, IdempotencyKey: idempotencyKey,

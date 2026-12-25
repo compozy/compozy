@@ -51,6 +51,33 @@ func (q *Queries) ActivationFunnel(ctx context.Context, arg ActivationFunnelPara
 	return items, nil
 }
 
+const claimOperationalMail = `-- name: ClaimOperationalMail :execrows
+INSERT INTO cloud_email_claims (account_id, delivery_key, claimed_until)
+VALUES ($1, $2, $3)
+ON CONFLICT (account_id, delivery_key) DO UPDATE SET claimed_until = excluded.claimed_until
+WHERE cloud_email_claims.claimed_until <= $4::timestamptz
+`
+
+type ClaimOperationalMailParams struct {
+	AccountID    string
+	DeliveryKey  string
+	ClaimedUntil pgtype.Timestamptz
+	AsOf         pgtype.Timestamptz
+}
+
+func (q *Queries) ClaimOperationalMail(ctx context.Context, arg ClaimOperationalMailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimOperationalMail,
+		arg.AccountID,
+		arg.DeliveryKey,
+		arg.ClaimedUntil,
+		arg.AsOf,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cloudMarketingOptIns = `-- name: CloudMarketingOptIns :one
 SELECT count(*) FROM accounts WHERE marketing_opt_in
 `
@@ -67,6 +94,9 @@ SELECT count(DISTINCT account_id) FROM subscriptions
 WHERE (source = 'complimentary' AND ends_at > $1::timestamptz)
    OR (source = 'stripe' AND status IN ('active', 'trialing', 'past_due')
        AND price_id IN ($2::text, $3::text))
+   OR (source IN ('apple', 'google_play') AND status <> 'sandbox_blocked'
+       AND store_status IN ('active', 'grace', 'billing_retry', 'cancelled')
+       AND current_period_end > $1::timestamptz)
 `
 
 type CloudProAccountsParams struct {
@@ -75,6 +105,7 @@ type CloudProAccountsParams struct {
 	Annual  string
 }
 
+// Counts the accounts with a subscription that Subscription.Entitled in internal/cloud/plan accepts.
 func (q *Queries) CloudProAccounts(ctx context.Context, arg CloudProAccountsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, cloudProAccounts, arg.AsOf, arg.Monthly, arg.Annual)
 	var count int64
@@ -124,7 +155,7 @@ WITH pro_lapses AS (
     SELECT account_id, kind, computer_id, since, delete_at, concat(kind, '/', computer_id, '/', extract(epoch FROM since)::text) AS delivery_key
     FROM candidates
 )
-SELECT i.account_id, i.kind, i.computer_id, i.since, i.delete_at::timestamptz AS delete_at, i.delivery_key::text AS delivery_key, a.email,
+SELECT i.account_id, i.kind, i.computer_id, i.since, i.delete_at::timestamptz AS delete_at, i.delivery_key::text AS delivery_key, a.email, a.locale,
        coalesce(c.name, '')::text AS computer_name
 FROM identified i JOIN accounts a ON a.id = i.account_id
 LEFT JOIN computers c ON c.id = i.computer_id
@@ -148,6 +179,7 @@ type DueOperationalMailRow struct {
 	DeleteAt     pgtype.Timestamptz
 	DeliveryKey  string
 	Email        string
+	Locale       pgtype.Text
 	ComputerName string
 }
 
@@ -168,6 +200,7 @@ func (q *Queries) DueOperationalMail(ctx context.Context, arg DueOperationalMail
 			&i.DeleteAt,
 			&i.DeliveryKey,
 			&i.Email,
+			&i.Locale,
 			&i.ComputerName,
 		); err != nil {
 			return nil, err
@@ -226,6 +259,20 @@ type RecordInstallationActivityParams struct {
 // SPDX-License-Identifier: FSL-1.1-MIT
 func (q *Queries) RecordInstallationActivity(ctx context.Context, arg RecordInstallationActivityParams) error {
 	_, err := q.db.Exec(ctx, recordInstallationActivity, arg.SeenAt, arg.AccountID, arg.InstallationID)
+	return err
+}
+
+const releaseOperationalMail = `-- name: ReleaseOperationalMail :exec
+DELETE FROM cloud_email_claims WHERE account_id = $1 AND delivery_key = $2
+`
+
+type ReleaseOperationalMailParams struct {
+	AccountID   string
+	DeliveryKey string
+}
+
+func (q *Queries) ReleaseOperationalMail(ctx context.Context, arg ReleaseOperationalMailParams) error {
+	_, err := q.db.Exec(ctx, releaseOperationalMail, arg.AccountID, arg.DeliveryKey)
 	return err
 }
 

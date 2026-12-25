@@ -115,7 +115,7 @@ export const AddFromJSON: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole("button", { name: "Paste JSON instead" }));
-    fireEvent.change(body.getByLabelText("Config from the docs"), {
+    await fireEvent.change(body.getByLabelText("Config from the docs"), {
       target: {
         value: JSON.stringify(
           {

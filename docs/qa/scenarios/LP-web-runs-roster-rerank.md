@@ -4,9 +4,9 @@ area: LP
 title: The runs roster leads with the runs that need a person
 persona: Lea
 journey: J-supervise-loop-steady-state
-expected: Rows on /loop-runs lead with a plain-words outcome or status, needs-you rows group first and read visibly distinct from active and terminal ones, and the columns are Loop · Status/needs-you · Progress (steps and round) · Started · Duration with the run id demoted to secondary text; the grouping and the progress numbers come from the server's extended list read applied before pagination — no client-side page sort and no per-row follow-up request; a fresh workspace shows an empty roster that explains how to start rather than a blank table; a workspace with dozens of active runs stays readable with the needs-you group still on top; and a lost connection reads as connecting or offline, never as an empty roster.
+expected: Rows on /loop-runs lead with a plain-words outcome or status, needs-you rows group first and read visibly distinct from active and terminal ones, and the columns are Loop · Status/needs-you · Progress (steps and round) · Started · Duration with the run id demoted to secondary text and each column at the same place in every group; the grouping and the progress numbers come from the server's extended list read applied before pagination — no client-side page sort and no per-row follow-up request; a fresh workspace shows an empty roster that explains how to start rather than a blank table; a workspace with dozens of active runs stays readable with the needs-you group still on top; and a lost connection reads as connecting or offline, never as an empty roster.
 entry_points: web /loop-runs; GET /api/workspaces/:workspace_id/loop-runs
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260719-autonomous-progress-unobservable
 fix_status: fixed
 retest_status: pass
@@ -57,3 +57,8 @@ a still-pending active cached roster/list read after the existing 15-second budg
 Normal bursts retain three reads and zero cancellations in the focused fixture;
 no per-frame restart is introduced. Runtime/CI verification remains with the
 enclosing audit. Evidence: `docs/qa/reports/2026-11-01-performance/loop-loops.md`.
+
+QA impact 2026-12-24: the column widths changed. Not walked. At 1024px and 1440px, compare the start
+of each column between the groups, in English and Portuguese. At 390px the Loop name shortens and the
+complete status shows before a sideways scroll. Under All projects the columns line up on a wide window.
+Compare the loading rows with the loaded rows.

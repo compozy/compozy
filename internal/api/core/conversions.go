@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workref"
 )
 
@@ -18,11 +19,13 @@ const (
 )
 
 // SessionPayloadFromInfo converts a session info snapshot into the shared session payload.
-func SessionPayloadFromInfo(info *session.Info) contract.SessionPayload {
-	return sessionPayloadFromInfoAt(info, time.Now().UTC())
+// spawnMaxChildren is the configured session.spawn.max_children, the cap that the spawn
+// engine applies to a session without a stored cap.
+func SessionPayloadFromInfo(info *session.Info, spawnMaxChildren int) contract.SessionPayload {
+	return sessionPayloadFromInfoAt(info, spawnMaxChildren, time.Now().UTC())
 }
 
-func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.SessionPayload {
+func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time.Time) contract.SessionPayload {
 	if info == nil {
 		return contract.SessionPayload{Scope: workspaceScopeValue}
 	}
@@ -42,6 +45,7 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		PermissionModeDegraded:    info.PermissionModeDegraded,
 		Scope:                     scope,
 		InstanceID:                info.InstanceID,
+		InstanceSummary:           (*contract.SessionInstanceSummary)(info.InstanceSummary),
 		Supervision:               session.CloneSupervisionState(info.Supervision),
 		BusyInput:                 info.BusyInput,
 		ID:                        info.ID,
@@ -78,7 +82,7 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		StopDetail:                info.StopDetail,
 		Failure:                   SessionFailurePayloadFromStore(info.Failure),
 		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),
-		Lineage:                   contract.SessionLineagePayloadFromStore(info.Lineage),
+		Lineage:                   contract.SessionLineagePayloadWithSpawnDefault(info.Lineage, spawnMaxChildren),
 		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
 		Children:                  sessionChildrenPayload(info.Children),
@@ -127,7 +131,7 @@ func populateSessionRuntimePayload(payload *contract.SessionPayload, info *sessi
 }
 
 // SessionPayloadFromStoreInfo converts the persisted session index row into the shared payload.
-func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayload {
+func SessionPayloadFromStoreInfo(info *store.SessionInfo, spawnMaxChildren int) contract.SessionPayload {
 	state := session.State(strings.TrimSpace(info.State))
 	attention := info.AttentionSnapshot()
 	converted := &session.Info{
@@ -185,7 +189,7 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
-	return SessionPayloadFromInfo(converted)
+	return SessionPayloadFromInfo(converted, spawnMaxChildren)
 }
 
 // PendingInteractionPayloadsFromStore converts canonical records into sanitized wire payloads.
@@ -193,22 +197,41 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 	result := make([]contract.PendingInteractionPayload, 0, len(values))
 	for _, value := range values {
 		value = store.SanitizePendingInteraction(value)
+		questions := make([]toolspkg.ClarifyItem, 0, len(value.Payload.Questions))
+		for _, item := range value.Payload.Questions {
+			questions = append(questions, toolspkg.ClarifyItem{
+				Question:           item.Question,
+				Description:        item.Description,
+				Choices:            item.Choices,
+				ChoicesOnly:        item.ChoicesOnly,
+				Multiple:           item.Multiple,
+				Recommended:        item.Recommended,
+				ChoiceDescriptions: item.ChoiceDescriptions,
+			})
+		}
 		result = append(result, contract.PendingInteractionPayload{
-			InteractionID:     strings.TrimSpace(value.InteractionID),
-			SessionID:         strings.TrimSpace(value.SessionID),
-			ExpiresAt:         cloneTimePtr(value.ExpiresAt),
-			Kind:              strings.TrimSpace(value.Kind),
-			ProviderRequestID: strings.TrimSpace(value.ProviderRequestID),
-			TurnID:            strings.TrimSpace(value.TurnID),
-			Title:             strings.TrimSpace(value.Title),
-			Choices:           append([]string(nil), value.Payload.Choices...),
-			Decisions:         append([]string(nil), value.Payload.Decisions...),
-			ToolID:            strings.TrimSpace(value.Payload.ToolID),
-			Status:            strings.TrimSpace(value.Status),
-			CreatedAt:         value.CreatedAt.UTC(),
-			ResolvedAt:        cloneTimePtr(value.ResolvedAt),
-			Resolution:        strings.TrimSpace(value.Resolution),
-			ResolvedBy:        strings.TrimSpace(value.ResolvedBy),
+			Questions:          questions,
+			InteractionID:      strings.TrimSpace(value.InteractionID),
+			SessionID:          strings.TrimSpace(value.SessionID),
+			ExpiresAt:          cloneTimePtr(value.ExpiresAt),
+			Kind:               strings.TrimSpace(value.Kind),
+			ProviderRequestID:  strings.TrimSpace(value.ProviderRequestID),
+			TurnID:             strings.TrimSpace(value.TurnID),
+			Title:              strings.TrimSpace(value.Title),
+			Choices:            append([]string(nil), value.Payload.Choices...),
+			Mode:               value.Payload.Mode,
+			Description:        value.Payload.Description,
+			Recommended:        value.Payload.Recommended,
+			ChoiceDescriptions: value.Payload.ChoiceDescriptions,
+			ChoicesOnly:        value.Payload.ChoicesOnly,
+			Multiple:           value.Payload.Multiple,
+			Decisions:          append([]string(nil), value.Payload.Decisions...),
+			ToolID:             strings.TrimSpace(value.Payload.ToolID),
+			Status:             strings.TrimSpace(value.Status),
+			CreatedAt:          value.CreatedAt.UTC(),
+			ResolvedAt:         cloneTimePtr(value.ResolvedAt),
+			Resolution:         strings.TrimSpace(value.Resolution),
+			ResolvedBy:         strings.TrimSpace(value.ResolvedBy),
 		})
 	}
 	return result
@@ -355,15 +378,32 @@ func runtimeActivityPayloadFromEvent(activity *acp.RuntimeActivity) *contract.Ru
 }
 
 // SessionPayloadsFromInfos converts a session list into response payloads.
-func SessionPayloadsFromInfos(infos []*session.Info) []contract.SessionPayload {
+func SessionPayloadsFromInfos(infos []*session.Info, spawnMaxChildren int) []contract.SessionPayload {
 	payload := make([]contract.SessionPayload, 0, len(infos))
 	for _, info := range infos {
 		if info == nil {
 			continue
 		}
-		payload = append(payload, SessionPayloadFromInfo(info))
+		payload = append(payload, SessionPayloadFromInfo(info, spawnMaxChildren))
 	}
 	return payload
+}
+
+// SessionPayloadsForWorkspace filters and converts sessions for one workspace.
+func SessionPayloadsForWorkspace(
+	infos []*session.Info,
+	workspaceID string,
+	readScope store.ReadScope,
+	spawnMaxChildren int,
+) []contract.SessionPayload {
+	visible := visibleSessionInfosInternal(filterSessionInfosByWorkspaceIDInternal(infos, workspaceID))
+	filtered := visible[:0]
+	for _, info := range visible {
+		if readScope.Matches(info.ProfileID) {
+			filtered = append(filtered, info)
+		}
+	}
+	return SessionPayloadsFromInfos(filtered, spawnMaxChildren)
 }
 
 func sessionPayloadWaitingOn(info *session.Info, badge session.Badge) session.WaitingOn {

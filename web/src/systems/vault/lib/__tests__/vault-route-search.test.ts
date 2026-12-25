@@ -33,14 +33,17 @@ describe("validateVaultSearch", () => {
     });
   });
 
-  it.each(["profiles", "observability"])("Should keep the %s namespace filter", namespace => {
-    expect(validateVaultSearch({ namespace, q: `vault:${namespace}/` })).toEqual({
-      namespace,
-      q: `vault:${namespace}/`,
-      ref: undefined,
-      view: undefined,
-    });
-  });
+  it.each(["profiles", "observability", "browser"])(
+    "Should keep the %s namespace filter",
+    namespace => {
+      expect(validateVaultSearch({ namespace, q: `vault:${namespace}/` })).toEqual({
+        namespace,
+        q: `vault:${namespace}/`,
+        ref: undefined,
+        view: undefined,
+      });
+    }
+  );
 
   it("Should drop an unknown namespace filter", () => {
     expect(validateVaultSearch({ namespace: "secrets" })).toEqual({

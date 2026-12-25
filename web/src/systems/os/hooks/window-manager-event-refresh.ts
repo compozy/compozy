@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type {
   LayoutRevision,
   WindowManagerEvent,
@@ -45,7 +47,8 @@ interface SnapshotRefresh {
 
 export function createWindowManagerEventRefresh(
   binding: WindowManagerBinding,
-  snapshots: SnapshotRefresh
+  snapshots: SnapshotRefresh,
+  locale: Locale = getLocale()
 ) {
   let minimum = -1;
   let pendingCommandRevision = -1;
@@ -90,7 +93,9 @@ export function createWindowManagerEventRefresh(
     } catch (cause) {
       // Applying the layout failed. Only a reconnect fence can repair it (#1543).
       snapshots.recover(
-        cause instanceof Error ? cause : new Error("Unable to apply the window layout.")
+        cause instanceof Error
+          ? cause
+          : new Error(m.shell_commands_unable_to_apply_the_window_layout({}, { locale }))
       );
     }
   }
@@ -126,7 +131,9 @@ export function createWindowManagerEventRefresh(
       inFlight = undefined;
       if (acceptReply()) return;
       snapshots.onError(
-        cause instanceof Error ? cause : new Error("Unable to refresh the window layout.")
+        cause instanceof Error
+          ? cause
+          : new Error(m.shell_commands_unable_to_refresh_the_window_layout({}, { locale }))
       );
       scheduleRetry();
       return;

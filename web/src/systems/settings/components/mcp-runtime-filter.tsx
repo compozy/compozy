@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { PillGroup } from "@compozy/ui";
 
 import type { MCPRuntimeFilterOption } from "../lib/mcp-runtime-view-model";
@@ -14,9 +16,11 @@ export interface MCPRuntimeFilterProps {
  * offered (the options come from `runtimeFilterOptions`); arrow keys move along the group.
  */
 export function MCPRuntimeFilter({ options, value, onChange }: MCPRuntimeFilterProps) {
+  const locale = useLocale();
+
   return (
     <PillGroup
-      aria-label="Filter by where the server comes from"
+      aria-label={m.settings_mcp_filter_by_where_the_server_comes_from({}, { locale })}
       data-testid="settings-mcp-runtime-filter"
       items={options.map(option => ({
         value: option.value,

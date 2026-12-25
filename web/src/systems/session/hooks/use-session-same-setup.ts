@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { toast } from "@compozy/ui";
@@ -11,12 +14,9 @@ import type { SessionPayload } from "../types";
 import { requireWorkspace } from "./session-action-workspace";
 import { useCreateSession } from "./use-session-actions";
 
-/** Shown when the create fails without a daemon message. */
-export const SESSION_SAME_SETUP_FAILED = "Couldn't start the new session.";
-
 /** Shown when the session starts but its model could not be kept. */
-export const SESSION_SAME_SETUP_RUNTIME_FAILED =
-  "The new session started, but it uses the agent's default model.";
+export const sessionSameSetupRuntimeFailed =
+  m.session_actions_the_new_session_started_but_it_uses_the;
 
 /**
  * The folder holding the source now. A window's cached detail can be older than a folder move, so
@@ -26,7 +26,7 @@ export const SESSION_SAME_SETUP_RUNTIME_FAILED =
 async function currentFolderId(source: SessionPayload): Promise<string | null> {
   try {
     return sessionFolderId(
-      await fetchSession(requireWorkspace(source.workspace_id ?? ""), source.id)
+      await fetchSession(requireWorkspace(source.workspace_id ?? "", getLocale()), source.id)
     );
   } catch {
     return sessionFolderId(source);
@@ -40,6 +40,8 @@ async function currentFolderId(source: SessionPayload): Promise<string | null> {
  * still lands the session and says the model was not kept.
  */
 export function useSessionSameSetup() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const createSession = useCreateSession();
   const createAsync = createSession.mutateAsync;
@@ -49,14 +51,14 @@ export function useSessionSameSetup() {
       const created = await createAsync(sessionSameSetupCreateRequest(source, folderId));
       const runtime = sessionSameSetupRuntime(source, created.runtime.selection_revision);
       if (!runtime) return created;
-      const workspaceId = requireWorkspace(created.workspace_id ?? "");
+      const workspaceId = requireWorkspace(created.workspace_id ?? "", locale);
       try {
         const updated = await setSessionRuntime(workspaceId, created.id, runtime);
         queryClient.setQueryData(sessionKeys.detail(workspaceId, updated.id), updated);
         void invalidateWorkspaceSessionCatalog(queryClient, workspaceId);
         return updated;
       } catch (error) {
-        toast.error(SESSION_SAME_SETUP_RUNTIME_FAILED, {
+        toast.error(sessionSameSetupRuntimeFailed({}, { locale }), {
           description: error instanceof Error ? error.message : undefined,
         });
         return created;
@@ -77,7 +79,11 @@ export function useSessionSameSetup() {
       run(source)
         .then(land)
         .catch((error: unknown) => {
-          toast.error(error instanceof Error ? error.message : SESSION_SAME_SETUP_FAILED);
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : m.session_actions_couldnt_start_the_new_session({}, { locale })
+          );
         })
         .finally(() => {
           inFlight.current = false;

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestEffectivePolicyEvaluator(t *testing.T) {
@@ -300,50 +302,31 @@ func TestEffectivePolicyEvaluator(t *testing.T) {
 		requireDecisionReason(t, decision, ReasonApprovalUnreachable)
 	})
 
-	t.Run("Should not prompt for terminal input under approve reads", func(t *testing.T) {
-		t.Parallel()
+	// Invariant: terminal input runs commands, so no level below approve-all lets it run unasked.
+	for _, mode := range []PermissionMode{PermissionModeDenyAll, PermissionModeApproveReads} {
+		t.Run("Should require approval for terminal input under "+string(mode), func(t *testing.T) {
+			t.Parallel()
 
-		terminalWrite := builtinWrite
-		terminalWrite.ID = ToolIDTerminalWrite
-		terminalWrite.Risk = RiskDestructive
-		evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
-			SystemPermissionMode: PermissionModeApproveReads,
-			ApprovalAvailable:    true,
-		}, ToolsetCatalog{}, []ToolID{terminalWrite.ID})
-		if err != nil {
-			t.Fatalf("NewEffectivePolicyEvaluator() error = %v", err)
-		}
-		decision, err := evaluator.Evaluate(ctx, Scope{}, terminalWrite)
-		if err != nil {
-			t.Fatalf("Evaluate() error = %v", err)
-		}
-		if !decision.Callable || decision.ApprovalRequired {
-			t.Fatalf("decision = %#v, want direct terminal input", decision)
-		}
-	})
-
-	t.Run("Should require approval for terminal input under deny all", func(t *testing.T) {
-		t.Parallel()
-
-		terminalWrite := builtinWrite
-		terminalWrite.ID = ToolIDTerminalWrite
-		terminalWrite.Risk = RiskDestructive
-		evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
-			SystemPermissionMode: PermissionModeDenyAll,
-			ApprovalAvailable:    true,
-		}, ToolsetCatalog{}, []ToolID{terminalWrite.ID})
-		if err != nil {
-			t.Fatalf("NewEffectivePolicyEvaluator() error = %v", err)
-		}
-		decision, err := evaluator.Evaluate(ctx, Scope{}, terminalWrite)
-		if err != nil {
-			t.Fatalf("Evaluate() error = %v", err)
-		}
-		if !decision.Callable || !decision.ApprovalRequired {
-			t.Fatalf("decision = %#v, want approval-gated terminal input", decision)
-		}
-		requireDecisionReason(t, decision, ReasonApprovalRequired)
-	})
+			terminalWrite := builtinWrite
+			terminalWrite.ID = ToolIDTerminalWrite
+			terminalWrite.Risk = RiskDestructive
+			evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
+				SystemPermissionMode: mode,
+				ApprovalAvailable:    true,
+			}, ToolsetCatalog{}, []ToolID{terminalWrite.ID})
+			if err != nil {
+				t.Fatalf("NewEffectivePolicyEvaluator() error = %v", err)
+			}
+			decision, err := evaluator.Evaluate(ctx, Scope{}, terminalWrite)
+			if err != nil {
+				t.Fatalf("Evaluate() error = %v", err)
+			}
+			if !decision.Callable || !decision.ApprovalRequired {
+				t.Fatalf("decision = %#v, want approval-gated terminal input", decision)
+			}
+			requireDecisionReason(t, decision, ReasonApprovalRequired)
+		})
+	}
 
 	// Invariant: extension runtime names do not replace logical names in session server grants.
 	// Owner: effective tool policy; canonical suite: TestEffectivePolicyEvaluator.
@@ -733,6 +716,22 @@ func TestTriageToolPolicy(t *testing.T) {
 
 func TestCoordinationPermissionLevels(t *testing.T) {
 	t.Parallel()
+	t.Run("Should require approval before deleting a side family even with approve-all", func(t *testing.T) {
+		t.Parallel()
+		d := validDescriptor()
+		d.ID, d.ReadOnly, d.Risk, d.Destructive = ToolIDSessionSideDelete, false, RiskDestructive, true
+		inputs := DefaultPolicyInputs()
+		inputs.SystemPermissionMode, inputs.ApprovalAvailable = PermissionModeApproveAll, true
+		e, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{d.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision, err := e.Evaluate(t.Context(), Scope{}, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireDecisionReason(t, decision, ReasonApprovalRequired)
+	})
 	for _, mode := range []PermissionMode{PermissionModeApproveEdits, PermissionModeAuto} {
 		t.Run("Should restrict coordination approvals at "+string(mode), func(t *testing.T) {
 			t.Parallel()
@@ -1027,4 +1026,148 @@ func TestSessionToolGrantPolicy(t *testing.T) {
 			})
 		}
 	})
+}
+
+// Invariant: only a proven person can call a tool with operator visibility, and no session can list it.
+// Owner and suite: the effective tool policy evaluator.
+func TestOperatorVisibilityPolicy(t *testing.T) {
+	t.Parallel()
+
+	descriptor := validDescriptor()
+	descriptor.Visibility = VisibilityOperator
+	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	operator := func(kind string) Scope { return Scope{Operator: true, ActorKind: kind} }
+	for _, tc := range []struct {
+		name     string
+		scope    Scope
+		origin   workspaceaccess.ActorKind
+		internal bool
+		callable bool
+	}{
+		{name: "allow a person from a panel", scope: operator("human"), callable: true},
+		{
+			name: "allow a person from a request", scope: operator(""),
+			origin: workspaceaccess.ActorHuman, callable: true,
+		},
+		{name: "deny a caller without a kind", scope: operator("")},
+		{name: "deny a person without the operator scope", scope: Scope{ActorKind: "human"}},
+		{name: "deny a session with a human origin", scope: Scope{}, origin: workspaceaccess.ActorHuman},
+		{name: "deny an agent request", scope: operator(""), origin: workspaceaccess.ActorAgentSession},
+		{name: "deny an app request", scope: operator(""), origin: workspaceaccess.ActorApp},
+		{name: "deny the daemon", scope: operator("daemon")},
+		{name: "deny an automation", scope: operator("automation")},
+		{name: "deny an extension", scope: operator("extension")},
+		{name: "deny the command palette", scope: operator("cmd_palette")},
+		{
+			name: "prefer the scope kind to the request origin", scope: operator("cmd_palette"),
+			origin: workspaceaccess.ActorHuman,
+		},
+		{
+			name:  "deny a person kind from the shell of an agent",
+			scope: Scope{Operator: true, AgentShell: true, ActorKind: "human"},
+		},
+		{
+			name: "deny a human request from the shell of an agent", scope: Scope{Operator: true, AgentShell: true},
+			origin: workspaceaccess.ActorHuman,
+		},
+		{name: "deny a person on an internal tool", scope: operator("human"), internal: true},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			tool := descriptor
+			if tc.internal {
+				tool.Visibility = VisibilityInternal
+			}
+			evaluator, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{tool.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if tc.origin != "" {
+				ctx = workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: tc.origin})
+			}
+			decision, err := evaluator.Evaluate(ctx, tc.scope, tool)
+			if err != nil || decision.Callable != tc.callable || decision.VisibleToSession {
+				t.Fatalf("decision = %+v, %v; want callable %t and hidden", decision, err, tc.callable)
+			}
+			if !tc.callable {
+				requireDecisionReason(t, decision, ReasonVisibilityDenied)
+			}
+		})
+	}
+
+	t.Run("Should keep the other limits for a person", func(t *testing.T) {
+		t.Parallel()
+		limited := inputs
+		pattern, err := ParseToolPattern(descriptor.ID.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		limited.DenyTools = []ToolPattern{pattern}
+		evaluator, err := NewEffectivePolicyEvaluator(limited, ToolsetCatalog{}, []ToolID{descriptor.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision, err := evaluator.Evaluate(t.Context(), operator("human"), descriptor)
+		if err != nil || decision.Callable {
+			t.Fatalf("decision = %+v, %v; want a registry denial", decision, err)
+		}
+	})
+
+	t.Run("Should not give the decision for a person to the next caller", func(t *testing.T) {
+		t.Parallel()
+		registry, err := NewRegistry(
+			WithProviders(providerWithDescriptors(descriptor.Source, descriptor)),
+			WithPolicyInputs(inputs, ToolsetCatalog{}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			scope    Scope
+			callable bool
+		}{
+			{scope: operator("human"), callable: true},
+			{scope: operator("daemon")},
+			{scope: operator("human"), callable: true},
+		} {
+			views, err := registry.PolicyProjection(t.Context(), tc.scope, inputs)
+			if err != nil || len(views) != 1 || views[0].Decision.Callable != tc.callable {
+				t.Fatalf("projection for %q = %+v, %v; want callable %t", tc.scope.ActorKind, views, err, tc.callable)
+			}
+		}
+		listed, err := registry.SessionProjection(t.Context(), Scope{SessionID: "sess-1"})
+		if err != nil || len(listed) != 0 {
+			t.Fatalf("session tools = %+v, %v; want none", listed, err)
+		}
+	})
+}
+
+func TestOptionalWildcardPolicyPatternsAllowEmptyUniverseMatches(t *testing.T) {
+	t.Parallel()
+
+	allowPatterns, err := ParseToolPatterns([]string{"compozy__skill_view", "mcp__github__*"})
+	if err != nil {
+		t.Fatalf("ParseToolPatterns() error = %v", err)
+	}
+	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	inputs.AllowTools = allowPatterns
+	inputs.Agent = AgentToolPolicy{Enforced: true, Tools: allowPatterns}
+
+	descriptor := validDescriptor()
+	descriptor.ID = "compozy__skill_view"
+
+	evaluator, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{descriptor.ID})
+	if err != nil {
+		t.Fatalf("NewEffectivePolicyEvaluator() error = %v, want nil when wildcard matches zero tools", err)
+	}
+	decision, err := evaluator.Evaluate(t.Context(), Scope{}, descriptor)
+	if err != nil {
+		t.Fatalf("Evaluate() error = %v", err)
+	}
+	if !decision.Callable {
+		t.Fatalf("Evaluate() decision = %+v, want callable native tool", decision)
+	}
 }

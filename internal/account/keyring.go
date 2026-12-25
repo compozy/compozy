@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -25,6 +26,7 @@ const (
 	keyringService   = "compozy.account"
 	deviceKeyEntry   = "device-key"
 	refreshEntry     = "refresh"
+	rotationEntry    = "refresh-rotation"
 	legacyTokenEntry = "account-token"
 )
 
@@ -57,8 +59,9 @@ func newCredentials(home string, ring vault.Keyring) (*credentials, error) {
 		c.ring = systemKeyring{}
 		if runtime.GOOS == "linux" {
 			c.fallback = &sealedKeyring{dir: filepath.Join(canonical, "account")}
-			if _, err := os.Lstat(filepath.Join(c.fallback.dir, "keys.enc")); err == nil {
+			if _, err := os.Lstat(filepath.Join(c.fallback.dir, sealedCredentialsFile)); err == nil {
 				c.ring = c.fallback
+				c.fallback = nil
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return nil, err
 			}
@@ -97,6 +100,40 @@ func (c *credentials) deviceKey(id string, create bool) (*ecdsa.PrivateKey, erro
 		return nil, err
 	}
 	return key, nil
+}
+
+// Persist the operation before the request. A lost response must not start a new rotation.
+func (c *credentials) refreshRotation(ctx context.Context, id, refresh string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(refresh))
+	prefix := base64.RawURLEncoding.EncodeToString(digest[:]) + "."
+	stored, err := c.read(rotationEntry, id)
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return "", errKeyring
+	}
+	if operation, ok := strings.CutPrefix(stored, prefix); ok {
+		data, err := base64.RawURLEncoding.Strict().DecodeString(operation)
+		if err != nil || len(data) != 32 {
+			return "", errKeyring
+		}
+		return operation, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	var random [32]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", errKeyring
+	}
+	operation := base64.RawURLEncoding.EncodeToString(random[:])
+	return operation, c.write(rotationEntry, id, prefix+operation)
+}
+
+// The keyring has no cancellation API. After sign-out, complete both deletions even if the caller cancels.
+func (c *credentials) removeSession(_ context.Context, id string) error {
+	return errors.Join(c.remove(refreshEntry, id), c.remove(rotationEntry, id))
 }
 
 func (c *credentials) read(kind, id string) (string, error) {
@@ -139,10 +176,17 @@ func (c *credentials) remove(kind, id string) error {
 }
 
 func (c *credentials) useFallback(err error) bool {
-	if c.fallback == nil || err == nil || c.ring == c.fallback || !noSecretService(err) {
+	// A credential backend owns all entries after the first successful access.
+	// Switching during a refresh could persist only the operation ID in keys.enc.
+	if err == nil {
+		c.fallback = nil
+		return false
+	}
+	if c.fallback == nil || !noSecretService(err) {
 		return false
 	}
 	c.ring = c.fallback
+	c.fallback = nil
 	return true
 }
 

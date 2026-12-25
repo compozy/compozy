@@ -411,7 +411,7 @@ func isOpenNonLoopRunStatus(status string) bool {
 func isValidExecutionStatus(status string) bool {
 	switch status {
 	case upgradeStatusQueued, upgradeStatusClaimed, upgradeStatusStarting, upgradeStatusRunning,
-		"completed", upgradeStatusFailed, "canceled", upgradeStatusNeedsAttention:
+		goalJudgeStatusCompleted, upgradeStatusFailed, caseStatusCanceled, upgradeStatusNeedsAttention:
 		return true
 	default:
 		return false

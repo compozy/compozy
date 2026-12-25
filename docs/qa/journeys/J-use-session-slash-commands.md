@@ -38,6 +38,8 @@ journey:
       origin: direct
     - url: "HTTP: GET /api/workspaces/{workspace_id}/sessions/{session_id}/commands"
       origin: direct
+    - url: "HTTP: POST /api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke"
+      origin: direct
   actions:
     - step: 1
       verb: "Open the command menu at the start and in the middle of a draft"
@@ -51,6 +53,12 @@ journey:
     - step: 4
       verb: "Read the same catalog from CLI and HTTP"
       expected_observable: "Public structured surfaces agree on the session revision and path-free command projection, while a wrong workspace is fenced."
+    - step: 5
+      verb: "Invoke an advertised agent command through the catalog endpoint"
+      expected_observable: "The 202 receipt names the turn and resolved command with advertised:true; builtins, skills, and unadvertised commands are refused unless the operator explicitly opts in, and a busy or stopped session is refused without steering or resume."
+    - step: 6
+      verb: "Author `@agent:\"command args\"` as the whole message"
+      expected_observable: "The composer suppresses the mention picker, sends the command through the endpoint, and rejects a different agent with command_agent_mismatch; the same text inside prose or code stays a prompt."
   goal:
     observable: "The operator can use a session-effective slash command without losing text, and every public catalog read describes the same command identities."
     side_effects: [prompt-command-identities-admitted, skill-content-injected, transcript-directives-projected]

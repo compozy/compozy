@@ -1,0 +1,43 @@
+---
+title: "compozy browser login"
+description: "Manage browser login"
+---
+
+## compozy browser login
+
+Manage browser login
+
+### Options
+
+```
+  -h, --help   help for login
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                          | Description                  |
+| ---------------------------------------------------------------- | ---------------------------- |
+| [compozy browser login ack](/docs/cli/browser/login/ack)         | Acknowledge a login request. |
+| [compozy browser login request](/docs/cli/browser/login/request) | Ask the operator to sign in. |
+| [compozy browser login resolve](/docs/cli/browser/login/resolve) | Resolve a login request.     |
+| [compozy browser login status](/docs/cli/browser/login/status)   | Read a login request.        |

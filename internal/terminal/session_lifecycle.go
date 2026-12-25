@@ -34,10 +34,13 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 
 func (s *session) finalize(exit Exit) {
 	s.closeOnce.Do(func() {
+		// Lock order: eventMu, then mu. A running row in delivery ends before the exit is visible.
+		s.eventMu.Lock()
 		s.mu.Lock()
 		s.exit = cloneExit(&exit)
 		s.info.Exit = cloneExit(&exit)
 		s.info.State = "exited"
+		s.info.Foreground = nil
 		s.bumpRevisionLocked()
 		subscribers := make([]*subscription, 0, len(s.subscribers))
 		for _, subscriber := range s.subscribers {
@@ -48,17 +51,12 @@ func (s *session) finalize(exit Exit) {
 		if reason == "" {
 			reason = exit.Cause
 		}
-		actor := s.closeActor
-		if actor.ProfileID == "" {
-			actor = s.origin
-		}
-		if actor.ProfileID == "" {
-			actor = Actor{Kind: ActorKindSystem, ID: "terminal-process", ProfileID: s.info.ProfileID}
-		}
+		actor := s.closingActorLocked()
 		emitClosed := !s.closedEmitted
 		s.closedEmitted = true
 		info := s.infoSnapshotLocked()
 		s.mu.Unlock()
+		s.eventMu.Unlock()
 		s.recordingMu.Lock()
 		s.recordingSealed = true
 		s.recordingMu.Unlock()
@@ -83,8 +81,10 @@ func (s *session) finalize(exit Exit) {
 		for _, subscriber := range subscribers {
 			subscriber.finish(exit)
 		}
-		if err := s.vt.Close(); err != nil {
-			s.manager.logger.Debug("terminal: close emulator", "terminal_id", s.info.ID, "error", err)
+		if s.vt != nil {
+			if err := s.vt.Close(); err != nil {
+				s.manager.logger.Debug("terminal: close emulator", "terminal_id", s.info.ID, "error", err)
+			}
 		}
 		if err := s.proc.Close(); err != nil {
 			s.manager.logger.Debug("terminal: close process resources", "terminal_id", s.info.ID, "error", err)
@@ -113,6 +113,16 @@ func (s *session) finalize(exit Exit) {
 	})
 }
 
+func (s *session) closingActorLocked() Actor {
+	if s.closeActor.ProfileID != "" {
+		return s.closeActor
+	}
+	if s.origin.ProfileID != "" {
+		return s.origin
+	}
+	return Actor{Kind: ActorKindSystem, ID: "terminal-process", ProfileID: s.info.ProfileID}
+}
+
 func (s *session) close(ctx context.Context, signal Signal, reason string, actor Actor) (*Exit, error) {
 	if err := requestContextError(ctx, "close"); err != nil {
 		return nil, err
@@ -136,13 +146,7 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 	if signal == "" {
 		signal = SignalHUP
 	}
-	if s.processRecord != nil {
-		if err := s.processRecord.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
-			State: toolruntime.ProcessStateInterrupting, Error: reason,
-		}); err != nil {
-			s.manager.logger.Warn("terminal: checkpoint interrupt", "terminal_id", s.info.ID, "error", err)
-		}
-	}
+	s.checkpointInterrupt(ctx, reason)
 	if err := s.proc.Kill(terminalSignal(signal)); err != nil {
 		return nil, fmt.Errorf("terminal: close %q: %w", s.info.ID, err)
 	}
@@ -156,6 +160,17 @@ func (s *session) close(ctx context.Context, signal Signal, reason string, actor
 		s.mu.RLock()
 		defer s.mu.RUnlock()
 		return cloneExit(s.exit), nil
+	}
+}
+
+func (s *session) checkpointInterrupt(ctx context.Context, reason string) {
+	if s.processRecord == nil {
+		return
+	}
+	if err := s.processRecord.Checkpoint(ctx, toolruntime.ProcessCheckpoint{
+		State: toolruntime.ProcessStateInterrupting, Error: reason,
+	}); err != nil {
+		s.manager.logger.Warn("terminal: checkpoint interrupt", "terminal_id", s.info.ID, "error", err)
 	}
 }
 

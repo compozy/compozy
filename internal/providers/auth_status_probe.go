@@ -62,7 +62,7 @@ type DaemonProbeEnvOptions struct {
 // DaemonProbeEnv builds the daemon-side environment for one provider's sign-in probe.
 func DaemonProbeEnv(
 	ctx context.Context,
-	options DaemonProbeEnvOptions,
+	options *DaemonProbeEnvOptions,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (ProbeEnv, error) {

@@ -1,9 +1,16 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
 
-import { DIALOG_ICON_WELL_TONE, DIALOG_TONE_EYEBROW, type DialogTone } from "../../lib/dialog-tone";
+import {
+  DIALOG_ICON_WELL_TONE,
+  DIALOG_TITLE_ONLY_CLASS,
+  DIALOG_TONE_EYEBROW,
+  type DialogTone,
+} from "../../lib/dialog-tone";
 import { cn } from "../../lib/utils";
 import { Alert, AlertDescription } from "../alert";
 import { Button } from "../button";
@@ -18,6 +25,7 @@ import {
 } from "../dialog";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "../field";
 import { Input } from "../input";
+import { ConfirmDialogError } from "./confirm-dialog-error";
 import { Eyebrow } from "./eyebrow";
 import { KindIcon } from "./kind-icon";
 
@@ -182,14 +190,21 @@ function ConfirmDialogTypingField({
   inputRef: React.Ref<HTMLInputElement>;
   confirmInputProps: ConfirmDialogProps["confirmInputProps"];
 }) {
+  const locale = useLocale();
+  // Keep the exact confirmation text in its own span, at the position the translation specifies.
+  const [before, after] = m
+    .ui_controls_confirmation_instruction({ value: "\uFFFC" }, { locale })
+    .split("\uFFFC");
   const inputId = confirmInputProps?.id ?? "confirm-dialog-typing";
   return (
     <div className="px-5 py-4">
       <Field>
         <FieldContent>
-          <FieldLabel htmlFor={inputId}>Type to confirm</FieldLabel>
+          <FieldLabel htmlFor={inputId}>{m.ui_controls_type_to_confirm({}, { locale })}</FieldLabel>
           <FieldDescription>
-            Enter <span className="font-mono">{confirmTyping}</span> to enable this action.
+            {before}
+            <span className="font-mono">{confirmTyping}</span>
+            {after}
           </FieldDescription>
         </FieldContent>
         <Input
@@ -204,25 +219,6 @@ function ConfirmDialogTypingField({
           value={typedValue}
         />
       </Field>
-    </div>
-  );
-}
-
-function ConfirmDialogError({
-  error,
-  errorProps,
-}: Pick<ConfirmDialogProps, "error" | "errorProps">) {
-  if (!error) return null;
-  const { className: errorClassName, ...restErrorProps } = errorProps ?? {};
-  return (
-    <div className="border-t border-line px-5 py-3">
-      <Alert
-        variant="destructive"
-        {...restErrorProps}
-        className={cn("text-form-hint leading-normal", errorClassName)}
-      >
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
     </div>
   );
 }
@@ -273,7 +269,7 @@ function ConfirmDialogFooter({
         </div>
       ) : null}
       <div
-        className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 [&>button]:h-auto [&>button]:min-h-button-default [&>button]:max-w-full [&>button]:whitespace-normal max-[760px]:[&>button]:min-h-button-cta-lg"
+        className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 [&>button]:h-auto [&>button]:min-h-button-default [&>button]:max-w-full [&>button]:whitespace-normal max-[760px]:[&>button]:min-h-button-cta-lg"
         data-slot="confirm-dialog-actions"
       >
         <DialogClose
@@ -437,7 +433,14 @@ function ConfirmDialog({
                 icon={Icon}
                 tone="well"
               />
-              <div className="min-w-0 flex-1">{titleBlock}</div>
+              <div
+                className={cn(
+                  "min-w-0 flex-1",
+                  !eyebrow && !description && DIALOG_TITLE_ONLY_CLASS
+                )}
+              >
+                {titleBlock}
+              </div>
             </div>
           ) : (
             titleBlock
@@ -459,7 +462,11 @@ function ConfirmDialog({
             typedValue={typedValue}
           />
         ) : null}
-        <ConfirmDialogError error={error} errorProps={errorProps} />
+        <ConfirmDialogError
+          error={error}
+          errorProps={errorProps}
+          stacked={Boolean(note) || Boolean(body) || requiresTyping}
+        />
         <ConfirmDialogFooter
           cancelButtonProps={cancelButtonProps}
           cancelLabel={cancelLabel}

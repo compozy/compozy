@@ -1,27 +1,23 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, use } from "react";
 
 import {
   delimiterForPath,
-  FileHtmlPreview,
   FileNotebookPreview,
   FileTablePreview,
   MarkdownAnchor,
   StreamMarkdown,
 } from "@compozy/ui";
 
+import { cn } from "@/lib/utils";
+
 import type { FilesRootRef } from "../adapters/files-api";
+import { filesRootKey } from "../hooks/use-files-search-prefs";
 import { type MarkdownLinkScope, useMarkdownLinkScope } from "../hooks/use-markdown-link-scope";
-import {
-  isExternalLink,
-  openExternalLink,
-  pathFromRawUrl,
-  rawAssetUrl,
-  rawDirectoryUrl,
-  rawFileUrl,
-  resolveRelativePath,
-  type TextPreviewKind,
-} from "../lib/file-preview";
+import { rawFileUrl, resolveRelativePath, type TextPreviewKind } from "../lib/file-preview";
+import { FileHtmlView } from "./file-html-view";
 import { FileViewerMessageState } from "./file-viewer-states";
 
 export interface FileTextPreviewProps {
@@ -29,9 +25,16 @@ export interface FileTextPreviewProps {
   root: FilesRootRef;
   path: string;
   text: string;
+  /** The version of `text`. A view that loads the file by URL asks for its page when it moves. */
+  version: string;
+  /** Counts the reader's refreshes, which load such a view again even when nothing changed. */
+  refreshes: number;
   /** Opens another file of the same root in the viewer (a relative link). */
   onOpenFile?: (path: string) => void;
 }
+
+/** One inset for each document: a first code block or diagram keeps no margin of its own. */
+const DOCUMENT = "px-3 py-4 [&>:first-child>:first-child>[data-slot]]:mt-0 @md/document:px-8";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
@@ -43,11 +46,13 @@ function withFrontmatterBlock(text: string): string {
 }
 
 function Unreadable({ title }: { title: string }) {
+  const locale = useLocale();
+
   return (
     <FileViewerMessageState
       testId="file-viewer-preview-unreadable"
       title={title}
-      description="Switch to Source to see the file as written."
+      description={m.files_switch_to_source_to_see_the_file_as({}, { locale })}
     />
   );
 }
@@ -82,11 +87,17 @@ function PreviewLocalLink({ href, children }: { href: string; children: ReactNod
 
 /** Relative images load from the same root through the raw-bytes route; remote ones stay blocked. */
 function PreviewImage({ src, alt, title }: ComponentProps<"img">) {
+  const locale = useLocale();
+
   const scope = use(MarkdownLinkScopeContext);
   const label = alt || "image";
   const target = scope && typeof src === "string" ? resolveRelativePath(scope.path, src) : null;
   if (!scope || !target) {
-    return <span className="text-muted-foreground italic">{`[image: ${label}]`}</span>;
+    return (
+      <span className="text-muted-foreground italic">
+        {m.files_image_label({ label }, { locale })}
+      </span>
+    );
   }
   return (
     <img
@@ -109,7 +120,12 @@ function dirname(path: string): string {
   return slash < 0 ? "" : path.slice(0, slash);
 }
 
-function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewProps, "kind">) {
+function MarkdownPreview({
+  root,
+  path,
+  text,
+  onOpenFile,
+}: Omit<FileTextPreviewProps, "kind" | "version" | "refreshes">) {
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
   return (
     <div
@@ -118,7 +134,7 @@ function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
     >
       <MarkdownLinkScopeContext value={scope}>
         <StreamMarkdown
-          className="mx-auto max-w-3xl px-3 py-4 @md/document:px-8 @md/document:py-6"
+          className={cn("mx-auto max-w-3xl", DOCUMENT)}
           components={PREVIEW_COMPONENTS}
           localLinkComponent={PreviewLocalLink}
           linkBase={dirname(path)}
@@ -130,7 +146,14 @@ function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
   );
 }
 
-function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewProps, "kind">) {
+function NotebookPreview({
+  root,
+  path,
+  text,
+  onOpenFile,
+}: Omit<FileTextPreviewProps, "kind" | "version" | "refreshes">) {
+  const locale = useLocale();
+
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
   return (
     <MarkdownLinkScopeContext value={scope}>
@@ -141,7 +164,7 @@ function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
           localLinkComponent: PreviewLocalLink,
           linkBase: dirname(path),
         }}
-        fallback={<Unreadable title="This notebook can't be rendered" />}
+        fallback={<Unreadable title={m.files_this_notebook_cant_be_rendered({}, { locale })} />}
         data-testid="file-viewer-notebook-preview"
       />
     </MarkdownLinkScopeContext>
@@ -149,7 +172,17 @@ function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
 }
 
 /** The rendered form of a text file whose kind has one (Markdown, HTML, CSV/TSV, Mermaid, notebook). */
-export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileTextPreviewProps) {
+export function FileTextPreview({
+  kind,
+  root,
+  path,
+  text,
+  version,
+  refreshes,
+  onOpenFile,
+}: FileTextPreviewProps) {
+  const locale = useLocale();
+
   switch (kind) {
     case "markdown":
       return <MarkdownPreview root={root} path={path} text={text} onOpenFile={onOpenFile} />;
@@ -159,30 +192,28 @@ export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileText
           className="@container/document min-h-0 min-w-0 flex-1 overflow-auto bg-canvas"
           data-testid="file-viewer-mermaid-preview"
         >
-          <StreamMarkdown className="px-3 py-4 @md/document:px-8 @md/document:py-6">{`\`\`\`mermaid\n${text}\n\`\`\``}</StreamMarkdown>
+          <StreamMarkdown className={DOCUMENT}>{`\`\`\`mermaid\n${text}\n\`\`\``}</StreamMarkdown>
         </div>
       );
     case "html":
       return (
-        <FileHtmlPreview
-          html={text}
-          title={path}
-          baseUrl={rawDirectoryUrl(root, path)}
-          resolveAssetUrl={url => rawAssetUrl(root, url)}
-          onLinkClick={url => {
-            const target = pathFromRawUrl(root, url);
-            if (target) onOpenFile?.(target);
-            else if (isExternalLink(url)) openExternalLink(url);
-          }}
-          data-testid="file-viewer-html-preview"
+        <FileHtmlView
+          key={`${filesRootKey(root)}:${path}`}
+          root={root}
+          path={path}
+          text={text}
+          version={version}
+          refreshes={refreshes}
+          onOpenFile={onOpenFile}
         />
       );
     case "table":
       return (
         <FileTablePreview
+          aria-label={path}
           text={text}
           delimiter={delimiterForPath(path)}
-          empty={<Unreadable title="This file has no rows" />}
+          empty={<Unreadable title={m.files_this_file_has_no_rows({}, { locale })} />}
           data-testid="file-viewer-table-preview"
         />
       );

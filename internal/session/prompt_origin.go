@@ -1,8 +1,11 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -49,6 +52,66 @@ func encodePromptOrigin(origin *acp.PromptOriginMeta) (json.RawMessage, error) {
 		return nil, fmt.Errorf("session: encode prompt origin: %w", err)
 	}
 	return encoded, nil
+}
+
+// Keep the host binding in the receipt. Decoders of PromptOriginMeta ignore
+// this private field, so it never becomes part of the provider's sender header.
+type extensionAdmissionOrigin struct {
+	Binding string         `json:"extension_replay_binding"`
+	Origin  jsontext.Value `json:",embed"`
+}
+
+func encodeAdmissionOrigin(origin *acp.PromptOriginMeta, binding *string) (json.RawMessage, error) {
+	raw, err := encodePromptOrigin(origin)
+	if err != nil || binding == nil || origin.DeliverySessionID() == "" {
+		return raw, err
+	}
+	encoded, err := jsonv2.Marshal(extensionAdmissionOrigin{Binding: *binding, Origin: raw})
+	if err != nil {
+		return nil, fmt.Errorf("session: encode extension reservation: %w", err)
+	}
+	return encoded, nil
+}
+
+// Restore the sender before the normal fingerprint check and sender lock.
+// A new invocation must authenticate its own sender, even for the same key.
+func (m *Manager) restoreExtensionReservation(
+	ctx context.Context, req *promptRequest, admission *store.SessionPromptAdmission, profileID string,
+) error {
+	caller := req.meta.Origin
+	if req.extensionReplayBinding == nil || !caller.IsExtension() || caller.InvocationSessionID != "" {
+		return nil
+	}
+	if admission.State != store.SessionPromptAdmissionReserved || len(admission.Origin) == 0 {
+		return nil
+	}
+	if admission.HumanIngress || admission.AppIngress {
+		return nil
+	}
+	var frozen extensionAdmissionOrigin
+	if err := jsonv2.Unmarshal(admission.Origin, &frozen); err != nil {
+		return fmt.Errorf("session: read extension reservation: %w", err)
+	}
+	if frozen.Binding != *req.extensionReplayBinding {
+		return nil
+	}
+	origin, err := decodePromptOrigin(frozen.Origin)
+	if err != nil {
+		return err
+	}
+	if origin.DeliverySessionID() == "" || (origin.IsExtension() && origin.Provenance != caller.Provenance) {
+		return store.ErrSessionPromptIdempotencyConflict
+	}
+	sender, err := m.StoredStatus(ctx, origin.DeliverySessionID())
+	if err != nil {
+		return fmt.Errorf("session: read reserved prompt sender: %w", err)
+	}
+	if cmp.Or(sender.ProfileID, store.DefaultProfileID) != cmp.Or(profileID, store.DefaultProfileID) ||
+		(origin.IsSessionMessage() && origin.WorkspaceID != sender.WorkspaceID) {
+		return store.ErrSessionPromptIdempotencyConflict
+	}
+	req.meta.Origin = origin
+	return nil
 }
 
 func decodePromptOrigin(raw json.RawMessage) (*acp.PromptOriginMeta, error) {
@@ -134,41 +197,29 @@ func attributedPromptOrigin(origin *acp.PromptOriginMeta) bool {
 		(origin != nil && origin.Kind == acp.PromptOriginKindOperator)
 }
 
-func originHop(origin *acp.PromptOriginMeta) int {
-	if origin == nil {
-		return 0
-	}
-	return origin.Hop
-}
-
-func promptMetaHop(meta acp.PromptMeta) int {
-	hop := originHop(meta.Origin)
-	if meta.Synthetic != nil && meta.Synthetic.Kind == acp.PromptSyntheticKindSessionReply {
-		hop = max(hop, meta.Synthetic.Hop)
-	}
-	return hop
-}
-
-func (s *Session) raiseTurnHop(turnID string, hop int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.currentTurnID == turnID {
-		s.currentTurnHopFloor = max(s.currentTurnHopFloor, hop)
-	}
-}
-
-// CurrentTurnEffectiveHop includes the pre-provider fence and every durable input in the active turn.
+// CurrentTurnEffectiveHop includes the pre-provider fence and every durable input since the last operator reset.
 func (m *Manager) CurrentTurnEffectiveHop(ctx context.Context, sessionID string) (int, error) {
 	turn, err := m.currentTurnMessageContext(ctx, sessionID)
-	return turn.hop, err
+	return turn.effectiveHop(), err
 }
 
 // turnMessageContext is what the active turn knows about the session messages driving it.
 type turnMessageContext struct {
 	human bool
-	hop   int
+	// hop holds unattributed hops (such as bare pre-provider floors) since the last operator reset.
+	hop int
+	// senderHops holds each sender's highest hop in the active turn since the last operator reset.
+	senderHops map[string]int
 	// senders holds every session whose input started or joined the active turn, including reply wakes.
 	senders map[string]struct{}
+}
+
+func (c turnMessageContext) effectiveHop() int {
+	hop := c.hop
+	for _, senderHop := range c.senderHops {
+		hop = max(hop, senderHop)
+	}
+	return hop
 }
 
 func (c turnMessageContext) drivenBy(sessionID string) bool {
@@ -183,12 +234,16 @@ func (m *Manager) currentTurnMessageContext(ctx context.Context, sessionID strin
 	}
 	for {
 		s.mu.RLock()
-		turnID, hop, meta := s.currentTurnID, s.currentTurnHopFloor, s.currentPromptMeta
+		turnID := s.currentTurnID
+		meta := s.currentPromptMeta
+		hopReset := s.currentTurnHop.reset
+		resetEventID := s.currentTurnHop.resetEventID
+		resetGen := s.currentTurnHop.resetGen
 		s.mu.RUnlock()
 		if turnID == "" {
 			return turnMessageContext{}, nil
 		}
-		turn := turnMessageContext{hop: hop, senders: map[string]struct{}{}}
+		turn := turnMessageContext{senders: map[string]struct{}{}, senderHops: map[string]int{}}
 		turn.addPromptMeta(meta)
 		if !turn.human {
 			if reader, ok := m.promptAdmissionStore.(interface {
@@ -200,12 +255,18 @@ func (m *Manager) currentTurnMessageContext(ctx context.Context, sessionID strin
 				}
 			}
 		}
-		if err := m.addTurnInputEvents(ctx, sessionID, turnID, &turn); err != nil {
+		sawResetEvent, err := m.addTurnInputEvents(ctx, sessionID, turnID, resetEventID, &turn)
+		if err != nil {
 			return turnMessageContext{}, err
 		}
+		if hopReset && !sawResetEvent {
+			turn.resetHop()
+		}
 		s.mu.RLock()
-		sameTurn := s.currentTurnID == turnID
-		turn.hop = max(turn.hop, s.currentTurnHopFloor)
+		sameTurn := s.currentTurnID == turnID && s.currentTurnHop.resetGen == resetGen
+		if sameTurn {
+			s.currentTurnHop.applyTo(&turn)
+		}
 		s.mu.RUnlock()
 		if sameTurn {
 			return turn, nil
@@ -216,37 +277,82 @@ func (m *Manager) currentTurnMessageContext(ctx context.Context, sessionID strin
 	}
 }
 
-// addTurnInputEvents folds in every durable input of the turn: operator and agent messages, and the
-// reply wakes a batched dispatch carried after the turn's own input.
-func (m *Manager) addTurnInputEvents(ctx context.Context, sessionID, turnID string, turn *turnMessageContext) error {
-	for _, eventType := range []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry} {
-		query := store.EventQuery{TurnID: turnID, Type: eventType, Limit: 200}
-		for {
-			page, err := m.Events(ctx, sessionID, query)
-			if err != nil {
-				return err
-			}
-			for _, stored := range page {
-				event, err := transcript.UnmarshalAgentEvent(stored.Content)
-				if err != nil {
-					return err
-				}
-				turn.addPromptMeta(acp.PromptMeta{Origin: event.PromptOrigin(), Synthetic: event.Synthetic})
-			}
-			if len(page) < query.Limit {
-				break
-			}
-			query.BeforeSequence = page[0].Sequence
-		}
+// addTurnInputEvents folds in every durable input of the turn in sequence order: operator and
+// agent messages, and the reply wakes a batched dispatch carried after the turn's own input.
+func (m *Manager) addTurnInputEvents(
+	ctx context.Context,
+	sessionID, turnID, resetEventID string,
+	turn *turnMessageContext,
+) (bool, error) {
+	query := store.EventQuery{
+		TurnID:  turnID,
+		Types:   []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
+		Forward: true,
+		Limit:   200,
 	}
-	return nil
+	sawResetEvent := false
+	for {
+		page, err := m.Events(ctx, sessionID, query)
+		if err != nil {
+			return false, err
+		}
+		for _, stored := range page {
+			event, err := transcript.UnmarshalAgentEvent(stored.Content)
+			if err != nil {
+				return false, err
+			}
+			turnSource := acp.PromptTurnSourceUser
+			if stored.Type == acp.EventTypeSyntheticReentry {
+				turnSource = acp.PromptTurnSourceSynthetic
+			}
+			turn.addPromptMeta(acp.PromptMeta{
+				TurnSource: turnSource,
+				Origin:     event.PromptOrigin(),
+				Synthetic:  event.Synthetic,
+			})
+			if resetEventID != "" && stored.ID == resetEventID {
+				sawResetEvent = true
+			}
+		}
+		if len(page) < query.Limit {
+			break
+		}
+		query.AfterSequence = page[len(page)-1].Sequence
+	}
+	return sawResetEvent, nil
+}
+
+func isOperatorPromptMeta(meta acp.PromptMeta) bool {
+	if meta.Synthetic != nil || meta.Judge != nil || meta.TurnSource == acp.PromptTurnSourceSynthetic {
+		return false
+	}
+	return meta.Origin == nil || meta.Origin.Kind == acp.PromptOriginKindOperator || meta.Origin.IsComponent()
+}
+
+func (c *turnMessageContext) resetHop() {
+	c.hop = 0
+	clear(c.senderHops)
+}
+
+func (c *turnMessageContext) addSenderHop(sender string, hop int) {
+	if hop <= 0 {
+		return
+	}
+	if id := strings.TrimSpace(sender); id != "" {
+		if c.senderHops == nil {
+			c.senderHops = make(map[string]int)
+		}
+		c.senderHops[id] = max(c.senderHops[id], hop)
+		return
+	}
+	c.hop = max(c.hop, hop)
 }
 
 func (c *turnMessageContext) addOrigin(origin *acp.PromptOriginMeta) {
 	if origin == nil {
 		return
 	}
-	c.hop = max(c.hop, origin.Hop)
+	c.addSenderHop(origin.DeliverySessionID(), origin.Hop)
 	if id := strings.TrimSpace(origin.SessionID); id != "" {
 		c.senders[id] = struct{}{}
 	}
@@ -257,9 +363,13 @@ func (c *turnMessageContext) addPromptMeta(meta acp.PromptMeta) {
 		meta.TurnSource != acp.PromptTurnSourceSynthetic {
 		c.human = true
 	}
+	if isOperatorPromptMeta(meta) {
+		c.resetHop()
+		return
+	}
 	c.addOrigin(meta.Origin)
-	c.hop = max(c.hop, promptMetaHop(meta))
 	if meta.Synthetic != nil && meta.Synthetic.Kind == acp.PromptSyntheticKindSessionReply {
+		c.addSenderHop(meta.Synthetic.ChildSessionID, meta.Synthetic.Hop)
 		if id := strings.TrimSpace(meta.Synthetic.ChildSessionID); id != "" {
 			c.senders[id] = struct{}{}
 		}

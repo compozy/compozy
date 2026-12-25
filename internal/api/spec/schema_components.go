@@ -11,12 +11,17 @@ import (
 	"unicode"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
 const schemaTimePackage = "time"
+
+var casePackagePath = reflect.TypeFor[cases.Case]().PkgPath()
 
 var operationComponentNames = sync.OnceValues(func() (map[reflect.Type]string, error) {
 	var roots []reflect.Type
@@ -46,7 +51,8 @@ func componentNamesForTypes(roots ...reflect.Type) (map[reflect.Type]string, err
 	}
 	counts := make(map[string]int)
 	for typeOf := range types {
-		if isComponentType(typeOf) {
+		// Case types have fixed names, so they never add a package prefix to a released name.
+		if isComponentType(typeOf) && typeOf.PkgPath() != casePackagePath {
 			counts[typeOf.Name()]++
 		}
 	}
@@ -203,11 +209,26 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		}
 		return "LoopExecution" + typeOf.Name()
 	}
+	if typeOf.PkgPath() == casePackagePath {
+		if strings.HasPrefix(typeOf.Name(), "Case") {
+			return typeOf.Name()
+		}
+		return "Case" + typeOf.Name()
+	}
 	switch typeOf {
+	case reflect.TypeFor[agentinstance.ProposalDisposition]():
+		return "AgentInstanceProposalDisposition"
 	case reflect.TypeFor[session.MCP]():
 		return "SessionMCP"
 	case reflect.TypeFor[session.RuntimeMCP]():
 		return "SessionRuntimeMCP"
+	// The deprecated cookie import keeps the names that the generated SDKs published.
+	case reflect.TypeFor[contract.BrowserImportRequest]():
+		return "RuntimeImportRequest"
+	case reflect.TypeFor[contract.BrowserImportSource]():
+		return "Source"
+	case reflect.TypeFor[contract.BrowserImportSourceProfile]():
+		return "SourceProfile"
 	}
 	for _, component := range extensionAuthoringComponentSchemas {
 		if reflect.TypeOf(component.value) == typeOf {

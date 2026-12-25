@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
@@ -78,10 +80,14 @@ function PartialUsageReadout({
   summaryNote?: string;
   missingSources?: readonly string[];
 }) {
+  const locale = useLocale();
   const missingText =
     missingSources && missingSources.length > 0
-      ? `Usage not reported by ${missingSources.join(", ")}. Budget bar stays hidden until all sources report.`
-      : "Usage is not reported by every source. Budget bar stays hidden.";
+      ? m.ui_controls_usage_not_reported_by_budget_bar_stays_hidden(
+          { names: missingSources.join(", ") },
+          { locale }
+        )
+      : m.ui_controls_usage_is_not_reported_by_every_source_budget({}, { locale });
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-1">
@@ -103,7 +109,7 @@ function PartialUsageReadout({
               />
             }
           >
-            partial
+            {m.ui_controls_partial({}, { locale })}
           </TooltipTrigger>
           <TooltipContent className="max-w-64 whitespace-normal">{missingText}</TooltipContent>
         </Tooltip>
@@ -130,9 +136,14 @@ export function TickMeter({
   ticks = 48,
   warnAt = 0.8,
   live = false,
-  ariaLabel = "Usage breakdown",
+  ariaLabel: providedAriaLabel,
   className,
 }: TickMeterProps) {
+  const locale = useLocale();
+  const ariaLabel =
+    providedAriaLabel === undefined
+      ? m.ui_controls_usage_breakdown({}, { locale })
+      : providedAriaLabel;
   // Hover and focus preview one part. A click pins it until the next click.
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { Info } from "../../icons";
@@ -52,7 +54,7 @@ function EntityDialogFooter({
   leading,
   leadingTestId,
   onCancel,
-  cancelLabel = "Cancel",
+  cancelLabel: providedCancelLabel,
   cancelDisabled = false,
   primaryLabel,
   onPrimary,
@@ -66,6 +68,9 @@ function EntityDialogFooter({
   className,
   ...props
 }: EntityDialogFooterProps) {
+  const locale = useLocale();
+  const cancelLabel =
+    providedCancelLabel === undefined ? m.ui_controls_cancel({}, { locale }) : providedCancelLabel;
   return (
     <DialogFooter
       variant="ruled"

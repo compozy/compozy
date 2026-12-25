@@ -1,8 +1,9 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Wrench } from "@compozy/ui/icons";
 
 import { FormSection } from "@compozy/ui";
 
-import { AGENT_ACCESS_COPY } from "../lib/agent-access-copy";
+import { agentAccessCopy } from "../lib/agent-access-copy";
 import type { AgentCreateDialogDraft } from "../lib/agent-create-draft";
 import { TokenListField } from "./token-list-field";
 
@@ -17,49 +18,47 @@ export function AgentCreateToolsSection({
   errors,
   onDraftChange,
 }: AgentCreateToolsSectionProps) {
+  const locale = useLocale();
+  const copy = agentAccessCopy(locale);
   return (
-    <FormSection
-      data-testid="agent-create-tools-section"
-      icon={Wrench}
-      title={AGENT_ACCESS_COPY.title}
-    >
+    <FormSection data-testid="agent-create-tools-section" icon={Wrench} title={copy.title}>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3.5">
         <TokenListField
           error={errors.tools}
-          description={AGENT_ACCESS_COPY.tools.description}
-          help={AGENT_ACCESS_COPY.tools.help}
-          label={AGENT_ACCESS_COPY.tools.label}
+          description={copy.tools.description}
+          help={copy.tools.help}
+          label={copy.tools.label}
           onChange={tools => onDraftChange({ ...draft, tools })}
-          placeholder={AGENT_ACCESS_COPY.tools.placeholder}
+          placeholder={copy.tools.placeholder}
           testId="agent-create-tools"
           values={draft.tools}
         />
         <TokenListField
           error={errors.toolsets}
-          description={AGENT_ACCESS_COPY.toolsets.description}
-          help={AGENT_ACCESS_COPY.toolsets.help}
-          label={AGENT_ACCESS_COPY.toolsets.label}
+          description={copy.toolsets.description}
+          help={copy.toolsets.help}
+          label={copy.toolsets.label}
           onChange={toolsets => onDraftChange({ ...draft, toolsets })}
-          placeholder={AGENT_ACCESS_COPY.toolsets.placeholder}
+          placeholder={copy.toolsets.placeholder}
           testId="agent-create-toolsets"
           values={draft.toolsets}
         />
         <TokenListField
           error={errors.denyTools}
-          description={AGENT_ACCESS_COPY.denyTools.description}
-          help={AGENT_ACCESS_COPY.denyTools.help}
-          label={AGENT_ACCESS_COPY.denyTools.label}
+          description={copy.denyTools.description}
+          help={copy.denyTools.help}
+          label={copy.denyTools.label}
           onChange={denyTools => onDraftChange({ ...draft, denyTools })}
-          placeholder={AGENT_ACCESS_COPY.denyTools.placeholder}
+          placeholder={copy.denyTools.placeholder}
           testId="agent-create-deny-tools"
           values={draft.denyTools}
         />
         <TokenListField
-          description={AGENT_ACCESS_COPY.disabledSkills.description}
-          help={AGENT_ACCESS_COPY.disabledSkills.help}
-          label={AGENT_ACCESS_COPY.disabledSkills.label}
+          description={copy.disabledSkills.description}
+          help={copy.disabledSkills.help}
+          label={copy.disabledSkills.label}
           onChange={disabledSkills => onDraftChange({ ...draft, disabledSkills })}
-          placeholder={AGENT_ACCESS_COPY.disabledSkills.placeholder}
+          placeholder={copy.disabledSkills.placeholder}
           testId="agent-create-disabled-skills"
           values={draft.disabledSkills}
         />

@@ -18,10 +18,15 @@ const (
 	kindProvider
 	kindModel
 	kindSession
+	kindSideSession
+	kindSideSessionWithArchived
 	kindLoop
 	kindAutomation
 	kindWorktree
 	kindSessionFolder
+	kindSessionLabel
+	kindArchivedSessionLabel
+	kindSessionLabelGroup
 	kindWorkspaceFolder
 	kindExtension
 	kindExtensionComponent
@@ -29,6 +34,8 @@ const (
 	kindVault
 	kindToolset
 	kindOutput
+	kindBrowserTab
+	kindClosedBrowserTab
 )
 
 type completionCandidate struct {

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@/lib/utils";
 
 import { sessionBadgeSignal } from "../../lib/session-badge";
@@ -24,7 +25,9 @@ export function SessionListRowWho({
   session: Pick<SessionPayload, "badge">;
   meta: Pick<RowMeta, "shown" | "notes">;
 }) {
-  const { tone } = sessionBadgeSignal(session.badge);
+  const locale = useLocale();
+
+  const { tone } = sessionBadgeSignal(session.badge, undefined, locale);
   const parts: { key: string; kind: "model" | "next" | "attention" | "note"; text: string }[] = [];
   if (meta.shown.length > 0) {
     meta.shown.forEach((text, index) =>
@@ -47,8 +50,9 @@ export function SessionListRowWho({
             aria-hidden="true"
             className={cn(
               "min-w-0 truncate",
-              part.kind === "model" && "shrink-[100] text-fg-2",
-              part.kind === "next" && "shrink-[100] text-muted-foreground",
+              part.kind === "model" && "shrink-[100] text-fg-2 @max-[110px]/identity:hidden",
+              part.kind === "next" &&
+                "shrink-[100] text-muted-foreground @max-[110px]/identity:hidden",
               part.kind === "attention" && "shrink text-fg-3",
               part.kind === "attention" &&
                 index === 0 &&

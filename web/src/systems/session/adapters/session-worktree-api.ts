@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -33,14 +35,20 @@ export async function forkSessionToWorktree(
     throwSessionRequestError(
       response,
       error,
-      `Failed to fork session "${sessionId}" into a worktree`,
+      m.session_api_failed_to_fork_session_session_id_into_a(
+        { session_id: sessionId },
+        { locale: getLocale() }
+      ),
       sessionId
     );
   }
   return requireResponseData(
     data,
     response,
-    `Failed to fork session "${sessionId}" into a worktree`
+    m.session_api_failed_to_fork_session_session_id_into_a(
+      { session_id: sessionId },
+      { locale: getLocale() }
+    )
   ).session;
 }
 
@@ -70,9 +78,13 @@ export async function changeSessionWorktree(
     throwSessionRequestError(
       response,
       error,
-      "Failed to change the session environment",
+      m.session_api_failed_to_change_the_session_environment({}, { locale: getLocale() }),
       sessionId
     );
   }
-  return requireResponseData(data, response, "Failed to change the session environment").session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_change_the_session_environment({}, { locale: getLocale() })
+  ).session;
 }

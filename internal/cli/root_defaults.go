@@ -12,6 +12,7 @@ import (
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/store"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/version"
 )
@@ -31,7 +32,17 @@ func (d commandDeps) withDefaults() commandDeps {
 // A later client default would leave the MCP runner holding a nil factory.
 func (d commandDeps) withClientTimeoutDefaults() commandDeps {
 	if d.getenv == nil {
-		d.getenv = os.Getenv
+		if d.homeOverride != "" {
+			home := d.homeOverride
+			d.getenv = func(key string) string {
+				if key == compozyHomeEnvKey {
+					return home
+				}
+				return os.Getenv(key)
+			}
+		} else {
+			d.getenv = os.Getenv
+		}
 	}
 	if d.newClient == nil {
 		d.defaultNewClient = true
@@ -47,6 +58,29 @@ func (d commandDeps) withClientTimeoutDefaults() commandDeps {
 }
 
 func (d commandDeps) withRegistryDefaults() commandDeps {
+	if d.homeOverride != "" {
+		home := d.homeOverride
+		if d.resolveHome == nil {
+			d.resolveHome = func() (compozyconfig.HomePaths, error) {
+				return compozyconfig.ResolveHomePathsFrom(home)
+			}
+		}
+		if d.resolveHomeForWorkspace == nil {
+			d.resolveHomeForWorkspace = func(string) (compozyconfig.HomePaths, error) {
+				return compozyconfig.ResolveHomePathsFrom(home)
+			}
+		}
+		if d.loadConfig == nil {
+			d.defaultLoadConfig = true
+			d.loadConfig = func() (compozyconfig.Config, error) {
+				homePaths, err := d.resolveHome()
+				if err != nil {
+					return compozyconfig.Config{}, err
+				}
+				return compozyconfig.LoadForHome(homePaths, d.windowManagerWarning)
+			}
+		}
+	}
 	if d.loadConfig == nil {
 		d.defaultLoadConfig = true
 		d.loadConfig = func() (compozyconfig.Config, error) {
@@ -89,11 +123,33 @@ func (d commandDeps) withMCPRunnerDefaults() commandDeps {
 	return d
 }
 
+func defaultDaemonFactory(
+	homeOverride string,
+	resolveHome func() (compozyconfig.HomePaths, error),
+) func() (daemonRunner, error) {
+	return func() (daemonRunner, error) {
+		if homeOverride == "" {
+			return compozydaemon.New(compozydaemon.WithProcessLogger())
+		}
+		var (
+			homePaths compozyconfig.HomePaths
+			err       error
+		)
+		if resolveHome != nil {
+			homePaths, err = resolveHome()
+		} else {
+			homePaths, err = compozyconfig.ResolveHomePathsFrom(homeOverride)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return compozydaemon.New(compozydaemon.WithHomePaths(homePaths), compozydaemon.WithProcessLogger())
+	}
+}
+
 func (d commandDeps) withDaemonRuntimeDefaults() commandDeps {
 	if d.newDaemon == nil {
-		d.newDaemon = func() (daemonRunner, error) {
-			return compozydaemon.New()
-		}
+		d.newDaemon = defaultDaemonFactory(d.homeOverride, d.resolveHome)
 	}
 	if d.runRelaunchHelper == nil {
 		d.runRelaunchHelper = compozydaemon.RunRelaunchHelper
@@ -167,6 +223,9 @@ func (d commandDeps) withBootstrapDefaults() commandDeps {
 	}
 	if d.inspectDaemonLock == nil {
 		d.inspectDaemonLock = compozydaemon.InspectLockOwner
+	}
+	if d.freeDiskBytes == nil {
+		d.freeDiskBytes = store.FreeDiskBytes
 	}
 	if d.spawnBootstrapRuntime == nil {
 		d.spawnBootstrapRuntime = func(

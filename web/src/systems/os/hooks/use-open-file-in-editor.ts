@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -11,6 +13,7 @@ import { EDITOR_SETTINGS_PATH, reportOpenInEditorResult } from "../lib/open-in-e
  * `files` bridge, so the page hides it.
  */
 export function useOpenFileInEditor(computerId?: ComputerId): ((path: string) => void) | undefined {
+  const locale = useLocale();
   const navigate = useNavigate();
   const effectiveComputerId = useCurrentComputerId(computerId);
   const files = desktopShellBridge()?.files;
@@ -22,10 +25,15 @@ export function useOpenFileInEditor(computerId?: ComputerId): ((path: string) =>
       .catch((): OpenInEditorResult => ({
         status: "error",
         code: "editor_failed",
-        message: "Couldn't open the editor. Check the editor command in Settings.",
+        message: m.shell_commands_couldnt_open_the_editor_check_the_editor_command({}, { locale }),
       }))
       .then(result =>
-        reportOpenInEditorResult(result, path, () => void navigate({ to: EDITOR_SETTINGS_PATH }))
+        reportOpenInEditorResult(
+          result,
+          path,
+          () => void navigate({ to: EDITOR_SETTINGS_PATH }),
+          locale
+        )
       );
   };
 }

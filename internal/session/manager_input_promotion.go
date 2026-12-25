@@ -3,11 +3,15 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
+
+// queuedSyntheticAgeNotice separates a wake that waits from one that a promotion pass finds just after its admission.
+const queuedSyntheticAgeNotice = time.Minute
 
 // promoteLongTurnQueuedInputs delivers queued messages from other sessions and child/monitor wakes, into a
 // target whose turn has outlived session.messaging.queue_promote_after, as injected steering. A long Goal or
@@ -66,7 +70,7 @@ func (m *Manager) promoteLongTurnQueuedInputsOnce(ctx context.Context, session *
 	liveRuntime := storeRuntimeSelection(&live)
 	for index := range entries {
 		entry := &entries[index]
-		if !promotableQueuedInput(entry) {
+		if !promotableQueuedInput(entry) || m.earlyStopWakeBlocked(ctx, session.ID, entry.SyntheticPrompt) {
 			continue
 		}
 		// Runtime-less wakes use the live binding, including provider-applied defaults.
@@ -97,10 +101,16 @@ func (m *Manager) logOldestQueuedSyntheticAge(
 			oldest = entry
 		}
 	}
-	if oldest != nil {
-		m.sessionLogger(session).InfoContext(ctx, "session.input_queue.synthetic_age",
-			"entry_id", oldest.ID, "oldest_queued_synthetic_age_ms", max(m.now().Sub(oldest.EnqueuedAt).Milliseconds(), 0))
+	if oldest == nil {
+		return
 	}
+	age := max(m.now().Sub(oldest.EnqueuedAt), 0)
+	level := slog.LevelDebug
+	if age >= queuedSyntheticAgeNotice {
+		level = slog.LevelInfo
+	}
+	m.sessionLogger(session).Log(ctx, level, "session.input_queue.synthetic_age",
+		"entry_id", oldest.ID, "oldest_queued_synthetic_age_ms", age.Milliseconds())
 }
 
 func promotableQueuedInput(entry *store.SessionInputQueueEntry) bool {
@@ -114,7 +124,7 @@ func promotableQueuedInput(entry *store.SessionInputQueueEntry) bool {
 					isSpawnWakeMeta(meta) && meta.Kind != SpawnWakeKindChildSettled)
 		}
 	}
-	if !eligible || entry.Mode != store.SessionInputQueueModeQueue ||
+	if !eligible || entry.Mode != store.SessionInputQueueModeQueue || entry.SteerDelivery != "" ||
 		entry.Status != store.SessionInputQueueStatusQueued ||
 		len(entry.SkillInvocations) > 0 ||
 		hasStoredMentions(entry.MentionsJSON) {
@@ -175,7 +185,7 @@ func (m *Manager) promoteQueuedInput(
 	if !watched {
 		session.promotedSteers.Delete(entryID)
 	}
-	if errors.Is(err, errSpawnWakeStale) {
+	if errors.Is(err, errSpawnWakeStale) && !errors.Is(err, errSpawnWakeInputPending) {
 		meta, decodeErr := syntheticPromptMeta(staged.SyntheticPrompt)
 		if decodeErr == nil {
 			m.handleQueuedInputDispatchError(session, session.ID, queuedInputFromEntry(&staged),

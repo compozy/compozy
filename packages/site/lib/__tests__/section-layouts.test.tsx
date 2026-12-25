@@ -1,11 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import HomeLayout from "@/app/(home)/layout";
-import BlogLayout from "@/app/blog/layout";
-import ChangelogLayout from "@/app/changelog/layout";
-import LegalLayout from "@/app/legal/layout";
-import MarketplaceLayout from "@/app/marketplace/layout";
+import HomeLayout from "@/app/[locale]/(home)/layout";
+import BlogLayout from "@/app/[locale]/blog/layout";
+import ChangelogLayout from "@/app/[locale]/changelog/layout";
+import LegalLayout from "@/app/[locale]/legal/layout";
+import MarketplaceLayout from "@/app/[locale]/marketplace/layout";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",

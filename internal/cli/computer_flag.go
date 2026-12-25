@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -26,28 +27,44 @@ func configureRootComputerFlag(root *cobra.Command, deps *commandDeps) {
 		return strings.TrimSpace(*value), flags.Changed(computerFlagName)
 	}
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if err := validateOutputFormat(cmd); err != nil {
+			return err
+		}
 		return validateComputerFlag(cmd)
 	}
 }
 
+// validateComputerFlag refuses a target that the command would ignore. The name of this computer is always
+// correct.
 func validateComputerFlag(cmd *cobra.Command) error {
 	if !cmd.Flags().Changed(computerFlagName) {
 		return nil
 	}
-	group := cmd
-	for group.Parent() != nil && group.Parent() != cmd.Root() {
-		group = group.Parent()
+	selection, err := cmd.Flags().GetString(computerFlagName)
+	if err != nil {
+		return err
 	}
-	switch group.Name() {
-	case "daemon", "service", accountCommandName, computerFlagName, remoteCommandName,
-		"update", "install", "uninstall", tasksArchiveCommandKey:
-		verb := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-		return &computerFlagError{message: fmt.Sprintf("--computer doesn't apply to compozy %s.", verb)}
+	selection = strings.TrimSpace(selection)
+	verb := commandVerb(cmd)
+	scope := commandComputerScope(verb)
+	// A group without its own line only prints its help.
+	if scope == unknownComputerScope && cmd.HasSubCommands() {
+		scope = selectedComputerScope
 	}
-	if value, err := cmd.Flags().GetString(computerFlagName); err == nil && strings.TrimSpace(value) == "" {
+	switch {
+	case selection == "":
 		return &computerFlagError{message: "--computer requires a name or ID."}
+	case selection == localComputer, scope == selectedComputerScope:
+		return nil
+	default:
+		return computerNotApplicable(cmd, verb)
 	}
-	return nil
+}
+
+func computerNotApplicable(cmd *cobra.Command, use string) error {
+	return &computerFlagError{
+		message: fmt.Sprintf(commandLabel(cmd, "--computer doesn't apply to compozy %s."), use),
+	}
 }
 
 type computerFlagError struct{ message string }
@@ -66,13 +83,13 @@ func bridgeClientTarget(ctx context.Context, deps commandDeps, socketPath, selec
 	if selection == "" {
 		return ClientTarget{}, &computerFlagError{message: "--computer requires a name or ID."}
 	}
-	client, err := deps.newClient(target)
+	client, err := newClientForTarget(deps, target)
 	if err != nil {
 		return ClientTarget{}, err
 	}
 	registry, ok := client.(computerListClient)
 	if !ok {
-		return ClientTarget{}, errors.New("daemon client does not support selecting a computer")
+		return ClientTarget{}, cliErrorf("daemon client does not support selecting a computer")
 	}
 	item, err := resolveComputer(ctx, registry, selection)
 	if err != nil {
@@ -110,4 +127,25 @@ func resolveComputer(ctx context.Context, client computerListClient, selection s
 	return contract.Computer{}, &daemonAPIError{statusCode: http.StatusNotFound, payload: contract.ErrorPayload{
 		Code: "computer_not_found", Error: "Computer not found.",
 	}}
+}
+
+func renderComputerExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	if flag, ok := errors.AsType[*computerFlagError](err); ok {
+		return humanLabel(humanErrorPrefix) + humanLabel(flag.message), true
+	}
+	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
+		switch failure.payload.Code {
+		case "computer_ambiguous", "computer_not_found", "computer_route_not_found", "computer_offline",
+			"computer_response_timeout", "computer_request_failed", "hosted_route_tls_failed", "remote_session_expired",
+			"computer_disabled", "plan_required", "route_identity_mismatch", "tls_pin_mismatch", "computer_incompatible",
+			"claim_token_not_remote", "route_not_remote", sshsetup.CodeAuthFailed:
+			if message, found := portugueseOutput()[failure.payload.Error]; found {
+				return humanLabel(humanErrorPrefix) + message, true
+			}
+		}
+	}
+	return "", false
 }

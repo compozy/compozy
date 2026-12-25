@@ -7,7 +7,23 @@ type ApiSection = { label: string; ids: string[] };
 export const API_SECTIONS: ApiSection[] = [
   {
     label: "Workspace",
-    ids: ["sessions", "workspaces", "worktrees", "agents", "profiles", "skills"],
+    ids: [
+      "sessions",
+      "session-prompts",
+      "session-history",
+      "session-organization",
+      "session-lineage",
+      "session-processes",
+      "session-moves",
+      "session-components",
+      "session-tools",
+      "voice",
+      "workspaces",
+      "worktrees",
+      "agents",
+      "profiles",
+      "skills",
+    ],
   },
   {
     label: "Tools & automation",
@@ -23,7 +39,7 @@ export const API_SECTIONS: ApiSection[] = [
       "notifications",
     ],
   },
-  { label: "Observation", ids: ["observe", "hooks"] },
+  { label: "Observation", ids: ["observe", "cases", "hooks"] },
   {
     label: "Operations",
     ids: [
@@ -127,10 +143,16 @@ export interface DocsSection {
 
 /** A sidebar row as far as folder state cares: its key, landing page and children. */
 interface NavFolderNode {
-  key: string;
+  key?: string;
+  name: string;
   url?: string;
   separator?: boolean;
   children?: readonly NavFolderNode[];
+}
+
+/** What names a sidebar row: its page, or its own key when it has no page. */
+export function navKey(node: Pick<NavFolderNode, "key" | "name" | "url">): string {
+  return node.url ?? node.key ?? node.name;
 }
 
 /** Whether `url` is this row's page or a page somewhere inside it. */
@@ -143,7 +165,7 @@ export function containsUrl(node: NavFolderNode, url: string): boolean {
 export function foldersHolding(nodes: readonly NavFolderNode[], url: string): string[] {
   return nodes.flatMap(node => {
     if (node.separator || !node.children?.length || !containsUrl(node, url)) return [];
-    return [node.key, ...foldersHolding(node.children, url)];
+    return [navKey(node), ...foldersHolding(node.children, url)];
   });
 }
 

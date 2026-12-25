@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 const (
@@ -64,6 +66,10 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			request.Message, err = messageFromFile(cmd, request.Message)
+			if err != nil {
+				return err
+			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
 				return err
@@ -75,7 +81,7 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 			}
 			record, err := client.ContinueSession(cmd.Context(), target, request)
 			if err != nil {
-				return sessionDeriveCommandFailure(err, request.IdempotencyKey)
+				return sessionDeriveCommandFailure(cmd, err, request.IdempotencyKey)
 			}
 			return writeCommandOutput(cmd, sessionDeriveBundle(&record))
 		},
@@ -90,6 +96,8 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 		"1-based declared route of the agent's fallback_chain (excludes every runtime flag)")
 	cmd.Flags().StringVar(&flags.name, "name", "", "Name of the new session (defaults to the source title)")
 	cmd.Flags().StringVar(&flags.message, "message", "", "First message for the new session")
+	addMessageFileFlag(cmd)
+	mustMarkFlagsMutuallyExclusive(cmd, "message", messageFileFlagName)
 	addDeriveFenceFlags(cmd, &flags.epoch, &flags.generation, &flags.maxSequence)
 	const replaceSourceHelp = "Stop and hide the source after the new session takes its place"
 	cmd.Flags().BoolVar(&flags.replaceSource, "replace-source", false, replaceSourceHelp)
@@ -125,7 +133,7 @@ func buildSessionContinueRequest(cmd *cobra.Command, flags *sessionContinueFlags
 		ReplaceSource: flags.replaceSource,
 	}
 	if runtimeChanged {
-		runtime, err := sessionContinueRuntime(flags)
+		runtime, err := sessionContinueRuntime(cmd, flags)
 		if err != nil {
 			return SessionContinueRequest{}, err
 		}
@@ -143,7 +151,10 @@ func buildSessionContinueRequest(cmd *cobra.Command, flags *sessionContinueFlags
 	return request, nil
 }
 
-func sessionContinueRuntime(flags *sessionContinueFlags) (*contract.PromptRuntimeSelectionPayload, error) {
+func sessionContinueRuntime(
+	cmd *cobra.Command,
+	flags *sessionContinueFlags,
+) (*contract.PromptRuntimeSelectionPayload, error) {
 	runtime := &contract.PromptRuntimeSelectionPayload{
 		Provider:        strings.TrimSpace(flags.provider),
 		Model:           strings.TrimSpace(flags.model),
@@ -153,7 +164,9 @@ func sessionContinueRuntime(flags *sessionContinueFlags) (*contract.PromptRuntim
 	for _, raw := range flags.acpOptions {
 		id, value, ok := strings.Cut(raw, "=")
 		if !ok || strings.TrimSpace(id) == "" || strings.TrimSpace(value) == "" {
-			return nil, newCLIUsageError(fmt.Sprintf("cli: --acp-option must be id=value, got %q", raw))
+			return nil, newCLIUsageError(
+				fmt.Sprintf(commandLabel(cmd, "cli: --acp-option must be id=value, got %q"), raw),
+			)
 		}
 		runtime.ACPOptions = append(runtime.ACPOptions, contract.AgentACPOptionSelection{
 			ID: strings.TrimSpace(id), ValueID: strings.TrimSpace(value),
@@ -242,7 +255,8 @@ func sessionDeriveBundle(record *SessionDeriveRecord) outputBundle {
 		toon: func() (string, error) {
 			derived := record.Derived
 			return renderToonObject("session_derived", []string{
-				"child_session_id", cliKindKey, "source_session_id", cliSeedKey, "first_prompt", "replayed",
+				"child_session_id", cliKindKey, "source_session_id", cliSeedKey,
+				"first_prompt", cliReplayedKey,
 			}, []string{
 				derived.ChildSessionID, derived.Kind, derived.SourceSessionID, derived.Seed,
 				derived.FirstPrompt, strconv.FormatBool(derived.Replayed),
@@ -253,44 +267,52 @@ func sessionDeriveBundle(record *SessionDeriveRecord) outputBundle {
 
 func renderSessionDeriveHuman(record *SessionDeriveRecord) string {
 	derived := record.Derived
-	childAgent := "deleted"
+	childAgent := humanLabel("deleted")
 	if record.Session != nil {
 		childAgent = stringOrDash(record.Session.AgentName)
 	}
-	headline := fmt.Sprintf("Continued %s (%s) into %s (%s)", derived.SourceSessionID,
+	headline := fmt.Sprintf(humanLabel("Continued %s (%s) into %s (%s)"), derived.SourceSessionID,
 		stringOrDash(derived.OriginAgentName), derived.ChildSessionID, childAgent)
 	if derived.Kind == string(store.LineageKindFork) {
-		headline = fmt.Sprintf("Forked %s into %s (%s)", derived.SourceSessionID, derived.ChildSessionID, childAgent)
+		headline = fmt.Sprintf(
+			humanLabel("Forked %s into %s (%s)"),
+			derived.SourceSessionID,
+			derived.ChildSessionID,
+			childAgent,
+		)
 	}
 	lines := []keyValue{
 		{Label: cliOriginValue, Value: deriveOriginValue(derived)},
 		{Label: "Context", Value: deriveContextValue(derived)},
 		{Label: "Seed", Value: deriveSeedValue(derived)},
-		{Label: "First prompt", Value: stringOrDash(derived.FirstPrompt)},
+		{Label: "First prompt", Value: stringOrDash(humanLabel(derived.FirstPrompt))},
 	}
 	if derived.Replayed {
-		lines = append(lines, keyValue{Label: "Replayed", Value: yesFlagName})
+		lines = append(lines, keyValue{Label: "Replayed", Value: humanLabel(yesFlagName)})
 	}
 	if derived.ChildDeleted {
-		lines = append(lines, keyValue{Label: "Child deleted", Value: yesFlagName})
+		lines = append(lines, keyValue{Label: "Child deleted", Value: humanLabel(yesFlagName)})
 	}
 	var builder strings.Builder
 	builder.WriteString(headline)
 	for _, line := range lines {
-		fmt.Fprintf(&builder, "\n  %-13s %s", line.Label, line.Value)
+		fmt.Fprintf(&builder, "\n  %-13s %s", humanLabel(line.Label), line.Value)
 	}
 	return builder.String()
 }
 
 func deriveOriginValue(derived contract.SessionDerivedPayload) string {
-	parts := []string{derived.Kind, "from " + derived.SourceSessionID}
+	parts := []string{humanLabel(derived.Kind), fmt.Sprintf(humanLabel("from %s"), derived.SourceSessionID)}
 	if derived.OriginMessageID != "" {
-		parts = append(parts, "through "+derived.OriginMessageID+" (turn "+derived.ThroughTurnID+")")
+		parts = append(
+			parts,
+			fmt.Sprintf(humanLabel("through %s (turn %s)"), derived.OriginMessageID, derived.ThroughTurnID),
+		)
 		return strings.Join(parts, " · ")
 	}
 	parts = append(parts, stringOrDash(derived.OriginAgentName))
 	if derived.ThroughTurnID != "" {
-		parts = append(parts, "through turn "+derived.ThroughTurnID)
+		parts = append(parts, fmt.Sprintf(humanLabel("through turn %s"), derived.ThroughTurnID))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -303,6 +325,9 @@ func deriveContextValue(derived contract.SessionDerivedPayload) string {
 	if derived.ReplayBytes != nil {
 		size = *derived.ReplayBytes
 	}
+	if usePortuguese() {
+		return portugueseDeriveContext(count, size, derived.OmittedCount)
+	}
 	omitted := "nothing omitted"
 	if derived.OmittedCount > 0 {
 		omitted = strconv.Itoa(derived.OmittedCount) + " earlier messages omitted"
@@ -310,10 +335,26 @@ func deriveContextValue(derived contract.SessionDerivedPayload) string {
 	return fmt.Sprintf("%d messages · %.1f KiB · %s", count, float64(size)/1024, omitted)
 }
 
+func portugueseDeriveContext(count, size, omitted int) string {
+	messages := fmt.Sprintf(humanLabel("%s messages"), OutputHuman.count(count))
+	if count == 1 {
+		messages = humanLabel("1 message")
+	}
+	summary := humanLabel("nothing omitted")
+	switch {
+	case omitted == 1:
+		summary = humanLabel("1 earlier message omitted")
+	case omitted > 1:
+		summary = fmt.Sprintf(humanLabel("%s earlier messages omitted"), OutputHuman.count(omitted))
+	}
+	kib := message.NewPrinter(language.BrazilianPortuguese).Sprintf("%.1f", float64(size)/1024)
+	return fmt.Sprintf("%s · %s KiB · %s", messages, kib, summary)
+}
+
 func deriveSeedValue(derived contract.SessionDerivedPayload) string {
-	value := stringOrDash(derived.Seed)
+	value := stringOrDash(humanLabel(derived.Seed))
 	if derived.NativeState != "" {
-		value += " · " + derived.NativeState
+		value += " · " + humanLabel(derived.NativeState)
 	}
 	if derived.NativeForkError != "" {
 		value += " · " + derived.NativeForkError
@@ -336,18 +377,22 @@ func derivationLines(
 	if derivation == nil {
 		return nil
 	}
-	origin := string(derivation.Kind) + " · from " + derivation.SourceSessionID
+	source := fmt.Sprintf(humanLabel("from %s"), derivation.SourceSessionID)
+	origin := humanLabel(string(derivation.Kind)) + " · " + source
 	if lineage != nil && lineage.OriginAgentName != "" {
 		origin += " · " + lineage.OriginAgentName
 	}
-	detail := "seed " + stringOrDash(derivation.Seed)
+	detail := fmt.Sprintf(humanLabel("seed %s"), stringOrDash(humanLabel(derivation.Seed)))
 	switch {
-	case derivation.NativeState == "failed" && derivation.NativeForkError != "":
-		detail += " · failed: " + derivation.NativeForkError + " (replayed the carried context)"
+	case derivation.NativeState == cliStatusFailed && derivation.NativeForkError != "":
+		detail += " · " + fmt.Sprintf(
+			humanLabel("failed: %s (replayed the carried context)"),
+			derivation.NativeForkError,
+		)
 	case derivation.NativeState != "":
-		detail += " · " + derivation.NativeState
+		detail += " · " + humanLabel(derivation.NativeState)
 	default:
-		detail += " · first prompt " + stringOrDash(derivation.FirstPrompt)
+		detail += " · " + fmt.Sprintf(humanLabel("first prompt %s"), stringOrDash(humanLabel(derivation.FirstPrompt)))
 	}
 	return []keyValue{{Label: cliOriginValue, Value: origin}, {Label: "Derivation", Value: detail}}
 }

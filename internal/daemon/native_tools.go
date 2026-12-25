@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	nativeOperatorActor     = "operator"
+	nativeListAction        = "list"
 	daemonBlockKey          = "block"
 	daemonTimeoutKey        = "timeout"
 	nativeToolsClaimedKey   = "claimed"
@@ -229,7 +231,11 @@ func newDaemonExtensionToolProvider(state *bootState) (toolspkg.Provider, error)
 	if err != nil {
 		return nil, err
 	}
-	return newDaemonScopedExtensionToolProvider(provider, state.workspaceResolver), nil
+	return newDaemonScopedExtensionToolProvider(
+		provider,
+		executionWorktreesForState(state),
+		state.workspaceResolver,
+	), nil
 }
 
 func (n *daemonNativeTools) loopService() core.LoopService {
@@ -255,4 +261,11 @@ func addNativeToolBindings(
 	src map[toolspkg.ToolID]nativeToolBinding,
 ) {
 	maps.Copy(dst, src)
+}
+
+func routerGuard(context.Context, toolspkg.Scope, toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+	return toolspkg.ToolResult{}, fmt.Errorf(
+		"%w: dispatch must resolve the tool call before execution",
+		toolspkg.ErrToolBackendFailed,
+	)
 }

@@ -5,11 +5,25 @@ import { describe, expect, it, vi } from "vitest";
 import { primarySessionFixture } from "../../testing";
 import type { SessionPayload } from "../../types";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
-import { parseSessionRowKey, withSessionComputer, sessionRowKey } from "../../lib/session-row-ref";
+import {
+  distinctSessionTargets,
+  parseSessionRowKey,
+  withSessionComputer,
+  withSessionOccurrence,
+  sessionRowKeyFor,
+  sessionRowKey,
+} from "../../lib/session-row-ref";
 import type { SubagentView } from "../../components/subagents/types";
 import { SessionSubagentActionsContext } from "../../contexts/session-subagent-actions-context-value";
-import { subagentSelectionKey, type SubagentSelectionEntry } from "../../lib/subagent-selection";
+import {
+  subagentParentRowKey,
+  subagentSelectionKey,
+  subagentTarget,
+  type SubagentSelectionEntry,
+} from "../../lib/subagent-selection";
 import { subagentSelectionRegistryLogic } from "../../stores/subagent-selection-registry-store";
+import { isSessionLabelOwner } from "../../lib/session-labels-model";
+import { sessionBatchAction } from "../../lib/session-menu-actions";
 import { sessionSelectionCounts, useSessionSelection } from "../use-session-selection";
 import { useSubagentBranchVerbs } from "../use-subagent-branch-verbs";
 
@@ -200,6 +214,71 @@ describe("useSessionSelection", () => {
     rerender({ catalog: [localSession] });
     expect(result.current.selectedIds).toEqual([]);
   });
+
+  it("selects label occurrences independently and targets each owner once across computers", () => {
+    const session = { ...primarySessionFixture, id: "shared" };
+    const approve = withSessionOccurrence(session, "Needs me:Approve");
+    const decide = withSessionOccurrence(session, "Needs me:Decide");
+    const remote = withSessionOccurrence(
+      withSessionComputer(session, "cmp_devbox"),
+      "Needs me:Approve"
+    );
+    const rows = [approve, remote, decide];
+    const order = rows.map(row => sessionRowKeyFor(row));
+    const { result, rerender } = renderHook(
+      ({ catalog }) => useSessionSelection("grouped", "active", catalog),
+      { initialProps: { catalog: rows } }
+    );
+    act(() => result.current.toggle(sessionRowKeyFor(decide)));
+    expect(result.current.selectedIds).not.toContain(sessionRowKeyFor(approve));
+    act(() => result.current.toggleRange(sessionRowKeyFor(approve), order));
+    expect(result.current.selectedIds).toHaveLength(3);
+    expect(distinctSessionTargets(rows).map(row => sessionRowKeyFor(row))).toEqual([
+      session.id,
+      sessionRowKey({ computerId: "cmp_devbox", sessionId: session.id }),
+    ]);
+    expect(parseSessionRowKey(sessionRowKeyFor(remote))).toEqual({
+      computerId: "cmp_devbox",
+      sessionId: session.id,
+    });
+    rerender({ catalog: [approve] });
+    expect(result.current.selectedIds).toEqual([sessionRowKeyFor(approve)]);
+    expect(result.current.anchorId).toBeNull();
+  });
+
+  // UT-005: Only top-level roots are eligible for bulk label editing; children, context rows,
+  // and subagent rows are skipped without implicitly selecting their parent root.
+  it("Should keep only eligible root sessions for bulk labels and skip descendants (UT-005)", () => {
+    const rootA: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-a",
+      label_root_id: "root-a",
+      session_labels: [],
+    };
+    const childC: SessionPayload = {
+      ...primarySessionFixture,
+      id: "child-c",
+      label_root_id: "root-a",
+      lineage: { parent_session_id: "root-a" } as SessionPayload["lineage"],
+    };
+    const rootB: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-b",
+      label_root_id: "root-b",
+      session_labels: [],
+    };
+    const contextRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-ctx",
+      listContext: true,
+    };
+
+    const batchLabels = sessionBatchAction("labels");
+    expect([rootA, childC, rootB, contextRoot].filter(batchLabels.eligible).map(s => s.id)).toEqual(
+      ["root-a", "root-b"]
+    );
+    expect([childC].filter(isSessionLabelOwner)).toHaveLength(0);
+  });
 });
 
 // Invariant: the registry holds the rows the rail has shown. What a branch shows only adds and
@@ -211,6 +290,41 @@ describe("subagentSelectionRegistryLogic", () => {
     key: `subagent\u0001local\u0001parent\u0001${id}`,
     subagent: { id, status } as SubagentView,
     scope: { workspaceId: "ws", sessionId: "parent", profile: "default" },
+  });
+
+  it("Should remove all copies of an archived child while keeping failed and remote children selected", () => {
+    const registry = subagentSelectionRegistryLogic.createStore();
+    const publish = (occurrenceKey: string, computerId?: string) => {
+      const scope = { ...entry("sub-1").scope, occurrenceKey, computerId };
+      const entries = ["sub-1", "sub-2"].map(id => ({
+        ...entry(id),
+        scope,
+        key: subagentSelectionKey(scope, id),
+      }));
+      registry.trigger.published({ parentKey: subagentParentRowKey(scope), entries });
+      return entries;
+    };
+    const [approve, failed] = publish("label:approve");
+    const [decide] = publish("label:decide");
+    const [remote] = publish("label:approve", "cmp_peer");
+    const { result, rerender } = renderHook(() =>
+      useSessionSelection(
+        "workspace",
+        "active",
+        [],
+        undefined,
+        key => key in registry.getSnapshot().context.entries
+      )
+    );
+    act(() => {
+      for (const row of [approve!, decide!, failed!, remote!]) result.current.toggle(row.key);
+    });
+    registry.trigger.removed({ targets: [subagentTarget(approve!)] });
+    rerender();
+    expect(result.current.selectedIds).toEqual([failed!.key, remote!.key]);
+    expect(registry.getSnapshot().context.branches[subagentParentRowKey(approve!.scope)]).toEqual([
+      failed!.key,
+    ]);
   });
 
   // A visible slice shrinks when rows reorder or a page is partial: that is not a removal.

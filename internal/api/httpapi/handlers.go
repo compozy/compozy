@@ -40,6 +40,7 @@ type handlerConfig struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -84,6 +85,7 @@ type handlerConfig struct {
 	computers             core.ComputersService
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
+	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
@@ -103,12 +105,14 @@ type handlerConfig struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	appTokens             core.AppTokenManager
 	openAPI               *core.OpenAPIDocument
 	ingress               core.IngressService
 	migrationNotices      core.MigrationNoticeStore
-	ingressLimiter        *ingress.RateLimiter
+	ingressLimiter        *ingress.DeliveryLimiter
+	componentImages       ComponentImageLimits
 	staticFS              fs.FS
 	homePaths             compozyconfig.HomePaths
 	config                compozyconfig.Config
@@ -134,7 +138,8 @@ type Handlers struct {
 	resourceAuth    []gin.HandlerFunc
 	Extensions      ExtensionService
 	boundHost       string
-	ingressLimiter  *ingress.RateLimiter
+	ingressLimiter  *ingress.DeliveryLimiter
+	componentImages ComponentImageLimits
 }
 
 func newHandlers(cfg *handlerConfig) *Handlers {
@@ -151,24 +156,26 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 	boundHost := handlerBoundHost(cfg)
 	ingressLimiter := cfg.ingressLimiter
 	if ingressLimiter == nil {
-		ingressLimiter = ingress.NewRateLimiter(
+		ingressLimiter = ingress.NewDeliveryLimiter(
 			defaultIngressRequestLimit,
 			defaultIngressRequestWindow,
 			func() time.Time { return time.Now().UTC() },
 		)
 	}
 	return &Handlers{
-		BaseHandlers:   core.NewBaseHandlers(coreHandlerConfig(cfg, boundHost)),
-		staticFS:       cfg.staticFS,
-		resourceAuth:   append([]gin.HandlerFunc(nil), cfg.resourceAuth...),
-		Extensions:     cfg.extensions,
-		boundHost:      boundHost,
-		ingressLimiter: ingressLimiter,
+		BaseHandlers:    core.NewBaseHandlers(coreHandlerConfig(cfg, boundHost)),
+		staticFS:        cfg.staticFS,
+		resourceAuth:    append([]gin.HandlerFunc(nil), cfg.resourceAuth...),
+		Extensions:      cfg.extensions,
+		boundHost:       boundHost,
+		ingressLimiter:  ingressLimiter,
+		componentImages: cfg.componentImages,
 	}
 }
 
 func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerConfig {
 	config := coreHandlerDependencies(cfg)
+	applySessionServices(config, cfg)
 
 	coreConfig := cfg.config
 	coreConfig.HTTP.Host = boundHost
@@ -178,6 +185,8 @@ func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerCo
 	config.SkillExposures = cfg.skillExposureStore
 	config.SkillExposureEvents = cfg.skillExposureEvents
 	config.TelemetryStatus = cfg.telemetryStatus
+	config.HeldSources = cfg.heldSources
+	config.ProviderAdapters = cfg.providerAdapters
 	config.Config = coreConfig
 	config.Logger = cfg.logger
 	config.StartedAt = cfg.startedAt
@@ -202,10 +211,6 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Sessions:               cfg.sessions,
 		SessionAcceptance:      sessionAcceptanceManager(cfg.sessions),
 		DrainController:        cfg.drainController,
-		Subagents:              cfg.subagents,
-		SessionMonitors:        cfg.sessionMonitors,
-		SessionProcesses:       cfg.sessionProcesses,
-		SessionComponents:      cfg.sessionComponents,
 		SessionCatalog:         cfg.sessionCatalog,
 		Scheduler:              cfg.scheduler,
 		FinishedSessions:       cfg.finishedSessions,
@@ -224,13 +229,11 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		SessionAttachments:     cfg.sessionAttachments,
 		SessionFiles:           cfg.sessionFiles,
 		FileTree:               cfg.fileTree,
-		SessionChanges:         cfg.sessionChanges,
 		Toolsets:               cfg.toolsets,
 		ToolApprovals:          cfg.toolApprovals,
 		ApprovalGrants:         cfg.approvalGrants,
 		ApprovalCoordinator:    cfg.approvalCoordinator,
 		CmdPalette:             cfg.cmdPalette,
-		SessionPanels:          cfg.sessionPanels,
 		Clarify:                cfg.clarify,
 		OnProviderAuthSuccess:  cfg.onProviderAuthSuccess,
 		ProviderAuthVerdicts:   cfg.providerAuthVerdicts,
@@ -268,6 +271,17 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		HomePaths:              cfg.homePaths,
 		AgentLoader:            cfg.agentLoader,
 	}
+}
+
+// applySessionServices connects the services that read or control sessions beside the session manager.
+func applySessionServices(config *core.BaseHandlerConfig, cfg *handlerConfig) {
+	config.Subagents = cfg.subagents
+	config.SessionMonitors = cfg.sessionMonitors
+	config.SessionProcesses = cfg.sessionProcesses
+	config.SessionComponents = cfg.sessionComponents
+	config.SessionSearchIndex = cfg.sessionSearchIndex
+	config.SessionPanels = cfg.sessionPanels
+	config.SessionChanges = cfg.sessionChanges
 }
 
 func sessionAcceptanceManager(manager core.SessionManager) core.SessionAcceptanceManager {

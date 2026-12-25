@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { ScrollText } from "@compozy/ui/icons";
 
 import { useTopbarSlot } from "@compozy/ui";
@@ -13,11 +15,13 @@ export function TerminalJournalHostChrome({
   /** Returns to the terminal underneath the overlay. */
   onBack?: () => void;
 }) {
+  const locale = useLocale();
+
   useTopbarSlot(
     hostChrome
       ? {
           glyph: <ScrollText />,
-          crumb: "Journal",
+          crumb: m.terminal_journal({}, { locale }),
           status: projectLabel ? (
             <span className="truncate text-eyebrow text-subtle">{projectLabel}</span>
           ) : undefined,

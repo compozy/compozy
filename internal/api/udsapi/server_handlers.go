@@ -64,6 +64,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Account:                      cfg.account,
 		Remote:                       cfg.remote,
 		ProviderUsage:                cfg.providerUsage,
+		ProviderAdapters:             cfg.providerAdapters,
 		MarketplaceCatalog:           cfg.marketplaceCatalog,
 		VoiceModels:                  cfg.voiceModels,
 		AgentContextService:          cfg.agentContext,
@@ -107,6 +108,7 @@ func configureCoreSessionHandlers(cfg *handlerConfig, base *core.BaseHandlerConf
 	base.SessionMonitors = cfg.sessionMonitors
 	base.SessionProcesses = cfg.sessionProcesses
 	base.SessionComponents = cfg.sessionComponents
+	base.SessionSearchIndex = cfg.sessionSearchIndex
 	base.SessionCatalog = cfg.sessionCatalog
 }
 
@@ -114,6 +116,7 @@ func withHandlerServices(cfg *handlerConfig, base *core.BaseHandlerConfig) *core
 	base.SessionChanges = cfg.sessionChanges
 	base.SessionPanels = cfg.sessionPanels
 	base.TelemetryStatus = cfg.telemetryStatus
+	base.HeldSources = cfg.heldSources
 	base.Ingress = cfg.ingress
 	base.MigrationNotices = cfg.migrationNotices
 	base.Computers = cfg.computers

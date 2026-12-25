@@ -1,3 +1,7 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/skill";
+import { useLocale } from "@compozy/i18n/react";
+import { exposureSentence } from "../lib/skill-exposure-view";
 import { Button, cn, MonoId, StatusDot } from "@compozy/ui";
 
 import type { SkillExposeModel } from "../hooks/use-skill-expose";
@@ -34,6 +38,8 @@ export function SkillExposePanel({
   model,
   labelForTarget,
 }: SkillExposePanelProps) {
+  const locale = useLocale();
+
   const pendingTargets = new Set(model.pendingTargets);
   const listed = new Set(exposures.map(exposure => exposure.target));
   const pending = model.pendingTargets.filter(target => !listed.has(target));
@@ -50,12 +56,15 @@ export function SkillExposePanel({
           role="alert"
         >
           <p className="text-small-body text-destructive">
-            <b className="font-medium">Couldn&rsquo;t update exposures.</b> {model.failure}
-            {model.rolledBack ? " The target that had finished was undone." : ""}
+            <b className="font-medium">{m.skill_couldn_rsquo_t_update_exposures({}, { locale })}</b>{" "}
+            {model.failure}
+            {model.rolledBack
+              ? m.skill_the_target_that_had_finished_was_undone({}, { locale })
+              : ""}
           </p>
           <div>
             <Button onClick={model.dismiss} size="sm" type="button" variant="ghost">
-              Dismiss
+              {m.skill_dismiss({}, { locale })}
             </Button>
           </div>
         </div>
@@ -101,17 +110,22 @@ export function SkillExposePanel({
 
 type PendingAction = "expose" | "unexpose" | null;
 
-function pendingStatusWord(action: PendingAction): string {
-  return action === "unexpose" ? "removing…" : "exposing…";
+function pendingStatusWord(action: PendingAction, locale = getLocale()): string {
+  return action === "unexpose"
+    ? m.skill_removing({}, { locale })
+    : m.skill_exposing({}, { locale });
 }
 
 /** The status word a row shows: the in-flight verb while pending, otherwise the daemon's sentence. */
 function exposureStatusText(
   exposure: SkillExposureView,
   pending: boolean,
-  pendingAction: PendingAction
+  pendingAction: PendingAction,
+  locale = getLocale()
 ): string {
-  return pending ? pendingStatusWord(pendingAction) : exposure.sentence;
+  return pending
+    ? pendingStatusWord(pendingAction, locale)
+    : exposureSentence(exposure.status, locale);
 }
 
 function exposureStatusClass(exposure: SkillExposureView, pending: boolean): string {
@@ -132,6 +146,8 @@ function ExposureActions({
   onExposeAgain: () => void;
   onUnexpose: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
       {exposure.repairable ? (
@@ -143,7 +159,7 @@ function ExposureActions({
           type="button"
           variant="ghost"
         >
-          Expose again
+          {m.skill_expose_again({}, { locale })}
         </Button>
       ) : null}
       {exposure.removable ? (
@@ -155,7 +171,7 @@ function ExposureActions({
           type="button"
           variant="ghost"
         >
-          Unexpose
+          {m.skill_unexpose({}, { locale })}
         </Button>
       ) : null}
     </span>
@@ -179,8 +195,10 @@ function ExposureRow({
   onExposeAgain: () => void;
   onUnexpose: () => void;
 }) {
+  const locale = useLocale();
+
   const testId = `${TEST_ID}-row-${exposure.target}`;
-  const status = exposureStatusText(exposure, pending, pendingAction);
+  const status = exposureStatusText(exposure, pending, pendingAction, locale);
   const untouchable = pending || exposure.status === "foreign_conflict";
   return (
     <div
@@ -229,7 +247,9 @@ function ExposureRow({
 
 /** A target being written has no reconciled state yet, so it claims no status word. */
 function PendingRow({ label, action }: { label: string; action: PendingAction }) {
-  const status = pendingStatusWord(action);
+  const locale = useLocale();
+
+  const status = pendingStatusWord(action, locale);
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line-soft py-2 last:border-b-0"

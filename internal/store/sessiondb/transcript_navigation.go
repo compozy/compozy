@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/transcript"
@@ -34,7 +36,7 @@ func (s *SessionDB) TranscriptSearch(
 	return queryTranscriptSearch(ctx, s.readDB, query)
 }
 
-// TranscriptOutline reads the sent-message trail from the retained projection.
+// TranscriptOutline reads the operator-message trail from the retained projection.
 func (s *SessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineResult, error) {
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: session database is required")
@@ -44,7 +46,7 @@ func (s *SessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineRe
 	if s.state.Load() != sessionStateOpen {
 		return transcript.OutlineResult{}, store.ErrClosed
 	}
-	return queryTranscriptOutline(ctx, s.readDB)
+	return queryTranscriptOutline(ctx, s.readDB, &s.outlinePreviews)
 }
 
 // TranscriptSearch reads matching messages without a live writer.
@@ -58,12 +60,12 @@ func (s *ReadOnlySessionDB) TranscriptSearch(
 	return queryTranscriptSearch(ctx, s.db, query)
 }
 
-// TranscriptOutline reads the sent-message trail without a live writer.
+// TranscriptOutline reads the operator-message trail without a live writer.
 func (s *ReadOnlySessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineResult, error) {
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: read-only session database is required")
 	}
-	return queryTranscriptOutline(ctx, s.db)
+	return queryTranscriptOutline(ctx, s.db, &s.outlinePreviews)
 }
 
 func queryTranscriptSearch(
@@ -75,8 +77,12 @@ func queryTranscriptSearch(
 	if err != nil {
 		return transcript.SearchResult{}, err
 	}
+	find := literalMatch(query.Query)
+	if query.Match == transcript.SearchMatchWords {
+		find = wordsMatch(query.Query)
+	}
 	result := transcript.SearchResult{Matches: make([]transcript.SearchMatch, 0, query.Limit)}
-	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
+	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries, _ int64) error {
 		var cursor int64
 		for {
 			rows, readErr := queries.ListTranscriptSearchCandidates(ctx, sqlcgen.ListTranscriptSearchCandidatesParams{
@@ -91,7 +97,7 @@ func queryTranscriptSearch(
 				if decodeErr != nil {
 					return decodeErr
 				}
-				if match, found := navigationMatch(message, query.Query); found {
+				if match, found := find(transcript.EntryKind(row.Kind), message); found {
 					if len(result.Matches) == query.Limit {
 						result.Truncated = true
 						return nil
@@ -112,9 +118,12 @@ func queryTranscriptSearch(
 	return result, nil
 }
 
-func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.OutlineResult, error) {
+func queryTranscriptOutline(
+	ctx context.Context, db *sql.DB, cache *outlinePreviewCache,
+) (transcript.OutlineResult, error) {
 	result := transcript.OutlineResult{Entries: []transcript.OutlineEntry{}}
-	err := readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
+	err := readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries, generation int64) error {
+		previews := cache.begin(generation)
 		var cursor int64
 		for {
 			rows, readErr := queries.ListTranscriptOutlineCandidates(ctx, sqlcgen.ListTranscriptOutlineCandidatesParams{
@@ -124,14 +133,17 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 				return readErr
 			}
 			for _, row := range rows {
-				entry, mapErr := navigationOutlineEntry(ctx, queries, row)
+				entry, ok, mapErr := navigationOutlineEntry(ctx, queries, previews, row)
 				if mapErr != nil {
 					return mapErr
 				}
-				result.Entries = append(result.Entries, entry)
+				if ok {
+					result.Entries = append(result.Entries, entry)
+				}
 				cursor = row.StartSequence
 			}
 			if len(rows) < 200 {
+				cache.publish(previews)
 				return nil
 			}
 		}
@@ -143,34 +155,38 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 }
 
 func navigationOutlineEntry(
-	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptOutlineCandidatesRow,
-) (transcript.OutlineEntry, error) {
+	ctx context.Context, queries *sqlcgen.Queries, previews *outlinePreviewPass,
+	row sqlcgen.ListTranscriptOutlineCandidatesRow,
+) (transcript.OutlineEntry, bool, error) {
 	message, err := (projectedMessage{raw: row.MessageJson}).decode(ctx, queries)
 	if err != nil {
-		return transcript.OutlineEntry{}, err
+		return transcript.OutlineEntry{}, false, err
+	}
+	if !transcript.IsOperatorOutlineMessage(message) {
+		return transcript.OutlineEntry{}, false, nil
 	}
 	entry := transcript.OutlineEntry{
 		Origin:   message.OutlineOrigin(),
 		Sequence: row.StartSequence, TurnID: row.TurnID,
-		Preview: navigationPreview(transcript.UIMessageText(message), 160),
+		Preview: navigationPreview(transcript.UIMessageText(message), outlinePreviewRunes),
 	}
-	if row.ReplyJson.Valid {
-		stored := projectedMessage{row.ReplyEntryKey, row.ReplyJson, row.ReplyPartCount, row.ReplyComplete != 0}
-		reply, decodeErr := stored.decode(ctx, queries)
-		if decodeErr != nil {
-			return transcript.OutlineEntry{}, decodeErr
+	if row.ReplyEntryKey != "" {
+		entry.ReplyPreview, err = previews.reply(ctx, queries, row.ReplyEntryKey, row.ReplyUpdatedSequence)
+		if err != nil {
+			return transcript.OutlineEntry{}, false, err
 		}
-		entry.ReplyPreview = navigationPreview(transcript.UIMessageText(reply), 160)
 	}
 	entry.At, err = time.Parse(time.RFC3339Nano, row.At)
 	if err != nil {
-		return transcript.OutlineEntry{}, fmt.Errorf("%w: missing or invalid outline timestamp at %d: %v",
+		return transcript.OutlineEntry{}, false, fmt.Errorf("%w: missing or invalid outline timestamp at %d: %v",
 			transcript.ErrProjectionCorrupt, row.StartSequence, err)
 	}
-	return entry, nil
+	return entry, true, nil
 }
 
-func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcgen.Queries) error) (err error) {
+func readTranscriptNavigation(
+	ctx context.Context, db *sql.DB, read func(queries *sqlcgen.Queries, generation int64) error,
+) (err error) {
 	if ctx == nil {
 		return errors.New("store: transcript navigation context is required")
 	}
@@ -183,10 +199,11 @@ func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcge
 			joinSessionCleanupError(&err, fmt.Errorf("store: close transcript navigation: %w", rollbackErr))
 		}
 	}()
-	if _, err := loadProjectionState(ctx, tx); err != nil {
+	state, err := loadProjectionState(ctx, tx)
+	if err != nil {
 		return err
 	}
-	if err := read(sqlcgen.New(tx)); err != nil {
+	if err := read(sqlcgen.New(tx), state.Generation); err != nil {
 		return fmt.Errorf("store: read transcript navigation: %w", err)
 	}
 	if err := commitTranscriptRead(ctx, tx); err != nil {
@@ -195,10 +212,53 @@ func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcge
 	return nil
 }
 
+// messageTextField is the type of a visible text part, and its name in a match.
+const messageTextField = "text"
+
+type transcriptMatcher func(transcript.EntryKind, transcript.UIMessage) (transcript.SearchMatch, bool)
+
+func literalMatch(query string) transcriptMatcher {
+	return func(_ transcript.EntryKind, message transcript.UIMessage) (transcript.SearchMatch, bool) {
+		return navigationMatch(message, query)
+	}
+}
+
+// wordsMatch reads only the visible text of a message, as the search across sessions does, so that
+// both name the same messages.
+func wordsMatch(query string) transcriptMatcher {
+	terms := searchtext.Words(query)
+	return func(kind transcript.EntryKind, message transcript.UIMessage) (transcript.SearchMatch, bool) {
+		if kind != transcript.EntryKindUser && kind != transcript.EntryKindAssistant {
+			return transcript.SearchMatch{}, false
+		}
+		text := transcript.UIMessageText(message)
+		if !searchtext.Matches(text, terms) {
+			return transcript.SearchMatch{}, false
+		}
+		match := transcript.SearchMatch{Field: messageTextField}
+		var segments []searchtext.Segment
+		match.Snippet, segments = searchtext.Snippet(text, terms, 200)
+		for _, segment := range segments {
+			match.Segments = append(match.Segments, transcript.SearchSegment(segment))
+		}
+		for index := range message.Parts {
+			// The words can be in different parts. The first part with a word is where the reader starts.
+			part := &message.Parts[index]
+			if part.Type == messageTextField && slices.ContainsFunc(terms, func(term searchtext.Term) bool {
+				return searchtext.Matches(part.Text, []searchtext.Term{term})
+			}) {
+				match.PartIndex = &index
+				break
+			}
+		}
+		return match, true
+	}
+}
+
 func navigationMatch(message transcript.UIMessage, query string) (transcript.SearchMatch, bool) {
 	for index, part := range message.Parts {
 		for _, field := range []struct{ name, text string }{
-			{"text", part.Text}, {sessionEventPayloadTitleKey, part.Title}, {"tool_name", part.ToolName},
+			{messageTextField, part.Text}, {sessionEventPayloadTitleKey, part.Title}, {"tool_name", part.ToolName},
 			{"filename", part.Filename},
 			{"error", part.ErrorText}, {"input", string(part.Input)}, {"output", string(part.Output)},
 		} {

@@ -1,30 +1,22 @@
-import { useState, type ReactNode } from "react";
-import { Check, ShieldCheck, Sparkles, TriangleAlert, X } from "@compozy/ui/icons";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
+import type { ReactNode } from "react";
+import { Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
-import {
-  Button,
-  Checkbox,
-  cn,
-  CopyIconButton,
-  Disclosure,
-  Pill,
-  Spinner,
-  Switch,
-} from "@compozy/ui";
+import { Button, CopyIconButton, Pill, Spinner, Switch } from "@compozy/ui";
 
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
   type AccountDeviceFixture,
   type AccountStateFixture,
   type LocalComputerFixture,
   type PendingApprovalFixture,
   type RemoteScope,
 } from "../mocks/remote-computers-types";
-import { ComputerPlatformIcon } from "./computer-platform-icon";
-import { KeyFingerprint } from "./key-fingerprint";
+import { LocalDevicesDisclosure } from "./local-devices-disclosure";
+import { PhoneAppRow } from "./phone-app-row";
 import { ThisComputerNameRow } from "./this-computer-name-row";
 
 export interface ComputersThisComputerSectionProps {
@@ -48,15 +40,29 @@ export interface ComputersThisComputerSectionProps {
   onUpgrade?: () => void;
 }
 
+/** Shows why an enabled route does not work now. */
+function RouteWarning({ text }: { text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-warning">
+      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="wrap-anywhere">{text}</span>
+    </span>
+  );
+}
+
 function HostedRouteDescription({
   account,
   local,
 }: Pick<ComputersThisComputerSectionProps, "account" | "local">) {
+  const locale = useLocale();
+
   if (!local.hostedRouteEnabled) {
     return (
       <span>
-        Reach this computer from any network or your phone ({account.cloudRoutesUsed} of{" "}
-        {account.cloudRoutesLimit} hosted routes used).
+        {m.computers_reach_this_computer_from_any_network_or_your({}, { locale })}
+        {account.cloudRoutesUsed}
+        {m.computers_of({}, { locale })} {account.cloudRoutesLimit}
+        {m.computers_hosted_routes_used({}, { locale })}
       </span>
     );
   }
@@ -65,7 +71,7 @@ function HostedRouteDescription({
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <Pill form="plain" size="xs" tone="success">
           <Pill.Dot />
-          Hosted route ready
+          {m.computers_hosted_route_ready({}, { locale })}
         </Pill>
         {local.hostedUrl ? (
           <>
@@ -73,9 +79,9 @@ function HostedRouteDescription({
             <span className="font-mono text-mono-id text-fg">{local.hostedUrl}</span>
             <CopyIconButton
               className="size-5 text-subtle hover:text-fg"
-              copiedLabel="Hosted address copied"
-              copiedToastLabel="Hosted address copied"
-              copyLabel="Copy hosted route address"
+              copiedLabel={m.computers_hosted_address_copied({}, { locale })}
+              copiedToastLabel={m.computers_hosted_address_copied({}, { locale })}
+              copyLabel={m.computers_copy_hosted_route_address({}, { locale })}
               value={`https://${local.hostedUrl}`}
             />
           </>
@@ -87,17 +93,17 @@ function HostedRouteDescription({
     return (
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
         <Spinner aria-hidden="true" className="size-3" />
-        <span>Starting hosted route…</span>
+        <span>{m.computers_starting_hosted_route({}, { locale })}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-warning">
-      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="wrap-anywhere">
-        {local.hostedRouteError ?? "Hosted route is temporarily unreachable"}
-      </span>
-    </span>
+    <RouteWarning
+      text={
+        local.hostedRouteError ??
+        m.computers_hosted_route_is_temporarily_unreachable({}, { locale })
+      }
+    />
   );
 }
 
@@ -110,6 +116,8 @@ function HostedRouteSubRow({
   ComputersThisComputerSectionProps,
   "account" | "local" | "onToggleHostedRoute" | "onUpgrade"
 >) {
+  const locale = useLocale();
+
   if (account.plan !== "pro") {
     return (
       <SettingRow
@@ -117,18 +125,18 @@ function HostedRouteSubRow({
         control={
           <div className="flex items-center gap-2">
             <Pill size="xs" tone="brand">
-              Part of Pro
+              {m.computers_part_of_pro({}, { locale })}
             </Pill>
             {onUpgrade ? (
               <Button onClick={onUpgrade} size="xs" type="button" variant="secondary">
                 <Sparkles aria-hidden="true" />
-                Upgrade
+                {m.computers_upgrade({}, { locale })}
               </Button>
             ) : null}
           </div>
         }
-        description="Hosted route is part of Pro. Reach this computer from any network or your phone."
-        label="Hosted route"
+        description={m.computers_hosted_route_is_part_of_pro_reach_this({}, { locale })}
+        label={m.computers_hosted_route({}, { locale })}
       />
     );
   }
@@ -139,141 +147,21 @@ function HostedRouteSubRow({
       control={
         onToggleHostedRoute ? (
           <Switch
-            aria-label="Hosted route"
+            aria-label={m.computers_hosted_route({}, { locale })}
             checked={local.hostedRouteEnabled}
             onCheckedChange={onToggleHostedRoute}
-            size="sm"
           />
         ) : (
           <Pill size="xs" tone={local.hostedRouteEnabled ? "success" : "neutral"}>
-            {local.hostedRouteEnabled ? "On" : "Off"}
+            {local.hostedRouteEnabled
+              ? m.computers_on_9({}, { locale })
+              : m.computers_off({}, { locale })}
           </Pill>
         )
       }
       description={<HostedRouteDescription account={account} local={local} />}
-      label="Hosted route"
+      label={m.computers_hosted_route({}, { locale })}
     />
-  );
-}
-
-function LocalDeviceBadges({ admin, thisDevice }: { admin: boolean; thisDevice: boolean }) {
-  return (
-    <>
-      {thisDevice ? (
-        <Pill size="xs" tone="neutral">
-          This device
-        </Pill>
-      ) : null}
-      {admin ? (
-        <Pill size="xs" tone="info">
-          <ShieldCheck aria-hidden="true" className="size-3" />
-          Trusted for admin
-        </Pill>
-      ) : null}
-    </>
-  );
-}
-
-function LocalDeviceSummary({
-  device,
-  grantedCount,
-}: {
-  device: AccountDeviceFixture;
-  grantedCount: number;
-}) {
-  const permissionsSummary =
-    grantedCount === DISPLAYED_REMOTE_SCOPES.length
-      ? "All permissions"
-      : `${grantedCount} of ${DISPLAYED_REMOTE_SCOPES.length} permissions`;
-
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <ComputerPlatformIcon deviceKind={device.kind} size="sm" tone="muted" />
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="wrap-anywhere text-small-body font-medium text-fg">{device.name}</span>
-          <LocalDeviceBadges admin={device.admin} thisDevice={device.thisDevice} />
-        </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-eyebrow text-faint">
-          <span>Last seen {device.lastSeenLabel}</span>
-          <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-          <span>{permissionsSummary}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LocalDeviceRow({
-  device,
-  onToggleDeviceScope,
-  onRequestRevokeDevice,
-}: {
-  device: AccountDeviceFixture;
-  onToggleDeviceScope: (deviceId: string, scope: RemoteScope, next: boolean) => void;
-  onRequestRevokeDevice: (device: AccountDeviceFixture) => void;
-}) {
-  const [scopesOpen, setScopesOpen] = useState(false);
-  const granted = new Set(device.scopesOnLocal);
-  const grantedCount = DISPLAYED_REMOTE_SCOPES.filter(item => granted.has(item.scope)).length;
-
-  return (
-    <div
-      className="@container/device border-t border-line-soft py-2.5 first:border-t-0"
-      data-local-device-id={device.id}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <LocalDeviceSummary device={device} grantedCount={grantedCount} />
-
-        <div className="flex shrink-0 items-center gap-2">
-          {!device.thisDevice ? (
-            <Button
-              onClick={() => setScopesOpen(current => !current)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {scopesOpen ? "Hide permissions" : "Permissions"}
-            </Button>
-          ) : null}
-          {!device.thisDevice ? (
-            <Button
-              onClick={() => onRequestRevokeDevice(device)}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              Revoke
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
-      {scopesOpen && !device.thisDevice ? (
-        <div className="mt-2.5 grid grid-cols-1 gap-x-5 gap-y-2 border-t border-line-soft pt-2.5 ps-6.5 @xs/device:grid-cols-2 @lg/device:grid-cols-3">
-          {DISPLAYED_REMOTE_SCOPES.map(item => {
-            const checked = granted.has(item.scope);
-            const id = `local-scope-${device.id}-${item.scope}`;
-            return (
-              <label
-                className="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-fg"
-                htmlFor={id}
-                key={item.scope}
-              >
-                <Checkbox
-                  checked={checked}
-                  id={id}
-                  onCheckedChange={next =>
-                    onToggleDeviceScope(device.id, item.scope, Boolean(next))
-                  }
-                />
-                <span className={cn(!checked && "text-muted-foreground")}>{item.label}</span>
-              </label>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -288,7 +176,7 @@ export function ComputersThisComputerSection({
   hasRemoteComputers,
   devices,
   pendingApprovals,
-  defaultDevicesOpen = false,
+  defaultDevicesOpen,
   remoteLinkActivation,
   remoteToggleDisabled,
   onRequestToggleRunAgents,
@@ -302,18 +190,18 @@ export function ComputersThisComputerSection({
   onRequestRename,
   onUpgrade,
 }: ComputersThisComputerSectionProps) {
-  const localApprovals = pendingApprovals.filter(
-    item => item.state === "pending" || item.state === "delivering"
-  );
+  const locale = useLocale();
+
   const runAgentsDisabled = !hasRemoteComputers && local.localRunAgents;
+  const acceptsPhones = account.plan === "pro" && local.hostedRouteEnabled;
 
   return (
     <SettingsGroup
       data-testid="computers-this-computer"
       title={
         local.name && local.name !== "This computer"
-          ? `This computer · ${local.name}`
-          : "This computer"
+          ? m.computers_this_computer_name_9({ name: local.name }, { locale })
+          : m.computers_this_computer({}, { locale })
       }
     >
       {local.linked && onRequestRename ? <ThisComputerNameRow onRename={onRequestRename} /> : null}
@@ -321,39 +209,44 @@ export function ComputersThisComputerSection({
       <SettingRow
         control={
           <Switch
-            aria-label="Run agents on this computer"
+            aria-label={m.computers_run_agents_on_this_computer({}, { locale })}
             checked={local.localRunAgents}
             disabled={runAgentsDisabled}
             onCheckedChange={onRequestToggleRunAgents}
-            size="sm"
           />
         }
         description={
           runAgentsDisabled
-            ? "Add a computer first before turning off agents on this computer."
+            ? m.computers_add_a_computer_first_before_turning_off_agents({}, { locale })
             : local.localRunAgents
-              ? "Turn off to use this app only to control your other computers."
-              : "This computer only controls your other computers. Existing local sessions stay readable."
+              ? m.computers_turn_off_to_use_this_app_only_to({}, { locale })
+              : m.computers_this_computer_only_controls_your_other_computers_existing(
+                  {},
+                  { locale }
+                )
         }
-        label="Run agents on this computer"
+        label={m.computers_run_agents_on_this_computer({}, { locale })}
       />
 
       <SettingRow
         control={
           <Switch
-            aria-label="Remote access"
+            aria-label={m.computers_remote_access({}, { locale })}
             checked={local.remoteEnabled}
             disabled={remoteToggleDisabled}
             onCheckedChange={onToggleRemoteEnabled}
-            size="sm"
           />
         }
         description={
-          local.remoteEnabled
-            ? "Your other devices can connect to this computer over LAN, SSH, or a hosted route."
-            : "No other device can connect to this computer while remote access is off."
+          !local.remoteEnabled ? (
+            m.computers_no_other_device_can_connect_to_this_computer({}, { locale })
+          ) : local.remoteError ? (
+            <RouteWarning text={local.remoteError} />
+          ) : (
+            m.computers_your_other_devices_can_connect_to_this_computer({}, { locale })
+          )
         }
-        label="Remote access"
+        label={m.computers_remote_access({}, { locale })}
       />
 
       {remoteLinkActivation}
@@ -367,126 +260,34 @@ export function ComputersThisComputerSection({
             onUpgrade={onUpgrade}
           />
 
+          {acceptsPhones ? <PhoneAppRow /> : null}
+
           <SettingRow
             className="pl-8"
             control={
               <Switch
-                aria-label="Require approval for new devices"
+                aria-label={m.computers_require_approval_for_new_devices({}, { locale })}
                 checked={local.requireDeviceApproval}
                 onCheckedChange={onToggleRequireApproval}
-                size="sm"
               />
             }
-            description="Hold the first connection from an unknown device until you approve it here or on a device trusted for admin."
-            help="When off, any device signed in to your CompozyOS account can connect automatically."
-            label="Require approval for new devices"
+            description={m.computers_hold_the_first_connection_from_an_unknown_device(
+              {},
+              { locale }
+            )}
+            help={m.computers_when_off_any_device_signed_in_to_your({}, { locale })}
+            label={m.computers_require_approval_for_new_devices({}, { locale })}
           />
 
-          <div className="border-t border-line-soft px-4 py-2.5 pl-8">
-            <Disclosure
-              defaultOpen={defaultDevicesOpen}
-              label={
-                <span className="inline-flex items-center gap-2 text-body font-medium text-fg">
-                  <span>Devices ({devices.length})</span>
-                  {localApprovals.length > 0 ? (
-                    <Pill size="xs" tone="warning">
-                      {localApprovals.length} waiting for approval
-                    </Pill>
-                  ) : null}
-                </span>
-              }
-              size="md"
-              variant="inline"
-            >
-              <div className="mt-1 flex flex-col">
-                {localApprovals.map(approval => (
-                  <div
-                    className="border-t border-line-soft py-2.5 first:border-t-0"
-                    data-approval-id={approval.id}
-                    key={approval.id}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <ComputerPlatformIcon
-                          className="mt-0.5"
-                          deviceKind={approval.deviceKind}
-                          size="sm"
-                          tone="muted"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="wrap-anywhere text-small-body font-medium text-fg">
-                              {approval.deviceName}
-                            </span>
-                            {approval.state === "delivering" ? (
-                              <Spinner aria-hidden="true" className="size-3 shrink-0 text-attn" />
-                            ) : (
-                              <TriangleAlert
-                                aria-hidden="true"
-                                className="size-3.5 shrink-0 text-attn"
-                              />
-                            )}
-                            <span className="text-eyebrow font-medium text-attn">
-                              {approval.state === "delivering"
-                                ? "Delivering decision…"
-                                : "Waiting for approval"}
-                            </span>
-                            <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-                            <span className="text-eyebrow text-faint">{approval.createdLabel}</span>
-                          </div>
-                          {approval.keyFingerprint ? (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <KeyFingerprint layout="inline" value={approval.keyFingerprint} />
-                              <span className="text-badge text-faint">
-                                Approve only if the device shows this fingerprint
-                              </span>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          disabled={approval.state === "delivering"}
-                          onClick={() => onDenyPending(approval.id, approval.computerId)}
-                          size="xs"
-                          type="button"
-                          variant="outline"
-                        >
-                          <X aria-hidden="true" />
-                          Deny
-                        </Button>
-                        <Button
-                          disabled={approval.state === "delivering"}
-                          onClick={() => onApprovePending(approval.id, approval.computerId)}
-                          size="xs"
-                          type="button"
-                          variant="default"
-                        >
-                          <Check aria-hidden="true" />
-                          Approve
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-
-                {devices.length === 0 && localApprovals.length === 0 ? (
-                  <p className="py-2 text-meta text-muted-foreground">
-                    No other devices have connected to this computer yet.
-                  </p>
-                ) : (
-                  devices.map(device => (
-                    <LocalDeviceRow
-                      device={device}
-                      key={device.id}
-                      onRequestRevokeDevice={onRequestRevokeDevice}
-                      onToggleDeviceScope={onToggleDeviceScope}
-                    />
-                  ))
-                )}
-              </div>
-            </Disclosure>
-          </div>
+          <LocalDevicesDisclosure
+            defaultOpen={defaultDevicesOpen}
+            devices={devices}
+            onApprovePending={onApprovePending}
+            onDenyPending={onDenyPending}
+            onRequestRevokeDevice={onRequestRevokeDevice}
+            onToggleDeviceScope={onToggleDeviceScope}
+            pendingApprovals={pendingApprovals}
+          />
         </>
       ) : null}
     </SettingsGroup>

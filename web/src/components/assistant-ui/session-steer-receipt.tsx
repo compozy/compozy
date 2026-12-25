@@ -38,7 +38,7 @@ export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenanc
   const superseded = provenance.kind === "superseded";
   return (
     <div
-      className="flex w-full min-w-0 justify-end pt-1 pb-transcript-turn-gap"
+      className="flex w-full min-w-0 justify-end"
       data-message-id-receipt={provenance.messageId}
       data-steer={provenance.kind}
       data-testid="user-message-receipt"

@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/execution"
@@ -51,17 +50,17 @@ func runLoopExecutionsCommand(
 	query *LoopExecutionsQuery,
 ) error {
 	if query.Limit < 0 || query.Limit > execution.MaxPageSize {
-		return fmt.Errorf("limit must be between 0 and %d", execution.MaxPageSize)
+		return cliErrorf("limit must be between 0 and %d", execution.MaxPageSize)
 	}
 	query.Kinds = trimNonEmptyStrings(query.Kinds)
 	for _, kind := range query.Kinds {
 		if !execution.Kind(kind).Valid() {
-			return fmt.Errorf("invalid execution kind %q", kind)
+			return cliErrorf("invalid execution kind %q", kind)
 		}
 	}
 	query.Status = strings.TrimSpace(query.Status)
 	if query.Status != "" && !execution.Status(query.Status).Valid() {
-		return fmt.Errorf("invalid execution status %q", query.Status)
+		return cliErrorf("invalid execution status %q", query.Status)
 	}
 	client, workspaceID, err := loopExecutionsClient(cmd, deps, workspaceRef, query.AllWorkspaces)
 	if err != nil {
@@ -119,14 +118,14 @@ func newLoopExecutionShowCommand(deps commandDeps) *cobra.Command {
 
 func loopExecutionDetailBundle(response *execution.Detail) outputBundle {
 	summary := fmt.Sprintf(
-		"Execution: %s\nLoop: %s\nKind: %s\nStatus: %s\nAttempt: %d\nTokens: %d\nRecoveries: %d",
+		humanLabel("Execution: %s\nLoop: %s\nKind: %s\nStatus: %s\nAttempt: %s\nTokens: %s\nRecoveries: %s"),
 		response.ID,
 		response.LoopRunID,
-		response.Kind,
+		humanLoopValue(string(response.Kind)),
 		executionStatusLabel(response.Status),
-		response.Attempt,
-		response.TokensUsed,
-		response.RecoveryCount,
+		humanNumber(response.Attempt),
+		humanNumber(response.TokensUsed),
+		humanNumber(response.RecoveryCount),
 	)
 	bundle := loopOutputBundle(*response, summary)
 	bundle.jsonl = func(cmd *cobra.Command) error { return writeJSONLine(cmd, response) }
@@ -150,7 +149,7 @@ func configureExecutionIdentityFlags(
 
 func validateExecutionIDs(runID, executionID string) error {
 	if strings.TrimSpace(runID) == "" || strings.TrimSpace(executionID) == "" {
-		return errors.New("run-id and execution must not be blank")
+		return cliErrorf("run-id and execution must not be blank")
 	}
 	return nil
 }
@@ -167,7 +166,7 @@ func loopExecutionsClient(
 	}
 	reader, ok := client.(loopExecutionClient)
 	if !ok {
-		return nil, "", errors.New("cli: daemon client does not support Loop execution reads")
+		return nil, "", cliErrorf("cli: daemon client does not support Loop execution reads")
 	}
 	return reader, workspaceID, nil
 }
@@ -176,9 +175,9 @@ func normalizeExecutionReadError(runID, executionID string, err error) error {
 	if apiErr, ok := errors.AsType[*daemonAPIError](err); ok {
 		switch apiErr.payload.Code {
 		case loopExecutionNotFoundCode:
-			return withCommandExitCode(1, fmt.Errorf("loop execution %q not found", strings.TrimSpace(executionID)))
+			return withCommandExitCode(1, cliErrorf("loop execution %q not found", strings.TrimSpace(executionID)))
 		case loopExecutionResultNotFoundCode:
-			return withCommandExitCode(1, fmt.Errorf("loop execution %q has no result", strings.TrimSpace(executionID)))
+			return withCommandExitCode(1, cliErrorf("loop execution %q has no result", strings.TrimSpace(executionID)))
 		}
 	}
 	return normalizeLoopReadError(runID, err)
@@ -196,16 +195,19 @@ func loopExecutionsBundle(response execution.List) outputBundle {
 			}
 			rows = append(rows, []string{
 				item.ID,
-				string(item.Kind),
+				humanLoopValue(string(item.Kind)),
 				node,
-				strconv.FormatInt(item.Attempt, 10),
+				humanNumber(item.Attempt),
 				executionStatusLabel(item.Status),
-				strconv.FormatInt(item.TokensUsed, 10),
+				humanNumber(item.TokensUsed),
 			})
 		}
-		page := fmt.Sprintf("Showing %d of %d executions.", len(response.Executions), response.Page.Total)
+		page := fmt.Sprintf(
+			humanLabel("Showing %s of %s executions."),
+			OutputHuman.count(len(response.Executions)), humanNumber(response.Page.Total),
+		)
 		if response.Page.HasMore {
-			page += " Continue with --cursor " + response.Page.NextCursor
+			page += humanLabel(" Continue with --cursor ") + response.Page.NextCursor
 		}
 		return renderHumanBlocks(
 			renderHumanTable(
@@ -232,7 +234,7 @@ func loopExecutionsBundle(response execution.List) outputBundle {
 
 func executionStatusLabel(status execution.Status) string {
 	if status == execution.StatusCompleted {
-		return "finished"
+		return humanLoopValue("finished")
 	}
-	return strings.ReplaceAll(string(status), "_", " ")
+	return humanLoopValue(strings.ReplaceAll(string(status), "_", " "))
 }

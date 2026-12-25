@@ -1,0 +1,89 @@
+{
+    "version": 3,
+    "key": "unified-tool-calls-02-live-and-groups",
+    "sequence": 1,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "unified-tool-calls-02-live-and-groups-1",
+            "slug": "unified-tool-calls-02-live-and-groups",
+            "status": "resolved",
+            "createdAt": "2026-12-21T00:48:27.114Z",
+            "updatedAt": "2026-12-21T00:54:17.893Z",
+            "resolvedAt": "2026-12-21T00:54:00.852Z",
+            "context": {
+                "commit": "f9289659081b20f0f7bfcfceb09c06479068d169",
+                "state": "before-after",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1822,
+                    "height": 856
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "section:nth-of-type(2) > div",
+                "testId": null,
+                "tag": "div",
+                "text": "· Read 26 files · Ran 48 commands · 26 MCP calls · 26 thoughts · 4 failed Vou conferir quais ferramentas dão acesso à a…",
+                "source": "src/drafts/unified-tool-calls-shared/group.tsx:224:5",
+                "sourceChain": [
+                    "src/drafts/unified-tool-calls-shared/group.tsx:224:5",
+                    "src/drafts/unified-tool-calls-02-live-and-groups/index.proto.tsx:155:15",
+                    "src/drafts/unified-tool-calls-02-live-and-groups/index.proto.tsx:153:13",
+                    "src/drafts/unified-tool-calls-02-live-and-groups/index.proto.tsx:146:11",
+                    "src/drafts/unified-tool-calls-02-live-and-groups/index.proto.tsx:144:9",
+                    "src/drafts/always-on-agents-shared/transcript.tsx:44:7",
+                    "src/drafts/always-on-agents-shared/transcript.tsx:43:5",
+                    "src/drafts/unified-tool-calls-shared/frame.tsx:68:9"
+                ],
+                "rect": {
+                    "x": 944,
+                    "y": 184.75,
+                    "width": 607,
+                    "height": 3382
+                },
+                "rectNormalized": {
+                    "x": 0.5181119648737651,
+                    "y": 0.21582943925233644,
+                    "width": 0.3331503841931943,
+                    "height": 3.9509345794392523
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "a249a609-26b3-4a31-8e13-68515c6ac860",
+                    "at": "2026-12-21T00:48:27.114Z",
+                    "editedAt": null,
+                    "body": "não deveria ter removido o branched para mostrar que uma tool é filha de outra",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "c1c590bb-a1d7-4791-9829-934ac42cc849",
+                    "at": "2026-12-21T00:54:00.852Z",
+                    "editedAt": "2026-12-21T00:54:17.893Z",
+                    "body": "Restored the curved branched rail (.session-rail and .session-rail-step with spine aligned at left 13px under the 20px icon well) across UnifiedWorkGroup, InternalReadsDisclosure, TurnPermissionsAudit, and delegated subagent steps in web/src/drafts/unified-tool-calls-shared/transcript-layout.ts, group.tsx, permissions.tsx, details-native.tsx, inspector.tsx, and row.tsx. Child tools, thoughts, internal reads, and subagent steps now branch clearly off their parent while preserving each child's color-coded icon well. Verified with proto check (0 issues on unified-tool-calls), proto flow coverage (0 uncovered), and fresh captures of before-after (1822x856 dark), mixed-group-expanded (dark/light), native-tools, turn-permissions-audit, and expanded-inspector.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "13a0e3b5-7eab-4db4-9613-74a474070b59",
+                            "name": "before-after--dark--1822--856--17f2e6a9-821f-4fc5-8086-178ee485e44e.png",
+                            "type": "image/png",
+                            "size": 220879,
+                            "width": 1822,
+                            "height": 856,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

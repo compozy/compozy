@@ -35,6 +35,19 @@ func (g *SessionRepo) HasPermissionOccurrence(
 	return exists, nil
 }
 
+// ListSessionsWithOpenInteractions returns the sessions of all profiles that have an interaction
+// without a final decision.
+func (g *SessionRepo) ListSessionsWithOpenInteractions(ctx context.Context) ([]string, error) {
+	if err := g.checkReady(ctx, "list sessions with open interactions"); err != nil {
+		return nil, err
+	}
+	ids, err := g.readQueries.ListSessionsWithOpenInteractions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list sessions with open interactions: %w", err)
+	}
+	return ids, nil
+}
+
 type pendingInteractionRow struct {
 	interactionID     string
 	sessionID         string
@@ -85,6 +98,10 @@ func scanPendingInteraction(scanner rowScanner) (store.PendingInteraction, error
 	); err != nil {
 		return store.PendingInteraction{}, err
 	}
+	return row.interaction()
+}
+
+func (row pendingInteractionRow) interaction() (store.PendingInteraction, error) {
 	var payload store.PendingInteractionPayload
 	if err := json.Unmarshal([]byte(row.payloadJSON), &payload); err != nil {
 		return store.PendingInteraction{}, fmt.Errorf("store: decode pending interaction payload: %w", err)

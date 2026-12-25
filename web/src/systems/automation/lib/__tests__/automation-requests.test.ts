@@ -11,6 +11,7 @@ import {
 } from "../automation-drafts";
 import {
   buildAutomationJobRequest,
+  buildAutomationJobUpdateRequest,
   normalizeAutomationSchedule,
   projectAutomationJobRequest,
   projectAutomationTriggerRequest,
@@ -102,6 +103,19 @@ describe("automation schedule normalization", () => {
     expect(schedule).not.toHaveProperty("misfire_grace_seconds");
   });
 
+  it("Should send the time of an edited one-time job as the daemon stored it", () => {
+    const draft = {
+      ...createAutomationJobDraft("ws_alpha"),
+      prompt: "A new prompt",
+      schedule: { mode: "at" as const, time: "2026-12-25T09:00:00-03:00" },
+    };
+
+    expect(buildAutomationJobUpdateRequest(draft).schedule).toEqual({
+      mode: "at",
+      time: "2026-12-25T09:00:00-03:00",
+    });
+  });
+
   it("Should keep a recurring catch-up policy and a positive grace", () => {
     const schedule = normalizeAutomationSchedule({
       mode: "cron",
@@ -153,5 +167,90 @@ describe("automation schedule normalization", () => {
     expect(
       normalizeAutomationSchedule({ mode: "cron", expr: "0 9 * * *" }).catch_up_policy
     ).toBeUndefined();
+  });
+
+  it("Should preserve IANA timezone across cron, every, and at schedules and emit agent_instance responsibility fields", () => {
+    expect(
+      normalizeAutomationSchedule({
+        mode: "cron",
+        expr: "0 9 * * 1-5",
+        timezone: " America/Sao_Paulo ",
+      }).timezone
+    ).toBe("America/Sao_Paulo");
+    expect(
+      normalizeAutomationSchedule({
+        mode: "every",
+        interval: "30m",
+        timezone: "Europe/London",
+      }).timezone
+    ).toBe("Europe/London");
+    expect(
+      normalizeAutomationSchedule({
+        mode: "at",
+        time: "2026-10-12T09:00:00Z",
+        timezone: "Asia/Tokyo",
+      }).timezone
+    ).toBe("Asia/Tokyo");
+
+    const draft = {
+      ...createAutomationJobDraft("ws_alpha"),
+      name: "morning-brief",
+      target_kind: "agent_instance" as const,
+      target_instance_scope: "",
+      agent_name: "triage",
+      schedule: { mode: "cron" as const, expr: "0 8 * * 1-5", timezone: "America/New_York" },
+      delivery_mode: "report_always" as const,
+      expires_at: "2026-11-01T00:00:00Z",
+      respect_quiet_window: false,
+      required_reads: [
+        {
+          id: "cal-today",
+          tool: "mcp__gcal__list_events",
+          expected_args: { calendarId: "primary" },
+          require_complete: true,
+        },
+      ],
+    };
+
+    expect(buildAutomationJobRequest(draft)).toMatchObject({
+      target_kind: "agent_instance",
+      target_instance_scope: "",
+      schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/New_York" },
+      delivery_mode: "report_always",
+      expires_at: "2026-11-01T00:00:00Z",
+      respect_quiet_window: false,
+      required_reads: [
+        {
+          id: "cal-today",
+          tool: "mcp__gcal__list_events",
+          expected_args: { calendarId: "primary" },
+          require_complete: true,
+        },
+      ],
+    });
+
+    const cleared = projectAutomationJobRequest({ ...draft, expires_at: null }, "edit");
+    expect(cleared.payload).toMatchObject({
+      clear_expires_at: true,
+      delivery_mode: "report_always",
+      respect_quiet_window: false,
+    });
+    expect(cleared.payload).not.toHaveProperty("expires_at");
+
+    // AOU-09: POST omits empty required_reads, while PATCH sends explicit empty array to clear rules.
+    const emptyCreate = buildAutomationJobRequest({ ...draft, required_reads: [] });
+    expect(emptyCreate).not.toHaveProperty("required_reads");
+    const emptyPatch = projectAutomationJobRequest({ ...draft, required_reads: [] }, "edit");
+    expect(emptyPatch.payload).toMatchObject({ required_reads: [] });
+
+    // Day-based intervals normalize to Go time.ParseDuration hours.
+    expect(normalizeAutomationSchedule({ mode: "every", interval: "1d" })).toMatchObject({
+      mode: "every",
+      interval: "24h",
+    });
+    expect(normalizeAutomationSchedule({ mode: "every", interval: "3d" })).toMatchObject({
+      mode: "every",
+      interval: "72h",
+    });
   });
 });

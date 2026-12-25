@@ -1,5 +1,11 @@
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  terminalActivityQuery,
+  terminalActivityRetryInterval,
+  terminalScope,
+} from "../../lib/query-options";
 import {
   parseTerminalCatalogEvent,
   TerminalCatalogProtocolError,
@@ -13,8 +19,10 @@ import {
   controlTerminalRecording,
   createTerminal,
   fetchTerminal,
+  fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminalJournal,
+  fetchTerminalJournalOutput,
   fetchTerminalRecording,
   fetchTerminals,
   mintTerminalAttachTicket,
@@ -85,6 +93,72 @@ describe("terminal REST requests", () => {
       DEV_SERVER_TERMINAL
     );
     expect(lastRequest().url).toContain("/term%2Fone?profile=work+profile");
+  });
+
+  it("Should read the optional executable name and current directory on a busy PTY", async () => {
+    const activity = {
+      state: "busy",
+      revision: "shell.2",
+      reasons: ["foreground_process"],
+      command: "git",
+      cwd: "/project/src",
+    };
+    respond({ activity });
+    await expect(fetchTerminalActivity(WORKSPACE_ID, TERMINAL_ID, PROFILE)).resolves.toEqual(
+      activity
+    );
+  });
+
+  it("Should send the observed idle revision once and preserve a conflict", async () => {
+    const activity = { state: "idle", revision: "first.9", reasons: [], cwd: "/repo" };
+    respond({ activity });
+    const observed = await fetchTerminalActivity(WORKSPACE_ID, TERMINAL_ID, PROFILE);
+    expect(observed).toEqual(activity);
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringContaining("/term%2Fone/activity?profile=work+profile"),
+      init: expect.objectContaining({ method: "GET", cache: "no-store" }),
+    });
+
+    respond(
+      { error: { code: "terminal_activity_changed", message: "terminal activity changed" } },
+      409
+    );
+    await expect(
+      closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, {
+        ifIdleRevision: observed.revision,
+      })
+    ).rejects.toMatchObject({ status: 409, domainCode: "terminal_activity_changed" });
+    expect(lastRequest().init).toMatchObject({
+      method: "DELETE",
+      body: JSON.stringify({ signal: "HUP", if_idle_revision: "first.9" }),
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should never retry an unsupported or invalid guard as explicit termination", async () => {
+    respond({ error: { code: "invalid_request", message: "unknown field" } }, 400);
+    await expect(
+      closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, { ifIdleRevision: "observed" })
+    ).rejects.toMatchObject({ status: 400 });
+    expect(lastRequest().init?.body).toBe(
+      JSON.stringify({ signal: "HUP", if_idle_revision: "observed" })
+    );
+    await expect(
+      closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, { ifIdleRevision: "" })
+    ).rejects.toBeInstanceOf(TerminalProtocolError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { state: "idle", revision: "", reasons: [] },
+    { state: "idle", revision: "r", reasons: ["recording"] },
+    { state: "busy", revision: "r", reasons: ["unsupported"] },
+    { state: "unknown", revision: "r", reasons: [] },
+  ])("Should reject inconsistent activity $state with $reasons", async activity => {
+    respond({ activity });
+    await expect(fetchTerminalActivity(WORKSPACE_ID, TERMINAL_ID, PROFILE)).rejects.toBeInstanceOf(
+      TerminalProtocolError
+    );
   });
 
   it("Should join each daemon request to a fresh unsampled trace", async () => {
@@ -173,7 +247,9 @@ describe("terminal REST requests", () => {
   it("Should keep input-request identity and action bodies in the path", async () => {
     respond({ pending: [], resolved: [] });
     await fetchTerminalInputRequestProjection(WORKSPACE_ID, { all_profiles: true }, TERMINAL_ID);
-    expect(lastRequest().url).toContain("/input-requests?all_profiles=true&terminal_id=term%2Fone");
+    expect(lastRequest().url).toContain(
+      "/input-requests?all_profiles=true&include_context=true&terminal_id=term%2Fone"
+    );
 
     respond({ delivered_bytes: 4, redacted: false });
     await answerTerminalInputRequest(WORKSPACE_ID, TERMINAL_ID, "request/one", "yes", PROFILE);
@@ -222,6 +298,30 @@ describe("terminal REST requests", () => {
     expect(lastRequest().url).toContain(
       "/journal?all_profiles=true&actor=agent&since=2026-08-25&failed=true&terminal_id=term%2Fone&limit=25&cursor=cursor-1"
     );
+  });
+
+  it("Should read a bounded untrusted output tail in the requested command scope only", async () => {
+    const result = { command_id: "cmd/1", content: "bad target", untrusted: true };
+    respond(result);
+    await expect(fetchTerminalJournalOutput(WORKSPACE_ID, "cmd/1", PROFILE)).resolves.toBe(
+      "bad target"
+    );
+    expect(lastRequest()).toMatchObject({
+      url: expect.stringContaining(
+        "/workspaces/ws%2Fatlas/terminals/journal/cmd%2F1/output?profile=work+profile"
+      ),
+      init: expect.objectContaining({ method: "GET", cache: "no-store" }),
+    });
+    for (const invalid of [
+      { ...result, untrusted: false },
+      { ...result, command_id: "another" },
+      { ...result, content: "x".repeat(16 * 1024 + 1) },
+    ]) {
+      respond(invalid);
+      await expect(
+        fetchTerminalJournalOutput(WORKSPACE_ID, "cmd/1", PROFILE)
+      ).rejects.toBeInstanceOf(TerminalProtocolError);
+    }
   });
 
   it("Should return recording artifacts as text", async () => {
@@ -324,7 +424,7 @@ describe("terminal REST failures", () => {
 
     await expect(fetchTerminals(WORKSPACE_ID, PROFILE)).rejects.toMatchObject({
       name: "TerminalProtocolError",
-      message: "The daemon returned an invalid terminal response.",
+      message: "CompozyOS returned an invalid terminal response.",
     });
   });
 
@@ -368,7 +468,7 @@ describe("terminal REST failures", () => {
     ).catch(cause => cause);
 
     expect(error).toBeInstanceOf(TerminalProtocolError);
-    expect(error.message).toBe("The daemon returned an invalid terminal response.");
+    expect(error.message).toBe("CompozyOS returned an invalid terminal response.");
     expect(error.message).not.toContain(secret);
   });
 
@@ -507,5 +607,59 @@ describe("terminalStreamPath", () => {
     ).toBe(
       "/api/workspaces/ws%2Fatlas/terminals/term%2Fone/stream?ticket=ticket%2Fone&mode=write&flow=ack&cols=120&rows=40&after_seq=512"
     );
+  });
+});
+
+describe("terminal activity recovery", () => {
+  it("Should restart recovery at five seconds after a successful read", async () => {
+    const client = new QueryClient();
+    const options = terminalActivityQuery(
+      terminalScope(WORKSPACE_ID, PROFILE.profile),
+      TERMINAL_ID
+    );
+    const queryKey: readonly string[] = [...options.queryKey];
+    const query = client.getQueryCache().build(client, {
+      queryKey,
+      queryFn: options.queryFn,
+      retry: options.retry,
+    });
+    const interval = options.refetchInterval;
+    if (typeof interval !== "function") throw new Error("Expected activity polling");
+
+    const failRead = async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network"));
+      const read = query.fetch();
+      // Observers recalculate the interval while the next request is pending.
+      interval(query);
+      await expect(read).rejects.toThrow();
+    };
+
+    await failRead();
+    expect(interval(query)).toBe(5000);
+    expect(interval(query)).toBe(5000);
+    await failRead();
+    expect(interval(query)).toBe(10000);
+    respond({ activity: { state: "busy", revision: "shell.3", reasons: ["shell_command"] } });
+    await query.fetch();
+    expect(interval(query)).toBe(1500);
+    await failRead();
+    expect(interval(query)).toBe(5000);
+    client.clear();
+  });
+
+  it.each([
+    new TypeError("network"),
+    new TerminalProtocolError(502),
+    new TerminalApiError("busy", 503, "service_unavailable"),
+  ])("Should retry transient %s with a capped interval", error => {
+    expect(terminalActivityRetryInterval(error, 1)).toBe(5000);
+    expect(terminalActivityRetryInterval(error, 2)).toBe(10000);
+    expect(terminalActivityRetryInterval(error, 40)).toBe(30000);
+  });
+  it.each([401, 403, 404, 405, 501])("Should stop polling for status %i", status => {
+    expect(terminalActivityRetryInterval(new TerminalProtocolError(status), 1)).toBe(false);
+  });
+  it.each(["terminal_expired", "terminal_not_found"])("Should stop polling for %s", code => {
+    expect(terminalActivityRetryInterval(new TerminalApiError("gone", 410, code), 1)).toBe(false);
   });
 });

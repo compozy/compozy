@@ -14,12 +14,16 @@ type ProcessTermination struct {
 	Err     error
 }
 
-func TerminateScannedProcess(context.Context, ScannedProcess, time.Duration) ProcessTermination {
-	return ProcessTermination{Outcome: "unproven", Err: errors.New("process scanning unsupported")}
-}
-
-func TerminateObservedProcess(ctx context.Context, p ScannedProcess, grace time.Duration) ProcessTermination {
-	return TerminateScannedProcess(ctx, p, grace)
+func TerminateScannedProcesses(
+	_ context.Context,
+	targets []ScannedTermination,
+	_ time.Duration,
+) []ProcessTermination {
+	results := make([]ProcessTermination, len(targets))
+	for i := range results {
+		results[i] = ProcessTermination{Outcome: "unproven", Err: errors.New("process scanning unsupported")}
+	}
+	return results
 }
 
 func SignalScannedGroupMembers(context.Context, []ScannedProcess, syscall.Signal) error {

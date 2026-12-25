@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,23 +22,33 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/httpapi"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/cases"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	transcriptpkg "github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -47,6 +59,238 @@ const (
 	transportUDSObserveAgent     = "transport-uds-observe"
 	transportUDSOverrideProvider = "qa-transport-override"
 )
+
+func TestUDSTransportCaseAccessMatchesHTTP(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should revoke origin access and return identical denied and missing responses over HTTP and UDS",
+		func(t *testing.T) {
+			t.Parallel()
+			db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "cases.db"))
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Errorf("db.Close error = %v, want nil", err)
+				}
+			})
+			_, err = db.DB().
+				ExecContext(t.Context(), `INSERT INTO profiles(id,name,color,icon,state,created_at) VALUES ('01K00000000000000000000091','Other','#123456','circle','active','2026-01-01T00:00:00Z')`)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			_, err = db.DB().
+				ExecContext(t.Context(), `INSERT INTO cases(id,profile_id,workspace_id,origin_kind,title,opened_at,updated_at) VALUES ('other-profile-case','01K00000000000000000000091','public','synthetic','Foreign profile','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			for _, id := range []string{"private-only", "visible-attempt"} {
+				_, err := db.DB().
+					ExecContext(t.Context(), `INSERT INTO cases(id,profile_id,workspace_id,origin_kind,source_id,title,opened_at,updated_at)
+				VALUES (?,?,'private','heartbeat_source','secret-source','Secret title','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`, id, store.DefaultProfileID)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				_, err = db.DB().
+					ExecContext(t.Context(), `INSERT INTO case_signals(id,case_id,signal_key,title,url,first_seen_at,last_seen_at)
+				VALUES (?,?,'SECRET-KEY','Secret signal','https://example.invalid/secret','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`, "signal-"+id, id)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+			}
+			_, err = db.DB().
+				ExecContext(t.Context(), `INSERT INTO case_attempts(id,case_id,kind,workspace_id,profile_id,last_status,started_at,ended_at)
+			VALUES ('visible-pick','visible-attempt','pick','public',?,'completed','2026-01-01T00:00:00Z','2026-01-01T00:01:00Z')`, store.DefaultProfileID)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			manager := &stubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{
+					ID:          id,
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "public",
+					AgentName:   "coder",
+					State:       session.StateActive,
+				}, nil
+			}}
+			homePaths := newTestHomePaths(t)
+			handlers := newTestHandlers(t, manager, stubObserver{}, homePaths)
+			handlers.SessionCatalog = db
+			handlers.Workspaces = apitestutil.StubWorkspaceService{
+				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
+					return []workspacepkg.Workspace{{ID: "public"}, {ID: "private"}}, nil
+				},
+			}
+			var allowed atomic.Bool
+			allowed.Store(true)
+			handlers.WorkspaceAccess = apitestutil.StubWorkspaceAccessPolicy{
+				AuthorizeFn: func(_ context.Context, req workspaceaccess.Request) (workspaceaccess.Decision, error) {
+					return workspaceaccess.Decision{
+						Allowed: req.Target.Kind == workspaceaccess.TargetWorkspace &&
+							req.Target.WorkspaceID == "private" &&
+							allowed.Load(),
+					}, nil
+				},
+			}
+			udsEngine := newTestRouter(t, handlers)
+			httpEngine := gin.New()
+			cfg := testConfigForTest(homePaths)
+			cfg.HTTP.Host = "127.0.0.1"
+			_, err = httpapi.New(
+				httpapi.WithEngine(httpEngine),
+				httpapi.WithHomePaths(homePaths),
+				httpapi.WithConfig(&cfg),
+				httpapi.WithHost(cfg.HTTP.Host),
+				httpapi.WithSessionManager(manager),
+				httpapi.WithSessionCatalog(db),
+				httpapi.WithObserver(stubObserver{}),
+				httpapi.WithWorkspaceResolver(handlers.Workspaces),
+				httpapi.WithWorkspaceAccessPolicy(handlers.WorkspaceAccess),
+				httpapi.WithNow(handlers.Now),
+			)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			httpServer := httptest.NewServer(httpEngine)
+			t.Cleanup(httpServer.Close)
+			socketDir, err := os.MkdirTemp("", "case-uds-")
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(socketDir); err != nil {
+					t.Errorf("os.RemoveAll error = %v, want nil", err)
+				}
+			})
+			socket := filepath.Join(socketDir, "api.sock")
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			udsServer := &http.Server{Handler: udsEngine, ReadHeaderTimeout: time.Second}
+			serveDone := make(chan error, 1)
+			go func() { serveDone <- udsServer.Serve(listener) }()
+			t.Cleanup(
+				func() {
+					if err := udsServer.Close(); err != nil {
+						t.Errorf("udsServer.Close error = %v, want nil", err)
+					}
+					if err := <-serveDone; !errors.Is(err, http.ErrServerClosed) {
+						t.Errorf("<-serveDone = %v, want %v", err, http.ErrServerClosed)
+					}
+				},
+			)
+			transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+			}}
+			t.Cleanup(transport.CloseIdleConnections)
+			udsClient := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+			get := func(client *http.Client, base, path string) (int, []byte) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				req.Header.Set(agentidentity.HeaderSessionID, "caller")
+				req.Header.Set(agentidentity.HeaderAgent, "coder")
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				body, err := io.ReadAll(resp.Body)
+				if err := errors.Join(err, resp.Body.Close()); err != nil {
+					t.Fatalf("errors.Join error = %v, want nil", err)
+				}
+				return resp.StatusCode, body
+			}
+			for _, client := range []struct {
+				client *http.Client
+				base   string
+			}{{httpServer.Client(), httpServer.URL}, {udsClient, "http://localhost"}} {
+				status, body := get(client.client, client.base, "/api/cases/private-only")
+				if actual := status; actual != http.StatusOK {
+					t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusOK, string(body))
+				}
+				if !strings.Contains(string(body), "SECRET-KEY") {
+					t.Fatalf("string(body) = %q, want substring %q", string(body), "SECRET-KEY")
+				}
+			}
+			allowed.Store(false)
+			var parity []byte
+			for _, client := range []struct {
+				client *http.Client
+				base   string
+			}{{httpServer.Client(), httpServer.URL}, {udsClient, "http://localhost"}} {
+				status, denied := get(client.client, client.base, "/api/cases/private-only")
+				if actual := status; actual != http.StatusNotFound {
+					t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusNotFound, string(denied))
+				}
+				missingStatus, missing := get(client.client, client.base, "/api/cases/missing")
+				if actual := missingStatus; actual != status {
+					t.Fatalf("missingStatus = %#v, want %#v", actual, status)
+				}
+				if !jsonEqual([]byte(string(denied)), []byte(string(missing))) {
+					t.Fatalf("JSON payloads differ: got %s, want %s", string(missing), string(denied))
+				}
+				foreignStatus, foreign := get(client.client, client.base, "/api/cases/other-profile-case")
+				if actual := foreignStatus; actual != missingStatus {
+					t.Fatalf("foreignStatus = %#v, want %#v", actual, missingStatus)
+				}
+				if !jsonEqual([]byte(string(missing)), []byte(string(foreign))) {
+					t.Fatalf("JSON payloads differ: got %s, want %s", string(foreign), string(missing))
+				}
+				if parity != nil {
+					if !jsonEqual([]byte(string(parity)), []byte(string(denied))) {
+						t.Fatalf("JSON payloads differ: got %s, want %s", string(denied), string(parity))
+					}
+				}
+				parity = denied
+				status, body := get(client.client, client.base, "/api/cases/visible-attempt")
+				if actual := status; actual != http.StatusOK {
+					t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusOK, string(body))
+				}
+				var value cases.Case
+				if err := json.Unmarshal(body, &value); err != nil {
+					t.Fatalf("json.Unmarshal error = %v, want nil", err)
+				}
+				if actual := value.Origin.Accessible; actual {
+					t.Fatalf("value.Origin.Accessible = %v, want false", actual)
+				}
+				if actual := len(value.Origin.Signals); actual != 0 {
+					t.Fatalf("len(value.Origin.Signals) = %d, want zero", actual)
+				}
+				if actual := value.Batch; actual != nil {
+					t.Fatalf("value.Batch = %#v, want nil", actual)
+				}
+				for _, hidden := range []string{"SECRET-KEY", "Secret title", "Secret signal", "secret-source", "https://example.invalid/secret"} {
+					if strings.Contains(string(body), hidden) {
+						t.Fatalf("string(body) = %q, want no substring %q", string(body), hidden)
+					}
+				}
+				for _, filter := range []string{"q=SECRET-KEY", "q=Secret%20title", "q=https%3A%2F%2Fexample.invalid%2Fsecret", "source=secret-source"} {
+					status, body = get(client.client, client.base, "/api/cases?stage=all&"+filter)
+					if actual := status; actual != http.StatusOK {
+						t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusOK, string(body))
+					}
+					var page cases.Page
+					if err := json.Unmarshal(body, &page); err != nil {
+						t.Fatalf("json.Unmarshal error = %v, want nil", err)
+					}
+					if actual := page.Total; actual != 0 {
+						t.Fatalf("page.Total = %v, want zero", actual)
+					}
+					if actual := page.NoWorkTotal; actual != 0 {
+						t.Fatalf("page.NoWorkTotal = %v, want zero", actual)
+					}
+					if actual := len(page.Cases); actual != 0 {
+						t.Fatalf("len(page.Cases) = %d, want zero", actual)
+					}
+				}
+			}
+		},
+	)
+}
 
 func TestUDSTransportSessionOwnerProjectionMatchesHTTP(t *testing.T) {
 	acpmock.RequireDriver(t)
@@ -1734,50 +1978,65 @@ func assertTransportSessionProvenanceParity(
 		t.Fatalf("explicit child lineage = %#v, want no governance coupling", explicitChild.Session.Lineage)
 	}
 
-	inferredBody, err := json.Marshal(compozycontract.CreateSessionRequest{
-		AgentName:     parent.AgentName,
-		WorkspacePath: runtimeHarness.WorkspaceRoot,
-	})
-	if err != nil {
-		t.Fatalf("marshal inferred create request error = %v", err)
-	}
-	inferredResp := mustUnixRequest(
-		t,
-		runtimeHarness.UDSClient,
-		http.MethodPost,
-		runtimeHarness.UDSURL("/api/sessions"),
-		inferredBody,
-		map[string]string{
-			agentidentity.HeaderSessionID: parent.ID,
-			agentidentity.HeaderAgent:     parent.AgentName,
-		},
-	)
-	inferredPayload, readErr := io.ReadAll(inferredResp.Body)
-	closeErr := inferredResp.Body.Close()
-	if readErr != nil {
-		t.Fatalf("read inferred create response error = %v", readErr)
-	}
-	if closeErr != nil {
-		t.Errorf("close inferred create response error = %v", closeErr)
-	}
-	if inferredResp.StatusCode != http.StatusCreated {
-		t.Fatalf(
-			"inferred create status = %d, want %d; body=%s",
-			inferredResp.StatusCode,
-			http.StatusCreated,
-			strings.TrimSpace(string(inferredPayload)),
+	createAsParent := func(workspacePath string) compozycontract.SessionResponse {
+		t.Helper()
+		body, err := json.Marshal(compozycontract.CreateSessionRequest{
+			AgentName:     parent.AgentName,
+			WorkspacePath: workspacePath,
+		})
+		if err != nil {
+			t.Fatalf("marshal inferred create request error = %v", err)
+		}
+		response := mustUnixRequest(
+			t,
+			runtimeHarness.UDSClient,
+			http.MethodPost,
+			runtimeHarness.UDSURL("/api/sessions"),
+			body,
+			map[string]string{
+				agentidentity.HeaderSessionID: parent.ID,
+				agentidentity.HeaderAgent:     parent.AgentName,
+			},
 		)
+		payload, readErr := io.ReadAll(response.Body)
+		closeErr := response.Body.Close()
+		if readErr != nil {
+			t.Fatalf("read inferred create response error = %v", readErr)
+		}
+		if closeErr != nil {
+			t.Errorf("close inferred create response error = %v", closeErr)
+		}
+		if response.StatusCode != http.StatusCreated {
+			t.Fatalf(
+				"inferred create status = %d, want %d; body=%s",
+				response.StatusCode,
+				http.StatusCreated,
+				strings.TrimSpace(string(payload)),
+			)
+		}
+		var created compozycontract.SessionResponse
+		if err := json.Unmarshal(payload, &created); err != nil {
+			t.Fatalf("decode inferred create response error = %v", err)
+		}
+		return created
 	}
-	var inferredChild compozycontract.SessionResponse
-	if err := json.Unmarshal(inferredPayload, &inferredChild); err != nil {
-		t.Fatalf("decode inferred create response error = %v", err)
-	}
+	inferredChild := createAsParent(runtimeHarness.WorkspaceRoot)
 	if inferredChild.Session.Lineage == nil ||
 		inferredChild.Session.Lineage.ParentSessionID != parent.ID {
 		t.Fatalf(
 			"identity-inferred child lineage = %#v, want caller parent %q",
 			inferredChild.Session.Lineage,
 			parent.ID,
+		)
+	}
+	// Invariant: an inferred parent never refuses a creation in another workspace, and never crosses it.
+	elsewhere := createAsParent(t.TempDir())
+	if elsewhere.Session.WorkspaceID == parent.WorkspaceID ||
+		(elsewhere.Session.Lineage != nil && elsewhere.Session.Lineage.ParentSessionID != "") {
+		t.Fatalf(
+			"session in another workspace = %q with lineage %#v, want no parent",
+			elsewhere.Session.WorkspaceID,
+			elsewhere.Session.Lineage,
 		)
 	}
 
@@ -1856,7 +2115,7 @@ func assertTransportSessionProvenanceParity(
 		{name: "UDS", request: runtimeHarness.UDSJSON},
 		{name: "HTTP", request: runtimeHarness.HTTPJSON},
 	} {
-		for _, text := range []string{"ος", "i̇"} {
+		for _, text := range []string{"ος", "i̇ ος"} {
 			var visibleMatches compozycontract.SessionCatalogResponse
 			path := rootQuery + "&skip_total=true&search_fields=title_agent&q=" + url.QueryEscape(text)
 			if err := read.request(ctx, http.MethodGet, path, nil, &visibleMatches); err != nil {
@@ -3138,7 +3397,7 @@ func waitForTransportAutomationRun(
 ) compozycontract.RunPayload {
 	t.Helper()
 
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -3149,7 +3408,7 @@ func waitForTransportAutomationRun(
 	)
 	for {
 		run, err := fetch(waitCtx)
-		if err == nil && run.ID == runID {
+		if err == nil && run.ID == runID && run.EndedAt != nil {
 			return run
 		}
 		lastErr = err
@@ -3571,7 +3830,9 @@ func TestUDSTransportSessionNavigationMatchesAllPublicSurfaces(t *testing.T) {
 				t.Fatalf("prompt %d: %v", i, err)
 			}
 		}
-		for _, suffix := range []string{"search?q=question&limit=2", "outline"} {
+		for _, suffix := range []string{
+			"search?q=question&limit=2", "search?q=question&limit=2&match=words", "outline",
+		} {
 			path := transportHarnessSessionPath(t, h, created.ID, "/transcript/"+suffix)
 			var httpValue, udsValue any
 			if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &httpValue); err != nil {
@@ -3591,6 +3852,9 @@ func TestUDSTransportSessionNavigationMatchesAllPublicSurfaces(t *testing.T) {
 				args = []string{"session", "search", created.ID, "question", "--limit", "2", "-o", "json"}
 				nativeID = "compozy__session_search"
 				input["q"], input["limit"] = "question", 2
+				if strings.HasSuffix(suffix, "match=words") {
+					args, input["match"] = append(args, "--match", "words"), "words"
+				}
 			}
 			if err := h.CLI.RunJSON(ctx, &cliValue, args...); err != nil {
 				t.Fatal(err)
@@ -3653,7 +3917,138 @@ func TestUDSTransportSessionNavigationMatchesAllPublicSurfaces(t *testing.T) {
 			t.Fatalf("full outline = %#v", outline)
 		}
 		assertTransportNavigationBoundaries(t, ctx, h, created)
+		assertTransportSearchAcrossSessions(t, ctx, h, created)
 	})
+}
+
+// assertTransportSearchAcrossSessions compares the sessions, and not the complete answers, because the
+// score of a message changes with its age.
+func assertTransportSearchAcrossSessions(
+	t *testing.T,
+	ctx context.Context,
+	h *e2etest.RuntimeHarness,
+	created compozycontract.SessionPayload,
+) {
+	t.Helper()
+	other, err := h.CreateSession(
+		ctx,
+		compozycontract.CreateSessionRequest{AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PromptSession(ctx, other.ID, "question 000"); err != nil {
+		t.Fatal(err)
+	}
+	// A session is in one group: by its title when the title matches, or by its messages.
+	counts := func(response *compozycontract.SessionSearchResponse) map[string]int {
+		found := make(map[string]int)
+		for index := range response.Sessions {
+			if row := &response.Sessions[index]; row.Match != nil {
+				found[row.Session.ID] = row.MatchCount
+			}
+		}
+		for index := range response.Messages {
+			found[response.Messages[index].Session.ID] = response.Messages[index].MatchCount
+		}
+		return found
+	}
+	want := map[string]int{created.ID: 105, other.ID: 1}
+	path := "/api/sessions/search?q=question&workspace_id=" + url.QueryEscape(created.WorkspaceID)
+	testutil.Eventually(t, "every message in the text index", 30*time.Second, func() bool {
+		var response compozycontract.SessionSearchResponse
+		err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &response)
+		return err == nil && response.Index.State == compozycontract.SessionSearchIndexReady &&
+			maps.Equal(counts(&response), want)
+	})
+	var overUDS, overCLI compozycontract.SessionSearchResponse
+	if err := h.UDSJSON(ctx, http.MethodGet, path, nil, &overUDS); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CLI.RunJSON(
+		ctx, &overCLI, "session", "search", "--all", "question", "--workspace", created.WorkspaceID, "-o", "json",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(counts(&overUDS), want) || !maps.Equal(counts(&overCLI), want) {
+		t.Fatalf("UDS = %v, CLI = %v, want %v", counts(&overUDS), counts(&overCLI), want)
+	}
+
+	previewPath := "/api/sessions/search/preview?q=question&from=me&session_id=" + url.QueryEscape(created.ID)
+	var first compozycontract.SessionSearchPreviewResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, previewPath, nil, &first); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Matches) != 50 || first.MatchOffset != 0 || first.MatchCount != 105 {
+		t.Fatalf("preview = %d matches at %d of %d", len(first.Matches), first.MatchOffset, first.MatchCount)
+	}
+	previewPath += "&sequence=" + strconv.FormatInt(first.Matches[49].Sequence, 10)
+	var next, nextOverUDS compozycontract.SessionSearchPreviewResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, previewPath, nil, &next); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UDSJSON(ctx, http.MethodGet, previewPath, nil, &nextOverUDS); err != nil {
+		t.Fatal(err)
+	}
+	if next.MatchOffset != 24 || !reflect.DeepEqual(next, nextOverUDS) {
+		t.Fatalf("next preview over HTTP = %+v, over UDS = %+v", next, nextOverUDS)
+	}
+
+	input, err := json.Marshal(map[string]any{"q": "question", "workspace": created.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(caller string) map[string]int {
+		t.Helper()
+		var invoked compozycontract.ToolInvokeResponse
+		if err := h.UDSJSON(
+			ctx, http.MethodPost, "/api/tools/compozy__session_search_all/invoke",
+			compozycontract.ToolInvokeRequest{SessionID: caller, WorkspaceID: created.WorkspaceID, Input: input},
+			&invoked,
+		); err != nil {
+			t.Fatal(err)
+		}
+		var response compozycontract.SessionSearchToolResponse
+		if err := json.Unmarshal(invoked.Result.Structured, &response); err != nil {
+			t.Fatalf("decode tool result: %v, result = %+v", err, invoked)
+		}
+		found := make(map[string]int)
+		for index := range response.Sessions {
+			if row := &response.Sessions[index]; row.Match != nil {
+				found[row.SessionID] = row.MatchCount
+			}
+		}
+		for index := range response.Messages {
+			found[response.Messages[index].SessionID] = response.Messages[index].MatchCount
+		}
+		return found
+	}
+	if got := invoke(""); !maps.Equal(got, want) {
+		t.Fatalf("tool sessions = %v, want %v", got, want)
+	}
+	if got := invoke(created.ID); !maps.Equal(got, map[string]int{other.ID: 1}) {
+		t.Fatalf("tool sessions for the caller = %v, want only the other session", got)
+	}
+
+	// The index belongs to the operator: an agent neither reads its totals nor starts a build.
+	agent := map[string]string{
+		agentidentity.HeaderSessionID: created.ID, agentidentity.HeaderAgent: created.AgentName,
+	}
+	for _, denied := range []struct{ method, path string }{
+		{http.MethodGet, "/api/sessions/search/index"},
+		{http.MethodPost, "/api/sessions/search/index/rebuild"},
+	} {
+		response := mustUnixRequest(t, h.UDSClient, denied.method, h.UDSURL(denied.path), nil, agent)
+		var refusal compozycontract.ErrorPayload
+		err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&refusal)
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || response.StatusCode != http.StatusForbidden || refusal.Code != "agent_scope_denied" {
+			t.Fatalf("%s %s = %d %+v, error = %v, want agent_scope_denied",
+				denied.method, denied.path, response.StatusCode, refusal, err)
+		}
+	}
 }
 
 func writeTransportNavigationFixture(t *testing.T) string {
@@ -3739,6 +4134,189 @@ func assertTransportNavigationBoundaries(
 		if strings.Contains(stdout, "question 000") || strings.Contains(stdout, "reply 000") {
 			t.Fatalf("foreign workspace leaked history: %s", stdout)
 		}
+	}
+}
+
+// Invariant: the session trace has the same body on HTTP, UDS, CLI and the native tool, and a
+// session that the caller cannot read has the same answer as a missing one.
+func TestUDSTransportSessionTraceMatchesAllPublicSurfaces(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should return one trace on four surfaces and hide other sessions [IT-010 IT-012]", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: writeTransportTraceFixture(t), FixtureAgent: "trace-runner", AgentName: "trace-runner",
+		}}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		created, err := h.CreateSession(
+			ctx, compozycontract.CreateSessionRequest{AgentName: "trace-runner", WorkspacePath: h.WorkspaceRoot},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.PromptSession(ctx, created.ID, "run the tools"); err != nil {
+			t.Fatal(err)
+		}
+
+		path := transportHarnessSessionPath(t, h, created.ID, "/trace")
+		var page compozycontract.SessionTraceResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path+"?limit=50", nil, &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.SessionID != created.ID || len(page.Turns) != 1 || page.Turns[0].EndedAt == nil {
+			t.Fatalf("trace = %+v, want one finished turn", page)
+		}
+		statuses := make(map[string]transcriptpkg.TraceStatus)
+		for _, call := range page.Turns[0].Calls {
+			statuses[call.ID] = call.Status
+		}
+		wantStatuses := map[string]transcriptpkg.TraceStatus{
+			"trace-edit": transcriptpkg.TraceStatusDone, "trace-run": transcriptpkg.TraceStatusFailed,
+			"trace-read": transcriptpkg.TraceStatusDone,
+		}
+		if !reflect.DeepEqual(statuses, wantStatuses) {
+			t.Fatalf("call states = %v, want %v", statuses, wantStatuses)
+		}
+
+		var httpValue, udsValue, cliValue, nativeValue any
+		if err := h.HTTPJSON(ctx, http.MethodGet, path+"?limit=50", nil, &httpValue); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.UDSJSON(ctx, http.MethodGet, path+"?limit=50", nil, &udsValue); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.CLI.RunJSON(
+			ctx, &cliValue, "session", "trace", created.ID, "--limit", "50", "-o", "json",
+		); err != nil {
+			t.Fatal(err)
+		}
+		input, err := json.Marshal(map[string]any{
+			"workspace": created.WorkspaceID, "session_id": created.ID, "limit": 50,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var native compozycontract.ToolInvokeResponse
+		if err := h.CLI.RunJSON(
+			ctx, &native, "tool", "invoke", "compozy__session_trace", "--input", string(input), "-o", "json",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(native.Result.Structured, &nativeValue); err != nil {
+			t.Fatalf("native decode: %v result=%+v", err, native)
+		}
+		for surface, value := range map[string]any{"UDS": udsValue, "CLI": cliValue, "native": nativeValue} {
+			if !reflect.DeepEqual(value, httpValue) {
+				t.Fatalf("%s trace = %#v, want the HTTP body %#v", surface, value, httpValue)
+			}
+		}
+		assertTransportTraceBoundaries(t, ctx, h, created)
+	})
+}
+
+func writeTransportTraceFixture(t *testing.T) string {
+	t.Helper()
+	tool := func(id, title, kind, status string, input map[string]any) map[string]any {
+		return map[string]any{
+			"kind": "tool_call", "tool_call_id": id, "title": title, "tool_kind": kind, "status": status,
+			"raw_input": input, "content_text": "output of " + id,
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"version": 2, "agents": []map[string]any{{
+		"name": "trace-runner", "provider": "claude", "permissions": "approve-all", "prompt": "Run the tools.",
+		"turns": []map[string]any{{
+			"name":  "trace",
+			"match": map[string]any{"turn_source": "user", "user_text": "run the tools"},
+			"steps": []map[string]any{
+				tool("trace-edit", "Edit", "edit", "completed", map[string]any{"file_path": "src/a.go"}),
+				tool("trace-run", "Bash", "execute", "failed", map[string]any{"command": "go test ./..."}),
+				tool("trace-read", "Read", "read", "completed", map[string]any{"file_path": "src/b.go"}),
+				{"kind": "assistant", "text": "The tools ran."},
+			},
+		}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "trace.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func assertTransportTraceBoundaries(
+	t *testing.T,
+	ctx context.Context,
+	h *e2etest.RuntimeHarness,
+	created compozycontract.SessionPayload,
+) {
+	t.Helper()
+	var other compozycontract.WorkspaceResponse
+	if err := h.UDSJSON(
+		ctx, http.MethodPost, "/api/workspaces",
+		compozycontract.CreateWorkspaceRequest{RootDir: t.TempDir(), Name: "trace-other"}, &other,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UDSJSON(
+		ctx, http.MethodPost, "/api/profiles", compozycontract.CreateProfileRequest{Name: "trace-other"}, nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	path := transportHarnessSessionPath(t, h, created.ID, "/trace")
+	assertRefused := func(target string, status int, want compozycontract.ErrorPayload) {
+		t.Helper()
+		for _, transport := range []struct {
+			client *http.Client
+			url    string
+		}{{h.HTTPClient, h.HTTPURL(target)}, {h.UDSClient, h.UDSURL(target)}} {
+			resp := mustUnixRequest(t, transport.client, http.MethodGet, transport.url, nil, nil)
+			body := readAndCloseHTTPBody(t, resp)
+			var payload compozycontract.ErrorPayload
+			if err := json.Unmarshal(body, &payload); err != nil {
+				t.Fatalf("decode %s: %v body=%s", target, err, body)
+			}
+			if resp.StatusCode != status || payload.Code != want.Code || payload.Field != want.Field ||
+				payload.Error == "" {
+				t.Fatalf("GET %s = %d %s, want %d %+v", target, resp.StatusCode, body, status, want)
+			}
+		}
+	}
+	missing := compozycontract.ErrorPayload{Code: "session_not_found"}
+	assertRefused(path+"?limit=1001", http.StatusBadRequest,
+		compozycontract.ErrorPayload{Code: "invalid_input", Field: "limit"})
+	assertRefused("/api/workspaces/"+other.Workspace.ID+"/sessions/"+created.ID+"/trace", http.StatusNotFound, missing)
+	assertRefused(path+"?profile=trace-other", http.StatusNotFound, missing)
+
+	invoke := func(workspaceID string) {
+		t.Helper()
+		input, err := json.Marshal(map[string]any{"workspace": workspaceID, "session_id": created.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, err := h.CLI.Run(
+			ctx, "tool", "invoke", "compozy__session_trace", "--input", string(input), "-o", "json",
+		)
+		if err == nil || strings.Contains(stdout, "trace-edit") {
+			t.Fatalf("native trace for workspace %s = %v %s %s, want a refusal", workspaceID, err, stdout, stderr)
+		}
+	}
+	invoke(other.Workspace.ID)
+
+	if err := h.StopSession(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	deletePath := transportHarnessSessionPath(t, h, created.ID, "")
+	if err := h.UDSJSON(ctx, http.MethodDelete, deletePath, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertRefused(path, http.StatusNotFound, missing)
+	invoke(created.WorkspaceID)
+	stdout, _, err := h.CLI.Run(ctx, "session", "trace", created.ID, "-o", "json")
+	if err == nil || strings.Contains(stdout, "trace-edit") {
+		t.Fatalf("CLI trace of a deleted session = %v %s, want a refusal", err, stdout)
 	}
 }
 
@@ -4130,4 +4708,767 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 
 		},
 	)
+}
+
+// IT-016 uses a single profile and daemon so each transport observes the previous edit.
+func TestUDSTransportSessionLabels(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should deny labeled lists and facets without the session list grant", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: writeTransportNavigationFixture(t), FixtureAgent: "navigation-runner",
+			AgentName: "catalog-reader", Tools: []string{"compozy__session_label_catalog"},
+		}}})
+		caller, err := h.CreateSession(t.Context(), compozycontract.CreateSessionRequest{
+			AgentName: "catalog-reader", WorkspacePath: h.WorkspaceRoot,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: caller.ID,
+			agentidentity.HeaderAgent:     caller.AgentName,
+		}
+		for _, route := range []struct {
+			client *http.Client
+			url    func(string) string
+		}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+			for _, path := range []string{
+				"/api/sessions?all_workspaces=true&unlabeled=true",
+				"/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions?unlabeled=true",
+				"/api/sessions/facets?all_workspaces=true&unlabeled=true",
+			} {
+				resp := mustUnixRequest(t, route.client, http.MethodGet, route.url(path), nil, headers)
+				var refusal compozycontract.ErrorPayload
+				err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&refusal)
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+				if err != nil || resp.StatusCode != http.StatusForbidden || refusal.Code != "session_label_forbidden" {
+					t.Fatalf("%s: status %d, code %q, err %v", route.url(path), resp.StatusCode, refusal.Code, err)
+				}
+			}
+		}
+	})
+	t.Run("Should continue ordinary and projected pages over UDS after pinning the HTTP boundary", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath:  writeTransportNavigationFixture(t),
+				FixtureAgent: "navigation-runner",
+				AgentName:    "navigation-runner",
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		var ids []string
+		for _, name := range []string{"First", "Boundary", "Newest"} {
+			v, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+				AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot, Name: name,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, v.ID)
+		}
+		assertDisplacedLabelThread(t, h, ids)
+		base := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) + "&sort=created&limit=2&pinned=exclude"
+		var paths []string
+		for _, path := range []string{base, base + "&include_labels=true"} {
+			var head compozycontract.SessionCatalogResponse
+			if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &head); err != nil {
+				t.Fatal(err)
+			}
+			if len(head.Sessions) != 2 || head.Sessions[0].ID != ids[2] || head.Sessions[1].ID != ids[1] ||
+				!head.Page.HasMore || head.Page.NextCursor == "" {
+				t.Fatalf(
+					"unexpected HTTP page for %s: %d sessions, has_more=%v",
+					path,
+					len(head.Sessions),
+					head.Page.HasMore,
+				)
+			}
+			paths = append(paths, path+"&cursor="+url.QueryEscape(head.Page.NextCursor))
+		}
+		var pinned compozycontract.SessionResponse
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPost,
+			transportHarnessSessionPath(t, h, ids[1], "/pin"),
+			nil,
+			&pinned,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if pinned.Session.ID != ids[1] || pinned.Session.PinnedAt == nil {
+			t.Fatal("boundary session was not pinned")
+		}
+		for i, path := range paths {
+			var tail compozycontract.SessionCatalogResponse
+			if err := h.UDSJSON(ctx, http.MethodGet, path, nil, &tail); err != nil {
+				t.Fatalf("include_labels=%v: %v", i == 1, err)
+			}
+			if len(tail.Sessions) != 1 || tail.Sessions[0].ID != ids[0] || tail.Page.HasMore ||
+				tail.Page.NextCursor != "" {
+				t.Fatalf("include_labels=%v: expected only the oldest session after the pinned boundary", i == 1)
+			}
+		}
+	})
+	t.Run("Should preserve settled owner activity across renames and child-only pages", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath:  writeTransportNavigationFixture(t),
+			FixtureAgent: "navigation-runner",
+			AgentName:    "navigation-runner",
+		}}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		create := func(name, parent string) string {
+			t.Helper()
+			v, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+				AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot, Name: name, ParentSessionID: parent,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.PromptSession(ctx, v.ID, "question 000"); err != nil {
+				t.Fatal(err)
+			}
+			return v.ID
+		}
+		older := create("First project", "")
+		// Freeze the owner's durable activity before starting a later turn on the live child.
+		if err := h.StopSession(ctx, older); err != nil {
+			t.Fatal(err)
+		}
+		child := create("Needle", older)
+		newer := create("Second project", "")
+		path := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) + "&sort=last_activity&limit=1"
+		read := func(query string, uds bool) compozycontract.SessionCatalogResponse {
+			t.Helper()
+			var page compozycontract.SessionCatalogResponse
+			get := h.HTTPJSON
+			if uds {
+				get = h.UDSJSON
+			}
+			if err := get(ctx, http.MethodGet, path+query, nil, &page); err != nil || len(page.Sessions) == 0 {
+				t.Fatalf("read %q returned %d sessions, err %v", query, len(page.Sessions), err)
+			}
+			return page
+		}
+		const threads = "&label_view=threads"
+		before := read(threads+"&q=Needle", false)
+		if len(before.Ancestors) != 1 || before.Ancestors[0].ID != older || before.Sessions[0].ID != child {
+			t.Fatalf(
+				"child-only search returned %d ancestors and first match %s",
+				len(before.Ancestors),
+				before.Sessions[0].ID,
+			)
+		}
+		var renamed compozycontract.SessionResponse
+		if err := h.UDSJSON(ctx, http.MethodPatch, transportHarnessSessionPath(t, h, older, ""),
+			compozycontract.RenameSessionRequest{Name: "Edited metadata"}, &renamed); err != nil {
+			t.Fatal(err)
+		}
+		head := read(threads, false)
+		if head.Sessions[0].ID != newer || !head.Page.HasMore || head.Page.NextCursor == "" {
+			t.Fatalf(
+				"first thread %s, has more %v, want newer activity followed by renamed owner",
+				head.Sessions[0].ID,
+				head.Page.HasMore,
+			)
+		}
+		next := read(threads+"&cursor="+url.QueryEscape(head.Page.NextCursor), true)
+		owner := next.Sessions[0]
+		recent := head.Sessions[0]
+		t.Logf("settled owner activity=%v health=%v sort=%v updated=%v, newer sort=%v updated=%v",
+			owner.Activity != nil, owner.Health != nil, owner.LabelLastActivityAt, owner.UpdatedAt,
+			recent.LabelLastActivityAt, recent.UpdatedAt)
+		if next.Page.HasMore || owner.ID != older || owner.Name != "Edited metadata" ||
+			!owner.UpdatedAt.After(recent.UpdatedAt) || owner.Activity != nil ||
+			owner.LabelLastActivityAt == nil || recent.LabelLastActivityAt == nil ||
+			!owner.LabelLastActivityAt.Before(*recent.LabelLastActivityAt) ||
+			!reflect.DeepEqual(owner.LabelLastActivityAt, before.Ancestors[0].LabelLastActivityAt) {
+			t.Fatal("last_activity did not preserve the original owner key across the page boundary and rename")
+		}
+		row := read("&label_view=rows&q=Needle", true).Sessions[0]
+		if row.ID != child || row.LabelLastActivityAt == nil ||
+			!row.LabelLastActivityAt.After(*owner.LabelLastActivityAt) {
+			t.Fatalf("row %s root %s activity %v updated %v, want child %s newer than %v",
+				row.ID, row.LabelRootID, row.LabelLastActivityAt, row.UpdatedAt, child, owner.LabelLastActivityAt)
+		}
+		if ordinary := read("", false).Sessions[0]; ordinary.LabelLastActivityAt != nil {
+			t.Fatal("ordinary page exposed label sort metadata")
+		}
+	})
+	t.Run("Should reject descendant edits and conceal the root across HTTP and UDS", func(t *testing.T) {
+		t.Parallel()
+		fixture := transportMockFixturePath(t, "native_tool_delegate_fixture.json")
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: "subagent-delegator", AgentName: "subagent-delegator"},
+			{FixturePath: fixture, FixtureAgent: "subagent-worker", AgentName: "subagent-worker"},
+			{
+				FixturePath:  writeTransportNavigationFixture(t),
+				FixtureAgent: "navigation-runner",
+				AgentName:    "navigation-runner",
+			},
+			{
+				FixturePath:  transportMockFixturePath(t, "attention_truth_fixture.json"),
+				FixtureAgent: "attention",
+				AgentName:    "attention",
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		create := func(agent, parent string) compozycontract.SessionPayload {
+			t.Helper()
+			v, err := h.CreateSession(
+				ctx,
+				compozycontract.CreateSessionRequest{
+					AgentName:       agent,
+					WorkspacePath:   h.WorkspaceRoot,
+					ParentSessionID: parent,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		root := create("subagent-delegator", "")
+		child := create("navigation-runner", root.ID)
+		grandchild := create("navigation-runner", child.ID)
+		// Finish delegation before the child's early-stop alarm can start a synthetic turn on the root.
+		if _, err := h.PromptSession(ctx, root.ID, "delegate child work"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.PromptSession(ctx, child.ID, "question 000"); err != nil {
+			t.Fatal(err)
+		}
+		var continued compozycontract.SessionDeriveResponse
+		if err := h.UDSJSON(
+			ctx,
+			http.MethodPost,
+			transportHarnessSessionPath(t, h, child.ID, "/continue"),
+			compozycontract.ContinueSessionRequest{
+				AgentName:      child.AgentName,
+				IdempotencyKey: "label-child-continuation",
+			},
+			&continued,
+		); err != nil || continued.Session == nil {
+			t.Fatalf("continued child %+v %v", continued, err)
+		}
+		var roster compozycontract.SubagentListPayload
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodGet,
+			transportHarnessSessionPath(t, h, root.ID, "/subagents"),
+			nil,
+			&roster,
+		); err != nil || len(roster.Subagents) != 1 ||
+			roster.Subagents[0].ChildSessionID == nil {
+			t.Fatalf("visible delegation %+v %v", roster, err)
+		}
+		for _, id := range []string{child.ID, grandchild.ID, continued.Session.ID, *roster.Subagents[0].ChildSessionID} {
+			assertLabelTransportOwner(t, h, id, root.ID, nil)
+		}
+		foreign, err := h.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{Scope: "user", AgentName: "attention"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: foreign.ID,
+			agentidentity.HeaderAgent:     foreign.AgentName,
+		}
+		assertLabelTransportOwner(t, h, grandchild.ID, root.ID, headers)
+		assertLabelTransportOwner(t, h, "missing-child", root.ID, headers)
+		for _, method := range []string{http.MethodGet, http.MethodPatch} {
+			for _, route := range []struct {
+				client *http.Client
+				url    func(string) string
+			}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+				var previous []byte
+				for _, id := range []string{grandchild.ID, "missing-child"} {
+					var body []byte
+					if method == http.MethodPatch {
+						body = []byte(`{"catalog_revision":"c0","expected_revision":"r0","add":["missing"]}`)
+					}
+					response := mustUnixRequest(
+						t,
+						route.client,
+						method,
+						route.url("/api/workspaces/@user/sessions/"+id+"/labels"),
+						body,
+						nil,
+					)
+					data, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+					if closeErr := response.Body.Close(); closeErr != nil {
+						t.Fatal(closeErr)
+					}
+					if err != nil || response.StatusCode != http.StatusNotFound ||
+						!bytes.Contains(data, []byte("session_label_not_found")) ||
+						bytes.Contains(data, []byte(root.ID)) ||
+						previous != nil && !bytes.Equal(data, previous) {
+						t.Fatalf("User scope %s status %d %s %v", method, response.StatusCode, data, err)
+					}
+					previous = data
+				}
+			}
+		}
+		var state store.RootLabels
+		if err := h.UDSJSON(
+			ctx,
+			http.MethodGet,
+			transportHarnessSessionPath(t, h, root.ID, "/labels"),
+			nil,
+			&state,
+		); err != nil || state.Revision != "r0" ||
+			len(state.LabelIDs) != 0 {
+			t.Fatalf("unchanged owner %+v %v", state, err)
+		}
+	})
+	t.Run("Should share guarded edits and ranked threads across HTTP UDS CLI and native tools", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath: writeTransportNavigationFixture(
+					t,
+				),
+				FixtureAgent: "navigation-runner",
+				AgentName:    "navigation-runner",
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		created, err := h.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := transportHarnessSessionPath(t, h, created.ID, "/labels")
+		child, err := h.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{
+				AgentName:       created.AgentName,
+				WorkspacePath:   h.WorkspaceRoot,
+				ParentSessionID: created.ID,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertLabelTransportOwner(t, h, child.ID, created.ID, nil)
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: created.ID,
+			agentidentity.HeaderAgent:     created.AgentName,
+		}
+		for _, action := range []struct {
+			method, path string
+			status       int
+		}{{http.MethodGet, "/api/session-labels", 200}, {http.MethodPost, "/api/session-labels/edits", 403}} {
+			resp := mustUnixRequest(
+				t,
+				h.UDSClient,
+				action.method,
+				h.UDSURL(action.path),
+				[]byte(`{"op":"create_label","expected_revision":"c0","name":"Rejected"}`),
+				headers,
+			)
+			body, err := io.ReadAll(resp.Body)
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil || resp.StatusCode != action.status ||
+				action.status == 403 && !bytes.Contains(body, []byte("session_label_forbidden")) {
+				t.Fatalf("agent %s status %d %s %v", action.path, resp.StatusCode, body, err)
+			}
+		}
+
+		cli := func(v any, args ...string) {
+			t.Helper()
+			if err := h.CLI.RunJSON(ctx, v, append(args, "-o", "json")...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		invoke := func(v any, tool string, input map[string]any) {
+			t.Helper()
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out compozycontract.ToolInvokeResponse
+			cli(&out, "tool", "invoke", "compozy__session_"+tool, "--input", string(raw))
+			if input["result_view"] == "compact" {
+				var compact struct {
+					Sessions []struct {
+						IDs         []string             `json:"label_ids"`
+						Definitions []store.SessionLabel `json:"session_labels"`
+					} `json:"sessions"`
+				}
+				if err := json.Unmarshal(
+					out.Result.Structured,
+					&compact,
+				); err != nil || len(compact.Sessions) != 2 || !slices.Equal(compact.Sessions[0].IDs, input["label"].([]string)) || compact.Sessions[0].Definitions != nil ||
+					compact.Sessions[1].IDs != nil {
+					t.Fatalf("compact labels %+v %v", compact, err)
+				}
+			}
+			if err := json.Unmarshal(out.Result.Structured, v); err != nil {
+				t.Fatalf("%s: %v (%+v)", tool, err, out)
+			}
+		}
+		var g, first, second store.SessionLabelResult
+		cli(&g, "session", "label-group", "create", "Priority", "--mode", "single")
+		if g.Group == nil || g.Group.NameKey != "priority" || g.Revision != "c1" {
+			t.Fatalf("group %+v", g)
+		}
+		cli(&first, "session", "label", "create", "High", "--group", g.Group.ID)
+		invoke(
+			&second,
+			"label_manage",
+			map[string]any{
+				"op":                "create_label",
+				"name":              "Urgent",
+				"group_id":          g.Group.ID,
+				"expected_revision": first.Revision,
+			},
+		)
+		var catalog, uds, tools, commands store.SessionLabelCatalog
+		if err := h.HTTPJSON(ctx, http.MethodGet, "/api/session-labels", nil, &catalog); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.UDSJSON(ctx, http.MethodGet, "/api/session-labels", nil, &uds); err != nil {
+			t.Fatal(err)
+		}
+		invoke(&tools, "label_catalog", map[string]any{})
+		cli(&commands, "session", "label", "list")
+		if len(catalog.Labels) != 2 || catalog.Labels[1].NameKey != "urgent" || !reflect.DeepEqual(catalog, uds) ||
+			!reflect.DeepEqual(tools, catalog) ||
+			!reflect.DeepEqual(commands, catalog) {
+			t.Fatalf("catalog mismatch %+v %+v %+v %+v", catalog, uds, tools, commands)
+		}
+		input := map[string]any{"workspace": created.WorkspaceID, "session_id": created.ID}
+		var initial, changed, stored, actual store.RootLabels
+		invoke(&initial, "labels_get", input)
+		if initial.Revision != "r0" || initial.CatalogRevision != second.Revision {
+			t.Fatalf("initial %+v", initial)
+		}
+		patch := store.RootLabelChange{
+			ExpectedRevision: initial.Revision,
+			CatalogRevision:  catalog.Revision,
+			Add:              []string{first.Label.ID},
+		}
+		if err := h.UDSJSON(ctx, http.MethodPatch, root, patch, &changed); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.HTTPJSON(ctx, http.MethodGet, root, nil, &stored); err != nil {
+			t.Fatal(err)
+		}
+		cli(&actual, "session", "labels", "get", created.ID)
+		if changed.Revision != "r1" || !reflect.DeepEqual(changed, stored) || !reflect.DeepEqual(actual, stored) {
+			t.Fatalf("root %+v %+v %+v", changed, stored, actual)
+		}
+		input["expected_revision"], input["catalog_revision"], input["add"] = "r1", catalog.Revision, []string{
+			second.Label.ID,
+		}
+		invoke(&changed, "labels_update", input)
+		if changed.Revision != "r2" || !slices.Equal(changed.LabelIDs, []string{second.Label.ID}) {
+			t.Fatalf("update %+v", changed)
+		}
+		var page compozycontract.SessionCatalogResponse
+		order := []string{second.Label.ID, first.Label.ID}
+		cli(
+			&page,
+			"session",
+			"list",
+			"--label-view",
+			"threads",
+			"--label",
+			second.Label.ID,
+			"--sort",
+			"label",
+			"--label-sort-group",
+			g.Group.ID,
+			"--label-group-by",
+			g.Group.ID,
+			"--label-catalog-revision",
+			catalog.Revision,
+			"--label-sort-order",
+			order[0],
+			"--label-sort-order",
+			order[1],
+			"--limit",
+			"1",
+		)
+		for _, view := range []string{"cli", "full", "compact"} {
+			if view != "cli" {
+				page = compozycontract.SessionCatalogResponse{}
+				invoke(
+					&page,
+					"list",
+					map[string]any{
+						"workspace":              created.WorkspaceID,
+						"label_view":             "threads",
+						"label":                  []string{second.Label.ID},
+						"sort":                   "label",
+						"label_sort_group":       g.Group.ID,
+						"label_group_by":         g.Group.ID,
+						"label_catalog_revision": catalog.Revision,
+						"label_sort_order":       order,
+						"limit":                  1,
+						"result_view":            view,
+					},
+				)
+			}
+			if page.Page.Unit != "thread" || page.LabelCatalogRevision != catalog.Revision ||
+				len(page.LabelBuckets) != 3 ||
+				len(page.Sessions) != 2 ||
+				page.Sessions[1].LabelRootID != created.ID ||
+				page.Sessions[0].LabelRootID != created.ID ||
+				page.Sessions[0].LabelLastActivityAt != nil ||
+				page.Sessions[0].LabelSortKey == nil ||
+				page.Sessions[0].LabelSortKey.Position == nil ||
+				*page.Sessions[0].LabelSortKey.Position != 0 {
+				t.Fatalf("%s page %+v", view, page)
+			}
+		}
+		var byActivity compozycontract.SessionCatalogResponse
+		cli(&byActivity, "session", "list", "--label-view", "threads", "--sort", "last_activity", "--label", order[0])
+		if len(byActivity.Sessions) != 2 || byActivity.Sessions[0].ID != created.ID ||
+			byActivity.Sessions[0].LabelLastActivityAt == nil || byActivity.Sessions[1].LabelLastActivityAt != nil {
+			t.Fatal("expected the thread activity key only on the owner in the CLI")
+		}
+		for _, view := range []string{"full", "compact"} {
+			var native compozycontract.SessionCatalogResponse
+			invoke(&native, "list", map[string]any{
+				"workspace": created.WorkspaceID, "label_view": "threads", "sort": "last_activity",
+				"label": []string{order[0]}, "result_view": view,
+			})
+			if len(native.Sessions) != 2 || native.Sessions[0].ID != created.ID ||
+				!reflect.DeepEqual(
+					native.Sessions[0].LabelLastActivityAt,
+					byActivity.Sessions[0].LabelLastActivityAt,
+				) ||
+				native.Sessions[1].LabelLastActivityAt != nil {
+				t.Fatalf("%s native owner key differs from the CLI", view)
+			}
+		}
+		for _, tc := range []struct {
+			patch  store.RootLabelChange
+			status int
+			code   string
+		}{
+			{patch, 409, "stale"},
+			{store.RootLabelChange{ExpectedRevision: "r2", CatalogRevision: catalog.Revision, Add: []string{"missing"}}, 404, "not_found"},
+			{store.RootLabelChange{ExpectedRevision: "r2", CatalogRevision: catalog.Revision, ClearGroup: g.Group.ID, Add: order}, 400, "invalid"},
+		} {
+			httpErr := h.HTTPJSON(ctx, http.MethodPatch, root, tc.patch, nil)
+			udsErr := h.UDSJSON(ctx, http.MethodPatch, root, tc.patch, nil)
+			if httpErr == nil || udsErr == nil {
+				t.Fatalf("accepted %+v: %v %v", tc, httpErr, udsErr)
+			}
+			suffix := fmt.Sprintf(" status %d: ", tc.status)
+			_, a, ok := strings.Cut(httpErr.Error(), suffix)
+			_, b, _ := strings.Cut(udsErr.Error(), suffix)
+			if !ok || a != b || !strings.Contains(a, "session_label_"+tc.code) {
+				t.Fatalf("error mismatch %v %v", httpErr, udsErr)
+			}
+		}
+		_, stderr, err := h.CLI.RunInDir(
+			ctx,
+			"",
+			"session",
+			"labels",
+			"update",
+			created.ID,
+			"--if-revision",
+			"r0",
+			"--add",
+			first.Label.ID,
+		)
+		if err == nil || !strings.Contains(stderr, "session_label_stale") {
+			t.Fatalf("stale CLI %q %v", stderr, err)
+		}
+
+		for _, id := range []string{first.Label.ID, second.Label.ID} {
+			var archived store.SessionLabelResult
+			cli(&archived, "session", "label", "archive", id)
+		}
+		var archive store.SessionLabelCatalog
+		invoke(&archive, "label_catalog", map[string]any{"archived": true, "limit": 1})
+		if archive.Page == nil || !archive.Page.HasMore || archive.Page.NextCursor == "" || len(archive.Labels) != 1 {
+			t.Fatalf("expected a paged archive, got %+v", archive)
+		}
+		cursor := archive.Page.NextCursor
+		input = map[string]any{"archived": true, "limit": 1, "cursor": cursor}
+		var next store.SessionLabelCatalog
+		invoke(&next, "label_catalog", input)
+		if len(next.Labels) != 1 || next.Labels[0].ID == archive.Labels[0].ID {
+			t.Fatalf("wrong archive continuation %+v", next)
+		}
+		var restored store.SessionLabelResult
+		cli(&restored, "session", "label", "restore", archive.Labels[0].ID)
+		path := "/api/session-labels?archived=true&limit=1&cursor=" + url.QueryEscape(cursor)
+		for _, request := range []func(context.Context, string, string, any, any) error{h.HTTPJSON, h.UDSJSON} {
+			err := request(ctx, http.MethodGet, path, nil, nil)
+			if err == nil || !strings.Contains(err.Error(), " status 400: ") ||
+				!strings.Contains(err.Error(), listcursor.ErrInvalid.Error()) {
+				t.Fatalf("expired archive continuation: %v", err)
+			}
+			err = request(
+				ctx,
+				http.MethodPost,
+				"/api/tools/compozy__session_label_catalog/invoke",
+				map[string]any{"input": input},
+				nil,
+			)
+			if err == nil || !strings.Contains(err.Error(), " status 400: ") ||
+				!strings.Contains(
+					err.Error(),
+					"tool_invalid_input",
+				) || !strings.Contains(err.Error(), listcursor.ErrInvalid.Error()) {
+				t.Fatalf("expired native archive continuation: %v", err)
+			}
+		}
+	})
+}
+
+func assertDisplacedLabelThread(t *testing.T, h *e2etest.RuntimeHarness, ids []string) {
+	t.Helper()
+	ctx := t.Context()
+	revision := "c0"
+	edit := func(change store.SessionLabelEdit) store.SessionLabelResult {
+		t.Helper()
+		change.ExpectedRevision = revision
+		var result store.SessionLabelResult
+		if err := h.HTTPJSON(ctx, http.MethodPost, "/api/session-labels/edits", change, &result); err != nil {
+			t.Fatal(err)
+		}
+		revision = result.Revision
+		return result
+	}
+	group := edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+	urgent := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("Urgent")}).Label
+	high := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("High")}).Label
+	for i, id := range ids {
+		value := high.ID
+		if i == 0 {
+			value = urgent.ID
+		}
+		change := store.RootLabelChange{ExpectedRevision: "r0", CatalogRevision: revision, Add: []string{value}}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPatch,
+			transportHarnessSessionPath(t, h, id, "/labels"),
+			change,
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) +
+		"&label_view=threads&sort=label&label_sort_group=" + url.QueryEscape(group.ID) + "&limit=1"
+	// Keep an independent chain whose first root will move only after the second is read.
+	var delayed compozycontract.SessionCatalogResponse
+	delayedPath := strings.Replace(base, "&limit=1", "&limit=2", 1)
+	if err := h.HTTPJSON(ctx, http.MethodGet, delayedPath, nil, &delayed); err != nil ||
+		len(delayed.Sessions) != 2 || delayed.Sessions[0].ID != ids[0] || delayed.Sessions[1].ID != ids[2] ||
+		!delayed.Page.HasMore || delayed.Page.NextCursor == "" {
+		t.Fatalf("delayed head %+v, err %v", delayed.Page, err)
+	}
+	delayedPath += "&cursor=" + url.QueryEscape(delayed.Page.NextCursor)
+	path := base
+	for i, want := range []string{ids[0], ids[2], ids[1]} {
+		var httpPage, udsPage compozycontract.SessionCatalogResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &httpPage); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.UDSJSON(ctx, http.MethodGet, path, nil, &udsPage); err != nil {
+			t.Fatal(err)
+		}
+		for _, page := range []*compozycontract.SessionCatalogResponse{&httpPage, &udsPage} {
+			if len(page.Sessions) != 1 || page.Sessions[0].ID != want || page.Page.Total == nil ||
+				*page.Page.Total != 3 || page.Page.HasMore != (i < 2) || (page.Page.NextCursor != "") != (i < 2) {
+				t.Fatalf("page %d: want only %s, total 3, more=%v, got %+v", i, want, i < 2, page.Page)
+			}
+		}
+		if httpPage.Page.NextCursor != udsPage.Page.NextCursor {
+			t.Fatalf("page %d: HTTP and UDS disagree on the label cursor", i)
+		}
+		if i == 0 {
+			change := store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: revision, ClearGroup: group.ID}
+			if err := h.UDSJSON(
+				ctx,
+				http.MethodPatch,
+				transportHarnessSessionPath(t, h, want, "/labels"),
+				change,
+				nil,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path = base + "&cursor=" + url.QueryEscape(httpPage.Page.NextCursor)
+	}
+	for _, route := range []struct {
+		client *http.Client
+		url    func(string) string
+	}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+		resp := mustUnixRequest(t, route.client, http.MethodGet, route.url(delayedPath), nil, nil)
+		var rejection compozycontract.ErrorPayload
+		err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&rejection)
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || resp.StatusCode != http.StatusConflict || rejection.Code != "session_label_stale" {
+			t.Fatalf("delayed move: status %d, code %q, err %v", resp.StatusCode, rejection.Code, err)
+		}
+	}
+}
+
+func assertLabelTransportOwner(t *testing.T, h *e2etest.RuntimeHarness, child, root string, headers map[string]string) {
+	t.Helper()
+	path := transportHarnessSessionPath(t, h, child, "/labels")
+	for _, route := range []struct {
+		client *http.Client
+		url    func(string) string
+	}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+		for _, method := range []string{http.MethodGet, http.MethodPatch} {
+			var body []byte
+			if method == http.MethodPatch {
+				body = []byte(`{"catalog_revision":"c0","expected_revision":"r0","add":["missing"]}`)
+			}
+			resp := mustUnixRequest(t, route.client, method, route.url(path), body, headers)
+			raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var refusal compozycontract.ErrorPayload
+			if err := json.Unmarshal(raw, &refusal); err != nil {
+				t.Fatalf("%s %s decode %v", method, path, err)
+			}
+			if headers != nil {
+				// An approve-reads caller lacks the write grant before target resolution.
+				status, code := http.StatusNotFound, "session_label_not_found"
+				if method == http.MethodPatch {
+					status, code = http.StatusForbidden, "session_label_forbidden"
+				}
+				if resp.StatusCode != status || refusal.Code != code || refusal.CurrentRevision != "" ||
+					len(refusal.Details) != 0 ||
+					bytes.Contains(raw, []byte(root)) {
+					t.Fatalf("concealed %s %s status %d %s", method, path, resp.StatusCode, raw)
+				}
+			} else if resp.StatusCode != http.StatusConflict || refusal.Code != "session_label_root_required" || refusal.Details["root_id"] != root {
+				t.Fatalf("descendant %s %s status %d %s", method, path, resp.StatusCode, raw)
+			}
+		}
+	}
 }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useProfileReadScope } from "@/systems/profiles";
 import type { Connection, EdgeChange, NodeChange } from "@xyflow/react";
@@ -99,6 +100,8 @@ export function useLoopEditor(
   onPublished?: (loop: LoopDetail) => void,
   liveDataEnabled = true
 ): UseLoopEditorResult {
+  const locale = useLocale();
+
   const { destination } = useProfileReadScope();
   const enabled = workspaceId !== "" && name !== "" && liveDataEnabled;
   const loopQuery = useLoop(workspaceId, name, enabled);
@@ -262,22 +265,25 @@ export function useLoopEditor(
       annotationsMutation.mutateAsync({ workspaceId, name, data: { annotations } })
     );
 
-  const viewModel = loopEditorViewModel({
-    baseDefinition,
-    busy,
-    definitionEditable,
-    edges,
-    lint,
-    loop: loopQuery.data,
-    queryError: loopQuery.error,
-    // `isPending`, not `isLoading`: a suspended window disables the read, and a
-    // disabled read with no data yet is still waiting, not a missing Loop.
-    queryLoading: loopQuery.isPending,
-    nodes,
-    selectedNodeId,
-    view,
-    workspaceId,
-  });
+  const viewModel = loopEditorViewModel(
+    {
+      baseDefinition,
+      busy,
+      definitionEditable,
+      edges,
+      lint,
+      loop: loopQuery.data,
+      queryError: loopQuery.error,
+      // `isPending`, not `isLoading`: a suspended window disables the read, and a
+      // disabled read with no data yet is still waiting, not a missing Loop.
+      queryLoading: loopQuery.isPending,
+      nodes,
+      selectedNodeId,
+      view,
+      workspaceId,
+    },
+    locale
+  );
 
   return {
     status: viewModel.status,

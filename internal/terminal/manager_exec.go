@@ -12,7 +12,6 @@ import (
 
 	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
-	"github.com/compozy/compozy/internal/toolruntime"
 )
 
 const (
@@ -20,6 +19,8 @@ const (
 	minimumExecYield = 250 * time.Millisecond
 	maximumExecYield = 30 * time.Second
 	execCaptureLimit = 4 << 20
+	// The exec caller and the journal row each read the capture once.
+	execCaptureReaders = 2
 )
 
 type execRun struct {
@@ -34,6 +35,7 @@ type execRun struct {
 	decision         chan struct{}
 	decideOnce       sync.Once
 	releaseOnce      sync.Once
+	captureReaders   atomic.Int32
 	producer         *workspaceProducer
 	releaseCommandID func()
 }
@@ -80,9 +82,18 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	releaseMove = sync.OnceFunc(releaseMove)
 	defer releaseMove()
+	settings, err := m.execSettings(ctx, &request)
+	if err != nil {
+		return nil, err
+	}
+	releaseAdmission, err := m.admitExec(ctx, request, settings)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseAdmission()
 	lease := releaseWorktree
 	releaseWorktree = nil
-	run, err := m.startExec(ctx, request, argv, lease)
+	run, err := m.startExec(ctx, request, settings, argv, lease)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +106,8 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 			return nil, cleanupExecRun(ctx, run, err)
 		}
 		run.settlePublication()
+		// The terminal now holds the slot. A hidden command keeps its reservation until Exec returns.
+		releaseAdmission()
 	} else {
 		m.trackUnpublishedExec(run)
 	}
@@ -111,6 +124,7 @@ func (m *Service) awaitExecResult(
 ) (*ExecResult, error) {
 	timer := time.NewTimer(yield)
 	defer timer.Stop()
+	defer run.finishCaptureRead()
 	select {
 	case <-run.item.done:
 		run.settlePublication()
@@ -133,7 +147,7 @@ func (m *Service) awaitExecResult(
 		}
 		run.settlePublication()
 		return &ExecResult{
-			StillRunning: true, TerminalID: new(run.item.Info().ID),
+			StillRunning: true, InputPending: m.inputs.hasPending(run.item), TerminalID: new(run.item.Info().ID),
 			Untrusted: true, CommandID: run.commandID,
 		}, nil
 	case <-ctx.Done():
@@ -210,28 +224,31 @@ func ValidateExecYieldDuration(duration time.Duration) error {
 	return nil
 }
 
+// execSettings resolves the policy and the capabilities that apply to one command.
+func (m *Service) execSettings(ctx context.Context, request *ExecRequest) (Settings, error) {
+	capabilities, err := m.Capabilities(ctx, request.WS)
+	if err != nil {
+		return Settings{}, err
+	}
+	request.Capabilities = capabilities
+	settings, err := m.settings(ctx, request.WS, request.Actor.ProfileID)
+	if err != nil {
+		return Settings{}, fmt.Errorf("terminal: resolve exec settings: %w", err)
+	}
+	return settings, validateSettings(settings)
+}
+
 // startExec reserves command ownership and starts an exec process with the validated actor environment.
 func (m *Service) startExec(
 	ctx context.Context,
 	request ExecRequest,
+	settings Settings,
 	argv []string,
 	releaseWorktree func(),
 ) (*execRun, error) {
 	var startedProc Proc
 	defer func() { m.releaseWorktreeAfterExit(startedProc, releaseWorktree) }()
 	workspaceID := request.WS
-	var err error
-	request.Capabilities, err = m.Capabilities(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	settings, err := m.settings(ctx, workspaceID, request.Actor.ProfileID)
-	if err != nil {
-		return nil, fmt.Errorf("terminal: resolve exec settings: %w", err)
-	}
-	if err := validateSettings(settings); err != nil {
-		return nil, err
-	}
 	id, err := newTerminalID(m.entropy)
 	if err != nil {
 		return nil, err
@@ -254,7 +271,7 @@ func (m *Service) startExec(
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.prepareEnvironment(ctx, workspaceID, request.Actor, &spec)
+	release, err := m.prepareEnvironment(ctx, workspaceID, request.Actor, settings, &spec)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +290,8 @@ func (m *Service) startExec(
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
 	item := newSession(ctx, m, proc, info, request.Actor, settings, nonce, profileName, 80, 24, true)
 	item.captureOutput = true
+	item.runsCommand = true
+	item.activity.command = true
 	item.environmentRelease = release
 	processRecord, err := m.processRegistration(ctx, item, spec)
 	if err != nil {
@@ -281,17 +300,31 @@ func (m *Service) startExec(
 	item.processRecord = processRecord
 	item.worktreeRelease = releaseWorktree
 	releaseWorktree = nil
-	run := &execRun{
-		journalFinished: make(chan struct{}),
-		item:            item, key: terminalKey{workspaceID: workspaceID, profileID: request.Actor.ProfileID, id: id},
-		commandID: commandID, startedAt: m.now(), journaled: make(chan error, 1), decision: make(chan struct{}),
-		releaseCommandID: func() {
-			m.journal.ReleaseCommandID(JournalWorkspaceID(workspaceID, request.Actor.ProfileID), commandID)
-		},
-	}
 	releaseCommandID = false
 	transferred = true
-	return run, nil
+	return m.newExecRun(item, commandID), nil
+}
+
+func (m *Service) newExecRun(item *session, commandID string) *execRun {
+	info := item.info
+	run := &execRun{
+		journalFinished: make(chan struct{}),
+		item:            item, key: terminalKey{workspaceID: info.WS, profileID: info.ProfileID, id: info.ID},
+		commandID: commandID, startedAt: m.now(), journaled: make(chan error, 1), decision: make(chan struct{}),
+		releaseCommandID: func() {
+			m.journal.ReleaseCommandID(JournalWorkspaceID(info.WS, info.ProfileID), commandID)
+		},
+	}
+	run.captureReaders.Store(execCaptureReaders)
+	return run
+}
+
+// finishCaptureRead drops the captured bytes after the caller and the journal row have both
+// read them. A published terminal outlives its command and would retain them until the reaper.
+func (r *execRun) finishCaptureRead() {
+	if r.captureReaders.Add(-1) == 0 {
+		r.item.releaseCapture()
+	}
 }
 
 func execProcessSpec(request ExecRequest, argv []string, nonce string) (ProcSpec, Mode, error) {
@@ -306,11 +339,13 @@ func execProcessSpec(request ExecRequest, argv []string, nonce string) (ProcSpec
 }
 
 func (m *Service) execInfo(id ID, mode Mode, request ExecRequest, argv []string) Info {
+	createdAt := m.now()
 	return boundInfo(Info{
 		ID: id, WS: request.WS, ProfileID: request.Actor.ProfileID,
 		Title: SanitizeTitle(strings.Join(argv, " ")),
 		Shell: argv[0], Cwd: request.Cwd, Mode: mode, State: terminalStateRunning,
-		Capabilities: request.Capabilities, CreatedAt: m.now(),
+		Foreground:   commandForeground(argv[0], createdAt),
+		Capabilities: request.Capabilities, CreatedAt: createdAt,
 	}, request.Actor)
 }
 
@@ -328,13 +363,17 @@ func execModes(visible bool, capabilities Capabilities) (Mode, terminalpty.Mode,
 	return ModePTY, terminalpty.ModePTY, nil
 }
 
+// publishExec gives a running command its terminal. The limits applied before the start, so only a
+// canceled caller, a closed workspace, or a daemon shutdown can refuse it.
 func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecRequest) error {
-	settings := run.item.settings(ctx)
-	release, err := m.reserveAdmission(ctx, OpenRequest{WS: run.key.workspaceID, Actor: request.Actor}, settings)
-	if err != nil {
+	if err := requestContextError(ctx, "publish exec"); err != nil {
 		return err
 	}
-	defer release()
+	// Only a published command has a catalog row, so a short hidden command skips the lineage read.
+	owner := m.agentOwner(ctx, run.key.workspaceID, request.Actor)
+	run.item.mu.Lock()
+	run.item.info.Owner = owner
+	run.item.mu.Unlock()
 	if err := m.insert(run.key, run.item); err != nil {
 		return err
 	}
@@ -342,11 +381,16 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	run.registered.Store(true)
 	m.untrackUnpublishedExec(run)
 	info := run.item.Info()
+	if !request.Visible {
+		m.logExecOverLimit(&info, run.item.settings(ctx))
+	}
 	m.events.Notify(ctx, Event{
 		Kind: EventKindOpened, WorkspaceID: info.WS, ProfileID: info.ProfileID, ProfileName: run.item.profileName,
 		TerminalID: info.ID, Actor: request.Actor, Info: &info,
 		Detail: &EventDetail{Mode: info.Mode, Cwd: info.Cwd, Title: info.Title}, At: m.now(),
 	})
+	// A pipe has no terminal state to read.
+	run.item.watched.Store(info.Mode == ModePTY)
 	return nil
 }
 
@@ -376,6 +420,7 @@ func (m *Service) recordExecRow(
 		approval = "human"
 	}
 	content, captureTruncated, outputBytes := run.item.capturedOutput()
+	run.finishCaptureRead()
 	row := CommandRow{
 		ID: run.commandID, ProfileID: info.ProfileID, ProfileName: run.item.profileName, Actor: request.Actor,
 		Command: redact.String(strings.Join(argv, " ")), ArgvDigest: &digest, Cwd: info.Cwd, StartedAt: run.startedAt,
@@ -408,73 +453,4 @@ func (r *execRun) releaseCommandIdentity() {
 		return
 	}
 	r.releaseOnce.Do(r.releaseCommandID)
-}
-
-func (m *Service) execResult(ctx context.Context, run *execRun, request ExecRequest) (*ExecResult, error) {
-	info := run.item.Info()
-	content, captureTruncated, _ := run.item.capturedOutput()
-	output, truncated, err := shapeOutput(modelFacingOutput(content), request.Output)
-	if err != nil {
-		return nil, err
-	}
-	result := &ExecResult{
-		ExitCode: info.Exit.Code, Signal: info.Exit.Signal, Output: output,
-		Truncated: truncated || captureTruncated, Untrusted: true,
-		DurationMs: m.now().Sub(run.startedAt).Milliseconds(), CommandID: run.commandID,
-	}
-	if run.registered.Load() {
-		id := info.ID
-		result.TerminalID = &id
-	}
-	if truncated || captureTruncated {
-		spillCtx, cancelSpill := boundedCleanupContext(ctx, defaultJournalShutdownTimeout)
-		spill, err := m.journal.WriteArtifact(
-			spillCtx,
-			info.WS,
-			info.ProfileID,
-			run.commandID,
-			result.TerminalID,
-			content,
-			m.now().Add(infoSettingsRetention(run.item)),
-		)
-		cancelSpill()
-		if err != nil {
-			return nil, fmt.Errorf("terminal: preserve exec spill: %w", err)
-		}
-		result.Spill = &spill
-	}
-	return result, nil
-}
-
-func infoSettingsRetention(item *session) time.Duration {
-	item.mu.RLock()
-	defer item.mu.RUnlock()
-	return time.Duration(item.policy.RecordingRetentionDays) * 24 * time.Hour
-}
-
-func cleanupExecRun(ctx context.Context, run *execRun, cause error) error {
-	if run == nil {
-		return cause
-	}
-	run.releaseCommandIdentity()
-	item := run.item
-	if item == nil {
-		return cause
-	}
-	cleanupCtx, cancelCleanup := boundedCleanupContext(ctx, processCleanupTimeout)
-	cleanupErr := cleanupProcess(cleanupCtx, item.proc)
-	if !run.lifecycleStarted {
-		item.manager.releaseWorktreeAfterExit(item.proc, item.worktreeRelease)
-	}
-	cancelCleanup()
-	var completeErr error
-	if item.processRecord != nil {
-		completeCtx, cancelComplete := boundedCleanupContext(ctx, processCleanupTimeout)
-		completeErr = item.processRecord.Complete(
-			completeCtx,
-			toolruntime.ProcessCompletion{Err: cause, Error: "terminal exec rollback"},
-		)
-		cancelComplete()
-	}
-	return errors.Join(cause, cleanupErr, completeErr)
 }

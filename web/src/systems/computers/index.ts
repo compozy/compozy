@@ -139,7 +139,12 @@ export {
 } from "./hooks/use-computer-providers";
 export { useComputerWorkspaces } from "./hooks/use-computer-workspaces";
 export { providerLoginCommand, toComputerProviderAuthView } from "./lib/provider-view";
-export { findComputerById, useComputer, useComputers } from "./hooks/use-computers";
+export {
+  findComputerById,
+  useComputer,
+  useComputers,
+  useComputersStream,
+} from "./hooks/use-computers";
 export { useComputersSettingsPage } from "./hooks/use-computers-settings-page";
 export {
   useHostedBrowserAccess,
@@ -205,14 +210,7 @@ export {
   type MergeableAutomationJob,
   type MergedAutomationJob,
 } from "./lib/merge-automation-jobs";
-export {
-  COMPUTER_SESSION_PAGE_LIMIT,
-  mergeSessionPages,
-  type ComputerSessionPageInput,
-  type MergeableSession,
-  type MergedSessionRow,
-  type MergeSessionComputer,
-} from "./lib/merge-sessions";
+export { computerScopeName } from "./lib/computer-scope-name";
 export { computerRegistryKeys } from "./lib/query-keys";
 export {
   availableComputersOptions,

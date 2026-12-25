@@ -17,16 +17,6 @@ const (
 	membersList = "swarm-members"
 )
 
-const (
-	rosterLead = iota
-	rosterNeedsYou
-	rosterFailed
-	rosterWorking
-	rosterWaiting
-	rosterStandingBy
-	rosterPrevious
-)
-
 type panelRoster struct {
 	statusResult
 	catalog  map[string]contracts.AnnotatedSessionSummary
@@ -36,59 +26,65 @@ type panelRoster struct {
 	recent   []rosterMessage
 }
 
-func (r *panelRoster) tab() contracts.PanelTab {
-	groups := []contracts.PanelRowGroup{
-		{Title: "Lead"},
-		{Title: "Needs you"},
-		{Title: "Failed"},
-		{Title: "Working"},
-		{Title: "Waiting"},
-		{Title: "Standing by"},
-		{Title: "Previous members", Collapsed: true},
-	}
+// memberBlocks has the team of Overview, with the actions and the helpers of each member.
+func (r *panelRoster) memberBlocks() []contracts.PanelBlock {
 	helpers, nested := r.nestedHelpers()
-	for _, m := range r.Members {
-		if !rosterVisible(m) || nested[m.Name] {
-			continue
+	groups := r.planGroups(func(m memberSummary) (contracts.PanelRow, bool) {
+		if nested[m.Name] {
+			return contracts.PanelRow{}, false
 		}
-		bucket := r.group(m)
-		group := &groups[bucket]
 		row := r.row(m, helpers[m.Name])
-		if m.Kind == roleHelper && m.AddedBy != "" && bucket != rosterPrevious {
-			row.SecondaryState = strings.TrimPrefix(row.SecondaryState+" · helper of "+m.AddedBy, " · ")
+		if m.Kind == roleHelper && m.AddedBy != "" {
+			row.SecondaryState = strings.TrimPrefix(
+				row.SecondaryState+r.locale.format("swarm_helper_of", map[string]any{paramMember: m.AddedBy}),
+				" · ",
+			)
 		}
 		for _, helper := range helpers[m.Name] {
 			row.Children = append(row.Children, r.row(helper, nil))
 		}
-		group.Count += 1 + len(row.Children)
-		group.Rows = append(group.Rows, row)
-	}
-	for i := rosterNeedsYou; i < rosterPrevious; i++ {
-		slices.SortFunc(groups[i].Rows, func(a, b contracts.PanelRow) int { return cmp.Compare(a.Title, b.Title) })
-	}
-	groups = slices.DeleteFunc(groups, func(group contracts.PanelRowGroup) bool { return group.Count == 0 })
+		return row, true
+	})
 	blocks := rosterBlocks(groups)
-	if len(groups) == 1 && groups[0].Title == "Lead" {
+	if !slices.ContainsFunc(r.Members, func(m memberSummary) bool { return m.Kind != roleLead && rosterVisible(m) }) {
 		blocks = append(blocks, panel.Empty(contracts.PanelBlock{
-			Text: "No members yet", Hint: "The lead will add members as soon as it divides the objective.",
+			Text: r.locale.text("swarm_members_empty"),
+			Hint: r.locale.text("swarm_members_hint"),
 		}))
 	}
-	return panel.Tab(membersTab, "Members", blocks...)
+	if waits, ok := waitsBlock(&r.statusResult, membersTab+"-"+waitsMap); ok {
+		blocks = append(blocks, waits)
+	}
+	if run, ok := runBlock(&r.statusResult, membersTab+"-"+runTimeline); ok {
+		blocks = append(blocks, run)
+	}
+	return blocks
 }
 
 func rosterBlocks(groups []contracts.PanelRowGroup) []contracts.PanelBlock {
 	var blocks []contracts.PanelBlock
+	for i, window := range rowWindows(groups) {
+		blocks = append(blocks, rosterList(window, i))
+	}
+	return blocks
+}
+
+// rowWindows splits the groups because one list block holds at most panelFeedLimit rows.
+func rowWindows(groups []contracts.PanelRowGroup) (windows [][]contracts.PanelRowGroup) {
 	var packed []contracts.PanelRowGroup
 	count := 0
 	for _, group := range groups {
+		part := group
+		part.Count, part.Rows = 0, []contracts.PanelRow{}
+		packed = append(packed, part)
 		for _, row := range group.Rows {
 			size := 1 + len(row.Children)
 			if count+size > panelFeedLimit {
-				blocks = append(blocks, rosterList(packed, len(blocks)))
-				packed, count = nil, 0
-			}
-			if len(packed) == 0 || packed[len(packed)-1].Title != group.Title {
-				packed = append(packed, contracts.PanelRowGroup{Title: group.Title, Collapsed: group.Collapsed})
+				if len(packed[len(packed)-1].Rows) == 0 {
+					packed = packed[:len(packed)-1]
+				}
+				windows = append(windows, packed)
+				packed, count = []contracts.PanelRowGroup{part}, 0
 			}
 			window := &packed[len(packed)-1]
 			window.Count += size
@@ -97,9 +93,9 @@ func rosterBlocks(groups []contracts.PanelRowGroup) []contracts.PanelBlock {
 		}
 	}
 	if len(packed) != 0 {
-		blocks = append(blocks, rosterList(packed, len(blocks)))
+		windows = append(windows, packed)
 	}
-	return blocks
+	return windows
 }
 
 func rosterList(groups []contracts.PanelRowGroup, index int) contracts.PanelBlock {
@@ -107,9 +103,10 @@ func rosterList(groups []contracts.PanelRowGroup, index int) contracts.PanelBloc
 	if index > 0 {
 		id = fmt.Sprintf("%s-%d", id, index)
 	}
-	return panel.List(contracts.PanelBlock{ID: id, Groups: groups, Roster: true})
+	return panel.List(contracts.PanelBlock{ID: id, Role: roleTeam, Groups: groups, Roster: true})
 }
 
+// nestedHelpers puts a helper in the row of its member while both are in the same group and in the swarm.
 func (r *panelRoster) nestedHelpers() (map[string][]memberSummary, map[string]bool) {
 	members := make(map[string]memberSummary, len(r.Members))
 	for _, m := range r.Members {
@@ -122,7 +119,8 @@ func (r *panelRoster) nestedHelpers() (map[string][]memberSummary, map[string]bo
 			continue
 		}
 		parent := members[m.AddedBy]
-		if parent.Kind == roleMember && rosterVisible(parent) && r.group(parent) == r.group(m) {
+		if parent.Kind == roleMember && rosterVisible(parent) && parent.Group == m.Group &&
+			r.retired(parent) == r.retired(m) {
 			helpers[parent.Name] = append(helpers[parent.Name], m)
 			nested[m.Name] = true
 		}
@@ -139,52 +137,27 @@ func (r *panelRoster) retired(m memberSummary) bool {
 	return m.State == stateRetired || !exists && r.State != stateFinished
 }
 
-func (r *panelRoster) group(m memberSummary) int {
-	switch {
-	case m.Kind == roleLead:
-		return rosterLead
-	case r.retired(m):
-		return rosterPrevious
-	case m.pending > 0 || m.Activity == "needs_operator":
-		return rosterNeedsYou
-	case rateLimitedMember(m):
-		return rosterStandingBy
-	case m.Activity == activityFailed:
-		return rosterFailed
-	case m.Activity == activityWorking || m.Activity == "starting":
-		return rosterWorking
-	case len(m.BlockedOn) > 0:
-		return rosterWaiting
-	default:
-		return rosterStandingBy
-	}
-}
-
 func rateLimitedMember(m memberSummary) bool {
-	return strings.HasPrefix(m.providerError, "provider_rate_limited")
+	return strings.HasPrefix(m.ProviderError, providerRateLimited)
 }
 
 func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.PanelRow {
-	row := contracts.PanelRow{
-		ID: m.Name, Title: m.Name, SessionID: m.SessionID, SecondaryState: r.secondaryState(m),
-	}
-	if m.Assignment != nil {
-		row.Subtitle = m.Assignment.Title
-	}
-	if m.lastMessage != "" {
-		row.Subtitle = strings.Join(slices.DeleteFunc([]string{row.Subtitle, messageLine(m.lastMessage)},
-			func(s string) bool { return s == "" }), " · ")
-	}
+	row := r.teamRow(m)
 	row.Detail = r.detail(m, helpers)
-	session := r.catalog[m.SessionID]
-	if r.State != stateFinished && m.State == stateLive && !r.retired(m) && !session.Archived {
-		row.Detail = append(row.Detail, messageComposer(r.statusResult, m.Name, nil))
-		if m.Kind != roleLead {
-			row.Actions = r.actions(m)
-			row.Detail = append(row.Detail, r.runtimeForm(m))
-		}
-	}
+	r.addControls(&row, m)
 	return row
+}
+
+// addControls gives a row the message field and the actions of a member that can still work.
+func (r *panelRoster) addControls(row *contracts.PanelRow, m memberSummary) {
+	if r.State == stateFinished || m.State != stateLive || r.retired(m) || r.catalog[m.SessionID].Archived {
+		return
+	}
+	row.Detail = append(row.Detail, messageComposer(&r.statusResult, m.Name, nil))
+	if m.Kind != roleLead {
+		row.Actions = r.actions(m)
+		row.Detail = append(row.Detail, r.runtimeForm(m))
+	}
 }
 
 func messageLine(text string) string {
@@ -194,23 +167,40 @@ func messageLine(text string) string {
 
 func (r *panelRoster) secondaryState(m memberSummary) string {
 	switch {
+	case r.retired(m) && m.Assignment != nil && m.Assignment.State == taskClosed:
+		return r.taskWord(taskClosed)
 	case r.retired(m):
-		return "Retired"
+		return r.locale.text("swarm_retired")
 	case rateLimitedMember(m):
-		return "Rate limited"
+		return r.locale.text("swarm_rate_limited")
 	case len(m.BlockedOn) > 0:
-		return "Waiting on " + strings.Join(m.BlockedOn, ", ")
+		return r.locale.format("swarm_waiting_for", map[string]any{"members": strings.Join(m.BlockedOn, ", ")})
 	case m.Activity == activityStopped && m.OperatorStopped:
-		return "Standing by"
+		return r.locale.text("swarm_standing_by")
 	default:
 		return ""
 	}
 }
 
 func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contracts.PanelBlock {
+	blocks := r.facts(m)
+	if m.Name == r.selected && len(r.recent) > 0 {
+		return appendRosterMessages(blocks, r.recent, r.locale)
+	}
+	return appendMemberMessages(blocks, m, helpers, r.locale)
+}
+
+// facts has the brief link, the working copy and the tokens of a member.
+func (r *panelRoster) facts(m memberSummary) []contracts.PanelBlock {
 	var spans []contracts.PanelSpan
 	if m.briefSeq != 0 {
-		spans = append(spans, messageTabLink(m.briefSeq, fmt.Sprintf("Brief #%d", m.briefSeq)))
+		spans = append(
+			spans,
+			messageTabLink(
+				m.briefSeq,
+				r.locale.format("swarm_brief", map[string]any{"number": fmt.Sprint(m.briefSeq)}),
+			),
+		)
 	}
 	if branch := r.branch(m); branch != "" {
 		if len(spans) > 0 {
@@ -219,23 +209,19 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 		spans = append(spans, contracts.PanelSpan{Type: "code", Text: branch})
 	}
 	if m.Name == r.selected && r.worktree != nil {
-		spans = append(spans, worktreeCounts(r.worktree.Ahead, r.worktree.ChangedFiles))
+		spans = append(spans, worktreeCounts(r.worktree.Ahead, r.worktree.ChangedFiles, r.locale))
 	} else if m.reportedAhead != nil && m.Uncommitted != nil {
-		spans = append(spans, worktreeCounts(*m.reportedAhead, *m.Uncommitted))
+		spans = append(spans, worktreeCounts(*m.reportedAhead, *m.Uncommitted, r.locale))
 	}
 	blocks := []contracts.PanelBlock{}
 	if len(spans) > 0 {
 		blocks = append(blocks, panel.Text(contracts.PanelBlock{Spans: spans}))
 	}
-	usage := "Usage unavailable"
+	usage := r.locale.text("swarm_usage_unavailable")
 	if tokens := r.usage[m.SessionID].TotalTokens; tokens != nil {
-		usage = fmt.Sprintf("%d tokens", *tokens)
+		usage = r.locale.tokens(*tokens)
 	}
-	blocks = append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))
-	if m.Name == r.selected && len(r.recent) > 0 {
-		return appendRosterMessages(blocks, r.recent)
-	}
-	return appendMemberMessages(blocks, m, helpers)
+	return append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))
 }
 
 func (r *panelRoster) branch(m memberSummary) string {
@@ -245,23 +231,30 @@ func (r *panelRoster) branch(m memberSummary) string {
 	return m.branch
 }
 
-func worktreeCounts(ahead, uncommitted int) contracts.PanelSpan {
-	return contracts.PanelSpan{Type: panelText, Text: fmt.Sprintf(" · %d ahead · %d uncommitted", ahead, uncommitted)}
+func worktreeCounts(ahead, uncommitted int, locale panelLanguage) contracts.PanelSpan {
+	return contracts.PanelSpan{
+		Type: panelText,
+		Text: locale.format("swarm_worktree_counts", map[string]any{"ahead": ahead, "uncommitted": uncommitted}),
+	}
 }
 
 func appendMemberMessages(
-	blocks []contracts.PanelBlock, m memberSummary, helpers []memberSummary,
+	blocks []contracts.PanelBlock, m memberSummary, helpers []memberSummary, locale panelLanguage,
 ) []contracts.PanelBlock {
 	var messages []rosterMessage
 	for _, author := range append([]memberSummary{m}, helpers...) {
-		if author.lastMessageSeq != 0 {
-			messages = append(messages, rosterMessage{author.lastMessageSeq, author.Name, author.lastMessage})
+		if author.LastMessageSeq != 0 {
+			messages = append(messages, rosterMessage{author.LastMessageSeq, author.Name, author.lastMessage})
 		}
 	}
-	return appendRosterMessages(blocks, messages)
+	return appendRosterMessages(blocks, messages, locale)
 }
 
-func appendRosterMessages(blocks []contracts.PanelBlock, messages []rosterMessage) []contracts.PanelBlock {
+func appendRosterMessages(
+	blocks []contracts.PanelBlock,
+	messages []rosterMessage,
+	locale panelLanguage,
+) []contracts.PanelBlock {
 	if len(messages) == 0 {
 		return blocks
 	}
@@ -272,7 +265,10 @@ func appendRosterMessages(blocks []contracts.PanelBlock, messages []rosterMessag
 			{Type: panelText, Text: " " + message.author + " · " + messageLine(message.text)},
 		}}))
 	}
-	return append(blocks, panel.Section(contracts.PanelBlock{Title: "Last messages", Blocks: children}))
+	return append(
+		blocks,
+		panel.Section(contracts.PanelBlock{Title: locale.text("swarm_last_messages"), Blocks: children}),
+	)
 }
 
 func (r *panelRoster) loadWorktree(ctx context.Context, c call) {
@@ -295,35 +291,40 @@ func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 	var actions []contracts.PanelAction
 	session := r.catalog[m.SessionID]
 	if session.Activity == activityWorking || session.Turn != nil && session.Turn.State == turnStateRunning {
-		stop := r.action(m.Name, "stop_member", "Stop turn")
+		stop := r.action(m.Name, "stop_member", r.locale.text("swarm_stop_turn"))
 		stop.Confirm = &contracts.PanelConfirmation{
-			Title:       "Stop " + m.Name + "'s turn?",
-			Body:        m.Name + " stops what it is doing and stands by. It stays in the swarm.",
+			Title:       r.locale.format("swarm_stop_turn_title", map[string]any{paramMember: m.Name}),
+			Body:        r.locale.format("swarm_stop_turn_body", map[string]any{paramMember: m.Name}),
 			ActionLabel: stop.Label,
 		}
 		actions = append(actions, stop)
 	}
-	retire := r.action(m.Name, "retire", "Retire")
+	retire := r.action(m.Name, "retire", r.locale.text("swarm_retire"))
 	retire.Tone = panelToneDestructive
 	retire.Confirm = &contracts.PanelConfirmation{
-		Title:       "Retire " + m.Name + "?",
-		Body:        m.Name + " stops and leaves the swarm. Its session stays in your history and its name stays taken.",
+		Title:       r.locale.format("swarm_retire_title", map[string]any{paramMember: m.Name}),
+		Body:        r.locale.format("swarm_retire_body", map[string]any{paramMember: m.Name}),
 		ActionLabel: retire.Label,
 	}
 	return append(actions, retire)
 }
 
 func (r *panelRoster) action(name, tool, label string) contracts.PanelAction {
-	action := swarmAction(r.statusResult, tool, label)
+	action := swarmAction(&r.statusResult, tool, label)
 	action.ID += "-" + name
-	action.Input["name"] = panelJSON(name)
+	action.Input[fieldName] = panelJSON(name)
 	return action
 }
 
 func (r *panelRoster) runtimeForm(m memberSummary) contracts.PanelBlock {
-	action := r.action(m.Name, "set_runtime", "Save model")
+	action := r.action(m.Name, "set_runtime", r.locale.text("swarm_save_model"))
 	action.Fields = []string{fieldRuntime}
-	field := contracts.PanelField{ID: fieldRuntime, Label: "Model", Type: "runtime", Required: true}
+	field := contracts.PanelField{
+		ID:       fieldRuntime,
+		Label:    r.locale.text("swarm_model"),
+		Type:     "runtime",
+		Required: true,
+	}
 	session := r.catalog[m.SessionID]
 	if runtime := cmp.Or(m.Runtime, session.Runtime.Selected, effectiveSelection(session.Runtime)); runtime != nil {
 		field.Default = panelJSON(contracts.SessionRuntimeSelectionPayload{
@@ -331,7 +332,7 @@ func (r *panelRoster) runtimeForm(m memberSummary) contracts.PanelBlock {
 		})
 	}
 	return panel.Form(contracts.PanelBlock{
-		ID: action.ID, Title: "Change model", Fields: []contracts.PanelField{field},
+		ID: action.ID, Title: r.locale.text("swarm_change_model"), Fields: []contracts.PanelField{field},
 		Submit: &contracts.PanelSubmit{Action: action},
 	})
 }

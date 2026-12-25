@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,19 +26,22 @@ function supportBundleFileName(operation: SupportBundleOperation): string {
   return `compozy-support-bundle-${operation.operation_id}.tar.gz`;
 }
 
-function abortError(): DOMException {
-  return new DOMException("Support bundle request was canceled", "AbortError");
+function abortError(locale: Locale = getLocale()): DOMException {
+  return new DOMException(
+    m.web_core_support_bundle_request_was_canceled({}, { locale }),
+    "AbortError"
+  );
 }
 
-function delay(ms: number, signal: AbortSignal): Promise<void> {
+function delay(ms: number, signal: AbortSignal, locale: Locale = getLocale()): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
-      reject(signal.reason ?? abortError());
+      reject(signal.reason ?? abortError(locale));
       return;
     }
     const onAbort = () => {
       globalThis.clearTimeout(timer);
-      reject(signal.reason ?? abortError());
+      reject(signal.reason ?? abortError(locale));
     };
     const timer = globalThis.setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
@@ -53,9 +59,12 @@ async function waitForSupportBundle(
     const operation = await supportApi.get(operationId, signal);
     if (operation.status === "completed") return operation;
     if (operation.status === "failed") {
-      throw new Error(operation.failure_reason?.trim() || "Support bundle failed");
+      throw new Error(
+        operation.failure_reason?.trim() ||
+          m.web_core_support_bundle_failed({}, { locale: getLocale() })
+      );
     }
-    await delay(SUPPORT_BUNDLE_POLL_INTERVAL_MS, signal);
+    await delay(SUPPORT_BUNDLE_POLL_INTERVAL_MS, signal, getLocale());
   }
 }
 
@@ -86,6 +95,8 @@ async function createAndDownloadSupportBundle(
 }
 
 export function useSupportBundleDownload() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const store = useStore(supportBundleDownloadLogic);
   const state = useSelector(store, snapshot => snapshot.context);
@@ -99,7 +110,7 @@ export function useSupportBundleDownload() {
         SupportBundleRequestSettlement,
         SupportBundleDownloadResult
       >({
-        notAcceptedMessage: "Support bundle request was not accepted",
+        notAcceptedMessage: m.web_core_support_bundle_request_was_not_accepted({}, { locale }),
         request: () =>
           store.trigger.downloadRequested({ execute: createAndDownloadSupportBundle, input }),
         resolveSettlement: event => {

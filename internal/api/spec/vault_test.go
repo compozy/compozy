@@ -9,10 +9,7 @@ import (
 func TestVaultRoutesAndSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should register vault routes with HTTP and UDS parity", func(t *testing.T) {
 		t.Parallel()

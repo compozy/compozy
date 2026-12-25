@@ -15,6 +15,7 @@ import type {
   OsWindow,
 } from "../lib/os-types";
 import { leadWindowId, resolveActiveTabId, tabWindowIds } from "../lib/tab-model";
+import { browserWindowSessionKey } from "../lib/browser-window-identity";
 import { sessionWindowLookupKey } from "../lib/session-window-identity";
 import { allocateTabWidths, type TabWidthAllocation } from "../lib/tab-width";
 import { shortcutActionLabel } from "../lib/window-manager-shortcuts";
@@ -113,6 +114,15 @@ export function tabSessionIds(
   return [...ids];
 }
 
+/** Whether the session list names one of these Browsers, for `useTabSessions`. */
+export function holdsSessionBrowser(windows: Iterable<Pick<OsWindow, "app" | "route">>): boolean {
+  for (const win of windows) {
+    const key = browserWindowSessionKey(win);
+    if (key !== null && !key.includes(":")) return true;
+  }
+  return false;
+}
+
 /** The same sessions under the same ids, each by identity. */
 function sameSessionMap(
   left: ReadonlyMap<string, SessionPayload>,
@@ -124,23 +134,31 @@ function sameSessionMap(
 }
 
 /**
- * Live sessions by id, read only while some tab holds a session window. The list is its first
- * page, so an open session older than it reads its own detail (the read its window shares) once
- * the list has answered or cannot, never while the list is still loading (#1709). The lookup keeps
- * its identity while it holds the same sessions: every tab takes it, so a new one on each render
- * would re-render every tab, its menu and its tooltip on a switch that changes two (#1736).
+ * Live sessions by id, read only while some tab holds a session window or a session's Browser. A
+ * Browser takes its name from the list and never reads a detail. The list is its first page, so
+ * an open session older than it reads its own detail (the read its window shares) once the list
+ * has answered or cannot, never while the list is still loading (#1709). The lookup keeps its
+ * identity while it holds the same sessions: every tab takes it, so a new one on each render would
+ * re-render every tab, its menu and its tooltip on a switch that changes two (#1736).
  */
-export function useTabSessions(sessionIds: readonly string[]): ReadonlyMap<string, SessionPayload> {
-  const byId = useSessionsById(sessionIds);
+export function useTabSessions(
+  sessionIds: readonly string[],
+  sessionBrowser = false
+): ReadonlyMap<string, SessionPayload> {
+  const byId = useSessionsById(sessionIds, sessionBrowser);
   const [kept, setKept] = useState(byId);
   if (sameSessionMap(kept, byId)) return kept;
   setKept(byId);
   return byId;
 }
 
-function useSessionsById(sessionIds: readonly string[]): ReadonlyMap<string, SessionPayload> {
+function useSessionsById(
+  sessionIds: readonly string[],
+  sessionBrowser: boolean
+): ReadonlyMap<string, SessionPayload> {
   const { runtimeWorkspaceId } = useActiveWorkspace();
-  const listEnabled = sessionIds.some(id => !id.includes(":")) && runtimeWorkspaceId !== null;
+  const listEnabled =
+    (sessionBrowser || sessionIds.some(id => !id.includes(":"))) && runtimeWorkspaceId !== null;
   const sessions = useSessions(runtimeWorkspaceId, { enabled: listEnabled });
   const byId = new Map<string, SessionPayload>();
   for (const session of sessions.data ?? []) byId.set(session.id, session);
@@ -210,7 +228,8 @@ function useTabWidths(tabs: readonly OsTabModel[]) {
  */
 export function useOsTabBar() {
   const tabs = useOsTabModels();
-  const sessionById = useTabSessions(tabSessionIds(tabs.flatMap(model => model.members)));
+  const windows = tabs.flatMap(model => model.members);
+  const sessionById = useTabSessions(tabSessionIds(windows), holdsSessionBrowser(windows));
   const widths = useTabWidths(tabs);
   const shortcutLabels = useDesktop(state => {
     const effective = state.windowManagerConfig?.effectiveShortcuts;

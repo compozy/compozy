@@ -1,11 +1,13 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { Settings2, ShieldCheck } from "@compozy/ui/icons";
 
 import { Field, FormSection, Pill, RadioCardGroup, type RadioCardGroupOption } from "@compozy/ui";
 
 import type { AgentCreateDialogDraft } from "../lib/agent-create-draft";
 import {
-  AGENT_PERMISSION_LEVELS,
-  FOLLOW_SETTINGS_LABEL,
+  agentPermissionLevels,
+  followSettingsLabel,
   isAgentPermissionLevel,
   ALWAYS_ON_DEFAULT_PERMISSION,
 } from "../lib/agent-permissions";
@@ -26,6 +28,8 @@ export function AgentCreatePermissionsSection({
   draft,
   onDraftChange,
 }: AgentCreatePermissionsSectionProps) {
+  const locale = useLocale();
+
   const alwaysOn = draft.kind === "always_on";
   const unset = draft.permissions === "";
   const shown = unset ? (alwaysOn ? ALWAYS_ON_DEFAULT_PERMISSION : INHERIT) : draft.permissions;
@@ -35,13 +39,13 @@ export function AgentCreatePermissionsSection({
       : [
           {
             value: INHERIT,
-            title: FOLLOW_SETTINGS_LABEL,
-            description: "Uses the level in your Settings.",
+            title: followSettingsLabel({}, { locale }),
+            description: m.agent_editors_uses_the_level_in_your_settings({}, { locale }),
             icon: Settings2,
             "data-testid": "agent-create-permissions-inherit",
           },
         ]),
-    ...AGENT_PERMISSION_LEVELS.map(option => ({
+    ...agentPermissionLevels(locale).map(option => ({
       value: option.value,
       title: option.label,
       description: option.description,
@@ -50,7 +54,7 @@ export function AgentCreatePermissionsSection({
       badge:
         alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
           <Pill size="sm" tone="neutral">
-            Default
+            {m.agent_editors_default({}, { locale })}
           </Pill>
         ) : undefined,
     })),
@@ -58,13 +62,13 @@ export function AgentCreatePermissionsSection({
   return (
     <FormSection
       data-testid="agent-create-permissions-section"
-      help="Applies to new sessions with this agent."
+      help={m.agent_editors_applies_to_new_sessions_with_this_agent({}, { locale })}
       icon={ShieldCheck}
-      title="What can it do on its own?"
+      title={m.agent_editors_what_can_it_do_on_its_own({}, { locale })}
     >
       <Field>
         <RadioCardGroup
-          aria-label="Permission level"
+          aria-label={m.agent_editors_permission_level({}, { locale })}
           className="flex flex-col"
           data-testid="agent-create-permissions"
           onValueChange={next =>

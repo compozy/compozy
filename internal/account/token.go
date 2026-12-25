@@ -3,7 +3,6 @@ package account
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -86,17 +85,17 @@ func (s *Service) saveTokenIdentityLocked(ctx context.Context, result remoteprot
 	next.LastValidatedAt = s.clock.Now()
 	if next.State == SignedIn && next.Source == SourceToken && next.AccountID == result.AccountID &&
 		next.TokenName == result.TokenName && next.Profile.Email == result.Email {
-		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, next); err != nil {
+		if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, &next); err != nil {
 			return err
 		}
 		s.installation = next
-		s.retryAt, s.backoff, s.retryErr = time.Time{}, 0, nil
+		s.retry = refreshRetry{}
 		return nil
 	}
 	next.State, next.Source, next.SignedOutReason = SignedIn, SourceToken, ""
 	next.AccountID, next.TokenName = result.AccountID, result.TokenName
 	next.Profile = remoteproto.AccountSummary{Email: result.Email}
-	if err := s.transitionLocked(ctx, next, deviceSession{}); err != nil {
+	if err := s.transitionLocked(ctx, &next, deviceSession{}); err != nil {
 		return err
 	}
 	s.sendProgressLocked(SignInEvent{State: string(SignedIn)})

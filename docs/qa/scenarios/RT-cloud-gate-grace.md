@@ -23,5 +23,11 @@ qa_status: pending
 
 7. Check the offline grace banner and the sign-in error during the Cloud outage.
    Verify **Try again** is available and the UI offers no **Status** link.
+8. Set the computer to a zone other than UTC. Verify the deadline in the banner is the policy
+   deadline in the local time of the computer.
+9. Sign in and block the access to the Cloud for two hours. Restore the access.
+   Check that Settings → Computers and the hosted route work again within one minute without a restart.
+10. Sign in and let the computer sleep for more than 15 minutes. Wake it and open Settings → Account at once.
+   Check that the page shows the account and reports no ended session.
 
 Use UT-134 and IT-112 for the related automated evidence.

@@ -1,11 +1,13 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRender } from "@base-ui/react/use-render";
 import type React from "react";
 import { useEffect, useId, useReducer, useRef } from "react";
 
+import { foldSearchText, searchTextIncludes } from "../../../lib/search-text";
 import type { Filter, FilterFieldConfig, FilterFieldsConfig } from "../filter-types";
 import { createFilter, fieldOpensSubmenu, flattenFields, getFieldsMap } from "./filter-helpers";
 import {
-  DEFAULT_I18N,
+  defaultFilterLabels,
   scheduleFilterDomSync,
   scrollFilterOptionIntoView,
   type FilterI18nConfig,
@@ -133,12 +135,14 @@ export function useFilters<T = unknown>({
     }, 1000);
   };
 
+  const locale = useLocale();
+  const defaults = defaultFilterLabels(locale);
   const mergedI18n: FilterI18nConfig = {
-    ...DEFAULT_I18N,
+    ...defaults,
     ...i18n,
-    operators: { ...DEFAULT_I18N.operators, ...i18n?.operators },
-    placeholders: { ...DEFAULT_I18N.placeholders, ...i18n?.placeholders },
-    validation: { ...DEFAULT_I18N.validation, ...i18n?.validation },
+    operators: { ...defaults.operators, ...i18n?.operators },
+    placeholders: { ...defaults.placeholders, ...i18n?.placeholders },
+    validation: { ...defaults.validation, ...i18n?.validation },
   };
 
   const fieldsMap = getFieldsMap(fields);
@@ -163,13 +167,15 @@ export function useFilters<T = unknown>({
 
   const selectableFields = getSelectableFields(fields, allowMultiple, filters);
 
+  const menuSearch = foldSearchText(menuSearchInput);
   const filteredFields = selectableFields.filter(
-    field => !menuSearchInput || field.label?.toLowerCase().includes(menuSearchInput.toLowerCase())
+    field => !menuSearch || (field.label && searchTextIncludes(field.label, menuSearch))
   );
 
   const rootHighlightedIndex =
     highlightedIndex >= 0 ? highlightedIndex : addFilterOpen && filteredFields.length > 0 ? 0 : -1;
 
+  /** The keyboard moves the highlight, so the option can be out of view. */
   const highlightRootOption = (index: number) => {
     setMenuState({ highlightedIndex: index });
     if (addFilterOpen) {

@@ -91,7 +91,7 @@ func (h *BaseHandlers) SessionWait(c *gin.Context) {
 func (h *BaseHandlers) respondSessionWaitError(c *gin.Context, status int, code string, err error) {
 	payload := ErrorPayloadForStatus(status, err, h.MaskInternalErrors)
 	payload.Code = code
-	c.JSON(status, payload)
+	c.JSON(FailureStatus(c, status, err), payload)
 }
 
 func sessionWaitStatusForError(err error) int {

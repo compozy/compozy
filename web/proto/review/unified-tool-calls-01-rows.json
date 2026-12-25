@@ -1,0 +1,98 @@
+{
+    "version": 3,
+    "key": "unified-tool-calls-01-rows",
+    "sequence": 1,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "unified-tool-calls-01-rows-1",
+            "slug": "unified-tool-calls-01-rows",
+            "status": "resolved",
+            "createdAt": "2026-12-20T23:44:15.696Z",
+            "updatedAt": "2026-12-21T00:39:24.250Z",
+            "resolvedAt": "2026-12-21T00:39:14.556Z",
+            "context": {
+                "commit": "47f5ce6f753deda6930d48fbb766dafbc7e1c945",
+                "state": "outcomes",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1822,
+                    "height": 856
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "body > div:nth-of-type(1) > div:nth-of-type(1) > div > div > div:nth-of-type(2)",
+                "testId": null,
+                "tag": "div",
+                "text": "Toggle tool call (stopped) pedronauck_app · Declined Publish post post_029 pedronauck_app Declined Denied by policy · c…",
+                "source": "src/drafts/unified-tool-calls-01-rows/index.proto.tsx:118:7",
+                "sourceChain": [
+                    "src/drafts/unified-tool-calls-01-rows/index.proto.tsx:118:7",
+                    "src/drafts/always-on-agents-shared/transcript.tsx:44:7",
+                    "src/drafts/always-on-agents-shared/transcript.tsx:43:5",
+                    "src/drafts/unified-tool-calls-shared/frame.tsx:54:9",
+                    "src/drafts/unified-tool-calls-shared/frame.tsx:28:7",
+                    "src/drafts/unified-tool-calls-01-rows/index.proto.tsx:116:5",
+                    "src/drafts/unified-tool-calls-01-rows/index.proto.tsx:168:14"
+                ],
+                "rect": {
+                    "x": 551,
+                    "y": 135.75,
+                    "width": 720,
+                    "height": 141.5
+                },
+                "rectNormalized": {
+                    "x": 0.3024149286498353,
+                    "y": 0.15858644859813084,
+                    "width": 0.3951701427003293,
+                    "height": 0.16530373831775702
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "1f53b50f-8249-4b56-b1d0-ed8000df3636",
+                    "at": "2026-12-20T23:44:15.696Z",
+                    "editedAt": null,
+                    "body": "tudo desalinnhado aqui",
+                    "author": "reviewer",
+                    "attachments": [
+                        {
+                            "id": "e3a8e610-3869-4dcb-aeb8-fd7ebe5e476e",
+                            "name": "CleanShot 2026-12-20 at 20.43.52.png",
+                            "type": "image/png",
+                            "size": 24368,
+                            "width": 451,
+                            "height": 197,
+                            "uploaderKind": "reviewer"
+                        }
+                    ]
+                },
+                {
+                    "id": "d2a2899d-3bdc-4e46-9ecf-4ce6b754d786",
+                    "at": "2026-12-21T00:39:14.556Z",
+                    "editedAt": "2026-12-21T00:39:24.250Z",
+                    "body": "Fixed the 7px horizontal misalignment between tool rows and paired permission receipts by unifying all rows, groups, and receipts on a shared 32px text axis (4px padding + 20px icon well + 8px gap) in web/src/drafts/unified-tool-calls-shared/transcript-layout.ts and permissions.tsx, and removed the duplicate DeclinedPublishRow. Also redesigned the full unified-tool-calls prototype (shared kit + screens 01, 02, and 03) with distinct color-coded family icons, official brand/harness logos from @compozy/ui/logos, per-tool specialized inspectors (shell, diff/code, search, native subagent/todo/tool-search, MCP), preserved icons on timeline rails, improved dark/light text contrast, and responsive first-line anchoring on mobile. Verified with proto check (0 issues on unified-tool-calls), proto flow coverage (0 uncovered), 16 dark/light/desktop/mobile captures including 1822x856 dark outcomes, and an independent visual QA review (0 blockers).",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "54c10286-ee4e-453d-8fe8-d7c2f3792622",
+                            "name": "outcomes--dark--1822--856--d7d07f56-5a48-4a9a-9ba2-f3c264064439.png",
+                            "type": "image/png",
+                            "size": 46038,
+                            "width": 1822,
+                            "height": 856,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

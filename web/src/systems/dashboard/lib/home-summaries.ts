@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type {
   HomeFinishedSessionsSummary,
   HomeFinishedTodayModel,
@@ -23,7 +24,7 @@ export function localDayKey(date: Date): string {
  */
 export function localTimeZone(): string | undefined {
   try {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone?.trim();
+    const zone = Intl.DateTimeFormat(getLocale()).resolvedOptions().timeZone?.trim();
     return zone && zone !== "Local" ? zone : undefined;
   } catch {
     return undefined;

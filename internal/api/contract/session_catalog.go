@@ -3,20 +3,47 @@ package contract
 import (
 	"time"
 
+	"github.com/compozy/compozy/internal/store"
+
 	"github.com/compozy/compozy/internal/session"
 )
 
 // SessionCatalogResponse wraps one bounded public session catalog page.
 type SessionCatalogResponse struct {
-	Sessions []SessionPayload          `json:"sessions"`
-	Page     SessionCatalogPagePayload `json:"page"`
+	LabelBuckets         []store.SessionLabelBucket `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                     `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload           `json:"sessions"`
+	Page                 SessionCatalogPagePayload  `json:"page"`
 	// Ancestors provides hierarchy context outside the ranked page when requested.
 	Ancestors []SessionPayload `json:"ancestors,omitempty"`
+	// InstanceThreads echoes the applied always-on thread mode; a daemon that
+	// predates the instance_threads parameter omits it.
+	InstanceThreads SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
+}
+
+// SessionCatalogInstanceThreads selects how a catalog read treats always-on
+// instance threads: an always-on main session and the sessions nested under it.
+type SessionCatalogInstanceThreads string
+
+const (
+	SessionCatalogInstanceThreadsInclude SessionCatalogInstanceThreads = "include"
+	SessionCatalogInstanceThreadsExclude SessionCatalogInstanceThreads = "exclude"
+	SessionCatalogInstanceThreadsOnly    SessionCatalogInstanceThreads = "only"
+)
+
+// SessionCatalogInstanceThreadsValues lists the supported instance thread modes.
+func SessionCatalogInstanceThreadsValues() []string {
+	return []string{
+		string(SessionCatalogInstanceThreadsInclude),
+		string(SessionCatalogInstanceThreadsExclude),
+		string(SessionCatalogInstanceThreadsOnly),
+	}
 }
 
 // SessionCatalogPagePayload preserves exact totals by default. Clients may opt
 // out with skip_total=true to read bounded cursor pages without a catalog count.
 type SessionCatalogPagePayload struct {
+	Unit       string `json:"unit,omitempty"`
 	NextCursor string `json:"next_cursor,omitempty"`
 	HasMore    bool   `json:"has_more"`
 	Total      *int   `json:"total,omitzero"`
@@ -42,18 +69,23 @@ type SessionCatalogEventPayload struct {
 	WorkspaceID              string `json:"workspace_id"`
 	SessionID                string `json:"session_id"`
 	SideSessionID            string `json:"side_session_id,omitempty"`
+	// ActivityOnly says that a running turn only used a tool or made progress. A change of the
+	// state or of the requests of a session has its own wake, so a client may read the row later.
+	ActivityOnly bool `json:"activity_only,omitzero"`
 }
 
 // SessionAttentionEventPayload is the post-commit attention edge carried by the catalog stream.
+// For a child Browser sign-in, SessionID identifies the parent and SourceSessionID identifies the child.
 type SessionAttentionEventPayload struct {
-	SessionID   string                 `json:"session_id"`
-	ProfileID   string                 `json:"profile_id"`
-	ProfileName string                 `json:"profile_name"`
-	WorkspaceID string                 `json:"workspace_id"`
-	From        session.Badge          `json:"from"`
-	To          session.Badge          `json:"to"`
-	Class       session.AttentionClass `json:"class"`
-	At          time.Time              `json:"at"`
+	SessionID       string                 `json:"session_id"`
+	SourceSessionID string                 `json:"source_session_id,omitempty"`
+	ProfileID       string                 `json:"profile_id"`
+	ProfileName     string                 `json:"profile_name"`
+	WorkspaceID     string                 `json:"workspace_id"`
+	From            session.Badge          `json:"from"`
+	To              session.Badge          `json:"to"`
+	Class           session.AttentionClass `json:"class"`
+	At              time.Time              `json:"at"`
 }
 
 // SessionCatalogFacetsPayload counts the entire eligible scope, independently
@@ -80,10 +112,14 @@ type SessionProfileFacetsPayload struct {
 }
 
 type SessionCatalogFacetsResponse struct {
-	ByProfile   []SessionProfileFacetsPayload   `json:"by_profile"`
-	Facets      SessionCatalogFacetsPayload     `json:"facets"`
-	ByWorkspace []SessionWorkspaceFacetsPayload `json:"by_workspace"`
+	LabelBuckets         []store.SessionLabelBucket      `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
+	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
+	Facets               SessionCatalogFacetsPayload     `json:"facets"`
+	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
 	// Later counts the scope's sessions parked in Later regardless of the
 	// request's `later` filter; omitted when none are parked.
 	Later int `json:"later,omitempty"`
+	// InstanceThreads echoes the applied always-on thread mode, like the page response.
+	InstanceThreads SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
 }

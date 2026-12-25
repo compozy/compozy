@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ListTree } from "@compozy/ui/icons";
 
@@ -12,6 +14,8 @@ export function SessionBoardCardRollupMark({
   sessionId: string;
   rollup: SessionBoardCardRollup;
 }) {
+  const locale = useLocale();
+
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const openTooltip = (event: React.MouseEvent<HTMLElement>) => setAnchor(event.currentTarget);
   const closeTooltip = () => setAnchor(null);
@@ -39,7 +43,16 @@ export function SessionBoardCardRollupMark({
         >
           <TooltipContent anchor={anchor} className="flex-col items-stretch gap-0">
             <div>
-              {rollup.total} child {rollup.total === 1 ? "session" : "sessions"}
+              {m.session_board_child_count(
+                {
+                  total: rollup.total,
+                  noun:
+                    rollup.total === 1
+                      ? m.session_board_session({}, { locale })
+                      : m.session_board_sessions_2({}, { locale }),
+                },
+                { locale }
+              )}
             </div>
             <div className="mt-1.5 grid gap-0.5">
               {rollup.breakdown.map(row => (

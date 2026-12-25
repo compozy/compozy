@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { Info, Link2, Plus, RefreshCw, Sparkles } from "@compozy/ui/icons";
 
 import {
@@ -37,14 +39,17 @@ export function AddComputerAccountPath({
   onAdd,
   onUpgrade,
 }: AddComputerAccountPathProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-small-body font-semibold text-fg-strong">
-          Available on {accountEmail}
+          {m.computers_available_on({}, { locale })}
+          {accountEmail}
         </h3>
         <span className="text-meta text-muted-foreground">
-          Linked elsewhere, not added on this device yet
+          {m.computers_linked_elsewhere_not_added_on_this_device_yet({}, { locale })}
         </span>
       </div>
 
@@ -73,17 +78,25 @@ export function AddComputerAccountPath({
                     <ListingRow.Title>{item.name}</ListingRow.Title>
                   </ListingRow.Name>
                   <ListingRow.Meta className="mt-1">
-                    <span>{isAdded ? "Added" : "Not added"}</span>
+                    <span>
+                      {isAdded
+                        ? m.computers_added({}, { locale })
+                        : m.computers_not_added({}, { locale })}
+                    </span>
                     <ListingRow.MetaDot />
                     <span className="inline-flex items-center gap-1.5">
                       <StatusDot size="sm" tone={item.online ? "success" : "faint"} />
-                      <span>{item.online ? "Online" : "Offline"}</span>
+                      <span>
+                        {item.online
+                          ? m.computers_online({}, { locale })
+                          : m.computers_offline({}, { locale })}
+                      </span>
                     </span>
                     {hostedBlocked ? (
                       <>
                         <ListingRow.MetaDot />
                         <span className="text-warning">
-                          Only reachable through the hosted route (Pro)
+                          {m.computers_only_reachable_through_the_hosted_route_pro({}, { locale })}
                         </span>
                       </>
                     ) : null}
@@ -92,17 +105,17 @@ export function AddComputerAccountPath({
                 <ListingRow.Trail>
                   {isAdded ? (
                     <Pill size="xs" tone="success">
-                      Added
+                      {m.computers_added({}, { locale })}
                     </Pill>
                   ) : hostedBlocked ? (
                     <Button onClick={onUpgrade} size="sm" type="button" variant="secondary">
                       <Sparkles aria-hidden="true" />
-                      Upgrade
+                      {m.computers_upgrade({}, { locale })}
                     </Button>
                   ) : (
                     <Button onClick={() => onAdd(item)} size="sm" type="button" variant="secondary">
                       <Plus aria-hidden="true" />
-                      Add
+                      {m.computers_add({}, { locale })}
                     </Button>
                   )}
                 </ListingRow.Trail>
@@ -131,6 +144,8 @@ export function AddComputerCommandPath({
   addedIds,
   onAdd,
 }: AddComputerCommandPathProps) {
+  const locale = useLocale();
+
   const detectedComputer = detectedComputerProp ?? LINK_WITH_COMMAND_FIXTURE.detectedComputer;
   const isAdded = addedIds.includes(detectedComputer.id);
 
@@ -138,12 +153,12 @@ export function AddComputerCommandPath({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <h3 className="text-small-body font-semibold text-fg-strong">
-          Run this command on the other computer
+          {m.computers_run_this_command_on_the_other_computer({}, { locale })}
         </h3>
         <p className="text-small-body text-muted-foreground">
-          Works on macOS, Linux, and Windows. It signs in to{" "}
-          <span className="font-medium text-fg">{accountEmail}</span> and turns on remote access
-          automatically.
+          {m.computers_works_on_macos_linux_and_windows_it_signs({}, { locale })}{" "}
+          <span className="font-medium text-fg">{accountEmail}</span>
+          {m.computers_and_turns_on_remote_access_automatically({}, { locale })}
         </p>
         <CodeBlock
           code={LINK_WITH_COMMAND_FIXTURE.command}
@@ -169,27 +184,31 @@ export function AddComputerCommandPath({
               <ListingRow.Name>
                 <ListingRow.Title>{detectedComputer.name}</ListingRow.Title>
                 <Pill size="xs" tone="success">
-                  Just linked
+                  {m.computers_just_linked({}, { locale })}
                 </Pill>
               </ListingRow.Name>
               <ListingRow.Meta className="mt-1">
-                <span>{isAdded ? "Added" : "Not added"}</span>
+                <span>
+                  {isAdded
+                    ? m.computers_added({}, { locale })
+                    : m.computers_not_added({}, { locale })}
+                </span>
                 <ListingRow.MetaDot />
                 <span className="inline-flex items-center gap-1.5">
                   <StatusDot size="sm" tone="success" />
-                  <span>Online</span>
+                  <span>{m.computers_online({}, { locale })}</span>
                 </span>
               </ListingRow.Meta>
             </ListingRow.Main>
             <ListingRow.Trail>
               {isAdded ? (
                 <Pill size="xs" tone="success">
-                  Added
+                  {m.computers_added({}, { locale })}
                 </Pill>
               ) : (
                 <Button onClick={() => onAdd(detectedComputer)} size="sm" type="button">
                   <Plus aria-hidden="true" />
-                  Add
+                  {m.computers_add({}, { locale })}
                 </Button>
               )}
             </ListingRow.Trail>
@@ -197,7 +216,10 @@ export function AddComputerCommandPath({
         ) : (
           <div className="flex items-center gap-2.5 px-4 py-3 text-small-body text-muted-foreground">
             <Spinner className="size-3.5 shrink-0" />
-            <span>Listening for a new computer on {accountEmail}…</span>
+            <span>
+              {m.computers_listening_for_a_new_computer_on({}, { locale })}
+              {accountEmail}…
+            </span>
           </div>
         )}
       </div>
@@ -281,21 +303,23 @@ function SshTerminalStageFooter({
   | "onOpenComputer"
   | "onSwitchToCommand"
 >) {
+  const locale = useLocale();
+
   switch (sshStage) {
     case "plan_limit":
       return onUpgrade ? (
         <EntityDialogFooter
-          cancelLabel="Cancel"
-          hint="Unlinking your existing remote computer also frees your Free slot."
+          cancelLabel={m.computers_cancel({}, { locale })}
+          hint={m.computers_unlinking_your_existing_remote_computer_also_frees_your({}, { locale })}
           onCancel={onClose}
           onPrimary={onUpgrade}
           primaryIcon={Sparkles}
-          primaryLabel="Upgrade to Pro"
+          primaryLabel={m.computers_upgrade_to_pro({}, { locale })}
         />
       ) : (
         <SingleActionFooter
-          actionLabel="Close"
-          hint="Unlinking your existing remote computer frees your Free slot."
+          actionLabel={m.computers_close({}, { locale })}
+          hint={m.computers_unlinking_your_existing_remote_computer_frees_your_free({}, { locale })}
           onAction={onClose}
           variant="outline"
         />
@@ -303,42 +327,45 @@ function SshTerminalStageFooter({
     case "failed":
       return (
         <EntityDialogFooter
-          cancelLabel="Cancel"
-          hint="Retry resumes from the failed step without repeating completed work."
+          cancelLabel={m.computers_cancel({}, { locale })}
+          hint={m.computers_retry_resumes_from_the_failed_step_without_repeating({}, { locale })}
           onCancel={onClose}
           onPrimary={onRetry}
           primaryIcon={RefreshCw}
-          primaryLabel="Retry"
+          primaryLabel={m.computers_retry({}, { locale })}
         />
       );
     case "host_key_changed":
       return (
         <EntityDialogFooter
-          cancelLabel="Cancel"
+          cancelLabel={m.computers_cancel({}, { locale })}
           onCancel={onClose}
           onPrimary={onRetry}
           primaryIcon={RefreshCw}
-          primaryLabel="Retry"
+          primaryLabel={m.computers_retry({}, { locale })}
         />
       );
     case "unsupported":
       return (
         <EntityDialogFooter
-          cancelLabel="Cancel"
+          cancelLabel={m.computers_cancel({}, { locale })}
           onCancel={onClose}
           onPrimary={onSwitchToCommand}
           primaryIcon={Link2}
-          primaryLabel="Link with a command"
+          primaryLabel={m.computers_link_with_a_command({}, { locale })}
         />
       );
     case "done":
       return (
         <EntityDialogFooter
-          cancelLabel="Done"
-          hint={`${hostLabel} is ready in your Computers list and Run on picker.`}
+          cancelLabel={m.computers_done({}, { locale })}
+          hint={m.computers_host_label_is_ready_in_your_computers_list(
+            { host_label: hostLabel },
+            { locale }
+          )}
           onCancel={onClose}
           onPrimary={() => onOpenComputer?.(hostLabel)}
-          primaryLabel={`Open ${hostLabel}`}
+          primaryLabel={m.computers_open_host_label({ host_label: hostLabel }, { locale })}
         />
       );
     default:
@@ -356,22 +383,24 @@ function SshProgressStageFooter({
   AddComputerFooterProps,
   "sshStage" | "linkedCommitReached" | "onClose" | "onRemoveLinked" | "onRequestCancel"
 >) {
+  const locale = useLocale();
+
   if (linkedCommitReached) {
     return (
       <EntityDialogFooter
-        cancelLabel="Close"
-        hint="This computer is already linked. Remove it instead."
+        cancelLabel={m.computers_close({}, { locale })}
+        hint={m.computers_this_computer_is_already_linked_remove_it_instead({}, { locale })}
         onCancel={onClose}
         onPrimary={onRemoveLinked}
-        primaryLabel="Remove"
+        primaryLabel={m.computers_remove({}, { locale })}
       />
     );
   }
   if (PROMPT_SSH_STAGES.has(sshStage)) {
     return (
       <SingleActionFooter
-        actionLabel="Cancel setup"
-        hint="Cancelling stops setup and frees your computer slot."
+        actionLabel={m.computers_cancel_setup({}, { locale })}
+        hint={m.computers_cancelling_stops_setup_and_frees_your_computer_slot({}, { locale })}
         onAction={onRequestCancel}
         variant="outline"
       />
@@ -379,23 +408,28 @@ function SshProgressStageFooter({
   }
   return (
     <EntityDialogFooter
-      cancelLabel="Cancel setup"
-      hint="Cancelling stops setup and frees your computer slot."
+      cancelLabel={m.computers_cancel_setup({}, { locale })}
+      hint={m.computers_cancelling_stops_setup_and_frees_your_computer_slot({}, { locale })}
       isSaving={sshStage === "running"}
       onCancel={onRequestCancel}
       primaryDisabled
-      primaryLabel="Adding computer…"
+      primaryLabel={m.computers_adding_computer({}, { locale })}
     />
   );
 }
 
 /** Context-sensitive footer for `AddComputerDialog` reflecting setup phase & Rule 19. */
 export function AddComputerFooter(props: AddComputerFooterProps) {
+  const locale = useLocale();
+
   if (props.method === "account") {
     return (
       <SingleActionFooter
-        actionLabel="Done"
-        hint={`Linked to ${props.accountEmail}. Adding connects this app right away.`}
+        actionLabel={m.computers_done({}, { locale })}
+        hint={m.computers_linked_to_account_email_adding_connects_this_app(
+          { account_email: props.accountEmail },
+          { locale }
+        )}
         onAction={props.onClose}
         variant="default"
       />
@@ -404,8 +438,12 @@ export function AddComputerFooter(props: AddComputerFooterProps) {
   if (props.method === "command") {
     return (
       <SingleActionFooter
-        actionLabel={props.commandDetected ? "Done" : "Close"}
-        hint="Keep this dialog open or add the computer later under On your account."
+        actionLabel={
+          props.commandDetected
+            ? m.computers_done({}, { locale })
+            : m.computers_close({}, { locale })
+        }
+        hint={m.computers_keep_this_dialog_open_or_add_the_computer({}, { locale })}
         onAction={props.onClose}
         variant={props.commandDetected ? "default" : "outline"}
       />
@@ -414,13 +452,13 @@ export function AddComputerFooter(props: AddComputerFooterProps) {
   if (props.sshStage === "picker") {
     return (
       <EntityDialogFooter
-        cancelLabel="Cancel"
-        hint="Checks your plan and release signature before touching the host."
+        cancelLabel={m.computers_cancel({}, { locale })}
+        hint={m.computers_checks_your_plan_and_release_signature_before_touching({}, { locale })}
         onCancel={props.onClose}
         onPrimary={props.onStartSsh}
         primaryDisabled={props.pickerBlocked}
         primaryIcon={Plus}
-        primaryLabel="Add computer"
+        primaryLabel={m.computers_add_computer({}, { locale })}
       />
     );
   }

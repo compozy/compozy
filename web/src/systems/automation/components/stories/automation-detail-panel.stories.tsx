@@ -20,7 +20,10 @@ import {
   rerunDeliveryTrigger,
 } from "../../mocks/detail-fixtures";
 
-const ctx = { workspaceName: (id: string) => (id === "ws_checkout_api" ? "checkout-api" : id) };
+const ctx = {
+  timeZone: "UTC",
+  workspaceName: (id: string) => (id === "ws_checkout_api" ? "checkout-api" : id),
+};
 
 function detailArgs(
   entity: AutomationEntity | undefined,

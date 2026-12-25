@@ -1,0 +1,53 @@
+---
+title: "compozy browser open"
+description: "Abrir uma aba neste projeto ou no escopo do Usuário. Use ephemeral para abrir uma aba privada. Se nenhuma janela puder exibir uma aba do app de desktop, o comando retorna o estado dormant. Selecione a aba para carregar a página."
+---
+
+## compozy browser open
+
+Abrir uma aba neste projeto ou no escopo do Usuário. Use ephemeral para abrir uma aba privada. Se nenhuma janela puder exibir uma aba do app de desktop, o comando retorna o estado dormant. Selecione a aba para carregar a página.
+
+```
+compozy browser open [url] [flags]
+```
+
+### Opções
+
+```
+      --browser-profile string   perfil do navegador
+      --ephemeral                temporário
+  -h, --help                     ajuda para open
+      --readiness string         Use load (padrão), domcontentloaded, network_idle ou none. Computadores remotos antigos recusam esta opção.
+      --reuse-existing           reutilizar existente
+      --reveal                   revelar
+      --runtime string           Runtime do navegador
+      --session string           sessão
+      --viewport string          área de visualização em JSON
+      --workspace string         ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy browser open [url] -o json
+```

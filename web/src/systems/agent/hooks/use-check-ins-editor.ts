@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -18,6 +21,7 @@ import {
   parseCheckInsFile,
   previewNextCheckIn,
   scheduledNextCheckIn,
+  weekdayInZone,
 } from "../lib/agent-check-in-form";
 import { countAuthorityChanges } from "../lib/agent-check-in-authority";
 import type { CheckInSource } from "../lib/agent-check-in-sources";
@@ -28,9 +32,13 @@ import { buildAuthoredFileResourceKey } from "./use-agent-authored-file-editor";
 import { usePutAgentHeartbeat, useValidateAgentHeartbeat } from "./use-agent-heartbeat";
 import {
   useAgentInstanceDayCheckIns,
+  useAgentInstanceQuietDay,
+  useReadPreview,
   useSetAgentInstanceChecks,
+  useSetAgentInstanceDailyBudget,
   useTryCheck,
 } from "./use-agent-instance-checks";
+import { useAgentInstanceSchedules } from "./use-agent-instance-schedules";
 import { useAgentInstanceActions, useAgentDefinitionInstances } from "./use-agent-instances";
 import { useEditorDocument } from "./use-editor-document";
 import { useApproveHeartbeatScript, useHeartbeatSourceCatalogQuery } from "./use-heartbeat-sources";
@@ -58,6 +66,8 @@ function useCheckInsDocument(
   payload: AgentHeartbeatPayload,
   confirmSave: CheckInAuthorityModel["confirmSave"]
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   const put = usePutAgentHeartbeat();
@@ -86,12 +96,13 @@ function useCheckInsDocument(
     snapshot: checkInsFromPayload(payload),
     compose: composeCheckInsFile,
     countChanges: countCheckInChanges,
-    savedCopy: "Saved",
+    savedCopy: m.agent_editors_saved({}, { locale }),
     validate: async body => {
       const result = await validate.mutateAsync({ ...scope, params: { body, ...selector } });
       return result.valid
         ? undefined
-        : (fileProblem(result.diagnostics) ?? "Fix the file to save.");
+        : (fileProblem(result.diagnostics, locale) ??
+            m.agent_editors_fix_the_file_to_save({}, { locale }));
     },
     write: async (body, expected_digest) => {
       const approve = await approval(body);
@@ -117,7 +128,11 @@ function useCheckInsDocument(
 }
 
 /** Everything the page says about the agent's standing; no instance reads as off and nowhere. */
-function instanceFacts(instance: AgentInstancePayload | null, interval: number) {
+function instanceFacts(
+  instance: AgentInstancePayload | null,
+  interval: number,
+  locale: Locale = getLocale()
+) {
   if (!instance) {
     return {
       standing: "off" as const,
@@ -135,7 +150,7 @@ function instanceFacts(instance: AgentInstancePayload | null, interval: number) 
     /** Never checked in and still off: the page leads with turning it on. */
     never: standing === "off" && !instance.last_wake_at,
     on: instance.checks_enabled ?? false,
-    pauseCopy: agentPauseCopy(instance) || undefined,
+    pauseCopy: agentPauseCopy(instance, locale) || undefined,
     resumeBlocked: agentInstanceResumeBlocked(instance),
     failedInARow: instance.failure_streak ?? 0,
     slowedBy: slowedMinutes(instance, interval),
@@ -198,6 +213,8 @@ export function useCheckInsEditor(
   readOnly: boolean,
   openScript?: (path: string) => void
 ) {
+  const locale = useLocale();
+
   const { destination } = useProfileReadScope();
   const authority = useCheckInAuthority(
     agent.name,
@@ -216,6 +233,7 @@ export function useCheckInsEditor(
     openScript
   );
 
+  const navigate = useNavigate();
   const instances = useAgentDefinitionInstances(agent);
   const [placeId, setPlaceId] = useState<string | null>(null);
   const instance = pickInstance(instances, placeId, workspace);
@@ -224,19 +242,32 @@ export function useCheckInsEditor(
   const [fresh, setFresh] = useState(false);
   const now = useMinuteClock();
   const checkIns = useAgentInstanceDayCheckIns(instance);
+  const quiet = useAgentInstanceQuietDay(instance, now.getTime());
   const setChecks = useSetAgentInstanceChecks();
+  const setDailyBudget = useSetAgentInstanceDailyBudget();
   const { resume } = useAgentInstanceActions();
   const tryCheck = useTryCheck(instance);
+  const readPreview = useReadPreview(instance);
+  const schedules = useAgentInstanceSchedules(agent.name, instance);
 
   const floor = floorStop(payload.config_provenance?.subset.min_interval);
   const settings = { ...document.form, stop: Math.max(document.form.stop, floor) };
   const interval = HOW_OFTEN[settings.stop]!.minutes;
-  const facts = instanceFacts(instance, interval);
+  const facts = instanceFacts(instance, interval, locale);
   const nowHour = hourInZone(now, settings.timezone);
+  const todayWeekday = weekdayInZone(now, settings.timezone);
   const scheduled =
     document.changes === 0 && !fresh && instance?.next_wake_at
-      ? scheduledNextCheckIn(instance.next_wake_at, now)
+      ? scheduledNextCheckIn(instance.next_wake_at, now, locale)
       : null;
+
+  const openRuntimeSettings = () => {
+    void navigate({
+      to: "/agents/$name",
+      params: { name: agent.name },
+      search: workspace ? { workspace } : {},
+    });
+  };
 
   const turnOn = (on: boolean) => {
     if (!instance) return;
@@ -264,9 +295,19 @@ export function useCheckInsEditor(
     ...facts,
     nowhere: instance === null,
     paused: facts.standing === "paused" || facts.standing === "failed",
-    next: scheduled ?? previewNextCheckIn(settings, nowHour, fresh),
-    activity: checkIns === null ? null : checkInActivity(checkIns, now),
+    next: scheduled ?? previewNextCheckIn(settings, nowHour, fresh, todayWeekday, locale),
+    activity:
+      checkIns === null ? null : checkInActivity(checkIns, now, locale, quiet.read?.history_from),
+    quiet,
     tryCheck,
+    readPreview,
+    schedules,
+    saveDailyBudget: async (dailyBudget: { tokens?: number | null; usd?: number | null }) => {
+      if (!instance) return null;
+      return setDailyBudget.mutateAsync({ instance, dailyBudget });
+    },
+    savingDailyBudget: setDailyBudget.isPending,
+    openRuntimeSettings,
     catalog: sources.catalog,
     authority: {
       ...authority,
@@ -282,7 +323,7 @@ export function useCheckInsEditor(
     resume: () => {
       if (!instance) return;
       resume(instance);
-      toast.message("Heartbeat is back on");
+      toast.message(m.agent_editors_heartbeat_is_back_on({}, { locale }));
     },
   };
 }

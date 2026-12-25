@@ -77,3 +77,12 @@ best-effort post-start group adjustment (including its in-flight fork limitation
 continues to ignore niceness. The canonical procutil suite owns the deterministic pre-exec
 boundary; subprocess and terminal suites own launch-path wiring. Full host saturation remains
 outside focused local validation.
+
+Agent limit 2026-12-24: set `limits.max_concurrent_agents = 1` in the user `config.toml` and restart. Keep one
+session in a long turn. A scheduled automation creates no session until that turn ends, and the log has
+`session.start.agent_slot_wait` and then `session.start.agent_slot_acquired`. A spawn from the working session fails after
+20 seconds with `agent_limit_reached`. The due check of an always-on agent stays due and runs after the turn. A new
+session of the user starts at once and the log has `session.start.over_agent_limit`. Remove the key and restart: no start
+waits. Open a home whose earlier General save wrote `max_concurrent_agents = 20` and both
+`daemon.reload_timeouts` keys: the first load changes the three lines into comments, no limit applies, and a new
+explicit `20` stays.

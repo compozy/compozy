@@ -46,7 +46,13 @@ func TestCloudBrowserSignIn(t *testing.T) {
 			form.Set("hostname", host)
 			page := f.request(t, http.MethodGet, browserAuthorizePath+"?"+form.Encode(), nil)
 			assertTurnstileFailure(t, page)
-			formOrigins := []string{"'self'", "https://accounts.google.com", "https://github.com", f.provider.Origin}
+			formOrigins := []string{
+				"'self'",
+				"https://accounts.google.com",
+				"https://github.com",
+				"https://appleid.apple.com",
+				f.provider.Origin,
+			}
 			assertCSPDirective(t, page, "form-action", append(formOrigins, "https://"+host))
 			assertCSPDirective(t, page, "frame-src", []string{"https://challenges.cloudflare.com"})
 			other := "testbox-a1b2." + test.other

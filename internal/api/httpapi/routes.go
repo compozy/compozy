@@ -22,7 +22,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	signIn.RequireSignedIn(core.SignInLocal, func() {
 		api.GET("/mcp/oauth/callback", handlers.completeMCPAuthCallback)
 	})
-	api.Use(browserRequestProtectionMiddleware(handlers.boundHost))
+	api.Use(browserRequestProtectionMiddleware(handlers.boundHost), sameOriginFetchGuard)
 
 	if !requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(handlers.boundHost)) {
 		api = api.Group("", loopbackAPIGuard(handlers.boundHost))
@@ -36,13 +36,19 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerAppSDKRoutes(api, handlers)
 		core.RegisterIngressRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		core.RegisterMigrationNoticeRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
+		api.POST(
+			componentImageRoute,
+			handlers.privilegedMutationGuard(),
+			serveComponentImage(handlers.componentImages, nil),
+		)
 		registerOperatorRoutes(operator, handlers)
 		registerResourceRoutes(api, handlers)
+		registerFilePreviewRoutes(router, handlers)
 	})
 	signIn.RequireSignedIn(core.SignInAccount, func() {
 		core.RegisterComputerRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		router.Any(core.ComputerBridgeRoute,
-			browserRequestProtectionMiddleware(handlers.boundHost),
+			browserRequestProtectionMiddleware(handlers.boundHost), sameOriginFetchGuard,
 			loopbackAPIGuard(handlers.boundHost), handlers.privilegedMutationGuard(), handlers.BridgeComputer)
 	})
 	registerAccountRoutes(api, handlers, signIn)
@@ -88,12 +94,13 @@ func registerWorkspaceRoutes(api operatorRouteGroups, handlers *Handlers) {
 	files.GET("/:workspace_id/files/find", handlers.FindFiles)
 	files.GET("/:workspace_id/files/search", handlers.SearchFileContents)
 	files.GET("/:workspace_id/files/content", handlers.ReadFileContent)
-	files.GET("/:workspace_id/files/raw/*path", sameOriginFetchGuard, handlers.ReadFileBytes)
-	files.GET(
-		"/:workspace_id/worktrees/:worktree_id/files/raw/*path",
-		sameOriginFetchGuard,
-		handlers.ReadWorktreeFileBytes,
-	)
+	files.GET("/:workspace_id/files/raw/*path", handlers.ReadFileBytes)
+	files.GET("/:workspace_id/worktrees/:worktree_id/files/raw/*path", handlers.ReadWorktreeFileBytes)
+	if !api.remote {
+		// A preview URL has no device sign-in behind it, so a remote client never gets one.
+		files.POST("/:workspace_id/files/previews", handlers.CreateFilePreview)
+		files.POST("/:workspace_id/worktrees/:worktree_id/files/previews", handlers.CreateWorktreeFilePreview)
+	}
 
 	projectSettings := api.group("/workspaces", remoteproto.ScopeSettings)
 	projectSettings.POST("", handlers.CreateWorkspace)
@@ -270,6 +277,8 @@ func registerSettingsRoutes(api gin.IRouter, handlers *Handlers) {
 	settings.PATCH("/attention", privileged, handlers.UpdateSettingsAttention)
 	settings.GET("/provider-usage", handlers.GetSettingsProviderUsage)
 	settings.PATCH("/provider-usage", privileged, handlers.UpdateSettingsProviderUsage)
+	settings.GET("/provider-adapters", handlers.GetSettingsProviderAdapters)
+	settings.PATCH("/provider-adapters", privileged, handlers.UpdateSettingsProviderAdapters)
 	settings.GET("/shell", handlers.GetSettingsShell)
 	settings.PATCH("/shell", privileged, handlers.UpdateSettingsShell)
 
@@ -322,11 +331,17 @@ func registerVaultRoutes(api operatorRouteGroups, handlers *Handlers) {
 	values.DELETE("/secrets", privileged, handlers.DeleteVaultSecret)
 }
 
-func registerProviderRoutes(api gin.IRouter, handlers *Handlers) {
-	providers := api.Group("/providers")
+func registerProviderRoutes(api operatorRouteGroups, handlers *Handlers) {
+	providers := api.group("/providers", remoteproto.ScopeSessions)
 	providers.GET("", handlers.ListProviders)
 	providers.GET("/:provider_id", handlers.GetProvider)
 	providers.POST("/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+
+	privileged := handlers.privilegedMutationGuard()
+	adapters := api.group("/providers/:provider_id/adapter", remoteproto.ScopeSettings)
+	adapters.POST("/check", privileged, handlers.CheckProviderAdapter)
+	adapters.POST("/update", privileged, handlers.UpdateProviderAdapter)
+	adapters.POST("/rollback", privileged, handlers.RollbackProviderAdapter)
 }
 
 func registerModelCatalogRoutes(api operatorRouteGroups, handlers *Handlers) {
@@ -339,8 +354,7 @@ func registerOpenAIModelRoutes(api gin.IRouter, handlers *Handlers) {
 }
 
 func registerWebhookRoutes(api gin.IRouter, handlers *Handlers) {
-	registerWebhookEndpoints(api, handlers.ingressRateLimitMiddleware(),
-		handlers.DeliverGlobalWebhook, handlers.DeliverWorkspaceWebhook)
+	registerWebhookEndpoints(api, handlers.BaseHandlers, core.WebhookIngressPolicy{Limiter: handlers.ingressLimiter})
 }
 
 func registerProviderUsageRoutes(api gin.IRouter, handlers *Handlers) {

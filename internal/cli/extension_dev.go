@@ -1,10 +1,10 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,7 +13,6 @@ import (
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/filesnap"
-	"github.com/compozy/compozy/internal/sse"
 	"github.com/spf13/cobra"
 )
 
@@ -70,7 +69,7 @@ func newExtensionReloadCommand(deps commandDeps) *cobra.Command {
 		Short: "Build and atomically reload a dev-linked extension",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) < 1 || len(args) > 2 || strings.TrimSpace(args[0]) == "" {
-				return errors.New("cli: reload requires a name and optional directory")
+				return cliErrorf("cli: reload requires a name and optional directory")
 			}
 			return nil
 		},
@@ -119,7 +118,7 @@ func newExtensionLogsCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if after > 0 && strings.TrimSpace(streamEpoch) == "" {
-				return errors.New("cli: --stream-epoch is required with --after")
+				return cliErrorf("cli: --stream-epoch is required with --after")
 			}
 			client, err := requireExtensionDevClient(cmd.Context(), deps)
 			if err != nil {
@@ -132,10 +131,12 @@ func newExtensionLogsCommand(deps commandDeps) *cobra.Command {
 					return err
 				}
 			} else if strings.TrimSpace(workspaceRef) != "" {
-				return errors.New("cli: --global and --workspace are mutually exclusive")
+				return cliErrorf("cli: --global and --workspace are mutually exclusive")
 			}
 			if follow {
-				return streamExtensionLogs(cmd, client, workspace, args[0], after, streamEpoch)
+				return streamExtensionLogs(cmd, client, deps.pollInterval, extensionLogsPosition{
+					workspace: workspace, name: args[0], after: after, streamEpoch: streamEpoch,
+				})
 			}
 			snapshot, err := client.ExtensionLogs(
 				cmd.Context(), workspace, args[0], after, streamEpoch,
@@ -180,7 +181,7 @@ func resolveExtensionDevContext(
 	}
 	absSource, err := filepath.Abs(sourceDir)
 	if err != nil {
-		return nil, workspaceResolution{}, "", fmt.Errorf("cli: resolve extension source: %w", err)
+		return nil, workspaceResolution{}, "", wrapCLIError("cli: resolve extension source", err)
 	}
 	return client, workspace, absSource, nil
 }
@@ -192,7 +193,7 @@ func requireExtensionDevClient(ctx context.Context, deps commandDeps) (extension
 	}
 	dev, ok := client.(extensionDevClient)
 	if !ok {
-		return nil, errors.New("cli: daemon client does not support extension development")
+		return nil, cliErrorf("cli: daemon client does not support extension development")
 	}
 	return dev, nil
 }
@@ -215,7 +216,7 @@ func watchExtensionSource(
 	}
 	interval := cfg.Extensions.Dev.WatchInterval
 	if interval <= 0 {
-		return errors.New("cli: extensions.dev.watch_interval must be positive")
+		return cliErrorf("cli: extensions.dev.watch_interval must be positive")
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -282,36 +283,56 @@ func snapshotExtensionSource(ctx context.Context, root string) (map[string]files
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("cli: snapshot extension source %q: %w", root, err)
+		return nil, wrapCLIError("cli: snapshot extension source %q", err, root)
 	}
 	return snapshots, nil
+}
+
+type extensionLogsPosition struct {
+	workspace   string
+	name        string
+	after       int64
+	streamEpoch string
 }
 
 func streamExtensionLogs(
 	cmd *cobra.Command,
 	client extensionDevClient,
-	workspace string,
-	name string,
-	after int64,
-	streamEpoch string,
+	pollInterval time.Duration,
+	position extensionLogsPosition,
 ) error {
-	return client.StreamExtensionLogs(cmd.Context(), workspace, name, after, streamEpoch, func(event sse.Event) error {
-		if event.Event != extensionLogEventName && event.Event != extensionLogResetEventName {
+	open := func(handler SSEHandler) error {
+		return client.StreamExtensionLogs(
+			cmd.Context(), position.workspace, position.name, position.after, position.streamEpoch, handler,
+		)
+	}
+	return followStream(cmd, pollInterval, open, func(event SSEEvent) error {
+		var snapshot ExtensionLogsRecord
+		var output outputBundle
+		switch event.Event {
+		case extensionLogResetEventName:
+			if err := json.Unmarshal(event.Data, &snapshot); err != nil {
+				return wrapCLIError("cli: decode extension log reset event", err)
+			}
+			position.after = 0
+			output = extensionLogResetBundle(snapshot)
+		case extensionLogEventName:
+			var entry ExtensionLogRecord
+			if err := json.Unmarshal(event.Data, &entry); err != nil {
+				return wrapCLIError("cli: decode extension log event", err)
+			}
+			snapshot = ExtensionLogsRecord{Logs: []ExtensionLogRecord{entry}, StreamEpoch: entry.StreamEpoch}
+			output = extensionLogsBundle(snapshot)
+		default:
 			return nil
 		}
-		if event.Event == extensionLogResetEventName {
-			var snapshot ExtensionLogsRecord
-			if err := json.Unmarshal(event.Data, &snapshot); err != nil {
-				return fmt.Errorf("cli: decode extension log reset event: %w", err)
-			}
-			return writeCommandOutput(cmd, extensionLogResetBundle(snapshot))
+		if err := writeCommandOutput(cmd, output); err != nil {
+			return err
 		}
-		var entry ExtensionLogRecord
-		if err := json.Unmarshal(event.Data, &entry); err != nil {
-			return fmt.Errorf("cli: decode extension log event: %w", err)
+		position.streamEpoch = cmp.Or(snapshot.StreamEpoch, position.streamEpoch)
+		for _, entry := range snapshot.Logs {
+			position.after = max(position.after, entry.Sequence)
 		}
-		return writeCommandOutput(cmd, extensionLogsBundle(ExtensionLogsRecord{
-			Logs: []ExtensionLogRecord{entry}, StreamEpoch: entry.StreamEpoch,
-		}))
+		return nil
 	})
 }

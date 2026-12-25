@@ -128,6 +128,7 @@ func (r *Resolver) Update(ctx context.Context, id string, opts UpdateOptions) er
 		return fmt.Errorf("workspace: update workspace %q: %w", trimmedID, err)
 	}
 
+	r.clearMissingRoot(trimmedID, false, "")
 	r.Invalidate(trimmedID)
 	if err := r.notifyChangeHook(ctx, "update", trimmedID); err != nil {
 		restoreErr := r.rollbackUpdateWorkspace(ctx, previous)
@@ -213,20 +214,44 @@ func (r *Resolver) ResolveRegistration(ctx context.Context, idOrNameOrPath strin
 }
 
 // resolveRegistration rechecks the canonical root and durable identity for every registration lookup.
+// It warns only when it is the first read of a missing root, because Resolve does not repeat that warning.
+// Frequent reads repeat the other failures, so those stay at debug level and Resolve still warns about them.
 func (r *Resolver) resolveRegistration(ctx context.Context, ref string) (Workspace, Identity, error) {
+	start := r.now()
+	ws, identity, suppressed, err := r.resolveRegistrationObserved(ctx, ref)
+	if err != nil {
+		cacheHit := false
+		suppressed = suppressed || !errors.Is(err, ErrWorkspaceRootMissing)
+		r.observeResolveWithSuppressed(start, &ws.ID, &cacheHit, suppressed, &ResolvedWorkspace{}, &err)
+	}
+	return ws, identity, err
+}
+
+func (r *Resolver) resolveRegistrationObserved(
+	ctx context.Context,
+	ref string,
+) (Workspace, Identity, bool, error) {
 	if err := checkContext(ctx); err != nil {
-		return Workspace{}, Identity{}, err
+		return Workspace{}, Identity{}, false, err
+	}
+	if wsID, missing := r.checkMissingRoot(ref); missing {
+		return Workspace{ID: wsID}, Identity{}, true, ErrWorkspaceRootMissing
 	}
 	ws, err := r.lookupWorkspace(ctx, ref)
 	if err != nil {
-		return Workspace{}, Identity{}, err
+		return Workspace{}, Identity{}, false, err
 	}
 	refreshed, err := r.refreshRootDir(ctx, ws)
 	if err != nil {
-		return ws, Identity{}, err
+		if errors.Is(err, ErrWorkspaceRootMissing) {
+			firstTransition := r.recordMissingRoot(ref, ws)
+			return ws, Identity{}, !firstTransition, err
+		}
+		return ws, Identity{}, false, err
 	}
+	r.clearMissingRoot(refreshed.ID, true, refreshed.RootDir)
 	identity, err := ensureIdentityAtCanonicalRoot(ctx, refreshed.RootDir, r.now, NewWorkspaceID, r)
-	return refreshed, identity, err
+	return refreshed, identity, false, err
 }
 
 func (r *Resolver) nextWorkspaceName(ctx context.Context, rootDir string) (string, error) {
@@ -326,6 +351,8 @@ func (r *Resolver) lookupWorkspaceByStableIdentity(ctx context.Context, workspac
 		return Workspace{}, fmt.Errorf("workspace: list workspaces for identity match: %w", err)
 	}
 
+	// One project with an unreadable identity must not hide the project that this lookup asks for.
+	var identityErr error
 	for _, ws := range workspaces {
 		if err := checkContext(ctx); err != nil {
 			return Workspace{}, err
@@ -342,11 +369,16 @@ func (r *Resolver) lookupWorkspaceByStableIdentity(ctx context.Context, workspac
 			}
 		case errors.Is(err, os.ErrNotExist):
 			continue
+		case identityErr != nil:
+			continue
 		case errors.Is(err, ErrWorkspaceIdentityInvalid), errors.Is(err, ErrWorkspaceIdentityPermissionDenied):
-			return Workspace{}, err
+			identityErr = err
 		default:
-			return Workspace{}, fmt.Errorf("workspace: load identity for workspace %q: %w", ws.ID, err)
+			identityErr = fmt.Errorf("workspace: load identity for workspace %q: %w", ws.ID, err)
 		}
+	}
+	if identityErr != nil {
+		return Workspace{}, identityErr
 	}
 
 	return Workspace{}, ErrWorkspaceNotFound

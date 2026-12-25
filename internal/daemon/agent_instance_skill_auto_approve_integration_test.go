@@ -31,7 +31,9 @@ import (
 // listed with decided_via auto_approve, and visible in the next session's skill catalog.
 // Owning layer: daemon routes and native tools over real HTTP/UDS, SQLite, disk and the catalog.
 func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should gate, install and list automatic approvals end to end", func(t *testing.T) {
+		t.Parallel()
 		d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 			path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
 			body, err := os.ReadFile(path)

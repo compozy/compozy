@@ -1,4 +1,5 @@
 import {
+  FAILED_RECONNECT_RETRY_MS,
   MAX_RECONNECT_ATTEMPTS,
   RECONNECT_BASE_DELAY_MS,
   RECONNECT_MAX_DELAY_MS,
@@ -186,8 +187,9 @@ export function scheduleQueryRecovery(
 
 /**
  * Retry on the backoff curve until the cap; past it the transport gives up
- * visibly (US-018.AC-2): the stream closes, no timer is armed, and only the
- * operator's Try again reopens it. `at` is when this failure was observed.
+ * visibly (US-018.AC-2): the stream closes and the view says so. A wake, a slow
+ * timer or the operator's Try again starts the next budget of attempts. `at` is
+ * when this failure was observed.
  */
 export function reconnectAfter(
   context: SessionLiveTailContext,
@@ -204,6 +206,10 @@ export function reconnectAfter(
       clearTimer(handles.reconnectTimer);
       closeStream(handles, "retries-exhausted");
       handles.runtime.recordReconnect(attempt, 0, error);
+      handles.reconnectTimer = setTimeout(
+        () => trigger.failedRetryElapsed({ generation: context.generation }),
+        FAILED_RECONNECT_RETRY_MS
+      );
     });
     return {
       ...context,
@@ -242,6 +248,44 @@ export function reconnectAfter(
   };
 }
 
+/** Reopened after a drop: the gap replays by sequence before the live edge. */
+export function reopenStream(
+  context: SessionLiveTailContext,
+  enqueue: SessionLiveTailEnqueue
+): SessionLiveTailContext {
+  enqueue.effect(({ trigger }) => {
+    const handles = handlesByTrigger.get(trigger);
+    if (!handles) return;
+    clearTimer(handles.reconnectTimer);
+    openStream(handles, trigger, context.generation);
+  });
+  return { ...context, catchingUp: true, transportPhase: "connecting" };
+}
+
+/**
+ * Ends the wait of a transport that is not live, and does its next step now. Exhausted retries
+ * reread the transcript, then reopen the stream from the durable cursor with a fresh attempt
+ * budget. `undefined`: nothing waits.
+ */
+export function endTransportWait(
+  context: SessionLiveTailContext,
+  enqueue: SessionLiveTailEnqueue
+): SessionLiveTailContext | undefined {
+  if (context.transportPhase === "waiting-reconnect") return reopenStream(context, enqueue);
+  const gaveUp = context.transportPhase === "failed";
+  if (!gaveUp && context.applyPhase !== "repair-waiting") return undefined;
+  enqueue.effect(({ trigger }) => {
+    const handles = handlesByTrigger.get(trigger);
+    if (!handles) return;
+    clearTimer(handles.reconnectTimer);
+    clearTimer(handles.repairTimer);
+  });
+  return scheduleBlockingRepair(
+    gaveUp ? { ...context, catchingUp: true, reconnectAttempt: 0, recoveryAttempt: 0 } : context,
+    enqueue
+  );
+}
+
 export function scheduleBlockingRepair(
   context: SessionLiveTailContext,
   enqueue: SessionLiveTailEnqueue
@@ -251,7 +295,6 @@ export function scheduleBlockingRepair(
     ...context,
     applyPhase: "repair-scheduled",
     catchUpThrough: null,
-    failure: null,
     overflowed: false,
     pendingFrames: [],
     transportPhase: "connecting",
@@ -302,15 +345,17 @@ export function refreshBeforePendingTerminal(
   context: SessionLiveTailContext,
   enqueue: SessionLiveTailEnqueue
 ): SessionLiveTailContext {
-  enqueue.effect(async ({ trigger }) => {
-    const handles = handlesByTrigger.get(trigger);
-    if (!handles) return;
-    try {
-      await handles.runtime.refreshTranscript(handles.abortController.signal);
-    } catch (error) {
-      handles.runtime.recordTranscriptFailure(error, { recovery: true });
-    }
-    trigger.terminalRefreshFinished({ generation: context.generation });
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      const handles = handlesByTrigger.get(trigger);
+      if (!handles) return;
+      try {
+        await handles.runtime.refreshTranscript(handles.abortController.signal);
+      } catch (error) {
+        handles.runtime.recordTranscriptFailure(error, { recovery: true });
+      }
+      trigger.terminalRefreshFinished({ generation: context.generation });
+    })();
   });
   return {
     ...context,

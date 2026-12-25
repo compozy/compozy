@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
 import { createStoreLogic, type EnqueueObject, type TriggerObject } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -80,8 +82,10 @@ function startOperation(
   const { id } = event;
   if (!id || context.operations[id]?.status === "pending") return;
   const requestId = context.nextRequestId + 1;
-  enqueue.effect(async ({ trigger }) => {
-    await executeOperation(trigger, event, id, requestId);
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      await executeOperation(trigger, event, id, requestId);
+    })();
   });
   return {
     ...context,
@@ -109,7 +113,10 @@ async function executeOperation(
     });
   } catch (error) {
     trigger.rowOperationFailed({
-      error: errorMessage(error, "Failed to retry Loop step"),
+      error: errorMessage(
+        error,
+        m.dashboard_failed_to_retry_loop_step({}, { locale: getLocale() })
+      ),
       id,
       requestId,
     });
@@ -117,14 +124,19 @@ async function executeOperation(
 }
 
 function enqueueRefresh(enqueue: HomeAttentionActionsEnqueue, refresh: () => Promise<unknown>) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      await refresh();
-    } catch (error) {
-      trigger.refreshFailed({
-        message: errorMessage(error, "Failed to refresh dashboard"),
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        await refresh();
+      } catch (error) {
+        trigger.refreshFailed({
+          message: errorMessage(
+            error,
+            m.dashboard_failed_to_refresh_dashboard({}, { locale: getLocale() })
+          ),
+        });
+      }
+    })();
   });
 }
 

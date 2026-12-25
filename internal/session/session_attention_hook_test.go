@@ -66,7 +66,8 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 		)
 		finished := make(chan struct{})
 		go func() {
-			h.manager.publishLifecycleAttentionTransitionWake(t.Context(), before, after, false, "")
+			h.manager.publishLifecycleAttentionTransitionWake(t.Context(), before, after,
+				settledTurn{outcome: store.ReplyOutcomeCanceled})
 			close(finished)
 		}()
 		timer := time.NewTimer(defaultLifecycleTimeout + 100*time.Millisecond)
@@ -155,7 +156,7 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			h.manager.publishLifecycleAttentionTransitionWake(ctx, before, after, true, "native-turn")
+			h.manager.publishLifecycleAttentionTransitionWake(ctx, before, after, settledTurn{id: "native-turn"})
 			if err := ctx.Err(); err != nil {
 				t.Fatalf("native settlement blocked lifecycle publication: %v", err)
 			}
@@ -244,7 +245,7 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 			}); err != nil {
 				t.Fatal(err)
 			}
-			h.manager.publishLifecycleAttentionTransitionWake(ctx, before, after, true, "")
+			h.manager.publishLifecycleAttentionTransitionWake(ctx, before, after, settledTurn{})
 			if _, err := h.manager.SessionPresence(ctx, sess.ID, "", true); err != nil {
 				t.Fatal(err)
 			}
@@ -339,7 +340,7 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 		if err := h.manager.settleSessionAttention(ctx, sess.ID, h.manager.now()); err != nil {
 			t.Fatal(err)
 		}
-		h.manager.publishLifecycleAttentionTransitionWake(ctx, before, sess.Info(), true, "first-turn")
+		h.manager.publishLifecycleAttentionTransitionWake(ctx, before, sess.Info(), settledTurn{id: "first-turn"})
 		var edges []hookspkg.SessionAttentionChangedPayload
 		h.manager.hooks.Attention = attentionHookFunc(
 			func(_ context.Context, p hookspkg.SessionAttentionChangedPayload) (hookspkg.SessionAttentionChangedPayload, error) {
@@ -416,21 +417,24 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 				t.Fatal("committed permission lost its wake")
 			}
 			h.manager.stopAttentionReconciliation()
-			count := 0
+			upserts := 0
+			attentionEvents := 0
 			for len(events) > 0 {
-				if event := <-events; event.Attention != nil {
-					count++
-					if event.Attention.From != BadgeIdle || event.Attention.To != BadgeWaitingForAuth {
-						t.Fatalf("retry catalog edge: %+v", event)
-					}
+				event := <-events
+				if event.Name == CatalogEventNameChanged && event.SessionID == "retry-child" {
+					upserts++
+				}
+				if event.Attention != nil {
+					attentionEvents++
 				}
 			}
 			canonical, err := db.GetSessionAttention(t.Context(), "retry-child")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if count != 1 || canonical.PendingPermissionCount != 1 {
-				t.Fatalf("retry final state: count=%d canonical=%+v", count, canonical)
+			if upserts == 0 || attentionEvents != 0 || canonical.PendingPermissionCount != 1 {
+				t.Fatalf("retry final state: upserts=%d attentionEvents=%d canonical=%+v",
+					upserts, attentionEvents, canonical)
 			}
 			select {
 			case event := <-hooks:
@@ -492,7 +496,7 @@ func TestManagerAttentionHookRunsAfterCanonicalCommitAndFailsOpen(t *testing.T) 
 				}
 				after := h.manager.sessions["wake-child"].Info()
 				applyAttentionToInfo(after, commit.After)
-				h.manager.publishLifecycleAttentionTransitionWake(ctx, before, after, true, "")
+				h.manager.publishLifecycleAttentionTransitionWake(ctx, before, after, settledTurn{})
 			case "ordinary":
 				if _, err := h.manager.transitionPendingInteraction(ctx, "wake-child", transition); err != nil {
 					t.Fatal(err)

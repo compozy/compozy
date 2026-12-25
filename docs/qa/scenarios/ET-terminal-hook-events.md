@@ -6,7 +6,7 @@ persona: Dora
 journey: J-supervise-agent-terminal
 expected: Every supported terminal transition emits exactly one asynchronous terminal hook carrying the terminal, workspace, profile, actor, run, and command fields owned by that event, while agent-internal command output emits none.
 entry_points: terminal.opened; terminal.closed; terminal.command_started; terminal.command_finished; terminal.input_requested; terminal.input_provided; terminal.recording_started; terminal.recording_stopped; terminal.subscriber_evicted; terminal.limit_rejected
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -15,6 +15,13 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-terminal-shared-control-20260904
 last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps: ET-terminal-shared-control
 ---
+
+## Count only actual transitions (PR #2394)
+
+1. Reach the first shell prompt. Navigate history, send empty Enter, and refresh activity.
+2. Confirm prompt markers and activity reads produce no command or close events.
+3. Try a stale conditional close. Expect no terminal closure event.
+4. Close an idle shell with its current revision. Confirm one closure. Reading the journal preview must create no command.
 
 QA impact 2026-09-04: `terminal.lease_changed` was deleted with exclusive ownership. Reset to verify
 the ten supported lifecycle hooks and prove shared writes do not invent a replacement control event.

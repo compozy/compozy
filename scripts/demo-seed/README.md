@@ -31,6 +31,9 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 | Project           | Session                                                | State                                              |
 | ----------------- | ------------------------------------------------------ | -------------------------------------------------- |
 | checkout-web      | Brazil Pix incident · canary decision                  | Swarm investigation with a pending risk question   |
+| checkout-web      | Pix copy action on small screens                       | Finished swarm: delivered, with two items for you  |
+| checkout-web      | Installment fee guide                                  | Finished swarm with only a summary                 |
+| checkout-web      | Saved-card checkout plan                               | Paused swarm with one open assignment              |
 | payments-platform | Cut settlement reads over to ledger v2                 | Waiting on three running subagents with live cards |
 | payments-platform | Ship the Mexico partial-refund fix                     | Waiting, with two running child sessions           |
 | payments-platform | Investigate the rc-2026.11.3 settlement-replay failure | Working                                            |
@@ -43,9 +46,50 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 
 Live mode holds clarification questions until the operator answers them. It restores the previous timeout on exit. The driver repeats expired permission requests.
 
-A live restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock. Ctrl-C stops the daemon and restores the file.
+A live restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock, with no sign-in. The host needs no provider CLI and no provider account. Ctrl-C stops the daemon and restores the file.
 
 Flags: `--compozy` (default `bin/compozy`), `--mock-driver` (default `bin/acpmock-driver`), `--web-dist` (default `web/dist`).
+
+Set `COMPOZY_CLOUD_URL` to run the daemon against another cloud. The staging demo computer (`infra/demo-computer`) uses it.
+
+## Record a product demo clip
+
+Run `make demo-seed`, then `make demo-live`, with a `DEMO_HOME` and `DEMO_PORT` that no other session uses.
+The `product-demo` skill in `pedronauck/skills` covers the script, camera motion and render checks.
+
+- Record the final take in the first 15 minutes of live mode. The mock sends messages again over time.
+  A conversation showed a second copy of its lines after about 30 minutes, and six copies after about 90 minutes.
+- Browser probes leave tabs and open panels in the daemon's layout. Seed the home again before the final take.
+- Each new seed changes the workspace and live session ids. Open sessions through the sidebar. Do not hardcode a route.
+- Give the window its full size. A narrow window wraps the Loop run detail word by word.
+- A running Loop run page shows progress bars and live state. It is a strong end frame.
+
+Hide the mock toasts for a clean shot:
+
+```js
+await page.addStyleTag({
+  content: '[data-sonner-toaster],section[aria-label^="Notifications"]{display:none!important}',
+});
+```
+
+These targets worked on 2026-11-09. Confirm them with a browser probe before you write a script:
+
+| Element              | Target                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| Live session row     | `role=button` with a name that matches `Session badge: running <title>`             |
+| Subagents toggle     | `role=button[name="2 subagents"] >> nth=0`                                          |
+| Always-on avatar     | `role=button[name="Infra Drift · platform-infra · Needs you"]`                      |
+| Project row          | `role=button[name="platform-infra 9"]`                                              |
+| Folder               | `role=button[name="Queue cutover 4"]`                                               |
+| Subagent in the list | `role=button[name="Open Drain the old queue · claude · Opus 5 · Code implementer"]` |
+| Drawer divider       | `role=separator[name="Resize drawer"]`                                              |
+| Close drawer         | `role=button[name="Close drawer"]`                                                  |
+| Top bar              | `role=button[name="Command palette"]`                                               |
+| Dock                 | `role=button[name="Loops"]` in the `Dock` navigation                                |
+
+A `text=` target on a session row lands on a child that the row covers. Use the role target.
+
+Screens worth showing: `/`, `/loop-runs`, `/loop-runs/loopr_northstar_settlement_audit`, `/loops/market-rollout-review/editor`, `/sessions` and `/agents/product-lead/sessions/sess_northstar_launch_decision`.
 
 ## Record the Brazil Pix incident
 
@@ -64,15 +108,15 @@ The mock reads the evidence through a session terminal. The replay member runs `
 
 1. Run `make demo-seed`, then `make demo-live` with the same `DEMO_HOME`.
 2. Open the Web app on `DEMO_PORT`. In **checkout-web**, select **Brazil Pix incident · canary decision**.
-3. Open **Members** to inspect the first four assignments. In **Messages**, select **ledger** to see the discrepancy.
-4. Open **Progress**. Inspect the route windows, the three bank receipts and the two mobile checkout captures.
-5. In **Overview**, answer the risk member's question about the replay cohort.
-6. In **Messages**, send `@lead Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement.
+3. Open **Team** to inspect the first four assignments. In **Conversation**, select **ledger** to see the discrepancy. Open the report of **traffic** to read its complete text.
+4. Open **Overview**. In the images, inspect the route windows, the three bank receipts and the two mobile checkout captures.
+5. In the same view, answer the risk member's question about the replay cohort.
+6. In **Conversation**, send `@lead Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement. The message shows **Waiting** until the lead reads it.
 7. Send `Run the isolated replay.` in the lead transcript. The lead adds replay and release engineering.
-8. Inspect the handoffs in **Activity**. Select **replay** in **Messages** to read the three cohort results.
-9. In **Progress**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
+8. Inspect the handoffs in **Activity**. Select **replay** in **Conversation** to read the three cohort results.
+9. In the images of **Overview**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
 10. After all six assignments finish, send `Authorize Costa at 5%.` or `Hold both routes.` in the lead transcript.
-11. Open **Messages**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
+11. Open **Conversation**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
 
 For a new run, create a Checkout Engineer session in `checkout-web` while live mode runs. Send the following prompt.
 

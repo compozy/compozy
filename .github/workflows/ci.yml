@@ -30,7 +30,7 @@ concurrency:
 
 env:
   CGO_ENABLED: 0
-  GO_VERSION: "1.27.3"
+  GO_VERSION: "1.27.5"
   COMPOZY_GO_TEST_JSONFILE_DIR: /tmp/gotest-json
   # Turborepo remote cache (Vercel): jobs exchange the GitHub OIDC token for a
   # short-lived Turborepo token (revoked at job end). Pull requests read the
@@ -84,6 +84,7 @@ jobs:
       cloud: ${{ steps.filter.outputs.cloud }}
       web: ${{ steps.filter.outputs.web }}
       desktop: ${{ steps.filter.outputs.desktop }}
+      desktop_browser: ${{ steps.filter.outputs.desktop_browser }}
       heavy: ${{ steps.filter.outputs.heavy }}
       release_pr: ${{ steps.filter.outputs.release_pr }}
       workspaces: ${{ steps.filter.outputs.workspaces }}
@@ -107,6 +108,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           CURRENT_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -156,6 +158,20 @@ jobs:
             if [[ -n "$cloud_paths" ]]; then cloud=true; fi
           fi
 
+          # macOS runners are scarce. Only paths that can change how the desktop app
+          # hosts Browser pages select them. An unknown diff selects them too.
+          desktop_browser=true
+          browser_base="$base_sha"
+          if [[ "$EVENT_NAME" == merge_group ]]; then browser_base="$MERGE_BASE_SHA"; fi
+          if [[ -n "$browser_base" && "$browser_base" != "$zero_sha" ]] &&
+            git fetch --no-tags --depth=1 origin "$browser_base" &&
+            browser_paths=$(git diff --name-only --no-renames "$browser_base" "${head_sha:-$CURRENT_SHA}" -- \
+              desktop internal/browser 'internal/daemon/browser_*' web/src/systems/browser \
+              web/src/systems/os/apps/browser web/src/systems/os/hooks/use-desktop-chrome.ts \
+              web/src/systems/os/lib/browser-open-target.ts .github/workflows/ci.yml); then
+            if [[ -z "$browser_paths" ]]; then desktop_browser=false; fi
+          fi
+
           # Non-PR events always run heavy lanes. The variable is a staged
           # rollout/rollback switch: explicit false enables backend PR fallback;
           # an unset variable keeps today's opt-in behavior until activation.
@@ -181,6 +197,7 @@ jobs:
           {
             grep -E '^(backend|web|desktop)=' <<<"$areas"
             echo "cloud=$cloud"
+            echo "desktop_browser=$desktop_browser"
             echo "heavy=$heavy"
             echo "release_pr=$release_pr"
             echo "workspaces=$workspaces"
@@ -194,6 +211,8 @@ jobs:
     needs: changes
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true') && 2 || 1 }}
 
       - name: Install ripgrep
         run: |
@@ -211,18 +230,50 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           verify-modules: "true"
+          build-cache-job: go-build
           save-cache: ${{ env.SAVE_CACHE }}
+          save-build-cache: "false"
 
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
 
+      - name: Reject new hardcoded UI text
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
+        env:
+          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: node lint-plugins/localized-copy.mjs
+
+      - name: Verify locale dependencies
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
+        run: node lint-plugins/reactive-locale.mjs
+
+      - name: Upload the UI text inventory
+        if: always() && (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-copy-inventory
+          path: .tmp/i18n-copy.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Verify bundled extension languages
+        run: bun packages/i18n/scripts/extension-catalogs.ts
+
+      - name: Verify the text of each daemon error
+        run: bun packages/i18n/scripts/daemon-codes.ts
+
       - name: Verify cloud source SPDX headers
         run: bash .github/scripts/cloud-license.sh
 
       - name: Verify the cloud image build context
         run: bash .github/scripts/cloud-build-context.sh
+
+      # Only the operator can run this proof, so CI compiles it and runs none of its code.
+      - name: Compile the signed login proof
+        run: python3 -m py_compile scripts/browser-login-proof/*.py
 
       - name: Verify generated artifacts
         run: make codegen-check
@@ -249,7 +300,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up Go for scaffold tests
-        if: matrix.lane != 'lint' && matrix.lane != 'web-tests'
+        if: matrix.lane == 'site-sdk'
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -258,7 +309,7 @@ jobs:
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
         with:
-          install-playwright: "false"
+          install-playwright: ${{ matrix.lane == 'site-sdk' && (contains(fromJSON(needs.changes.outputs.workspaces), '@compozy/site') || contains(fromJSON(needs.changes.outputs.workspaces), '*')) }}
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
@@ -282,6 +333,20 @@ jobs:
           COMPOZY_CODEGEN_CHECKED: "1"
           CI_WORKSPACES: ${{ needs.changes.outputs.workspaces }}
         run: python3 scripts/ci-frontend.py '${{ matrix.lane }}'
+
+      - name: Measure Paraglide generation and verify all rendered messages
+        if: matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: bun packages/i18n/scripts/evidence.ts
+
+      - name: Upload language and bundle measurements
+        if: always() && matrix.lane == 'web'
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-measurements
+          path: web/.artifacts/i18n-*.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Report Turbo receipts and audit a cached test
         if: matrix.lane != 'lint'
@@ -347,7 +412,7 @@ jobs:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
           install-vxc: "true"
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-race
 
       # vxlint never evicts typed entries, so the cache starts cold each ISO
       # week instead of growing across main saves.
@@ -403,26 +468,21 @@ jobs:
       matrix:
         include:
           - shard_index: "0"
-            shard_label: "1/8"
+            shard_label: "1/5"
           - shard_index: "1"
-            shard_label: "2/8"
+            shard_label: "2/5"
           - shard_index: "2"
-            shard_label: "3/8"
+            shard_label: "3/5"
           - shard_index: "3"
-            shard_label: "4/8"
+            shard_label: "4/5"
           - shard_index: "4"
-            shard_label: "5/8"
-          - shard_index: "5"
-            shard_label: "6/8"
-          - shard_index: "6"
-            shard_label: "7/8"
-          - shard_index: "7"
-            shard_label: "8/8"
+            shard_label: "5/5"
     env:
       COMPOZY_GO_TEST_P: "1"
       COMPOZY_GO_TEST_SHARD_INDEX: ${{ matrix.shard_index }}
-      COMPOZY_GO_TEST_SHARD_TOTAL: "8"
+      COMPOZY_GO_TEST_SHARD_TOTAL: "5"
       COMPOZY_GO_TEST_JSONFILE_DIR: /tmp/gotest-json
+      COMPOZY_GO_TEST_UNCACHED: "1"
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     steps:
@@ -433,8 +493,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           install-gotestsum: "true"
-          cache-key-suffix: -${{ matrix.shard_index }}
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-race
+          save-cache: ${{ env.SAVE_CACHE == 'true' && matrix.shard_index == '0' }}
 
       - name: Build ACP mock fixture driver
         timeout-minutes: 5
@@ -445,29 +505,49 @@ jobs:
           go build -o "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" ./internal/testutil/acpmock/cmd/acpmock-driver
           printf 'COMPOZY_TEST_ACPMOCK_DRIVER_BIN=%s\n' "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" >> "$GITHUB_ENV"
 
-      - name: Set up Bun for codegen contract tests
+      - name: Resolve unit shard tool dependencies
+        id: shard-deps
+        run: |
+          set -euo pipefail
+          output="$(go run github.com/magefile/mage@v1.17.2 testUnitShardDeps)"
+          printf '%s\n' "$output"
+          grep -E '^needs_(bun|bun_deps|zsh|fish)=(true|false)$' <<<"$output" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Bun for codegen and extension contract tests
+        if: steps.shard-deps.outputs.needs_bun == 'true'
         uses: ./.github/actions/setup-bun
         with:
+          install-dependencies: ${{ steps.shard-deps.outputs.needs_bun_deps }}
           install-playwright: "false"
 
-      - &install-terminal-scenario-shell
-        name: Install zsh and fish for shell contracts
+      - name: Install shell contract dependencies
+        if: steps.shard-deps.outputs.needs_zsh == 'true' || steps.shard-deps.outputs.needs_fish == 'true'
+        env:
+          NEEDS_ZSH: ${{ steps.shard-deps.outputs.needs_zsh }}
+          NEEDS_FISH: ${{ steps.shard-deps.outputs.needs_fish }}
         run: |
+          set -euo pipefail
           test -f /etc/apt/sources.list.d/ubuntu.sources
           apt_sources=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get "${apt_sources[@]}" update
-          # fish covers the SSH setup login-shell regression test.
-          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes zsh fish
-          # Runner-provided completion directories can be group/world writable.
-          # Repair their permissions so global compinit can pass its security audit.
-          mapfile -t insecure_paths < <(zsh -fc 'autoload -Uz compaudit; compaudit' 2>/dev/null)
-          if (( ${#insecure_paths[@]} > 0 )); then
-            sudo chmod go-w -- "${insecure_paths[@]}"
+          packages=()
+          if [[ "$NEEDS_ZSH" == "true" ]]; then packages+=(zsh); fi
+          if [[ "$NEEDS_FISH" == "true" ]]; then packages+=(fish); fi
+          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes "${packages[@]}"
+          if [[ "$NEEDS_ZSH" == "true" ]]; then
+            # Runner-provided completion directories can be group/world writable.
+            # Repair their permissions so global compinit can pass its security audit.
+            mapfile -t insecure_paths < <(zsh -fc 'autoload -Uz compaudit; compaudit' 2>/dev/null)
+            if (( ${#insecure_paths[@]} > 0 )); then
+              sudo chmod go-w -- "${insecure_paths[@]}"
+            fi
+            zsh -fc 'autoload -Uz compaudit; compaudit'
+            zsh --version
           fi
-          zsh -fc 'autoload -Uz compaudit; compaudit'
-          zsh --version
-          fish --version
+          if [[ "$NEEDS_FISH" == "true" ]]; then
+            fish --version
+          fi
 
       - name: Run Go runtime verification
         run: make test
@@ -488,13 +568,16 @@ jobs:
 
   # Main, merge groups, nightly and ci:full PRs own full integration here.
   # Release PRs call the same reusable workflow from Release, gating dry-run.
+  # Integration shards restore the canonical go-race build cache instead of
+  # saving nine per-shard entries that overflow GitHub's 10 GB cache cap.
   go-integration:
     name: Go integration
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.backend == 'true' && needs.changes.outputs.release_pr != 'true'
     uses: ./.github/workflows/go-integration.yml
     with:
-      save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      save-cache: false
+      codegen-checked: true
 
   cloud-staging:
     name: Deploy cloud to staging
@@ -533,7 +616,7 @@ jobs:
         with:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-race
 
       - name: Run Go SDK verification once
         run: |
@@ -542,6 +625,7 @@ jobs:
           go run github.com/magefile/mage@v1.17.2 testSDKGo
         env:
           CGO_ENABLED: 1
+          COMPOZY_GO_TEST_UNCACHED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -561,6 +645,7 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-build
           save-cache: ${{ env.SAVE_CACHE }}
 
       - name: Run Go build and boundary verification
@@ -571,7 +656,7 @@ jobs:
   go-peer-darwin:
     name: Go (Darwin peer identity without CGO)
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     steps:
@@ -590,6 +675,41 @@ jobs:
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
             --jsonfile /tmp/gotest-json/gotest-darwin.json --packages ./internal/mcp -- \
             -run '^TestPeerInfoFromUnixConnIdentifiesLocalPeer$' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify clone checkout block sharing
+        run: |
+          gotestsum --jsonfile /tmp/gotest-json/gotest-clone-darwin.json --packages ./internal/worktree -- \
+            -tags integration -run '^TestCloneCheckoutSharesBlocks$' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify Darwin process table scans
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-procutil.json --packages ./internal/procutil -- \
+            -run '^(TestDarwin|TestScanned)' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify the captured output of the Darwin user service
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-service.json --packages ./internal/service -- \
+            -run '^TestCaptureOutput$' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      # These tests load the Security framework. They never create or read a keychain item.
+      - name: Verify the Darwin keychain binding and the Chrome reader
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-macsec.json \
+            --packages "./internal/macsec ./internal/browser/importer/chrome" -- -count=1
         env:
           CGO_ENABLED: 0
 
@@ -642,7 +762,7 @@ jobs:
       - name: Verify Windows terminal runtime
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-2.json --packages "./internal/procutil ./internal/terminal/pty ./internal/terminal" --
-          -run '^(TestWindowsProcessIdentity|TestWindowsProcessHandleTermination|TestWindowsProcessJobIdentity|TestWindowsPTYHardening|TestWindowsPipeRuntime|TestWindowsDefaultShellResolution|TestResolveCapabilities)$'
+          -run '^(TestWindowsProcessIdentity|TestWindowsProcessHandleTermination|TestWindowsProcessJobIdentity|TestSpawnDetachedLoggedProcessLeavesLauncherConsole|TestOpenBoundedLog|TestWindowsPTYHardening|TestWindowsPipeRuntime|TestWindowsDefaultShellResolution|TestResolveCapabilities)$'
           -count=1
         env:
           CGO_ENABLED: 0
@@ -653,6 +773,15 @@ jobs:
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-3.json
           --packages "./internal/subprocess" -- -run '^(TestProcessStdoutLifetime$|TestWindowsBatchLaunch)' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify Windows adapter installs and hosted Claude launch
+        run: >-
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-9.json
+          --packages "./internal/acp ./internal/providerexec ./internal/config ./internal/session" --
+          -run '^(TestLocalLauncherNPXPreparation|TestIsClaudeAgentBridge|TestProviderSessionMCPTransportConfig|TestHostedMCPToolListProviderGate|TestPromptBindFallbackChain)$/^(Should_finish_a_bridge_install_after|Should_classify_|Should_bridge_|Should_stop_accepted_Claude_startup)'
+          -count=1
         env:
           CGO_ENABLED: 0
 
@@ -691,7 +820,7 @@ jobs:
       - name: Verify Windows Vault and MCP digest key reuse
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-8.json --packages "./internal/vault" --
-          -run '^TestFileKeyProviderLoadsEnvAndCreatesKeyFile$/^(Should_persist_a_private_independent_MCP_digest_key|Should_create_and_reuse_the_vault_key_across_provider_restarts)$'
+          -run '^(TestFileKeyProviderLoadsEnvAndCreatesKeyFile|TestVaultKeyringMigration)$/^(Should_migrate_a_private_key_in_a_home_that_another_Windows_user_can_read|Should_persist_a_private_independent_MCP_digest_key|Should_create_and_reuse_the_vault_key_across_provider_restarts)$'
           -count=1
         env:
           CGO_ENABLED: 0
@@ -708,7 +837,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     needs: changes
-    if: needs.changes.outputs.desktop == 'true' || needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.desktop == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -716,7 +845,7 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-build
 
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
@@ -726,7 +855,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -741,6 +870,9 @@ jobs:
           team: ${{ vars.TURBO_TEAM }}
 
       - name: Run desktop verification
+        env:
+          # The required preflight job gates Verify on make codegen-check for this head.
+          COMPOZY_CODEGEN_CHECKED: "1"
         run: |
           make desktop-lint
           make desktop-test
@@ -750,7 +882,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
 
   desktop-windows:
@@ -771,6 +903,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-terminal-windows
       - uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
@@ -792,6 +925,7 @@ jobs:
         run: |
           go test ./internal/cli -run '^(TestAppControlWindows|TestProvisionBundledRuntime|TestDesktopRuntimeBootstrapReplacement)$' -count=1
           go test ./internal/update ./internal/desktoprelease -count=1
+          bun run i18n
           bunx turbo run typecheck --filter=@compozy/desktop --only
           bunx turbo run test --filter=@compozy/desktop --only -- --coverage.enabled=false src/control/__tests__/control-server.test.ts src/release/__tests__/release.test.ts src/update/__tests__/electron-installer-policy.test.ts
       - name: Build the real web shell and signed Windows installer pair
@@ -812,6 +946,59 @@ jobs:
             desktop/.artifacts/e2e-baseline/*.exe
             desktop/.artifacts/e2e-update/*.exe
             desktop/.artifacts/e2e-update/*.yml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  desktop-browser-macos:
+    # On macOS the Chromium of agent pages is an app that can take the keyboard, and
+    # the shortcuts of a page use the Command key beside a native menu. The Ubuntu
+    # lane cannot prove either one. Same image as Release. The result is informative
+    # and does not block a merge, because the lane has no complete pass yet.
+    name: Desktop Browser (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    needs: [changes, preflight]
+    if: needs.changes.outputs.desktop_browser == 'true'
+    env:
+      # The required preflight job already verified generated files for this head.
+      COMPOZY_CODEGEN_CHECKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-peer-darwin
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "false"
+      - name: Disable Spotlight indexing during packaging
+        run: sudo mdutil -a -i off || true
+      - name: Set up Turborepo remote cache (OIDC)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
+        continue-on-error: true
+        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
+      - name: Run the Browser scenarios in the packaged app
+        env:
+          CI: "true"
+          # electron-builder skips signing in pull requests, and macOS then rejects the
+          # modified app. This build uses an ad-hoc signature, and the job has no certificate.
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          bunx turbo run build --filter=compozy-web
+          bun run --cwd desktop test:e2e:browser
+      - uses: ./.github/actions/report-flakes
+        if: always()
+        with:
+          job: desktop-browser-macos
+      - name: Upload macOS Browser evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-browser-macos
+          path: .tmp/playwright
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 
@@ -855,7 +1042,18 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           install-gotestsum: "true"
-          build-cache-job: go-build
+          build-cache-job: go-race
+
+      - &cache-chromium
+        name: Cache Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/compozy/chrome-headless-shell
+          key: compozy-chrome-headless-shell-${{ runner.os }}-${{ runner.arch }}-158.0.8127.88
+
+      - &install-chromium
+        name: Provision Chromium
+        run: go run ./internal/browser/driver/headless/cmd/chromium
 
       - name: Set up Bun (runtime build dependencies)
         uses: ./.github/actions/setup-bun
@@ -865,7 +1063,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -880,6 +1078,9 @@ jobs:
           team: ${{ vars.TURBO_TEAM }}
 
       - name: Build public app SDK for runtime E2E
+        env:
+          # The required preflight job gates E2E (combined lane) on make codegen-check.
+          COMPOZY_CODEGEN_CHECKED: "1"
         run: bunx turbo run build --filter=@compozy/client
 
       - name: Run runtime E2E lane
@@ -887,6 +1088,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -935,17 +1137,37 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           build-cache-job: go-build
 
+      - *cache-chromium
+      - *install-chromium
+
       - name: Set up Bun (web deps + Playwright)
         uses: ./.github/actions/setup-bun
         with:
           install-playwright: "true"
 
-      - *install-terminal-scenario-shell
+      - &install-terminal-scenario-shell
+        name: Install zsh and fish for shell contracts
+        run: |
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          bash .github/scripts/apt-mirror-fallback.sh
+          sudo apt-get "${apt_sources[@]}" update
+          # fish covers the SSH setup login-shell regression test.
+          sudo apt-get "${apt_sources[@]}" install --no-install-recommends --yes zsh fish
+          # Runner-provided completion directories can be group/world writable.
+          # Repair their permissions so global compinit can pass its security audit.
+          mapfile -t insecure_paths < <(zsh -fc 'autoload -Uz compaudit; compaudit' 2>/dev/null)
+          if (( ${#insecure_paths[@]} > 0 )); then
+            sudo chmod go-w -- "${insecure_paths[@]}"
+          fi
+          zsh -fc 'autoload -Uz compaudit; compaudit'
+          zsh --version
+          fish --version
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -964,6 +1186,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
           COMPOZY_E2E_WEB_SHARD: ${{ matrix.shard }}/6
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
 
@@ -972,12 +1195,24 @@ jobs:
         with:
           job: e2e-web-${{ matrix.shard }}
 
+      - name: Upload language switch screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/language-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload session lifecycle QA evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: session-lifecycle-evidence-shard-${{ matrix.shard }}
-          path: .tmp/playwright/test-results/*session-harden*/compozy-artifacts
+          path: |
+            .tmp/playwright/test-results/*session-harden*/compozy-artifacts
+            .tmp/playwright/test-results/*session-messages*/compozy-artifacts/browser_screenshots/*grouped-call*.png
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1044,6 +1279,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload Browser stream trace
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-stream-trace-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/browser-stream-trace.json
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload Browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-ui-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/browser-ui-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload web E2E artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -1075,6 +1330,9 @@ jobs:
           echo "GOCACHE=$(go env GOCACHE)" >> "$GITHUB_ENV"
           echo "GOMODCACHE=$(go env GOMODCACHE)" >> "$GITHUB_ENV"
 
+      - *cache-chromium
+      - *install-chromium
+
       - name: Set up Bun (desktop deps + Playwright)
         uses: ./.github/actions/setup-bun
         with:
@@ -1085,12 +1343,12 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes openbox
+          sudo apt-get install --no-install-recommends --yes openbox imagemagick
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -1109,11 +1367,33 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
         with:
           job: e2e-desktop
+
+      - name: Upload desktop Browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-ui-desktop
+          path: .tmp/playwright/desktop-results/**/browser-ui-*.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload localized desktop screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-desktop-evidence
+          path: .tmp/playwright/desktop-results/**/language-*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Upload desktop E2E artifacts
         if: always()
@@ -1182,6 +1462,7 @@ jobs:
         run: make test-e2e-web
         env:
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
           COMPOZY_E2E_PERF: "1"
       - name: Judge the median against the unchanged 50 ms budget
         id: judge
@@ -1193,12 +1474,17 @@ jobs:
         run: |
           mkdir -p .tmp/playwright
           go run github.com/magefile/mage@v1.17.2 testPerfCensus .tmp/playwright/playwright-web.json 2>&1 | tee .tmp/playwright/perf-judgment.txt
+      - name: Summarize language startup and switching separately
+        if: always() && steps.samples.outcome == 'success'
+        run: python3 scripts/ci-language-perf.py
+
       - name: Retain every performance sample
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-perf-census
           path: .tmp/playwright
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
@@ -1221,6 +1507,7 @@ jobs:
         with:
           name: e2e-perf-census
           path: .tmp/playwright
+          include-hidden-files: true
       - name: Update the performance tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1242,6 +1529,7 @@ jobs:
         e2e-runtime,
         e2e-web,
         e2e-desktop,
+        desktop-browser-macos,
       ]
     if: always() && !cancelled()
     steps:

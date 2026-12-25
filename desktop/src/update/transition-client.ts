@@ -25,7 +25,7 @@ export interface PhaseTransition extends TransitionIdentity {
 export interface UpdateTransitionPort {
   acquire(identity: TransitionIdentity): Promise<UpdateOperation>;
   recover(identity: TransitionIdentity): Promise<UpdateOperation>;
-  renew(identity: TransitionIdentity): Promise<UpdateOperation>;
+  renew(identity: TransitionIdentity, watchdogDeadline?: Date): Promise<UpdateOperation>;
   fence(identity: TransitionIdentity): Promise<UpdateOperation>;
   progress(identity: TransitionIdentity, percent: number): Promise<UpdateOperation>;
   phase(transition: PhaseTransition): Promise<UpdateOperation>;
@@ -54,8 +54,9 @@ export class UpdateTransitionClient implements UpdateTransitionPort {
     return await this.#run("recover", identity);
   }
 
-  async renew(identity: TransitionIdentity): Promise<UpdateOperation> {
-    return await this.#run("renew", identity);
+  async renew(identity: TransitionIdentity, watchdogDeadline?: Date): Promise<UpdateOperation> {
+    const extra = watchdogDeadline ? ["--watchdog-deadline", watchdogDeadline.toISOString()] : [];
+    return await this.#run("renew", identity, extra);
   }
 
   async fence(identity: TransitionIdentity): Promise<UpdateOperation> {

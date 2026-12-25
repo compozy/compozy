@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 import type { EffectsFieldSpec, FieldPath, FieldSpec } from "./loop-node-schema-types";
 
@@ -19,62 +21,62 @@ export function effectsField(key: string, label: string, path: FieldPath): Effec
   return { type: "effects", key, label, path };
 }
 
-function deadlineField(): FieldSpec {
+function deadlineField(locale = getLocale()): FieldSpec {
   return {
     type: "text",
     key: "deadline",
-    label: "Deadline (total)",
+    label: m.loops_deadline_total({}, { locale }),
     path: ["deadline"],
     mono: true,
-    optionalLabel: "optional",
+    optionalLabel: m.loops_optional({}, { locale }),
     placeholder: "2h",
-    hint: "Total budget across every attempt and backoff wait, anchored at first schedule. Must not be shorter than the per-attempt timeout.",
+    hint: m.loops_total_budget_across_every_attempt_and_backoff_wait({}, { locale }),
   };
 }
 
-function retryFields(): FieldSpec[] {
+function retryFields(locale = getLocale()): FieldSpec[] {
   return [
     {
       type: "number",
       key: "max_attempts",
-      label: "Retry · max_attempts",
+      label: m.loops_retry_max_attempts({}, { locale }),
       path: ["retry", "max_attempts"],
-      hint: "Attempts in total, not extra tries. Leave empty to keep the engine default.",
+      hint: m.loops_attempts_in_total_not_extra_tries_leave_empty({}, { locale }),
     },
     {
       type: "text",
       key: "backoff_base",
-      label: "Retry · backoff.base",
+      label: m.loops_retry_backoff_base({}, { locale }),
       path: ["retry", "backoff", "base"],
       mono: true,
-      optionalLabel: "optional",
+      optionalLabel: m.loops_optional({}, { locale }),
       placeholder: "30s",
     },
     {
       type: "text",
       key: "backoff_max",
-      label: "Retry · backoff.max",
+      label: m.loops_retry_backoff_max({}, { locale }),
       path: ["retry", "backoff", "max"],
       mono: true,
-      optionalLabel: "optional",
+      optionalLabel: m.loops_optional({}, { locale }),
       placeholder: "5m",
-      hint: "The growing pause between attempts, capped here. The run page shows the countdown.",
+      hint: m.loops_the_growing_pause_between_attempts_capped_here_the({}, { locale }),
     },
     {
       type: "textarea",
       key: "non_retryable",
-      label: "Retry · non_retryable",
+      label: m.loops_retry_non_retryable({}, { locale }),
       path: ["retry", "non_retryable"],
       mono: true,
       json: true,
-      optionalLabel: "optional · list of strings",
+      optionalLabel: m.loops_optional_list_of_strings({}, { locale }),
       placeholder: '["tool_invalid_input"]',
-      hint: "Failure classes or machine codes that skip retries and go straight to the error path.",
+      hint: m.loops_failure_classes_or_machine_codes_that_skip_retries({}, { locale }),
     },
   ];
 }
 
-function resultContractFields(): FieldSpec[] {
+function resultContractFields(locale = getLocale()): FieldSpec[] {
   return [
     {
       type: "text",
@@ -82,9 +84,9 @@ function resultContractFields(): FieldSpec[] {
       label: "result_contract · failure_field",
       path: ["result_contract", "failure_field"],
       mono: true,
-      optionalLabel: "optional",
+      optionalLabel: m.loops_optional({}, { locale }),
       placeholder: "err",
-      hint: "Where the output payload reports failure, so a success-shaped error still counts as one. Requires a declared output schema.",
+      hint: m.loops_where_the_output_payload_reports_failure_so_a({}, { locale }),
     },
     {
       type: "text",
@@ -92,13 +94,13 @@ function resultContractFields(): FieldSpec[] {
       label: "result_contract · message_field",
       path: ["result_contract", "message_field"],
       mono: true,
-      optionalLabel: "optional",
+      optionalLabel: m.loops_optional({}, { locale }),
       placeholder: "err.message",
     },
   ];
 }
 
-function errorPolicyFields(): FieldSpec[] {
+function errorPolicyFields(locale = getLocale()): FieldSpec[] {
   return [
     {
       type: "text",
@@ -106,72 +108,81 @@ function errorPolicyFields(): FieldSpec[] {
       label: "on_error · route",
       path: ["on_error", "route"],
       mono: true,
-      optionalLabel: "optional",
-      placeholder: "next node id",
-      hint: "A forward-only edge target taken after retries are spent. Mutually exclusive with allow_fail — declaring both is rejected on publish (error_route_conflict).",
+      optionalLabel: m.loops_optional({}, { locale }),
+      placeholder: m.loops_next_node_id({}, { locale }),
+      hint: m.loops_a_forward_only_edge_target_taken_after_retries({}, { locale }),
     },
     {
       type: "switch",
       key: "on_error_allow_fail",
       label: "on_error · allow_fail",
       path: ["on_error", "allow_fail"],
-      subLabel: "Absorb the failure and continue instead of routing.",
+      subLabel: m.loops_absorb_the_failure_and_continue_instead_of_routing({}, { locale }),
     },
     effectsField("on_error_effects", "on_error · effects", ["on_error", "effects"]),
   ];
 }
 
 /** The reliability fold for one node class. */
-export function reliabilityFold(_raw: RawLoopNode, variant: LoopLifecycleVariant): FieldSpec {
+export function reliabilityFold(
+  _raw: RawLoopNode,
+  variant: LoopLifecycleVariant,
+  locale = getLocale()
+): FieldSpec {
   if (variant === "control") {
     return {
       type: "fold",
       key: "error_handling",
-      label: "Error handling",
+      label: m.loops_error_handling({}, { locale }),
       subLabel: "on_error",
-      fields: errorPolicyFields(),
+      fields: errorPolicyFields(locale),
     };
   }
   if (variant === "goal") {
     return {
       type: "fold",
       key: "reliability",
-      label: "Reliability",
+      label: m.loops_reliability({}, { locale }),
       subLabel: "result_contract · on_error",
       defaultOpen: true,
       fields: [
         {
           type: "hint",
           key: "goal_retry_hint",
-          hint: "A goal node owns its own attempt budget above; deadline, retry.backoff and retry.non_retryable are rejected here (retry_on_goal_node).",
+          hint: m.loops_a_goal_node_owns_its_own_attempt_budget({}, { locale }),
         },
-        ...resultContractFields(),
-        ...errorPolicyFields(),
+        ...resultContractFields(locale),
+        ...errorPolicyFields(locale),
       ],
     };
   }
   return {
     type: "fold",
     key: "reliability",
-    label: "Reliability",
+    label: m.loops_reliability({}, { locale }),
     subLabel: "deadline · retry · result_contract · on_error",
     defaultOpen: true,
-    fields: [deadlineField(), ...retryFields(), ...resultContractFields(), ...errorPolicyFields()],
+    fields: [
+      deadlineField(locale),
+      ...retryFields(locale),
+      ...resultContractFields(locale),
+      ...errorPolicyFields(locale),
+    ],
   };
 }
 
 /** The six node triggers as plain effect lists. */
-export function triggersFold(_raw: RawLoopNode): FieldSpec {
+export function triggersFold(_raw: RawLoopNode, locale = getLocale()): FieldSpec {
   return {
     type: "fold",
     key: "reactions",
-    label: "Reactions",
+    label: m.loops_reactions({}, { locale }),
     subLabel: "on_retry · on_success · on_pause · on_timeout · on_cancel · on_quarantine",
     fields: [
       {
         type: "hint",
         key: "reactions_hint",
-        hint: "Effects are fail-open and observe-only: a failed effect lands on the timeline and never touches the step. Cancellation closes the lane immediately.",
+        hint: m.loops_effects_are_fail_open_and_observe_only_a({}, { locale }),
       },
       ...NODE_TRIGGERS.map(trigger => effectsField(trigger.key, trigger.label, [trigger.key])),
     ],

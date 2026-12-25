@@ -42,7 +42,7 @@ func (g *WatchEventsRepo) readLoopWatchEvents(
 	query normalizedWatchEventsQuery,
 ) ([]looppkg.WatchEvent, error) {
 	placeholders, scopeSQL, args := loopWatchEventsEligibility(query)
-	args = append(args, query.streams[looppkg.WatchEventsLoopStream], query.limit)
+	args = append(args, query.streams[looppkg.WatchEventsLoopStream], query.since, query.limit)
 	// #nosec G202 -- IN placeholders are generated from normalized kind count; values are parameterized.
 	rows, err := g.readDB.QueryContext(
 		ctx,
@@ -61,6 +61,7 @@ func (g *WatchEventsRepo) readLoopWatchEvents(
 		    AND lr.workspace_id = lre.workspace_id
 		  WHERE `+loopWatchEventsEligibilitySQL(placeholders, scopeSQL)+`
 		    AND lre.watch_seq > ?
+		    AND lre.at >= ?
 		  ORDER BY lre.watch_seq ASC
 		  LIMIT ?`,
 		args...,

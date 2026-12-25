@@ -25,7 +25,7 @@ state; the site no longer creates or commits a second MDX release receipt.
 2. Open the latest version page and compare it with the matching GitHub Release. Confirm the complete notes, headings, pull-request links, publish date, channel, and asset count match, then confirm the Compare action starts at the closest lower semantic version rather than a publication-date neighbor.
 3. Confirm the pull-request evidence links to merged PRs, contributor identities are unique, and bot identities are omitted.
 4. Open the release asset list and confirm its links resolve to the matching GitHub release downloads and source archives.
-5. Confirm `/changelog/feed.xml`, site search, `sitemap.xml`, `/llms.txt`, and `/llms-full.txt` expose the current release and its dedicated page URL.
+5. Confirm `/changelog/feed.xml`, the search field of `/changelog`, `sitemap.xml`, `/llms.txt`, and `/llms-full.txt` expose the current release and its dedicated page URL.
 6. Confirm a pre-cutoff tag is absent and a newly published release appears within five minutes without a site-content commit.
 
 QA 2026-08-03: Bruno walked the live-GitHub local production build from the index through

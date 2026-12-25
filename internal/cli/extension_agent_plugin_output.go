@@ -15,7 +15,7 @@ const extensionAgentPluginDiagnosticPrefix = "extension_agent_plugin_"
 
 func extensionFormatLabel(format string) string {
 	if strings.TrimSpace(format) == string(extensionpkg.FormatAgentPlugin) {
-		return extensionAgentPluginValue
+		return humanLabel(extensionAgentPluginValue)
 	}
 	return string(extensionpkg.FormatCompozy)
 }
@@ -35,7 +35,7 @@ func extensionDiagnosticsHuman(title string, items []contract.DiagnosticItem) st
 	for _, item := range items {
 		scope := extensionDiagnosticScope(item)
 		rows = append(rows, keyValue{
-			Label: strings.ToUpper(strings.TrimSpace(item.Severity)) + " " + scope,
+			Label: humanLabel(strings.ToUpper(strings.TrimSpace(item.Severity))) + " " + scope,
 			Value: extensionDiagnosticReason(item, scope),
 		})
 	}
@@ -57,7 +57,7 @@ func extensionSkippedDiagnosticsHuman(items []contract.DiagnosticItem) string {
 			component = strings.TrimSpace(value)
 		}
 		rows = append(rows, []string{
-			component,
+			humanExtensionComponentKind(component),
 			extensionDiagnosticNameFromScope(scope),
 			extensionDiagnosticReason(item, scope),
 		})
@@ -99,7 +99,7 @@ func extensionDiagnosticReason(item contract.DiagnosticItem, scope string) strin
 		prefix := fmt.Sprintf("skill %q: ", name)
 		message = strings.TrimPrefix(message, prefix)
 	}
-	return message
+	return OutputHuman.extensionErrorText(message)
 }
 
 func extensionInstallSuccessBundle(item *ExtensionRecord, report *extensionpkg.ValidationReport) outputBundle {
@@ -111,28 +111,32 @@ func extensionInstallSuccessBundle(item *ExtensionRecord, report *extensionpkg.V
 	}
 	bundle.human = func() (string, error) {
 		portable := strings.TrimSpace(item.Format) == string(extensionpkg.FormatAgentPlugin)
-		blocks := []string{fmt.Sprintf("✓ install %s", strings.TrimSpace(item.Name))}
+		blocks := []string{fmt.Sprintf(humanLabel("✓ install %s"), strings.TrimSpace(item.Name))}
 		if item.InstallEnableError != nil {
 			blocks = append(
 				blocks,
-				"Couldn't turn on: "+item.InstallEnableError.Code+": "+item.InstallEnableError.Error,
-				"Retry: compozy extension enable "+item.Name,
+				humanLabel("Couldn't turn on: ")+item.InstallEnableError.Code+": "+item.InstallEnableError.Error,
+				humanLabel("Retry: compozy extension enable ")+item.Name,
 			)
 		}
 		if portable {
 			if report == nil {
-				blocks = append(blocks, "warning: validation report is unavailable for "+item.Name)
+				blocks = append(blocks, humanLabel("warning: validation report is unavailable for ")+item.Name)
 			} else {
 				blocks = append(blocks, extensionPortableInstallReportHuman(report))
 			}
 		} else if report != nil && report.DualManifest {
-			blocks = append(blocks,
-				"note: directory carries both extension.toml and plugin.json; installed as a CompozyOS extension "+
-					"(native manifest wins)")
+			blocks = append(
+				blocks,
+				humanLabel(
+					"note: directory carries both extension.toml and plugin.json; installed as a CompozyOS extension "+
+						"(native manifest wins)",
+				),
+			)
 		}
-		next := "next: compozy extension status " + strings.TrimSpace(item.Name)
+		next := humanLabel(extensionNextLabel) + extensionStatusCommandPrefix + strings.TrimSpace(item.Name)
 		if portable && !item.Enabled {
-			next = "next: compozy extension enable " + strings.TrimSpace(item.Name)
+			next = humanLabel(extensionNextLabel) + "compozy extension enable " + strings.TrimSpace(item.Name)
 		}
 		blocks = append(blocks, next, extensionHumanDetail(item, portable))
 		return renderHumanBlocks(blocks...), nil
@@ -154,13 +158,16 @@ func extensionUpdatesSuccessBundle(
 		blocks := []string{table}
 		for _, output := range portable {
 			if output.Report == nil {
-				return "", fmt.Errorf("cli: portable update report is unavailable for %q", output.Update.Name)
+				return "", fmt.Errorf(
+					humanLabel("cli: portable update report is unavailable for %q"),
+					output.Update.Name,
+				)
 			}
 			blocks = append(blocks,
-				fmt.Sprintf("✓ update %s", strings.TrimSpace(output.Update.Name)),
+				fmt.Sprintf(humanLabel("✓ update %s"), strings.TrimSpace(output.Update.Name)),
 				extensionPortableInstallReportHuman(output.Report),
-				"note: data directory preserved ("+strings.TrimSpace(output.DataPath)+")",
-				"next: compozy extension status "+strings.TrimSpace(output.Update.Name),
+				humanLabel("note: data directory preserved (")+strings.TrimSpace(output.DataPath)+")",
+				humanLabel(extensionNextLabel)+extensionStatusCommandPrefix+strings.TrimSpace(output.Update.Name),
 			)
 		}
 		return renderHumanBlocks(blocks...), nil
@@ -171,7 +178,7 @@ func extensionUpdatesSuccessBundle(
 func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) string {
 	ingested := make([][]string, 0, len(report.WouldIngest))
 	for _, item := range report.WouldIngest {
-		ingested = append(ingested, []string{item.Kind, item.Name, item.Detail})
+		ingested = append(ingested, []string{humanExtensionComponentKind(item.Kind), item.Name, item.Detail})
 	}
 	skipped := make([][]string, 0, len(report.Issues))
 	for _, issue := range report.Issues {
@@ -179,13 +186,13 @@ func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) 
 			continue
 		}
 		skipped = append(skipped, []string{
-			extensionDiagnosticComponentFromScope(issue.Scope),
+			humanExtensionComponentKind(extensionDiagnosticComponentFromScope(issue.Scope)),
 			extensionDiagnosticNameFromScope(issue.Scope),
-			issue.Message,
+			humanExtensionIssue(issue.Field, issue.Message),
 		})
 	}
 	blocks := []string{
-		cliFormatValue + ": " + extensionAgentPluginValue,
+		humanLabel(cliFormatValue) + ": " + humanLabel(extensionAgentPluginValue),
 		renderHumanTable("Ingested", []string{cliKindValue, cliNameValue, cliDetailValue}, ingested),
 	}
 	if len(skipped) > 0 {
@@ -195,6 +202,15 @@ func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) 
 		)
 	}
 	return renderHumanBlocks(blocks...)
+}
+
+func humanExtensionComponentKind(kind string) string {
+	switch kind {
+	case extensionMCPServerKind, extensionSkillKind, "manifest":
+		return humanState("extension_component.", kind)
+	default:
+		return kind
+	}
 }
 
 func extensionDiagnosticComponentFromScope(scope string) string {
@@ -249,14 +265,16 @@ func extensionInstallResultBundle(
 		baseHuman := bundle.human
 		bundle.human = func() (string, error) {
 			text, err := baseHuman()
-			return fmt.Sprintf("Installed %s %s and turned it on.\n%s", item.Name, item.Version, text), err
+			notice := fmt.Sprintf(humanLabel("Installed %s %s and turned it on.\n"), item.Name, item.Version)
+			return notice + text, err
 		}
 	}
 	if len(installed) > 0 {
 		baseHuman := bundle.human
 		bundle.human = func() (string, error) {
 			text, err := baseHuman()
-			return fmt.Sprintf("Installed dependencies first: %s.\n%s", strings.Join(installed, ", "), text), err
+			notice := fmt.Sprintf(humanLabel("Installed dependencies first: %s.\n"), strings.Join(installed, ", "))
+			return notice + text, err
 		}
 	}
 	return bundle

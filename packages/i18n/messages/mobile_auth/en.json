@@ -1,0 +1,18 @@
+{
+    "mobile_auth_headline": "Your agents,\nanywhere.",
+    "mobile_auth_continue_apple": "Continue with Apple",
+    "mobile_auth_continue_google": "Continue with Google",
+    "mobile_auth_continue_github": "Continue with GitHub",
+    "mobile_auth_signing_in": "Signing in…",
+    "mobile_auth_legal": "By continuing, you accept the {terms} and {privacy}",
+    "mobile_auth_terms": "Terms",
+    "mobile_auth_privacy": "Privacy",
+    "mobile_auth_try_again": "Try again",
+    "mobile_auth_contact_support": "Contact support",
+    "mobile_auth_offline": "Can't reach CompozyOS.",
+    "mobile_auth_suspended": "This account is suspended.",
+    "mobile_auth_rate_limited": "Too many attempts. Try again in a few minutes.",
+    "mobile_auth_failed": "Can't sign in right now.",
+    "mobile_auth_revoked": "This phone was signed out.",
+    "mobile_auth_revoke_failed": "This phone may still be listed. Revoke it from another device."
+}

@@ -128,7 +128,7 @@ func (s *Service) ContextForSession(
 			Model:     firstTrimmed(info.Model, resolvedAgent.Model, agentDef.Model),
 		},
 		Workspace:    workspaceSection,
-		Session:      sessionPayload(info),
+		Session:      sessionPayload(info, s.spawnMaxChildren),
 		Soul:         soulSection,
 		Capabilities: capabilities,
 		Limits:       limits,

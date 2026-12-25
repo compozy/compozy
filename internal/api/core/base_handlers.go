@@ -39,6 +39,7 @@ type BaseHandlerConfig struct {
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
 	SessionComponents            SessionComponentService
+	SessionSearchIndex           SessionSearchIndexService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -76,6 +77,8 @@ type BaseHandlerConfig struct {
 	Worktrees                    WorktreeService
 	WorkspaceAccess              workspaceaccess.Policy
 	WindowManager                WindowManagerProvider
+	// EventStreamPingInterval spaces event stream pings and heartbeats; zero keeps the default.
+	EventStreamPingInterval time.Duration
 	// WindowManagerPingInterval spaces stream pings and heartbeat frames; zero keeps the default.
 	WindowManagerPingInterval time.Duration
 	Terminal                  TerminalProvider
@@ -85,6 +88,7 @@ type BaseHandlerConfig struct {
 	ContextWindowResolver     ContextWindowResolver
 	ModelCatalog              ModelCatalogService
 	ProviderUsage             ProviderUsageService
+	ProviderAdapters          ProviderAdapterService
 	MarketplaceCatalog        MarketplaceCatalogService
 	// VoiceModels is the one on-device dictation model store; every handler set must share it.
 	VoiceModels                 *localmodel.Store
@@ -114,6 +118,7 @@ type BaseHandlerConfig struct {
 	HostLoad                    doctor.HostLoadSnapshotSource
 	DeadEntities                doctor.DeadEntitySource
 	TelemetryStatus             TelemetryStatusSource
+	HeldSources                 HeldSourceReader
 	AppTokens                   AppTokenManager
 	OpenAPI                     *OpenAPIDocument
 	Account                     AccountService
@@ -136,6 +141,8 @@ type BaseHandlerConfig struct {
 
 // BaseHandlers contains the shared transport-independent API handler logic.
 type BaseHandlers struct {
+	Browser                      BrowserService
+	BrowserLogins                BrowserLoginService
 	AgentInstances               *AgentInstanceAPI
 	TransportName                string
 	MaskInternalErrors           bool
@@ -144,6 +151,7 @@ type BaseHandlers struct {
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
 	SessionComponents            SessionComponentService
+	SessionSearchIndex           SessionSearchIndexService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -188,6 +196,7 @@ type BaseHandlers struct {
 	ContextWindowResolver        ContextWindowResolver
 	ModelCatalog                 ModelCatalogService
 	ProviderUsage                ProviderUsageService
+	ProviderAdapters             ProviderAdapterService
 	MarketplaceCatalog           MarketplaceCatalogService
 	OnProviderAuthSuccess        func()
 	ProviderAuthVerdicts         *authproviders.AuthVerdicts
@@ -215,6 +224,7 @@ type BaseHandlers struct {
 	HostLoad                     doctor.HostLoadSnapshotSource
 	DeadEntities                 doctor.DeadEntitySource
 	TelemetryStatus              TelemetryStatusSource
+	HeldSources                  HeldSourceReader
 	AppTokens                    AppTokenManager
 	OpenAPI                      *OpenAPIDocument
 	Account                      AccountService
@@ -238,11 +248,16 @@ type BaseHandlers struct {
 	activeSessionStreams      atomic.Int64
 	windowManagerStreams      *windowManagerStreamLifecycle
 	eventStreams              *streamLifecycle
+	commandEventDrains        *CommandEventDrain
 	windowManagerPingInterval time.Duration
+	eventStreamPingInterval   time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
 	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
-	voiceModels *localmodel.Store
+	voiceModels  *localmodel.Store
+	filePreviews *filePreviewGrants
+	// sessionCreates holds the recent keyed create requests of this transport.
+	sessionCreates sessionCreateReplays
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.
@@ -252,8 +267,9 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	}
 	defaults := normalizeBaseHandlerConfig(cfg)
 	handlers := baseHandlersFromConfig(cfg, defaults)
-	handlers.SessionChanges = cfg.SessionChanges
+	handlers.applySessionServices(cfg)
 	handlers.TelemetryStatus = cfg.TelemetryStatus
+	handlers.HeldSources = cfg.HeldSources
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
@@ -261,11 +277,14 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices
 	handlers.voiceModels = cfg.VoiceModels
+	handlers.filePreviews = newFilePreviewGrants(defaults.now)
 	handlers.applyAuthoredContextConfig(cfg)
 	handlers.streamDone = cfg.StreamDone
 	handlers.windowManagerStreams = newWindowManagerStreamLifecycle()
 	handlers.eventStreams = newStreamLifecycle("event")
+	handlers.commandEventDrains = NewCommandEventDrain()
 	handlers.windowManagerPingInterval = cfg.WindowManagerPingInterval
+	handlers.eventStreamPingInterval = cfg.EventStreamPingInterval
 	handlers.terminalStreams = newTerminalStreamLifecycle()
 	if cfg.Terminal != nil {
 		handlers.terminalCatalog = newTerminalCatalog(cfg.Terminal)
@@ -281,10 +300,6 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		TransportName:                strings.TrimSpace(cfg.TransportName),
 		MaskInternalErrors:           cfg.MaskInternalErrors,
 		IncludeSessionWorkspaceInSSE: cfg.IncludeSessionWorkspaceInSSE,
-		Subagents:                    cfg.Subagents,
-		SessionMonitors:              cfg.SessionMonitors,
-		SessionProcesses:             cfg.SessionProcesses,
-		SessionComponents:            cfg.SessionComponents,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,
@@ -303,7 +318,6 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ApprovalCoordinator:          cfg.ApprovalCoordinator,
 		ApprovalGrants:               cfg.ApprovalGrants,
 		CmdPalette:                   cfg.CmdPalette,
-		SessionPanels:                cfg.SessionPanels,
 		Clarify:                      cfg.Clarify,
 		Automation:                   cfg.Automation,
 		Loops:                        cfg.Loops,
@@ -326,6 +340,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ContextWindowResolver:        cfg.ContextWindowResolver,
 		ModelCatalog:                 cfg.ModelCatalog,
 		ProviderUsage:                cfg.ProviderUsage,
+		ProviderAdapters:             cfg.ProviderAdapters,
 		MarketplaceCatalog:           cfg.MarketplaceCatalog,
 		OnProviderAuthSuccess:        cfg.OnProviderAuthSuccess,
 		ProviderAuthVerdicts:         cfg.ProviderAuthVerdicts,
@@ -449,48 +464,4 @@ func (h *BaseHandlers) applyAuthoredContextConfig(cfg *BaseHandlerConfig) {
 	h.HeartbeatWake = cfg.HeartbeatWake
 	h.SessionHealth = cfg.SessionHealth
 	h.HeartbeatWakeEvents = cfg.HeartbeatWakeEvents
-}
-
-// SetStreamDone updates the transport shutdown bridge used by streaming handlers.
-func (h *BaseHandlers) SetStreamDone(done <-chan struct{}) {
-	if h == nil {
-		return
-	}
-	if done == nil {
-		if h.Logger != nil {
-			h.Logger.Warn(
-				"api: stream shutdown bridge cleared; streaming handlers will rely on caller context " +
-					"until a transport installs one",
-			)
-		}
-		done = make(chan struct{})
-	}
-	h.settingsMu.Lock()
-	h.streamDone = done
-	h.settingsMu.Unlock()
-	if h.windowManagerStreams != nil {
-		h.windowManagerStreams.reset()
-	}
-	if h.eventStreams != nil {
-		h.eventStreams.reset()
-	}
-	if h.terminalStreams != nil {
-		h.terminalStreams.reset()
-	}
-}
-
-// ShutdownWindowManagerStreams stops upgrades and waits for every window-manager stream.
-func (h *BaseHandlers) ShutdownWindowManagerStreams(ctx context.Context) error {
-	if h == nil || h.windowManagerStreams == nil {
-		return nil
-	}
-	return h.windowManagerStreams.shutdown(ctx)
-}
-
-// ShutdownTerminalStreams stops upgrades and waits for every terminal stream.
-func (h *BaseHandlers) ShutdownTerminalStreams(ctx context.Context) error {
-	if h == nil || h.terminalStreams == nil {
-		return nil
-	}
-	return h.terminalStreams.shutdown(ctx)
 }

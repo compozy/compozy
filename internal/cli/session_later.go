@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -18,7 +17,7 @@ func newSessionLaterCommand(deps commandDeps) *cobra.Command {
 		Long: "Move a session to Later. Its active turn and runtime stop, its monitors and pending wakes are " +
 			"canceled, its processes and terminals are terminated, and its child sessions are parked with it. " +
 			"History, transcript, and worktree stay. With --return-at the session comes back into Needs you " +
-			"with a notification at that time.",
+			"with a notification at that time. For an always-on main session, use compozy agent instance pause.",
 		Example: `  # Park a session with a note
   compozy session later sess-123 --reason "revisit after the billing spec"
 
@@ -90,5 +89,5 @@ func parseLaterReturnAt(value string, now time.Time) (*time.Time, error) {
 	if duration, err := time.ParseDuration(value); err == nil && duration >= 0 {
 		return new(now.Add(duration)), nil
 	}
-	return nil, fmt.Errorf("invalid --return-at %q: use RFC 3339, YYYY-MM-DD, or a duration like 72h", value)
+	return nil, cliErrorf("invalid --return-at %q: use RFC 3339, YYYY-MM-DD, or a duration like 72h", value)
 }

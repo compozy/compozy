@@ -323,3 +323,36 @@ func commandCLITestDeps(t *testing.T, client DaemonClient) commandDeps {
 	markExtensionDaemonRunning(&deps)
 	return deps
 }
+
+func TestExtensionExecLanguage(t *testing.T) {
+	t.Run("Should preserve candidate paths and extension-authored summaries", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		catalog := commandCLICatalog()
+		tree := renderExtensionCommandTree(catalog)
+		if !strings.Contains(tree, "leitura") || !strings.Contains(tree, "Review commands") ||
+			!strings.Contains(tree, "Fetch review") {
+			t.Fatalf("command tree = %q", tree)
+		}
+		_, err := selectExtensionCommand(catalog, "cmd-fixture", "review/fetc")
+		assertErrorContains(t, err, "did you mean")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Você quis dizer \"review/fetch\"?") {
+			t.Fatalf("suggestion = %q", got)
+		}
+	})
+	t.Run("Should preserve the flag and field in conversion errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		descriptor := commandCLIDescriptor()
+		flags := newProjectedCommandFlagSet(descriptor)
+		if err := flags.Parse([]string{"--name=x", "--round=active"}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := buildCommandInput(descriptor, flags, "")
+		assertErrorContains(t, err, "expected integer")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "opção --round") || !strings.Contains(got, "campo de entrada \"round\"") ||
+			!strings.Contains(got, "número inteiro, recebido \"active\"") {
+			t.Fatalf("human flag error = %q", got)
+		}
+	})
+}

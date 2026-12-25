@@ -50,71 +50,102 @@ func (m *Manager) SessionPresence(
 		return "", err
 	}
 	now := m.now().UTC()
-	m.presenceMu.Lock()
-	m.pruneExpiredPresenceLeasesLocked(now)
-	resultID, commit, err := m.updatePresenceLeaseLocked(ctx, target, strings.TrimSpace(leaseID), visible, now)
-	m.presenceMu.Unlock()
+	lease := strings.TrimSpace(leaseID)
+	if !visible {
+		if err := m.releasePresenceLease(target, lease, now); err != nil {
+			return "", err
+		}
+		return lease, nil
+	}
+	resultID, commit, err := m.commitVisiblePresence(ctx, target, lease, now)
 	if err != nil {
 		return "", err
 	}
-	if commit != nil {
-		m.publishAttentionCommit(ctx, target, *commit)
-	}
-	if visible {
-		// Seeing a session that came back from Later acknowledges the reminder.
-		m.clearLaterReturn(ctx, target)
-	}
+	m.publishAttentionCommit(ctx, target, commit)
+	// Seeing a session that came back from Later acknowledges the reminder.
+	m.clearLaterReturn(ctx, target)
 	return resultID, nil
 }
 
-func (m *Manager) updatePresenceLeaseLocked(
+// commitVisiblePresence holds the attention lock of its session from the lease to the seen receipt. So a
+// settle of the same session observes both or none, and a slow write never delays another session.
+func (m *Manager) commitVisiblePresence(
 	ctx context.Context,
 	sessionID string,
 	leaseID string,
-	visible bool,
 	now time.Time,
-) (string, *store.SessionAttentionCommit, error) {
-	if !visible {
-		if leaseID == "" {
-			return "", nil, errors.New("session: presence lease id is required for release")
-		}
-		key := sessionPresenceKey{sessionID: sessionID, leaseID: leaseID}
-		if _, exists := m.presenceLeases[key]; !exists {
-			return "", nil, m.classifyPresenceLeaseMissLocked(sessionID, leaseID)
-		}
-		delete(m.presenceLeases, key)
-		return leaseID, nil, nil
+) (string, store.SessionAttentionCommit, error) {
+	unlock, err := m.lockAttentionCommit(ctx, sessionID)
+	if err != nil {
+		return "", store.SessionAttentionCommit{}, fmt.Errorf("session: mark visible session seen: %w", err)
 	}
-	if leaseID == "" {
-		generated, err := m.newPresenceLeaseID()
-		if err != nil {
-			return "", nil, err
-		}
-		leaseID = strings.TrimSpace(generated)
-		if leaseID == "" {
-			return "", nil, errors.New("session: generated presence lease id is empty")
-		}
-	} else {
-		key := sessionPresenceKey{sessionID: sessionID, leaseID: leaseID}
-		if _, exists := m.presenceLeases[key]; !exists {
-			return "", nil, m.classifyPresenceLeaseMissLocked(sessionID, leaseID)
-		}
+	defer unlock()
+	key, restore, err := m.acquirePresenceLease(sessionID, leaseID, now)
+	if err != nil {
+		return "", store.SessionAttentionCommit{}, err
 	}
-	key := sessionPresenceKey{sessionID: sessionID, leaseID: leaseID}
-	previous, existed := m.presenceLeases[key]
-	m.presenceLeases[key] = sessionPresenceLease{expiresAt: now.Add(SessionPresenceLeaseTTL)}
-	commit, err := m.commitAttention(ctx, sessionID, func() (store.SessionAttentionCommit, error) {
+	commit, err := m.commitAttentionLocked(sessionID, func() (store.SessionAttentionCommit, error) {
 		return m.attentionStore.MarkSessionSeen(ctx, sessionID, now)
 	})
 	if err != nil {
+		restore()
+		return "", store.SessionAttentionCommit{}, fmt.Errorf("session: mark visible session seen: %w", err)
+	}
+	return key.leaseID, commit, nil
+}
+
+// acquirePresenceLease adds or renews one lease. The returned function takes the change back, unless the
+// client released the lease in the meantime.
+func (m *Manager) acquirePresenceLease(
+	sessionID string,
+	leaseID string,
+	now time.Time,
+) (sessionPresenceKey, func(), error) {
+	m.presenceMu.Lock()
+	defer m.presenceMu.Unlock()
+	m.pruneExpiredPresenceLeasesLocked(now)
+	key := sessionPresenceKey{sessionID: sessionID, leaseID: leaseID}
+	previous, existed := m.presenceLeases[key]
+	if leaseID == "" {
+		generated, err := m.newPresenceLeaseID()
+		if err != nil {
+			return sessionPresenceKey{}, nil, err
+		}
+		key.leaseID = strings.TrimSpace(generated)
+		if key.leaseID == "" {
+			return sessionPresenceKey{}, nil, errors.New("session: generated presence lease id is empty")
+		}
+	} else if !existed {
+		return sessionPresenceKey{}, nil, m.classifyPresenceLeaseMissLocked(sessionID, leaseID)
+	}
+	m.presenceLeases[key] = sessionPresenceLease{expiresAt: now.Add(SessionPresenceLeaseTTL)}
+	return key, func() {
+		m.presenceMu.Lock()
+		defer m.presenceMu.Unlock()
+		if _, held := m.presenceLeases[key]; !held {
+			return
+		}
 		if existed {
 			m.presenceLeases[key] = previous
-		} else {
-			delete(m.presenceLeases, key)
+			return
 		}
-		return "", nil, fmt.Errorf("session: mark visible session seen: %w", err)
+		delete(m.presenceLeases, key)
+	}, nil
+}
+
+func (m *Manager) releasePresenceLease(sessionID string, leaseID string, now time.Time) error {
+	if leaseID == "" {
+		return errors.New("session: presence lease id is required for release")
 	}
-	return leaseID, &commit, nil
+	m.presenceMu.Lock()
+	defer m.presenceMu.Unlock()
+	m.pruneExpiredPresenceLeasesLocked(now)
+	key := sessionPresenceKey{sessionID: sessionID, leaseID: leaseID}
+	if _, exists := m.presenceLeases[key]; !exists {
+		return m.classifyPresenceLeaseMissLocked(sessionID, leaseID)
+	}
+	delete(m.presenceLeases, key)
+	return nil
 }
 
 func (m *Manager) classifyPresenceLeaseMissLocked(sessionID string, leaseID string) error {
@@ -132,6 +163,13 @@ func (m *Manager) pruneExpiredPresenceLeasesLocked(now time.Time) {
 			delete(m.presenceLeases, key)
 		}
 	}
+}
+
+// SessionWatched reports whether a client shows the session on a screen now.
+func (m *Manager) SessionWatched(sessionID string) bool {
+	m.presenceMu.Lock()
+	defer m.presenceMu.Unlock()
+	return m.hasLivePresenceLocked(sessionID, m.now().UTC())
 }
 
 func (m *Manager) hasLivePresenceLocked(sessionID string, now time.Time) bool {
@@ -165,18 +203,23 @@ func (m *Manager) settleSessionAttention(
 			return nil
 		}
 	}
+	unlock, err := m.lockAttentionCommit(ctx, sessionID)
+	if err != nil {
+		return fmt.Errorf("session: settle attention for %q: %w", sessionID, err)
+	}
+	defer unlock()
 	m.presenceMu.Lock()
 	seen := m.hasLivePresenceLocked(sessionID, at)
+	m.presenceMu.Unlock()
 	if child, ok := m.Get(sessionID); ok {
 		info := child.Info()
-		if info.Lineage != nil && info.Lineage.SpawnRole == store.SubagentSpawnRole {
+		if info != nil && info.Lineage != nil && info.Lineage.SpawnRole == store.SubagentSpawnRole {
 			seen = true
 		}
 	}
-	_, err := m.commitAttention(ctx, sessionID, func() (store.SessionAttentionCommit, error) {
+	_, err = m.commitAttentionLocked(sessionID, func() (store.SessionAttentionCommit, error) {
 		return m.attentionStore.MarkSessionSettled(ctx, sessionID, seen, at)
 	})
-	m.presenceMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("session: settle attention for %q: %w", sessionID, err)
 	}

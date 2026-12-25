@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"net/http"
 	"time"
 
@@ -13,11 +14,7 @@ func (h *BaseHandlers) StreamAccount(c *gin.Context) {
 	if !h.accountReady(c) {
 		return
 	}
-	after := c.GetHeader("Last-Event-ID")
-	if after == "" {
-		after = c.Query("after_sequence")
-	}
-	sub, err := h.Account.Subscribe(after)
+	sub, err := h.Account.Subscribe(cmp.Or(eventStreamCursor(c), c.Query("after_sequence")))
 	if err != nil {
 		h.accountResult(c, http.StatusOK, nil, err)
 		return
@@ -51,10 +48,11 @@ func serveAccountEvents[T any](
 	final func() *T,
 	message func(T) SSEMessage,
 ) {
-	writer, err := PrepareSSE(c)
-	if err != nil {
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 	cancel, shutdown := c.Request.Context().Done(), h.StreamDoneChannel()
 	defer func() {
 		if final != nil && c.Request.Context().Err() == nil {

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/account";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -42,6 +45,7 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const redirectTarget = sanitizeSignInRedirect(options.redirectTo) ?? "/";
+  const locale = useLocale();
 
   const statusQuery = useQuery(accountStatusOptions());
   const [marketingOptIn, setMarketingOptIn] = useState(false);
@@ -88,18 +92,22 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
       try {
         await resumeAfterSignIn(queryClient, redirectTarget, email);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not resume the action.");
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : m.account_could_not_resume_the_action({}, { locale })
+        );
       }
     } else if (hasContinuation) {
-      toast.error("Could not confirm your account to link this computer.", {
+      toast.error(m.account_could_not_confirm_your_account_to_link_this({}, { locale }), {
         action: {
-          label: "Open Computers",
+          label: m.account_open_computers({}, { locale }),
           onClick: () => void router.navigate({ to: "/settings/computers" }),
         },
       });
     }
     void router.navigate({ href: redirectTarget, replace: true });
-  }, [queryClient, redirectTarget, router]);
+  }, [queryClient, redirectTarget, router, locale]);
 
   // If the account becomes signed in (or dev build has gate off), hand over to the app immediately.
   useEffect(() => {
@@ -129,17 +137,23 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
         if (progress.state === "cancelled" || progress.state === "canceled") {
           activeAttemptIdRef.current = null;
           setWaiting(null);
-          setNotice({ kind: "cancelled", message: "Sign-in was cancelled." });
+          setNotice({
+            kind: "cancelled",
+            message: m.account_sign_in_was_cancelled({}, { locale: getLocale() }),
+          });
           return;
         }
         if (progress.state === "expired") {
           activeAttemptIdRef.current = null;
           setWaiting(null);
-          setNotice({ kind: "timed_out", message: "Sign-in timed out. Try again." });
+          setNotice({
+            kind: "timed_out",
+            message: m.account_sign_in_timed_out_try_again({}, { locale: getLocale() }),
+          });
           return;
         }
         if (progress.state === "failed") {
-          const resolved = noticeFromSignInError({ code: progress.code });
+          const resolved = noticeFromSignInError({ code: progress.code }, getLocale());
           // Only an attempt started on this screen has a provider to retry.
           if (resolved.kind === "cloud_unreachable" && !currentAttempt) return;
           activeAttemptIdRef.current = null;
@@ -194,7 +208,9 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
           const now = Date.now();
           setNowMs(now);
           setRateLimitUntilMs(now + seconds * 1000);
-          setNotice(noticeFromSignInError({ code: "rate_limited", retryAfterSeconds: seconds }));
+          setNotice(
+            noticeFromSignInError({ code: "rate_limited", retryAfterSeconds: seconds }, locale)
+          );
           return;
         }
         if (
@@ -202,13 +218,13 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
           err.code === "cloud_unavailable" ||
           err.status === 503
         ) {
-          setNotice(noticeFromSignInError({ code: "account_cloud_unreachable" }));
+          setNotice(noticeFromSignInError({ code: "account_cloud_unreachable" }, locale));
           return;
         }
-        setNotice(noticeFromSignInError({ code: err.code, message: err.message }));
+        setNotice(noticeFromSignInError({ code: err.code, message: err.message }, locale));
         return;
       }
-      setNotice(noticeFromSignInError({ code: "account_cloud_unreachable" }));
+      setNotice(noticeFromSignInError({ code: "account_cloud_unreachable" }, locale));
     },
   });
 
@@ -217,10 +233,14 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     onSuccess: () => {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
-      toast.success("Unlinked this computer from remote access.");
+      toast.success(m.account_unlinked_this_computer_from_remote_access({}, { locale }));
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to unlink this computer.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : m.account_failed_to_unlink_this_computer({}, { locale })
+      );
     },
   });
 
@@ -236,9 +256,9 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     const attemptId = waiting?.attemptId ?? activeAttemptIdRef.current ?? undefined;
     activeAttemptIdRef.current = null;
     setWaiting(null);
-    setNotice({ kind: "cancelled", message: "Sign-in was cancelled." });
+    setNotice({ kind: "cancelled", message: m.account_sign_in_was_cancelled({}, { locale }) });
     void cancelAccountLogin(attemptId).catch(() => undefined);
-  }, [waiting?.attemptId]);
+  }, [waiting?.attemptId, locale]);
 
   const handleReopenBrowser = useCallback((attempt: SignInWaitingAttemptFixture) => {
     reopenBillingUrl(attempt.verificationUriComplete || attempt.verificationUri);
@@ -263,10 +283,11 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
   const view = useMemo(
     () =>
       resolveSignInView(statusQuery.data, {
+        locale,
         notice,
         rateLimitRemainingSeconds,
       }),
-    [statusQuery.data, notice, rateLimitRemainingSeconds]
+    [statusQuery.data, notice, rateLimitRemainingSeconds, locale]
   );
 
   return {

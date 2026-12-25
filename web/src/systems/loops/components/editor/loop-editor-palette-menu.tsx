@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
 import {
@@ -31,6 +33,8 @@ const LOOP_EDITOR_KIND_ICON_REGISTRY = {
 } satisfies KindIconRegistry;
 
 export function LoopEditorPaletteMenu({ onAddNode, disabled = false }: LoopEditorPaletteMenuProps) {
+  const locale = useLocale();
+
   return (
     <div data-testid="loop-editor-palette-menu">
       <DropdownMenu>
@@ -46,18 +50,18 @@ export function LoopEditorPaletteMenu({ onAddNode, disabled = false }: LoopEdito
           }
         >
           <Plus aria-hidden="true" className="size-3.5" />
-          Add node
+          {m.loops_add_node({}, { locale })}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-52">
-          {LOOP_PALETTE.map((group, index) => (
-            <DropdownMenuGroup key={group.label}>
+          {LOOP_PALETTE(locale).map((group, index) => (
+            <DropdownMenuGroup key={group.items[0]?.nodeClass}>
               {index > 0 ? <DropdownMenuSeparator /> : null}
               <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
               {group.items.map(item => (
                 <DropdownMenuItem
                   data-testid={`loop-palette-menu-item-${item.kindLabel}`}
                   disabled={disabled}
-                  key={item.label}
+                  key={item.kindLabel}
                   onClick={() => onAddNode(item)}
                 >
                   <KindIcon

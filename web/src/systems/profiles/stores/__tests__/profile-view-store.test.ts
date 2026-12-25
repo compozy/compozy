@@ -28,7 +28,7 @@ import {
 const PERSIST_KEY = "compozy:profile-view";
 
 function persistedView(): unknown {
-  flushStorage(profileViewStore);
+  void flushStorage(profileViewStore);
   const raw = window.localStorage.getItem(PERSIST_KEY);
   return raw === null ? null : (JSON.parse(raw) as { context: { view: unknown } }).context.view;
 }
@@ -128,7 +128,7 @@ describe("profile view store", () => {
   it("Should keep counting explicit switches after a reload restores the view", async () => {
     const epoch = () => profileViewStore.getSnapshot().context.switchEpoch;
     setProfileView({ kind: "aggregate" });
-    flushStorage(profileViewStore);
+    void flushStorage(profileViewStore);
     const persisted = window.localStorage.getItem(PERSIST_KEY);
     expect(persisted).not.toBeNull();
     resetProfileViews();

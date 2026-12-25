@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -432,6 +433,12 @@ func TestGeneralSettingsPayloadRoundTripPreservesRedactionGate(t *testing.T) {
 			if got := settingsGeneralConfigPayload(settings).Redact.Enabled; got != enabled {
 				t.Fatalf("settingsGeneralConfigPayload().Redact.Enabled = %t, want %t", got, enabled)
 			}
+			if !settings.PreserveTerminalAppearance {
+				t.Fatal("legacy client must preserve terminal appearance")
+			}
+			if !settings.PreserveTerminalAgentIdleTTL {
+				t.Fatal("legacy client must preserve the agent idle ttl")
+			}
 			if settings.Terminal != terminal {
 				t.Fatalf("GeneralSettings.Terminal = %#v, want %#v", settings.Terminal, terminal)
 			}
@@ -440,4 +447,126 @@ func TestGeneralSettingsPayloadRoundTripPreservesRedactionGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTerminalAppearancePayload(t *testing.T) {
+	t.Parallel()
+	t.Run("Should round-trip terminal appearance", func(t *testing.T) {
+		t.Parallel()
+		terminal := compozyconfig.DefaultTerminalConfig()
+		terminal.Appearance = compozyconfig.TerminalAppearanceConfig{
+			CursorStyle: "underline", CursorBlink: false, ScrollbackLines: 50000, MinimumContrastRatio: 4.5,
+		}
+		payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Terminal: terminal})
+		got, err := terminalSettingsFromPayload(payload.Terminal)
+		if err != nil || got != terminal {
+			t.Fatalf("terminal appearance round trip = %#v, %v, want %#v", got, err, terminal)
+		}
+	})
+}
+
+func TestTerminalAgentIdleTTLPayload(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		name, raw string
+		want      time.Duration
+		preserve  bool
+		wantErr   bool
+	}{
+		{name: "Should carry a configured value", raw: "30m", want: 30 * time.Minute},
+		{name: "Should carry zero as the off value", raw: "0s"},
+		{name: "Should keep the stored value when the key is absent", preserve: true,
+			want: compozyconfig.DefaultTerminalAgentIdleTTL},
+		{name: "Should reject an invalid duration", raw: "soon", wantErr: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			payload := contract.SettingsGeneralConfigPayload{
+				Limits:         contract.SettingsLimitsPayload{MaxConcurrentAgents: 2},
+				Permissions:    contract.SettingsPermissionsPayload{Mode: contract.SettingsPermissionModeApproveReads},
+				SessionTimeout: "30m",
+				HTTP:           contract.SettingsHTTPPayload{Host: "127.0.0.1", Port: 2123},
+				Daemon:         contract.SettingsDaemonPayload{Socket: "/tmp/compozy.sock"},
+				Terminal: settingsGeneralConfigPayload(settingspkg.GeneralSettings{
+					Terminal: compozyconfig.DefaultTerminalConfig(),
+				}).Terminal,
+			}
+			payload.Terminal.AgentIdleTTL = testCase.raw
+			got, err := generalSettingsFromPayload(payload, true)
+			if testCase.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "general.config.terminal.agent_idle_ttl") {
+					t.Fatalf("generalSettingsFromPayload() error = %v, want the agent_idle_ttl path", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("generalSettingsFromPayload() error = %v", err)
+			}
+			if got.Terminal.AgentIdleTTL != testCase.want || got.PreserveTerminalAgentIdleTTL != testCase.preserve {
+				t.Fatalf("agent idle ttl = %s preserve=%t, want %s preserve=%t", got.Terminal.AgentIdleTTL,
+					got.PreserveTerminalAgentIdleTTL, testCase.want, testCase.preserve)
+			}
+		})
+	}
+}
+
+func TestBrowserSettingsPayload(t *testing.T) {
+	t.Parallel()
+	t.Run("Should map the editable browser fields and reject invalid limits", func(t *testing.T) {
+		t.Parallel()
+		b := compozyconfig.DefaultBrowserConfig()
+		b.TerminalOpen = true
+		b.CookieImportEnabled = false
+		b.FinishedTabTimeout = 0
+		b.IdleTabTimeout = time.Hour
+		b.HumanControlTimeout = 5 * time.Second
+		b.DefaultZoom = 1.25
+		b.Remote.Enabled = false
+		b.ExecutablePath = "/private/browser"
+		payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Browser: &b})
+		got, err := browserSettingsFromPayload(payload.Browser)
+		if err != nil || got == nil || got.DefaultZoom != b.DefaultZoom || got.Remote != b.Remote ||
+			!got.TerminalOpen || got.CookieImportEnabled || got.ExecutablePath != "" {
+			t.Fatalf("browser payload = %+v, error = %v", got, err)
+		}
+		if got.FinishedTabTimeout != 0 || got.IdleTabTimeout != b.IdleTabTimeout ||
+			got.HumanControlTimeout != b.HumanControlTimeout {
+			t.Fatal(got)
+		}
+		for _, tc := range []struct {
+			key   **string
+			input string
+		}{
+			{&payload.Browser.IdleTabTimeout, "0s"},
+			{&payload.Browser.HumanControlTimeout, "0s"},
+			{&payload.Browser.FinishedTabTimeout, "25h"},
+			{&payload.Browser.FinishedTabTimeout, ""},
+		} {
+			before := *tc.key
+			*tc.key = &tc.input
+			if _, err := browserSettingsFromPayload(payload.Browser); err == nil {
+				t.Fatalf("Accepted invalid timeout %q", tc.input)
+			}
+			*tc.key = before
+		}
+		partial := *payload.Browser
+		partial.IdleTabTimeout = nil
+		partial.HumanControlTimeout = nil
+		var settings settingspkg.GeneralSettings
+		if err := applyBrowserSettingsPayload(&settings, &partial); err != nil {
+			t.Fatal(err)
+		}
+		if !settings.PreserveIdleTabTimeout || !settings.PreserveHumanControlTimeout ||
+			settings.PreserveFinishedTabTimeout ||
+			settings.Browser.FinishedTabTimeout != 0 {
+			t.Fatal("The update confused an omitted timeout with zero.")
+		}
+		payload.Browser.Remote.MaxQuality = 100
+		if _, err := browserSettingsFromPayload(payload.Browser); err == nil {
+			t.Fatal("The update accepted an invalid remote quality.")
+		}
+		if omitted, err := browserSettingsFromPayload(nil); err != nil || omitted != nil {
+			t.Fatalf("omitted settings = %+v, error = %v", omitted, err)
+		}
+	})
 }

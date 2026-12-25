@@ -4,148 +4,177 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
-// ControlTerminalRecording Start or stop terminal recording
-func (c *Client) ControlTerminalRecording(ctx context.Context, params ControlTerminalRecordingParams, body TerminalRecordingRequest) (*TerminalRecordingResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/recording"
+// BrowserJournalListAllParams carries the path, query, and header parameters.
+type BrowserJournalListAllParams struct {
+	Kind          *string `url:"kind"`
+	TabID         *string `url:"tab_id"`
+	SessionID     *string `url:"session_id"`
+	Q             *string `url:"q"`
+	Since         *string `url:"since"`
+	Until         *string `url:"until"`
+	ActorKind     *string `url:"actor_kind"`
+	Outcome       *string `url:"outcome"`
+	Cursor        *string `url:"cursor"`
+	Limit         *int    `url:"limit"`
+	Profile       *string `url:"profile"`
+	AllWorkspaces bool    `url:"all_workspaces"`
+}
+
+// BrowserJournalListAll Browser journal list across all projects and User
+func (c *Client) BrowserJournalListAll(ctx context.Context, params BrowserJournalListAllParams) (*JournalPage, error) {
+	path := "/api/browser-journal"
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out JournalPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserListParams carries the path, query, and header parameters.
+type BrowserListParams struct {
+	WorkspaceID      string  `url:"workspace_id"`
+	Mine             *bool   `url:"mine"`
+	SessionID        *string `url:"session_id"`
+	CreatorSessionID *string `url:"creator_session_id"`
+	Group            *string `url:"group"`
+	State            *string `url:"state"`
+	Closed           *bool   `url:"closed"`
+	Limit            *int    `url:"limit"`
+	Cursor           *string `url:"cursor"`
+	Profile          *string `url:"profile"`
+}
+
+// BrowserList Browser list
+func (c *Client) BrowserList(ctx context.Context, params BrowserListParams) (*TabPage, error) {
+	path := "/api/workspaces/{workspace_id}/browsers"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.Mine != nil {
+		query.Set("mine", strconv.FormatBool(*params.Mine))
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.CreatorSessionID != nil {
+		query.Set("creator_session_id", *params.CreatorSessionID)
+	}
+	if params.Group != nil {
+		query.Set("group", *params.Group)
+	}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if params.Closed != nil {
+		query.Set("closed", strconv.FormatBool(*params.Closed))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TerminalRecordingResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out TabPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateAccountToken Create an account token for local use
-func (c *Client) CreateAccountToken(ctx context.Context, body AccountTokenCreate) (*AccountTokenCreated, error) {
-	path := "/api/account/tokens"
-	var out AccountTokenCreated
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
+// BrowserListAllParams carries the path, query, and header parameters.
+type BrowserListAllParams struct {
+	Limit         *int    `url:"limit"`
+	Cursor        *string `url:"cursor"`
+	Profile       *string `url:"profile"`
+	AllWorkspaces bool    `url:"all_workspaces"`
 }
 
-// CreateAgentParams carries the path, query, and header parameters.
-type CreateAgentParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAgent Create a global or workspace-local AGENT.md definition
-func (c *Client) CreateAgent(ctx context.Context, params CreateAgentParams, body CreateAgentRequest) (*AgentResponse, error) {
-	path := "/api/agents"
+// BrowserListAll Browser list across all projects and User
+func (c *Client) BrowserListAll(ctx context.Context, params BrowserListAllParams) (*TabPage, error) {
+	path := "/api/browsers"
 	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
+	query.Set("all_workspaces", strconv.FormatBool(params.AllWorkspaces))
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out TabPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateAgentInstanceParams carries the path, query, and header parameters.
-type CreateAgentInstanceParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAgentInstance Create an always-on agent instance
-func (c *Client) CreateAgentInstance(ctx context.Context, params CreateAgentInstanceParams, body AgentInstanceCreateRequest) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAppToken Create an app token and reveal its bearer secret once Experimental: pin the exact SDK version.
-func (c *Client) CreateAppToken(ctx context.Context, body CreateAppTokenRequest) (*AppTokenIssuedResponse, error) {
-	path := "/api/app-tokens"
-	var out AppTokenIssuedResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAutomationJobParams carries the path, query, and header parameters.
-type CreateAutomationJobParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAutomationJob Create an automation job
-func (c *Client) CreateAutomationJob(ctx context.Context, params CreateAutomationJobParams, body CreateJobRequest) (*JobResponse, error) {
-	path := "/api/automation/jobs"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JobResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAutomationTriggerParams carries the path, query, and header parameters.
-type CreateAutomationTriggerParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAutomationTrigger Create an automation trigger
-func (c *Client) CreateAutomationTrigger(ctx context.Context, params CreateAutomationTriggerParams, body CreateTriggerRequest) (*TriggerResponse, error) {
-	path := "/api/automation/triggers"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TriggerResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateLoopParams carries the path, query, and header parameters.
-type CreateLoopParams struct {
+// BrowserLoginAckParams carries the path, query, and header parameters.
+type BrowserLoginAckParams struct {
 	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	ReqID       string  `url:"req_id"`
 	Profile     *string `url:"profile"`
 }
 
-// CreateLoop Create or fork a Loop definition
-func (c *Client) CreateLoop(ctx context.Context, params CreateLoopParams, body CreateLoopRequest) (*LoopResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loops"
+// BrowserLoginAck Browser login ack
+func (c *Client) BrowserLoginAck(ctx context.Context, params BrowserLoginAckParams) (*LoginResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/ack"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{req_id}", url.PathEscape(params.ReqID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -153,55 +182,27 @@ func (c *Client) CreateLoop(ctx context.Context, params CreateLoopParams, body C
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out LoopResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out LoginResult
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateProfile Create a profile
-func (c *Client) CreateProfile(ctx context.Context, body CreateProfileRequest) (*Profile, error) {
-	path := "/api/profiles"
-	var out Profile
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateSessionParams carries the path, query, and header parameters.
-type CreateSessionParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateSession Create a session
-func (c *Client) CreateSession(ctx context.Context, params CreateSessionParams, body CreateSessionRequest) (*SessionResponse, error) {
-	path := "/api/sessions"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateSessionFolderParams carries the path, query, and header parameters.
-type CreateSessionFolderParams struct {
+// BrowserLoginGetParams carries the path, query, and header parameters.
+type BrowserLoginGetParams struct {
 	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	ReqID       string  `url:"req_id"`
 	Profile     *string `url:"profile"`
 }
 
-// CreateSessionFolder Create a session folder
-func (c *Client) CreateSessionFolder(ctx context.Context, params CreateSessionFolderParams, body CreateSessionFolderRequest) (*SessionFolderResponse, error) {
-	path := "/api/workspaces/{workspace_id}/session-folders"
+// BrowserLoginGet Browser login get
+func (c *Client) BrowserLoginGet(ctx context.Context, params BrowserLoginGetParams) (*LoginResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{req_id}", url.PathEscape(params.ReqID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -209,122 +210,23 @@ func (c *Client) CreateSessionFolder(ctx context.Context, params CreateSessionFo
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionFolderResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out LoginResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateSupportBundle Create a support bundle
-func (c *Client) CreateSupportBundle(ctx context.Context, body CreateSupportBundleRequest) (*SupportBundleOperationResponse, error) {
-	path := "/api/support/bundles"
-	var out SupportBundleOperationResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateTerminalParams carries the path, query, and header parameters.
-type CreateTerminalParams struct {
-	WorkspaceID             string  `url:"workspace_id"`
-	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
-	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
-	Profile                 *string `url:"profile"`
-}
-
-// CreateTerminal Create an interactive terminal
-func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams, body TerminalCreateRequest) (*TerminalResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	headers := http.Header{}
-	if params.XCompozyClientToken != nil {
-		headers.Set("X-Compozy-Client-Token", *params.XCompozyClientToken)
-	}
-	if params.XCompozyClientWorkspace != nil {
-		headers.Set("X-Compozy-Client-Workspace", *params.XCompozyClientWorkspace)
-	}
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateToolApprovalParams carries the path, query, and header parameters.
-type CreateToolApprovalParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CreateToolApproval Mint a local single-use approval token for one tool invocation
-func (c *Client) CreateToolApproval(ctx context.Context, params CreateToolApprovalParams, body ToolApprovalRequest) (*ToolApprovalResponse, error) {
-	path := "/api/tools/{id}/approvals"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ToolApprovalResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorkspace Register a workspace
-func (c *Client) CreateWorkspace(ctx context.Context, body CreateWorkspaceRequest) (*WorkspaceResponse, error) {
-	path := "/api/workspaces"
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorkspaceFolderParams carries the path, query, and header parameters.
-type CreateWorkspaceFolderParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateWorkspaceFolder Create a root workspace folder
-func (c *Client) CreateWorkspaceFolder(ctx context.Context, params CreateWorkspaceFolderParams, body CreateWorkspaceFolderRequest) (*WorkspaceFolderResponse, error) {
-	path := "/api/workspace-folders"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorkspaceFolderResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorktreeParams carries the path, query, and header parameters.
-type CreateWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
+// BrowserLoginImportOperationParams carries the path, query, and header parameters.
+type BrowserLoginImportOperationParams struct {
+	OperationID string  `url:"operation_id"`
 	Profile     *string `url:"profile"`
 }
 
-// CreateWorktree Accept a worktree creation
-func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams, body CreateWorktreeRequest) (*WorktreeResponse, error) {
-	path := "/api/workspaces/{workspace_id}/worktrees"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+// BrowserLoginImportOperation Read the result of an import. The daemon keeps results until it stops.
+func (c *Client) BrowserLoginImportOperation(ctx context.Context, params BrowserLoginImportOperationParams) (*LoginImportOperation, error) {
+	path := "/api/browser/logins/operations/{operation_id}"
+	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -332,85 +234,25 @@ func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out WorktreeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out LoginImportOperation
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CurateProviderModelParams carries the path, query, and header parameters.
-type CurateProviderModelParams struct {
-	ProviderID string `url:"provider_id"`
+// BrowserLoginImportRemoveParams carries the path, query, and header parameters.
+type BrowserLoginImportRemoveParams struct {
+	Outstanding *bool   `url:"outstanding"`
+	Profile     *string `url:"profile"`
 }
 
-// CurateProviderModel Curate one provider model through the live settings lifecycle
-func (c *Client) CurateProviderModel(ctx context.Context, params CurateProviderModelParams, body ProviderModelCurationRequest) (*ProviderModelCurationResponse, error) {
-	path := "/api/model-catalog/providers/{provider_id}/models/curate"
-	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
-	var out ProviderModelCurationResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DecideAccountApprovalParams carries the path, query, and header parameters.
-type DecideAccountApprovalParams struct {
-	ID string `url:"id"`
-}
-
-// DecideAccountApproval Deliver an approval decision
-func (c *Client) DecideAccountApproval(ctx context.Context, params DecideAccountApprovalParams, body AccountApprovalDecisionRequest) (*ApprovalDelivery, error) {
-	path := "/api/account/approvals/{id}/decision"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out ApprovalDelivery
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DecidePeerComputerMoveParams carries the path, query, and header parameters.
-type DecidePeerComputerMoveParams struct {
-	MoveID string `url:"move_id"`
-}
-
-// DecidePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write Experimental: pin the exact SDK version.
-func (c *Client) DecidePeerComputerMove(ctx context.Context, params DecidePeerComputerMoveParams, body DecideRequest) (*DecisionResponse, error) {
-	path := "/api/session-moves/peer/{move_id}/decide"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out DecisionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAccount Start account deletion and sign out
-func (c *Client) DeleteAccount(ctx context.Context, body AccountDeleteRequest) (*AccountDeleteResponse, error) {
-	path := "/api/account"
-	var out AccountDeleteResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAgentParams carries the path, query, and header parameters.
-type DeleteAgentParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// DeleteAgent Durably delete one effective authored agent definition
-func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*DeleteAgentResponse, error) {
-	path := "/api/agents/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+// BrowserLoginImportRemove Remove the imported logins from CompozyOS. The source browser does not change.
+func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
+	path := "/api/browser/logins"
 	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
+	if params.Outstanding != nil {
+		query.Set("outstanding", strconv.FormatBool(*params.Outstanding))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -418,23 +260,75 @@ func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*De
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out DeleteAgentResponse
+	var out LoginImportRemoval
 	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// DeleteAgentHeartbeatParams carries the path, query, and header parameters.
-type DeleteAgentHeartbeatParams struct {
-	Name    string  `url:"name"`
+// BrowserLoginImportSitesParams carries the path, query, and header parameters.
+type BrowserLoginImportSitesParams struct {
+	Source        *string `url:"source"`
+	SourceProfile string  `url:"source_profile"`
+	Profile       *string `url:"profile"`
+}
+
+// BrowserLoginImportSites List the sites with logins in a Chrome or Dia profile
+func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLoginImportSitesParams) (*LoginImportSites, error) {
+	path := "/api/browser/logins/sites"
+	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
+	query.Set("source_profile", params.SourceProfile)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportSites
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportSourceProfilesParams carries the path, query, and header parameters.
+type BrowserLoginImportSourceProfilesParams struct {
+	Source  *string `url:"source"`
 	Profile *string `url:"profile"`
 }
 
-// DeleteAgentHeartbeat Delete HEARTBEAT.md through managed authoring
-func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHeartbeatParams, body HeartbeatDeleteByPathRequest) (*HeartbeatMutationResponse, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+// BrowserLoginImportSourceProfiles List the Chrome or Dia profiles of this Mac
+func (c *Client) BrowserLoginImportSourceProfiles(ctx context.Context, params BrowserLoginImportSourceProfilesParams) (*LoginImportProfiles, error) {
+	path := "/api/browser/logins/source-profiles"
+	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportProfiles
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportStartParams carries the path, query, and header parameters.
+type BrowserLoginImportStartParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportStart Import logins from Chrome or Dia. Only an app window can start it.
+func (c *Client) BrowserLoginImportStart(ctx context.Context, params BrowserLoginImportStartParams, body LoginImportRequest) (*LoginImportStatus, error) {
+	path := "/api/browser/logins/import"
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -442,8 +336,106 @@ func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHea
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out HeartbeatMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportStatusParams carries the path, query, and header parameters.
+type BrowserLoginImportStatusParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportStatus Read the state of the imported logins. An agent reads only the coarse state.
+func (c *Client) BrowserLoginImportStatus(ctx context.Context, params BrowserLoginImportStatusParams) (*LoginImportStatus, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportUpdateParams carries the path, query, and header parameters.
+type BrowserLoginImportUpdateParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportUpdate Change the sync of the imported logins or dismiss the offer
+func (c *Client) BrowserLoginImportUpdate(ctx context.Context, params BrowserLoginImportUpdateParams, body LoginImportUpdate) (*LoginImportStatus, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginListParams carries the path, query, and header parameters.
+type BrowserLoginListParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginList List pending sign-in requests
+func (c *Client) BrowserLoginList(ctx context.Context, params BrowserLoginListParams) (*LoginPage, error) {
+	path := "/api/workspaces/{workspace_id}/browser-login-requests"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	query.Set("session_id", params.SessionID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginResolveParams carries the path, query, and header parameters.
+type BrowserLoginResolveParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	ReqID       string  `url:"req_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginResolve Browser login resolve
+func (c *Client) BrowserLoginResolve(ctx context.Context, params BrowserLoginResolveParams, body LoginResolution) (*LoginResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/resolve"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{req_id}", url.PathEscape(params.ReqID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

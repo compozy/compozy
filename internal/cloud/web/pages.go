@@ -19,11 +19,14 @@ import (
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/email"
+	"github.com/compozy/compozy/internal/cloud/observe"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/packages/brand"
 )
 
 const (
 	activationCookie     = "__Host-compozy_act"
+	appleCallbackCookie  = "__Host-compozy_apple"
 	webSessionCookie     = "__Host-compozy_ws"
 	browserCookie        = "__Host-compozy_bd"
 	activatePath         = "/activate"
@@ -66,6 +69,10 @@ func Register(
 		"GET /v1/auth/callback/{provider}",
 		api.LimitSignIn(service, auth.ActivationRate, p.callback, p.rejectActivation),
 	)
+	mux.HandleFunc(
+		"POST /v1/auth/callback/apple",
+		api.LimitSignIn(service, auth.ActivationRate, p.appleCallback, p.rejectActivation),
+	)
 	authorize := api.LimitSignIn(service, auth.BrowserAuthorizeRate, p.browserAuthorize, p.rejectBrowserAuthorize)
 	mux.HandleFunc("GET "+authorizePath, authorize)
 	mux.HandleFunc("POST "+authorizePath, authorize)
@@ -74,8 +81,8 @@ func Register(
 	return nil
 }
 
-func (p signInPages) rejectActivation(w http.ResponseWriter, _ *http.Request, err error) {
-	p.render(w, signInPage{Title: signInTitle, EnterCode: true}, err)
+func (p signInPages) rejectActivation(w http.ResponseWriter, r *http.Request, err error) {
+	p.render(w, r, signInPage{Title: signInTitle, EnterCode: true}, err)
 }
 
 func assetFiles(source fs.FS, path string) fs.FS {
@@ -87,6 +94,8 @@ func assetFiles(source fs.FS, path string) fs.FS {
 }
 
 type signInPage struct {
+	Locale                                         uilocale.Locale
+	UnverifiedProvider                             string
 	Title, Description, Status, ErrorCode          string
 	Code, Installation, Platform, Location         string
 	AccountEmail, SiteKey, Action, TurnstileAction string
@@ -98,17 +107,42 @@ type signInPage struct {
 
 type providerButton struct{ ID, Name string }
 
-func providerButtons(selected string) []providerButton {
+// providerButtons lists the sign-in providers. Apple appears only when it is configured (Decision D2).
+// providerButtons returns the button of the selected provider, or all buttons. Apple shows only while
+// the cloud has Sign in with Apple configured, also when a link selects it.
+func providerButtons(selected string, apple bool) []providerButton {
 	google := providerButton{auth.Google, "Google"}
 	github := providerButton{auth.GitHub, "GitHub"}
+	appleButton := providerButton{auth.Apple, "Apple"}
 	switch selected {
 	case auth.Google:
 		return []providerButton{google}
 	case auth.GitHub:
 		return []providerButton{github}
-	default:
-		return []providerButton{google, github}
+	case auth.Apple:
+		if apple {
+			return []providerButton{appleButton}
+		}
 	}
+	if apple {
+		return []providerButton{google, github, appleButton}
+	}
+	return []providerButton{google, github}
+}
+
+// bindAppleCallback sets the cookie that Apple's cross-site form_post callback carries back.
+// SameSite=None is required because Apple posts from its own origin. The value is the same
+// browser secret that binds the OAuth attempt.
+func bindAppleCallback(w http.ResponseWriter, provider, value string) {
+	if provider != auth.Apple || value == "" {
+		return
+	}
+	const appleCallbackTTL = 15 * time.Minute
+	// #nosec G124 -- Apple posts the callback from its own origin, so the cookie needs SameSite=None.
+	http.SetCookie(w, &http.Cookie{
+		Name: appleCallbackCookie, Value: value, Path: "/", MaxAge: int(appleCallbackTTL.Seconds()),
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode,
+	})
 }
 
 func setPageHeaders(w http.ResponseWriter, formOrigins ...string) {
@@ -116,7 +150,7 @@ func setPageHeaders(w http.ResponseWriter, formOrigins ...string) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
-	formAction := "'self' https://accounts.google.com https://github.com"
+	formAction := "'self' https://accounts.google.com https://github.com https://appleid.apple.com"
 	if len(formOrigins) > 0 {
 		formAction += " " + strings.Join(formOrigins, " ")
 	}
@@ -125,7 +159,17 @@ func setPageHeaders(w http.ResponseWriter, formOrigins ...string) {
 		"style-src 'self'; img-src 'self'; form-action "+formAction)
 }
 
-func (p signInPages) render(w http.ResponseWriter, page signInPage, err error) {
+func (p signInPages) render(w http.ResponseWriter, r *http.Request, page signInPage, err error) {
+	page.Locale = pageLocale(w, r)
+	if page.Title != "" {
+		page.Title = page.Locale.Text(page.Title)
+	}
+	if page.UnverifiedProvider != "" {
+		page.Description = page.Locale.Format(
+			"native_cloud_verify_email",
+			map[string]string{"provider": page.UnverifiedProvider},
+		)
+	}
 	formOrigins := p.service.OAuthFormOrigins()
 	if page.Browser.Hostname != "" {
 		formOrigins = append(formOrigins, "https://"+page.Browser.Hostname)
@@ -136,23 +180,24 @@ func (p signInPages) render(w http.ResponseWriter, page signInPage, err error) {
 	case ok:
 		status, page.ErrorCode = f.Status, f.Code
 		if page.Title == "" {
-			page.Title = f.Message
+			page.Title = signInFailure(page.Locale, f)
 		} else {
-			page.Status = f.Message
+			page.Status = signInFailure(page.Locale, f)
 		}
 		if f.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(f.RetryAfter))
 			minutes := (f.RetryAfter + 59) / 60
-			page.Status = "Too many attempts. Try again in " + strconv.Itoa(minutes) + " minutes."
+			page.Status = retryMessage(page.Locale, "native_cloud_retry_minute", minutes)
 		}
 	case err != nil:
+		logPageFailure(r, err)
 		status, page.ErrorCode = http.StatusServiceUnavailable, api.CodeUnavailable
-		page.Title = "Compozy Cloud is temporarily unavailable."
+		page.Title = page.Locale.Text("native_cloud_unavailable")
 		w.Header().Set("Retry-After", "1")
 	}
 	var body bytes.Buffer
 	if err := p.template.Execute(&body, page); err != nil {
-		http.Error(w, "Compozy Cloud is temporarily unavailable.", http.StatusServiceUnavailable)
+		http.Error(w, page.Locale.Text("native_cloud_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -160,6 +205,11 @@ func (p signInPages) render(w http.ResponseWriter, page signInPage, err error) {
 	if _, err := w.Write(body.Bytes()); err != nil {
 		slog.Debug("Cloud sign-in response interrupted", "status", status)
 	}
+}
+
+// logPageFailure records the cause of a page that only says that the service is unavailable.
+func logPageFailure(r *http.Request, err error) {
+	slog.WarnContext(r.Context(), "Cloud page request failed", "route", r.Pattern, "cause", observe.ErrorClass(err))
 }
 
 func readCookie(r *http.Request, name string) string {

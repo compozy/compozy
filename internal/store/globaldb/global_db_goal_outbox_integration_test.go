@@ -15,6 +15,7 @@ import (
 )
 
 func TestGoalSessionOutboxIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should retain orphan projections without starving deliverable sessions", func(t *testing.T) {
 		t.Parallel()
 

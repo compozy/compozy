@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/transcript";
 import { Button, cn, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import {
   AlertCircle,
@@ -14,11 +17,30 @@ import { cmdPaletteIconRegistry } from "@/systems/os/lib/cmd-palette-icons";
  * A host panel toggle's accessible name: "Open"/"Close" plus the panel, or one fixed `name` (the
  * Changes toggle reads "Changes" either way; `aria-pressed` carries its state).
  */
-const PANELS = {
-  sidebar: { label: "sessions sidebar", testId: "session-sidebar-toggle", Glyph: PanelLeft },
-  review: { name: "Changes", testId: "session-review-toggle", Glyph: FileDiff },
-  inspector: { label: "context sidebar", testId: "session-inspector-toggle", Glyph: PanelRight },
-} as const;
+const PANELS = (locale: Locale) =>
+  ({
+    sidebar: {
+      get label() {
+        return m.transcript_sessions_sidebar({}, { locale });
+      },
+      testId: "session-sidebar-toggle",
+      Glyph: PanelLeft,
+    },
+    review: {
+      get name() {
+        return m.transcript_changes({}, { locale });
+      },
+      testId: "session-review-toggle",
+      Glyph: FileDiff,
+    },
+    inspector: {
+      get label() {
+        return m.transcript_context_sidebar({}, { locale });
+      },
+      testId: "session-inspector-toggle",
+      Glyph: PanelRight,
+    },
+  }) as const;
 
 /** The glyph for an icon token that the registry does not list. */
 const UNLISTED_ICON = "puzzle";
@@ -26,7 +48,7 @@ const MAX_SHOWN_COUNT = 99;
 
 interface HostPanelToggleProps {
   /** A fixed host panel with its own glyph and name. */
-  panel: keyof typeof PANELS;
+  panel: keyof ReturnType<typeof PANELS>;
   open: boolean;
   onToggle: () => void;
 }
@@ -50,8 +72,14 @@ interface NamedPanelToggleProps {
 
 export type SessionPanelToggleProps = HostPanelToggleProps | NamedPanelToggleProps;
 
-function panelName(panel: (typeof PANELS)[keyof typeof PANELS], open: boolean): string {
-  return "name" in panel ? panel.name : `${open ? "Close" : "Open"} ${panel.label}`;
+function panelName(
+  panel: ReturnType<typeof PANELS>[keyof ReturnType<typeof PANELS>],
+  open: boolean,
+  locale: Locale
+): string {
+  return "name" in panel
+    ? panel.name
+    : `${open ? m.transcript_close({}, { locale }) : m.transcript_open({}, { locale })} ${panel.label}`;
 }
 
 function resolveIcon(token: string): { Glyph: LucideIcon; token: string } {
@@ -65,12 +93,20 @@ function namedLabel(
   name: string,
   count: number,
   attention: boolean,
-  unhealthyReason: string | undefined
+  unhealthyReason: string | undefined,
+  locale: Locale
 ): string {
-  if (unhealthyReason) return `${name}, unavailable: ${unhealthyReason}`;
+  if (unhealthyReason)
+    return m.transcript_name_unavailable_unhealthy_reason(
+      {
+        name,
+        unhealthy_reason: unhealthyReason,
+      },
+      { locale }
+    );
   const parts = [name];
   if (count > 0) parts.push(String(count));
-  if (attention) parts.push("needs you");
+  if (attention) parts.push(m.transcript_needs_you({}, { locale }));
   return parts.join(", ");
 }
 
@@ -141,6 +177,8 @@ function NamedPanelToggle({
   onToggle,
   testId = "session-panel-toggle",
 }: NamedPanelToggleProps) {
+  const locale = useLocale();
+
   const { Glyph, token } = resolveIcon(icon);
   const size = count > 0 || unhealthyReason ? "sm" : "icon-sm";
   return (
@@ -151,7 +189,7 @@ function NamedPanelToggle({
             type="button"
             variant="quiet"
             size={size}
-            aria-label={namedLabel(name, count, attention, unhealthyReason)}
+            aria-label={namedLabel(name, count, attention, unhealthyReason, locale)}
             className={cn(unhealthyReason && !open && "text-muted-foreground")}
             // Pressed reads as the glyph in brand ink with no plate, from the quiet variant.
             aria-pressed={open}
@@ -180,8 +218,10 @@ function NamedPanelToggle({
 }
 
 function HostPanelToggle({ panel, open, onToggle }: HostPanelToggleProps) {
-  const { testId, Glyph } = PANELS[panel];
-  const name = panelName(PANELS[panel], open);
+  const locale = useLocale();
+
+  const { testId, Glyph } = PANELS(locale)[panel];
+  const name = panelName(PANELS(locale)[panel], open, locale);
   return (
     <Tooltip>
       <TooltipTrigger

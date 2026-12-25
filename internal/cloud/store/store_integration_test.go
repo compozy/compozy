@@ -8,11 +8,14 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
@@ -21,6 +24,59 @@ import (
 
 func TestCloudStore(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should retain the deletion recipient and job language after account removal", func(t *testing.T) {
+		t.Parallel()
+		conn, cloud := openCloudStore(t, remotetest.NewDatabase(t))
+		ctx := t.Context()
+		now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+		const id = "acc_locale"
+		const address = "recipient@example.test"
+		if _, err := conn.Exec(ctx, `INSERT INTO accounts (id, email, name, first_sign_in_provider)
+			VALUES ($1, $2, 'Recipient', 'github')`, id, address); err != nil {
+			t.Fatal(err)
+		}
+		legacy, err := cloud.LockAuthAccount(ctx, id)
+		if err != nil || legacy.Locale != "" {
+			t.Fatalf("account without a saved language = %q, %v", legacy.Locale, err)
+		}
+		_, err = conn.Exec(ctx, "UPDATE accounts SET locale = 'fr' WHERE id = $1", id)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" {
+			t.Fatalf("unregistered account language = %v", err)
+		}
+		if _, err := conn.Exec(
+			ctx,
+			"UPDATE accounts SET locale = 'pt-BR', state = 'deleting' WHERE id = $1",
+			id,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := cloud.BeginAccountDeletion(ctx, id, now); err != nil {
+			t.Fatal(err)
+		}
+		_, err = conn.Exec(ctx, "UPDATE account_deletion_jobs SET locale = 'fr' WHERE account_id = $1", id)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" {
+			t.Fatalf("unregistered job language = %v", err)
+		}
+		if _, err := conn.Exec(ctx, "UPDATE accounts SET locale = 'en' WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		claim, claimed, err := cloud.ClaimAccountDeletion(ctx, id, now, now.Add(time.Minute))
+		if err != nil || !claimed {
+			t.Fatalf("claimed = %v, %v", claimed, err)
+		}
+		if err := cloud.Transaction(ctx, func(q *store.Queries) error {
+			return q.FinishAccountDeletion(ctx, id, now)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cloud.LockAuthAccount(ctx, id); !errors.Is(err, store.ErrAuthNotFound) {
+			t.Fatalf("account after deletion = %v", err)
+		}
+		if claim.Email != address || claim.Locale != "pt-BR" {
+			t.Fatalf("deletion claim lost the original recipient or locale: %+v", claim)
+		}
+	})
 
 	t.Run("Should count only linked enabled computers and active reservations (UT-004)", func(t *testing.T) {
 		t.Parallel()
@@ -119,6 +175,297 @@ func TestCloudStore(t *testing.T) {
 		assertRetentionMarkerRestored(t, conn, now.AddDate(-1, 0, 0))
 	})
 }
+
+const (
+	releasedSchema = 15
+	mobileSchema   = 16
+)
+
+func TestCloudMobileMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should keep released rows and refuse a downgrade while new values exist (IT-017, IT-024)",
+		func(t *testing.T) {
+			t.Parallel()
+			conn, migrations := openMigrations(t, remotetest.NewDatabase(t))
+			if _, err := migrations.UpTo(t.Context(), releasedSchema); err != nil {
+				t.Fatal(err)
+			}
+			execSQL(t, conn, releasedRowsSQL)
+			before := releasedRows(t, conn)
+			if _, err := migrations.UpTo(t.Context(), mobileSchema); err != nil {
+				t.Fatal(err)
+			}
+			if after := releasedRows(t, conn); !maps.Equal(after, before) {
+				t.Fatalf("released rows changed in the upgrade:\nbefore %v\nafter  %v", before, after)
+			}
+			var changed int
+			if err := conn.QueryRow(t.Context(), nonDefaultMobileColumnsSQL).
+				Scan(&changed); err != nil ||
+				changed != 0 {
+				t.Fatalf("released rows with a non-default mobile column = %d, %v", changed, err)
+			}
+			assertGuardedDowngrade(t, conn, migrations)
+			if after := releasedRows(t, conn); !maps.Equal(after, before) {
+				t.Fatalf("released rows changed in the downgrade:\nbefore %v\nafter  %v", before, after)
+			}
+		},
+	)
+
+	t.Run("Should accept the new values on a fresh database and refuse its downgrade (IT-024)", func(t *testing.T) {
+		t.Parallel()
+		conn, migrations := openMigrations(t, remotetest.NewDatabase(t))
+		if _, err := migrations.UpTo(t.Context(), mobileSchema); err != nil {
+			t.Fatal(err)
+		}
+		assertGuardedDowngrade(t, conn, migrations)
+	})
+
+	t.Run("Should reject mixed sign-in shapes and keep store subscriptions as orphans", func(t *testing.T) {
+		t.Parallel()
+		conn, _ := openCloudStore(t, remotetest.NewDatabase(t))
+		execSQL(t, conn, `INSERT INTO accounts (id, email, name, first_sign_in_provider)
+			VALUES ('acc_owner', 'owner@example.test', 'Owner', 'apple')`)
+		const attempt = `INSERT INTO cloud_oauth_attempts (state_sha256, provider, pkce_verifier_enc, nonce_sha256,
+			max_age_zero, created_at, expires_at, cookie_sha256, browser_request, mobile_redirect_uri,
+			mobile_code_challenge, mobile_purpose) VALUES ('\x01', 'google', '\x01', '\x01', false, now(), now(), `
+		for name, statement := range map[string]string{
+			"mobile attempt with a cookie":    attempt + `'\x01', NULL, 'https://app.test', 'challenge', 'enroll')`,
+			"mobile attempt without a target": attempt + `NULL, NULL, NULL, 'challenge', 'enroll')`,
+			"mobile browser attempt":          attempt + `'\x01', '{}', 'https://app.test', 'challenge', 'enroll')`,
+			"browser attempt with no cookie":  attempt + `NULL, '{}', NULL, NULL, NULL)`,
+			"unknown mobile purpose":          attempt + `NULL, NULL, 'https://app.test', 'challenge', 'admin')`,
+			"unknown device kind": `INSERT INTO devices (id, account_id, name, kind)
+				VALUES ('dev_tablet', 'acc_owner', 'Tablet', 'tablet')`,
+			"Stripe subscription without an account": `INSERT INTO subscriptions (id, source, status)
+				VALUES ('sub_stripe', 'stripe', 'active')`,
+			"enroll code with a fresh login": `INSERT INTO mobile_auth_codes (code_sha256, account_id, provider, purpose,
+				code_challenge, redirect_uri, fresh_auth, expires_at) VALUES (sha256('a'), 'acc_owner', 'google', 'enroll',
+				'challenge', 'https://app.test', true, now())`,
+			"enroll code without an account": `INSERT INTO mobile_auth_codes (code_sha256, provider, purpose,
+				code_challenge, redirect_uri, expires_at) VALUES (sha256('b'), 'google', 'enroll',
+				'challenge', 'https://app.test', now())`,
+		} {
+			_, err := conn.Exec(t.Context(), statement)
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" {
+				t.Errorf("%s: error = %v, want a check violation", name, err)
+			}
+		}
+
+		execSQL(t, conn, `INSERT INTO subscriptions (id, source, account_id, status) VALUES
+			('sub_apple', 'apple', 'acc_owner', 'active'), ('sub_play', 'google_play', 'acc_owner', 'active'),
+			('sub_gift', 'complimentary', 'acc_owner', 'active')`)
+		execSQL(t, conn, "DELETE FROM accounts WHERE id = 'acc_owner'")
+		var orphans, rows int
+		if err := conn.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE account_id IS NULL
+			AND source IN ('apple', 'google_play')), count(*) FROM subscriptions`).Scan(&orphans, &rows); err != nil {
+			t.Fatal(err)
+		}
+		if orphans != 2 || rows != 2 {
+			t.Fatalf("subscriptions after account deletion = %d orphans of %d rows, want 2 of 2", orphans, rows)
+		}
+	})
+}
+
+// assertGuardedDowngrade inserts each value that only the mobile schema accepts. Each one must stop
+// the downgrade. The database ends at the released schema with no row of this check.
+func assertGuardedDowngrade(t *testing.T, conn *pgx.Conn, migrations *goose.Provider) {
+	t.Helper()
+	execSQL(t, conn, `INSERT INTO accounts (id, email, name, first_sign_in_provider)
+			VALUES ('acc_base', 'base@example.test', 'Base', 'google');
+		INSERT INTO devices (id, account_id, name, kind) VALUES ('dev_base', 'acc_base', 'Base', 'desktop');
+		INSERT INTO device_keys (jkt, device_id, public_jwk, state) VALUES ('jkt_base', 'dev_base', '{}', 'active');
+		INSERT INTO device_grants
+			(device_code_sha256, user_code, client_name, client_platform, installation_id, expires_at)
+			VALUES ('\xaa', 'BASE-CODE', 'CLI', 'linux', 'inst_base', now())`)
+	const attempt = `INSERT INTO cloud_oauth_attempts (state_sha256, provider, pkce_verifier_enc, nonce_sha256,
+		max_age_zero, created_at, expires_at, device_code_sha256, cookie_sha256, mobile_redirect_uri,
+		mobile_code_challenge, mobile_purpose) VALUES ('\xbb', `
+	for _, tt := range []struct{ name, insert, remove string }{
+		{
+			"Apple account", `INSERT INTO accounts (id, email, name, first_sign_in_provider)
+				VALUES ('acc_apple', 'apple@example.test', 'Apple', 'apple')`,
+			"DELETE FROM accounts WHERE id = 'acc_apple'",
+		},
+		{
+			"Apple identity", `INSERT INTO identities (provider, subject, account_id, email)
+				VALUES ('apple', 'A1', 'acc_base', 'apple@example.test')`,
+			"DELETE FROM identities WHERE provider = 'apple'",
+		},
+		{
+			"Apple device grant", `INSERT INTO device_grants (device_code_sha256, user_code, provider, client_name,
+				client_platform, installation_id, expires_at)
+				VALUES ('\xbb', 'APPLE-CODE', 'apple', 'CLI', 'linux', 'inst_base', now())`,
+			"DELETE FROM device_grants WHERE provider = 'apple'",
+		},
+		{
+			"Apple enrollment token", `INSERT INTO enrollment_tokens (token_sha256, account_id, device_code_sha256,
+				provider, expires_at) VALUES ('\xbb', 'acc_base', '\xaa', 'apple', now())`,
+			"DELETE FROM enrollment_tokens WHERE provider = 'apple'",
+		},
+		{
+			"Apple device session", `INSERT INTO device_sessions (id, account_id, device_id, jkt,
+				refresh_token_sha256, provider) VALUES ('ds_apple', 'acc_base', 'dev_base', 'jkt_base', '\xbb', 'apple')`,
+			"DELETE FROM device_sessions WHERE provider = 'apple'",
+		},
+		{
+			"Apple activation attempt",
+			attempt + `'apple', '\x01', '\x01', false, now(), now(), '\xaa', '\x01', NULL, NULL, NULL)`,
+			"DELETE FROM cloud_oauth_attempts WHERE provider = 'apple'",
+		},
+		{
+			"mobile attempt",
+			attempt + `'google', '\x01', '\x01', false, now(), now(), NULL, NULL, 'https://app.test', 'challenge', 'enroll')`,
+			"DELETE FROM cloud_oauth_attempts WHERE mobile_purpose IS NOT NULL",
+		},
+		{
+			"mobile device", `INSERT INTO devices (id, account_id, name, kind, platform)
+				VALUES ('dev_phone', 'acc_base', 'Phone', 'mobile', 'ios')`,
+			"DELETE FROM devices WHERE kind = 'mobile'",
+		},
+		{
+			"App Store subscription", `INSERT INTO subscriptions (id, source, account_id, status)
+				VALUES ('sub_apple', 'apple', 'acc_base', 'active')`,
+			"DELETE FROM subscriptions WHERE source = 'apple'",
+		},
+		{
+			"Google Play subscription", `INSERT INTO subscriptions (id, source, account_id, status)
+				VALUES ('sub_play', 'google_play', 'acc_base', 'active')`,
+			"DELETE FROM subscriptions WHERE source = 'google_play'",
+		},
+		{
+			"orphan subscription", `INSERT INTO subscriptions (id, source, status)
+				VALUES ('sub_orphan', 'apple', 'expired')`,
+			"DELETE FROM subscriptions WHERE account_id IS NULL",
+		},
+	} {
+		execSQL(t, conn, tt.insert)
+		_, err := migrations.DownTo(t.Context(), releasedSchema)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "55000" {
+			t.Fatalf("downgrade with an %s = %v, want a refusal", tt.name, err)
+		}
+		execSQL(t, conn, tt.remove)
+	}
+	execSQL(t, conn, `DELETE FROM accounts WHERE id = 'acc_base';
+		DELETE FROM device_grants WHERE user_code = 'BASE-CODE'`)
+	if _, err := migrations.DownTo(t.Context(), releasedSchema); err != nil {
+		t.Fatalf("downgrade without new values: %v", err)
+	}
+	if version, err := migrations.GetDBVersion(t.Context()); err != nil || version != releasedSchema {
+		t.Fatalf("schema version after the downgrade = %d, %v", version, err)
+	}
+}
+
+// openMigrations returns a provider of the migration files and a connection that keeps no
+// prepared statement across schema changes.
+func openMigrations(t *testing.T, db *remotetest.Database) (*pgx.Conn, *goose.Provider) {
+	t.Helper()
+	config, err := pgx.ParseConfig(db.Config(t, "goose").DirectDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrations, err := goose.NewProvider(
+		goose.DialectPostgres, stdlib.OpenDB(*config), os.DirFS("migrations"), goose.WithDisableGlobalRegistry(true),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := migrations.Close(); err != nil {
+			t.Errorf("close migration database: %v", err)
+		}
+	})
+	config.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	conn, err := pgx.ConnectConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := conn.Close(ctx); err != nil {
+			t.Errorf("close Postgres connection: %v", err)
+		}
+	})
+	return conn, migrations
+}
+
+func execSQL(t *testing.T, conn *pgx.Conn, statement string) {
+	t.Helper()
+	if _, err := conn.Exec(t.Context(), statement); err != nil {
+		t.Fatalf("prepare rows: %v", err)
+	}
+}
+
+// mobileColumns has each released table that the mobile migration changes, with its added columns.
+var mobileColumns = map[string]string{
+	"accounts": "", "identities": "", "device_keys": "", "device_grants": "", "enrollment_tokens": "",
+	"device_sessions":       "",
+	"devices":               "platform,model,last_fresh_auth_at",
+	"computers":             "reported_version,capabilities",
+	"account_deletion_jobs": "store_cleanup_done",
+	"cloud_oauth_attempts":  "mobile_redirect_uri,mobile_code_challenge,mobile_purpose,mobile_client_state",
+	"subscriptions": "store_product_id,store_original_transaction_id,store_environment,store_status," +
+		"revenuecat_synced_at",
+}
+
+// releasedRows returns the released columns of every row, by table.
+func releasedRows(t *testing.T, conn *pgx.Conn) map[string]string {
+	t.Helper()
+	result := make(map[string]string, len(mobileColumns))
+	for table, added := range mobileColumns {
+		var rows string
+		if err := conn.QueryRow(t.Context(), "SELECT jsonb_agg(item ORDER BY item)::text FROM (SELECT to_jsonb(released_row) - '{"+
+			added+"}'::text[] AS item FROM "+table+" AS released_row) AS items").
+			Scan(&rows); err != nil {
+			t.Fatalf("read released rows of %s: %v", table, err)
+		}
+		result[table] = rows
+	}
+	return result
+}
+
+const nonDefaultMobileColumnsSQL = `SELECT
+	(SELECT count(*) FROM devices WHERE num_nonnulls(platform, model, last_fresh_auth_at) > 0)
+	+ (SELECT count(*) FROM computers WHERE reported_version IS NOT NULL OR capabilities <> '{}')
+	+ (SELECT count(*) FROM account_deletion_jobs WHERE store_cleanup_done)
+	+ (SELECT count(*) FROM cloud_oauth_attempts WHERE num_nonnulls(
+		mobile_redirect_uri, mobile_code_challenge, mobile_purpose, mobile_client_state) > 0)
+	+ (SELECT count(*) FROM subscriptions WHERE num_nonnulls(store_product_id, store_original_transaction_id,
+		store_environment, store_status, revenuecat_synced_at) > 0)`
+
+const releasedRowsSQL = `
+	INSERT INTO accounts (id, email, name, first_sign_in_provider, locale, security_epoch) VALUES
+		('acc_google', 'google@example.test', 'Google', 'google', 'pt-BR', 7),
+		('acc_github', 'github@example.test', 'GitHub', 'github', NULL, 1);
+	INSERT INTO identities (provider, subject, account_id, email) VALUES
+		('google', 'G1', 'acc_google', 'google@example.test'), ('github', '42', 'acc_github', 'github@example.test');
+	INSERT INTO devices (id, account_id, name, kind, admin) VALUES
+		('dev_desktop', 'acc_google', 'Desktop', 'desktop', true), ('dev_cli', 'acc_github', 'CLI', 'cli', true),
+		('dev_browser', 'acc_google', 'Browser', 'browser', false);
+	INSERT INTO device_keys (jkt, device_id, public_jwk, state) VALUES
+		('jkt_desktop', 'dev_desktop', '{}', 'active'), ('jkt_cli', 'dev_cli', '{}', 'active');
+	INSERT INTO device_sessions (id, account_id, device_id, jkt, refresh_token_sha256, provider) VALUES
+		('ds_desktop', 'acc_google', 'dev_desktop', 'jkt_desktop', '\x01', 'google'),
+		('ds_cli', 'acc_github', 'dev_cli', 'jkt_cli', '\x02', 'github');
+	INSERT INTO device_grants (device_code_sha256, user_code, provider, client_name, client_platform,
+		installation_id, state, account_id, expires_at) VALUES
+		('\x01', 'AAAA-AAAA', 'github', 'CLI', 'linux', 'inst_1', 'authorized', 'acc_github', now()),
+		('\x02', 'BBBB-BBBB', NULL, 'CLI', 'linux', 'inst_2', 'pending', NULL, now());
+	INSERT INTO enrollment_tokens (token_sha256, account_id, device_code_sha256, provider, expires_at)
+		VALUES ('\x01', 'acc_github', '\x01', 'github', now());
+	INSERT INTO cloud_oauth_attempts (state_sha256, device_code_sha256, browser_request, provider, cookie_sha256,
+		pkce_verifier_enc, nonce_sha256, max_age_zero, created_at, expires_at) VALUES
+		('\x01', '\x02', NULL, 'google', '\x01', '\x01', '\x01', true, now(), now()),
+		('\x02', NULL, '{"hostname": "box.compozy.run"}', 'github', '\x02', '\x02', '\x02', false, now(), now());
+	INSERT INTO subscriptions (id, source, account_id, status, stripe_customer_id, price_id, interval) VALUES
+		('sub_stripe', 'stripe', 'acc_google', 'active', 'cus_1', 'price_1', 'year'),
+		('sub_gift', 'complimentary', 'acc_github', 'active', NULL, NULL, NULL);
+	INSERT INTO computers (id, account_id, name, platform, version, computer_jwk, tls_root_sha256, remote_enabled)
+		VALUES ('cmp_box', 'acc_google', 'Box', 'linux_x86_64', '0.7.0', '{}', 'root', true);
+	INSERT INTO account_deletion_jobs (account_id, requested_at, step, retry_at, locale)
+		VALUES ('acc_github', now(), 4, now(), 'en')`
 
 func openCloudStore(t *testing.T, db *remotetest.Database) (*pgx.Conn, *store.Store) {
 	t.Helper()

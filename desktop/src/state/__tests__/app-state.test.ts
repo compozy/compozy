@@ -4,11 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { AppStatePublisher, projectAppUpdateState } from "../app-state";
-import type {
-  AppOperationPhase,
-  RuntimeOperationPhase,
-  UpdateOperation,
-} from "../../update/operation-contract";
+import type { AppOperationPhase, UpdateOperation } from "../../update/operation-contract";
 
 // Invariant: every published app.json is a complete schema-v2 snapshot of shell and update truth.
 // Owner: desktop app-state writer. Canonical suite: app-state.test.ts.
@@ -193,6 +189,7 @@ describe("app state publisher", () => {
     ["finalized", "applying", "ready"],
     ["rolled-back", "failed", undefined],
     ["failed", "failed", undefined],
+    ["phase-of-a-newer-runtime", "applying", undefined],
   ] as const)("Should project runtime phase %s", (phase, state, uiPhase) => {
     const operation: UpdateOperation = {
       schema_version: 1,
@@ -208,7 +205,7 @@ describe("app state publisher", () => {
         asset: "runtime.tar.gz",
         digest: "sha256:runtime",
         install_method: "desktop-app",
-        phase: phase as RuntimeOperationPhase,
+        phase,
         daemon_restarted: false,
       },
       holder: null,

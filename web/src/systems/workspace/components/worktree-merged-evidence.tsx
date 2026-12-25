@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlertIcon, GitMergeIcon, ShieldCheckIcon } from "@compozy/ui/icons";
 
 import { Button, cn } from "@compozy/ui";
@@ -64,11 +66,15 @@ function EvidenceText({
   cleanup: WorktreeExitCleanupEvidence;
   staleLabel?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="min-w-0 grow basis-40 wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
       {cleanup.summary ?? cleanup.forge_state}
       {cleanup.stale && staleLabel ? (
-        <span className="text-form-hint text-subtle">{` as of ${staleLabel}`}</span>
+        <span className="text-form-hint text-subtle">
+          {m.workspace_as_of_stale_label({ stale_label: staleLabel }, { locale })}
+        </span>
       ) : null}
       {cleanup.blocker ? (
         <span
@@ -88,14 +94,16 @@ function EvidenceText({
  * The evidence and its blocker are the daemon's; this row states them and lets
  * the operator act only when the daemon says it is safe. A blocker suppresses
  * the action entirely rather than disabling it, so nothing dangles as a control
- * that will never work. A downgraded verdict reads as information, not alarm:
- * the branch still exists on the remote, which is a fact, not a failure.
+ * that will never work. A daemon of an earlier release can send a downgraded
+ * verdict. It reads as information, not alarm.
  */
 export function WorktreeMergedEvidence({
   cleanup,
   onCleanUp,
   staleLabel,
 }: WorktreeMergedEvidenceProps) {
+  const locale = useLocale();
+
   if (!cleanup.summary && !cleanup.blocker && !cleanup.forge_state) return null;
 
   const tone = evidenceTone(cleanup);
@@ -120,7 +128,7 @@ export function WorktreeMergedEvidence({
       <EvidenceText cleanup={cleanup} staleLabel={staleLabel} />
       {canCleanUp ? (
         <Button onClick={onCleanUp} size="sm" type="button" variant="secondary">
-          Clean up
+          {m.workspace_clean_up({}, { locale })}
         </Button>
       ) : null}
     </div>

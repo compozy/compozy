@@ -5,10 +5,11 @@
 //   tells first run, filtered empty, loading and load error apart.
 // Boundary IN: AutomationView (board story fixtures) and row controls.
 // Boundary OUT: data loading (use-automations-page suite) and routing.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { automationStoryJobs, automationStoryTriggers } from "../../mocks/story-fixtures";
 import { toAutomationView, type AutomationView } from "../../lib/automation-view";
@@ -86,6 +87,27 @@ describe("AutomationRow", () => {
     expect(within(row).queryByTestId("automation-source-badge")).toBeNull();
   });
 
+  it("Should count the next run down while the listing stays open", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const nextRun = new Date(Date.now() + 14 * 3_600_000 + 60_000).toISOString();
+    const item = withEntity({ ...automationStoryJobs[1], id: "soon", next_run: nextRun });
+    render(<AutomationCard controls={controls()} view={item} />);
+    renderRow(item);
+    const row = screen.getByTestId("automation-row-job-soon");
+    const card = screen.getByTestId("automation-card-job-soon");
+    expect(row).toHaveTextContent(/in 14h/i);
+    expect(card).toHaveTextContent(/in 14h/i);
+
+    act(() => {
+      vi.advanceTimersByTime(5 * 3_600_000);
+    });
+    expect(row).toHaveTextContent(/in 9h/i);
+    expect(card).toHaveTextContent(/in 9h/i);
+  });
+
   it("Should carry the listing search into the detail link so Back restores it (UT-062)", () => {
     const detailSearch = { start: "schedule", q: "digest", view: "cards" } as const;
     render(<AutomationRow controls={controls({ detailSearch })} view={view("morning-digest")} />);
@@ -124,6 +146,32 @@ describe("AutomationRow", () => {
     const skipped = screen.getByTestId("automation-last-run-release-checklist");
     expect(skipped).toHaveTextContent("Last run skipped — the one before was still going");
     expect(skipped).toHaveAttribute("data-tone", "neutral");
+  });
+
+  it("Should say that failed runs paused a schedule until it is on again", () => {
+    const job = {
+      ...automationStoryJobs[0],
+      id: "paused-by-failures",
+      last_run: {
+        id: "run_5",
+        status: "failed" as const,
+        started_at: new Date().toISOString(),
+        failure_streak: 5,
+        paused_job: true,
+      },
+    };
+    const { unmount } = render(
+      <AutomationRow controls={controls()} view={withEntity({ ...job, enabled: false })} />
+    );
+    const paused = screen.getByTestId("automation-last-run-paused-by-failures");
+    expect(paused).toHaveTextContent("Paused after 5 failed runs");
+    expect(paused).toHaveAttribute("data-tone", "destructive");
+    unmount();
+
+    renderRow(withEntity({ ...job, enabled: true }));
+    expect(screen.getByTestId("automation-last-run-paused-by-failures")).toHaveTextContent(
+      "Last run failed"
+    );
   });
 
   it("Should render nothing for a never-run automation and a faint dash for its stat", () => {
@@ -205,11 +253,11 @@ describe("AutomationRow", () => {
   });
 
   it.each([
-    ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation id", "Delete automation…"]],
-    ["dependency-review", ["Inspect", "Copy automation id", "Delete automation…"]],
-    ["summarize-failures", ["Edit", "Inspect", "Copy automation id", "Delete automation…"]],
+    ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation ID", "Delete automation…"]],
+    ["dependency-review", ["Inspect", "Copy automation ID", "Delete automation…"]],
+    ["summarize-failures", ["Edit", "Inspect", "Copy automation ID", "Delete automation…"]],
     ["deploy-webhook", ["Edit", "Inspect", "Copy", "Delete automation…"]],
-    ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation id"]],
+    ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation ID"]],
   ])("Should offer only supported actions for %s", async (id, labels) => {
     const user = userEvent.setup();
     renderRow(view(id));
@@ -227,13 +275,13 @@ describe("AutomationRow", () => {
     const copy = await screen.findByRole("menuitem", { name: "Copy" });
     copy.focus();
     await user.keyboard("{ArrowRight}");
-    const copyId = await screen.findByRole("menuitem", { name: "Copy automation id" });
+    const copyId = await screen.findByRole("menuitem", { name: "Copy automation ID" });
     const submenu = copyId.closest<HTMLElement>('[role="menu"]')!;
     expect(
       within(submenu)
         .getAllByRole("menuitem")
         .map(item => item.textContent?.trim())
-    ).toEqual(["Copy link", "Copy automation id"]);
+    ).toEqual(["Copy link", "Copy automation ID"]);
     await waitFor(() => expect(submenu).toContainElement(document.activeElement as HTMLElement));
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     within(submenu).getByRole("menuitem", { name: "Copy link" }).focus();
@@ -248,7 +296,7 @@ describe("AutomationRow", () => {
     const trigger = automationStoryTriggers.find(entity => entity.id === "deploy-webhook")!;
     renderRow(withEntity({ ...trigger, ingress: { ...trigger.ingress!, reachability: "off" } }));
     await user.click(screen.getByRole("button", { name: "More actions for deploy-webhook" }));
-    expect(await screen.findByRole("menuitem", { name: "Copy automation id" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Copy automation ID" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Copy link|^Copy$/ })).not.toBeInTheDocument();
   });
 
@@ -358,6 +406,20 @@ describe("AutomationCatalogShell", () => {
       <AutomationCatalogShell {...base} itemCount={0} profileScope={aggregateListingScopeFixture} />
     );
     expect(screen.getByTestId("automations-list-empty")).toHaveTextContent("in any profile yet");
+  });
+
+  it("Should name the empty catalog in the language of the interface", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const { unmount } = render(<AutomationCatalogShell {...base} itemCount={0} />);
+      expect(screen.getByTestId("automations-list-empty")).toHaveTextContent(
+        "Ainda não há automações em default"
+      );
+      unmount();
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should offer Clear filters when filters empty the list", async () => {

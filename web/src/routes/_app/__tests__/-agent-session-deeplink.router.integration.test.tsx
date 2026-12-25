@@ -780,7 +780,7 @@ describe("cross-workspace session deep-link router integration", () => {
     renderRouter(router);
 
     const error = await screen.findByText(/Permalink error:/, undefined, { timeout: 5000 });
-    expect(error).toHaveTextContent(/Failed to fetch workspaces/);
+    expect(error).toHaveTextContent(/Failed to fetch projects/);
     expect(error).not.toHaveTextContent("Session not found");
     expect(router.state.location.pathname).toBe(`/session/${BENCH_SESSION_ID}`);
     // Resolution reads only the workspace catalog; nothing session-shaped is fetched.

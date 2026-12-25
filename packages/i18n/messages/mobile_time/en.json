@@ -1,0 +1,21 @@
+{
+    "mobile_time_now": "now",
+    "mobile_time_short_minutes": "{count}m",
+    "mobile_time_short_hours": "{count}h",
+    "mobile_time_short_days": "{count}d",
+    "mobile_time_short_weeks": "{count}w",
+    "mobile_time_short_months_one": "{count}mo",
+    "mobile_time_short_months_other": "{count}mo",
+    "mobile_time_short_years_one": "{count}y",
+    "mobile_time_short_years_other": "{count}y",
+    "mobile_time_just_now": "just now",
+    "mobile_time_minutes_ago": "{count} min ago",
+    "mobile_time_hours_ago": "{count} h ago",
+    "mobile_time_yesterday": "yesterday",
+    "mobile_time_days_ago": "{count} days ago",
+    "mobile_time_elapsed_seconds": "{seconds}s",
+    "mobile_time_elapsed_minutes": "{minutes}m",
+    "mobile_time_elapsed_minutes_seconds": "{minutes}m {seconds}s",
+    "mobile_time_elapsed_hours": "{hours}h",
+    "mobile_time_elapsed_hours_minutes": "{hours}h {minutes}m"
+}

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -37,7 +36,7 @@ func newSessionRuntimeSetCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			provider := strings.TrimSpace(flags.provider)
 			if provider == "" {
-				return errors.New("cli: --provider is required")
+				return cliErrorf("cli: --provider is required")
 			}
 			speed := speedpkg.SpeedNormal
 			if cmd.Flags().Changed("speed") {
@@ -124,7 +123,7 @@ func sessionRuntimeExpectedRevision(
 ) (int64, error) {
 	if cmd.Flags().Changed("expected-revision") {
 		if flagValue < 0 {
-			return 0, errors.New("cli: --expected-revision must not be negative")
+			return 0, cliErrorf("cli: --expected-revision must not be negative")
 		}
 		return flagValue, nil
 	}

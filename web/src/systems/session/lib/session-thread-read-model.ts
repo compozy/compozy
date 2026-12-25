@@ -1,11 +1,28 @@
+import { type AgentEventPayload, isAgentEventPayload } from "@compozy/client-core";
 import type { ThreadMessage } from "@assistant-ui/react";
 
-import { isAgentEventPayload } from "./message-parts";
 import { isProviderFailureRecord } from "./provider-error";
-import type { AgentEventPayload } from "../types";
+import { createThreadStableValue } from "./thread-stable-value";
 
-function transcriptMessageIDs(transcriptMessages: readonly ThreadMessage[]): ReadonlySet<string> {
-  return new Set(transcriptMessages.map(message => message.id));
+const EMPTY_MESSAGE_IDS: ReadonlySet<string> = new Set();
+const messageIdsByTranscript = new WeakMap<readonly ThreadMessage[], ReadonlySet<string>>();
+const stableMessageIds = createThreadStableValue<ReadonlySet<string>>(
+  (held, next) => held.size === next.size && [...next].every(id => held.has(id))
+);
+
+/** The ids of the durable messages; a delta that adds and removes none keeps the same set. */
+export function transcriptMessageIDs(
+  transcriptMessages: readonly ThreadMessage[]
+): ReadonlySet<string> {
+  if (transcriptMessages.length === 0) return EMPTY_MESSAGE_IDS;
+  const cached = messageIdsByTranscript.get(transcriptMessages);
+  if (cached) return cached;
+  const ids = stableMessageIds(
+    transcriptMessages,
+    new Set(transcriptMessages.map(message => message.id))
+  );
+  messageIdsByTranscript.set(transcriptMessages, ids);
+  return ids;
 }
 
 export function hasUnreconciledRuntimeMessages({
@@ -15,6 +32,7 @@ export function hasUnreconciledRuntimeMessages({
   transcriptMessages: readonly ThreadMessage[];
   runtimeMessages: readonly ThreadMessage[];
 }): boolean {
+  if (runtimeMessages.length === 0) return false;
   const transcriptIDs = transcriptMessageIDs(transcriptMessages);
   return runtimeMessages.some(message => !transcriptIDs.has(message.id));
 }

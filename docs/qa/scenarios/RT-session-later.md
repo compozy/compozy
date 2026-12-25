@@ -86,3 +86,22 @@ not children and are not parked with it.
 3. Choose **Together** and confirm both rows remain in scope.
 4. Scope the window to the remote computer. Confirm the shelf shows that computer's row and count.
 5. Resume it from Later. Confirm the remote catalog updates.
+
+## Session labels
+
+Label a root with Priority High, park it and search Later for High. Return it to active
+work and compare its assignment revision. Parking and returning must preserve the selection.
+A child matching a separate shelf keeps the original root as context. A parked pin must
+stop carrying active rows until it returns.
+
+## Typed reason
+
+QA impact 2026-12-24 (web sweep): a press outside the Move to Later dialog keeps the reason and the
+date. Write a reason, pick a date and press the area around the dialog: the dialog stays open with
+both. Escape and Cancel still close it.
+
+QA impact 2026-12-24 (web sweep): a session leaves the list or the board at once on Move to Later and
+on Back from Later, with its child sessions. Hold the daemon's answer and check both views. Refuse
+the change: the thread returns to its place and the error toast says why. Move to Later offers no
+Undo, because Back from Later is the way back. Automated owners: `use-session-actions.test.tsx` and
+`session-list.test.tsx`. Live walk pending.

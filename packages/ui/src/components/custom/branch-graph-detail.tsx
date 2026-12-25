@@ -1,27 +1,36 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
+import type { Locale } from "@compozy/i18n";
 import { GitMerge } from "../../icons";
 import { VerticalRailsSvg } from "./branch-graph-gutter";
 import type { ActiveLaneSegment, BranchGraphCommit } from "./branch-graph-rail";
 import { MonoId } from "./mono-id";
 
-function changeSizeText(commit: BranchGraphCommit): string | null {
+function changeSizeText(commit: BranchGraphCommit, locale: Locale): string | null {
   if (commit.files === undefined) return null;
-  const files = `${commit.files} ${commit.files === 1 ? "file" : "files"}`;
+  const files =
+    commit.files === 1
+      ? m.ui_controls_1_file({}, { locale })
+      : m.ui_controls_files({ files: commit.files.toLocaleString(locale) }, { locale });
   if (commit.added === undefined || commit.removed === undefined) return files;
-  return `${files} (+${commit.added} -${commit.removed})`;
+  return `${files} (+${commit.added.toLocaleString(locale)} -${commit.removed.toLocaleString(locale)})`;
 }
 
-function conflictCountText(commit: BranchGraphCommit): string | null {
+function conflictCountText(commit: BranchGraphCommit, locale: Locale): string | null {
   const count = commit.conflictCount ?? 0;
   if (count <= 0) return null;
-  return `${count} ${count === 1 ? "overlapping file" : "overlapping files"}`;
+  return count === 1
+    ? m.ui_controls_1_overlapping_file({}, { locale })
+    : m.ui_controls_overlapping_files({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /** Technical facts of one commit: tag, source branch, SHA pair, size, overlaps and author. */
 function CommitFacts({ commit }: { commit: BranchGraphCommit }) {
-  const sizeText = changeSizeText(commit);
-  const conflictText = conflictCountText(commit);
+  const locale = useLocale();
+  const sizeText = changeSizeText(commit, locale);
+  const conflictText = conflictCountText(commit, locale);
   return (
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs">
       {commit.tag ? (
@@ -45,7 +54,12 @@ function CommitFacts({ commit }: { commit: BranchGraphCommit }) {
               <span aria-hidden="true">→</span>
             </>
           ) : null}
-          <MonoId className="text-fg" copy copyLabel="Copy commit" value={commit.sha} />
+          <MonoId
+            className="text-fg"
+            copy
+            copyLabel={m.ui_controls_copy_commit({}, { locale })}
+            value={commit.sha}
+          />
         </span>
       ) : null}
       {sizeText ? <span className="tabular-nums">{sizeText}</span> : null}

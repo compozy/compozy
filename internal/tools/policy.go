@@ -165,20 +165,20 @@ func NewEffectivePolicyEvaluator(
 	return newEffectivePolicyEvaluator(inputs, toolsets, normalizeToolUniverse(universe))
 }
 
-func newEffectivePolicyEvaluatorWithNormalizedUniverse(
-	inputs PolicyInputs,
-	toolsets ToolsetCatalog,
-	normalizedUniverse []ToolID,
-) (*EffectivePolicyEvaluator, error) {
-	return newEffectivePolicyEvaluator(inputs, toolsets, normalizedUniverse)
-}
-
 func newEffectivePolicyEvaluator(
 	inputs PolicyInputs,
 	toolsets ToolsetCatalog,
 	normalizedUniverse []ToolID,
 ) (*EffectivePolicyEvaluator, error) {
 	inputs, _ = dropRetiredPolicyInputs(inputs, toolsets, normalizedUniverse)
+	return newEffectivePolicyEvaluatorFiltered(inputs, toolsets, normalizedUniverse)
+}
+
+func newEffectivePolicyEvaluatorFiltered(
+	inputs PolicyInputs,
+	toolsets ToolsetCatalog,
+	normalizedUniverse []ToolID,
+) (*EffectivePolicyEvaluator, error) {
 	if err := validatePolicyInputs(inputs); err != nil {
 		return nil, err
 	}
@@ -280,16 +280,12 @@ func expandOptionalPolicyAtoms(
 			expanded[id] = struct{}{}
 			continue
 		}
-		for _, id := range universe {
-			if pattern.Match(id) {
-				expanded[id] = struct{}{}
-			}
-		}
+		collectOptionalWildcardMatches(pattern, universe, expanded)
 	}
 	if len(toolsetIDs) == 0 {
 		return expanded, nil
 	}
-	ids, err := toolsets.ExpandPatterns(nil, toolsetIDs, universe)
+	ids, err := toolsets.expandPatternsNormalized(nil, toolsetIDs, universe)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +339,7 @@ func (e *EffectivePolicyEvaluator) agentPolicyRestricts() bool {
 	return e.inputs.Agent.Enforced || len(e.inputs.Agent.Tools) > 0 || len(e.inputs.Agent.Toolsets) > 0
 }
 
-func (e *EffectivePolicyEvaluator) matchesAny(patterns []ToolPattern, id ToolID) bool {
+func matchesToolPattern(patterns []ToolPattern, id ToolID) bool {
 	for _, pattern := range patterns {
 		if pattern.Match(id) {
 			return true

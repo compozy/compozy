@@ -46,6 +46,7 @@ const (
 
 // JobListQuery filters persisted automation job listings.
 type JobListQuery struct {
+	AgentName     string          `json:"agent_name,omitempty"`
 	AllWorkspaces bool            `json:"all_workspaces,omitempty"`
 	WorkspaceIDs  []string        `json:"workspace_ids,omitempty"`
 	ReadScope     store.ReadScope `json:"read_scope"`
@@ -88,6 +89,7 @@ type RunQuery struct {
 	TriggerID     string          `json:"trigger_id,omitempty"`
 	Status        RunStatus       `json:"status,omitempty"`
 	ExcludeID     string          `json:"exclude_id,omitempty"`
+	MetadataKey   string          `json:"metadata_key,omitempty"`
 	Since         time.Time       `json:"since"`
 	Until         time.Time       `json:"until"`
 	Limit         int             `json:"limit,omitzero"`

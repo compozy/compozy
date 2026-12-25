@@ -16,6 +16,7 @@ public_paths=(
   .release-notes
   .goreleaser.release-footer.md.tmpl
   docs/_memory/glossary.md
+  packages/i18n/messages
   packages/site
   web
   skills/compozy
@@ -129,7 +130,10 @@ rule_b_allowed() {
     sdk/client/* | sdk/go/client/* | openapi/compozy.json | internal/tools/builtin/testdata/native-tool-catalog.json) return 0 ;;
     docs/_memory/glossary.md | COPY.md | MIGRATION_GUIDE.md | packages/site/content/docs/migration/index.mdx) return 0 ;;
     skills/compozy/references/agent-definitions.md | packages/site/content/docs/agents/definitions.mdx) return 0 ;;
+    packages/site/content/docs-pt-BR/migration/index.mdx | packages/site/content/docs-pt-BR/agents/definitions.mdx) return 0 ;;
     internal/cli/*_test.go | extensions/*_test.go) return 0 ;;
+    # The pt-BR CLI catalog keys on daemon diagnostics verbatim, including removed-input diagnostics.
+    internal/cli/locale/output-pt-BR.json) return 0 ;;
     web/*/__tests__/* | web/*.test.*) return 0 ;;
     web/proto/review/*) return 0 ;;
     scripts/check-product-language.sh | scripts/product_language_integration_test.go) return 0 ;;
@@ -243,7 +247,7 @@ rule_c_allowed() {
   case "$1" in
     web/src/systems/theme/__tests__/theme-runtime.test.ts) return 0 ;;
     web/src/systems/os/apps/settings/__tests__/appearance-settings-pane.test.tsx) return 0 ;;
-    packages/ui/src/lib/identity-palette.ts | packages/ui/src/lib/__tests__/identity-palette.test.ts) return 0 ;;
+    packages/client-core/src/identity/identity-palette.ts | packages/ui/src/lib/__tests__/identity-palette.test.ts) return 0 ;;
     packages/site/lib/__tests__/opengraph-image.test.tsx | packages/ui/src/components/custom/__tests__/logo.test.tsx) return 0 ;;
   esac
   return 1

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -36,6 +38,8 @@ export function useExtensionInstallDialog(
     onInstalled?: () => void;
   } = {}
 ): ExtensionInstallDialogController {
+  const locale = useLocale();
+
   const store = useStore(extensionInstallLogic);
   const state = useSelector(store, snapshot => snapshot.context);
   const install = useInstallMarketplaceExtension();
@@ -60,11 +64,17 @@ export function useExtensionInstallDialog(
     const alsoInstalled = result.dependencies_installed ?? [];
     const message =
       alsoInstalled.length > 0
-        ? `${request.ref} installed with ${alsoInstalled.join(", ")}`
-        : `${request.ref} installed`;
+        ? m.marketplace_ref_installed_with_value(
+            { ref: request.ref, value: alsoInstalled.join(", ") },
+            { locale }
+          )
+        : m.marketplace_ref_installed({ ref: request.ref }, { locale });
     toast.success(message, {
       action: options.onInstalled
-        ? { label: "View installed →", onClick: () => options.onInstalled?.() }
+        ? {
+            label: m.marketplace_view_installed({}, { locale }),
+            onClick: () => options.onInstalled?.(),
+          }
         : undefined,
     });
   };
@@ -126,7 +136,9 @@ export function useExtensionInstallDialog(
             })
             .catch((error: unknown) => {
               setPreviewError(
-                error instanceof Error ? error.message : "The extension could not be previewed."
+                error instanceof Error
+                  ? error.message
+                  : m.marketplace_the_extension_could_not_be_previewed({}, { locale })
               );
             })
             .finally(() => setPreviewPending(false));
@@ -149,7 +161,7 @@ export function useExtensionInstallDialog(
         description={
           state.phase === "consent" && state.reason
             ? state.reason
-            : "This archive is not registry-verified. Installing it runs code with the permissions it declares."
+            : m.marketplace_this_archive_is_not_registry_verified_installing_it({}, { locale })
         }
         error={state.phase === "consent" ? state.error : null}
         name={consentSubject}

@@ -1,7 +1,7 @@
 // Suite: words edited in place on the profile header
 // Invariant: Enter or leaving saves, Esc puts the words back, and an invalid value never saves.
 // Boundary IN: `AgentInlineText`. Boundary OUT: the update mutation, owned by `use-agents`.
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -38,6 +38,19 @@ describe("AgentInlineText", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "x{Escape}");
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Edit name: Triage" })).toBeVisible();
+  });
+
+  it("Should stay in edit mode while an input method uses Enter and Escape", async () => {
+    const onSave = renderName();
+    await userEvent.click(screen.getByRole("button", { name: "Edit name: Triage" }));
+    const name = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "報告" } });
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(name, { key: "Escape", isComposing: true });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(name).toHaveValue("報告");
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(onSave).toHaveBeenCalledWith("報告");
   });
 
   it("Should hold a value that's too long and say why", async () => {

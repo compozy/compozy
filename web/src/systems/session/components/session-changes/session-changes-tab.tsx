@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, type KeyboardEvent } from "react";
 
 import { DiffViewer, type DiffViewerHandle, type DiffViewerItem } from "@compozy/ui";
@@ -46,6 +48,8 @@ export interface SessionChangesTabProps {
  * split/unified.
  */
 export function SessionChangesTab({ workspaceId, sessionId, review }: SessionChangesTabProps) {
+  const locale = useLocale();
+
   const rootRef = useRef<HTMLDivElement>(null);
   const diffRef = useRef<DiffViewerHandle>(null);
   const computerId = useCurrentComputerId();
@@ -87,15 +91,20 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
       return (
         <ChangesMessageState
           icon={FileDiff}
-          title={noChangesText(view.scope, summary.base.ref)}
+          title={noChangesText(view.scope, summary.base.ref, locale)}
           testId="changes-empty"
         />
       );
     }
+    const comparison = `${summary.scope}|${summary.base.ref}`;
     return (
       <div className="flex min-h-0 min-w-0 flex-1 @max-[36rem]/review:flex-col">
+        {/* The viewer keeps the last diff of a file while a newer one loads. A diff of another
+            comparison is not an older version of this one, so each comparison has its own viewer. */}
         <DiffViewer
+          key={comparison}
           ref={diffRef}
+          aria-label={m.session_work_file_changes({}, { locale })}
           className="min-w-0 flex-1"
           items={view.shownItems}
           mode={view.mode}
@@ -129,7 +138,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
               files={summary.files}
               selectedPath={view.selectedPath}
               onSelect={view.select}
-              resetKey={`${summary.scope}|${summary.base.ref}`}
+              resetKey={comparison}
             />
           </div>
         ) : null}

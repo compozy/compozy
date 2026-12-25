@@ -7,7 +7,6 @@ import { cn } from "@compozy/ui";
 
 import { CmdPaletteRegistryProvider } from "../contexts/cmd-palette-registry-context";
 import { DeskProfileContext } from "../contexts/desk-profile-context";
-import { OsShellContext } from "../contexts/os-shell-context";
 import { useCmdPaletteRegistry } from "../hooks/use-cmd-palette-registry";
 import { WorktreeDialogActionsContext } from "../contexts/worktree-dialog-actions-context";
 import { useDesktopChromeController } from "../hooks/use-desktop-chrome-controller";
@@ -42,16 +41,19 @@ import { ProcessesLeftRunningHost, SessionParentPickerHost } from "@/systems/ses
 
 import {
   DesktopAboutDialogHost,
+  DesktopAgentCreateHost,
   DesktopCommandPaletteHost,
   DesktopShortcutsDialogHost,
   DesktopWorkspacesOverviewHost,
 } from "./desktop-shell-overlays";
+import { DesktopShellSkeleton } from "./desktop-shell-skeleton";
 import { OsAppPreloader } from "./os-app-preloader";
+import { OsShellProvider } from "./os-shell-provider";
 import { OsWallpaper } from "./os-wallpaper";
 import { TerminalCloseDialog } from "./terminal-close-dialog";
 import { LiveOsDeskLayer } from "./os-desk-layer";
 import { OsTabBar } from "./os-tab-bar";
-import { AgentCreateHostProvider, AgentCreateScreen } from "@/systems/agent";
+import { AgentCreateHostProvider } from "@/systems/agent";
 import { useOnboardingStatus } from "@/systems/onboarding";
 import {
   ProfileLifecycleHost,
@@ -99,7 +101,8 @@ export function DesktopShell() {
 
 /** Mounts the shell context and its lifecycle confirmation before rendering desktop content. */
 function DesktopChrome({ firstRun, update }: { firstRun: boolean; update: MenubarUpdateModel }) {
-  const controller = useDesktopChromeController();
+  const controller = useDesktopChromeController(firstRun);
+  if (controller.chrome.restoring) return <DesktopShellSkeleton />;
   const { shell, unsavedClose } = controller.chrome;
   const navigationGuard = createWindowNavigationGuard(shell.manager, unsavedClose);
 
@@ -108,7 +111,7 @@ function DesktopChrome({ firstRun, update }: { firstRun: boolean; update: Menuba
 
   return (
     <WorktreeDialogActionsContext.Provider value={controller.worktreeDialogs}>
-      <OsShellContext.Provider value={controller.chrome.shell}>
+      <OsShellProvider shell={controller.chrome.shell}>
         <WindowNavigationGuardContext value={navigationGuard}>
           <DeskProfileContext value={controller.chrome.profileId}>
             <TerminalCloseDialog controller={controller.chrome.terminalClose} />
@@ -123,7 +126,7 @@ function DesktopChrome({ firstRun, update }: { firstRun: boolean; update: Menuba
             />
           </DeskProfileContext>
         </WindowNavigationGuardContext>
-      </OsShellContext.Provider>
+      </OsShellProvider>
     </WorktreeDialogActionsContext.Provider>
   );
 }
@@ -387,7 +390,7 @@ function DesktopShellScopedBody({
         onRetry={() => manager.refreshSnapshot()}
         onResolveConflict={() => {
           manager.clearConflict();
-          manager.refreshSnapshot();
+          void manager.refreshSnapshot();
         }}
       />
       {/* Route matches mount here as sync-controllers; they render null. */}
@@ -462,7 +465,7 @@ function DesktopShellScopedBody({
       <FocusedWindowScope>
         <DesktopWorktreeDialogs model={model} worktreeDialogs={worktreeDialogs} />
       </FocusedWindowScope>
-      <AgentCreateScreen
+      <DesktopAgentCreateHost
         instanceCapacity={model.agentCreate.instanceCapacity}
         draft={model.agentCreate.draft}
         duplicateSourceName={model.agentCreate.duplicateSourceName}

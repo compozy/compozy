@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -33,6 +32,12 @@ func reconcileNotices(ctx context.Context, c call, id string, now time.Time, can
 	if err != nil || !canNotify {
 		return err
 	}
+	// Serialize admission with finish, just as the post path does.
+	unlock, err := c.db.lockLifecycle(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return sendWakeNotice(ctx, c, id, now)
 }
 
@@ -82,14 +87,34 @@ func evaluateStall(ctx context.Context, tx *sql.Tx, id string, s *stallCheck, no
 }
 
 func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+	repeated, err := stallNoticeRepeats(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if repeated {
+		// Keep the timer that flags a stalled swarm, but do not wake the lead again.
+		if _, err := tx.ExecContext(ctx, "UPDATE swarms SET last_stall_notice_at = ? WHERE id = ?",
+			now.UTC().Format(time.RFC3339Nano), id); err != nil {
+			return fmt.Errorf("swarm %s: defer a repeated stall notice: %w", id, err)
+		}
+		return nil
+	}
+	open, err := openAssignments(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: system, body: stallNotice})
 	if err != nil {
 		return err
 	}
-	if err := queueProviderNotice(ctx, tx, id, fmt.Sprintf("stall:%d", seq), stallNotice); err != nil {
+	if err := queueProviderNotice(ctx, tx, id, fmt.Sprintf("stall:%d", seq), stallNotice+open); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE swarms SET last_stall_notice_at = ?,
+	return scheduleStallNotice(ctx, tx, id, now)
+}
+
+func scheduleStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE swarms SET last_stall_notice_at = ?,
 		wake_notice_due_ms = COALESCE(wake_notice_due_ms, ?) WHERE id = ?`,
 		now.UTC().Format(time.RFC3339Nano), now.UnixMilli(), id)
 	return err
@@ -97,23 +122,27 @@ func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time
 
 func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 	var seq int
-	err := tx.QueryRowContext(ctx, `SELECT MAX(f.seq) FROM members m
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(f.seq), 0) FROM members m
 		JOIN swarms s ON s.id = m.swarm_id AND s.state = 'open'
 		JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq
 		WHERE m.swarm_id = ? AND m.kind = 'lead' AND m.state = 'live' AND m.activity = 'standing_by'
-			AND m.outstanding_wake_id IS NULL AND f.kind IN ('done','blocked','error') AND f.author_kind <> 'system'
-		HAVING COUNT(*) > 0`, id).Scan(&seq)
-	if errors.Is(err, sql.ErrNoRows) {
+			AND m.outstanding_wake_id IS NULL AND f.kind IN ('done','blocked','error')
+			AND f.author_kind <> 'system' AND f.author_name <> m.name`, id).Scan(&seq)
+	if err != nil {
+		return fmt.Errorf("swarm %s: find unread reports for the lead: %w", id, err)
+	}
+	// A reminder covers the entire unread range. Recheck it before freezing a batch for retries.
+	key := fmt.Sprintf("unread:%d", seq)
+	_, err = tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'unread:*' AND event_key <> ?`, id, key)
+	if err != nil {
+		return fmt.Errorf("swarm %s: discard stale unread reminders: %w", id, err)
+	}
+	if seq == 0 {
 		return nil
 	}
-	if err != nil {
-		return err
+	if err := queueProviderNotice(ctx, tx, id, key, fmt.Sprintf("Unread reports through #%d.", seq)); err != nil {
+		return fmt.Errorf("swarm %s: queue unread reminder through #%d: %w", id, seq, err)
 	}
-	return queueProviderNotice(
-		ctx,
-		tx,
-		id,
-		fmt.Sprintf("unread:%d", seq),
-		fmt.Sprintf("Unread reports through #%d.", seq),
-	)
+	return nil
 }

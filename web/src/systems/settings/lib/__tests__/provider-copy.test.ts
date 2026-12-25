@@ -1,10 +1,30 @@
 import { describe, expect, it } from "vitest";
 
 import { settingsProviderFixtures } from "../../mocks/fixtures";
-import { providerAuthSummary } from "../provider-copy";
+import { providerAuthSummary, providerStatusCopy } from "../provider-copy";
+import type { ProviderStateView } from "../provider-state";
 
 const claudeProvider = settingsProviderFixtures[0]!;
 const envProvider = settingsProviderFixtures[2]!;
+
+describe("providerStatusCopy", () => {
+  const installed: ProviderStateView = {
+    label: "installed",
+    display: "Ready",
+    tone: "success",
+    hint: null,
+    cta: { label: "Edit settings", intent: "edit" },
+  };
+
+  it.each([
+    ["en", 1, "Ready · 1 model"],
+    ["en", 2, "Ready · 2 models"],
+    ["pt-BR", 1, "Disponível · 1 modelo"],
+    ["pt-BR", 2, "Disponível · 2 modelos"],
+  ] as const)("counts in %s %d models", (locale, count, label) => {
+    expect(providerStatusCopy(installed, count, locale).label).toBe(label);
+  });
+});
 
 describe("providerAuthSummary", () => {
   it("names an environment-backed bound secret without claiming Vault storage", () => {
@@ -48,21 +68,27 @@ describe("providerAuthSummary", () => {
     ).toBe("Google Vertex AI (ADC)");
   });
 
-  it("names Google Vertex AI Express Mode API key when Vertex uses api_key auth", () => {
+  it.each([
+    ["en", "Google Vertex AI (Express Mode API key)"],
+    ["pt-BR", "Google Vertex AI (chave de API do Express Mode)"],
+  ] as const)("names the Vertex Express Mode API key in %s", (locale, expected) => {
     expect(
-      providerAuthSummary({
-        ...claudeProvider,
-        name: "gemini",
-        settings: {
-          ...claudeProvider.settings,
-          vertex: {
-            enabled: true,
-            auth: "api_key",
-            api_key_ref: "vault:providers/gemini/api-key",
+      providerAuthSummary(
+        {
+          ...claudeProvider,
+          name: "gemini",
+          settings: {
+            ...claudeProvider.settings,
+            vertex: {
+              enabled: true,
+              auth: "api_key",
+              api_key_ref: "vault:providers/gemini/api-key",
+            },
           },
         },
-      })
-    ).toBe("Google Vertex AI (Express Mode API key)");
+        locale
+      )
+    ).toBe(expected);
   });
 
   it("falls back to normal CLI auth summary when Vertex is explicitly disabled", () => {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Archive, FolderX, History, RotateCcw } from "@compozy/ui/icons";
 
@@ -14,6 +16,7 @@ import {
   DialogTitle,
   Eyebrow,
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
   Icon,
@@ -68,6 +71,8 @@ export function WorktreeMissingResolutionDialog({
   onDismissRecord,
   onRestore,
 }: WorktreeMissingResolutionDialogProps) {
+  const locale = useLocale();
+
   const branchId = useId();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -80,26 +85,31 @@ export function WorktreeMissingResolutionDialog({
         <DialogHeader variant="ruled">
           <span className="flex items-center gap-2">
             <Icon as={FolderX} size="sm" className="text-info" />
-            <Eyebrow className="text-info">Missing worktree</Eyebrow>
+            <Eyebrow className="text-info">{m.workspace_missing_worktree({}, { locale })}</Eyebrow>
           </span>
-          <DialogTitle>{worktree.name} is missing from disk</DialogTitle>
+          <DialogTitle>
+            {worktree.name}
+            {m.workspace_is_missing_from_disk({}, { locale })}
+          </DialogTitle>
           <DialogDescription>
-            The directory was removed outside CompozyOS. Run history is preserved.
+            {m.workspace_the_directory_was_removed_outside_compozyos_run_history({}, { locale })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-4 px-5 py-4">
           <MetadataList data-testid="worktree-missing-facts">
-            <MetadataList.Row label="Branch">
-              <MonoId
-                dir="ltr"
-                className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
-                value={worktree.branch}
-                preserveCase
-                size="sm"
-              />
-            </MetadataList.Row>
-            <MetadataList.Row label="Expected path">
+            {worktree.branch ? (
+              <MetadataList.Row label={m.workspace_branch({}, { locale })}>
+                <MonoId
+                  dir="ltr"
+                  className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
+                  value={worktree.branch}
+                  preserveCase
+                  size="sm"
+                />
+              </MetadataList.Row>
+            ) : null}
+            <MetadataList.Row label={m.workspace_expected_path({}, { locale })}>
               <WorktreePath wrap path={worktree.path} />
             </MetadataList.Row>
           </MetadataList>
@@ -126,11 +136,11 @@ export function WorktreeMissingResolutionDialog({
                   <Icon as={Archive} size="sm" />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Dismiss record</ItemTitle>
+                  <ItemTitle>{m.workspace_dismiss_record({}, { locale })}</ItemTitle>
                   <ItemDescription className="line-clamp-none rtl:text-right rtl:[unicode-bidi:plaintext]">
                     {deleteBranch
-                      ? "Removes this entry and its local branch. Run history is preserved."
-                      : "Removes this entry from the list. Run history is preserved."}
+                      ? m.workspace_removes_this_entry_and_its_local_branch_run({}, { locale })
+                      : m.workspace_removes_this_entry_from_the_list_run_history({}, { locale })}
                   </ItemDescription>
                 </ItemContent>
               </Item>
@@ -145,18 +155,17 @@ export function WorktreeMissingResolutionDialog({
                     data-testid="worktree-missing-delete-branch"
                     onCheckedChange={checked => onDeleteBranchChange(checked === true)}
                   />
-                  <div className="grid gap-1">
+                  <FieldContent>
                     <FieldLabel htmlFor={branchId}>
-                      Also delete local branch when dismissing
+                      {m.workspace_also_delete_local_branch_when_dismissing({}, { locale })}
                     </FieldLabel>
                     <FieldDescription
                       className="rtl:text-right rtl:[unicode-bidi:plaintext]"
                       id={`${branchId}-hint`}
                     >
-                      Kept if it is the main checkout’s branch, the default branch, or has unmerged
-                      commits.
+                      {m.workspace_kept_if_it_is_the_main_checkouts_branch({}, { locale })}
                     </FieldDescription>
-                  </div>
+                  </FieldContent>
                 </Field>
               ) : null}
 
@@ -170,10 +179,9 @@ export function WorktreeMissingResolutionDialog({
                   <Icon as={RotateCcw} size="sm" />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>It’s back</ItemTitle>
+                  <ItemTitle>{m.workspace_its_back({}, { locale })}</ItemTitle>
                   <ItemDescription className="line-clamp-none rtl:text-right rtl:[unicode-bidi:plaintext]">
-                    Re-checks the expected path and restores the entry only if the same repository
-                    is found there.
+                    {m.workspace_re_checks_the_expected_path_and_restores_the({}, { locale })}
                   </ItemDescription>
                 </ItemContent>
               </Item>
@@ -182,13 +190,17 @@ export function WorktreeMissingResolutionDialog({
 
           <p className="inline-flex items-center gap-1.5 text-form-hint text-subtle">
             <History className="size-3.5 shrink-0" />
-            <bdi>Sessions and task runs bound to {worktree.name} stay readable either way.</bdi>
+            <bdi>
+              {m.workspace_sessions_and_task_runs_bound_to({}, { locale })}
+              {worktree.name}
+              {m.workspace_stay_readable_either_way({}, { locale })}
+            </bdi>
           </p>
         </div>
 
         <DialogFooter variant="ruled">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            {outcome ? "Close" : "Cancel"}
+            {outcome ? m.workspace_close({}, { locale }) : m.workspace_cancel({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

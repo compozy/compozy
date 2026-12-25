@@ -35,20 +35,31 @@ func (q *Queries) GetTranscriptEntryUpgradeCutoff(ctx context.Context, entryKey 
 const listMissingUnarchivedCompactionEntries = `-- name: ListMissingUnarchivedCompactionEntries :many
 WITH compaction_presence AS (
   SELECT 1 FROM events WHERE type = 'session.compaction_fired' LIMIT 1
+),
+unprojected AS (
+  SELECT e.transcript_entry_key, e.sequence
+  FROM events AS e INDEXED BY idx_events_transcript_entry_sequence
+  WHERE e.transcript_entry_key > ''
+    AND NOT EXISTS (SELECT 1 FROM transcript_entries AS p WHERE p.entry_key = e.transcript_entry_key)
+  LIMIT -1
 )
-SELECT e.transcript_entry_key
-FROM compaction_presence CROSS JOIN events AS e
-WHERE e.archived = 0 AND e.transcript_entry_key <> ''
-  AND NOT EXISTS (SELECT 1 FROM transcript_entries AS p WHERE p.entry_key = e.transcript_entry_key)
+SELECT u.transcript_entry_key
+FROM compaction_presence CROSS JOIN unprojected AS u
+WHERE EXISTS (
+    SELECT 1 FROM events AS a INDEXED BY idx_events_active_sequence
+    WHERE a.archived = 0 AND a.sequence = u.sequence)
   AND EXISTS (
     SELECT 1 FROM events AS f
     WHERE f.type = 'session.compaction_fired'
-      AND e.sequence BETWEEN json_extract(f.content, '$.raw.from_sequence')
+      AND u.sequence BETWEEN json_extract(f.content, '$.raw.from_sequence')
                          AND json_extract(f.content, '$.raw.to_sequence'))
-GROUP BY e.transcript_entry_key
-ORDER BY MIN(e.sequence)
+GROUP BY u.transcript_entry_key
+ORDER BY MIN(u.sequence)
 `
 
+// Every reader open runs this check. The anti-join reads covering indexes only, because
+// a scan of the active rows reads most of the database after the first compaction. The LIMIT
+// keeps SQLite from merging the anti-join into the outer query.
 func (q *Queries) ListMissingUnarchivedCompactionEntries(ctx context.Context) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listMissingUnarchivedCompactionEntries)
 	if err != nil {
@@ -80,15 +91,27 @@ WHERE e.sequence <= ?1
 ORDER BY e.sequence ASC
 `
 
-func (q *Queries) ListTranscriptKeyedEventsThrough(ctx context.Context, throughSequence int64) ([]Event, error) {
+type ListTranscriptKeyedEventsThroughRow struct {
+	ID                 string `json:"id"`
+	Sequence           int64  `json:"sequence"`
+	TurnID             string `json:"turn_id"`
+	Type               string `json:"type"`
+	AgentName          string `json:"agent_name"`
+	Content            string `json:"content"`
+	Archived           int64  `json:"archived"`
+	Timestamp          string `json:"timestamp"`
+	TranscriptEntryKey string `json:"transcript_entry_key"`
+}
+
+func (q *Queries) ListTranscriptKeyedEventsThrough(ctx context.Context, throughSequence int64) ([]ListTranscriptKeyedEventsThroughRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptKeyedEventsThrough, throughSequence)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Event{}
+	items := []ListTranscriptKeyedEventsThroughRow{}
 	for rows.Next() {
-		var i Event
+		var i ListTranscriptKeyedEventsThroughRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Sequence,

@@ -342,6 +342,64 @@ enabled = false
 	assertPrivatePathMode(t, homePaths.ConfigFile, 0o600)
 }
 
+func TestConfigDocumentsWithByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should edit a config overlay and save it without the mark", func(t *testing.T) {
+		t.Parallel()
+		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := ResolveConfigWriteTarget(homePaths, "", WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, fileutil.UTF8ByteOrderMark+
+			"[defaults]\n# keep this comment\nagent = \"legacy\"\n\n[observability]\nenabled = false\n")
+
+		cfg, err := EditConfigOverlay(homePaths, "", target, func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{"defaults", "agent"}, "general")
+		})
+		if err != nil {
+			t.Fatalf("EditConfigOverlay() error = %v", err)
+		}
+		if cfg.Defaults.Agent != "general" {
+			t.Fatalf("Defaults.Agent = %q, want general", cfg.Defaults.Agent)
+		}
+		contents, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "[defaults]\n# keep this comment\nagent = \"general\"\n\n[observability]\nenabled = false\n"
+		if string(contents) != want {
+			t.Fatalf("saved config = %q, want %q", contents, want)
+		}
+	})
+
+	t.Run("Should rename the profile references", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for name, document := range map[string]string{
+			ConfigName:  "token = \"vault:profiles/%s/providers/codex/token\"\n",
+			MCPJSONName: `{"token": "vault:profiles/%s/providers/codex/token"}`,
+		} {
+			path := filepath.Join(root, name)
+			writeFile(t, path, fileutil.UTF8ByteOrderMark+strings.ReplaceAll(document, "%s", "dev"))
+			if err := RewriteProfileSecretRefs(root, "dev", "creative"); err != nil {
+				t.Fatalf("RewriteProfileSecretRefs(%s) error = %v", name, err)
+			}
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.ReplaceAll(document, "%s", "creative"); string(contents) != want {
+				t.Fatalf("%s = %q, want %q", name, contents, want)
+			}
+		}
+	})
+}
+
 func TestEditConfigOverlayRejectsSymlinkWithoutReadingTarget(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -2673,7 +2731,8 @@ func TestPersistedAgentKindConfigMigration(t *testing.T) {
 	// decoder unchanged so the parse error keeps its position.
 	t.Run("Should leave a malformed document to the config decoder", func(t *testing.T) {
 		t.Parallel()
-		malformed := []byte("[memory]\nenabled = false\n[agents.stays_on]\nmax_proposals = \n")
+		malformed := []byte("[daemon.reload_timeouts]\nproviders = '5s'\nmcp = '10s'\n" +
+			"[memory]\nenabled = false\n[agents.stays_on]\nmax_proposals = \n")
 		for name, step := range map[string]func([]byte, string) ([]byte, []string, error){
 			"memory archive":   archiveRetiredMemorySettings,
 			"always-on rename": migrateRetiredAlwaysOnTable,
@@ -2727,6 +2786,78 @@ func TestPersistedAgentKindConfigMigration(t *testing.T) {
 			if _, err := loadConfigOverlayBytes(after, path); err != nil {
 				t.Fatalf("overlay not migrated: %s %v", path, err)
 			}
+		}
+	})
+}
+
+// Invariant: an upgrade does not turn the values that a general settings save wrote into an agent
+// limit, and it keeps a limit that the user set (shim removal: v0.10.0). Owner: persisted config
+// boundary migration.
+func TestPersistedGeneralDefaultsArchive(t *testing.T) {
+	t.Parallel()
+	const saved = "[daemon.reload_timeouts]\nproviders = \"5s\"\nmcp = \"10s\"\n"
+	for _, tc := range []struct {
+		name string
+		body string
+		want int
+	}{
+		{name: "Should remove the limit that a save wrote",
+			body: "[limits]\nmax_concurrent_agents = 20 # Keep this note\n" + saved},
+		{name: "Should remove the written limit from dotted keys",
+			body: "limits.max_concurrent_agents = 20\ndaemon.reload_timeouts.providers = \"5s\"\n" +
+				"daemon.reload_timeouts.mcp = \"10s\"\n"},
+		{name: "Should keep a different limit in a saved file",
+			body: "[limits]\nmax_concurrent_agents = 50\n" + saved, want: 50},
+		{name: "Should keep the same limit in a file without a save",
+			body: "[limits]\nmax_concurrent_agents = 20\n[daemon.reload_timeouts]\nmcp = \"10s\"\n", want: 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "config.toml")
+			writeFile(t, path, tc.body)
+			load := func() string {
+				t.Helper()
+				cfg := Config{}
+				if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Limits.MaxConcurrentAgents != tc.want {
+					t.Fatalf("MaxConcurrentAgents = %d, want %d", cfg.Limits.MaxConcurrentAgents, tc.want)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(data)
+			}
+			first := load()
+			if restored := strings.ReplaceAll(first, writtenDefaultsNote, ""); restored != tc.body {
+				t.Fatalf("archived config = %q, want the content of %q", first, tc.body)
+			}
+			if second := load(); second != first {
+				t.Fatalf("second load changed the config: %q, want %q", second, first)
+			}
+		})
+	}
+	t.Run("Should keep the same limit that a later write sets", func(t *testing.T) {
+		t.Parallel()
+		home, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, home.ConfigFile, "[limits]\nmax_concurrent_agents = 20\n"+saved)
+		target, err := ResolveConfigWriteTarget(home, "", WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EditConfigOverlay(home, "", target, func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{"limits", "max_concurrent_agents"}, int64(20))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadForHome(home)
+		if err != nil || cfg.Limits.MaxConcurrentAgents != 20 {
+			t.Fatalf("MaxConcurrentAgents = %d, %v, want the explicit limit", cfg.Limits.MaxConcurrentAgents, err)
 		}
 	})
 }

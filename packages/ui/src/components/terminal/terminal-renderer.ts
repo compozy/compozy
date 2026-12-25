@@ -14,50 +14,81 @@ import type { TerminalEngine, TerminalRendererAddon } from "./terminal-engine";
 export type TerminalRendererKind = "webgl" | "dom";
 
 export interface TerminalRendererBinding {
-  kind: TerminalRendererKind;
+  readonly kind: TerminalRendererKind;
+  setVisible(visible: boolean): void;
   dispose(): void;
 }
 
-export interface AttachRendererOptions {
-  engine: TerminalEngine;
-  terminal: Terminal;
-  /** Called when an already-running accelerated renderer loses its context. */
-  onFallback(kind: TerminalRendererKind): void;
-}
+const HIDDEN_RELEASE_MS = 15_000;
+const CONTEXT_RETRY_MS = 1_000;
 
-/**
- * Loads the accelerated renderer for one terminal, degrading to the DOM
- * renderer on construction failure, activation failure, or a later context
- * loss. The addon is disposed on every failure path: a partially activated
- * addon left attached keeps painting nothing.
+/** Own the accelerated context separately from the scrollback and parser.
+ * A single retry lets a graphics reset recover without creating a loss loop.
  */
-export function attachTerminalRenderer(options: AttachRendererOptions): TerminalRendererBinding {
-  const { engine, terminal, onFallback } = options;
+export function createTerminalRenderer(
+  engine: TerminalEngine,
+  terminal: Terminal,
+  onChange: (kind: TerminalRendererKind) => void
+): TerminalRendererBinding {
   let addon: TerminalRendererAddon | null = null;
-  try {
-    addon = engine.createRendererAddon();
-    terminal.loadAddon(addon);
-  } catch {
-    disposeQuietly(addon);
-    return { kind: "dom", dispose: () => undefined };
+  let subscription: { dispose(): void } | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let visible = false;
+  let disposed = false;
+  let failures = 0;
+
+  function release() {
+    subscription?.dispose();
+    subscription = undefined;
+    const current = addon;
+    addon = null;
+    disposeQuietly(current);
   }
-  let contextLossSubscription: { dispose(): void } | null = null;
-  try {
-    contextLossSubscription = addon.onContextLoss(() => {
-      disposeQuietly(addon);
-      addon = null;
-      onFallback("dom");
-    });
-  } catch {
-    disposeQuietly(addon);
-    return { kind: "dom", dispose: () => undefined };
+
+  function lost() {
+    if (disposed || !addon) return;
+    release();
+    failures++;
+    onChange("dom");
+    if (visible && failures === 1) timer = setTimeout(activate, CONTEXT_RETRY_MS);
   }
+
+  function activate() {
+    if (disposed || addon || !visible || failures > 1) return;
+    try {
+      addon = engine.createRendererAddon();
+      terminal.loadAddon(addon);
+      subscription = addon.onContextLoss(lost);
+    } catch {
+      release();
+      failures = 2;
+      return;
+    }
+    onChange("webgl");
+  }
+
   return {
-    kind: "webgl",
-    dispose: () => {
-      contextLossSubscription?.dispose();
-      disposeQuietly(addon);
-      addon = null;
+    get kind() {
+      return addon ? "webgl" : "dom";
+    },
+    setVisible(next) {
+      if (disposed || next === visible) return;
+      visible = next;
+      clearTimeout(timer);
+      if (visible) {
+        activate();
+      } else if (addon) {
+        timer = setTimeout(() => {
+          if (disposed || visible) return;
+          release();
+          onChange("dom");
+        }, HIDDEN_RELEASE_MS);
+      }
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+      release();
     },
   };
 }

@@ -1,8 +1,10 @@
 package globaldb
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,9 +12,16 @@ import (
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const eventSummaryContentPayloadKey = "payload"
+
+var eventSummaryRedactFields = redact.NewJSONFieldSet([]string{
+	"body", "command", "content", "description", "detail", watchEventsContentErrorKey,
+	"message", "output", eventSummaryContentPayloadKey, loopRunEventPayloadKeyReason, "result", "stderr", "stdout",
+	loopRunEventPayloadKeySummary, loopRunEventPayloadKeyText, loopRunEventPayloadKeyTitle,
+})
 
 const queryLimitClause = " LIMIT ?"
 
@@ -87,15 +96,21 @@ func redactEventSummary(summary *store.EventSummary) {
 	if len(content) == 0 {
 		return
 	}
-	engine := redact.New(redact.Options{Disabled: !redact.Enabled()})
-	summary.SetContent(engine.RedactJSON(content, []string{
-		"body", "command", "content", "description", "detail", watchEventsContentErrorKey,
-		"message", "output", eventSummaryContentPayloadKey, loopRunEventPayloadKeyReason, "result", "stderr", "stdout",
-		loopRunEventPayloadKeySummary, loopRunEventPayloadKeyText, loopRunEventPayloadKeyTitle,
-	}))
+	if redacted, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(
+		string(content),
+		eventSummaryRedactFields,
+		nil,
+		nil,
+	); ok {
+		summary.SetContent(json.RawMessage(redacted))
+		return
+	}
+	summary.SetContent(bytes.Clone(content))
 }
 
-// ListEventSummaries returns global event summaries filtered by the supplied options.
+// ListEventSummaries returns one bounded page of the global event summaries that match the query.
+// The newest rows by arrival win the page. They leave in event-time order, and a forward or a
+// sequence-ordered read leaves in arrival order.
 func (g *ObserveRepo) ListEventSummaries(
 	ctx context.Context,
 	query store.EventSummaryQuery,
@@ -107,50 +122,16 @@ func (g *ObserveRepo) ListEventSummaries(
 		return nil, err
 	}
 
-	// dynamic-sql: optional event/memory filters, registry-derived IN lists, UNION inclusion, and limit shape the query.
-	eventQuery := `SELECT 0 AS source_rank, event_summaries.seq AS source_sequence,
-		event_summaries.id, event_summaries.profile_id,
-		event_profile.name AS profile_name,
-		event_profile.color AS profile_color,
-		COALESCE(event_profile.icon, '') AS profile_icon,
-		COALESCE(event_profile.emoji, '') AS profile_emoji,
-		event_profile.state = 'archived' AS profile_archived,
-		session_id, workspace_id, worktree_id,` +
-		` type, agent_name, provider, outcome, content_json, task_id, run_id, workflow_id, claim_token_hash,` +
-		` lease_until, coordinator_session_id,
-		scheduler_reason, hook_event, hook_name, actor_kind, actor_id, release_reason,
-		parent_session_id, root_session_id, spawn_depth, summary, timestamp
-		FROM event_summaries
-		JOIN profiles AS event_profile ON event_profile.id = event_summaries.profile_id`
-	eventWhere, args := store.BuildClauses(
-		store.ReadScopeClause("profile_id", query.ReadScope),
-		store.SessionWorkspaceClause(query.WorkspaceID),
-		store.StringClause("worktree_id", query.WorktreeID),
-		store.StringClause("session_id", query.SessionID),
-		store.StringClause("agent_name", query.AgentName),
-		store.StringClause("type", query.Type),
-		store.StringClause("task_id", query.TaskID),
-		store.StringClause("run_id", query.RunID),
-		store.StringClause("actor_kind", query.ActorKind),
-		store.StringClause("actor_id", query.ActorID),
-		store.StringClause("provider", query.Provider),
-		store.StringClause("outcome", query.Outcome),
-		store.Int64Clause("event_summaries.seq", ">", query.AfterSequence),
-		store.TimeClause("timestamp", ">=", query.Since),
-	)
-	eventWhere, args = appendEventRegistryClauses(eventWhere, args, "type", query)
-	eventQuery = store.AppendWhere(eventQuery, eventWhere)
-
-	sqlQuery := eventSummaryListQuery(
-		eventQuery,
-		query.Limit,
-		query.AfterSequence > 0 || query.Forward,
-		query.SequenceOrder,
-	)
-	if query.Limit > 0 {
-		args = append(args, query.Limit)
+	floor, found, err := g.eventSummaryFloor(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return []store.EventSummary{}, nil
 	}
 
+	// dynamic-sql: optional event filters, the index of the most selective filter and the limit shape the query.
+	sqlQuery, args := eventSummaryPageStatement(query, floor)
 	rows, err := g.readDB.QueryContext(ctx, sqlQuery, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query event summaries: %w", err)
@@ -176,34 +157,12 @@ func (g *ObserveRepo) ListEventSummaries(
 	return summaries, nil
 }
 
-func appendEventRegistryClauses(
-	where []string,
-	args []any,
-	column string,
-	query store.EventSummaryQuery,
-) ([]string, []any) {
-	if shouldApplyErrorOnlyClause(query) {
-		// Fixed registry outcomes let SQLite use the partial failures index.
-		where = append(where, "outcome IN ('failure', 'warning')")
-	} else if errorOnlyContradictsOutcome(query) {
-		where = append(where, "1 = 0")
-	}
-	if names := eventRegistryNamesForQuery(query); len(names) > 0 {
-		where, args = appendNamesClause(where, args, column, names)
-	}
-	return where, args
-}
-
 func eventRegistryNamesForQuery(query store.EventSummaryQuery) []string {
 	component := strings.TrimSpace(query.Component)
 	if component == "" {
 		return nil
 	}
 	return eventspkg.NamesForComponent(component)
-}
-
-func shouldApplyErrorOnlyClause(query store.EventSummaryQuery) bool {
-	return query.ErrorOnly && strings.TrimSpace(query.Outcome) == ""
 }
 
 func errorOnlyContradictsOutcome(query store.EventSummaryQuery) bool {
@@ -292,34 +251,6 @@ func confirmEventSummaryProjection(field, supplied, projected string) error {
 	return fmt.Errorf("store: event summary %s conflicts with session projection", field)
 }
 
-func eventSummaryListQuery(combinedQuery string, limit int, forward bool, sequenceOrder bool) string {
-	baseSelect := `SELECT source_sequence, id, profile_id, profile_name, profile_color, profile_icon, profile_emoji,
-		profile_archived, session_id, workspace_id, worktree_id, type, agent_name, provider, outcome, content_json,` +
-		` task_id, run_id, workflow_id, claim_token_hash, lease_until, coordinator_session_id,` +
-		` scheduler_reason, hook_event,
-		hook_name, actor_kind, actor_id, release_reason, parent_session_id, root_session_id,
-		spawn_depth, summary, timestamp`
-	if forward {
-		query := baseSelect + ` FROM (` + combinedQuery + `) ORDER BY source_sequence ASC`
-		if limit > 0 {
-			query += queryLimitClause
-		}
-		return query
-	}
-	if sequenceOrder {
-		query := combinedQuery + ` ORDER BY source_sequence DESC`
-		if limit > 0 {
-			query += queryLimitClause
-		}
-		return baseSelect + ` FROM (` + query + `) ORDER BY source_sequence ASC`
-	}
-	if limit <= 0 {
-		return baseSelect + ` FROM (` + combinedQuery + `) ORDER BY timestamp ASC, source_rank ASC, source_sequence ASC`
-	}
-	return baseSelect + ` FROM (` + combinedQuery + ` ORDER BY timestamp DESC, source_rank DESC, source_sequence DESC
-		LIMIT ?) AS recent_summaries ORDER BY timestamp ASC, source_rank ASC, source_sequence ASC`
-}
-
 func (g *ObserveRepo) validateEventSummaryQuery(
 	ctx context.Context,
 	query store.EventSummaryQuery,
@@ -328,6 +259,18 @@ func (g *ObserveRepo) validateEventSummaryQuery(
 		return err
 	}
 	return query.Validate()
+}
+
+func eventSummaryNonEmptyClause(column, value string) store.Clause {
+	return store.NonEmptyStringClause(column, value)
+}
+
+func eventSummaryWorkspaceClause(value string) store.Clause {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == workspaceaccess.UserSelector {
+		return store.SessionWorkspaceClause(value)
+	}
+	return store.NonEmptyStringClause("workspace_id", trimmed)
 }
 
 // SweepObservability removes global observability rows older than cutoff.

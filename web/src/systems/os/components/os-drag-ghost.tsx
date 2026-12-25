@@ -1,15 +1,16 @@
+import { useLocale } from "@compozy/i18n/react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
 import type { SessionPayload } from "@/systems/session";
 
 import { useDesktop } from "../hooks/use-desktop";
-import { tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
-import { useOsTabDrag } from "../hooks/use-os-tab-drag";
+import { holdsSessionBrowser, tabSessionIds, useTabSessions } from "../hooks/use-os-tab-bar";
+import { useOsTabDrag } from "../hooks/use-os-tab-drag-view";
 import { getOsAppDescriptor } from "../lib/app-catalog";
 import type { OsWindow } from "../lib/os-types";
-import { sessionWindowLookupKey } from "../lib/session-window-identity";
 import { leadWindowId, tabWindowIds } from "../lib/tab-model";
+import { windowSessionLookup } from "../lib/window-session";
 import { useOsWindowTitle } from "../hooks/use-os-window-title";
 import { OsTabTiles } from "./os-tab";
 
@@ -34,9 +35,9 @@ function OsDragGhostPlate({
   dimmed: boolean;
   pointer: { x: number; y: number };
 }) {
-  const sessionById = useTabSessions(tabSessionIds(members));
-  const sessionOf: SessionOf = win =>
-    win.app === "session" ? sessionById.get(sessionWindowLookupKey(win)) : undefined;
+  const locale = useLocale();
+  const sessionById = useTabSessions(tabSessionIds(members), holdsSessionBrowser(members));
+  const sessionOf: SessionOf = windowSessionLookup(sessionById);
   const lead = members[0];
   return createPortal(
     <div
@@ -52,7 +53,7 @@ function OsDragGhostPlate({
       {tabSource ? (
         <GhostTitle win={lead} sessionOf={sessionOf} />
       ) : (
-        <span className="truncate">{getOsAppDescriptor(lead.app).title}</span>
+        <span className="truncate">{getOsAppDescriptor(lead.app).title(locale)}</span>
       )}
       {members.length > 1 ? (
         <span className="text-meta text-subtle tabular-nums">{members.length}</span>

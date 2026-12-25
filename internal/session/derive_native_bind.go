@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/workspaceaccess"
-
 	acpsdk "github.com/coder/acp-go-sdk"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -137,14 +135,7 @@ func (m *Manager) remintHostedMCPForReplay(
 		}
 		// The failed load process released its proxy bind, so transcript replay needs a newly
 		// minted hosted launch rather than reusing the launch entry that process consumed.
-		hosted, err := m.hostedMCP.Launch(ctx, HostedMCPLaunchRequest{
-			EagerTools:  true,
-			Automation:  plan.spec.initiatorKind == string(workspaceaccess.ActorAutomation),
-			SessionID:   plan.spec.sessionID,
-			ProfileID:   plan.spec.profileID,
-			WorkspaceID: plan.spec.workspace.ID,
-			AgentName:   runtime.agent.Name,
-		})
+		hosted, err := m.hostedMCP.Launch(ctx, plan.spec.hostedLaunchRequest(runtime.agent.Name))
 		if err != nil {
 			return false, errors.Join(
 				ErrHostedMCPUnavailable,

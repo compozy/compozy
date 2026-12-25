@@ -72,3 +72,8 @@ profiles).
 6. Select a layout in that window. Confirm later config changes preserve its choice.
 
 On a coarse pointer, inspect a card with a branch, PR number and status. Open its visible actions menu without opening the session. Toggle a column selection, verify selection controls replace the menu, clear it and inspect the restored card. Expand Later and Archive. At 1380px, Tab from each toggle directly to the first card when all cards fit. At 320px, Tab to the scrolling shelf, scroll with the arrow keys and Tab to the first card. Resize the board or load another page while the shelf stays open. Only a shelf with horizontal overflow should take focus before its cards.
+
+
+QA impact 2026-12-15 (session labels): Kanban adds shared Filter → Labels (button + editable AND/OR chips) and View options → Columns (`Status` or a named Single or Multiple label group). Status mode renders root `SessionLabelMarks` on cards and honors active label filters; switching to a label group renders dynamic columns (all active values including empty drop targets, used archived values as read-only, and `No {group}` last) and suspends Group by and Hide children until returning to Status. Owning coverage: UT-007 (`sessions-board.test.tsx`), E2E-006 (`sessions-board.spec.ts`).
+
+Verify focus, independent selection and guarded moves in [Multiple groups in List and Kanban](ET-session-labels.md#multiple-groups-in-list-and-kanban).

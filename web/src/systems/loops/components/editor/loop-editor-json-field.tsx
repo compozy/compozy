@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
@@ -33,7 +35,9 @@ export function LoopEditorJsonField({
   const [text, setText] = useState(() =>
     value === undefined ? "" : JSON.stringify(value, null, 2)
   );
-  const [error, setError] = useState<string | null>(null);
+  const locale = useLocale();
+  const [invalid, setInvalid] = useState(false);
+  const error = invalid ? m.loops_this_isnt_valid_nothing_was_saved({}, { locale }) : null;
   const errorId = useId();
   return (
     <div>
@@ -51,16 +55,16 @@ export function LoopEditorJsonField({
           const next = event.target.value;
           setText(next);
           if (next.trim() === "") {
-            setError(null);
+            setInvalid(false);
             onCommit(undefined);
             return;
           }
           try {
             const parsed = JSON.parse(next);
-            setError(null);
+            setInvalid(false);
             onCommit(parsed);
           } catch {
-            setError("This isn’t valid. Nothing was saved.");
+            setInvalid(true);
           }
         }}
       />

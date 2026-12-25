@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -76,23 +78,28 @@ export const mcpEditorLogic = createStoreLogic<
     saveRequested: (context, event, enqueue) => {
       if (context.editor.mode === "closed" || context.pendingSaveAttempt !== null) return;
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.saveSucceeded({
-            attempt,
-            name: event.name,
-            result: await event.execute(),
-          });
-        } catch {
-          trigger.saveFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.saveSucceeded({
+              attempt,
+              name: event.name,
+              result: await event.execute(),
+            });
+          } catch {
+            trigger.saveFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingSaveAttempt: attempt };
     },
     saveSucceeded: (context, event, enqueue) => {
       if (context.pendingSaveAttempt !== event.attempt) return;
       enqueue.effect(() =>
-        notifyUser({ message: mcpSaveMessage(event.name, event.result), tone: "success" })
+        notifyUser({
+          message: mcpSaveMessage(event.name, event.result, getLocale()),
+          tone: "success",
+        })
       );
       return { ...context, editor: { mode: "closed" }, pendingSaveAttempt: null };
     },
@@ -111,8 +118,13 @@ export const mcpEditorLogic = createStoreLogic<
   },
 });
 
-function mcpSaveMessage(name: string, result: SettingsMutationResult): string {
-  const target = result.write_target ?? "write target unavailable";
-  if (result.restart_required) return `Saved "${name}" · ${target} · restart required`;
-  return `Saved "${name}" · ${target}. Open sessions use it from their next message.`;
+function mcpSaveMessage(
+  name: string,
+  result: SettingsMutationResult,
+  locale: Locale = getLocale()
+): string {
+  const target = result.write_target ?? m.settings_mcp_write_target_unavailable({}, { locale });
+  if (result.restart_required)
+    return m.settings_mcp_saved_name_target_restart_required({ name, target }, { locale });
+  return m.settings_mcp_saved_name_target_open_sessions_use_it_from({ name, target }, { locale });
 }

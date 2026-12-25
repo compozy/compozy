@@ -1,0 +1,4 @@
+{
+    "notifications_load_failed": "Failed to load notifications",
+    "notifications_clear_failed": "Could not clear notifications. Try again."
+}

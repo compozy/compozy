@@ -15,6 +15,8 @@ func buildHookEventCatalog() ([]HookEvent, map[HookEvent]hookEventDefinition) {
 	definitions = append(definitions, windowManagerHookEventDefinitions()...)
 	definitions = append(definitions, worktreeHookEventDefinitions()...)
 	definitions = append(definitions, terminalHookEventDefinitions()...)
+	definitions = append(definitions, browserHookEventDefinitions()...)
+	definitions = append(definitions, remotePushHookEventDefinitions()...)
 	definitions = append(
 		definitions,
 		hookEventDefinition{event: HookAgentInstanceProposalPicked, family: HookEventFamilyAgent},

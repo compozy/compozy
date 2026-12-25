@@ -32,6 +32,21 @@ export type HostAPIMethod =
   | "automation/triggers/get"
   | "automation/triggers/runs"
   | "automation/triggers/update"
+  | "browser/act"
+  | "browser/close"
+  | "browser/get"
+  | "browser/journal/export"
+  | "browser/journal/list"
+  | "browser/list"
+  | "browser/logs"
+  | "browser/navigate"
+  | "browser/open"
+  | "browser/profiles/list"
+  | "browser/reopen"
+  | "browser/request_login"
+  | "browser/save_screenshot"
+  | "browser/snapshot"
+  | "browser/wait"
   | "clarify/ask"
   | "logs/list"
   | "loops/executions/get"
@@ -174,6 +189,15 @@ export type HookEvent =
   | "terminal.recording_stopped"
   | "terminal.subscriber_evicted"
   | "terminal.limit_rejected"
+  | "browser.pre_navigate"
+  | "browser.navigated"
+  | "browser.console_error"
+  | "browser.control_taken"
+  | "browser.login_requested"
+  | "browser.tab_opened"
+  | "browser.tab_closed"
+  | "remote.push.sent"
+  | "remote.push.failed"
   | "agent.instance.proposal.picked"
   | "loop.execution.enqueued"
   | "loop.execution.pre_claim"
@@ -234,6 +258,7 @@ export interface AgentHeartbeatHistoryParams {
 export interface AgentHeartbeatPolicyResolvedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -517,6 +542,7 @@ export interface AgentSoulHistoryResponse {
 export interface AgentSoulMutationAfterPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -641,6 +667,7 @@ export interface AgentSoulSectionPayload {
 export interface AgentSoulSnapshotResolvedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -761,6 +788,7 @@ export interface AuthoredContextObservationPatch {
 }
 
 export interface AuthoredContextProvenance {
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -785,6 +813,13 @@ export interface AutomationFirePatch {
   cancel?: boolean;
 }
 
+export interface RequiredReadSpec {
+  id: string;
+  tool: string;
+  expected_args?: Record<string, string>;
+  require_complete?: boolean;
+}
+
 export type Scope = string;
 
 export type TargetKind = string;
@@ -794,6 +829,7 @@ export type ScheduleMode = string;
 export type SchedulerCatchUpPolicy = string;
 
 export interface ScheduleSpec {
+  timezone?: string;
   mode: ScheduleMode;
   expr?: string;
   interval?: string;
@@ -835,18 +871,24 @@ export interface FireLimitConfig {
 }
 
 export interface AutomationJobCreateParams {
+  target_instance_scope?: string;
+  expires_at?: ISODateTime;
+  delivery_mode?: string;
+  required_reads?: RequiredReadSpec[];
+  respect_quiet_window?: boolean;
   scope: Scope;
   name: string;
   target_kind?: TargetKind;
   agent_name: string;
   workspace_id?: string;
-  prompt: string;
+  prompt?: string;
   schedule: ScheduleSpec;
   task?: JobTaskConfig;
   loop_target?: LoopTarget;
   enabled?: boolean;
   retry?: RetryConfig;
   fire_limit?: FireLimitConfig;
+  failure_limit?: number;
 }
 
 export interface AutomationJobPostFirePayload {
@@ -893,6 +935,12 @@ export interface AutomationJobTriggerParams {
 
 export interface AutomationJobUpdateParams {
   id: string;
+  target_instance_scope?: string;
+  expires_at?: ISODateTime;
+  clear_expires_at?: boolean;
+  delivery_mode?: string;
+  required_reads?: RequiredReadSpec[];
+  respect_quiet_window?: boolean;
   name?: string;
   prompt?: string;
   schedule?: ScheduleSpec;
@@ -902,6 +950,7 @@ export interface AutomationJobUpdateParams {
   enabled?: boolean;
   retry?: RetryConfig;
   fire_limit?: FireLimitConfig;
+  failure_limit?: number;
 }
 
 export interface AutomationJobsParams {
@@ -916,6 +965,11 @@ export interface AutomationJobsParams {
 export type JobSource = string;
 
 export interface Job {
+  target_instance_scope?: string;
+  expires_at?: ISODateTime;
+  delivery_mode?: string;
+  required_reads?: RequiredReadSpec[];
+  respect_quiet_window?: boolean;
   grant_ceiling: string;
   id: string;
   profile_id: string;
@@ -932,6 +986,7 @@ export interface Job {
   enabled: boolean;
   retry: RetryConfig;
   fire_limit: FireLimitConfig;
+  failure_limit?: number;
   source: JobSource;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -1089,6 +1144,8 @@ export interface AutomationLastRunPayload {
   started_at?: ISODateTime;
   ended_at?: ISODateTime;
   skip_reason?: SchedulerSkipReason;
+  failure_streak?: number;
+  paused_job?: boolean;
 }
 
 export interface Trigger {
@@ -1145,16 +1202,561 @@ export interface AutonomyObservationPatch {
   labels?: Record<string, string>;
 }
 
+export interface Viewport {
+  mode: string;
+  preset_id?: string;
+  width: number;
+  height: number;
+}
+
+export interface DialogResponse {
+  dialog_id?: string;
+  document_gen?: number;
+  accept: boolean;
+  prompt_text?: string;
+}
+
+export interface BrowserActParams {
+  workspace_id: string;
+  tab_id: string;
+  action: string;
+  ref?: string;
+  selector?: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  values?: string[];
+  source_ref?: string;
+  target_ref?: string;
+  key?: string;
+  modifiers?: string[];
+  delta_x?: number;
+  delta_y?: number;
+  viewport?: Viewport;
+  zoom?: number;
+  color_scheme?: string;
+  dialog?: DialogResponse;
+  timeout_ms?: number;
+}
+
+export type ActionOutcome = string;
+
+export type ErrorCode = string;
+
+export interface BrowserActResult {
+  warning?: string;
+  leave?: string;
+  popup_tab_id?: string;
+  outcome?: ActionOutcome;
+  error_code?: ErrorCode;
+  human_action_required?: boolean;
+  tab_id: string;
+  action: string;
+  url: string;
+  title: string;
+  ok: boolean;
+  dialog_pending?: boolean;
+  epoch: number;
+}
+
+export interface CloseFailure {
+  tab_id: string;
+  code: ErrorCode;
+  reason?: string;
+  message: string;
+}
+
+export interface BrowserBulkCloseResult {
+  closed: string[];
+  failed: CloseFailure[];
+}
+
+export interface BrowserCloseParams {
+  mine?: boolean;
+  workspace_id: string;
+  tab_id?: string;
+}
+
+export interface ServerWait {
+  address: string;
+  since: ISODateTime;
+}
+
+export interface StreamStats {
+  viewers: number;
+  density: number;
+  width: number;
+  height: number;
+  fps: number;
+  max_fps: number;
+  frames_sent: number;
+  frames_dropped: number;
+  screenshots: number;
+  capture_p95_ms: number;
+  send_p95_ms: number;
+  input_p95_ms: number;
+  backlogged: boolean;
+}
+
+export interface TabGroup {
+  key: string;
+  label: string;
+  color: number;
+  order: number;
+}
+
+export interface AgentRef {
+  session_id: string;
+  label: string;
+}
+
+export interface AgentUse {
+  acting?: AgentRef[];
+  waiting?: AgentRef[];
+}
+
+export type TabState = string;
+
+export interface CertificateDetails {
+  subject: string;
+  issuer: string;
+  expires_at: ISODateTime;
+  fingerprint: string;
+  trustable: boolean;
+  challenge_id?: string;
+}
+
+export interface TabLoadError {
+  certificate?: CertificateDetails;
+  code: string;
+  url: string;
+  retry_url?: string;
+}
+
+export type ActorKind = string;
+
+export interface TabOrigin {
+  creator_kind: ActorKind;
+  creator_id?: string;
+  session_id?: string;
+  background: boolean;
+}
+
+export interface TabViewer {
+  can_drive: boolean;
+  driving: boolean;
+  can_close: boolean;
+}
+
+export type RuntimeKind = string;
+
+export interface ControlState {
+  owner: string;
+  epoch: number;
+  draining: boolean;
+  annotating: boolean;
+  devtools: boolean;
+  login_req_id?: string;
+}
+
+export interface FileChooser {
+  document_gen?: number;
+  chooser_id: string;
+  accept: string[];
+  multiple: boolean;
+}
+
+export interface Dialog {
+  dialog_id?: string;
+  document_gen?: number;
+  type: string;
+  message: string;
+  default_prompt: string;
+}
+
+export interface BrowserTabSnapshot {
+  waiting_for_server?: ServerWait;
+  stream?: StreamStats;
+  attach_cause?: string;
+  home_session_id: string;
+  group: TabGroup;
+  position: number;
+  pinned: boolean;
+  audible: boolean;
+  muted: boolean;
+  use: AgentUse;
+  life: number;
+  closed_at?: ISODateTime;
+  workspace_id?: string;
+  monitor_pinned?: boolean;
+  navigation_id?: number;
+  opener_tab_id?: string;
+  state?: TabState;
+  can_go_back?: boolean;
+  can_go_forward?: boolean;
+  loading?: boolean;
+  load_error?: TabLoadError;
+  favicon_url?: string;
+  scale?: number;
+  last_activity_at?: ISODateTime;
+  origin?: TabOrigin;
+  runtime_reason?: string;
+  viewer?: TabViewer;
+  zoom?: number;
+  color_scheme?: string;
+  tab_id: string;
+  browser_profile: string;
+  url: string;
+  title: string;
+  runtime: RuntimeKind;
+  viewport: Viewport;
+  control: ControlState;
+  vault_tainted: boolean;
+  pending_file_choosers: FileChooser[];
+  pending_dialog?: Dialog;
+}
+
+export interface BrowserCloseResult {
+  tab?: BrowserTabSnapshot;
+  tab_id: string;
+  closed: boolean;
+}
+
+export interface BrowserGetParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
+export interface BrowserJournalExport {
+  format: string;
+  bundle_base64: number[];
+  artifacts: string[];
+}
+
+export interface BrowserJournalExportParams {
+  actor_kind?: ActorKind;
+  outcome?: ActionOutcome;
+  q?: string;
+  workspace_id: string;
+  tab_id?: string;
+  session_id?: string;
+  kind?: string;
+  since?: string;
+  until?: string;
+  cursor?: string;
+  limit?: number;
+  format: string;
+}
+
+export interface BrowserJournalListParams {
+  actor_kind?: ActorKind;
+  outcome?: ActionOutcome;
+  q?: string;
+  workspace_id: string;
+  tab_id?: string;
+  session_id?: string;
+  kind?: string;
+  since?: string;
+  until?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface JournalDetail {
+  action?: string;
+  target_role?: string;
+  target_name?: string;
+}
+
+export interface JournalEntry {
+  workspace_id?: string;
+  actor_kind?: ActorKind;
+  actor_label?: string;
+  session_id?: string;
+  tab_title?: string;
+  duration_ms?: number;
+  detail?: JournalDetail;
+  outcome?: ActionOutcome;
+  error_code?: ErrorCode;
+  id: string;
+  tab_id: string;
+  kind: string;
+  summary: string;
+  url: string;
+  artifact_id: string;
+  created_at: ISODateTime;
+}
+
+export interface BrowserJournalPage {
+  entries: JournalEntry[];
+  next_cursor: string;
+}
+
+export interface BrowserListParams {
+  mine?: boolean;
+  session_id?: string;
+  creator_session_id?: string;
+  group?: string;
+  state?: string;
+  closed?: boolean;
+  workspace_id: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export type CloseReason = string;
+
+export type LoginImportAvailability = string;
+
+export type LoginCompletedBy = string;
+
+export interface BrowserLoginRequestRecord {
+  close_reason?: CloseReason;
+  request_id: string;
+  tab_id: string;
+  session_id: string;
+  status: string;
+  delivery_mode: string;
+  delivery_state: string;
+  deadline_at: ISODateTime;
+  login_import?: LoginImportAvailability;
+  completed_by?: LoginCompletedBy;
+  reason: string;
+  expected_url_pattern: string;
+  timeout_seconds: number;
+  outcome?: string;
+  url: string;
+  title: string;
+}
+
+export interface BrowserLogsParams {
+  workspace_id: string;
+  tab_id: string;
+  kind?: string;
+  level?: string;
+  failed_only?: boolean;
+  after_seq?: number;
+  limit?: number;
+}
+
+export interface LogEntry {
+  source?: string;
+  line?: number;
+  column?: number;
+  stack?: string;
+  seq: number;
+  timestamp: ISODateTime;
+  kind: string;
+  level?: string;
+  text?: string;
+  method?: string;
+  url?: string;
+  status?: number;
+  failed?: boolean;
+  error_text?: string;
+  duration_ms?: number;
+}
+
+export interface BrowserLogsResult {
+  has_more: boolean;
+  tab_id: string;
+  entries: LogEntry[];
+  next_after_seq: number;
+  dropped_before_seq: number;
+}
+
+export interface BrowserNavigateParams {
+  workspace_id: string;
+  tab_id: string;
+  url?: string;
+  direction?: string;
+  reload?: boolean;
+  readiness?: string;
+  timeout_ms?: number;
+}
+
+export interface BrowserNavigateResult {
+  tab_id: string;
+  url: string;
+  title: string;
+  load_error: string;
+  http_status: number;
+}
+
+export type BrowserObservationPatch = Record<string, never>;
+
+export interface BrowserOpenParams {
+  workspace_id: string;
+  url?: string;
+  browser_profile?: string;
+  ephemeral?: boolean;
+  runtime?: string;
+  viewport?: Viewport;
+  reveal?: boolean;
+  reuse_existing?: boolean;
+}
+
+export interface BrowserTabOrigin {
+  creator_kind: string;
+  creator_id?: string;
+  session_id?: string;
+  background: boolean;
+}
+
+export interface BrowserPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  home_session_id: string;
+  origin?: BrowserTabOrigin;
+  reason?: string;
+  workspace_id: string;
+  profile_id: string;
+  tab_id: string;
+  session_id?: string;
+  url?: string;
+  actor?: string;
+  from_url?: string;
+  to_url?: string;
+  is_redirect?: boolean;
+  top_level?: boolean;
+  vault_tainted?: boolean;
+}
+
+export interface BrowserProfilesListParams {
+  workspace_id?: string;
+}
+
+export interface BrowserProfileSummary {
+  id: string;
+  name: string;
+  kind: string;
+  cookie_count: number;
+}
+
+export interface BrowserProfilesResult {
+  profiles: BrowserProfileSummary[];
+}
+
+export interface BrowserReopenParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
+export interface BrowserRequestLoginParams {
+  workspace_id: string;
+  tab_id: string;
+  reason: string;
+  expected_url_pattern?: string;
+  timeout_seconds?: number;
+}
+
+export interface BrowserSaveScreenshotParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
+export interface BrowserSaveScreenshotResult {
+  tab_id: string;
+  title?: string;
+  url?: string;
+  artifact_id: string;
+  artifact_url: string;
+  screenshot_path: string;
+}
+
+export interface BrowserSnapshotParams {
+  workspace_id: string;
+  tab_id: string;
+  include_image?: boolean;
+  max_bytes?: number;
+}
+
+export interface BrowserSnapshotResult {
+  tab_id: string;
+  generation: number;
+  url: string;
+  title: string;
+  viewport: Viewport;
+  visible_text: string;
+  tree: string;
+  omitted: string[];
+  image?: number[];
+}
+
+export interface CatalogCursor {
+  epoch: string;
+  seq: number;
+}
+
+export interface BrowserTabPage {
+  awake: number;
+  agents_active: number;
+  audible: number;
+  catalog: CatalogCursor;
+  total: number;
+  pending_logins: number;
+  tabs: BrowserTabSnapshot[];
+  next_cursor: string;
+}
+
+export interface BrowserWaitParams {
+  control_available?: boolean;
+  workspace_id: string;
+  tab_id: string;
+  selector?: string;
+  ref?: string;
+  text?: string;
+  url_includes?: string;
+  network_idle?: boolean;
+  timeout_ms?: number;
+}
+
+export interface BrowserWaitResult {
+  condition: string;
+  tab_id: string;
+  url: string;
+  matched: boolean;
+  elapsed_ms: number;
+}
+
+export interface ClarifyItemAnswer {
+  choice?: number;
+  choice_indices: number[];
+  text: string;
+}
+
 export interface ClarifyAnswer {
   choice?: number;
+  choice_indices: number[];
   text: string;
   fallback: boolean;
+  answers?: ClarifyItemAnswer[];
+  canceled?: boolean;
+  pending?: boolean;
+  pending_request_id?: string;
+}
+
+export interface ClarifyItem {
+  question: string;
+  description?: string;
+  choices?: string[];
+  choices_only?: boolean;
+  recommended?: number;
+  choice_descriptions?: string[];
+  multiple?: boolean;
+  truncated_choices?: number;
 }
 
 export interface ClarifyAskParams {
+  description?: string;
+  recommended?: number;
+  choice_descriptions?: string[];
+  questions?: ClarifyItem[];
+  choices_only?: boolean;
   invocation_id: string;
-  question: string;
+  question?: string;
   choices?: string[];
+  multiple?: boolean;
 }
 
 export interface CmdPaletteArgument {
@@ -2033,13 +2635,18 @@ export interface HeartbeatAuthorityPayload {
   check_ins: CheckInsPolicy;
 }
 
+export type Weekday = string;
+
 export interface HeartbeatTimeWindowPayload {
+  days?: Weekday[];
   timezone: string;
   start: string;
   end: string;
 }
 
 export interface HeartbeatFrontmatterPreferencesPayload {
+  active_days?: Weekday[];
+  timezone?: string;
   min_interval?: string;
   active_hours?: HeartbeatTimeWindowPayload[];
   quiet_windows?: HeartbeatTimeWindowPayload[];
@@ -2068,6 +2675,8 @@ export interface HeartbeatFrontmatterPayload {
 }
 
 export interface HeartbeatPreferencesPayload {
+  active_days?: Weekday[];
+  timezone?: string;
   min_interval: string;
   active_hours?: HeartbeatTimeWindowPayload[];
   quiet_windows?: HeartbeatTimeWindowPayload[];
@@ -2155,6 +2764,46 @@ export interface HeartbeatRollbackRequest {
   target_digest?: string;
   expected_digest: string;
   idempotency_key?: string;
+}
+
+export interface HeartbeatSourceItem {
+  case_key?: string;
+  status?: string;
+  key: string;
+  title: string;
+  summary?: string;
+  url?: string;
+  attributes?: JSONValue;
+}
+
+export interface HeartbeatSourceLimits {
+  max_items: number;
+  max_summary_bytes: number;
+  max_state_bytes: number;
+}
+
+export interface HeartbeatSourceWorkspaceRef {
+  id: string;
+  root_dir: string;
+}
+
+export interface HeartbeatSourceRequest {
+  features?: string[];
+  version: number;
+  source_id: string;
+  kind: string;
+  params: JSONValue;
+  state: JSONValue;
+  limits: HeartbeatSourceLimits;
+  workspace: HeartbeatSourceWorkspaceRef;
+  now: ISODateTime;
+  dry_run: boolean;
+}
+
+export interface HeartbeatSourceResult {
+  items: HeartbeatSourceItem[];
+  state?: JSONValue;
+  more?: boolean;
 }
 
 export interface HeartbeatStatusRequest {
@@ -2385,7 +3034,9 @@ export type HookEventFamily =
   | "spawn"
   | "window_manager"
   | "worktree"
-  | "terminal";
+  | "terminal"
+  | "browser"
+  | "remote";
 
 export type HookRunOutcome = "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
 
@@ -2524,6 +3175,7 @@ export interface ListLogsParams {
   component?: string;
   error_only?: boolean;
   after_seq?: number;
+  before_seq?: number;
   since?: ISODateTime;
   limit?: number;
 }
@@ -3385,6 +4037,14 @@ export interface ModelsStatusParams {
   provider_id?: string;
 }
 
+export interface HealthReason {
+  code: string;
+  severity: string;
+  count: number;
+  last_at?: ISODateTime;
+  message: string;
+}
+
 export interface PersistenceHealth {
   status: string;
   global_db_size_bytes: number;
@@ -3491,6 +4151,7 @@ export interface SessionActivityHealth {
 
 export interface ObserveHealth {
   status: string;
+  reasons?: HealthReason[];
   uptime_seconds: number;
   active_sessions: number;
   active_agents: number;
@@ -3509,6 +4170,7 @@ export interface ObserveHealth {
 export interface PanelState {
   word: string;
   tone: string;
+  code?: string;
 }
 
 export interface PanelConfirmation {
@@ -3532,12 +4194,15 @@ export interface PanelTab {
   title: string;
   badge?: number;
   blocks: PanelBlock[];
+  deferred?: boolean;
+  unread?: boolean;
 }
 
 export interface PanelMetric {
   label: string;
   value: JSONValue;
   hint?: string;
+  id?: string;
 }
 
 export interface PanelSegment {
@@ -3558,6 +4223,12 @@ export interface PanelRowSession {
   last_activity?: string;
 }
 
+export interface PanelCause {
+  code: string;
+  until?: string;
+  detail?: string;
+}
+
 export interface PanelRow {
   id: string;
   title: string;
@@ -3569,6 +4240,18 @@ export interface PanelRow {
   actions?: PanelAction[];
   detail?: PanelBlock[];
   session?: PanelRowSession;
+  status?: string;
+  group?: string;
+  since?: string;
+  headline?: string;
+  cause?: PanelCause;
+  waiting_for?: string[];
+  model?: string;
+  tokens?: number;
+  parent?: string;
+  handled?: boolean;
+  code?: string;
+  part?: string;
 }
 
 export interface PanelRowGroup {
@@ -3576,6 +4259,8 @@ export interface PanelRowGroup {
   count: number;
   collapsed?: boolean;
   rows: PanelRow[];
+  id?: string;
+  kind?: string;
 }
 
 export interface PanelWindow {
@@ -3604,6 +4289,8 @@ export interface PanelSpan {
   owner?: string;
   detail?: string;
   rounds?: number;
+  model?: string;
+  tokens?: number;
 }
 
 export interface PanelMedia {
@@ -3612,6 +4299,12 @@ export interface PanelMedia {
   meta?: string;
   ref?: string;
   time?: string;
+}
+
+export interface PanelReceipt {
+  name: string;
+  state: string;
+  cause?: PanelCause;
 }
 
 export interface PanelItem {
@@ -3634,6 +4327,16 @@ export interface PanelItem {
   detail?: string;
   repair_note?: string;
   excerpt?: string;
+  headline?: string;
+  to?: string[];
+  reply_to?: number;
+  receipts?: PanelReceipt[];
+  via?: string;
+  count?: number;
+  first?: number;
+  last?: number;
+  truncated?: boolean;
+  part?: string;
 }
 
 export interface PanelFilter {
@@ -3669,6 +4372,11 @@ export interface PanelMark {
   id?: string;
   label?: string;
   tone?: string;
+  to?: string[];
+  kind?: string;
+  headline?: string;
+  reply_to?: number;
+  part?: string;
 }
 
 export interface PanelRange {
@@ -3681,6 +4389,9 @@ export interface PanelEdge {
   to: string;
   weight: number;
   critical?: boolean;
+  since?: string;
+  ref?: string;
+  part?: string;
 }
 
 export interface PanelMediaSeries {
@@ -3918,11 +4629,39 @@ export interface PanelBlock {
   badge?: string;
   meta?: string;
   link?: PanelLink;
+  role?: string;
+  outcome?: string;
+  proof?: string;
+  links?: PanelLink[];
+  started_at?: string;
+  ended_at?: string;
+  truncated?: boolean;
+  part?: string;
+  next?: string;
 }
 
 export interface PanelFocus {
   tab: string;
   ref: number;
+}
+
+export type PanelPresentation = "team";
+
+export interface PanelPartError {
+  code: string;
+  message: string;
+}
+
+export interface PanelPart {
+  ref: string;
+  cursor?: string;
+  kind?: string;
+  blocks?: PanelBlock[];
+  text?: string;
+  media?: PanelMedia[];
+  total?: number;
+  next?: string;
+  error?: PanelPartError;
 }
 
 export interface Panel {
@@ -3932,6 +4671,10 @@ export interface Panel {
   tabs?: PanelTab[];
   blocks?: PanelBlock[];
   focus?: PanelFocus;
+  presentation?: PanelPresentation;
+  warnings?: string[];
+  detail?: PanelPart;
+  part?: PanelPart;
 }
 
 export interface PanelSourceResult {
@@ -4235,6 +4978,20 @@ export interface ProviderModelStatusResponse {
   sources: ModelCatalogSourceStatusPayload[];
 }
 
+export type RemotePushObservationPatch = Record<string, never>;
+
+export interface RemotePushPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  event_id: string;
+  kind: string;
+  profile_id?: string;
+  session_id: string;
+  device_count: number;
+  state: string;
+  reason?: string;
+}
+
 export type ResourceKind = string;
 
 export interface ResourceGetParams {
@@ -4355,6 +5112,8 @@ export interface SessionAnnotationPayload {
   kind: string;
   name: string;
   fold: boolean;
+  outcome?: string;
+  left?: number;
 }
 
 export type SessionRuntimeStatus = string;
@@ -4904,6 +5663,8 @@ export type PromptAdmissionState =
   | "canceled";
 
 export interface SessionPromptStatusResult {
+  receipt_missing?: boolean;
+  reservation_retryable?: boolean;
   state: PromptAdmissionState;
   turn_id?: string;
   queue_entry_id?: string;
@@ -5121,6 +5882,13 @@ export type Badge =
   | "waiting";
 
 export interface PendingInteractionPayload {
+  mode?: string;
+  choices_only?: boolean;
+  multiple?: boolean;
+  description?: string;
+  recommended?: number;
+  choice_descriptions?: string[];
+  questions?: ClarifyItem[];
   expires_at?: ISODateTime;
   session_id: string;
   interaction_id: string;
@@ -5184,6 +5952,91 @@ export interface SessionDerivationPayload {
   copy_omitted_count?: number;
 }
 
+export type FailureReasonCode = string;
+
+export interface SessionFailurePayload {
+  kind: FailureKind;
+  reason_code?: FailureReasonCode;
+  summary?: string;
+  crash_bundle_path?: string;
+}
+
+export type WorkSignalKind = string;
+
+export interface WorkSignal {
+  held_reason?: string;
+  held_instance_id?: string;
+  kind: WorkSignalKind;
+  since: ISODateTime;
+  ref?: string;
+}
+
+export interface SignalSourceState {
+  kind: WorkSignalKind;
+  state: string;
+  ref?: string;
+  error?: string;
+}
+
+export interface QuietWarning {
+  quiet_since: ISODateTime;
+  warned_at: ISODateTime;
+  stop_at?: ISODateTime;
+}
+
+export interface SupervisionState {
+  work_signals: WorkSignal[];
+  sources: SignalSourceState[];
+  quiet_warning?: QuietWarning;
+}
+
+export interface ComputerMoveWriterPayload {
+  kind: string;
+  id: string;
+  name: string;
+  command?: string;
+}
+
+export interface ComputerMoveWritersPayload {
+  revision: number;
+  current: ComputerMoveWriterPayload[];
+  confirmed: ComputerMoveWriterPayload[];
+}
+
+export interface ComputerMoveLocationPayload {
+  computer_id: string;
+  computer_name: string;
+  session_id: string;
+}
+
+export interface ComputerMoveWorktreePayload {
+  disposition: string;
+  reason?: string;
+}
+
+export interface ComputerMoveErrorPayload {
+  code: string;
+  message: string;
+  stopped_writers?: ComputerMoveWriterPayload[];
+}
+
+export interface ComputerMovePayload {
+  move_id: string;
+  role: string;
+  phase: string;
+  pending_reason?: string;
+  writers?: ComputerMoveWritersPayload;
+  prepare_step?: string;
+  deadline_at?: ISODateTime;
+  generation: number;
+  source: ComputerMoveLocationPayload;
+  target: ComputerMoveLocationPayload;
+  worktree?: ComputerMoveWorktreePayload;
+  retained_until?: ISODateTime;
+  error?: ComputerMoveErrorPayload;
+  updated_at: ISODateTime;
+}
+
 export interface SessionStatusResponse {
   diagnostics?: DiagnosticItem[];
   reply_watches?: ReplyWatchPayload[];
@@ -5206,6 +6059,13 @@ export interface SessionStatusResponse {
   pending_interactions: PendingInteractionPayload[];
   lineage?: SessionLineagePayload;
   derivation?: SessionDerivationPayload;
+  stop_reason?: StopReason;
+  stop_detail?: string;
+  failure?: SessionFailurePayload;
+  runtime?: SessionRuntimePayload;
+  supervision?: SupervisionState;
+  computer_move?: ComputerMovePayload;
+  created_at?: ISODateTime;
   updated_at: ISODateTime;
 }
 
@@ -5347,6 +6207,7 @@ export type PromptWait = "turn" | "admission";
 export type PromptWhenBusy = "queue";
 
 export interface SessionsPromptParams {
+  require_sender_reservation?: boolean;
   extension_notice?: boolean;
   workspace_id: string;
   session_id: string;
@@ -5368,10 +6229,16 @@ export interface SessionUsageWindow {
   to: string;
 }
 
+export interface SessionUsageTurns {
+  session_id: string;
+  turn_ids: string[];
+}
+
 export interface SessionsUsageSummaryParams {
   workspace_id: string;
   annotation: SessionAnnotationFilter;
   windows?: SessionUsageWindow[];
+  turns?: SessionUsageTurns[];
 }
 
 export interface SessionUsageRow {
@@ -5379,9 +6246,16 @@ export interface SessionUsageRow {
   usage: SessionUsage;
 }
 
+export interface SessionTurnUsage {
+  session_id: string;
+  turn_id: string;
+  total_tokens: number;
+}
+
 export interface SessionsUsageSummaryResult {
   sessions: SessionUsageRow[];
   complete: boolean;
+  turns?: SessionTurnUsage[];
 }
 
 export interface SessionsVerdictParams {
@@ -6044,8 +6918,6 @@ export interface ResultViews {
   full: ResultViewContract;
 }
 
-export type ErrorCode = string;
-
 export type SourceKind = "builtin" | "mcp" | "extension" | "dynamic";
 
 export interface SourceRef {
@@ -6666,6 +7538,7 @@ export interface WindowManagerActor {
 export interface WindowManagerDesktopCreatedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6677,6 +7550,7 @@ export interface WindowManagerDesktopCreatedPayload {
 export interface WindowManagerDesktopDeletedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6688,6 +7562,7 @@ export interface WindowManagerDesktopDeletedPayload {
 export interface WindowManagerLayoutAppliedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6701,6 +7576,7 @@ export type WindowManagerObservationPatch = Record<string, never>;
 export interface WindowManagerStackActivatedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6712,6 +7588,7 @@ export interface WindowManagerStackActivatedPayload {
 export interface WindowManagerStackGroupedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6723,6 +7600,7 @@ export interface WindowManagerStackGroupedPayload {
 export interface WindowManagerStackUngroupedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6734,6 +7612,7 @@ export interface WindowManagerStackUngroupedPayload {
 export interface WindowManagerTabActivatedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6745,6 +7624,7 @@ export interface WindowManagerTabActivatedPayload {
 export interface WindowManagerTabSplitPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6756,6 +7636,7 @@ export interface WindowManagerTabSplitPayload {
 export interface WindowManagerTabUnsplitPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6767,6 +7648,7 @@ export interface WindowManagerTabUnsplitPayload {
 export interface WindowManagerWindowClosedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6778,6 +7660,7 @@ export interface WindowManagerWindowClosedPayload {
 export interface WindowManagerWindowMovedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6789,6 +7672,7 @@ export interface WindowManagerWindowMovedPayload {
 export interface WindowManagerWindowOpenedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -6860,6 +7744,7 @@ export interface WorktreePreRemovePayload {
   worktree: WorktreeContext;
   force: boolean;
   risk: WorktreeRisk;
+  discovered?: boolean;
   denied?: boolean;
   deny_reason?: string;
 }
@@ -6983,6 +7868,15 @@ export interface HookPayloadByEvent {
   "terminal.recording_stopped": TerminalRecordingStoppedPayload;
   "terminal.subscriber_evicted": TerminalSubscriberEvictedPayload;
   "terminal.limit_rejected": TerminalLimitRejectedPayload;
+  "browser.pre_navigate": BrowserPayload;
+  "browser.navigated": BrowserPayload;
+  "browser.console_error": BrowserPayload;
+  "browser.control_taken": BrowserPayload;
+  "browser.login_requested": BrowserPayload;
+  "browser.tab_opened": BrowserPayload;
+  "browser.tab_closed": BrowserPayload;
+  "remote.push.sent": RemotePushPayload;
+  "remote.push.failed": RemotePushPayload;
   "agent.instance.proposal.picked": AgentInstancePayload;
   "loop.execution.enqueued": LoopExecutionEnqueuedPayload;
   "loop.execution.pre_claim": LoopExecutionPreClaimPayload;
@@ -7085,6 +7979,15 @@ export interface HookPatchByEvent {
   "terminal.recording_stopped": TerminalObservationPatch;
   "terminal.subscriber_evicted": TerminalObservationPatch;
   "terminal.limit_rejected": TerminalObservationPatch;
+  "browser.pre_navigate": ControlPatch;
+  "browser.navigated": BrowserObservationPatch;
+  "browser.console_error": BrowserObservationPatch;
+  "browser.control_taken": BrowserObservationPatch;
+  "browser.login_requested": BrowserObservationPatch;
+  "browser.tab_opened": BrowserObservationPatch;
+  "browser.tab_closed": BrowserObservationPatch;
+  "remote.push.sent": RemotePushObservationPatch;
+  "remote.push.failed": RemotePushObservationPatch;
   "agent.instance.proposal.picked": AgentInstanceObservationPatch;
   "loop.execution.enqueued": LoopObservationPatch;
   "loop.execution.pre_claim": LoopExecutionPreClaimPatch;
@@ -7297,6 +8200,66 @@ export interface HostAPIMethodMap {
   "view/patch": {
     params: ViewFrame;
     result: EmptyResult;
+  };
+  "browser/open": {
+    params: BrowserOpenParams;
+    result: BrowserTabSnapshot;
+  };
+  "browser/list": {
+    params: BrowserListParams;
+    result: BrowserTabPage;
+  };
+  "browser/get": {
+    params: BrowserGetParams;
+    result: BrowserTabSnapshot;
+  };
+  "browser/close": {
+    params: BrowserCloseParams;
+    result: BrowserCloseResult | BrowserBulkCloseResult;
+  };
+  "browser/reopen": {
+    params: BrowserReopenParams;
+    result: BrowserTabSnapshot;
+  };
+  "browser/navigate": {
+    params: BrowserNavigateParams;
+    result: BrowserNavigateResult;
+  };
+  "browser/snapshot": {
+    params: BrowserSnapshotParams;
+    result: BrowserSnapshotResult;
+  };
+  "browser/save_screenshot": {
+    params: BrowserSaveScreenshotParams;
+    result: BrowserSaveScreenshotResult;
+  };
+  "browser/act": {
+    params: BrowserActParams;
+    result: BrowserActResult;
+  };
+  "browser/wait": {
+    params: BrowserWaitParams;
+    result: BrowserWaitResult;
+  };
+  "browser/logs": {
+    params: BrowserLogsParams;
+    result: BrowserLogsResult;
+  };
+  "browser/profiles/list": {
+    params: BrowserProfilesListParams;
+    result: BrowserProfilesResult;
+  };
+  "browser/request_login": {
+    params: BrowserRequestLoginParams;
+    result: BrowserLoginRequestRecord;
+  };
+  "browser/journal/list": {
+    params: BrowserJournalListParams;
+    result: BrowserJournalPage;
+  };
+  "browser/journal/export": {
+    params: BrowserJournalExportParams;
+    result: BrowserJournalExport;
   };
   "automation/jobs": {
     params: AutomationJobsParams | undefined;

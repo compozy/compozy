@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -11,9 +12,11 @@ import (
 
 // Target states reported for a session monitor. Conditions read the state a target is in now: a target
 // that passed through a state and moved on has not reached it. Failed, stopped and gone are final: a
-// target in one of them can never change on its own, so it always counts toward the condition.
+// target in one of them can never change on its own, so it always counts toward the condition. Failed
+// also covers a live session whose last turn failed.
 const (
 	TargetStateIdle            = "idle"
+	TargetStateNextIdle        = "next-idle"
 	TargetStateDone            = "done"
 	TargetStateWaitingForInput = "waiting-for-input"
 	TargetStateWaitingForAuth  = "waiting-for-auth"
@@ -57,13 +60,17 @@ var errWatchQuiesced = errors.New("monitor: session watches are quiesced")
 // TargetScope is the immutable owner resolved when a session watch is authorized.
 // It is persisted privately, never returned on public monitor surfaces.
 type TargetScope struct {
-	SessionID   string `json:"session_id"`
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
+	SettledRevision int64  `json:"settled_revision,omitempty"`
+	SessionID       string `json:"session_id"`
+	WorkspaceID     string `json:"workspace_id"`
+	ProfileID       string `json:"profile_id"`
 }
 
 // TargetStatus is the state of one watched session.
 type TargetStatus struct {
+	SettledRevision int64 `json:"-"`
+	// TurnFailed marks a failed state that a new prompt can leave, because only the last turn failed.
+	TurnFailed   bool   `json:"-"`
 	OccurrenceID string `json:"occurrence_id,omitempty"`
 	SessionID    string `json:"session_id"`
 	Name         string `json:"name,omitempty"`
@@ -95,8 +102,14 @@ func DefaultTargetStates() []string { return defaultTargetStates() }
 
 func selectableTargetState(state string) bool {
 	switch state {
-	case TargetStateIdle, TargetStateWaitingForInput, TargetStateWaitingForAuth, TargetStateNeedsAttention,
-		TargetStateHung, TargetStateStopped, TargetStateFailed:
+	case TargetStateIdle,
+		TargetStateNextIdle,
+		TargetStateWaitingForInput,
+		TargetStateWaitingForAuth,
+		TargetStateNeedsAttention,
+		TargetStateHung,
+		TargetStateStopped,
+		TargetStateFailed:
 		return true
 	default:
 		return false
@@ -125,8 +138,20 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 		spec.States = defaultTargetStates()
 	}
 	if !allSelectable(spec.States) {
-		return Spec{}, invalid("states must be idle, waiting-for-input, waiting-for-auth, needs-attention, " +
-			"hung, stopped or failed")
+		return Spec{}, invalid(
+			"states must be idle, next-idle, waiting-for-input, waiting-for-auth, needs-attention, " +
+				"hung, stopped or failed",
+		)
+	}
+	if slices.Contains(spec.States, TargetStateNextIdle) {
+		if slices.Contains(spec.States, TargetStateIdle) {
+			return Spec{}, invalid("Select idle or next-idle.")
+		}
+		for _, id := range spec.Targets {
+			if _, found := spec.settlementBaseline(id); !found {
+				return Spec{}, invalid("The next-idle condition requires a settlement revision for each target.")
+			}
+		}
 	}
 	if spec.Timeout == 0 {
 		spec.Timeout = DefaultSessionTimeout
@@ -162,22 +187,55 @@ func sessionKey(spec Spec) string {
 	if spec.Kind != KindSession {
 		return ""
 	}
-	return strings.Join(spec.Targets, ",") + "\x00" + strings.Join(spec.States, ",")
+	key := strings.Join(spec.Targets, ",") + "\x00" + strings.Join(spec.States, ",")
+	if !slices.Contains(spec.States, TargetStateNextIdle) {
+		return key
+	}
+	var result strings.Builder
+	result.WriteString(key)
+	for _, id := range spec.Targets {
+		revision, _ := spec.settlementBaseline(id)
+		result.WriteByte(0)
+		result.WriteString(strconv.FormatInt(revision, 10))
+	}
+	return result.String()
+}
+
+func (spec Spec) settlementBaseline(id string) (int64, bool) {
+	for _, scope := range spec.TargetScopes {
+		if scope.SessionID == id {
+			return scope.SettledRevision, true
+		}
+	}
+	return 0, false
 }
 
 // targetMatched reports whether status counts toward spec's condition. A session with open work of
 // its own reports "waiting", which deliberately does not count as idle: it is not finished.
 func targetMatched(status TargetStatus, spec Spec) bool {
 	switch status.State {
-	case TargetStateStopped, TargetStateFailed, TargetStateGone:
+	case TargetStateFailed:
+		if !status.TurnFailed || !slices.Contains(spec.States, TargetStateNextIdle) {
+			return true
+		}
+		return settledAfterBaseline(status, spec)
+	case TargetStateStopped, TargetStateGone:
 		return true
 	case TargetStateInterrupted:
 		return spec.Until == UntilAll || slices.Contains(spec.States, TargetStateStopped)
-	case TargetStateDone:
-		return slices.Contains(spec.States, TargetStateIdle)
+	case TargetStateDone, TargetStateIdle:
+		if !slices.Contains(spec.States, TargetStateNextIdle) {
+			return slices.Contains(spec.States, TargetStateIdle)
+		}
+		return settledAfterBaseline(status, spec)
 	default:
 		return slices.Contains(spec.States, status.State)
 	}
+}
+
+func settledAfterBaseline(status TargetStatus, spec Spec) bool {
+	baseline, found := spec.settlementBaseline(status.SessionID)
+	return found && status.SettledRevision > baseline
 }
 
 // EvaluateTargets marks each status and reports whether the condition holds. It is

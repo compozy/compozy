@@ -1,0 +1,55 @@
+---
+title: "Guias do runtime"
+description: "Aprenda a executar, diagnosticar e coordenar trabalho real no CompozyOS sem precisar ler toda a referência antes."
+---
+
+Os guias do runtime partem de problemas específicos. Use-os quando souber o que deseja fazer e precisar de um caminho direto e confiável pelo daemon, pela CLI, pela API e pela interface web.
+
+<OperatorNote label="Como usar estes guias">
+  Comece pelo guia da sua tarefa. Quando precisar de flags, campos ou valores de status exatos, siga
+  os links para as referências geradas da CLI e da API.
+</OperatorNote>
+
+## Escolha a tarefa
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/guides/build-your-first-extension"
+    label="Desenvolver"
+    title="Crie sua primeira extensão"
+    description="Gere a estrutura, vincule a extensão e execute-a em três comandos. Depois, edite e recarregue para continuar o desenvolvimento."
+    meta="Início rápido"
+  />
+  <GuideCard
+    href="/docs/guides/watch-new-github-issues"
+    label="Automatizar"
+    title="Monitore novas issues do GitHub"
+    description="Adicione a fonte Novas issues do GitHub a um agente sempre ativo. Ele só se manifesta quando chega uma issue sem responsável."
+    meta="Tutorial"
+  />
+  <GuideCard
+    href="/docs/guides/choose-an-operator-surface"
+    label="Operar"
+    title="Escolha a interface de controle"
+    description="Saiba quando usar CLI, HTTP/SSE, UDS ou a interface web em operações de pessoas, scripts e agentes."
+    meta="Guia de decisão"
+  />
+  <GuideCard
+    href="/docs/guides/debug-a-failed-session"
+    label="Corrigir"
+    title="Diagnostique uma sessão que falhou ou travou"
+    description="Consulte a saúde do daemon, o status da sessão, o histórico de eventos, as opções de reparo e os arquivos do runtime."
+    meta="Solução de problemas"
+  />
+</GuideGrid>
+
+## O que você encontra aqui
+
+Os guias ajudam o operador a alcançar os objetivos a seguir.
+
+- Escolher a interface do CompozyOS adequada a cada tarefa e a quem a executa.
+- Recuperar o estado de uma sessão ou do daemon com base nos eventos registrados.
+- Transferir trabalho entre sessões com tarefas persistentes.
+- Consultar a referência gerada da CLI ou da API quando um cenário exigir a sintaxe exata.
+
+Se você está começando com o CompozyOS, siga o [Início rápido](/docs/getting-started/quick-start). Para detalhes técnicos, consulte a [Referência da CLI](/docs/cli) e a [Referência da API](/docs/api).

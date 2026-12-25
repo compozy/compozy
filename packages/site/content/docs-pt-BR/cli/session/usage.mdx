@@ -1,0 +1,58 @@
+---
+title: "compozy session usage"
+description: "Mostrar tokens, contexto e origem dos custos da sessão"
+---
+
+## compozy session usage
+
+Mostrar tokens, contexto e origem dos custos da sessão
+
+```
+compozy session usage <session-id> [flags]
+```
+
+### Exemplos
+
+```
+  # Mostrar os totais efetivos de tokens e custos
+  compozy session usage sess_1234
+
+  # Ler o contrato de uso em JSON para scripts
+  compozy session usage sess_1234 -o json
+
+  # Inspecionar cada turno e marcador de compactação nativa
+  compozy session usage sess_1234 --turns
+```
+
+### Opções
+
+```
+  -h, --help    ajuda para usage
+      --turns   Mostrar uso, entregas e marcadores de compactação nativa por turno
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session usage <session-id> -o json
+```

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button, DropdownMenuItem, Spinner } from "@compozy/ui";
@@ -28,10 +30,12 @@ import { MarketplaceServerStatusWord } from "./marketplace-server-status-word";
  * control needs it — authorization pending, or the overflow opened — never for every row.
  */
 function MarketplaceInstalledServerTrail(props: MarketplaceInstalledTrailProps) {
+  const locale = useLocale();
+
   const { item, pending = false, liveDataEnabled = true } = props;
   const { extension } = item;
   const [menuOpened, setMenuOpened] = useState(false);
-  const resolved = installedExtensionServerStatus(extension);
+  const resolved = installedExtensionServerStatus(extension, locale);
   const target = resolved?.server ?? extension.mcp_servers[0];
   const published = Boolean(target?.runtime_name?.trim());
   const needsAuthorization = resolved?.status.key === "needs_authorization";
@@ -69,7 +73,7 @@ function MarketplaceInstalledServerTrail(props: MarketplaceInstalledTrailProps) 
                 if (live.server) override.openEdit(live.server);
               }}
             >
-              Edit server configuration
+              {m.marketplace_edit_server_configuration({}, { locale })}
             </DropdownMenuItem>
           ) : null
         }
@@ -100,6 +104,8 @@ function MarketplaceInstalledServerLeading({
   pending: boolean;
   onAuthorize: (entry: SettingsMCPServerEntry, trigger: HTMLElement) => void;
 }) {
+  const locale = useLocale();
+
   const { extension } = item;
   const published = Boolean(target?.runtime_name?.trim());
   const needsAuthorization = resolved?.status.key === "needs_authorization";
@@ -108,14 +114,17 @@ function MarketplaceInstalledServerLeading({
     resolved?.status.key === "needs_configuration"
       ? `marketplace-installed-needs-configuration-${extension.name}`
       : `marketplace-installed-server-status-${extension.name}`;
+  if (!resolved) return null;
   return (
-    <>
-      {resolved ? (
-        <MarketplaceServerStatusWord data-testid={statusTestId} view={resolved.status} />
-      ) : null}
+    // One flex item, so a narrow row wraps the status and the action that repairs it together.
+    <span className="inline-flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <MarketplaceServerStatusWord data-testid={statusTestId} view={resolved.status} />
       {needsAuthorization && published && target ? (
         <Button
-          aria-label={`Authorize ${target.name} for ${name}`}
+          aria-label={m.marketplace_authorize_name_for_name2(
+            { name: target.name, name2: name },
+            { locale }
+          )}
           data-testid={`marketplace-installed-authorize-${extension.name}`}
           disabled={pending || !live.server}
           onClick={event => {
@@ -129,9 +138,9 @@ function MarketplaceInstalledServerLeading({
           {live.query.isPending && !live.server ? (
             <Spinner aria-hidden="true" className="size-3.5" />
           ) : null}
-          Authorize
+          {m.marketplace_authorize({}, { locale })}
         </Button>
       ) : null}
-    </>
+    </span>
   );
 }

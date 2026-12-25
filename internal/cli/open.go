@@ -2,10 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"net"
 	"os/exec"
 	"runtime"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -16,22 +17,22 @@ func newOpenCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   openCommandKey,
 		Short: "Open the CompozyOS web UI in the default browser",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			runtimeContext, err := loadRuntimeContext(deps)
-			if err != nil {
-				return err
-			}
-			client, err := deps.newClient(runtimeContext.Target)
+			client, err := clientFromDeps(deps)
 			if err != nil {
 				return err
 			}
 			status, err := client.DaemonStatus(ctx)
 			if err != nil {
-				return fmt.Errorf("open: daemon is not running: %w", err)
+				return wrapCLIError("open: daemon is not running", err)
 			}
 			webURL, err := webUIURL(status)
 			if err != nil {
+				return err
+			}
+			if err := writeCommandOutput(cmd, openBundle(webURL)); err != nil {
 				return err
 			}
 			return deps.openBrowser(ctx, webURL)
@@ -39,14 +40,30 @@ func newOpenCommand(deps commandDeps) *cobra.Command {
 	}
 }
 
-func webUIURL(status DaemonStatus) (string, error) {
-	if status.HTTPHost == "" || status.HTTPPort == 0 {
-		return "", errors.New("open: daemon did not report a valid HTTP address")
+// openBundle gives the URL to a person whose browser does not open.
+func openBundle(webURL string) outputBundle {
+	return outputBundle{
+		jsonValue: struct {
+			URL string `json:"url"`
+		}{URL: webURL},
+		human: func() (string, error) { return webURL, nil },
+		toon: func() (string, error) {
+			return renderToonObject(openCommandKey, []string{"url"}, []string{webURL}), nil
+		},
 	}
-	return fmt.Sprintf("http://%s:%d", status.HTTPHost, status.HTTPPort), nil
 }
 
+func webUIURL(status DaemonStatus) (string, error) {
+	if status.HTTPHost == "" || status.HTTPPort == 0 {
+		return "", cliErrorf("open: daemon did not report a valid HTTP address")
+	}
+	host := strings.Trim(status.HTTPHost, "[]")
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(status.HTTPPort)), nil
+}
+
+// openBrowser does not wait for the opener, so the end of this command must not stop it.
 func openBrowser(ctx context.Context, url string) error {
+	ctx = context.WithoutCancel(ctx)
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case platformDarwin:

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { MenubarContent, MenubarItem, MenubarMenu } from "@compozy/ui";
 
 import { usePaletteRegistry } from "../../hooks/use-palette-registry";
@@ -17,6 +19,7 @@ export interface CompozyMenuProps {
 
 /** The system menu on the CompozyOS mark: identity plus the settings surfaces. */
 export function CompozyMenu({ trigger, open, onOpenChange, onRun, onAbout }: CompozyMenuProps) {
+  const locale = useLocale();
   const registry = usePaletteRegistry();
   const has = (commandId: string) => registry.byId.has(commandId);
   return (
@@ -29,7 +32,7 @@ export function CompozyMenu({ trigger, open, onOpenChange, onRun, onAbout }: Com
               id: "about",
               content: (
                 <MenubarItem data-testid="os-menu-about" onClick={onAbout}>
-                  About CompozyOS…
+                  {m.shell_about_compozy_os({}, { locale })}
                 </MenubarItem>
               ),
             },

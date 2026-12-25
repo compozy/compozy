@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,80 @@ func TestClarifyBridgeLifecycle(t *testing.T) {
 			awaitClarifyResult(t, result)
 		})
 	}
+
+	t.Run("Should project the multiple mode and truncation count", func(t *testing.T) {
+		t.Parallel()
+
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Second, publisher)
+		scope := testClarifyScope()
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{
+			Question:         "Which checks?",
+			Choices:          []string{"Lint", "Unit", "E2E"},
+			Multiple:         true,
+			TruncatedChoices: 2,
+		})
+		event := publisher.await(t)
+		encoded, err := json.Marshal(event)
+		if err != nil {
+			t.Fatalf("marshal pending event: %v", err)
+		}
+		for _, leaked := range []string{"multiple", "truncated_choices"} {
+			if strings.Contains(string(encoded), leaked) {
+				t.Fatalf("pending event leaked %q: %s", leaked, encoded)
+			}
+		}
+		pending := awaitPendingClarification(t, bridge, scope)
+		if !pending[0].Multiple || pending[0].TruncatedChoices != 2 {
+			t.Fatalf("Pending() = %#v, want multiple with 2 truncated", pending[0])
+		}
+		answer, err := bridge.Answer(
+			testutil.Context(t),
+			scope,
+			pending[0].RequestID,
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2, 0}},
+		)
+		if err != nil {
+			t.Fatalf("Answer(choice set) error = %v", err)
+		}
+		if !slices.Equal(answer.ChoiceIndices, []int{2, 0}) || answer.ResolvedAnswer != "Lint, E2E" {
+			t.Fatalf("Answer(choice set) = %#v", answer)
+		}
+		got := awaitClarifyResult(t, result)
+		if got.err != nil || !slices.Equal(got.answer.ChoiceIndices, []int{2, 0}) {
+			t.Fatalf("Ask() = %#v, want the marked set", got)
+		}
+		resolved := publisher.await(t)
+		if resolved.Status != toolspkg.ClarifyStatusResolved || resolved.Answer == nil ||
+			!slices.Equal(resolved.Answer.ChoiceIndices, []int{2, 0}) {
+			t.Fatalf("resolved event = %#v, want the marked set", resolved)
+		}
+	})
+
+	t.Run("Should reject the wrong answer shape for the projected mode", func(t *testing.T) {
+		t.Parallel()
+
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Second, publisher)
+		scope := testClarifyScope()
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{
+			Question: "Which checks?",
+			Choices:  []string{"Lint", "Unit"},
+			Multiple: true,
+		})
+		publisher.await(t)
+		pending := awaitPendingClarification(t, bridge, scope)
+		if _, err := bridge.Answer(
+			testutil.Context(t),
+			scope,
+			pending[0].RequestID,
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: new(0)},
+		); !errors.Is(err, toolspkg.ErrClarifyInvalid) {
+			t.Fatalf("Answer(single index) error = %v, want %v", err, toolspkg.ErrClarifyInvalid)
+		}
+		bridge.CancelSession(scope.SessionID)
+		awaitClarifyResult(t, result)
+	})
 
 	t.Run("Should resolve a bounded choice and release the blocked caller", func(t *testing.T) {
 		t.Parallel()
@@ -398,6 +473,76 @@ func TestClarifyBridgeFailurePaths(t *testing.T) {
 		bridge.CancelSession(scope.SessionID)
 		awaitClarifyResult(t, result)
 	})
+
+	t.Run("Should ask, list, and answer a User-scope question", func(t *testing.T) {
+		t.Parallel()
+
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Second, publisher)
+		scope := testClarifyScope()
+		scope.WorkspaceID = ""
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{Question: "Continue?"})
+		pendingEvent := publisher.await(t)
+		if err := pendingEvent.Validate(); err != nil || pendingEvent.Request.WorkspaceID != "" {
+			t.Fatalf("pending event = %#v, Validate() = %v, want valid User-scope event", pendingEvent, err)
+		}
+		pending := awaitPendingClarification(t, bridge, scope)
+		answer, err := bridge.Answer(
+			testutil.Context(t),
+			scope,
+			pending[0].RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "yes"},
+		)
+		if err != nil || answer.Text != "yes" {
+			t.Fatalf("Answer() = %#v, %v, want yes", answer, err)
+		}
+		if got := awaitClarifyResult(t, result); got.err != nil || got.answer.Text != "yes" {
+			t.Fatalf("Ask() result = %#v, want yes", got)
+		}
+		if resolved := publisher.await(t); resolved.Validate() != nil ||
+			resolved.Status != toolspkg.ClarifyStatusResolved {
+			t.Fatalf("resolved event = %#v, want valid resolved User-scope event", resolved)
+		}
+	})
+
+	for _, tc := range []struct {
+		name          string
+		askWorkspace  string
+		callWorkspace string
+	}{
+		{name: "a project caller for a User-scope question", askWorkspace: "", callWorkspace: "workspace-one"},
+		{name: "a User-scope caller for a project question", askWorkspace: "workspace-one", callWorkspace: ""},
+	} {
+		t.Run("Should hide and reject "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			publisher := newClarifyPublisherStub()
+			bridge := newTestClarifyBridge(t, time.Second, publisher)
+			scope := testClarifyScope()
+			scope.WorkspaceID = tc.askWorkspace
+			result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{Question: "Continue?"})
+			publisher.await(t)
+			caller := scope
+			caller.WorkspaceID = tc.callWorkspace
+			caller.Operator = true
+			pending, err := bridge.Pending(testutil.Context(t), caller)
+			if err != nil || len(pending) != 0 {
+				t.Fatalf("Pending(cross-scope) = %#v, %v, want empty", pending, err)
+			}
+			_, err = bridge.Answer(
+				testutil.Context(t),
+				caller,
+				"clarify-request",
+				toolspkg.ClarifyAnswerRequest{Text: "yes"},
+			)
+			if !errors.Is(err, toolspkg.ErrClarifyNotFound) {
+				t.Fatalf("Answer(cross-scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
+			}
+			assertClarifyBlocked(t, result)
+			bridge.CancelSession(scope.SessionID)
+			awaitClarifyResult(t, result)
+		})
+	}
 
 	t.Run("Should cancel and join callers before closing", func(t *testing.T) {
 		t.Parallel()
@@ -1025,4 +1170,206 @@ func equalClarifyStatuses(left, right []toolspkg.ClarifyStatus) bool {
 		}
 	}
 	return true
+}
+
+var _ clarifyAnswerPublisher = (*resumableClarifyPublisher)(nil)
+
+type resumableClarifyPublisher struct {
+	*clarifyPublisherStub
+	delivered chan string
+}
+
+func (p *resumableClarifyPublisher) PublishClarifyAnswer(
+	ctx context.Context,
+	event toolspkg.ClarifyEvent,
+	scope toolspkg.Scope,
+	deliver func(),
+) (func(), error) {
+	if err := p.PublishClarifyEvent(ctx, event); err != nil {
+		return nil, fmt.Errorf("publish test clarification answer: %w", err)
+	}
+	deliver()
+	return func() { p.delivered <- scope.RunID }, nil
+}
+
+func TestClarifyQuestionnaireLifecycle(t *testing.T) {
+	t.Parallel()
+	t.Run("Should release a blocking batch only after successful cancellation", func(t *testing.T) {
+		t.Parallel()
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, 0, publisher)
+		scope := testClarifyScope()
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{Questions: []toolspkg.ClarifyItem{
+			{Question: "Format?", Choices: []string{"A", "B"}, Recommended: new(0)}, {Question: "Name?"},
+		}})
+		pending := awaitPendingClarification(t, bridge, scope)[0]
+		if pending.Mode != toolspkg.ClarifyModeBlocking || pending.Question != "Format?" ||
+			len(pending.Questions) != 2 {
+			t.Fatalf("pending = %#v", pending)
+		}
+		pending.Questions[0].Choices[0] = "tampered"
+		*pending.Questions[0].Recommended = 1
+		second := awaitPendingClarification(t, bridge, scope)[0]
+		if second.Questions[0].Choices[0] != "A" || *second.Questions[0].Recommended != 0 {
+			t.Fatal("mutation escaped pending clone")
+		}
+		if _, err := bridge.Answer(
+			t.Context(),
+			scope,
+			pending.RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "only one"},
+		); !errors.Is(
+			err,
+			toolspkg.ErrClarifyInvalid,
+		) {
+			t.Fatalf("partial answer = %v", err)
+		}
+		persistErr := errors.New("persistence unavailable")
+		publisher.failNext(toolspkg.ClarifyStatusCanceled, persistErr)
+		cancel := toolspkg.ClarifyAnswerRequest{Cancel: true}
+		if _, err := bridge.Answer(t.Context(), scope, pending.RequestID, cancel); !errors.Is(err, persistErr) {
+			t.Fatalf("cancellation error = %v, want %v", err, persistErr)
+		}
+		assertClarifyBlocked(t, result)
+		response, err := bridge.Answer(t.Context(), scope, pending.RequestID, cancel)
+		if err != nil || response.Outcome != "canceled" || !response.Canceled {
+			t.Fatalf("cancel = %#v, %v", response, err)
+		}
+		if got := awaitClarifyResult(
+			t,
+			result,
+		); got.err != nil || !got.answer.Canceled || got.answer.Fallback ||
+			len(got.answer.Answers) != 0 {
+			t.Fatalf("operator cancel = %#v", got)
+		}
+		if got := publisher.statuses(); !equalClarifyStatuses(
+			got,
+			[]toolspkg.ClarifyStatus{toolspkg.ClarifyStatusPending, toolspkg.ClarifyStatusCanceled},
+		) {
+			t.Fatalf("statuses = %v", got)
+		}
+	})
+	t.Run("Should detach only native optional requests and deliver one ordered continuation", func(t *testing.T) {
+		t.Parallel()
+		pub := &resumableClarifyPublisher{newClarifyPublisherStub(), make(chan string, 1)}
+		bridge := newTestClarifyBridge(t, time.Minute, pub)
+		t.Cleanup(func() {
+			if err := bridge.Close(testutil.Context(t)); err != nil {
+				t.Errorf("close detached clarification bridge: %v", err)
+			}
+		})
+		scope := testClarifyScope()
+		scope.RunID, scope.Generation = "parent-run", 1
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		result := askClarificationWithContext(
+			ctx,
+			bridge,
+			scope,
+			toolspkg.ClarifyQuestion{Mode: toolspkg.ClarifyModeNonblocking, Questions: []toolspkg.ClarifyItem{
+				{Question: "Format?", Choices: []string{"Markdown", "PDF"}}, {Question: "Title?"},
+			}},
+		)
+		got := awaitClarifyResult(t, result)
+		cancel()
+		if got.err != nil || !got.answer.Pending || got.answer.PendingRequestID == "" {
+			t.Fatalf("early return = %#v", got)
+		}
+		pending := awaitPendingClarification(t, bridge, scope)[0]
+		if pending.RequestID != got.answer.PendingRequestID {
+			t.Fatalf("pending ID = %s", pending.RequestID)
+		}
+		if _, err := bridge.Ask(
+			t.Context(),
+			scope,
+			toolspkg.ClarifyQuestion{Question: "Blocking follow-up?"},
+		); !errors.Is(
+			err,
+			toolspkg.ErrClarifyPending,
+		) {
+			t.Fatalf("second request while optional questionnaire is pending = %v", err)
+		}
+		r, err := bridge.Answer(
+			t.Context(),
+			scope,
+			pending.RequestID,
+			toolspkg.ClarifyAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{
+				{ChoiceIndex: new(1)}, {Text: "Spec"},
+			}},
+		)
+		if err != nil || len(r.Answers) != 2 || r.ResolvedAnswer != "1. Format?\nAnswer: PDF\n2. Title?\nAnswer: Spec" {
+			t.Fatalf("answer = %#v, %v", r, err)
+		}
+		select {
+		case id := <-pub.delivered:
+			if id != scope.RunID {
+				t.Fatalf("run = %s", id)
+			}
+		default:
+			t.Fatal("no continuation wake")
+		}
+	})
+	t.Run("Should detach a User-scope nonblocking request and deliver its continuation", func(t *testing.T) {
+		t.Parallel()
+		pub := &resumableClarifyPublisher{newClarifyPublisherStub(), make(chan string, 1)}
+		bridge := newTestClarifyBridge(t, time.Minute, pub)
+		t.Cleanup(func() {
+			if err := bridge.Close(testutil.Context(t)); err != nil {
+				t.Errorf("close detached clarification bridge: %v", err)
+			}
+		})
+		scope := testClarifyScope()
+		scope.WorkspaceID = ""
+		scope.RunID, scope.Generation = "user-run", 1
+		got := awaitClarifyResult(t, askClarification(
+			t,
+			bridge,
+			scope,
+			toolspkg.ClarifyQuestion{Mode: toolspkg.ClarifyModeNonblocking, Question: "Title?"},
+		))
+		if got.err != nil || !got.answer.Pending || got.answer.PendingRequestID == "" {
+			t.Fatalf("early return = %#v", got)
+		}
+		pending := awaitPendingClarification(t, bridge, scope)[0]
+		if r, err := bridge.Answer(
+			t.Context(),
+			scope,
+			pending.RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "Spec"},
+		); err != nil || r.Text != "Spec" {
+			t.Fatalf("answer = %#v, %v", r, err)
+		}
+		select {
+		case id := <-pub.delivered:
+			if id != scope.RunID {
+				t.Fatalf("run = %s", id)
+			}
+		default:
+			t.Fatal("no continuation wake")
+		}
+	})
+	t.Run("Should wait for an async provider response without returning a native pending sentinel", func(t *testing.T) {
+		t.Parallel()
+		bridge := newTestClarifyBridge(t, 0, newClarifyPublisherStub())
+		scope := testClarifyScope()
+		result := askClarification(
+			t,
+			bridge,
+			scope,
+			toolspkg.ClarifyQuestion{Mode: toolspkg.ClarifyModeNonblocking, Question: "Example?"},
+		)
+		pending := awaitPendingClarification(t, bridge, scope)[0]
+		assertClarifyBlocked(t, result)
+		if _, err := bridge.Answer(
+			t.Context(),
+			scope,
+			pending.RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "demo"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if got := awaitClarifyResult(t, result); got.err != nil || got.answer.Text != "demo" {
+			t.Fatalf("response = %#v", got)
+		}
+	})
 }

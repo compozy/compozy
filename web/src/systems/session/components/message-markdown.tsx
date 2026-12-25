@@ -1,4 +1,6 @@
-import { memo, type ImgHTMLAttributes, type ReactNode } from "react";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
+import { memo, use, type ImgHTMLAttributes, type ReactNode } from "react";
 
 import {
   StreamMarkdown,
@@ -11,7 +13,7 @@ import {
 import { usePrefersReducedMotion } from "@/components/assistant-ui/hooks/use-prefers-reduced-motion";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useFilePathLinks } from "../hooks/use-file-path-links";
-import { FilePathLinksContext } from "../lib/file-path-links-context";
+import { FilePathLinksContext, FilePathLinksProvidedContext } from "../lib/file-path-links-context";
 import { FilePathAnchor, FilePathInlineCode, FilePathLocalLink } from "./file-path-link";
 import { useSmoothStreamedText } from "../hooks/use-smooth-streamed-text";
 import { useSmoothStreamingPreference } from "../hooks/use-smooth-streaming-preference";
@@ -22,12 +24,14 @@ function MessageImageReference({
   src,
   alt,
 }: ImgHTMLAttributes<HTMLImageElement> | Record<string, unknown>) {
+  const locale = useLocale();
+
   const pending = src === "streamdown:incomplete-image";
   const path = typeof src === "string" && !pending ? src : "";
-  const label = typeof alt === "string" && alt ? alt : "image";
+  const label = typeof alt === "string" && alt ? alt : m.transcript_cards_image({}, { locale });
   return (
     <span title={path} aria-busy={pending || undefined}>
-      [image: {label}]
+      {m.transcript_cards_image_2({}, { locale })} {label}]
       {path ? (
         <>
           {" "}
@@ -163,12 +167,18 @@ export const MessageMarkdown = memo(
       );
     // Path links resolve against a session's root, so they exist only inside its transcript;
     // anywhere else (no session) the markdown stays plain and needs no Query or router context.
+    // Inside `SessionChatRuntimeProvider`, `FilePathLinksContext` is hoisted once per session
+    // instead of mounting five hooks per message.
     const inSession = useSessionRuntimeRenderContext() !== null;
-    return openPaths && inSession ? (
-      <FilePathLinksScope>{render}</FilePathLinksScope>
-    ) : (
-      render(PLAIN_MARKDOWN_PROPS)
-    );
+    const hasHoistedLinks = use(FilePathLinksProvidedContext);
+    const hoistedLinks = use(FilePathLinksContext);
+    if (openPaths && inSession) {
+      if (hasHoistedLinks) {
+        return render(hoistedLinks ? FILE_PATH_MARKDOWN_PROPS : PLAIN_MARKDOWN_PROPS);
+      }
+      return <FilePathLinksScope>{render}</FilePathLinksScope>;
+    }
+    return render(PLAIN_MARKDOWN_PROPS);
   },
   (prev, next) =>
     prev.content === next.content &&

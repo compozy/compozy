@@ -32,8 +32,10 @@ func ValidateWorktreeRemovalBatch(request contract.RemoveWorktreesRequest) error
 	return nil
 }
 
+// RemoveWorktreeBatch removes each target in order. profileID owns the hooks of targets that have no record.
 func RemoveWorktreeBatch(
-	ctx context.Context, service WorktreeService, workspaceID string, request contract.RemoveWorktreesRequest,
+	ctx context.Context, service WorktreeService, workspaceID, profileID string,
+	request contract.RemoveWorktreesRequest,
 	authorize func(*worktree.Worktree) error, formatError func(error) string,
 ) contract.RemoveWorktreesResponse {
 	if formatError == nil {
@@ -45,14 +47,16 @@ func RemoveWorktreeBatch(
 		DryRun: request.DryRun, Results: make([]contract.WorktreeRemovalResult, 0, len(request.Targets)),
 	}
 	for _, target := range request.Targets {
-		result := removeWorktreeBatchItem(ctx, service, workspaceID, target, request, authorize, formatError)
+		result := removeWorktreeBatchItem(
+			ctx, service, workspaceID, profileID, target, request, authorize, formatError,
+		)
 		response.Results = append(response.Results, result)
 	}
 	return response
 }
 
 func removeWorktreeBatchItem(
-	ctx context.Context, service WorktreeService, workspaceID string, target contract.WorktreeRemovalTarget,
+	ctx context.Context, service WorktreeService, workspaceID, profileID string, target contract.WorktreeRemovalTarget,
 	request contract.RemoveWorktreesRequest, authorize func(*worktree.Worktree) error, formatError func(error) string,
 ) contract.WorktreeRemovalResult {
 	result := contract.WorktreeRemovalResult{Target: target, State: "removed"}
@@ -91,7 +95,7 @@ func removeWorktreeBatchItem(
 		refusalResult, err = service.Remove(ctx, workspaceID, ref, request.Force)
 	default:
 		refusalResult, err = service.RemoveDiscovered(ctx, workspaceID, target.Path, worktree.RemoveDiscoveredOptions{
-			Force: request.Force, ExpectStale: target.ExpectStale,
+			ProfileID: profileID, Force: request.Force, ExpectStale: target.ExpectStale,
 		})
 	}
 	if err != nil || refusalResult != nil {
@@ -172,12 +176,16 @@ func (h *BaseHandlers) RemoveWorktrees(c *gin.Context) {
 		return nil
 	}
 	// Discovered paths have no owner; require the ordinary mutation profile once.
+	profileID := ""
 	for _, target := range request.Targets {
 		if target.Path != "" {
-			if _, err := h.resolveProfileMutationScope(c); err != nil {
+			selection, err := h.resolveProfileMutationScope(c)
+			if err != nil {
 				h.respondProfileReadScopeError(c, err)
 				return
 			}
+			profileID = selection.ProfileID
+			break
 		}
 	}
 	formatError := func(err error) string {
@@ -187,6 +195,8 @@ func (h *BaseHandlers) RemoveWorktrees(c *gin.Context) {
 	}
 	c.JSON(
 		http.StatusOK,
-		RemoveWorktreeBatch(c.Request.Context(), h.Worktrees, scope.RegistryID, request, authorize, formatError),
+		RemoveWorktreeBatch(
+			c.Request.Context(), h.Worktrees, scope.RegistryID, profileID, request, authorize, formatError,
+		),
 	)
 }

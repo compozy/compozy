@@ -48,7 +48,7 @@ func (h *BaseHandlers) CreateAppToken(c *gin.Context) {
 		RespondAppTokenError(c, err, false)
 		return
 	}
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.Header("Referrer-Policy", "no-referrer")
 	h.logAppTokenMutation(c, "app_token.created", issued.Token, 0)
 	c.JSON(

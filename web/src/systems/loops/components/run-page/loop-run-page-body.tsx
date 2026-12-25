@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { GoalTurnsRead } from "../../hooks/use-goal-turns";
 import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
@@ -234,6 +236,8 @@ export function LoopRunPageBody({
   onForkGeneration,
   ...frameProps
 }: LoopRunPageBodyProps) {
+  const locale = useLocale();
+
   const [inspectLane, setInspectLane] = useState<LoopInspectLane>("graph");
   // The briefing and the progress card exist only once the briefing has been read.
   const briefingPending = briefingRead?.isLoading === true && registers.briefing === null;
@@ -260,7 +264,7 @@ export function LoopRunPageBody({
                 outcome={registers.outcome}
               />
             ) : briefingPending ? (
-              <SkeletonRegion label="Loading run status">
+              <SkeletonRegion label={m.loops_loading_run_status({}, { locale })}>
                 <LoopRunBriefingSkeleton />
               </SkeletonRegion>
             ) : null}
@@ -375,7 +379,7 @@ export function LoopRunPageBody({
                 variant="ghost"
               >
                 <Search aria-hidden="true" />
-                Inspect
+                {m.loops_inspect({}, { locale })}
               </Button>
             </div>
           </div>

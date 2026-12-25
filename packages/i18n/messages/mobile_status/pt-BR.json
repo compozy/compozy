@@ -1,0 +1,18 @@
+{
+    "mobile_status_needs_you": "Precisa de você",
+    "mobile_status_needs_attention": "Requer atenção",
+    "mobile_status_needs_your_answer": "Aguarda sua resposta",
+    "mobile_status_needs_your_approval": "Aguarda sua aprovação",
+    "mobile_status_failed": "Falhou",
+    "mobile_status_stuck": "Travada",
+    "mobile_status_having_trouble": "Com problemas",
+    "mobile_status_working": "Trabalhando",
+    "mobile_status_waiting_on_sessions": "Aguardando sessões",
+    "mobile_status_monitoring": "Monitorando",
+    "mobile_status_done": "Concluída",
+    "mobile_status_idle": "Ociosa",
+    "mobile_status_stopped": "Parada",
+    "mobile_status_unknown": "Desconhecida",
+    "mobile_status_new_session": "Nova sessão",
+    "mobile_status_all_projects": "Todos os projetos"
+}

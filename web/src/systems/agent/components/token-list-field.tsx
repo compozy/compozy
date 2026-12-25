@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 import { useId, useState, type KeyboardEvent } from "react";
 
@@ -14,6 +16,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  isImeKey,
 } from "@compozy/ui";
 
 import { appendAgentCreateTokens, removeAgentCreateToken } from "../lib/agent-create-draft";
@@ -45,6 +48,8 @@ export function TokenListField({
   testId,
   values,
 }: TokenListFieldProps) {
+  const locale = useLocale();
+
   const inputId = useId();
   const [inputValue, setInputValue] = useState("");
 
@@ -55,6 +60,7 @@ export function TokenListField({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Enter" || event.key === ",") {
       event.preventDefault();
       commit();
@@ -66,7 +72,9 @@ export function TokenListField({
       {help ? (
         <FieldHeader>
           <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
-          <HelpTip label={`About ${label.toLowerCase()}`}>{help}</HelpTip>
+          <HelpTip label={m.agent_about_value({ value: String(label.toLowerCase()) }, { locale })}>
+            {help}
+          </HelpTip>
         </FieldHeader>
       ) : (
         <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
@@ -97,7 +105,7 @@ export function TokenListField({
         />
         <InputGroupAddon align="inline-end">
           <InputGroupButton
-            aria-label={"Add " + label.toLowerCase()}
+            aria-label={m.agent_add({}, { locale }) + label.toLowerCase()}
             data-testid={testId + "-add"}
             disabled={disabled || inputValue.trim().length === 0}
             aria-disabled={readOnly || undefined}
@@ -113,7 +121,7 @@ export function TokenListField({
           {values.map(value => (
             <CommandSelectChip
               aria-disabled={readOnly || undefined}
-              aria-label={readOnly ? undefined : "Remove " + value}
+              aria-label={readOnly ? undefined : m.agent_remove_9({}, { locale }) + value}
               disabled={disabled}
               key={value}
               onRemove={

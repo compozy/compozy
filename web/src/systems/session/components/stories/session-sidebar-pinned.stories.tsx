@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { expect, fn, within } from "storybook/test";
@@ -89,9 +90,16 @@ export const PinnedLocation: Story = {
     view: sessionListViewFixture({
       ...ProvenanceThreads.args!.view!,
       allProjects: true,
-      badgeOf: session => workspaceBadgeIdentity(session.workspace_id, NAMES),
       pinned: { sessions: PINS, loading: false, failed: false, more: false, retry: fn() },
     }),
+  },
+  render: function PinnedSidebar(args) {
+    const locale = useLocale();
+    const view = sessionListViewFixture({
+      ...args.view,
+      badgeOf: session => workspaceBadgeIdentity(session.workspace_id, NAMES, locale),
+    });
+    return <SessionSidebar {...args} view={view} />;
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

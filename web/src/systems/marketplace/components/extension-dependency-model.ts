@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import type { ExtensionDependency, ExtensionInstallPreview } from "@/systems/extensions";
 import type { ExtensionInstallRequest } from "../types";
 
@@ -7,16 +9,16 @@ export interface ExtensionDependencyGate {
   requiredBy: string[];
 }
 
-const SOURCE_LABEL: Record<string, string> = {
-  curated: "Curated catalog",
-  git: "Git URL",
-  github: "GitHub release",
-  local_path: "Local path",
-  marketplace: "Marketplace",
-};
+const sourceLabelForLocale = (locale = getLocale()): Record<string, string> => ({
+  curated: m.marketplace_curated_catalog({}, { locale }),
+  git: m.marketplace_git_url({}, { locale }),
+  github: m.marketplace_github_release({}, { locale }),
+  local_path: m.marketplace_local_path({}, { locale }),
+  marketplace: m.marketplace_marketplace({}, { locale }),
+});
 
-export function extensionDependencySourceLabel(source: string): string {
-  return SOURCE_LABEL[source] ?? source;
+export function extensionDependencySourceLabel(source: string, locale = getLocale()): string {
+  return sourceLabelForLocale(locale)[source] ?? source;
 }
 
 /**
@@ -53,22 +55,37 @@ export function blockedExtensionDependencies(
  * daemon's retry_command is the only command that can unblock it; without one, no update reaches
  * min_version and the copy must be reinstalled from a source that provides it.
  */
-export function extensionDependencyBlockedReason(dependency: ExtensionDependency): string | null {
-  const minVersion = dependency.min_version ?? "the required version";
+export function extensionDependencyBlockedReason(
+  dependency: ExtensionDependency,
+  locale = getLocale()
+): string | null {
+  const minVersion = dependency.min_version ?? m.marketplace_the_required_version({}, { locale });
   const run = dependency.retry_command;
   if (dependency.state === "installed_elsewhere") {
-    const copy = `Another profile or workspace uses a different copy of ${dependency.name}.`;
+    const copy = m.marketplace_another_profile_or_workspace_uses_a_different_copy(
+      { name: dependency.name },
+      { locale }
+    );
     return run
-      ? `${copy} Run ${run} first`
-      : `${copy} Reinstall it there from a source with ${minVersion} or later first`;
+      ? m.marketplace_copy_run_run_first({ copy, run }, { locale })
+      : m.marketplace_copy_reinstall_it_there_from_a_source_with({ copy, minVersion }, { locale });
   }
   if (dependency.state !== "version_unmet") return null;
   if (!dependency.installed_version) {
-    return `Its source has no version of ${dependency.name} at ${minVersion} or later`;
+    return m.marketplace_its_source_has_no_version_of_name_at(
+      { name: dependency.name, minVersion },
+      { locale }
+    );
   }
   return run
-    ? `Update ${dependency.name} to ${minVersion} or later first: run ${run}`
-    : `No update of ${dependency.name} reaches ${minVersion}. Reinstall it from a source with ${minVersion} or later first`;
+    ? m.marketplace_update_name_to_minversion_or_later_first_run(
+        { name: dependency.name, minVersion, run },
+        { locale }
+      )
+    : m.marketplace_no_update_of_name_reaches_minversion_reinstall_it(
+        { name: dependency.name, minVersion, minVersion3: minVersion },
+        { locale }
+      );
 }
 
 function installableDependencies(preview: Pick<ExtensionInstallPreview, "dependencies">) {

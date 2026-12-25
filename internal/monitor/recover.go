@@ -23,6 +23,13 @@ func (e *OwnerIneligibleError) Error() string {
 // recoveredMinTerminalWait keeps a re-armed terminal wait from starting already expired.
 const recoveredMinTerminalWait = time.Second
 
+// OwnerScheduler is an optional Owners extension that knows which owners can resume at the same time.
+// ScheduleOwners calls resume exactly once for each session, also after ctx ends, and returns when
+// every call has returned. Without it, recovery resumes one owner after another.
+type OwnerScheduler interface {
+	ScheduleOwners(ctx context.Context, sessionIDs []string, resume func(context.Context, string))
+}
+
 // Recover restores durable monitors after a daemon restart. It never reruns a
 // command: a timer resumes on its original deadline, a monitor that had already
 // fired is re-delivered under its stable message id, and a terminal that no
@@ -39,7 +46,6 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	touched := make(map[string]struct{})
 	restored := make(map[string]struct{})
-	verdicts := make(map[string]error)
 	var occupying []*entry
 	for _, record := range records {
 		item, cursorErr := s.entryFromRecord(record)
@@ -62,11 +68,7 @@ func (s *Service) Recover(ctx context.Context) error {
 	// Every record is registered before the first owner check, so an owner stopped at any point of the
 	// recovery cancels all of its monitors through the normal stop path instead of racing the pass.
 	retryCtxs := s.registerRecovering(occupying)
-	for _, item := range occupying {
-		if retryCtx, ok := retryCtxs[item]; ok {
-			s.recoverOne(ctx, retryCtx, item, verdicts)
-		}
-	}
+	s.recoverOwners(ctx, occupying, retryCtxs)
 	s.capRestoredHistory(restored)
 	s.pruneStore()
 	for sessionID := range touched {
@@ -83,9 +85,13 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	})
 	item := &entry{
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
-		sessionKey: sessionKey(Spec{Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States}),
-		profileID:  record.ProfileID, binding: record.OwnerBinding, version: record.Version,
-		ownerCheckFailedAt: record.OwnerCheckFailedAt,
+		sessionKey: sessionKey(Spec{
+			Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
+		}),
+		profileID: record.ProfileID, binding: record.OwnerBinding, version: record.Version,
+	}
+	if record.OwnerCheckFailedAt != nil {
+		item.ownerCheckFailedAt = *record.OwnerCheckFailedAt
 	}
 	if mon.Kind == KindPullRequest {
 		watch, err := decodePullRequestWatch(record.RepoKey, record.Cursor)
@@ -126,14 +132,45 @@ func (s *Service) bucketLocked(sessionID string) map[string]*entry {
 	return bucket
 }
 
+// recoverOwners checks each owner once per binding. One owner's monitors stay in order, while
+// different owners can resume together, because each resume can start a provider process.
+func (s *Service) recoverOwners(ctx context.Context, items []*entry, retryCtxs map[*entry]context.Context) {
+	owned := make(map[string][]*entry)
+	var sessionIDs []string
+	for _, item := range items {
+		if _, ok := retryCtxs[item]; !ok {
+			continue
+		}
+		sessionID := item.state.SessionID
+		if len(owned[sessionID]) == 0 {
+			sessionIDs = append(sessionIDs, sessionID)
+		}
+		owned[sessionID] = append(owned[sessionID], item)
+	}
+	recoverOwner := func(ctx context.Context, sessionID string) {
+		verdicts := make(map[string]error)
+		attempts := newOwnerAttempts()
+		for _, item := range owned[sessionID] {
+			s.recoverOne(ctx, retryCtxs[item], item, verdicts, attempts)
+		}
+	}
+	if scheduler, ok := s.owners.(OwnerScheduler); ok && len(sessionIDs) > 1 {
+		scheduler.ScheduleOwners(ctx, sessionIDs, recoverOwner)
+		return
+	}
+	for _, sessionID := range sessionIDs {
+		recoverOwner(ctx, sessionID)
+	}
+}
+
 func (s *Service) recoverOne(
-	ctx, retryCtx context.Context, item *entry, verdicts map[string]error,
+	ctx, retryCtx context.Context, item *entry, verdicts map[string]error, attempts *ownerAttempts,
 ) {
 	if s.applyOwnerOutcome(item, s.ownerVerdict(ctx, item, verdicts)) {
 		return
 	}
 	s.noteOwnerCheckFailed(item)
-	s.wg.Go(func() { s.retryOwnerResume(retryCtx, item) })
+	s.wg.Go(func() { s.retryOwnerResume(retryCtx, item, attempts) })
 }
 
 // noteOwnerCheckFailed persists the first transient owner-check failure, which anchors the retry horizon
@@ -194,47 +231,6 @@ func (s *Service) applyOwnerOutcome(item *entry, err error) bool {
 		s.closeRecovered(item, StatusInterrupted, ReasonOwnerPrefix+ineligible.Reason)
 	}
 	return true
-}
-
-// Transient owner-resume failures (a store read, a provider hiccup) are retried with backoff for as
-// long as the monitor itself would have lived (at least deliveryRetryWindow), so an outage at boot
-// does not drop a wake; only then is the monitor recorded as interrupted.
-const (
-	ownerResumeBackoff    = 2 * time.Second
-	ownerResumeBackoffMax = 30 * time.Second
-)
-
-func (s *Service) retryOwnerResume(ctx context.Context, item *entry) {
-	// The window is anchored on the first persisted failure, so restarts cannot extend it.
-	s.mu.Lock()
-	horizon := item.state.DeadlineAt
-	if floor := item.ownerCheckFailedAt.Add(deliveryRetryWindow); floor.After(horizon) {
-		horizon = floor
-	}
-	s.mu.Unlock()
-	backoff := ownerResumeBackoff
-	for s.now().Before(horizon) {
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		backoff = min(backoff*2, ownerResumeBackoffMax)
-		resumeCtx, cancel := context.WithTimeout(ctx, storeTimeout*6)
-		err := s.owners.Resume(resumeCtx, item.state.SessionID, item.binding)
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		if s.applyOwnerOutcome(item, err) {
-			s.notify(item.state.SessionID)
-			return
-		}
-	}
-	s.closeRecovered(item, StatusInterrupted, ReasonOwnerPrefix+"resume_failed")
-	s.notify(item.state.SessionID)
 }
 
 // ownerVerdict resumes each distinct owner binding once per recovery.
@@ -344,10 +340,18 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 				s.logInterrupted(item)
 			}
 		}()
+		var closeReason string
+		if mon.Kind == KindBrowser && mon.Reason == ReasonBrowserClosed {
+			closeReason = s.browserCloseReason(ctx, item, mon)
+		}
 		s.deliver(ctx, item, Notification{
 			Monitor: mon,
 			Outcome: Outcome{
-				Reason: mon.Reason, ExitCode: mon.ExitCode, OutputLost: mon.Kind == KindTerminal, Targets: mon.Targets,
+				CloseReason: closeReason,
+				Reason:      mon.Reason,
+				ExitCode:    mon.ExitCode,
+				OutputLost:  mon.Kind == KindTerminal,
+				Targets:     mon.Targets,
 			},
 		})
 		return
@@ -356,10 +360,12 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	spec := Spec{
 		WorkspaceID: item.workspaceID, ProfileID: item.profileID, SessionID: mon.SessionID, Kind: mon.Kind,
 		Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until, Pattern: mon.Pattern,
-		Targets: mon.TargetSessionIDs, States: mon.States,
+		Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
 	}
 	var watch Watch
 	switch mon.Kind {
+	case KindBrowser:
+		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonBrowserUnavailable}, nil }
 	case KindTimer:
 		spec.Delay = remaining
 	case KindSession:

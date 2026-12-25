@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -438,15 +439,28 @@ func TestFilesystemAttachmentStoreRetention(t *testing.T) {
 
 	t.Run("Should refresh pins again before reserving capacity for a new attachment", func(t *testing.T) {
 		t.Parallel()
+		now := time.Date(2026, time.August, 14, 7, 0, 0, 0, time.UTC)
 		retention := testAttachmentRetention()
-		retention.MaxCount = 1
+		retention.MaxCount = 2
+		retention.MaxAge = time.Hour
 		store := openTestAttachmentStore(t, filepath.Join(t.TempDir(), "session-attachments"), retention)
+		store.now = func() time.Time { return now }
+		// The expired sibling makes the first pass of the upload read the pins of the session.
+		expired, err := store.Put(t.Context(), PutRequest{
+			WorkspaceID: "ws_a", SessionID: "sess_queued", Name: "expired.txt", Data: []byte("expired"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(retention.MaxAge)
 		retained, err := store.Put(t.Context(), PutRequest{
 			WorkspaceID: "ws_a", SessionID: "sess_queued", Name: "queued.txt", Data: []byte("queued"),
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+		now = now.Add(time.Second)
+		store.retention.MaxCount = 1
 		reads := 0
 		store.retentionPins = retentionPinSourceFunc(func(context.Context, string) (map[string]struct{}, error) {
 			reads++
@@ -462,6 +476,7 @@ func TestFilesystemAttachmentStoreRetention(t *testing.T) {
 			t.Fatalf("Put() error = %v, want pinned capacity rejection", err)
 		}
 		assertAttachmentPresent(t, store, "ws_a", "sess_queued", retained.ID)
+		assertAttachmentMissing(t, store, "ws_a", "sess_queued", expired.ID)
 	})
 
 	t.Run("Should preserve pending-input pins until the queue releases them", func(t *testing.T) {
@@ -650,6 +665,168 @@ func TestFilesystemAttachmentStoreMetadataIntegrity(t *testing.T) {
 	})
 }
 
+func TestFilesystemAttachmentStoreIsolatesFailures(t *testing.T) {
+	t.Parallel()
+
+	damages := []struct {
+		name   string
+		damage func(t *testing.T, contentPath string)
+	}{
+		{
+			name: "Should keep the other attachments available beside a sidecar that does not match",
+			damage: func(t *testing.T, contentPath string) {
+				t.Helper()
+				if err := os.WriteFile(metaPath(contentPath), []byte("{}"), attachmentFileMode); err != nil {
+					t.Fatalf("WriteFile(sidecar) error = %v", err)
+				}
+			},
+		},
+		{
+			name: "Should keep the other attachments available beside an unreadable sidecar",
+			damage: func(t *testing.T, contentPath string) {
+				t.Helper()
+				if err := os.WriteFile(metaPath(contentPath), []byte("{"), attachmentFileMode); err != nil {
+					t.Fatalf("WriteFile(sidecar) error = %v", err)
+				}
+			},
+		},
+		{
+			name: "Should keep the other attachments available beside a symlink",
+			damage: func(t *testing.T, contentPath string) {
+				t.Helper()
+				target := filepath.Join(t.TempDir(), "outside")
+				if err := os.Rename(contentPath, target); err != nil {
+					t.Fatalf("Rename(content) error = %v", err)
+				}
+				if err := os.Symlink(target, contentPath); err != nil {
+					t.Fatalf("Symlink() error = %v", err)
+				}
+			},
+		},
+	}
+	for _, tc := range damages {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := filepath.Join(t.TempDir(), "session-attachments")
+			store := openTestAttachmentStore(t, root, testAttachmentRetention())
+			damaged, err := store.Put(t.Context(), PutRequest{
+				WorkspaceID: "ws_a", SessionID: "sess_1", Name: "damaged.txt", Data: []byte("damaged"),
+			})
+			if err != nil {
+				t.Fatalf("Put(damaged) error = %v", err)
+			}
+			healthy, err := store.Put(t.Context(), PutRequest{
+				WorkspaceID: "ws_a", SessionID: "sess_1", Name: "healthy.txt", Data: []byte("healthy"),
+			})
+			if err != nil {
+				t.Fatalf("Put(healthy) error = %v", err)
+			}
+			tc.damage(t, store.contentPath("ws_a", "sess_1", damaged.ID))
+
+			var logs bytes.Buffer
+			reopened, err := OpenFilesystemAttachmentStore(t.Context(), FilesystemStoreConfig{
+				Root: root, Retention: testAttachmentRetention(), Limits: testAttachmentLimits(),
+				Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+			})
+			if err != nil {
+				t.Fatalf("OpenFilesystemAttachmentStore() error = %v, want an open store", err)
+			}
+			if err := reopened.Sweep(t.Context()); err != nil {
+				t.Fatalf("Sweep() error = %v, want retention for the healthy attachments", err)
+			}
+			assertAttachmentPresent(t, reopened, "ws_a", "sess_1", healthy.ID)
+			uploaded, err := reopened.Put(t.Context(), PutRequest{
+				WorkspaceID: "ws_b", SessionID: "sess_2", Name: "later.txt", Data: []byte("later"),
+			})
+			if err != nil {
+				t.Fatalf("Put(later) error = %v", err)
+			}
+			assertAttachmentPresent(t, reopened, "ws_b", "sess_2", uploaded.ID)
+			assertCorruptAttachment(t, reopened, "ws_a", "sess_1", damaged.ID)
+			if warned := strings.Count(logs.String(), damaged.ID); warned != 1 {
+				t.Fatalf("warnings for the damaged attachment = %d, want 1:\n%s", warned, logs.String())
+			}
+		})
+	}
+
+	t.Run("Should keep a session whose pins are unreadable and serve the others", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, time.August, 14, 9, 0, 0, 0, time.UTC)
+		retention := testAttachmentRetention()
+		retention.MaxAge = time.Hour
+		root := filepath.Join(t.TempDir(), "session-attachments")
+		store := openTestAttachmentStore(t, root, retention)
+		store.now = func() time.Time { return now }
+		unreadable, err := store.Put(t.Context(), PutRequest{
+			WorkspaceID: "ws_a", SessionID: "sess_unreadable", Name: "a.txt", Data: []byte("unreadable pins"),
+		})
+		if err != nil {
+			t.Fatalf("Put(unreadable) error = %v", err)
+		}
+		expired, err := store.Put(t.Context(), PutRequest{
+			WorkspaceID: "ws_a", SessionID: "sess_expired", Name: "b.txt", Data: []byte("expired"),
+		})
+		if err != nil {
+			t.Fatalf("Put(expired) error = %v", err)
+		}
+		now = now.Add(retention.MaxAge + time.Second)
+		pinErr := errors.New("queue is unreadable")
+		store.retentionPins = retentionPinSourceFunc(
+			func(_ context.Context, sessionID string) (map[string]struct{}, error) {
+				if sessionID == "sess_unreadable" {
+					return nil, pinErr
+				}
+				return nil, nil
+			},
+		)
+		current, err := store.Put(t.Context(), PutRequest{
+			WorkspaceID: "ws_a", SessionID: "sess_current", Name: "c.txt", Data: []byte("current"),
+		})
+		if err != nil {
+			t.Fatalf("Put(current) error = %v, want an upload beside the unreadable session", err)
+		}
+		if err := store.Sweep(t.Context()); !errors.Is(err, pinErr) {
+			t.Fatalf("Sweep() error = %v, want the pin failure", err)
+		}
+		assertAttachmentPresent(t, store, "ws_a", "sess_current", current.ID)
+		assertAttachmentMissing(t, store, "ws_a", "sess_expired", expired.ID)
+		if _, err := os.Stat(store.contentPath("ws_a", "sess_unreadable", unreadable.ID)); err != nil {
+			t.Fatalf("Stat(content with unreadable pins) error = %v, want a kept file", err)
+		}
+
+		reopened, err := OpenFilesystemAttachmentStore(t.Context(), FilesystemStoreConfig{
+			Root: root, Retention: retention, Limits: testAttachmentLimits(),
+			RetentionPins: store.retentionPins, Logger: slog.New(slog.DiscardHandler),
+		})
+		if err != nil || reopened == nil {
+			t.Fatalf("OpenFilesystemAttachmentStore() = %v, %v, want an open store", reopened, err)
+		}
+
+		store.retention.MaxCount = 2
+		staged, err := store.PutStagedBatch(t.Context(), []PutRequest{{
+			WorkspaceID: "ws_a", SessionID: "sess_staged", Name: "d.txt", Data: []byte("staged"),
+		}})
+		if err != nil || len(staged) != 1 {
+			t.Fatalf("PutStagedBatch() = %v, %v, want a batch beside the unreadable session", staged, err)
+		}
+		assertAttachmentPresent(t, store, "ws_a", "sess_staged", staged[0].ID)
+		assertAttachmentMissing(t, store, "ws_a", "sess_current", current.ID)
+
+		store.retention.MaxCount = 1
+		_, err = store.PutStagedBatch(t.Context(), []PutRequest{{
+			WorkspaceID: "ws_a", SessionID: "sess_full", Name: "e.txt", Data: []byte("full"),
+		}})
+		if !errors.Is(err, ErrTooLarge) || !errors.Is(err, pinErr) {
+			t.Fatalf("PutStagedBatch(full) error = %v, want the capacity refusal and the pin failure", err)
+		}
+		if _, err := os.Stat(store.contentPath("ws_a", "sess_unreadable", unreadable.ID)); err != nil {
+			t.Fatalf("Stat(content after staged batches) error = %v, want a kept file", err)
+		}
+	})
+}
+
 func openTestAttachmentStore(
 	t *testing.T,
 	root string,
@@ -803,6 +980,9 @@ func BenchmarkFilesystemAttachmentStorePutRetained(b *testing.B) {
 				if err := os.WriteFile(metaPath(path), encoded, attachmentFileMode); err != nil {
 					b.Fatal(err)
 				}
+			}
+			if err := store.Sweep(b.Context()); err != nil {
+				b.Fatal(err)
 			}
 			now = now.Add(time.Minute)
 			index := 0

@@ -8,7 +8,7 @@ import (
 
 const (
 	// DefaultSpawnMaxChildren is the live governed-child cap a session gets when its
-	// stored budget leaves max_children unset.
+	// stored budget leaves max_children unset and no configured default applies.
 	DefaultSpawnMaxChildren = 5
 	// DefaultSpawnMaxDepth is the governed spawn depth a session gets when its stored
 	// budget leaves max_depth unset.
@@ -26,10 +26,15 @@ type SessionSpawnBudget struct {
 
 // EffectiveSessionSpawnBudget resolves unset caps to the defaults the spawn engine
 // enforces, so every read surface reports the budget that actually applies.
-func EffectiveSessionSpawnBudget(budget SessionSpawnBudget) SessionSpawnBudget {
+// defaultMaxChildren is the configured cap for an unset max_children; a non-positive
+// value selects DefaultSpawnMaxChildren.
+func EffectiveSessionSpawnBudget(budget SessionSpawnBudget, defaultMaxChildren int) SessionSpawnBudget {
 	effective := budget
 	if effective.MaxChildren <= 0 {
-		effective.MaxChildren = DefaultSpawnMaxChildren
+		effective.MaxChildren = defaultMaxChildren
+		if effective.MaxChildren <= 0 {
+			effective.MaxChildren = DefaultSpawnMaxChildren
+		}
 	}
 	if effective.MaxDepth <= 0 {
 		effective.MaxDepth = DefaultSpawnMaxDepth

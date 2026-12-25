@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type { HTMLAttributes, ReactElement, ReactNode } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -21,7 +23,11 @@ import { SessionListSubagentMenu, type SubagentRowVerbs } from "./session-list-s
 import { SessionRowCheckbox } from "./session-list-row-parts";
 import { SessionSelectionContextItems } from "./session-list-selection-menu";
 import { SessionListProviderMark } from "./session-list-provider-mark";
-import { SESSION_ROW_MARK_TOOLTIP_DELAY, SUBAGENT_ROW_FRAME } from "./session-list-row-frame";
+import {
+  SESSION_BRANCH_NODE_FRAME,
+  SESSION_ROW_MARK_TOOLTIP_DELAY,
+  SUBAGENT_ROW_FRAME,
+} from "./session-list-row-frame";
 
 /**
  * One direct subagent on its parent's rail; `SessionListSubagentBranch` pages and opens them. A
@@ -57,14 +63,19 @@ export function SessionListSubagentRow({
   menuTestId?: string;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   const drawerSelected = useSubagentDrawerSelected(subagent.id, workspaceId, computerId);
   const rowSelection = useSubagentRowSelection(bulk);
-  const display = subagentDisplay(subagent);
+  const display = subagentDisplay(subagent, undefined, locale);
   const identity = useAgentIdentityView(subagent.runtime.agent ?? "", { workspace, profile });
   const runtime = subagentRuntimeWords(subagent, identity.label);
   const highlighted = current || drawerSelected || rowSelection.checked;
   const trigger = subagentRowTrigger({
-    label: `Open ${subagent.title} · ${runtime.label}`,
+    label: m.session_sidebar_open_title_label(
+      { title: subagent.title, label: runtime.label },
+      { locale }
+    ),
     word: display.word,
     highlighted,
     current: current || drawerSelected,
@@ -78,8 +89,10 @@ export function SessionListSubagentRow({
           selectable={bulk !== undefined}
           selecting={rowSelection.selecting}
         />
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate">{subagent.title}</span>
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="truncate" title={subagent.title}>
+            {subagent.title}
+          </span>
           <SubagentRowWho
             display={display}
             subagent={subagent}
@@ -98,7 +111,7 @@ export function SessionListSubagentRow({
       data-status={subagent.status}
       data-state={display.glyph}
       data-selected={rowSelection.checked ? "true" : undefined}
-      className={bulk ? "group/session-row" : undefined}
+      className={cn(SESSION_BRANCH_NODE_FRAME, bulk && "group/session-row")}
       onContextMenu={rowSelection.retarget}
     >
       {bulk ? (
@@ -216,7 +229,7 @@ function SubagentRowWho({
   const { modelLabel, label } = runtime;
   const needsYou = display.tone === "attention" || display.tone === "destructive";
   return (
-    <span className="flex min-w-0 items-center gap-1 text-transcript-meta text-muted-foreground">
+    <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-muted-foreground">
       {agent ? (
         <SessionListAgentMark
           appearance={identity.appearance}

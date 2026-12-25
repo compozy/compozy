@@ -2,214 +2,233 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
-type ControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
+type BrowserSaveScreenshotParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
 }
 
-type CoordinatorContext struct {
-	ProfileID            string `json:"profile_id,omitempty"`
-	WorkspaceID          string `json:"workspace_id,omitempty"`
-	Workspace            string `json:"workspace,omitempty"`
-	AgentName            string `json:"agent_name,omitempty"`
-	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
-	TaskID               string `json:"task_id,omitempty"`
-	RunID                string `json:"run_id,omitempty"`
-	WorkflowID           string `json:"workflow_id,omitempty"`
-	Provider             string `json:"provider,omitempty"`
-	Model                string `json:"model,omitempty"`
+type BrowserSaveScreenshotResult struct {
+	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ArtifactID     string `json:"artifact_id"`
+	ArtifactURL    string `json:"artifact_url"`
+	ScreenshotPath string `json:"screenshot_path"`
 }
 
-type CoordinatorLifecyclePayload struct {
-	Event                HookEvent `json:"event"`
-	Timestamp            time.Time `json:"timestamp"`
-	ProfileID            string    `json:"profile_id,omitempty"`
-	WorkspaceID          string    `json:"workspace_id,omitempty"`
-	Workspace            string    `json:"workspace,omitempty"`
-	AgentName            string    `json:"agent_name,omitempty"`
-	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
-	TaskID               string    `json:"task_id,omitempty"`
-	RunID                string    `json:"run_id,omitempty"`
-	WorkflowID           string    `json:"workflow_id,omitempty"`
-	Provider             string    `json:"provider,omitempty"`
-	Model                string    `json:"model,omitempty"`
-	DecisionKind         string    `json:"decision_kind,omitempty"`
-	Decision             string    `json:"decision,omitempty"`
-	StopReason           string    `json:"stop_reason,omitempty"`
-	Error                string    `json:"error,omitempty"`
+type BrowserSnapshotParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	TabID        string `json:"tab_id"`
+	IncludeImage bool   `json:"include_image,omitempty"`
+	MaxBytes     int    `json:"max_bytes,omitempty"`
 }
 
-type CoordinatorPreSpawnPayload struct {
-	Event                HookEvent `json:"event"`
-	Timestamp            time.Time `json:"timestamp"`
-	ProfileID            string    `json:"profile_id,omitempty"`
-	WorkspaceID          string    `json:"workspace_id,omitempty"`
-	Workspace            string    `json:"workspace,omitempty"`
-	AgentName            string    `json:"agent_name,omitempty"`
-	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
-	TaskID               string    `json:"task_id,omitempty"`
-	RunID                string    `json:"run_id,omitempty"`
-	WorkflowID           string    `json:"workflow_id,omitempty"`
-	Provider             string    `json:"provider,omitempty"`
-	Model                string    `json:"model,omitempty"`
-	Reason               string    `json:"reason,omitempty"`
-	Denied               bool      `json:"denied,omitempty"`
-	DenyReason           string    `json:"deny_reason,omitempty"`
+type BrowserSnapshotResult struct {
+	TabID       string   `json:"tab_id"`
+	Generation  uint64   `json:"generation"`
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Viewport    Viewport `json:"viewport"`
+	VisibleText string   `json:"visible_text"`
+	Tree        string   `json:"tree"`
+	Omitted     []string `json:"omitted"`
+	Image       []uint8  `json:"image,omitempty"`
 }
 
-type CoordinatorSpawnPatch struct {
-	Deny       bool    `json:"deny,omitempty"`
-	DenyReason string  `json:"deny_reason,omitempty"`
-	AgentName  *string `json:"agent_name,omitempty"`
-	Provider   *string `json:"provider,omitempty"`
-	Model      *string `json:"model,omitempty"`
+type BrowserTabOrigin struct {
+	CreatorKind string `json:"creator_kind"`
+	CreatorID   string `json:"creator_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Background  bool   `json:"background"`
 }
 
-type CopyEffect struct {
-	Content string `json:"content"`
+type BrowserTabPage struct {
+	Awake         int                  `json:"awake"`
+	AgentsActive  int                  `json:"agents_active"`
+	Audible       int                  `json:"audible"`
+	Catalog       CatalogCursor        `json:"catalog"`
+	Total         int                  `json:"total"`
+	PendingLogins int                  `json:"pending_logins"`
+	Tabs          []BrowserTabSnapshot `json:"tabs"`
+	NextCursor    string               `json:"next_cursor"`
 }
 
-type CountedCursorPagePayload struct {
-	NextCursor string `json:"next_cursor,omitempty"`
-	HasMore    bool   `json:"has_more"`
-	Total      int    `json:"total"`
-	Limit      int    `json:"limit"`
+type BrowserTabSnapshot struct {
+	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
+	Stream              *StreamStats  `json:"stream,omitempty"`
+	AttachCause         string        `json:"attach_cause,omitempty"`
+	HomeSessionID       string        `json:"home_session_id"`
+	Group               TabGroup      `json:"group"`
+	Position            int64         `json:"position"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
+	Life                int64         `json:"life"`
+	ClosedAt            time.Time     `json:"closed_at,omitzero"`
+	WorkspaceID         string        `json:"workspace_id,omitempty"`
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
+	NavigationID        uint64        `json:"navigation_id,omitempty"`
+	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
+	State               TabState      `json:"state,omitempty"`
+	CanGoBack           bool          `json:"can_go_back,omitempty"`
+	CanGoForward        bool          `json:"can_go_forward,omitempty"`
+	Loading             bool          `json:"loading,omitempty"`
+	LoadError           *TabLoadError `json:"load_error,omitempty"`
+	FaviconURL          string        `json:"favicon_url,omitempty"`
+	Scale               float64       `json:"scale,omitempty"`
+	LastActivityAt      time.Time     `json:"last_activity_at,omitzero"`
+	Origin              *TabOrigin    `json:"origin,omitempty"`
+	RuntimeReason       string        `json:"runtime_reason,omitempty"`
+	Viewer              *TabViewer    `json:"viewer,omitempty"`
+	Zoom                float64       `json:"zoom,omitempty"`
+	ColorScheme         string        `json:"color_scheme,omitempty"`
+	TabID               string        `json:"tab_id"`
+	BrowserProfile      string        `json:"browser_profile"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	Runtime             RuntimeKind   `json:"runtime"`
+	Viewport            Viewport      `json:"viewport"`
+	Control             ControlState  `json:"control"`
+	VaultTainted        bool          `json:"vault_tainted"`
+	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
+	PendingDialog       *Dialog       `json:"pending_dialog"`
 }
 
-type DescribeHookEvent struct {
-	Event   HookEvent `json:"event"`
-	Profile string    `json:"profile,omitempty"`
+type BrowserWaitParams struct {
+	ControlAvailable bool    `json:"control_available,omitempty"`
+	WorkspaceID      string  `json:"workspace_id"`
+	TabID            string  `json:"tab_id"`
+	Selector         string  `json:"selector,omitempty"`
+	Ref              string  `json:"ref,omitempty"`
+	Text             *string `json:"text,omitempty"`
+	URLIncludes      string  `json:"url_includes,omitempty"`
+	NetworkIdle      bool    `json:"network_idle,omitempty"`
+	TimeoutMS        int     `json:"timeout_ms,omitempty"`
 }
 
-type DescribeInput struct {
-	ID       string               `json:"id"`
-	Prompt   string               `json:"prompt"`
-	Type     string               `json:"type"`
-	Required bool                 `json:"required"`
-	Binding  DescribeInputBinding `json:"binding"`
-	Default  json.RawMessage      `json:"default,omitempty"`
+type BrowserWaitResult struct {
+	Condition string `json:"condition"`
+	TabID     string `json:"tab_id"`
+	URL       string `json:"url"`
+	Matched   bool   `json:"matched"`
+	ElapsedMS int64  `json:"elapsed_ms"`
 }
 
-type DescribeInputBinding struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
+type CatalogCursor struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
 }
 
-type DescribePayload struct {
-	Name                 string                           `json:"name"`
-	Version              string                           `json:"version"`
-	Description          string                           `json:"description,omitempty"`
-	Provides             []string                         `json:"provides"`
-	Permissions          []string                         `json:"permissions"`
-	RequiresEnv          []string                         `json:"requires_env,omitempty"`
-	Inputs               []DescribeInput                  `json:"inputs,omitempty"`
-	Profiles             []DescribeProfile                `json:"profiles,omitempty"`
-	Resources            DescribeResources                `json:"resources"`
-	Subprocess           DescribeSubprocess               `json:"subprocess"`
-	Tools                []ExtensionToolRuntimeDescriptor `json:"tools,omitempty"`
-	HookEvents           []DescribeHookEvent              `json:"hook_events,omitempty"`
-	HeartbeatSourceKinds []HeartbeatSourceKind            `json:"heartbeat_source_kinds,omitempty"`
-	WatchSourceKinds     []string                         `json:"watch_source_kinds,omitempty"`
-	CmdPaletteViews      []string                         `json:"cmd_palette_views,omitempty"`
-	CommandGroups        []ExtensionCommandGroupSpec      `json:"command_groups,omitempty"`
-	SDK                  DescribeSDKInfo                  `json:"sdk"`
+type CertificateDetails struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Fingerprint string    `json:"fingerprint"`
+	Trustable   bool      `json:"trustable"`
+	ChallengeID string    `json:"challenge_id,omitempty"`
 }
 
-type DescribeProfile struct {
-	Name        string                      `json:"name"`
-	Color       string                      `json:"color,omitempty"`
-	Icon        string                      `json:"icon,omitempty"`
-	Emoji       string                      `json:"emoji,omitempty"`
-	Defaults    DescribeProfileDefaults     `json:"defaults,omitzero"`
-	Credentials []DescribeProfileCredential `json:"credentials,omitempty"`
+type CheckInsPolicy struct {
+	AllowWrites   []string `json:"allow_writes,omitempty"`
+	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
+	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
 }
 
-type DescribeProfileCredential struct {
-	Provider string `json:"provider"`
-	Slot     string `json:"slot"`
+type Chip struct {
+	ID       string            `json:"id"`
+	Label    string            `json:"label"`
+	Count    *int              `json:"count,omitempty"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
 }
 
-type DescribeProfileDefaults struct {
-	Agent    string `json:"agent,omitempty"`
-	Provider string `json:"provider,omitempty"`
+type ClarifyAnswer struct {
+	Choice           *int                `json:"choice"`
+	ChoiceIndices    []int               `json:"choice_indices"`
+	Text             string              `json:"text"`
+	Fallback         bool                `json:"fallback"`
+	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled         bool                `json:"canceled,omitzero"`
+	Pending          bool                `json:"pending,omitzero"`
+	PendingRequestID string              `json:"pending_request_id,omitempty"`
 }
 
-type DescribeResourcePath struct {
-	Path    string `json:"path"`
-	Profile string `json:"profile,omitempty"`
+type ClarifyAskParams struct {
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
+	ChoicesOnly        bool          `json:"choices_only,omitempty"`
+	InvocationID       string        `json:"invocation_id"`
+	Question           string        `json:"question,omitempty"`
+	Choices            []string      `json:"choices,omitempty"`
+	Multiple           bool          `json:"multiple,omitempty"`
 }
 
-type DescribeResources struct {
-	Skills        []DescribeResourcePath `json:"skills,omitempty"`
-	Loops         []DescribeResourcePath `json:"loops,omitempty"`
-	Agents        []DescribeResourcePath `json:"agents,omitempty"`
-	Automation    []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts       []DescribeResourcePath `json:"layouts,omitempty"`
-	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
-	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
-	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
+type ClarifyItem struct {
+	Question           string   `json:"question"`
+	Description        string   `json:"description,omitempty"`
+	Choices            []string `json:"choices,omitempty"`
+	ChoicesOnly        bool     `json:"choices_only,omitzero"`
+	Recommended        *int     `json:"recommended,omitzero"`
+	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	Multiple           bool     `json:"multiple,omitempty"`
+	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
 }
 
-type DescribeSDKInfo struct {
-	Name              string `json:"name"`
-	Version           string `json:"version"`
-	ProtocolVersion   string `json:"protocol_version"`
-	MinCompozyVersion string `json:"min_compozy_version"`
+type ClarifyItemAnswer struct {
+	Choice        *int   `json:"choice"`
+	ChoiceIndices []int  `json:"choice_indices"`
+	Text          string `json:"text"`
 }
 
-type DescribeSubprocess struct {
-	Command string            `json:"command"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
+type ClientID string
+
+type CloseFailure struct {
+	TabID   string    `json:"tab_id"`
+	Code    ErrorCode `json:"code"`
+	Reason  string    `json:"reason,omitempty"`
+	Message string    `json:"message"`
 }
 
-type DetailBody struct {
-	IsLoading bool        `json:"is_loading,omitempty"`
-	Markdown  string      `json:"markdown,omitempty"`
-	Metadata  []MetaField `json:"metadata,omitempty"`
-	Actions   []RowAction `json:"actions,omitempty"`
+type CloseReason string
+
+type CmdPaletteAction struct {
+	Kind string         `json:"kind"`
+	Tool string         `json:"tool,omitempty"`
+	View string         `json:"view,omitempty"`
+	App  string         `json:"app,omitempty"`
+	URL  string         `json:"url,omitempty"`
+	Args map[string]any `json:"args,omitempty"`
 }
 
-type DiagnosticItem struct {
-	ID               string         `json:"id"`
-	Code             string         `json:"code"`
-	Severity         string         `json:"severity"`
-	Category         string         `json:"category"`
-	Title            string         `json:"title"`
-	Message          string         `json:"message"`
-	SuggestedCommand string         `json:"suggested_command,omitempty"`
-	DocURL           string         `json:"doc_url,omitempty"`
-	DataFreshness    string         `json:"data_freshness"`
-	Evidence         map[string]any `json:"evidence,omitempty"`
+type CmdPaletteArgument struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Options     []string `json:"options,omitempty"`
 }
 
-type Disposition string
-
-const (
-	DispositionDirect       Disposition = "direct"
-	DispositionSteering     Disposition = "steering"
-	DispositionQueued       Disposition = "queued"
-	DispositionInterrupting Disposition = "interrupting"
-	DispositionLater        Disposition = "later"
-)
-
-type Effect struct {
-	ID        string           `json:"id"`
-	Toast     *ToastEffect     `json:"toast,omitempty"`
-	Copy      *CopyEffect      `json:"copy,omitempty"`
-	OpenURL   *OpenURLEffect   `json:"open_url,omitempty"`
-	OpenApp   *OpenAppEffect   `json:"open_app,omitempty"`
-	PickFiles *PickFilesEffect `json:"pick_files,omitempty"`
+type CmdPaletteCommand struct {
+	ID              string                     `json:"id"`
+	Title           string                     `json:"title"`
+	Section         string                     `json:"section,omitempty"`
+	Icon            string                     `json:"icon"`
+	Profile         string                     `json:"profile,omitempty"`
+	Keywords        []string                   `json:"keywords,omitempty"`
+	Arguments       []CmdPaletteArgument       `json:"arguments,omitempty"`
+	Action          CmdPaletteAction           `json:"action"`
+	Destructive     bool                       `json:"destructive,omitempty"`
+	Confirmation    *CmdPaletteConfirmation    `json:"confirmation,omitempty"`
+	DefaultShortcut string                     `json:"default_shortcut,omitempty"`
+	Execution       *CmdPaletteExecutionPolicy `json:"execution,omitempty"`
 }
 
-type EffectResult struct {
-	EffectID string          `json:"effect_id"`
-	Payload  json.RawMessage `json:"payload,omitempty"`
+type CmdPaletteConfig struct {
+	Commands []CmdPaletteCommand `json:"commands,omitempty"`
+	Views    []CmdPaletteView    `json:"views,omitempty"`
 }
-
-type Effort string

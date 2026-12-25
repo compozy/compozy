@@ -12,13 +12,8 @@ func (m *Manager) projectClientViews(
 	snapshot Snapshot,
 	request CommandRequest,
 ) (clientViewProjection, error) {
-	lifecycle := false
-	switch request.Payload.(type) {
-	case terminalRetirementCommand, sessionDeletionCommand, workspaceUnregisteredCommand:
-		lifecycle = true
-	}
 	if request.ClientID == nil && request.Payload != nil && request.Payload.CommandID() == CommandWindowNavigate &&
-		!lifecycle {
+		!isLifecycleRepair(request.Payload) {
 		return clientViewProjection{}, nil
 	}
 	m.mu.Lock()
@@ -90,6 +85,9 @@ func projectIssuedCommand(view ClientView, snapshot Snapshot, payload Command) C
 			id = *c.WindowID
 		}
 	case OpenWindowCommand:
+		if !c.activates() {
+			return view
+		}
 		id = c.Window.ID
 	case NavigateWindowCommand:
 		id = c.WindowID

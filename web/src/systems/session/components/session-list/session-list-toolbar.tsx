@@ -11,18 +11,22 @@ import type { SessionListShelf } from "../../lib/session-list-shelf";
 import type { SessionFoldAll } from "../../lib/session-sidebar-scope";
 import { SessionFoldMenu } from "./session-fold-menu";
 import {
+  SessionAlwaysOnToggle,
   SessionArchivedToggle,
   SessionLaterToggle,
   SessionPinnedToggle,
 } from "./session-toolbar-toggles";
+import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
 
 export interface SessionListToolbarProps {
-  /** Active, the archive, Later, or Pinned: the three toggles switch between them. */
+  /** Active, the archive, Later, Pinned or Always-on: the four toggles switch between them. */
   shelf: SessionListShelf;
   /** Sessions parked in Later across the list's scope; `undefined` until counted. */
   laterCount?: number;
   /** Pins in the list's Pinned read; `undefined` while it is not read. */
   pinnedCount?: number;
+  /** Every computer's always-on agents in scope; `undefined` until their instances load. */
+  alwaysOnAgents?: AlwaysOnScopeSignal;
   sort: SessionListSort;
   /** The grouping that renders (an inapplicable stored value renders as `none`). */
   groupBy: SessionListGroupBy;
@@ -46,13 +50,18 @@ export interface SessionListToolbarProps {
   createMenu?: ReactNode;
   /** Together or Separate, in View options; absent when the window shows one computer. */
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
+  /** Where always-on agents render (US-001), in View options. */
+  alwaysOn?: SessionViewOptionsMenuProps["alwaysOn"];
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
+  /** Label sort and label grouping options in View options. */
+  labelOptions?: SessionViewOptionsMenuProps["labelOptions"];
   /**
    * The list's Filter control, after the fold menu. It owns the filters, so View options keeps
    * only order, grouping and computers.
    */
   filter?: ReactNode;
+  viewOptions?: ReactNode;
   testIdPrefix: string;
 }
 
@@ -72,6 +81,7 @@ export function SessionListToolbar({
   shelf,
   laterCount,
   pinnedCount,
+  alwaysOnAgents,
   sort,
   groupBy,
   groupByOptions,
@@ -87,14 +97,19 @@ export function SessionListToolbar({
   newFolderUnavailable,
   createMenu,
   computerLayout,
+  alwaysOn,
   archiveStopped,
+  labelOptions,
   filter,
+  viewOptions,
   testIdPrefix,
 }: SessionListToolbarProps) {
   // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
   const announceOff = shelf === "active";
   return (
-    <div className={SESSION_LIST_BAR_CLASS}>
+    <div
+      className={`${SESSION_LIST_BAR_CLASS} @max-[285px]/sessions:gap-0 @max-[285px]/sessions:px-0 @max-[225px]/sessions:[&_button]:min-w-6 @max-[225px]/sessions:[&_button]:w-6 @max-[225px]/sessions:[&_button]:px-0`}
+    >
       <SessionArchivedToggle
         announceOff={announceOff}
         archived={shelf === "archive"}
@@ -115,6 +130,13 @@ export function SessionListToolbar({
         onPinnedChange={on => onShelfChange(on ? "pinned" : "active")}
         testId={`${testIdPrefix}-pinned-shelf`}
       />
+      <SessionAlwaysOnToggle
+        agents={alwaysOnAgents}
+        alwaysOn={shelf === "always_on"}
+        announceOff={announceOff}
+        onAlwaysOnChange={on => onShelfChange(on ? "always_on" : "active")}
+        testId={`${testIdPrefix}-always-on-shelf`}
+      />
       <SessionFoldMenu
         className="ml-auto"
         foldAll={foldAll}
@@ -122,18 +144,22 @@ export function SessionListToolbar({
         testId={testIdPrefix}
       />
       {filter}
-      <SessionViewOptionsMenu
-        archiveStopped={archiveStopped}
-        computerLayout={computerLayout}
-        groupBy={groupBy}
-        groupByOptions={groupByOptions}
-        onGroupByChange={onGroupByChange}
-        onShowEmptyProjectsChange={onShowEmptyProjectsChange}
-        onSortChange={onSortChange}
-        showEmptyProjects={showEmptyProjects}
-        sort={sort}
-        testId={testIdPrefix}
-      />
+      {viewOptions ?? (
+        <SessionViewOptionsMenu
+          alwaysOn={alwaysOn}
+          archiveStopped={archiveStopped}
+          computerLayout={computerLayout}
+          groupBy={groupBy}
+          groupByOptions={groupByOptions}
+          labelOptions={labelOptions}
+          onGroupByChange={onGroupByChange}
+          onShowEmptyProjectsChange={onShowEmptyProjectsChange}
+          onSortChange={onSortChange}
+          showEmptyProjects={showEmptyProjects}
+          sort={sort}
+          testId={testIdPrefix}
+        />
+      )}
       {createMenu ?? (
         <SessionListCreateMenu
           onNewSession={onNewSession}

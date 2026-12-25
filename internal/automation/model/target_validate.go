@@ -65,6 +65,9 @@ func (j Job) Validate(path string) error {
 	if err := j.Schedule.Validate(nestedPath(path, "schedule")); err != nil {
 		return err
 	}
+	if err := j.ValidateResponsibility(path); err != nil {
+		return err
+	}
 	if err := j.Retry.Validate(nestedPath(path, "retry")); err != nil {
 		return err
 	}
@@ -152,7 +155,12 @@ func validateJobTarget(job Job, targetKind TargetKind, path string) error {
 	case TargetKindRetired:
 		return newRetiredTaskTargetError()
 	case TargetKindAgentInstance:
-		return errors.New(nestedPath(path, "target_kind") + " cannot target an agent instance from a scheduled job")
+		if job.LoopTarget != nil {
+			return errors.New(nestedPath(path, "loop_target") + " requires a loop target")
+		}
+		if strings.TrimSpace(job.AgentName) == "" {
+			return errors.New(nestedPath(path, "agent_name") + " is required")
+		}
 	case TargetKindAgent:
 		if hasLoopTarget(job.LoopTarget) {
 			return errors.New(nestedPath(path, "loop_target") + " must be empty when target_kind is \"agent\"")

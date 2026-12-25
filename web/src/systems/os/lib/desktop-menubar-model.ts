@@ -1,6 +1,8 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   allProjectsTooltipOn,
-  DESTINATION_COPY,
+  destinationCopy,
   focusLabel,
   type ActiveWorktreeSelection,
   type BreadthMode,
@@ -23,13 +25,14 @@ interface DesktopMenubarScopeInput {
 
 function fallbackChip(
   breadthMode: BreadthMode,
-  activeWorkspace: WorkspacePayload | undefined
+  activeWorkspace: WorkspacePayload | undefined,
+  locale: Locale
 ): WorkspaceChipIdentity {
   if (breadthMode === "all") {
-    return { kind: "all", name: DESTINATION_COPY.allProjects };
+    return { kind: "all", name: destinationCopy(locale).allProjects };
   }
   if (!activeWorkspace) {
-    return { kind: "user", name: DESTINATION_COPY.user };
+    return { kind: "user", name: destinationCopy(locale).user };
   }
   return { kind: "project", name: activeWorkspace.name };
 }
@@ -39,25 +42,36 @@ function fallbackChip(
  * always a focus, so turning All projects off always has somewhere to go. It
  * only waits while resolution is pending.
  */
-export function desktopMenubarScopeModel({
-  activeWorkspace,
-  breadthMode,
-  chip,
-  focus,
-  focusWorkspaceName,
-  scopePending,
-  worktreeSelection,
-}: DesktopMenubarScopeInput) {
+export function desktopMenubarScopeModel(
+  {
+    activeWorkspace,
+    breadthMode,
+    chip,
+    focus,
+    focusWorkspaceName,
+    scopePending,
+    worktreeSelection,
+  }: DesktopMenubarScopeInput,
+  locale: Locale
+) {
   const allProjectsOn = breadthMode === "all";
-  const workspace = chip ?? fallbackChip(breadthMode, activeWorkspace);
+  const workspace = chip ?? fallbackChip(breadthMode, activeWorkspace, locale);
   const toggleTooltip =
     !scopePending && allProjectsOn
-      ? allProjectsTooltipOn(focusLabel(focus, focusWorkspaceName ?? activeWorkspace?.name))
-      : DESTINATION_COPY.allProjects;
+      ? allProjectsTooltipOn(
+          focusLabel(focus, focusWorkspaceName ?? activeWorkspace?.name, locale),
+          locale
+        )
+      : destinationCopy(locale).allProjects;
   const projectFocused = !allProjectsOn && focus.kind === "project";
   const fallback = projectFocused ? (worktreeSelection?.fallback ?? null) : null;
   const fallbackNotice = fallback
-    ? `${fallback.name ?? "The selected worktree"} isn't available, so new sessions start in the main project folder.`
+    ? m.shell_commands_isnt_available_so_new_sessions_start_in_the(
+        {
+          value: fallback.name ?? m.shell_commands_the_selected_worktree({}, { locale }),
+        },
+        { locale }
+      )
     : null;
 
   return {

@@ -70,11 +70,17 @@ export function guardWindowNavigation(
     const target = safeExternalURL(raw);
     if (target) void shell.openExternal(target).catch(onError);
   };
-  window.webContents.on("will-navigate", event => {
+  const guard = (event: { readonly url: string; preventDefault: () => void }): void => {
     const decision = classifyNavigation(event.url, allowedOrigin);
     if (decision === "allow") return;
     event.preventDefault();
     if (decision === "external") openExternal(event.url);
+  };
+  window.webContents.on("will-navigate", guard);
+  // An allowed address can answer with a redirect. Electron reports it for each frame, and only
+  // the main frame has the product bridge.
+  window.webContents.on("will-redirect", event => {
+    if (event.isMainFrame) guard(event);
   });
   window.webContents.setWindowOpenHandler(details => {
     openExternal(details.url);

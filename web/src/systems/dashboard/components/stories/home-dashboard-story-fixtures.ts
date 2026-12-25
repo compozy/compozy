@@ -405,13 +405,3 @@ export function storyFinishedTodayForMode(mode: HomeDashboardStoryMode): HomeFin
     loading: false,
   };
 }
-
-export function storyWorkingNowDetail(sessionCount: number, loopCount: number): string {
-  if (sessionCount + loopCount === 0) return "no live work";
-  return [
-    sessionCount > 0 ? `${sessionCount} session${sessionCount === 1 ? "" : "s"}` : "",
-    loopCount > 0 ? `${loopCount} Loop${loopCount === 1 ? "" : "s"}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Kbd } from "@compozy/ui";
@@ -24,8 +26,10 @@ function Hint({ keys, chords, className, children }: HintProps) {
 }
 
 export interface OsPaletteFooterProps {
-  /** What ⏎ does at this level. */
-  enterHint: string;
+  /** What ⏎ does at this level. Omitted while nothing is there to run. */
+  enterHint?: string;
+  /** False where ↑↓ has nothing to move through, such as a list without a row. */
+  canMove?: boolean;
   /** What ⌫ does on an empty query. Omitted at the root, where it does nothing. */
   backHint?: string;
   /** True when the active view renders filter controls ⇥ can reach. */
@@ -36,6 +40,10 @@ export interface OsPaletteFooterProps {
    * itself (BR-6) — and is omitted when nothing is selected to act on.
    */
   actionsChord?: string;
+  /** What → does at the end of the text, in a view that can step through one result. */
+  nextHint?: string;
+  /** What Escape does, where it does not close the palette. */
+  escHint?: string;
   className?: string;
 }
 
@@ -49,11 +57,15 @@ export interface OsPaletteFooterProps {
  */
 export function OsPaletteFooter({
   enterHint,
+  canMove = true,
   backHint,
   hasFilters,
   actionsChord,
+  nextHint,
+  escHint,
   className,
 }: OsPaletteFooterProps) {
+  const locale = useLocale();
   return (
     <div
       data-testid="os-palette-footer"
@@ -62,17 +74,22 @@ export function OsPaletteFooter({
         className
       )}
     >
-      <Hint keys="↑↓">move</Hint>
-      <Hint keys="⏎">{enterHint}</Hint>
-      {actionsChord === undefined ? null : (
-        <Hint chords keys={actionsChord}>
-          actions
+      {canMove ? <Hint keys="↑↓">{m.shell_move({}, { locale })}</Hint> : null}
+      {enterHint === undefined ? null : <Hint keys="⏎">{enterHint}</Hint>}
+      {nextHint === undefined ? null : (
+        <Hint keys="→" className="max-sm:hidden">
+          {nextHint}
         </Hint>
       )}
-      {hasFilters === true ? <Hint keys="⇥">filters</Hint> : null}
+      {actionsChord === undefined ? null : (
+        <Hint chords keys={actionsChord}>
+          {m.shell_actions({}, { locale })}
+        </Hint>
+      )}
+      {hasFilters === true ? <Hint keys="⇥">{m.shell_filters({}, { locale })}</Hint> : null}
       {backHint === undefined ? null : <Hint keys="⌫">{backHint}</Hint>}
       <Hint keys="esc" className="ms-auto">
-        close
+        {escHint ?? m.shell_close_3({}, { locale })}
       </Hint>
     </div>
   );

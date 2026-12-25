@@ -79,27 +79,27 @@ silently overriding a provider's own login state.
 
 Provider overrides and custom providers are configured in `config.toml`.
 
-| Field                   | Type   | Required                 | Runtime behavior                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | ------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`               | string | yes for custom providers | Launch command for the ACP subprocess. Overrides a built-in command when set.                                                                                                                                                                                                                                                                                                                                                                       |
-| `display_name`          | string | no                       | Operator-facing label shown in settings and provider pickers.                                                                                                                                                                                                                                                                                                                                                                                       |
-| `models`                | table  | no                       | Nested model config block (`models.default`, `models.curated`, `models.discovery`). See "Provider models".                                                                                                                                                                                                                                                                                                                                          |
-| `harness`               | string | no                       | `acp` for direct ACP launch or `pi_acp` for providers launched through the Pi ACP adapter. Defaults to `acp`.                                                                                                                                                                                                                                                                                                                                       |
-| `runtime_provider`      | string | no                       | Downstream provider id used by harnesses such as Pi. Defaults to the CompozyOS provider id.                                                                                                                                                                                                                                                                                                                                                         |
-| `transport`             | string | no                       | Optional Pi model-provider API family hint for custom providers.                                                                                                                                                                                                                                                                                                                                                                                    |
-| `base_url`              | string | no                       | Optional Pi model-provider base URL for custom gateways.                                                                                                                                                                                                                                                                                                                                                                                            |
-| `auth_mode`             | string | no                       | `native_cli`, `bound_secret`, or `none`. Defaults from configured credential slots.                                                                                                                                                                                                                                                                                                                                                                 |
-| `none_security`         | string | no                       | Safety rationale for `auth_mode = "none"`: `local_transport`, `external_identity`, or `public_readonly`.                                                                                                                                                                                                                                                                                                                                            |
-| `env_policy`            | string | no                       | `filtered` strips secret-shaped daemon env vars; `isolated` keeps only an operational allowlist.                                                                                                                                                                                                                                                                                                                                                    |
-| `home_policy`           | string | no                       | `operator` uses the daemon user's home; `isolated` uses `$COMPOZY_HOME/providers/<provider>`.                                                                                                                                                                                                                                                                                                                                                       |
-| `auth_status_command`   | string | no                       | Optional native CLI status probe used by `compozy provider auth status`.                                                                                                                                                                                                                                                                                                                                                                            |
-| `auth_login_command`    | string | no                       | Write-only native CLI login command used by `compozy provider auth login`; read surfaces return its safe login descriptor, never the command.                                                                                                                                                                                                                                                                                                       |
-| `auth_acp_method`       | string | no                       | Protocol-owned login method id (for example `oauth-personal` on `agy`). Used by `compozy provider auth login` and remote probes when no native login/status command is configured; read surfaces expose only `source: auth_acp_method` with the executable basename and presence.                                                                                                                                                                   |
-| `session_mcp_transport` | string | no                       | How per-session stdio MCP servers, including CompozyOS native tools, reach an ACP provider. Empty or `stdio` passes them unchanged. `http` serves each one on a loopback HTTP endpoint guarded by a per-session bearer token, for agents that accept only remote MCP servers. Agents on MCP protocol versions before 2026-07-28 do not receive tool-list change notifications through it. Requires `harness = "acp"`. `copilot` defaults to `http`. |
-| `enabled`               | bool   | no                       | `false` turns the provider off: it stays listed in inventories but leaves pickers, the model catalog and usage views, and new launches fail with `provider_disabled`. Global and profile config only. See [Turn off a provider](/docs/configuration/config-toml#turn-off-a-provider).                                                                                                                                                               |
-| `credential_slots`      | array  | no                       | Bound launch-time secrets. Allowed only with `auth_mode = "bound_secret"`.                                                                                                                                                                                                                                                                                                                                                                          |
+| Field                   | Type   | Required                 | Runtime behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`               | string | yes for custom providers | Launch command for the ACP subprocess. Overrides a built-in command when set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `display_name`          | string | no                       | Operator-facing label shown in settings and provider pickers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `models`                | table  | no                       | Nested model config block (`models.default`, `models.curated`, `models.discovery`). See "Provider models".                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `harness`               | string | no                       | `acp` for direct ACP launch or `pi_acp` for providers launched through the Pi ACP adapter. Defaults to `acp`.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `runtime_provider`      | string | no                       | Downstream provider id used by harnesses such as Pi. Defaults to the CompozyOS provider id.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `transport`             | string | no                       | Optional Pi model-provider API family hint for custom providers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `base_url`              | string | no                       | Optional Pi model-provider base URL for custom gateways.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `auth_mode`             | string | no                       | `native_cli`, `bound_secret`, or `none`. Defaults from configured credential slots.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `none_security`         | string | no                       | Safety rationale for `auth_mode = "none"`: `local_transport`, `external_identity`, or `public_readonly`.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `env_policy`            | string | no                       | `filtered` strips secret-shaped daemon env vars; `isolated` keeps only an operational allowlist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `home_policy`           | string | no                       | `operator` uses the daemon user's home; `isolated` uses `$COMPOZY_HOME/providers/<provider>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `auth_status_command`   | string | no                       | Optional native CLI status probe used by `compozy provider auth status`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `auth_login_command`    | string | no                       | Write-only native CLI login command used by `compozy provider auth login`; read surfaces return its safe login descriptor, never the command.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `auth_acp_method`       | string | no                       | Protocol-owned login method id (for example `oauth-personal` on `agy`). Used by `compozy provider auth login` and remote probes when no native login/status command is configured; read surfaces expose only `source: auth_acp_method` with the executable basename and presence.                                                                                                                                                                                                                                                                               |
+| `session_mcp_transport` | string | no                       | How per-session stdio MCP servers, including CompozyOS native tools, reach an ACP provider. `stdio` passes them unchanged. An empty value uses the provider default. `http` serves each one on a loopback HTTP endpoint guarded by a per-session bearer token, for agents that accept only remote MCP servers. Agents on MCP protocol versions before 2026-07-28 do not receive tool-list change notifications through it. Requires `harness = "acp"`. `copilot` defaults to `http`. On Windows, Claude uses `http` for hosted tools unless you select `stdio`. |
+| `enabled`               | bool   | no                       | `false` turns the provider off: it stays listed in inventories but leaves pickers, the model catalog and usage views, and new launches fail with `provider_disabled`. Global and profile config only. See [Turn off a provider](/docs/configuration/config-toml#turn-off-a-provider).                                                                                                                                                                                                                                                                           |
+| `credential_slots`      | array  | no                       | Bound launch-time secrets. Allowed only with `auth_mode = "bound_secret"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `vertex`                | table  | no                       | Google Vertex AI backend routing for native `claude` and `gemini` ACP providers (`vertex.enabled`, `vertex.project`, `vertex.location`, `vertex.auth`, `vertex.credentials_file_ref`, `vertex.api_key_ref`). See [Google Vertex AI (Claude Code and Gemini CLI)](#google-vertex-ai-claude-code-and-gemini-cli).                                                                                                                                     |
-| `mcp_servers`           | array  | no                       | Provider-level MCP servers merged before agent-level MCP servers.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `mcp_servers`           | array  | no                       | Provider-level MCP servers merged before agent-level MCP servers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 `auth_mode = "none"` is an explicit `No auth required` contract, not an authenticated state. Set
 `none_security` to describe why the provider is safe without credentials: `local_transport` for
@@ -161,6 +161,12 @@ used. An existing interactive `agy` login is reused; otherwise sign in explicitl
 compozy provider auth login agy --timeout 5m -o json
 compozy provider list -o json
 ```
+
+If login names `agy_acp_server.par` or `agy_acp_server.exe`, check `providers.agy.command` and
+`providers.agy.auth_login_command` in the local `config.toml`. Remove the obsolete override to use
+the built-in CLI. Run `compozy provider inspect agy` and confirm that the login executable is `agy`.
+Explicit commands keep their own sign-in and account. When the server override is missing, Settings shows **Command unavailable** and identifies the setting.
+The CLI reports `missing_cli` with `login.recommended_action` set to `inspect`. A missing built-in CLI still reports `install_cli`.
 
 Login runs the exact advertised `oauth-personal` agent method and verifies readiness with a
 promptless session. The running local daemon then performs its own promptless check for Settings and
@@ -342,7 +348,7 @@ launch, and resolved values are registered with runtime secret redaction. Profil
 references must belong to the launching profile. Configuration and definition reads retain
 references, never resolved values. `compozy provider inspect codex -o json` reports presence and
 source; Settings → Providers → Technical details shows the same reference-only information.
-`compozy agent show <name> -o json` includes effective environment presence/source metadata.
+`compozy agent info <name> -o json` includes effective environment presence/source metadata.
 Saving unrelated agent settings preserves authored
 environment declarations, including declarations on fallback routes.
 Saving other provider settings preserves an omitted `session_env`; send an explicit empty table
@@ -507,6 +513,10 @@ or after you change that provider's configuration. If you sign in outside Compoz
 `Needs sign-in`, the next successful usage collection for that provider drops the stale result and checks
 the sign-in again once, so the provider turns `Ready` without a manual check or a daemon restart.
 
+A status command can renew the provider login while it runs. If you leave the page or stop the CLI during
+a check, the daemon stops waiting for the result and lets the command finish. The command has a limit of
+30 seconds.
+
 ### Recover from a provider refusal before acceptance
 
 When an agent declares a `fallback_chain` (see [agent definitions](/docs/agents/definitions)), a work
@@ -555,6 +565,7 @@ come back: CompozyOS retries the turn on its own with backoff for up to
 Only when that window ends, or for a rate-limit failure, does the failure end the affected turn while
 keeping the session available. After restoring authentication or waiting for the provider to recover,
 send another prompt in the same session. CompozyOS does not automatically retry rate-limited prompts.
+See [Wait for a provider limit to reset](#wait-for-a-provider-limit-to-reset).
 
 On a user session, a `session/prompt` rate-limit failure prescribes `handoff`. Native CLI authentication
 failures keep `login` guidance and recover the same conversation after sign-in. For a handoff: the error event's `provider_error.next_action` is `handoff` and its guidance names the continue
@@ -581,10 +592,34 @@ bind failures keep the pre-acceptance vocabulary above (`use_fallback`). Clients
 Error events include `provider_error` with `code` (`provider_auth_required` or
 `provider_rate_limited`), `provider`, `next_action`, and `guidance`. Authentication errors suggest `login` for native CLI auth,
 `bind_secret` for bound credentials, or `inspect` when the provider declares no auth. Rate limits
-suggest `retry`. The
+suggest `retry`. A rate limit also carries `retry_at` when the provider gives the time at which it
+accepts requests again. The
 `occurrence_count`, `first_seen_at`, and `last_seen_at` fields group occurrences of the same code
 within one provider process. Stored transcript events retain their original occurrence counts;
 a replacement process starts a new count. Older events may omit this object.
+
+### Wait for a provider limit to reset
+
+When a provider refuses a turn for a usage limit or a rate limit, it often gives the time at which it
+accepts requests again. The error in the session shows that time.
+
+Your prompts, messages from other sessions, commands, and Goal and Loop prompts always go to the
+provider, so their author sees the refusal at once. The wakes that CompozyOS writes by itself, such as
+monitor events and heartbeat wakes, wait for the reset time:
+
+- A wake that the provider refused before any work goes back to the queue.
+- A waiting wake shows **Waits for the provider until** and the time in the message box. Queue reads
+  report `held_reason: "provider_limit"` and `held_until`.
+- The wakes run after the reset time. They run earlier when a later turn on the same account and model
+  succeeds, or when you select another model or provider for the session.
+- If the provider refuses again after its reset time, the next wait takes at least one minute. It
+  doubles with each refusal, up to one hour.
+
+When the provider gives no reset time, nothing waits. The wait does not survive a daemon restart: the
+wakes stay in the queue, and the next refusal starts the wait again.
+
+An automation with a retry policy starts no attempt that would run before the reset time. It also
+starts no attempt when the provider needs a new sign-in. The run then fails with the provider error.
 
 ## Override a built-in provider
 
@@ -723,7 +758,7 @@ credential bindings. For the standard Claude bridge, both the launcher and the C
 must be installed. This check does not contact Google. Confirm project permissions and model access
 by opening a session and sending a prompt. The Vertex route skips consumer subscription usage polling.
 
-Gemini uses a private CLI home for each Vertex provider, Compozy profile, workspace and declared
+Gemini uses a private CLI home for each Vertex provider, CompozyOS profile, workspace and declared
 route. It selects Vertex there and keeps native session history in that home. Catalog inspection
 uses a disposable home. The original Gemini login, OAuth files, extensions, MCP credentials and
 dotenv files stay in the original home. The operator-home policy carries supported personal
@@ -932,10 +967,10 @@ with them: `blackbox-ai`, `blackboxai`, `cline-cli`, `goose-cli`, `hermes-agent`
 `open-hands`, `openhands-cli`, `openclaw-cli`, `qoder-cli`, `minimax-ai`, `minimax-cn`, `mistralai`,
 and `mistral-ai`.
 
-Until v0.5.0, a reference to one of these IDs or aliases keeps resolving with the former built-in
+A reference to one of these IDs or aliases still resolves with the former built-in
 definition. That covers `defaults.provider`, a partial `[providers.<id>]` override, an agent's
 `provider:`, Loop and automation runtime defaults, and persisted sessions. The daemon logs one
-`provider.retired_builtin` warning per ID with `removed_in=v0.5.0` and a `replacement` field that
+`provider.retired_builtin` warning per ID with a `replacement` field that
 holds the former `[providers.<id>]` entry. The warning never echoes values you wrote. Its `action`
 field says to add the entry, or, when `config.toml` already has `[providers.<id>]` tables, to merge
 it into them: add each missing key or table and keep every value you already set. When your table
@@ -952,7 +987,7 @@ grep provider.retired_builtin "$COMPOZY_HOME/logs/compozy.log"
 
 Declaring `[providers.<id>]` with its own `command` makes the ID a plain custom provider and
 silences the warning. The Pi-backed IDs (`mistral`, `groq`, `minimax`) also need
-`harness = "pi_acp"`. In v0.5.0 the fallback is removed, and an undeclared reference fails like any
+`harness = "pi_acp"`. A later release removes the fallback. An undeclared reference then fails like any
 unknown provider (provider unavailable). Sessions and transcripts recorded with a retired provider
 stay readable either way.
 
@@ -981,6 +1016,45 @@ readers of `.agents/skills`, so it injects those skills into their sessions like
 It no longer manages `HERMES_HOME` or `OPENCLAW_STATE_DIR` for isolated provider homes, no longer runs
 live Hermes model discovery, and no longer applies the provider-managed runtime strategy to OpenClaw.
 
+## Managed adapters
+
+Claude, Codex, Qwen Code, and the providers that use the Pi harness need an ACP adapter from npm.
+CompozyOS installs this adapter itself when the provider keeps its built-in `npx` command. A session
+then starts the installed version directly, without npm.
+
+- **Install.** The first start installs the version that your CompozyOS release was tested with. If
+  this install fails, the session starts with `npx`. Installs are in `$COMPOZY_HOME/tools/acp`.
+- **Update.** The daemon checks npm about every six hours. It installs a release that is at least 24
+  hours old and never a version above the npm `latest` tag. The version becomes active only after
+  the adapter completes the ACP `initialize` handshake. If the author moves `latest` back, the next
+  check follows it.
+- **Running sessions.** A session keeps its version until it ends. Only new sessions use a changed
+  version.
+- **Recovery.** If the active version does not start, CompozyOS starts the previous one.
+
+A provider with your own `command` has no managed adapter. This is also true for the built-in command
+with a pinned version, an extra argument, or an npm or Node setting such as `npm_config_registry=…`
+before it. CompozyOS runs these commands unchanged. A prefix that only selects an account, such as
+`CLAUDE_CONFIG_DIR=…`, keeps the managed adapter.
+
+```bash
+compozy provider adapter status claude
+compozy provider adapter check claude
+compozy provider adapter update claude
+compozy provider adapter rollback claude
+```
+
+`update` returns while the install runs. Use `status` to read the result. After a `rollback`,
+automatic updates wait for a newer release or for your next `update`. Settings → Providers has the
+same actions and the switch **Update adapters automatically**. When the switch is off, the daemon
+does no update and no first install in the background. The first session start still installs the
+adapter, and the daemon still repairs an installed version. The
+[`[provider_adapters]`](/docs/configuration/config-toml#provider_adapters) section controls the same
+switch.
+
+Agents use `compozy__provider_adapter_status` to read the state. They use
+`compozy__provider_adapter_manage` with the action `check`, `update`, or `rollback`.
+
 ## Command parsing
 
 Provider commands are parsed with shell-style quoting, then launched without a shell. That means:
@@ -988,7 +1062,7 @@ Provider commands are parsed with shell-style quoting, then launched without a s
 - quoted arguments are preserved
 - shell expansion is not performed
 - the executable must be available on the daemon process `PATH`
-- `npx`-based built-ins can download and run their adapter package through the local Node toolchain
+- `npx`-based built-ins need a local Node toolchain. See [Managed adapters](#managed-adapters)
 
 For example, this is valid:
 
@@ -1006,6 +1080,14 @@ command = "reviewer-acp --profile $HOME"
 
 Write literal values instead. Leading `NAME=value` tokens, by contrast, are kept as private
 environment for that subprocess; they are not expanded either.
+
+On Windows, a backslash outside quotes is a path separator. Quote a path that contains a space, a
+shell character such as `(`, or a network share. A TOML literal string needs no second escape:
+
+```toml
+[providers.reviewer]
+command = '"C:\Program Files\Reviewer\reviewer-acp.exe" --profile team'
+```
 
 ## Models and authentication
 

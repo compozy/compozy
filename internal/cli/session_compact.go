@@ -51,7 +51,7 @@ func newSessionCompactCommand(deps commandDeps) *cobra.Command {
 			}
 			compactClient, ok := client.(sessionCompactClient)
 			if !ok {
-				return errors.New("cli: daemon client does not support session compaction")
+				return cliErrorf("cli: daemon client does not support session compaction")
 			}
 			accepted, err := compactClient.CompactSession(cmd.Context(), args[0])
 			if err != nil {
@@ -60,7 +60,7 @@ func newSessionCompactCommand(deps commandDeps) *cobra.Command {
 			if mode == OutputHuman {
 				if _, err := fmt.Fprintf(
 					cmd.OutOrStdout(),
-					"Compaction requested: /%s (prompt %s)\n",
+					humanLabel("Compaction requested: /%s (prompt %s)\n"),
 					accepted.Command,
 					accepted.PromptID,
 				); err != nil {
@@ -80,18 +80,22 @@ func newSessionCompactCommand(deps commandDeps) *cobra.Command {
 			if mode == OutputJSONL {
 				return writeJSONLineWithoutWorkspaceResolution(cmd, value)
 			}
-			return writeCommandOutput(cmd, outputBundle{
-				jsonValue: value,
-				json:      func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, value) },
-				human:     func() (string, error) { return "Compaction " + outcome, nil },
-				toon: func() (string, error) {
-					return renderToonObject(
-						"session_compact",
-						[]string{automationSessionIDKey, "prompt_id", "command", cliOutcomeKey},
-						[]string{value.SessionID, value.PromptID, value.Command, value.Outcome},
-					), nil
-				},
-			})
+			return writeCommandOutput(cmd, sessionCompactBundle(value))
+		},
+	}
+}
+
+func sessionCompactBundle(value sessionCompactOutcome) outputBundle {
+	return outputBundle{
+		jsonValue: value,
+		json:      func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, value) },
+		human:     func() (string, error) { return humanLabel("Compaction " + value.Outcome), nil },
+		toon: func() (string, error) {
+			return renderToonObject(
+				"session_compact",
+				[]string{automationSessionIDKey, "prompt_id", "command", cliOutcomeKey},
+				[]string{value.SessionID, value.PromptID, value.Command, value.Outcome},
+			), nil
 		},
 	}
 }
@@ -102,7 +106,7 @@ func waitSessionCompaction(
 	accepted contract.SessionCompactResponse,
 ) (string, error) {
 	if accepted.PromptID == "" {
-		return "", errors.New("cli: compaction request did not return prompt_id")
+		return "", cliErrorf("cli: compaction request did not return prompt_id")
 	}
 	terminal := errors.New("compaction turn ended")
 	outcome := ""
@@ -117,7 +121,7 @@ func waitSessionCompaction(
 				return nil
 			}
 			if err := json.Unmarshal(frame.Data, &event); err != nil {
-				return fmt.Errorf("cli: decode compaction turn event: %w", err)
+				return wrapCLIError("cli: decode compaction turn event", err)
 			}
 			if event.TurnID != accepted.PromptID {
 				return nil
@@ -126,7 +130,7 @@ func waitSessionCompaction(
 			case acp.EventTypeCompaction:
 				payload, err := transcript.UnmarshalAgentEvent(string(event.Content))
 				if err != nil {
-					return fmt.Errorf("cli: decode compaction snapshot: %w", err)
+					return wrapCLIError("cli: decode compaction snapshot", err)
 				}
 				if payload.Compaction != nil {
 					switch payload.Compaction.Status {
@@ -156,5 +160,5 @@ func waitSessionCompaction(
 	if err != nil {
 		return "", err
 	}
-	return "", errors.New("cli: compaction event stream ended before the turn completed")
+	return "", cliErrorf("cli: compaction event stream ended before the turn completed")
 }

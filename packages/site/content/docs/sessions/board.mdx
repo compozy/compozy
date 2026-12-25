@@ -8,8 +8,38 @@ columns by **who owns the next step**, so with ten agents running you can tell a
 waiting on you, what is still working, what is parked until something wakes it, and which pull
 requests are ready to merge.
 
-You never move cards. The daemon derives each session's column from its badge and its pull request,
-and the board, the CLI, and the native tools all read that same value.
+In the status view the daemon derives each session's column from its badge and pull request.
+The CLI and native tools read the same status. Choose **Group by** to keep status columns and add label swimlanes.
+Choose **Columns** to use labels as columns. Both menus list Single and Multiple groups in catalog order.
+
+## Label columns
+
+Choose a Single group such as Priority to see one card per matching thread. Empty active values remain
+available as destinations. A thread with an archived value keeps its column while it matches.
+Expand a card to inspect children without changing column totals.
+
+Moving a card from Urgent to High replaces its Priority value. Moving it to No Priority clears
+that group. Both actions leave the session's status, other labels, folder and pins intact.
+
+For a Multiple group such as **Needs me**, a thread with **Approve** and **Decide**
+appears in both columns. Each column counts that thread once. Drag the Decide card
+to **Test** to replace Decide with Test. Approve stays on the thread. Drag Decide to
+**Approve** or **No Needs me** to remove only Decide. A thread appears in **No Needs me**
+only after you remove its last label from the group.
+
+The same rules apply to Multiple swimlanes. You can also use the card’s move menu
+with the keyboard. If the group or thread changes during a move, refresh before you retry.
+
+Use the group ID from `compozy session label list` for `GROUP_ID`.
+
+```sh
+compozy session list --label-view threads --label-group-by "$GROUP_ID" \
+  --sort label --label-sort-group "$GROUP_ID" -o json
+```
+
+The `label_buckets` array counts matching threads across all pages. Add
+`--label-bucket none` to read the threads missing this value. For a specific column pass
+the label ID instead. Each column has its own cursor.
 
 ## The five columns
 
@@ -35,6 +65,19 @@ PR has not appeared in **In review**, show its session in the unfiltered list or
 `compozy session pr <id> --refresh`. A registered pull-request monitor continues to refresh
 its target independently. A rate-limit hold keeps cached facts until GitHub allows another read.
 
+### Always-on sessions
+
+The session catalog includes the current main session by default. Operators can see instance details for each project in scope.
+An agent can see these details only for its own instance in the same profile and workspace.
+
+- **Needs you** includes pending or orphaned requests in the session tree, open action proposals, pending skill reviews, unseen failures and automatic pauses.
+- **Working** includes a prompt or check in progress when no decision is pending.
+- **Waiting** includes an idle, active instance with checks or a schedule enabled.
+- **Done** includes a manual pause or an idle instance with checks and schedules off.
+
+An operator can mark failures as seen. This leaves proposals and skill reviews open.
+A quiet check does not change the **Last activity** order.
+
 ## Walkthrough: open the board and act on a card
 
 1. Open a session window. In its header, right after the title, you see a **List | Kanban** switch
@@ -57,6 +100,7 @@ its target independently. A rate-limit hold keeps cached facts until GitHub allo
 
    **Expected:** the same actions as the session's row in the list open: rename, copy its ID or
    title, continue or fork it, stop, archive, or delete it. Choosing one does not open the session.
+   An archived card leaves its column at once, and the confirmation offers **Undo**.
 
 5. Click a card.
 
@@ -167,7 +211,8 @@ The board selects cards the way the session list selects rows, and runs the same
 
    **Expected:** one toast reports the outcome. When some selected sessions do not take the action,
    it says how many were skipped and why, for example `2 skipped: 1 already archived, 1 child
-session follows its parent.`
+session follows its parent.` After an archive, the toast offers **Undo** for the sessions that it
+   archived.
 
 Rules worth knowing:
 
@@ -228,18 +273,18 @@ A new window starts at **All computers**.
 A card shows one status. In **Needs you** it is the reason you are needed; everywhere else it is the
 pull request signal that most needs attention.
 
-| Status            | Meaning                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Approval          | The agent is waiting for you to approve a tool call.                                        |
-| Input             | The agent asked you a question.                                                             |
-| Auth              | The provider needs you to sign in.                                                          |
-| Failed            | The session failed.                                                                         |
-| Checks failing    | At least one CI check failed on the PR head.                                                |
-| Changes requested | A reviewer requested changes.                                                               |
-| Conflicts         | The PR conflicts with its base branch.                                                      |
-| Ready to merge    | Open, not a draft, checks passing (or none), approved (or no review needed), and mergeable. |
-| Draft             | The PR is a draft.                                                                          |
-| Merged · Closed   | The PR is finished.                                                                         |
+| Status            | Meaning                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Approval          | The agent is waiting for you to approve a tool call.                                                                       |
+| Input             | The agent asked you a question.                                                                                            |
+| Auth              | The provider needs you to sign in.                                                                                         |
+| Failed            | The session failed.                                                                                                        |
+| Checks failing    | At least one CI check failed on the PR head. A canceled check does not count when a newer run of its workflow replaced it. |
+| Changes requested | A reviewer requested changes.                                                                                              |
+| Conflicts         | The PR conflicts with its base branch.                                                                                     |
+| Ready to merge    | Open, not a draft, checks passing (or none), approved (or no review needed), and mergeable.                                |
+| Draft             | The PR is a draft.                                                                                                         |
+| Merged · Closed   | The PR is finished.                                                                                                        |
 
 "Ready to merge" appears only when every one of those facts is known and fresh. If GitHub has not
 answered yet, or the last lookup failed, the card shows no status rather than guessing.
@@ -315,3 +360,15 @@ compozy session list --column waiting
 Agents read the same `board_column` field through `compozy__session_list` and
 `compozy__session_status`. See [`compozy session list`](/docs/cli/session/list) and the
 [Sessions API](/docs/api/sessions) for the exact flags and fields.
+
+`GET /api/sessions` and `GET /api/sessions/facets` accept `exclude_instance_main=true` to omit current main sessions.
+The default is `false`.
+Both routes also accept `instance_threads=include|exclude|only` (default `include`). A thread is an
+always-on main session and every session nested under it; forks and continuations of a main are new
+top-level sessions. `exclude` removes whole threads from the rows, total and facets and wins over
+`exclude_instance_main`; `only` keeps just those threads and ignores `exclude_instance_main`. Responses
+echo the applied value as `instance_threads`, and a cursor stays bound to its mode. Other values
+return `400 invalid_request` with `instance_threads: must be include, exclude or only`. The list returns `instance_summary` on authorized main sessions.
+It includes the instance ID, state, pause reason, check settings, next wake time, last check status and time, and daily budget flag.
+It also counts enabled schedules, open proposals, pending skill reviews and unseen failures.
+The catalog applies the same access rules to filters, order and counts.

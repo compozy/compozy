@@ -1,0 +1,41 @@
+---
+title: "compozy remote cloud-route"
+description: "Gerenciar a rota hospedada deste computador"
+---
+
+## compozy remote cloud-route
+
+Gerenciar a rota hospedada deste computador
+
+### Opções
+
+```
+  -h, --help   ajuda para cloud-route
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                    | Descrição                  |
+| -------------------------------------------------------------------------- | -------------------------- |
+| [compozy remote cloud-route disable](/docs/cli/remote/cloud-route/disable) | Desativar a rota hospedada |
+| [compozy remote cloud-route enable](/docs/cli/remote/cloud-route/enable)   | Ativar a rota hospedada    |

@@ -16,6 +16,8 @@ const daemonInfoMaxBytes = 64 << 10
 
 // Info is the persisted daemon discovery record written to daemon.json.
 type Info struct {
+	// Socket is the absolute path of the running UDS server. Older records omit it.
+	Socket    string    `json:"socket,omitempty"`
 	PID       int       `json:"pid"`
 	HTTPHost  string    `json:"http_host,omitempty"`
 	Port      int       `json:"port"`

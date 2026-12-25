@@ -164,3 +164,32 @@ Repeat with a static-header HTTP server returning HTTP `401` (bad API key) and a
 broken server: both remain `failed` (**Not working** opening `<server> isn't working`).
 
 In a narrow composer, check stale and pending server changes. Read the full update timing note and reach Manage and the final server row in a short window.
+
+### Recovery advice in the composer
+
+1. Keep a server authenticated. Make its tool list exceed the response size limit.
+2. Open Not working. Check that the panel recommends fewer tools per page and omits key advice.
+3. Check again with an unreachable server. Verify that the advice changes with the current failure.
+4. Reject a static key. Check that only the authentication failure shows key advice.
+5. Let a tool call time out. Verify timeout advice when you open its status from the composer.
+
+## First read after restart
+
+1. Suppress an unreachable HTTP server and a server that rejected authentication without OAuth.
+2. Restart the daemon before the next probe. Open the session MCP panel.
+3. Confirm that the first row shows network advice. Confirm that the second row still reports rejected authentication.
+4. Confirm that no discovery request occurred during the read. Restore credentials and verify that recovery can start.
+
+## Rereads during a long turn
+
+QA impact 2026-12-24: the control rereads the server list once for each MCP change. It does not
+reread the list for each update of the reply.
+
+1. Start a turn that streams for more than one minute. Open the browser network panel.
+2. Change one MCP server of the session during the turn. The control shows the pending change, and
+   the panel records one read of `/mcp` for this change.
+3. Let the reply continue. The panel records no canceled read of `/mcp`.
+4. Change the server again in the same turn. The panel records one more read, and the control shows
+   the new state.
+
+Not walked yet. Automated: `use-session-live-tail.test.tsx`.

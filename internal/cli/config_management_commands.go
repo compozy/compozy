@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 
 	"strings"
 
@@ -142,6 +141,7 @@ func newConfigValidateCommandNamed(deps commandDeps, name string) *cobra.Command
 					ConfigFile:    homePaths.ConfigFile,
 					Redacted:      true,
 					Errors:        configValidationErrors(err),
+					Warnings:      recordedConfigWarnings(cmd.Context()),
 					DotEnv:        dotenvReport,
 				}
 				if writeErr := writeCommandOutput(cmd, configValidateBundle(record)); writeErr != nil {
@@ -155,6 +155,7 @@ func newConfigValidateCommandNamed(deps commandDeps, name string) *cobra.Command
 				WorkspaceRoot: workspace,
 				ConfigFile:    homePaths.ConfigFile,
 				Redacted:      true,
+				Warnings:      recordedConfigWarnings(cmd.Context()),
 				DotEnv:        dotenvReport,
 			}))
 		},
@@ -232,7 +233,7 @@ func newConfigEditCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if _, err := compozyconfig.LoadForHome(homePaths, loadOptions...); err != nil {
-				return fmt.Errorf("cli: edited config failed validation: %w", err)
+				return wrapCLIError("cli: edited config failed validation", err)
 			}
 			return writeCommandOutput(cmd, configSetBundle(configSetRecord{
 				Path:            "",
@@ -261,11 +262,11 @@ func newConfigReloadCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
-				return fmt.Errorf("cli: create daemon client for config reload: %w", err)
+				return wrapCLIError("cli: create daemon client for config reload", err)
 			}
 			result, err := client.ReloadSettings(cmd.Context())
 			if err != nil {
-				return fmt.Errorf("cli: reload config via daemon settings surface: %w", err)
+				return wrapCLIError("cli: reload config via daemon settings surface", err)
 			}
 			return writeCommandOutput(cmd, configSetBundle(configSetRecord{
 				Path:             "config.toml",
@@ -297,7 +298,7 @@ func newConfigApplyHistoryCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
-				return fmt.Errorf("cli: create daemon client for config apply-history: %w", err)
+				return wrapCLIError("cli: create daemon client for config apply-history", err)
 			}
 			history, err := client.ListSettingsApplyRecords(cmd.Context(), SettingsApplyHistoryQuery{
 				Status: status,
@@ -305,7 +306,7 @@ func newConfigApplyHistoryCommand(deps commandDeps) *cobra.Command {
 				Limit:  limit,
 			})
 			if err != nil {
-				return fmt.Errorf("cli: list config apply-history: %w", err)
+				return wrapCLIError("cli: list config apply-history", err)
 			}
 			return writeCommandOutput(cmd, configApplyHistoryBundle(history))
 		},

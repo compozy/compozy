@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useMutation,
   useMutationState,
@@ -14,6 +16,7 @@ import {
   terminalKeys,
   type TerminalProfileQueryScope,
   type TerminalQueryScope,
+  type TerminalRestart,
   type TerminalViewerIdentity,
 } from "@/systems/terminal";
 
@@ -37,11 +40,46 @@ interface TerminalWindowCreationScope {
 
 interface TerminalWindowCreation extends TerminalWindowCreationScope {
   identity: TerminalViewerIdentity | null;
+  restart?: TerminalRestart & { isCurrent: () => boolean };
   binding: ReturnType<typeof windowManagerStore.getSnapshot>["context"]["binding"];
+}
+
+async function requestTerminal(input: TerminalWindowCreation) {
+  const remote = isRemoteComputerId(input.computerId);
+  const worktree = input.restart ? input.restart.worktreeId : input.worktree;
+  const sessionId = input.restart?.sessionId;
+  const create = (owner: { session_id?: string }) => {
+    const body = {
+      ...(input.restart ? { cwd: input.restart.cwd } : {}),
+      ...(!remote && worktree ? { worktree } : {}),
+      ...owner,
+    };
+    return remote
+      ? createTerminal(
+          input.workspaceId,
+          body,
+          input.destinationScope.params,
+          null,
+          undefined,
+          input.computerId
+        )
+      : createTerminal(input.workspaceId, body, input.destinationScope.params, input.identity);
+  };
+  if (!sessionId) return create({});
+  try {
+    return await create({ session_id: sessionId });
+  } catch (error) {
+    // The session was deleted or moved. The shell still restarts, without an owner.
+    const lost =
+      error instanceof TerminalApiError && error.domainCode === "profile_session_conflict";
+    if (!lost) throw error;
+    return create({});
+  }
 }
 
 /** A pending creation retains its request scope even when the shell rebinds. */
 export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const completed = useMutationState({
     filters: {
@@ -66,22 +104,7 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
   });
   const mutation = useMutation({
     mutationKey: terminalWindowCreateKey(scope.windowId),
-    mutationFn: (input: TerminalWindowCreation) =>
-      isRemoteComputerId(input.computerId)
-        ? createTerminal(
-            input.workspaceId,
-            {},
-            input.destinationScope.params,
-            null,
-            undefined,
-            input.computerId
-          )
-        : createTerminal(
-            input.workspaceId,
-            input.worktree ? { worktree: input.worktree } : {},
-            input.destinationScope.params,
-            input.identity
-          ),
+    mutationFn: requestTerminal,
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
       await Promise.all([
@@ -101,7 +124,8 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
       // for a previous binding remains available in its owner's catalog instead.
       if (
         input.binding === null ||
-        windowManagerStore.getSnapshot().context.binding !== input.binding
+        windowManagerStore.getSnapshot().context.binding !== input.binding ||
+        (input.restart && !input.restart.isCurrent())
       ) {
         return;
       }
@@ -117,10 +141,10 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
     onError: error => {
       const message =
         error instanceof TerminalApiError
-          ? remoteRejectionMessage(error.code, error.message, error.details)
+          ? remoteRejectionMessage(error.code, error.message, error.details, locale)
           : error instanceof Error
             ? error.message
-            : "Failed to open terminal";
+            : m.shell_apps_failed_to_open_terminal({}, { locale });
       toast.error(message);
     },
   });
@@ -148,6 +172,11 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
         )
         .at(-1)?.terminal ?? null,
     mutate: (identity: TerminalViewerIdentity | null) => mutation.mutate(capture(identity)),
+    restart: (
+      identity: TerminalViewerIdentity | null,
+      source: TerminalRestart,
+      isCurrent: () => boolean
+    ) => mutation.mutate({ ...capture(identity), restart: { ...source, isCurrent } }),
     mutateAsync: (identity: TerminalViewerIdentity | null) =>
       mutation.mutateAsync(capture(identity)),
     isPending: mutation.isPending,

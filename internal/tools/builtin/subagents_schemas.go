@@ -10,6 +10,12 @@ const subagentLabelsDescription = "Optional labels: 16 keys max, 32/256-byte key
 const subagentDelegateInputSchema = `{
   "type": "object",
   "properties": {
+    "signal_keys": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "type": "string", "maxLength": 200 },
+      "description": "Signal keys of the caller's case. Unknown keys warn and are ignored. Not in the fingerprint."
+    },
     "task": {
       "type": "string",
       "minLength": 1,

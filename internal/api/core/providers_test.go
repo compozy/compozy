@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,9 +17,12 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/modelcatalog"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/gin-gonic/gin"
 )
 
@@ -731,24 +735,6 @@ func TestProviderAuthHandlers(t *testing.T) {
 	})
 }
 
-func TestDiagnosticStatus(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should keep informational diagnostics from changing aggregate status", func(t *testing.T) {
-		t.Parallel()
-
-		got := diagnosticStatus([]contract.DiagnosticItem{{
-			ID:       "doctor.provider.status",
-			Code:     "provider.info",
-			Category: contract.CategoryProvider,
-			Severity: contract.SeverityInfo,
-		}})
-		if got != statusStateOK {
-			t.Fatalf("diagnosticStatus(info) = %q, want %q", got, statusStateOK)
-		}
-	})
-}
-
 func providerAuthTestRouter(
 	t *testing.T,
 	cfg *compozyconfig.Config,
@@ -950,6 +936,63 @@ func TestProviderInventoryEnabled(t *testing.T) {
 		})
 	}
 
+	t.Run("Should report the credential that the selected profile uses", func(t *testing.T) {
+		t.Parallel()
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := providerAuthTestConfig(t)
+		cfg.Providers["bound"] = compozyconfig.ProviderConfig{
+			Command:  "bound-provider acp",
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{
+				{
+					Name:      "api_key",
+					TargetEnv: "BOUND_PROVIDER_KEY",
+					SecretRef: "vault:providers/bound/api_key",
+					Required:  true,
+				},
+			},
+		}
+		handlers := NewBaseHandlers(&BaseHandlerConfig{
+			Config:    cfg,
+			HomePaths: homePaths,
+			Profiles:  providerCredentialProfiles{},
+			Vault:     providerCredentialVault{refs: []string{"vault:profiles/marketing/providers/bound/api_key"}},
+		})
+		router := gin.New()
+		router.GET("/providers", handlers.ListProviders)
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+
+		for _, tc := range []struct{ query, want string }{
+			{query: "?profile=marketing", want: string(authproviders.ProviderAuthStateAuthenticated)},
+			{query: "?profile=sales", want: string(authproviders.ProviderAuthStateMissingCredential)},
+			{query: "", want: string(authproviders.ProviderAuthStateMissingCredential)},
+			{query: "?all_profiles=true", want: string(authproviders.ProviderAuthStateMissingCredential)},
+		} {
+			var inventory contract.ProviderListResponse
+			serveProviderJSON(t, router, "/providers"+tc.query, &inventory)
+			listed := slices.IndexFunc(inventory.Providers, func(provider contract.ProviderSummaryPayload) bool {
+				return provider.Name == "bound"
+			})
+			if listed < 0 || inventory.Providers[listed].AuthStatus.State != tc.want {
+				t.Fatalf("list bound for %q = %#v, want state %s", tc.query, inventory.Providers, tc.want)
+			}
+			var single contract.ProviderSummaryPayload
+			serveProviderJSON(t, router, "/providers/bound"+tc.query, &single)
+			if single.AuthStatus.State != tc.want {
+				t.Fatalf("get bound for %q = %q, want %s", tc.query, single.AuthStatus.State, tc.want)
+			}
+		}
+
+		unresolved := resolvedProfileReadScope{Scope: profilepkg.ReadScope{ProfileID: "profile-unresolved"}}
+		_, err = handlers.providerListResponse(t.Context(), unresolved)
+		if !errors.Is(err, profilepkg.ErrUnavailable) {
+			t.Fatalf("list for a profile without a name = %v, want ErrUnavailable instead of the user credential", err)
+		}
+	})
+
 	t.Run("Should list a provider defined only in the profile with its enabled state", func(t *testing.T) {
 		t.Parallel()
 		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
@@ -1010,6 +1053,162 @@ func TestProviderInventoryEnabled(t *testing.T) {
 	})
 }
 
+// Invariant: a phone sees only the providers that can start a session, only the choices that each
+// model takes, and nothing about how the computer runs or signs in to a provider.
+// Owning layer: api/core mobile runtime options.
+func TestMobileRuntimeOptions(t *testing.T) {
+	t.Parallel()
+
+	const secret = "sk-runtime-options-secret"
+	cfg := providerAuthTestConfig(t)
+	disabled := cfg.Providers["native"]
+	disabled.Enabled = new(false)
+	cfg.Providers["disabled"] = disabled
+	absent := cfg.Providers["native"]
+	absent.Command, absent.AuthStatusCmd = "absent-cli acp", "absent-cli auth status"
+	cfg.Providers["absent"] = absent
+	public := cfg.Providers["public"]
+	public.DisplayName = "Public models"
+	public.Command = "public-provider acp --token " + secret
+	cfg.Providers["public"] = public
+
+	low, high := modelcatalog.ReasoningEffortLow, modelcatalog.ReasoningEffortHigh
+	model := func(id string, change func(*modelcatalog.Model)) modelcatalog.Model {
+		entry := modelcatalog.Model{
+			ProviderID: "public", ModelID: id,
+			AvailabilityState: modelcatalog.AvailabilityStateAvailableLive,
+		}
+		if change != nil {
+			change(&entry)
+		}
+		return entry
+	}
+	models := []modelcatalog.Model{
+		model("full", func(entry *modelcatalog.Model) {
+			entry.DisplayName = "Full"
+			entry.ReasoningEfforts = []modelcatalog.ReasoningEffort{low, high}
+			entry.DefaultReasoningEffort = &high
+			entry.LastError = secret
+		}),
+		model("matrix", func(entry *modelcatalog.Model) {
+			entry.ReasoningEfforts = []modelcatalog.ReasoningEffort{low, high}
+			entry.DefaultReasoningEffort = &high
+			entry.TransportBindings = []modelcatalog.ModelTransportBinding{
+				{TransportModelID: secret, ReasoningEffort: &low, Fast: new(false)},
+			}
+		}),
+		model("fast-only", func(entry *modelcatalog.Model) {
+			entry.ReasoningEfforts = []modelcatalog.ReasoningEffort{low}
+			entry.TransportBindings = []modelcatalog.ModelTransportBinding{
+				{TransportModelID: secret, Fast: new(false)}, {TransportModelID: secret, Fast: new(true)},
+			}
+		}),
+		model("hidden", func(entry *modelcatalog.Model) { entry.Hidden = true }),
+		model("gone", func(entry *modelcatalog.Model) {
+			entry.AvailabilityState = modelcatalog.AvailabilityStateUnavailableLive
+		}),
+	}
+	handlers := NewBaseHandlers(&BaseHandlerConfig{
+		Config: cfg,
+		ModelCatalog: &modelCatalogServiceSpy{
+			listModelsFn: func(_ context.Context, opts modelcatalog.ListOptions) ([]modelcatalog.Model, error) {
+				if opts.ExecutionContext.ProfileID != store.DefaultProfileID {
+					t.Errorf("catalog profile = %q, want the default profile", opts.ExecutionContext.ProfileID)
+				}
+				return slices.Clone(models), nil
+			},
+		},
+		ProviderAuthCommandResolver: func(_ context.Context, command string, _ []string, _ string) (string, error) {
+			if strings.HasPrefix(command, "absent-cli") {
+				return "", exec.ErrNotFound
+			}
+			return "/test/bin/" + command, nil
+		},
+	})
+	router := gin.New()
+	router.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequestWithContext(
+		t.Context(), http.MethodGet, "/mobile/runtime-options", http.NoBody,
+	))
+	if response.Code != http.StatusOK {
+		t.Fatalf("runtime options = %d %s, want 200", response.Code, response.Body.String())
+	}
+	var payload contract.MobileRuntimeOptionsResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode runtime options: %v", err)
+	}
+	providers := make(map[string]contract.MobileRuntimeProviderOption, len(payload.Providers))
+	for _, provider := range payload.Providers {
+		providers[provider.ID] = provider
+	}
+
+	t.Run("Should list only the providers that can start a session", func(t *testing.T) {
+		t.Parallel()
+		for id, want := range map[string]bool{
+			"public": true, "native": true, "disabled": false, "absent": false,
+		} {
+			if _, listed := providers[id]; listed != want {
+				t.Fatalf("provider %s listed = %t, want %t", id, listed, want)
+			}
+		}
+		if got := providers["public"].DisplayName; got != "Public models" {
+			t.Fatalf("display name = %q, want Public models", got)
+		}
+		if got := providers["native"].DisplayName; got != "native" {
+			t.Fatalf("display name without a configured one = %q, want the provider id", got)
+		}
+		if got := providers["native"].Models; got == nil || len(got) != 0 {
+			t.Fatalf("models of a provider without a catalog = %#v, want an empty list", got)
+		}
+	})
+
+	t.Run("Should offer only the choices that a model takes", func(t *testing.T) {
+		t.Parallel()
+		normal, both := []contract.Speed{
+			contract.SpeedNormal,
+		}, []contract.Speed{
+			contract.SpeedNormal,
+			contract.SpeedFast,
+		}
+		want := []contract.MobileRuntimeModelOption{
+			{
+				ID: "full", DisplayName: "Full", ReasoningEfforts: []contract.ReasoningEffort{low, high},
+				DefaultReasoningEffort: high, Speeds: both,
+			},
+			// The configuration takes "low" only, so the catalog default is not a valid choice.
+			{ID: "matrix", DisplayName: "matrix", ReasoningEfforts: []contract.ReasoningEffort{low}, Speeds: normal},
+			{ID: "fast-only", DisplayName: "fast-only", ReasoningEfforts: []contract.ReasoningEffort{}, Speeds: both},
+		}
+		if got := providers["public"].Models; !reflect.DeepEqual(got, want) {
+			t.Fatalf("models = %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("Should hold no secret path or command", func(t *testing.T) {
+		t.Parallel()
+		for _, private := range []string{secret, "/test/bin", "provider-cli", "public-provider"} {
+			if strings.Contains(response.Body.String(), private) {
+				t.Fatalf("runtime options hold %q: %s", private, response.Body.String())
+			}
+		}
+	})
+
+	t.Run("Should report an absent model catalog", func(t *testing.T) {
+		t.Parallel()
+		without := NewBaseHandlers(&BaseHandlerConfig{Config: compozyconfig.CloneConfig(&cfg)})
+		engine := gin.New()
+		engine.GET("/mobile/runtime-options", without.GetMobileRuntimeOptions)
+		refused := httptest.NewRecorder()
+		engine.ServeHTTP(refused, httptest.NewRequestWithContext(
+			t.Context(), http.MethodGet, "/mobile/runtime-options", http.NoBody,
+		))
+		if refused.Code != http.StatusServiceUnavailable {
+			t.Fatalf("runtime options = %d %s, want 503", refused.Code, refused.Body.String())
+		}
+	})
+}
+
 func serveProviderJSON(t *testing.T, router http.Handler, path string, out any) {
 	t.Helper()
 	response := httptest.NewRecorder()
@@ -1031,6 +1230,32 @@ func (s *providerAuthRecoveryCatalog) RetryProviderLiveFailures(profileID, provi
 	s.retry(profileID, providerID, before)
 }
 
+type providerCredentialProfiles struct{ ProfileService }
+
+func (providerCredentialProfiles) Resolve(
+	_ context.Context,
+	input profilepkg.ResolveInput,
+) (profilepkg.Resolution, error) {
+	id := "profile-" + input.Flag
+	if input.Flag == profileDefaultName {
+		id = store.DefaultProfileID
+	}
+	return profilepkg.Resolution{Profile: profilepkg.Profile{ID: id, Name: input.Flag}}, nil
+}
+
+// providerCredentialVault holds metadata only for its refs.
+type providerCredentialVault struct {
+	VaultService
+	refs []string
+}
+
+func (v providerCredentialVault) GetMetadata(_ context.Context, ref string) (vault.Metadata, error) {
+	if slices.Contains(v.refs, ref) {
+		return vault.Metadata{Ref: ref, Present: true}, nil
+	}
+	return vault.Metadata{}, vault.ErrSecretNotFound
+}
+
 type providerAuthRecoverySessions struct {
 	sessionManagerStub
 	ready func(string, string, string) bool
@@ -1038,4 +1263,120 @@ type providerAuthRecoverySessions struct {
 
 func (s *providerAuthRecoverySessions) ProviderAuthenticationReady(profile, provider, fingerprint string) bool {
 	return s.ready(profile, provider, fingerprint)
+}
+
+type stubProviderAdapters struct {
+	payload *contract.ProviderAdapterPayload
+	err     error
+	calls   []string
+}
+
+func (s *stubProviderAdapters) ProviderAdapter(provider compozyconfig.ProviderConfig) *contract.ProviderAdapterPayload {
+	if provider.Command != "provider-cli acp" {
+		return nil
+	}
+	return s.payload
+}
+
+func (s *stubProviderAdapters) record(action string) error {
+	s.calls = append(s.calls, action)
+	return s.err
+}
+
+func (s *stubProviderAdapters) CheckProviderAdapter(context.Context, compozyconfig.ProviderConfig) error {
+	return s.record("check")
+}
+
+func (s *stubProviderAdapters) UpdateProviderAdapter(compozyconfig.ProviderConfig) error {
+	return s.record("update")
+}
+
+func (s *stubProviderAdapters) RollbackProviderAdapter(compozyconfig.ProviderConfig) error {
+	return s.record("rollback")
+}
+
+func TestProviderAdapterHandlers(t *testing.T) {
+	t.Parallel()
+	newRouter := func(t *testing.T, adapters ProviderAdapterService) func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		handlers := NewBaseHandlers(&BaseHandlerConfig{
+			Config:           providerAuthTestConfig(t),
+			ProviderAdapters: adapters,
+			ProviderAuthCommandResolver: func(_ context.Context, command string, _ []string, _ string) (string, error) {
+				return "/test/bin/" + command, nil
+			},
+		})
+		router := gin.New()
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+		router.POST("/providers/:provider_id/adapter/check", handlers.CheckProviderAdapter)
+		router.POST("/providers/:provider_id/adapter/update", handlers.UpdateProviderAdapter)
+		router.POST("/providers/:provider_id/adapter/rollback", handlers.RollbackProviderAdapter)
+		return func(method, path string) *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody))
+			return response
+		}
+	}
+	installed := &contract.ProviderAdapterPayload{
+		Package: "adapter", State: contract.ProviderAdapterStateInstalling, BaselineVersion: "1.0.0",
+	}
+
+	t.Run("Should run each action and return the adapter after it", func(t *testing.T) {
+		t.Parallel()
+		adapters := &stubProviderAdapters{payload: installed}
+		call := newRouter(t, adapters)
+		for _, tc := range []struct {
+			action string
+			status int
+		}{{"check", http.StatusOK}, {"update", http.StatusAccepted}, {"rollback", http.StatusOK}} {
+			response := call(http.MethodPost, "/providers/native/adapter/"+tc.action)
+			var body contract.ProviderAdapterResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != tc.status || body.Provider != "native" || body.Adapter != *installed {
+				t.Fatalf("%s = %d %s", tc.action, response.Code, response.Body.String())
+			}
+		}
+		if !slices.Equal(adapters.calls, []string{"check", "update", "rollback"}) {
+			t.Fatalf("calls = %v", adapters.calls)
+		}
+	})
+
+	t.Run("Should show the adapter only on a managed provider", func(t *testing.T) {
+		t.Parallel()
+		call := newRouter(t, &stubProviderAdapters{payload: installed})
+		for name, want := range map[string]bool{"native": true, "public": false} {
+			response := call(http.MethodGet, "/providers/"+name)
+			var body contract.ProviderSummaryPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != http.StatusOK || (body.Adapter != nil) != want {
+				t.Fatalf("GET %s = %d %s", name, response.Code, response.Body.String())
+			}
+		}
+	})
+
+	t.Run("Should map each failure to its status", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			provider string
+			err      error
+			status   int
+			called   bool
+		}{
+			{"native", ErrProviderAdapterConflict, http.StatusConflict, true},
+			{"native", ErrProviderAdapterRegistry, http.StatusBadGateway, true},
+			{"native", errors.New("disk full"), http.StatusInternalServerError, true},
+			{"public", nil, http.StatusConflict, false},
+			{"missing", nil, http.StatusNotFound, false},
+		} {
+			adapters := &stubProviderAdapters{payload: installed, err: tc.err}
+			response := newRouter(t, adapters)(http.MethodPost, "/providers/"+tc.provider+"/adapter/check")
+			if response.Code != tc.status || (len(adapters.calls) > 0) != tc.called {
+				t.Fatalf("%s with %v = %d %s", tc.provider, tc.err, response.Code, response.Body.String())
+			}
+		}
+	})
 }

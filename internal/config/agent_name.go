@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -29,19 +28,27 @@ func NormalizeAgentName(name string) string {
 	return strings.TrimSpace(name)
 }
 
+// InvalidAgentNameError carries the normalized name so callers can format the diagnostic.
+type InvalidAgentNameError struct {
+	Name string
+}
+
+func (e *InvalidAgentNameError) Error() string {
+	if e.Name == "" {
+		return "agent name is required"
+	}
+	return fmt.Sprintf(
+		"agent name %q must start with a lowercase letter, use only lowercase letters, numbers, "+
+			"hyphens, or underscores, and be at most %d characters",
+		e.Name, AgentNameMaxLength,
+	)
+}
+
 // ValidateAgentName rejects names outside the canonical authored identity grammar.
 func ValidateAgentName(name string) error {
 	trimmed := NormalizeAgentName(name)
-	if trimmed == "" {
-		return errors.New("agent name is required")
-	}
 	if !agentNamePattern.MatchString(trimmed) {
-		return fmt.Errorf(
-			"agent name %q must start with a lowercase letter, use only lowercase letters, numbers, "+
-				"hyphens, or underscores, and be at most %d characters",
-			trimmed,
-			AgentNameMaxLength,
-		)
+		return &InvalidAgentNameError{Name: trimmed}
 	}
 	return nil
 }

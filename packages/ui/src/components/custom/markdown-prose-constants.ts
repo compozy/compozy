@@ -1,5 +1,5 @@
 export const INLINE_CODE_CLASS =
-  "rounded-xs bg-code-bg px-1.5 py-px font-mono text-inline-code text-fg group-data-[compact=true]/md:px-1 group-data-[compact=true]/md:text-form-input";
+  "rounded-xs bg-code-bg px-0.5 py-px font-mono text-inline-code text-fg group-data-[compact=true]/md:text-form-input";
 
 // Font-size utility per prose tier; the components and the token contract test share this map.
 export const PROSE_TYPE = {

@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-const childrenExclude = "exclude"
+const (
+	childrenInclude = "include"
+	childrenExclude = "exclude"
+)
 
 var ErrBoardFilterInvalid = fmt.Errorf("%w: %w", ErrListQueryInvalid, errors.New("invalid board selector"))
 
@@ -33,7 +36,7 @@ func ParseBoardColumns(values []string) ([]string, error) {
 
 func ParseChildrenFilter(value string) (bool, error) {
 	switch strings.TrimSpace(value) {
-	case "", "include":
+	case "", childrenInclude:
 		return false, nil
 	case childrenExclude:
 		return true, nil

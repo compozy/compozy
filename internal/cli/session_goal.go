@@ -118,10 +118,10 @@ func runSessionGoalMutation(
 	request contract.SessionGoalCommandRequest,
 ) error {
 	if cmd == nil {
-		return errors.New("cli: Goal command is required")
+		return cliErrorf("cli: Goal command is required")
 	}
 	if err := request.Validate(); err != nil {
-		return fmt.Errorf("cli: validate Goal command: %w", err)
+		return sessionGoalValidationError(request.Operation, err)
 	}
 	client, err := clientFromDeps(deps)
 	if err != nil {
@@ -132,6 +132,44 @@ func runSessionGoalMutation(
 		return err
 	}
 	return writeCommandOutput(cmd, sessionGoalBundle(result))
+}
+
+func sessionGoalValidationError(operation contract.SessionGoalOperation, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		detail := cause.Error()
+		if format == OutputHuman && usePortuguese() {
+			op := strings.TrimSpace(string(operation))
+			detail = format.label(detail)
+			for _, pattern := range []string{
+				"goal objective is required for %q",
+				"objective and expected_run_id are required for %q",
+				"operation %q does not accept objective, expected_run_id, or runtime",
+				"unsupported Goal operation %q",
+			} {
+				if detail == fmt.Sprintf(pattern, op) {
+					detail = fmt.Sprintf(format.label(pattern), op)
+					break
+				}
+			}
+		}
+		return format.label("cli: validate Goal command") + ": " + detail
+	}}
+}
+
+func renderSessionGoalExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	goal, ok := errors.AsType[*goalCommandAPIError](err)
+	if !ok || goal.result.ReasonCode == nil || goal.Error() != err.Error() {
+		return "", false
+	}
+	code := string(*goal.result.ReasonCode)
+	label, found := portugueseOutput()[code]
+	if !found || !strings.HasPrefix(code, "goal_") {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + code + ": " + label, true
 }
 
 func sessionGoalBundle(result contract.GoalCommandResult) outputBundle {
@@ -148,9 +186,9 @@ func sessionGoalBundle(result contract.GoalCommandResult) outputBundle {
 }
 
 func sessionGoalRows(result contract.GoalCommandResult) []keyValue {
-	rows := []keyValue{{Label: cliOutcomeValue, Value: stringOrDash(string(result.Outcome))}}
+	rows := []keyValue{{Label: cliOutcomeValue, Value: stringOrDash(humanLabel(string(result.Outcome)))}}
 	if result.ReasonCode != nil {
-		rows = append(rows, keyValue{Label: cliReasonValue, Value: string(*result.ReasonCode)})
+		rows = append(rows, keyValue{Label: cliReasonValue, Value: humanLabel(string(*result.ReasonCode))})
 	}
 	if result.ReplacedRunID != nil {
 		rows = append(rows, keyValue{Label: "Replaced Run", Value: *result.ReplacedRunID})
@@ -158,11 +196,15 @@ func sessionGoalRows(result contract.GoalCommandResult) []keyValue {
 	if result.Snapshot != nil {
 		rows = append(rows,
 			keyValue{Label: cliRunValue, Value: result.Snapshot.RunID},
-			keyValue{Label: sessionStatusValue, Value: string(result.Snapshot.Status)},
+			keyValue{Label: sessionStatusValue, Value: humanLabel(string(result.Snapshot.Status))},
 			keyValue{Label: "Objective", Value: result.Snapshot.Objective},
 			keyValue{
 				Label: cliTurnsValue,
-				Value: fmt.Sprintf("%d/%d", result.Snapshot.TurnsUsed, result.Snapshot.TurnLimit),
+				Value: OutputHuman.count(
+					result.Snapshot.TurnsUsed,
+				) + "/" + OutputHuman.count(
+					result.Snapshot.TurnLimit,
+				),
 			},
 		)
 	}

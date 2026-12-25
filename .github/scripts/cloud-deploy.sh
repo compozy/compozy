@@ -23,13 +23,31 @@ const required = [
   "COMPOZY_CLOUD_RESEND_NEWS_SEGMENT", "COMPOZY_CLOUD_SENTRY_DSN", "COMPOZY_CLOUD_GRAFANA_PROM_URL",
   "COMPOZY_CLOUD_GRAFANA_PROM_USER", "COMPOZY_CLOUD_GRAFANA_PROM_TOKEN",
 ];
-const optional = ["COMPOZY_CLOUD_METRICS_TOKEN"];
+const optional = [
+  "COMPOZY_CLOUD_DATABASE_MAX_CONNS",
+  "COMPOZY_CLOUD_METRICS_TOKEN", "COMPOZY_CLOUD_APPLE_TEAM_ID", "COMPOZY_CLOUD_APPLE_KEY_ID",
+  "COMPOZY_CLOUD_APPLE_PRIVATE_KEY", "COMPOZY_CLOUD_APPLE_SERVICES_ID", "COMPOZY_CLOUD_APPLE_BUNDLE_ID",
+  "COMPOZY_CLOUD_MOBILE_REDIRECT_URIS", "COMPOZY_CLOUD_REVENUECAT_API_KEY",
+  "COMPOZY_CLOUD_REVENUECAT_WEBHOOK_AUTHORIZATION", "COMPOZY_CLOUD_STORE_SANDBOX_ENTITLES",
+  "COMPOZY_CLOUD_APNS_KEY", "COMPOZY_CLOUD_APNS_KEY_ID", "COMPOZY_CLOUD_APNS_TEAM_ID",
+  "COMPOZY_CLOUD_APNS_TOPIC", "COMPOZY_CLOUD_FCM_CREDENTIALS",
+];
+// The fixture sign-in provider of mobile QA. Production must never receive these values.
+const stagingOnly = [
+  "COMPOZY_CLOUD_GOOGLE_AUTHORIZE_URL", "COMPOZY_CLOUD_GOOGLE_TOKEN_URL", "COMPOZY_CLOUD_GOOGLE_JWKS_URL",
+];
+const staging = process.env.COMPOZY_CLOUD_ENV === "staging";
+const refused = staging ? [] : stagingOnly.filter((name) => process.env[name]);
+if (refused.length) {
+  console.error("These bindings are for staging only:", refused.join(", "));
+  process.exit(1);
+}
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length) {
   console.error("Missing cloud environment bindings:", missing.join(", "));
   process.exit(1);
 }
-const values = [...required, ...optional]
+const values = [...required, ...optional, ...stagingOnly]
   .filter((name) => process.env[name])
   .map((name) => [name, process.env[name]]);
 writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(values)), { mode: 0o600 });

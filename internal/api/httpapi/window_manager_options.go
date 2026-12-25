@@ -10,6 +10,8 @@ type httpExtendedServices struct {
 	resources        core.ResourceService
 	extensions       ExtensionService
 	windowManager    core.WindowManagerProvider
+	browser          core.BrowserService
+	browserLogins    core.BrowserLoginService
 	terminal         core.TerminalProvider
 	appTokens        core.AppTokenManager
 	openAPI          *core.OpenAPIDocument
@@ -18,7 +20,7 @@ type httpExtendedServices struct {
 	appTokenAuth     AppTokenAuthenticator
 	appTokenLimiter  *remotehost.AuthFailureLimiter
 	appAccess        AppAccessPolicy
-	ingressLimiter   *ingress.RateLimiter
+	ingressLimiter   *ingress.DeliveryLimiter
 }
 
 // WithWindowManagerProvider injects the per-profile window managers.

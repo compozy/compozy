@@ -1,17 +1,13 @@
+import { getLocale } from "@compozy/i18n";
+import { initializeBootLanguage } from "./language";
+import { createWorkRenderer } from "./work";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 // The boot window's page script, bundled by scripts/build-main.ts into pages/boot.js. It renders the
 // shell snapshots main publishes over the preload bridge; it has no other data source.
 import type { BootMethod } from "../boot-contract";
 import type { ShellSnapshot, ShellStateName } from "../../state/app-state";
 import { publicSafeText } from "../../state/public-safe-text";
-import {
-  UPGRADE_REPORT_SAVED_DETAIL,
-  clock,
-  detailFor,
-  estimateFor,
-  statusWordFor,
-  titleFor,
-  workNameFor,
-} from "./copy";
+import { clock, detailFor, statusWordFor, titleFor } from "./copy";
 import { renderLoadedDiagnosticRows, renderSnapshotDiagnosticRows } from "./diagnostics";
 import { BootJourney, type JourneyView } from "./journey";
 import { PointField } from "./points";
@@ -28,7 +24,7 @@ declare global {
   }
 }
 
-const NUMBER = new Intl.NumberFormat("en-US");
+initializeBootLanguage();
 const STATES = new Set<ShellStateName>([
   "resolving",
   "provisioning",
@@ -80,14 +76,6 @@ const activity = byId("boot-activity");
 const panel = byId("boot-panel");
 const steps = byId("boot-steps");
 const work = byId("boot-work");
-const workName = byId("boot-work-name");
-const workCount = byId("boot-work-count");
-const progress = byId("boot-progress");
-const workHint = byId("boot-work-hint");
-const workPercent = byId("boot-work-percent");
-const notice = byId("boot-notice");
-const noticeTitle = byId("boot-notice-title");
-const noticeText = byId("boot-notice-text");
 const noticeLogs = byId<HTMLButtonElement>("boot-notice-logs");
 const noticeDiagnose = byId<HTMLButtonElement>("boot-notice-diagnose");
 const technical = byId("boot-technical");
@@ -97,10 +85,33 @@ const copy = byId<HTMLButtonElement>("boot-copy");
 const exportButton = byId<HTMLButtonElement>("boot-export");
 const backToProgress = byId<HTMLButtonElement>("boot-back");
 const result = byId("boot-result");
+function renderBootLabels() {
+  const locale = getLocale();
+  controls.setAttribute("aria-label", m.desktop_boot_actions({}, { locale }));
+  panel.setAttribute("aria-label", m.desktop_boot_progress({}, { locale }));
+  byId("boot-diagnostic-actions").setAttribute(
+    "aria-label",
+    m.desktop_boot_diagnostic_actions({}, { locale })
+  );
+  byId("boot-details-title").textContent = m.desktop_boot_details({}, { locale });
+  releaseNotes.textContent = m.desktop_boot_whats_new({}, { locale });
+  retry.textContent = m.desktop_boot_retry({}, { locale });
+  saveReport.textContent = m.desktop_boot_save_report({}, { locale });
+  openIssues.textContent = m.desktop_boot_open_issues({}, { locale });
+  openConfig.textContent = m.desktop_boot_open_config({}, { locale });
+  openLogs.textContent = noticeLogs.textContent = m.desktop_boot_logs({}, { locale });
+  quit.textContent = m.desktop_boot_quit({}, { locale });
+  noticeDiagnose.textContent = m.desktop_boot_diagnostics({}, { locale });
+  backToProgress.textContent = m.desktop_boot_back({}, { locale });
+  diagnose.textContent = m.desktop_boot_load({}, { locale });
+  copy.textContent = m.desktop_boot_copy({}, { locale });
+  exportButton.textContent = m.desktop_boot_export({}, { locale });
+}
+renderBootLabels();
 
 // The center pulse never knows a total: its band of light keeps crossing.
 new PointField(byId("boot-pulse"), 24, 1).paint(null);
-const field = new PointField(byId("boot-field"), 52, 18);
+const renderWork = createWorkRenderer(byId);
 const journey = new BootJourney(performance.now());
 let snapshot: ShellSnapshot = { state: "resolving" };
 let runner: BootRunner | null = null;
@@ -163,7 +174,9 @@ async function invoke(
     onSuccess(await window.compozyBoot.invoke(method, params));
   } catch (error) {
     setResult(
-      error instanceof Error ? error.message : "The requested action could not be completed.",
+      error instanceof Error
+        ? error.message
+        : m.desktop_boot_request_failed({}, { locale: getLocale() }),
       "error"
     );
   } finally {
@@ -174,44 +187,76 @@ async function invoke(
 }
 
 const onLogs = (button: HTMLButtonElement) => () =>
-  void invoke(button, "open_logs", {}, "Opening…", () => setResult("Logs opened.", "success"));
+  void invoke(button, "open_logs", {}, m.desktop_boot_opening({}, { locale: getLocale() }), () =>
+    setResult(m.desktop_boot_logs_opened({}, { locale: getLocale() }), "success")
+  );
 const onDiagnose = (button: HTMLButtonElement) => () =>
-  void invoke(button, "diagnose", {}, "Loading…", response => {
-    showDiagnostics(response);
-    if (snapshot.state !== "error") {
-      diagnosticsRequested = true;
-      showDiagnosticsPanel();
+  void invoke(
+    button,
+    "diagnose",
+    {},
+    m.desktop_boot_loading({}, { locale: getLocale() }),
+    response => {
+      showDiagnostics(response);
+      if (snapshot.state !== "error") {
+        diagnosticsRequested = true;
+        showDiagnosticsPanel();
+      }
     }
-  });
+  );
 
 retry.addEventListener(
   "click",
-  () => void invoke(retry, "retry", {}, "Retrying…", () => setResult("Retry started.", "success"))
+  () =>
+    void invoke(retry, "retry", {}, m.desktop_boot_retrying({}, { locale: getLocale() }), () =>
+      setResult(m.desktop_boot_retried({}, { locale: getLocale() }), "success")
+    )
 );
 saveReport.addEventListener(
   "click",
   () =>
-    void invoke(saveReport, "export_diagnostics", { consent: true }, "Saving…", response => {
-      const value = response as { bundle_path?: unknown } | null;
-      if (!value || typeof value.bundle_path !== "string") {
-        throw new Error("Report could not be saved.");
+    void invoke(
+      saveReport,
+      "export_diagnostics",
+      { consent: true },
+      m.desktop_boot_saving({}, { locale: getLocale() }),
+      response => {
+        const value = response as { bundle_path?: unknown } | null;
+        if (!value || typeof value.bundle_path !== "string") {
+          throw new Error(m.desktop_boot_report_failed({}, { locale: getLocale() }));
+        }
+        upgradeReportSaved = true;
+        show(saveReport, false);
+        show(openIssues, true);
+        detail.textContent = m.desktop_boot_report_detail({}, { locale: getLocale() });
+        setResult(
+          m.desktop_boot_report_saved({ path: value.bundle_path }, { locale: getLocale() }),
+          "success"
+        );
       }
-      upgradeReportSaved = true;
-      show(saveReport, false);
-      show(openIssues, true);
-      detail.textContent = UPGRADE_REPORT_SAVED_DETAIL;
-      setResult(`Report saved to ${value.bundle_path}`, "success");
-    })
+    )
 );
 openIssues.addEventListener(
   "click",
-  () => void invoke(openIssues, "open_issues", {}, "Opening…", () => {}, true)
+  () =>
+    void invoke(
+      openIssues,
+      "open_issues",
+      {},
+      m.desktop_boot_opening({}, { locale: getLocale() }),
+      () => {},
+      true
+    )
 );
 openConfig.addEventListener(
   "click",
   () =>
-    void invoke(openConfig, "open_config", {}, "Opening…", () =>
-      setResult("Config file opened.", "success")
+    void invoke(
+      openConfig,
+      "open_config",
+      {},
+      m.desktop_boot_opening({}, { locale: getLocale() }),
+      () => setResult(m.desktop_boot_config_opened({}, { locale: getLocale() }), "success")
     )
 );
 openLogs.addEventListener("click", onLogs(openLogs));
@@ -221,25 +266,42 @@ diagnose.addEventListener("click", onDiagnose(diagnose));
 quit.addEventListener("click", () => void window.compozyBoot.invoke("quit", {}));
 releaseNotes.addEventListener(
   "click",
-  () => void invoke(releaseNotes, "open_release_notes", {}, "Opening…", () => setResult(""))
+  () =>
+    void invoke(
+      releaseNotes,
+      "open_release_notes",
+      {},
+      m.desktop_boot_opening({}, { locale: getLocale() }),
+      () => setResult("")
+    )
 );
 copy.addEventListener(
   "click",
   () =>
-    void invoke(copy, "copy_diagnostics", {}, "Copying…", () =>
-      setResult("Diagnostics copied.", "success")
+    void invoke(
+      copy,
+      "copy_diagnostics",
+      {},
+      m.desktop_boot_copying({}, { locale: getLocale() }),
+      () => setResult(m.desktop_boot_copied({}, { locale: getLocale() }), "success")
     )
 );
 exportButton.addEventListener(
   "click",
   () =>
-    void invoke(exportButton, "export_diagnostics", { consent: true }, "Exporting…", response => {
-      const value = response as { bundle_path?: unknown } | null;
-      if (!value || typeof value.bundle_path !== "string") {
-        throw new Error("Diagnostics could not be exported.");
+    void invoke(
+      exportButton,
+      "export_diagnostics",
+      { consent: true },
+      m.desktop_boot_exporting({}, { locale: getLocale() }),
+      response => {
+        const value = response as { bundle_path?: unknown } | null;
+        if (!value || typeof value.bundle_path !== "string") {
+          throw new Error(m.desktop_boot_export_failed({}, { locale: getLocale() }));
+        }
+        setResult(m.desktop_boot_exported({}, { locale: getLocale() }), "success");
       }
-      setResult("Diagnostics export created.", "success");
-    })
+    )
 );
 
 /** A slow step's Diagnostics button reveals the loaded report in place of the work. */
@@ -286,58 +348,6 @@ function renderSteps(view: JourneyView): void {
   );
 }
 
-function renderWork(view: JourneyView): void {
-  const running = view.layout === "journey" && snapshot.state !== "error" && view.current;
-  show(work, Boolean(running) && technical.hidden === true);
-  if (!running || !view.current) return;
-  const counted = view.work;
-  const unit = counted?.unit === "sessions" ? "sessions" : "records";
-  workName.textContent = workNameFor(view.current, snapshot.work);
-  show(workCount, counted !== null && counted.total > 0);
-  if (counted && counted.total > 0) {
-    const done = document.createElement("b");
-    done.textContent = NUMBER.format(counted.completed);
-    workCount.replaceChildren(done, ` of ${NUMBER.format(counted.total)} ${unit}`);
-  }
-  // Counts are exact; a stage that reports only a percentage still fills the field by it.
-  const percentOnly = counted !== null && counted.total <= 0 && counted.percent !== null;
-  const fraction =
-    counted && counted.total > 0
-      ? counted.completed / counted.total
-      : percentOnly && counted.percent !== null
-        ? counted.percent / 100
-        : null;
-  field.paint(fraction);
-  if (counted?.percent === null || counted === null) {
-    progress.removeAttribute("aria-valuenow");
-    progress.setAttribute("aria-valuetext", workName.textContent);
-  } else {
-    progress.setAttribute("aria-valuenow", String(counted.percent));
-    progress.setAttribute(
-      "aria-valuetext",
-      percentOnly
-        ? `${counted.percent}%`
-        : `${NUMBER.format(counted.completed)} of ${NUMBER.format(counted.total)} ${unit}`
-    );
-  }
-  workHint.textContent = view.stalled
-    ? "Waiting for the runtime"
-    : percentOnly
-      ? "Estimating time left"
-      : counted
-        ? estimateFor(counted.minutesLeft, counted.total, view.stalled)
-        : "";
-  show(workPercent, counted?.percent !== null && counted !== null);
-  workPercent.textContent = counted?.percent === null || !counted ? "" : `${counted.percent}%`;
-  show(notice, view.notice !== null);
-  if (view.notice) {
-    notice.dataset.tone = view.notice.tone;
-    noticeTitle.textContent = view.notice.title;
-    noticeText.textContent = view.notice.text;
-    show(noticeDiagnose, view.notice.diagnostics);
-  }
-}
-
 /** The game plays itself while work runs; after a failure it waits at rest for Space. */
 function renderRunner(view: JourneyView): void {
   let wanted = view.layout === "journey";
@@ -361,6 +371,7 @@ function renderRunner(view: JourneyView): void {
 
 /** Repaints everything the clock can change; snapshots and the one-second tick both call it. */
 function paint(view: JourneyView): void {
+  const locale = getLocale();
   const state = snapshot.state;
   const failed = state === "error";
   const alive = ALIVE.has(state);
@@ -379,27 +390,32 @@ function paint(view: JourneyView): void {
   title.setAttribute("aria-live", failed ? "assertive" : "polite");
   const reason =
     failed && snapshot.error?.code === "database_upgrade_failed" && upgradeReportSaved
-      ? UPGRADE_REPORT_SAVED_DETAIL
+      ? m.desktop_boot_report_detail({}, { locale })
       : detailFor(snapshot, view);
   detail.textContent = reason ?? "";
   show(detail, reason !== null);
   detail.setAttribute("role", failed ? "alert" : "status");
   const attempt = snapshot.attempt;
   errorCode.textContent = failed
-    ? [snapshot.error?.code, attempt ? `attempt ${attempt} of 5` : ""].filter(Boolean).join(" · ")
+    ? [snapshot.error?.code, attempt ? m.desktop_boot_attempt({ attempt }, { locale }) : ""]
+        .filter(Boolean)
+        .join(" · ")
     : "";
   show(errorCode, failed && errorCode.textContent !== "");
   show(byId("boot-pulse"), view.layout === "center" && alive);
   statusWord.textContent = statusWordFor(snapshot, view);
   show(elapsed, alive);
   elapsed.textContent = clock(view.elapsed);
-  elapsed.setAttribute("aria-label", `Elapsed time ${clock(view.elapsed)}`);
+  elapsed.setAttribute(
+    "aria-label",
+    m.desktop_boot_elapsed({ time: clock(view.elapsed) }, { locale })
+  );
   const retrying = state === "starting" && attempt !== undefined && attempt > 1;
-  activity.textContent = retrying ? `attempt ${attempt} of 5` : "";
+  activity.textContent = retrying ? m.desktop_boot_attempt({ attempt }, { locale }) : "";
   show(activity, retrying);
   show(panel, view.layout === "journey");
   renderSteps(view);
-  renderWork(view);
+  renderWork(view, snapshot, !technical.hidden);
   renderRunner(view);
 }
 

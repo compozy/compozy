@@ -29,7 +29,7 @@ const webDistDirEnvVar = "COMPOZY_WEB_DIST_DIR"
 // wasm-unsafe-eval lets the on-device dictation engine compile WebAssembly; eval stays forbidden.
 const productionContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
 	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; " +
-	"connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; " +
+	"connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'"
 
 type staticSourceFS struct {
@@ -45,7 +45,24 @@ func newStaticFS() (staticSourceFS, error) {
 }
 
 func NewHostedAppHandler(logger *slog.Logger, startedAt time.Time, cloudOrigin string) (http.Handler, error) {
-	source, err := newStaticFS()
+	return NewHostedAppHandlerFromDir(logger, startedAt, cloudOrigin, "")
+}
+
+func NewHostedAppHandlerFromDir(
+	logger *slog.Logger,
+	startedAt time.Time,
+	cloudOrigin string,
+	distDir string,
+) (http.Handler, error) {
+	var (
+		source staticSourceFS
+		err    error
+	)
+	if trimmed := strings.TrimSpace(distDir); trimmed != "" {
+		source, err = newLocalStaticFS(trimmed)
+	} else {
+		source, err = newStaticFS()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -119,12 +136,15 @@ func (h *Handlers) serveStaticRoute(c *gin.Context) {
 	if c == nil {
 		return
 	}
+	requestPath := normalizedRequestPath(c.Request.URL.Path)
+	if isAPIPath(requestPath) {
+		core.RespondRouteNotFound(c)
+		return
+	}
 	if h == nil || h.staticFS == nil {
 		respondNotFound(c)
 		return
 	}
-
-	requestPath := normalizedRequestPath(c.Request.URL.Path)
 	if isStaticBypassPath(requestPath) || !isStaticRequestMethod(c.Request.Method) {
 		respondNotFound(c)
 		return
@@ -236,11 +256,12 @@ func normalizedRequestPath(rawPath string) string {
 	return clean
 }
 
+func isAPIPath(requestPath string) bool {
+	return requestPath == "/api" || strings.HasPrefix(requestPath, "/api/")
+}
+
 func isStaticBypassPath(requestPath string) bool {
-	return requestPath == "/api" ||
-		strings.HasPrefix(requestPath, "/api/") ||
-		requestPath == "/ws" ||
-		strings.HasPrefix(requestPath, "/ws/")
+	return requestPath == "/ws" || strings.HasPrefix(requestPath, "/ws/")
 }
 
 func isStaticRequestMethod(method string) bool {

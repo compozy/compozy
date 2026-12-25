@@ -117,6 +117,8 @@ type restoredEntryIdentity struct {
 // rebuildCompactionEntryIdentities replays the keyed ledger once in sequence order
 // and snapshots each restored entry when the replay passes that entry's cutoff.
 // The replay never depends on the target entry, so one pass serves every key.
+// Assignment reads event identities and tests for blank tool input. Blank values never move to a
+// blob, so the rows can keep their references.
 func rebuildCompactionEntryIdentities(
 	ctx context.Context,
 	tx *store.WriteTx,
@@ -251,6 +253,12 @@ type assignedProjectionResolver struct {
 	identities  map[string]transcript.EntryIdentity
 	assignedKey string
 	boundary    bool
+}
+
+func (r assignedProjectionResolver) ReplySourceEntryIdentity(
+	ctx context.Context, _ string,
+) (transcript.EntryIdentity, bool, error) {
+	return r.EntryIdentity(ctx, r.assignedKey)
 }
 
 func (r assignedProjectionResolver) ComponentClaimEntryIdentity(

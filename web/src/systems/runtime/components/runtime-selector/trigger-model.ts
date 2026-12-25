@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 
 import {
@@ -16,7 +18,8 @@ export interface RuntimeTriggerInput {
   model: RuntimeModelOption | undefined;
   variant: RuntimeSelectorVariant;
   needsAuth: boolean;
-  modelPlaceholder: string;
+  /** Defaults to the localized "Select model" text. */
+  modelPlaceholder?: string;
   speed: RuntimeSpeed | undefined;
 }
 
@@ -40,23 +43,34 @@ export interface RuntimeTriggerView {
   valueSummary: string;
 }
 
-function warningLabelFor(needsAuth: boolean, model: RuntimeModelOption | undefined): string | null {
-  if (needsAuth) return "Provider needs sign in";
-  return model?.availability === "unavailable" ? "Model unavailable" : null;
+function warningLabelFor(
+  needsAuth: boolean,
+  model: RuntimeModelOption | undefined,
+  locale: Locale = getLocale()
+): string | null {
+  if (needsAuth) return m.web_core_provider_needs_sign_in({}, { locale });
+  return model?.availability === "unavailable"
+    ? m.web_core_model_unavailable({}, { locale })
+    : null;
 }
 
 // `||` not `??`: an unset model is "" (not nullish), so the placeholder must
 // still win — otherwise the trigger renders blank in the no-model state.
-function triggerModelName(input: RuntimeTriggerInput): string {
+function triggerModelName(input: RuntimeTriggerInput, locale: Locale = getLocale()): string {
   const { model, value, provider, modelPlaceholder } = input;
   const fallback =
-    provider?.runtime_strategy === "provider_managed" ? "Provider managed" : modelPlaceholder;
+    provider?.runtime_strategy === "provider_managed"
+      ? m.web_core_provider_managed({}, { locale })
+      : (modelPlaceholder ?? m.web_core_select_model({}, { locale }));
   return model?.name || value.model || fallback;
 }
 
 // The meter mirrors the slider: the model default fills the bars while the
 // wire value is ""; only a level-less model renders the hollow zero state.
-function triggerMeter(input: RuntimeTriggerInput): {
+function triggerMeter(
+  input: RuntimeTriggerInput,
+  locale: Locale = getLocale()
+): {
   meter: RuntimeTriggerMeter | null;
   spoken: string | null;
 } {
@@ -66,29 +80,40 @@ function triggerMeter(input: RuntimeTriggerInput): {
   }
   const currentEffort = input.value.reasoning_effort || reasoning.defaultEffort;
   if (currentEffort === "") {
-    return { meter: { position: 0, hollow: true }, spoken: "reasoning provider default" };
+    return {
+      meter: { position: 0, hollow: true },
+      spoken: m.web_core_reasoning_provider_default({}, { locale }),
+    };
   }
   return {
     meter: { position: reasoningEffortPosition(currentEffort), hollow: false },
-    spoken: `reasoning ${reasoningEffortLabel(currentEffort)}`,
+    spoken: m.web_core_reasoning_reasoning_effort_label(
+      {
+        reasoning_effort_label: String(reasoningEffortLabel(currentEffort, locale)),
+      },
+      { locale }
+    ),
   };
 }
 
-export function runtimeTriggerView(input: RuntimeTriggerInput): RuntimeTriggerView {
+export function runtimeTriggerView(
+  input: RuntimeTriggerInput,
+  locale: Locale = getLocale()
+): RuntimeTriggerView {
   const { value, provider, variant } = input;
   const compact = variant === "compact";
   const providerName = provider?.name || value.provider;
-  const modelName = triggerModelName(input);
-  const { meter, spoken: reasoningSpoken } = triggerMeter(input);
+  const modelName = triggerModelName(input, locale);
+  const { meter, spoken: reasoningSpoken } = triggerMeter(input, locale);
   const showFast = input.speed === "fast" && !compact;
-  const warningLabel = warningLabelFor(input.needsAuth, input.model);
+  const warningLabel = warningLabelFor(input.needsAuth, input.model, locale);
   const providerDisabled = Boolean(provider?.disabled);
 
   const summaryParts = [
     compact ? providerName : `${providerName} / ${modelName}`,
     reasoningSpoken,
-    providerDisabled ? "provider disabled" : null,
-    showFast ? "fast speed requested" : null,
+    providerDisabled ? m.web_core_provider_disabled({}, { locale }) : null,
+    showFast ? m.web_core_fast_speed_requested({}, { locale }) : null,
     warningLabel?.toLowerCase() ?? null,
   ].filter((part): part is string => part !== null);
 

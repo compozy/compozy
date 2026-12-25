@@ -1,7 +1,8 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
-import { allProjectsTooltipOn, DESTINATION_COPY } from "@/systems/workspace";
+import { allProjectsTooltipOn, destinationCopy } from "@/systems/workspace";
 import { CenteredSurface } from "@/storybook/story-layout";
 
 import { GlobalScopeToggle } from "../global-scope-toggle";
@@ -9,6 +10,14 @@ import { GlobalScopeToggle } from "../global-scope-toggle";
 const meta: Meta<typeof GlobalScopeToggle> = {
   title: "systems/os/components/GlobalScopeToggle",
   component: GlobalScopeToggle,
+  render: function ScopeToggle(args) {
+    const locale = useLocale();
+    const tooltip =
+      args.checked && !args.locked
+        ? allProjectsTooltipOn("alpha", locale)
+        : destinationCopy(locale).allProjects;
+    return <GlobalScopeToggle {...args} tooltip={tooltip} />;
+  },
   parameters: {
     layout: "centered",
     docs: {
@@ -36,7 +45,6 @@ export const Off: Story = {
     checked: false,
     locked: false,
     onCheckedChange: fn(),
-    tooltip: DESTINATION_COPY.allProjects,
   },
 };
 
@@ -46,7 +54,6 @@ export const On: Story = {
     checked: true,
     locked: false,
     onCheckedChange: fn(),
-    tooltip: allProjectsTooltipOn("alpha"),
   },
 };
 
@@ -56,7 +63,15 @@ export const OnBackToUser: Story = {
     checked: true,
     locked: false,
     onCheckedChange: fn(),
-    tooltip: allProjectsTooltipOn(DESTINATION_COPY.user),
+  },
+  render: function UserScopeToggle(args) {
+    const locale = useLocale();
+    return (
+      <GlobalScopeToggle
+        {...args}
+        tooltip={allProjectsTooltipOn(destinationCopy(locale).user, locale)}
+      />
+    );
   },
 };
 
@@ -66,6 +81,5 @@ export const Locked: Story = {
     checked: true,
     locked: true,
     onCheckedChange: fn(),
-    tooltip: DESTINATION_COPY.allProjects,
   },
 };

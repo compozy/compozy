@@ -4,7 +4,8 @@ import { TerminalGapBuffer } from "./terminal-gap-buffer";
 type TerminalOutputConsumerOptions = {
   emulator: TerminalEmulatorQueue;
   gapBuffer: TerminalGapBuffer;
-  write: (bytes: Uint8Array) => void | Promise<void>;
+  reset: () => void;
+  write: (data: Uint8Array | string) => void | Promise<void>;
   replayTarget: () => bigint | null;
   discardReplay: () => boolean;
   finishReplay: () => void;
@@ -21,6 +22,21 @@ type TerminalOutputConsumerOptions = {
 export class TerminalOutputConsumer {
   constructor(private readonly options: TerminalOutputConsumerOptions) {}
 
+  /**
+   * Clears the screen and restores the modes that the retained history starts
+   * with. Queued on the emulator, so it lands ahead of the history itself.
+   */
+  beginHistory(modes: string): void {
+    const epoch = this.options.currentEpoch();
+    this.options.emulator
+      .run(async () => {
+        if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
+        this.options.reset();
+        if (modes !== "") await this.options.write(modes);
+      })
+      .catch(cause => this.fail(epoch, cause));
+  }
+
   consume(seq: bigint, bytes: Uint8Array): void {
     const replayTarget = this.options.replayTarget();
     const discarding = this.options.discardReplay() && replayTarget !== null;
@@ -36,23 +52,26 @@ export class TerminalOutputConsumer {
       return;
     }
     const epoch = this.options.currentEpoch();
-    void this.options.emulator
-      .run(
-        async () => {
-          if (epoch !== this.options.currentEpoch()) return;
-          await this.options.write(bytes);
-          this.options.commit(end);
-          if (replayComplete && epoch === this.options.currentEpoch()) {
-            this.options.onReplayComplete();
-          }
-        },
-        size,
-        end
-      )
-      .catch(cause => {
-        if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
-        this.options.reportError(cause);
-        this.options.reconnect();
-      });
+    this.options.emulator.output(
+      seq,
+      bytes,
+      replayComplete,
+      async (data, through, complete) => {
+        if (epoch !== this.options.currentEpoch()) return;
+        await this.options.write(data);
+        this.options.commit(through);
+        if (complete && epoch === this.options.currentEpoch()) this.options.onReplayComplete();
+      },
+      cause => this.fail(epoch, cause),
+      // The daemon bounds a replay by its retained output. Charging it here would leave no room for
+      // live output behind a full history, and the whole history would give way to a snapshot.
+      replayTarget === null ? size : 0
+    );
+  }
+
+  private fail(epoch: number, cause: unknown): void {
+    if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
+    this.options.reportError(cause);
+    this.options.reconnect();
   }
 }

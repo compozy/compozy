@@ -16,6 +16,14 @@ SELECT * FROM agent_instance_source_states WHERE instance_id = ? AND source_id =
 -- name: ListHeartbeatSources :many
 SELECT * FROM agent_instance_source_states WHERE instance_id = ? ORDER BY source_id;
 
+-- name: WarnHeartbeatSourceCaseConflict :exec
+UPDATE agent_instance_source_states
+SET last_error_detail = json_insert(COALESCE(NULLIF(last_error_detail, ''), '[]'), '$[#]', 'case_key_conflict')
+WHERE instance_id = ? AND source_id = ? AND COALESCE(last_error_code, '') = ''
+ AND CASE WHEN json_valid(COALESCE(NULLIF(last_error_detail, ''), '[]'))
+ THEN NOT EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(last_error_detail, ''), '[]')) WHERE value = 'case_key_conflict')
+ ELSE 0 END;
+
 -- name: DeleteRemovedHeartbeatSources :exec
 DELETE FROM agent_instance_source_states WHERE instance_id = ? AND source_id NOT IN (SELECT value FROM json_each(sqlc.arg(source_ids)));
 

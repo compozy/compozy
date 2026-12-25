@@ -1,10 +1,6 @@
 package cli
 
-import (
-	"fmt"
-
-	"strings"
-)
+import "strings"
 
 func mergeWorkspaceAddDirs(existing []string, add []string, remove []string) ([]string, error) {
 	addDirs := trimmedUniqueStrings(add)
@@ -16,7 +12,7 @@ func mergeWorkspaceAddDirs(existing []string, add []string, remove []string) ([]
 	}
 	for _, dir := range addDirs {
 		if _, exists := removeSet[dir]; exists {
-			return nil, fmt.Errorf("cli: cannot add and remove the same directory: %s", dir)
+			return nil, cliErrorf("cli: cannot add and remove the same directory: %s", dir)
 		}
 	}
 

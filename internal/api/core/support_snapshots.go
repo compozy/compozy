@@ -1,12 +1,15 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/doctor"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -45,26 +48,25 @@ func (h *BaseHandlers) ConfigApplyRecordsSnapshot(
 	return ConfigApplyRecordsResponseFromRecords(records), nil
 }
 
-// EventSummariesSnapshot returns recent event summaries for support bundles.
+// EventSummariesSnapshot returns recent event summaries for support bundles, newest first.
 func (h *BaseHandlers) EventSummariesSnapshot(ctx context.Context) (contract.LogsListResponse, error) {
 	if h.Observer == nil {
 		return contract.LogsListResponse{}, errors.New("api: observer is required")
 	}
-	events, err := h.Observer.QueryEvents(ctx, store.EventSummaryQuery{
+	page, err := store.ReadEventSummaryPage(ctx, store.EventSummaryQuery{
 		ReadScope: store.ReadScope{AllProfiles: true},
 		Limit:     500,
-	})
+	}, h.Observer.QueryEvents)
 	if err != nil {
 		return contract.LogsListResponse{}, fmt.Errorf("api: query event summaries: %w", err)
 	}
-	payload := make([]contract.LogEventPayload, 0, len(events))
-	for _, event := range events {
-		payload = append(payload, LogEventPayloadFromSummary(event))
-	}
-	return contract.LogsListResponse{Events: payload}, nil
+	response := logsListResponseFromPage(page)
+	// The page holds the recent events in time order.
+	slices.Reverse(response.Events)
+	return response, nil
 }
 
-// SessionsSnapshot returns all known session payloads for support bundles.
+// SessionsSnapshot returns all known session payloads for support bundles, last updated first.
 func (h *BaseHandlers) SessionsSnapshot(ctx context.Context) (contract.SessionsResponse, error) {
 	if h.Sessions == nil {
 		return contract.SessionsResponse{}, errors.New("api: session manager is required")
@@ -73,9 +75,12 @@ func (h *BaseHandlers) SessionsSnapshot(ctx context.Context) (contract.SessionsR
 	if err != nil {
 		return contract.SessionsResponse{}, fmt.Errorf("api: list sessions: %w", err)
 	}
-	payloads := make([]contract.SessionPayload, 0, len(infos))
-	for _, info := range infos {
-		payloads = append(payloads, SessionPayloadFromInfo(info))
+	newestFirst := slices.SortedFunc(slices.Values(infos), func(a, b *session.Info) int {
+		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.ID, b.ID))
+	})
+	payloads := make([]contract.SessionPayload, 0, len(newestFirst))
+	for _, info := range newestFirst {
+		payloads = append(payloads, SessionPayloadFromInfo(info, h.Config.Session.Spawn.MaxChildren))
 	}
 	payloads, err = h.decorateSessionOwners(ctx, payloads)
 	if err != nil {

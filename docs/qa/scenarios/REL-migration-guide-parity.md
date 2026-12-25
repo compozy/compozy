@@ -26,3 +26,9 @@ QA impact 2026-07-29: both guide projections now pin beta.2, distinguish one-tim
 daemon startup, define `session resume` as live attachment only, and replace internal Task 14
 language with the current unavailable contract. The next QA cycle owns parity and command
 verification.
+
+QA impact 2026-12-25 (update and rollback page): both guides name v0.8.5 as the release that removed
+Tasks, and send the return to v0.8.4 to `/docs/operations/upgrade-and-rollback`. Check that the page
+opens in both languages, that the old anchors `#loop-substrate-0-9-0` and
+`#restoring-a-pre-v090-backup` still open their sections, and that the last row of the release table
+is the current release. `RT-upgrade-loop-substrate-retirement` walks the commands.

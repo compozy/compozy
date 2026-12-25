@@ -6,7 +6,7 @@ persona: Ada
 journey: J-switch-profile-terminal-scope
 expected: A terminal belongs to the profile that opened it; profile switches re-scope the list, dock badge, stream, and journal; aggregate reads label every owner; archiving closes owned terminals but preserves history; workspace deletion removes both.
 entry_points: Web profile switcher; Terminal app; --profile; --all-profiles; HTTP and UDS profile selectors
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260826-terminal-attach-profile-scope; BUG-20260829-terminal-journal-unlock-remount; BUG-20260829-workspace-delete-visible-terminal-deadlock
 fix_status: fixed
 retest_status:
@@ -15,6 +15,14 @@ evidence: web/e2e/__tests__/terminal-agent.spec.ts E2E-020; docs/qa/reports/2026
 last_report: docs/qa/reports/2026-08-31-terminal-stabilization.md
 overlaps: ET-terminal-profile-selectors; ET-profile-aggregate-owner-labels; ET-profile-stream-isolation
 ---
+
+## Keep previews and actions with their owner (PR #2394)
+
+1. Open terminals with the same display name under different workspaces, profiles, and computers.
+2. Switch scope during a delayed output request. No previous preview, working directory, match, or bell may appear in the other scope.
+3. From an aggregate journal, inspect ownership. The single-profile error handoff must be unavailable.
+4. Request command output from another workspace or profile. Verify that the response reveals no command or content.
+5. Return to the owner and use the directory menu. Worktree paths and restart must use that terminal's binding.
 
 reset 2026-08-31: the window-native rework changed how a re-scoped window presents the other profile's terminals (honest not-found instead of a refilled tab strip); the prior verdict predates that surface.
 Flagged by integrated-terminal task 06. Task 10 owns the real-user walk, evidence, and verdict.

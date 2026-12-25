@@ -68,7 +68,7 @@ type snapshot struct {
 }
 
 func snapshotFromCheckpoints(ctx context.Context, binding attachment) snapshot {
-	view := snapshot{Attachment: binding, Title: panelTitle}
+	view := snapshot{Attachment: binding}
 	if binding.SpecDir != "" {
 		view.Attached = true
 		view.Title = clip(strings.ReplaceAll(filepath.Base(binding.SpecDir), "-", " "))
@@ -80,7 +80,7 @@ func snapshotFromCheckpoints(ctx context.Context, binding attachment) snapshot {
 func (p *provider) loadSnapshot(ctx context.Context, host hostAPI, key runKey, cache *snapshotCache) snapshot {
 	binding, err := p.loadAttachment(ctx, key.workspace, key.session)
 	if err != nil {
-		return snapshot{Title: panelTitle, Partial: []string{"Spec attachment"}}
+		return snapshot{Partial: []string{"Spec attachment"}}
 	}
 	return p.readSnapshot(ctx, host, binding, cache)
 }

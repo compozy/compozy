@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * Pure view model for one board card (`_uiux.md` S5, US-013/US-014). The card
  * shows at most one status: the needs-you reason first, else the shared PR
@@ -6,12 +8,13 @@
  */
 import type { PillTone, StateGlyphState } from "@compozy/ui";
 
+import { annotatedGroupSummary } from "./session-annotated-fold";
 import { pullRequestPill, pullRequestShape, type PullRequestShape } from "./pull-request-signal";
 import type { SessionBoardColumnId, SessionBoardPayload } from "./session-board-contract";
-import { ENDED_EARLY_ATTENTION } from "./session-attention-reason";
+import { ENDED_EARLY_ATTENTION, TURN_FAILED_ATTENTION } from "./session-attention-reason";
 import { sessionBadgeSignal } from "./session-badge";
 import { type SessionOriginKind, sessionOriginView } from "./session-origin";
-import { BACK_FROM_LATER_REASON } from "./session-attention-reason";
+import { getBackFromLaterReason } from "./session-attention-reason";
 import { pendingPermissionCount } from "./session-pending-interactions";
 
 export interface SessionBoardCardStatus {
@@ -50,42 +53,56 @@ export interface SessionBoardCardLineage {
 
 export interface SessionBoardCardWaiting {
   glyph: StateGlyphState;
-  word: "Waiting" | "Monitoring";
+  word: string;
 }
 
-function needsYouReason(session: SessionBoardPayload): SessionBoardCardStatus | null {
+function needsYouReason(
+  session: SessionBoardPayload,
+  locale: Locale
+): SessionBoardCardStatus | null {
   // The badge leads: a failure or a pending answer outranks the return, as the
   // daemon's badge order does. Only the plain needs-attention badge a return
   // date leaves behind reads "Back from Later".
   switch (session.badge) {
     case "failed":
-      return { label: "Failed", tone: "destructive" };
+      return { label: m.session_list_failed({}, { locale }), tone: "destructive" };
     case "waiting-for-auth":
-      return { label: "Auth", tone: "attn" };
+      return { label: m.session_list_auth({}, { locale }), tone: "attn" };
     case "waiting-for-input":
       return pendingPermissionCount(session) > 0
-        ? { label: "Approval", tone: "attn" }
-        : { label: "Input", tone: "attn" };
+        ? { label: m.session_list_approval({}, { locale }), tone: "attn" }
+        : { label: m.session_list_input({}, { locale }), tone: "attn" };
     case "needs-attention":
-      if (session.returned_from_later_at) return { label: BACK_FROM_LATER_REASON, tone: "attn" };
+      if (session.returned_from_later_at)
+        return { label: getBackFromLaterReason({}, { locale }), tone: "attn" };
       if (session.attention === ENDED_EARLY_ATTENTION)
-        return { label: "Stopped early", tone: "attn" };
-      return { label: sessionBadgeSignal(session.badge).displayLabel, tone: "attn" };
+        return { label: m.session_list_stopped_early({}, { locale }), tone: "attn" };
+      if (session.attention === TURN_FAILED_ATTENTION)
+        return { label: m.session_list_turn_failed({}, { locale }), tone: "attn" };
+      return {
+        label: sessionBadgeSignal(session.badge, undefined, locale).displayLabel,
+        tone: "attn",
+      };
     default:
       return null;
   }
 }
 
-function pullRequestStatus(session: SessionBoardPayload): SessionBoardCardStatus | null {
-  return pullRequestPill(session.pull_request, session.pull_request_lookup);
+function pullRequestStatus(
+  session: SessionBoardPayload,
+  locale: Locale
+): SessionBoardCardStatus | null {
+  return pullRequestPill(session.pull_request, session.pull_request_lookup, locale);
 }
 
 export function sessionBoardCardStatus(
   session: SessionBoardPayload,
-  column: SessionBoardColumnId | undefined = session.board_column
+  column: SessionBoardColumnId | undefined = session.board_column,
+  locale: Locale = getLocale()
 ): SessionBoardCardStatus | null {
-  if (column === "needs_you") return needsYouReason(session) ?? pullRequestStatus(session);
-  return pullRequestStatus(session);
+  if (column === "needs_you")
+    return needsYouReason(session, locale) ?? pullRequestStatus(session, locale);
+  return pullRequestStatus(session, locale);
 }
 
 export function sessionBoardCardMeta(
@@ -104,7 +121,8 @@ export function sessionBoardCardMeta(
 }
 
 export function sessionBoardCardRollup(
-  session: SessionBoardPayload
+  session: SessionBoardPayload,
+  locale: Locale = getLocale()
 ): SessionBoardCardRollup | null {
   const children = session.children;
   if (!children || children.total <= 0) return null;
@@ -112,36 +130,46 @@ export function sessionBoardCardRollup(
     total: children.total,
     needsYou: children.needs_you > 0,
     breakdown: [
-      { label: "Needs you", count: children.needs_you },
-      { label: "Working", count: children.working },
-      { label: "Waiting", count: children.waiting },
-      { label: "In review", count: children.in_review },
-      { label: "Done", count: children.done },
+      { label: m.session_list_needs_you({}, { locale }), count: children.needs_you },
+      { label: m.session_list_working({}, { locale }), count: children.working },
+      { label: m.session_list_waiting({}, { locale }), count: children.waiting },
+      { label: m.session_list_in_review({}, { locale }), count: children.in_review },
+      { label: m.session_list_done({}, { locale }), count: children.done },
     ],
   };
 }
 
 export function sessionBoardCardLineage(
-  session: SessionBoardPayload
+  session: SessionBoardPayload,
+  locale: Locale = getLocale()
 ): SessionBoardCardLineage | null {
   const title = session.parent_title?.trim() ?? "";
   // An unreadable source has no title, but the origin still names it, as the
   // transcript divider does (its agent for a continuation, else its id).
-  const origin = sessionOriginView(session, title ? { title } : null);
+  const origin = sessionOriginView(session, title ? { title } : null, locale);
   if (origin !== null) {
     return { kind: origin.kind, verb: origin.verb, title: origin.dividerSubject };
   }
-  return title ? { kind: "child", verb: "Child of", title } : null;
+  return title ? { kind: "child", verb: m.session_list_child_of({}, { locale }), title } : null;
 }
 
 /** A parked card's footer names the wake source it waits on (Waiting column, #1075). */
 export function sessionBoardCardWaiting(
-  session: SessionBoardPayload
+  session: SessionBoardPayload,
+  locale: Locale = getLocale()
 ): SessionBoardCardWaiting | null {
   if (session.badge !== "waiting") return null;
   return session.waiting_on === "monitor"
-    ? { glyph: "monitoring", word: "Monitoring" }
-    : { glyph: "delegated", word: "Waiting" };
+    ? { glyph: "monitoring", word: m.session_list_monitoring({}, { locale }) }
+    : { glyph: "delegated", word: m.session_list_waiting({}, { locale }) };
+}
+
+/** The lead of an extension group reads the same line as its list row. */
+export function sessionBoardCardGroup(
+  session: SessionBoardPayload,
+  locale: Locale = getLocale()
+): ReturnType<typeof annotatedGroupSummary> {
+  return annotatedGroupSummary(session, undefined, locale);
 }
 
 /** `done` is the daemon's finished-unseen class: the card carries the unread dot. */

@@ -35,6 +35,8 @@ type Service struct {
 	logger       *slog.Logger
 	scanOnce     sync.Once
 	scanGate     *semaphore.Weighted
+	nextMu       sync.Mutex
+	nextScan     *sharedScan // guarded by nextMu
 	observations map[Identity]Observation
 	mu           sync.RWMutex
 	snapshot     Snapshot
@@ -135,19 +137,11 @@ func (s *Service) run(ctx context.Context) {
 			s.logger.Warn("Read session process demand", "error", err)
 			continue
 		}
-		if _, err := s.refresh(ctx, owners, false); err != nil && ctx.Err() == nil {
+		if _, err := s.refresh(ctx, owners); err != nil && ctx.Err() == nil {
 			s.logger.Warn("Scan session processes", "error", err)
 		}
 		last = time.Now()
 	}
-}
-
-func (s *Service) Refresh(ctx context.Context) (Snapshot, error) {
-	owners, err := s.source.Owners(ctx)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	return s.refresh(ctx, owners, true)
 }
 
 func (s *Service) lockScan(ctx context.Context) error {
@@ -155,11 +149,12 @@ func (s *Service) lockScan(ctx context.Context) error {
 	return s.scanGate.Acquire(ctx, 1)
 }
 
-func (s *Service) refresh(ctx context.Context, owners []Owner, force bool) (Snapshot, error) {
+// refresh runs the periodic scan, which reads only the known trees between two full scans.
+func (s *Service) refresh(ctx context.Context, owners []Owner) (Snapshot, error) {
 	if err := s.lockScan(ctx); err != nil {
 		return Snapshot{}, err
 	}
-	snap, changed, err := s.scan(ctx, owners, force)
+	snap, changed, err := s.scan(ctx, owners, false)
 	s.scanGate.Release(1)
 	if err != nil {
 		return Snapshot{}, err
@@ -214,7 +209,7 @@ func (s *Service) scan(ctx context.Context, owners []Owner, force bool) (Snapsho
 func (s *Service) scanInputs(
 	ctx context.Context, owners []Owner, full bool,
 ) (procutil.ProcessSnapshot, []Terminal, error) {
-	if !full && runtime.GOOS == "linux" && !s.hasGroupContinuity() {
+	if !full && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !s.hasGroupContinuity() {
 		terminals, err := s.source.Terminals(ctx)
 		if err != nil {
 			return procutil.ProcessSnapshot{}, nil, err
@@ -263,16 +258,18 @@ func (s *Service) hasGroupContinuity() bool {
 
 func (s *Service) enrich(ctx context.Context, rows []Process, full bool) {
 	if full {
-		enriched := make([]procutil.ScannedProcess, len(rows))
-		for i := range rows {
-			enriched[i] = rows[i].ScannedProcess
-		}
-		procutil.EnrichProcesses(ctx, enriched)
-		for i := range rows {
-			rows[i].ScannedProcess = enriched[i]
+		if len(rows) > 0 {
+			enriched := make([]procutil.ScannedProcess, len(rows))
+			for i := range rows {
+				enriched[i] = rows[i].ScannedProcess
+			}
+			procutil.EnrichProcesses(ctx, enriched)
+			for i := range rows {
+				rows[i].ScannedProcess = enriched[i]
+			}
 		}
 		s.lastFull = time.Now()
-	} else {
+	} else if len(rows) > 0 {
 		s.mu.RLock()
 		previous := make(map[Identity]Process, len(s.snapshot.Processes))
 		for _, p := range s.snapshot.Processes {

@@ -15,7 +15,7 @@ func inputUIMessage(decoded *decodedStoredEvent, role string) *UIMessage {
 	text := decoded.parsed.Text
 	attachments := decoded.agent.Attachments()
 	hasText := strings.TrimSpace(text) != ""
-	if !hasText && len(attachments) == 0 {
+	if !hasText && len(attachments) == 0 && len(decoded.parsed.BrowserAnnotations) == 0 {
 		return nil
 	}
 	parts := make([]UIMessagePart, 0, len(attachments)+1)
@@ -50,9 +50,10 @@ func inputUIMessageMetadata(event acp.AgentEvent) json.RawMessage {
 	invocations := inputUISkillInvocations(event.SkillInvocations())
 	mentions := inputUIMentions(event.Mentions())
 	attachments := event.Attachments()
+	annotations := event.BrowserAnnotations()
 	if event.Synthetic == nil && turnID == "" && messageID == "" && goal == nil && origin == nil &&
 		len(invocations) == 0 && len(mentions) == 0 &&
-		len(attachments) == 0 {
+		len(attachments) == 0 && len(annotations) == 0 {
 		return nil
 	}
 	timestamp := ""
@@ -60,19 +61,20 @@ func inputUIMessageMetadata(event acp.AgentEvent) json.RawMessage {
 		timestamp = event.Timestamp.UTC().Format(time.RFC3339Nano)
 	}
 	encoded, err := json.Marshal(struct {
-		Synthetic        *inputUISyntheticMeta    `json:"synthetic,omitempty"`
-		TurnID           string                   `json:"turn_id,omitempty"`
-		Timestamp        string                   `json:"timestamp,omitempty"`
-		MessageID        string                   `json:"message_id,omitempty"`
-		Origin           *acp.PromptOriginMeta    `json:"origin,omitempty"`
-		Goal             *acp.GoalPromptMeta      `json:"goal,omitempty"`
-		SkillInvocations []inputUISkillInvocation `json:"skill_invocations,omitempty"`
-		Mentions         []inputUIMention         `json:"mentions,omitempty"`
-		Attachments      []acp.EventAttachment    `json:"attachments,omitempty"`
+		Synthetic          *inputUISyntheticMeta    `json:"synthetic,omitempty"`
+		TurnID             string                   `json:"turn_id,omitempty"`
+		Timestamp          string                   `json:"timestamp,omitempty"`
+		MessageID          string                   `json:"message_id,omitempty"`
+		Origin             *acp.PromptOriginMeta    `json:"origin,omitempty"`
+		Goal               *acp.GoalPromptMeta      `json:"goal,omitempty"`
+		SkillInvocations   []inputUISkillInvocation `json:"skill_invocations,omitempty"`
+		Mentions           []inputUIMention         `json:"mentions,omitempty"`
+		Attachments        []acp.EventAttachment    `json:"attachments,omitempty"`
+		BrowserAnnotations json.RawMessage          `json:"browser_annotations,omitempty"`
 	}{
 		Synthetic: inputUISynthetic(event.Synthetic),
 		TurnID:    turnID, Timestamp: timestamp, MessageID: messageID, Goal: goal, Origin: origin,
-		SkillInvocations: invocations, Mentions: mentions, Attachments: attachments,
+		SkillInvocations: invocations, Mentions: mentions, Attachments: attachments, BrowserAnnotations: annotations,
 	})
 	if err != nil {
 		return nil

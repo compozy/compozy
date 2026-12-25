@@ -22,7 +22,7 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	}
 	for i := range stale {
 		row := &stale[i]
-		if s.inFlight(row.ID) {
+		if s.inFlight(row.ID) || (row.ChildSessionID != nil && RestartResumeBlocked(ctx, *row.ChildSessionID)) {
 			continue
 		}
 		if row.Isolation == SubagentIsolationWorktree {
@@ -65,7 +65,8 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.Status == store.SubagentStatusQueued {
+		if row.Status == store.SubagentStatusQueued ||
+			(row.ChildSessionID != nil && RestartResumeBlocked(ctx, *row.ChildSessionID)) {
 			continue
 		}
 		if row.ChildSessionID == nil {
@@ -157,12 +158,12 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 		if row.PendingTask == nil {
 			return s.failRecovered(ctx, row, *row.ChildSessionID)
 		}
-		if err := s.runtime.Admit(ctx, row, subagentFirstPrompt(row, *row.PendingTask), true); err != nil {
+		if err := s.runtime.Admit(ctx, row, s.firstPrompt(ctx, row, *row.PendingTask), true); err != nil {
 			return errors.Join(err, s.failRecovered(ctx, row, *row.ChildSessionID))
 		}
 	}
 	if row.PendingTask != nil {
-		if err := s.store.MarkFirstPromptAdmitted(ctx, row.ID); err != nil {
+		if err := s.markFirstPromptAdmitted(ctx, row.ID); err != nil {
 			return err
 		}
 	}
@@ -265,6 +266,9 @@ func (s *subagentService) recoverWakes(ctx context.Context) error {
 		return err
 	}
 	for _, wake := range wakes {
+		if RestartResumeBlocked(ctx, wake.ParentSessionID) {
+			continue
+		}
 		s.recoveryResult(ctx, wake.WakeMessageID, "wake_reconciled", s.recoverWake(ctx, wake))
 	}
 	return nil
@@ -374,13 +378,15 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 		if factsErr != nil && !errors.Is(factsErr, store.ErrSubagentNotFound) {
 			s.recoveryResult(ctx, row.ID, "deleted_child_facts", factsErr)
 			// Keep this parent's batch pending, without blocking other recovery or boot.
-			s.retryWakeAfter(row.ParentSessionID, s.recoveryRetryDelay)
+			if !seen[row.ParentSessionID] && !RestartResumeBlocked(ctx, row.ParentSessionID) {
+				s.retryWakeAfter(row.ParentSessionID, s.recoveryRetryDelay)
+			}
 			seen[row.ParentSessionID] = true
 		}
 	}
 	for i := range pending {
 		row := &pending[i]
-		if seen[row.ParentSessionID] {
+		if seen[row.ParentSessionID] || RestartResumeBlocked(ctx, row.ParentSessionID) {
 			continue
 		}
 		seen[row.ParentSessionID] = true

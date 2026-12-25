@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"strings"
@@ -70,13 +71,23 @@ func (h *BaseHandlers) AnswerSessionClarification(c *gin.Context) {
 			Operator:    true,
 		},
 		requestID,
-		toolspkg.ClarifyAnswerRequest{ChoiceIndex: request.ChoiceIndex, Text: request.Text},
+		toolspkg.ClarifyAnswerRequest{
+			ChoiceIndex:   request.ChoiceIndex,
+			ChoiceIndices: request.ChoiceIndices,
+			Text:          request.Text,
+			Cancel:        request.Cancel,
+			Answers:       request.Answers,
+		},
 	)
 	if err != nil {
 		h.respondError(c, statusForClarifyError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, answer)
+	payload := contract.ClarifyAnswerFromDomain(answer)
+	payload.ResolvedBy, payload.ResolvedAt = h.InteractionResolution(
+		c.Request.Context(), sessionID, cmp.Or(answer.InteractionID, answer.RequestID, requestID), answer.Outcome,
+	)
+	c.JSON(http.StatusOK, payload)
 }
 
 func statusForClarifyError(err error) int {

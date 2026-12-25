@@ -189,8 +189,6 @@ func newLiveActionHarness(t *testing.T, secret string) *actionHarness {
 					!slices.Contains(bindings.BoundEnvKeys, liveSecretEnv) {
 					t.Fatalf("bind live fixture secret: %v", err)
 				}
-				// The default-profile dev process reads its bound environment at launch.
-				reloadLiveFixture(t, h, generation.GenerationHash)
 			}
 		},
 	)

@@ -3,6 +3,7 @@ package remoteproto
 import (
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"testing"
 	"time"
 )
@@ -138,6 +139,100 @@ func TestSecurityState(t *testing.T) {
 			snapshot.Allows(device.DeviceID, device.JKTs[0], nil) {
 			t.Fatalf("revocation did not remove the device at epoch 2: %+v", snapshot)
 		}
+	})
+
+	t.Run("Should fill missing device kinds and never widen access with them", func(t *testing.T) {
+		t.Parallel()
+		jkts := func(name string) []string { return []string{hashBase64([]byte(name))} }
+		narrow, wide := []Scope{ScopeSessions}, []Scope{ScopeSessions, ScopeTerminal}
+		state := NewSecurityState(testSecurityComputer, testSecurityAccount)
+		reconcile := func(SecuritySnapshot) error { return nil }
+		apply := func(epoch uint64, want bool, devices ...SnapshotDevice) {
+			t.Helper()
+			changed, err := state.ApplySnapshot(SecuritySnapshot{
+				AccountID: testSecurityAccount, SecurityEpoch: epoch, Linked: true, Devices: devices,
+			}, reconcile)
+			if err != nil || changed != want {
+				t.Fatalf("ApplySnapshot(%d) = %t, %v, want %t", epoch, changed, err, want)
+			}
+		}
+		kinds := func(want map[DeviceID]DeviceKind) {
+			t.Helper()
+			got := make(map[DeviceID]DeviceKind)
+			for _, device := range state.Snapshot().Devices {
+				got[device.DeviceID] = device.Kind
+			}
+			if !maps.Equal(got, want) {
+				t.Fatalf("applied kinds = %v, want %v", got, want)
+			}
+		}
+		apply(4, true,
+			SnapshotDevice{DeviceID: "dev_desktop", JKTs: jkts("desktop"), Scopes: narrow},
+			SnapshotDevice{DeviceID: "dev_phone", JKTs: jkts("phone"), Scopes: narrow},
+			SnapshotDevice{DeviceID: "dev_revoked", JKTs: jkts("revoked"), Scopes: narrow})
+		// An incremental change keeps the kinds missing. The cloud then sends the full snapshot of its epoch.
+		data, err := json.Marshal(RevokeDevice{DeviceID: "dev_revoked"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := ControlMessage{Type: ControlRevokeDevice, SecurityEpoch: 5, Data: data}
+		if changed, request, err := state.ApplyIncremental(msg, reconcile); !changed || request != nil || err != nil {
+			t.Fatalf("revoke = %t, %+v, %v", changed, request, err)
+		}
+		missing := map[DeviceID]DeviceKind{"dev_desktop": "", "dev_phone": ""}
+		full := []SnapshotDevice{
+			{DeviceID: "dev_desktop", JKTs: jkts("other"), Admin: true, Scopes: wide, Kind: DeviceKindDesktop},
+			{
+				DeviceID:        "dev_phone",
+				JKTs:            jkts("phone"),
+				Scopes:          narrow,
+				Kind:            DeviceKindMobile,
+				PushAttestation: "jws",
+			},
+			{DeviceID: "dev_revoked", JKTs: jkts("revoked"), Scopes: narrow, Kind: DeviceKindDesktop},
+			{DeviceID: "dev_new", JKTs: jkts("new"), Scopes: narrow, Kind: DeviceKindDesktop},
+		}
+		apply(4, false, full...)
+		kinds(missing)
+		refused := errors.New("reconciliation could not finish")
+		if changed, err := state.ApplySnapshot(SecuritySnapshot{
+			AccountID: testSecurityAccount, SecurityEpoch: 5, Linked: true, Devices: full,
+		}, func(SecuritySnapshot) error { return refused }); changed || !errors.Is(err, refused) {
+			t.Fatalf("refused kinds = %t, %v", changed, err)
+		}
+		kinds(missing)
+
+		apply(5, true, full...)
+		kinds(map[DeviceID]DeviceKind{"dev_desktop": DeviceKindDesktop, "dev_phone": DeviceKindMobile})
+		applied := state.Snapshot()
+		if !applied.Allows("dev_desktop", jkts("desktop")[0], narrow) ||
+			applied.Allows("dev_desktop", jkts("desktop")[0], wide) ||
+			applied.Allows("dev_desktop", jkts("other")[0], nil) || applied.Devices[0].Admin {
+			t.Fatalf("the same epoch changed the desktop access: %+v", applied.Devices[0])
+		}
+		if applied.Devices[1].PushAttestation != "jws" {
+			t.Fatal("the push attestation of the phone is still missing")
+		}
+		full[1].Kind = DeviceKindDesktop
+		apply(5, false, full...)
+		kinds(map[DeviceID]DeviceKind{"dev_desktop": DeviceKindDesktop, "dev_phone": DeviceKindMobile})
+
+		// A newer epoch with no kinds keeps only the known kinds.
+		apply(6, true,
+			SnapshotDevice{DeviceID: "dev_desktop", JKTs: jkts("other"), Admin: true, Scopes: wide},
+			SnapshotDevice{DeviceID: "dev_phone", JKTs: jkts("phone"), Scopes: narrow},
+			SnapshotDevice{DeviceID: "dev_new", JKTs: jkts("new"), Scopes: narrow})
+		kinds(map[DeviceID]DeviceKind{
+			"dev_desktop": DeviceKindDesktop, "dev_phone": DeviceKindMobile, "dev_new": "",
+		})
+		applied = state.Snapshot()
+		if !applied.Allows("dev_desktop", jkts("other")[0], wide) ||
+			applied.Allows("dev_desktop", jkts("desktop")[0], nil) || !applied.Devices[0].Admin ||
+			applied.Devices[1].PushAttestation != "" {
+			t.Fatalf("the newer epoch does not own the device access: %+v", applied.Devices)
+		}
+		apply(7, true, SnapshotDevice{DeviceID: "dev_desktop", JKTs: jkts("other"), Kind: DeviceKindCLI})
+		kinds(map[DeviceID]DeviceKind{"dev_desktop": DeviceKindCLI})
 	})
 }
 

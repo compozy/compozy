@@ -14,7 +14,7 @@ import (
 
 func (g *AutomationRepo) RecordSuggestionTransition(
 	ctx context.Context,
-	suggestion automation.Suggestion,
+	suggestion *automation.Suggestion,
 	jobID string,
 ) error {
 	if err := g.checkReady(ctx, "record automation suggestion transition"); err != nil {
@@ -35,7 +35,7 @@ func (g *AutomationRepo) RecordSuggestionTransition(
 
 func (g *AutomationRepo) prepareSuggestionTransition(
 	ctx context.Context,
-	suggestion automation.Suggestion,
+	suggestion *automation.Suggestion,
 	jobID string,
 ) (store.EventSummary, error) {
 	if err := suggestion.Validate("suggestion"); err != nil {

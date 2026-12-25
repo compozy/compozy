@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner, StarBorder, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import type { ProductUpdateIndicatorState } from "@/systems/settings";
 
@@ -46,6 +48,7 @@ export function MenubarUpdateIndicator({
   onUpdate,
   onOpenUpdates,
 }: MenubarUpdateIndicatorProps) {
+  const locale = useLocale();
   if (state === "hidden") return null;
 
   if (state === "updating") {
@@ -62,7 +65,7 @@ export function MenubarUpdateIndicator({
           variant="ghost"
         >
           <Spinner aria-hidden="true" className="size-3.5" role="presentation" />
-          <span role="status">Updating…</span>
+          <span role="status">{m.shell_updating({}, { locale })}</span>
         </Button>
       </StarBorder>
     );
@@ -70,14 +73,18 @@ export function MenubarUpdateIndicator({
 
   const failed = state === "failed";
   const onClick = onUpdate ?? onOpenUpdates;
-  const label = failed ? (onUpdate ? "Retry update" : "Update failed") : "Update";
+  const label = failed
+    ? onUpdate
+      ? m.shell_retry_update({}, { locale })
+      : m.shell_update_failed({}, { locale })
+    : m.shell_update({}, { locale });
   const hint = failed
     ? onUpdate
-      ? "Try the update again"
-      : "See what went wrong"
+      ? m.shell_try_the_update_again({}, { locale })
+      : m.shell_see_what_went_wrong({}, { locale })
     : onUpdate
-      ? "Install the new version and restart"
-      : "See how to update";
+      ? m.shell_install_the_new_version_and_restart({}, { locale })
+      : m.shell_see_how_to_update({}, { locale });
 
   const control = (
     <Tooltip>

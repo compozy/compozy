@@ -41,9 +41,9 @@ describe("CodeHighlightPoolProvider", () => {
     second.unmount();
     expect(inspectCodeHighlightPool()).toEqual({ consumers: 0, active: true });
 
-    act(() => vi.advanceTimersByTime(CODE_HIGHLIGHT_POOL_IDLE_MS - 1));
+    void act(() => vi.advanceTimersByTime(CODE_HIGHLIGHT_POOL_IDLE_MS - 1));
     expect(inspectCodeHighlightPool().active).toBe(true);
-    act(() => vi.advanceTimersByTime(1));
+    void act(() => vi.advanceTimersByTime(1));
     expect(inspectCodeHighlightPool().active).toBe(false);
   });
 
@@ -62,7 +62,7 @@ describe("CodeHighlightPoolProvider", () => {
     );
     expect(firstRenderPools[0]).toBeDefined();
     view.unmount();
-    act(() => vi.advanceTimersByTime(CODE_HIGHLIGHT_POOL_IDLE_MS));
+    void act(() => vi.advanceTimersByTime(CODE_HIGHLIGHT_POOL_IDLE_MS));
     expect(inspectCodeHighlightPool().active).toBe(false);
   });
 

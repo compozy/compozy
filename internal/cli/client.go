@@ -15,6 +15,7 @@ const (
 	clientMessageKey = "message"
 	clientResultKey  = "result"
 	cliOutcomeKey    = "outcome"
+	cliStatusFailed  = "failed"
 )
 
 const (
@@ -52,6 +53,10 @@ type DaemonClient interface {
 		ctx context.Context,
 		request UpdateSettingsProviderUsageRequest,
 		collectionProfile string,
+	) (SettingsMutationRecord, error)
+	UpdateSettingsProviderAdapters(
+		ctx context.Context,
+		request UpdateSettingsProviderAdaptersRequest,
 	) (SettingsMutationRecord, error)
 	ReloadSettings(ctx context.Context) (SettingsMutationRecord, error)
 	ListSettingsApplyRecords(ctx context.Context, query SettingsApplyHistoryQuery) (SettingsApplyHistoryRecord, error)

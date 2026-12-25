@@ -37,6 +37,9 @@ func (g *LoopRepo) escalateDueLoopWait(
 		if err != nil {
 			return err
 		}
+		if err := clearBlockedLoopWait(ctx, exec, cell.runID, cell.nodeID, now); err != nil {
+			return err
+		}
 		cursor := due.wait.EscalationCursor
 		if cursor < len(due.expiry.Escalate) {
 			return advanceWaitEscalationEffect(ctx, exec, &due, cursor, now)

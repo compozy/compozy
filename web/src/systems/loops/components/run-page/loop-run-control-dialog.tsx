@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Info } from "@compozy/ui/icons";
 
 import { ConfirmDialog } from "@compozy/ui";
@@ -51,8 +52,10 @@ export function LoopRunControlDialog({
   onOpenChange,
   onConfirm,
 }: LoopRunControlDialogProps) {
+  const locale = useLocale();
+
   if (!verb) return null;
-  const copy = loopRunVerbConfirmCopy(verb, runId, status);
+  const copy = loopRunVerbConfirmCopy(verb, runId, locale);
   return (
     <ConfirmDialog
       cancelLabel={copy.cancelLabel}
@@ -66,22 +69,27 @@ export function LoopRunControlDialog({
       error={error}
       eyebrow={copy.eyebrow}
       footNote={
-        <>
-          <Info aria-hidden="true" />
-          <span>{copy.micro}</span>
-        </>
+        copy.micro ? (
+          <>
+            <Info aria-hidden="true" />
+            <span>{copy.micro}</span>
+          </>
+        ) : undefined
       }
       icon={LOOP_RUN_VERB_ICONS[verb]}
       iconTone={LOOP_RUN_VERB_ICON_TONE[verb]}
       isPending={isPending}
-      note={loopRunStateStrip({
-        runId,
-        status,
-        generation,
-        inFlightCount,
-        waitingOnYouCount,
-        elapsedLabel,
-      })}
+      note={loopRunStateStrip(
+        {
+          runId,
+          status,
+          generation,
+          inFlightCount,
+          waitingOnYouCount,
+          elapsedLabel,
+        },
+        locale
+      )}
       noteTone="info"
       onConfirm={() => onConfirm(verb)}
       onOpenChange={onOpenChange}

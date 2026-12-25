@@ -43,3 +43,16 @@ toast shows), a window waiting for a slot reopens the same project-cap dialog in
 dialog shows the "No terminals yet" empty state. A Close the daemon accepts behaves as before. Walk
 the refused branch at the cap with the next pass; covered meanwhile by the terminal window
 component suite.
+
+QA impact 2026-12-24: a terminal limit no longer stops a command that runs. The defaults are 32 terminals
+per workspace and 128 per daemon. Set `terminal.max_per_workspace` to 1 and open one terminal. Then run
+`compozy__terminal_exec` with a command that runs longer than `yield_ms`. The result says `still_running`
+and gives a terminal ID, and the command continues above the limit. A new terminal and a visible command
+return `terminal_limit_reached`, and the text for the command says that it did not start. Cancel a running
+command and confirm that its TERM handler runs. Walk this with the next pass. The terminal manager suite
+covers it meanwhile.
+
+QA impact 2026-12-25 (visual polish): each row of the project-cap dialog shows the name that the
+window head shows and the last folder of the terminal, and no longer the raw terminal ID. The full
+path is in the tooltip of the folder. The dialog has a visible Cancel, with the same result as Esc.
+Walk both with the next pass at the cap; covered meanwhile by the terminal window component suite.

@@ -77,9 +77,9 @@ func cmdPalettePersonalizationOutput(summary contract.CmdPalettePersonalizationR
 			return renderHumanSectionResult("Palette personalization", []keyValue{
 				{Label: authoredContextWorkspaceValue, Value: string(summary.Workspace)},
 				{Label: "Pins", Value: strings.Join(pins, ", ")},
-				{Label: "Recents", Value: strconv.Itoa(summary.Recents)},
-				{Label: "Frecency entries", Value: strconv.Itoa(summary.FrecencyEntries)},
-				{Label: "Query associations", Value: strconv.Itoa(summary.QueryAssociations)},
+				{Label: "Recents", Value: OutputHuman.count(summary.Recents)},
+				{Label: "Frecency entries", Value: OutputHuman.count(summary.FrecencyEntries)},
+				{Label: "Query associations", Value: OutputHuman.count(summary.QueryAssociations)},
 			})
 		},
 		toon: func() (string, error) {
@@ -104,7 +104,7 @@ func cmdPalettePersonalizationResetOutput(
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, response) },
 		human: func() (string, error) {
 			return fmt.Sprintf(
-				"Reset palette personalization for workspace %s (pins, recents, frecency, query learning).",
+				humanLabel("Reset palette personalization for workspace %s (pins, recents, frecency, query learning)."),
 				workspace,
 			), nil
 		},

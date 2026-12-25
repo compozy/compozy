@@ -6,7 +6,7 @@ persona: Théo
 journey: J-answer-agent-requests
 expected: Allow-always and reject-always decisions survive daemon restart only for the exact workspace, agent, tool, and input digest; explicit agent-wide and tool-wide decisions set through Web, CLI, HTTP, UDS, and native tools survive restart without an input digest; every surface lists the same rows; revocation removes each decision everywhere and wider allows never exceed the configured tool-policy ceiling.
 entry_points: Native-tool permission prompt; Web Settings / General; compozy tool approvals set/list/revoke; PUT/GET/DELETE /api/tool-approval-grants; compozy__tool_approvals_set/list/revoke
-qa_status: partial
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -123,6 +123,7 @@ HTTP and CLI expose this aggregate through the rollup endpoint and activity comm
 
 B4 permission rollup API: `GET /api/permissions/rollup?days=7&unattended=true`
 returns `since`, `until`, and `rollups` grouped by UTC day, agent and decision.
+Add `tz=America/Sao_Paulo`: the days and `since` follow that zone, and an unknown zone fails with 400.
 Use `profile` or `all_profiles` for the profile lens and optional `agent` for
 a single agent. Verify invalid days (outside 1–90) and invalid booleans fail,
 and compare the totals with persisted decisions in the selected profile.
@@ -135,7 +136,7 @@ the JSON envelope and table totals with the API. Days outside 1–90 must fail
 before transport; omitting `--unattended` includes every initiator kind.
 
 B4 provider expiry (IT-034): end a provider permission request before its
-Compozy deadline. Its persisted interaction must read `status: timed_out`,
+CompozyOS deadline. Its persisted interaction must read `status: timed_out`,
 `resolution: expired-by-provider`, and `resolved_by: provider`, with no pending
 approval badge. A canceled daemon-originated native approval remains
 `status: canceled` and `resolved_by: system`. Neither accepts a later answer.
@@ -182,8 +183,8 @@ main and a nested child, call `compozy__tool_approvals_set` and
 `compozy__tool_approvals_revoke` with otherwise valid input. Both must be denied
 without changing the grant store. Repeat through the HTTP and UDS grant mutation
 routes with daemon-validated agent credentials; expect 403 and
-`tool_approval_grants_denied`. Operator and unrelated on-demand callers retain
-their existing grant behavior.
+`tool_approval_grants_denied`. Operators and unrelated on-demand callers at
+`approve-all` retain their existing grant behavior.
 
 QA verification 2026-11-03 (always-on hardening, soh/qa 583415ef5, isolated acpmock lab): Partial. From two always-on mains (`gatekeeper` at approve-edits, `gatekeeper2` at approve-all) native `compozy__tool_approvals_set` and `compozy__tool_approvals_revoke` with valid input both failed `tool_denied`/`policy_denied`. With the always-on main's agent credentials, HTTP and UDS `PUT /api/tool-approval-grants` and `DELETE /api/tool-approval-grants/:id` each returned 403 `tool_approval_grants_denied`; the grant list was byte-identical before and after. The operator still set and revoked a `compozy__notify` grant. Not walked: a nested child of an always-on main, and an unrelated on-demand caller. Evidence: `grants-agent-routes.txt`.
 
@@ -192,3 +193,20 @@ real daemon, SQLite and ACP fixture. The restricted child requests native instan
 the operator resolves its pending permission with `allow-once`, and creation plus conversation
 replacement retain the child's narrower policy ceiling. The fixture no longer treats an
 untrusted `ApprovalGranted` field as an approval decision. No production approval policy changed.
+
+## Automatic approvals in the transcript
+
+1. Trigger `allow-once` and `allow-always` with `resolved_by` set to `policy` or `rule`. Record each request and call ID.
+2. Run two identical tools in parallel. Match one approval by `tool_call_id` and another by `provider_tool_call_id`.
+   Each inspector contains its own approval once. Neither approval creates a separate inline receipt or increases the tool count.
+3. Trigger two hosted approvals with independent IDs and no matching call. Expand `Turn permissions audit (2)` in the work group.
+   Both approvals appear once. Neither attaches to a nearby call. The count in `Turn permissions audit (N)` includes only unmatched automatic approvals.
+4. Repeat without a work group. Expect a compact audit row in the same turn.
+5. Approve a request manually. Trigger a rule denial and a timeout. Each decision remains visible outside the automatic approval audit.
+6. Reuse a call ID in another turn. Reload and switch between `en` and `pt-BR`.
+   Confirm localized audit headings, the original counts and correct attribution in each turn.
+
+QA impact 2026-12-24: `compozy tool approvals set` and `revoke` from the shell of an agent session now follow the
+rule of the native tools. Below `approve-all` the daemon answers 403 `approval_self_denied`, the grant list does not
+change, and `compozy__tool_approvals_set` asks the operator. An `approve-all` session that is not always-on can still
+set and revoke. An always-on lineage still gets `tool_approval_grants_denied` at every level.

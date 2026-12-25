@@ -1,0 +1,233 @@
+import * as m from "@compozy/i18n/messages/mobile_needs_you";
+import { useLocale } from "@compozy/i18n/react";
+import CloudOff from "lucide-react-native/icons/cloud-off";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
+import type { ReactNode } from "react";
+import { RefreshControl, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import Animated, { FadeOut, LinearTransition, ReduceMotion } from "react-native-reanimated";
+
+import { Button, EmptyState, Icon, Notice, Skeleton, Surface, Text } from "@/components/ui";
+import { useThemeColor } from "@/theme/use-theme-color";
+
+import type { NeedsYouEntry, NeedsYouSnapshot, QuestionAnswer } from "./needs-you-store";
+import { RequestCard } from "./request-card";
+
+const ROW_OF_CHOICES = ["refuse", "always", "once"] as const;
+
+/** `--duration-slow` and `--duration-fast`. */
+const CARD_MOVE = LinearTransition.duration(260).reduceMotion(ReduceMotion.System);
+const CARD_LEAVE = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+
+export interface NeedsYouListProps {
+  state: Pick<
+    NeedsYouSnapshot,
+    "status" | "stale" | "entries" | "offlineComputers" | "unreadComputers" | "loadedAt"
+  >;
+  refreshing?: boolean;
+  onRefresh?(): void;
+  onDecide?(entry: NeedsYouEntry, decision: string): void;
+  onAnswer?(entry: NeedsYouEntry, answer: QuestionAnswer): void;
+  onDraft?(entry: NeedsYouEntry, text: string): void;
+  onOpenSession?(entry: NeedsYouEntry): void;
+}
+
+/** M7: the requests of every online computer, oldest first (US-017). */
+export function NeedsYouList(props: NeedsYouListProps) {
+  return (
+    <RequestScroll refreshing={props.refreshing} onRefresh={props.onRefresh}>
+      <ListBody {...props} />
+    </RequestScroll>
+  );
+}
+
+/** Space between the text field and the keyboard, with the edge of its card in view. */
+const KEYBOARD_SPACE = 28;
+
+/**
+ * The scroll container of the request screens. The keyboard never covers the text field. It does not
+ * use `automaticallyAdjustKeyboardInsets`: with that, each keyboard of the app, also in another tab,
+ * moves this list under its header.
+ */
+export function RequestScroll({
+  refreshing = false,
+  onRefresh,
+  children,
+}: {
+  refreshing?: boolean;
+  onRefresh?(): void;
+  children: ReactNode;
+}) {
+  const spinner = useThemeColor("muted-foreground");
+  const background = useThemeColor("background");
+  return (
+    <KeyboardAwareScrollView
+      style={{ flex: 1, backgroundColor: background }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        paddingHorizontal: 14,
+        paddingTop: 4,
+        paddingBottom: 32,
+      }}
+      bottomOffset={KEYBOARD_SPACE}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardDismissMode="interactive"
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={spinner}
+            colors={[spinner]}
+          />
+        ) : undefined
+      }
+    >
+      {children}
+    </KeyboardAwareScrollView>
+  );
+}
+
+function ListBody({
+  state,
+  refreshing,
+  onRefresh,
+  onDecide,
+  onAnswer,
+  onDraft,
+  onOpenSession,
+}: NeedsYouListProps) {
+  const locale = useLocale();
+  if (state.status === "loading") {
+    return (
+      <View
+        accessible
+        accessibilityLabel={m.mobile_needs_you_loading({}, { locale })}
+        accessibilityState={{ busy: true }}
+        className="gap-3"
+      >
+        <SkeletonCard />
+        <SkeletonCard />
+      </View>
+    );
+  }
+
+  if (state.status === "error") {
+    return (
+      <EmptyState
+        icon={CloudOff}
+        title={m.mobile_needs_you_load_failed({}, { locale })}
+        description={m.mobile_needs_you_unreachable({}, { locale })}
+        className="flex-1"
+        actions={
+          onRefresh && (
+            <Button
+              label={m.mobile_needs_you_try_again({}, { locale })}
+              variant="secondary"
+              loading={refreshing}
+              onPress={onRefresh}
+            />
+          )
+        }
+      />
+    );
+  }
+
+  const { entries } = state;
+  // The time of the load, so the ages change together and not in the middle of a tap.
+  const now = new Date(state.loadedAt);
+  return (
+    <View className="flex-1 gap-3">
+      {state.stale && <Notice icon={CloudOff} text={m.mobile_needs_you_stale({}, { locale })} />}
+      {/* Above the requests: below them, a long list hides that requests are missing. */}
+      <ComputerLines offline={state.offlineComputers} unread={state.unreadComputers} />
+      {entries.length === 0 ? (
+        <EmptyState
+          icon={CircleCheck}
+          title={m.mobile_needs_you_empty({}, { locale })}
+          className="flex-1"
+        />
+      ) : (
+        entries.map(entry => (
+          <Animated.View key={entry.item.key} layout={CARD_MOVE} exiting={CARD_LEAVE}>
+            <RequestCard
+              entry={entry}
+              now={now}
+              onDecide={onDecide && (decision => onDecide(entry, decision))}
+              onAnswer={onAnswer && (answer => onAnswer(entry, answer))}
+              onDraft={onDraft && (text => onDraft(entry, text))}
+              onOpenSession={onOpenSession && (() => onOpenSession(entry))}
+            />
+          </Animated.View>
+        ))
+      )}
+    </View>
+  );
+}
+
+/** Names the computers whose requests the phone cannot read now (US-017.EC-2). */
+function ComputerLines({
+  offline,
+  unread,
+}: {
+  offline: NeedsYouSnapshot["offlineComputers"];
+  unread: NeedsYouSnapshot["unreadComputers"];
+}) {
+  const locale = useLocale();
+  const lines = [
+    ...offline.map(({ id, name }) => ({
+      id,
+      icon: CloudOff,
+      text: m.mobile_needs_you_computer_offline({ computer: name }, { locale }),
+    })),
+    ...unread.map(({ id, name }) => ({
+      id,
+      icon: RotateCw,
+      text: m.mobile_needs_you_computer_unread({ computer: name }, { locale }),
+    })),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <View className="gap-2 px-1 pb-1">
+      {lines.map(({ id, icon, text }) => (
+        <View key={id} accessible className="flex-row items-start gap-2">
+          <View className="pt-0.5">
+            <Icon icon={icon} size={16} color="muted-foreground" />
+          </View>
+          <Text variant="meta" tone="muted" className="flex-1">
+            {text}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A placeholder in the shape of a permission card. */
+export function SkeletonCard() {
+  return (
+    <Surface className="gap-3">
+      <View className="min-h-11 flex-row items-center gap-3">
+        <Skeleton className="size-8.5 rounded-pill" />
+        <View className="flex-1 gap-2">
+          <Skeleton className="h-4 w-3/5" />
+          <Skeleton className="h-3 w-2/5" />
+        </View>
+      </View>
+      <View className="flex-row items-center gap-3">
+        <Skeleton className="size-8.5 rounded-md" />
+        <Skeleton className="h-4 w-2/5" />
+      </View>
+      <Skeleton className="h-12 w-full rounded-lg" />
+      <View className="flex-row gap-1.75 border-t border-line-soft pt-3">
+        {ROW_OF_CHOICES.map(key => (
+          <View key={key} className="flex-1">
+            <Skeleton className="h-11 w-full rounded-pill" />
+          </View>
+        ))}
+      </View>
+    </Surface>
+  );
+}

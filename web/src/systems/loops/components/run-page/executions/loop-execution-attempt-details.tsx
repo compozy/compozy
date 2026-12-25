@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, CircleSlash } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
@@ -33,11 +35,15 @@ export function AttemptOutcome({
   replacedBy?: { id: string; attempt: number };
   onSelect: (executionId: string) => void;
 }) {
+  const locale = useLocale();
+
   if (displayStatus === "failed") {
     return (
       <Alert data-testid="loop-execution-outcome" variant="destructive">
         <AlertTitle>
-          Failed: {executionFailureWords(execution.failure_kind) ?? "no reason recorded"}
+          {m.loops_failed_3({}, { locale })}{" "}
+          {executionFailureWords(execution.failure_kind, locale) ??
+            m.loops_no_reason_recorded({}, { locale })}
         </AlertTitle>
         {execution.error ? (
           <AlertDescription>
@@ -50,7 +56,7 @@ export function AttemptOutcome({
   if (displayStatus === "canceled") {
     return (
       <Alert data-testid="loop-execution-outcome" variant="neutral">
-        <AlertTitle>Canceled before it finished</AlertTitle>
+        <AlertTitle>{m.loops_canceled_before_it_finished({}, { locale })}</AlertTitle>
         {execution.error ? <AlertDescription>{execution.error}</AlertDescription> : null}
       </Alert>
     );
@@ -58,7 +64,7 @@ export function AttemptOutcome({
   if (displayStatus === "superseded") {
     return (
       <Alert data-testid="loop-execution-outcome" variant="neutral">
-        <AlertTitle>Replaced by a newer attempt</AlertTitle>
+        <AlertTitle>{m.loops_replaced_by_a_newer_attempt({}, { locale })}</AlertTitle>
         {replacedBy ? (
           <AlertDescription>
             <button
@@ -67,7 +73,7 @@ export function AttemptOutcome({
               onClick={() => onSelect(replacedBy.id)}
               type="button"
             >
-              Go to attempt {replacedBy.attempt}
+              {m.loops_go_to_attempt({}, { locale })} {replacedBy.attempt}
             </button>
           </AlertDescription>
         ) : null}
@@ -92,12 +98,14 @@ function AttemptSessionRow({
   sessionId: string;
   sessionGone: boolean;
 }) {
+  const locale = useLocale();
+
   return (
-    <PropertyRow label="Session">
+    <PropertyRow label={m.loops_session({}, { locale })}>
       {sessionGone ? (
         <Pill data-testid="loop-execution-session-gone" tone="neutral">
           <CircleSlash aria-hidden="true" className="size-3" />
-          Session no longer available
+          {m.loops_session_no_longer_available({}, { locale })}
         </Pill>
       ) : (
         <Link
@@ -106,7 +114,7 @@ function AttemptSessionRow({
           params={{ id: sessionId }}
           to="/session/$id"
         >
-          Open session
+          {m.loops_open_session({}, { locale })}
           <ArrowUpRight aria-hidden="true" className="size-3" />
         </Link>
       )}
@@ -123,6 +131,8 @@ export function AttemptFacts({
   sessionGone: boolean;
   nowMs: number;
 }) {
+  const locale = useLocale();
+
   const sessionId = execution.session_id?.trim() || null;
   const durationMs = computeAttemptDurationMs(execution, nowMs);
   const ended = Boolean(execution.ended_at);
@@ -133,27 +143,33 @@ export function AttemptFacts({
         <AttemptSessionRow sessionGone={sessionGone} sessionId={sessionId} />
       ) : null}
       {execution.started_at ? (
-        <PropertyRow label="Started" mono>
+        <PropertyRow label={m.loops_started({}, { locale })} mono>
           <Time iso={execution.started_at} />
         </PropertyRow>
       ) : (
-        <PropertyRow label="Waiting since" mono>
+        <PropertyRow label={m.loops_waiting_since({}, { locale })} mono>
           <Time iso={execution.queued_at} />
         </PropertyRow>
       )}
       {execution.ended_at ? (
-        <PropertyRow label="Ended" mono>
+        <PropertyRow label={m.loops_ended({}, { locale })} mono>
           <Time iso={execution.ended_at} />
         </PropertyRow>
       ) : null}
       {durationMs !== null ? (
-        <PropertyRow label={ended ? "Took" : "Running for"} mono>
+        <PropertyRow
+          label={ended ? m.loops_took({}, { locale }) : m.loops_running_for({}, { locale })}
+          mono
+        >
           {formatDuration(durationMs)}
         </PropertyRow>
       ) : null}
       {execution.started_at ? (
-        <PropertyRow label={ended ? "Tokens" : "Tokens so far"} mono>
-          {formatTokenCount(execution.tokens_used)}
+        <PropertyRow
+          label={ended ? m.loops_tokens({}, { locale }) : m.loops_tokens_so_far({}, { locale })}
+          mono
+        >
+          {formatTokenCount(execution.tokens_used, locale)}
         </PropertyRow>
       ) : null}
     </div>
@@ -171,9 +187,14 @@ export function ExecutionDetailFallback({
   detailUnconfirmed?: boolean;
   onRetryDetail?: () => void;
 }) {
+  const locale = useLocale();
+
   if (detailPending) {
     return (
-      <SkeletonRegion className="flex min-h-0 flex-1 flex-col p-5" label="Loading attempt">
+      <SkeletonRegion
+        className="flex min-h-0 flex-1 flex-col p-5"
+        label={m.loops_loading_attempt({}, { locale })}
+      >
         <SkeletonRows count={5} />
       </SkeletonRegion>
     );
@@ -182,7 +203,7 @@ export function ExecutionDetailFallback({
     return (
       <div className="p-5">
         <Alert data-testid="loop-execution-detail-error" variant="neutral">
-          <AlertTitle>Couldn&apos;t load this attempt</AlertTitle>
+          <AlertTitle>{m.loops_couldnt_load_this_attempt({}, { locale })}</AlertTitle>
           {onRetryDetail ? (
             <AlertDescription>
               <Button
@@ -192,7 +213,7 @@ export function ExecutionDetailFallback({
                 type="button"
                 variant="outline"
               >
-                Try again
+                {m.loops_try_again({}, { locale })}
               </Button>
             </AlertDescription>
           ) : null}
@@ -204,14 +225,15 @@ export function ExecutionDetailFallback({
     return (
       <div className="p-5">
         <Alert data-testid="loop-execution-unconfirmed" variant="neutral">
-          <AlertTitle>Couldn&apos;t confirm this attempt for this step</AlertTitle>
+          <AlertTitle>
+            {m.loops_couldnt_confirm_this_attempt_for_this_step({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
-            This execution record is missing step, item, or round coordinates, so its result
-            can&apos;t be viewed or saved here.
+            {m.loops_this_execution_record_is_missing_step_item_or({}, { locale })}
           </AlertDescription>
         </Alert>
       </div>
     );
   }
-  return <Empty title="This attempt is no longer available" />;
+  return <Empty title={m.loops_this_attempt_is_no_longer_available({}, { locale })} />;
 }

@@ -2,14 +2,13 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 )
 
 func renderJSONPreview(value any) (string, error) {
 	content, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
-		return "", fmt.Errorf("cli: render JSON preview: %w", err)
+		return "", wrapCLIError("cli: render JSON preview", err)
 	}
 	return string(content), nil
 }

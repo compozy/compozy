@@ -1,10 +1,12 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { ComposerPrimitive } from "@assistant-ui/react";
 import { LexicalComposerInput } from "@assistant-ui/react-lexical";
 import { SessionComposerLinkPlugin } from "./session-composer-link-plugin";
 import { use, type ReactNode } from "react";
 import { SessionMessageEditContext } from "./session-message-edit-context";
 
-import { Button, InputGroup } from "@compozy/ui";
+import { InputGroup, isImeKey } from "@compozy/ui";
 
 import { notifyUser } from "@/lib/user-feedback";
 import { cn } from "@/lib/utils";
@@ -36,9 +38,8 @@ import {
   SessionMentionTriggerPlugin,
 } from "./session-composer-lexical-plugins";
 import { SessionAttachmentStrip } from "./session-attachment-strip";
-import { SessionComposerDropRoot } from "./session-attachment-drop-overlay";
 import { SessionComposerActionRow } from "./session-composer-action-row";
-import { SessionVoiceButton } from "./session-voice-button";
+import { SessionComposerEditBanner } from "./session-composer-edit-banner";
 import { SessionComposerFeedbackNote } from "./session-composer-feedback-note";
 import {
   useSessionComposerActionsContext,
@@ -65,10 +66,39 @@ export type SessionComposerStopPhase = "idle" | "stopping";
  * Enter, the busy verbs, and the Send control all ask it first, so a claimed text never becomes a
  * message in this session's thread.
  */
+/** A file staged in the composer, as a claimed submission sees it. */
+export interface SessionComposerSubmittedAttachment {
+  /** The composer's own attachment id. */
+  localId: string;
+  /** The id the daemon gave the saved file. */
+  serverId: string;
+  name: string;
+  mimeType: string;
+  bytes: number;
+}
+
+/** What a claimed submission carries: the text, and the files staged beside it. */
+export interface SessionComposerClaimedSubmission {
+  text: string;
+  /** Every staged file, saved or not. */
+  attachmentCount: number;
+  /** The staged files the daemon already saved. */
+  attachments: readonly SessionComposerSubmittedAttachment[];
+  /** Why the staged files can't be sent yet (a file still saving or refused), else null. */
+  attachmentBlocker: string | null;
+}
+
+/**
+ * How a claimed submission settled: `false` keeps the draft where it was typed, `true` clears the
+ * text, and `{ consumeAttachments: true }` clears the text and the files it took with it.
+ */
+export type SessionComposerSubmitResult = boolean | { consumeAttachments: true };
+
 export interface SessionComposerSubmitInterceptor {
   claims: (text: string) => boolean;
-  /** Resolves whether the composer clears; `false` keeps the text where it was typed. */
-  submit: (submission: { text: string; attachmentCount: number }) => boolean | Promise<boolean>;
+  submit: (
+    submission: SessionComposerClaimedSubmission
+  ) => SessionComposerSubmitResult | Promise<SessionComposerSubmitResult>;
 }
 
 export interface SessionComposerProps {
@@ -124,7 +154,7 @@ export interface SessionComposerProps {
   quoteSlot?: ReactNode;
   /** Replaces the idle placeholder, for hosts without the command catalog. */
   placeholder?: string;
-  /** `false` removes every way to attach files (button, drop, paste), for hosts that carry text only. */
+  /** `false` removes the attach button and pasted files, for hosts that carry text only. */
   attachments?: boolean;
   /** `false` drops the pane fill around the composer, for hosts that sit on the desk wallpaper. */
   backdrop?: boolean;
@@ -217,69 +247,49 @@ function SessionComposerEditor() {
           recents={state.mentionRecents}
         />
       ) : null}
-      <SessionComposerDropRoot disabled={!meta.canPrompt || !meta.attachments}>
-        <InputGroup
-          variant="composer"
-          className="has-[[contenteditable=true]:focus-visible]:shadow-focus-ring"
+      <InputGroup variant="composer">
+        <ComposerPrimitive.Root
+          className="flex min-w-0 flex-col gap-transcript-inline-gap"
+          data-slot="session-composer"
+          data-testid="session-composer-stack"
+          onSubmit={event => {
+            if (!edit?.active) return;
+            event.preventDefault();
+            void edit.submit();
+          }}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || !edit?.active) return;
+            // An open menu, an input method, or a popup of the composer took this Escape.
+            if (event.defaultPrevented || isImeKey(event)) return;
+            if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            edit.cancel();
+          }}
         >
-          <ComposerPrimitive.Root
-            className="flex min-w-0 flex-col gap-transcript-inline-gap"
-            data-slot="session-composer"
-            data-testid="session-composer-stack"
-            onSubmit={event => {
-              if (!edit?.active) return;
-              event.preventDefault();
-              void edit.submit();
-            }}
-            onKeyDown={event => {
-              if (event.key !== "Escape" || !edit?.active) return;
-              event.preventDefault();
-              event.stopPropagation();
-              edit.cancel();
-            }}
-          >
-            {edit?.active ? (
-              <div
-                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-form-hint leading-snug text-muted-foreground"
-                role="status"
-              >
-                <span className="min-w-0 flex-1 wrap-anywhere">
-                  <span className="font-medium text-fg">Editing message</span> · Sending replaces
-                  this message and later replies. Files and tool effects stay.
-                </span>
-                <Button
-                  variant="quiet"
-                  size="xs"
-                  disabled={edit.pending}
-                  onClick={edit.cancel}
-                  type="button"
-                >
-                  Cancel edit
-                </Button>
-              </div>
-            ) : null}
-            {meta.quoteSlot}
-            <SessionAttachmentStrip
-              promptEmbeddedContextCapability={meta.promptEmbeddedContextCapability}
-              promptImageCapability={meta.promptImageCapability}
-            />
-            <SessionComposerInput />
-            {refusal ? (
-              <SessionComposerFeedbackNote
-                feedback={{ kind: "prompt-refusal", message: refusal }}
-              />
-            ) : state.feedback ? (
-              <SessionComposerFeedbackNote feedback={state.feedback} />
-            ) : null}
-            <SessionComposerControls />
-          </ComposerPrimitive.Root>
-        </InputGroup>
-      </SessionComposerDropRoot>
+          {edit?.active ? <SessionComposerEditBanner edit={edit} /> : null}
+          {meta.quoteSlot}
+          <SessionAttachmentStrip
+            promptEmbeddedContextCapability={meta.promptEmbeddedContextCapability}
+            promptImageCapability={meta.promptImageCapability}
+          />
+          <SessionComposerInput />
+          {refusal ? (
+            <SessionComposerFeedbackNote feedback={{ kind: "prompt-refusal", message: refusal }} />
+          ) : state.feedback ? (
+            <SessionComposerFeedbackNote feedback={state.feedback} />
+          ) : null}
+          <SessionComposerControls />
+        </ComposerPrimitive.Root>
+      </InputGroup>
     </ComposerPrimitive.Unstable_TriggerPopoverRoot>
   );
 }
 
 function SessionComposerInput() {
+  const locale = useLocale();
+
   const edit = use(SessionMessageEditContext);
   const state = useSessionComposerStateContext();
   const actions = useSessionComposerActionsContext();
@@ -287,17 +297,20 @@ function SessionComposerInput() {
   const mentionsAvailable = useMentionWorkspaceId() !== "";
   return (
     <LexicalComposerInput
-      autoFocus={Boolean(edit?.active) || meta.autoFocus}
-      aria-label="Session prompt"
+      autoFocus={meta.autoFocus}
+      aria-label={m.web_chat_session_prompt({}, { locale })}
       data-testid="composer-input"
       data-focus-target={SESSION_FOCUS_TARGET.composer}
       inert={!meta.canPrompt}
       placeholder={
         meta.canPrompt
-          ? (meta.placeholder ?? "Send a message — type / for commands, @ to mention")
+          ? (meta.placeholder ??
+            m.web_chat_send_a_message_type_for_commands_to_mention({}, { locale }))
           : meta.inactivePlaceholder
       }
       submitMode="enter"
+      // Escape cancels the edit first; it never stops a turn from under an open edit.
+      cancelOnEscape={!edit?.active}
       formatter={state.commandFormatter}
       directiveChip={SessionComposerDirectiveChip}
       directivePluginProps={{
@@ -320,14 +333,21 @@ function SessionComposerInput() {
         !meta.canPrompt ? "opacity-60" : null
       )}
     >
-      <SessionComposerHandleBridge onHandle={actions.setComposerInputElement} />
+      <SessionComposerHandleBridge
+        editing={Boolean(edit?.active)}
+        onHandle={actions.setComposerInputElement}
+      />
       <SessionComposerFocusClaimPlugin
         sessionId={meta.sessionId}
         enabled={meta.canPrompt && !edit?.active}
       />
       <SessionBusyEnterPlugin
         active={Boolean(edit?.active) || state.busyEnterActive || state.intercepting}
-        blocker={state.sendBlocker}
+        blocker={
+          edit?.active && edit.loadingFiles
+            ? m.web_chat_attaching_the_files_of_this_message({}, { locale })
+            : state.sendBlocker
+        }
         onBlocked={reason => notifyUser({ message: reason, tone: "warning" })}
         onEnter={
           edit?.active
@@ -374,7 +394,6 @@ function SessionComposerControls() {
       subagentControl={meta.subagentControl}
       monitorControl={meta.monitorControl}
       processControl={meta.processControl}
-      voiceControl={<SessionVoiceButton disabled={!meta.canPrompt} />}
       handleDisconnectedSend={
         state.transportDisconnected ? actions.handleDisconnectedSend : undefined
       }

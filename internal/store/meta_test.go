@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -78,6 +79,27 @@ func TestWriteSessionMetaAndReadBack(t *testing.T) {
 		}
 		if !reflect.DeepEqual(upgraded, readBack) {
 			t.Fatalf("metadata upgrade changed retained state: %+v", upgraded)
+		}
+	})
+	t.Run("Should write one indented document with a final newline after a longer one", func(t *testing.T) {
+		long, short := meta, meta
+		long.Name = strings.Repeat("long <name> & título ", 4096)
+		short.Name = "short <name> & título"
+		for _, document := range []SessionMeta{long, short} {
+			if err := WriteSessionMeta(path, &document); err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.MarshalIndent(&document, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, append(want, '\n')) {
+				t.Fatalf("metadata file has %d bytes, want the indented document of %d bytes", len(got), len(want)+1)
+			}
 		}
 	})
 	t.Run("Should report a path error when a file blocks the parent directory", func(t *testing.T) {
@@ -444,6 +466,112 @@ func TestUpgradeSessionLineageKind(t *testing.T) {
 		}
 		if !bytes.Equal(onDisk, payload) {
 			t.Fatalf("ReadSessionMeta() rewrote the document:\n%s", onDisk)
+		}
+	})
+}
+
+func BenchmarkReadSessionMeta(b *testing.B) {
+	profile := NormalizeSessionCreationProfile(SessionCreationProfile{
+		Version:       SessionCreationProfileVersion,
+		AgentName:     "coder",
+		Provider:      "claude",
+		Model:         "claude-opus-4-6",
+		ProfileID:     DefaultProfileID,
+		WorkspaceID:   "ws-bench",
+		CWD:           "/tmp/bench",
+		Permissions:   "default",
+		AllowedTools:  []string{"compozy__session_list", "compozy__terminal_exec", "compozy__tool_search"},
+		AgentTools:    []string{"compozy__skill_list", "compozy__skill_view"},
+		AgentToolsets: []string{"core", "workspace"},
+		DeniedTools:   []string{"compozy__secret_delete"},
+	})
+	opts := SessionCreationOptions{
+		SessionID:   "sess-bench-meta",
+		Name:        "Bench Session",
+		SessionType: "user",
+	}
+	profileRef, err := profile.Ref()
+	if err != nil {
+		b.Fatal(err)
+	}
+	policyDigest, err := profile.PolicySpecDigest()
+	if err != nil {
+		b.Fatal(err)
+	}
+	creationDigest, err := profile.CreationDigest(opts)
+	if err != nil {
+		b.Fatal(err)
+	}
+	now := time.Date(2026, 4, 3, 17, 0, 0, 0, time.UTC)
+	meta := &SessionMeta{
+		ID:                 "sess-bench-meta",
+		ProfileID:          DefaultProfileID,
+		Name:               "Bench Session",
+		AgentName:          "coder",
+		Provider:           "claude",
+		Model:              "claude-opus-4-6",
+		WorkspaceID:        "ws-bench",
+		SessionType:        "user",
+		Lineage:            NormalizeSessionLineage("sess-bench-meta", nil),
+		State:              "active",
+		RuntimeStatus:      SessionRuntimeUnbound,
+		CreationProfileRef: profileRef,
+		PolicySpecDigest:   policyDigest,
+		CreationDigest:     creationDigest,
+		CreationProfile:    &profile,
+		CreationOptions:    &opts,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	path := filepath.Join(b.TempDir(), SessionMetaName)
+	if err := WriteSessionMeta(path, meta); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := ReadSessionMeta(path); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+type remountedFileInfo struct {
+	os.FileInfo
+	sys any
+}
+
+func (i remountedFileInfo) Sys() any { return i.sys }
+
+// Invariant: a restart of the machine does not end the proof of an unchanged session file. The
+// system assigns the device number at mount, so the number is no evidence of a change.
+func TestSessionFileStampAfterRemount(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should prove an unchanged file when only the device number differs", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), SessionMetaName)
+		if err := os.WriteFile(path, []byte(`{"id":"sess-remount"}`), 0o600); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatalf("Lstat() error = %v", err)
+		}
+		before := newFileStamp(info)
+		if before.Identity == "" {
+			t.Skip("this platform gives no inode identity")
+		}
+		remounted := reflect.New(reflect.TypeOf(info.Sys()).Elem())
+		remounted.Elem().Set(reflect.ValueOf(info.Sys()).Elem())
+		device := remounted.Elem().FieldByName("Dev")
+		if device.CanInt() {
+			device.SetInt(device.Int() + 1)
+		} else {
+			device.SetUint(device.Uint() + 1)
+		}
+		after := newFileStamp(remountedFileInfo{FileInfo: info, sys: remounted.Interface()})
+		if !before.proves(after) {
+			t.Fatalf("stamp after remount = %+v, want the proof of %+v", after, before)
 		}
 	})
 }

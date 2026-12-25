@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
@@ -82,6 +84,7 @@ export function DesktopsOverviewGrid({
   onChooseTab,
   onTabPointerDown,
 }: DesktopsOverviewGridProps) {
+  const locale = useLocale();
   const byId = new Map(state.desktops.map(desktop => [desktop.id, desktop]));
   const cards = useDesktopCardDrag(
     state.desktops.map(desktop => desktop.id),
@@ -131,7 +134,11 @@ export function DesktopsOverviewGrid({
 
   return (
     <div className="relative" data-slot="desktops-overview-grid">
-      <ol aria-label="Desktops" className={GRID_CLASS} onKeyDown={moveCardFocus}>
+      <ol
+        aria-label={m.shell_desktops({}, { locale })}
+        className={GRID_CLASS}
+        onKeyDown={moveCardFocus}
+      >
         {cards.previewOrder.map(desktopId =>
           desktopId === cards.drag?.desktopId ? (
             <DesktopOverviewCardGap desktopId={desktopId} key={desktopId} />
@@ -167,8 +174,9 @@ const LOADING_DESKTOP_CARDS = ["first", "second", "third"] as const;
  * here can be switched to.
  */
 export function DesktopsOverviewSkeleton() {
+  const locale = useLocale();
   return (
-    <SkeletonRegion className={GRID_CLASS} label="Loading desktops">
+    <SkeletonRegion className={GRID_CLASS} label={m.shell_loading_desktops({}, { locale })}>
       {LOADING_DESKTOP_CARDS.map(card => (
         <div aria-hidden="true" className={CARD_FRAME_CLASS} key={card}>
           <Skeleton className="w-full rounded-lg" style={{ aspectRatio: DEFAULT_ASPECT }} />

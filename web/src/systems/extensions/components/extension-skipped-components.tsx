@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Eyebrow, Pill } from "@compozy/ui";
 import type { ComponentProps } from "react";
 
@@ -23,6 +25,8 @@ function ExtensionSkippedComponents({
   className,
   ...props
 }: ExtensionSkippedComponentsProps) {
+  const locale = useLocale();
+
   const skippedDiagnostics = selectExtensionSkippedDiagnostics(diagnostics);
   if (skippedDiagnostics.length === 0) return null;
   return (
@@ -32,7 +36,7 @@ function ExtensionSkippedComponents({
       data-testid="extension-skipped-components"
     >
       <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
-        <Eyebrow className="text-muted-foreground">Skipped</Eyebrow>
+        <Eyebrow className="text-muted-foreground">{m.extensions_skipped({}, { locale })}</Eyebrow>
         <span className="font-mono text-eyebrow text-faint tabular-nums">
           {skippedDiagnostics.length}
         </span>
@@ -42,7 +46,7 @@ function ExtensionSkippedComponents({
           className="px-4 pb-2 text-small-body text-muted-foreground"
           data-testid="extension-skipped-zero-resources"
         >
-          Nothing from this package could be loaded.
+          {m.extensions_nothing_from_this_package_could_be_loaded({}, { locale })}
         </p>
       ) : null}
       <div className="divide-y divide-line-soft">

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { cn, Skeleton, SkeletonText } from "@compozy/ui";
@@ -15,13 +17,15 @@ export function AutomationRuleCardSkeleton({
   className,
   ...props
 }: Omit<ComponentProps<"div">, "children"> & { kind: "job" | "trigger" }) {
+  const locale = useLocale();
+
   return (
     <div
       aria-hidden="true"
       className={cn("@container/rule overflow-hidden rounded-lg bg-card shadow-card", className)}
       {...props}
     >
-      <RuleRow label="Starts">
+      <RuleRow label={m.automation_starts({}, { locale })}>
         <span className="flex flex-wrap items-center gap-2">
           <Skeleton className="size-3.5" />
           <b className="text-form-input font-medium">
@@ -44,7 +48,7 @@ export function AutomationRuleCardSkeleton({
           </ol>
         ) : null}
       </RuleRow>
-      <RuleRow label="Does">
+      <RuleRow label={m.automation_does({}, { locale })}>
         <span className="flex flex-wrap items-center gap-2">
           <Skeleton className="size-3.5" />
           <b className="text-form-input font-medium">

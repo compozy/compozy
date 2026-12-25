@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -20,6 +22,8 @@ interface LayoutProfileGridProps {
  * ask first; the hook decides, this only renders the question.
  */
 export function LayoutProfileGrid({ editor, document }: LayoutProfileGridProps) {
+  const locale = useLocale();
+
   const [editing, setEditing] = useState(false);
 
   return (
@@ -56,7 +60,7 @@ export function LayoutProfileGrid({ editor, document }: LayoutProfileGridProps) 
           }}
         >
           <Plus aria-hidden="true" className="size-4" />
-          Save the current layout
+          {m.settings_layout_save_the_current_layout({}, { locale })}
         </button>
       </div>
 
@@ -69,16 +73,17 @@ export function LayoutProfileGrid({ editor, document }: LayoutProfileGridProps) 
       ) : null}
 
       <ConfirmDialog
-        cancelLabel="Keep editing"
-        confirmLabel="Replace edits"
+        cancelLabel={m.settings_layout_keep_editing({}, { locale })}
+        confirmLabel={m.settings_layout_replace_edits({}, { locale })}
         description={
           <>
-            Loading <b>{editor.pendingLoad?.spec.displayName}</b> replaces the layout edits you have
-            not applied yet.
+            {m.settings_layout_loading({}, { locale })}
+            <b>{editor.pendingLoad?.spec.displayName}</b>
+            {m.settings_layout_replaces_the_layout_edits_you_have_not_applied({}, { locale })}
           </>
         }
         open={editor.pendingLoad !== null}
-        title="Replace unapplied layout edits?"
+        title={m.settings_layout_replace_unapplied_layout_edits({}, { locale })}
         tone="warning"
         onConfirm={editor.confirmLoad}
         onOpenChange={open => {
@@ -87,17 +92,17 @@ export function LayoutProfileGrid({ editor, document }: LayoutProfileGridProps) 
       />
 
       <ConfirmDialog
-        cancelLabel="Cancel"
-        confirmLabel="Delete layout"
+        cancelLabel={m.settings_layout_cancel({}, { locale })}
+        confirmLabel={m.settings_layout_delete_layout({}, { locale })}
         description={
           <>
-            <b>{editor.pendingDelete?.spec.displayName}</b> is removed for everyone who can see it.
-            The layout in the editor is untouched.
+            <b>{editor.pendingDelete?.spec.displayName}</b>
+            {m.settings_layout_is_removed_for_everyone_who_can_see_it({}, { locale })}
           </>
         }
         isPending={editor.phase === "saving"}
         open={editor.pendingDelete !== null}
-        title="Delete this saved layout?"
+        title={m.settings_layout_delete_this_saved_layout({}, { locale })}
         onConfirm={editor.confirmDelete}
         onOpenChange={open => {
           if (!open) editor.cancelDelete();

@@ -35,14 +35,18 @@ func workspaceScopedHookKey(hook HookCatalogRecord) string {
 	return string(encoded)
 }
 
-func hookCatalogStateLabel(item HookCatalogRecord) string {
+func humanHookValue(value string) string {
+	return OutputHuman.domainLabel("hook.", value)
+}
+
+func (format OutputFormat) hookCatalogStateLabel(item HookCatalogRecord) string {
 	if !item.Retired {
-		return cliActiveKey
+		return format.domainLabel("hook.", cliActiveKey)
 	}
 	if replacement := strings.TrimSpace(item.RetirementReplacement); replacement != "" {
-		return fmt.Sprintf("retired (use %s)", replacement)
+		return fmt.Sprintf(format.label("retired (use %s)"), replacement)
 	}
-	return "retired"
+	return format.label("retired")
 }
 
 func hookListBundle(hooks []HookCatalogRecord) outputBundle {
@@ -73,13 +77,13 @@ func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 		},
 		func(item HookCatalogRecord) []string {
 			return []string{
-				strconv.Itoa(item.Order),
+				OutputHuman.count(item.Order),
 				stringOrDash(item.Name),
 				stringOrDash(item.Event),
-				stringOrDash(item.Source),
-				stringOrDash(item.Mode),
-				strconv.Itoa(item.Priority),
-				hookCatalogStateLabel(item),
+				stringOrDash(humanHookValue(item.Source)),
+				stringOrDash(humanHookValue(item.Mode)),
+				OutputHuman.count(item.Priority),
+				OutputHuman.hookCatalogStateLabel(item),
 			}
 		},
 		func(item HookCatalogRecord) []string {
@@ -92,7 +96,7 @@ func hookListBundle(hooks []HookCatalogRecord) outputBundle {
 				item.Mode,
 				strconv.FormatBool(item.Required),
 				strconv.Itoa(item.Priority),
-				hookCatalogStateLabel(item),
+				OutputToon.hookCatalogStateLabel(item),
 			}
 		},
 	)

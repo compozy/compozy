@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/workspace";
 import { Check, CircleX, TriangleAlert } from "@compozy/ui/icons";
 
 import { Spinner, cn } from "@compozy/ui";
@@ -16,14 +19,17 @@ export interface WorktreeRemovalTargetResult {
 }
 
 /** Name, path, branch and the action one frozen target will take. */
-function describeRemovalTarget(target: WorktreeRemovalTarget) {
+function describeRemovalTarget(target: WorktreeRemovalTarget, locale: Locale = getLocale()) {
   if (target.kind === "worktree") {
     const { row } = target;
     return {
       name: row.name,
       path: row.path,
       branch: row.branch,
-      action: row.state === "missing" ? "Dismiss record" : "Remove",
+      action:
+        row.state === "missing"
+          ? m.workspace_dismiss_record({}, { locale })
+          : m.workspace_remove({}, { locale }),
       owner: row.profile_name,
     };
   }
@@ -32,8 +38,10 @@ function describeRemovalTarget(target: WorktreeRemovalTarget) {
     name: discovered.name,
     path: discovered.path,
     // A detached checkout has no branch; the risk copy still needs a subject.
-    branch: discovered.branch || "This detached checkout",
-    action: isStaleDiscovered(discovered) ? "Clear stale entry" : "Remove",
+    branch: discovered.branch || m.workspace_this_detached_checkout({}, { locale }),
+    action: isStaleDiscovered(discovered)
+      ? m.workspace_clear_stale_entry({}, { locale })
+      : m.workspace_remove({}, { locale }),
     owner: null,
   };
 }
@@ -76,7 +84,9 @@ function WorktreeRemovalTargetRow({
   showOwner: boolean;
   detailedRisk: boolean;
 }) {
-  const target = describeRemovalTarget(result.target);
+  const locale = useLocale();
+
+  const target = describeRemovalTarget(result.target, locale);
   const settled = result.status === "success";
   const failed = result.status === "failed";
   return (

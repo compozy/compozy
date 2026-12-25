@@ -169,9 +169,11 @@ func mergeLoopRuntimeFlags(target *looppkg.LoopConfig, flags looppkg.LoopConfig)
 }
 
 func runtimeFlagError(reason string, value string) error {
-	return fmt.Errorf(
-		"cli: invalid --runtime %q: %s; see MIGRATION_GUIDE.md#per-task-runtime-selection",
-		value,
-		reason,
-	)
+	return &cliContextError{render: func(format OutputFormat) string {
+		return fmt.Sprintf(
+			format.label("cli: invalid --runtime %q: %s; see MIGRATION_GUIDE.md#per-task-runtime-selection"),
+			value,
+			format.domainLabel("loop_runtime.", reason),
+		)
+	}}
 }

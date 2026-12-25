@@ -42,8 +42,7 @@ func (s *Service) SubmitManagedDelivery(
 	if err != nil {
 		return "", err
 	}
-	// The runtime fence also serializes duplicate intents for this checkout.
-	releaseSessions, err := s.deliverySessions.AcquireDeliveryFence(ctx, workspaceID, item.ID, sessionID)
+	releaseSessions, err := s.reserveManagedDelivery(ctx, workspaceID, item, sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -94,6 +93,25 @@ func (s *Service) SubmitManagedDelivery(
 	accepted = true
 	go s.runManagedDelivery(executionCtx, cancel, control, releaseSessions, sessionID, path, journal, operation)
 	return operation.ID, nil
+}
+
+func (s *Service) reserveManagedDelivery(
+	ctx context.Context, workspaceID string, item *Worktree, sessionID string,
+) (func(), error) {
+	// The runtime fence also serializes duplicate intents for this checkout.
+	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return nil, err
+	}
+	releaseFence, err := s.deliverySessions.AcquireDeliveryFence(ctx, workspaceID, item.ID, sessionID)
+	if err != nil {
+		releaseCheckout()
+		return nil, err
+	}
+	return func() {
+		releaseFence()
+		releaseCheckout()
+	}, nil
 }
 
 func (s *Service) executeManagedDelivery(
@@ -181,7 +199,7 @@ func (s *Service) reconcileDeliveryIdentity(ctx context.Context, j *managedDeliv
 	if branch != j.Item.Branch {
 		return ErrSafetyCheckFailed
 	}
-	base, err := s.deliveryGitValue(ctx, j.Item, "rev-parse", "--verify", j.Request.Base+"^{commit}")
+	base, err := s.deliveryBaseHead(ctx, j.Item, j.Request.Base)
 	if err != nil {
 		return err
 	}
@@ -259,7 +277,7 @@ func (s *Service) prepareManagedDelivery(
 		request.Base = plan.Base
 	}
 	request.Draft = true
-	baseHead, err := s.deliveryGitValue(ctx, *item, "rev-parse", "--verify", request.Base+"^{commit}")
+	baseHead, err := s.deliveryBaseHead(ctx, *item, request.Base)
 	if err != nil {
 		return nil, err
 	}

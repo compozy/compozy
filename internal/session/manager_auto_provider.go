@@ -25,8 +25,8 @@ const (
 // automaticProviderPriority defines deterministic selection order when the
 // operator leaves session defaults on Automatic (defaults.provider == "").
 var automaticProviderPriority = []string{
-	"claude",
-	"codex",
+	runtimeProviderClaude,
+	runtimeProviderCodex,
 	"agy",
 	"gemini",
 	runtimeMCPCopilot,

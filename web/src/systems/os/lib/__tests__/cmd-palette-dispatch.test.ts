@@ -10,15 +10,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  COPY_CONTENT_TOO_LARGE_REASON,
-  COPY_REQUIRES_TARGET_REASON,
+  copyContentTooLargeReason,
+  copyRequiresTargetReason,
   PALETTE_COPY_MAX_BYTES,
   copyCannotCarryReason,
 } from "../cmd-palette-copy";
 import {
   dispatchPaletteCommand,
-  STALE_TARGET_REASON,
-  UNSUPPORTED_CLIENT_OP_REASON,
+  staleTargetReason,
+  unsupportedClientOpReason,
 } from "../cmd-palette-dispatch";
 import type { ResolvedPaletteCommand } from "../cmd-palette-types";
 import { paletteCommand, portsFixture } from "./cmd-palette-dispatch-fixtures";
@@ -218,7 +218,7 @@ describe("cmd-palette dispatch refusals (UT-106)", () => {
       }),
       ports,
     });
-    expect(outcome).toEqual({ status: "refused", reason: UNSUPPORTED_CLIENT_OP_REASON });
+    expect(outcome).toEqual({ status: "refused", reason: unsupportedClientOpReason() });
   });
 
   it("Should fall back to an honest reason when an unavailable command carries none", async () => {
@@ -227,7 +227,7 @@ describe("cmd-palette dispatch refusals (UT-106)", () => {
       command: paletteCommand({ available: false, reason: "" }),
       ports,
     });
-    expect(outcome).toEqual({ status: "refused", reason: STALE_TARGET_REASON });
+    expect(outcome).toEqual({ status: "refused", reason: staleTargetReason() });
   });
 });
 
@@ -411,9 +411,9 @@ describe("cmd-palette copy policy (RD0039)", () => {
       readonly action: ResolvedPaletteCommand["action"];
       readonly reason: string;
     }> = [
-      { action: { kind: "copy" }, reason: COPY_REQUIRES_TARGET_REASON },
-      { action: { kind: "copy", args: { content: "   " } }, reason: COPY_REQUIRES_TARGET_REASON },
-      { action: { kind: "copy", args: { content: 1 } }, reason: COPY_REQUIRES_TARGET_REASON },
+      { action: { kind: "copy" }, reason: copyRequiresTargetReason() },
+      { action: { kind: "copy", args: { content: "   " } }, reason: copyRequiresTargetReason() },
+      { action: { kind: "copy", args: { content: 1 } }, reason: copyRequiresTargetReason() },
       {
         action: { kind: "copy", url: "https://example.com", args: { content: "clipboard text" } },
         reason: copyCannotCarryReason("url"),
@@ -430,7 +430,7 @@ describe("cmd-palette copy policy (RD0039)", () => {
           kind: "copy",
           args: { content: "x".repeat(PALETTE_COPY_MAX_BYTES + 1) },
         },
-        reason: COPY_CONTENT_TOO_LARGE_REASON,
+        reason: copyContentTooLargeReason(),
       },
     ];
     for (const { action, reason } of cases) {

@@ -6,6 +6,7 @@ import {
   SESSION_SIDEBAR_DEFAULT_WIDTH,
   SESSION_SIDEBAR_MIN_WIDTH,
 } from "../lib/session-sidebar-width";
+import { useSessionWindowPhone } from "./use-session-window-phone";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 
 /** Layout key of the rail panel inside its group. */
@@ -83,16 +84,37 @@ function useRailMinSize(groupRef: RefObject<HTMLDivElement | null>): number | st
 }
 
 /**
+ * A window that becomes phone width closes its rail. In phone layout the rail is a modal sheet.
+ * An open rail from the wide layout must not cover the session when a split or a resize makes
+ * the window narrow. The operator opens the sheet with the rail toggle.
+ */
+function useCloseRailOnPhoneEntry(
+  phone: boolean,
+  visible: boolean,
+  setOpen: (open: boolean) => void
+): void {
+  const wasPhone = useRef(false);
+  useEffect(() => {
+    const entered = phone && !wasPhone.current;
+    wasPhone.current = phone;
+    if (entered && visible) setOpen(false);
+  }, [phone, visible, setOpen]);
+}
+
+/**
  * Binds one session window's resizable rail to that window's rail preference:
  * the topbar toggle opens and collapses the panel, operator resizes persist
  * the width, dragging past the floor closes the rail, and a double-click on
  * the handle returns to the default width.
  */
 export function useSessionSidebarLayout() {
-  const { open, setOpen, width, setWidth, resetWidth } = useSessionSidebarState();
+  const { open: visible, setOpen, width, setWidth, resetWidth } = useSessionSidebarState();
   const panelRef = usePanelRef();
   const groupRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
+  const phone = useSessionWindowPhone(groupRef);
+  const open = visible && !phone;
+  useCloseRailOnPhoneEntry(phone, visible, setOpen);
   const railMinSize = useRailMinSize(groupRef);
   // Mount geometry only: later widths reach the panel through its API, so a
   // drag in another session window never moves this one.
@@ -119,6 +141,9 @@ export function useSessionSidebarLayout() {
 
   return {
     open,
+    phone,
+    sheetOpen: phone && visible,
+    setOpen,
     panelRef,
     groupRef,
     handleRef,

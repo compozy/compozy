@@ -55,3 +55,7 @@ in a fresh browser context (`--user-font-mono` = `"JetBrains Mono Variable"`, fa
 returned Geist Mono. `desktop/build/icon.icns` and `icon.png` carry the new symbol. The packaged
 Electron relaunch was not walked in this slice, so the no-flash claim for the native window is still
 unverified.
+
+QA impact 2026-12-24 (maximized start, walk pending): repeat the relaunch recording with a maximized
+window, because the app now maximizes the window only when the product page is ready. No empty window and
+no frame of the other theme may appear.

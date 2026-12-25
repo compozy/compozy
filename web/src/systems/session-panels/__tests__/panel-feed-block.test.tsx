@@ -7,6 +7,8 @@
 // Boundary IN: FeedBlock through the registry, its view hook, the collection apply of the tree.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite).
 
+import type { Locale } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,15 +84,17 @@ function blockHost(sendEvent: PanelBlockHost["sendEvent"]): PanelBlockHost {
   };
 }
 
-function renderFeed(block: PanelBlock) {
+function renderFeed(block: PanelBlock, locale: Locale = "en") {
   const sendEvent = vi.fn();
   const host = blockHost(sendEvent);
   const view = (next: PanelBlock) => (
-    <UIProvider>
-      <PanelBlockHostContext value={host}>
-        <PanelBlockList blocks={[next]} />
-      </PanelBlockHostContext>
-    </UIProvider>
+    <LocaleProvider locale={locale}>
+      <UIProvider>
+        <PanelBlockHostContext value={host}>
+          <PanelBlockList blocks={[next]} />
+        </PanelBlockHostContext>
+      </UIProvider>
+    </LocaleProvider>
   );
   const result = render(view(block));
   return {
@@ -188,110 +192,6 @@ describe("feed block [UT-046]", () => {
     expect(feed.sendEvent).not.toHaveBeenCalledWith("range", expect.anything());
   });
 
-  it("Should trace only typed citations in either direction and return to the same unread feed", () => {
-    const block = messagesFeed(
-      [
-        { number: 12, author: "qa", spans: [{ type: "text", text: "See #77" }] },
-        {
-          number: 13,
-          author: "api",
-          spans: [
-            { type: "cite", ref: "12" },
-            { type: "cite", ref: "12" },
-          ],
-        },
-        { number: 14, author: "docs", spans: [{ type: "cite", ref: "13" }] },
-        {
-          number: 15,
-          author: "ops",
-          spans: [
-            { type: "text", text: "#13" },
-            { type: "mention", name: "api" },
-          ],
-        },
-      ],
-      { id: "swarm-messages", rail: true, unread_from: 14 }
-    );
-    const feed = renderFeed(block);
-    const viewport = feed.viewport();
-    const offset = viewport.scrollTop;
-    const trigger = within(viewport).getByRole("button", { name: "Trace citations for #13" });
-    expect(within(viewport).queryByRole("button", { name: "Trace citations for #15" })).toBeNull();
-    fireEvent.click(trigger);
-    const trace = screen.getByRole("region", { name: "Citation trace" });
-    expect(trace).toHaveFocus();
-    expect(trace).toHaveTextContent("4 loaded");
-    const outgoing = within(trace).getByRole("region", { name: "Cites" });
-    fireEvent.click(within(outgoing).getByRole("button", { name: "Trace #12 from qa" }));
-    expect(within(trace).getByRole("article")).toHaveTextContent("See #77");
-    expect(within(trace).queryByRole("button", { name: "Jump to #77" })).toBeNull();
-    fireEvent.keyDown(trace, { key: "Escape" });
-    const incoming = within(trace).getByRole("region", { name: "Cited by" });
-    fireEvent.click(within(incoming).getByRole("button", { name: "Trace #14 from docs" }));
-    fireEvent.click(within(trace).getByRole("button", { name: "Back" }));
-    expect(within(trace).getByRole("article")).toHaveTextContent("#13");
-    fireEvent.click(within(trace).getByRole("button", { name: "Close citation trace" }));
-    expect(trigger).toHaveFocus();
-    expect(feed.viewport()).toBe(viewport);
-    expect(viewport.scrollTop).toBe(offset);
-    expect(screen.getByTestId("panel-feed-unread-divider")).toHaveTextContent("2 unread");
-    expect(screen.queryByTestId("panel-feed-marked")).toBeNull();
-    expect(feed.sendEvent).not.toHaveBeenCalled();
-  });
-
-  it("Should request a missing reference only on explicit jump and ignore unrelated feeds", () => {
-    const block = messagesFeed(feedItems(10, 13), { rail: true });
-    const feed = renderFeed(block);
-    expect(screen.queryByRole("button", { name: "Trace citations for #10" })).toBeNull();
-    feed.rerender({ ...block, id: "swarm-messages" });
-    fireEvent.click(screen.getByRole("button", { name: "Trace citations for #10" }));
-    const trace = screen.getByRole("region", { name: "Citation trace" });
-    expect(trace).toHaveTextContent("#8 outside loaded messages");
-    expect(feed.sendEvent).not.toHaveBeenCalled();
-    fireEvent.click(within(trace).getByRole("button", { name: "Jump to #8" }));
-    expect(screen.queryByRole("region", { name: "Citation trace" })).toBeNull();
-    expect(feed.sendEvent).toHaveBeenCalledWith("range", [
-      { block: "swarm-messages", first: 1, last: 9 },
-    ]);
-    expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#8");
-  });
-
-  it("Should focus the feed without scrolling when the mounted trace button becomes disabled", () => {
-    const feed = renderFeed(messagesFeed(feedItems(1, 41), { id: "swarm-messages", rail: true }));
-    const viewport = feed.viewport();
-    fireEvent.scroll(viewport);
-    const offset = viewport.scrollTop;
-    expect(offset).toBeGreaterThan(0);
-    const trigger = within(viewport).getByRole("button", { name: "Trace citations for #30" });
-    fireEvent.click(trigger);
-    // Use native disabled-button focus behavior even if the primitive set a tab index.
-    trigger.removeAttribute("tabindex");
-    trigger.setAttribute("disabled", "");
-
-    fireEvent.keyDown(screen.getByRole("region", { name: "Citation trace" }), { key: "Escape" });
-
-    expect(trigger).toBeInTheDocument();
-    expect(trigger).toBeDisabled();
-    expect(screen.getByRole("region", { name: "Swarm messages" })).toHaveFocus();
-    expect(feed.viewport().scrollTop).toBe(offset);
-    expect(feed.sendEvent).not.toHaveBeenCalled();
-  });
-
-  it("Should drop stale trace content and return focus to the feed when the page changes", () => {
-    const block = messagesFeed(feedItems(10, 13), { id: "swarm-messages", rail: true });
-    const feed = renderFeed(block);
-    fireEvent.click(screen.getByRole("button", { name: "Trace citations for #12" }));
-    const trace = screen.getByRole("region", { name: "Citation trace" });
-    expect(trace).toHaveTextContent("Entry 12");
-    feed.rerender(messagesFeed(feedItems(30, 33), { id: "swarm-messages", rail: true }));
-    expect(trace).toHaveTextContent("Message #12 is no longer loaded.");
-    expect(trace).not.toHaveTextContent("Entry 12");
-    fireEvent.keyDown(trace, { key: "Escape" });
-    expect(trace).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Swarm messages" })).toHaveFocus();
-    expect(feed.sendEvent).not.toHaveBeenCalled();
-  });
-
   it("Should ask the program for the range that holds a cited item outside the window", () => {
     const feed = renderFeed(messagesFeed(feedItems(10, 20)));
 
@@ -321,6 +221,24 @@ describe("feed block [UT-046]", () => {
     expect(viewport.scrollTop).toBeGreaterThan(0);
     expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
     expect(feed.sendEvent).toHaveBeenCalledWith("focus", [{ block: "messages", read_through: 23 }]);
+  });
+
+  it.each([
+    ["en", 1, "Go to newest, 1 new", "1 new"],
+    ["en", 2, "Go to newest, 2 new", "2 new"],
+    ["pt-BR", 1, "Ir para a mais recente, 1 nova", "1 nova"],
+    ["pt-BR", 2, "Ir para a mais recente, 2 novas", "2 novas"],
+  ] as const)("Should count in %s %d items below the reader", (locale, count, name, text) => {
+    const feed = renderFeed(messagesFeed(feedItems(1, 21)), locale);
+    const viewport = feed.viewport();
+    fireEvent.wheel(viewport);
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    feed.rerender(messagesFeed(feedItems(1, 21 + count)));
+
+    const newest = screen.getByTestId("panel-feed-go-newest");
+    expect(newest).toHaveAccessibleName(name);
+    expect(newest).toHaveTextContent(text);
   });
 
   it("Should combine a member and a matching kind independently, even during search", () => {
@@ -360,14 +278,14 @@ describe("feed block [UT-046]", () => {
     fireEvent.click(trigger);
     const box = screen.getByRole("searchbox", { name: "Search" });
     fireEvent.change(box, { target: { value: "Entry" } });
-    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    void act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
     expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [
       { block: "messages", query: "Entry" },
     ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search field" }));
     fireEvent.keyDown(box, { key: "Escape" });
-    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    void act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
     expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [{ block: "messages", query: "" }]);
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(trigger).toHaveFocus();
@@ -390,7 +308,7 @@ describe("feed block [UT-046]", () => {
     expect(
       within(feed.viewport()).getAllByText("Entry 3", { selector: "mark" })[0]
     ).toHaveAttribute("data-slot", "search-highlight");
-    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    void act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
     expect(feed.sendEvent).toHaveBeenCalledWith("search", [
       { block: "messages", query: "entry 3" },
     ]);

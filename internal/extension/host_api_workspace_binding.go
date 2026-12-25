@@ -26,6 +26,21 @@ const (
 
 // Every Host API method must have an explicit workspace-binding decision.
 var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorkspaceBinding{
+	"browser/open":            HostAPIWorkspaceBindingID,
+	"browser/list":            HostAPIWorkspaceBindingID,
+	"browser/get":             HostAPIWorkspaceBindingID,
+	"browser/close":           HostAPIWorkspaceBindingID,
+	"browser/reopen":          HostAPIWorkspaceBindingID,
+	"browser/navigate":        HostAPIWorkspaceBindingID,
+	"browser/snapshot":        HostAPIWorkspaceBindingID,
+	"browser/save_screenshot": HostAPIWorkspaceBindingID,
+	"browser/act":             HostAPIWorkspaceBindingID,
+	"browser/wait":            HostAPIWorkspaceBindingID,
+	"browser/logs":            HostAPIWorkspaceBindingID,
+	"browser/profiles/list":   HostAPIWorkspaceBindingNone,
+	"browser/request_login":   HostAPIWorkspaceBindingID,
+	"browser/journal/list":    HostAPIWorkspaceBindingID,
+	"browser/journal/export":  HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodWorktreesGet:             HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodWorktreesRemove:          HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsList:             HostAPIWorkspaceBindingPath,

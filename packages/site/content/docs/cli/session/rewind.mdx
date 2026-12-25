@@ -14,12 +14,19 @@ compozy session rewind <session-id> [flags]
 ### Options
 
 ```
-      --expected-epoch int          Transcript epoch returned by the transcript API
-      --expected-generation int     Transcript generation returned by the transcript API
-      --expected-max-sequence int   Maximum event sequence returned by the transcript API
-  -h, --help                        help for rewind
-      --idempotency-key string      Stable retry key (generated when omitted)
-      --message-id string           Durable user message to rewind before
+      --expected-epoch int           Transcript epoch from the preview
+      --expected-generation int      Transcript generation from the preview
+      --expected-max-sequence int    Maximum event sequence from the preview
+      --expected-turn-id string      Active turn ID from the preview
+      --files-cursor string          File cursor from the previous preview page
+      --files-limit int              Maximum files per preview page (1 to 500) (default 200)
+  -h, --help                         help for rewind
+      --idempotency-key string       Stable retry key
+      --message-id string            Durable user message to rewind before
+      --preview                      Show the effect of the rewind without changes
+      --restore-files                Restore the checkout to the selected checkpoint
+      --restore-plan-digest string   Restore plan digest from the preview
+      --stop-if-running              Stop the specified active turn before the rewind
 ```
 
 ### Options inherited from parent commands

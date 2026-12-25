@@ -1,3 +1,4 @@
+import type { AgentAppearance } from "@compozy/client-core/identity";
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
 export type AgentsResponse = OperationResponse<"listAgents", 200>;
@@ -16,6 +17,10 @@ export type AgentTeamItem = AgentGroupedCatalogItem & { sessions?: AgentCatalogI
 export type AgentCatalogFilter = OperationQuery<"listAgentCatalog">;
 export type AgentCatalogStableFilter = Omit<AgentCatalogFilter, "cursor" | "workspace">;
 export type AgentAggregateFilter = OperationQuery<"listAgentsAggregate">;
+/** The agents and always-on mains a device may read with only the sessions permission. */
+export type SessionAgentChoices = OperationResponse<"listSessionAgentChoices", 200>;
+/** Which session is an always-on agent's current main, without the rest of the instance. */
+export type SessionAgentMain = SessionAgentChoices["instances"][number];
 
 /** The authored-file view that owns a mutation, captured when the user acts. */
 export interface AgentAuthoredMutationVariables<TParams> {
@@ -72,18 +77,8 @@ export type ValidateAgentMemoryResponse = OperationResponse<"validateAgentMemory
 export type AgentMemoryHistoryResponse = OperationResponse<"listAgentMemoryHistory", 200>;
 export type RollbackAgentMemoryParams = OperationRequestBody<"rollbackAgentMemory">;
 
-/** The stored or resolved identity block of `_dx.md`; open on the wire, closed here. */
-export interface AgentAppearancePayload {
-  version: number;
-  avatar: "generated" | "icon" | "emoji";
-  seed?: string;
-  generation?: number;
-  icon?: string;
-  emoji?: string;
-  color?: string;
-  /** An icon or emoji on its tinted plate (`plate`, the default) or standing alone (`none`). */
-  background?: "plate" | "none";
-}
+/** The stored or resolved identity block of `_dx.md`. */
+export type AgentAppearancePayload = AgentAppearance;
 
 export type AgentInstanceState = "starting" | "active" | "paused";
 export type AgentInstanceActivity = "idle" | "working" | "waiting" | "failed" | "unknown";
@@ -155,6 +150,8 @@ export interface AgentInstancePayload {
   authority_status?: string;
   /** How each declared check-in source last went; absent from daemons without sources. */
   sources?: AgentInstanceSourceStatus[];
+  /** Remediation hint when the agent's provider cannot run lightweight triage checks. */
+  triage_remediation?: TriageRemediation | null;
   created_at: string;
   updated_at: string;
 }
@@ -191,12 +188,26 @@ export type AgentInstanceSourceStatus = OperationResponse<
 /** What a check's read of one source returned. */
 export type AgentInstanceSourceOutcome = NonNullable<AgentInstanceCheckResponse["sources"]>[number];
 
-export interface AgentInstanceOccurrence {
-  state: "running" | "finished";
-  result?: string;
-  reason?: string;
-  report_id?: string;
-}
+export type RequiredReadSpec = NonNullable<
+  OperationRequestBody<"checkAgentInstance">["required_reads"]
+>[number];
+export type AgentInstanceCheckMode = NonNullable<
+  OperationRequestBody<"checkAgentInstance">["mode"]
+>;
+export type AgentInstanceCheckParams = OperationRequestBody<"checkAgentInstance">;
+export type AgentInstanceOccurrence = OperationResponse<"getAgentInstanceOccurrence", 200>;
+export type ReadEvidence = AgentInstanceOccurrence["read_evidence"][number];
+export type UnsatisfiedRead = AgentInstanceOccurrence["unsatisfied_reads"][number];
+export type PreviewProposal = AgentInstanceOccurrence["preview_proposals"][number];
+export type CheckSummary = NonNullable<AgentInstanceOccurrence["preview_summary"]>;
+export type AgentInstanceReadStatus = NonNullable<AgentInstanceOccurrence["read_status"]>;
+export type TriageRemediation = NonNullable<
+  OperationResponse<"listAgentInstances", 200>["instances"][number]["triage_remediation"]
+>;
+export type AgentInstanceProposalDisposition = OperationResponse<
+  "dismissAgentInstanceProposal",
+  200
+>["disposition"];
 
 export type DraftAgentInstructionsParams = OperationRequestBody<"draftAgentInstructions">;
 export type DraftAgentInstructionsResponse = OperationResponse<"draftAgentInstructions", 200>;
@@ -205,6 +216,7 @@ export type AgentActivityPayload = OperationResponse<"getAgentActivity", 200>;
 
 export type AgentInstanceReportKind =
   | "proposal"
+  | "scheduled_briefing"
   | "failure"
   | "approval_expired"
   | "interrupted"
@@ -235,10 +247,25 @@ export interface AgentInstanceReport {
   /** Picks are durable on reports published with this flag; older ones infer from the chat. */
   picks_tracked?: boolean;
   picks?: AgentInstanceProposalPick[];
+  /** Durable dismiss/snooze states keyed by 0-based proposal index. */
+  dispositions?: AgentInstanceProposalDisposition[];
+  /** Informational briefing summary for `scheduled_briefing` reports. */
+  summary?: CheckSummary | null;
   /** The check-in's tool calls, counted; rows come from its occurrence. */
-  tool_calls?: { total: number; writes_done: number; writes_maybe: number; denied: number };
+  tool_calls?: {
+    total: number;
+    writes_done: number;
+    writes_maybe: number;
+    denied: number;
+    errors?: number;
+  };
+  read_status?: AgentInstanceReadStatus;
+  read_evidence?: ReadEvidence[];
+  unsatisfied_reads?: UnsatisfiedRead[];
   /** The check-in behind the report; absent on reports no check-in wrote. */
   occurrence_id?: string;
+  /** Proposed skill review ID on `skill_review:*` proposal reports. */
+  skill_review_id?: string;
   reason?: string;
   detail?: string;
   session_id?: string;

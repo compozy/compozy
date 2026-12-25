@@ -73,6 +73,7 @@ func ServeHTTP(
 		ReadTimeout:       serveHTTPReadTimeout,
 		WriteTimeout:      serveHTTPWriteTimeout,
 		IdleTimeout:       serveHTTPIdleTimeout,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	serveErr := make(chan error, 1)
 	go func() {

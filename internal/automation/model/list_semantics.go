@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -38,12 +39,13 @@ func SortTriggersForList(triggers []Trigger) {
 
 func normalizeJobListQuery(query JobListQuery) JobListQuery {
 	query.ReadScope.ProfileID = strings.TrimSpace(query.ReadScope.ProfileID)
+	query.AgentName = strings.TrimSpace(query.AgentName)
 	query.Scope = Scope(strings.TrimSpace(string(query.Scope)))
 	query.WorkspaceID = strings.TrimSpace(query.WorkspaceID)
 	query.Source = JobSource(strings.TrimSpace(string(query.Source)))
 	query.LoopName = strings.TrimSpace(query.LoopName)
 	query.Target = strings.TrimSpace(query.Target)
-	query.Search = strings.ToLower(strings.TrimSpace(query.Search))
+	query.Search = searchtext.MatchKey(strings.TrimSpace(query.Search))
 	query.Cursor = strings.TrimSpace(query.Cursor)
 	return query
 }
@@ -56,7 +58,7 @@ func normalizeTriggerListQuery(query TriggerListQuery) TriggerListQuery {
 	query.Source = JobSource(strings.TrimSpace(string(query.Source)))
 	query.LoopName = strings.TrimSpace(query.LoopName)
 	query.Target = strings.TrimSpace(query.Target)
-	query.Search = strings.ToLower(strings.TrimSpace(query.Search))
+	query.Search = searchtext.MatchKey(strings.TrimSpace(query.Search))
 	query.Cursor = strings.TrimSpace(query.Cursor)
 	return query
 }
@@ -75,6 +77,9 @@ func jobMatchesListQuery(job Job, query JobListQuery) bool {
 		return false
 	}
 	if query.Source != "" && job.Source != query.Source {
+		return false
+	}
+	if query.AgentName != "" && job.AgentName != query.AgentName {
 		return false
 	}
 	if query.LoopName != "" && !jobMatchesLoopName(job, query.LoopName) {
@@ -174,7 +179,7 @@ func TriggerMatchesListQuery(trigger Trigger, query TriggerListQuery) bool {
 
 func listSearchMatches(search string, fields ...string) bool {
 	return slices.ContainsFunc(fields, func(field string) bool {
-		return strings.Contains(strings.ToLower(field), search)
+		return strings.Contains(searchtext.MatchKey(field), search)
 	})
 }
 

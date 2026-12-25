@@ -15,7 +15,8 @@ The preserved app verbs are `open`, `status`, `retry`, and `diagnose`. Host upda
 an app subcommand.
 
 Open or focus the app. The optional argument is an absolute product path such as `/workspaces`, not
-a filesystem path:
+a filesystem path. An open app refuses an address of the HTTP API, such as `/api/status`, with
+`invalid_target_path`:
 
 ```bash
 compozy app open
@@ -58,8 +59,9 @@ returns its control error.
 `--bundle` writes a local archive only when `--yes` explicitly confirms the write. The default
 location is `$COMPOZY_HOME/support-bundles/`; `--bundle-output` selects a new `.gz` file path and
 refuses existing files or symbolic links. The archive has `manifest.json` containing the redacted
-report and may include bounded, redacted tails from the current boot's `desktop.log` and
-`desktop-bootstrap.jsonl`. It never includes `compozy.log`, raw logs, databases, configuration,
+report and may include bounded, redacted tails from `desktop.log` and `desktop-bootstrap.jsonl`. The
+tails cover the current boot and a boot that crashed before it, and `error` names the cause of a
+failure. The archive never includes `compozy.log`, raw logs, databases, configuration,
 credentials, sessions, or transcripts. It is never uploaded automatically and is separate from
 `compozy support bundle`, which is a daemon-owned runtime-support operation.
 
@@ -111,7 +113,8 @@ In the desktop app, the viewer header carries an **Open in** split button. The s
 targets it can launch: Configured editor (always first), then the installed apps it detects among
 VS Code, Cursor, Zed, Sublime Text, IntelliJ IDEA, WebStorm, GoLand, and Xcode, then Finder
 (macOS) or File manager. Detection resolves each app's command on the operator's login-shell PATH,
-and on macOS also its application bundle. Finder/File manager only reveals the file through the
+and on macOS also its application bundle below `/System/Applications`, `/Applications`, or
+`~/Applications`. Finder/File manager only reveals the file through the
 system file manager; it never launches anything. Choosing a target remembers it in that client;
 Cmd/Ctrl+click on a transcript path then opens the file directly in the remembered target without
 opening the viewer. The remembered default is Configured editor. Browser and remote clients show
@@ -120,7 +123,9 @@ no Open in control, and modifier clicks there open the viewer. The bridge method
 has no open-file API, CLI verb, or native tool.
 
 Configured editor runs `desktop.editor_command`, read from the daemon's
-`GET /api/settings/general` on every open, as an argument vector, never through a shell. Built-in
+`GET /api/settings/general` on every open, as an argument vector, never through a shell. When a read
+fails or takes more than two seconds, the shell uses the last command that it read from that daemon.
+Without one, it reports that it cannot read the editor command. Built-in
 targets use fixed argument vectors, also without a shell. When the command is unset, the shell uses
 the system text editor without line support: `open -t` on macOS, `notepad.exe` on Windows, and the
 `xdg-mime` `text/plain` handler through `gtk-launch` on Linux. On macOS and Linux, a bare
@@ -147,8 +152,11 @@ of a staged operation is not a prerequisite for this retry. For a desktop startu
 with `compozy app status -o json` and the observed daemon version.
 
 A post-swap runtime failure keeps the replacement binary because databases may already have
-migrated. Preserve both binary copies and all databases; inspect the runtime log, resolve the
-reported cause, and retry `compozy daemon start`. A live boot continues across readiness polling
+migrated. Preserve both binary copies and all databases. Read the `daemon: exited with an error` line in
+`$COMPOZY_HOME/logs/compozy.log`, then the raw output and crash traces in
+`$COMPOZY_HOME/logs/daemon-stdio.log`. Resolve the reported cause and retry `compozy daemon start`. If this
+home has an enabled user service, that command starts or joins the service. The next successful update
+removes the older recovery copies. A live boot continues across readiness polling
 windows; interrupting the CLI only stops observation. Confirm readiness with structured status.
 An older app preserves a newer compatible runtime, and staged app updates can run before runtime
 bootstrap succeeds. Historical rollback failures clear from live update status after recovery to
@@ -191,7 +199,10 @@ The Windows x64 desktop uses a per-user NSIS installer. It bundles `compozy.exe`
 required. The runtime lives at `%USERPROFILE%\.compozy\bin\compozy.exe` by default. A custom
 `COMPOZY_HOME` remains the authority for the app and CLI. Use the existing `app open`, `app status`,
 `app diagnose`, `app retry`, and `update` commands. The local app control uses a same-user named
-pipe discovered through the private `app.sock` file, with the existing rotated token. Do not treat
-that file as a Unix socket on Windows. App updates verify and run the signed installer and relaunch;
-standalone runtime archives still require manual replacement. Uninstalling the desktop preserves
-the CompozyOS home and workspace data.
+pipe discovered through the private `%COMPOZY_HOME%\app\app.sock` file, with the rotated token
+beside it. Do not treat that file as a Unix socket on Windows. The app protects only `app\` and
+`logs\`, and never changes the permissions of the home or its worktrees. The error
+`app_control_permission_denied` names a control file that another user can read. It does not mean
+that the app is stopped. Quit and open the app again to repair the file. App updates verify and run
+the signed installer and relaunch; standalone runtime archives still require manual replacement.
+Uninstalling the desktop preserves the CompozyOS home and workspace data.

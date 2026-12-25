@@ -1,9 +1,12 @@
 package worktree
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -143,6 +146,154 @@ func TestMoveIgnoredInventory(t *testing.T) {
 		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("expected path to be absent, got %v", err)
 		}
+	})
+}
+
+// Invariant: a move that removes a checkout keeps every ignored file that a setup script cannot make
+// again. Owner: the worktree service, which knows the ignored entries of a checkout.
+func TestKeptFiles(t *testing.T) {
+	t.Parallel()
+	regenerable := []string{"node_modules"}
+	const key = "wt_target"
+	source := func(f moveFixture, s *Service) Worktree {
+		f.t.Helper()
+		item := f.newManaged(s)
+		f.git(item.Path, "config", "user.name", "Move Tests")
+		f.git(item.Path, "config", "user.email", "move@example.test")
+		f.write(item.Path, "packages/a/index.js", "tracked\n")
+		f.git(item.Path, "add", "packages")
+		f.git(item.Path, "commit", "-m", "package")
+		f.write(item.Path, ".env.local", "from the session")
+		f.write(item.Path, "logs/dev/run.sh", "#!/bin/sh\n")
+		f.write(item.Path, "packages/a/.env", "nested")
+		f.write(item.Path, "node_modules/package", "third party")
+		f.write(item.Path, "packages/a/node_modules/nested", "third party")
+		return item
+	}
+
+	for _, tc := range []struct {
+		name  string
+		clone fileCloner
+	}{
+		{name: "Should carry the ignored files to the new checkout", clone: cloneFile},
+		{
+			name:  "Should copy the bytes on a volume that cannot share blocks",
+			clone: func(string, string) error { return errCloneUnsupported },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			settings := config.DefaultWorktreesConfig()
+			settings.CopyList = []string{".env.local"}
+			s := f.service(f.runner, settings)
+			s.cloneFile = tc.clone
+			f.write(f.target, ".env.local", "from the project")
+			item := source(f, s)
+			script := filepath.Join(item.Path, "logs", "dev", "run.sh")
+			changedAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+			want := []string{".env.local", "logs", "packages/a/.env"}
+			if runtime.GOOS != "windows" {
+				want = slices.Insert(want, 0, ".env.link")
+				if err := errors.Join(
+					os.Chmod(script, 0o755), os.Symlink(".env.local", filepath.Join(item.Path, ".env.link")),
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chtimes(script, changedAt, changedAt); err != nil {
+				t.Fatal(err)
+			}
+
+			measured, err := s.MeasureKeptFiles(t.Context(), f.ws.ID, item.ID, regenerable)
+			if err != nil || measured.BytesPartial {
+				t.Fatalf("MeasureKeptFiles() = %#v, %v", measured, err)
+			}
+			var paths []string
+			for _, entry := range measured.Entries {
+				paths = append(paths, entry.Path)
+			}
+			checkMoveEqual(t, paths, want)
+			if err := s.KeepFiles(t.Context(), f.ws.ID, item.ID, key, regenerable); err != nil {
+				t.Fatalf("KeepFiles() error = %v", err)
+			}
+			if err := os.RemoveAll(filepath.Join(item.Path, "logs")); err != nil {
+				t.Fatal(err)
+			}
+
+			arrived, err := s.Create(t.Context(), f.ws.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "arrived", BaseRef: item.Branch,
+			})
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			f.expectFile(arrived.Path, ".env.local", "from the project")
+			f.write(arrived.Path, "logs/setup.log", "made by the setup script")
+			if err := s.PlaceKeptFiles(t.Context(), f.ws.ID, arrived.ID, key); err != nil {
+				t.Fatalf("PlaceKeptFiles() error = %v", err)
+			}
+			f.expectFile(arrived.Path, ".env.local", "from the session")
+			f.expectFile(arrived.Path, "packages/a/.env", "nested")
+			f.expectFile(arrived.Path, "packages/a/index.js", "tracked\n")
+			moved, err := os.Stat(filepath.Join(arrived.Path, "logs", "dev", "run.sh"))
+			if err != nil || !moved.ModTime().Equal(changedAt) {
+				t.Fatalf("moved script = %v, %v; want the time of the source", moved, err)
+			}
+			if runtime.GOOS != "windows" {
+				checkMoveEqual(t, moved.Mode().Perm(), os.FileMode(0o755))
+				link, err := os.Readlink(filepath.Join(arrived.Path, ".env.link"))
+				if err != nil || link != ".env.local" {
+					t.Fatalf("moved link = %q, %v", link, err)
+				}
+			}
+			for _, absent := range []string{"logs/setup.log", "node_modules", "packages/a/node_modules"} {
+				if _, err := os.Lstat(filepath.Join(arrived.Path, absent)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("%s after the move: %v, want it absent", absent, err)
+				}
+			}
+			checkMoveEqual(t, f.git(arrived.Path, "status", "--porcelain"), "")
+
+			f.write(arrived.Path, ".env.local", "edited later")
+			if err := s.PlaceKeptFiles(t.Context(), f.ws.ID, arrived.ID, key); err != nil {
+				t.Fatalf("repeated PlaceKeptFiles() error = %v", err)
+			}
+			f.expectFile(arrived.Path, ".env.local", "edited later")
+			keys, err := s.ListKeptFiles()
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkMoveEqual(t, keys, []string{key})
+			if err := s.DropKeptFiles(key); err != nil {
+				t.Fatal(err)
+			}
+			if keys, err := s.ListKeptFiles(); err != nil || len(keys) != 0 {
+				t.Fatalf("kept files after the drop = %v, %v", keys, err)
+			}
+			if err := s.PlaceKeptFiles(t.Context(), f.ws.ID, arrived.ID, key); err != nil {
+				t.Fatalf("PlaceKeptFiles() without kept files error = %v", err)
+			}
+		})
+	}
+
+	t.Run("Should leave the checkout complete and keep nothing when the copy stops", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		item := source(f, s)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s.cloneFile = func(string, string) error {
+			cancel()
+			return errCloneUnsupported
+		}
+		if err := s.KeepFiles(ctx, f.ws.ID, item.ID, key, regenerable); !errors.Is(err, context.Canceled) {
+			t.Fatalf("KeepFiles() error = %v, want %v", err, context.Canceled)
+		}
+		if keys, err := s.ListKeptFiles(); err != nil || len(keys) != 0 {
+			t.Fatalf("kept files after a stopped copy = %v, %v; want none", keys, err)
+		}
+		f.expectFile(item.Path, ".env.local", "from the session")
+		f.expectFile(item.Path, "logs/dev/run.sh", "#!/bin/sh\n")
 	})
 }
 

@@ -74,3 +74,6 @@ column membership, exact counts and the settled foreign by-id read behavior.
 6. Count catalog page and facet requests for 35 seconds from the first rename. Compare browser CPU across the same window.
 
 The paired Chromium job measures main-thread time during pagination and live updates. It runs both Web builds against the same daemon.
+
+
+QA impact 2026-12-15 (session labels): Kanban label columns maintain isolated per-column infinite pagination buffers (`Load more`) keyed by `label_bucket` and `label_catalog_revision`, ignore stale responses after reorder/reconnect, and show read-only archived label columns only when matching roots exist. Owning coverage: UT-009 (`use-sessions-board-multi-pages.test.tsx`), E2E-006 (`sessions-board.spec.ts`).

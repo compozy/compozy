@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useProfileReadScope } from "@/systems/profiles";
@@ -40,6 +41,7 @@ export function useLoopRequestAttention(
   enabled = true,
   poll = true
 ): LoopRequestAttention {
+  const locale = useLocale();
   const { params } = useProfileReadScope();
   const { registeredWorkspaces } = useActiveWorkspace();
   const names = new Map(registeredWorkspaces.map(workspace => [workspace.id, workspace.name]));
@@ -61,7 +63,7 @@ export function useLoopRequestAttention(
       return {
         request,
         workspaceId,
-        workspaceLabel: workspaceBadgeIdentity(workspaceId, names).name,
+        workspaceLabel: workspaceBadgeIdentity(workspaceId, names, locale).name,
         stale,
       };
     }),

@@ -37,8 +37,9 @@ func sampleHostMemory() (MemorySnapshot, error) {
 		pageCounters++
 		availablePages += pages
 	}
-	if pageCounters != 3 {
+	pageSize := os.Getpagesize()
+	if pageCounters != 3 || pageSize <= 0 {
 		return MemorySnapshot{}, errHostMemoryUnavailable
 	}
-	return MemorySnapshot{Total: total, Available: min(total, availablePages*uint64(os.Getpagesize()))}, nil
+	return MemorySnapshot{Total: total, Available: min(total, availablePages*uint64(pageSize))}, nil
 }

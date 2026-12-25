@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Command,
   CommandEmpty,
@@ -18,7 +20,7 @@ import {
   isEmojiIcon,
 } from "../lib/cmd-palette-icons";
 import {
-  PALETTE_PANEL_EMPTY_COPY,
+  palettePanelEmptyCopy,
   filterRowActions,
   flattenRowActions,
   type PaletteRowAction,
@@ -31,6 +33,7 @@ import {
   paletteInputRailClass,
   paletteRowClass,
 } from "../lib/palette-view-inset";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 import { OsShortcutChords } from "./os-shortcut-chords";
 
 interface PaletteActionPanelItemProps {
@@ -47,6 +50,7 @@ interface PaletteActionPanelItemProps {
  * file has a reason to build that row without the panel around it.
  */
 function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) {
+  const locale = useLocale();
   const emoji = isEmojiIcon(action.icon);
   return (
     <CommandItem
@@ -57,21 +61,23 @@ function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) 
       value={action.id}
       onSelect={() => onRun(action)}
     >
-      {emoji ? (
-        <span aria-hidden="true" className="text-badge leading-none">
-          {action.icon}
-        </span>
-      ) : (
-        <KindIcon
-          className={cn("size-3.5 shrink-0", action.destructive && "text-destructive")}
-          fallback={CMD_PALETTE_ICON_FALLBACK}
-          kind={action.icon}
-          registry={cmdPaletteIconRegistry}
-        />
-      )}
+      <OsPaletteRowMark>
+        {emoji ? (
+          <span aria-hidden="true" className="text-badge leading-none">
+            {action.icon}
+          </span>
+        ) : (
+          <KindIcon
+            className={cn("size-3.5", action.destructive ? "text-destructive" : "text-current")}
+            fallback={CMD_PALETTE_ICON_FALLBACK}
+            kind={action.icon}
+            registry={cmdPaletteIconRegistry}
+          />
+        )}
+      </OsPaletteRowMark>
       <span className="min-w-0 wrap-anywhere leading-snug">{action.title}</span>
       {action.primary ? (
-        <CommandShortcut aria-label="Runs on Enter">↩</CommandShortcut>
+        <CommandShortcut aria-label={m.shell_runs_on_enter({}, { locale })}>↩</CommandShortcut>
       ) : action.chords.length > 0 ? (
         <CommandShortcut>
           <OsShortcutChords label={action.chords.join(" / ")} />
@@ -110,6 +116,7 @@ export function PaletteActionPanel({
   onOpenChange,
   onRun,
 }: PaletteActionPanelProps) {
+  const locale = useLocale();
   if (model === null) return null;
   const sections = filterRowActions(model.sections, filter);
   const visible = flattenRowActions(sections);
@@ -117,7 +124,7 @@ export function PaletteActionPanel({
     <Popover open={open} onOpenChange={next => onOpenChange(next)}>
       <PopoverContent
         align="start"
-        aria-label={`Actions for ${model.title}`}
+        aria-label={m.shell_actions_for({ title: model.title }, { locale })}
         className="w-72 max-w-(--available-width) max-h-(--available-height) overflow-y-auto overscroll-contain gap-0 p-1"
         data-testid="os-palette-action-panel"
         side="bottom"
@@ -127,10 +134,10 @@ export function PaletteActionPanel({
           <div className={paletteHeadClass}>
             <CommandInput
               variant="quiet"
-              aria-label="Filter actions"
+              aria-label={m.shell_filter_actions({}, { locale })}
               autoFocus
               data-testid="os-palette-action-filter"
-              placeholder="Filter actions…"
+              placeholder={m.shell_filter_actions_2({}, { locale })}
               value={filter}
               onValueChange={onFilterChange}
             />
@@ -138,7 +145,7 @@ export function PaletteActionPanel({
           <CommandList className="max-h-64 px-1 pt-2 pb-1">
             {visible.length === 0 ? (
               <CommandEmpty data-testid="os-palette-action-empty">
-                {PALETTE_PANEL_EMPTY_COPY}
+                {palettePanelEmptyCopy(locale)}
               </CommandEmpty>
             ) : null}
             {sections.map((section, index) => (

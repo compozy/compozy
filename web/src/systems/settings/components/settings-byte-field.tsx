@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
@@ -50,6 +52,8 @@ export function SettingsByteField({
   onValidityChange,
   "data-testid": testId,
 }: SettingsByteFieldProps) {
+  const locale = useLocale();
+
   const [unit, setUnit] = useState<SettingsByteUnit>(() => preferredUnit(value));
   const [draft, setDraft] = useState<string>(() => displayValue(value, preferredUnit(value)));
 
@@ -58,9 +62,12 @@ export function SettingsByteField({
     const bytes = Math.round(scaled * UNIT_FACTOR[nextUnit]);
     const message =
       !Number.isFinite(scaled) || scaled < 0
-        ? "Enter a byte size."
+        ? m.settings_forms_enter_a_byte_size({}, { locale })
         : bytes < minBytes
-          ? `Value must be ${minBytes.toLocaleString()} byte${minBytes === 1 ? "" : "s"} or greater.`
+          ? (minBytes === 1 ? m.settings_forms_min_byte_one : m.settings_forms_min_byte_many)(
+              { count: minBytes.toLocaleString(locale) },
+              { locale }
+            )
           : null;
     onValidityChange?.(message);
     if (message) return;
@@ -82,7 +89,7 @@ export function SettingsByteField({
           value={draft}
         />
         <NativeSelect
-          aria-label={`${label} unit`}
+          aria-label={m.settings_forms_label_unit({ label }, { locale })}
           className="w-20"
           disabled={disabled}
           onChange={event => {
@@ -104,7 +111,8 @@ export function SettingsByteField({
         className="font-mono text-mono-id tabular-nums text-faint"
         data-slot="settings-byte-equivalence"
       >
-        = {value.toLocaleString()} bytes
+        = {value.toLocaleString(locale)}
+        {m.settings_forms_bytes({}, { locale })}
       </span>
     </div>
   );

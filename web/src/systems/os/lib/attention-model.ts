@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Pure attention derivation for the shell: bell sections, badge counts, and the
  * row projections every attention surface renders.
@@ -36,6 +38,10 @@ export interface OsAttentionBadges {
   sessions?: number;
   loops?: number;
   terminal?: number;
+  browser?: number;
+  browserLogins?: number;
+  /** A page of any Browser plays sound that this app can hear. */
+  browserAudible?: boolean;
 }
 
 export interface OsSessionAttentionRow {
@@ -101,6 +107,13 @@ export interface OsTerminalInputAttentionSource {
 export interface OsTerminalInputAttentionRow {
   kind: "terminal-input";
   id: string;
+  notificationId?: string;
+  /** The session that waits. Absent for a terminal that no session started. */
+  sessionId?: string;
+  /** `sessionId`, and the subagent session that asks when it is another one. */
+  waitingSessionIds?: string[];
+  /** The session is not known yet, so a notice cannot name it. */
+  ownerPending?: boolean;
   title: string;
   agentName: string;
   terminalId: string;
@@ -146,7 +159,10 @@ export interface OsAutomationFailureAttentionRow {
 export interface OsOperatorNoticeAttentionRow {
   kind: "operator-notice";
   id: string;
+  /** Empty if the notice names no session. */
   sessionId: string;
+  /** What the notice is about, if it is not its session. */
+  resource?: string;
   title: string;
   workspaceId: string;
   workspaceLabel: string;
@@ -224,29 +240,33 @@ export interface OsAttentionSummary {
   finished: number;
 }
 
-const LOOP_NODE_ATTENTION_ROWS: readonly OsLoopNodeAttentionRow[] = [
+const LOOP_NODE_ATTENTION_ROWS = (locale: Locale): readonly OsLoopNodeAttentionRow[] => [
   {
     kind: "loop-node",
     id: "waiting",
-    title: "Loop nodes waiting on you",
+    get title() {
+      return m.shell_commands_loop_nodes_waiting_on_you({}, { locale });
+    },
     state: "waiting",
   },
   {
     kind: "loop-node",
     id: "attention",
-    title: "Loop nodes needing attention",
+    get title() {
+      return m.shell_commands_loop_nodes_needing_attention({}, { locale });
+    },
     state: "attention",
   },
 ];
 
 /** The needs-you class: a question, a permission gate, or a failure. */
-export function isNeedsYouSession(session: SessionPayload): boolean {
-  return isNeedsYouBadge(session.badge);
+export function isNeedsYouSession(session: SessionPayload, locale: Locale = getLocale()): boolean {
+  return isNeedsYouBadge(session.badge, locale);
 }
 
 /** Finished-unseen work — the bell's second section. */
-export function isFinishedSession(session: SessionPayload): boolean {
-  return isFinishedBadge(session.badge);
+export function isFinishedSession(session: SessionPayload, locale: Locale = getLocale()): boolean {
+  return isFinishedBadge(session.badge, locale);
 }
 
 function visibleCount(count: number, stale: boolean): number | undefined {
@@ -289,28 +309,33 @@ export interface DeriveAttentionSectionsInput {
  * title wins; `done` carries the one phrase that explains the marker; anything
  * else falls back to the exact state word rather than inventing a sentence.
  */
-function rowReason(session: SessionPayload, badge: SessionBadgeToken): string {
+function rowReason(
+  session: SessionPayload,
+  badge: SessionBadgeToken,
+  locale: Locale = getLocale()
+): string {
   const pending = pendingInteractionReason(session);
   if (pending !== null) return pending;
-  if (badge === "done") return "finished while you were away";
-  return sessionBadgeSignal(badge).label;
+  if (badge === "done") return m.shell_commands_finished_while_you_were_away_2({}, { locale });
+  return sessionBadgeSignal(badge, undefined, locale).label;
 }
 
 function toSessionRow(
   session: SessionPayload,
-  input: DeriveAttentionSectionsInput
+  input: DeriveAttentionSectionsInput,
+  locale: Locale = getLocale()
 ): OsSessionAttentionRow {
   const workspaceId = session.workspace_id ?? "";
   const badge = toSessionBadge(session.badge);
   return {
     kind: "session",
     id: session.id,
-    title: getSessionDisplayTitle(session),
+    title: getSessionDisplayTitle(session, undefined, locale),
     agentName: session.agent_name,
     workspaceId,
     workspaceLabel: input.workspaceLabels.get(workspaceId) ?? workspaceId,
     badge,
-    reason: rowReason(session, badge),
+    reason: rowReason(session, badge, locale),
     changedAt: session.attention_changed_at ?? session.updated_at,
     muted: input.mutedWorkspaceIds.has(workspaceId),
     stale: input.sessionRowsStale,
@@ -321,13 +346,20 @@ function toSessionRow(
  * Needs you first, Finished second; inside each, the newest transition first.
  * Sections render only when populated — no empty headers.
  */
-export function deriveAttentionSections(input: DeriveAttentionSectionsInput): OsAttentionSections {
-  const needsYouSessions = input.sessions.filter(isNeedsYouSession).sort(compareAttentionRecency);
-  const finishedSessions = input.sessions.filter(isFinishedSession).sort(compareAttentionRecency);
+export function deriveAttentionSections(
+  input: DeriveAttentionSectionsInput,
+  locale: Locale = getLocale()
+): OsAttentionSections {
+  const needsYouSessions = input.sessions
+    .filter(item => isNeedsYouSession(item, locale))
+    .sort(compareAttentionRecency);
+  const finishedSessions = input.sessions
+    .filter(item => isFinishedSession(item, locale))
+    .sort(compareAttentionRecency);
 
   const loopRows: OsLoopNodeAttentionRow[] = [];
-  if (input.loopWaitingPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS[0]);
-  if (input.loopAttentionPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS[1]);
+  if (input.loopWaitingPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS(locale)[0]);
+  if (input.loopAttentionPresent) loopRows.push(LOOP_NODE_ATTENTION_ROWS(locale)[1]);
 
   const requestRows: OsLoopRequestAttentionRow[] = (input.loopRequests ?? []).map(
     ({ request, workspaceId, workspaceLabel, stale }) => ({
@@ -353,7 +385,7 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
     terminalRows.push({
       kind: "terminal-input",
       id: request.id,
-      title: terminalInputAttentionTitle(request.redacted),
+      title: terminalInputAttentionTitle(request.redacted, locale),
       agentName: request.requester_id,
       terminalId: request.terminal_id,
       workspaceId,
@@ -367,12 +399,12 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
 
   return {
     needsYou: [
-      ...needsYouSessions.map(session => toSessionRow(session, input)),
+      ...needsYouSessions.map(session => toSessionRow(session, input, locale)),
       ...requestRows,
       ...loopRows,
       ...terminalRows,
     ],
-    finished: finishedSessions.map(session => toSessionRow(session, input)),
+    finished: finishedSessions.map(session => toSessionRow(session, input, locale)),
   };
 }
 

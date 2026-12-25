@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { LOOP_WATCH_EVENT_KINDS } from "@/generated/loop-enums";
 
 import type { LoopDefinition, LoopWatchEventSubscription, LoopWatchEventsState } from "../types";
@@ -8,15 +10,15 @@ export interface WaitEventOption {
   label: string;
 }
 
-const PLAIN_WATCH_EVENT_LABELS: Record<string, string> = {
-  "loop.execution.completed": "When a step finishes",
-  "loop.execution.failed": "When a step fails",
-  "loop.node.terminal": "When a step settles",
-  "loop.terminal": "When a loop finishes",
-  "automation.run.completed": "When an automation finishes",
-  "automation.run.failed": "When an automation fails",
-  "event.post_record": "When a record is posted",
-};
+const plainWatchEventLabelsForLocale = (locale = getLocale()): Record<string, string> => ({
+  "loop.execution.completed": m.loops_when_a_step_finishes({}, { locale }),
+  "loop.execution.failed": m.loops_when_a_step_fails({}, { locale }),
+  "loop.node.terminal": m.loops_when_a_step_settles({}, { locale }),
+  "loop.terminal": m.loops_when_a_loop_finishes({}, { locale }),
+  "automation.run.completed": m.loops_when_an_automation_finishes({}, { locale }),
+  "automation.run.failed": m.loops_when_an_automation_fails({}, { locale }),
+  "event.post_record": m.loops_when_a_record_is_posted({}, { locale }),
+});
 
 /**
  * Plain-language picker options derived from the generated supported-watch-event list,
@@ -30,7 +32,7 @@ export const WAIT_EVENT_OPTIONS: readonly WaitEventOption[] = [
   ),
 ].map(value => ({
   value,
-  label: PLAIN_WATCH_EVENT_LABELS[value] ?? value,
+  label: plainWatchEventLabelsForLocale()[value] ?? value,
 }));
 
 export const RETIRED_WATCH_EVENT_REPLACEMENTS: Readonly<Record<string, string>> = {
@@ -51,8 +53,8 @@ export const RETIRED_WATCH_FIELD_REPLACEMENTS: Readonly<Record<string, string>> 
 
 const RETIRED_FIELD_KEYS = Object.keys(RETIRED_WATCH_FIELD_REPLACEMENTS);
 
-export function plainWaitEventLabel(kind: string): string {
-  return PLAIN_WATCH_EVENT_LABELS[kind] ?? kind;
+export function plainWaitEventLabel(kind: string, locale = getLocale()): string {
+  return plainWatchEventLabelsForLocale(locale)[kind] ?? kind;
 }
 
 export function isRetiredWatchEvent(kind: string): boolean {
@@ -257,30 +259,37 @@ const EMPTY_LITERAL_COMPARISON = /(?:==|!=)\s*(?:""|'')/;
 
 /** Validates a replacement wait event or filter before sending `amendLoopNode` / `bulkAmendLoopNodes`. */
 export function validateWatchAmendDraft(
-  input: WatchAmendValidationInput
+  input: WatchAmendValidationInput,
+  locale = getLocale()
 ): WatchAmendValidationResult {
   const kind = input.kind.trim();
   const filter = input.filter.trim();
   if (kind === "") {
-    return { ok: false, error: "Choose an event to wait for." };
+    return { ok: false, error: m.loops_choose_an_event_to_wait_for({}, { locale }) };
   }
   if (isRetiredWatchEvent(kind)) {
-    return { ok: false, error: "That event was retired. Pick a current event." };
+    return {
+      ok: false,
+      error: m.loops_that_event_was_retired_pick_a_current_event({}, { locale }),
+    };
   }
   if (input.reason === "retired_watch_event" && kind === input.savedKind.trim()) {
-    return { ok: false, error: "Pick a different event than the retired one." };
+    return {
+      ok: false,
+      error: m.loops_pick_a_different_event_than_the_retired_one({}, { locale }),
+    };
   }
   if (input.reason === "retired_watch_field") {
     if (!input.useCustomFilter && input.literal.trim() === "") {
-      return { ok: false, error: "Enter the value to match before saving." };
+      return { ok: false, error: m.loops_enter_the_value_to_match_before_saving({}, { locale }) };
     }
     if (filter === "") {
-      return { ok: false, error: "Enter a filter expression." };
+      return { ok: false, error: m.loops_enter_a_filter_expression({}, { locale }) };
     }
     if (EMPTY_LITERAL_COMPARISON.test(filter)) {
       return {
         ok: false,
-        error: "Enter the value to match — an empty value won't match anything.",
+        error: m.loops_enter_the_value_to_match_an_empty_value({}, { locale }),
       };
     }
     const retiredField = findRetiredWatchField(filter);
@@ -288,11 +297,14 @@ export function validateWatchAmendDraft(
       const replacement = RETIRED_WATCH_FIELD_REPLACEMENTS[retiredField] ?? "event.execution_id";
       return {
         ok: false,
-        error: `Replace ${retiredField} with ${replacement}.`,
+        error: m.loops_replace_retiredfield_with_replacement(
+          { retiredField, replacement },
+          { locale }
+        ),
       };
     }
     if (input.savedFilter.trim() !== "" && filter === input.savedFilter.trim()) {
-      return { ok: false, error: "Update the filter before saving." };
+      return { ok: false, error: m.loops_update_the_filter_before_saving({}, { locale }) };
     }
   } else if (filter !== "") {
     const retiredField = findRetiredWatchField(filter);
@@ -300,7 +312,10 @@ export function validateWatchAmendDraft(
       const replacement = RETIRED_WATCH_FIELD_REPLACEMENTS[retiredField] ?? "event.execution_id";
       return {
         ok: false,
-        error: `Replace ${retiredField} with ${replacement}.`,
+        error: m.loops_replace_retiredfield_with_replacement(
+          { retiredField, replacement },
+          { locale }
+        ),
       };
     }
   }

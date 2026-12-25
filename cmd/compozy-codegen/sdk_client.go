@@ -39,6 +39,8 @@ func generateSDKClient() (sdkgo.Result, error) {
 	}
 	return sdkgo.GenerateClient(ops, sdkgo.ClientOptions{
 		PackageName: sdkClientPackage,
+		// The server validates presence on decode. Clients always encode the revision as a JSON string.
+		StringTypes: map[reflect.Type]bool{reflect.TypeFor[contract.TerminalIdleRevision](): true},
 		PromptOrigin: sdkgo.ClientPromptOrigin{
 			Type:          reflect.TypeFor[contract.PromptOriginMeta](),
 			ExtensionKind: acp.PromptOriginKindExtension,
@@ -96,8 +98,7 @@ func sdkClientOperations(registry []spec.OperationSpec) ([]sdkgo.ClientOperation
 				value := reflect.Zero(bodyType).Interface()
 				op.ResponseVariants = append(op.ResponseVariants, value)
 			}
-			if response.ContentType != "" && response.ContentType != "application/json" &&
-				response.ContentType != sdkContentTypeSSE {
+			if sdkBinaryResponse(response.ContentType) {
 				op.Response = []byte{}
 				op.ResponseVariants = nil
 			}
@@ -109,6 +110,10 @@ func sdkClientOperations(registry []spec.OperationSpec) ([]sdkgo.ClientOperation
 		ops = append(ops, op)
 	}
 	return ops, nil
+}
+
+func sdkBinaryResponse(contentType string) bool {
+	return contentType != "" && contentType != "application/json" && contentType != sdkContentTypeSSE
 }
 
 func sdkParameterType(parameter spec.ParameterSpec) (string, error) {

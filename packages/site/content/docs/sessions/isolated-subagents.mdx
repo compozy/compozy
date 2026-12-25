@@ -1,6 +1,6 @@
 ---
 title: Split work into pull requests with isolated subagents
-description: Let one agent split a change into slices, give each slice its own branch and worktree, open one pull request per slice, and ask another session a question while it waits — then read every branch and PR from the card, the terminal, or the agent's own tools.
+description: "Let one agent split a change into slices, give each slice a branch, a worktree, and a pull request, and read every result from the card, the terminal, or its tools."
 ---
 
 A [subagent](/docs/sessions/subagents) normally works in the same checkout as the agent that started
@@ -231,13 +231,13 @@ Per job. `retry_budget` in billing.toml caps total attempts across a job's reque
 
 If the reviewer's turn doesn't produce an answer, the reply still comes, with the reason:
 
-| Outcome     | When                                                       | What the reply says                                     |
-| ----------- | ---------------------------------------------------------- | ------------------------------------------------------- |
-| `completed` | The turn finished.                                         | The last answer of that turn, or "(no reply text)".     |
-| `failed`    | The turn failed.                                           | The error summary.                                      |
-| `canceled`  | The turn was canceled or interrupted, including by a stop. | Any answer the turn left.                               |
-| `dropped`   | The message was removed from the queue before it ran.      | "The message was removed from the queue before it ran." |
-| `unknown`   | CompozyOS could not read the reply or confirm delivery.    | The reason and a pointer to check the target session.   |
+| Outcome     | When                                                       | What the reply says                                   |
+| ----------- | ---------------------------------------------------------- | ----------------------------------------------------- |
+| `completed` | The turn finished.                                         | The last answer of that turn, or "(no reply text)".   |
+| `failed`    | The turn failed.                                           | The error summary.                                    |
+| `canceled`  | The turn was canceled or interrupted, including by a stop. | Any answer the turn left.                             |
+| `dropped`   | The message did not reach dispatch.                        | The reason for cancellation, replacement, or failure. |
+| `unknown`   | CompozyOS could not read the reply or confirm delivery.    | The reason and a pointer to check the target session. |
 
 Answers longer than 12,000 characters are cut with a note that points to
 `compozy__session_history`. Replies survive a CompozyOS restart and are delivered exactly once; if the
@@ -278,8 +278,9 @@ files or unpushed commits, is refused instead of deleted. See
   work to another session adds a hop; answering the session that started your turn, or sending with
   `in_reply_to` to the message's sender, keeps the hop, so a back-and-forth conversation does not
   climb. A send that would reach hop 9 fails with `message_hop_limit`: "Message chain limit reached
-  (8 hops). Ask the operator to continue." Steering a message into a running turn can't reset the
-  count. A subagent or task wake starts again at hop 0.
+  (8 hops). Ask the operator to continue." Agent steers into a running turn can't reset the count;
+  operator input (a new prompt or a steer into the active turn) resets the hop budget to 0, and a
+  subagent or monitor wake starts a new turn at hop 0.
 - **Each sender→target pair has a rate budget.** Too many messages to one session within
   `session.messaging.rate_limit_window` fail with `message_rate_limited` (HTTP 429) until the window
   allows more. Send milestone-level updates instead of streaming status. See

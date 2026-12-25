@@ -22,6 +22,7 @@ import (
 // Registry is the narrowed global persistence surface consumed by observe/.
 type Registry interface {
 	store.SessionFailureSummaryReader
+	store.EventSummaryBatchWriter
 	PermissionDailyRollups(context.Context, store.PermissionRollupQuery) ([]store.PermissionDailyRollup, error)
 	PermissionEntries(context.Context, store.PermissionEntriesQuery) ([]store.PermissionLogEntry, error)
 	RegisterSession(ctx context.Context, session *store.SessionInfo) error
@@ -127,11 +128,20 @@ type Observer struct {
 	retentionHealth       RetentionHealth
 	retentionRun          *retentionRun
 	retentionMu           sync.RWMutex
+	overviewCounts        *retentionRun
+	overviewCountsMu      sync.Mutex
 	agentProbeSource      AgentProbeTargetSource
 	agentProbeTimeout     time.Duration
 	usageWindowPageSize   int
+	borrowUsageLedger     UsageLedgerLender
 	eventMetrics          EventMetrics
 	toolCalls             toolCallDedup
+	eventSummaries        eventSummaryStreams
+	sessionDBSize         sessionDBSizeCache
+	recentUseMu           sync.Mutex
+	recentUseCache        recentUseCacheEntry
+	// activityOff stops the record of the agent's own stream. Its zero value is the default of [observability].
+	activityOff bool
 }
 
 var _ session.Notifier = (*Observer)(nil)
@@ -236,6 +246,7 @@ func WithOverviewFreshnessStaleAfter(staleAfter time.Duration) Option {
 // WithObservabilityConfig applies observability settings that affect observer-owned background work.
 func WithObservabilityConfig(cfg compozyconfig.ObservabilityConfig) Option {
 	return func(observer *Observer) {
+		observer.activityOff = !cfg.Enabled
 		observer.retention = RetentionConfigFromObservability(cfg)
 	}
 }

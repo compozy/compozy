@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * "A lot happened while you were away": the night at a glance, then only what deserves reading.
  * Quiet heartbeats stay a texture; whatever needs you stays a full card below.
@@ -92,9 +94,14 @@ export function AwayDigest({
   /** Resume in place, when it paused while you were away. */
   action?: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
-    <section aria-label="While you were away" className="flex flex-col gap-4">
-      <Separator label="While you were away" />
+    <section
+      aria-label={m.session_background_while_you_were_away({}, { locale })}
+      className="flex flex-col gap-4"
+    >
+      <Separator label={m.session_background_while_you_were_away({}, { locale })} />
       <div className="flex min-w-0 flex-col gap-4 rounded-lg bg-card p-4 wrap-anywhere shadow-card">
         <div className="flex items-center gap-3.5">
           <AgentAvatar
@@ -120,10 +127,13 @@ export function AwayDigest({
                 aria-hidden="true"
                 className="size-3.5 text-faint transition-transform duration-base group-data-[panel-open]:rotate-90 motion-reduce:transition-none"
               />
-              What went wrong, and what's worth knowing
+              {m.session_background_what_went_wrong_and_whats_worth_knowing({}, { locale })}
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <Timeline ariaLabel="Reports while you were away" className="gap-3 pt-3">
+              <Timeline
+                ariaLabel={m.session_background_reports_while_you_were_away({}, { locale })}
+                className="gap-3 pt-3"
+              >
                 {digest.events.map(event => (
                   <Event event={event} key={event.id} />
                 ))}

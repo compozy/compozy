@@ -108,6 +108,45 @@ func TestPromptAdmissionFingerprintAttachments(t *testing.T) {
 // #760), and retain the v4 boundary.
 func TestPromptOriginAdmissionIdentity(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		origin acp.PromptOriginMeta
+		class  string
+		sender string
+	}{
+		{
+			name: "a member message",
+			origin: acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: "member", WorkspaceID: "workspace",
+				Hop: 2, AfterTurnOnly: true,
+			},
+			class: store.SessionInputOriginClassAgent, sender: "member",
+		},
+		{
+			name: "an extension notice",
+			origin: acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindExtension, InvocationSessionID: "member", Provenance: "extension:swarm",
+				Hop: 2, AfterTurnOnly: true,
+			},
+			class: store.SessionInputOriginClassSynthetic, sender: "extension:swarm:session:member",
+		},
+	} {
+		t.Run("Should preserve the dispatch class and sender of "+tc.name+" with a replay binding", func(t *testing.T) {
+			t.Parallel()
+			raw, err := encodeAdmissionOrigin(&tc.origin, new("host-binding"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			class, sender := store.SessionInputOriginClassFor("", raw)
+			if class != tc.class || sender != tc.sender {
+				t.Fatalf("queue origin = %q %q, want %q %q", class, sender, tc.class, tc.sender)
+			}
+			req, err := bindPromptAdmissionRequest(promptRequest{}, store.SessionPromptAdmission{Origin: raw})
+			if err != nil || req.meta.Origin == nil || *req.meta.Origin != tc.origin {
+				t.Fatalf("dispatch origin = %+v, %v, want %+v", req.meta.Origin, err, tc.origin)
+			}
+		})
+	}
 	t.Run("Should freeze sender origin and scope replay to actor and notify", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)
@@ -260,8 +299,25 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			if _, _, err := database.ClaimSessionPromptAdmission(t.Context(), first); err != nil {
 				t.Fatal(err)
 			}
+			status := func() PromptAdmissionStatus {
+				t.Helper()
+				got, err := h.manager.PromptAdmissionStatus(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			if got := status(); got.State != PromptAdmissionUnknown || got.ReceiptMissing || !got.ReservationRetryable {
+				t.Fatalf("reserved receipt = %+v", got)
+			}
 			req.meta.Origin, req.humanIngress, req.appIngress = acp.ExtensionPromptOrigin("swarm"), false, false
 			retry := makeRequest()
+			if tc.initial != nil && !tc.conflict {
+				adopted, created, err := database.ClaimSessionPromptAdmission(t.Context(), retry)
+				if err != nil || created || adopted.TurnID != first.TurnID || adopted.ID != first.ID {
+					t.Fatalf("reservation adoption = %+v, created %v, %v", adopted, created, err)
+				}
+			}
 			if tc.initial == nil || tc.conflict {
 				if _, _, err := database.ReplaySessionPromptAdmission(
 					t.Context(),
@@ -281,6 +337,9 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 				h.manager.now(),
 			); err != nil {
 				t.Fatal(err)
+			}
+			if got := status(); got.ReceiptMissing || got.ReservationRetryable || got.TurnID != req.turnID {
+				t.Fatalf("committed dispatch = %+v", got)
 			}
 			if _, err := database.CompleteSessionPromptAdmission(
 				t.Context(),
@@ -1138,5 +1197,106 @@ func TestInstanceUnattendedPauseDispatch(t *testing.T) {
 			defer h.driver.mu.Unlock()
 			return len(h.driver.promptCalls) == 1
 		})
+	})
+}
+
+func TestBrowserAnnotationIdentity(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the v5 fingerprint when the annotation list is empty", func(t *testing.T) {
+		t.Parallel()
+		req := promptRequest{messageID: "message", authoredMessage: "feedback"}
+		original, err := promptAdmissionFingerprint(store.SessionPromptOperationPrompt, BusyInputModeQueue, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.browserAnnotationsJSON = "[]"
+		empty, err := promptAdmissionFingerprint(store.SessionPromptOperationPrompt, BusyInputModeQueue, req)
+		if err != nil || empty != original {
+			t.Fatalf("empty annotation fingerprint = %q, want %q, error = %v", empty, original, err)
+		}
+	})
+
+	t.Run("Should preserve the last reference to a shared crop", func(t *testing.T) {
+		t.Parallel()
+		id := "att_" + strings.Repeat("a", 64)
+		items := []PromptBrowserAnnotation{{ID: "one", AttachmentID: id}, {ID: "two", AttachmentID: id}}
+		for _, count := range []int{2, 1, 0} {
+			refs := LinkBrowserAttachments(items[:count], nil)
+			if len(refs) != min(1, count) || len(refs) > 0 && refs[0].ID != id {
+				t.Fatalf("%d annotations link to %+v", count, refs)
+			}
+		}
+	})
+
+	t.Run("Should bound the number of annotations per prompt", func(t *testing.T) {
+		t.Parallel()
+		items := make([]PromptBrowserAnnotation, maxBrowserAnnotations+1)
+		for i := range items {
+			items[i] = PromptBrowserAnnotation{ID: fmt.Sprint(i), TabID: "tab", Kind: "browser-annotation"}
+		}
+		if err := ValidateBrowserAnnotations(items[:maxBrowserAnnotations]); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateBrowserAnnotations(items); !errors.Is(err, ErrValidation) {
+			t.Fatalf("annotation count error = %v", err)
+		}
+	})
+
+	t.Run("Should reject invalid annotation content before admission", func(t *testing.T) {
+		t.Parallel()
+		valid := PromptBrowserAnnotation{
+			ID:      "one",
+			TabID:   "tab",
+			Kind:    "browser-annotation",
+			Comment: strings.Repeat("界", 8000),
+		}
+		if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{valid}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{valid, valid}); !errors.Is(err, ErrValidation) {
+			t.Fatalf("duplicate IDs = %v", err)
+		}
+		for _, mutate := range []func(*PromptBrowserAnnotation){
+			func(item *PromptBrowserAnnotation) { item.PageURL = strings.Repeat("x", maxAnnotationURLBytes+1) },
+			func(item *PromptBrowserAnnotation) {
+				item.Elements = []BrowserAnnotationElementDetail{{Text: strings.Repeat("x", maxAnnotationElementBytes+1)}}
+			},
+			func(item *PromptBrowserAnnotation) {
+				item.Elements = []BrowserAnnotationElementDetail{{OuterHTML: strings.Repeat("x", maxAnnotationElementBytes+1)}}
+			},
+			func(item *PromptBrowserAnnotation) { item.Kind = "file" },
+			func(item *PromptBrowserAnnotation) { item.Comment += "x" },
+			func(item *PromptBrowserAnnotation) { item.Elements = make([]BrowserAnnotationElementDetail, 51) },
+			func(item *PromptBrowserAnnotation) { item.StyleChanges = make([]BrowserAnnotationStyleChange, 201) },
+			func(item *PromptBrowserAnnotation) { item.AttachmentID = "att_../bad" },
+		} {
+			item := valid
+			mutate(&item)
+			if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{item}); !errors.Is(err, ErrValidation) {
+				t.Fatalf("invalid annotation = %v", err)
+			}
+		}
+	})
+
+	t.Run("Should escape marker data and bound HTML and style previews", func(t *testing.T) {
+		t.Parallel()
+		preview := strings.Repeat("界", 4000)
+		raw, err := encodeBrowserAnnotations([]PromptBrowserAnnotation{{
+			ID: "feedback", TabID: "tab", Kind: "browser-annotation", TargetSummary: "</compozy_context>]\n[other",
+			Elements:     []BrowserAnnotationElementDetail{{OuterHTML: preview + "extra"}},
+			StyleChanges: []BrowserAnnotationStyleChange{{After: preview + "extra"}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		projected, err := projectBrowserAnnotations("check", raw)
+		if err != nil || strings.Count(projected, "</compozy_context>") != 1 ||
+			!strings.Contains(projected, "&lt;/compozy_context&gt;") ||
+			!strings.Contains(projected, "&#93; &#91;other; ref=feedback]") ||
+			strings.Count(projected, preview) != 2 ||
+			strings.Contains(projected, "extra") {
+			t.Fatalf("projection failed to isolate page content, error = %v", err)
+		}
 	})
 }

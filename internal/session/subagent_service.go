@@ -106,6 +106,7 @@ type subagentFlight struct {
 
 type subagentService struct {
 	worktrees          SubagentWorktrees
+	caseLine           func(context.Context, *store.SessionSubagent) string
 	store              store.SubagentStore
 	runtime            subagentRuntime
 	workAdmission      admission.Checker
@@ -127,6 +128,8 @@ type subagentService struct {
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool
+	// wakeFailures counts the consecutive failed deliveries of a parent.
+	wakeFailures map[string]int
 	// awaitingFacts holds canceled isolated rows whose subagent.settled hook waits for the final Git and PR
 	// snapshot, which is observed outside the parent lock once the child stops.
 	awaitingFacts sync.Map
@@ -164,6 +167,9 @@ func NewSubagentService(db store.SubagentStore, manager *Manager, opts ...Subage
 
 func (m *Manager) SetSubagentService(s SubagentService) { m.mu.Lock(); m.subagents = s; m.mu.Unlock() }
 func (m *Manager) subagentService() SubagentService {
+	if m == nil {
+		return nil
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.subagents

@@ -32,6 +32,28 @@ func enterDispatch(ctx context.Context, event HookEvent) (context.Context, int, 
 	return nextCtx, depth, nil
 }
 
+// DispatchDepth reports how many nested hook dispatches led to ctx.
+func DispatchDepth(ctx context.Context) int {
+	return currentDispatchDepth(ctx)
+}
+
+// ContinueDispatch carries the dispatch chain of source into ctx, so detached work still counts
+// toward the nesting limit. minDepth raises the level for a source that lost its chain. The work needs
+// one free level: without it, the hooks that record its sessions cannot run.
+func ContinueDispatch(ctx context.Context, source context.Context, minDepth int) (context.Context, error) {
+	depth := max(currentDispatchDepth(source), minDepth)
+	if depth >= maxDispatchDepth {
+		return ctx, fmt.Errorf(
+			"%w for detached work: depth %d leaves no level below max %d",
+			ErrDispatchDepthExceeded,
+			depth,
+			maxDispatchDepth,
+		)
+	}
+	next := context.WithValue(ctx, dispatchDepthContextKey{}, depth)
+	return context.WithValue(next, dispatchChainContextKey{}, currentDispatchChain(source)), nil
+}
+
 func currentDispatchDepth(ctx context.Context) int {
 	if ctx == nil {
 		return 0

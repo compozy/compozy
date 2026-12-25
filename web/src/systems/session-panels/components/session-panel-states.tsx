@@ -1,7 +1,10 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertDescription,
   Button,
+  cn,
   Empty,
   MonoId,
   Skeleton,
@@ -18,11 +21,13 @@ const SKELETON_ROWS = ["r1", "r2", "r3"] as const;
 
 /** `opening`: the loaded panel's geometry with no content yet. */
 export function PanelOpeningSkeleton({ title }: { title: string }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 py-3"
       data-testid="session-panel-opening"
-      label={`Opening ${title} panel`}
+      label={m.panels_opening_title_panel({ title }, { locale })}
     >
       <div className="flex flex-col gap-1.5">
         <SkeletonText className="w-40 text-item-title" />
@@ -39,6 +44,8 @@ export function PanelOpeningSkeleton({ title }: { title: string }) {
 }
 
 function RetryButton({ onRetry, size = "sm" }: { onRetry: () => void; size?: "xs" | "sm" }) {
+  const locale = useLocale();
+
   return (
     <Button
       data-testid="session-panel-retry"
@@ -48,7 +55,7 @@ function RetryButton({ onRetry, size = "sm" }: { onRetry: () => void; size?: "xs
       variant={size === "xs" ? "outline" : "secondary"}
     >
       <RotateCcw aria-hidden="true" className={size === "xs" ? "size-3" : "size-3.5"} />
-      Retry
+      {m.panels_retry({}, { locale })}
     </Button>
   );
 }
@@ -91,24 +98,35 @@ export function PanelBlockedState({
   hostSupports: readonly string[];
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   if (phase === "mismatch") {
     const details = failure?.details ?? {};
     return (
       <Empty
         className="px-6 py-10"
         data-testid="session-panel-mismatch"
-        description={`The ${extensionName} extension uses another panel protocol version. Update CompozyOS or the extension so both use the same version.`}
+        description={m.panels_the_extension_name_extension_uses_another_panel_protocol(
+          { extension_name: extensionName },
+          { locale }
+        )}
         icon={Unplug}
         nextSteps={
           <VersionPair
             rows={[
-              { label: "Extension protocol", value: detailVersion(details, "requested") },
-              { label: "Host protocol", value: detailVersion(details, "host") },
+              {
+                label: m.panels_extension_protocol({}, { locale }),
+                value: detailVersion(details, "requested"),
+              },
+              {
+                label: m.panels_host_protocol({}, { locale }),
+                value: detailVersion(details, "host"),
+              },
             ]}
           />
         }
         size="compact"
-        title="Panel protocol mismatch"
+        title={m.panels_panel_protocol_mismatch({}, { locale })}
       />
     );
   }
@@ -117,22 +135,32 @@ export function PanelBlockedState({
       <Empty
         className="px-6 py-10"
         data-testid="session-panel-missing"
-        description={`The ${extensionName} extension needs a part of the panel host that this version does not have. Update CompozyOS or use a version of the extension that fits.`}
+        description={m.panels_the_extension_name_extension_needs_a_part_of(
+          { extension_name: extensionName },
+          { locale }
+        )}
         icon={Blocks}
         nextSteps={
           <VersionPair
             rows={[
-              { label: "Required", value: missing.join(", ") },
-              { label: "Host supports", value: hostSupports.join(", ") },
+              { label: m.panels_required({}, { locale }), value: missing.join(", ") },
+              { label: m.panels_host_supports({}, { locale }), value: hostSupports.join(", ") },
             ]}
           />
         }
         size="compact"
-        title="Missing host capability"
+        title={m.panels_missing_host_capability({}, { locale })}
       />
     );
   }
   const timedOut = phase === "timeout";
+  const message =
+    failure?.code === "not_connected"
+      ? m.panels_this_window_isnt_connected_to_the_project_yet({}, { locale })
+      : (failure?.message ??
+        (failure?.code === "unavailable"
+          ? m.panels_the_panel_is_unavailable({}, { locale })
+          : undefined));
   return (
     <Empty
       action={
@@ -142,12 +170,23 @@ export function PanelBlockedState({
       data-testid={timedOut ? "session-panel-timeout" : "session-panel-unavailable"}
       description={
         timedOut
-          ? `The ${extensionName} extension did not answer in time. Your session is not affected.`
-          : (failure?.message ?? `The ${extensionName} extension is not available.`)
+          ? m.panels_the_extension_name_extension_did_not_answer_in(
+              { extension_name: extensionName },
+              { locale }
+            )
+          : (message ??
+            m.panels_the_extension_name_extension_is_not_available(
+              { extension_name: extensionName },
+              { locale }
+            ))
       }
       icon={timedOut ? ClockAlert : TriangleAlert}
       size="compact"
-      title={timedOut ? `${title} panel timed out` : `${title} panel is not available`}
+      title={
+        timedOut
+          ? m.panels_title_panel_timed_out({ title }, { locale })
+          : m.panels_title_panel_is_not_available({ title }, { locale })
+      }
     />
   );
 }
@@ -160,6 +199,8 @@ export function PanelCrashBand({
   extensionName: string;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Alert
       className="shrink-0 rounded-none border-x-0 border-t-0 px-4 py-2.5"
@@ -170,8 +211,8 @@ export function PanelCrashBand({
       <TriangleAlert aria-hidden="true" className="size-4" />
       <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
         <AlertDescription className="min-w-0 flex-1 text-micro leading-relaxed wrap-anywhere text-fg">
-          The {extensionName} extension stopped. This is the last update. Your session keeps
-          running.
+          {m.panels_the({}, { locale })} {extensionName}{" "}
+          {m.panels_extension_stopped_this_is_the_last_update_your({}, { locale })}
         </AlertDescription>
         <RetryButton onRetry={onRetry} size="xs" />
       </div>
@@ -179,16 +220,33 @@ export function PanelCrashBand({
   );
 }
 
-export function PanelDimmed({ children }: { children: ReactNode }) {
+export function PanelDimmed({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div aria-disabled="true" className="pointer-events-none opacity-45 select-none" inert>
+    <div
+      aria-disabled="true"
+      className={cn("pointer-events-none opacity-45 select-none", className)}
+      inert
+    >
       {children}
     </div>
   );
 }
 
+/** A crashed panel shows the crash band above its dimmed header. */
+export function PanelHeaderSlot({ header, crash }: { header: ReactNode; crash?: ReactNode }) {
+  if (!crash) return header;
+  return (
+    <>
+      {crash}
+      {header ? <PanelDimmed>{header}</PanelDimmed> : null}
+    </>
+  );
+}
+
 /** `reconnecting`: a quiet cue beside the title; no band and no error state. */
 export function PanelReconnectingCue() {
+  const locale = useLocale();
+
   return (
     <span
       className="inline-flex items-center gap-1.5 text-micro text-subtle"
@@ -196,7 +254,7 @@ export function PanelReconnectingCue() {
       role="status"
     >
       <Spinner aria-hidden="true" className="size-3" />
-      <span>Reconnecting</span>
+      <span>{m.panels_reconnecting({}, { locale })}</span>
     </span>
   );
 }

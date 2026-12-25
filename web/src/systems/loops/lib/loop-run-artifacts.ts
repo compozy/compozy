@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { PillTone } from "@compozy/ui";
 
 import type { LoopBriefing, LoopRunArtifact, LoopRunOutcome } from "../types";
@@ -45,13 +47,15 @@ export interface LoopRunOutcomeModel {
   producedNothing: boolean;
 }
 
-const AVAILABILITY_NOTES: Record<LoopArtifactAvailability, string | null> = {
+const availabilityNotesForLocale = (
+  locale = getLocale()
+): Record<LoopArtifactAvailability, string | null> => ({
   available: null,
   // The graph-eng lock spells `partial` out and keeps its coverage numbers
   // wherever they exist; here the coverage lives on the run, not the artifact.
-  partial: "Partial — the run ended before this was complete",
-  pruned: "Content no longer stored",
-};
+  partial: m.loops_partial_the_run_ended_before_this_was_complete({}, { locale }),
+  pruned: m.loops_content_no_longer_stored({}, { locale }),
+});
 
 const AVAILABILITY_TONES: Record<LoopArtifactAvailability, PillTone | null> = {
   available: null,
@@ -70,7 +74,11 @@ function actorLabel(outcome: LoopRunOutcome): string | null {
   return kind ? kind : null;
 }
 
-function projectArtifact(artifact: LoopRunArtifact, index: number): LoopArtifactRow {
+function projectArtifact(
+  artifact: LoopRunArtifact,
+  index: number,
+  locale = getLocale()
+): LoopArtifactRow {
   const availability = readAvailability(artifact.availability);
   const output = artifact.output?.trim();
   const ref = artifact.ref?.trim();
@@ -79,21 +87,21 @@ function projectArtifact(artifact: LoopRunArtifact, index: number): LoopArtifact
     name: artifact.name,
     output: output ? output : null,
     availability,
-    note: AVAILABILITY_NOTES[availability],
+    note: availabilityNotesForLocale(locale)[availability],
     // A pruned blob has nothing behind it. A dead link would be worse than none.
     ref: availability === "pruned" || !ref ? null : ref,
     toneForNote: AVAILABILITY_TONES[availability],
   };
 }
 
-export function buildRunOutcome(briefing: LoopBriefing): LoopRunOutcomeModel {
-  const artifacts = briefing.artifacts.map(projectArtifact);
+export function buildRunOutcome(briefing: LoopBriefing, locale = getLocale()): LoopRunOutcomeModel {
+  const artifacts = briefing.artifacts.map((item, index) => projectArtifact(item, index, locale));
   const outcome = briefing.outcome ?? null;
   return {
     outcome: outcome
       ? {
           status: outcome.status,
-          label: loopOutcomeLabel(outcome.status),
+          label: loopOutcomeLabel(outcome.status, locale),
           cause: outcome.cause?.trim() ? outcome.cause : null,
           at: outcome.at,
           actorLabel: actorLabel(outcome),

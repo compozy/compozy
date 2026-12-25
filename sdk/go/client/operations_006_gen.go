@@ -4,251 +4,70 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// DeleteAgentSoulParams carries the path, query, and header parameters.
-type DeleteAgentSoulParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAgentSoul Delete SOUL.md through managed authoring
-func (c *Client) DeleteAgentSoul(ctx context.Context, params DeleteAgentSoulParams, body AgentSoulDeleteByPathRequest) (*AgentSoulMutationResponse, error) {
-	path := "/api/agents/{name}/soul"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSoulMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAutomationJobParams carries the path, query, and header parameters.
-type DeleteAutomationJobParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAutomationJob Delete one automation job
-func (c *Client) DeleteAutomationJob(ctx context.Context, params DeleteAutomationJobParams) error {
-	path := "/api/automation/jobs/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteAutomationTriggerParams carries the path, query, and header parameters.
-type DeleteAutomationTriggerParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAutomationTrigger Delete one automation trigger
-func (c *Client) DeleteAutomationTrigger(ctx context.Context, params DeleteAutomationTriggerParams) error {
-	path := "/api/automation/triggers/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteExtensionSecretParams carries the path, query, and header parameters.
-type DeleteExtensionSecretParams struct {
-	Name      string  `url:"name"`
-	EnvName   string  `url:"env_name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// DeleteExtensionSecret Remove one extension environment secret binding
-func (c *Client) DeleteExtensionSecret(ctx context.Context, params DeleteExtensionSecretParams) error {
-	path := "/api/extensions/{name}/secrets/{env_name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	path = strings.ReplaceAll(path, "{env_name}", url.PathEscape(params.EnvName))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteLoopParams carries the path, query, and header parameters.
-type DeleteLoopParams struct {
+// BrowserLogsParams carries the path, query, and header parameters.
+type BrowserLogsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
-	Name        string  `url:"name"`
+	TabID       string  `url:"tab_id"`
+	Kind        *string `url:"kind"`
+	Level       *string `url:"level"`
+	FailedOnly  *bool   `url:"failed_only"`
+	AfterSeq    *string `url:"after_seq"`
+	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 }
 
-// DeleteLoop Delete one writable Loop definition
-func (c *Client) DeleteLoop(ctx context.Context, params DeleteLoopParams) error {
-	path := "/api/workspaces/{workspace_id}/loops/{name}"
+// BrowserLogs Browser logs
+func (c *Client) BrowserLogs(ctx context.Context, params BrowserLogsParams) (*LogsResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
 	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.Level != nil {
+		query.Set("level", *params.Level)
+	}
+	if params.FailedOnly != nil {
+		query.Set("failed_only", strconv.FormatBool(*params.FailedOnly))
+	}
+	if params.AfterSeq != nil {
+		query.Set("after_seq", *params.AfterSeq)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteLoopInputDefaultParams carries the path, query, and header parameters.
-type DeleteLoopInputDefaultParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	Name        string `url:"name"`
-	Key         string `url:"key"`
-	Scope       string `url:"scope"`
-}
-
-// DeleteLoopInputDefault Delete one scoped Loop input default
-func (c *Client) DeleteLoopInputDefault(ctx context.Context, params DeleteLoopInputDefaultParams) (*DeleteLoopInputDefaultResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loops/{name}/input-defaults/{key}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	path = strings.ReplaceAll(path, "{key}", url.PathEscape(params.Key))
-	query := url.Values{}
-	query.Set("scope", params.Scope)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DeleteLoopInputDefaultResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+	var out LogsResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// DeleteProfileParams carries the path, query, and header parameters.
-type DeleteProfileParams struct {
-	Name         string `url:"name"`
-	PlanRevision string `url:"plan_revision"`
-}
-
-// DeleteProfile Delete a profile
-func (c *Client) DeleteProfile(ctx context.Context, params DeleteProfileParams) (*DeleteProfileResponse, error) {
-	path := "/api/profiles/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("plan_revision", params.PlanRevision)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DeleteProfileResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteResourceParams carries the path, query, and header parameters.
-type DeleteResourceParams struct {
-	Kind string `url:"kind"`
-	ID   string `url:"id"`
-}
-
-// DeleteResource Delete one desired-state resource on the local operator control plane
-func (c *Client) DeleteResource(ctx context.Context, params DeleteResourceParams, body DeleteResourceRequest) error {
-	path := "/api/resources/{kind}/{id}"
-	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, body, nil, "", "")
-}
-
-// DeleteSessionParams carries the path, query, and header parameters.
-type DeleteSessionParams struct {
-	Processes    *string `url:"processes"`
-	WorkspaceID  string  `url:"workspace_id"`
-	SessionID    string  `url:"session_id"`
-	WithChildren *bool   `url:"with_children"`
-	Profile      *string `url:"profile"`
-}
-
-// DeleteSession Delete one session and remove it from persisted history
-func (c *Client) DeleteSession(ctx context.Context, params DeleteSessionParams) error {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}"
-	query := url.Values{}
-	if params.Processes != nil {
-		query.Set("processes", *params.Processes)
-	}
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	if params.WithChildren != nil {
-		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteSessionAttachmentParams carries the path, query, and header parameters.
-type DeleteSessionAttachmentParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	SessionID    string  `url:"session_id"`
-	AttachmentID string  `url:"attachment_id"`
-	Profile      *string `url:"profile"`
-}
-
-// DeleteSessionAttachment Delete a session attachment
-func (c *Client) DeleteSessionAttachment(ctx context.Context, params DeleteSessionAttachmentParams) error {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{attachment_id}", url.PathEscape(params.AttachmentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteSessionFolderParams carries the path, query, and header parameters.
-type DeleteSessionFolderParams struct {
+// BrowserNavigateParams carries the path, query, and header parameters.
+type BrowserNavigateParams struct {
 	WorkspaceID string  `url:"workspace_id"`
-	FolderID    string  `url:"folder_id"`
+	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
 }
 
-// DeleteSessionFolder Delete a session folder; its sessions return to the workspace root
-func (c *Client) DeleteSessionFolder(ctx context.Context, params DeleteSessionFolderParams) (*SessionFoldersResponse, error) {
-	path := "/api/workspaces/{workspace_id}/session-folders/{folder_id}"
+// BrowserNavigate Browser navigate
+func (c *Client) BrowserNavigate(ctx context.Context, params BrowserNavigateParams, body NavigateRequest) (*NavigateResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/navigate"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{folder_id}", url.PathEscape(params.FolderID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -256,163 +75,143 @@ func (c *Client) DeleteSessionFolder(ctx context.Context, params DeleteSessionFo
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionFoldersResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+	var out NavigateResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// DeleteSettingsHookParams carries the path, query, and header parameters.
-type DeleteSettingsHookParams struct {
-	Name        string  `url:"name"`
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// DeleteSettingsHook Delete one settings-backed hook declaration
-func (c *Client) DeleteSettingsHook(ctx context.Context, params DeleteSettingsHookParams) (*SettingsApplyResponse, error) {
-	path := "/api/settings/hooks/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteSettingsMCPApprovalParams carries the path, query, and header parameters.
-type DeleteSettingsMCPApprovalParams struct {
-	Name        string  `url:"name"`
+// BrowserOpenParams carries the path, query, and header parameters.
+type BrowserOpenParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }
 
-// DeleteSettingsMCPApproval Revoke workspace MCP consent
-func (c *Client) DeleteSettingsMCPApproval(ctx context.Context, params DeleteSettingsMCPApprovalParams) error {
-	path := "/api/settings/mcp-servers/{name}/approval"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("workspace_id", params.WorkspaceID)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+// BrowserOpenFrame preserves each response payload; select its variant using the event name or HTTP status.
+type BrowserOpenFrame struct {
+	Raw        json.RawMessage
+	StatusCode int `json:"-"`
 }
 
-// DeleteSettingsMCPServerParams carries the path, query, and header parameters.
-type DeleteSettingsMCPServerParams struct {
-	Name        string  `url:"name"`
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	Owner       *string `url:"owner"`
-	Target      *string `url:"target"`
+var _ json.Unmarshaler = (*BrowserOpenFrame)(nil)
+
+var _ json.Marshaler = BrowserOpenFrame{}
+
+// UnmarshalJSON retains the complete event payload.
+func (f *BrowserOpenFrame) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &f.Raw)
 }
 
-// DeleteSettingsMCPServer Delete a manual MCP server or reset its extension override
-func (c *Client) DeleteSettingsMCPServer(ctx context.Context, params DeleteSettingsMCPServerParams) (*SettingsApplyResponse, error) {
-	path := "/api/settings/mcp-servers/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if params.Target != nil {
-		query.Set("target", *params.Target)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+// MarshalJSON returns the original event payload.
+func (f BrowserOpenFrame) MarshalJSON() ([]byte, error) {
+	return json.Marshal(f.Raw)
+}
+
+func (f *BrowserOpenFrame) setResponseStatus(status int) {
+	f.StatusCode = status
+}
+
+// AsTabSnapshot decodes this payload as TabSnapshot.
+func (f BrowserOpenFrame) AsTabSnapshot() (*TabSnapshot, error) {
+	var out TabSnapshot
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// DeleteSettingsProviderParams carries the path, query, and header parameters.
-type DeleteSettingsProviderParams struct {
-	Name string `url:"name"`
-}
-
-// DeleteSettingsProvider Delete one settings-backed provider overlay
-func (c *Client) DeleteSettingsProvider(ctx context.Context, params DeleteSettingsProviderParams) (*SettingsApplyResponse, error) {
-	path := "/api/settings/providers/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+// AsBrowserInstallingResponse decodes this payload as BrowserInstallingResponse.
+func (f BrowserOpenFrame) AsBrowserInstallingResponse() (*BrowserInstallingResponse, error) {
+	var out BrowserInstallingResponse
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// DeleteSubagentParams carries the path, query, and header parameters.
-type DeleteSubagentParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	SubagentID   string  `url:"subagent_id"`
-	Processes    *string `url:"processes"`
-	WithChildren *bool   `url:"with_children"`
-	Profile      *string `url:"profile"`
-}
-
-// DeleteSubagent Delete a delegated subagent and its child session
-func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams) error {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
+// BrowserOpen Browser open
+func (c *Client) BrowserOpen(ctx context.Context, params BrowserOpenParams, body OpenRequest) (*BrowserOpenFrame, error) {
+	path := "/api/workspaces/{workspace_id}/browsers"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
 	query := url.Values{}
-	if params.Processes != nil {
-		query.Set("processes", *params.Processes)
-	}
-	if params.WithChildren != nil {
-		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+	var out BrowserOpenFrame
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// DeleteTerminalParams carries the path, query, and header parameters.
-type DeleteTerminalParams struct {
+// BrowserPdfParams carries the path, query, and header parameters.
+type BrowserPdfParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	DocID       string  `url:"doc_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserPdf Browser pdf
+func (c *Client) BrowserPdf(ctx context.Context, params BrowserPdfParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/pdf"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	query.Set("doc_id", params.DocID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/pdf"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserPickParams carries the path, query, and header parameters.
+type BrowserPickParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserPick Browser pick
+func (c *Client) BrowserPick(ctx context.Context, params BrowserPickParams, body MediaPick) (*MediaSelection, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/pick"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MediaSelection
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileClearParams carries the path, query, and header parameters.
+type BrowserProfileClearParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ID          string  `url:"id"`
 	Profile     *string `url:"profile"`
 }
 
-// DeleteTerminal Terminate one terminal
-func (c *Client) DeleteTerminal(ctx context.Context, params DeleteTerminalParams, body TerminalCloseRequest) (*TerminalExitResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}"
+// BrowserProfileClear Browser profile clear (deprecated, remove in v0.8.15)
+func (c *Client) BrowserProfileClear(ctx context.Context, params BrowserProfileClearParams) (*BrowserClearedProfile, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
@@ -422,25 +221,229 @@ func (c *Client) DeleteTerminal(ctx context.Context, params DeleteTerminalParams
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TerminalExitResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
+	var out BrowserClearedProfile
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// DeleteVaultSecretParams carries the path, query, and header parameters.
-type DeleteVaultSecretParams struct {
-	Ref string `url:"ref"`
+// BrowserProfileClearForProfileParams carries the path, query, and header parameters.
+type BrowserProfileClearForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
 }
 
-// DeleteVaultSecret Delete one vault secret
-func (c *Client) DeleteVaultSecret(ctx context.Context, params DeleteVaultSecretParams) error {
-	path := "/api/vault/secrets"
+// BrowserProfileClearForProfile Browser profile clear
+func (c *Client) BrowserProfileClearForProfile(ctx context.Context, params BrowserProfileClearForProfileParams) (*BrowserClearedProfile, error) {
+	path := "/api/browser-profiles/{id}/clear"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
-	query.Set("ref", params.Ref)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
+	var out BrowserClearedProfile
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileClearPreviewParams carries the path, query, and header parameters.
+type BrowserProfileClearPreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserProfileClearPreview Preview a browser profile clear (deprecated, remove in v0.8.15)
+func (c *Client) BrowserProfileClearPreview(ctx context.Context, params BrowserProfileClearPreviewParams) (*ProfileClearResult, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProfileClearResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileClearPreviewForProfileParams carries the path, query, and header parameters.
+type BrowserProfileClearPreviewForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileClearPreviewForProfile Preview a browser profile clear
+func (c *Client) BrowserProfileClearPreviewForProfile(ctx context.Context, params BrowserProfileClearPreviewForProfileParams) (*ProfileClearResult, error) {
+	path := "/api/browser-profiles/{id}/clear-preview"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProfileClearResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileCreateParams carries the path, query, and header parameters.
+type BrowserProfileCreateParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserProfileCreate Browser profile create (deprecated, remove in v0.8.15)
+func (c *Client) BrowserProfileCreate(ctx context.Context, params BrowserProfileCreateParams, body CreateProfileRequest) (*BrowserProfileSummary, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserProfileSummary
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileCreateForProfileParams carries the path, query, and header parameters.
+type BrowserProfileCreateForProfileParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileCreateForProfile Browser profile create
+func (c *Client) BrowserProfileCreateForProfile(ctx context.Context, params BrowserProfileCreateForProfileParams, body CreateProfileRequest) (*BrowserProfileSummary, error) {
+	path := "/api/browser-profiles"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserProfileSummary
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileDeleteParams carries the path, query, and header parameters.
+type BrowserProfileDeleteParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserProfileDelete Browser profile delete (deprecated, remove in v0.8.15)
+func (c *Client) BrowserProfileDelete(ctx context.Context, params BrowserProfileDeleteParams) (*BrowserClearedProfile, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserClearedProfile
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileDeleteForProfileParams carries the path, query, and header parameters.
+type BrowserProfileDeleteForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileDeleteForProfile Browser profile delete
+func (c *Client) BrowserProfileDeleteForProfile(ctx context.Context, params BrowserProfileDeleteForProfileParams) (*BrowserClearedProfile, error) {
+	path := "/api/browser-profiles/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserClearedProfile
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileImportParams carries the path, query, and header parameters.
+type BrowserProfileImportParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserProfileImport Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserProfileImport(ctx context.Context, params BrowserProfileImportParams, body BrowserImportRequest) (*BrowserImportResult, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/import"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserImportResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileImportForProfileParams carries the path, query, and header parameters.
+type BrowserProfileImportForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileImportForProfile Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserProfileImportForProfile(ctx context.Context, params BrowserProfileImportForProfileParams, body BrowserImportRequest) (*BrowserImportResult, error) {
+	path := "/api/browser-profiles/{id}/cookies/import"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserImportResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

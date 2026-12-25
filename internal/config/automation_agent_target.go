@@ -25,7 +25,8 @@ func (j AutomationJob) validateAgentTarget(path string) error {
 			return err
 		}
 	}
-	if j.Task == nil && strings.TrimSpace(j.Prompt) == "" {
+	if j.TargetKind.Normalize() != automationpkg.TargetKindAgentInstance && j.Task == nil &&
+		strings.TrimSpace(j.Prompt) == "" {
 		return errors.New(path + ".prompt is required")
 	}
 	return nil
@@ -46,7 +47,8 @@ func (t AutomationTrigger) validateAgentTarget(path string) error {
 	if err := validateAgentNameAtPath(t.AgentName, path+".agent"); err != nil {
 		return err
 	}
-	if strings.TrimSpace(t.Prompt) == "" {
+	// An agent_instance trigger delivers the event itself, so its prompt is optional.
+	if t.TargetKind.Normalize() != automationpkg.TargetKindAgentInstance && strings.TrimSpace(t.Prompt) == "" {
 		return errors.New(path + ".prompt is required")
 	}
 	return nil

@@ -10,6 +10,7 @@ var ErrSessionMoveConflict = errors.New("move_conflict")
 
 // SessionMoveReader is the journal view used by session admission and read models.
 type SessionMoveReader interface {
+	SessionMoveAncestor(context.Context, string) (string, error)
 	LatestSessionMove(context.Context, string) (SessionMove, bool, error)
 	SessionMoveProjections(context.Context, []string) (map[string]SessionMove, map[string]SessionMoveRequest, error)
 }

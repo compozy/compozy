@@ -1,0 +1,59 @@
+name: Mobile
+
+# Mobile lint, typecheck, and test run in the Frontend lanes of ci.yml: the
+# mobile/ workspace is part of the bun workspaces, so the lane selection picks
+# it up. This workflow adds the EAS native fingerprint check. It compares the
+# native fingerprint of the pull request head with its base and reports whether
+# the native code changes. The check is advisory and needs no secrets.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "mobile/**"
+      - "bun.lock"
+      - "package.json"
+      - ".github/workflows/mobile.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fingerprint:
+    name: Mobile (native fingerprint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Fingerprint head
+        working-directory: mobile
+        run: bun scripts/fingerprint.ts --out "$RUNNER_TEMP/head-fingerprint.json"
+
+      - name: Fingerprint base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base_dir="$RUNNER_TEMP/base"
+          git worktree add --detach "$base_dir" "$BASE_SHA"
+          if [[ ! -f "$base_dir/mobile/package.json" ]]; then
+            echo "The base commit has no mobile app. Every fingerprint is new." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          (cd "$base_dir" && bun install --frozen-lockfile --ignore-scripts)
+          (cd "$base_dir/mobile" && bun scripts/fingerprint.ts --out "$RUNNER_TEMP/base-fingerprint.json")
+
+      - name: Compare fingerprints
+        if: env.skip != 'true'
+        working-directory: mobile
+        run: bun scripts/fingerprint.ts --compare "$RUNNER_TEMP/base-fingerprint.json" | tee -a "$GITHUB_STEP_SUMMARY"

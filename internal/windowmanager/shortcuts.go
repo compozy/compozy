@@ -15,6 +15,7 @@ const (
 	shortcutSessionNewAction             = "session.new"
 	shortcutSessionSideToggleAction      = "session.side.toggle"
 	shortcutSessionPanelToggleAction     = "session.panel.toggle"
+	shortcutSessionTerminalToggleAction  = "session.terminal.toggle"
 	shortcutScopeGlobalToggleAction      = "scope.global.toggle"
 	shortcutWindowNavBackAction          = "window.nav.back"
 	shortcutSessionCycleNextAction       = "session.cycle.next"

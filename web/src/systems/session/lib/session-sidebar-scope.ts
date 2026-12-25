@@ -1,8 +1,10 @@
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
+  SESSION_LIST_ALWAYS_ON_PLACEMENTS,
   SESSION_LIST_COMPUTER_LAYOUTS,
   SESSION_LIST_GROUP_BYS,
   SESSION_LIST_SORTS,
+  type SessionListAlwaysOnPlacement,
   type SessionListComputerLayout,
   type SessionListGroupBy,
   type SessionListSort,
@@ -13,6 +15,8 @@ import {
   normalizedSessionListFilters,
   type SessionListFilterState,
 } from "./session-list-filter";
+import { normalizeSessionLabelViews } from "./session-labels-view-state";
+import type { SessionLabelViewState } from "./session-labels-types";
 import { normalizeSessionSidebarWidth } from "./session-sidebar-width";
 
 /** The session window body: the list + transcript, or the sessions board. */
@@ -127,6 +131,17 @@ export interface SessionSidebarScopeState {
    */
   computers: SessionListComputerLayout | null;
   /**
+   * Where always-on agents render in this window's List. `null` follows the daemon's
+   * `shell.sessions.always_on` seed, which defaults to `inline`. Window-only, like `computers`.
+   */
+  alwaysOn: SessionListAlwaysOnPlacement | null;
+  /**
+   * Open always-on drawers, keyed by the same qualified group id as `collapsedGroups` (a
+   * headerless list keys its one drawer by the list scope). Drawers start closed, so only an open
+   * one is stored. Expand all / Collapse all never write it.
+   */
+  alwaysOnDrawers: Record<string, boolean>;
+  /**
    * Which computer this window shows: `"all"`, `"local"`, or a remote computer id. Window-only:
    * remembered per window, never seeds a new window (Q6).
    */
@@ -144,6 +159,11 @@ export interface SessionSidebarScopeState {
   filters: SessionListFilterState;
   /** Collapse all / Expand groups / Expand all, shared by this window's List and Kanban. */
   foldAll: SessionFoldAll;
+  /**
+   * Per-window label filters, sort/group/column axes and folds (`_spec.md` §Web state and live updates),
+   * keyed by computer scope + profile lens so switching Separate ↔ Together keeps the same filters.
+   */
+  labelViews: Record<string, SessionLabelViewState>;
 }
 
 export const DEFAULT_SCOPE_STATE: SessionSidebarScopeState = {
@@ -160,10 +180,13 @@ export const DEFAULT_SCOPE_STATE: SessionSidebarScopeState = {
   sort: null,
   groupBy: null,
   computers: null,
+  alwaysOn: null,
+  alwaysOnDrawers: {},
   computerScope: "all",
   showEmptyProjects: false,
   filters: DEFAULT_SESSION_LIST_FILTERS,
   foldAll: null,
+  labelViews: {},
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -204,6 +227,9 @@ export function normalizedScopeState(value: unknown): SessionSidebarScopeState {
     sort: oneOf(SESSION_LIST_SORTS, value.sort),
     groupBy: oneOf(SESSION_LIST_GROUP_BYS, value.groupBy),
     computers: oneOf(SESSION_LIST_COMPUTER_LAYOUTS, value.computers),
+    // Absent in blobs written before #2471; an unknown value follows the daemon seed.
+    alwaysOn: oneOf(SESSION_LIST_ALWAYS_ON_PLACEMENTS, value.alwaysOn),
+    alwaysOnDrawers: normalizedCollapsedFlags(value.alwaysOnDrawers),
     computerScope: normalizedComputerScope(value.computerScope),
     // Absent in blobs written before #1085: the default (off) holds.
     showEmptyProjects: value.showEmptyProjects === true,
@@ -212,6 +238,8 @@ export function normalizedScopeState(value: unknown): SessionSidebarScopeState {
     filters: normalizedSessionListFilters(value.filters, value.showAutomation),
     // Absent in blobs written before #1132: every fold keeps its own flag.
     foldAll: oneOf(SESSION_FOLD_ALLS, value.foldAll),
+    // Additive decode for pre-feature windows (`_spec.md` §Web state and live updates).
+    labelViews: normalizeSessionLabelViews(value.labelViews),
   };
 }
 

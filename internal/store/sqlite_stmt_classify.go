@@ -94,6 +94,10 @@ func readSQLUpperKeyword(sqlText string, start int) (string, int, bool) {
 }
 
 func hasUnquotedSQLSemicolon(sqlText string, start int) bool {
+	// Fast path: without a semicolon or block-comment opener, the full lexical scan cannot return true.
+	if rest := sqlText[start:]; strings.IndexByte(rest, ';') < 0 && !strings.Contains(rest, "/*") {
+		return false
+	}
 	n := len(sqlText)
 	for i := start; i < n; {
 		switch sqlText[i] {

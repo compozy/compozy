@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Zap } from "@compozy/ui/icons";
 
 import { Dialog, DialogContent, EntityDialogHeader, dialogShellClass } from "@compozy/ui";
@@ -50,6 +52,8 @@ export function AutomationEditorDialog({
   handle,
   workspaces,
 }: AutomationEditorDialogProps) {
+  const locale = useLocale();
+
   const aggregateDestination = useAggregateDestination();
   const isEdit = editor?.mode === "edit";
 
@@ -71,17 +75,28 @@ export function AutomationEditorDialog({
           <EntityDialogHeader
             description={
               isEdit ? (
-                "Changes apply from the next run."
+                m.automation_changes_apply_from_the_next_run({}, { locale })
               ) : (
                 <>
-                  Choose <b className="font-medium text-fg">when it starts</b> and{" "}
-                  <b className="font-medium text-fg">what it does</b>. You can turn it off any time.
+                  {m.automation_choose({}, { locale })}{" "}
+                  <b className="font-medium text-fg">
+                    {m.automation_when_it_starts_2({}, { locale })}
+                  </b>{" "}
+                  {m.automation_and_3({}, { locale })}{" "}
+                  <b className="font-medium text-fg">
+                    {m.automation_what_it_does_2({}, { locale })}
+                  </b>
+                  {m.automation_you_can_turn_it_off_any_time({}, { locale })}
                 </>
               )
             }
-            eyebrow="Automation"
+            eyebrow={m.automation_automation({}, { locale })}
             icon={Zap}
-            title={isEdit ? "Edit automation" : "New automation"}
+            title={
+              isEdit
+                ? m.automation_edit_automation({}, { locale })
+                : m.automation_new_automation({}, { locale })
+            }
           />
           <AutomationForm
             activeWorkspaceId={activeWorkspaceId}

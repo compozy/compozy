@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import type { SettingsMarketplaceSection, SettingsMutationResult } from "../../types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -424,6 +425,33 @@ describe("section reads and updates", () => {
       method: "PATCH",
       path: "/api/settings/skills?scope=agent&workspace_id=ws-polybot&agent_name=coder",
     });
+  });
+
+  it("translates the workspace skill source refusal and retains the field name", async () => {
+    const previous = getLocalePreference();
+    const detail = {
+      code: "workspace_scope_field_forbidden",
+      message: "only sources and custom_sources may be written at this scope",
+      field: "enabled",
+    };
+    const translated = "Neste escopo, só é possível alterar os campos sources e custom_sources.";
+    try {
+      setLocalePreference("pt-BR");
+      mockJsonResponse({ error: detail }, { status: 400 });
+      await expect(
+        updateSettingsSkills(
+          { config: settingsSkillsSectionFixture.config },
+          { scope: "workspace", workspace_id: "ws-alpha" }
+        )
+      ).rejects.toMatchObject({
+        name: "SettingsApiError",
+        status: 400,
+        message: translated,
+        detail: { ...detail, message: translated },
+      });
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("preserves the daemon's structured skills validation error", async () => {

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { expect, waitFor } from "storybook/test";
 
 import { createPdfWorker } from "../../../lib/pdf-worker";
+import { FileHtmlLivePreview } from "../file-html-live-preview";
 import { FileHtmlPreview } from "../file-html-preview";
 import { FileMediaPreview } from "../file-media-preview";
 import { FileNotebookPreview } from "../file-notebook-preview";
@@ -22,6 +23,19 @@ const HTML =
   "<!doctype html><html><head><style>body{font:14px system-ui;padding:24px}</style></head>" +
   '<body><h1>Report</h1><p>Static markup only.</p><a href="https://example.com">External</a>' +
   '<script>document.body.innerHTML="script ran"</script><img src="x" onerror="document.title=1"></body></html>';
+
+// A page of its own origin that needs its script: the counter and the layout width are drawn by it.
+const LIVE_PAGE = `data:text/html;charset=utf-8,${encodeURIComponent(
+  "<!doctype html><html><head><style>body{font:15px/1.5 system-ui;margin:0;color:#1d1d1f}" +
+    "header{padding:20px 24px;border-bottom:1px solid #e5e5e5;font-weight:600}main{padding:24px}" +
+    ".cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}" +
+    ".card{border:1px solid #e5e5e5;border-radius:10px;padding:16px}" +
+    "button{font:inherit;padding:8px 14px;border-radius:8px;border:0;background:#1d1d1f;color:#fff}</style></head>" +
+    "<body><header>Quarterly report</header><main><p id=w></p><div class=cards><div class=card>Orders</div>" +
+    "<div class=card>Refunds</div><div class=card>Visits</div></div><p><button>Clicked 0 times</button></p></main>" +
+    "<script>const b=document.querySelector('button');let n=0;b.onclick=()=>{b.textContent=`Clicked ${++n} times`};" +
+    "const d=()=>{document.getElementById('w').textContent=`${innerWidth} px wide`};d();onresize=d</script></body></html>"
+)}`;
 
 const NOTEBOOK = JSON.stringify({
   nbformat: 4,
@@ -109,7 +123,7 @@ type Story = StoryObj;
 
 export const Table: Story = {
   tags: ["play-fn"],
-  render: () => <FileTablePreview text={CSV} delimiter="," />,
+  render: () => <FileTablePreview aria-label="agents.csv" text={CSV} delimiter="," />,
   play: async ({ canvasElement }) => {
     const table = canvasElement.querySelector('[data-slot="file-table-preview"]');
     await expect(table?.getAttribute("data-row-count")).toBe("2000");
@@ -131,6 +145,32 @@ export const Html: Story = {
     );
     await expect(frame?.contentDocument?.body.textContent).not.toContain("script ran");
   },
+};
+
+/** Scripts run, but in an opaque origin: the frame's document stays out of the app's reach. */
+export const HtmlLive: Story = {
+  tags: ["play-fn"],
+  render: () => <FileHtmlLivePreview src={LIVE_PAGE} title="report.html" />,
+  play: async ({ canvasElement }) => {
+    const preview = canvasElement.querySelector('[data-slot="file-html-live-preview"]');
+    await waitFor(() => expect(preview?.getAttribute("aria-busy")).toBe("false"));
+    await expect(canvasElement.querySelector("iframe")?.contentDocument).toBeNull();
+  },
+};
+
+export const HtmlLiveLight: Story = {
+  globals: { theme: "light" },
+  render: HtmlLive.render,
+};
+
+/** A phone-width layout, centered on the stage. */
+export const HtmlLiveNarrowPage: Story = {
+  render: () => <FileHtmlLivePreview src={LIVE_PAGE} title="report.html" pageWidth={390} />,
+};
+
+/** A page wider than the stage keeps its layout width and is drawn smaller. */
+export const HtmlLiveScaledPage: Story = {
+  render: () => <FileHtmlLivePreview src={LIVE_PAGE} title="report.html" pageWidth={1280} />,
 };
 
 export const Notebook: Story = {
@@ -157,6 +197,35 @@ export const Pdf: Story = {
       { timeout: 10_000 }
     );
   },
+};
+
+const receipt = new Blob([Uint8Array.from(atob(PDF_BASE64), char => char.charCodeAt(0))], {
+  type: "application/pdf",
+});
+
+/** Bytes that never arrive. */
+const pendingPdf: Blob = Object.assign(new Blob(), {
+  arrayBuffer: () => new Promise<ArrayBuffer>(() => undefined),
+});
+
+/** The first page's place shows in the pane while the document loads. */
+export const PdfLoading: Story = {
+  tags: ["play-fn"],
+  render: () => (
+    <FilePdfPreview blob={pendingPdf} workerFactory={createPdfWorker} title="report.pdf" />
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-slot="skeleton"]')).toBeVisible()
+    );
+  },
+};
+
+export const PdfFromBlob: Story = {
+  ...Pdf,
+  render: () => (
+    <FilePdfPreview blob={receipt} workerFactory={createPdfWorker} title="receipt.pdf" />
+  ),
 };
 
 export const Audio: Story = {

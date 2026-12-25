@@ -1,0 +1,628 @@
+// Invariant: which sessions the list shows, in which order, section, thread, and words. Owning layer:
+// the pure model of the list (view, threads, sections, items, filter, and row).
+import type { Locale } from "@compozy/i18n";
+
+import { fixtureLabelCatalog } from "@/data/fixture-session-details";
+import {
+  fixtureHomeSessions,
+  fixtureLabels,
+  fixtureSessionSummary,
+  fixtureStudioSessions,
+} from "@/data/fixture-sessions";
+import { FIXTURE_NOW, fixtureComputersByStatus, minutesAgo } from "@/data/fixtures";
+import { createMemoryStore } from "@/data/key-value-store";
+import { ALL_PROJECTS_ID } from "@/data/session-summary";
+import type { SessionSummary } from "@/data/sessions";
+
+import { filterChips, filterGroups } from "../session-filter-options";
+import {
+  NO_FILTER,
+  NO_LABEL,
+  filterCount,
+  filteredComputers,
+  matchFilter,
+  sessionMatcher,
+  toggleAutomation,
+  toggleFilter,
+  toggleUnlabeled,
+  type SessionListFilter,
+} from "../session-list-filter";
+import {
+  CHILD_LIMIT,
+  DEFAULT_FOLDS,
+  foldsAt,
+  sessionListItems,
+  toggleFold,
+  toggleMore,
+  type SessionFolds,
+} from "../session-list-items";
+import type { ComputerSessions } from "../session-list-model";
+import { rowView } from "../session-row-model";
+import { searchReads } from "../session-search-reads";
+import { sessionLayout, type SessionSection } from "../session-sections";
+import { listedSessions } from "../session-threads";
+import { DEFAULT_VIEW, type SessionView } from "../session-view";
+import { SessionViewStore } from "../session-view-store";
+
+const studio: ComputerSessions = {
+  computer: fixtureComputersByStatus.online,
+  sessions: fixtureStudioSessions,
+  live: true,
+  loaded: true,
+  nextCursor: null,
+};
+const home: ComputerSessions = {
+  computer: fixtureComputersByStatus.offline,
+  sessions: fixtureHomeSessions,
+  live: false,
+  loaded: true,
+  nextCursor: null,
+};
+const both = [studio, home];
+const labeled: ComputerSessions = { ...studio, labelCatalog: fixtureLabelCatalog };
+
+/** Needs you, Working, and Recent of every computer, the newest activity first. */
+const STATUS_VIEW: SessionView = {
+  ...DEFAULT_VIEW,
+  sort: "last_activity",
+  groupBy: "status",
+  computers: "together",
+};
+
+function sections(
+  computers: readonly ComputerSessions[],
+  filter: SessionListFilter = NO_FILTER,
+  search = "",
+  view = STATUS_VIEW
+) {
+  return sessionLayout({
+    computers: filteredComputers(computers, filter),
+    match: sessionMatcher(filter, search, "en"),
+    view,
+    now: FIXTURE_NOW,
+    locale: "en",
+  });
+}
+
+const threadsOf = ({ threads }: SessionSection) =>
+  threads.map(({ root, children }) =>
+    [root, ...children].map(({ session }) => session.id).join(" > ")
+  );
+
+/** Each section with its count and its threads, as "root > children". */
+function outline(...input: Parameters<typeof sections>) {
+  return sections(...input).map(section => [
+    `${section.title} ${section.count}`,
+    ...threadsOf(section),
+  ]);
+}
+
+/** The top sessions of a list without groups, in their order. */
+const orderOf = (computers: readonly ComputerSessions[], view: Partial<SessionView>) =>
+  sections(computers, NO_FILTER, "", {
+    ...DEFAULT_VIEW,
+    groupBy: "none",
+    computers: "together",
+    ...view,
+  }).flatMap(({ threads }) => threads.map(({ root }) => root.session.id));
+
+const session = (id: string, change: Partial<SessionSummary> = {}) =>
+  fixtureSessionSummary({ id, updated_at: minutesAgo(10), ...change });
+const child = (id: string, parent: string, change: Partial<SessionSummary> = {}) =>
+  session(id, { tree_parent_session_id: parent, ...change });
+const only = (...sessions: SessionSummary[]): ComputerSessions[] => [{ ...studio, sessions }];
+
+describe("session sections", () => {
+  it("Should group the sessions of every computer, the newest activity first (US-012)", () => {
+    expect(outline(both)).toEqual([
+      ["Needs you 3", "ses_refund_migration", "ses_ledger_v2", "ses_rollback"],
+      [
+        "Working 4",
+        "ses_replay > ses_replay_kiosko > ses_replay_early",
+        "ses_checkout",
+        "ses_backup",
+      ],
+      ["Recent 4", "ses_spei", "ses_images", "ses_router", "ses_retry"],
+    ]);
+  });
+
+  it("Should put a pinned thread first, also while it needs the user", () => {
+    const pinned = session("pinned", {
+      pinned_at: minutesAgo(1),
+      badge: "waiting-for-auth",
+      board_column: "needs_you",
+    });
+    expect(outline(only(session("other"), pinned))).toEqual([
+      ["Pinned 1", "pinned"],
+      ["Recent 1", "other"],
+    ]);
+  });
+
+  it("Should lift a thread when a child waits for an answer, but not when a child failed", () => {
+    const asks = { badge: "waiting-for-input", board_column: "needs_you" } as const;
+    const failed = { badge: "failed", board_column: "needs_you" } as const;
+    expect(outline(only(session("root"), child("asks", "root", asks)))).toEqual([
+      ["Needs you 1", "root > asks"],
+    ]);
+    expect(outline(only(session("root"), child("failed", "root", failed)))).toEqual([
+      ["Recent 1", "root > failed"],
+    ]);
+  });
+
+  it("Should keep a session whose parent is absent or points back at it", () => {
+    const rows = only(child("lost", "gone"), child("a", "b"), child("b", "a"));
+    expect(outline(rows)).toEqual([["Recent 3", "lost", "b", "a"]]);
+  });
+
+  it("Should show a fork on its own and an archived parent only with its child", () => {
+    const fork = session("fork", {
+      lineage: { kind: "fork", parent_session_id: "root" } as SessionSummary["lineage"],
+    });
+    expect(outline(only(session("root"), fork))).toEqual([["Recent 2", "root", "fork"]]);
+
+    const archived = session("archived", { archived_at: minutesAgo(5) });
+    const entry = { ...studio, sessions: [child("kept", "archived")], ancestors: [archived] };
+    expect(outline([entry])).toEqual([["Recent 2", "archived > kept"]]);
+    expect(outline([{ ...entry, sessions: [] }])).toEqual([]);
+  });
+});
+
+describe("session view", () => {
+  it("Should group by project in each computer, the newest session first, by default", () => {
+    const view = sections(both, NO_FILTER, "", DEFAULT_VIEW).map(({ title, sections: groups }) => [
+      title,
+      ...groups.map(group => [group.title, ...threadsOf(group)]),
+    ]);
+    expect(view).toEqual([
+      [
+        "Studio MacBook Pro",
+        [
+          "platform",
+          "ses_replay > ses_replay_kiosko > ses_replay_early",
+          "ses_refund_migration",
+          "ses_ledger_v2",
+          "ses_spei",
+          "ses_rollback",
+          "ses_retry",
+        ],
+        ["storefront", "ses_checkout", "ses_images"],
+      ],
+      ["Home iMac", ["home-lab", "ses_backup", "ses_router"]],
+    ]);
+  });
+
+  it("Should not move a row by creation or by name when a session gets a message", () => {
+    const at = (created: number, updated = created) => ({
+      created_at: minutesAgo(created),
+      updated_at: minutesAgo(updated),
+    });
+    const before = only(
+      session("new", { name: "Zebra", ...at(10) }),
+      session("old", { name: "Apple", ...at(90) })
+    );
+    const after = only(
+      session("new", { name: "Zebra", ...at(10) }),
+      session("old", { name: "Apple", ...at(90, 0), badge: "waiting-for-input" }),
+      child("reply", "old", at(0))
+    );
+    for (const [computers, active] of [
+      [before, "new"],
+      [after, "old"],
+    ] as const) {
+      expect(orderOf(computers, { sort: "created" })).toEqual(["new", "old"]);
+      expect(orderOf(computers, { sort: "name" })).toEqual(["old", "new"]);
+      expect(orderOf(computers, { sort: "last_activity" })[0]).toBe(active);
+      expect(orderOf(computers, { sort: "attention" })[0]).toBe(active);
+    }
+  });
+
+  it("Should join the sessions of two computers in the chosen order", () => {
+    const row = (id: string, name: string, minutes: number) =>
+      session(id, { name, updated_at: minutesAgo(minutes) });
+    const two = [
+      { ...studio, sessions: [row("s1", "Bravo", 10), row("s2", "Delta", 30)] },
+      { ...home, sessions: [row("h1", "Alpha", 20), row("h2", "Charlie", 40)] },
+    ];
+    expect(orderOf(two, { sort: "created" })).toEqual(["s1", "h1", "s2", "h2"]);
+    expect(orderOf(two, { sort: "name" })).toEqual(["h1", "s1", "h2", "s2"]);
+  });
+
+  it("Should sort by one label order when two computers have different ones", () => {
+    const { labels, ...catalog } = fixtureLabelCatalog;
+    const reversed = labels.map(label => ({ ...label, position: labels.length - label.position }));
+    const priorities = (from: typeof labels) =>
+      from.filter(label => /urgent|high/i.test(label.name));
+    const rows = (prefix: string, from: typeof labels) =>
+      priorities(from).map(label =>
+        session(`${prefix}_${label.name.toLowerCase()}`, { session_labels: [label] })
+      );
+    const two = [
+      { ...labeled, sessions: rows("s", labels) },
+      {
+        ...home,
+        labelCatalog: { ...catalog, labels: reversed },
+        sessions: rows("h", reversed),
+      },
+    ];
+    const order = orderOf(two, { labelSort: "single:priority" });
+    expect(order.map(id => id.split("_")[1])).toEqual(["urgent", "urgent", "high", "high"]);
+  });
+
+  it("Should group and sort by the labels of a group, in the order of the catalog", () => {
+    const twice = session("twice", {
+      session_labels: [fixtureLabels.storefront, fixtureLabels.payments],
+    });
+    const plain = session("plain", { updated_at: minutesAgo(5) });
+    const urgent = session("urgent", { session_labels: [fixtureLabels.urgent] });
+    const computers = [{ ...labeled, sessions: [plain, urgent, twice, child("part", "twice")] }];
+    const byArea = { ...DEFAULT_VIEW, labelGroup: "multiple:area" };
+    expect(outline(computers, NO_FILTER, "", byArea)).toEqual([
+      ["Payments 1", "twice > part"],
+      ["Storefront 1", "twice > part"],
+      ["No Area 2", "plain", "urgent"],
+    ]);
+    // The thread is in two groups, and each row of the list still has its own key.
+    const keys = sessionListItems(
+      sections(computers, NO_FILTER, "", byArea),
+      foldsAt("expanded")
+    ).map(({ key }) => key);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    expect(orderOf(computers, { labelSort: "single:priority" })).toEqual([
+      "urgent",
+      "plain",
+      "twice",
+    ]);
+  });
+
+  it("Should use the default while no session or computer can serve the choice", () => {
+    const view = { ...DEFAULT_VIEW, labelGroup: "multiple:gone" };
+    expect(outline(only(session("a")), NO_FILTER, "", view)).toEqual([["platform 1", "a"]]);
+    const byProfile: SessionView = { ...DEFAULT_VIEW, groupBy: "profile" };
+    const work = session("work", { profile_name: "Work" });
+    const personal = session("personal", { profile_name: "Personal" });
+    expect(outline(only(work), NO_FILTER, "", byProfile)).toEqual([["platform 1", "work"]]);
+    expect(outline(only(work, personal), NO_FILTER, "", byProfile)).toEqual([
+      ["Personal 1", "personal"],
+      ["Work 1", "work"],
+    ]);
+  });
+
+  it("Should keep a project named none apart from the sessions without a project", () => {
+    const named = session("named", { workspace_name: "none" });
+    const lost = session("lost", { workspace_name: null, workspace_path: null });
+    expect(outline(only(named, lost), NO_FILTER, "", DEFAULT_VIEW)).toEqual([
+      ["none 1", "named"],
+      ["No Project 1", "lost"],
+    ]);
+  });
+
+  it("Should keep the view after a restart, and drop a value that it does not know", () => {
+    const storage = createMemoryStore();
+    new SessionViewStore(storage).change({ sort: "name", folds: "collapsed" });
+    const kept = { ...DEFAULT_VIEW, sort: "name", folds: "collapsed" };
+    expect(new SessionViewStore(storage).getSnapshot()).toEqual(kept);
+
+    storage.set("sessions.view", JSON.stringify({ ...kept, sort: "manual" }));
+    expect(new SessionViewStore(storage).getSnapshot()).toEqual({ ...kept, sort: "created" });
+    storage.set("sessions.view", "not JSON");
+    expect(new SessionViewStore(storage).getSnapshot()).toEqual(DEFAULT_VIEW);
+  });
+});
+
+describe("session threads", () => {
+  const children = Array.from({ length: CHILD_LIMIT + 2 }, (_, index) =>
+    child(`child_${index}`, "root", { updated_at: minutesAgo(20 + index) })
+  );
+  const late = child("late", "root", {
+    updated_at: minutesAgo(90),
+    badge: "running",
+    board_column: "working",
+  });
+  const thread = only(session("root"), ...children, late);
+  const root = `${studio.computer.computer.id}:root`;
+
+  const opened = toggleFold(DEFAULT_FOLDS, root, false);
+
+  const rowsOf = (
+    folds: SessionFolds,
+    { computers = thread, filter = NO_FILTER, search = "" } = {}
+  ) =>
+    sessionListItems(
+      sections(computers, filter, search, DEFAULT_VIEW),
+      folds,
+      search !== ""
+    ).flatMap(item => {
+      if (item.kind === "session") return [item.row.session.id];
+      return item.kind === "more" ? [`more ${item.hidden}`] : [];
+    });
+
+  it("Should fold every thread and open every group by default", () => {
+    expect(rowsOf(DEFAULT_FOLDS)).toEqual(["root"]);
+    expect(rowsOf(foldsAt("collapsed"))).toEqual([]);
+    expect(rowsOf(foldsAt("expanded"))).toContain("child_0");
+    // The user opens one group of a folded list. Its threads stay folded.
+    const [group] = sections(thread, NO_FILTER, "", DEFAULT_VIEW);
+    expect(rowsOf(toggleFold(foldsAt("collapsed"), group!.key, false))).toEqual(["root"]);
+  });
+
+  it("Should never hide an active child behind Show more", () => {
+    const first = ["root", "child_0", "child_1", "child_2", "child_3", "child_4", "child_5"];
+    expect(rowsOf(opened)).toEqual([...first, "late", "more 2"]);
+    const all = [...first, "child_6", "child_7", "late", "more 0"];
+    expect(rowsOf(toggleMore(opened, root))).toEqual(all);
+  });
+
+  it("Should open a folded group and thread when a search or a filter finds a child", () => {
+    const [named, ...others] = children;
+    const found = { ...named!, name: "Check the ledger", agent_name: "checker" };
+    const computers = only(session("root"), found, ...others);
+    const folded = foldsAt("collapsed");
+    expect(rowsOf(folded, { computers, search: "ledger" })).toEqual(["root", "child_0"]);
+    const filter = toggleFilter(NO_FILTER, "agent", "checker");
+    expect(rowsOf(DEFAULT_FOLDS, { computers, filter })).toEqual(["root", "child_0"]);
+    expect(rowsOf(folded, { computers, filter })).toEqual(["root", "child_0"]);
+    // The folds of the user come back with the full list.
+    expect(rowsOf(folded, { computers })).toEqual([]);
+  });
+
+  it("Should show the strongest state of folded children on their parent", () => {
+    const [working] = sections([studio]).filter(({ key }) => key === "status:working");
+    const replay = working!.threads[0]!;
+    const view = (open: boolean) =>
+      rowView(replay.root, {
+        child: false,
+        branch: { count: 2, open, signal: replay.childSignal },
+        now: FIXTURE_NOW,
+        locale: "en",
+      });
+    expect(view(true)).toMatchObject({ glyph: "running", needsYou: false });
+    expect(view(false).glyph).toBe("failed");
+    expect(view(false).accessibilityLabel).toContain("Working, failed below");
+  });
+});
+
+describe("session filter", () => {
+  const found = (filter: SessionListFilter, search = "") =>
+    outline(both, filter, search).flatMap(([, ...threads]) => threads);
+
+  it("Should find words in the title, the project, the pull request, and the computer", () => {
+    expect(found(NO_FILTER, "kiosko")).toEqual(["ses_replay > ses_replay_kiosko"]);
+    expect(found(NO_FILTER, "STOREFRONT checkout")).toEqual(["ses_checkout"]);
+    expect(found(NO_FILTER, "#418")).toEqual(["ses_refund_migration"]);
+    expect(found(NO_FILTER, "imac router")).toEqual(["ses_router"]);
+    expect(found(NO_FILTER, "no such session")).toEqual([]);
+  });
+
+  it("Should join the facets with AND and the values of one facet with OR", () => {
+    const storefront = toggleFilter(NO_FILTER, "project", "storefront");
+    expect(found(storefront)).toEqual(["ses_checkout", "ses_images"]);
+    expect(found(toggleFilter(storefront, "model", "cursor/*"))).toEqual(["ses_checkout"]);
+    const homes = toggleFilter(storefront, "project", "home-lab");
+    expect(found(homes)).toEqual(["ses_checkout", "ses_backup", "ses_images", "ses_router"]);
+    expect(filterCount(homes)).toBe(1);
+    expect(toggleFilter(homes, "project", "home-lab")).toEqual(storefront);
+  });
+
+  it("Should drop the sessions of a facet with is not", () => {
+    const notPlatform = matchFilter(
+      toggleFilter(NO_FILTER, "project", "platform"),
+      "project",
+      "is_not"
+    );
+    expect(found(notPlatform)).toEqual(["ses_checkout", "ses_backup", "ses_images", "ses_router"]);
+    expect(found(toggleFilter(notPlatform, "agent", "frontend"))).toEqual([
+      "ses_checkout",
+      "ses_images",
+    ]);
+    const [chip] = filterChips(filterGroups(both, notPlatform, "en"), notPlatform, "en");
+    expect(chip?.label).toBe("Project is not platform");
+    // The last value leaves, and the facet filters nothing.
+    expect(sessionMatcher(chip!.without, "", "en")).toBeNull();
+  });
+
+  it("Should find the kinds of a session and the sessions without a label", () => {
+    const sub = child("sub", "root", {
+      lineage: { spawn_role: "subagent" } as SessionSummary["lineage"],
+    });
+    const part = session("part", {
+      lineage: { parent_session_id: "root" } as SessionSummary["lineage"],
+    });
+    const tagged = session("tagged", { session_labels: [fixtureLabels.urgent] });
+    const computers = [{ ...labeled, sessions: [session("root"), part, sub, tagged] }];
+    const ids = (filter: SessionListFilter) => {
+      const { rows } = listedSessions(computers, FIXTURE_NOW, "en");
+      const match = sessionMatcher(filter, "", "en")!;
+      return rows
+        .filter(match.finds)
+        .map(row => row.session.id)
+        .sort();
+    };
+    expect(ids(toggleFilter(NO_FILTER, "type", "root"))).toEqual(["root", "tagged"]);
+    expect(ids(toggleFilter(NO_FILTER, "type", "child"))).toEqual(["part"]);
+    expect(ids(toggleFilter(NO_FILTER, "type", "subagent"))).toEqual(["sub"]);
+    // A continuation shows under its parent, and the computer counts it as a session of its own.
+    const next = child("next", "root", {
+      lineage: { kind: "continue", parent_session_id: "part" } as SessionSummary["lineage"],
+    });
+    const isRoot = toggleFilter(NO_FILTER, "type", "root");
+    expect(outline(only(session("root"), next), isRoot)).toEqual([["Recent 2", "root > next"]]);
+
+    const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
+    expect(ids(urgent)).toEqual(["tagged"]);
+    const noPriority = toggleFilter(urgent, "label:single:priority", NO_LABEL);
+    expect(ids(noPriority)).toEqual(["part", "root", "sub"]);
+    // "No labels" takes the place of every label.
+    expect(ids(toggleUnlabeled(urgent))).toEqual(["part", "root", "sub"]);
+    expect(filterCount(toggleUnlabeled(urgent))).toBe(1);
+  });
+
+  it("Should keep one computer at a time (US-012.AC-3)", () => {
+    const onStudio = toggleFilter(NO_FILTER, "computer", "cmp_studio");
+    expect(found(toggleFilter(onStudio, "computer", "cmp_home"))).toEqual([
+      "ses_backup",
+      "ses_router",
+    ]);
+  });
+
+  it("Should offer only facets with a choice, and keep a chosen value without sessions", () => {
+    const facets = (computers: ComputerSessions[], filter = NO_FILTER) =>
+      filterGroups(computers, filter, "en").map(({ facet, options }) => [
+        facet,
+        ...options.map(option => option.name),
+      ]);
+    const types = ["type", "Started by you", "Child session", "Subagent", "Always-on"];
+    expect(facets([home])).toEqual([
+      types,
+      ["agent", "claude", "codex"],
+      ["model", "Claude Code", "Opus 5.6", "Codex", "gpt-6.3"],
+    ]);
+    expect(facets(only(session("a")), toggleFilter(NO_FILTER, "project", "gone"))).toEqual([
+      types,
+      ["project", "platform", "gone"],
+    ]);
+    // A label facet in use stays when its labels are archived, and when its group is gone.
+    const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
+    const archived = fixtureLabelCatalog.labels.map(label => ({ ...label, archived: true }));
+    const withoutLabels = {
+      ...labeled,
+      labelCatalog: { ...fixtureLabelCatalog, labels: archived },
+    };
+    const entry = { ...withoutLabels, sessions: [session("a")] };
+    expect(facets([entry])).toEqual([types]);
+    expect(facets([entry], urgent)).toEqual([
+      ["label:single:priority", "No Priority", "urgent"],
+      types,
+    ]);
+    const [gone] = filterChips(filterGroups(only(session("a")), urgent, "en"), urgent, "en");
+    expect(gone?.label).toBe("urgent");
+    expect(sessionMatcher(gone!.without, "", "en")).toBeNull();
+    // The labels and the projects of the computer count, also without a loaded session.
+    const projects = [
+      { id: "ws_platform", name: "platform" },
+      { id: "ws_docs", name: "docs" },
+    ];
+    expect(facets([{ ...labeled, sessions: [session("a")], projects }])).toEqual([
+      ["label:single:priority", "Urgent", "High", "Normal", "No Priority"],
+      ["label:multiple:area", "Payments", "Storefront", "No Area"],
+      ["label:", "Release"],
+      types,
+      ["project", "docs", "platform"],
+    ]);
+  });
+
+  it("Should keep the choice of a session without a project when the language changes", () => {
+    const computers = only(
+      session("a"),
+      session("b", { workspace_id: ALL_PROJECTS_ID, workspace_name: null })
+    );
+    const names = (filter: SessionListFilter, locale: Locale) =>
+      filterGroups(computers, filter, locale).find(({ facet }) => facet === "project")?.options;
+    expect(names(NO_FILTER, "pt-BR")).toEqual([
+      { value: ALL_PROJECTS_ID, name: "Todos os projetos" },
+      { value: "platform", name: "platform" },
+    ]);
+    const chosen = toggleFilter(NO_FILTER, "project", ALL_PROJECTS_ID);
+    expect(names(chosen, "en")).toContainEqual({ value: ALL_PROJECTS_ID, name: "All projects" });
+    const { rows } = listedSessions(computers, FIXTURE_NOW, "en");
+    const matches = sessionMatcher(chosen, "", "en")!;
+    expect(rows.filter(matches.finds).map(row => row.session.id)).toEqual(["b"]);
+  });
+
+  it("Should ask only a live computer with more pages, by its own IDs", () => {
+    const paged = [{ ...labeled, nextCursor: "page_2" }, home];
+    const reads = (computers: ComputerSessions[], filter: SessionListFilter, search = "") =>
+      searchReads(computers, filter, search, DEFAULT_VIEW);
+    const platform = toggleFilter(NO_FILTER, "project", "platform");
+    expect(reads(both, platform)).toEqual([]);
+    expect(reads(paged, NO_FILTER, " ")).toEqual([]);
+    expect(reads(paged, platform, " refund ")).toEqual([
+      {
+        computerId: "cmp_studio",
+        order: { sort: "created" },
+        query: { text: "refund", projects: { match: "is", values: ["ws_platform"] } },
+      },
+    ]);
+    // The computer has no such project. "is" finds nothing there, and "is not" drops nothing.
+    const homeLab = toggleFilter(NO_FILTER, "project", "home-lab");
+    expect(reads(paged, homeLab)).toEqual([]);
+    expect(reads(paged, matchFilter(homeLab, "project", "is_not"))).toEqual([
+      { computerId: "cmp_studio", order: { sort: "created" }, query: {} },
+    ]);
+    const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
+    expect(reads(paged, matchFilter(urgent, "label:single:priority", "is_not"))).toMatchObject([
+      { query: { excludedLabelIds: ["lbl_urgent"] } },
+    ]);
+  });
+
+  it("Should ask a fully loaded computer for the sessions that the list leaves out", () => {
+    const queries = (filter: SessionListFilter, search = "") =>
+      searchReads(both, filter, search, DEFAULT_VIEW).map(({ query }) => query);
+    // Subagents and automation runs are not in the pages of the list.
+    expect(queries(NO_FILTER, "refund")).toEqual([{ text: "refund" }]);
+    expect(queries(toggleFilter(NO_FILTER, "type", "subagent"))).toEqual([
+      { kinds: { match: "is", values: ["subagent"] } },
+    ]);
+    expect(queries(toggleAutomation(NO_FILTER))).toEqual([{ automation: true }]);
+  });
+});
+
+describe("session row", () => {
+  const viewOf = (id: string, locale: Locale = "en", computers = both) => {
+    const { rows } = listedSessions(computers, FIXTURE_NOW, locale);
+    const row = rows.find(item => item.session.id === id);
+    return rowView(row!, { child: false, branch: null, now: FIXTURE_NOW, locale });
+  };
+
+  it("Should say what the session waits for, in words", () => {
+    const view = viewOf("ses_refund_migration");
+    expect(view).toMatchObject({ needsYou: true, glyph: "attention", time: "3m" });
+    expect(view.accessibilityLabel).toMatch(
+      /^Ship the Mexico partial-refund fix, platform · Studio MacBook Pro, Needs your approval, /
+    );
+    expect(view.accessibilityLabel).toContain("Pull request 418");
+  });
+
+  it("Should name a failed last turn as the cause", () => {
+    const { rows } = listedSessions(both, FIXTURE_NOW, "en");
+    const row = rows.find(item => item.session.id === "ses_refund_migration")!;
+    const session = { ...row.session, badge: "needs-attention", attention: "turn_failed" } as const;
+    const view = rowView(
+      { ...row, session },
+      { child: false, branch: null, now: FIXTURE_NOW, locale: "en" }
+    );
+    expect(view.accessibilityLabel).toContain("Turn failed");
+  });
+
+  it("Should draw the last known state of an offline computer without activity", () => {
+    expect(viewOf("ses_backup")).toMatchObject({
+      glyph: "idle",
+      needsYou: false,
+      detail: { text: "Offline · last seen 42 min ago", tone: "quiet" },
+    });
+  });
+
+  it("Should name each cause of a stop in the grammar of the language", () => {
+    const stuck = session("stuck", {
+      badge: "needs-attention",
+      supervision: {
+        sources: [
+          { kind: "tool_running", state: "attention" },
+          { kind: "active_child", state: "stale" },
+        ],
+      } as SessionSummary["supervision"],
+    });
+    expect(viewOf("stuck", "en", only(stuck)).detail.text).toBe(
+      "Needs attention · Running tool is blocked (+1)"
+    );
+    expect(viewOf("stuck", "pt-BR", only(stuck)).detail.text).toBe(
+      "Requer atenção · Bloqueio em ferramenta em execução (+1)"
+    );
+  });
+
+  it("Should show two labels and count the others", () => {
+    const view = viewOf("ses_images");
+    expect(view.labels.map(label => label.name)).toEqual(["Storefront", "Urgent"]);
+    expect(view.moreLabels).toBe(1);
+  });
+});

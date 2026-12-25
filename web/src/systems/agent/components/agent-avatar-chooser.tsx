@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Dices } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -19,7 +22,7 @@ import {
 
 import {
   PROFILE_EMOJIBASE_URL,
-  PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
   useProfileIconCatalog,
 } from "@/systems/profiles";
@@ -40,9 +43,19 @@ const SYMBOL_COLOR = "#2aa8a8";
 
 type Mode = "generated" | "symbol";
 
-const MODE_ITEMS = [
-  { value: "generated" as const, label: "Character" },
-  { value: "symbol" as const, label: "Icon or emoji" },
+const MODE_ITEMS = (locale: Locale) => [
+  {
+    value: "generated" as const,
+    get label() {
+      return m.agent_character({}, { locale });
+    },
+  },
+  {
+    value: "symbol" as const,
+    get label() {
+      return m.agent_icon_or_emoji({}, { locale });
+    },
+  },
 ];
 
 function seedOf(appearance: AgentAvatarAppearance) {
@@ -62,6 +75,8 @@ function CharacterPane({
   name: string;
   onChange: (next: AgentAvatarAppearance) => void;
 }) {
+  const locale = useLocale();
+
   const seed = seedOf(appearance);
   const { color } = appearance;
   const picks = Array.from({ length: SHUFFLE_PICKS }, (_, index) => `${seed}.${index}`);
@@ -70,7 +85,10 @@ function CharacterPane({
       <div className="grid grid-cols-3 gap-2">
         {picks.map(pick => (
           <button
-            aria-label={`Pick this face for ${name || "your agent"}`}
+            aria-label={m.agent_pick_this_face_for_value(
+              { value: name || m.agent_your_agent({}, { locale }) },
+              { locale }
+            )}
             className="grid h-20 place-items-center rounded-md bg-sunken outline-none hover:bg-hover focus-visible:shadow-focus-ring"
             key={pick}
             onClick={() => onChange(generated(pick, color))}
@@ -78,7 +96,7 @@ function CharacterPane({
           >
             <AgentMark
               appearance={generated(pick, color)}
-              label={name || "New agent"}
+              label={name || m.agent_new_agent({}, { locale })}
               quietIdle
               size={52}
             />
@@ -92,10 +110,10 @@ function CharacterPane({
         variant="secondary"
       >
         <Dices aria-hidden="true" />
-        Show me more
+        {m.agent_show_me_more({}, { locale })}
       </Button>
       <fieldset className="flex flex-wrap items-center justify-between gap-1">
-        <legend className="sr-only">Color</legend>
+        <legend className="sr-only">{m.agent_color({}, { locale })}</legend>
         <Button
           aria-pressed={color === undefined}
           onClick={() => onChange(generated(seed, undefined))}
@@ -103,9 +121,9 @@ function CharacterPane({
           type="button"
           variant={color === undefined ? "secondary" : "ghost"}
         >
-          Auto
+          {m.agent_auto({}, { locale })}
         </Button>
-        {PROFILE_IDENTITY_SWATCHES.map(swatch => (
+        {profileIdentitySwatches(locale).map(swatch => (
           <button
             aria-label={swatch.label}
             aria-pressed={color === swatch.value}
@@ -131,6 +149,7 @@ function SymbolPane({
   appearance: AgentAvatarAppearance;
   onChange: (next: AgentAvatarAppearance) => void;
 }) {
+  const locale = useLocale();
   const { resolvedTheme } = useThemePreference();
   const catalog = useProfileIconCatalog();
   const color = appearance.color ?? SYMBOL_COLOR;
@@ -150,7 +169,7 @@ function SymbolPane({
       onSymbolChange={next => commit(next, color)}
       spriteUrl={PROFILE_SPRITE_URL}
       surface={identitySurfaceFor(resolvedTheme)}
-      swatches={PROFILE_IDENTITY_SWATCHES}
+      swatches={profileIdentitySwatches(locale)}
       symbol={symbol}
     />
   );
@@ -166,6 +185,8 @@ export function AgentAvatarChooser({
   name: string;
   onChange: (next: AgentAvatarAppearance) => void;
 }) {
+  const locale = useLocale();
+
   const [mode, setMode] = useState<Mode>(
     appearance.avatar === "generated" ? "generated" : "symbol"
   );
@@ -175,20 +196,25 @@ export function AgentAvatarChooser({
         <PopoverTrigger
           render={
             <button
-              aria-label="Change how your agent looks"
+              aria-label={m.agent_change_how_your_agent_looks({}, { locale })}
               className="group grid size-full place-items-center rounded-2xl outline-none hover:bg-hover focus-visible:shadow-focus-ring data-popup-open:bg-hover"
               data-testid="agent-create-avatar"
               type="button"
             />
           }
         >
-          <AgentMark appearance={appearance} label={name || "New agent"} quietIdle size={FACE} />
+          <AgentMark
+            appearance={appearance}
+            label={name || m.agent_new_agent({}, { locale })}
+            quietIdle
+            size={FACE}
+          />
         </PopoverTrigger>
         <PopoverContent
           align="start"
           className="flex w-80 max-w-(--available-width) flex-col gap-4 p-3"
         >
-          <PillGroup items={MODE_ITEMS} onChange={setMode} size="md" value={mode} />
+          <PillGroup items={MODE_ITEMS(locale)} onChange={setMode} size="md" value={mode} />
           {mode === "generated" ? (
             <CharacterPane appearance={appearance} name={name} onChange={onChange} />
           ) : (
@@ -200,7 +226,7 @@ export function AgentAvatarChooser({
         <TooltipTrigger
           render={
             <Button
-              aria-label="Shuffle"
+              aria-label={m.agent_shuffle({}, { locale })}
               className="absolute right-0 bottom-0 rounded-full bg-surface-2 shadow-card hover:bg-selected"
               onClick={() =>
                 onChange(generated(nextAgentAvatarSeed(seedOf(appearance)), appearance.color))
@@ -213,7 +239,7 @@ export function AgentAvatarChooser({
             </Button>
           }
         />
-        <TooltipContent>Shuffle</TooltipContent>
+        <TooltipContent>{m.agent_shuffle({}, { locale })}</TooltipContent>
       </Tooltip>
     </div>
   );

@@ -21,7 +21,7 @@ func skillExposureSuccessBundle(success skillExposureSuccess) outputBundle {
 		jsonValue: jsonValue,
 		human: func() (string, error) {
 			if success.Action != skillExposeAction && success.Action != skillUnexposeAction {
-				return "", fmt.Errorf("cli: unsupported skill exposure action %q", success.Action)
+				return "", cliErrorf("cli: unsupported skill exposure action %q", success.Action)
 			}
 			lines := make([]string, 0, len(success.Results))
 			for _, result := range success.Results {
@@ -32,12 +32,15 @@ func skillExposureSuccessBundle(success skillExposureSuccess) outputBundle {
 				switch success.Action {
 				case skillExposeAction:
 					if success.Preexisting[result.Target] {
-						lines = append(lines, fmt.Sprintf("already exposed: %s → %s (no change)", success.Name, path))
+						lines = append(
+							lines,
+							fmt.Sprintf(humanLabel("already exposed: %s → %s (no change)"), success.Name, path),
+						)
 					} else {
-						lines = append(lines, fmt.Sprintf("exposed %s → %s", success.Name, path))
+						lines = append(lines, fmt.Sprintf(humanLabel("exposed %s → %s"), success.Name, path))
 					}
 				case skillUnexposeAction:
-					lines = append(lines, fmt.Sprintf("unexposed %s ← %s", success.Name, path))
+					lines = append(lines, fmt.Sprintf(humanLabel("unexposed %s ← %s"), success.Name, path))
 				}
 			}
 			return strings.Join(lines, "\n"), nil
@@ -65,7 +68,7 @@ func skillCreateExposureBundle(
 		if err != nil {
 			return "", err
 		}
-		return "created " + relativeFile + "\n" + rendered, nil
+		return humanLabel("created ") + relativeFile + "\n" + rendered, nil
 	}
 	exposureToon := bundle.toon
 	bundle.toon = func() (string, error) {

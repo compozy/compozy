@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ type SessionOptions struct {
 	RequireApproval bool
 	MaxScopes       []remoteproto.Scope
 	Report          func(remoteproto.ControlType, uint64, any)
+	Logger          *slog.Logger
 }
 
 // Sessions serializes host writes and publishes authorization separately from SQLite writer admission.
@@ -33,6 +35,10 @@ type Sessions struct {
 	proofs   *remoteproto.DPoPVerifier
 	now      func() time.Time
 	report   func(remoteproto.ControlType, uint64, any)
+	logger   *slog.Logger
+
+	mintMu      sync.Mutex
+	mintResults map[remoteproto.DeviceID]string
 
 	serial             sync.Mutex
 	security           *remoteproto.SecurityState
@@ -44,9 +50,17 @@ type Sessions struct {
 	locallyRevoked     map[remoteproto.DeviceID]bool
 	retiredSigningKeys map[string]bool
 
-	mu        sync.RWMutex
-	admission admissionState
-	live      map[*liveRequest]struct{}
+	mu              sync.RWMutex
+	admission       admissionState
+	live            map[*liveRequest]struct{}
+	revokedSessions map[string]revokedSession
+	minCommitEpoch  uint64
+}
+
+type revokedSession struct {
+	device    remoteproto.DeviceID
+	reason    error
+	expiresAt time.Time
 }
 
 type sessionPolicy struct {
@@ -55,11 +69,15 @@ type sessionPolicy struct {
 }
 
 type admissionState struct {
-	snapshot remoteproto.SecuritySnapshot
-	lease    remoteproto.EntitlementLease
-	policy   sessionPolicy
-	blocked  bool
-	enabled  bool
+	// accessConfirmedAt is the later of the last applied snapshot and the last successful
+	// control ping while the link is ready. It is zero after a restart until the link is ready.
+	accessConfirmedAt time.Time
+	snapshot          remoteproto.SecuritySnapshot
+	pending           *remoteproto.SecuritySnapshot
+	lease             remoteproto.EntitlementLease
+	policy            sessionPolicy
+	blocked           bool
+	enabled           bool
 }
 
 var _ SessionStore = (*Sessions)(nil)
@@ -73,11 +91,12 @@ func NewSessions(
 ) (*Sessions, error) {
 	sessions := &Sessions{
 		store: store, identity: identity, verifier: verifier, proofs: remoteproto.NewDPoPVerifier(),
-		now: opts.Now, report: opts.Report, snapshotChanged: make(chan struct{}),
-		security:       remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
-		policy:         sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
-		locallyRevoked: make(map[remoteproto.DeviceID]bool),
-		live:           make(map[*liveRequest]struct{}),
+		now: opts.Now, report: opts.Report, logger: opts.Logger, snapshotChanged: make(chan struct{}),
+		security:        remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
+		policy:          sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
+		locallyRevoked:  make(map[remoteproto.DeviceID]bool),
+		live:            make(map[*liveRequest]struct{}),
+		revokedSessions: make(map[string]revokedSession),
 	}
 	if sessions.now == nil {
 		sessions.now = time.Now
@@ -119,7 +138,7 @@ func (s *Sessions) Mint(ctx context.Context, in MintInput) (MintResult, error) {
 	if in.Proof.Listener.Route() != grant.Route || in.Proof.Browser != grant.Browser {
 		return MintResult{}, ErrRouteMismatch
 	}
-	return s.mintWhenReady(ctx, grant)
+	return s.mintLogged(ctx, grant)
 }
 
 func (s *Sessions) verifyMintGrant(ctx context.Context, token string, now time.Time) (remoteproto.GrantClaims, error) {
@@ -203,6 +222,13 @@ func (s *Sessions) commitMint(
 	if !ok || s.locallyRevoked[grant.Subject] {
 		return MintResult{}, ErrDeviceRevoked
 	}
+	kind := state.deviceKind(grant.Subject)
+	if err := accessFresh(kind, state.accessConfirmedAt, now); err != nil {
+		return MintResult{}, err
+	}
+	if err := admitMobileRoute(kind, grant.Route); err != nil {
+		return MintResult{}, err
+	}
 	credential, err := GenerateOpaqueSecret(rand.Reader, "rc_")
 	if err != nil {
 		return MintResult{}, err
@@ -269,8 +295,7 @@ func (s *Sessions) authenticate(
 	if !ValidOpaqueSecret(credential, "rc_") {
 		return Principal{}, ErrSessionInvalid
 	}
-	s.serial.Lock()
-	defer s.serial.Unlock()
+	// The row and the proof need no serial lock, so a slow host write does not delay remote requests.
 	session, err := s.store.RemoteSession(ctx, sha256.Sum256([]byte(credential)))
 	if errors.Is(err, ErrMissing) {
 		return Principal{}, ErrSessionInvalid
@@ -290,20 +315,24 @@ func (s *Sessions) authenticate(
 			return Principal{}, err
 		}
 	}
-	if err := s.checkDevice(ctx, session); err != nil {
+	if err := s.checkApproval(ctx, session); err != nil {
 		return Principal{}, err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := s.admission.check(session, now); err != nil {
-		return Principal{}, err
-	}
-	scopes := make(map[remoteproto.Scope]bool, len(session.Scopes))
+	principal := Principal{DeviceID: session.DeviceID, SessionID: session.ID, Route: session.Route,
+		Scopes:  make(map[remoteproto.Scope]bool, len(session.Scopes)),
+		Browser: session.Browser, session: session, proof: proof.Token}
 	for _, scope := range session.Scopes {
-		scopes[scope] = true
+		principal.Scopes[scope] = true
 	}
-	return Principal{DeviceID: session.DeviceID, SessionID: session.ID, Scopes: scopes, Route: session.Route,
-		Browser: session.Browser, session: session, epoch: s.admission.snapshot.SecurityEpoch, proof: proof.Token}, nil
+	err = s.whenSettled(s.mu.RLocker(), func() error {
+		principal.Kind = s.admission.deviceKind(session.DeviceID)
+		principal.epoch = s.admission.snapshot.SecurityEpoch
+		return s.admitLocked(session, now)
+	})
+	if err != nil {
+		return Principal{}, err
+	}
+	return principal, nil
 }
 
 func (s *Sessions) emit(kind remoteproto.ControlType, payload any) {
@@ -327,27 +356,46 @@ func (s admissionState) entitled(route remoteproto.RouteKind, now time.Time) err
 }
 
 func (s admissionState) check(session Session, now time.Time) error {
+	return s.checkState(session, now, false)
+}
+
+func (s admissionState) checkCommit(session Session, now time.Time) error {
+	return s.checkState(session, now, true)
+}
+
+func (s admissionState) checkState(session Session, now time.Time, allowPending bool) error {
+	if allowPending && s.pending != nil {
+		if !s.pending.Linked || !s.pending.Allows(session.DeviceID, session.JKT, session.Scopes) {
+			return ErrDeviceRevoked
+		}
+	}
 	if s.snapshot.Linked && !s.allows(session) {
 		return ErrDeviceRevoked
 	}
 	if !now.Before(session.ExpiresAt) {
 		return ErrSessionExpired
 	}
-	if s.blocked {
+	if s.blocked && (!allowPending || s.pending == nil) {
 		return ErrSnapshotPending
 	}
 	if err := s.entitled(session.Route, now); err != nil {
 		return err
 	}
+	// A known revocation wins over a stale confirmation: the phone must sign out, not retry.
 	if session.Revoked {
 		return ErrDeviceRevoked
 	}
-	return nil
+	return accessFresh(s.deviceKind(session.DeviceID), s.accessConfirmedAt, now)
+}
+
+// deviceKind reads the device kind from the applied snapshot on every call (missing → mobile).
+func (s admissionState) deviceKind(id remoteproto.DeviceID) remoteproto.DeviceKind {
+	return snapshotDeviceKind(s.snapshot, id)
 }
 
 func (s admissionState) allows(session Session) bool {
 	return s.snapshot.Allows(session.DeviceID, session.JKT, session.Scopes) &&
-		(len(s.policy.maxScopes) == 0 || !slices.ContainsFunc(session.Scopes, func(scope remoteproto.Scope) bool {
+		(s.policy.maxScopes == nil || !slices.ContainsFunc(session.Scopes, func(scope remoteproto.Scope) bool {
 			return !slices.Contains(s.policy.maxScopes, scope)
 		}))
 }
@@ -373,7 +421,7 @@ func effectiveScopes(
 	effective := make(map[remoteproto.Scope]bool, len(grant))
 	for _, scope := range grant {
 		if (scope != remoteproto.ScopeAdmin || device.Admin) && slices.Contains(device.Scopes, scope) &&
-			(len(maximum) == 0 || slices.Contains(maximum, scope)) {
+			(maximum == nil || slices.Contains(maximum, scope)) {
 			effective[scope] = true
 		}
 	}

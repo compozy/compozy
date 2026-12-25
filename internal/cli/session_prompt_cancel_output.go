@@ -11,9 +11,9 @@ func sessionPromptCancelBundle(result SessionPromptCancelRecord) outputBundle {
 		human: func() (string, error) {
 			values := []keyValue{{Label: sessionSessionValue, Value: stringOrDash(result.SessionID)}}
 			if result.TurnID != "" {
-				values = append([]keyValue{{Label: "Canceled", Value: "turn " + result.TurnID}}, values...)
+				values = append([]keyValue{{Label: "Canceled", Value: humanLabel("turn ") + result.TurnID}}, values...)
 			} else {
-				values = append([]keyValue{{Label: "Outcome", Value: "nothing in flight"}}, values...)
+				values = append([]keyValue{{Label: "Outcome", Value: humanLabel("nothing in flight")}}, values...)
 			}
 			return renderHumanSection("Prompt Cancel", values), nil
 		},

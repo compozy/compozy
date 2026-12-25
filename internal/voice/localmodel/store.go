@@ -191,6 +191,10 @@ func (s *Store) Remove(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state, s.downloaded, s.failure = StateAbsent, 0, ""
+	// The marker goes first, so a removal that stops partway never leaves a ready model behind.
+	if err := os.Remove(filepath.Join(s.dir, readyMarker)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove on-device dictation model: %w", err)
+	}
 	if err := os.RemoveAll(s.dir); err != nil {
 		return fmt.Errorf("remove on-device dictation model: %w", err)
 	}
@@ -228,9 +232,19 @@ func (s *Store) Path(name string) (string, error) {
 	return "", os.ErrNotExist
 }
 
+// complete reports whether a download finished and every file it stored is still there. The digests
+// were checked before the marker was written; the sizes catch files lost since.
 func (s *Store) complete() bool {
-	_, err := os.Stat(filepath.Join(s.dir, readyMarker))
-	return err == nil
+	if _, err := os.Stat(filepath.Join(s.dir, readyMarker)); err != nil {
+		return false
+	}
+	for _, file := range s.files {
+		info, err := os.Stat(filepath.Join(s.dir, filepath.FromSlash(file.Name)))
+		if err != nil || !info.Mode().IsRegular() || info.Size() != file.Size {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Store) download(ctx context.Context, done chan struct{}) {

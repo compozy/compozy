@@ -1,3 +1,5 @@
+import { formatISO, subDays } from "date-fns";
+
 import type {
   AgentActivityPayload,
   AgentGroupedCatalogItem,
@@ -105,10 +107,10 @@ export function teamInstances(): AgentInstancePayload[] {
   ];
 }
 
-export function activityFixture(): AgentActivityPayload {
+export function activityFixture(today = new Date()): AgentActivityPayload {
   return {
     reports_by_day: Array.from({ length: 30 }, (_, index) => ({
-      day: `2026-10-${String(index + 1).padStart(2, "0")}`,
+      day: formatISO(subDays(today, 29 - index), { representation: "date" }),
       quiet: 8 + (index % 5),
       told: 1 + (index % 4),
       needed_you: index % 6 === 1 ? 1 : 0,

@@ -112,6 +112,9 @@ export interface BrowserRouteState {
   tool_card_count?: number;
   permission_prompt_visible: boolean;
   processing_indicator_visible: boolean;
+  /** The `More session actions` trigger is in the head. */
+  session_actions_visible?: boolean;
+  /** `Stop session` is in the open `Session actions` menu. */
   stop_button_visible: boolean;
   message_count: number;
 }

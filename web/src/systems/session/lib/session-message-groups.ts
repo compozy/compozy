@@ -4,6 +4,8 @@
 // messages render nothing (`isSilent`) so a silent status message between two
 // cards never splits the run, while any visible row does.
 
+import { shallowEqual } from "@xstate/store";
+
 import { sessionMessageOrigin, type SessionMessageOrigin } from "./session-message-payload";
 
 export interface GroupableMessage {
@@ -64,4 +66,28 @@ export function sessionInboundGroups(
     );
   }
   return members;
+}
+
+function sameGroup(held: SessionInboundGroup, next: SessionInboundGroup): boolean {
+  return (
+    held.id === next.id &&
+    held.memberIds.length === next.memberIds.length &&
+    held.memberIds.every((id, index) => id === next.memberIds[index]) &&
+    shallowEqual(held.sender, next.sender)
+  );
+}
+
+/** Two lookups describe the same groups, so a reader of the first needs no update. */
+export function sameInboundGroups(
+  held: ReadonlyMap<string, SessionInboundGroupMember>,
+  next: ReadonlyMap<string, SessionInboundGroupMember>
+): boolean {
+  if (held.size !== next.size) return false;
+  for (const [messageId, member] of next) {
+    const before = held.get(messageId);
+    if (!before || before.latest !== member.latest) return false;
+    // The latest member checks the group once for every member that shares it.
+    if (member.latest && !sameGroup(before.group, member.group)) return false;
+  }
+  return true;
 }

@@ -1,16 +1,29 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
-import { Button, DetailInspector, Eyebrow, MonoId, PropertyRow } from "@compozy/ui";
+import {
+  Button,
+  DetailInspector,
+  Eyebrow,
+  MonoId,
+  PropertyRow,
+  formatAbsoluteTime,
+} from "@compozy/ui";
 
 import { terminalApprovalCopy, terminalExitCopy } from "../lib/terminal-copy";
 import { formatTerminalJournalClock } from "../lib/terminal-journal-clock";
 import { copyTerminalJournalCommand } from "../lib/terminal-journal-copy";
 import type { TerminalJournalEntry } from "../types";
 import { TerminalJournalConfidence } from "./terminal-journal-confidence";
+import { TerminalErrorHandoff } from "./terminal-error-handoff";
 import { TerminalJournalOutput } from "./terminal-journal-output";
 
 export interface TerminalJournalDetailProps {
   entry: TerminalJournalEntry;
+  /** The zone of the reader, for the start time. */
+  timeZone: string;
   onClose: () => void;
   onOpenTerminal?: () => void;
   onCopyCommand?: (command: string) => void | Promise<void>;
@@ -31,16 +44,23 @@ function focusOnMount(element: HTMLElement | null): void {
  */
 export function TerminalJournalDetail({
   entry,
+  timeZone,
   onClose,
   onOpenTerminal,
   onCopyCommand,
   inline = false,
 }: TerminalJournalDetailProps) {
-  const outcome = terminalExitCopy({
-    cause: entry.exit_cause,
-    code: entry.exit_code,
-    signal: entry.signal,
-  });
+  const locale = useLocale();
+  const startedAt = formatAbsoluteTime(entry.started_at, locale);
+
+  const outcome = terminalExitCopy(
+    {
+      cause: entry.exit_cause,
+      code: entry.exit_code,
+      signal: entry.signal,
+    },
+    locale
+  );
 
   async function handleCopy(): Promise<void> {
     if (onCopyCommand) {
@@ -52,7 +72,7 @@ export function TerminalJournalDetail({
 
   return (
     <DetailInspector
-      aria-label="Command record"
+      aria-label={m.terminal_command_record({}, { locale })}
       className="h-full min-h-0"
       onOpenChange={open => {
         if (!open) onClose();
@@ -61,9 +81,9 @@ export function TerminalJournalDetail({
       title={
         inline ? (
           <>
-            <Eyebrow className="mr-auto">Command record</Eyebrow>
+            <Eyebrow className="mr-auto">{m.terminal_command_record({}, { locale })}</Eyebrow>
             <Button
-              aria-label="Close record"
+              aria-label={m.terminal_close_record({}, { locale })}
               onClick={onClose}
               size="icon-sm"
               type="button"
@@ -73,16 +93,16 @@ export function TerminalJournalDetail({
             </Button>
           </>
         ) : (
-          "Command record"
+          m.terminal_command_record({}, { locale })
         )
       }
     >
       <div
-        aria-label="Command record details"
+        aria-label={m.terminal_command_record_details({}, { locale })}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto wrap-anywhere focus-visible:shadow-focus-inset focus-visible:outline-none"
         data-testid="terminal-journal-detail"
         onKeyDown={event => {
-          if (event.key !== "Escape") return;
+          if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
           event.stopPropagation();
           onClose();
         }}
@@ -98,26 +118,41 @@ export function TerminalJournalDetail({
         </div>
 
         <div className="flex flex-col gap-1 px-4 pb-3.5">
-          <PropertyRow label="Started" mono>
-            {formatTerminalJournalClock(entry.started_at, { seconds: true })}
+          <PropertyRow label={m.terminal_started({}, { locale })} mono valueTitle={startedAt}>
+            {formatTerminalJournalClock(entry.started_at, { seconds: true, timeZone })}
           </PropertyRow>
-          <PropertyRow label="Ran for" mono>
-            {entry.duration_ms === null ? "unknown" : formatDuration(entry.duration_ms)}
+          <PropertyRow label={m.terminal_ran_for({}, { locale })} mono>
+            {entry.duration_ms === null
+              ? m.terminal_unknown({}, { locale })
+              : formatDuration(entry.duration_ms, locale)}
           </PropertyRow>
-          <PropertyRow label="Where" mono>
+          <PropertyRow label={m.terminal_where({}, { locale })} mono>
             {entry.cwd}
           </PropertyRow>
-          <PropertyRow label="Result">{`${outcome.label} · ${outcome.code}`}</PropertyRow>
-          <PropertyRow label="Permission">{terminalApprovalCopy(entry.approval)}</PropertyRow>
-          <PropertyRow label="Confidence">
+          <PropertyRow
+            label={m.terminal_result({}, { locale })}
+          >{`${outcome.label} · ${outcome.code}`}</PropertyRow>
+          <PropertyRow label={m.terminal_permission({}, { locale })}>
+            {terminalApprovalCopy(entry.approval, locale)}
+          </PropertyRow>
+          <PropertyRow label={m.terminal_confidence({}, { locale })}>
             <TerminalJournalConfidence detectedBy={entry.detected_by} />
           </PropertyRow>
-          <PropertyRow label="Ran under">{entry.profile_name}</PropertyRow>
+          <PropertyRow label={m.terminal_ran_under({}, { locale })}>
+            {entry.profile_name}
+          </PropertyRow>
         </div>
 
         <TerminalJournalOutput outputBytes={entry.output_bytes} truncated={entry.truncated} />
 
         <div className="flex flex-wrap gap-1.75 px-4 pb-4.5">
+          <TerminalErrorHandoff
+            code={entry.exit_code}
+            profile={entry.profile_name}
+            terminalId={entry.terminal_id}
+            command={entry.command}
+            commandId={entry.command_id}
+          />
           <Button
             data-testid="terminal-journal-copy-command"
             onClick={() => {
@@ -127,11 +162,11 @@ export function TerminalJournalDetail({
             type="button"
             variant="secondary"
           >
-            Copy command
+            {m.terminal_copy_command({}, { locale })}
           </Button>
           {onOpenTerminal ? (
             <Button onClick={onOpenTerminal} size="sm" type="button" variant="secondary">
-              Open terminal
+              {m.terminal_open_terminal({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -140,10 +175,11 @@ export function TerminalJournalDetail({
   );
 }
 
-function formatDuration(durationMs: number): string {
+function formatDuration(durationMs: number, locale: Locale): string {
   if (durationMs < 1000) return `${durationMs}ms`;
   const seconds = durationMs / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60)
+    return `${seconds.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${Math.round(seconds % 60)}s`;
 }

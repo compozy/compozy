@@ -10,7 +10,7 @@
         "upgrade": "remotion upgrade",
         "typecheck": "tsrs --noEmit",
         "render:release": "remotion render ReleaseFilm out/compozyos-beta27-release.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --muted",
-        "lint": "bunx oxfmt --check . && bunx oxlint --deny-warnings src remotion.config.ts"
+        "lint": "bunx oxfmt --check . && bunx oxlint --type-aware --deny-warnings src remotion.config.ts"
     },
     "dependencies": {
         "@remotion/cli": "4.0.549",

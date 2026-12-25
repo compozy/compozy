@@ -41,11 +41,20 @@ func (s *Service) recordPendingBranchBase(
 	if !item.CreatedBranch {
 		return nil
 	}
+	base, err := s.baseBranchName(ctx, workspace.Root, item.BaseRef)
+	if err != nil {
+		return fmt.Errorf("worktree: record branch base: %w", err)
+	}
+	// The key names the target of a pull request, so a commit or a tag must not be in it. Readers use the
+	// default branch when the key is absent.
+	if base == "" {
+		return nil
+	}
 	if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 		return err
 	}
 	key := "branch." + item.Branch + ".gh-merge-base"
-	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "config", key, item.BaseRef); err != nil {
+	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "config", key, base); err != nil {
 		return fmt.Errorf(
 			"worktree: record branch base: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), 2048),

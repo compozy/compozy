@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 import {
   BaseEdge,
@@ -145,6 +146,8 @@ export function PanelGraphEdgeView({
   markerEnd,
   data,
 }: EdgeProps) {
+  const locale = useLocale();
+
   const edgeData = data as PanelGraphEdgeData | undefined;
   const weight = edgeData?.link.weight ?? 1;
   const dimmed = edgeData?.dimmed === true;
@@ -180,10 +183,10 @@ export function PanelGraphEdgeView({
                   ? "border-line text-muted-foreground"
                   : "border-line-strong text-fg"
             )}
-            data-graph-weight={formatGraphWeight(weight)}
+            data-graph-weight={formatGraphWeight(weight, locale)}
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
           >
-            {formatGraphWeight(weight)}
+            {formatGraphWeight(weight, locale)}
           </div>
         </EdgeLabelRenderer>
       ) : null}

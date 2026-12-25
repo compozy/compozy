@@ -133,7 +133,13 @@ func TestOSCSecurityFilterShouldAuthenticateMarkersAndSplitDisplay(t *testing.T)
 		t.Fatalf("MarkerFacts = %#v", second.MarkerFacts)
 	}
 
+	prompt := filter.Filter([]byte("\x1b]7113;v1;nonce-1;P;cwd=%2Ftmp%2Fa%20b\x1b\\"))
+	if len(prompt.DisplayBytes) != 0 || len(prompt.MarkerFacts) != 1 ||
+		prompt.MarkerFacts[0].Kind != "P" || prompt.MarkerFacts[0].Cwd != "/tmp/a b" {
+		t.Fatalf("prompt marker = %#v", prompt)
+	}
 	for _, forged := range []string{
+		"\x1b]7113;v1;wrong;P;cwd=/tmp\x07", "\x1b]7113;v1;nonce-1;P;cwd=%zz\x07",
 		"\x1b]133;A\x07", "\x1b]7113;v1;wrong;F;exit=0\x1b\\", "\x1b]7113;v1;;F;exit=0\x1b\\",
 	} {
 		result := filter.Filter([]byte(forged))
@@ -199,7 +205,8 @@ func TestOSCSecurityFilterShouldDeliverTypedFactsBeforeDisplayFanout(t *testing.
 		journal := &markerTestJournal{fakeRecordingJournal: &fakeRecordingJournal{}, consumer: consumer}
 		manager, starter, _ := newTestManager(t, DefaultSettings(), WithJournal(journal))
 		handle := openTestTerminal(t, manager, "workspace-a", "profile-a")
-		marker := "visible\x1b]7113;v1;" + handle.MarkerNonce() + ";S;cmd=bun%20test;cwd=%2Ftmp\x1b\\after"
+		marker := "visible\x1b]7113;v1;" + handle.MarkerNonce() + ";P;cwd=/tmp\x07" +
+			"\x1b]7113;v1;" + handle.MarkerNonce() + ";S;cmd=bun%20test;cwd=%2Ftmp\x1b\\after"
 		if err := starter.latest().emit([]byte(marker)); err != nil {
 			t.Fatalf("emit marker output: %v", err)
 		}

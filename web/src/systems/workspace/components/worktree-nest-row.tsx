@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, Circle, CircleCheck } from "@compozy/ui/icons";
 
 import { cn } from "@compozy/ui";
@@ -15,13 +18,25 @@ import { ownerFromRow, ProfileOwnerTag } from "@/systems/profiles";
  * the name alone is the calm read — and every other state is neutral text, so
  * colour stays reserved for the leading glyph of states that need attention.
  */
-const NEST_STATE_LABEL: Record<Exclude<WorktreeDisplayState, "ready">, string> = {
-  pending: "Setting up",
-  discovered: "Discovered",
-  missing: "Missing",
-  error: "Unreadable",
-  failed: "Failed",
-};
+const NEST_STATE_LABEL = (
+  locale: Locale
+): Record<Exclude<WorktreeDisplayState, "ready">, string> => ({
+  get pending() {
+    return m.workspace_setting_up({}, { locale });
+  },
+  get discovered() {
+    return m.workspace_discovered({}, { locale });
+  },
+  get missing() {
+    return m.workspace_missing({}, { locale });
+  },
+  get error() {
+    return m.workspace_unreadable({}, { locale });
+  },
+  get failed() {
+    return m.workspace_failed({}, { locale });
+  },
+});
 
 function NestRowLeading({ entry }: { entry: WorktreeNestEntry }) {
   if (entry.displayState === "ready") {
@@ -68,7 +83,10 @@ function NestRowMeta({
   userHomeDir?: string;
   refusal?: string | null;
 }) {
-  const label = entry.displayState === "ready" ? null : NEST_STATE_LABEL[entry.displayState];
+  const locale = useLocale();
+
+  const label =
+    entry.displayState === "ready" ? null : NEST_STATE_LABEL(locale)[entry.displayState];
   const gitReason = refusal || (entry.discovered && !entry.selectable ? entry.inertReason : null);
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-micro text-subtle">
@@ -103,6 +121,8 @@ function NestRowMeta({
 }
 
 function NestRowTrailing({ entry, checked }: { entry: WorktreeNestEntry; checked: boolean }) {
+  const locale = useLocale();
+
   const worktree = entry.worktree;
   return (
     <>
@@ -114,7 +134,7 @@ function NestRowTrailing({ entry, checked }: { entry: WorktreeNestEntry; checked
             "group-data-[on=true]/wtnest:opacity-100"
           )}
         >
-          Adopt
+          {m.workspace_adopt({}, { locale })}
         </span>
       ) : entry.inertReason ? null : (
         <WorktreeSignals

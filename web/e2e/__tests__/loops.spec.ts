@@ -652,8 +652,8 @@ test("Loop Runs session filter retains its draft across daemon responses", async
   await openAppWindow(appPage, "Loops", "loops");
   await appPage.getByRole("link", { name: "Runs", exact: true }).click();
   await appPage.getByRole("button", { name: "Add filter", exact: true }).click();
-  await appPage.getByRole("option", { name: "Session id", exact: true }).click();
-  const sessionId = appPage.getByRole("textbox", { name: "Session id value" });
+  await appPage.getByRole("option", { name: "Session ID", exact: true }).click();
+  const sessionId = appPage.getByRole("textbox", { name: "Session ID value" });
   await expect(sessionId).toBeVisible();
   await expect(sessionId).toBeFocused();
 

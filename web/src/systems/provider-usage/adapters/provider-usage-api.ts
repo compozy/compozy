@@ -1,27 +1,12 @@
-import { apiClient, apiErrorCode, apiErrorMessage } from "@/lib/api-client";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
+import { apiClient, apiErrorCode, defaultApiErrorMessage } from "@/lib/api-client";
 
 import type { ProviderUsageEnvelope, ProviderUsageRefreshRequest } from "../types";
+import { ProviderUsageApiError } from "./provider-usage-error";
 
 // Every request of this system lives in this file. Reads and refresh go
 // through the typed client; the stream path feeds the ticketed EventSource.
-
-export class ProviderUsageApiError extends Error {
-  constructor(
-    message: string,
-    /** HTTP status; `0` when the daemon could not be reached at all. */
-    public readonly status: number,
-    /** The daemon's error code (`provider_usage_disabled`, `profile_not_found`, …). */
-    public readonly code?: string
-  ) {
-    super(message);
-    this.name = "ProviderUsageApiError";
-  }
-
-  /** The request never got an HTTP answer: the daemon is unreachable. */
-  get unreachable(): boolean {
-    return this.status === 0;
-  }
-}
 
 export const PROVIDER_USAGE_PATH = "/api/provider-usage";
 
@@ -37,7 +22,7 @@ export async function getProviderUsage(
   return settle(
     apiClient.GET("/api/provider-usage", { params: { query: { profile } }, signal }),
     signal,
-    "Failed to load provider usage"
+    m.web_core_failed_to_load_provider_usage({}, { locale: getLocale() })
   );
 }
 
@@ -57,7 +42,7 @@ export async function getProviderUsageProvider(
       signal,
     }),
     signal,
-    `Failed to load usage for "${id}"`
+    m.web_core_failed_to_load_usage_for_id({ id }, { locale: getLocale() })
   );
 }
 
@@ -69,7 +54,7 @@ export async function refreshProviderUsage(
   return settle(
     apiClient.POST("/api/provider-usage/refresh", { body, signal }),
     signal,
-    "Couldn't refresh provider usage"
+    m.web_core_couldnt_refresh_provider_usage({}, { locale: getLocale() })
   );
 }
 
@@ -90,18 +75,21 @@ async function settle(
     result = await request;
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new ProviderUsageApiError("Daemon unavailable", 0);
+    throw new ProviderUsageApiError(m.web_core_daemon_unavailable({}, { locale: getLocale() }), 0);
   }
   const { data, error, response } = result;
   if (!response.ok || error !== undefined) {
     throw new ProviderUsageApiError(
-      errorMessage(error) ?? `${fallback}: ${response.status}`,
+      defaultApiErrorMessage(fallback, response, error),
       response.status,
       errorCode(error)
     );
   }
   if (!isEnvelope(data)) {
-    throw new ProviderUsageApiError(`${fallback}: unexpected response`, response.status);
+    throw new ProviderUsageApiError(
+      m.web_core_fallback_unexpected_response({ fallback }, { locale: getLocale() }),
+      response.status
+    );
   }
   return data;
 }
@@ -110,12 +98,6 @@ async function settle(
  * Usage errors are flat (`{error, code}`); profile errors nest them
  * (`{error: {code, message}}`).
  */
-function errorMessage(payload: unknown): string | undefined {
-  const nested = nestedError(payload);
-  if (nested) return apiErrorStringField(nested, "message");
-  return apiErrorMessage(payload);
-}
-
 function errorCode(payload: unknown): string | undefined {
   return apiErrorCode(nestedError(payload) ?? payload);
 }
@@ -124,11 +106,6 @@ function nestedError(payload: unknown): object | undefined {
   if (payload == null || typeof payload !== "object") return undefined;
   const candidate = Reflect.get(payload, "error");
   return candidate != null && typeof candidate === "object" ? candidate : undefined;
-}
-
-function apiErrorStringField(source: object, key: string): string | undefined {
-  const value = Reflect.get(source, key);
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
 function isEnvelope(payload: unknown): payload is ProviderUsageEnvelope {

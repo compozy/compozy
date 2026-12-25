@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -24,10 +25,11 @@ func formatAutomationLastRun(run *contract.AutomationLastRunPayload, now func() 
 			status = "missed"
 		}
 	}
+	status = humanAutomationValue(status)
 	if run.StartedAt == nil {
 		return status
 	}
-	return status + " " + formatAge(now, *run.StartedAt) + " ago"
+	return fmt.Sprintf(humanLabel("%s %s ago"), status, formatAge(now, *run.StartedAt))
 }
 
 func automationLastRunStatus(run *contract.AutomationLastRunPayload) string {

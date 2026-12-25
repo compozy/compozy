@@ -1,3 +1,4 @@
+import { deriveDecidedPermissionRequestIds, derivePendingPermissions } from "@compozy/client-core";
 import { expiredInteractionsByRequest } from "../../lib/session-pending-interactions";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,10 +26,7 @@ import {
   answerSessionClarification,
   fetchSessionClarifications,
 } from "../../adapters/session-clarification-api";
-import {
-  deriveDecidedPermissionRequestIds,
-  derivePendingPermissions,
-} from "../../lib/pending-permissions";
+import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
@@ -72,6 +70,8 @@ function clarification(overrides: Partial<ClarificationPending> = {}): Clarifica
     question: "Where should the marker stories live?",
     choices: ["packages/ui (shared primitive)", "web/src/systems/session"],
     choices_only: true,
+    multiple: false,
+    truncated_choices: 0,
     asked_at: "2026-07-19T20:00:00Z",
     deadline: "2026-07-19T20:05:00Z",
     ...overrides,
@@ -85,6 +85,7 @@ interface RenderDockOptions {
   clarificationError?: Error;
   enabled?: boolean;
   expiredInteractions?: ReadonlyMap<string, SessionInteractionRecord>;
+  workspaceId?: string;
 }
 
 function renderDock({
@@ -94,6 +95,7 @@ function renderDock({
   clarificationError,
   enabled = true,
   expiredInteractions,
+  workspaceId = WORKSPACE_ID,
 }: RenderDockOptions = {}) {
   if (clarificationError) {
     vi.mocked(fetchSessionClarifications).mockRejectedValue(clarificationError);
@@ -109,7 +111,7 @@ function renderDock({
       error={null}
       retry={vi.fn()}
     >
-      <SessionDecisionDock enabled={enabled} sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+      <SessionDecisionDock enabled={enabled} sessionId={SESSION_ID} workspaceId={workspaceId} />
     </SessionTranscriptThreadProvider>
   );
   return render(
@@ -118,7 +120,7 @@ function renderDock({
         <SessionRuntimeRenderProvider
           expiredInteractions={expiredInteractions}
           sessionId={SESSION_ID}
-          workspaceId={WORKSPACE_ID}
+          workspaceId={workspaceId}
         >
           {dock}
         </SessionRuntimeRenderProvider>
@@ -156,6 +158,8 @@ describe("SessionDecisionDock", () => {
     // Clear call HISTORY too — module-mock vi.fn instances keep their recorded
     // calls across tests otherwise, chaining one test's calls into the next.
     vi.clearAllMocks();
+    // Settled requests live in a module store; a sent answer must not leak into the next case.
+    sessionQuestionnaireStore.trigger.reset();
     vi.mocked(approveSession).mockResolvedValue(undefined);
     vi.mocked(answerSessionClarification).mockResolvedValue(
       {} as Awaited<ReturnType<typeof answerSessionClarification>>
@@ -570,83 +574,6 @@ describe("SessionDecisionDock", () => {
     expect(screen.queryByTestId("permission-dock-count")).not.toBeInTheDocument();
   });
 
-  it("Should dock a bounded clarification and answer choices on digit keys", async () => {
-    renderDock({ clarifications: [clarification()] });
-
-    expect(await screen.findByTestId("clarification-dock")).toBeInTheDocument();
-    expect(screen.getByTestId("clarification-dock-question")).toHaveTextContent(
-      "Where should the marker stories live?"
-    );
-    expect(screen.getAllByTestId("clarification-dock-choice")).toHaveLength(2);
-    expect(screen.getByTestId("clarification-dock-deadline").textContent).toMatch(/^times out /);
-
-    fireEvent.keyDown(document.body, { key: "2" });
-    await waitFor(() => {
-      expect(answerSessionClarification).toHaveBeenCalledWith(
-        WORKSPACE_ID,
-        SESSION_ID,
-        "clarify-1",
-        {
-          choice_index: 1,
-        },
-        undefined,
-        "local"
-      );
-    });
-  });
-
-  // Invariant: the dock keeps the agent's line breaks, collapses to the first line on demand
-  // while digit keys still answer, and the next pending question docks expanded again.
-  it("Should keep question line breaks and answer on digit keys while collapsed", async () => {
-    const user = userEvent.setup();
-    renderDock({
-      clarifications: [
-        clarification({ question: "Create the repo?\n- Name: payments-api\n\nConfirm?" }),
-        clarification({ request_id: "clarify-2", question: "Which branch?" }),
-      ],
-    });
-
-    const question = await screen.findByTestId("clarification-dock-question");
-    expect(question.textContent).toBe("Create the repo?\n- Name: payments-api\n\nConfirm?");
-    const toggle = screen.getByRole("button", { name: "Collapse question" });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-
-    await user.click(toggle);
-    expect(screen.getByRole("button", { name: "Expand question" })).toHaveAttribute(
-      "aria-expanded",
-      "false"
-    );
-    expect(screen.getByTestId("clarification-dock-question").textContent).toBe("Create the repo?");
-    expect(screen.queryByTestId("clarification-dock-choices")).not.toBeInTheDocument();
-
-    fireEvent.keyDown(document.body, { key: "1" });
-    await waitFor(() => {
-      expect(answerSessionClarification).toHaveBeenCalledWith(
-        WORKSPACE_ID,
-        SESSION_ID,
-        "clarify-1",
-        { choice_index: 0 },
-        undefined,
-        "local"
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByTestId("clarification-dock-question")).toHaveTextContent("Which branch?");
-    });
-    expect(screen.getByRole("button", { name: "Collapse question" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    );
-    expect(screen.getByTestId("clarification-dock-choices")).toBeInTheDocument();
-  });
-
-  it("Should render duplicate clarification labels as distinct indexed choices", async () => {
-    renderDock({ clarifications: [clarification({ choices: ["Same answer", "Same answer"] })] });
-
-    expect(await screen.findAllByTestId("clarification-dock-choice")).toHaveLength(2);
-    expect(screen.getAllByText("Same answer")).toHaveLength(2);
-  });
-
   it("Should render a quiet alert when pending clarifications cannot be loaded", async () => {
     renderDock({ clarificationError: new Error("clarification service unavailable") });
 
@@ -655,73 +582,27 @@ describe("SessionDecisionDock", () => {
     expect(within(status).getByRole("alert")).toBeInTheDocument();
   });
 
-  it("Should render the free-text form when the question ships no choices and submit on Enter", async () => {
+  it("Should dock and answer a User-scope session's question through the @user scope", async () => {
+    // The session window hands a User session's runtime to the dock as `@user`.
+    renderDock({ workspaceId: "@user", clarifications: [clarification()] });
+
+    expect(await screen.findByTestId("clarification-dock")).toBeInTheDocument();
+    expect(vi.mocked(fetchSessionClarifications).mock.calls[0]?.slice(0, 2)).toEqual([
+      "@user",
+      SESSION_ID,
+    ]);
     const user = userEvent.setup();
-    renderDock({ clarifications: [clarification({ choices: [] })] });
+    const [first] = await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(first!);
+    await user.click(screen.getByTestId("clarification-dock-submit"));
 
-    const input = await screen.findByTestId("clarification-dock-text-input");
-    await user.type(input, "Ship it as canary{Shift>}{Enter}{/Shift} then promote");
-    expect(answerSessionClarification).not.toHaveBeenCalled();
-
-    await user.type(input, "{Enter}");
-    await waitFor(() => {
-      expect(answerSessionClarification).toHaveBeenCalledWith(
-        WORKSPACE_ID,
-        SESSION_ID,
-        "clarify-1",
-        {
-          text: "Ship it as canary\n then promote",
-        },
-        undefined,
-        "local"
-      );
-    });
-  });
-
-  it("Should offer free text with choices and submit a trimmed answer", async () => {
-    const user = userEvent.setup();
-    renderDock({ clarifications: [clarification({ choices_only: false })] });
-    await user.click(await screen.findByTestId("clarification-dock-other"));
-    expect(answerSessionClarification).not.toHaveBeenCalled();
-    const input = screen.getByTestId("clarification-dock-text-input");
-    expect(input).toHaveFocus();
-    await user.type(input, "  Other answer  {Shift>}{Enter}{/Shift}");
-    expect(answerSessionClarification).not.toHaveBeenCalled();
-    await user.type(input, "{Enter}");
-    await waitFor(() =>
-      expect(answerSessionClarification).toHaveBeenCalledWith(
-        WORKSPACE_ID,
-        SESSION_ID,
-        "clarify-1",
-        { text: "Other answer" },
-        undefined,
-        "local"
-      )
-    );
-  });
-
-  it("Should hide free text when choices are required", async () => {
-    renderDock({ clarifications: [clarification({ choices_only: true })] });
-    await screen.findByTestId("clarification-dock");
-    expect(screen.queryByTestId("clarification-dock-other")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
-  });
-
-  it("Should submit a clicked choice without opening free text", async () => {
-    const user = userEvent.setup();
-    renderDock({ clarifications: [clarification({ choices_only: false })] });
-    await user.click((await screen.findAllByTestId("clarification-dock-choice"))[0]);
-    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(answerSessionClarification).toHaveBeenCalledWith(
-        WORKSPACE_ID,
-        SESSION_ID,
-        "clarify-1",
-        { choice_index: 0 },
-        undefined,
-        "local"
-      )
-    );
+    await waitFor(() => expect(answerSessionClarification).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(answerSessionClarification).mock.calls[0]?.slice(0, 4)).toEqual([
+      "@user",
+      SESSION_ID,
+      "clarify-1",
+      { choice_index: 0 },
+    ]);
   });
 
   it("Should prioritize a pending permission over pending clarifications", async () => {

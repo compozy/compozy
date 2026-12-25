@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -192,6 +193,9 @@ command = "profile-server"
 			}
 			if resolved.Target.Scope != mcpauth.ScopeWorkspace || resolved.Target.WorkspaceID != workspace.ID {
 				t.Fatalf("credential owner moved for %s: %+v", name, resolved.Target)
+			}
+			if resolved.ProjectDir != workspace.RootDir {
+				t.Fatalf("project folder for %s = %q, want %q", name, resolved.ProjectDir, workspace.RootDir)
 			}
 		}
 	})
@@ -1070,6 +1074,31 @@ func TestOperatorConsentedMCPSourceGrants(t *testing.T) {
 			t.Fatalf("grants = %#v, want %#v", grants, want)
 		}
 	})
+	// Invariant: a policy read without the definition digest keeps the verdict of the full consent check,
+	// and denies every source while the digest key is unavailable.
+	t.Run("Should admit exactly the sources that the full consent check admits", func(t *testing.T) {
+		t.Parallel()
+		current := state(authed)
+		sources, err := daemonMCPSources(t.Context(), current)
+		if err != nil || len(sources) != 6 {
+			t.Fatalf("sources = %#v, %v", sources, err)
+		}
+		for _, source := range sources {
+			full, err := mcpSourceConsent(t.Context(), current, scope, source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read, err := mcpSourceAdmission(t.Context(), current, scope, source)
+			if err != nil || read.Admitted != full.Admitted || read.Waiting != full.Waiting ||
+				read.Disabled != full.Disabled {
+				t.Fatalf("admission of %q = %+v, %v, want the verdict of %+v", source.ResourceID, read, err, full)
+			}
+		}
+		current.mcpDigestKeys = nil
+		if grants, err := operatorConsentedSourceGrants(t.Context(), current, scope); err != nil || len(grants) != 0 {
+			t.Fatalf("grants without a digest key = %#v, %v", grants, err)
+		}
+	})
 	t.Run("Should not fail policy when one catalog record cannot be enumerated", func(t *testing.T) {
 		t.Parallel()
 		broken := newResourceCatalog(cloneDaemonMCPServer)
@@ -1300,6 +1329,97 @@ func TestWorkspaceMCPConsent(t *testing.T) {
 			}
 		},
 	)
+	// Invariant: the approval of a project server shows the folder and the home that the pool gives to it.
+	// Owner: daemon consent; canonical suite: workspace MCP consent.
+	t.Run("Should show the folder and the home that a project server gets", func(t *testing.T) {
+		t.Parallel()
+		state, req := newMCPConsentFixture(t)
+		workspace, err := state.workspaceResolver.Get(t.Context(), req.WorkspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tools := filepath.Join(workspace.RootDir, "tools")
+		if err := os.Mkdir(tools, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		operatorHome := t.TempDir()
+		state.mcpStdioPool = newMCPHomesPool(t, operatorHome)
+		target := mcpauth.Target{
+			Scope: mcpauth.ScopeWorkspace, WorkspaceID: req.WorkspaceID, ServerName: req.Server.Name,
+		}
+		isolatedHome, err := state.mcpStdioPool.HomeDir(req.Server, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name string
+			edit func(*compozyconfig.MCPServer)
+			want settingspkg.MCPLaunch
+		}{
+			{"default", func(*compozyconfig.MCPServer) {}, settingspkg.MCPLaunch{
+				Folder: workspace.RootDir, Home: settingspkg.MCPLaunchHomeIsolated, HomeFolder: isolatedHome,
+			}},
+			{"operator home", func(server *compozyconfig.MCPServer) {
+				server.CWD, server.HomePolicy = "tools", compozyconfig.MCPHomePolicyOperator
+			}, settingspkg.MCPLaunch{
+				Folder: tools, Home: settingspkg.MCPLaunchHomeOperator, HomeFolder: operatorHome,
+			}},
+			{"home from the definition", func(server *compozyconfig.MCPServer) {
+				server.Env = map[string]string{"HOME": "/srv/home"}
+			}, settingspkg.MCPLaunch{
+				Folder: workspace.RootDir, Home: settingspkg.MCPLaunchHomeCustom, HomeFolder: "/srv/home",
+			}},
+		} {
+			server := req.Server
+			tc.edit(&server)
+			launch, err := (settingsMCPConsent{state: state}).MCPServerLaunch(t.Context(), target, server)
+			if err != nil || launch != tc.want {
+				t.Fatalf("%s: launch = %+v, %v; want %+v", tc.name, launch, err, tc.want)
+			}
+		}
+		missing := req.Server
+		missing.CWD = "missing"
+		launch, err := (settingsMCPConsent{state: state}).MCPServerLaunch(t.Context(), target, missing)
+		if err != nil || launch.Folder != "" || !strings.Contains(launch.FolderError, "missing") {
+			t.Fatalf("launch with a missing folder = %+v, %v", launch, err)
+		}
+	})
+	// Invariant: only the home of a server without a definition is removed after its retention.
+	// Owner: daemon MCP definitions; canonical suite: workspace MCP consent.
+	t.Run("Should keep the old home of a server that is still defined", func(t *testing.T) {
+		t.Parallel()
+		state, req := newMCPConsentFixture(t)
+		state.logger = discardLogger()
+		state.mcpStdioPool = newMCPHomesPool(t, t.TempDir())
+		target := mcpauth.Target{
+			Scope: mcpauth.ScopeWorkspace, WorkspaceID: req.WorkspaceID, ServerName: req.Server.Name,
+		}
+		removedTarget := target
+		removedTarget.ServerName = "removed"
+		old := time.Now().Add(-90 * 24 * time.Hour)
+		home := func(target mcpauth.Target) string {
+			dir, err := state.mcpStdioPool.HomeDir(req.Server, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}
+		for _, dir := range []string{home(target), home(removedTarget)} {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sweepUnusedMCPHomes(t.Context(), state)
+		if _, err := os.Stat(home(target)); err != nil {
+			t.Fatalf("home of a defined server: %v", err)
+		}
+		if _, err := os.Stat(home(removedTarget)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("home without a definition: %v", err)
+		}
+	})
 	// Invariant: a durable installation identity preserves stored approval decisions; owner: daemon consent.
 	t.Run("Should retain definition identity and approvals across daemon states sharing a home", func(t *testing.T) {
 		t.Parallel()
@@ -1457,6 +1577,33 @@ func TestWorkspaceMCPConsent(t *testing.T) {
 		revoked, err := consent.MCPConsent(t.Context(), req)
 		if err != nil || revoked.Admitted || !revoked.Waiting {
 			t.Fatalf("revoked=%+v %v", revoked, err)
+		}
+	})
+	// Invariant: approval transitions clear cached catalog poll deferrals before signaling refresh.
+	// Owner: daemon MCP approval invalidation; canonical suite: mcp_server_resolver_test.go.
+	t.Run("Should clear cached catalog poll deferrals when approvals transition", func(t *testing.T) {
+		t.Parallel()
+		var _ interface{ ClearCatalogPolls() } = (*mcppkg.CallExecutor)(nil)
+
+		state, req := newMCPConsentFixture(t)
+		clearer := &recordingMCPCatalogPollClearer{}
+		state.mcpAuthStatus = clearer
+		consent := settingsMCPConsent{state: state}
+		waiting, err := consent.MCPConsent(t.Context(), req)
+		if err != nil || !waiting.Waiting {
+			t.Fatalf("waiting=%+v %v", waiting, err)
+		}
+		if _, err := consent.ApproveMCP(t.Context(), req, waiting.DefinitionDigest, false); err != nil {
+			t.Fatal(err)
+		}
+		if clearer.clears != 1 {
+			t.Fatalf("catalog poll clears after approval = %d, want 1", clearer.clears)
+		}
+		if _, err := consent.ApproveMCP(t.Context(), req, "", true); err != nil {
+			t.Fatal(err)
+		}
+		if clearer.clears != 2 {
+			t.Fatalf("catalog poll clears after revoke = %d, want 2", clearer.clears)
 		}
 	})
 	t.Run("Should retain consent when a stable Vault reference rotates", func(t *testing.T) {
@@ -1701,6 +1848,23 @@ func newMCPConsentFixtureForHome(
 		WorkspaceID: workspace.ID,
 		Server:      server,
 	}
+}
+
+func newMCPHomesPool(t *testing.T, operatorHome string) *mcppkg.StdioSessionPool {
+	t.Helper()
+	root := t.TempDir()
+	pool, err := mcppkg.NewStdioSessionPool(mcppkg.StdioPoolConfig{
+		Root: root, HomesDir: filepath.Join(root, "mcp-homes"), OperatorHome: operatorHome,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pool.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("close stdio pool: %v", err)
+		}
+	})
+	return pool
 }
 
 type recordingMCPApprovalRegistry struct {
@@ -1957,3 +2121,10 @@ func testMCPDigestKey(t *testing.T, state *bootState) []byte {
 	}
 	return key
 }
+
+type recordingMCPCatalogPollClearer struct {
+	mcpGrantAuthStatus
+	clears int
+}
+
+func (r *recordingMCPCatalogPollClearer) ClearCatalogPolls() { r.clears++ }

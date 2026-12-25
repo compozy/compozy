@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -101,13 +100,17 @@ func writeToolArtifactPage(cmd *cobra.Command, page ToolArtifactPageRecord) erro
 	}
 	decoded, err := base64.StdEncoding.DecodeString(page.DataBase64)
 	if err != nil {
-		return fmt.Errorf("cli: decode tool artifact page: %w", err)
+		return wrapCLIError("cli: decode tool artifact page", err)
 	}
 	if int64(len(decoded)) != page.Bytes {
-		return fmt.Errorf("cli: decoded tool artifact page has %d bytes, expected %d", len(decoded), page.Bytes)
+		got, want := len(decoded), page.Bytes
+		return &cliContextError{render: func(format OutputFormat) string {
+			return fmt.Sprintf(format.label("cli: decoded tool artifact page has %s bytes, expected %s"),
+				format.count(got), format.number(want))
+		}}
 	}
 	if _, copyErr := io.Copy(cmd.OutOrStdout(), bytes.NewReader(decoded)); copyErr != nil {
-		return fmt.Errorf("cli: write tool artifact page: %w", copyErr)
+		return wrapCLIError("cli: write tool artifact page", copyErr)
 	}
 	return nil
 }
@@ -119,7 +122,7 @@ func toolArtifactPageBundle(page ToolArtifactPageRecord) outputBundle {
 			return writeJSONLine(cmd, page)
 		},
 		human: func() (string, error) {
-			return "", errors.New("cli: tool artifact human output is handled as exact bytes")
+			return "", cliErrorf("cli: tool artifact human output is handled as exact bytes")
 		},
 		toon: func() (string, error) {
 			return renderToonObject(

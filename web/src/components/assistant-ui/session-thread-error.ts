@@ -1,4 +1,5 @@
-import { isAgentEventPayload, isProviderErrorEvent } from "@/systems/session";
+import { isAgentEventPayload, parseProviderFailure } from "@compozy/client-core";
+import { isProviderErrorEvent } from "@/systems/session";
 
 function textField(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
@@ -20,7 +21,8 @@ function recordField(record: Record<string, unknown>, key: string): Record<strin
 function messageFromErrorRecord(record: Record<string, unknown>): string | null {
   const data = recordField(record, "data");
   if (data) {
-    const dataMessage = textField(data, "error") ?? textField(data, "message");
+    const dataMessage =
+      textField(data, "error") ?? textField(data, "details") ?? textField(data, "message");
     if (dataMessage) {
       return dataMessage;
     }
@@ -66,10 +68,10 @@ export function formatMessageError(error: unknown): string | null {
       const parsed = JSON.parse(message) as unknown;
       return formatMessageError(parsed);
     } catch {
-      // Non-JSON provider errors are already human-readable enough to display.
+      // Plain text is readable. A classified failure also carries metadata of the daemon.
     }
 
-    return message;
+    return parseProviderFailure(message).detail ?? message;
   }
 
   return null;

@@ -1,0 +1,205 @@
+---
+title: Browser settings
+description: Choose browser defaults, limit resources and control remote access in config.toml.
+---
+
+Open **Settings → Browser** on the computer that runs your tabs. Only operators can change these settings.
+Check the active CompozyOS profile, even under **All profiles**.
+It selects the accounts and Vault origin permissions for every project and User.
+Clearing or deleting a browser profile closes its tabs across these locations, including sleeping tabs.
+
+After an upgrade from v0.8.12 or v0.8.13, sign in again and review the Vault origins.
+The upgrade keeps profile names, discards site data and recent addresses, and combines authorized origins across projects.
+
+## Set defaults for new tabs
+
+1. In **General**, choose a **Search engine** for the address field.
+2. For **Custom**, enter an HTTP or HTTPS **Search URL** with `%s` for the query. Omit credentials.
+3. In **New tabs**, choose **Auto** or **Streamed** under **Runtime**.
+4. Set **Viewport** to **Fill**, a preset or **Custom**. For **Custom**, enter the width and height in pixels.
+5. Select **Page zoom**, then **Save changes**. Open a new tab to use the defaults.
+
+**Auto** uses the profile's active runtime when available. **Streamed** requests Chromium on the computer that runs the workspace.
+For a different page color scheme, set `default_appearance` in [config.toml](/docs/configuration/config-toml).
+
+The page menu uses your search engine for selected text.
+Choose **Switch to tab** in the address suggestions to open an existing tab without a search.
+
+In **General**, **Open links in** stores your preference for **Browser** or **System browser**.
+Enable **Open terminal links in Browser** to set `BROWSER` in new integrated terminal sessions.
+Programs that use this environment variable can open links in CompozyOS.
+
+## Manage sign-ins and site access
+
+In **Profiles and sign-ins**, select **Create profile** to keep accounts separate.
+You can create up to 24 named browser profiles per CompozyOS profile. Each persistent profile keeps its own cookies and site data.
+The built-in **Agents** profile (`compozy_agents`) does not count toward that limit.
+Clearing it signs agents out of sites and leaves your other browser profiles intact.
+If you delete it, the next agent open without a profile can create it again.
+This requires a persistent tab and a local desktop app that is connected or runs `default`.
+
+- Select **Clear cookies and cache** to remove data for one profile. You must sign in again.
+- Select the trash icon beside a named profile. Confirm with **Delete profile** to remove the profile and its site data.
+- In the Browser start view, select **Incognito** for a temporary tab. It does not save Journal entries.
+
+### Use the logins of Chrome or Dia
+
+On a Mac with Google Chrome or Dia, you can import your logins into **Default** and **Agents**.
+Find **Browser logins** in **Profiles and sign-ins**.
+
+- Before an import, select **Import from Chrome** or **Import from Dia**.
+- After an import, check the source browser and profile, the number of sites and the last sync.
+- Use **Keep in sync**, **Choose sites** or **Remove imported logins** to change what CompozyOS keeps.
+
+See [Browser logins](/docs/browser/chrome-logins) for the requirements and the limits of the protection.
+
+### Authorize a site
+
+To let a site receive a [Vault secret](/docs/browser/automation#login-handoff-and-vault), open **Site access**.
+Choose the secret and enter an exact origin, such as `https://staging.example.com:8443`.
+Include the scheme, host and optional port. Omit paths and wildcards. Select **Approve origin**.
+
+## Set Journal retention
+
+In **Journal**, enter a positive number of days in **Keep journal entries**. Select **Save changes**.
+The default is 30 days. [Export the entries](/docs/browser#review-the-workspace-journal) before they expire if you need a longer record.
+
+## Prepare Chromium
+
+In **Engine**, check the Chromium status and executable path.
+Select **Install** to download Chromium or **Verify installation** to check an existing installation.
+If Browser shows a setup command, run it on the computer that runs CompozyOS. Then check the status again.
+
+## Configure Browser in config.toml
+
+This example sets `BROWSER` for new terminals and limits each remote viewer to ten frames per second.
+Apply it at daemon scope because it includes remote settings.
+
+```toml
+[browser]
+terminal_open = true
+
+[browser.remote]
+max_fps = 10
+```
+
+## Profile and workspace preferences
+
+Profile and workspace configuration can override these `[browser]` keys. Changes apply without a daemon restart.
+
+| Key                      | Default        | Behavior                                                                                                                   |
+| ------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                | `true`         | Enable the integrated browser.                                                                                             |
+| `default_runtime`        | `"auto"`       | Join the active runtime or choose one for the caller. Use `"headless"` to request Chromium.                                |
+| `max_tabs_per_workspace` | `16`           | Allow 1–32 tabs in each workspace, up to the daemon limit.                                                                 |
+| `idle_tab_timeout`       | `"30m"`        | Put unused persistent tabs to sleep. Use a duration greater than `0s`.                                                     |
+| `finished_tab_timeout`   | `"2m"`         | Start the delay when the session that opened the tab ends. Use `0s` to `24h`.                                              |
+| `human_control_timeout`  | `"30s"`        | Release operator control after this period without input. Use `5s` to `1h`.                                                |
+| `idle_browser_timeout`   | `"5m"`         | Stop Chromium after the last tab closes.                                                                                   |
+| `default_viewport`       | `"fill"`       | Use `fill`, a preset such as `preset:iphone-se`, or dimensions such as `1280x800`. Each dimension accepts 100–4096 pixels. |
+| `default_zoom`           | `1.0`          | Set a zoom factor from 0.25 to 5.0.                                                                                        |
+| `default_appearance`     | `"system"`     | Use `system`, `light` or `dark`.                                                                                           |
+| `search_engine`          | `"duckduckgo"` | Choose `duckduckgo`, `google`, `bing`, `brave`, `kagi` or `custom`.                                                        |
+| `custom_search_url`      | `""`           | For `custom`, use an HTTP or HTTPS URL with `%s` for the search text.                                                      |
+| `terminal_open`          | `false`        | Set `BROWSER` in new integrated terminals to the CompozyOS wrapper.                                                        |
+| `link_target`            | `"app"`        | Store the preferred link target, `app` or `system`.                                                                        |
+| `journal_retention_days` | `30`           | Remove old Journal entries and unreferenced browser artifacts after this period.                                           |
+
+### Tab sleep and operator control
+
+Set these three durations in `[browser]` at daemon, profile or workspace scope. Changes apply without a restart.
+If you update Browser settings through the API, omit a duration to keep its value.
+
+The first applicable timeout puts an eligible persistent tab to sleep.
+For `finished_tab_timeout`, a managed subagent finishes when its task ends. Other sessions finish when they stop.
+New work in that session cancels the timer. Use `"0s"` to skip the delay.
+
+The tab limits count pages that are awake, opening or unloading.
+A sleeping tab keeps its ID, group and mute setting. It does not count toward these limits.
+Listing tabs leaves it asleep. Selecting the tab or requesting its page loads it again.
+A visible tab stays awake. A monitor, pending sign-in, active download or reported audio playback also keeps it awake.
+A dependent pop-up keeps its original tab awake until the pop-up closes.
+
+Incognito tabs and popups that depend on their opener close instead of sleeping when a timeout applies.
+
+You also release control when your client stops showing the tab.
+A sign-in, dialog, file chooser, annotation or DevTools session keeps control with you until you finish.
+Select **Return to agent** to release control manually.
+
+## Daemon settings
+
+Only an operator can set these `[browser]` keys at daemon scope.
+Profile overrides, workspace overrides and agent writes cannot change them.
+
+| Key                     | Default | Behavior                                                                                                |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `executable_path`       | `""`    | Specify a Chromium binary to skip the automatic download.                                               |
+| `sandbox`               | `true`  | Run Chromium with its sandbox.                                                                          |
+| `max_tabs_daemon`       | `32`    | Limit all workspaces together to 1–64 tabs.                                                             |
+| `max_browser_processes` | `8`     | Allow 1–16 persistent Chromium processes.                                                               |
+| `vault_allowed_origins` | `[]`    | Optionally narrow the origins in each [Vault policy](/docs/browser/automation#login-handoff-and-vault). |
+| `cookie_import_enabled` | `true`  | Allow the operator to import and sync the logins of Chrome or Dia. `false` stops the sync.              |
+
+Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
+On streamed tabs, Chromium runs each site in its own process, so an embedded site cannot read the memory of another site.
+A page with many embedded sites uses more memory. `max_browser_processes` counts one Chromium for each browser profile.
+An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
+
+**Browser login import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.
+If you turn it off, the sync stops and the import actions disappear. The imported logins stay until you remove them.
+A request to import then returns `browser_cookie_import_disabled` (HTTP 403).
+If your `config.toml` already has `cookie_import_enabled = false`, an update keeps this value.
+
+## Remote Computers
+
+In **Remote computers**, use **Stream remote tabs** to control streaming.
+Set **Frame rate**, **JPEG quality** and **Maximum width**, then select **Save changes**.
+These limits apply to every workspace on this computer.
+
+All `[browser.remote]` settings require daemon scope. Browser applies the limits separately to each remote viewer.
+A slow remote connection does not reduce the quality of a local viewer's stream.
+
+| Key           | Default | Behavior                                    |
+| ------------- | ------- | ------------------------------------------- |
+| `enabled`     | `true`  | Allow remote browser streaming.             |
+| `max_fps`     | `30`    | Limit the stream to 1–30 frames per second. |
+| `max_quality` | `60`    | Limit JPEG quality to 10–90.                |
+| `max_width`   | `1440`  | Limit frame width to 320–2560 pixels.       |
+
+The `browsers:read` scope permits viewing. Input and login confirmation require `browsers:operate`.
+Browser profile administration and Vault policy changes require `remote:admin`.
+Existing sessions retain their issued permissions. New grants depend on host support, device permissions and the operator's `remote.max_scopes` limit.
+If you receive `remote_scope_denied`, check all three before you reconnect.
+
+## Stream measurements
+
+Run `compozy browser get <tab_id> -o json` to read `stream` for a streamed tab with visible viewers.
+Native tabs, tabs without viewers and list results omit this field.
+`viewers` counts visible viewers. The other fields describe the viewer with the highest send rate.
+
+- `width`, `height` and `density` describe the last picture.
+- `fps` counts pictures sent per second over five seconds. `max_fps` is the limit.
+- `frames_sent`, `frames_dropped` and `screenshots` count sends, replacements before transmission and stream captures since attachment.
+- `capture_p95_ms`, `send_p95_ms` and `input_p95_ms` give the 95th percentile of the last 200 samples.
+  Capture ends at the frame window. Send ends at the socket write. Input ends at the Chromium response.
+- `backlogged` indicates reduced quality. These measurements exclude client paint time.
+
+Set `browser.stream_max_fps` to an integer from 1 to 60. The default is 30.
+Local viewers use the new limit immediately. Remote viewers use `browser.remote.max_fps`.
+An explicit remote limit of 15 stays at 15. The previous effective default was 12.
+Only the user configuration accepts these stream settings.
+
+Set `browser.render_density` in the user configuration to `1` or `2` (default).
+The next Chromium process for each browser profile uses this value. Density 1 uses less memory and CPU.
+At 100% zoom, pictures respect the display density, width limit and 16,777,216-pixel budget.
+Only a viewer that waits 150 ms for credit receives smaller pictures. Full quality returns after 200 ms of inactivity.
+
+Use `compozy config set` or `compozy__config_set` with user scope for these two Browser keys only.
+
+```bash
+compozy config set --scope user browser.stream_max_fps 60
+compozy config set --scope user browser.render_density 1
+```
+
+For the remote limit, edit `max_fps` under `[browser.remote]` in the user `config.toml` on the linked computer.
+Run `compozy config reload` on that computer.

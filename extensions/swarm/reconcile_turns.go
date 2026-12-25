@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -103,6 +104,14 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 			at,
 			notice,
 		)
+		if err == nil && notice {
+			_, err = tx.ExecContext(ctx, `UPDATE provider_notice_batches SET queue_entry_id = NULL
+				WHERE swarm_id = ? AND queue_entry_id IS NOT NULL
+				AND 'swarm:' || swarm_id || ':wake-notice:' || first_id = ?`, id, messageID)
+			if err != nil {
+				return fmt.Errorf("swarm %s: clear notice receipt for turn %s: %w", id, event.TurnID, err)
+			}
+		}
 		if err == nil && !notice {
 			_, err = tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL,
 				last_stall_notice_at = NULL WHERE id = ? AND quiet_since_ms <= ?`, id, event.Timestamp.UnixMilli())
@@ -110,14 +119,82 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 		return err
 	case sdk.SessionEventDone, sdk.SessionEventError:
 		reason := turnEventString(event.Data, "prompt_stop_reason")
-		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, ended_at, end_reason)
-			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
-			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason`,
-			id, name, event.TurnID, at, firstNonempty(reason, event.Type))
+		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans
+			(swarm_id, member_name, turn_id, ended_at, end_reason, provider_error)
+			VALUES (?, ?, ?, ?, ?, NULLIF(?, '')) ON CONFLICT (swarm_id, member_name, turn_id)
+			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason,
+				provider_error = excluded.provider_error`,
+			id, name, event.TurnID, at, firstNonempty(reason, event.Type), turnProviderError(event.Data))
+		if err == nil && event.Type == sdk.SessionEventError && name != roleLead {
+			err = reportRateLimit(ctx, tx, id, name, event)
+		}
 		return err
 	default:
 		return nil
 	}
+}
+
+var retryDelay = regexp.MustCompile(`(?i)\bretry[- ]after[: ]+([0-9.hms]+)\b`)
+
+// Only the typed failure and a validated duration may cross into a lead notice.
+func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event contracts.SessionEvent) error {
+	if turnProviderError(event.Data) != providerRateLimited {
+		return nil
+	}
+	message := name + " reached the provider rate limit."
+	if delay := rateLimitDelay(event); delay > 0 {
+		message += " The provider requested a retry after " + delay.String() + "."
+	}
+	// The event cursor can advance beyond the latest catalog snapshot. Keep
+	// the safe summary on its turn until both sources identify the same turn.
+	_, err := tx.ExecContext(ctx, `UPDATE turn_spans SET rate_limit = ?
+		WHERE swarm_id = ? AND member_name = ? AND turn_id = ?`, message, id, name, event.TurnID)
+	if err != nil {
+		return fmt.Errorf("swarm %s: retain rate limit for member %s turn %s: %w", id, name, event.TurnID, err)
+	}
+	return publishCurrentRateLimit(ctx, tx, id, name)
+}
+
+// rateLimitDelay counts from the event to the reset time that the host reports. A host that does not
+// report the time still sends the text of the provider.
+func rateLimitDelay(event contracts.SessionEvent) time.Duration {
+	if fields, ok := event.Data.(map[string]any); ok {
+		retryAt := turnEventString(fields["provider_error"], "retry_at")
+		if at, err := time.Parse(time.RFC3339, retryAt); err == nil {
+			return at.Sub(event.Timestamp).Round(time.Second)
+		}
+	}
+	parts := retryDelay.FindStringSubmatch(turnEventString(event.Data, "error"))
+	if len(parts) != 2 {
+		return 0
+	}
+	delay, err := time.ParseDuration(parts[1])
+	if err != nil {
+		return 0
+	}
+	return delay
+}
+
+func publishCurrentRateLimit(ctx context.Context, tx *sql.Tx, id, name string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT m.swarm_id, 'rate-limit:' || m.name || ':' || m.latest_turn_id, t.rate_limit
+		FROM members m JOIN turn_spans t ON t.swarm_id = m.swarm_id AND t.member_name = m.name
+			AND t.turn_id = m.latest_turn_id
+		WHERE m.swarm_id = ? AND m.name = ? AND m.state = 'live' AND t.rate_limit IS NOT NULL
+		ON CONFLICT (swarm_id, event_key) DO NOTHING`, id, name)
+	if err != nil {
+		return fmt.Errorf("swarm %s: publish rate limit for member %s: %w", id, name, err)
+	}
+	return nil
+}
+
+// turnProviderError returns the typed code of a provider failure, never its text.
+func turnProviderError(data any) string {
+	fields, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	return turnEventString(fields["provider_error"], "code")
 }
 
 func turnEventString(data any, key string) string {

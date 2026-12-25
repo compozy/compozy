@@ -340,6 +340,7 @@ func (m *Manager) downloadReleaseArtifacts(
 	ctx context.Context,
 	tmpDir string,
 	assets releaseAssets,
+	progress downloadProgress,
 ) (downloadedReleaseArtifacts, error) {
 	downloaded := downloadedReleaseArtifacts{
 		checksumsPath:     filepath.Join(tmpDir, assets.checksums.Name),
@@ -354,6 +355,7 @@ func (m *Manager) downloadReleaseArtifacts(
 			assets.archive.DownloadURL,
 			downloaded.archivePath,
 			m.artifactPolicy.MaxArchiveBytes,
+			progress,
 		); err != nil {
 			if downloadErr, ok := errors.AsType[*downloadSizeError](err); ok {
 				return downloadedReleaseArtifacts{}, &ArtifactSizeError{
@@ -370,6 +372,7 @@ func (m *Manager) downloadReleaseArtifacts(
 		assets.compat.DownloadURL,
 		downloaded.compatibilityPath,
 		maxCompatibilityBytes,
+		nil,
 	); err != nil {
 		return downloadedReleaseArtifacts{}, err
 	}
@@ -378,6 +381,7 @@ func (m *Manager) downloadReleaseArtifacts(
 		assets.checksums.DownloadURL,
 		downloaded.checksumsPath,
 		maxChecksumsBytes,
+		nil,
 	); err != nil {
 		return downloadedReleaseArtifacts{}, err
 	}
@@ -386,6 +390,7 @@ func (m *Manager) downloadReleaseArtifacts(
 		assets.bundle.DownloadURL,
 		downloaded.bundlePath,
 		maxSigstoreBundleBytes,
+		nil,
 	); err != nil {
 		return downloadedReleaseArtifacts{}, err
 	}

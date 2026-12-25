@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -110,7 +112,9 @@ func (m *Manager) sessionInfoFromMeta(ctx context.Context, meta *store.SessionMe
 	}
 	workspaceRoot, err := m.resolveWorkspaceRoot(ctx, meta.WorkspaceID)
 	if err != nil {
-		m.logger.Warn(
+		m.logger.Log(
+			ctx,
+			loggerpkg.ErrorLevel(err, slog.LevelWarn),
 			"session: resolve workspace root for metadata failed",
 			"session_id",
 			meta.ID,
@@ -129,7 +133,9 @@ func (m *Manager) hydrateMetadataTranscriptEpoch(ctx context.Context, info *Info
 	if m != nil && m.transcriptEpochStore != nil {
 		epoch, err := m.transcriptEpochStore.SessionTranscriptEpoch(ctx, info.ID)
 		if err != nil {
-			m.logger.Warn(
+			m.logger.Log(
+				ctx,
+				loggerpkg.ErrorLevel(err, slog.LevelWarn),
 				"session: read transcript epoch for metadata failed",
 				"session_id",
 				info.ID,

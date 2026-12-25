@@ -24,6 +24,18 @@ type messageReferences struct {
 	warnings []string
 }
 
+// names returns the members that the message mentions, and then the operator.
+func (r *messageReferences) names() []string {
+	names := make([]string, 0, len(r.targets)+1)
+	for _, target := range r.targets {
+		names = append(names, target.name)
+	}
+	if r.operator {
+		names = append(names, roleOperator)
+	}
+	return names
+}
+
 func parseReferences(text string, author actor, roster []wakeTarget, report bool) messageReferences {
 	p := messageReferences{warnings: make([]string, 0)}
 	seenTargets, seenCites := map[string]bool{}, map[int]bool{}

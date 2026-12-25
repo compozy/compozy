@@ -408,6 +408,265 @@ PRAGMA foreign_keys = ON;
 	})
 }
 
+func TestApplyMigrationStreamAtHeadFastPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should skip stepper construction without writing when already at contiguous head", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		dbPath := filepath.Join(t.TempDir(), "fastpath-at-head.db")
+		db := openSQLitePathForTest(t, dbPath)
+		stream := fixtureMigrationStream("goose_db_version_fastpath", "testdata/migrations/happy")
+		if err := Apply(ctx, db, stream); err != nil {
+			t.Fatalf("Apply(initial) error = %v", err)
+		}
+
+		// Read PRAGMA data_version through a separate pinned observer connection:
+		// SQLite does not increment data_version for writes made by the reading connection itself.
+		observerDB, err := sql.Open(sqliteDriverName, sqliteReadOnlyDSN(dbPath))
+		if err != nil {
+			t.Fatalf("open observer db: %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := observerDB.Close(); closeErr != nil {
+				t.Errorf("close observer db: %v", closeErr)
+			}
+		})
+		observerConn, err := observerDB.Conn(ctx)
+		if err != nil {
+			t.Fatalf("pin observer conn: %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := observerConn.Close(); closeErr != nil {
+				t.Errorf("close observer conn: %v", closeErr)
+			}
+		})
+
+		readObserverDataVersion := func() int64 {
+			t.Helper()
+			var version int64
+			if scanErr := observerConn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version); scanErr != nil {
+				t.Fatalf("read observer PRAGMA data_version: %v", scanErr)
+			}
+			return version
+		}
+
+		before := readObserverDataVersion()
+		stepperCalls := 0
+		err = applyMigrationStream(ctx, db, stream, func(
+			db *sql.DB,
+			stream MigrationStream,
+			inspection migrationInspection,
+		) (*MigrationStepper, error) {
+			stepperCalls++
+			return newMigrationStepperFromInspection(db, stream, inspection)
+		})
+		if err != nil {
+			t.Fatalf("applyMigrationStream(at-head) error = %v", err)
+		}
+		if stepperCalls != 0 {
+			t.Fatalf("stepper construction calls on at-head DB = %d, want 0", stepperCalls)
+		}
+		if after := readObserverDataVersion(); after != before {
+			t.Fatalf("observer PRAGMA data_version after at-head Apply = %d, want %d", after, before)
+		}
+		if got := migrationItemValues(t, db); got != "first,second" {
+			t.Fatalf("migration item values = %q, want first,second", got)
+		}
+	})
+
+	countingFactory := func(calls *int) migrationStepperFactory {
+		return func(
+			db *sql.DB,
+			stream MigrationStream,
+			inspection migrationInspection,
+		) (*MigrationStepper, error) {
+			*calls++
+			return newMigrationStepperFromInspection(db, stream, inspection)
+		}
+	}
+
+	fallthroughCases := []struct {
+		name string
+		run  func(t *testing.T, ctx context.Context)
+	}{
+		{
+			name: "Should fall through to stepper for a fresh empty database",
+			run: func(t *testing.T, ctx context.Context) {
+				stream := fixtureMigrationStream("goose_db_version_fallthrough_fresh", "testdata/migrations/happy")
+				freshDB := openEngineTestDB(t, "fastpath-fresh.db")
+				calls := 0
+				if err := applyMigrationStream(ctx, freshDB, stream, countingFactory(&calls)); err != nil {
+					t.Fatalf("applyMigrationStream(fresh) error = %v", err)
+				}
+				if calls != 1 || migrationItemValues(t, freshDB) != "first,second" {
+					t.Fatalf(
+						"fresh calls=%d values=%q, want 1 and first,second",
+						calls,
+						migrationItemValues(t, freshDB),
+					)
+				}
+			},
+		},
+		{
+			name: "Should fall through to stepper when database is behind head",
+			run: func(t *testing.T, ctx context.Context) {
+				stream := fixtureMigrationStream("goose_db_version_fallthrough_behind", "testdata/migrations/happy")
+				behindDB := openEngineTestDB(t, "fastpath-behind.db")
+				stepper, err := NewMigrationStepper(ctx, behindDB, stream)
+				if err != nil {
+					t.Fatalf("NewMigrationStepper() error = %v", err)
+				}
+				if _, err := stepper.UpTo(ctx, 1); err != nil {
+					t.Fatalf("UpTo(1) error = %v", err)
+				}
+				calls := 0
+				if err := applyMigrationStream(ctx, behindDB, stream, countingFactory(&calls)); err != nil {
+					t.Fatalf("applyMigrationStream(behind) error = %v", err)
+				}
+				if calls != 1 || migrationItemValues(t, behindDB) != "first,second" {
+					t.Fatalf(
+						"behind calls=%d values=%q, want 1 and first,second",
+						calls,
+						migrationItemValues(t, behindDB),
+					)
+				}
+			},
+		},
+		{
+			name: "Should fall through to stepper and reject missing out-of-order migrations on a gapped database",
+			run: func(t *testing.T, ctx context.Context) {
+				stream := fixtureMigrationStream("goose_db_version_fallthrough_gapped", "testdata/migrations/happy")
+				gappedDB := openEngineTestDB(t, "fastpath-gapped.db")
+				if err := Apply(ctx, gappedDB, stream); err != nil {
+					t.Fatalf("Apply(seed gapped) error = %v", err)
+				}
+				if _, err := gappedDB.ExecContext(
+					ctx,
+					`DELETE FROM `+quoteIdentifier(stream.VersionTable)+` WHERE version_id = 1`,
+				); err != nil {
+					t.Fatalf("delete version 1 from history: %v", err)
+				}
+				calls := 0
+				err := applyMigrationStream(ctx, gappedDB, stream, countingFactory(&calls))
+				if err == nil || !strings.Contains(err.Error(), "missing") ||
+					!strings.Contains(err.Error(), "out-of-order") {
+					t.Fatalf(
+						"applyMigrationStream(gapped) error = %v, want missing out-of-order migration refusal",
+						err,
+					)
+				}
+				if calls != 1 {
+					t.Fatalf("gapped stepper calls = %d, want 1", calls)
+				}
+			},
+		},
+		{
+			name: "Should fall through to stepper for a non-contiguous version stream",
+			run: func(t *testing.T, ctx context.Context) {
+				nonContigStream := MigrationStream{
+					Name:         "non-contiguous",
+					Dir:          ".",
+					VersionTable: "goose_db_version_noncontig",
+					FS: signedMigrationMapFS(t, map[string][]byte{
+						"00001_first.sql": []byte("-- +goose Up\nCREATE TABLE first_only (id INTEGER PRIMARY KEY);\n"),
+						"00003_third.sql": []byte("-- +goose Up\nCREATE TABLE third_only (id INTEGER PRIMARY KEY);\n"),
+					}),
+				}
+				nonContigDB := openEngineTestDB(t, "fastpath-noncontig.db")
+				if err := Apply(ctx, nonContigDB, nonContigStream); err != nil {
+					t.Fatalf("Apply(non-contiguous initial) error = %v", err)
+				}
+				calls := 0
+				if err := applyMigrationStream(
+					ctx,
+					nonContigDB,
+					nonContigStream,
+					countingFactory(&calls),
+				); err != nil {
+					t.Fatalf("applyMigrationStream(non-contiguous reopen) error = %v", err)
+				}
+				if calls != 1 {
+					t.Fatalf("non-contiguous stepper calls = %d, want 1", calls)
+				}
+			},
+		},
+	}
+	for _, tc := range fallthroughCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.run(t, testutil.Context(t))
+		})
+	}
+
+	refusalCases := []struct {
+		name    string
+		prepare func(t *testing.T, ctx context.Context) (*sql.DB, MigrationStream)
+		wantErr error
+	}{
+		{
+			name: "Should refuse a legacy table alongside an at-head goose table before the fast path",
+			prepare: func(t *testing.T, ctx context.Context) (*sql.DB, MigrationStream) {
+				legacyDB := openEngineTestDB(t, "fastpath-legacy.db")
+				legacyStream := fixtureMigrationStream("goose_db_version_fastpath_legacy", "testdata/migrations/happy")
+				if err := Apply(ctx, legacyDB, legacyStream); err != nil {
+					t.Fatalf("Apply(seed) error = %v", err)
+				}
+				if _, err := legacyDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER)`); err != nil {
+					t.Fatalf("seed legacy table: %v", err)
+				}
+				legacyStream.LegacyTables = []string{"schema_migrations"}
+				return legacyDB, legacyStream
+			},
+			wantErr: ErrLegacyDatabase,
+		},
+		{
+			name: "Should refuse an ahead database before the fast path",
+			prepare: func(t *testing.T, _ context.Context) (*sql.DB, MigrationStream) {
+				aheadDB := openEngineTestDB(t, "fastpath-ahead.db")
+				aheadStream := fixtureMigrationStream("goose_db_version_fastpath_ahead", "testdata/migrations/happy")
+				seedGooseVersion(t, aheadDB, aheadStream.VersionTable, 99)
+				return aheadDB, aheadStream
+			},
+			wantErr: ErrSchemaAhead,
+		},
+		{
+			name: "Should refuse a tampered mutable stream after reaching head before the fast path",
+			prepare: func(t *testing.T, ctx context.Context) (*sql.DB, MigrationStream) {
+				files := copyFixtureDirectory(t, "testdata/migrations/happy")
+				mutableStream := MigrationStream{
+					Name:         "fastpath-tampered",
+					FS:           files,
+					Dir:          ".",
+					VersionTable: "goose_db_version_fastpath_tampered",
+				}
+				tamperedDB := openEngineTestDB(t, "fastpath-tampered.db")
+				if err := Apply(ctx, tamperedDB, mutableStream); err != nil {
+					t.Fatalf("Apply(mutable initial) error = %v", err)
+				}
+				files["00001_create.sql"].Data = []byte("-- +goose Up\nCREATE TABLE mutated (id INTEGER);")
+				return tamperedDB, mutableStream
+			},
+			wantErr: atlasmigrate.ErrChecksumMismatch,
+		},
+	}
+	for _, tc := range refusalCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db, stream := tc.prepare(t, ctx)
+			unexpectedStepper := func(*sql.DB, MigrationStream, migrationInspection) (*MigrationStepper, error) {
+				t.Fatal("unexpected stepper construction on refused stream")
+				return nil, nil
+			}
+			if err := applyMigrationStream(ctx, db, stream, unexpectedStepper); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("applyMigrationStream() error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func openMigrationRebuildTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := OpenSQLiteDatabase(testutil.Context(t), filepath.Join(t.TempDir(), "rebuild.db"), nil)

@@ -1,13 +1,16 @@
 // Suite: Settings › Providers route page — enabled switch, disabled group, Status filter
 // (UT-021, UT-022, UT-023, UT-024, UT-026, UT-032).
 // Invariant: disabled providers leave the grid for a collapsed "Disabled (N)" group and the header
-// counts them; the "Disabled" status filter shows only them; the card switch PATCHes
-// `/api/settings/providers/{name}/enabled`, reverts with an inline error when the save fails, and is
-// locked on the default provider.
+// counts each state, one provider in the singular; the "Disabled" status filter shows only them; the
+// card switch PATCHes `/api/settings/providers/{name}/enabled`, reverts with an inline error when the
+// save fails, and is locked on the default provider.
+// The adapter switch PATCHes `/api/settings/provider-adapters` with the revision it read and reverts
+// when the save fails.
 // Boundary IN: the route page, its page hook, the settings adapters over a stubbed `fetch`.
 // Boundary OUT: the router (only route matching).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,10 +30,12 @@ function provider(
     enabled = true,
     isDefault = false,
     displayName,
+    authState = "none",
   }: Partial<{
     enabled: boolean;
     isDefault: boolean;
     displayName: string;
+    authState: NonNullable<SettingsProviderEntry["auth_status"]>["state"];
   }> = {}
 ): SettingsProviderEntry {
   return {
@@ -41,7 +46,7 @@ function provider(
       mode: "none",
       env_policy: "filtered",
       home_policy: "operator",
-      state: "none",
+      state: authState,
       login: { configured: false, presence: "unknown" },
     },
     settings: { enabled, ...(displayName ? { display_name: displayName } : {}) },
@@ -70,7 +75,7 @@ function json(body: unknown, status = 200): Response {
 
 /** A daemon whose provider list follows accepted PATCHes; `patchStatus` forces a failure. */
 function serve(providers: SettingsProviderEntry[], patchStatus = 200) {
-  const state = { providers: [...providers] };
+  const state = { providers: [...providers], autoUpdate: true };
   vi.mocked(globalThis.fetch).mockImplementation(async input => {
     const request = input as Request;
     const { pathname } = new URL(request.url);
@@ -84,6 +89,21 @@ function serve(providers: SettingsProviderEntry[], patchStatus = 200) {
       );
       const updated = state.providers.find(entry => entry.name === name);
       return json({ provider: updated, apply: APPLY });
+    }
+    if (pathname === "/api/settings/provider-adapters") {
+      if (request.method === "PATCH") {
+        if (patchStatus !== 200) return json({ error: "config write failed" }, patchStatus);
+        const { config } = (await request.clone().json()) as { config: { auto_update: boolean } };
+        state.autoUpdate = config.auto_update;
+        return json({ ...APPLY, section: "provider-adapters" });
+      }
+      return json({
+        section: "provider-adapters",
+        scope: "user",
+        available_scopes: ["user"],
+        config: { auto_update: state.autoUpdate },
+        revision: "rev-1",
+      });
     }
     if (pathname === "/api/settings/providers") return json({ providers: state.providers });
     if (pathname === "/api/settings/apply") return json({ entries: [] });
@@ -155,6 +175,46 @@ describe("ProvidersSettingsPage", () => {
       within(group).getByTestId("settings-page-providers-card-gemini-status")
     ).toHaveTextContent("Disabled");
     expect(within(group).getByTestId("settings-page-providers-card-cursor")).toBeInTheDocument();
+  });
+
+  it("Should count one provider in the singular and several in the plural", async () => {
+    const counts = () =>
+      ["ready", "needs-setup", "disabled"].map(
+        name => screen.getByTestId(`settings-page-providers-${name}`).textContent
+      );
+    const providers = [
+      provider("claude", { isDefault: true }),
+      provider("codex", { authState: "missing_credential" }),
+      provider("gemini", { enabled: false }),
+    ];
+    const previous = getLocalePreference();
+    try {
+      const { unmount } = renderPage(providers);
+      await screen.findByTestId("settings-page-providers-list");
+      expect(counts()).toEqual(["1 ready", "1 needs setup", "1 disabled"]);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(counts()).toEqual(["1 pronto", "1 precisa de configuração", "1 desativado"]);
+      unmount();
+
+      renderPage([
+        ...providers,
+        provider("opencode"),
+        provider("cursor", { authState: "missing_credential" }),
+        provider("goose", { enabled: false }),
+      ]);
+      await screen.findByTestId("settings-page-providers-list");
+      expect(counts()).toEqual(["2 prontos", "2 precisam de configuração", "2 desativados"]);
+      act(() => {
+        setLocalePreference("en");
+      });
+      expect(counts()).toEqual(["2 ready", "2 need setup", "2 disabled"]);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should show no group and no suffix when nothing is disabled (UT-022)", async () => {
@@ -257,5 +317,41 @@ describe("ProvidersSettingsPage", () => {
     await user.hover(screen.getByTestId("settings-providers-enabled-claude-locked"));
     await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
     expect(await patchRequests()).toEqual([]);
+  });
+
+  it("Should save the automatic adapter update choice with the revision it read", async () => {
+    const user = userEvent.setup();
+    renderPage([provider("claude", { isDefault: true })]);
+
+    const toggle = await screen.findByRole("switch", { name: "Update adapters automatically" });
+    await waitFor(() => expect(toggle).not.toHaveAttribute("data-disabled"));
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+
+    await waitFor(async () => expect(await patchRequests()).toHaveLength(1));
+    await waitFor(() => expect(toggle).not.toHaveAttribute("data-disabled"));
+    expect(toggle).not.toBeChecked();
+    expect(await patchRequests()).toEqual([
+      {
+        path: "/api/settings/provider-adapters",
+        body: { config: { auto_update: false }, expected_revision: "rev-1" },
+      },
+    ]);
+  });
+
+  it("Should keep the saved adapter update choice when the save fails", async () => {
+    const user = userEvent.setup();
+    renderPage([provider("claude", { isDefault: true })], 500);
+
+    const toggle = await screen.findByRole("switch", { name: "Update adapters automatically" });
+    await waitFor(() => expect(toggle).not.toHaveAttribute("data-disabled"));
+    await user.click(toggle);
+
+    expect(
+      await within(screen.getByTestId("settings-provider-adapters-auto-update-row")).findByText(
+        "config write failed"
+      )
+    ).toBeVisible();
+    expect(toggle).toBeChecked();
   });
 });

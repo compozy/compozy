@@ -146,7 +146,7 @@ func (q *Queries) LockAccountEmail(ctx context.Context, id int64, now time.Time)
 	}
 	result := AccountEmail{AccountID: row.AccountID.String, Type: row.Type}
 	if row.Type == EventDeviceEnrolled {
-		result.Notice, err = readSignInEvent(row.DetailsJson, row.At.Time)
+		result.Notice, err = readSignInEvent(row.DetailsJson, row.At.Time, "")
 	}
 	return result, err
 }
@@ -174,7 +174,7 @@ func (q *Queries) RecentSignIns(
 	}
 	notices := make([]remoteproto.AccountSignInNotice, 0, len(rows))
 	for _, row := range rows {
-		notice, err := readSignInEvent(row.DetailsJson, row.At.Time)
+		notice, err := readSignInEvent(row.DetailsJson, row.At.Time, "Device")
 		if err != nil {
 			return nil, err
 		}
@@ -197,14 +197,14 @@ func (q *Queries) AccountSignInNotice(
 	if err != nil {
 		return remoteproto.AccountSignInNotice{}, authLookupError(err)
 	}
-	return readSignInEvent(row.DetailsJson, row.At.Time)
+	return readSignInEvent(row.DetailsJson, row.At.Time, "Device")
 }
 
 func (q *Queries) HasActivatedBrowserKey(ctx context.Context, deviceID string) (bool, error) {
 	return q.generated.HasActivatedBrowserKey(ctx, deviceID)
 }
 
-func readSignInEvent(details []byte, at time.Time) (remoteproto.AccountSignInNotice, error) {
+func readSignInEvent(details []byte, at time.Time, fallbackName string) (remoteproto.AccountSignInNotice, error) {
 	var payload struct {
 		DeviceID remoteproto.DeviceID `json:"device_id"`
 		Name     string               `json:"device_name"`
@@ -216,7 +216,7 @@ func readSignInEvent(details []byte, at time.Time) (remoteproto.AccountSignInNot
 	}
 	return remoteproto.AccountSignInNotice{
 		DeviceID: payload.DeviceID,
-		Name:     cmp.Or(payload.Name, "Device"),
+		Name:     cmp.Or(payload.Name, fallbackName),
 		Kind:     payload.Kind,
 		Location: payload.Location,
 		At:       at,

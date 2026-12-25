@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 
@@ -207,7 +206,7 @@ func workspaceLayoutClient(deps commandDeps) (WorkspaceLayoutClient, error) {
 	}
 	layoutClient, ok := client.(WorkspaceLayoutClient)
 	if !ok {
-		return nil, errors.New("cli: workspace layout client is unavailable")
+		return nil, cliErrorf("cli: workspace layout client is unavailable")
 	}
 	return layoutClient, nil
 }
@@ -219,8 +218,8 @@ func workspaceFolderBundle(folder contract.WorkspaceFolderPayload) outputBundle 
 			return renderHumanSection("Workspace Folder", []keyValue{
 				{Label: "ID", Value: stringOrDash(folder.ID)},
 				{Label: automationNameValue, Value: stringOrDash(folder.Name)},
-				{Label: sessionFolderPositionLabel, Value: strconv.Itoa(folder.Position)},
-				{Label: workspaceFolderWorkspacesLabel, Value: strconv.Itoa(folder.WorkspaceCount)},
+				{Label: sessionFolderPositionLabel, Value: OutputHuman.count(folder.Position)},
+				{Label: workspaceFolderWorkspacesLabel, Value: OutputHuman.count(folder.WorkspaceCount)},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -246,24 +245,40 @@ func workspaceLayoutBundle(layout contract.WorkspaceLayoutResponse) outputBundle
 		names[folder.ID] = folder.Name
 	}
 	type row struct {
-		kind, id, name, container, position string
+		kind, id, name, container string
+		position                  int
 	}
 	rows := make([]row, 0, len(layout.Folders)+len(layout.Placements))
 	for _, folder := range layout.Folders {
-		rows = append(rows, row{sessionFolderFlagName, folder.ID, folder.Name, workspaceRootContainerLabel,
-			strconv.Itoa(folder.Position)})
+		rows = append(
+			rows,
+			row{kind: sessionFolderFlagName, id: folder.ID, name: folder.Name, position: folder.Position},
+		)
 	}
 	for _, placement := range layout.Placements {
-		container := workspaceRootContainerLabel
+		container := ""
 		if placement.FolderID != "" {
 			container = stringOrDash(names[placement.FolderID])
 		}
 		rows = append(
 			rows,
-			row{workspaceSkillSource, placement.WorkspaceID, "", container, strconv.Itoa(placement.Position)},
+			row{
+				kind:      workspaceSkillSource,
+				id:        placement.WorkspaceID,
+				container: container,
+				position:  placement.Position,
+			},
 		)
 	}
-	render := func(r row) []string { return []string{r.kind, r.id, stringOrDash(r.name), r.container, r.position} }
+	render := func(format OutputFormat) func(row) []string {
+		return func(r row) []string {
+			container := r.container
+			if container == "" {
+				container = format.label(workspaceRootContainerLabel)
+			}
+			return []string{format.label(r.kind), r.id, stringOrDash(r.name), container, format.count(r.position)}
+		}
+	}
 	return listBundle(
 		layout,
 		rows,
@@ -271,7 +286,7 @@ func workspaceLayoutBundle(layout contract.WorkspaceLayoutResponse) outputBundle
 		[]string{cliOutputKindValue, "ID", automationNameValue, "Container", sessionFolderPositionLabel},
 		"workspace_layout",
 		[]string{cliKindKey, "id", automationNameKey, "container", workspaceLayoutPositionKey},
-		render,
-		render,
+		render(OutputHuman),
+		render(OutputToon),
 	)
 }

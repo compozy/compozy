@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -55,10 +54,12 @@ func runSessionWait(
 		return withCommandExitCode(sessionWaitExitInvalid, err)
 	}
 	if timeout <= 0 || timeout > session.WaitTimeoutMax {
-		return withCommandExitCode(sessionWaitExitInvalid, fmt.Errorf(
-			"cli: --timeout must be greater than zero and at most %s",
-			session.WaitTimeoutMax,
-		))
+		return withCommandExitCode(
+			sessionWaitExitInvalid,
+			cliErrorf("cli: --timeout must be greater than zero and at most %s",
+				session.WaitTimeoutMax,
+			),
+		)
 	}
 	client, err := clientFromDeps(deps)
 	if err != nil {
@@ -100,7 +101,7 @@ func runSessionWait(
 				if strings.TrimSpace(outcome.ResumeID) == "" {
 					return withCommandExitCode(
 						sessionWaitExitUnavailable,
-						errors.New("cli: session wait timeout did not return resume_id"),
+						cliErrorf("cli: session wait timeout did not return resume_id"),
 					)
 				}
 				request.ResumeID = outcome.ResumeID
@@ -109,14 +110,14 @@ func runSessionWait(
 			if err := writeCommandOutput(cmd, sessionWaitBundle(outcome)); err != nil {
 				return err
 			}
-			return withCommandExitCode(sessionWaitExitTimeout, errors.New("session wait timed out"))
+			return withCommandExitCode(sessionWaitExitTimeout, cliErrorf("session wait timed out"))
 		default:
 			if err := writeCommandOutput(cmd, sessionWaitBundle(outcome)); err != nil {
 				return err
 			}
 			return withCommandExitCode(
 				sessionWaitExitUnavailable,
-				fmt.Errorf("session wait ended with outcome %q", outcome.Outcome),
+				cliErrorf("session wait ended with outcome %q", outcome.Outcome),
 			)
 		}
 	}

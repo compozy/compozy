@@ -8,13 +8,15 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat/source"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // HeartbeatTimeWindowPayload is one authored local wall-clock active or quiet window.
 type HeartbeatTimeWindowPayload struct {
-	Timezone string `json:"timezone"`
-	Start    string `json:"start"`
-	End      string `json:"end"`
+	Days     []heartbeatpkg.Weekday `json:"days,omitempty"`
+	Timezone string                 `json:"timezone"`
+	Start    string                 `json:"start"`
+	End      string                 `json:"end"`
 }
 
 // HeartbeatContextProjectionPayload captures authored context projection hints.
@@ -27,6 +29,8 @@ type HeartbeatContextProjectionPayload struct {
 
 // HeartbeatFrontmatterPreferencesPayload captures authored preference hints before config bounds.
 type HeartbeatFrontmatterPreferencesPayload struct {
+	ActiveDays   []heartbeatpkg.Weekday       `json:"active_days,omitempty"`
+	Timezone     string                       `json:"timezone,omitempty"`
 	MinInterval  string                       `json:"min_interval,omitempty"`
 	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
@@ -45,6 +49,8 @@ type HeartbeatFrontmatterPayload struct {
 
 // HeartbeatPreferencesPayload captures config-bound wake policy hints.
 type HeartbeatPreferencesPayload struct {
+	ActiveDays   []heartbeatpkg.Weekday            `json:"active_days,omitempty"`
+	Timezone     string                            `json:"timezone,omitempty"`
 	MinInterval  string                            `json:"min_interval"`
 	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
@@ -278,7 +284,16 @@ type SessionStatusResponse struct {
 	// continue, fork); Derivation only for continued or forked sessions.
 	Lineage    *SessionLineagePayload    `json:"lineage,omitempty"`
 	Derivation *SessionDerivationPayload `json:"derivation,omitempty"`
-	UpdatedAt  time.Time                 `json:"updated_at"`
+	// The fields below repeat the values of SessionPayload, so that one status read explains why a session
+	// stopped. A daemon that predates them omits them.
+	StopReason   store.StopReason          `json:"stop_reason,omitempty"`
+	StopDetail   string                    `json:"stop_detail,omitempty"`
+	Failure      *SessionFailurePayload    `json:"failure,omitempty"`
+	Runtime      *SessionRuntimePayload    `json:"runtime,omitempty"`
+	Supervision  *session.SupervisionState `json:"supervision,omitempty"`
+	ComputerMove *ComputerMovePayload      `json:"computer_move,omitempty"`
+	CreatedAt    *time.Time                `json:"created_at,omitempty"`
+	UpdatedAt    time.Time                 `json:"updated_at"`
 }
 
 // SessionInspectResponse returns detailed health, wake audit, and policy diagnostics.

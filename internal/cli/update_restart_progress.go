@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -23,8 +24,13 @@ type restartProgressWatch struct {
 	now          func() time.Time
 	processAlive func(int) bool
 	onProgress   func(contract.RestartProgress)
-	last         *contract.RestartProgress
-	lastAdvance  time.Time
+	// onStatus receives each new restart state. It is optional.
+	onStatus func(contract.RestartOperationStatus)
+	// acceptServing ends the wait at a replacement that serves reads. Nil waits until it is ready.
+	acceptServing func(ctx context.Context, oldPID int) bool
+	last          *contract.RestartProgress
+	lastAdvance   time.Time
+	lastStatus    contract.RestartOperationStatus
 }
 
 func newRestartProgressWatch(deps commandDeps, onProgress func(contract.RestartProgress)) *restartProgressWatch {
@@ -53,7 +59,16 @@ func newRestartProgressWatch(deps commandDeps, onProgress func(contract.RestartP
 // never subject to this window. Measuring idleness on the observer's clock keeps a stale journal
 // timestamp from failing a live upgrade.
 func (w *restartProgressWatch) observe(status SettingsRestartStatusRecord) error {
-	if w == nil || status.Progress == nil {
+	if w == nil {
+		return nil
+	}
+	if status.Status != w.lastStatus {
+		w.lastStatus = status.Status
+		if w.onStatus != nil {
+			w.onStatus(status.Status)
+		}
+	}
+	if status.Progress == nil {
 		return nil
 	}
 	progress := *status.Progress
@@ -67,8 +82,7 @@ func (w *restartProgressWatch) observe(status SettingsRestartStatusRecord) error
 		}
 		return nil
 	}
-	if progress.Stage == globaldb.MigrationStageDatabaseUpgrade &&
-		(status.NewPID <= 0 || w.processAlive(status.NewPID)) {
+	if restartStageHasNoLimit(progress.Stage) && (status.NewPID <= 0 || w.processAlive(status.NewPID)) {
 		return nil
 	}
 	idle := w.idleTimeout
@@ -79,13 +93,28 @@ func (w *restartProgressWatch) observe(status SettingsRestartStatusRecord) error
 	if now.Sub(w.lastAdvance) < idle {
 		return nil
 	}
-	return fmt.Errorf(
-		"cli: daemon data upgrade %q stopped progressing at %d of %d rows for %s",
-		progress.Stage,
-		progress.Completed,
-		progress.Total,
-		idle,
-	)
+	return &cliContextError{render: func(format OutputFormat) string {
+		elapsed := idle.String()
+		if format == OutputHuman {
+			elapsed = humanDuration(elapsed)
+		}
+		return fmt.Sprintf(
+			format.label("cli: daemon data upgrade %q stopped progressing at %s of %s rows for %s"),
+			progress.Stage, format.number(progress.Completed), format.number(progress.Total), elapsed,
+		)
+	}}
+}
+
+// serves reports a replacement that the caller accepts before it is ready.
+func (w *restartProgressWatch) serves(ctx context.Context, status SettingsRestartStatusRecord) bool {
+	return w != nil && w.acceptServing != nil && status.Status == contract.RestartOperationStarting &&
+		w.acceptServing(ctx, status.OldPID)
+}
+
+// restartStageHasNoLimit reports a stage without an idle window. A database upgrade reports no counts,
+// and a session check is boot work after the upgrade.
+func restartStageHasNoLimit(stage string) bool {
+	return stage == globaldb.MigrationStageDatabaseUpgrade || stage == globaldb.MigrationStageSessionRecovery
 }
 
 // restartProgressPercent converts migration progress into a bounded whole percentage; an unknown

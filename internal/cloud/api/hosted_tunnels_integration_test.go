@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,7 +34,6 @@ func newHostedAuthFixture(t *testing.T) (authFixture, *hostedFakeCloudflare) {
 			return remotetest.StartLocalReplica(t, cfg, register)
 		},
 	)
-	t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
 	return f, fake
 }
 
@@ -55,14 +56,19 @@ func newHostedCloudTest(t *testing.T) hostedCloudTest {
 	f, fake := newHostedAuthFixture(t)
 	owner := enrollRemoteDevice(t, f, hostedFixtureEmail, "hosted-lifecycle-owner")
 	giveHostedPro(t, f, owner.account)
-	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
-	if err != nil {
-		t.Fatal(err)
-	}
 	service := control.NewService(f.replica.App.Store, control.ServiceConfig{
 		HostedTunnels: fake.client, Now: f.clock.Now,
 	})
-	return hostedCloudTest{f: f, fake: fake, owner: owner, client: client, service: service}
+	return hostedCloudTest{f: f, fake: fake, owner: owner, client: newHostedClient(t, f), service: service}
+}
+
+func newHostedClient(t *testing.T, f authFixture) *cloudclient.Client {
+	t.Helper()
+	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now), cloudclient.WithBaseURL(f.replica.Server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 type hostedComputer struct {
@@ -98,7 +104,9 @@ func (h hostedCloudTest) state(t *testing.T, computer hostedComputer, want strin
 }
 
 func TestHostedTunnelLifecycle(t *testing.T) {
+	t.Parallel()
 	t.Run("Should fence an old deletion after allocating the same hostname again", func(t *testing.T) {
+		t.Parallel()
 		// UT-074. Safety Invariant 9.
 		h := newHostedCloudTest(t)
 		computer := h.computer(t, 1)
@@ -128,6 +136,7 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 
 	t.Run("Should count held slots and honor the account's raised cap", func(t *testing.T) {
+		t.Parallel()
 		// UT-075 and UT-143. Safety Invariant 7.
 		h := newHostedCloudTest(t)
 		states := []string{"reserved", "provisioning", "active"}
@@ -154,6 +163,7 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 
 	t.Run("Should sweep expired or idle tunnels and immediately delete an unlinked tunnel", func(t *testing.T) {
+		t.Parallel()
 		// IT-076. Safety Invariants 7 and 9.
 		h := newHostedCloudTest(t)
 		var active []hostedComputer
@@ -189,6 +199,7 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 
 	t.Run("Should return retained credentials after Pro expires and decline suspended accounts", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariant 34. The retained tunnel never consumes a new provider allocation.
 		h := newHostedCloudTest(t)
 		computer := h.computer(t, 1)
@@ -218,8 +229,133 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 }
 
+func TestHostedProviderCalls(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should serve an unchanged route from memory until the token is old", func(t *testing.T) {
+		t.Parallel()
+		h := newHostedCloudTest(t)
+		computer := h.computer(t, 1)
+		first := h.provision(t, computer)
+		requests := h.fake.requestCount()
+		for range 3 {
+			if again := h.provision(t, computer); again != first {
+				t.Fatalf(
+					"repeated route = %q in %q, want %q in %q",
+					again.Hostname,
+					again.Mode,
+					first.Hostname,
+					first.Mode,
+				)
+			}
+		}
+		if got := h.fake.requestCount(); got != requests {
+			t.Fatalf("an unchanged route sent %d requests to Cloudflare", got-requests)
+		}
+		h.f.clock.Advance(31 * time.Minute)
+		if renewed := h.provision(t, computer); renewed != first || h.fake.requestCount() == requests {
+			t.Fatal("an old token was served without a request to Cloudflare")
+		}
+	})
+
+	for _, test := range []struct {
+		name   string
+		status int
+	}{
+		{"Should continue the same generation after the rate limit of Cloudflare", http.StatusTooManyRequests},
+		{"Should continue the same generation after an outage of Cloudflare", http.StatusBadGateway},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedCloudTest(t)
+			computer := h.computer(t, 1)
+			h.fake.setIntercept(func(r *http.Request) int {
+				if r.Method == http.MethodPut {
+					return test.status
+				}
+				return 0
+			})
+			_, err := h.client.ProvisionHostedTunnel(t.Context(), computer.id, computer.key, "")
+			expectHostedRefusal(t, err, http.StatusServiceUnavailable, "account_cloud_unreachable")
+			failed := h.state(t, computer, "provisioning")
+			h.fake.setIntercept(nil)
+			// Leave the retry time that the cloud gave to the client.
+			h.f.clock.Advance(2 * time.Second)
+			h.provision(t, computer)
+			if current := h.state(t, computer, "active"); current != failed {
+				t.Fatalf("route after the failure = %+v, want %+v", current, failed)
+			}
+			if created, deleted := h.fake.counts(); created != 1 || deleted != 0 {
+				t.Fatalf("Cloudflare creates/deletes = %d/%d, want 1/0", created, deleted)
+			}
+		})
+	}
+
+	t.Run(
+		"Should leave the account free during a slow request and delete a route removed meanwhile",
+		func(t *testing.T) {
+			t.Parallel()
+			// Safety Invariant 9. The late result of a removed route never makes that route active.
+			h := newHostedCloudTest(t)
+			slow, other := h.computer(t, 1), h.computer(t, 2)
+			started, release := make(chan struct{}), make(chan struct{})
+			announce := sync.OnceFunc(func() { close(started) })
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			var held atomic.Bool
+			held.Store(true)
+			h.fake.setIntercept(func(r *http.Request) int {
+				if r.Method == http.MethodPost && held.Load() {
+					announce()
+					select {
+					case <-release:
+					case <-r.Context().Done():
+					}
+				}
+				return 0
+			})
+			outcome := make(chan error, 1)
+			go func() {
+				_, err := h.client.ProvisionHostedTunnel(t.Context(), slow.id, slow.key, "")
+				outcome <- err
+			}()
+			select {
+			case <-started:
+			case err := <-outcome:
+				t.Fatalf("slow request ended before Cloudflare got it: %v", err)
+			}
+			concurrent := newHostedClient(t, h.f)
+			if err := concurrent.DeleteHostedTunnel(t.Context(), slow.id, slow.key); err != nil {
+				t.Fatalf("remove a route during its slow request: %v", err)
+			}
+			h.state(t, slow, "deleting")
+			remoteCloudRequest(t, h.f, h.owner, http.MethodGet, "/v1/computers", nil).
+				expect(t, http.StatusOK, string(other.id))
+			held.Store(false)
+			if _, err := concurrent.ProvisionHostedTunnel(t.Context(), other.id, other.key, ""); err != nil {
+				t.Fatalf("provision another computer of the account: %v", err)
+			}
+			unblock()
+			if err := <-outcome; err == nil {
+				t.Fatal("a removed route returned a connector token")
+			}
+			h.state(t, slow, "deleting")
+			if err := h.service.SweepHostedTunnels(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			h.state(t, slow, "deleted")
+			h.state(t, other, "active")
+			if created, deleted := h.fake.counts(); created != deleted+1 {
+				t.Fatalf("Cloudflare creates/deletes = %d/%d, want one remaining tunnel", created, deleted)
+			}
+		},
+	)
+}
+
 func TestHostedComputerRename(t *testing.T) {
+	t.Parallel()
 	t.Run("Should rename through device auth and key proof without changing the hosted hostname", func(t *testing.T) {
+		t.Parallel()
 		h := newHostedCloudTest(t)
 		computer := h.computer(t, 1)
 		tunnel := h.provision(t, computer)

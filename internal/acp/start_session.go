@@ -3,6 +3,7 @@ package acp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 			normalized.AgentName,
 			normalized.ResumeSessionID,
 		))
-		d.logStartStage(normalized, process, "session_load", startOutcomeFailed, stageStartedAt)
+		startTraceFrom(ctx).stage("session_load", startOutcomeFailed, stageStartedAt)
 		return err
 	}
 
@@ -64,7 +65,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 		method,
 		request,
 	)
-	d.logStartStage(normalized, process, "session_load", stageOutcome(err, false), stageStartedAt)
+	startTraceFrom(ctx).stage("session_load", stageOutcome(err, false), stageStartedAt)
 	if err != nil {
 		return WrapFailure(store.FailureLoad, "ACP session/load failed", fmt.Errorf(
 			"%w: load session %q for %q: %w",
@@ -103,10 +104,13 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 		newWireRequest,
 	)
 	if err != nil {
-		d.logStartStage(normalized, process, "session_new", startOutcomeFailed, stageStartedAt)
+		startTraceFrom(ctx).stage("session_new", startOutcomeFailed, stageStartedAt)
 		cause := fmt.Errorf("acp: create session for %q: %w", normalized.AgentName, err)
 		if IsAuthRequiredError(err) {
 			return providerSignInRequiredFailure(normalized, cause)
+		}
+		if errors.Is(err, context.DeadlineExceeded) || requestErrorIndicatesDeadline(err) {
+			return WrapFailure(store.FailureTimeout, "ACP session/new timed out", cause)
 		}
 		return WrapFailure(store.FailureProtocol, "ACP session/new failed", cause)
 	}
@@ -115,7 +119,7 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	process.discardedProbe.recordCreatedSession(string(newResponse.SessionID))
 	process.SessionID = string(newResponse.SessionID)
 	process.bindSessionRoute(newResponse.SessionID)
-	d.logStartStage(normalized, process, "session_new", startOutcomeSucceeded, stageStartedAt)
+	startTraceFrom(ctx).stage("session_new", startOutcomeSucceeded, stageStartedAt)
 	if err := process.checkpointProcessOwner(ctx); err != nil {
 		return WrapAcceptedStart(process.SessionID, err)
 	}
@@ -132,21 +136,12 @@ func (d *Driver) applySessionConfiguration(
 	if normalized.Inspection {
 		return nil
 	}
-	if err := validateDedicatedConfigOptionConflicts(process.CapsSnapshot().ConfigOptions, RuntimeConfig{
-		Model:           normalized.PreferredModel,
-		ReasoningEffort: normalized.ReasoningEffort,
-		Speed:           normalized.Speed,
-		ACPOptions:      normalized.ACPOptions,
-	}); err != nil {
-		return WrapFailure(
-			store.FailureProtocol,
-			"ACP session option negotiation failed",
-			fmt.Errorf("acp: validate session ACP options for %q: %w", normalized.AgentName, err),
-		)
+	if err := validateSessionStartOptions(process, normalized); err != nil {
+		return err
 	}
 	stageStartedAt := time.Now()
 	applied, err := d.applySessionMode(ctx, process, normalized.Permissions)
-	d.logStartStage(normalized, process, "set_mode", stageOutcome(err, !applied), stageStartedAt)
+	startTraceFrom(ctx).stage("set_mode", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -160,7 +155,7 @@ func (d *Driver) applySessionConfiguration(
 
 	stageStartedAt = time.Now()
 	applied, err = d.applyStartupSessionModel(ctx, process, normalized, setup.Models)
-	d.logStartStage(normalized, process, "set_model", stageOutcome(err, !applied), stageStartedAt)
+	startTraceFrom(ctx).stage("set_model", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -171,7 +166,7 @@ func (d *Driver) applySessionConfiguration(
 
 	stageStartedAt = time.Now()
 	applied, err = d.applySessionReasoningEffort(ctx, process, normalized.ReasoningEffort, normalized.ACPOptions, true)
-	d.logStartStage(normalized, process, "set_reasoning", stageOutcome(err, !applied), stageStartedAt)
+	startTraceFrom(ctx).stage("set_reasoning", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -182,7 +177,7 @@ func (d *Driver) applySessionConfiguration(
 
 	stageStartedAt = time.Now()
 	applied, err = d.applySessionSpeed(ctx, process, normalized.Speed)
-	d.logStartStage(normalized, process, "set_speed", stageOutcome(err, !applied), stageStartedAt)
+	startTraceFrom(ctx).stage("set_speed", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -192,14 +187,14 @@ func (d *Driver) applySessionConfiguration(
 	}
 	stageStartedAt = time.Now()
 	if err := d.applyStartupConfigSelections(ctx, process, normalized.ACPOptions); err != nil {
-		d.logStartStage(normalized, process, "set_acp_options", startOutcomeFailed, stageStartedAt)
+		startTraceFrom(ctx).stage("set_acp_options", startOutcomeFailed, stageStartedAt)
 		return WrapFailure(
 			store.FailureProtocol,
 			"ACP session option negotiation failed",
 			fmt.Errorf("acp: set session ACP options for %q: %w", normalized.AgentName, err),
 		)
 	}
-	d.logStartStage(normalized, process, "set_acp_options", startOutcomeSucceeded, stageStartedAt)
+	startTraceFrom(ctx).stage("set_acp_options", startOutcomeSucceeded, stageStartedAt)
 	if process.executionPolicy == ExecutionPolicyTriage {
 		_, err := d.applySessionMode(ctx, process, normalized.Permissions)
 		return err
@@ -239,4 +234,20 @@ func providerSignInRequiredFailure(opts StartOpts, cause error) error {
 		"provider sign-in required",
 		diagnostics.NewStructuredError(item, cause),
 	)
+}
+
+func validateSessionStartOptions(process *AgentProcess, normalized StartOpts) error {
+	if err := validateDedicatedConfigOptionConflicts(process.CapsSnapshot().ConfigOptions, RuntimeConfig{
+		Model:           normalized.PreferredModel,
+		ReasoningEffort: normalized.ReasoningEffort,
+		Speed:           normalized.Speed,
+		ACPOptions:      normalized.ACPOptions,
+	}); err != nil {
+		return WrapFailure(
+			store.FailureProtocol,
+			"ACP session option negotiation failed",
+			fmt.Errorf("acp: validate session ACP options for %q: %w", normalized.AgentName, err),
+		)
+	}
+	return nil
 }

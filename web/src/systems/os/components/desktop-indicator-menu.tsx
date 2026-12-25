@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "@compozy/ui/icons";
 import type { ReactElement } from "react";
 
@@ -41,6 +43,7 @@ export function DesktopIndicatorMenu({
   onCreate,
   children,
 }: DesktopIndicatorMenuProps) {
+  const locale = useLocale();
   return (
     <ContextMenu disabled={disabled}>
       <ContextMenuTrigger
@@ -51,30 +54,30 @@ export function DesktopIndicatorMenu({
       <ContextMenuContent className="min-w-44">
         <ContextMenuItem onClick={onRename}>
           <Pencil aria-hidden="true" />
-          Rename
+          {m.shell_rename({}, { locale })}
         </ContextMenuItem>
         {index > 0 ? (
           <ContextMenuItem onClick={() => onReorder(index - 1)}>
             <ChevronLeft aria-hidden="true" />
-            Move left
+            {m.shell_move_left({}, { locale })}
           </ContextMenuItem>
         ) : null}
         {index < count - 1 ? (
           <ContextMenuItem onClick={() => onReorder(index + 1)}>
             <ChevronRight aria-hidden="true" />
-            Move right
+            {m.shell_move_right({}, { locale })}
           </ContextMenuItem>
         ) : null}
         {count > 1 ? (
           <ContextMenuItem variant="destructive" onClick={onClose}>
             <Trash2 aria-hidden="true" />
-            Close desktop
+            {m.shell_close_desktop({}, { locale })}
           </ContextMenuItem>
         ) : null}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={onCreate}>
           <Plus aria-hidden="true" />
-          New desktop
+          {m.shell_new_desktop({}, { locale })}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

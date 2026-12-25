@@ -16,6 +16,9 @@ import (
 // retried derive completes an undispatched admission exactly once. The prompt runs
 // detached; its delivery and completion are reported by the child's prompt events.
 func (m *Manager) admitDeriveFirstMessage(ctx context.Context, spec deriveSpec, childID string) error {
+	if !hasFirstPromptContent(spec.message, spec.firstAttachments) {
+		return nil
+	}
 	if spec.kind == store.LineageKindSide {
 		return m.sendDeriveFirstMessage(context.WithoutCancel(ctx), spec, childID, nil)
 	}
@@ -116,6 +119,7 @@ func (m *Manager) sendDeriveFirstMessage(ctx context.Context, spec deriveSpec, c
 	defer cancelDelivery()
 	_, err := m.SendPrompt(ctx, childID, SendPromptOpts{
 		Message:         spec.message,
+		Attachments:     attachmentMetaFromStore(spec.firstAttachments),
 		MessageID:       deriveFirstMessageID(spec.workspaceID, spec.key),
 		IdempotencyKey:  deriveFirstAdmissionKey(spec.key),
 		DeliveryContext: deliveryCtx,

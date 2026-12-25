@@ -68,6 +68,61 @@ func TestDaemonE2EExtensionErrorUXPreservesStructuredRemediationInHumanStderr(t 
 		}, "extension", "install", build.GenerationDir, "--allow-unverified", "--yes")
 	})
 
+	t.Run("Should report why the extension process did not start", func(t *testing.T) {
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+			BinaryPath: binaryPath,
+			ConfigSeed: e2etest.ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+				cfg.Extensions.Trust.AllowUnverified = true
+			}},
+			StartTimeout: 30 * time.Second,
+		})
+		sourceDir := filepath.Join(harness.WorkspaceRoot, "stops-at-start")
+		if err := os.MkdirAll(filepath.Join(sourceDir, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for path, content := range map[string]string{
+			"extension.toml": `[extension]
+name = "stops-at-start"
+version = "1.0.0"
+description = "Extension whose process ends before the handshake"
+min_compozy_version = "0.0.0"
+
+[capabilities]
+provides = []
+
+[permissions]
+requires = ["sessions/list"]
+
+[subprocess]
+command = "./bin/start"
+`,
+			"bin/start": "#!/bin/sh\nexit 1\n",
+		} {
+			if err := os.WriteFile(filepath.Join(sourceDir, path), []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		args := []string{"extension", "install", sourceDir, "--allow-unverified", "--yes"}
+		_, humanStderr, err := harness.CLI.RunInDir(ctx, harness.WorkspaceRoot, args...)
+		if err == nil || !strings.Contains(humanStderr, "stops-at-start did not start: ") {
+			t.Fatalf("human install = %v, stderr %q; want the cause of the failed start", err, humanStderr)
+		}
+		_, jsonStderr, err := harness.CLI.RunInDir(ctx, harness.WorkspaceRoot, append(args, "-o", "json")...)
+		var payload compozycontract.ExtensionOperationErrorPayload
+		if decodeErr := json.Unmarshal(
+			[]byte(strings.TrimSpace(jsonStderr)),
+			&payload,
+		); err == nil ||
+			decodeErr != nil {
+			t.Fatalf("JSON install = %v, decode %v; stderr=%q", err, decodeErr, jsonStderr)
+		}
+		if payload.Code != "extension_activation_failed" ||
+			!strings.HasPrefix(payload.Error, "stops-at-start did not start: ") {
+			t.Fatalf("payload = %#v, want the typed activation failure", payload)
+		}
+	})
+
 	t.Run("Should preserve daemon-down remediation", func(t *testing.T) {
 		homePaths := e2etest.NewHomePaths(t)
 		e2etest.SeedConfig(t, homePaths, e2etest.ConfigSeedOptions{})

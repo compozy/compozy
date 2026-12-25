@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -55,6 +57,8 @@ export function useMarketplaceEnableRecovery(
   destination: MarketplaceDestinationScope,
   announce: (message: string) => void
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   // This hook reports a failed enable itself, with the daemon's code, on the row's own toast.
   const toggle = useToggleExtension({ reportErrors: false });
@@ -101,9 +105,12 @@ export function useMarketplaceEnableRecovery(
         workspaceId: target.workspaceId,
       });
       record(scope, entry, null);
-      announce(`${entry.name} turned on`);
+      announce(m.marketplace_name_turned_on({ name: entry.name }, { locale }));
     } catch (error) {
-      const message = marketplaceErrorMessage(error, `Couldn't turn on ${entry.name}`);
+      const message = marketplaceErrorMessage(
+        error,
+        m.marketplace_couldnt_turn_on_name({ name: entry.name }, { locale })
+      );
       const code = marketplaceErrorCode(error);
       // A failed Retry replaces the cause the row describes: the daemon's newest answer wins.
       updateCause(scope, entry, { error: message, code: code ?? "extension_enable_failed" });

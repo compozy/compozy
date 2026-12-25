@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** The Model row of the setup list: the runtime selector itself, so a pick applies at once. */
 import { useId } from "react";
 import { Bot } from "@compozy/ui/icons";
@@ -19,6 +21,8 @@ export function AgentSetupModelRow({
   model: UseAgentRuntimeEditorResult;
   readOnly: boolean;
 }) {
+  const locale = useLocale();
+
   const labelId = useId();
   const triggerId = useId();
   const saveProblem = model.conflictMessage ?? model.error;
@@ -29,12 +33,14 @@ export function AgentSetupModelRow({
           <span className={HOME_RUN_TITLE_CLASS}>
             <Bot aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate" id={labelId}>
-              Model
+              {m.agent_model({}, { locale })}
             </span>
           </span>
           {model.overridden ? null : (
             <span className={HOME_RUN_SUBTITLE_CLASS}>
-              <span className="wrap-anywhere ps-6">Uses your default</span>
+              <span className="wrap-anywhere ps-6">
+                {m.agent_uses_your_default({}, { locale })}
+              </span>
             </span>
           )}
         </span>
@@ -47,7 +53,7 @@ export function AgentSetupModelRow({
             type="button"
             variant="link"
           >
-            Use default
+            {m.agent_use_default({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -96,6 +102,8 @@ function ModelRowProblem({
   onRetry: (() => void) | null;
   testId: string;
 }) {
+  const locale = useLocale();
+
   if (!message) return null;
   return (
     <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 ps-6" role="alert">
@@ -104,7 +112,7 @@ function ModelRowProblem({
       </p>
       {onRetry ? (
         <Button className="shrink-0" onClick={onRetry} size="xs" type="button" variant="ghost">
-          Retry
+          {m.agent_retry({}, { locale })}
         </Button>
       ) : null}
     </div>

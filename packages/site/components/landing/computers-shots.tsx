@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_computers";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Interactive Computers list and Phone access showcases for the landing Computers section. */
 import { Button, Pill, Spinner, StatusDot, Switch, cn } from "@compozy/ui";
@@ -6,21 +8,22 @@ import { Check, ChevronDown, Laptop, Lock, Monitor, Plus } from "@compozy/ui/ico
 import { useState } from "react";
 
 import {
-  LANDING_COMPUTERS,
+  computersFor,
   PHONE_HOSTED_URL,
-  PHONE_POINTS,
-  PHONE_SESSIONS,
+  phonePoints,
+  phoneSessions,
   type ComputerStatus,
   type LandingComputer,
 } from "@/components/landing/computers-data";
 import { FOCUS } from "@/components/site/layout";
 
 function StatusBadge({ status }: { status: ComputerStatus }) {
+  const locale = useSiteLocale();
   if (status === "connected") {
     return (
       <Pill form="tint" size="xs" tone="success">
         <StatusDot size="sm" tone="success" />
-        Connected
+        {m.site_computers_connected({}, { locale })}
       </Pill>
     );
   }
@@ -28,7 +31,7 @@ function StatusBadge({ status }: { status: ComputerStatus }) {
     return (
       <Pill form="tint" size="xs" tone="warning">
         <StatusDot size="sm" tone="warning" />
-        Needs attention
+        {m.site_computers_attention({}, { locale })}
       </Pill>
     );
   }
@@ -36,13 +39,13 @@ function StatusBadge({ status }: { status: ComputerStatus }) {
     return (
       <Pill form="tint" size="xs" tone="neutral">
         <Spinner className="size-3" />
-        Connecting
+        {m.site_computers_connecting({}, { locale })}
       </Pill>
     );
   }
   return (
     <Pill form="tint" size="xs" tone="neutral">
-      Disabled
+      {m.site_computers_disabled({}, { locale })}
     </Pill>
   );
 }
@@ -60,7 +63,8 @@ export function LoadMeter({ cpu, mem }: { cpu: number; mem: number }) {
 }
 
 export function ComputersListShot() {
-  const [computers, setComputers] = useState<LandingComputer[]>([...LANDING_COMPUTERS]);
+  const locale = useSiteLocale();
+  const [computers, setComputers] = useState<LandingComputer[]>(() => [...computersFor(locale)]);
   const connectedCount = computers.filter(
     item => item.status === "connected" || item.status === "needs_attention"
   ).length;
@@ -85,13 +89,17 @@ export function ComputersListShot() {
             <span className="size-2.5 rounded-full bg-site-light-150" />
             <span className="size-2.5 rounded-full bg-site-light-150" />
           </div>
-          <span className="text-[13px] font-medium text-fg">Settings</span>
+          <span className="text-[13px] font-medium text-fg">
+            {m.site_computers_settings({}, { locale })}
+          </span>
           <span className="text-subtle">/</span>
-          <span className="text-[13px] text-muted-foreground">Computers</span>
+          <span className="text-[13px] text-muted-foreground">
+            {m.site_computers_computers({}, { locale })}
+          </span>
         </div>
         <span className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-site-light-120 bg-site-light-050 px-2.5 text-[12px] text-fg">
           <Plus aria-hidden className="size-3.5" />
-          Add computer
+          {m.site_computers_add({}, { locale })}
         </span>
       </div>
 
@@ -99,14 +107,22 @@ export function ComputersListShot() {
         <div className="mx-auto max-w-[900px] space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-site-light-080 pb-3">
             <div>
-              <p className="m-0 text-[17px] font-medium text-fg">Computers</p>
+              <p className="m-0 text-[17px] font-medium text-fg">
+                {m.site_computers_computers({}, { locale })}
+              </p>
               <p className="m-0 mt-0.5 text-[13px] text-muted-foreground">
-                {connectedCount} connected
-                {connectingCount > 0 ? ` · ${connectingCount} connecting` : ""} · Pro plan
+                {(connectedCount === 1 ? m.site_computers_active_one : m.site_computers_active)(
+                  { count: connectedCount.toLocaleString(locale) },
+                  { locale }
+                )}
+                {connectingCount > 0
+                  ? ` · ${m.site_computers_joining({ count: connectingCount.toLocaleString(locale) }, { locale })}`
+                  : ""}{" "}
+                {m.site_computers_pro({}, { locale })}
               </p>
             </div>
             <div className="flex items-center gap-2.5 font-mono text-[12px] text-muted-foreground tabular-nums">
-              <span>Hosted routes</span>
+              <span>{m.site_computers_routes({}, { locale })}</span>
               <span className="h-1.5 w-20 overflow-hidden rounded-full bg-site-light-100">
                 <span className="block h-full w-[30%] rounded-full bg-brand" />
               </span>
@@ -116,7 +132,8 @@ export function ComputersListShot() {
 
           <div className="overflow-hidden rounded-[14px] border border-site-light-080 bg-[#171717]">
             <div className="border-b border-site-light-080 px-4 py-2.5 font-mono text-[11.5px] text-subtle">
-              Computers ({computers.length})
+              {m.site_computers_computers({}, { locale })} (
+              {computers.length.toLocaleString(locale)})
             </div>
             <ul className="m-0 list-none divide-y divide-site-light-060 p-0">
               {computers.map(computer => (
@@ -144,10 +161,15 @@ export function ComputersListShot() {
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="hidden font-mono text-[12px] text-subtle sm:inline">
-                      {computer.routesCount} {computer.routesCount === 1 ? "route" : "routes"}
+                      {(computer.routesCount === 1
+                        ? m.site_computers_route_one
+                        : m.site_computers_route_many)(
+                        { count: computer.routesCount.toLocaleString(locale) },
+                        { locale }
+                      )}
                     </span>
                     <Switch
-                      aria-label={`Enable ${computer.name}`}
+                      aria-label={m.site_computers_enable({ computer: computer.name }, { locale })}
                       checked={computer.enabled}
                       onCheckedChange={checked => handleToggle(computer.id, checked)}
                     />
@@ -163,6 +185,7 @@ export function ComputersListShot() {
 }
 
 export function PhoneShot() {
+  const locale = useSiteLocale();
   const [phoneTab, setPhoneTab] = useState<"sessions" | "approvals" | "terminal">("sessions");
 
   return (
@@ -173,14 +196,13 @@ export function PhoneShot() {
           <span>{PHONE_HOSTED_URL}</span>
         </div>
         <h3 className="m-0 font-display text-[24px]/[1.15] font-normal tracking-[-0.02em] text-fg md:text-[30px]">
-          Every session on your computer, in your pocket.
+          {m.site_computers_pocket({}, { locale })}
         </h3>
         <p className="m-0 text-[15px]/[1.55] text-muted-foreground">
-          Turn on Hosted route for any machine on Pro. Sign in from your phone browser with Google
-          or GitHub to read live transcripts, approve waiting commands, or open a remote terminal.
+          {m.site_computers_enable_hosted({}, { locale })}
         </p>
         <ul className="m-0 list-none space-y-2.5 p-0 pt-1">
-          {PHONE_POINTS.map(point => (
+          {phonePoints(locale).map(point => (
             <li key={point} className="flex items-start gap-2.5 text-[14.5px] text-fg/85">
               <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-brand-strong" />
               <span>{point}</span>
@@ -203,13 +225,15 @@ export function PhoneShot() {
             studio
             <ChevronDown aria-hidden className="size-3.5 text-subtle" />
           </span>
-          <span className="font-mono text-[11px] text-subtle">2 peers</span>
+          <span className="font-mono text-[11px] text-subtle">
+            {m.site_computers_peers({}, { locale })}
+          </span>
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5">
           {phoneTab === "sessions" ? (
             <ul className="m-0 list-none space-y-2.5 p-0">
-              {PHONE_SESSIONS.map(session => (
+              {phoneSessions(locale).map(session => (
                 <li
                   key={session.id}
                   className="rounded-[12px] border border-site-light-080 bg-[#171717] p-3"
@@ -227,7 +251,11 @@ export function PhoneShot() {
                             : "success"
                       }
                     >
-                      {session.status}
+                      {session.status === "Needs you"
+                        ? m.site_computers_needs({}, { locale })
+                        : session.status === "Working"
+                          ? m.site_computers_working({}, { locale })
+                          : m.site_computers_done({}, { locale })}
                     </Pill>
                   </div>
                   <p className="m-0 mt-1 text-[13.5px] font-medium text-fg">{session.title}</p>
@@ -239,19 +267,21 @@ export function PhoneShot() {
 
           {phoneTab === "approvals" ? (
             <div className="rounded-[12px] border border-warning/30 bg-[#171717] p-3.5">
-              <p className="m-0 text-[12px] font-medium text-warning">Waiting for approval</p>
+              <p className="m-0 text-[12px] font-medium text-warning">
+                {m.site_computers_waiting({}, { locale })}
+              </p>
               <p className="m-0 mt-1.5 text-[13.5px] font-medium text-fg">
-                Refactor checkout webhook retries
+                {m.site_computers_retry({}, { locale })}
               </p>
               <code className="mt-2 block rounded-[8px] bg-[#0d0d0d] px-2.5 py-2 font-mono text-[12px] text-brand-strong">
                 git push origin fix/retries
               </code>
               <div className="mt-3 flex gap-2">
                 <Button size="xs" type="button">
-                  Approve
+                  {m.site_computers_approve({}, { locale })}
                 </Button>
                 <Button size="xs" variant="outline" type="button">
-                  Deny
+                  {m.site_computers_deny({}, { locale })}
                 </Button>
               </div>
             </div>
@@ -269,8 +299,8 @@ export function PhoneShot() {
         <div className="grid shrink-0 grid-cols-3 border-t border-site-light-080 bg-[#0d0d0d] p-1.5">
           {(
             [
-              ["sessions", "Sessions"],
-              ["approvals", "Approvals"],
+              ["sessions", m.site_computers_sessions({}, { locale })],
+              ["approvals", m.site_computers_approvals({}, { locale })],
               ["terminal", "Terminal"],
             ] as const
           ).map(([id, label]) => (

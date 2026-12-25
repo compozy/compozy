@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, FolderOpen, TerminalSquare } from "@compozy/ui/icons";
 
 import { Button, Empty } from "@compozy/ui";
@@ -16,22 +18,24 @@ export interface HostedPhoneTerminalPaneProps {
 }
 
 function HostedPhoneTerminalBody({ workspaceId, projectLabel }: HostedPhoneTerminalPaneProps) {
+  const locale = useLocale();
+
   const terminal = useHostedPhoneTerminal(workspaceId, true);
 
   if (workspaceId.trim() === "") {
     return (
       <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6">
         <Empty
-          description="Open a session or create a project on this computer to use Terminal."
+          description={m.computers_open_a_session_or_create_a_project_on({}, { locale })}
           icon={FolderOpen}
-          title="No project available"
+          title={m.computers_no_project_available({}, { locale })}
         />
       </div>
     );
   }
 
   if (terminal.isPending) {
-    return <TerminalWindowSkeleton label="Loading terminals" />;
+    return <TerminalWindowSkeleton label={m.computers_loading_terminals({}, { locale })} />;
   }
 
   if (terminal.error) {
@@ -45,12 +49,12 @@ function HostedPhoneTerminalBody({ workspaceId, projectLabel }: HostedPhoneTermi
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.computers_retry({}, { locale })}
             </Button>
           }
           description={terminal.error instanceof Error ? terminal.error.message : undefined}
           icon={AlertCircle}
-          title="Couldn't load Terminal"
+          title={m.computers_couldnt_load_terminal({}, { locale })}
         />
       </div>
     );

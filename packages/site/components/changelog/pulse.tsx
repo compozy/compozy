@@ -1,8 +1,11 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_changelog";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Every release on one line. Taller bars shipped more changes. */
 import { cn } from "@compozy/ui";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { Fragment, useState } from "react";
 
 import { formatDate, pulseSlots, type TimelineRelease } from "@/lib/changelog/timeline";
@@ -14,8 +17,8 @@ function heightOf(release: TimelineRelease) {
   return Math.min(100, 14 + Math.sqrt(release.total) * 10);
 }
 
-function sinceLabel(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
+function sinceLabel(iso: string, locale: Locale) {
+  return new Date(iso).toLocaleDateString(locale, {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
@@ -29,6 +32,7 @@ export function ReleasePulse({
   releases: readonly TimelineRelease[];
   showBetas: boolean;
 }) {
+  const locale = useSiteLocale();
   const [hovered, setHovered] = useState<TimelineRelease | null>(null);
   const newest = releases[0];
   if (!newest) return null;
@@ -51,10 +55,16 @@ export function ReleasePulse({
       {/* Wraps instead of clipping the focused release on narrow screens. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-mono text-[13px]">
         <span className="text-muted-foreground">
-          {releases.length} releases since {sinceLabel(oldest.date)}
+          {(releases.length === 1 ? m.site_changelog_since_one : m.site_changelog_since)(
+            {
+              count: releases.length.toLocaleString(locale),
+              date: sinceLabel(oldest.date, locale),
+            },
+            { locale }
+          )}
         </span>
         <span className="whitespace-nowrap text-fg">
-          {focus.version} <span className="text-subtle">· {formatDate(focus.date)}</span>
+          {focus.version} <span className="text-subtle">· {formatDate(focus.date, locale)}</span>
         </span>
       </div>
       <div className="relative mt-5 h-[104px]" onMouseLeave={() => setHovered(null)}>
@@ -69,7 +79,7 @@ export function ReleasePulse({
             <Fragment key={release.version}>
               <Link
                 href={`/changelog/${encodeURIComponent(release.version)}`}
-                aria-label={`${release.version}, ${formatDate(release.date)}`}
+                aria-label={`${release.version}, ${formatDate(release.date, locale)}`}
                 onMouseEnter={() => setHovered(release)}
                 onFocus={() => setHovered(release)}
                 className="peer/bar absolute inset-y-0 cursor-pointer bg-transparent p-0 outline-none"
@@ -98,7 +108,7 @@ export function ReleasePulse({
             className="absolute"
             style={{ left: `${Math.max(0, position(item.at))}%` }}
           >
-            {new Date(item.at).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}
+            {new Date(item.at).toLocaleDateString(locale, { month: "short", timeZone: "UTC" })}
           </span>
         ))}
       </div>

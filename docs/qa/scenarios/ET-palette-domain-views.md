@@ -51,8 +51,10 @@ Walk (task_11 plan):
 4. Open a Form view — ⇥ traverses fields in declared order; submit with a required field empty:
    the first invalid field focuses with its inline message; Esc/⌫-on-empty pops with values
    discarded; a re-push starts clean.
-5. Open the Marketplace Grid — ←→↑↓ move across sections; ⏎ and the action panel behave exactly
-   as on list rows; a broken image renders a placeholder tile with the title visible.
+5. Open the Marketplace Grid — ↓ goes from the search field to the tiles and ↑ in the first row goes
+   back; ←→↑↓ move across sections; ⏎ opens the selected tile from the field and from the tiles; a new
+   text selects the first tile; a broken image renders a placeholder tile with the title visible. With
+   a screen reader, the grid has the name of the view and each arrow key says the selected tile.
 6. Open the Vault view — names and metadata only; no secret value appears in rows, previews, or
    match highlights.
 7. Push one domain view past its mount cap — the view scrolls virtually or states the exact
@@ -84,3 +86,16 @@ lists (project and All projects aggregate) and the extension lists the rows read
 `disabled` within one stream event, palette open or closed, with no reload; `enable` brings both
 back. A disabled extension's row detail reads its state (`disabled`), never a health word. Not
 walked; covered by the stream and domain-search unit suites. Walk it with the next pass.
+
+QA impact 2026-12-25: not walked. Step 5 is changed. The palette is also changed in these states:
+
+- The text of each row starts at the same distance from the left, on the root, in each view and in the
+  action panel. The icon is quiet, and it is brighter on the current row.
+- The filter chips have the size of the chips in the Sessions view, and the count is quieter than the name.
+- Each command and view shows its own icon. The ⌘ glyph stands only for an icon name that the app does
+  not know.
+- The footer shows move and open only with a result, or while results load. It shows filters only for a
+  view that has chips.
+- A group that does not load reads "Couldn’t load {group}." below its name. It is not a row: the arrow
+  keys pass it, and the empty state still shows.
+- A worktree has a folder with a branch mark. Its branch shows only when it is different from the name.

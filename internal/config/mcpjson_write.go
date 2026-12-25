@@ -240,6 +240,7 @@ func loadEditableMCPJSONDocumentWithShadowing(
 		snake:  newMCPJSONCollection("mcp_servers"),
 	}
 
+	content = fileutil.TrimUTF8ByteOrderMark(content)
 	if len(bytes.TrimSpace(content)) == 0 {
 		return document, nil
 	}
@@ -434,6 +435,9 @@ func marshalMCPJSONServer(server MCPServer) (json.RawMessage, error) {
 		Transport      MCPServerTransport `json:"transport,omitempty"`
 		Command        string             `json:"command,omitempty"`
 		Args           []string           `json:"args,omitempty"`
+		CWD            string             `json:"cwd,omitempty"`
+		HomePolicy     MCPHomePolicy      `json:"home_policy,omitempty"`
+		ToolTimeout    string             `json:"tool_timeout,omitempty"`
 		Env            map[string]string  `json:"env,omitempty"`
 		SecretEnv      map[string]string  `json:"secret_env,omitempty"`
 		URL            string             `json:"url,omitempty"`
@@ -454,6 +458,9 @@ func marshalMCPJSONServer(server MCPServer) (json.RawMessage, error) {
 		Transport:      MCPServerTransport(strings.TrimSpace(string(server.Transport))),
 		Command:        strings.TrimSpace(server.Command),
 		Args:           append([]string(nil), server.Args...),
+		CWD:            strings.TrimSpace(server.CWD),
+		HomePolicy:     MCPHomePolicy(strings.TrimSpace(string(server.HomePolicy))),
+		ToolTimeout:    strings.TrimSpace(server.ToolTimeout),
 		Env:            mergeStringMaps(nil, server.Env),
 		SecretEnv:      mergeStringMaps(nil, server.SecretEnv),
 		URL:            strings.TrimSpace(server.URL),

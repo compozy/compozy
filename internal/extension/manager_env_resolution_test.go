@@ -176,6 +176,46 @@ func TestManagerResolveInstanceEnvMap(t *testing.T) {
 		}
 	})
 
+	t.Run("Should pass a proxy without credentials and let the manifest replace it", func(t *testing.T) {
+		t.Parallel()
+
+		daemon := map[string]string{
+			"HTTP_PROXY":  "http://operator:hidden@proxy.example:3128",
+			"HTTPS_PROXY": "http://proxy.example:3128",
+			"https_proxy": "http://proxy.example:3128",
+			"ALL_PROXY":   "http://proxy.example:3128",
+		}
+		manager := NewManager(nil, WithGetenv(func(key string) string { return daemon[key] }))
+		env, cleanups, err := manager.resolveInstanceEnvMap(
+			t.Context(),
+			InstanceKey{Name: "demo"},
+			nil,
+			nil,
+			t.TempDir(),
+			map[string]string{"HTTPS_PROXY": "http://manifest.example:8080"},
+			nil,
+		)
+		if err != nil {
+			t.Fatalf("resolveInstanceEnvMap() error = %v", err)
+		}
+		t.Cleanup(func() { runExtensionRedactionCleanups(cleanups) })
+		var got []string
+		for _, entry := range env {
+			if name, _, _ := strings.Cut(entry, "="); strings.HasSuffix(strings.ToUpper(name), "_PROXY") {
+				got = append(got, entry)
+			}
+		}
+		want := []string{
+			"ALL_PROXY=http://proxy.example:3128",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+			"HTTPS_PROXY=http://manifest.example:8080",
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("resolveInstanceEnvMap() proxy variables = %#v, want %#v", got, want)
+		}
+	})
+
 	t.Run("Should reject a dangling binding and unwind registered redactions", func(t *testing.T) {
 		t.Parallel()
 

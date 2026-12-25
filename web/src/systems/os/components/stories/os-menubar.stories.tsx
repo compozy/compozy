@@ -22,9 +22,9 @@ import {
   settingsUpdateRolledBackFixture,
   settingsUpdateStatusFixture,
 } from "@/systems/settings/mocks";
-import { DESTINATION_COPY } from "@/systems/workspace";
 
 import { shortcutLabel } from "../../lib/window-manager-shortcuts";
+import type { DesktopIndicatorItem } from "../../lib/desktop-indicator-controls";
 import { OsMenuBar } from "../os-menubar";
 import { OsHydrationStatus } from "../os-hydration-status";
 import { DesktopShell } from "./_desktop";
@@ -34,8 +34,6 @@ import {
   MENUBAR_NEST_LISTING,
   READY_WORKTREE,
   MISSING_WORKTREE,
-  ALL_PROJECTS_CHIP,
-  USER_CHIP,
 } from "./_menubar-fixture";
 
 const meta: Meta<typeof OsMenuBar> = {
@@ -64,12 +62,10 @@ export const Populated: Story = {
 
 /** All projects on: the chip names All projects and the globe is pressed. */
 export const AllProjectsOn: Story = {
-  args: { workspace: { name: DESTINATION_COPY.allProjects } },
   render: () => (
     <MenubarFixture
       breadthMode="all"
       focus={{ kind: "project", workspaceId: WORKSPACES[0].id }}
-      chip={ALL_PROJECTS_CHIP}
       onToggleAllProjects={fn()}
     />
   ),
@@ -77,27 +73,19 @@ export const AllProjectsOn: Story = {
 
 /** User focused: the chip reads User; the globe is off. */
 export const UserFocused: Story = {
-  args: { workspace: { name: DESTINATION_COPY.user } },
   render: () => (
-    <MenubarFixture
-      breadthMode="focused"
-      focus={{ kind: "user" }}
-      chip={USER_CHIP}
-      onToggleAllProjects={fn()}
-    />
+    <MenubarFixture breadthMode="focused" focus={{ kind: "user" }} onToggleAllProjects={fn()} />
   ),
 };
 
 /** Zero projects: the switcher offers All projects and User; the globe is never locked. */
 export const ZeroProjects: Story = {
-  args: { workspace: { name: DESTINATION_COPY.user } },
   render: () => (
     <MenubarFixture
       overlay="workspace-menu"
       workspaces={[]}
       breadthMode="focused"
       focus={{ kind: "user" }}
-      chip={USER_CHIP}
       onToggleAllProjects={fn()}
     />
   ),
@@ -154,13 +142,11 @@ export const WorkspaceMenuOpen: Story = {
 
 /** All projects on: the switcher checks All projects, then lists User and the projects. */
 export const WorkspaceMenuOpenWhileAllProjects: Story = {
-  args: { workspace: { name: DESTINATION_COPY.allProjects } },
   render: () => (
     <MenubarFixture
       overlay="workspace-menu"
       breadthMode="all"
       focus={{ kind: "project", workspaceId: WORKSPACES[0].id }}
-      chip={ALL_PROJECTS_CHIP}
       onToggleAllProjects={fn()}
     />
   ),
@@ -180,6 +166,41 @@ export const WorkspaceAndWorktreeChip: Story = {
       worktreeSelection={{
         selectedWorktreeId: READY_WORKTREE.id,
         activeWorktree: READY_WORKTREE,
+        resolved: true,
+        fallback: null,
+      }}
+    />
+  ),
+};
+
+const NARROW_LONG_PROJECT = "customer-support-workflows-platform";
+const NARROW_LONG_WORKTREE = "feature/customer-support-workflows";
+
+const NARROW_SEVEN_DESKTOPS: DesktopIndicatorItem[] = [
+  { id: "control", name: "Control" },
+  { id: "build", name: "Build" },
+  { id: "review", name: "Review", needsYou: true },
+  { id: "research", name: "Research" },
+  { id: "release", name: "Release" },
+  { id: "incidents", name: "Incidents" },
+  { id: "archive", name: "Archive" },
+];
+
+/**
+ * Narrow viewport worst case (320/390 px): both the project and worktree names are long
+ * and seven desktops compete for the trailing strip. The names stack and truncate inside
+ * the focus outline, the bar never grows past the viewport, and the active indicator stays
+ * revealed. The e2e narrow-fit spec drives this story at fixed widths.
+ */
+export const NarrowLongNames: Story = {
+  args: { workspace: { name: NARROW_LONG_PROJECT } },
+  render: () => (
+    <MenubarFixture
+      workspaces={[{ ...WORKSPACES[0], name: NARROW_LONG_PROJECT }, WORKSPACES[1]]}
+      desktops={NARROW_SEVEN_DESKTOPS}
+      worktreeSelection={{
+        selectedWorktreeId: READY_WORKTREE.id,
+        activeWorktree: { ...READY_WORKTREE, name: NARROW_LONG_WORKTREE },
         resolved: true,
         fallback: null,
       }}

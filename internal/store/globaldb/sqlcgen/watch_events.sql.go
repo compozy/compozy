@@ -28,7 +28,7 @@ LEFT JOIN loop_node_controls lnc
 WHERE lr.status = ?1
   AND lgo.status <> 'quarantined'
   AND COALESCE(lnc.quarantined, 0) = 0
-  AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = ?2
+  AND json_extract(CASE WHEN json_valid(lgo.output_ref) THEN lgo.output_ref ELSE '{}' END, '$.kind') = ?2
   AND lr.id = ?3
 ORDER BY lr.workspace_id ASC, lr.id ASC, lgo.node_id ASC
 `
@@ -104,7 +104,7 @@ LEFT JOIN loop_node_controls lnc
 WHERE lr.status = ?1
   AND lgo.status <> 'quarantined'
   AND COALESCE(lnc.quarantined, 0) = 0
-  AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = ?2
+  AND json_extract(CASE WHEN json_valid(lgo.output_ref) THEN lgo.output_ref ELSE '{}' END, '$.kind') = ?2
   AND (
     lr.workspace_id > ?3
     OR (lr.workspace_id = ?3 AND lr.id > ?4)

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
@@ -22,6 +24,8 @@ export function PanelBlockView({ block }: { block: PanelBlock }) {
 }
 
 function PanelBlockRange({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const { sendEvent } = usePanelBlockHost();
   const { id, type, window } = block;
   if (
@@ -46,7 +50,7 @@ function PanelBlockRange({ block }: { block: PanelBlock }) {
         type="button"
         variant="quiet"
       >
-        Earlier
+        {m.panels_earlier({}, { locale })}
       </Button>
       <Button
         disabled={last >= total}
@@ -55,7 +59,7 @@ function PanelBlockRange({ block }: { block: PanelBlock }) {
         type="button"
         variant="quiet"
       >
-        Later
+        {m.panels_later({}, { locale })}
       </Button>
     </div>
   );

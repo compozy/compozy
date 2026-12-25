@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/heartbeat"
+	loggerpkg "github.com/compozy/compozy/internal/logger"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // HealthRecoveryResult summarizes one metadata-only restart recovery pass.
@@ -101,7 +103,8 @@ func (m *Manager) ListSessionHealth(
 	return rows, nil
 }
 
-// RecoverSessionHealth recomputes persisted rows after daemon restart before wake decisions run.
+// RecoverSessionHealth recomputes persisted rows after daemon restart before wake decisions run. A row
+// that cannot be recovered does not stop the pass: one warning counts these sessions and names a sample.
 func (m *Manager) RecoverSessionHealth(ctx context.Context) (HealthRecoveryResult, error) {
 	if m == nil {
 		return HealthRecoveryResult{}, errors.New("session: manager is required")
@@ -124,39 +127,37 @@ func (m *Manager) RecoverSessionHealth(ctx context.Context) (HealthRecoveryResul
 		return HealthRecoveryResult{}, fmt.Errorf("session: list health recovery inputs: %w", err)
 	}
 	now := m.now()
+	var failures loggerpkg.FailureSummary
 	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return HealthRecoveryResult{}, fmt.Errorf("session: health recovery canceled: %w", err)
+		}
 		if strings.TrimSpace(row.SessionID) == "" {
 			continue
 		}
 		if _, ok := m.Get(row.SessionID); ok {
 			continue
 		}
-		meta, readErr := m.reconcileInactiveSession(ctx, row.SessionID)
-		if readErr != nil {
-			if errors.Is(readErr, ErrSessionNotFound) {
-				next := staleRecoveredSessionHealth(row, now)
-				if !sessionHealthEqual(row, next) {
-					if _, storeErr := m.storeSessionHealth(ctx, row, next); storeErr != nil {
-						return HealthRecoveryResult{}, storeErr
-					}
-					result.Recomputed++
-				}
-				continue
-			}
-			return HealthRecoveryResult{}, fmt.Errorf(
-				"session: read health recovery metadata for %q: %w",
-				row.SessionID,
-				readErr,
-			)
+		next, err := m.recoveredSessionHealth(ctx, row, now)
+		if err != nil {
+			failures.Add(row.SessionID, err)
+			continue
 		}
-		next := m.sessionHealthFromInfo(sessionInfoFromMeta(&meta), row, now, sessionHealthInput{})
 		if sessionHealthEqual(row, next) {
 			continue
 		}
-		if _, storeErr := m.storeSessionHealth(ctx, row, next); storeErr != nil {
-			return HealthRecoveryResult{}, storeErr
+		if _, err := m.storeSessionHealth(ctx, row, next); err != nil {
+			if ctx.Err() != nil || store.IsStorageUnavailable(err) {
+				return HealthRecoveryResult{}, err
+			}
+			failures.Add(row.SessionID, err)
+			continue
 		}
 		result.Recomputed++
+	}
+	if failures.Count > 0 {
+		m.logger.WarnContext(ctx, "session: health recovery skipped sessions",
+			"skipped_count", failures.Count, "samples", failures.Samples)
 	}
 
 	marked, err := m.markStaleSessionHealthCount(ctx, now)
@@ -165,6 +166,23 @@ func (m *Manager) RecoverSessionHealth(ctx context.Context) (HealthRecoveryResul
 	}
 	result.MarkedStale = marked
 	return result, nil
+}
+
+// recoveredSessionHealth computes the health of an inactive session from its metadata. A session
+// without metadata is stale.
+func (m *Manager) recoveredSessionHealth(
+	ctx context.Context,
+	row heartbeat.SessionHealth,
+	now time.Time,
+) (heartbeat.SessionHealth, error) {
+	meta, err := m.reconcileInactiveSession(ctx, row.SessionID)
+	if errors.Is(err, ErrSessionNotFound) {
+		return staleRecoveredSessionHealth(row, now), nil
+	}
+	if err != nil {
+		return heartbeat.SessionHealth{}, fmt.Errorf("session: read health recovery metadata: %w", err)
+	}
+	return m.sessionHealthFromInfo(sessionInfoFromMeta(&meta), row, now, sessionHealthInput{}), nil
 }
 
 func (m *Manager) persistSessionPresence(
@@ -238,7 +256,7 @@ func (m *Manager) persistSessionHealthForSession(
 	if err != nil {
 		return heartbeat.SessionHealth{}, err
 	}
-	info := session.Info()
+	info := session.summaryInfo()
 	if m.instanceCeiling != nil && info.Type == SessionTypeUser && info.RuntimeStatus == RuntimeStatusUnbound &&
 		info.RuntimeTransition == RuntimeTransitionNone && info.RuntimeGeneration == 0 && AttachableForInfo(info, at) {
 		instance, err := m.instanceCeiling(ctx, info.ID, "")

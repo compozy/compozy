@@ -39,10 +39,10 @@ function invalidateAgentCollectionQueries(
   workspace?: string | null
 ): void {
   // Callers attach onError for UX; settlement still refreshes lists after any outcome.
-  queryClient.invalidateQueries({ queryKey: agentKeys.lists() });
-  queryClient.invalidateQueries({ queryKey: agentKeys.catalogs() });
+  void queryClient.invalidateQueries({ queryKey: agentKeys.lists() });
+  void queryClient.invalidateQueries({ queryKey: agentKeys.catalogs() });
   if (workspace) {
-    queryClient.invalidateQueries({ queryKey: workspaceKeys.detail(workspace) });
+    void queryClient.invalidateQueries({ queryKey: workspaceKeys.detail(workspace) });
   }
   if (settledError) return;
 }

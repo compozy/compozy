@@ -48,4 +48,17 @@ describe("MonoId", () => {
     // Settle the async copied-state update inside act (aria-label flips to copiedLabel).
     await screen.findByRole("button", { name: /copied/i });
   });
+
+  // Invariant: the button never says that a copy worked when the clipboard has nothing of it.
+  it.each([
+    ["the clipboard refuses", { writeText: vi.fn().mockRejectedValue(new Error("denied")) }],
+    ["the page has no clipboard", undefined],
+  ])("Should say that the copy failed when %s", async (_case, clipboard) => {
+    Object.assign(navigator, { clipboard });
+    render(<MonoId value="run_abc" copy />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy identifier" }));
+    const failed = await screen.findByRole("button", { name: "Copy failed" });
+    expect(failed).toHaveAttribute("data-copy-state", "failed");
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  });
 });

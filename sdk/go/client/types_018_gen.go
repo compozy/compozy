@@ -2,447 +2,445 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
-// PanelOpenResponse is a daemon API value.
-type PanelOpenResponse struct {
-	ViewSession  string                `json:"view_session"`
-	StreamToken  string                `json:"stream_token"`
-	LastEventSeq int64                 `json:"last_event_seq,omitempty"`
-	Revision     string                `json:"revision"`
-	FirstFrame   ViewFrame             `json:"first_frame"`
-	Capabilities PanelHostCapabilities `json:"capabilities"`
-	Missing      []string              `json:"missing,omitempty"`
+// MarketplaceListingPayload is a daemon API value.
+type MarketplaceListingPayload struct {
+	Category         string                       `json:"category"`
+	CategoryLabel    string                       `json:"category_label"`
+	Featured         bool                         `json:"featured"`
+	SourceRef        string                       `json:"source_ref,omitempty"`
+	Icon             string                       `json:"icon,omitempty"`
+	Layout           string                       `json:"layout,omitempty"`
+	Installable      bool                         `json:"installable"`
+	InstallBlocker   string                       `json:"install_blocker,omitempty"`
+	DigestSHA256     string                       `json:"digest_sha256"`
+	NameConflict     *MarketplaceOriginPayload    `json:"name_conflict,omitzero"`
+	EntryID          string                       `json:"entry_id"`
+	Name             string                       `json:"name"`
+	Description      string                       `json:"description"`
+	Version          string                       `json:"version,omitempty"`
+	Author           string                       `json:"author,omitempty"`
+	InstallSlug      string                       `json:"install_slug"`
+	Source           string                       `json:"source"`
+	Tier             string                       `json:"tier,omitempty"`
+	Format           string                       `json:"format,omitempty"`
+	PublishedAt      *time.Time                   `json:"published_at,omitempty"`
+	UpdatedAt        *time.Time                   `json:"updated_at,omitempty"`
+	Installed        bool                         `json:"installed"`
+	InstalledName    string                       `json:"installed_name,omitempty"`
+	InstalledVersion string                       `json:"installed_version,omitempty"`
+	UpdateAvailable  bool                         `json:"update_available"`
+	ManagePath       string                       `json:"manage_path,omitempty"`
+	Trust            *ExtensionTrustReportPayload `json:"trust,omitzero"`
 }
 
-// PanelRange is a daemon API value.
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
+// MarketplaceOriginPayload is a daemon API value.
+type MarketplaceOriginPayload struct {
+	Source    string `json:"source"`
+	SourceRef string `json:"source_ref"`
+	EntryID   string `json:"entry_id"`
 }
 
-// PanelReadResponse is a daemon API value.
-type PanelReadResponse struct {
-	Panel    string `json:"panel"`
-	Revision string `json:"revision"`
-	Tree     *Panel `json:"tree"`
-	Text     string `json:"text"`
-	More     bool   `json:"more"`
+// MarketplaceRefreshResponse is a daemon API value.
+type MarketplaceRefreshResponse struct {
+	Sources []MarketplaceRefreshSourcePayload `json:"sources"`
 }
 
-// PanelRow is a daemon API value.
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
+// MarketplaceRefreshSourcePayload is a daemon API value.
+type MarketplaceRefreshSourcePayload struct {
+	Source     string `json:"source"`
+	Outcome    string `json:"outcome"`
+	EntryCount int    `json:"entry_count"`
+	Stale      bool   `json:"stale"`
+	ErrorClass string `json:"error_class,omitempty"`
 }
 
-// PanelRowGroup is a daemon API value.
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
+// MarketplaceSection is a daemon API value.
+type MarketplaceSection struct {
+	ID    string                      `json:"id"`
+	Label string                      `json:"label"`
+	Total int                         `json:"total"`
+	Items []MarketplaceListingPayload `json:"items"`
 }
 
-// PanelRowSession is a daemon API value.
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
+// MarketplaceSectionsResponse is a daemon API value.
+type MarketplaceSectionsResponse struct {
+	Sections   []MarketplaceSection       `json:"sections"`
+	Revision   string                     `json:"revision"`
+	Stale      bool                       `json:"stale"`
+	Refreshing bool                       `json:"refreshing,omitzero"`
+	ErrorClass string                     `json:"error_class,omitempty"`
+	Error      string                     `json:"error,omitempty"`
+	Sources    []MarketplaceSourceSummary `json:"sources"`
 }
 
-// PanelSegment is a daemon API value.
-type PanelSegment struct {
-	Value     float64 `json:"value"`
-	Tone      string  `json:"tone"`
-	Label     string  `json:"label"`
-	ID        string  `json:"id,omitempty"`
-	Formatted string  `json:"formatted,omitempty"`
-	Secondary string  `json:"secondary,omitempty"`
+// MarketplaceServerPayload is a daemon API value.
+type MarketplaceServerPayload struct {
+	Name        string          `json:"name"`
+	Owner       string          `json:"owner"`
+	Scope       string          `json:"scope,omitempty"`
+	Transport   string          `json:"transport"`
+	Launch      string          `json:"launch"`
+	Status      string          `json:"status,omitempty"`
+	RuntimeName string          `json:"runtime_name,omitempty"`
+	Auth        *MCPAuthSummary `json:"auth,omitzero"`
+	Profile     string          `json:"profile,omitempty"`
+	WorkspaceID string          `json:"workspace_id,omitempty"`
 }
 
-// PanelSpan is a daemon API value.
-type PanelSpan struct {
-	Type       string   `json:"type,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Name       string   `json:"name,omitempty"`
-	Ref        string   `json:"ref,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	Lane       string   `json:"lane,omitempty"`
-	From       int64    `json:"from,omitzero"`
-	To         int64    `json:"to,omitzero"`
-	Tone       string   `json:"tone,omitempty"`
-	Label      string   `json:"label,omitempty"`
-	ShortLabel string   `json:"short_label,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	DurationMS *int64   `json:"duration_ms,omitempty"`
-	Deps       []string `json:"deps,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	Detail     string   `json:"detail,omitempty"`
-	Rounds     *int     `json:"rounds,omitempty"`
+// MarketplaceSourcePayload is a daemon API value.
+type MarketplaceSourcePayload struct {
+	Name         string           `json:"name"`
+	Kind         string           `json:"kind"`
+	Source       string           `json:"source"`
+	Enabled      bool             `json:"enabled"`
+	State        string           `json:"state"`
+	Plugins      int              `json:"plugins"`
+	Installable  int              `json:"installable"`
+	LastReadAt   *time.Time       `json:"last_read_at,omitempty"`
+	ErrorClass   string           `json:"error_class,omitempty"`
+	Error        string           `json:"error,omitempty"`
+	DocumentPath string           `json:"document_path,omitempty"`
+	Owner        string           `json:"owner,omitempty"`
+	Stability    string           `json:"stability"`
+	Diagnostics  []DiagnosticItem `json:"diagnostics"`
 }
 
-// PanelStage is a daemon API value.
-type PanelStage struct {
-	ID       string   `json:"id"`
-	Label    string   `json:"label"`
-	Status   string   `json:"status"`
-	Meta     string   `json:"meta,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
-	Duration string   `json:"duration,omitempty"`
-	Progress *float64 `json:"progress,omitempty"`
+// MarketplaceSourcePreviewPayload is a daemon API value.
+type MarketplaceSourcePreviewPayload struct {
+	Name         string           `json:"name"`
+	Owner        string           `json:"owner,omitempty"`
+	DocumentPath string           `json:"document_path"`
+	Plugins      int              `json:"plugins"`
+	Installable  int              `json:"installable"`
+	Diagnostics  []DiagnosticItem `json:"diagnostics"`
 }
 
-// PanelState is a daemon API value.
-type PanelState struct {
-	Word string `json:"word"`
-	Tone string `json:"tone"`
+// MarketplaceSourceResponse is a daemon API value.
+type MarketplaceSourceResponse struct {
+	Source MarketplaceSourcePayload `json:"source"`
 }
 
-// PanelStop is a daemon API value.
-type PanelStop struct {
-	Code  string `json:"code"`
-	Label string `json:"label,omitempty"`
+// MarketplaceSourceSummary is a daemon API value.
+type MarketplaceSourceSummary struct {
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	State      string     `json:"state"`
+	Count      int        `json:"count"`
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
 }
 
-// PanelSubmit is a daemon API value.
-type PanelSubmit struct {
-	Action PanelAction `json:"action"`
-	Field  string      `json:"field,omitempty"`
+// MarketplaceSourcesResponse is a daemon API value.
+type MarketplaceSourcesResponse struct {
+	Sources []MarketplaceSourcePayload `json:"sources"`
 }
 
-// PanelTab is a daemon API value.
-type PanelTab struct {
-	ID     string       `json:"id"`
-	Title  string       `json:"title"`
-	Badge  *int         `json:"badge,omitempty"`
-	Blocks []PanelBlock `json:"blocks"`
+// MediaCommit is a daemon API value.
+type MediaCommit struct {
+	Session       string          `json:"annotation_session_id,omitempty"`
+	Document      uint64          `json:"document_seq,omitempty"`
+	TargetSession string          `json:"session_id"`
+	Comment       string          `json:"comment"`
+	TargetIDs     []string        `json:"target_ids,omitempty"`
+	Elements      []MediaElement  `json:"elements,omitempty"`
+	Region        *AnnotationRect `json:"region,omitempty"`
+	Marks         AnnotationMarks `json:"marks"`
+	Confirm       bool            `json:"confirm_incognito,omitempty"`
 }
 
-// PanelWindow is a daemon API value.
-type PanelWindow struct {
-	First      int64 `json:"first"`
-	Last       int64 `json:"last"`
-	Total      int64 `json:"total"`
-	HasEarlier bool  `json:"has_earlier"`
+// MediaDetail is a daemon API value.
+type MediaDetail struct {
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	Text      string `json:"text,omitempty"`
+	OuterHTML string `json:"outer_html,omitempty"`
 }
 
-// ParentClosePolicy is a daemon API value.
-type ParentClosePolicy string
-
-// PatchComputerRequest is a daemon API value.
-type PatchComputerRequest struct {
-	Name    *string `json:"name,omitempty"`
-	Enabled *bool   `json:"enabled,omitempty"`
-	Weight  *int    `json:"load_balancing_weight,omitempty"`
+// MediaElement is a daemon API value.
+type MediaElement struct {
+	TargetID  string `json:"target_id"`
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	HTML      string `json:"html_preview"`
+	Styles    string `json:"styles"`
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+	Component string `json:"component_name,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Summary   string `json:"summary"`
 }
 
-// PatchLocalComputerRequest is a daemon API value.
-type PatchLocalComputerRequest struct {
-	RunAgents           *bool `json:"run_agents,omitempty"`
-	LoadBalancing       *bool `json:"load_balancing,omitempty"`
-	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
+// MediaPick is a daemon API value.
+type MediaPick struct {
+	Session  string          `json:"annotation_session_id,omitempty"`
+	Document uint64          `json:"document_seq,omitempty"`
+	X        *float64        `json:"x,omitempty"`
+	Y        *float64        `json:"y,omitempty"`
+	Region   *AnnotationRect `json:"region,omitempty"`
 }
 
-// PatchLoopRequest is a daemon API value.
-type PatchLoopRequest struct {
-	ExpectedVersion *int                   `json:"expected_version,omitzero"`
-	Definition      LoopDefinitionDocument `json:"definition"`
+// MediaPreview is a daemon API value.
+type MediaPreview struct {
+	Session  string `json:"annotation_session_id,omitempty"`
+	Document uint64 `json:"document_seq,omitempty"`
+	TargetID string `json:"target_id"`
+	Property string `json:"property"`
+	Value    string `json:"value"`
 }
 
-// PatchOp is a daemon API value.
-type PatchOp struct {
-	Op    string          `json:"op"`
-	Path  string          `json:"path"`
-	Value json.RawMessage `json:"value,omitempty"`
+// MediaRecord is a daemon API value.
+type MediaRecord struct {
+	ID               string             `json:"id"`
+	Kind             string             `json:"kind"`
+	TabID            string             `json:"tab_id"`
+	PageURL          string             `json:"page_url"`
+	PageTitle        string             `json:"page_title"`
+	Comment          string             `json:"comment"`
+	TargetSummary    string             `json:"target_summary"`
+	StyleChanges     []MediaStyleChange `json:"style_changes,omitempty"`
+	Elements         []MediaDetail      `json:"elements,omitempty"`
+	RegionCount      int                `json:"region_count,omitempty"`
+	StrokeCount      int                `json:"stroke_count,omitempty"`
+	AttachmentID     string             `json:"attachment_id,omitempty"`
+	ScreenshotFailed bool               `json:"screenshot_failed,omitempty"`
 }
 
-// PendingInteractionPayload is a daemon API value.
-type PendingInteractionPayload struct {
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	SessionID         string     `json:"session_id"`
-	InteractionID     string     `json:"interaction_id"`
-	Kind              string     `json:"kind"`
-	ProviderRequestID string     `json:"provider_request_id"`
-	TurnID            string     `json:"turn_id,omitempty"`
-	Title             string     `json:"title,omitempty"`
-	Choices           []string   `json:"choices,omitempty"`
-	Decisions         []string   `json:"decisions,omitempty"`
-	ToolID            string     `json:"tool_id,omitempty"`
-	Status            string     `json:"status"`
-	CreatedAt         time.Time  `json:"created_at"`
-	ResolvedAt        *time.Time `json:"resolved_at,omitempty"`
-	Resolution        string     `json:"resolution,omitempty"`
-	ResolvedBy        string     `json:"resolved_by,omitempty"`
+// MediaSelection is a daemon API value.
+type MediaSelection struct {
+	Element  *MediaElement  `json:"element,omitempty"`
+	Elements []MediaElement `json:"elements,omitempty"`
+	Quads    [][]float64    `json:"quads"`
 }
 
-// PendingPhase is a daemon API value.
-type PendingPhase string
-
-// PermissionDailyRollupPayload is a daemon API value.
-type PermissionDailyRollupPayload struct {
-	Day       string `json:"day"`
-	AgentName string `json:"agent_name"`
-	Decision  string `json:"decision"`
-	Count     int64  `json:"count"`
+// MediaStyleChange is a daemon API value.
+type MediaStyleChange struct {
+	TargetID string `json:"target_id"`
+	Selector string `json:"selector"`
+	Property string `json:"property"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
 }
 
-// PermissionEntriesResponse is a daemon API value.
-type PermissionEntriesResponse struct {
-	Entries []PermissionEntryPayload `json:"entries"`
+// Mergeable is a daemon API value.
+type Mergeable string
+
+// Meta is a daemon API value.
+type Meta struct {
+	Name        string      `json:"name"`
+	Version     int         `json:"version,omitzero"`
+	Description string      `json:"description,omitempty"`
+	Catalog     CatalogMeta `json:"catalog"`
 }
 
-// PermissionEntryPayload is a daemon API value.
-type PermissionEntryPayload struct {
-	ID            string    `json:"id"`
-	SessionID     string    `json:"session_id"`
-	AgentName     string    `json:"agent_name"`
-	Action        string    `json:"action"`
-	Resource      string    `json:"resource"`
-	Decision      string    `json:"decision"`
-	InitiatorKind string    `json:"initiator_kind"`
-	InitiatorID   string    `json:"initiator_id"`
-	Timestamp     time.Time `json:"timestamp"`
+// MetaField is a daemon API value.
+type MetaField struct {
+	Label    string            `json:"label"`
+	Value    string            `json:"value"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
 }
 
-// PermissionIntent is a daemon API value.
-type PermissionIntent string
+// MetricDirection is a daemon API value.
+type MetricDirection string
 
-// PermissionMode is a daemon API value.
-type PermissionMode string
-
-// PermissionRollupResponse is a daemon API value.
-type PermissionRollupResponse struct {
-	Since   time.Time                      `json:"since"`
-	Until   time.Time                      `json:"until"`
-	Rollups []PermissionDailyRollupPayload `json:"rollups"`
+// MetricSpec is a daemon API value.
+type MetricSpec struct {
+	Direction MetricDirection `json:"direction"`
+	MinDelta  *float64        `json:"min_delta,omitzero"`
 }
 
-// Pick is a daemon API value.
-type Pick struct {
-	ReportID      string    `json:"report_id"`
-	ProposalIndex int       `json:"proposal_index"`
-	ActionID      string    `json:"action_id,omitempty"`
-	Actor         string    `json:"actor"`
-	TargetSession string    `json:"target_session_id"`
-	QueueEntryID  string    `json:"queue_entry_id"`
-	State         string    `json:"state"`
-	PickedAt      time.Time `json:"picked_at"`
+// MigrationNoticePayload is a daemon API value.
+type MigrationNoticePayload struct {
+	Key       string                      `json:"key"`
+	Payload   GatewayRemovalNoticePayload `json:"payload"`
+	CreatedAt time.Time                   `json:"created_at"`
 }
 
-// PickFilesEffect is a daemon API value.
-type PickFilesEffect struct {
-	Directories bool `json:"directories,omitempty"`
+// MigrationNoticesResponse is a daemon API value.
+type MigrationNoticesResponse struct {
+	Notices []MigrationNoticePayload `json:"notices"`
 }
 
-// Predicate is a daemon API value.
-type Predicate struct {
-	Key      ContextKey        `json:"key"`
-	Operator PredicateOperator `json:"operator,omitempty"`
-	Value    any               `json:"value"`
-	Reason   string            `json:"reason,omitempty"`
+// MigrationStatus is a daemon API value.
+type MigrationStatus struct {
+	State             string            `json:"state"`
+	FromVersion       uint32            `json:"from_version,omitempty"`
+	At                time.Time         `json:"at,omitzero"`
+	Acknowledged      bool              `json:"acknowledged"`
+	Summary           *MigrationSummary `json:"summary,omitzero"`
+	Error             *Diagnostic       `json:"error,omitzero"`
+	FailureRevision   Revision          `json:"failure_revision,omitempty"`
+	SupersededBackups int               `json:"superseded_backups,omitempty"`
 }
 
-// PredicateOperator is a daemon API value.
-type PredicateOperator string
-
-// ProcessesResponse is a daemon API value.
-type ProcessesResponse struct {
-	Supported bool                         `json:"supported"`
-	ScannedAt time.Time                    `json:"scanned_at"`
-	Groups    []SessionProcessGroupPayload `json:"groups"`
+// MigrationSummary is a daemon API value.
+type MigrationSummary struct {
+	Desktops           int `json:"desktops"`
+	Tabs               int `json:"tabs"`
+	Windows            int `json:"windows"`
+	FloatingToTabs     int `json:"floating_to_tabs"`
+	MinimizedToTabs    int `json:"minimized_to_tabs"`
+	IslandsMerged      int `json:"islands_merged"`
+	PinsDropped        int `json:"pins_dropped"`
+	ZoomDesktopsMerged int `json:"zoom_desktops_merged"`
 }
 
-// Profile is a daemon API value.
-type Profile struct {
-	ID                     string                         `json:"id"`
-	Name                   string                         `json:"name"`
-	Color                  string                         `json:"color"`
-	Icon                   *string                        `json:"icon"`
-	Emoji                  *string                        `json:"emoji"`
-	State                  string                         `json:"state"`
-	CreatedAt              time.Time                      `json:"created_at"`
-	ArchivedAt             *time.Time                     `json:"archived_at,omitempty"`
-	WorkItems              int                            `json:"work_items,omitzero"`
-	NeedsSetup             bool                           `json:"needs_setup,omitzero"`
-	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
+// MissingPolicy is a daemon API value.
+type MissingPolicy string
+
+// MobileAgentOption is a daemon API value.
+type MobileAgentOption struct {
+	Name            string         `json:"name"`
+	DisplayName     string         `json:"display_name"`
+	Appearance      map[string]any `json:"appearance,omitempty"`
+	Provider        string         `json:"provider,omitempty"`
+	Model           string         `json:"model,omitempty"`
+	ReasoningEffort Effort         `json:"reasoning_effort,omitempty"`
+	Default         bool           `json:"default"`
 }
 
-// ProfileCredentialRequirement is a daemon API value.
-type ProfileCredentialRequirement struct {
-	Provider        string `json:"provider"`
-	Slot            string `json:"slot"`
-	SourceExtension string `json:"source_extension"`
-	Missing         bool   `json:"missing"`
+// MobileRuntimeModelOption is a daemon API value.
+type MobileRuntimeModelOption struct {
+	ID                     string   `json:"id"`
+	DisplayName            string   `json:"display_name"`
+	ReasoningEfforts       []Effort `json:"reasoning_efforts"`
+	DefaultReasoningEffort Effort   `json:"default_reasoning_effort,omitempty"`
+	Speeds                 []Speed  `json:"speeds"`
 }
 
-// ProfileFolderRef is a daemon API value.
-type ProfileFolderRef struct {
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace"`
-	Path          string `json:"path"`
+// MobileRuntimeOptionsResponse is a daemon API value.
+type MobileRuntimeOptionsResponse struct {
+	Providers []MobileRuntimeProviderOption `json:"providers"`
 }
 
-// ProfileLens is a daemon API value.
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
+// MobileRuntimeProviderOption is a daemon API value.
+type MobileRuntimeProviderOption struct {
+	ID          string                     `json:"id"`
+	DisplayName string                     `json:"display_name"`
+	Models      []MobileRuntimeModelOption `json:"models"`
 }
 
-// ProfileLensID is a daemon API value.
-type ProfileLensID string
-
-// ProfileOperation is a daemon API value.
-type ProfileOperation struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Profile string `json:"profile"`
-	Status  string `json:"status"`
-	Step    string `json:"step"`
-	Error   string `json:"error,omitempty"`
+// MobileSessionOptionsResponse is a daemon API value.
+type MobileSessionOptionsResponse struct {
+	Workspaces []MobileWorkspaceOption `json:"workspaces"`
+	Agents     []MobileAgentOption     `json:"agents"`
 }
 
-// ProfilePlacement is a daemon API value.
-type ProfilePlacement struct {
-	Extension string `json:"extension"`
-	Resource  string `json:"resource"`
-	Profile   string `json:"profile"`
+// MobileWorkspaceOption is a daemon API value.
+type MobileWorkspaceOption struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
-// ProfilePlanRequest is a daemon API value.
-type ProfilePlanRequest struct {
-	PlanRevision string `json:"plan_revision"`
+// ModelCatalogCostPayload is a daemon API value.
+type ModelCatalogCostPayload struct {
+	InputPerMillion      *float64 `json:"input_per_million,omitempty"`
+	OutputPerMillion     *float64 `json:"output_per_million,omitempty"`
+	CacheReadPerMillion  *float64 `json:"cache_read_per_million,omitempty"`
+	CacheWritePerMillion *float64 `json:"cache_write_per_million,omitempty"`
+	ReasoningPerMillion  *float64 `json:"reasoning_per_million,omitempty"`
 }
 
-// ProfileRemovalSummary is a daemon API value.
-type ProfileRemovalSummary struct {
-	AgentInstances      int `json:"agent_instances"`
-	AgentMemoryFiles    int `json:"agent_memory_files"`
-	Agents              int `json:"agents"`
-	Skills              int `json:"skills"`
-	Loops               int `json:"loops"`
-	MCPServers          int `json:"mcp_servers"`
-	ConfigKeys          int `json:"config_keys"`
-	CredentialOverrides int `json:"credential_overrides"`
-	DesktopPartitions   int `json:"desktop_partitions"`
-	PaletteUsage        int `json:"palette_usage"`
-	PaletteQueryHits    int `json:"palette_query_hits"`
-	PalettePins         int `json:"palette_pins"`
-	TerminalApprovals   int `json:"terminal_approvals"`
-	EventSummaries      int `json:"event_summaries"`
-	ArchivedTaskRecords int `json:"archived_task_records"`
+// ModelCatalogSourceRefPayload is a daemon API value.
+type ModelCatalogSourceRefPayload struct {
+	SourceID    string `json:"source_id"`
+	SourceKind  string `json:"source_kind"`
+	Priority    int    `json:"priority"`
+	RefreshedAt string `json:"refreshed_at,omitempty"`
+	Stale       bool   `json:"stale"`
+	LastError   string `json:"last_error,omitempty"`
 }
 
-// ProfileRepoRenameOutcome is a daemon API value.
-type ProfileRepoRenameOutcome struct {
-	WorkspaceID string `json:"workspace_id"`
-	Renamed     bool   `json:"renamed"`
-	Reason      string `json:"reason,omitempty"`
+// ModelCatalogSourceStatusPayload is a daemon API value.
+type ModelCatalogSourceStatusPayload struct {
+	FailureReason string `json:"failure_reason,omitempty"`
+	SourceID      string `json:"source_id"`
+	SourceKind    string `json:"source_kind"`
+	ProviderID    string `json:"provider_id"`
+	Priority      int    `json:"priority"`
+	LastRefresh   string `json:"last_refresh,omitempty"`
+	NextRefresh   string `json:"next_refresh,omitempty"`
+	LastSuccess   string `json:"last_success,omitempty"`
+	LastError     string `json:"last_error,omitempty"`
+	RefreshState  string `json:"refresh_state"`
+	RowCount      int    `json:"row_count"`
+	Stale         bool   `json:"stale"`
 }
 
-// ProfileSelection is a daemon API value.
-type ProfileSelection struct {
-	Scope       ProfileSelectionScope `json:"scope"`
-	WorkspaceID string                `json:"workspace_id,omitempty"`
-	Profile     string                `json:"profile"`
-	Note        string                `json:"note,omitempty"`
+// ModelScope is a daemon API value.
+type ModelScope string
+
+// MoveActivationReceipt is a daemon API value.
+type MoveActivationReceipt struct {
+	MoveID                string `json:"move_id"`
+	ComputerID            string `json:"computer_id"`
+	SessionID             string `json:"session_id"`
+	Attempt               int64  `json:"attempt"`
+	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
 }
 
-// ProfileSelectionScope is a daemon API value.
-type ProfileSelectionScope string
-
-// ProgressRequest is a daemon API value.
-type ProgressRequest struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	Attempt      int64  `json:"attempt"`
-	Step         string `json:"step"`
+// MoveAdmission is a daemon API value.
+type MoveAdmission struct {
+	Protocol                    string               `json:"protocol"`
+	ContinuationPrompt          string               `json:"continuation_prompt"`
+	PromptOrigin                string               `json:"prompt_origin"`
+	RequestID                   string               `json:"request_id,omitempty"`
+	Target                      MoveTarget           `json:"target"`
+	AddProject                  bool                 `json:"add_project,omitempty"`
+	ReleaseRetained             *MoveReleaseRetained `json:"release_retained,omitempty"`
+	ConfirmedWriters            []MoveWriter         `json:"confirmed_writers"`
+	KnownCommits                []string             `json:"known_commits"`
+	TargetBranch                string               `json:"target_branch"`
+	Runtime                     MoveRuntime          `json:"runtime"`
+	PolicyDigest                string               `json:"policy_digest"`
+	SetupAllowanceMS            int64                `json:"setup_allowance_ms"`
+	TargetAddDirTokensSupported bool                 `json:"target_add_dir_tokens_supported,omitempty"`
 }
 
-// PromoteSessionInputRequest is a daemon API value.
-type PromoteSessionInputRequest struct {
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	ExpectedTurnID string `json:"expected_turn_id,omitempty"`
+// MoveComputer is a daemon API value.
+type MoveComputer struct {
+	ComputerID string `json:"computer_id"`
+	Name       string `json:"computer_name,omitempty"`
 }
 
-// PromptAttachmentRef is a daemon API value.
-type PromptAttachmentRef struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	MIMEType string `json:"mime_type"`
-	Bytes    int64  `json:"bytes"`
-	SHA256   string `json:"sha256"`
-	Kind     string `json:"kind"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
+// MoveDifferingFile is a daemon API value.
+type MoveDifferingFile struct {
+	Path   string
+	Change string
 }
 
-// PromptDelivery is a daemon API value.
-type PromptDelivery string
-
-// PromptMode is a daemon API value.
-type PromptMode string
-
-// PromptOriginMeta is a daemon API value.
-type PromptOriginMeta struct {
-	Provenance       string `json:"provenance,omitempty"`
-	Kind             string `json:"kind"`
-	SessionID        string `json:"session_id"`
-	WorkspaceID      string `json:"workspace_id"`
-	AgentName        string `json:"agent_name,omitempty"`
-	TitleAtSend      string `json:"title_at_send,omitempty"`
-	Hop              int    `json:"hop"`
-	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
-	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
-	InReplyTo        string `json:"in_reply_to,omitempty"`
+// MoveEstimate is a daemon API value.
+type MoveEstimate struct {
+	Branch          string
+	Head            string
+	Bytes           int64
+	Candidates      []string
+	ShallowRoots    []string            `json:",omitempty"`
+	ShallowParents  map[string][]string `json:",omitempty"`
+	UnpushedCommits int
+	Staged          int
+	Unstaged        int
 }
 
-// PromptRuntimeSelectionPayload is a daemon API value.
-type PromptRuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+// MoveGit is a daemon API value.
+type MoveGit struct {
+	Branch          string   `json:"branch"`
+	TargetBranch    string   `json:"target_branch"`
+	Head            string   `json:"head"`
+	Index           string   `json:"index"`
+	Worktree        string   `json:"worktree"`
+	Prerequisites   []string `json:"prerequisites"`
+	SelfContained   bool     `json:"self_contained"`
+	UnpushedCommits int      `json:"unpushed_commits"`
+	Staged          int      `json:"staged"`
+	Unstaged        int      `json:"unstaged"`
 }
 
-// ProtocolRange is a daemon API value.
-type ProtocolRange struct {
-	Min int `json:"min"`
-	Max int `json:"max"`
-}
-
-// ProvenancePayload is a daemon API value.
-type ProvenancePayload struct {
-	Slug                   string                    `json:"slug,omitempty"`
-	Registry               string                    `json:"registry,omitempty"`
-	Version                string                    `json:"version,omitempty"`
-	InstalledAt            *time.Time                `json:"installed_at,omitempty"`
-	InstalledFromExtension string                    `json:"installed_from_extension,omitempty"`
-	PrecedenceTier         string                    `json:"precedence_tier"`
-	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
-}
-
-// ProviderAuthProbeResponse is a daemon API value.
-type ProviderAuthProbeResponse struct {
-	Provider   string                    `json:"provider"`
-	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
-	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
+// MoveIdentity is a daemon API value.
+type MoveIdentity struct {
+	ComputerID string `json:"computer_id"`
+	Name       string `json:"computer_name,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
 }

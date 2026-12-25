@@ -2,14 +2,17 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"slices"
 	"strings"
-	"sync"
 )
 
 type registryIndex struct {
-	entries []*registryEntry
-	byID    map[ToolID]*registryEntry
+	version       uint64
+	entries       []*registryEntry
+	byID          map[ToolID]*registryEntry
+	cachedIDs     []ToolID
+	mcpToolCounts map[string]int
 	// degraded marks an index built from a failed or partial provider listing; callers must not
 	// memoize it.
 	degraded bool
@@ -20,6 +23,13 @@ type registryEntry struct {
 	provider      Provider
 	providerIndex int
 	conflicts     []ReasonCode
+}
+
+type providerIndexSlice struct {
+	provider        Provider
+	providerIndex   int
+	descriptors     []Descriptor
+	needsValidation bool
 }
 
 func (r *RuntimeRegistry) buildIndex(ctx context.Context, scope Scope) (*registryIndex, error) {
@@ -56,31 +66,270 @@ func (r *RuntimeRegistry) buildUncachedIndex(
 	scope Scope,
 	include func(Provider) bool,
 ) (*registryIndex, error) {
-	inputs, err := r.policyInputsFor(ctx, scope)
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
+	if include == nil && r.nativeBase.nativeOnly && r.nativeBase.staticIndex != nil {
+		r.descriptorMetadata.rememberIndex(scope.WorkspaceID, r.nativeBase.staticIndex)
+		return r.nativeBase.staticIndex, nil
+	}
+	if include != nil {
+		return r.buildFilteredIndex(ctx, scope, inputs, include)
+	}
+	return r.buildFullIndex(ctx, scope, inputs)
+}
+
+type collectedProviderSlices struct {
+	providerSlices           []providerIndexSlice
+	sliceKeys                []descriptorSliceKey
+	retained                 [][]Descriptor
+	degraded                 bool
+	allImmutable             bool
+	anyAgentReadOnlyOverride bool
+	totalDynamic             int
+}
+
+func (r *RuntimeRegistry) buildFullIndex(
+	ctx context.Context,
+	scope Scope,
+	inputs PolicyInputs,
+) (*registryIndex, error) {
+	collected, err := r.collectDynamicProviderSlices(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	var cacheKey indexCacheScopeKey
+	canCache := !collected.degraded && collected.allImmutable
+	if canCache {
+		var overrideHash [sha256.Size]byte
+		if collected.anyAgentReadOnlyOverride && len(inputs.MCPReadOnlyTools) > 0 {
+			overrideHash = hashMCPReadOnlyOverrides(inputs.MCPReadOnlyTools)
+		}
+		cacheKey = indexCacheScopeKey{
+			profileID:    scope.ProfileID,
+			workspaceID:  scope.WorkspaceID,
+			overrideHash: overrideHash,
+		}
+		if cached := r.indexCache.lookup(cacheKey, collected.sliceKeys); cached != nil {
+			r.descriptorMetadata.rememberIndex(scope.WorkspaceID, cached)
+			return cached, nil
+		}
+	}
+
+	totalEstimated := len(r.nativeBase.entries) + collected.totalDynamic
+	arena := make([]registryEntry, 0, totalEstimated)
+	index := &registryIndex{
+		entries:  make([]*registryEntry, 0, totalEstimated),
+		byID:     make(map[ToolID]*registryEntry, totalEstimated),
+		degraded: collected.degraded,
+	}
+	r.populateFullIndexEntries(ctx, index, &arena, collected.providerSlices, inputs.MCPReadOnlyTools)
+	index.finalize(r)
+	if canCache && !index.degraded {
+		r.indexCache.store(cacheKey, collected.sliceKeys, collected.retained, index)
+	}
+	r.descriptorMetadata.rememberIndex(scope.WorkspaceID, index)
+	return index, nil
+}
+
+func (r *RuntimeRegistry) collectDynamicProviderSlices(
+	ctx context.Context,
+	scope Scope,
+) (collectedProviderSlices, error) {
+	collected := collectedProviderSlices{
+		providerSlices: make([]providerIndexSlice, 0, len(r.providers)),
+		sliceKeys:      make([]descriptorSliceKey, 0, len(r.providers)),
+		retained:       make([][]Descriptor, 0, len(r.providers)),
+		allImmutable:   true,
+	}
+	for providerIndex, provider := range r.providers {
+		if _, ok := provider.(*NativeProvider); ok {
+			continue
+		}
+		if mcp, ok := provider.(*MCPProvider); ok {
+			if err := r.collectMCPProviderSlices(ctx, scope, mcp, providerIndex, &collected); err != nil {
+				return collectedProviderSlices{}, err
+			}
+			continue
+		}
+		if err := r.collectOtherProviderSlices(ctx, scope, provider, providerIndex, &collected); err != nil {
+			return collectedProviderSlices{}, err
+		}
+	}
+	return collected, nil
+}
+
+func (r *RuntimeRegistry) collectMCPProviderSlices(
+	ctx context.Context,
+	scope Scope,
+	mcp *MCPProvider,
+	providerIndex int,
+	collected *collectedProviderSlices,
+) error {
+	mcpSlices, err := r.listMCPProviderSlices(ctx, mcp, providerIndex, scope)
+	if err != nil {
+		if abortsAggregateListing(ctx) {
+			return err
+		}
+		logIsolatedListingFailure(ctx, "provider", sourceKey(mcp.ID()), err)
+		collected.degraded = true
+		return nil
+	}
+	collected.degraded = collected.degraded || !mcpSlices.complete
+	collected.anyAgentReadOnlyOverride = collected.anyAgentReadOnlyOverride || mcpSlices.hasAgentReadOnlyOverride
+	if !mcpSlices.allValid {
+		collected.allImmutable = false
+	}
+	for _, part := range mcpSlices.slices {
+		if len(part) == 0 {
+			continue
+		}
+		collected.providerSlices = append(collected.providerSlices, providerIndexSlice{
+			provider:        mcp,
+			providerIndex:   providerIndex,
+			descriptors:     part,
+			needsValidation: !mcpSlices.allValid,
+		})
+		collected.sliceKeys = append(collected.sliceKeys, descriptorSliceKey{
+			providerIndex: providerIndex,
+			ptr:           &part[0],
+			length:        len(part),
+		})
+		collected.retained = append(collected.retained, part)
+		collected.totalDynamic += len(part)
+	}
+	return nil
+}
+
+func (r *RuntimeRegistry) collectOtherProviderSlices(
+	ctx context.Context,
+	scope Scope,
+	provider Provider,
+	providerIndex int,
+	collected *collectedProviderSlices,
+) error {
+	descriptors, complete, err := r.listProvider(ctx, provider, providerIndex, scope)
+	if err != nil {
+		if abortsAggregateListing(ctx) {
+			return err
+		}
+		logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), err)
+		collected.degraded = true
+		return nil
+	}
+	collected.degraded = collected.degraded || !complete
+	if len(descriptors) == 0 {
+		return nil
+	}
+	collected.providerSlices = append(collected.providerSlices, providerIndexSlice{
+		provider:      provider,
+		providerIndex: providerIndex,
+		descriptors:   descriptors,
+	})
+	if complete {
+		collected.sliceKeys = append(collected.sliceKeys, descriptorSliceKey{
+			providerIndex: providerIndex,
+			ptr:           &descriptors[0],
+			length:        len(descriptors),
+		})
+		collected.retained = append(collected.retained, descriptors)
+	} else {
+		collected.allImmutable = false
+	}
+	collected.totalDynamic += len(descriptors)
+	return nil
+}
+
+func (r *RuntimeRegistry) populateFullIndexEntries(
+	ctx context.Context,
+	index *registryIndex,
+	arena *[]registryEntry,
+	providerSlices []providerIndexSlice,
+	readOnlyOverrides map[string]bool,
+) {
+	if r.nativeBase.allNativeFirst {
+		for i := range r.nativeBase.entries {
+			*arena = append(*arena, r.nativeBase.entries[i])
+			entry := &(*arena)[len(*arena)-1]
+			if len(entry.conflicts) > 0 {
+				entry.conflicts = slices.Clone(entry.conflicts)
+			}
+			index.byID[entry.descriptor.ID] = entry
+			index.entries = append(index.entries, entry)
+		}
+		for i := range providerSlices {
+			r.appendProviderSlice(ctx, index, arena, &providerSlices[i], readOnlyOverrides)
+		}
+		return
+	}
+	dynByProvider := make(map[int][]int, len(providerSlices))
+	for i := range providerSlices {
+		pIdx := providerSlices[i].providerIndex
+		dynByProvider[pIdx] = append(dynByProvider[pIdx], i)
+	}
+	for providerIndex, provider := range r.providers {
+		if native, ok := provider.(*NativeProvider); ok {
+			for _, id := range native.ids {
+				index.addArena(arena, native.tools[id].Descriptor, provider, providerIndex)
+			}
+			continue
+		}
+		for _, sliceIdx := range dynByProvider[providerIndex] {
+			r.appendProviderSlice(ctx, index, arena, &providerSlices[sliceIdx], readOnlyOverrides)
+		}
+	}
+}
+
+func (r *RuntimeRegistry) appendProviderSlice(
+	ctx context.Context,
+	index *registryIndex,
+	arena *[]registryEntry,
+	slice *providerIndexSlice,
+	readOnlyOverrides map[string]bool,
+) {
+	for i := range slice.descriptors {
+		descriptor := slice.descriptors[i]
+		if slice.needsValidation {
+			if err := descriptor.Validate(); err != nil {
+				logIsolatedListingFailure(ctx, "descriptor", descriptor.ID.String(),
+					indexValidationError(descriptor.ID, err))
+				index.degraded = true
+				continue
+			}
+		}
+		applyMCPReadAuthority(&descriptor, readOnlyOverrides)
+		index.addArena(arena, descriptor, slice.provider, slice.providerIndex)
+	}
+}
+
+func (r *RuntimeRegistry) buildFilteredIndex(
+	ctx context.Context,
+	scope Scope,
+	inputs PolicyInputs,
+	include func(Provider) bool,
+) (*registryIndex, error) {
 	estimated := 0
 	for _, provider := range r.providers {
-		if include != nil && !include(provider) {
+		if !include(provider) {
 			continue
 		}
 		if native, ok := provider.(*NativeProvider); ok {
 			estimated += len(native.ids)
 		}
 	}
+	arena := make([]registryEntry, 0, estimated)
 	index := &registryIndex{
 		entries: make([]*registryEntry, 0, estimated),
 		byID:    make(map[ToolID]*registryEntry, estimated),
 	}
 	for providerIndex, provider := range r.providers {
-		if include != nil && !include(provider) {
+		if !include(provider) {
 			continue
 		}
 		if native, ok := provider.(*NativeProvider); ok {
-			// Native descriptors are validated and privately cloned at construction.
 			for _, id := range native.ids {
-				index.add(native.tools[id].Descriptor, provider, providerIndex)
+				index.addArena(&arena, native.tools[id].Descriptor, provider, providerIndex)
 			}
 			continue
 		}
@@ -93,91 +342,67 @@ func (r *RuntimeRegistry) buildUncachedIndex(
 			index.degraded = true
 			continue
 		}
-		// A partial listing (failed MCP source, dropped descriptor) must not be memoized either.
 		index.degraded = index.degraded || !complete
 		for descriptorIndex := range descriptors {
 			descriptor := descriptors[descriptorIndex]
 			applyMCPReadAuthority(&descriptor, inputs.MCPReadOnlyTools)
-			index.add(descriptor, provider, providerIndex)
+			index.addArena(&arena, descriptor, provider, providerIndex)
 		}
 	}
-	slices.SortFunc(index.entries, func(a *registryEntry, b *registryEntry) int {
-		return strings.Compare(a.descriptor.ID.String(), b.descriptor.ID.String())
-	})
-	if include == nil {
-		r.descriptorMetadata.remember(scope.WorkspaceID, index.entries)
-	}
+	index.finalize(nil)
 	return index, nil
 }
 
-// add retains the first descriptor for each ID and records conflicts from subsequent providers.
-func (i *registryIndex) add(descriptor Descriptor, provider Provider, providerIndex int) {
+func (i *registryIndex) finalize(r *RuntimeRegistry) {
+	slices.SortFunc(i.entries, func(a *registryEntry, b *registryEntry) int {
+		return strings.Compare(a.descriptor.ID.String(), b.descriptor.ID.String())
+	})
+	i.cachedIDs = make([]ToolID, len(i.entries))
+	var mcpCounts map[string]int
+	for idx, entry := range i.entries {
+		i.cachedIDs[idx] = entry.descriptor.ID
+		if source := entry.descriptor.Source; source.Kind == SourceMCP {
+			if mcpCounts == nil {
+				mcpCounts = make(map[string]int)
+			}
+			mcpCounts[source.RawServerName]++
+		}
+	}
+	i.mcpToolCounts = mcpCounts
+	if r != nil && !i.degraded {
+		i.version = r.nextIndexVersion.Add(1)
+	}
+}
+
+// addArena retains the first descriptor for each ID and records conflicts from subsequent providers.
+func (i *registryIndex) addArena(
+	arena *[]registryEntry,
+	descriptor Descriptor,
+	provider Provider,
+	providerIndex int,
+) {
 	if existing, ok := i.byID[descriptor.ID]; ok {
 		reason := conflictReason(&existing.descriptor, &descriptor)
 		existing.conflicts = appendReason(existing.conflicts, reason)
 		return
 	}
-	entry := &registryEntry{descriptor: descriptor, provider: provider, providerIndex: providerIndex}
+	var entry *registryEntry
+	if arena != nil && len(*arena) < cap(*arena) {
+		*arena = append(*arena, registryEntry{
+			descriptor:    descriptor,
+			provider:      provider,
+			providerIndex: providerIndex,
+		})
+		entry = &(*arena)[len(*arena)-1]
+	} else {
+		entry = &registryEntry{descriptor: descriptor, provider: provider, providerIndex: providerIndex}
+	}
 	i.byID[descriptor.ID] = entry
 	i.entries = append(i.entries, entry)
 }
 
-func (r *RuntimeRegistry) evaluatorFor(ctx context.Context, scope Scope, ids []ToolID) (PolicyEvaluator, error) {
-	if r.usePolicyInput {
-		inputs, err := r.policyInputsFor(ctx, scope)
-		if err != nil {
-			return nil, err
-		}
-		var dropped []string
-		inputs, dropped = dropRetiredPolicyInputs(inputs, r.toolsets, ids)
-		WarnRetiredToolReferences(retiredPolicyOwner(scope), dropped)
-		return newEffectivePolicyEvaluatorWithNormalizedUniverse(inputs, r.toolsets, ids)
-	}
-	if r.evaluator != nil {
-		return r.evaluator, nil
-	}
-	return newEffectivePolicyEvaluatorWithNormalizedUniverse(DefaultPolicyInputs(), ToolsetCatalog{}, ids)
-}
-
-func retiredPolicyOwner(scope Scope) string {
-	switch {
-	case strings.TrimSpace(scope.SessionID) != "":
-		return "session:" + strings.TrimSpace(scope.SessionID)
-	case strings.TrimSpace(scope.AgentName) != "":
-		return "agent:" + strings.TrimSpace(scope.AgentName)
-	case strings.TrimSpace(scope.WorkspaceID) != "":
-		return "workspace:" + strings.TrimSpace(scope.WorkspaceID)
-	default:
-		return "policy:global"
-	}
-}
-
-func (r *RuntimeRegistry) policyInputsFor(ctx context.Context, scope Scope) (PolicyInputs, error) {
-	if cache, ok := ctx.Value(policyResolutionKey{}).(*policyResolutionCache); ok {
-		key := policyResolutionScope{registry: r, scope: scope}
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		if value, ok := cache.values[key]; ok {
-			return clonePolicyInputs(value.inputs), value.err
-		}
-		inputs, err := r.resolvePolicyInputs(ctx, scope)
-		cache.values[key] = policyResolution{inputs, err}
-		return inputs, err
-	}
-	return r.resolvePolicyInputs(ctx, scope)
-}
-
-func (r *RuntimeRegistry) resolvePolicyInputs(ctx context.Context, scope Scope) (PolicyInputs, error) {
-	resolver := r.policyResolver
-	if resolver == nil {
-		resolver = NewStaticPolicyInputResolver(r.policyInputs)
-	}
-	inputs, err := resolver.Resolve(ctx, scope)
-	return clonePolicyInputs(inputs), err
-}
-
 func (r *RuntimeRegistry) toolsetView(toolset Toolset, universe []ToolID) ToolsetView {
-	expanded, err := r.toolsets.Expand(toolset.ID, universe)
+	expanded, err := r.toolsets.expandNormalized(toolset.ID, universe)
 	if err != nil {
 		reason, ok := ReasonOf(err)
 		if !ok {
@@ -195,6 +420,9 @@ func (r *RuntimeRegistry) toolsetView(toolset Toolset, universe []ToolID) Toolse
 }
 
 func (i *registryIndex) ids() []ToolID {
+	if i.cachedIDs != nil {
+		return i.cachedIDs
+	}
 	ids := make([]ToolID, 0, len(i.entries))
 	for _, entry := range i.entries {
 		ids = append(ids, entry.descriptor.ID)
@@ -238,51 +466,4 @@ func sourceKey(source SourceRef) string {
 	return string(source.Kind) + "\x00" + source.Owner + "\x00" +
 		source.RawServerName + "\x00" + source.RawToolName + "\x00" + source.Scope + "\x00" +
 		source.ProfileID + "\x00" + source.WorkspaceID + "\x00" + source.ResourceID + "\x00" + source.ResourceVersion
-}
-
-type policyResolutionKey struct{}
-type policyResolution struct {
-	inputs PolicyInputs
-	err    error
-}
-type policyResolutionCache struct {
-	externalMu     sync.Mutex
-	externalStamps map[projectionListingKey]string
-	mu             sync.Mutex
-	values         map[policyResolutionScope]policyResolution
-	indexMu        sync.Mutex
-	indexes        map[policyResolutionScope]*registryIndex
-	availabilityMu sync.Mutex
-	availabilities map[policyResolutionScope]map[ToolID]Availability
-	visibilityMu   sync.Mutex
-	visibilities   map[policyResolutionScope]string
-}
-
-// ReadContext shares policy and indexes only for one logical read; mutations require a new context.
-func (r *RuntimeRegistry) ReadContext(ctx context.Context) context.Context {
-	return r.readContext(ctx, false)
-}
-
-// FreshReadContext starts a new read without inheriting any policy, index, or listing memo.
-func (r *RuntimeRegistry) FreshReadContext(ctx context.Context) context.Context {
-	return r.readContext(WithProjectionListings(ctx, NewProjectionListings()), true)
-}
-
-func (r *RuntimeRegistry) readContext(ctx context.Context, fresh bool) context.Context {
-	if fresh || ctx.Value(policyResolutionKey{}) == nil {
-		ctx = context.WithValue(ctx, policyResolutionKey{}, &policyResolutionCache{
-			values: make(map[policyResolutionScope]policyResolution),
-		})
-	}
-	if resolver, ok := r.policyResolver.(interface {
-		PolicyReadContext(context.Context, bool) context.Context
-	}); ok {
-		ctx = resolver.PolicyReadContext(ctx, fresh)
-	}
-	return ctx
-}
-
-type policyResolutionScope struct {
-	registry *RuntimeRegistry
-	scope    Scope
 }

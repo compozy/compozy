@@ -9,8 +9,22 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { maskHashedAssetNames } from "../fixtures/artifacts";
-import { appWindow, sessionWindow, switchWorkspace, windowID } from "../fixtures/os-navigation";
 import {
+  appWindow,
+  openCommandPalette,
+  sessionWindow,
+  setGlobalScope,
+  switchWorkspace,
+  windowID,
+} from "../fixtures/os-navigation";
+import {
+  connectHostedMcpClient,
+  readHostedMcpDescriptor,
+  teardownHostedMcp,
+  type HostedMcpConnection,
+} from "../fixtures/hosted-mcp";
+import {
+  sessionClarifySelectors,
   sessionLifecycleSelectors,
   sessionWindowSelectors,
   settingsOperatorSelectors,
@@ -361,8 +375,8 @@ test("operator cancels a running prompt, clears the transcript, and deletes the 
       response.request().method() === "POST" &&
       stopActionPaths.some(pathname => new URL(response.url()).pathname === pathname)
   );
-  await expect(ui.stopButton).toBeVisible();
-  await ui.stopButton.click();
+  await ui.expectStopAvailable(true);
+  await ui.stopSession();
   expect((await stopActionResponsePromise).ok()).toBe(true);
 
   await expect(ui.sessionRowActions(session.id)).toBeEnabled({ timeout: 60_000 });
@@ -588,7 +602,7 @@ test("operator repairs an interrupted session through HTTP, UDS, and CLI without
   await ui.composerTextarea.fill("trigger crash mid-stream");
   await ui.composerTextarea.press("Enter");
   await expect(ui.chatView).toContainText("partial before crash", { timeout: 15_000 });
-  await expect(ui.stopButton).not.toBeVisible({ timeout: 20_000 });
+  await ui.expectStopAvailable(false, { timeout: 20_000 });
   await expect
     .poll(async () => {
       const payload = await runtime.requestJSON<SessionEnvelope>(
@@ -627,7 +641,7 @@ test("operator repairs an interrupted session through HTTP, UDS, and CLI without
 
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(ui.chatView).toContainText("partial before crash");
-  await expect(ui.stopButton).not.toBeVisible();
+  await ui.expectStopAvailable(false);
 
   await runtime.artifactCollector.captureJSON("browser_api_snapshots", {
     after_repair: afterRepair,
@@ -1435,9 +1449,11 @@ test.describe("session context E2E-001", () => {
     await expect(sidebar).toBeVisible();
     await expect(contextButton).toHaveAttribute("aria-pressed", "true");
     await expect(sidebar.locator('[data-testid^="session-inspector-tab-"]')).toHaveCount(0);
+    // The commands section joined the rail in #2241.
     await expect(sidebar.getByTestId("session-inspector").locator(":scope > section")).toHaveCount(
-      5
+      6
     );
+    await expect(sidebar.getByTestId("session-inspector-commands-section")).toBeVisible();
     // The same control closes the rail (#1487).
     await contextButton.click();
     await expect(sidebar).toHaveCount(0);
@@ -1540,6 +1556,32 @@ async function openSessionWindow(
   return { session, sessionWin, ui: sessionWindowSelectors(sessionWin, page) };
 }
 
+async function createNamedSession(
+  runtime: BrowserRuntime,
+  workspaceID: string,
+  name: string
+): Promise<string> {
+  const payload = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({ agent_name: silentContextAgent, workspace: workspaceID, name }),
+    }
+  );
+  return payload.session.id;
+}
+
+/** The given sessions in the order that the list draws them; other rows are ignored. */
+async function drawnSessionOrder(
+  list: import("@playwright/test").Locator,
+  sessionIDs: readonly string[]
+): Promise<string[]> {
+  const drawn = await list
+    .locator('[data-slot="session-row-target"]')
+    .evaluateAll(rows => rows.map(row => row.getAttribute("data-session-id") ?? ""));
+  return drawn.filter(id => sessionIDs.includes(id));
+}
+
 test.describe("native compaction E2E-005 / E2E-006", () => {
   test.use({
     runtimeOptions: {
@@ -1612,7 +1654,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     await browserArtifacts.captureScreenshot("e2e-005-native-compaction", appPage);
   });
 
-  test("E2E-006: Compact now is absent without an advertised command and disabled while a turn streams", async ({
+  test("E2E-006: Compact now falls back to Send /compact anyway without an advertised command and is disabled while a turn streams", async ({
     appPage,
     runtime,
   }) => {
@@ -1620,7 +1662,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     const workspace = await prepareSessionRuntime(runtime, appPage);
     const compactNow = appPage.getByTestId("session-context-compact-now");
 
-    await test.step("an agent that advertises no command shows the meter without Compact now", async () => {
+    await test.step("an agent that advertises no command shows the meter with Send /compact anyway", async () => {
       const { session, sessionWin, ui } = await openSessionWindow(
         runtime,
         appPage,
@@ -1638,6 +1680,11 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
 
       await contextButton.click();
       await expect(appPage.getByTestId("session-context-meter")).toBeVisible();
+      // The agent never announced compaction, so the rail offers the unadvertised literal instead.
+      await expect(compactNow).toHaveText("Send /compact anyway");
+      await expect(compactNow).toBeEnabled();
+      // Close this rail so the next session's rail owns the only compaction control.
+      await contextButton.click();
       await expect(compactNow).toHaveCount(0);
     });
 
@@ -1651,6 +1698,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       await promptUntilCompactAdvertised(ui, runtime, workspace.id, session.id);
       const contextButton = sessionWin.getByTestId("composer-context-button");
       await contextButton.click();
+      await expect(compactNow).toHaveText("Compact now");
       await expect(compactNow).toBeEnabled();
 
       await startBlockingTurn(ui, runtime, workspace.id, session.id, compactionHoldPrompt);
@@ -1666,5 +1714,1719 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       );
       expect(stopResponse.status(), await stopResponse.text()).toBe(204);
     });
+  });
+
+  test("E2E-001 & E2E-004: Session List quick create, child/grandchild filter, focus return, toolbar/Archived, All projects sort/group, window switch, missing-bucket paging, rename, and manual folder restore", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+
+    // Seed a second workspace so All projects genuinely spans multiple projects.
+    const secondWorkspaceDir = await mkdtemp(path.join(os.tmpdir(), "compozy-e2e004-ws2-"));
+    const secondWorkspace = await runtime.resolveWorkspace(secondWorkspaceDir);
+
+    // Seed Priority (Urgent, High, Normal) and Area (Frontend, Backend API).
+    const cat0 = await runtime.requestJSON<{ revision: string }>(
+      "/api/session-labels?profile=default"
+    );
+    const prioGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: cat0.revision,
+          name: "Priority",
+          mode: "single",
+        }),
+      }
+    );
+    const areaGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: prioGrp.revision,
+          name: "Area",
+          mode: "multiple",
+        }),
+      }
+    );
+    let rev = areaGrp.revision;
+    const labelIds: Record<string, string> = {};
+    for (const [name, color, group_id] of [
+      ["Urgent", "#EF4444", prioGrp.group.id],
+      ["High", "#F97316", prioGrp.group.id],
+      ["Normal", "#3B82F6", prioGrp.group.id],
+      ["Frontend", "#10B981", areaGrp.group.id],
+      ["Backend API", "#8B5CF6", areaGrp.group.id],
+    ] as const) {
+      const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+        "/api/session-labels/edits?profile=default",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            op: "create_label",
+            expected_revision: rev,
+            name,
+            color,
+            group_id,
+          }),
+        }
+      );
+      rev = res.revision;
+      labelIds[name] = res.label.id;
+    }
+
+    const { session: normalRoot, sessionWin } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const createSess = async (
+      name: string,
+      opts?: { parent_session_id?: string; workspaceId?: string }
+    ) => {
+      const res = await runtime.requestJSON<{ session: { id: string } }>(
+        "/api/sessions?profile=default",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            agent_name: silentContextAgent,
+            workspace: opts?.workspaceId ?? workspace.id,
+            name,
+            ...(opts?.parent_session_id ? { parent_session_id: opts.parent_session_id } : {}),
+          }),
+        }
+      );
+      return res.session.id;
+    };
+    const childId = await createSess("Inspect auth cookies", { parent_session_id: normalRoot.id });
+    const grandchildId = await createSess("Check token expiry", { parent_session_id: childId });
+    const crowdedRoot = await createSess(
+      "Crowded checkout migration with long title and multiple labels"
+    );
+    await createSess("Crowded child 1", { parent_session_id: crowdedRoot });
+    await createSess("Crowded child 2", { parent_session_id: crowdedRoot });
+    await createSess("Crowded child 3", { parent_session_id: crowdedRoot });
+    // Dedicated single-label root for testing clear-last-label focus fallback.
+    const singleLabelRoot = await createSess("Single label focus root");
+    // Unlabeled roots across both workspaces so All projects No Priority bucket has >= 3 roots to page.
+    const unlabeledWs1 = await createSess("Unlabeled project 1 backlog");
+    const unlabeledWs2a = await createSess("Unlabeled project 2 backlog A", {
+      workspaceId: secondWorkspace.id,
+    });
+    const unlabeledWs2b = await createSess("Unlabeled project 2 backlog B", {
+      workspaceId: secondWorkspace.id,
+    });
+
+    // Assign Normal + Frontend + Backend API to normalRoot, Urgent + Frontend + Backend API to crowdedRoot,
+    // and High to singleLabelRoot.
+    for (const [sid, adds] of [
+      [normalRoot.id, [labelIds.Normal, labelIds.Frontend, labelIds["Backend API"]]],
+      [crowdedRoot, [labelIds.Urgent, labelIds.Frontend, labelIds["Backend API"]]],
+      [singleLabelRoot, [labelIds.High]],
+    ] as const) {
+      const cur = await runtime.requestJSON<{ revision: string }>(
+        `/api/workspaces/${workspace.id}/sessions/${sid}/labels?profile=default`
+      );
+      await runtime.requestJSON(
+        `/api/workspaces/${workspace.id}/sessions/${sid}/labels?profile=default`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            expected_revision: cur.revision,
+            catalog_revision: rev,
+            add: adds,
+          }),
+        }
+      );
+    }
+
+    // Create a session folder and place crowdedRoot inside it for manual folder order restoration (E2E-004).
+    const createdFolder = await runtime.requestJSON<{ folder: { id: string; name: string } }>(
+      `/api/workspaces/${workspace.id}/session-folders?profile=default`,
+      {
+        method: "POST",
+        body: JSON.stringify({ name: "Release prep" }),
+      }
+    );
+    const folderId = createdFolder.folder.id;
+    await runtime.requestJSON(
+      `/api/workspaces/${workspace.id}/sessions/${crowdedRoot}/move?profile=default`,
+      {
+        method: "POST",
+        body: JSON.stringify({ folder_id: folderId }),
+      }
+    );
+
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    await expect(sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-folder-${folderId}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toBeVisible();
+
+    // Set Sort by → Manual in project scope so we have an active manual folder order to restore later.
+    await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await appPage.getByTestId("session-sidebar-sort-manual").click();
+    await appPage.keyboard.press("Escape");
+
+    // E2E-001: unchanged toolbar actions (Archived beside Later and Pinned, no global Labels button) + footer.
+    await expect(sidebar.getByTestId("session-sidebar-archived")).toBeVisible();
+    await expect(sidebar.getByTestId("session-sidebar-later")).toBeVisible();
+    await expect(sidebar.getByTestId("session-sidebar-pinned-shelf")).toBeVisible();
+    await expect(sidebar.getByRole("button", { name: /^Labels$/i })).toHaveCount(0);
+    await expect(sidebar.getByTestId("session-sidebar-totals")).toBeVisible();
+
+    // Reach Archived beside Later and Pinned with active sessions present, then return to Active.
+    await sidebar.getByTestId("session-sidebar-archived").click();
+    await expect(sidebar.getByTestId("session-sidebar-archived")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await sidebar.getByTestId("session-sidebar-archived").click();
+    await expect(sidebar.getByTestId("session-sidebar-archived")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+
+    // Real sidebar resize via handle until normalRoot reaches the true one-pill "Normal +2" state.
+    const handle = sessionWin.getByRole("separator", { name: "Resize sessions sidebar" });
+    const marksBtn = sidebar.locator(`#session-label-marks-${normalRoot.id}`);
+    for (let step = 0; step < 8; step += 1) {
+      const text = (await marksBtn.textContent()) ?? "";
+      if (text.includes("Normal") && text.includes("+2")) break;
+      const handleBox = await handle.boundingBox();
+      if (!handleBox) break;
+      await appPage.mouse.move(
+        handleBox.x + handleBox.width / 2,
+        handleBox.y + handleBox.height / 2
+      );
+      await appPage.mouse.down();
+      await appPage.mouse.move(
+        handleBox.x + handleBox.width / 2 - 16,
+        handleBox.y + handleBox.height / 2,
+        { steps: 4 }
+      );
+      await appPage.mouse.up();
+    }
+    const resizedBox = await sidebar.boundingBox();
+    expect(resizedBox?.width ?? 0).toBeLessThanOrEqual(330);
+    await expect(marksBtn).toContainText("Normal");
+    await expect(marksBtn).toContainText("+2");
+    await expect(marksBtn).not.toContainText("Frontend");
+    await expect(marksBtn).toHaveAttribute("aria-label", /Normal.*Frontend.*Backend API/i);
+
+    const normalRow = sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`);
+    const rowBox = await normalRow.boundingBox();
+    expect(rowBox?.height ?? 0).toBeLessThanOrEqual(88);
+    await expect(sidebar.getByTestId(`session-sidebar-thread-toggle-${crowdedRoot}`)).toBeVisible();
+
+    // Open root picker from inline marks, quick-create Release, press Escape, confirm focus returns to marks.
+    await marksBtn.click();
+    const searchInput = appPage.getByPlaceholder("Search labels…");
+    await expect(searchInput).toBeVisible();
+    await searchInput.fill("Release");
+    await appPage.getByRole("button", { name: /Create “Release”/i }).click();
+    await appPage.getByRole("button", { name: /Create and apply/i }).click();
+    await expect(marksBtn).toHaveAttribute("aria-label", /Release/i);
+    await appPage.keyboard.press("Escape");
+    await expect(appPage.getByTestId("session-label-picker")).toHaveCount(0);
+    await expect(marksBtn).toBeFocused();
+
+    // Clearing the last label on singleLabelRoot unmounts its marks button and returns focus
+    // to the row actions fallback after Escape.
+    const singleMarks = sidebar.locator(`#session-label-marks-${singleLabelRoot}`);
+    await expect(singleMarks).toBeVisible();
+    await singleMarks.click();
+    const singlePicker = appPage.getByTestId("session-label-picker");
+    await expect(singlePicker).toBeVisible();
+    await singlePicker.getByRole("button", { name: "Clear Priority" }).click();
+    await expect(singleMarks).toHaveCount(0);
+    await appPage.keyboard.press("Escape");
+    await expect(singlePicker).toHaveCount(0);
+    await expect(sidebar.getByTestId(`session-row-actions-${singleLabelRoot}`)).toBeFocused();
+
+    // Open Labels from Filter, check keyboard access to HelpTip, apply Release filter, verify chip clarity.
+    await sidebar.getByTestId("session-sidebar-filter-trigger").click();
+    await appPage.getByRole("option", { name: "Labels", exact: true }).click();
+    const filterPanel = appPage.getByTestId("session-label-filter-panel");
+    const filterHelp = filterPanel.getByRole("button", { name: "How label filters work" });
+    await filterHelp.focus();
+    await expect(filterHelp).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(appPage.getByText(/Match any selected label within a group/i)).toBeVisible();
+    await appPage.keyboard.press("Escape");
+
+    const releaseFilter = filterPanel.getByRole("checkbox", { name: /^Release\b/ });
+    await expect(releaseFilter).toBeVisible();
+    await releaseFilter.click();
+    await appPage.keyboard.press("Escape");
+    await appPage.keyboard.press("Escape");
+    await expect(sidebar.getByTestId("session-sidebar-filter-chips")).toContainText("Release");
+    await expect(sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toHaveCount(0);
+
+    // Expand nested child and grandchild under the active Release filter, open the child, then clear.
+    const normalThread = sidebar.getByTestId(`session-sidebar-thread-${normalRoot.id}`);
+    const normalChildToggle = normalThread.getByRole("button", { name: /child session/i });
+    await expect(normalChildToggle).toBeVisible();
+    if ((await normalChildToggle.getAttribute("aria-expanded")) !== "true") {
+      await normalChildToggle.click();
+    }
+    await expect(normalThread.getByTestId(`session-sidebar-session-${childId}`)).toBeVisible();
+    await expect(normalThread.getByTestId(`session-sidebar-session-${grandchildId}`)).toBeVisible();
+    // Child row carries no independent label marks.
+    await expect(sidebar.locator(`#session-label-marks-${childId}`)).toHaveCount(0);
+    await normalThread.getByTestId(`session-sidebar-session-${childId}`).click();
+    const childWin = sessionWindow(appPage, childId);
+    await expect(childWin).toBeVisible({ timeout: 20_000 });
+    const childSidebar = childWin.getByTestId("session-sidebar");
+    // Clear the Release filter from the active window and confirm crowdedRoot returns.
+    await childSidebar.getByTestId("session-sidebar-filter-clear").click();
+    await expect(childSidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toBeVisible();
+
+    // Reach Archived when an active filter matches zero active sessions (empty active view).
+    await childSidebar.getByTestId("session-sidebar-filter-trigger").click();
+    await appPage.getByRole("option", { name: "Labels", exact: true }).click();
+    await appPage
+      .getByTestId("session-label-filter-panel")
+      .getByRole("checkbox", { name: /^High\b/ })
+      .click();
+    await appPage.keyboard.press("Escape");
+    await appPage.keyboard.press("Escape");
+    await expect(childSidebar.getByTestId("session-sidebar-filter-empty")).toBeVisible();
+    await childSidebar.getByTestId("session-sidebar-archived").click();
+    await expect(childSidebar.getByTestId("session-sidebar-archived")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await childSidebar.getByTestId("session-sidebar-archived").click();
+    await childSidebar.getByTestId("session-sidebar-filter-clear").click();
+    await expect(childSidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toBeVisible();
+
+    // E2E-004: Switch to All projects, sort & group by Labels (Priority), page the missing bucket,
+    // switch between two independently configured windows, reload after rename, and restore manual folder order.
+    const missingBucketRoute = async (route: import("@playwright/test").Route) => {
+      const url = new URL(route.request().url());
+      if (
+        url.pathname === "/api/sessions" &&
+        route.request().method() === "GET" &&
+        url.searchParams.get("label_bucket") === "none"
+      ) {
+        url.searchParams.set("limit", "2");
+        await route.continue({ url: url.toString() });
+        return;
+      }
+      await route.fallback();
+    };
+    await appPage.route("**/api/sessions**", missingBucketRoute);
+
+    try {
+      await setGlobalScope(appPage, true);
+
+      // All projects owns the `global` desktop partition: open two independent session windows
+      // there so we verify All projects sorting/grouping, missing-bucket paging, and window switching.
+      const wmBase = "/api/workspaces/global/window-manager";
+      const openGlobalSessionTab = async (tabWindowId: string, targetSessionId: string) => {
+        const snap = await runtime.requestJSON<{ revision: number }>(wmBase);
+        await runtime.requestJSON(`${wmBase}/commands`, {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: "global",
+            command_id: "window.open",
+            expected_revision: snap.revision,
+            actor: { kind: "e2e", id: "session-hardening" },
+            origin: "web-e2e",
+            payload: {
+              window: {
+                id: tabWindowId,
+                app: "session",
+                instance_key: targetSessionId,
+                route: {
+                  pathname: sessionPath(silentContextAgent, targetSessionId),
+                  search: {},
+                },
+                desktop_id: "desktop-default",
+              },
+            },
+          }),
+        });
+      };
+
+      const win1Id = `e2e004-win1-${normalRoot.id}`;
+      const win2Id = `e2e004-win2-${crowdedRoot}`;
+      await openGlobalSessionTab(win1Id, normalRoot.id);
+      await openGlobalSessionTab(win2Id, crowdedRoot);
+
+      const tab1 = appPage
+        .getByTestId("os-tab-bar")
+        .locator(`[role="tab"][data-lead-window-id="${win1Id}"]`);
+      const tab2 = appPage
+        .getByTestId("os-tab-bar")
+        .locator(`[role="tab"][data-lead-window-id="${win2Id}"]`);
+      await expect(tab1).toBeVisible({ timeout: 20_000 });
+      await expect(tab2).toBeVisible({ timeout: 20_000 });
+      await tab1.click();
+
+      const win1 = sessionWindow(appPage, normalRoot.id);
+      await expect(win1).toBeVisible({ timeout: 20_000 });
+      const win1Sidebar = win1.getByTestId("session-sidebar");
+
+      const openViewOptions = async (sidebar: ReturnType<typeof appPage.getByTestId>) => {
+        const trigger = sidebar.getByTestId("session-sidebar-view-options-trigger");
+        if ((await trigger.getAttribute("aria-expanded")) !== "true") {
+          await trigger.click();
+        }
+        await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      };
+      const closeViewOptions = async (sidebar: ReturnType<typeof appPage.getByTestId>) => {
+        const trigger = sidebar.getByTestId("session-sidebar-view-options-trigger");
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if ((await trigger.getAttribute("aria-expanded")) === "false") break;
+          await appPage.keyboard.press("Escape");
+        }
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      };
+
+      await openViewOptions(win1Sidebar);
+      await appPage.getByTestId("session-sidebar-group-by-label-area").click();
+      await closeViewOptions(win1Sidebar);
+      const areaRow = (value: string) =>
+        win1Sidebar
+          .getByTestId(`session-sidebar-label-section-${labelIds[value]}`)
+          .getByTestId(`session-sidebar-session-${crowdedRoot}`);
+      for (const value of ["Frontend", "Backend API"]) {
+        await expect(areaRow(value)).toBeVisible();
+        await expect(
+          win1Sidebar.getByTestId(`session-sidebar-label-section-count-${labelIds[value]}`)
+        ).toHaveText("2");
+      }
+      await expect(win1Sidebar.getByTestId("session-sidebar-label-section-count-none")).toHaveText(
+        "4"
+      );
+      const secondMarks = win1Sidebar
+        .getByTestId(`session-sidebar-label-section-${labelIds["Backend API"]}`)
+        .getByTestId(`session-sidebar-labels-marks-${crowdedRoot}`);
+      await secondMarks.click();
+      await expect(appPage.getByTestId("session-label-picker")).toBeVisible();
+      await appPage.keyboard.press("Escape");
+      await expect(secondMarks).toBeFocused();
+      await areaRow("Backend API").click({ modifiers: ["ControlOrMeta"] });
+      await expect(areaRow("Backend API")).toHaveAttribute("aria-pressed", "true");
+      await expect(areaRow("Frontend")).toHaveAttribute("aria-pressed", "false");
+      await areaRow("Backend API").click();
+
+      // Sort by → Labels → Priority AND Group by → Priority in All projects.
+      await openViewOptions(win1Sidebar);
+      const sortLabelsTrigger = appPage.getByTestId("session-sidebar-sort-labels");
+      await expect(sortLabelsTrigger).toBeVisible();
+      await sortLabelsTrigger.click();
+      const sortPriorityItem = appPage.getByTestId("session-sidebar-sort-label-priority");
+      if (!(await sortPriorityItem.isVisible().catch(() => false))) {
+        await sortLabelsTrigger.hover();
+        await appPage.keyboard.press("ArrowRight");
+      }
+      await expect(sortPriorityItem).toBeVisible();
+      const labelSortReq = appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/sessions" &&
+          Boolean(url.searchParams.get("label_sort_group")) &&
+          response.ok()
+        );
+      });
+      await sortPriorityItem.click();
+      await labelSortReq;
+      await closeViewOptions(win1Sidebar);
+
+      await openViewOptions(win1Sidebar);
+      const groupByPriorityItem = appPage.getByTestId("session-sidebar-group-by-label-priority");
+      await expect(groupByPriorityItem).toBeVisible();
+      const bucketHeadReq = appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/sessions" &&
+          url.searchParams.get("label_group_by") === prioGrp.group.id &&
+          !url.searchParams.get("label_bucket") &&
+          url.searchParams.get("limit") === "1" &&
+          response.ok()
+        );
+      });
+      await groupByPriorityItem.click();
+      await bucketHeadReq;
+      await closeViewOptions(win1Sidebar);
+
+      const urgentSection = win1Sidebar.getByTestId(
+        `session-sidebar-label-section-${labelIds.Urgent}`
+      );
+      const normalSection = win1Sidebar.getByTestId(
+        `session-sidebar-label-section-${labelIds.Normal}`
+      );
+      const noneSection = win1Sidebar.getByTestId("session-sidebar-label-section-none");
+      await expect(urgentSection).toBeVisible();
+      await expect(normalSection).toBeVisible();
+      await expect(noneSection).toBeVisible();
+      // Empty High bucket must stay hidden in List mode using exact server label_buckets.
+      await expect(
+        win1Sidebar.getByTestId(`session-sidebar-label-section-${labelIds.High}`)
+      ).toHaveCount(0);
+
+      const chooseFold = async (choice: "collapsed" | "groups" | "expanded") => {
+        await win1Sidebar.getByTestId("session-sidebar-fold-trigger").click();
+        await appPage.getByTestId(`session-sidebar-fold-${choice}`).click();
+      };
+      const urgentToggle = urgentSection.getByRole("button", { name: /^Urgent,/ });
+      const noneToggle = noneSection.getByRole("button", { name: /^No Priority,/ });
+      await chooseFold("collapsed");
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(noneToggle).toHaveAttribute("aria-expanded", "false");
+      await browserArtifacts.captureScreenshot("session-labels-list-collapsed", appPage);
+      await urgentToggle.click();
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "true");
+      await expect(noneToggle).toHaveAttribute("aria-expanded", "false");
+      await chooseFold("groups");
+      await expect(noneToggle).toHaveAttribute("aria-expanded", "true");
+      await urgentToggle.click();
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "false");
+      await chooseFold("expanded");
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "true");
+
+      // Page the missing bucket (No Priority) across both workspaces with real cursor continuation.
+      const missingLoadMore = noneSection.getByRole("button", { name: "Load more" });
+      await expect(missingLoadMore).toBeVisible();
+      const missingNextPage = appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/sessions" &&
+          url.searchParams.get("label_bucket") === "none" &&
+          Boolean(url.searchParams.get("cursor")) &&
+          response.ok()
+        );
+      });
+      await missingLoadMore.click();
+      await missingNextPage;
+      await expect(
+        noneSection.getByTestId(`session-sidebar-session-${unlabeledWs1}`)
+      ).toBeVisible();
+      await expect(
+        noneSection.getByTestId(`session-sidebar-session-${unlabeledWs2a}`)
+      ).toBeVisible();
+      await expect(
+        noneSection.getByTestId(`session-sidebar-session-${unlabeledWs2b}`)
+      ).toBeVisible();
+
+      // Switch to Window 2 under All projects: independent per-window label view (NOT grouped by Priority).
+      await tab2.click();
+      const win2 = sessionWindow(appPage, crowdedRoot);
+      await expect(win2).toBeVisible();
+      const win2Sidebar = win2.getByTestId("session-sidebar");
+      await expect(
+        win2Sidebar.getByTestId(`session-sidebar-label-section-${labelIds.Urgent}`)
+      ).toHaveCount(0);
+
+      // Switch back to Window 1 and confirm its Priority grouping remained intact.
+      await tab1.click();
+      await expect(win1).toBeVisible();
+      await expect(urgentSection).toBeVisible();
+
+      // Rename Urgent -> Critical via API, reload, and verify restored choices follow definition IDs.
+      const catBeforeRename = await runtime.requestJSON<{ revision: string }>(
+        "/api/session-labels?profile=default"
+      );
+      await runtime.requestJSON("/api/session-labels/edits?profile=default", {
+        method: "POST",
+        body: JSON.stringify({
+          op: "update_label",
+          expected_revision: catBeforeRename.revision,
+          label_id: labelIds.Urgent,
+          name: "Critical",
+        }),
+      });
+      await appPage.reload({ waitUntil: "domcontentloaded" });
+      await expect(
+        win1Sidebar.getByTestId(`session-sidebar-label-section-${labelIds.Urgent}`)
+      ).toContainText("Critical");
+      await browserArtifacts.captureScreenshot("session-labels-list-grouped-desktop-dark", appPage);
+
+      // Return to project scope: override grouping to Priority, then restore manual folder order
+      // (Group by → None, Sort by → Manual) and verify the Release prep folder and member return.
+      await setGlobalScope(appPage, false);
+      const projSidebar = sessionWindow(appPage, childId).getByTestId("session-sidebar");
+      await openViewOptions(projSidebar);
+      await appPage.getByTestId("session-sidebar-group-by-label-priority").click();
+      await closeViewOptions(projSidebar);
+      await expect(
+        projSidebar.getByTestId(`session-sidebar-label-section-${labelIds.Urgent}`)
+      ).toContainText("Critical");
+
+      await openViewOptions(projSidebar);
+      await appPage.getByTestId("session-sidebar-group-by-none").click();
+      await closeViewOptions(projSidebar);
+      await openViewOptions(projSidebar);
+      await appPage.getByTestId("session-sidebar-sort-manual").click();
+      await closeViewOptions(projSidebar);
+      await expect(projSidebar.getByTestId(`session-sidebar-folder-${folderId}`)).toBeVisible();
+      await expect(
+        projSidebar
+          .getByTestId(`session-sidebar-folder-${folderId}`)
+          .getByTestId(`session-sidebar-session-${crowdedRoot}`)
+      ).toBeVisible();
+    } finally {
+      if (!appPage.isClosed()) {
+        await appPage.unroute("**/api/sessions**", missingBucketRoute);
+      }
+    }
+  });
+
+  test("E2E-007 (S5 live CLI + two windows): runs first-label CLI transcript, child 409 refusal, two-window live SSE sync, rename, and order persistence", async ({
+    appPage,
+    context,
+    browserArtifacts,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const cli = runtime.paths?.cliShim;
+    if (!cli) throw new Error("E2E-007 requires isolated runtime cliShim");
+
+    const strippedEnv: NodeJS.ProcessEnv = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (!k.startsWith("COMPOZY_")) strippedEnv[k] = v;
+    }
+    const cliEnv: NodeJS.ProcessEnv = {
+      ...strippedEnv,
+      COMPOZY_HOME: runtime.paths!.homeDir,
+      COMPOZY_CONFIG: runtime.paths!.configFile,
+      COMPOZY_SOCKET: runtime.paths!.daemonSocket,
+      HOME: runtime.paths!.operatorHomeDir,
+    };
+    const runCLI = async (args: string[]) => {
+      const { stdout } = await execFileAsync(cli, args, {
+        cwd: runtime.paths!.workspaceDir,
+        env: cliEnv,
+      });
+      return JSON.parse(stdout) as Record<string, unknown>;
+    };
+
+    const { session: firstRoot, sessionWin } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const secondRootRes = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: silentContextAgent,
+          workspace: workspace.id,
+          name: "Second live root",
+        }),
+      }
+    );
+    const secondRoot = secondRootRes.session.id;
+
+    // Open a second browser window on the same project!
+    const secondPage = await context.newPage();
+    await secondPage.setViewportSize({ width: 1440, height: 900 });
+    await secondPage.goto(appPage.url(), { waitUntil: "domcontentloaded" });
+    const sidebar1 = sessionWin.getByTestId("session-sidebar");
+    const sidebar2 = secondPage.getByTestId("session-sidebar").first();
+    await expect(sidebar1.getByTestId(`session-sidebar-session-${firstRoot.id}`)).toBeVisible();
+    await expect(sidebar2.getByTestId(`session-sidebar-session-${firstRoot.id}`)).toBeVisible();
+
+    // Step 1: Exact _dx.md first-label CLI transcript against real issued IDs!
+    const emptyList = await runCLI(["session", "label", "list", "-o", "json"]);
+    expect(emptyList.labels ?? []).toEqual([]);
+
+    const created = (await runCLI(["session", "label", "create", "Release", "-o", "json"])) as {
+      label: { id: string; name: string };
+    };
+    const releaseId = created.label.id;
+    expect(created.label.name).toBe("Release");
+
+    const beforeAssign = (await runCLI([
+      "session",
+      "labels",
+      "get",
+      firstRoot.id,
+      "-o",
+      "json",
+    ])) as { revision: string; label_ids: string[] };
+    expect(beforeAssign.label_ids ?? []).toEqual([]);
+
+    const afterAssign = (await runCLI([
+      "session",
+      "labels",
+      "update",
+      firstRoot.id,
+      "--add",
+      releaseId,
+      "-o",
+      "json",
+    ])) as { revision: string; label_ids: string[] };
+    expect(afterAssign.revision).not.toBe(beforeAssign.revision);
+    expect(afterAssign.label_ids).toContain(releaseId);
+
+    const listed = (await runCLI([
+      "session",
+      "list",
+      "--label",
+      releaseId,
+      "--label-view",
+      "threads",
+      "--limit",
+      "1",
+      "-o",
+      "json",
+    ])) as { sessions: Array<{ id: string }>; page: { has_more: boolean } };
+    expect(listed.sessions.map(s => s.id)).toContain(firstRoot.id);
+    expect(listed.page.has_more).toBe(false);
+
+    // Step 2: Verify BOTH windows observe Release live WITHOUT reloading!
+    await expect(sidebar1.locator(`#session-label-marks-${firstRoot.id}`)).toContainText("Release");
+    await expect(sidebar2.locator(`#session-label-marks-${firstRoot.id}`)).toContainText("Release");
+
+    // Step 3: Spawn a child and verify CLI update on child exits non-zero with session_label_root_required.
+    const childRes = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: silentContextAgent,
+          workspace: workspace.id,
+          name: "Spawned child verification",
+          parent_session_id: firstRoot.id,
+        }),
+      }
+    );
+    const childId = childRes.session.id;
+    let childErrOut = "";
+    try {
+      await execFileAsync(
+        cli,
+        ["session", "labels", "update", childId, "--add", releaseId, "-o", "json"],
+        {
+          cwd: runtime.paths!.workspaceDir,
+          env: cliEnv,
+        }
+      );
+    } catch (err) {
+      const e = err as { stderr?: string; stdout?: string; code?: number };
+      expect(e.code).toBe(1);
+      childErrOut = `${e.stdout ?? ""}\n${e.stderr ?? ""}`;
+    }
+    expect(childErrOut).toContain("session_label_root_required");
+
+    // Root's revision stayed unchanged after child refusal.
+    const revAfterChild = (await runCLI([
+      "session",
+      "labels",
+      "get",
+      firstRoot.id,
+      "-o",
+      "json",
+    ])) as { revision: string };
+    expect(revAfterChild.revision).toBe(afterAssign.revision);
+
+    // Step 4: Rename Release in Settings on window 2 -> window 1 updates live!
+    await secondPage.goto(runtime.url("/settings/labels"), { waitUntil: "domcontentloaded" });
+    await expect(secondPage.getByRole("button", { name: "Edit Release" })).toBeVisible();
+    await secondPage.getByRole("button", { name: "Edit Release" }).click();
+    await secondPage.getByPlaceholder("Label name").fill("Launch");
+    await secondPage.getByRole("button", { name: "Save changes" }).click();
+    await expect(secondPage.getByRole("button", { name: "Edit Launch" })).toBeVisible();
+
+    await expect(sidebar1.locator(`#session-label-marks-${firstRoot.id}`)).toContainText("Launch");
+    await browserArtifacts.captureScreenshot("e2e-007-live-cli-two-windows", appPage);
+
+    expect(secondRoot).toBeTruthy();
+    await secondPage.close();
+  });
+
+  test("Initial /sessions without a selected session mounts label picker host for inline marks, row menu, Escape focus, and Manage labels", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+
+    // Seed Priority (Urgent, Normal) and one labeled root without opening any session window.
+    const cat0 = await runtime.requestJSON<{ revision: string }>(
+      "/api/session-labels?profile=default"
+    );
+    const prio = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: cat0.revision,
+          name: "Priority",
+          mode: "single",
+        }),
+      }
+    );
+    const urgent = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: prio.revision,
+          name: "Urgent",
+          color: "#EF4444",
+          group_id: prio.group.id,
+        }),
+      }
+    );
+    const normal = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: urgent.revision,
+          name: "Normal",
+          color: "#3B82F6",
+          group_id: prio.group.id,
+        }),
+      }
+    );
+    const createdRoot = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: silentContextAgent,
+          workspace: workspace.id,
+          name: "Initial empty window root",
+        }),
+      }
+    );
+    const rootId = createdRoot.session.id;
+    const rootLabels = await runtime.requestJSON<{ revision: string }>(
+      `/api/workspaces/${workspace.id}/sessions/${rootId}/labels?profile=default`
+    );
+    await runtime.requestJSON(
+      `/api/workspaces/${workspace.id}/sessions/${rootId}/labels?profile=default`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          expected_revision: rootLabels.revision,
+          catalog_revision: normal.revision,
+          add: [urgent.label.id],
+        }),
+      }
+    );
+
+    // Navigate directly to /sessions without selecting any row (mounts SessionWindowEmpty).
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    await expect(appPage.getByTestId("session-window-empty")).toBeVisible({ timeout: 20_000 });
+
+    const sidebar = appPage.getByTestId("session-sidebar");
+    const row = sidebar.getByTestId(`session-sidebar-session-${rootId}`);
+    await expect(row).toBeVisible({ timeout: 20_000 });
+
+    // 1. Inline root marks stay editable ("Edit labels, ..."), click opens picker with right owner,
+    //    editing works, and Escape closes picker while returning focus to the marks button.
+    const marksBtn = sidebar.locator(`#session-label-marks-${rootId}`);
+    await expect(marksBtn).toBeVisible();
+    await expect(marksBtn).toHaveAttribute("aria-label", /^Edit labels,.*Priority.*Urgent/i);
+    await marksBtn.click();
+
+    const picker = appPage.getByTestId("session-label-picker");
+    await expect(picker).toBeVisible();
+    await expect(picker).toContainText(/default/i);
+    await expect(picker).toContainText("Urgent");
+    await expect(picker).toContainText("Normal");
+
+    await picker.getByRole("radio", { name: /Normal/i }).click();
+    await expect(marksBtn).toHaveAttribute("aria-label", /^Edit labels,.*Priority.*Normal/i);
+
+    await appPage.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(marksBtn).toBeFocused();
+    // Still on the empty /sessions window (no session selected).
+    await expect(appPage.getByTestId("session-window-empty")).toBeVisible();
+
+    // 2. Row overflow menu includes "Labels…", opens picker, and "Manage labels" opens Settings -> Labels
+    //    on the same initiating owner (local / default).
+    await row.hover();
+    const rowMenuBtn = sidebar.getByTestId(`session-row-actions-${rootId}`);
+    await rowMenuBtn.click();
+    const labelsMenuItem = appPage.getByRole("menuitem", { name: /^Labels/i });
+    await expect(labelsMenuItem).toBeVisible();
+    await labelsMenuItem.click();
+
+    await expect(picker).toBeVisible();
+    const manageLabelsBtn = picker.getByRole("button", { name: /Manage labels/i });
+    await expect(manageLabelsBtn).toBeVisible();
+    await manageLabelsBtn.click();
+
+    const settingsWin = appPage.getByRole("region", { name: "Settings window" });
+    await expect(settingsWin).toBeVisible({ timeout: 20_000 });
+    await expect(settingsWin.getByRole("combobox", { name: "Computer" })).toHaveValue("local");
+    await expect(settingsWin.getByRole("combobox", { name: "Profile" })).toHaveValue("default");
+    await expect(settingsWin.getByRole("button", { name: "Priority", exact: true })).toBeVisible();
+    await expect(settingsWin.getByRole("button", { name: "Edit Urgent" })).toBeVisible();
+    await expect(appPage).toHaveURL(/\/settings\/labels/);
+    await browserArtifacts.captureScreenshot("e2e-empty-sessions-manage-labels", appPage);
+  });
+
+  test("a list drag reorders a session and moves it into a folder, and both survive a reload", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const first = await createNamedSession(runtime, workspace.id, "Drag first");
+    const second = await createNamedSession(runtime, workspace.id, "Drag second");
+    const { folder } = await runtime.requestJSON<{ folder: { id: string } }>(
+      `/api/workspaces/${workspace.id}/session-folders?profile=default`,
+      { method: "POST", body: JSON.stringify({ name: "Drag target" }) }
+    );
+    const opened = await openSessionWindow(runtime, appPage, silentContextAgent, workspace.id);
+    const ids = [first, second, opened.session.id];
+    const sidebar = opened.sessionWin.getByTestId("session-sidebar");
+    const root = sidebar.getByTestId("session-sidebar-root");
+    const row = (id: string) => sidebar.getByTestId(`session-sidebar-session-${id}`);
+    const served = async () => {
+      const page = await runtime.requestJSON<{
+        sessions: Array<{ id: string; folder_id?: string | null }>;
+      }>(`/api/workspaces/${workspace.id}/sessions?profile=default&sort=manual`);
+      return page.sessions
+        .filter(session => ids.includes(session.id))
+        .map(session => ({ id: session.id, folder: session.folder_id ?? null }));
+    };
+
+    // Rows reorder only under the Manual sort. The reload makes the first drag start from it.
+    await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await appPage.getByTestId("session-sidebar-sort-manual").click();
+    await appPage.keyboard.press("Escape");
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => drawnSessionOrder(root, ids)).toHaveLength(3);
+    const [top, middle, last] = (await drawnSessionOrder(root, ids)) as [string, string, string];
+
+    // The top edge of a row means "before it". Its middle third would nest the session instead.
+    const topRow = sidebar
+      .locator('[data-slot="session-list-row"]')
+      .filter({ has: appPage.getByTestId(`session-sidebar-session-${top}`) });
+    await row(last).dragTo(topRow, { targetPosition: { x: 80, y: 3 } });
+    const reordered = [last, top, middle];
+    await expect.poll(() => drawnSessionOrder(root, ids)).toEqual(reordered);
+    await expect.poll(served).toEqual(reordered.map(id => ({ id, folder: null })));
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => drawnSessionOrder(root, ids)).toEqual(reordered);
+
+    const folderZone = sidebar.getByTestId(`session-sidebar-folder-${folder.id}`);
+    await row(top).dragTo(sidebar.getByTestId(`session-sidebar-folder-${folder.id}-header`));
+    await expect.poll(() => drawnSessionOrder(folderZone, ids)).toEqual([top]);
+    await expect
+      .poll(async () => (await served()).find(session => session.id === top)?.folder)
+      .toBe(folder.id);
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => drawnSessionOrder(folderZone, ids)).toEqual([top]);
+    await expect.poll(() => drawnSessionOrder(root, ids)).toEqual([last, middle]);
+  });
+
+  test("an open row menu stays open and acts on its own session while the list refreshes", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const target = await createNamedSession(runtime, workspace.id, "Menu target");
+    const neighbor = await createNamedSession(runtime, workspace.id, "Menu neighbor");
+    const { sessionWin, ui } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    const row = (id: string) => sidebar.getByTestId(`session-sidebar-session-${id}`);
+    await expect(row(target)).toBeVisible();
+    await expect(row(neighbor)).toBeVisible();
+
+    await row(target).hover();
+    await ui.sessionRowActions(target).click();
+    const rename = ui.sessionRowMenuItem("rename", target);
+    await expect(rename).toBeVisible();
+
+    // The list refreshes under the open menu: one row changes and a new row moves the target down.
+    await runtime.requestJSON(`${sessionAPIPath(workspace.id, neighbor)}?profile=default`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Menu neighbor renamed" }),
+    });
+    const added = await createNamedSession(runtime, workspace.id, "Menu newcomer");
+    await expect(row(neighbor)).toContainText("Menu neighbor renamed");
+    await expect
+      .poll(() => drawnSessionOrder(sidebar, [added, neighbor, target]))
+      .toEqual([added, neighbor, target]);
+
+    await expect(rename).toBeVisible();
+    await rename.click();
+    await expect(appPage.getByTestId("session-rename-name")).toHaveValue("Menu target");
+    await appPage.getByTestId("session-rename-name").fill("Menu target renamed");
+    await appPage.getByTestId("session-rename-confirm").click();
+    await expect(appPage.getByTestId("session-rename-dialog")).toHaveCount(0);
+    await expect(row(target)).toContainText("Menu target renamed");
+    const names = await Promise.all(
+      [target, neighbor, added].map(async id => {
+        const { session } = await runtime.requestJSON<{ session: { name?: string } }>(
+          `${sessionAPIPath(workspace.id, id)}?profile=default`
+        );
+        return session.name;
+      })
+    );
+    expect(names).toEqual(["Menu target renamed", "Menu neighbor renamed", "Menu newcomer"]);
+  });
+
+  test("the first open of Clean up history counts the archive, and Cancel returns the focus and deletes nothing", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const archived = await createNamedSession(runtime, workspace.id, "Archived for cleanup");
+    await runtime.requestJSON(
+      `${sessionAPIPath(workspace.id, archived, "/archive")}?profile=default&stop=true`,
+      { method: "POST" }
+    );
+    const { sessionWin } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    await sidebar.getByTestId("session-sidebar-archived").click();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${archived}`)).toBeVisible();
+
+    const open = sidebar.getByTestId("session-sidebar-archived-cleanup-open");
+    const dialog = appPage.getByTestId("archived-cleanup-dialog");
+    await expect(dialog).toHaveCount(0);
+    await open.click();
+    await expect(dialog).toBeVisible();
+    // The default range keeps a session archived today. "Any time" counts it.
+    await expect(dialog.getByTestId("archived-cleanup-preview")).toContainText("Nothing to delete");
+    await expect(dialog.getByTestId("archived-cleanup-confirm")).toBeDisabled();
+    await dialog.getByTestId("archived-cleanup-range-all").click();
+    await expect(dialog.getByTestId("archived-cleanup-confirm")).toBeEnabled();
+    await expect(dialog.getByTestId("archived-cleanup-confirm")).toContainText("1");
+
+    await dialog.getByTestId("archived-cleanup-cancel").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${archived}`)).toBeVisible();
+    const kept = await runtime.requestJSON<{ session: { archived_at: string | null } }>(
+      `${sessionAPIPath(workspace.id, archived)}?profile=default`
+    );
+    expect(kept.session.archived_at).not.toBeNull();
+  });
+});
+
+const rewindFixture = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "fixtures",
+  "session-checkpoint-rewind.fixture.json"
+);
+const rewindCheckpointAgent = "rewind-checkpoint-agent";
+const rewindClarifyAgent = "rewind-clarify-agent";
+
+async function sendCompletedTurnViaAPI(
+  runtime: BrowserRuntime,
+  workspaceID: string,
+  sessionID: string,
+  message: string
+): Promise<void> {
+  const response = await fetch(runtime.url(sessionAPIPath(workspaceID, sessionID, "/prompt")), {
+    headers: { "content-type": "application/json" },
+    method: "POST",
+    body: JSON.stringify({ idempotency_key: randomUUID(), message, message_id: randomUUID() }),
+  });
+  if (!response.ok) {
+    throw new Error(`prompt failed (${response.status}): ${await response.text()}`);
+  }
+  await response.text();
+  await expect
+    .poll(
+      async () => {
+        const envelope = await runtime.requestJSON<SessionEnvelope>(
+          sessionAPIPath(workspaceID, sessionID)
+        );
+        return (envelope.session as { activity?: { turn_id?: string } }).activity?.turn_id ?? "";
+      },
+      { timeout: 30_000 }
+    )
+    .toBe("");
+}
+
+async function sendCompletedTurn(
+  ui: ReturnType<typeof sessionWindowSelectors>,
+  runtime: BrowserRuntime,
+  workspaceID: string,
+  sessionID: string,
+  prompt: string,
+  expectedAssistantText = "Checkpoint turn complete."
+): Promise<void> {
+  const beforeHistory = await runtime.requestJSON<SessionHistoryEnvelope>(
+    sessionAPIPath(workspaceID, sessionID, "/history")
+  );
+  const accepted = promptResponse(ui.composerTextarea.page(), workspaceID, sessionID);
+  await ui.composerTextarea.fill(prompt);
+  await ui.composerTextarea.press("Enter");
+  expect((await accepted).status()).toBe(200);
+  await expect(ui.chatView).toContainText(prompt);
+  await expect
+    .poll(
+      async () => {
+        const [sessionRes, historyRes] = await Promise.all([
+          runtime.requestJSON<SessionEnvelope>(sessionAPIPath(workspaceID, sessionID)),
+          runtime.requestJSON<SessionHistoryEnvelope>(
+            sessionAPIPath(workspaceID, sessionID, "/history")
+          ),
+        ]);
+        const activeTurn =
+          (sessionRes.session as { activity?: { turn_id?: string } }).activity?.turn_id ?? "";
+        return activeTurn === "" && historyRes.history.length > beforeHistory.history.length;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+  await expect(ui.chatView).toContainText(expectedAssistantText);
+}
+
+async function gitInDir(cwd: string, ...args: string[]): Promise<void> {
+  await execFileAsync(
+    "git",
+    [
+      "-c",
+      "user.name=e2e",
+      "-c",
+      "user.email=e2e@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd }
+  );
+}
+
+test.describe("session checkpoint rewind E2E-001..E2E-006", () => {
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [
+          {
+            fixturePath: rewindFixture,
+            fixtureAgent: rewindCheckpointAgent,
+          },
+          {
+            fixturePath: rewindFixture,
+            fixtureAgent: rewindClarifyAgent,
+          },
+        ],
+      },
+    },
+  });
+
+  test("E2E-001 & E2E-002: direct multi-turn rewind, attachment-only row without Copy, Edit coexistence, and repeated rewind after archived gap", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, session.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn one baseline request");
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn two mistaken prompt");
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn three follow-up mistake");
+
+    // Leave an unsent composer draft; direct Rewind to here must leave it untouched (`US-007.AC-3`).
+    await ui.composerTextarea.fill("Keep my unsent draft");
+
+    const rewindButtons = sessionWin.getByTestId("user-message-rewind-to-here");
+    await expect(rewindButtons).toHaveCount(3);
+    await rewindButtons.nth(1).click();
+
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-impact-summary")).toContainText("Discard 2 turns");
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Turn one baseline request");
+    await expect(ui.chatView).not.toContainText("Turn two mistaken prompt");
+    await expect(ui.chatView).not.toContainText("Turn three follow-up mistake");
+    await expect(ui.composerTextarea).toHaveText("Keep my unsent draft");
+    await expect(appPage.getByRole("button", { name: "Copy discarded prompt" })).toBeVisible();
+
+    // Clear composer and send a real attachment-only user message (`CR-011`, `US-007.EC-2`):
+    // Rewind to here must appear (without Edit) and rewinding it must omit Copy discarded prompt.
+    await ui.composerTextarea.fill("");
+    await sessionWin.getByLabel("Choose attachments").setInputFiles({
+      name: "rewind-attachment-only.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Attachment-only rewind fixture payload.\n"),
+    });
+    const attachmentTile = sessionWin.getByTestId("composer-attachment-tile");
+    await expect(attachmentTile).toBeVisible();
+    await expect(attachmentTile).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    const attachmentBeforeHistory = await runtime.requestJSON<SessionHistoryEnvelope>(
+      sessionAPIPath(workspace.id, session.id, "/history")
+    );
+    const attachmentAccepted = promptResponse(appPage, workspace.id, session.id);
+    await sessionWin.getByTestId("composer-send-button").click();
+    expect((await attachmentAccepted).status()).toBe(200);
+    await expect
+      .poll(
+        async () => {
+          const [sessionRes, historyRes] = await Promise.all([
+            runtime.requestJSON<SessionEnvelope>(sessionAPIPath(workspace.id, session.id)),
+            runtime.requestJSON<SessionHistoryEnvelope>(
+              sessionAPIPath(workspace.id, session.id, "/history")
+            ),
+          ]);
+          const activeTurn =
+            (sessionRes.session as { activity?: { turn_id?: string } }).activity?.turn_id ?? "";
+          return (
+            activeTurn === "" && historyRes.history.length > attachmentBeforeHistory.history.length
+          );
+        },
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+
+    // 2 user messages (text turn 1 + attachment-only turn 2): 2 Rewind buttons, only 1 Edit button.
+    await expect(sessionWin.getByTestId("user-message-rewind-to-here")).toHaveCount(2);
+    await expect(sessionWin.getByTestId("user-message-rewind")).toHaveCount(1);
+
+    // Dismiss any prior toast before rewinding the attachment-only turn.
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(1).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-target-quote")).toContainText("[1 attachment]");
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(sessionWin.getByTestId("user-message-rewind-to-here")).toHaveCount(1);
+    const attachmentRewindToast = appPage
+      .locator("[data-sonner-toast]", { hasText: "Rewound 1 turn" })
+      .last();
+    await expect(attachmentRewindToast).toBeVisible();
+    await expect(
+      attachmentRewindToast.getByRole("button", { name: "Copy discarded prompt" })
+    ).toHaveCount(0);
+
+    // E2E-002: repeated rewind after archived gap (`BUG-20260929`).
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn four after archived gap");
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn five second mistake");
+
+    await expect(sessionWin.getByTestId("user-message-rewind-to-here")).toHaveCount(3);
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(2).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Turn four after archived gap");
+    await expect(ui.chatView).not.toContainText("Turn five second mistake");
+
+    // Edit message on turn 1 still edits and resends cleanly alongside Rewind to here (`US-007`).
+    const editButtons = sessionWin.getByTestId("user-message-rewind");
+    await editButtons.first().click();
+    await expect(ui.composerTextarea).toHaveText("Turn one baseline request");
+    await ui.composerTextarea.fill("Turn one edited cleanly");
+    const editedAccepted = promptResponse(appPage, workspace.id, session.id);
+    await ui.composerTextarea.press("Enter");
+    expect((await editedAccepted).status()).toBe(200);
+    await expect(ui.chatView).toContainText("Turn one edited cleanly");
+  });
+
+  test("E2E-003: Stop and rewind during blocking turn, open tool approval, and open clarification", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+
+    // (a) Active blocking turn
+    await test.step("Stop and rewind during active streaming turn", async () => {
+      const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+      await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+        waitUntil: "domcontentloaded",
+      });
+      const sessionWin = sessionWindow(appPage, session.id);
+      const ui = sessionWindowSelectors(sessionWin, appPage);
+      await expect(sessionWin).toBeVisible();
+
+      await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Retained turn one");
+      await startBlockingTurn(ui, runtime, workspace.id, session.id, "block until canceled");
+      await expect(ui.chatView).toContainText("Blocking turn started.");
+
+      const rewindBtn = sessionWin.getByTestId("user-message-rewind-to-here").nth(1);
+      await expect(rewindBtn).toBeEnabled();
+      await rewindBtn.click();
+
+      const dialog = appPage.getByTestId("session-rewind-dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId("rewind-stop-notice")).toBeVisible();
+      await expect(dialog.getByTestId("session-rewind-confirm")).toHaveText(/Stop and rewind/);
+      await dialog.getByTestId("rewind-mode-conversation").click();
+      await dialog.getByTestId("session-rewind-confirm").click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(ui.chatView).toContainText("Retained turn one");
+      await expect(ui.chatView).not.toContainText("block until canceled");
+    });
+
+    // (b) Open tool approval prompt
+    await test.step("Stop and rewind during open tool approval", async () => {
+      const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+      await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+        waitUntil: "domcontentloaded",
+      });
+      const sessionWin = sessionWindow(appPage, session.id);
+      const ui = sessionWindowSelectors(sessionWin, appPage);
+      await expect(sessionWin).toBeVisible();
+
+      await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Retained before approval");
+      const accepted = promptResponse(appPage, workspace.id, session.id);
+      await ui.composerTextarea.fill("exercise rewind approval");
+      await ui.composerTextarea.press("Enter");
+      expect((await accepted).status()).toBe(200);
+      await expect(ui.chatView).toContainText("Approval turn started.");
+      await expect(ui.permissionPrompt).toBeVisible({ timeout: 30_000 });
+      await expect
+        .poll(async () => {
+          const envelope = await runtime.requestJSON<{
+            session: { pending_interactions?: unknown[] };
+          }>(sessionAPIPath(workspace.id, session.id));
+          return envelope.session.pending_interactions?.length ?? 0;
+        })
+        .toBeGreaterThan(0);
+
+      const rewindBtn = sessionWin.getByTestId("user-message-rewind-to-here").nth(1);
+      await expect(rewindBtn).toBeEnabled();
+      await rewindBtn.click();
+
+      const dialog = appPage.getByTestId("session-rewind-dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId("rewind-stop-notice")).toBeVisible();
+      await expect(dialog.getByTestId("session-rewind-confirm")).toHaveText(/Stop and rewind/);
+      await dialog.getByTestId("rewind-mode-conversation").click();
+      await dialog.getByTestId("session-rewind-confirm").click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(ui.permissionPrompt).toHaveCount(0);
+      await expect(ui.chatView).toContainText("Retained before approval");
+      await expect(ui.chatView).not.toContainText("exercise rewind approval");
+    });
+
+    // (c) Open clarification prompt via hosted MCP on dedicated isolated agent (`CR-007`, `CR-008`)
+    await test.step("Stop and rewind during open clarification", async () => {
+      if (!runtime.paths?.homeDir) {
+        throw new Error("clarification E2E requires launch-mode runtime paths.");
+      }
+      const session = await createSession(runtime, rewindClarifyAgent, workspace.id);
+      const diagnosticsPath = path.join(
+        runtime.paths.homeDir,
+        "logs",
+        "acpmock",
+        `${rewindClarifyAgent}.jsonl`
+      );
+      await appPage.goto(runtime.url(sessionPath(rewindClarifyAgent, session.id)), {
+        waitUntil: "domcontentloaded",
+      });
+      const sessionWin = sessionWindow(appPage, session.id);
+      const ui = sessionWindowSelectors(sessionWin, appPage);
+      const clarifyUI = sessionClarifySelectors(appPage);
+      await expect(sessionWin).toBeVisible();
+
+      await sendCompletedTurn(
+        ui,
+        runtime,
+        workspace.id,
+        session.id,
+        "Retained before clarify",
+        "Clarify baseline turn complete."
+      );
+      await startBlockingTurn(ui, runtime, workspace.id, session.id, "hold clarify turn");
+      await expect(ui.chatView).toContainText("Clarify turn ready.");
+
+      let connection: HostedMcpConnection | null = null;
+      let toolCall: ReturnType<HostedMcpConnection["client"]["callTool"]> | undefined;
+      try {
+        const descriptor = await readHostedMcpDescriptor(diagnosticsPath);
+        connection = await connectHostedMcpClient(descriptor);
+        toolCall = connection.client.callTool({
+          name: "compozy__clarify",
+          arguments: {
+            question: "Proceed with rollback target?",
+            choices: ["Yes", "No"],
+          },
+          _meta: { toolCallId: "e2e-rewind-clarify-1" },
+        });
+
+        await expect(clarifyUI.card).toBeVisible({ timeout: 30_000 });
+        await expect
+          .poll(async () => {
+            const list = await runtime.requestJSON<{ clarifications: unknown[] }>(
+              sessionAPIPath(workspace.id, session.id, "/clarifications")
+            );
+            return list.clarifications.length;
+          })
+          .toBeGreaterThan(0);
+
+        const rewindBtn = sessionWin.getByTestId("user-message-rewind-to-here").nth(1);
+        await expect(rewindBtn).toBeEnabled();
+        await rewindBtn.click();
+
+        const dialog = appPage.getByTestId("session-rewind-dialog");
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByTestId("rewind-stop-notice")).toBeVisible();
+        await dialog.getByTestId("rewind-mode-conversation").click();
+        await dialog.getByTestId("session-rewind-confirm").click();
+
+        await expect(dialog).toHaveCount(0);
+        await expect(clarifyUI.card).toHaveCount(0);
+        await expect(ui.chatView).toContainText("Retained before clarify");
+        await expect(ui.chatView).not.toContainText("hold clarify turn");
+      } finally {
+        await teardownHostedMcp(connection, toolCall);
+      }
+    });
+  });
+
+  test("E2E-004: 201-file paged restore, changed-digest conflict recovery, isolated Git checkout restore, and CLI checkpoints parity", async ({
+    appPage,
+    runtime,
+  }) => {
+    if (!runtime.paths) {
+      throw new Error("E2E-004 requires launch-mode runtime paths.");
+    }
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const repoRoot = workspace.root_dir;
+    await writeFile(path.join(repoRoot, "tracked.txt"), "baseline-v0\n");
+    await gitInDir(repoRoot, "init", "-q", "-b", "main");
+    await gitInDir(repoRoot, "add", "tracked.txt");
+    await gitInDir(repoRoot, "commit", "-q", "-m", "initial commit");
+
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, session.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn one keeps baseline");
+    await writeFile(path.join(repoRoot, "tracked.txt"), "after-turn-1\n");
+
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn two mutates 201 files");
+    await writeFile(path.join(repoRoot, "tracked.txt"), "after-turn-2-mistake\n");
+    const bulkDir = path.join(repoRoot, "bulk-rewind");
+    await mkdir(bulkDir, { recursive: true });
+    await Promise.all(
+      Array.from({ length: 200 }, (_, index) =>
+        writeFile(
+          path.join(bulkDir, `file-${String(index + 1).padStart(3, "0")}.txt`),
+          `generated-in-turn-2-${index + 1}\n`
+        )
+      )
+    );
+
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(1).click();
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-mode-files")).toHaveAttribute("aria-pressed", "true");
+    // 201 files exceeds page size (200): confirm stays disabled until all remaining files load (`CR-011`).
+    await expect(dialog.getByTestId("session-rewind-confirm")).toBeDisabled();
+    await expect(dialog.getByTestId("rewind-load-remaining-files")).toBeVisible();
+
+    await dialog.getByTestId("rewind-load-remaining-files").click();
+    await expect(dialog).toContainText("All 201 files loaded");
+    await expect(dialog.getByTestId("session-rewind-confirm")).toBeEnabled();
+
+    // Mutate workspace on disk before confirming so the daemon refuses with 409 rewind_plan_changed.
+    await writeFile(path.join(repoRoot, "tracked.txt"), "mutated-after-preview\n");
+    await dialog.getByTestId("session-rewind-confirm").click();
+    await expect(dialog.getByTestId("rewind-error-alert")).toContainText(
+      "Project files changed since the preview"
+    );
+
+    // Reload the refreshed 201-file plan and confirm cleanly.
+    await expect(dialog.getByTestId("rewind-load-remaining-files")).toBeVisible();
+    await dialog.getByTestId("rewind-load-remaining-files").click();
+    await expect(dialog).toContainText("All 201 files loaded");
+    await expect(dialog.getByTestId("session-rewind-confirm")).toBeEnabled();
+    await dialog.getByTestId("session-rewind-confirm").click();
+    await expect(dialog).toHaveCount(0);
+
+    expect(await readFile(path.join(repoRoot, "tracked.txt"), "utf8")).toBe("after-turn-1\n");
+    await expect(readFile(path.join(bulkDir, "file-001.txt"), "utf8")).rejects.toThrow();
+    await expect(readFile(path.join(bulkDir, "file-200.txt"), "utf8")).rejects.toThrow();
+
+    const { stdout } = await execFileAsync(
+      runtime.paths.cliShim,
+      ["session", "checkpoints", session.id, "-o", "json"],
+      { env: cliEnv(runtime.paths) }
+    );
+    const cliCheckpoints = JSON.parse(stdout) as { checkpoints: Array<{ prompt_preview: string }> };
+    expect(cliCheckpoints.checkpoints.map(c => c.prompt_preview)).toEqual([
+      "Turn one keeps baseline",
+    ]);
+  });
+
+  test("E2E-005: shared workspace disables Conversation and files, names sibling session, and allows Conversation only", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    await writeFile(path.join(workspace.root_dir, "shared.txt"), "initial\n");
+    await gitInDir(workspace.root_dir, "init", "-q", "-b", "main");
+    await gitInDir(workspace.root_dir, "add", "shared.txt");
+    await gitInDir(workspace.root_dir, "commit", "-q", "-m", "initial");
+
+    const sessionA = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    const siblingRes = await runtime.requestJSON<SessionEnvelope>("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: rewindCheckpointAgent,
+        workspace: workspace.id,
+        name: "Sibling Shared Checkout",
+      }),
+    });
+    expect(siblingRes.session.id).toBeTruthy();
+
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, sessionA.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, sessionA.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    await sendCompletedTurn(ui, runtime, workspace.id, sessionA.id, "Shared turn one");
+    await sendCompletedTurn(ui, runtime, workspace.id, sessionA.id, "Shared turn two");
+
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(1).click();
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-mode-files")).toBeDisabled();
+    await expect(dialog.getByTestId("rewind-file-ineligible-alert")).toContainText(
+      "Sibling Shared Checkout"
+    );
+    await expect(dialog.getByTestId("rewind-mode-conversation")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await dialog.getByTestId("session-rewind-confirm").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Shared turn one");
+    await expect(ui.chatView).not.toContainText("Shared turn two");
+  });
+
+  test("E2E-006: /rewind slash command and command palette search server-side beyond page one and preview truncation", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+
+    // Seed 52 turns so checkpoint #1 sits outside page 1 (50 items) and its unique search token
+    // sits past the 120-char prompt_preview truncation (`CR-011`).
+    const uniqueToken = "needle-beyond-page-and-preview-9942";
+    const turnOnePrompt =
+      "First checkpoint baseline " +
+      "padding-text-to-push-needle-past-preview-truncation ".repeat(3) +
+      uniqueToken;
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, "Zero anchor turn keep me");
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, turnOnePrompt);
+    for (let index = 3; index <= 52; index += 1) {
+      await sendCompletedTurnViaAPI(
+        runtime,
+        workspace.id,
+        session.id,
+        `Filler checkpoint turn ${index}`
+      );
+    }
+
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, session.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    // 1. Open via command palette (`This session` -> "Rewind to checkpoint…") and dismiss with Escape.
+    await appPage.keyboard.press("ControlOrMeta+K");
+    const palette = appPage.getByTestId("os-command-palette");
+    await expect(palette).toBeVisible();
+    await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("rewind");
+    const rewindRow = palette.getByTestId("os-palette-session-rewind");
+    await expect(rewindRow).toBeVisible();
+    await rewindRow.click();
+
+    const picker = appPage.getByTestId("session-checkpoint-picker-dialog");
+    await expect(picker).toBeVisible();
+    await appPage.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+
+    // 2. Open via `/rewind` in the composer: checkpoint #2 is outside initial 50-item page.
+    await ui.composerTextarea.fill("/rewind");
+    await ui.composerTextarea.press("Enter");
+    await expect(picker).toBeVisible();
+    await expect(picker.getByTestId("checkpoint-picker-load-more")).toBeVisible();
+    await expect(picker.getByTestId("checkpoint-picker-row-2")).toHaveCount(0);
+
+    // Wait explicitly for the server-side search response (`CR-010`) before pressing Enter.
+    const filteredResponse = appPage.waitForResponse(response => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "GET" &&
+        url.pathname.endsWith(sessionAPIPath(workspace.id, session.id, "/checkpoints")) &&
+        url.searchParams.get("q") === uniqueToken
+      );
+    });
+    const searchInput = picker.getByTestId("checkpoint-picker-search");
+    await searchInput.fill(uniqueToken);
+    expect((await filteredResponse).status()).toBe(200);
+    await expect(picker.getByTestId("checkpoint-picker-row-2")).toBeVisible();
+    await expect(picker.getByTestId("checkpoint-picker-row-52")).toHaveCount(0);
+    await searchInput.press("Enter");
+
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-target-quote")).toContainText("#2");
+    await expect(dialog.getByTestId("rewind-impact-summary")).toContainText("Discard 51 turns");
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Zero anchor turn keep me");
+    await expect(ui.chatView).not.toContainText("Filler checkpoint turn 52");
+  });
+});
+
+test.describe("session search", () => {
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [{ fixturePath: rewindFixture, fixtureAgent: rewindCheckpointAgent }],
+      },
+    },
+  });
+
+  test("a phrase in an old message of an archived session opens the session at that message, from the palette and from the list", async ({
+    appPage,
+    runtime,
+  }) => {
+    test.setTimeout(240_000);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const phrase = "cobalt lighthouse";
+    const message = `Keep the ${phrase} rule for the release notes`;
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    await runtime.requestJSON(`${sessionAPIPath(workspace.id, session.id)}?profile=default`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Archived planning" }),
+    });
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, message);
+    // The first page of a conversation has 200 entries, and a turn adds two. These turns push the
+    // message out of that page, so only a read of older pages can reach it.
+    for (let turn = 1; turn <= 100; turn += 1) {
+      await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, `Other work ${turn}`);
+    }
+    await runtime.requestJSON(
+      `${sessionAPIPath(workspace.id, session.id, "/archive")}?profile=default&stop=true`,
+      { method: "POST" }
+    );
+    // The index reads stored messages behind the write.
+    const search = new URLSearchParams({
+      q: phrase,
+      workspace_id: workspace.id,
+      profile: "default",
+    });
+    const findMessages = async () => {
+      const answer = await runtime.requestJSON<{
+        messages: { session: { id: string }; match: { sequence: number } }[];
+      }>(`/api/sessions/search?${search}`);
+      return answer.messages;
+    };
+    await expect
+      .poll(async () => (await findMessages()).map(result => result.session.id), {
+        timeout: 30_000,
+      })
+      .toEqual([session.id]);
+    const sequence = (await findMessages())[0]!.match.sequence;
+    const transcriptPath = sessionAPIPath(workspace.id, session.id, "/transcript");
+    const firstPage = await runtime.requestJSON<{ entries: unknown[]; has_older: boolean }>(
+      `${transcriptPath}?profile=default`
+    );
+    expect(firstPage.entries.length).toBeGreaterThan(0);
+    expect(firstPage.has_older).toBe(true);
+    expect(JSON.stringify(firstPage.entries)).not.toContain(message);
+
+    const palette = await openCommandPalette(appPage);
+    await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(phrase);
+    const result = palette
+      .getByTestId("os-palette-section-messages")
+      .getByTestId(`os-palette-message-${session.id}`);
+    await expect(result).toContainText("Archived planning");
+    await expect(result).toContainText(message);
+    await expect(result).toHaveAttribute("aria-selected", "true");
+    const olderPage = appPage.waitForRequest(request => {
+      const url = new URL(request.url());
+      return url.pathname.endsWith(transcriptPath) && url.searchParams.has("before_sequence");
+    });
+    await appPage.keyboard.press("Enter");
+    await olderPage;
+    await expect(palette).toHaveCount(0);
+
+    const sessionWin = sessionWindow(appPage, session.id);
+    const find = sessionWin.getByTestId("session-find-bar");
+    const expectFindAtMessage = async () => {
+      await expect(find.getByTestId("session-find-input")).toHaveValue(phrase);
+      await expect(find).toHaveAttribute("data-state", "matches");
+      const match = find.getByTestId("session-find-match");
+      await expect(match).toHaveCount(1);
+      await expect(match).toHaveAttribute("aria-selected", "true");
+      await expect(match).toHaveAttribute("data-sequence", String(sequence));
+      await expect(
+        sessionWindowSelectors(sessionWin, appPage).chatView.getByText(message)
+      ).toBeInViewport();
+    };
+    await expectFindAtMessage();
+    await find.getByTestId("session-find-close").click();
+    await expect(find).toHaveCount(0);
+
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    const field = sidebar.getByRole("searchbox", { name: "Search sessions" });
+    await field.fill(phrase);
+    const row = sidebar
+      .getByRole("region", { name: "In messages" })
+      .getByRole("button", { name: /Archived planning/ });
+    await expect(row).toContainText(message);
+    await field.press("ArrowDown");
+    await expect(row).toBeFocused();
+    await row.press("Enter");
+    await expectFindAtMessage();
   });
 });

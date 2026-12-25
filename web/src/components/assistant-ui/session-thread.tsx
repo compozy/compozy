@@ -1,13 +1,20 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_chat";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
+import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-browser-composer";
+import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
 
 import { SessionComposer, type SessionComposerProps } from "./session-composer";
+import { SessionComposerSync } from "./session-composer-sync";
 import { SessionMessageEditContext } from "./session-message-edit-context";
 import { useSessionMessageEdit } from "./hooks/use-session-message-edit";
+import { SessionThreadDropPane } from "./session-thread-drop-pane";
 import { SessionThreadLiveDataProvider } from "./session-thread-live-data-provider";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
 import { useSessionThreadState } from "./hooks/use-session-thread-state";
@@ -92,15 +99,51 @@ interface SessionThreadProps extends Omit<
   subagentNavigation?: SubagentNavigation | null;
   /** The parent of a delegated subagent session, for the "Subagent of" divider (S4). */
   subagentOrigin?: SubagentOriginContextValue | null;
+  /** Custom empty-state renderer for zero-message sessions (used by always-on main sessions). */
+  renderEmptyState?: (actions: { prefillPrompt: (text: string) => void }) => ReactNode;
 }
 
 function inactivePlaceholder(
   sessionState: SessionState | undefined,
-  startupFailed: boolean
+  startupFailed: boolean,
+  locale: Locale
 ): string | undefined {
-  if (sessionState === "starting") return "Session is starting…";
-  if (startupFailed) return "Session failed to start";
+  if (sessionState === "starting") return m.web_chat_session_is_starting({}, { locale });
+  if (startupFailed) return m.web_chat_session_failed_to_start({}, { locale });
   return undefined;
+}
+
+function resolveActiveTurnId(
+  liveDataEnabled: boolean,
+  sessionState: SessionState | undefined,
+  statusSession: SessionThreadProps["statusSession"]
+): string | undefined {
+  if (!liveDataEnabled || sessionState === "stopped") return undefined;
+  return statusSession?.activity?.turn_id ?? undefined;
+}
+
+function SessionThreadDecisionSlot({
+  workspaceId,
+  sessionId,
+  liveDataEnabled,
+  moveDock,
+}: {
+  workspaceId?: string;
+  sessionId: string;
+  liveDataEnabled: boolean;
+  moveDock?: ReactNode;
+}) {
+  if (!workspaceId) return moveDock ?? null;
+  return (
+    <>
+      <SessionDecisionDock
+        enabled={liveDataEnabled}
+        sessionId={sessionId}
+        workspaceId={workspaceId}
+      />
+      {moveDock}
+    </>
+  );
 }
 
 /**
@@ -156,8 +199,11 @@ export function SessionThread({
   moveDock,
   subagentNavigation = null,
   subagentOrigin = null,
+  renderEmptyState,
   autoFocus = false,
 }: SessionThreadProps) {
+  const locale = useLocale();
+
   const thread = useSessionThreadState({
     acpSessionId,
     canPrompt,
@@ -169,6 +215,7 @@ export function SessionThread({
     sessionState,
   });
   const messageEdit = useSessionMessageEdit(thread.composer);
+  const { browserScope, withAnnotations } = useSessionBrowserComposer(sessionId, workspaceId);
   // One scroll owner for the viewport and the rows that change height (ADR-007).
   const scrollStore = useStore(threadScrollLogic);
   // Steering an already-streaming turn snaps the viewport to the end instead
@@ -188,19 +235,17 @@ export function SessionThread({
     stopPhase,
     workspaceId,
   });
+  const activeTurnId = resolveActiveTurnId(liveDataEnabled, sessionState, statusSession);
+  const emptyState = renderEmptyState
+    ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
+    : undefined;
   const content = (
     <ThreadPrimitive.Root
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-thread-root=""
     >
       <ThreadScrollStoreContext.Provider value={scrollStore}>
-        <SessionTurnOutcomesProvider
-          activeTurnId={
-            liveDataEnabled && sessionState !== "stopped"
-              ? (statusSession?.activity?.turn_id ?? undefined)
-              : undefined
-          }
-        >
+        <SessionTurnOutcomesProvider activeTurnId={activeTurnId} running={thread.runtimeRunning}>
           <SteerProvenanceProvider>
             <SessionThreadReadOnlyProvider readOnly={readOnly}>
               <SessionThreadLiveDataProvider liveDataEnabled={liveDataEnabled}>
@@ -227,8 +272,12 @@ export function SessionThread({
                     failure={failure}
                     startupFailed={thread.startupFailed}
                     messageTrail={messageTrail}
+                    emptyState={emptyState}
                   />
-                  <ThreadContentRail inset={contentInset} className="pt-2">
+                  <ThreadContentRail
+                    inset={contentInset}
+                    className="flex flex-col gap-transcript-inline-gap"
+                  >
                     <SessionGoalCommandErrorNotice sessionId={sessionId} />
                     {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
                     <SessionTransportHistoryResetNotice />
@@ -248,30 +297,36 @@ export function SessionThread({
                   {readOnly ? null : (
                     <SessionComposer
                       sessionId={sessionId}
-                      quoteSlot={<SessionTerminalQuoteSlot sessionId={sessionId} />}
+                      quoteSlot={
+                        <>
+                          <SessionTerminalQuoteSlot sessionId={sessionId} />
+                          {workspaceId && (
+                            <SessionBrowserAnnotationRail
+                              sessionId={sessionId}
+                              scope={browserScope}
+                            />
+                          )}
+                        </>
+                      }
                       composerState={thread.renderedComposer}
                       contentInset={contentInset}
                       decisionDock={
-                        workspaceId ? (
-                          <>
-                            <SessionDecisionDock
-                              enabled={liveDataEnabled}
-                              sessionId={sessionId}
-                              workspaceId={workspaceId}
-                            />
-                            {moveDock}
-                          </>
-                        ) : (
-                          moveDock
-                        )
+                        <SessionThreadDecisionSlot
+                          liveDataEnabled={liveDataEnabled}
+                          moveDock={moveDock}
+                          sessionId={sessionId}
+                          workspaceId={workspaceId}
+                        />
                       }
                       editorBanner={
                         <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />
                       }
                       canPrompt={thread.lifecycleCanPrompt}
                       onCancelPrompt={thread.handleCancelPrompt}
-                      onQueuePrompt={clarificationAnswer.answering(onQueuePrompt)}
-                      onSteerPrompt={clarificationAnswer.answering(handleSteerPrompt)}
+                      onQueuePrompt={clarificationAnswer.answering(withAnnotations(onQueuePrompt))}
+                      onSteerPrompt={clarificationAnswer.answering(
+                        withAnnotations(handleSteerPrompt)
+                      )}
                       placeholder={clarificationAnswer.placeholder}
                       isBusyInputPending={isBusyInputPending}
                       isSessionRunning={thread.runtimeRunning}
@@ -287,7 +342,11 @@ export function SessionThread({
                       unconfirmedSends={unconfirmedSends}
                       onRetryUnconfirmedSend={onRetryUnconfirmedSend}
                       onDiscardUnconfirmedSend={onDiscardUnconfirmedSend}
-                      inactivePlaceholder={inactivePlaceholder(sessionState, thread.startupFailed)}
+                      inactivePlaceholder={inactivePlaceholder(
+                        sessionState,
+                        thread.startupFailed,
+                        locale
+                      )}
                       runtimeControl={runtimeControl}
                       environmentControl={environmentControl}
                       contextControl={contextControl}
@@ -305,6 +364,12 @@ export function SessionThread({
                       promptEmbeddedContextCapability={promptEmbeddedContextCapability}
                     />
                   )}
+                  <SessionComposerSync
+                    sessionId={sessionId}
+                    composer={thread.composer}
+                    canPrompt={thread.lifecycleCanPrompt}
+                    onEmptied={messageEdit.composerEmptied}
+                  />
                 </SessionMessageEditContext>
               </SessionThreadLiveDataProvider>
             </SessionThreadReadOnlyProvider>
@@ -318,7 +383,14 @@ export function SessionThread({
     <SubagentNavigationContext value={subagentNavigation}>
       <SubagentOriginContext value={subagentOrigin}>
         <SessionSubagentsProvider workspaceId={workspaceId ?? ""} sessionId={sessionId}>
-          {content}
+          <SessionThreadDropPane
+            canPrompt={thread.lifecycleCanPrompt}
+            edit={messageEdit}
+            readOnly={readOnly}
+            sessionId={sessionId}
+          >
+            {content}
+          </SessionThreadDropPane>
         </SessionSubagentsProvider>
       </SubagentOriginContext>
     </SubagentNavigationContext>

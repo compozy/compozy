@@ -84,8 +84,8 @@ await context.addInitScript(
           provider: "google",
         };
       },
-      callback() {
-        const query = new URL(location.href).searchParams;
+      callback(callbackUrl = location.href) {
+        const query = new URL(callbackUrl).searchParams;
         if (query.get("state") !== sessionStorage.getItem("hosted-state")) {
           throw new Error("Browser OAuth state did not round-trip");
         }
@@ -217,14 +217,18 @@ async function authorize(page, replace) {
     }
     response = await page.goto(new URL(callback, cloud).href, { waitUntil: "domcontentloaded" });
   }
-  if (page.url().startsWith(cloud)) {
+  const finalUrl = response.url();
+  if (finalUrl.startsWith(cloud)) {
     const html = await response.text();
     return {
       status: response.status(),
       error: html.includes("computer_not_owned") ? "computer_not_owned" : "cloud_error",
     };
   }
-  const result = await page.evaluate(() => window.hostedFixture.callback());
+  const result = await page.evaluate(
+    callbackUrl => window.hostedFixture.callback(callbackUrl),
+    finalUrl
+  );
   return { status: response.status(), ...result };
 }
 

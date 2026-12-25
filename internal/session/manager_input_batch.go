@@ -30,8 +30,10 @@ func (m *Manager) claimQueuedInputBatch(
 	}
 	effective := effectiveQueuedInputRuntime(session)
 	headRuntime := effective(head.Runtime)
+	_, limited := m.sessionProviderLimit(session)
 	accept := func(candidate *store.SessionInputQueueEntry) bool {
 		return batchableQueuedInput(candidate) &&
+			(!limited || !waitsForProviderReset(candidate)) &&
 			len(candidate.Attachments) == 0 &&
 			candidate.SessionGeneration == head.SessionGeneration &&
 			sameSessionInputRuntime(effective(candidate.Runtime), headRuntime)
@@ -70,7 +72,7 @@ func (m *Manager) applyQueuedInputInstancePause(ctx context.Context, session *Se
 // slash commands or mentions. Only those may share a turn; human input is never merged.
 func batchableQueuedInput(entry *store.SessionInputQueueEntry) bool {
 	if entry.Delivery != store.SessionInputDeliveryAfterTurn || len(entry.SkillInvocations) > 0 ||
-		hasStoredMentions(entry.MentionsJSON) {
+		hasStoredMentions(entry.MentionsJSON) || entry.BrowserAnnotationsJSON != "" {
 		return false
 	}
 	if entry.Mode != store.SessionInputQueueModeQueue && entry.Mode != store.SessionInputQueueModeSteer {
@@ -119,12 +121,29 @@ func sameSessionInputRuntime(left, right store.SessionInputRuntime) bool {
 // releaseQueuedInputBatch returns batched entries that never started to the queue.
 func (m *Manager) releaseQueuedInputBatch(session *Session, target string, batch []queuedInput) {
 	for index := range batch {
-		if err := m.inputQueue.Release(m.fallbackLifecycleContext(), target, batch[index].id); err != nil {
-			m.sessionLogger(session).Warn(
-				"session: release batched queued input failed", "entry_id", batch[index].id, "error", err,
-			)
+		m.releaseQueuedInput(session, target, batch[index].id, batch[index].attemptCount)
+	}
+}
+
+// rememberConsumedQueue records only inputs that reached the provider. The
+// persistence pump can settle before the dispatcher writes their sent receipts.
+func (session *Session) rememberConsumedQueue(head string, batch []batchedPromptInput) {
+	var ids []string
+	if head != "" {
+		ids = make([]string, 1, 1+len(batch))
+		ids[0] = head
+		for i := range batch {
+			ids = append(ids, batch[i].request.queueEntryID)
 		}
 	}
+	session.mu.Lock()
+	session.consumedQueueIDs = ids
+	session.mu.Unlock()
+}
+
+type queuedPromptBatch struct {
+	entries []queuedInput
+	dropped map[string]struct{}
 }
 
 // batchedPromptInput is one queued message carried by a turn another entry started.
@@ -144,11 +163,11 @@ func (m *Manager) prepareBatchedPromptInputs(
 	session *Session,
 	req *promptRequest,
 ) []batchedPromptInput {
-	if len(req.batch) == 0 {
+	if req.batch == nil {
 		return nil
 	}
-	inputs := make([]batchedPromptInput, 0, len(req.batch))
-	for _, entry := range req.batch {
+	inputs := make([]batchedPromptInput, 0, len(req.batch.entries))
+	for _, entry := range req.batch.entries {
 		input, err := m.prepareBatchedPromptInput(ctx, session, req, entry)
 		if err != nil {
 			m.dropBatchedPromptInput(session, req, entry, err)
@@ -182,14 +201,11 @@ func (m *Manager) prepareBatchedPromptInput(
 // dropBatchedPromptInput returns a follower that cannot join the head's turn to the queue and tells the
 // dispatcher, so the head neither marks it sent nor releases it a second time.
 func (m *Manager) dropBatchedPromptInput(session *Session, req *promptRequest, entry queuedInput, cause error) {
-	logger := m.sessionLogger(session)
-	logger.Warn("session: batched queued input left the batch", "entry_id", entry.id, "error", cause)
-	if err := m.inputQueue.Release(m.fallbackLifecycleContext(), req.target, entry.id); err != nil {
-		logger.Warn("session: release dropped batched input failed", "entry_id", entry.id, "error", err)
-	}
-	if req.batchDropped != nil {
-		req.batchDropped(entry.id)
-	}
+	m.sessionLogger(session).Warn(
+		"session: batched queued input left the batch", "entry_id", entry.id, "error", cause,
+	)
+	m.releaseQueuedInput(session, req.target, entry.id, entry.attemptCount)
+	req.batch.dropped[entry.id] = struct{}{}
 }
 
 // batchedPromptMessage appends every batched message, each under its own sender header, to the
@@ -211,7 +227,7 @@ func batchedPromptMessage(message string, inputs []batchedPromptInput) string {
 func raiseBatchedPromptHops(session *Session, inputs []batchedPromptInput) {
 	for index := range inputs {
 		follower := inputs[index].request
-		session.raiseTurnHop(follower.turnID, promptMetaHop(follower.meta))
+		session.raiseTurnHopMeta(follower.turnID, follower.meta)
 	}
 }
 
@@ -221,7 +237,10 @@ func raiseBatchedPromptHops(session *Session, inputs []batchedPromptInput) {
 // a head that fails earlier releases its followers, and an event recorded under the failed turn would
 // collide with the follower's own dispatch later (event ids are deterministic per admission). The turn
 // already carries these messages, so a failed record is logged rather than failing the started turn.
-func (m *Manager) recordBatchedPromptInputs(ctx context.Context, session *Session, inputs []batchedPromptInput) {
+func (m *Manager) recordBatchedPromptInputs(
+	ctx context.Context, session *Session, head string, inputs []batchedPromptInput,
+) {
+	session.rememberConsumedQueue(head, inputs)
 	for index := range inputs {
 		follower := inputs[index].request
 		var err error
@@ -256,7 +275,11 @@ func (m *Manager) requestDispatchMessage(
 	if err != nil {
 		return preparedPromptInput{}, err
 	}
-	prepared.message = batchedPromptMessage(prepared.message, batched)
+	projected, err := projectBrowserAnnotations(prepared.message, req.browserAnnotationsJSON)
+	if err != nil {
+		return preparedPromptInput{}, err
+	}
+	prepared.message = batchedPromptMessage(projected, batched)
 	prepared.batched = batched
 	return prepared, nil
 }

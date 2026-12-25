@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Pin, PinOff } from "@compozy/ui/icons";
 
 import { Button, Icon, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -6,7 +7,8 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { isSubagentSession } from "../../lib/session-hierarchy";
 import { sessionIsInLater } from "../../lib/session-later";
-import { SESSION_MENU_ACTIONS } from "../../lib/session-menu-actions";
+import { sessionMenuActions } from "../../lib/session-menu-actions";
+import { sessionRowBusy } from "../../lib/session-row-busy";
 import type { SessionPayload } from "../../types";
 
 /**
@@ -19,14 +21,19 @@ export function SessionListPinButton({
   actions,
 }: {
   session: SessionPayload;
-  actions: Pick<SessionLifecycleActionHandlers, "onPin" | "onUnpin" | "pendingAction">;
+  actions: Pick<
+    SessionLifecycleActionHandlers,
+    "onPin" | "onUnpin" | "pendingAction" | "pendingSessionIds"
+  >;
 }) {
+  const locale = useLocale();
+
   const title = useSessionDisplayTitle(session);
   const pinned = Boolean(session.pinned_at);
   const verb = pinned ? actions.onUnpin : actions.onPin;
   if (!verb || isSubagentSession(session)) return null;
   if (!pinned && (session.archived_at !== null || sessionIsInLater(session))) return null;
-  const label = SESSION_MENU_ACTIONS[pinned ? "unpin" : "pin"].label;
+  const label = sessionMenuActions(locale)[pinned ? "unpin" : "pin"].label;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -37,7 +44,7 @@ export function SessionListPinButton({
             size="icon-sm"
             aria-label={`${label}: ${title}`}
             data-testid={`session-row-pin-${session.id}`}
-            disabled={actions.pendingAction !== null}
+            disabled={sessionRowBusy(actions, session)}
             onClick={() => verb(session)}
           />
         }

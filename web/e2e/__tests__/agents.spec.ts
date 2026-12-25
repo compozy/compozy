@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace, completeOnboardingIfPrompted } from "../fixtures/workspace";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 const browserLifecycleFixture = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -267,10 +267,16 @@ async function createAlwaysOnAgent(
   await appPage.getByTestId("agent-create-name").fill(name);
   const runtimeTrigger = appPage.getByTestId("agent-create-runtime-select");
   await runtimeTrigger.click();
-  await expect(appPage.getByTestId("runtime-selector-popup")).toBeVisible();
-  await appPage
-    .locator(`[data-provider="${mockAgentProvider}"][data-model="${reasoningCatalogModel}"]`)
-    .click();
+  const runtimePopup = appPage.getByTestId("runtime-selector-popup");
+  await expect(runtimePopup).toBeVisible();
+  // A model that was chosen before is in Recent and in its provider section.
+  // A search leaves out Recent, so the exact ID selects a single provider row.
+  await runtimePopup.getByTestId("runtime-selector-search").fill(reasoningCatalogModel);
+  const modelRow = runtimePopup.locator(
+    `[data-provider="${mockAgentProvider}"][data-model="${reasoningCatalogModel}"]`
+  );
+  await expect(modelRow).toHaveCount(1);
+  await modelRow.click();
   await appPage.keyboard.press("Escape");
   await expect(runtimeTrigger).toContainText(reasoningCatalogModelLabel);
   await appPage
@@ -345,6 +351,113 @@ test.describe("always-on agent vocabulary", () => {
     await expect(appPage.getByTestId("agent-profile-kind")).toHaveText("Always-on");
     await expect(appPage.getByTestId("agent-setup-permissions")).toContainText("Full access");
     await expect(appPage.getByText(/Stays on/)).toHaveCount(0);
+
+    await test.step("List and Kanban keep a second root for the same agent", async () => {
+      await ensureProjectWorkspace(appPage, runtime);
+      const workspace =
+        runtime.seeded.workspace ??
+        (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+      if (!workspace) throw new Error("The session catalog needs a workspace.");
+      const agent = "watch-captain";
+      const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+        "/api/agent-instances",
+        { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+      );
+      const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ agent_name: agent, workspace: workspace.id }),
+      });
+      expect(instance.main_session_id).toBeTruthy();
+      expect(session.id).not.toBe(instance.main_session_id);
+      await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+      const win = appWindow(appPage, "session");
+      const view = win.getByRole("group", { name: "View" });
+      await view.getByRole("button", { name: "List" }).click();
+      const row = (id: string) => win.locator(`[data-testid$="-session-${id}"]`);
+      // Always-on mains are first-class rows and cards (always-on-unified US-001, US-003).
+      // The second root and the main each render once.
+      await expect(row(session.id)).toBeVisible();
+      await expect(row(instance.main_session_id)).toHaveCount(1);
+      await view.getByRole("button", { name: "Kanban" }).click();
+      await expect(win.getByTestId(`session-board-card-${session.id}`)).toBeVisible();
+      await expect(win.getByTestId(`session-board-card-${instance.main_session_id}`)).toHaveCount(
+        1
+      );
+    });
+  });
+
+  // always-on-placement E2E-001 (#2471 US-001, US-003, US-007): the Drawer tucks the project's
+  // agents behind one header toggle that stays open across a reload, and the Always-on shelf lists
+  // the agents alone.
+  test("always-on placement: the Drawer holds the agents and the shelf lists them alone", async ({
+    appPage,
+    runtime,
+  }) => {
+    await createAlwaysOnAgent(appPage, runtime, "drawer-captain");
+    await createAlwaysOnAgent(appPage, runtime, "drawer-scout");
+    await ensureProjectWorkspace(appPage, runtime);
+    const workspace =
+      runtime.seeded.workspace ??
+      (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+    if (!workspace) throw new Error("The session catalog needs a workspace.");
+    const mains: string[] = [];
+    const own: string[] = [];
+    for (const agent of ["drawer-captain", "drawer-scout"]) {
+      const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+        "/api/agent-instances",
+        { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+      );
+      mains.push(instance.main_session_id);
+      const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ agent_name: agent, workspace: workspace.id }),
+      });
+      own.push(session.id);
+    }
+
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    const win = appWindow(appPage, "session");
+    await win.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+    const row = (id: string) => win.locator(`[data-testid$="-session-${id}"]`);
+    for (const id of [...own, ...mains]) await expect(row(id)).toBeVisible();
+
+    await test.step("View options → Drawer tucks the agents behind the header toggle", async () => {
+      await win.locator('[data-testid$="-view-options-trigger"]').first().click();
+      await appPage.getByRole("menuitemradio", { name: "Drawer" }).click();
+      await appPage.keyboard.press("Escape");
+      const drawer = win.getByRole("button", { name: /^Always-on agents, 2, collapsed/ });
+      await expect(drawer).toBeVisible();
+      for (const id of own) await expect(row(id)).toBeVisible();
+      for (const id of mains) await expect(row(id)).toHaveCount(0);
+
+      await drawer.click();
+      const open = win.getByRole("button", { name: /^Always-on agents, 2, expanded/ });
+      await expect(open).toHaveAttribute("aria-expanded", "true");
+      const block = win.locator(`[id="${await open.getAttribute("aria-controls")}"]`);
+      for (const id of mains)
+        await expect(block.locator(`[data-testid$="-session-${id}"]`)).toBeVisible();
+    });
+
+    await test.step("the window keeps Drawer and the open drawer across a reload", async () => {
+      await appPage.reload({ waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+      const open = win.getByRole("button", { name: /^Always-on agents, 2, expanded/ });
+      await expect(open).toBeVisible();
+      for (const id of mains) await expect(row(id)).toBeVisible();
+    });
+
+    await test.step("the Always-on shelf lists only the agents", async () => {
+      const shelf = win.locator('[data-testid$="-always-on-shelf"]').first();
+      await expect(shelf).toHaveAccessibleName(/^Always-on agents, 2/);
+      await shelf.click();
+      await expect(shelf).toHaveAttribute("aria-pressed", "true");
+      const body = win.locator('[data-testid$="-always-on-agents"]').first();
+      for (const id of mains)
+        await expect(body.locator(`[data-testid$="-session-${id}"]`)).toBeVisible();
+      for (const id of own) await expect(row(id)).toHaveCount(0);
+      await shelf.click();
+      for (const id of own) await expect(row(id)).toBeVisible();
+    });
   });
 
   test("E2E-002: the setup rows and pages use one noun, and old slugs still open them", async ({

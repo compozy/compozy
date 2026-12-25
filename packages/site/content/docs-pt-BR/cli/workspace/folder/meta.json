@@ -1,0 +1,4 @@
+{
+    "title": "Pasta",
+    "pages": ["index", "create", "delete", "list", "rename", "reorder"]
+}

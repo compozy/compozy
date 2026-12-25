@@ -1,3 +1,13 @@
+import {
+  nextTranscriptPageParam,
+  reconcileRefetchedTranscriptHead,
+  transcriptPageFromResponse,
+  transcriptPageMatchesFence,
+  type TranscriptPageParam,
+  transcriptPageRequest,
+} from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -9,22 +19,16 @@ import {
 } from "../adapters/session-navigation-api";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { normalizeTranscriptSearchQuery } from "./session-navigation";
+import type { SessionTranscriptSearchMode } from "../types";
 import { sessionKeys } from "./query-keys";
 import { isSessionStreamLive } from "./session-stream-liveness";
+import { pruneInactiveSessionTranscripts } from "./session-cache-bounds";
 import {
   queryKeyHasScope,
+  SESSION_HEAVY_CACHE_POLICY,
   SESSION_TRANSCRIPT_STALE_TIME_MS,
-  SESSION_WARM_CACHE_POLICY,
 } from "./session-query-policy";
-import {
-  nextTranscriptPageParam,
-  reconcileRefetchedTranscriptHead,
-  transcriptPageFromResponse,
-  transcriptPageMatchesFence,
-  transcriptPageRequest,
-  type SessionTranscriptData,
-  type SessionTranscriptPageParam,
-} from "./session-transcript-query";
+import { type SessionTranscriptData } from "./session-transcript-query";
 import { shareTranscriptData } from "./session-transcript-sharing";
 
 /**
@@ -34,7 +38,12 @@ import { shareTranscriptData } from "./session-transcript-sharing";
  * a focus refetch) reconciles with what the stream applied meanwhile instead of
  * replacing it, because the stream will not carry those entries again.
  */
-export function sessionTranscriptOptions(workspace: string, id: string, computerId?: ComputerId) {
+export function sessionTranscriptOptions(
+  workspace: string,
+  id: string,
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
+) {
   const queryKey = sessionKeys.forComputer(computerId).transcript(workspace, id);
   // A caught-up stream owns this page set. Refocusing an idle live session must
   // not walk its retained history again; explicit invalidations still reread it.
@@ -48,9 +57,12 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
         ? await fetchSessionTranscript(workspace, id, request, signal, computerId)
         : await fetchSessionTranscript(workspace, id, request, signal);
       if (!transcriptPageMatchesFence(response, pageParam)) {
-        throw new Error("Session transcript changed while loading older messages");
+        throw new Error(
+          m.session_status_session_transcript_changed_while_loading_older_messages({}, { locale })
+        );
       }
       const page = transcriptPageFromResponse(response);
+      if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);
       return pageParam === undefined
         ? reconcileRefetchedTranscriptHead(
             client.getQueryData<SessionTranscriptData>(queryKey),
@@ -58,14 +70,14 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
           )
         : page;
     },
-    initialPageParam: undefined as SessionTranscriptPageParam,
+    initialPageParam: undefined as TranscriptPageParam,
     getNextPageParam: nextTranscriptPageParam,
     // Live entries re-bound the pages; share unchanged entries by sequence, not position.
     structuralSharing: shareTranscriptData,
     staleTime: SESSION_TRANSCRIPT_STALE_TIME_MS,
     refetchOnMount: shouldRefetch,
     refetchOnWindowFocus: shouldRefetch,
-    ...SESSION_WARM_CACHE_POLICY,
+    ...SESSION_HEAVY_CACHE_POLICY,
     enabled: !!id,
   });
 }
@@ -85,15 +97,16 @@ export function sessionTranscriptSearchOptions(
   id: string,
   query: string,
   limit = SESSION_TRANSCRIPT_SEARCH_LIMIT,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  mode: SessionTranscriptSearchMode = "literal"
 ) {
   const q = normalizeTranscriptSearchQuery(query);
+  const request = mode === "literal" ? { limit, q } : { limit, match: mode, q };
   const keys = sessionKeys.forComputer(computerId);
   const scope = keys.transcriptSearchRoot(workspace, id);
   return queryOptions({
-    queryKey: keys.transcriptSearch(workspace, id, q, limit),
-    queryFn: ({ signal }) =>
-      searchSessionTranscript(workspace, id, { limit, q }, signal, computerId),
+    queryKey: keys.transcriptSearch(workspace, id, q, limit, mode),
+    queryFn: ({ signal }) => searchSessionTranscript(workspace, id, request, signal, computerId),
     enabled: !!id && q.length > 0,
     placeholderData: (data, previous) =>
       previous && queryKeyHasScope(previous.queryKey, scope) ? data : undefined,

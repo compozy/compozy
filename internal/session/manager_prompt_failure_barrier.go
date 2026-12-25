@@ -27,6 +27,13 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 		return false
 	}
 
+	// Preserve advertised commands before stop can detach their source.
+	if native, ok := proc.native.(*acp.AgentProcess); ok && native != nil && native.AbortAsyncResume(event.TurnID) {
+		if err := m.applyLatestAdvertisedCommands(session, proc); err != nil {
+			m.sessionLogger(session).Error("session: apply advertised commands failed", "error", err)
+		}
+	}
+
 	summary := firstTrimmedNonEmpty(
 		failureSummary(event.Failure, event.Error),
 		strings.TrimSpace(event.Error),

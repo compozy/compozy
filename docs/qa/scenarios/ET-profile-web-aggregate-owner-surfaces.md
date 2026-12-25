@@ -6,7 +6,7 @@ persona: Ada
 journey: J-scope-work-by-profile
 expected: Aggregate listings tag every row with its owner and mute an archived one; scoped listings stay tag-free; worktree rows carry the owner tag in every profile; a deep link into another profile's session renders an owner banner with a one-tap switch instead of bouncing; empty listings name the active profile; the Home usage panel shows scoped figures per profile and a labeled per-profile breakdown under the aggregate.
 entry_points: Sessions, Tasks, Loop runs, Automation jobs and triggers, and Worktrees listings; /session/{id} deep link; Home usage panel; command palette session results
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260826-profile-palette-session-owner; BUG-20260826-profile-palette-worktree-owner; BUG-20260826-session-cli-profile-scope
 fix_status: fixed
 retest_status: pass
@@ -21,9 +21,8 @@ Flagged by Profiles task 07. The final QA tasks own the real-user walk, evidence
 Walk:
 
 1. With three profiles — one of them archived — turn All profiles on and confirm every task, loop
-   run, automation job, and automation trigger row names its owner; session rows instead carry only
-   the owner's colored glyph at the start of their meta line, with the name available on hover and
-   to assistive tech. A child session in its root's profile carries no glyph of its own; a child
+   run, automation job, and automation trigger row names its owner; session rows show the owner's glyph at the start of the runtime line.
+   Wide rows include the name. Narrow rows keep the name on hover and in the accessible label. A child session in its root's profile carries no glyph of its own; a child
    owned by another profile does. Confirm the archived owner reads as archived rather than only
    appearing dimmer.
 2. Switch to a real profile and confirm the same listings carry no owner tags at all.

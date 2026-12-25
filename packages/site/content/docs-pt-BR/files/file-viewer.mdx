@@ -1,0 +1,116 @@
+---
+title: "Visualizador de arquivos"
+description: "Leia textos, imagens e documentos no app, execute páginas HTML e veja o que acontece com os arquivos que o visualizador não exibe."
+---
+
+O visualizador de arquivos é somente para leitura. Ele mostra texto com destaque de sintaxe e números de linha, oferece prévias de documentos e imagens, executa páginas HTML e informa quando não pode exibir um arquivo. Abra um arquivo pela árvore, por Ir para arquivo ou Buscar, por um caminho na conversa ou por **Abrir em Arquivos** no painel Alterações. As duas últimas opções abrem o [app Arquivos](/docs/files/files-app) do projeto em uma aba ao lado da sessão.
+
+O cabeçalho mostra o caminho e o tamanho do arquivo. Clique em uma pasta do caminho para mostrá-la na árvore. Clique no nome do arquivo para copiar o caminho relativo. O cabeçalho também tem **Voltar**, **Avançar**, **Mais ações** e, no app desktop, o botão [Abrir em](/docs/files/open-in).
+
+**Mais ações** contém **Quebra de linha**, **Ir para linha…**, **Mostrar na árvore**, **Atualizar** e o mesmo [menu de arquivo](/docs/files/files-app#browse-the-tree) da árvore. Em um painel estreito, também contém os modos de visualização e os itens de Abrir em.
+
+## Abra um arquivo em uma linha
+
+Um caminho com linha na conversa, como `src/main.tsx:12` ou `src/main.tsx:12:4`, abre o arquivo no app Arquivos com a linha em destaque. A árvore mostra o arquivo. Se a linha não existir, o visualizador rola até o fim e informa **A linha 420 ultrapassa o fim do arquivo (40 linhas)**.
+
+Para ir a uma linha do arquivo aberto, pressione <kbd>Ctrl</kbd>+<kbd>G</kbd> ou escolha **Ir para linha…** em **Mais ações**. Digite uma linha, como `120`, ou linha e coluna, como `120:8`. Se houver uma prévia na tela, o visualizador muda para Código-fonte.
+
+Os caminhos usam a raiz da sessão. O app Arquivos abre nessa raiz, que corresponde à worktree da sessão ou, na ausência dela, à pasta do projeto. Um caminho relativo nunca ultrapassa a raiz. Caminhos absolutos ou iniciados por `~/` que apontem para dentro da raiz abrem como caminhos relativos. Se você clicar em vários caminhos em sequência rápida, só o último abrirá.
+
+## Quebre linhas longas
+
+Pressione <kbd>Alt</kbd>+<kbd>Z</kbd> ou escolha **Quebra de linha** em **Mais ações**. A escolha vale para todos os arquivos, e o CompozyOS a salva. Ela não tem efeito na Prévia.
+
+## Código-fonte e Prévia
+
+Arquivos Markdown, HTML, SVG, CSV, TSV, Mermaid e notebooks abrem em **Prévia**. Escolha **Código-fonte** para ver o texto do arquivo ou **Dividir** para ver os dois. Para alternar entre Código-fonte e Prévia, pressione <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>. O CompozyOS salva o modo de cada tipo de arquivo. Um arquivo que você abre em uma linha aparece em Código-fonte.
+
+## Como cada arquivo aparece
+
+| Arquivo                                             | O que você vê                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Texto de até 1 MB                                   | O arquivo inteiro, com destaque de sintaxe conforme a linguagem.                                 |
+| Texto acima de 1 MB                                 | O primeiro 1 MB como código-fonte, com **Mostrando os primeiros 1 MB de 14,2 MB** e sem Prévia.  |
+| Imagem                                              | A imagem, as dimensões e o tamanho, como “1280 × 720 · 245 KB”.                                  |
+| Página HTML de até 1 MB                             | A página, com os scripts ativados. Consulte [Páginas HTML](#html-pages).                         |
+| Imagem acima de 5 MB que não pode ser exibida       | **Imagem grande demais para a prévia** e o tamanho.                                              |
+| Binário                                             | **Arquivo binário** · “2,3 MB · Sem prévia”.                                                     |
+| Confidencial (`.env`, chaves, credenciais)          | **Arquivo confidencial** · “O conteúdo fica oculto até você exibi-lo.” com **Mostrar conteúdo**. |
+| Caminho inexistente                                 | **Arquivo não encontrado** com **Atualizar árvore** e **Mostrar a pasta**.                       |
+| Caminho fora do projeto ou da worktree              | **Fora deste projeto** com o caminho original.                                                   |
+| Pasta                                               | **Não é um arquivo**.                                                                            |
+| Link simbólico para `.git` ou outro local protegido | **Não é possível exibir este arquivo** · “O caminho leva a um local protegido.”                  |
+| Worktree removida                                   | **Esta worktree não está mais no disco**.                                                        |
+| Falha de leitura                                    | **Não foi possível ler este arquivo** e o motivo.                                                |
+
+Quando não pode exibir um arquivo inteiro, o visualizador oferece **Baixar**. No app desktop, para um arquivo deste computador, também oferece **Abrir no aplicativo padrão**.
+
+Se uma atualização falhar, o visualizador mantém o texto na tela e informa “Não foi possível atualizar este arquivo. Mostrando a última versão carregada.”
+
+**Mostrar conteúdo** revela um arquivo nesta visualização. O texto revelado não fica em cache. Ao reabrir o arquivo, você precisa confirmar de novo. Links simbólicos que permanecem dentro da raiz abrem o destino. Um link para um arquivo confidencial exige a mesma confirmação que o arquivo.
+
+As prévias de PDFs, vídeos, áudios e imagens grandes são transmitidas da pasta do projeto durante a visualização. Assim, você pode avançar em um vídeo longo sem carregá-lo por inteiro. O visualizador nunca transmite arquivos confidenciais.
+
+## Amplie uma imagem
+
+A imagem abre em um tamanho que cabe no painel. Use **Aumentar zoom**, **Diminuir zoom**, **Ajustar** ou **100%**. Você também pode manter <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> pressionado e girar a roda do mouse ou usar o gesto de pinça no trackpad. Arraste a imagem para movê-la.
+
+Com o foco na imagem, <kbd>+</kbd> e <kbd>-</kbd> mudam o zoom, <kbd>0</kbd> ajusta a imagem e as setas movem a imagem.
+
+## Páginas HTML
+
+A Prévia executa um arquivo HTML como página: scripts, estilos e formulários funcionam. Use-a para testar um protótipo ou ler um relatório criado por um agente.
+
+- **Largura da página** mostra a página na largura do painel (**Ajustar**) ou com 390, 768 ou 1280 pixels. Uma página mais larga que o painel aparece reduzida, com a escala ao lado do controle.
+- **Recarregar prévia** carrega a página de novo desde o início.
+- **Abrir prévia no navegador** abre a página em uma aba do navegador. Essa aba não recarrega sozinha.
+
+### O que a página pode acessar
+
+- A página roda isolada do CompozyOS. Ela não pode ler suas sessões, suas configurações nem a API do CompozyOS.
+- Um link para outro site abre no seu navegador, e a página continua no lugar. Se você acabou de clicar no CompozyOS, uma mensagem informa o site antes: selecione **Abrir**. A página não pode abrir uma janela sozinha. Se ela precisar disso, use **Abrir prévia no navegador**.
+- A página pode carregar scripts, estilos, fontes, imagens e mídias do projeto ou da worktree. Os scripts só podem ler arquivos de dados, como JSON, na pasta da própria página e nas subpastas dela.
+- Imagens, vídeos e áudios com o atributo `crossorigin`, faixas de legenda e imagens de máscara em CSS também só carregam dessa pasta e das subpastas dela. Para usar um arquivo de outra pasta, retire o `crossorigin`.
+- A página pode usar a rede. Uma página não confiável pode enviar a outro site os arquivos que ela lê na própria pasta. Para ler o código dela sem executá-la, escolha **Código-fonte**. O CompozyOS salva o modo. Por isso, escolha **Código-fonte** antes em outro arquivo HTML: o próximo abre sem executar.
+- O que a página salva no armazenamento do navegador dura apenas até a página recarregar.
+- Uma URL que começa com `/`, como `/app.css`, não carrega. Use uma URL relativa, como `./app.css`.
+- Enquanto o ponteiro ou o foco está dentro da página, os atalhos do app e os botões laterais do mouse não funcionam. Clique fora da página primeiro.
+
+### Quando a página carrega de novo
+
+A página carrega de novo quando um arquivo que ela usa muda. O CompozyOS verifica se houve mudança quando você volta à janela, quando uma sessão desta raiz termina um turno e pelo menos a cada cinco minutos.
+
+- O CompozyOS acompanha os primeiros 256 arquivos que a página carrega.
+- Se a página lê um arquivo de dados que muda o tempo todo, ela carrega de novo a cada verificação.
+
+### Quando os scripts ficam desativados
+
+O visualizador mostra uma página estática e informa **Os scripts estão desativados aqui. Esta é uma prévia estática.** nestes casos:
+
+- O projeto está em um [computador remoto](/docs/computers).
+- Você abriu o CompozyOS em um endereço hospedado.
+- O CompozyOS não consegue servir esse arquivo como página.
+
+Em uma prévia estática, um link para outro arquivo do projeto abre esse arquivo no app Arquivos.
+
+Um arquivo HTML acima de 1 MB mostra o código-fonte. Escolha **Abrir prévia no navegador** no menu dele para ver a página.
+
+## Adicione linhas a uma sessão
+
+Selecione linhas com o mouse e escolha **Adicionar ao chat** ao lado da seleção. O campo de mensagem recebe o caminho com os números das linhas, como `src/main.tsx:12-20`, e um bloco de código com as linhas inteiras. O bloco de código comporta no máximo 8 KB. Se as linhas ultrapassarem esse limite, ele termina com `…`.
+
+Não é possível selecionar linhas apenas com o teclado. Nesse caso, **Adicionar ao chat** no menu do arquivo adiciona o arquivo inteiro. Consulte [Adicione um arquivo a uma sessão](/docs/files/files-app#add-a-file-to-a-session) para saber qual sessão recebe as linhas.
+
+## Localizar no arquivo
+
+Com o foco no visualizador, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> abre a barra de busca. Ela conta as ocorrências em todo o arquivo carregado, inclusive nas linhas fora da tela, e mostra, por exemplo, “3 de 17”.
+
+- Use <kbd>Enter</kbd> ou <kbd>↓</kbd> para ir à próxima ocorrência. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> ou <kbd>↑</kbd> para voltar à anterior. Nos dois sentidos, a busca recomeça quando chega ao limite.
+- No macOS, <kbd>Cmd</kbd>+<kbd>G</kbd> e <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> fazem o mesmo enquanto a barra está aberta, inclusive com o foco no código.
+- **Diferenciar maiúsculas e minúsculas** leva em conta a capitalização do texto.
+- Pressione <kbd>Esc</kbd> para fechar a barra sem mudar a posição de rolagem.
+- Para arquivos acima de 1 MB, a barra informa **Buscando no primeiro 1 MB**.
+
+Localizar no arquivo busca texto literal. Ao abrir um arquivo a partir de uma busca por expressão regular, a barra exibe o texto encontrado com Diferenciar maiúsculas e minúsculas ativado.
+
+O atalho <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> só atua no visualizador enquanto o foco está nele. Em outros lugares, a busca do navegador funciona normalmente.

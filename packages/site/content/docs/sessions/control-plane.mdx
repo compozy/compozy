@@ -54,7 +54,7 @@ Use `steer_delivery` for the injection outcome; legacy `delivery` describes disp
 An omitted `expected_turn_id` lets the daemon capture the current turn at admission. An explicit
 fence is strict: an obsolete ID returns `409 active_turn_mismatch` with `current_turn_id`, before
 queue mutation or cancellation. CLI `--expected-turn` supplies this fence. The older
-`--expected-turn-id` flag remains supported with a deprecation warning until v0.5.0.
+`--expected-turn-id` flag still works with a deprecation warning. A later release removes it.
 
 Keep both returned identities when retrying an uncertain send:
 
@@ -161,7 +161,8 @@ An interrupt with no text or attachments only stops the active turn; it adds no 
 
 Daemon-authored follow-ups use this same durable queue with `owner_kind: "synthetic"`. They retain
 their prompt metadata through restart and share the dispatch order with human follow-ups. Monitor
-wakes pending for one session merge into one row that reports `coalesced_wakes`. Goal-engine
+wakes pending for one session merge into one row that reports `coalesced_wakes`. The results of its
+child sessions merge the same way into a second row. Goal-engine
 prompts remain internal: queue reads and entry counts exclude them, and queue clear, edit, promote,
 and remove actions cannot control them. Use the dedicated Goal controls to pause or stop Goal work.
 
@@ -186,6 +187,67 @@ arrive as `409` responses carrying those codes. CompozyOS records who asked as
 The request, its responses, and what it leaves in the transcript are in
 [Context compaction](/docs/sessions/compaction#compact-now-experimental).
 
+## Find a past conversation
+
+Search the titles and the messages of every session when you do not know which one has the text.
+Archived sessions and sessions in Later are included.
+
+```sh
+compozy session search --all "flaky playwright"
+compozy session search --all '"merge queue"' --all-workspaces -o json
+```
+
+The words, phrases, and filters are the same as in the app. Read [Search sessions](/docs/sessions/search)
+for the language, the order of the results, the limits, and the index.
+
+The command searches the current project. `--workspace` selects another project, `--all-workspaces`
+selects all of them, and `--all-profiles` reads every profile. `--archive` takes `include`, `only`, or
+`exclude`, and `--later` limits the results to sessions in Later or leaves them out. `--limit` sets the
+rows of each group, from 1 to 50. The default is 20.
+
+HTTP and UDS expose the same search:
+
+| Request                                         | Result                                                                                                |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /api/sessions/search?q=flaky%20playwright` | The result groups, how each filter was read, and the state of the index.                              |
+| `GET /api/sessions/search/preview`              | Up to five messages around a match, and up to 50 matches of one session around it.                    |
+| `GET /api/sessions/search/index`                | Operator only. The state, the session counts, and the size of the index.                              |
+| `POST /api/sessions/search/index/rebuild`       | Operator only. `202`. The build runs in the background. The request has no effect while a build runs. |
+
+The answer has one row for each top-level session, in three groups. `sessions` match by title,
+`messages` match by their text, and `targets` used a file or ran a command. `targets` has rows only when
+the search has `file:` or `cmd:` and no word. `match.session_id` names the session that has the message,
+which can be a subagent of the row. A row of `sessions` has a `match` when `match_count` is more than 0. `truncated` tells which groups have more results.
+
+Each row repeats the slash commands, the provider capabilities, and the permission policy of its session.
+Send `include_capabilities=false` to get small rows from this search or from `GET /api/sessions`. Then
+`available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is
+absent. The read of one session always has them.
+
+Each entry of `query.filters` has a `status`. When one of them is not `applied`, every group is empty.
+
+| Error                                  | Cause                                                            |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `400 session_search_query_required`    | `q` has no word and no `file:` or `cmd:` filter.                 |
+| `400 session_search_query_too_long`    | `q` has more than 512 bytes.                                     |
+| `400 session_search_parameter_invalid` | A parameter is unknown or has a wrong value. The error names it. |
+| `409 session_search_match_gone`        | The message of the preview is no longer in the session.          |
+
+To see a match, send its `match.session_id` as `session_id` and its `match.sequence` as `sequence` to the
+preview. Without `sequence`, the preview has the last five messages and the first matches.
+
+`match_offset` is the number of matches before the first one in `matches`. To read the next ones, send the
+`sequence` of the last match. `from=me` or `from=agent` keeps the matches of one author. Repeat
+`from` to keep the matches of both. `match_count` then counts only those.
+
+Agents use `compozy__session_search_all`. It searches the project of the calling session, and
+`workspace` selects another one. It leaves out the calling session and its children unless `include_self` is
+true. The default is 10 rows in each group.
+
+While `index.state` is not `ready`, some messages can be missing from the results. Title results do not
+depend on the index. The counts of `index` are for the sessions that the request can search. The index route
+has the counts for every session on the computer.
+
 ## Find a message in retained history
 
 Search covers the session's retained materialized transcript, including messages outside the
@@ -201,6 +263,10 @@ The HTTP and UDS twins are `GET /api/workspaces/{workspace_id}/sessions/{session
 and `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline`.
 Agents use `compozy__session_search` with `session_id`, optional `workspace`, `q` and optional
 `limit`, or `compozy__session_outline` with `session_id` and optional `workspace`.
+
+Add `--match words` (`match=words` in HTTP, UDS and the native tool) to find messages that have every
+word in any order. This mode reads only the visible text of user and assistant messages. Each
+match also has `segments`, which mark the words found. The default is `literal`.
 
 Sessions retained from the former operator-home registration appear as **User** sessions after
 upgrade (empty `workspace_id`). Their original creation identity and database ownership remain
@@ -236,3 +302,32 @@ Search matches retain their stable entry `sequence` and include `part_index` and
 `field` hints for the first matching field in that projected message. These let
 clients open folded tool content directly; the snippet is a preview, not a source
 location. Literal queries can match prose, tool titles, names, inputs and outputs.
+
+## Find when the tools ran
+
+The session trace lists each turn and its tool calls with their start, end and state. It never
+returns the input or the output of a tool.
+
+```sh
+compozy session trace <session-id> --limit 50
+compozy session trace <session-id> --since 2026-01-15T09:00:00Z -o json
+```
+
+The HTTP and UDS route is `GET /api/workspaces/{workspace_id}/sessions/{session_id}/trace`. Agents
+use `compozy__session_trace` with `session_id` and optional `workspace`, `limit`, `before`, `after`,
+`since` and `until`.
+
+A page has the newest calls. `limit` counts calls, and turns without a call. The default is 200 and
+the maximum is 1000. Send `next_before` as `before` to get older calls. Send `next_after` as `after`
+to get only the calls that changed, and repeat while `has_more` is true. To merge the answers, use
+the turn ID and the call ID, and keep the item with the higher `changed_sequence`. An answer with
+`reset: true` replaces all earlier pages, because the history was cleared, rewound or archived.
+
+| `status`     | Meaning                                                           |
+| ------------ | ----------------------------------------------------------------- |
+| `running`    | The turn still runs and the call has no result                    |
+| `done`       | The call returned a result                                        |
+| `failed`     | The call returned an error                                        |
+| `stopped`    | The turn was interrupted, was cancelled or failed before a result |
+| `background` | The provider continues the work after the turn                    |
+| `unknown`    | The turn ended normally and no result exists                      |

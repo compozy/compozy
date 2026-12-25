@@ -61,21 +61,6 @@ func (m *Manager) buildResumeReplay(
 		return "", 0, errors.New("session: resume replay event recorder is not available")
 	}
 
-	messages, hasRewindBaseline, err := conversationRewindReplayBaseline(ctx, recorder)
-	if err != nil {
-		return "", 0, err
-	}
-	if !hasRewindBaseline {
-		events, queryErr := recorder.Query(ctx, store.EventQuery{Archive: store.EventArchiveUnarchived})
-		if queryErr != nil {
-			return "", 0, fmt.Errorf("session: query persisted events for resume replay: %w", queryErr)
-		}
-		messages, err = transcript.Assemble(events)
-		if err != nil {
-			return "", 0, fmt.Errorf("session: assemble persisted resume replay: %w", err)
-		}
-	}
-	messages = transcript.Prune(messages, transcript.PruneOptions{Dedup: true})
 	// A derived child carries its immutable imported context in front of its own
 	// history on every rebuild, flattened into one replay array.
 	imported := session.importedContextSnapshot()
@@ -83,12 +68,19 @@ func (m *Manager) buildResumeReplay(
 	if err != nil {
 		return "", 0, err
 	}
-	if len(importedMessages) > 0 {
-		messages = append(importedMessages, messages...)
-	}
 	options, err := m.resolveRebuildReplayContext(ctx, session, imported, rebuild)
 	if err != nil {
 		return "", 0, err
+	}
+	messages, hasRewindBaseline, err := readResumeReplayMessages(ctx, recorder, m.deriveBudget(options.workspace))
+	if err != nil {
+		return "", 0, err
+	}
+	if hasRewindBaseline && len(messages) == 0 && len(importedMessages) == 0 {
+		return "", 0, nil
+	}
+	if len(importedMessages) > 0 {
+		messages = append(importedMessages, messages...)
 	}
 	return m.renderBoundedResumeReplay(session, messages, imported, options)
 }
@@ -234,37 +226,58 @@ func renderResumeReplay(
 	return strings.Join(sections, "\n\n")
 }
 
+// readResumeReplayMessages returns the replay messages of a session and reports whether they start
+// at a rewind baseline. It loads payloads only for the messages that can fit the budget.
+func readResumeReplayMessages(
+	ctx context.Context,
+	recorder EventRecorder,
+	budget replayBudget,
+) ([]transcript.Message, bool, error) {
+	baseline, covered, hasRewindBaseline, err := conversationRewindReplayBaseline(ctx, recorder)
+	if err != nil {
+		return nil, hasRewindBaseline, err
+	}
+	shapes, err := recorder.Query(ctx, store.EventQuery{
+		Archive: store.EventArchiveUnarchived, ReplayShape: true, AfterSequence: covered,
+	})
+	if err != nil {
+		return nil, hasRewindBaseline, fmt.Errorf("session: query persisted events for resume replay: %w", err)
+	}
+	cut := covered
+	if len(shapes) > 0 {
+		cut = shapes[len(shapes)-1].Sequence
+	}
+	messages, _, err := readReplayWindow(ctx, recorder, replayWindow{
+		baseline: baseline, shapes: shapes, events: shapes, cut: cut, budget: budget, exactCopies: true,
+	})
+	if err != nil {
+		return nil, hasRewindBaseline, fmt.Errorf("session: assemble persisted resume replay: %w", err)
+	}
+	return messages, hasRewindBaseline, nil
+}
+
+// conversationRewindReplayBaseline returns the messages that a rewind retained and the last sequence
+// that they cover.
 func conversationRewindReplayBaseline(
 	ctx context.Context,
 	recorder EventRecorder,
-) ([]transcript.Message, bool, error) {
+) ([]transcript.Message, int64, bool, error) {
 	_, ok := recorder.(store.ConversationRewindReader)
 	if !ok {
-		return nil, false, nil
+		return nil, 0, false, nil
 	}
 	state, found, err := refreshStaleConversationRewindBaseline(ctx, recorder)
 	if err != nil {
-		return nil, false, fmt.Errorf("session: read conversation rewind replay state: %w", err)
+		return nil, 0, false, fmt.Errorf("session: read conversation rewind replay state: %w", err)
 	}
 	if !found {
-		return nil, false, nil
+		return nil, 0, false, nil
 	}
 	var messages []transcript.Message
 	if err := json.Unmarshal([]byte(state.MessagesJSON), &messages); err != nil {
-		return nil, true, fmt.Errorf("session: decode conversation rewind replay baseline: %w", err)
+		return nil, 0, true, fmt.Errorf("session: decode conversation rewind replay baseline: %w", err)
 	}
-	events, err := recorder.Query(ctx, store.EventQuery{
-		AfterSequence: state.CoveredThroughSequence,
-		Archive:       store.EventArchiveUnarchived,
-	})
-	if err != nil {
-		return nil, true, fmt.Errorf("session: query conversation rewind replay suffix: %w", err)
-	}
-	suffix, err := transcript.Assemble(events)
-	if err != nil {
-		return nil, true, fmt.Errorf("session: assemble conversation rewind replay suffix: %w", err)
-	}
-	return append(messages, suffix...), true, nil
+	return messages, state.CoveredThroughSequence, true, nil
 }
 
 func promptWithResumeReplay(replayBlock string, message string) string {

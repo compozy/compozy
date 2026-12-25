@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -155,6 +157,52 @@ func TestManagerLaterLifecycle(t *testing.T) {
 		defer cancelDelete()
 		if err := h.manager.Delete(deleteCtx, parent.ID); err != nil {
 			t.Fatalf("Delete() after canceled Later move = %v", err)
+		}
+	})
+
+	t.Run("Should refuse Later before releasing a live main, its child or its monitor", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db := newMentionHarness(t)
+		releaser := &recordingLaterReleaser{}
+		h.manager.SetLaterProcessReleaser(releaser)
+		main := createSession(t, h)
+		child, err := h.manager.Spawn(ctx, &SpawnOpts{ParentSessionID: main.ID, AgentName: "coder", TTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: main.Info().ProfileID, AgentName: main.Info().AgentName, WorkspaceID: h.workspaceID,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main.ID, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		monitors := newMoveMonitorService(t, db, h.manager, time.Now().UTC())
+		timer, err := monitors.Create(ctx, monitor.Spec{
+			SessionID: main.ID, WorkspaceID: h.workspaceID, ProfileID: main.Info().ProfileID,
+			Kind: monitor.KindTimer, Description: "Check build", Delay: time.Hour,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = h.manager.MoveToLater(ctx, h.workspaceID, main.ID, LaterRequest{})
+		if !errors.Is(err, ErrSessionLaterInstanceMain) {
+			t.Fatalf("MoveToLater(main) = %v", err)
+		}
+		for _, id := range []string{main.ID, child.ID} {
+			info, err := h.manager.Status(ctx, id)
+			if err != nil || info.State != StateActive || info.Later != nil {
+				t.Fatalf("session %s after refusal = %+v, %v", id, info, err)
+			}
+		}
+		if ids := releaser.terminatedIDs(); len(ids) != 0 || h.notifier.stoppedCount() != 0 {
+			t.Fatalf("released %v, stopped %d", ids, h.notifier.stoppedCount())
+		}
+		rows, err := db.LoadMonitors(ctx)
+		if err != nil || len(rows) != 1 || rows[0].Monitor.ID != timer.ID ||
+			rows[0].Monitor.Status != monitor.StatusActive {
+			t.Fatalf("monitors after refusal = %+v, %v", rows, err)
 		}
 	})
 

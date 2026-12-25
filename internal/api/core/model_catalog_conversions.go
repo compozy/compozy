@@ -22,10 +22,6 @@ func ProviderModelPayloadFromModel(model modelcatalog.Model) contract.ProviderMo
 	return modelcatalogprojection.ProviderModel(model)
 }
 
-func SourceRefPayloadsFromRefs(refs []modelcatalog.SourceRef) []contract.ModelCatalogSourceRefPayload {
-	return modelcatalogprojection.SourceRefs(refs)
-}
-
 func SourceStatusPayloadsFromStatuses(
 	statuses []modelcatalog.SourceStatus,
 ) []contract.ModelCatalogSourceStatusPayload {

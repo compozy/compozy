@@ -1,3 +1,6 @@
+import { worktreePhaseLabel } from "../lib/session-environment-target";
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { CheckIcon, FileDiffIcon, GitBranchPlusIcon, PlusIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -31,6 +34,8 @@ interface SessionWorktreeForkDialogProps {
   isPending?: boolean;
   /** Verbatim daemon reason. Present ⇒ the fork cannot run right now. */
   blockedReason?: string;
+  /** Why the last fork failed. The dialog stays open for another try. */
+  error?: string;
   onNewWorktree?: () => void;
   materialization?: WorktreeMaterialization;
 }
@@ -66,9 +71,12 @@ export function SessionWorktreeForkDialog({
   onConfirm,
   isPending = false,
   blockedReason,
+  error,
   onNewWorktree,
   materialization,
 }: SessionWorktreeForkDialogProps) {
+  const locale = useLocale();
+
   const blocked = Boolean(blockedReason);
   const materializing =
     materialization?.status === "creating" || materialization?.status === "pending";
@@ -80,28 +88,41 @@ export function SessionWorktreeForkDialog({
         <div data-slot="session-fork-body" data-state={blocked ? "blocked" : "default"}>
           <ul className="mb-4" data-slot="session-fork-facts">
             <Fact icon={<PlusIcon aria-hidden="true" />} slot="new-session">
-              A <span className="font-medium text-fg">new session</span> is created in the worktree,
-              starting clean.
+              {m.session_work_a({}, { locale })}{" "}
+              <span className="font-medium text-fg">
+                {m.session_work_new_session({}, { locale })}
+              </span>{" "}
+              {m.session_work_is_created_in_the_worktree_starting_clean({}, { locale })}
             </Fact>
             <Fact icon={<CheckIcon aria-hidden="true" />} slot="untouched">
-              This session <span className="font-medium text-fg">stays untouched</span> and keeps
-              running here.
+              {m.session_work_this_session({}, { locale })}{" "}
+              <span className="font-medium text-fg">
+                {m.session_work_stays_untouched({}, { locale })}
+              </span>{" "}
+              {m.session_work_and_keeps_running_here({}, { locale })}
             </Fact>
             <Fact icon={<FileDiffIcon aria-hidden="true" />} slot="changes-stay">
-              Uncommitted changes <span className="font-medium text-fg">stay where they are</span> —
-              nothing moves on disk.
+              {m.session_work_uncommitted_changes({}, { locale })}{" "}
+              <span className="font-medium text-fg">
+                {m.session_work_stay_where_they_are({}, { locale })}
+              </span>{" "}
+              {m.session_work_nothing_moves_on_disk({}, { locale })}
             </Fact>
           </ul>
           <Field data-slot="session-fork-target">
-            <FieldLabel>Target</FieldLabel>
+            <FieldLabel>{m.session_work_target({}, { locale })}</FieldLabel>
             <WorktreeRefSelect
-              ariaLabel="Fork target worktree"
+              ariaLabel={m.session_work_fork_target_worktree({}, { locale })}
               disabled={blocked || isPending || materializing}
               footer={
                 onNewWorktree ? (
-                  <CommandItem onSelect={onNewWorktree} value="new worktree">
+                  <CommandItem
+                    onSelect={onNewWorktree}
+                    value={m.session_work_new_worktree({}, { locale: "en" })}
+                    keywords={[m.session_work_new_worktree({}, { locale })]}
+                  >
                     <PlusIcon aria-hidden="true" className="size-3" />
-                    New worktree…
+                    {m.session_work_new_worktree_2({}, { locale })}
                   </CommandItem>
                 ) : undefined
               }
@@ -114,35 +135,43 @@ export function SessionWorktreeForkDialog({
               <FieldDescription className="flex items-center gap-2">
                 <WorktreeStateChip state="pending" />
                 <span className="font-mono text-mono-id">
-                  {materialization?.phase ?? "creating"}
+                  {worktreePhaseLabel(materialization?.phase, locale) ??
+                    m.session_work_phase_creating({}, { locale })}
                 </span>
                 <Button onClick={materialization?.cancel} size="sm" type="button" variant="ghost">
-                  Cancel
+                  {m.session_work_cancel({}, { locale })}
                 </Button>
               </FieldDescription>
             ) : null}
             {materialization?.status === "failed" ? (
               <FieldError className="flex items-center gap-2">
-                <span>{materialization.error ?? "Worktree creation failed."}</span>
+                <span>
+                  {materialization.error ?? m.session_work_worktree_creation_failed({}, { locale })}
+                </span>
                 <Button onClick={materialization.retry} size="sm" type="button" variant="ghost">
-                  Retry
+                  {m.session_work_retry({}, { locale })}
                 </Button>
               </FieldError>
             ) : null}
           </Field>
         </div>
       }
-      cancelLabel="Cancel"
+      cancelButtonProps={{ disabled: isPending }}
+      cancelLabel={m.session_work_cancel({}, { locale })}
       confirmButtonProps={{ disabled: blocked || materializing || targetWorktreeId === "" }}
       confirmIcon={GitBranchPlusIcon}
-      confirmLabel="Fork session"
+      confirmLabel={m.session_work_fork_session({}, { locale })}
+      error={error}
       isPending={isPending}
       note={blockedReason}
       noteTone={blocked ? "warning" : "neutral"}
       onConfirm={onConfirm}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Fork “${sessionTitle}” to a worktree?`}
+      title={m.session_work_fork_session_title_to_a_worktree(
+        { session_title: sessionTitle },
+        { locale }
+      )}
       tone={blocked ? "neutral" : "brand"}
     />
   );

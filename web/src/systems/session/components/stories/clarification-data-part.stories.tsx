@@ -1,7 +1,7 @@
+import type { AgentEventPayload } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { CenteredSurface } from "@/storybook/story-layout";
-import type { AgentEventPayload } from "@/systems/session";
 
 import { ClarificationDataPart } from "../clarification-data-part";
 

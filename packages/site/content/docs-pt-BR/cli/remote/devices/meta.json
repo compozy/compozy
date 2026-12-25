@@ -1,0 +1,4 @@
+{
+    "title": "Dispositivos",
+    "pages": ["index", "approve", "deny", "list", "revoke", "scopes"]
+}

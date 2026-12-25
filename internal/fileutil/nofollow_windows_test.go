@@ -292,6 +292,24 @@ func createWindowsJunction(t *testing.T, link string, target string) {
 // Invariant: private I/O uses the held object's owner and ACL, never synthetic POSIX bits.
 func TestWindowsPrivateFiles(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resolve only a local volume device before the no-follow walk", func(t *testing.T) {
+		t.Parallel()
+		if root := windowsLocalVolume("\\Device\\HarddiskVolume12"); root != "\\Device\\HarddiskVolume12\\" {
+			t.Fatalf("unexpected volume root %q", root)
+		}
+		for _, target := range []string{"\\Device\\HarddiskVolume", "\\Device\\HarddiskVolume1\\tmp", "\\??\\C:\\dir", "\\Device\\Mup"} {
+			if root := windowsLocalVolume(target); root != "" {
+				t.Fatalf("unexpected device root %q for %q", root, target)
+			}
+		}
+		volume := filepath.VolumeName(os.Getenv("SystemRoot"))
+		if len(volume) == 2 {
+			root := windowsVolumeRoot(volume + "\\")
+			if !strings.HasPrefix(root, "\\Device\\HarddiskVolume") {
+				t.Fatalf("expected a local disk volume, got %q", root)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, sddl, wantError string
 		allowed               bool
@@ -376,6 +394,52 @@ func TestWindowsPrivateFiles(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should restrict an owned directory and file and leave the public parent alone", func(t *testing.T) {
+		t.Parallel()
+		parent := t.TempDir()
+		if output, err := exec.Command("icacls", parent, "/grant", "*S-1-1-0:(OI)(CI)R").
+			CombinedOutput(); err != nil {
+			t.Fatalf("grant: %v: %s", err, output)
+		}
+		before, err := windows.GetNamedSecurityInfo(parent, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		directory := filepath.Join(parent, "owned")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		inside, beside := filepath.Join(directory, "secret"), filepath.Join(parent, "secret")
+		for _, path := range []string{inside, beside} {
+			if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadPrivateFile(path); !errors.Is(err, ErrNotPrivate) {
+				t.Fatalf("ReadPrivateFile(%s) = %v, want ErrNotPrivate", filepath.Base(path), err)
+			}
+		}
+		if err := SetPrivatePermissions(directory, 0o700); err != nil {
+			t.Fatalf("SetPrivatePermissions(directory) = %v", err)
+		}
+		if err := SetPrivatePermissions(beside, 0o600); err != nil {
+			t.Fatalf("SetPrivatePermissions(file) = %v", err)
+		}
+		if err := AtomicWritePrivateFile(inside, []byte("replaced")); err != nil {
+			t.Fatalf("AtomicWritePrivateFile() = %v", err)
+		}
+		for path, want := range map[string]string{inside: "replaced", beside: "private"} {
+			if got, err := ReadPrivateFile(path); err != nil || string(got) != want {
+				t.Fatalf("ReadPrivateFile() = %q, %v; want %q", got, err, want)
+			}
+		}
+		after, err := windows.GetNamedSecurityInfo(parent, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before.String() != after.String() {
+			t.Fatal("restricting an entry changed the ACL of its parent")
+		}
+	})
 	t.Run("Should refuse publication into a public directory without changing existing bytes", func(t *testing.T) {
 		t.Parallel()
 		directory := t.TempDir()

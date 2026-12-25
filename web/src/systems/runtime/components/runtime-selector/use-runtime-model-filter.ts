@@ -3,7 +3,9 @@
  * runtime selector's list builder and its shared favorites. Values are `provider/model` and
  * `provider/*` strings.
  */
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type KeyboardEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { runtimeModelKey } from "./model-key";
 import { activeRowIndex, type RailFilter, type RuntimeGroupModel } from "./runtime-list-model";
@@ -41,6 +43,8 @@ export function useRuntimeModelFilter({
   onChange,
   initialRail = "all",
 }: RuntimeModelFilterArgs) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [rail, setRail] = useState<RailFilter>(initialRail);
   // The highlighted row, by occurrence: a toggle pins or unpins rows and shifts every index, and a
@@ -53,14 +57,17 @@ export function useRuntimeModelFilter({
     new Set(models.map(model => runtimeModelKey(model.provider, model.id)))
   );
   const selected = new Set(values);
-  const list = runtimeModelFilterList({
-    providers,
-    models,
-    query,
-    rail,
-    favorites: favorites.favorites,
-    selected,
-  });
+  const list = runtimeModelFilterList(
+    {
+      providers,
+      models,
+      query,
+      rail,
+      favorites: favorites.favorites,
+      selected,
+    },
+    locale
+  );
   const providerRail = rail !== "all" && rail !== "fav" && !list.searching ? rail : null;
   const highlight = activeRowIndex(list.flatRows, activeRow);
   const setHighlight = (index: number) => {
@@ -95,7 +102,7 @@ export function useRuntimeModelFilter({
     /** Arrows move the row, Enter toggles it. */
     handleSearchKey: (event: KeyboardEvent<HTMLInputElement>) => {
       const count = list.flatRows.length;
-      if (count === 0) return;
+      if (count === 0 || isImeKey(event)) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setHighlight(steppedRow(highlight, event.key === "ArrowDown" ? 1 : -1, count));

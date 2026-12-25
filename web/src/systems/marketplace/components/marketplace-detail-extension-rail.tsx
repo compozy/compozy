@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { SlidersHorizontal, Wrench } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -15,6 +18,8 @@ import {
   extensionTrustFacts,
   VerifiedMark,
 } from "@/systems/extensions";
+
+const DEFAULT_PROFILE_ID = "default";
 
 interface MarketplaceExtensionManageCardProps {
   extension: ExtensionEntry;
@@ -35,12 +40,14 @@ function MarketplaceExtensionManageCard({
   onToggleEnabled,
   togglePending,
 }: MarketplaceExtensionManageCardProps) {
-  const status = extensionStatusWord(extension);
+  const locale = useLocale();
+
+  const status = extensionStatusWord(extension, locale);
   return (
     <MarketplaceDetailRailCard
       icon={SlidersHorizontal}
       summary={<span data-testid="marketplace-extension-status-word">{status}</span>}
-      title="Manage"
+      title={m.marketplace_manage({}, { locale })}
     >
       <MarketplaceDetailExtensionActions
         extension={extension}
@@ -52,28 +59,38 @@ function MarketplaceExtensionManageCard({
         togglePending={togglePending}
       />
       <div className="px-3.5">
-        <PropertyRow label="Installed in">{extensionPlacementWord(extension)}</PropertyRow>
+        <PropertyRow label={m.marketplace_installed_in({}, { locale })}>
+          {extensionPlacementWord(extension, locale)}
+        </PropertyRow>
       </div>
     </MarketplaceDetailRailCard>
   );
 }
 
 /** One plain status word for the Manage summary: Off, Running, On, or Having trouble. */
-function extensionStatusWord(extension: ExtensionEntry): string {
-  if (!extension.enabled) return "Off";
+function extensionStatusWord(extension: ExtensionEntry, locale = getLocale()): string {
+  if (!extension.enabled) return m.marketplace_off({}, { locale });
   const troubled =
     extension.consecutive_failures > 0 ||
     Boolean(extension.failure_code) ||
     (Boolean(extension.health) && extension.health !== "healthy");
   if (troubled)
-    return extension.restart_backoff_ms > 0 ? "Having trouble · restarting" : "Having trouble";
-  return extension.daemon_running ? "Running" : "On";
+    return extension.restart_backoff_ms > 0
+      ? m.marketplace_having_trouble_restarting({}, { locale })
+      : m.marketplace_having_trouble({}, { locale });
+  return extension.daemon_running
+    ? m.marketplace_running({}, { locale })
+    : m.marketplace_on({}, { locale });
 }
 
-function extensionPlacementWord(extension: ExtensionEntry): string {
-  const profile = extension.profile || "default";
-  const where = extension.workspace_id ? "This project" : "All projects";
-  return profile === "default" ? where : `${where} · profile ${profile}`;
+function extensionPlacementWord(extension: ExtensionEntry, locale = getLocale()): string {
+  const profile = extension.profile || DEFAULT_PROFILE_ID;
+  const where = extension.workspace_id
+    ? m.marketplace_this_project({}, { locale })
+    : m.marketplace_all_projects({}, { locale });
+  return profile === DEFAULT_PROFILE_ID
+    ? where
+    : m.marketplace_where_profile_profile({ where, profile }, { locale });
 }
 
 /**
@@ -89,26 +106,28 @@ function MarketplaceExtensionAdvancedCard({
   extension: ExtensionEntry;
   facts: ReturnType<typeof extensionTrustFacts>;
 }) {
+  const locale = useLocale();
+
   return (
     <MarketplaceDetailRailCard
       data-testid="marketplace-extension-advanced"
       defaultOpen={false}
       icon={Wrench}
-      title="Advanced"
+      title={m.marketplace_advanced({}, { locale })}
     >
       <MarketplaceExtensionRuntimeRows extension={extension} facts={facts} />
       <MarketplaceExtensionProvenanceRows extension={extension} facts={facts} />
-      <MarketplaceRailGroup title="Package">
-        <PropertyRow label="Entry ID" mono>
+      <MarketplaceRailGroup title={m.marketplace_package({}, { locale })}>
+        <PropertyRow label={m.marketplace_entry_id({}, { locale })} mono>
           {data.entry.entry_id}
         </PropertyRow>
         {extension.workspace_id ? (
-          <PropertyRow label="Project ID" mono>
+          <PropertyRow label={m.marketplace_project_id({}, { locale })} mono>
             {extension.workspace_id}
           </PropertyRow>
         ) : null}
-        <PropertyRow label="Profile" mono>
-          {extension.profile || "default"}
+        <PropertyRow label={m.marketplace_profile({}, { locale })} mono>
+          {extension.profile || DEFAULT_PROFILE_ID}
         </PropertyRow>
       </MarketplaceRailGroup>
     </MarketplaceDetailRailCard>
@@ -134,8 +153,10 @@ function MarketplaceExtensionRuntimeRows({
   extension: ExtensionEntry;
   facts: ReturnType<typeof extensionTrustFacts>;
 }) {
+  const locale = useLocale();
+
   return (
-    <MarketplaceRailGroup title="Status">
+    <MarketplaceRailGroup title={m.marketplace_status({}, { locale })}>
       <div data-testid="marketplace-extension-runtime">
         <PropertyRow
           editor={
@@ -144,7 +165,7 @@ function MarketplaceExtensionRuntimeRows({
               {extension.state}
             </Pill>
           }
-          label="State"
+          label={m.marketplace_state({}, { locale })}
         />
         {extension.health ? (
           <PropertyRow
@@ -154,7 +175,7 @@ function MarketplaceExtensionRuntimeRows({
                 {extension.health}
               </Pill>
             }
-            label="Health"
+            label={m.marketplace_health({}, { locale })}
           />
         ) : null}
         {extension.health_message ? (
@@ -162,13 +183,13 @@ function MarketplaceExtensionRuntimeRows({
             {extension.health_message}
           </p>
         ) : null}
-        <PropertyRow label="Process ID" mono>
+        <PropertyRow label={m.marketplace_process_id({}, { locale })} mono>
           {extension.pid ? String(extension.pid) : "—"}
         </PropertyRow>
-        <PropertyRow label="Uptime" mono>
-          {formatUptimeSeconds(extension.uptime_seconds)}
+        <PropertyRow label={m.marketplace_uptime({}, { locale })} mono>
+          {formatUptimeSeconds(extension.uptime_seconds, locale)}
         </PropertyRow>
-        <PropertyRow label="Failures" mono>
+        <PropertyRow label={m.marketplace_failures({}, { locale })} mono>
           <span
             className={extension.consecutive_failures > 0 ? "text-destructive" : undefined}
             data-testid="extension-consecutive-failures"
@@ -176,9 +197,15 @@ function MarketplaceExtensionRuntimeRows({
             {String(extension.consecutive_failures)}
           </span>
         </PropertyRow>
-        <PropertyRow label="Backoff" mono valueTitle="Restart backoff">
+        <PropertyRow
+          label={m.marketplace_backoff({}, { locale })}
+          mono
+          valueTitle={m.marketplace_restart_backoff({}, { locale })}
+        >
           <span data-testid="extension-restart-backoff">
-            {extension.restart_backoff_ms > 0 ? `${extension.restart_backoff_ms} ms` : "none"}
+            {extension.restart_backoff_ms > 0
+              ? `${extension.restart_backoff_ms} ms`
+              : m.marketplace_no_restart_backoff({}, { locale })}
           </span>
         </PropertyRow>
         {extension.failure_code ? (
@@ -188,16 +215,23 @@ function MarketplaceExtensionRuntimeRows({
                 {extension.failure_code}
               </Pill>
             }
-            label="Failure code"
+            label={m.marketplace_failure_code({}, { locale })}
           />
         ) : null}
         {facts.originPath ? (
-          <PropertyRow label="Origin" mono valueTitle={facts.originPath}>
+          <PropertyRow
+            label={m.marketplace_origin({}, { locale })}
+            mono
+            valueTitle={facts.originPath}
+          >
             <span data-testid="extension-origin-path">{facts.originPath}</span>
           </PropertyRow>
         ) : null}
         {extension.generation_hash ? (
-          <PropertyRow editor={<MonoId value={extension.generation_hash} />} label="Generation" />
+          <PropertyRow
+            editor={<MonoId value={extension.generation_hash} />}
+            label={m.marketplace_generation({}, { locale })}
+          />
         ) : null}
       </div>
     </MarketplaceRailGroup>
@@ -211,9 +245,11 @@ function MarketplaceExtensionProvenanceRows({
   extension: ExtensionEntry;
   facts: ReturnType<typeof extensionTrustFacts>;
 }) {
+  const locale = useLocale();
+
   const provenance = extension.provenance;
   return (
-    <MarketplaceRailGroup title="Provenance">
+    <MarketplaceRailGroup title={m.marketplace_provenance({}, { locale })}>
       <div
         className="flex flex-wrap items-center gap-1.5 py-1.5"
         data-testid="extension-trust-badges"
@@ -221,11 +257,11 @@ function MarketplaceExtensionProvenanceRows({
         <ExtensionFormatBadge format={extension.format} />
         <ExtensionTrustBadges facts={facts} showRegistryTier={false} showSource />
       </div>
-      <PropertyRow label="Installed from" mono>
+      <PropertyRow label={m.marketplace_installed_from({}, { locale })} mono>
         {provenance?.installed_from ?? extension.source}
       </PropertyRow>
       <PropertyRow
-        label="Source"
+        label={m.marketplace_source({}, { locale })}
         mono
         valueTitle={provenance?.source_url ?? provenance?.slug ?? extension.source}
       >
@@ -235,7 +271,7 @@ function MarketplaceExtensionProvenanceRows({
         editor={
           provenance?.checksum_sha256 ? <MonoId value={provenance.checksum_sha256} /> : undefined
         }
-        label="Checksum"
+        label={m.marketplace_checksum({}, { locale })}
       >
         {provenance?.checksum_sha256 ? undefined : "—"}
       </PropertyRow>
@@ -247,10 +283,12 @@ function MarketplaceExtensionProvenanceRows({
             size="xs"
             tone={facts.digestMatched ? "info" : "neutral"}
           >
-            {facts.digestMatched ? "digest matched" : "no digest recorded"}
+            {facts.digestMatched
+              ? m.marketplace_digest_matched({}, { locale })
+              : m.marketplace_no_digest_recorded({}, { locale })}
           </Pill>
         }
-        label="Archive"
+        label={m.marketplace_archive({}, { locale })}
       />
       <PropertyRow
         editor={
@@ -261,14 +299,16 @@ function MarketplaceExtensionProvenanceRows({
               size="xs"
               tone={facts.checksumVerified ? "success" : "neutral"}
             >
-              {facts.checksumVerified ? "verified" : "not pinned"}
+              {facts.checksumVerified
+                ? m.marketplace_verified({}, { locale })
+                : m.marketplace_not_pinned({}, { locale })}
             </Pill>
             <VerifiedMark verified={facts.checksumVerified} />
           </span>
         }
-        label="Curated checksum"
+        label={m.marketplace_curated_checksum({}, { locale })}
       />
-      <PropertyRow label="Registry tier" mono>
+      <PropertyRow label={m.marketplace_registry_tier({}, { locale })} mono>
         {facts.registryTier ?? "—"}
       </PropertyRow>
     </MarketplaceRailGroup>

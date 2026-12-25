@@ -1,9 +1,13 @@
+import { baseLocale, getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { BootstrapEvent } from "../bootstrap/bootstrap-event";
 import type { BootProgress, ShellSnapshot } from "../state/app-state";
 import { publicSafeText } from "../state/public-safe-text";
 
+/** The stage that checks interrupted sessions after the data upgrade. */
+const SESSION_RECOVERY = "session_recovery";
 /** Migration stages whose unit is a session database; every other stage counts records. */
-const SESSION_MIGRATIONS = new Set(["session_history_upgrade"]);
+const SESSION_MIGRATIONS = new Set(["session_history_upgrade", SESSION_RECOVERY]);
 
 function skewSnapshot(event: BootstrapEvent): ShellSnapshot | null {
   if (!event.compatibility) return null;
@@ -22,30 +26,32 @@ const NAMED_UNKNOWN_KEYS = 5;
  * Says what is wrong with the config file and where, from the typed failure. A failure with no
  * typed cause keeps the bootstrap's own message.
  */
-function configFailureMessage(event: BootstrapEvent): string {
+function configFailureMessage(event: BootstrapEvent, locale: Locale): string {
   const config = event.config;
   const path = config?.path?.trim() || "config.toml";
   const keys = config?.unknown_keys ?? [];
   if (keys.length > 0) {
     const named = keys.slice(0, NAMED_UNKNOWN_KEYS).join(", ");
     const rest = keys.length - NAMED_UNKNOWN_KEYS;
-    const list = rest > 0 ? `${named} and ${rest} more` : named;
+    const list = rest > 0 ? m.desktop_boot_rest({ named, rest }, { locale }) : named;
     return keys.length === 1
-      ? `Your config file has a setting CompozyOS does not recognize: ${list}. Remove or rename it in ${path}, then try again.`
-      : `Your config file has settings CompozyOS does not recognize: ${list}. Remove or rename them in ${path}, then try again.`;
+      ? m.desktop_boot_unknown_setting({ list, path }, { locale })
+      : m.desktop_boot_unknown_settings({ list, path }, { locale });
   }
   if (config?.line !== undefined) {
-    const column = config.column === undefined ? "" : `, column ${config.column}`;
-    return `Your config file is not valid TOML at line ${config.line}${column}. Fix ${path}, then try again.`;
+    const column =
+      config.column === undefined
+        ? ""
+        : m.desktop_boot_column({ column: config.column }, { locale });
+    return m.desktop_boot_invalid_config({ line: config.line, column, path }, { locale });
   }
   return event.message;
 }
 
 /** The bootstrap gave up waiting for another process's runtime update, restart or start. */
 const MUTATION_BUSY = "mutation-in-progress";
-const DATA_SAFE = "Your data is safe and unchanged.";
 
-function formatBytes(bytes: number): string {
+function formatBytes(bytes: number, locale: Locale): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB", "TB"] as const;
   let value = bytes / 1024;
@@ -55,28 +61,31 @@ function formatBytes(bytes: number): string {
     index += 1;
   }
   const rounded =
-    value >= 100 ? Math.round(value).toString() : value.toFixed(1).replace(/\.0$/u, "");
+    value >= 100
+      ? Math.round(value).toString()
+      : value.toLocaleString(locale, { maximumFractionDigits: 1 });
   return `${rounded} ${units[index]}`;
 }
 
-function upgradeFailureMessage(event: BootstrapEvent): string {
+function upgradeFailureMessage(event: BootstrapEvent, locale: Locale): string {
+  const safe = m.desktop_boot_safe({}, { locale });
   const upgrade = event.upgrade;
   if (!upgrade) return event.message;
   switch (upgrade.code) {
     case "database_upgrade_disk_space": {
       const location = upgrade.path?.trim();
       if (upgrade.required_bytes !== undefined && upgrade.required_bytes > 0) {
-        const needed = formatBytes(upgrade.required_bytes);
+        const needed = formatBytes(upgrade.required_bytes, locale);
         return location
-          ? `CompozyOS needs ${needed} free in ${location} to finish updating. ${DATA_SAFE} Free up space, then try again.`
-          : `CompozyOS needs ${needed} free to finish updating. ${DATA_SAFE} Free up space, then try again.`;
+          ? m.desktop_boot_disk_location({ needed, location, safe }, { locale })
+          : m.desktop_boot_disk({ needed, safe }, { locale });
       }
-      return `CompozyOS needs more free disk space to finish updating. ${DATA_SAFE} Free up space, then try again.`;
+      return m.desktop_boot_more_space({ safe }, { locale });
     }
     case "database_in_use":
-      return `${DATA_SAFE} Close other CompozyOS apps and terminal commands, then try again.`;
+      return m.desktop_boot_close({ safe }, { locale });
     default:
-      return `${DATA_SAFE} Save a report and send it to the CompozyOS team.`;
+      return m.desktop_boot_send({ safe }, { locale });
   }
 }
 
@@ -91,7 +100,8 @@ function failureCode(event: BootstrapEvent): string {
       return "provision_permission";
     }
     if (/no space|disk full/iu.test(event.message)) return "provision_disk_space";
-    return "provision_network";
+    // The app brings the runtime, so no other failure of this phase is about the network. An
+    // older CLI refuses an app record with a new code, so the failure keeps a known one.
   }
   if (event.phase === "attach" || event.phase === "ready") return "runtime_unhealthy";
   return "runtime_start_failed";
@@ -117,11 +127,11 @@ function versions(
   };
 }
 
-function failureMessage(event: BootstrapEvent): string {
-  if (event.upgrade) return upgradeFailureMessage(event);
-  if (event.config) return configFailureMessage(event);
+function failureMessage(event: BootstrapEvent, locale: Locale): string {
+  if (event.upgrade) return upgradeFailureMessage(event, locale);
+  if (event.config) return configFailureMessage(event, locale);
   if (event.classification === MUTATION_BUSY) {
-    return "Another CompozyOS update or restart is still running. Wait for it to finish, then try again.";
+    return m.desktop_boot_update_lock({}, { locale });
   }
   return event.message;
 }
@@ -151,7 +161,20 @@ function migrationWork(event: BootstrapEvent): Partial<ShellSnapshot> {
     ...(event.migration === undefined
       ? {}
       : { work: SESSION_MIGRATIONS.has(event.migration) ? "sessions" : "records" }),
+    // The check is a runtime step and no upgrade, so the window names the step.
+    ...(event.migration === SESSION_RECOVERY
+      ? { boot: { readiness: "starting", step: "bootSessionRepair" } }
+      : {}),
   };
+}
+
+/** An announced data upgrade stays the current step while the new runtime replaces the previous one. */
+function provisionStage(
+  event: BootstrapEvent,
+  previous: ShellSnapshot | undefined
+): "verify" | "migrate" | "install" {
+  if (event.status === "completed") return "verify";
+  return event.readiness && previous?.stage === "migrate" ? "migrate" : "install";
 }
 
 export function bootstrapSnapshot(
@@ -174,15 +197,26 @@ export function bootstrapSnapshot(
         : reached;
     const upgradePath = event.upgrade?.path?.trim();
     const upgradeStep = event.upgrade?.step?.trim();
+    const locale = getLocale();
     return {
       state: "error",
       ...(attempt === undefined ? {} : { attempt }),
       ...versions(event, previous),
+      ...(locale !== baseLocale
+        ? {
+            boot: {
+              failure: publicSafeText(
+                failureMessage(event, locale),
+                m.desktop_boot_runtime_start_failed({}, { locale })
+              ),
+            },
+          }
+        : {}),
       error: {
         code: failureCode(event),
         safe_message: publicSafeText(
-          failureMessage(event),
-          "The CompozyOS runtime could not start."
+          failureMessage(event, baseLocale),
+          m.desktop_boot_runtime_start_failed({}, { locale: baseLocale })
         ),
         log_path: logPath,
         ...(event.upgrade?.required_bytes === undefined
@@ -215,8 +249,9 @@ export function bootstrapSnapshot(
       }
       return {
         state: "provisioning",
-        stage: event.status === "completed" ? "verify" : "install",
+        stage: provisionStage(event, previous),
         ...versions(event, previous),
+        ...bootProgress(event),
       };
     case "start":
       return {

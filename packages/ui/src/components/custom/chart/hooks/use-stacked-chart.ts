@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { indexAtRatio } from "../trend-chart-model";
 
 interface StackedHover {
@@ -29,7 +30,7 @@ export function useStackedChart(count: number, seriesCount: number) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (count === 0) return;
+    if (count === 0 || hasKeyModifier(event)) return;
     const from = hover.active ?? (event.key === "ArrowLeft" ? count : -1);
     if (event.key === "ArrowRight") inspect(Math.min(count - 1, from + 1));
     else if (event.key === "ArrowLeft") inspect(Math.max(0, from - 1));

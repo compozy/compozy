@@ -71,23 +71,31 @@ func newAccountDeviceRenameCommand(deps commandDeps) *cobra.Command {
 func accountDeviceTable(deps commandDeps, devices []remoteproto.AccountDevice) (string, error) {
 	var output strings.Builder
 	table := tabwriter.NewWriter(&output, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(table, "ID\tNAME\tKIND\tADMIN\tLAST SEEN"); err != nil {
+	if _, err := fmt.Fprintln(table, humanLabel("ID\tNAME\tKIND\tADMIN\tLAST SEEN")); err != nil {
 		return "", err
 	}
 	for _, device := range devices {
 		name := device.Name
 		if device.ThisDevice {
-			name += " (this device)"
+			name += humanLabel(" (this device)")
 		}
-		admin := "no"
+		admin := humanLabel("no")
 		if device.Admin {
-			admin = yesFlagName
+			admin = humanLabel(yesFlagName)
 		}
-		seen := "never"
+		seen := humanLabel("never")
 		if !device.LastSeenAt.IsZero() {
 			seen = accountTokenAge(deps.now().Sub(device.LastSeenAt))
 		}
-		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", device.ID, name, device.Kind, admin, seen); err != nil {
+		if _, err := fmt.Fprintf(
+			table,
+			"%s\t%s\t%s\t%s\t%s\n",
+			device.ID,
+			name,
+			accountDeviceKindLabel(device.Kind),
+			admin,
+			seen,
+		); err != nil {
 			return "", err
 		}
 	}
@@ -95,4 +103,12 @@ func accountDeviceTable(deps commandDeps, devices []remoteproto.AccountDevice) (
 		return "", err
 	}
 	return strings.TrimSuffix(output.String(), "\n"), nil
+}
+
+// accountDeviceKindLabel names a device kind for people. A mobile device reads as Phone.
+func accountDeviceKindLabel(kind string) string {
+	if remoteproto.DeviceKind(kind) == remoteproto.DeviceKindMobile {
+		return humanLabel("Phone")
+	}
+	return humanLabel(kind)
 }

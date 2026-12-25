@@ -6,7 +6,7 @@ persona: Ada
 journey: J-15
 expected: With the official Antigravity CLI on PATH (command agy, argument acp), no [providers.agy] block, and operator-selected approve-all for execution, explicit local login reuses the CLI's shared sign-in and updates the daemon's sign-in verdict, a remote probe reports readiness, and the first prompt persists under agy with an advertised logical model and its own thought_level effort (Hydrogen xhigh on the verified fixture). Narrower host policies refuse native execution before launch without widening permissions. A standalone-only installation is missing_cli with no fallback, logged-out or missing-CLI states give actionable guidance, and nothing triggers automatic login. Under approve-all, provider-native file tools complete individually during the turn; gateway-routed edits in Ask before changes wait for operator approval.
 entry_points: compozy provider auth login agy; compozy provider list; compozy provider auth status agy --remote; compozy session new --agent agy-example
-qa_status: pass
+qa_status: untested
 bug_ids: "#1881"
 fix_status: fixed
 retest_status: verified
@@ -35,6 +35,21 @@ story: As an operator with a Google Antigravity account I sign in once explicitl
 1. In a throwaway workspace with Antigravity signed in, prepare two text files with different contents. Start an `agy` session in Full access (`approve-all`, ACP mode `yolo`). Ask it to read and edit both files and create a third using file tools. Ask it to run `printf QA_TERMINAL` with its terminal tool after the file operations.
 2. Capture `compozy session prompt <id> <message> -o jsonl` and read back `compozy session events <id> -o json`. Match each provider-native file `tool_call` to its own successful `tool_result` by tool call ID. Results should arrive during the turn, before subsequent tool activity or the final reply, without a turn-end batch or `client_*` file calls. Confirm the edits and creation on disk. Verify the terminal call returns `QA_TERMINAL` with its own result.
 3. Note on Ask before changes (`approve-reads`): built-in native `agy acp` rejects `approve-reads` pre-launch (`native_tool_policy_unsupported`); an explicitly gateway-routed agent with ACP client FS enabled preserves pending edit approval (`compozy session approve <id> --request-id <request-id> --decision allow-once`).
+
+## Tool families across ACP providers
+
+1. Repeat the file and terminal steps with `agy`, Codex, Claude and Gemini under their supported permission modes.
+   Add a search, a hosted native call and an external MCP call.
+2. Compare the same actions across providers. Expect consistent icons, verbs and targets for reads, edits, commands and searches.
+   Inspect the inner arguments of hosted calls. Provider wrappers and raw MCP titles must not replace the target.
+3. Compare equivalent static `tool-*` and `dynamic-tool` parts during streaming and after reload.
+   Both show the same category, target, outcome and inspector. Static parts retain their type without an extra `toolName`.
+4. Inspect a successful schema read in a known harness MCP cache outside the workspace.
+   Only the internal reads disclosure contains it. Compare a workspace file at `fixtures/mcp/compozy-hosted-tools/custom.json`.
+   The workspace file, failed reads and historical reads without a trusted root stay visible.
+5. Check automatic approvals in the linked inspector or the turn audit. Keep manual decisions visible.
+   Only Claude and Codex defer eligible hosted permission checks. Antigravity and Gemini retain their normal checks.
+6. Switch between `en` and `pt-BR`. Compare live and settled labels. Preserve provider output and author verbs.
 
 ## Full access file approvals outside the session directory
 
@@ -193,44 +208,47 @@ Durable source receipts and `native-continuity-verdict.json` are linked from the
 This closes the targeted real-continuity leg; the separate round-2 consent addendum closes the
 authentication leg.
 
-## Hosted MCP core builtin deferral (#1969)
+## Swarm setup
 
-Antigravity enforces a tight tool-definition budget across MCP `tools/list` responses and silently
-drops larger tool schemas when `compozy-hosted-tools` advertises the full 300+ native tool catalog
-(reported in #1969 on both standalone `antigravity-acp` and native `agy` 1.5.12). CompozyOS
-therefore launches the hosted MCP proxy with `--defer-builtins` for both native `agy` and
-standalone `antigravity-acp` routes without overriding `tools.hosted_mcp.tool_list_threshold`:
+Run [Interrupted Antigravity setup](ET-swarm.md#interrupted-antigravity-setup).
+Antigravity 1.6.1 can return `end_turn` after it reports a gateway error as assistant text.
+Verify that recovery checks the stored plan before it adds members.
 
-1. Start an `agy` session (native `agy acp` or standalone `antigravity-acp`).
-2. Confirm the hosted MCP proxy receives `--defer-builtins` while leaving any operator-configured
-   `tools.hosted_mcp.tool_list_threshold` untouched.
-3. Confirm core native tools (`compozy__subagent_delegate`, `compozy__subagent_capabilities`,
-   `compozy__skill_view`, `compozy__tool_search`, `compozy__tool_info`, `compozy__session_prompt`,
-   `compozy__monitor_create`, `compozy__terminal_exec`) are advertised eagerly inside the budget
-   and remain callable without returning "tool is not enabled for server compozy-hosted-tools".
-4. Search for a deferred non-core native tool through `compozy__tool_search` and verify whether the
-   active Antigravity runtime activates it dynamically via `notifications/tools/list_changed` (or
-   document CLI/UDS fallback if the runtime does not consume `list_changed`).
+## Hosted MCP catalog for large tool sets (#1969, #2393)
 
-Automated coverage (2026-12-05): `TestHostedMCPToolListProviderGate` subtest
-"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold"
-(`internal/session/provider_lifecycle_test.go`) pins `--defer-builtins` on both native and
-standalone `agy` routes without forcing `tool_list_threshold`, and `TestHostedProxyBudgetedListDelivery`
-subtest "Should expose core builtins eagerly and activate deferred builtins on search"
-(`internal/mcp/hosted_proxy_test.go`) verifies core eager exposure and dynamic activation
-via `compozy__tool_search` against the MCP SDK client. Operator decision (2026-12-06, `Q1 - a`):
-residual risk accepted to ship with automated coverage; live account-backed walkthroughs of steps
-1–4 on real `agy` and `antigravity-acp` remain deferred to a follow-up live verification pass.
+Antigravity can omit large schemas when the hosted list exceeds its tool budget.
+Repeat this scenario with native `agy acp` and standalone `antigravity-acp`.
+
+1. Start an unrestricted session with an enabled external MCP server and the default native tools.
+2. Confirm that the hosted proxy uses `--catalog`. Leave the Claude tool list threshold unchanged.
+3. Inspect `compozy-hosted-tools`. Expect 24 core tools and `compozy__tool_call`.
+4. Call `compozy__skill_view` directly. Confirm that the skill content is available.
+5. Search for a permitted non-core read and inspect its schema with `compozy__tool_info`.
+6. Call `compozy__tool_call` with that canonical `tool_id` and its `arguments`. Verify the read result.
+7. Confirm that discovery caused no `notifications/tools/list_changed` and that the transcript identifies the target.
+8. If the provider requests approval, verify the target ID and arguments before approval.
+
+Check direct calls separately on both routes. The proxy limit does not establish which schemas Antigravity accepts.
+
+1. Give a disposable agent `deny_tools: ["compozy__tool_call"]`. Keep the default native tools and start a new session.
+2. Confirm that `tools/list` omits the router. Record the total across all pages and the provider version.
+3. Compare the provider's available tools with the proxy list. Record missing IDs even below 2,048 tools.
+4. Call `compozy__skill_view` and a permitted non-core read directly. Verify both results.
+5. If the provider omits a tool, restrict the agent to the required tools. Repeat in a new session.
+
+Live verification is pending for both routes.
 
 ## Builtin enum compatibility (#2151)
 
-In an authenticated `agy` session, activate `compozy__agent_create` and `compozy__window_move`
-through tool search. Once the provider consumes the updated tool list, verify that both tools
-remain callable and the turn has no `INVALID_ARGUMENT` about an empty enum member. In a disposable
-workspace, omit `workspace_access` when creating an agent and omit `placement` when moving a
-window out of a split. Confirm default workspace access and a separate tab with a deprecation
-receipt. The builtin descriptor suite checks the declarations in CI. The authenticated provider
-walk is pending.
+In a disposable workspace, configure an authenticated `agy` agent with `deny_tools: ["compozy__tool_call"]`.
+Set `tools` to `["compozy__agent_create", "compozy__window_move"]` so Antigravity receives both schemas directly.
+
+1. Start a new session. Confirm that the provider accepts both schemas without `INVALID_ARGUMENT` for an empty enum member.
+2. Call `compozy__agent_create` without `workspace_access`. Confirm default workspace access.
+3. Call `compozy__window_move` without `placement` to move a window out of a split.
+4. Confirm that the window opens in a separate tab with a deprecation receipt.
+
+The builtin descriptor suite checks the declarations in CI. The authenticated provider walk is pending.
 
 ## Browser management and selection (E2E-003, deterministic peer)
 
@@ -427,7 +445,7 @@ the stored events of 10 real `agy` sessions (about 1,900 tool calls).
    field shows inside its question. Answer one question with a choice and one with text: Antigravity
    receives both answers.
 3. Failed command. Ask for a command that exits with a non-zero code (for example `ls /no-such-dir`).
-   The tool card shows failed, and the output and exit code stay visible. A `tool.post_error` hook
+   The header retains the target and exit-code pill. Expand the inspector for output. A `tool.post_error` hook
    fires for the call, and `tool.post_call` does not.
 4. Hosted tool identity. Ask Antigravity to call `compozy__notify` and `compozy__subagent_delegate`.
    The transcript shows the same cards as on Claude and Codex, and a `tool.post_call` hook receives
@@ -474,3 +492,13 @@ Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestAdvertise
 `internal/runtimemcp/read_test.go`, and
 `internal/providerusage/collector_agy_test.go`.
 
+## Missing standalone override
+
+1. In an isolated home, set `providers.agy.command` to `agy_acp_server.par`. Keep only `agy` available.
+2. Run `compozy provider auth login agy`. Confirm that the message identifies the obsolete setting and preserves account selection.
+3. Check `compozy provider auth status agy -o json` and the Settings API. Expect `missing_cli` and `login.recommended_action` set to `inspect`.
+4. In Settings, open Google Antigravity. Check that **Command unavailable** identifies the override.
+5. Reset the test provider to its default. Verify the built-in `agy acp` command under **Technical details**.
+6. Repeat the CLI and API checks with only an obsolete `providers.agy.auth_login_command` override. Verify the correct setting name.
+7. Remove the override. Confirm that inspect, readiness and login all resolve `agy acp` with `oauth-personal`.
+8. Remove the test CLI from the isolated path. Expect `install_cli` for the built-in command.

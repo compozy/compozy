@@ -19,6 +19,7 @@ Canonical QA tree for Compozy. Owned by the `qa-report` (planning) + `qa-executi
 | Code | Area |
 |---|---|
 | RT | Runtime & sessions (daemon, session lifecycle, providers) |
+| BR | Integrated Browser (workspace pages, agent control, annotations, remote access and evidence) |
 | TA | Tasks & automation (task runs, leases, scheduling, loops) |
 | ET | Extensibility & tools (extensions, hooks, skills, registries, bundles) |
 | MS | Settings (config lifecycle, roles, providers, vault, environment) |

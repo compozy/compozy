@@ -2,7 +2,7 @@
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
 import { FileText } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { FOCUS, LINE } from "@/components/docs/docs-classes";

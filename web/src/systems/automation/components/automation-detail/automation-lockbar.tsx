@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Lock } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 
@@ -17,6 +19,8 @@ interface AutomationLockbarProps extends Omit<ComponentProps<"div">, "children">
  * this bar says where the rest of the definition actually lives.
  */
 export function AutomationLockbar({ view, className, ...props }: AutomationLockbarProps) {
+  const locale = useLocale();
+
   if (view.source === "dynamic") return null;
   const table = view.kind === "job" ? "automation.jobs" : "automation.triggers";
   return (
@@ -32,16 +36,16 @@ export function AutomationLockbar({ view, className, ...props }: AutomationLockb
       {view.source === "config" ? (
         <p>
           {view.retiredNote
-            ? "This automation is defined in configuration files and uses a retired task target. Switch it to an agent or Loop target in "
-            : "This automation is defined in configuration files. You can only turn it on or off here. Lives in "}
+            ? m.automation_this_automation_is_defined_in_configuration_files_and({}, { locale })
+            : m.automation_this_automation_is_defined_in_configuration_files_you({}, { locale })}
           <code className="font-mono text-form-hint text-fg">config.toml</code> —{" "}
           <code className="font-mono text-form-hint text-fg">{`[[${table}]] name = "${view.name}"`}</code>
         </p>
       ) : (
         <p>
           {view.retiredNote
-            ? "This automation is provided by an installed package and uses a retired task target."
-            : "This automation is provided by an installed package. You can only turn it on or off here."}
+            ? m.automation_this_automation_is_provided_by_an_installed_package_2({}, { locale })
+            : m.automation_this_automation_is_provided_by_an_installed_package({}, { locale })}
         </p>
       )}
     </div>

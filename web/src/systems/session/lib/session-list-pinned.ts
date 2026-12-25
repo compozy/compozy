@@ -1,6 +1,8 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { createContext } from "react";
 
 import type { SessionListFilters, SessionPayload } from "../types";
+import { sessionListSortParam, type SessionListSort } from "./session-list-preferences";
 import type { SessionListShelf } from "./session-list-shelf";
 import { buildSessionListThreads } from "./session-list-threads";
 
@@ -25,10 +27,11 @@ export const SessionListPinnedSectionContext = createContext(false);
 
 /**
  * The shelves that read pins: the active list's Pinned section, and the Pinned shelf that shows
- * nothing else. Both read the active population, so an archived or parked pin is not listed.
+ * nothing else. Both read the active population, so an archived or parked pin is not listed. The
+ * Always-on shelf rides the same read, over the agents instead of the pins (#2471).
  */
 export function sessionListShelfReadsPins(shelf: SessionListShelf): boolean {
-  return shelf === "active" || shelf === "pinned";
+  return shelf === "active" || shelf === "pinned" || shelf === "always_on";
 }
 
 /**
@@ -55,10 +58,36 @@ export function sessionListHasPinnedRows(view: {
 
 /**
  * The Pinned read: the list's own filters over pinned sessions and the subtrees they carry, in the
- * operator's Pinned order (a new pin on top).
+ * operator's Pinned order (a new pin on top). On the Always-on shelf the same read lists the
+ * always-on main sessions in scope, pinned or not, in the window's sort (US-007 AC-2). The shelf
+ * lists mains across projects, so Manual order, a per-folder drag order, reads as last activity.
  */
-export function sessionListPinnedFilters(groupFilters: SessionListFilters): SessionListFilters {
-  const { include_ancestors: _ancestors, ...filters } = groupFilters;
+export function sessionListPinnedFilters(
+  groupFilters: SessionListFilters,
+  shelf?: SessionListShelf,
+  sort?: SessionListSort
+): SessionListFilters {
+  const {
+    // Pins and needs-you rows show every agent whatever the placement (#2471).
+    instance_threads: _placement,
+    include_ancestors: _ancestors,
+    label_view: _labelView,
+    label_sort_group: _labelSortGroup,
+    label_sort_order: _labelSortOrder,
+    label_group_by: _labelGroupBy,
+    label_bucket: _labelBucket,
+    ...filters
+  } = groupFilters;
+  if (shelf === "always_on") {
+    const { kind_match: _kindMatch, pinned: _pinned, ...agents } = filters;
+    return {
+      ...agents,
+      kind: ["always_on"],
+      exclude_instance_main: false,
+      ...(sort ? { sort: sessionListSortParam(sort, { singlePair: false }) } : {}),
+      limit: SESSION_LIST_PINNED_LIMIT,
+    };
+  }
   return {
     ...filters,
     pinned: "only",
@@ -73,11 +102,21 @@ export function sessionListPinnedFilters(groupFilters: SessionListFilters): Sess
  */
 export function sessionListPinnedCount(
   pinned: PinnedCountRead,
-  filtering: boolean
+  filtering: boolean,
+  locale: Locale
 ): number | string | null {
   if (filtering) return null;
-  const loaded = buildSessionListThreads(pinned.sessions, "").length;
+  const loaded = buildSessionListThreads(pinned.sessions, "", undefined, locale).length;
   return pinned.more ? `${Math.max(SESSION_LIST_PINNED_LIMIT, loaded)}+` : loaded;
+}
+
+/**
+ * The Always-on shelf's count (#2471): every main it lists is its own row, a main nested under
+ * another included, so it counts rows rather than threads; past its page, the page limit.
+ */
+export function sessionListAlwaysOnShelfCount(pinned: PinnedCountRead | undefined): number | null {
+  if (!pinned || pinned.loading) return null;
+  return pinned.more ? SESSION_LIST_PINNED_LIMIT : pinned.sessions.length;
 }
 
 /**
@@ -86,9 +125,10 @@ export function sessionListPinnedCount(
  */
 export function sessionListPinnedToggleCount(
   pinned: PinnedCountRead | undefined,
-  filtering: boolean
+  filtering: boolean,
+  locale: Locale = getLocale()
 ): number | undefined {
   if (!pinned || pinned.loading || filtering) return undefined;
-  const count = sessionListPinnedCount(pinned, false);
+  const count = sessionListPinnedCount(pinned, false, locale);
   return typeof count === "number" ? count : SESSION_LIST_PINNED_LIMIT;
 }

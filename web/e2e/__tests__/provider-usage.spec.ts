@@ -1,8 +1,9 @@
-// Provider usage in the OS shell (E2E-001..E2E-006): the tray meter,
+// Provider usage in the OS shell (E2E-001..E2E-004, E2E-006): the tray meter,
 // its popover, the Usage app, and the Provider usage settings section against
 // a real daemon whose Codex usage comes from the fake `codex` app-server on
 // PATH (internal/providerusage/testdata/codex: Session 23%, Weekly 72%, 120
-// credits). Nothing in the browser is mocked.
+// credits). Nothing in the browser is mocked. (CLI-only E2E-005 parity lives in
+// internal/cli/client_provider_models_test.go and internal/api/testutil/model_catalog_parity_test.go.)
 import { execFile } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -80,46 +81,63 @@ async function runCLI(runtime: BrowserRuntime, args: string[]) {
   });
 }
 
-test("glances at Codex Weekly right before the bell (E2E-001)", async ({ appPage, runtime }) => {
-  await openShell(appPage, runtime);
-
-  const tray = appPage.locator('[data-slot="os-menubar-tray"] [data-slot^="os-menubar-"]');
-  const slots = await tray.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-slot")));
-  // The pager and All desktops lead the tray; the meter sits right before the bell.
-  expect(slots.indexOf("os-menubar-desktops")).toBeLessThan(slots.indexOf("os-menubar-usage"));
-  expect(slots.indexOf("os-menubar-usage")).toBe(slots.indexOf("os-menubar-bell") - 1);
-
-  const control = usageControl(appPage);
-  await expect(control).toHaveAccessibleName(/^Codex · Weekly 72% used · /);
-  await control.hover();
-  await expect(appPage.getByText(/^Codex · Weekly 72% used/).last()).toBeVisible();
-});
-
-test("opens the popover, expands Codex, refreshes, and returns focus on Esc (E2E-002)", async ({
+test("glances at Codex Weekly, exercises the popover, and opens the Usage app (E2E-001, E2E-002, E2E-004)", async ({
   appPage,
   runtime,
 }) => {
   await openShell(appPage, runtime);
   const control = usageControl(appPage);
-  await control.click();
-
   const popover = usagePopover(appPage);
-  await expect(popover).toBeVisible();
-  await expect(control).toHaveAttribute("aria-expanded", "true");
-  const codexRow = popover.getByRole("button", { name: /^Codex/ });
-  await codexRow.click();
-  await expect(popover.getByRole("progressbar", { name: /Session/ })).toBeVisible();
-  await expect(popover.getByRole("progressbar", { name: /Weekly/ })).toBeVisible();
-  await expect(popover).toContainText("120 credits");
 
-  const refresh = popover.getByRole("button", { name: /provider usage$/ });
-  await refresh.click();
-  await expect(popover.getByRole("button", { name: "Refresh provider usage" })).toBeEnabled();
-  await expect(popover.getByRole("progressbar", { name: /Weekly/ })).toBeVisible();
+  await test.step("glances at Codex Weekly right before the bell (E2E-001)", async () => {
+    const tray = appPage.locator('[data-slot="os-menubar-tray"] [data-slot^="os-menubar-"]');
+    const slots = await tray.evaluateAll(nodes =>
+      nodes.map(node => node.getAttribute("data-slot"))
+    );
+    // The pager and All desktops lead the tray; the meter sits right before the bell.
+    expect(slots.indexOf("os-menubar-desktops")).toBeLessThan(slots.indexOf("os-menubar-usage"));
+    expect(slots.indexOf("os-menubar-usage")).toBe(slots.indexOf("os-menubar-bell") - 1);
 
-  await appPage.keyboard.press("Escape");
-  await expect(popover).toBeHidden();
-  await expect(control).toBeFocused();
+    await expect(control).toHaveAccessibleName(/^Codex · Weekly 72% used · /);
+    await control.hover();
+    await expect(appPage.getByText(/^Codex · Weekly 72% used/).last()).toBeVisible();
+  });
+
+  await test.step("opens the popover, expands Codex, refreshes, and returns focus on Esc (E2E-002)", async () => {
+    await control.click();
+    await expect(popover).toBeVisible();
+    await expect(control).toHaveAttribute("aria-expanded", "true");
+    const codexRow = popover.getByRole("button", { name: /^Codex/ });
+    await codexRow.click();
+    await expect(popover.getByRole("progressbar", { name: /Session/ })).toBeVisible();
+    await expect(popover.getByRole("progressbar", { name: /Weekly/ })).toBeVisible();
+    await expect(popover).toContainText("120 credits");
+
+    const refresh = popover.getByRole("button", { name: /provider usage$/ });
+    await refresh.click();
+    await expect(popover.getByRole("button", { name: "Refresh provider usage" })).toBeEnabled();
+    await expect(popover.getByRole("progressbar", { name: /Weekly/ })).toBeVisible();
+
+    await appPage.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(control).toBeFocused();
+  });
+
+  await test.step("opens the Usage app from the popover with Codex collapsed until expanded (E2E-004)", async () => {
+    await control.click();
+    await popover.getByRole("button", { name: "Open Usage" }).click();
+
+    await expect(popover).toBeHidden();
+    const usageWindow = appWindow(appPage, "usage");
+    await expect(usageWindow).toBeVisible();
+    await expect(usageWindow.getByRole("region", { name: "Usage" })).toBeVisible();
+    const codexRow = usageWindow.getByRole("button", { name: /^Codex/ });
+    await expect(codexRow).toHaveAttribute("aria-expanded", "false");
+    await expect(usageWindow).not.toContainText("120 credits");
+    await codexRow.click();
+    await expect(codexRow).toHaveAttribute("aria-expanded", "true");
+    await expect(usageWindow).toContainText("120 credits");
+  });
 });
 
 test("drops the control when provider usage is turned off (E2E-003)", async ({
@@ -153,26 +171,6 @@ test("drops the control when provider usage is turned off (E2E-003)", async ({
   });
 });
 
-test("opens the Usage app from the popover with Codex collapsed until expanded (E2E-004)", async ({
-  appPage,
-  runtime,
-}) => {
-  await openShell(appPage, runtime);
-  await usageControl(appPage).click();
-  await usagePopover(appPage).getByRole("button", { name: "Open Usage" }).click();
-
-  await expect(usagePopover(appPage)).toBeHidden();
-  const usageWindow = appWindow(appPage, "usage");
-  await expect(usageWindow).toBeVisible();
-  await expect(usageWindow.getByRole("region", { name: "Usage" })).toBeVisible();
-  const codexRow = usageWindow.getByRole("button", { name: /^Codex/ });
-  await expect(codexRow).toHaveAttribute("aria-expanded", "false");
-  await expect(usageWindow).not.toContainText("120 credits");
-  await codexRow.click();
-  await expect(codexRow).toHaveAttribute("aria-expanded", "true");
-  await expect(usageWindow).toContainText("120 credits");
-});
-
 test("turns Codex off from Settings and its row leaves the popover (E2E-006)", async ({
   appPage,
   runtime,
@@ -200,22 +198,5 @@ test("turns Codex off from Settings and its row leaves the popover (E2E-006)", a
   await expect(usagePopover(appPage)).toBeVisible();
   await expect(usagePopover(appPage).getByRole("button", { name: /^Codex/ })).toHaveCount(0, {
     timeout: 30_000,
-  });
-});
-
-test("reads and refreshes usage through the real CLI (E2E-005)", async ({ appPage, runtime }) => {
-  await openShell(appPage, runtime);
-  // Refresh waits for the daemon-owned collection rather than startup jitter.
-  const refreshed = await runCLI(runtime, ["provider", "usage", "refresh", "codex"]);
-  expect(refreshed.stdout).toContain("Codex");
-  const listed = await runCLI(runtime, ["provider", "usage", "list", "codex", "-o", "json"]);
-  const envelope = JSON.parse(listed.stdout);
-  expect(envelope.targets).toHaveLength(1);
-  expect(envelope.targets[0].provider_id).toBe("codex");
-  expect(envelope.targets[0].windows[1].used_percent).toBe(72);
-  expect(envelope.tray).toBeNull();
-  await expect(runCLI(runtime, ["provider", "usage", "list", "nope"])).rejects.toMatchObject({
-    code: 1,
-    stderr: expect.stringContaining("provider_not_found"),
   });
 });

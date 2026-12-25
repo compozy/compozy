@@ -143,3 +143,9 @@ GitHub and Git URL sources were not walked, because the lab had no offline relea
 Inspect a preview with a long profile and dependency name in a narrow window. Read the destination,
 version, source, verification state, any blocking guidance and optional input labels without hover.
 Cancel the preview and check that nothing was installed.
+
+QA impact 2026-12-25: a dependency whose process does not start now gives its cause. Install a root with a
+healthy dependency and a dependency whose program ends at once. The form shows
+"<name> did not start: <cause> · Installed first: <healthy dependency>", and the answer is
+`422 extension_activation_failed`. Install the same broken package alone and read the same cause. Put a secret
+in the output of the program and check that no surface shows it. Not walked yet.

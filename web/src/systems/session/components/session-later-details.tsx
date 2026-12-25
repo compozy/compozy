@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { CalendarClock, MessageSquare } from "@compozy/ui/icons";
 
 import { formatAbsoluteTime, Pill, Time } from "@compozy/ui";
@@ -21,6 +23,8 @@ export function SessionLaterDetails({
   session: Pick<SessionPayload, "id" | "later">;
   className?: string;
 }) {
+  const locale = useLocale();
+
   const details = sessionLaterDetails(session);
   if (details === null) return null;
   return (
@@ -47,21 +51,21 @@ export function SessionLaterDetails({
           <span
             className="shrink-0"
             data-testid={`session-later-return-${session.id}`}
-            title={formatAbsoluteTime(details.returnAt)}
+            title={formatAbsoluteTime(details.returnAt, locale)}
           >
-            Back {formatLaterReturn(details.returnAt)}
+            {m.session_dialogs_back({}, { locale })} {formatLaterReturn(details.returnAt, locale)}
           </span>
         ) : null}
         <span className="min-w-0 truncate" data-testid={`session-later-parked-${session.id}`}>
           {details.returnAt ? <span className="text-faint">· </span> : null}
-          Parked <Time iso={details.parkedAt} mode="relative" />
+          {m.session_dialogs_parked({}, { locale })} <Time iso={details.parkedAt} mode="relative" />
         </span>
         {details.pendingMessages > 0 ? (
           <Pill
             className="ml-auto shrink-0"
             data-testid={`session-later-pending-${session.id}`}
             form="plain"
-            title={laterPendingLabel(details.pendingMessages)}
+            title={laterPendingLabel(details.pendingMessages, locale)}
             tone="brand"
           >
             <MessageSquare aria-hidden="true" className="size-3" />

@@ -1,0 +1,345 @@
+---
+title: Integrated Browser
+description: Open a workspace page, watch an agent, take control and send visual feedback to a session.
+---
+
+Open **Browser** from the dock. In **All Projects**, Start and Journal include every project and User.
+Each project badge identifies the owner. User (`@user`) owns new addresses that you enter here.
+A project desktop shows only that project's tabs, servers and journal.
+
+## Open a page
+
+A top-level session and its subagents share one Browser per workspace.
+The tab strip groups their pages by the session that opened them.
+Agent pages open in the background by default. They leave keyboard focus where it is.
+The workspace Browser has its own tab strip and Start view.
+
+Select **Browser** in the session header to show or hide its pages.
+The count includes sleeping tabs and tabs that subagents opened.
+An activity mark shows when an agent uses a page. A sign-in request takes priority over activity.
+
+Pinned tabs come first. Your tabs follow them. Select a group name to hide or show that agent's tabs.
+Use the arrow keys to move between tabs. Press Enter to select a tab or Shift+F10 to open its menu.
+
+Type a URL or search terms in **Search or enter an address**.
+Press Enter to open a complete address or to search for the text.
+If you type the start of a site that you visited, the field completes its name. Press Backspace to search for your text.
+Open tabs, development servers and recent addresses are below the first suggestion.
+Choose **Switch to tab** to use an existing tab. Use the arrow keys and Enter to select a suggestion.
+Press Escape to dismiss the suggestions.
+
+The start view also lists pages you can open directly.
+
+- **Needs you** goes first. It lists the pages where an agent needs you to sign in, answer a dialog or choose a file.
+- **Your tabs** lists the pages that you opened. The pages of each agent are in a group with the name of its session. Select a row to return to that tab.
+- **Dev servers** shows local servers. Check the port and session name to identify your application.
+- **Recent** shows up to six visits. Select an address to visit it again, or select **Show all in Journal**.
+
+A tab that is not in use can be **Asleep**. Select its row or address suggestion to resume it.
+Browser omits duplicate addresses from **Recent**. Recent addresses omit query parameters and fragments.
+On a Remote Computer, `localhost` refers to that computer.
+
+## Open a link
+
+Pages on **This computer** and streamed pages share the same right-click menu.
+Some sites show their own menu instead.
+
+Right-click a link and select **Open in new tab** to keep the current page on screen.
+The new tab opens in the background in the same Browser. **Copy link address** copies the URL.
+Right-click selected text to search for it. For a supported image, right-click it and select **Save image**.
+The menu depends on what you select and which actions the page supports.
+
+If a link opens a new tab, a normal click selects it.
+To open a link in the background, use ⌘-click on macOS or Ctrl-click on Windows and Linux.
+You can also click the link with the middle mouse button.
+The new tab appears beside the source tab in the same group. The source tab stays selected.
+On macOS, Control-click opens the page menu.
+
+An agent's click opens the new tab in the background in the agent's group.
+Tabs from the same page keep their opening order.
+If the original tab is pinned, the new tabs appear first among the unpinned tabs in that group.
+
+One click can open one window without confirmation. Browser blocks extra windows and windows that open without an action.
+If the address field shows a blocked pop-up, select the icon. Review the addresses and select one to open it.
+When you return to the page, blocked addresses can appear again, including ones the page tried to open while loading.
+None opens automatically. Visiting another page clears the list.
+A sign-in window that depends on the original page keeps that page awake. Closing the original tab closes the window.
+
+## Use the tab menu
+
+Right-click a tab to copy its address or duplicate it. **Pin** is available only on your own tabs.
+When available, select **Open in split** to compare two pages side by side.
+**Close others** closes the other unpinned tabs in that group. **Close group** closes the unpinned tabs in an agent's group.
+To close a pinned tab, select **Close** on that tab.
+
+Select the speaker on a tab to mute it or restore its sound.
+The tab menu also offers **Mute** or **Unmute** when the sound indicator appears.
+
+## Close a tab
+
+On Start, point to a row and select **Close tab**. Earlier Journal entries remain available.
+**Close idle tabs** closes sleeping tabs. **Close all** closes all available tabs in this Browser.
+
+Select × on a tab to close it. On the last tab, this returns you to Start.
+Use Cmd+W on macOS or Ctrl+W on Windows and Linux to close the active tab.
+On the last tab, the shortcut also closes the window.
+When a pop-up closes itself or you close it, Browser returns to the page that opened it.
+If that page has closed, Browser selects a neighboring tab.
+On **This computer**, a page with unsaved changes can ask **Leave this page?** when you close its tab.
+Select **Stay** to keep the tab, or **Leave** to close it. Bulk close actions do not ask.
+If DevTools is open for that page, it closes first.
+Closing only the window leaves its tabs open.
+Closing a tab ends its monitors, even during a sign-in or an agent action.
+If the close fails, the tab returns to its position. Select **Try again** below the address bar.
+
+## Reopen a tab
+
+Right-click a tab and select **Reopen closed tab** to recover the last eligible tab in this Browser.
+You can also press Cmd+Shift+T on macOS or Ctrl+Shift+T on Windows and Linux.
+Repeat the shortcut to recover earlier tabs.
+
+The tab keeps its ID, group, position, address, zoom and viewport.
+When you select it, the page loads again without form entries or navigation history.
+
+You can recover eligible tabs among the last 50 closed in each Browser for up to seven days. Incognito tabs cannot return.
+Clearing or deleting a browser profile prevents recovery of its tabs.
+You cannot reopen a tab while its home session is archived or after you delete that session.
+
+## Use the keyboard
+
+On a streamed page, move the pointer outside the page to close a hover menu.
+If you drag an item, the menu closes when you release the button.
+
+Streamed pages receive repeated keys, keypad input and the side of a modifier key.
+On a Mac, use Cmd+A to select all text, even when the host runs Linux.
+Use Option+Left to move one word or Option+Backspace to delete the previous word.
+
+These shortcuts work on **This computer** and on streamed pages when the page has focus.
+Browser reads them from your [shortcuts](/docs/configuration/shortcuts/). A changed shortcut applies at once.
+
+- Cmd+T opens a new page in the same Browser. The address field gets the focus.
+- Option+Cmd+Right and Option+Cmd+Left show the next and the previous page on a Mac.
+- Shortcuts for tabs, windows and desktops always go to CompozyOS. Cmd+1 to Cmd+9 and Ctrl+Tab select tabs of the desktop, not pages.
+- Other shortcuts, such as Cmd+K, go to the page first. CompozyOS uses them only if the page does not.
+- Copy, cut, paste, undo and select all always go to the page.
+
+On Windows and Linux, use Ctrl in place of Cmd. Your web browser can keep some keys, such as Ctrl+T, for itself.
+Cmd+R loads the page again. On Start and on a page that is asleep, it does nothing.
+
+## Inspect a development server
+
+Start your application in the [integrated terminal](/docs/terminal). For a server on port 5173, run these commands in the same workspace.
+
+```bash
+compozy browser status
+compozy browser servers
+compozy browser open http://localhost:5173 --reveal
+```
+
+If a local server does not run yet, Browser shows **Waiting for** and the address of the server.
+Start the server, and the page opens. Browser waits for 10 minutes. Select **Stop** to end the wait earlier.
+
+If a page fails to load, the page area shows the cause. Correct the cause and select **Retry**.
+If a rule or a hook blocks a page, select **Go back**.
+
+### Trust a local certificate
+
+A page with a self-signed certificate shows **This certificate is not trusted**, with its site, issuer, expiry and fingerprint.
+
+1. Compare the fingerprint with the certificate of your server.
+2. Select **Trust and open**.
+
+The page loads, and the next visit does not ask. Browser asks again when the certificate changes or after you clear the browser profile.
+In an Incognito tab, the trust ends with the tab.
+
+A streamed page can trust only local addresses, such as `localhost`. For another host, select **Open on this computer** if it is available.
+Only the operator can trust a certificate. An agent receives `browser_operator_only`.
+
+Use **Device toolbar** to rotate a preset or set a custom viewport. Press Cmd+F or Ctrl+F to find text.
+In the find bar, press Cmd+G or Ctrl+G for the next match. Add Shift for the previous match.
+When Browser restores a persistent tab, it uses the last URL, viewport, zoom and color scheme.
+
+Browser adjusts the stream to the pixel density of a Retina display to keep text sharp.
+When you move the window to another display, Browser adjusts the stream again. You can keep the same page zoom.
+Phone and tablet presets use their own pixel density. [Remote limits](/docs/browser/settings#remote-computers) can reduce the frame width.
+
+The first headless tab can trigger a Chromium download. Check progress with `compozy browser status`.
+An operator can install the engine in advance with `compozy browser engine install`.
+On Linux, run `compozy browser setup` on the host if the daemon reports `browser_host_setup_required`.
+
+## Respond to a permission request
+
+On the desktop, the prompt names the site and the action it requests.
+A site can request permission to read the clipboard or to use your microphone, your camera or both.
+Check the site and the action. Select **Allow** or **Deny**.
+
+On a Mac, macOS also asks one time whether CompozyOS can use the microphone or the camera.
+If macOS blocks the device, turn on CompozyOS in **System Settings → Privacy & Security**. Then try again on the site.
+On **This computer**, a site cannot get your location.
+
+A site can also ask for a certificate that identifies you. Browser shows each certificate with its issuer and its last valid date.
+Select the certificate to send, or select **Deny**. The desktop app can use this answer again for the same site until you quit the app.
+
+A site can copy text, enter full screen or use pointer lock immediately after your click or key press in the page.
+Browser shows no prompt for these actions. It denies them when an agent caused the request.
+
+## Answer a page prompt
+
+If an agent controls a tab, Browser takes control for you before it sends your response.
+If Browser reports a page change, select **Refresh**. Check the current request before you answer.
+For HTTP authentication, check the host in the sign-in title. It can differ from the site in the address field.
+Enter your username and password, then select **Sign in**. If the site refuses them, the prompt opens again.
+Select **Cancel** to see the page that the site shows without a sign-in.
+
+On **This computer**, a link, form or script can start a navigation that asks **Leave this page?**. If you select **Leave**, the page can stay open.
+Browser then shows "You can leave now. Repeat your last action on the page." Repeat the action within 30 seconds.
+Browser never sends a form again for you.
+
+HTTP sign-in on **This computer** requires a current desktop app. With an older app, open the address in a streamed tab.
+
+## Save or dismiss a download
+
+Open **Downloads** beside the address to see the progress of each file.
+On a streamed page, files download one at a time and up to 32 files can wait. Browser saves each file type that Chromium cannot show, such as a `.csv` or `.zip` file.
+If a download fails, the row shows the reason. Browser stops a download after one minute without data. Start it again from the page.
+On **This computer**, clicking a download link in a persistent tab can save the file directly to your Downloads folder.
+If a name already exists, Browser adds a suffix, such as `receipt (1).pdf`. The existing file stays unchanged.
+After you save the file, select **Show in folder** beside it to locate it.
+On a Mac, macOS checks an app or an installer from Browser before it opens, as for other browsers.
+
+On **This computer**, if the connection fails, Browser waits and tries again. Each wait is longer than the one before.
+After about two minutes without new data, the download fails.
+To stop a file in progress, select **Cancel** beside it. This action requires a current desktop app.
+
+On a persistent streamed page, a download from your click saves automatically on your computer without another CompozyOS prompt.
+Only the client that received the click saves the file automatically.
+
+In **Downloads**, select **Save** for files from an agent or an Incognito download link.
+Files also wait if an agent already acted on the page or Browser cannot identify who started the download.
+On **This computer**, a download that starts five seconds or more after your click also waits.
+Reconnecting does not save a second copy.
+
+The desktop app removes unsaved files when you close the app window.
+Closing an Incognito tab also removes its unsaved files.
+
+Select **Clear list** to dismiss the entries without saving the files. This leaves copies you already saved on your computer.
+
+## Read a PDF in a streamed tab
+
+An inline PDF opens in the page area. Select **Download** to keep a copy.
+Select **Close PDF** to return to the page.
+
+## Choose a browser profile
+
+Projects and User share sign-ins and recent addresses within each browser profile on the same computer.
+Other CompozyOS profiles, computers and Incognito tabs keep separate data.
+
+- In **Settings → Browser**, create a named browser profile for a separate account. You can create up to 24.
+- Select **Browser profile** beside the address field. Choose **Default**, a named profile or **Incognito** before you open a page.
+- Use `--browser-profile` to select that account. The global `--profile` flag selects the CompozyOS profile.
+- Use `--ephemeral` for an isolated incognito tab. Leave the browser profile unspecified.
+- To change the browser profile, open a new tab. **Clear cookies and cache** removes data for the selected browser profile.
+
+Review the tab count before you select **Clear data**. The count includes tabs that are asleep.
+If Browser cannot verify the count, update CompozyOS on the computer that runs the browser.
+
+Incognito tabs keep no browser history, Journal entries or saved screenshots.
+Unsaved downloads from a streamed tab expire when you close it. Files in your Downloads folder remain on your computer.
+If you confirm an annotation transfer, the target session keeps the attachment.
+
+### Sign in for agents
+
+When you use the desktop app, agents have a separate browser profile, **Agents** (`compozy_agents`).
+Each CompozyOS profile has its own **Agents** profile. It starts without your sign-ins.
+All pages in **Agents** run in headless Chromium. When you open one yourself, Browser streams it to your window.
+After the upgrade, sign in once for each site your agents need.
+
+1. Ask the agent to open the site and call `compozy__browser_request_login`.
+2. Select **Open tab** in the conversation. Sign in on the site.
+3. Select **Done signing in**. Other agents that use **Agents** can use that account.
+
+On a Mac with Google Chrome or Dia, you can [import your browser logins](/docs/browser/chrome-logins) instead of signing in on each site.
+One import gives them to **Default** and **Agents**. A sign-in request can also offer this import for its site.
+
+While the local desktop app is connected or runs `default`, agents can omit the browser profile.
+The first persistent tab they open this way creates **Agents**.
+Agents keep using **Agents** after you quit the app. On computers that never used the desktop app, agents keep using `default`.
+
+For a different account, give the agent the ID of a browser profile that can run headless.
+The agent passes that ID in `browser_profile`. A page that opens from another page keeps the original browser profile.
+To remove the sign-ins, select **Agents** under **Settings → Browser → Profiles and sign-ins** and select **Clear cookies and cache**.
+
+## Share control with an agent
+
+In the conversation, select **Show tab** on a Browser step to see the page.
+For a closed tab, select **Reopen** to recover it.
+If the tab cannot return and the address is available, select **Open in new tab**.
+Select a screenshot thumbnail to see the full image.
+
+You can also select the tab in the agent's group.
+The toolbar shows who drives the page. The page does not move when control changes.
+Select **Take control** to interrupt agent input. Select **Return to agent** when you finish.
+You can scroll, search, zoom and copy text while an agent controls the page.
+A click on that page shows **Take control** at the pointer.
+If no agent controls the page, a click or keystroke gives you control. By default, control ends after 30 seconds without input.
+A pending sign-in, dialog, file chooser, annotation or DevTools session keeps control with you.
+The agent needs new page references before it resumes.
+
+If an agent requests a [login handoff](/docs/browser/automation#login-handoff-and-vault), select **Sign in** under **Needs you** in the start view.
+Complete the challenge in the browser tab. Select **Done signing in** or **Decline**.
+
+## Send visual feedback
+
+Select **More → Add screenshot to conversation** to attach the page image and address to the session composer.
+In the workspace Browser, this action requires a session in the same desktop tab.
+If several sessions share that tab, the last one you used receives the image.
+The action is unavailable in Incognito tabs and on pages with Vault values.
+
+Use an annotation to mark specific elements.
+
+1. Select **Annotate**. Pick an element or drag a rectangle around up to 20 elements.
+2. Draw or erase marks, preview a style change or dictate a note.
+3. Choose the target session. Inspect the cropped image in the composer.
+4. Send the prompt or steer the active turn.
+
+The session receives element details, the cropped image and any style changes.
+CompozyOS reverses live style previews when you commit or cancel. Press Escape to cancel.
+
+## Review the workspace Journal
+
+Select **Journal** in the Browser start view. To see one tab's activity, select **Tab actions → Show in Journal** on its row.
+
+1. Select **All**, **You** or **Agents**. Select **Errors** to show only failures for that selection.
+2. Enter search text to match an event summary, address, tab title or actor name.
+3. Narrow the results by **Tab**, **Session** or **Event**.
+4. Under **Time**, select a preset. For a custom range, set **From** and **To**, then select **Apply range**.
+5. Scroll to load older entries. Select an entry to inspect its result, duration and screenshot when available.
+6. Select **Export**, then **Markdown (.zip)** or **JSON (.zip)**. The archive uses the current filters.
+
+Select **Clear filters** to see all entries again. To export from **All profiles**, first select a single profile.
+
+## Choose where the page runs
+
+With **Auto**, a tab you open uses the same runtime as other open tabs in its browser profile.
+Otherwise, Browser can use the local desktop app for a visible tab or stream the page from Chromium.
+
+When you open a desktop tab in the background, the strip shows its address. Select the tab to load the page.
+If no window can show a desktop page, the tab can also start asleep. A streamed background tab loads immediately.
+
+A notice can explain why Browser streams a page, for example, on a Remote Computer.
+The desktop app hosts only pages on screen. Agent opens use headless Chromium even with `reveal: true`.
+If the agent requests the desktop runtime or a profile active in the app, Browser returns `browser_desktop_unavailable` with `cause: "background_unsupported"`.
+Ask the agent to open the URL without `runtime` or `browser_profile`.
+
+An older desktop app or daemon can still ask you to **Allow** or **Block** a pop-up.
+An older app can omit the sound indicator.
+
+If **Use this computer** appears, select it and review the affected tabs before you confirm.
+
+A runtime change can affect every tab in the same browser profile.
+Review those tabs before you use `compozy browser runtime "$TAB_ID" headless --scope profile`.
+Cookies can transfer. Local storage and IndexedDB stay with the previous runtime.
+Close desktop DevTools before you resume automation.
+
+See [Browser automation](/docs/browser/automation) for the CLI, tools and extension permissions.
+See [Browser settings](/docs/browser/settings) for default values and remote access.

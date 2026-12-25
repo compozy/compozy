@@ -11,13 +11,162 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 )
 
+type browserLinkTestRepository struct {
+	*MemoryRepository
+	lookup BrowserHomeLookup
+}
+
+func (r browserLinkTestRepository) BrowserLinkLookup(context.Context) BrowserHomeLookup {
+	return r.lookup
+}
+
 func TestCommandTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		kind     string
+		navigate bool
+		activate *bool
+		focus    bool
+	}{
+		{kind: "agent", activate: new(true)},
+		{kind: "subagent", navigate: true},
+		{kind: "web", activate: new(false)},
+		{kind: "cmd_palette", focus: true},
+		{focus: true},
+	} {
+		t.Run("Should respect the session page focus policy for actor "+strconv.Quote(tc.kind), func(t *testing.T) {
+			t.Parallel()
+			const ws = GlobalDesktopWorkspaceID
+			repo := browserLinkTestRepository{
+				MemoryRepository: NewMemoryRepository(),
+				lookup: browserLookupFunc(func(owner, computer, page, _ string) (BrowserHome, bool) {
+					if owner != "workspace-a" || computer != "" {
+						t.Fatalf("unexpected lookup for %s %s %s", owner, computer, page)
+					}
+					if page == "brw_work" || page == "brw_spare" {
+						return BrowserHome{Restorable: true}, true
+					}
+					if page == "brw_unknown" {
+						return BrowserHome{}, false
+					}
+					return BrowserHome{SessionID: "team", Restorable: true}, true
+				}),
+			}
+			manager, err := NewService(repo, NewMemoryWorkspaceResolver(ws, "workspace-a"), nil, DefaultConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := manager.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			client := registerTestClient(t, manager, ws, "operator")
+			page := func(id string) RouteIntent {
+				route := testRoute("/browser/" + id)
+				route.Search["workspace"] = encodeFixture(t, "workspace-a")
+				return route
+			}
+			before := executeTestCommand(t, manager, ws, &client.ClientID, OpenWindowCommand{Window: WindowSpec{
+				ID: "work", App: BrowserAppID, InstanceKey: new("workspace-a"), Route: page("brw_work"),
+			}})
+			request := CommandRequest{
+				WorkspaceID: ws, ClientID: &client.ClientID, ExpectedRevision: before.Snapshot.Revision,
+				Actor: Actor{Kind: tc.kind},
+				Payload: OpenWindowCommand{Activate: tc.activate, Window: WindowSpec{
+					App: BrowserAppID, InstanceKey: new("workspace-a"), Route: page("brw_link"),
+				}},
+			}
+			if tc.navigate {
+				request.Payload = NavigateWindowCommand{WindowID: "work", Route: page("brw_link")}
+			}
+			got, err := manager.Execute(t.Context(), request)
+			if err != nil || !got.Applied || got.Client == nil || len(got.Changes.WindowIDs) != 1 {
+				t.Fatalf("page link = %+v, error = %v", got, err)
+			}
+			linked := got.Snapshot.Windows[got.Changes.WindowIDs[0]]
+			if linked.Route.Pathname != "/browser/brw_link" ||
+				valueOrZero(linked.InstanceKey) != "workspace-a:session:team" ||
+				string(linked.Route.Search["workspace"]) != `"workspace-a"` ||
+				string(linked.Route.Search["session"]) != `"team"` {
+				t.Fatalf("link lost its owner: %+v", linked)
+			}
+			want := before.Snapshot.Windows["work"]
+			if tc.focus {
+				want = linked
+			}
+			if valueOrZero(got.Client.FocusedWindowID) != want.ID ||
+				got.Client.ActiveTab[want.DesktopID] != want.TabID ||
+				got.Snapshot.Desktops[0].ActiveTabID != want.TabID ||
+				got.Snapshot.Windows["work"].Route.Pathname != "/browser/brw_work" {
+				t.Fatalf("unexpected page or focus: %+v", got)
+			}
+			request.ExpectedRevision = got.Snapshot.Revision
+			request.Actor.Kind = "agent"
+			canonical := page("brw_other")
+			canonical.Search[browserSessionSearch] = encodeFixture(t, "team")
+			for _, route := range []RouteIntent{page("brw_other"), canonical, page("brw_spare"), page("brw_unknown")} {
+				request.Payload = OpenWindowCommand{
+					Activate: new(true),
+					Window:   WindowSpec{App: BrowserAppID, Route: route},
+				}
+				if tc.navigate {
+					request.Payload = NavigateWindowCommand{WindowID: "work", Route: route}
+				}
+				again, err := manager.Execute(t.Context(), request)
+				if err != nil || again.Applied || again.Client == nil ||
+					valueOrZero(again.Client.FocusedWindowID) != want.ID ||
+					len(repo.Commits(ws)) != 2 ||
+					!reflect.DeepEqual(got.Snapshot, again.Snapshot) {
+					t.Fatalf("agent changed an existing Browser for %+v: %+v, error = %v", route, again, err)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		placement WindowSpec
+	}{
+		{name: "the beside-focus policy"},
+		{name: "a tiled insert", placement: WindowSpec{InsertTiled: true, InsertEdge: DropBottom}},
+		{name: "a closed stack target", placement: WindowSpec{StackTargetWindowID: new(WindowID("closed"))}},
+		{name: "a closed anchor", placement: WindowSpec{BesideWindowID: new(WindowID("closed"))}},
+	} {
+		t.Run("Should open an agent Browser link in a background tab despite "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			const ws = "workspace-a"
+			e := newTestEnvironment(t, besideFocusConfig(), ws)
+			client := registerTestClient(t, e.manager, ws, "operator")
+			before := openTestWindow(t, e.manager, ws, &client.ClientID, "work", "")
+			active := tabFor(t, before.Snapshot, "work")
+			spec := tc.placement
+			spec.ID, spec.App, spec.Route = "browser", BrowserAppID, testRoute("/browser/brw_link")
+			got, err := e.manager.Execute(t.Context(), CommandRequest{
+				WorkspaceID: ws, ClientID: &client.ClientID, ExpectedRevision: before.Snapshot.Revision,
+				Actor: Actor{Kind: "agent"}, Payload: OpenWindowCommand{Window: spec},
+			})
+			if err != nil || !got.Applied || got.Client == nil {
+				t.Fatalf("agent link = %+v, error = %v", got, err)
+			}
+			desktop := got.Snapshot.Desktops[0]
+			if len(desktop.Tabs) != len(before.Snapshot.Desktops[0].Tabs)+1 ||
+				tabFor(t, got.Snapshot, "browser").ID == active.ID ||
+				!reflect.DeepEqual(tabFor(t, got.Snapshot, "work"), active) ||
+				desktop.ActiveTabID != active.ID || got.Client.ActiveTab[desktop.ID] != active.ID ||
+				valueOrZero(got.Client.FocusedWindowID) != "work" {
+				t.Fatalf("agent link changed the operator's layout or focus: %+v, client = %+v", desktop, got.Client)
+			}
+		})
+	}
+
 	// Invariant: retired public app inputs execute as canonical apps; service transaction suite owns command admission.
 	t.Run("Should reject unregistered apps before execute or preview mutates state", func(t *testing.T) {
 		t.Parallel()
@@ -617,6 +766,51 @@ func TestWorkspaceIsolation(t *testing.T) {
 			t.Fatalf("workspace B commits=%d", len(environment.repository.Commits("workspace-b")))
 		}
 	})
+
+	t.Run("Should end the wait for a held layout with the deadline of the request", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			e := newTestEnvironment(t, DefaultConfig(), "workspace-a", "workspace-b")
+			held, err := e.manager.lockFor("workspace-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			held.Lock()
+			ctx, cancel := context.WithCancel(t.Context())
+			waits := map[string]func() error{
+				"snapshot": func() error {
+					_, err := e.manager.Snapshot(ctx, "workspace-a")
+					return err
+				},
+				"execute": func() error {
+					_, err := e.manager.Execute(ctx, CommandRequest{
+						WorkspaceID: "workspace-a", CommandID: CommandWindowOpen,
+						Payload: OpenWindowCommand{Window: WindowSpec{ID: "a", App: "Test", Route: testRoute("/a")}},
+					})
+					return err
+				},
+			}
+			results := make(chan error, len(waits))
+			for _, wait := range waits {
+				go func() { results <- wait() }()
+			}
+			if _, err := e.manager.Snapshot(t.Context(), "workspace-b"); err != nil {
+				t.Fatalf("Snapshot(other layout) error = %v", err)
+			}
+			// Both requests are behind the held lock now, so only the end of ctx can release them.
+			synctest.Wait()
+			cancel()
+			for range waits {
+				if err := <-results; !errors.Is(err, context.Canceled) {
+					t.Errorf("wait for a held layout = %v, want %v", err, context.Canceled)
+				}
+			}
+			e.manager.releaseWorkspaceLock("workspace-a", held)
+			if _, err := e.manager.Snapshot(t.Context(), "workspace-a"); err != nil {
+				t.Fatalf("Snapshot() after the release error = %v", err)
+			}
+		})
+	})
 }
 
 func TestSubscription(t *testing.T) {
@@ -1195,6 +1389,90 @@ func TestHistory(t *testing.T) {
 }
 
 func TestTabClientProjection(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		activate  *bool
+		tiled     bool
+		wantFocus WindowID
+	}{
+		{"Should keep the composer focused beside a background Browser", new(false), true, "c"},
+		{"Should keep the selected tab on a background open", new(false), false, "c"},
+		{"Should focus the new tab by default", nil, false, "browser"},
+		{"Should focus a sibling on explicit activation", new(true), true, "browser"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := threeTabs(t)
+			const ws = "workspace-a"
+			caller := ClientID("caller")
+			before := registerTestClient(t, e.manager, ws, caller)
+			peer := registerTestClient(t, e.manager, ws, "peer")
+			command := OpenWindowCommand{
+				Activate: tc.activate,
+				Window: WindowSpec{
+					ID: "browser", App: BrowserAppID, InstanceKey: new("workspace-a:session:s"),
+					Route: testRoute("/browser/brw_visible"), InsertTiled: tc.tiled,
+					BesideWindowID: new(WindowID("c")),
+				},
+			}
+			got := executeTestCommand(t, e.manager, ws, &caller, command)
+			if !got.Applied || got.Client == nil || valueOrZero(got.Client.FocusedWindowID) != tc.wantFocus ||
+				got.Client.ActiveTab["desktop-default"] != got.Snapshot.Windows[tc.wantFocus].TabID ||
+				got.Snapshot.Desktops[0].ActiveTabID != got.Snapshot.Windows[tc.wantFocus].TabID {
+				t.Fatalf("unexpected activation: %+v", got)
+			}
+			if tc.tiled {
+				ids := nodeWindowIDs(tabFor(t, got.Snapshot, "c").Root)
+				if !slices.Equal(ids, []WindowID{"c", "browser"}) {
+					t.Fatalf("unexpected placement: %v", ids)
+				}
+			}
+			if tc.wantFocus == "c" && !clientViewsEqual(repairClientView(before, got.Snapshot), *got.Client) {
+				t.Fatalf("background open changed the client: %+v", got.Client)
+			}
+			clients, err := e.manager.Clients(t.Context(), ws)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, view := range clients {
+				if view.ClientID == peer.ClientID && !clientViewsEqual(repairClientView(peer, got.Snapshot), view) {
+					t.Fatalf("peer changed: %+v", view)
+				}
+			}
+		})
+	}
+
+	t.Run("Should ignore a competing background open without navigation or activation", func(t *testing.T) {
+		t.Parallel()
+		e := threeTabs(t)
+		const ws = "workspace-a"
+		caller := ClientID("caller")
+		before := registerTestClient(t, e.manager, ws, caller)
+		peer := ClientID("peer")
+		registerTestClient(t, e.manager, ws, peer)
+		command := OpenWindowCommand{
+			Activate: new(false),
+			Window:   WindowSpec{App: BrowserAppID, InstanceKey: new(ws), Route: testRoute("/browser/brw_first")},
+		}
+		first := executeTestCommand(t, e.manager, ws, &peer, command)
+		command.Window.Route = testRoute("/browser/brw_other")
+		for _, revision := range []Revision{first.Snapshot.Revision - 1, first.Snapshot.Revision} {
+			got, err := e.manager.Execute(t.Context(), CommandRequest{
+				WorkspaceID: ws, ClientID: &caller, ExpectedRevision: revision, Payload: command,
+			})
+			if err != nil || got.Applied || got.Client == nil ||
+				!clientViewsEqual(repairClientView(before, got.Snapshot), *got.Client) ||
+				!reflect.DeepEqual(first.Snapshot, got.Snapshot) {
+				t.Fatalf("competing open changed the layout: %+v, error %v", got, err)
+			}
+		}
+		command.Activate = nil
+		duplicate := executeTestCommand(t, e.manager, ws, &caller, command)
+		if !duplicate.Applied || len(duplicate.Snapshot.Windows) != len(first.Snapshot.Windows)+1 {
+			t.Fatal("an explicit second view must remain possible")
+		}
+	})
+
 	t.Run("Should publish explicit activation when only the caller tab changes", func(t *testing.T) {
 		t.Parallel()
 		var events []Event

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The session list's Filter control: its own toolbar button after the fold menu, and the applied
  * filters as chips under the search field, where they read as part of what narrows the list.
@@ -7,7 +9,10 @@ import { ListFilter, MessagesSquare } from "@compozy/ui/icons";
 
 import { Button, Empty, Filters, FiltersWithSearch, Icon, cn, type Filter } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import { useSessionListViewFilter } from "../../hooks/use-session-list-view-filter";
+import { activeLabelFilterCount, hasActiveLabelFilters } from "../../lib/session-labels-view-state";
 import {
   DEFAULT_SESSION_LIST_FILTERS,
   sessionListFilterChips,
@@ -15,6 +20,7 @@ import {
   sessionListFiltersFromChips,
   type SessionListFilterState,
 } from "../../lib/session-list-filter";
+import { SessionLabelFilterChips } from "../session-labels/session-label-filter";
 import {
   sessionListFilterFields,
   type SessionListFilterFieldSources,
@@ -36,10 +42,14 @@ export function SessionListFilterButton({
   onChange,
   agents,
   projects,
+  labels,
   testIdPrefix,
 }: SessionListFilterProps) {
-  const fields = sessionListFilterFields({ agents, projects });
-  const count = sessionListFilterCount(filters);
+  const locale = useLocale();
+
+  const fields = sessionListFilterFields({ agents, projects, labels }, locale);
+  const count =
+    sessionListFilterCount(filters) + (labels ? activeLabelFilterCount(labels.view) : 0);
   return (
     <FiltersWithSearch<string>
       allowMultiple={false}
@@ -51,7 +61,13 @@ export function SessionListFilterButton({
       size="sm"
       trigger={
         <Button
-          aria-label={count > 0 ? `Filter, ${count} applied` : "Filter"}
+          aria-label={
+            count > 0
+              ? isSingular(count, locale)
+                ? m.session_sidebar_filters_applied_one({ count }, { locale })
+                : m.session_sidebar_filters_applied_other({ count }, { locale })
+              : m.session_sidebar_filter({}, { locale })
+          }
           className={cn(
             "shrink-0 gap-0.5",
             // An applied filter reads as an active toggle: brand ink, no plate (DESIGN.md §9).
@@ -63,7 +79,11 @@ export function SessionListFilterButton({
           variant="quiet"
         >
           <Icon as={ListFilter} size="sm" />
-          {count > 0 ? <span className="text-micro font-medium tabular-nums">{count}</span> : null}
+          {count > 0 ? (
+            <span className="text-micro font-medium tabular-nums @max-[225px]/sessions:hidden">
+              {count}
+            </span>
+          ) : null}
         </Button>
       }
     />
@@ -79,60 +99,84 @@ export function SessionListFilterChips({
   onChange,
   agents,
   projects,
+  labels,
   testIdPrefix,
 }: SessionListFilterProps) {
-  if (sessionListFilterChips(filters).length === 0) return null;
-  const fields = sessionListFilterFields({ agents, projects });
+  const locale = useLocale();
+
+  const baseChips = sessionListFilterChips(filters);
+  const hasLabels = labels ? hasActiveLabelFilters(labels.view) : false;
+  if (baseChips.length === 0 && !hasLabels) return null;
+  const fields = sessionListFilterFields({ agents, projects, labels }, locale);
   return (
     <div
       className="flex flex-wrap items-center gap-1 px-3 pb-2"
       data-testid={`${testIdPrefix}-filter-chips`}
     >
-      <Filters<string>
-        allowMultiple={false}
-        className="contents"
-        fields={fields}
-        filters={chipsOf(filters)}
-        onChange={chips => onChange(sessionListFiltersFromChips(chips))}
-        showMenu={false}
-        size="xs"
-      />
+      {baseChips.length > 0 ? (
+        <Filters<string>
+          allowMultiple={false}
+          className="contents"
+          fields={fields}
+          filters={chipsOf(filters)}
+          onChange={chips => onChange(sessionListFiltersFromChips(chips))}
+          showMenu={false}
+          size="xs"
+        />
+      ) : null}
+      {labels && hasLabels ? (
+        <SessionLabelFilterChips
+          view={labels.view}
+          facets={labels.facets}
+          multiSource={labels.multiSource}
+          hasLeadingChips={baseChips.length > 0}
+          onChange={labels.onChange}
+        />
+      ) : null}
       <Button
         className="h-(--height-pill-group-segment-sm) px-1.5 text-micro text-subtle"
         data-testid={`${testIdPrefix}-filter-clear`}
-        onClick={() => onChange(DEFAULT_SESSION_LIST_FILTERS)}
+        onClick={() => {
+          onChange(DEFAULT_SESSION_LIST_FILTERS);
+          labels?.onClear();
+        }}
         size="xs"
         type="button"
         variant="quiet"
       >
-        Clear
+        {m.session_sidebar_clear({}, { locale })}
       </Button>
     </div>
   );
 }
 
-/** Nothing matches the Filter: say so, and offer the way back to every session. */
+/** Nothing matches the Filter, or the text under it: say so, and offer the way back. */
 export function SessionListFilterEmpty({
   onClear,
   testIdPrefix,
+  title,
 }: {
   onClear: () => void;
   testIdPrefix: string;
+  /** Names the text that nothing matches. Without a text, the filters are the reason. */
+  title?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={onClear} size="sm" type="button" variant="outline">
-          Clear filters
+          {m.session_sidebar_clear_filters({}, { locale })}
         </Button>
       }
       className="px-6 py-10"
       data-testid={`${testIdPrefix}-filter-empty`}
-      description="Remove a filter, or clear them all to see every session."
+      description={m.session_sidebar_remove_a_filter_or_clear_them_all_to({}, { locale })}
       fill={false}
       icon={MessagesSquare}
       size="compact"
-      title="No sessions match these filters"
+      title={title ?? m.session_sidebar_no_sessions_match_these_filters({}, { locale })}
     />
   );
 }

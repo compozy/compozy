@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -20,7 +22,21 @@ type completionRuntime struct {
 	err    error
 }
 
+// newCompletionRuntime strips command-tree-bound callbacks from deps before
+// storing them behind Cobra's process-wide flag completion registry, so
+// discarding a root command allows the entire command tree to be garbage-collected.
 func newCompletionRuntime(deps commandDeps) *completionRuntime {
+	deps.windowManagerWarning = nil
+	deps.configLoadWarning = nil
+	deps.configOfflineNote = nil
+	deps.commandContext = nil
+	deps.runMCPServe = nil
+	if deps.defaultLoadConfig {
+		deps.loadConfig = nil
+	}
+	if deps.defaultNewClient {
+		deps.newClient = nil
+	}
 	return &completionRuntime{deps: deps}
 }
 
@@ -34,26 +50,41 @@ func completionBaseContext(cmd *cobra.Command) context.Context {
 func completionCommandDeps(ctx context.Context, deps commandDeps, cmd *cobra.Command) commandDeps {
 	deps.windowManagerWarning = compozyconfig.WithWindowManagerWarning(func(string, bool) {})
 	if deps.defaultLoadConfig {
+		deps.loadConfig = nil
+	}
+	if deps.loadConfig == nil && deps.resolveHome != nil {
+		resolveHome := deps.resolveHome
+		warningOpt := deps.windowManagerWarning
 		deps.loadConfig = func() (compozyconfig.Config, error) {
-			homePaths, err := deps.resolveHome()
+			homePaths, err := resolveHome()
 			if err != nil {
 				return compozyconfig.Config{}, err
 			}
-			return compozyconfig.LoadForHome(homePaths, deps.windowManagerWarning)
+			return compozyconfig.LoadForHome(homePaths, warningOpt)
 		}
 	}
 	if deps.defaultNewClient {
 		deps.newClient = nil
 	}
 	deps.commandContext = func() context.Context { return ctx }
-	if cmd != nil && deps.computerTarget != nil {
-		originalTarget := deps.computerTarget
-		deps.computerTarget = func() (string, bool) {
-			flag := cmd.Flag(computerFlagName)
-			if flag == nil || !flag.Changed {
-				return "", false
+	if cmd != nil {
+		if deps.computerTarget != nil {
+			originalTarget := deps.computerTarget
+			deps.computerTarget = func() (string, bool) {
+				flag := cmd.Flag(computerFlagName)
+				if flag == nil || !flag.Changed {
+					return "", false
+				}
+				return originalTarget()
 			}
-			return originalTarget()
+		} else {
+			deps.computerTarget = func() (string, bool) {
+				flag := cmd.Flag(computerFlagName)
+				if flag == nil || !flag.Changed {
+					return "", false
+				}
+				return strings.TrimSpace(flag.Value.String()), true
+			}
 		}
 	}
 	return deps.withDefaults()
@@ -77,7 +108,7 @@ func completionProfileContext(ctx context.Context, cmd *cobra.Command) context.C
 	if _, ok := completionFlagKind(completionCommandPath(cmd), profileFlagName); !ok {
 		return ctx
 	}
-	if flag := cmd.Flag(allProfilesFlagName); flag != nil && flag.Changed && flag.Value.String() == "true" {
+	if flag := cmd.Flag(allProfilesFlagName); flag != nil && flag.Changed && flag.Value.String() == toolBoolTrue {
 		return context.WithValue(ctx, profileReadSelectionContextKey{}, profileReadSelection{AllProfiles: true})
 	}
 	if flag := cmd.Flag(profileFlagName); flag != nil {
@@ -101,13 +132,18 @@ func completionWorkspaceRef(
 			}
 		}
 	}
-	if deps.getenv != nil {
-		if value := strings.TrimSpace(deps.getenv(workspaceEnvName)); value != "" {
-			return value
-		}
+	getenv := deps.getenv
+	if getenv == nil {
+		getenv = os.Getenv
 	}
-	if rt == nil || deps.getwd == nil {
+	if value := strings.TrimSpace(getenv(workspaceEnvName)); value != "" {
+		return value
+	}
+	if rt == nil {
 		return ""
+	}
+	if deps.getwd == nil {
+		deps.getwd = os.Getwd
 	}
 	cwd, err := currentWorkingDirectory(deps)
 	if err != nil {
@@ -143,6 +179,10 @@ func (r *completionRuntime) complete(
 
 	if _, err := r.ensureClient(ctx, cmd); err != nil {
 		return nil
+	}
+
+	if kind == kindBrowserTab || kind == kindClosedBrowserTab {
+		return r.browserTabs(ctx, cmd, kind == kindClosedBrowserTab)
 	}
 
 	workspaceRef := ""
@@ -189,12 +229,16 @@ func (r *completionRuntime) candidates(
 		return r.models(ctx, providerOverride)
 	case kindSession:
 		return r.sessions(ctx, workspaceRef)
+	case kindSideSession, kindSideSessionWithArchived:
+		return r.sideSessions(ctx, workspaceRef, kind == kindSideSessionWithArchived)
 	case kindLoop:
 		return r.loops(ctx, workspaceRef)
 	case kindAutomation:
 		return r.automations(ctx, workspaceRef)
 	case kindWorktree:
 		return r.worktrees(ctx, workspaceRef)
+	case kindSessionLabel, kindArchivedSessionLabel, kindSessionLabelGroup:
+		return r.sessionLabelCandidates(ctx, kind)
 	case kindSessionFolder:
 		return r.sessionFolders(ctx, workspaceRef)
 	case kindWorkspaceFolder:
@@ -214,9 +258,48 @@ func (r *completionRuntime) candidates(
 	}
 }
 
+func (r *completionRuntime) sessionLabelCandidates(ctx context.Context, kind completionKind) []completionCandidate {
+	client, ok := r.client.(interface {
+		labelCatalog(context.Context, bool, int, string) (store.SessionLabelCatalog, error)
+	})
+	if !ok {
+		return nil
+	}
+	archived := kind == kindArchivedSessionLabel
+	limit := 0
+	if archived {
+		limit = 100
+	}
+	catalog, err := client.labelCatalog(ctx, archived, limit, "")
+	if err != nil {
+		return nil
+	}
+	var values []completionCandidate
+	if kind == kindSessionLabelGroup {
+		for _, group := range catalog.Groups {
+			values = append(values, completionCandidate{value: group.ID, description: group.Name})
+		}
+		return values
+	}
+	for _, label := range catalog.Labels {
+		if label.Archived == archived {
+			values = append(values, completionCandidate{value: label.ID, description: label.Name})
+		}
+	}
+	return values
+}
+
 func kindNeedsWorkspace(kind completionKind) bool {
 	switch kind {
-	case kindAgent, kindSession, kindLoop, kindAutomation, kindWorktree, kindSessionFolder, kindToolset:
+	case kindAgent,
+		kindSession,
+		kindSideSession,
+		kindSideSessionWithArchived,
+		kindLoop,
+		kindAutomation,
+		kindWorktree,
+		kindSessionFolder,
+		kindToolset:
 		return true
 	default:
 		return false

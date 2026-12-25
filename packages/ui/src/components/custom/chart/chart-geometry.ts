@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { getLocale } from "@compozy/i18n";
 /**
  * SVG geometry, scale, and ink resolution for the plain-SVG chart engine, ported from AffectUI
  * `trend-chart-clean.tsx`, `breakdown-chart-clean.tsx`, and `project-card-clean.tsx`.
@@ -25,7 +27,10 @@ export interface SeriesPathShapes {
 }
 
 /** Turns each series' `previous` values into their own dashed row, after the current row. */
-export function expandPlotSeries(series: readonly ChartSeries[]): PlotSeries[] {
+export function expandPlotSeries(
+  series: readonly ChartSeries[],
+  locale = getLocale()
+): PlotSeries[] {
   const rows: PlotSeries[] = [];
   for (const [index, entry] of series.entries()) {
     rows.push({
@@ -39,7 +44,10 @@ export function expandPlotSeries(series: readonly ChartSeries[]): PlotSeries[] {
     if (entry.previous) {
       rows.push({
         key: `s${index}-previous`,
-        label: series.length === 1 ? "Previous period" : `${entry.label} (previous)`,
+        label:
+          series.length === 1
+            ? m.ui_content_previous_period({}, { locale })
+            : m.ui_content_previous_series({ label: entry.label }, { locale }),
         values: entry.previous,
         previous: true,
       });

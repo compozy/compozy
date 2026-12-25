@@ -8,6 +8,7 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
+	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 )
@@ -116,8 +117,11 @@ func (s *daemonExtensionService) installDependencyNode(
 	if err != nil {
 		return committed, err
 	}
-	if item.InstallEnableError != nil {
-		return committed, fmt.Errorf("daemon: dependency installed but not enabled: %s", item.InstallEnableError.Error)
+	if failure := item.InstallEnableError; failure != nil {
+		if failure.Code == diagnosticcontract.CodeExtensionActivationFailed {
+			return committed, &extensionpkg.ExtensionActivationError{Message: failure.Error}
+		}
+		return committed, fmt.Errorf("daemon: dependency installed but not enabled: %s", failure.Error)
 	}
 	return committed, nil
 }

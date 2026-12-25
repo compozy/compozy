@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * The live terminal connection.
  *
@@ -17,9 +19,10 @@ import type {
   TerminalStreamStatus,
 } from "./terminal-protocol-contract";
 import type { TerminalSignal } from "../types";
-import { decodeTerminalServerFrame, TERMINAL_SERVER_OP } from "./terminal-wire";
+import { readTerminalFrame, terminalAttachTimeout } from "./terminal-frame-errors";
+import { TERMINAL_SERVER_OP } from "./terminal-wire";
 import { TerminalCommandSender } from "./terminal-command-sender";
-import { terminalStreamFatalCode } from "./terminal-stream-fatal";
+import { terminalSocketRefusal, terminalStreamFatalCode } from "./terminal-stream-fatal";
 import {
   defaultSchedule,
   TERMINAL_ATTACH_DEADLINE_MS,
@@ -90,37 +93,50 @@ export class TerminalProtocolClient {
   private readonly abort = new AbortController();
 
   constructor(private readonly options: TerminalProtocolClientOptions) {
-    this.consumers = createTerminalFrameConsumers({
-      write: data => this.options.sink.write(data),
-      reset: () => this.options.sink.reset(),
-      readSnapshot: () =>
-        readTerminal(
-          this.options.workspaceId,
-          this.options.terminalId,
-          { view: "screen" },
-          this.options.scope,
-          this.abort.signal,
-          this.options.computerId
-        ),
-      commit: seqEnd => this.replay.commit(seqEnd),
-      currentEpoch: () => this.connectionEpoch,
-      isStopped: () => this.stopped,
-      isGapCancelled: () => this.replay.isResyncCancelled(this.stopped, this.connectionEpoch),
-      replayTarget: () => this.replay.replayTarget,
-      discardReplay: () => this.replay.discardReplay,
-      finishReplay: () => this.replay.finishReplay(),
-      onReplayComplete: () => {
-        if (!this.consumers.resync.isRunning) this.setInputEnabled(this.options.mode === "write");
+    this.consumers = createTerminalFrameConsumers(
+      {
+        write: data => this.options.sink.write(data),
+        reset: () => this.options.sink.reset(),
+        readSnapshot: () =>
+          readTerminal(
+            this.options.workspaceId,
+            this.options.terminalId,
+            { view: "screen", includeModes: true },
+            this.options.scope,
+            this.abort.signal,
+            this.options.computerId
+          ),
+        commit: seqEnd => this.replay.commit(seqEnd),
+        currentEpoch: () => this.connectionEpoch,
+        isStopped: () => this.stopped,
+        isGapCancelled: () => this.replay.isResyncCancelled(this.stopped, this.connectionEpoch),
+        replayTarget: () => this.replay.replayTarget,
+        discardReplay: () => this.replay.discardReplay,
+        finishReplay: () => this.replay.finishReplay(),
+        onReplayComplete: () => {
+          if (!this.consumers.resync.isRunning) this.setInputEnabled(this.options.mode === "write");
+        },
+        onTrustedFrame: frame => this.options.handlers?.onRedactedInput?.(frame),
+        setStatus: status => this.setStatus(status),
+        setInputEnabled: enabled => this.setInputEnabled(enabled),
+        onRecovered: () => this.options.handlers?.onGapCleared?.(),
+        mayWrite: () => this.options.mode === "write",
+        reportError: (cause, fallback) => this.reportClientError(cause, fallback),
+        reconnectFromCommitted: () => this.reconnectFromCommitted(),
+        resynchronize: () => void this.startResync(),
       },
-      onTrustedFrame: frame => this.options.handlers?.onRedactedInput?.(frame),
-      setStatus: status => this.setStatus(status),
-      setInputEnabled: enabled => this.setInputEnabled(enabled),
-      onRecovered: () => this.options.handlers?.onGapCleared?.(),
-      mayWrite: () => this.options.mode === "write",
-      reportError: (cause, fallback) => this.reportClientError(cause, fallback),
-      reconnectFromCommitted: () => this.reconnectFromCommitted(),
-      resynchronize: () => void this.startResync(),
-    });
+      getLocale()
+    );
+  }
+
+  setVisible(visible: boolean): void {
+    this.consumers.emulator.setVisible(visible);
+  }
+
+  /** A retained tail supersedes the live stream and any snapshot still in flight. */
+  discardPendingOutput(): Promise<void> {
+    this.connectionEpoch += 1;
+    return this.consumers.emulator.discardPending();
   }
 
   start(): void {
@@ -132,8 +148,7 @@ export class TerminalProtocolClient {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    // Anything still in flight belongs to a connection nobody is watching.
-    this.connectionEpoch += 1;
+    void this.discardPendingOutput();
     this.cancelReconnect?.();
     this.cancelReconnect = null;
     this.clearAttachDeadline();
@@ -172,7 +187,7 @@ export class TerminalProtocolClient {
   }
 
   private setInputEnabled(enabled: boolean): void {
-    if (this.inputEnabled === enabled) return;
+    if (this.inputEnabled === enabled || (enabled && (this.ended || this.stopped))) return;
     this.inputEnabled = enabled;
     this.options.handlers?.onInputEnabledChange?.(enabled);
   }
@@ -220,7 +235,7 @@ export class TerminalProtocolClient {
       // A mint aborted by its own deadline was already handed to the stall path.
       if (this.stopped || attemptAbort.signal.aborted) return;
       this.clearAttachDeadline();
-      const fatalCode = terminalStreamFatalCode(cause);
+      const fatalCode = terminalStreamFatalCode(cause, getLocale());
       if (fatalCode !== null) {
         this.ended = true;
         // An exited terminal already has its exit surface; the other refusals
@@ -233,7 +248,10 @@ export class TerminalProtocolClient {
         this.setStatus("closed");
         return;
       }
-      this.reportClientError(cause, "Failed to open a connection pass.");
+      this.reportClientError(
+        cause,
+        m.terminal_failed_to_open_a_connection_pass({}, { locale: getLocale() })
+      );
       this.scheduleReconnect();
       return;
     }
@@ -258,32 +276,16 @@ export class TerminalProtocolClient {
       this.clearAttachDeadline();
       this.socket = null;
       this.socketOpen = false;
-      // Anything still in flight belongs to a connection that no longer exists.
-      this.connectionEpoch += 1;
+      // EXIT owns the final parse even when the socket closes in the same turn.
+      this.consumers.emulator.flush();
+      if (!this.ended) this.connectionEpoch += 1;
       this.setInputEnabled(false);
       // A detached client asked to be closed.
       if (this.sender.detachSent) return;
-      if (event.code === 4402) {
+      const refusal = terminalSocketRefusal(event);
+      if (refusal) {
         this.ended = true;
-        this.options.handlers?.onStreamError?.({
-          error: {
-            code: "remote_entitlement_unavailable",
-            message: event.reason || "Remote access paused: your Pro plan is inactive.",
-          },
-        });
-        this.setStatus("closed");
-        return;
-      }
-      if (event.code === 4403) {
-        this.ended = true;
-        this.options.handlers?.onStreamError?.({
-          error: {
-            code: "remote_scope_denied",
-            message: event.reason || "Permission denied on this computer.",
-          },
-        });
-        this.setStatus("closed");
-        return;
+        this.options.handlers?.onStreamError?.({ error: refusal });
       }
       if (this.ended) {
         this.setStatus("closed");
@@ -294,20 +296,10 @@ export class TerminalProtocolClient {
   }
 
   private handleMessage(event: MessageEvent<unknown>): void {
-    const data = event.data;
-    if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array)) {
-      this.reportClientError(
-        new Error("The terminal stream sent a non-binary frame."),
-        "The terminal stream sent a non-binary frame."
-      );
-      this.reconnectFromCommitted();
-      return;
-    }
-    let frame;
-    try {
-      frame = decodeTerminalServerFrame(data);
-    } catch (cause) {
-      this.reportClientError(cause, "The terminal stream sent a frame this client cannot read.");
+    const frame = readTerminalFrame(event.data, getLocale(), (cause, message) =>
+      this.reportClientError(cause, message)
+    );
+    if (!frame) {
       this.reconnectFromCommitted();
       return;
     }
@@ -351,12 +343,23 @@ export class TerminalProtocolClient {
         onExit: frame => {
           this.ended = true;
           this.setInputEnabled(false);
-          handlers?.onExit?.(frame);
+          const notify = () => {
+            if (!this.stopped) handlers?.onExit?.(frame);
+          };
+          if (this.consumers.emulator.busy || this.consumers.resync.isRunning) {
+            void this.consumers.emulator
+              .drain()
+              .then(() => this.consumers.resync.idle())
+              .then(notify);
+          } else notify();
         },
         onError: frame => handlers?.onStreamError?.(frame),
       });
     } catch (cause) {
-      this.reportClientError(cause, "The terminal stream sent an unreadable frame.");
+      this.reportClientError(
+        cause,
+        m.terminal_the_terminal_stream_sent_an_unreadable_frame({}, { locale: getLocale() })
+      );
       this.reconnectFromCommitted();
     }
   }
@@ -369,14 +372,9 @@ export class TerminalProtocolClient {
     // A client that asked for the whole history cannot vouch for what is
     // already on the screen: the emulator's buffer outlives connections by
     // design, so a fresh pass over a retained buffer would paint the replay on
-    // top of the very bytes it repeats. The daemon prefixes its own reset only
-    // on the truncated branch; the from-zero branch is this client's to clear.
-    // Queued on the emulator so it lands ahead of the replay's writes.
-    if (replayPlan.resetRetainedScreen) {
-      const epoch = this.connectionEpoch;
-      void this.consumers.emulator.run(async () => {
-        if (epoch === this.connectionEpoch && !this.stopped) this.options.sink.reset();
-      });
+    // top of the very bytes it repeats.
+    if (replayPlan.historyModes !== null) {
+      this.consumers.output.beginHistory(replayPlan.historyModes);
     }
     // The daemon's size is authoritative from the first frame; the client's own
     // proposal is only ever a vote.
@@ -393,7 +391,7 @@ export class TerminalProtocolClient {
       // screen with a synthetic prefix, and the snapshot replaces exactly what
       // it would have drawn. Marked as state, not inferred from arrival order —
       // it can land before or after the snapshot request resolves.
-      void this.startResync();
+      void this.startResync(frame.preamble);
       return;
     }
     // The keyboard waits for the replay. Typing into a screen the emulator has
@@ -412,9 +410,10 @@ export class TerminalProtocolClient {
     await this.startResync();
   }
 
-  private async startResync(): Promise<void> {
+  private async startResync(preamble?: string): Promise<void> {
+    this.consumers.emulator.flush();
     this.replay.beginResync(this.connectionEpoch);
-    await this.consumers.resync.run();
+    await this.consumers.resync.run(preamble);
   }
 
   private scheduleReconnect(): void {
@@ -472,10 +471,7 @@ export class TerminalProtocolClient {
       return;
     }
     this.options.handlers?.onStreamError?.({
-      error: {
-        code: "attach_timeout",
-        message: `The terminal did not connect after ${TERMINAL_MAX_STALLED_ATTACHES} attempts.`,
-      },
+      error: terminalAttachTimeout(TERMINAL_MAX_STALLED_ATTACHES, getLocale()),
     });
     this.setStatus("closed");
   }

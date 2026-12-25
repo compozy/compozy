@@ -38,6 +38,10 @@ func TestClearConversationRestartsSameSessionWithFreshContext(t *testing.T) {
 			t.Fatalf("Prompt(before clear) error = %v", err)
 		}
 		collectEvents(t, firstEvents)
+		previous, err := h.manager.ContextEvents(testutil.Context(t), session.ID)
+		if err != nil || previous.Settled.TurnID == "" {
+			t.Fatalf("ContextEvents(before clear) = %+v, %v; want a settled turn", previous, err)
+		}
 
 		originalACP := session.Info().ACPSessionID
 		h.manager.stageResumeReplay(session.ID, "deferred history before clear")
@@ -85,6 +89,10 @@ func TestClearConversationRestartsSameSessionWithFreshContext(t *testing.T) {
 		stored := readStoredEvents(t, cleared)
 		if got := len(stored); got != 0 {
 			t.Fatalf("stored events after clear = %d, want 0", got)
+		}
+		fresh, err := h.manager.ContextEvents(testutil.Context(t), cleared.ID)
+		if err != nil || fresh.Settled != (SettledTurn{}) || len(fresh.Usage) != 0 || len(fresh.Deliveries) != 0 {
+			t.Fatalf("ContextEvents(after clear) = %+v, %v; want no event of the cleared conversation", fresh, err)
 		}
 		payload, err := os.ReadFile(attachmentPath)
 		if err != nil {
@@ -1209,6 +1217,11 @@ func TestBackupSessionDB(t *testing.T) {
 			t.Fatalf("Close(old) error = %v", err)
 		}
 
+		// A daemon that stopped during a storage compaction left a copy of the old history.
+		compactCopy := filepath.Join(dir, ".events-compact.db")
+		if err := os.WriteFile(compactCopy, []byte("old history"), 0o600); err != nil {
+			t.Fatalf("WriteFile(compact copy) error = %v", err)
+		}
 		manifest := backupOwnedSessionDBForTest(t, owner, dbPath)
 		freshDB, err := sessiondb.OpenSessionDB(testutil.Context(t), owner, dbPath)
 		if err != nil {
@@ -1240,6 +1253,9 @@ func TestBackupSessionDB(t *testing.T) {
 
 		if _, statErr := os.Stat(backupPath); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("Stat(committed backup) error = %v, want os.ErrNotExist", statErr)
+		}
+		if _, statErr := os.Stat(compactCopy); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("Stat(compact copy) error = %v, want os.ErrNotExist", statErr)
 		}
 		if _, statErr := os.Stat(sessionDBClearCommitPath(dbPath)); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("Stat(clear commit marker) error = %v, want os.ErrNotExist", statErr)

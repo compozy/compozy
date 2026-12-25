@@ -1,6 +1,8 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, Upload } from "@compozy/ui/icons";
 
-import { Button, Pill } from "@compozy/ui";
+import { Pill, TopbarAction } from "@compozy/ui";
 
 import { loopSourceLabel } from "../../lib/loop-catalog";
 import type { LoopSource } from "../../types";
@@ -25,19 +27,23 @@ export function LoopEditorTopbarStatus({
   positionsDirty,
   source,
 }: LoopEditorTopbarStatusProps) {
+  const locale = useLocale();
+
   const readOnlySource = source !== undefined && source !== "workspace";
   const state = readOnlySource
-    ? loopSourceLabel({ source })
+    ? loopSourceLabel({ source }, locale)
     : isDirty
-      ? "Draft"
+      ? m.loops_draft({}, { locale })
       : positionsDirty
-        ? "Layout not saved"
-        : "Published";
+        ? m.loops_layout_not_saved({}, { locale })
+        : m.loops_published({}, { locale });
   // Only unpublished edits carry signal color; a resting published Loop stays neutral.
   const tone = !readOnlySource && isDirty ? "warning" : "neutral";
 
   return (
     <span
+      // A narrow head has room for the page name and the actions only.
+      className="@max-md/topbar:sr-only"
       data-testid={
         isDirty
           ? "loop-editor-dirty-chip"
@@ -49,7 +55,7 @@ export function LoopEditorTopbarStatus({
       <Pill
         data-testid="loop-editor-version"
         form="plain"
-        title={`Version ${version ?? "?"} · ${state}`}
+        title={m.loops_version_value_state({ value: version ?? "?", state }, { locale })}
       >
         <Pill.Dot tone={tone} />v{version ?? "?"} · {state}
       </Pill>
@@ -67,30 +73,28 @@ export function LoopEditorTopbarActions({
   onValidate,
   onPublish,
 }: LoopEditorTopbarActionsProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-2" data-testid="loop-editor-topbar-actions">
-      <Button
+      <TopbarAction
         type="button"
         variant="ghost"
-        size="sm"
         disabled={busy}
+        icon={<Check aria-hidden="true" />}
+        label={m.loops_validate({}, { locale })}
         onClick={onValidate}
         data-testid="loop-editor-validate"
-      >
-        <Check aria-hidden="true" className="size-3.5" />
-        Validate
-      </Button>
-      <Button
+      />
+      <TopbarAction
         type="button"
         variant="secondary"
-        size="sm"
         disabled={publishDisabled}
+        icon={<Upload aria-hidden="true" />}
+        label={m.loops_publish({}, { locale })}
         onClick={onPublish}
         data-testid="loop-editor-publish"
-      >
-        <Upload aria-hidden="true" className="size-3.5" />
-        Publish
-      </Button>
+      />
     </div>
   );
 }

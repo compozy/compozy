@@ -4,18 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type sessionWakeSessionManager interface {
 	Status(context.Context, string) (*session.Info, error)
-	PromptSynthetic(context.Context, string, session.SyntheticPromptOpts) (<-chan acp.AgentEvent, error)
+	EnqueueSyntheticWake(context.Context, string, session.SyntheticPromptOpts) (store.SessionInputQueueEntry, error)
 }
+
+// maxCoalescedChildWakes bounds the child results that wait in one queue row of the creator. A result is
+// at most 240 runes, so a full row stays small.
+const maxCoalescedChildWakes = 64
 
 type sessionWakeSessionResolver func() sessionWakeSessionManager
 
@@ -24,14 +28,15 @@ type sessionWakeInstanceReader interface {
 }
 
 type sessionWakeBridge struct {
-	drainCtx  context.Context
 	resolve   sessionWakeSessionResolver
-	logger    *slog.Logger
 	workers   *ownedWorkerGroup
 	instances sessionWakeInstanceReader
 }
 
-var _ session.SpawnWakeNotifier = (*sessionWakeBridge)(nil)
+var (
+	_ session.SpawnWakeNotifier = (*sessionWakeBridge)(nil)
+	_ sessionWakeSessionManager = (*session.Manager)(nil)
+)
 
 func (bridge *sessionWakeBridge) configureInstances(state *bootState) {
 	if provider, ok := state.registry.(instanceRepositoryProvider); ok {
@@ -39,27 +44,11 @@ func (bridge *sessionWakeBridge) configureInstances(state *bootState) {
 	}
 }
 
-func newSessionWakeBridge(
-	ctx context.Context,
-	resolve sessionWakeSessionResolver,
-	logger *slog.Logger,
-) (*sessionWakeBridge, error) {
-	if ctx == nil {
-		return nil, errors.New("daemon: session wake bridge context is required")
-	}
+func newSessionWakeBridge(resolve sessionWakeSessionResolver) (*sessionWakeBridge, error) {
 	if resolve == nil {
 		return nil, errors.New("daemon: session wake bridge resolver is required")
 	}
-	if logger == nil {
-		logger = slog.Default()
-	}
-	drainCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	return &sessionWakeBridge{
-		drainCtx: drainCtx,
-		resolve:  resolve,
-		logger:   logger,
-		workers:  newOwnedWorkerGroup(cancel),
-	}, nil
+	return &sessionWakeBridge{resolve: resolve, workers: newOwnedWorkerGroup(nil)}, nil
 }
 
 func (bridge *sessionWakeBridge) WakeSpawnCreator(
@@ -85,19 +74,18 @@ func (bridge *sessionWakeBridge) WakeSpawnCreator(
 	if !admitted {
 		return fmt.Errorf("%w: daemon session wake bridge is stopping", session.ErrSpawnWakeRetryable)
 	}
+	defer complete()
 	deliveryCtx := context.WithoutCancel(ctx)
 	sessions := bridge.resolve()
 	if sessions == nil {
-		complete()
 		return session.ErrSpawnWakeSessionNotLive
 	}
 	originalCreatorID := creatorID
 	creatorID, creator, err := bridge.creatorForWake(deliveryCtx, sessions, creatorID, normalized.Automatic)
-	if err != nil || !sessionWakeCreatorLive(creator, normalized.Automatic) {
-		complete()
+	if err != nil || !sessionWakeCreatorLive(deliveryCtx, creator, normalized.Automatic) {
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) &&
-			!errors.Is(err, session.ErrSessionNotActive) {
-			return fmt.Errorf("daemon: read session wake creator %q: %w", creatorID, err)
+			!errors.Is(err, session.ErrSessionNotActive) && !errors.Is(err, session.ErrSpawnWakeSessionNotLive) {
+			return fmt.Errorf("%w: read creator %q: %w", session.ErrSpawnWakeRetryable, creatorID, err)
 		}
 		return fmt.Errorf("%w: %s", session.ErrSpawnWakeSessionNotLive, creatorID)
 	}
@@ -111,19 +99,17 @@ func (bridge *sessionWakeBridge) WakeSpawnCreator(
 		originalCreatorID,
 	)
 	if ledgerErr != nil {
-		complete()
 		// No dispatch was attempted. A retry rechecks the durable identity before
 		// enqueueing, including when this failed read hid an earlier admission.
 		return fmt.Errorf("%w: %w", session.ErrSpawnWakeRetryable, ledgerErr)
 	}
 	if alreadyAdmitted {
-		complete()
 		return nil
 	}
 
-	events, err := sessions.PromptSynthetic(deliveryCtx, creatorID, session.SyntheticPromptOpts{
+	opts := session.SyntheticPromptOpts{
 		MessageID: normalized.WakeEventID,
-		Message:   sessionWakePromptMessage(normalized),
+		Message:   sessionWakePromptMessage(normalized, !sessionWakeRecipientIsChild(creator)),
 		Metadata: acp.PromptSyntheticMeta{
 			Kind:           sessionWakeKind(normalized),
 			ChildSessionID: normalized.ChildSessionID,
@@ -133,23 +119,31 @@ func (bridge *sessionWakeBridge) WakeSpawnCreator(
 			Summary:        normalized.Detail,
 			WakeEventID:    normalized.WakeEventID,
 		},
-		SkipIfBusy:              false,
-		InterruptIfAgentWaiting: false,
-	})
-	if err != nil {
-		complete()
-		if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotActive) {
-			return fmt.Errorf("%w: %s", session.ErrSpawnWakeSessionNotLive, creatorID)
-		}
-		return fmt.Errorf("daemon: deliver session wake to %q: %w", creatorID, err)
 	}
-	bridge.drainWakeEvents(creatorID, normalized, events, complete)
+	// Results of several children share one turn. An alarm that must still hold at dispatch keeps its own row.
+	if opts.Metadata.Kind == "" && normalized.Reason != session.SpawnWakeReasonNeedsAttention {
+		opts.CoalesceKey = session.SpawnWakeCoalesceKey
+		opts.Coalesce = &store.SessionInputCoalesce{MaxMembers: maxCoalescedChildWakes}
+	}
+	if _, err := sessions.EnqueueSyntheticWake(deliveryCtx, creatorID, opts); err != nil {
+		return sessionWakeEnqueueError(creatorID, err)
+	}
 	return nil
 }
 
-func sessionWakeCreatorLive(creator *session.Info, automatic bool) bool {
+// sessionWakeEnqueueError separates a creator that is gone from a refusal that can end. The wake ID is
+// the queue identity, so a repeated admission never adds a second turn.
+func sessionWakeEnqueueError(creatorID string, err error) error {
+	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotActive) ||
+		session.MoveErrorCode(err) == "session_moved" {
+		return fmt.Errorf("%w: %s", session.ErrSpawnWakeSessionNotLive, creatorID)
+	}
+	return fmt.Errorf("%w: deliver to %q: %w", session.ErrSpawnWakeRetryable, creatorID, err)
+}
+
+func sessionWakeCreatorLive(ctx context.Context, creator *session.Info, automatic bool) bool {
 	return creator != nil && creator.State == session.StateActive &&
-		(!automatic || creator.Later == nil && creator.ArchivedAt == nil)
+		(!automatic || creator.Later == nil && creator.ArchivedAt == nil && !session.RestartResumeBlocked(ctx, creator.ID))
 }
 
 func (bridge *sessionWakeBridge) creatorForWake(
@@ -198,15 +192,27 @@ func childWakeAdmitted(
 	return admitted, nil
 }
 
-func sessionWakePromptMessage(event session.SpawnWakeEvent) string {
+func sessionWakeRecipientIsChild(creator *session.Info) bool {
+	if creator == nil || creator.Lineage == nil {
+		return false
+	}
+	return strings.TrimSpace(store.HierarchyParentSessionID(creator.Lineage)) != "" ||
+		creator.Lineage.SpawnRole == store.SubagentSpawnRole
+}
+
+func sessionWakePromptMessage(event session.SpawnWakeEvent, canNotifyOperator bool) string {
 	child := event.ChildSessionID
 	if event.ChildAgentName != "" {
-		child += " (" + event.ChildAgentName + ")"
+		name := event.ChildAgentName
+		if !event.EndedEarly {
+			name = truncateWakeRunes(name, 28)
+		}
+		child += " (" + name + ")"
 	}
 	lines := []string{
 		"Session wake: child session " + child + " reported " + string(event.Badge) + ".",
 		"Reason: " + string(event.Reason) + ".",
-		sessionWakeAction(event),
+		sessionWakeAction(event, canNotifyOperator),
 	}
 	if event.EndedEarly {
 		// The answer and detail are already redacted and bounded; sanitizing the whole
@@ -224,6 +230,14 @@ func sessionWakePromptMessage(event session.SpawnWakeEvent) string {
 	return session.SanitizeSpawnWakeText(strings.Join(lines, "\n"))
 }
 
+func truncateWakeRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
 func sessionWakeKind(event session.SpawnWakeEvent) string {
 	if event.Automatic {
 		return session.SpawnWakeKindChildSettled
@@ -234,7 +248,7 @@ func sessionWakeKind(event session.SpawnWakeEvent) string {
 	return ""
 }
 
-func sessionWakeAction(event session.SpawnWakeEvent) string {
+func sessionWakeAction(event session.SpawnWakeEvent, canNotifyOperator bool) string {
 	if event.EndedEarly {
 		if event.FinalAnswer == "" {
 			return "The final answer is unavailable. Inspect the child with compozy__session_history or " +
@@ -242,51 +256,20 @@ func sessionWakeAction(event session.SpawnWakeEvent) string {
 		}
 		return "Review its answer and decide whether to prompt it again or stop it with compozy__session_stop."
 	}
+	escalate := "or compozy__notify to escalate."
+	if !canNotifyOperator {
+		escalate = "or report to your parent."
+	}
 	switch event.Badge {
 	case session.BadgeWaitingForInput:
-		return "Use compozy__session_clarify_answer or compozy__session_events to act."
+		return "Use compozy__session_clarify_answer or compozy__session_events, " + escalate
 	case session.BadgeWaitingForAuth:
-		return "Use compozy__session_approve or compozy__session_events to act."
+		return "Use compozy__session_approve or compozy__session_events, " + escalate
 	case session.BadgeDone:
 		return "Read its answer with compozy__session_history limit 1; notify_on_complete returns answers inline."
 	default:
-		return "Use compozy__session_events to inspect the child."
+		return "Use compozy__session_events to inspect the child, " + escalate
 	}
-}
-
-func (bridge *sessionWakeBridge) drainWakeEvents(
-	creatorSessionID string,
-	event session.SpawnWakeEvent,
-	events <-chan acp.AgentEvent,
-	complete func(),
-) {
-	if events == nil {
-		complete()
-		return
-	}
-	drainCtx := bridge.drainCtx
-	go func() {
-		defer complete()
-		for {
-			select {
-			case <-drainCtx.Done():
-				return
-			case agentEvent, ok := <-events:
-				if !ok {
-					return
-				}
-				if agentEvent.Type == acp.EventTypeError {
-					bridge.logger.Warn(
-						"session.spawn_wake.agent_error",
-						"creator_session_id", strings.TrimSpace(creatorSessionID),
-						"child_session_id", event.ChildSessionID,
-						"wake_event_id", event.WakeEventID,
-						"reason", event.Reason,
-					)
-				}
-			}
-		}
-	}()
 }
 
 func (bridge *sessionWakeBridge) shutdown(ctx context.Context) error {

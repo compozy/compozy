@@ -1,6 +1,9 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useState } from "react";
 
-import { PillCount } from "@compozy/ui";
+import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Volume2 } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
@@ -25,17 +28,20 @@ function TabBarItem({
   onPreload?: (id: string) => void | Promise<unknown>;
   disabled?: boolean;
 }) {
+  const locale = useLocale();
+
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !disabled);
+  const badge = item.pendingLogins ?? item.badge;
   const state = item.running ? "running" : "closed";
-  return (
+  const button = (
     <button
       {...intent}
       type="button"
       data-slot="os-dock-item"
       data-app={item.id}
       data-state={state}
-      aria-label={dockItemAccessibleName(item)}
+      aria-label={dockItemAccessibleName(item, locale)}
       aria-current={item.active ? "true" : undefined}
       tabIndex={tabStop ? 0 : -1}
       disabled={disabled}
@@ -52,11 +58,20 @@ function TabBarItem({
       onClick={() => onSelect(item.id)}
     >
       <DockIcon name={item.icon} className="size-4.5" />
-      {item.badge ? (
+      {badge ? (
         <PillCount
           data-slot="os-dock-badge"
-          count={item.badge}
+          count={badge}
+          tone="attn"
+          solid
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
+        />
+      ) : null}
+      {item.audible && !badge ? (
+        <Volume2
+          data-slot="os-dock-sound"
+          aria-hidden="true"
+          className="absolute end-0.75 top-0.75 size-3.5 rounded-full bg-rail p-0.5 text-fg"
         />
       ) : null}
       <span
@@ -70,6 +85,13 @@ function TabBarItem({
         )}
       />
     </button>
+  );
+  if (item.pendingLogins === undefined) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent side="top">{dockItemAccessibleName(item, locale)}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -97,6 +119,7 @@ export function OsDockTabBar({
   className,
   ...props
 }: OsDockTabBarProps) {
+  const locale = useLocale();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStopId = dockTabStopId(items, focusedId);
   return (
@@ -109,7 +132,7 @@ export function OsDockTabBar({
       {...props}
     >
       <nav
-        aria-label="Dock"
+        aria-label={m.shell_dock({}, { locale })}
         className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-2 py-2"
         style={{ paddingInlineStart: "calc(var(--spacing) * 2 + env(safe-area-inset-left, 0px))" }}
         onKeyDown={event => moveDockRovingFocus(event, "horizontal")}

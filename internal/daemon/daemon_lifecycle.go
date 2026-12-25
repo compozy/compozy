@@ -78,6 +78,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			shutdownErr,
 		)
 	}
+	d.startOverviewCounts(runCtx)
 
 	select {
 	case <-ctx.Done():
@@ -197,7 +198,7 @@ func (d *Daemon) shutdownDetached(
 		}
 		dependenciesCtx, cancel := detachedShutdownBudget(ctx, shutdownSessionDependenciesBudget)
 		defer cancel()
-		shutdownSessionDependencies(dependenciesCtx, targets, &errs)
+		d.shutdownSessionDependencies(dependenciesCtx, targets, &errs)
 	})
 	phase("close_servers_and_hooks", func() { d.shutdownServersAndHooks(ctx, targets, &errs) })
 	// The database is checkpointed on every exit, so this phase never inherits an expired deadline.

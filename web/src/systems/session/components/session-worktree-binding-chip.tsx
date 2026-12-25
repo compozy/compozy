@@ -1,10 +1,13 @@
-import { FolderGit2Icon, FolderXIcon } from "@compozy/ui/icons";
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
+import { FolderGit2Icon, FolderXIcon, Hourglass } from "@compozy/ui/icons";
 
 import { Button, cn } from "@compozy/ui";
 
 import {
   toWorktreeDisplayState,
   WorktreeStateChip,
+  type WorktreeChipState,
   type WorktreePayload,
 } from "@/systems/workspace";
 
@@ -15,10 +18,68 @@ interface SessionWorktreeBindingChipProps {
   worktreeId: string;
   onOpenContext?: () => void;
   onResolve?: () => void;
+  /**
+   * The session head form: a short `Worktree {state}` warning. A ready binding
+   * renders nothing, because the work menu and Session details carry its name.
+   */
+  compact?: boolean;
 }
 
 const CHIP_CLASS =
   "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-pill bg-surface-2 px-2.5 text-badge font-medium text-muted-foreground [&_svg]:size-3 [&_svg]:text-subtle hover:bg-selected hover:text-fg";
+
+const COMPACT_SIGNAL = {
+  pending: { icon: Hourglass, tone: "text-warning" },
+  missing: { icon: FolderXIcon, tone: "text-warning" },
+  error: { icon: FolderXIcon, tone: "text-destructive" },
+  failed: { icon: FolderXIcon, tone: "text-destructive" },
+  discovered: { icon: FolderGit2Icon, tone: "text-muted-foreground" },
+} satisfies Record<WorktreeChipState, { icon: typeof FolderGit2Icon; tone: string }>;
+
+interface CompactBindingChipProps {
+  name: string;
+  state: WorktreeChipState;
+  onOpenContext?: () => void;
+  onResolve?: () => void;
+}
+
+/**
+ * Keeps a worktree warning visible in a narrow head. A missing worktree opens
+ * the resolution; every other warning opens the worktree context to recover.
+ */
+function CompactSessionWorktreeBindingChip({
+  name,
+  state,
+  onOpenContext,
+  onResolve,
+}: CompactBindingChipProps) {
+  const locale = useLocale();
+
+  const signal = COMPACT_SIGNAL[state];
+  const missing = state === "missing";
+  const Icon = signal.icon;
+  return (
+    <Button
+      aria-label={
+        missing
+          ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+          : m.session_work_worktree_name_is_state_open_its_context({ name, state }, { locale })
+      }
+      className={cn("h-6.5 shrink-0 gap-1.5 rounded-md px-2 text-eyebrow", signal.tone)}
+      data-compact="true"
+      data-slot="session-worktree-binding-chip"
+      data-state={state}
+      onClick={missing ? onResolve : onOpenContext}
+      size="sm"
+      title={name}
+      type="button"
+      variant="quiet"
+    >
+      <Icon aria-hidden="true" className="size-3.5" />
+      {m.session_work_worktree({}, { locale })} {state}
+    </Button>
+  );
+}
 
 /**
  * States which worktree a session is bound to, in the session header.
@@ -32,14 +93,38 @@ export function SessionWorktreeBindingChip({
   worktreeId,
   onOpenContext,
   onResolve,
+  compact = false,
 }: SessionWorktreeBindingChipProps) {
   if (worktreeId.trim() === "") return null;
 
   const name = worktree?.name ?? worktreeId;
   // No record for a bound id means the row is gone, which is the missing state.
   const state = worktree ? toWorktreeDisplayState(worktree) : "missing";
-  const missing = state === "missing";
+  if (compact) {
+    if (state === "ready") return null;
+    return (
+      <CompactSessionWorktreeBindingChip
+        name={name}
+        onOpenContext={onOpenContext}
+        onResolve={onResolve}
+        state={state}
+      />
+    );
+  }
 
+  return (
+    <BindingDetails name={name} state={state} onResolve={onResolve} onOpenContext={onOpenContext} />
+  );
+}
+function BindingDetails({
+  name,
+  state,
+  onResolve,
+  onOpenContext,
+}: Omit<CompactBindingChipProps, "state"> & { state: WorktreeChipState | "ready" }) {
+  const locale = useLocale();
+
+  const missing = state === "missing";
   return (
     <span
       className="inline-flex items-center gap-1.5"
@@ -48,7 +133,9 @@ export function SessionWorktreeBindingChip({
     >
       <Button
         aria-label={
-          missing ? `Worktree ${name} is missing — resolve` : `Worktree ${name} — open its context`
+          missing
+            ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+            : m.session_work_worktree_name_open_its_context({ name }, { locale })
         }
         className={cn(
           CHIP_CLASS,
@@ -63,14 +150,14 @@ export function SessionWorktreeBindingChip({
         {name}
         {missing ? (
           <span className="text-subtle" data-slot="binding-missing-suffix">
-            {" · missing"}
+            {m.session_work_missing({}, { locale })}
           </span>
         ) : null}
       </Button>
       {!missing && state !== "ready" ? <WorktreeStateChip state={state} /> : null}
       {missing && onResolve ? (
         <Button onClick={onResolve} size="sm" type="button" variant="secondary">
-          Resolve…
+          {m.session_work_resolve({}, { locale })}
         </Button>
       ) : null}
     </span>

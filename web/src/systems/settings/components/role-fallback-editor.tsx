@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { Plus, Trash2 } from "@compozy/ui/icons";
@@ -45,6 +47,8 @@ export function RoleFallbackEditor({
   className,
   ...rootProps
 }: RoleFallbackEditorProps) {
+  const locale = useLocale();
+
   // Stable client-side row keys so React keys editable rows without the array
   // index. Append/remove keep keys aligned; length mismatches (mount / external
   // load) are normalized by useLocalRowKeys without mutating refs during render.
@@ -63,9 +67,14 @@ export function RoleFallbackEditor({
     <div {...rootProps} className={cn("flex flex-col gap-3", className)} data-testid={testId}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <span className="text-body font-medium text-fg">Fallback chain</span>
+          <span className="text-body font-medium text-fg">
+            {m.settings_providers_fallback_chain({}, { locale })}
+          </span>
           <span className="text-form-label text-muted-foreground">
-            Ordered routes tried before session acceptance when the primary fails.
+            {m.settings_providers_ordered_routes_tried_before_session_acceptance_when_the(
+              {},
+              { locale }
+            )}
           </span>
         </div>
         <Button
@@ -77,12 +86,12 @@ export function RoleFallbackEditor({
           data-testid={`${testId}-add`}
         >
           <Plus aria-hidden="true" />
-          Add route
+          {m.settings_providers_add_route({}, { locale })}
         </Button>
       </div>
       {entries.length === 0 ? (
         <p className="text-form-label text-subtle" data-testid={`${testId}-empty`}>
-          No fallback routes configured.
+          {m.settings_providers_no_fallback_routes_configured({}, { locale })}
         </p>
       ) : (
         <ul className="flex flex-col gap-2" data-testid={`${testId}-list`}>
@@ -125,7 +134,10 @@ export function RoleFallbackEditor({
                     size="sm"
                     variant="ghost"
                     disabled={disabled}
-                    aria-label={`Remove fallback route ${index + 1}`}
+                    aria-label={m.settings_providers_remove_fallback_route_value(
+                      { value: String(index + 1) },
+                      { locale }
+                    )}
                     data-testid={`${testId}-remove-${index}`}
                     onClick={() => handleRemoveRoute(index)}
                   >

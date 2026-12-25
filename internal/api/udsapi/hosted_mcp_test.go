@@ -69,6 +69,28 @@ func TestHostedMCPStreamErrorData(t *testing.T) {
 		})
 	}
 
+	t.Run("Should not report a projection request that its client ended", func(t *testing.T) {
+		t.Parallel()
+		registry, err := toolspkg.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		router, service, peer := newHostedMCPRouteTestHarnessWithConfig(t, &mcppkg.HostedConfig{
+			Registry: func() toolspkg.Registry { return registry },
+		}, &core.BaseHandlerConfig{Logger: logger})
+		request, _ := hostedProjectionFailureRequest(t, service, peer, "stream")
+		ctx, cancel := context.WithCancel(mcppkg.ContextWithPeerInfo(request.Context(), peer, nil))
+		cancel()
+		router.ServeHTTP(httptest.NewRecorder(), request.WithContext(ctx))
+		output := logs.String()
+		if strings.Contains(output, `"level":"WARN"`) || strings.Contains(output, `"status"`) ||
+			!strings.Contains(output, `"cause_class":"canceled"`) {
+			t.Fatalf("log of an ended request = %s, want no warning and no status", output)
+		}
+	})
+
 	t.Run("Should emit stable stream error without raw backend details", func(t *testing.T) {
 		t.Parallel()
 
@@ -212,6 +234,56 @@ func TestHostedMCPProjectionStreamPush(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read the projection at once when an idle session starts a run", func(t *testing.T) {
+		t.Parallel()
+
+		base, err := toolspkg.NewRegistry()
+		if err != nil {
+			t.Fatalf("NewRegistry() error = %v", err)
+		}
+		registry := &switchingHostedMCPRegistry{Registry: base}
+		registry.setTool("compozy__alpha")
+		done := make(chan struct{})
+		router, service, peer := newHostedMCPRouteTestHarnessWithConfig(t, &mcppkg.HostedConfig{
+			Registry: func() toolspkg.Registry { return registry },
+			ProjectionGeneration: func(context.Context, toolspkg.Scope) (string, bool) {
+				return registry.tool.Load().String(), true
+			},
+			StreamRefresh: time.Hour,
+		}, &core.BaseHandlerConfig{PollInterval: time.Millisecond, StreamDone: done})
+		const sessionID = "sess-stream-run-start"
+		bind := launchAndBindHostedMCP(t, service, peer, sessionID)
+		service.ReleaseRun(sessionID, "run-"+sessionID, 1)
+
+		recorder := &flushSignalRecorder{ResponseRecorder: httptest.NewRecorder(), flushed: make(chan struct{}, 8)}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/api/internal/hosted-mcp/projection/stream?bind_id="+bind.BindID+"&last_digest="+bind.Digest, http.NoBody)
+		request = request.WithContext(mcppkg.ContextWithPeerInfo(request.Context(), peer, nil))
+		served := make(chan struct{})
+		go func() {
+			defer close(served)
+			router.ServeHTTP(recorder, request)
+		}()
+		recorder.awaitFlush(t, "SSE headers")
+
+		registry.setTool("compozy__beta")
+		if err := service.BindRun(t.Context(), sessionID, "run-next", 2); err != nil {
+			t.Fatalf("BindRun() error = %v", err)
+		}
+		recorder.awaitFlush(t, "projection after the run start")
+		close(done)
+		<-served
+		records := parseSSE(t, recorder.Body.String())
+		if len(records) != 1 || records[0].Event != "projection" {
+			t.Fatalf("stream records = %#v, want one pushed projection event", records)
+		}
+		var pushed mcppkg.HostedProjectionResponse
+		decodeSSEData(t, records[0], &pushed)
+		if len(pushed.Tools) != 1 || pushed.Tools[0].Descriptor.ID != "compozy__beta" {
+			t.Fatalf("pushed projection = %#v, want the tool set at the run start", pushed)
+		}
+	})
+
 	t.Run("Should push a projection on epoch advance and not rebuild while the epoch is unchanged", func(t *testing.T) {
 		t.Parallel()
 
@@ -318,6 +390,42 @@ func (r *flushSignalRecorder) awaitFlush(t *testing.T, label string) {
 
 func TestHostedMCPJSONToolErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain a routed schema and safe discovery guidance [UT-055]", func(t *testing.T) {
+		t.Parallel()
+		router, service, peer := newHostedMCPRouteTestHarnessWithRegistry(
+			t,
+			newApprovalRequiredHostedMCPToolRegistry(t),
+		)
+		bind := launchAndBindHostedMCP(t, service, peer, "sess-routed")
+		for _, id := range []string{"compozy__hosted_approval", "mcp__fixture__missing"} {
+			body := fmt.Sprintf(
+				`{"bind_id":%q,"tool_name":"compozy__tool_call","input":{"tool_id":%q,"arguments":{"extra":1}}}`,
+				bind.BindID,
+				id,
+			)
+			recorder := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/internal/hosted-mcp/tools/call",
+				strings.NewReader(body),
+			)
+			router.ServeHTTP(recorder, req.WithContext(mcppkg.ContextWithPeerInfo(req.Context(), peer, nil)))
+			payload := decodeHostedMCPToolError(t, recorder).Error
+			if payload.ToolID.String() != id {
+				t.Fatalf("target = %s", payload.ToolID)
+			}
+			if id == "compozy__hosted_approval" {
+				if recorder.Code != http.StatusBadRequest || payload.Code != toolspkg.ErrorCodeInvalidInput ||
+					!slices.Contains(payload.ReasonCodes, toolspkg.ReasonSchemaInvalid) ||
+					!strings.Contains(string(payload.InputSchema), "additionalProperties") {
+					t.Fatalf("schema error = %d %+v", recorder.Code, payload)
+				}
+			} else if recorder.Code != http.StatusNotFound || !strings.HasSuffix(payload.Message, "Call compozy__tool_search to find the tool ID.") {
+				t.Fatalf("missing = %d %+v", recorder.Code, payload)
+			}
+		}
+	})
 
 	for _, tc := range []struct {
 		name    string

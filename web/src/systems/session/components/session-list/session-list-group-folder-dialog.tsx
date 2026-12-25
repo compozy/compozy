@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { CreateDestinationPicker } from "@/systems/workspace";
 
 import {
@@ -45,22 +47,32 @@ function GroupFolderDestination({
   name: string;
   testId: string;
 }) {
+  const locale = useLocale();
+
   if (!folder.project && !folder.profile) return undefined;
   return (
     <p
       className="flex flex-wrap items-baseline gap-x-1 text-small-body text-muted-foreground"
       data-testid={`${testId}-destination`}
     >
-      In
+      {m.session_sidebar_in_2({}, { locale })}
       {folder.project ? (
-        <FolderAxisPicker axis="Project" testId={`${testId}-project`} {...folder.project} />
+        <FolderAxisPicker
+          axis={m.session_sidebar_project({}, { locale })}
+          testId={`${testId}-project`}
+          {...folder.project}
+        />
       ) : (
         <span className="font-medium text-fg">{name}</span>
       )}
       {folder.profile ? (
         <>
           <span aria-hidden="true">·</span>
-          <FolderAxisPicker axis="Profile" testId={`${testId}-profile`} {...folder.profile} />
+          <FolderAxisPicker
+            axis={m.session_sidebar_profile({}, { locale })}
+            testId={`${testId}-profile`}
+            {...folder.profile}
+          />
         </>
       ) : null}
     </p>

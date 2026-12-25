@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 )
 
 func (m *Manager) run(job *setupRun, fingerprint string) (err error) {
+	defer m.closeConnection(job)
 	t, err := targetFromAddress(job.row.TargetAlias, job.row.HostKey)
 	if err != nil {
 		return err
@@ -70,6 +72,14 @@ func (m *Manager) runStep(job *setupRun, t target, manifest releaseManifest) err
 		}
 		return m.advance(job, StepInstall)
 	case StepInstall:
+		current, err := m.servesRelease(job, t)
+		if err != nil {
+			return err
+		}
+		if current {
+			// The update of a current host only opens the connection again, so the sessions there continue.
+			return m.advance(job, StepForward)
+		}
 		if err := m.install(job, t, manifest); err != nil {
 			return err
 		}
@@ -112,14 +122,22 @@ func (m *Manager) advance(job *setupRun, step string) error {
 func (m *Manager) remote(
 	job *setupRun, t target, command string, stdin io.Reader, budget time.Duration,
 ) (commandResult, error) {
-	ctx, cancel := context.WithTimeout(job.ctx, budget)
-	defer cancel()
-	env, stop, err := serveAskpass(ctx, m.ask(job))
+	shared, result, err := m.shareConnection(job, t)
+	if err != nil {
+		return result, err
+	}
+	args := commandArgs(t, m.pins, command)
+	if shared != nil {
+		args = slices.Concat(shared.args, args)
+	}
+	limit := limitCommand(job.ctx, budget)
+	defer limit.stop()
+	env, stop, err := serveAskpass(limit.ctx, limit.prompts(m.ask(job)))
 	if err != nil {
 		return commandResult{}, err
 	}
 	defer stop()
-	return m.ssh.run(ctx, commandArgs(t, m.pins, command), stdin, env)
+	return m.ssh.run(limit.ctx, args, stdin, env)
 }
 
 const findCompozy = "if test -x \"$HOME/.compozy/bin/compozy\"; then printf '%s\\n' \"$HOME/.compozy/bin/compozy\"; " +
@@ -161,6 +179,38 @@ func (m *Manager) installRelease(job *setupRun, t target, manifest releaseManife
 	}
 	job.row.BinaryPath = ""
 	return nil
+}
+
+// servesRelease reports whether the service of an updated computer already runs the release.
+func (m *Manager) servesRelease(job *setupRun, t target) (bool, error) {
+	if job.row.Kind != KindUpdate {
+		return false, nil
+	}
+	binary, err := m.compatibleBinary(job, t)
+	if err != nil || binary == "" {
+		return false, err
+	}
+	var status service.Result
+	var runtime struct {
+		Daemon struct {
+			Version string `json:"version"`
+		} `json:"daemon"`
+	}
+	// The first line describes the daemon. The complete status can be larger than the output that ssh.go keeps.
+	const daemonStatus = " status -o jsonl | head -n 1"
+	if !m.readHost(job, t, shellQuote(binary)+" service status --json", &status) || !status.Running ||
+		!m.readHost(job, t, shellQuote(binary)+daemonStatus, &runtime) ||
+		strings.TrimPrefix(runtime.Daemon.Version, "v") != strings.TrimPrefix(job.row.ReleaseVersion, "v") {
+		return false, nil
+	}
+	job.row.BinaryPath, job.row.ServiceWarning = binary, status.Warning
+	return true, nil
+}
+
+// readHost decodes the JSON output of a command. After a failure, the installation repairs the host.
+func (m *Manager) readHost(job *setupRun, t target, command string, out any) bool {
+	result, err := m.remote(job, t, command, nil, commandBudget)
+	return err == nil && json.Unmarshal(result.stdout, out) == nil
 }
 
 func (m *Manager) compatibleBinary(job *setupRun, t target) (string, error) {
@@ -257,7 +307,8 @@ func serviceNotReady() *Failure {
 	return failure(
 		http.StatusUnprocessableEntity,
 		"service_not_ready",
-		"The service daemon did not become ready. Check 'compozy service status' and the service manager log on the host.",
+		"The service daemon did not become ready. "+
+			"Check 'compozy service status' and logs/compozy.log in the CompozyOS home on the host.",
 	)
 }
 

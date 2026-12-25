@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { CheckIcon, ClockIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -20,6 +22,8 @@ function DetailMark({ line }: { line: PullRequestDetailLine }) {
 }
 
 function FailedChecks({ names, more }: { names: readonly string[]; more: number }) {
+  const locale = useLocale();
+
   return (
     <ul className="flex flex-col gap-0.5 pl-5.5" data-slot="pull-request-failed-checks">
       {names.map(name => (
@@ -27,7 +31,11 @@ function FailedChecks({ names, more }: { names: readonly string[]; more: number 
           {name}
         </li>
       ))}
-      {more > 0 ? <li className="text-eyebrow text-subtle">{more} more</li> : null}
+      {more > 0 ? (
+        <li className="text-eyebrow text-subtle">
+          {more} {m.session_work_more({}, { locale })}
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -59,11 +67,15 @@ function DetailLines({ model }: { model: PullRequestModel }) {
 }
 
 function Observed({ model }: { model: PullRequestModel }) {
-  if (!model.observedAt) return <span>Not checked yet</span>;
+  const locale = useLocale();
+
+  if (!model.observedAt) return <span>{m.session_work_not_checked_yet({}, { locale })}</span>;
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
       {model.stale ? <ClockIcon aria-hidden="true" className="size-3" /> : null}
-      {model.stale ? "Last checked " : "Checked "}
+      {model.stale
+        ? m.session_work_last_checked({}, { locale })
+        : m.session_work_checked({}, { locale })}
       <Time iso={model.observedAt} />
     </span>
   );

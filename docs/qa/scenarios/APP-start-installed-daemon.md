@@ -76,3 +76,30 @@ require its publication to retire on refresh; separately injected servers must r
 Tool listing and search must continue without the retired source, and unqualified lookup
 must allow a same-name extension when no manual declaration remains. The existing
 declaring-scope publication and MCP resolver suites own these regressions.
+
+## Windows 10 drive root
+
+On build 19045, start the app from a local drive with a private home. Check that the daemon reads the configuration.
+Use a junction in the test directory path. Check that private file access still rejects that path.
+
+## Recover a global schema upgrade
+
+1. Record a workspace ID. Stop the isolated schema 255 daemon.
+2. Follow the [complete backup procedure](../../../packages/site/content/docs/operations/backup-and-restore.mdx#back-up-the-complete-home). Use a home path with spaces.
+3. Check hidden files, configuration, profiles, agents, skills, extension data, sessions, sidecars and symbolic links.
+4. Start the current binary. Verify schema 256, database integrity and the original workspace ID.
+5. Stop the daemon. Verify that a schema 255 binary refuses the upgraded home.
+6. Start the compatible binary again. Verify the same workspace and database integrity.
+7. Start the older binary with a separate copy of the cold backup. Verify the original workspace and schema 255.
+
+QA impact 2026-12-24 (a start that fails, walk pending):
+
+1. Put the home on another disk and make `COMPOZY_HOME` a symbolic link to it. The app must open its
+   product, and `compozy app status -o json` must report `running:true`. Quit the app, put a regular
+   file at `app.sock` in the home, and open the app. The app must still open its product, and
+   `logs/desktop.log` must name the reason why the app control channel did not start.
+2. Make `app.json` in the home a folder and open the app. A message must show the cause and the path of
+   `desktop.log`. Select OK. The app quits.
+3. Send `SIGSTOP` to the daemon when `desktop-bootstrap.jsonl` has the `ready` event and before the
+   product opens. After 10 seconds the boot window must show "The product window did not load before its
+   deadline." Send `SIGCONT` and select **Try again**. Exactly one product window must open.

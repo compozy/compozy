@@ -5,6 +5,323 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.18 - 2026-12-25
+
+### Bug Fixes
+
+- Import Chrome logins on macOS 27 through the desktop app (#2555)
+- Open the English changelog and restore the config reference on compozy.com (#2558)
+
+### Performance Improvements
+
+- Make the compozy.com docs light and send the security headers (#2559)
+
+### Testing
+
+- Match the login proof kit to macOS and Chrome behavior
+
+## 0.8.17 - 2026-12-24
+
+### Bug Fixes
+
+- Build the documentation site without the Go toolchain (#2491)
+- Start the live demo without a provider sign-in (#2495)
+- Read the Android bridge sources as UTF-8 on EAS (#2496)
+- Show an end date for complimentary Pro in the phone app (#2502)
+- Open the card of a notification after Android ended the app (#2503)
+- Open the queue from a group of Android notifications (#2501)
+- Keep a busy browser page open and its links in the snapshot (#2507)
+- Stop retrying deleted-session windows every five seconds (#2512)
+- Render the browser control prototype without raw markup (#2534)
+- Answer clarification questions in User-scope sessions (#2403)
+- Repair the main checks that failed after the always-on placement change (#2541)
+- Keep the focus in repeated browser prompts and update the page after a sign-in pop-up (#2535)
+- Correct the browser defects from the manual QA walk (#2539)
+- Keep the images of an open swarm message and the cursors of a session trace
+- Correct the browser findings from the review and the QA walk (#2548)
+- Retry the saved scroll position of a browser tab after a failed attempt
+- Keep the keyboard focus on the line of a split beside a native page
+- Correct the seven open browser bugs from the QA walk (#2550)
+- Keep the failed page in the history when a new address opens
+- Open the phone app after a purchase and show the plans after a subscription ends (#2552)
+
+### Features
+
+- Make the integrated terminal usable beside agents (#2505)
+- Overhaul the Files app (#2504)
+- Sharpen the integrated browser and complete its navigation and dialogs (#2511)
+- Choose how always-on agents appear in the CompozyOS Session List (#2474)
+- Search every session by what was said in it (#2509)
+- Redesign the Swarm panel around the result, the open items and the run (#2510)
+- Import Chrome logins into the integrated browser (#2508)
+- Follow one alert through every agent that worked on it (#2506)
+
+### Performance Improvements
+
+- Check the bundled runtime once per desktop start (#2513)
+- Apply the live transcript once per paint on the phone (#2516)
+- Parse only the open block of a streaming reply on the phone (#2520)
+- Stop repainting live status text on every frame (#2522)
+- Highlight only the new text of a streaming code block (#2519)
+- Write drafts once per pause and render only changed board cards (#2514)
+- Halve the telemetry index that orders events by time (#2517)
+- Poll hosted tool lists less and stop their fallback bursts (#2526)
+- Start fewer Git processes for a changes summary (#2530)
+- Load only the payloads that a resume or side chat can carry (#2525)
+- Read Goal results and the newest usage without the full ledger (#2523)
+- Release an idle agent while its terminal keeps running (#2518)
+- Read message trail previews without tool output (#2515)
+- Keep composer text out of the thread root (#2524)
+- Label event pages from part headers and send transcripts without a copy (#2529)
+- Store tool output once per session database (#2521)
+- Shrink old session databases in the background (#2527)
+
+### Refactoring
+
+- Split the metadata step of a committed browser page
+- Keep the browser login queries with the other browser queries
+
+### Testing
+
+- Run the push seal test before the synctest bubbles (#2494)
+- Give the certificate test page the stream hub of a real page
+
+## 0.8.16 - 2026-12-23
+
+### Bug Fixes
+
+- Keep session images in memory and behind the app lock (#2477)
+- Align phone request limits and sign-in quotas (#2478)
+- Omit the bytes of tool images from phone reads (#2476)
+- Accept only our links in the phone app and turn remote updates off (#2487)
+- Stop the crash and the blank screen of the phone app after a sign-out (#2488)
+- Keep the keyboard and the pointer in the correct place in desktop Browser pages (#2483)
+- Remove the daemon configuration race and stabilize cloud integration tests (#2486)
+
+### Features
+
+- Add view options and filters to the phone session list (#2475)
+
+### Performance Improvements
+
+- Keep the mobile app responsive in live sessions (#2479)
+- Reduce the size of the session reads that serve a phone (#2480)
+
+## 0.8.15 - 2026-12-22
+
+### Bug Fixes
+
+- Keep Swarm members out of Needs you between messages (#2421)
+- Make Swarm coordination reliable across daemon restarts (#2429)
+- Use the shared session title helper in the browser
+- Return keyboard focus to the desktop when a browser page becomes inactive
+- Route the first browser click to the active frame
+
+### Features
+
+- Share unchanged files with Swarm member checkouts (#2434)
+- Generate a one-page overview for every spec (#2448)
+- Add the CompozyOS mobile app (#2470)
+- Keep agent browser pages in the background, grouped by session (#2439)
+
+### Performance Improvements
+
+- Cut the boot upgrade time of large session histories (#2405)
+- Cut daemon, web and desktop resource use (#2408)
+
+### Refactoring
+
+- Separate CLI response handling from API error parsing
+
+### Testing
+
+- Complete one remote job while the controller is stopped
+- Format the remote automation run assertion
+- Cover the combined hook catalog and display recovery after an alert
+- Follow keyboard input from the cross-site frame to the address field
+- Separate shared desktop sizing from agent control in the browser fixture
+- Wait for pointer delivery before the first browser frame and dock menu clicks
+
+## 0.8.14 - 2026-12-21
+
+### Bug Fixes
+
+- Replace rail language menu with country flags and custom combobox (#2386)
+- Normalize vertical spacing across agent session messages (#2387)
+- Stop notification storm, stack toasts, and add parent escalation (#2383)
+- Recover interrupted Antigravity swarm setup (#2391)
+- Report session label manage denial as workspace access denied (#2381)
+- Resolve @user scope for subagent routes (#2377)
+- Align integrated browser flows with current prototype states
+- Keep prototypes and drafts free of data hooks
+- Keep API adapters out of prototype imports
+- Import API error classes from their new modules
+- Keep the session message receiver free of hosted native tools
+- Format the API error class imports
+- Stop Cobra completion callbacks from retaining CLI command trees
+- Keep CompozyOS tools reachable above the Codex 2,048-tool limit (#2395)
+- Reconcile terminal input and preserve idle close safety
+- Preserve terminal preview sources and recover hidden output safely
+- Resolve terminal lint findings, activity query typing, and exit frame seq
+- Format terminal appearance setting keys
+- Replace CSI strip regex with parser and fix Uint8Array assertion
+
+### Features
+
+- Make the session spawn max_children default configurable (#2378)
+- Scope browser data to the CompozyOS profile and unpin All Projects (#2384)
+- Unified cross-harness tool calls, inspectors, and quiet permission audit (#2388)
+- Mark assistant answers sent to other sessions (#2392)
+- Close idle terminals safely and improve navigation, recovery and agent handoff (#2394)
+
+### Testing
+
+- Drive the language perf census through the rail combobox
+- Isolate checkpoint tests from global git excludes and macOS temp symlinks
+- Stabilize desktop zoom refit and dismiss close-conflict toast in terminal e2e
+
+## 0.8.13 - 2026-12-20
+
+### Bug Fixes
+
+- Keep composer tools beside the runtime selector (#2369)
+- Overhaul the integrated browser UX, sharpness, control and restore (#2366)
+- Close the remaining integrated browser defects after the overhaul (#2372)
+- Keep subagents read-only and send write work to child sessions
+- Close integrated browser popups once when their opener tab closes (#2376)
+
+### Features
+
+- Localize CompozyOS in English and Brazilian Portuguese (#2359)
+
+## 0.8.12 - 2026-12-19
+
+### Bug Fixes
+
+- Keep sandboxed same-user processes from blocking rewind file restore
+- Reread pending clarifications after a session rewind
+- Format the opaque process attribution test
+- Format the Needs you thread container change
+- Let a background MCP summary refresh pass the idle rewind fence
+- Keep rewind preview pages stable across background MCP summaries
+- Restore Browser tabs and keep desktop pages attached (#2358)
+
+### Features
+
+- Deliver side chat v2 with multiple chats, full composer, delete and promote (#2354)
+- Ship the CompozyOS integrated browser across daemon, desktop, and web (#2356)
+
+## 0.8.11 - 2026-12-18
+
+### Bug Fixes
+
+- Keep the label picker next to a regrouped session row (#2338)
+- Inject deterministic host load in IT-091 placement test (#2324)
+- Stabilize archived session lists and honor label group controls (#2346)
+- Finish large session history upgrades at CompozyOS boot (#2334)
+- Preserve session messages and report failed Swarm wakes (#2347)
+- Recover sign-in after sleep and stabilize Windows providers and sessions (#2351)
+- Classify standard extension RPC errors as deterministic tool failures (#2331)
+- List checkout rewind recovery in the User-scope migration inventory
+- Render each session row once beside the Needs you and Pinned tabs
+- Keep rewind file restore and checkpoint search selection usable
+- Resume crashed sessions beside unverified checkout writers
+- Split the Sessions API reference page under the Vercel size limit
+- Keep title children from blocking rewind and restore Needs you root context
+- Keep the sessions sheet closed when a window becomes phone width
+- Keep a root thread when the Needs you tab shows all its children
+- Type the Needs you dedupe test threads as SessionThreadModel
+
+### Features
+
+- Show session labels on the CompozyOS landing page (#2341)
+- Group sessions by multiple labels in List and Kanban (#2348)
+- Unify always-on agents, scheduled responsibilities, and read-only previews (#2352)
+- Add CompozyOS session checkpoint rewind and shadow Git file restore (#2350)
+- Answer clarification questions with multiple choices (#2238)
+- Simplify the session header (#2353)
+
+### Testing
+
+- Expect unpicked always-on proposals to need the operator
+- Keep unrelated IT-006 cases on their own Needs you fixtures
+- Wait for the session actions menu to close after an item click
+
+## 0.8.10 - 2026-12-17
+
+### Bug Fixes
+
+- Keep streamed transcript text continuous across session.mcp_changed (#2320)
+- Mock process inspection in CLI integration daemon harness (#2321)
+- Avoid the child wake race in session label transport tests
+- Keep one session facets read per catalog wake with labels
+- Refresh label rows in every workspace on label catalog wakes
+
+### Features
+
+- Add session labels with filter, sort and grouping (#2330)
+
+### Performance Improvements
+
+- Optimize CI verification, E2E sharding, flakes, and release pipeline (#2318)
+
+## 0.8.9 - 2026-12-16
+
+### Bug Fixes
+
+- Publish computer signing keys in the CompozyOS Cloud directory (#2291)
+- Show only operator messages in the session message trail (#2290)
+- Prevent stale Swarm wakes and clarify notification outcomes (#2305)
+- Gate provider usage settings on active profile and wait for upgrade stream effect (#2310)
+- Eliminate globaldb migration semaphore starvation and split monolithic reopen test (#2309)
+- Eliminate Playwright E2E races in Loops Suspense, rail resize, upgrade toast, and runtime slider (#2312)
+- Revalidate remote host commit checks across benign epoch advances (#2311)
+- Prevent MCP catalog poll lockout and stale hosted list cache (#2307)
+- Ignore non-ACP lifecycle events in Goal terminal proof and isolate restart subtest (#2315)
+
+### Features
+
+- Pause for required decisions and collect session questionnaires (#2302)
+
+### Performance Improvements
+
+- Resolve daemon CPU saturation, heap retention, telemetry DB bloat, and UI fetch storms (#2299)
+- Defer secondary Loop views when opening the catalog in a split (#2304)
+- Share Storybook dev servers across pure-Storybook E2E specs (#2317)
+- Fast-path at-head sqlite migration and globaldb opens (#2316)
+
+### Testing
+
+- Speed up slowest web and desktop Vitest suites without dropping coverage (#2314)
+
+## 0.8.8 - 2026-12-13
+
+### Bug Fixes
+
+- Wait for remote prompts that start an agent and stop calling a live computer offline (#2268)
+- Switch the CompozyOS focus indicator from cyan to a quiet grey (#2270)
+- Keep agent cards compact and separate activity from descriptions (#2273)
+- Show extension panels on CompozyOS remote computer sessions (#2277)
+- Align session metadata and keep computer headers on one line (#2274)
+- Keep the live transcript steady across grouped tools and incoming messages (#2276)
+- Carry extra workspace dirs across computers instead of refusing (#2266)
+- Reset message hop budget on operator steer and preserve swarm delivery (#2279)
+- Keep dictated speech after edits and stop early when the model cannot load (#2283)
+- Keep failed tool row status glyph next to the text (#2282)
+- Give the Windows ACL PowerShell script enough time to cold start (#2284)
+- Restore automatic session titles under approve-all permissions (#2286)
+- Recover blocked session moves between computers (#2287)
+
+### Features
+
+- Add session ACP command invocation (#2241)
+
+### Testing
+
+- Separate remote panel ownership from palette scope in IT-032 (#2281)
+- Cover the 390px menubar fit with narrow-layout regression checks (#2269)
+- Assert the context rail commands section and Send /compact anyway fallback
+
 ## 0.8.7 - 2026-12-12
 
 ### Bug Fixes
@@ -2141,6 +2458,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.18]: https://github.com/compozy/compozy/compare/v0.8.17...v0.8.18
+[0.8.17]: https://github.com/compozy/compozy/compare/v0.8.16...v0.8.17
+[0.8.16]: https://github.com/compozy/compozy/compare/v0.8.15...v0.8.16
+[0.8.15]: https://github.com/compozy/compozy/compare/v0.8.14...v0.8.15
+[0.8.14]: https://github.com/compozy/compozy/compare/v0.8.13...v0.8.14
+[0.8.13]: https://github.com/compozy/compozy/compare/v0.8.12...v0.8.13
+[0.8.12]: https://github.com/compozy/compozy/compare/v0.8.11...v0.8.12
+[0.8.11]: https://github.com/compozy/compozy/compare/v0.8.10...v0.8.11
+[0.8.10]: https://github.com/compozy/compozy/compare/v0.8.9...v0.8.10
+[0.8.9]: https://github.com/compozy/compozy/compare/v0.8.8...v0.8.9
+[0.8.8]: https://github.com/compozy/compozy/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/compozy/compozy/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/compozy/compozy/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/compozy/compozy/compare/v0.8.4...v0.8.5

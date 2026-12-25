@@ -21,9 +21,11 @@ export function rowContainsPart(row: SessionRow, partIndex: number): boolean {
     case "work":
       return (
         row.entries.some(entry => entry.partIndex === partIndex) ||
-        [...(row.approvals?.values() ?? []), ...(row.components?.values() ?? [])].some(parts =>
-          parts.some(part => part.partIndex === partIndex)
-        )
+        [
+          row.audit ?? [],
+          ...(row.approvals?.values() ?? []),
+          ...(row.components?.values() ?? []),
+        ].some(parts => parts.some(part => part.partIndex === partIndex))
       );
     case "live-tool":
       return row.entries.some(entry => entry.partIndex === partIndex);

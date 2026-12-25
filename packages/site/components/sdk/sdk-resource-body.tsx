@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_reference";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** One SDK resource: every method listed, then each with its call, its options and a sample. */
 import { SearchInput, buttonVariants, cn } from "@compozy/ui";
@@ -44,7 +46,9 @@ function MethodIndex({ methods, lang }: { methods: readonly SdkMethod[]; lang: S
 }
 
 export function SdkResourceBody({ resource }: { resource: SdkResource }) {
+  const locale = useSiteLocale();
   const lang = useSdkLang();
+  const methods = (n: number) => countOf(n, m.docs_reference_method({}, { locale }));
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const linked = useLinkedMethod(
@@ -70,12 +74,18 @@ export function SdkResourceBody({ resource }: { resource: SdkResource }) {
         <SearchInput
           value={query}
           onChange={setQuery}
-          placeholder={`Filter ${countOf(resource.ops.length, "method")}`}
-          aria-label="Filter methods"
+          placeholder={m.docs_reference_filter(
+            { methods: methods(resource.ops.length) },
+            { locale }
+          )}
+          aria-label={m.docs_reference_filter_label({}, { locale })}
           containerClassName="h-10 w-full sm:w-[320px] [&_input]:text-[14px]"
         />
         <p className="m-0 font-mono text-[12.5px] text-subtle tabular-nums">
-          {matched.length} of {resource.ops.length}
+          {m.docs_reference_count(
+            { shown: matched.length, total: resource.ops.length },
+            { locale }
+          )}
         </p>
       </div>
       <MethodIndex methods={matched} lang={lang} />
@@ -100,7 +110,7 @@ export function SdkResourceBody({ resource }: { resource: SdkResource }) {
               "w-fit list-none group-open/more:hidden [&::-webkit-details-marker]:hidden"
             )}
           >
-            Show all {countOf(matched.length, "method")}
+            {m.docs_reference_show_all({ methods: methods(matched.length) }, { locale })}
           </summary>
           {rest.map(entry)}
         </details>

@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -22,7 +25,13 @@ import (
 const appTokenOriginKey = "compozy.app_token_origin"
 
 // #nosec G101 -- this is a Gin request-context key, not credential material.
+const resolvedOwnOriginKey = "compozy.resolved_own_origin"
+
+// #nosec G101 -- this is a Gin request-context key, not credential material.
 const appTokenIDKey = "compozy.app_token_id"
+
+// localAppSource names each caller that sends no Origin header in the log.
+const localAppSource = "no-origin"
 
 // AppAccessPolicy resolves a physical route to its canonical operation decisions.
 type AppAccessPolicy func(method, route string) bool
@@ -47,8 +56,9 @@ func WithAppTokenAuthLimiter(limiter *remotehost.AuthFailureLimiter) Option {
 func (s *Server) appTokenAuthMiddleware() gin.HandlerFunc {
 	limiter := s.appTokenLimiter
 	if limiter == nil {
-		limiter = remotehost.NewAuthFailureLimiter(
+		limiter = remotehost.NewParallelAuthFailureLimiter(
 			apptoken.AuthFailureLimit,
+			apptoken.AuthParallelLimit,
 			apptoken.AuthFailureWindow,
 			s.now,
 		)
@@ -58,13 +68,20 @@ func (s *Server) appTokenAuthMiddleware() gin.HandlerFunc {
 
 func (s *Server) admitAppTokenRequest(c *gin.Context, limiter *remotehost.AuthFailureLimiter) {
 	origin := strings.TrimSpace(c.GetHeader("Origin"))
-	_, ownOrigin := resolveAllowedOrigin(
-		origin,
-		requestorigin.RequestSchemeForTarget(c.Request, false),
-		c.Request.Host,
-		s.host,
-	)
-	foreign := origin != "" && !ownOrigin
+	foreign := false
+	if origin != "" {
+		allowedOrigin, ownOrigin := resolveAllowedOrigin(
+			origin,
+			requestorigin.RequestSchemeForTarget(c.Request),
+			c.Request.Host,
+			s.host,
+		)
+		if ownOrigin {
+			c.Set(resolvedOwnOriginKey, allowedOrigin)
+		} else {
+			foreign = true
+		}
+	}
 	secret := appTokenBearer(c.Request)
 	if !foreign && !apptoken.HasPrefix(secret) {
 		c.Next()
@@ -76,7 +93,7 @@ func (s *Server) admitAppTokenRequest(c *gin.Context, limiter *remotehost.AuthFa
 	}
 	source := normalized
 	if origin == "" {
-		source = "no-origin"
+		source = localAppSource
 	} else if normalizeErr != nil {
 		source = "invalid-origin"
 	}
@@ -120,7 +137,11 @@ func (s *Server) admitAppTokenOrigin(
 func (s *Server) authenticateAppToken(
 	c *gin.Context, limiter *remotehost.AuthFailureLimiter, source, secret string, foreign bool,
 ) (apptoken.Token, bool) {
-	if !limiter.Allow(source, false) {
+	limited := source
+	if source == localAppSource {
+		limited = localAppLimitKey(secret)
+	}
+	if !limiter.Allow(limited, false) {
 		s.warnAppTokenAccess(c, "app_token.rate_limited", source, "")
 		c.Header("Retry-After", "60")
 		core.RespondAppTokenError(c, apptoken.ErrRateLimited, true)
@@ -129,9 +150,9 @@ func (s *Server) authenticateAppToken(
 	failed := false
 	defer func() {
 		if failed {
-			limiter.Failure(source, false)
+			limiter.Failure(limited, false)
 		} else {
-			limiter.Complete(source)
+			limiter.Complete(limited)
 		}
 	}()
 	if secret == "" {
@@ -161,22 +182,38 @@ func (s *Server) authenticateAppToken(
 		core.RespondAppTokenError(c, apptoken.ErrOriginNotAllowed, true)
 		return apptoken.Token{}, false
 	}
-	if c.Request.Method == http.MethodPost &&
-		(c.FullPath() == "/api/session-moves" || c.FullPath() == "/api/session-moves/preflight" ||
-			c.FullPath() == "/api/session-moves/:move_id/cancel" || c.FullPath() == "/api/session-moves/:move_id/confirm" ||
-			c.FullPath() == "/api/session-moves/requests/:request_id/dismiss") {
+	if isOperatorSessionMove(c) {
 		c.AbortWithStatusJSON(
 			http.StatusForbidden,
 			contract.ErrorPayload{Code: "move_operator_only", Error: "Only the operator can move a session."},
 		)
 		return apptoken.Token{}, false
 	}
-	if foreign && (s.appAccess == nil || !s.appAccess(c.Request.Method, c.FullPath())) {
+	// An app token cannot select destinations for daemon image requests, even without Origin.
+	if c.FullPath() == "/api"+componentImageRoute ||
+		(foreign && (s.appAccess == nil || !s.appAccess(c.Request.Method, c.FullPath()))) {
 		s.warnAppTokenAccess(c, "app_token.route_forbidden", source, token.ID)
 		core.RespondAppTokenError(c, apptoken.ErrRouteForbidden, true)
 		return apptoken.Token{}, false
 	}
 	return token, true
+}
+
+// isOperatorSessionMove names the session moves that only the operator can start or decide.
+func isOperatorSessionMove(c *gin.Context) bool {
+	if c.Request.Method != http.MethodPost {
+		return false
+	}
+	switch c.FullPath() {
+	case "/api/session-moves",
+		"/api/session-moves/preflight",
+		"/api/session-moves/:move_id/cancel",
+		"/api/session-moves/:move_id/confirm",
+		"/api/session-moves/requests/:request_id/dismiss":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Server) serveAppTokenRequest(c *gin.Context, token apptoken.Token, foreign bool, origin string) {
@@ -221,9 +258,24 @@ func (s *Server) serveAppTokenRequest(c *gin.Context, token apptoken.Token, fore
 	c.Next()
 }
 
+// localAppLimitKey separates the processes that send no Origin header, so a revoked token blocks only its
+// own retries. The 1,024 keys stay below the number of sources that the limiter tracks. The key derives from
+// the secret, so do not log it.
+func localAppLimitKey(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return fmt.Sprintf("%s:%03x", localAppSource, binary.BigEndian.Uint16(sum[:2])>>6)
+}
+
 func appTokenBearer(request *http.Request) string {
-	parts := strings.Fields(request.Header.Get("Authorization"))
+	auth := strings.TrimSpace(request.Header.Get("Authorization"))
+	if auth == "" {
+		return ""
+	}
+	parts := strings.Fields(auth)
 	if len(parts) >= 2 && strings.EqualFold(parts[0], "Bearer") {
+		if len(parts) == 2 {
+			return parts[1]
+		}
 		return strings.Join(parts[1:], " ")
 	}
 	return ""

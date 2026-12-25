@@ -19,7 +19,7 @@ Spawned children remain governed by their own lineage.
 | Valid parent identity | The caller must be a CompozyOS-managed session resolved from daemon-issued identity.                      |
 | TTL                   | `--ttl-seconds` is required and must be positive. Spawned sessions cannot be unbounded.                   |
 | Depth cap             | The max spawn depth is `1`: a spawned child cannot spawn governed children of its own.                    |
-| Child cap             | The default max children per parent is `5`. Only live children count; subagents never do.                 |
+| Child cap             | The default max children per parent is `session.spawn.max_children` (`5`). Only live children count.      |
 | Workspace target      | Children inherit the parent workspace. `--workspace` may target another workspace when the policy allows. |
 | Permission subset     | Child tools, skills, MCP servers, and workspace paths must be a subset of the parent set.                 |
 | Unknown atoms         | Unknown child permission atoms count as widening and reject the spawn.                                    |
@@ -46,7 +46,16 @@ a continuation keeps `lineage.spawn_depth` for display, but it sits at governed 
 spawn children. `lineage.spawn_budget` reports the same effective budget; an unset stored cap is
 shown as its default rather than `0`.
 
-The `max_children` default of `5` is fixed for ordinary sessions.
+The `max_children` default comes from `session.spawn.max_children` in the global `config.toml`
+(default `5`, at least `1`). It applies to every session without a stored cap, such as user
+sessions and sessions created with `--parent`. A spawned child stores the cap of its parent when it
+is created, so a changed value does not change existing children. Restart the daemon to apply a
+change:
+
+```toml
+[session.spawn]
+max_children = 10
+```
 
 A refused spawn fails with reason `spawn_budget_exhausted`, and its cause names the cap that refused
 it:
@@ -55,6 +64,11 @@ it:
 - `max_active_per_workspace N reached` — stop a live spawned session in the workspace.
 - `max_depth 1 reached` — the caller is a spawned child. Delegate with a subagent, which has no
   depth cap, or ask the root session to spawn the child.
+- `agent_limit_reached` — no agent ended its turn in 20 seconds. Wait, then retry, or change
+  [`limits.max_concurrent_agents`](/docs/configuration/config-toml#limits).
+
+Children of one parent can start at the same time. CompozyOS checks the caps before each start, and a
+child counts against them from that moment. A slow provider start does not delay the next child.
 
 A `model` or `reasoning_effort` override requires `provider` too. The refusal names the field
 (`provider is required when model is set` or `provider is required when reasoning_effort is set`);
@@ -62,7 +76,8 @@ pass `provider` with either override.
 
 [Subagents](/docs/sessions/subagents) reuse the permission-subset rules but not the TTL, depth, or
 child caps: a delegated subagent has no TTL and no depth or count limit, and it inherits the caller's
-permission budget when the narrowing lists are omitted.
+permission budget when the narrowing lists are omitted. The
+[agent limit](/docs/configuration/config-toml#limits) applies to spawned children and to subagents.
 
 ## Spawning a worker
 
@@ -161,6 +176,10 @@ fails, or enters a needs-you state; a canceled child turn sends no completed wak
 `notify_creator` behavior defaults to on and never interrupts an active parent prompt. It is
 suppressed when the parent is no longer live or the delivery would wake the same session.
 
+A turn that ends with an error sends a `failed` wake with the error. Results of several children
+that wait for a busy parent merge into one queue entry, and a full queue does not refuse them. See
+[Governed child feedback](/docs/sessions/orchestration#governed-child-feedback).
+
 Opt out for one child when a parent wake is unnecessary:
 
 ```bash
@@ -177,8 +196,8 @@ While the parent holds an open reply watch on the child, from `--prompt` or a `s
 `notify_on_complete`, the reply watch carries the child's answer and any follow-up, so the plain
 completed wake is skipped. A session monitor that covers the child's completion also carries that
 wake. When the child has queued input, the monitor waits for the queue to drain and the opted-in
-completion wake can still report the finished turn. Wakes for failure, stop, and needs-you states
-still arrive.
+completion wake can still report the finished turn. The reply watch and the monitor also carry the
+failure of a turn. Wakes for a stop, a failed session, and needs-you states still arrive.
 
 ## Cross-workspace spawn
 

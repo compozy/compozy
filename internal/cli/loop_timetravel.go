@@ -25,8 +25,7 @@ func newLoopDiffCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, loopOutputBundle(response,
-				fmt.Sprintf("%s diff · %d node changes", response.Kind, len(response.Nodes))))
+			return writeCommandOutput(cmd, loopDiffOutputBundle(response))
 		},
 	}
 	addLoopTimeTravelRunFlags(cmd, &workspaceRef, &runID)
@@ -34,6 +33,14 @@ func newLoopDiffCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().Int64Var(&againstGeneration, "against-generation", 0, "Generation to compare")
 	cmd.Flags().StringVar(&againstRunID, "against-run", "", "Run to compare")
 	return cmd
+}
+
+func loopDiffOutputBundle(response contract.LoopDiffResponse) outputBundle {
+	summary := fmt.Sprintf(humanLabel("%s diff · %s"),
+		OutputHuman.domainLabel("loop_diff.", response.Kind),
+		humanQuantity(int64(len(response.Nodes)), "1 node change", "%s node changes"),
+	)
+	return loopOutputBundle(response, summary)
 }
 
 func newLoopRerunCommand(deps commandDeps) *cobra.Command {
@@ -57,8 +64,14 @@ func newLoopRerunCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, loopOutputBundle(response,
-				fmt.Sprintf("rerun · %s · generation %d", response.RunID, response.Generation)))
+			return writeCommandOutput(cmd, loopOutputBundle(
+				response,
+				fmt.Sprintf(
+					humanLabel("rerun · %s · generation %s"),
+					response.RunID,
+					humanNumber(response.Generation),
+				),
+			))
 		},
 	}
 	addLoopTimeTravelRunFlags(cmd, &workspaceRef, &runID)
@@ -93,8 +106,15 @@ func newLoopForkCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, loopOutputBundle(response,
-				fmt.Sprintf("fork · %s · from %s generation %d", response.Run.ID, runID, generation)))
+			return writeCommandOutput(cmd, loopOutputBundle(
+				response,
+				fmt.Sprintf(
+					humanLabel("fork · %s · from %s generation %s"),
+					response.Run.ID,
+					runID,
+					humanNumber(generation),
+				),
+			))
 		},
 	}
 	addLoopTimeTravelRunFlags(cmd, &workspaceRef, &runID)
@@ -130,11 +150,11 @@ func normalizeLoopForkInputs(
 		return nil, err
 	}
 	if run.ExecutedDefinition == nil {
-		return nil, fmt.Errorf("cli: Loop run %q has no executed definition", runID)
+		return nil, cliErrorf("cli: Loop run %q has no executed definition", runID)
 	}
 	var definition dsl.Definition
 	if err := run.ExecutedDefinition.Decode(&definition); err != nil {
-		return nil, fmt.Errorf("cli: decode Loop run %q input declarations: %w", runID, err)
+		return nil, wrapCLIError("cli: decode Loop run %q input declarations", err, runID)
 	}
 	return normalizeLoopRunInputs(definition, raw)
 }

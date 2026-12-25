@@ -1,0 +1,129 @@
+---
+title: "Recursos de estado desejado"
+description: "Como o CompozyOS armazena recursos extensíveis do runtime, valida alterações e reconcilia o estado projetado no runtime."
+---
+
+Os recursos descrevem o estado desejado de objetos do runtime que precisam aceitar extensões e permitir o gerenciamento por agentes. O CompozyOS usa um formato de registro comum a todos os subsistemas. Valida as especificações com codecs registrados e reconcilia os registros com o estado do runtime.
+
+Consulte esta página para entender por que o mesmo plano de controle permite gerenciar ferramentas, servidores MCP, definições de agente, arquivos auxiliares de agente fornecidos por pacotes, skills, tarefas de automação, gatilhos e layouts de janelas.
+
+<OperatorNote label="Limites do plano de controle">
+  Operadores e extensões usam recursos. Eventos de sessão e mensagens de protocolo têm outra função.
+  Um recurso indica que determinado objeto deve existir no runtime. A reconciliação converte esse
+  estado desejado no estado próprio de cada subsistema. Por padrão, o daemon oferece essa interface
+  ao operador via UDS e pela CLI que usa UDS. Um aplicativo que incorpora o daemon também pode
+  registrar as rotas HTTP se fornecer autenticação explícita para o operador de recursos.
+</OperatorNote>
+
+## Como funciona
+
+<Mermaid
+  chart={`flowchart TD
+    Writer[Operador, daemon ou extensão] --> API[API de recursos via HTTP ou UDS]
+    API --> Validate[Validação por codec e JSON canônico]
+    Validate --> Store[(resource_records)]
+    Store --> Reconcile[Driver de reconciliação por tipo]
+    Reconcile --> Projectors[Projetores tipados]
+    Projectors --> Runtime[Ferramentas, agentes, skills, automações e layouts]
+    Runtime --> Observe[Status, integridade, eventos e consultas à API]`}
+  caption="Os recursos de estado desejado passam por validação, armazenamento e reconciliação antes de afetar os subsistemas do runtime."
+/>
+
+| Termo         | Significado                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------- |
+| Tipo          | Família de recursos, como `tool`, `agent` ou `automation.job`.                                                 |
+| ID            | Identificador estável do recurso dentro do tipo.                                                               |
+| Escopo        | `global` ou `workspace`. O escopo de workspace exige o ID do workspace.                                        |
+| Responsável   | Quem controla o registro, como o próprio daemon ou uma extensão.                                               |
+| Origem        | De onde veio o registro, por exemplo, de uma extensão, do daemon ou de uma sessão.                             |
+| Versão        | Versão usada no controle otimista de concorrência para evitar a sobrescrita de dados sem verificar alterações. |
+| Especificação | Conteúdo JSON canônico do tipo de recurso.                                                                     |
+
+## Tipos de recurso registrados
+
+Na inicialização, o daemon registra codecs tipados para as famílias de recursos a seguir.
+
+| Tipo                 | Destino da projeção                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| `hook.binding`       | Vínculos no registro de hooks.                                                             |
+| `tool`               | Entradas no registro de ferramentas.                                                       |
+| `mcp_server`         | Declarações de servidores MCP.                                                             |
+| `agent`              | Definições no catálogo de agentes.                                                         |
+| `agent.soul`         | Valores padrão de `SOUL.md` que o pacote fornece para agentes definidos por recursos.      |
+| `agent.heartbeat`    | Valores padrão de `HEARTBEAT.md` que o pacote fornece para agentes definidos por recursos. |
+| `skill`              | Entradas no catálogo de skills.                                                            |
+| `automation.job`     | Tarefas de automação agendadas ou disponíveis para execução por um agente.                 |
+| `automation.trigger` | Definições de gatilhos de automação.                                                       |
+| `window_layout`      | Modelos declarativos com regras estritas para layouts de desktops, abas e divisões.        |
+
+## Fluxo de gravação
+
+```http
+PUT /api/resources/automation.job/nightly-resource-audit
+Content-Type: application/json
+
+{
+  "scope": { "kind": "global" },
+  "expected_version": 0,
+  "spec": {
+    "id": "nightly-resource-audit",
+    "name": "Nightly resource audit",
+    "target_kind": "agent",
+    "agent_name": "general",
+    "prompt": "Inspect desired-state resource health.",
+    "schedule": { "mode": "every", "interval": "24h" },
+    "enabled": false
+  }
+}
+```
+
+A gravação segue estas etapas.
+
+1. O CompozyOS valida o tipo e o ID no caminho.
+2. O CompozyOS valida o vínculo de escopo.
+3. Se houver um codec registrado para o tipo, o CompozyOS converte `spec` para o formato canônico.
+4. O sistema grava o registro com o responsável, a origem, a versão e as datas e horas.
+5. O sistema inicia a reconciliação desse tipo.
+
+Use `expected_version = 0` ao criar um registro. Ao atualizar ou excluir, informe o valor de `version` retornado. Assim, operadores e agentes com dados desatualizados evitam sobrescrever alterações uns dos outros sem aviso.
+
+Os tipos com serviço próprio de ciclo de vida rejeitam alterações diretas com `403`. Use a API ou a CLI correspondente para preservar as regras do serviço.
+
+## Consulta e filtros
+
+```http
+GET /api/resources
+GET /api/resources/automation.job
+GET /api/resources/automation.job/nightly-resource-audit
+GET /api/resources/automation.job?scope_kind=workspace&scope_id=ws_project
+```
+
+Você pode filtrar por `kind`, `scope_kind`, `scope_id`, `owner_kind`, `owner_id`, `source_kind`, `source_id` e `limit`.
+
+## Exclusão
+
+```http
+DELETE /api/resources/automation.job/nightly-resource-audit
+Content-Type: application/json
+
+{ "expected_version": 3 }
+```
+
+A exclusão também inicia a reconciliação do tipo. O sistema sincroniza os registros de uma extensão com o kit declarado pelo pacote. Para alterar esses registros, desative ou atualize a extensão responsável. Evite editar os registros filhos diretamente.
+
+## Como resolver falhas
+
+| Sintoma                                    | Causa provável                                                                                    | Primeira verificação                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `400` ao gravar                            | O corpo da requisição contém JSON inválido ou não pode ser decodificado.                          | Corpo da resposta e dados enviados.                                                   |
+| `403` ao gravar ou excluir                 | O tipo de recurso tem um serviço próprio de ciclo de vida.                                        | Use a API ou a CLI específica do tipo.                                                |
+| `422` ao gravar                            | Tipo ou vínculo de escopo inválido, ou falha na validação da especificação pelo codec registrado. | Corpo da resposta e documentação específica do tipo.                                  |
+| `409` ao atualizar ou excluir              | O valor de `expected_version` está desatualizado.                                                 | Consulte a versão atual com `GET /api/resources/:kind/:id`.                           |
+| O registro existe, mas o runtime não mudou | A reconciliação falhou ou funciona de modo limitado.                                              | Verifique a integridade dos recursos e da reconciliação e consulte os logs do daemon. |
+| Um registro projetado volta a aparecer     | Uma extensão ou outra fonte declarativa controla o registro.                                      | Campos `owner` e `source` do registro do recurso.                                     |
+| Falha ao gravar no workspace               | `scope.id` não identifica um workspace válido.                                                    | `compozy workspace list -o json`.                                                     |
+
+## Próximos passos
+
+- A página [Extensões](/docs/extensions) explica como os pacotes instalados publicam registros de recursos.
+- [Referência da API](/docs/api) apresenta as famílias de rotas de recursos disponíveis.

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import { defaultUrlTransform } from "streamdown";
 
@@ -33,14 +35,15 @@ function SafeImage({
   title,
   className,
 }: React.ImgHTMLAttributes<HTMLImageElement>) {
+  const locale = useLocale();
   const url = typeof src === "string" ? src : "";
-  const altText = typeof alt === "string" && alt.length > 0 ? alt : "image";
+  const altText =
+    typeof alt === "string" && alt.length > 0 ? alt : m.ui_controls_markdown_image({}, { locale });
   if (isExternalUrl(url)) {
     return (
-      <span
-        data-slot="markdown-image-fallback"
-        className="text-muted-foreground italic"
-      >{`[image: ${altText}]`}</span>
+      <span data-slot="markdown-image-fallback" className="text-muted-foreground italic">
+        {m.ui_controls_markdown_image_fallback({ alt: altText }, { locale })}
+      </span>
     );
   }
   return (

@@ -1,25 +1,38 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
-  Button,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
   ToggleGroup,
   ToggleGroupItem,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@compozy/ui";
-import { Copy, FolderTree, RefreshCw } from "@compozy/ui/icons";
 
+import { formatFileSize } from "@/lib/format-file-size";
 import { cn } from "@/lib/utils";
 
+import type { FilesRootRef } from "../adapters/files-api";
 import type { FileViewerMode } from "../lib/file-preview";
-import { formatFileSize } from "../lib/format-file-size";
+import { FILE_VIEWER_MODES, fileViewerModeLabel, isFileViewerMode } from "../lib/file-viewer-modes";
+import { copyPathShortcuts } from "../lib/files-shortcuts";
+import { FileViewerActionsMenu } from "./file-viewer-actions-menu";
+import { FileViewerPath } from "./file-viewer-path";
+import { FileMenuItems } from "./open-in-menu-items";
 
-const MODE_LABELS: Record<FileViewerMode, string> = {
-  source: "Source",
-  preview: "Preview",
-  split: "Split",
-};
+/** What the open view lets the header control; an absent control is not offered. */
+export interface FileViewerControls {
+  /** The view mode, for files with a rendered form. */
+  mode?: FileViewerMode;
+  onModeChange?: (mode: FileViewerMode) => void;
+  /** Word wrap, while the source is on screen. */
+  wrap?: boolean;
+  onWrapChange?: (wrap: boolean) => void;
+  onGoToLine?: () => void;
+  /** The line on show, which Open in passes to the editor. */
+  line?: number;
+}
 
 /** Source / Preview / Split, for files with a rendered form (Cmd/Ctrl+Shift+V flips the first two). */
 function FileViewerModeToggle({
@@ -29,130 +42,115 @@ function FileViewerModeToggle({
   mode: FileViewerMode;
   onModeChange: (mode: FileViewerMode) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <ToggleGroup
       size="sm"
-      aria-label="View"
+      aria-label={m.files_view({}, { locale })}
       value={[mode]}
       onValueChange={value => {
         const next = value[0];
-        if (next === "source" || next === "preview" || next === "split") onModeChange(next);
+        if (isFileViewerMode(next)) onModeChange(next);
       }}
       data-testid="file-viewer-mode"
     >
-      {(Object.keys(MODE_LABELS) as FileViewerMode[]).map(value => (
-        <ToggleGroupItem key={value} value={value} data-testid={`file-viewer-mode-${value}`}>
-          {MODE_LABELS[value]}
+      {FILE_VIEWER_MODES.map(value => (
+        <ToggleGroupItem
+          key={value}
+          value={value}
+          className="aria-pressed:bg-selected"
+          data-testid={`file-viewer-mode-${value}`}
+        >
+          {fileViewerModeLabel(value, locale)}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
   );
 }
 
-function HeaderAction({
-  label,
-  onClick,
-  disabled,
-  children,
-  testId,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-  testId: string;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            aria-label={label}
-            data-testid={testId}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 export interface FileViewerHeaderProps {
+  root: FilesRootRef;
   path: string;
   size?: number;
   refreshing?: boolean;
+  /** The Back and Forward buttons, ahead of the path; absent where there is no history. */
+  history?: ReactNode;
   onCopyPath: () => void;
+  onRevealFolder?: (path: string) => void;
   onRevealInTree?: () => void;
   onRefresh: () => void;
   /** The Open in slot (desktop only); absent elsewhere. */
   openIn?: ReactNode;
-  /** The view mode, for files with a rendered form; the toggle is absent without it. */
-  mode?: FileViewerMode;
-  onModeChange?: (mode: FileViewerMode) => void;
+  controls: FileViewerControls;
 }
 
-/** Path (directory muted, basename emphasised), size, and the viewer's header actions. */
+/**
+ * One row that never wraps: where the file is at the start, what to do with it at the end. Only
+ * the mode and Open in stand on their own; "…" holds every action, and under a narrow width it
+ * holds those two as well.
+ */
 export function FileViewerHeader({
+  root,
   path,
   size,
   refreshing = false,
+  history,
   onCopyPath,
+  onRevealFolder,
   onRevealInTree,
   onRefresh,
   openIn,
-  mode,
-  onModeChange,
+  controls,
 }: FileViewerHeaderProps) {
-  const slash = path.lastIndexOf("/");
-  const directory = slash < 0 ? "" : path.slice(0, slash + 1);
-  const name = slash < 0 ? path : path.slice(slash + 1);
+  const locale = useLocale();
+  const { mode, onModeChange, line } = controls;
   return (
     <div
       data-testid="file-viewer-header"
-      className="flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft px-3 py-1"
+      className="@container/head min-w-0 shrink-0 border-b border-line-soft"
     >
-      <div className="flex min-w-0 grow basis-44 items-center gap-2">
-        <p dir="ltr" className="flex min-w-0 flex-1 font-mono text-xs" title={path}>
-          <span className="min-w-0 truncate text-muted-foreground">{directory}</span>
-          <span className="max-w-full shrink-0 truncate font-medium text-fg">{name}</span>
-        </p>
-        {size !== undefined ? (
-          <span dir="ltr" className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {formatFileSize(size)}
-          </span>
+      <div className="flex min-h-9 min-w-0 items-center gap-2 px-2 py-1">
+        {history ? <div className="flex shrink-0 items-center gap-0.5">{history}</div> : null}
+        {/* A folder name has its own padding, so the space after the history looks the same. */}
+        <div className={cn("flex min-w-0 flex-1 items-baseline gap-2", history && "-ms-1")}>
+          <ContextMenu>
+            <ContextMenuTrigger className="min-w-0">
+              <FileViewerPath path={path} onCopyPath={onCopyPath} onRevealFolder={onRevealFolder} />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <FileMenuItems
+                host="context"
+                root={root}
+                request={{ path, line }}
+                selectedLine={line}
+                shortcuts={copyPathShortcuts()}
+              />
+            </ContextMenuContent>
+          </ContextMenu>
+          {size !== undefined ? (
+            <span
+              dir="ltr"
+              className="hidden shrink-0 text-xs text-subtle tabular-nums @xs/head:inline"
+            >
+              {formatFileSize(size, locale)}
+            </span>
+          ) : null}
+        </div>
+        {mode && onModeChange ? (
+          <div className="hidden shrink-0 @md/head:flex">
+            <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
+          </div>
         ) : null}
-      </div>
-      {mode && onModeChange ? (
-        <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
-      ) : null}
-      <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <HeaderAction label="Copy path" testId="file-viewer-copy-path" onClick={onCopyPath}>
-          <Copy aria-hidden className="size-3.5" />
-        </HeaderAction>
-        {onRevealInTree ? (
-          <HeaderAction label="Reveal in tree" testId="file-viewer-reveal" onClick={onRevealInTree}>
-            <FolderTree aria-hidden className="size-3.5" />
-          </HeaderAction>
-        ) : null}
-        <HeaderAction
-          label="Refresh"
-          testId="file-viewer-refresh"
-          disabled={refreshing}
-          onClick={onRefresh}
-        >
-          <RefreshCw
-            aria-hidden
-            className={cn("size-3.5", refreshing && "app-motion-safe:animate-spin")}
-          />
-        </HeaderAction>
-        {openIn}
+        {openIn ? <div className="hidden shrink-0 @xl/head:not-empty:flex">{openIn}</div> : null}
+        <FileViewerActionsMenu
+          root={root}
+          path={path}
+          controls={controls}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          onRevealInTree={onRevealInTree}
+        />
       </div>
     </div>
   );

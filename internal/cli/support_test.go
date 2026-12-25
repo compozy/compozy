@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,49 @@ import (
 	"testing"
 	"time"
 )
+
+func TestSupportBundleLanguage(t *testing.T) {
+	t.Run("Should require explicit consent after displaying the data disclosure", func(t *testing.T) {
+		for _, tc := range []struct {
+			locale, answer, prompt string
+			confirmed              bool
+		}{
+			{cliPortuguese, "Sim", "resumos de eventos e arquivos de status. Criar o pacote de suporte? [s/N]", true},
+			{cliPortuguese, "", "dados sensíveis ocultos", false},
+			{"en", "s", "Create support bundle? [y/N]", false},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			var prompt bytes.Buffer
+			confirmed, err := readSupportBundleConsent(t.Context(), strings.NewReader(tc.answer+"\n"), &prompt)
+			if confirmed != tc.confirmed || (err == nil) != tc.confirmed ||
+				!strings.Contains(prompt.String(), tc.prompt) {
+				t.Fatalf("answer %q, prompt %q, confirmed %t, error %v", tc.answer, prompt.String(), confirmed, err)
+			}
+		}
+	})
+	t.Run("Should localize dates and size but retain the operation and destination in all formats", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := supportBundleResultBundle(supportBundleResult{
+			Operation: SupportBundleOperationRecord{
+				OperationID: "pending", Status: "completed", SizeBytes: 2048, CreatedAt: fixedTestNow,
+			},
+			Path: "/tmp/waiting.tar.gz",
+		})
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"concluído", "03/04/2026", "2.048", "pending", "/tmp/waiting.tar.gz"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %q", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "pending,completed,/tmp/waiting.tar.gz,2048,2026-04-03") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
 
 func TestSupportBundleCommand(t *testing.T) {
 	t.Parallel()
@@ -106,6 +150,56 @@ func TestSupportBundleCommand(t *testing.T) {
 		}
 		if string(data) != "bundle-bytes" {
 			t.Fatalf("downloaded bundle = %q, want bundle-bytes", string(data))
+		}
+	})
+
+	t.Run("Should return the stored daemon archive when no output path is given", func(t *testing.T) {
+		t.Parallel()
+
+		const archive = "bundle-bytes"
+		operation := SupportBundleOperationRecord{
+			OperationID: "op_789",
+			Status:      "completed",
+			FileName:    "compozy-support-bundle-20260520T120000Z-1.tar.gz",
+			SizeBytes:   int64(len(archive)),
+			CreatedAt:   fixedTestNow,
+			UpdatedAt:   fixedTestNow,
+		}
+		client := &stubClient{
+			createSupportBundleFn: func(context.Context, CreateSupportBundleRequest) (SupportBundleOperationRecord, error) {
+				return operation, nil
+			},
+			getSupportBundleFn: func(context.Context, string) (SupportBundleOperationRecord, error) {
+				return operation, nil
+			},
+			downloadSupportBundleFn: func(context.Context, string, io.Writer) error {
+				return errors.New("unexpected download of the stored archive")
+			},
+		}
+		deps := newTestDeps(t, client)
+		deps.pollInterval = time.Millisecond
+		homePaths, err := deps.resolveHome()
+		if err != nil {
+			t.Fatalf("resolveHome() error = %v", err)
+		}
+		wantPath := filepath.Join(homePaths.HomeDir, supportBundlesDirName, operation.FileName)
+		if err := os.MkdirAll(filepath.Dir(wantPath), 0o700); err != nil {
+			t.Fatalf("MkdirAll() error = %v", err)
+		}
+		if err := os.WriteFile(wantPath, []byte(archive), 0o600); err != nil {
+			t.Fatalf("WriteFile(%q) error = %v", wantPath, err)
+		}
+
+		stdout, stderr, err := executeRootCommand(t, deps, "support", "bundle", "--yes", "--json")
+		if err != nil {
+			t.Fatalf("support bundle error = %v stderr=%s", err, stderr)
+		}
+		var result supportBundleResult
+		if err := json.Unmarshal([]byte(stdout), &result); err != nil {
+			t.Fatalf("json.Unmarshal(stdout) error = %v; stdout=%s", err, stdout)
+		}
+		if result.Path != wantPath {
+			t.Fatalf("result.Path = %q, want %q", result.Path, wantPath)
 		}
 	})
 

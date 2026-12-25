@@ -1,7 +1,9 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Catching up after the daemon skipped output.
  *
- * A `GAP` frame, or an attach the daemon marks truncated, both mean the same
+ * A `GAP` frame, or a resumed attach the daemon marks truncated, both mean the same
  * thing: the screen in front of this viewer is no longer a continuation of what
  * ran. Continuing to paint would be a lie about what happened, so the screen is
  * rebuilt from the server's own snapshot and the live tail is reconciled
@@ -12,10 +14,21 @@
  */
 
 import type { TerminalGapBuffer } from "./terminal-gap-buffer";
+import { terminalPreambleModes } from "./terminal-mode-preamble";
+
+/** A reset already runs inside the queue, so only the modes behind it are written. */
+function screenContent(content: string, preamble?: string) {
+  return (terminalPreambleModes(preamble) ?? "") + content.replace(/\r?\n/g, "\r\n");
+}
 
 export interface TerminalResyncPort {
   /** Fetches the current screen and the sequence it ends at. */
-  readSnapshot: () => Promise<{ content: string; seq: bigint; busy: boolean }>;
+  readSnapshot: () => Promise<{
+    content: string;
+    seq: bigint;
+    busy: boolean;
+    mode_preamble?: string;
+  }>;
   /** Clears the emulator. Runs inside the serialized emulator chain. */
   reset: () => void;
   write: (content: string) => Promise<void>;
@@ -63,21 +76,21 @@ export class TerminalResync {
   }
 
   /** Runs a catch-up pass, or folds into the one already running. */
-  async run(): Promise<void> {
+  async run(preamble?: string): Promise<void> {
     if (this.running) {
       // More was dropped while catching up: the snapshot in flight is already
       // stale, so another pass runs once this one finishes.
       this.queued = true;
       return this.task ?? undefined;
     }
-    const task = this.execute();
+    const task = this.execute(preamble);
     this.task = task.finally(() => {
       this.task = null;
     });
     return this.task;
   }
 
-  private async execute(): Promise<void> {
+  private async execute(preamble?: string): Promise<void> {
     this.running = true;
     this.port.setInputEnabled(false);
     this.port.setStatus("resyncing");
@@ -86,7 +99,7 @@ export class TerminalResync {
     // say about the one that replaces it.
     const epoch = this.port.currentEpoch();
     try {
-      if (!(await this.rebuildQueued(epoch))) return;
+      if (!(await this.rebuildQueued(epoch, preamble))) return;
       this.port.setStatus("connected");
       this.port.setInputEnabled(this.port.mayWrite());
       this.port.onRecovered();
@@ -95,7 +108,10 @@ export class TerminalResync {
       // This socket is abandoned below. Its held tail is replayed from the last
       // committed byte on the fresh connection, so none of it belongs here.
       this.port.gapBuffer.discard();
-      this.port.reportError(cause, "The terminal could not catch up after skipped output.");
+      this.port.reportError(
+        cause,
+        m.terminal_the_terminal_could_not_catch_up_after_skipped({}, { locale: getLocale() })
+      );
       // Carrying on over this socket would commit every later frame onto a
       // screen that still has a hole in it.
       this.port.reconnectFromCommitted();
@@ -104,9 +120,9 @@ export class TerminalResync {
     }
   }
 
-  private async rebuildQueued(epoch: number): Promise<boolean> {
+  private async rebuildQueued(epoch: number, preamble?: string): Promise<boolean> {
     this.queued = false;
-    await this.rebuild(epoch);
+    await this.rebuild(epoch, preamble);
     if (this.port.isStopped() || epoch !== this.port.currentEpoch()) {
       // The held tail belongs to a connection that no longer exists, and none
       // of it was drawn. The committed resume point still precedes that tail.
@@ -116,11 +132,13 @@ export class TerminalResync {
     return this.queued ? this.rebuildQueued(epoch) : true;
   }
 
-  private async rebuild(epoch: number): Promise<void> {
+  private async rebuild(epoch: number, preamble?: string): Promise<void> {
     const snapshot = await this.port.readSnapshot();
     if (this.port.isStopped() || epoch !== this.port.currentEpoch()) return;
     if (snapshot.busy) {
-      throw new Error("The terminal screen is still rebuilding.");
+      throw new Error(
+        m.terminal_the_terminal_screen_is_still_rebuilding({}, { locale: getLocale() })
+      );
     }
     // Reset, snapshot and the held tail are one indivisible step on the screen:
     // nothing else may write between them, or a frame issued before the gap
@@ -132,7 +150,7 @@ export class TerminalResync {
       // of replaying over a screen that already shows them.
       if (this.port.isStopped() || epoch !== this.port.currentEpoch()) return;
       this.port.reset();
-      await this.port.write(snapshot.content);
+      await this.port.write(screenContent(snapshot.content, snapshot.mode_preamble ?? preamble));
       this.port.commit(snapshot.seq);
       // A tail that is not contiguous with this snapshot means more was dropped
       // behind it. Another pass runs before any of it reaches the screen.

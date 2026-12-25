@@ -6,7 +6,7 @@ persona: Marina
 journey: J-operate-integrated-terminal
 expected: fish opens with the user's themes, functions, completions, and universal variables intact while journal markers still record commands; zsh preserves native ZDOTDIR semantics and startup ordering while loading plugins and authenticated markers; disabling shell_integration removes the shim entirely.
 entry_points: Web dock Terminal app; compozy terminal open --shell; [terminal] shell_integration
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -15,6 +15,16 @@ evidence: isolated CLI lab walk (fish THEME-OK, walkfn, marker journal rows; zsh
 last_report: docs/qa/reports/2026-08-31-terminal-stabilization.md
 overlaps: ET-terminal-journal-recording
 ---
+
+## Verify authenticated prompts and preserve user hooks (PR #2394)
+
+1. Test the first prompt with Bash string and array `PROMPT_COMMAND` values. Repeat with a user DEBUG trap.
+2. Compare startup hooks, exit status after a failed command, and prompt rendering with the same shell outside the app.
+3. Repeat with custom Zsh plugins and `ZDOTDIR`. For Fish, check `XDG_DATA_DIRS` and `$status`.
+4. Run `cd` twice. Check each reported directory. Only commands create journal entries.
+5. Check activity at the prompt, during a foreground command, and after starting a background child.
+6. Disable integration or make process inspection inconclusive. Closing a live terminal now requires confirmation.
+7. On Unix, use a disposable shell whose hangup handler starts a child. A conditional close must never force-kill that work.
 
 Added 2026-08-31: the shim previously overrode fish's XDG_CONFIG_HOME, hiding
 themes ("No such theme: rose-pine"), conf.d, functions, and fish_variables.

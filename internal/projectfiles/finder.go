@@ -47,11 +47,15 @@ func (g collectorGit) RunStreaming(
 	if err != nil {
 		return nil, err
 	}
-	_, stderr, err := g.runner.RunStreaming(ctx, root, func(out worktree.GitOutput) {
-		if out.Stream == worktree.GitOutputStdout {
-			visit(out.Chunk)
-		}
-	}, argv...)
+	_, stderr, err := worktree.StreamGitWithLocale(
+		ctx, g.runner, root, worktree.GitLocaleMessages,
+		func(out worktree.GitOutput) {
+			if out.Stream == worktree.GitOutputStdout {
+				visit(out.Chunk)
+			}
+		},
+		argv...,
+	)
 	return stderr, err
 }
 func NewSearch(runner worktree.StreamingGitRunner, opts ...workspacefiles.Option) *FileSearch {
@@ -65,9 +69,14 @@ func NewSearch(runner worktree.StreamingGitRunner, opts ...workspacefiles.Option
 		workspacefiles.WithGitTimeout(10 * time.Second),
 	}
 	options = append(options, opts...)
+	// Without a Git executable the index walks the folder.
+	var git workspacefiles.GitRunner
+	if runner != nil {
+		git = collectorGit{runner}
+	}
 	return &FileSearch{
 		runner: runner,
-		index:  workspacefiles.New(collectorGit{runner}, options...),
+		index:  workspacefiles.New(git, options...),
 		reader: NewReader(WithGitRunner(runner)),
 	}
 }

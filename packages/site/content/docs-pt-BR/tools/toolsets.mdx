@@ -1,0 +1,104 @@
+---
+title: "Conjuntos de ferramentas"
+description: "Como o CompozyOS agrupa ferramentas do registro em conjuntos nomeados para descoberta, aplicação de políticas e inicialização de sessões."
+---
+
+Os conjuntos agrupam ferramentas relacionadas. Assim, o CompozyOS oferece uma interface coerente sem exigir que cada agente ou operador examine centenas de IDs de ferramentas antes de começar.
+
+Consulte os conjuntos para entender por que uma sessão vê determinada família de ferramentas, por que falta uma ferramenta ou quais IDs um catálogo inclui.
+
+## Em uma frase
+
+Um conjunto de ferramentas é um grupo nomeado de ferramentas do registro com diagnósticos de expansão.
+
+## Como consultar conjuntos de ferramentas
+
+Liste os conjuntos conhecidos.
+
+```bash
+compozy toolsets list -o json
+```
+
+Consulte a expansão de um conjunto.
+
+```bash
+compozy toolsets info compozy__catalog -o json
+```
+
+O CompozyOS consultou o conjunto no registro e retornou a lista de IDs das ferramentas e os respectivos diagnósticos. Consulte os diagnósticos se uma ferramenta esperada estiver ausente ou indisponível no escopo atual.
+
+## Estrutura de inicialização e catálogo
+
+Os conjuntos de inicialização e catálogo identificam as ferramentas do registro que orientam o agente.
+
+| Conjunto ou ferramenta | Função                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `compozy__bootstrap`   | Fornece ao agente gerenciado o contexto inicial necessário para se orientar no runtime. |
+| `compozy__catalog`     | Apresenta uma visão geral do catálogo do registro.                                      |
+| `compozy__tool_search` | Busca ferramentas pelo texto do descritor.                                              |
+| `compozy__tool_info`   | Retorna o descritor, o schema e os diagnósticos de uma ferramenta antes da chamada.     |
+
+Esses conjuntos deixaram de limitar o catálogo do MCP hospedado em sessões gerenciadas sem restrições adicionais. Quando nenhuma política de agente ou sessão restringe as ferramentas, o MCP hospedado apresenta todas as que estão disponíveis para chamada. As definições explícitas de `tools`, `toolsets` e `deny_tools`, a linhagem da sessão, as fontes desativadas e os controles de aprovação continuam a restringir chamadas.
+
+O objetivo é encontrar a ferramenta certa. Os agentes devem evitar carregar todos os schemas de ferramentas no contexto a cada turno. Primeiro, o agente resolve o ToolID canônico de descoberta no ambiente ativo. Em seguida, busca a ferramenta, consulta o descritor e chama a referência retornada. `compozy__tool_list` mostra as ferramentas que aceitam chamadas no momento. `compozy__tool_search` e `compozy__tool_info` também podem listar ferramentas conhecidas com acesso negado e os códigos de motivo.
+
+## Conjuntos de ferramentas operacionais
+
+O CompozyOS agrupa os recursos do runtime pelo subsistema responsável. Os conjuntos a seguir têm IDs canônicos. Você pode conceder acesso a eles nas definições de agente ou consultá-los com `compozy toolsets info`.
+
+| Conjunto                   | Conteúdo                                                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy__sessions`        | Ferramentas de ciclo de vida, prompt, histórico, espera e controle de sessões, inclusive `compozy__session_compact`.                                                               |
+| `compozy__loops`           | Criação de Loops, controle de execuções, consulta de execuções (`compozy__loop_executions`, `compozy__loop_execution_result`), recuperação em lote de itens em quarentena e Goals. |
+| `compozy__provider_models` | Ferramentas para listar, organizar e atualizar o catálogo de modelos dos providers e consultar o status das fontes.                                                                |
+| `compozy__provider_usage`  | Ferramentas experimentais para consultar o uso dos providers e atualizar os dados em segundo plano.                                                                                |
+| `compozy__automation`      | Gerenciamento de tarefas, gatilhos e execuções de automações.                                                                                                                      |
+| `compozy__extensions`      | Ferramentas do marketplace de extensões para instalar, atualizar, ativar, desativar e remover extensões.                                                                           |
+| `compozy__resources`       | Ferramentas para listar recursos de estado desejado, consultar detalhes e examinar snapshots.                                                                                      |
+| `compozy__mcp`             | Verificações e diagnósticos de status de servidores MCP, sem chamadas de login ou saída da conta.                                                                                  |
+| `compozy__mcp_auth`        | Status do OAuth MCP com dados sensíveis ocultos para servidores configurados.                                                                                                      |
+| `compozy__clarify`         | Faça até 20 perguntas de uma vez. Por padrão, o agente aguarda. Use `nonblocking` para continuar tarefas independentes.                                                            |
+
+Os conjuntos só disponibilizam IDs canônicos atuais. `compozy__session_compact` (risco `mutating`, entrada `{session_id}`, **experimental**) solicita ao agente de uma sessão ociosa no workspace de quem fez a chamada que compacte o próprio contexto. A ferramenta usa o comando anunciado pelo agente e depende de um contrato externo instável. Se a sessão estiver ocupada ou o agente não anunciar um comando de compactação, a ferramenta retorna o código de erro estruturado `session_busy` ou `compaction_unsupported`. Consulte [Compactação de sessão](/docs/sessions/compaction#native-tool).
+
+### Ferramentas de checkpoints de sessão
+
+O conjunto `compozy__sessions` oferece quatro operações para [restaurar uma sessão a um ponto anterior](/docs/sessions/checkpoints).
+
+| Ferramenta                             | Risco         | Entradas                                                                                                                                                            |
+| -------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy__session_checkpoints`         | `read`        | Informe `session_id`. Use `q`, `limit` e `cursor` para buscar mensagens ativas do usuário.                                                                          |
+| `compozy__session_rewind_preview`      | `read`        | Informe `session_id` e `message_id`. Use `files_limit` e `files_cursor` para consultar mais páginas.                                                                |
+| `compozy__session_rewind`              | `destructive` | Acrescente `session_id` ao [corpo da solicitação de restauração confirmada](/docs/api#preview-and-confirm-a-session-rewind). Use a mesma chave em novas tentativas. |
+| `compozy__session_checkpoints_recover` | `destructive` | Somente um operador pode informar `workspace`, `checkout_root`, `recovery_token` e `acknowledge: true` após a inspeção.                                             |
+
+Consulte o descritor atual de cada ferramenta antes de chamá-la. Confirme a mensagem selecionada, a opção de interrupção e os arquivos afetados antes de solicitar a operação destrutiva. Sem opções explícitas, a ferramenta preserva os arquivos e recusa a interrupção de um turno ativo.
+
+Para recuperar o estado, use a raiz e o token da mesma prévia. Inspecione a cópia de trabalho antes de confirmar. Uma mudança no conjunto de registros invalida o token. Confira `acknowledged_recovery_ids` e `pending_cleanup_refs` no comprovante.
+
+## Como os conjuntos de ferramentas ajudam os operadores
+
+Os conjuntos de ferramentas respondem a perguntas práticas.
+
+- Quais ferramentas estão agrupadas para concessão de acesso por política?
+- Quais IDs de ferramentas fazem parte deste catálogo?
+- Uma ferramenta está indisponível por causa do escopo, da política, da falta de estado no daemon ou da configuração?
+- Quais ferramentas um agente gerenciado deve consultar primeiro?
+
+## Como os conjuntos de ferramentas ajudam os agentes
+
+Os agentes devem usar os conjuntos para se orientar. A inclusão de uma ferramenta em um conjunto não autoriza automaticamente a chamada.
+
+Fluxo recomendado
+
+1. Use as ferramentas de descoberta de inicialização e catálogo.
+2. Busque a família de ferramentas específica da tarefa.
+3. Consulte o descritor e o schema de entrada.
+4. Só faça a chamada depois de identificar o destino e os campos obrigatórios.
+5. Informe o resultado ou a falha pela interface da sessão ou do Loop responsável.
+
+## Páginas relacionadas
+
+- A página [Registro de ferramentas](/docs/tools) explica o modelo do registro.
+- A página [Política e chamadas](/docs/tools/policy-and-invocation) explica o que acontece durante a chamada.
+- [Referência da CLI de conjuntos de ferramentas](/docs/cli/toolsets) contém a referência de comandos gerada automaticamente.

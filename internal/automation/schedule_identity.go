@@ -25,14 +25,18 @@ func scheduleHash(schedule *ScheduleSpec) string {
 	if schedule == nil {
 		return ""
 	}
-	hash := sha256.Sum256([]byte(strings.Join([]string{
+	fields := []string{
 		string(schedule.Mode),
 		strings.TrimSpace(schedule.Expr),
 		strings.TrimSpace(schedule.Interval),
 		strings.TrimSpace(schedule.Time),
 		string(schedule.CatchUpPolicy),
 		fmt.Sprintf("%d", schedule.MisfireGraceSeconds),
-	}, "|")))
+	}
+	if schedule.Timezone != "" {
+		fields = append(fields, schedule.Timezone)
+	}
+	hash := sha256.Sum256([]byte(strings.Join(fields, "|")))
 	return hex.EncodeToString(hash[:])
 }
 
@@ -40,7 +44,7 @@ func scheduleHash(schedule *ScheduleSpec) string {
 func (s *Scheduler) scheduleHash(schedule *ScheduleSpec) string {
 	hash := scheduleHash(schedule)
 	if schedule != nil && schedule.Mode == ScheduleModeCron {
-		return hash + ":" + s.location.String()
+		return hash + ":" + resolveJobLocation(schedule.Timezone, s.location).String()
 	}
 	return hash
 }

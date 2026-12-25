@@ -23,59 +23,69 @@ import (
 )
 
 // Buffer traces until drain finishes so recording adds no filesystem I/O to the workload.
-func traceLoad(g *globaldb.GlobalDB, opts options, m *measurements, openMS float64) (err error) {
+func traceLoad(ctx context.Context, g *globaldb.GlobalDB, opts options, m *measurements, openMS float64) (err error) {
 	if opts.runtimeTrace == "" {
-		return load(g, opts, m, openMS)
+		return load(ctx, g, opts, m, openMS)
 	}
 	file, err := os.OpenFile(opts.runtimeTrace, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
-		return errors.Join(err, g.Close(context.Background()))
+		return errors.Join(err, closeFixtureDB(ctx, g.Close))
 	}
 	var recording bytes.Buffer
 	if err := trace.Start(&recording); err != nil {
-		return errors.Join(err, file.Close(), g.Close(context.Background()))
+		return errors.Join(err, file.Close(), closeFixtureDB(ctx, g.Close))
 	}
 	defer func() {
 		trace.Stop()
 		_, writeErr := recording.WriteTo(file)
 		err = errors.Join(err, writeErr, file.Close())
 	}()
-	return load(g, opts, m, openMS)
+	return load(ctx, g, opts, m, openMS)
 }
 
-func load(g *globaldb.GlobalDB, opts options, m *measurements, openMS float64) (err error) {
+func load(ctx context.Context, g *globaldb.GlobalDB, opts options, m *measurements, openMS float64) (err error) {
 	sessions := make([]*sessiondb.SessionDB, 0, opts.sessions)
 	closed := false
 	defer func() {
+		if closed {
+			return
+		}
+		cleanup, cancel := cleanupContext(ctx)
+		defer cancel()
 		for _, s := range sessions {
-			err = errors.Join(err, s.Close(context.Background()))
+			err = errors.Join(err, s.Close(cleanup))
 		}
-		if !closed {
-			err = errors.Join(err, g.Close(context.Background()))
-		}
+		err = errors.Join(err, g.Close(cleanup))
 	}()
 	for i := range opts.sessions {
-		s, openErr := openSession(context.Background(), opts, i)
+		s, openErr := openSession(ctx, opts, i)
 		if openErr != nil {
 			return openErr
 		}
 		sessions = append(sessions, s)
 	}
 	warmupStart := time.Now().UTC()
-	runWorkload(g, sessions, opts.warmup, m, "warmup")
+	runWorkload(ctx, g, sessions, opts.warmup, m, "warmup")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	start := time.Now().UTC()
 	m.active.Store(true)
-	retention := runWorkload(g, sessions, opts.duration, m, "measured")
+	retention := runWorkload(ctx, g, sessions, opts.duration, m, "measured")
 	// Include the flush and checkpoints of all accepted work in transaction and
 	// file-write accounting. Never cancel accepted requests at the stop boundary.
+	cleanup, cancel := cleanupContext(ctx)
+	defer cancel()
 	for _, s := range sessions {
-		m.call("session_close", func() error { return s.Close(context.Background()) })
+		m.call(cleanup, "session_close", func() error { return s.Close(cleanup) })
 	}
-	sessions = nil
-	m.call("global_close", func() error { return g.Close(context.Background()) })
+	m.call(cleanup, "global_close", func() error { return g.Close(cleanup) })
 	closed = true
 	end := time.Now().UTC()
 	m.active.Store(false)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	result := m.result(start, end, openMS)
 	result["sessions"] = opts.sessions
 	result["history_turns"] = opts.turns
@@ -85,6 +95,7 @@ func load(g *globaldb.GlobalDB, opts options, m *measurements, openMS float64) (
 }
 
 func runWorkload(
+	ctx context.Context,
 	g *globaldb.GlobalDB,
 	sessions []*sessiondb.SessionDB,
 	duration time.Duration,
@@ -92,7 +103,7 @@ func runWorkload(
 	phase string,
 ) store.ObservabilityRetentionSweepResult {
 	var retention store.ObservabilityRetentionSweepResult
-	if duration == 0 {
+	if duration == 0 || ctx.Err() != nil {
 		return retention
 	}
 	until := time.Now().Add(duration)
@@ -101,14 +112,18 @@ func runWorkload(
 		workers.Go(func() {
 			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
-			for n := 0; time.Now().Before(until); n++ {
-				m.call(name, func() error {
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			for n := 0; ctx.Err() == nil && time.Now().Before(until); n++ {
+				m.call(ctx, name, func() error {
+					ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 					defer cancel()
 					return fn(ctx, n)
 				})
 				if time.Now().Before(until) {
-					<-ticker.C
+					select {
+					case <-ctx.Done():
+						return
+					case <-ticker.C:
+					}
 				}
 			}
 		})
@@ -118,18 +133,7 @@ func runWorkload(
 	}
 
 	repeat("catalog_read", 50*time.Millisecond, func(ctx context.Context, _ int) error {
-		page, err := g.PageSessions(
-			ctx,
-			store.SessionCatalogPageQuery{
-				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
-				Sort:      "recent",
-				Limit:     30,
-			},
-		)
-		if err == nil && len(page.Sessions) == 0 {
-			return errors.New("empty catalog page")
-		}
-		return err
+		return readCatalog(ctx, g)
 	})
 	repeat(
 		"catalog_refresh",
@@ -158,23 +162,40 @@ func runWorkload(
 		return g.SaveProcessObservations(ctx, observations, nil)
 	})
 	if phase == "measured" {
-		workers.Go(func() { retention = runRetention(g, m) })
+		workers.Go(func() { retention = runRetention(ctx, g, m) })
 	}
 	workers.Wait()
 	return retention
 }
 
-func runRetention(g *globaldb.GlobalDB, m *measurements) (result store.ObservabilityRetentionSweepResult) {
-	m.call("retention_sweep", func() error {
+func runRetention(
+	ctx context.Context, g *globaldb.GlobalDB, m *measurements,
+) (result store.ObservabilityRetentionSweepResult) {
+	m.call(ctx, "retention_sweep", func() error {
 		// A sweep may contain many bounded commits. Its overall deadline is
 		// separate from the two-second interactive request deadline.
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		var err error
 		result, err = g.SweepObservability(ctx, time.Date(2026, 10, 26, 6, 0, 0, 0, time.UTC))
 		return err
 	})
 	return result
+}
+
+func readCatalog(ctx context.Context, g *globaldb.GlobalDB) error {
+	page, err := g.PageSessions(
+		ctx,
+		store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			Sort:      "recent",
+			Limit:     30,
+		},
+	)
+	if err == nil && len(page.Sessions) == 0 {
+		return errors.New("empty catalog page")
+	}
+	return err
 }
 
 func refreshCatalog(ctx context.Context, g *globaldb.GlobalDB, generation int) error {

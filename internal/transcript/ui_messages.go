@@ -16,18 +16,19 @@ const (
 	UIRoleAssistant       = "assistant"
 	UIMessagePartTypeFile = "file"
 
-	uiPartText           = "text"
-	uiPartReasoning      = "reasoning"
-	uiPartDynamicTool    = "dynamic-tool"
-	uiPartDataEvent      = "data-compozy-event"
-	uiPartDataPermission = "data-compozy-permission"
-	uiPartStateStreaming = "streaming"
-	uiPartStateDone      = "done"
-	uiToolStateStreaming = "input-streaming"
-	uiToolStateAvailable = "input-available"
-	uiToolStateOutput    = "output-available"
-	uiToolStateError     = "output-error"
-	uiFallbackToolName   = "tool"
+	uiPartText            = "text"
+	uiPartReasoning       = "reasoning"
+	uiPartDynamicTool     = "dynamic-tool"
+	uiPartDataEvent       = "data-compozy-event"
+	uiPartDataPermission  = "data-compozy-permission"
+	uiEventTypeMCPChanged = "session.mcp_changed"
+	uiPartStateStreaming  = "streaming"
+	uiPartStateDone       = "done"
+	uiToolStateStreaming  = "input-streaming"
+	uiToolStateAvailable  = "input-available"
+	uiToolStateOutput     = "output-available"
+	uiToolStateError      = "output-error"
+	uiFallbackToolName    = "tool"
 	// uiFallbackToolErrorText matches the web client's fallback for a failure without text.
 	uiFallbackToolErrorText = "Tool execution failed"
 )
@@ -36,31 +37,42 @@ var emptyJSONObject = json.RawMessage(`{}`)
 
 // UIMessage mirrors the AI SDK UIMessage wire shape used by the web client.
 type UIMessage struct {
-	ID       string          `json:"id"`
-	Role     string          `json:"role"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Parts    []UIMessagePart `json:"parts"`
+	SentReplies []store.SessionReplySent `json:"sent_replies,omitempty"`
+	ID          string                   `json:"id"`
+	Role        string                   `json:"role"`
+	Metadata    json.RawMessage          `json:"metadata,omitempty"`
+	Parts       []UIMessagePart          `json:"parts"`
 }
 
 // UIMessagePart mirrors the AI SDK UIMessage part wire shape used by the web client.
 type UIMessagePart struct {
-	ParentToolCallID string          `json:"parentToolCallId,omitempty"`
-	Type             string          `json:"type"`
-	ID               string          `json:"id,omitempty"`
-	Text             string          `json:"text,omitempty"`
-	MediaType        string          `json:"mediaType,omitempty"`
-	URL              string          `json:"url,omitempty"`
-	Filename         string          `json:"filename,omitempty"`
-	State            string          `json:"state,omitempty"`
-	ToolName         string          `json:"toolName,omitempty"`
-	ToolCallID       string          `json:"toolCallId,omitempty"`
-	Title            string          `json:"title,omitempty"`
-	Input            json.RawMessage `json:"input,omitempty"`
-	RawInput         json.RawMessage `json:"rawInput,omitempty"`
-	Output           json.RawMessage `json:"output,omitempty"`
-	ErrorText        string          `json:"errorText,omitempty"`
-	Data             json.RawMessage `json:"data,omitempty"`
-	Preliminary      bool            `json:"preliminary,omitzero"`
+	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`
+	ToolCategory         string                `json:"toolCategory,omitempty"`
+	ToolKind             string                `json:"toolKind,omitempty"`
+	MCPServer            string                `json:"mcpServer,omitempty"`
+	MCPTool              string                `json:"mcpTool,omitempty"`
+	ToolTarget           string                `json:"toolTarget,omitempty"`
+	ToolVisibility       string                `json:"toolVisibility,omitempty"`
+	ToolOutcome          string                `json:"toolOutcome,omitempty"`
+	ToolIdentityStrength uint8                 `json:"toolIdentityStrength,omitempty"`
+	ToolPresentation     *ToolPresentationPart `json:"toolPresentation,omitempty"`
+	ParentToolCallID     string                `json:"parentToolCallId,omitempty"`
+	Type                 string                `json:"type"`
+	ID                   string                `json:"id,omitempty"`
+	Text                 string                `json:"text,omitempty"`
+	MediaType            string                `json:"mediaType,omitempty"`
+	URL                  string                `json:"url,omitempty"`
+	Filename             string                `json:"filename,omitempty"`
+	State                string                `json:"state,omitempty"`
+	ToolName             string                `json:"toolName,omitempty"`
+	ToolCallID           string                `json:"toolCallId,omitempty"`
+	Title                string                `json:"title,omitempty"`
+	Input                json.RawMessage       `json:"input,omitempty"`
+	RawInput             json.RawMessage       `json:"rawInput,omitempty"`
+	Output               json.RawMessage       `json:"output,omitempty"`
+	ErrorText            string                `json:"errorText,omitempty"`
+	Data                 json.RawMessage       `json:"data,omitempty"`
+	Preliminary          bool                  `json:"preliminary,omitzero"`
 }
 
 // UITokenUsagePayload mirrors the prompt-stream token usage payload.
@@ -82,6 +94,7 @@ type UITokenUsagePayload struct {
 }
 
 type decodedStoredEvent struct {
+	sentReply *store.SessionReplySent
 	component *componentEvent
 	stored    store.SessionEvent
 	parsed    event
@@ -89,6 +102,7 @@ type decodedStoredEvent struct {
 }
 
 type uiMessageBuilder struct {
+	sentReplies      []store.SessionReplySent
 	logicalID        string
 	id               string
 	role             string
@@ -194,9 +208,10 @@ func (b *uiMessageBuilder) build(complete bool) *UIMessage {
 
 func (b *uiMessageBuilder) messageHeader() UIMessage {
 	return UIMessage{
-		ID:       b.id,
-		Role:     b.role,
-		Metadata: b.continuationMetadata(),
+		ID:          b.id,
+		Role:        b.role,
+		Metadata:    b.continuationMetadata(),
+		SentReplies: b.sentReplies,
 	}
 }
 
@@ -232,6 +247,9 @@ func cloneUIMessageParts(parts []UIMessagePart) []UIMessagePart {
 	cloned := make([]UIMessagePart, 0, len(parts))
 	for _, part := range parts {
 		next := part
+		if part.ToolPresentation != nil {
+			next.ToolPresentation = new(*part.ToolPresentation)
+		}
 		next.Input = acp.CloneRawMessage(part.Input)
 		next.RawInput = acp.CloneRawMessage(part.RawInput)
 		next.Output = acp.CloneRawMessage(part.Output)
@@ -245,8 +263,18 @@ func applyDecodedEvent(builder *uiMessageBuilder, decoded *decodedStoredEvent) {
 	if builder.turnID == "" {
 		builder.turnID = strings.TrimSpace(decoded.parsed.TurnID)
 	}
+	if decoded.stored.Type == store.SessionReplySentEvent {
+		if decoded.sentReply != nil {
+			builder.sentReplies = append(builder.sentReplies, *decoded.sentReply)
+		}
+		return
+	}
 	if decoded.stored.Type == store.ComponentBlockEvent {
 		builder.upsertComponentPart(decoded.component)
+		return
+	}
+	if decoded.parsed.Type == uiEventTypeMCPChanged {
+		builder.appendAuxiliaryDataPart(uiPartDataEvent, "", decoded.dataPayload())
 		return
 	}
 	parentID := decoded.agent.ParentToolCallID()
@@ -275,6 +303,7 @@ func applyDecodedEvent(builder *uiMessageBuilder, decoded *decodedStoredEvent) {
 		builder.appendSubagentPart(decoded)
 		builder.appendSessionMessagePart(decoded)
 	case acp.EventTypePermission:
+		builder.applyToolDecision(PermissionDecision(decoded.agent))
 		builder.appendDataPart(uiPartDataPermission, uiPermissionDataPartID(decoded.agent), decoded.dataPayload())
 	case acp.EventTypeError:
 		builder.appendDataPart(uiPartDataEvent, "", decoded.dataPayload())
@@ -374,6 +403,18 @@ func (b *uiMessageBuilder) appendDataPart(partType string, partID string, payloa
 		return -1
 	}
 	b.closeActiveStreamPart()
+	return b.upsertDataPart(partType, partID, payload)
+}
+
+// appendAuxiliaryDataPart appends a background data part without closing the active stream part.
+func (b *uiMessageBuilder) appendAuxiliaryDataPart(partType string, partID string, payload json.RawMessage) int {
+	if len(payload) == 0 {
+		return -1
+	}
+	return b.upsertDataPart(partType, partID, payload)
+}
+
+func (b *uiMessageBuilder) upsertDataPart(partType string, partID string, payload json.RawMessage) int {
 	key := dataPartKey{kind: partType, id: partID}
 	index := len(b.parts)
 	if partID != "" {

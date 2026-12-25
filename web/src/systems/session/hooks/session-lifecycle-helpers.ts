@@ -1,3 +1,6 @@
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { readArchivedDescendants } from "@/systems/session/lib/session-tree";
 import { toast } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
@@ -15,8 +18,10 @@ import {
 import { selectionMembersLabel } from "../lib/session-selection-verbs";
 import type { SessionPayload } from "../types";
 import type { SessionLifecycleAction, SessionProcessChoice } from "./session-lifecycle-types";
+import type { SessionDeleteSubagents } from "./use-session-delete-subagents";
+import type { SessionDeleteTarget } from "./use-session-delete-target";
 import { sessionsRunningProcesses } from "../lib/session-processes";
-import { sessionRowKeyFor } from "../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 
 /**
  * Archive always uses the daemon's stop-first operation: a live session stops
@@ -39,6 +44,33 @@ export function archiveTarget<T extends SessionPayload>(
 /** Trees mean the operator included children, even if this target's read found none. */
 export function descendantsOf(session: SessionPayload, trees?: SessionTrees) {
   return trees ? { descendants: trees.get(sessionRowKeyFor(session)) ?? [] } : {};
+}
+
+/** Rename and delete keep their dialog open while they run. */
+export function pendingDialogAction(
+  renaming: boolean,
+  deleting: boolean
+): "rename" | "delete" | null {
+  if (renaming) return "rename";
+  return deleting ? "delete" : null;
+}
+
+/** What the delete dialog shows of its target. Without a target the dialog is closed. */
+export function deleteDialogTarget(
+  target: SessionDeleteTarget | null,
+  results: readonly SessionBatchResult[],
+  subagents: Pick<SessionDeleteSubagents, "entries" | "results">
+) {
+  return {
+    open: target?.open ?? false,
+    sessions: target?.sessions,
+    results: target?.bulk ? results : undefined,
+    ...(subagents.entries.length > 0
+      ? { subagents: { entries: subagents.entries, results: subagents.results } }
+      : {}),
+    sideChats: target?.sideChats ?? false,
+    processCount: target?.processCount ?? 0,
+  };
 }
 
 /** Its root target's tree may have taken a covered target, even if that root then failed. */
@@ -69,7 +101,7 @@ export async function notifyArchivedSessions(
     [session, ...children].map(target => onSuccess?.(target))
   );
   for (const result of results) {
-    if (result.status === "rejected") reportActionError("archive", result.reason);
+    if (result.status === "rejected") reportActionError("archive", result.reason, getLocale());
   }
 }
 
@@ -118,7 +150,7 @@ export async function loadSessionProcessChoice(
   } catch (error) {
     if (!isCurrent()) return;
     if (action !== "archive" || !(error instanceof SessionTreeReadError)) {
-      reportActionError(action, error);
+      reportActionError(action, error, getLocale());
       return;
     }
     const failed: SessionProcessChoice = {
@@ -141,9 +173,30 @@ export async function loadSessionProcessChoice(
   }
 }
 
+const actionLabels = {
+  "mark-seen": m.session_actions_mark_seen,
+  "make-top-level": m.session_actions_make_top_level,
+  "move-under": m.session_actions_move_under,
+  rename: m.session_actions_rename,
+  stop: m.session_actions_stop,
+  archive: m.session_actions_archive,
+  unarchive: m.session_actions_unarchive,
+  delete: m.session_actions_delete,
+  later: m.session_actions_later,
+  "back-from-later": m.session_actions_back_from_later,
+  pin: m.session_actions_pin,
+  unpin: m.session_actions_unpin,
+};
 /** Preserve the daemon message, falling back only when the failure has no useful text. */
-export function reportActionError(action: SessionLifecycleAction, error: unknown): void {
-  const fallback = `Failed to ${action} session.`;
+export function reportActionError(
+  action: SessionLifecycleAction,
+  error: unknown,
+  locale: Locale
+): void {
+  const fallback = m.session_actions_failed_to_action_session(
+    { action: actionLabels[action]({}, { locale }) },
+    { locale }
+  );
   toast.error(error instanceof Error && error.message ? error.message : fallback);
 }
 
@@ -151,11 +204,32 @@ export function reportActionError(action: SessionLifecycleAction, error: unknown
 /** One receipt for a delete batch that names its members: "1 session and 3 subagents deleted". */
 export function reportDeletedSessions(
   results: readonly SessionBatchResult[],
-  subagentResults: readonly SessionBatchResult[] = []
+  subagentResults: readonly SessionBatchResult[] = [],
+  locale: Locale
 ): void {
   const done = (rows: readonly SessionBatchResult[]) =>
     rows.filter(result => result.status === "done").length;
   const subagents = done(subagentResults);
   const count = done(results) + subagents;
-  if (count > 0) toast.success(`${selectionMembersLabel(count, subagents)} deleted`);
+  if (count > 0)
+    toast.success(
+      m.session_actions_value_deleted(
+        { value: selectionMembersLabel(count, subagents, locale) },
+        { locale }
+      )
+    );
+}
+
+export function lifecycleComputerScope(
+  computerOf?: (session: SessionPayload) => ComputerId | undefined
+) {
+  const rowComputerId = (session: SessionPayload): ComputerId | undefined => {
+    const resolved = computerOf?.(session) ?? sessionComputerOf(session);
+    return isRemoteComputerId(resolved) ? resolved : undefined;
+  };
+  const withComputer = <T extends SessionPayload>(session: T): T & { computerId?: ComputerId } => {
+    const targetComputer = rowComputerId(session);
+    return targetComputer ? { ...session, computerId: targetComputer } : session;
+  };
+  return { rowComputerId, withComputer };
 }

@@ -1,21 +1,26 @@
 import type { ComputerId } from "@/lib/computer-scope";
-import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
+import type { ProfileOwner, ProfileOwnerLabel, ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope, WorkspaceBadgeIdentity } from "@/systems/workspace";
 
 import type { SessionListGroupSpec, SessionListPair } from "../lib/session-list-groups";
 import type {
+  SessionListAlwaysOnPlacement,
   SessionListComputerLayout,
   SessionListGroupBy,
   SessionListSort,
 } from "../lib/session-list-preferences";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilterState } from "../lib/session-list-filter";
+import type { CompiledSourceLabelRead } from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionWindowComputerScope } from "../lib/session-sidebar-scope";
 import type { ProjectGroupTree } from "../lib/workspace-folders";
 import type { SessionListFilters, SessionPayload } from "../types";
 import type { useSessionCatalog } from "./use-session-catalog";
 import type { SessionListLayout } from "./use-session-folders";
+import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionListTotals } from "./use-session-list-groups";
+import type { SessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 import type { SessionListPartitions } from "./use-session-list-partitions";
 import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import type { SessionFoldAll, SessionFoldSet } from "./use-session-sidebar-state";
@@ -79,6 +84,21 @@ export interface SessionListViewModel {
   /** A value facet narrows the list: context threads open, and empty reads "no match". */
   filtering: boolean;
   setShelf: (shelf: SessionListShelf) => void;
+  /** The window's always-on placement (window choice, else the daemon seed, else `inline`). */
+  alwaysOn?: SessionListAlwaysOnPlacement;
+  setAlwaysOn?: (alwaysOn: SessionListAlwaysOnPlacement) => void;
+  /**
+   * The placement that renders: `inline` while a filter, label filter or search suspends it
+   * (BR-8), off the active shelf, and where the daemon did not echo `instance_threads`.
+   */
+  alwaysOnPlacement?: SessionListAlwaysOnPlacement;
+  /** The placement's catalog parameters, which every row and facets read of the list carries. */
+  placementParams?: Pick<SessionListFilters, "instance_threads">;
+  /** The list's data scope and profile lens, which a headerless drawer reads its rows under. */
+  scope?: DataScope | null;
+  lens?: ProfileScopeParams;
+  /** Open always-on drawers, keyed like group folds; a headerless list uses one key. */
+  alwaysOnDrawers?: { isOpen: (key: string) => boolean; toggle: (key: string) => void };
   /** Group-by groups from server facets; empty while flat. */
   groups: SessionListGroupSpec[];
   groupsLoading: boolean;
@@ -92,6 +112,11 @@ export interface SessionListViewModel {
   openThreadIds: readonly string[];
   /** Filters every group query shares; each group adds its scope, lens, and order. */
   groupFilters: SessionListFilters;
+  /**
+   * What the text searches in the messages of this computer, one entry for each label catalog.
+   * Absent while the list does not search messages: it has no text, or it shows the pins alone.
+   */
+  messageScopes?: readonly SessionListFilters[];
   /** The aggregate is on — rows name their owner (US-011.AC-1). */
   aggregate: boolean;
   /**
@@ -127,6 +152,17 @@ export interface SessionListViewModel {
   totals?: SessionListTotals;
   /** The Pinned section's read, above every group and folder; absent off the active shelf. */
   pinned?: SessionListPinnedRead;
+  /** The paginated `board_column=needs_you` read for the top `Needs you` tab (`US-003`). */
+  needsYou?: SessionListNeedsYouRead;
+  /** Per-window label filter/sort/group state (`_spec.md` §Web state). */
+  labelView?: SessionLabelViewState;
+  setLabelView?: (next: SessionLabelViewState) => void;
+  clearLabelFilters?: () => void;
+  toggleLabelFold?: (foldKey: string, defaultCollapsed?: boolean) => void;
+  /** Authorized label catalogs and shared ADR-002 facets for the current scope. */
+  labelSources?: SessionLabelSourcesModel;
+  /** Compiled single-source label read params when this view reads one profile catalog. */
+  labelCompiled?: CompiledSourceLabelRead;
 }
 
 export interface UseSessionListViewOptions {
@@ -153,4 +189,6 @@ export interface UseSessionListViewOptions {
   multiComputer?: boolean;
   /** Skip the Pinned read when a parent container renders one combined Pinned section (`F12`). */
   includePinned?: boolean;
+  /** Shared multi-computer label sources supplied by a parent container so catalogs aren't re-read. */
+  labelSourcesOverride?: SessionLabelSourcesModel;
 }

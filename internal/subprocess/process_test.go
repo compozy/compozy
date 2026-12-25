@@ -542,7 +542,16 @@ func TestCallWithContextCancellationReturnsPromptly(t *testing.T) {
 func TestHandleMethodRoutesInboundRequests(t *testing.T) {
 	t.Parallel()
 
-	process := launchHelperProcess(t, "default", LaunchConfig{})
+	var active atomic.Int32
+	process := launchHelperProcess(t, "default", LaunchConfig{
+		TrackInbound: func(method string, _ json.RawMessage) func() {
+			if method != "host/add" {
+				return nil
+			}
+			active.Add(1)
+			return func() { active.Add(-1) }
+		},
+	})
 	defer shutdownProcess(t, process)
 	initializeProcess(t, process, InitializeRuntime{
 		HealthCheckIntervalMS: 1_000,
@@ -563,6 +572,9 @@ func TestHandleMethodRoutesInboundRequests(t *testing.T) {
 	}
 
 	if err := process.HandleMethod("host/add", func(_ context.Context, params json.RawMessage) (any, error) {
+		if active.Load() != 1 {
+			return nil, errors.New("request was not registered before dispatch")
+		}
 		var request struct {
 			A int `json:"a"`
 			B int `json:"b"`
@@ -586,6 +598,10 @@ func TestHandleMethodRoutesInboundRequests(t *testing.T) {
 	}
 	if response.Sum != 7 {
 		t.Fatalf("relay_to_host response = %#v, want sum 7", response)
+	}
+	process.transport.handlerWG.Wait()
+	if count := active.Load(); count != 0 {
+		t.Fatalf("completed inbound requests still tracked = %d", count)
 	}
 }
 
@@ -1438,6 +1454,7 @@ func launchHelperProcess(t *testing.T, scenario string, cfg LaunchConfig, extraE
 		Args:                   []string{"-test.run=TestSubprocessHelperProcess"},
 		Env:                    env,
 		DisableTransport:       cfg.DisableTransport,
+		TrackInbound:           cfg.TrackInbound,
 		MaxMessageBytes:        cfg.MaxMessageBytes,
 		ShutdownTimeout:        cfg.ShutdownTimeout,
 		PostSignalGrace:        cfg.PostSignalGrace,

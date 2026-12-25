@@ -15,12 +15,14 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-// bindLaunch consumes one armed bind window and gives the resulting binding its own digest memo.
+// bindLaunch consumes one armed bind window and gives the resulting binding its own digest memo. The caller
+// runs flight when the returned record holds it. Another flight belongs to the lost proxy of this launch.
 func (s *HostedService) bindLaunch(
 	sessionID string,
 	nonce string,
 	bindID string,
 	peer PeerInfo,
+	flight *hostedBindFlight,
 ) (*hostedBindRecord, error) {
 	now := s.now().UTC()
 	s.mu.Lock()
@@ -33,7 +35,7 @@ func (s *HostedService) bindLaunch(
 		return nil, ErrHostedNonceInvalid
 	}
 	if launch.established {
-		return nil, ErrHostedNonceInvalid
+		return s.takeOverBindLocked(launch, peer, flight.request, now)
 	}
 	if !launch.expiresAt.After(now) {
 		// Consume the nonce but retain the deadline until the launch owner observes it.
@@ -52,25 +54,35 @@ func (s *HostedService) bindLaunch(
 		sessionID:       launch.sessionID,
 		profileID:       launch.profileID,
 		workspaceID:     launch.workspaceID,
+		worktreeID:      launch.worktreeID,
 		agentName:       launch.agentName,
 		automation:      launch.automation,
 		expectedBin:     launch.expectedBin,
 		peer:            peer,
 		createdAt:       now,
 		correlationID:   launch.correlationID,
+		lastRunID:       launch.lastRunID,
 		runID:           launch.runID,
 		generation:      launch.generation,
 		runTrace:        launch.runTrace,
+		runStarts:       new(changeSignal),
+		flight:          flight,
 	}
 	s.binds[bindID] = record
 	return record.clone(), nil
 }
 
-// removeBindLocked releases its background discovery interest; callers hold s.mu.
+// removeBindLocked releases its background discovery interest and ends its build; callers hold s.mu.
 func (s *HostedService) removeBindLocked(bindID string) *hostedBindRecord {
 	record := s.binds[bindID]
 	delete(s.binds, bindID)
-	if record != nil && record.releaseCatalog != nil {
+	if record == nil {
+		return nil
+	}
+	if record.flight != nil {
+		record.flight.cancel()
+	}
+	if record.releaseCatalog != nil {
 		record.releaseCatalog()
 	}
 	return record
@@ -148,8 +160,41 @@ type hostedProjectionDigestMemo struct {
 
 // Only an exact match after policy and availability evaluation can reuse the immutable snapshot.
 func (m *hostedProjectionDigestMemo) snapshot(views []tools.ToolView) HostedProjectionResponse {
+	return m.snapshotMode(views, false)
+}
+
+// snapshotImmutable borrows already-immutable sorted views from RuntimeRegistry.HostedSessionProjection,
+// reusing cached AdvertisedCatalog and digest metadata when available.
+func (m *hostedProjectionDigestMemo) snapshotImmutable(views []tools.ToolView) HostedProjectionResponse {
+	return m.snapshotMode(views, true)
+}
+
+func (m *hostedProjectionDigestMemo) snapshotMode(views []tools.ToolView, immutable bool) HostedProjectionResponse {
 	if len(views) == 0 {
 		views = nil
+	}
+	if immutable && len(views) > 0 {
+		if catalog, digest, ok := tools.CachedHostedProjectionMetadata(views); ok && digest != "" {
+			if m != nil {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				if m.previous.Digest == digest && len(m.previous.Tools) == len(views) {
+					return m.previous
+				}
+				response := HostedProjectionResponse{
+					Catalog: catalog,
+					Tools:   views,
+					Digest:  digest,
+				}
+				m.previous = response
+				return response
+			}
+			return HostedProjectionResponse{
+				Catalog: catalog,
+				Tools:   views,
+				Digest:  digest,
+			}
+		}
 	}
 	if m != nil {
 		m.mu.Lock()
@@ -305,12 +350,11 @@ func (r *hostedBindRecord) validatePeerExecutable(peer PeerInfo) error {
 }
 
 func hostedProjectionDigest(views []tools.ToolView) string {
-	payload, err := tools.MarshalToolViews(views)
+	digest, err := tools.DigestToolViews(views)
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(payload)
-	return hex.EncodeToString(sum[:])
+	return digest
 }
 
 func tokenHash(token string) string {

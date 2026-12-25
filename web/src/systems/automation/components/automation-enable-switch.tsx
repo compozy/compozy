@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, type ComponentProps } from "react";
 
 import { Switch, cn } from "@compozy/ui";
@@ -29,8 +31,16 @@ export function AutomationEnableSwitch({
   className,
   ...props
 }: AutomationEnableSwitchProps) {
+  const locale = useLocale();
+
   const labelId = useId();
-  const label = pending ? (enabled ? "Turning off…" : "Turning on…") : enabled ? "On" : "Off";
+  const label = pending
+    ? enabled
+      ? m.automation_turning_off({}, { locale })
+      : m.automation_turning_on({}, { locale })
+    : enabled
+      ? m.automation_on_2({}, { locale })
+      : m.automation_off({}, { locale });
   return (
     <div
       aria-busy={pending || undefined}
@@ -53,7 +63,7 @@ export function AutomationEnableSwitch({
       </span>
       <Switch
         aria-describedby={labelId}
-        aria-label={`Turn ${name} on or off`}
+        aria-label={m.automation_turn_name_on_or_off({ name }, { locale })}
         checked={enabled}
         data-testid={switchTestId}
         disabled={pending}
@@ -88,10 +98,12 @@ export function AutomationRowSwitch({
   className,
   ...props
 }: AutomationRowSwitchProps) {
+  const locale = useLocale();
+
   return (
     <Switch
       aria-busy={pending || undefined}
-      aria-label={`Turn ${name} on or off`}
+      aria-label={m.automation_turn_name_on_or_off({ name }, { locale })}
       checked={enabled}
       className={cn(pending && "opacity-55", className)}
       disabled={disabled || pending}

@@ -8,13 +8,19 @@ import (
 
 const daemonRunningStatus = "running"
 
+// daemonClientIfRunning reports false when the caller can use the files of this computer. Another computer
+// has no such files, so its errors reach the caller.
 func daemonClientIfRunning(ctx context.Context, deps commandDeps) (DaemonClient, bool, error) {
-	runtime, err := loadRuntimeContext(deps)
+	if otherComputerSelected(deps) {
+		client, err := clientFromDeps(deps)
+		return client, err == nil, err
+	}
+	homePaths, err := deps.resolveHome()
 	if err != nil {
 		return nil, false, err
 	}
 
-	info, running, err := daemonInfo(runtime.HomePaths, deps)
+	info, running, err := daemonInfo(homePaths, deps)
 	if err != nil {
 		return nil, false, err
 	}

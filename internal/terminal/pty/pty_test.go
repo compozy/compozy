@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/procutil"
 	"golang.org/x/sys/unix"
 )
 
@@ -90,6 +91,118 @@ func TestUnixPTYHardening(t *testing.T) {
 		defer stopWaiting()
 		if exit, waitErr := proc.Wait(waitCtx); !errors.Is(waitErr, context.DeadlineExceeded) {
 			t.Fatalf("Wait() = %#v error=%v, want live process after startup context cancellation", exit, waitErr)
+		}
+	})
+
+	t.Run("Should ignore zombies and reject reused shell identities", func(t *testing.T) {
+		t.Parallel()
+		started := time.Unix(10, 0)
+		proc := &unixProc{
+			command:   &exec.Cmd{Process: &os.Process{Pid: 20}},
+			startedAt: started, kernelToken: "root",
+		}
+		root := procutil.ScannedProcess{PID: 20, PGID: 20, StartedAt: started, KernelToken: "root"}
+		rows := []procutil.ScannedProcess{
+			root, {PID: 21, PPID: 20, Zombie: true}, {PID: 22, PPID: 1},
+		}
+		if got := proc.classifyProcesses(rows, 20); got != (ProcessActivity{Verified: true}) {
+			t.Errorf("idle shell = %+v", got)
+		}
+		rows = append(rows, procutil.ScannedProcess{PID: 34, PGID: 34, PPID: 20, KernelName: "vim"})
+		if got := proc.classifyProcesses(rows, 34); !got.Verified || !got.Foreground || got.ForegroundName != "vim" {
+			t.Errorf("foreground process = %+v", got)
+		}
+		rows[3].PPID = 1
+		if got := proc.classifyProcesses(rows, 34); got.ForegroundName != "" {
+			t.Errorf("unrelated process supplied a terminal label: %+v", got)
+		}
+		rows[0].StartedAt = started.Add(time.Second)
+		if got := proc.classifyProcesses(rows, 20); got.Verified {
+			t.Errorf("reused PID = %+v", got)
+		}
+		rows[0] = root
+		rows[0].KernelToken = "other"
+		if got := proc.classifyProcesses(rows, 20); got.Verified {
+			t.Errorf("reused identity = %+v", got)
+		}
+	})
+
+	t.Run("Should detect a live background child in the shell group", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/sh", "-c", "sleep 30 & echo child-ready; wait"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		if err := proc.(*unixProc).reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "child-ready"); err != nil {
+			t.Fatal(err)
+		}
+		got := proc.(*unixProc).ProcessActivity(t.Context())
+		if !got.Verified || !got.Subprocess {
+			t.Fatalf("activity = %+v, want a verified child", got)
+		}
+	})
+
+	t.Run("Should inspect queued input on the slave without consuming it", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/sh", "-c", "stty -icanon echo min 1 time 0 && echo editor-ready && exec sleep 30"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		shell := proc.(*unixProc)
+		if err := shell.reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(proc.Reader())
+		if _, err := readUntilContaining(reader, "editor-ready"); err != nil {
+			t.Fatal(err)
+		}
+		if !shell.PromptInputDrained(t.Context()) {
+			t.Fatal("empty line editor reported queued input")
+		}
+		if _, err := proc.Write([]byte("second-command\n")); err != nil {
+			t.Fatal(err)
+		}
+		// The echo establishes that the line discipline received the write.
+		if _, err := readUntilContaining(reader, "second-command"); err != nil {
+			t.Fatal(err)
+		}
+		if shell.PromptInputDrained(t.Context()) {
+			t.Fatal("inspection missed queued input")
+		}
+		if shell.PromptInputDrained(t.Context()) {
+			t.Fatal("inspection consumed queued input")
+		}
+	})
+
+	t.Run("Should leave a shell alive if its hangup handler starts new work", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/sh", "-c", "trap 'sleep 30 & wait' HUP; echo trap-ready; read answer"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		shell := proc.(*unixProc)
+		if err := shell.reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readUntilContaining(bufio.NewReader(proc.Reader()), "trap-ready"); err != nil {
+			t.Fatal(err)
+		}
+		admitted := false
+		closed, err := shell.HangupIfIdle(t.Context(), func(send func() error) (bool, error) {
+			admitted = true
+			return true, send()
+		})
+		if err != nil || !admitted || closed {
+			t.Fatalf("idle hangup = %v, admitted = %v, error = %v", closed, admitted, err)
+		}
+		if got := shell.ProcessActivity(t.Context()); !got.Verified || !got.Subprocess {
+			t.Fatalf("hangup handler lost its child: %+v", got)
 		}
 	})
 
@@ -178,10 +291,72 @@ func TestUnixPTYHardening(t *testing.T) {
 		if group == unixProcess.ProcessGroupID() {
 			t.Fatal("nested shell did not acquire a separate foreground process group")
 		}
+		if state, err := unixProcess.TerminalState(); err != nil || !state.LineModeKnown || !state.Foreground ||
+			state.ForegroundGroup != group {
+			t.Fatalf("TerminalState() = %+v, %v, want foreground group %d", state, err, group)
+		}
 		visible, err := unixProcess.InputVisible()
 		if err != nil || !visible {
 			t.Fatalf("nested raw shell visible = %t, error = %v", visible, err)
 		}
+	})
+
+	t.Run("Should interrupt the foreground program and keep the interactive shell", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/bash", "--noprofile", "--norc", "-i"},
+			Env:  map[string]string{"PS1": "shell-ready> ", "TERM": "xterm"},
+			Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		unixProcess := proc.(*unixProc)
+		if err := unixProcess.reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(unixProcess.reader)
+		waitForeground := func(want bool) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				state, err := unixProcess.TerminalState()
+				if err != nil {
+					t.Fatalf("TerminalState() error = %v", err)
+				}
+				if state.Foreground == want {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("TerminalState() = %+v, want foreground %t", state, want)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		// The shell computes each marker, so the echo of the typed line cannot match it.
+		run := func(line, marker string) {
+			t.Helper()
+			for {
+				output, err := reader.ReadString('>')
+				if err != nil {
+					t.Fatalf("output = %q, error = %v, want a prompt", output, err)
+				}
+				if strings.Contains(output, "shell-ready>") {
+					break
+				}
+			}
+			if _, err := proc.Write([]byte(line + "\n")); err != nil {
+				t.Fatalf("Write(%q) error = %v", line, err)
+			}
+			if got, err := readUntilContaining(reader, marker); err != nil {
+				t.Fatalf("output = %q, error = %v, want %q", got, err, marker)
+			}
+		}
+		run("sh -c 'echo run-$((40+2)); exec sleep 300'", "run-42")
+		waitForeground(true)
+		if err := proc.Kill(SignalINT); err != nil {
+			t.Fatalf("Kill(INT) error = %v", err)
+		}
+		waitForeground(false)
+		run("echo alive-$((40+3))", "alive-43")
 	})
 
 	t.Run("Should keep the hardened reader pollable before terminal control [UT-002]", func(t *testing.T) {
@@ -570,6 +745,43 @@ func TestPipeRunnerContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should let a closed command run its TERM trap", func(t *testing.T) {
+		t.Parallel()
+		marker := filepath.Join(t.TempDir(), "cleaned")
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{
+				"sh", "-c", `trap 'echo done > "$1"; exit 0' TERM; echo ready; sleep 300 & while :; do wait; done`,
+				"sh", marker,
+			},
+			Mode: ModePipe,
+		})
+		if line, err := readUntilContaining(bufio.NewReader(proc.Reader()), "ready"); err != nil {
+			t.Fatalf("read readiness = %q error=%v", line, err)
+		}
+		if err := proc.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		exit, err := proc.Wait(t.Context())
+		if err != nil || exit.Cause != "exited" || exit.Code == nil || *exit.Code != 0 {
+			t.Fatalf("Wait() = %#v error=%v, want the exit of the trap", exit, err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("the closed command did not run its trap: %v", err)
+		}
+	})
+
+	t.Run("Should report a killed and closed command by its signal only", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{Argv: []string{"sleep", "300"}, Mode: ModePipe})
+		if err := errors.Join(proc.Kill(SignalKILL), proc.Close()); err != nil {
+			t.Fatalf("Kill(KILL) and Close() error = %v", err)
+		}
+		exit, err := proc.Wait(t.Context())
+		if err != nil || exit.Cause != "signaled" || exit.Signal == nil || *exit.Signal != string(SignalKILL) {
+			t.Fatalf("Wait() = %#v error=%v, want SIGKILL without an error", exit, err)
+		}
+	})
+
 	t.Run("Should escalate an ignored pipe HUP to a process-group kill [UT-007]", func(t *testing.T) {
 		t.Parallel()
 		proc := startTestProc(t, ProcSpec{
@@ -731,6 +943,95 @@ func TestShellIntegrationContract(t *testing.T) {
 		}
 	})
 
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		t.Run("Should report the initial prompt and a changed directory in "+shell, func(t *testing.T) {
+			t.Parallel()
+			path, err := exec.LookPath(shell)
+			if err != nil {
+				t.Skipf("%s is unavailable: %v", shell, err)
+			}
+			home := t.TempDir()
+			if err := os.Mkdir(filepath.Join(home, "next"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			proc := startTestProc(t, ProcSpec{
+				Argv: []string{path}, Cwd: home, Env: map[string]string{
+					"HOME": home, "ZDOTDIR": home, "XDG_CONFIG_HOME": home, "fish_features": "no-query-term",
+				}, MarkerNonce: "first", ShellIntegration: true, Mode: ModePTY, Cols: 80, Rows: 24,
+			})
+			defer stopTestProc(t, proc)
+			if err := proc.(*unixProc).reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(proc.Reader())
+			var output strings.Builder
+			for {
+				chunk, readErr := reader.ReadString('\\')
+				output.WriteString(chunk)
+				if readErr != nil {
+					t.Fatalf("first prompt: %v, output = %q", readErr, output.String())
+				}
+				if strings.Contains(chunk, "7113;v1;first;P;cwd=") {
+					break
+				}
+			}
+			if strings.Contains(output.String(), "7113;v1;first;S;cmd=") {
+				t.Fatalf("startup hook emitted a command: %q", output.String())
+			}
+			if _, err := proc.Write([]byte("cd next\nexit\n")); err != nil {
+				t.Fatal(err)
+			}
+			rest, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(rest)
+			start := strings.Index(text, "7113;v1;first;S;cmd=")
+			last := strings.LastIndex(text, "7113;v1;first;P;cwd=")
+			if start < 0 || last <= start || !strings.Contains(text[last:], "next\x1b\\") {
+				t.Fatalf("missing updated prompt: %q", text)
+			}
+		})
+	}
+
+	t.Run("Should preserve Bash prompt commands and the user debug trap", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		rc := `trap 'if [[ $BASH_COMMAND == false ]]; then printf "user-debug\\n"; fi' DEBUG
+if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+  PROMPT_COMMAND=('printf "user-status=%s\\n" "$?"' 'echo user-last')
+else
+  PROMPT_COMMAND='printf "user-status=%s\\n" "$?"; echo user-last'
+fi
+`
+		if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(rc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{"/bin/bash"}, Env: map[string]string{"HOME": home}, MarkerNonce: "hooks",
+			ShellIntegration: true, Mode: ModePTY, Cols: 80, Rows: 24,
+		})
+		defer stopTestProc(t, proc)
+		if err := proc.(*unixProc).reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := proc.Write([]byte("false\n\nexit\n")); err != nil {
+			t.Fatal(err)
+		}
+		output, err := io.ReadAll(proc.Reader())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, needle := range []string{"user-debug", "user-status=1", "user-last", ";F;exit=1", ";P;cwd="} {
+			if !bytes.Contains(output, []byte(needle)) {
+				t.Errorf("missing %q in %q", needle, output)
+			}
+		}
+		if bytes.Count(output, []byte(";S;cmd=")) != 2 {
+			t.Fatalf("unexpected markers for prompt hooks: %q", output)
+		}
+	})
+
 	t.Run("Should emit one authenticated start marker for one human bash command [UT-088]", func(t *testing.T) {
 		home := t.TempDir()
 		if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte("export USER_RC_LOADED=1\n"), 0o600); err != nil {
@@ -768,10 +1069,7 @@ func TestShellIntegrationContract(t *testing.T) {
 
 	t.Run("Should isolate children launched between zsh startup bridges", func(t *testing.T) {
 		t.Parallel()
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		for _, custom := range []bool{false, true} {
 			t.Run(fmt.Sprintf("Should preserve early children with custom directory %t", custom), func(t *testing.T) {
 				t.Parallel()
@@ -795,10 +1093,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 
 	t.Run("Should ignore stale bridge state while preserving inherited ZDOTDIR", func(t *testing.T) {
 		// not parallel: this case exercises the inherited daemon environment.
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		env := zshStartupFixture(t, false, "")
 		t.Setenv("ZDOTDIR", env["HOME"])
 		t.Setenv("__compozy_zdotdir_child", "/stale-user-directory")
@@ -813,10 +1108,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 
 	t.Run("Should preserve noninteractive and empty ZDOTDIR semantics", func(t *testing.T) {
 		t.Parallel()
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		for _, empty := range []bool{false, true} {
 			t.Run(
 				fmt.Sprintf("Should match native noninteractive startup with empty directory %t", empty),
@@ -837,10 +1129,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 	})
 
 	t.Run("Should preserve native zsh startup and plugin paths with authenticated markers", func(t *testing.T) {
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		for _, test := range []struct {
 			name   string
 			custom bool
@@ -875,10 +1164,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 	})
 
 	t.Run("Should emit clean start and finish markers for one human zsh command [UT-123]", func(t *testing.T) {
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		home := t.TempDir()
 		proc := startTestProc(t, ProcSpec{
 			Argv: []string{zshPath}, Env: map[string]string{"HOME": home}, MarkerNonce: "nonce-zsh",
@@ -910,6 +1196,20 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 			t.Fatalf("zsh hooks errored on a read-only variable: output=%q", output)
 		}
 	})
+}
+
+// requireZshPath fails in Linux CI when zsh is missing so shell-integration
+// contracts never silently skip; local machines without zsh still skip.
+func requireZshPath(t *testing.T) string {
+	t.Helper()
+	zshPath, err := exec.LookPath("zsh")
+	if err != nil {
+		if runtime.GOOS == "linux" && os.Getenv("CI") == "true" {
+			t.Fatalf("CI must install zsh for zsh shell integration contracts: %v", err)
+		}
+		t.Skipf("zsh is not available: %v", err)
+	}
+	return zshPath
 }
 
 func shellShimRoot(shell string, setup shellSetup, shimPath string) string {

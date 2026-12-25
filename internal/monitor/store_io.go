@@ -14,7 +14,10 @@ func (e *entry) recordLocked() Record {
 	e.version++
 	record := Record{
 		Monitor: e.state, WorkspaceID: e.workspaceID, ProfileID: e.profileID,
-		Timeout: e.timeout, OwnerBinding: e.binding, OwnerCheckFailedAt: e.ownerCheckFailedAt, Version: e.version,
+		Timeout: e.timeout, OwnerBinding: e.binding, Version: e.version,
+	}
+	if !e.ownerCheckFailedAt.IsZero() {
+		record.OwnerCheckFailedAt = new(e.ownerCheckFailedAt)
 	}
 	if e.pullRequest != nil {
 		record.RepoKey, record.Cursor = e.pullRequest.repoKey, e.pullRequest.encode()

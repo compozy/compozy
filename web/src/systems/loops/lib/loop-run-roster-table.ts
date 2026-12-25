@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopFanoutRollup, LoopRosterNode } from "../types";
 import type { LoopGraph } from "./loop-graph";
 import { loopDagKindLabel } from "./loop-node-labels";
@@ -110,15 +112,15 @@ function timingOf(
   return { progressState: "in-progress", durationMs: Math.max(nowMs - start, 0) };
 }
 
-function attemptLabel(node: LoopRosterNode): string {
+function attemptLabel(node: LoopRosterNode, locale = getLocale()): string {
   if (node.attempt <= 0) return "—";
   const attempts = node.attempts.length;
   const total = Math.max(attempts, node.attempt);
-  return `${node.attempt} of ${total}`;
+  return m.loops_attempt_of_total({ attempt: node.attempt, total }, { locale });
 }
 
-function costLabel(tokens: number | null): string | null {
-  return tokens === null || tokens <= 0 ? null : deriveCostEstimate(tokens);
+function costLabel(tokens: number | null, locale = getLocale()): string | null {
+  return tokens === null || tokens <= 0 ? null : deriveCostEstimate(tokens, locale);
 }
 
 /**
@@ -184,14 +186,10 @@ export interface BuildRosterTableInput {
   isComplete: boolean;
 }
 
-export function buildRosterTable({
-  nodes,
-  rollups,
-  graph,
-  round,
-  nowMs,
-  isComplete,
-}: BuildRosterTableInput): LoopRosterTableModel {
+export function buildRosterTable(
+  { nodes, rollups, graph, round, nowMs, isComplete }: BuildRosterTableInput,
+  locale = getLocale()
+): LoopRosterTableModel {
   const scoped = round === null ? nodes : nodes.filter(node => node.generation === round);
   const rounds = [...new Set(nodes.map(node => node.generation))].sort((a, b) => b - a);
   const graphNodeById = new Map(graph?.nodes.map(node => [node.id, node]) ?? []);
@@ -219,13 +217,13 @@ export function buildRosterTable({
       key: rosterRowKey(node),
       nodeId: node.node_id,
       isBranch,
-      kindLabel: isBranch ? null : loopDagKindLabel(authored),
+      kindLabel: isBranch ? null : loopDagKindLabel(authored, locale),
       fanOutLabel: null,
-      cancellation: buildNodeCancellationView(node),
-      chip: loopRosterStateChip(node.state),
+      cancellation: buildNodeCancellationView(node, locale),
+      chip: loopRosterStateChip(node.state, locale),
       generation: node.generation,
       itemIndex: node.item_index,
-      attemptLabel: attemptLabel(node),
+      attemptLabel: attemptLabel(node, locale),
       nextRetryAt: node.next_retry_at ?? null,
       startedAt: node.started_at ?? null,
       endedAt: node.ended_at ?? null,
@@ -234,7 +232,7 @@ export function buildRosterTable({
       durationMs: timing.durationMs,
       sessionId: node.session_id?.trim() || null,
       usageTokens: tokens,
-      usageCostLabel: costLabel(tokens),
+      usageCostLabel: costLabel(tokens, locale),
     };
   };
 
@@ -258,11 +256,11 @@ export function buildRosterTable({
       key: `${generation}:${nodeId}:container`,
       nodeId,
       isBranch: false,
-      kindLabel: loopDagKindLabel(graphNodeById.get(nodeId)),
-      fanOutLabel: `${rollup.total} ${rollup.total === 1 ? "worker" : "workers"}`,
+      kindLabel: loopDagKindLabel(graphNodeById.get(nodeId), locale),
+      fanOutLabel: `${rollup.total} ${rollup.total === 1 ? m.loops_worker({}, { locale }) : m.loops_workers({}, { locale })}`,
       // A container is not itself canceled; its workers each carry their own.
       cancellation: null,
-      chip: loopRosterStateChip(containerState),
+      chip: loopRosterStateChip(containerState, locale),
       generation,
       itemIndex: 0,
       attemptLabel: "—",
@@ -274,7 +272,7 @@ export function buildRosterTable({
       durationMs: timing.durationMs,
       sessionId: null,
       usageTokens: tokens,
-      usageCostLabel: costLabel(tokens),
+      usageCostLabel: costLabel(tokens, locale),
     };
     rows.push(containerRow, ...branches.map(branch => rowFor(branch, true)));
   }

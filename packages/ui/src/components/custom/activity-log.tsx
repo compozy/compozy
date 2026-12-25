@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -26,15 +28,16 @@ export interface ActivityLogProps {
 }
 
 /** Screen-reader words for the rail dot. `done` is the calm default and stays silent. */
-const STATUS_WORD: Record<ActivityLogStatus, string | null> = {
+const STATUS_WORD = {
   done: null,
-  running: "In progress",
-  attention: "Needs attention",
-  failed: "Failed",
-};
+  running: m.ui_controls_in_progress,
+  attention: m.ui_controls_needs_attention,
+  failed: m.ui_controls_failed,
+} satisfies Record<ActivityLogStatus, (() => string) | null>;
 
 function ActivityEntrySentence({ entry }: { entry: ActivityLogEntry }) {
-  const statusWord = STATUS_WORD[entry.status ?? "done"];
+  const locale = useLocale();
+  const statusWord = STATUS_WORD[entry.status ?? "done"]?.({}, { locale });
   return (
     <>
       <span className="min-w-0 flex-1 text-small-body leading-snug text-fg">
@@ -116,15 +119,20 @@ export function ActivityLog({
   headerAccessory,
   summary,
   entries,
-  emptyMessage = "No activity yet.",
+  emptyMessage: providedEmptyMessage,
   className,
 }: ActivityLogProps) {
+  const locale = useLocale();
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.ui_controls_no_activity_yet({}, { locale })
+      : providedEmptyMessage;
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const layout = layoutActivityLog(entries);
 
   return (
     <section
-      aria-label={title || "Activity log"}
+      aria-label={title || m.ui_controls_activity_log({}, { locale })}
       className={cn("flex min-w-0 flex-col gap-3", className)}
       data-slot="activity-log"
     >

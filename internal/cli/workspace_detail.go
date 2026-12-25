@@ -1,6 +1,10 @@
 package cli
 
-import "github.com/compozy/compozy/internal/api/contract"
+import (
+	"fmt"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
 
 func renderWorkspaceDetailHuman(detail WorkspaceDetailRecord) (string, error) {
 	workspaceBlock, err := workspaceRecordBundle(detail.Workspace).human()
@@ -96,7 +100,12 @@ func workspaceProfileHintRows(items []contract.WorkspaceProfileHintPayload, huma
 		item := &items[index]
 		row := []string{item.Name, item.Message, item.Action}
 		if human {
-			row = []string{stringOrDash(item.Name), stringOrDash(item.Message), stringOrDash(item.Action)}
+			message := item.Message
+			const declared = "This workspace declares content for profile %q."
+			if usePortuguese() && message == fmt.Sprintf(declared, item.Name) {
+				message = fmt.Sprintf(humanLabel(declared), item.Name)
+			}
+			row = []string{stringOrDash(item.Name), stringOrDash(message), stringOrDash(item.Action)}
 		}
 		rows = append(rows, row)
 	}
@@ -120,9 +129,9 @@ func workspaceSessionRows(items []SessionRecord, human bool) [][]string {
 				stringOrDash(item.ID),
 				stringOrDash(item.Name),
 				stringOrDash(item.AgentName),
-				stringOrDash(string(item.State)),
+				stringOrDash(humanSessionState(string(item.State))),
 				stringOrDash(displaySessionWorkspace(item)),
-				stringOrDash(formatTime(item.UpdatedAt)),
+				stringOrDash(humanTime(item.UpdatedAt)),
 			}
 		}
 		rows = append(rows, row)
@@ -147,7 +156,7 @@ func workspaceAgentRows(items []AgentRecord, human bool) [][]string {
 				stringOrDash(item.Provider),
 				stringOrDash(item.Model),
 				stringOrDash(agentCategoryLabel(item.CategoryPath)),
-				stringOrDash(item.Permissions),
+				stringOrDash(humanLabel(item.Permissions)),
 			}
 		}
 		rows = append(rows, row)
@@ -162,7 +171,7 @@ func workspaceSkillRows(items []WorkspaceSkillRecord, human bool) [][]string {
 		if human {
 			row = []string{
 				stringOrDash(item.Name),
-				stringOrDash(item.Source),
+				stringOrDash(OutputHuman.skillSource(item.Source)),
 				stringOrDash(item.Dir),
 			}
 		}

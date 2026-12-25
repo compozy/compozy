@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -564,6 +565,60 @@ func TestSubagentDelegate(t *testing.T) {
 	})
 
 	t.Parallel()
+	t.Run("Should keep ACP mode selections consistent with narrowed delegation permissions", func(t *testing.T) {
+		t.Parallel()
+
+		fullAccess := acp.SessionConfigOptionSelection{ID: "mode", ValueID: "agent-full-access"}
+		thinking := acp.SessionConfigOptionSelection{ID: "thinking", ValueID: "high"}
+		for _, tc := range []struct {
+			name       string
+			requested  compozyconfig.PermissionMode
+			childLimit *SubagentPermissionLimit
+			explicit   []acp.SessionConfigOptionSelection
+			want       []acp.SessionConfigOptionSelection
+		}{
+			{
+				name:      "Should drop inherited full access when the request narrows permissions",
+				requested: compozyconfig.PermissionModeApproveReads,
+				want:      []acp.SessionConfigOptionSelection{thinking},
+			},
+			{
+				name:       "Should drop inherited full access when the child definition narrows permissions",
+				childLimit: &SubagentPermissionLimit{Mode: compozyconfig.PermissionModeDenyAll, ChildOwnsLevel: true},
+				want:       []acp.SessionConfigOptionSelection{thinking},
+			},
+			{
+				name: "Should retain inherited full access for an approve-all child",
+				want: []acp.SessionConfigOptionSelection{fullAccess, thinking},
+			},
+			{
+				name:      "Should preserve explicitly requested full access for validation at startup",
+				requested: compozyconfig.PermissionModeApproveReads,
+				explicit:  []acp.SessionConfigOptionSelection{fullAccess},
+				want:      []acp.SessionConfigOptionSelection{fullAccess},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				s, _, runtime := newSubagentTestService(t)
+				parent := runtime.snapshots["parent"].Info
+				parent.EffectivePermissions = string(compozyconfig.PermissionModeApproveAll)
+				parent.ACPOptions = []acp.SessionConfigOptionSelection{fullAccess, thinking}
+				runtime.permissionLimit = tc.childLimit
+
+				req := subagentTestRequest()
+				req.PermissionMode = tc.requested
+				req.Target.ACPOptions = tc.explicit
+				requireSubagent(t, s, req)
+				if len(runtime.spawned) != 1 {
+					t.Fatalf("spawn count = %d, want 1", len(runtime.spawned))
+				}
+				if got := runtime.spawned[0].ACPOptions; !slices.Equal(got, tc.want) {
+					t.Fatalf("spawn ACP options = %#v, want %#v", got, tc.want)
+				}
+			})
+		}
+	})
 	t.Run("Should replay without another child and reject changed task UT-016 UT-059", func(t *testing.T) {
 		t.Parallel()
 		s, _, runtime := newSubagentTestService(t)
@@ -1567,7 +1622,7 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
 	// Invariant: a lost row or failed fact write cannot block unrelated parent wakes or orphan cleanup.
-	for _, failure := range []string{"row removed", "fact write failed"} {
+	for _, failure := range []string{"row removed", "fact write failed", "blocked parent"} {
 		t.Run("Should continue recovery when deleted child facts have "+failure, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -1608,7 +1663,11 @@ func TestSubagentRecovery(t *testing.T) {
 				}
 				db.orphans = []string{"orphan"}
 				runtime.snapshots["orphan"] = subagentSnapshot{Info: &Info{ID: "orphan", State: StateActive}}
-				if err := s.Recover(t.Context()); err != nil {
+				ctx := t.Context()
+				if failure == "blocked parent" {
+					ctx = NewCheckpointResumeFilter("parent").WithContext(ctx)
+				}
+				if err := s.Recover(ctx); err != nil {
 					t.Fatal(err)
 				}
 				healthy, err := db.GetSubagent(t.Context(), "ws", "other")
@@ -1621,6 +1680,16 @@ func TestSubagentRecovery(t *testing.T) {
 				if healthy.Delivery != store.SubagentDeliveryClaimed || queued != 1 || !orphanStopped {
 					t.Fatalf("unrelated recovery blocked: row=%+v queues=%d orphanStopped=%v",
 						healthy, queued, orphanStopped)
+				}
+				if failure == "blocked parent" {
+					synctest.Wait()
+					s.mu.Lock()
+					scheduled := s.wakeRetries[row.ParentSessionID]
+					s.mu.Unlock()
+					got, err := db.GetSubagent(t.Context(), "ws", row.ID)
+					if scheduled || err != nil || got.Delivery != store.SubagentDeliveryPending {
+						t.Fatalf("blocked batch = %+v, retry = %t, error = %v", got, scheduled, err)
+					}
 				}
 				if failure == "fact write failed" {
 					got, err := db.GetSubagent(t.Context(), "ws", row.ID)
@@ -3275,7 +3344,7 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 			if deferred.Delivery != store.SubagentDeliveryPending || queued != 0 {
 				t.Fatal(deferred, queued)
 			}
-			time.Sleep(subagentWakeRetryDelay * subagentQueueFullRetrySteps)
+			time.Sleep(subagentWakeRetryDelay * subagentWakeDeferRetrySteps)
 			synctest.Wait()
 			unlock = s.lock("parent")
 			current, queued := db.rows[row.ID], len(r.queues)
@@ -3283,6 +3352,92 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 			unlock()
 			if current.Delivery != store.SubagentDeliveryClaimed || queued != 1 || attempts != 0 {
 				t.Fatal(current, queued, attempts)
+			}
+		})
+	})
+	t.Run("Should deliver a result again after the store refused its wake", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			r.queueErrs = []error{errors.New("disk I/O error"), errors.New("disk I/O error")}
+			row := requireSubagent(t, s, subagentTestRequest())
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			settleTestChild(t, s, r, &row)
+			// The second consecutive failure doubles the delay.
+			time.Sleep(s.recoveryRetryDelay + 2*s.recoveryRetryDelay)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			current, queued := db.rows[row.ID], len(r.queues)
+			unlock()
+			if current.Delivery != store.SubagentDeliveryClaimed || queued != 1 {
+				t.Fatalf("delivery = %q with %d queued wakes, want the retried wake", current.Delivery, queued)
+			}
+		})
+	})
+	t.Run("Should deliver a claimed result again after its wake could not be read", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			db.readWakeErrs = []error{errors.New("disk I/O error")}
+			settleTestChild(t, s, r, &row)
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			queued := len(r.queues)
+			unlock()
+			if queued != 1 {
+				t.Fatalf("queued wakes = %d, want the result of the claimed row", queued)
+			}
+		})
+	})
+	t.Run("Should name a joined result again after its queued wake refused the text", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			first := requireSubagent(t, s, subagentTestRequest())
+			req := subagentTestRequest()
+			req.IdempotencyKey = "two"
+			second := requireSubagent(t, s, req)
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			settleTestChild(t, s, r, &first)
+			db.rewriteErrs = []error{errors.New("disk I/O error")}
+			settleTestChild(t, s, r, &second)
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			texts := slices.Collect(maps.Values(r.queues))
+			unlock()
+			if len(texts) != 1 || !strings.Contains(texts[0], first.ID) || !strings.Contains(texts[0], second.ID) {
+				t.Fatalf("queued wakes = %q, want one that names both results", texts)
+			}
+		})
+	})
+	t.Run("Should space the retries of a failure that persists", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, _, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			const refusals = 1000
+			r.queueErrs = slices.Repeat([]error{errors.New("disk I/O error")}, refusals)
+			settleTestChild(t, s, r, &row)
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			attempts := refusals - len(r.queueErrs)
+			unlock()
+			if attempts < 10 || attempts > 20 {
+				t.Fatalf("deliveries in ten minutes = %d, want about one each minute", attempts)
 			}
 		})
 	})
@@ -5950,6 +6105,55 @@ func TestFinalizeSubagentRetriesWriterContention(t *testing.T) {
 	})
 }
 
+// Invariant: each transition that ends a delegation outlives one refused write and the caller.
+// Owner: session subagent settlement.
+func TestSubagentSettlementOutlivesRefusedWrites(t *testing.T) {
+	t.Run("Should settle a child whose tool call ended after its first prompt", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r.afterAdmit = cancel
+			db.markFailures = 1
+			row, err := s.Delegate(ctx, subagentTestRequest())
+			if err != nil {
+				t.Fatalf("Delegate() error = %v, want the running child", err)
+			}
+			settleTestChild(t, s, r, &row)
+			if status := db.rows[row.ID].Status; status != store.SubagentStatusCompleted {
+				t.Fatalf("status = %q, want the settled child", status)
+			}
+		})
+	})
+	t.Run("Should settle an available result after a refused terminal write", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			db.finalizeFailures = 1
+			settleTestChild(t, s, r, &row)
+			if status := db.rows[row.ID].Status; status != store.SubagentStatusCompleted {
+				t.Fatalf("status = %q, want the settled child", status)
+			}
+		})
+	})
+	t.Run("Should cancel a delegation after a refused terminal write", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, _ := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			db.finalizeFailures = 1
+			if _, err := s.Cancel(t.Context(), SubagentActor{Kind: SubagentActorOperator}, row.ID, ""); err != nil {
+				t.Fatalf("Cancel() error = %v", err)
+			}
+			if status := db.rows[row.ID].Status; status != store.SubagentStatusCanceled {
+				t.Fatalf("status = %q, want canceled", status)
+			}
+		})
+	})
+}
+
 // A permanent store error is not contention and must surface immediately.
 func TestFinalizeSubagentDoesNotRetryPermanentErrors(t *testing.T) {
 	t.Run("Should surface a permanent store error without retrying", func(t *testing.T) {
@@ -6309,6 +6513,32 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 		if db.rows[healthy.ID].Status != store.SubagentStatusCompleted ||
 			db.rows[bad.ID].Status != store.SubagentStatusRunning {
 			t.Fatal(db.rows)
+		}
+	})
+	t.Run("Should keep a shutdown child pending until its checkout permits a restart", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		child := *row.ChildSessionID
+		r.snapshots[child] = subagentSnapshot{
+			Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+		}
+		root := t.TempDir()
+		filter := CheckpointResumeFilter{lookup: func(context.Context, string) (string, error) {
+			return root, nil
+		}}
+		filter.blockCheckout(root, "other-session")
+		if err := s.Recover(filter.WithContext(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		if db.rows[row.ID].Status != store.SubagentStatusRunning || r.snapshots[child].Info.State != StateStopped {
+			t.Fatalf("blocked child = %+v, row = %+v", r.snapshots[child], db.rows[row.ID])
+		}
+		if err := s.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if r.snapshots[child].Info.State != StateActive {
+			t.Fatal("recovery did not resume the pending child")
 		}
 	})
 	t.Run("Should interrupt an unresumable shutdown child without disposing its result", func(t *testing.T) {
@@ -7332,6 +7562,285 @@ func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
 		if len(agents) != 1 || agents[0].Provider != "codex" || agents[0].Model != "gpt-review" ||
 			agents[0].ReasoningEffort != "high" || agents[0].Speed != "fast" {
 			t.Fatalf("agents = %+v", agents)
+		}
+	})
+}
+
+func TestSideSubagentDelegation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep delegation within the active side turn and wake only the side", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		parent := runtime.snapshots["parent"]
+		parent.Info.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSide, ParentSessionID: "main", RootSessionID: "main", SpawnDepth: 1,
+			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"read"}, ToolsMode: store.PermissionList},
+		}
+		req := subagentTestRequest()
+		req.PermissionMode = compozyconfig.PermissionModeApproveAll
+		if _, err := s.Delegate(t.Context(), req); !errors.Is(err, ErrSpawnPermissionDenied) {
+			t.Fatalf("side permission escalation = %v", err)
+		}
+		row := requireSubagent(t, s, subagentTestRequest())
+		if len(runtime.spawned) != 1 || row.ChildSessionID == nil {
+			t.Fatalf("side delegation = %+v, spawns = %d", row, len(runtime.spawned))
+		}
+		spawn := runtime.spawned[0]
+		if spawn.ParentSessionID != parent.Info.ID || spawn.SpawnRole != store.SubagentSpawnRole ||
+			spawn.Permissions != compozyconfig.PermissionModeApproveReads || spawn.NotifyCreator ||
+			!slices.Equal(spawn.PermissionPolicy.Tools, parent.Info.Lineage.PermissionPolicy.Tools) {
+			t.Fatalf("side spawn = %+v", spawn)
+		}
+		parent.Active = false
+		runtime.snapshots["parent"] = parent
+		if err := s.OnParentTurnSettled(t.Context(), parent.Info.ID, parent.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		if len(runtime.stopped) != 0 || db.rows[row.ID].Status != store.SubagentStatusRunning {
+			t.Fatalf("side turn canceled its child = %+v", db.rows[row.ID])
+		}
+		runtime.results[*row.ChildSessionID] = "review complete"
+		settleTestChild(t, s, runtime, &row)
+		if len(db.wakes) != 1 || len(runtime.queues) != 1 {
+			t.Fatalf("wakes = %+v, queue = %+v", db.wakes, runtime.queues)
+		}
+		for _, wake := range db.wakes {
+			if wake.ParentSessionID != parent.Info.ID {
+				t.Fatalf("wake target = %q", wake.ParentSessionID)
+			}
+		}
+	})
+
+	t.Run(
+		"Should retire nested live delegates even if their last settlement recorded stopped activity",
+		func(t *testing.T) {
+			t.Parallel()
+			s, db, runtime := newSubagentTestService(t)
+			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
+				Kind:            store.LineageKindSide,
+				ParentSessionID: "main",
+			}
+			parent := "parent"
+			for _, id := range []string{"first", "nested"} {
+				db.rows[id] = store.SessionSubagent{
+					ID:              id,
+					WorkspaceID:     "ws",
+					ParentSessionID: parent,
+					ChildSessionID:  &id,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusCompleted,
+					ChildActivity:   store.SubagentChildActivityStopped,
+				}
+				runtime.snapshots[id] = subagentSnapshot{Info: &Info{
+					ID:          id,
+					WorkspaceID: "ws",
+					State:       StateActive,
+					Lineage: &store.SessionLineage{
+						Kind:            store.LineageKindSpawn,
+						SpawnRole:       store.SubagentSpawnRole,
+						ParentSessionID: parent,
+					},
+				}}
+				parent = id
+			}
+			if err := s.OnParentStopped(t.Context(), "parent"); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(runtime.stopped, []string{"nested", "first"}) {
+				t.Fatalf("stopped = %v", runtime.stopped)
+			}
+		},
+	)
+
+	for _, failed := range []string{"child", "parent"} {
+		t.Run("Should report a failed "+failed+" snapshot without stopping an unverified delegate", func(t *testing.T) {
+			t.Parallel()
+			s, db, runtime := newSubagentTestService(t)
+			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
+				Kind:            store.LineageKindSide,
+				ParentSessionID: "main",
+			}
+			for _, id := range []string{"child", "sibling"} {
+				db.rows[id] = store.SessionSubagent{
+					ID:              id,
+					WorkspaceID:     "ws",
+					ParentSessionID: "parent",
+					ChildSessionID:  &id,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusCompleted,
+				}
+				runtime.snapshots[id] = subagentSnapshot{Info: &Info{
+					ID:          id,
+					WorkspaceID: "ws",
+					State:       StateActive,
+					Lineage: &store.SessionLineage{
+						Kind:            store.LineageKindSpawn,
+						SpawnRole:       store.SubagentSpawnRole,
+						ParentSessionID: "parent",
+					},
+				}}
+			}
+			failure := errors.New("cannot read queued inputs")
+			var once sync.Once
+			runtime.afterSnapshot = func(snapshot subagentSnapshot) error {
+				var err error
+				if snapshot.Info.ID == failed {
+					once.Do(func() { err = failure })
+				}
+				return err
+			}
+			err := s.OnParentStopped(t.Context(), "parent")
+			if !errors.Is(err, failure) || !slices.Equal(runtime.stopped, []string{"sibling"}) {
+				t.Fatalf("stop = %v, %v", runtime.stopped, err)
+			}
+		})
+	}
+	t.Run("Should publish side changes when a delegate needs attention and when it settles", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "attention")
+		events, cancel, err := h.manager.SubscribeSessionCatalogEvents(ctx, CatalogScope{
+			ReadScope: store.ReadScope{ProfileID: side.ProfileID}, WorkspaceID: h.workspaceID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		s, _, runtime := newSubagentTestService(t)
+		parent := runtime.snapshots["parent"]
+		parent.Info.ID, parent.Info.WorkspaceID, parent.Info.ProfileID = side.ID, h.workspaceID, side.ProfileID
+		parent.Info.Lineage = side.Info().Lineage
+		runtime.snapshots[side.ID] = parent
+		runtime.publishParent = managerSubagentRuntime{m: h.manager}.PublishParent
+		requireSideEvent := func() {
+			t.Helper()
+			count := len(events)
+			if count == 0 {
+				t.Fatal("missing side event")
+			}
+			for range count {
+				event := <-events
+				if event.Name != CatalogEventNameSide || event.SessionID != main.ID || event.SideSessionID != side.ID {
+					t.Fatalf("side event = %+v", event)
+				}
+			}
+		}
+		req := subagentTestRequest()
+		req.Caller.SessionID, req.Caller.WorkspaceID = side.ID, h.workspaceID
+		row := requireSubagent(t, s, req)
+		requireSideEvent()
+		child := runtime.snapshots[*row.ChildSessionID].Info
+		child.WorkspaceID, child.ProfileID = h.workspaceID, side.ProfileID
+		child.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, ParentSessionID: side.ID,
+		}
+		for _, pending := range []bool{true, false} {
+			child.PendingPermission = pending
+			if err := s.OnChildSettled(ctx, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			requireSideEvent()
+		}
+		settleTestChild(t, s, runtime, &row)
+		requireSideEvent()
+		if err := s.OnParentStopped(ctx, side.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(runtime.stopped, []string{child.ID}) || len(runtime.queues) != 0 {
+			t.Fatalf("stopped = %v, pending wakes = %v", runtime.stopped, runtime.queues)
+		}
+	})
+
+	t.Run("Should admit only subagent spawns and refuse adoption under a side", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "delegate")
+		ctx := t.Context()
+		other := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(
+			ctx,
+			h.workspaceID,
+			other.ID,
+			side.ID,
+		); !errors.Is(
+			err,
+			ErrSideFixedParent,
+		) {
+			t.Fatalf("adoption = %v", err)
+		}
+		stream := make(chan acp.AgentEvent)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
+		out, err := h.manager.Prompt(ctx, side.ID, "delegate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { close(stream); collectEvents(t, out) }()
+		if _, err := h.manager.Spawn(ctx, &SpawnOpts{
+			ParentSessionID: side.ID, AgentName: "coder", TTL: time.Minute,
+		}); !errors.Is(err, ErrSideSpawnUnsupported) {
+			t.Fatalf("worker spawn = %v", err)
+		}
+		opts := subagentSpawnOptions(&store.SessionSubagent{
+			ID: "review", Title: "Review", ParentSessionID: side.ID, ParentTurnID: side.CurrentTurnID(),
+			Role: "general", Isolation: subagentIsolationShared,
+		}, SubagentTarget{Agent: "coder"}, "", store.SessionPermissionPolicy{})
+		child, err := h.manager.Spawn(ctx, &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := child.Info()
+		if info.WorkspaceID != side.WorkspaceID || info.ProfileID != side.ProfileID ||
+			!isSubagentLineage(info.Lineage) || info.Lineage.Kind != store.LineageKindSpawn ||
+			info.Lineage.ParentSessionID != side.ID || info.Lineage.RootSessionID != source.ID {
+			t.Fatalf("side child = %+v", info)
+		}
+	})
+}
+
+func TestSideBoundaryAtStartup(t *testing.T) {
+	t.Parallel()
+	t.Run("Should derive side instructions from lineage without changing the creation profile", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		side := h.openSide(t, h.newDeriveSource(t), "boundary")
+		meta := side.Meta()
+		if meta.CreationProfile == nil ||
+			!strings.Contains(meta.CreationProfile.PromptOverlay, "compozy__subagent_delegate") {
+			t.Fatal("new side lacks delegation instructions")
+		}
+		ws, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stored := range []string{sideBoundary, sideBoundaryV2} {
+			profile := *meta.CreationProfile
+			profile.PromptOverlay = stored + "\n\nPreserve this policy."
+			meta.CreationProfile = &profile
+			before, err := profile.Ref()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, kind := range []store.LineageKind{store.LineageKindSide, store.LineageKindRoot} {
+				meta.Lineage = &store.SessionLineage{Kind: kind}
+				spec, err := sessionStartSpecFromMeta(&meta, &ws, ws.RootDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "Preserve this policy."
+				if kind == store.LineageKindSide {
+					want = sideBoundaryV2 + "\n\n" + want
+				}
+				if spec.promptOverlay != want {
+					t.Fatalf("overlay for %q = %q", kind, spec.promptOverlay)
+				}
+				after, err := meta.CreationProfile.Ref()
+				if err != nil || after != before || spec.creationProfile.PromptOverlay != profile.PromptOverlay {
+					t.Fatalf("creation profile changed at startup = %s, %v", after, err)
+				}
+			}
 		}
 	})
 }

@@ -1,27 +1,10 @@
-import type { JSONValue, HeartbeatSourceKind } from "./types.js";
-export interface HeartbeatSourceRequest {
-  version: number;
-  source_id: string;
-  kind: string;
-  params: JSONValue;
-  state: JSONValue;
-  limits: { max_items: number; max_summary_bytes: number; max_state_bytes: number };
-  workspace: { id: string; root_dir: string };
-  now: string;
-  dry_run: boolean;
-}
-export interface HeartbeatSourceItem {
-  key: string;
-  title: string;
-  summary?: string;
-  url?: string;
-  attributes?: JSONValue;
-}
-export interface HeartbeatSourceResult {
-  items: HeartbeatSourceItem[];
-  state?: JSONValue;
-  more?: boolean;
-}
+import type { HeartbeatSourceKind } from "./types.js";
+import type { HeartbeatSourceRequest, HeartbeatSourceResult } from "./generated/contracts.js";
+export type {
+  HeartbeatSourceRequest,
+  HeartbeatSourceItem,
+  HeartbeatSourceResult,
+} from "./generated/contracts.js";
 export type HeartbeatSourceHandler = (
   request: HeartbeatSourceRequest
 ) => HeartbeatSourceResult | Promise<HeartbeatSourceResult>;

@@ -42,6 +42,9 @@ the same releases correctly.
 - **Fix commit:** pending
 - **Regression test:** The production build must classify `/changelog` as dynamic while the GitHub
   fetch keeps its explicit five-minute data cache. Public first-request replay is pending deployment.
+- **Update 2026-12-24:** `/changelog` is a stored page again. Since `a30c2c408` the build receives
+  `COMPOZY_SITE_GITHUB_TOKEN`, so a normal deployment stores the releases. A build that cannot read GitHub
+  does not store the error state: the page then renders for each request of that deployment.
 
 ## Verification
 

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Pure derivation of the trigger live-preview view-model from the form draft.
  *
@@ -268,13 +270,14 @@ export function retainValidFilters(filter: Filter, def: EventDef | undefined): F
 
 export function buildTriggerPreview(
   draft: Draft,
-  context: TriggerPreviewContext = {}
+  context: TriggerPreviewContext = {},
+  locale = getLocale()
 ): TriggerPreviewModel {
   const request = projectAutomationTriggerRequest(draft, context.mode ?? "create");
   const normalizedDraft = buildAutomationTriggerRequest(draft);
   const target = projectAutomationTarget(normalizedDraft);
-  const selection = parseEventSelection(normalizedDraft.event);
-  const def = getEventDef(selection.catalogId);
+  const selection = parseEventSelection(normalizedDraft.event, locale);
+  const def = getEventDef(selection.catalogId, locale);
   const env = buildEnvelope(normalizedDraft, def, selection);
   const filter = getFilter(normalizedDraft);
   const filteredKeys = new Set(Object.keys(filter).filter(key => key.trim() !== ""));
@@ -285,19 +288,19 @@ export function buildTriggerPreview(
   let matchLabel: string;
   if (active.length === 0) {
     matchState = "all";
-    matchLabel = "starts on every event";
+    matchLabel = m.automation_starts_on_every_event({}, { locale });
   } else if (failingCondition === null) {
     matchState = "match";
-    matchLabel = "matches this sample";
+    matchLabel = m.automation_matches_this_sample({}, { locale });
   } else {
     matchState = "nomatch";
-    matchLabel = "won't start on this sample";
+    matchLabel = m.automation_wont_start_on_this_sample({}, { locale });
   }
 
   const url = def?.family === "webhook" ? webhookUrl(normalizedDraft) : null;
 
   return {
-    eventKind: formatEventKind(selection),
+    eventKind: formatEventKind(selection, locale),
     json: buildJsonRows(env, filteredKeys),
     matchState,
     matchLabel,

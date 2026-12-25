@@ -1,0 +1,71 @@
+---
+title: "compozy session clarify answer"
+description: "Responder ou cancelar um questionário da sessão"
+---
+
+## compozy session clarify answer
+
+Responder ou cancelar um questionário da sessão
+
+```
+compozy session clarify answer <session-id> <request-id> [flags]
+```
+
+### Exemplos
+
+```
+  # Responder com a primeira opção
+  compozy session clarify answer sess_123 req_123 --choice 1
+
+  # Responder a uma pergunta de seleção múltipla com várias opções
+  compozy session clarify answer sess_123 req_123 --choices 1,3,5
+
+  # Responder a uma pergunta de seleção múltipla com opções e nota
+  compozy session clarify answer sess_123 req_123 --choices 1,3 --text "and the docs"
+
+  # Responder a uma pergunta de texto livre
+  compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"
+
+  # Enviar o questionário completo na ordem correta
+  compozy session clarify answer sess_123 req_123 --answers '[{"choice_index":0},{"text":"Use staging"}]'
+
+  # Dispensar sem responder
+  compozy session clarify answer sess_123 req_123 --cancel
+```
+
+### Opções
+
+```
+      --answers string   Respostas JSON ordenadas com choice_index a partir de zero, conjunto choice_indices ou texto
+      --cancel           Cancelar todo o questionário
+      --choice int       Número da opção a partir de 1
+      --choices string   Números de opções a partir de 1 separados por vírgula para uma pergunta de seleção múltipla
+  -h, --help             ajuda para answer
+      --text string      Resposta em texto livre
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session clarify answer <session-id> <request-id> -o json
+```

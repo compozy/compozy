@@ -1,0 +1,79 @@
+package config
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+)
+
+func TestBrowserRemoteScopeCeiling(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain an explicit remote ceiling verbatim [UT-047]", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		if !slices.Equal(cfg.Remote.MaxScopes, remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, true)) {
+			t.Fatalf("default ceiling = %v", cfg.Remote.MaxScopes)
+		}
+		overlay, err := loadConfigOverlayBytes(
+			[]byte(`remote.max_scopes=["sessions:operate","browsers:read"]`),
+			"user.toml",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := overlay.Apply(&cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.Remote.Validate(); err != nil ||
+			!slices.Equal(
+				cfg.Remote.MaxScopes,
+				[]remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeBrowserR},
+			) {
+			t.Fatalf("explicit ceiling = %v, error = %v", cfg.Remote.MaxScopes, err)
+		}
+	})
+}
+
+func TestRemotePushConfig(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, overlay string
+		want          RemotePushConfig
+		invalid       bool
+	}{
+		{name: "Should send full previews by default", want: RemotePushConfig{Enabled: true, Preview: PushPreviewFull}},
+		{name: "Should change one key and keep the other", overlay: `remote.push.preview="title"`,
+			want: RemotePushConfig{Enabled: true, Preview: PushPreviewTitle}},
+		{name: "Should turn push off and keep the preview", overlay: `remote.push.enabled=false`,
+			want: RemotePushConfig{Preview: PushPreviewFull}},
+		{name: "Should reject an unknown preview by path [UT-079]", overlay: `remote.push.preview="everything"`,
+			want: RemotePushConfig{Enabled: true, Preview: "everything"}, invalid: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultWithHome(HomePaths{})
+			overlay, err := loadConfigOverlayBytes([]byte(tt.overlay), "user.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := overlay.Apply(&cfg); err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Remote.Push != tt.want {
+				t.Fatalf("push config = %+v, want %+v", cfg.Remote.Push, tt.want)
+			}
+			err = cfg.Remote.Validate()
+			if !tt.invalid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if failure, ok := errors.AsType[ValidationError](err); !ok || failure.Path != "remote.push.preview" {
+				t.Fatalf("Validate() = %v, want an error at remote.push.preview", err)
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package runtimemcp
 
 import (
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mcppolicy"
@@ -9,7 +10,7 @@ import (
 
 // Check shapes before conversion so malformed values and overlapping aliases cannot be dropped.
 func representableCopyShape(transport string, d object) bool {
-	if !representableAliases(d) || !representableMaps(d) {
+	if !representableAliases(d) || !representableMaps(d) || !representableToolTimeout(d) {
 		return false
 	}
 	if has(d, fieldArgs) && !stringArray(d[fieldArgs]) {
@@ -21,15 +22,17 @@ func representableCopyShape(transport string, d object) bool {
 		}
 	}
 	if transport == transportStdio {
-		return representableStdioShape(d)
+		return representableStdioShape(d) && representableFolder(d)
 	}
 	for _, key := range []string{fieldURL, fieldHTTPURL} {
 		if has(d, key) && strings.TrimSpace(str(d[key])) == "" {
 			return false
 		}
 	}
-	if has(d, fieldCommand) || has(d, fieldArgs) || has(d, fieldEnv) || has(d, fieldEnvironment) {
-		return false
+	for _, key := range []string{fieldCommand, fieldArgs, fieldCWD, fieldEnv, fieldEnvironment} {
+		if has(d, key) {
+			return false
+		}
 	}
 	headers := literalMap(d, fieldHeaders, fieldHTTPHeaders, fieldHeader)
 	return mcppolicy.ValidateHeaders(
@@ -105,4 +108,32 @@ func representableStdioShape(d object) bool {
 	return strings.TrimSpace(command) != "" && !has(d, fieldURL) && !has(d, fieldHTTPURL) &&
 		!has(d, fieldHeaders) && !has(d, fieldHTTPHeaders) &&
 		!has(d, fieldHeader) && !has(d, fieldAuth) && !has(d, authOAuth)
+}
+
+func representableFolder(d object) bool {
+	if !has(d, fieldCWD) {
+		return true
+	}
+	cwd, ok := d[fieldCWD].(string)
+	return ok && config.ValidateMCPServerCWD(fieldCWD, cwd) == nil
+}
+
+func representableToolTimeout(d object) bool {
+	return !has(d, fieldToolTimeoutSec) || toolTimeout(d) != ""
+}
+
+// toolTimeout converts the tool call limit of a runtime, which is a number of seconds. The result is
+// empty when CompozyOS cannot keep the limit.
+func toolTimeout(d object) string {
+	var seconds float64
+	switch value := d[fieldToolTimeoutSec].(type) {
+	case int64:
+		seconds = float64(value)
+	case float64:
+		seconds = value
+	}
+	if seconds > 0 && seconds <= config.MaxMCPToolCallTimeout.Seconds() {
+		return time.Duration(seconds * float64(time.Second)).String()
+	}
+	return ""
 }

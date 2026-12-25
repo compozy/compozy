@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
   ComputerIconKind,
@@ -15,13 +17,18 @@ import {
   workspaceBadgeIdentity,
   type WorkspaceBadgeIdentity,
 } from "@/systems/workspace/lib/workspace-badge-identity";
-import { workspaceWorkingLabel } from "@/systems/workspace/lib/workspace-working-label";
+import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import type { SessionListFilters } from "../types";
 import { computerWorkspaceBadgeIdentity } from "./session-list-computer-filter";
 import { sessionListSortParam, type SessionListSort } from "./session-list-preferences";
-import { sessionListShelfNoun, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListNoMatchMessage,
+  sessionListShelfNoun,
+  type SessionListShelf,
+} from "./session-list-shelf";
+import { needsYouLabel } from "./session-toolbar-copy";
 
 type SessionCatalogFacets = Awaited<ReturnType<typeof fetchSessionFacets>>;
 
@@ -100,8 +107,8 @@ export function sessionListPair(
 }
 
 /**
- * Project groups from `by_workspace`: registered projects in switcher order,
- * then unregistered ids, then one User group for sessions without a project.
+ * Project groups from `by_workspace`: User (`@user`) ALWAYS first (`US-001` AC-1.4),
+ * followed by registered projects in switcher order, then unregistered ids.
  * Only groups with members exist; each reads its own scope under the list's lens.
  */
 export function projectSessionGroups(
@@ -115,7 +122,8 @@ export function projectSessionGroups(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!facets) return [];
   const order = new Map(input.workspaces.map((workspace, index) => [workspace.id, index]));
@@ -125,9 +133,9 @@ export function projectSessionGroups(
       : []
   );
   const rank = (scope: FocusedDataScope) =>
-    scope.kind === "user" ? Number.MAX_SAFE_INTEGER : (order.get(scope.workspaceId) ?? order.size);
+    scope.kind === "user" ? -1 : (order.get(scope.workspaceId) ?? order.size);
   rows.sort((left, right) => rank(left.scope) - rank(right.scope));
-  return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input));
+  return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input, locale));
 }
 
 /** One project group: a workspace id (`""` for User) with its served counts. */
@@ -143,7 +151,8 @@ export function projectSessionGroup(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec {
   const names = new Map(input.workspaces.map(workspace => [workspace.id, workspace.name]));
   const scope = ownerDataScope(workspaceId);
@@ -157,8 +166,8 @@ export function projectSessionGroup(
     key,
     kind: "project",
     badge: remote
-      ? computerWorkspaceBadgeIdentity(workspaceId, names, { isRemote: true })
-      : workspaceBadgeIdentity(workspaceId, names),
+      ? computerWorkspaceBadgeIdentity(workspaceId, names, locale, { isRemote: true })
+      : workspaceBadgeIdentity(workspaceId, names, locale),
     ...counts(facets),
     scope,
     lens: input.lens,
@@ -173,21 +182,36 @@ export function projectSessionGroup(
 
 const EMPTY_GROUP_FACETS: GroupFacets = { all: 0, working: 0, needs_you: 0 };
 
-/** Adds an empty project group for each workspace that holds an always-on agent and no session. */
+/**
+ * Marks each scope that holds an always-on agent as resident, adding a project group for one with
+ * no listed session yet. A listed group with no session rows, such as one served only for its
+ * agents' needs-you count while Strip or Drawer exclude their threads, keeps its group too (US-003
+ * EC-3).
+ */
 export function withInstanceProjectGroups(
   groups: SessionListGroupSpec[],
   workspaceIds: readonly string[],
-  input: Parameters<typeof projectSessionGroup>[2] & { ready: boolean }
+  input: Parameters<typeof projectSessionGroup>[2] & { ready: boolean },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!input.ready) return groups;
+  const residents = new Map(
+    [...new Set(workspaceIds)].map(id => {
+      const group = projectSessionGroup(id, EMPTY_GROUP_FACETS, input, locale);
+      return [group.key, group] as const;
+    })
+  );
+  if (residents.size === 0) return groups;
+  const merged = groups.map(group =>
+    residents.has(group.key) && !group.hasResident ? { ...group, hasResident: true } : group
+  );
   const listed = new Set(groups.map(group => group.key));
-  const merged = [...groups];
-  for (const id of new Set(workspaceIds)) {
-    if (id === "") continue;
-    const group = { ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input), hasResident: true };
-    if (!listed.has(group.key)) merged.push(group);
+  for (const [key, group] of residents) {
+    if (listed.has(key)) continue;
+    if (group.scope.kind === "user") merged.unshift({ ...group, hasResident: true });
+    else merged.push({ ...group, hasResident: true });
   }
-  return merged.length === groups.length ? groups : merged;
+  return merged;
 }
 
 /**
@@ -206,10 +230,16 @@ export function profileSessionGroups(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
+    /**
+     * Profiles holding a non-archived always-on agent in scope: each keeps its group with no
+     * session rows, as Strip and Drawer exclude the agents' threads (US-003 EC-3, US-006 AC-2).
+     */
+    residentProfileIds?: readonly string[];
   }
 ): SessionListGroupSpec[] {
   if (!facets) return [];
   const remote = isRemoteComputerId(input.computerId);
+  const residents = new Set(input.residentProfileIds);
   const matched = input.matchedWorkspaceIds;
   if (remote && input.scope.kind === "project" && matched?.length === 0) return [];
   const scope: DataScope =
@@ -218,8 +248,10 @@ export function profileSessionGroups(
       : input.scope;
   const byId = new Map(facets.by_profile.map(row => [row.profile_id, row.facets]));
   return input.profiles.flatMap(owner => {
-    const row = byId.get(owner.id);
-    if (!row || row.all === 0) return [];
+    const listed = byId.get(owner.id);
+    const resident = residents.has(owner.id);
+    if (!resident && (!listed || listed.all === 0)) return [];
+    const row = listed ?? EMPTY_GROUP_FACETS;
     const lens: ProfileScopeParams = { profile: owner.name };
     const key =
       input.qualifyKey && input.computerId
@@ -247,6 +279,7 @@ export function profileSessionGroups(
           ? { computerIconKind: input.computerIconKind }
           : {}),
         ...(input.offline ? { offline: true } : {}),
+        ...(resident ? { hasResident: true } : {}),
       },
     ];
   });
@@ -261,10 +294,12 @@ export function sessionListGroupFilters(
   return {
     ...view.groupFilters,
     ...(foldersLoaded ? { skip_total: false } : {}),
-    sort: sessionListSortParam(view.sort, {
-      singlePair: group.pair !== null,
-      shelved: !foldersLoaded && view.shelf !== "active",
-    }),
+    sort: view.groupFilters.label_sort_group
+      ? "label"
+      : sessionListSortParam(view.sort, {
+          singlePair: group.pair !== null,
+          shelved: !foldersLoaded && view.shelf !== "active",
+        }),
   };
 }
 
@@ -297,37 +332,30 @@ export function sessionListGroupName(group: Pick<SessionListGroupSpec, "badge" |
 
 /** What the collapsed signal says, for a name that replaces the header's content. */
 export function sessionListGroupSignalLabel(
-  group: Pick<SessionListGroupSpec, "needsYou" | "working">
+  group: Pick<SessionListGroupSpec, "needsYou" | "working">,
+  locale: Locale
 ): string | null {
-  if (group.needsYou > 0) return needsYouLabel(group.needsYou);
-  return group.working > 0 ? workspaceWorkingLabel(group.working) : null;
-}
-
-/**
- * The sidebar's collapsed-header leading glyph name: it draws needs-you over working
- * (#1926), so its name reports both, e.g. "1 needs you, 4 sessions working".
- */
-export function sessionListLeadingSignalLabel(
-  group: Pick<SessionListGroupSpec, "needsYou" | "working">
-): string | null {
-  const parts = [
-    group.needsYou > 0 ? needsYouLabel(group.needsYou) : null,
-    group.working > 0 ? workspaceWorkingLabel(group.working) : null,
-  ].filter(part => part !== null);
-  return parts.length > 0 ? parts.join(", ") : null;
-}
-
-function needsYouLabel(count: number): string {
-  return `${count} need${count === 1 ? "s" : ""} you`;
+  if (group.needsYou > 0) return needsYouLabel(group.needsYou, locale);
+  return group.working > 0 ? workspaceWorkingLabel(group.working, locale) : null;
 }
 
 /**
  * An empty group names itself, never the list's profile: inside the project
- * group "compozy" the empty state is "No sessions in compozy yet." (#1085).
+ * group "compozy" the empty state is "No sessions in compozy yet." (#1085). With a text the group
+ * can hold sessions, so it says that none matches.
  */
 export function sessionListGroupEmptyMessage(
   group: Pick<SessionListGroupSpec, "badge" | "owner">,
-  shelf: SessionListShelf
+  shelf: SessionListShelf,
+  locale: Locale,
+  search?: string
 ): string {
-  return `No ${sessionListShelfNoun(shelf)} in ${sessionListGroupName(group)} yet.`;
+  if (search?.trim()) return sessionListNoMatchMessage(shelf, search, locale);
+  return m.session_list_no_value_in_detail1_yet(
+    {
+      value: sessionListShelfNoun(shelf, locale),
+      detail1: sessionListGroupName(group),
+    },
+    { locale }
+  );
 }

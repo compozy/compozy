@@ -1,46 +1,53 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
 
-var loopExecutionTools = []toolspkg.Descriptor{
-	nativeLoopDescriptor(
-		toolspkg.ToolIDLoopExecutions, "loop_executions", "Loop Executions",
-		"List execution attempts in the caller workspace, optionally filtered by run, node, kind or status. "+
-			"Follow page.next_cursor with the same scope and filters; page.total counts every match.",
-		loopExecutionsInputSchema, toolspkg.RiskRead, true, false,
-		[]string{loopKey, "executions", descriptorKeywordStatus},
-		[]string{"loop attempts", "execution history", "queued executions"},
-	),
-	nativeLoopDescriptor(
-		toolspkg.ToolIDLoopExecutionResult, "loop_execution_result", "Loop Execution Result",
-		"Read one page of exact execution result bytes. Decode data_base64 and continue at next_offset until eof. "+
-			"Offsets are bytes; combine pages before decoding text.",
-		loopExecutionResultInputSchema, toolspkg.RiskRead, true, false,
-		[]string{loopKey, "executions", "result"},
-		[]string{"execution result", "read attempt output"},
-	),
-	nativeLoopDescriptor(
-		toolspkg.ToolIDLoopNodesRequeue, "loop_nodes_requeue", "Loop Nodes Requeue",
-		"Requeue every quarantined node of a Loop run matching one quarantine reason.",
-		loopBulkQuarantineInputSchema, toolspkg.RiskMutating, false, false,
-		[]string{loopKey, descriptorKeywordNode, "requeue"},
-		[]string{"bulk requeue quarantined nodes", "clear quarantine by reason"},
-	),
-	nativeLoopDescriptor(
-		toolspkg.ToolIDLoopNodesCancel, "loop_nodes_cancel", "Loop Nodes Cancel",
-		"Cancel every quarantined node of a Loop run matching one quarantine reason.",
-		loopBulkQuarantineInputSchema, toolspkg.RiskDestructive, false, true,
-		[]string{loopKey, descriptorKeywordNode, descriptorKeywordCancel, descriptorKeywordDestructive},
-		[]string{"bulk cancel quarantined nodes", "cancel quarantine by reason"},
-	),
-	nativeLoopDescriptor(
-		toolspkg.ToolIDLoopNodesAmend, "loop_nodes_amend", "Loop Nodes Amend",
-		"Amend watch event subscriptions on every quarantined node of a Loop run matching one reason.",
-		loopBulkQuarantineAmendInputSchema, toolspkg.RiskMutating, false, false,
-		[]string{loopKey, descriptorKeywordNode, "amend"},
-		[]string{"bulk amend quarantined watch nodes", "update retired watch events"},
-	),
-}
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
+
+var loopExecutionTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		nativeLoopDescriptor(
+			toolspkg.ToolIDLoopExecutions, "loop_executions", "Loop Executions",
+			"List execution attempts in the caller workspace, optionally filtered by run, node, kind or status. "+
+				"Follow page.next_cursor with the same scope and filters; page.total counts every match.",
+			loopExecutionsInputSchema, toolspkg.RiskRead, true, false,
+			[]string{loopKey, "executions", descriptorKeywordStatus},
+			[]string{"loop attempts", "execution history", "queued executions"},
+		),
+		nativeLoopDescriptor(
+			toolspkg.ToolIDLoopExecutionResult, "loop_execution_result", "Loop Execution Result",
+			`Read one page of an execution result. Set encoding to "text" to read the page as text. `+
+				"With base64, decode data_base64 and combine the pages before you decode text. "+
+				"Offsets are bytes. Continue at next_offset until eof.",
+			loopExecutionResultInputSchema, toolspkg.RiskRead, true, false,
+			[]string{loopKey, "executions", "result"},
+			[]string{"execution result", "read attempt output"},
+		),
+		nativeLoopDescriptor(
+			toolspkg.ToolIDLoopNodesRequeue, "loop_nodes_requeue", "Loop Nodes Requeue",
+			"Requeue every quarantined node of a Loop run matching one quarantine reason.",
+			loopBulkQuarantineInputSchema, toolspkg.RiskMutating, false, false,
+			[]string{loopKey, descriptorKeywordNode, "requeue"},
+			[]string{"bulk requeue quarantined nodes", "clear quarantine by reason"},
+		),
+		nativeLoopDescriptor(
+			toolspkg.ToolIDLoopNodesCancel, "loop_nodes_cancel", "Loop Nodes Cancel",
+			"Cancel every quarantined node of a Loop run matching one quarantine reason.",
+			loopBulkQuarantineInputSchema, toolspkg.RiskDestructive, false, true,
+			[]string{loopKey, descriptorKeywordNode, descriptorKeywordCancel, descriptorKeywordDestructive},
+			[]string{"bulk cancel quarantined nodes", "cancel quarantine by reason"},
+		),
+		nativeLoopDescriptor(
+			toolspkg.ToolIDLoopNodesAmend, "loop_nodes_amend", "Loop Nodes Amend",
+			"Amend watch event subscriptions on every quarantined node of a Loop run matching one reason.",
+			loopBulkQuarantineAmendInputSchema, toolspkg.RiskMutating, false, false,
+			[]string{loopKey, descriptorKeywordNode, "amend"},
+			[]string{"bulk amend quarantined watch nodes", "update retired watch events"},
+		),
+	}
+})
 
 const loopExecutionsInputSchema = `{
 	"type":"object","additionalProperties":false,
@@ -63,7 +70,8 @@ const loopExecutionResultInputSchema = `{
 		"run_id":{"type":"string","minLength":1},
 		"execution_id":{"type":"string","minLength":1},
 		"offset":{"type":"integer","minimum":0},
-		"limit":{"type":"integer","minimum":0,"maximum":65536,"description":"Byte page size; omitted or 0 uses 65536."}
+		"limit":{"type":"integer","minimum":0,"maximum":65536,"description":"Byte page size; omitted or 0 uses 65536."},
+		"encoding":{"type":"string","enum":["text","base64"],"description":"` + pageEncodingDescription + `"}
 	}
 }`
 
@@ -130,9 +138,10 @@ const loopExecutionsOutputSchema = `{
 }`
 
 const loopExecutionResultOutputSchema = `{
-	"type":"object","required":["data_base64","offset","next_offset","eof","total_bytes"],"additionalProperties":false,
+	"type":"object","required":["offset","next_offset","eof","total_bytes"],"additionalProperties":false,
 	"properties":{
 		"data_base64":{"type":"string","contentEncoding":"base64"},
+		"text":{"type":"string"},
 		"offset":{"type":"integer","minimum":0},"next_offset":{"type":"integer","minimum":0},
 		"eof":{"type":"boolean"},"total_bytes":{"type":"integer","minimum":0}
 	}

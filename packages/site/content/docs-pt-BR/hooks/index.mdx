@@ -1,0 +1,44 @@
+---
+title: Hooks
+description: "Intercepte eventos nomeados do runtime, examine o payload e emita um patch JSON que o CompozyOS aplica em ordem determinística."
+---
+
+Os hooks aplicam políticas e permitem observar o que acontece entre os eventos do runtime e as ações seguintes. Uma declaração vincula um evento nomeado a um executor. O executor retorna um patch JSON. O CompozyOS aplica os patches na ordem das declarações e registra o resultado no fluxo de eventos da sessão.
+
+Para bloquear uma solicitação de navegação ou observar um evento do navegador, consulte [Hooks do navegador](/docs/browser/automation#browser-hooks).
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/hooks/event-catalog"
+    label="Eventos"
+    title="Catálogo de eventos de hooks"
+    description="Consulte a lista completa de eventos, os esquemas de payload e de patch e os eventos que aceitam alterações síncronas."
+    meta="Referência"
+  />
+  <RouteRow
+    href="/docs/hooks/declaration"
+    label="Formato"
+    title="Formato das declarações de hooks"
+    description="Consulte os critérios de correspondência, os executores de subprocessos, a ordem e o comportamento de execução ao criar hooks."
+    meta="Criação"
+  />
+</RouteList>
+
+## Interfaces de gerenciamento
+
+Os agentes podem gerenciar hooks de fontes editáveis. O conjunto de ferramentas `compozy__hooks` e a CLI `compozy hooks` usam o mesmo processo de normalização, validação e persistência dos hooks.
+
+| Interface     | Ferramentas de leitura                         | Ferramentas de alteração                                                  | Equivalente na CLI                                          |
+| ------------- | ---------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Catálogo      | `compozy__hooks_list`, `compozy__hooks_info`   | —                                                                         | `compozy hooks list`, `compozy hooks info`                  |
+| Histórico     | `compozy__hooks_events`, `compozy__hooks_runs` | —                                                                         | `compozy hooks events`, `compozy hooks runs`                |
+| Declaração    | —                                              | `compozy__hooks_create`, `compozy__hooks_update`, `compozy__hooks_delete` | Edição da sobreposição em `config.toml` e recarga do daemon |
+| Ciclo de vida | —                                              | `compozy__hooks_enable`, `compozy__hooks_disable`                         | Edição da sobreposição e recarga do daemon                  |
+
+As ferramentas de agentes não alteram a estrutura dos hooks definidos na origem, como manifestos de extensões, metadados de skills e hooks nativos do daemon. As operações de alteração exigem aprovação e recusam ambientes de executor que contenham segredos. Elas usam códigos determinísticos como `HOOK_SOURCE_IMMUTABLE`, `HOOK_SECRET_INPUT_FORBIDDEN`, `HOOK_VALIDATION_FAILED` e `HOOK_APPROVAL_REQUIRED`.
+
+## Contexto de origem da sessão
+
+Os payloads de hooks no escopo da sessão incluem os campos opcionais `lineage_kind` e `parent_session_id` no contexto compartilhado da sessão. Uma conversa lateral envia `lineage_kind: "side"` e o ID da sessão principal. Sessões raiz omitem os dois campos. Use-os para associar os hooks de uma conversa lateral à origem e manter o `session_id` da conversa lateral como proprietário do evento.

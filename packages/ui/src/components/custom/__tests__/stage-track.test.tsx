@@ -133,6 +133,8 @@ describe("StageTrack", () => {
     expect(screen.getByRole("button", { name: "Draft: Done" })).toHaveFocus();
     await user.keyboard("{End}");
     expect(screen.getByRole("button", { name: "Ship: Up next" })).toHaveFocus();
+    await user.keyboard("{Control>}{ArrowLeft}{/Control}");
+    expect(screen.getByRole("button", { name: "Ship: Up next" })).toHaveFocus();
   });
 
   it("Should fold every return into one chip that lists each loop and its reasons", async () => {

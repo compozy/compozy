@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
+	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
@@ -25,6 +28,12 @@ func marshalStructuredPayload(args []string, payload any) ([]byte, bool) {
 }
 
 func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
+	if limit, ok := errors.AsType[*browserLimitAPIError](err); ok {
+		return marshalBrowserLimitError(args, limit)
+	}
+	if partial, ok := errors.AsType[*sideDeleteAPIError](err); ok {
+		return marshalStructuredPayload(args, partial.payload)
+	}
 	if stale, ok := errors.AsType[*releaseCheckoutStale](err); ok {
 		return marshalStructuredPayload(args, stale)
 	}
@@ -94,6 +103,40 @@ func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
 	}](err); ok {
 		return marshalDaemonAPIExecutionError(args, apiErr.errorPayload())
 	}
+	return marshalLocalExecutionError(args, err)
+}
+
+type browserLimitPayload struct {
+	Error     string            `json:"error"`
+	Code      browser.ErrorCode `json:"code"`
+	Message   string            `json:"message"`
+	Scope     string            `json:"scope"`
+	Limit     int               `json:"limit"`
+	Awake     *int              `json:"awake,omitempty"`
+	OwnTabIDs []string          `json:"own_tab_ids"`
+}
+
+func marshalBrowserLimitError(args []string, err *browserLimitAPIError) ([]byte, bool) {
+	payload := err.limit
+	payload.Error = err.payload.Error
+	payload.Message = redactToolDiagnostic(payload.Message)
+	if payload.OwnTabIDs == nil {
+		payload.OwnTabIDs = []string{}
+	}
+	switch requestedOutputFormat(args) {
+	case OutputJSON:
+		return marshalStructuredPayload(args, payload)
+	case OutputJSONL:
+		return marshalStructuredPayload(args, struct {
+			Type  string              `json:"type"`
+			Error browserLimitPayload `json:"error"`
+		}{Type: automationErrorKey, Error: payload})
+	default:
+		return marshalDaemonAPIExecutionError(args, err.payload)
+	}
+}
+
+func marshalLocalExecutionError(args []string, err error) ([]byte, bool) {
 	if terminalErr, ok := errors.AsType[*terminalpkg.Error](err); ok &&
 		contract.IsTerminalErrorCode(contract.TerminalErrorCode(terminalErr.Code)) {
 		return marshalTerminalExecutionError(args, terminalExecutionErrorPayload(terminalErr))
@@ -122,4 +165,50 @@ func marshalAgentIdentityExecutionError(args []string, err error) ([]byte, bool)
 	default:
 		return nil, false
 	}
+}
+
+// marshalDiagnosticExecutionError gives an envelope to each error that has no richer payload, so a
+// script can always decode the failure of a JSON command.
+func marshalDiagnosticExecutionError(args []string, err error) ([]byte, bool) {
+	format := requestedOutputFormat(args)
+	if format != OutputJSON && format != OutputJSONL {
+		return nil, false
+	}
+	if encoded, terminalError := marshalTerminalDiagnosticExecutionError(args, err); terminalError {
+		return encoded, true
+	}
+	payload := localErrorPayload(err)
+	if format == OutputJSON {
+		return marshalStructuredPayload(args, payload)
+	}
+	return marshalStructuredPayload(args, struct {
+		Type  string                `json:"type"`
+		Error contract.ErrorPayload `json:"error"`
+	}{Type: clientErrorKey, Error: payload})
+}
+
+func localErrorPayload(err error) contract.ErrorPayload {
+	payload := contract.ErrorPayload{Error: diagnosticspkg.Redact(err.Error())}
+	if item, ok := diagnosticspkg.ItemFromError(err); ok {
+		payload.Code = item.Code
+		payload.Diagnostic = &item
+		return payload
+	}
+	if tool, ok := toolErrorResponseForError(err); ok && tool.Error.Code != "" {
+		payload.Code = string(tool.Error.Code)
+		return payload
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		payload.Code = cliCanceledKey
+	case errors.Is(err, context.DeadlineExceeded):
+		payload.Code = cliTimeoutKey
+	case cliExitCodeForError(err) == 2:
+		payload.Code = "usage_error"
+	case cliExitCodeForError(err) == agentidentity.ExitUnavailable:
+		payload.Code = "unavailable"
+	default:
+		payload.Code = "command_failed"
+	}
+	return payload
 }

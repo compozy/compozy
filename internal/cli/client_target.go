@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 )
@@ -26,7 +24,7 @@ func LocalClientTarget(socketPath string) ClientTarget {
 
 func (t ClientTarget) validate() error {
 	if t.kind != clientTargetLocal || strings.TrimSpace(t.socketPath) == "" {
-		return errors.New("cli: daemon socket path is required")
+		return cliErrorf("cli: daemon socket path is required")
 	}
 	return nil
 }
@@ -45,13 +43,13 @@ func (t ClientTarget) displayName() string {
 func (t ClientTarget) websocketBaseURL() (string, error) {
 	parsed, err := url.Parse(t.requestBaseURL())
 	if err != nil {
-		return "", fmt.Errorf("cli: parse connection target: %w", err)
+		return "", wrapCLIError("cli: parse connection target", err)
 	}
 	switch parsed.Scheme {
 	case mcpServeTransportHTTP:
 		parsed.Scheme = "ws"
 	default:
-		return "", fmt.Errorf("cli: unsupported connection target scheme %q", parsed.Scheme)
+		return "", cliErrorf("cli: unsupported connection target scheme %q", parsed.Scheme)
 	}
 	return strings.TrimSuffix(parsed.String(), "/"), nil
 }

@@ -1,8 +1,25 @@
-import { Bot, FileEdit, FileText, FolderOpen, Search, Terminal, Wrench } from "@compozy/ui/icons";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_chat";
+import {
+  AppWindow,
+  Bot,
+  FilePlus2,
+  Trash2,
+  ArrowRightLeft,
+  Globe,
+  ListChecks,
+  Plug,
+  FileEdit,
+  FileText,
+  FolderOpen,
+  Search,
+  Terminal,
+  Wrench,
+} from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
 import { createElement } from "react";
 
-import { SessionWorkEntryView } from "./session-work-entry";
+import { SessionWorkEntries } from "./session-work-entry";
 import {
   summaryFailureSuffix,
   type SessionToolGroupSummary,
@@ -20,11 +37,18 @@ export interface SessionToolGroupRowProps {
 
 const CATEGORY_ICON: Record<SessionToolSummaryCategory, LucideIcon> = {
   command: Terminal,
+  write: FilePlus2,
+  delete: Trash2,
+  move: ArrowRightLeft,
+  fetch: Globe,
+  task: ListChecks,
+  mcp: Plug,
   edit: FileEdit,
   read: FileText,
   list: FolderOpen,
   search: Search,
   subagent: Bot,
+  browser: AppWindow,
   tool: Wrench,
 };
 
@@ -42,10 +66,12 @@ function summaryIcon(summary: SessionToolGroupSummary): LucideIcon {
  * details, hung off one rail that drops from the group's glyph.
  */
 export function SessionToolGroupRow({ row, turnFailed, onToggle }: SessionToolGroupRowProps) {
+  const locale = useLocale();
+
   const summary = row.summary;
   if (!summary) return null;
   const detailsId = `${row.groupId}:entries`;
-  const failed = summaryFailureSuffix(summary);
+  const failed = summaryFailureSuffix(summary, locale);
   const busy = row.entries.some(entry =>
     entry.kind === "tool"
       ? entry.status === "running"
@@ -77,6 +103,27 @@ export function SessionToolGroupRow({ row, turnFailed, onToggle }: SessionToolGr
         label={
           <span data-testid="work-summary-label">
             {summary.label}
+            {summary.declinedCount
+              ? " · " +
+                m.web_chat_declined_count(
+                  { count: summary.declinedCount.toLocaleString(locale) },
+                  { locale }
+                )
+              : null}
+            {summary.timedOutCount
+              ? " · " +
+                m.web_chat_timed_out_count(
+                  { count: summary.timedOutCount.toLocaleString(locale) },
+                  { locale }
+                )
+              : null}
+            {summary.canceledCount
+              ? " · " +
+                m.web_chat_canceled_count(
+                  { count: summary.canceledCount.toLocaleString(locale) },
+                  { locale }
+                )
+              : null}
             {failed ? (
               <span data-testid="work-summary-failed">
                 <span aria-hidden="true" className="px-1.5 text-faint">
@@ -96,20 +143,7 @@ export function SessionToolGroupRow({ row, turnFailed, onToggle }: SessionToolGr
         inert={!row.expanded}
         className={row.expanded ? "session-rail flex min-w-0 flex-col" : undefined}
       >
-        {row.expanded
-          ? row.entries.map(entry => (
-              <div key={`${entry.kind}:${entry.id}`} className="session-rail-step min-w-0">
-                <SessionWorkEntryView
-                  entry={entry}
-                  approvals={row.approvals}
-                  disclosed
-                  onRail
-                  active={row.active}
-                  turnFailed={turnFailed}
-                />
-              </div>
-            ))
-          : null}
+        {row.expanded ? <SessionWorkEntries row={row} turnFailed={turnFailed} onRail /> : null}
       </div>
     </div>
   );

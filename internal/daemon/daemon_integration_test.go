@@ -32,6 +32,7 @@ import (
 	shellquote "github.com/kballard/go-shellquote"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	eventspkg "github.com/compozy/compozy/internal/events"
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -42,9 +43,11 @@ import (
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionsearch"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/searchdb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -2096,7 +2099,7 @@ body
 			windowObserver := newWindowManagerHookObserver(&bootState{
 				logger:         discardLogger(),
 				hookDispatcher: windowHookDispatcher,
-			})
+			}, store.DefaultProfileID)
 			type hookDelivery struct {
 				event  hookspkg.HookEvent
 				output string
@@ -3276,6 +3279,35 @@ func TestBootArchivedWorkspaceIntegration(t *testing.T) {
 	retainedRun, err := d.registry.(*globaldb.GlobalDB).GetLoopRun(ctx, run.WorkspaceID, run.ID)
 	if err != nil || retainedRun.Status != looppkg.StatusFailed {
 		t.Fatalf("recovered archived Loop = %#v, %v", retainedRun, err)
+	}
+}
+
+// Invariant: a damaged search file never stops the daemon, which builds the index again.
+func TestBootRebuildsDamagedSessionSearchIndexIntegration(t *testing.T) {
+	homePaths := integrationHomePaths(t)
+	cfg := testConfig(t, homePaths)
+	path := searchdb.Path(homePaths.DatabaseFile)
+	if err := os.WriteFile(path, bytes.Repeat([]byte("damaged "), 1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDaemon(t, homePaths, &cfg)
+	if err := d.boot(t.Context()); err != nil {
+		t.Fatalf("boot with a damaged search file: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := d.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	testutil.Eventually(t, "search index after damage", 20*time.Second, func() bool {
+		status, err := d.sessionSearch.Status(t.Context())
+		return err == nil && status.State == sessionsearch.StateReady
+	})
+	resets, err := d.registry.ListEventSummaries(t.Context(), store.EventSummaryQuery{
+		ReadScope: store.ReadScope{AllProfiles: true}, Type: eventspkg.SessionSearchIndexReset,
+	})
+	if err != nil || len(resets) != 1 {
+		t.Fatalf("index reset events = %#v, %v, want one", resets, err)
 	}
 }
 

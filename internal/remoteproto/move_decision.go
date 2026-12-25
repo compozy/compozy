@@ -7,8 +7,16 @@ import (
 	"fmt"
 )
 
-// SessionMoveProtocol identifies the first session move wire codec.
+// SessionMoveProtocol identifies the session move wire codec and the base move
+// capability advertised by every move-capable computer.
 const SessionMoveProtocol = "session_move/1"
+
+// SessionMoveAddDirTokensCapability is advertised by computers that understand
+// the portable "add-dir:<base-name>" permission token introduced alongside the
+// /1 codec. The wire codec is unchanged; this is a finer capability gate so a
+// source carrying extra-directory grants does not send tokens to an older
+// target that would store them as literal paths.
+const SessionMoveAddDirTokensCapability = "session_move/2"
 
 // MoveCanceledByInputCode identifies a move dismissed by an incoming human message.
 const MoveCanceledByInputCode = "move_cancelled_by_input" //nolint:misspell // Existing protocol spelling.

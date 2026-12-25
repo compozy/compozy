@@ -74,6 +74,11 @@ func (s *Service) remove(
 	if err != nil {
 		return nil, fmt.Errorf("worktree: read removal target: %w", err)
 	}
+	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseCheckout()
 	item, err = s.reconcileRemovalOnAccess(ctx, item)
 	if err != nil {
 		return nil, err
@@ -224,11 +229,7 @@ func (s *Service) runFencedRemoval(
 	if presence == checkoutAbsent {
 		return false, nil, s.removeAbsentCheckout(ctx, workspaceRoot, commonDir, item, force)
 	}
-	args := []string{gitDirFlag, commonDir, worktreeDescriptorName, exitRemoveAction}
-	if force {
-		args = append(args, "--force")
-	}
-	args = append(args, item.Path)
+	args := append(liveCheckoutRemovalArgs(commonDir, force), item.Path)
 	_, stderr, removeErr := s.runCheckoutRemoval(ctx, workspaceRoot, args...)
 	if removeErr == nil {
 		return false, nil, nil

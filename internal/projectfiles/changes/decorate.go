@@ -26,6 +26,7 @@ func (e *GitEngine) readDecorations(
 	paths []string,
 	files map[string]FileChange,
 	attributes map[string]bool,
+	known map[string]fileState,
 ) []decoratedFile {
 	results := make([]decoratedFile, len(paths))
 	var work sync.WaitGroup
@@ -43,6 +44,7 @@ func (e *GitEngine) readDecorations(
 				PatchTarget{path, f.OldPath},
 				f.oldOID,
 				f.Status,
+				known,
 			)
 			f.Fingerprint = fingerprint
 			f.Sensitive = f.Sensitive || sensitive
@@ -58,6 +60,7 @@ func (e *GitEngine) decorate(
 	root projectfiles.Root,
 	s Summary,
 	files map[string]FileChange,
+	known map[string]fileState,
 ) (Summary, error) {
 	paths := make([]string, 0, len(files))
 	for path := range files {
@@ -70,7 +73,7 @@ func (e *GitEngine) decorate(
 		var decorated []decoratedFile
 		if len(s.Files) < FileLimit {
 			n = min(n, FileLimit-len(s.Files))
-			decorated = e.readDecorations(ctx, root, paths[i:i+n], files, attributes)
+			decorated = e.readDecorations(ctx, root, paths[i:i+n], files, attributes, known)
 		}
 		for j, path := range paths[i : i+n] {
 			f := files[path]

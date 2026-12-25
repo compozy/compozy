@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	vertexWindowsOS   = "windows"
 	vertexADCFilename = "application_default_credentials.json"
 	vertexClaudeKey   = "claude"
 	vertexGeminiKey   = "gemini"
@@ -28,7 +29,7 @@ func unsetEnvValue(env []string, key string) []string {
 		if !ok {
 			continue
 		}
-		if name == key || (runtime.GOOS == "windows" && strings.EqualFold(name, key)) {
+		if name == key || (runtime.GOOS == vertexWindowsOS && strings.EqualFold(name, key)) {
 			continue
 		}
 		filtered = append(filtered, entry)
@@ -104,7 +105,7 @@ func defaultVertexADCPath(env []string) string {
 	if configDir, ok := subprocess.LookupEnv(env, "CLOUDSDK_CONFIG"); ok && strings.TrimSpace(configDir) != "" {
 		return filepath.Join(strings.TrimSpace(configDir), vertexADCFilename)
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == vertexWindowsOS {
 		if appData, ok := subprocess.LookupEnv(env, "APPDATA"); ok && strings.TrimSpace(appData) != "" {
 			return filepath.Join(strings.TrimSpace(appData), "gcloud", vertexADCFilename)
 		}
@@ -143,7 +144,7 @@ func vertexADCCandidatePaths(env []string) []string {
 	if primary := defaultVertexADCPath(env); primary != "" {
 		candidates = append(candidates, primary)
 	}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != vertexWindowsOS {
 		if home, ok := subprocess.LookupEnv(env, "HOME"); ok && strings.TrimSpace(home) != "" {
 			fallback := filepath.Join(strings.TrimSpace(home), ".config", "gcloud", vertexADCFilename)
 			if len(candidates) == 0 || candidates[0] != fallback {
@@ -190,7 +191,7 @@ func ApplyVertexADCEnv(
 	}
 	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
 		env = unsetEnvValue(env, "CLOUDSDK_CONFIG")
-		if runtime.GOOS == "windows" {
+		if runtime.GOOS == vertexWindowsOS {
 			if home, ok := subprocess.LookupEnv(env, "HOME"); ok && home != "" {
 				env = SetEnvValue(env, "APPDATA", filepath.Join(home, "AppData", "Roaming"))
 			} else {
@@ -207,15 +208,16 @@ func ApplyVertexADCEnv(
 		env, selected = vertexADCSelectors(provider, env)
 	}
 	path, _ := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS")
-	if selected {
+	switch {
+	case selected:
 		// Pin a declared directory even when its file is missing, so readiness cannot fall back to another account.
 		env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
 		path = defaultVertexADCPath(env)
-	} else if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated ||
-		provider.EffectiveEnvPolicy() == compozyconfig.ProviderEnvPolicyIsolated {
+	case provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated ||
+		provider.EffectiveEnvPolicy() == compozyconfig.ProviderEnvPolicyIsolated:
 		path = ""
 		env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
-	} else if path == "" {
+	case path == "":
 		path, _ = subprocess.LookupEnv(ambient, "GOOGLE_APPLICATION_CREDENTIALS")
 	}
 	if path == "" {

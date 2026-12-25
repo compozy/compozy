@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -50,7 +49,7 @@ func newLayoutMigrationCommand(deps commandDeps) *cobra.Command {
 				}
 				migrations, ok := client.(windowManagerMigrationClient)
 				if !ok {
-					return errors.New("cli: window-manager migration client is unavailable")
+					return cliErrorf("cli: window-manager migration client is unavailable")
 				}
 				operation := action
 				if operation == automationStatusKey {

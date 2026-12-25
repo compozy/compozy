@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import { useRelativeTick } from "@compozy/ui";
 import {
   useAutomationJobs,
   useAutomationTimeZone,
@@ -36,6 +38,8 @@ export interface LoopBindingPageState {
  * automation list filter (detail Start-bindings panel).
  */
 export function useLoopBindings(workspaceId: string, loopName: string): LoopBindingsResult {
+  const locale = useLocale();
+
   const enabled = workspaceId !== "" && loopName !== "";
   const triggersQuery = useAutomationTriggers(
     {
@@ -58,10 +62,11 @@ export function useLoopBindings(workspaceId: string, loopName: string): LoopBind
   const timeZone = useAutomationTimeZone();
   const triggers = triggersQuery.triggers;
   const jobs = jobsQuery.jobs;
+  const now = useRelativeTick(jobs.map(job => job.next_run ?? "").join());
   const rows =
     workspaceId && loopName
-      ? (buildLoopBindingIndex(triggers, jobs, workspaceId, { timeZone }).get(loopName)?.rows ??
-        EMPTY_ROWS)
+      ? (buildLoopBindingIndex(triggers, jobs, workspaceId, now, { timeZone }, locale).get(loopName)
+          ?.rows ?? EMPTY_ROWS)
       : EMPTY_ROWS;
   return {
     rows,

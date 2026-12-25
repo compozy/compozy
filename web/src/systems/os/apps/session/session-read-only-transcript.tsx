@@ -23,6 +23,7 @@ export function SessionReadOnlyTranscript({
   useTopbarSlot({ crumb: title });
   return (
     <SessionChatRuntimeProvider
+      session={session}
       sessionId={session.id}
       workspaceId={workspaceId}
       liveTailEnabled={liveDataEnabled}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * AffectUI `tool-activity-clean.tsx` dot-grid heatmap port. Each series is a row and each label
  * is a column. A cell's ink weight is `0.28 + 0.72 * (value / row peak)` of `--color-viz-cell`,
@@ -96,7 +98,7 @@ function HeatmapTooltip({
 }: {
   labels: readonly string[];
   series: readonly ChartSeries[];
-  active: HeatmapCell;
+  active: HeatmapCell | null;
   tipRef: RefObject<HTMLDivElement | null>;
   xPercent: number;
   format: (n: number) => string;
@@ -104,23 +106,31 @@ function HeatmapTooltip({
   return (
     <div
       ref={tipRef}
+      aria-atomic="true"
       aria-live="polite"
-      className="pointer-events-none absolute z-20 w-[min(12rem,calc(100cqw-8px))] wrap-anywhere rounded-lg bg-popover px-2.5 py-2 text-transcript-caption shadow-pop"
+      className={cn(
+        "pointer-events-none absolute z-20 w-[min(12rem,calc(100cqw-8px))] wrap-anywhere rounded-lg bg-popover px-2.5 py-2 text-transcript-caption shadow-pop",
+        !active && "opacity-0"
+      )}
       data-slot="chart-tooltip"
-      role="status"
+      role={active ? "status" : undefined}
       style={{
         left: `${xPercent}%`,
-        top: `${((active.row + 0.5) / Math.max(1, series.length)) * 100}%`,
+        top: `${(((active?.row ?? 0) + 0.5) / Math.max(1, series.length)) * 100}%`,
         transform: `translate(calc(${xPercent > 50 ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)), -50%)`,
       }}
     >
-      <div className="font-medium text-fg-strong">{series[active.row]?.label}</div>
-      <div className="mt-0.5 flex items-center justify-between gap-3 text-muted-foreground">
-        <span>{labels[active.column]}</span>
-        <span className="font-medium text-fg tabular-nums">
-          {format(cellValue(series[active.row], active.column))}
-        </span>
-      </div>
+      {active ? (
+        <>
+          <div className="font-medium text-fg-strong">{series[active.row]?.label}</div>
+          <div className="mt-0.5 flex items-center justify-between gap-3 text-muted-foreground">
+            <span>{labels[active.column]}</span>
+            <span className="font-medium text-fg tabular-nums">
+              {format(cellValue(series[active.row], active.column))}
+            </span>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -134,6 +144,7 @@ export function HeatmapChart({
   emptyText,
   className,
 }: HeatmapChartProps) {
+  const locale = useLocale();
   const columns = labels.length;
   const rows = series.length;
   const cursor = useHeatmapCursor(rows, columns);
@@ -174,7 +185,7 @@ export function HeatmapChart({
       data-variant="heatmap"
     >
       <div
-        aria-label={`${label}. Use the arrow keys to inspect cells.`}
+        aria-label={m.ui_content_use_the_arrow_keys_to_inspect_cells({ label }, { locale })}
         className="relative grid grid-cols-[minmax(68px,auto)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xs outline-none focus-visible:shadow-focus-ring"
         onBlur={cursor.clear}
         onKeyDown={cursor.onKeyDown}
@@ -190,7 +201,7 @@ export function HeatmapChart({
           {series.map((entry, row) => (
             <span
               className={cn(
-                "flex items-center truncate text-transcript-caption transition-colors duration-100",
+                "truncate text-transcript-caption leading-5 transition-colors duration-100",
                 active?.row === row ? "font-medium text-fg-strong" : "text-muted-foreground"
               )}
               key={`${row}:${entry.label}`}
@@ -206,7 +217,7 @@ export function HeatmapChart({
           onPointerMove={cursor.onPointer}
         >
           <HeatmapMatrix active={active} labels={labels} series={series} />
-          {tooltip && active ? (
+          {tooltip ? (
             <HeatmapTooltip
               xPercent={xPercent}
               tipRef={tipRef}

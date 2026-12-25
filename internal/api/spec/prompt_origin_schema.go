@@ -10,11 +10,11 @@ import (
 )
 
 func customizePromptOriginSchema(schema *openapi3.Schema) {
-	const kind = "kind"
+	const kind = specKindKey
 	const provenance = "provenance"
 	const title = "title_at_send"
 	session := openapi3.NewObjectSchema().WithoutAdditionalProperties()
-	session.Required = []string{"hop", kind, "session_id", specWorkspaceIDKey}
+	session.Required = []string{"hop", kind, specSessionIDKey, specWorkspaceIDKey}
 	session.Properties = maps.Clone(schema.Properties)
 	delete(session.Properties, provenance)
 	// Keep the session kind's SDK type as string while constraining the wire value.
@@ -33,10 +33,10 @@ func customizePromptOriginSchema(schema *openapi3.Schema) {
 	extension.Required = []string{kind, provenance}
 	operator := openapi3.NewObjectSchema().WithoutAdditionalProperties().
 		WithProperty(kind, openapi3.NewStringSchema().WithEnum(acp.PromptOriginKindOperator)).
-		WithProperty("session_id", openapi3.NewStringSchema().WithEnum("")).
+		WithProperty(specSessionIDKey, openapi3.NewStringSchema().WithEnum("")).
 		WithProperty(specWorkspaceIDKey, openapi3.NewStringSchema().WithEnum("")).
 		WithProperty("hop", openapi3.NewIntegerSchema().WithMin(0).WithMax(0))
-	operator.Required = []string{"hop", kind, "session_id", specWorkspaceIDKey}
+	operator.Required = []string{"hop", kind, specSessionIDKey, specWorkspaceIDKey}
 
 	*schema = openapi3.Schema{Nullable: schema.Nullable, OneOf: openapi3.SchemaRefs{
 		{Value: session},

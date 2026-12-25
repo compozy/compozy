@@ -6,6 +6,7 @@ import {
   fetchAgentAggregate,
   fetchAgentCatalog,
   fetchAgents,
+  fetchSessionAgentChoices,
 } from "../adapters/agent-api";
 import {
   fetchAgentActivity,
@@ -70,6 +71,17 @@ export function agentInstancesOptions(
   });
 }
 
+/** The always-on mains of one profile, for a device that may not read the instances. */
+export function sessionAgentMainsOptions(profile: string, computerId?: ComputerId) {
+  return queryOptions({
+    queryKey: agentKeys.forComputer(computerId).sessionMains(profile),
+    queryFn: async ({ signal }) =>
+      (await fetchSessionAgentChoices(null, signal, profile, computerId)).instances,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 /** One read per visit: the digest holds still until the operator leaves and it's marked seen. */
 export function agentInstanceAwayOptions(ref: AgentInstanceRef, computerId?: ComputerId) {
   return queryOptions({
@@ -103,11 +115,18 @@ export function agentInstanceDayCheckInsOptions(ref: AgentInstanceRef) {
   });
 }
 
-/** Polls a check started by Run it for real until the daemon says it finished. */
-export function agentInstanceOccurrenceOptions(ref: AgentInstanceRef, occurrence: string) {
+/** Polls a check started by Run it for real or Preview read until the daemon says it finished. */
+export function agentInstanceOccurrenceOptions(
+  ref: AgentInstanceRef,
+  occurrence: string,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: agentKeys.instanceOccurrence(ref.id, occurrence),
-    queryFn: ({ signal }) => fetchAgentInstanceOccurrence(ref, occurrence, signal),
+    queryKey: agentKeys.forComputer(computerId).instanceOccurrence(ref.id, occurrence),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? fetchAgentInstanceOccurrence(ref, occurrence, signal, computerId)
+        : fetchAgentInstanceOccurrence(ref, occurrence, signal),
     retry: false,
     refetchInterval: query =>
       query.state.data?.state === "finished" || query.state.error ? false : OCCURRENCE_POLL_MS,

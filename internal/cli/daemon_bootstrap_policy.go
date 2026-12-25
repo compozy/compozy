@@ -1,7 +1,8 @@
 package cli
 
 import (
-	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -93,7 +94,7 @@ type bootstrapAttemptGate struct {
 	inFlight bool
 }
 
-var errBootstrapAttemptInFlight = errors.New("cli: daemon bootstrap attempt already in flight")
+var errBootstrapAttemptInFlight = cliErrorf("cli: daemon bootstrap attempt already in flight")
 
 func (g *bootstrapAttemptGate) Begin() (func(), error) {
 	g.mu.Lock()
@@ -107,4 +108,21 @@ func (g *bootstrapAttemptGate) Begin() (func(), error) {
 		g.inFlight = false
 		g.mu.Unlock()
 	}), nil
+}
+
+func bootstrapAppVersionError(cause error, runtimeVersion, minimum, installed string) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		message := cause.Error()
+		if format == OutputHuman && usePortuguese() {
+			const compare = "update: compare installed app against runtime requirement: "
+			const pattern = "update: runtime %s requires CompozyOS app %s or newer; installed app is %s"
+			installedVersion := strings.TrimSpace(installed)
+			if message == fmt.Sprintf(pattern, runtimeVersion, minimum, installedVersion) {
+				message = fmt.Sprintf(format.label(pattern), runtimeVersion, minimum, installedVersion)
+			} else if detail, ok := strings.CutPrefix(message, compare); ok {
+				message = format.label(compare) + detail
+			}
+		}
+		return fmt.Sprintf(format.label("cli: %s; update or repair the desktop app before attaching"), message)
+	}}
 }

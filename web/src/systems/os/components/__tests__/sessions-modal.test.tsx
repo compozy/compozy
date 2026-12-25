@@ -1,5 +1,6 @@
 // Suite: OS sessions modal
-// Invariant: the modal filters catalog truth, retains group state, and dismisses via Dialog.
+// Invariant: the modal filters catalog truth, retains group state, and dismisses via Dialog. A
+// session dialog that fails gives way to a recovery dialog and leaves the shell in place.
 // Boundary IN: OsSessionsModal, OS controller, and routing coordinator.
 // Boundary OUT: session catalog transport and full browser window journeys.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -29,7 +30,8 @@ import { setActiveWorkspaceId, workspaceBadgeIdentity } from "@/systems/workspac
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import { WindowManagerRuntime } from "../../runtime/window-manager-runtime";
 import { RoutingCoordinator, type OsRouterPort } from "../../lib/routing-coordinator";
-import { OsSessionsDialogHost, OsSessionsModal } from "../sessions-modal";
+import { OsSessionsDialogHost } from "../sessions-dialog-host";
+import { OsSessionsModal } from "../sessions-modal";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
 const jumpToSession = vi.hoisted(() => vi.fn());
@@ -41,7 +43,12 @@ vi.mock("../../components/os-sessions-derive-host", () => ({
     children,
   }: {
     children: (state: { deriveOpen: boolean }) => ReactNode;
-  }) => children({ deriveOpen: false }),
+  }) =>
+    createElement(
+      "div",
+      { "data-testid": "os-sessions-derive-host" },
+      children({ deriveOpen: false })
+    ),
 }));
 vi.mock("@/systems/session/components/session-delete-dialog", () => ({
   SessionDeleteDialog: ({ open, session }: { open: boolean; session: SessionPayload }) =>
@@ -50,6 +57,11 @@ vi.mock("@/systems/session/components/session-delete-dialog", () => ({
       { "data-testid": "session-delete-dialog-host", "data-open": String(open) },
       session.name
     ),
+}));
+vi.mock("@/systems/session/components/session-later-dialog", () => ({
+  SessionLaterDialog: () => {
+    throw new Error("the dialog failed");
+  },
 }));
 
 function session(overrides: Partial<SessionPayload> = {}): SessionPayload {
@@ -157,6 +169,49 @@ function renderModal(
   );
 }
 
+function makeLifecycle(deleteOpen: boolean): UseSessionLifecycleActionsResult {
+  return {
+    actions: SESSION_ACTIONS,
+    batchResults: [],
+    deleteDialog: {
+      open: deleteOpen,
+      session: SESSIONS[0]!,
+      sessions: [SESSIONS[0]!],
+      results: undefined,
+      onRetry: vi.fn(),
+      isDeleting: false,
+      processCount: 0,
+      childSessions: undefined,
+      sideChats: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
+    processDialog: {
+      open: false,
+      action: "stop",
+      sessionCount: 0,
+      processCount: 0,
+      ports: [],
+      onOpenChange: vi.fn(),
+      onChoose: vi.fn(),
+    },
+    renameDialog: {
+      open: false,
+      session: null,
+      isRenaming: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
+    laterDialog: {
+      open: false,
+      sessions: [],
+      isMoving: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
+  };
+}
+
 describe("OsSessionsModal", () => {
   afterEach(() => {
     jumpToSession.mockClear();
@@ -164,46 +219,6 @@ describe("OsSessionsModal", () => {
   });
 
   it("keeps the shared delete dialog mounted while closed and reopens it", async () => {
-    const makeLifecycle = (deleteOpen: boolean): UseSessionLifecycleActionsResult => ({
-      actions: SESSION_ACTIONS,
-      batchResults: [],
-      deleteDialog: {
-        open: deleteOpen,
-        session: SESSIONS[0]!,
-        sessions: [SESSIONS[0]!],
-        results: undefined,
-        onRetry: vi.fn(),
-        isDeleting: false,
-        processCount: 0,
-        childSessions: undefined,
-        sideChats: false,
-        onOpenChange: vi.fn(),
-        onConfirm: vi.fn(),
-      },
-      processDialog: {
-        open: false,
-        action: "stop",
-        sessionCount: 0,
-        processCount: 0,
-        ports: [],
-        onOpenChange: vi.fn(),
-        onChoose: vi.fn(),
-      },
-      renameDialog: {
-        open: false,
-        session: null,
-        isRenaming: false,
-        onOpenChange: vi.fn(),
-        onConfirm: vi.fn(),
-      },
-      laterDialog: {
-        open: false,
-        sessions: [],
-        isMoving: false,
-        onOpenChange: vi.fn(),
-        onConfirm: vi.fn(),
-      },
-    });
     const renderHost = (deleteOpen: boolean) => (
       <TestShell value={createShell()}>
         <OsSessionsDialogHost
@@ -228,6 +243,68 @@ describe("OsSessionsModal", () => {
     view.rerender(renderHost(true));
     expect(screen.getByTestId("session-delete-dialog-host")).toBe(dialog);
     expect(dialog).toHaveAttribute("data-open", "true");
+  });
+
+  it("Should keep the shell when a session dialog fails", async () => {
+    // React reports the contained failure.
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    onTestFinished(() => report.mockRestore());
+    const lifecycle = makeLifecycle(false);
+    const onOpenChange = vi.fn();
+    render(
+      <TestShell value={createShell()}>
+        <p>Conversation</p>
+        <OsSessionsDialogHost
+          open={false}
+          onOpenChange={vi.fn()}
+          disconnected={false}
+          view={listView()}
+          currentWorkspaceId="workspace-1"
+          onNewSession={vi.fn()}
+          lifecycle={{
+            ...lifecycle,
+            laterDialog: { ...lifecycle.laterDialog, open: true, onOpenChange },
+          }}
+        />
+      </TestShell>
+    );
+
+    const recovery = await screen.findByRole("dialog", { name: "This dialog couldn't open" });
+    expect(screen.getByText("Conversation")).toBeInTheDocument();
+    fireEvent.click(within(recovery).getByRole("button", { name: "Close" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("Should mount the catalog on the first open and keep it mounted after a close", async () => {
+    const shell = createShell();
+    const view = listView();
+    const lifecycle = makeLifecycle(false);
+    const renderHost = (open: boolean) => (
+      <TestShell value={shell}>
+        <OsSessionsDialogHost
+          open={open}
+          onOpenChange={vi.fn()}
+          disconnected={false}
+          view={view}
+          currentWorkspaceId="workspace-1"
+          onNewSession={vi.fn()}
+          lifecycle={{
+            ...lifecycle,
+            deleteDialog: { ...lifecycle.deleteDialog, session: null },
+          }}
+        />
+      </TestShell>
+    );
+    const host = render(renderHost(false));
+    expect(screen.queryByTestId("os-sessions-derive-host")).not.toBeInTheDocument();
+
+    host.rerender(renderHost(true));
+    expect(await screen.findByTestId("os-sessions-modal")).toBeInTheDocument();
+    const mounted = screen.getByTestId("os-sessions-derive-host");
+
+    host.rerender(renderHost(false));
+    await waitFor(() => expect(screen.queryByTestId("os-sessions-modal")).not.toBeInTheDocument());
+    expect(screen.getByTestId("os-sessions-derive-host")).toBe(mounted);
   });
 
   it.each([
@@ -430,7 +507,7 @@ describe("OsSessionsModal", () => {
       </TestShell>
     );
 
-    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.type(filter, "scrape");
     expect(screen.getAllByTestId("os-sessions-modal-session-session-1")).not.toHaveLength(0);
     expect(screen.getAllByTestId("os-sessions-modal-session-session-child")).not.toHaveLength(0);
@@ -445,7 +522,7 @@ describe("OsSessionsModal", () => {
     const shell = createShell();
     renderModal(shell);
 
-    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.type(filter, "web");
     expect(screen.getAllByTestId("os-sessions-modal-session-session-1")).not.toHaveLength(0);
     expect(screen.getAllByTestId("os-sessions-modal-session-session-2")).not.toHaveLength(0);
@@ -455,14 +532,14 @@ describe("OsSessionsModal", () => {
     expect(screen.getAllByTestId("os-sessions-modal-session-session-3")).not.toHaveLength(0);
   });
 
-  it("Should name the active profile in filtered and archived empty states", async () => {
+  it("Should name the text that nothing matches, and the active profile when the archive is empty", async () => {
     const shell = createShell();
     renderModal(shell, true, listView({ scopeLabel: "marketing" }));
 
-    fireEvent.change(screen.getByLabelText("Filter sessions"), {
+    fireEvent.change(screen.getByLabelText("Search sessions"), {
       target: { value: "does-not-exist" },
     });
-    expect(screen.getByText("No matching sessions in marketing yet.")).toBeInTheDocument();
+    expect(screen.getByText("No sessions match “does-not-exist”")).toBeInTheDocument();
 
     renderModal(
       createShell(),
@@ -787,5 +864,82 @@ describe("OsSessionsModal", () => {
 
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByTestId("os-sessions-modal")).toBeInTheDocument();
+  });
+
+  it("Should isolate a failing project group with a retry control while healthy projects render", async () => {
+    const healthy = session({
+      id: "session-healthy",
+      name: "Healthy workspace session",
+      workspace_id: "ws-healthy",
+    });
+    vi.stubGlobal(
+      "fetch",
+      createMswFetch(() => [
+        http.get("*/api/sessions", ({ request }) => {
+          const workspaceId = new URL(request.url).searchParams.get("workspace_id");
+          if (workspaceId === "ws-unreachable") {
+            return HttpResponse.json({ error: "workspace unreachable" }, { status: 500 });
+          }
+          if (workspaceId === "ws-healthy") {
+            return HttpResponse.json({
+              sessions: [healthy],
+              page: { has_more: false, limit: 25, next_cursor: null, total: 1 },
+            });
+          }
+          return HttpResponse.json({
+            sessions: [],
+            page: { has_more: false, limit: 25, next_cursor: null, total: 0 },
+          });
+        }),
+      ])
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const names = new Map([
+      ["ws-healthy", "attention-healthy"],
+      ["ws-unreachable", "attention-unreachable"],
+    ]);
+    const group = (workspaceId: string): SessionListGroupSpec => ({
+      key: `project:${workspaceId}`,
+      kind: "project",
+      badge: workspaceBadgeIdentity(workspaceId, names),
+      total: 1,
+      working: 0,
+      needsYou: 0,
+      instancesNeedingAttention: 0,
+      scope: { kind: "project", workspaceId },
+      lens: { profile: "default" },
+      pair: { workspaceId, profile: "default" },
+    });
+    const view = listView({
+      groupBy: "project",
+      groupByOptions: ["none", "project"],
+      groups: [group("ws-healthy"), group("ws-unreachable")],
+    });
+
+    renderModal(createShell(), true, view, vi.fn(), []);
+
+    expect(
+      await screen.findByTestId("os-sessions-modal-group-project:ws-unreachable-retry")
+    ).toBeVisible();
+    expect(screen.getByText(/Couldn’t load sessions/)).toBeVisible();
+    expect(await screen.findByTestId("os-sessions-modal-session-session-healthy")).toBeVisible();
+  });
+
+  it("Should render an unreporting session badge honestly as unknown", () => {
+    const unreported = session({
+      id: "session-unreported",
+      name: "Unreporting provider",
+      badge: "provider-state-unreported" as SessionPayload["badge"],
+    });
+
+    renderModal(createShell(), true, listView(), vi.fn(), [unreported]);
+
+    const row = screen.getByTestId("os-sessions-modal-session-session-unreported");
+    const badge = within(row).getByRole("img");
+    expect(badge).toHaveAttribute("aria-label", "Session badge: unknown");
+    expect(badge).toHaveAttribute("data-badge", "unknown");
   });
 });

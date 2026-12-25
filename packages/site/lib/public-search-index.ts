@@ -1,38 +1,21 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
+import { sitePath } from "@/lib/site-locale";
+import { getDocsShell } from "@/lib/docs-shell";
 import type { AdvancedIndex } from "fumadocs-core/search/server";
-import { allPosts, type Post } from "@/lib/blog";
-import { loadChangelogReleases } from "@/lib/changelog/github-client";
-import type { ChangelogRelease } from "@/lib/changelog/types";
 import { docsGroupForUrl } from "@/lib/docs-navigation";
-import { bundledExtensions } from "@/lib/marketplace-bundled";
-import { bundledExtensionDescription, MARKETPLACE_DESCRIPTION } from "@/lib/marketplace-copy";
-import { extensionEntries, marketplaceEntryPath, installCommand } from "@/lib/marketplace-catalog";
-import {
-  marketplacePluginPath,
-  marketplacePlugins,
-  pluginDisplayName,
-  pluginSearchCommand,
-} from "@/lib/marketplace-plugins";
+import { apiSearchData } from "@/lib/api-reference-markdown";
 import { sdkSearchData } from "@/lib/sdk-reference-markdown";
-import { docsSource } from "@/lib/source";
+import { docsFor } from "@/lib/localized-source";
 
 type SearchPage = {
   url: string;
   data: {
     title: string;
     description?: string;
+    _exports?: { rawSource?: unknown };
     structuredData: AdvancedIndex["structuredData"];
   };
-};
-
-type TocEntry = {
-  title: string;
-  url: string;
-  items?: TocEntry[];
-};
-
-type TocHeading = {
-  id: string;
-  title: string;
 };
 
 const DOC_PATH_LABELS: Readonly<Record<string, string>> = {
@@ -51,13 +34,6 @@ function byURL(left: { url: string }, right: { url: string }): number {
 
 function sortedByURL<T extends { url: string }>(items: T[]): T[] {
   return items.toSorted(byURL);
-}
-
-function joinContent(...parts: Array<string | undefined>): string {
-  return parts
-    .map(part => part?.trim())
-    .filter((part): part is string => Boolean(part))
-    .join("\n\n");
 }
 
 function formatDocPathSegment(segment: string): string {
@@ -81,184 +57,37 @@ function buildDocBreadcrumbs(url: string): string[] {
     .map(segment => (segment === "docs" ? docsGroupForUrl(url) : formatDocPathSegment(segment)));
 }
 
-function slugFromHash(hashURL: string, fallback: string): string {
-  const hash = hashURL.startsWith("#") ? hashURL.slice(1) : hashURL.split("#")[1];
-  if (hash && hash.length > 0) {
-    return hash;
-  }
-
-  return fallback
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function flattenToc(entries: TocEntry[]): TocHeading[] {
-  const flat: TocHeading[] = [];
-  for (const entry of entries) {
-    const id = slugFromHash(entry.url, entry.title);
-    flat.push({ id, title: entry.title });
-
-    if (entry.items?.length) {
-      flat.push(...flattenToc(entry.items));
-    }
-  }
-  return flat;
-}
-
-function buildDocIndexes(pages: SearchPage[]): AdvancedIndex[] {
+function buildDocIndexes(pages: SearchPage[], locale: Locale): AdvancedIndex[] {
   // Tag = the D14 sidebar group of the page, so search results mirror the sidebar IA.
-  return sortedByURL(pages).map(page => ({
-    title: page.data.title,
-    description: page.data.description,
-    structuredData: sdkSearchData(page.url, page.data.structuredData),
-    id: page.url,
-    url: page.url,
-    breadcrumbs: buildDocBreadcrumbs(page.url),
-    tag: docsGroupForUrl(page.url),
-  }));
+  const shell = locale === "pt-BR" ? getDocsShell(locale) : undefined;
+  return sortedByURL(pages).map(page => {
+    const place = shell?.byUrl.get(page.url);
+    const rawSource = page.data._exports?.rawSource;
+    const tag = shell
+      ? (place?.section?.label ?? m.site_meta_docs({}, { locale }))
+      : docsGroupForUrl(page.url);
+    return {
+      title: page.data.title,
+      description: page.data.description,
+      structuredData:
+        page.url.startsWith("/docs/api/") && typeof rawSource === "string"
+          ? apiSearchData(rawSource, page.data.structuredData, locale)
+          : sdkSearchData(page.url, page.data.structuredData, locale),
+      id: page.url,
+      url: page.url,
+      breadcrumbs: shell
+        ? [tag, ...(place?.trail.map(node => node.name) ?? [])]
+        : buildDocBreadcrumbs(page.url),
+      tag,
+    };
+  });
 }
 
-function buildPostStructuredData(post: Post): AdvancedIndex["structuredData"] {
-  const headings = flattenToc(post.toc);
-
-  return {
-    headings: headings.map(heading => ({
-      id: heading.id,
-      content: heading.title,
-    })),
-    contents: [
-      {
-        heading: undefined,
-        content: joinContent(post.description, post.excerpt),
-      },
-      ...headings.map(heading => ({
-        heading: heading.id,
-        content: heading.title,
-      })),
-    ],
-  };
-}
-
-function buildPostIndexes(posts: Post[]): AdvancedIndex[] {
-  return sortedByURL(posts.map(post => ({ ...post, url: post.permalink }))).map(post => ({
-    id: post.permalink,
-    title: post.title,
-    description: post.description,
-    breadcrumbs: ["Blog"],
-    tag: "Blog",
-    structuredData: buildPostStructuredData(post),
-    url: post.permalink,
+/** The documentation pages: the search palette of the docs is the only reader of this index. */
+export function buildPublicSearchIndexes(locale: Locale = "en"): AdvancedIndex[] {
+  return buildDocIndexes(docsFor(locale).getPages(), locale).map(item => ({
+    ...item,
+    id: sitePath(item.id, locale),
+    url: sitePath(item.url, locale),
   }));
-}
-
-function buildReleaseStructuredData(release: ChangelogRelease): AdvancedIndex["structuredData"] {
-  return {
-    headings: release.headings.map(heading => ({
-      id: heading.id,
-      content: heading.label,
-    })),
-    contents: [{ heading: undefined, content: joinContent(release.summary, release.body) }],
-  };
-}
-
-function buildReleaseIndexes(releases: ChangelogRelease[]): AdvancedIndex[] {
-  return sortedByURL(
-    releases.map(release => ({
-      ...release,
-      url: `/changelog/${encodeURIComponent(release.version)}`,
-    }))
-  ).map(release => ({
-    id: release.url,
-    title: release.version,
-    description: release.summary,
-    breadcrumbs: ["Changelog"],
-    tag: "Changelog",
-    structuredData: buildReleaseStructuredData(release),
-    url: release.url,
-  }));
-}
-
-function buildMarketplaceIndexes(): AdvancedIndex[] {
-  const overview: AdvancedIndex = {
-    id: "/marketplace",
-    url: "/marketplace",
-    title: "Marketplace",
-    description: MARKETPLACE_DESCRIPTION,
-    breadcrumbs: ["Marketplace"],
-    tag: "Marketplace",
-    structuredData: { headings: [], contents: [] },
-  };
-
-  const entries = extensionEntries.map<AdvancedIndex>(entry => ({
-    id: marketplaceEntryPath(entry),
-    url: marketplaceEntryPath(entry),
-    title: entry.name,
-    description: entry.description,
-    breadcrumbs: ["Marketplace"],
-    tag: "Marketplace",
-    structuredData: {
-      headings: [],
-      contents: [
-        { heading: undefined, content: joinContent(entry.description, installCommand(entry)) },
-      ],
-    },
-  }));
-
-  const plugins = marketplacePlugins.map<AdvancedIndex>(entry => ({
-    id: marketplacePluginPath(entry),
-    url: marketplacePluginPath(entry),
-    title: pluginDisplayName(entry.plugin),
-    description: entry.plugin.description ?? "",
-    breadcrumbs: ["Marketplace"],
-    tag: "Marketplace",
-    structuredData: {
-      headings: [],
-      contents: [
-        {
-          heading: undefined,
-          content: joinContent(entry.plugin.description ?? "", pluginSearchCommand(entry)),
-        },
-      ],
-    },
-  }));
-
-  const bundled = bundledExtensions.map<AdvancedIndex>(extension => ({
-    id: extension.path,
-    url: extension.path,
-    title: `${extension.displayName} — Marketplace`,
-    description: bundledExtensionDescription(extension.description),
-    breadcrumbs: ["Marketplace"],
-    tag: "Marketplace",
-    structuredData: {
-      headings: [],
-      contents: [
-        {
-          heading: undefined,
-          content: joinContent(
-            extension.description,
-            extension.statusCommand,
-            extension.loops.map(loop => loop.name).join(", "),
-            extension.skills.join(", "),
-            extension.agents.join(", "),
-            extension.tools.map(tool => `${tool.name}: ${tool.description}`).join("\n")
-          ),
-        },
-      ],
-    },
-  }));
-
-  return [overview, ...entries, ...plugins, ...bundled];
-}
-
-export async function buildPublicSearchIndexes(): Promise<AdvancedIndex[]> {
-  const changelog = await loadChangelogReleases();
-  const releases = changelog.status === "ready" ? changelog.releases : [];
-  return [
-    ...buildDocIndexes(docsSource.getPages()),
-    ...buildMarketplaceIndexes(),
-    ...buildPostIndexes(allPosts()),
-    ...buildReleaseIndexes(releases),
-  ].toSorted(byURL);
 }

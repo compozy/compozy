@@ -1,6 +1,10 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { CommandSelect, CommandSelectShell, CommandSelectTrigger, Pill } from "@compozy/ui";
+
+import { isSingular } from "@/lib/plural";
 
 import { AgentCommandList } from "./agent-command-list";
 import type { AgentPayload } from "../types";
@@ -22,7 +26,7 @@ export function AgentCommandMultiSelect({
   agents,
   value,
   onToggle,
-  placeholder = "Select agents",
+  placeholder: placeholderProp,
   disabled,
   triggerTestId,
   triggerId,
@@ -30,6 +34,10 @@ export function AgentCommandMultiSelect({
   className,
   countTestId,
 }: AgentCommandMultiSelectProps) {
+  const locale = useLocale();
+  const placeholder =
+    placeholderProp === undefined ? m.agent_select_agents({}, { locale }) : placeholderProp;
+
   const [open, setOpen] = useState(false);
   const selectedSet = new Set(value);
   const isSelected = (agent: AgentPayload) => selectedSet.has(agent.name);
@@ -57,7 +65,11 @@ export function AgentCommandMultiSelect({
           {value.length === 0 ? (
             <span className="truncate text-muted-foreground">{placeholder}</span>
           ) : (
-            <span className="truncate text-small-body text-fg">{value.length} selected</span>
+            <span className="truncate text-small-body text-fg">
+              {isSingular(value.length, locale)
+                ? m.agent_selected_count_one({ count: value.length }, { locale })
+                : m.agent_selected_count_other({ count: value.length }, { locale })}
+            </span>
           )}
         </span>
         <Pill mono data-testid={countTestId}>
@@ -66,7 +78,7 @@ export function AgentCommandMultiSelect({
       </CommandSelectTrigger>
       <CommandSelectShell
         className="min-w-64"
-        inputPlaceholder="Search agents..."
+        inputPlaceholder={m.agent_search_agents_9({}, { locale })}
         inputProps={{ "data-testid": "agent-command-input" }}
       >
         <AgentCommandList

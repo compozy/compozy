@@ -73,6 +73,9 @@ not recorded. An upgrade preserves those markers without inferring authorship or
 
 Extensions declare required environment variable names. Bind an existing Vault reference with `compozy extension secrets bind <name> --env <key> --vault-ref <ref> --profile <profile>`, or set a value through stdin or a hidden prompt. Set, bind, list, and unset resolve and transport the selected profile; without `--profile`, they use the normal profile-resolution chain. Add `--remote-header <server>:<header>` to bind that value to one declared remote MCP header. Reads expose bound key, server, and header names only, never values or Vault references.
 
+A binding change restarts the affected subprocess, including a development link.
+Do not reload the extension to apply a binding. If you remove a required input, the instance stays inactive until configuration is complete.
+
 For client Agent Plugins, the same list and set commands accept optional secret inputs already
 referenced by MCP header templates. Use the listed key name and omit `--remote-header`. These
 credentials belong to the exact profile and extension instance. An unset input with an empty
@@ -85,7 +88,7 @@ calls such as `sessions/create` and `loops/executions/list` inherit the workspac
 explicit global scope or foreign workspace is refused. Resource calls retain their complete
 `workspace_profile` scope for resource kernel authorization. A tool approval authorizes the pending
 command without widening these scopes. Retired `tasks/*` Host API calls return `host_api_retired`
-in CompozyOS v0.9.0; manifests listing `task.read` or `task.write` load with a diagnostic warning
+in CompozyOS v0.8.5; manifests listing `task.read` or `task.write` load with a diagnostic warning
 instead of failing installation.
 
 ## Packaged Inputs And Server Auth
@@ -245,7 +248,9 @@ Every catalog entry has exactly one category id: `productivity`, `communication`
   still applies (`extension_inputs_required`, publisher consent, and name conflicts). If enabling fails after
   install, the result is still success (`201`, exit 0) with `extension.enabled: false` and
   `enable_error {error, code}`; the package stays installed. Retry with
-  `compozy extension enable <name>` / `compozy__extensions_enable`.
+  `compozy extension enable <name>` / `compozy__extensions_enable`. `extension_activation_failed`
+  (HTTP 422 on enable, update and install without `enable`) means that the extension process did not
+  start. Its message gives the redacted cause: correct that cause before the retry.
 - Setup state after Add: read input state with `compozy extension setup <name> -o json`,
   `compozy__extensions_setup {name}` or `GET /api/extensions/{name}/inputs`, servers waiting for sign-in via `compozy__mcp_auth_status`, then
   `compozy mcp auth login <server>`. Do not report a plugin as ready from install success alone.
@@ -324,6 +329,8 @@ retain that same pin. Plugins remain unverified regardless of layout or cache in
 package installs without contacting its source; missing/corrupt bytes are acquired again only if the
 live package has the same digest. `extension_source_changed` (409) requires a new listing and approval;
 `source_unreachable` (503) means the cache is unavailable and the source could not supply the package.
+For a Git repository, the error text and the `error_class` of the source name the cause:
+`repository_not_found`, `authentication_required`, `ref_not_found` or `host_unreachable`.
 Updates resolve `(source_ref, entry_id)` from installed provenance, so source renames keep identity.
 Changed bytes count as an update even when the declared version stays the same. Publication and
 rollback use the existing extension lifecycle; shared credentials and other attachments stay intact.
@@ -514,7 +521,7 @@ input. When a built-in must be removed for good, ask the operator to run the CLI
 ## Authoring And Dev Loop
 
 Authoring runs `init` → `build` → `validate` → `dev` → `reload` → `logs` → `publish`. Native tool IDs
-and risk flags live in `references/native-tools.md`; what goes in the code lives in
+and risk flags live in `references/native-tools-management.md`; what goes in the code lives in
 `references/extension-authoring.md`. CLI parity is
 `compozy extension init|build|validate|dev|reload|logs|publish`; HTTP/UDS parity is
 `POST /api/extensions/dev`, `POST /api/extensions/{name}/reload`, and
@@ -537,7 +544,9 @@ manifest, permission, and consent-area report that never executes extension code
 
 `compozy extension dev` and `compozy extension reload` build locally and send the resulting hash. The
 native `compozy__extensions_dev` and `compozy__extensions_reload` never build: call
-`compozy__extensions_build` first and pass its `generation_hash`.
+`compozy__extensions_build` first and pass its `generation_hash`. That build runs without the
+credentials of the daemon and ends after 10 minutes. If the build needs a credential, ask the
+operator to run `compozy extension build` in a shell that has it.
 
 `compozy extension publish [generation-directory] --repository <owner/name> --tag <tag> [--draft]`
 uploads that generation's archive plus its `<asset>.sha256` sidecar to a GitHub release and returns
@@ -619,7 +628,8 @@ oldest entry is gone, and unlink/relink starts a new epoch.
 
 For `compozy extension logs --follow -o jsonl`, delta lines are log entries. A reset line has
 `event: "extension_log_reset"`, `stream_epoch`, and the complete replacement `logs` array; process an
-empty array too.
+empty array too. The command connects again when the daemon restarts, and exits with code 69 after about two
+minutes without the daemon.
 
 `compozy extension dev --watch` closes the loop client-side. It polls the source tree every
 `extensions.dev.watch_interval` (default `2s`), skips `.git`, `dist`, and `node_modules`, and rebuilds
@@ -638,7 +648,7 @@ Hooks may deny, narrow, annotate, or observe. They must not bypass safety primit
 Skill-declared hooks are part of the skill contract. Keep hook declarations structured and validated, not buried in prose.
 
 The `context.pre_compact` and `context.post_compact` hooks are observation-only and match on
-`compaction_trigger` (`requested` or `agent`); see `references/runtime-operations.md`. An `AGENT.md` hook
+`compaction_trigger` (`requested` or `agent`); see `references/runtime-operations-context-usage.md`. An `AGENT.md` hook
 cannot target them, because the agent definition adds `matcher.agent_name` and the context family does
 not accept it; declare context hooks in `config.toml`, an extension manifest, or a skill. The retired
 matcher keys `compaction_reason` and `compaction_strategy` are rejected in v0.6.1 in every

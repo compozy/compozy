@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/cloud/auth"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -66,7 +68,13 @@ func (h authRoutes) enroll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h authRoutes) refresh(w http.ResponseWriter, r *http.Request) {
-	out, err := h.service.Refresh(r.Context(), auth.RequestDeviceProof(r))
+	var input remoteproto.DeviceRefreshRequest
+	if r.ContentLength != 0 && !decodeAuthRequest(w, r, &input) {
+		return
+	}
+	proof := auth.RequestDeviceProof(r)
+	proof.RotationID = input.RotationID
+	out, err := h.service.Refresh(r.Context(), proof)
 	writeAuthResult(w, out, err)
 }
 
@@ -99,6 +107,7 @@ func writeAuthResult(w http.ResponseWriter, value any, err error) {
 func WriteAuthError(w http.ResponseWriter, err error) {
 	f, ok := errors.AsType[*auth.Failure](err)
 	if !ok {
+		slog.Warn("Cloud authentication failed", "cause", observe.ErrorClass(err))
 		writeUnavailable(w)
 		return
 	}
@@ -128,6 +137,9 @@ func RequireDevice(authenticator DeviceAuthenticator, limiter *AccountLimiter, n
 	}, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal, err := authenticator.AuthenticateDevice(r)
+		if err == nil {
+			err = AdmitMobileOperation(principal.Kind, r.Pattern)
+		}
 		if err != nil {
 			WriteAuthError(w, err)
 			return

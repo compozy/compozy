@@ -57,6 +57,7 @@ type lifecycleRecord struct {
 	Message        string   `json:"message"`
 	Recommendation string   `json:"recommendation,omitempty"`
 	DaemonStopped  bool     `json:"daemon_stopped,omitzero"`
+	ServiceRemoved bool     `json:"service_removed,omitzero"`
 	Removed        []string `json:"removed,omitempty"`
 	Purged         bool     `json:"purged,omitzero"`
 }
@@ -77,12 +78,15 @@ func requireUnmanagedForMutation(deps commandDeps, action string) error {
 	if !state.Managed {
 		return nil
 	}
-	return fmt.Errorf(
-		"cli: CompozyOS is managed by %s; refusing to %s through this binary. %s",
-		state.Manager,
-		strings.TrimSpace(action),
-		managedRecommendation(state.Manager, action),
-	)
+	return &cliContextError{render: func(format OutputFormat) string {
+		const message = "cli: CompozyOS is managed by %s; refusing to %s through this binary. %s"
+		return fmt.Sprintf(
+			format.label(message),
+			state.Manager,
+			format.label(strings.TrimSpace(action)),
+			format.label(managedRecommendation(state.Manager, action)),
+		)
+	}}
 }
 
 func managedRecommendation(manager string, action string) string {
@@ -149,10 +153,10 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if purge && !force {
-				return errors.New("cli: --purge requires --force to remove CompozyOS home data")
+				return cliErrorf("cli: --purge requires --force to remove CompozyOS home data")
 			}
 
-			runtime, err := loadRuntimeContext(deps)
+			runtime, err := loadRepairRuntimeContext(deps)
 			if err != nil {
 				return err
 			}
@@ -170,6 +174,14 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 			}
 			record.DaemonStopped = stopped
 
+			record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
+			if err != nil {
+				return err
+			}
+			if err := waitForDaemonRelease(cmd.Context(), deps, runtime); err != nil {
+				return err
+			}
+
 			removed, err := removeRuntimeArtifacts(runtime.HomePaths)
 			if err != nil {
 				return err
@@ -178,7 +190,7 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 
 			if purge {
 				if err := os.RemoveAll(runtime.HomePaths.HomeDir); err != nil {
-					return fmt.Errorf("cli: purge CompozyOS home %q: %w", runtime.HomePaths.HomeDir, err)
+					return wrapCLIError("cli: purge CompozyOS home %q", err, runtime.HomePaths.HomeDir)
 				}
 				record.Purged = true
 			}
@@ -204,11 +216,11 @@ func stopDaemonForUninstall(ctx context.Context, deps commandDeps, runtime *runt
 	if !running {
 		return false, nil
 	}
-	if err := deps.signalProcess(info.PID, syscall.SIGTERM); err != nil {
+	if _, err := requestDaemonStop(ctx, deps, runtime.HomePaths, info.PID); err != nil {
 		if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
 			return true, nil
 		}
-		return false, fmt.Errorf("cli: stop daemon for uninstall: %w", err)
+		return false, wrapCLIError("cli: stop daemon for uninstall", err)
 	}
 	if _, err := waitForDaemonStop(ctx, deps, runtime, info); err != nil {
 		return false, err
@@ -247,32 +259,35 @@ func removeFileIfExists(path string) (bool, error) {
 	case errors.Is(err, os.ErrNotExist):
 		return false, nil
 	default:
-		return false, fmt.Errorf("cli: remove runtime artifact %q: %w", trimmed, err)
+		return false, wrapCLIError("cli: remove runtime artifact %q", err, trimmed)
 	}
 }
 
 func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
-	rows := []keyValue{
-		{Label: lifecycleStatusValue, Value: stringOrDash(record.Status)},
-		{Label: lifecycleManagedValue, Value: fmt.Sprintf("%t", record.Managed)},
-		{Label: lifecycleManagerValue, Value: stringOrDash(record.Manager)},
-		{Label: "Home", Value: stringOrDash(record.HomeDir)},
-		{Label: lifecycleMessageValue, Value: stringOrDash(record.Message)},
-	}
-	if record.Recommendation != "" {
-		rows = append(rows, keyValue{Label: "Recommendation", Value: record.Recommendation})
-	}
-	if record.DaemonStopped {
-		rows = append(rows, keyValue{Label: "Daemon Stopped", Value: toolBoolTrue})
-	}
-	if len(record.Removed) > 0 {
-		rows = append(rows, keyValue{Label: "Removed", Value: strings.Join(record.Removed, ", ")})
-	}
-	rows = append(rows, keyValue{Label: "Purged", Value: fmt.Sprintf("%t", record.Purged)})
-
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: lifecycleStatusValue, Value: stringOrDash(humanLabel(record.Status))},
+				{Label: lifecycleManagedValue, Value: humanBool(record.Managed)},
+				{Label: lifecycleManagerValue, Value: stringOrDash(record.Manager)},
+				{Label: "Home", Value: stringOrDash(record.HomeDir)},
+				{Label: lifecycleMessageValue, Value: stringOrDash(humanLabel(record.Message))},
+			}
+			if record.Recommendation != "" {
+				rows = append(rows, keyValue{Label: "Recommendation", Value: humanLabel(record.Recommendation)})
+			}
+			if record.DaemonStopped {
+				rows = append(rows, keyValue{Label: "Daemon Stopped", Value: humanBool(true)})
+			}
+			if record.ServiceRemoved {
+				rows = append(rows, keyValue{Label: "Service Removed", Value: humanBool(true)})
+			}
+			if len(record.Removed) > 0 {
+				rows = append(rows, keyValue{Label: "Removed", Value: strings.Join(record.Removed, ", ")})
+			}
+			rows = append(rows, keyValue{Label: "Purged", Value: humanBool(record.Purged)})
+
 			return renderHumanSection(title, rows), nil
 		},
 		toon: func() (string, error) {
@@ -289,6 +304,7 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 					"daemon_stopped",
 					lifecycleRemovedKey,
 					"purged",
+					"service_removed",
 				},
 				[]string{
 					record.Command,
@@ -301,6 +317,7 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 					fmt.Sprintf("%t", record.DaemonStopped),
 					strings.Join(record.Removed, ", "),
 					fmt.Sprintf("%t", record.Purged),
+					fmt.Sprintf("%t", record.ServiceRemoved),
 				},
 			), nil
 		},
@@ -310,10 +327,10 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 func ensureWriteTargetParent(target compozyconfig.WriteTarget) error {
 	path := strings.TrimSpace(target.Path())
 	if path == "" {
-		return errors.New("cli: config write target path is required")
+		return cliErrorf("cli: config write target path is required")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("cli: create config write target directory %q: %w", filepath.Dir(path), err)
+		return wrapCLIError("cli: create config write target directory %q", err, filepath.Dir(path))
 	}
 	return nil
 }

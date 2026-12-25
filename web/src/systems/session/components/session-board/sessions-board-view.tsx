@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -43,6 +45,8 @@ export interface SessionsBoardViewProps {
   ) => ReactNode;
   /** One computer band per enabled computer under Separate (`F13`). */
   renderBand?: (band: SessionsBoardComputerBand, row: SessionsBoardRow, rank: number) => ReactNode;
+  /** Dynamic label-column board replacing runtime status columns when `Columns` selects a label group. */
+  labelColumns?: ReactNode;
 }
 
 /**
@@ -60,6 +64,7 @@ export function SessionsBoardView({
   header,
   renderLane,
   renderBand,
+  labelColumns,
 }: SessionsBoardViewProps) {
   const row: SessionsBoardRow = {
     actions,
@@ -74,7 +79,9 @@ export function SessionsBoardView({
     <div className={SESSIONS_BOARD_FRAME} data-testid="sessions-board">
       <div className={SESSIONS_BOARD_SCROLLER}>
         {header}
-        {bands !== null ? (
+        {labelColumns !== undefined ? (
+          labelColumns
+        ) : bands !== null ? (
           <div className={cn(SESSIONS_BOARD_LANES, "gap-4")} data-testid="sessions-board-bands">
             {bands.map((band, index) => renderBand?.(band, row, index))}
           </div>
@@ -112,14 +119,16 @@ export function SessionsBoardView({
 
 /** The saved project order failed to load: the retry shows in every state of the lanes. */
 function SessionsBoardLayoutWarning({ error }: { error: SessionsBoardModel["layoutError"] }) {
+  const locale = useLocale();
+
   if (!error) return null;
   return (
     <Alert className="mb-2 w-auto px-2.5 py-2" role="status" variant="warning">
       <TriangleAlert aria-hidden="true" />
-      <AlertDescription>Couldn&rsquo;t load folders.</AlertDescription>
+      <AlertDescription>{m.session_board_couldnt_load_folders({}, { locale })}</AlertDescription>
       <AlertActions>
         <Button onClick={error.retry} size="xs" type="button" variant="secondary">
-          Retry
+          {m.session_board_retry({}, { locale })}
         </Button>
       </AlertActions>
     </Alert>
@@ -135,15 +144,30 @@ function SessionsBoardLanes({
   row: SessionsBoardRow;
   renderLane: SessionsBoardViewProps["renderLane"];
 }) {
+  const locale = useLocale();
+
   if (board.lanesError) return <SessionsBoardLanesFailure onRetry={board.lanesError.retry} />;
   if (board.lanesLoading) return <SessionsBoardLanesSkeleton />;
+  if (board.lanesDenied) {
+    if (board.failedComputers?.some(item => item.denied)) return null;
+    return (
+      <p
+        className="px-3 py-8 text-center text-small-body text-muted-foreground"
+        data-testid="sessions-board-lanes-denied"
+        role="status"
+      >
+        {m.session_board_access_to_sessions_on({}, { locale })} {board.lanesDenied.computerName}{" "}
+        {m.session_board_was_denied({}, { locale })}
+      </p>
+    );
+  }
   if (board.lanes === null || board.lanes.length === 0) {
     return (
       <p
         className="px-3 py-8 text-center text-small-body text-muted-foreground"
         data-testid="sessions-board-lanes-empty"
       >
-        No sessions yet.
+        {m.session_board_no_sessions_yet({}, { locale })}
       </p>
     );
   }

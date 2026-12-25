@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -9,21 +8,24 @@ import (
 )
 
 const (
-	configShellKey           = "shell"
-	configShellSessionsKey   = "sessions"
-	configShellComputersKey  = "computers"
-	configShellSortKey       = "sort"
-	configShellAppearanceKey = "appearance"
-	configShellUIFontKey     = "ui_font"
-	configShellMonoFontKey   = "mono_font"
-	configShellTextSizeKey   = "text_size"
-	configShellSpacingKey    = "letter_spacing"
+	configShellPathUnsupported = "cli: unsupported shell config path %q"
+	configShellKey             = "shell"
+	configShellSessionsKey     = "sessions"
+	configShellComputersKey    = "computers"
+	configShellAlwaysOnKey     = "always_on"
+	configShellSortKey         = "sort"
+	configShellAppearanceKey   = "appearance"
+	configShellUIFontKey       = "ui_font"
+	configShellMonoFontKey     = "mono_font"
+	configShellTextSizeKey     = "text_size"
+	configShellSpacingKey      = "letter_spacing"
 )
 
 func shellConfigSetPathKinds() map[string]configSetValueKind {
 	return map[string]configSetValueKind{
 		"shell.sessions.group_by": configSetString,
 		configShellKey + "." + configShellSessionsKey + "." + configShellComputersKey:  configSetString,
+		configShellKey + "." + configShellSessionsKey + "." + configShellAlwaysOnKey:   configSetString,
 		configShellKey + "." + configShellSessionsKey + "." + configShellSortKey:       configSetString,
 		configShellKey + "." + configShellSessionsKey + "." + automationScopeKey:       configSetString,
 		configShellKey + "." + configShellAppearanceKey + "." + configShellUIFontKey:   configSetString,
@@ -36,12 +38,11 @@ func shellConfigSetPathKinds() map[string]configSetValueKind {
 func applyShellConfigValue(cfg *compozyconfig.ShellConfig, path []string, value any) error {
 	if cfg == nil || len(path) != 3 || path[0] != configShellKey ||
 		(path[1] != configShellSessionsKey && path[1] != configShellAppearanceKey) {
-		return fmt.Errorf("cli: unsupported shell config path %q", strings.Join(path, "."))
+		return cliErrorf(configShellPathUnsupported, strings.Join(path, "."))
 	}
 	text, ok := value.(string)
 	if !ok {
-		return fmt.Errorf(
-			"cli: config set %q expects a string, got %T",
+		return cliErrorf("cli: config set %q expects a string, got %T",
 			strings.Join(path, "."),
 			value,
 		)
@@ -56,12 +57,15 @@ func applyShellConfigValue(cfg *compozyconfig.ShellConfig, path []string, value 
 	case configShellComputersKey:
 		cfg.Sessions.Computers = compozyconfig.ShellSessionComputers(text)
 		cfg.Sessions.ComputersExplicit = true
+	case configShellAlwaysOnKey:
+		cfg.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOn(text)
+		cfg.Sessions.AlwaysOnExplicit = true
 	case configShellSortKey:
 		cfg.Sessions.Sort = compozyconfig.ShellSessionSort(text)
 	case automationScopeKey:
 		cfg.Sessions.Scope = compozyconfig.ShellSessionScope(text)
 	default:
-		return fmt.Errorf("cli: unsupported shell config path %q", strings.Join(path, "."))
+		return cliErrorf(configShellPathUnsupported, strings.Join(path, "."))
 	}
 	return cfg.Validate()
 }
@@ -81,7 +85,7 @@ func applyShellAppearanceValue(cfg *compozyconfig.ShellConfig, path []string, va
 		cfg.Appearance.LetterSpacing = compozyconfig.ShellLetterSpacing(value)
 		cfg.Appearance.LetterSpacingExplicit = true
 	default:
-		return fmt.Errorf("cli: unsupported shell config path %q", strings.Join(path, "."))
+		return cliErrorf(configShellPathUnsupported, strings.Join(path, "."))
 	}
 	return cfg.Validate()
 }
@@ -114,6 +118,8 @@ func settingsShellUpdatePayload(cfg compozyconfig.ShellConfig, path []string) co
 		sessions.GroupBy = contract.SettingsShellSessionGroupBy(cfg.Sessions.GroupBy)
 	case configShellComputersKey:
 		sessions.Computers = new(contract.SettingsShellSessionComputers(cfg.Sessions.Computers))
+	case configShellAlwaysOnKey:
+		sessions.AlwaysOn = new(contract.SettingsShellSessionAlwaysOn(cfg.Sessions.AlwaysOn))
 	}
 	return contract.SettingsShellPayload{Sessions: sessions}
 }

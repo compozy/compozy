@@ -10,7 +10,7 @@ export function usePaletteGridVirtualizer(
   "use no memo";
 
   // react-doctor-disable-next-line react-hooks-js/incompatible-library -- `use no memo` isolates TanStack Virtual's mutable measurement state in this hook.
-  return useVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
     getItemKey: index => rows[index]?.key ?? index,
@@ -18,4 +18,11 @@ export function usePaletteGridVirtualizer(
     overscan: 4,
     useFlushSync: false,
   });
+  // The instance keeps its identity while its items change, so a compiled grid would keep the
+  // items of its first render. They are read here.
+  return {
+    virtualizer,
+    items: virtualizer.getVirtualItems(),
+    totalSize: virtualizer.getTotalSize(),
+  };
 }

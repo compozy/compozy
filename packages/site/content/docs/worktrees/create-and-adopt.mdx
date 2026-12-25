@@ -47,7 +47,23 @@ is:
 
 Use `--branch <branch>` to choose the new branch, `--existing-branch <branch>` to attach an existing
 branch, or `--path <absolute-path>` to override managed placement. A new branch base resolves from
-`--base`, the repository's remote default, then the current branch.
+`--base`, the default branch of the remote, then the current branch.
+
+CompozyOS does not contact the remote. It uses the state of the last `git fetch`:
+
+- The base is the remote branch, such as `origin/main`, when your local `main` has no commits of its own
+  or does not exist.
+- The base is your local `main` when it has commits that the remote does not have.
+
+Your local `main` does not move. Run `git fetch` first when the work needs the newest commits. When no
+remote is named `origin` and the repository has only one remote, CompozyOS uses that remote.
+
+A name with accents keeps its letters. `Correção de frete` becomes `correcao-de-frete` in the branch and
+in the path.
+
+A new branch does not track a base that has another name, such as `origin/main`. Its first push creates
+`origin/<branch>` and sets it as the upstream. To bring in later changes of the base, name it, for
+example `git pull origin main`.
 
 ### 3. Wait for readiness
 
@@ -84,10 +100,37 @@ compozy worktree dismiss feature-auth --workspace . -o json
 The checkout runs under `worktrees.checkout_timeout` (default `15m`). If a very large repository
 reports `checkout exceeded worktrees.checkout_timeout`, raise it and create the Worktree again.
 
+The checkout above is always a plain Git checkout. Only child checkouts that start from the caller's
+commit, such as `own` Swarm members, can
+[share unchanged files](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts) with the
+caller's checkout. The same time limit applies to them.
+
 Cancel only while it is pending:
 
 ```bash
 compozy worktree cancel feature-auth --workspace . -o json
+```
+
+## Fill Git submodules
+
+Git leaves submodule folders empty in a new Worktree, and CompozyOS does not fill them. The Worktree
+details and `compozy worktree inspect` name each submodule folder that has files in your project folder
+and none in the Worktree. The JSON field is `empty_submodules`.
+
+To get the files, run this command in the Worktree:
+
+```bash
+git submodule update --init --recursive
+```
+
+To fill the submodules of each new Worktree, add the command to
+[`setup_command`](/docs/worktrees/configuration#worktree-fields).
+
+Git then refuses a normal removal of the Worktree, also when the submodules have no changes. Push the work
+that you want to keep, also the work in each submodule. Then remove the Worktree with force:
+
+```bash
+compozy worktree remove feature-auth --workspace . --force -o json
 ```
 
 ## Use the checkout in an existing session

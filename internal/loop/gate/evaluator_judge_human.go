@@ -61,8 +61,11 @@ func (e *Evaluator) evaluateAgentJudge(
 		Rubric:          rubric,
 		Contract:        contract,
 	})
+	if _, complete := exactJSONObject(response.Raw); gateTimedOut(ctx) && (err != nil || !complete) {
+		return withJudgeTokens(timeoutResult(gate, criterion, err), response)
+	}
 	if err != nil {
-		return CriterionResult{
+		return withJudgeTokens(CriterionResult{
 			ID:      criterion.ID,
 			Type:    criterion.Type,
 			Outcome: VerdictOutcomeError,
@@ -71,7 +74,7 @@ func (e *Evaluator) evaluateAgentJudge(
 				ID:   JudgeTransportFailureIssueID,
 				Note: err.Error(),
 			}},
-		}
+		}, response)
 	}
 	if response.TokensUsed < 0 || (!response.TokensReported && response.TokensUsed != 0) {
 		return CriterionResult{
@@ -84,9 +87,17 @@ func (e *Evaluator) evaluateAgentJudge(
 			}},
 		}
 	}
-	result := parseJudgeVerdict(criterion.ID, criterion.Type, response.Raw, criterion.Metric != nil)
-	result.judgeTokensUsed = response.TokensUsed
-	result.judgeTokensReported = response.TokensReported
+	return withJudgeTokens(
+		parseJudgeVerdict(criterion.ID, criterion.Type, response.Raw, criterion.Metric != nil), response,
+	)
+}
+
+// withJudgeTokens keeps the reported token use of a judge, also when the judge gave no usable verdict.
+func withJudgeTokens(result CriterionResult, response JudgeResponse) CriterionResult {
+	if response.TokensReported && response.TokensUsed >= 0 {
+		result.judgeTokensUsed = response.TokensUsed
+		result.judgeTokensReported = true
+	}
 	return result
 }
 

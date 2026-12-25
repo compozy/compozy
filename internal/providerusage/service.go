@@ -58,7 +58,16 @@ type targetState struct {
 	// accountKey is the identity this target last read, set before collecting so a clear can reach
 	// an in-flight first collection.
 	accountKey accountKey
+	// observed is the result that the last log line of this target reported.
+	observed collectionResult
 }
+
+// collectionResult is the part of a collection that an operator follows in the log.
+type collectionResult struct {
+	status Status
+	code   ErrorCode
+}
+
 type flight struct {
 	cancel   context.CancelFunc
 	done     chan struct{}

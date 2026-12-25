@@ -33,6 +33,7 @@ type DevicePrincipal struct {
 	DeviceID  remoteproto.DeviceID
 	JKT       string
 	SessionID string
+	Kind      remoteproto.DeviceKind
 }
 
 type ServiceConfig struct {
@@ -47,11 +48,16 @@ type ServiceConfig struct {
 	Billing       *billing.Service
 	Email         *email.Resend
 	Unsubscribe   *email.UnsubscribeLinks
+	// ProviderRevoker revokes stored provider credentials (Sign in with Apple) at deletion.
+	ProviderRevoker ProviderRevoker
+	// StoreCleanup is the billing hook of the store and provider deletion step.
+	StoreCleanup StoreCleanup
 }
 
 type Service struct {
 	db     *store.Store
 	config ServiceConfig
+	tokens connectorTokens
 }
 
 func NewService(db *store.Store, config ServiceConfig) *Service {

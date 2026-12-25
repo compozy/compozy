@@ -1,0 +1,52 @@
+---
+title: "compozy session folder reorder"
+description: "Definir a ordem completa das pastas"
+---
+
+## compozy session folder reorder
+
+Definir a ordem completa das pastas
+
+```
+compozy session folder reorder <folder-id>... [flags]
+```
+
+### Exemplos
+
+```
+  # Listar cada pasta uma vez, começando pela primeira
+  compozy session folder reorder sfold-b sfold-a
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para reorder
+      --workspace string   ID, nome ou caminho do workspace (padrão: diretório atual)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session folder reorder <folder-id>... -o json
+```

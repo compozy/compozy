@@ -16,7 +16,6 @@ import { fetchSessionAttentionSummary } from "../adapters/session-attention-api"
 import { fetchSessionCommands } from "../adapters/session-command-api";
 import { listSessionDescendants } from "../adapters/session-archive-api";
 import { fetchSessionOwner } from "../adapters/session-owner-api";
-import { fetchToolArtifactPage } from "../adapters/tool-artifact-api";
 import type { FetchSessionEventsParams } from "../adapters/session-api";
 import type { SessionListFilters, SessionPayload, SessionState } from "../types";
 import { catalogStreamCoveredRefetchInterval } from "./session-catalog-stream-coverage";
@@ -42,11 +41,11 @@ import {
   type ComputerId,
 } from "@/lib/computer-scope";
 import { fetchSessionAcrossProfiles, fetchSessionById } from "../adapters/session-owner-api";
+import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "./session-detail-sync";
 import { withSessionComputer, withSessionsComputer } from "./session-row-ref";
 
-const SESSION_DETAIL_STALE_TIME_MS = 2_000;
+export const SESSION_DETAIL_STALE_TIME_MS = 2_000;
 export const SESSION_OWNER_STALE_TIME_MS = 30_000;
-const TOOL_ARTIFACT_PAGE_BYTES = 64 * 1_024;
 
 /**
  * The only workspace-agnostic session key. Owner projections select a workspace but never carry
@@ -130,8 +129,15 @@ export function sessionAttentionSummaryOptions() {
 export function sessionDetailOptions(workspace: string, id: string, computerId?: ComputerId) {
   return queryOptions({
     queryKey: sessionKeys.forComputer(computerId).detail(workspace, id),
-    queryFn: async ({ signal }) =>
-      withSessionComputer(await fetchSession(workspace, id, signal, computerId), computerId),
+    queryFn: async ({ client, signal }) => {
+      const startedAt = Date.now();
+      const session = withSessionComputer(
+        await fetchSession(workspace, id, signal, computerId),
+        computerId
+      );
+      mirrorSessionDetailToScoped(client, session, computerId, { signal, startedAt });
+      return session;
+    },
     refetchInterval: query =>
       isSessionUnavailable(query.state.error)
         ? false
@@ -210,7 +216,8 @@ export function sessionClarificationsOptions(
     queryKey: sessionKeys.forComputer(computerId).clarifications(workspace, id),
     queryFn: ({ signal }) => fetchSessionClarifications(workspace, id, signal, computerId),
     staleTime: 5_000,
-    enabled: !!workspace && !!id && enabled,
+    // A User session reports an empty workspace id; the adapter routes it through `@user`.
+    enabled: !!id && enabled,
   });
 }
 
@@ -270,7 +277,7 @@ export function sessionExpiredInteractionsOptions(
       return false;
     },
     staleTime: 5_000,
-    enabled: !!workspace && !!id && (options.enabled ?? true),
+    enabled: !!id && (options.enabled ?? true),
   });
 }
 
@@ -308,7 +315,7 @@ export function sessionResolvedInteractionsOptions(
     placeholderData: (previousData, previousQuery) =>
       previousQuery && queryKeyHasScope(previousQuery.queryKey, scope) ? previousData : undefined,
     staleTime: SESSION_LIVE_REFETCH_INTERVAL_MS,
-    enabled: !!workspace && !!id && (options.enabled ?? true),
+    enabled: !!id && (options.enabled ?? true),
   });
 }
 
@@ -353,33 +360,14 @@ export {
   sessionTranscriptOutlineOptions,
   sessionTranscriptSearchOptions,
 } from "./session-transcript-options";
+export {
+  DEFAULT_CHECKPOINTS_PAGE_LIMIT,
+  DEFAULT_PREVIEW_FILES_LIMIT,
+  sessionCheckpointsOptions,
+  sessionRewindPreviewOptions,
+} from "./session-checkpoints-options";
 export { sessionInheritedTranscriptOptions } from "./session-inherited-transcript";
-
-export function sessionToolArtifactOptions(
-  workspace: string,
-  artifactURI: string,
-  enabled: boolean,
-  computerId?: ComputerId
-) {
-  return infiniteQueryOptions({
-    queryKey: sessionKeys.forComputer(computerId).toolArtifact(workspace, artifactURI),
-    queryFn: ({ pageParam, signal }) =>
-      fetchToolArtifactPage(
-        workspace,
-        artifactURI,
-        pageParam,
-        TOOL_ARTIFACT_PAGE_BYTES,
-        signal,
-        computerId
-      ),
-    initialPageParam: 0,
-    getNextPageParam: lastPage => (lastPage.eof ? undefined : lastPage.next_offset),
-    staleTime: Number.POSITIVE_INFINITY,
-    ...SESSION_WARM_CACHE_POLICY,
-    enabled: enabled && !!workspace && !!artifactURI,
-    retry: false,
-  });
-}
+export { sessionToolArtifactOptions } from "./session-cache-bounds";
 
 export function sessionRecapOptions(workspace: string, id: string, limit?: number) {
   return queryOptions({
@@ -416,13 +404,17 @@ export function sessionScopedDetailOptions(
   const { enabled = true, liveTail = true } = options;
   return queryOptions({
     queryKey: sessionKeys.forComputer(scopedComputerId).byId(id, profileKey),
-    queryFn: async ({ signal }) =>
-      withSessionComputer(
+    queryFn: async ({ client, signal }) => {
+      const startedAt = Date.now();
+      const session = withSessionComputer(
         isRemoteComputerId(scopedComputerId)
           ? await fetchSessionById(id, normalizedScope, signal, scopedComputerId)
           : await fetchSessionById(id, normalizedScope, signal),
         scopedComputerId
-      ),
+      );
+      mirrorSessionScopedToDetail(client, session, scopedComputerId, { signal, startedAt });
+      return session;
+    },
     refetchInterval: query => {
       if (!liveTail || isSessionUnavailable(query.state.error)) return false;
       return sessionDetailRefetchInterval(id, query.state.data, scopedComputerId);

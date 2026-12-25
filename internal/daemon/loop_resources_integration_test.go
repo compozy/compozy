@@ -66,28 +66,22 @@ func TestLoopSourceSyncerIntegrationShouldProjectFSPrecedence(t *testing.T) {
 			loopSyncActor(),
 			discardLogger(),
 			nil,
-			func(context.Context) ([]loopPublicationInput, error) {
-				var desired []loopPublicationInput
-				global, err := scanLoopResourceDir(ctx, homePaths.LoopsDir, looppkg.SourceUser)
+			func(context.Context) (loopDeclarations, error) {
+				userScope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+				workspaceScope := resources.ResourceScope{Kind: resources.ResourceScopeKindWorkspace, ID: "ws-1"}
+				var desired loopDeclarations
+				global, problems, err := scanLoopResourceDir(ctx, homePaths.LoopsDir, looppkg.SourceUser)
 				if err != nil {
-					return nil, err
+					return loopDeclarations{}, err
 				}
-				appendLoopResources(
-					&desired,
-					resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
-					"test/global",
-					global,
-				)
-				workspace, err := scanLoopResourceDir(ctx, workspaceLoopsDir, looppkg.SourceWorkspace)
+				desired.held = append(desired.held, heldLoops(userScope, problems)...)
+				appendLoopResources(&desired.loops, userScope, "test/global", global)
+				workspace, problems, err := scanLoopResourceDir(ctx, workspaceLoopsDir, looppkg.SourceWorkspace)
 				if err != nil {
-					return nil, err
+					return loopDeclarations{}, err
 				}
-				appendLoopResources(
-					&desired,
-					resources.ResourceScope{Kind: resources.ResourceScopeKindWorkspace, ID: "ws-1"},
-					"test/workspace/ws-1",
-					workspace,
-				)
+				desired.held = append(desired.held, heldLoops(workspaceScope, problems)...)
+				appendLoopResources(&desired.loops, workspaceScope, "test/workspace/ws-1", workspace)
 				return desired, nil
 			},
 		)
@@ -137,8 +131,8 @@ func TestLoopSourceSyncerIntegrationShouldProjectFSPrecedence(t *testing.T) {
 			loopSyncActor(),
 			discardLogger(),
 			nil,
-			func(context.Context) ([]loopPublicationInput, error) {
-				return []loopPublicationInput{
+			func(context.Context) (loopDeclarations, error) {
+				return loopDeclarations{loops: []loopPublicationInput{
 					{
 						sourceKey: "extension/market-ext/loops/extension-loop",
 						scope:     resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
@@ -149,7 +143,7 @@ func TestLoopSourceSyncerIntegrationShouldProjectFSPrecedence(t *testing.T) {
 						scope:     resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
 						spec:      userSpec,
 					},
-				}, nil
+				}}, nil
 			},
 		)
 		if err := syncer.Sync(ctx); err != nil {

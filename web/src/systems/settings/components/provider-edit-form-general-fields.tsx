@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow, FormSection, ImmutableIdentity, Input, RequiredMark } from "@compozy/ui";
 
 import type { ProviderDraft } from "../types";
@@ -18,10 +20,15 @@ interface ProviderGeneralFieldsProps {
  * is forbidden as a data display (`MODAL-STANDARD.md` § Component grammar).
  */
 export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneralFieldsProps) {
+  const locale = useLocale();
+
   const isCreate = mode === "create";
 
   return (
-    <FormSection data-testid="settings-providers-editor-basics" title="Provider basics">
+    <FormSection
+      data-testid="settings-providers-editor-basics"
+      title={m.settings_providers_provider_basics({}, { locale })}
+    >
       <div className={isCreate ? "grid gap-4 @lg/provider:grid-cols-2" : "grid gap-4"}>
         {isCreate ? (
           <ModalSettingsFieldRow
@@ -32,17 +39,20 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
                 className="w-full font-mono"
                 data-testid="settings-providers-editor-name-input"
                 onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
-                placeholder="e.g. claude"
+                placeholder={m.settings_providers_e_g_claude({}, { locale })}
                 value={draft.name}
               />
             }
             data-testid="settings-providers-editor-name"
-            description="Use a lowercase identifier."
-            help="Agent definitions and CLI flags refer to this provider by name."
-            helpLabel="About provider name"
+            description={m.settings_providers_use_a_lowercase_identifier({}, { locale })}
+            help={m.settings_providers_agent_definitions_and_cli_flags_refer_to_this(
+              {},
+              { locale }
+            )}
+            helpLabel={m.settings_providers_about_provider_name({}, { locale })}
             label={
               <>
-                Name
+                {m.settings_providers_name({}, { locale })}
                 <RequiredMark />
               </>
             }
@@ -50,8 +60,14 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
         ) : (
           <ImmutableIdentity
             data-testid="settings-providers-editor-identity"
-            hint="To use another name, create a new provider."
-            rows={[{ label: "Provider", mono: true, value: draft.name }]}
+            hint={m.settings_providers_to_use_another_name_create_a_new_provider({}, { locale })}
+            rows={[
+              {
+                label: m.settings_providers_provider({}, { locale }),
+                mono: true,
+                value: draft.name,
+              },
+            ]}
           />
         )}
 
@@ -70,8 +86,10 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
           data-testid="settings-providers-editor-display-name"
           label={
             <>
-              Display name
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              {m.settings_providers_display_name({}, { locale })}
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             </>
           }
         />
@@ -96,12 +114,12 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
         data-testid="settings-providers-editor-command"
         description={
           isCreate
-            ? "CompozyOS runs this command to start the provider."
-            : "CompozyOS runs this command at launch. Leave empty to use the default."
+            ? m.settings_providers_compozyos_runs_this_command_to_start_the_provider({}, { locale })
+            : m.settings_providers_compozyos_runs_this_command_at_launch_leave_empty({}, { locale })
         }
         label={
           <>
-            Command
+            {m.settings_providers_command({}, { locale })}
             {isCreate ? <RequiredMark /> : null}
           </>
         }

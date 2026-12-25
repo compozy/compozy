@@ -264,7 +264,10 @@ describe("session create workspace binding", () => {
     act(() => actions.result.current.openForAgent("general"));
 
     expect(store.getSnapshot().context.open).toBe(false);
-    expect(toastError).toHaveBeenCalledWith("Worktrees are not available yet. Try again.");
+    expect(toastError).toHaveBeenCalledWith(
+      "Worktrees are not available yet. Try again.",
+      expect.anything()
+    );
   });
 
   it("Should reject opening only while the destination is unsettled", () => {
@@ -282,7 +285,8 @@ describe("session create workspace binding", () => {
     expect(availability.result.current).toBe(false);
     expect(store.getSnapshot().context.open).toBe(false);
     expect(toastError).toHaveBeenCalledWith(
-      "Select an active workspace before starting a session."
+      "Select an active project before starting a session.",
+      expect.anything()
     );
   });
 

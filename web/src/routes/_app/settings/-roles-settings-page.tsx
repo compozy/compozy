@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import {
   RoleList,
   SettingsPageFrame,
@@ -11,6 +13,8 @@ import {
 const TEST_PREFIX = "settings-page-roles";
 
 export function RolesSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsRolesPage();
   useSettingsTopbar();
   const saveBarState = useSettingsSaveBarState({
@@ -38,7 +42,7 @@ export function RolesSettingsPage() {
     return (
       <div className="flex flex-1" data-testid={`${TEST_PREFIX}-empty`}>
         <SettingsPageState
-          error="No roles were returned."
+          error={m.web_routes_no_roles_were_returned({}, { locale })}
           onRetry={page.handleRetry}
           slug="roles"
           state="error"

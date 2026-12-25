@@ -1,18 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
+import { lazy, Suspense, type ReactNode } from "react";
 
 import { FileImagePreview, FileMediaPreview } from "@compozy/ui";
 import { Info } from "@compozy/ui/icons";
 
 import type { FileContentResponse, FilesRootRef } from "../adapters/files-api";
+import { useOpenFile, type OpenFile } from "../hooks/use-open-file";
 import { copyFilePath } from "../lib/copy-file-path";
 import { mediaPreviewKind, rawFileUrl, textPreviewKind } from "../lib/file-preview";
-import { FILE_TEXT_LIMIT, formatFileSize } from "../lib/format-file-size";
-import { fileViewerStale, fileViewerState, type FileViewerState } from "../lib/file-viewer-state";
-import type { FileViewerMode } from "../lib/file-preview";
+import { formatFileSize } from "@/lib/format-file-size";
+import { FILE_TEXT_LIMIT } from "../lib/file-text-limit";
+import type { FileViewerState } from "../lib/file-viewer-state";
 import type { FileViewerTarget, ViewerFindSeed } from "../lib/file-viewer-target";
-import { fileContentOptions } from "../lib/query-options";
-import { FileViewerHeader } from "./file-viewer-header";
+import { FileExitActions } from "./file-viewer-exits";
+import { FileViewerHeader, type FileViewerControls } from "./file-viewer-header";
 import {
   FileViewerBinaryState,
   FileViewerImageTooLargeState,
@@ -31,6 +34,10 @@ export interface FileViewerPaneProps {
   target: FileViewerTarget | null;
   /** Selects and scrolls the tree to the open file. */
   onRevealInTree?: (path: string) => void;
+  /** Reveals one folder of the open file's path in the tree (a breadcrumb). */
+  onRevealFolder?: (path: string) => void;
+  /** Leads the header: the Back and Forward buttons of a surface with file history. */
+  history?: ReactNode;
   /** Refetches the tree listings (the "File not found" recovery). */
   onRefreshTree?: () => void;
   /** Opens another file of the same root, such as a relative link in a Markdown preview. */
@@ -57,21 +64,29 @@ function svgSource(content: FileContentResponse): string | null {
   }
 }
 
-function TruncationNotice({ size }: { size: number }) {
+function TruncationNotice({ size, exits }: { size: number; exits: ReactNode }) {
+  const locale = useLocale();
+
   return (
-    <p
-      role="status"
-      data-testid="file-viewer-truncated"
-      className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
-    >
-      <Info aria-hidden className="size-3.5 shrink-0" />
-      Showing the first {formatFileSize(FILE_TEXT_LIMIT)} of {formatFileSize(size)}
-    </p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft ps-3 pe-2 py-1">
+      <p
+        role="status"
+        data-testid="file-viewer-truncated"
+        className="flex min-w-0 grow items-center gap-2 py-0.5 text-xs text-muted-foreground"
+      >
+        <Info aria-hidden className="size-3.5 shrink-0" />
+        {m.files_showing_the_first({}, { locale })} {formatFileSize(FILE_TEXT_LIMIT, locale)}{" "}
+        {m.files_of({}, { locale })} {formatFileSize(size, locale)}
+      </p>
+      <div className="flex shrink-0 items-center gap-1">{exits}</div>
+    </div>
   );
 }
 
 /** The latest refresh failed but the file may still exist: the text shown is the last good read. */
 function StaleNotice() {
+  const locale = useLocale();
+
   return (
     <p
       role="status"
@@ -79,72 +94,104 @@ function StaleNotice() {
       className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
     >
       <Info aria-hidden className="size-3.5 shrink-0" />
-      Couldn't refresh this file. Showing the last loaded version.
+      {m.files_couldnt_refresh_this_file_showing_the_last_loaded({}, { locale })}
     </p>
   );
 }
 
+/** The text of a file with a source view, an SVG's markup included; `null` for any other view. */
+function sourceText(state: FileViewerState, path: string): string | null {
+  if (state.kind === "text") return mediaPreviewKind(path) === null ? state.text : null;
+  if (state.kind === "image" && textPreviewKind(path) === "svg") return svgSource(state.content);
+  return null;
+}
+
+function TextNotices({
+  root,
+  path,
+  content,
+  stale,
+}: {
+  root: FilesRootRef;
+  path: string;
+  content: FileContentResponse;
+  stale: boolean;
+}) {
+  return (
+    <>
+      {stale ? <StaleNotice /> : null}
+      {content.truncated ? (
+        <TruncationNotice
+          size={content.size}
+          // The raw-bytes route never serves a sensitive file, so it has no Download.
+          exits={content.sensitive ? null : <FileExitActions root={root} path={path} quiet />}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /**
- * One open file: its content query, the sensitive gate, and the state to show. Keyed by the
- * target's nonce, so a reopened file starts gated again and old content never mixes with new.
+ * One open file: the header, and the view its content asks for. Keyed by the target's nonce, so a
+ * reopened file starts gated again and old content never mixes with new.
  */
 function OpenFileView({
   root,
   path,
   line,
+  column,
   findSeed,
   onRevealInTree,
+  onRevealFolder,
+  history,
   onRefreshTree,
   onOpenFile,
 }: {
   root: FilesRootRef;
   path: string;
   line?: number;
+  column?: number;
   findSeed?: ViewerFindSeed;
-} & Pick<FileViewerPaneProps, "onRevealInTree" | "onRefreshTree" | "onOpenFile">) {
-  const [revealed, setRevealed] = useState(false);
-  const gated = useQuery(fileContentOptions(root, path, false));
-  const reveal = useQuery({ ...fileContentOptions(root, path, true), enabled: revealed });
-  const active = revealed ? reveal : gated;
-  const state: FileViewerState = fileViewerState(active);
-  const stale = fileViewerStale(active);
-  const content = "content" in state ? state.content : undefined;
-  const header = (mode?: FileViewerMode, onModeChange?: (mode: FileViewerMode) => void) => (
-    <FileViewerHeader
-      path={path}
-      size={content?.size}
-      refreshing={active.isFetching && !active.isPending}
-      onCopyPath={() => copyFilePath(path)}
-      onRevealInTree={onRevealInTree ? () => onRevealInTree(path) : undefined}
-      onRefresh={() => void active.refetch()}
-      openIn={<OpenInButton root={root} path={path} line={line} />}
-      mode={mode}
-      onModeChange={onModeChange}
-    />
-  );
-  const media = mediaPreviewKind(path);
-  const previewKind = textPreviewKind(path);
-  const svg = state.kind === "image" && previewKind === "svg" ? svgSource(state.content) : null;
-  const text = state.kind === "text" && media === null ? state.text : svg;
+} & Omit<FileViewerPaneProps, "root" | "target">) {
+  const locale = useLocale();
+  const file = useOpenFile(root, path);
+  const { state, content } = file;
+  const text = sourceText(state, path);
+  const header = (controls: FileViewerControls = {}) => {
+    const shownLine = controls.line ?? line;
+    return (
+      <FileViewerHeader
+        root={root}
+        path={path}
+        history={history}
+        size={content?.size}
+        refreshing={file.refreshing}
+        onCopyPath={() => copyFilePath(path)}
+        onRevealFolder={onRevealFolder}
+        onRevealInTree={onRevealInTree ? () => onRevealInTree(path) : undefined}
+        onRefresh={() => void file.refresh()}
+        openIn={
+          <OpenInButton root={root} path={path} line={shownLine} selectedLine={shownLine} quiet />
+        }
+        controls={{ ...controls, line: shownLine }}
+      />
+    );
+  };
 
   if (text !== null && content) {
-    const truncated = content.truncated;
     return (
       <FileTextView
         root={root}
         path={path}
         text={text}
         content={content}
-        previewKind={truncated ? null : previewKind}
+        refreshes={file.refreshes}
+        previewKind={content.truncated ? null : textPreviewKind(path)}
         line={line}
+        column={column}
         findSeed={findSeed}
         header={header}
-        notices={
-          <>
-            {stale ? <StaleNotice /> : null}
-            {truncated ? <TruncationNotice size={content.size} /> : null}
-          </>
-        }
+        notices={<TextNotices root={root} path={path} content={content} stale={file.stale} />}
         onOpenFile={onOpenFile}
       />
     );
@@ -154,16 +201,7 @@ function OpenFileView({
     <div className="flex h-full min-h-0 flex-col">
       {header()}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-        {stateBody(state, {
-          root,
-          line,
-          path,
-          version: active.dataUpdatedAt,
-          revealing: revealed && reveal.isPending,
-          onReveal: () => setRevealed(true),
-          onRetry: () => void active.refetch(),
-          onRefreshTree,
-        })}
+        {stateBody(state, { root, path, line, file, onRefreshTree, onRevealFolder }, locale)}
       </div>
     </div>
   );
@@ -175,16 +213,27 @@ function OpenFileView({
  */
 function mediaBody(
   content: FileContentResponse,
-  props: { root: FilesRootRef; path: string; version: number }
+  props: { root: FilesRootRef; path: string; file: OpenFile }
 ) {
   const kind = mediaPreviewKind(props.path);
   if (kind === null) return null;
-  const url = rawFileUrl(props.root, props.path, props.version);
-  const fallback = <FileViewerBinaryState size={content.size} />;
+  const url = rawFileUrl(props.root, props.path, props.file.version);
+  const fallback = (
+    <FileViewerBinaryState
+      name={basename(props.path)}
+      size={content.size}
+      action={<FileExitActions root={props.root} path={props.path} />}
+    />
+  );
   if (kind === "pdf") {
     return (
       <Suspense fallback={<FileViewerLoadingState />}>
-        <FilePdfView url={url} title={basename(props.path)} fallback={fallback} />
+        <FilePdfView
+          url={url}
+          documentKey={props.path}
+          title={basename(props.path)}
+          fallback={fallback}
+        />
       </Suspense>
     );
   }
@@ -193,7 +242,6 @@ function mediaBody(
       kind={kind}
       src={url}
       title={basename(props.path)}
-      meta={formatFileSize(content.size)}
       fallback={fallback}
       data-testid={`file-viewer-${kind}`}
     />
@@ -204,21 +252,27 @@ function stateBody(
   state: FileViewerState,
   props: {
     root: FilesRootRef;
-    line?: number;
     path: string;
-    /** When the content was last read; Refresh changes it, so raw-byte views load again. */
-    version: number;
-    revealing: boolean;
-    onReveal: () => void;
-    onRetry: () => void;
+    line?: number;
+    file: OpenFile;
     onRefreshTree?: () => void;
-  }
+    onRevealFolder?: (path: string) => void;
+  },
+  locale: Locale
 ) {
+  const exits = <FileExitActions root={props.root} path={props.path} />;
+  const name = basename(props.path);
   switch (state.kind) {
     case "loading":
       return <FileViewerLoadingState />;
     case "not_found":
-      return <FileViewerNotFoundState path={props.path} onRefreshTree={props.onRefreshTree} />;
+      return (
+        <FileViewerNotFoundState
+          path={props.path}
+          onRefreshTree={props.onRefreshTree}
+          onRevealFolder={props.onRevealFolder}
+        />
+      );
     case "outside":
       return (
         <FileViewerOutsideState
@@ -230,19 +284,24 @@ function stateBody(
       return (
         <FileViewerMessageState
           testId="file-viewer-denied"
-          title="This file can't be shown"
-          description="It resolves into a protected location."
+          title={m.files_this_file_cant_be_shown({}, { locale })}
+          description={m.files_it_resolves_into_a_protected_location({}, { locale })}
         />
       );
     case "not_a_file":
-      return <FileViewerMessageState testId="file-viewer-not-a-file" title="Not a file" />;
+      return (
+        <FileViewerMessageState
+          testId="file-viewer-not-a-file"
+          title={m.files_not_a_file({}, { locale })}
+        />
+      );
     case "error":
       return (
         <FileViewerMessageState
           testId="file-viewer-error"
-          title="Couldn't read this file"
+          title={m.files_couldnt_read_this_file({}, { locale })}
           description={state.message}
-          onRetry={props.onRetry}
+          onRetry={props.file.retry}
         />
       );
     case "image":
@@ -251,8 +310,7 @@ function stateBody(
           data={state.content.image_base64 ?? ""}
           mimeType={state.content.image_mime ?? ""}
           alt={basename(props.path)}
-          meta={formatFileSize(state.content.size)}
-          fallback={<FileViewerBinaryState size={state.content.size} />}
+          fallback={<FileViewerBinaryState name={name} size={state.content.size} action={exits} />}
           data-testid="file-viewer-image"
         />
       );
@@ -260,10 +318,11 @@ function stateBody(
       // Past the inline cap the image streams from the raw-bytes route instead.
       return (
         <FileImagePreview
-          src={rawFileUrl(props.root, props.path, props.version)}
+          src={rawFileUrl(props.root, props.path, props.file.version)}
           alt={basename(props.path)}
-          meta={formatFileSize(state.content.size)}
-          fallback={<FileViewerImageTooLargeState size={state.content.size} />}
+          fallback={
+            <FileViewerImageTooLargeState name={name} size={state.content.size} action={exits} />
+          }
           data-testid="file-viewer-image"
         />
       );
@@ -271,12 +330,16 @@ function stateBody(
       return (
         <FileViewerSensitiveState
           size={state.content.size}
-          revealing={props.revealing}
-          onReveal={props.onReveal}
+          revealing={props.file.revealing}
+          onReveal={props.file.showContents}
         />
       );
     case "binary":
-      return mediaBody(state.content, props) ?? <FileViewerBinaryState size={state.content.size} />;
+      return (
+        mediaBody(state.content, props) ?? (
+          <FileViewerBinaryState name={name} size={state.content.size} action={exits} />
+        )
+      );
     case "text":
       return mediaBody(state.content, props);
   }
@@ -287,15 +350,17 @@ export function FileViewerPane({
   root,
   target,
   onRevealInTree,
+  onRevealFolder,
+  history,
   onRefreshTree,
   onOpenFile,
 }: FileViewerPaneProps) {
-  if (!target) return <FileViewerSelectState />;
+  if (!target || target.kind === "directory") return <FileViewerSelectState />;
   if (target.kind === "outside") {
     return (
       <FileViewerOutsideState
         path={target.path}
-        openIn={<OpenInButton root={root} path={target.path} />}
+        openIn={<OpenInButton root={root} path={target.path} external />}
       />
     );
   }
@@ -305,8 +370,11 @@ export function FileViewerPane({
       root={root}
       path={target.path}
       line={target.line}
+      column={target.column}
       findSeed={target.find}
       onRevealInTree={onRevealInTree}
+      onRevealFolder={onRevealFolder}
+      history={history}
       onRefreshTree={onRefreshTree}
       onOpenFile={onOpenFile}
     />

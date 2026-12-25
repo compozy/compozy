@@ -10,6 +10,7 @@ import (
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 const fixtureExtensionToolID toolspkg.ToolID = "ext__fixture__read"
@@ -21,7 +22,7 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 		t.Parallel()
 
 		inner := &daemonExtensionProviderStub{handle: &daemonExtensionHandleStub{}}
-		provider := newDaemonScopedExtensionToolProvider(inner, &daemonExtensionWorkspaceResolverStub{})
+		provider := newDaemonScopedExtensionToolProvider(inner, nil, &daemonExtensionWorkspaceResolverStub{})
 		registry, err := toolspkg.NewRegistry(
 			toolspkg.WithProviders(provider),
 			toolspkg.WithPolicyInputs(toolspkg.PolicyInputs{
@@ -82,7 +83,7 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 				t.Parallel()
 
 				inner := &daemonExtensionProviderStub{handle: &daemonExtensionHandleStub{}}
-				provider := newDaemonScopedExtensionToolProvider(inner, tc.resolver)
+				provider := newDaemonScopedExtensionToolProvider(inner, nil, tc.resolver)
 				scope := toolspkg.Scope{WorkspaceID: "workspace-identity"}
 				if _, err := provider.List(
 					t.Context(),
@@ -158,7 +159,7 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 				WorkspaceID: "workspace-identity",
 			},
 		}
-		provider := newDaemonScopedExtensionToolProvider(inner, resolver)
+		provider := newDaemonScopedExtensionToolProvider(inner, nil, resolver)
 		scope := toolspkg.Scope{WorkspaceID: "workspace-identity", ProfileID: "profile-1", SessionID: "session-1"}
 		if _, err := provider.List(t.Context(), scope); err != nil {
 			t.Fatalf("List() error = %v", err)
@@ -228,7 +229,7 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 		t.Parallel()
 
 		inner := &daemonExtensionProviderStub{handle: &daemonExtensionHandleStub{}}
-		provider := newDaemonScopedExtensionToolProvider(inner, &daemonExtensionWorkspaceResolverStub{
+		provider := newDaemonScopedExtensionToolProvider(inner, nil, &daemonExtensionWorkspaceResolverStub{
 			resolved: workspacepkg.ResolvedWorkspace{
 				ID: "workspace-registration", RootDir: t.TempDir(), WorkspaceID: "workspace-identity",
 			},
@@ -256,7 +257,7 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 			t.Helper()
 			registry, err := toolspkg.NewRegistry(
 				toolspkg.WithProviders(newDaemonScopedExtensionToolProvider(
-					inner, &daemonExtensionWorkspaceResolverStub{},
+					inner, nil, &daemonExtensionWorkspaceResolverStub{},
 				)),
 				toolspkg.WithPolicyInputs(toolspkg.DefaultPolicyInputs(), toolspkg.ToolsetCatalog{}),
 			)
@@ -282,6 +283,34 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 		}
 	})
 
+	t.Run("Should release a mismatched session worktree without calling the extension", func(t *testing.T) {
+		t.Parallel()
+		worktrees := &recordingTaskBridgeWorktrees{getItem: &worktree.Worktree{
+			ID: "tree", WorkspaceID: "ws", ProfileID: "other", State: worktree.StateReady, Path: t.TempDir(),
+		}}
+		inner := &daemonExtensionProviderStub{handle: &daemonExtensionHandleStub{}}
+		provider := newDaemonScopedExtensionToolProvider(inner, worktrees, &daemonExtensionWorkspaceResolverStub{
+			resolved: workspacepkg.ResolvedWorkspace{ID: "ws", RootDir: t.TempDir()},
+		})
+		scope := toolspkg.Scope{WorkspaceID: "ws", ProfileID: "profile", SessionID: "session"}
+		handle, ok, err := provider.Resolve(t.Context(), scope, fixtureExtensionToolID)
+		if !ok || err != nil {
+			t.Fatalf("Resolve() = %v, %v", ok, err)
+		}
+		_, err = handle.Call(t.Context(), toolspkg.CallRequest{
+			ToolID: fixtureExtensionToolID, WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID,
+			SessionID: scope.SessionID, TrustedWorktreeID: "tree",
+		})
+		if !errors.Is(err, toolspkg.ErrToolInvalidInput) || inner.handle.called || worktrees.usageReleases != 1 {
+			t.Fatalf(
+				"cross-profile call = %v, invoked=%t, releases=%d",
+				err,
+				inner.handle.called,
+				worktrees.usageReleases,
+			)
+		}
+	})
+
 	t.Run("Should attach resolved workspace authority to workspace-bound extension calls", func(t *testing.T) {
 		t.Parallel()
 
@@ -293,7 +322,7 @@ func TestDaemonExtensionToolProvider(t *testing.T) {
 				WorkspaceID: "workspace-identity",
 			},
 		}
-		provider := newDaemonScopedExtensionToolProvider(inner, resolver)
+		provider := newDaemonScopedExtensionToolProvider(inner, nil, resolver)
 		for _, toolID := range []toolspkg.ToolID{
 			toolspkg.ToolID("ext__fixture__write"),
 			toolspkg.ToolID("ext__fixture__finalize"),

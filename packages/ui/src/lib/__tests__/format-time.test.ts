@@ -69,6 +69,22 @@ describe("formatAbsoluteTime", () => {
   it("Should return the sentinel for invalid ISO strings", () => {
     expect(formatAbsoluteTime("bad")).toBe(FORMAT_TIME_FALLBACK);
   });
+
+  // A date formatter keeps the zone of its creation, and the desktop app stays open for days.
+  it("Should use the new time zone after the computer changes it", () => {
+    const zone = process.env.TZ;
+    const noon = new Date(NOW).toISOString();
+    try {
+      process.env.TZ = "America/New_York";
+      expect(formatAbsoluteTime(noon, "en")).toContain("08:00");
+      process.env.TZ = "Asia/Tokyo";
+      expect(formatAbsoluteTime(noon, "en")).toContain("21:00");
+      expect(formatAbsoluteTime(noon, "pt-BR")).toContain("21:00");
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
 });
 
 describe("formatDuration", () => {

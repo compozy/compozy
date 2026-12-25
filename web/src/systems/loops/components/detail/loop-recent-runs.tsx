@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
-import { formatRelativeTime, Time } from "@compozy/ui";
+import { formatRelativeTime, Time, useRelativeTick } from "@compozy/ui";
 
 import { useNowTick } from "../../hooks/use-now-tick";
 import { loopStatusLabel } from "../../lib/loop-formatters";
@@ -20,8 +22,11 @@ interface LoopRecentRunsProps {
  * long it ran. Run ids, rounds, and scores live on the run page each row opens.
  */
 export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
+  const locale = useLocale();
+
   const bindingSearch = useWindowBindingSearch();
   const nowMs = useNowTick(runs.some(run => run.status === "running"));
+  const startedNow = useRelativeTick(runs[0]?.created_at ?? "");
 
   if (runs.length === 0) {
     return (
@@ -29,7 +34,7 @@ export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
         className="rounded-lg bg-sunken px-4 py-6 text-center text-small-body text-subtle"
         data-testid="loop-recent-runs-empty"
       >
-        This Loop has not run yet.
+        {m.loops_this_loop_has_not_run_yet({}, { locale })}
       </div>
     );
   }
@@ -38,7 +43,13 @@ export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
       {runs.map(run => (
         <Link
           key={run.id}
-          aria-label={`${loopStatusLabel(run.status)} run, started ${formatRelativeTime(run.created_at)}`}
+          aria-label={m.loops_value_run_started_value2(
+            {
+              value: loopStatusLabel(run.status, locale),
+              value2: formatRelativeTime(run.created_at, startedNow, locale),
+            },
+            { locale }
+          )}
           search={bindingSearch}
           to="/loop-runs/$runId"
           params={{ runId: run.id }}
@@ -54,7 +65,7 @@ export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
             className="text-right font-mono text-mono-id tabular-nums text-faint"
             data-testid="loop-recent-run-duration"
           >
-            {formatClockDuration(runElapsedSeconds(run, nowMs))}
+            {formatClockDuration(runElapsedSeconds(run, nowMs), locale)}
           </span>
           <ChevronRight aria-hidden="true" className="size-3.5 text-faint" />
         </Link>

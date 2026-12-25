@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Operator-facing runtime facts for the automation Inspect sheet.
  *
@@ -40,93 +42,168 @@ function retryTile(retry: AutomationRetry): string {
   return `backoff · ${retry.max_retries} · ${retry.base_delay}`;
 }
 
-function jobDiagnostics(job: AutomationJob): AutomationDiagnosticTile[] {
+function jobDiagnostics(job: AutomationJob, locale = getLocale()): AutomationDiagnosticTile[] {
   const scheduler = job.scheduler;
   return [
-    { id: "kind", label: "Kind", value: `job · ${job.schedule?.mode ?? "manual"}` },
-    { id: "source-scope", label: "Source · scope", value: `${job.source} · ${job.scope}` },
+    {
+      id: "kind",
+      label: m.automation_kind({}, { locale }),
+      value: `job · ${job.schedule?.mode ?? "manual"}`,
+    },
+    {
+      id: "source-scope",
+      label: m.automation_source_scope({}, { locale }),
+      value: `${job.source} · ${job.scope}`,
+    },
     {
       id: "scheduler",
-      label: "Scheduler",
-      value: scheduler?.registered ? "Registered" : "Not registered",
+      label: m.automation_scheduler({}, { locale }),
+      value: scheduler?.registered
+        ? m.automation_registered({}, { locale })
+        : m.automation_not_registered({}, { locale }),
       tone: scheduler?.registered ? "success" : "faint",
     },
-    { id: "missed", label: "Times missed", value: String(scheduler?.misfire_count ?? 0) },
-    { id: "last-fire", label: "Last fire id", value: scheduler?.last_fire_id || "—" },
-    { id: "target", label: "Target", value: targetTile(job) },
+    {
+      id: "missed",
+      label: m.automation_times_missed({}, { locale }),
+      value: String(scheduler?.misfire_count ?? 0),
+    },
+    {
+      id: "last-fire",
+      label: m.automation_last_fire_id({}, { locale }),
+      value: scheduler?.last_fire_id || "—",
+    },
+    { id: "target", label: m.automation_target({}, { locale }), value: targetTile(job) },
   ];
 }
 
-function triggerDiagnostics(trigger: AutomationTrigger): AutomationDiagnosticTile[] {
+function triggerDiagnostics(
+  trigger: AutomationTrigger,
+  locale = getLocale()
+): AutomationDiagnosticTile[] {
   const isWebhook = trigger.event === "webhook";
   return [
-    { id: "kind", label: "Kind", value: `trigger · ${trigger.event}` },
-    { id: "source-scope", label: "Source · scope", value: `${trigger.source} · ${trigger.scope}` },
-    { id: "id", label: "Id", value: trigger.id },
-    { id: "target", label: "Target", value: targetTile(trigger) },
+    { id: "kind", label: m.automation_kind({}, { locale }), value: `trigger · ${trigger.event}` },
+    {
+      id: "source-scope",
+      label: m.automation_source_scope({}, { locale }),
+      value: `${trigger.source} · ${trigger.scope}`,
+    },
+    { id: "id", label: m.automation_id({}, { locale }), value: trigger.id },
+    { id: "target", label: m.automation_target({}, { locale }), value: targetTile(trigger) },
     isWebhook
       ? {
           id: "secret",
-          label: "Signing secret",
-          value: trigger.webhook_secret_present ? "present" : "absent",
+          label: m.automation_signing_secret({}, { locale }),
+          value: trigger.webhook_secret_present
+            ? m.automation_secret_present({}, { locale })
+            : m.automation_secret_absent({}, { locale }),
         }
-      : { id: "retry", label: "Retry", value: retryTile(trigger.retry) },
+      : { id: "retry", label: m.automation_retry({}, { locale }), value: retryTile(trigger.retry) },
   ];
 }
 
 /** Six-ish tiles: identity, provenance, and the runtime facts that differ by kind. */
-export function buildAutomationDiagnostics(entity: AutomationEntity): AutomationDiagnosticTile[] {
-  return isAutomationTrigger(entity) ? triggerDiagnostics(entity) : jobDiagnostics(entity);
+export function buildAutomationDiagnostics(
+  entity: AutomationEntity,
+  locale = getLocale()
+): AutomationDiagnosticTile[] {
+  return isAutomationTrigger(entity)
+    ? triggerDiagnostics(entity, locale)
+    : jobDiagnostics(entity, locale);
 }
 
-function jobNote(job: AutomationJob): string[] {
+function jobNote(job: AutomationJob, locale = getLocale()): string[] {
   const schedule = job.schedule;
   const parts: string[] = [];
-  if (schedule?.mode === "cron" && schedule.expr) parts.push(`Expression ${schedule.expr}`);
-  if (schedule?.mode === "every" && schedule.interval) parts.push(`Every ${schedule.interval}`);
-  if (schedule?.mode === "at" && schedule.time) parts.push(`At ${schedule.time}`);
+  if (schedule?.mode === "cron" && schedule.expr)
+    parts.push(m.automation_expression_expr({ expr: schedule.expr }, { locale }));
+  if (schedule?.mode === "every" && schedule.interval)
+    parts.push(m.automation_every_interval({ interval: schedule.interval }, { locale }));
+  if (schedule?.mode === "at" && schedule.time)
+    parts.push(m.automation_at_time({ time: schedule.time }, { locale }));
   const catchUp = job.scheduler?.catch_up_policy ?? schedule?.catch_up_policy;
-  if (catchUp) parts.push(`catch-up ${catchUp}`);
+  if (catchUp) parts.push(m.automation_catch_up_catchup({ catchUp }, { locale }));
   const grace = job.scheduler?.misfire_grace_seconds ?? schedule?.misfire_grace_seconds;
-  if (grace !== undefined) parts.push(`grace ${grace}s`);
-  parts.push(`fire limit ${job.fire_limit.max} / ${job.fire_limit.window}`);
+  if (grace !== undefined) parts.push(m.automation_grace_grace_s({ grace }, { locale }));
+  parts.push(
+    m.automation_fire_limit_max_window_2(
+      { max: job.fire_limit.max, window: job.fire_limit.window },
+      { locale }
+    )
+  );
   return [`${parts.join(" · ")}.`];
 }
 
-function triggerNote(trigger: AutomationTrigger): string[] {
+function triggerNote(trigger: AutomationTrigger, locale = getLocale()): string[] {
   const parts: string[] = [];
   if (trigger.event === "webhook" && trigger.endpoint_slug && trigger.webhook_id) {
-    parts.push(`Slug ${trigger.endpoint_slug} · id ${trigger.webhook_id}.`);
+    parts.push(
+      m.automation_slug_endpoint_slug_id_webhook_id(
+        { endpoint_slug: trigger.endpoint_slug, webhook_id: trigger.webhook_id },
+        { locale }
+      )
+    );
   }
   const entries = triggerFilterEntries(trigger);
   if (entries.length > 0) {
-    parts.push(`Filter ${entries.map(([key, value]) => `${key}=${value}`).join(" AND ")}.`);
+    parts.push(
+      m.automation_filter_value(
+        {
+          value: entries
+            .map(([key, value]) => `${key}=${value}`)
+            .join(m.automation_and_2({}, { locale })),
+        },
+        { locale }
+      )
+    );
   }
   const target = projectAutomationTarget(trigger);
   if (target.kind === "loop") {
     const mapping = Object.entries(target.inputMapping);
     if (mapping.length > 0) {
-      parts.push(`Mapping ${mapping.map(([key, path]) => `${key} ← ${path}`).join(", ")}.`);
+      parts.push(
+        m.automation_mapping_value(
+          { value: mapping.map(([key, path]) => `${key} ← ${path}`).join(", ") },
+          { locale }
+        )
+      );
     }
   }
-  parts.push(`Fire limit ${trigger.fire_limit.max} / ${trigger.fire_limit.window}.`);
+  parts.push(
+    m.automation_fire_limit_max_window(
+      { max: trigger.fire_limit.max, window: trigger.fire_limit.window },
+      { locale }
+    )
+  );
   return parts;
 }
 
 /** Optional persisted details plus the target-kind contract, joined into one quiet line. */
-export function buildAutomationDiagnosticsNote(entity: AutomationEntity): string {
-  const parts = isAutomationTrigger(entity) ? triggerNote(entity) : jobNote(entity);
-  return [...parts, "Target kind can't change after create."].join(" ");
+export function buildAutomationDiagnosticsNote(
+  entity: AutomationEntity,
+  locale = getLocale()
+): string {
+  const parts = isAutomationTrigger(entity) ? triggerNote(entity, locale) : jobNote(entity, locale);
+  return [...parts, m.automation_target_kind_cant_change_after_create({}, { locale })].join(" ");
 }
 
 /** Sheet description: whose runtime fields these are, in the daemon's noun. */
-export function automationInspectDescription(entity: AutomationEntity): string {
-  const noun = isAutomationTrigger(entity) ? "a trigger" : "a job";
+export function automationInspectDescription(
+  entity: AutomationEntity,
+  locale = getLocale()
+): string {
+  const noun = isAutomationTrigger(entity)
+    ? m.automation_a_trigger({}, { locale })
+    : m.automation_a_job({}, { locale });
   const secret =
     isAutomationTrigger(entity) && entity.event === "webhook"
-      ? " The signing secret is write-only, so this shows presence, never the value."
+      ? m.automation_the_signing_secret_is_write_only_so_this({}, { locale })
       : "";
-  return `Runtime fields for ${entity.name}. This is ${noun} in the daemon's terms.${secret}`;
+  return m.automation_runtime_fields_for_name_this_is_noun_in(
+    { name: entity.name, noun, secret },
+    { locale }
+  );
 }
 
 /** The scheduler state JSON a job's second tab shows; `null` before the scheduler reports. */
@@ -161,9 +238,12 @@ function setNestedValue(target: Record<string, unknown>, path: string[], value: 
  * A sample activation envelope for this trigger: the catalog payload overlaid
  * with every exact-match filter path and the current webhook identity.
  */
-export function buildTriggerEnvelopeSample(trigger: AutomationTrigger): TriggerEnvelopeSample {
-  const selection = parseEventSelection(trigger.event);
-  const def = getEventDef(selection.catalogId);
+export function buildTriggerEnvelopeSample(
+  trigger: AutomationTrigger,
+  locale = getLocale()
+): TriggerEnvelopeSample {
+  const selection = parseEventSelection(trigger.event, locale);
+  const def = getEventDef(selection.catalogId, locale);
   const envelope: TriggerEnvelopeSample = {
     kind: trigger.event,
     scope: trigger.scope,
@@ -189,6 +269,6 @@ export function buildTriggerEnvelopeSample(trigger: AutomationTrigger): TriggerE
 }
 
 /** Pretty-printed sample for the Sample event pane's code block. */
-export function formatTriggerEnvelope(trigger: AutomationTrigger): string {
-  return JSON.stringify(buildTriggerEnvelopeSample(trigger), null, 2);
+export function formatTriggerEnvelope(trigger: AutomationTrigger, locale = getLocale()): string {
+  return JSON.stringify(buildTriggerEnvelopeSample(trigger, locale), null, 2);
 }

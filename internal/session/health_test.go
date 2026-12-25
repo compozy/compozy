@@ -909,6 +909,46 @@ func TestManagerSessionHealthRecovery(t *testing.T) {
 			t.Fatalf("ineligible session ids = %#v, want %#v", gotIDs, wantIDs)
 		}
 	})
+
+	// Invariant: one session with damaged metadata never hides the health rows after it.
+	t.Run("Should recover the rows after a session with damaged metadata", func(t *testing.T) {
+		t.Parallel()
+		baseAt := time.Date(2026, 5, 2, 15, 0, 0, 0, time.UTC)
+		healthStore := newFakeSessionHealthStore()
+		h := newHarness(
+			t,
+			WithNow(newSessionHealthTestClock(baseAt).Now),
+			WithSessionHealthStore(healthStore),
+			WithSessionHealthConfig(compozyconfig.HeartbeatConfig{SessionHealthStaleAfter: time.Minute}),
+		)
+		damagedDir := filepath.Join(h.homePaths.SessionsDir, "sess-damaged")
+		if err := os.MkdirAll(damagedDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store.SessionMetaFile(damagedDir), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		row := func(id string, updatedAt time.Time) heartbeat.SessionHealth {
+			return heartbeat.SessionHealth{
+				SessionID: id, WorkspaceID: h.workspaceID, AgentName: "coder",
+				State: heartbeat.SessionHealthStateIdle, Health: heartbeat.SessionHealthHealthy,
+				Attachable: true, EligibleForWake: true, LastPresenceAt: baseAt, UpdatedAt: updatedAt,
+			}
+		}
+		// The store lists the newest row first, so the damaged session comes before the orphan.
+		healthStore.seed(t, row("sess-orphan", baseAt), row("sess-damaged", baseAt.Add(time.Second)))
+
+		result, err := h.manager.RecoverSessionHealth(t.Context())
+		if err != nil || result.Recomputed != 1 {
+			t.Fatalf("RecoverSessionHealth() = %+v, %v; want only the orphan recomputed", result, err)
+		}
+		if orphan := healthStore.mustGet(t, "sess-orphan"); orphan.Health != heartbeat.SessionHealthStale {
+			t.Fatalf("orphan health = %q, want %q", orphan.Health, heartbeat.SessionHealthStale)
+		}
+		if damaged := healthStore.mustGet(t, "sess-damaged"); damaged.Health != heartbeat.SessionHealthHealthy {
+			t.Fatalf("damaged session health = %q, want its row unchanged", damaged.Health)
+		}
+	})
 }
 
 func TestManagerSessionHealthTaskLeaseIsolation(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,6 +200,42 @@ func TestDaemonBootstrapUpgrade(t *testing.T) {
 			t.Fatalf("final event = %#v, want typed step_4_convert failure", failed)
 		}
 	})
+
+	t.Run(
+		"Should show the session check of a replacement without the idle limit of a data upgrade",
+		func(t *testing.T) {
+			clock := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+			progress := contract.RestartProgress{
+				Stage: globaldb.MigrationStageSessionRecovery, Completed: 1, Total: 4,
+			}
+			watch := newRestartProgressWatch(commandDeps{
+				now:                         func() time.Time { return clock },
+				restartMigrationIdleTimeout: time.Minute,
+			}, nil)
+			status := SettingsRestartStatusRecord{Status: contract.RestartOperationStarting, Progress: &progress}
+			for range 2 {
+				if err := watch.observe(status); err != nil {
+					t.Fatalf("observe() of a session check error = %v, want no limit", err)
+				}
+				clock = clock.Add(30 * time.Minute)
+			}
+			var out bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetOut(&out)
+			cmd.Flags().String(outputFlagName, string(OutputJSONL), "")
+			if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+				t.Fatal(err)
+			}
+			var event bootstrapEvent
+			if err := json.Unmarshal(out.Bytes(), &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Stage != bootstrapStageMigrate || event.Migration != progress.Stage ||
+				event.Percent == nil || *event.Percent != 25 || strings.Contains(event.Message, "Upgrading") {
+				t.Fatalf("session check event = %#v, want 25%% of a check and no upgrade message", event)
+			}
+		},
+	)
 
 	t.Run("Should exempt live indeterminate database_upgrade from restart row-count stall", func(t *testing.T) {
 		clock := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

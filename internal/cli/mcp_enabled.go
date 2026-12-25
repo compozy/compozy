@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -31,7 +30,7 @@ func (c *daemonClient) SetSettingsMCPServerEnabled(
 		query.Set("definition_source", target.DefinitionSource)
 	}
 	if err := c.doJSON(ctx, http.MethodPut, path, query, body, &result); err != nil {
-		return result, fmt.Errorf("set MCP server %q enabled=%t: %w", target.Name, enabled, err)
+		return result, wrapCLIError("set MCP server %q enabled=%t", err, target.Name, enabled)
 	}
 	return result, nil
 }
@@ -54,7 +53,7 @@ func newMCPEnabledCommand(deps commandDeps, enabled bool) *cobra.Command {
 			}
 			writer, ok := client.(mcpEnablementClient)
 			if !ok {
-				return errors.New("settings MCP enablement client unavailable")
+				return cliErrorf("settings MCP enablement client unavailable")
 			}
 			resolved, err := opts.resolveTarget(cmd, deps, client)
 			if err != nil {
@@ -71,7 +70,9 @@ func newMCPEnabledCommand(deps commandDeps, enabled bool) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: result,
-				human:     func() (string, error) { return fmt.Sprintf("%s: %s\n", result.Server.Name, state), nil },
+				human: func() (string, error) {
+					return fmt.Sprintf("%s: %s\n", result.Server.Name, humanState("mcp_runtime.", state)), nil
+				},
 			})
 		},
 	}

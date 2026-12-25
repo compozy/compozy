@@ -1,0 +1,53 @@
+---
+title: "compozy worktree"
+description: "Gerenciar worktrees do workspace"
+---
+
+## compozy worktree
+
+Gerenciar worktrees do workspace
+
+### Opções
+
+```
+  -h, --help   ajuda para worktree
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [compozy worktree adopt](/docs/cli/worktree/adopt)             | Adotar uma worktree vinculada existente                                        |
+| [compozy worktree cancel](/docs/cli/worktree/cancel)           | Cancelar a criação pendente de uma worktree                                    |
+| [compozy worktree commit](/docs/cli/worktree/commit)           | Fazer commit das alterações da worktree                                        |
+| [compozy worktree create](/docs/cli/worktree/create)           | Criar uma worktree                                                             |
+| [compozy worktree deliver](/docs/cli/worktree/deliver)         | Enviar um rascunho de entrega revisado a partir da sessão gerenciada vinculada |
+| [compozy worktree dismiss](/docs/cli/worktree/dismiss)         | Dispensar o registro de uma worktree removida                                  |
+| [compozy worktree exit](/docs/cli/worktree/exit)               | Ler o plano de saída da worktree                                               |
+| [compozy worktree exit-cancel](/docs/cli/worktree/exit-cancel) | Cancelar uma ação de saída da worktree em andamento                            |
+| [compozy worktree inspect](/docs/cli/worktree/inspect)         | Inspecionar uma worktree                                                       |
+| [compozy worktree list](/docs/cli/worktree/list)               | Listar worktrees registradas                                                   |
+| [compozy worktree pr](/docs/cli/worktree/pr)                   | Abrir uma pull request para a worktree                                         |
+| [compozy worktree push](/docs/cli/worktree/push)               | Fazer push da branch da worktree                                               |
+| [compozy worktree remove](/docs/cli/worktree/remove)           | Remover uma worktree                                                           |
+| [compozy worktree status](/docs/cli/worktree/status)           | Ler ou atualizar o status da worktree                                          |

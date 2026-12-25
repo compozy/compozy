@@ -21,12 +21,14 @@ func newAppTokenCommand(deps commandDeps) *cobra.Command {
 			"Experimental in 0.4: names and shapes may change in 0.5 without a deprecation window. " +
 			"Pin the exact version.",
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := resolveOutputFormat(cmd)
-			return withCommandExitCode(2, err)
+			if err := validateOutputFormat(cmd); err != nil {
+				return err
+			}
+			return validateComputerFlag(cmd)
 		},
 	}
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return withCommandExitCode(2, err)
+		return withCommandExitCode(2, commandFlagError(err))
 	})
 	cmd.AddCommand(
 		newAppTokenCreateCommand(deps),

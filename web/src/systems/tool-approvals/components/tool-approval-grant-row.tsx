@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/approvals";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Shield } from "@compozy/ui/icons";
 
@@ -21,9 +23,11 @@ export interface ToolApprovalGrantRowProps {
  * digest ride on data attributes and the title tooltip.
  */
 export function ToolApprovalGrantRow({ grant, onRevoke }: ToolApprovalGrantRowProps) {
+  const locale = useLocale();
+
   const scopeId = useId();
   const decisionId = useId();
-  const scopeLabel = approvalGrantScopeLabel(grant);
+  const scopeLabel = approvalGrantScopeLabel(grant, locale);
   const toolLabel = humanizeToolId(grant.tool_id);
   return (
     <ListingRow
@@ -50,7 +54,7 @@ export function ToolApprovalGrantRow({ grant, onRevoke }: ToolApprovalGrantRowPr
             tone={toolApprovalDecisionTone(grant.decision)}
           >
             <Pill.Dot />
-            {approvalGrantDecisionLabel(grant.decision)}
+            {approvalGrantDecisionLabel(grant.decision, locale)}
           </Pill>
         </ListingRow.Name>
         <ListingRow.Meta>
@@ -67,7 +71,7 @@ export function ToolApprovalGrantRow({ grant, onRevoke }: ToolApprovalGrantRowPr
             ) : null}
           </span>
           <span className="inline-flex flex-wrap items-center gap-x-1">
-            Last used
+            {m.approvals_last_used({}, { locale })}
             <Time
               className="tabular-nums"
               data-testid={`tool-approval-grant-last-used-${grant.id}`}
@@ -80,14 +84,14 @@ export function ToolApprovalGrantRow({ grant, onRevoke }: ToolApprovalGrantRowPr
         {/* A worded control, like the terminal permission rows in the same list. */}
         <Button
           aria-describedby={`${decisionId} ${scopeId}`}
-          aria-label={`Revoke ${toolLabel} decision`}
+          aria-label={m.approvals_revoke_tool_label_decision({ tool_label: toolLabel }, { locale })}
           data-testid={`tool-approval-grant-revoke-${grant.id}`}
           onClick={() => onRevoke(grant)}
           size="sm"
           type="button"
           variant="quiet"
         >
-          Revoke
+          {m.approvals_revoke({}, { locale })}
         </Button>
       </ListingRow.Trail>
     </ListingRow>

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { createElement } from "react";
 import { ChevronDown, History, PlugZap, TriangleAlert } from "@compozy/ui/icons";
 
@@ -8,7 +11,7 @@ import { Button, cn, Pill, SkeletonRegion, Time } from "@compozy/ui";
 import type { LoopStoryBeat } from "../../lib/loop-run-story-beats";
 import { LOOP_STORY_ICONS } from "../../lib/loop-story-icons";
 import { LoopSection } from "../loop-section";
-import { BEAT_ROW_CLASS, STORY_CARD_CLASS } from "./loop-run-page-classes";
+import { BEAT_ICON_CLASS, BEAT_ROW_CLASS, STORY_CARD_CLASS } from "./loop-run-page-classes";
 import { LoopRunStoryRowsSkeleton } from "./loop-run-story-rows-skeleton";
 import { useWindowBindingSearch } from "@/systems/workspace";
 
@@ -54,16 +57,16 @@ interface LoopRunStoryProps {
  * immediately, and older history loads backward on demand, fenced to a snapshot
  * so appends never shift the ground under a reader.
  */
-// Colour at rest is noise: only beats that need a person (accent), warn or fail
-// keep their signal ring. Parked beats (retry, pause, wait) stay calm.
-const TONE_RING = {
-  neutral: "ring-line text-muted-foreground",
-  brand: "ring-brand text-brand",
-  attn: "ring-attn text-attn",
-  success: "ring-line text-muted-foreground",
-  warning: "ring-warning text-warning",
-  destructive: "ring-destructive text-destructive",
-  info: "ring-line text-muted-foreground",
+// Colour at rest is noise: only beats that need a person, warn or fail keep their
+// signal ink. Parked beats (retry, pause, wait) stay calm.
+const TONE_INK = {
+  neutral: "text-muted-foreground",
+  brand: "text-brand",
+  attn: "text-attn",
+  success: "text-muted-foreground",
+  warning: "text-warning",
+  destructive: "text-destructive",
+  info: "text-muted-foreground",
 } as const;
 
 function LoopRunStoryBeat({ beat }: { beat: LoopStoryBeat }) {
@@ -76,12 +79,7 @@ function LoopRunStoryBeat({ beat }: { beat: LoopStoryBeat }) {
       data-seq={beat.seq}
       data-testid={`loop-run-beat-${beat.seq}`}
     >
-      <span
-        className={cn(
-          "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ring-1.5",
-          TONE_RING[beat.tone]
-        )}
-      >
+      <span className={cn(BEAT_ICON_CLASS, TONE_INK[beat.tone])}>
         {createElement(icon, { "aria-hidden": true, className: "size-3" })}
       </span>
       <div className="min-w-0 flex-1">
@@ -118,13 +116,15 @@ function LoopRunStoryBeat({ beat }: { beat: LoopStoryBeat }) {
 }
 
 export function LoopRunStory({ beats, paging, isReconnecting = false }: LoopRunStoryProps) {
+  const locale = useLocale();
+
   const { hasOlder, isLoading, isError = false, isLoadingOlder, onLoadOlder } = paging;
   return (
     <LoopSection
       data-testid="loop-run-story"
       icon={<History aria-hidden="true" />}
       right={<LoopRunStoryStatusPill isError={isError} isReconnecting={isReconnecting} />}
-      title="Activity"
+      title={m.loops_activity({}, { locale })}
     >
       <div className={STORY_CARD_CLASS}>
         {beats.length === 0 ? (
@@ -148,7 +148,9 @@ export function LoopRunStory({ beats, paging, isReconnecting = false }: LoopRunS
               variant="ghost"
             >
               <ChevronDown aria-hidden="true" />
-              {isLoadingOlder ? "Loading earlier activity…" : "Show earlier activity"}
+              {isLoadingOlder
+                ? m.loops_loading_earlier_activity({}, { locale })
+                : m.loops_show_earlier_activity({}, { locale })}
             </Button>
           </div>
         ) : null}
@@ -164,13 +166,15 @@ function LoopRunStoryStatusPill({
   isError: boolean;
   isReconnecting: boolean;
 }) {
+  const locale = useLocale();
+
   // Stale is never painted as current. A failed read is the more specific
   // fact and outranks a reconnect, exactly as it does on the runs roster.
   if (isError) {
     return (
       <Pill data-testid="loop-run-story-degraded" tone="destructive">
         <TriangleAlert aria-hidden="true" className="size-3" />
-        Couldn't load
+        {m.loops_couldnt_load({}, { locale })}
       </Pill>
     );
   }
@@ -178,7 +182,7 @@ function LoopRunStoryStatusPill({
     return (
       <Pill data-testid="loop-run-story-reconnecting" tone="warning">
         <PlugZap aria-hidden="true" className="size-3" />
-        Reconnecting
+        {m.loops_reconnecting({}, { locale })}
       </Pill>
     );
   }
@@ -189,18 +193,21 @@ function LoopRunStoryStatusPill({
 // nothing, a read still in flight, and a read that failed all show an empty
 // list — only the last one means the history is unknown rather than absent,
 // and the reader has to be told which one they are looking at.
-const EMPTY_STORY_LINE = {
-  error: "This run's activity could not be loaded. The run itself is unaffected.",
-  empty: "Nothing has happened in this run yet.",
-} as const;
+const emptyStoryLineForLocale = (locale = getLocale()) =>
+  ({
+    error: m.loops_this_runs_activity_could_not_be_loaded_the({}, { locale }),
+    empty: m.loops_nothing_has_happened_in_this_run_yet({}, { locale }),
+  }) as const;
 
 function LoopRunStoryEmpty({ isError, isLoading }: { isError: boolean; isLoading: boolean }) {
+  const locale = useLocale();
+
   if (!isError && isLoading) {
     return (
       <SkeletonRegion
         data-state="loading"
         data-testid="loop-run-story-empty"
-        label="Loading activity"
+        label={m.loops_loading_activity({}, { locale })}
       >
         <LoopRunStoryRowsSkeleton />
       </SkeletonRegion>
@@ -213,7 +220,7 @@ function LoopRunStoryEmpty({ isError, isLoading }: { isError: boolean; isLoading
       data-state={state}
       data-testid="loop-run-story-empty"
     >
-      {EMPTY_STORY_LINE[state]}
+      {emptyStoryLineForLocale(locale)[state]}
     </p>
   );
 }

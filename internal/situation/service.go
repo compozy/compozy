@@ -91,6 +91,9 @@ type Deps struct {
 
 	SpawnAllowance     SpawnAllowanceResolver
 	SpawnAllowanceFunc func() SpawnAllowanceResolver
+	// SpawnMaxChildren is session.spawn.max_children, the cap of a session without a
+	// stored max_children. A non-positive value selects store.DefaultSpawnMaxChildren.
+	SpawnMaxChildren int
 }
 
 // Service assembles contract.AgentContextPayload and renders prompt sections.
@@ -115,6 +118,7 @@ type Service struct {
 	soulSnapshotsFunc  func() SoulSnapshotStore
 	spawnAllowance     SpawnAllowanceResolver
 	spawnAllowanceFunc func() SpawnAllowanceResolver
+	spawnMaxChildren   int
 	promptSections     *promptSectionCache
 }
 
@@ -149,6 +153,7 @@ func NewService(deps Deps) *Service {
 		soulSnapshotsFunc:  deps.SoulSnapshotsFunc,
 		spawnAllowance:     deps.SpawnAllowance,
 		spawnAllowanceFunc: deps.SpawnAllowanceFunc,
+		spawnMaxChildren:   deps.SpawnMaxChildren,
 		promptSections:     newPromptSectionCache(),
 	}
 }

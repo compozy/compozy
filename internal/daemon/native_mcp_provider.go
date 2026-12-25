@@ -38,6 +38,9 @@ func (d *Daemon) newDaemonMCPToolProvider(
 			return authorizeMCPAuthNetwork(ctx, state, cfg)
 		}),
 		mcppkg.WithAuthRenewalOnStatus(state.mcpAuthRenewal.schedule),
+		mcppkg.WithToolCallTimeout(state.cfg.MCP.ToolCallTimeout),
+		mcppkg.WithStdioSessionPool(state.mcpStdioPool),
+		mcppkg.WithRemoteSessionPool(state.mcpRemoteSessions),
 	}
 	if d != nil && d.getenv != nil {
 		options = append(options, mcppkg.WithSecretLookup(d.getenv))
@@ -49,9 +52,6 @@ func (d *Daemon) newDaemonMCPToolProvider(
 		state.mcpRuntimeHealth = mcppkg.NewRuntimeHealthRegistry()
 	}
 	options = append(options, mcppkg.WithRuntimeHealthRegistry(state.mcpRuntimeHealth))
-	if state.mcpStdioPool != nil {
-		options = append(options, mcppkg.WithStdioSessionPool(state.mcpStdioPool))
-	}
 	if store, ok := state.registry.(mcpauth.TokenStore); ok {
 		options = append(
 			options,
@@ -73,7 +73,7 @@ func (d *Daemon) newDaemonMCPToolProvider(
 		toolspkg.WithMCPBackgroundDiscovery(func() { state.toolProjectionEpoch.Advance() }, state.logger),
 		toolspkg.WithMCPDeadEntityService(state.deadEntities),
 		toolspkg.WithMCPConsent(func(ctx context.Context, source toolspkg.SourceRef, profileID string) (bool, error) {
-			decision, err := mcpSourceConsent(
+			decision, err := mcpSourceAdmission(
 				ctx,
 				state,
 				toolspkg.Scope{ProfileID: profileID, WorkspaceID: source.WorkspaceID},

@@ -2,9 +2,11 @@
 // Invariant: a Home zone whose read has not answered shows its loading shape under one named busy
 // region and never claims a zero or an empty list; a read that already has data keeps the loaded
 // zone through a refetch.
-// Boundary IN: the overview's loading branch, first-run CTAs, and the zones that read on their own.
+// Boundary IN: the overview's loading and error branches, first-run CTAs, and the zones that read
+// on their own.
 // Boundary OUT: query composition and scope isolation (use-home-dashboard.test.tsx).
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { statusFixture } from "@/systems/status/mocks";
@@ -54,6 +56,7 @@ const { HomeKpiStrip } = await import("../components/home-kpi-strip");
 const { HomeOutcomesChart } = await import("../components/home-outcomes-chart");
 const { HomeSystemPanel } = await import("../components/home-system-panel");
 const { HomeWorkingNow } = await import("../components/home-working-now");
+const { homeWorkingNowDetail, homeWorkingNowTotal } = await import("../lib/home-working-now");
 const { makeHomeOverview } = await import("../mocks/fixtures");
 
 const AGENT_ROW = {
@@ -102,8 +105,11 @@ function loadingDashboardModel(): HomeDashboardModel {
       total: 0,
       sessionCount: 0,
       loopCount: 0,
+      sessionsKnown: true,
+      loopsKnown: true,
       status: "loading",
       errorMessage: null,
+      retry: vi.fn(),
     },
     needsYou: {
       items: [],
@@ -132,7 +138,41 @@ function loadingDashboardModel(): HomeDashboardModel {
       loopsKnown: false,
       loading: true,
     },
+    hasNoWork: false,
+    hasSeenWork: false,
+    activity: undefined,
+    activityStatus: "loading",
+    activityErrorMessage: null,
+    agents: { rows: [], workspaceId: "", loading: true },
+    system: SYSTEM,
+    systemLoading: true,
+    systemOpen: false,
+    setSystemOpen: vi.fn(),
+    setUsageWindow: vi.fn(),
   } as unknown as HomeDashboardModel;
+}
+
+/** The reads beside the overview have answered, and they report work. */
+function workingDashboardModel(): HomeDashboardModel {
+  const model = loadingDashboardModel();
+  return {
+    ...model,
+    hasSeenWork: true,
+    workingNow: {
+      ...model.workingNow,
+      sessions: [RUN_CARD],
+      cards: [RUN_CARD],
+      total: 1,
+      sessionCount: 1,
+      status: "ready",
+    },
+    needsYou: { ...model.needsYou, status: "ready" },
+    outcomesStatus: "ready",
+    activity: [ACTIVITY_EVENT],
+    activityStatus: "ready",
+    agents: { ...model.agents, rows: [AGENT_ROW], loading: false },
+    systemLoading: false,
+  };
 }
 
 describe("Home dashboard loading shapes", () => {
@@ -158,6 +198,35 @@ describe("Home dashboard loading shapes", () => {
     // Nothing that waits for a loaded zone can mistake a placeholder for it.
     expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
     expect(container.querySelector('[data-slot="home-pulse"]')).toBeNull();
+  });
+
+  it("Should show each zone that has its data while the overview is still counting", () => {
+    dashboardModel.current = workingDashboardModel();
+    const { container, rerender } = render(<HomeDashboard />);
+
+    expect(screen.getByText("Draft the launch post")).toBeInTheDocument();
+    expect(screen.getByText("started a session", { exact: false })).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-agent-row"]')).not.toBeNull();
+    // The zones that read the overview wait under one named region and claim no figure.
+    expect(screen.getByText("Loading home dashboard")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
+    expect(container.querySelector('[data-slot="home-pulse"]')).toBeNull();
+    expect(container.querySelector('[data-slot="home-usage"]')).toBeNull();
+    // The verdict includes today's hook failures, which only the overview knows.
+    expect(container.querySelector('[data-slot="home-system"]')).toBeNull();
+
+    dashboardModel.current = {
+      ...workingDashboardModel(),
+      overview: makeHomeOverview(),
+      overviewStatus: "ready",
+    };
+    rerender(<HomeDashboard />);
+
+    expect(screen.queryByText("Loading home dashboard")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-kpi-strip"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="home-pulse"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="home-usage"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="home-system"]')).not.toBeNull();
   });
 
   it("Should show the Home window as one busy region with its date line before any code or data", () => {
@@ -240,7 +309,7 @@ describe("Home dashboard loading shapes", () => {
 
       rerender(refetching);
 
-      // Charts keep a polite tooltip status, so the claim is about the zone's busy region only.
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(screen.queryByText(region)).not.toBeInTheDocument();
       expect(screen.getByText(kept, { exact: false })).toBeInTheDocument();
     }
@@ -273,6 +342,87 @@ describe("Home dashboard loading shapes", () => {
     rerender(<HomeKpiStrip {...props} />);
 
     expect(screen.getByText("no live work")).toBeInTheDocument();
+  });
+
+  it("Should show failed live work as a gap with Retry, never as zero", async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    const failed = {
+      total: 0,
+      sessionCount: 0,
+      loopCount: 0,
+      sessionsKnown: false,
+      loopsKnown: true,
+    };
+    const strip = render(
+      <HomeKpiStrip
+        overview={makeHomeOverview()}
+        workingNowDetail={homeWorkingNowDetail(failed)}
+        workingNowTotal={homeWorkingNowTotal(failed)}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: /Working now/ })).toHaveTextContent(
+      /—.*Couldn't load live work/
+    );
+    expect(screen.queryByText("no live work")).not.toBeInTheDocument();
+
+    const partial = {
+      ...failed,
+      total: 2,
+      sessionCount: 2,
+      sessionsKnown: true,
+      loopsKnown: false,
+    };
+    strip.rerender(
+      <HomeKpiStrip
+        overview={makeHomeOverview()}
+        workingNowDetail={homeWorkingNowDetail(partial)}
+        workingNowTotal={homeWorkingNowTotal(partial)}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: /Working now/ })).toHaveTextContent(
+      "2 sessions · Loops unavailable"
+    );
+    strip.unmount();
+
+    const { container } = render(
+      <HomeWorkingNow
+        cards={[]}
+        errorMessage="sessions endpoint unreachable"
+        onRetry={retry}
+        status="error"
+        total={0}
+      />
+    );
+
+    expect(screen.getByText("sessions endpoint unreachable")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("0");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should show one error in place of the overview zones and keep the other zones when the overview fails", () => {
+    dashboardModel.current = {
+      ...workingDashboardModel(),
+      overviewStatus: "error",
+      overviewErrorMessage: "overview unavailable",
+    };
+
+    const { container } = render(<HomeDashboard />);
+
+    expect(
+      screen.getByRole("heading", { name: "Unable to load the home overview" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("overview unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Draft the launch post")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
+    expect(container.querySelector('[data-slot="home-system"]')).toBeNull();
+    // A failed read leaves no placeholder that would wait forever.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText("When agents were busy")).not.toBeInTheDocument();
+    expect(screen.queryByText("Usage & cost")).not.toBeInTheDocument();
   });
 
   it("Should offer session, Loop, and Always-on starts in First run without Task creation", () => {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { ListingPage, SkeletonRegion, type ListingViewMode } from "@compozy/ui";
 
 import {
@@ -72,6 +74,7 @@ function LoopRunsFallback({ search }: { search: LoopRunsRouteSearch }) {
  * the empty region.
  */
 export function LoopsWindowFallback({ route }: { route: OsWindowRoute }) {
+  const locale = useLocale();
   const location = parseLoopWindowLocation(route);
   switch (location.kind) {
     case "run-diff":
@@ -85,7 +88,12 @@ export function LoopsWindowFallback({ route }: { route: OsWindowRoute }) {
     case "runs":
       return <LoopRunsFallback search={location.search} />;
     case "configure":
-      return <SkeletonRegion className="min-h-0 flex-1" label="Loading Loop settings" />;
+      return (
+        <SkeletonRegion
+          className="min-h-0 flex-1"
+          label={m.shell_apps_loading_loop_settings({}, { locale })}
+        />
+      );
     case "editor":
       return <LoopEditorStaticSkeleton />;
     case "run-form":

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertDescription,
@@ -16,6 +18,7 @@ import { WorktreeExitControl } from "./worktree-exit-control";
 import { WorktreeMergedEvidence } from "./worktree-merged-evidence";
 import { WorktreePrDialog } from "./worktree-pr-dialog";
 import { WorktreeStatusStrip } from "./worktree-status-strip";
+import { WorktreeSubmoduleNotice } from "./worktree-submodule-notice";
 
 interface WorktreeDetailDialogProps {
   open: boolean;
@@ -31,6 +34,7 @@ function WorktreeDetailReady({
   worktree: NonNullable<WorktreeDetailModel["worktree"]>;
 }) {
   const { ladder } = model;
+  const emptySubmodules = worktree.empty_submodules ?? [];
   return (
     <div className="flex flex-col gap-4 px-5 py-4">
       <WorktreeDetailHeader
@@ -38,6 +42,7 @@ function WorktreeDetailReady({
         sessionTitle={model.sessionTitle}
         worktree={worktree}
       />
+      {emptySubmodules.length > 0 ? <WorktreeSubmoduleNotice folders={emptySubmodules} /> : null}
       {model.status ? (
         <WorktreeStatusStrip
           forge={ladder?.forge}
@@ -65,16 +70,18 @@ function WorktreeDetailReady({
 }
 
 function WorktreeDetailError({ model }: { model: WorktreeDetailModel }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-3 px-5 py-4">
       <Alert variant="destructive">
         <AlertDescription className="wrap-anywhere">
-          {model.error || "Worktree details could not be loaded."}
+          {model.error || m.workspace_worktree_details_could_not_be_loaded({}, { locale })}
         </AlertDescription>
       </Alert>
       {model.retry ? (
         <Button onClick={model.retry} size="sm" variant="secondary">
-          Retry
+          {m.workspace_retry({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -82,6 +89,8 @@ function WorktreeDetailError({ model }: { model: WorktreeDetailModel }) {
 }
 
 function WorktreeDetailBody({ model }: { model: WorktreeDetailModel }) {
+  const locale = useLocale();
+
   if (model.state === "ready" && model.worktree) {
     return <WorktreeDetailReady model={model} worktree={model.worktree} />;
   }
@@ -95,7 +104,7 @@ function WorktreeDetailBody({ model }: { model: WorktreeDetailModel }) {
   if (model.state === "error") return <WorktreeDetailError model={model} />;
   return (
     <div className="px-5 py-4 text-small-body text-subtle">
-      This worktree is no longer available.
+      {m.workspace_this_worktree_is_no_longer_available({}, { locale })}
     </div>
   );
 }
@@ -108,6 +117,8 @@ function WorktreeDetailBody({ model }: { model: WorktreeDetailModel }) {
  * binding chip alone, because a session row already carries enough density.
  */
 export function WorktreeDetailDialog({ open, onOpenChange, model }: WorktreeDetailDialogProps) {
+  const locale = useLocale();
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
@@ -116,7 +127,9 @@ export function WorktreeDetailDialog({ open, onOpenChange, model }: WorktreeDeta
         unframed
       >
         <DialogTitle className="sr-only">
-          {model.worktree ? `${model.worktree.name} worktree details` : "Worktree details"}
+          {model.worktree
+            ? m.workspace_name_worktree_details({ name: model.worktree.name }, { locale })
+            : m.workspace_worktree_details({}, { locale })}
         </DialogTitle>
         <WorktreeDetailBody model={model} />
       </DialogContent>

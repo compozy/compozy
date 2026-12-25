@@ -100,10 +100,24 @@ func (g *WorktreeRepo) PathOwnedByAnyWorkspace(ctx context.Context, path string)
 }
 
 func (g *WorktreeRepo) List(ctx context.Context, workspaceID string) ([]worktree.Worktree, error) {
+	return g.list(ctx, workspaceID, true)
+}
+
+func (g *WorktreeRepo) ListUnremoved(ctx context.Context, workspaceID string) ([]worktree.Worktree, error) {
+	return g.list(ctx, workspaceID, false)
+}
+
+func (g *WorktreeRepo) list(
+	ctx context.Context,
+	workspaceID string,
+	includeRemoved bool,
+) ([]worktree.Worktree, error) {
 	if err := g.checkReady(ctx, "list worktrees"); err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.ListWorktrees(ctx, strings.TrimSpace(workspaceID))
+	rows, err := g.readQueries.ListWorktrees(ctx, sqlcgen.ListWorktreesParams{
+		WorkspaceID: strings.TrimSpace(workspaceID), IncludeRemoved: includeRemoved,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("store: list worktrees: %w", err)
 	}
@@ -419,11 +433,11 @@ func (g *WorktreeRepo) pendingMutationResult(
 	return worktree.ErrNotPending
 }
 
-func (g *WorktreeRepo) ListAggregate(ctx context.Context) ([]worktree.Worktree, error) {
+func (g *WorktreeRepo) ListAggregate(ctx context.Context, includeRemoved bool) ([]worktree.Worktree, error) {
 	if err := g.checkReady(ctx, "list aggregate worktrees"); err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.ListWorktreesAggregate(ctx)
+	rows, err := g.readQueries.ListWorktreesAggregate(ctx, includeRemoved)
 	if err != nil {
 		return nil, fmt.Errorf("store: aggregate worktrees: %w", err)
 	}

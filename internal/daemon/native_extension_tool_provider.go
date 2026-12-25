@@ -8,6 +8,7 @@ import (
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type daemonExtensionWorkspaceResolver interface {
@@ -17,6 +18,7 @@ type daemonExtensionWorkspaceResolver interface {
 type daemonExtensionToolProvider struct {
 	inner             toolspkg.Provider
 	workspaceResolver daemonExtensionWorkspaceResolver
+	worktrees         loopActionWorktreeUsage
 }
 
 var _ toolspkg.Provider = (*daemonExtensionToolProvider)(nil)
@@ -27,6 +29,7 @@ var _ toolspkg.ProjectionScopeProvider = (*daemonExtensionToolProvider)(nil)
 // newDaemonScopedExtensionToolProvider validates workspace scope while preserving an absent provider as nil.
 func newDaemonScopedExtensionToolProvider(
 	inner toolspkg.Provider,
+	worktrees loopActionWorktreeUsage,
 	workspaceResolver daemonExtensionWorkspaceResolver,
 ) toolspkg.Provider {
 	if inner == nil {
@@ -35,6 +38,7 @@ func newDaemonScopedExtensionToolProvider(
 	return &daemonExtensionToolProvider{
 		inner:             inner,
 		workspaceResolver: workspaceResolver,
+		worktrees:         worktrees,
 	}
 }
 
@@ -130,6 +134,7 @@ func (p *daemonExtensionToolProvider) Resolve(
 	return &daemonExtensionToolHandle{
 		inner:             handle,
 		workspaceResolver: p.workspaceResolver,
+		worktrees:         p.worktrees,
 	}, true, nil
 }
 
@@ -172,6 +177,7 @@ func (p *daemonExtensionToolProvider) canonicalWorkspaceScope(
 type daemonExtensionToolHandle struct {
 	inner             toolspkg.Handle
 	workspaceResolver daemonExtensionWorkspaceResolver
+	worktrees         loopActionWorktreeUsage
 }
 
 var _ toolspkg.Handle = (*daemonExtensionToolHandle)(nil)
@@ -194,6 +200,40 @@ func (h *daemonExtensionToolHandle) Call(
 	patched, err := h.workspaceScopedCallRequest(ctx, req)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	if req.TrustedWorktreeID != "" {
+		if h.worktrees == nil || patched.WorkspaceID == "" || req.ProfileID == "" {
+			return toolspkg.ToolResult{}, extensionWorkspaceScopeError(
+				req.ToolID,
+				"session worktree is unavailable",
+				worktree.ErrNotFound,
+			)
+		}
+		item, release, err := h.worktrees.AcquireUsage(ctx, patched.WorkspaceID, req.TrustedWorktreeID)
+		if err != nil {
+			return toolspkg.ToolResult{}, extensionWorkspaceScopeError(
+				req.ToolID,
+				"session worktree is unavailable",
+				err,
+			)
+		}
+		if release == nil {
+			return toolspkg.ToolResult{}, extensionWorkspaceScopeError(
+				req.ToolID,
+				"session worktree lease is unavailable",
+				worktree.ErrNotReady,
+			)
+		}
+		defer release()
+		if item == nil || item.ID != req.TrustedWorktreeID || item.WorkspaceID != patched.WorkspaceID ||
+			item.ProfileID != req.ProfileID || item.State != worktree.StateReady || strings.TrimSpace(item.Path) == "" {
+			return toolspkg.ToolResult{}, extensionWorkspaceScopeError(
+				req.ToolID,
+				"session worktree is unavailable",
+				worktree.ErrNotFound,
+			)
+		}
+		patched.TrustedWorkspaceRoot = item.Path
 	}
 	return h.inner.Call(ctx, patched)
 }

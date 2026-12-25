@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Input } from "@compozy/ui";
 
 import { humanizeLoopNodeId } from "../../lib/loop-node-labels";
@@ -19,13 +21,15 @@ export function LoopConfigureChecks({
   onToggle,
   onCommandChange,
 }: LoopConfigureChecksProps) {
+  const locale = useLocale();
+
   if (descriptors.length === 0) {
     return (
       <p
         className="rounded-lg bg-sunken px-4 py-3 text-form-hint text-subtle"
         data-testid="loop-configure-checks-empty"
       >
-        This Loop has no checks to turn on or off.
+        {m.loops_this_loop_has_no_checks_to_turn_on({}, { locale })}
       </p>
     );
   }
@@ -46,7 +50,9 @@ export function LoopConfigureChecks({
             checked={state.enabled}
             disabled={descriptor.locked || disabled}
             lockedHint={
-              descriptor.locked ? "Built into this Loop. Edit its steps to remove it." : undefined
+              descriptor.locked
+                ? m.loops_built_into_this_loop_edit_its_steps_to({}, { locale })
+                : undefined
             }
             onCheckedChange={next => onToggle(descriptor.id, next)}
           >
@@ -55,11 +61,11 @@ export function LoopConfigureChecks({
                 type="text"
                 data-testid={`loop-configure-command-${descriptor.id}`}
                 className="font-mono text-form-input"
-                placeholder={descriptor.declaredCommand || "command"}
+                placeholder={descriptor.declaredCommand || m.loops_command({}, { locale })}
                 value={state.command}
                 disabled={commandDisabled}
                 onChange={event => onCommandChange(descriptor.id, event.target.value)}
-                aria-label={`${descriptor.id} command`}
+                aria-label={m.loops_id_command({ id: descriptor.id }, { locale })}
               />
             ) : null}
           </LoopConfigureSwitchRow>

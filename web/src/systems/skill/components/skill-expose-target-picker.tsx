@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/skill";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -39,6 +41,8 @@ export function SkillExposeTargetPicker({
   onExpose,
   onRetry,
 }: SkillExposeTargetPickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -60,7 +64,10 @@ export function SkillExposeTargetPicker({
   if (loading) {
     // The "Expose to…" trigger's size, so the control does not jump when the sources arrive.
     return (
-      <SkeletonRegion data-testid={`${TEST_ID}-loading`} label="Loading sources">
+      <SkeletonRegion
+        data-testid={`${TEST_ID}-loading`}
+        label={m.skill_loading_sources({}, { locale })}
+      >
         <Skeleton className="h-button-sm w-24" />
       </SkeletonRegion>
     );
@@ -74,7 +81,7 @@ export function SkillExposeTargetPicker({
         </p>
         {onRetry ? (
           <Button onClick={onRetry} size="sm" type="button" variant="ghost">
-            Retry
+            {m.skill_retry({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -84,7 +91,7 @@ export function SkillExposeTargetPicker({
   if (targets.length === 0) {
     return (
       <p className="text-form-hint text-subtle" data-testid={`${TEST_ID}-none`}>
-        No source is turned on to expose into. Turn one on in Settings &rsaquo; Skills.
+        {m.skill_no_source_is_turned_on_to_expose_into({}, { locale })}
       </p>
     );
   }
@@ -105,13 +112,13 @@ export function SkillExposeTargetPicker({
             size="sm"
             variant="secondary"
           >
-            Expose to…
+            {m.skill_expose_to_2({}, { locale })}
           </Button>
         }
       />
       <DropdownMenuContent align="start" className="min-w-56" data-testid={`${TEST_ID}-menu`}>
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Expose to</DropdownMenuLabel>
+          <DropdownMenuLabel>{m.skill_expose_to({}, { locale })}</DropdownMenuLabel>
           {targets.map(target => (
             <DropdownMenuCheckboxItem
               checked={selected.has(target.slug)}
@@ -134,7 +141,7 @@ export function SkillExposeTargetPicker({
         </DropdownMenuGroup>
         <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-1.5">
           <Button onClick={() => setOpen(false)} size="sm" type="button" variant="ghost">
-            Cancel
+            {m.skill_cancel({}, { locale })}
           </Button>
           <Button
             data-testid={`${TEST_ID}-confirm`}
@@ -143,7 +150,7 @@ export function SkillExposeTargetPicker({
             size="sm"
             type="button"
           >
-            Expose
+            {m.skill_expose({}, { locale })}
           </Button>
         </div>
       </DropdownMenuContent>

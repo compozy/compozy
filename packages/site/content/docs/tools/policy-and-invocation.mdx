@@ -77,6 +77,17 @@ Use scoped diagnostics when:
 - an agent-specific toolset is narrower than the operator view
 - a policy decision depends on the active session context
 
+A tool with the `operator` visibility is only for a person. In the shell of a managed session, the
+`compozy tool` commands and `compozy extension exec` treat the caller as an agent. A call to
+the tool returns `tool_denied` with the reason `visibility_denied`.
+
+The CLI marks these requests with the header `X-Compozy-Shell-Session`. The header has the session
+ID, or the agent name when the shell has no session ID. The daemon uses it for this decision and for
+[approvals from an agent shell](#approvals-from-an-agent-shell). It also decides the call at the
+[permission mode](/docs/sessions/permissions#permission-modes) of that session when that mode is lower
+than the mode of the call. The header gives no identity and no access. It does not stop a process
+that hides its environment, so use deny lists and approvals to protect a sensitive tool.
+
 ## Approval-gated tools
 
 Some tools may require approval before execution. When a tool requires approval, the descriptor and
@@ -92,6 +103,23 @@ compozy tool invoke <tool-id> \
 
 Do not persist approval tokens in memory, docs, logs, or prompts. Treat
 them as short-lived credentials.
+
+### Approvals from an agent shell
+
+An agent session cannot approve its own work. In the shell of a managed session:
+
+| Command                                                       | Result                                                                                          |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `compozy tool approve`                                        | `tool_denied` with the reason `approval_self_denied`.                                           |
+| `compozy approvals resolve --decision approved`               | HTTP 403 `approval_self_denied`. The session can still deny or cancel.                          |
+| `compozy session approve`, `compozy session clarify answer`   | Refused for the session itself. An always-on agent can answer only the sessions of its lineage. |
+| `compozy tool approvals set`, `compozy tool approvals revoke` | HTTP 403 `approval_self_denied` below `approve-all`. The native tools ask the operator instead. |
+
+The session calls the tool directly, and CompozyOS asks the operator when an approval is necessary.
+
+If your own terminal still has `COMPOZY_SESSION_ID` from a session that ended, these commands report
+`the CompozyOS session of this shell has ended`. Open a new terminal, or clear `COMPOZY_SESSION_ID`
+and `COMPOZY_AGENT`, and run the command again.
 
 ### Pending command-palette approvals
 
@@ -122,7 +150,8 @@ When a managed session answers a native-tool approval prompt with `allow-always`
 workspace, agent, tool ID, and the SHA-256 digest of the authored input must all match. A different
 agent or input prompts again.
 
-Operators and managed agents can also set an explicit wider decision. Agent scope matches one
+Operators and managed agents can also set an explicit wider decision. A managed agent uses
+`compozy__tool_approvals_set`, which asks the operator below `approve-all`. Agent scope matches one
 agent and tool across every input; tool scope matches the tool across every agent and input in the
 workspace. This management path never accepts an input digest, so it cannot fabricate an exact
 prompt-origin decision.
@@ -178,11 +207,11 @@ treated as sensitive in diagnostic and event surfaces.
 ## Retired tool IDs
 
 The removed memory and Task tool IDs and toolsets (`compozy__task_*`, `compozy__tasks`,
-`compozy__autonomy`) remain reserved and are never reused. Starting in v0.9.0, saved agent and
+`compozy__autonomy`) remain reserved and are never reused. Starting in v0.8.5, saved agent and
 session policies naming retired Task tools or toolsets drop those entries with one warning per
 owner without rewriting files. Retired memory toolsets still fail catalog validation. Wildcards
 remain unchanged and match no retired tool, and explicit allow-lists remain enforced. See the
-[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+[v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 ## Common failures
 

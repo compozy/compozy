@@ -27,6 +27,10 @@ Automated lifecycle evidence covers both classifications and exact-once in-proce
 provider-backed CLI/HTTP/UDS walk remains blocked until a human supplies an isolated ACP provider
 and confirms the settled and genuinely in-flight prompt paths through public surfaces.
 
+In an isolated home, damage the event database of a parent and let the TTL of its child end. Verify
+that the reaper stops the child of a different parent in the same pass. Restart the daemon and verify
+that it becomes ready with one warning for the damaged session (planned, not walked).
+
 QA impact 2026-10-09 — Subagents service slice: delegate a `spawn_role=subagent` child without TTL,
 then verify that TTL reaping never selects it and that stopping its parent still stops it. A
 `spawn.pre_create` rewrite adding TTL must deny delegation. Plain governed spawn retains its existing

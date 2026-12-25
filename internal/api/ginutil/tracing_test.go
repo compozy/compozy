@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil/otlptest"
@@ -104,6 +106,19 @@ func TestRequestTracingHonorsTraceParentOverHTTPAndUDS(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should record no span for a file preview, whose path holds a credential", func(t *testing.T) {
+		collector := otlptest.NewCollector(t)
+		collector.Export(t, 1, telemetry.Registries{RouteTemplates: []string{probeRoute}})
+		for transport, client := range probeTransports(t, probeEngine()) {
+			parent := testParent(t)
+			ids := parent.TraceID().String() + "-" + parent.SpanID().String()
+			getProbe(t, client, contract.FilePreviewPathPrefix+"token/a.html", ids, "01")
+			if spans := traceSpans(collector.Flush(t), parent.TraceID()); len(spans) != 0 {
+				t.Fatalf("%s spans = %+v, want none", transport, spans)
+			}
+		}
+	})
 }
 
 // initDisabledExport installs the telemetry runtime with export switched off but pointed at endpoint, so a
@@ -177,10 +192,16 @@ func probeTransports(t *testing.T, engine *gin.Engine) map[string]*http.Client {
 // shortTempDir keeps the socket path under the platform's Unix socket length limit.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	// t.TempDir includes the full subtest name, which can exceed the Darwin limit.
+	dir, err := os.MkdirTemp("", "trace-")
 	if err != nil {
-		t.Fatalf("EvalSymlinks() error = %v", err)
+		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove socket directory: %v", err)
+		}
+	})
 	return dir
 }
 

@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_ui";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 import { Button, cn } from "@compozy/ui";
 import { Check, Copy } from "@compozy/ui/icons";
@@ -35,6 +37,7 @@ async function copyMarkdown(markdownUrl: string): Promise<CopyResult> {
 }
 
 export function LLMCopyButton({ markdownUrl }: LLMCopyButtonProps) {
+  const locale = useSiteLocale();
   const [copyPending, setCopyPending] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | CopyResult>("idle");
   const pendingRef = useRef(false);
@@ -76,7 +79,11 @@ export function LLMCopyButton({ markdownUrl }: LLMCopyButtonProps) {
 
   const copied = copyState === "copied";
   const failed = copyState === "failed";
-  const label = failed ? "Retry copy" : copied ? "Copied" : "Copy as Markdown";
+  const label = failed
+    ? m.docs_ui_copy_again({}, { locale })
+    : copied
+      ? m.docs_ui_copied({}, { locale })
+      : m.docs_ui_copy({}, { locale });
   const dataState = copied ? "copied" : failed ? "failed" : undefined;
 
   return (

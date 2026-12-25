@@ -1,16 +1,22 @@
 package core_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -19,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -305,6 +312,29 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 		}
 	})
 
+	// Invariant: a phone reads the workspace registration, never the settings data of the detail.
+	// Owner: workspace detail HTTP projection. Suite: TestWorkspaceHandlersDelegateToService.
+	t.Run("Should answer a phone with the workspace registration only", func(t *testing.T) {
+		t.Parallel()
+		fixture, workspace, _, _, _, _, _, _ := setup(t)
+		request := testutil.NewRequest(
+			t,
+			http.MethodGet,
+			"/workspaces/"+workspace.ID+"?registration_only=false&include_sessions=true",
+			http.NoBody,
+		).WithContext(testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions))
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("phone workspace = %d %s", response.Code, response.Body)
+		}
+		var payload map[string]json.RawMessage
+		testutil.DecodeJSONResponse(t, response, &payload)
+		if _, found := payload["workspace"]; !found || len(payload) != 1 {
+			t.Fatalf("phone workspace fields = %v, want only workspace", slices.Collect(maps.Keys(payload)))
+		}
+	})
+
 	t.Run("Should get a workspace with sessions", func(t *testing.T) {
 		t.Parallel()
 
@@ -329,8 +359,10 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 			},
 		}
 		fixture.Handlers.Profiles = sessionProfileServiceStub{}
+		sessionReads := 0
 		fixture.Handlers.Sessions = &testutil.StubSessionManager{
 			ListForWorkspaceFn: func(_ context.Context, id string, _ store.ReadScope) ([]*session.Info, error) {
+				sessionReads++
 				if id != workspace.ID {
 					t.Fatalf("workspace id = %s", id)
 				}
@@ -354,9 +386,12 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 			{"Should scope sessions and keep default providers", "?profile=marketing", []string{"other-profile"}, false, false},
 			{"Should add profile providers on request", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, true, false},
 			{"Should omit unavailable profile providers", "?profile=marketing&include_profile_providers=true", []string{"other-profile"}, false, true},
+			{"Should keep sessions when asked for them", "?all_profiles=true&include_sessions=true", []string{"other-profile", "own"}, false, false},
+			{"Should skip the session read when sessions are declined", "?all_profiles=true&include_sessions=false", []string{}, false, false},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
 				refuseProfileProviders = scope.refuse
+				sessionReads = 0
 				response := performRequest(
 					t,
 					fixture.Engine,
@@ -405,7 +440,16 @@ func TestWorkspaceHandlersDelegateToService(t *testing.T) {
 				if !slices.Equal(ids, scope.want) {
 					t.Fatalf("session owners = %v, want %v", ids, scope.want)
 				}
+				if wantRead := len(scope.want) > 0; (sessionReads > 0) != wantRead {
+					t.Fatalf("session catalog reads = %d, want a read: %t", sessionReads, wantRead)
+				}
 			})
+		}
+
+		if refused := performRequest(
+			t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID+"?include_sessions=maybe", nil,
+		); refused.Code != http.StatusBadRequest {
+			t.Fatalf("invalid include_sessions status = %d, want %d", refused.Code, http.StatusBadRequest)
 		}
 
 		getResp := performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/"+workspace.ID, nil)
@@ -591,7 +635,7 @@ func TestWorkspaceUpdateSupportsAddDirsAndDefaultAgent(t *testing.T) {
 
 func TestUserWorkspaceReferenceGuard(t *testing.T) {
 	t.Parallel()
-	t.Run("Should admit User loops goals and terminals while rejecting worktrees", func(t *testing.T) {
+	t.Run("Should admit User workspace surfaces while rejecting worktrees", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(
 			t,
@@ -601,7 +645,11 @@ func TestUserWorkspaceReferenceGuard(t *testing.T) {
 		)
 		router := gin.New()
 		router.Use(fixture.Handlers.WorkspaceReferenceGuard)
-		for _, surface := range []string{"loops", "loop-runs", "loop-requests", "terminals", "goal", "session-order"} {
+		for _, surface := range []string{
+			"loops", "loop-runs", "loop-requests", "terminals", "goal", "session-order",
+			"browsers", "browser-profiles", "browser-vault-policies", "browser-artifacts",
+			"browser-journal", "browser-servers",
+		} {
 			path := "/workspaces/:workspace_id/" + surface
 			router.GET(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
 			for _, suffix := range []string{"", "?worktree=feature"} {
@@ -627,12 +675,14 @@ func TestUserWorkspaceReferenceGuard(t *testing.T) {
 		)
 		router := gin.New()
 		router.Use(fixture.Handlers.WorkspaceReferenceGuard)
-		for _, path := range []string{"/agents", "/agents/:name", "/agent-instances", "/tasks", "/automation/runs", "/observe/overview"} {
+		for _, path := range []string{"/agents", "/agents/:name", "/agent-instances", "/tasks", "/automation/runs", "/observe/overview",
+			"/browser/engine",
+		} {
 			router.GET(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
 		}
 		for _, target := range []string{
 			"/agents?workspace=@user", "/agents/coder?workspace=@user", "/agent-instances?workspace=@user", "/tasks?workspace=@user",
-			"/automation/runs?workspace_id=@user", "/observe/overview?workspace=@user",
+			"/automation/runs?workspace_id=@user", "/observe/overview?workspace=@user", "/browser/engine?workspace_id=@user",
 		} {
 			if resp := performRequest(t, router, http.MethodGet, target, nil); resp.Code != http.StatusNoContent {
 				t.Fatalf("%s = %d, want the User selector admitted", target, resp.Code)
@@ -872,5 +922,491 @@ func TestWorkspaceArchiveHandlers(t *testing.T) {
 		if resp.Code != http.StatusOK || payload.Workspace.ID != "ws_archive" || payload.Workspace.ArchivedAt != nil {
 			t.Fatalf("unarchive = %d %#v", resp.Code, payload)
 		}
+	})
+}
+
+type mobileWorkspaceLayoutManager struct {
+	*testutil.StubSessionManager
+	core.WorkspaceLayoutManager
+	layout store.WorkspaceLayout
+}
+
+func (m mobileWorkspaceLayoutManager) WorkspaceLayout(context.Context, string) (store.WorkspaceLayout, error) {
+	return m.layout, nil
+}
+
+// Invariant: the phone picker lists the open workspaces in the profile's desktop order, with the
+// workspace of the latest session first. The edit time of a workspace never counts as its use.
+// Owning layer: api/core mobile session options.
+func TestMobileSessionOptionsWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	older := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	latest := time.Date(2026, 4, 2, 9, 0, 0, 0, time.UTC)
+	registered := []workspacepkg.Workspace{
+		{ID: "ws_unplaced", Name: "unplaced", UpdatedAt: latest.Add(time.Hour)},
+		{ID: "ws_third", Name: "third", UpdatedAt: older},
+		{ID: "ws_archived", Name: "archived", ArchivedAt: &older},
+		{ID: "ws_second", Name: "second", UpdatedAt: older},
+		{ID: "ws_missing", Name: "missing", RootMissing: true},
+		{ID: "ws_first", Name: "first", UpdatedAt: older},
+	}
+	read := func(
+		t *testing.T, placements []store.WorkspacePlacement, sessions ...*session.Info,
+	) []contract.MobileWorkspaceOption {
+		t.Helper()
+		manager := &testutil.StubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				if query.Sort != session.ListSortLastActivity || !query.AllWorkspaces ||
+					query.ReadScope.AllProfiles || query.ReadScope.ProfileID == "" {
+					t.Errorf("ListPage() query = %#v, want one profile by last activity", query)
+				}
+				return session.ListPage{Sessions: sessions}, nil
+			},
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+			ListFn: func(context.Context) ([]workspacepkg.Workspace, error) { return slices.Clone(registered), nil },
+		})
+		if placements != nil {
+			fixture.Handlers.Sessions = mobileWorkspaceLayoutManager{
+				StubSessionManager: manager, layout: store.WorkspaceLayout{Placements: placements},
+			}
+		}
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/mobile/session-options", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("session options status = %d, want 200; body=%s", response.Code, response.Body.String())
+		}
+		var payload contract.MobileSessionOptionsResponse
+		testutil.DecodeJSONResponse(t, response, &payload)
+		return payload.Workspaces
+	}
+	ids := func(options []contract.MobileWorkspaceOption) []string {
+		out := make([]string, 0, len(options))
+		for _, option := range options {
+			out = append(out, option.ID)
+		}
+		return out
+	}
+	placements := []store.WorkspacePlacement{
+		{WorkspaceID: "ws_first", FolderID: "folder"},
+		{WorkspaceID: "ws_second"},
+		{WorkspaceID: "ws_third", Position: 1},
+	}
+
+	t.Run("Should put the last used workspace before the desktop order", func(t *testing.T) {
+		t.Parallel()
+		options := read(t, placements,
+			&session.Info{
+				ID: "sess-latest", WorkspaceID: "ws_third", UpdatedAt: older,
+				Liveness: &store.SessionLivenessMeta{LastUpdateAt: &latest},
+			},
+			&session.Info{ID: "sess-older", WorkspaceID: "ws_first", UpdatedAt: older},
+		)
+		if got, want := ids(
+			options,
+		), []string{
+			"ws_third",
+			"ws_first",
+			"ws_second",
+			"ws_unplaced",
+		}; !slices.Equal(
+			got,
+			want,
+		) {
+			t.Fatalf("workspace order = %v, want %v", got, want)
+		}
+		if options[0].LastUsedAt == nil || !options[0].LastUsedAt.Equal(latest) {
+			t.Fatalf("last used at = %v, want %v", options[0].LastUsedAt, latest)
+		}
+		if options[1].LastUsedAt == nil || !options[1].LastUsedAt.Equal(older) {
+			t.Fatalf("older use = %v, want %v", options[1].LastUsedAt, older)
+		}
+		if options[2].LastUsedAt != nil || options[3].LastUsedAt != nil {
+			t.Fatalf("unused workspaces report a use: %#v", options[2:])
+		}
+	})
+
+	t.Run("Should keep the desktop order before the first session", func(t *testing.T) {
+		t.Parallel()
+		got := ids(read(t, placements))
+		if want := []string{"ws_first", "ws_second", "ws_third", "ws_unplaced"}; !slices.Equal(got, want) {
+			t.Fatalf("workspace order = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("Should keep the registry order without a stored layout", func(t *testing.T) {
+		t.Parallel()
+		got := ids(read(t, nil))
+		if want := []string{"ws_unplaced", "ws_third", "ws_second", "ws_first"}; !slices.Equal(got, want) {
+			t.Fatalf("workspace order = %v, want %v", got, want)
+		}
+	})
+}
+
+// Invariant: the phone picker shows each agent with its face and the runtime that a new session
+// starts on, whether the definition or the computer's defaults name that runtime.
+// Owning layer: api/core mobile session options.
+func TestMobileSessionOptionsAgents(t *testing.T) {
+	t.Parallel()
+
+	fixture := newHandlerFixture(
+		t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{
+			ListFn: func(context.Context) ([]workspacepkg.Workspace, error) { return nil, nil },
+		},
+	)
+	fixture.Handlers.Config.Defaults.Provider = "codex"
+	fixture.Handlers.Config.Defaults.Model = "gpt-5.6-terra"
+	face := map[string]any{
+		"version": 1, "avatar": "generated", "seed": "ledger-face", "generation": 1, "color": "#7c5cff",
+	}
+	fixture.Handlers.AgentCatalog = stubAgentCatalog{
+		listForWorkspace: func(*workspacepkg.ResolvedWorkspace) ([]core.AgentCatalogEntry, error) {
+			return []core.AgentCatalogEntry{
+				{Def: compozyconfig.AgentDef{
+					Name: "pinned", DisplayName: "Ledger", Provider: "codex", Model: "gpt-5.6-sol",
+					ReasoningEffort: "high", Appearance: face, Prompt: "Keep the ledger.",
+				}},
+				{Def: compozyconfig.AgentDef{Name: "inherits", Prompt: "Help."}},
+			}, nil
+		},
+	}
+	response := performRequest(t, fixture.Engine, http.MethodGet, "/mobile/session-options", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("session options status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var payload contract.MobileSessionOptionsResponse
+	testutil.DecodeJSONResponse(t, response, &payload)
+	agents := make(map[string]contract.MobileAgentOption, len(payload.Agents))
+	for _, agent := range payload.Agents {
+		agents[agent.Name] = agent
+	}
+
+	t.Run("Should report the face and the runtime that the definition names", func(t *testing.T) {
+		t.Parallel()
+		agent := agents["pinned"]
+		if agent.DisplayName != "Ledger" || agent.Provider != "codex" || agent.Model != "gpt-5.6-sol" ||
+			agent.ReasoningEffort != "high" {
+			t.Fatalf("pinned agent = %#v, want Ledger on codex gpt-5.6-sol high", agent)
+		}
+		if agent.Appearance["avatar"] != "generated" || agent.Appearance["seed"] != "ledger-face" {
+			t.Fatalf("pinned appearance = %#v, want the saved face", agent.Appearance)
+		}
+	})
+
+	t.Run("Should report the default runtime and the default face", func(t *testing.T) {
+		t.Parallel()
+		agent := agents["inherits"]
+		if agent.Provider != "codex" || agent.Model != "gpt-5.6-terra" {
+			t.Fatalf("inheriting agent = %#v, want the defaults codex gpt-5.6-terra", agent)
+		}
+		if agent.Appearance["avatar"] != "generated" {
+			t.Fatalf("default appearance = %#v, want the generated face", agent.Appearance)
+		}
+	})
+}
+
+// phoneAgentsFixture has two open workspaces and an archived one. Each open workspace has its own
+// agent, and "platform" also replaces the global "shared" agent. Another profile has only "work".
+func phoneAgentsFixture(t *testing.T, manager *testutil.StubSessionManager) handlerFixture {
+	t.Helper()
+	archived := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	own := map[string][]compozyconfig.AgentDef{
+		"ws_platform": {
+			{Name: "ledger", Prompt: "Keep the ledger."},
+			{Name: "shared", DisplayName: "Platform Shared", Prompt: "Help the platform."},
+		},
+		"ws_store": {{Name: "frontend", Prompt: "Build the store."}},
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+		ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
+			return []workspacepkg.Workspace{
+				{ID: "ws_platform", Name: "platform"},
+				{ID: "ws_store", Name: "store"},
+				{ID: "ws_archived", Name: "archived", ArchivedAt: &archived},
+			}, nil
+		},
+		ResolveForProfileFn: func(_ context.Context, ref, profile string) (workspacepkg.ResolvedWorkspace, error) {
+			resolved := workspacepkg.ResolvedWorkspace{
+				ID:          ref,
+				Name:        ref,
+				WorkspaceID: ref,
+				ProfileName: profile,
+				Agents:      own[ref],
+			}
+			if ref == "ws_platform" {
+				resolved.Config.Defaults.Agent = "ledger"
+			}
+			return resolved, nil
+		},
+	})
+	fixture.Handlers.Config.Defaults.Agent = ""
+	fixture.Handlers.AgentCatalog = stubAgentCatalog{
+		listForWorkspace: func(resolved *workspacepkg.ResolvedWorkspace) ([]core.AgentCatalogEntry, error) {
+			name := "shared"
+			if resolved.ProfileName != "default" {
+				name = "work"
+			}
+			return []core.AgentCatalogEntry{{
+				Def:    compozyconfig.AgentDef{Name: name, DisplayName: "Global Shared", Prompt: "Help."},
+				Origin: contract.AgentOriginGlobal,
+			}}, nil
+		},
+	}
+	return fixture
+}
+
+// Invariant: the phone picker lists the agents that the desktop lists for the same workspace and
+// profile, and does not open a workspace that it does not list.
+// Owning layer: api/core mobile session options.
+func TestMobileSessionOptionsWorkspaceAgents(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name, query, defaultAgent string
+		want                      map[string]string
+	}{
+		{
+			name: "Should list only the global agents without a workspace",
+			want: map[string]string{"shared": "Global Shared"},
+		},
+		{
+			name:  "Should list only the global agents for the user scope",
+			query: "?workspace_id=" + workspaceaccess.UserSelector,
+			want:  map[string]string{"shared": "Global Shared"},
+		},
+		{
+			name:         "Should put the agents of the workspace over the global ones",
+			query:        "?workspace_id=ws_platform",
+			defaultAgent: "ledger",
+			want:         map[string]string{"ledger": "Ledger", "shared": "Platform Shared"},
+		},
+		{
+			name:  "Should not list the agents of another workspace",
+			query: "?workspace_id=ws_store",
+			want:  map[string]string{"frontend": "Frontend", "shared": "Global Shared"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := phoneAgentsFixture(t, &testutil.StubSessionManager{})
+			response := performRequest(
+				t, fixture.Engine, http.MethodGet, "/mobile/session-options"+test.query, nil,
+			)
+			if response.Code != http.StatusOK {
+				t.Fatalf("session options status = %d, want 200; body=%s", response.Code, response.Body.String())
+			}
+			var payload contract.MobileSessionOptionsResponse
+			testutil.DecodeJSONResponse(t, response, &payload)
+			got := make(map[string]string, len(payload.Agents))
+			for _, agent := range payload.Agents {
+				got[agent.Name] = agent.DisplayName
+				if want := agent.Name == test.defaultAgent; agent.Default != want {
+					t.Errorf("agent %s default = %t, want %t", agent.Name, agent.Default, want)
+				}
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("agents = %v, want %v", got, test.want)
+			}
+		})
+	}
+
+	for _, workspace := range []string{"ws_archived", "ws_unknown"} {
+		t.Run("Should not find "+workspace, func(t *testing.T) {
+			t.Parallel()
+			fixture := phoneAgentsFixture(t, &testutil.StubSessionManager{})
+			response := performRequest(
+				t, fixture.Engine, http.MethodGet, "/mobile/session-options?workspace_id="+workspace, nil,
+			)
+			if response.Code != http.StatusNotFound ||
+				!strings.Contains(response.Body.String(), workspacepkg.ErrWorkspaceNotFound.Error()) {
+				t.Fatalf("session options = %d %s, want 404", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+// Invariant: a phone starts a session only with an agent that the picker offers for the workspace
+// of that session. Business Rule 18.
+// Owning layer: api/core mobile admission.
+func TestMobileCreateSessionAgent(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name, workspace, agent string
+		admitted               bool
+	}{
+		{name: "Should start an agent of the workspace", workspace: "ws_platform", agent: "ledger", admitted: true},
+		{name: "Should find the workspace by its name", workspace: "platform", agent: "ledger", admitted: true},
+		{name: "Should start a global agent", workspace: "ws_store", agent: "shared", admitted: true},
+		{name: "Should refuse an agent of another workspace", workspace: "ws_store", agent: "ledger"},
+		{name: "Should refuse an agent of another profile", workspace: "ws_platform", agent: "work"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			started := ""
+			fixture := phoneAgentsFixture(t, &testutil.StubSessionManager{
+				CreateAcceptedFn: func(_ context.Context, opts *session.CreateAcceptedOpts) (*session.Info, error) {
+					started = opts.Session.AgentName
+					info := testutil.NewSessionInfo("sess-phone")
+					info.ProfileID = opts.Session.ProfileID
+					return info, nil
+				},
+			})
+			body, err := json.Marshal(map[string]string{"workspace": test.workspace, "agent_name": test.agent})
+			if err != nil {
+				t.Fatalf("Marshal() error = %v", err)
+			}
+			request := testutil.NewRequest(t, http.MethodPost, "/sessions", bytes.NewReader(body)).
+				WithContext(testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+
+			if test.admitted {
+				if response.Code != http.StatusCreated || started != test.agent {
+					t.Fatalf("create = %d %s with agent %q, want 201 with %q",
+						response.Code, response.Body.String(), started, test.agent)
+				}
+				return
+			}
+			var refused contract.ErrorPayload
+			testutil.DecodeJSONResponse(t, response, &refused)
+			if response.Code != http.StatusForbidden || refused.Field != "agent_name" || started != "" {
+				t.Fatalf("create = %d %#v with agent %q, want 403 for agent_name", response.Code, refused, started)
+			}
+		})
+	}
+}
+
+// keyedCreates is a computer that counts the sessions of its create requests.
+type keyedCreates struct {
+	fixture handlerFixture
+	mu      sync.Mutex
+	created int
+	// gone hides every session. failure is the answer of the next create.
+	gone    bool
+	failure error
+	// hold keeps a create open until the channel closes.
+	hold chan struct{}
+}
+
+func newKeyedCreates(t *testing.T) *keyedCreates {
+	t.Helper()
+	computer := &keyedCreates{}
+	computer.fixture = newHandlerFixture(t, &testutil.StubSessionManager{
+		CreateAcceptedFn: func(context.Context, *session.CreateAcceptedOpts) (*session.Info, error) {
+			if computer.hold != nil {
+				<-computer.hold
+			}
+			computer.mu.Lock()
+			defer computer.mu.Unlock()
+			if failure := computer.failure; failure != nil {
+				computer.failure = nil
+				return nil, failure
+			}
+			computer.created++
+			return testutil.NewSessionInfo(fmt.Sprintf("sess-%d", computer.created)), nil
+		},
+		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			if computer.gone {
+				return nil, session.ErrSessionNotFound
+			}
+			return testutil.NewSessionInfo(id), nil
+		},
+	}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	return computer
+}
+
+func (k *keyedCreates) create(t *testing.T, agent string) (status int, sessionID, code string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"workspace":"alpha","agent_name":%q,"idempotency_key":"start-1"}`, agent)
+	response := performRequest(t, k.fixture.Engine, http.MethodPost, "/sessions", []byte(body))
+	var payload struct {
+		Session struct {
+			ID string `json:"id"`
+		} `json:"session"`
+		Code string `json:"code"`
+	}
+	testutil.DecodeJSONResponse(t, response, &payload)
+	return response.Code, payload.Session.ID, payload.Code
+}
+
+func (k *keyedCreates) want(t *testing.T, agent, sessionID string, created int) {
+	t.Helper()
+	status, got, _ := k.create(t, agent)
+	if status != http.StatusCreated || got != sessionID || k.created != created {
+		t.Fatalf("create = %d %q after %d sessions, want 201 %q after %d", status, got, k.created, sessionID, created)
+	}
+}
+
+// Invariant: a repeated create request with the same idempotency key gets the first session, and
+// the key never blocks a new session when that session does not exist.
+// Owning layer: api/core create-session handler.
+func TestCreateSessionIdempotencyKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should return the first session to a repeat", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		computer.want(t, "coder", "sess-1", 1)
+	})
+
+	t.Run("Should wait for a create that still runs", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			computer := newKeyedCreates(t)
+			computer.hold = make(chan struct{})
+			ids := make([]string, 2)
+			var requests sync.WaitGroup
+			for i := range ids {
+				requests.Go(func() { _, ids[i], _ = computer.create(t, "coder") })
+			}
+			// Both requests are in the handler now.
+			synctest.Wait()
+			close(computer.hold)
+			requests.Wait()
+			if want := []string{"sess-1", "sess-1"}; !slices.Equal(ids, want) || computer.created != 1 {
+				t.Fatalf("sessions = %v after %d creates, want %v after 1", ids, computer.created, want)
+			}
+		})
+	})
+
+	t.Run("Should create the session after a failure", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.failure = errors.New("disk is full")
+		if status, _, _ := computer.create(t, "coder"); status != http.StatusInternalServerError {
+			t.Fatalf("failed create status = %d, want 500", status)
+		}
+		computer.want(t, "coder", "sess-1", 1)
+	})
+
+	t.Run("Should refuse the key for a different request", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		status, _, code := computer.create(t, "writer")
+		if status != http.StatusConflict || code != "idempotency_conflict" || computer.created != 1 {
+			t.Fatalf("create = %d %q after %d sessions, want 409 idempotency_conflict after 1",
+				status, code, computer.created)
+		}
+	})
+
+	t.Run("Should create a new session when the first one is gone", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		computer.gone = true
+		computer.want(t, "coder", "sess-2", 2)
+	})
+
+	t.Run("Should forget the key after ten minutes", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		started := computer.fixture.Handlers.Now()
+		computer.fixture.Handlers.Now = func() time.Time { return started.Add(10 * time.Minute) }
+		computer.want(t, "coder", "sess-2", 2)
 	})
 }

@@ -23,10 +23,12 @@ CREATE TABLE tool_processes (
 		);
 
 CREATE INDEX idx_tool_processes_extension
-			ON tool_processes(extension_name);
+			ON tool_processes(extension_name)
+			WHERE extension_name <> '';
 
 CREATE INDEX idx_tool_processes_hook
-			ON tool_processes(hook_name);
+			ON tool_processes(hook_name)
+			WHERE hook_name <> '';
 
 CREATE INDEX idx_tool_processes_session_turn
 			ON tool_processes(session_id, turn_id);
@@ -35,7 +37,9 @@ CREATE INDEX idx_tool_processes_state_updated
 			ON tool_processes(state, updated_at);
 
 CREATE INDEX idx_tool_processes_terminal
-			ON tool_processes(terminal_id);
+			ON tool_processes(terminal_id)
+			WHERE terminal_id <> '';
 
 CREATE INDEX idx_tool_processes_tool_call
-			ON tool_processes(tool_call_id);
+			ON tool_processes(tool_call_id)
+			WHERE tool_call_id <> '';

@@ -20,7 +20,7 @@ type managerSubagentRuntime struct{ m *Manager }
 var _ subagentRuntime = managerSubagentRuntime{}
 
 func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subagentSnapshot, error) {
-	info, err := r.m.Status(ctx, id)
+	info, err := r.m.StoredStatus(ctx, id)
 	if err != nil {
 		return subagentSnapshot{}, err
 	}
@@ -32,11 +32,11 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 		snap.Active = info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != ""
 		snap.TurnID = child.CurrentTurnID()
 		if proc := child.processHandle(); proc != nil {
-			caps := proc.CapsSnapshot()
+			steerCap := proc.steerCapability()
 			_, supports := r.m.driver.(AgentSteerer)
 			snap.CanSteer = supports &&
-				(caps.SteerCapability == compozyconfig.SteerCapabilityExtension ||
-					caps.SteerCapability == compozyconfig.SteerCapabilityConcurrentPrompt)
+				(steerCap == compozyconfig.SteerCapabilityExtension ||
+					steerCap == compozyconfig.SteerCapabilityConcurrentPrompt)
 		}
 	}
 	if r.m.inputQueue != nil {
@@ -80,7 +80,7 @@ func (r managerSubagentRuntime) Admit(
 			return err
 		}
 	}
-	parent, err := r.m.Status(ctx, row.ParentSessionID)
+	parent, err := r.m.StoredStatus(ctx, row.ParentSessionID)
 	if err != nil {
 		return err
 	}
@@ -198,9 +198,22 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 		query.BeforeSequence = page[0].Sequence
 	}
-	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool { return event.TurnID != turn })
-	// Canonical assembly preserves chunk boundaries and complete assistant messages.
-	// The UI projection merges a turn's assistant segments and has no turn metadata.
+	// Only reply boundaries can split a result. Background updates can occur between any two chunks.
+	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool {
+		if event.TurnID != turn {
+			return true
+		}
+		switch event.Type {
+		case acp.EventTypeAgentMessage,
+			acp.EventTypeToolCall,
+			acp.EventTypeToolResult,
+			acp.EventTypeDone,
+			acp.EventTypeError:
+			return false
+		default:
+			return true
+		}
+	})
 	var result subagentTurnResult
 	completed, err := subagentTurnCompleted(events)
 	result.Completed = completed
@@ -218,7 +231,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 		break
 	}
-	messages, err := transcript.Assemble(events)
+	messages, err := transcript.AssembleContext(ctx, events)
 	if err != nil {
 		return subagentTurnResult{}, err
 	}
@@ -252,7 +265,7 @@ func (r managerSubagentRuntime) QueueWake(
 	wake store.SessionSubagentWake,
 	rows []store.SessionSubagent,
 ) (string, error) {
-	parent, err := r.m.Status(ctx, wake.ParentSessionID)
+	parent, err := r.m.StoredStatus(ctx, wake.ParentSessionID)
 	if err != nil {
 		return "", err
 	}
@@ -343,7 +356,7 @@ func (r managerSubagentRuntime) Steer(ctx context.Context, parent, turn, id, tex
 	return result, err
 }
 func (r managerSubagentRuntime) PublishParent(ctx context.Context, parent string) {
-	info, err := r.m.Status(ctx, parent)
+	info, err := r.m.StoredStatus(ctx, parent)
 	if err != nil {
 		r.m.logger.WarnContext(ctx, "subagent.catalog_publish", "parent_session_id", parent, "error", err)
 		return

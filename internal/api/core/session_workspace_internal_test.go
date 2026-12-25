@@ -208,6 +208,11 @@ func TestSessionWorkspaceStatusMappings(t *testing.T) {
 			wantStatus: http.StatusUnprocessableEntity,
 		},
 		{
+			name:       "Should map prompt attachments above the message limit to payload too large",
+			err:        &session.PromptAttachmentsTooLargeError{Bytes: 25 << 20, Limit: 22 << 20},
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+		{
 			name:       "Should map an invalid agent definition to unprocessable entity",
 			err:        skills.ErrAgentLocalInvalid,
 			wantStatus: http.StatusUnprocessableEntity,
@@ -230,6 +235,19 @@ func TestSessionWorkspaceStatusMappings(t *testing.T) {
 			Requested: "missing-model",
 		})); got != http.StatusUnprocessableEntity {
 			t.Fatalf("statusForSessionError(negotiation) = %d, want %d", got, http.StatusUnprocessableEntity)
+		}
+	})
+	t.Run("Should publish both sizes of prompt attachments above the message limit", func(t *testing.T) {
+		t.Parallel()
+
+		payload := ErrorPayloadForStatus(
+			http.StatusRequestEntityTooLarge,
+			fmt.Errorf("wrapped: %w", &session.PromptAttachmentsTooLargeError{Bytes: 25 << 20, Limit: 22 << 20}),
+			true,
+		)
+		if payload.Code != session.PromptAttachmentsTooLargeCode ||
+			payload.Details["bytes"] != "26214400" || payload.Details["max_bytes"] != "23068672" {
+			t.Fatalf("ErrorPayloadForStatus(attachments too large) = %#v, want the code and both sizes", payload)
 		}
 	})
 	t.Run("Should publish safe guidance for a refused retained runtime option", func(t *testing.T) {

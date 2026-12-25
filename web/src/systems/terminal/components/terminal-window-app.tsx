@@ -1,6 +1,10 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Activity } from "react";
+import type { components } from "@compozy/client";
+import { TerminalWindowHostContext } from "../hooks/use-terminal-window-host";
 import type { TerminalEngineLoader } from "@compozy/ui";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -16,7 +20,7 @@ import { TerminalJournalHostChrome } from "./terminal-journal-host-chrome";
 import { TerminalJournalHead } from "./terminal-journal-panel";
 import { TerminalLimitDialog } from "./terminal-limit-dialog";
 import { TerminalWindowSkeleton } from "./terminal-skeletons";
-import type { TerminalWindowActions } from "../lib/terminal-window-actions";
+import type { TerminalOwnerSession, TerminalWindowActions } from "../lib/terminal-window-actions";
 import { TerminalWindowBody } from "./terminal-window-body";
 
 export type { TerminalWindowActions } from "../lib/terminal-window-actions";
@@ -55,10 +59,13 @@ function resolveTerminalPrimarySurface({
 }
 
 export interface TerminalWindowAppProps {
+  appearance?: components["schemas"]["SettingsTerminalAppearancePayload"] | null;
   workspaceId: string;
   computerId?: ComputerId;
   /** Optional provenance chip rendered in the terminal head's status zone. */
   headerStatusExtra?: React.ReactNode;
+  /** The session whose agent opened the terminal the route names. */
+  owner?: TerminalOwnerSession;
   /** The project's display name, for the journal's identity row. */
   projectLabel?: string;
   profile: string;
@@ -116,10 +123,19 @@ export interface TerminalWindowAppProps {
  * the route names, the journal overlay on top of it, and the edge states. The
  * journal stays mounted while hidden so its scroll and selection survive.
  */
-export function TerminalWindowApp({
+export function TerminalWindowApp(props: TerminalWindowAppProps) {
+  return (
+    <TerminalWindowHostContext value={props}>
+      <TerminalWindowSurface {...props} />
+    </TerminalWindowHostContext>
+  );
+}
+
+function TerminalWindowSurface({
   workspaceId,
   computerId,
   headerStatusExtra,
+  owner,
   projectLabel,
   profile,
   viewerId,
@@ -148,7 +164,7 @@ export function TerminalWindowApp({
   engineLoader,
   hostChrome = false,
 }: TerminalWindowAppProps) {
-  const { rootRef, compact } = useCompactTerminalWindow();
+  const { rootRef, compact, narrow } = useCompactTerminalWindow();
   const {
     active,
     activeProfile,
@@ -205,7 +221,7 @@ export function TerminalWindowApp({
           {journal}
         </div>
       </Activity>
-      <TerminalPrimarySurfaceView surface={primarySurface}>
+      <TerminalPrimarySurfaceView focused={actions.focused === true} surface={primarySurface}>
         {active ? (
           <TerminalWindowBody
             actions={{ ...actions, onOpenTerminal: openTerminal }}
@@ -235,6 +251,8 @@ export function TerminalWindowApp({
             terminal={active}
             terminalCount={destinationTerminals.length}
             limit={limit}
+            narrow={narrow}
+            owner={active.id === requestedTerminalId ? owner : undefined}
             viewerId={viewerId}
             viewerToken={viewerToken}
             viewerWorkspaceId={viewerWorkspaceId}
@@ -258,11 +276,15 @@ export function TerminalWindowApp({
 
 function TerminalPrimarySurfaceView({
   children,
+  focused,
   surface,
 }: {
   children: React.ReactNode;
+  focused: boolean;
   surface: TerminalPrimarySurface;
 }) {
+  const locale = useLocale();
+
   switch (surface.kind) {
     case "journal":
       return null;
@@ -274,9 +296,9 @@ function TerminalPrimarySurfaceView({
         />
       );
     case "resolving":
-      return <TerminalWindowSkeleton label="Opening a terminal" />;
+      return <TerminalWindowSkeleton label={m.terminal_opening_a_terminal({}, { locale })} />;
     case "empty":
-      return <TerminalEmptyState onOpenTerminal={surface.onOpenTerminal} />;
+      return <TerminalEmptyState focused={focused} onOpenTerminal={surface.onOpenTerminal} />;
     case "active":
       return children;
   }

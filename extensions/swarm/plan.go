@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -15,7 +16,10 @@ var memberName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 type group struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
+	Kind  string `json:"kind,omitempty"`
 }
+
+var groupKinds = []string{"research", "build", "review", "check", "docs", "design", "mobile", "other"}
 
 type planInput struct {
 	Title         *string  `json:"title,omitempty"`
@@ -39,7 +43,7 @@ func validName(name string) bool {
 
 func invalidName(name string) error {
 	return failure("name_invalid", "Use 1 to 32 lowercase letters, digits or hyphens, starting with a letter. "+
-		"Reserved names and names shared by groups and members are unavailable.", details{"name": name})
+		"Reserved names and names shared by groups and members are unavailable.", details{fieldName: name})
 }
 
 func plan(ctx context.Context, c call, in planInput) (planResult, error) {
@@ -80,6 +84,9 @@ func validatePlan(in planInput) error {
 		}
 		if strings.TrimSpace(group.Title) == "" {
 			return invalid("groups.title", "provide a title")
+		}
+		if group.Kind != "" && !slices.Contains(groupKinds, group.Kind) {
+			return invalid("groups.kind", "use "+strings.Join(groupKinds, ", "))
 		}
 		names[group.Name] = true
 	}
@@ -131,8 +138,8 @@ func replaceGroups(ctx context.Context, tx *sql.Tx, id string, groups []group) e
 		if taken {
 			return invalidName(entry.Name)
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO groups (swarm_id, name, title, position) VALUES (?, ?, ?, ?)",
-			id, entry.Name, entry.Title, i)
+		_, err = tx.ExecContext(ctx, `INSERT INTO groups (swarm_id, name, title, position, kind)
+			VALUES (?, ?, ?, ?, NULLIF(?, ''))`, id, entry.Name, entry.Title, i, entry.Kind)
 		if err != nil {
 			return err
 		}

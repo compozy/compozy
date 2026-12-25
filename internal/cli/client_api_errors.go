@@ -12,20 +12,26 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 )
 
 const (
 	apiErrorBodyLimit       int64 = 1 << 20
-	responseBodyDrainLimit  int64 = 64 << 10
 	skillExposureFailedCode       = "expose_failed"
+	sessionLabelCodePrefix        = "session_label"
 )
 
 type daemonAPIError struct {
 	statusCode int
 	status     string
 	payload    contract.ErrorPayload
+}
+
+type browserLimitAPIError struct {
+	*daemonAPIError
+	limit browserLimitPayload
 }
 
 type extensionOperationAPIError struct {
@@ -135,7 +141,7 @@ func (e *extensionOperationAPIError) Error() string {
 	if e == nil {
 		return nilToolErrorString
 	}
-	if message, ok := extensionDependencyErrorMessage(e.payload, e.enabling); ok {
+	if message, ok := OutputJSON.extensionDependencyErrorMessage(e.payload, e.enabling); ok {
 		return message
 	}
 	if e.payload.Code == diagnosticcontract.CodeExtensionInputsRequired {
@@ -227,16 +233,27 @@ func (e *daemonAPIError) Error() string {
 	if e == nil {
 		return nilToolErrorString
 	}
-	return apiErrorMessage(e.payload.Error, e.status)
+	if strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) {
+		return e.payload.Code + ": " + e.payload.Error
+	}
+	if e.payload.Code == scopeNotAllowedForDeviceKindCode {
+		return apiErrorMessage(e.payload.Error, e.status) + " (" + e.payload.Code + ")"
+	}
+	return apiErrorMessage(e.payload.Error, e.status) + checkpointErrorHint(e.payload)
 }
 
 func (e *daemonAPIError) cliExitCode() int {
-	if e == nil || e.payload.Code == account.ErrSignInRequired.Code ||
-		e.payload.Code == contract.SessionToolGrantNotFoundCode {
+	if e == nil || strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) ||
+		e.payload.Code == account.ErrSignInRequired.Code ||
+		e.payload.Code == contract.SessionToolGrantNotFoundCode ||
+		e.payload.Code == scopeNotAllowedForDeviceKindCode {
 		return 1
 	}
 	return apiStatusExitCode(e.statusCode)
 }
+
+// scopeNotAllowedForDeviceKindCode refuses a scope change that a device kind cannot hold.
+const scopeNotAllowedForDeviceKindCode = "scope_not_allowed_for_device_kind"
 
 func apiErrorMessage(payloadMessage string, status string) string {
 	if message := strings.TrimSpace(payloadMessage); message != "" {
@@ -273,10 +290,10 @@ func readAPIError(response *http.Response) error {
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, apiErrorBodyLimit))
 	drainErr := discardResponseBodyBounded(response.Body)
 	if drainErr != nil {
-		drainErr = fmt.Errorf("cli: drain api error response: %w", drainErr)
+		drainErr = wrapCLIError("cli: drain api error response", drainErr)
 	}
 	if readErr != nil {
-		return errors.Join(fmt.Errorf("cli: read api error response: %w", readErr), drainErr)
+		return errors.Join(wrapCLIError("cli: read api error response", readErr), drainErr)
 	}
 	return errors.Join(readAPIErrorBody(response.StatusCode, response.Status, body), drainErr)
 }
@@ -284,6 +301,7 @@ func readAPIError(response *http.Response) error {
 func readAPIErrorBody(statusCode int, status string, body []byte) error {
 	if len(body) > 0 {
 		for _, parse := range []func(int, string, []byte) (bool, error){
+			parseSideDeleteAPIError,
 			parseProfileAPIError,
 			parseSkillExposureAPIError,
 			parseSkillSourceAPIError,
@@ -317,11 +335,18 @@ func readAPIErrorBody(statusCode int, status string, body []byte) error {
 	if strings.TrimSpace(status) != "" {
 		message = fmt.Sprintf("daemon api %s: %s", status, message)
 	}
-	return &daemonAPIError{
+	fallback := &daemonAPIError{
 		statusCode: statusCode,
 		status:     status,
 		payload:    contract.ErrorPayload{Error: message},
 	}
+	if statusCode == http.StatusConflict {
+		var limit browserLimitPayload
+		if json.Unmarshal(body, &limit) == nil && limit.Code == browser.ErrorCodeTabLimitReached {
+			return &browserLimitAPIError{daemonAPIError: fallback, limit: limit}
+		}
+	}
+	return fallback
 }
 
 func parseSkillExposureAPIError(statusCode int, status string, body []byte) (bool, error) {
@@ -453,29 +478,4 @@ func parseToolAPIError(statusCode int, status string, body []byte) (bool, error)
 		return false, nil
 	}
 	return true, newToolAPIError(statusCode, status, toolPayload)
-}
-
-func drainResponseBody(method string, path string, body io.Reader) error {
-	if err := discardResponseBodyBounded(body); err != nil {
-		return fmt.Errorf("cli: drain %s %s response: %w", method, path, err)
-	}
-	return nil
-}
-
-func decodeJSONResponseBody(method string, path string, body io.Reader, target any) error {
-	decoder := json.NewDecoder(body)
-	decodeErr := decoder.Decode(target)
-	drainErr := drainResponseBody(method, path, io.MultiReader(decoder.Buffered(), body))
-	if decodeErr != nil {
-		decodeErr = fmt.Errorf("cli: decode %s %s response: %w", method, path, decodeErr)
-	}
-	return errors.Join(decodeErr, drainErr)
-}
-
-func discardResponseBodyBounded(body io.Reader) error {
-	if body == nil {
-		return nil
-	}
-	_, err := io.Copy(io.Discard, io.LimitReader(body, responseBodyDrainLimit))
-	return err
 }

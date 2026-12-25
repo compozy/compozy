@@ -1,10 +1,15 @@
-import { pendingInteractions } from "@/systems/session/lib/session-pending-interactions";
+import { pendingInteractions } from "@compozy/client-core";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session/types";
 
 import type { PanelBoundSession } from "./panel-bound-session";
 
 /** The ask kinds the `attention` block answers in place with the session's native controls. */
 const ANSWERABLE_KINDS: ReadonlySet<string> = new Set(["clarify", "permission"]);
+
+/** A browser sign-in has the clarification kind, but only the Browser can answer it. */
+export function isBrowserSignIn(ask: SessionPendingInteraction): boolean {
+  return ask.kind === "clarify" && ask.tool_id === "compozy__browser_request_login";
+}
 
 export interface PanelAttentionAsk {
   ask: SessionPendingInteraction;

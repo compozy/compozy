@@ -65,6 +65,10 @@ func (p ToolPattern) Match(id ToolID) bool {
 	if err := id.Validate(); err != nil {
 		return false
 	}
+	return p.matchValidated(id)
+}
+
+func (p ToolPattern) matchValidated(id ToolID) bool {
 	if p.wildcard {
 		remainder, matches := strings.CutPrefix(id.String(), p.prefix)
 		if !matches {

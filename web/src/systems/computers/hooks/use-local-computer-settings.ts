@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/computers";
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -15,6 +17,8 @@ import type { ComputerListResponse, PatchLocalComputerRequest } from "../types";
  * driving the "Stop running agents on this computer?" confirmation dialog (US-014, US-015).
  */
 export function useLocalComputerSettings(options: { signedIn: boolean; localRunAgents: boolean }) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [disableAgentsOpen, setDisableAgentsOpen] = useState(false);
 
@@ -34,17 +38,23 @@ export function useLocalComputerSettings(options: { signedIn: boolean; localRunA
       if (vars.run_agents !== undefined) {
         toast.message(
           vars.run_agents
-            ? "This computer can now run agents."
-            : "Stopped starting new agents on this computer."
+            ? m.computers_this_computer_can_now_run_agents({}, { locale })
+            : m.computers_stopped_starting_new_agents_on_this_computer({}, { locale })
         );
       } else if (vars.load_balancing !== undefined) {
         toast.message(
-          vars.load_balancing ? "Load balancing turned on." : "Load balancing turned off."
+          vars.load_balancing
+            ? m.computers_load_balancing_turned_on({}, { locale })
+            : m.computers_load_balancing_turned_off({}, { locale })
         );
       }
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to update local computer settings.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : m.computers_failed_to_update_local_computer_settings_9({}, { locale })
+      );
     },
   });
 
@@ -64,7 +74,9 @@ export function useLocalComputerSettings(options: { signedIn: boolean; localRunA
     },
     onError: err => {
       toast.error(
-        err instanceof Error ? err.message : "Failed to update load balancing preference."
+        err instanceof Error
+          ? err.message
+          : m.computers_failed_to_update_load_balancing_preference({}, { locale })
       );
     },
   });

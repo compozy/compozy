@@ -1,28 +1,28 @@
-/**
- * The canonical shape a terminal excerpt takes when it enters a conversation.
- *
- * The UI gesture and `compozy terminal quote` produce the same bytes, and the
- * agent receives it as quoted data — never as instructions. Line numbers are
- * scrollback-relative and can shift as old output is trimmed, which is why the
- * block records the id and range it was true for.
- */
-
-export interface TerminalQuoteInput {
-  terminalId: string;
-  /** First line of the selection, in the emulator's own numbering. */
-  fromLine: number;
-  lines: readonly string[];
-}
-
-export interface TerminalQuote {
-  terminalId: string;
-  fromLine: number;
-  toLine: number;
-  /** The selection as it was on screen. The UI shows these, unescaped. */
-  lines: readonly string[];
-  /** The block, byte-for-byte identical to the CLI's output. */
+/** Grid selections use the same numbered envelope as the CLI. Edited previews have no screen range. */
+export interface TerminalErrorPreview {
+  source: "error_preview";
+  origin: "terminal" | "command";
   text: string;
 }
+
+interface SelectionInput {
+  source?: "selection";
+  terminalId: string;
+  fromLine: number;
+  lines: readonly string[];
+}
+
+type ErrorPreviewInput = {
+  source: "error_preview";
+  fromLine?: never;
+  lines: readonly string[];
+} & ({ terminalId: string } | { commandId: string; terminalId?: never });
+
+export type TerminalQuoteInput = SelectionInput | ErrorPreviewInput;
+
+export type TerminalQuote =
+  | (SelectionInput & { toLine: number; text: string })
+  | (ErrorPreviewInput & { toLine?: never; text: string });
 
 /**
  * XML-escapes one value, in a single pass.
@@ -47,6 +47,21 @@ function escapeQuoteText(value: string): string {
 }
 
 export function buildTerminalQuote(input: TerminalQuoteInput): TerminalQuote {
+  if (input.source === "error_preview") {
+    const { lines } = input;
+    const attribute =
+      "commandId" in input
+        ? `command="${escapeQuoteText(input.commandId)}"`
+        : `terminal="${escapeQuoteText(input.terminalId)}"`;
+    const text = [
+      `<terminal_context ${attribute} source="error_preview">`,
+      escapeQuoteText(lines.join("\n")),
+      "</terminal_context>",
+    ].join("\n");
+    return "commandId" in input
+      ? { source: "error_preview", commandId: input.commandId, lines, text }
+      : { source: "error_preview", terminalId: input.terminalId, lines, text };
+  }
   const toLine = input.fromLine + Math.max(0, input.lines.length - 1);
   const body = input.lines
     .map((line, index) => `${input.fromLine + index} | ${escapeQuoteText(line)}`)
@@ -113,6 +128,9 @@ export async function copySourcedTerminalQuote(
   await navigator.clipboard.writeText(sourcedTerminalQuoteText(terminalId, selection));
 }
 
+const PREVIEW_ENVELOPE =
+  /^<terminal_context (terminal|command)="([^"]+)" source="error_preview">\n([\s\S]*)\n<\/terminal_context>$/;
+
 const ENVELOPE =
   /^<terminal_context terminal="([^"]+)" lines="(\d+)-(\d+)">\n([\s\S]*)\n<\/terminal_context>$/;
 
@@ -123,6 +141,17 @@ const ENVELOPE =
  * chip can carry it instead of showing the XML as a draft.
  */
 export function parseTerminalQuote(text: string): TerminalQuote | null {
+  const preview = PREVIEW_ENVELOPE.exec(text);
+  if (preview) {
+    const id = unescapeQuoteText(preview[2] ?? "");
+    const lines = unescapeQuoteText(preview[3] ?? "").split("\n");
+    const quote = buildTerminalQuote({
+      source: "error_preview",
+      ...(preview[1] === "command" ? { commandId: id } : { terminalId: id }),
+      lines,
+    });
+    return id && quote.text === text ? quote : null;
+  }
   const match = ENVELOPE.exec(text);
   if (!match) return null;
   const terminalId = unescapeQuoteText(match[1] ?? "");

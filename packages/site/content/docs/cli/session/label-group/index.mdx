@@ -1,0 +1,43 @@
+---
+title: "compozy session label-group"
+description: "Manage session label groups"
+---
+
+## compozy session label-group
+
+Manage session label groups
+
+### Options
+
+```
+  -h, --help   help for label-group
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                                      | Description                 |
+| ---------------------------------------------------------------------------- | --------------------------- |
+| [compozy session label-group create](/docs/cli/session/label-group/create)   | Create session label group  |
+| [compozy session label-group delete](/docs/cli/session/label-group/delete)   | Delete session label group  |
+| [compozy session label-group reorder](/docs/cli/session/label-group/reorder) | Reorder session label group |
+| [compozy session label-group update](/docs/cli/session/label-group/update)   | Update session label group  |

@@ -78,7 +78,11 @@ func (c *daemonClient) AgentInstanceReports(
 }
 
 type agentInstanceChecksClient interface {
-	CheckAgentInstance(context.Context, string, bool) (contract.AgentInstanceCheckResponse, error)
+	CheckAgentInstance(
+		context.Context,
+		string,
+		contract.AgentInstanceCheckRequest,
+	) (contract.AgentInstanceCheckResponse, error)
 	SetAgentInstanceChecks(context.Context, string, bool) (contract.AgentInstanceResponse, error)
 }
 
@@ -103,7 +107,7 @@ var _ agentInstanceChecksClient = (*daemonClient)(nil)
 func (c *daemonClient) CheckAgentInstance(
 	ctx context.Context,
 	id string,
-	dry bool,
+	request contract.AgentInstanceCheckRequest,
 ) (contract.AgentInstanceCheckResponse, error) {
 	var result contract.AgentInstanceCheckResponse
 	err := c.doJSON(
@@ -111,7 +115,7 @@ func (c *daemonClient) CheckAgentInstance(
 		http.MethodPost,
 		"/api/agent-instances/"+url.PathEscape(id)+"/check",
 		nil,
-		contract.AgentInstanceCheckRequest{DryRun: dry},
+		request,
 		&result,
 	)
 	return result, err

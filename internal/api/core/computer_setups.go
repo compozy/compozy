@@ -15,7 +15,7 @@ import (
 func (h *BaseHandlers) sshSetups(c *gin.Context) *sshsetup.Manager {
 	service, ok := h.Computers.(interface{ SSHSetups() *sshsetup.Manager })
 	if ok && service.SSHSetups() != nil {
-		c.Header("Cache-Control", "no-store")
+		c.Header(cacheControlHeader, cacheControlNoStore)
 		return service.SSHSetups()
 	}
 	c.AbortWithStatusJSON(http.StatusServiceUnavailable, contract.ErrorPayload{

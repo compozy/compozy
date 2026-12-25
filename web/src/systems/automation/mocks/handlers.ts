@@ -44,6 +44,7 @@ function filterAutomations<T extends AutomationJob | AutomationTrigger>(
   const scope = params.get("scope");
   const source = params.get("source");
   const target = params.get("target");
+  const agentName = params.get("agent_name")?.trim();
   const loop = params.get("loop");
   return items.filter(
     item =>
@@ -54,7 +55,11 @@ function filterAutomations<T extends AutomationJob | AutomationTrigger>(
       (enabled === null || String(item.enabled) === enabled) &&
       (!scope || item.scope === scope) &&
       (!source || item.source === source) &&
-      (!target || automationDoesOf(item) === target) &&
+      (!target ||
+        (target === "agent_instance"
+          ? item.target_kind === "agent_instance"
+          : automationDoesOf(item) === target)) &&
+      (!agentName || item.agent_name === agentName) &&
       (!loop || item.loop_target?.loop_name === loop)
   );
 }

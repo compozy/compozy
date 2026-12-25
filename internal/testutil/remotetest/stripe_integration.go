@@ -30,6 +30,8 @@ const (
 type StripeInvoice struct {
 	ID, Reason, Price string
 	PaidAt            time.Time
+	// PeriodEnd ends the paid period that starts at PaidAt. Zero means the subscription PeriodEnd.
+	PeriodEnd time.Time
 }
 
 type StripeSubscription struct {
@@ -382,10 +384,15 @@ func (f *StripeFixture) invoices(w http.ResponseWriter, r *http.Request) {
 	sub := f.subscriptions[r.URL.Query().Get("subscription")]
 	rows := make([]map[string]any, 0, len(sub.Invoices))
 	for _, invoice := range sub.Invoices {
+		end := invoice.PeriodEnd
+		if end.IsZero() {
+			end = sub.PeriodEnd
+		}
 		rows = append(rows, map[string]any{
 			"id": invoice.ID, "amount_paid": 7999, "billing_reason": invoice.Reason,
 			"status_transitions": map[string]int64{"paid_at": invoice.PaidAt.Unix()},
 			"lines": map[string]any{"data": []map[string]any{{
+				"period":  map[string]int64{"start": invoice.PaidAt.Unix(), "end": end.Unix()},
 				"pricing": map[string]any{"price_details": map[string]string{"price": invoice.Price}},
 			}}},
 		})

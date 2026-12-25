@@ -1,0 +1,42 @@
+---
+title: "compozy account token"
+description: "Gerenciar tokens de conta para uso local no CI"
+---
+
+## compozy account token
+
+Gerenciar tokens de conta para uso local no CI
+
+### Opções
+
+```
+  -h, --help   ajuda para token
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                              |
+| -------------------------------------------------------------- | -------------------------------------- |
+| [compozy account token create](/docs/cli/account/token/create) | Criar um token de conta para uso local |
+| [compozy account token list](/docs/cli/account/token/list)     | Listar tokens de conta                 |
+| [compozy account token revoke](/docs/cli/account/token/revoke) | Revogar um token de conta              |

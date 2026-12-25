@@ -25,9 +25,14 @@ type SessionDerivationPayload struct {
 	CopyOmittedCount *int `json:"copy_omitted_count,omitzero"`
 }
 
-// SessionLineagePayloadFromStore converts durable session lineage metadata into
-// the safe public payload used across daemon read surfaces.
-func SessionLineagePayloadFromStore(lineage *store.SessionLineage) *SessionLineagePayload {
+// SessionLineagePayloadWithSpawnDefault converts durable session lineage metadata into
+// the safe public payload used across daemon read surfaces. It projects an unset
+// max_children as defaultMaxChildren, the configured session.spawn.max_children.
+// A non-positive value selects store.DefaultSpawnMaxChildren.
+func SessionLineagePayloadWithSpawnDefault(
+	lineage *store.SessionLineage,
+	defaultMaxChildren int,
+) *SessionLineagePayload {
 	if lineage == nil {
 		return nil
 	}
@@ -36,7 +41,7 @@ func SessionLineagePayloadFromStore(lineage *store.SessionLineage) *SessionLinea
 		normalized.PermissionPolicy.MCPServers = normalized.EffectiveMCPServers
 	}
 	// Project the enforced budget: a stored zero means "unset" and agents read it literally.
-	budget := store.EffectiveSessionSpawnBudget(normalized.SpawnBudget)
+	budget := store.EffectiveSessionSpawnBudget(normalized.SpawnBudget, defaultMaxChildren)
 	payload := &SessionLineagePayload{
 		ParentSessionID:  normalized.ParentSessionID,
 		RootSessionID:    normalized.RootSessionID,

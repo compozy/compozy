@@ -3,6 +3,7 @@ package spec
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -13,10 +14,7 @@ import (
 func TestSettingsRoutesAndSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should register settings routes and HTTP extension parity", func(t *testing.T) {
 		t.Parallel()
@@ -250,6 +248,26 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 		}
 	})
 
+	t.Run("Should mark the transcript settings without an effect as deprecated", func(t *testing.T) {
+		t.Parallel()
+
+		update := operationFor(t, doc, "/api/settings/observability", "PATCH")
+		config := propertySchema(t, jsonRequestSchema(t, update), "config")
+		transcripts := propertySchema(t, config, "transcripts")
+		if !transcripts.Deprecated || !strings.Contains(transcripts.Description, "v0.10.0") {
+			t.Fatalf("transcripts = deprecated %t, %q, want a deprecation with its removal release",
+				transcripts.Deprecated, transcripts.Description)
+		}
+		for _, name := range []string{"enabled", "segment_bytes", "max_bytes_per_session"} {
+			if !propertySchema(t, transcripts, name).Deprecated {
+				t.Fatalf("transcripts.%s deprecated = false, want true", name)
+			}
+		}
+		if propertySchema(t, config, "enabled").Deprecated {
+			t.Fatal("observability.enabled deprecated = true, want a live setting")
+		}
+	})
+
 	t.Run("Should describe settings mutation and restart schemas", func(t *testing.T) {
 		t.Parallel()
 
@@ -414,6 +432,7 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			"tight", "default", "relaxed", "wide",
 		)
 		assertEnumValues(t, propertySchema(t, shellSessionsSchema, "group_by"), "none", "project", "profile")
+		assertEnumValues(t, propertySchema(t, shellSessionsSchema, "always_on"), "inline", "strip", "drawer")
 		assertEnumValues(
 			t,
 			propertySchema(t, shellSessionsSchema, "sort"),
@@ -1054,6 +1073,25 @@ func assertParameterEnumValues(t *testing.T, operation *openapi3.Operation, name
 	t.Fatalf("parameter %q not found", name)
 }
 
+// The optional failure class leaves the historical reason and diagnostic unchanged.
+func addMCPFailureClass(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	signature := []string{
+		"configured",
+		"diagnostic",
+		"initialized",
+		"probe",
+		"protocol_version",
+		"reason",
+		"state",
+		"tool_count",
+	}
+	field := map[string]any{"failure_class": map[string]any{"type": "string"}}
+	if addSchemaPropertiesBySignature(baseline, signature, len(signature), []string{"failure_class"}, field, nil) == 0 {
+		t.Fatal("no historical MCP runtime status schemas found")
+	}
+}
+
 // #1305: optional presence and preservation flags; values and existing required sets stay unchanged.
 func addSettingsMCPHeaderPresence(t *testing.T, baseline map[string]any) {
 	t.Helper()
@@ -1088,6 +1126,41 @@ func addSettingsMCPHeaderPresence(t *testing.T, baseline map[string]any) {
 	walk(baseline)
 	if reads == 0 || writes == 0 {
 		t.Fatalf("approved MCP header additions: found %d read schemas and %d write schemas", reads, writes)
+	}
+}
+
+// The released session_timeout field names v0.10.0, because v0.5.0 shipped without its removal.
+func correctSessionTimeoutRemovalRelease(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	for _, path := range [][]string{
+		{"get", "responses", "200", "content", "application/json", "schema"},
+		{"patch", "requestBody", "content", "application/json", "schema"},
+	} {
+		schema := nodeAt(t, nodeAt(t, baseline, "paths", "/api/settings/general"), path...)
+		nodeAt(t, schema, "properties", "config", "properties", "session_timeout")["description"] =
+			"Deprecated: mirrors session.limits.timeout, which no session enforces. " +
+				"Use idle_release_after. Removed in v0.10.0."
+	}
+}
+
+// The transcript settings stay readable and writable until v0.10.0, and the storage limit is a warning level.
+func deprecateObservabilityTranscriptSettings(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	for _, path := range [][]string{
+		{"get", "responses", "200", "content", "application/json", "schema"},
+		{"patch", "requestBody", "content", "application/json", "schema"},
+	} {
+		schema := nodeAt(t, nodeAt(t, baseline, "paths", "/api/settings/observability"), path...)
+		properties := nodeAt(t, schema, "properties", "config", "properties")
+		nodeAt(t, properties, "max_global_bytes")["description"] =
+			"Warning level for the size of the saved data. CompozyOS does not enforce it."
+		transcripts := nodeAt(t, properties, "transcripts")
+		transcripts["deprecated"] = true
+		transcripts["description"] = "Deprecated: these fields have no effect, because CompozyOS always saves " +
+			"complete conversations. Removed in v0.10.0."
+		for _, name := range []string{"enabled", "segment_bytes", "max_bytes_per_session"} {
+			nodeAt(t, transcripts, "properties", name)["deprecated"] = true
+		}
 	}
 }
 

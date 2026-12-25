@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -89,7 +90,7 @@ describe("MCPComposerControl", () => {
       onOpenChange,
     });
 
-    const trigger = screen.getByRole("button", { name: "MCP servers: 3 ready, 1 need you" });
+    const trigger = screen.getByRole("button", { name: "MCP servers: 3 ready, 1 needs you" });
     // Icon-only: the counts live in the name, and the attention dot stands in for the old warning tint.
     expect(trigger.textContent).toBe("");
     expect(screen.getByTestId("composer-mcp-attention")).toBeInTheDocument();
@@ -175,6 +176,24 @@ describe("MCPComposerControl", () => {
     expect(onManage).toHaveBeenCalledOnce();
   });
 
+  it("Should name the coding agent's own servers in the order of the Portuguese sentence", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider>
+          <MCPComposerControl
+            data={sessionMCPLimitedFixture}
+            defaultOpen
+            summary={sessionMCPSummaryFixture(sessionMCPLimitedFixture)}
+          />
+        </UIProvider>
+      </LocaleProvider>
+    );
+
+    expect(screen.getByTestId("composer-mcp-runtime-toggle")).toHaveTextContent(
+      "Servidores próprios do Claude Code"
+    );
+  });
+
   it("Should say the coding agent's own servers are turned off for CompozyOS sessions", async () => {
     const user = userEvent.setup();
     renderControl({ data: sessionMCPRuntimeOffFixture, defaultOpen: true });
@@ -194,7 +213,7 @@ describe("MCPComposerControl", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "MCP servers: 3 ready, 1 need you, changes apply on your next message",
+        name: "MCP servers: 3 ready, 1 needs you, changes apply on your next message",
       })
     ).toBeInTheDocument();
     expect(screen.getByTestId("composer-mcp-attention")).toBeInTheDocument();
@@ -376,6 +395,34 @@ describe("SessionComposerMCPPanels", () => {
       "npx -y @sentry/mcp-server"
     );
   });
+
+  it.each(["auth", "response_too_large", "schema", "transport", "timeout", undefined])(
+    "Should use the failure class %s instead of the server text for key advice",
+    async failureClass => {
+      const row = {
+        ...sessionMCPFailedFixture.compozy_servers[0]!,
+        transport: "http",
+        failure_class: failureClass,
+        reason: "The response mentioned a key",
+      };
+      renderPanels(
+        panelActions({
+          panel: {
+            kind: "check",
+            target: { name: row.name, owner: row.owner },
+            row,
+            anchor: mcpPanelAnchor(rowButton()),
+          },
+        })
+      );
+      const panel = screen.getByTestId("mcp-issue-panel");
+      await waitFor(() => expect(panel).toBeVisible());
+      expect(within(panel).queryByText(/its key is set/) !== null).toBe(failureClass === "auth");
+      if (failureClass === "response_too_large") {
+        expect(within(panel).getByText(/number of tools/)).toBeVisible();
+      }
+    }
+  );
 
   it("Should say a failing server still fails and check it again by name and owner", async () => {
     const user = userEvent.setup();

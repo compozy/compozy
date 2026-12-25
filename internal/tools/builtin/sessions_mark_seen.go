@@ -9,13 +9,13 @@ func sessionMarkSeenDescriptor() toolspkg.Descriptor {
 		toolspkg.ToolIDSessionMarkSeen,
 		"session_mark_seen",
 		"Session Mark as Seen",
-		"Mark a session's Needs you as seen for the operator: a turn that ended early, a return from Later, "+
-			"or a stopped session's failure leaves Needs you until it happens again. A session that still "+
+		"Mark a session's Needs you as seen for the operator: a failed turn, a turn that ended early, a return "+
+			"from Later, or a stopped session's failure leaves Needs you until it happens again. A session that still "+
 			"waits on a permission answer, a question, a sign-in, a stop, or a work signal it cannot check is "+
 			"refused with attention_requires_action; answer or resolve it instead. A newer occurrence that "+
 			"arrives while marking is kept and refused with tool_conflict. A session that does not need the "+
 			"operator is returned unchanged.",
-		sessionMarkSeenInputSchema,
+		scopedSessionInputSchema,
 		toolspkg.RiskMutating,
 		false,
 		false,
@@ -27,7 +27,7 @@ func sessionMarkSeenDescriptor() toolspkg.Descriptor {
 	return withResultViews(descriptor, sessionRecordCompactOutputSchema, sessionStatusOutputSchema)
 }
 
-const sessionMarkSeenInputSchema = `{
+const scopedSessionInputSchema = `{
 	"type":"object",
 	"required":["session_id"],
 	"properties":{

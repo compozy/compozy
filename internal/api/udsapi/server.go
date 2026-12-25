@@ -75,6 +75,7 @@ type Server struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -116,6 +117,7 @@ type Server struct {
 	computers             core.ComputersService
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
+	providerAdapters      core.ProviderAdapterService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
@@ -136,6 +138,7 @@ type Server struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	agentLoader           core.AgentLoader
 	udsExtendedServices
@@ -315,6 +318,8 @@ func New(opts ...Option) (*Server, error) {
 
 	server.ensureEngine()
 	server.handlers = newHandlers(server.handlerConfig())
+	server.handlers.Browser = server.browser
+	server.handlers.BrowserLogins = server.browserLogins
 	registerRoutes(server.engine, server.handlers)
 	server.routeTemplates = ginutil.RouteTemplates(server.engine)
 

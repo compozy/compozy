@@ -21,3 +21,15 @@ export function normalizeSessionSidebarWidth(value: unknown): number | null {
     Math.min(SESSION_SIDEBAR_MAX_WIDTH, Math.max(SESSION_SIDEBAR_MIN_WIDTH, value))
   );
 }
+
+/**
+ * The session window is in phone layout below this width, in CSS pixels: the sessions rail
+ * carries the List | Kanban and computer controls, and the head keeps only the rail toggle.
+ */
+export const SESSION_WINDOW_PHONE_MAX_WIDTH = 720;
+
+/** Whether a measured session window width is phone layout; an unmeasured window is not. */
+export function isSessionWindowPhone(width: number | null): boolean {
+  const pixels = Math.round(width ?? 0);
+  return pixels > 0 && pixels < SESSION_WINDOW_PHONE_MAX_WIDTH;
+}

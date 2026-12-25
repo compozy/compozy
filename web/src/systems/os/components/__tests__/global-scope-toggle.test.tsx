@@ -4,7 +4,8 @@
 // locked reason composes into the accessible name. Pressed state is aria-pressed.
 // Boundary IN: the presentational toggle. Boundary OUT: store wiring (desktop shell suites).
 
-import { render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -71,6 +72,25 @@ describe("GlobalScopeToggle", () => {
 
     await user.click(control);
     expect(onCheckedChange).not.toHaveBeenCalled();
+  });
+
+  it("updates the mounted toggle and its announcement when the language changes", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const view = renderToggle();
+      const control = screen.getByRole("button", { name: "All projects" });
+      rerenderToggle(view, { checked: true });
+      act(() => setLocalePreference("pt-BR"));
+      expect(control).toHaveAccessibleName("Todos os projetos");
+      expect(control).toHaveAttribute("aria-pressed", "true");
+      expect(view.container.querySelector('[aria-live="polite"]')).toHaveTextContent(
+        "Todos os projetos ativados"
+      );
+      expect(view.onCheckedChange).not.toHaveBeenCalled();
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
   });
 
   it("Should announce flips through the live region but never on mount", () => {

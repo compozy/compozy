@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
-	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +15,8 @@ import (
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/spf13/cobra"
 )
+
+const bootstrapBackupPrefix = ".compozy-bootstrap-backup-"
 
 type bootstrapProvisionRequest struct {
 	resolution    bootstrapResolution
@@ -59,6 +63,7 @@ func provisionBootstrapRuntime(cmd *cobra.Command, request *bootstrapProvisionRe
 	}); err != nil {
 		return err
 	}
+	retainedBackups := retainedBootstrapBackups(request.installedPath)
 	install, err := installBootstrapRuntime(request)
 	if err != nil {
 		return writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, err)
@@ -79,6 +84,12 @@ func provisionBootstrapRuntime(cmd *cobra.Command, request *bootstrapProvisionRe
 	}
 	if err := removeBootstrapBackup(install.backupPath); err != nil {
 		return writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, err)
+	}
+	// This runtime replaces every copy that an earlier failed update kept for recovery.
+	for _, path := range retainedBackups {
+		if err := removeBootstrapBackup(path); err != nil {
+			slog.WarnContext(cmd.Context(), "cli: remove an older runtime recovery copy", "path", path, "error", err)
+		}
 	}
 	return writeBootstrapEvent(cmd, bootstrapEvent{
 		Type: bootstrapEventType, Phase: bootstrapPhaseProvision, Status: bootstrapStatusCompleted,
@@ -108,10 +119,9 @@ func runBootstrapProvisionRestart(
 		}
 	}
 	if err := request.restart(); err != nil {
-		wrapped := fmt.Errorf(
-			"cli: coordinated restart failed; runtime recovery copy retained at %q: %w",
-			backupPath,
-			err,
+		wrapped := wrapCLIError(
+			"cli: coordinated restart failed; runtime recovery copy retained at %q",
+			err, backupPath,
 		)
 		if upgradeErr := readBootstrapUpgradeFailure(request.homePaths, wrapped); upgradeErr != nil {
 			return writeBootstrapFailure(
@@ -135,9 +145,7 @@ func installBootstrapRuntime(request *bootstrapProvisionRequest) (bootstrapRunti
 		return bootstrapRuntimeInstall{}, err
 	}
 	if !compozyupdate.RuntimeOwnedByDesktopApp(request.homePaths, request.installedPath) {
-		return bootstrapRuntimeInstall{}, errors.New(
-			"cli: refusing to replace a runtime not owned by the desktop app",
-		)
+		return bootstrapRuntimeInstall{}, cliErrorf("cli: refusing to replace a runtime not owned by the desktop app")
 	}
 	install := bootstrapRuntimeInstall{installed: true, mode: installedInfo.Mode().Perm()}
 	install.backupPath, err = bootstrapReplacementBackupPath(request.installedPath)
@@ -166,10 +174,10 @@ func installBootstrapRuntime(request *bootstrapProvisionRequest) (bootstrapRunti
 func replaceBootstrapRuntimeKeepingPath(request *bootstrapProvisionRequest, install bootstrapRuntimeInstall) error {
 	payload, err := os.ReadFile(request.bundlePath)
 	if err != nil {
-		return fmt.Errorf("cli: read replacement runtime: %w", err)
+		return wrapCLIError("cli: read replacement runtime", err)
 	}
 	if err := os.Link(request.installedPath, install.backupPath); err != nil {
-		return fmt.Errorf("cli: preserve runtime recovery copy: %w", err)
+		return wrapCLIError("cli: preserve runtime recovery copy", err)
 	}
 	if err := writeBootstrapRuntimeFile(request.installedPath, payload, install.mode); err != nil {
 		return errors.Join(err, rollbackBootstrapRuntime(request, install))
@@ -180,7 +188,7 @@ func replaceBootstrapRuntimeKeepingPath(request *bootstrapProvisionRequest, inst
 func writeBootstrapRuntimeFile(path string, payload []byte, mode os.FileMode) error {
 	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
-		return fmt.Errorf("cli: resolve runtime directory: %w", err)
+		return wrapCLIError("cli: resolve runtime directory", err)
 	}
 	return fileutil.AtomicWriteFile(filepath.Join(parent, filepath.Base(path)), payload, mode)
 }
@@ -191,7 +199,7 @@ func rollbackBootstrapRuntime(
 ) error {
 	if !install.installed {
 		if err := os.Remove(request.installedPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("cli: remove unowned provisioned runtime: %w", err)
+			return wrapCLIError("cli: remove unowned provisioned runtime", err)
 		}
 		return nil
 	}
@@ -212,29 +220,45 @@ func rollbackBootstrapRuntime(
 	if restoreErr != nil {
 		return errors.Join(
 			restoreErr,
-			fmt.Errorf("cli: desktop runtime recovery copy retained at %q", install.backupPath),
+			cliErrorf("cli: desktop runtime recovery copy retained at %q", install.backupPath),
 		)
 	}
 	return removeBootstrapBackup(install.backupPath)
 }
 
 func bootstrapReplacementBackupPath(targetPath string) (string, error) {
-	file, err := os.CreateTemp(filepath.Dir(targetPath), ".compozy-bootstrap-backup-*")
+	dir := filepath.Dir(targetPath)
+	info, err := os.Stat(dir)
 	if err != nil {
-		return "", fmt.Errorf("cli: reserve desktop runtime backup path: %w", err)
+		return "", wrapCLIError("cli: reserve desktop runtime backup path", err)
 	}
-	path := file.Name()
-	if err := file.Close(); err != nil {
-		removeErr := os.Remove(path)
-		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("cli: remove desktop runtime backup placeholder: %w", removeErr))
+	if !info.IsDir() {
+		return "", cliErrorf("cli: reserve desktop runtime backup path: %q is not a directory", dir)
+	}
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return "", wrapCLIError("cli: reserve desktop runtime backup path", err)
+	}
+	return filepath.Join(dir, bootstrapBackupPrefix+hex.EncodeToString(suffix[:])), nil
+}
+
+// retainedBootstrapBackups lists the recovery copies that earlier runs left beside the runtime.
+func retainedBootstrapBackups(installedPath string) []string {
+	dir := filepath.Dir(installedPath)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("cli: list older runtime recovery copies", "directory", dir, "error", err)
 		}
-		return "", fmt.Errorf("cli: close desktop runtime backup placeholder: %w", err)
+		return nil
 	}
-	if err := os.Remove(path); err != nil {
-		return "", fmt.Errorf("cli: release desktop runtime backup placeholder: %w", err)
+	var paths []string
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), bootstrapBackupPrefix) {
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
 	}
-	return path, nil
+	return paths
 }
 
 func cleanupBootstrapBackupAfterApplyFailure(applyErr error, targetPath string, backupPath string) error {
@@ -245,10 +269,10 @@ func cleanupBootstrapBackupAfterApplyFailure(applyErr error, targetPath string, 
 	case errors.Is(statErr, os.ErrNotExist):
 		return errors.Join(
 			applyErr,
-			fmt.Errorf("cli: desktop runtime recovery copy retained at %q", backupPath),
+			cliErrorf("cli: desktop runtime recovery copy retained at %q", backupPath),
 		)
 	default:
-		return errors.Join(applyErr, fmt.Errorf("cli: inspect runtime after replacement failure: %w", statErr))
+		return errors.Join(applyErr, wrapCLIError("cli: inspect runtime after replacement failure", statErr))
 	}
 }
 
@@ -257,7 +281,7 @@ func removeBootstrapBackup(path string) error {
 		return nil
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cli: remove desktop runtime bootstrap backup: %w", err)
+		return wrapCLIError("cli: remove desktop runtime bootstrap backup", err)
 	}
 	return nil
 }

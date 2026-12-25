@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { createEventRecorder } from "@/test/event-recorder";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -29,10 +30,21 @@ import { modelCatalogKeys } from "@/systems/model-catalog";
 
 import { sessionStore } from "@/systems/session/stores/session-store";
 import {
+  useSessionTranscriptHasMessages,
   useSessionTranscriptThreadMessages,
   useSessionTranscriptThreadStatus,
 } from "@/systems/session/hooks/use-session-transcript-thread-messages";
-import { mergeSessionThreadReadModel } from "@/systems/session/lib/session-thread-read-model";
+import {
+  mergeSessionThreadReadModel,
+  transcriptMessageIDs,
+} from "@/systems/session/lib/session-thread-read-model";
+import { useSessionContextActivity } from "@/systems/session/hooks/use-session-context-activity";
+import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
+import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
+import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
+import { SessionTurnOutcomesProvider } from "@/systems/session/lib/session-turn-outcomes-context";
+import { SessionTurnOutcomesContext } from "@/systems/session/lib/session-turn-outcomes-context-value";
+import { assistantMessagePlacement } from "@/components/assistant-ui/session-assistant-message.logic";
 import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
@@ -57,7 +69,7 @@ import {
 } from "@/systems/session";
 import { sessionPromptRecovery } from "@/systems/session/lib/session-prompt-recovery";
 
-const SESSION_STREAM_QUERY = "frames=transcript";
+const SESSION_STREAM_QUERY = "tool_images=reference&frames=transcript";
 
 // The recovery owner, retained composer attachments, and sonner's toast list are
 // app-scoped: nothing one test leaves pending may reach the next.
@@ -343,6 +355,14 @@ function TranscriptStateProbe() {
 const TranscriptMessagesSubscriptionProbe = vi.fn(function TranscriptMessagesSubscriptionProbe() {
   const messages = useSessionTranscriptThreadMessages();
   return <output data-testid="transcript-messages-subscription-probe">{messages.length}</output>;
+});
+
+const TranscriptPresenceSubscriptionProbe = vi.fn(function TranscriptPresenceSubscriptionProbe() {
+  return (
+    <output data-testid="transcript-presence-subscription-probe">
+      {String(useSessionTranscriptHasMessages())}
+    </output>
+  );
 });
 
 const TranscriptStatusSubscriptionProbe = vi.fn(function TranscriptStatusSubscriptionProbe() {
@@ -663,6 +683,7 @@ describe("SessionChatRuntimeProvider", () => {
     const nextMessages = toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2));
     TranscriptMessagesSubscriptionProbe.mockClear();
     TranscriptStatusSubscriptionProbe.mockClear();
+    TranscriptPresenceSubscriptionProbe.mockClear();
     const messageCommits = TranscriptMessagesSubscriptionProbe;
     const statusCommits = TranscriptStatusSubscriptionProbe;
     const retry = vi.fn();
@@ -681,6 +702,7 @@ describe("SessionChatRuntimeProvider", () => {
       const [children] = useState(() => (
         <>
           <TranscriptMessagesSubscriptionProbe />
+          <TranscriptPresenceSubscriptionProbe />
           <TranscriptStatusSubscriptionProbe />
         </>
       ));
@@ -748,6 +770,204 @@ describe("SessionChatRuntimeProvider", () => {
     );
     await waitFor(() => expect(messageCommits).toHaveBeenCalledTimes(2));
     expect(statusCommits).toHaveBeenCalledTimes(2);
+    // A caller that asks only whether messages exist wakes when that answer changes.
+    expect(TranscriptPresenceSubscriptionProbe).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <TranscriptSubscriptionHarness messages={[]} status="pending" hasOlder isFetchingOlder />
+    );
+    await waitFor(() => expect(TranscriptPresenceSubscriptionProbe).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("transcript-presence-subscription-probe")).toHaveTextContent("false");
+  });
+
+  // Invariant: a delta that only grows the live message keeps every thread-wide value the mounted
+  // messages read (durable ids, turn outcomes, steer index, settled placements), so it wakes no
+  // settled row; a delta that changes one of those facts publishes a new value.
+  // Owning layer: provider/thread integration. Canonical suite: this file.
+  it("Should keep thread-wide message facts while a delta grows only the live message", () => {
+    const event = (id: string, data: Record<string, unknown>): TranscriptMessage =>
+      ({
+        id,
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: { session_id: primarySessionFixture.id, turn_id: "turn-1", ...data },
+          },
+        ],
+      }) as TranscriptMessage;
+    const answer = (id: string, text: string): TranscriptMessage => ({
+      id,
+      role: "assistant",
+      parts: [{ type: "text", text, state: "done" }],
+    });
+    const settled: TranscriptMessage[] = [
+      {
+        id: "guided",
+        role: "user",
+        parts: [{ type: "text", text: "Guidance", state: "done" }],
+      },
+      event("steer", {
+        type: "transcript_marker",
+        marker: {
+          kind: "transcript_marker.prompt_steered",
+          occurred_at: "2026-10-23T17:03:37Z",
+          severity: "info",
+          summary: "Steered",
+          evidence: { message_id: "guided", steer_delivery: "injected" },
+        },
+      }),
+      event("interrupted", {
+        type: "session.turn_quiesced",
+        timestamp: "2026-10-23T17:04:00Z",
+        raw: { scope: "turn", turn_id: "turn-1", verified: true },
+      }),
+      answer("settled", "Settled answer"),
+    ];
+    const facts: {
+      outcomes: unknown;
+      steer: SteerProvenanceIndex;
+      messages: readonly ThreadMessage[];
+    }[] = [];
+    function FactsProbe() {
+      const outcomes = use(SessionTurnOutcomesContext);
+      const steer = useSteerProvenance();
+      const messages = useSessionTranscriptThreadMessages();
+      useLayoutEffect(() => {
+        facts.push({ outcomes, steer, messages });
+      });
+      return null;
+    }
+    // Stands in for a settled row: one element, so only the facts that it reads can wake it.
+    const SettledRowProbe = vi.fn(function SettledRowProbe() {
+      use(SessionTurnOutcomesContext);
+      useSteerProvenance();
+      return null;
+    });
+    const settledRow = <SettledRowProbe />;
+    const tree = (messages: TranscriptMessage[]) => (
+      <SessionTranscriptThreadProvider
+        messages={toReadonlyThreadMessages(messages)}
+        status="success"
+        error={null}
+        retry={() => {}}
+      >
+        <SessionTurnOutcomesProvider>
+          <SteerProvenanceProvider>
+            <FactsProbe />
+            {settledRow}
+          </SteerProvenanceProvider>
+        </SessionTurnOutcomesProvider>
+      </SessionTranscriptThreadProvider>
+    );
+    const placed = (sample: (typeof facts)[number]) =>
+      assistantMessagePlacement(sample.messages, "settled", sample.steer);
+
+    const view = render(tree([...settled, answer("live", "Growing")]));
+    view.rerender(tree([...settled, answer("live", "Growing answer")]));
+    const [before, after] = facts;
+    expect(after!.messages).not.toBe(before!.messages);
+    expect(after!.outcomes).toBe(before!.outcomes);
+    expect(after!.steer).toBe(before!.steer);
+    expect(placed(after!)).toBe(placed(before!));
+    expect(placed(after!)).toMatchObject({ joinsNext: true, isTail: false, renders: true });
+    expect(transcriptMessageIDs(after!.messages)).toBe(transcriptMessageIDs(before!.messages));
+    expect(SettledRowProbe).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      tree([
+        ...settled,
+        event("stopped", { type: "session_stopped", turn_id: "turn-2" }),
+        event("superseded", {
+          type: "transcript_marker",
+          marker: {
+            kind: "transcript_marker.prompt_superseded",
+            occurred_at: "2026-10-23T17:05:00Z",
+            severity: "info",
+            summary: "Superseded",
+            evidence: { message_id: "replaced", authored_text: "Old guidance" },
+          },
+        }),
+      ])
+    );
+    expect(SettledRowProbe).toHaveBeenCalledTimes(2);
+    const changed = facts.at(-1)!;
+    expect(changed.outcomes).not.toBe(before!.outcomes);
+    expect(changed.steer).not.toBe(before!.steer);
+    expect(changed.steer.byMessageId.get("replaced")?.kind).toBe("superseded");
+    expect(transcriptMessageIDs(changed.messages).has("superseded")).toBe(true);
+    expect(transcriptMessageIDs(changed.messages).has("live")).toBe(false);
+  });
+
+  // Invariant: the right panel totals cover the settled and the live messages after each delta, and
+  // the warning is the latest one in transcript order. A delta reads only the message it changes.
+  // Owning layer: provider/thread integration. Canonical suite: this file.
+  it("Should total the session activity over settled and streamed messages", () => {
+    const warning = (text: string) => ({
+      type: "data-compozy-event",
+      data: {
+        type: "runtime_warning",
+        session_id: primarySessionFixture.id,
+        turn_id: "turn-1",
+        timestamp: "2026-10-23T17:03:37Z",
+        text,
+        runtime: {},
+      },
+    });
+    const tool = (id: string) => ({
+      type: "tool-Bash",
+      toolCallId: id,
+      state: "output-available",
+      input: { command: "ls" },
+      output: { type: "tool_result", title: "Bash", raw: { stdout: "ok" } },
+    });
+    const message = (id: string, parts: unknown[]) =>
+      ({ id, role: "assistant", parts }) as TranscriptMessage;
+    const session = { ...primarySessionFixture, workspace_id: "" };
+    function ActivityProbe() {
+      const view = useSessionContextActivity(session, true, false, undefined, null);
+      return (
+        <output data-testid="activity-probe">
+          {[view.tools, view.thoughts, view.warning].join(" / ")}
+        </output>
+      );
+    }
+    const queryClient = createQueryClient();
+    const [settledMessage] = toReadonlyThreadMessages([
+      message("settled", [
+        { type: "reasoning", text: "First thought", state: "done" },
+        tool("t1"),
+        warning("Early warning"),
+      ]),
+    ]);
+    const settledContent = vi.fn(() => settledMessage!.content);
+    const settled = Object.defineProperty({ ...settledMessage! }, "content", {
+      get: settledContent,
+    }) as ThreadMessage;
+    const tree = (live: unknown[]) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionTranscriptThreadProvider
+          messages={[settled, ...toReadonlyThreadMessages([message("live", live)])]}
+          status="success"
+          error={null}
+          retry={() => {}}
+        >
+          <ActivityProbe />
+        </SessionTranscriptThreadProvider>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree([tool("t2")]));
+    expect(screen.getByTestId("activity-probe")).toHaveTextContent(
+      "2 tools / 1 thought / Early warning"
+    );
+    expect(settledContent).toHaveBeenCalled();
+    settledContent.mockClear();
+    view.rerender(tree([tool("t2"), tool("t3"), warning("Late warning")]));
+    expect(screen.getByTestId("activity-probe")).toHaveTextContent(
+      "3 tools / 1 thought / Late warning"
+    );
+    expect(settledContent).not.toHaveBeenCalled();
   });
 
   let transcriptMessages = sessionTranscriptFixture.slice(0, 2);
@@ -1383,13 +1603,14 @@ describe("SessionChatRuntimeProvider", () => {
       role: "assistant",
       parts: [{ type: "text", text: "Retained Global work.", state: "done" }],
     };
-    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       if (url.pathname === `/api/sessions/${primarySessionFixture.id}/transcript`) {
         return Promise.resolve(jsonResponse(transcriptPayload([message])));
       }
       return Promise.resolve(new Response(null, { status: 404 }));
     });
+    vi.stubGlobal("fetch", fetchMock);
     const eventSourceFactory = vi.fn((url: string) => new FakeSessionEventSource(url));
     render(
       <QueryClientProvider client={queryClient}>
@@ -1567,6 +1788,95 @@ describe("SessionChatRuntimeProvider", () => {
   // Invariant: the prompt response replaces the transcript live tail while it
   // is active, leaving one browser connection available for control requests.
   // Owning layer: chat-runtime provider integration. Canonical suite: this file.
+  it("Should keep a draft, file, focus and live transcript when the language changes", async () => {
+    const previous = getLocalePreference();
+    const onRuntimeMount = vi.fn();
+    const sources: FakeSessionEventSource[] = [];
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      renderSessionThread({
+        onRuntimeMount,
+        eventSourceFactory: url => {
+          const source = new FakeSessionEventSource(url);
+          sources.push(source);
+          return source;
+        },
+      });
+      const input = await screen.findByTestId("composer-input");
+      await waitFor(() => expect(sources).toHaveLength(1));
+      const runtime = requireComposerAui();
+      const text = "Keep this: revisão de PR #17";
+      await setComposerText(text);
+      await act(async () => {
+        await runtime.composer.addAttachment(
+          new File(["Keep these notes"], "notes.txt", { type: "text/plain" })
+        );
+      });
+      const tile = await screen.findByTestId("composer-attachment-tile");
+      const textbox = within(input).getByRole("textbox");
+      act(() => {
+        textbox.focus();
+      });
+      expect(textbox).toHaveAccessibleName("Session prompt");
+      expect(textbox).toHaveFocus();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("composer-input")).toBe(input);
+      expect(within(input).getByRole("textbox")).toBe(textbox);
+      expect(textbox).toHaveAccessibleName("Prompt da sessão");
+      expect(textbox).toHaveFocus();
+      expect(screen.getByTestId("composer-attachment-tile")).toBe(tile);
+      expect(requireComposerAui()).toBe(runtime);
+      expect(composerText()).toBe(text);
+      expect(onRuntimeMount).toHaveBeenCalledOnce();
+      expect(sources).toHaveLength(1);
+      expect(sources[0]?.closed).toBe(false);
+      expect(countPromptFetches(fetchMock)).toBe(0);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
+  it("Should keep the same prompt stream and next draft across a language change", async () => {
+    const previous = getLocalePreference();
+    const prompt = openSseResponse(['data: {"type":"start","messageId":"locale-turn"}\n\n']);
+    promptResponsePromise = Promise.resolve(prompt.response);
+    const user = userEvent.setup();
+    const onRuntimeMount = vi.fn();
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      renderSessionThread({ onRuntimeMount });
+      await screen.findByTestId("composer-input");
+      await setComposerText("Translate only the controls");
+      await user.click(screen.getByTestId("composer-send-button"));
+      await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
+      const request = fetchMock.mock.calls.find(([input]) =>
+        getPathname(input as RequestInfo | URL).endsWith("/prompt")
+      );
+      await setComposerText("Continue sessão – literal");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect((request?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(false);
+      expect(screen.getByTestId("composer-stop-button")).toBeInTheDocument();
+      expect(composerText()).toBe("Continue sessão – literal");
+      expect(onRuntimeMount).toHaveBeenCalledOnce();
+      expect(countPromptFetches(fetchMock)).toBe(1);
+    } finally {
+      await act(async () => {
+        prompt.close(['data: {"type":"finish","finishReason":"stop"}\n\n', "data: [DONE]\n\n"]);
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should suspend the transcript live tail while a prompt stream is active", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const promptResponse = openSseResponse([
@@ -2115,8 +2425,10 @@ describe("SessionChatRuntimeProvider", () => {
     );
   });
 
-  it.each(["generic 504", "stalled 504"])(
-    "Should restore the draft as unconfirmed after a %s from a closed runtime's prompt",
+  // Invariant: a prompt without an authoritative answer may already run, so a closed runtime keeps
+  // its identity for Retry. A returned draft would leave as a second message with a new identity.
+  it.each(["generic 504", "stalled 504", "server error", "lost connection"])(
+    "Should keep the identity of a closed runtime's prompt for Retry after a %s",
     async response => {
       const answer = createDeferred<Response>();
       const cancelBody = vi.fn();
@@ -2143,18 +2455,29 @@ describe("SessionChatRuntimeProvider", () => {
         );
         await waitFor(() => expect(timeout).toHaveBeenCalled());
         deadline.abort();
+      } else if (response === "lost connection") {
+        answer.reject(new TypeError("Failed to fetch"));
       } else {
-        answer.resolve(jsonResponse({ error: "gateway timeout" }, { status: 504 }));
+        answer.resolve(
+          jsonResponse({ error: response }, { status: response === "server error" ? 500 : 504 })
+        );
       }
       expect(
-        await screen.findByText("Couldn't confirm the message was sent. Your draft was kept.")
+        await screen.findByText(
+          "Couldn't confirm the message was sent. Retry or discard it in the session."
+        )
       ).toBeInTheDocument();
       expect(screen.queryByText(/Message not sent/)).not.toBeInTheDocument();
       if (response === "stalled 504") expect(cancelBody).toHaveBeenCalledOnce();
 
-      renderSessionThread();
+      const unconfirmed: string[] = [];
+      renderSessionThread({ onUnconfirmedSend: messageId => unconfirmed.push(messageId) });
       await screen.findByTestId("composer-input");
-      await waitFor(() => expect(composerText()).toBe("Maybe recorded"));
+      expect(unconfirmed).toEqual([lastPromptMessageID]);
+      await act(async () => {
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+      });
+      expect(composerText()).toBe("");
     }
   );
 
@@ -2335,9 +2658,113 @@ describe("SessionChatRuntimeProvider", () => {
   // comes back to the composer and sending it again retries. An ambiguous 5xx stays unconfirmed:
   // "Should retain a prompt answered with a 5xx as pending-ack instead of restoring the draft".
   // Owning layer: chat-runtime send recovery. Canonical suite: this file.
-  it("UT-W10: Should restore the draft when an MCP reload refuses the prompt", async () => {
-    const answer = createDeferred<Response>();
-    promptResponsePromise = answer.promise;
+  it.each([
+    [
+      "en",
+      "Message not sent: Couldn't start Claude Code with the new MCP servers: exit status 1. Your draft was kept.",
+    ],
+    [
+      "pt-BR",
+      "Mensagem não enviada: Os servidores MCP desta sessão não foram recarregados. Envie a mensagem novamente. Detalhes: exit status 1. Seu rascunho foi mantido.",
+    ],
+  ] as const)(
+    "UT-W10: Should restore the draft when an MCP reload refuses the prompt (%s)",
+    async (locale, notice) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        const answer = createDeferred<Response>();
+        promptResponsePromise = answer.promise;
+        const unconfirmed: string[] = [];
+        const user = userEvent.setup();
+        renderSessionThread({
+          includeToaster: true,
+          onUnconfirmedSend: messageId => unconfirmed.push(messageId),
+        });
+
+        await screen.findByTestId("composer-input");
+        await setComposerText("Check Sentry now");
+        await user.click(screen.getByTestId("composer-send-button"));
+        await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
+        answer.resolve(
+          jsonResponse(
+            {
+              // The daemon's own sentence (`MCPReloadError.Error`), code suffix included.
+              error:
+                "Couldn't start Claude Code with the new MCP servers: exit status 1. Your message wasn't sent. (session_mcp_reload_failed)",
+              code: "session_mcp_reload_failed",
+              retryable: true,
+              client_message_id: lastPromptMessageID,
+              provider_error: "exit status 1",
+            },
+            { status: 409 }
+          )
+        );
+
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        await waitFor(() => expect(composerText()).toBe("Check Sentry now"));
+        expect(unconfirmed).toEqual([]);
+      } finally {
+        await act(async () => {
+          setLocalePreference(previous);
+        });
+      }
+    }
+  );
+
+  // Invariant: a refusal before the dispatch commit returns the draft with the true reason and the next
+  // action, and never reads as an unconfirmed send. Owning layer: chat-runtime send recovery.
+  it.each([
+    {
+      name: "the provider that did not start",
+      status: 409,
+      body: {
+        error:
+          "Codex could not start. Retry, or select another provider. Your message wasn't sent. Cause: initialize timed out. (provider_start_failed)",
+        code: "provider_start_failed",
+        retryable: true,
+        provider_error: "initialize timed out",
+        details: { provider: "codex", provider_name: "Codex" },
+      },
+      sentence:
+        "Codex could not start. Retry, or select another provider. Reason: initialize timed out.",
+    },
+    {
+      name: "the restart that must come first",
+      status: 409,
+      body: {
+        error: "Restart the daemon before you send another message.",
+        code: "provider_start_failed",
+        retryable: true,
+        provider_error: "adapter executable is missing",
+        details: { provider: "codex", provider_name: "Codex" },
+      },
+      sentence: "Restart the daemon before you send another message.",
+    },
+    {
+      name: "the skill that left the session",
+      status: 409,
+      body: {
+        error: "session: expand invoked skills: command: unavailable: /review",
+        code: "command_unavailable",
+      },
+      sentence:
+        "The message uses a command or skill that is not available in this session. Remove it, then send again.",
+    },
+    {
+      name: "the size of attachments that do not fit in one message",
+      status: 413,
+      body: {
+        error:
+          "the attachments have 25.0 MiB in total, and the limit of one prompt is 22 MiB; remove a file, or send the files in more than one prompt",
+        code: "prompt_attachments_too_large",
+        details: { bytes: "26214400", max_bytes: "23068672" },
+      },
+      sentence:
+        "The attachments have 25 MB in total. The limit of one message is 22 MB. Remove a file, or send the files in more than one message.",
+    },
+  ])("Should return the draft and name $name", async ({ body, sentence, status }) => {
+    promptResponsePromise = Promise.resolve(jsonResponse(body, { status }));
     const unconfirmed: string[] = [];
     const user = userEvent.setup();
     renderSessionThread({
@@ -2346,30 +2773,13 @@ describe("SessionChatRuntimeProvider", () => {
     });
 
     await screen.findByTestId("composer-input");
-    await setComposerText("Check Sentry now");
+    await setComposerText("Keep this message");
     await user.click(screen.getByTestId("composer-send-button"));
-    await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
-    answer.resolve(
-      jsonResponse(
-        {
-          // The daemon's own sentence (`MCPReloadError.Error`), code suffix included.
-          error:
-            "Couldn't start Claude Code with the new MCP servers: exit status 1. Your message wasn't sent. (session_mcp_reload_failed)",
-          code: "session_mcp_reload_failed",
-          retryable: true,
-          client_message_id: lastPromptMessageID,
-          provider_error: "exit status 1",
-        },
-        { status: 409 }
-      )
-    );
 
     expect(
-      await screen.findByText(
-        "Message not sent: Couldn't start Claude Code with the new MCP servers: exit status 1. Your draft was kept."
-      )
+      await screen.findByText(`Message not sent: ${sentence} Your draft was kept.`)
     ).toBeInTheDocument();
-    await waitFor(() => expect(composerText()).toBe("Check Sentry now"));
+    await waitFor(() => expect(composerText()).toBe("Keep this message"));
     expect(unconfirmed).toEqual([]);
   });
 
@@ -2587,9 +2997,9 @@ describe("SessionChatRuntimeProvider", () => {
       );
       expect((promptRequest?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(false);
       expect(await screen.findByText(prompt)).toBeInTheDocument();
-      // The status row reads Thinking until the first content, then Working.
+      // No content arrives in this test, so the status row stays on Thinking.
       expect(
-        await screen.findByRole("status", { name: /Working|Agent is responding/ })
+        await screen.findByRole("status", { name: "Agent is responding" })
       ).toBeInTheDocument();
 
       await user.click(screen.getByTestId("composer-stop-button"));
@@ -2683,6 +3093,22 @@ describe("SessionChatRuntimeProvider", () => {
       ).toBe(reasonCode);
       expect(await screen.findByRole("alert")).toHaveTextContent(guidance);
       expect(screen.queryByText(reasonCode)).not.toBeInTheDocument();
+      const previous = getLocalePreference();
+      try {
+        await act(async () => {
+          setLocalePreference("pt-BR");
+        });
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          reasonCode === "goal_objective_required"
+            ? "Adicione um objetivo após /goal e tente de novo."
+            : "Encurte o objetivo da meta e tente de novo."
+        );
+        expect(screen.queryByTestId("session-message-error")).not.toBeInTheDocument();
+      } finally {
+        await act(async () => {
+          setLocalePreference(previous);
+        });
+      }
       expect(composer).not.toHaveAttribute("inert");
       await setComposerText("Retry draft");
       expect(composerText()).toBe("Retry draft");
@@ -3510,13 +3936,15 @@ describe("SessionChatRuntimeProvider", () => {
     await waitFor(() => expect(composerText()).toBe(original));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).not.toHaveAttribute("inert");
+    expect(screen.getByRole("textbox", { name: "Session prompt" })).toHaveFocus();
     expect(transcriptEpoch).toBe(1);
     await user.click(screen.getByRole("button", { name: "Cancel edit" }));
     expect(composerText()).toBe("");
     expect(transcriptEpoch).toBe(1);
     await user.click(screen.getByTestId("user-message-rewind"));
     await waitFor(() => expect(composerText()).toBe(original));
-    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "Escape" });
+    expect(screen.getByRole("textbox", { name: "Session prompt" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument();
     expect(transcriptEpoch).toBe(1);
     await user.click(screen.getByTestId("user-message-rewind"));
@@ -3751,7 +4179,9 @@ describe("SessionChatRuntimeProvider", () => {
 
     renderSessionThread();
 
-    const group = await screen.findByRole("button", { name: "1 tool · 1 thought · thinking" });
+    const group = await screen.findByRole("button", {
+      name: "Searched once · 1 thought · thinking",
+    });
     expect(group).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("Before search.")).toBeInTheDocument();
     expect(screen.getByText("After search.")).toBeInTheDocument();
@@ -4056,5 +4486,35 @@ describe("SessionChatRuntimeProvider", () => {
         within(row).getByText(`Large transcript message ${rowIndexes[position]}`)
       ).toBeVisible();
     }
+  });
+
+  it("Should skip duplicate workspace session detail fetches when session is supplied by the parent (#2295)", async () => {
+    const queryClient = createQueryClient();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SessionChatRuntimeProvider
+          session={primarySessionFixture}
+          sessionId={primarySessionFixture.id}
+          workspaceId={fixtureWorkspaceId()}
+          eventSourceFactory={url => new FakeSessionEventSource(url)}
+        >
+          <div data-testid="runtime-child">ready</div>
+        </SessionChatRuntimeProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("runtime-child")).toBeInTheDocument();
+    });
+
+    const detailCalls = fetchSpy.mock.calls.filter(([input]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.includes(
+        `/api/workspaces/${fixtureWorkspaceId()}/sessions/${primarySessionFixture.id}?`
+      );
+    });
+    expect(detailCalls).toHaveLength(0);
   });
 });

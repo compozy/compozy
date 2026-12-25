@@ -23,6 +23,7 @@ import {
   shouldMaintainEnd,
   type TimelineListMeasurementState,
   type TimelineScrollMode,
+  wheelDirection,
 } from "../timeline-scroll-anchoring";
 
 // Suite: timeline scroll anchoring (scroll)
@@ -229,6 +230,28 @@ describe("timeline scroll mode machine", () => {
     expect(key("PageUp", { target: "composite" })).toBe("up");
     // A widget that already handled the key did not scroll the transcript.
     expect(key("PageUp", { defaultPrevented: true })).toBeNull();
+  });
+
+  it("Should read a wheel only when it scrolls the transcript up or down", () => {
+    const wheel = (init: Partial<Parameters<typeof wheelDirection>[0]>) =>
+      wheelDirection({
+        ctrlKey: false,
+        defaultPrevented: false,
+        deltaX: 0,
+        deltaY: 0,
+        shiftKey: false,
+        ...init,
+      });
+    expect(wheel({ deltaY: -10 })).toBe("up");
+    expect(wheel({ deltaY: 10 })).toBe("down");
+    // A trackpad swipe is never exactly straight: the larger axis decides.
+    expect(wheel({ deltaX: 4, deltaY: -10 })).toBe("up");
+    expect(wheel({ deltaX: -40, deltaY: -10 })).toBeNull();
+    expect(wheel({ deltaX: 40 })).toBeNull();
+    expect(wheel({ deltaY: -10, shiftKey: true })).toBeNull();
+    // A pinch arrives as a wheel with Ctrl.
+    expect(wheel({ deltaY: -10, ctrlKey: true })).toBeNull();
+    expect(wheel({ deltaY: -10, defaultPrevented: true })).toBeNull();
   });
 
   it("Should resume following-end when the live edge is reached or the pill is clicked", () => {

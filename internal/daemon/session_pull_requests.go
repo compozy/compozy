@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -21,6 +23,41 @@ type sessionPullRequestAdapter struct {
 	resolver worktree.WorkspaceResolver
 	runtime  func() extensionRuntime
 	runner   worktree.GitRunner
+}
+
+// worktreeRootResolver resolves a workspace root without its config, agents, and skills.
+type worktreeRootResolver interface {
+	ResolveWorktreeWorkspaceRoot(context.Context, string) (string, error)
+}
+
+var _ worktreeRootResolver = (*daemonWorktreeWorkspaceResolver)(nil)
+
+// ResolveWorktreeWorkspaceRoot applies the same registration, root, and identity checks as
+// ResolveWorktreeWorkspace. Catalog reads repeat it, so it must not load runtime resources.
+func (r *daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspaceRoot(
+	ctx context.Context,
+	workspaceID string,
+) (string, error) {
+	registrations, ok := r.resolver.(interface {
+		ResolveRegistration(context.Context, string) (workspace.Workspace, error)
+	})
+	if !ok {
+		resolved, err := r.ResolveWorktreeWorkspace(ctx, workspaceID, "")
+		return resolved.Root, err
+	}
+	registered, err := registrations.ResolveRegistration(ctx, workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("daemon: resolve worktree workspace root: %w", err)
+	}
+	return registered.RootDir, nil
+}
+
+func (a sessionPullRequestAdapter) workspaceRoot(ctx context.Context, workspaceID string) (string, error) {
+	if roots, ok := a.resolver.(worktreeRootResolver); ok {
+		return roots.ResolveWorktreeWorkspaceRoot(ctx, workspaceID)
+	}
+	resolved, err := a.resolver.ResolveWorktreeWorkspace(ctx, workspaceID, "")
+	return resolved.Root, err
 }
 
 func (a sessionPullRequestAdapter) PullRequests(
@@ -44,28 +81,14 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 	refreshKeys map[session.BranchKey]bool,
 ) map[session.BranchKey]session.PullRequestView {
 	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
-	repos := make(map[string]string)
+	repos, roots := a.branchRepositories(ctx, keys)
 	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
 	var peekList, readList []worktree.PullRequestKey
 	for _, key := range keys {
-		repo, ok := repos[key.WorkspaceID]
-		if !ok {
-			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
-			if err == nil {
-				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, workspace.Root); keyErr == nil {
-					repo = identity
-				}
-			}
-			repos[key.WorkspaceID] = repo
-		}
+		repo := repos[key.WorkspaceID]
 		if repo == "" {
-			out[key] = session.PullRequestView{
-				Lookup: session.PullRequestLookup{
-					State: session.LookupError,
-					Cause: pullRequestUnsupportedRemoteCause,
-					Stale: true,
-				},
-			}
+			_, found := roots[key.WorkspaceID]
+			out[key] = unresolvedRepositoryView(found)
 			continue
 		}
 		if strings.HasPrefix(repo, localRepositoryPrefix) {
@@ -108,27 +131,13 @@ func (a sessionPullRequestAdapter) pullRequests(
 	refresh bool,
 ) map[session.BranchKey]session.PullRequestView {
 	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
-	repos := make(map[string]string)
+	repos, roots := a.branchRepositories(ctx, keys)
 	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
 	for _, key := range keys {
-		repo, ok := repos[key.WorkspaceID]
-		if !ok {
-			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
-			if err == nil {
-				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, workspace.Root); keyErr == nil {
-					repo = identity
-				}
-			}
-			repos[key.WorkspaceID] = repo
-		}
+		repo := repos[key.WorkspaceID]
 		if repo == "" {
-			out[key] = session.PullRequestView{
-				Lookup: session.PullRequestLookup{
-					State: session.LookupError,
-					Cause: pullRequestUnsupportedRemoteCause,
-					Stale: true,
-				},
-			}
+			_, found := roots[key.WorkspaceID]
+			out[key] = unresolvedRepositoryView(found)
 			continue
 		}
 		if strings.HasPrefix(repo, localRepositoryPrefix) {
@@ -158,15 +167,50 @@ func (a sessionPullRequestAdapter) pullRequests(
 	return out
 }
 
+// unresolvedRepositoryView is pending for a workspace with a root, because Git did not tell its
+// origin yet.
+func unresolvedRepositoryView(rootFound bool) session.PullRequestView {
+	if rootFound {
+		return sessionPullRequestView(worktree.PullRequestEntry{})
+	}
+	return session.PullRequestView{
+		Lookup: session.PullRequestLookup{
+			State: session.LookupError,
+			Cause: pullRequestUnsupportedRemoteCause,
+			Stale: true,
+		},
+	}
+}
+
+// branchRepositories resolves the display identity and the root of each workspace in keys once. A
+// workspace without an identity or a root is absent from that map.
+func (a sessionPullRequestAdapter) branchRepositories(
+	ctx context.Context,
+	keys []session.BranchKey,
+) (repos, roots map[string]string) {
+	roots = make(map[string]string)
+	seen := make(map[string]bool)
+	for _, key := range keys {
+		if seen[key.WorkspaceID] {
+			continue
+		}
+		seen[key.WorkspaceID] = true
+		if root, err := a.workspaceRoot(ctx, key.WorkspaceID); err == nil {
+			roots[key.WorkspaceID] = root
+		}
+	}
+	return a.displayRepositories(ctx, roots), roots
+}
+
 func (a sessionPullRequestAdapter) RefreshBranch(
 	ctx context.Context,
 	key session.BranchKey,
 ) (session.PullRequestView, error) {
-	workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+	root, err := a.workspaceRoot(ctx, key.WorkspaceID)
 	if err != nil {
 		return session.PullRequestView{}, err
 	}
-	repo, err := a.service.RepoKey(ctx, workspace.Root)
+	repo, err := a.service.RepoKey(ctx, root)
 	if err != nil {
 		return session.PullRequestView{
 			Lookup: session.PullRequestLookup{
@@ -256,48 +300,58 @@ func (a sessionBranchAdapter) CurrentBranch(ctx context.Context, root string) (s
 		return "", nil
 	} // Detached HEAD and non-repositories have no branch.
 	branch := strings.TrimSpace(string(head))
-	origin, _, originErr := a.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	if originErr == nil {
-		if branch == strings.TrimPrefix(strings.TrimSpace(string(origin)), "origin/") {
-			return "", nil
-		}
-	} else if branch == "main" || branch == "master" {
+	remote, known, err := worktree.RemoteDefaultBranch(ctx, worktree.ReadGitWith(a.runner, root))
+	isDefault := branch == "main" || branch == "master"
+	if err == nil && known {
+		isDefault = branch == remote.Branch
+	}
+	if isDefault {
 		return "", nil
 	}
 	return branch, nil
 }
 
-// RepositoryKeys resolves shared workspace origins; the caller applies profile
-// ownership to session rows before joining these identities to cached facts.
+// RepositoryKeys resolves the current workspace origins for writes, so it waits for Git when the
+// last answer is old. The caller applies profile ownership before it saves the identities.
 func (a sessionPullRequestAdapter) RepositoryKeys(
 	ctx context.Context,
 	scope store.ReadScope,
 	workspaceIDs []string,
 ) map[string]string {
-	return a.repositoryKeys(ctx, a.workspaceRoots(ctx, scope, workspaceIDs, false))
+	roots := a.workspaceRoots(ctx, scope, workspaceIDs, false)
+	result := make(map[string]string, len(roots))
+	for id, root := range roots {
+		if key, err := a.linkRepository(ctx, id, root); err == nil {
+			result[id] = key
+		}
+	}
+	return result
 }
 
-// CatalogRepositories takes one root snapshot per read. A failed origin
-// lookup cannot disable default-branch suppression for that workspace.
+// CatalogRepositories takes one root snapshot per read and answers with the last known facts, so a
+// list does not wait for Git. A failed origin lookup cannot disable default-branch suppression for
+// that workspace.
 func (a sessionPullRequestAdapter) CatalogRepositories(
 	ctx context.Context,
 	scope store.ReadScope,
 	workspaceIDs []string,
 ) (map[string]string, map[string][]string) {
 	roots := a.workspaceRoots(ctx, scope, workspaceIDs, true)
-	keys := a.repositoryKeys(ctx, roots)
+	keys := a.displayRepositories(ctx, roots)
 	defaults := make(map[string][]string, len(roots))
 	for id, root := range roots {
-		defaults[id] = a.service.DefaultBranchNames(ctx, root)
+		defaults[id] = a.service.DisplayDefaultBranchNames(ctx, id, root)
 	}
 	return keys, defaults
 }
 
-func (a sessionPullRequestAdapter) repositoryKeys(ctx context.Context, roots map[string]string) map[string]string {
+func (a sessionPullRequestAdapter) displayRepositories(ctx context.Context, roots map[string]string) map[string]string {
+	a.service.PrepareDisplay(roots)
 	result := make(map[string]string, len(roots))
 	for id, root := range roots {
-		if key, err := a.linkRepository(ctx, id, root); err == nil {
-			result[id] = key
+		key, lookupErr := a.service.DisplayRepoKey(ctx, id, root)
+		if identity, err := repositoryIdentity(ctx, id, key, lookupErr); err == nil {
+			result[id] = identity
 		}
 	}
 	return result
@@ -324,7 +378,7 @@ func (a sessionPullRequestAdapter) workspaceRoots(
 		}
 		roots := make(map[string]string, len(workspaces))
 		for _, ws := range workspaces {
-			if ws.ID != "" && ws.ID != "@user" {
+			if ws.ID != "" && ws.ID != workspaceaccess.UserSelector {
 				roots[ws.ID] = ws.Root
 			}
 		}
@@ -332,18 +386,18 @@ func (a sessionPullRequestAdapter) workspaceRoots(
 	}
 	roots := make(map[string]string, len(workspaceIDs))
 	for _, id := range workspaceIDs {
-		if id == "" || id == "@user" {
+		if id == "" || id == workspaceaccess.UserSelector {
 			continue
 		}
 		if _, ok := roots[id]; ok {
 			continue
 		}
-		ws, err := a.resolver.ResolveWorktreeWorkspace(ctx, id, "")
+		root, err := a.workspaceRoot(ctx, id)
 		if err != nil && retryTransient && ctx.Err() == nil && !errors.Is(err, workspace.ErrWorkspaceRootMissing) {
-			ws, err = a.resolver.ResolveWorktreeWorkspace(ctx, id, "")
+			root, err = a.workspaceRoot(ctx, id)
 		}
 		if err == nil {
-			roots[id] = ws.Root
+			roots[id] = root
 		}
 	}
 	return roots
@@ -358,12 +412,12 @@ func (a sessionPullRequestAdapter) DefaultBranches(
 	for _, key := range keys {
 		names, ok := defaultsByWorkspace[key.WorkspaceID]
 		if !ok {
-			workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, key.WorkspaceID, "")
+			root, err := a.workspaceRoot(ctx, key.WorkspaceID)
 			if err != nil {
 				defaultsByWorkspace[key.WorkspaceID] = nil
 				continue
 			}
-			names = a.service.DefaultBranchNames(ctx, workspace.Root)
+			names = a.service.DisplayDefaultBranchNames(ctx, key.WorkspaceID, root)
 			defaultsByWorkspace[key.WorkspaceID] = names
 		}
 		if len(names) == 0 {
@@ -377,10 +431,15 @@ func (a sessionPullRequestAdapter) DefaultBranches(
 // Local identities are workspace-scoped and never passed to forge providers.
 const localRepositoryPrefix = "local:"
 
-// linkRepository answers local only when git said there is no usable origin. A lookup that failed
-// or timed out must not save a link under an identity the real origin would then refuse.
+// linkRepository resolves the current identity that a link is saved under.
 func (a sessionPullRequestAdapter) linkRepository(ctx context.Context, workspaceID, root string) (string, error) {
 	key, err := a.service.RepoKey(ctx, root)
+	return repositoryIdentity(ctx, workspaceID, key, err)
+}
+
+// repositoryIdentity answers local only when git said there is no usable origin. A lookup that failed
+// or timed out must not save a link under an identity the real origin would then refuse.
+func repositoryIdentity(ctx context.Context, workspaceID, key string, err error) (string, error) {
 	if err == nil && key != "" {
 		return key, nil
 	}

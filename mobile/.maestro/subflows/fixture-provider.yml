@@ -1,0 +1,34 @@
+# Completes the fixture provider page. Tap the provider button of the app before this subflow.
+# FIXTURE_EMAIL selects another account of the fixture domain.
+appId: ${MAESTRO_APP_ID}
+env:
+  FIXTURE_EMAIL: ${FIXTURE_EMAIL || MAESTRO_FIXTURE_EMAIL}
+---
+# iOS shows this alert only for a session that shares cookies with Safari.
+- runFlow:
+    when:
+      visible: ".*Wants to Use.*"
+    commands:
+      - tapOn: "Continue"
+
+# Chrome shows its first-run screens on a new emulator.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Use without an account|Accept & continue"
+          optional: true
+      - tapOn:
+          text: "No thanks"
+          optional: true
+
+- extendedWaitUntil:
+    visible: "Fixture sign-in"
+    timeout: 30000
+- tapOn: "Fixture email"
+- inputText: ${FIXTURE_EMAIL}
+- tapOn: "Access code"
+- inputText: ${MAESTRO_FIXTURE_ACCESS_CODE}
+# Enter submits the form. The keyboard can cover the button.
+- pressKey: Enter

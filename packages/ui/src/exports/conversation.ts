@@ -28,12 +28,12 @@ export {
   type RunCardWarningTone,
 } from "../components/custom/run-card";
 export { AgentAvatar, type AgentAvatarProps } from "../components/custom/agent-avatar";
-export {
-  AGENT_AVATAR_STATE_LABEL,
-  type AgentAvatarAppearance,
-  type AgentAvatarBackground,
-  type AgentAvatarState,
-} from "../lib/agent-avatar";
+export { AGENT_AVATAR_STATE_LABEL, agentAvatarStateLabels } from "../lib/agent-avatar";
+export type {
+  AgentAvatarAppearance,
+  AgentAvatarBackground,
+  AgentAvatarState,
+} from "@compozy/client-core/identity";
 export {
   OwnerAvatar,
   type OwnerAvatarProps,
@@ -79,6 +79,7 @@ export {
   type CodeBlockProps,
   type CopyIconButtonProps,
 } from "../components/custom/code-block";
+export { useOverflowFocus } from "../components/custom/hooks/use-overflow-focus";
 export {
   COMPOZY_CODE_DEFAULT_THEME,
   COMPOZY_CODE_SUPPORTED_LANGUAGES,

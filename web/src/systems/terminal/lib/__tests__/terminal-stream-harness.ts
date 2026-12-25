@@ -18,6 +18,7 @@ type TerminalJSONControlPayload = Record<string, unknown> & {
 };
 
 export interface TerminalScreenFixture {
+  mode_preamble?: string;
   content: string;
   seq: string;
   truncated: boolean;

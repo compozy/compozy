@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Info } from "@compozy/ui/icons";
@@ -9,6 +11,8 @@ import { migrationNoticesOptions } from "../lib/query-options";
 const launchPost = "https://compozy.com/blog/compozy-0-8-remote-computers";
 
 export function GatewayUpgradeNotice() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const options = migrationNoticesOptions();
   const { data } = useQuery(options);
@@ -30,7 +34,7 @@ export function GatewayUpgradeNotice() {
     <Alert className="gap-y-1 py-2.5" variant="info">
       <Info aria-hidden="true" />
       <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
-        <span>Remote access was replaced by Computers</span>
+        <span>{m.computers_remote_access_was_replaced_by_computers({}, { locale })}</span>
         <div className="flex shrink-0 items-center gap-1.5">
           {count > 0 ? (
             <Link
@@ -38,7 +42,7 @@ export function GatewayUpgradeNotice() {
               search={{ start: "event" }}
               to="/automations"
             >
-              Review
+              {m.computers_review({}, { locale })}
             </Link>
           ) : null}
           <a
@@ -47,7 +51,7 @@ export function GatewayUpgradeNotice() {
             rel="noreferrer"
             target="_blank"
           >
-            Remote Computers launch notes
+            {m.computers_remote_computers_launch_notes({}, { locale })}
           </a>
           <Button
             disabled={dismiss.isPending}
@@ -56,26 +60,28 @@ export function GatewayUpgradeNotice() {
             type="button"
             variant="ghost"
           >
-            Dismiss
+            {m.computers_dismiss({}, { locale })}
           </Button>
         </div>
       </AlertTitle>
       <AlertDescription>
         <p>
-          Paired devices and connection profiles were removed. Set up remote computers again.
+          {m.computers_paired_devices_and_connection_profiles_were_removed_set({}, { locale })}
           {count > 0 ? (
             <>
               {" "}
               <span className="font-medium text-fg">
-                {count === 1 ? "1 webhook trigger needs" : count + " webhook triggers need"}{" "}
-                confirmation for {count === 1 ? "its" : "their"} new address.
+                {count === 1
+                  ? m.computers_trigger_one({}, { locale })
+                  : m.computers_trigger_many({ count: count.toLocaleString(locale) }, { locale })}
               </span>
             </>
           ) : null}
         </p>
         <p>
-          Enter <strong className="font-mono text-fg">GATEWAY3</strong> at Pro checkout by January
-          27, 2027 for 3 months of Compozy Pro free on your first purchase.
+          {m.computers_enter({}, { locale })}
+          <strong className="font-mono text-fg">GATEWAY3</strong>
+          {m.computers_at_pro_checkout_by_january_27_2027_for({}, { locale })}
         </p>
       </AlertDescription>
     </Alert>

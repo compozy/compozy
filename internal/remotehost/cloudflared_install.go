@@ -18,15 +18,18 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/compozy/compozy/internal/download"
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
-	cloudflaredBinary      = "cloudflared"
-	cloudflaredReleaseURL  = "https://github.com/cloudflare/cloudflared/releases/download/"
-	maxCloudflaredBytes    = 128 << 20
-	cloudflaredDownloadTTL = 45 * time.Second
+	cloudflaredBinary     = "cloudflared"
+	cloudflaredReleaseURL = "https://github.com/cloudflare/cloudflared/releases/download/"
+	maxCloudflaredBytes   = 128 << 20
 )
+
+// cloudflaredLimits lets a slow connection finish the download, and it stops a connection that sends nothing.
+var cloudflaredLimits = download.Limits{Header: 15 * time.Second, Stall: 30 * time.Second, Total: 15 * time.Minute}
 
 func cloudflaredDirectory(home string) string {
 	return filepath.Join(home, "tools", cloudflaredBinary)
@@ -53,7 +56,7 @@ func installCloudflared(ctx context.Context, home string) (string, error) {
 	if checkCloudflaredFile(target, cmp.Or(pin.binarySHA256, pin.assetSHA256)) == nil {
 		return target, nil
 	}
-	data, err := downloadCloudflared(ctx, pin)
+	data, err := downloadCloudflared(ctx, download.NewClient(nil, cloudflaredLimits), pin)
 	if err != nil {
 		return "", err
 	}
@@ -86,8 +89,7 @@ func checkCloudflaredFile(target, digest string) (err error) {
 	return nil
 }
 
-func downloadCloudflared(ctx context.Context, pin cloudflaredPin) (binary []byte, err error) {
-	client := &http.Client{Timeout: cloudflaredDownloadTTL}
+func downloadCloudflared(ctx context.Context, client *http.Client, pin cloudflaredPin) (binary []byte, err error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
@@ -101,10 +103,7 @@ func downloadCloudflared(ctx context.Context, pin cloudflaredPin) (binary []byte
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		_, drainErr := io.Copy(io.Discard, resp.Body)
-		err = errors.Join(err, drainErr, resp.Body.Close())
-	}()
+	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("cloudflared download returned HTTP %d", resp.StatusCode)
 	}

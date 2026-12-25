@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -195,18 +196,24 @@ func TestAutomationTriggerManagedLifecycleAllowsOnlyEnabledUpdates(t *testing.T)
 				},
 			})
 
-			invalid := performAutomationCoreRequest(t, router, http.MethodPatch,
-				"/automation/triggers/"+current.ID, []byte(`{"enabled":false,"prompt":"changed"}`), nil)
-			if invalid.Code != http.StatusBadRequest {
-				t.Fatalf(
-					"invalid status = %d, want %d; body=%s",
-					invalid.Code,
-					http.StatusBadRequest,
-					invalid.Body.String(),
-				)
-			}
-			if !strings.Contains(invalid.Body.String(), "managed automation triggers only accept enabled updates") {
-				t.Fatalf("invalid body = %q, want managed enabled-only error", invalid.Body.String())
+			for _, body := range []string{
+				`{"enabled":false,"prompt":"changed"}`,
+				`{"enabled":false,"target_instance_scope":"global"}`,
+			} {
+				invalid := performAutomationCoreRequest(t, router, http.MethodPatch,
+					"/automation/triggers/"+current.ID, []byte(body), nil)
+				if invalid.Code != http.StatusBadRequest {
+					t.Fatalf(
+						"invalid status for %s = %d, want %d; body=%s",
+						body,
+						invalid.Code,
+						http.StatusBadRequest,
+						invalid.Body.String(),
+					)
+				}
+				if !strings.Contains(invalid.Body.String(), "managed automation triggers only accept enabled updates") {
+					t.Fatalf("invalid body for %s = %q, want managed enabled-only error", body, invalid.Body.String())
+				}
 			}
 			if setCalled {
 				t.Fatal("SetTriggerEnabled() called for rejected managed definition edit")
@@ -1699,7 +1706,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 	})
 
 	t.Run("Should map create requests to trimmed task-backed jobs", func(t *testing.T) {
-		createdJob := jobFromCreateRequest(contract.CreateJobRequest{
+		createdJob := contract.AutomationJobFromCreateRequest(contract.CreateJobRequest{
 			Scope:       automationpkg.AutomationScopeWorkspace,
 			Name:        " build review ",
 			AgentName:   " coder ",
@@ -1729,7 +1736,33 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			createdJob.Task.Owner == nil ||
 			createdJob.Task.Owner.Kind != "automation" ||
 			createdJob.Task.Owner.Ref != "rule:build-review" {
-			t.Fatalf("jobFromCreateRequest() = %#v", createdJob)
+			t.Fatalf("AutomationJobFromCreateRequest() = %#v", createdJob)
+		}
+	})
+
+	t.Run("Should give only a new job the default failure limit", func(t *testing.T) {
+		created := contract.AutomationJobFromCreateRequest(contract.CreateJobRequest{})
+		if got, want := created.FailureLimit, automationpkg.DefaultFailureLimit(); got != want {
+			t.Fatalf("created failure limit = %d, want %d", got, want)
+		}
+		if got := contract.AutomationJobFromCreateRequest(
+			contract.CreateJobRequest{FailureLimit: new(0)},
+		).FailureLimit; got != 0 {
+			t.Fatalf("created failure limit = %d, want the explicit 0", got)
+		}
+		renamed, err := contract.ApplyAutomationJobPatch(
+			automationpkg.Job{},
+			contract.UpdateJobRequest{Name: new("renamed")},
+		)
+		if err != nil || renamed.FailureLimit != 0 {
+			t.Fatalf("renamed job = %#v, %v, want no failure limit", renamed, err)
+		}
+		limited, err := contract.ApplyAutomationJobPatch(
+			automationpkg.Job{},
+			contract.UpdateJobRequest{FailureLimit: new(3)},
+		)
+		if err != nil || limited.FailureLimit != 3 || JobPayloadFromJob(limited, nil, nil).FailureLimit != 3 {
+			t.Fatalf("limited job = %#v, %v, want failure limit 3", limited, err)
 		}
 	})
 
@@ -1752,7 +1785,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			BaseDelay:  "2m",
 		}
 		jobFireLimit := automationpkg.FireLimitConfig{Max: 4, Window: "24h"}
-		updatedJob, err := applyJobPatch(automationpkg.Job{
+		updatedJob, err := contract.ApplyAutomationJobPatch(automationpkg.Job{
 			ID:          "job-1",
 			Name:        "before",
 			AgentName:   "old-agent",
@@ -1774,7 +1807,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			FireLimit: &jobFireLimit,
 		})
 		if err != nil {
-			t.Fatalf("applyJobPatch() error = %v", err)
+			t.Fatalf("ApplyAutomationJobPatch() error = %v", err)
 		}
 		if updatedJob.Name != "renamed" ||
 			updatedJob.AgentName != "old-agent" ||
@@ -1790,19 +1823,19 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			updatedJob.Task.Owner.Ref != "ops-review" ||
 			updatedJob.Retry.MaxRetries != 3 ||
 			updatedJob.FireLimit.Max != 4 {
-			t.Fatalf("applyJobPatch() = %#v", updatedJob)
+			t.Fatalf("ApplyAutomationJobPatch() = %#v", updatedJob)
 		}
 
 		jobTask.Title = "mutated"
 		jobTask.Owner.Ref = "mutated"
 		if updatedJob.Task.Title != "Delegate review" ||
 			updatedJob.Task.Owner.Ref != "ops-review" {
-			t.Fatalf("applyJobPatch() task clone = %#v", updatedJob.Task)
+			t.Fatalf("ApplyAutomationJobPatch() task clone = %#v", updatedJob.Task)
 		}
 	})
 
 	t.Run("Should preserve trigger event input for canonical validation and clone patch fields", func(t *testing.T) {
-		createdTrigger := triggerFromCreateRequest(contract.CreateTriggerRequest{
+		createdTrigger := contract.AutomationTriggerFromCreateRequest(contract.CreateTriggerRequest{
 			Scope:        automationpkg.AutomationScopeWorkspace,
 			Name:         " deploy-review ",
 			AgentName:    " coder ",
@@ -1820,11 +1853,11 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			createdTrigger.WebhookID != "wbh_456" ||
 			createdTrigger.EndpointSlug != "deploy-review" ||
 			createdTrigger.Filter["data.branch"] != "main" {
-			t.Fatalf("triggerFromCreateRequest() = %#v", createdTrigger)
+			t.Fatalf("AutomationTriggerFromCreateRequest() = %#v", createdTrigger)
 		}
 		if err := createdTrigger.Validate("trigger"); err == nil ||
 			!strings.Contains(err.Error(), "surrounding whitespace") {
-			t.Fatalf("triggerFromCreateRequest().Validate() error = %v, want surrounding whitespace", err)
+			t.Fatalf("AutomationTriggerFromCreateRequest().Validate() error = %v, want surrounding whitespace", err)
 		}
 
 		jobName := " renamed "
@@ -1838,7 +1871,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			BaseDelay:  "30s",
 		}
 		triggerFireLimit := automationpkg.FireLimitConfig{Max: 2, Window: "1h"}
-		updatedTrigger, err := applyTriggerPatch(automationpkg.Trigger{
+		updatedTrigger, err := contract.ApplyAutomationTriggerPatch(automationpkg.Trigger{
 			ID:           "trigger-1",
 			Name:         "before",
 			AgentName:    "old-agent",
@@ -1862,7 +1895,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			FireLimit: &triggerFireLimit,
 		})
 		if err != nil {
-			t.Fatalf("applyTriggerPatch() error = %v", err)
+			t.Fatalf("ApplyAutomationTriggerPatch() error = %v", err)
 		}
 		if updatedTrigger.Name != "renamed" || updatedTrigger.AgentName != "old-agent" ||
 			updatedTrigger.WorkspaceID != "ws-alpha" ||
@@ -1873,14 +1906,14 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			updatedTrigger.Enabled ||
 			updatedTrigger.Retry.MaxRetries != 2 ||
 			updatedTrigger.FireLimit.Max != 2 {
-			t.Fatalf("applyTriggerPatch() = %#v", updatedTrigger)
+			t.Fatalf("ApplyAutomationTriggerPatch() = %#v", updatedTrigger)
 		}
 		triggerFilter["kind"] = "mutated"
 		if updatedTrigger.Filter["kind"] != "session" {
-			t.Fatalf("applyTriggerPatch() filter clone = %#v", updatedTrigger.Filter)
+			t.Fatalf("ApplyAutomationTriggerPatch() filter clone = %#v", updatedTrigger.Filter)
 		}
-		if clone := cloneAutomationFilter(nil); clone != nil {
-			t.Fatalf("cloneAutomationFilter(nil) = %#v, want nil", clone)
+		if empty := contract.AutomationTriggerFromCreateRequest(contract.CreateTriggerRequest{}); empty.Filter != nil {
+			t.Fatalf("AutomationTriggerFromCreateRequest(no filter).Filter = %#v, want nil", empty.Filter)
 		}
 	})
 
@@ -1889,17 +1922,17 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 
 		currentTarget := &automationpkg.LoopTarget{WorkspaceID: "ws-alpha", LoopName: "review"}
 		nextTarget := &automationpkg.LoopTarget{WorkspaceID: "ws-alpha", LoopName: "deploy"}
-		if _, err := applyJobPatch(automationpkg.Job{
+		if _, err := contract.ApplyAutomationJobPatch(automationpkg.Job{
 			TargetKind: automationpkg.TargetKindLoop,
 			LoopTarget: currentTarget,
 		}, contract.UpdateJobRequest{LoopTarget: nextTarget}); err == nil {
-			t.Fatal("applyJobPatch(target identity) error = nil, want non-nil")
+			t.Fatal("ApplyAutomationJobPatch(target identity) error = nil, want non-nil")
 		}
-		if _, err := applyTriggerPatch(automationpkg.Trigger{
+		if _, err := contract.ApplyAutomationTriggerPatch(automationpkg.Trigger{
 			TargetKind: automationpkg.TargetKindLoop,
 			LoopTarget: currentTarget,
 		}, contract.UpdateTriggerRequest{LoopTarget: nextTarget}); err == nil {
-			t.Fatal("applyTriggerPatch(target identity) error = nil, want non-nil")
+			t.Fatal("ApplyAutomationTriggerPatch(target identity) error = nil, want non-nil")
 		}
 	})
 
@@ -1920,33 +1953,33 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			},
 			Source: automationpkg.JobSourceDynamic,
 		}
-		next, err := applyJobPatch(current, contract.UpdateJobRequest{LoopInputCommand: &command})
+		next, err := contract.ApplyAutomationJobPatch(current, contract.UpdateJobRequest{LoopInputCommand: &command})
 		if err != nil {
-			t.Fatalf("applyJobPatch() error = %v", err)
+			t.Fatalf("ApplyAutomationJobPatch() error = %v", err)
 		}
 		if next.LoopTarget == nil {
-			t.Fatal("applyJobPatch().LoopTarget = nil, want the preserved target")
+			t.Fatal("ApplyAutomationJobPatch().LoopTarget = nil, want the preserved target")
 		}
 		if got, want := next.LoopTarget.InputCommand, command; got != want {
-			t.Fatalf("applyJobPatch().LoopTarget.InputCommand = %q, want %q", got, want)
+			t.Fatalf("ApplyAutomationJobPatch().LoopTarget.InputCommand = %q, want %q", got, want)
 		}
 		if got, want := next.LoopTarget.LoopName, "overnight"; got != want {
-			t.Fatalf("applyJobPatch().LoopTarget.LoopName = %q, want the stored %q", got, want)
+			t.Fatalf("ApplyAutomationJobPatch().LoopTarget.LoopName = %q, want the stored %q", got, want)
 		}
 		if got, want := next.LoopTarget.WorkspaceID, "ws-alpha"; got != want {
-			t.Fatalf("applyJobPatch().LoopTarget.WorkspaceID = %q, want the stored %q", got, want)
+			t.Fatalf("ApplyAutomationJobPatch().LoopTarget.WorkspaceID = %q, want the stored %q", got, want)
 		}
 		if got, want := next.LoopTarget.Inputs["channel"], "nightly"; got != want {
-			t.Fatalf("applyJobPatch().LoopTarget.Inputs[channel] = %#v, want the stored %#v", got, want)
+			t.Fatalf("ApplyAutomationJobPatch().LoopTarget.Inputs[channel] = %#v, want the stored %#v", got, want)
 		}
 		if got, want := next.LoopTarget.InputMapping["topic"], "input.topic"; got != want {
-			t.Fatalf("applyJobPatch().LoopTarget.InputMapping[topic] = %q, want the stored %q", got, want)
+			t.Fatalf("ApplyAutomationJobPatch().LoopTarget.InputMapping[topic] = %q, want the stored %q", got, want)
 		}
 		if got, want := next.Name, "renamed elsewhere"; got != want {
-			t.Fatalf("applyJobPatch().Name = %q, want the concurrent edit %q", got, want)
+			t.Fatalf("ApplyAutomationJobPatch().Name = %q, want the concurrent edit %q", got, want)
 		}
 		if got, want := current.LoopTarget.InputCommand, "scripts/old.sh"; got != want {
-			t.Fatalf("applyJobPatch() mutated the current target command to %q, want %q", got, want)
+			t.Fatalf("ApplyAutomationJobPatch() mutated the current target command to %q, want %q", got, want)
 		}
 	})
 
@@ -1954,16 +1987,16 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 		t.Parallel()
 
 		command := "scripts/next-spec.sh"
-		_, err := applyJobPatch(automationpkg.Job{
+		_, err := contract.ApplyAutomationJobPatch(automationpkg.Job{
 			ID:         "job-1",
 			TargetKind: automationpkg.TargetKindAgent,
 			Source:     automationpkg.JobSourceDynamic,
 		}, contract.UpdateJobRequest{LoopInputCommand: &command})
 		if err == nil {
-			t.Fatal("applyJobPatch(loop_input_command on agent target) error = nil, want non-nil")
+			t.Fatal("ApplyAutomationJobPatch(loop_input_command on agent target) error = nil, want non-nil")
 		}
 		if !strings.Contains(err.Error(), "requires a Loop target job") {
-			t.Fatalf("applyJobPatch() error = %q, want the Loop target requirement", err)
+			t.Fatalf("ApplyAutomationJobPatch() error = %q, want the Loop target requirement", err)
 		}
 	})
 
@@ -1971,7 +2004,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 		t.Parallel()
 
 		empty := ""
-		next, err := applyJobPatch(automationpkg.Job{
+		next, err := contract.ApplyAutomationJobPatch(automationpkg.Job{
 			ID:         "job-1",
 			TargetKind: automationpkg.TargetKindLoop,
 			LoopTarget: &automationpkg.LoopTarget{
@@ -1982,10 +2015,10 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			Source: automationpkg.JobSourceDynamic,
 		}, contract.UpdateJobRequest{LoopInputCommand: &empty})
 		if err != nil {
-			t.Fatalf("applyJobPatch() error = %v", err)
+			t.Fatalf("ApplyAutomationJobPatch() error = %v", err)
 		}
 		if next.LoopTarget == nil || next.LoopTarget.InputCommand != "" {
-			t.Fatalf("applyJobPatch().LoopTarget = %#v, want an empty command", next.LoopTarget)
+			t.Fatalf("ApplyAutomationJobPatch().LoopTarget = %#v, want an empty command", next.LoopTarget)
 		}
 	})
 
@@ -2061,6 +2094,11 @@ func TestStatusForAutomationErrorMapsAdditionalSentinels(t *testing.T) {
 			name: "Should map blocked daemon lifecycle commands to bad request",
 			err:  automationpkg.ErrDaemonLifecycleCommandBlocked,
 			want: http.StatusBadRequest,
+		},
+		{
+			name: "Should map a one-time schedule in the past to an invalid request",
+			err:  automationpkg.ErrInvalidScheduleTime,
+			want: http.StatusUnprocessableEntity,
 		},
 		{
 			name: "Should map read-only definitions to conflict",
@@ -2155,6 +2193,86 @@ func TestWebhookRequestValidationRejectsBodiesThatExceedTheConfiguredLimit(t *te
 	}
 }
 
+func TestWebhookRequestBoundsASlowBody(t *testing.T) {
+	t.Parallel()
+
+	deliver := func(
+		t *testing.T, manager stubAutomationManager, body func(*readDeadlineRecorder) io.Reader,
+	) *readDeadlineRecorder {
+		t.Helper()
+		writer := &readDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		request := httptest.NewRequestWithContext(
+			t.Context(), http.MethodPost, "/webhooks/global/deploy-review--wbh_123", body(writer),
+		)
+		request.Header.Set(WebhookTimestampHeader, "2026-04-11T12:00:00Z")
+		request.Header.Set(WebhookSignatureHeader, "sha256=deadbeef")
+		request.Header.Set(WebhookDeliveryIDHeader, "delivery-slow")
+		newAutomationCoreTestRouter(t, manager).ServeHTTP(writer, request)
+		return writer
+	}
+
+	t.Run("Should refuse a body that does not arrive in time", func(t *testing.T) {
+		t.Parallel()
+
+		manager := stubAutomationManager{
+			HandleWebhookFn: func(context.Context, automationpkg.WebhookRequest) (automationpkg.TriggerResult, error) {
+				t.Error("HandleWebhook() called for an incomplete webhook body")
+				return automationpkg.TriggerResult{}, nil
+			},
+		}
+		writer := deliver(t, manager, func(writer *readDeadlineRecorder) io.Reader {
+			return stalledWebhookBody{writer: writer}
+		})
+		if writer.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d; body=%s", writer.Code, http.StatusBadRequest, writer.Body.String())
+		}
+		// The server drains the rest of the body before it answers, so that read needs the limit too.
+		if writer.deadline.IsZero() {
+			t.Fatal("read deadline after an incomplete body = none, want the limit")
+		}
+	})
+
+	t.Run("Should not limit the connection after a complete body", func(t *testing.T) {
+		t.Parallel()
+
+		manager := stubAutomationManager{
+			HandleWebhookFn: func(context.Context, automationpkg.WebhookRequest) (automationpkg.TriggerResult, error) {
+				return automationpkg.TriggerResult{Matched: 1}, nil
+			},
+		}
+		writer := deliver(t, manager, func(*readDeadlineRecorder) io.Reader {
+			return strings.NewReader(`{"payload":"deploy"}`)
+		})
+		if writer.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body=%s", writer.Code, http.StatusOK, writer.Body.String())
+		}
+		if !writer.deadline.IsZero() {
+			t.Fatalf("read deadline after a complete body = %s, want none", writer.deadline)
+		}
+	})
+}
+
+// readDeadlineRecorder records the read deadline that a real connection applies.
+type readDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (r *readDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	r.deadline = deadline
+	return nil
+}
+
+// stalledWebhookBody fails as a connection does when its read deadline ends.
+type stalledWebhookBody struct{ writer *readDeadlineRecorder }
+
+func (b stalledWebhookBody) Read([]byte) (int, error) {
+	if b.writer.deadline.IsZero() {
+		return 0, errors.New("webhook body has no read deadline")
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
 func TestAutomationHandlersRequireConfiguredManager(t *testing.T) {
 	t.Parallel()
 
@@ -2237,8 +2355,14 @@ func newAutomationCoreTestRouter(
 		"/workspaces/:workspace_id/automation/suggestions/:suggestion_id/dismiss",
 		handlers.DismissAutomationSuggestion,
 	)
-	engine.POST("/webhooks/global/:endpoint", handlers.DeliverGlobalWebhook)
-	engine.POST("/webhooks/workspaces/:workspace_id/:endpoint", handlers.DeliverWorkspaceWebhook)
+	engine.POST(
+		"/webhooks/global/:endpoint",
+		handlers.WebhookHandler(automationpkg.AutomationScopeGlobal, WebhookIngressPolicy{}),
+	)
+	engine.POST(
+		"/webhooks/workspaces/:workspace_id/:endpoint",
+		handlers.WebhookHandler(automationpkg.AutomationScopeWorkspace, WebhookIngressPolicy{}),
+	)
 	return engine
 }
 
@@ -2572,6 +2696,18 @@ func TestAutomationLastRunPayload(t *testing.T) {
 	}
 }
 
+func TestAutomationLastRunFailureStreak(t *testing.T) {
+	t.Parallel()
+	payload := AutomationLastRunPayloadFromRun(automationpkg.Run{
+		ID: "run-1", Status: automationpkg.RunFailed, Metadata: map[string]any{
+			automationpkg.RunFailureStreakMetadataKey: float64(5), automationpkg.RunPausedJobMetadataKey: true,
+		},
+	})
+	if payload.FailureStreak != 5 || !payload.PausedJob {
+		t.Fatalf("last run = %#v, want the pause after 5 failed runs", payload)
+	}
+}
+
 func TestAutomationLastRunReads(t *testing.T) {
 	t.Parallel()
 	for _, owner := range []automationpkg.RunOwnerKind{automationpkg.RunOwnerJob, automationpkg.RunOwnerTrigger} {
@@ -2738,8 +2874,8 @@ func TestAutomationUserScopeAliases(t *testing.T) {
 		t.Run("Should normalize "+raw+" at create and list boundaries", func(t *testing.T) {
 			t.Parallel()
 			scope := automationpkg.Scope(raw)
-			job := AutomationJobFromCreateRequest(contract.CreateJobRequest{Scope: scope})
-			trigger := AutomationTriggerFromCreateRequest(contract.CreateTriggerRequest{Scope: scope})
+			job := contract.AutomationJobFromCreateRequest(contract.CreateJobRequest{Scope: scope})
+			trigger := contract.AutomationTriggerFromCreateRequest(contract.CreateTriggerRequest{Scope: scope})
 			if job.Scope != automationpkg.AutomationScopeGlobal ||
 				trigger.Scope != automationpkg.AutomationScopeGlobal {
 				t.Fatalf("scopes = %q, %q", job.Scope, trigger.Scope)

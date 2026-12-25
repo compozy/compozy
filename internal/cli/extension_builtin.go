@@ -106,7 +106,13 @@ func extensionRestoreBundle(item ExtensionRestoreRecord) outputBundle {
 			if item.Enabled {
 				enabled = automationEnabledKey
 			}
-			return fmt.Sprintf(extensionRestoredLabel, item.Name, item.Version, item.Source, enabled), nil
+			return fmt.Sprintf(
+				humanLabel(extensionRestoredLabel),
+				item.Name,
+				item.Version,
+				item.Source,
+				humanLabel(enabled),
+			), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject(
@@ -139,7 +145,11 @@ func extensionRemovedBundle(items []ExtensionRemovedBuiltinRecord) outputBundle 
 		extensionRemovedKey,
 		[]string{automationNameKey, "removed_at", "removed_by"},
 		func(item ExtensionRemovedBuiltinRecord) []string {
-			return []string{stringOrDash(item.Name), stringOrDash(item.RemovedAt), stringOrDash(item.RemovedBy)}
+			return []string{
+				stringOrDash(item.Name),
+				stringOrDash(humanRFC3339(item.RemovedAt)),
+				stringOrDash(item.RemovedBy),
+			}
 		},
 		func(item ExtensionRemovedBuiltinRecord) []string {
 			return []string{strings.TrimSpace(item.Name), item.RemovedAt, item.RemovedBy}

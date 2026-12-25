@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -13,11 +16,11 @@ import {
   ItemActions,
   ItemContent,
   ItemTitle,
-  MonoId,
 } from "@compozy/ui";
 
 import type { TerminalInfo } from "../types";
-import { terminalDisplayTitle } from "../lib/terminal-copy";
+import { terminalFolderName } from "../lib/session-terminals";
+import { terminalHeadTitle, terminalProgram } from "../lib/terminal-badge";
 
 export interface TerminalLimitDialogProps {
   open: boolean;
@@ -28,6 +31,11 @@ export interface TerminalLimitDialogProps {
   onCloseTerminal: (terminalId: string) => void;
   onOpenSettings?: () => void;
   onOpenChange: (open: boolean) => void;
+}
+
+/** The name that the head of the terminal's own window shows. */
+function limitRowName(terminal: TerminalInfo, locale: Locale): string {
+  return terminalHeadTitle(terminal, terminalProgram(terminal, undefined), locale);
 }
 
 /**
@@ -45,6 +53,8 @@ export function TerminalLimitDialog({
   onOpenSettings,
   onOpenChange,
 }: TerminalLimitDialogProps) {
+  const locale = useLocale();
+
   const [picked, setPicked] = useState<string | null>(null);
   // A choice only counts while the terminal it named is still there. Closing
   // one and hitting the cap again would otherwise reopen this dialog pointing
@@ -61,10 +71,12 @@ export function TerminalLimitDialog({
         unframed
       >
         <DialogHeader className="gap-1 px-5 pt-5 pb-3">
-          <DialogTitle>This project is at its terminal limit</DialogTitle>
+          <DialogTitle>
+            {m.terminal_this_project_is_at_its_terminal_limit({}, { locale })}
+          </DialogTitle>
           <DialogDescription>
-            {terminals.length} of {limit} terminals are open. Close one to open another, or raise
-            the limit in Settings.
+            {terminals.length} {m.terminal_of({}, { locale })} {limit}{" "}
+            {m.terminal_terminals_are_open_close_one_to_open_another({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <div
@@ -86,12 +98,17 @@ export function TerminalLimitDialog({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle className="min-w-0 whitespace-normal wrap-anywhere font-normal text-muted-foreground">
-                    {terminalDisplayTitle(terminal)}
+                  <ItemTitle className="min-w-0 whitespace-normal wrap-anywhere font-normal text-fg">
+                    {limitRowName(terminal, locale)}
                   </ItemTitle>
                 </ItemContent>
                 <ItemActions>
-                  <MonoId size="sm" value={terminal.id} />
+                  <span
+                    className="max-w-48 truncate text-small-body text-muted-foreground"
+                    title={terminal.cwd}
+                  >
+                    {terminalFolderName(terminal) ?? terminal.cwd}
+                  </span>
                 </ItemActions>
               </Item>
             );
@@ -99,9 +116,12 @@ export function TerminalLimitDialog({
         </div>
         <DialogFooter className="justify-end gap-3" variant="ruled">
           <span className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+            <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
+              {m.terminal_cancel({}, { locale })}
+            </Button>
             {onOpenSettings ? (
               <Button onClick={onOpenSettings} type="button" variant="ghost">
-                Open Settings
+                {m.terminal_open_settings({}, { locale })}
               </Button>
             ) : null}
             <Button
@@ -116,7 +136,9 @@ export function TerminalLimitDialog({
               type="button"
               variant="secondary"
             >
-              {selected ? `Close "${terminalDisplayTitle(selected)}"` : "Close a terminal"}
+              {selected
+                ? m.terminal_close_value({ value: limitRowName(selected, locale) }, { locale })
+                : m.terminal_close_a_terminal({}, { locale })}
             </Button>
           </span>
         </DialogFooter>

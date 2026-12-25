@@ -103,7 +103,7 @@ func (m *Manager) submitTargetedPrompt(
 		return result, true, err
 	}
 	if preparation.mode == BusyInputModeInterrupt && preparation.request.message == "" &&
-		len(preparation.request.attachments) == 0 {
+		len(preparation.request.attachments) == 0 && preparation.request.browserAnnotationsJSON == "" {
 		result, err := m.sendEmptyInterrupt(ctx, preparation.request)
 		return result, true, err
 	}
@@ -182,6 +182,15 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if opts.ForceAgentCommand {
+		if !opts.AllowCommands {
+			return sendPromptPreparation{}, nil, errors.New(
+				"session: a forced agent command requires command ingress",
+			)
+		}
+		req.delivery = PromptDeliveryAgentCommand
+		req.forceAgentCommand = true
+	}
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -189,12 +198,16 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	req.requireSenderReservation = opts.RequireSenderReservation
+	if opts.ExtensionReplayBinding != "" {
+		req.extensionReplayBinding = new(opts.ExtensionReplayBinding)
+	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
 	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
-	if opts.AllowCommands {
+	if opts.AllowCommands && !opts.ForceAgentCommand {
 		if err := m.preparePromptSkillInvocations(ctx, &req); err != nil {
 			return sendPromptPreparation{}, nil, err
 		}
@@ -202,7 +215,9 @@ func (m *Manager) prepareSendPrompt(
 	req.humanSpawnOrigin = opts.humanSpawnOrigin
 	req.humanIngress = humanPromptCaller(opts.Caller)
 	req.appIngress = opts.Caller.AppIngress
-	m.prepareMentions(ctx, &req)
+	if !opts.ForceAgentCommand {
+		m.prepareMentions(ctx, &req)
+	}
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -276,6 +291,9 @@ func (m *Manager) submitBusyPreparedPrompt(
 	req promptRequest,
 	preparation sendPromptPreparation,
 ) (SendPromptResult, error) {
+	if req.rejectIfBusy {
+		return SendPromptResult{}, ErrPromptInProgress
+	}
 	if preparation.rejectIfBusy {
 		return goalDraftBusyResult(), nil
 	}
@@ -313,16 +331,17 @@ func (m *Manager) stageSteerPrompt(
 	entry, err := m.inputQueue.StageSteer(
 		ctx,
 		inputqueue.InputRequest{
-			SessionID:        session.ID,
-			Text:             req.message,
-			TargetTurnID:     targetTurnID,
-			Generation:       generation,
-			Runtime:          storeRuntimeSelection(req.runtime),
-			SkillInvocations: req.skillInvocations,
-			Mentions:         req.mentions,
-			HumanIngress:     req.humanIngress,
-			AppIngress:       req.appIngress,
-			Attachments:      storeAttachments(req.attachments),
+			SessionID:              session.ID,
+			Text:                   req.message,
+			TargetTurnID:           targetTurnID,
+			Generation:             generation,
+			Runtime:                storeRuntimeSelection(req.runtime),
+			SkillInvocations:       req.skillInvocations,
+			Mentions:               req.mentions,
+			BrowserAnnotationsJSON: req.browserAnnotationsJSON,
+			HumanIngress:           req.humanIngress,
+			AppIngress:             req.appIngress,
+			Attachments:            storeAttachments(req.attachments),
 		},
 	)
 	if err != nil {
@@ -354,15 +373,16 @@ func (m *Manager) interruptAndSubmitPrompt(
 	entry, canceled, err := m.inputQueue.EnqueueInterrupt(
 		ctx,
 		inputqueue.InputRequest{
-			SessionID:        session.ID,
-			Text:             req.message,
-			TargetTurnID:     previousTurnID,
-			Runtime:          storeRuntimeSelection(req.runtime),
-			SkillInvocations: req.skillInvocations,
-			Mentions:         req.mentions,
-			HumanIngress:     req.humanIngress,
-			AppIngress:       req.appIngress,
-			Attachments:      storeAttachments(req.attachments),
+			SessionID:              session.ID,
+			Text:                   req.message,
+			TargetTurnID:           previousTurnID,
+			Runtime:                storeRuntimeSelection(req.runtime),
+			SkillInvocations:       req.skillInvocations,
+			Mentions:               req.mentions,
+			BrowserAnnotationsJSON: req.browserAnnotationsJSON,
+			HumanIngress:           req.humanIngress,
+			AppIngress:             req.appIngress,
+			Attachments:            storeAttachments(req.attachments),
 		},
 	)
 	if err != nil {

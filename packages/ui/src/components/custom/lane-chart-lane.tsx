@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import {
@@ -11,24 +11,17 @@ import {
   laneAxisCssAt,
   placeOnLaneAxis,
   type LaneAxisBreak,
+  type PlacedLaneFold,
 } from "./lane-chart-axis";
-import { laneChartShortTitle } from "./lane-chart-model";
+import { LaneChartFoldBands } from "./lane-chart-folds";
+import { LaneChartLabel, type LaneChartLane } from "./lane-chart-label";
+import { laneChartSlots } from "./lane-chart-model";
 import { LaneChartSpanBar, type LaneChartInspection, type LaneChartSpan } from "./lane-chart-span";
 
+export type { LaneChartLane } from "./lane-chart-label";
 export type { LaneChartInspection, LaneChartSpan, LaneChartSpanTone } from "./lane-chart-span";
 
 export type LaneChartMarkTone = "neutral" | "attention" | "failed";
-
-export interface LaneChartLane {
-  id: string;
-  /** Full lane name. It shows in the tooltip, the detail line and to screen readers. */
-  title: string;
-  /** Short face name shown in the label column. Defaults to `title`. */
-  shortTitle?: string;
-  subtitle?: string;
-  /** Compact identity, such as an avatar. It is the only label below 22rem of chart width. */
-  leading?: ReactNode;
-}
 
 export interface LaneChartMark {
   id: string;
@@ -55,43 +48,48 @@ export interface LaneChartLaneRowProps {
   cursorMs: number;
   inspectedId: string | null;
   onInspect: (item: LaneChartInspection) => void;
+  /** Takes over the click of a bar, when the caller owns the selection. */
+  onSelectSpan?: (item: LaneChartInspection) => void;
+  /** Set when the lane has children. */
+  open?: boolean;
+  onToggle?: () => void;
+  /** Below 30rem of chart width the label sits above the track. */
+  stacks: boolean;
+  /** The stretches that the caller folds and names above the lanes. Absent: the chart's own. */
+  folds: readonly PlacedLaneFold[] | null;
+  /** Bars that overlap in time share the height of the lane. */
+  splitOverlaps: boolean;
+  playhead: boolean;
 }
 
-/**
- * Identity and short name of a lane in one focusable trigger. The tooltip shows the full name;
- * below 22rem of chart width only the identity shows.
- */
-function LaneLabel({ lane }: { lane: LaneChartLane }) {
-  const shown = laneChartShortTitle(lane);
-  const full = lane.subtitle ? `${lane.title} · ${lane.subtitle}` : lane.title;
-  return (
-    <Tooltip>
+/** The gaps that the chart found itself. Each names its length in a tooltip. */
+function CollapsedGaps({
+  breaks,
+  at,
+}: {
+  breaks: readonly LaneAxisBreak[];
+  at: (t: number) => string;
+}) {
+  const locale = useLocale();
+  return breaks.map(gap => (
+    <Tooltip key={`gap-${gap.start}`}>
       <TooltipTrigger
         render={
           <button
-            aria-label={shown === lane.title ? full : `${shown}, ${full}`}
-            className="flex min-w-0 cursor-default items-center gap-2 rounded-xs text-start outline-none focus-visible:shadow-focus-ring"
-            data-slot="lane-chart-lane-label"
+            className="absolute inset-y-0 z-10 flex cursor-default items-center justify-center border-x border-dashed border-line-strong bg-sunken text-micro text-faint"
+            data-slot="lane-chart-break"
+            style={{ left: at(gap.start), width: LANE_AXIS_BREAK_PX }}
             type="button"
           />
         }
       >
-        {lane.leading ? <span className="shrink-0">{lane.leading}</span> : null}
-        <span
-          className={cn(
-            "min-w-0 flex-1 flex-col",
-            lane.leading ? "hidden @min-[22rem]/lane-chart:flex" : "flex"
-          )}
-        >
-          <span className="truncate text-meta font-medium text-fg">{shown}</span>
-          {lane.subtitle ? (
-            <span className="truncate text-micro text-subtle">{lane.subtitle}</span>
-          ) : null}
-        </span>
+        //
       </TooltipTrigger>
-      <TooltipContent className="max-w-64 wrap-anywhere whitespace-normal">{full}</TooltipContent>
+      <TooltipContent>
+        {m.ui_content_collapsed_gap({}, { locale })} {formatLaneIdle(gap.end - gap.start, locale)}
+      </TooltipContent>
     </Tooltip>
-  );
+  ));
 }
 
 /** One lane: label column, collapsed gaps, spans and marks up to the cursor, and the playhead. */
@@ -105,47 +103,68 @@ export function LaneChartLaneRow({
   cursorMs,
   inspectedId,
   onInspect,
+  onSelectSpan,
+  open: laneOpen,
+  onToggle,
+  stacks,
+  folds,
+  splitOverlaps,
+  playhead,
 }: LaneChartLaneRowProps) {
+  const locale = useLocale();
   const place = (t: number) => placeOnLaneAxis(t, fromMs, toMs, breaks);
   const at = (t: number) => laneAxisCssAt(place(t), breaks.length);
+  const slots = splitOverlaps
+    ? laneChartSlots(
+        spans.map(span => {
+          const from = Date.parse(span.from);
+          const to = span.open ? toMs : Date.parse(span.to);
+          return { from, to: span.endUnknown ? from + 1 : to };
+        })
+      )
+    : null;
 
   return (
     <li
-      className="grid h-[46px] grid-cols-[40px_minmax(0,1fr)] items-center gap-2.5 @min-[22rem]/lane-chart:grid-cols-[118px_minmax(0,1fr)]"
+      className={cn(
+        "grid h-[2.875rem] grid-cols-[var(--lane-label)_minmax(0,1fr)] items-center gap-2.5",
+        stacks &&
+          "@max-[30rem]/lane-chart:h-auto @max-[30rem]/lane-chart:grid-cols-1 @max-[30rem]/lane-chart:gap-1 @max-[30rem]/lane-chart:py-1.5"
+      )}
       data-lane-id={lane.id}
       data-slot="lane-chart-lane"
     >
-      <LaneLabel lane={lane} />
+      <LaneChartLabel lane={lane} onToggle={onToggle} open={laneOpen} stacks={stacks} />
 
       <div className="relative h-8">
         <span className="sr-only">
-          {lane.title}: {spans.length} spans, {marks.length} marks
+          {lane.title}:{" "}
+          {spans.length === 1
+            ? m.ui_content_1_span({}, { locale })
+            : m.ui_content_spans({ count: spans.length.toLocaleString(locale) }, { locale })}
+          ,{" "}
+          {marks.length === 1
+            ? m.ui_content_1_mark({}, { locale })
+            : m.ui_content_marks({ count: marks.length.toLocaleString(locale) }, { locale })}
         </span>
 
-        {breaks.map(gap => (
-          <Tooltip key={`gap-${gap.start}`}>
-            <TooltipTrigger
-              render={
-                <button
-                  className="absolute inset-y-0 z-10 flex cursor-default items-center justify-center border-x border-dashed border-line-strong bg-sunken text-micro text-faint"
-                  data-slot="lane-chart-break"
-                  style={{ left: at(gap.start), width: LANE_AXIS_BREAK_PX }}
-                  type="button"
-                />
-              }
-            >
-              //
-            </TooltipTrigger>
-            <TooltipContent>Collapsed gap: {formatLaneIdle(gap.end - gap.start)}</TooltipContent>
-          </Tooltip>
-        ))}
+        {folds ? (
+          <LaneChartFoldBands folds={folds} fromMs={fromMs} toMs={toMs} />
+        ) : (
+          <CollapsedGaps at={at} breaks={breaks} />
+        )}
 
-        {spans.map(span => {
+        {spans.map((span, index) => {
           const fromSpan = Date.parse(span.from);
           if (fromSpan > cursorMs) return null;
           const open = span.open === true;
-          const toSpan = open ? cursorMs : Math.min(Date.parse(span.to), cursorMs);
-          if (!open && toSpan <= fromSpan) return null;
+          const unknown = span.endUnknown === true;
+          const toSpan = open
+            ? cursorMs
+            : unknown
+              ? fromSpan
+              : Math.min(Date.parse(span.to), cursorMs);
+          if (!open && !unknown && toSpan <= fromSpan) return null;
           return (
             <LaneChartSpanBar
               a={place(fromSpan)}
@@ -154,7 +173,8 @@ export function LaneChartLaneRow({
               inspected={inspectedId === span.id}
               key={span.id}
               laneTitle={lane.title}
-              onInspect={onInspect}
+              onInspect={onSelectSpan ?? onInspect}
+              slot={slots?.[index]}
               span={span}
               toMs={toSpan}
               totalBreaks={breaks.length}
@@ -176,11 +196,14 @@ export function LaneChartLaneRow({
                     className="absolute bottom-0 z-20 -translate-x-1/2 translate-y-1/2 rounded-pill p-1 outline-none focus-visible:shadow-focus-ring"
                     data-slot="lane-chart-mark"
                     onClick={() =>
-                      onInspect({
+                      (onSelectSpan ?? onInspect)({
                         id: mark.id,
                         laneTitle: lane.title,
                         label: mark.label,
-                        detail: `Logged at ${formatLaneClock(atMs)}`,
+                        detail: m.ui_content_logged_at(
+                          { laneClock: formatLaneClock(atMs, locale) },
+                          { locale }
+                        ),
                       })
                     }
                     style={{ left: at(atMs) }}
@@ -197,18 +220,20 @@ export function LaneChartLaneRow({
                 />
               </TooltipTrigger>
               <TooltipContent>
-                {mark.label} · {formatLaneClock(atMs)}
+                {mark.label} · {formatLaneClock(atMs, locale)}
               </TooltipContent>
             </Tooltip>
           );
         })}
 
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-y-0.5 z-20 w-px bg-fg-strong"
-          data-slot="lane-chart-playhead"
-          style={{ left: at(cursorMs) }}
-        />
+        {playhead ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-y-0.5 z-20 w-px bg-fg-strong"
+            data-slot="lane-chart-playhead"
+            style={{ left: at(cursorMs) }}
+          />
+        ) : null}
       </div>
     </li>
   );

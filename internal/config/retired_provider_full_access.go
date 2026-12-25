@@ -54,7 +54,12 @@ func withoutRetiredProviderFullAccessKeys(keys []burnttoml.Key) []burnttoml.Key 
 // removeRetiredProviderFullAccess drops the retired key's line from one persisted config document
 // and leaves every other key, comment and table byte-for-byte. Layouts it cannot address safely
 // (for example an inline table) are returned unchanged; the loader filter still ignores the key.
+var retiredProviderFullAccessKeyBytes = []byte(retiredProviderFullAccessKey)
+
 func removeRetiredProviderFullAccess(contents []byte, source string) ([]byte, bool) {
+	if !bytesContainsAny(contents, retiredProviderFullAccessKeyBytes) {
+		return contents, false
+	}
 	document, err := parseOverlayDocument(contents)
 	if err != nil {
 		return contents, false

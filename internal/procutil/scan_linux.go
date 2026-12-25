@@ -16,15 +16,18 @@ import (
 	"time"
 )
 
-const linuxProcRoot = "/proc"
+const (
+	processScanSupported = true
+	linuxProcRoot        = "/proc"
+	linuxPFKThread       = 0x00200000 // PF_KTHREAD in Linux task flags.
+)
 
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
 	clock, err := linuxProcessClock()
 	if err != nil {
 		return nil, true, err
 	}
-	rows, _, err := readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
-	return rows, true, err
+	return readLinuxProcesses(ctx, os.DirFS(linuxProcRoot), clock, environment, pgid)
 }
 
 func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {
@@ -203,11 +206,11 @@ func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linux
 		}
 		return ScannedProcess{}, fmt.Errorf("read stat for PID %d: %w", pid, err)
 	}
-	_, rest, ok := strings.CutLast(string(data), ")")
+	prefix, rest, ok := strings.CutLast(string(data), ")")
 	if !ok {
 		return ScannedProcess{}, errors.New("invalid process stat")
 	}
-	stateField, ppidField, pgidField, startField, ok := parseLinuxStatFields(rest)
+	stateField, ppidField, pgidField, flagsField, startField, ok := parseLinuxStatFields(rest)
 	if !ok {
 		return ScannedProcess{}, errors.New("incomplete process stat")
 	}
@@ -219,24 +222,31 @@ func readLinuxProcessStatByName(proc fs.FS, pidName string, pid int, clock linux
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse process group for PID %d: %w", pid, err)
 	}
+	flags, err := strconv.ParseUint(flagsField, 10, 64)
+	if err != nil {
+		return ScannedProcess{}, fmt.Errorf("parse flags for PID %d: %w", pid, err)
+	}
 	start, err := strconv.ParseInt(startField, 10, 64)
 	if err != nil {
 		return ScannedProcess{}, fmt.Errorf("parse start ticks for PID %d: %w", pid, err)
 	}
+	_, comm, _ := strings.Cut(prefix, "(")
 	return ScannedProcess{
-		PID:         pid,
-		KernelToken: clock.bootID + ":" + startField,
-		PPID:        ppid,
-		PGID:        pgid,
-		StartedAt:   time.Unix(boot+start/ticks, (start%ticks)*int64(time.Second)/ticks).UTC(),
-		Zombie:      stateField == "Z",
-		Ports:       []int{},
+		PID:          pid,
+		KernelName:   strings.Clone(comm),
+		KernelToken:  clock.bootID + ":" + startField,
+		PPID:         ppid,
+		PGID:         pgid,
+		StartedAt:    time.Unix(boot+start/ticks, (start%ticks)*int64(time.Second)/ticks).UTC(),
+		Zombie:       stateField == "Z",
+		KernelThread: flags&linuxPFKThread != 0,
+		Ports:        []int{},
 	}, nil
 }
 
-// parseLinuxStatFields extracts fields 0 (state), 1 (ppid), 2 (pgid), and 19 (starttime)
-// from the substring following ')' in /proc/<pid>/stat without allocating a slice.
-func parseLinuxStatFields(rest string) (state, ppid, pgid, start string, ok bool) {
+// The substring after ')' starts at field 3 (state) in /proc/<pid>/stat.
+// Index 6 is field 9 (flags) and index 19 is field 22 (starttime).
+func parseLinuxStatFields(rest string) (state, ppid, pgid, flags, start string, ok bool) {
 	fieldIdx := 0
 	for i := 0; i < len(rest); {
 		for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\n' || rest[i] == '\r') {
@@ -256,13 +266,48 @@ func parseLinuxStatFields(rest string) (state, ppid, pgid, start string, ok bool
 			ppid = rest[begin:i]
 		case 2:
 			pgid = rest[begin:i]
+		case 6:
+			flags = rest[begin:i]
 		case 19:
 			start = rest[begin:i]
-			return state, ppid, pgid, start, true
+			return state, ppid, pgid, flags, start, true
 		}
 		fieldIdx++
 	}
-	return "", "", "", "", false
+	return "", "", "", "", "", false
+}
+
+// WorkingDirectory reads the current directory of one process.
+func WorkingDirectory(pid int) (string, error) {
+	return os.Readlink(filepath.Join(linuxProcRoot, strconv.Itoa(pid), "cwd"))
+}
+
+// ProcessOwnedByOtherUser requires all process credentials to exclude the daemon user.
+// A non-dumpable process can have root-owned proc files even when its effective UID matches.
+func ProcessOwnedByOtherUser(pid int) bool {
+	status, err := os.ReadFile(filepath.Join(linuxProcRoot, strconv.Itoa(pid), "status"))
+	return err == nil && linuxOtherProcessUser(string(status), os.Geteuid())
+}
+
+func linuxOtherProcessUser(status string, uid int) bool {
+	for line := range strings.SplitSeq(status, "\n") {
+		value, ok := strings.CutPrefix(line, "Uid:")
+		if !ok {
+			continue
+		}
+		ids := strings.Fields(value)
+		if len(ids) != 4 {
+			return false
+		}
+		for _, id := range ids {
+			parsed, err := strconv.ParseUint(id, 10, 32)
+			if err != nil || int(parsed) == uid {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func scanProcessIdentity(pid int) (ScannedProcess, error) {
@@ -333,4 +378,12 @@ func enrichProcesses(ctx context.Context, rows []ScannedProcess) {
 		}
 		rows[i].Ports = linuxProcessPorts(root, listeners)
 	}
+}
+
+func processArguments(p *ScannedProcess, args []string) {
+	if len(args) == 0 {
+		return
+	}
+	p.Argv0 = args[0]
+	p.Command = strings.Join(args, " ")
 }

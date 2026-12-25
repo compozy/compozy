@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { Button, Empty, NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
@@ -23,25 +26,33 @@ interface DraftProps {
   disabled?: boolean;
 }
 
-function intervalOptions(current: string) {
-  const known = PROVIDER_USAGE_INTERVAL_OPTIONS.some(option => option.value === current);
-  return known
-    ? PROVIDER_USAGE_INTERVAL_OPTIONS
-    : [...PROVIDER_USAGE_INTERVAL_OPTIONS, { value: current, label: current }];
+function intervalOptions(current: string, locale: Locale) {
+  const options = PROVIDER_USAGE_INTERVAL_OPTIONS.map(({ value, label }) => ({
+    value,
+    label: label({}, { locale }),
+  }));
+  return options.some(option => option.value === current)
+    ? options
+    : [...options, { value: current, label: current }];
 }
 
 /** Master switch and background cadence. */
 export function ProviderUsageCollectionSection({ draft, onChange, disabled }: DraftProps) {
+  const locale = useLocale();
+
   const interval = providerUsageIntervalValue(draft.refresh_interval);
   return (
-    <SettingsGroup title="Collection">
+    <SettingsGroup title={m.settings_providers_collection({}, { locale })}>
       <SettingRow
         data-testid="settings-provider-usage-enabled-row"
-        label="Show provider usage"
-        description="Off hides the topbar meter and stops contacting providers for usage."
+        label={m.settings_providers_show_provider_usage({}, { locale })}
+        description={m.settings_providers_off_hides_the_topbar_meter_and_stops_contacting(
+          {},
+          { locale }
+        )}
         control={
           <Switch
-            aria-label="Show provider usage"
+            aria-label={m.settings_providers_show_provider_usage({}, { locale })}
             checked={draft.enabled}
             data-testid="settings-provider-usage-enabled"
             disabled={disabled}
@@ -52,20 +63,23 @@ export function ProviderUsageCollectionSection({ draft, onChange, disabled }: Dr
       {draft.enabled ? (
         <SettingRow
           data-testid="settings-provider-usage-interval-row"
-          label="Refresh in the background"
-          description="Opening the usage popover also checks for stale data."
-          help="Select Refresh in the popover to request an update now."
-          helpLabel="About background refresh"
+          label={m.settings_providers_refresh_in_the_background({}, { locale })}
+          description={m.settings_providers_opening_the_usage_popover_also_checks_for_stale(
+            {},
+            { locale }
+          )}
+          help={m.settings_providers_select_refresh_in_the_popover_to_request_an({}, { locale })}
+          helpLabel={m.settings_providers_about_background_refresh({}, { locale })}
           control={
             <NativeSelect
-              aria-label="Refresh in the background"
+              aria-label={m.settings_providers_refresh_in_the_background({}, { locale })}
               data-testid="settings-provider-usage-interval"
               disabled={disabled}
               onChange={event => onChange({ ...draft, refresh_interval: event.target.value })}
               size="sm"
               value={interval}
             >
-              {intervalOptions(interval).map(option => (
+              {intervalOptions(interval, locale).map(option => (
                 <NativeSelectOption key={option.value} value={option.value}>
                   {option.label}
                 </NativeSelectOption>
@@ -95,24 +109,32 @@ export function ProviderUsageProvidersSection({
   error?: Error | null;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   if (providers.length === 0 && !error) return null;
   return (
-    <SettingsGroup title="Providers" data-testid="settings-provider-usage-providers">
+    <SettingsGroup
+      title={m.settings_providers_providers({}, { locale })}
+      data-testid="settings-provider-usage-providers"
+    >
       {error ? (
         <Empty
           action={
             onRetry ? (
               <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-                Try again
+                {m.settings_providers_try_again({}, { locale })}
               </Button>
             ) : undefined
           }
           cause={error.message}
           data-testid="settings-provider-usage-providers-error"
-          description="Check that CompozyOS is running, then try again."
+          description={m.settings_providers_check_that_compozyos_is_running_then_try_again(
+            {},
+            { locale }
+          )}
           framed
           icon={AlertCircle}
-          title="Couldn't load providers"
+          title={m.settings_providers_couldnt_load_providers({}, { locale })}
           titleAs="h3"
         />
       ) : null}
@@ -133,11 +155,14 @@ export function ProviderUsageProvidersSection({
                 className="text-small-body text-muted-foreground"
                 data-testid={`settings-provider-usage-provider-${provider.id}-disabled`}
               >
-                Provider disabled
+                {m.settings_providers_provider_disabled({}, { locale })}
               </span>
             ) : (
               <Switch
-                aria-label={`Collect ${provider.name} usage`}
+                aria-label={m.settings_providers_collect_name_usage(
+                  { name: provider.name },
+                  { locale }
+                )}
                 checked={providerUsageProviderEnabled(draft, provider.id)}
                 data-testid={`settings-provider-usage-provider-${provider.id}`}
                 disabled={disabled}
@@ -153,17 +178,26 @@ export function ProviderUsageProvidersSection({
   );
 }
 
-const KEYCHAIN_PROVIDER_COPY: Record<string, { label: string; description: string }> = {
+const KEYCHAIN_PROVIDER_COPY = (
+  locale: Locale
+): Record<string, { label: string; description: string }> => ({
   claude: {
-    label: "Claude Keychain access",
-    description:
-      "Reads Claude Code's login from your Keychain only when you refresh; macOS asks first.",
+    get label() {
+      return m.settings_providers_claude_keychain_access({}, { locale });
+    },
+    get description() {
+      return m.settings_providers_reads_claude_codes_login_from_your_keychain_only({}, { locale });
+    },
   },
   agy: {
-    label: "Antigravity credential access",
-    description: "Reads the Antigravity CLI login from the system credential store to show quota.",
+    get label() {
+      return m.settings_providers_antigravity_credential_access({}, { locale });
+    },
+    get description() {
+      return m.settings_providers_reads_the_antigravity_cli_login_from_the_system({}, { locale });
+    },
   },
-};
+});
 
 /**
  * Consent to read a stored CLI login. Claude uses the macOS Keychain.
@@ -175,16 +209,21 @@ export function ProviderUsageKeychainSection({
   disabled,
   keychainSupported,
 }: DraftProps & { keychainSupported: boolean }) {
+  const locale = useLocale();
+
   if (!draft.enabled) return null;
   const rows = PROVIDER_USAGE_KEYCHAIN_PROVIDERS.filter(
     id => id === "agy" || keychainSupported || providerUsageKeychainAccess(draft, id)
   );
   if (rows.length === 0) return null;
   return (
-    <SettingsGroup title="Privacy" data-testid="settings-provider-usage-privacy">
+    <SettingsGroup
+      title={m.settings_providers_privacy({}, { locale })}
+      data-testid="settings-provider-usage-privacy"
+    >
       {rows.map(id => {
-        const copy = KEYCHAIN_PROVIDER_COPY[id] ?? {
-          label: `${id} Keychain access`,
+        const copy = KEYCHAIN_PROVIDER_COPY(locale)[id] ?? {
+          label: m.settings_providers_id_keychain_access({ id }, { locale }),
           description: "",
         };
         return (

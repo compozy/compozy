@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/compozy/compozy/internal/clientstate"
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
 )
@@ -37,15 +38,19 @@ func windowManagerSnapshotProfile(key string) (string, bool) {
 
 // windowManagerRepository persists one typed aggregate per workspace, for one profile.
 type windowManagerRepository struct {
-	service   clientstate.Service
-	profileID string
-	logger    *slog.Logger
+	browserHomes browserLayoutSource
+	service      clientstate.Service
+	profileID    string
+	logger       *slog.Logger
 
 	mu    sync.Mutex
-	locks map[windowmanager.WorkspaceID]*sync.Mutex
+	locks map[windowmanager.WorkspaceID]*ctxlock.Mutex
 	// emptyDesktopsSettled caches the workspaces whose durable empty-desktop marker this process
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
+	// Each partition lock protects the live Browser links for that desktop.
+	liveBrowserLayouts     sync.Map
+	deferredBrowserLayouts sync.Map
 
 	// writeMu guards the durable-write section, not just the flag: a commit holds
 	// it shared from before its seal check until after its store write returns, so
@@ -101,7 +106,7 @@ func newWindowManagerRepository(
 		service:   service,
 		profileID: profileID,
 		logger:    slog.Default(),
-		locks:     make(map[windowmanager.WorkspaceID]*sync.Mutex),
+		locks:     make(map[windowmanager.WorkspaceID]*ctxlock.Mutex),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -115,9 +120,20 @@ func (r *windowManagerRepository) Load(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
 ) (windowmanager.Snapshot, error) {
-	lock := r.lockFor(workspaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	snapshot, _, err := r.LoadWithRepairs(ctx, workspaceID)
+	return snapshot, err
+}
+
+// LoadWithRepairs reports the current windows that changed in this read's durable write.
+func (r *windowManagerRepository) LoadWithRepairs(
+	ctx context.Context,
+	workspaceID windowmanager.WorkspaceID,
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
+	unlock, err := r.lockWorkspace(ctx, workspaceID)
+	if err != nil {
+		return windowmanager.Snapshot{}, nil, err
+	}
+	defer unlock()
 	// Shared for the whole body: migration below writes, and a sealed profile
 	// has no arrangement left to read. Reporting it as absent lets the tab
 	// activation coalescer drop its pending flush quietly
@@ -125,11 +141,19 @@ func (r *windowManagerRepository) Load(
 	r.writeMu.RLock()
 	defer r.writeMu.RUnlock()
 	if r.sealed {
-		return windowmanager.Snapshot{}, fmt.Errorf(
+		return windowmanager.Snapshot{}, nil, fmt.Errorf(
 			"daemon: load snapshot: %w",
 			windowmanager.ErrSnapshotNotFound,
 		)
 	}
+	return r.loadBrowserLayout(ctx, workspaceID, nil)
+}
+
+func (r *windowManagerRepository) loadBrowserLayout(
+	ctx context.Context,
+	workspaceID windowmanager.WorkspaceID,
+	lookup windowmanager.BrowserHomeLookup,
+) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
 	entry, err := r.service.Get(
 		ctx,
 		clientstate.WorkspaceID(workspaceID),
@@ -137,42 +161,46 @@ func (r *windowManagerRepository) Load(
 		windowManagerSnapshotKey(r.profileID),
 	)
 	if err != nil {
-		return windowmanager.Snapshot{}, mapWindowManagerStoreError("load snapshot", err)
+		return windowmanager.Snapshot{}, nil, mapWindowManagerStoreError("load snapshot", err)
 	}
 	if storedWindowManagerSnapshotVersion(entry.Value) < windowmanager.SnapshotVersion {
-		return r.migrateSnapshot(ctx, workspaceID, entry)
+		snapshot, err := r.migrateSnapshot(ctx, workspaceID, entry)
+		return snapshot, nil, err
 	}
 	snapshot, err := decodeWindowManagerSnapshot(entry.Value, workspaceID)
 	if err != nil {
-		return snapshot, err
+		return snapshot, nil, err
 	}
-	snapshot, err = r.reconcileLoadedSnapshot(ctx, workspaceID, snapshot, entry)
-	if err != nil {
-		return snapshot, err
-	}
-	// Only a surfaced notice reports its backup count; a load without one skips the domain listing.
+	// Read the notice first. A later read error must not hide a committed repair from subscribers.
 	status, err := r.readMigrationRecord(ctx, workspaceID)
 	if err != nil {
-		return snapshot, err
+		return snapshot, nil, err
 	}
-	snapshot.Migration = nil
+	var notice *windowmanager.MigrationStatus
 	if status.State != "none" && !status.Acknowledged {
 		status, err = r.countSupersededBackups(ctx, workspaceID, status)
 		if err != nil {
-			return snapshot, err
+			return snapshot, nil, err
 		}
-		snapshot.Migration = &status
+		notice = &status
 	}
-	return snapshot, nil
+	snapshot, repaired, err := r.reconcileLoadedSnapshot(ctx, workspaceID, snapshot, entry, lookup)
+	if err != nil {
+		return snapshot, nil, err
+	}
+	snapshot.Migration = notice
+	return snapshot, repaired, nil
 }
 
 func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmanager.Commit) error {
 	if err := validateWindowManagerCommit(commit); err != nil {
 		return err
 	}
-	lock := r.lockFor(commit.WorkspaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, commit.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// Held shared across the whole durable write below, so a seal cannot slip
 	// between this check and the store write it guards.
 	r.writeMu.RLock()
@@ -232,6 +260,7 @@ func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmana
 	if len(entries) != len(ops) || entries[0].Deleted {
 		return errors.New("daemon: window-manager snapshot commit returned an invalid result")
 	}
+	r.trackBrowserLinks(ctx, &current, &snapshot, commit.Event.CommandID)
 	r.emptyDesktopsSettled.Store(commit.WorkspaceID, struct{}{})
 	return nil
 }
@@ -240,9 +269,11 @@ func (r *windowManagerRepository) DeleteWorkspace(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
 ) error {
-	lock := r.lockFor(workspaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	r.writeMu.RLock()
 	defer r.writeMu.RUnlock()
 	// Deleting a workspace's copy of an already-removed profile is a no-op.
@@ -250,8 +281,13 @@ func (r *windowManagerRepository) DeleteWorkspace(
 		return nil
 	}
 
+	if err := r.purgePartition(ctx, workspaceID); err != nil {
+		return err
+	}
+	r.liveBrowserLayouts.Delete(workspaceID)
+	r.deferredBrowserLayouts.Delete(workspaceID)
 	r.emptyDesktopsSettled.Delete(workspaceID)
-	return r.purgePartition(ctx, workspaceID)
+	return nil
 }
 
 func (r *windowManagerRepository) loadCurrent(
@@ -280,19 +316,27 @@ func (r *windowManagerRepository) loadCurrent(
 	return snapshot, entry.Rev, true, nil
 }
 
-func (r *windowManagerRepository) lockFor(workspaceID windowmanager.WorkspaceID) *sync.Mutex {
+// lockWorkspace serializes the operations on one stored layout. The wait ends with ctx.
+func (r *windowManagerRepository) lockWorkspace(
+	ctx context.Context, workspaceID windowmanager.WorkspaceID,
+) (func(), error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	lock := r.locks[workspaceID]
 	if lock == nil {
-		lock = &sync.Mutex{}
+		lock = &ctxlock.Mutex{}
 		r.locks[workspaceID] = lock
 	}
-	return lock
+	r.mu.Unlock()
+	if err := lock.LockContext(ctx); err != nil {
+		return nil, fmt.Errorf("daemon: wait for the stored layout %q: %w", workspaceID, err)
+	}
+	return lock.Unlock, nil
 }
 
 func (r *windowManagerRepository) forgetWorkspace(workspaceID windowmanager.WorkspaceID) {
 	r.mu.Lock()
+	r.liveBrowserLayouts.Delete(workspaceID)
+	r.deferredBrowserLayouts.Delete(workspaceID)
 	delete(r.locks, workspaceID)
 	r.mu.Unlock()
 }

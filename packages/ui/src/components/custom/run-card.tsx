@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { toneText, toneTint } from "../../lib/tone";
@@ -26,14 +28,14 @@ const RUN_STATUS_TONE: Record<RunCardStatus, PillTone> = {
   canceled: "neutral",
 };
 
-const RUN_STATUS_LABEL: Record<RunCardStatus, string> = {
-  pending: "Pending",
-  in_progress: "Running",
-  needs_attention: "Needs attention",
-  completed: "Completed",
-  failed: "Failed",
-  canceled: "Canceled",
-};
+const RUN_STATUS_LABEL = {
+  pending: m.ui_controls_pending,
+  in_progress: m.ui_controls_running,
+  needs_attention: m.ui_controls_needs_attention,
+  completed: m.ui_controls_completed,
+  failed: m.ui_controls_failed,
+  canceled: m.ui_controls_canceled,
+} satisfies Record<RunCardStatus, () => string>;
 
 export type RunCardWarningTone = "warning" | "destructive";
 
@@ -78,8 +80,9 @@ function RunCard({
   className,
   ...props
 }: RunCardProps) {
+  const locale = useLocale();
   const tone = RUN_STATUS_TONE[status];
-  const statusLabel = RUN_STATUS_LABEL[status];
+  const statusLabel = RUN_STATUS_LABEL[status]({}, { locale });
   return (
     <Surface
       data-slot="run-card"
@@ -105,7 +108,7 @@ function RunCard({
         ) : null}
         {typeof attempt === "number" ? (
           <span data-slot="run-card-attempt" className="text-muted-foreground tabular-nums">
-            attempt {attempt}
+            {m.ui_controls_attempt({}, { locale })} {attempt.toLocaleString(locale)}
           </span>
         ) : null}
       </header>
@@ -124,18 +127,26 @@ function RunCard({
         </div>
       ) : null}
       <div data-slot="run-card-grid" className="grid grid-cols-2 gap-3 @md/run-card:grid-cols-4">
-        <RunCardStat label="Channel" value={channel ?? PLACEHOLDER} slot="channel" />
         <RunCardStat
-          label="Queued"
+          label={m.ui_controls_channel({}, { locale })}
+          value={channel ?? PLACEHOLDER}
+          slot="channel"
+        />
+        <RunCardStat
+          label={m.ui_controls_queued({}, { locale })}
           value={queuedAt ? <Time iso={queuedAt} mode="relative" /> : PLACEHOLDER}
           slot="queued"
         />
         <RunCardStat
-          label="Started"
+          label={m.ui_controls_started({}, { locale })}
           value={startedAt ? <Time iso={startedAt} mode="relative" /> : PLACEHOLDER}
           slot="started"
         />
-        <RunCardStat label="Elapsed" value={elapsed ?? PLACEHOLDER} slot="elapsed" />
+        <RunCardStat
+          label={m.ui_controls_elapsed({}, { locale })}
+          value={elapsed ?? PLACEHOLDER}
+          slot="elapsed"
+        />
       </div>
     </Surface>
   );

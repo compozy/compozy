@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 /** Server entry for `/blog` and `/blog/categories/[category]`: loads the entries and hands them to the index. */
 import { Suspense } from "react";
 
@@ -5,9 +6,15 @@ import { BLOG_CATEGORIES, blogEntries, blogEntry, featuredPost, postAuthor } fro
 
 import { BlogIndex, BlogIndexFromUrl } from "./blog-index";
 
-export function BlogPage({ category }: { category: string | null }) {
-  const lead = featuredPost();
-  const entries = blogEntries();
+export function BlogPage({
+  category,
+  locale = "en",
+}: {
+  locale?: Locale;
+  category: string | null;
+}) {
+  const lead = featuredPost(locale);
+  const entries = blogEntries(locale);
   if (!lead) return null;
   const props = {
     entries,

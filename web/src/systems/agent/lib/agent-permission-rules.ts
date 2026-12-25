@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { AgentPayload } from "../types";
 
 /** Operator-authored exceptions (`permission_rules`). `any` is the stored empty kind. */
@@ -14,18 +16,41 @@ export interface PermissionRuleDraft {
 
 export const PERMISSION_RULE_LIMIT = 64;
 
-export const PERMISSION_RULE_KINDS: readonly { value: string; label: string }[] = [
-  { value: "edit", label: "Edit files" },
-  { value: "delete", label: "Delete files" },
-  { value: "read", label: "Read files" },
-  { value: "execute", label: "Run commands" },
-  { value: "fetch", label: "Use the web" },
-  { value: "other", label: "Anything else" },
-  { value: "any", label: "Any action" },
+export const permissionRuleKinds = (
+  locale: Locale
+): readonly { value: string; label: string }[] => [
+  {
+    value: "edit",
+    label: m.agent_editors_edit_files({}, { locale }),
+  },
+  {
+    value: "delete",
+    label: m.agent_editors_suggestion_delete({}, { locale }),
+  },
+  {
+    value: "read",
+    label: m.agent_editors_read_files({}, { locale }),
+  },
+  {
+    value: "execute",
+    label: m.agent_editors_run_commands({}, { locale }),
+  },
+  {
+    value: "fetch",
+    label: m.agent_editors_use_the_web({}, { locale }),
+  },
+  {
+    value: "other",
+    label: m.agent_editors_anything_else({}, { locale }),
+  },
+  {
+    value: "any",
+    label: m.agent_editors_any_action({}, { locale }),
+  },
 ];
 
-export function permissionRuleKindLabel(kind: string): string {
-  return PERMISSION_RULE_KINDS.find(option => option.value === kind)?.label ?? kind;
+export function permissionRuleKindLabel(kind: string, locale: Locale): string {
+  return permissionRuleKinds(locale).find(option => option.value === kind)?.label ?? kind;
 }
 
 type AgentRulePayload = NonNullable<AgentPayload["permission_rules"]>[number];
@@ -107,13 +132,11 @@ function globWellFormed(path: string): boolean {
   return !inClass && braces === 0;
 }
 
-const PATH_OUTSIDE_MESSAGE = "Use a path inside the project, such as docs/** or src/app.";
-const GLOB_MESSAGE = "Close every [ and { in this pattern, such as docs/[ab]* or src/{app,lib}.";
-
 /** A daemon refusal of `permission_rules[i]`, placed on the row it names. */
 export function permissionRuleErrorFromDaemon(
   message: string | null | undefined,
-  rules: readonly PermissionRuleDraft[]
+  rules: readonly PermissionRuleDraft[],
+  locale: Locale = getLocale()
 ): { id: string; message: string } | null {
   const match = message?.match(/permission_rules\[(\d+)\](?:\.(\w+))?/u);
   const rule = match ? rules[Number(match[1])] : undefined;
@@ -122,22 +145,46 @@ export function permissionRuleErrorFromDaemon(
     id: rule.id,
     message:
       match[2] !== "path"
-        ? "CompozyOS can't save this exception. Check its action and folder."
+        ? m.agent_editors_compozyos_cant_save_this_exception_check_its_action({}, { locale })
         : /relative/u.test(message ?? "")
-          ? PATH_OUTSIDE_MESSAGE
-          : GLOB_MESSAGE,
+          ? m.agent_editors_use_a_path_inside_the_project_such_as({}, { locale })
+          : m.agent_editors_close_every_and_in_this_pattern_such_as(
+              {
+                brace: "{",
+                example: "src/{app,lib}",
+              },
+              { locale }
+            ),
   };
 }
 
 /** The first rule that can't be saved, with the reason to show beside it. */
 export function invalidPermissionRule(
-  rules: readonly PermissionRuleDraft[]
+  rules: readonly PermissionRuleDraft[],
+  locale: Locale = getLocale()
 ): { id: string; message: string } | null {
   for (const rule of rules) {
-    if (!pathInsideProject(rule.path)) return { id: rule.id, message: PATH_OUTSIDE_MESSAGE };
-    if (!globWellFormed(rule.path)) return { id: rule.id, message: GLOB_MESSAGE };
+    if (!pathInsideProject(rule.path))
+      return {
+        id: rule.id,
+        message: m.agent_editors_use_a_path_inside_the_project_such_as({}, { locale }),
+      };
+    if (!globWellFormed(rule.path))
+      return {
+        id: rule.id,
+        message: m.agent_editors_close_every_and_in_this_pattern_such_as(
+          {
+            brace: "{",
+            example: "src/{app,lib}",
+          },
+          { locale }
+        ),
+      };
     if (rule.kind === "any" && !rule.path.trim()) {
-      return { id: rule.id, message: "Pick an action or a folder for this exception." };
+      return {
+        id: rule.id,
+        message: m.agent_editors_pick_an_action_or_a_folder_for_this({}, { locale }),
+      };
     }
   }
   return null;

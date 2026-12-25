@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, TriangleAlert, Zap } from "@compozy/ui/icons";
 import { useId, type ComponentProps } from "react";
 
@@ -84,9 +86,11 @@ function TriggerModelName({
 }
 
 function TriggerFastMark() {
+  const locale = useLocale();
+
   return (
     <span
-      title="Fast speed requested"
+      title={m.web_core_fast_speed_requested_9({}, { locale })}
       data-slot="runtime-selector-fast"
       className="grid shrink-0 place-items-center text-fg-2"
     >
@@ -110,10 +114,12 @@ function TriggerWarningMark({ label }: { label: string }) {
 
 /** Marks a pinned value whose provider is turned off; the aria summary already names it. */
 function TriggerDisabledMark({ show }: { show: boolean }) {
+  const locale = useLocale();
+
   if (!show) return null;
   return (
     <Pill aria-hidden="true" data-slot="runtime-selector-disabled" tone="neutral">
-      Disabled
+      {m.web_core_disabled({}, { locale })}
     </Pill>
   );
 }
@@ -133,7 +139,7 @@ export function RuntimeSelectorTrigger({
   needsAuth = false,
   disabled = false,
   readOnly = false,
-  modelPlaceholder = "Select model",
+  modelPlaceholder,
   speed,
   popupId,
   ariaLabelledby,
@@ -142,16 +148,21 @@ export function RuntimeSelectorTrigger({
   ref,
   ...props
 }: RuntimeSelectorTriggerProps) {
+  const locale = useLocale();
+
   const inert = disabled || readOnly;
-  const view = runtimeTriggerView({
-    value,
-    provider,
-    model,
-    variant,
-    needsAuth,
-    modelPlaceholder,
-    speed,
-  });
+  const view = runtimeTriggerView(
+    {
+      value,
+      provider,
+      model,
+      variant,
+      needsAuth,
+      modelPlaceholder,
+      speed,
+    },
+    locale
+  );
 
   // With an external caption the accessible name composes caption + value
   // (label-then-value, like a native select); standalone, the summary is the
@@ -168,7 +179,11 @@ export function RuntimeSelectorTrigger({
       aria-expanded={open}
       aria-controls={open ? popupId : undefined}
       aria-labelledby={ariaLabelledby ? `${ariaLabelledby} ${valueSummaryId}` : undefined}
-      aria-label={ariaLabelledby ? undefined : `Runtime: ${view.valueSummary}`}
+      aria-label={
+        ariaLabelledby
+          ? undefined
+          : m.web_core_runtime_value_summary({ value_summary: view.valueSummary }, { locale })
+      }
       data-open={open ? "true" : "false"}
       data-variant={variant}
       className={cn(

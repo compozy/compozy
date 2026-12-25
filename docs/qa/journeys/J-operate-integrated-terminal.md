@@ -11,13 +11,32 @@ flowchart TD
   C -->|supervised| D
   C -->|agent-internal| R[Render plain command output with no terminal chrome]
   R --> R1[Side effect: no terminal, journal row, recording, or hook event is created]
-  D --> E[Detach while the process keeps running]
+  D --> N[Search scrollback, follow a file link, or review a paste]
+  N --> D
+  D --> I{Input requested?}
+  I -->|no| D
+  I -->|private| P[Focus the protected field and answer or decline]
+  I -->|ordinary| D
+  P --> D
+  D --> E[Hide the window or detach while the process keeps running]
   E --> F[Reopen the app and reconnect from the last acknowledged sequence]
-  F --> G{Terminal still running?}
+  F --> S{Stream gap?}
+  S -->|yes| T[Apply modes, snapshot, and newer frames before enabling input]
+  S -->|no| G{Terminal still running?}
+  T --> G
   G -->|yes| D
   G -->|exited| H[Read the final output and exit state]
   H --> Z[True end: terminal state, journal, window list, and session transcript agree on what was supervised]
-  B -.->|operator closes| X1{Confirm termination?}
+  H -->|failed command| Q[Review command, exit code, and available output]
+  Q -->|cancel| H
+  Q -->|choose session| R2[Editable session draft. No message sent]
+  R2 --> Z
+  H -->|restart shell| B
+  D -.->|close| A{Verified idle?}
+  A -->|yes| V{Still idle at the same revision?}
+  V -->|yes| Z
+  V -->|changed| D
+  A -->|busy or unknown| X1{Confirm termination?}
   X1 -->|cancel| D
   X1 -->|confirm| Z
   E -.->|operator does not return| X2[Abandon: detached lifetime policy remains authoritative]
@@ -45,6 +64,12 @@ journey:
       verb: "Inspect agent-internal command output"
       expected_observable: "It renders as plain command output with no terminal chrome and creates no supervised terminal state."
     - step: 4
+      verb: "Inspect the active command, request input, and try to close the window"
+      expected_observable: "A verified prompt closes directly. Unverified activity asks for confirmation. A stale revision preserves the window."
+    - step: 5
+      verb: "Review a failed command and add the edited quote to a session"
+      expected_observable: "The chosen draft contains the reviewed text. No message or private answer reaches a provider."
+    - step: 6
       verb: "Let the terminal exit and re-read its state"
       expected_observable: "The final output, exit reason, journal, and retained window state agree after a fresh load."
   goal:

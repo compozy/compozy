@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/approvals";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
 import {
@@ -18,36 +20,6 @@ import {
 } from "@compozy/ui";
 
 import type { ToolApprovalGrantSetDraft } from "../hooks/use-tool-approval-grants-panel";
-
-const SCOPE_OPTIONS = [
-  {
-    value: "agent",
-    title: "One agent",
-    description: "This tool, for one agent, on every request",
-    "data-testid": "tool-approval-grant-scope-agent",
-  },
-  {
-    value: "tool",
-    title: "Every agent",
-    description: "This tool, for every agent in the project",
-    "data-testid": "tool-approval-grant-scope-tool",
-  },
-] as const;
-
-const DECISION_OPTIONS = [
-  {
-    value: "allow",
-    title: "Allow",
-    description: "Don't ask again when your project's settings permit it",
-    "data-testid": "tool-approval-grant-decision-allow",
-  },
-  {
-    value: "reject",
-    title: "Block",
-    description: "Block matching requests without asking",
-    "data-testid": "tool-approval-grant-decision-reject",
-  },
-] as const;
 
 export interface ToolApprovalGrantSetDialogProps {
   draft: ToolApprovalGrantSetDraft;
@@ -71,6 +43,37 @@ export function ToolApprovalGrantSetDialog({
   onOpenChange,
   onSubmit,
 }: ToolApprovalGrantSetDialogProps) {
+  const locale = useLocale();
+  const scopeOptions = [
+    {
+      value: "agent",
+      title: m.approvals_one_agent({}, { locale }),
+      description: m.approvals_this_tool_for_one_agent_on_every_request({}, { locale }),
+      "data-testid": "tool-approval-grant-scope-agent",
+    },
+    {
+      value: "tool",
+      title: m.approvals_every_agent({}, { locale }),
+      description: m.approvals_this_tool_for_every_agent_in_the_project({}, { locale }),
+      "data-testid": "tool-approval-grant-scope-tool",
+    },
+  ] as const;
+
+  const decisionOptions = [
+    {
+      value: "allow",
+      title: m.approvals_allow({}, { locale }),
+      description: m.approvals_allow_description({}, { locale }),
+      "data-testid": "tool-approval-grant-decision-allow",
+    },
+    {
+      value: "reject",
+      title: m.approvals_block({}, { locale }),
+      description: m.approvals_block_description({}, { locale }),
+      "data-testid": "tool-approval-grant-decision-reject",
+    },
+  ] as const;
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
@@ -86,23 +89,22 @@ export function ToolApprovalGrantSetDialog({
           }}
         >
           <DialogHeader variant="ruled">
-            <DialogTitle>Add a rule</DialogTitle>
+            <DialogTitle>{m.approvals_add_dialog_title({}, { locale })}</DialogTitle>
             <DialogDescription>
-              Remember a decision for a tool beyond one exact request. Your project&apos;s tool
-              settings still decide what is allowed.
+              {m.approvals_add_dialog_description({}, { locale })}
             </DialogDescription>
           </DialogHeader>
 
           <div className="@container/rule min-h-0 overflow-y-auto px-5 py-4">
             <div className="flex flex-col gap-4">
               <Field>
-                <FieldTitle>Applies to</FieldTitle>
+                <FieldTitle>{m.approvals_applies_to({}, { locale })}</FieldTitle>
                 <RadioCardGroup
-                  aria-label="Remembered decision scope"
+                  aria-label={m.approvals_remembered_decision_scope({}, { locale })}
                   aria-required="true"
                   className="grid-cols-1 @md/rule:grid-cols-2"
                   disabled={isPending}
-                  options={SCOPE_OPTIONS}
+                  options={scopeOptions}
                   value={draft.scope || null}
                   onValueChange={scope => onChange({ ...draft, scope })}
                 />
@@ -114,7 +116,9 @@ export function ToolApprovalGrantSetDialog({
                 }
               >
                 <Field>
-                  <FieldLabel htmlFor="tool-approval-grant-tool-id">Tool</FieldLabel>
+                  <FieldLabel htmlFor="tool-approval-grant-tool-id">
+                    {m.approvals_tool({}, { locale })}
+                  </FieldLabel>
                   <Input
                     autoComplete="off"
                     disabled={isPending}
@@ -130,7 +134,9 @@ export function ToolApprovalGrantSetDialog({
 
                 {draft.scope === "agent" ? (
                   <Field>
-                    <FieldLabel htmlFor="tool-approval-grant-agent-name">Agent</FieldLabel>
+                    <FieldLabel htmlFor="tool-approval-grant-agent-name">
+                      {m.approvals_agent({}, { locale })}
+                    </FieldLabel>
                     <Input
                       autoComplete="off"
                       disabled={isPending}
@@ -147,13 +153,13 @@ export function ToolApprovalGrantSetDialog({
               </div>
 
               <Field>
-                <FieldTitle>Decision</FieldTitle>
+                <FieldTitle>{m.approvals_decision({}, { locale })}</FieldTitle>
                 <RadioCardGroup
-                  aria-label="Remembered decision"
+                  aria-label={m.approvals_remembered_decision({}, { locale })}
                   aria-required="true"
                   className="grid-cols-1 @md/rule:grid-cols-2"
                   disabled={isPending}
-                  options={DECISION_OPTIONS}
+                  options={decisionOptions}
                   value={draft.decision || null}
                   onValueChange={decision => onChange({ ...draft, decision })}
                 />
@@ -180,7 +186,7 @@ export function ToolApprovalGrantSetDialog({
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.approvals_cancel({}, { locale })}
             </Button>
             <Button
               data-testid="tool-approval-grant-set-confirm"
@@ -189,7 +195,7 @@ export function ToolApprovalGrantSetDialog({
               type="submit"
             >
               {isPending ? <Spinner aria-hidden="true" /> : <Plus aria-hidden="true" />}
-              Add rule
+              {m.approvals_add_rule({}, { locale })}
             </Button>
           </DialogFooter>
         </form>

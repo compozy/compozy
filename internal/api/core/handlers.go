@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
-	profilepkg "github.com/compozy/compozy/internal/profile"
-
 	"github.com/compozy/compozy/internal/api/contract"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -63,6 +62,9 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 		h.respondError(c, statusForCreateSessionValidationError(err), err)
 		return
 	}
+	if !h.admitMobileCreateSession(c, req) {
+		return
+	}
 	selected, ok := h.placeSessionCreation(c, &req)
 	if ok {
 		h.createLocalSession(c, req, selected)
@@ -74,7 +76,7 @@ func (h *BaseHandlers) createLocalSession(
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
 ) {
-	parentSessionID, err := h.resolveCreateSessionParent(c, req)
+	parent, err := h.resolveCreateSessionParent(c, req)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
 		return
@@ -92,13 +94,36 @@ func (h *BaseHandlers) createLocalSession(
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	if !h.requireCreateSessionFolder(c, mutationScope.ProfileID, req) {
+	// The parent can come from the caller, so a repeat must have the same one.
+	req.ParentSessionID = parent.sessionID
+	settle, claimed := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
+	if !claimed {
 		return
+	}
+	var info *session.Info
+	var folderID string
+	defer func() { settle(info, folderID) }()
+	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
+	if info != nil {
+		h.respondCreatedSession(c, info, folderID, computerID)
+	}
+}
+
+// acceptLocalSession creates the session of a checked request. It responds and returns nil when the
+// computer refuses the session.
+func (h *BaseHandlers) acceptLocalSession(
+	c *gin.Context,
+	req contract.CreateSessionRequest,
+	parent createSessionParent,
+	mutationScope profilepkg.ReadScope,
+) (*session.Info, string) {
+	if !h.requireCreateSessionFolder(c, mutationScope.ProfileID, req) {
+		return nil, ""
 	}
 	worktreeTarget, err := h.resolveCreateSessionWorktree(c, mutationScope.ProfileID, req)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
-		return
+		return nil, ""
 	}
 
 	opts := session.CreateOpts{
@@ -111,16 +136,12 @@ func (h *BaseHandlers) createLocalSession(
 		Worktree:      worktreeTarget.ID,
 		Type:          session.SessionTypeUser,
 	}
-	if parentSessionID != "" {
-		lineage, ok := h.createSessionLineage(c, parentSessionID, mutationScope, req.LineageKind)
-		if !ok {
-			return
-		}
-		opts.Lineage = lineage
+	if !h.linkCreateSessionParent(c, &opts, parent, mutationScope, req.LineageKind) {
+		return nil, ""
 	}
 	origin, ok := h.createSessionOrigin(c)
 	if !ok {
-		return
+		return nil, ""
 	}
 	opts.Origin = origin
 	info, err := h.SessionAcceptance.CreateAccepted(c.Request.Context(), new(session.CreateAcceptedOpts{Session: opts}))
@@ -128,38 +149,9 @@ func (h *BaseHandlers) createLocalSession(
 		status := StatusForSessionError(err)
 		err = errors.Join(err, h.rollbackMaterializedSessionWorktree(c.Request.Context(), worktreeTarget))
 		h.respondError(c, status, err)
-		return
+		return nil, ""
 	}
-
-	folderID := h.placeCreatedSession(c.Request.Context(), info, req.FolderID)
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
-	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return
-	}
-	payload.FolderID = folderID
-	c.JSON(http.StatusCreated, contract.SessionResponse{Session: payload, ComputerID: computerID})
-}
-
-// createSessionLineage checks the parent is readable in the mutation profile and links the child to it.
-func (h *BaseHandlers) createSessionLineage(
-	c *gin.Context,
-	parentSessionID string,
-	mutationScope profilepkg.ReadScope,
-	lineageKind string,
-) (*store.SessionLineage, bool) {
-	parent, err := h.Sessions.Status(c.Request.Context(), parentSessionID)
-	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return nil, false
-	}
-	if !h.requireSessionInProfile(c, parent, mutationScope) {
-		return nil, false
-	}
-	return &store.SessionLineage{
-		ParentSessionID: parentSessionID,
-		Kind:            createSessionLineageKind(lineageKind),
-	}, true
+	return info, h.placeCreatedSession(c.Request.Context(), info, req.FolderID)
 }
 
 // createSessionOrigin is the operator origin, or the creating agent session's effective grant.
@@ -214,26 +206,6 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 	return materializedSessionWorktree{ID: item.ID, WorkspaceID: workspaceID, Created: true}, nil
 }
 
-// resolveCreateSessionParent picks the provenance parent for one create request:
-// an explicit parent wins; otherwise a validated agent caller links its own session.
-func (h *BaseHandlers) resolveCreateSessionParent(
-	c *gin.Context,
-	req contract.CreateSessionRequest,
-) (string, error) {
-	if explicit := strings.TrimSpace(req.ParentSessionID); explicit != "" {
-		return explicit, nil
-	}
-	credentials := agentCallerCredentialsFromRequest(c)
-	if !hasAgentCallerIdentityCredentials(credentials) {
-		return "", nil
-	}
-	caller, err := h.resolveAgentCaller(c.Request.Context(), credentials, agentActionSessionCreate)
-	if err != nil {
-		return "", fmt.Errorf("api: resolve create session caller identity: %w", err)
-	}
-	return caller.Session.ID, nil
-}
-
 // GetSession returns one session snapshot.
 func (h *BaseHandlers) GetSession(c *gin.Context) {
 	c.Request = c.Request.WithContext(h.toolReadContext(c.Request.Context()))
@@ -258,10 +230,15 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
+	if err := h.withInstanceThreadMain(c.Request.Context(), &payload); err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
 	if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
+	slimMobileSessionDetail(c.Request.Context(), &payload)
 	c.JSON(http.StatusOK, contract.SessionResponse{Session: payload})
 }
 
@@ -388,7 +365,7 @@ func (h *BaseHandlers) AttachSession(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	payload := sessionPayloadFromInfoAt(info, attach.AttachedAt)
+	payload := sessionPayloadFromInfoAt(info, h.Config.Session.Spawn.MaxChildren, attach.AttachedAt)
 	c.JSON(http.StatusOK, contract.SessionAttachResponse{
 		Session: payload,
 		Attach: contract.SessionAttachPayload{

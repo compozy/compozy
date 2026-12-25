@@ -273,3 +273,16 @@ func TestExtensionRemovePermanentNeverFallsBackToNonPermanentRoute(t *testing.T)
 		}
 	})
 }
+
+func TestExtensionRemovalScopeLanguage(t *testing.T) {
+	t.Run("Should preserve both conflicting flags and the usage exit code", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateExtensionPermanentRemoveFlags(true, "active")
+		assertErrorContains(t, err, "--permanent applies to the global built-in")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || cliExitCodeForError(err) != 2 || !strings.Contains(got, "--permanent se aplica") ||
+			!strings.Contains(got, "com --workspace") {
+			t.Fatalf("human scope error = %q, exit = %d", got, cliExitCodeForError(err))
+		}
+	})
+}

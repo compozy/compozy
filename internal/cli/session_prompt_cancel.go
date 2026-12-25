@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-
 	"github.com/compozy/compozy/internal/session"
 	"github.com/spf13/cobra"
 )
@@ -29,7 +27,7 @@ func newSessionPromptCancelCommand(deps commandDeps) *cobra.Command {
 			if result.Outcome == string(session.PromptCancelOutcomeNothingInFlight) {
 				return withCommandExitCode(
 					sessionPromptCancelExitNothingInFlight,
-					errors.New("session prompt has nothing in flight"),
+					cliErrorf("session prompt has nothing in flight"),
 				)
 			}
 			return nil

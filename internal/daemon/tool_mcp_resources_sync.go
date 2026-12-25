@@ -119,7 +119,8 @@ func (s *toolMCPSourceSyncer) syncMCPServers(
 	}
 
 	for _, stale := range currentByID {
-		if _, ok := held[stale.Scope.Normalize()]; ok {
+		if _, ok := held[stale.Scope.Normalize()]; ok &&
+			stale.Owner.Kind.Normalize() != extensionResourceOwnerKind {
 			continue
 		}
 		if err := s.mcpStore.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
@@ -207,5 +208,6 @@ func (d *Daemon) newToolMCPPublisher(
 		),
 	)
 	syncer.prepareMCP = extensionMCPPublicationPreparer(state)
+	syncer.held = state.heldSources
 	return syncer, nil
 }

@@ -1,14 +1,19 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_search";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
-/** The docs home's large search field: it opens the same palette as ⌘K. */
+/** The docs home's large search field: it opens the same palette as the search shortcut. */
 import { Kbd, cn } from "@compozy/ui";
 import { Search } from "@compozy/ui/icons";
 
 import { FOCUS } from "@/components/docs/docs-classes";
 import { useDocsChrome } from "@/components/docs/hooks/use-docs-chrome";
+import { useSearchShortcut } from "@/components/docs/hooks/use-search-shortcut";
 
 export function DocsHomeSearch() {
+  const locale = useSiteLocale();
   const { openSearch } = useDocsChrome();
+  const shortcut = useSearchShortcut();
   return (
     <button
       type="button"
@@ -19,8 +24,8 @@ export function DocsHomeSearch() {
       )}
     >
       <Search className="size-[18px] shrink-0" aria-hidden />
-      <span className="flex-1">Search the docs</span>
-      <Kbd>⌘K</Kbd>
+      <span className="flex-1">{m.docs_search_search({}, { locale })}</span>
+      <Kbd>{shortcut}</Kbd>
     </button>
   );
 }

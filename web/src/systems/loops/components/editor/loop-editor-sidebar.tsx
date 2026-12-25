@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { LaneTabs, TabsContent } from "@compozy/ui";
 
 import type { WorktreePayload } from "@/systems/workspace";
@@ -66,12 +68,14 @@ export function LoopEditorSidebar({
   loopDefaultEnvironment,
   lintByNode,
 }: LoopEditorSidebarProps) {
+  const locale = useLocale();
+
   return (
     <aside className={SIDEBAR_CLASS} data-testid="loop-editor-sidebar">
       <LaneTabs<LoopEditorSidebarTab>
-        ariaLabel="Loop editor inspector"
+        ariaLabel={m.loops_loop_editor_inspector({}, { locale })}
         className={SIDEBAR_TABS_CLASS}
-        items={SIDEBAR_TABS}
+        items={SIDEBAR_TABS(locale)}
         listClassName={SIDEBAR_TABS_LIST_CLASS}
         onChange={onSidebarTabChange}
         value={sidebarTab}

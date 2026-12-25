@@ -30,7 +30,8 @@ func Codegen() error {
 	if err := OpenDesignGenerate(); err != nil {
 		return err
 	}
-	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-codegen", "all"); err != nil {
+	// Publish browser-wire and terminal-wire in the same transaction as the API contracts.
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "all"); err != nil {
 		return err
 	}
 	if err := CLIDocs(); err != nil {
@@ -46,6 +47,9 @@ func Codegen() error {
 		return err
 	}
 	if err := SyncMCPOAuthPageAssets(); err != nil {
+		return err
+	}
+	if err := SyncMobileTheme(); err != nil {
 		return err
 	}
 	return SyncDesignMD()
@@ -91,7 +95,8 @@ func CodegenCheck() error {
 	); err != nil {
 		return err
 	}
-	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-codegen", "check"); err != nil {
+	// The aggregate check also detects stale browser-wire and terminal-wire outputs.
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "check"); err != nil {
 		return err
 	}
 	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-manifest-check"); err != nil {
@@ -113,6 +118,9 @@ func CodegenCheck() error {
 		return err
 	}
 	if err := SyncMCPOAuthPageAssetsCheck(); err != nil {
+		return err
+	}
+	if err := SyncMobileThemeCheck(); err != nil {
 		return err
 	}
 	if err := SyncDesignMDCheck(); err != nil {
@@ -189,6 +197,16 @@ func SyncMCPOAuthPageAssets() error {
 // SyncMCPOAuthPageAssetsCheck verifies the MCP OAuth callback page's embedded assets.
 func SyncMCPOAuthPageAssetsCheck() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", oauthPageSyncScriptPath, "--check")
+}
+
+// SyncMobileTheme regenerates the mobile app's Uniwind theme from the shared tokens.
+func SyncMobileTheme() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileThemeScriptPath, "--write")
+}
+
+// SyncMobileThemeCheck verifies the mobile app's generated Uniwind theme.
+func SyncMobileThemeCheck() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileThemeScriptPath, "--check")
 }
 
 // SyncDesignMD refreshes generated DESIGN.md token frontmatter and tables.

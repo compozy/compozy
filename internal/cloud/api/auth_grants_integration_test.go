@@ -5,6 +5,7 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +23,55 @@ const pollPath = deviceFlowPath + "/token"
 
 func TestCloudDeviceGrant(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should localize cloud pages per request and keep the form and error codes stable", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		headers := map[string]string{"Accept-Language": "pt-BR", "Accept": "text/html"}
+		activation := callAuth(t, f.replica, http.MethodGet, activatePath, nil, nil, headers)
+		activation.expect(t, http.StatusOK, "Entrar no CompozyOS")
+		activation.expect(t, http.StatusOK, `name="user_code"`)
+		if got := activation.Header.Get("Content-Language"); got != "pt-BR" {
+			t.Fatalf("Content-Language = %q", got)
+		}
+		notice := callAuth(t, f.replica, http.MethodGet, "/account/sign-ins/0", nil, nil, headers)
+		notice.expect(t, http.StatusNotFound, "Este aviso de login não está disponível.")
+		notice.expect(t, http.StatusNotFound, "Se você entra com GitHub ou Apple, remova o dispositivo")
+		notice.expect(t, http.StatusNotFound, `data-error-code="sign_in_notice_not_found"`)
+		f.request(t, http.MethodGet, activatePath, nil).expect(t, http.StatusOK, "Sign in to CompozyOS")
+	})
+
+	t.Run("Should save the sign-in language and replace it on a later sign-in", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		profile := providerProfile{email: "language@example.test", verified: true}
+		grant := f.startGrant(t, auth.GitHub)
+		headers := map[string]string{"Accept-Language": "pt-BR, en;q=0.7"}
+		page := callAuth(
+			t,
+			f.replica,
+			http.MethodGet,
+			activationURL(grant.UserCode, auth.GitHub, false),
+			nil,
+			nil,
+			headers,
+		)
+		page.expect(t, http.StatusOK, grant.UserCode)
+		cookie := page.cookie(t, activationCookie)
+		redirect := f.continueGrant(t, grant, auth.GitHub, cookie, false)
+		path := f.callbackPath(t, auth.GitHub, redirect, profile)
+		result := callAuth(t, f.replica, http.MethodGet, path, nil, []*http.Cookie{cookie}, headers)
+		result.expect(t, http.StatusOK, profile.email)
+		first := f.redeem(t, grant)
+		assertAuthRow(t, f, `SELECT count(*) FROM accounts WHERE locale = 'pt-BR' AND contact_retry_at IS NULL`, 1)
+
+		reply, again := f.signIn(t, auth.GitHub, profile, false)
+		reply.expect(t, http.StatusOK, profile.email)
+		if next := f.redeem(t, again); next.AccountID != first.AccountID || next.NewAccount {
+			t.Fatal("changing the language created a different account")
+		}
+		assertAuthRow(t, f, `SELECT count(*) FROM accounts WHERE locale = 'en' AND contact_retry_at IS NULL`, 1)
+	})
 
 	t.Run("Should enforce the device-flow quota across replicas and clear expired windows", func(t *testing.T) {
 		t.Parallel()
@@ -55,6 +105,23 @@ func TestCloudDeviceGrant(t *testing.T) {
 		headers["X-Compozy-Client-IP"] = "192.0.2.9"
 		callAuth(t, second, http.MethodPost, deviceFlowPath, input, nil, headers).
 			expect(t, http.StatusOK, "device_code")
+	})
+
+	t.Run("Should count one IPv6 network as one client of the device-flow quota", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		input := remoteproto.DeviceFlowRequest{
+			InstallationID: testInstallation, ClientName: "MacBook Pro", ClientPlatform: "macOS",
+		}
+		start := func(ip string) authReply {
+			headers := map[string]string{"X-Compozy-Client-IP": ip}
+			return callAuth(t, f.replica, http.MethodPost, deviceFlowPath, input, nil, headers)
+		}
+		for i := range 10 {
+			start(fmt.Sprintf("2001:db8:0:1::%x", i+1)).expect(t, http.StatusOK, "device_code")
+		}
+		assertSignInRateLimited(t, start("2001:db8:0:1:ffff::1"), "3600")
+		start("2001:db8:0:2::1").expect(t, http.StatusOK, "device_code")
 	})
 
 	t.Run("Should rate limit activation, callbacks, browser authorization and purchase sign-in", func(t *testing.T) {

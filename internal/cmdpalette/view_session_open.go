@@ -69,12 +69,15 @@ func (s *Service) resolveProgramTarget(
 	if request.Surface == ViewSurfaceTranscript {
 		return ViewDescriptor{ID: request.View, Extension: request.Extension}, nil
 	}
-	client, err := s.resolveAttachedViewClient(ctx, request)
-	if err != nil {
-		return ViewDescriptor{}, err
+	if request.Owner.Kind != ViewOwnerRemoteDevice {
+		client, err := s.resolveAttachedViewClient(ctx, request)
+		if err != nil {
+			return ViewDescriptor{}, err
+		}
+		request.Client = client
+		request.Owner.Kind = ViewOwnerPaletteClient
 	}
-	request.Client = client
-	request.Owner.Kind = ViewOwnerPaletteClient
+	var err error
 	var descriptor ViewDescriptor
 	if request.Panel != nil {
 		descriptor = ViewDescriptor{
@@ -134,6 +137,9 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSess
 	case ViewSurfaceTranscript:
 		return validateTranscriptViewOpen(request)
 	case "", ViewSurfacePalette:
+		if request.Owner.Kind == ViewOwnerRemoteDevice {
+			return validateRemoteDeviceViewOpen(request)
+		}
 		if request.Owner != (ViewSessionOwner{}) && request.Owner != (ViewSessionOwner{Kind: ViewOwnerPaletteClient}) {
 			return ErrViewSessionForbidden
 		}
@@ -143,6 +149,18 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSess
 	if s.clients == nil || strings.TrimSpace(request.AttachmentToken) == "" {
 		return ErrClientUnauthorized
 	}
+	return nil
+}
+
+// validateRemoteDeviceViewOpen admits only session panels for an identified device. A remote
+// device has no client on this daemon, so it never receives a client attachment.
+func validateRemoteDeviceViewOpen(request *ViewSessionOpenRequest) error {
+	owner := request.Owner
+	if request.Panel == nil || strings.TrimSpace(owner.DeviceID) == "" || owner.SessionID != "" ||
+		owner.BlockID != "" || request.Client != "" || request.ProfileLens.IsAggregate() {
+		return ErrViewSessionForbidden
+	}
+	request.AttachmentToken = ""
 	return nil
 }
 

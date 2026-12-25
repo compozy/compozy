@@ -35,7 +35,7 @@ work_dir = "~"
 The work directory defaults to your home folder. A profile overlay can give each profile its own. The
 value must be an existing absolute folder after `~` is expanded; otherwise new User work fails with
 `user_scope_work_dir_invalid`, while existing User work stays listed. Changes apply to the next start.
-See [`[user_scope]`](/docs/configuration/config-toml#userscope).
+See [`[user_scope]`](/docs/configuration/config-toml#user_scope).
 
 <OperatorNote>
   The work directory is a starting point, not a sandbox. The provider's own file tools can read and
@@ -87,8 +87,8 @@ The first v0.4.0 start moves that work into the User scope of each profile that 
 terminal history and desktop layouts, and then removes the hidden project. Nothing is deleted:
 anything that cannot move is kept in an archive table. If the hidden project had worktrees, or a
 Loop-targeting automation points at it, it stays an ordinary project instead. Projects named `user`,
-`global`, or starting with `@` are renamed, and the old name keeps working with a warning until
-v0.5.0. The [migration guide](/docs/migration#user-scope-and-all-projects) has the details.
+`global`, or starting with `@` are renamed, and the old name still works with a warning. The
+[migration guide](/docs/migration#user-scope-and-all-projects) has the details.
 
 ## In this section
 

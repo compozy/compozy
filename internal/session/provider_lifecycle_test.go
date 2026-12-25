@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,10 +20,12 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -467,6 +470,93 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name, command string
+		eager         bool
+	}{
+		{"Should abort an eager catalog on bind failure [UT-081]", "codex-acp", true},
+		{"Should let AGY bind the catalog after startup [UT-081]", "agy acp", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			launcher := &recordingHostedMCPLauncher{bindErr: errors.New("bind failure")}
+			h.manager.hostedMCP = launcher
+			servers := []compozyconfig.MCPServer{
+				{Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "fixture"}},
+			}
+			opts := h.manager.prepareHostedMCPStartup(
+				&Session{ID: "catalog"},
+				&sessionStartRuntime{mcpServers: servers},
+				acp.StartOpts{Command: tc.command, MCPServers: servers},
+			)
+			if !tc.eager {
+				if opts.FinalizeStartup != nil || len(launcher.waits) != 0 {
+					t.Fatal("lazy launch waited for bind")
+				}
+				return
+			}
+			if opts.FinalizeStartup == nil {
+				t.Fatal("missing bind gate")
+			}
+			if _, _, err := opts.FinalizeStartup(
+				t.Context(),
+			); !errors.Is(err, launcher.bindErr) || len(launcher.waits) != 1 ||
+				len(launcher.cancels) != 1 {
+				t.Fatalf("waits=%v cancellations=%v err=%v", launcher.waits, launcher.cancels, err)
+			}
+		})
+	}
+	// Invariant: an agent behind a custom command starts without tools that fail to load, and one notice says so.
+	// Owner: session lifecycle; canonical suite: provider lifecycle.
+	for _, tc := range []struct {
+		name                    string
+		started                 bool
+		cause                   error
+		waits, cancels, notices int
+	}{
+		{"Should not wait for an agent that did not connect its tools", false, nil, 0, 0, 1},
+		{
+			"Should start without tools that failed to load", true,
+			&HostedMCPReadinessError{Cause: errors.New("hosted tool projection failed")}, 1, 0, 1,
+		},
+		{"Should end a canceled start", true, context.Canceled, 1, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
+			launcher.started = tc.started
+			launcher.bindErr = tc.cause
+			h := newHarness(t, WithHostedMCPLauncher(launcher))
+			active := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+			servers := []compozyconfig.MCPServer{{Name: toolmeta.HostedServerName}}
+			opts := h.manager.prepareHostedMCPStartup(
+				active,
+				&sessionStartRuntime{mcpServers: servers},
+				acp.StartOpts{Command: "agent-wrapper", ProviderName: "codex", MCPServers: servers},
+			)
+			launcher.mu.Lock()
+			launcher.waits, launcher.cancels = nil, nil
+			launcher.mu.Unlock()
+			_, _, err := opts.FinalizeStartup(t.Context())
+			if canceled := errors.Is(
+				err,
+				context.Canceled,
+			); canceled != (tc.cancels == 1) ||
+				(!canceled && err != nil) {
+				t.Fatalf("start = %v, want only the canceled start to end", err)
+			}
+			// The failure of a running agent reaches the transcript through the hosted service.
+			h.manager.ReportHostedToolsUnavailable(t.Context(), active.ID)
+			notices := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable)
+			launcher.mu.Lock()
+			defer launcher.mu.Unlock()
+			if len(launcher.waits) != tc.waits || len(launcher.cancels) != tc.cancels || notices != tc.notices {
+				t.Fatalf("waits=%v cancellations=%v notices=%d", launcher.waits, launcher.cancels, notices)
+			}
+		})
+	}
 	t.Run("Should preserve the prior binding and transcript when replacement startup fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -494,7 +584,9 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		if previousProcess == nil {
 			t.Fatal("initial runtime process = nil")
 		}
-		startFailure := errors.New("replacement provider failed to start")
+		startFailure := acp.WrapFailure(
+			store.FailureHandshake, "ACP initialize failed", errors.New("replacement provider failed to start"),
+		)
 		h.driver.mu.Lock()
 		h.driver.startHook = func(_ acp.StartOpts, sequence int) (*fakeProcess, error) {
 			if sequence != 2 {
@@ -510,6 +602,10 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		})
 		if !errors.Is(err, startFailure) {
 			t.Fatalf("SendPrompt(replacement failure) error = %v, want %v", err, startFailure)
+		}
+		refusal, refused := errors.AsType[*ProviderStartError](err)
+		if !refused || refusal.Provider != "codex" {
+			t.Fatalf("SendPrompt(replacement failure) error = %v, want a refusal that names the provider", err)
 		}
 		if got := session.Info(); got.State != StateActive || got.Provider != previous.Provider ||
 			got.RuntimeStatus != previous.RuntimeStatus || got.ACPSessionID != previous.ACPSessionID {
@@ -1054,18 +1150,34 @@ func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
 // The budget follows the effective provider command and applies only to the daemon-issued proxy.
 func TestHostedMCPToolListProviderGate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bridge Claude hosted tools on Windows unless a transport was selected", func(t *testing.T) {
+		t.Parallel()
+		const stdio = compozyconfig.MCPServerTransportStdio
+		base := compozyconfig.ProviderConfig{Harness: compozyconfig.ProviderHarnessACP}
+		if !claudeHostedProvider(&base, "windows").SessionMCPOverHTTP() || base.SessionMCPTransport != "" {
+			t.Fatal("expected a per-launch loopback transport on Windows")
+		}
+		if claudeHostedProvider(&base, "linux").SessionMCPOverHTTP() {
+			t.Fatal("non-Windows launch lost its stdio default")
+		}
+		base.SessionMCPTransport = stdio
+		if claudeHostedProvider(&base, "windows").SessionMCPTransport != stdio {
+			t.Fatal("explicit stdio choice changed")
+		}
+	})
 	for _, tc := range []struct {
 		name      string
 		command   string
 		harness   compozyconfig.ProviderHarness
 		threshold int
 		budgeted  bool
+		catalog   bool
 	}{
 		{name: "Should budget the Claude bridge", command: "npx -y @agentclientprotocol/claude-agent-acp@latest",
 			threshold: 20, budgeted: true},
 		{name: "Should preserve the Claude default", command: "claude-agent-acp"},
-		{name: "Should preserve the full Codex list", command: "npx -y @agentclientprotocol/codex-acp",
-			threshold: 20},
+		{name: "Should select the fixed catalog for Codex", command: "npx -y @agentclientprotocol/codex-acp",
+			threshold: 20, catalog: true},
 		{name: "Should preserve the full list after a hook selects a direct command", command: "claude",
 			threshold: 20},
 		{name: "Should preserve the full Pi list", command: "claude-agent-acp",
@@ -1083,6 +1195,9 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			}
 			got := manager.hostedMCPBudgetedServers(tc.harness, acp.StartOpts{Command: tc.command, MCPServers: servers})
 			want := slices.Clone(hostedArgs)
+			if tc.catalog {
+				want = append(want, toolmeta.HostedCatalogFlag)
+			}
 			if tc.budgeted {
 				want = append(want, toolmeta.HostedToolListThresholdFlag, "20")
 			}
@@ -1093,7 +1208,7 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 		})
 	}
 	t.Run(
-		"Should defer non-core builtins for native and standalone Antigravity sessions without forcing threshold",
+		"Should use the fixed catalog for both Antigravity launch kinds",
 		func(t *testing.T) {
 			t.Parallel()
 			hostedArgs := []string{"tool", "mcp", "--session", "sess-agy", toolmeta.HostedBindNonceFlag, "nonce"}
@@ -1111,7 +1226,7 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 				opts.MCPServers = servers
 				manager := Manager{hostedMCP: &activationHostedLauncher{}}
 				got := manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
-				want := append(slices.Clone(hostedArgs), toolmeta.HostedDeferBuiltinsFlag)
+				want := append(slices.Clone(hostedArgs), toolmeta.HostedCatalogFlag)
 				if !slices.Equal(got[0].Args, want) {
 					t.Fatalf("%s agy launch args = %v, want %v", tc.name, got[0].Args, want)
 				}
@@ -1176,6 +1291,123 @@ func TestPromptMCPActivationDecision(t *testing.T) {
 			launcher.setCatalog() // auth loss or removal withdraws the catalog.
 			if changed, _ := h.manager.needsActivationReload(t.Context(), active); !changed {
 				t.Fatal("withdrawn entitlement did not reload")
+			}
+		})
+	}
+}
+
+// currentConfigFakeResolver separates configuration reads from resolutions that discover skills.
+type currentConfigFakeResolver struct {
+	*fakeWorkspaceResolver
+	full, config atomic.Int64
+}
+
+func (r *currentConfigFakeResolver) ResolveForProfile(
+	ctx context.Context, ref, profileName string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	r.full.Add(1)
+	return r.fakeWorkspaceResolver.ResolveForProfile(ctx, ref, profileName)
+}
+
+func (r *currentConfigFakeResolver) ResolveCurrentAgentConfig(
+	ctx context.Context, ref, profileName string,
+) (workspacepkg.ResolvedAgentConfig, error) {
+	r.config.Add(1)
+	resolved, err := r.fakeWorkspaceResolver.ResolveForProfile(ctx, ref, profileName)
+	return workspacepkg.ResolvedAgentConfig{
+		Workspace: resolved.Workspace, WorkspaceID: resolved.WorkspaceID,
+		ProfileName: resolved.ProfileName, Config: resolved.Config, Agents: resolved.Agents,
+	}, err
+}
+
+// Invariant: one snapshot compares the accepted launch with the inventory it returns, and observes later edits.
+// Owner: session MCP read context; canonical suite: provider lifecycle snapshots.
+func TestMCPReadSnapshotReadsOnce(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read one inventory and no skills for each snapshot", func(t *testing.T) {
+		t.Parallel()
+		h, launcher := newActivationHarness(t)
+		resolver := &currentConfigFakeResolver{fakeWorkspaceResolver: h.resolver}
+		h.manager.workspace = resolver
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		root, reads := t.TempDir(), 0
+		h.manager.runtimeMCPInventory = runtimeMCPFileInventory{systemRoot: t.TempDir(), calls: &reads}
+		native := filepath.Join(root, ".claude.json")
+		writeRuntimeMCPFixture(t, native, `{"mcpServers":{"native":{"command":"echo"}}}`)
+		active.mu.Lock()
+		active.activation = activationState{runtimeRequest: &runtimemcp.Request{
+			Runtime: "claude", Context: runtimemcp.ReadContext{Home: root, CWD: root},
+		}}
+		active.hostedMCPRequiresReload = true
+		active.mu.Unlock()
+		read := func() MCPRuntimeSnapshot {
+			t.Helper()
+			full, config, before := resolver.full.Load(), resolver.config.Load(), reads
+			result, err := h.manager.MCPReadSnapshot(t.Context(), active.ID, launcher.catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reads != before+1 || resolver.full.Load() != full || resolver.config.Load() != config+1 {
+				t.Fatalf("snapshot used %d inventory reads, %d full and %d configuration resolutions",
+					reads-before, resolver.full.Load()-full, resolver.config.Load()-config)
+			}
+			return result
+		}
+		accepted := read()
+		if !accepted.Pending || accepted.Inventory.ActivationDigest == "" {
+			t.Fatalf("snapshot without an accepted digest = %+v", accepted)
+		}
+		active.mu.Lock()
+		active.activation.runtimeMCP = accepted.Mode
+		active.activation.runtimeDigest = accepted.Inventory.ActivationDigest
+		active.mu.Unlock()
+		if unchanged := read(); unchanged.Pending {
+			t.Fatalf("accepted inventory is pending: %+v", unchanged)
+		}
+		writeRuntimeMCPFixture(t, native, `{"mcpServers":{"native":{"command":"changed-command"}}}`)
+		if changed := read(); !changed.Pending {
+			t.Fatalf("changed inventory is not pending: %+v", changed)
+		}
+	})
+	const profileID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	archived := time.Unix(1_700_000_000, 0).UTC()
+	for _, tc := range []struct {
+		name, profile, workspace string
+		sessionType              Type
+		archivedAt               *time.Time
+	}{
+		{name: "the default profile"},
+		{name: "a named profile", profile: profileID},
+		{name: "an unknown profile", profile: "removed"},
+		{name: "a removed workspace", workspace: "ws-removed"},
+		{name: "an archived workspace", archivedAt: &archived},
+		{name: "a retired coordinator", sessionType: SessionTypeCoordinator},
+	} {
+		t.Run("Should agree with the resume resolution for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, WithProfileNameResolver(profileNameResolverMap{profileID: "marketing"}))
+			workspace := h.resolver.byRef[h.workspaceID]
+			workspace.ArchivedAt = tc.archivedAt
+			h.resolver.byRef[h.workspaceID] = workspace
+			workspace.Name = "marketing layer"
+			h.resolver.byProfile["marketing"] = workspace
+			h.manager.workspace = &currentConfigFakeResolver{fakeWorkspaceResolver: h.resolver}
+			meta := store.SessionMeta{
+				ID: "sess-config", ProfileID: tc.profile, SessionType: string(tc.sessionType),
+				WorkspaceID: cmp.Or(tc.workspace, h.workspaceID),
+			}
+			want, wantErr := h.manager.resolveResumeWorkspace(t.Context(), &meta)
+			got, err := h.manager.resolveStoredSessionConfig(t.Context(), &meta)
+			if fmt.Sprint(err) != fmt.Sprint(wantErr) ||
+				errors.Is(err, store.ErrWorkspaceArchived) != errors.Is(wantErr, store.ErrWorkspaceArchived) ||
+				errors.Is(err, workspacepkg.ErrWorkspaceNotFound) !=
+					errors.Is(wantErr, workspacepkg.ErrWorkspaceNotFound) {
+				t.Fatalf("configuration error = %v, want %v", err, wantErr)
+			}
+			if got.ID != want.ID || got.Name != want.Name || got.RootDir != want.RootDir ||
+				got.ProfileName != want.ProfileName {
+				t.Fatalf("configuration identity = %+v, want %+v", got.Workspace, want.Workspace)
 			}
 		})
 	}
@@ -1639,6 +1871,14 @@ func countActivationEvents(events []store.SessionEvent, kind string) int {
 	}
 	return count
 }
+
+// connectingHostedMCPLauncher also reports whether an agent began to connect its tools.
+type connectingHostedMCPLauncher struct {
+	*recordingHostedMCPLauncher
+	started bool
+}
+
+func (l connectingHostedMCPLauncher) BindStarted(string) bool { return l.started }
 
 func assertHostedMCPPromptRefusal(t *testing.T, path string, cause error, retryable bool, restoreFailure error) {
 	t.Helper()

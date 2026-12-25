@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"time"
 )
 
@@ -60,7 +61,9 @@ type Content struct {
 	Language, Text, ImageMIME string
 	ImageData                 []byte
 	Sensitive, Truncated      bool
-	Revision                  string
+	// Revision is opaque and changes with the returned body, or with the file's size, modification
+	// time or target when the body is cut or absent. It is empty for a gated sensitive file.
+	Revision string
 }
 type Reader interface {
 	List(context.Context, Root, string, ListOptions) (Listing, error)
@@ -68,14 +71,37 @@ type Reader interface {
 }
 
 // OpenedFile is a confined regular file opened for streaming; the caller closes Content.
+// ResolvedPath is the root-relative slash path of the file behind any symlink in Path.
 type OpenedFile struct {
-	Content io.ReadSeekCloser
-	Path    string
-	Size    int64
-	ModTime time.Time
+	Content      io.ReadSeekCloser
+	Path         string
+	ResolvedPath string
+	Size         int64
+	ModTime      time.Time
 }
+
+// FileFacts identifies one state of a confined file without its content. The zero value stands for
+// a path that Open refuses, such as a missing file.
+type FileFacts struct {
+	ResolvedPath string
+	Size         int64
+	ModTimeNanos int64
+}
+
+// Facts returns the state of the file at the time it was opened.
+func (f OpenedFile) Facts() FileFacts {
+	return FileFacts{ResolvedPath: f.ResolvedPath, Size: f.Size, ModTimeNanos: f.ModTime.UnixNano()}
+}
+
 type ListOptions struct{ ShowIgnored, Refresh bool }
-type ReadOptions struct{ Reveal bool }
+
+// ReadOptions configures one read. Inspect receives the verified open file, its facts and the bytes
+// read, so a caller can identify that same file without a second read. It must not keep data, and it
+// does not run for a sensitive file without Reveal.
+type ReadOptions struct {
+	Reveal  bool
+	Inspect func(file *os.File, info os.FileInfo, data []byte) error
+}
 
 var (
 	ErrInvalidPath     = errors.New("projectfiles: invalid path")

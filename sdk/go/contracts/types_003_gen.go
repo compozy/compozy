@@ -4,6 +4,44 @@ package contracts
 
 import "time"
 
+type AgentSoulValidateRequest struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Body        string `json:"body,omitempty"`
+}
+
+type AgentSpawnedPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type AgentSpawnedPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	Command         string    `json:"command,omitempty"`
+	Args            []string  `json:"args,omitempty"`
+	Cwd             string    `json:"cwd,omitempty"`
+	PID             int       `json:"pid,omitempty"`
+	Provider        string    `json:"provider,omitempty"`
+	Model           string    `json:"model,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
 type AgentStartPatch struct {
 	Deny       bool     `json:"deny,omitempty"`
 	DenyReason string   `json:"deny_reason,omitempty"`
@@ -42,6 +80,11 @@ type AgentStoppedPayload struct {
 	Provider        string    `json:"provider,omitempty"`
 	Model           string    `json:"model,omitempty"`
 	Error           string    `json:"error,omitempty"`
+}
+
+type AgentUse struct {
+	Acting  []AgentRef `json:"acting,omitempty"`
+	Waiting []AgentRef `json:"waiting,omitempty"`
 }
 
 type AnnotatedSessionSummary struct {
@@ -115,6 +158,7 @@ type AuthoredContextObservationPatch struct {
 }
 
 type AuthoredContextProvenance struct {
+	ProfileID        string `json:"profile_id,omitempty"`
 	WorkspaceID      string `json:"workspace_id,omitempty"`
 	AgentName        string `json:"agent_name,omitempty"`
 	SourcePath       string `json:"source_path,omitempty"`
@@ -144,18 +188,24 @@ type AutomationFirePatch struct {
 }
 
 type AutomationJobCreateParams struct {
-	Scope       Scope            `json:"scope"`
-	Name        string           `json:"name"`
-	TargetKind  TargetKind       `json:"target_kind,omitempty"`
-	AgentName   string           `json:"agent_name"`
-	WorkspaceID string           `json:"workspace_id,omitempty"`
-	Prompt      string           `json:"prompt"`
-	Schedule    ScheduleSpec     `json:"schedule"`
-	Task        *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget  *LoopTarget      `json:"loop_target,omitempty"`
-	Enabled     *bool            `json:"enabled,omitempty"`
-	Retry       *RetryConfig     `json:"retry,omitempty"`
-	FireLimit   *FireLimitConfig `json:"fire_limit,omitempty"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	Scope               Scope              `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind,omitempty"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt,omitempty"`
+	Schedule            ScheduleSpec       `json:"schedule"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             *bool              `json:"enabled,omitempty"`
+	Retry               *RetryConfig       `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
+	FailureLimit        *int               `json:"failure_limit,omitempty"`
 }
 
 type AutomationJobPostFirePayload struct {
@@ -184,36 +234,4 @@ type AutomationJobRunsParams struct {
 	ID     string    `json:"id"`
 	Status RunStatus `json:"status,omitempty"`
 	Limit  int       `json:"limit,omitempty"`
-}
-
-type AutomationJobTriggerParams struct {
-	ID      string         `json:"id"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-type AutomationJobUpdateParams struct {
-	ID               string           `json:"id"`
-	Name             *string          `json:"name,omitempty"`
-	Prompt           *string          `json:"prompt,omitempty"`
-	Schedule         *ScheduleSpec    `json:"schedule,omitempty"`
-	Task             *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget       *LoopTarget      `json:"loop_target,omitempty"`
-	LoopInputCommand *string          `json:"loop_input_command,omitempty"`
-	Enabled          *bool            `json:"enabled,omitempty"`
-	Retry            *RetryConfig     `json:"retry,omitempty"`
-	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
-}
-
-type AutomationJobsParams struct {
-	Scope       Scope  `json:"scope,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Enabled     *bool  `json:"enabled,omitempty"`
-	Query       string `json:"q,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
-}
-
-type AutomationJobsResult struct {
-	Jobs []Job                    `json:"jobs"`
-	Page CountedCursorPagePayload `json:"page"`
 }

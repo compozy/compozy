@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { getLocale, type Locale } from "@compozy/i18n";
 import type { ReactNode } from "react";
 
 export interface ConflictMatrixColumn {
@@ -125,21 +127,39 @@ export function pickFocusedRow(
   return firstOpen ?? lastOverlap;
 }
 
-export function conflictStatusText({ open, overlapping }: ConflictCounts): string {
-  if (open > 0) return `${open} ${open === 1 ? "conflict" : "conflicts"} open`;
-  if (overlapping > 0) return `${overlapping} resolved`;
-  return "0 conflicts";
+export function conflictStatusText(
+  { open, overlapping }: ConflictCounts,
+  locale = getLocale()
+): string {
+  if (open > 0)
+    return open === 1
+      ? m.ui_controls_1_conflict_open({}, { locale })
+      : m.ui_controls_conflicts_open({ open: open.toLocaleString(locale) }, { locale });
+  if (overlapping > 0)
+    return overlapping === 1
+      ? m.ui_controls_1_resolved({}, { locale })
+      : m.ui_controls_resolved({ overlapping: overlapping.toLocaleString(locale) }, { locale });
+  return m.ui_controls_0_conflicts({}, { locale });
 }
 
 /** Row note for a recorded overlap whose other edit is unknown. */
-export const RECORDED_CONFLICT_NOTE = "Recorded conflict · other edit unknown";
+export function recordedConflictNote(locale: Locale) {
+  return m.ui_controls_recorded_conflict_other_edit_unknown({}, { locale });
+}
 
 export function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-export function editSpanText(columnLabel: string, edit: ConflictMatrixEdit | undefined): string {
+export function editSpanText(
+  columnLabel: string,
+  edit: ConflictMatrixEdit | undefined,
+  locale = getLocale()
+): string {
   return edit
-    ? `${columnLabel}: lines ${edit.lines[0]} to ${edit.lines[1]}`
-    : `${columnLabel}: untouched`;
+    ? m.ui_controls_lines_to(
+        { columnLabel, detail: edit.lines[0], detail3: edit.lines[1] },
+        { locale }
+      )
+    : m.ui_controls_untouched({ columnLabel }, { locale });
 }

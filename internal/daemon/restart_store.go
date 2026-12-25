@@ -91,7 +91,9 @@ func (s *restartStore) Get(operationID string) (RestartOperation, error) {
 		return RestartOperation{}, err
 	}
 
-	data, err := os.ReadFile(path)
+	// Use fileutil.ReadRegularFile so Windows opens with FILE_SHARE_DELETE and never
+	// collides with concurrent fileutil.AtomicWriteFile publication handles.
+	data, _, err := fileutil.ReadRegularFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return RestartOperation{}, fmt.Errorf("%w: %s", ErrRestartOperationNotFound, operationID)

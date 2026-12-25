@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { SessionInspectorSection, SessionInspectorSectionHead } from "../session-inspector-section";
 import { subagentRosterGroups, subagentRosterTitle } from "./subagent-format";
 import { SubagentRoster, type SubagentRosterProps } from "./subagent-roster";
@@ -21,15 +22,17 @@ export function SessionInspectorSubagentsSection({
   pending,
   ...roster
 }: SessionInspectorSubagentsSectionProps) {
+  const locale = useLocale();
+
   if (subagents.length === 0 && !pending) return null;
   const loading = subagents.length === 0 && pending !== undefined;
-  const live = loading ? pending.live : subagentRosterGroups(subagents).live.length;
+  const live = loading ? pending.live : subagentRosterGroups(subagents, locale).live.length;
   const total = loading ? pending.total : subagents.length;
 
   return (
     <SessionInspectorSection data-testid="session-inspector-subagents">
       <SessionInspectorSectionHead meta={total}>
-        {subagentRosterTitle(live)}
+        {subagentRosterTitle(live, locale)}
       </SessionInspectorSectionHead>
       {loading ? (
         <SubagentRosterSkeleton count={total} />

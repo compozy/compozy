@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extensions";
 import { apiClient, apiErrorMessage, apiRequestFailed } from "@/lib/api-client";
 
 import {
@@ -81,7 +83,10 @@ function responseError(fallback: string, response: Response, error: unknown): Ex
 function responseData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
     throw new ExtensionsApiError(
-      `${fallback}: empty response (${response.status})`,
+      m.extensions_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -91,7 +96,10 @@ function responseData<T>(data: T | undefined, response: Response, fallback: stri
 
 function malformedField(fallback: string, field: string, response: Response): ExtensionsApiError {
   return new ExtensionsApiError(
-    `${fallback}: missing ${field} (${response.status})`,
+    m.extensions_fallback_missing_field_status(
+      { fallback, field, status: response.status },
+      { locale: getLocale() }
+    ),
     response.status,
     "malformed_response"
   );
@@ -150,8 +158,12 @@ export async function listExtensions(
     signal,
   });
   if (apiRequestFailed(response, error))
-    throw responseError("Failed to list extensions", response, error);
-  const fallback = "Failed to list extensions";
+    throw responseError(
+      m.extensions_failed_to_list_extensions({}, { locale: getLocale() }),
+      response,
+      error
+    );
+  const fallback = m.extensions_failed_to_list_extensions({}, { locale: getLocale() });
   const envelope = responseData(data, response, fallback);
   return requiredArray(envelope.extensions, response, fallback, "extensions").map(extension => ({
     ...extension,
@@ -176,7 +188,7 @@ export async function listExtensionLogs(
     },
     signal,
   });
-  const fallback = `Failed to load logs for ${name}`;
+  const fallback = m.extensions_failed_to_load_logs_for_name({ name }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   return {
@@ -194,9 +206,16 @@ export async function getExtensionProvenance(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError(`Failed to load provenance for ${name}`, response, error);
+    throw responseError(
+      m.extensions_failed_to_load_provenance_for_name({ name }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  const fallback = `Failed to load provenance for ${name}`;
+  const fallback = m.extensions_failed_to_load_provenance_for_name(
+    { name },
+    { locale: getLocale() }
+  );
   const envelope = responseData(data, response, fallback);
   return requiredObject(envelope.provenance, response, fallback, "provenance");
 }
@@ -212,7 +231,10 @@ export async function setExtensionEnablement(
     body: { enabled, profile: profile.trim() },
     signal,
   });
-  const fallback = `Failed to change ${name} in profile ${profile}`;
+  const fallback = m.extensions_failed_to_change_name_in_profile_profile(
+    { name, profile },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const enablement = responseData(data, response, fallback);
   requiredString(enablement.profile, response, fallback, "profile");
@@ -228,7 +250,7 @@ export async function previewExtensionInstall(
     body,
     signal,
   });
-  const fallback = "Failed to preview extension install";
+  const fallback = m.extensions_failed_to_preview_extension_install({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const preview = responseData(data, response, fallback);
   requiredString(preview.name, response, fallback, "name");
@@ -249,7 +271,11 @@ export async function updateExtension(
     signal,
   });
   if (apiRequestFailed(response, error))
-    throw responseError(`Failed to update ${name}`, response, error);
+    throw responseError(
+      m.extensions_failed_to_update_name({ name }, { locale: getLocale() }),
+      response,
+      error
+    );
 }
 
 /** Shipped and live resources for the selected extension workspace and profile. */
@@ -262,7 +288,10 @@ export async function getExtensionInventory(
     params: { path: { name }, query: instanceQuery(scope) },
     signal,
   });
-  const fallback = `Failed to load kit inventory for ${name}`;
+  const fallback = m.extensions_failed_to_load_kit_inventory_for_name(
+    { name },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope: ExtensionKitInventory = responseData(data, response, fallback);
   requiredArray(envelope.items, response, fallback, "items");
@@ -270,7 +299,13 @@ export async function getExtensionInventory(
   requiredBoolean(envelope.enabled, response, fallback, "enabled");
   if (extension !== name) {
     throw new ExtensionsApiError(
-      `${fallback}: extension identity mismatch (${response.status})`,
+      m.extensions_fallback_extension_identity_mismatch_status(
+        {
+          fallback,
+          status: response.status,
+        },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -311,7 +346,7 @@ export async function getExtensionInputs(
     params: { path: { name }, query: inputsQuery(scope) },
     signal,
   });
-  const fallback = `Failed to load setup for ${name}`;
+  const fallback = m.extensions_failed_to_load_setup_for_name({ name }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return inputsState(data, response, fallback);
 }
@@ -328,7 +363,7 @@ export async function setExtensionInputs(
     body,
     signal,
   });
-  const fallback = `Failed to save setup for ${name}`;
+  const fallback = m.extensions_failed_to_save_setup_for_name({ name }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return inputsState(data, response, fallback);
 }
@@ -340,7 +375,7 @@ export async function listRemovedBuiltinExtensions(
   const { data, error, response } = await apiClient.GET("/api/extensions/removed-builtins", {
     signal,
   });
-  const fallback = "Failed to load removed built-ins";
+  const fallback = m.extensions_failed_to_load_removed_built_ins({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   return requiredArray(envelope.removed, response, fallback, "removed");
@@ -358,7 +393,7 @@ export async function restoreBuiltinExtension(
     params: { path: { name } },
     signal,
   });
-  const fallback = `Failed to restore ${name}`;
+  const fallback = m.extensions_failed_to_restore_name({ name }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const restored = responseData(data, response, fallback);
   requiredString(restored.name, response, fallback, "name");
@@ -388,5 +423,9 @@ export async function removeExtension(
     signal,
   });
   if (apiRequestFailed(response, error))
-    throw responseError(`Failed to remove ${name}`, response, error);
+    throw responseError(
+      m.extensions_failed_to_remove_name({ name }, { locale: getLocale() }),
+      response,
+      error
+    );
 }

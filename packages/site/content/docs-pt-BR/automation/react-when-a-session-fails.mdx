@@ -1,0 +1,158 @@
+---
+title: "Reaja a falhas de sessão"
+description: "Crie uma automação que inicia um agente quando uma sessão termina com erro. Confira a correspondência antes de salvar e consulte a execução gerada."
+---
+
+Ao concluir este tutorial, você terá uma automação com a descrição “Quando uma sessão terminar com erro em checkout-api, pedir a summarizer.” A cada falha de sessão no projeto, `summarizer` lê e registra o que aconteceu. Assim, você já encontra uma explicação ao consultar a falha.
+
+Esta é a versão por evento de [Execute um agente todas as manhãs](/docs/automation/run-an-agent-every-morning). Um evento no CompozyOS inicia o trabalho sem precisar de um horário marcado.
+
+## Antes de começar
+
+- O CompozyOS está em execução (`compozy status`) e a interface web está aberta em um projeto. Neste exemplo, o projeto se chama `checkout-api`.
+- O projeto tem um agente que você pode executar. Este exemplo usa `summarizer`. Qualquer agente do seletor serve.
+
+## Etapa 1. Inicie uma nova automação por evento
+
+Abra **Automações** no dock e escolha **Nova automação**. Se ainda não houver automações no projeto, escolha **Quando algo acontece**. Você também pode pressionar ⌘K e escolher **Nova automação por evento**.
+
+Em **Início**, escolha **Quando algo acontece**. Aparecem quatro cartões de eventos.
+
+- Uma sessão começa
+- Uma sessão termina
+- Um hook termina
+- Uma extensão envia um evento
+
+Escolha **Uma sessão termina**. Em **Nome**, digite `summarize-failures`.
+
+## Etapa 2. Reaja apenas a falhas
+
+Sem uma condição, toda sessão que terminasse iniciaria uma execução, mesmo sem erros. Em **Somente se**, escolha **Adicionar condição**. Selecione **Motivo da parada (data.stop_reason)** como campo e digite `error` como valor.
+
+Todas as condições precisam ser atendidas. Confira a barra da frase.
+
+```text
+When a session stops in checkout-api with an error, ask an agent.   Needs a fix
+```
+
+“Pedir a um agente” ainda é um texto provisório porque você não selecionou nada em **Ação**.
+
+## Etapa 3. Escolha a ação
+
+Em **Ação**, escolha **Pedir a um agente** e selecione `summarizer`. Digite uma **Mensagem**. Use os botões de **Adicionar detalhes do evento** abaixo dela para inserir partes do evento. Com **session_id** e **stop_reason**, a mensagem fica assim.
+
+```text
+Summarize session {{ .Data.session_id }}. It stopped with {{ .Data.stop_reason }}; explain the most likely cause.
+```
+
+Cada execução preenche esses campos com dados do evento que a iniciou. Confira a barra da frase.
+
+```text
+When a session stops in checkout-api with an error, ask summarizer.   Ready
+```
+
+A opção **Criar uma tarefa** está desativada com o aviso “Somente automações agendadas podem criar tarefas”.
+
+## Etapa 4. Confira a correspondência antes de salvar
+
+Escolha **Mostrar prévia**. A prévia substitui o formulário e exibe um evento `session.stopped` de exemplo e o resultado **corresponde a este exemplo**. Altere o valor da condição. O resultado passa a **não inicia com este exemplo** e indica a condição que falhou. Volte ao valor `error` e escolha **Voltar ao formulário**. Todos os valores digitados continuam lá.
+
+## Etapa 5. Crie a automação
+
+Escolha **Criar automação**. A notificação mostra “summarize-failures criada.” e a página da automação abre. **Como funciona** mostra três partes.
+
+- **Início** — Uma sessão termina
+- **Somente se** — O motivo da parada é error (`data.stop_reason`)
+- **Ação** — Pedir a `summarizer`, com sua mensagem e os detalhes inseridos em forma de etiquetas
+
+**Execuções** mostra “Nenhuma execução ainda”. Não há botão **Executar agora** porque a automação por evento só é executada quando o evento ocorre.
+
+## Etapa 6. Acompanhe a execução
+
+A próxima sessão de `checkout-api` que terminar com erro iniciará a automação. Abra a automação de novo pela lista. A execução mais recente fica no topo de **Execuções**. Selecione-a e escolha **Abrir sessão** para ver o resumo escrito por `summarizer`.
+
+Na lista, a linha mostra quando ocorreu a última execução (“há 2 min”) e o resultado (“Última execução concluída há 2 min”). A automação entra na contagem de **Por evento** e fica fora da contagem de **Agendadas**.
+
+Para pausar as reações, desative a automação pelo controle. Os eventos correspondentes só voltarão a iniciá-la quando você a reativar.
+
+## Faça o mesmo pela CLI
+
+Scripts e agentes usam o nome canônico da automação por evento, **trigger**.
+
+```bash
+compozy automation triggers create \
+  --name summarize-failures \
+  --scope workspace \
+  --workspace checkout-api \
+  --event session.stopped \
+  --filter data.stop_reason=error \
+  --agent summarizer \
+  --prompt 'Summarize session {{ .Data.session_id }}. It stopped with {{ .Data.stop_reason }}; explain the most likely cause.'
+```
+
+Após uma falha de sessão, consulte a última execução.
+
+```bash
+compozy automation triggers --workspace checkout-api -o json \
+  | jq '.triggers[] | select(.name == "summarize-failures") | {name, event, enabled, last_run}'
+```
+
+```json
+{
+  "name": "summarize-failures",
+  "event": "session.stopped",
+  "enabled": true,
+  "last_run": {
+    "id": "run_…",
+    "status": "completed",
+    "started_at": "2026-10-07T19:41:10Z",
+    "ended_at": "2026-10-07T19:41:52Z"
+  }
+}
+```
+
+Os IDs e horários serão diferentes no seu caso. O campo `last_run` fica ausente até o primeiro evento correspondente. Os agentes obtêm os mesmos dados com `compozy__automation_triggers_list`.
+
+## Use um Loop como destino
+
+Para executar um [Loop](/docs/loops) inteiro em caso de falha de sessão, abra a página do Loop e escolha **Automatizar ▾ → Quando algo acontece**. A mesma caixa de diálogo abre com **Ação → Iniciar um Loop** vinculada a esse Loop. Os valores das entradas estáticas se repetem a cada execução. As linhas de mapeamento em “Preencha as entradas do Loop com os detalhes do evento.” levam um dado do evento, como o ID da sessão, a uma entrada do Loop.
+
+O menu só oferece as formas de início permitidas pelo Loop. Se você selecionar em **Iniciar um Loop** um Loop que não aceite início por evento, a caixa de diálogo indicará **Requer correção**. Um aviso possível é “Um evento não pode iniciar release-train. Escolha um Loop que aceite início por evento ou use um agendamento.”
+
+Para reagir a uma solicitação de outro app, como uma execução de CI ou um deploy, escolha **Quando outro app chama um link**. Consulte [Automações por link (webhooks)](/docs/automation/webhooks).
+
+## Se algo der errado
+
+| O que você vê                                                       | O que fazer                                                                                                                                  |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| A prévia mostra **não inicia com este exemplo**                     | Leia a condição indicada. O valor precisa corresponder exatamente, inclusive nas letras maiúsculas e minúsculas.                             |
+| “Adicione um valor ou remova esta condição.” abaixo de uma condição | Digite um valor ou remova a condição vazia.                                                                                                  |
+| Nenhuma execução após uma falha de sessão                           | Confira se a automação está **Ativada** e se a sessão com falha pertence a `checkout-api`. Uma automação de projeto só vê o próprio projeto. |
+| Execuções demais                                                    | Adicione outra condição ou reduza o **Limite de execuções** em **Opções**.                                                                   |
+| A linha mostra “Última execução falhou…”                            | Abra a automação e selecione a execução com falha para ler a causa.                                                                          |
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/automation/events"
+    label="Referência"
+    title="Automações por evento (gatilhos)"
+    description="Consulte nomes de eventos, caminhos de condições, valores de templates de mensagem e mapeamentos de entradas de Loops."
+    meta="Quando algo acontece"
+  />
+  <GuideCard
+    href="/docs/automation/webhooks"
+    label="Referência"
+    title="Automações por link (webhooks)"
+    description="Permita que outro app inicie uma automação com uma solicitação assinada."
+    meta="Quando outro app chama um link"
+  />
+  <GuideCard
+    href="/docs/cli/automation/triggers"
+    label="Referência"
+    title="compozy automation triggers"
+    description="Referência gerada automaticamente de todas as flags do comando triggers."
+    meta="CLI"
+  />
+</GuideGrid>

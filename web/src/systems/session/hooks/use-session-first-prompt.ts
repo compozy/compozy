@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { SessionPromptRuntimeContext } from "../contexts/session-prompt-runtime-context-value";
@@ -61,6 +63,36 @@ export function useSessionFirstPrompt({
     if (!signal || !prompt || prompt.claimed || !canPrompt || !threadAccepts) {
       return;
     }
+    /** Uploads through native composer ownership and waits for its published state before dispatch. */
+    const stageFilesAndSend = async (text: string, files: File[]) => {
+      // Let the session's native attachment adapter own uploads and recovery.
+      sessionStore.trigger.composerDraftChanged({ sessionId, text });
+      aui.composer.setText(text);
+      await Promise.all(
+        files.map(file => {
+          if (aui.composer.getState().attachments.some(attachment => attachment.file === file))
+            return;
+          return aui.composer.addAttachment(file);
+        })
+      );
+      if (signal.aborted || !sessionStore.getSnapshot().context.firstPrompts[sessionId]) return;
+      await new Promise<void>((resolve, reject) => {
+        const done = () => {
+          signal.removeEventListener("abort", done);
+          resolve();
+        };
+        signal.addEventListener("abort", done, { once: true });
+        const fail = () => {
+          signal.removeEventListener("abort", done);
+          reject(
+            new Error(
+              m.session_actions_first_message_attachment_upload_failed({}, { locale: getLocale() })
+            )
+          );
+        };
+        setStaged({ text, files, done, fail, signal });
+      });
+    };
     // Text can append directly; files use the native composer upload lifecycle.
     sendFirstPrompt(
       sessionId,
@@ -82,36 +114,9 @@ export function useSessionFirstPrompt({
         }
         return stageFilesAndSend(text, first.files);
       },
-      signal
+      signal,
+      getLocale()
     );
-
-    /** Uploads through native composer ownership and waits for its published state before dispatch. */
-    async function stageFilesAndSend(text: string, files: File[]) {
-      // Let the session's native attachment adapter own uploads and recovery.
-      sessionStore.trigger.composerDraftChanged({ sessionId, text });
-      aui.composer.setText(text);
-      await Promise.all(
-        files.map(file => {
-          if (aui.composer.getState().attachments.some(attachment => attachment.file === file))
-            return;
-          return aui.composer.addAttachment(file);
-        })
-      );
-      if (!signal || signal.aborted || !sessionStore.getSnapshot().context.firstPrompts[sessionId])
-        return;
-      await new Promise<void>((resolve, reject) => {
-        const done = () => {
-          signal.removeEventListener("abort", done);
-          resolve();
-        };
-        signal.addEventListener("abort", done, { once: true });
-        const fail = () => {
-          signal.removeEventListener("abort", done);
-          reject(new Error("First-message attachment upload failed"));
-        };
-        setStaged({ text, files, done, fail, signal });
-      });
-    }
   }, [aui, canPrompt, prompt, runtimeStore, sessionId, threadAccepts]);
 
   useEffect(() => {

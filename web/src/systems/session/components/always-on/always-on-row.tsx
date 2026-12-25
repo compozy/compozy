@@ -1,8 +1,13 @@
-import { Archive, Bot, HeartPulse, Pause, Play } from "@compozy/ui/icons";
+import type { Locale } from "@compozy/i18n";
+import * as background from "@compozy/i18n/messages/session_background";
+import * as list from "@compozy/i18n/messages/session_list";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
+import { Archive, Bot, HeartPulse, Pause, Play, RefreshCw } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import {
-  AGENT_AVATAR_STATE_LABEL,
+  agentAvatarStateLabels,
   ContextMenu,
   ContextMenuContent,
   ContextMenuGroup,
@@ -16,8 +21,8 @@ import {
 } from "@compozy/ui";
 
 import type { ComputerId } from "@/lib/computer-scope";
-import { AgentMark } from "@/systems/agent/components/agent-mark";
 import {
+  AgentMark,
   useMarkAgentInstanceSeen,
   agentPauseCopy,
   agentAuthorityCopy,
@@ -30,11 +35,8 @@ import {
   type AgentInstancePayload,
 } from "@/systems/agent";
 
-import {
-  useAlwaysOnCurrentId,
-  useAlwaysOnRowActions,
-  type AlwaysOnRowActions,
-} from "../../hooks/use-always-on-row";
+import { useAlwaysOnCurrentId } from "../../hooks/use-always-on-current";
+import { useAlwaysOnRowActions, type AlwaysOnRowActions } from "../../hooks/use-always-on-row";
 import type { SessionListTarget } from "../../types";
 import { AlwaysOnCrewPopover } from "./always-on-crew-popover";
 import { AlwaysOnHoverCardContent } from "./always-on-hover-card";
@@ -44,12 +46,12 @@ const AVATAR_PX = 30;
 const SEAT =
   "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full outline-none transition-[background-color,translate] duration-base hover:-translate-y-0.5 hover:bg-hover focus-visible:shadow-focus-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0";
 
-function spoken(instance: AgentInstancePayload) {
+function spoken(instance: AgentInstancePayload, locale: Locale) {
   const state = agentInstanceAvatarState(instance);
   return [
     instance.label,
-    agentScopeLabel(instance.scope),
-    ...(state === "unknown" ? [] : [AGENT_AVATAR_STATE_LABEL[state]]),
+    agentScopeLabel(instance.scope, locale),
+    ...(state === "unknown" ? [] : [agentAvatarStateLabels(locale)[state]]),
   ].join(" · ");
 }
 
@@ -62,24 +64,30 @@ function SeatMenu({
   actions: AlwaysOnRowActions;
   computerId?: ComputerId;
 }) {
+  const locale = useLocale();
   const markSeen = useMarkAgentInstanceSeen(computerId);
   const paused = instance.state === "paused";
-  const reason = agentPauseCopy(instance);
+  const reason = agentPauseCopy(instance, locale);
+  const authority = agentAuthorityCopy(instance, locale);
   return (
     <ContextMenuContent className="w-64">
       <ContextMenuGroup>
         <ContextMenuLabel>
-          {instance.label} · {agentScopeLabel(instance.scope)}
+          {instance.label} · {agentScopeLabel(instance.scope, locale)}
         </ContextMenuLabel>
         {reason ? <p className="px-2 pb-1.5 text-eyebrow text-subtle">{reason}</p> : null}
-        {agentAuthorityCopy(instance) ? (
-          <p className="px-2 pb-1.5 text-eyebrow text-warning">{agentAuthorityCopy(instance)}</p>
-        ) : null}
+        {authority ? <p className="px-2 pb-1.5 text-eyebrow text-warning">{authority}</p> : null}
       </ContextMenuGroup>
       <ContextMenuSeparator />
       {actions.canManage && instance.attention_dismissible ? (
         <ContextMenuItem disabled={markSeen.isPending} onClick={() => markSeen.mutate(instance)}>
-          Mark as seen
+          {background.session_background_mark_as_seen({}, { locale })}
+        </ContextMenuItem>
+      ) : null}
+      {actions.canManage ? (
+        <ContextMenuItem onClick={() => actions.checkNow(instance)}>
+          <RefreshCw aria-hidden="true" />
+          {list.session_list_check_now({}, { locale })}
         </ContextMenuItem>
       ) : null}
       {actions.canManage ? (
@@ -88,25 +96,27 @@ function SeatMenu({
           onClick={() => actions.togglePause(instance)}
         >
           {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-          {paused ? "Resume" : "Pause"}
+          {paused
+            ? background.session_background_resume({}, { locale })
+            : background.session_background_pause({}, { locale })}
         </ContextMenuItem>
       ) : null}
       {actions.canNavigateToAgent && !agentInstanceDefinitionGone(instance) ? (
         <>
           <ContextMenuItem onClick={() => void actions.openAgent(instance)}>
             <Bot aria-hidden="true" />
-            Open agent
+            {background.session_background_open_agent({}, { locale })}
           </ContextMenuItem>
           <ContextMenuItem onClick={() => void actions.openCheckIns(instance)}>
             <HeartPulse aria-hidden="true" />
-            Heartbeat
+            {background.session_background_heartbeat({}, { locale })}
           </ContextMenuItem>
         </>
       ) : null}
       {actions.canManage ? (
         <ContextMenuItem onClick={() => actions.archive(instance)}>
           <Archive aria-hidden="true" />
-          Archive
+          {background.session_background_archive({}, { locale })}
         </ContextMenuItem>
       ) : null}
     </ContextMenuContent>
@@ -126,6 +136,7 @@ function Seat({
   actions: AlwaysOnRowActions;
   computerId?: ComputerId;
 }) {
+  const locale = useLocale();
   return (
     <ContextMenu>
       <HoverCard>
@@ -135,7 +146,7 @@ function Seat({
               render={
                 <button
                   aria-current={current ? "page" : undefined}
-                  aria-label={spoken(instance)}
+                  aria-label={spoken(instance, locale)}
                   className={cn(SEAT, current && "bg-selected hover:bg-selected")}
                   data-testid={`always-on-seat-${instance.id}`}
                   onClick={() => void actions.open(instance)}
@@ -150,7 +161,7 @@ function Seat({
             label={instance.label}
             provider={instance.provider}
             quietIdle
-            scope={agentScopeLabel(instance.scope)}
+            scope={agentScopeLabel(instance.scope, locale)}
             size={AVATAR_PX}
             state={agentInstanceAvatarState(instance)}
             surfaceClassName={surface}
@@ -180,14 +191,15 @@ export interface AlwaysOnRowProps {
   label?: ReactNode;
   /** The surface the avatars' badges cut into. */
   surface?: string;
-  /** The scope's name, for the crew popover's title. */
+  /** The scope's name, for the crew popover's title; "this list" when omitted. */
   scopeName?: string;
   className?: string;
 }
 
 /**
- * S10 and S15: the agents who live in a scope, large enough to read a face, most urgent first, so
- * anyone who needs you leads the row. Each opens a card on hover or focus; `+N` opens the crew.
+ * The avatar strip (#2471 US-005, restored from before #2352): the agents who live in a scope,
+ * large enough to read a face, most urgent first, so anyone who needs you leads the row. Each opens
+ * a card on hover or focus; `+N` opens the crew.
  */
 export function AlwaysOnRow(props: AlwaysOnRowProps) {
   // No instances means no row, and nothing here reads the router or a mutation.
@@ -202,9 +214,10 @@ function AlwaysOnSeats({
   limit = 6,
   label,
   surface = "ring-sunken",
-  scopeName = "this project",
+  scopeName,
   className,
 }: AlwaysOnRowProps) {
+  const locale = useLocale();
   const actions = useAlwaysOnRowActions(onOpenSession, computerId);
   // The agent whose session is open, through its main session or a side chat or child under it.
   const currentId = useAlwaysOnCurrentId(instances, currentSessionId, computerId);
@@ -213,7 +226,7 @@ function AlwaysOnSeats({
   const hidden = ordered.length - shown.length;
   return (
     <div
-      aria-label="Always-on agents"
+      aria-label={m.session_sidebar_always_on_agents({}, { locale })}
       className={cn("flex min-w-0 items-center gap-1", className)}
       data-current={currentId ? "true" : undefined}
       data-testid="always-on-row"
@@ -239,7 +252,7 @@ function AlwaysOnSeats({
           canManage={actions.canManage}
           instances={instances}
           onOpen={instance => void actions.open(instance)}
-          scopeName={scopeName}
+          scopeName={scopeName ?? m.session_sidebar_always_on_this_list({}, { locale })}
         />
       ) : null}
     </div>

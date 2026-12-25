@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -30,7 +28,7 @@ func newWindowNavigateCommand(deps commandDeps) *cobra.Command {
 					return newWindowManagerCLIValidationError(
 						windowManagerCLIValidationConflicting,
 						"mode",
-						errors.New("cli: --mode pop cannot be combined with route flags"),
+						cliErrorf("cli: --mode pop cannot be combined with route flags"),
 					)
 				}
 			} else {
@@ -78,7 +76,7 @@ func parseWindowManagerNavigateMode(raw string) (windowmanager.NavigateMode, err
 		return "", newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			"mode",
-			fmt.Errorf("cli: unsupported --mode %q", raw),
+			cliErrorf("cli: unsupported --mode %q", raw),
 		)
 	}
 }

@@ -1,14 +1,38 @@
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
+import { documentInUse } from "@/lib/document-in-use";
 import { notificationKeys } from "@/systems/notifications";
 
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
-import { invalidateSessionReads } from "../lib/session-query-invalidation";
+import { isLabeledCatalogQuery } from "../lib/session-labeled-catalog-gate-keys";
+import {
+  invalidateSessionByIdReads,
+  invalidateSessionReads,
+} from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
+import { createSessionSearchReconciler } from "../lib/session-search-removal";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
-import type { SessionCatalogEventPayload, SessionPayload } from "../types";
+import type { SessionCatalogEventPayload, SessionListFilters, SessionPayload } from "../types";
 import { resetSessionRootReads } from "./session-root-change";
+
+function resolvedSessionState(
+  queryClient: QueryClient,
+  payload: SessionCatalogEventPayload
+): SessionPayload["state"] | undefined {
+  const detailKey = sessionKeys.detail(payload.workspace_id, payload.session_id);
+  const detailState = queryClient.getQueryData<SessionPayload>(detailKey)?.state;
+  if (detailState !== undefined) return detailState;
+  const byIdRoot = sessionKeys.byIdRoot(payload.session_id);
+  for (const query of queryClient.getQueryCache().findAll({
+    queryKey: byIdRoot,
+    predicate: candidate => candidate.queryKey.length === byIdRoot.length + 1,
+  })) {
+    const data = query.state.data as SessionPayload | undefined;
+    if (data?.state !== undefined) return data.state;
+  }
+  return undefined;
+}
 
 /**
  * Re-reads the session detail, then wakes a stopped session's mounted transcript.
@@ -18,9 +42,9 @@ import { resetSessionRootReads } from "./session-root-change";
  * ended on the terminal frame and a stopped session never polls. The decision is
  * taken from the authoritative detail read, never from the cached state — the wake
  * can arrive while the cache still says active/stopping although the daemon has
- * already stopped — so the transcript is re-read only after the detail invalidation
- * settles as non-live. Live sessions keep the live tail as the transcript's sole
- * owner, and an unknown state is left to the live tail's own detail read.
+ * already stopped — so the transcript is re-read only after the detail and by-id
+ * invalidations settle as non-live. Live sessions keep the live tail as the transcript's
+ * sole owner, and an unknown state is left to the live tail's own detail read.
  */
 async function refreshSessionDetail(
   queryClient: QueryClient,
@@ -28,15 +52,18 @@ async function refreshSessionDetail(
   isOpen: () => boolean
 ): Promise<void> {
   const detailKey = sessionKeys.detail(payload.workspace_id, payload.session_id);
-  await queryClient.invalidateQueries(
-    {
-      predicate: ({ queryKey }) =>
-        queryKey.length === detailKey.length && queryKeyHasScope(queryKey, detailKey),
-    },
-    { cancelRefetch: false }
-  );
+  await Promise.all([
+    queryClient.invalidateQueries(
+      {
+        predicate: ({ queryKey }) =>
+          queryKey.length === detailKey.length && queryKeyHasScope(queryKey, detailKey),
+      },
+      { cancelRefetch: false }
+    ),
+    invalidateSessionByIdReads(queryClient, payload.session_id, { cancelRefetch: false }),
+  ]);
   if (!isOpen() || payload.kind !== "upserted") return;
-  const state = queryClient.getQueryData<SessionPayload>(detailKey)?.state;
+  const state = resolvedSessionState(queryClient, payload);
   if (state === undefined || isLiveSessionState(state)) return;
   const transcriptKey = sessionKeys.transcript(payload.workspace_id, payload.session_id);
   await queryClient.invalidateQueries({
@@ -49,6 +76,7 @@ async function refreshSessionDetail(
 export function createSessionReadReconciler(queryClient: QueryClient) {
   const pending = new Map<string, SessionCatalogEventPayload | undefined>();
   const running = new Set<string>();
+  const searches = createSessionSearchReconciler(queryClient);
   let closed = false;
   const flush = async (sessionId: string) => {
     try {
@@ -81,11 +109,17 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
           await Promise.allSettled(reads);
           continue;
         }
-        // Let a stopped session refresh its transcript as soon as its detail
-        // settles. The other families can share one cache scan independently.
+        // Let a stopped session refresh its transcript as soon as its detail and by-id
+        // reads settle, without waiting on slower process or linked-work scans.
+        const sideFamilies: QueryKey[] = payload
+          ? [
+              sessionKeys.processes(payload.workspace_id, sessionId),
+              sessionKeys.linkedWork(payload.workspace_id, sessionId),
+            ]
+          : [sessionKeys.byIdRoot(sessionId)];
         await Promise.all([
           ...(payload ? [refreshSessionDetail(queryClient, payload, () => !closed)] : []),
-          invalidateSessionReads(queryClient, families, [], { cancelRefetch: false }),
+          invalidateSessionReads(queryClient, sideFamilies, [], { cancelRefetch: false }),
         ]);
       }
     } finally {
@@ -99,6 +133,8 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       if (payload?.execution_location_changed === true) {
         void resetSessionRootReads(queryClient, payload.workspace_id, sessionId, () => !closed);
       }
+      if (payload?.kind === "deleted") searches.wake(sessionId, "deleted");
+      else if (payload?.kind === "upserted") searches.wake(sessionId, "changed");
       // Upserts carry a transcript obligation that later layout/attention wakes cannot erase.
       const queued = pending.get(sessionId);
       if (queued?.kind !== "upserted" && (payload || !pending.has(sessionId))) {
@@ -108,9 +144,11 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       running.add(sessionId);
       void flush(sessionId);
     },
+    reconnect: searches.reconnect,
     close() {
       closed = true;
       pending.clear();
+      searches.close();
     },
   };
 }
@@ -123,20 +161,38 @@ interface CatalogChange {
   name_changed?: boolean;
 }
 
+type CatalogReadScope = SessionListFilters & {
+  profile?: string;
+  all_profiles?: boolean;
+  workspace_ids?: string[];
+};
+
+/**
+ * A label catalog change (rename, recolor, archive) names a profile but no workspace. It reaches
+ * that profile's label-bearing reads in every workspace: rows that project labels and
+ * label-constrained reads. Plain facets and folders carry no label data, so they keep their reads.
+ */
+function labelCatalogReadAffected(family: unknown, scope: CatalogReadScope | undefined) {
+  if (family === "folders" || !scope || typeof scope !== "object") return false;
+  return scope.include_labels === true || isLabeledCatalogQuery(scope);
+}
+
 function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): boolean {
   if (!change || !queryKeyHasScope(key, sessionKeys.lists())) return true;
   const listsBase = sessionKeys.lists().length;
+  const labelCatalog = change.kind === "label_catalog";
   const workspace = change.workspace_id || "@user";
   const keyedWorkspace = typeof key[listsBase] === "string" ? key[listsBase] : "";
-  if (keyedWorkspace && keyedWorkspace !== workspace) return false;
+  if (!labelCatalog && keyedWorkspace && keyedWorkspace !== workspace) return false;
   const family = key[listsBase + 1];
-  if (family === "folders")
+  if (family === "folders" && !labelCatalog)
     return (
       !change.profile_name || !key[listsBase + 2] || key[listsBase + 2] === change.profile_name
     );
   const scope = (typeof family === "object" ? family : key[listsBase + 2]) as
-    | { profile?: string; all_profiles?: boolean; workspace_ids?: string[] }
+    | CatalogReadScope
     | undefined;
+  if (labelCatalog && !labelCatalogReadAffected(family, scope)) return false;
   if (!scope || typeof scope !== "object") return true;
   if (
     change.profile_name &&
@@ -145,6 +201,7 @@ function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): 
     scope.profile !== change.profile_name
   )
     return false;
+  if (labelCatalog) return true;
   return !scope.workspace_ids?.length || scope.workspace_ids.includes(workspace);
 }
 
@@ -192,9 +249,21 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   let everyWorkspace = false;
   let lastRead = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+  // A blur says only that the focus left this window. It can be in a page that the window embeds.
   let focused = true;
   const visible = () =>
-    focused && (typeof document === "undefined" || document.visibilityState !== "hidden");
+    typeof document === "undefined" ||
+    (document.visibilityState !== "hidden" && (focused || documentInUse()));
+  // The focus can also come back directly to an embedded page, and this window then gets no event.
+  // While a wake waits in a window that is on screen, look again.
+  const recheck = () => {
+    if (recheckTimer !== undefined || document.visibilityState === "hidden") return;
+    recheckTimer = setTimeout(() => {
+      recheckTimer = undefined;
+      onVisibility();
+    }, 5_000);
+  };
   const scheduleRenames = () => {
     if (renamedPages.size === 0 || renameTimer !== undefined || !visible()) return;
     // Batch replayed renames and repeated edits to the same page without delaying single renames.
@@ -225,7 +294,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   };
   const flush = () => {
     timer = undefined;
-    if ((workspaces.size === 0 && pending.size === 0) || !visible()) return;
+    if (workspaces.size === 0 && pending.size === 0) return;
+    if (!visible()) return recheck();
     lastRead = Date.now();
     const affected = [...changes.values()];
     changes.clear();
@@ -290,7 +360,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     schedule();
   };
   const schedule = (renameOnly = false) => {
-    if (!visible() || (workspaces.size === 0 && pending.size === 0)) return;
+    if (workspaces.size === 0 && pending.size === 0) return;
+    if (!visible()) return recheck();
     const delay = Math.max(0, 5_000 - (Date.now() - lastRead));
     if (delay === 0 && !renameOnly) {
       if (timer !== undefined) clearTimeout(timer);
@@ -353,6 +424,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
       }
       if (timer !== undefined) clearTimeout(timer);
       if (renameTimer !== undefined) clearTimeout(renameTimer);
+      if (recheckTimer !== undefined) clearTimeout(recheckTimer);
       renamedPages.clear();
       if (typeof document !== "undefined")
         document.removeEventListener("visibilitychange", onVisibility);

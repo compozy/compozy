@@ -1,8 +1,15 @@
 # Security
 
-CompozyOS is a local-first runtime. Its default trust boundary is the operating-system account that runs
-the daemon, not an application-level tenant boundary. Treat every process with access to that
-account, `$COMPOZY_HOME`, or the daemon socket as trusted operator software.
+CompozyOS is a local-first runtime. Its default trust boundary is the computer that runs the daemon, not
+an application-level tenant boundary. Treat every process with access to the account of the daemon,
+`$COMPOZY_HOME`, the daemon socket, or the local HTTP port as trusted operator software.
+
+The daemon socket has mode `0600`, so only the account of the daemon can open it. The local HTTP port,
+`localhost:2123` by default, has no such limit and no sign-in. Each process of each account on the host can
+use it as an operator, and can start an agent or a terminal that runs as the daemon user. On a host that
+you share with accounts you do not trust, run CompozyOS in its own virtual machine or container network, or
+limit the port with a host firewall rule. See
+[Who can use the HTTP port](https://compozy.com/docs/operations/production#who-can-use-the-http-port).
 
 ## Report a vulnerability
 
@@ -13,17 +20,17 @@ surface, minimal reproduction, and expected impact.
 
 ## Execution isolation
 
-`BackendLocal` is not isolation. It launches the ACP agent and its local tool host directly on the
-daemon host. Workspace roots, additional roots, environment variables, and permission settings
-define the process inputs and intended scope, but they do not create a container, virtual machine,
-or OS security boundary. Run untrusted agents in a provider-backed sandbox whose isolation contract
-fits your threat model.
+CompozyOS does not isolate agents. It starts each coding agent and its tools directly on the computer of
+the daemon, with the account of the daemon. Workspace roots, additional roots, environment variables,
+and permission settings define the process inputs and intended scope, but they do not create a
+container, virtual machine, or OS security boundary. Run agents that you do not trust in a virtual
+machine or a container that you control, with its own CompozyOS install.
 
 ## `compozy mcp serve` authority
 
 `compozy mcp serve` is a foreground relay to an already-running daemon. Every invocation requires a
 workspace and exposes an approved subset of the existing Host API as `compozy_host__*` MCP tools. The
-relay binds session, task, and resource operations to that workspace and rejects
+relay binds session and resource operations to that workspace and rejects
 conflicting caller-supplied workspace values. It does not mint or change native `compozy__*` tool IDs.
 
 The default stdio transport has no separate authentication step. The local process that spawns

@@ -54,6 +54,7 @@ func listAutomationJobsOperationSpec() OperationSpec {
 			workspaceIDsQueryParam("Project IDs or @user; requires all_workspaces=true"),
 			enumQueryParam("source", "Filter by job source", automationSourceValues()),
 			automationJobTargetParam(),
+			queryParam("agent_name", "Filter by exact agent name", false),
 			boolQueryParam("enabled", "Filter by enabled state"),
 			queryParam(
 				"q",
@@ -91,6 +92,7 @@ func createAutomationJobOperationSpec() OperationSpec {
 		Parameters:  withProfileSelector(),
 		RequestBody: contract.CreateJobRequest{},
 		Responses: []ResponseSpec{
+			{Status: 422, Description: "Invalid schedule timezone or expiration", Body: contract.ErrorPayload{}},
 			{Status: 201, Description: specCreatedDescription, Body: contract.JobResponse{}},
 			{
 				Status:      400,
@@ -157,6 +159,7 @@ func updateAutomationJobOperationSpec() OperationSpec {
 		},
 		RequestBody: contract.UpdateJobRequest{},
 		Responses: []ResponseSpec{
+			{Status: 422, Description: "Invalid schedule timezone or expiration", Body: contract.ErrorPayload{}},
 			{Status: 200, Description: "OK", Body: contract.JobResponse{}},
 			{
 				Status:      400,
@@ -244,7 +247,11 @@ func triggerAutomationJobOperationSpec() OperationSpec {
 				Description: specAutomationJobNotFoundDescription,
 				Body:        contract.ErrorPayload{},
 			},
-			{Status: 409, Description: "Automation run conflict", Body: contract.ErrorPayload{}},
+			{
+				Status:      409,
+				Description: "Automation run conflict or expired job (automation_job_expired)",
+				Body:        contract.ErrorPayload{},
+			},
 			{
 				Status:      503,
 				Description: specAutomationManagerIsNotConfiguredDescription,

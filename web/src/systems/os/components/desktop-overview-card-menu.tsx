@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -32,6 +34,7 @@ function MoveTabItem({
   sessionOf: SessionOf;
   onMove: (destinationId: string) => void;
 }) {
+  const locale = useLocale();
   const lead = tab.members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
   return (
@@ -44,7 +47,7 @@ function MoveTabItem({
       </ContextMenuSubTrigger>
       <ContextMenuSubContent>
         <ContextMenuGroup>
-          <ContextMenuLabel>Move to</ContextMenuLabel>
+          <ContextMenuLabel>{m.shell_move_to({}, { locale })}</ContextMenuLabel>
           {destinations.map(destination => (
             <ContextMenuItem key={destination.id} onClick={() => onMove(destination.id)}>
               {destination.name}
@@ -84,6 +87,7 @@ export function DesktopOverviewCardMenu({
   onMoveTab,
   children,
 }: DesktopOverviewCardMenuProps) {
+  const locale = useLocale();
   const destinations = desktops.filter(candidate => candidate.id !== desktop.id);
   return (
     <ContextMenu disabled={disabled}>
@@ -93,16 +97,20 @@ export function DesktopOverviewCardMenu({
         data-testid={`desktop-card-menu-${desktop.id}`}
       />
       <ContextMenuContent>
-        <ContextMenuItem onClick={onRename}>Rename</ContextMenuItem>
+        <ContextMenuItem onClick={onRename}>{m.shell_rename({}, { locale })}</ContextMenuItem>
         {index > 0 ? (
-          <ContextMenuItem onClick={() => onReorder(index - 1)}>Move left</ContextMenuItem>
+          <ContextMenuItem onClick={() => onReorder(index - 1)}>
+            {m.shell_move_left({}, { locale })}
+          </ContextMenuItem>
         ) : null}
         {index < desktops.length - 1 ? (
-          <ContextMenuItem onClick={() => onReorder(index + 1)}>Move right</ContextMenuItem>
+          <ContextMenuItem onClick={() => onReorder(index + 1)}>
+            {m.shell_move_right({}, { locale })}
+          </ContextMenuItem>
         ) : null}
         {desktop.tabs.length > 0 && destinations.length > 0 ? (
           <ContextMenuSub>
-            <ContextMenuSubTrigger>Move a tab</ContextMenuSubTrigger>
+            <ContextMenuSubTrigger>{m.shell_move_a_tab({}, { locale })}</ContextMenuSubTrigger>
             <ContextMenuSubContent>
               {desktop.tabs.map(tab => (
                 <MoveTabItem

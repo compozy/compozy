@@ -37,6 +37,9 @@ func (s *service) populateMCPServerStatuses(
 		item.Approval = approvalState(decision, required)
 		item.CallableInSessions = decision.Admitted && !item.Disabled
 		skipRuntimeStatus = skipRuntimeStatus || !decision.Admitted
+		if item.Launch, err = s.mcpServerLaunch(ctx, target, entry.Server); err != nil {
+			return err
+		}
 	}
 	if item.Disabled {
 		setMCPRuntimeObservation(item, entry.Server, OffMCPServerRuntimeStatus())

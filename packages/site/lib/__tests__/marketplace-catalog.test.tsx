@@ -40,14 +40,18 @@ import {
   MarketplaceBrowse,
   MarketplaceBrowseFromUrl,
 } from "@/components/marketplace/marketplace-browse";
+import { generateMetadata as marketplaceMetadata } from "@/app/[locale]/marketplace/page";
 import BundledExtensionPage, {
+  generateMetadata as bundledExtensionMetadata,
   generateStaticParams as generateBundledExtensionParams,
-} from "@/app/marketplace/bundled/[name]/page";
+} from "@/app/[locale]/marketplace/bundled/[name]/page";
 import MarketplaceEntryPage, {
+  generateMetadata as marketplaceEntryMetadata,
   generateStaticParams as generateMarketplaceEntryParams,
-} from "@/app/marketplace/[entryId]/page";
+} from "@/app/[locale]/marketplace/[entryId]/page";
 import presetsFeed from "../../../../catalog/v3/marketplaces.json";
 import { bundledExtensions, parseBundledSkillFrontmatter } from "../marketplace-bundled";
+import { localizedBundle } from "../marketplace-locales";
 import {
   extensionEntries,
   findEntry,
@@ -69,11 +73,13 @@ import {
   pluginSnapshot,
   resolveCategory,
 } from "../marketplace-plugins";
+import { siteLocales } from "../site-locale";
 import { svgHints } from "@/scripts/marketplace-icon-hints";
 import { pluginSnapshotSchema } from "../marketplace-plugins-schema";
 import {
   categoriesWithEntries,
   marketplaceCards,
+  marketplaceCardsFor,
   matchesCard,
   relatedCards,
   sortCards,
@@ -84,6 +90,26 @@ import {
 // Invariant: only the current extension feed reaches rendering, with validated identity, inputs and icons.
 // Owner: site catalog boundary. Canonical suite: marketplace-catalog.test.tsx.
 describe("marketplace catalog", () => {
+  it("localizes only official catalog prose and keeps installation identifiers", async () => {
+    const cards = marketplaceCardsFor("pt-BR");
+    for (const card of marketplaceCards) {
+      const translated = cards.find(item => item.id === card.id)!;
+      expect(translated.href).toBe(card.href);
+      const official = card.kind === "extension" && findEntry(card.id)?.tier === "official";
+      if (official) expect(translated.description).not.toBe(card.description);
+      else expect(translated).toEqual(card);
+    }
+    expect(cards.some(card => card.id === "github" && matchesCard(card, "repositórios"))).toBe(
+      true
+    );
+    render(
+      await MarketplaceEntryPage({
+        params: Promise.resolve({ locale: "pt-BR", entryId: "github" }),
+      })
+    );
+    expect(screen.getByText("Token de acesso pessoal do GitHub")).toBeDefined();
+    expect(screen.getByText(installCommand(findEntry("github")!))).toBeDefined();
+  });
   const feed = () => ({
     manifest_version: 3,
     generated_at: "2026-09-12T10:00:00Z",
@@ -294,77 +320,115 @@ function manifestDirectories(root: string, directories: string[]): string[] {
 }
 
 describe("marketplace bundled resources", () => {
-  it.each(["spec-cycle", "open-design"])(
-    "derives the %s inventory from its declared resources",
-    name => {
-      const extension = bundledExtensions.find(item => item.name === name)!;
-      const extensionRoot = resolve(repoRoot, "extensions", name);
-      type ResourcePath = { path: string; profile?: string };
-      const manifest = JSON.parse(
-        readFileSync(resolve(extensionRoot, "extension.json"), "utf8")
+  it("lists the extensions that the daemon enrolls at boot", () => {
+    const source = readFileSync(resolve(repoRoot, "internal/daemon/bundled_enrollment.go"), "utf8");
+    const enrolled = [
+      ...source.matchAll(/"github\.com\/compozy\/compozy\/(extensions\/[^"]+)"/g),
+    ].map(match => {
+      const manifest = resolve(repoRoot, match[1]!, "extension.json");
+      return (JSON.parse(readFileSync(manifest, "utf8")) as { extension: { name: string } })
+        .extension.name;
+    });
+    expect(source.match(/\{Name: /g)).toHaveLength(enrolled.length);
+    expect(bundledExtensions.map(extension => extension.name).sort()).toEqual(enrolled.sort());
+  });
+
+  it.each([
+    ["spec-cycle", "extensions/spec-cycle"],
+    ["open-design", "extensions/open-design"],
+    ["swarm", "extensions/swarm"],
+    ["forge-github", "extensions/forge/github"],
+  ] as const)("derives the %s inventory from its declared resources", (name, directory) => {
+    const extension = bundledExtensions.find(item => item.name === name)!;
+    const extensionRoot = resolve(repoRoot, directory);
+    type ResourcePath = { path: string; profile?: string };
+    const manifest = JSON.parse(readFileSync(resolve(extensionRoot, "extension.json"), "utf8")) as {
+      extension: {
+        name: string;
+        version: string;
+        description: string;
+        min_compozy_version: string;
+      };
+      capabilities: { provides: string[] };
+      resources: {
+        loops?: ResourcePath[];
+        skills?: ResourcePath[];
+        agents?: ResourcePath[];
+        tools?: Record<string, unknown>;
+      };
+    };
+    const loopDirectories = (manifest.resources.loops ?? []).flatMap(({ path: parent }) =>
+      readdirSync(resolve(extensionRoot, parent), { withFileTypes: true })
+        .filter(entry => entry.isDirectory())
+        .map(entry => ({ parent, name: entry.name }))
+    );
+    const loops = loopDirectories.map(({ parent, name }) => {
+      const loop = parseYaml(
+        readFileSync(resolve(extensionRoot, parent, name, "loop.yaml"), "utf8")
       ) as {
-        extension: {
+        meta: {
           name: string;
-          version: string;
           description: string;
-          min_compozy_version: string;
-        };
-        capabilities: { provides: string[] };
-        resources: {
-          loops?: ResourcePath[];
-          skills: ResourcePath[];
-          agents: ResourcePath[];
-          tools?: Record<string, unknown>;
+          catalog?: { use_when?: string; category?: string };
         };
       };
-      const loopDirectories = (manifest.resources.loops ?? []).flatMap(({ path: parent }) =>
-        readdirSync(resolve(extensionRoot, parent), { withFileTypes: true })
-          .filter(entry => entry.isDirectory())
-          .map(entry => ({ parent, name: entry.name }))
-      );
-      const loops = loopDirectories.map(({ parent, name }) => {
-        const loop = parseYaml(
-          readFileSync(resolve(extensionRoot, parent, name, "loop.yaml"), "utf8")
-        ) as {
-          meta: {
-            name: string;
-            description: string;
-            catalog?: { use_when?: string; category?: string };
-          };
-        };
-        return {
-          name: loop.meta.name,
-          description: loop.meta.description,
-          useWhen: loop.meta.catalog?.use_when,
-          category: loop.meta.catalog?.category,
-        };
-      });
+      return {
+        name: loop.meta.name,
+        description: loop.meta.description,
+        useWhen: loop.meta.catalog?.use_when,
+        category: loop.meta.catalog?.category,
+      };
+    });
 
-      expect(extension).toMatchObject({
-        name: manifest.extension.name,
-        version: manifest.extension.version,
-        description: manifest.extension.description,
-        minCompozyVersion: manifest.extension.min_compozy_version,
-        provides: manifest.capabilities.provides,
-        loops,
-        skills: manifestDirectories(
-          extensionRoot,
-          manifest.resources.skills.map(resource => resource.path)
-        ),
-        agents: manifestDirectories(
-          extensionRoot,
-          manifest.resources.agents.map(resource => resource.path)
-        ),
-      });
-      expect(extension.tools).toHaveLength(Object.keys(manifest.resources.tools ?? {}).length);
+    expect(extension).toMatchObject({
+      name: manifest.extension.name,
+      version: manifest.extension.version,
+      description: manifest.extension.description,
+      minCompozyVersion: manifest.extension.min_compozy_version,
+      provides: manifest.capabilities.provides,
+      loops,
+      skills: manifestDirectories(
+        extensionRoot,
+        (manifest.resources.skills ?? []).map(resource => resource.path)
+      ),
+      agents: manifestDirectories(
+        extensionRoot,
+        (manifest.resources.agents ?? []).map(resource => resource.path)
+      ),
+    });
+    expect(extension.tools).toHaveLength(Object.keys(manifest.resources.tools ?? {}).length);
+    expect(extension.repositoryUrl.endsWith(`/${directory}`)).toBe(true);
+  });
+
+  it("translates the description of each bundled extension and of each of its tools", () => {
+    for (const extension of bundledExtensions) {
+      const translated = localizedBundle(extension, "pt-BR");
+      expect(translated.description, extension.name).not.toBe(extension.description);
+      const untranslated = extension.tools.filter(tool =>
+        translated.tools.some(
+          other => other.name === tool.name && other.description === tool.description
+        )
+      );
+      expect(
+        untranslated.map(tool => tool.name),
+        extension.name
+      ).toEqual([]);
     }
-  );
+    const panels = ["spec-cycle", "swarm"].map(name => {
+      const extension = bundledExtensions.find(item => item.name === name)!;
+      return localizedBundle(extension, "pt-BR").tools.find(tool => tool.name === "panel_read")
+        ?.description;
+    });
+    expect(panels[0]).not.toBe(panels[1]);
+  });
 
   it("offers inspection and a detail page for each bundled extension", async () => {
     render(<SourcesAndIncluded />);
     expect(generateBundledExtensionParams()).toEqual([
       { name: "spec-cycle" },
       { name: "open-design" },
+      { name: "swarm" },
+      { name: "forge-github" },
     ]);
     for (const extension of bundledExtensions) {
       expect(
@@ -647,6 +711,27 @@ describe("marketplace rendering boundary", () => {
     await expect(
       MarketplaceEntryPage({ params: Promise.resolve({ entryId: "not-in-catalog" }) })
     ).rejects.toThrow();
+  });
+});
+
+// Invariant: no two marketplace pages of one language share a title, and each description has the
+// length that a search result shows. Owner: the metadata of the marketplace routes.
+describe("marketplace page metadata", () => {
+  it.each(siteLocales)("Should name and describe each page in %s", async locale => {
+    const pages = await Promise.all([
+      marketplaceMetadata({ params: Promise.resolve({ locale }) }),
+      ...generateMarketplaceEntryParams().map(({ entryId }) =>
+        marketplaceEntryMetadata({ params: Promise.resolve({ locale, entryId }) })
+      ),
+      ...generateBundledExtensionParams().map(({ name }) =>
+        bundledExtensionMetadata({ params: Promise.resolve({ locale, name }) })
+      ),
+    ]);
+
+    const titles = pages.map(page => String(page.title));
+    expect(titles.filter((title, index) => titles.indexOf(title) !== index)).toEqual([]);
+    const lengths = pages.map(page => page.description?.length ?? 0);
+    expect(titles.filter((_, index) => lengths[index] < 50 || lengths[index] > 165)).toEqual([]);
   });
 });
 

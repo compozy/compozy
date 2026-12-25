@@ -31,6 +31,26 @@
                     ]
                 },
                 {
+                    "name": "request-checks",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "request checks"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "request-checks",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Please inspect the grouped checks.",
+                                "message_id": "msg-checks",
+                                "idempotency_key": "msg-checks-key"
+                            }
+                        }
+                    ]
+                },
+                {
                     "name": "queue-note",
                     "match": {
                         "turn_source": "user",
@@ -52,6 +72,27 @@
                         {
                             "kind": "assistant",
                             "text": "Queued a note for the reviewer."
+                        }
+                    ]
+                },
+                {
+                    "name": "ask-for-results",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "ask for the retry results"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "ask-for-results",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Can you confirm the retry test results?",
+                                "message_id": "msg-results",
+                                "idempotency_key": "msg-results-key",
+                                "notify_on_complete": true
+                            }
                         }
                     ]
                 },
@@ -99,6 +140,18 @@
             "provider": "acpmock",
             "permissions": "approve-all",
             "turns": [
+                {
+                    "name": "move-monitor-wake",
+                    "match": {
+                        "user_text_contains": "Wake deferred by the move"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "The deferred terminal wake arrived."
+                        }
+                    ]
+                },
                 {
                     "name": "operator-hello",
                     "match": {
@@ -151,6 +204,48 @@
                     ]
                 },
                 {
+                    "name": "grouped-checks",
+                    "match": {
+                        "user_text_contains": "inspect the grouped checks"
+                    },
+                    "steps": [
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "check-first",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": { "file_path": "first.md" },
+                            "status": "completed",
+                            "content_text": "First check passed."
+                        },
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "check-second",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": { "file_path": "second.md" },
+                            "status": "completed",
+                            "content_text": "Second check passed."
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "delay", "delay_ms": 8000 }
+                        },
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "check-third",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": { "file_path": "third.md" },
+                            "status": "in_progress"
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "block_until_cancel" }
+                        }
+                    ]
+                },
+                {
                     "name": "answer-note",
                     "match": {
                         "user_text_contains": "webhook retry cap"
@@ -159,6 +254,43 @@
                         {
                             "kind": "assistant",
                             "text": "Noted."
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "session-message-reporter",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "turns": [
+                {
+                    "name": "wait-for-results",
+                    "match": { "user_text_contains": "confirm the retry test results" },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__monitor_create",
+                            "tool_call_id": "wait-for-tests",
+                            "raw_input": {
+                                "kind": "timer",
+                                "description": "Check the retry test results",
+                                "delay_seconds": 5
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "The retry tests are still running."
+                        }
+                    ]
+                },
+                {
+                    "name": "report-results",
+                    "match": { "turn_source": "synthetic" },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "All 12 retry tests passed."
                         }
                     ]
                 }

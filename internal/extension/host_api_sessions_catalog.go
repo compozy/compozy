@@ -8,6 +8,7 @@ import (
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -29,15 +30,14 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 		return h.listAnnotatedSessions(ctx, &params, archive)
 	}
 
-	infos, err := h.sessions.ListAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	filterWorkspaceID, filterWorkspaceRoot, err := h.resolveHostAPISessionListWorkspace(
 		ctx,
 		params.Workspace,
 	)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := h.hostAPISessionInventory(ctx, filterWorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -50,18 +50,8 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 	}
 	result := make([]hostAPISessionSummary, 0, len(infos))
 	for _, info := range infos {
-		if info == nil || info.ReplacedBySessionID != "" || info.Type == session.SessionTypeTriage ||
-			hostAPISideFamily(info, byID) {
-			continue
-		}
-		info, err = h.hostAPISessionWithArchiveMetadata(ctx, info)
-		if err != nil {
-			return nil, err
-		}
-		if !hostAPISessionMatchesArchive(info, archive) {
-			continue
-		}
-		if !hostAPISessionMatchesWorkspace(info, filterWorkspaceID, filterWorkspaceRoot) {
+		if !hostAPISessionListed(info, byID) || !hostAPISessionMatchesArchive(info, archive) ||
+			!hostAPISessionMatchesWorkspace(info, filterWorkspaceID, filterWorkspaceRoot) {
 			continue
 		}
 		summary := hostAPISummary(info)
@@ -72,6 +62,25 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 	}
 
 	return result, nil
+}
+
+// hostAPISessionInventory reads the sessions of one workspace, or of every workspace without a
+// filter. The rows carry their archive time and annotation, so the list needs no Status read for
+// each session. Both reads cover every profile, because the request has no profile filter.
+func (h *HostAPIHandler) hostAPISessionInventory(ctx context.Context, workspaceID string) ([]*session.Info, error) {
+	if workspaceID == "" {
+		return h.sessions.ListAll(ctx)
+	}
+	return h.sessions.ListForWorkspace(ctx, workspaceID, store.ReadScope{AllProfiles: true})
+}
+
+// hostAPISessionListed keeps the full inventory equal to the public read of one workspace.
+func hostAPISessionListed(info *session.Info, byID map[string]*session.Info) bool {
+	if info == nil || info.ReplacedBySessionID != "" || info.Type == session.SessionTypeTriage {
+		return false
+	}
+	internal := info.Lineage != nil && session.IsInternalSpawnRole(info.Lineage.SpawnRole)
+	return !internal && !hostAPISideFamily(info, byID)
 }
 
 func hostAPISummary(info *session.Info) hostAPISessionSummary {

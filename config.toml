@@ -53,16 +53,19 @@ detached_ttl = "24h"
 exit_retention = "15m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
+
+[terminal.appearance]
+cursor_style = "block"
+cursor_blink = true
+scrollback_lines = 5000
+minimum_contrast_ratio = 0.0
 
 [defaults]
 agent = "general"
 provider = "claude"
-
-[limits]
-max_concurrent_agents = 20
 
 [session.attachments]
 max_file_bytes = 10485760
@@ -88,6 +91,7 @@ block_recurrence_limit = 2
 mode = "approve-all"
 
 [worktrees]
+clone_child_checkouts = true
 root = ""
 run_branch_namespace = "run/"
 copy_list = []
@@ -178,11 +182,6 @@ enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
 
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
-
 [log]
 level = "info"
 
@@ -201,3 +200,18 @@ max_interval = "24h"
 [agents.heartbeat.triage_models]
 # Providers omitted here use the agent's own model.
 # claude = "claude-haiku-5-5"
+
+# Example read-only check for an existing always-on agent.
+# [[automation.jobs]]
+# name = "morning-calendar"
+# scope = "global"
+# target_kind = "agent_instance"
+# agent = "assistant"
+# delivery_mode = "report_always"
+# respect_quiet_window = true
+# failure_limit = 5
+# expires_at = "2031-01-01T00:00:00Z"
+# [automation.jobs.schedule]
+# mode = "cron"
+# expr = "0 8 * * 1-5"
+# timezone = "America/Sao_Paulo"

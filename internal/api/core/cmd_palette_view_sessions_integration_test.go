@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/gin-gonic/gin"
 )
@@ -57,7 +58,7 @@ func testCmdPaletteViewSessionBackpressure(t *testing.T, resync bool) {
 		ctx:              streamCtx,
 		ready:            make(chan struct{}),
 		resume:           make(chan struct{}),
-		frames:           make(chan cmdpalette.ViewFrame, 102),
+		flushes:          make(chan string, 103),
 	}
 	done := make(chan struct{})
 	go func() {
@@ -71,15 +72,15 @@ func testCmdPaletteViewSessionBackpressure(t *testing.T, resync bool) {
 		publishTransportFrame(t, ctx, service, extension, revision)
 	}
 	close(writer.resume)
-	if replay := readViewStreamFrame(t, ctx, writer.frames); replay.Revision != "initial" || replay.Resync {
+	if replay := writer.readFrame(streamCtx, t); replay.Revision != "initial" || replay.Resync {
 		t.Fatalf("replay = %+v, want unmarked initial frame", replay)
 	}
 	if resync {
-		if latest := readViewStreamFrame(t, ctx, writer.frames); latest.Revision != "100" || !latest.Resync {
+		if latest := writer.readFrame(streamCtx, t); latest.Revision != "100" || !latest.Resync {
 			t.Fatalf("overflow frame = %+v, want marked revision 100", latest)
 		}
 		publishTransportFrame(t, ctx, service, extension, 101)
-		if next := readViewStreamFrame(t, ctx, writer.frames); next.Revision != "101" || next.Resync {
+		if next := writer.readFrame(streamCtx, t); next.Revision != "101" || next.Resync {
 			t.Fatalf("frame after overflow = %+v, want ordinary revision 101", next)
 		}
 		stopStream()
@@ -90,12 +91,12 @@ func testCmdPaletteViewSessionBackpressure(t *testing.T, resync bool) {
 	}
 	if !resync {
 		for revision := 1; revision <= 16; revision++ {
-			frame := readViewStreamFrame(t, ctx, writer.frames)
+			frame := writer.readFrame(streamCtx, t)
 			if frame.Revision != fmt.Sprint(revision) || frame.Resync {
 				t.Fatalf("legacy overflow frame = %+v, want ordinary revision %d", frame, revision)
 			}
 		}
-		if len(writer.frames) != 0 {
+		if len(writer.flushes) != 0 {
 			t.Fatal("legacy stream delivered frames after its buffer overflowed")
 		}
 	}
@@ -143,10 +144,11 @@ func publishTransportFrame(
 
 type pausedViewStream struct {
 	*httptest.ResponseRecorder
-	ctx    context.Context
-	ready  chan struct{}
-	resume chan struct{}
-	frames chan cmdpalette.ViewFrame
+	ctx     context.Context
+	ready   chan struct{}
+	resume  chan struct{}
+	flushes chan string
+	offset  int
 }
 
 var _ http.Flusher = (*pausedViewStream)(nil)
@@ -160,14 +162,14 @@ func (w *pausedViewStream) Flush() {
 		}
 	}
 	w.ResponseRecorder.Flush()
-}
-
-func (w *pausedViewStream) Write(data []byte) (int, error) {
-	var frame cmdpalette.ViewFrame
-	if json.Unmarshal(data, &frame) == nil && frame.ViewSession != "" {
-		w.frames <- frame
+	if w.Body.Len() == w.offset {
+		return
 	}
-	return w.ResponseRecorder.Write(data)
+	select {
+	case w.flushes <- string(w.Body.Bytes()[w.offset:]):
+		w.offset = w.Body.Len()
+	case <-w.ctx.Done():
+	}
 }
 
 func awaitViewStream(t *testing.T, ctx context.Context, signal <-chan struct{}) {
@@ -179,14 +181,27 @@ func awaitViewStream(t *testing.T, ctx context.Context, signal <-chan struct{}) 
 	}
 }
 
-func readViewStreamFrame(t *testing.T, ctx context.Context, frames <-chan cmdpalette.ViewFrame) cmdpalette.ViewFrame {
+func (w *pausedViewStream) readFrame(ctx context.Context, t *testing.T) cmdpalette.ViewFrame {
 	t.Helper()
-	select {
-	case frame := <-frames:
-		return frame
-	case <-ctx.Done():
-		t.Fatalf("read view stream frame: %v", ctx.Err())
-		return cmdpalette.ViewFrame{}
+	for {
+		select {
+		case chunk := <-w.flushes:
+			records := testutil.ParseSSE(t, chunk)
+			if len(records) == 0 {
+				continue
+			}
+			if len(records) != 1 || records[0].Event != "cmd_palette.view.frame" {
+				t.Fatalf("unexpected view stream records: %+v", records)
+			}
+			var frame cmdpalette.ViewFrame
+			testutil.DecodeSSEData(t, records[0], &frame)
+			if frame.ViewSession == "" {
+				t.Fatal("view frame has no session")
+			}
+			return frame
+		case <-ctx.Done():
+			t.Fatalf("read view stream frame: %v", ctx.Err())
+		}
 	}
 }
 

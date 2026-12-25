@@ -1,0 +1,180 @@
+---
+title: "Execute um agente todas as manhãs"
+description: "Crie sua primeira automação agendada para executar um agente às 9h em dias úteis. Execute-a manualmente e confira a última execução."
+---
+
+Ao concluir este tutorial, você terá uma automação com a descrição “Todo dia útil às 09:00 America/Sao_Paulo, pedir a summarizer.” Ela funciona sozinha nas manhãs de dias úteis. Você também a executará uma vez para confirmar que funciona.
+
+As etapas usam a interface web. A seção [Faça o mesmo pela CLI](#do-the-same-from-the-cli) mostra os comandos para scripts e agentes.
+
+## Antes de começar
+
+- O CompozyOS está em execução (`compozy status`) e a interface web está aberta em um projeto. Neste exemplo, o projeto se chama `checkout-api`.
+- O projeto tem um agente que você pode executar. Este exemplo usa `summarizer`. Escolha qualquer agente do seletor ou consulte um pelo terminal.
+
+  ```bash
+  compozy agent info summarizer --workspace checkout-api
+  ```
+
+- Em **Configurações → Automação → Fuso horário dos agendamentos**, selecione o fuso IANA local e salve. Este exemplo usa `America/Sao_Paulo`. A frase mostrará o fuso escolhido. Novas configurações usam o fuso detectado no host ou UTC se a detecção falhar. Configurações existentes sem a chave mantêm UTC. O atalho de um clique usa o fuso da máquina que executa o CompozyOS. Ele pode ser diferente do fuso do navegador. Revise os agendamentos existentes antes de mudar essa configuração compartilhada.
+
+- As automações estão ativas por padrão. Se a janela Automações informar “As automações estão indisponíveis no momento”, escolha **Abrir configurações**, ative **Executar automações** e reinicie o CompozyOS.
+
+## Etapa 1. Abra Automações
+
+No dock, escolha **Automações** (ícone de raio). Em um projeto sem automações, a janela mostra a mensagem abaixo. A primeira linha identifica o perfil, que se chama `default` se você não criou outros.
+
+```text
+No automations in default yet
+An automation runs an agent, a Loop or a task on a schedule, or when something happens.
+```
+
+Abaixo aparecem dois botões, **Por agendamento** e **Quando algo acontece**, e às vezes uma lista de **Automações sugeridas** para o projeto. Se já houver automações, escolha **Nova automação** no cabeçalho da janela.
+
+## Etapa 2. Escolha quando começar
+
+Escolha **Por agendamento**. A caixa de diálogo **Nova automação** abre com **Início → Por agendamento** já selecionado.
+
+Em **Nome**, digite `morning-digest`.
+
+Na caixa de agendamento, mantenha **Repetição** e escolha a opção rápida **Dias úteis às 9h**. Veja a linha abaixo da opção.
+
+```text
+Every weekday at 09:00 America/Sao_Paulo · next in 14h · 0 9 * * 1-5
+```
+
+O trecho “next in” conta o tempo a partir de agora. Por isso, o valor será diferente no seu caso. A parte final é o mesmo agendamento em uma expressão cron. Você não precisa digitá-la. Os horários usam o fuso IANA local escolhido em **Configurações → Automação**. Mantenha o cron na hora local. Converter para uma diferença fixa em relação a UTC pode gerar um horário incorreto na mudança para o horário de verão.
+
+## Etapa 3. Escolha a ação
+
+Em **Ação**, escolha **Pedir a um agente**. Selecione `summarizer` como **Agente** e digite a **Mensagem** que ele receberá todas as manhãs.
+
+```text
+Summarize what changed in this project since yesterday and list anything that needs a decision today.
+```
+
+Uma automação agendada envia a mensagem exatamente como você a escreveu. Veja a frase na barra superior da caixa de diálogo.
+
+```text
+Every weekday at 09:00 America/Sao_Paulo, ask summarizer.   Ready
+```
+
+Se aparecer **Requer correção**, o trecho que falta terá um sublinhado tracejado. Por exemplo, “pedir a um agente” indica que você ainda não selecionou um agente.
+
+## Etapa 4. Crie a automação
+
+Escolha **Criar automação**. A notificação mostra “morning-digest criada.” e a página da automação abre. O cabeçalho mostra a mesma frase ao lado do controle **Ativada**. Confira a linha abaixo.
+
+```text
+On a schedule · Project checkout-api · Next run in 14h · Updated …
+```
+
+**Como funciona** lista os próximos três horários de execução. **Execuções** mostra “Nenhuma execução ainda”.
+
+## Etapa 5. Execute uma vez agora
+
+Você não precisa esperar até amanhã. Escolha **Executar agora**. O botão mostra “Iniciando…” até que o CompozyOS aceite a execução. Depois, aparece uma notificação como “Execução run\_… na fila” e a execução vai para o topo de **Execuções**.
+
+Selecione a execução para ver os detalhes. Quando ela terminar, o status passará para **Concluída**. Selecione **Abrir sessão** para acessar a sessão em que `summarizer` fez o trabalho.
+
+Executar agora funciona mesmo com a automação desativada. Assim, você pode testá-la sem deixar que o agendamento a inicie.
+
+## Etapa 6. Confira a lista
+
+Escolha **Voltar**. A lista mostra uma linha para `morning-digest` com os dados a seguir.
+
+- O nome e, abaixo dele, a frase “Todo dia útil às 09:00 America/Sao_Paulo, pedir a summarizer.”
+- “Última execução concluída há 2 min” nos detalhes da linha.
+- A próxima execução (“Em 14 h”) e o controle **Ativada** no fim da linha.
+
+A visualização **Agendadas** mostra 1 e **Por evento** mostra 0.
+
+De agora em diante, consulte essa linha para saber se a automação funcionou. Em caso de falha, a linha mostra “Última execução falhou…” em vermelho. Abra a linha para ver o motivo.
+
+Para pausar, desative a automação pelo controle. Ele só muda após a confirmação do CompozyOS. Enquanto estiver desativada, a automação manterá o histórico e as configurações até você reativá-la.
+
+## Faça o mesmo pela CLI
+
+Scripts e agentes usam o nome canônico da automação agendada, **job**. Os comandos a seguir criam a mesma automação, iniciam uma execução e consultam a mais recente.
+
+```bash
+job_id="$(
+  compozy automation jobs create \
+    --name morning-digest \
+    --scope workspace \
+    --workspace checkout-api \
+    --schedule "0 9 * * 1-5" \
+    --agent summarizer \
+    --prompt "Summarize what changed in this project since yesterday and list anything that needs a decision today." \
+    -o json | jq -er '.id'
+)"
+compozy automation jobs trigger "$job_id"
+```
+
+Depois que a execução terminar, consulte-a na lista.
+
+```bash
+compozy automation jobs --workspace checkout-api -o json \
+  | jq '.jobs[] | select(.name == "morning-digest") | {name, enabled, next_run, last_run}'
+```
+
+```json
+{
+  "name": "morning-digest",
+  "enabled": true,
+  "next_run": "2026-10-08T09:00:00Z",
+  "last_run": {
+    "id": "run_…",
+    "status": "completed",
+    "started_at": "2026-10-07T18:12:02Z",
+    "ended_at": "2026-10-07T18:12:44Z"
+  }
+}
+```
+
+Os IDs e horários serão diferentes no seu caso. O campo `last_run` fica ausente até a primeira execução. Os agentes obtêm os mesmos dados com `compozy__automation_jobs_list`.
+
+Desative e reative a automação.
+
+```bash
+compozy automation jobs update "$job_id" --enabled=false
+compozy automation jobs update "$job_id" --enabled=true
+```
+
+## Se algo der errado
+
+| O que você vê                                                                             | O que fazer                                                                                                                                     |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| “Requer correção” e o botão **Criar automação** desativado                                | Preencha o trecho sublinhado com tracejado na barra da frase. Pode faltar um agente, um dia ou uma mensagem.                                    |
+| “Já existe uma automação chamada morning-digest.”                                         | Escolha outro nome ou abra a automação existente pela lista.                                                                                    |
+| “As automações estão indisponíveis no momento”                                            | Escolha **Abrir configurações**, ative **Executar automações** e reinicie o CompozyOS.                                                          |
+| A linha mostra “Última execução falhou…”                                                  | Abra a automação e selecione a execução com falha para ler a causa. **Configurar novas tentativas** abre o editor em Opções.                    |
+| A linha mostra “Última execução ignorada — a anterior ainda estava em andamento”          | A execução anterior ainda estava em andamento no horário de início. A automação volta a ser executada no próximo horário.                       |
+| A linha mostra “Última execução perdida — o CompozyOS estava desligado na hora de início” | Deixe o CompozyOS em execução ou escolha **Executar uma vez para compensar** em **Opções → Se o CompozyOS estava desligado na hora de início**. |
+| A execução começa na hora errada                                                          | Defina o fuso horário em **Configurações → Automação**. Todas as automações agendadas usam esse fuso.                                           |
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/automation/react-when-a-session-fails"
+    label="Tutorial"
+    title="Reaja a falhas de sessão"
+    description="Na versão por evento, inicie um agente quando algo acontecer, sem definir um horário."
+    meta="Quando algo acontece"
+  />
+  <GuideCard
+    href="/docs/automation/schedules"
+    label="Referência"
+    title="Automações agendadas (jobs)"
+    description="Consulte os modos de agendamento, a recuperação após indisponibilidade, as novas tentativas, os limites e o histórico de execução."
+    meta="Por agendamento"
+  />
+  <GuideCard
+    href="/docs/cli/automation/jobs"
+    label="Referência"
+    title="compozy automation jobs"
+    description="Referência gerada automaticamente de todas as flags do comando jobs."
+    meta="CLI"
+  />
+</GuideGrid>

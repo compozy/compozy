@@ -3,13 +3,16 @@
 package billing
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
@@ -20,14 +23,26 @@ const (
 	UpgradePath       = "/billing/upgrade"
 	SuccessPath       = UpgradePath + "/success"
 	CheckoutCancelled = "cancelled" //nolint:misspell // Public purchase return URL.
+
+	intervalMonth = "month"
+	intervalYear  = "year"
+	schemeHTTPS   = "https"
 )
 
 type Config struct {
 	Metrics                   *observe.Metrics
 	Stripe                    *Stripe
+	RevenueCat                *RevenueCat
+	Mailer                    Mailer
+	Logger                    *slog.Logger
 	Issuer, HostedDomain      string
 	MonthlyPrice, AnnualPrice string
 	Now                       func() time.Time
+}
+
+// Mailer sends one owner email per idempotency key. *email.Resend implements it.
+type Mailer interface {
+	Send(ctx context.Context, key string, message email.Message) error
 }
 
 type Service struct {
@@ -36,37 +51,52 @@ type Service struct {
 }
 
 func New(db *store.Store, cfg Config) *Service {
+	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	return &Service{db: db, cfg: cfg}
 }
 
 type Failure struct {
 	Status        int
 	Code, Message string
+	// Source names the Pro source of an already_pro refusal: stripe, complimentary, apple,
+	// google_play, or store_pending while a store purchase intent is open.
+	Source string
+}
+
+func newFailure(status int, code, message string) *Failure {
+	return &Failure{Status: status, Code: code, Message: message}
 }
 
 func (f *Failure) Error() string { return f.Code }
 
+// Is matches failures by status and code, so a refusal that carries a source still matches
+// the shared sentinel, for example ErrAlreadyPro.
+func (f *Failure) Is(target error) bool {
+	t, ok := target.(*Failure)
+	return ok && t.Status == f.Status && t.Code == f.Code
+}
+
 var (
-	ErrInvalidRequest = &Failure{http.StatusBadRequest, "invalid_request", "Choose a monthly or annual checkout."}
-	ErrAlreadyPro     = &Failure{http.StatusConflict, "already_pro", "You're already on Pro."}
-	ErrUnavailable    = &Failure{http.StatusServiceUnavailable, "cloud_unavailable",
-		"Compozy Cloud is temporarily unavailable."}
-	ErrUnauthorized     = &Failure{http.StatusUnauthorized, "unauthorized", "Sign in to manage billing."}
-	ErrPaymentPending   = &Failure{http.StatusAccepted, "checkout_pending", "We're confirming your payment."}
-	errComputerNotOwned = &Failure{
+	ErrInvalidRequest = newFailure(http.StatusBadRequest, "invalid_request", "Choose a monthly or annual checkout.")
+	ErrAlreadyPro     = newFailure(http.StatusConflict, "already_pro", "You're already on Pro.")
+	ErrUnavailable    = newFailure(http.StatusServiceUnavailable, "cloud_unavailable",
+		"Compozy Cloud is temporarily unavailable.")
+	ErrUnauthorized     = newFailure(http.StatusUnauthorized, "unauthorized", "Sign in to manage billing.")
+	ErrPaymentPending   = newFailure(http.StatusAccepted, "checkout_pending", "We're confirming your payment.")
+	errComputerNotOwned = newFailure(
 		http.StatusForbidden,
 		"computer_not_owned",
 		"This computer belongs to another account.",
-	}
-	errNoSubscription = &Failure{
+	)
+	errNoSubscription = newFailure(
 		http.StatusConflict,
 		"billing_subscription_missing",
 		"There is no Stripe subscription to manage.",
-	}
-	errSuspended = &Failure{http.StatusForbidden, "account_suspended",
-		"This account is suspended. Contact support@compozy.com."}
-	errDeleting = &Failure{http.StatusConflict, "account_deleting",
-		"Your account is being deleted. Try again in a few minutes."}
+	)
+	errSuspended = newFailure(http.StatusForbidden, "account_suspended",
+		"This account is suspended. Contact support@compozy.com.")
+	errDeleting = newFailure(http.StatusConflict, "account_deleting",
+		"Your account is being deleted. Try again in a few minutes.")
 )
 
 const (
@@ -92,7 +122,7 @@ func (t Target) URL() string {
 func (s *Service) Target(form url.Values) (Target, error) {
 	target := Target{Interval: form.Get("interval"), Hostname: form.Get("hostname")}
 	if target.Interval == "" {
-		target.Interval = "year"
+		target.Interval = intervalYear
 	}
 	if !s.validTarget(target) {
 		return Target{}, ErrInvalidRequest
@@ -101,7 +131,7 @@ func (s *Service) Target(form url.Values) (Target, error) {
 }
 
 func (s *Service) validTarget(target Target) bool {
-	if target.Interval != "month" && target.Interval != "year" {
+	if target.Interval != intervalMonth && target.Interval != intervalYear {
 		return false
 	}
 	if target.Hostname == "" {
@@ -160,20 +190,23 @@ func (s *Service) Portal(ctx context.Context, accountID string, authorize Author
 	if s.cfg.Stripe == nil {
 		return "", ErrUnavailable
 	}
-	var target string
+	var customer string
 	err := s.accountTransaction(ctx, accountID, authorize, func(q *store.Queries, _ store.AuthAccount) error {
 		subscriptions, err := q.Subscriptions(ctx, accountID)
 		if err != nil {
 			return err
 		}
-		customer := billingCustomer(subscriptions)
+		customer = billingCustomer(subscriptions)
 		if customer == "" {
 			return errNoSubscription
 		}
-		target, err = s.cfg.Stripe.portal(ctx, customer, s.cfg.Issuer+UpgradePath)
-		return err
+		return nil
 	})
-	return target, err
+	if err != nil {
+		return "", err
+	}
+	// A portal session changes no stored state, so Stripe needs no open transaction.
+	return s.cfg.Stripe.portal(ctx, customer, s.cfg.Issuer+UpgradePath)
 }
 
 func (s *Service) CompleteCheckout(

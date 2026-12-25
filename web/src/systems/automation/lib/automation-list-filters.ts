@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 import type { Filter, FilterFieldConfig, FilterFieldsConfig } from "@compozy/ui";
 import {
   PROJECT_FILTER_FIELD,
@@ -28,10 +30,11 @@ export interface AutomationFilterHandlers {
   onProjectsChange: (next: readonly ProjectFilterValue[]) => void;
 }
 
-export const AUTOMATION_DOES_LABELS = {
-  agent: "Ask an agent",
-  loop: "Start a Loop",
-} as const satisfies Record<AutomationListTarget, string>;
+export const AUTOMATION_DOES_LABELS = (locale = getLocale()) =>
+  ({
+    agent: m.automation_ask_an_agent_2({}, { locale }),
+    loop: m.automation_start_a_loop({}, { locale }),
+  }) as const satisfies Record<AutomationListTarget, string>;
 
 const SOURCE_OPTIONS: AutomationSource[] = ["dynamic", "config", "package"];
 
@@ -41,35 +44,46 @@ const SOURCE_OPTIONS: AutomationSource[] = ["dynamic", "config", "package"];
  * destination, so there is no Location facet.
  */
 export function buildAutomationFilterFields(
-  projectField?: FilterFieldConfig<string> | null
+  projectField?: FilterFieldConfig<string> | null,
+  locale = getLocale()
 ): FilterFieldsConfig<string> {
   return [
     {
       key: "target",
-      label: "Does",
+      label: m.automation_does({}, { locale }),
       type: "select",
-      options: (Object.keys(AUTOMATION_DOES_LABELS) as AutomationListTarget[]).map(value => ({
-        value,
-        label: AUTOMATION_DOES_LABELS[value],
-      })),
+      options: (Object.keys(AUTOMATION_DOES_LABELS(locale)) as AutomationListTarget[]).map(
+        value => ({
+          value,
+          label: AUTOMATION_DOES_LABELS(locale)[value],
+        })
+      ),
     },
     {
       key: "enabled",
-      label: "Status",
+      label: m.automation_status({}, { locale }),
       type: "select",
       options: [
-        { value: "true", label: "On" },
-        { value: "false", label: "Off" },
+        { value: "true", label: m.automation_on_2({}, { locale }) },
+        { value: "false", label: m.automation_off({}, { locale }) },
       ],
     },
     ...(projectField ? [projectField] : []),
     {
       key: "source",
-      label: "Source",
+      label: m.automation_source({}, { locale }),
       type: "select",
-      options: SOURCE_OPTIONS.map(value => ({ value, label: automationSourceLabel(value) })),
+      options: SOURCE_OPTIONS.map(value => ({
+        value,
+        label: automationSourceLabel(value, locale),
+      })),
     },
-    { key: "loop", label: "Loop", type: "text", placeholder: "software-delivery" },
+    {
+      key: "loop",
+      label: m.automation_loop({}, { locale }),
+      type: "text",
+      placeholder: "software-delivery",
+    },
   ];
 }
 

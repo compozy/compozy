@@ -330,12 +330,12 @@ export const NodeEnvironmentWorktree: Story = {
     const canvas = await revealNodeEnvironment(canvasElement, ["loop-field-environment-ref"]);
     await canvas.findByText("Overrides the loop default (Workspace root) for this node.");
     const picker = canvas.getByTestId("loop-field-environment-ref");
-    await waitFor(() => {
-      expect(picker).not.toHaveAttribute("data-missing");
+    await waitFor(async () => {
+      await expect(picker).not.toHaveAttribute("data-missing");
     });
-    expect(picker).toHaveTextContent(worktreeBehindFixture.name);
-    expect(picker).not.toHaveTextContent(worktreeBehindFixture.id);
-    expect(within(picker).queryByText("missing")).not.toBeInTheDocument();
+    await expect(picker).toHaveTextContent(worktreeBehindFixture.name);
+    await expect(picker).not.toHaveTextContent(worktreeBehindFixture.id);
+    await expect(within(picker).queryByText("missing")).not.toBeInTheDocument();
   },
 };
 

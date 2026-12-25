@@ -1,15 +1,17 @@
+import {
+  AGENT_AVATAR_TONES,
+  agentAvatarHue,
+  contrastRatio,
+  parseHexColor,
+  type AgentAvatarAppearance,
+  type AgentAvatarState,
+} from "@compozy/client-core/identity";
 import { render, screen } from "@testing-library/react";
 import { palette } from "blobatar";
 import { MotionConfig } from "motion/react";
 import { describe, expect, it } from "vitest";
 
-import {
-  AGENT_AVATAR_STATE_LABEL,
-  type AgentAvatarAppearance,
-  type AgentAvatarState,
-} from "../../../lib/agent-avatar";
-import { AGENT_AVATAR_TONES, agentAvatarHue } from "../../../lib/agent-avatar-tones";
-import { contrastRatio, parseHexColor } from "../../../lib/contrast";
+import { AGENT_AVATAR_STATE_LABEL } from "../../../lib/agent-avatar";
 import { AgentAvatar } from "../agent-avatar";
 
 const GENERATED: AgentAvatarAppearance = { avatar: "generated", seed: "triage", generation: 1 };

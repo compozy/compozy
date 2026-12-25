@@ -1,7 +1,9 @@
 import { useDocumentVisible } from "@/hooks/use-document-visible";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { useLoopRequestAttention } from "@/systems/loops";
+import { notificationKeys } from "@/systems/notifications";
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   deriveAttentionBadges,
@@ -21,6 +23,8 @@ import {
   terminalInputRequestsQuery,
   terminalScope,
   terminalScopeKey,
+  useTerminalCatalogLive,
+  useTerminalCatalogStream,
 } from "@/systems/terminal";
 import {
   useActiveWorkspace,
@@ -35,6 +39,7 @@ import { useBellNotifications } from "./use-bell-notifications";
 
 import { useAttentionPolicy } from "./use-attention-policy";
 import { useAttentionSummary, type OsAttentionSummaryModel } from "./use-attention-summary";
+import { useTerminalInputWaiting } from "./use-terminal-input-waiting";
 import { useFocusedWorktreeReadScopeId } from "./use-worktree-scope";
 
 const ATTENTION_REFETCH_INTERVAL_MS = 5_000;
@@ -43,6 +48,7 @@ export interface OsAttentionModel {
   badges: OsAttentionBadges;
   notificationCount: number;
   notificationTotal?: number;
+  notificationsComplete?: boolean;
   notificationSnapshot?: string;
   acknowledging?: boolean;
   acknowledgementError?: string | null;
@@ -97,10 +103,12 @@ export function useOsAttention(
     ...(terminal.badge === undefined ? {} : { terminal: terminal.badge }),
   };
   const notifications = useBellNotifications(policy.mutedWorkspaceIds);
+  useTerminalInputWaiting(notifications.sections);
   return {
     badges,
     notificationCount: notifications.count,
     notificationTotal: notifications.total,
+    notificationsComplete: notifications.complete,
     notificationSnapshot: notifications.snapshot,
     acknowledging: notifications.pending,
     acknowledgementError: notifications.error,
@@ -161,6 +169,20 @@ function useSessionAttentionSources({
   };
 }
 
+/** The bell polls. A change in the open terminal requests makes it read at once. */
+function useBellReread(openRequests: string | undefined): void {
+  const queryClient = useQueryClient();
+  const readRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (openRequests === undefined || readRef.current === openRequests) return;
+    const first = readRef.current === undefined;
+    readRef.current = openRequests;
+    // The bell's own first read covers what was open at the start.
+    if (first) return;
+    void queryClient.invalidateQueries({ queryKey: notificationKeys.attentionRoot() });
+  }, [openRequests, queryClient]);
+}
+
 function useTerminalAttentionSources({
   documentVisible,
   terminalApprovals,
@@ -173,11 +195,20 @@ function useTerminalAttentionSources({
   const profile = useProfileReadScope();
   const enabled = workspaceId !== null;
   const terminalReadScope = terminalScope(workspaceId ?? "", profile.destination);
+  // One shared stream for the focused scope, so a prompt reaches the bell also while the app is
+  // hidden and no window shows its session. Polling covers the time without an open stream.
+  useTerminalCatalogStream({
+    workspaceId: workspaceId ?? "",
+    profileKey: profile.destination,
+    enabled: enabled && profile.destination !== "",
+  });
+  const live = useTerminalCatalogLive(terminalReadScope);
   const terminalRequests = useQuery({
     ...terminalInputRequestsQuery(terminalReadScope),
     enabled,
-    refetchInterval: documentVisible ? ATTENTION_REFETCH_INTERVAL_MS : false,
+    refetchInterval: documentVisible && !live ? ATTENTION_REFETCH_INTERVAL_MS : false,
   });
+  useBellReread(terminalRequests.data?.pending.map(request => request.id).join(" "));
   const ready =
     enabled &&
     !terminalRequests.isError &&

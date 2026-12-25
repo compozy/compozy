@@ -81,7 +81,7 @@ func TestStreamSessionHandlerPollsForNewEvents(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
+		"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -117,7 +117,7 @@ func TestStreamSessionHandlerStopsWhenSessionIsAlreadyStopped(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
+		"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -165,7 +165,7 @@ func TestStreamSessionHandlerEmitsTerminalErrorWhenTranscriptInitializationFails
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/workspaces/ws-workspace/sessions/sess-123/stream",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stream",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -193,8 +193,16 @@ func TestStreamLogsPollsForNewEvents(t *testing.T) {
 	homePaths := newTestHomePaths(t)
 	done := make(chan struct{})
 	callCount := 0
+	headCalls := 0
 	recorder := httptest.NewRecorder()
 	observer := stubObserver{
+		EventSequenceHeadFn: func(context.Context) (int64, error) {
+			headCalls++
+			if headCalls == 1 {
+				return 1, nil
+			}
+			return 2, nil
+		},
 		QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
 			callCount++
 			timestamp := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
@@ -243,7 +251,7 @@ func TestStreamLogsPollsForNewEvents(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/logs/stream?workspace_id=ws-workspace",
+		"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -304,7 +312,12 @@ func TestStreamLogsResumePages(t *testing.T) {
 		handlers := newTestHandlers(t, &stubSessionManager{}, observer, newTestHomePaths(t))
 		handlers.setStreamDone(done)
 		recorder := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/logs/stream?limit=1", http.NoBody)
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"http://127.0.0.1/api/logs/stream?limit=1",
+			http.NoBody,
+		)
 		req.Header.Set("Last-Event-ID", boundary.Format(time.RFC3339Nano)+"|legacy-id")
 		newTestRouter(t, handlers).ServeHTTP(recorder, req)
 
@@ -329,9 +342,16 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		homePaths := newTestHomePaths(t)
 		done := make(chan struct{})
 		callCount := 0
+		headCalls := 0
 		boundary := time.Date(2026, 4, 3, 12, 0, 1, 0, time.UTC)
 		observer := stubObserver{
-			EventSequenceHeadFn: func(context.Context) (int64, error) { return 40, nil },
+			EventSequenceHeadFn: func(context.Context) (int64, error) {
+				headCalls++
+				if headCalls == 1 {
+					return 40, nil
+				}
+				return 41, nil
+			},
 			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
 				callCount++
 				if query.Limit <= 0 || query.Limit > 500 || query.AfterSequence != 40 || !query.Forward {
@@ -356,7 +376,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?workspace_id=ws-workspace&replay=false",
+			"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -378,7 +398,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 
 		homePaths := newTestHomePaths(t)
 		done := make(chan struct{})
-		heads := []int64{40, 55}
+		heads := []int64{40, 55, 56}
 		headCalls := 0
 		var afterSequences []int64
 		observer := stubObserver{
@@ -406,7 +426,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?component=profile&replay=false",
+			"http://127.0.0.1/api/logs/stream?component=profile&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -442,7 +462,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?workspace_id=ws-workspace&replay=false",
+			"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -485,7 +505,7 @@ func TestStreamLogsCarriesHarnessLifecyclePayloads(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/logs/stream?workspace_id=ws-workspace&session_id=sess-harness",
+		"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace&session_id=sess-harness",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -521,8 +541,16 @@ func TestStreamLogsCarriesProfileLifecyclePayloads(t *testing.T) {
 		homePaths := newTestHomePaths(t)
 		done := make(chan struct{})
 		doneOnce := sync.OnceFunc(func() { close(done) })
+		headCalls := 0
 		var capturedQuery store.EventSummaryQuery
 		observer := stubObserver{
+			EventSequenceHeadFn: func(context.Context) (int64, error) {
+				headCalls++
+				if headCalls == 1 {
+					return 0, nil
+				}
+				return 1, nil
+			},
 			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
 				capturedQuery = query
 				if query.Limit == 1 && !query.Forward {
@@ -549,7 +577,7 @@ func TestStreamLogsCarriesProfileLifecyclePayloads(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?component=profile&replay=false",
+			"http://127.0.0.1/api/logs/stream?component=profile&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)

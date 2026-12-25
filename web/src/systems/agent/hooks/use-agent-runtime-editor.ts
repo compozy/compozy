@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import type { AgentPayload } from "../types";
@@ -46,6 +48,8 @@ export interface UseAgentRuntimeEditorResult {
 }
 
 function useAgentRuntimeProviders(agent: AgentPayload | undefined, workspaceId: string | null) {
+  const locale = useLocale();
+
   const settingsProviders = useSettingsProviders();
   const workspaceDetail = useWorkspace(workspaceId ?? "", {
     enabled: workspaceId !== null,
@@ -59,10 +63,13 @@ function useAgentRuntimeProviders(agent: AgentPayload | undefined, workspaceId: 
     : settingsProviders.isLoading;
   const providerSourceError = useWorkspaceProviders
     ? workspaceDetail.error
-      ? describeError("Couldn't load workspace providers", workspaceDetail.error)
+      ? describeError(
+          m.agent_couldnt_load_workspace_providers({}, { locale }),
+          workspaceDetail.error
+        )
       : null
     : settingsProviders.error
-      ? describeError("Couldn't load providers", settingsProviders.error)
+      ? describeError(m.agent_couldnt_load_providers({}, { locale }), settingsProviders.error)
       : null;
 
   return {

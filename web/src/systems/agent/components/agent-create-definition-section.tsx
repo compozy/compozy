@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { Bot } from "@compozy/ui/icons";
@@ -36,16 +38,18 @@ export function AgentCreateDefinitionSection({
   onDraftChange,
   children,
 }: AgentCreateDefinitionSectionProps) {
+  const locale = useLocale();
+
   return (
     <FormSection
       data-testid="agent-create-definition"
-      help="Name and instructions are required. Everything else uses the project defaults."
+      help={m.agent_name_and_instructions_are_required_everything_else_uses({}, { locale })}
       icon={Bot}
-      title="Basics"
+      title={m.agent_basics({}, { locale })}
     >
       <Field data-invalid={Boolean(errors.name)}>
         <FieldLabel htmlFor="agent-create-name">
-          Agent name
+          {m.agent_agent_name({}, { locale })}
           <RequiredMark />
         </FieldLabel>
         <Input
@@ -64,12 +68,11 @@ export function AgentCreateDefinitionSection({
       <Field data-invalid={Boolean(errors.prompt)}>
         <FieldHeader>
           <FieldLabel htmlFor="agent-create-prompt">
-            Instructions
+            {m.agent_instructions({}, { locale })}
             <RequiredMark />
           </FieldLabel>
-          <HelpTip label="About instructions">
-            What the agent is responsible for, its limits, and when it should hand off to you. Every
-            session with this agent starts from these instructions.
+          <HelpTip label={m.agent_about_instructions({}, { locale })}>
+            {m.agent_what_the_agent_is_responsible_for_its_limits({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <Textarea
@@ -78,7 +81,7 @@ export function AgentCreateDefinitionSection({
           data-testid="agent-create-prompt"
           id="agent-create-prompt"
           onChange={event => onDraftChange({ ...draft, prompt: event.target.value })}
-          placeholder="You are responsible for release readiness..."
+          placeholder={m.agent_you_are_responsible_for_release_readiness({}, { locale })}
           value={draft.prompt}
         />
         <FieldError data-testid="agent-create-prompt-error">{errors.prompt}</FieldError>

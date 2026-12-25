@@ -6,7 +6,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	d.config = state.cfg
+	d.config = *state.currentConfig()
 	d.logger = state.logger
 	d.closeLogger = state.closeLogger
 	d.booting = false
@@ -17,6 +17,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 		registry:              state.registry,
 		profiles:              state.profiles,
 		runtimeWorkers:        state.runtimeWorkers,
+		browser:               state.browser,
 		terminals:             state.terminals,
 		situationContext:      state.situationContext,
 		standingContext:       state.standingContext,
@@ -24,6 +25,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 		sessionWakeBridge:     state.sessionWakeBridge,
 		sessionMonitors:       state.sessionMonitors,
 		sessionProcesses:      state.sessionProcesses,
+		sessionSearch:         state.sessionSearch,
 		loops:                 state.loops,
 		spawnReaper:           state.spawnReaper,
 		toolRegistry:          state.toolRegistry,
@@ -52,7 +54,9 @@ func (d *Daemon) publishBootState(state *bootState) {
 		skillsRegistry:        state.skillsRegistry,
 		modelCatalog:          state.modelCatalog,
 		mcpStdioPool:          state.mcpStdioPool,
+		mcpRemoteSessions:     state.mcpRemoteSessions,
 		providerUsage:         state.providerUsage,
+		providerAdapters:      state.providerAdapters,
 		marketplace:           state.marketplace,
 		voiceModels:           state.voiceModels,
 		skillsCancel:          state.skillsCancel,

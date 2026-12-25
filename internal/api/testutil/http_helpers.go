@@ -3,10 +3,22 @@ package testutil
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
+
+// NewRequest targets the local API for relative paths and preserves explicit request hosts.
+func NewRequest(t testing.TB, method, path string, body io.Reader) *http.Request {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), method, path, body)
+	if strings.HasPrefix(path, "/") {
+		req.Host = "127.0.0.1"
+	}
+	return req
+}
 
 func PerformRequest(t *testing.T, engine http.Handler, method, path string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
@@ -22,12 +34,7 @@ func PerformRequestWithHeaders(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequestWithContext(
-		t.Context(),
-		method,
-		path,
-		bytes.NewReader(body),
-	)
+	req := NewRequest(t, method, path, bytes.NewReader(body))
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -8,6 +8,9 @@ browse the project tree, read any file with syntax highlighting, search by name 
 review what a session changed against its base branch. Everything is read-only. CompozyOS never
 writes to the project from these views.
 
+You can also open a project's HTML page and use it, keep several files open in tabs, and add a file
+or selected lines to a session's message.
+
 These views live in two places:
 
 - **The Files app** in the dock opens a project's files in their own window: the tree, a file
@@ -18,29 +21,31 @@ These views live in two places:
 
 A file path in an assistant message is a link. A plain click opens it in the project's Files app,
 as a tab beside the session, on the session's root and at the path's line, in the browser and in
-the desktop app alike. In the desktop app, **Open in** sends the file to an installed
-editor or reveals it in Finder.
+the desktop app alike. In the desktop app, **Open in** sends the file to an installed editor, a
+terminal, or its default app, or reveals it in Finder.
 
 ## Choose a path
 
-| Goal                                                        | Start here                                 |
-| ----------------------------------------------------------- | ------------------------------------------ |
-| Review a session's work from the transcript to the diff     | [Tutorial](/docs/files/tutorial)           |
-| Compare a branch with its base, or check uncommitted edits  | [Review panel](/docs/files/review-panel)   |
-| Understand what the viewer shows for each kind of file      | [File viewer](/docs/files/file-viewer)     |
-| Jump to a file by name or search text across the project    | [Search files](/docs/files/search)         |
-| Browse a project or worktree without opening a session      | [Files app](/docs/files/files-app)         |
-| Send a file to Cursor, VS Code, Zed, or another desktop app | [Open in another app](/docs/files/open-in) |
+| Goal                                                        | Start here                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------ |
+| Review a session's work from the transcript to the diff     | [Tutorial](/docs/files/tutorial)                             |
+| Compare a branch with its base, or check uncommitted edits  | [Review panel](/docs/files/review-panel)                     |
+| Understand what the viewer shows for each kind of file      | [File viewer](/docs/files/file-viewer)                       |
+| Jump to a file by name or search text across the project    | [Search files](/docs/files/search)                           |
+| Browse a project or worktree without opening a session      | [Files app](/docs/files/files-app)                           |
+| Run a project's HTML page and see it change                 | [HTML pages](/docs/files/file-viewer#html-pages)             |
+| Give a file or selected lines to a session                  | [Add to chat](/docs/files/files-app#add-a-file-to-a-session) |
+| Send a file to Cursor, VS Code, Zed, or another desktop app | [Open in another app](/docs/files/open-in)                   |
 
 ## What stays private
 
 These views read only inside a registered project or one of its worktrees. Responses use paths
 relative to that root, never absolute host paths, and the `.git` folder is never served.
 
-- **Sensitive files** such as `.env`, `.env.*`, private keys, and other credential files show a
-  **Sensitive file** notice instead of their contents. **Show contents** reveals one file for that
-  view only. `.env.example`, `.env.sample`, and `.env.template` are ordinary files. A symlink that
-  points to a sensitive file is treated the same way.
+- **Sensitive files**, such as private keys and other credential files, show a **Sensitive file**
+  notice instead of their contents. **Show contents** reveals one file for that view only. The
+  [list below](#sensitive-file-names) has each name. A symlink that points to a sensitive file is
+  treated the same way.
 - **Search** never returns matches from sensitive files. It reports how many it skipped.
 - **User-scope sessions** have no project, so they have no Review panel. Paths in their messages
   stay plain text.
@@ -52,6 +57,21 @@ relative to that root, never absolute host paths, and the `.git` folder is never
   client, can choose **Show contents**.
 </OperatorNote>
 
+### Sensitive file names
+
+CompozyOS knows a sensitive file by its name, in uppercase or lowercase. It does not examine the
+contents, so a secret in a file with another name shows as usual.
+
+| Kind                | Names                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment files   | `*.env`, `.env.*`, `.envrc`, `.dev.vars`                                                                                                                                              |
+| Keys and key stores | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`                                                        |
+| Tool logins         | `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.htpasswd`, `.vault-token`, `.cargo/credentials`, `.cargo/credentials.toml`, `.gem/credentials`             |
+| Cloud logins        | `.aws/credentials`, `credentials.json`, `application_default_credentials.json`, `client_secret_*.json`, `service-account*.json`, `serviceAccountKey.json`, `*firebase-adminsdk*.json` |
+| Infrastructure      | `*.tfvars`, `*.tfvars.json`, `*.tfstate`, `*.tfstate.*backup`, `.terraformrc`, `kubeconfig`, `.kube/config`, `.docker/config.json`                                                    |
+
+`.env.example`, `.env.sample`, and `.env.template` are ordinary files.
+
 ## For agents and scripts
 
 The views read the same daemon routes that scripts can call. Twelve `GET` operations under
@@ -59,6 +79,9 @@ The views read the same daemon routes that scripts can call. Twelve `GET` operat
 session changes. Each has a project form (with an optional `worktree_id`) and a session form. See
 the generated [Workspaces API reference](/docs/api/workspaces) for parameters and response shapes.
 HTTP and UDS expose the same handlers, and the TypeScript and Go clients include them.
+
+The live preview of an HTML file has its own HTTP routes, for a browser on this computer. See
+[Preview an HTML page from a script](/docs/files/files-app#preview-an-html-page-from-a-script).
 
 Session changes are also available from the terminal and to agents:
 

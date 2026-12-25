@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, type ReactNode } from "react";
 
 import { TranscriptDisclosure, cn } from "@compozy/ui";
@@ -67,6 +69,8 @@ function ChangedFileRow({
   /** Opens Changes at this file (US-005.AC-6); absent for a session without a file root. */
   onOpen?: (path: string) => void;
 }) {
+  const locale = useLocale();
+
   const { dir, name } = splitPath(file.path);
   const statId = useId();
   const body = (
@@ -98,7 +102,11 @@ function ChangedFileRow({
     <button
       type="button"
       data-testid="changed-file-row"
-      aria-label={dir ? `Review changes in ${name} (${dir})` : `Review changes in ${name}`}
+      aria-label={
+        dir
+          ? m.web_chat_review_changes_in_name_dir({ name, dir }, { locale })
+          : m.web_chat_review_changes_in_name({ name }, { locale })
+      }
       aria-describedby={statId}
       className={cn(
         ROW_CLASS,
@@ -127,6 +135,8 @@ export function SessionChangedFilesRowView({
   /** Opens the session's Changes at a file; absent where there is no file root. */
   onOpenFile?: (path: string) => void;
 }) {
+  const locale = useLocale();
+
   const fileCount = row.files.length;
   const visibleFiles = row.files.slice(0, CHANGED_FILES_VISIBLE_CAP);
   const hiddenCount = fileCount - visibleFiles.length;
@@ -141,7 +151,10 @@ export function SessionChangedFilesRowView({
         icon={<FileText aria-hidden="true" className="size-3 shrink-0 text-subtle" />}
         label={
           <>
-            Edited {fileCount} {fileCount === 1 ? "file" : "files"}
+            {(fileCount === 1 ? m.web_chat_edit_one : m.web_chat_edit_many)(
+              { count: fileCount.toLocaleString(locale) },
+              { locale }
+            )}
           </>
         }
         trailing={<DiffStat additions={row.additions} deletions={row.deletions} />}
@@ -169,7 +182,8 @@ export function SessionChangedFilesRowView({
             ))}
             {hiddenCount > 0 ? (
               <span className="min-h-transcript-row content-center text-transcript-meta text-subtle">
-                +{hiddenCount} more
+                +{hiddenCount}
+                {m.web_chat_more({}, { locale })}
               </span>
             ) : null}
           </>

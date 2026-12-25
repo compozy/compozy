@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { UserRound } from "@compozy/ui/icons";
 
@@ -12,7 +14,7 @@ import {
   type SymbolValue,
 } from "@compozy/ui";
 
-import { NAME_REQUIRED_MESSAGE, PROFILE_SEPARATION_LINE } from "../lib/profile-copy";
+import { nameRequiredMessage, profileSeparationLine } from "../lib/profile-copy";
 import { starterIdentity } from "../lib/profile-identity";
 import type { ProfileIconCatalogViewModel } from "../hooks/use-profile-icon-catalog";
 import { ProfileIdentityFields } from "./profile-identity-fields";
@@ -47,6 +49,7 @@ export function ProfileCreateDialog({
   initialName = "",
   onCreate,
 }: ProfileCreateDialogProps) {
+  const locale = useLocale();
   const [name, setName] = useState(initialName);
   const [identity, setIdentity] = useState<{
     color: string;
@@ -68,7 +71,7 @@ export function ProfileCreateDialog({
     if (!identity.colorValid) return;
     const trimmed = name.trim();
     if (trimmed === "") {
-      setLocalError(NAME_REQUIRED_MESSAGE);
+      setLocalError(nameRequiredMessage(locale));
       return;
     }
     setLocalError(null);
@@ -84,19 +87,20 @@ export function ProfileCreateDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={dialogShellClass("sm")}
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
         data-testid="profile-create-dialog"
         showCloseButton={false}
+        unframed
         onKeyDown={event => {
           // Frimousse handles arrow navigation at document level.
           if (event.key.startsWith("Arrow")) event.preventBaseUIHandler();
         }}
       >
         <EntityDialogHeader
-          eyebrow="Profiles"
+          eyebrow={m.profiles_profiles({}, { locale })}
           icon={UserRound}
           onClose={isPending ? undefined : () => onOpenChange(false)}
-          title="Create profile"
+          title={m.profiles_create_profile({}, { locale })}
         />
         <EntityDialogBody>
           <ProfileIdentityFields
@@ -117,11 +121,11 @@ export function ProfileCreateDialog({
         </EntityDialogBody>
         <EntityDialogFooter
           cancelTestId="profile-create-cancel"
-          hint={PROFILE_SEPARATION_LINE}
+          hint={profileSeparationLine(locale)}
           isSaving={isPending}
           onCancel={() => onOpenChange(false)}
           onPrimary={submit}
-          primaryLabel="Create"
+          primaryLabel={m.profiles_create({}, { locale })}
           primaryDisabled={!identity.colorValid}
           primaryTestId="profile-create-confirm"
         />

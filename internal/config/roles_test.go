@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	speedpkg "github.com/compozy/compozy/internal/speed"
+	shellquote "github.com/kballard/go-shellquote"
 )
 
 func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
@@ -126,6 +127,46 @@ func TestRolesConfigValidateEnforcesBoundsAndRoutes(t *testing.T) {
 			t.Fatalf("ParseLaunchCommand(tilde) env = %#v, want the literal ~ value", literal.Environment)
 		}
 	})
+
+	for _, tc := range []struct {
+		name    string
+		goos    string
+		command string
+		want    []string
+	}{
+		{
+			name: "keep the separators of an unquoted Windows path", goos: "windows",
+			command: `C:\Users\ada\codex-acp.cmd acp --home=D:\work\`,
+			want:    []string{`C:\Users\ada\codex-acp.cmd`, "acp", `--home=D:\work\`},
+		},
+		{
+			name: "keep escapes and quotes on Windows", goos: "windows",
+			command: `C:\Program\ Files\agent.exe "C:\My Tools\a.txt" 'D:\x y' C:\\tools say\"hi\"`,
+			want:    []string{`C:\Program Files\agent.exe`, `C:\My Tools\a.txt`, `D:\x y`, `C:\tools`, `say"hi"`},
+		},
+		{
+			name: "split a joined command into the same words on Windows", goos: "windows",
+			command: shellquote.Join(`C:\Tools (x86)\a.exe`, `C:\t[1]\b`, "~me", "$HOME", `\\host\share`),
+			want:    []string{`C:\Tools (x86)\a.exe`, `C:\t[1]\b`, "~me", "$HOME", `\\host\share`},
+		},
+		{
+			name: "keep the POSIX rules on other systems", goos: "linux",
+			command: `/opt/my\ tools/agent a\b`,
+			want:    []string{"/opt/my tools/agent", "ab"},
+		},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := splitCommandFor(tc.command, tc.goos)
+			if err != nil {
+				t.Fatalf("splitCommandFor() error = %v", err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("splitCommandFor() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 
 	t.Run(
 		"Should validate route commands by parsing only, with no count or length limit",

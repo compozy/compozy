@@ -17,6 +17,16 @@ export const handlers: HttpHandler[] = [
   http.get(`${TERMINALS_PATH}/journal`, () =>
     HttpResponse.json({ entries: JOURNAL_FIXTURES, next: null })
   ),
+  http.get(`${TERMINALS_PATH}/journal/:commandId/output`, ({ params }) =>
+    HttpResponse.json({
+      command_id: params.commandId,
+      content: "src/parse.ts:82:9  Expected a path, received an empty string.",
+      untrusted: true,
+    })
+  ),
+  http.get(`${TERMINALS_PATH}/:terminalId/activity`, () =>
+    HttpResponse.json({ activity: { state: "idle", reasons: [], revision: "shell.1" } })
+  ),
   http.get(`${TERMINALS_PATH}/input-requests`, () =>
     HttpResponse.json({ pending: [PASSWORD_REQUEST], resolved: [] })
   ),

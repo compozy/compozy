@@ -53,14 +53,9 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller
 	}
-	dispatcher := &session.TriageDispatcher{
-		Manager:      manager,
-		Authority:    provider.Instances(),
-		Reports:      provider.InstanceReports(),
-		MaxProposals: cfg.MaxProposals,
-		StopTimeout:  state.cfg.Session.Supervision.StopGrace,
-	}
+	dispatcher := newInstanceTriageDispatcher(state, provider, manager)
 	service, err := heartbeat.NewCheckService(ctx, provider.Instances(), environment, dispatcher, heartbeat.CheckConfig{
+		WakeSnoozes:      proposalWakeSweep(provider.Instances(), manager),
 		AutoAcceptPerDay: cfg.AutoAcceptPerDay, QueueCap: state.cfg.Session.BusyInput.QueueCap,
 		Sources:             hb.Sources,
 		UnattendedTurnLimit: cfg.UnattendedTurnLimit,
@@ -74,6 +69,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		Timeout:             cfg.TriageTimeout,
 		MaxConcurrent:       hb.MaxConcurrentTriage,
 		BatchSize:           hb.MaxWakesPerCycle,
+		AgentSlotAvailable:  manager.AgentSlotAvailable,
 	}, d.now)
 	if err != nil {
 		return fmt.Errorf("daemon: create proactive checks: %w", err)
@@ -85,7 +81,11 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	})
 	service.SetPauseHandler(state.agentInstances.Service.ApplyPause)
 	if err := service.Recover(ctx); err != nil {
-		return errors.Join(err, service.Shutdown(ctx))
+		if ctx.Err() != nil {
+			return errors.Join(err, service.Shutdown(context.WithoutCancel(ctx)))
+		}
+		// The checks retry on each maintenance tick, so one interrupted check does not stop the daemon.
+		state.logger.Error("daemon: proactive check recovery failed; continuing without blocking boot", "error", err)
 	}
 	state.agentInstances.Checks = service
 	state.agentInstances.CheckSettings = service
@@ -93,6 +93,19 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	state.setProactiveChecks(service)
 	cleanup.add(service.Shutdown)
 	return nil
+}
+
+func newInstanceTriageDispatcher(
+	state *bootState, provider instanceRepositoryProvider, manager *session.Manager,
+) *session.TriageDispatcher {
+	return &session.TriageDispatcher{
+		Manager:      manager,
+		Authority:    provider.Instances(),
+		Reports:      provider.InstanceReports(),
+		Dispositions: provider.Instances().TriageDispositions,
+		MaxProposals: state.cfg.Agents.AlwaysOn.MaxProposals,
+		StopTimeout:  state.cfg.Session.Supervision.StopGrace,
+	}
 }
 
 func bindInstanceReportActions(

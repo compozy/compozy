@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -134,7 +136,6 @@ export function useUpdateSettingsGeneral() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateGeneralRequest) => updateSettingsGeneral(body),
     onSuccess: recordSettingsMutation,
     onSettled: () => invalidateSection(queryClient, "general"),
@@ -145,7 +146,6 @@ export function useUpdateSettingsPersona() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: ({
       body,
       filter,
@@ -168,7 +168,6 @@ export function useUpdateSettingsRoles() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateRolesRequest) => updateSettingsRoles(body),
     onSuccess: (result, variables) => {
       recordSettingsMutation(result);
@@ -186,7 +185,6 @@ export function useUpdateSettingsSkills() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: ({
       body,
       filter,
@@ -203,7 +201,6 @@ export function useUpdateSettingsAutomation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateAutomationRequest) => updateSettingsAutomation(body),
     onSuccess: recordSettingsMutation,
     onSettled: () => invalidateSection(queryClient, "automation"),
@@ -218,7 +215,6 @@ export function useUpdateSettingsShell() {
   // Optimistic: an Appearance font repaints the whole client at once. Omitted
   // keys are preserved by the daemon, so the cache merges the patch the same way.
   return useMutation({
-    networkMode: "always",
     // One queue: the daemon serializes writes but not their order, so two quick
     // choices must reach it in selection order or the older one could persist.
     scope: { id: "settings-shell" },
@@ -309,7 +305,6 @@ export function useUpdateSettingsObservability() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateObservabilityRequest) => updateSettingsObservability(body),
     onSuccess: recordSettingsMutation,
     onSettled: () => invalidateSection(queryClient, "observability"),
@@ -320,7 +315,6 @@ export function useUpdateSettingsHooksExtensions() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateHooksExtensionsRequest) => updateSettingsHooksExtensions(body),
     onSuccess: recordSettingsMutation,
     onSettled: () =>
@@ -363,10 +357,11 @@ export function useDeleteSettingsProvider() {
  * provider inventory, model catalog, and provider usage.
  */
 export function useSetProviderEnabled() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
-    networkMode: "always",
     mutationFn: ({ name, enabled }: { name: string; enabled: boolean }) =>
       setSettingsProviderEnabled(name, enabled),
     // Here, not per call: a disabled card remounts in its group before a per-call callback runs.
@@ -375,12 +370,20 @@ export function useSetProviderEnabled() {
       const name = result.provider.settings.display_name?.trim() || result.provider.name;
       if (result.apply.next_action === "retry") {
         // Saved to config, but the live apply failed: new sessions still see the old state.
-        toast.warning(`Saved, but couldn't apply ${name} yet`, {
-          description: "New sessions keep the previous setting until it applies.",
-          action: { label: "Retry", onClick: () => mutation.mutate(variables) },
+        toast.warning(m.settings_forms_saved_but_couldnt_apply_name_yet({ name }, { locale }), {
+          description: m.settings_forms_new_sessions_keep_the_previous_setting_until_it(
+            {},
+            { locale }
+          ),
+          action: {
+            label: m.settings_forms_retry({}, { locale }),
+            onClick: () => mutation.mutate(variables),
+          },
         });
       } else if (!variables.enabled) {
-        toast.success(`${name} disabled. Running sessions keep going; new ones can't use it.`);
+        toast.success(
+          m.settings_forms_name_disabled_running_sessions_keep_going_new_ones({ name }, { locale })
+        );
       }
       queryClient.setQueryData<SettingsProviderCollection>(settingsKeys.providersList(), current =>
         current

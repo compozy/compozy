@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft } from "@compozy/ui/icons";
 import type { FormEvent } from "react";
 
@@ -43,6 +45,8 @@ export function SessionContinueDialog({
   onOpenChange,
   placement,
 }: SessionContinueDialogProps) {
+  const locale = useLocale();
+
   const agentScope = isRemoteComputerId(source.computerId)
     ? { computerId: source.computerId, workspace: workspaceId, profile: source.profile_name }
     : undefined;
@@ -78,13 +82,16 @@ export function SessionContinueDialog({
         <EntityDialogHeader
           description={
             model.replaceSource
-              ? "Continue this conversation with another agent. It keeps its place in your session list."
-              : "Start a new session for another agent and keep this session in the list."
+              ? m.session_dialogs_continue_this_conversation_with_another_agent_it_keeps(
+                  {},
+                  { locale }
+                )
+              : m.session_dialogs_start_a_new_session_for_another_agent_and({}, { locale })
           }
-          eyebrow="Operate · Session"
+          eyebrow={m.session_dialogs_operate_session({}, { locale })}
           icon={ArrowRightLeft}
           onClose={() => handleOpenChange(false)}
-          title="Continue with another agent"
+          title={m.session_dialogs_continue_with_another_agent({}, { locale })}
         />
 
         <form className="contents" onSubmit={handleSubmit}>
@@ -95,7 +102,7 @@ export function SessionContinueDialog({
               onRetry={model.retryPreview}
               turnInProgressText={
                 model.replaceSource
-                  ? "Wait for the current turn to finish before you switch agents."
+                  ? m.session_dialogs_wait_for_the_current_turn_to_finish_before({}, { locale })
                   : undefined
               }
               view={model.previewView}
@@ -115,7 +122,7 @@ export function SessionContinueDialog({
                 role="status"
               >
                 <Spinner aria-hidden="true" className="size-3" />
-                Switching agents…
+                {m.session_dialogs_switching_agents({}, { locale })}
               </p>
             ) : null}
           </EntityDialogBody>
@@ -123,14 +130,15 @@ export function SessionContinueDialog({
           <EntityDialogFooter
             hint={
               <span className="wrap-anywhere" data-testid="session-continue-source-note">
-                From <b className="font-medium text-fg">{titleOf(source)}</b> ·{" "}
+                {m.session_dialogs_from({}, { locale })}{" "}
+                <b className="font-medium text-fg">{titleOf(source)}</b> ·{" "}
                 <AgentIdentityLabel agentScope={agentScope} name={source.agent_name} />
               </span>
             }
             isSaving={model.isSubmitting}
             onCancel={() => handleOpenChange(false)}
             primaryDisabled={!model.canSubmit}
-            primaryLabel="Continue"
+            primaryLabel={m.session_dialogs_continue({}, { locale })}
             primaryTestId="session-continue-submit"
             primaryType="submit"
           />

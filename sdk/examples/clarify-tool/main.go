@@ -11,6 +11,7 @@ import (
 type askInput struct {
 	Question string   `json:"question"`
 	Choices  []string `json:"choices,omitempty"`
+	Multiple bool     `json:"multiple,omitempty"`
 }
 
 const schemaTypeKey = "type"
@@ -22,9 +23,10 @@ var askInputSchema = map[string]any{
 		"question": map[string]any{schemaTypeKey: "string", "minLength": 1},
 		"choices": map[string]any{
 			schemaTypeKey: "array",
-			"maxItems":    4,
+			"maxItems":    8,
 			"items":       map[string]any{schemaTypeKey: "string", "minLength": 1},
 		},
+		"multiple": map[string]any{schemaTypeKey: "boolean", "default": false},
 	},
 	"additionalProperties": false,
 }
@@ -64,6 +66,7 @@ func ask(ctx context.Context, request compozysdk.ToolRequest[askInput]) (compozy
 	answer, err := request.AskClarification(ctx, compozysdk.ClarifyQuestion{
 		Question: request.Input.Question,
 		Choices:  request.Input.Choices,
+		Multiple: request.Input.Multiple,
 	})
 	if err != nil {
 		return compozysdk.ToolResult{}, fmt.Errorf("ask operator: %w", err)

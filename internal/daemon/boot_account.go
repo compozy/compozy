@@ -18,12 +18,18 @@ func WithAccountOptions(options ...account.Option) Option {
 	return func(d *Daemon) { d.accountOptions = append(d.accountOptions, options...) }
 }
 
+// WithCloudClientOptions configures the daemon's Compozy Cloud client.
+func WithCloudClientOptions(options ...cloudclient.Option) Option {
+	return func(d *Daemon) { d.cloudClientOptions = append(d.cloudClientOptions, options...) }
+}
+
 func (d *Daemon) bootAccount(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
 	store, ok := state.registry.(account.Store)
 	if !ok {
 		return nil
 	}
-	cloud, err := cloudclient.New(cloudclient.WithClock(d.remoteAuthTime))
+	cloudOptions := append([]cloudclient.Option{cloudclient.WithClock(d.remoteAuthTime)}, d.cloudClientOptions...)
+	cloud, err := cloudclient.New(cloudOptions...)
 	if err != nil {
 		return fmt.Errorf("daemon: configure Compozy Cloud: %w", err)
 	}
@@ -83,7 +89,9 @@ func (d *Daemon) signInToolAdmission(scope tools.Scope, id tools.ToolID) error {
 }
 
 func (s *bootState) admitBootWork(ctx context.Context, work func(context.Context) error) error {
-	if s.runtimeWorkers.account.AdmitNewWork() != nil {
+	// The deferred queue runs after the serial boot steps. Once work enters it,
+	// later steps must not overtake that work if sign-in completes during boot.
+	if len(s.signInDeferred) != 0 || s.runtimeWorkers.account.AdmitNewWork() != nil {
 		s.signInDeferred = append(s.signInDeferred, work)
 		return nil
 	}

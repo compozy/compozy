@@ -288,7 +288,7 @@ func (g *HeartbeatRepo) ListHeartbeatWakeEvents(
 		store.SessionWorkspaceClause(query.WorkspaceID),
 		store.StringClause("agent_name", query.AgentName),
 		store.StringClause("session_id", query.SessionID),
-		store.StringClause("source", string(query.Source)),
+		store.StringClause(loopRuntimeSourcePayloadKey, string(query.Source)),
 		store.StringClause("result", string(query.Result)),
 		store.StringClause("reason", string(query.Reason)),
 	)
@@ -344,7 +344,7 @@ func (g *HeartbeatRepo) SweepHeartbeatWakeEvents(ctx context.Context, cutoff tim
 	if err != nil {
 		return 0, fmt.Errorf("store: find expired heartbeat wake events: %w", err)
 	}
-	if !expired {
+	if !expired.Bool {
 		return 0, nil
 	}
 	var affected int64
@@ -357,7 +357,10 @@ func (g *HeartbeatRepo) SweepHeartbeatWakeEvents(ctx context.Context, cutoff tim
 			affected, sweepErr = sqlcgen.New(tx).SweepHeartbeatWakeEvents(ctx, sqlcgen.SweepHeartbeatWakeEventsParams{
 				Cutoff: store.FormatTimestamp(cutoff), RowLimit: int64(limit),
 			})
-			return sweepErr
+			if sweepErr != nil {
+				return sweepErr
+			}
+			return sqlcgen.New(tx).SweepHeartbeatSourceOutcomes(ctx, store.FormatTimestamp(cutoff))
 		},
 	)
 	if err != nil {

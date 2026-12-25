@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -208,7 +206,7 @@ func newConfigGetCommand(deps commandDeps) *cobra.Command {
 					Path: path, Value: value, Redacted: configValueContainsRedaction(value),
 				}))
 			}
-			return fmt.Errorf("cli: config path %q not found", path)
+			return cliErrorf("cli: config path %q not found", path)
 		},
 	}
 	cmd.Flags().
@@ -327,7 +325,7 @@ func validateSkillSourceConfigValue(scope compozyconfig.WriteScope, path []strin
 	}
 	values, ok := value.([]string)
 	if !ok {
-		return fmt.Errorf("cli: config set %q expects a string slice payload, got %T", strings.Join(path, "."), value)
+		return cliErrorf(configStringSliceExpected, strings.Join(path, "."), value)
 	}
 	settings := compozyconfig.SkillsConfig{}
 	if path[1] == skillSourcesField {
@@ -362,7 +360,7 @@ func runLoopInputConfigSet(
 		contract.PutLoopInputDefaultRequest{Scope: scope, Value: value},
 	)
 	if err != nil {
-		return fmt.Errorf("cli: set Loop input default: %w", err)
+		return wrapCLIError("cli: set Loop input default", err)
 	}
 	lifecycle := classifyConfigSetLifecycle(path)
 	record := configSetRecordForLocalWrite(path, response.Value, target, false, lifecycle)
@@ -410,7 +408,7 @@ func setConfigOverlayValue(
 			return editor.SetTable(path, table)
 		}
 		if kind == configSetTable {
-			return fmt.Errorf("cli: config path %q requires an object", strings.Join(path, "."))
+			return cliErrorf("cli: config path %q requires an object", strings.Join(path, "."))
 		}
 	}
 	return editor.SetValueAtTarget(homePaths, target, path, value)

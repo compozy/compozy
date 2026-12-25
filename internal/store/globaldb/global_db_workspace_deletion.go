@@ -122,11 +122,17 @@ func deleteWorkspaceTx(ctx context.Context, queries *sqlcgen.Queries, workspaceI
 	}); err != nil {
 		return fmt.Errorf("store: archive instances for workspace %q: %w", workspaceID, err)
 	}
+	if err := queries.DeleteFinishedToolProcessesByWorkspace(ctx, workspaceID); err != nil {
+		return fmt.Errorf("store: delete process records for workspace %q: %w", workspaceID, err)
+	}
 	if err := queries.DeleteSessionsByWorkspace(ctx, workspaceID); err != nil {
 		return fmt.Errorf("store: delete stopped sessions for workspace %q: %w", workspaceID, err)
 	}
 	if _, err := queries.DeleteIngressBindingsByWorkspace(ctx, store.SQLNullString(workspaceID)); err != nil {
 		return fmt.Errorf("store: delete ingress bindings for workspace %q: %w", workspaceID, err)
+	}
+	if err := queries.DeleteCasesByWorkspace(ctx, workspaceID); err != nil {
+		return fmt.Errorf("store: delete cases for workspace %q: %w", workspaceID, err)
 	}
 	affected, err := queries.DeleteWorkspace(ctx, workspaceID)
 	if err != nil {

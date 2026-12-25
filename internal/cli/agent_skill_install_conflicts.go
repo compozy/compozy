@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -58,7 +56,11 @@ func newAgentSkillInstallConflictCommand(deps commandDeps) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, agentSkillInstallConflictTable(result.Conflicts))
+		return writeInstanceResult(
+			cmd,
+			result,
+			func() string { return agentSkillInstallConflictTable(result.Conflicts) },
+		)
 	}
 	var keep string
 	resolve := &cobra.Command{
@@ -70,7 +72,7 @@ func newAgentSkillInstallConflictCommand(deps commandDeps) *cobra.Command {
 	resolve.Flags().StringVar(&keep, "keep", "", "current (the edited version) or previous")
 	resolve.RunE = func(cmd *cobra.Command, args []string) error {
 		if keep != "current" && keep != "previous" {
-			return errors.New("--keep must be current or previous")
+			return cliErrorf("--keep must be current or previous")
 		}
 		client, query, err := agentSkillInstallConflictsScope(cmd, deps)
 		if err != nil {
@@ -80,7 +82,7 @@ func newAgentSkillInstallConflictCommand(deps commandDeps) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, agentSkillInstallConflictResolvedText(result))
+		return writeInstanceResult(cmd, result, func() string { return agentSkillInstallConflictResolvedText(result) })
 	}
 	root.AddCommand(list, resolve)
 	return root
@@ -96,7 +98,7 @@ func agentSkillInstallConflictsScope(
 	}
 	client, ok := base.(agentSkillInstallConflictsClient)
 	if !ok {
-		return nil, nil, errors.New("cli: skill install conflicts unavailable")
+		return nil, nil, cliErrorf("cli: skill install conflicts unavailable")
 	}
 	scope, err := agentQueryFromCommand(cmd, deps, base)
 	if err != nil {
@@ -114,9 +116,18 @@ func agentSkillInstallConflictTable(conflicts []contract.AgentSkillInstallConfli
 	for _, conflict := range conflicts {
 		since := ""
 		if conflict.Since != nil {
-			since = conflict.Since.UTC().Format(time.RFC3339)
+			since = humanTimestamp(conflict.Since.UTC())
 		}
-		rows = append(rows, []string{conflict.OpID, conflict.Skill, conflict.Action, conflict.State, since})
+		rows = append(
+			rows,
+			[]string{
+				conflict.OpID,
+				conflict.Skill,
+				humanState("skill_conflict.", conflict.Action),
+				humanLabel(conflict.State),
+				since,
+			},
+		)
 	}
 	var text strings.Builder
 	text.WriteString(renderHumanTable("", []string{"OP", "SKILL", "ACTION", cliStateHeader, "SINCE"}, rows) + "\n")
@@ -129,19 +140,23 @@ func agentSkillInstallConflictTable(conflicts []contract.AgentSkillInstallConfli
 }
 
 func agentSkillRetainedCopyText(path string) string {
-	return fmt.Sprintf("another edited copy found during the conflict is kept in %s/.", path)
+	return fmt.Sprintf(humanLabel("another edited copy found during the conflict is kept in %s/."), path)
 }
 
 func agentSkillInstallConflictResolvedText(result contract.AgentSkillInstallConflictResolveResponse) string {
 	if result.AlreadyResolved {
-		return fmt.Sprintf("%s was already resolved with --keep %s.\n", result.OpID, result.Keep)
+		return fmt.Sprintf(humanLabel("%s was already resolved with --keep %s.\n"), result.OpID, result.Keep)
 	}
-	text := fmt.Sprintf("Kept the current %s and discarded the previous copy.\n", result.Skill)
+	text := fmt.Sprintf(humanLabel("Kept the current %s and discarded the previous copy.\n"), result.Skill)
 	if result.Keep == "previous" {
-		text = fmt.Sprintf("Restored the previous %s. The edited copy is in %s/.\n", result.Skill, result.KeptCopy)
+		text = fmt.Sprintf(
+			humanLabel("Restored the previous %s. The edited copy is in %s/.\n"),
+			result.Skill,
+			result.KeptCopy,
+		)
 	}
 	if result.RetainedCopy != "" {
-		text += "Also, " + agentSkillRetainedCopyText(result.RetainedCopy) + "\n"
+		text += humanLabel("Also, ") + agentSkillRetainedCopyText(result.RetainedCopy) + "\n"
 	}
 	return text
 }

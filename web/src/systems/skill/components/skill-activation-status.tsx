@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/skill";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import * as React from "react";
 
@@ -10,10 +13,12 @@ interface SkillActivationPillProps extends Omit<PillProps, "children" | "tone"> 
 }
 
 function SkillActivationPill({ active, ...props }: SkillActivationPillProps) {
+  const locale = useLocale();
+
   return (
     <Pill form="plain" tone={active ? "success" : "warning"} {...props}>
       <Pill.Dot />
-      {active ? "Active" : "Inactive"}
+      {active ? m.skill_active_2({}, { locale }) : m.skill_inactive({}, { locale })}
     </Pill>
   );
 }
@@ -22,11 +27,11 @@ function formatMissing(missing: string[]): string {
   return missing.join(", ");
 }
 
-function formatRequiredContext(label: string, missing: string[]): string {
+function formatRequiredContext(label: string, missing: string[], locale = getLocale()): string {
   const required = formatMissing(missing);
   return required === ""
-    ? `${label} context unavailable`
-    : `${label} context unavailable: ${required}`;
+    ? m.skill_label_context_unavailable({ label }, { locale })
+    : m.skill_label_context_unavailable_required({ label, required }, { locale });
 }
 
 function formatMissingItems(singular: string, plural: string, missing: string[]): string {
@@ -34,23 +39,42 @@ function formatMissingItems(singular: string, plural: string, missing: string[])
   return `${label}: ${formatMissing(missing)}`;
 }
 
-function formatSkillActivationReason(reason: SkillActivationReasonPayload): string {
+function formatSkillActivationReason(
+  reason: SkillActivationReasonPayload,
+  locale = getLocale()
+): string {
   const missing = reason.missing ?? [];
   switch (reason.code) {
     case "platform_mismatch":
-      return formatMissingItems("Required platform", "Required platforms", missing);
+      return formatMissingItems(
+        m.skill_required_platform({}, { locale }),
+        m.skill_required_platforms({}, { locale }),
+        missing
+      );
     case "environment_context_unavailable":
-      return formatRequiredContext("Environment", missing);
+      return formatRequiredContext(m.skill_environment({}, { locale }), missing, locale);
     case "environment_mismatch":
-      return formatMissingItems("Required environment", "Required environments", missing);
+      return formatMissingItems(
+        m.skill_required_environment({}, { locale }),
+        m.skill_required_environments({}, { locale }),
+        missing
+      );
     case "tool_context_unavailable":
-      return formatRequiredContext("Tool", missing);
+      return formatRequiredContext(m.skill_tool({}, { locale }), missing, locale);
     case "missing_tool":
-      return formatMissingItems("Missing tool", "Missing tools", missing);
+      return formatMissingItems(
+        m.skill_missing_tool({}, { locale }),
+        m.skill_missing_tools({}, { locale }),
+        missing
+      );
     case "capability_context_unavailable":
-      return formatRequiredContext("Capability", missing);
+      return formatRequiredContext(m.skill_capability({}, { locale }), missing, locale);
     case "missing_capability":
-      return formatMissingItems("Missing capability", "Missing capabilities", missing);
+      return formatMissingItems(
+        m.skill_missing_capability({}, { locale }),
+        m.skill_missing_capabilities({}, { locale }),
+        missing
+      );
   }
 }
 
@@ -65,14 +89,16 @@ function SkillActivationReasons({
   className,
   ...props
 }: SkillActivationReasonsProps) {
+  const locale = useLocale();
+
   if (reasons.length === 0) return null;
 
   const visibleReasons = density === "compact" ? reasons.slice(0, 1) : reasons;
-  const title = reasons.map(formatSkillActivationReason).join("; ");
+  const title = reasons.map(reason => formatSkillActivationReason(reason, locale)).join("; ");
 
   return (
     <ul
-      aria-label="Inactive reasons"
+      aria-label={m.skill_inactive_reasons({}, { locale })}
       className={cn("min-w-0", density === "full" && "flex flex-col gap-1.5", className)}
       title={title}
       {...props}
@@ -84,8 +110,10 @@ function SkillActivationReasons({
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <span className={cn("min-w-0", density === "compact" ? "truncate" : "break-words")}>
-            {formatSkillActivationReason(reason)}
-            {density === "compact" && reasons.length > 1 ? ` · +${reasons.length - 1} more` : null}
+            {formatSkillActivationReason(reason, locale)}
+            {density === "compact" && reasons.length > 1
+              ? m.skill_count_more({ count: reasons.length - 1 }, { locale })
+              : null}
           </span>
         </li>
       ))}
@@ -94,8 +122,10 @@ function SkillActivationReasons({
 }
 
 function SkillActivationSection({ skill }: { skill: SkillPayload }) {
+  const locale = useLocale();
+
   return (
-    <Section label="Activation">
+    <Section label={m.skill_activation({}, { locale })}>
       <div className="flex min-w-0 flex-col gap-2" data-testid="skill-activation-section">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <SkillActivationPill
@@ -104,8 +134,8 @@ function SkillActivationSection({ skill }: { skill: SkillPayload }) {
           />
           <span className="text-small-body text-muted-foreground">
             {skill.activation.active
-              ? "Activation gates are satisfied in this runtime context."
-              : "Activation gates withhold this skill from agent prompts."}
+              ? m.skill_activation_gates_are_satisfied_in_this_runtime_context({}, { locale })
+              : m.skill_activation_gates_withhold_this_skill_from_agent_prompts({}, { locale })}
           </span>
         </div>
         {!skill.activation.active ? (

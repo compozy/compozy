@@ -3,18 +3,22 @@ package swarm
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 const (
-	activityWorking = "working"
-	activityFailed  = "failed"
-	activityStopped = "stopped"
+	activityWorking    = "working"
+	activityStandingBy = "standing_by"
+	activityIdle       = "idle"
+	activityFailed     = "failed"
+	activityStopped    = "stopped"
 )
 
 type statusInput struct {
 	SwarmID string `json:"swarm_id,omitempty"`
+	Compact bool   `json:"compact,omitempty"`
 }
 
 type listInput struct {
@@ -45,21 +49,31 @@ type statusResult struct {
 	swarmSummary
 	PauseCause    string           `json:"pause_cause,omitempty"`
 	Stalled       bool             `json:"stalled"`
-	Objective     string           `json:"objective"`
+	Objective     *string          `json:"objective,omitempty"` // Set, unless the caller asks for a compact status.
 	ObjectiveLine string           `json:"objective_line"`
 	Groups        []group          `json:"groups"`
 	Limits        limits           `json:"limits"`
 	Members       []memberSummary  `json:"members"`
 	Assignments   assignmentCounts `json:"assignments"`
+	Result        *runResult       `json:"result,omitempty"`
 	Wakes         wakeCounts       `json:"wakes"`
 	Usage         usage            `json:"usage"`
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
+	locale        panelLanguage    // Set only on a view-local copy of the status.
 	createdAt     string
+	finishedAt    string
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage
+	usageUnknown  bool // The last usage read failed, so Usage has the stored total.
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string
+	waits         []waitEdge
+	questions     []feedQuestion
+	stops         map[string]stopFacts
+	undelivered   []undeliveredMessage
+	lead          *leadPresence
+	run           runFacts
 }
 
 type listResult struct {
@@ -69,13 +83,19 @@ type listResult struct {
 }
 
 type assignment struct {
-	Title string `json:"title"`
-	State string `json:"state"`
+	Title string     `json:"title"`
+	State taskStatus `json:"state"`
+	// Headline is the result in the words of the member.
+	Headline string `json:"headline,omitempty"`
+	// ReportedBy is "operator" when the CLI filed the report that finished the assignment.
+	ReportedBy string `json:"reported_by,omitempty"`
 }
 
 type assignmentCounts struct {
 	Total    int `json:"total"`
 	Finished int `json:"finished"`
+	// Closed counts the tasks that ended without a report.
+	Closed int `json:"closed"`
 }
 
 type wakeCounts struct {
@@ -83,6 +103,7 @@ type wakeCounts struct {
 	Held        int    `json:"held"`
 	Refused     int    `json:"refused"`
 	Lost        int    `json:"lost"`
+	Failed      int    `json:"failed,omitempty"`
 	LastRefusal string `json:"last_refusal,omitempty"`
 }
 
@@ -113,18 +134,23 @@ type memberSummary struct {
 	Activity        string   `json:"activity,omitempty"`
 	BlockedOn       []string `json:"blocked_on,omitempty"`
 	OperatorStopped bool     `json:"operator_stopped,omitempty"`
-	blockedText     string
-	blockedSeq      int64
+	causeDetail     string   // The raw provider report.
 	blockedAt       string
 	pending         int
-	providerError   string
-	lastTurnAt      string
+	RateLimit       string     `json:"rate_limit,omitempty"`
+	Cause           *stopCause `json:"cause,omitempty"`
+	ProviderError   string     `json:"provider_error,omitempty"`
+	LastTurnAt      string     `json:"last_turn_at,omitempty"`
 	addStartedMS    int64
 	retiredAt       *string
 	briefSeq        int64
+	reportSeq       int64 // The report of a finished task.
 	worktreeID      string
 	branch          string
-	lastMessageSeq  int64
+	LastMessageSeq  int64  `json:"last_message_seq,omitempty"`
+	Unread          int    `json:"unread,omitempty"`
+	UnreadMentions  []int  `json:"unread_mentions,omitempty"`
+	Wake            string `json:"wake,omitempty"`
 	lastMessage     string
 	reportedAhead   *int
 	Runtime         *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
@@ -133,35 +159,54 @@ type memberSummary struct {
 }
 
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
+	unavailable := func(id string) statusResult {
+		r := readOnlySwarmStatus(id)
+		if input.Compact {
+			r.compact()
+		}
+		return r
+	}
 	a, err := c.actor(ctx)
 	if err != nil {
 		if c.db.readOnly {
-			return readOnlySwarmStatus(input.SwarmID), nil
+			return unavailable(input.SwarmID), nil
 		}
 		return statusResult{}, err
 	}
-	id, err := resolveSwarm(a, input.SwarmID)
+	_, id, err := resolveReadableSwarm(a, input.SwarmID)
 	if err != nil {
 		if c.db.readOnly {
-			return readOnlySwarmStatus(input.SwarmID), nil
+			return unavailable(input.SwarmID), nil
 		}
 		return statusResult{}, err
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
 		if c.db.readOnly {
-			return readOnlySwarmStatus(id), nil
+			return unavailable(id), nil
 		}
 		return statusResult{}, err
 	}
 	r.applySessionActivity(nil)
-	r.Counts.NeedsOperator = operatorAttention(r).count
+	r.Counts.NeedsOperator = operatorAttention(&r).count
+	if input.Compact {
+		r.compact()
+	}
 	return r, nil
 }
 
+// compact drops the parts that do not change between two checks. The counts still
+// include every member.
+func (r *statusResult) compact() {
+	r.Objective = nil
+	r.Members = slices.DeleteFunc(r.Members, func(m memberSummary) bool {
+		return m.State == stateRetired || m.State == stateAddFailed
+	})
+}
+
 func readOnlySwarmStatus(id string) statusResult {
-	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}
-	return statusResult{swarmSummary: summary}
+	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: stateReadOnly, ReadOnly: true}
+	return statusResult{swarmSummary: summary, Objective: new("")}
 }
 
 func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {
@@ -176,38 +221,22 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 		if row, ok := catalog[m.SessionID]; ok && row.Annotation.Key == r.SwarmID {
 			m.Activity = activity(row)
 			m.pending = row.Pending.Questions + row.Pending.Approvals
-			m.providerError = row.LastProviderError
+			m.ProviderError = row.LastProviderError
 			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == stopActorHuman && row.Activity == activityStopped
 		}
 		if m.Kind != roleLead {
 			r.Counts.countActivity(m.Activity)
 		}
 	}
-}
-
-func loadBlockedOn(members []memberSummary) {
-	roster := make([]wakeTarget, 0, len(members))
-	for _, m := range members {
-		if m.State == stateLive {
-			roster = append(roster, wakeTarget{name: m.Name, group: m.Group, state: m.State})
-		}
-	}
-	for i := range members {
-		m := &members[i]
-		if m.blockedText != "" && m.State == stateLive {
-			refs := parseReferences(m.blockedText, actor{name: m.Name, role: m.Kind}, roster, false)
-			for _, target := range refs.targets {
-				m.BlockedOn = append(m.BlockedOn, target.name)
-			}
-		}
-	}
+	r.applyLeadPresence(catalog)
+	r.applyStopCauses()
 }
 
 func (c *counts) countActivity(current string) {
 	switch current {
 	case activityWorking:
 		c.Working++
-	case "standing_by":
+	case activityStandingBy:
 		c.StandingBy++
 	}
 }
@@ -216,11 +245,14 @@ func activity(row contracts.AnnotatedSessionSummary) string {
 	if row.Pending.Questions+row.Pending.Approvals > 0 {
 		return "needs_operator"
 	}
-	if row.Activity == "idle" {
-		return "standing_by"
+	if row.Activity == activityIdle {
+		return activityStandingBy
 	}
 	return row.Activity
 }
+
+// annotatedPageSize is the largest page that the host serves. It halves the paced requests of a full read.
+const annotatedPageSize = 100
 
 func annotatedSessions(ctx context.Context, c call, id string) (map[string]contracts.AnnotatedSessionSummary, error) {
 	rows := make(map[string]contracts.AnnotatedSessionSummary)
@@ -228,6 +260,7 @@ func annotatedSessions(ctx context.Context, c call, id string) (map[string]contr
 		Workspace:  c.workspace,
 		Archive:    "include",
 		Annotation: &contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
+		Limit:      annotatedPageSize,
 	}
 	for {
 		page, err := c.host.ListAnnotatedSessions(ctx, q)
@@ -252,12 +285,12 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 	if input.State != "" && input.State != stateOpen && input.State != statePaused && input.State != stateFinished {
 		return result, invalid("state", "use open, paused, or finished")
 	}
-	limit, cursor, err := decodeSwarmListQuery(input)
+	limit, cursor, err := decodeSwarmListQuery(c.workspace, input)
 	if err != nil {
 		return result, err
 	}
 	entries, next, err := listSwarms(ctx, c.db, input, limit, cursor)
-	if c.db.readOnly {
+	if c.db.readOnly && (err == nil || input.Cursor == "") {
 		if entries == nil {
 			entries = []swarmSummary{}
 		}
@@ -279,7 +312,7 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 				return result, err
 			}
 			r.applySessionActivity(nil)
-			r.Counts.NeedsOperator = operatorAttention(r).count
+			r.Counts.NeedsOperator = operatorAttention(&r).count
 			entries[i].Counts = r.Counts
 		}
 	}

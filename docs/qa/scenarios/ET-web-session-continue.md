@@ -29,7 +29,8 @@ commands:
 3. Continue with a first message. Confirm the current window shows the target agent.
    Confirm the source stops without archiving. Read its transcript by ID.
 4. Switch once more. Expand **Earlier conversation** and confirm both prior agents' turns appear in order.
-5. Continue without a message. Confirm the divider appears above "Nothing said here yet".
+   Focus **Switched** to read the previous agent. Select the link to open the earlier conversation.
+5. Continue without a message. Focus **Continued** to read the source agent. Confirm the divider appears above "Nothing said here yet".
 6. Use Continue from the sessions modal and agent detail. Check that an open source window is reused.
    Close the source window and repeat. Confirm the replacement opens in its own window.
 7. Rate-limit a user session's turn (RT-provider-error-handoff): the marker offers
@@ -93,7 +94,11 @@ commands:
     - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
     - Refuse the remote project provider read. Confirm the dialog explains that it cannot load the profile's providers.
     - Open Continue from a local User session in another profile. Confirm the selector uses that profile's providers.
-    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
+    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer lists the on-demand agents and a switch starts the child.
+      Confirm the dialog lists the agents and the declared routes. Confirm an always-on main has no picker and no always-on panel.
+      Read `GET /c/{computer}/api/sessions/agent-choices`. Confirm it has no instructions, environment, MCP servers, commands, or permission data.
+      Confirm `GET /c/{computer}/api/agents` answers `403 remote_scope_denied`.
+    - Repeat with a remote daemon that has no agent choices read. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
     - Repeat the switch on a remote daemon without source replacement support.
     - Confirm Continue opens the child in the same window and keeps the source in the list.
@@ -138,7 +143,8 @@ Automated evidence for replacement: `manager_derive_test.go`, `global_db_session
 `session-window-content.test.tsx`, `routing-coordinator.test.ts`, and `session-derive.spec.ts`.
 
 Automated evidence for the remote cases: `use-session-window-agent-switch.test.tsx`,
-`session-continue-dialog.test.tsx`, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,
+`session-continue-dialog.test.tsx`, `agent-api.test.ts`, `use-session-window-controller.test.tsx`,
+`TestSessionAgentChoices`, IT-032, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,
 `use-os-palette-root.test.tsx`, and the workspace detail suite in `workspace_handlers_test.go`.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,
@@ -246,3 +252,14 @@ the draft survives. With the switch held or the remote catalog unavailable, conf
 that the reason stays readable and the trailing action remains reachable.
 
 In a narrow Continue dialog, check a long source title and the agent identity alongside the actions. Verify that the pending state remains readable.
+
+
+QA impact 2026-12-15 (session labels): Continuing a labeled root transfers effective label ownership to the latest successor, while a separate fork starts unlabeled; moving a labeled root to another profile or computer explains before confirmation that labels stay with the source ("Labels stay with {profile}" / "Labels stay on {source}"), with no extra note for unlabeled roots. Owning coverage: `session-profile-move-dialog.test.tsx`, `session-move-dialog-model.ts`, IT-013, IT-015.
+
+## Consecutive switches
+
+1. Switch from A to B. Delay admission of B's first message.
+2. Try to switch from B to C. Expect a pending-message refusal. Admit the message and let it complete.
+3. Repeat the switch. Verify that A and B stop and C is current.
+4. Continue a stopped worker. Replace that continuation. Verify that the parent cannot switch while the replacement runs.
+5. Repeat with a plain continuation only. Check that it does not block the parent.

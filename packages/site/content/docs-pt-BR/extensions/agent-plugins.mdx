@@ -1,0 +1,90 @@
+---
+title: Interoperabilidade com Agent Plugins
+description: Saiba como o CompozyOS detecta, valida e integra pacotes Agent Plugins ao ciclo de vida das extensões.
+---
+
+O CompozyOS aceita a estrutura de pacotes Agent Plugins `1.0.0` como extensão. A detecção é automática. Um `plugin.json` na raiz seleciona o formato portátil quando não existe `extension.toml` ou `extension.json` nativo. A integração usa o mesmo ciclo de vida das extensões. Use as interfaces de extensões para instalar, avaliar confiança, ativar, inspecionar, atualizar, recarregar em desenvolvimento, vincular segredos e remover pacotes.
+
+## Mapeamento de pacotes
+
+| Pacote Agent Plugins                              | Extensão do CompozyOS                                                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Identidade de `plugin.json` na raiz               | Manifesto gerado apenas para recursos com `format: "agent-plugin"`.                                                                   |
+| Diretórios imediatamente abaixo de `skills/`      | Skills do kit da extensão. O diagnóstico registra as entradas diretas inválidas como ignoradas. A busca ignora níveis mais profundos. |
+| Servidor `mcp.json` com `type: "stdio"`           | Servidor MCP stdio incluído no pacote.                                                                                                |
+| Servidor `mcp.json` com `type: "streamable-http"` | Servidor MCP remoto incluído no pacote, normalizado para o transporte nativo `http`.                                                  |
+| `PLUGIN_ROOT`                                     | Caminho absoluto da raiz do pacote para instâncias gerenciadas e de desenvolvimento.                                                  |
+| `PLUGIN_DATA`                                     | Diretório de dados absoluto e estável em `<COMPOZY_HOME>/extension-data/<name>/`.                                                     |
+
+## Entrega ao provedor
+
+O CompozyOS disponibiliza skills e servidores MCP portáteis pelo fluxo normal de recursos da sessão. O fluxo completo foi verificado em sessões gerenciadas do Claude Code. Provedores com `session_mcp = false` não recebem servidores MCP por sessão. Se um pacote ativo exigir MCP hospedado, a sessão falha antes da inicialização desse provedor. Isso evita iniciar a sessão sem as ferramentas declaradas.
+
+O CompozyOS não baixa schemas ao detectar pacotes. O contrato aceito é o schema `1.0.0`. As estruturas de clientes usam o adaptador descrito a seguir. Os servidores MCP `sse` ficam registrados como ignorados. O CompozyOS nunca copia valores confidenciais de cabeçalhos do pacote para a configuração do runtime. Vincule credenciais remotas pelo Vault da extensão.
+
+## Estrutura dos plugins de clientes
+
+Sem um manifesto nativo, a busca seleciona o primeiro manifesto existente na ordem `plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` e `.cursor-plugin/plugin.json`. Se o manifesto selecionado for inválido, a busca falha sem tentar o próximo. O arquivo `plugin.json` na raiz mantém o schema estrito de Agent Plugins. Manifestos de clientes podem omitir `$schema`. Se declararem uma versão incompatível de Agent Plugins, o erro inclui o caminho do arquivo lido.
+
+O CompozyOS adapta os metadados do cliente em memória e mantém o pacote original. Procura skills em `skills/` e nos caminhos declarados em `skills`. O campo `mcpServers` aceita um arquivo JSON interno com um objeto `mcpServers` ou um mapa de servidores embutido. Declarações stdio e HTTP viram recursos MCP da extensão. Se houver comandos, agentes ou hooks declarados ou presentes, o CompozyOS não os carrega e emite diagnósticos `client_component_ignored`.
+
+O registro de procedência da instalação armazena `standard`, `claude-plugin`, `codex-plugin` ou `cursor-plugin` em `layout`. A estrutura não concede confiança. As regras de consentimento, verificação do resumo criptográfico, isolamento de credenciais e ciclo de vida continuam válidas. Os caminhos devem permanecer dentro do pacote. Codex e Cursor usam a mesma sintaxe de cliente do Claude Code.
+
+Os arquivos do Marketplace aceitam o schema oficial do Claude Code (`https://json.schemastore.org/claude-code-plugin-manifest.json`) em `.claude-plugin/plugin.json`. Se houver vários manifestos de clientes, prevalece a primeira estrutura existente na ordem Claude Code, Codex e Cursor. Um manifesto inválido nessa estrutura bloqueia o pacote.
+
+O plugin Open Design incluído no produto contém um servidor MCP e nenhuma skill. O loop-engineering contém sete skills e nenhuma declaração MCP. O CompozyOS considera os recursos presentes no pacote, independentemente da descrição do manifesto.
+
+## Prioridade do manifesto nativo
+
+Se o pacote tiver um manifesto nativo e `plugin.json`, o manifesto nativo prevalece. As saídas de validação e instalação indicam que o manifesto portátil não foi usado. O status não grava esse aviso como diagnóstico do runtime. Assim, um único manifesto define identidade, permissões, capacidades e recursos.
+
+```bash
+compozy extension validate ./acme-tools -o json
+compozy extension install ./acme-tools --allow-unverified --yes
+compozy extension status acme-tools -o json
+compozy extension inventory acme-tools -o json
+```
+
+A validação informa o `format` detectado, os recursos que o CompozyOS importaria e uma lista ordenada dos problemas. Após a instalação, o status e o inventário mantêm o formato e os diagnósticos de importação, mesmo que todos os componentes portáteis tenham sido ignorados.
+
+## Credenciais de servidores MCP remotos
+
+Para plugins de clientes com parâmetros opcionais de segredo nos cabeçalhos HTTP, como `${DD_API_KEY:-}`, use **Entrar** em Configurações → Servidores MCP quando o endpoint anunciar OAuth. Também é possível configurar as chaves opcionais nos vínculos do Vault da extensão.
+
+```bash
+compozy extension secrets list datadog -o json
+compozy extension secrets set datadog --env DD_API_KEY
+compozy extension secrets set datadog --env DD_APPLICATION_KEY
+```
+
+O daemon só envia um cabeçalho de credencial opcional se houver um valor. Cada vínculo pertence ao perfil selecionado e à instância da extensão.
+
+Mapeie o nome de uma variável de ambiente declarada para um cabeçalho da solicitação remota. Mantenha a credencial fora de `plugin.json`, `mcp.json`, argv, logs e respostas da API.
+
+```bash
+compozy extension secrets bind acme-tools \
+  --env DEPLOY_API_TOKEN \
+  --vault-ref vault:extensions/global/acme-tools/env/DEPLOY_API_TOKEN \
+  --remote-header deployment-api:Authorization
+```
+
+O vínculo é exclusivo dessa instância da extensão. As leituras mostram apenas a existência do mapeamento e os nomes. Nunca mostram a referência do Vault ou seu valor.
+
+## Desenvolvimento
+
+`compozy extension dev <directory> --workspace <workspace>` e `extension reload` validam Agent Plugins diretamente no diretório de origem, inclusive nas estruturas de Claude, Codex e Cursor. Mantenha o diretório dentro do workspace selecionado. O nome do manifesto define a identidade da instância mesmo quando o diretório tem outro nome. A soma de verificação da origem identifica a geração de desenvolvimento. As extensões nativas do CompozyOS continuam a gerar pacotes imutáveis antes da vinculação.
+
+## Dados e remoção
+
+`PLUGIN_DATA` permanece após as atualizações e é excluído com `compozy extension remove acme-tools`. Se a exclusão falhar, os dados entram em quarentena antes da conclusão da remoção. Se a quarentena também falhar, a operação é interrompida e a extensão permanece instalada.
+
+## Metadados do Marketplace
+
+Uma entrada do catálogo pode incluir `format: "agent-plugin"` para exibição. O runtime controla a detecção. Metadados ausentes ou desatualizados não mudam a interpretação de um pacote adquirido. Os cards do Marketplace usam o fluxo normal de confiança e instalação de extensões.
+
+## Veja também
+
+- [Instale e opere extensões](/docs/extensions/install)
+- [Manifesto da extensão](/docs/extensions/manifest)
+- [Vínculos de segredos das extensões](/docs/extensions/secrets)
+- [Desenvolva extensões](/docs/extensions/develop)

@@ -9,6 +9,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/toolmeta"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -24,21 +25,31 @@ func (e *CallExecutor) descriptorFromTool(
 	tool mcpsdk.Tool,
 	snapshot *redact.SecretSnapshot,
 ) (toolspkg.MCPToolDescriptor, error) {
+	redacted, _, _, err := e.descriptorFromToolTracked(source, server, tool, snapshot)
+	return redacted, err
+}
+
+func (e *CallExecutor) descriptorFromToolTracked(
+	source toolspkg.SourceRef,
+	server compozyconfig.MCPServer,
+	tool mcpsdk.Tool,
+	snapshot *redact.SecretSnapshot,
+) (toolspkg.MCPToolDescriptor, toolspkg.MCPToolDescriptor, bool, error) {
 	id, err := toolspkg.Canonicalize(server.EffectiveRuntimeName(), tool.Name)
 	if err != nil {
-		return toolspkg.MCPToolDescriptor{}, err
+		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
 	}
 	owner, err := toolspkg.MCPToolOwner(id)
 	if err != nil {
-		return toolspkg.MCPToolDescriptor{}, err
+		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
 	}
 	inputSchema, err := inputSchemaBytes(tool)
 	if err != nil {
-		return toolspkg.MCPToolDescriptor{}, err
+		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
 	}
 	outputSchema, err := outputSchemaBytes(tool)
 	if err != nil {
-		return toolspkg.MCPToolDescriptor{}, err
+		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
 	}
 	mcpSource := toolspkg.SourceRef{
 		Kind:            toolspkg.SourceMCP,
@@ -69,7 +80,7 @@ func (e *CallExecutor) descriptorFromTool(
 	}
 	friendlyVerb, preview, err := mcpToolPresentationMetadata(tool)
 	if err != nil {
-		return toolspkg.MCPToolDescriptor{}, err
+		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
 	}
 	descriptor := toolspkg.MCPToolDescriptor{
 		ID:                     id,
@@ -86,7 +97,12 @@ func (e *CallExecutor) descriptorFromTool(
 		ReadOnlyOverrideOrigin: overrideOrigin,
 		Destructive:            destructive,
 	}
-	return toolspkg.RedactMCPToolDescriptor(descriptor, snapshot)
+	redacted, err := toolspkg.RedactMCPToolDescriptor(descriptor, snapshot)
+	if err != nil {
+		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
+	}
+	changed := mcpToolDescriptorChanged(&descriptor, &redacted)
+	return redacted, descriptor, changed, nil
 }
 
 func mcpToolTitle(tool mcpsdk.Tool) string {
@@ -107,6 +123,9 @@ func mcpToolPresentationMetadata(tool mcpsdk.Tool) (string, string, error) {
 	preview, err := mcpToolMetadataString(tool.Meta, mcpPreviewMetadataKey)
 	if err != nil {
 		return "", "", err
+	}
+	if err := toolmeta.ValidateDescriptorMetadata(friendlyVerb, preview); err != nil {
+		return "", "", fmt.Errorf("mcp: invalid tool presentation metadata: %w", err)
 	}
 	return friendlyVerb, preview, nil
 }

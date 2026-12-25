@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState, type ChangeEvent } from "react";
 
@@ -26,6 +29,8 @@ export interface AddMarketplaceFormOptions {
  * successful check described.
  */
 export function useAddMarketplaceForm({ onOpenChange, onAdded }: AddMarketplaceFormOptions) {
+  const locale = useLocale();
+
   const [draft, setDraft] = useState<AddMarketplaceDraft>(EMPTY_DRAFT);
   const [checked, setChecked] = useState<AddMarketplaceDraft | null>(null);
   const [nameVisible, setNameVisible] = useState(false);
@@ -43,7 +48,8 @@ export function useAddMarketplaceForm({ onOpenChange, onAdded }: AddMarketplaceF
     checked,
     preview,
     add.error,
-    add.isPending
+    add.isPending,
+    locale
   );
 
   const edit = (patch: Partial<AddMarketplaceDraft>) => {
@@ -118,7 +124,8 @@ function marketplaceFormReadiness(
   checked: AddMarketplaceDraft | null,
   preview: UseQueryResult<MarketplaceSourcePreview>,
   addError: Error | null,
-  adding: boolean
+  adding: boolean,
+  locale = getLocale()
 ) {
   const checking = checked !== null && preview.isFetching;
   const found: MarketplaceSourcePreview | null =
@@ -128,7 +135,10 @@ function marketplaceFormReadiness(
     ? describeMarketplaceFailure(
         failureSource,
         checked ?? draft,
-        addError ? "The marketplace could not be added." : "The marketplace could not be read."
+        addError
+          ? m.marketplace_the_marketplace_could_not_be_added({}, { locale })
+          : m.marketplace_the_marketplace_could_not_be_read({}, { locale }),
+        locale
       )
     : null;
   const canAdd = found !== null && checked !== null && !adding;

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { toast } from "@compozy/ui";
 
 import type { useExtensionInstanceScope } from "@/systems/extensions";
@@ -11,9 +13,11 @@ import {
   marketplaceErrorMessage,
 } from "./marketplace-ui";
 
-export function installedName(entry: MarketplaceCatalogListing): string {
+export function installedName(entry: MarketplaceCatalogListing, locale = getLocale()): string {
   if (!entry.installed_name) {
-    throw new Error(`Installed identity is unavailable for ${entry.name}`);
+    throw new Error(
+      m.marketplace_installed_identity_is_unavailable_for_name({ name: entry.name }, { locale })
+    );
   }
   return entry.installed_name;
 }
@@ -45,16 +49,23 @@ export function installRequestScope(request: ExtensionInstallRequest) {
 }
 
 export function updatedToast(name: string, version: string | null | undefined) {
+  const locale = getLocale();
   const display = formatMarketplaceVersion(version);
-  toast.success(display ? `${name} updated to ${display}` : `${name} updated`);
+  toast.success(
+    display
+      ? m.marketplace_name_updated_to_display({ name, display }, { locale })
+      : m.marketplace_name_updated({ name }, { locale })
+  );
 }
 
 /** A failed install still names the dependencies it completed, since they stay installed. */
-export function reportFailure(error: unknown, fallback: string) {
+export function reportFailure(error: unknown, fallback: string, locale = getLocale()) {
   const message = marketplaceErrorMessage(error, fallback);
   const installed = marketplaceDependenciesInstalled(error);
   const details = [
-    installed.length > 0 ? `Installed first: ${installed.join(", ")}` : "",
+    installed.length > 0
+      ? m.marketplace_installed_first_value({ value: installed.join(", ") }, { locale })
+      : "",
     marketplaceErrorCode(error) ?? "",
   ].filter(Boolean);
   if (details.length > 0) toast.error(message, { description: details.join(" · ") });

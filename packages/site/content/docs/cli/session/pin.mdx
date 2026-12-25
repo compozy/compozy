@@ -9,7 +9,7 @@ Pin a session above the session list
 
 ### Synopsis
 
-Pin a session above the session list. It moves to the top of the Pinned section, above every project group and folder, and carries its child sessions with it, nested under it. Its folder, manual position and activity order, and those of its children, are kept. Pinning a pinned session changes nothing. Reorder pins with `compozy session reorder --pinned`. Subagent sessions and always-on agents' main sessions cannot be pinned.
+Pin a session above the session list. It moves to the top of the Pinned section, above every project group and folder, and carries its child sessions with it, nested under it. Its folder, manual position and activity order, and those of its children, are kept. Pinning a pinned session changes nothing. Reorder pins with `compozy session reorder --pinned`. You can pin an always-on main session. Subagents follow their parent. After rotation, use the current main session ID.
 
 ```
 compozy session pin <id> [flags]
@@ -28,7 +28,8 @@ compozy session pin <id> [flags]
 ### Options
 
 ```
-  -h, --help   help for pin
+  -h, --help               help for pin
+      --workspace string   Workspace ID, name, path, or @user. Defaults to the session workspace.
 ```
 
 ### Options inherited from parent commands

@@ -79,6 +79,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
   updated_at: string;
@@ -94,6 +95,83 @@ export type Block = {
   block: string;
   footer?: string;
   root: TranscriptblockNode;
+};
+
+export type BrowserCatalogPayload = {
+  catalog?: CatalogCursor | null;
+  expires_in_ms?: number;
+  home_session_id?: string | null;
+  kind?: string;
+  previous_home_session_id?: string | null;
+  profile_id?: string;
+  reason?:
+    | "closed_by_user"
+    | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
+    | "idle"
+    | "loop_cancelled"
+    | "loop_ended"
+    | "profile_cleared"
+    | "runtime_switch"
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
+  tab_id?: string;
+  turn_age_ms?: number | null;
+  workspace_id?: string;
+};
+
+export type BrowserClearedProfile = {
+  affected_tabs?: number | null;
+  blockers?: Array<string>;
+  cleared: boolean;
+  closed_tabs?: number | null;
+  deleted: boolean;
+  id: string;
+  partial?: boolean | null;
+};
+
+export type BrowserError = {
+  active_runtime?: string;
+  awake?: number | null;
+  cause?: string;
+  clear_result?: BrowserClearedProfile | null;
+  code: string;
+  cover?: TargetCover | null;
+  effect_may_have_committed?: boolean | null;
+  held_by?: string;
+  limit?: number;
+  message: string;
+  own_tab_ids?: Array<string>;
+  phase?: string;
+  reason?:
+    | "closed_by_user"
+    | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
+    | "idle"
+    | "loop_cancelled"
+    | "loop_ended"
+    | "profile_cleared"
+    | "runtime_switch"
+    | "crashed"
+    | "session_archived"
+    | "session_deleted";
+  release_after_seconds?: number;
+  remediation_command?: string;
+  retryable?: boolean | null;
+  scope?: string;
+};
+
+export type CaseChange = {
+  case_id: string;
+  revision: number;
+};
+
+export type CatalogCursor = {
+  epoch: string;
+  seq: number;
 };
 
 export type Change = {
@@ -278,6 +356,7 @@ export type ErrorPayload = {
   };
   diagnostic?: DiagnosticItem | null;
   error: string;
+  field?: string;
   provider_error?: string;
   retryable?: boolean;
   unknown_keys?: Array<string>;
@@ -369,6 +448,7 @@ export type HeartbeatSourceStatus = {
   script_path?: string;
   script_sha256?: string;
   status: string;
+  warnings?: Array<string>;
 };
 
 export type Image = {
@@ -588,11 +668,15 @@ export type Pagination = {
 
 export type Panel = {
   blocks?: Array<PanelBlock>;
+  detail?: PanelPart;
   focus?: PanelFocus | null;
   header?: PanelBlock;
+  part?: PanelPart;
+  presentation?: "team";
   protocol_version?: number;
   requires?: Array<string>;
   tabs?: Array<PanelTab>;
+  warnings?: Array<string>;
 };
 
 export type PanelAction = {
@@ -652,6 +736,7 @@ export type PanelBlock = {
   confirm?: PanelConfirmation | null;
   critical_only?: boolean;
   edges?: Array<PanelEdge>;
+  ended_at?: string;
   entries?: Array<PanelLogEntry>;
   fallback?: PanelBlock;
   fields?: Array<PanelField>;
@@ -673,6 +758,7 @@ export type PanelBlock = {
   lanes?: Array<PanelNode>;
   limit?: number | null;
   link?: PanelLink | null;
+  links?: Array<PanelLink>;
   live?: boolean;
   loops?: Array<PanelLoop>;
   marks?: Array<PanelMark>;
@@ -682,14 +768,19 @@ export type PanelBlock = {
   metrics?: Array<PanelMetric>;
   milestones?: Array<PanelMilestone>;
   missing_sources?: Array<string>;
+  next?: string;
   nodes?: Array<PanelNode>;
+  outcome?: string;
+  part?: string;
   placeholder?: string;
   playhead?: number | null;
   primary?: Array<PanelBlock>;
   progress?: number | null;
+  proof?: string;
   rail?: boolean;
   range?: PanelRange | null;
   replay?: boolean;
+  role?: string;
   roster?: boolean;
   search?: boolean;
   secondary?: Array<PanelBlock>;
@@ -698,6 +789,7 @@ export type PanelBlock = {
   sessions?: Array<string>;
   spans?: Array<PanelSpan>;
   stages?: Array<PanelStage>;
+  started_at?: string;
   state?: PanelState | null;
   status?: string;
   submit?: PanelSubmit | null;
@@ -713,10 +805,17 @@ export type PanelBlock = {
   tool?: string;
   total?: number;
   total_duration_ms?: number | null;
+  truncated?: boolean;
   type?: string;
   unit?: string;
   unread_from?: number | null;
   window?: PanelWindow | null;
+};
+
+export type PanelCause = {
+  code: string;
+  detail?: string;
+  until?: string;
 };
 
 export type PanelCommit = {
@@ -750,6 +849,9 @@ export type PanelConfirmation = {
 export type PanelEdge = {
   critical?: boolean;
   from: string;
+  part?: string;
+  ref?: string;
+  since?: string;
   to: string;
   weight: number;
 };
@@ -804,23 +906,33 @@ export type PanelFocus = {
 export type PanelItem = {
   actions?: Array<PanelAction>;
   author?: string;
+  count?: number;
   detail?: string;
   duration?: string;
   duration_ms?: number | null;
   excerpt?: string;
+  first?: number;
+  headline?: string;
   id?: string;
   key?: string;
   kind?: string;
   label?: string;
+  last?: number;
   media?: Array<PanelMedia>;
   number?: number | null;
+  part?: string;
+  receipts?: Array<PanelReceipt>;
   repair_note?: string;
+  reply_to?: number;
   since?: string;
   spans?: Array<PanelSpan>;
   start_ms?: number | null;
   status?: string;
   text?: string;
   time?: string;
+  to?: Array<string>;
+  truncated?: boolean;
+  via?: string;
 };
 
 export type PanelLaneArc = {
@@ -866,10 +978,15 @@ export type PanelLoop = {
 
 export type PanelMark = {
   at: number;
+  headline?: string;
   id?: string;
+  kind?: string;
   label?: string;
   lane: string;
+  part?: string;
   ref: string;
+  reply_to?: number;
+  to?: Array<string>;
   tone?: string;
 };
 
@@ -890,6 +1007,7 @@ export type PanelMediaSeries = {
 
 export type PanelMetric = {
   hint?: string;
+  id?: string;
   label: string;
   value: unknown;
 };
@@ -918,27 +1036,64 @@ export type PanelNode = {
   title: string;
 };
 
+export type PanelPart = {
+  blocks?: Array<PanelBlock>;
+  cursor?: string;
+  error?: PanelPartError | null;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  next?: string;
+  ref: string;
+  text?: string;
+  total?: number;
+};
+
+export type PanelPartError = {
+  code: string;
+  message: string;
+};
+
 export type PanelRange = {
   from: number;
   to: number;
 };
 
+export type PanelReceipt = {
+  cause?: PanelCause | null;
+  name: string;
+  state: string;
+};
+
 export type PanelRow = {
   actions?: Array<PanelAction>;
+  cause?: PanelCause | null;
   children?: Array<PanelRow>;
+  code?: string;
   detail?: Array<PanelBlock>;
+  group?: string;
+  handled?: boolean;
+  headline?: string;
   id: string;
+  model?: string;
+  parent?: string;
+  part?: string;
   secondary_state?: string;
   session?: PanelRowSession | null;
   session_id?: string;
+  since?: string;
+  status?: string;
   subtitle?: string;
   tags?: Array<string>;
   title: string;
+  tokens?: number | null;
+  waiting_for?: Array<string>;
 };
 
 export type PanelRowGroup = {
   collapsed?: boolean;
   count: number;
+  id?: string;
+  kind?: string;
   rows: Array<PanelRow>;
   title: string;
 };
@@ -969,6 +1124,7 @@ export type PanelSpan = {
   id?: string;
   label?: string;
   lane?: string;
+  model?: string;
   name?: string;
   owner?: string;
   ref?: string;
@@ -977,6 +1133,7 @@ export type PanelSpan = {
   status?: string;
   text?: string;
   to?: number;
+  tokens?: number | null;
   tone?: string;
   type?: string;
   url?: string;
@@ -993,6 +1150,7 @@ export type PanelStage = {
 };
 
 export type PanelState = {
+  code?: string;
   tone: string;
   word: string;
 };
@@ -1010,8 +1168,10 @@ export type PanelSubmit = {
 export type PanelTab = {
   badge?: number | null;
   blocks: Array<PanelBlock>;
+  deferred?: boolean;
   id: string;
   title: string;
+  unread?: boolean;
 };
 
 export type PanelWindow = {
@@ -1087,6 +1247,7 @@ export type ProviderErrorDiagnostic = {
   next_action: string;
   occurrence_count: number;
   provider: string;
+  retry_at?: string | null;
 };
 
 export type ProviderUsageStreamEvent = {
@@ -1151,6 +1312,7 @@ export type SessionAttentionEventPayload = {
   profile_id: string;
   profile_name: string;
   session_id: string;
+  source_session_id?: string;
   to:
     | "running"
     | "idle"
@@ -1168,6 +1330,7 @@ export type SessionAttentionEventPayload = {
 };
 
 export type SessionCatalogEventPayload = {
+  activity_only?: boolean;
   execution_location_changed?: boolean;
   kind: string;
   name?: string;
@@ -1261,6 +1424,18 @@ export type SessionFailurePayload = {
   kind: string;
   reason_code?: string;
   summary?: string;
+};
+
+export type SessionReplySent = {
+  answer_id: string;
+  interim: boolean;
+  message_id: string;
+  outcome: string;
+  sender_session_id: string;
+  sender_title: string;
+  sender_workspace_id: string;
+  turn_id: string;
+  watch_id: string;
 };
 
 export type SessionUsageChangedPayload = {
@@ -1359,6 +1534,12 @@ export type SubagentsSnapshotEvent = {
   subagents: Array<SubagentPayload>;
 };
 
+export type TargetCover = {
+  name: string;
+  ref?: string;
+  role: string;
+};
+
 export type TerminalCapabilitiesPayload = {
   interactive: boolean;
 };
@@ -1393,14 +1574,21 @@ export type TerminalExitPayload = {
   signal?: "INT" | "TERM" | "KILL" | "HUP";
 };
 
+export type TerminalForegroundPayload = {
+  command: string;
+  started_at: string;
+};
+
 export type TerminalInfoPayload = {
   bound_run: TerminalRunPayload | null;
   capabilities: TerminalCapabilitiesPayload;
   created_at: string;
   cwd: string;
   exit?: TerminalExitPayload | null;
+  foreground?: TerminalForegroundPayload | null;
   id: string;
   mode: "pty" | "pipe";
+  owner?: TerminalOwnerPayload | null;
   profile_id: string;
   profile_name: string;
   shell: string;
@@ -1408,6 +1596,12 @@ export type TerminalInfoPayload = {
   title: string;
   viewers: number;
   workspace_id: string;
+};
+
+export type TerminalOwnerPayload = {
+  home_session_id: string;
+  opened_by: "human" | "agent" | "system";
+  session_id: string;
 };
 
 export type TerminalRunPayload = {
@@ -1419,6 +1613,12 @@ export type TerminalRunPayload = {
 export type ToastEffect = {
   message: string;
   tone: string;
+};
+
+export type ToolPresentationPart = {
+  label?: string;
+  preview?: string;
+  source: string;
 };
 
 export type TranscriptDeltaPayload = {
@@ -1454,19 +1654,29 @@ export type TranscriptblockNode = {
   type: string;
 };
 
+export type TriageRemediation = {
+  code: "triage_unsupported" | "triage_config_unavailable";
+  current_provider: string;
+  suggested_providers: Array<string>;
+};
+
 export type UIMessage = {
   id: string;
   metadata?: unknown;
   parts: Array<UIMessagePart>;
   role: string;
+  sent_replies?: Array<SessionReplySent>;
 };
 
 export type UIMessagePart = {
+  canonicalToolId?: string;
   data?: unknown;
   errorText?: string;
   filename?: string;
   id?: string;
   input?: unknown;
+  mcpServer?: string;
+  mcpTool?: string;
   mediaType?: string;
   output?: unknown;
   parentToolCallId?: string;
@@ -1476,7 +1686,14 @@ export type UIMessagePart = {
   text?: string;
   title?: string;
   toolCallId?: string;
+  toolCategory?: string;
+  toolIdentityStrength?: number;
+  toolKind?: string;
   toolName?: string;
+  toolOutcome?: string;
+  toolPresentation?: ToolPresentationPart | null;
+  toolTarget?: string;
+  toolVisibility?: string;
   type: string;
   url?: string;
 };
@@ -1616,6 +1833,10 @@ export type StreamAccountData = {
      * Last account event ID in this auth generation
      */
     after_sequence?: string;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/account/stream";
 };
@@ -1661,6 +1882,116 @@ export type StreamAccountResponses = {
 };
 
 export type StreamAccountResponse = StreamAccountResponses[keyof StreamAccountResponses];
+
+export type BrowserCatalogStreamData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace identifier
+     */
+    workspace_id?: string;
+    /**
+     * Include all workspaces
+     */
+    all_workspaces?: boolean;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browsers/catalog-stream";
+};
+
+export type BrowserCatalogStreamErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserCatalogStreamError =
+  BrowserCatalogStreamErrors[keyof BrowserCatalogStreamErrors];
+
+export type BrowserCatalogStreamResponses = {
+  /**
+   * OK
+   */
+  200: BrowserCatalogPayload;
+};
+
+export type BrowserCatalogStreamResponse =
+  BrowserCatalogStreamResponses[keyof BrowserCatalogStreamResponses];
+
+export type StreamCasesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/stream";
+};
+
+export type StreamCasesErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StreamCasesError = StreamCasesErrors[keyof StreamCasesErrors];
+
+export type StreamCasesResponses = {
+  /**
+   * Case identifiers and revisions without content
+   */
+  200: CaseChange;
+};
+
+export type StreamCasesResponse = StreamCasesResponses[keyof StreamCasesResponses];
 
 export type StreamCmdPaletteData = {
   body?: never;
@@ -1824,6 +2155,10 @@ export type StreamComputersData = {
      * Resume from a computer event sequence
      */
     after_sequence?: string;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/computers/stream";
 };
@@ -2193,6 +2528,10 @@ export type StreamGlobalSessionData = {
      */
     limit?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2295,6 +2634,10 @@ export type StreamTerminalsAggregateData = {
      * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
      */
     last_event_id?: string;
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -2457,6 +2800,10 @@ export type StreamSessionData = {
      */
     limit?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2528,6 +2875,10 @@ export type StreamTerminalCatalogData = {
      * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
      */
     last_event_id?: string;
+    /**
+     * Include the owner session, the foreground program and the input request source
+     */
+    include_context?: boolean;
     /**
      * Read one profile's rows by name
      */

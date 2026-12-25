@@ -23,6 +23,7 @@ func terminalOperations() []OperationSpec {
 		terminalListOperation(transports, workspace),
 		terminalCreateOperation(transports, workspace),
 		terminalGetOperation(transports, workspace, id),
+		terminalActivityOperation(transports, workspace, id),
 		terminalDeleteOperation(transports, workspace, id),
 		terminalTicketOperation(transports, workspace, id),
 		terminalStreamOperation(transports, workspace, id),
@@ -35,6 +36,7 @@ func terminalOperations() []OperationSpec {
 		terminalRejectOperation(transports, workspace, id, requestID),
 		terminalRecordingOperation(transports, workspace, id),
 		terminalJournalOperation(transports, workspace),
+		terminalJournalOutputOperation(transports, workspace),
 		terminalDownloadOperation(transports, workspace, id, terminalDownloadRecording),
 		terminalDownloadOperation(transports, workspace, id, terminalDownloadArtifact),
 	}

@@ -10,13 +10,18 @@ import (
 func BenchmarkRuntimeLogSkillSuppression(b *testing.B) {
 	log := runtimeBenchmarkLogger(b)
 	ctx := b.Context()
+	type suppressedSkill struct{ Skill, Source, Reason string }
+	skills := make([]suppressedSkill, 60)
+	for i := range skills {
+		skills[i] = suppressedSkill{Skill: "eng-code-guidelines", Source: "workspace", Reason: "provider_native"}
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		log.LogAttrs(ctx, slog.LevelInfo, "skills.injection.suppressed",
 			slog.String("session_id", "sess-0123456789abcdef"),
-			slog.String("skill", "eng-code-guidelines"),
-			slog.String("source", "workspace"),
-			slog.String("provider", "codex"),
+			slog.String("provider", "claude"),
+			slog.Int("count", len(skills)),
+			slog.Any("skills", skills),
 		)
 	}
 }
@@ -51,6 +56,16 @@ func BenchmarkRuntimeLogScoped(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		log.Warn("missing root", "session_id", "sess-0123456789abcdef")
+	}
+}
+
+func BenchmarkRuntimeLogChildDisabledDebug(b *testing.B) {
+	log := runtimeBenchmarkLogger(b).With("component", "session", "path", "/workspace/project").
+		WithGroup("workspace").With("id", "ws-0123456789abcdef")
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		log.DebugContext(ctx, "disabled debug message", "session_id", "sess-0123456789abcdef")
 	}
 }
 

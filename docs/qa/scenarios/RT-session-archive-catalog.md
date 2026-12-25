@@ -194,3 +194,47 @@ The other sections of this scenario were not re-walked, so `qa_status` stays `un
 3. Choose **Together**. Confirm both archived sessions remain in scope.
 4. Unarchive the remote session. Confirm it returns to that computer's active list.
 5. Confirm a one-computer scope shows only that computer's archive.
+
+## Archived children across computers
+
+1. Keep a parent active and archive its child. Select **All computers** and **Together**.
+2. Sort by a Single label group. Group by the same group and open **Archived**.
+3. Select **Expand all**. Check that the child appears once under its active parent.
+4. Select **Group by → None**. Change the sort order. Check that the window still responds.
+5. Return to active sessions. Filter for a child alone and check the same parent context.
+
+## Session labels
+
+Apply High on a root with a child and grandchild. Archive only the grandchild.
+Search Archived for it with High selected. Verify one matching thread and its complete
+permitted path. The active shelf excludes that grandchild. Archive High and confirm it
+remains visible and removable. Adding it to another root fails until restore.
+After permanent root deletion, verify that no orphan appears under No labels.
+
+## Search of archived sessions
+
+Use `alpha` with one active and one archived session. Both have "cobalt lighthouse" in the title and "amber harbor" in a message.
+
+1. `compozy session list --query "lighthouse cobalt"` returns only the active session. Add `--include-archived`: it returns both.
+2. `compozy session search --all "amber harbor" -o json` returns both sessions. `--archive exclude` leaves the archived one out and
+   `--archive only` returns only that one. `GET /api/sessions/search` and `compozy__session_search_all` with `archive` agree.
+3. In the active session list, type `amber harbor`. The archived session shows with its Archived mark. Open it: it is read-only at the message.
+4. In the Archived view, type the same text. Only the archived session shows, with "Search all sessions" below it.
+5. Unarchive the session and search again. The mark is gone and the message result stays.
+
+QA impact 2026-12-23 (session search): this section is new and is not walked. `ET-session-search-all` owns the search itself.
+
+QA impact 2026-12-24 (web sweep): Archive in the web app offers Undo. Walk:
+
+1. Archive a stopped session from its row. The row leaves the list at once, and the toast names the
+   session and offers Undo. Select Undo: the session returns to the list with its history.
+2. Archive a running session. The toast adds that Undo restores it stopped. Select Undo: the session
+   returns and is stopped.
+3. Archive a parent and include its child sessions, one of them already archived. Select Undo: the
+   parent, its subagents and the children of this archive return. The child that was archived before
+   stays archived.
+4. Archive a session of a remote computer and select Undo. Only that computer restores the session.
+5. Stop the daemon after the archive and select Undo. An error toast says that the session was not
+   restored.
+
+Automated owner: `use-session-actions.test.tsx`. Live walk pending.

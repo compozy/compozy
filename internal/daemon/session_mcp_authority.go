@@ -17,6 +17,25 @@ import (
 
 var _ session.MCPAuthorityResolver = (*nativeToolPolicyResolver)(nil)
 
+func cloneSessionPermissionPolicy(policy store.SessionPermissionPolicy) store.SessionPermissionPolicy {
+	var ceiling *[]string
+	if policy.AncestorMCPCeiling != nil {
+		cloned := slices.Clone(*policy.AncestorMCPCeiling)
+		ceiling = &cloned
+	}
+	return store.SessionPermissionPolicy{
+		MCPServersMode:         policy.MCPServersMode,
+		ToolsMode:              policy.ToolsMode,
+		AncestorMCPCeiling:     ceiling,
+		Tools:                  slices.Clone(policy.Tools),
+		Skills:                 slices.Clone(policy.Skills),
+		MCPServers:             slices.Clone(policy.MCPServers),
+		WorkspacePaths:         slices.Clone(policy.WorkspacePaths),
+		MaterializedTools:      policy.MaterializedTools,
+		MaterializedMCPServers: policy.MaterializedMCPServers,
+	}
+}
+
 func (r *nativeToolPolicyResolver) EffectiveMCPAuthority(
 	ctx context.Context,
 	id string,
@@ -42,14 +61,14 @@ func (r *nativeToolPolicyResolver) EffectiveMCPAuthority(
 	read.authorityMu.Lock()
 	defer read.authorityMu.Unlock()
 	if cached, ok := read.authorities[key]; ok {
-		return store.NormalizeSessionPermissionPolicy(cached.policy), cached.err
+		return cloneSessionPermissionPolicy(cached.policy), cached.err
 	}
 	policy, err := r.resolveEffectiveMCPAuthority(ctx, id)
 	if read.authorities == nil {
 		read.authorities = make(map[toolPolicyAuthorityKey]toolPolicyAuthority)
 	}
 	read.authorities[key] = toolPolicyAuthority{policy, err}
-	return store.NormalizeSessionPermissionPolicy(policy), err
+	return cloneSessionPermissionPolicy(policy), err
 }
 
 func (r *nativeToolPolicyResolver) resolveEffectiveMCPAuthority(
@@ -111,22 +130,38 @@ func (r *nativeToolPolicyResolver) planMCPAuthority(ctx context.Context, id stri
 func (r *nativeToolPolicyResolver) materializeMCPAuthority(
 	ctx context.Context, plan *mcpAuthorityPlan,
 ) (store.SessionPermissionPolicy, error) {
+	policy, _, err := r.materializeMCPAuthorityWithTools(ctx, plan)
+	return policy, err
+}
+
+func (r *nativeToolPolicyResolver) materializeMCPAuthorityWithTools(
+	ctx context.Context, plan *mcpAuthorityPlan,
+) (store.SessionPermissionPolicy, *scopeToolsCacheEntry, error) {
 	policy := plan.policy
-	if r.scopeTools != nil && !mcpAuthorityRead(ctx) {
-		var err error
-		policy.Tools, err = r.effectiveScopeTools(ctx, plan.scope, plan.inputs, policy, plan.root)
-		if err != nil {
-			return store.SessionPermissionPolicy{}, err
-		}
+	if r.scopeTools == nil || mcpAuthorityRead(ctx) {
+		return store.NormalizeSessionPermissionPolicy(policy), nil, nil
 	}
-	return store.NormalizeSessionPermissionPolicy(policy), nil
+	tools, cached, err := r.effectiveScopeToolsCached(ctx, plan.scope, plan.inputs, policy, plan.root)
+	if err != nil {
+		return store.SessionPermissionPolicy{}, nil, err
+	}
+	if cached != nil {
+		// Tools are already normalized (trimmed, sorted, deduplicated) in cached.normalizedTools;
+		// normalize only the small remaining policy fields without re-sorting 1,500+ tools.
+		policy.Tools = nil
+		normalized := store.NormalizeSessionPermissionPolicy(policy)
+		normalized.Tools = slices.Clone(cached.normalizedTools)
+		return normalized, cached, nil
+	}
+	policy.Tools = tools
+	return store.NormalizeSessionPermissionPolicy(policy), nil, nil
 }
 
 func admittedMCPNames(
 	inputs toolspkg.PolicyInputs,
 	servers []compozyconfig.MCPServer,
 ) []string {
-	names := make([]string, 0)
+	names := make([]string, 0, len(servers)+len(inputs.AllowSources))
 	if inputs.ExternalDefault == toolspkg.ExternalDefaultEnabled {
 		for _, server := range servers {
 			names = append(names, server.Name)
@@ -147,57 +182,122 @@ func admittedMCPNames(
 	return names
 }
 
-func (r *nativeToolPolicyResolver) effectiveScopeTools(
+func (r *nativeToolPolicyResolver) effectiveScopeToolsCached(
 	ctx context.Context,
 	scope toolspkg.Scope,
 	inputs toolspkg.PolicyInputs,
 	policy store.SessionPermissionPolicy,
 	root bool,
-) ([]string, error) {
+) ([]string, *scopeToolsCacheEntry, error) {
 	scope.SessionID, scope.AgentName = "", ""
 	// Supply the already resolved scope policy to avoid reentering the registry policy cache.
 	views, err := r.scopeTools(ctx, scope, inputs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	names := inputs.MCPResourceNames
-	denied := make(map[string]bool)
-	for i := range views {
-		view := &views[i]
-		if view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
-			view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied {
-			denied[view.Descriptor.ID.String()] = true
+	snapshotID, cacheable := toolspkg.PolicyProjectionSnapshotID(views)
+	var cacheKey scopeToolsCacheKey
+	if cacheable {
+		cacheKey = scopeToolsCacheKey{
+			snapshotID: snapshotID,
+			hash:       hashScopeToolsKey(root, policy, inputs.MCPResourceNames),
+		}
+		if cached := lookupScopeToolsCache(cacheKey); cached != nil {
+			return nil, cached, nil
+		}
+	}
+	ids := computeEffectiveScopeTools(views, inputs.MCPResourceNames, policy, root)
+	if !cacheable {
+		return ids, nil, nil
+	}
+	normalized := store.NormalizeSessionPermissionPolicy(store.SessionPermissionPolicy{Tools: ids}).Tools
+	entry := buildScopeToolsCacheEntry(normalized)
+	storeScopeToolsCache(cacheKey, entry)
+	return nil, entry, nil
+}
+
+func computeEffectiveScopeTools(
+	views []toolspkg.ToolView,
+	names map[string]string,
+	policy store.SessionPermissionPolicy,
+	root bool,
+) []string {
+	var allowedServers map[string]struct{}
+	if len(policy.MCPServers) > 0 {
+		allowedServers = make(map[string]struct{}, len(policy.MCPServers))
+		for _, server := range policy.MCPServers {
+			allowedServers[server] = struct{}{}
 		}
 	}
 	if policy.ToolsMode == store.PermissionList {
-		return listedMCPAuthorityTools(policy, views, names, denied), nil
+		return listedMCPAuthorityTools(policy, views, names, allowedServers)
 	}
-	ids := slices.DeleteFunc(slices.Clone(policy.Tools), func(id string) bool {
-		return !strings.HasPrefix(id, "compozy__") || denied[id]
-	})
+	ids := seedScopeToolIDs(views, policy.Tools, root)
+	return appendAllowedScopeViewIDs(ids, views, names, allowedServers, root)
+}
+
+func seedScopeToolIDs(views []toolspkg.ToolView, policyTools []string, root bool) []string {
 	if root {
-		ids = nil
+		return make([]string, 0, len(views))
 	}
+	var denied map[string]struct{}
+	for i := range views {
+		if viewPolicyDenied(&views[i]) {
+			if denied == nil {
+				denied = make(map[string]struct{})
+			}
+			denied[views[i].Descriptor.ID.String()] = struct{}{}
+		}
+	}
+	ids := make([]string, 0, len(policyTools)+len(views))
+	for _, id := range policyTools {
+		if !strings.HasPrefix(id, "compozy__") {
+			continue
+		}
+		if _, isDenied := denied[id]; isDenied {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func appendAllowedScopeViewIDs(
+	ids []string,
+	views []toolspkg.ToolView,
+	names map[string]string,
+	allowedServers map[string]struct{},
+	root bool,
+) []string {
 	for i := range views {
 		view := &views[i]
-		if view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
-			view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied {
+		if viewPolicyDenied(view) {
 			continue
 		}
 		source := view.Descriptor.Source
-		if root && source.Kind == toolspkg.SourceBuiltin &&
-			strings.HasPrefix(view.Descriptor.ID.String(), "compozy__") {
-			ids = append(ids, view.Descriptor.ID.String())
-		}
-		if source.Kind == toolspkg.SourceExtension && sourcePolicyAdmitted(view.Decision.SourcePolicyResult) {
-			ids = append(ids, view.Descriptor.ID.String())
-		}
-		if source.Kind == toolspkg.SourceMCP &&
-			slices.Contains(policy.MCPServers, mcpAuthoritySourceName(source, names)) {
-			ids = append(ids, view.Descriptor.ID.String())
+		switch source.Kind {
+		case toolspkg.SourceBuiltin:
+			if root && strings.HasPrefix(view.Descriptor.ID.String(), "compozy__") {
+				ids = append(ids, view.Descriptor.ID.String())
+			}
+		case toolspkg.SourceExtension:
+			if sourcePolicyAdmitted(view.Decision.SourcePolicyResult) {
+				ids = append(ids, view.Descriptor.ID.String())
+			}
+		case toolspkg.SourceMCP:
+			if allowedServers != nil {
+				if _, ok := allowedServers[mcpAuthoritySourceName(source, names)]; ok {
+					ids = append(ids, view.Descriptor.ID.String())
+				}
+			}
 		}
 	}
-	return ids, nil
+	return ids
+}
+
+func viewPolicyDenied(view *toolspkg.ToolView) bool {
+	return view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
+		view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied
 }
 
 func mcpAuthoritySourceName(source toolspkg.SourceRef, names map[string]string) string {
@@ -243,17 +343,53 @@ func (r *nativeToolPolicyResolver) hostedCatalogSources(
 }
 
 func listedMCPAuthorityTools(
-	policy store.SessionPermissionPolicy, views []toolspkg.ToolView, names map[string]string, denied map[string]bool,
+	policy store.SessionPermissionPolicy,
+	views []toolspkg.ToolView,
+	names map[string]string,
+	allowedServers map[string]struct{},
 ) []string {
-	allowedMCP := make(map[string]bool)
-	for i := range views {
-		view := &views[i]
-		if view.Descriptor.Source.Kind == toolspkg.SourceMCP {
-			name := mcpAuthoritySourceName(view.Descriptor.Source, names)
-			allowedMCP[view.Descriptor.ID.String()] = slices.Contains(policy.MCPServers, name)
+	if len(policy.Tools) == 0 {
+		return nil
+	}
+	hasMCP := false
+	for _, id := range policy.Tools {
+		if strings.HasPrefix(id, "mcp__") {
+			hasMCP = true
+			break
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(policy.Tools), func(id string) bool {
-		return denied[id] || strings.HasPrefix(id, "mcp__") && !allowedMCP[id]
-	})
+	var denied map[string]struct{}
+	var allowedMCP map[string]struct{}
+	for i := range views {
+		view := &views[i]
+		if view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
+			view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied {
+			if denied == nil {
+				denied = make(map[string]struct{})
+			}
+			denied[view.Descriptor.ID.String()] = struct{}{}
+			continue
+		}
+		if hasMCP && allowedServers != nil && view.Descriptor.Source.Kind == toolspkg.SourceMCP {
+			if _, ok := allowedServers[mcpAuthoritySourceName(view.Descriptor.Source, names)]; ok {
+				if allowedMCP == nil {
+					allowedMCP = make(map[string]struct{})
+				}
+				allowedMCP[view.Descriptor.ID.String()] = struct{}{}
+			}
+		}
+	}
+	result := make([]string, 0, len(policy.Tools))
+	for _, id := range policy.Tools {
+		if _, isDenied := denied[id]; isDenied {
+			continue
+		}
+		if strings.HasPrefix(id, "mcp__") {
+			if _, ok := allowedMCP[id]; !ok {
+				continue
+			}
+		}
+		result = append(result, id)
+	}
+	return result
 }

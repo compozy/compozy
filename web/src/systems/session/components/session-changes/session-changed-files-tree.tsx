@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { FileTree, SearchInput } from "@compozy/ui";
@@ -21,6 +23,8 @@ export function SessionChangedFilesTree({
   /** Scope and base: switching either replaces the tree. */
   resetKey: string;
 }) {
+  const locale = useLocale();
+
   const [filter, setFilter] = useState("");
   const paths = files.map(file => file.path);
   return (
@@ -31,15 +35,15 @@ export function SessionChangedFilesTree({
     >
       <div className="shrink-0 border-b border-line-soft p-2">
         <SearchInput
-          aria-label="Filter changed files"
-          placeholder="Filter files…"
+          aria-label={m.session_work_filter_changed_files({}, { locale })}
+          placeholder={m.session_work_filter_files({}, { locale })}
           value={filter}
           onChange={setFilter}
           data-testid="changes-tree-filter"
         />
       </div>
       <FileTree
-        aria-label="Changed files"
+        aria-label={m.session_work_changed_files({}, { locale })}
         className="min-h-0 flex-1"
         paths={paths}
         initialExpansion="open"
@@ -47,7 +51,11 @@ export function SessionChangedFilesTree({
         onSelect={onSelect}
         decorations={sessionChangeDecorations(files)}
         filter={filter}
-        filterEmpty={<p className="px-3 py-2 text-xs text-muted-foreground">No files match</p>}
+        filterEmpty={
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            {m.session_work_no_files_match({}, { locale })}
+          </p>
+        }
         resetKey={resetKey}
       />
     </div>

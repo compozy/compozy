@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -13,8 +14,19 @@ import (
 	skillspkg "github.com/compozy/compozy/internal/skills"
 )
 
-// SkillInjectionFilter decides whether one resolved skill remains in prompt catalogs.
-type SkillInjectionFilter func(context.Context, *skillspkg.Skill) bool
+// SkillInjectionFilter starts one pass over the skills of a prompt catalog. The first result decides
+// whether a skill remains in the catalog. The second logs the skills that the pass suppressed.
+type SkillInjectionFilter func(context.Context) (keep func(*skillspkg.Skill) bool, report func())
+
+// suppressedSkill describes one skill of a skills.injection.suppressed log line.
+type suppressedSkill struct {
+	Skill  string `json:"skill"`
+	Source string `json:"source"`
+	Reason string `json:"reason"`
+}
+
+// skillSuppressedProviderNative means that the provider already loads the same file itself.
+const skillSuppressedProviderNative = "provider_native"
 
 // HarnessContextResolverOption configures provider-native skill-root resolution.
 type HarnessContextResolverOption func(*HarnessContextResolver)
@@ -60,6 +72,10 @@ type sessionSkillInjectionProfile struct {
 	provider    string
 	nativeRoots map[string]struct{}
 	logger      *slog.Logger
+
+	// Turns of one session share the profile.
+	reportMu sync.Mutex
+	reported []suppressedSkill
 }
 
 const (
@@ -123,25 +139,54 @@ func (r *skillInjectionPolicyResolver) newProfile(
 	}
 }
 
-func (p *sessionSkillInjectionProfile) filter(ctx context.Context, skill *skillspkg.Skill) bool {
-	if p == nil || skill == nil || len(p.nativeRoots) == 0 {
-		return true
+func (p *sessionSkillInjectionProfile) filter(ctx context.Context) (func(*skillspkg.Skill) bool, func()) {
+	var suppressed []suppressedSkill
+	keep := func(skill *skillspkg.Skill) bool {
+		if skill == nil || len(p.nativeRoots) == 0 || !p.hasNativeExposure(skill) {
+			return true
+		}
+		suppressed = append(suppressed, suppressedSkill{
+			Skill:  strings.TrimSpace(skill.Meta.Name),
+			Source: strings.TrimSpace(skill.Origin),
+			Reason: skillSuppressedProviderNative,
+		})
+		return false
 	}
-	if !p.hasNativeExposure(skill) {
-		return true
+	return keep, func() { p.logSuppressed(ctx, suppressed) }
+}
+
+// logSuppressed writes the skill list when it differs from the previous turn of the session. A turn with the same
+// list writes only the count, at DEBUG.
+func (p *sessionSkillInjectionProfile) logSuppressed(ctx context.Context, suppressed []suppressedSkill) {
+	changed := p.replaceReported(suppressed)
+	if len(suppressed) == 0 {
+		return
 	}
 	logger := p.logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.LogAttrs(
-		ctx, slog.LevelInfo, "skills.injection.suppressed",
+	level := slog.LevelDebug
+	attrs := []slog.Attr{
 		slog.String("session_id", p.sessionID),
-		slog.String("skill", strings.TrimSpace(skill.Meta.Name)),
-		slog.String("source", strings.TrimSpace(skill.Origin)),
 		slog.String("provider", p.provider),
-	)
-	return false
+		slog.Int("count", len(suppressed)),
+	}
+	if changed {
+		level = slog.LevelInfo
+		attrs = append(attrs, slog.Any("skills", suppressed))
+	}
+	logger.LogAttrs(ctx, level, "skills.injection.suppressed", attrs...)
+}
+
+func (p *sessionSkillInjectionProfile) replaceReported(suppressed []suppressedSkill) bool {
+	p.reportMu.Lock()
+	defer p.reportMu.Unlock()
+	if slices.Equal(p.reported, suppressed) {
+		return false
+	}
+	p.reported = suppressed
+	return true
 }
 
 // Check the winning file, not just its name: a native homonym can contain a
@@ -158,7 +203,7 @@ func (p *sessionSkillInjectionProfile) hasNativeExposure(skill *skillspkg.Skill)
 	// The stat above already checked this exact path. Keep the same-file
 	// comparison for aliases, symlinked roots, and homonyms.
 	if _, native := p.nativeRoots[skill.RootDir]; native &&
-		skill.FilePath == filepath.Join(skill.RootDir, skill.Meta.Name, "SKILL.md") {
+		isDirectSkillFilePath(skill.RootDir, skill.Meta.Name, skill.FilePath) {
 		return true
 	}
 	for root := range p.nativeRoots {
@@ -168,6 +213,27 @@ func (p *sessionSkillInjectionProfile) hasNativeExposure(skill *skillspkg.Skill)
 		}
 	}
 	return false
+}
+
+func isDirectSkillFilePath(rootDir, skillName, filePath string) bool {
+	const skillFile = "SKILL.md"
+	if rootDir == "" {
+		return false
+	}
+	if os.IsPathSeparator(rootDir[len(rootDir)-1]) {
+		return filePath == filepath.Join(rootDir, skillName, skillFile)
+	}
+	expectedLen := len(rootDir) + 1 + len(skillName) + 1 + len(skillFile)
+	if len(filePath) != expectedLen {
+		return false
+	}
+	nameStart := len(rootDir) + 1
+	fileStart := nameStart + len(skillName) + 1
+	return filePath[len(rootDir)] == filepath.Separator &&
+		filePath[fileStart-1] == filepath.Separator &&
+		filePath[:len(rootDir)] == rootDir &&
+		filePath[nameStart:fileStart-1] == skillName &&
+		filePath[fileStart:] == skillFile
 }
 
 type nativeSkillRootResolution struct {

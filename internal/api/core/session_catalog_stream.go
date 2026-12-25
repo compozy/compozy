@@ -221,7 +221,8 @@ func sessionCatalogSSEMessage(event session.CatalogEvent) (string, any) {
 	}
 	if event.Name == session.CatalogEventNameAttention && event.Attention != nil {
 		return string(session.CatalogEventNameAttention), contract.SessionAttentionEventPayload{
-			SessionID: event.Attention.SessionID, ProfileID: event.ProfileID, ProfileName: event.ProfileName,
+			SessionID: event.Attention.SessionID, SourceSessionID: event.Attention.SourceSessionID,
+			ProfileID: event.ProfileID, ProfileName: event.ProfileName,
 			WorkspaceID: event.Attention.WorkspaceID,
 			From:        event.Attention.From, To: event.Attention.To,
 			Class: event.Attention.Class, At: event.Attention.At,
@@ -242,6 +243,7 @@ func sessionCatalogEventPayload(event session.CatalogEvent) contract.SessionCata
 		Name:                     name,
 		NameChanged:              event.NameChanged,
 		ExecutionLocationChanged: event.ExecutionLocationChanged,
+		ActivityOnly:             event.TurnProgress,
 		Kind:                     string(event.Kind),
 		ProfileID:                event.ProfileID,
 		ProfileName:              event.ProfileName,

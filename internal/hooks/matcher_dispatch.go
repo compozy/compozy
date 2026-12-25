@@ -2,7 +2,13 @@ package hooks
 
 import "slices"
 
-func selectMatchingHooks[P any](
+// profileOwnedHookPayload makes the owner of each dispatched payload a compile-time contract. A payload without
+// an owner would silently disable every hook that belongs to one profile.
+type profileOwnedHookPayload interface {
+	HookProfileID() string
+}
+
+func selectMatchingHooks[P profileOwnedHookPayload](
 	snapshot []*ResolvedHook,
 	payload P,
 	match matcherFunc[P],
@@ -14,7 +20,7 @@ func selectMatchingHooks[P any](
 		if hook == nil {
 			continue
 		}
-		if hook.ProfileID != "" && hook.ProfileID != hookPayloadProfileID(payload) {
+		if hook.ProfileID != "" && hook.ProfileID != payload.HookProfileID() {
 			continue
 		}
 		if match != nil && (!match(hook.Matcher, payload) || hookWorkspaceShadowed(hook.Decl, payload, match)) {
@@ -35,18 +41,6 @@ func hookWorkspaceShadowed[P any](decl HookDecl, payload P, match matcherFunc[P]
 	return slices.ContainsFunc(decl.PlacementWorkspaces(), func(workspaceID string) bool {
 		return match(HookMatcher{WorkspaceID: workspaceID}, payload)
 	})
-}
-
-type profileOwnedHookPayload interface {
-	HookProfileID() string
-}
-
-func hookPayloadProfileID(payload any) string {
-	owned, ok := payload.(profileOwnedHookPayload)
-	if !ok {
-		return ""
-	}
-	return owned.HookProfileID()
 }
 
 func matchSessionPreCreate(matcher HookMatcher, payload SessionPreCreatePayload) bool {
@@ -175,14 +169,6 @@ func matchPermissionDenied(matcher HookMatcher, payload PermissionDeniedPayload)
 
 func matchContextCompact(matcher HookMatcher, payload ContextCompactionPayload) bool {
 	return matcher.MatchesContextCompact(payload)
-}
-
-func matchCoordinatorPreSpawn(matcher HookMatcher, payload CoordinatorPreSpawnPayload) bool {
-	return matcher.MatchesCoordinator(payload.CoordinatorContext)
-}
-
-func matchCoordinatorLifecycle(matcher HookMatcher, payload CoordinatorLifecyclePayload) bool {
-	return matcher.MatchesCoordinator(payload.CoordinatorContext)
 }
 
 func matchLoopLifecycle(matcher HookMatcher, payload LoopLifecyclePayload) bool {

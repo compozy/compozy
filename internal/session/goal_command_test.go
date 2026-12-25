@@ -151,7 +151,12 @@ func TestSideCommandParser(t *testing.T) {
 	for _, tc := range []struct {
 		input, question string
 		matched, empty  bool
-	}{{"/side why?", "why?", true, false}, {"/sidecar x", "", false, false}, {"/side", "", true, true}, {"  /side\tq", "q", true, false}} {
+	}{
+		{"/side why?", "why?", true, false}, {"/sidecar x", "", false, false},
+		{"/side", "", true, true}, {"  /side\tq", "q", true, false},
+		{"/btw why?", "why?", true, false}, {"/btwcar x", "", false, false},
+		{"/btw", "", true, true}, {"  /btw\tq", "q", true, false},
+	} {
 		t.Run("Should parse "+tc.input, func(t *testing.T) {
 			t.Parallel()
 			question, matched, err := ParseSideCommand(tc.input)

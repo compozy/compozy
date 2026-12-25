@@ -74,14 +74,14 @@ func requiredWindowManagerRoute(
 		return windowmanager.RouteIntent{}, err
 	}
 	if !cmd.Flags().Changed(windowManagerSearchJSONFlag) {
-		return windowmanager.RouteIntent{}, errors.New("cli: --search-json is required")
+		return windowmanager.RouteIntent{}, cliErrorf("cli: --search-json is required")
 	}
 	var search windowmanager.RouteSearch
 	if err := decodeStrictWindowManagerJSON([]byte(searchJSON), &search); err != nil {
 		return windowmanager.RouteIntent{}, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			windowManagerSearchJSONFlag,
-			fmt.Errorf("cli: decode --search-json: %w", err),
+			wrapCLIError("cli: decode --search-json", err),
 		)
 	}
 	route, err := windowmanager.CanonicalRouteIntent(
@@ -91,7 +91,7 @@ func requiredWindowManagerRoute(
 		return windowmanager.RouteIntent{}, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			windowManagerPathnameFlag,
-			fmt.Errorf("cli: invalid window route: %w", err),
+			windowManagerRouteError(err),
 		)
 	}
 	return route, nil
@@ -127,7 +127,7 @@ func (flags windowManagerMutationFlags) request(
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return contract.WindowManagerCommandRequest{}, fmt.Errorf("cli: encode %s payload: %w", commandID, err)
+		return contract.WindowManagerCommandRequest{}, wrapCLIError("cli: encode %s payload", err, commandID)
 	}
 	_, workspace, err := windowManagerClientAndWorkspace(cmd, deps, flags.workspace)
 	if err != nil {
@@ -170,7 +170,7 @@ func windowManagerClientFromDeps(deps commandDeps) (WindowManagerClient, error) 
 	}
 	windowManagerClient, ok := client.(WindowManagerClient)
 	if !ok {
-		return nil, errors.New("cli: window-manager client is unavailable")
+		return nil, cliErrorf("cli: window-manager client is unavailable")
 	}
 	return windowManagerClient, nil
 }
@@ -203,7 +203,7 @@ func requiredWindowManagerFlag(value string, name string) (string, error) {
 		return "", newWindowManagerCLIValidationError(
 			windowManagerCLIValidationRequired,
 			name,
-			fmt.Errorf("cli: --%s is required", name),
+			cliErrorf("cli: --%s is required", name),
 		)
 	}
 	return trimmed, nil
@@ -217,12 +217,11 @@ func requiredWindowManagerRevision(
 		return nil, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationRequired,
 			cliRevisionKey,
-			errors.New("cli: --revision is required"),
+			cliErrorf("cli: --revision is required"),
 		)
 	}
 	if value > uint64(contract.WindowManagerMaxSafeRevision) {
-		return nil, fmt.Errorf(
-			"cli: --revision must not exceed %d",
+		return nil, cliErrorf("cli: --revision must not exceed %d",
 			contract.WindowManagerMaxSafeRevision,
 		)
 	}
@@ -238,7 +237,7 @@ func optionalWindowManagerRevision(
 		return nil, nil
 	}
 	if value > uint64(contract.WindowManagerMaxSafeRevision) {
-		return nil, fmt.Errorf("cli: --%s must not exceed %d", flagName, contract.WindowManagerMaxSafeRevision)
+		return nil, cliErrorf("cli: --%s must not exceed %d", flagName, contract.WindowManagerMaxSafeRevision)
 	}
 	return new(contract.WindowManagerRevision(value)), nil
 }
@@ -254,7 +253,7 @@ func optionalWindowManagerID[T ~string](
 			return nil, newWindowManagerCLIValidationError(
 				windowManagerCLIValidationInvalidValue,
 				flagName,
-				fmt.Errorf("cli: --%s must not be blank", flagName),
+				cliErrorf("cli: --%s must not be blank", flagName),
 			)
 		}
 		return nil, nil
@@ -267,7 +266,7 @@ func requiredWindowManagerClient(flags windowManagerMutationFlags) error {
 		return newWindowManagerCLIValidationError(
 			windowManagerCLIValidationRequired,
 			windowManagerClientFlag,
-			errors.New("cli: --client is required for presentation commands"),
+			cliErrorf("cli: --client is required for presentation commands"),
 		)
 	}
 	return nil
@@ -280,10 +279,15 @@ func readWindowManagerDocument(cmd *cobra.Command, file string) (contract.Window
 	}
 	var document contract.WindowManagerLayoutDocument
 	if err := decodeStrictWindowManagerJSON(data, &document); err != nil {
-		return contract.WindowManagerLayoutDocument{}, fmt.Errorf("cli: decode layout document: %w", err)
+		return contract.WindowManagerLayoutDocument{}, wrapCLIError("cli: decode layout document", err)
 	}
 	for _, entry := range document.InputDeprecations {
-		cmd.PrintErrln(entry.Message)
+		key, config := strings.CutPrefix(entry.Surface, configWindowManagerKey+".")
+		if config && entry.Message == windowmanager.RetiredConfigWarning(key, false) {
+			warnRetiredWindowManagerConfig(cmd, key, false)
+			continue
+		}
+		cmd.PrintErrln(commandLabel(cmd, entry.Message))
 	}
 	return document, nil
 }
@@ -292,7 +296,7 @@ func readWindowManagerPayload(cmd *cobra.Command, inline string, file string) (j
 	inlineChanged := cmd.Flags().Changed(windowManagerPayloadFlag)
 	fileChanged := cmd.Flags().Changed(windowManagerPayloadFile)
 	if inlineChanged == fileChanged {
-		return nil, errors.New("cli: exactly one of --payload or --payload-file is required")
+		return nil, cliErrorf("cli: exactly one of --payload or --payload-file is required")
 	}
 	data := []byte(inline)
 	if fileChanged {
@@ -304,14 +308,14 @@ func readWindowManagerPayload(cmd *cobra.Command, inline string, file string) (j
 	}
 	var object map[string]json.RawMessage
 	if err := decodeStrictWindowManagerJSON(data, &object); err != nil {
-		return nil, fmt.Errorf("cli: decode command payload: %w", err)
+		return nil, wrapCLIError("cli: decode command payload", err)
 	}
 	if object == nil {
-		return nil, errors.New("cli: command payload must be a JSON object")
+		return nil, cliErrorf("cli: command payload must be a JSON object")
 	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, data); err != nil {
-		return nil, fmt.Errorf("cli: compact command payload: %w", err)
+		return nil, wrapCLIError("cli: compact command payload", err)
 	}
 	return json.RawMessage(compact.Bytes()), nil
 }
@@ -319,18 +323,18 @@ func readWindowManagerPayload(cmd *cobra.Command, inline string, file string) (j
 func readWindowManagerJSONFile(cmd *cobra.Command, file string, label string) ([]byte, error) {
 	path := strings.TrimSpace(file)
 	if path == "" {
-		return nil, fmt.Errorf("cli: --file is required for %s", label)
+		return nil, &cliContextError{label: fmt.Sprintf("cli: --file is required for %s", label)}
 	}
 	if path == "-" {
 		data, err := io.ReadAll(cmd.InOrStdin())
 		if err != nil {
-			return nil, fmt.Errorf("cli: read %s from stdin: %w", label, err)
+			return nil, wrapCLIError(fmt.Sprintf("cli: read %s from stdin", label), err)
 		}
 		return data, nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("cli: read %s file: %w", label, err)
+		return nil, wrapCLIError(fmt.Sprintf("cli: read %s file", label), err)
 	}
 	return data, nil
 }
@@ -346,7 +350,7 @@ func decodeStrictWindowManagerJSON(data []byte, target any) error {
 		if err != nil {
 			return err
 		}
-		return errors.New("multiple JSON values are not allowed")
+		return cliErrorf("multiple JSON values are not allowed")
 	}
 	return nil
 }
@@ -373,8 +377,7 @@ func optionalWindowManagerNormalizedRect(
 func parseWindowManagerRectValue(flagName, raw string) (windowmanager.NormalizedRect, error) {
 	parts := strings.Split(raw, ",")
 	if len(parts) != 4 {
-		return windowmanager.NormalizedRect{}, fmt.Errorf(
-			"cli: --%s must be x,y,width,height in normalized coordinates",
+		return windowmanager.NormalizedRect{}, cliErrorf("cli: --%s must be x,y,width,height in normalized coordinates",
 			flagName,
 		)
 	}
@@ -382,7 +385,7 @@ func parseWindowManagerRectValue(flagName, raw string) (windowmanager.Normalized
 	for index, part := range parts {
 		value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-			return windowmanager.NormalizedRect{}, fmt.Errorf("cli: --%s coordinate %q is invalid", flagName, part)
+			return windowmanager.NormalizedRect{}, cliErrorf("cli: --%s coordinate %q is invalid", flagName, part)
 		}
 		values[index] = value
 	}
@@ -392,7 +395,7 @@ func parseWindowManagerRectValue(flagName, raw string) (windowmanager.Normalized
 		return windowmanager.NormalizedRect{}, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationOutOfBounds,
 			flagName,
-			fmt.Errorf("cli: --%s must be positive and contained in the normalized unit square", flagName),
+			cliErrorf("cli: --%s must be positive and contained in the normalized unit square", flagName),
 		)
 	}
 	return rect, nil
@@ -404,16 +407,16 @@ func requiredWindowManagerIDs(values []string, flagName string) ([]windowmanager
 	for _, value := range values {
 		id := windowmanager.WindowID(strings.TrimSpace(value))
 		if id == "" {
-			return nil, fmt.Errorf("cli: --%s must not contain a blank ID", flagName)
+			return nil, cliErrorf("cli: --%s must not contain a blank ID", flagName)
 		}
 		if _, exists := seen[id]; exists {
-			return nil, fmt.Errorf("cli: --%s contains duplicate ID %q", flagName, id)
+			return nil, cliErrorf("cli: --%s contains duplicate ID %q", flagName, id)
 		}
 		seen[id] = struct{}{}
 		result = append(result, id)
 	}
 	if len(result) == 0 {
-		return nil, fmt.Errorf("cli: at least one --%s is required", flagName)
+		return nil, cliErrorf("cli: at least one --%s is required", flagName)
 	}
 	return result, nil
 }

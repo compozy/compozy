@@ -13,6 +13,7 @@ import (
 )
 
 func TestExtensionCommandPolicyAndAvailabilityParityIntegration(t *testing.T) {
+	t.Parallel()
 	descriptor := extensionCommandIntegrationDescriptor(t)
 	handle := &extensionCommandIntegrationHandle{
 		descriptor: descriptor,

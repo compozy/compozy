@@ -1,3 +1,5 @@
+import { toReadonlyThreadMessages } from "../../lib/session-thread-repository";
+import { toTimelineParts } from "../../lib/timeline-message-parts";
 import { fetchSessionTranscriptOutline, searchSessionTranscript } from "../session-navigation-api";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -28,6 +30,8 @@ import {
   reorderSessions,
 } from "../session-folders-api";
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
+import { searchSessions } from "../session-search-api";
+import { deleteSessionSide, SessionSideDeletePartialError } from "../session-side-api";
 import { markSessionSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
 import {
@@ -73,6 +77,7 @@ import {
   fetchSessionEvents,
   fetchSessionInputs,
   fetchSessionRecap,
+  fetchSessionInheritedTranscript,
   fetchSessionTranscript,
   mutateSessionGoal,
   fetchSessions,
@@ -80,6 +85,10 @@ import {
   renameSession,
   promoteSessionInputToSteer,
   replaceSessionInput,
+  isAuthoritativeRewindRefusal,
+  listSessionCheckpoints,
+  previewSessionRewind,
+  recoverCheckoutRewind,
   rewindSession,
   sendSessionPrompt,
   setSessionParent,
@@ -87,7 +96,14 @@ import {
   stopSession,
   unarchiveSession,
 } from "../session-api";
-import { fetchSessionCommands } from "../session-command-api";
+import {
+  expectedActiveGroupLabelIds,
+  fetchSessionCatalogPage,
+  fetchSessionFacets,
+  validateSourceGroupedBuckets,
+} from "../session-catalog-api";
+import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
+import { fetchSessionCommands, invokeSessionCommand } from "../session-command-api";
 import { cancelSessionMonitor, fetchSessionMonitors } from "../session-monitor-api";
 import {
   fetchSessionProcesses,
@@ -179,7 +195,9 @@ describe("fetchSessions", () => {
 
     expect(result).toEqual(response);
     expect(result.page.total).toBe(205);
-    await expectFetchRequest({ path: "/api/sessions?all_workspaces=true" });
+    await expectFetchRequest({
+      path: "/api/sessions?all_workspaces=true&include_capabilities=false",
+    });
   });
 
   it("passes abort signal to fetch", async () => {
@@ -189,7 +207,7 @@ describe("fetchSessions", () => {
     await fetchSessions({}, controller.signal);
 
     await expectFetchRequest({
-      path: "/api/sessions?all_workspaces=true",
+      path: "/api/sessions?all_workspaces=true&include_capabilities=false",
       signal: controller.signal,
     });
   });
@@ -216,6 +234,7 @@ describe("fetchSessions", () => {
       archive: "only",
       cursor: "cursor-1",
       exclude_root: "sess-moving",
+      include_capabilities: "false",
       limit: "25",
       resumable: "true",
       sort: "last_activity",
@@ -229,13 +248,521 @@ describe("fetchSessions", () => {
 
     await fetchSessions({ workspace_id: "   ", q: undefined });
 
-    await expectFetchRequest({ path: "/api/sessions?all_workspaces=true" });
+    await expectFetchRequest({
+      path: "/api/sessions?all_workspaces=true&include_capabilities=false",
+    });
   });
 
   it("throws on non-ok response", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 500 }));
 
     await expect(fetchSessions()).rejects.toThrow("Failed to fetch sessions: 500");
+  });
+
+  it("rejects legacy HTTP 200 catalog responses missing requested label projection fields while keeping ordinary reads working", async () => {
+    // Ordinary reads (including include_labels alone) continue working against a legacy peer.
+    mockJsonResponse({
+      sessions: [mockSession],
+      page: { has_more: false, limit: 50, total: 1 },
+    });
+    await expect(fetchSessionCatalogPage({ include_labels: true })).resolves.toMatchObject({
+      sessions: [mockSession],
+    });
+
+    // Missing label_catalog_revision on a scoped label read is rejected as unsupported.
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        unlabeled: true,
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    // Mismatched label_catalog_revision is rejected with 409 revision mismatch.
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      label_catalog_revision: "c3",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        unlabeled: true,
+      })
+    ).rejects.toMatchObject({ status: 409, code: "session_label_revision_mismatch" });
+
+    // Missing thread unit on a threads query is rejected.
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50 },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        unlabeled: true,
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    // Missing label_buckets on a grouped page or facets query is rejected.
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_group_by: "lg-prio",
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    mockJsonResponse({
+      label_catalog_revision: "c4",
+      facets: {
+        all: 1,
+        needs_you: 0,
+        working: 0,
+        idle: 1,
+        finished: 0,
+        instances_needing_attention: 0,
+        terminal_approvals: 0,
+        board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 1 },
+      },
+      by_workspace: [],
+      by_profile: [],
+    });
+    await expect(
+      fetchSessionFacets({ label_catalog_revision: "c4", label_group_by: "lg-prio" })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    // Missing label_root_id or missing label_sort_key on a label-sorted read is rejected.
+    mockJsonResponse({
+      sessions: [mockSession],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        unlabeled: true,
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    // Plural unit "threads" is rejected: Go emits singular "thread".
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "threads" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        unlabeled: true,
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    // Invalid label_sort_key fields (root mismatch, empty created_at, non-boolean archived, non-numeric position) are rejected.
+    for (const invalidSortKey of [
+      {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "other-root",
+        created_at: mockSession.created_at,
+      },
+      {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: mockSession.id,
+        created_at: "",
+      },
+      {
+        value_id: "ll-urgent",
+        position: "0",
+        archived: false,
+        root_id: mockSession.id,
+        created_at: mockSession.created_at,
+      },
+      {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: "false",
+        root_id: mockSession.id,
+        created_at: mockSession.created_at,
+      },
+    ]) {
+      mockJsonResponse({
+        sessions: [
+          {
+            ...mockSession,
+            label_root_id: mockSession.id,
+            label_sort_key: invalidSortKey,
+          },
+        ],
+        label_catalog_revision: "c4",
+        page: { has_more: false, limit: 50, unit: "thread" },
+      });
+      await expect(
+        fetchSessionCatalogPage({
+          label_catalog_revision: "c4",
+          label_view: "threads",
+          label_sort_group: "lg-prio",
+          sort: "label",
+        })
+      ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    }
+
+    // Child-only search sorted by label must include its contextual root owner with a valid label_sort_key.
+    const childOnlySession = {
+      ...mockSession,
+      id: "sess-child",
+      label_root_id: "sess-root",
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-root",
+        created_at: mockSession.created_at,
+      },
+    };
+    const rootContextWithoutKey = {
+      ...mockSession,
+      id: "sess-root",
+      label_root_id: "sess-root",
+    };
+    const rootContextWithKey = {
+      ...rootContextWithoutKey,
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-root",
+        created_at: mockSession.created_at,
+      },
+    };
+
+    mockJsonResponse({
+      sessions: [childOnlySession],
+      ancestors: [],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+        include_ancestors: true,
+        q: "child-hit",
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    mockJsonResponse({
+      sessions: [childOnlySession],
+      ancestors: [rootContextWithoutKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+        include_ancestors: true,
+        q: "child-hit",
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    const validChildOnlyResponse = {
+      sessions: [childOnlySession],
+      ancestors: [rootContextWithKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    };
+    mockJsonResponse(validChildOnlyResponse);
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+        include_ancestors: true,
+        q: "child-hit",
+      })
+    ).resolves.toEqual(validChildOnlyResponse);
+
+    // Rows view (Board without columnGroup) with sort=label does not require unit="thread".
+    const boardRowsResponse = {
+      sessions: [rootContextWithKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50 },
+    };
+    mockJsonResponse(boardRowsResponse);
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "rows",
+        label_sort_group: "lg-prio",
+        sort: "label",
+      })
+    ).resolves.toEqual(boardRowsResponse);
+
+    // Compliant response passes cleanly (including after reconnect/upgrade).
+    const compliant = {
+      sessions: [
+        {
+          ...mockSession,
+          label_root_id: mockSession.id,
+          label_sort_key: {
+            value_id: "ll-urgent",
+            position: 0,
+            archived: false,
+            root_id: mockSession.id,
+            created_at: mockSession.created_at,
+          },
+        },
+      ],
+      label_catalog_revision: "c4",
+      label_buckets: [
+        { label_id: "ll-urgent", total: 1 },
+        {
+          label_id: "ll-archived",
+          total: 2,
+          archived_label: {
+            id: "ll-archived",
+            name: "Legacy",
+            name_key: "legacy",
+            color: "#6B7280",
+            group_id: "lg-prio",
+            position: 9,
+            archived: true,
+          },
+        },
+        { label_id: null, total: 0 },
+      ],
+      page: { has_more: false, limit: 50, unit: "thread" },
+    };
+    mockJsonResponse(compliant);
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_group_by: "lg-prio",
+        label_sort_group: "lg-prio",
+        sort: "label",
+      })
+    ).resolves.toEqual(compliant);
+
+    // Grouped page & facets reject missing explicit null bucket, duplicate IDs, unsafe totals, and invalid archived_label.
+    const invalidBucketLists = [
+      [{ label_id: "ll-urgent", total: 1 }],
+      [
+        { label_id: "ll-urgent", total: 1 },
+        { label_id: "ll-urgent", total: 0 },
+        { label_id: null, total: 0 },
+      ],
+      [
+        { label_id: null, total: 0 },
+        { label_id: null, total: 1 },
+      ],
+      [
+        { label_id: "ll-urgent", total: -1 },
+        { label_id: null, total: 0 },
+      ],
+      [
+        { label_id: "ll-urgent", total: 1.5 },
+        { label_id: null, total: 0 },
+      ],
+      [
+        {
+          label_id: "ll-archived",
+          total: 1,
+          archived_label: { id: "wrong-id", name: "Legacy", archived: true },
+        },
+        { label_id: null, total: 0 },
+      ],
+    ];
+    for (const badBuckets of invalidBucketLists) {
+      mockJsonResponse({
+        sessions: [
+          {
+            ...mockSession,
+            label_root_id: mockSession.id,
+          },
+        ],
+        label_catalog_revision: "c4",
+        label_buckets: badBuckets,
+        page: { has_more: false, limit: 50, unit: "thread" },
+      });
+      await expect(
+        fetchSessionCatalogPage({
+          label_catalog_revision: "c4",
+          label_view: "threads",
+          label_group_by: "lg-prio",
+        })
+      ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+      mockJsonResponse({
+        label_catalog_revision: "c4",
+        label_buckets: badBuckets,
+        facets: {
+          all: 1,
+          needs_you: 0,
+          working: 0,
+          idle: 1,
+          finished: 0,
+          instances_needing_attention: 0,
+          terminal_approvals: 0,
+          board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 1 },
+        },
+        by_workspace: [],
+        by_profile: [],
+      });
+      await expect(
+        fetchSessionFacets({ label_catalog_revision: "c4", label_group_by: "lg-prio" })
+      ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    }
+
+    // Catalog-aware boundary validation verifies all expected active IDs while preserving archived buckets and missing-axis sources.
+    const catalog = {
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-low",
+          group_id: "lg-prio",
+          name: "Low",
+          name_key: "low",
+          color: "#3B82F6",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ll-other-group",
+          group_id: "lg-area",
+          name: "Web",
+          name_key: "web",
+          color: "#10B981",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    expect(expectedActiveGroupLabelIds(catalog, "lg-prio")).toEqual(["ll-high", "ll-low"]);
+    expect(
+      validateSourceGroupedBuckets(
+        [
+          { label_id: "ll-low", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        catalog,
+        "lg-prio"
+      )
+    ).toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    expect(
+      validateSourceGroupedBuckets(
+        [
+          { label_id: "ll-high", total: 0 },
+          { label_id: "ll-low", total: 1 },
+          {
+            label_id: "ll-arch",
+            total: 2,
+            archived_label: {
+              id: "ll-arch",
+              name: "Old",
+              name_key: "old",
+              color: "#6B7280",
+              group_id: "lg-prio",
+              position: 2,
+              archived: true,
+            },
+          },
+          { label_id: null, total: 0 },
+        ],
+        catalog,
+        "lg-prio"
+      )
+    ).toBeNull();
+    expect(validateSourceGroupedBuckets(undefined, catalog, null)).toBeNull();
+
+    // Grouped head page validation enforces active IDs when axis exists and real nonnegative page.total when missing.
+    expect(
+      validateSourceGroupedHeadPage({
+        query: { label_group_by: "lg-prio", label_catalog_revision: "c2", label_view: "threads" },
+        page: {
+          sessions: [],
+          label_catalog_revision: "c2",
+          label_buckets: [
+            { label_id: "ll-low", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, unit: "thread" },
+        },
+        source: catalog,
+        sourceGroupId: "lg-prio",
+        missingGroupingAxis: false,
+      })
+    ).toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    expect(
+      validateSourceGroupedHeadPage({
+        query: { label_catalog_revision: "c2", label_view: "threads", skip_total: false },
+        page: {
+          sessions: [],
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 1, unit: "thread" },
+        },
+        source: { labels: [] },
+        sourceGroupId: null,
+        missingGroupingAxis: true,
+      })
+    ).toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    expect(
+      validateSourceGroupedHeadPage({
+        query: { label_catalog_revision: "c2", label_view: "threads", skip_total: false },
+        page: {
+          sessions: [],
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 1, total: 0, unit: "thread" },
+        },
+        source: { labels: [] },
+        sourceGroupId: null,
+        missingGroupingAxis: true,
+      })
+    ).toBeNull();
   });
 });
 
@@ -248,6 +775,50 @@ describe("fetchSessionCommands", () => {
 
     await expectFetchRequest({
       path: "/api/workspaces/ws_alpha/sessions/sess-001/commands",
+    });
+  });
+});
+
+describe("invokeSessionCommand", () => {
+  it("posts the command arguments and returns the accepted receipt", async () => {
+    const receipt = {
+      session_id: "sess-001",
+      turn_id: "turn-9",
+      kind: "agent_command",
+      resolved_command: "compact",
+      advertised: false,
+      status: "accepted",
+    };
+    mockJsonResponse(receipt, { status: 202 });
+
+    await expect(
+      invokeSessionCommand(" ws_alpha ", " sess-001 ", "compress", {
+        args: "keep decisions",
+        allow_unadvertised: true,
+        expected_catalog_revision: "rev-7",
+      })
+    ).resolves.toEqual(receipt);
+
+    await expectFetchRequest({
+      body: {
+        args: "keep decisions",
+        allow_unadvertised: true,
+        expected_catalog_revision: "rev-7",
+      },
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/compress/invoke",
+    });
+  });
+
+  it("throws the daemon refusal with its code", async () => {
+    mockJsonResponse(
+      { error: "command is not advertised", code: "command_not_advertised" },
+      { status: 409 }
+    );
+
+    await expect(invokeSessionCommand("ws_alpha", "sess-001", "deploy", {})).rejects.toMatchObject({
+      code: "command_not_advertised",
+      status: 409,
     });
   });
 });
@@ -355,6 +926,7 @@ describe("buildSessionStreamUrl", () => {
     );
 
     expect(url.searchParams.get("frames")).toBe("transcript");
+    expect(url.searchParams.get("tool_images")).toBe("reference");
     expect(url.searchParams.get("after_sequence")).toBe("18");
     expect(url.searchParams.get("epoch")).toBe("3");
     expect(url.searchParams.get("generation")).toBe("7");
@@ -491,6 +1063,42 @@ describe("createSession", () => {
       "Failed to create session: 500"
     );
   });
+});
+
+describe("deleteSessionSide", () => {
+  it.each([
+    ["post_commit_cleanup", ["sess-side", "sess-sub-1"], "sess-sub-2"],
+    ["rolled_back", [], "sess-side"],
+    ["rollback_failed", [], "sess-side"],
+  ] as const)(
+    "decodes a %s `session_delete_partial` into its typed disposition",
+    async (phase, deletedIds, failedId) => {
+      mockJsonResponse(
+        {
+          code: "session_delete_partial",
+          message: "cleanup of sess-sub-2 failed",
+          phase,
+          deleted_ids: deletedIds,
+          failed_id: failedId,
+        },
+        { status: 500 }
+      );
+
+      const error = await deleteSessionSide(WORKSPACE_ID, "sess-main", "sess-side", {
+        expectedFamilyRevision: "family-1",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SessionSideDeletePartialError);
+      expect(error).toMatchObject({
+        status: 500,
+        code: "session_delete_partial",
+        message: "cleanup of sess-sub-2 failed",
+        phase,
+        deletedIds,
+        failedId,
+      });
+    }
+  );
 });
 
 describe("fetchSession", () => {
@@ -1145,6 +1753,339 @@ describe("rewindSession", () => {
       signal: controller.signal,
     });
   });
+
+  it("distinguishes 404 session_not_found from 404 rewind_target_not_found and decodes details.rolled_back", async () => {
+    mockJsonResponse(
+      { error: "Checkpoint message not found in this session.", code: "rewind_target_not_found" },
+      { status: 404 }
+    );
+    const targetErr = await rewindSession(
+      WORKSPACE_ID,
+      "sess-001",
+      "design",
+      {
+        expected_epoch: 1,
+        expected_generation: 1,
+        expected_max_sequence: 5,
+        idempotency_key: "k-1",
+        message_id: "missing-msg",
+      },
+      new AbortController().signal
+    ).catch((err: unknown) => err);
+    expect(targetErr).toBeInstanceOf(SessionApiError);
+    expect(targetErr).not.toBeInstanceOf(SessionNotFoundError);
+    expect((targetErr as SessionApiError).code).toBe("rewind_target_not_found");
+    expect(isAuthoritativeRewindRefusal(targetErr)).toBe(true);
+
+    mockJsonResponse({ error: "Session not found.", code: "session_not_found" }, { status: 404 });
+    await expect(
+      rewindSession(
+        WORKSPACE_ID,
+        "sess-missing",
+        "design",
+        {
+          expected_epoch: 1,
+          expected_generation: 1,
+          expected_max_sequence: 5,
+          idempotency_key: "k-2",
+          message_id: "msg-1",
+        },
+        new AbortController().signal
+      )
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
+
+    mockJsonResponse(
+      {
+        error: "Could not restore workspace files.",
+        code: "rewind_file_restore_failed",
+        details: { rolled_back: "true" },
+      },
+      { status: 500 }
+    );
+    const rolledBackErr = await rewindSession(
+      WORKSPACE_ID,
+      "sess-001",
+      "design",
+      {
+        expected_epoch: 1,
+        expected_generation: 1,
+        expected_max_sequence: 5,
+        idempotency_key: "k-3",
+        message_id: "msg-1",
+        restore_files: true,
+        expected_restore_plan_digest: "sha256:abc",
+      },
+      new AbortController().signal
+    ).catch((err: unknown) => err);
+    expect(rolledBackErr).toBeInstanceOf(SessionApiError);
+    expect((rolledBackErr as SessionApiError).details?.rolled_back).toBe("true");
+    expect(isAuthoritativeRewindRefusal(rolledBackErr)).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("failed", 500, "sess-001", {
+          code: "rewind_file_restore_failed",
+          details: { rolled_back: "false" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("timeout", 408, "sess-001", { code: "rewind_plan_changed" })
+      )
+    ).toBe(false);
+    // CR-003 / CR-005: 5xx carrying any normally allowlisted code (including rewind_recovery_incomplete)
+    // is ambiguous and must NOT unlock a locked rewind attempt.
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("service unavailable", 503, "sess-001", {
+          code: "rewind_fence_conflict",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("uncertain recovery", 500, "sess-001", {
+          code: "rewind_recovery_incomplete",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("outcome unknown", 503, "sess-001", {
+          code: "rewind_outcome_unknown",
+          details: { retryable: "true" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("preflight recovery block", 409, "sess-001", {
+          code: "rewind_recovery_incomplete",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("scope required", 403, "sess-001", {
+          code: "remote_scope_required",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("recovery changed", 409, "sess-001", {
+          code: "rewind_recovery_changed",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("recovery changed server error", 500, "sess-001", {
+          code: "rewind_recovery_changed",
+        })
+      )
+    ).toBe(false);
+    // 404 session_not_found is terminal on fresh submit, but stays conservative on retry of an
+    // already-locked ambiguous attempt because 404 alone does not prove earlier non-commit.
+    expect(isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"))).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"), {
+        hasLockedAttempt: false,
+      })
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"), {
+        hasLockedAttempt: true,
+      })
+    ).toBe(false);
+  });
+
+  it("lists checkpoints with server search, previews rewind with files_cursor, and recovers checkout", async () => {
+    mockJsonResponse({
+      session_id: "sess-001",
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      rewind_eligible: true,
+      rewind_ineligible_reason: "",
+      file_restore_supported: true,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      checkpoints: [],
+      next_cursor: "cur-2",
+    });
+    const list = await listSessionCheckpoints(WORKSPACE_ID, "sess-001", {
+      q: "auth",
+      limit: 25,
+      cursor: "cur-1",
+    });
+    expect(list.next_cursor).toBe("cur-2");
+    await expectFetchRequest({
+      callIndex: 0,
+      method: "GET",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/checkpoints?q=auth&limit=25&cursor=cur-1",
+    });
+
+    mockJsonResponse({
+      target_message_id: "msg-1",
+      target_prompt_preview: "Auth fix",
+      target_attachment_count: 0,
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      discarded_turns: 2,
+      discarded_messages: 4,
+      active_turn_running: false,
+      active_turn_id: "",
+      has_open_decision: false,
+      pending_inputs: 0,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      head_moved: false,
+      restore_plan_digest: "sha256:digest",
+      files_to_restore: [{ path: "a.ts", action: "modified", insertions: 3, deletions: 1 }],
+      files_next_cursor: "",
+      files_truncated: false,
+      total_files_to_restore: 1,
+      recovery_checkout_root: "/work/repo ",
+      recovery_token: "sha256:recovery-tok-01",
+    });
+    const preview = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+      files_limit: 200,
+    });
+    expect(preview.restore_plan_digest).toBe("sha256:digest");
+    expect(preview.recovery_checkout_root).toBe("/work/repo ");
+    expect(preview.recovery_token).toBe("sha256:recovery-tok-01");
+    await expectFetchRequest({
+      callIndex: 1,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/rewind/preview",
+      body: { message_id: "msg-1", files_limit: 200 },
+    });
+
+    mockJsonResponse({
+      recovered: true,
+      checkout_root: "/tmp/wt",
+      unpinned_refs: 0,
+      acknowledged_records: 1,
+      acknowledged_recovery_ids: ["rec-001"],
+      pending_cleanup_refs: 1,
+    });
+    const recovered = await recoverCheckoutRewind(
+      WORKSPACE_ID,
+      {
+        checkout_root: "/tmp/wt",
+        acknowledge: true,
+        recovery_token: "sha256:recovery-tok-01",
+      },
+      undefined,
+      undefined,
+      "work"
+    );
+    expect(recovered).toEqual({
+      recovered: true,
+      checkout_root: "/tmp/wt",
+      unpinned_refs: 0,
+      acknowledged_records: 1,
+      acknowledged_recovery_ids: ["rec-001"],
+      pending_cleanup_refs: 1,
+    });
+    await expectFetchRequest({
+      callIndex: 2,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/checkpoints/recover?profile=work",
+      body: {
+        checkout_root: "/tmp/wt",
+        acknowledge: true,
+        recovery_token: "sha256:recovery-tok-01",
+      },
+    });
+  });
+
+  it("rejects malformed file rows and unpaged count mismatches in preview responses", async () => {
+    const basePreview = {
+      target_message_id: "msg-1",
+      target_prompt_preview: "Auth fix",
+      target_attachment_count: 0,
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      discarded_turns: 1,
+      discarded_messages: 2,
+      active_turn_running: false,
+      active_turn_id: "",
+      has_open_decision: false,
+      pending_inputs: 0,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      head_moved: false,
+      restore_plan_digest: "sha256:digest",
+      files_next_cursor: "",
+      files_truncated: false,
+      total_files_to_restore: 1,
+    };
+
+    // Malformed row (unknown action) must reject the entire preview payload instead of coercing.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "a.ts", action: "renamed" }],
+    });
+    await expect(
+      previewSessionRewind(WORKSPACE_ID, "sess-001", { message_id: "msg-1" })
+    ).rejects.toThrow("invalid response payload");
+
+    // Malformed row (missing/blank path) must reject the entire preview payload.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "   ", action: "modified" }],
+    });
+    await expect(
+      previewSessionRewind(WORKSPACE_ID, "sess-001", { message_id: "msg-1" })
+    ).rejects.toThrow("invalid response payload");
+
+    // Unpaged !files_truncated count mismatch must reject.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "a.ts", action: "modified" }],
+      files_truncated: false,
+      total_files_to_restore: 2,
+    });
+    await expect(
+      previewSessionRewind(WORKSPACE_ID, "sess-001", { message_id: "msg-1" })
+    ).rejects.toThrow("invalid response payload");
+
+    // Omitted files_to_restore when total_files_to_restore === 0 remains valid.
+    mockJsonResponse({
+      ...basePreview,
+      file_restore_eligible: false,
+      total_files_to_restore: 0,
+    });
+    const zeroFiles = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+    });
+    expect(zeroFiles.files_to_restore).toEqual([]);
+    expect(zeroFiles.total_files_to_restore).toBe(0);
+
+    // Paged final page (files_cursor set, files_truncated: false) may carry fewer items than total.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "tail.ts", action: "created" }],
+      files_truncated: false,
+      total_files_to_restore: 3,
+    });
+    const pagedTail = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+      files_cursor: "cur-page-2",
+    });
+    expect(pagedTail.files_to_restore).toEqual([{ path: "tail.ts", action: "created" }]);
+  });
 });
 
 describe("session input queue operations", () => {
@@ -1482,6 +2423,66 @@ describe("fetchSessionTranscript", () => {
     ],
   };
 
+  it.each(["dynamic-tool", "tool-Read"])(
+    "restores %s metadata through reload and thread projection",
+    async type => {
+      const identity = {
+        canonicalToolId: "Read",
+        toolCategory: "read",
+        toolKind: "read",
+        toolIdentityStrength: 4,
+        mcpServer: "files",
+        mcpTool: "read",
+        parentToolCallId: "parent",
+        toolPresentation: { source: "curated", preview: "path" },
+      };
+      const lifecycle = { toolOutcome: "completed", toolVisibility: "internal" };
+      const part = {
+        type,
+        toolName: "Read",
+        toolCallId: "call",
+        state: "output-available",
+        input: {},
+        output: "done",
+        toolTarget: "path",
+        callProviderMetadata: { compozy: { ...identity, toolTarget: "stale" } },
+        resultProviderMetadata: { compozy: lifecycle },
+      };
+      const data = {
+        type: "permission",
+        request_id: "p",
+        resolved_by: "rule",
+        provider_tool_call_id: "call",
+        original_denial_actor: "operator",
+        decision: "allow-once",
+      };
+      mockJsonResponse({
+        ...mockTranscript,
+        entries: [
+          {
+            sequence: 1,
+            start_sequence: 1,
+            message: {
+              id: "a",
+              role: "assistant",
+              parts: [part, { type: "data-compozy-permission", data }],
+            },
+          },
+        ],
+      });
+      const result = await fetchSessionTranscript(WORKSPACE_ID, "sess-001", { limit: 2 });
+      const message = result.entries[0]!.message;
+      const expected = { ...identity, ...lifecycle, toolTarget: "path" };
+      expect(message.parts[0]).toMatchObject({ ...expected, type });
+      expect(message.parts[1]).toMatchObject({ data });
+      expect(toTimelineParts(toReadonlyThreadMessages([message])[0]!)[0]).toMatchObject({
+        ...expected,
+        kind: "tool",
+        toolName: "Read",
+      });
+    }
+  );
+
   it("preserves transcript fences, page metadata, and stable entry sequences", async () => {
     mockJsonResponse(mockTranscript);
 
@@ -1497,6 +2498,21 @@ describe("fetchSessionTranscript", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       before_sequence: "20",
       limit: "2",
+      tool_images: "reference",
+    });
+  });
+
+  it("asks for image references in the inherited transcript of a Global session", async () => {
+    mockJsonResponse(mockTranscript);
+
+    await fetchSessionInheritedTranscript("", "sess-001", { limit: 2 });
+
+    const url = new URL(fetchRequest().url);
+    expect(url.pathname).toBe("/api/sessions/sess-001/transcript/inherited");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      all_profiles: "true",
+      limit: "2",
+      tool_images: "reference",
     });
   });
 
@@ -1515,7 +2531,7 @@ describe("fetchSessionTranscript", () => {
 
     expect(result).toEqual(empty);
     await expectFetchRequest({
-      path: "/api/workspaces/ws_alpha/sessions/sess-001/transcript",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/transcript?tool_images=reference",
     });
   });
 
@@ -2355,6 +3371,33 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
         callIndex: index * 2 + 1,
       });
     }
+  });
+});
+
+describe("searchSessions", () => {
+  it("declines the capabilities only on this computer, because an older version refuses the parameter", async () => {
+    const answer = {
+      index: { state: "ready", indexed_sessions: 0, total_sessions: 0 },
+      query: { terms: [{ text: "needle" }], filters: [] },
+      sessions: [],
+      messages: [],
+      targets: [],
+      truncated: { sessions: false, messages: false, targets: false },
+    };
+    const query = { q: "needle", all_workspaces: true };
+
+    mockJsonResponse(answer);
+    await expect(searchSessions(query)).resolves.toEqual(answer);
+    await expectFetchRequest({
+      path: "/api/sessions/search?q=needle&all_workspaces=true&include_capabilities=false",
+    });
+
+    mockJsonResponse(answer);
+    await expect(searchSessions(query, undefined, "cmp_devbox")).resolves.toEqual(answer);
+    await expectFetchRequest({
+      path: "/c/cmp_devbox/api/sessions/search?q=needle&all_workspaces=true",
+      callIndex: 1,
+    });
   });
 });
 

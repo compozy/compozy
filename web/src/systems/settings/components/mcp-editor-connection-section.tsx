@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -71,6 +74,8 @@ export function MCPEditorConnectionSection({
   onPasteSettled,
   onTouch,
 }: MCPEditorConnectionSectionProps) {
+  const locale = useLocale();
+
   const line = mcpSourceLine(draft);
   // The field keeps what was typed ("npx " mid-word); it follows the draft only when another
   // control (args, JSON paste, a transport switch) changes the launch fields.
@@ -115,7 +120,11 @@ export function MCPEditorConnectionSection({
   };
 
   return (
-    <FormSection data-testid="settings-mcp-editor-connection" icon={Plug} title="How it connects">
+    <FormSection
+      data-testid="settings-mcp-editor-connection"
+      icon={Plug}
+      title={m.settings_mcp_how_it_connects({}, { locale })}
+    >
       <MCPTransportPicker onPick={onPick} shown={shown} />
 
       {pasting !== null ? (
@@ -157,9 +166,11 @@ function MCPTransportPicker({
   shown: MCPTransport | null;
   onPick: (transport: MCPTransport) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <RadioCardGroup
-      aria-label="How it connects"
+      aria-label={m.settings_mcp_how_it_connects({}, { locale })}
       className="grid-cols-1 @sm/editor:grid-cols-2"
       data-testid="settings-mcp-servers-editor-transport"
       iconWellSize="lg"
@@ -168,13 +179,13 @@ function MCPTransportPicker({
         {
           value: "http",
           icon: Globe,
-          title: "Remote server",
+          title: m.settings_mcp_remote_server({}, { locale }),
           "data-testid": "settings-mcp-servers-editor-transport-remote",
         },
         {
           value: "stdio",
           icon: Terminal,
-          title: "Local program",
+          title: m.settings_mcp_local_program({}, { locale }),
           "data-testid": "settings-mcp-servers-editor-transport-stdio",
         },
       ]}
@@ -183,13 +194,15 @@ function MCPTransportPicker({
   );
 }
 
-function sourceLabel(shown: MCPTransport | null): string {
-  if (shown === null) return "URL or command";
-  return shown === "http" ? "Server URL" : "Command";
+function sourceLabel(shown: MCPTransport | null, locale: Locale): string {
+  if (shown === null) return m.settings_mcp_url_or_command({}, { locale });
+  return shown === "http"
+    ? m.settings_mcp_server_url({}, { locale })
+    : m.settings_mcp_command({}, { locale });
 }
 
-function sourcePlaceholder(shown: MCPTransport | null): string {
-  if (shown === null) return "https://… or npx …";
+function sourcePlaceholder(shown: MCPTransport | null, locale: Locale): string {
+  if (shown === null) return m.settings_mcp_command_or_url_example({}, { locale });
   return shown === "http" ? "https://…" : "npx …";
 }
 
@@ -219,10 +232,12 @@ function MCPEditorSourceField({
   onStartPaste,
   onPasteJSON,
 }: MCPEditorSourceFieldProps) {
+  const locale = useLocale();
+
   return (
     <Field data-invalid={error ? "true" : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <FieldLabel htmlFor="mcp-editor-source">{sourceLabel(shown)}</FieldLabel>
+        <FieldLabel htmlFor="mcp-editor-source">{sourceLabel(shown, locale)}</FieldLabel>
         {isCreate ? (
           <Button
             className="h-auto px-0"
@@ -233,7 +248,7 @@ function MCPEditorSourceField({
             variant="link"
           >
             <ClipboardPaste data-icon="inline-start" />
-            Paste JSON instead
+            {m.settings_mcp_paste_json_instead({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -255,7 +270,7 @@ function MCPEditorSourceField({
             onPasteJSON(pasted);
           }
         }}
-        placeholder={sourcePlaceholder(shown)}
+        placeholder={sourcePlaceholder(shown, locale)}
         value={text}
       />
       {error ? <FieldError>{error}</FieldError> : null}
@@ -263,7 +278,9 @@ function MCPEditorSourceField({
         <FieldError data-testid="settings-mcp-editor-remote-error">{remoteError}</FieldError>
       ) : null}
       {shown === null ? (
-        <FieldDescription>Copy it from the server's docs or README.</FieldDescription>
+        <FieldDescription>
+          {m.settings_mcp_copy_it_from_the_servers_docs_or_readme({}, { locale })}
+        </FieldDescription>
       ) : null}
     </Field>
   );
@@ -271,6 +288,8 @@ function MCPEditorSourceField({
 
 /** What is about to be added, as the list will show it. */
 function MCPServerPreview({ draft }: { draft: MCPDraft }) {
+  const locale = useLocale();
+
   const remote = draft.transport === "http";
   const keys = draft.secretEnv.filter(entry => entry.key.trim()).length;
   return (
@@ -282,7 +301,7 @@ function MCPServerPreview({ draft }: { draft: MCPDraft }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex min-w-0 flex-col">
           <span className="wrap-anywhere text-small-body font-medium text-fg-strong">
-            {draft.name.trim() || "Unnamed server"}
+            {draft.name.trim() || m.settings_mcp_unnamed_server({}, { locale })}
           </span>
           <span className="wrap-anywhere font-mono text-mono-id text-subtle">
             {mcpSourceLine(draft)}
@@ -292,17 +311,19 @@ function MCPServerPreview({ draft }: { draft: MCPDraft }) {
           {remote ? (
             <Pill size="xs" tone="neutral">
               <KeyRound aria-hidden="true" className="size-3 text-faint" />
-              Sign in after adding, if it asks
+              {m.settings_mcp_sign_in_after_adding_if_it_asks({}, { locale })}
             </Pill>
           ) : keys > 0 ? (
             <Pill size="xs" tone="neutral">
               <KeyRound aria-hidden="true" className="size-3 text-faint" />
-              {keys === 1 ? "Needs 1 key" : `Needs ${keys} keys`}
+              {keys === 1
+                ? m.settings_mcp_needs_1_key({}, { locale })
+                : m.settings_mcp_needs_keys_keys({ keys }, { locale })}
             </Pill>
           ) : null}
           <Pill size="xs" tone="neutral">
             <Plug aria-hidden="true" className="size-3 text-faint" />
-            Tools appear once it connects
+            {m.settings_mcp_tools_appear_once_it_connects({}, { locale })}
           </Pill>
         </div>
       </div>

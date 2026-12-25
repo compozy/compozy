@@ -1,7 +1,9 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/composer";
 import { sessionStore } from "../stores/session-store";
 import { AgentIdentityScopeContext } from "@/systems/agent";
 import type { UIMessage } from "ai";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
   DataRenderers,
@@ -33,6 +35,8 @@ import {
 import { stageChosenSessionTerminalQuote } from "@/systems/session/lib/session-terminal-quote";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
+import type { SessionPayload } from "../types";
+import { SessionFilePathLinksProvider } from "./session-file-path-links-provider";
 
 /** Returns false, touching nothing, when the composer already holds another draft. */
 async function restoreRejectedPromptDraft(
@@ -107,7 +111,9 @@ function SessionPromptRecoveryBridge({
           restored = result;
         })
         .catch(() => {
-          toast.error("Couldn't restore the rejected attachment.");
+          toast.error(
+            m.composer_couldnt_restore_the_rejected_attachment({}, { locale: getLocale() })
+          );
         })
         .finally(() => {
           // A composer torn down mid-restore leaves the draft with recovery for the next one.
@@ -132,6 +138,7 @@ function SessionPromptRecoveryBridge({
 
 function SessionRuntimeExtensions({
   sendDetachedPrompt,
+  session,
   sessionId,
   workspaceId,
   promptDispatch,
@@ -139,6 +146,7 @@ function SessionRuntimeExtensions({
   liveTailEnabled,
   children,
 }: {
+  session?: SessionPayload;
   sessionId: string;
   workspaceId: string;
   promptDispatch: SessionPromptDispatchStore;
@@ -150,55 +158,74 @@ function SessionRuntimeExtensions({
   const computerId = useCurrentComputerId();
   const {
     expiredInteractions,
+    hasOpenDecision,
+    hasPendingInputs,
     resolvedInteractions,
     resetRuntime,
     rewindBlocked,
     sessionRunning,
     profileName,
+    sessionArchived,
+    sessionResolved,
     transcript,
   } = useSessionRuntimeExtensions({
     eventSourceFactory,
     liveTailEnabled,
     promptDispatch,
+    session,
     sessionId,
     workspaceId,
   });
 
+  const agentIdentityScope = useMemo(
+    () => ({
+      computerId,
+      workspace: workspaceId || null,
+      profile: profileName,
+      enabled: Boolean(profileName),
+    }),
+    [computerId, profileName, workspaceId]
+  );
+  const transportWithRetry = useMemo(
+    () => ({ ...transcript.transport, retry: transcript.retry }),
+    [transcript.retry, transcript.transport]
+  );
+
   return (
-    <AgentIdentityScopeContext
-      value={{
-        computerId,
-        workspace: workspaceId || null,
-        profile: profileName,
-        enabled: Boolean(profileName),
-      }}
-    >
+    <AgentIdentityScopeContext value={agentIdentityScope}>
       <SessionRuntimeRenderProvider
         durableMessageIds={transcript.durableMessageIds}
         expiredInteractions={expiredInteractions}
+        hasOpenDecision={hasOpenDecision}
+        hasPendingInputs={hasPendingInputs}
         resolvedInteractions={resolvedInteractions}
         resetRuntime={resetRuntime}
         sendDetachedPrompt={sendDetachedPrompt}
         rewindBlocked={rewindBlocked}
         sessionRunning={sessionRunning}
+        sessionProfileName={profileName}
+        sessionArchived={sessionArchived}
+        sessionResolved={sessionResolved}
         sessionId={sessionId}
         workspaceId={workspaceId}
       >
-        <SessionTranscriptThreadProvider
-          liveMessages={transcript.liveMessages}
-          messages={transcript.messages}
-          status={transcript.status}
-          error={transcript.error}
-          hasOlder={transcript.hasOlder}
-          isFetchingOlder={transcript.isFetchingOlder}
-          loadOlder={transcript.loadOlder}
-          retry={transcript.retry}
-          transport={{ ...transcript.transport, retry: transcript.retry }}
-        >
-          <CompozyPermissionDataUI />
-          <CompozyEventDataUI />
-          {children}
-        </SessionTranscriptThreadProvider>
+        <SessionFilePathLinksProvider>
+          <SessionTranscriptThreadProvider
+            liveMessages={transcript.liveMessages}
+            messages={transcript.messages}
+            status={transcript.status}
+            error={transcript.error}
+            hasOlder={transcript.hasOlder}
+            isFetchingOlder={transcript.isFetchingOlder}
+            loadOlder={transcript.loadOlder}
+            retry={transcript.retry}
+            transport={transportWithRetry}
+          >
+            <CompozyPermissionDataUI />
+            <CompozyEventDataUI />
+            {children}
+          </SessionTranscriptThreadProvider>
+        </SessionFilePathLinksProvider>
       </SessionRuntimeRenderProvider>
     </AgentIdentityScopeContext>
   );
@@ -213,6 +240,8 @@ function requireWorkspaceId(workspaceId: string, readOnly: boolean): string {
 }
 
 export interface SessionChatRuntimeProviderProps {
+  /** Session detail already owned by the caller, avoiding a redundant workspace detail fetch. */
+  session?: SessionPayload;
   sessionId: string;
   workspaceId: string;
   eventSourceFactory?: SessionStreamEventSourceFactory;
@@ -223,6 +252,7 @@ export interface SessionChatRuntimeProviderProps {
 }
 
 function SessionChatRuntimeBinding({
+  session,
   sessionId,
   workspaceId,
   promptDispatch,
@@ -240,6 +270,7 @@ function SessionChatRuntimeBinding({
   const scope = { computerId, sessionId, workspaceId: resolvedWorkspaceId };
   const { runtime, sendDetachedPrompt } = useSessionChatRuntime({
     ...scope,
+    profile: session?.profile_name,
     promptDispatch,
     promptRecovery,
     readOnly,
@@ -255,6 +286,7 @@ function SessionChatRuntimeBinding({
         <SessionPromptRecoveryBridge recovery={promptRecovery} scope={scope} />
         <SessionRuntimeExtensions
           sendDetachedPrompt={sendDetachedPrompt}
+          session={session}
           sessionId={sessionId}
           workspaceId={resolvedWorkspaceId}
           promptDispatch={promptDispatch}

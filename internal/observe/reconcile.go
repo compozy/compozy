@@ -11,13 +11,19 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 )
 
+// reconcileLoadWorkers bounds how many session databases one reconcile holds open.
+const reconcileLoadWorkers = 8
+
 // Reconcile scans the sessions directory and reconciles the global session index. A session
-// whose files and catalog row are both unchanged since the last reconcile is not read again.
+// whose files and catalog row are both unchanged since the last reconcile is not read again. A session
+// that the catalog refuses keeps its row, and the result names it.
 func (o *Observer) Reconcile(ctx context.Context) (store.ReconcileResult, error) {
 	startedAt := time.Now()
 	watermarks := o.loadReconcileWatermarks(ctx)
@@ -29,11 +35,20 @@ func (o *Observer) Reconcile(ctx context.Context) (store.ReconcileResult, error)
 	sessions := make([]store.SessionInfo, 0, len(recovered))
 	creationIndexed := make([]string, 0)
 	stable := make([]string, 0, len(recovered))
+	kept := slices.Clone(unchanged)
+	var refused []store.SessionReconcileRefusal
 	for index := range recovered {
 		recoveredSession := &recovered[index]
 		created, err := o.reconcileRecoveredSessionCreation(ctx, recoveredSession)
 		if err != nil {
-			return store.ReconcileResult{}, err
+			if ctx.Err() != nil || store.IsStorageUnavailable(err) {
+				return store.ReconcileResult{}, err
+			}
+			refused = append(refused, store.SessionReconcileRefusal{
+				SessionID: recoveredSession.ID, WorkspaceID: recoveredSession.WorkspaceID, Err: err,
+			})
+			kept = append(kept, recoveredSession.ID)
+			continue
 		}
 		if created {
 			creationIndexed = append(creationIndexed, recoveredSession.ID)
@@ -47,7 +62,7 @@ func (o *Observer) Reconcile(ctx context.Context) (store.ReconcileResult, error)
 	var result store.ReconcileResult
 	if reconciler, ok := o.registry.(store.SessionChangeReconciler); ok {
 		var changes store.SessionChangeReconcileResult
-		changes, err = reconciler.ReconcileSessionChanges(ctx, sessions, unchanged)
+		changes, err = reconciler.ReconcileSessionChanges(ctx, sessions, kept)
 		result = changes.ReconcileResult
 		watermarks.reconciled(changes.Written)
 	} else {
@@ -56,6 +71,7 @@ func (o *Observer) Reconcile(ctx context.Context) (store.ReconcileResult, error)
 	if err != nil {
 		return store.ReconcileResult{}, fmt.Errorf("observe: reconcile sessions: %w", err)
 	}
+	result.Refused = slices.Concat(refused, result.Refused)
 	result.Indexed = append(result.Indexed, creationIndexed...)
 	slices.Sort(result.Indexed)
 	watermarks.record(ctx, o, stable)
@@ -64,6 +80,7 @@ func (o *Observer) Reconcile(ctx context.Context) (store.ReconcileResult, error)
 		"unchanged_sessions", len(unchanged),
 		"indexed_sessions", len(result.Indexed),
 		"orphaned_sessions", len(result.Orphaned),
+		"refused_sessions", len(result.Refused),
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 
@@ -127,20 +144,22 @@ func (o *Observer) loadSessionMetadata(
 		return nil, nil, fmt.Errorf("observe: read sessions directory %q: %w", o.homePaths.SessionsDir, err)
 	}
 
-	sessions := make([]recoveredSession, 0, len(entries))
+	changed := make([]string, 0, len(entries))
 	unchanged := make([]string, 0)
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		// The session manager owns the folders of deleted sessions.
+		if !entry.IsDir() || session.IsDeleteTombstoneName(entry.Name()) {
 			continue
 		}
 		if watermarks.unchanged(entry.Name()) {
 			unchanged = append(unchanged, entry.Name())
 			continue
 		}
-		recovered, ok := o.loadRecoveredSession(ctx, entry.Name())
-		if ok {
-			sessions = append(sessions, recovered)
-		}
+		changed = append(changed, entry.Name())
+	}
+	sessions, err := o.loadRecoveredSessions(ctx, changed)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	slices.SortFunc(sessions, func(a, b recoveredSession) int {
@@ -148,6 +167,35 @@ func (o *Observer) loadSessionMetadata(
 	})
 
 	return sessions, unchanged, nil
+}
+
+// loadRecoveredSessions reads each session on its own: its metadata, its family lease, and the owner
+// recorded in its database. A session that cannot be read is logged and left out.
+func (o *Observer) loadRecoveredSessions(ctx context.Context, names []string) ([]recoveredSession, error) {
+	loaded := make([]*recoveredSession, len(names))
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(reconcileLoadWorkers)
+	for index, name := range names {
+		group.Go(func() error {
+			if err := groupCtx.Err(); err != nil {
+				return err
+			}
+			if recovered, ok := o.loadRecoveredSession(groupCtx, name); ok {
+				loaded[index] = &recovered
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, fmt.Errorf("observe: read session metadata: %w", err)
+	}
+	sessions := make([]recoveredSession, 0, len(names))
+	for _, recovered := range loaded {
+		if recovered != nil {
+			sessions = append(sessions, *recovered)
+		}
+	}
+	return sessions, nil
 }
 
 func (o *Observer) loadRecoveredSession(ctx context.Context, entryName string) (recoveredSession, bool) {

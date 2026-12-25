@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Field, FieldLabel } from "@compozy/ui";
 
 import { RunOnNotices, RunOnPicker } from "@/systems/computers";
@@ -28,6 +30,8 @@ export function SessionCreateDialogHost({
   focusedBinding,
   store,
 }: SessionCreateDialogHostProps) {
+  const locale = useLocale();
+
   const sessionCreate = useSessionCreateDialogViewModel(
     { agents, activeWorkspace, dataScope, projectWorkspaceId, focusedBinding },
     store
@@ -74,7 +78,9 @@ export function SessionCreateDialogHost({
       runOn={
         showRunOn ? (
           <Field>
-            <FieldLabel htmlFor="session-create-run-on">Run on</FieldLabel>
+            <FieldLabel htmlFor="session-create-run-on">
+              {m.session_dialogs_run_on({}, { locale })}
+            </FieldLabel>
             <RunOnPicker
               allowAuto
               autoLoading={sessionCreate.autoLoading}

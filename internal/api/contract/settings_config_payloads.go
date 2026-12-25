@@ -16,7 +16,7 @@ type SettingsGeneralConfigPayload struct {
 	Limits      SettingsLimitsPayload      `json:"limits"`
 	Permissions SettingsPermissionsPayload `json:"permissions"`
 	// SessionTimeout is the deprecated mirror of session.limits.timeout, which no
-	// session enforces; IdleReleaseAfter replaces it. Removed in v0.5.0.
+	// session enforces; IdleReleaseAfter replaces it. Removed in v0.10.0.
 	SessionTimeout string `json:"session_timeout"`
 	// IdleReleaseAfter mirrors session.supervision.idle_release_after. Omitted on
 	// update to keep the current value.
@@ -25,6 +25,7 @@ type SettingsGeneralConfigPayload struct {
 	Daemon           SettingsDaemonPayload   `json:"daemon"`
 	Redact           SettingsRedactPayload   `json:"redact"`
 	Terminal         SettingsTerminalPayload `json:"terminal"`
+	Browser          *SettingsBrowserPayload `json:"browser,omitzero"`
 	// Desktop mirrors the machine-only [desktop] block. Omitted on update to keep the current value.
 	Desktop *SettingsDesktopPayload `json:"desktop,omitzero"`
 	// Timezone mirrors defaults.timezone, the user's IANA zone. Omitted on update to keep the
@@ -34,6 +35,30 @@ type SettingsGeneralConfigPayload struct {
 	Timezone *string `json:"timezone,omitempty"`
 	// Voice mirrors [session.voice]; omitted on update keeps the current value.
 	Voice *SettingsVoicePayload `json:"voice,omitzero"`
+}
+
+type SettingsBrowserPayload struct {
+	IdleTabTimeout       *string                      `json:"idle_tab_timeout,omitempty"`
+	FinishedTabTimeout   *string                      `json:"finished_tab_timeout,omitempty"`
+	HumanControlTimeout  *string                      `json:"human_control_timeout,omitempty"`
+	DefaultRuntime       string                       `json:"default_runtime"`
+	LinkTarget           string                       `json:"link_target"`
+	TerminalOpen         bool                         `json:"terminal_open"`
+	SearchEngine         string                       `json:"search_engine"`
+	CustomSearchURL      string                       `json:"custom_search_url"`
+	DefaultViewport      string                       `json:"default_viewport"`
+	DefaultZoom          float64                      `json:"default_zoom"`
+	DefaultAppearance    string                       `json:"default_appearance"`
+	JournalRetentionDays int                          `json:"journal_retention_days"`
+	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
+	Remote               SettingsBrowserRemotePayload `json:"remote"`
+}
+
+type SettingsBrowserRemotePayload struct {
+	Enabled    bool `json:"enabled"`
+	MaxFPS     int  `json:"max_fps"`
+	MaxQuality int  `json:"max_quality"`
+	MaxWidth   int  `json:"max_width"`
 }
 
 // SettingsVoicePayload projects [session.voice]. Timeout is a Go duration string.
@@ -73,9 +98,11 @@ type SettingsHTTPPayload struct {
 }
 
 type SettingsDaemonPayload struct {
-	Socket               string                              `json:"socket"`
-	MemoryReportInterval string                              `json:"memory_report_interval"`
-	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
+	Socket               string `json:"socket"`
+	MemoryReportInterval string `json:"memory_report_interval"`
+	// ReloadTimeouts mirrors the deprecated daemon.reload_timeouts keys, which no code
+	// reads. Removed in v0.10.0.
+	ReloadTimeouts SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
 }
 
 type SettingsDaemonReloadTimeoutsPayload struct {

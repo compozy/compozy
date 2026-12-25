@@ -1236,6 +1236,70 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 	})
 
+	t.Run("Should delete the browser catalog and preserve pending Chromium and Electron cleanup", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, database, _ := newTestManager(t)
+		p, err := m.Create(ctx, CreateInput{Name: "browser-owner"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := database.DB()
+		if _, err := db.ExecContext(ctx, `INSERT INTO vault_secrets(ref,encrypted_value,created_at,updated_at)
+			VALUES ('vault:browser/shared','sealed','2026-11-01','2026-11-01')`); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{
+			`INSERT INTO browser_profiles(profile_id,id,name,kind,partition_hash,created_at,updated_at) VALUES(?,'qa','QA','persistent','hash',1,1)`,
+			`INSERT INTO browser_profile_retirements VALUES(?,'retired',1,2)`,
+			`INSERT INTO browser_recent_urls VALUES(?,'https://example.test','Title','qa',1)`,
+			`INSERT INTO browser_profile_resets VALUES(?,'ws_a',1)`,
+			`INSERT INTO pending_headless_profile_purges VALUES(?,'retired')`,
+			`INSERT INTO pending_desktop_partition_purges
+				(purge_id,partition,profile_id,workspace_id,profile_gen,status,requested_at)
+				VALUES('retire','jar',?,'',1,'pending',1)`,
+			`INSERT INTO vault_browser_policies VALUES(?,'vault:browser/shared','[]',1,1)`,
+			`INSERT INTO browser_login_imports(profile_id,created_at,updated_at) VALUES(?,1,1)`,
+			`INSERT INTO browser_login_import_sites(profile_id,browser_profile,runtime,site,status,updated_at)
+				VALUES(?,'qa','desktop','one.test','imported',1)`,
+			`INSERT INTO browser_login_records
+				(profile_id,browser_profile,site,sealed,revision,fingerprint,profile_gen,updated_at)
+				VALUES(?,'qa','one.test',x'01','r1',x'02',1,1)`,
+		} {
+			if _, err := db.ExecContext(ctx, q, p.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan, err := m.PrepareDelete(ctx, p.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Delete(ctx, p.Name, plan.Revision); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
+			SELECT profile_id FROM browser_profiles UNION ALL SELECT profile_id FROM browser_recent_urls
+			UNION ALL SELECT profile_id FROM browser_profile_retirements UNION ALL SELECT profile_id FROM browser_profile_resets
+			UNION ALL SELECT profile_id FROM vault_browser_policies
+			UNION ALL SELECT profile_id FROM browser_login_imports
+			UNION ALL SELECT profile_id FROM browser_login_import_sites
+			UNION ALL SELECT profile_id FROM browser_login_records
+		) WHERE profile_id=?`, p.ID).Scan(&n)
+		if err != nil || n != 0 {
+			t.Fatalf("orphaned browser records=%d, error=%v", n, err)
+		}
+		const pending = `SELECT COUNT(*) FROM pending_headless_profile_purges WHERE profile_id=? AND id='retired'`
+		if err := db.QueryRowContext(ctx, pending, p.ID).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("pending Chromium cleanup=%d, error=%v", n, err)
+		}
+		const desktop = `SELECT COUNT(*) FROM pending_desktop_partition_purges
+			WHERE profile_id=? AND purge_id='retire' AND status='pending'`
+		if err := db.QueryRowContext(ctx, desktop, p.ID).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("pending Electron cleanup=%d, error=%v", n, err)
+		}
+	})
+
 	t.Run("Should preview and sweep the complete delete catalog", func(t *testing.T) {
 		t.Parallel()
 
@@ -1888,10 +1952,14 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Create(marketing) error = %v", err)
 		}
-		lens := Lens{Kind: SelectionLensWorkspace, WorkspaceID: "ws-1"}
+		lens := Lens{Kind: SelectionLensGlobal}
+		unset, err := manager.Resolve(ctx, ResolveInput{Lens: lens})
+		if err != nil || unset.Profile.Name != "default" || unset.Source != ResolutionSourceDefault {
+			t.Fatalf("Resolve(no choice) = %#v, %v; want the default profile", unset, err)
+		}
 		if err := manager.PutSelection(
 			ctx,
-			Selection{Lens: lens.Kind, WorkspaceID: lens.WorkspaceID, ProfileID: marketing.ID},
+			Selection{Lens: lens.Kind, ProfileID: marketing.ID},
 		); err != nil {
 			t.Fatalf("PutSelection() error = %v", err)
 		}
@@ -1910,12 +1978,6 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 			},
 			{name: "env", in: ResolveInput{Env: "dev", Lens: lens}, want: "dev", src: ResolutionSourceEnv},
 			{name: "remembered", in: ResolveInput{Lens: lens}, want: "marketing", src: ResolutionSourceRemembered},
-			{
-				name: "default",
-				in:   ResolveInput{Lens: Lens{Kind: SelectionLensGlobal}},
-				want: "default",
-				src:  ResolutionSourceDefault,
-			},
 			{
 				name: "session",
 				in:   ResolveInput{Flag: "dev", Env: "dev", SessionProfileID: dev.ID, Lens: lens},
@@ -1959,26 +2021,33 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 		}
 	})
 
-	t.Run("Should let the Global choice supersede legacy workspace selections", func(t *testing.T) {
+	t.Run("Should ignore a stored workspace choice and refuse a new one", func(t *testing.T) {
 		t.Parallel()
 
-		manager, _, _ := newTestManager(t)
+		manager, database, _ := newTestManager(t)
 		ctx := testutil.Context(t)
 		marketing, err := manager.Create(ctx, CreateInput{Name: "marketing"})
 		if err != nil {
 			t.Fatalf("Create(marketing) error = %v", err)
 		}
-		for _, workspaceID := range []string{"ws-1", "ws-2"} {
-			if err := manager.PutSelection(ctx, Selection{
-				Lens: SelectionLensWorkspace, WorkspaceID: workspaceID, ProfileID: marketing.ID,
-			}); err != nil {
-				t.Fatalf("PutSelection(workspace %s) error = %v", workspaceID, err)
-			}
+		if _, err := database.DB().ExecContext(
+			ctx,
+			`INSERT INTO profile_selections (lens, workspace_id, profile_id, updated_at)
+			 VALUES ('workspace', 'ws-1', ?, ?)`,
+			marketing.ID,
+			formatTimestamp(manager.now()),
+		); err != nil {
+			t.Fatalf("insert stored workspace choice error = %v", err)
 		}
-		if selections, err := manager.ListSelections(ctx); err != nil || len(selections) != 2 {
-			t.Fatalf("ListSelections(after workspace writes) = %#v, %v; want both workspace rows kept", selections, err)
+		if selections, err := manager.ListSelections(ctx); err != nil || len(selections) != 0 {
+			t.Fatalf("ListSelections() = %#v, %v; want no choice", selections, err)
 		}
 
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLens("workspace"), WorkspaceID: "ws-1", ProfileID: marketing.ID,
+		}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("PutSelection(workspace) error = %v, want ErrInvalidInput", err)
+		}
 		if err := manager.PutSelection(ctx, Selection{
 			Lens: SelectionLensGlobal, ProfileID: marketing.ID,
 		}); err != nil {
@@ -1986,18 +2055,11 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 		}
 		selections, err := manager.ListSelections(ctx)
 		if err != nil {
-			t.Fatalf("ListSelections() error = %v", err)
+			t.Fatalf("ListSelections(after global write) error = %v", err)
 		}
 		if len(selections) != 1 || selections[0].Lens != SelectionLensGlobal ||
 			selections[0].ProfileID != marketing.ID {
 			t.Fatalf("ListSelections(after global write) = %#v, want only the Global choice", selections)
-		}
-		resolved, err := manager.Resolve(
-			ctx,
-			ResolveInput{Lens: Lens{Kind: SelectionLensWorkspace, WorkspaceID: "ws-1"}},
-		)
-		if err != nil || resolved.Source != ResolutionSourceDefault {
-			t.Fatalf("Resolve(superseded workspace lens) = %#v, %v; want no remembered workspace slot", resolved, err)
 		}
 	})
 
@@ -2868,4 +2930,66 @@ func TestManagerLoopExecutionArchiveAndCounts(t *testing.T) {
 			t.Fatalf("Archive(leased) error = %v, want ErrOwnsWork", err)
 		}
 	})
+}
+
+func TestSessionLabelProfileRemoval(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should invalidate a deletion plan on rename and remove only the selected profile catalog",
+		func(t *testing.T) {
+			t.Parallel()
+			m, db, _ := newTestManager(t)
+			ctx := t.Context()
+			p, err := m.Create(ctx, CreateInput{Name: "label-owner"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			create := store.SessionLabelEdit{Op: "create_label", ExpectedRevision: "c0", Name: new("Release")}
+			original, err := db.EditLabelCatalog(ctx, store.DefaultProfileID, create)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := db.EditLabelCatalog(ctx, p.ID, create)
+			if err != nil || other.Label.ID == original.Label.ID {
+				t.Fatalf("other %+v %v", other, err)
+			}
+			plan, err := m.PrepareDelete(ctx, p.Name)
+			if err != nil || plan.Removed.SessionLabels != 1 {
+				t.Fatalf("plan %+v %v", plan, err)
+			}
+			if _, err := db.EditLabelCatalog(
+				ctx,
+				p.ID,
+				store.SessionLabelEdit{
+					Op:               "update_label",
+					ExpectedRevision: other.Revision,
+					LabelID:          other.Label.ID,
+					Name:             new("Shipping"),
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Delete(ctx, p.Name, plan.Revision); err == nil {
+				t.Fatal("stale deletion succeeded")
+			}
+			current, err := m.PrepareDelete(ctx, p.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Delete(ctx, p.Name, current.Revision); err != nil {
+				t.Fatal(err)
+			}
+			var remaining int
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT COUNT(*) FROM session_labels WHERE profile_id=?", p.ID).
+				Scan(&remaining); err != nil ||
+				remaining != 0 {
+				t.Fatalf("orphan labels %d %v", remaining, err)
+			}
+			catalog, err := db.ReadLabelCatalog(ctx, store.DefaultProfileID, false, 0, "")
+			if err != nil || len(catalog.Labels) != 1 || catalog.Labels[0].ID != original.Label.ID {
+				t.Fatalf("surviving catalog %+v %v", catalog, err)
+			}
+		},
+	)
 }

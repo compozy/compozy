@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
 import {
   classifyHostedBrowserError,
   clearPendingApproval,
@@ -132,7 +134,10 @@ export async function bootstrapHostedBrowserSession(
           kind: "sign_in",
           errorMessage:
             validation.reason === "state_mismatch"
-              ? "Sign-in verification failed. Try signing in again."
+              ? m.computers_sign_in_verification_failed_try_signing_in_again(
+                  {},
+                  { locale: getLocale() }
+                )
               : validation.message,
         },
         fingerprint,
@@ -201,7 +206,10 @@ export async function bootstrapHostedBrowserSession(
       }
       return {
         kind: "state",
-        state: { kind: "sign_in", errorMessage: "Couldn't complete sign-in. Try again." },
+        state: {
+          kind: "sign_in",
+          errorMessage: m.computers_couldnt_complete_sign_in_try_again({}, { locale: getLocale() }),
+        },
         fingerprint,
       };
     }

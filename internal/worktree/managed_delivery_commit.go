@@ -50,6 +50,8 @@ func (s *Service) reconcileManagedPR(ctx context.Context, j *managedDeliveryJour
 	if s.forge == nil {
 		return ErrForgeUnavailable
 	}
+	// The journal keeps the base as the caller wrote it. The provider needs the branch name.
+	base := s.pullRequestBase(ctx, j.Item.Path, j.Request.Base)
 	status, err := s.forge.Status(
 		ctx,
 		ForgeStatusRequest{
@@ -57,7 +59,7 @@ func (s *Service) reconcileManagedPR(ctx context.Context, j *managedDeliveryJour
 			WorktreeID:  j.Item.ID,
 			RemoteURLs:  j.RemoteURLs,
 			Branch:      j.Item.Branch,
-			Base:        j.Request.Base,
+			Base:        base,
 			HeadSHA:     j.Head,
 		},
 	)
@@ -68,7 +70,7 @@ func (s *Service) reconcileManagedPR(ctx context.Context, j *managedDeliveryJour
 		return ErrForgeUnavailable
 	}
 	if status.PRNumber != nil {
-		if status.Head != j.Item.Branch || status.Base != j.Request.Base || status.HeadSHA != j.Head ||
+		if status.Head != j.Item.Branch || status.Base != base || status.HeadSHA != j.Head ||
 			status.Draft == nil ||
 			!*status.Draft ||
 			status.PRState == nil ||
@@ -103,11 +105,11 @@ func (s *Service) reconcileManagedPR(ctx context.Context, j *managedDeliveryJour
 		return ErrForgeUnavailable
 	}
 	prRequest := j.Request
-	prRequest.ExpectedHead = j.Head
+	prRequest.ExpectedHead, prRequest.Base = j.Head, base
 	step, err := s.runExitPR(
 		ctx,
 		j.Item,
-		&ExitPlan{Base: j.Request.Base, RemoteURLs: j.RemoteURLs, Forge: capabilities},
+		&ExitPlan{Base: base, RemoteURLs: j.RemoteURLs, Forge: capabilities},
 		prRequest,
 	)
 	if err != nil {
@@ -195,7 +197,7 @@ func (s *Service) createManagedDeliveryCommit(
 				return err
 			}
 		} else {
-			if _, _, err := s.runner.Run(ctx, j.Item.Path, "add", "-A"); err != nil {
+			if _, _, err := s.runDeliveryGit(ctx, j.Item.Path, nil, "add", "-A"); err != nil {
 				return err
 			}
 			if _, _, err := s.runExitCommitCommand(

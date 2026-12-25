@@ -1,6 +1,9 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, type QueryState } from "@tanstack/react-query";
 
 import {
+  TerminalApiError,
+  TerminalProtocolError,
+  fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminalJournal,
   fetchTerminalRecording,
@@ -23,6 +26,89 @@ export {
  * Loaders, hooks, mutations and the live stream reuse these factories, so
  * scope lives in exactly one place and no surface can quietly read unscoped.
  */
+
+/** Stop requests for a lost scope or route. A transport failure can recover in place. */
+export function terminalActivityRetryInterval(error: unknown, failures: number): number | false {
+  if (
+    error instanceof TerminalApiError &&
+    (error.domainCode === "terminal_not_found" || error.domainCode === "terminal_expired")
+  )
+    return false;
+  if (
+    (error instanceof TerminalApiError || error instanceof TerminalProtocolError) &&
+    [401, 403, 404, 405, 501].includes(error.status)
+  )
+    return false;
+  return Math.min(30_000, 5000 * 2 ** Math.min(3, Math.max(0, failures - 1)));
+}
+
+// Options are recreated on render and can have several observers. Count each
+// failed read once per cached query, starting a new streak after each success.
+const activityFailures = new WeakMap<object, { dataVersion: number; firstError: number }>();
+
+function consecutiveFailures(query: {
+  state: Pick<QueryState, "dataUpdateCount" | "errorUpdateCount">;
+}) {
+  const { dataUpdateCount, errorUpdateCount } = query.state;
+  const streak = activityFailures.get(query);
+  if (!streak || streak.dataVersion !== dataUpdateCount || errorUpdateCount < streak.firstError) {
+    activityFailures.set(query, { dataVersion: dataUpdateCount, firstError: errorUpdateCount });
+    return 1;
+  }
+  return errorUpdateCount - streak.firstError + 1;
+}
+
+const STREAM_FALLBACK_INTERVAL_MS = 5000;
+
+/**
+ * Polls a read that the catalog stream keeps current, only while that stream is not open. An answer
+ * that cannot recover in place stops the polling.
+ */
+export function terminalStreamFallbackInterval(live: boolean) {
+  return (query: {
+    state: Pick<QueryState, "status" | "error" | "dataUpdateCount" | "errorUpdateCount">;
+  }): number | false => {
+    if (live) return false;
+    return query.state.status === "error"
+      ? terminalActivityRetryInterval(query.state.error, consecutiveFailures(query))
+      : STREAM_FALLBACK_INTERVAL_MS;
+  };
+}
+
+/** Display only. Closing always obtains a fresh revision outside the query cache. */
+export function terminalActivityQuery(
+  scope: TerminalProfileQueryScope,
+  terminalId: string,
+  retained = false
+) {
+  const key = terminalKeys.forComputer(scope.computerId).activity(scope.key, terminalId);
+  const queryKey: readonly string[] = retained ? [...key, "retained"] : key;
+  return queryOptions({
+    queryKey,
+    queryFn: ({ signal }) =>
+      fetchTerminalActivity(
+        scope.key.workspaceId,
+        terminalId,
+        scope.params,
+        signal,
+        scope.computerId
+      ),
+    retry: false,
+    staleTime: retained ? Infinity : 0,
+    refetchInterval: query => {
+      if (retained) return false;
+      if (query.state.status === "error") {
+        return terminalActivityRetryInterval(query.state.error, consecutiveFailures(query));
+      }
+      // A retry without cached data becomes pending before it succeeds or fails.
+      if (query.state.status === "success") activityFailures.delete(query);
+      const reasons = query.state.data?.reasons;
+      return reasons?.some(reason => reason === "foreground_process" || reason === "shell_command")
+        ? 1500
+        : 5000;
+    },
+  });
+}
 
 /** Retained output for pipe terminals and exited interactive terminals. */
 export function terminalRetainedOutputQuery(scope: TerminalProfileQueryScope, terminalId: string) {

@@ -54,8 +54,14 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
-	ComputerMove             *store.SessionMove        `json:"-"`
-	ComputerMoveRequest      *store.SessionMoveRequest `json:"-"`
+	OwnedSubagentCount       int                           `json:"-"`
+	DeleteFamilyRevision     string                        `json:"-"`
+	SideSubagentSummary      store.SubagentSummary         `json:"-"`
+	LastReplyRevision        int64                         `json:"-"`
+	CatalogInstance          *store.SessionInstanceSignal  `json:"-"`
+	InstanceSummary          *store.SessionInstanceSummary `json:"-"`
+	ComputerMove             *store.SessionMove            `json:"-"`
+	ComputerMoveRequest      *store.SessionMoveRequest     `json:"-"`
 	ActiveTurnID             string
 	DeletedTurn              *ExtensionSessionTurn
 	Annotation               *store.SessionAnnotation
@@ -133,7 +139,7 @@ type Info struct {
 	LastSeenRevision       int64
 	LastSeenAt             *time.Time
 	AttentionChangedAt     *time.Time
-	// EndedEarlyTurnID names the settled turn that ended without delivering work.
+	// EndedEarlyTurnID names the settled turn that ended without delivering work, or marks a failed turn.
 	EndedEarlyTurnID    string
 	PendingInteractions []store.PendingInteraction
 	ArchivedAt          *time.Time
@@ -153,6 +159,8 @@ type Info struct {
 
 // Session is the in-memory runtime representation of one active or stopping session.
 type Session struct {
+	currentCheckpoint  *turnCheckpoint
+	consumedQueueIDs   []string // Immutable IDs delivered to the latest turn, even before its sent receipts commit.
 	creatorSteerTurnID string
 	creatorSteerInputs map[string]creatorSteerInput
 
@@ -160,6 +168,7 @@ type Session struct {
 	interactionLifecycleMu       sync.Mutex
 	lifecycleNotifyMu            sync.Mutex // Orders creation and terminal callbacks across activation hooks.
 	hostedMCPRequiresReload      bool
+	startReportsHostedTools      bool // The start tells the reader about unavailable CompozyOS tools.
 	activation                   activationState
 	hostedMCPDigest              string
 	directMCPDigest              string
@@ -196,16 +205,19 @@ type Session struct {
 	steerDelivery           store.SteerDeliveryMode
 	steerBoundaryTimeout    time.Duration
 	mu                      sync.RWMutex
+	routedCalls             routedCallIdentities // Protected by mu.
 	persistMu               sync.Mutex
 	commandsWriteFailed     bool                    // Protected by mu. Retries command persistence after any write error.
 	commandsHandler         func(*acp.AgentProcess) // Protected by mu.
-	commandsApplyState      atomic.Uint32           // Bit 0 owns the task; bit 1 requests another snapshot.
+	commandsView            atomic.Pointer[advertisedCommandsView]
+	commandsApplyState      atomic.Uint32 // Bit 0 owns the task; bit 1 requests another snapshot.
 	// runtimeApplySlot serializes live runtime reconfiguration with prompt runtime admission;
 	// a channel so a canceled waiter can leave. Order: slot before persistMu and mu. Protected by mu.
 	runtimeApplySlot           chan struct{}
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
 	replacementReserved        bool
+	sideDeleteReserved         bool
 	replacedBySessionID        string
 
 	ID                string
@@ -266,6 +278,7 @@ type Session struct {
 	ACPCaps                acp.Caps
 	ACPCapsKnown           bool
 	AdvertisedCommands     []store.SessionAdvertisedCommand
+	advertisedCommandsGen  uint64
 	Liveness               *store.SessionLivenessMeta
 	SoulSnapshotID         string
 	SoulDigest             string
@@ -291,7 +304,10 @@ type Session struct {
 	providerRoute          compozyconfig.ResolvedAgent
 	acceptedRoute          *store.SessionAcceptedRoute
 	restartBoundary        *store.SessionRestartCheckpoint
-	// derivation and importedContext exist only on continued or forked children.
+	earlyStopRetry         store.SessionEarlyStopRetry
+	earlyStopRetryDirty    bool
+	// Promotion preserves the original derivation and imported context.
+	sidePromotion       *store.SessionSidePromotion
 	derivation          *store.SessionDerivation
 	importedContext     *store.SessionImportedContext
 	pendingResumeReplay string
@@ -312,6 +328,7 @@ type Session struct {
 	metaPath                   string
 	dbPath                     string
 	recorder                   EventRecorder
+	contextHistory             *contextHistory // belongs to recorder
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool
@@ -320,6 +337,7 @@ type Session struct {
 	promptSetupCount           int
 	promptSetupDone            chan struct{}
 	currentTurnID              string
+	lastReleasedTurnID         string
 	openToolCalls              map[string]bool
 	toolEventsObserved         bool
 	hasBoundarySteer           bool
@@ -327,7 +345,7 @@ type Session struct {
 	currentPromptMessage       string
 	currentPromptDelivery      PromptDelivery
 	currentPromptMeta          acp.PromptMeta
-	currentTurnHopFloor        int
+	currentTurnHop             turnHopState
 	currentSkillInvocations    []commandpkg.Invocation
 	currentPromptCancel        context.CancelFunc
 	currentPromptCancelTurn    string
@@ -478,8 +496,4 @@ func (s *Session) rollbackActivation(now time.Time) {
 	if !now.IsZero() {
 		s.UpdatedAt = now
 	}
-}
-
-func (s *Session) observeRuntimeActivity(activity store.SessionActivityMeta, now time.Time) (string, string) {
-	return s.observeRuntimeActivityState(activity, now, true)
 }

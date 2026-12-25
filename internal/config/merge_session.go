@@ -3,11 +3,7 @@ package config
 import (
 	"log/slog"
 	"strings"
-	"sync"
 )
-
-// Config reloads are frequent; the deprecated session.limits.timeout warns once per process.
-var sessionLimitsTimeoutDeprecation sync.Once
 
 func (o sessionOverlay) Apply(dst *SessionConfig) {
 	if o.ComponentCatalog != nil {
@@ -24,21 +20,14 @@ func (o sessionOverlay) Apply(dst *SessionConfig) {
 	o.Messaging.Apply(&dst.Messaging)
 	o.Attachments.Apply(&dst.Attachments)
 	o.Derive.Apply(&dst.Derive)
+	o.Spawn.Apply(&dst.Spawn)
 	o.Move.apply(&dst.Move)
+	o.Checkpoints.apply(&dst.Checkpoints)
 	o.Voice.Apply(&dst.Voice)
 }
 
 func (o sessionLimitsOverlay) Apply(dst *SessionLimitsConfig) {
-	if o.Timeout != nil {
-		dst.Timeout = *o.Timeout
-		// Retain the released key through v0.4; remove it in v0.5.0.
-		if dst.Timeout > 0 {
-			sessionLimitsTimeoutDeprecation.Do(func() {
-				slog.Warn("session.limits.timeout is deprecated and has no effect; " +
-					"use session.supervision.idle_release_after before v0.5.0")
-			})
-		}
-	}
+	applyInertKey(&dst.Timeout, o.Timeout, 0, sessionTimeoutKey)
 }
 
 func (o sessionSupervisionOverlay) Apply(dst *SessionSupervisionConfig) {

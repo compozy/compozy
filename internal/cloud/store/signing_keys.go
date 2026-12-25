@@ -14,6 +14,12 @@ func (s *Store) RetiredSigningKeys(ctx context.Context) ([]string, error) {
 	return s.generated.RetiredSigningKeys(ctx)
 }
 
+// ProbeRetiredSigningKeys reads the keys for a readiness check. The public key routes use
+// RetiredSigningKeys, so their traffic cannot take the readiness connections.
+func (s *Store) ProbeRetiredSigningKeys(ctx context.Context) ([]string, error) {
+	return sqlcgen.New(s.probes).RetiredSigningKeys(ctx)
+}
+
 func (s *Store) PublishSigningKeys(ctx context.Context, retired string, now time.Time) error {
 	return s.Transaction(ctx, func(q *Queries) error {
 		if retired != "" {

@@ -30,6 +30,9 @@ normalize_guide() {
     /^<!-- site-only:end -->$/ { site_only = 0; next }
     site_only { next }
     /^import[[:space:]].*;?$/ { next }
+    # The root guide opens with its title. The site page has its title in the frontmatter.
+    !opened && /^# / { opened = 1; next }
+    NF { opened = 1 }
     {
       sub(/\r$/, "")
       sub(/[[:space:]]+$/, "")

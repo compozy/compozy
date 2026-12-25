@@ -296,6 +296,11 @@ type CallInputAuthorizer interface {
 
 // Scope identifies the caller context used for projections and dispatch.
 type Scope struct {
+	// AgentShell is true for a request from the shell of a managed session. The caller is then not a person,
+	// but every other part of the scope stays the one of the operator.
+	AgentShell bool `json:"-"`
+	// ShellSessionID names the session of that shell. It can only lower the permission level of the request.
+	ShellSessionID string `json:"-"`
 	// Automation records trusted hosted launch provenance for extension caller attribution.
 	Automation  bool `json:"-"`
 	AllProfiles bool `json:"-"`
@@ -327,6 +332,7 @@ type ToolView struct {
 
 // CallRequest is the canonical dispatch request.
 type CallRequest struct {
+	RoutedBy             ToolID          `json:"-"`
 	ExpectedExtension    string          `json:"-"`
 	ForwardComputer      string          `json:"-"`
 	View                 ResultView      `json:"-"`
@@ -348,6 +354,7 @@ type CallRequest struct {
 	ApprovalGranted      bool            `json:"-"`
 	ApprovalLabel        string          `json:"-"`
 	TrustedWorkspaceRoot string          `json:"-"`
+	TrustedWorktreeID    string          `json:"-"`
 }
 
 // EffectiveToolDecision records the combined policy and availability decision.
@@ -384,6 +391,7 @@ const (
 
 // ToolCallEvent is the redacted dispatch event envelope emitted by Registry.Call.
 type ToolCallEvent struct {
+	RoutedBy             ToolID            `json:"routed_by,omitempty"`
 	SubagentID           string            `json:"subagent_id,omitempty"`
 	Kind                 ToolCallEventKind `json:"kind"`
 	ToolID               ToolID            `json:"tool_id"`

@@ -6,6 +6,7 @@ import (
 
 	"errors"
 	"fmt"
+	"maps"
 
 	"os"
 	exec "os/exec"
@@ -181,19 +182,17 @@ func (e *SubprocessExecutor) subprocessProcessEnv(ctx context.Context) ([]string
 	if ctx == nil {
 		return nil, func() {}, errors.New("secret env context is required")
 	}
-	keys := make([]string, 0, len(e.secretEnv))
-	for key := range e.secretEnv {
-		keys = append(keys, strings.TrimSpace(key))
+	if env == nil {
+		env = make(map[string]string, len(e.secretEnv))
 	}
-	slices.Sort(keys)
-	for _, key := range keys {
-		ref := vault.NormalizeRef(e.secretEnv[key])
-		value, err := e.resolveSecretRef(ctx, ref)
+	for _, key := range slices.Sorted(maps.Keys(e.secretEnv)) {
+		name := strings.TrimSpace(key)
+		value, err := e.resolveSecretRef(ctx, vault.NormalizeRef(e.secretEnv[key]))
 		if err != nil {
 			runSubprocessSecretCleanups(cleanups)
-			return nil, func() {}, fmt.Errorf("resolve secret_env.%s: %w", key, err)
+			return nil, func() {}, fmt.Errorf("resolve secret_env.%s: %w", name, err)
 		}
-		env[key] = value
+		env[name] = value
 		cleanups = append(cleanups, diagnostics.RegisterDynamicSecret(value))
 	}
 	return subprocessProcessEnv(env), func() { runSubprocessSecretCleanups(cleanups) }, nil

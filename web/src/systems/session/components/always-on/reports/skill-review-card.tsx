@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /** S9: the container that reads a proposed skill's review and hands it to the card view. */
@@ -21,6 +23,8 @@ export function SkillReviewCard({
   /** The instance that proposed it: the review route answers only under its profile. */
   instanceId: string;
 }) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const { instances, settled } = useAgentInstancesState(computerId);
   const instance = instances.find(candidate => candidate.id === instanceId);
@@ -39,8 +43,8 @@ export function SkillReviewCard({
     return (
       <Notice
         agent={agent}
-        body="I proposed a skill, but it couldn't be loaded here. Try again in a moment."
-        title="A skill is waiting for review"
+        body={m.session_background_i_proposed_a_skill_but_it_couldnt_be({}, { locale })}
+        title={m.session_background_a_skill_is_waiting_for_review({}, { locale })}
         when={when}
       />
     );

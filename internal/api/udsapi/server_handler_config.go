@@ -6,6 +6,7 @@ func (s *Server) handlerConfig() *handlerConfig {
 	config.sessionChanges = s.sessionChanges
 	config.sessionPanels = s.sessionPanels
 	config.telemetryStatus = s.telemetryStatus
+	config.heldSources = s.heldSources
 	config.ingress = s.ingress
 	config.moveCoordinator = s.moveCoordinator
 	config.migrationNotices = s.migrationNotices
@@ -18,6 +19,7 @@ func (s *Server) configureSessionHandlers(config *handlerConfig) {
 	config.sessionMonitors = s.sessionMonitors
 	config.sessionProcesses = s.sessionProcesses
 	config.sessionComponents = s.sessionComponents
+	config.sessionSearchIndex = s.sessionSearchIndex
 	config.sessionCatalog = s.sessionCatalog
 }
 
@@ -62,6 +64,7 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		modelCatalog:          s.modelCatalog,
 		account:               s.account, remote: s.remote, computers: s.computers,
 		providerUsage:         s.providerUsage,
+		providerAdapters:      s.providerAdapters,
 		marketplaceCatalog:    s.marketplaceCatalog,
 		voiceModels:           s.voiceModels,
 		agentContext:          s.agentContext,

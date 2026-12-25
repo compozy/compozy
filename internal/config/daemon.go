@@ -38,7 +38,8 @@ type DaemonConfig struct {
 	Load                                DaemonLoadConfig           `toml:"load"`
 }
 
-// DaemonReloadTimeoutsConfig bounds subsystem reload attempts during config apply.
+// DaemonReloadTimeoutsConfig holds the released daemon.reload_timeouts keys. Both are deprecated and
+// read by no runtime code; see inertConfigKeys.
 type DaemonReloadTimeoutsConfig struct {
 	Providers time.Duration `toml:"providers"`
 	MCP       time.Duration `toml:"mcp"`

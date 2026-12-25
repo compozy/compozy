@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/sessionmove"
 
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -33,6 +34,7 @@ import (
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/sessionsearch"
 
 	"github.com/compozy/compozy/internal/resources"
 
@@ -47,6 +49,7 @@ import (
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
+	"github.com/compozy/compozy/internal/version"
 	"github.com/compozy/compozy/internal/voice/localmodel"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -59,41 +62,46 @@ const (
 )
 
 type bootState struct {
-	approvalProjection  mcpProjectionGrantReader
-	mcpDigestKeys       vault.KeyProvider
-	runtimeMCPInventory *runtimeMCPInventory
-	sessionMCPReadModel *sessionMCPReadModel
-	agentInstances      *core.AgentInstanceAPI
-	subagents           session.SubagentService
-	cfg                 compozyconfig.Config
-	logger              *slog.Logger
-	closeLogger         func() error
-	lock                *Lock
-	harnessResolver     *HarnessContextResolver
-	harnessRecorder     *harnessLifecycleRecorder
-	runtimeWorkers      daemonRuntimeWorkers
-	accountToken        string
-	signInDeferred      []func(context.Context) error
-	remoteOperator      *remoteOperatorHandler
-	proactiveChecksMu   sync.RWMutex
-	skillsRegistry      *skills.Registry
-	mcpResolver         *skills.MCPResolver
-	situationContext    *situation.Service
-	standingContext     *standingContextAugmenter
-	promptAssembler     session.PromptAssembler
-	startupOverlay      session.StartupPromptOverlay
-	promptAugmenter     session.PromptInputAugmenter
-	commandService      session.CommandService
-	notifier            *hooksNotifier
-	registry            Registry
-	profiles            *profile.Manager
-	deadEntities        *deadentity.Service
-	loopTargetHealth    *loopTargetHealthSlot
-	processRegistry     *toolruntime.Registry
-	terminals           *terminalpkg.Service
-	terminalPermissions *terminalPermissionBridge
-	workspaceResolver   *workspacepkg.Resolver
-	worktrees           *worktree.Service
+	checkoutReservations session.CheckoutReservationRegistry
+	approvalProjection   mcpProjectionGrantReader
+	mcpDigestKeys        vault.KeyProvider
+	runtimeMCPInventory  *runtimeMCPInventory
+	sessionMCPReadModel  *sessionMCPReadModel
+	agentInstances       *core.AgentInstanceAPI
+	subagents            session.SubagentService
+	cfg                  compozyconfig.Config // Boot configuration; read it through currentConfig.
+	activeCfg            atomic.Pointer[compozyconfig.Config]
+	logger               *slog.Logger
+	closeLogger          func() error
+	lock                 *Lock
+	harnessResolver      *HarnessContextResolver
+	harnessRecorder      *harnessLifecycleRecorder
+	runtimeWorkers       daemonRuntimeWorkers
+	accountToken         string
+	signInDeferred       []func(context.Context) error
+	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
+	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
+	remoteOperator       *remoteOperatorHandler
+	proactiveChecksMu    sync.RWMutex
+	skillsRegistry       *skills.Registry
+	mcpResolver          *skills.MCPResolver
+	situationContext     *situation.Service
+	standingContext      *standingContextAugmenter
+	promptAssembler      session.PromptAssembler
+	startupOverlay       session.StartupPromptOverlay
+	promptAugmenter      session.PromptInputAugmenter
+	commandService       session.CommandService
+	notifier             *hooksNotifier
+	registry             Registry
+	profiles             *profile.Manager
+	deadEntities         *deadentity.Service
+	loopTargetHealth     *loopTargetHealthSlot
+	processRegistry      *toolruntime.Registry
+	terminals            *terminalpkg.Service
+	browser              *browserRuntime
+	terminalPermissions  *terminalPermissionBridge
+	workspaceResolver    *workspacepkg.Resolver
+	worktrees            *worktree.Service
 	windowManagerBootState
 	sessions              SessionManager
 	sessionWakeBridge     *sessionWakeBridge
@@ -103,16 +111,19 @@ type bootState struct {
 	monitorPullRequests   *sessionMonitorPullRequests
 	sessionWatchGate      chan struct{}
 	sessionProcesses      *sessionprocess.Service
+	sessionSearch         *sessionsearch.Indexer
 	hostedMCP             *mcppkg.HostedService
 	transcriptComponents  *components.Service
 	componentLifetimeID   string
 	providerVault         *vault.Service
 	modelCatalog          *modelCatalogRuntime
 	providerUsage         *providerUsageRuntime
+	providerAdapters      *providerAdapterService
 	marketplace           *marketplaceRuntime
 	voiceModels           *localmodel.Store
 	marketplaceNotifier   marketplacepkg.Notifier
 	loops                 *loopRuntime
+	loopEventWaits        parkedEventWaitRecoverer
 	subprocessHealth      *subprocessHealthEscalator
 	spawnReaper           *spawnReaper
 	accessPolicy          workspaceaccess.Policy
@@ -132,9 +143,11 @@ type bootState struct {
 	telemetry             *telemetrySlot
 	lifecycleObservers    *sessionLifecycleFanout
 	hookTelemetrySinks    *hookTelemetryFanout
+	hookRunObservers      *hookTelemetryFanout
 	hooks                 hookRuntime
 	hookDispatcher        *hookspkg.Hooks
 	hookBindings          hookBindingPublisher
+	heldSources           *heldSourceTracker
 	resourceKernel        *resources.Kernel
 	resourceCodecs        *resources.CodecRegistry
 	agentMemory           *agentmemory.Store
@@ -153,6 +166,7 @@ type bootState struct {
 	mcpAuthStatus         toolspkg.MCPAuthStatusProvider
 	mcpRuntimeHealth      *mcppkg.RuntimeHealthRegistry
 	mcpStdioPool          *mcppkg.StdioSessionPool
+	mcpRemoteSessions     *mcppkg.RemoteSessionPool
 	toolProjectionEpoch   *mcppkg.ProjectionEpoch
 	agentProbeConfig      *agentProbeConfigState
 	loopCatalog           *resourceCatalog[looppkg.ResourceSpec]
@@ -181,8 +195,7 @@ type bootState struct {
 	info                  Info
 	deps                  RuntimeDeps
 
-	sessionWindowReconciler session.WindowReconciler
-	replyWatchRecoveryGate  chan struct{}
+	replyWatchRecoveryGate chan struct{}
 }
 
 type daemonMCPToolProvider interface {
@@ -204,10 +217,11 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	bootStarted := time.Now()
 
 	state := &bootState{
-		mcpDigestKeys:       vault.NewMCPDigestKeyProvider(d.homePaths.HomeDir),
-		mcpAuthGeneration:   mcpauth.NewMutationGeneration(),
-		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
-		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
+		checkoutReservations: session.NewCheckoutReservationRegistry(),
+		mcpDigestKeys:        vault.NewMCPDigestKeyProvider(d.homePaths.HomeDir),
+		mcpAuthGeneration:    mcpauth.NewMutationGeneration(),
+		mcpAuthRenewal:       newMCPAuthRenewalQueue(),
+		toolProjectionEpoch:  mcppkg.NewProjectionEpoch(),
 	}
 	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
 	cleanup := &bootCleanup{}
@@ -257,7 +271,8 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	if err := WriteInfo(d.homePaths.DaemonInfo, readyInfo); err != nil {
 		state.logger.WarnContext(ctx, "daemon: publish ready phase in daemon info", "error", err)
 	}
-	state.logger.InfoContext(ctx, "daemon: boot complete", "duration_ms", time.Since(bootStarted).Milliseconds())
+	state.logger.InfoContext(ctx, "daemon: boot complete", "duration_ms", time.Since(bootStarted).Milliseconds(),
+		"version", version.Current().Version, "pid", state.info.PID)
 	return nil
 }
 
@@ -333,7 +348,12 @@ func (d *Daemon) bootSkillsPromptProvider(
 		skills.WithActivationContextProvider(newSkillActivationContextProvider(state)),
 	)
 	if err := state.skillsRegistry.LoadAll(ctx); err != nil {
-		return nil, fmt.Errorf("daemon: load skills registry: %w", err)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("daemon: load skills registry: %w", err)
+		}
+		// One skill source that does not load must not stop the start. The publication keeps the
+		// published skills, and it reports the source.
+		state.logger.WarnContext(ctx, "daemon: skill sources do not load", "error", err)
 	}
 	state.commandService = newSessionCommandService(
 		state.skillsRegistry,
@@ -383,7 +403,7 @@ func (d *Daemon) bootHarnessPromptRuntime(
 			)...,
 		),
 	)
-	state.startupOverlay = compozyRuntimePromptOverlay{}
+	state.startupOverlay = compozyRuntimePromptOverlay{state: state}
 	skillsCatalogAugmenter := newSkillsCatalogAugmenterState(
 		state.skillsRegistry,
 		func() session.AgentResolver {
@@ -422,59 +442,4 @@ func (d *Daemon) bootHarnessPromptRuntime(
 	}
 	state.promptAugmenter = promptAugmenter
 	return nil
-}
-
-func (d *Daemon) buildSituationContext(state *bootState) *situation.Service {
-	return situation.NewService(situation.Deps{
-		ContextUsage: instanceContextObservation(state),
-		CompactionBoundary: func(ctx context.Context, id string) (*int64, error) {
-			reader, ok := state.sessions.(interface {
-				CompletedCompactionBoundary(context.Context, string) (*int64, error)
-			})
-			if !ok {
-				return nil, nil
-			}
-			return reader.CompletedCompactionBoundary(ctx, id)
-		},
-		Subagents: func() situation.SubagentProvider {
-			provider, ok := state.registry.(situation.SubagentProvider)
-			if !ok {
-				return nil
-			}
-			return provider
-		},
-		Now:      d.now,
-		Timezone: d.userTimezone(state),
-		WorkspaceResolverFunc: func() situation.WorkspaceResolver {
-			return state.workspaceResolver
-		},
-		AgentResolverFunc: func() situation.AgentResolver {
-			return agentCatalogDependency(state.agentCatalog, agentSidecarCatalogs{
-				soul:      state.soulCatalog,
-				heartbeat: state.heartbeatCatalog,
-			})
-		},
-		SkillRegistryFunc: func() situation.SkillRegistry {
-			if state.skillsRegistry == nil {
-				return nil
-			}
-			return state.skillsRegistry
-		},
-		ExecutionStoreFunc: func() situation.ExecutionStore {
-			if store, ok := state.registry.(situation.ExecutionStore); ok {
-				return store
-			}
-			return nil
-		},
-		SoulSnapshotsFunc: func() situation.SoulSnapshotStore {
-			return soulSnapshotStoreDependency(state.registry)
-		},
-		SpawnAllowanceFunc: func() situation.SpawnAllowanceResolver {
-			resolver, ok := state.sessions.(situation.SpawnAllowanceResolver)
-			if !ok {
-				return nil
-			}
-			return resolver
-		},
-	})
 }

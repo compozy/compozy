@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import type { RolesRuntimeOptions } from "../hooks/use-roles-runtime-options";
 import type { RoleRuntimeValue } from "../lib/roles-config";
 import type { RoleViewModel } from "../lib/roles-view-model";
@@ -36,6 +38,8 @@ export function RoleAdvancedDetails({
   onUpdate,
   registerFieldRef,
 }: RoleAdvancedDetailsProps) {
+  const locale = useLocale();
+
   const { role, status } = vm;
   const provenanceKeys = Object.keys(status.provenance);
 
@@ -44,7 +48,7 @@ export function RoleAdvancedDetails({
       bare
       open={open}
       onOpenChange={onOpenChange}
-      label="Advanced — fallback routes"
+      label={m.settings_providers_advanced_fallback_routes({}, { locale })}
       data-testid={testId}
     >
       <div className="flex flex-col gap-6 pt-4">
@@ -63,7 +67,7 @@ export function RoleAdvancedDetails({
         {provenanceKeys.length > 0 ? (
           <div className="flex flex-col gap-1.5" data-testid={`${testId}-provenance`}>
             <span className="text-form-label font-medium text-muted-foreground">
-              Config provenance
+              {m.settings_providers_config_provenance({}, { locale })}
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               {provenanceKeys.map(key => (

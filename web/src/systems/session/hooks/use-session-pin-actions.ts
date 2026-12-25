@@ -1,9 +1,12 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 
+import { SessionApiError } from "../adapters/session-api-errors";
 import { setSessionPinned } from "../adapters/session-pin-api";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
@@ -12,12 +15,13 @@ import type { SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
 import { requireWorkspace } from "./session-action-workspace";
 import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
+import { useSessionRowWork } from "./use-session-row-work";
 
 export interface SessionPinActions {
   onPin: (session: SessionPayload) => void;
   onUnpin: (session: SessionPayload) => void;
-  /** The pin change in flight, until its catalogs reread: its row's verbs wait for it. */
-  pending: { action: "pin" | "unpin"; sessionId: string } | null;
+  /** The rows with a pin change in flight, until its catalogs reread: their verbs wait for it. */
+  pendingSessionIds: readonly string[];
   /** The polite announcement of the last pin change: "Pinned <title>." */
   announcement: string;
 }
@@ -31,10 +35,13 @@ export function useSessionPinActions(
   focusSession: (sessionId: string, pinned: boolean) => void,
   computerOf?: (session: SessionPayload) => ComputerId | undefined
 ): SessionPinActions {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
   const [announcement, setAnnouncement] = useState("");
+  const rowWork = useSessionRowWork();
   const mutation = useMutation({
     mutationFn: ({
       session,
@@ -48,7 +55,7 @@ export function useSessionPinActions(
       request(signal =>
         isRemoteComputerId(computerId)
           ? setSessionPinned(
-              requireWorkspace(session.workspace_id ?? ""),
+              requireWorkspace(session.workspace_id ?? "", locale),
               session.id,
               session.profile_name,
               pinned,
@@ -56,7 +63,7 @@ export function useSessionPinActions(
               computerId
             )
           : setSessionPinned(
-              requireWorkspace(session.workspace_id ?? ""),
+              requireWorkspace(session.workspace_id ?? "", locale),
               session.id,
               session.profile_name,
               pinned,
@@ -64,40 +71,54 @@ export function useSessionPinActions(
             )
       ),
     onSuccess: async (_data, { session, pinned, computerId }) => {
-      const workspace = requireWorkspace(session.workspace_id ?? "");
+      const workspace = requireWorkspace(session.workspace_id ?? "", locale);
       await invalidateSessionMutationQueries(queryClient, workspace, session.id, computerId);
       const title = titleOf(session);
-      setAnnouncement(pinned ? `Pinned ${title}.` : `Unpinned ${title}.`);
+      setAnnouncement(
+        pinned
+          ? m.session_actions_pinned_title({ title }, { locale })
+          : m.session_actions_unpinned_title({ title }, { locale })
+      );
       focusSession(sessionRowKeyFor(session, computerId), pinned);
     },
-    onError: (_error, { session, pinned }) => {
+    onError: (error, { session, pinned, computerId }) => {
       const title = titleOf(session);
+      if (error instanceof SessionApiError && error.code === "session_superseded") {
+        const workspace = requireWorkspace(session.workspace_id ?? "", locale);
+        void invalidateSessionMutationQueries(
+          queryClient,
+          workspace,
+          error.currentMainSessionId ?? session.id,
+          computerId
+        );
+        toast.error(
+          m.session_actions_title_rotated_to_a_newer_session_list_refreshed({ title }, { locale })
+        );
+        return;
+      }
       toast.error(
-        pinned ? `Couldn't pin ${title}. Try again.` : `Couldn't unpin ${title}. Try again.`
+        pinned
+          ? m.session_actions_couldnt_pin_title_try_again({ title }, { locale })
+          : m.session_actions_couldnt_unpin_title_try_again({ title }, { locale })
       );
     },
   });
-  const pending =
-    mutation.isPending && mutation.variables
-      ? {
-          action: mutation.variables.pinned ? ("pin" as const) : ("unpin" as const),
-          sessionId: sessionRowKeyFor(mutation.variables.session, mutation.variables.computerId),
-        }
-      : null;
+  const setPinned = (session: SessionPayload, pinned: boolean) =>
+    rowWork.run(
+      session,
+      () =>
+        mutation.mutateAsync({
+          session,
+          pinned,
+          computerId: computerOf?.(session) ?? sessionComputerOf(session),
+        }),
+      // The mutation reports its own failure.
+      () => {}
+    );
   return {
-    onPin: session =>
-      mutation.mutate({
-        session,
-        pinned: true,
-        computerId: computerOf?.(session) ?? sessionComputerOf(session),
-      }),
-    onUnpin: session =>
-      mutation.mutate({
-        session,
-        pinned: false,
-        computerId: computerOf?.(session) ?? sessionComputerOf(session),
-      }),
-    pending,
+    onPin: session => setPinned(session, true),
+    onUnpin: session => setPinned(session, false),
+    pendingSessionIds: rowWork.workingIds,
     announcement,
   };
 }
@@ -138,7 +159,7 @@ function focusMovedSessionRow(
   const fallback = () =>
     (pinned
       ? list.querySelector<HTMLElement>(`[data-testid="${testIdPrefix}-pinned-toggle"]`)
-      : null) ?? list.querySelector<HTMLElement>('input[aria-label="Filter sessions"]');
+      : null) ?? list.querySelector<HTMLElement>('input[data-slot="search-input-control"]');
   const land = (target: HTMLElement | null | undefined) => {
     const active = list.ownerDocument.activeElement;
     if (active !== null && active !== list.ownerDocument.body && !list.contains(active)) return;
@@ -181,7 +202,7 @@ function focusMovedSessionRow(
  * A session list's host actions with Pin to top and Unpin added, the list's content ref the focus
  * move searches, and the polite announcement to render: after a pin change settles, focus lands
  * on the session's row (`<testIdPrefix>-session-<id>`) in its new place once the list shows it
- * there (`focusMovedSessionRow`). While a change is in flight its row's verbs wait.
+ * there (`focusMovedSessionRow`). While a change is in flight, only its row's verbs wait.
  */
 export function useSessionListPin(
   hostActions: SessionLifecycleActionHandlers,
@@ -200,17 +221,16 @@ export function useSessionListPin(
     },
     session => sessionComputerOf(session)
   );
-  const pending = pin.pending;
   return {
     contentRef,
     sessionActions: {
       ...hostActions,
       onPin: pin.onPin,
       onUnpin: pin.onUnpin,
-      pendingAction: hostActions.pendingAction ?? pending?.action ?? null,
-      pendingSessionIds: pending
-        ? [...hostActions.pendingSessionIds, pending.sessionId]
-        : hostActions.pendingSessionIds,
+      pendingSessionIds:
+        pin.pendingSessionIds.length > 0
+          ? [...hostActions.pendingSessionIds, ...pin.pendingSessionIds]
+          : hostActions.pendingSessionIds,
     },
     announcement: pin.announcement,
   };

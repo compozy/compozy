@@ -1,8 +1,9 @@
+import type { Locale } from "@compozy/i18n";
 import {
   USER_SCOPE_SELECTOR,
   workspaceSelectorForScope,
   type FocusedDataScope,
-} from "@/systems/workspace";
+} from "@/systems/workspace/lib/destination";
 
 import type { WorkspaceFolderPayload, WorkspacePlacementPayload } from "../types";
 import { shiftId } from "./session-folders";
@@ -48,21 +49,24 @@ export function projectGroupsForView(
     lens: SessionListGroupSpec["lens"];
     computerId?: SessionListGroupSpec["computerId"];
     placements?: readonly WorkspacePlacementPayload[];
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!input.showEmpty) return groups.filter(group => group.total > 0 || group.hasResident);
   const shown = new Set(groups.flatMap(group => projectGroupWorkspaceId(group) ?? []));
   const added = input.workspaces.flatMap(workspace =>
-    shown.has(workspace.id) ? [] : [projectSessionGroup(workspace.id, EMPTY_GROUP_FACETS, input)]
+    shown.has(workspace.id)
+      ? []
+      : [projectSessionGroup(workspace.id, EMPTY_GROUP_FACETS, input, locale)]
   );
   const userPlaced = (input.placements ?? []).some(row => row.workspace_id === USER_SCOPE_SELECTOR);
   if (userPlaced && !shown.has(USER_SCOPE_SELECTOR)) {
-    added.push(projectSessionGroup("", EMPTY_GROUP_FACETS, input));
+    added.push(projectSessionGroup("", EMPTY_GROUP_FACETS, input, locale));
   }
   const order = new Map(input.workspaces.map((workspace, index) => [workspace.id, index]));
   const rank = (group: SessionListGroupSpec) => {
     const id = projectGroupWorkspaceId(group);
-    if (id === USER_SCOPE_SELECTOR) return Number.MAX_SAFE_INTEGER;
+    if (id === USER_SCOPE_SELECTOR) return -1;
     return (id === null ? undefined : order.get(id)) ?? order.size;
   };
   return [...groups, ...added]

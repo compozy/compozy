@@ -44,25 +44,30 @@ function compozySpecs(webRoot: string) {
 /** Prototype gallery of the web app: `bun run proto dev` (contract: docs/design/prototyping.md). */
 export default defineProtoConfig({
   title: "CompozyOS",
+  roles: { operator: "Operator", viewer: "Read-only" },
   specs: compozySpecs,
-  stories: {
-    roots: [
-      {
-        id: "web",
-        stories: "src/**/*.stories.tsx",
-        preview: ".storybook/preview.ts",
-        vite: "vite.presentation.ts",
-      },
-      {
-        id: "ui",
-        dir: "../packages/ui",
-        stories: "src/**/*.stories.tsx",
-        preview: ".storybook/preview.ts",
-        vite: "vite.stories.ts",
-        static: [{ from: "node_modules/emojibase-data", to: "/vendor/emojibase" }],
-      },
-    ],
-  },
+  // A screen review can run without loading the optional Storybook peers.
+  stories:
+    process.env.COMPOZY_PROTO_SCREENS_ONLY === "1"
+      ? undefined
+      : {
+          roots: [
+            {
+              id: "web",
+              stories: "src/**/*.stories.tsx",
+              preview: ".storybook/preview.ts",
+              vite: "vite.presentation.ts",
+            },
+            {
+              id: "ui",
+              dir: "../packages/ui",
+              stories: "src/**/*.stories.tsx",
+              preview: ".storybook/preview.ts",
+              vite: "vite.stories.ts",
+              static: [{ from: "node_modules/emojibase-data", to: "/vendor/emojibase" }],
+            },
+          ],
+        },
   guards: {
     // Prototypes and drafts render views from fixtures; they never reach the daemon network layer.
     forbidRuntimeImports: [

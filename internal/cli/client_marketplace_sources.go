@@ -38,7 +38,7 @@ func (c *daemonClient) AddMarketplaceSource(
 	req contract.AddMarketplaceSourceRequest,
 ) (contract.MarketplaceSourceResponse, error) {
 	var response contract.MarketplaceSourceResponse
-	err := c.doJSON(ctx, http.MethodPost, "/api/marketplace/sources", nil, req, &response)
+	err := c.doDownloadJSON(ctx, http.MethodPost, "/api/marketplace/sources", req, &response)
 	return response, err
 }
 
@@ -51,11 +51,10 @@ func (c *daemonClient) RefreshMarketplaceSource(
 	name string,
 ) (contract.MarketplaceSourceResponse, error) {
 	var response contract.MarketplaceSourceResponse
-	err := c.doJSON(
+	err := c.doDownloadJSON(
 		ctx,
 		http.MethodPost,
 		"/api/marketplace/sources/"+url.PathEscape(name)+"/refresh",
-		nil,
 		nil,
 		&response,
 	)
@@ -66,6 +65,6 @@ func (c *daemonClient) UpdateMarketplaceSource(
 	ctx context.Context, name string, req contract.UpdateMarketplaceSourceRequest,
 ) (contract.MarketplaceSourceResponse, error) {
 	var response contract.MarketplaceSourceResponse
-	err := c.doJSON(ctx, http.MethodPatch, "/api/marketplace/sources/"+url.PathEscape(name), nil, req, &response)
+	err := c.doDownloadJSON(ctx, http.MethodPatch, "/api/marketplace/sources/"+url.PathEscape(name), req, &response)
 	return response, err
 }

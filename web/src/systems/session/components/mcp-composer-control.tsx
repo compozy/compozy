@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { Plug, Settings2 } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -63,19 +65,23 @@ function MCPComposerHeader({
   note: ReturnType<typeof sessionMCPHeaderNote>;
   onManage?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft py-2 pr-2 pl-3.5">
       <Plug aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
       <PopoverTitle className="shrink-0 text-small-body font-medium whitespace-nowrap text-fg-strong">
-        MCP servers
+        {m.composer_mcp_servers({}, { locale })}
       </PopoverTitle>
       {note === "stale" ? (
-        <span className="order-last w-full pl-5 text-meta text-subtle">May be out of date</span>
+        <span className="order-last w-full pl-5 text-meta text-subtle">
+          {m.composer_may_be_out_of_date({}, { locale })}
+        </span>
       ) : null}
       {note === "pending" ? (
         <span className="order-last flex w-full min-w-0 items-center gap-1.5 pl-5 text-meta text-muted-foreground">
           <StatusDot tone="info" size="sm" />
-          <span>Updates on your next message</span>
+          <span>{m.composer_updates_on_your_next_message({}, { locale })}</span>
         </span>
       ) : null}
       {onManage ? (
@@ -83,8 +89,8 @@ function MCPComposerHeader({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label="Manage MCP servers in Settings"
-          title="Manage in Settings"
+          aria-label={m.composer_manage_mcp_servers_in_settings({}, { locale })}
+          title={m.composer_manage_in_settings({}, { locale })}
           className="ml-auto text-muted-foreground"
           onClick={onManage}
         >
@@ -109,6 +115,8 @@ function MCPComposerBody({
 > & {
   summary: SessionMCPSummary;
 }) {
+  const locale = useLocale();
+
   if (data === null) {
     // Without an answer there is nothing to call ready: a failed read says so, never a count.
     if (failed) return <MCPComposerLoadError onRetry={onRetry} />;
@@ -118,7 +126,7 @@ function MCPComposerBody({
   return (
     <MCPComposerRows
       {...rows}
-      view={sessionMCPControlView(data)}
+      view={sessionMCPControlView(data, locale)}
       runtimeMCP={data.runtime_servers.runtime_mcp}
       runtimeOpen={runtimeOpen}
     />
@@ -140,11 +148,13 @@ export function MCPComposerControl({
   rowPanel,
   ...body
 }: MCPComposerControlProps) {
+  const locale = useLocale();
+
   const { summary, data, failed = false } = body;
   if (summary === null) return null;
   const reloadFailed = sessionMCPReloadFailed(summary, data);
   const warn = summary.attention > 0 || reloadFailed;
-  const label = sessionMCPControlLabel(summary, { reloadFailed });
+  const label = sessionMCPControlLabel(summary, { reloadFailed }, locale);
   // The open header reads the same MCP snapshot as the rows below it, so its caption never
   // promises a change that the rows' reload alert says has failed.
   const note = sessionMCPHeaderNote({

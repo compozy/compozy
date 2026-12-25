@@ -6,14 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"slices"
-	"strconv"
-	"strings"
 )
 
 const compozyModulePath = "github.com/compozy/compozy/"
@@ -67,6 +60,12 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/providers", "internal/cli"},
 		{"internal/loop", "internal/cli"},
 		{"internal/diagnosticcontract", "internal/cli"},
+		{"internal/session", "internal/sessionsearch"},
+		{"internal/sessionsearch", "internal/session"},
+		{"internal/sessionsearch", "internal/daemon"},
+		{"internal/sessionsearch", "internal/api/httpapi"},
+		{"internal/sessionsearch", "internal/api/udsapi"},
+		{"internal/sessionsearch", "internal/cli"},
 		{"internal/providers", "internal/session"},
 		{"internal/providers", "internal/acp"},
 		{"internal/providers", "internal/api/core"},
@@ -93,6 +92,12 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/api/udsapi", "internal/daemon"},
 		{"internal/api/udsapi", "internal/api/httpapi"},
 		{"internal/api/udsapi", "internal/cli"},
+		{"internal/acpadapter", "internal/acp"},
+		{"internal/acpadapter", "internal/api/contract"},
+		{"internal/acpadapter", "internal/api/core"},
+		{"internal/acpadapter", "internal/cli"},
+		{"internal/acpadapter", "internal/daemon"},
+		{"internal/acpadapter", "internal/session"},
 		{"internal/modelcatalog", "internal/daemon"},
 		{"internal/modelcatalog", "internal/api/contract"},
 		{"internal/modelcatalog", "internal/api/core"},
@@ -109,15 +114,6 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/marketplace", "internal/extension"},
 		{"internal/marketplace", "internal/settings"},
 		{"internal/marketplace", "internal/mcp"},
-		{"internal/terminal", "internal/daemon"},
-		{"internal/terminal", "internal/api/httpapi"},
-		{"internal/terminal", "internal/api/udsapi"},
-		{"internal/terminal", "internal/api/core"},
-		{"internal/terminal", "internal/api/contract"},
-		{"internal/terminal", "internal/cli"},
-		{"internal/terminal", "internal/tools"},
-		{"internal/terminal", "internal/acp"},
-		{"internal/terminal", "internal/session"},
 		{"internal/terminal", "internal/profile"},
 		{"internal/store/workspacedb", "internal/daemon"},
 		{"internal/store/workspacedb", "internal/api/httpapi"},
@@ -138,7 +134,7 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/extension", "internal/api/httpapi"},
 		{"internal/extension", "internal/api/udsapi"},
 	}
-	return forbidden
+	return appendRuntimeDomainImportBoundaries(forbidden)
 }
 
 // Boundaries verifies direct package rules, strict leaf imports, and dependency closures.
@@ -196,6 +192,16 @@ func Boundaries(ctx context.Context) error {
 		{"internal/computers", "internal/cli"},
 		{"internal/computers", "internal/store/globaldb"},
 		{"internal/remotehost", "internal/computers"},
+		{"internal/mobilepush", "internal/daemon"},
+		{"internal/mobilepush", "internal/api"},
+		{"internal/mobilepush", "internal/cli"},
+		{"internal/mobilepush", "internal/remotehost"},
+		{"internal/mobilepush", "internal/cloudclient"},
+		{"internal/mobilepush", "internal/session"},
+		{"internal/mobilepush", "internal/store/globaldb"},
+		{"internal/session", "internal/mobilepush"},
+		// Remote device attribution reaches session through context, never through remotehost.
+		{"internal/session", "internal/remotehost"},
 		{"internal/store/globaldb", "internal/computers"},
 		{"internal/mcp", "internal/components"},
 	}
@@ -257,10 +263,15 @@ func Boundaries(ctx context.Context) error {
 			"github.com/compozy/compozy/internal/config":           {},
 			"github.com/compozy/compozy/internal/definitiondigest": {},
 			"github.com/compozy/compozy/internal/providerenv":      {},
+			"github.com/compozy/compozy/internal/filesnap":         {},
 			"github.com/compozy/compozy/internal/fileutil":         {},
 			"github.com/compozy/compozy/internal/mcppolicy":        {},
 			"github.com/kballard/go-shellquote":                    {},
 			"github.com/pelletier/go-toml/v2":                      {},
+		}},
+		{importer: "internal/cases", allowed: map[string]struct{}{
+			"github.com/compozy/compozy/internal/listcursor": {},
+			"github.com/compozy/compozy/internal/telemetry":  {},
 		}},
 		{importer: "internal/actor", allowed: map[string]struct{}{}},
 		{importer: "internal/loop/execution", allowed: map[string]struct{}{
@@ -285,6 +296,9 @@ func Boundaries(ctx context.Context) error {
 		},
 		{importer: "internal/workspaceaccess", allowed: map[string]struct{}{}},
 		{importer: "internal/mention", allowed: map[string]struct{}{}},
+		{importer: "internal/searchtext", allowed: map[string]struct{}{
+			"golang.org/x/text/unicode/norm": {},
+		}},
 		{
 			importer: "internal/dirpublish",
 			allowed: map[string]struct{}{
@@ -307,8 +321,11 @@ func Boundaries(ctx context.Context) error {
 		{
 			importer: "internal/registry/gitsrc",
 			allowed: map[string]struct{}{
+				"github.com/compozy/compozy/internal/diagnostics":    {},
+				"github.com/compozy/compozy/internal/download":       {},
 				"github.com/compozy/compozy/internal/fileutil":       {},
 				"github.com/compozy/compozy/internal/outboundpolicy": {},
+				"github.com/compozy/compozy/internal/procutil":       {},
 				"github.com/compozy/compozy/internal/registry":       {},
 			},
 		},
@@ -316,6 +333,23 @@ func Boundaries(ctx context.Context) error {
 			importer: "internal/toolmeta",
 			allowed: map[string]struct{}{
 				"github.com/compozy/compozy/internal/redact": {},
+			},
+		},
+		{
+			// The tunnel client is shared by the desktop controller and the gomobile phone bridge.
+			importer: "internal/remoteclient",
+			allowed: map[string]struct{}{
+				"github.com/coder/websocket":                      {},
+				"github.com/compozy/compozy/internal/remoteproto": {},
+				"github.com/hashicorp/yamux":                      {},
+			},
+		},
+		{
+			// gomobile binds this package into the phone app, so its closure stays small.
+			importer: "sdk/mobilebridge",
+			allowed: map[string]struct{}{
+				"github.com/compozy/compozy/internal/remoteclient": {},
+				"github.com/compozy/compozy/internal/remoteproto":  {},
 			},
 		},
 	}
@@ -386,111 +420,4 @@ func Boundaries(ctx context.Context) error {
 	}
 	fmt.Println("OK: all package boundaries respected")
 	return nil
-}
-
-func productionFilesImportingOutsideLeaf(
-	root string,
-	allowed map[string]struct{},
-	allowedByFile map[string]string,
-) ([]string, error) {
-	if _, err := os.Stat(root); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	fset := token.NewFileSet()
-	files := make([]string, 0)
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		parsed, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			return fmt.Errorf("parse Go imports in %q: %w", path, err)
-		}
-		for _, spec := range parsed.Imports {
-			importPath, err := strconv.Unquote(spec.Path.Value)
-			if err != nil {
-				return fmt.Errorf("decode Go import in %q: %w", path, err)
-			}
-			if isStandardLibraryImport(importPath) {
-				continue
-			}
-			if _, ok := allowed[importPath]; ok {
-				continue
-			}
-			if allowedByFile != nil {
-				relative, err := filepath.Rel(root, path)
-				if err != nil {
-					return err
-				}
-				if allowedByFile[relative] == importPath {
-					continue
-				}
-			}
-			files = append(files, path)
-			break
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	slices.Sort(files)
-	return files, nil
-}
-
-func isStandardLibraryImport(importPath string) bool {
-	first, _, _ := strings.Cut(importPath, "/")
-	return !strings.Contains(first, ".")
-}
-
-func filesImporting(root string, target string) ([]string, error) {
-	return filesImportingMatching(root, func(importPath string) bool {
-		return importPath == target
-	})
-}
-
-func filesImportingPrefix(root string, target string) ([]string, error) {
-	return filesImportingMatching(root, func(importPath string) bool {
-		return importPath == target || strings.HasPrefix(importPath, target+"/")
-	})
-}
-
-func filesImportingMatching(root string, matches func(string) bool) ([]string, error) {
-	fset := token.NewFileSet()
-	files := make([]string, 0)
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		parsed, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			return fmt.Errorf("parse Go imports in %q: %w", path, err)
-		}
-		for _, spec := range parsed.Imports {
-			importPath, err := strconv.Unquote(spec.Path.Value)
-			if err != nil {
-				return fmt.Errorf("decode Go import in %q: %w", path, err)
-			}
-			if matches(importPath) {
-				files = append(files, path)
-				break
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	slices.Sort(files)
-	return files, nil
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
 import type {
@@ -53,6 +55,7 @@ export function OsWorkspacesStrip({
   className,
   ...props
 }: OsWorkspacesStripProps) {
+  const locale = useLocale();
   const overflowing = overflow !== "none";
   return (
     <div
@@ -84,7 +87,7 @@ export function OsWorkspacesStrip({
       >
         <div
           role="listbox"
-          aria-label="Projects"
+          aria-label={m.shell_projects_2({}, { locale })}
           aria-orientation="horizontal"
           data-slot="os-workspaces-row"
           className="flex w-max flex-nowrap items-start gap-workspaces-menu-gap"

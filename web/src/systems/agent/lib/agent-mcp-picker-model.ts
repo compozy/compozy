@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import { authorizeLabel, type SettingsMCPServerEntry } from "@/systems/settings";
 
 import type { AgentPayload, UpdateAgentParams } from "../types";
@@ -34,32 +37,44 @@ export function attachableServers(
 }
 
 /** Plain-words origin line built from the effective source the daemon reports. */
-export function agentMCPSourceLabel(entry: SettingsMCPServerEntry): string {
-  const where = entry.transport === "http" ? "Remote" : "Runs on this computer";
+export function agentMCPSourceLabel(
+  entry: SettingsMCPServerEntry,
+  locale: Locale = getLocale()
+): string {
+  const where =
+    entry.transport === "http"
+      ? m.agent_remote({}, { locale })
+      : m.agent_runs_on_this_computer({}, { locale });
   const kind = entry.source_metadata.effective_source.kind;
   return kind.startsWith("workspace-")
-    ? `${where} · Added by a file in this project`
-    : `${where} · Added by you`;
+    ? m.agent_where_added_by_a_file_in_this_project({ where }, { locale })
+    : m.agent_where_added_by_you({ where }, { locale });
 }
 
-function pickerStatus(entry: SettingsMCPServerEntry): AgentMCPPickerStatus {
-  if (authorizeLabel(entry) !== null) return { kind: "needs-sign-in" };
+function pickerStatus(
+  entry: SettingsMCPServerEntry,
+  locale: Locale = getLocale()
+): AgentMCPPickerStatus {
+  if (authorizeLabel(entry, locale) !== null) return { kind: "needs-sign-in" };
   const count = entry.runtime_status?.tool_count ?? 0;
   return count > 0 ? { kind: "tools", count } : { kind: "none" };
 }
 
 /** Checked = saved on the agent, else the person's toggle, else the staged reference. */
-export function agentMCPPickerRows({
-  entries,
-  agent,
-  additions,
-  overrides,
-}: {
-  entries: SettingsMCPServerEntry[];
-  agent: AgentPayload;
-  additions: ServerInput[];
-  overrides: Record<string, boolean>;
-}): AgentMCPPickerRow[] {
+export function agentMCPPickerRows(
+  {
+    entries,
+    agent,
+    additions,
+    overrides,
+  }: {
+    entries: SettingsMCPServerEntry[];
+    agent: AgentPayload;
+    additions: ServerInput[];
+    overrides: Record<string, boolean>;
+  },
+  locale: Locale = getLocale()
+): AgentMCPPickerRow[] {
   const saved = new Set((agent.mcp_servers ?? []).map(server => server.name));
   const staged = new Set(additions.flatMap(a => (a.reference ? [a.name] : [])));
   return attachableServers(entries, additions).map(entry => {
@@ -67,8 +82,8 @@ export function agentMCPPickerRows({
     return {
       name: entry.name,
       transport: entry.transport === "http" ? "remote" : "local",
-      source: agentMCPSourceLabel(entry),
-      status: pickerStatus(entry),
+      source: agentMCPSourceLabel(entry, locale),
+      status: pickerStatus(entry, locale),
       // Own keys only: a server named like an inherited property (`constructor`) has no toggle.
       checked:
         isSaved ||
@@ -79,11 +94,9 @@ export function agentMCPPickerRows({
 }
 
 export function filterAgentMCPPickerRows(rows: AgentMCPPickerRow[], query: string) {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!needle) return rows;
-  return rows.filter(
-    row => row.name.toLowerCase().includes(needle) || row.source.toLowerCase().includes(needle)
-  );
+  return rows.filter(row => [row.name, row.source].some(text => searchTextIncludes(text, needle)));
 }
 
 /**

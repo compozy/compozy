@@ -1,0 +1,70 @@
+---
+title: "compozy completion bash"
+description: "Gerar o script de preenchimento automático para bash"
+---
+
+## compozy completion bash
+
+Gerar o script de preenchimento automático para bash
+
+### Sinopse
+
+Gere o script de preenchimento automático para o shell bash.
+
+Este script depende do pacote 'bash-completion'.
+Se necessário, instale o pacote pelo gerenciador de pacotes do sistema.
+
+Para carregar as sugestões na sessão atual do shell:
+
+```
+source <(compozy completion bash)
+
+```
+
+Para carregar as sugestões em cada nova sessão, execute uma vez:
+
+#### Linux:
+
+```
+compozy completion bash > /etc/bash_completion.d/compozy
+
+```
+
+#### macOS:
+
+```
+compozy completion bash > $(brew --prefix)/etc/bash_completion.d/compozy
+
+```
+
+Abra um novo shell para aplicar a configuração.
+
+```
+compozy completion bash
+```
+
+### Opções
+
+```
+  -h, --help              ajuda para bash
+      --no-descriptions   desativar descrições no preenchimento automático
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+Este comando grava o script de preenchimento automático do shell diretamente na saída padrão. As flags herdadas `-o, --output` e `--json` não convertem o script em resultado de comando.
+
+| Formato | Saída                                       |
+| ------- | ------------------------------------------- |
+| `human` | Script de preenchimento automático do shell |
+| `json`  | Não renderiza resultados de comandos        |
+| `jsonl` | Não renderiza resultados de comandos        |
+| `toon`  | Não renderiza resultados de comandos        |

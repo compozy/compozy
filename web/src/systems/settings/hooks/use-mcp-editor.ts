@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -74,6 +77,8 @@ function useMCPEditor({
   serversError = null,
   project = null,
 }: UseMCPEditorOptions) {
+  const locale = useLocale();
+
   const putMutation = usePutSettingsMCPServer();
   const resetPutMutation = putMutation.reset;
   const editorLogic = useStore(mcpEditorLogic);
@@ -146,21 +151,32 @@ function useMCPEditor({
     editorLogic.trigger.targetChanged({ target });
   };
 
-  const { errors, isValid } = mcpEditorValidation(editor, nameCheck.servers, nameCheck.ready);
-  const scopeChoice = mcpScopeChoice(editor, createScope, project, scope => {
-    const next =
-      scope === "workspace" && project
-        ? { scope, workspaceId: project.id }
-        : { scope: "user" as const };
-    if (next.scope !== createScope) {
-      void queryClient.resetQueries({
-        queryKey: settingsKeys.mcpList(otherScopeFilter(next.scope, next.workspaceId)),
-        exact: true,
-      });
-    }
-    editorLogic.trigger.scopeChanged(next);
-  });
-  const savePending = mcpSavePending(editor, nameCheck);
+  const { errors, isValid } = mcpEditorValidation(
+    editor,
+    nameCheck.servers,
+    nameCheck.ready,
+    locale
+  );
+  const scopeChoice = mcpScopeChoice(
+    editor,
+    createScope,
+    project,
+    scope => {
+      const next =
+        scope === "workspace" && project
+          ? { scope, workspaceId: project.id }
+          : { scope: "user" as const };
+      if (next.scope !== createScope) {
+        void queryClient.resetQueries({
+          queryKey: settingsKeys.mcpList(otherScopeFilter(next.scope, next.workspaceId)),
+          exact: true,
+        });
+      }
+      editorLogic.trigger.scopeChanged(next);
+    },
+    locale
+  );
+  const savePending = mcpSavePending(editor, nameCheck, locale);
 
   const saveEditor = () => {
     if (editor.mode === "closed" || !isValid) return;
@@ -196,7 +212,7 @@ function useMCPEditor({
     savePending,
     serversError: nameCheck.error,
     scopeChoice,
-    vaultInventory: mcpVaultInventory(vaultQuery),
+    vaultInventory: mcpVaultInventory(vaultQuery, locale),
     warnings: putMutation.data?.warnings,
   });
 
@@ -262,23 +278,32 @@ function useMCPEditorNameCheck({
   };
 }
 
-function mcpSavePending(editor: MCPEditorState, nameCheck: MCPNameCheck): string | undefined {
+function mcpSavePending(
+  editor: MCPEditorState,
+  nameCheck: MCPNameCheck,
+  locale: Locale = getLocale()
+): string | undefined {
   return editor.mode === "create" && !nameCheck.ready && !nameCheck.error
-    ? "Checking which names are already taken…"
+    ? m.settings_mcp_checking_which_names_are_already_taken({}, { locale })
     : undefined;
 }
 
-function mcpVaultInventory(vaultQuery: {
-  data: readonly { ref: string }[] | undefined;
-  isLoading: boolean;
-  error: unknown;
-  refetch: () => Promise<unknown>;
-}): MCPServerEditorProps["vaultInventory"] {
+function mcpVaultInventory(
+  vaultQuery: {
+    data: readonly { ref: string }[] | undefined;
+    isLoading: boolean;
+    error: unknown;
+    refetch: () => Promise<unknown>;
+  },
+  locale: Locale = getLocale()
+): MCPServerEditorProps["vaultInventory"] {
   if (vaultQuery.isLoading) return { status: "loading" };
   if (vaultQuery.error) {
     return {
       status: "error",
-      message: errorMessage(vaultQuery.error) ?? "Vault inventory could not be loaded",
+      message:
+        errorMessage(vaultQuery.error) ??
+        m.settings_mcp_vault_inventory_could_not_be_loaded({}, { locale }),
       retry: () => void vaultQuery.refetch(),
     };
   }
@@ -325,9 +350,10 @@ function mcpEditorProps(
 function mcpEditorValidation(
   editor: MCPEditorState,
   servers: readonly SettingsMCPServerEntry[],
-  serversReady: boolean
+  serversReady: boolean,
+  locale: Locale = getLocale()
 ) {
-  const validation = editor.mode === "closed" ? null : validateDraft(editor.draft);
+  const validation = editor.mode === "closed" ? null : validateDraft(editor.draft, locale);
   const editorName = editor.mode === "closed" ? "" : editor.draft.name.trim();
   const nameConflict =
     editor.mode === "create" &&
@@ -347,7 +373,15 @@ function mcpEditorValidation(
     validation === null
       ? {}
       : nameConflict
-        ? { ...validation.errors, name: `An MCP server named "${editorName}" already exists.` }
+        ? {
+            ...validation.errors,
+            name: m.settings_mcp_an_mcp_server_named_editor_name_already_exists(
+              {
+                editor_name: editorName,
+              },
+              { locale }
+            ),
+          }
         : validation.errors;
   const isValid =
     validation !== null &&
@@ -366,7 +400,8 @@ function mcpScopeChoice(
   editor: MCPEditorState,
   createScope: SettingsLayeredScope,
   project: { id: string; name: string } | null,
-  onChange: (scope: "user" | "workspace") => void
+  onChange: (scope: "user" | "workspace") => void,
+  locale: Locale = getLocale()
 ): MCPScopeChoice | undefined {
   if (editor.mode === "closed") return undefined;
   if (editor.mode === "create") {
@@ -378,6 +413,9 @@ function mcpScopeChoice(
     };
   }
   if (editor.scope !== "user" && editor.scope !== "workspace") return undefined;
-  const projectName = project && editor.workspaceId === project.id ? project.name : "this project";
+  const projectName =
+    project && editor.workspaceId === project.id
+      ? project.name
+      : m.settings_mcp_this_project({}, { locale });
   return { value: editor.scope, projectName, disabled: true };
 }

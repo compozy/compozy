@@ -1,12 +1,13 @@
 package cli
 
 import (
-	"errors"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/spf13/cobra"
 )
 
@@ -23,83 +24,65 @@ const sessionCreateExample = `  # Start a session in the current workspace using
   compozy session new --agent reviewer --folder sfold-1234
 
   # Start a recovery session for a failed parent session
-  compozy session new --agent codex --parent sess_01J9R2K7M4T1 --lineage-kind recovery`
+  compozy session new --agent codex --parent sess_01J9R2K7M4T1 --lineage-kind recovery
+
+  # Record the managed session that runs the command as the creator
+  compozy session new --agent reviewer --from-session auto`
 
 const sessionNewWorktreeAutoValue = "__compozy_auto__"
 
+type sessionCreateCommandFlags struct {
+	userScope    bool
+	agentName    string
+	cwd          string
+	name         string
+	workspaceRef string
+	parentID     string
+	lineageKind  string
+	folderID     string
+	worktreeRef  string
+	newWorktree  string
+	fromSession  string
+}
+
 func newSessionCreateCommand(deps commandDeps) *cobra.Command {
-	var (
-		userScope    bool
-		agentName    string
-		cwd          string
-		name         string
-		workspaceRef string
-		parentID     string
-		lineageKind  string
-		folderID     string
-		worktreeRef  string
-		newWorktree  string
-	)
+	flags := &sessionCreateCommandFlags{}
 	cmd := &cobra.Command{
 		Use:     sessionNewKey,
 		Short:   "Create a new session",
 		Example: sessionCreateExample,
+		Args:    sessionNewArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if strings.TrimSpace(lineageKind) != "" && strings.TrimSpace(parentID) == "" {
-				return errors.New("cli: --lineage-kind requires --parent")
-			}
-			client, err := clientFromDeps(deps)
-			if err != nil {
-				return err
-			}
-			if userScope {
-				workspaceRef = workspaceaccess.UserSelector
-			}
-			workspace, workspacePath, err := resolveSessionCreateWorkspace(cmd, deps, client, workspaceRef, cwd)
-			if err != nil {
-				return err
-			}
-			request := CreateSessionRequest{
-				AgentName:       agentName,
-				Name:            name,
-				Workspace:       workspace,
-				WorkspacePath:   workspacePath,
-				Worktree:        strings.TrimSpace(worktreeRef),
-				ParentSessionID: strings.TrimSpace(parentID),
-				LineageKind:     strings.TrimSpace(lineageKind),
-				FolderID:        strings.TrimSpace(folderID),
-			}
-			if cmd.Flags().Changed("new-worktree") {
-				name := strings.TrimSpace(newWorktree)
-				if name == sessionNewWorktreeAutoValue {
-					name = ""
-				}
-				request.NewWorktree = &contract.NewSessionWorktreeRequest{Name: name}
-			}
-			created, err := client.CreateSession(cmd.Context(), request)
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(cmd, sessionBundle(&created, deps.now))
+			return flags.run(cmd, deps)
 		},
 	}
-	cmd.Flags().BoolVar(&userScope, "user", false, "Create a session in User scope")
-	cmd.Flags().StringVar(&agentName, "agent", "", "Agent definition name (defaults to config default)")
+	cmd.Flags().BoolVar(&flags.userScope, "user", false, "Create a session in User scope")
+	cmd.Flags().StringVar(&flags.agentName, "agent", "", "Agent definition name (defaults to config default)")
 	cmd.Flags().
-		StringVar(&workspaceRef, workspaceSkillSource, "", "Override workspace (ID, name, or path)")
-	cmd.Flags().StringVar(&cwd, "cwd", "", "Absolute workspace directory to auto-register")
-	cmd.Flags().StringVar(&worktreeRef, "worktree", "", "Start in an existing ready worktree")
+		StringVar(&flags.workspaceRef, workspaceSkillSource, "", "Override workspace (ID, name, or path)")
+	cmd.Flags().StringVar(&flags.cwd, "cwd", "", "Absolute workspace directory to auto-register")
+	cmd.Flags().StringVar(&flags.worktreeRef, "worktree", "", "Start in an existing ready worktree")
 	cmd.Flags().
-		StringVar(&newWorktree, "new-worktree", "", "Create a worktree before starting; optionally provide its name")
+		StringVar(&flags.newWorktree, "new-worktree", "", "Create a worktree before starting; optionally provide its name")
 	cmd.Flags().Lookup("new-worktree").NoOptDefVal = sessionNewWorktreeAutoValue
-	cmd.Flags().StringVar(&name, sessionNameKey, "", "Optional session label")
-	cmd.Flags().StringVar(&folderID, sessionFolderFlagName, "", "Create the session at the end of this session folder")
-	cmd.Flags().StringVar(&parentID, "parent", "", "Record a same-workspace parent session as creation provenance")
+	cmd.Flags().StringVar(&flags.name, sessionNameKey, "", "Optional session label")
+	cmd.Flags().
+		StringVar(&flags.folderID, sessionFolderFlagName, "", "Create the session at the end of this session folder")
+	cmd.Flags().
+		StringVar(&flags.parentID, "parent", "", "Record a same-workspace parent session as creation provenance")
 	cmd.Flags().StringVar(
-		&lineageKind,
+		&flags.lineageKind,
 		"lineage-kind",
 		"",
 		"Relation to --parent: provenance (default) or recovery",
+	)
+	cmd.Flags().StringVar(
+		&flags.fromSession,
+		fromSessionFlagName,
+		"",
+		"Record who creates the session: a session id, \"auto\" for the managed session this runs in ("+
+			agentidentity.EnvSessionID+"), or \"none\" for the operator. "+
+			"The default is \"none\" this release",
 	)
 	cmd.MarkFlagsMutuallyExclusive("user", "workspace")
 	cmd.MarkFlagsMutuallyExclusive("user", "cwd")
@@ -107,4 +90,98 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("user", "new-worktree")
 	cmd.MarkFlagsMutuallyExclusive("cwd", "worktree", "new-worktree")
 	return cmd
+}
+
+// sessionNewArgs refuses a word that Cobra would drop. Without the check, the word looks like the
+// name of the agent or of the worktree, and the session starts with the defaults.
+func sessionNewArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	pattern := "cli: unexpected argument %q; use --agent %q to choose the agent"
+	if name, err := cmd.Flags().GetString("new-worktree"); err == nil && name == sessionNewWorktreeAutoValue {
+		pattern = "cli: unexpected argument %q; use --new-worktree=%q to name the worktree"
+	}
+	return withCommandExitCode(2, cliErrorf(pattern, args[0], args[0]))
+}
+
+func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps) error {
+	if strings.TrimSpace(flags.lineageKind) != "" && strings.TrimSpace(flags.parentID) == "" {
+		return cliErrorf("cli: --lineage-kind requires --parent")
+	}
+	if fromSessionFlagIsBlank(cmd, flags.fromSession) {
+		return errFromSessionBlank
+	}
+	client, err := clientFromDeps(deps)
+	if err != nil {
+		return err
+	}
+	workspaceRef := flags.workspaceRef
+	if flags.userScope {
+		workspaceRef = workspaceaccess.UserSelector
+	}
+	workspace, workspacePath, err := resolveSessionCreateWorkspace(cmd, deps, client, workspaceRef, flags.cwd)
+	if err != nil {
+		return err
+	}
+	creator, err := flags.creatorCredentials(cmd, deps, client)
+	if err != nil {
+		return err
+	}
+	request := CreateSessionRequest{
+		AgentName:       flags.agentName,
+		Name:            flags.name,
+		Workspace:       workspace,
+		WorkspacePath:   workspacePath,
+		Worktree:        strings.TrimSpace(flags.worktreeRef),
+		ParentSessionID: strings.TrimSpace(flags.parentID),
+		LineageKind:     strings.TrimSpace(flags.lineageKind),
+		FolderID:        strings.TrimSpace(flags.folderID),
+		NewWorktree:     sessionNewWorktreeRequest(cmd.Flags().Changed("new-worktree"), flags.newWorktree),
+	}
+	// Only the create request carries the identity, so the lookups before it keep the access of the operator.
+	created, err := client.CreateSession(withClientAgentCredentials(cmd.Context(), creator), request)
+	if err != nil {
+		return sessionCreatorRefusal(err)
+	}
+	return writeCommandOutput(cmd, sessionBundle(&created, deps.now))
+}
+
+// creatorCredentials resolves the session that the daemon records as the creator. The operator stays the
+// default this release, because an identity limits the new session to the access of its creator.
+func (flags *sessionCreateCommandFlags) creatorCredentials(
+	cmd *cobra.Command,
+	deps commandDeps,
+	client any,
+) (agentidentity.Credentials, error) {
+	if fromSession := strings.TrimSpace(flags.fromSession); fromSession != "" {
+		return fromSessionCredentials(cmd, deps, client, fromSession)
+	}
+	return agentidentity.Credentials{}, hintFromSession(cmd, deps, creatorSessionHint)
+}
+
+// sessionCreatorRefusal names the way to continue when the daemon does not accept the creator session.
+func sessionCreatorRefusal(err error) error {
+	item, ok := diagnosticspkg.ItemFromError(err)
+	if !ok {
+		return err
+	}
+	switch item.Code {
+	case contract.CodeIdentityRequired, contract.CodeIdentityStale, contract.CodeIdentityMismatch:
+		item.SuggestedCommand = "compozy session new --from-session none"
+		return diagnosticspkg.NewStructuredError(item, err)
+	default:
+		return err
+	}
+}
+
+func sessionNewWorktreeRequest(changed bool, name string) *contract.NewSessionWorktreeRequest {
+	if !changed {
+		return nil
+	}
+	name = strings.TrimSpace(name)
+	if name == sessionNewWorktreeAutoValue {
+		name = ""
+	}
+	return &contract.NewSessionWorktreeRequest{Name: name}
 }

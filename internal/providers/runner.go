@@ -21,8 +21,6 @@ import (
 
 const DefaultProviderAuthCommandTimeout = 30 * time.Second
 
-const providerAuthCommandWaitDelay = time.Second
-
 // ProviderAuthCommandRunner executes a provider-owned auth command.
 type ProviderAuthCommandRunner func(context.Context, ProviderAuthCommandSpec) (ProviderAuthCommandResult, error)
 
@@ -43,48 +41,6 @@ type ProviderAuthCommandResult struct {
 	Stdout     string `json:"stdout,omitempty"`
 	Stderr     string `json:"stderr,omitempty"`
 	DurationMs int64  `json:"duration_ms"`
-}
-
-// DefaultProviderAuthCommandRunner runs a non-interactive auth status command.
-func DefaultProviderAuthCommandRunner(
-	ctx context.Context,
-	spec ProviderAuthCommandSpec,
-) (ProviderAuthCommandResult, error) {
-	timeout := spec.Timeout
-	if timeout <= 0 {
-		timeout = DefaultProviderAuthCommandTimeout
-	}
-	commandCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	startedAt := time.Now()
-	execCmd, err := commandContext(commandCtx, spec)
-	if err != nil {
-		return ProviderAuthCommandResult{}, err
-	}
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	execCmd.Stdout = &stdout
-	execCmd.Stderr = &stderr
-	// A status command that leaks its output pipe to a lingering child would block Wait forever.
-	execCmd.WaitDelay = providerAuthCommandWaitDelay
-	err = execCmd.Run()
-	result := ProviderAuthCommandResult{
-		ExitCode:   commandExitCode(execCmd, err),
-		Stdout:     RedactAuthProbeOutput(stdout.String(), 4096),
-		Stderr:     RedactAuthProbeOutput(stderr.String(), 4096),
-		DurationMs: time.Since(startedAt).Milliseconds(),
-	}
-	if commandCtx.Err() != nil {
-		return result, commandCtx.Err()
-	}
-	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
-		return result, nil
-	}
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr != nil {
-		return result, nil
-	}
-	return result, fmt.Errorf("provider auth: run command: %w", err)
 }
 
 // DefaultProviderAuthLoginRunner runs an operator-facing auth login command.

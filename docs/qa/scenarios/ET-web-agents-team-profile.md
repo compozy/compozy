@@ -25,6 +25,16 @@ Steps:
 
 1. Open Agents under All projects. Same slug in two projects reads as one card. Same slug with
    different definitions reads as two cards, each labeled by origin.
+   Compare cards with long and short descriptions in a narrow split and a wide window. Descriptions
+   stop at two lines. The full description is available on the agent page. Check that live status
+   and pause reasons stay legible and the footer dividers align across each row, including cards
+   with multiple projects. Compare a busy agent's activity chart with an empty 14-day period.
+   Check that bars use the same reports as the total, that gaps keep their calendar positions,
+   and that quiet checks add no reports. With the browser one day ahead of or behind the daemon,
+   check that reports at both ends of the daemon's 14-day window still count and appear in the chart.
+   Hover a shortened project name to read the full name.
+   Missing activity data must not appear as zero reports. On an unassigned agent, use Add to project
+   to open the picker. On an on-demand agent, use the message button to start a session.
 2. Filter by Where it works, Model and Made by, and use the Needs you, Working and Paused tabs.
    Switch between Cards and Rows; the groups stay the same.
 3. Open an always-on agent. Edit the name, the description and the picture in the header. The slug,

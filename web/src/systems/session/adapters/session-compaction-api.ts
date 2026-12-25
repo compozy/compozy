@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -27,7 +29,16 @@ export async function compactSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to compact session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_compact_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to compact session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_compact_session_id({ id }, { locale: getLocale() })
+  );
 }

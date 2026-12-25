@@ -1,8 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Locator, Page } from "@playwright/test";
+
 import { sessionWindow } from "../fixtures/os-navigation";
 import { sessionWindowSelectors } from "../fixtures/selectors";
+import type { BrowserRuntime } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 
@@ -18,11 +21,7 @@ test.use({
   },
 });
 
-test("split Mermaid and Markdown chunks render as separate elements after reload", async ({
-  appPage,
-  browserArtifacts,
-  runtime,
-}) => {
+async function openMockSession(appPage: Page, runtime: BrowserRuntime) {
   if (!runtime.paths) throw new Error("transcript E2E requires an isolated runtime");
   const workspace = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
   await completeOnboardingIfPrompted(appPage);
@@ -33,7 +32,15 @@ test("split Mermaid and Markdown chunks render as separate elements after reload
   const sessionId = created.session.id;
   await appPage.goto(runtime.url(`/agents/${agentName}/sessions/${sessionId}`));
   const window = sessionWindow(appPage, sessionId);
-  const ui = sessionWindowSelectors(window, appPage);
+  return { window, ui: sessionWindowSelectors(window, appPage) };
+}
+
+test("split Mermaid and Markdown chunks render as separate elements after reload", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const { window, ui } = await openMockSession(appPage, runtime);
   // Invariant: authored soft breaks, lists, links, and inline code keep their visual structure through
   // send/reload, typed the way an operator types them (#872, #967).
   // Owner: session transcript browser rendering; canonical suite: this file.
@@ -149,4 +156,52 @@ test("split Mermaid and Markdown chunks render as separate elements after reload
     .toEqual(expect.arrayContaining(["flowchart LR", "A --> B"]));
   await expect(markdown.locator("pre")).not.toContainText("After the diagram");
   await assertAuthoredLayout();
+});
+
+// Invariant: a diagram from an agent never makes the browser contact another host, by an image, a
+// style or label markup, and it does not stop the diagrams after it. Real Chromium owns the requests.
+test("diagrams with remote addresses send no request", async ({ appPage, runtime }) => {
+  const remoteRequests: string[] = [];
+  appPage.on("request", request => {
+    if (new URL(request.url()).hostname === "remote.invalid") remoteRequests.push(request.url());
+  });
+  const { window, ui } = await openMockSession(appPage, runtime);
+  await ui.composerTextarea.click();
+  await ui.composerTextarea.pressSequentially("draw the remote diagrams");
+  await ui.composerTextarea.press("Enter");
+
+  const markdown = window.getByTestId("message-markdown");
+  await expect(markdown.getByText("The diagrams end here.")).toBeVisible();
+  const diagrams = markdown.locator('[data-slot="markdown-mermaid"]');
+  await expect(diagrams).toHaveCount(4);
+  const picture = (index: number) =>
+    diagrams.nth(index).getByRole("img", { name: "Mermaid diagram" });
+  // A transcript that follows its end returns there after each scroll without a reader gesture
+  // (ADR-007). The mouse wheel gives the position to the reader, so the next scrolls stay.
+  const transcript = window.getByTestId("chat-view");
+  await transcript.hover();
+  await appPage.mouse.wheel(0, -200);
+  await expect
+    .poll(() =>
+      transcript.evaluate(
+        element => element.scrollHeight - element.scrollTop - element.clientHeight
+      )
+    )
+    .toBeGreaterThan(100);
+  // A diagram draws only near the screen.
+  const reveal = (index: number, result: Locator) =>
+    expect(async () => {
+      await diagrams.nth(index).scrollIntoViewIfNeeded();
+      await expect(result).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+  for (const index of [0, 1]) {
+    const source = diagrams.nth(index).locator("code");
+    await reveal(index, source);
+    await expect(source).toContainText("remote.invalid");
+  }
+  // The label keeps its text and loses the image, so this diagram and the safe one are drawn.
+  for (const index of [2, 3]) await reveal(index, picture(index));
+  await expect(picture(0)).toHaveCount(0);
+  await expect(picture(1)).toHaveCount(0);
+  expect(remoteRequests).toEqual([]);
 });

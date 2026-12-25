@@ -5,7 +5,7 @@
 A worktree belongs to one workspace and remains workspace-isolated across registry, status, event,
 HTTP, UDS, and CLI reads. Resolve it by id, name, or contained path. A ready worktree can host a
 session through `compozy session new --worktree <ref>`; create and bind one atomically with
-`--new-worktree [name]`. These selectors are mutually exclusive with `--cwd`.
+`--new-worktree[=name]`. These selectors are mutually exclusive with `--cwd`.
 
 ACP client file operations use the session `cwd` and the workspace's registered additional
 directories. Under `approve-all`, native Antigravity can request read and edit approval outside
@@ -35,8 +35,24 @@ Use structured output for reads and mutations:
     compozy worktree inspect feature-auth -o json
     compozy worktree status feature-auth --refresh --forge -o json
 
+`compozy__worktree_list` returns the newest worktree first. In a workspace with many worktrees, pass
+`state` (for example `"ready"`) and `limit`; `total` counts all matches. Use `refresh` only when you
+need live Git status. A checkout that does not answer in 10 seconds has null `dirty`, `ahead` and
+`behind` in its row; inspect that worktree to read the cause.
+
+Without `--base`, a new branch starts from the default branch of the remote. The base is the remote
+branch, such as `origin/main`, when the local branch has no commits of its own or is absent. The base is
+the local branch when it has commits that the remote does not have. CompozyOS does not contact the remote
+and does not move the local branch. Run `git fetch` first when the work needs the newest commits.
+
 Adopting the same path again is idempotent. If a registered path is `missing`, adoption revalidates
 its Git identity and restores the existing record to `ready`; a different repository remains refused.
+
+Git leaves submodule folders empty in a new worktree, and CompozyOS does not fill them. `inspect`, `list`,
+`compozy__worktree_inspect` and `compozy__worktree_list` return `empty_submodules`: the folders that have
+files in the project folder and none in the worktree. When a build needs them, run
+`git submodule update --init --recursive` in the worktree. Git then refuses a removal without force, also
+when the submodules have no changes. Push the work in each submodule before a forced removal deletes it.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked
@@ -57,6 +73,22 @@ Boot reconciliation settles an interrupted record the same way. `git worktree ad
 `worktrees.checkout_timeout` (default `15m`); raise it for very large repositories. A setup-command
 failure instead leaves a usable `ready` record with `setup_state=failed`.
 `compozy worktree cancel <ref>` applies only while creation is pending.
+
+A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
+unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
+XFS with reflink (not measured on Linux). Other systems, other bases and all other worktrees use plain
+Git. The content always equals the commit: uncommitted changes and untracked files of the caller are
+not shared. On macOS, a shared file keeps the modification time and extended attributes of the caller's
+file, and the `post-checkout` hook receives `GIT_DIR`, as after `git checkout` in a linked worktree.
+`du` counts the full size because it does not detect shared blocks.
+
+Each such creation logs `worktree child checkout ready` at INFO. `method` is `clone` (with
+`cloned_files` and `git_files`) or `git` (with `reason`): `disabled`, `unsupported_platform`,
+`unsupported_filesystem`, `donor_unavailable`, `sparse_checkout`, `object_format`, `line_endings`,
+`index_version`, `path_collision` (two paths differ only in case or Unicode form) or
+`clone_failed`. A reason is not a failure: Git completed the checkout. Turn sharing off with
+`worktrees.clone_child_checkouts = false` in the user or workspace scope. Creation does not read a
+value from a profile scope.
 
 ## Exit Plan And Actions
 
@@ -87,15 +119,19 @@ The daemon validates it at acceptance and again under the repository lock immedi
 Exact relative file paths use literal Git pathspecs; directories, traversal, Git metadata and symlink
 paths are refused. Selective commit preserves unrelated staged versions and untracked local task files.
 Accepted and terminal step events record the selected paths. A changed scope requires fresh review.
-An empty message becomes `Update N files`. Push sets `origin/<branch>` as upstream when needed. PR
-creation uses the serving `forge.provider` extension and returns an existing open PR instead of
+An empty message becomes `Update N files`. Push publishes `origin/<branch>` and sets it as upstream when
+needed, also when the current upstream is the base branch. The plan's `base` is a branch name on the
+remote, not a start point such as `origin/main`, a tag or a commit.
+PR creation uses the serving `forge.provider` extension and returns an existing open PR instead of
 duplicating it. Without a serving credentialed provider, the plan can still expose a browser compare
 URL but does not claim that CompozyOS can create the PR.
 
 Each action returns a durable `op_id` and continues after the request disconnects. Follow
 `GET /api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream` for replayable step events,
-including bounded redacted `worktree.exit_hook_output` chunks during commit. Cancel
-only the intended running operation with `compozy worktree exit-cancel <ref> --op <op_id>`; a stale or
+including bounded redacted `worktree.exit_hook_output` chunks during commit and push. Each Git command
+of a commit or push has 15 minutes, so do not repeat an action whose hooks still run. Other changes to
+worktrees of the same repository wait during that time.
+Cancel only the intended running operation with `compozy worktree exit-cancel <ref> --op <op_id>`; a stale or
 finished id is a no-op and cannot cancel a later action.
 
 HTTP and UDS expose the same exit contract at `GET .../exit`, `POST .../exit/actions`, and
@@ -111,8 +147,10 @@ native session owns caller identity.
 ## Cleanup
 
 Inspect the exit plan's cleanup evidence before removal. Local evidence proves whether commits exist
-elsewhere; fresh forge state can prove a PR merged. Removal preserves operator-owned branches and Git
-history. The narrow exception is an unchanged runtime-owned per-run branch: CompozyOS compare-deletes
+elsewhere; fresh forge state can prove a PR merged. `cleanup.blocker` gives the number of commits that
+are not pushed yet. A remote branch with the same name does not make them safe. New files that Git does
+not track block removal, also when `status.showUntrackedFiles` hides them from `git status`.
+Removal preserves operator-owned branches and Git history. The narrow exception is an unchanged runtime-owned per-run branch: CompozyOS compare-deletes
 it only while it still points at the recorded creation commit and emits `worktree.branch_reclaimed`.
 Removal excludes commits whose patches are already present in the comparison base, local default branch, or a local
 remote-tracking ref, including cherry-picked or rebased landings with different commit IDs.
@@ -134,9 +172,9 @@ Local branch deletion is an explicit opt-in: `compozy worktree remove <ref> --de
 missing record, `compozy worktree dismiss <ref> --delete-branch` (HTTP/UDS `delete_branch=true`;
 native `compozy__worktree_remove` input `delete_branch`). It runs only after the checkout removal or
 dismissal succeeds and uses Git's merged-only delete; `--force` also deletes unmerged commits. The
-root checkout's HEAD branch and the default branch (`origin/HEAD`, or `main` without a remote) are always kept.
-If a remote exists but its default branch is unknown, deletion is refused with `delete_failed`
-and diagnostic detail until `origin/HEAD` is available. The
+root checkout's HEAD branch and the default branch of the remote (`main` without a remote) are always kept.
+If a remote exists but its default branch is unknown, deletion is refused with `delete_failed`.
+Run `git remote set-head <remote> --auto`, then repeat the command. The
 receipt's `branch` object reports `deleted: true` or a kept `reason` (`root_checkout_branch`,
 `default_branch`, `not_fully_merged`, `checked_out_elsewhere`, `checkout_present`,
 `registration_present`, `branch_absent`, `no_branch`, `delete_failed`) — a kept branch is not a
@@ -167,7 +205,7 @@ refusal with a risk inventory. A detached HEAD counts commits that no branch, ta
 Retry with `--force` after review. Discovered removal never deletes a branch, so `--path` cannot be
 combined with a ref or `--delete-branch`. A path that a live record owns, in this or any other
 workspace on the same repository, is refused with `worktree_registered`: remove that record by its ref. The `worktree.pre_remove` gate runs with
-`discovered: true`, an empty `worktree_id` and no `origin`.
+`discovered: true`, an empty `worktree_id`, no `origin` and the `profile_id` of the profile that requested the removal.
 
 An orphaned checkout is a folder that still exists while its `.git` link is gone and Git still
 registers it (`prunable`), usually left by an interrupted removal. Git refuses to remove it even with
@@ -233,7 +271,7 @@ escape-like sequences and Unicode in configured directory names are preserved.
 `[worktrees]` controls new managed placement, per-run branch namespace, bootstrap copy/setup, and
 discovery freshness. Defaults are empty `root` (resolved under `$COMPOZY_HOME/worktrees`), `run/`,
 empty `copy_list`, `setup_command` and `teardown_command`, `10m` setup and teardown timeouts,
-and `30s` discovery TTL. All apply live to
+`30s` discovery TTL and `clone_child_checkouts = true`. All apply live to
 later operations; existing paths and accepted decisions do not move. Read
 `references/configuration.md` in full before changing them. Loop and orchestration policies remain in
 `references/loops.md` and `references/tasks-and-orchestration.md`.
@@ -270,8 +308,15 @@ Use a stable delivery ID when retrying an identical intent. The daemon retains i
 The selected index is checked again before staging. Recovery accepts only the original reviewed
 scope or the recorded proof of the daemon's own authorized staging. A safety refusal is terminal
 and requires a new reviewed intent; it cannot repeatedly stop a resumed caller after restart.
+A push that the remote or the pre-push hook declines is a safety refusal too. A lost connection or a
+time limit is not. The operation fails, but the journal keeps the intent and the commit. Submit the
+same delivery ID again, or start the daemon again, and the delivery continues with the push.
 Unreadable journals remain available for diagnosis while unmatched interrupted operation receipts
 settle as explicit failures without session, Git, or forge effects.
+
+Pull request commands accept an origin with an SSH host alias of `github.com`, for example
+`git@github.com-work:org/repo.git`, and the port 443 host `ssh.github.com`. Do not change the remote
+to the plain host, because the alias selects the SSH key for the push.
 
 ## Isolated subagents
 
@@ -378,5 +423,5 @@ base with the worktree's recorded base ref unless `base` names another ref, and
 `root_unavailable`; it does not fall back to the project root. To review a worktree with no
 session, the Web Files app's root picker and the HTTP/UDS file routes accept the workspace form with
 `worktree_id`. The Web session Review panel's Changes tab and the PR chip's Review changes action
-read the same data. See `references/native-tools.md#session-changes` for inputs, caps, and error
+read the same data. See `references/native-tools-sessions.md#session-changes` for inputs, caps, and error
 codes.

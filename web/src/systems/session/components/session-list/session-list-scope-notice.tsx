@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Info, RefreshCw, WifiOff, X } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Button, cn } from "@compozy/ui";
+import { Alert, Button, cn } from "@compozy/ui";
 
 import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-types";
 
@@ -19,10 +21,11 @@ function RailNotice({
   testId?: string;
 }) {
   return (
-    <div
-      className="mx-2.5 mb-2 flex items-start gap-2.5 rounded-md border border-line bg-surface-2/60 px-3 py-2.5"
+    <Alert
+      className="mx-2.5 mb-2 flex w-auto items-start gap-2.5 rounded-md border-line bg-surface-2/60 px-3 py-2.5"
       data-testid={testId}
       role="status"
+      variant="neutral"
     >
       {icon}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -30,7 +33,7 @@ function RailNotice({
         <p className="m-0 text-eyebrow text-muted-foreground">{body}</p>
       </div>
       {action}
-    </div>
+    </Alert>
   );
 }
 
@@ -46,6 +49,8 @@ export function SessionListOfflineNotice({
   reconnecting?: boolean;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <RailNotice
       action={
@@ -62,14 +67,17 @@ export function SessionListOfflineNotice({
               aria-hidden="true"
               className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
             />
-            Reconnect
+            {m.session_sidebar_reconnect({}, { locale })}
           </Button>
         ) : undefined
       }
-      body={`Last seen ${computer.lastConnectedLabel || "never"}. These sessions continue when it reconnects.`}
-      icon={<WifiOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />}
+      body={m.session_sidebar_last_seen_value_these_sessions_continue_when_it(
+        { value: computer.lastConnectedLabel || m.session_sidebar_never({}, { locale }) },
+        { locale }
+      )}
+      icon={<WifiOff aria-hidden="true" className="shrink-0" />}
       testId={`${testIdPrefix}-offline-notice`}
-      title={`${computer.name} is offline`}
+      title={m.session_sidebar_name_is_offline({ name: computer.name }, { locale })}
     />
   );
 }
@@ -84,12 +92,14 @@ export function SessionListScopeRemovedNotice({
   onDismiss?: () => void;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <RailNotice
       action={
         onDismiss ? (
           <Button
-            aria-label="Dismiss notice"
+            aria-label={m.session_sidebar_dismiss_notice({}, { locale })}
             className="size-6 shrink-0 text-subtle"
             onClick={onDismiss}
             size="icon-xs"
@@ -100,10 +110,10 @@ export function SessionListScopeRemovedNotice({
           </Button>
         ) : undefined
       }
-      body="This window shows every computer now."
-      icon={<Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />}
+      body={m.session_sidebar_this_window_shows_every_computer_now({}, { locale })}
+      icon={<Info aria-hidden="true" className="shrink-0" />}
       testId={`${testIdPrefix}-scope-removed-notice`}
-      title={`${name} was removed`}
+      title={m.session_sidebar_name_was_removed({ name }, { locale })}
     />
   );
 }

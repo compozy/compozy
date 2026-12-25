@@ -30,6 +30,16 @@ const alpha = workspace({ id: "ws_alpha", name: "alpha" });
 const beta = workspace({ id: "ws_beta", name: "beta" });
 
 describe("resolveActiveWorkspace", () => {
+  it("Should translate the All projects chip without changing the partition or data scope", () => {
+    const input = { workspaces: [alpha], breadthMode: "all", focus: { kind: "user" } } as const;
+    const english = resolveActiveWorkspace(input, "en");
+    const portuguese = resolveActiveWorkspace(input, "pt-BR");
+    expect(english.chip).toEqual({ kind: "all", name: "All projects" });
+    expect(portuguese.chip).toEqual({ kind: "all", name: "Todos os projetos" });
+    expect(portuguese.dataScope).toEqual(english.dataScope);
+    expect(portuguese.desktopWorkspaceId).toBe(english.desktopWorkspaceId);
+  });
+
   it("Should bind a focused project's partition and data scope", () => {
     const resolved = resolveActiveWorkspace({
       workspaces: [alpha, beta],

@@ -1,0 +1,347 @@
+---
+title: "Navegador integrado"
+description: "Abra uma página do workspace, acompanhe o agente, assuma o controle e envie comentários visuais para uma sessão."
+---
+
+Abra o **Navegador** pelo dock. Em **Todos os projetos**, a tela inicial e o Histórico incluem todos os projetos e o Usuário.
+A identificação de cada item indica a origem. Um endereço digitado nessa tela abre uma aba do Usuário (`@user`).
+No desktop de um projeto, você vê apenas as abas, os servidores e o histórico desse projeto.
+
+## Abra uma página
+
+A sessão principal e os subagentes compartilham um Navegador por workspace.
+A barra agrupa as abas pela sessão que abriu cada página.
+Por padrão, as páginas dos agentes abrem em segundo plano e mantêm o foco do teclado onde ele está.
+O Navegador do workspace tem sua própria barra de abas e tela inicial.
+
+Selecione **Navegador** no cabeçalho da sessão para mostrar ou ocultar as páginas.
+A contagem inclui as abas suspensas e as que os subagentes abriram.
+O indicador de atividade mostra quando um agente usa uma página. Uma solicitação de login tem prioridade sobre a atividade.
+
+As abas fixadas aparecem antes das suas abas. Selecione o nome do grupo para ocultar ou mostrar as abas do agente.
+Use as setas para percorrer as abas. Pressione Enter para selecionar uma aba ou Shift+F10 para abrir o menu.
+
+Digite uma URL ou termos de busca em **Pesquise ou digite um endereço**.
+Pressione Enter para abrir um endereço completo ou buscar o texto.
+Se você digitar o início de um site que já visitou, o campo completa o nome. Pressione Backspace para buscar o seu texto.
+Abas abertas, servidores de desenvolvimento e endereços recentes ficam abaixo da primeira sugestão.
+Escolha **Ir para a aba** para usar uma aba existente. Use as setas e Enter para selecionar uma sugestão.
+Pressione Escape para dispensar as sugestões.
+
+A tela inicial também lista páginas que você pode abrir diretamente.
+
+- **Precisa de você** aparece primeiro. Esse grupo lista as páginas em que um agente precisa que você entre na conta, responda a uma caixa de diálogo ou escolha um arquivo.
+- **Suas abas** lista as páginas que você abriu. As páginas de cada agente ficam em um grupo com o nome da sessão dele. Selecione uma linha para voltar à aba.
+- **Servidores de desenvolvimento** mostra os servidores locais. Confira a porta e o nome da sessão para identificar sua aplicação.
+- **Recentes** mostra até seis visitas. Selecione um endereço para visitá-lo novamente ou selecione **Mostrar tudo no histórico**.
+
+Uma aba que não está em uso pode ficar **Suspensa**. Selecione a linha da aba ou a sugestão de endereço para reativá-la.
+Em **Recentes**, o Navegador omite endereços duplicados, parâmetros de consulta e fragmentos.
+Em um computador remoto, `localhost` se refere àquele computador.
+
+## Abra um link
+
+Em **Este computador** e em páginas transmitidas, o clique com o botão direito abre o mesmo menu do Navegador.
+Alguns sites exibem o próprio menu.
+
+Clique com o botão direito no link e selecione **Abrir em nova aba** para manter a página atual na tela.
+A nova aba abre em segundo plano no mesmo Navegador. **Copiar endereço do link** copia a URL.
+Para pesquisar um trecho, selecione o texto e clique nele com o botão direito.
+Em uma imagem compatível, clique com o botão direito e selecione **Salvar imagem**.
+O menu depende do item selecionado e das ações disponíveis na página.
+
+Se o link abrir uma nova aba, um clique simples seleciona essa aba.
+Para abrir o link em segundo plano, use ⌘+clique no macOS ou Ctrl+clique no Windows e no Linux.
+Você também pode clicar no link com o botão do meio.
+No mesmo grupo, a nova aba aparece ao lado da aba de origem. A aba de origem continua selecionada.
+No macOS, Control+clique abre o menu da página.
+
+Se um agente clicar no link, a nova aba abre em segundo plano no grupo dele.
+As novas abas ficam na ordem em que a página as abriu.
+Se a aba de origem estiver fixada, as novas abas aparecem no início da lista de abas não fixadas do grupo.
+
+Cada clique pode abrir uma janela sem confirmação. O Navegador bloqueia janelas extras e as que abrem sem uma ação.
+Se o campo de endereço indicar um pop-up bloqueado, selecione o ícone.
+Confira os endereços e selecione um para abrir a página.
+Ao voltar à página, você pode ver novamente os endereços bloqueados, inclusive os que a página tentou abrir durante o carregamento.
+Nenhum abre sozinho. Visitar outra página limpa a lista.
+Uma janela de login que depende da página de origem mantém essa página ativa. Fechar a aba de origem fecha a janela.
+
+## Use o menu da aba
+
+Clique com o botão direito na aba para copiar o endereço ou duplicar a aba. A opção **Fixar** só aparece nas suas próprias abas.
+Quando disponível, selecione **Abrir em divisão** para comparar duas páginas lado a lado.
+**Fechar outras** fecha as demais abas não fixadas do mesmo grupo.
+**Fechar grupo** fecha as abas não fixadas do grupo de um agente.
+Para fechar uma aba fixada, selecione **Fechar** no menu dessa aba.
+
+Quando a aba mostrar um alto-falante, selecione o ícone para silenciar a aba ou restaurar o som.
+O menu da aba também oferece **Silenciar** ou **Ativar som** quando o indicador de som aparece.
+
+## Feche uma aba
+
+Na tela inicial, passe o ponteiro sobre uma linha e selecione **Fechar aba**.
+Os registros anteriores da aba continuam disponíveis no Histórico.
+**Fechar abas ociosas** fecha as abas suspensas. **Fechar todas** fecha todas as abas disponíveis nesse Navegador.
+
+Selecione × para fechar uma aba. Na última aba, você volta à tela inicial.
+Use Cmd+W no macOS ou Ctrl+W no Windows e no Linux para fechar a aba ativa.
+Na última aba, o atalho também fecha a janela.
+Quando um pop-up fecha sozinho ou você o fecha, o Navegador volta à página de origem.
+Se a página de origem já fechou, o Navegador seleciona uma aba vizinha.
+Em **Este computador**, uma página com alterações não salvas pode perguntar **Sair desta página?** quando você fecha a aba.
+Selecione **Ficar** para manter a aba ou **Sair** para fechá-la. As ações que fecham várias abas não perguntam.
+Se o DevTools estiver aberto nessa página, ele fecha primeiro.
+Se você fechar apenas a janela, as abas continuam abertas.
+Fechar a aba encerra os monitores dela, mesmo durante um login ou uma ação do agente.
+Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de novo** abaixo da barra de endereço.
+
+## Reabra uma aba
+
+Clique com o botão direito em uma aba e selecione **Reabrir aba fechada**.
+O Navegador recupera a última aba fechada que ainda pode reabrir.
+Você também pode pressionar Cmd+Shift+T no macOS ou Ctrl+Shift+T no Windows e no Linux.
+Repita o atalho para recuperar abas anteriores.
+
+A aba mantém o ID, o grupo, a posição, o endereço, o zoom e a área de visualização.
+Quando você seleciona a aba, a página carrega novamente sem os dados dos formulários nem o histórico de navegação.
+
+Você tem sete dias para recuperar uma aba elegível entre as 50 últimas fechadas em cada Navegador. Abas anônimas não voltam.
+Limpar ou excluir o perfil do navegador impede a recuperação das abas desse perfil.
+Você não pode reabrir uma aba enquanto a sessão de origem estiver arquivada ou após excluir essa sessão.
+
+## Use o teclado
+
+Em uma página transmitida, mova o ponteiro para fora da página para fechar o menu que abriu ao passar o ponteiro.
+Se você arrastar um item, o menu fecha quando você solta o botão.
+
+A página recebe a repetição de teclas, as teclas do teclado numérico e o lado das teclas modificadoras.
+No Mac, use Cmd+A para selecionar todo o texto, mesmo quando o servidor usa Linux.
+Use Option+Esquerda para voltar uma palavra ou Option+Backspace para excluir a palavra anterior.
+
+Com a página em foco, os atalhos funcionam em **Este computador** e em páginas transmitidas.
+O Navegador usa os seus [atalhos](/docs/configuration/shortcuts/). Um atalho alterado vale imediatamente.
+
+- Cmd+T abre uma nova página no mesmo Navegador. O campo de endereço recebe o foco.
+- No Mac, Option+Cmd+Direita e Option+Cmd+Esquerda mostram a próxima página e a anterior.
+- Os atalhos de abas, janelas e desktops sempre vão para o CompozyOS. Cmd+1 a Cmd+9 e Ctrl+Tab selecionam abas do desktop, não páginas.
+- Outros atalhos, como Cmd+K, vão primeiro para a página. O CompozyOS só os usa se a página não usar.
+- Copiar, recortar, colar, desfazer e selecionar tudo sempre vão para a página.
+
+No Windows e no Linux, use Ctrl no lugar de Cmd. Seu navegador web pode reservar algumas teclas, como Ctrl+T.
+Cmd+R carrega a página novamente. Na tela inicial e em uma página suspensa, ele não faz nada.
+
+## Inspecione um servidor de desenvolvimento
+
+Inicie a aplicação no [terminal integrado](/docs/terminal). Para um servidor na porta 5173, execute estes comandos no mesmo workspace.
+
+```bash
+compozy browser status
+compozy browser servers
+compozy browser open http://localhost:5173 --reveal
+```
+
+Se um servidor local ainda não estiver em execução, o Navegador mostra **Aguardando** e o endereço do servidor.
+Inicie o servidor, e a página abre. O Navegador aguarda por 10 minutos. Selecione **Parar** para encerrar a espera antes.
+
+Se uma página não carregar, a área da página mostra a causa. Corrija a causa e selecione **Tentar novamente**.
+Se uma regra ou um hook bloquear a página, selecione **Voltar**.
+
+### Confie em um certificado local
+
+Uma página com certificado autoassinado mostra **Este certificado não é confiável**, com o site, o emissor, a validade e a impressão digital.
+
+1. Compare a impressão digital com o certificado do seu servidor.
+2. Selecione **Confiar e abrir**.
+
+A página carrega, e a próxima visita não pergunta. O Navegador pergunta de novo quando o certificado muda ou depois que você limpa o perfil de navegador.
+Em uma aba anônima, a confiança termina com a aba.
+
+Uma página transmitida pode confiar apenas em endereços locais, como `localhost`. Para outro host, selecione **Abrir neste computador**, se estiver disponível.
+Somente o operador pode confiar em um certificado. Um agente recebe `browser_operator_only`.
+
+Use a **Barra de dispositivos** para girar uma predefinição ou definir uma área de visualização personalizada. Pressione Cmd+F ou Ctrl+F para localizar texto.
+Na barra de busca, pressione Cmd+G ou Ctrl+G para ir à próxima ocorrência. Inclua Shift para voltar à anterior.
+Ao restaurar uma aba persistente, o Navegador recupera a última URL, a área de visualização, o zoom e o esquema de cores.
+
+O Navegador ajusta a transmissão à densidade de pixels de uma tela Retina para manter a nitidez do texto.
+Quando você move a janela para outra tela, o Navegador reajusta a transmissão. Você pode manter o mesmo zoom da página.
+As predefinições de celular e tablet usam densidades de pixels próprias. Os [limites remotos](/docs/browser/settings#remote-computers) podem reduzir a largura do quadro.
+
+A primeira aba headless pode iniciar o download do Chromium. Acompanhe o progresso com `compozy browser status`.
+O operador pode instalar o mecanismo com antecedência usando `compozy browser engine install`.
+No Linux, execute `compozy browser setup` no host se o daemon informar `browser_host_setup_required`.
+
+## Responda a uma solicitação de permissão
+
+No desktop, a solicitação identifica o site e a ação pretendida.
+Um site pode pedir permissão para ler a área de transferência ou usar o microfone, a câmera ou os dois.
+Confira o site e a ação. Selecione **Permitir** ou **Negar**.
+
+No Mac, o macOS também pergunta uma vez se o CompozyOS pode usar o microfone ou a câmera.
+Se o macOS bloquear o dispositivo, ative o CompozyOS em **Ajustes do Sistema → Privacidade e Segurança**. Depois, tente de novo no site.
+Em **Este computador**, um site não consegue obter sua localização.
+
+Um site também pode pedir um certificado que identifica você. O Navegador mostra cada certificado com o emissor e a data de validade.
+Selecione o certificado que deseja enviar ou selecione **Negar**. O app para desktop pode usar essa resposta de novo no mesmo site até você encerrar o app.
+
+Um site pode copiar texto, entrar em tela cheia ou bloquear o ponteiro logo após seu clique ou tecla na página.
+O Navegador não exibe uma solicitação para essas ações. Ele as nega quando um agente causou o pedido.
+
+## Responda a uma solicitação da página
+
+Se um agente controla a aba, o Navegador transfere o controle para você antes de enviar sua resposta.
+Se o Navegador informar que a página mudou, selecione **Atualizar**. Confira a solicitação atual antes de responder.
+Na autenticação HTTP, confira o host no título da janela de login. Ele pode ser diferente do site no campo de endereço.
+Digite seu nome de usuário e sua senha e selecione **Entrar**. Se o site recusar os dados, a janela abre de novo.
+Selecione **Cancelar** para ver a página que o site mostra sem login.
+
+Em **Este computador**, um link, formulário ou script pode iniciar uma navegação que pergunta **Sair desta página?**. Se você selecionar **Sair**, a página pode continuar aberta.
+O Navegador então mostra "Agora você pode sair. Repita sua última ação na página." Repita a ação em até 30 segundos.
+O Navegador nunca reenvia um formulário por você.
+
+O login HTTP em **Este computador** exige um app para desktop atual. Com um app mais antigo, abra o endereço em uma aba transmitida.
+
+## Salve ou dispense um download
+
+Abra **Downloads** ao lado do endereço para ver o progresso de cada arquivo.
+Em uma página transmitida, o download é feito um arquivo por vez e até 32 arquivos podem aguardar. O Navegador salva todo tipo de arquivo que o Chromium não consegue exibir, como `.csv` ou `.zip`.
+Se um download falhar, a linha mostra o motivo. O Navegador encerra um download após um minuto sem dados. Inicie-o novamente pela página.
+Em **Este computador**, um clique no link de download em uma aba persistente pode salvar o arquivo diretamente na pasta Downloads.
+Se o nome já existir, o Navegador adiciona um sufixo, como em `receipt (1).pdf`. O arquivo existente permanece intacto.
+Depois de salvar o arquivo, selecione **Mostrar na pasta** ao lado dele para localizá-lo.
+No Mac, o macOS verifica um app ou instalador baixado no Navegador antes de abri-lo, como faz com outros navegadores.
+
+Em **Este computador**, se a conexão falhar, o Navegador espera e tenta de novo. Cada espera é maior que a anterior.
+Depois de cerca de dois minutos sem dados novos, o download falha.
+Para interromper um arquivo em andamento, selecione **Cancelar** ao lado dele. Essa ação exige um app para desktop atual.
+
+Em uma aba persistente transmitida, seu clique inicia o download sem outra confirmação do CompozyOS.
+Só o cliente que recebeu o clique salva o arquivo automaticamente no seu computador.
+
+Em **Downloads**, selecione **Salvar** para downloads iniciados por um agente ou por um link em uma aba anônima.
+O arquivo também aguarda sua confirmação se um agente já atuou na página ou se a origem da ação for desconhecida.
+Em **Este computador**, downloads que começam cinco segundos ou mais após o clique também aguardam sua confirmação.
+A reconexão não salva uma segunda cópia.
+
+Quando você fecha a janela do app de desktop, o app remove os arquivos não salvos.
+Fechar uma aba anônima também remove os arquivos não salvos dessa aba.
+
+Selecione **Limpar lista** para remover os itens sem salvar os arquivos. As cópias que você já salvou permanecem no computador.
+
+## Leia um PDF em uma aba transmitida
+
+Um PDF exibido na própria página abre na área da página. Selecione **Baixar** para manter uma cópia.
+Selecione **Fechar PDF** para voltar à página.
+
+## Escolha um perfil de navegador
+
+Os projetos e o Usuário compartilham cookies e endereços recentes em cada perfil do navegador no mesmo computador.
+Outros perfis do CompozyOS, computadores e abas anônimas mantêm dados separados.
+
+- Acesse **Configurações → Navegador** para criar um perfil com nome para outra conta. Você pode criar até 24 perfis.
+- Selecione **Perfil do navegador** ao lado do campo de endereço. Escolha **Padrão**, um perfil com nome ou **Anônimo** antes de abrir uma página.
+- Use `--browser-profile` para selecionar essa conta. A flag global `--profile` seleciona o perfil do CompozyOS.
+- Use `--ephemeral` para abrir uma aba anônima isolada. Omita o perfil do navegador.
+- Para trocar de perfil, abra outra aba. **Limpar cookies e cache** remove os dados do perfil selecionado.
+
+Confira o número de abas antes de selecionar **Limpar dados**. A contagem inclui as abas suspensas.
+Se o Navegador não conseguir confirmar a contagem, atualize o CompozyOS no computador que executa o navegador.
+
+Abas anônimas não guardam histórico de navegação, registros no Histórico nem capturas de tela.
+Os downloads não salvos de uma aba transmitida expiram quando você fecha a aba. Os arquivos na pasta Downloads permanecem no computador.
+Se você confirmar o envio de uma anotação, a sessão de destino manterá o anexo.
+
+### Faça login para os agentes
+
+Quando você usa o app de desktop, os agentes têm um perfil de navegador separado, **Agentes** (`compozy_agents`).
+Cada perfil do CompozyOS tem seu próprio perfil **Agentes**. Ele começa sem os seus logins.
+Todas as páginas de **Agentes** usam o Chromium em modo headless. Quando você abre uma delas, o Navegador a transmite para sua janela.
+Após a atualização, faça login uma vez em cada site que os agentes precisam usar.
+
+1. Peça ao agente que abra o site e chame `compozy__browser_request_login`.
+2. Selecione **Abrir aba** na conversa. Faça login no site.
+3. Selecione **Concluí o login**. Outros agentes que usam **Agentes** podem usar essa conta.
+
+Em um Mac com o Google Chrome ou o Dia, você pode [importar os logins do navegador](/docs/browser/chrome-logins) em vez de entrar em cada site.
+Uma importação os entrega para **Padrão** e **Agentes**. Uma solicitação de login também pode oferecer essa importação para o site dela.
+
+Com o app de desktop local conectado ou executando `default`, os agentes podem omitir o perfil do navegador.
+O Navegador cria **Agentes** na primeira vez que um agente abre uma aba persistente dessa forma.
+Os agentes continuam usando **Agentes** depois que você fecha o app.
+Em computadores que nunca usaram o app de desktop, os agentes continuam usando `default`.
+
+Para usar outra conta, informe ao agente o ID de um perfil que possa funcionar em modo headless.
+O agente usa esse ID em `browser_profile`. Uma página aberta a partir de outra mantém o perfil da página de origem.
+Para remover os logins, selecione **Agentes** em **Configurações → Navegador → Perfis e logins** e selecione **Limpar cookies e cache**.
+
+## Compartilhe o controle com um agente
+
+Na conversa, selecione **Mostrar aba** em uma etapa do Navegador para ver a página.
+Se a aba estiver fechada, selecione **Reabrir** para recuperá-la.
+Se você não puder recuperar a aba e o endereço estiver disponível, selecione **Abrir em nova aba**.
+Selecione a miniatura de uma captura de tela para ver a imagem inteira.
+
+Você também pode selecionar a aba no grupo do agente.
+A barra de ferramentas indica quem controla a página. A página não se move quando o controle muda.
+Selecione **Assumir controle** para interromper as ações do agente. Selecione **Devolver ao agente** ao terminar.
+Você pode rolar a página, pesquisar, mudar o zoom e copiar texto enquanto um agente controla a página.
+Um clique nessa página mostra **Assumir controle** junto ao ponteiro.
+Se nenhum agente controla a página, um clique ou uma tecla dá o controle a você. Por padrão, o controle termina após 30 segundos sem interação.
+Você mantém o controle durante um login, uma caixa de diálogo, uma seleção de arquivo, uma anotação ou o uso do DevTools.
+O agente precisa obter novas referências da página antes de continuar.
+
+Se um agente pedir que você [assuma o login](/docs/browser/automation#login-handoff-and-vault), selecione **Entrar** em **Precisa de você** na tela inicial.
+Conclua a verificação na aba do navegador. Selecione **Concluí o login** ou **Recusar**.
+
+## Envie comentários visuais
+
+Selecione **Mais → Adicionar captura à conversa**. A imagem e o endereço da página aparecem no campo de composição da sessão.
+No Navegador do workspace, essa ação exige uma sessão na mesma aba do desktop.
+Se várias sessões compartilharem essa aba, a última que você usou recebe a imagem.
+A ação fica indisponível em abas anônimas e em páginas com valores do Vault.
+
+Para marcar elementos específicos, use uma anotação.
+
+1. Selecione **Anotar**. Escolha um elemento ou arraste um retângulo em torno de até 20 elementos.
+2. Desenhe ou apague marcas, visualize uma alteração de estilo ou dite uma nota.
+3. Escolha a sessão de destino. Confira o recorte da imagem no campo de composição.
+4. Envie o prompt ou oriente o turno em andamento.
+
+A sessão recebe os detalhes dos elementos, o recorte e as alterações de estilo. O CompozyOS desfaz as prévias de estilo ao confirmar ou cancelar. Pressione Escape para cancelar.
+
+## Consulte o Histórico do workspace
+
+Selecione **Histórico** na tela inicial do Navegador. Para ver a atividade de uma aba, selecione **Ações da aba → Mostrar no Histórico** na linha correspondente.
+
+1. Selecione **Todos**, **Você** ou **Agentes**. Selecione **Erros** para ver apenas as falhas da seleção.
+2. Pesquise pelo resumo do evento, endereço, título da aba ou nome de quem executou a ação.
+3. Filtre os resultados por **Aba**, **Sessão** ou **Evento**.
+4. Em **Período**, escolha uma predefinição. Para personalizar o intervalo, defina **De** e **Até** e selecione **Aplicar intervalo**.
+5. Role a lista para carregar registros anteriores. Selecione um registro para ver o resultado, a duração e a captura de tela, se disponível.
+6. Selecione **Exportar** e escolha **Markdown (.zip)** ou **JSON (.zip)**. O arquivo usa os filtros atuais.
+
+Selecione **Limpar filtros** para voltar a ver todos os registros. Se **Todos os perfis** estiver selecionado, escolha um único perfil antes de exportar.
+
+## Escolha onde a página será executada
+
+Com **Automático**, a aba que você abre usa o mesmo runtime das outras abas abertas no perfil do navegador.
+Caso contrário, o Navegador pode usar o app de desktop local para exibir a aba ou transmitir a página pelo Chromium.
+
+Quando você abre uma aba do app de desktop em segundo plano, a barra de abas mostra o endereço.
+Selecione a aba para carregar a página. A aba também pode começar suspensa se nenhuma janela puder exibi-la.
+Uma aba transmitida em segundo plano carrega imediatamente.
+
+Um aviso pode explicar por que o Navegador transmite uma página, por exemplo, em um computador remoto.
+O app de desktop hospeda apenas páginas visíveis. Os agentes abrem páginas no Chromium em modo headless mesmo com `reveal: true`.
+Se o agente solicitar o runtime de desktop ou um perfil ativo no app, o Navegador retorna `browser_desktop_unavailable` com `cause: "background_unsupported"`.
+Peça ao agente que abra a URL sem `runtime` nem `browser_profile`.
+
+Um app de desktop ou daemon antigo ainda pode pedir que você escolha **Permitir** ou **Bloquear** para um pop-up.
+Apps antigos podem omitir o indicador de som.
+
+Se aparecer **Usar este computador**, selecione essa opção e revise as abas afetadas antes de confirmar.
+
+Uma troca de runtime pode afetar todas as abas do mesmo perfil. Revise essas abas antes de usar `compozy browser runtime "$TAB_ID" headless --scope profile`. Os cookies podem ser transferidos. Os dados de armazenamento local e do IndexedDB ficam no runtime anterior. Feche o DevTools do desktop antes de retomar a automação.
+
+Consulte [Automação do navegador](/docs/browser/automation) para conhecer a CLI, as ferramentas e as permissões de extensão. Consulte [Configurações do navegador](/docs/browser/settings) para ver os valores padrão e o acesso remoto.

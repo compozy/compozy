@@ -6,7 +6,7 @@ persona: Théo
 journey: J-worktree-management
 expected: Removing a checkout outside Compozy creates a missing tombstone without deleting sessions, runs, events, or branches; restore accepts only the recorded Git identity, normal removal preserves branches, and automatic reclamation deletes only a Compozy-created run-namespace branch whose ref still equals its recorded head.
 entry_points: compozy worktree list --refresh|adopt|inspect|remove|dismiss -o json; HTTP/UDS list|adopt|inspect|remove|dismiss routes; worktree.missing|removed|branch_reclaimed events; Workspace menu nest Resolve
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -98,3 +98,54 @@ Use literal root names containing `%`, `%20` and decomposed Unicode as well. Int
 staging with the original checkout intact: an unavailable session inventory must leave a retryable
 ready checkout, not a permanently removing row. Repeat post-Git-cleanup recovery and collection
 under each literal root; staging must not create a decoded or Unicode-normalized sibling root.
+
+## One damaged worktree
+
+QA impact 2026-12-24: one worktree that the daemon cannot read stops neither the start nor the list.
+
+Use an isolated lab with two managed worktrees and a user that is not root.
+
+1. Remove all permissions from the parent folder of one checkout with `chmod 000`.
+2. Run `compozy worktree list --refresh -o json`. Expect both worktrees with the state `ready`. Expect a read
+   error in the status of the damaged one only.
+3. Stop the lab daemon while it creates a third worktree, make the folder of that checkout unreadable, and start
+   the daemon. Expect a ready daemon and one WARN event `worktree recovery waits for the next daemon start` with the
+   worktree ID.
+4. Restore the permissions and restart. Expect the third worktree to be `ready` or `failed`, not `pending`.
+5. Remove all permissions from one folder of `$COMPOZY_HOME/browser/profiles-v2` and restart. Expect a ready
+   daemon, one WARN event `Cannot clean all Chromium profile locks.` and a browser that opens in another profile.
+
+## Interrupted shared child checkout
+
+QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 4 passed on 2026-12-21.
+The front matter stays `untested`, because this walk did not repeat the other legs. Earlier evidence stays valid for
+those legs.
+
+Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files.
+
+1. Record `git worktree list --porcelain`, the branches and the lead's `git status --porcelain`.
+2. Add an `own` Swarm member. While the new checkout shows `locked initializing`, kill the lab daemon process.
+   Verify that a partial checkout exists on disk. If the add completed first, repeat with a new name.
+3. Restart the lab daemon. Expect the partial checkout, its Git registration and its new branch to be gone.
+   Expect the record to be `failed`. Expect the lead's checkout, status and other worktrees to be unchanged.
+4. Add the member with a new name and a new `request_id`. Expect a complete checkout with an empty Git status.
+   A retry with the original `request_id` is outside this walk. Issue #2430 tracks that refusal.
+
+### Result 2026-12-21
+
+This walk ran at head `2be88ee4d`. The later check at `efafb2ffd` did not repeat it. Setup: macOS 27.2.1, Git 2.56.1,
+one APFS volume, an isolated lab and a mock ACP provider. The repository had 30,011 index entries.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 | pass | The walk recorded the registrations, the branches and the lead status before each add. |
+| 2 | pass | Two adds were interrupted with `SIGKILL`, and both showed `locked initializing`. After 1.07 s the checkout had directories and one file. After 4.88 s it had 15,432 of 30,001 files. |
+| 3 | pass | Both times, the partial checkout, its registration and its branch were gone after the restart. The record was `failed` in phase `checkout`. The lead status, the other registrations and the other branches did not change. No probe directory remained. |
+| 4 | pass | Both new members had `method=clone`, 29,999 cloned files, one Git file and an empty status. `duration_ms` was 11034 and 7363. The daemon deleted older checkouts at the same time, so do not use these times. |
+
+Existing behavior outside this change: the interrupted member stays in the Swarm roster as `adding` after the restart.
+
+2026-12-24 impact: in a repository whose only remote is `upstream` with the default branch `trunk`,
+`remove --delete-branch` must keep `trunk` with the reason `default_branch` and must delete a merged feature
+branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. The deletion must fail with
+`delete_failed`, and `detail` must give the `git remote set-head` command.

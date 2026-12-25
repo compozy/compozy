@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { ExtensionsApiError } from "@/systems/extensions";
 import { MarketplaceApiError } from "../adapters/marketplace-api-error";
 import type { MarketplaceCatalogListing } from "../types";
@@ -30,16 +32,31 @@ export function marketplaceDependenciesInstalled(error: unknown): readonly strin
 
 interface MarketplaceTrustSubject {
   tier?: string;
-  trust?: { checksum_verified: boolean } | null;
+  trust?: { checksum_verified: boolean; decision?: string } | null;
 }
 
 /** Plain-language tier word: the catalog's own tier, never the registry enum. */
-export function marketplaceTierLabel(tier: string | null | undefined): string {
-  return tier === "official" ? "Official" : "Community";
+export function marketplaceTierLabel(
+  tier: string | null | undefined,
+  locale = getLocale()
+): string {
+  return tier === "official"
+    ? m.marketplace_official({}, { locale })
+    : m.marketplace_community({}, { locale });
 }
 
-/** One-sentence trust summary shared by the detail rail and the install summary. */
-export function marketplaceTrustSentence(entry: MarketplaceTrustSubject): string {
-  const checked = entry.trust?.checksum_verified ? "checked by CompozyOS" : "not verified";
-  return `${marketplaceTierLabel(entry.tier)} · ${checked}`;
+/**
+ * One-sentence trust summary shared by the detail rail and the install summary. A catalog read has
+ * no archive to hash, so its `checksum_verified` stays false: the daemon's `verified` decision is
+ * what says that CompozyOS checked the listing.
+ */
+export function marketplaceTrustSentence(
+  entry: MarketplaceTrustSubject,
+  locale = getLocale()
+): string {
+  const verified = entry.trust?.checksum_verified || entry.trust?.decision === "verified";
+  const checked = verified
+    ? m.marketplace_checked_by_compozyos({}, { locale })
+    : m.marketplace_not_verified({}, { locale });
+  return `${marketplaceTierLabel(entry.tier, locale)} · ${checked}`;
 }

@@ -63,6 +63,15 @@ export const MermaidStreaming: Story = {
 
 export const MermaidInvalid: Story = {
   args: { children: "```mermaid\nnot a valid diagram\n```\n\nThe source remains readable." },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(
+      () => expect(canvas.queryByRole("button", { name: "Fullscreen" })).not.toBeInTheDocument(),
+      { timeout: 15000 }
+    );
+    await expect(canvas.getByText(/not a valid diagram/)).toBeVisible();
+  },
 };
 
 const MULTIPLE_DIAGRAMS = [
@@ -93,10 +102,13 @@ export const MermaidSizing: Story = {
     const blocks = [...canvasElement.querySelectorAll('[data-slot="markdown-mermaid"]')];
     const heights = blocks.map(block => block.getBoundingClientRect().height);
     await userEvent.click(canvas.getByRole("button", { name: "Finish streaming" }));
-    await waitFor(
-      () => expect(canvas.getAllByRole("img", { name: "Mermaid diagram" })).toHaveLength(3),
-      { timeout: 15000 }
-    );
+    // A diagram draws when it comes near the screen.
+    for (const block of canvasElement.querySelectorAll<HTMLElement>(
+      '[data-slot="markdown-mermaid"]'
+    )) {
+      block.scrollIntoView();
+      await within(block).findByRole("img", { name: "Mermaid diagram" }, { timeout: 15000 });
+    }
     const images = canvas.getAllByRole("img", { name: "Mermaid diagram" });
     const renderedBlocks = [...canvasElement.querySelectorAll('[data-slot="markdown-mermaid"]')];
     for (const [index, image] of images.entries()) {
@@ -213,6 +225,23 @@ export const MermaidSecurity: Story = {
     await expect(svg).not.toContain("foreignObject");
     await expect(svg).not.toContain("javascript:");
     await expect(canvasElement.querySelector("svg[id^='mermaid-']")).toBeNull();
+  },
+};
+
+export const MermaidExternalImage: Story = {
+  args: {
+    children:
+      '```mermaid\nflowchart LR\n  A[Plan] --> B@{ img: "https://remote.invalid/chart.png", label: "Chart", w: 60, h: 60 }\n```\n\nA diagram that names an external image stays as source.',
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The highlighter splits the source into colored parts, so the assertion reads the whole block.
+    await waitFor(
+      () => expect(canvasElement.querySelector("code")).toHaveTextContent("remote.invalid"),
+      { timeout: 15000 }
+    );
+    await expect(canvas.queryByRole("img")).toBeNull();
   },
 };
 

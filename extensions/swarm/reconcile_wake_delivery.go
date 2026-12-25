@@ -31,6 +31,8 @@ func recoverAbandonedWakes(
 	defer release()
 	ctx, cancel := context.WithTimeout(ctx, c.db.limits().wakeBatch)
 	defer cancel()
+	// Reconciliation cannot borrow the invocation that triggered the refresh.
+	c.invocation = ""
 	var result error
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
@@ -71,9 +73,6 @@ func claimAbandonedWake(ctx context.Context, db *swarmStore, swarmID string, id 
 			return w, false, nil
 		}
 	}
-	// Reconciliation sends the extension's fixed notice. It carries no user
-	// content or invocation credential and keeps the original idempotency key.
-	w.origin = extensionWakeOrigin
 	ok, err := claimWake(ctx, db, &w)
 	return w, ok, err
 }

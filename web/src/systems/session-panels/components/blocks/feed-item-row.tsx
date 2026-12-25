@@ -1,5 +1,6 @@
-import { Button, cn, Marker, Pill } from "@compozy/ui";
-import { Info, TriangleAlert, OctagonX, CircleCheck, FileText, Link2 } from "@compozy/ui/icons";
+import { useLocale } from "@compozy/i18n/react";
+import { cn, Marker, Pill } from "@compozy/ui";
+import { Info, TriangleAlert, OctagonX, CircleCheck, FileText } from "@compozy/ui/icons";
 
 import { MessageClampToggle } from "@/components/assistant-ui/message-clamp-toggle";
 import {
@@ -31,22 +32,23 @@ export interface PanelFeedItemRowProps {
   /** The search query to mark inside the body. */
   highlight: string;
   onCite: (number: number) => void;
-  onTrace?: (number: number, trigger: HTMLElement) => void;
   onName: (name: string) => void;
   assetUrl?: (asset: string) => string | null;
 }
 
 /** Time only; the full date shows on hover, and the day divider carries the day. */
 function FeedClock({ iso }: { iso: string | undefined }) {
+  const locale = useLocale();
+
   const ms = iso ? Date.parse(iso) : Number.NaN;
   if (!Number.isFinite(ms)) return null;
   return (
     <time
       className="text-micro text-subtle tabular-nums"
       dateTime={iso}
-      title={formatMessageTimestampFull(ms)}
+      title={formatMessageTimestampFull(ms, locale)}
     >
-      {formatMessageTimestamp(ms)}
+      {formatMessageTimestamp(ms, locale)}
     </time>
   );
 }
@@ -146,30 +148,7 @@ function FeedItemMedia({
   );
 }
 
-function TraceButton({ row, onTrace }: Pick<PanelFeedItemRowProps, "row" | "onTrace">) {
-  const number = row.number;
-  if (number === null || !onTrace) return null;
-  return (
-    <Button
-      type="button"
-      size="xs"
-      variant="quiet"
-      className="gap-1 text-muted-foreground hover:text-brand-strong"
-      aria-label={`Trace citations for #${number}`}
-      title="Trace citations"
-      onClick={event => onTrace(number, event.currentTarget)}
-    >
-      <Link2 aria-hidden="true" className="size-3" />
-      <span className="hidden @min-[27rem]/work-panel:inline">Trace</span>
-    </Button>
-  );
-}
-
-function FeedSystemRow({
-  row,
-  separated,
-  onTrace,
-}: Pick<PanelFeedItemRowProps, "row" | "separated" | "onTrace">) {
+function FeedSystemRow({ row, separated }: Pick<PanelFeedItemRowProps, "row" | "separated">) {
   const { item, number } = row;
   return (
     <div className={cn("py-1", separated && "mt-2")} data-feed-number={number ?? undefined}>
@@ -178,7 +157,6 @@ function FeedSystemRow({
           <span className="mr-1.5 font-mono text-mono-id text-faint">#{number}</span>
         ) : null}
         {item.text ?? (item.spans ?? []).map(span => span.text ?? span.name ?? "").join("")}
-        <TraceButton row={row} onTrace={onTrace} />
       </Marker>
     </div>
   );
@@ -233,11 +211,7 @@ function FeedKind({ kind }: { kind: PanelItem["kind"] }) {
 }
 
 /** Author, kind tag, number and time. The author name filters the feed by that member. */
-function FeedItemHead({
-  row,
-  onName,
-  onTrace,
-}: Pick<PanelFeedItemRowProps, "row" | "onName" | "onTrace">) {
+function FeedItemHead({ row, onName }: Pick<PanelFeedItemRowProps, "row" | "onName">) {
   const { item, number } = row;
   const author = item.author ?? "";
   return (
@@ -254,7 +228,6 @@ function FeedItemHead({
       ) : null}
       <FeedKind kind={item.kind} />
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        <TraceButton row={row} onTrace={onTrace} />
         {number !== null ? (
           <span className="font-mono text-mono-id text-subtle tabular-nums">#{number}</span>
         ) : null}
@@ -276,13 +249,11 @@ export function PanelFeedItemRow({
   onFlashEnd,
   highlight,
   onCite,
-  onTrace,
   onName,
   assetUrl,
 }: PanelFeedItemRowProps) {
   const { item, number } = row;
-  if (item.kind === "system")
-    return <FeedSystemRow row={row} separated={separated} onTrace={onTrace} />;
+  if (item.kind === "system") return <FeedSystemRow row={row} separated={separated} />;
   const author = item.author ?? "";
   const tone = feedKindTone(item.kind);
   return (
@@ -309,7 +280,7 @@ export function PanelFeedItemRow({
         />
       </div>
       <div className="flex min-w-0 flex-col gap-1.5">
-        <FeedItemHead onName={onName} row={row} onTrace={onTrace} />
+        <FeedItemHead onName={onName} row={row} />
         <FeedItemBody highlight={highlight} item={item} onCite={onCite} onName={onName} />
         <FeedItemMedia assetUrl={assetUrl} item={item} />
       </div>

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -22,6 +23,8 @@ export type SessionDeleteTarget = PreparedSessionDeleteTarget & {
 
 /** Owns the frozen delete target and its explicit, user-triggered tree retry. */
 export function useSessionDeleteTarget(queryClient: QueryClient, computerId: ComputerId) {
+  const locale = useLocale();
+
   const [target, setTarget] = useState<SessionDeleteTarget | null>(null);
   const [included, setIncluded] = useState(false);
   const generation = useRef(0);
@@ -52,7 +55,7 @@ export function useSessionDeleteTarget(queryClient: QueryClient, computerId: Com
         });
       })
       .catch(error => {
-        if (request === generation.current) reportActionError("delete", error);
+        if (request === generation.current) reportActionError("delete", error, locale);
       })
       .finally(() => {
         if (request === generation.current) preparing.current = false;

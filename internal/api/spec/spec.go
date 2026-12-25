@@ -29,7 +29,11 @@ const (
 	specParameterInQuery       = openapi3.ParameterInQuery
 	specArrayKind              = "array"
 	specWorkspaceIDKey         = "workspace_id"
+	specSessionIDKey           = "session_id"
+	specKindKey                = "kind"
 	specAggregateDeniedText    = "Agent aggregate access denied"
+	specFileBytesText          = "File bytes"
+	specRangeUnsatisfiableText = "Requested range not satisfiable"
 )
 
 const (
@@ -182,6 +186,7 @@ type ParameterSpec struct {
 	Kind        string
 	Format      string
 	Enum        []string
+	TrueOnly    bool
 	Pattern     string
 	MaxLength   *uint64
 	Minimum     *float64

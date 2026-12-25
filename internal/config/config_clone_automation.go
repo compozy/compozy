@@ -1,5 +1,7 @@
 package config
 
+import "maps"
+
 func cloneAutomationConfig(source AutomationConfig) AutomationConfig {
 	cloned := source
 	if source.Jobs != nil {
@@ -14,7 +16,7 @@ func cloneAutomationConfig(source AutomationConfig) AutomationConfig {
 		cloned.Triggers = make([]AutomationTrigger, len(source.Triggers))
 		for index, trigger := range source.Triggers {
 			cloned.Triggers[index] = trigger
-			cloned.Triggers[index].Filter = mergeStringMaps(nil, trigger.Filter)
+			cloned.Triggers[index].Filter = maps.Clone(trigger.Filter)
 			cloned.Triggers[index].LoopTarget = cloneAutomationLoopTarget(trigger.LoopTarget)
 		}
 	}

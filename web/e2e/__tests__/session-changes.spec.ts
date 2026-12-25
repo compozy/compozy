@@ -97,9 +97,16 @@ async function openSession(appPage: Page, runtime: Runtime, prompt?: string) {
 
 async function openChanges(window: Locator) {
   const panel = window.getByTestId("session-review-panel");
-  const toggle = window.page().getByTestId("session-review-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("data-state")) !== "open") await toggle.click();
+  if (!(await panel.isVisible())) {
+    await window.getByTestId("session-actions-trigger").click();
+    const menu = window.page().getByRole("menu", { name: "Session actions" });
+    // Changes leads the menu for a session with a readable file root.
+    await expect(menu.getByRole("menuitem").first()).toHaveAttribute(
+      "data-testid",
+      "session-review-toggle"
+    );
+    await menu.getByTestId("session-review-toggle").click();
+  }
   await expect(panel).toBeVisible();
   return panel;
 }

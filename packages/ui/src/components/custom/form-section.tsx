@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import type { LucideIcon } from "../../icons";
@@ -45,6 +48,7 @@ function FormSection({
   children,
   ...props
 }: FormSectionProps) {
+  const locale = useLocale();
   return (
     <section
       data-slot="form-section"
@@ -77,7 +81,16 @@ function FormSection({
           >
             {title}
           </h3>
-          {help ? <HelpTip label={`About ${sectionHelpLabel(title)}`}>{help}</HelpTip> : null}
+          {help ? (
+            <HelpTip
+              label={m.ui_controls_about(
+                { sectionHelpLabel: sectionHelpLabel(title, locale) },
+                { locale }
+              )}
+            >
+              {help}
+            </HelpTip>
+          ) : null}
         </div>
         {rightLabel ? (
           <Eyebrow
@@ -104,8 +117,10 @@ function FormSection({
 }
 
 /** Names the help trigger after its section when the title is plain text. */
-function sectionHelpLabel(title: React.ReactNode) {
-  return typeof title === "string" ? title.toLowerCase().replace(/[?.]$/, "") : "this section";
+function sectionHelpLabel(title: React.ReactNode, locale: Locale) {
+  return typeof title === "string"
+    ? title.toLowerCase().replace(/[?.]$/, "")
+    : m.ui_controls_this_section({}, { locale });
 }
 
 export { FormSection };

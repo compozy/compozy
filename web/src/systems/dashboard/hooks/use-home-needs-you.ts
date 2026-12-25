@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { loopRequestAttentionOptions, type LoopRequestListResult } from "@/systems/loops";
@@ -72,14 +74,17 @@ interface NeedsYouQueryBundle {
   };
 }
 
-function buildNeedsYouModel({
-  scope,
-  workspaceNames,
-  sessionsQuery,
-  requestsQuery,
-  nodesQuery,
-  bellQuery,
-}: NeedsYouQueryBundle): HomeNeedsYouModel {
+function buildNeedsYouModel(
+  {
+    scope,
+    workspaceNames,
+    sessionsQuery,
+    requestsQuery,
+    nodesQuery,
+    bellQuery,
+  }: NeedsYouQueryBundle,
+  locale: Locale = getLocale()
+): HomeNeedsYouModel {
   const sessions = sessionsQuery.isError ? [] : (sessionsQuery.data ?? []);
   const loopRequests = requestsQuery.isError ? [] : (requestsQuery.data?.items ?? []);
   const loopNodes = nodesQuery.isError ? [] : (nodesQuery.data?.items ?? []);
@@ -90,15 +95,18 @@ function buildNeedsYouModel({
       ? scope.loopTarget.workspaceId
       : "";
 
-  const projected = projectHomeNeedsYouItems({
-    sessions,
-    loopRequests,
-    loopNodes,
-    bellItems,
-    allProjects: scope.dataScope.kind === "all",
-    fallbackWorkspaceId,
-    workspaceNames,
-  });
+  const projected = projectHomeNeedsYouItems(
+    {
+      sessions,
+      loopRequests,
+      loopNodes,
+      bellItems,
+      allProjects: scope.dataScope.kind === "all",
+      fallbackWorkspaceId,
+      workspaceNames,
+    },
+    locale
+  );
 
   const sessionTotal = sessionsQuery.isError
     ? 0
@@ -138,6 +146,8 @@ export function useHomeNeedsYou(
   enabled: boolean,
   workspaceNames: ReadonlyMap<string, string> = NO_NAMES
 ): HomeNeedsYouModel {
+  const locale = useLocale();
+
   const { params: profileScope, destination } = useProfileReadScope();
 
   const sessionsQuery = useSessions(scope.workspaceParam || null, {
@@ -156,12 +166,15 @@ export function useHomeNeedsYou(
     retry: false,
   });
 
-  return buildNeedsYouModel({
-    scope,
-    workspaceNames,
-    sessionsQuery,
-    requestsQuery,
-    nodesQuery,
-    bellQuery,
-  });
+  return buildNeedsYouModel(
+    {
+      scope,
+      workspaceNames,
+      sessionsQuery,
+      requestsQuery,
+      nodesQuery,
+      bellQuery,
+    },
+    locale
+  );
 }

@@ -21,26 +21,32 @@ UPDATE billing_checkouts SET expired_at = sqlc.arg(as_of)
 WHERE account_id = sqlc.arg(account_id) AND expired_at IS NULL;
 
 -- name: StartAccountDeletion :exec
-INSERT INTO account_deletion_jobs (account_id, requested_at, retry_at)
-VALUES (sqlc.arg(account_id), sqlc.arg(as_of), sqlc.arg(as_of));
+INSERT INTO account_deletion_jobs (account_id, requested_at, retry_at, locale)
+SELECT id, sqlc.arg(as_of)::timestamptz, sqlc.arg(as_of), locale
+FROM accounts WHERE id = sqlc.arg(account_id);
 
 -- name: DueAccountDeletions :many
 SELECT account_id FROM account_deletion_jobs
 WHERE retry_at <= sqlc.arg(as_of) ORDER BY retry_at, account_id LIMIT 32;
 
 -- name: ClaimAccountDeletion :one
-UPDATE account_deletion_jobs
+UPDATE account_deletion_jobs AS job
 SET retry_at = sqlc.arg(lease_until)
-WHERE account_id = sqlc.arg(account_id) AND retry_at <= sqlc.arg(as_of)
-RETURNING step;
+FROM accounts AS a
+WHERE job.account_id = sqlc.arg(account_id) AND job.retry_at <= sqlc.arg(as_of)
+  AND a.id = job.account_id
+RETURNING job.step, job.locale, job.store_cleanup_done, a.email;
 
 -- name: LockClaimedAccountDeletion :one
 SELECT step FROM account_deletion_jobs
 WHERE account_id = sqlc.arg(account_id) AND retry_at = sqlc.arg(lease_until) FOR UPDATE;
 
 -- name: AdvanceAccountDeletion :exec
-UPDATE account_deletion_jobs SET step = step + 1, retry_at = sqlc.arg(as_of)
+UPDATE account_deletion_jobs SET step = sqlc.arg(next_step)::smallint, retry_at = sqlc.arg(as_of)
 WHERE account_id = sqlc.arg(account_id);
+
+-- name: MarkAccountStoreCleanupDone :exec
+UPDATE account_deletion_jobs SET store_cleanup_done = true WHERE account_id = $1;
 
 -- name: RetryAccountDeletion :exec
 UPDATE account_deletion_jobs SET retry_at = sqlc.arg(retry_at)

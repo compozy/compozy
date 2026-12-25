@@ -1,0 +1,238 @@
+---
+title: "Capacidades do agente"
+description: "Crie catálogos de capacidades, valide os formatos aceitos e entenda como o CompozyOS usa cada capacidade na consulta de agentes e na seleção de tarefas."
+---
+
+O CompozyOS carrega os catálogos de capacidades do diretório de cada agente. Ele valida e normaliza os dados e os disponibiliza para consultar agentes e selecionar tarefas localmente.
+
+<OperatorNote>
+  Os catálogos de capacidades são opcionais. Um agente sem catálogo continua a carregar e executar
+  normalmente.
+</OperatorNote>
+
+## Para que servem as capacidades
+
+`AGENT.md` define a identidade, o prompt inicial e a configuração do runtime. Para escolher um agente para uma tarefa, você também precisa saber o que ele pode fazer. O catálogo de capacidades fornece essas informações sem expor a implementação do agente.
+
+Uma capacidade descreve um **resultado** que o agente pode entregar. Ela não representa uma ferramenta, um servidor MCP ou um trecho de prompt. O formato é flexível.
+
+- `summary` é um resumo de uma linha que aparece na consulta do agente.
+- `outcome` explica qual resultado o solicitante deve esperar de uma execução bem-sucedida.
+- Os campos opcionais (`version`, `context_needed`, `artifacts_expected`, `execution_outline`, `constraints`, `examples` e `requirements`) oferecem mais informações quando o solicitante precisa de detalhes.
+
+Assim, quem faz a chamada sabe o que pode delegar. Os detalhes de implementação do agente permanecem privados.
+
+## Formatos aceitos
+
+Use apenas um dos formatos a seguir por diretório de agente. O CompozyOS nunca combina estruturas nem formatos de arquivo.
+
+| Estrutura     | Caminho                                                | Uso recomendado                                              |
+| ------------- | ------------------------------------------------------ | ------------------------------------------------------------ |
+| Arquivo único | `<agent-dir>/capabilities.toml` ou `capabilities.json` | Catálogos pequenos que você revisa em um só lugar.           |
+| Diretório     | `<agent-dir>/capabilities/<id>.toml` ou `<id>.json`    | Um arquivo por capacidade, o que facilita a busca por texto. |
+
+O carregador rejeita as combinações a seguir.
+
+- `capabilities.toml` e `capabilities.json` no mesmo diretório de agente
+- Um catálogo em arquivo único ao lado de um diretório `capabilities/`
+- Arquivos `.toml` e `.json` misturados no mesmo diretório `capabilities/`
+
+## Esquema de capacidades
+
+Cada capacidade é um registro com três campos obrigatórios, sete listas ou strings opcionais e um campo calculado pelo runtime. Os nomes dos campos são idênticos em TOML e JSON.
+
+| Campo                | Tipo             | Preenchimento pelo autor | Observações                                                                                                 |
+| -------------------- | ---------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `id`                 | string           | obrigatório              | Único para o agente. Use um slug como `build-site`. O sistema remove espaços nas extremidades.              |
+| `summary`            | string           | obrigatório              | Uma frase curta usada na descoberta resumida. Procure usar `<= 160` caracteres UTF-8.                       |
+| `outcome`            | string           | obrigatório              | Resultado esperado pelo solicitante quando a delegação tem êxito.                                           |
+| `version`            | string           | opcional                 | Identificador de versão em formato livre, como `1.2.0`. Se definido, deve conter texto após a normalização. |
+| `context_needed`     | array de strings | opcional                 | Dados de entrada que o solicitante deve fornecer.                                                           |
+| `artifacts_expected` | array de strings | opcional                 | Artefatos que a capacidade costuma produzir.                                                                |
+| `execution_outline`  | array de strings | opcional                 | Etapas gerais ou fases que o solicitante pode esperar.                                                      |
+| `constraints`        | array de strings | opcional                 | Limites obrigatórios, como `"No mocks"` ou `"Read-only workspace"`.                                         |
+| `examples`           | array de strings | opcional                 | Exemplos concretos de quando usar esta capacidade.                                                          |
+| `requirements`       | array de strings | opcional                 | Outros valores de `capability.id` dos quais esta capacidade depende. As entradas devem ser únicas.          |
+| `digest`             | string           | calculado                | Resumo canônico calculado pelo runtime. Não inclua esse campo nos arquivos de definição.                    |
+
+Regras de criação e normalização
+
+- Use um slug estável em `id`. Os IDs de capacidades precisam ser únicos apenas dentro do diretório de um mesmo agente.
+- Antes da validação, o CompozyOS remove espaços nas extremidades das strings escalares e dos itens das listas.
+- `version` é opcional. Se definido, deve conter texto após a normalização.
+- `requirements` aponta para outros valores de `capability.id`. O CompozyOS valida a sintaxe da lista sem exigir que cada ID exista no catálogo local. As referências podem indicar capacidades de outros catálogos.
+- As entradas de `requirements` devem ser únicas e não vazias após a normalização. O CompozyOS as converte para o formato canônico antes de calcular o resumo do runtime.
+- O runtime controla `digest`. Não inclua esse campo em arquivos TOML ou JSON. A leitura estrita rejeita campos desconhecidos como `digest`.
+- JSON e TOML usam os mesmos nomes de campos. Campos desconhecidos geram erros. O leitor JSON rejeita dados adicionais após o fim do documento.
+
+## Catálogo em arquivo único
+
+O formato de arquivo único agrupa todas as capacidades do agente em um array `capabilities` no nível superior.
+
+```toml title="capabilities.toml"
+[[capabilities]]
+id = "collect-failing-tests"
+summary = "Collect the exact failing package path and test output."
+outcome = "A normalized incident bundle for a debugging follow-up."
+context_needed = ["repo", "failing command"]
+artifacts_expected = ["incident bundle"]
+
+[[capabilities]]
+id = "fix-go-migration-tests"
+summary = "Repair failing Go migration tests and explain the change."
+outcome = "A validated patch summary with the corrected assertions."
+version = "1.2.0"
+context_needed = ["repo", "incident bundle"]
+artifacts_expected = ["patch summary", "verification notes"]
+execution_outline = ["inspect failure", "patch assertions", "rerun targeted tests"]
+constraints = ["Keep fixes scoped to the reported failure"]
+examples = ["sessiondb migration regressions"]
+requirements = ["collect-failing-tests"]
+```
+
+```json title="capabilities.json"
+{
+  "capabilities": [
+    {
+      "id": "collect-failing-tests",
+      "summary": "Collect the exact failing package path and test output.",
+      "outcome": "A normalized incident bundle for a debugging follow-up.",
+      "context_needed": ["repo", "failing command"],
+      "artifacts_expected": ["incident bundle"]
+    },
+    {
+      "id": "fix-go-migration-tests",
+      "summary": "Repair failing Go migration tests and explain the change.",
+      "outcome": "A validated patch summary with the corrected assertions.",
+      "version": "1.2.0",
+      "context_needed": ["repo", "incident bundle"],
+      "requirements": ["collect-failing-tests"]
+    }
+  ]
+}
+```
+
+## Catálogo em diretório
+
+O formato de diretório usa um arquivo por capacidade. Cada arquivo contém diretamente um registro de capacidade no nível superior, sem um objeto de catálogo externo.
+
+```text
+~/.compozy/agents/release-curator/
+  AGENT.md
+  capabilities/
+    collect-failing-tests.json
+    fix-go-migration-tests.json
+```
+
+```json title="capabilities/fix-go-migration-tests.json"
+{
+  "id": "fix-go-migration-tests",
+  "summary": "Repair failing Go migration tests and explain the change.",
+  "outcome": "A validated patch summary with the corrected assertions.",
+  "version": "1.2.0",
+  "context_needed": ["repo", "incident bundle"],
+  "artifacts_expected": ["patch summary", "verification notes"],
+  "execution_outline": ["inspect failure", "patch assertions", "rerun targeted tests"],
+  "constraints": ["Keep fixes scoped to the reported failure"],
+  "examples": ["sessiondb migration regressions"],
+  "requirements": ["collect-failing-tests"]
+}
+```
+
+Regras do formato de diretório
+
+- O nome do arquivo sem a extensão `.toml` ou `.json` deve corresponder ao valor normalizado de `id`.
+- Todos os arquivos do diretório devem usar o mesmo formato. O sistema rejeita a combinação de `.toml` e `.json`.
+- O sistema ignora arquivos cujo nome começa com ponto, subdiretórios e arquivos com outras extensões.
+- O diretório define o catálogo pela própria lista de arquivos e dispensa um manifesto.
+
+## Regras de validação
+
+Antes de aplicar as regras, o CompozyOS remove espaços nas extremidades de cada campo de texto e item de lista. Após a normalização, valem as condições a seguir.
+
+| Regra                                           | Violação                                                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Presença dos campos obrigatórios                | A ausência de `id`, `summary` ou `outcome` gera `… is required`.                                   |
+| `id` único                                      | IDs repetidos em entradas diferentes geram `duplicate capability id`.                              |
+| Nome do arquivo no diretório corresponde a `id` | `capabilities/review-pr.json` com `id = "review-copy"` gera erro.                                  |
+| Uma estrutura por agente                        | A combinação de `capabilities.toml` com `capabilities/` gera `mixed capability layouts`.           |
+| Um só formato para o catálogo em arquivo único  | A combinação de `capabilities.toml` com `capabilities.json` gera `multiple catalog files`.         |
+| Um só formato no diretório                      | Combinar `.toml` e `.json` em `capabilities/` gera `mixed file formats`.                           |
+| Campos desconhecidos                            | Qualquer chave TOML ou JSON desconhecida impede a leitura, inclusive `digest` definido pelo autor. |
+| JSON sem dados adicionais                       | Valores JSON após o fim do documento impedem a leitura.                                            |
+| `version` não vazio quando presente             | Um valor `version` que fica vazio após a normalização impede a validação.                          |
+| Entradas de `requirements` válidas              | Entradas vazias ou duplicadas após a normalização impedem a validação.                             |
+
+A validação local não resolve os destinos de `requirements`. Uma capacidade pode exigir outra que esteja fora do catálogo do agente. Os destinos sem correspondência local permanecem como referências. Todos os demais erros de validação impedem o carregamento. Não há um modo que apenas emita avisos.
+
+## Resumo calculado pelo runtime
+
+O CompozyOS calcula `digest` após a normalização. O runtime converte o documento estruturado de capacidade para uma forma canônica, com campos escalares sem espaços nas extremidades, `requirements` normalizado e ordem estável dos campos. Depois, calcula um hash que identifica o conteúdo. Dois arquivos com o mesmo conteúdo normalizado produzem o mesmo `digest`. Qualquer alteração significativa gera um novo valor.
+
+Os operadores não gravam nem editam `digest`. A consulta do agente mostra esse valor para detectar alterações no catálogo.
+
+## Agente sem catálogo
+
+Um agente sem catálogo continua a carregar e executar normalmente. A lista de capacidades fica vazia.
+
+## Exemplos de criação
+
+### Como declarar uma única capacidade
+
+Use um único arquivo TOML quando o catálogo for curto e fácil de consultar em um só lugar.
+
+```toml title="capabilities.toml"
+[[capabilities]]
+id = "build-site"
+summary = "Build the landing page."
+outcome = "A finished landing page."
+```
+
+### Como separar as capacidades em arquivos individuais
+
+Use o formato de diretório quando cada capacidade precisar de contexto e exemplos próprios.
+
+```text
+~/.compozy/agents/designer/
+  AGENT.md
+  capabilities/
+    build-site.json
+    review-copy.json
+    audit-accessibility.json
+```
+
+```json title="capabilities/audit-accessibility.json"
+{
+  "id": "audit-accessibility",
+  "summary": "Audit a page for accessibility regressions.",
+  "outcome": "A prioritized accessibility report with quick wins and blockers.",
+  "context_needed": ["page URL or screenshot", "target WCAG level"],
+  "artifacts_expected": ["Markdown report"],
+  "constraints": ["No DOM mutation"]
+}
+```
+
+### Como declarar uma capacidade com versão e requisitos
+
+Defina uma versão quando os solicitantes precisarem fixar uma revisão específica. Referencie outras capacidades que o agente utiliza em conjunto.
+
+```toml title="capabilities.toml"
+[[capabilities]]
+id = "collect-failing-tests"
+summary = "Collect the exact failing package path and test output."
+outcome = "A normalized incident bundle for a debugging follow-up."
+
+[[capabilities]]
+id = "fix-go-migration-tests"
+summary = "Repair failing Go migration tests and explain the change."
+outcome = "A validated patch summary with the corrected assertions."
+version = "1.2.0"
+requirements = ["collect-failing-tests"]
+```
+
+O CompozyOS carrega o catálogo, remove espaços nas extremidades, valida os campos, normaliza `requirements` e calcula o valor de `digest` do runtime para `fix-go-migration-tests`.
+
+## Páginas relacionadas
+
+- [Definições de agente](/docs/agents/definitions) descreve o arquivo `AGENT.md` que fica ao lado de um catálogo de capacidades.
+- [AGENT.md](/docs/configuration/agent-md) lista os arquivos auxiliares que o CompozyOS reconhece no diretório de um agente.

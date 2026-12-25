@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProviderDialogHarness, renderDialog } from "./provider-detail-dialog-harness";
 import {
@@ -8,6 +8,7 @@ import {
   providerDraftFromEntry,
   withProviderAuthMode,
 } from "@/systems/settings/lib/provider-draft";
+import type { ProviderAdapter } from "@/systems/providers";
 import type { SettingsProviderEntry } from "@/systems/settings";
 
 const nativeProvider: SettingsProviderEntry = {
@@ -200,6 +201,10 @@ describe("ProviderDetailDialog", () => {
     ).toBeVisible();
     const warning = /clears credential slots and unsaved keys from this draft/i;
     expect(screen.getByText(warning)).toBeVisible();
+    // An arrow key changes the mode at once, so the chosen card must carry the warning too.
+    expect(
+      screen.getByTestId("settings-providers-editor-auth-mode-bound_secret")
+    ).toHaveAccessibleDescription(warning);
     expect(
       screen.getByTestId("settings-providers-editor-auth-mode-native_cli")
     ).toHaveAccessibleDescription(warning);
@@ -579,5 +584,150 @@ describe("ProviderDetailDialog", () => {
     expect(
       screen.queryByTestId("settings-providers-editor-auth-acp-method-input")
     ).not.toBeInTheDocument();
+  });
+});
+
+const managedAdapter: ProviderAdapter = {
+  package: "@agentclientprotocol/codex-acp",
+  state: "update_available",
+  installed_version: "1.2.0",
+  previous_version: "1.1.0",
+  available_version: "1.3.0",
+  baseline_version: "1.0.0",
+  auto_update: true,
+  held: false,
+  last_check_at: "2026-12-20T10:00:00Z",
+  can_update: true,
+  can_roll_back: true,
+};
+
+/** A daemon that serves one provider; each action answers with the adapter that `act` returns. */
+function serveAdapter(
+  initial: ProviderAdapter | undefined,
+  act: (action: string) => ProviderAdapter | string = () => managedAdapter
+) {
+  let adapter = initial;
+  const actions: string[] = [];
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const request = input as Request;
+      const { pathname } = new URL(request.url);
+      const action = /^\/api\/providers\/codex\/adapter\/(\w+)$/.exec(pathname)?.[1];
+      if (action && request.method === "POST") {
+        actions.push(action);
+        const result = act(action);
+        if (typeof result === "string") return json({ error: result }, 409);
+        adapter = result;
+        return json({ provider: "codex", adapter });
+      }
+      if (pathname === "/api/providers/codex") {
+        return json({
+          name: "codex",
+          default: false,
+          enabled: true,
+          reviewer_mode: "",
+          auth_status: nativeProvider.auth_status,
+          ...(adapter ? { adapter } : {}),
+        });
+      }
+      return json({ error: "not found", code: "not_found" }, 404);
+    })
+  );
+  return { actions };
+}
+
+// Invariant: Overview shows the managed adapter that the daemon reports and offers only the actions
+// that the daemon allows; a provider without a managed adapter shows no adapter section.
+describe("ProviderDetailDialog managed adapter", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should show the versions and follow an update until the daemon reports the new state", async () => {
+    const user = userEvent.setup();
+    const lastError = {
+      version: "1.3.0",
+      message: "the registry did not answer",
+      at: "2026-12-20T10:00:00Z",
+    };
+    const failedAdapter: ProviderAdapter = { ...managedAdapter, last_error: lastError };
+    const { actions } = serveAdapter(failedAdapter, () => ({
+      ...failedAdapter,
+      state: "installing",
+      can_update: false,
+      can_roll_back: false,
+    }));
+    renderDialog({ mode: "inspect", entry: nativeProvider });
+
+    const section = await screen.findByTestId("provider-detail-adapter");
+    expect(within(section).getByTestId("provider-detail-adapter-state")).toHaveTextContent(
+      "Update available"
+    );
+    expect(section).toHaveTextContent("1.2.0");
+    expect(section).toHaveTextContent("1.3.0");
+    expect(within(section).getByRole("alert")).toHaveTextContent("the registry did not answer");
+
+    await user.click(within(section).getByRole("button", { name: "Update to 1.3.0" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-detail-adapter-state")).toHaveTextContent("Installing")
+    );
+    expect(actions).toEqual(["update"]);
+    expect(within(screen.getByTestId("provider-detail-adapter")).queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("provider-detail-adapter-update")).toBeNull();
+    expect(screen.queryByTestId("provider-detail-adapter-rollback")).toBeNull();
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
+  });
+
+  it("Should roll back to the previous version and explain the hold", async () => {
+    const user = userEvent.setup();
+    const { actions } = serveAdapter(managedAdapter, () => ({
+      ...managedAdapter,
+      installed_version: "1.1.0",
+      previous_version: undefined,
+      held: true,
+      can_roll_back: false,
+    }));
+    renderDialog({ mode: "inspect", entry: nativeProvider });
+
+    await user.click(await screen.findByRole("button", { name: "Roll back to 1.1.0" }));
+
+    expect(await screen.findByText(/^You rolled back this adapter\./)).toBeVisible();
+    expect(actions).toEqual(["rollback"]);
+    expect(screen.queryByTestId("provider-detail-adapter-rollback")).toBeNull();
+  });
+
+  it("Should show why an action failed and keep the installed version", async () => {
+    const user = userEvent.setup();
+    serveAdapter(managedAdapter, () => "another adapter operation is in progress");
+    renderDialog({ mode: "inspect", entry: nativeProvider });
+
+    await user.click(await screen.findByRole("button", { name: "Check for updates" }));
+
+    const section = screen.getByTestId("provider-detail-adapter");
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "another adapter operation is in progress"
+    );
+    expect(section).toHaveTextContent("1.2.0");
+  });
+
+  it("Should show no adapter section when the provider has no managed adapter", async () => {
+    serveAdapter(undefined);
+    renderDialog({ mode: "inspect", entry: nativeProvider });
+
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(globalThis.fetch)
+          .mock.calls.some(([input]) => (input as Request).url.endsWith("/api/providers/codex"))
+      ).toBe(true)
+    );
+    expect(screen.queryByTestId("provider-detail-adapter")).toBeNull();
   });
 });

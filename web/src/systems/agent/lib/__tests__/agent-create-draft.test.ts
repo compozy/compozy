@@ -56,6 +56,12 @@ describe("agent-create-draft name validation", () => {
     }
   );
 
+  it("Should derive the id from the letters under the accents of a display name", () => {
+    const draft = { ...baseDraft(""), name: "", displayName: "Revisão Ágil" };
+
+    expect(buildCreateAgentParams(draft, null, context)?.agent.name).toBe("revisao-agil");
+  });
+
   it.each([
     "audio designer",
     "AudioDesigner",

@@ -51,6 +51,8 @@ type TerminalInfoPayload struct {
 	State        TerminalState               `json:"state"`
 	Viewers      int                         `json:"viewers"`
 	BoundRun     *TerminalRunPayload         `json:"bound_run"`
+	Owner        *TerminalOwnerPayload       `json:"owner,omitzero"`
+	Foreground   *TerminalForegroundPayload  `json:"foreground,omitzero"`
 	Capabilities TerminalCapabilitiesPayload `json:"capabilities"`
 	CreatedAt    time.Time                   `json:"created_at"`
 	Exit         *TerminalExitPayload        `json:"exit,omitzero"`
@@ -79,6 +81,7 @@ func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) Te
 			Generation: info.BoundRun.Generation,
 		}
 	}
+	payload.Owner, payload.Foreground = terminalContextFromDomain(info)
 	if info.Exit != nil {
 		payload.Exit = &TerminalExitPayload{
 			Cause: TerminalExitCause(info.Exit.Cause), Code: info.Exit.Code,
@@ -175,7 +178,8 @@ type TerminalCreateRequest struct {
 }
 
 type TerminalCloseRequest struct {
-	Signal TerminalSignal `json:"signal"`
+	Signal         TerminalSignal       `json:"signal"`
+	IfIdleRevision TerminalIdleRevision `json:"if_idle_revision,omitempty"`
 }
 
 type TerminalAttachTicketRequest struct {
@@ -204,6 +208,7 @@ type TerminalExecResponse struct {
 	DurationMs   int64                 `json:"duration_ms"`
 	CommandID    string                `json:"command_id"`
 	StillRunning bool                  `json:"still_running,omitzero"`
+	InputPending bool                  `json:"input_pending,omitzero"`
 	TerminalID   *TerminalID           `json:"terminal_id"`
 }
 
@@ -212,7 +217,8 @@ func TerminalExecResponseFromDomain(result terminalpkg.ExecResult) TerminalExecR
 		ExitCode: result.ExitCode, Signal: terminalSignalFromString(result.Signal), Output: result.Output,
 		Truncated: result.Truncated, Untrusted: result.Untrusted, Spill: terminalSpillFromDomain(result.Spill),
 		DurationMs: result.DurationMs, CommandID: result.CommandID, StillRunning: result.StillRunning,
-		TerminalID: terminalIDFromDomain(result.TerminalID),
+		InputPending: result.InputPending,
+		TerminalID:   terminalIDFromDomain(result.TerminalID),
 	}
 }
 
@@ -223,15 +229,17 @@ type TerminalWaitRequest struct {
 }
 
 type TerminalWaitResponse struct {
-	Reason    string `json:"reason"`
-	ExitCode  *int   `json:"exit_code,omitzero"`
-	Screen    string `json:"screen"`
-	Untrusted bool   `json:"untrusted"`
+	Reason       string `json:"reason"`
+	ExitCode     *int   `json:"exit_code,omitzero"`
+	Screen       string `json:"screen"`
+	Untrusted    bool   `json:"untrusted"`
+	InputPending bool   `json:"input_pending,omitzero"`
 }
 
 func TerminalWaitResponseFromDomain(result terminalpkg.WaitResult) TerminalWaitResponse {
 	return TerminalWaitResponse{
 		Reason: result.Reason, ExitCode: result.ExitCode, Screen: result.Screen, Untrusted: result.Untrusted,
+		InputPending: result.InputPending,
 	}
 }
 
@@ -273,18 +281,22 @@ type TerminalDeliveredResponse struct {
 }
 
 type TerminalReadResponse struct {
-	Content   string                `json:"content"`
-	Seq       TerminalSequence      `json:"seq"`
-	Truncated bool                  `json:"truncated"`
-	Busy      bool                  `json:"busy"`
-	Untrusted bool                  `json:"untrusted"`
-	Spill     *TerminalSpillPayload `json:"spill,omitzero"`
+	ModePreamble string                `json:"mode_preamble,omitempty"`
+	Content      string                `json:"content"`
+	Seq          TerminalSequence      `json:"seq"`
+	Truncated    bool                  `json:"truncated"`
+	Busy         bool                  `json:"busy"`
+	Untrusted    bool                  `json:"untrusted"`
+	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
+	InputPending bool                  `json:"input_pending,omitzero"`
 }
 
 func TerminalReadResponseFromDomain(result terminalpkg.ReadResult) TerminalReadResponse {
 	return TerminalReadResponse{
-		Content: result.Content, Seq: TerminalSequenceFromUint64(result.Seq), Truncated: result.Truncated,
+		ModePreamble: result.ModePreamble,
+		Content:      result.Content, Seq: TerminalSequenceFromUint64(result.Seq), Truncated: result.Truncated,
 		Busy: result.Busy, Untrusted: result.Untrusted, Spill: terminalSpillFromDomain(result.Spill),
+		InputPending: result.InputPending,
 	}
 }
 
@@ -309,6 +321,10 @@ type TerminalPendingInputRequest struct {
 	Redacted      bool                      `json:"redacted"`
 	RequestedAt   time.Time                 `json:"requested_at"`
 	Requester     TerminalInputActorPayload `json:"requester"`
+	Source        TerminalInputSource       `json:"source,omitempty"`
+	ExpiresAt     *time.Time                `json:"expires_at,omitzero"`
+	SessionID     string                    `json:"session_id,omitempty"`
+	HomeSessionID string                    `json:"home_session_id,omitempty"`
 }
 
 type TerminalResolvedInputRequest struct {
@@ -341,6 +357,8 @@ func TerminalInputRequestsResponseFromDomain(
 			ProfileID: request.ProfileID, ProfileName: request.ProfileName, Reason: request.Reason,
 			PromptExcerpt: request.PromptExcerpt, Redacted: request.Redacted, RequestedAt: request.RequestedAt,
 			Requester: terminalInputActorFromDomain(request.Requester),
+			Source:    TerminalInputSource(request.Source), ExpiresAt: request.ExpiresAt,
+			SessionID: request.SessionID, HomeSessionID: request.HomeSessionID,
 		})
 	}
 	for _, request := range resolved {
@@ -407,6 +425,12 @@ func TerminalRecordingPayloadFromDomain(
 
 type TerminalRecordingResponse struct {
 	Recording TerminalRecordingPayload `json:"recording"`
+}
+
+type TerminalJournalOutputResponse struct {
+	CommandID string `json:"command_id"`
+	Content   string `json:"content"`
+	Untrusted bool   `json:"untrusted"`
 }
 
 type TerminalJournalResponse struct {

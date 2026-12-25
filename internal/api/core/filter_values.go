@@ -1,7 +1,8 @@
 package core
 
 const (
-	queryFilterActiveValue = "active"
-	queryFilterIdleValue   = "idle"
-	queryFilterAllValue    = "all"
+	queryFilterActiveValue   = "active"
+	queryFilterArchivedValue = "archived"
+	queryFilterIdleValue     = "idle"
+	queryFilterAllValue      = "all"
 )

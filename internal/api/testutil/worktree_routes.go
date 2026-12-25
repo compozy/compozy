@@ -47,9 +47,11 @@ func ExpectedWorktreeRouteKeys() []string {
 }
 
 // AssertWorktreeRouteParity fails when a transport drifts from the complete IT-033 route contract.
-func AssertWorktreeRouteParity(t testing.TB, got []string) {
+// transportOnly names the routes that this transport alone mounts by design.
+func AssertWorktreeRouteParity(t testing.TB, got []string, transportOnly ...string) {
 	t.Helper()
-	want := ExpectedWorktreeRouteKeys()
+	want := append(ExpectedWorktreeRouteKeys(), transportOnly...)
+	slices.Sort(want)
 	if len(got) != len(want) {
 		t.Fatalf("len(worktree routes) = %d, want %d\nroutes=%v", len(got), len(want), got)
 	}

@@ -1,8 +1,12 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn, Pill } from "@compozy/ui";
 
 import type { SettingsSectionDescriptor } from "@/systems/settings";
+
+import { useOpenSectionInView } from "./use-open-section-in-view";
 
 export interface SettingsNavBadge {
   count: number;
@@ -13,8 +17,10 @@ export interface SettingsNavBadge {
 // fallback so the two hold the same geometry: a horizontal strip in a narrow window and a
 // `w-settings-nav` rail once the window passes the takeover width.
 
-export interface SettingsNavFrameProps extends Omit<ComponentProps<"nav">, "children"> {
-  /** The search field; it only shows in the rail. */
+export interface SettingsNavFrameProps extends Omit<ComponentProps<"nav">, "children" | "ref"> {
+  /** The open section. Its item, marked with `data-active`, stays in view when it changes. */
+  activeSlug: string;
+  /** The search field; it only shows in the rail, where it stays above the scrolled list. */
   search: ReactNode;
   /** The daemon status line at the foot of the rail. */
   footer: ReactNode;
@@ -23,24 +29,32 @@ export interface SettingsNavFrameProps extends Omit<ComponentProps<"nav">, "chil
 }
 
 export function SettingsNavFrame({
+  activeSlug,
   search,
   footer,
   children,
   className,
   ...navProps
 }: SettingsNavFrameProps) {
+  const locale = useLocale();
+  const nav = useOpenSectionInView(activeSlug);
   return (
     <nav
-      aria-label="Settings navigation"
+      aria-label={m.shell_apps_settings_navigation({}, { locale })}
       className={cn(
-        "flex w-full shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-line-soft bg-sunken px-2 py-1.5",
+        "isolate flex w-full shrink-0 scroll-px-2 flex-row items-center gap-1 overflow-x-auto border-b border-line-soft bg-sunken px-2 py-1.5",
+        // The top padding of the scroll clears the search field that stays in place.
+        "@min-settings-takeover:scroll-pt-11 @min-settings-takeover:scroll-pb-2",
         "@min-settings-takeover:w-settings-nav @min-settings-takeover:flex-col @min-settings-takeover:items-stretch @min-settings-takeover:gap-0 @min-settings-takeover:overflow-y-auto @min-settings-takeover:border-r @min-settings-takeover:border-b-0 @min-settings-takeover:px-2.5 @min-settings-takeover:py-0",
         className
       )}
       data-testid="settings-section-nav"
       {...navProps}
+      ref={nav}
     >
-      <div className="hidden @min-settings-takeover:block">{search}</div>
+      <div className="z-1 hidden bg-sunken @min-settings-takeover:sticky @min-settings-takeover:top-0 @min-settings-takeover:-mb-1.5 @min-settings-takeover:block @min-settings-takeover:pb-1.5">
+        {search}
+      </div>
 
       <div className="flex flex-row items-center gap-1 @min-settings-takeover:flex-1 @min-settings-takeover:flex-col @min-settings-takeover:items-stretch @min-settings-takeover:gap-0 @min-settings-takeover:pb-2">
         {children}

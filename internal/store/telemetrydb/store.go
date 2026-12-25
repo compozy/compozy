@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync/atomic"
 	"time"
@@ -20,6 +21,12 @@ const defaultCleanupBatchSize = 256
 // Reclaim burst allocation off the durable ingestion path; this is not a cap on live reader snapshots.
 const walTruncationThreshold = 16 << 20
 
+const (
+	sqliteAutoVacuumIncremental = 2
+	incrementalVacuumBatchPages = 1024
+	maxIncrementalVacuumBatches = 64
+)
+
 // Store acknowledges telemetry only after its own WAL commits.
 type Store struct {
 	db               *sql.DB
@@ -27,6 +34,7 @@ type Store struct {
 	background       *store.BackgroundWriter
 	checkpoint       *store.PassiveCheckpointer
 	cleanupBatchSize int64
+	deletions        deletionLog
 	closed           atomic.Bool
 }
 
@@ -44,9 +52,7 @@ func Open(ctx context.Context, path string, options ...OpenOption) (*Store, erro
 		ctx,
 		path,
 		[]string{"synchronous(FULL)", "wal_autocheckpoint(0)"},
-		func(ctx context.Context, db *sql.DB) error {
-			return store.Apply(ctx, db, MigrationStream())
-		},
+		initializeTelemetryDB,
 	)
 	if err != nil {
 		return nil, err
@@ -68,7 +74,10 @@ func Open(ctx context.Context, path string, options ...OpenOption) (*Store, erro
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	checkpoint, err := store.OpenPassiveCheckpointer(ctx, path, store.WithWALTruncation(walTruncationThreshold))
+	// An analysis of the ledger never fits the maintenance time limit; installPlannerStatistics replaces it.
+	checkpoint, err := store.OpenPassiveCheckpointer(
+		ctx, path, store.WithWALTruncation(walTruncationThreshold), store.WithoutStatistics(),
+	)
 	if err != nil {
 		return nil, errors.Join(err, readDB.Close(), db.Close())
 	}
@@ -111,7 +120,7 @@ func (s *Store) Sweep(ctx context.Context, cutoff time.Time) (int64, error) {
 		return q.DeleteEventSummariesBefore(ctx, sqlcgen.DeleteEventSummariesBeforeParams{
 			Cutoff: value, BatchSize: s.cleanupBatchSize,
 		})
-	})
+	}, func(int64, error) { s.deletions.recordSweep(cutoff) })
 }
 
 func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error) {
@@ -132,27 +141,112 @@ func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error)
 				return 0, fmt.Errorf("store: unsupported telemetry cleanup scope %q", kind)
 			}
 		},
+		func(head int64, err error) {
+			if err != nil {
+				s.deletions.recordIncomplete()
+				return
+			}
+			s.deletions.recordScope(ScopeDeletion{Kind: kind, ID: id, HeadSequence: head})
+		},
 	)
 }
 
+// deleteBatches calls record once when rows are gone or can be gone. head is the last sequence that the
+// final batch could see, so no matching row up to it is left.
 func (s *Store) deleteBatches(
-	ctx context.Context, operation string, run func(context.Context, *sqlcgen.Queries) (int64, error),
+	ctx context.Context, operation string,
+	run func(context.Context, *sqlcgen.Queries) (int64, error),
+	record func(head int64, err error),
 ) (int64, error) {
 	var total int64
 	for {
-		var deleted int64
+		var head, deleted int64
 		err := s.background.Submit(ctx, operation, func(ctx context.Context, tx *store.WriteTx) error {
+			queries := sqlcgen.New(tx)
 			var err error
-			deleted, err = run(ctx, sqlcgen.New(tx))
+			if head, err = queries.EventSummaryHeadSequence(ctx); err != nil {
+				return err
+			}
+			deleted, err = run(ctx, queries)
 			return err
 		})
 		if err != nil {
+			// A failed submit can still have committed.
+			record(0, err)
 			return total, err
 		}
 		total += deleted
 		if deleted < s.cleanupBatchSize {
+			if total > 0 {
+				record(head, nil)
+			}
+			// A migration can free index pages too, so reclaim them even when no row expired.
+			s.reclaimFreelist(ctx)
 			return total, nil
 		}
+	}
+}
+
+func initializeTelemetryDB(ctx context.Context, db *sql.DB) error {
+	var prevAutoVacuum, pageCount int
+	if err := db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&prevAutoVacuum); err != nil {
+		return fmt.Errorf("store: read telemetry auto_vacuum: %w", err)
+	}
+	if err := db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pageCount); err != nil {
+		return fmt.Errorf("store: read telemetry page_count: %w", err)
+	}
+	if prevAutoVacuum != sqliteAutoVacuumIncremental {
+		if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+			return fmt.Errorf("store: set telemetry auto_vacuum=INCREMENTAL: %w", err)
+		}
+	}
+	if err := store.Apply(ctx, db, MigrationStream()); err != nil {
+		return err
+	}
+	// The planner works without them, so a failure does not stop the daemon.
+	if err := installPlannerStatistics(ctx, db); err != nil {
+		slog.Warn("store: telemetry planner statistics are not installed", "error", err)
+	}
+	// Existing databases created under auto_vacuum=NONE require a one-time VACUUM for
+	// INCREMENTAL auto_vacuum to take effect and to reclaim existing freelist/dropped-index pages.
+	if prevAutoVacuum != sqliteAutoVacuumIncremental && pageCount > 0 {
+		if _, err := db.ExecContext(ctx, "VACUUM"); err != nil {
+			slog.Warn("store: telemetry one-time vacuum failed; incremental vacuum deferred", "error", err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) reclaimFreelist(ctx context.Context) {
+	if s == nil || s.db == nil || ctx.Err() != nil {
+		return
+	}
+	var mode int
+	err := s.db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode)
+	if err != nil || mode != sqliteAutoVacuumIncremental {
+		return
+	}
+	var prevFree int64
+	if err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&prevFree); err != nil || prevFree <= 0 {
+		return
+	}
+	vacuumSQL := fmt.Sprintf("PRAGMA incremental_vacuum(%d)", incrementalVacuumBatchPages)
+	for range maxIncrementalVacuumBatches {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := s.db.ExecContext(ctx, vacuumSQL); err != nil {
+			if !store.IsSQLiteBusy(err) && ctx.Err() == nil {
+				slog.Warn("store: telemetry incremental vacuum failed", "error", err)
+			}
+			return
+		}
+		var nextFree int64
+		err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&nextFree)
+		if err != nil || nextFree <= 0 || nextFree >= prevFree {
+			return
+		}
+		prevFree = nextFree
 	}
 }
 

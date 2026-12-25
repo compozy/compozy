@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +49,7 @@ func resolveDarwinAppInstallation(
 		if errors.Is(err, exec.ErrNotFound) {
 			return appInstallation{}, nil
 		}
-		return appInstallation{}, fmt.Errorf("query macOS app registration: %w", err)
+		return appInstallation{}, wrapCLIError("query macOS app registration", err)
 	}
 	bundlePath := firstNonEmptyLine(output)
 	if bundlePath == "" {
@@ -94,7 +93,7 @@ func resolveWindowsAppInstallation(
 		if errors.Is(err, exec.ErrNotFound) {
 			return appInstallation{}, nil
 		}
-		return appInstallation{}, fmt.Errorf("query Windows app registration: %w", err)
+		return appInstallation{}, wrapCLIError("query Windows app registration", err)
 	}
 	lines := nonEmptyLines(output)
 	if len(lines) == 0 || lines[0] != marketplaceInstalledKey {
@@ -193,7 +192,7 @@ func parseDesktopRegistration(path string) (appInstallation, bool, error) {
 		return appInstallation{}, false, nil
 	}
 	if err != nil {
-		return appInstallation{}, false, fmt.Errorf("open Linux desktop registration %q: %w", path, err)
+		return appInstallation{}, false, wrapCLIError("open Linux desktop registration %q", err, path)
 	}
 	name := ""
 	version := ""
@@ -221,10 +220,10 @@ func parseDesktopRegistration(path string) (appInstallation, bool, error) {
 		if closeErr != nil {
 			return appInstallation{}, false, errors.Join(err, closeErr)
 		}
-		return appInstallation{}, false, fmt.Errorf("read Linux desktop registration %q: %w", path, err)
+		return appInstallation{}, false, wrapCLIError("read Linux desktop registration %q", err, path)
 	}
 	if err := file.Close(); err != nil {
-		return appInstallation{}, false, fmt.Errorf("close Linux desktop registration %q: %w", path, err)
+		return appInstallation{}, false, wrapCLIError("close Linux desktop registration %q", err, path)
 	}
 	if name != "CompozyOS" {
 		return appInstallation{}, false, nil
@@ -252,11 +251,11 @@ func inspectLinuxAppExecutable(executable string) (string, bool, error) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("resolve Linux app executable: %w", err)
+		return "", false, wrapCLIError("resolve Linux app executable", err)
 	}
 	directory, err := os.OpenRoot(filepath.Dir(canonical))
 	if err != nil {
-		return "", false, fmt.Errorf("open Linux app executable directory: %w", err)
+		return "", false, wrapCLIError("open Linux app executable directory", err)
 	}
 	info, statErr := directory.Stat(filepath.Base(canonical))
 	closeErr := directory.Close()
@@ -264,7 +263,7 @@ func inspectLinuxAppExecutable(executable string) (string, bool, error) {
 		return "", false, nil
 	}
 	if err := errors.Join(statErr, closeErr); err != nil {
-		return "", false, fmt.Errorf("inspect Linux app executable: %w", err)
+		return "", false, wrapCLIError("inspect Linux app executable", err)
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return "", false, nil

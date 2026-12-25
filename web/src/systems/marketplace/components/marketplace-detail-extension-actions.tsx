@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { MoreHorizontal } from "@compozy/ui/icons";
 
 import {
@@ -41,7 +44,9 @@ export function MarketplaceDetailExtensionActions({
   onToggleEnabled,
   togglePending,
 }: MarketplaceDetailExtensionActionsProps) {
-  const trustWord = extensionTrustWord(facts);
+  const locale = useLocale();
+
+  const trustWord = extensionTrustWord(facts, locale);
   return (
     <div className="flex flex-col gap-2 px-3.5 pb-1.5">
       <div className="flex items-center gap-1.5" data-testid="extension-enabled-toggle">
@@ -55,12 +60,20 @@ export function MarketplaceDetailExtensionActions({
               onCheckedChange={onToggleEnabled}
             />
           }
-          label={<span id="marketplace-extension-enabled-label">Enabled</span>}
+          label={
+            <span id="marketplace-extension-enabled-label">
+              {m.marketplace_enabled({}, { locale })}
+            </span>
+          }
         />
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button aria-label={`Actions for ${extension.name}`} size="icon-sm" variant="quiet" />
+              <Button
+                aria-label={m.marketplace_actions_for_name({ name: extension.name }, { locale })}
+                size="icon-sm"
+                variant="quiet"
+              />
             }
           >
             <MoreHorizontal aria-hidden="true" />
@@ -69,14 +82,20 @@ export function MarketplaceDetailExtensionActions({
             {!facts.dev ? (
               <>
                 {extension.inputs.length > 0 ? (
-                  <DropdownMenuItem onClick={onRequestSetup}>Setup…</DropdownMenuItem>
+                  <DropdownMenuItem onClick={onRequestSetup}>
+                    {m.marketplace_setup_2({}, { locale })}
+                  </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem onClick={onRequestProvenance}>Provenance</DropdownMenuItem>
+                <DropdownMenuItem onClick={onRequestProvenance}>
+                  {m.marketplace_provenance({}, { locale })}
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
               </>
             ) : null}
             <DropdownMenuItem className="text-destructive" onClick={onRequestRemoval}>
-              {facts.dev ? "Unlink local copy…" : "Remove…"}
+              {facts.dev
+                ? m.marketplace_unlink_local_copy({}, { locale })
+                : m.marketplace_remove({}, { locale })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -91,8 +110,7 @@ export function MarketplaceDetailExtensionActions({
           className="text-form-label text-muted-foreground"
           data-testid="extension-dev-overlay-note"
         >
-          This project runs a local development copy. Turning it on or off and updating apply to the
-          published extension; open the version installed for all projects to manage them.
+          {m.marketplace_this_project_runs_a_local_development_copy_turning({}, { locale })}
         </p>
       ) : null}
     </div>
@@ -110,6 +128,8 @@ function EnabledSwitch({
   disabled: boolean;
   onCheckedChange: (enabled: boolean) => void;
 }) {
+  const locale = useLocale();
+
   const control = (
     <Switch
       aria-labelledby="marketplace-extension-enabled-label"
@@ -124,15 +144,15 @@ function EnabledSwitch({
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex" />}>{control}</TooltipTrigger>
       <TooltipContent>
-        Turning it on or off applies to the published extension, not this local development copy.
+        {m.marketplace_turning_it_on_or_off_applies_to_the({}, { locale })}
       </TooltipContent>
     </Tooltip>
   );
 }
 
-function extensionTrustWord(facts: ExtensionTrustFacts): string | null {
-  if (facts.dev) return "Local development copy";
-  if (facts.checksumVerified) return "Verified by CompozyOS";
-  if (facts.digestMatched) return "Integrity checked";
+function extensionTrustWord(facts: ExtensionTrustFacts, locale = getLocale()): string | null {
+  if (facts.dev) return m.marketplace_local_development_copy({}, { locale });
+  if (facts.checksumVerified) return m.marketplace_verified_by_compozyos({}, { locale });
+  if (facts.digestMatched) return m.marketplace_integrity_checked({}, { locale });
   return null;
 }

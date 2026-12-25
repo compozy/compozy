@@ -1,8 +1,10 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { ArrowRightLeft, Scaling } from "../../icons";
+import { ArrowRightLeft, RotateCcw, Scaling } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Slider } from "../slider";
@@ -61,10 +63,15 @@ export function ImageCompare({
   onValueChange,
   step = 5,
   showHeader = true,
-  ariaLabel = "Image comparison divider",
+  ariaLabel: providedAriaLabel,
   getValueText,
   className,
 }: ImageCompareProps) {
+  const locale = useLocale();
+  const ariaLabel =
+    providedAriaLabel === undefined
+      ? m.ui_controls_image_comparison_divider({}, { locale })
+      : providedAriaLabel;
   // Destructured so the compiler does not treat every field as part of the stage refs.
   const {
     percent,
@@ -93,7 +100,10 @@ export function ImageCompare({
   const valueText = (pct: number) =>
     getValueText
       ? getValueText(pct)
-      : `Showing ${Math.round(pct)}% of the ${before.label.toLowerCase()} image`;
+      : m.ui_controls_showing_of_the_image(
+          { value: Math.round(pct), label: before.label.toLowerCase() },
+          { locale }
+        );
 
   return (
     <div
@@ -127,8 +137,10 @@ export function ImageCompare({
         >
           <Scaling aria-hidden="true" className="size-3 shrink-0 text-subtle" />
           <span className="min-w-0 tabular-nums">
-            Sizes differ ({layout.beforeDimensionsLabel} vs {layout.afterDimensionsLabel}) · aligned
-            top left
+            {m.ui_controls_sizes_differ({}, { locale })}
+            {layout.beforeDimensionsLabel} {m.ui_controls_vs({}, { locale })}{" "}
+            {layout.afterDimensionsLabel}
+            {m.ui_controls_aligned_top_left({}, { locale })}
           </span>
         </div>
       ) : null}
@@ -153,11 +165,13 @@ export function ImageCompare({
         }}
       >
         <ImageCompareLayer
+          edge="right"
           heightPct={layout.afterHeightPct}
           onError={() => markFailed(after.src)}
           onLoad={handleAfterLoad}
           side={after}
           sizesDiffer={layout.sizesDiffer}
+          visiblePct={100 - percent}
           widthPct={layout.afterWidthPct}
         />
         <div
@@ -166,11 +180,13 @@ export function ImageCompare({
           style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
         >
           <ImageCompareLayer
+            edge="left"
             heightPct={layout.beforeHeightPct}
             onError={() => markFailed(before.src)}
             onLoad={handleBeforeLoad}
             side={before}
             sizesDiffer={layout.sizesDiffer}
+            visiblePct={percent}
             widthPct={layout.beforeWidthPct}
           />
         </div>
@@ -206,20 +222,23 @@ export function ImageCompare({
           tone="neutral"
           value={percent}
         />
+        {/* The slot stays at the center too, so the track keeps its length during a drag. */}
+        <span className="flex size-button-icon-xs shrink-0">
+          {roundedPct !== CENTER ? (
+            <Button
+              aria-label={m.ui_controls_center_comparison_divider({}, { locale })}
+              onClick={() => commitValue(CENTER)}
+              size="icon-xs"
+              type="button"
+              variant="quiet"
+            >
+              <RotateCcw aria-hidden="true" />
+            </Button>
+          ) : null}
+        </span>
         <span className="w-8 shrink-0 text-right text-micro text-muted-foreground tabular-nums">
           {roundedPct}%
         </span>
-        {roundedPct !== CENTER ? (
-          <Button
-            aria-label="Center comparison divider"
-            onClick={() => commitValue(CENTER)}
-            size="xs"
-            type="button"
-            variant="quiet"
-          >
-            50%
-          </Button>
-        ) : null}
       </div>
     </div>
   );

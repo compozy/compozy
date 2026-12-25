@@ -118,7 +118,7 @@ describe("createMCPAuthorizeLogic", () => {
     expect(store.getSnapshot().context).toMatchObject({
       phase: "failed",
       stage: "completion",
-      error: "Callback URL must be a complete HTTP or HTTPS URL.",
+      error: { kind: "invalidRedirect" },
     });
     expect(pendingExchange).not.toHaveBeenCalled();
   });

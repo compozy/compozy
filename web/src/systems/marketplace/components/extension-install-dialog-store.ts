@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import type { ExtensionInstallRequest } from "../types";
@@ -124,26 +126,33 @@ function enqueueInstall(
   requestId: number,
   execute: (request: ExtensionInstallRequest) => Promise<void>
 ) {
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      await execute(request);
-      trigger.installSucceeded({ requestId });
-    } catch (error) {
-      trigger.installFailed({
-        consentRequired: isExtensionConsentRequired(error),
-        error: installErrorMessage(error),
-        requestId,
-      });
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        await execute(request);
+        trigger.installSucceeded({ requestId });
+      } catch (error) {
+        trigger.installFailed({
+          consentRequired: isExtensionConsentRequired(error),
+          error: installErrorMessage(error),
+          requestId,
+        });
+      }
+    })();
   });
 }
 
 /** A failed joint install still names the dependencies it completed, since they stay installed. */
-function installErrorMessage(error: unknown): string {
+function installErrorMessage(error: unknown, locale = getLocale()): string {
   const message =
     error instanceof Error && error.message.trim() !== ""
       ? error.message
-      : "The extension could not be installed.";
+      : m.marketplace_the_extension_could_not_be_installed({}, { locale });
   const installed = marketplaceDependenciesInstalled(error);
-  return installed.length > 0 ? `${message} · Installed first: ${installed.join(", ")}` : message;
+  return installed.length > 0
+    ? m.marketplace_message_installed_first_value(
+        { message, value: installed.join(", ") },
+        { locale }
+      )
+    : message;
 }

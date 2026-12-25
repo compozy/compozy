@@ -64,5 +64,5 @@ func renameLocalComputer(cmd *cobra.Command, deps commandDeps, name string) erro
 }
 
 func renamedLine(old, name, id string) string {
-	return fmt.Sprintf("Renamed %s to %s (%s).", old, name, id)
+	return fmt.Sprintf(humanLabel("Renamed %s to %s (%s)."), old, name, id)
 }

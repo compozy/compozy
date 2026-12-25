@@ -14,6 +14,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -51,10 +52,17 @@ type HostedRegistry func() tools.Registry
 // Returning known=false keeps projection reads uncached.
 type HostedProjectionGeneration func(context.Context, tools.Scope) (generation string, known bool)
 
+// HostedResumeWaiter reports the exact successor of a run during an async answer.
+// A true third result and an empty run mean that the transfer failed.
+type HostedResumeWaiter func(
+	ctx context.Context, sessionID, originRun string,
+) (runID string, generation int64, transferred bool)
+
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
 	ComponentRenderer    ComponentRenderer
 	ActiveTurnID         func(context.Context, string, string, int64) string
+	AwaitResume          HostedResumeWaiter
 	Enabled              bool
 	BindNonceTTL         time.Duration
 	ExpectedBinary       string
@@ -69,8 +77,10 @@ type HostedConfig struct {
 
 	// ProjectionChanges returns a channel closed by the next daemon epoch advance; streams block on it.
 	ProjectionChanges func() <-chan struct{}
-	// StreamRefresh is the projection stream fallback re-read interval; zero selects
-	// HostedProjectionFallbackRefresh.
+	// ProjectionFailed runs when the first tool list of a started agent could not be built.
+	ProjectionFailed func(ctx context.Context, sessionID string)
+	// StreamRefresh is the projection stream fallback re-read interval during a run; zero selects
+	// HostedProjectionFallbackRefresh. A stream without a run waits longer.
 	StreamRefresh time.Duration
 }
 
@@ -78,6 +88,7 @@ type HostedConfig struct {
 type HostedService struct {
 	componentRenderer ComponentRenderer
 	activeTurnID      func(context.Context, string, string, int64) string
+	awaitResume       HostedResumeWaiter
 	mu                sync.Mutex
 
 	enabled              bool
@@ -88,18 +99,23 @@ type HostedService struct {
 	projectionGeneration HostedProjectionGeneration
 	projectionEpoch      func() uint64
 	projectionChanges    func() <-chan struct{}
+	projectionFailed     func(ctx context.Context, sessionID string)
 	streamRefresh        time.Duration
 	logger               *slog.Logger
 	now                  func() time.Time
 	nonceReader          func([]byte) error
+	peerAlive            func(pid int) bool
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
 	projectionCache    hostedProjectionCache
 	sharedProjections  hostedSharedProjectionCache
+	snapshotEncodings  hostedSnapshotEncodings
 	projectionListings hostedProjectionListings
 	// bindReleases wakes projection streams when binds are released so they end promptly.
 	bindReleases changeSignal
+	// observationSlots bounds concurrent projection observations; nil leaves them unbounded.
+	observationSlots chan struct{}
 }
 
 // HostedLaunchRequest describes one session-bound MCP launch.
@@ -109,6 +125,7 @@ type HostedLaunchRequest struct {
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
+	WorktreeID  string
 	AgentName   string
 }
 
@@ -136,6 +153,7 @@ type HostedProjectionResponse struct {
 
 // HostedCallRequest invokes one hosted MCP tool through the registry.
 type HostedCallRequest struct {
+	routedBy           tools.ToolID
 	DiscoverTools      bool            `json:"discover_tools,omitempty"`
 	ReportWaitProgress bool            `json:"report_wait_progress,omitempty"`
 	BindID             string          `json:"bind_id"`
@@ -147,7 +165,9 @@ type HostedCallRequest struct {
 
 // HostedCallResponse carries the canonical registry result envelope.
 type HostedCallResponse struct {
-	afterResponse func()
+	EffectiveToolID    tools.ToolID `json:"effective_tool_id,omitempty"`
+	RequiresStructured bool         `json:"requires_structured,omitempty"`
+	afterResponse      func()
 
 	Result            tools.ToolResult `json:"result"`
 	DiscoveredToolIDs []tools.ToolID   `json:"discovered_tool_ids,omitempty"`
@@ -166,6 +186,7 @@ type hostedLaunchRecord struct {
 	sessionID        string
 	profileID        string
 	workspaceID      string
+	worktreeID       string
 	agentName        string
 	automation       bool
 	nonceHash        string
@@ -177,6 +198,7 @@ type hostedLaunchRecord struct {
 	everBound        bool
 	correlationID    string
 	runID            string
+	lastRunID        string
 	generation       int64
 	bindID           string
 	// runTrace lives exactly as long as runID: set by BindRun, moved to last by ReleaseRun.
@@ -195,6 +217,7 @@ type hostedBindRecord struct {
 	sessionID         string
 	profileID         string
 	workspaceID       string
+	worktreeID        string
 	agentName         string
 	automation        bool
 	expectedBin       string
@@ -202,8 +225,13 @@ type hostedBindRecord struct {
 	createdAt         time.Time
 	correlationID     string
 	runID             string
+	lastRunID         string
 	generation        int64
 	runTrace          hostedRunTrace
+	// runStarts wakes the projection stream of this bind; record clones share it.
+	runStarts *changeSignal
+	// flight is the first projection of this bind until its proxy confirms the bind.
+	flight *hostedBindFlight
 }
 
 // NewHostedService builds a hosted MCP lifecycle service.
@@ -235,6 +263,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	return &HostedService{
 		componentRenderer:    cfg.ComponentRenderer,
 		activeTurnID:         cfg.ActiveTurnID,
+		awaitResume:          cfg.AwaitResume,
 		enabled:              cfg.Enabled,
 		bindNonceTTL:         ttl,
 		expectedBinary:       expected,
@@ -243,13 +272,16 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		projectionGeneration: cfg.ProjectionGeneration,
 		projectionEpoch:      cfg.ProjectionEpoch,
 		projectionChanges:    cfg.ProjectionChanges,
+		projectionFailed:     cfg.ProjectionFailed,
 		streamRefresh:        cfg.StreamRefresh,
 		logger:               cfg.Logger,
 		now:                  now,
 		nonceReader:          nonceReader,
+		peerAlive:            procutil.Alive,
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),
+		observationSlots:     make(chan struct{}, hostedConcurrentObservations),
 	}, nil
 }
 
@@ -279,6 +311,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		sessionID:     sessionID,
 		profileID:     strings.TrimSpace(req.ProfileID),
 		workspaceID:   strings.TrimSpace(req.WorkspaceID),
+		worktreeID:    strings.TrimSpace(req.WorktreeID),
 		agentName:     strings.TrimSpace(req.AgentName),
 		automation:    req.Automation,
 		nonceHash:     tokenHash(nonce),

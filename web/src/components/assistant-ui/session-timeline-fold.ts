@@ -8,14 +8,15 @@
 // errors) never fold. This is a pure view over the `SessionRow` list produced by
 // the base derivation.
 
+import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import { formatDuration } from "@compozy/ui";
 
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import {
   isSessionErrorEvent,
   isFileMutationUnverifiedEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
-import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { aggregateChangedFiles } from "./session-timeline-changed-files";
@@ -35,7 +36,8 @@ import {
 export function foldSettledTurns(
   rows: readonly SessionRow[],
   options: DeriveSessionRowsOptions,
-  recordedTimes: ReadonlyMap<string, readonly number[]> = new Map()
+  recordedTimes: ReadonlyMap<string, readonly number[]> = new Map(),
+  locale: Locale
 ): SessionRow[] {
   const folded: SessionRow[] = [];
   // A live child can sit beyond a row from another turn. Its spawning turn's
@@ -57,7 +59,7 @@ export function foldSettledTurns(
       group.push(rows[index]!);
       index += 1;
     }
-    folded.push(...foldTurnGroup(turnId, group, options, recordedTimes.get(turnId) ?? []));
+    folded.push(...foldTurnGroup(turnId, group, options, recordedTimes.get(turnId) ?? [], locale));
     const changedFiles = liveSubagentTurns.has(turnId)
       ? null
       : changedFilesRowForTurn(turnId, group, options);
@@ -108,7 +110,8 @@ function foldTurnGroup(
   turnId: string,
   group: SessionRow[],
   options: DeriveSessionRowsOptions,
-  recordedTimes: readonly number[]
+  recordedTimes: readonly number[],
+  locale: Locale
 ): SessionRow[] {
   if (group.length === 0) {
     return group;
@@ -142,17 +145,52 @@ function foldTurnGroup(
     return group;
   }
 
-  const duration = turnDurationMs(group, recordedTimes);
-  const counts = summarizeToolGroup(collectTurnToolParts(rowsInsideFold))?.label ?? null;
+  const endedAtMs = options.turnOutcomes?.get(turnId)?.endedAtMs;
+  const duration = turnDurationMs(
+    group,
+    endedAtMs == null ? recordedTimes : [...recordedTimes, endedAtMs]
+  );
+  const summary = summarizeToolGroup(collectTurnToolParts(rowsInsideFold), locale);
+  const outcomeSuffixes = summary
+    ? [
+        ...(summary.declinedCount
+          ? [
+              m.web_chat_declined_count(
+                { count: summary.declinedCount.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
+          : []),
+        ...(summary.timedOutCount
+          ? [
+              m.web_chat_timed_out_count(
+                { count: summary.timedOutCount.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
+          : []),
+        ...(summary.canceledCount
+          ? [
+              m.web_chat_canceled_count(
+                { count: summary.canceledCount.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
+          : []),
+      ]
+    : [];
+  const counts = summary
+    ? [summary.label, ...outcomeSuffixes].filter(Boolean).join(" · ") || null
+    : null;
   const foldRow: SessionTurnFoldRow = {
     kind: "turn-fold",
     id: `turn-fold:${turnId}`,
     turnId,
-    label: foldLabel(cause, duration, counts),
+    label: foldLabel(cause, duration, counts, locale),
     durationMs: duration ?? 0,
     cause,
     counts,
-    open: cause === "stopped" || cause === "failed",
+    open: cause === "stopped" || cause === "session_stopped" || cause === "failed",
     // The fold's own sentence already carries the counts: inside it the settled
     // tool-only calls read as their ToolCallRows. Mixed work retains its ordered disclosure
     // (task_07 VC-05 open body).
@@ -228,24 +266,38 @@ function isPersistentTurnRow(row: SessionRow): boolean {
 function foldLabel(
   cause: SessionTurnFoldCause,
   durationMs: number | null,
-  counts: string | null
+  counts: string | null,
+  locale: Locale
 ): string {
   const duration = durationMs != null ? formatDuration(Math.max(1_000, durationMs)) : null;
   switch (cause) {
     case "stopped":
-      return duration ? `You stopped after ${duration}` : "You stopped this response";
+      return duration
+        ? m.web_chat_you_stopped_after_duration({ duration }, { locale })
+        : m.web_chat_you_stopped_this_response({}, { locale });
+    case "session_stopped":
+      return duration
+        ? m.web_chat_stopped_after_duration({ duration }, { locale })
+        : m.web_chat_session_stopped({}, { locale });
     case "failed":
-      return duration ? `Failed after ${duration}` : "Failed";
+      return duration
+        ? m.web_chat_failed_after_duration({ duration }, { locale })
+        : m.web_chat_failed({}, { locale });
     case "steer_fallback":
       return [
-        duration ? `Interrupted after ${duration}` : "Interrupted",
-        "replaced by your steer",
+        duration
+          ? m.web_chat_interrupted_after_duration({ duration }, { locale })
+          : m.web_chat_interrupted({}, { locale }),
+        m.web_chat_replaced_by_your_steer({}, { locale }),
         ...(counts ? [counts] : []),
       ].join(" · ");
     case "settled":
-      return [duration ? `Worked for ${duration}` : "Worked", ...(counts ? [counts] : [])].join(
-        " · "
-      );
+      return [
+        duration
+          ? m.web_chat_worked_for_duration({ duration }, { locale })
+          : m.web_chat_worked({}, { locale }),
+        ...(counts ? [counts] : []),
+      ].join(" · ");
   }
 }
 
@@ -256,7 +308,11 @@ function turnFoldCause(
 ): SessionTurnFoldCause {
   if (options.failedTurnIds?.has(turnId)) return "failed";
   if (options.supersededTurnIds?.has(turnId)) return "steer_fallback";
-  if (turnGroupIsInterrupted(group, turnId, options.interruptedTurnIds)) return "stopped";
+  if (turnGroupIsInterrupted(group, turnId, options.interruptedTurnIds)) {
+    const stop = options.turnOutcomes?.get(turnId)?.sessionStop;
+    if (stop === "failure") return "failed";
+    return stop === "other" ? "session_stopped" : "stopped";
+  }
   return "settled";
 }
 

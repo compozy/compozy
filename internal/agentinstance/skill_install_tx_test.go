@@ -140,8 +140,13 @@ var errSkillTestChanged = errors.New("live skill changed")
 
 func newSkillTxFixture(t *testing.T) *skillTxFixture {
 	t.Helper()
+	// Conflict records use canonical paths even when the temporary directory is an alias.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &skillTxFixture{
-		root:     filepath.Join(t.TempDir(), "skills"),
+		root:     filepath.Join(dir, "skills"),
 		instance: Instance{ID: "inst-a", ProfileID: "prof-a", WorkspaceID: "ws_a", AgentName: "release-watch"},
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -67,7 +66,7 @@ func (c *daemonClient) WatchWindowManager(
 		if response != nil {
 			return readAndCloseStreamHandshakeError(response)
 		}
-		return fmt.Errorf("cli: dial window-manager stream: %w", err)
+		return wrapCLIError("cli: dial window-manager stream", err)
 	}
 
 	cancelCloseErr := make(chan error, 1)
@@ -82,7 +81,7 @@ func (c *daemonClient) WatchWindowManager(
 			closeErr = <-cancelCloseErr
 		}
 		if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-			closeErr = fmt.Errorf("cli: close window-manager stream: %w", closeErr)
+			closeErr = wrapCLIError("cli: close window-manager stream", closeErr)
 		} else {
 			closeErr = nil
 		}
@@ -99,13 +98,13 @@ func validateWindowManagerWatch(
 	handlers WindowManagerStreamHandlers,
 ) error {
 	if ctx == nil {
-		return errors.New("cli: window-manager watch context is required")
+		return cliErrorf("cli: window-manager watch context is required")
 	}
 	if handlers.Snapshot == nil || handlers.Event == nil {
-		return errors.New("cli: window-manager watch handlers are required")
+		return cliErrorf("cli: window-manager watch handlers are required")
 	}
 	if clientID != nil && handlers.Client == nil {
-		return errors.New("cli: window-manager client watch handler is required")
+		return cliErrorf("cli: window-manager client watch handler is required")
 	}
 	return nil
 }
@@ -114,7 +113,7 @@ func readAndCloseStreamHandshakeError(response *http.Response) error {
 	apiErr := readAPIError(response)
 	closeErr := response.Body.Close()
 	if closeErr != nil {
-		closeErr = fmt.Errorf("cli: close stream handshake response: %w", closeErr)
+		closeErr = wrapCLIError("cli: close stream handshake response", closeErr)
 	}
 	return errors.Join(apiErr, closeErr)
 }
@@ -131,7 +130,7 @@ func readWindowManagerFrames(
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
-			return fmt.Errorf("cli: read window-manager stream: %w", err)
+			return wrapCLIError("cli: read window-manager stream", err)
 		}
 		if err := reader.handle(payload); err != nil {
 			return err
@@ -151,7 +150,7 @@ func (r *windowManagerFrameReader) handle(payload []byte) error {
 		Type string `json:"type"`
 	}
 	if err := json.Unmarshal(payload, &envelope); err != nil {
-		return fmt.Errorf("cli: decode window-manager frame: %w", err)
+		return wrapCLIError("cli: decode window-manager frame", err)
 	}
 	switch strings.TrimSpace(envelope.Type) {
 	case contract.WindowManagerFrameSnapshot:
@@ -162,7 +161,7 @@ func (r *windowManagerFrameReader) handle(payload []byte) error {
 		}
 		var frame contract.WindowManagerEventFrame
 		if err := json.Unmarshal(payload, &frame); err != nil {
-			return fmt.Errorf("cli: decode window-manager event: %w", err)
+			return wrapCLIError("cli: decode window-manager event", err)
 		}
 		return r.handlers.Event(frame)
 	case contract.WindowManagerFrameClient:
@@ -172,11 +171,11 @@ func (r *windowManagerFrameReader) handle(payload []byte) error {
 	case contract.WindowManagerFrameError:
 		var frame contract.WindowManagerErrorFrame
 		if err := json.Unmarshal(payload, &frame); err != nil {
-			return fmt.Errorf("cli: decode window-manager error: %w", err)
+			return wrapCLIError("cli: decode window-manager error", err)
 		}
 		return &windowManagerAPIError{statusCode: http.StatusConflict, payload: frame.Error}
 	default:
-		return fmt.Errorf("cli: unsupported window-manager frame %q", envelope.Type)
+		return cliErrorf("cli: unsupported window-manager frame %q", envelope.Type)
 	}
 }
 
@@ -184,16 +183,16 @@ func (r *windowManagerFrameReader) requireSnapshot(kind string) error {
 	if r.snapshotReceived {
 		return nil
 	}
-	return fmt.Errorf("cli: window-manager %s arrived before snapshot", kind)
+	return cliErrorf("cli: window-manager %s arrived before snapshot", kind)
 }
 
 func (r *windowManagerFrameReader) handleSnapshot(payload []byte) error {
 	if r.snapshotReceived {
-		return errors.New("cli: window-manager stream sent more than one snapshot")
+		return cliErrorf("cli: window-manager stream sent more than one snapshot")
 	}
 	var frame contract.WindowManagerSnapshotFrame
 	if err := json.Unmarshal(payload, &frame); err != nil {
-		return fmt.Errorf("cli: decode window-manager snapshot: %w", err)
+		return wrapCLIError("cli: decode window-manager snapshot", err)
 	}
 	r.snapshotReceived = true
 	return r.handlers.Snapshot(frame)
@@ -204,11 +203,11 @@ func (r *windowManagerFrameReader) handleClient(payload []byte) error {
 		return err
 	}
 	if r.handlers.Client == nil {
-		return errors.New("cli: window-manager stream sent an unexpected client frame")
+		return cliErrorf("cli: window-manager stream sent an unexpected client frame")
 	}
 	var frame contract.WindowManagerClientFrame
 	if err := json.Unmarshal(payload, &frame); err != nil {
-		return fmt.Errorf("cli: decode window-manager client frame: %w", err)
+		return wrapCLIError("cli: decode window-manager client frame", err)
 	}
 	return r.handlers.Client(frame)
 }

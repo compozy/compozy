@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -91,6 +92,64 @@ func TestCredentialResolverIT036(t *testing.T) {
 		if _, err := resolver.resolve(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("resolve(canceled) error = %v, want context.Canceled", err)
 		}
+	})
+
+	t.Run("Should share a running gh lookup and never keep its result", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan string)
+			var ghCalls atomic.Int32
+			provider := &Provider{credentials: credentialResolver{
+				getenv:   func(string) string { return "" },
+				lookPath: func(string) (string, error) { return "/usr/bin/gh", nil },
+				runGH: func(ctx context.Context, _ string) ([]byte, error) {
+					ghCalls.Add(1)
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case token := <-release:
+						return []byte(token), nil
+					}
+				},
+			}}
+			defer provider.closeBatches()
+
+			type result struct {
+				value credential
+				err   error
+			}
+			ask := func(ctx context.Context) <-chan result {
+				answer := make(chan result, 1)
+				go func() {
+					value, err := provider.sharedCredential(ctx)
+					answer <- result{value, err}
+				}()
+				synctest.Wait()
+				return answer
+			}
+			// The caller that started the lookup leaves, and its siblings still get the token.
+			firstCtx, cancelFirst := context.WithCancel(t.Context())
+			first, second, third := ask(firstCtx), ask(t.Context()), ask(t.Context())
+			cancelFirst()
+			if got := <-first; !errors.Is(got.err, context.Canceled) {
+				t.Fatalf("canceled caller = %#v, want context.Canceled", got)
+			}
+			release <- "token-1"
+			for _, answer := range []<-chan result{second, third} {
+				if got := <-answer; got.err != nil || got.value.token != "token-1" {
+					t.Fatalf("shared lookup = %#v, want token-1", got)
+				}
+			}
+			if calls := ghCalls.Load(); calls != 1 {
+				t.Fatalf("gh calls = %d, want 1 for 3 concurrent requests", calls)
+			}
+
+			next := ask(t.Context())
+			release <- "token-2"
+			if got := <-next; got.err != nil || got.value.token != "token-2" || ghCalls.Load() != 2 {
+				t.Fatalf("later lookup = %#v after %d gh calls, want token-2 from a new call", got, ghCalls.Load())
+			}
+		})
 	})
 }
 
@@ -766,6 +825,40 @@ func TestProvider(t *testing.T) {
 		}
 	})
 
+	t.Run("Should say why GitHub refused a pull request as invalid", func(t *testing.T) {
+		t.Parallel()
+		secret := "ghp_" + strings.Repeat("a1B2", 9)
+		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				writeJSON(t, w, http.StatusOK, []pullPayload{})
+				return
+			}
+			writeJSON(t, w, http.StatusUnprocessableEntity, map[string]any{
+				"message": "Validation Failed",
+				"errors": []any{
+					map[string]string{"resource": "PullRequest", "field": "base", "code": "invalid"},
+					map[string]string{"code": "custom", "message": "No commits between main and feature/exit"},
+					"Head was refused with " + secret,
+				},
+			})
+		})
+		defer closeServer()
+		_, err := provider.CreatePR(t.Context(), createRequest())
+		if err == nil {
+			t.Fatal("CreatePR(invalid) error = nil, want the refusal")
+		}
+		for _, want := range []string{
+			"status 422", "Validation Failed", "base invalid", "No commits between main and feature/exit",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("CreatePR(invalid) error = %q, want %q", err, want)
+			}
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Error("CreatePR(invalid) error kept a credential")
+		}
+	})
+
 	t.Run("Should reject an empty successful pull request response", func(t *testing.T) {
 		t.Parallel()
 		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
@@ -1431,6 +1524,89 @@ func TestProviderGraphQL(t *testing.T) {
 		got, err := provider.Status(t.Context(), graphTopicRequest())
 		if err != nil || got.Checks == nil || checkCalls.Load() != 1 {
 			t.Fatalf("checks = %+v err = %v calls = %d", got.Checks, err, checkCalls.Load())
+		}
+	})
+	t.Run("Should leave out canceled checks only when a newer workflow run replaced them", func(t *testing.T) {
+		t.Parallel()
+		check := func(name, conclusion, event string, run int) string {
+			return fmt.Sprintf(`{"name":%q,"conclusion":%q,"status":"COMPLETED","checkSuite":{"workflowRun":`+
+				`{"event":%q,"runNumber":%d,"workflow":{"id":"ci"}}}}`, name, conclusion, event, run)
+		}
+		canceled := check("test", graphCheckCancelled, "pull_request", 1)
+		for _, testCase := range []struct {
+			name, conclusions string
+			nodes             []string
+			total             int
+			detail            string
+			want              extensioncontract.ForgeChecks
+		}{
+			{
+				name:        "replaced run",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
+				want: extensioncontract.ForgeChecks{State: "passing", Passed: 1},
+			},
+			{
+				name:        "failure in the newest run",
+				conclusions: "FAILURE", nodes: []string{canceled, check("lint", "FAILURE", "pull_request", 2)},
+				want: extensioncontract.ForgeChecks{State: "failing", Failed: 1, FailedNames: []string{"lint"}},
+			},
+			{
+				name:        "canceled newest run",
+				conclusions: "SUCCESS", nodes: []string{check("test", "SUCCESS", "pull_request", 0), canceled},
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
+				name:        "run of another event",
+				conclusions: "SUCCESS",
+				nodes: []string{
+					check("test", graphCheckCancelled, "push", 1), check("test", "SUCCESS", "push", 2),
+				},
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
+				name:        "more checks than the page limit",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)}, total: 600,
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 599, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
+				name:        "token without access to workflow runs",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
+				detail: `{"data":{"repository":null},"errors":[{"type":"FORBIDDEN"}]}`,
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+		} {
+			provider, closeServer := graphServer(t, func(query string, _ map[string]any) string {
+				if !strings.Contains(query, "$oid") {
+					return `{"data":{"repository":{"pullRequest":{}}}}`
+				}
+				if testCase.detail != "" && strings.Contains(query, "workflowRun") {
+					return testCase.detail
+				}
+				total := max(testCase.total, len(testCase.nodes))
+				return fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
+					`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
+					`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
+					total, testCase.conclusions, total-1, graphCheckCancelled,
+					strings.Join(testCase.nodes, ","), total > len(testCase.nodes))
+			})
+			got, err := provider.Status(t.Context(), graphTopicRequest())
+			closeServer()
+			if err != nil || got.Checks == nil {
+				t.Fatalf("%s: checks = %+v err = %v", testCase.name, got.Checks, err)
+			}
+			if got.Checks.State != testCase.want.State || got.Checks.Passed != testCase.want.Passed ||
+				got.Checks.Failed != testCase.want.Failed || got.Checks.Pending != 0 ||
+				!slices.Equal(got.Checks.FailedNames, testCase.want.FailedNames) {
+				t.Fatalf("%s: checks = %+v, want %+v", testCase.name, *got.Checks, testCase.want)
+			}
 		}
 	})
 	t.Run("Should map submitted reviews and unresolved threads", func(t *testing.T) {

@@ -1,7 +1,11 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { GitBranchIcon, GitPullRequestIcon } from "@compozy/ui/icons";
 import { useId, useState } from "react";
 
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogContent,
@@ -19,7 +23,7 @@ import {
   Textarea,
 } from "@compozy/ui";
 
-import type { WorktreeExitLadder } from "../lib/worktree-exit-ladder";
+import { forgeActionLabel, type WorktreeExitLadder } from "../lib/worktree-exit-ladder";
 import type { WorktreeExitPlanPayload } from "../types";
 import { toWorktreePrDialogModel } from "../lib/worktree-pr-rows";
 import {
@@ -40,6 +44,8 @@ interface WorktreePrDialogProps {
    */
   prefill?: NonNullable<WorktreeExitPlanPayload["pr_prefill"]>;
   submittingKey?: WorktreePrActionKey;
+  /** Why the daemon refused to start the action. The typed text stays for a new try. */
+  error?: string;
   onSubmit: (row: WorktreePrActionRow, fields: { title: string; body: string }) => void;
 }
 
@@ -60,10 +66,13 @@ export function WorktreePrDialog({
   ladder,
   prefill,
   submittingKey,
+  error,
   onSubmit,
 }: WorktreePrDialogProps) {
+  const locale = useLocale();
+
   const fieldId = useId();
-  const model = toWorktreePrDialogModel(ladder);
+  const model = toWorktreePrDialogModel(ladder, locale);
   const [title, setTitle] = useState(prefill?.title ?? "");
   const [body, setBody] = useState(prefill?.body ?? "");
 
@@ -74,11 +83,16 @@ export function WorktreePrDialog({
   const showBody = model.mode === "create" || Boolean(model.blockedReason);
   const headerTitle =
     model.mode === "existing" && prNumber != null
-      ? `${requestNoun} #${prNumber} is already open`
-      : (ladder.forge?.open_action_label ?? "Open in browser");
+      ? m.workspace_request_noun_pr_number_is_already_open(
+          { request_noun: requestNoun, pr_number: prNumber },
+          { locale }
+        )
+      : ladder.forge
+        ? forgeActionLabel(ladder.forge.provider, "open_pr", ladder.forge.open_action_label, locale)
+        : m.workspace_open_in_browser({}, { locale });
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog disablePointerDismissal onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className={`${showBody ? "grid-rows-[auto_minmax(6rem,1fr)_auto]" : "grid-rows-[auto_auto]"} ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-blocked={model.blockedReason ? "" : undefined}
@@ -99,25 +113,29 @@ export function WorktreePrDialog({
             {model.mode === "create" ? (
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor={`${fieldId}-title`}>Title</FieldLabel>
+                  <FieldLabel htmlFor={`${fieldId}-title`}>
+                    {m.workspace_pr_title({}, { locale })}
+                  </FieldLabel>
                   <Input
                     dir="auto"
                     disabled={Boolean(submittingKey)}
                     id={`${fieldId}-title`}
                     maxLength={300}
                     onChange={event => setTitle(event.target.value)}
-                    placeholder="Title"
+                    placeholder={m.workspace_pr_title({}, { locale })}
                     value={title}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor={`${fieldId}-body`}>Description</FieldLabel>
+                  <FieldLabel htmlFor={`${fieldId}-body`}>
+                    {m.workspace_pr_description({}, { locale })}
+                  </FieldLabel>
                   <Textarea
                     dir="auto"
                     disabled={Boolean(submittingKey)}
                     id={`${fieldId}-body`}
                     onChange={event => setBody(event.target.value)}
-                    placeholder="Description"
+                    placeholder={m.workspace_pr_description({}, { locale })}
                     rows={5}
                     value={body}
                   />
@@ -131,6 +149,11 @@ export function WorktreePrDialog({
                 role="status"
                 title={model.blockedReason}
               />
+            ) : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+              </Alert>
             ) : null}
           </EntityDialogBody>
         ) : null}
@@ -170,7 +193,7 @@ export function WorktreePrDialog({
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.workspace_cancel({}, { locale })}
             </Button>
             <WorktreePrActionRows
               onSelect={row => onSubmit(row, { title, body })}

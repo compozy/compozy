@@ -207,6 +207,37 @@ func TestNextPromptPumpEventPrioritizesReadyRuntimeEvents(t *testing.T) {
 // TestPromptStreamsToRecorderAndNotifier verifies ordered durable output and live delivery across replay boundaries.
 func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 	t.Parallel()
+	t.Run("Should notify fast observers after the prompt releases its turn", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		var running, settled atomic.Bool
+		// Read each wake immediately. A subscriber must not depend on a slow queue.
+		h.manager.SetExtensionSessionCatalogObserver(func(event CatalogEvent) {
+			if event.SessionID != active.ID || event.Kind != CatalogEventUpserted {
+				return
+			}
+			info := active.Info()
+			if info.ActiveTurnID != "" && info.Prompting {
+				running.Store(true)
+			} else if running.Load() && info.ActiveTurnID == "" && !info.Prompting {
+				settled.Store(true)
+			}
+		})
+		defer h.manager.SetExtensionSessionCatalogObserver(nil)
+		out, err := h.manager.Prompt(t.Context(), active.ID, "notify on settlement")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, out)
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !settled.Load() {
+			t.Fatalf("catalog missed the settled session (running observed: %t)", running.Load())
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		readError   error
@@ -257,6 +288,39 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should poll less while catch-up waits and still deliver a late terminal", func(t *testing.T) {
+		t.Parallel()
+		// The fake clock measures the pauses without real waits.
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t)
+			session := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, session.ID) })
+			recorder := &promptDeliveryQueryRecorder{EventRecorder: session.recorderHandle()}
+			session.setRecorder(recorder)
+			out := make(chan acp.AgentEvent, 1)
+			go func() {
+				defer close(out)
+				h.manager.catchUpDurablePromptDelivery(t.Context(), session, "turn-slow-reader", 0, 0,
+					&transcript.SessionMessageCards{}, nil, false, out)
+			}()
+			time.Sleep(10 * promptDeliveryCatchUpMaxInterval)
+			if queries := recorder.queries.Load(); queries > 20 {
+				t.Fatalf("idle catch-up made %d queries in 10 maximum pauses, want at most 20", queries)
+			}
+			if err := h.manager.recordEvent(t.Context(), session, acp.AgentEvent{
+				Type: acp.EventTypeDone, TurnID: "turn-slow-reader",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			recorded := time.Now()
+			if event := <-out; event.Type != acp.EventTypeDone {
+				t.Fatalf("late event = %#v, want the terminal", event)
+			}
+			if waited := time.Since(recorded); waited > promptDeliveryCatchUpMaxInterval {
+				t.Fatalf("terminal arrived after %s, want at most %s", waited, promptDeliveryCatchUpMaxInterval)
+			}
+		})
+	})
 	t.Run("Should deliver a contiguous live terminal without catch-up queries", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -305,7 +369,7 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 			})
 		}
 		session.setRecorder(recorder)
-		delivery, err := h.manager.openDurablePromptDelivery(ctx, session, "subscription-turn")
+		delivery, err := h.manager.openDurablePromptDelivery(ctx, ctx, session, "subscription-turn")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,7 +414,7 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 			})
 		}
 		session.setRecorder(recorder)
-		delivery, err := h.manager.openDurablePromptDelivery(ctx, session, "terminal-window")
+		delivery, err := h.manager.openDurablePromptDelivery(ctx, ctx, session, "terminal-window")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -460,7 +524,7 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		delivery, err := h.manager.openDurablePromptDelivery(ctx, session, "later-turn")
+		delivery, err := h.manager.openDurablePromptDelivery(ctx, ctx, session, "later-turn")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -820,83 +884,115 @@ func TestPromptPersistenceFailureStopsSessionBeforeLiveDelivery(t *testing.T) {
 	}
 }
 
+// Invariant: a prompt deadline warns before the turn ends, and a turn that ends inside the cancel grace
+// keeps its session and its agent process. The forced stop belongs to a turn that does not end:
+// TestPromptActivitySupervisorPromptDeadlineStopsWithDeadlineDetail.
 func TestPromptDeadlineDeliversRuntimeWarningBeforeError(t *testing.T) {
 	t.Parallel()
 
-	// Keep the deadline and stop budgets while advancing blocked time virtually.
-	synctest.Test(t, func(t *testing.T) {
-		h := newHarness(t, WithSessionSupervision(compozyconfig.SessionSupervisionConfig{
-			ActivityHeartbeatInterval: time.Hour,
-			ProgressNotifyInterval:    0,
-			QuietAfter:                0,
-			StopGrace:                 0,
-			TimeoutCancelGrace:        2 * time.Second,
-			PromptDeadline:            20 * time.Millisecond,
-		}))
-		session := createSession(t, h)
-		t.Cleanup(func() {
-			if err := h.manager.Stop(
-				testutil.Context(t),
-				session.ID,
-			); err != nil &&
-				!errors.Is(err, ErrSessionNotFound) {
-				t.Errorf("Stop(%q) cleanup error = %v", session.ID, err)
-			}
-		})
+	for _, tc := range []struct {
+		name   string
+		answer acp.AgentEvent
+	}{
+		{
+			name: "Should keep the session active when the provider answers the deadline cancel with an error",
+			answer: acp.AgentEvent{
+				Type:  acp.EventTypeError,
+				Error: `{"code":-32603,"message":"Internal error","data":{"error":"context deadline exceeded"}}`,
+			},
+		},
+		{
+			name: "Should keep the session active when the agent ends the canceled turn inside the grace",
+			answer: acp.AgentEvent{
+				Type:             acp.EventTypeDone,
+				StopReason:       string(acp.PromptStopReasonCancelled),
+				PromptStopReason: acp.PromptStopReasonCancelled,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		source := make(chan acp.AgentEvent, 1)
-		var promptTurnID string
-		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			promptTurnID = req.TurnID
-			return source, nil
-		}
-		// The deadline issues the cancel under test; the cleanup stop ladder later
-		// sends a second cooperative cancel to the already-quiesced turn, which must
-		// not replay the provider error into the closed source.
-		var deadlineCancel sync.Once
-		h.driver.cancelHook = func(proc *fakeProcess) error {
-			deadlineCancel.Do(func() {
-				source <- acp.AgentEvent{
-					Type:      acp.EventTypeError,
-					SessionID: proc.handle.SessionID,
-					TurnID:    promptTurnID,
-					Timestamp: time.Now().UTC(),
-					Error:     `{"code":-32603,"message":"Internal error","data":{"error":"context deadline exceeded"}}`,
+			// Keep the deadline and stop budgets while advancing blocked time virtually.
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t, WithSessionSupervision(compozyconfig.SessionSupervisionConfig{
+					ActivityHeartbeatInterval: time.Hour,
+					ProgressNotifyInterval:    0,
+					QuietAfter:                0,
+					StopGrace:                 0,
+					TimeoutCancelGrace:        2 * time.Second,
+					PromptDeadline:            20 * time.Millisecond,
+				}))
+				session := createSession(t, h)
+				t.Cleanup(func() {
+					if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil &&
+						!errors.Is(err, ErrSessionNotFound) {
+						t.Errorf("Stop(%q) cleanup error = %v", session.ID, err)
+					}
+				})
+				proc := session.processHandle()
+
+				source := make(chan acp.AgentEvent, 1)
+				var prompts atomic.Int32
+				h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					if prompts.Add(1) == 1 {
+						return source, nil
+					}
+					next := make(chan acp.AgentEvent, 1)
+					next <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+					close(next)
+					return next, nil
 				}
-				close(source)
-			})
-			return nil
-		}
+				// Cleanup sends a second cooperative cancel, which must not answer the ended turn again.
+				var deadlineCancel sync.Once
+				h.driver.cancelHook = func(*fakeProcess) error {
+					deadlineCancel.Do(func() {
+						source <- tc.answer
+						close(source)
+					})
+					return nil
+				}
 
-		eventsCh, err := h.manager.Prompt(testutil.Context(t), session.ID, "long running")
-		if err != nil {
-			t.Fatalf("Prompt() error = %v", err)
-		}
-		events := collectEvents(t, eventsCh)
-		if got, want := len(events), 2; got != want {
-			t.Fatalf("Prompt() events = %d, want %d", got, want)
-		}
-		if got, want := events[0].Type, acp.EventTypeRuntimeWarning; got != want {
-			t.Fatalf("Prompt() first event type = %q, want %q", got, want)
-		}
-		if got, want := events[1].Type, acp.EventTypeError; got != want {
-			t.Fatalf("Prompt() second event type = %q, want %q", got, want)
-		}
-		if events[0].Runtime == nil || events[0].Runtime.DeadlineAt == nil {
-			t.Fatalf("Prompt() first runtime = %#v, want deadline payload", events[0].Runtime)
-		}
-		// The deadline cancels the turn in turn scope; the provider answers that cancel
-		// with a fatal transport error, so the session-scope ladder stops the process
-		// exactly once. Its cooperative phase may re-issue the cancel before the
-		// forced stop verifies exit, which the once-guarded hook above absorbs.
-		h.notifier.waitForStopped(t, session.ID)
-		if got := h.driver.cancelCalls; got < 1 {
-			t.Fatalf("driver cancel calls = %d, want at least 1", got)
-		}
-		if got := h.driver.stopCalls; got != 1 {
-			t.Fatalf("driver stop calls = %d, want 1", got)
-		}
-	})
+				eventsCh, err := h.manager.Prompt(testutil.Context(t), session.ID, "long running")
+				if err != nil {
+					t.Fatalf("Prompt() error = %v", err)
+				}
+				events := collectEvents(t, eventsCh)
+				if got, want := len(events), 2; got != want {
+					t.Fatalf("Prompt() events = %d, want %d", got, want)
+				}
+				if got, want := events[0].Type, acp.EventTypeRuntimeWarning; got != want {
+					t.Fatalf("Prompt() first event type = %q, want %q", got, want)
+				}
+				if events[0].Runtime == nil || events[0].Runtime.DeadlineAt == nil {
+					t.Fatalf("Prompt() first runtime = %#v, want deadline payload", events[0].Runtime)
+				}
+				if got, want := events[1].Type, tc.answer.Type; got != want {
+					t.Fatalf("Prompt() second event type = %q, want %q", got, want)
+				}
+
+				synctest.Wait() // The turn stop records its receipt after the turn output closes.
+				if current, ok := h.manager.Get(session.ID); !ok || current.Info().State != StateActive ||
+					current.processHandle() != proc {
+					t.Fatalf(
+						"session after the deadline = %#v (found %t), want active on the same process",
+						current,
+						ok,
+					)
+				}
+				if got := h.driver.stopCalls; got != 0 {
+					t.Fatalf("driver stop calls = %d, want 0", got)
+				}
+				followUp, err := h.manager.Prompt(testutil.Context(t), session.ID, "next message")
+				if err != nil {
+					t.Fatalf("Prompt(after deadline) error = %v", err)
+				}
+				if next := collectEvents(t, followUp); len(next) != 1 || next[0].Type != acp.EventTypeDone {
+					t.Fatalf("Prompt(after deadline) events = %#v, want one done event", next)
+				}
+			})
+		})
+	}
 }
 
 func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *testing.T) {
@@ -1873,6 +1969,54 @@ func TestCancelPrompt(t *testing.T) {
 		requireTranscriptMarker(t, h.manager, session.ID, transcript.MarkerPromptCancel)
 	})
 
+	t.Run("Should report a message stopped after its dispatch commit as not received", func(t *testing.T) {
+		t.Parallel()
+
+		preparing := make(chan struct{})
+		queueStore := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(queueStore), WithHookSet(fullHookSet(&spyHookDispatcher{
+			dispatchInputPreSubmitFn: func(
+				ctx context.Context,
+				payload hookspkg.InputPreSubmitPayload,
+			) (hookspkg.InputPreSubmitPayload, error) {
+				close(preparing)
+				<-ctx.Done()
+				return payload, ctx.Err()
+			},
+		})))
+		registerManagerInputQueueWorkspace(t, queueStore, h)
+		session := createSession(t, h)
+		registerManagerInputQueueSession(t, queueStore, h, session)
+		t.Cleanup(func() { reportSessionStop(t, h, session.ID) })
+
+		promptResult := make(chan error, 1)
+		go func() {
+			_, promptErr := h.manager.SendPrompt(testutil.Context(t), session.ID, SendPromptOpts{
+				Message: "stop me", MessageID: "stopped-message", IdempotencyKey: "stopped-key",
+			})
+			promptResult <- promptErr
+		}()
+		select {
+		case <-preparing:
+		case <-testutil.Context(t).Done():
+			t.Fatal("prompt preparation did not start")
+		}
+		canceled, err := h.manager.CancelPrompt(testutil.Context(t), session.ID)
+		if err != nil {
+			t.Fatalf("CancelPrompt() error = %v", err)
+		}
+		if promptErr := <-promptResult; !errors.Is(promptErr, store.ErrSessionPromptDispatchIndeterminate) {
+			t.Fatalf("SendPrompt() error = %v, want the committed message to stay settled", promptErr)
+		}
+		if _, err := h.manager.AwaitTurnQuiesced(testutil.Context(t), session.ID, canceled.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		marker := requireTranscriptMarker(t, h.manager, session.ID, transcript.MarkerPromptDropped)
+		if marker.Summary != promptStoppedSummary {
+			t.Fatalf("dropped marker summary = %q, want %q", marker.Summary, promptStoppedSummary)
+		}
+	})
+
 	t.Run("Should no-op when a prompting session loses its process handle", func(t *testing.T) {
 		t.Parallel()
 
@@ -2759,9 +2903,53 @@ func TestPromptSkillCommandsPreserveAuthoredTextAndExpandOnlyOperatorIngress(t *
 	}
 }
 
+// A refusal before the at-most-once boundary leaves the identity reserved, so a retry reaches the agent.
+func TestPromptSkillExpansionFailureKeepsMessageRetryable(t *testing.T) {
+	t.Parallel()
+
+	service := &promptCommandServiceStub{expandErr: commandpkg.ErrUnavailable}
+	queueStore := openManagerInputQueueStore(t)
+	h := newHarness(t, WithCommandService(service), WithSessionInputQueueStore(queueStore))
+	registerManagerInputQueueWorkspace(t, queueStore, h)
+	sess := createSession(t, h)
+	registerManagerInputQueueSession(t, queueStore, h, sess)
+	t.Cleanup(func() {
+		reportSessionStop(t, h, sess.ID)
+	})
+	opts := SendPromptOpts{
+		Message: "Please /review this change", MessageID: "skill-message", IdempotencyKey: "skill-key",
+		AllowCommands: true, Caller: PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+	}
+
+	_, err := h.manager.SendPrompt(testutil.Context(t), sess.ID, opts)
+	if !errors.Is(err, commandpkg.ErrUnavailable) || errors.Is(err, store.ErrSessionPromptDispatchIndeterminate) {
+		t.Fatalf("SendPrompt(missing skill) error = %v, want a refusal before the dispatch commit", err)
+	}
+	if got := len(managerPromptCalls(h)); got != 0 {
+		t.Fatalf("driver prompt calls after the refusal = %d, want 0", got)
+	}
+	for _, event := range readStoredEvents(t, sess) {
+		if strings.Contains(event.Content, transcript.MarkerPromptDropped) {
+			t.Fatalf("refused message left a dropped marker: %s", event.Content)
+		}
+	}
+
+	service.expandErr = nil
+	result, err := h.manager.SendPrompt(testutil.Context(t), sess.ID, opts)
+	if err != nil {
+		t.Fatalf("SendPrompt(retry) error = %v", err)
+	}
+	collectEvents(t, result.Events)
+	calls := managerPromptCalls(h)
+	if len(calls) != 1 || !strings.HasSuffix(calls[0].Message, opts.Message) {
+		t.Fatalf("driver prompt calls after the retry = %#v, want the message once", calls)
+	}
+}
+
 type promptCommandServiceStub struct {
 	catalogCalls int
 	expanded     []commandpkg.Invocation
+	expandErr    error
 }
 
 func (s *promptCommandServiceStub) Catalog(
@@ -2783,6 +2971,9 @@ func (s *promptCommandServiceStub) Expand(
 	invocations []commandpkg.Invocation,
 	message string,
 ) (string, error) {
+	if s.expandErr != nil {
+		return "", s.expandErr
+	}
 	s.expanded = append(s.expanded, invocations...)
 	return "VERIFIED REVIEW INSTRUCTIONS\n\n" + message, nil
 }
@@ -3536,7 +3727,7 @@ func TestCreateUsesConfiguredPermissionsForUserSessions(t *testing.T) {
 
 func TestCancelTurn(t *testing.T) {
 	t.Parallel()
-	t.Run("Should retain stopping when verified turn completion cannot be persisted", func(t *testing.T) {
+	t.Run("Should stop the session when verified turn completion cannot be persisted", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		session := createSession(t, h)
@@ -3570,13 +3761,58 @@ func TestCancelTurn(t *testing.T) {
 		if !errors.Is(err, writeErr) || !outcome.Quiesced {
 			t.Fatalf("physical quiescence and persistence failure = %#v, %v", outcome, err)
 		}
-		collectEvents(t, stream)
-		if session.Info().State != StateStopping ||
-			countEventType(readStoredEvents(t, session), eventspkg.SessionTurnQuiesced) != 0 {
-			t.Fatal("failed receipt released admission or claimed durable completion")
+		if state := session.Info().State; state == StateActive {
+			t.Fatal("failed receipt released admission")
 		}
-		if _, err := h.manager.Prompt(ctx, session.ID, "must not dispatch"); !errors.Is(err, ErrSessionNotActive) {
-			t.Fatalf("new work after receipt failure = %v", err)
+		collectEvents(t, stream)
+		waitForCondition(t, "a stop run ends the session", func() bool {
+			return session.Info().State == StateStopped
+		})
+		if got := countEventType(readStoredEvents(t, session), eventspkg.SessionTurnQuiesced); got != 0 {
+			t.Fatalf("durable turn completions = %d, want none after the failed receipt", got)
+		}
+	})
+
+	t.Run("Should keep the session active when the turn receipt fails once", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		session := createSession(t, h)
+		source := make(chan acp.AgentEvent)
+		closeSource := sync.OnceFunc(func() { close(source) })
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+		h.driver.cancelHook = func(*fakeProcess) error { closeSource(); return nil }
+		var fail atomic.Bool
+		fail.Store(true)
+		session.setRecorder(&terminalWriteFailingRecorder{
+			EventRecorder: session.recorderHandle(), fail: &fail, once: true,
+			writeErr: errors.New("database is locked"), eventType: eventspkg.SessionTurnQuiesced,
+		})
+		t.Cleanup(func() {
+			closeSource()
+			reportSessionStop(t, h, session.ID)
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		stream, err := h.manager.Prompt(ctx, session.ID, "cancel with one failed receipt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turnID := session.CurrentTurnID()
+		if err := h.manager.CancelTurn(ctx, session.ID, turnID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := h.manager.AwaitTurnQuiesced(ctx, session.ID, turnID); err != nil || !outcome.Quiesced {
+			t.Fatalf("AwaitTurnQuiesced() = %#v, %v, want a recorded completion", outcome, err)
+		}
+		collectEvents(t, stream)
+		if fail.Load() {
+			t.Fatal("the first receipt write did not fail")
+		}
+		if state := session.Info().State; state != StateActive {
+			t.Fatalf("session state = %q, want %q", state, StateActive)
+		}
+		if got := countEventType(readStoredEvents(t, session), eventspkg.SessionTurnQuiesced); got != 1 {
+			t.Fatalf("durable turn completions = %d, want 1", got)
 		}
 	})
 
@@ -4092,65 +4328,66 @@ func TestPromptBindFallbackChain(t *testing.T) {
 		}
 	})
 
-	t.Run("Should stop accepted Claude startup when hosted tools cannot bind", func(t *testing.T) {
-		t.Parallel()
-		h := newHarness(t)
-		bindErr := errors.New("hosted bind deadline expired")
-		hosted := &recordingHostedMCPLauncher{
-			bindErr: bindErr,
-			server:  compozyconfig.MCPServer{Name: "compozy-hosted-tools", Command: "/bin/compozy"},
-		}
-		h.manager = newManagerWithHarness(t, h, WithHostedMCPLauncher(hosted))
-		ledger := installFallbackAgent(t, h, codexRoute(h))
-		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i := range workspace.Agents {
-			if workspace.Agents[i].Name == "reviewer" {
-				workspace.Agents[i].Command = "claude-agent-acp"
+	for _, command := range []string{"claude-agent-acp", "node /npm/@agentclientprotocol/claude-agent-acp/dist/index.js"} {
+		t.Run("Should stop accepted Claude startup when hosted tools cannot bind via "+command, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			bindErr := errors.New("hosted bind deadline expired")
+			hosted := &recordingHostedMCPLauncher{
+				bindErr: bindErr,
+				server:  compozyconfig.MCPServer{Name: "compozy-hosted-tools", Command: "/bin/compozy"},
 			}
-		}
-		h.resolver.upsert(&workspace)
-		h.driver.startContextHook = func(ctx context.Context, opts acp.StartOpts, _ int) (*fakeProcess, error) {
-			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-accepted")
-			if opts.FinalizeStartup == nil {
+			h.manager = newManagerWithHarness(t, h, WithHostedMCPLauncher(hosted))
+			ledger := installFallbackAgent(t, h, codexRoute(h))
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range workspace.Agents {
+				if workspace.Agents[i].Name == "reviewer" {
+					workspace.Agents[i].Command = command
+				}
+			}
+			h.resolver.upsert(&workspace)
+			h.driver.startContextHook = func(ctx context.Context, opts acp.StartOpts, _ int) (*fakeProcess, error) {
+				proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-accepted")
+				if opts.FinalizeStartup == nil {
+					return proc, nil
+				}
+				_, _, err := opts.FinalizeStartup(ctx)
+				if err != nil {
+					// The ACP driver owns failed subprocess cleanup and returns no handle.
+					proc.exit()
+					return nil, acp.WrapAcceptedStart("acp-accepted", err)
+				}
 				return proc, nil
 			}
-			_, _, err := opts.FinalizeStartup(ctx)
-			if err != nil {
-				// The ACP driver owns failed subprocess cleanup and returns no handle.
-				proc.exit()
-				return nil, acp.WrapAcceptedStart("acp-accepted", err)
+			session := acceptFallbackReviewer(t, h)
+			_, err = h.manager.Prompt(t.Context(), session.ID, "review the diff")
+			if !errors.Is(err, bindErr) || !StartAccepted(err) {
+				t.Fatalf("Prompt() = %v, want accepted bind failure", err)
 			}
-			return proc, nil
-		}
-		session := acceptFallbackReviewer(t, h)
-		_, err = h.manager.Prompt(t.Context(), session.ID, "review the diff")
-		if !errors.Is(err, bindErr) || !StartAccepted(err) {
-			t.Fatalf("Prompt() = %v, want accepted bind failure", err)
-		}
-		if got := startCommands(h); len(got) != 1 {
-			t.Fatalf("start commands = %v, want no fallback after acceptance", got)
-		}
-		if rows := ledger.fallbackRows(); len(rows) != 0 {
-			t.Fatalf("fallback rows = %d, want zero", len(rows))
-		}
-		hosted.mu.Lock()
-		canceled := slices.Contains(hosted.cancels, session.ID)
-		waited := slices.Equal(hosted.waits, []string{session.ID})
-		hosted.mu.Unlock()
-		if !canceled || !waited {
-			t.Fatal("failed startup did not wait for and cancel its own hosted launch")
-		}
-		h.driver.mu.Lock()
-		prompts := len(h.driver.promptCalls)
-		h.driver.mu.Unlock()
-		if prompts != 0 || session.runtimeBindingSnapshot().process != nil {
-			t.Fatalf("prompts = %d, want no model prompt or committed runtime after failure", prompts)
-		}
-	})
-
+			if got := startCommands(h); len(got) != 1 {
+				t.Fatalf("start commands = %v, want no fallback after acceptance", got)
+			}
+			if rows := ledger.fallbackRows(); len(rows) != 0 {
+				t.Fatalf("fallback rows = %d, want zero", len(rows))
+			}
+			hosted.mu.Lock()
+			canceled := slices.Contains(hosted.cancels, session.ID)
+			waited := slices.Equal(hosted.waits, []string{session.ID})
+			hosted.mu.Unlock()
+			if !canceled || !waited {
+				t.Fatal("failed startup did not wait for and cancel its own hosted launch")
+			}
+			h.driver.mu.Lock()
+			prompts := len(h.driver.promptCalls)
+			h.driver.mu.Unlock()
+			if prompts != 0 || session.runtimeBindingSnapshot().process != nil {
+				t.Fatalf("prompts = %d, want no model prompt or committed runtime after failure", prompts)
+			}
+		})
+	}
 	t.Run("Should stop the chain when an attempt is accepted and then fails", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -4368,10 +4605,12 @@ func TestRequestCompaction(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should preserve the literal command against mutating input hooks", func(t *testing.T) {
+	t.Run("Should refuse a mutated maintenance command before dispatch", func(t *testing.T) {
 		t.Parallel()
+		var hookCalls atomic.Int32
 		dispatcher := &spyHookDispatcher{
 			dispatchInputPreSubmitFn: func(_ context.Context, payload hookspkg.InputPreSubmitPayload) (hookspkg.InputPreSubmitPayload, error) {
+				hookCalls.Add(1)
 				payload.Message = "hook instructions\n" + payload.Message
 				return payload, nil
 			},
@@ -4380,15 +4619,20 @@ func TestRequestCompaction(t *testing.T) {
 		session := createSession(t, h)
 		session.replaceAdvertisedCommands([]store.SessionAdvertisedCommand{{Name: "compact"}}, h.manager.now())
 		_, events, err := h.manager.RequestCompaction(t.Context(), session.ID)
-		if err != nil {
-			t.Fatal(err)
+		if !errors.Is(err, ErrCommandRewritten) {
+			t.Fatalf("RequestCompaction() error = %v, want command_rewritten", err)
 		}
-		collectEvents(t, events)
+		if events != nil {
+			t.Fatal("mutated maintenance command exposed a delivery stream")
+		}
+		if hookCalls.Load() != 1 {
+			t.Fatalf("pre-submit hook calls = %d, want 1", hookCalls.Load())
+		}
 		h.driver.mu.Lock()
-		request := h.driver.promptCalls[0]
+		calls := len(h.driver.promptCalls)
 		h.driver.mu.Unlock()
-		if request.Message != "/compact" || !request.Maintenance {
-			t.Fatalf("mutating hook changed maintenance=%#v", request)
+		if calls != 0 {
+			t.Fatalf("prompt calls = %d, want none for a rewritten maintenance command", calls)
 		}
 	})
 
@@ -5335,6 +5579,12 @@ func (r *promptDeliveryQueryRecorder) Query(ctx context.Context, query store.Eve
 		r.queryRead.Do(func() { err = r.afterQueryRead(ctx) })
 	}
 	return events, err
+}
+
+func (r *promptDeliveryQueryRecorder) AppendEventIfAbsent(
+	ctx context.Context, event store.SessionEvent,
+) (store.SessionEvent, bool, error) {
+	return r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
 }
 
 func (r *promptDeliveryQueryRecorder) RecordPersisted(

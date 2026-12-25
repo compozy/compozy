@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -109,6 +108,7 @@ func newProviderCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newProviderListCommand(deps))
 	cmd.AddCommand(newProviderModelsCommand(deps))
 	cmd.AddCommand(newProviderUsageCommand(deps))
+	cmd.AddCommand(newProviderAdapterCommand(deps))
 	return cmd
 }
 
@@ -317,13 +317,10 @@ func runACPProviderLogin(
 // failed readiness returns the ordinary CLI error envelope.
 func mapACPLoginError(methodID string, hasTimeout bool, err error) error {
 	if _, ok := errors.AsType[*acp.AuthMethodUnavailableError](err); ok {
-		return fmt.Errorf(
-			"provider auth: ACP method %q is not advertised as an agent method",
-			methodID,
-		)
+		return cliErrorf("provider auth: ACP method %q is not advertised as an agent method", methodID)
 	}
 	if hasTimeout && errors.Is(err, context.DeadlineExceeded) {
-		return errors.New("provider auth: ACP login timed out")
+		return cliErrorf("provider auth: ACP login timed out")
 	}
 	return err
 }
@@ -339,8 +336,9 @@ func providerAuthLoginTarget(
 		return providerAuthLoginTargetRecord{}, err
 	}
 	if provider.VertexEnabled() {
-		return providerAuthLoginTargetRecord{}, fmt.Errorf(
-			"cli: provider %q uses Vertex AI; configure vertex.api_key_ref for Express Mode or run gcloud auth application-default login for ADC",
+		return providerAuthLoginTargetRecord{}, cliErrorf(
+			"cli: provider %q uses Vertex AI; configure vertex.api_key_ref for Express Mode "+
+				"or run gcloud auth application-default login for ADC",
 			providerName,
 		)
 	}
@@ -353,7 +351,7 @@ func providerAuthLoginTarget(
 		return providerAuthLoginTargetRecord{}, providerMissingAuthLoginCommandError(providerName, provider)
 	}
 	if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
-		return providerAuthLoginTargetRecord{}, fmt.Errorf(
+		return providerAuthLoginTargetRecord{}, cliErrorf(
 			"cli: provider %q uses auth_mode %q; provider auth login only exposes native_cli login commands",
 			providerName,
 			provider.EffectiveAuthMode(),
@@ -389,12 +387,20 @@ func providerMissingNativeCLIError(
 	provider compozyconfig.ProviderConfig,
 	nativeCLI *providerNativeCLIStatusRecord,
 ) error {
+	if hint := providerauth.StandaloneAgyCommandHint(providerName, nativeCLI); hint != "" {
+		return &cliContextError{render: func(format OutputFormat) string {
+			if format == OutputHuman && usePortuguese() {
+				return "cli: " + providerNativeCLIMessage(providerName, hint)
+			}
+			return "cli: " + hint
+		}}
+	}
 	executable := authproviders.DescribeProviderLogin(
 		provider,
 		nativeCLI,
 		authproviders.Classification{},
 	).Executable
-	return fmt.Errorf(
+	return cliErrorf(
 		"cli: provider %q native CLI %q was not found on PATH; install it before retrying login",
 		providerName,
 		executable,
@@ -419,10 +425,10 @@ func providerACPLoginTarget(
 	}
 	parsed, err := providerauth.ParseCommand(command)
 	if err != nil {
-		return providerAuthLoginTargetRecord{}, fmt.Errorf(
-			"cli: provider %q command is not runnable: %w",
-			providerName,
+		return providerAuthLoginTargetRecord{}, wrapCLIError(
+			"cli: provider %q command is not runnable",
 			err,
+			providerName,
 		)
 	}
 	resolve := probeEnv.Normalize().ResolveCommand
@@ -437,11 +443,7 @@ func providerACPLoginTarget(
 				&providerNativeCLIStatusRecord{Command: parsed.Executable},
 			)
 		}
-		return providerAuthLoginTargetRecord{}, fmt.Errorf(
-			"cli: resolve provider %q executable: %w",
-			providerName,
-			err,
-		)
+		return providerAuthLoginTargetRecord{}, wrapCLIError("cli: resolve provider %q executable", err, providerName)
 	}
 	return providerAuthLoginTargetRecord{
 		ProviderName: providerName,

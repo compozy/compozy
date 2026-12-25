@@ -56,6 +56,51 @@ function makeComputer(overrides: Partial<ComputerPayload> = {}): ComputerPayload
 }
 
 describe("ssh-setup-view", () => {
+  it("localizes unavailable setup by code and preserves external SSH details", () => {
+    const status: ComputerSetupStatusPayload = {
+      setup_id: "error",
+      computer_id: null,
+      state: "failed",
+      step: "connect",
+      prompt: null,
+      error: {
+        code: "computer_ssh_setup_unavailable",
+        error: "SSH computer setup is unavailable.",
+      },
+    };
+    const input = {
+      status,
+      hostLabel: "host",
+      targetAddress: "deploy@host",
+      accountEmail: "a@example.com",
+    };
+    expect(
+      buildLiveSshSetupSteps(input, "pt-BR").find(step => step.id === "connect")?.caption
+    ).toBe("A configuração de computadores via SSH está indisponível.");
+    const busy: ComputerSetupStatusPayload = {
+      ...status,
+      step: "install",
+      error: { code: "ssh_install_busy", error: "Another install is running on this computer." },
+    };
+    for (const steps of [
+      buildLiveSshSetupSteps({ ...input, status: busy }, "pt-BR"),
+      buildLiveUpdateSteps(busy, "host", "pt-BR"),
+    ]) {
+      expect(steps.find(step => step.id === "install")?.caption).toBe(
+        "Outra instalação está em andamento neste computador. Tente novamente em alguns minutos."
+      );
+    }
+    const external = {
+      ...status,
+      error: { code: "ssh_connect_failed", error: "Connection refused" },
+    };
+    expect(
+      buildLiveSshSetupSteps({ ...input, status: external }, "pt-BR").find(
+        step => step.id === "connect"
+      )?.caption
+    ).toBe("Connection refused");
+  });
+
   it("formats non-22 known_hosts pin entries with brackets and builds the recovery command", () => {
     expect(formatKnownHostsPinEntry("10.0.0.42", 22)).toBe("10.0.0.42");
     expect(formatKnownHostsPinEntry("10.0.0.42", "2222")).toBe("[10.0.0.42]:2222");
@@ -231,6 +276,28 @@ describe("computer-view enrichments", () => {
     expect(linger.attentionReason?.command).toContain("loginctl enable-linger pedro");
   });
 
+  it("tells how to reconnect a computer that needs an SSH password in the language of the viewer", () => {
+    const computer = makeComputer({
+      status: "offline",
+      diagnosis: {
+        step: "route",
+        code: "ssh_auth_failed",
+        message: "This computer needs an SSH key or agent to reconnect.",
+        at: "2026-11-22T12:00:00Z",
+      },
+    });
+
+    for (const [locale, need] of [
+      ["en", "devbox needs an SSH key or agent"],
+      ["pt-BR", "devbox precisa de uma chave SSH"],
+    ] as const) {
+      const diagnosis = toComputerView(computer, {}, locale).diagnosis;
+      expect(diagnosis?.message).toContain(need);
+      expect(diagnosis?.steps.find(step => step.status === "failed")?.message).toContain(need);
+      expect(diagnosis?.whatToTry?.join(" ")).toContain("compozy computer update cmp_devbox");
+    }
+  });
+
   it("marks SSH host suggestions as alreadyAdded and maps remote host status", () => {
     const existing = makeComputer();
     const suggestion = toSSHHostSuggestionView(
@@ -261,5 +328,42 @@ describe("computer-view enrichments", () => {
     expect(local.hostedRouteEnabled).toBe(true);
     expect(local.hostedRouteState).toBe("ready");
     expect(local.hostedUrl).toBe("macbook-1a2b.compozy.run");
+  });
+
+  it("localizes the reason that stops remote access and keeps the daemon text of a new code", () => {
+    const view = (code: string, locale: "en" | "pt-BR") =>
+      toLocalComputerView(
+        undefined,
+        {
+          remote: {
+            enabled: true,
+            computer_id: "cmp_local",
+            name: "MacBook Pro",
+            control_link: "disconnected",
+            listener: "127.0.0.1:47823",
+            require_device_approval: false,
+            direct: { enabled: false },
+            diagnosis: { code, message: "Reason of the daemon" },
+            cloud_route: {
+              enabled: true,
+              hostname: null,
+              state: "retrying",
+              diagnosis: "Hosted route can't reach Cloudflare (port 7844 blocked)",
+              diagnosis_code: "hosted_port_blocked",
+            },
+            entitlement: null,
+          },
+        },
+        locale
+      );
+    const local = view("remote_port_in_use", "pt-BR");
+    expect(local.remoteError).toBe(
+      "Outro programa usa a porta do acesso remoto. Pare esse programa ou altere a porta em config.toml."
+    );
+    expect(local.hostedRouteState).toBe("unreachable");
+    expect(local.hostedRouteError).toBe(
+      "A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)"
+    );
+    expect(view("reason_of_a_newer_daemon", "en").remoteError).toBe("Reason of the daemon");
   });
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
@@ -55,5 +56,33 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 	for _, row := range picks {
 		result.Picks[row.Actor] = row.Count
 	}
+	dispositions, err := r.readQueries.CountScopedProposalDispositions(
+		ctx,
+		sqlcgen.CountScopedProposalDispositionsParams{ProfileID: profileID, WorkspaceID: workspaceID},
+	)
+	if err != nil {
+		return result, err
+	}
+	result.Dispositions = map[string]int64{}
+	for _, row := range dispositions {
+		result.Dispositions[row.State] = row.Count
+	}
+	previews, err := r.readQueries.CountScopedReadPreviews(ctx, sqlcgen.CountScopedReadPreviewsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return result, err
+	}
+	result.ReadPreviews = map[string]int64{}
+	for _, row := range previews {
+		result.ReadPreviews[row.ReadStatus] = row.Count
+	}
+	incomplete, err := r.readQueries.CountScopedIncompleteReads(ctx, sqlcgen.CountScopedIncompleteReadsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return result, err
+	}
+	result.IncompleteReads = incomplete + result.ReadPreviews[heartbeat.ReasonIncompleteRead]
 	return result, nil
 }

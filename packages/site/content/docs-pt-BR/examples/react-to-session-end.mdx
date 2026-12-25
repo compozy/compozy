@@ -1,0 +1,104 @@
+---
+title: Reação ao encerramento de uma sessão
+description: Detecte sessões que terminam com erro e peça a um agente que resuma cada uma. O evento aciona o gatilho sem agendamento nem requisição externa.
+maturity: shipped
+---
+
+## O que você vai criar
+
+Um observador que acompanha seu runtime continuamente. Quando uma sessão termina com erro, um agente analisa o que aconteceu e registra um resumo. Assim, a explicação da falha já estará disponível quando alguém consultar a sessão.
+
+Todo o processo ocorre no runtime. O observador do ciclo de vida da sessão publica `session.stopped`. O gatilho identifica o evento e inicia uma execução. Essa é a terceira forma de iniciar trabalho no CompozyOS, além dos agendamentos (jobs) e das requisições recebidas (webhooks).
+
+Use esse exemplo para reagir a um evento que o runtime já detecta, sem fazer consultas periódicas.
+
+## O artefato
+
+```toml title="config.toml"
+[[automation.triggers]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "summarize-failed-sessions"
+event = "session.stopped"
+agent = "summarizer"
+prompt = "Summarize session {{ index .Data \"session_id\" }}. Stop reason: {{ index .Data \"stop_reason\" }}."
+filter = { "data.stop_reason" = "error" }
+retry = { strategy = "backoff", max_retries = 2, base_delay = "5s" }
+fire_limit = { max = 4, window = "1h" }
+```
+
+O filtro evita execuções desnecessárias. Sem ele, cada sessão encerrada iniciaria uma execução de resumo, mesmo quando terminasse sem erros.
+
+## Como executar
+
+```bash
+compozy automation triggers create \
+  --name summarize-failed-sessions \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --event session.stopped \
+  --agent summarizer \
+  --prompt 'Summarize session {{ index .Data "session_id" }}. Stop reason: {{ index .Data "stop_reason" }}.' \
+  --filter data.stop_reason=error \
+  --retry backoff:2:5s
+```
+
+Depois, provoque uma falha em uma sessão para testar o fluxo completo e consulte o resultado do gatilho.
+
+```bash
+compozy automation triggers -o json
+compozy automation runs -o json
+```
+
+## Como funciona
+
+<Workflow>
+  <WorkflowStep title="O observador publica a ativação">
+    O observador do ciclo de vida da sessão emite `session.stopped` com os dados da própria sessão. O runtime também publica `session.created`. A conclusão de um hook gera `hook.<hook_name>.completed` e as extensões publicam suas próprias famílias de eventos `ext.*`.
+  </WorkflowStep>
+  <WorkflowStep title="O disparo depende de cinco condições">
+    O gatilho precisa estar ativo, o evento deve ser igual ao da ativação e o escopo deve corresponder. Para gatilhos de workspace, o ID do workspace deve ser o mesmo. Cada filtro também exige uma correspondência exata. Se alguma condição falhar, o sistema não inicia uma execução parcial nem gera entradas desnecessárias no log.
+  </WorkflowStep>
+  <WorkflowStep title="Os filtros consultam o envelope de ativação">
+    Os caminhos disponíveis para os filtros são `kind`, `scope`, `workspace_id`, `source` e `data.<path>`. A comparação exige strings idênticas e não consulta a transcrição. A condição `data.stop_reason = "error"` distingue uma falha de uma parada normal.
+  </WorkflowStep>
+  <WorkflowStep title="O prompt usa um template Go com os dados do envelope">
+    O template tem acesso a `.Kind`, `.Scope`, `.WorkspaceID`, `.Source` e `.Data`. Use `index` para chaves dinâmicas, como o prompt acima faz com `session_id` e `stop_reason`. O sistema detecta templates inválidos na criação do gatilho ou ao carregar a configuração. Assim, o erro não passa despercebido até o disparo.
+  </WorkflowStep>
+  <WorkflowStep title="Os limites de disparo evitam um ciclo de ativações">
+    A execução que gera o resumo também é uma sessão e também termina. O campo `fire_limit` limita o gatilho a 4 execuções por hora. Com o filtro `data.stop_reason = "error"`, uma sessão de resumo que termina sem erro nunca reativa o gatilho que a iniciou.
+  </WorkflowStep>
+</Workflow>
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/automation/events"
+    label="Conceito"
+    title="Automações por evento (gatilhos)"
+    description="Consulte as famílias de eventos, todos os caminhos de filtro, os templates de prompt e os critérios de correspondência das ativações."
+    meta="Automação"
+  />
+  <GuideCard
+    href="/docs/sessions/events"
+    label="Conceito"
+    title="Eventos de sessão"
+    description="Veja o que o observador do ciclo de vida publica e como cada sessão mantém um histórico persistente de eventos."
+    meta="Sessões"
+  />
+  <GuideCard
+    href="/docs/examples/webhook-to-agent-run"
+    label="Exemplo"
+    title="Execução de um agente por webhook"
+    description="Ative o mesmo mecanismo de gatilhos com uma requisição assinada de um sistema externo."
+    meta="Webhook assinado"
+  />
+  <GuideCard
+    href="/docs/hooks/event-catalog"
+    label="Referência"
+    title="Catálogo de eventos de hooks"
+    description="Consulte os eventos de hooks cuja conclusão pode ativar um gatilho no formato hook.<name>.completed."
+    meta="Hooks"
+  />
+</GuideGrid>

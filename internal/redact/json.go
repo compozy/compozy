@@ -83,6 +83,7 @@ type JSONFieldSet struct {
 
 type jsonRedaction struct {
 	fields              *JSONFieldSet
+	snapshot            *SecretSnapshot
 	secrets             []string
 	textSnapshot        *SecretSnapshot
 	protectString       func(path []string, value string) bool
@@ -112,7 +113,7 @@ func (e *Engine) RedactJSONStringWithFieldSet(
 	protectObject func(path []string, value any) bool,
 ) (string, bool) {
 	return e.redactJSONString(content, jsonRedaction{
-		fields: fields, secrets: dynamicSecrets.valuesSnapshot(),
+		fields: fields, snapshot: dynamicSecrets.snapshot.Load(),
 		protectString: protectString, protectObject: protectObject,
 	})
 }
@@ -126,7 +127,7 @@ func (e *Engine) RedactJSONText(
 	clearSensitiveArray func(path []string) bool,
 ) (string, bool) {
 	return e.redactJSONString(content, jsonRedaction{
-		fields: fields, secrets: secrets.values, textSnapshot: secrets, protectString: protectString,
+		fields: fields, snapshot: secrets, textSnapshot: secrets, protectString: protectString,
 		clearSensitiveArray: clearSensitiveArray,
 	})
 }
@@ -161,7 +162,7 @@ func (e *Engine) redactJSONDocument(
 	}
 
 	redactedValue, changed := e.walkJSON(value, nil, heuristic, false, jsonRedaction{
-		fields: NewJSONFieldSet(fields), secrets: dynamicSecrets.valuesSnapshot(),
+		fields: NewJSONFieldSet(fields), snapshot: dynamicSecrets.snapshot.Load(),
 		protectString: protectString, protectObject: protectObject,
 	})
 	redacted, err := marshalRedactedDocument(raw, redactedValue, changed)
@@ -181,7 +182,7 @@ func (e *Engine) redactJSONValue(
 ) (any, bool) {
 	return e.walkJSON(value, path, heuristic, false, jsonRedaction{
 		fields:        fields,
-		secrets:       dynamicSecrets.valuesSnapshot(),
+		snapshot:      dynamicSecrets.snapshot.Load(),
 		protectString: protectString,
 		protectObject: protectObject,
 	})
@@ -268,9 +269,14 @@ func (e *Engine) redactJSONStringValue(
 		return Marker, true
 	}
 	var next string
-	if heuristic {
+	switch {
+	case policy.snapshot != nil && heuristic:
+		next = e.redactStringWithSnapshot(typed, policy.snapshot)
+	case policy.snapshot != nil:
+		next = exactRedactStringWithSnapshot(typed, policy.snapshot)
+	case heuristic:
 		next = e.redactStringWithSecrets(typed, policy.secrets)
-	} else {
+	default:
 		next = exactRedactStringWithSecrets(typed, policy.secrets)
 	}
 	if policy.textSnapshot != nil {

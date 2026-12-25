@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { SubagentDrawerContext } from "../contexts/subagent-drawer-context";
 import { use, useState } from "react";
 
@@ -23,6 +24,8 @@ export interface SessionComposerSubagentsProps {
  * reports subagents or the operator opens the popover.
  */
 export function SessionComposerSubagents({ session, onOpen }: SessionComposerSubagentsProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const summary = sessionSubagentCounts(session);
   const drawer = use(SubagentDrawerContext);
@@ -30,7 +33,9 @@ export function SessionComposerSubagents({ session, onOpen }: SessionComposerSub
     coldRead: open || summary !== null,
   });
   // The whole roster is the answer, even an empty one; the summary stands in until every row is in.
-  const counts = roster.complete ? subagentCounts(roster.subagents) : (summary ?? NO_SUBAGENTS);
+  const counts = roster.complete
+    ? subagentCounts(roster.subagents, locale)
+    : (summary ?? NO_SUBAGENTS);
 
   return (
     <SubagentComposerControl

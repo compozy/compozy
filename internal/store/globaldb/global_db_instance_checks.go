@@ -78,12 +78,21 @@ func (r *InstanceRepo) Occurrence(
 		sqlcgen.GetInstanceOccurrenceParams{InstanceID: instanceID, OccurrenceID: occurrenceID},
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return agentinstance.Occurrence{}, agentinstance.ErrNotFound
+		return r.GetCheckPreview(ctx, instanceID, occurrenceID)
 	}
 	if err != nil {
 		return agentinstance.Occurrence{}, err
 	}
+	audit, err := decodeReadAudit(row.ReadStatus, row.UnsatisfiedReads, row.ReadEvidence)
+	if err != nil {
+		return agentinstance.Occurrence{}, err
+	}
+	calls, err := r.CheckInToolCalls(ctx, instanceID, occurrenceID)
+	if err != nil {
+		return agentinstance.Occurrence{}, err
+	}
 	return agentinstance.Occurrence{
+		ReadAudit: audit, ToolCalls: calls,
 		State:    row.State,
 		Result:   row.Result,
 		Reason:   row.Reason,

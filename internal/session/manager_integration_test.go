@@ -994,6 +994,10 @@ func (g sessionWorktreeGlobalDBGuard) HasActiveSession(
 	return g.database.HasActiveWorktreeSession(ctx, workspaceID, worktreeID)
 }
 
+func (g sessionWorktreeGlobalDBGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	return g.database.ActiveSessionWorktrees(ctx)
+}
+
 type blockingSessionWorktreeRemovalHook struct {
 	entered chan struct{}
 	release chan struct{}

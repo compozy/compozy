@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Input, Switch } from "@compozy/ui";
 
 import type { SettingsSkillsSection } from "../types";
@@ -12,11 +14,16 @@ export interface SettingsSkillsDraftSectionProps {
 }
 
 export function SettingsSkillsEngineSection({ draft, onChange }: SettingsSkillsDraftSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup title="Skills engine" description="Applies after CompozyOS restarts">
+    <SettingsGroup
+      title={m.settings_forms_skills_engine({}, { locale })}
+      description={m.settings_forms_applies_after_compozyos_restarts({}, { locale })}
+    >
       <SettingsFieldRow
         data-testid="settings-page-skills-enabled"
-        label="Use skills"
+        label={m.settings_forms_use_skills({}, { locale })}
         control={
           <Switch
             data-testid="settings-page-skills-enabled-switch"
@@ -33,12 +40,14 @@ export function SettingsSkillsDiscoverySection({
   draft,
   onChange,
 }: SettingsSkillsDraftSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup title="Discovery">
+    <SettingsGroup title={m.settings_forms_discovery({}, { locale })}>
       <SettingsFieldRow
         data-testid="settings-page-skills-poll-interval"
-        label="Scan sources every"
-        help="How often installed skill sources are scanned"
+        label={m.settings_forms_scan_sources_every({}, { locale })}
+        help={m.settings_forms_how_often_installed_skill_sources_are_scanned({}, { locale })}
         control={
           <Input
             className="w-32 font-mono"

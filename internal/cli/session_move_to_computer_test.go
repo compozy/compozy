@@ -108,6 +108,35 @@ func TestSessionMoveToComputerCommand(t *testing.T) {
 	}
 }
 
+func TestSessionMoveLanguage(t *testing.T) {
+	t.Run("Should accept Portuguese confirmation and display the ignored file size", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &moveCommandClient{capture: &contract.ComputerMoveCapture{
+			IgnoredEntries: 1, IgnoredBytes: 1536, IgnoredBytesPartial: true,
+		}}
+		out, prompt, err := executeRootCommandWithInput(t, newTestDeps(t, client), "sim\n",
+			"session", "move-to-computer", "sess_source", "--to", "Target", "--no-wait")
+		if err != nil || !strings.Contains(prompt, "1 item ignorado (pelo menos 1,5 KB) em MacBook") ||
+			!strings.Contains(prompt, "[s/N]") || !strings.Contains(out, "mv_fixture  suspendendo") {
+			t.Fatalf("move = %q, %q, %v", out, prompt, err)
+		}
+		if client.request.Target.Computer != "Target" {
+			t.Fatalf("move target = %q", client.request.Target.Computer)
+		}
+	})
+	t.Run("Should preserve English JSON progress and raw phase values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &moveCommandClient{capture: &contract.ComputerMoveCapture{IgnoredEntries: 1, IgnoredBytes: 1536}}
+		out, prompt, err := executeRootCommand(t, newTestDeps(t, client), "session", "move-to-computer",
+			"sess_source", "--to", "Target", "--no-wait", "--yes", "--json")
+		var result contract.StartComputerMoveResponse
+		if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.Phase != "freezing" ||
+			!strings.Contains(prompt, "1 ignored items (1.5 KB)") {
+			t.Fatalf("JSON move = %q, %q, %v", out, prompt, err)
+		}
+	})
+}
+
 func TestSessionMoveWarnsBeforeDeletingIgnoredItems(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

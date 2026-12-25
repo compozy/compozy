@@ -6,8 +6,12 @@ import (
 	"github.com/compozy/compozy/internal/config"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/browserdata"
+	"github.com/compozy/compozy/internal/browser/importer"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -19,10 +23,13 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
 const (
+	specRunningKey = "running"
+	specDismissKey = "dismiss"
 	specFailedKey  = "failed"
 	specStoppedKey = "stopped"
 	specNoneKey    = "none"
@@ -30,8 +37,55 @@ const (
 	specUnknownKey = "unknown"
 )
 
+var browserRuntimeReasons = []string{
+	"requested", "remote", "unattended", "visible_desktop",
+	"desktop_unavailable", "attach_failed", "profile_lease", "runtime_switch",
+}
+
+var browserDownloadStates = []string{"ready"}
+
 var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 	withGoalSchemaEnumValues(map[reflect.Type][]string{
+		reflect.TypeFor[browser.ActorKind](): {
+			string(browser.ActorAgent), string(browser.ActorHuman), string(browser.ActorExtension),
+			string(browser.ActorApp), string(browser.ActorSystem),
+		},
+		reflect.TypeFor[extensionprotocol.PanelPresentation](): extensionprotocol.PanelPresentationValues(),
+		reflect.TypeFor[browser.TabState](): {
+			"ready",
+			"attaching",
+			"switching",
+			"closing",
+			"dormant",
+			"closed",
+		},
+		reflect.TypeFor[browser.ActionOutcome](): {
+			"ok",
+			specFailedKey,
+			"interrupted",
+			"applied_unrecorded",
+		},
+		reflect.TypeFor[browser.CloseReason](): {
+			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseByPage),
+			string(browser.CloseBlocked), string(browser.CloseIdle),
+			string(browser.CloseLoopCanceled), string(browser.CloseLoopEnded), string(browser.CloseProfileCleared),
+			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
+			string(browser.CloseSessionArchived), string(browser.CloseSessionDeleted),
+		},
+		reflect.TypeFor[browser.LoginImportAvailability](): {
+			string(browser.LoginImportAvailable), string(browser.LoginImportImported),
+			string(browser.LoginImportUnavailable),
+		},
+		reflect.TypeFor[browser.LoginCompletedBy](): {
+			string(browser.LoginCompletedByOperator), string(browser.LoginCompletedByImport),
+		},
+		reflect.TypeFor[importer.State]():                importer.StateValues(),
+		reflect.TypeFor[importer.OperationResult]():      importer.OperationResultValues(),
+		reflect.TypeFor[browserdata.LoginPausedReason](): importer.PausedReasonValues(),
+		reflect.TypeFor[browserdata.LoginRuntime](): {
+			string(browserdata.LoginRuntimeDesktop), string(browserdata.LoginRuntimeHeadless),
+		},
+		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},
 		reflect.TypeFor[contract.AutoAcceptStatus](): {
 			"picked",
 			"limit",
@@ -41,6 +95,11 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			"inactive",
 			"none",
 		},
+		reflect.TypeFor[contract.SessionSearchIndexState]():   contract.SessionSearchIndexStateValues(),
+		reflect.TypeFor[contract.SessionSearchFilterStatus](): contract.SessionSearchFilterStatusValues(),
+		reflect.TypeFor[contract.SessionSearchAuthor]():       contract.SessionSearchAuthorValues(),
+		reflect.TypeFor[contract.SessionSearchTargetKind]():   contract.SessionSearchTargetKindValues(),
+		reflect.TypeFor[contract.SessionSearchTargetAction](): contract.SessionSearchTargetActionValues(),
 		reflect.TypeFor[contract.SessionProcessAttribution](): {"env", "lineage"},
 		reflect.TypeFor[contract.SessionProcessPolicy]():      {"keep", "terminate"},
 		reflect.TypeFor[contract.SessionProcessKind]():        {"background", "tool", "terminal"},
@@ -48,7 +107,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			"terminated", "already_exited", "identity_mismatch", specFailedKey, "unproven",
 		},
 		reflect.TypeFor[session.Badge](): {
-			"running",
+			specRunningKey,
 			"idle",
 			"unhealthy",
 			"hung",
@@ -85,6 +144,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(config.ProviderVertexAuthADC),
 			string(config.ProviderVertexAuthAPIKey),
 		},
+		reflect.TypeFor[transcript.TraceStatus]():                  transcript.TraceStatusValues(),
 		reflect.TypeFor[config.SteerCapability]():                  config.SteerCapabilityValues(),
 		reflect.TypeFor[session.Disposition]():                     session.DispositionValues(),
 		reflect.TypeFor[store.SteerDeliveryMode]():                 store.SteerDeliveryModeValues(),
@@ -93,6 +153,8 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.TerminalMode]():                   contract.TerminalModeValues(),
 		reflect.TypeFor[contract.TerminalActorKind]():              contract.TerminalActorKindValues(),
 		reflect.TypeFor[contract.TerminalSignal]():                 contract.TerminalSignalValues(),
+		reflect.TypeFor[contract.TerminalActivityState]():          contract.TerminalActivityStateValues(),
+		reflect.TypeFor[contract.TerminalActivityReason]():         contract.TerminalActivityReasonValues(),
 		reflect.TypeFor[contract.TerminalState]():                  contract.TerminalStateValues(),
 		reflect.TypeFor[contract.TerminalExitCause]():              contract.TerminalExitCauseValues(),
 		reflect.TypeFor[contract.TerminalCommandDetection]():       contract.TerminalCommandDetectionValues(),
@@ -102,6 +164,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.TerminalRecordingState]():         contract.TerminalRecordingStateValues(),
 		reflect.TypeFor[contract.TerminalInputRejectOutcome]():     contract.TerminalInputRejectOutcomeValues(),
 		reflect.TypeFor[contract.TerminalInputResolutionOutcome](): contract.TerminalInputResolutionOutcomeValues(),
+		reflect.TypeFor[contract.TerminalInputSource]():            contract.TerminalInputSourceValues(),
 		reflect.TypeFor[contract.TerminalErrorCode]():              contract.TerminalErrorCodeValues(),
 		reflect.TypeFor[contract.ExtensionComponentStatus]():       contract.ExtensionComponentStatusValues(),
 		reflect.TypeFor[contract.IssueSeverity]():                  contract.IssueSeverityValues(),
@@ -109,6 +172,8 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.SettingsShellSessionSort]():       settingsShellSessionSortValues(),
 		reflect.TypeFor[contract.SettingsShellSessionGroupBy]():    {specNoneKey, "project", "profile"},
 		reflect.TypeFor[contract.SettingsShellSessionComputers]():  settingsShellSessionComputersValues(),
+		reflect.TypeFor[contract.SettingsShellSessionAlwaysOn]():   settingsShellSessionAlwaysOnValues(),
+		reflect.TypeFor[contract.SessionCatalogInstanceThreads]():  contract.SessionCatalogInstanceThreadsValues(),
 		reflect.TypeFor[contract.SettingsShellSessionScope]():      settingsShellSessionScopeValues(),
 		reflect.TypeFor[contract.SettingsShellTextSize]():          settingsShellTextSizeValues(),
 		reflect.TypeFor[contract.SettingsShellLetterSpacing]():     settingsShellLetterSpacingValues(),
@@ -265,6 +330,14 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(contract.ProviderRuntimeStrategySessionConfig),
 			string(contract.ProviderRuntimeStrategyLaunchArg),
 			string(contract.ProviderRuntimeStrategyProviderManaged),
+		},
+		reflect.TypeFor[contract.ProviderAdapterState](): {
+			string(contract.ProviderAdapterStateNotInstalled),
+			string(contract.ProviderAdapterStateCurrent),
+			string(contract.ProviderAdapterStateUpdateAvailable),
+			string(contract.ProviderAdapterStateInstalling),
+			string(contract.ProviderAdapterStateFailed),
+			string(contract.ProviderAdapterStateBlocked),
 		},
 		reflect.TypeFor[contract.ProviderRuntimeLiveApply](): {
 			string(contract.ProviderRuntimeLiveApplyNextStep),

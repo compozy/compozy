@@ -35,6 +35,7 @@ func (d *Daemon) bootSubagents(_ context.Context, state *bootState) error {
 			return workspace.Config.SubagentResultMaxChars(), nil
 		}),
 		session.WithSubagentSettledDispatcher(subagentSettledBridge{state: state}),
+		session.WithSubagentCaseLine(subagentCaseLine(state)),
 	)
 	if err != nil {
 		return fmt.Errorf("daemon: create subagent service: %w", err)
@@ -51,6 +52,21 @@ type subagentSettledBridge struct{ state *bootState }
 var _ session.SubagentSettledDispatcher = subagentSettledBridge{}
 
 func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row *store.SessionSubagent) error {
+	if b.state.browser != nil && row.ChildSessionID != nil {
+		child, err := browserSessionDirectory(b).read(ctx, *row.ChildSessionID)
+		if err != nil {
+			b.state.logger.WarnContext(
+				ctx,
+				"Cannot read the settled browser session",
+				"session_id",
+				*row.ChildSessionID,
+				"error",
+				err,
+			)
+		} else {
+			b.state.browser.changes.enqueue(browserSessionScope(child.ProfileID, child.WorkspaceID), child.ID)
+		}
+	}
 	if b.state.hooks == nil {
 		return nil
 	}

@@ -31,9 +31,16 @@ const externalRetirementReason = "session_archived_or_deleted"
 func (p *provider) reconcileWorkspace(
 	ctx context.Context, workspace string, host sessionHost, now time.Time, frames ...*sdk.SessionChangedNotification,
 ) error {
+	_, _, err := p.reconcileWorkspaceWithCatalog(ctx, workspace, host, now, frames...)
+	return err
+}
+
+func (p *provider) reconcileWorkspaceWithCatalog(
+	ctx context.Context, workspace string, host sessionHost, now time.Time, frames ...*sdk.SessionChangedNotification,
+) (map[string]contracts.AnnotatedSessionSummary, bool, error) {
 	db, err := p.stores.open(ctx, workspace)
 	if err != nil || db.readOnly {
-		return err
+		return nil, false, err
 	}
 	c := call{
 		db:        db,
@@ -47,11 +54,11 @@ func (p *provider) reconcileWorkspace(
 	var result error
 	swarms, err := loadSwarmChecks(ctx, db, id)
 	if err != nil {
-		return errors.Join(result, err)
+		return nil, false, errors.Join(result, err)
 	}
 	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
-		return errors.Join(result, err)
+		return nil, false, errors.Join(result, err)
 	}
 	for _, frame := range frames {
 		observePushedStop(catalog, frame)
@@ -59,7 +66,7 @@ func (p *provider) reconcileWorkspace(
 	for _, s := range swarms {
 		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
-			return errors.Join(result, ctx.Err())
+			return nil, false, errors.Join(result, ctx.Err())
 		}
 	}
 	if id == "" {
@@ -69,9 +76,36 @@ func (p *provider) reconcileWorkspace(
 	if id == "" {
 		historyCtx, cancel := context.WithTimeout(ctx, db.limits().historyTimeout)
 		defer cancel()
-		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c))
+		result = errors.Join(
+			result,
+			sweepFinishedSwarms(historyCtx, db, now),
+			backfillFinishedUsage(historyCtx, c, now),
+		)
+		readOlderSwarmTurns(ctx, c, swarms)
 	}
-	return result
+	if id != "" {
+		return catalog, false, result
+	}
+	quiescent := false
+	if result == nil {
+		active, activeErr := workspaceHasActiveWork(ctx, db, now)
+		quiescent = activeErr == nil && !active
+	}
+	return catalog, quiescent, result
+}
+
+func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) (bool, error) {
+	var active bool
+	err := db.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished')
+		OR EXISTS (SELECT 1 FROM members WHERE worktree_kept_reason IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE disposition = '')
+		OR EXISTS (SELECT 1 FROM capture_asset_deletes)`).Scan(&active)
+	if err != nil || active {
+		return active, err
+	}
+	due, err := dueFinishedUsage(ctx, db, now)
+	return len(due) > 0, err
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {
@@ -79,7 +113,10 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 		return
 	}
 	row, ok := catalog[frame.SessionID]
-	if ok && row.Annotation == frame.Annotation && row.StopSeq >= frame.StopSeq {
+	// The lead facts can change between the frame and the catalog. They do not change the owner of the stop.
+	if ok && row.Annotation.Namespace == frame.Annotation.Namespace && row.Annotation.Key == frame.Annotation.Key &&
+		row.Annotation.Kind == frame.Annotation.Kind && row.Annotation.Name == frame.Annotation.Name &&
+		row.StopSeq >= frame.StopSeq {
 		row.StoppedBy = stopActorHuman
 		catalog[row.ID] = row
 	}
@@ -107,7 +144,7 @@ func (p *provider) reconcileSwarm(
 		return stateErr
 	}
 	if s.summary != nil {
-		_, err := finishSwarm(ctx, c, s.id, *s.summary)
+		_, err := finishSwarm(ctx, c, s.id, finishInput{Summary: *s.summary})
 		return err
 	}
 	var fenceErr error
@@ -229,7 +266,12 @@ func (p *provider) reconcileOpenRoster(
 		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
 	}
 	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
-	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now, !catalog[s.lead].Later))
+	lead := catalog[s.lead]
+	wakeErr = errors.Join(wakeErr, reportSilentMembers(ctx, c.db, s.id, now))
+	if result == nil && wakeErr == nil {
+		result = recoverAgyPlan(ctx, c, s, lead, now)
+	}
+	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now, !lead.Later))
 }
 
 func reconcileMember(
@@ -250,7 +292,11 @@ func reconcileMember(
 		return errors.Join(catchUpTurnSpans(ctx, c, id, m, row.Turn), retireMissingMember(ctx, c, id, m))
 	}
 	// Preserve the current snapshot even when event history cannot be reached.
-	return errors.Join(saveMemberSnapshot(ctx, c.db, id, m.name, row), catchUpTurnSpans(ctx, c, id, m, row.Turn))
+	return errors.Join(
+		saveMemberSnapshot(ctx, c.db, id, m.name, row),
+		catchUpTurnSpans(ctx, c, id, m, row.Turn),
+		saveTurnRuntime(ctx, c.db, id, m, row),
+	)
 }
 
 func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {
@@ -324,12 +370,21 @@ func saveMemberSnapshot(
 		if err := writeMemberSnapshot(ctx, tx, id, name, row); err != nil {
 			return err
 		}
-		if kind == roleLead || !memberInterrupted(row, previous, previousError, seenStop) {
+		if kind == roleLead {
+			return nil
+		}
+		if err := publishCurrentRateLimit(ctx, tx, id, name); err != nil {
+			return err
+		}
+		if !memberInterrupted(row, previous, previousError, seenStop) {
 			return nil
 		}
 		body := fmt.Sprintf("%s is %s.", name, row.Activity)
-		if row.StoppedBy == stopActorHuman && row.StopSeq > seenStop {
+		switch {
+		case row.StoppedBy == stopActorHuman && row.StopSeq > seenStop:
 			body = name + " was stopped by the operator."
+		case row.Activity == activityStopped:
+			body += " Its session and working copy remain. Mention it with the next step to start a new turn."
 		}
 		return reportProviderError(ctx, tx, id, body)
 	})
@@ -353,9 +408,11 @@ func writeMemberSnapshot(
 ) error {
 	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
-		last_stop_seq = ?, latest_turn_id = NULLIF(?, '') WHERE swarm_id = ? AND name = ?`,
+		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
+		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
 		activity(row), row.Pending.Questions, row.Pending.Approvals, row.LastProviderError,
-		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row), id, name)
+		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row),
+		row.Activity == activityWorking, id, name)
 	return err
 }
 

@@ -66,7 +66,7 @@ func (s *service) deleteMCPServer(
 		return MutationResult{}, err
 	}
 
-	return s.finishMCPServerDeletion(
+	result, err := s.finishMCPServerDeletion(
 		ctx,
 		scope,
 		workspaceID,
@@ -77,6 +77,15 @@ func (s *service) deleteMCPServer(
 		deletedSource.Server,
 		ownedSecrets,
 	)
+	if err != nil || !sourceFound {
+		return result, err
+	}
+	if err := s.removeDeletedMCPServerHome(deletedSource, sources); err != nil {
+		result.Warnings = append(
+			result.Warnings, "MCP server deleted but its home folder could not be removed: "+err.Error(),
+		)
+	}
+	return result, nil
 }
 
 func (s *service) finishMCPServerDeletion(

@@ -27,6 +27,19 @@ describe("Alert", () => {
     expect(screen.getByTestId("alert")).toHaveAttribute("role", "status");
   });
 
+  // Invariant: the title and the description own their ink, so a class on one line wins.
+  it("Should let a callsite raise the ink of one line", () => {
+    render(
+      <Alert data-testid="alert" variant="warning">
+        <AlertDescription className="text-fg">Checkout cancelled</AlertDescription>
+      </Alert>
+    );
+    const line = screen.getByText("Checkout cancelled");
+    expect(line).toHaveClass("text-fg");
+    expect(line).not.toHaveClass("text-muted-foreground");
+    expect(screen.getByTestId("alert").className).not.toContain("alert-description");
+  });
+
   it("Should render meta and actions slots after the description", () => {
     render(
       <Alert data-testid="alert" variant="warning">

@@ -1,0 +1,4 @@
+{
+    "title": "Autorização",
+    "pages": ["index", "approve", "revoke", "show"]
+}

@@ -1,0 +1,35 @@
+{
+    "format": 1,
+    "id": "3d9f41a2-6e85-4b17-9c42-81a5f7e30b14",
+    "createdAt": "2026-12-21T00:54:35.162Z",
+    "commit": "f9289659081b20f0f7bfcfceb09c06479068d169",
+    "digest": "5309b4875d059f383b13de5a2206b6764400183b95319d70705e680955298e2b",
+    "creator": "agent",
+    "counts": {
+        "items": 1,
+        "screens": 1,
+        "views": 1,
+        "flows": 0,
+        "stories": 0,
+        "affected": 2
+    },
+    "affected": [
+        {
+            "slug": "unified-tool-calls-01-rows",
+            "reason": "Delegated subagent child tool steps in native-tools now branch directly off their parent row using the restored curved .session-rail / .session-rail-step connectors."
+        },
+        {
+            "slug": "unified-tool-calls-03-permissions-and-inspector",
+            "reason": "UnifiedWorkGroup, TurnPermissionsAudit, and delegated subagent steps in expanded-inspector now use the restored curved .session-rail / .session-rail-step connectors."
+        }
+    ],
+    "items": [
+        {
+            "commentId": "unified-tool-calls-02-live-and-groups-1",
+            "requestId": "a249a609-26b3-4a31-8e13-68515c6ac860",
+            "replyId": "c1c590bb-a1d7-4791-9829-934ac42cc849",
+            "group": 1,
+            "resolvedAt": "2026-12-21T00:54:00.852Z"
+        }
+    ]
+}

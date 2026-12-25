@@ -10,6 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
+const (
+	configValidateDiagnosticID = "doctor.config.validate"
+	applyStateEvidenceKey      = "apply_state"
+)
+
 func splitStatusFilter(values []string, raw string) []string {
 	values = append(values, raw)
 	out := make([]string, 0, len(values))
@@ -49,9 +54,16 @@ func diagnosticItemsFromStatus(status *contract.StatusPayload, includeProviders 
 	return items
 }
 
+// HeldSourceReader lists the authored items that the daemon holds back, because they do not load.
+type HeldSourceReader func() []contract.ConfigLayerDiagnosticPayload
+
 func configLayerDiagnosticItems(values []contract.ConfigLayerDiagnosticPayload) []contract.DiagnosticItem {
 	items := make([]contract.DiagnosticItem, 0, len(values))
 	for index, value := range values {
+		if value.Code != contract.CodeConfigProfileLayerOrphaned {
+			items = append(items, heldSourceDiagnosticItem(index, value))
+			continue
+		}
 		items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{
 			ID:            "doctor.config.profile_layer_orphaned." + strconv.Itoa(index),
 			Code:          contract.CodeConfigProfileLayerOrphaned,
@@ -61,24 +73,56 @@ func configLayerDiagnosticItems(values []contract.ConfigLayerDiagnosticPayload) 
 			Severity:      contract.SeverityWarn,
 			DataFreshness: contract.FreshnessLive,
 		}, diagnostics.WithEvidence(map[string]any{
-			"layer": value.Layer, "profile": value.Profile, "path": value.Path,
+			"layer": value.Layer, profileKey: value.Profile, "path": value.Path,
 		}), diagnostics.WithSuggestedCommand("compozy profile create "+value.Profile)))
 	}
 	return items
 }
 
+func heldSourceDiagnosticItem(index int, value contract.ConfigLayerDiagnosticPayload) contract.DiagnosticItem {
+	return diagnostics.NewItem(diagnostics.ItemSpec{
+		ID:            "doctor.config.held_source." + strconv.Itoa(index),
+		Code:          value.Code,
+		Category:      contract.CategoryConfig,
+		Title:         "Source does not load: " + strings.ReplaceAll(value.Layer, "_", " "),
+		Message:       strings.TrimSpace(value.Message),
+		Severity:      contract.SeverityWarn,
+		DataFreshness: contract.FreshnessLive,
+	}, diagnostics.WithEvidence(map[string]any{
+		"layer": value.Layer, profileKey: value.Profile, "path": value.Path,
+	}))
+}
+
 func providerDiagnosticItems(providers []contract.ProviderStatusPayload) []contract.DiagnosticItem {
 	items := make([]contract.DiagnosticItem, 0, len(providers))
-	for _, provider := range providers {
-		items = append(items, providerDiagnosticItem(provider))
+	for i := range providers {
+		// The user switched the provider off, so its readiness is not a finding.
+		if !providers[i].Enabled {
+			continue
+		}
+		items = append(items, providerDiagnosticItem(&providers[i]))
 	}
 	return items
 }
 
 func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.DiagnosticItem {
+	if status.Validated && status.RestartRequired {
+		return diagnostics.NewItem(diagnostics.ItemSpec{
+			ID:            configValidateDiagnosticID,
+			Code:          contract.CodeConfigRestartRequired,
+			Category:      contract.CategoryConfig,
+			Title:         "Config changes wait for a restart",
+			Message:       "The config files are valid, but the daemon still runs with the previous values.",
+			Severity:      contract.SeverityWarn,
+			DataFreshness: contract.FreshnessLive,
+		},
+			diagnostics.WithSuggestedCommand("compozy daemon restart"),
+			diagnostics.WithEvidence(map[string]any{applyStateEvidenceKey: status.ApplyState}),
+		)
+	}
 	if status.Validated {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
-			ID:            "doctor.config.validate",
+			ID:            configValidateDiagnosticID,
 			Code:          contract.CodeConfigValidated,
 			Category:      contract.CategoryConfig,
 			Title:         "Config validates",
@@ -86,20 +130,28 @@ func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.D
 			Severity:      contract.SeverityOK,
 			DataFreshness: contract.FreshnessLive,
 		},
-			diagnostics.WithEvidence(map[string]any{"apply_state": status.ApplyState}),
+			diagnostics.WithEvidence(map[string]any{applyStateEvidenceKey: status.ApplyState}),
 		)
 	}
 	message := strings.TrimSpace(status.ValidationError)
 	if message == "" {
 		message = "Runtime config failed validation."
 	}
+	severity := contract.SeverityCritical
+	if status.ApplyState == statusApplyStateUnavailable {
+		// The daemon still works. Its next start fails until the files load.
+		severity = contract.SeverityError
+	}
 	return diagnostics.NewItem(diagnostics.ItemSpec{
-		ID:            "doctor.config.validate",
+		ID:            configValidateDiagnosticID,
 		Code:          contract.CodeConfigValidateFailed,
 		Category:      contract.CategoryConfig,
 		Title:         "Config validation failed",
 		Message:       message,
-		Severity:      contract.SeverityCritical,
+		Severity:      severity,
 		DataFreshness: contract.FreshnessLive,
-	})
+	},
+		diagnostics.WithSuggestedCommand("compozy config validate"),
+		diagnostics.WithEvidence(map[string]any{applyStateEvidenceKey: status.ApplyState}),
+	)
 }

@@ -10,6 +10,7 @@ import (
 )
 
 type sessionStartRun struct {
+	releaseCheckout          func()
 	ctx                      context.Context
 	cancel                   context.CancelCauseFunc
 	done                     chan struct{}
@@ -68,6 +69,9 @@ func (m *Manager) newSessionStartRun(base context.Context, sessionID string) (*s
 func (m *Manager) finishSessionStartRun(sessionID string, run *sessionStartRun, err error) {
 	if run == nil {
 		return
+	}
+	if run.releaseCheckout != nil {
+		run.releaseCheckout()
 	}
 	run.err = err
 	run.signalRecorderReady()
@@ -154,6 +158,26 @@ func (m *Manager) sessionInfoForRead(session *Session) *Info {
 	info := session.Info()
 	m.projectPendingSessionStart(info)
 	return info
+}
+
+func (m *Manager) sessionSummaryInfoForRead(session *Session) *Info {
+	if session == nil {
+		return nil
+	}
+	session.mu.RLock()
+	info := session.infoSummaryLocked()
+	session.mu.RUnlock()
+	m.projectPendingSessionStart(info)
+	return info
+}
+
+func (m *Manager) hydrateCatalogLiveDetails(info *Info) {
+	if m == nil || info == nil {
+		return
+	}
+	if live, ok := m.Get(info.ID); ok {
+		live.hydrateLiveDetails(info)
+	}
 }
 
 func waitForSessionStartRun(ctx context.Context, run *sessionStartRun) error {

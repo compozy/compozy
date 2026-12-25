@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	loggerpkg "github.com/compozy/compozy/internal/logger"
@@ -365,6 +367,146 @@ func TestRunner(t *testing.T) {
 	})
 }
 
+// Invariant: a filter selects items, and a filter that selects nothing never looks healthy.
+func TestRunnerFilters(t *testing.T) {
+	t.Parallel()
+
+	item := func(id, code, category, severity string) contract.DiagnosticItem {
+		return diagnostics.NewItem(diagnostics.ItemSpec{
+			ID: id, Code: code, Category: category, Title: id, Message: id,
+			Severity: severity, DataFreshness: contract.FreshnessLive,
+		})
+	}
+	registry := NewRegistry()
+	for _, probe := range []*ProbeFunc{
+		{
+			ProbeID: "runtime.status", ProbeCategory: contract.CategoryDaemon,
+			ProbeItemCategories: []string{contract.CategoryConfig, contract.CategoryMCP},
+			RunFunc: func(context.Context, *ProbeEnv) ([]contract.DiagnosticItem, error) {
+				return []contract.DiagnosticItem{
+					item("daemon", contract.CodeDaemonStatusOK, contract.CategoryDaemon, contract.SeverityOK),
+					item("config", contract.CodeConfigValidated, contract.CategoryConfig, contract.SeverityOK),
+					item("mcp", contract.CodeMCPAuthRequired, contract.CategoryMCP, contract.SeverityWarn),
+				}, nil
+			},
+		},
+		{
+			ProbeID: "runtime.providers", ProbeCategory: contract.CategoryProvider,
+			RunFunc: func(context.Context, *ProbeEnv) ([]contract.DiagnosticItem, error) {
+				return []contract.DiagnosticItem{item(
+					"provider", contract.CodeProviderAuthenticated, contract.CategoryProvider, contract.SeverityOK,
+				)}, nil
+			},
+		},
+	} {
+		if err := registry.Register(probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := NewRunner(registry)
+
+	for _, test := range []struct {
+		name string
+		opts RunOptions
+		want []string
+	}{
+		{
+			name: "Should report the MCP items of a probe with another category",
+			opts: RunOptions{Only: []string{contract.CategoryProvider, contract.CategoryMCP}},
+			want: []string{"provider", "mcp"},
+		},
+		{
+			name: "Should report every item of a selected probe",
+			opts: RunOptions{Only: []string{"runtime.status"}}, want: []string{"daemon", "config", "mcp"},
+		},
+		{
+			name: "Should drop only the items of an excluded category",
+			opts: RunOptions{Exclude: []string{contract.CategoryDaemon}}, want: []string{"provider", "config", "mcp"},
+		},
+		{
+			name: "Should drop an excluded probe",
+			opts: RunOptions{Exclude: []string{"runtime.status"}}, want: []string{"provider"},
+		},
+		{
+			name: "Should accept an excluded category that no probe reports",
+			opts: RunOptions{Exclude: []string{contract.CategoryVault, "runtime.status"}}, want: []string{"provider"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			items, err := runner.Run(t.Context(), test.opts)
+			if err != nil {
+				t.Fatalf("Run() error = %v", err)
+			}
+			var got []string
+			for _, reported := range items {
+				got = append(got, reported.ID)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("Run(%+v) items = %v, want %v", test.opts, got, test.want)
+			}
+		})
+	}
+
+	for _, opts := range []RunOptions{
+		{Only: []string{"providers"}}, {Exclude: []string{"providers"}}, {Only: []string{contract.CategoryVault}},
+	} {
+		t.Run(fmt.Sprintf("Should refuse only=%v exclude=%v", opts.Only, opts.Exclude), func(t *testing.T) {
+			t.Parallel()
+			_, err := runner.Run(t.Context(), opts)
+			unknown, ok := errors.AsType[*UnknownSelectorError](err)
+			if !ok || !slices.Contains(unknown.Valid, contract.CategoryMCP) ||
+				!slices.Contains(unknown.Valid, "runtime.providers") {
+				t.Fatalf("Run(%+v) error = %v, want the unknown filter and the valid names", opts, err)
+			}
+		})
+	}
+
+	// Invariant: one slow probe does not use the time of the others.
+	t.Run("Should run the probes at the same time", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			slow := NewRegistry()
+			for index := range 4 {
+				if err := slow.Register(&ProbeFunc{
+					ProbeID: fmt.Sprintf("probe-%d", index), ProbeCategory: contract.CategoryDaemon,
+					RunFunc: func(ctx context.Context, _ *ProbeEnv) ([]contract.DiagnosticItem, error) {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			started := time.Now()
+			items, err := NewRunner(slow).Run(t.Context(), RunOptions{ProbeTimeout: time.Second})
+			if err != nil || len(items) != 4 {
+				t.Fatalf("Run() = %d items, %v; want one timeout for each probe", len(items), err)
+			}
+			if elapsed := time.Since(started); elapsed != time.Second {
+				t.Fatalf("Run() took %s, want the limit of one probe", elapsed)
+			}
+		})
+	})
+}
+
+func TestStatus(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep informational diagnostics from changing the status of a report", func(t *testing.T) {
+		t.Parallel()
+
+		if got := Status([]contract.DiagnosticItem{{
+			ID:       "doctor.provider.status",
+			Code:     "provider.info",
+			Category: contract.CategoryProvider,
+			Severity: contract.SeverityInfo,
+		}}); got != contract.SeverityOK {
+			t.Fatalf("Status(info) = %q, want %q", got, contract.SeverityOK)
+		}
+	})
+}
+
 func TestRuntimeMemoryProbe(t *testing.T) {
 	t.Parallel()
 
@@ -379,10 +521,14 @@ func TestRuntimeMemoryProbe(t *testing.T) {
 				CapturedAt:              capturedAt,
 				Phase:                   "periodic",
 				ResidentMemoryBytes:     4096,
+				ResidentMemoryPeakBytes: 8192,
 				ResidentMemoryKind:      "current",
 				ResidentMemoryAvailable: true,
 				HeapAllocBytes:          2048,
 				HeapInUseBytes:          3072,
+				HeapIdleBytes:           1024,
+				HeapReleasedBytes:       512,
+				RuntimeSysBytes:         5120,
 				Goroutines:              9,
 				UptimeSeconds:           60,
 			},
@@ -402,7 +548,11 @@ func TestRuntimeMemoryProbe(t *testing.T) {
 		if item.Evidence["phase"] != "periodic" ||
 			item.Evidence["captured_at"] != capturedAt.Format(time.RFC3339Nano) ||
 			item.Evidence["resident_memory_bytes"] != uint64(4096) ||
+			item.Evidence["resident_memory_peak_bytes"] != uint64(8192) ||
 			item.Evidence["heap_alloc_bytes"] != uint64(2048) ||
+			item.Evidence["heap_idle_bytes"] != uint64(1024) ||
+			item.Evidence["heap_released_bytes"] != uint64(512) ||
+			item.Evidence["runtime_sys_bytes"] != uint64(5120) ||
 			item.Evidence["goroutines"] != 9 {
 			t.Fatalf("Run() evidence = %#v, want populated periodic snapshot", item.Evidence)
 		}
@@ -538,6 +688,77 @@ func TestSessionMetadataProbe(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: doctor names each session that the last start held back, with its cause and its next step,
+// and a long list stays bounded and says how many sessions it omits.
+func TestSessionRecoveryProbe(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, failures []session.RecoveryFailure) []contract.DiagnosticItem {
+		t.Helper()
+		registry := NewRegistry()
+		if err := registry.Register(&SessionRecoveryProbe{Source: recoveryFailureSourceStub(failures)}); err != nil {
+			t.Fatal(err)
+		}
+		items, err := NewRunner(registry).Run(t.Context(), RunOptions{Only: []string{SessionRecoveryProbeID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	held := func(id string) session.RecoveryFailure {
+		return session.NewRecoveryFailure(id, "ws-1", fmt.Errorf("open retained history: %w", store.ErrSchemaAhead))
+	}
+
+	t.Run("Should report a start that held no session back", func(t *testing.T) {
+		t.Parallel()
+		items := run(t, nil)
+		if len(items) != 1 || items[0].Severity != contract.SeverityOK {
+			t.Fatalf("items = %#v, want one passing item", items)
+		}
+	})
+
+	t.Run("Should name the held session with its cause and next step", func(t *testing.T) {
+		t.Parallel()
+		items := run(t, []session.RecoveryFailure{held("sess-0123456789abcdef")})
+		if len(items) != 1 {
+			t.Fatalf("items = %#v, want one item for the held session", items)
+		}
+		item := items[0]
+		if item.Severity != contract.SeverityWarn || !strings.Contains(item.Title, "sess-0123456789abcdef") ||
+			!strings.Contains(item.Message, session.RecoveryCauseSchemaAhead.NextStep()) ||
+			!strings.Contains(item.SuggestedCommand, "sess-0123456789abcdef") {
+			t.Fatalf("item = %#v, want the session, its next step and a command", item)
+		}
+		reason, ok := item.Evidence["error"].(string)
+		if item.Evidence["session_id"] != "sess-0123456789abcdef" || item.Evidence["workspace_id"] != "ws-1" ||
+			item.Evidence["cause"] != string(session.RecoveryCauseSchemaAhead) ||
+			!ok || !strings.Contains(reason, store.ErrSchemaAhead.Error()) {
+			t.Fatalf("evidence = %#v, want the session and the typed cause", item.Evidence)
+		}
+	})
+
+	t.Run("Should bound a long list and count the omitted sessions", func(t *testing.T) {
+		t.Parallel()
+		failures := make([]session.RecoveryFailure, 0, maxSessionRecoveryItems+3)
+		for index := range maxSessionRecoveryItems + 3 {
+			failures = append(failures, held(fmt.Sprintf("sess-%02d", index)))
+		}
+		items := run(t, failures)
+		if len(items) != maxSessionRecoveryItems+1 {
+			t.Fatalf("items = %d, want %d sessions and one summary", len(items), maxSessionRecoveryItems)
+		}
+		summary := items[slices.IndexFunc(items, func(item contract.DiagnosticItem) bool {
+			return item.ID == SessionRecoveryProbeID
+		})]
+		if summary.Evidence["omitted_count"] != 3 || summary.Evidence["held_count"] != len(failures) {
+			t.Fatalf("summary evidence = %#v, want 3 omitted sessions", summary.Evidence)
+		}
+	})
+}
+
+type recoveryFailureSourceStub []session.RecoveryFailure
+
+func (s recoveryFailureSourceStub) RecoveryFailures() []session.RecoveryFailure { return s }
 
 type metadataHealthSourceStub struct{ failures loggerpkg.FailureSummary }
 

@@ -17,18 +17,39 @@ shared operator access, durable command history, or recording.
 
 ## Terminal windows
 
-Every interactive terminal an agent opens — `compozy__terminal_open`, or `compozy__terminal_exec`
-with `visible: true` — appears as a Terminal window on the desktop without moving focus, so the
-operator can watch and interact with the work immediately while the agent stays attached. The window's Close action asks before terminating a running terminal and its work, then closes the
-managed window. Cancel preserves the process and window. An exited terminal closes directly; Stop
-ends the terminal while keeping its window open. Closing a tab group confirms all affected running
-terminals together. Failures keep the windows available for retry; saved history follows normal
-retention. Other attached viewers observe the same terminal exit.
+An agent can use `compozy__terminal_open` or `compozy__terminal_exec` with `visible: true`.
+The terminal appears in the catalog. Open it from Terminal or the session to share control.
+The desktop removes an agent terminal window on exit.
 
-Keyboard and window-menu close use the same confirmation. Native `compozy__window_close` and
-CLI/API window close remain view-only; detaching a stream or closing the browser also leaves work
-running. A closed managed window does not reopen automatically for the same terminal. Pipe terminals (yielded
-executions) stay in the catalog as read-only log panes instead.
+**Close** ends a shell without a warning when CompozyOS verifies an idle prompt.
+A command, a child process, a pending input request, or a recording requires confirmation.
+CompozyOS also asks when it cannot verify activity. **Cancel** keeps the terminal and window open.
+**Stop** ends the terminal and keeps its exit screen. An exited terminal closes without a warning.
+
+A group confirmation shows the total and lists the terminals that need confirmation.
+Closing ends those terminals and the idle shells in the group for every viewer.
+If activity changes in an idle shell, CompozyOS refuses its close and keeps the window available for another attempt.
+Saved history follows the usual retention policy.
+
+The keyboard shortcut and window menu use the same rules.
+Native `compozy__window_close` and CLI or API window commands close only the view.
+Detaching a stream or closing the browser also leaves work running.
+A closed managed window does not reopen automatically for the same terminal.
+Pipe terminals stay in the catalog as read-only log panes.
+
+CompozyOS closes the idle shells that agents leave open. A shell closes after 10 minutes without output, a viewer,
+or a run. To change the time, use **Close idle agent terminals after** in the Terminal settings or set
+`[terminal].agent_idle_ttl`. The value `0s` turns this off. Idle shells of an agent also close
+when its session stops or is archived. Each close requires a verified idle prompt, so a running program is never
+closed this way. Terminals that you open yourself are not affected.
+
+For HTTP and UDS clients, `GET /api/workspaces/{workspace_id}/terminals/{id}/activity` reads one profile.
+It returns the activity state, reasons, revision, and the last reported working directory when available.
+To close only the same idle shell, send `signal: "HUP"` and `if_idle_revision` in the terminal DELETE body.
+A `409 terminal_activity_changed` response requires a new decision. Never retry without the condition.
+A new write, a resize, or a process that starts during the close can cause this conflict.
+On Unix, the conditional hangup does not escalate to a forced kill.
+If an older daemon refuses the condition, preserve the window. Existing explicit termination requests still work without a revision.
 
 ## Terminal toolset
 
@@ -82,6 +103,11 @@ correlate their own permission records when present.
 does not depend on who opened the terminal. Existing tool-approval surfaces remain the source of
 truth for remembered native-tool decisions.
 
+Terminal input can run commands, so each `terminal_write` call asks for approval at every permission
+level below `approve-all`. An `allow-always` answer remembers only the exact same input. To let one
+agent type without a prompt, set an agent-wide decision for `compozy__terminal_write` in
+[remembered native-tool decisions](/docs/tools/policy-and-invocation#remembered-native-tool-decisions).
+
 Every authorized operator and agent in the same workspace and profile may write, answer input,
 resize, signal, or close the terminal while others remain attached. Each submitted write is atomic,
 so its bytes stay together; submissions are applied in the order the daemon receives them. A bound
@@ -89,6 +115,16 @@ run records provenance, not exclusive authority. Runtime generation fencing stil
 agent actions.
 
 ## Input requests
+
+The question appears in the conversation of the session, above the message field, with the program that asks and its
+prompt. Answer there, or open the terminal beside the chat. The bell, the notification, and the mark on the session
+lead to the same question. If someone else answers first, the question closes and says so.
+
+On macOS and Linux, CompozyOS also finds these prompts by itself in agent terminals: a hidden password prompt such as
+`sudo`, a `[y/N]` question, and a request to press Enter. A detected prompt has no time limit. It closes when the
+program stops waiting or prints new output, so an answer never reaches a later question. **Stop command** sends
+Ctrl-C to the program. While a program waits, terminal reads and waits return `input_pending: true`, so the agent
+knows that it must wait for you. Agents never receive a hidden answer.
 
 Use `compozy__terminal_request_input` when a program is waiting for operator input. The request is
 profile-scoped, appears in the Terminal badge, and must be answered or rejected explicitly. Mark
@@ -116,5 +152,7 @@ the quote remains untrusted when pasted into a session.
 
 An always-on agent and its descendants cannot create or revoke durable tool approval
 grants. The operator manages these grants, including grants used for terminal
-commands. This restriction applies through native tools, HTTP and UDS, regardless
-of the agent's permission level or session approval authority.
+commands. This restriction applies through native tools, the CLI, HTTP and UDS, regardless
+of the agent's permission level or session approval authority. See
+[Approvals from an agent shell](/docs/tools/policy-and-invocation#approvals-from-an-agent-shell) for the
+rules that apply to every agent session.

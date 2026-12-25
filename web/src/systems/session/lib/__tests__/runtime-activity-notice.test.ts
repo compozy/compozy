@@ -1,5 +1,5 @@
+import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
 import { describe, expect, it } from "vitest";
-import type { AgentEventPayload, RuntimeActivityPayload } from "../../types";
 import {
   isOperationalStatusEvent,
   isSessionErrorEvent,

@@ -2,259 +2,331 @@
 
 package contracts
 
-import "encoding/json"
+import "time"
 
-type ModelsListParams struct {
-	ProviderID   string `json:"provider_id,omitempty"`
-	SourceID     string `json:"source_id,omitempty"`
-	Refresh      bool   `json:"refresh,omitempty"`
-	IncludeStale bool   `json:"include_stale,omitempty"`
+type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
+	Seq        uint64    `json:"seq"`
+	Timestamp  time.Time `json:"timestamp"`
+	Kind       string    `json:"kind"`
+	Level      string    `json:"level,omitempty"`
+	Text       string    `json:"text,omitempty"`
+	Method     string    `json:"method,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Status     int       `json:"status,omitempty"`
+	Failed     bool      `json:"failed,omitempty"`
+	ErrorText  string    `json:"error_text,omitempty"`
+	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 
-type ModelsRefreshParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
-	SourceID   string `json:"source_id,omitempty"`
-	Force      bool   `json:"force,omitempty"`
-	RequestID  string `json:"request_id,omitempty"`
+type LoginCompletedBy string
+
+type LoginImportAvailability string
+
+type LoopContext struct {
+	ExecutionID     string `json:"execution_id,omitempty"`
+	ProfileID       string `json:"profile_id,omitempty"`
+	LoopRunID       string `json:"loop_run_id,omitempty"`
+	ParentLoopRunID string `json:"parent_loop_run_id,omitempty"`
+	WorkspaceID     string `json:"workspace_id,omitempty"`
+	LoopName        string `json:"loop_name,omitempty"`
+	Generation      int    `json:"generation,omitempty"`
+	TaskID          string `json:"task_id,omitempty"`
+	RunID           string `json:"run_id,omitempty"`
+	RunKind         string `json:"run_kind,omitempty"`
+	NodeID          string `json:"node_id,omitempty"`
+	WorkflowID      string `json:"workflow_id,omitempty"`
+	AgentName       string `json:"agent_name,omitempty"`
+	SessionID       string `json:"session_id,omitempty"`
+	ActorKind       string `json:"actor_kind,omitempty"`
+	ActorID         string `json:"actor_id,omitempty"`
+	OriginKind      string `json:"origin_kind,omitempty"`
+	OriginRef       string `json:"origin_ref,omitempty"`
 }
 
-type ModelsStatusParams struct {
-	ProviderID string `json:"provider_id,omitempty"`
+type LoopControlPatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
 }
 
-type ObserveHealth struct {
-	Status             string                  `json:"status"`
-	UptimeSeconds      int64                   `json:"uptime_seconds"`
-	ActiveSessions     int                     `json:"active_sessions"`
-	ActiveAgents       int                     `json:"active_agents"`
-	GlobalDBSizeBytes  int64                   `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64                   `json:"session_db_size_bytes"`
-	Persistence        PersistenceHealth       `json:"persistence"`
-	Retention          RetentionHealth         `json:"retention"`
-	Failures           FailureHealth           `json:"failures"`
-	AgentProbes        []ProbeResult           `json:"agent_probes,omitempty"`
-	LoopExecutions     LoopExecutionHealth     `json:"loop_executions"`
-	SchedulerPause     SchedulerPauseHealth    `json:"scheduler_pause"`
-	Activities         []SessionActivityHealth `json:"activities,omitempty"`
-	Version            string                  `json:"version"`
+type LoopExecutionClaimContext struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	ExecutionID string `json:"execution_id"`
+	LoopRunID   string `json:"loop_run_id"`
+	LoopName    string `json:"loop_name"`
+	NodeID      string `json:"node_id"`
+	Kind        string `json:"kind"`
+	Attempt     int64  `json:"attempt"`
+	SessionID   string `json:"session_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	ActorKind   string `json:"actor_kind"`
+	ActorID     string `json:"actor_id"`
+	OriginKind  string `json:"origin_kind"`
+	OriginRef   string `json:"origin_ref"`
 }
 
-type OpenAppEffect struct {
-	App string `json:"app"`
+type LoopExecutionClaimCriteria struct {
+	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
+	PriorityMin          int      `json:"priority_min,omitzero"`
 }
 
-type OpenURLEffect struct {
-	URL string `json:"url"`
+type LoopExecutionClaimedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	ProfileID   string    `json:"profile_id"`
+	WorkspaceID string    `json:"workspace_id"`
+	ExecutionID string    `json:"execution_id"`
+	LoopRunID   string    `json:"loop_run_id"`
+	LoopName    string    `json:"loop_name"`
+	NodeID      string    `json:"node_id"`
+	Kind        string    `json:"kind"`
+	Attempt     int64     `json:"attempt"`
+	SessionID   string    `json:"session_id,omitempty"`
+	AgentName   string    `json:"agent_name,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	OriginKind  string    `json:"origin_kind"`
+	OriginRef   string    `json:"origin_ref"`
+	ClaimedAt   time.Time `json:"claimed_at"`
+	LeaseUntil  time.Time `json:"lease_until"`
 }
 
-type OriginKind string
-
-type Pagination struct {
-	HasMore  bool `json:"has_more"`
-	PageSize int  `json:"page_size,omitempty"`
+type LoopExecutionEnqueuedPayload struct {
+	Event          HookEvent `json:"event"`
+	Timestamp      time.Time `json:"timestamp"`
+	ProfileID      string    `json:"profile_id"`
+	WorkspaceID    string    `json:"workspace_id"`
+	ExecutionID    string    `json:"execution_id"`
+	LoopRunID      string    `json:"loop_run_id"`
+	LoopName       string    `json:"loop_name"`
+	NodeID         string    `json:"node_id"`
+	Kind           string    `json:"kind"`
+	Attempt        int64     `json:"attempt"`
+	SessionID      string    `json:"session_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	ActorKind      string    `json:"actor_kind"`
+	ActorID        string    `json:"actor_id"`
+	OriginKind     string    `json:"origin_kind"`
+	OriginRef      string    `json:"origin_ref"`
+	QueuedAt       time.Time `json:"queued_at"`
+	IdempotencyKey string    `json:"idempotency_key,omitempty"`
 }
 
-type Panel struct {
-	ProtocolVersion int          `json:"protocol_version,omitzero"`
-	Requires        []string     `json:"requires,omitempty"`
-	Header          *PanelBlock  `json:"header,omitempty"`
-	Tabs            []PanelTab   `json:"tabs,omitempty"`
-	Blocks          []PanelBlock `json:"blocks,omitempty"`
-	Focus           *PanelFocus  `json:"focus,omitempty"`
+type LoopExecutionHealth struct {
+	Status                 string                      `json:"status"`
+	QueueDepthTotal        int                         `json:"queue_depth_total"`
+	OldestQueuedAt         time.Time                   `json:"oldest_queued_at,omitzero"`
+	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
+	ActiveExecutions       int                         `json:"active_executions"`
+	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
+	StuckExecutions        []StuckLoopExecution        `json:"stuck_executions,omitempty"`
+	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
 }
 
-type PanelAction struct {
-	ID      string                     `json:"id"`
-	Label   string                     `json:"label"`
-	Tool    string                     `json:"tool"`
-	Input   map[string]json.RawMessage `json:"input"`
-	Fields  []string                   `json:"fields,omitempty"`
-	Confirm *PanelConfirmation         `json:"confirm,omitempty"`
-	Tone    string                     `json:"tone,omitempty"`
+type LoopExecutionKind string
+
+type LoopExecutionLeaseExpiredPayload struct {
+	Event              HookEvent `json:"event"`
+	Timestamp          time.Time `json:"timestamp"`
+	ProfileID          string    `json:"profile_id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	ExecutionID        string    `json:"execution_id"`
+	LoopRunID          string    `json:"loop_run_id"`
+	LoopName           string    `json:"loop_name"`
+	NodeID             string    `json:"node_id"`
+	Kind               string    `json:"kind"`
+	Attempt            int64     `json:"attempt"`
+	SessionID          string    `json:"session_id,omitempty"`
+	AgentName          string    `json:"agent_name,omitempty"`
+	ActorKind          string    `json:"actor_kind"`
+	ActorID            string    `json:"actor_id"`
+	OriginKind         string    `json:"origin_kind"`
+	OriginRef          string    `json:"origin_ref"`
+	Status             string    `json:"status"`
+	PreviousStatus     string    `json:"previous_status"`
+	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
+	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
+	ExpiredAt          time.Time `json:"expired_at"`
+	RecoveryCount      int64     `json:"recovery_count"`
+	Reason             string    `json:"reason,omitempty"`
 }
 
-type PanelActivation struct {
-	Annotation PanelAnnotationMatch `json:"annotation"`
+type LoopExecutionLeaseExtendedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	ProfileID   string    `json:"profile_id"`
+	WorkspaceID string    `json:"workspace_id"`
+	ExecutionID string    `json:"execution_id"`
+	LoopRunID   string    `json:"loop_run_id"`
+	LoopName    string    `json:"loop_name"`
+	NodeID      string    `json:"node_id"`
+	Kind        string    `json:"kind"`
+	Attempt     int64     `json:"attempt"`
+	SessionID   string    `json:"session_id"`
+	AgentName   string    `json:"agent_name,omitempty"`
+	Status      string    `json:"status"`
+	LeaseUntil  time.Time `json:"lease_until"`
+	TokensUsed  int64     `json:"tokens_used"`
 }
 
-type PanelActor struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	Done      int    `json:"done"`
-	Total     int    `json:"total"`
-	Role      string `json:"role,omitempty"`
-	Step      string `json:"step,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
+type LoopExecutionLeaseRecoveredPayload struct {
+	Event              HookEvent `json:"event"`
+	Timestamp          time.Time `json:"timestamp"`
+	ProfileID          string    `json:"profile_id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	ExecutionID        string    `json:"execution_id"`
+	LoopRunID          string    `json:"loop_run_id"`
+	LoopName           string    `json:"loop_name"`
+	NodeID             string    `json:"node_id"`
+	Kind               string    `json:"kind"`
+	Attempt            int64     `json:"attempt"`
+	SessionID          string    `json:"session_id,omitempty"`
+	AgentName          string    `json:"agent_name,omitempty"`
+	ActorKind          string    `json:"actor_kind"`
+	ActorID            string    `json:"actor_id"`
+	OriginKind         string    `json:"origin_kind"`
+	OriginRef          string    `json:"origin_ref"`
+	Status             string    `json:"status"`
+	PreviousStatus     string    `json:"previous_status"`
+	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
+	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
+	RecoveredAt        time.Time `json:"recovered_at"`
+	RecoveryAction     string    `json:"recovery_action,omitempty"`
+	RecoveryReason     string    `json:"recovery_reason,omitempty"`
+	RecoveryCount      int64     `json:"recovery_count"`
 }
 
-type PanelAnnotation struct {
-	Namespace string `json:"namespace"`
-	Key       string `json:"key"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Fold      bool   `json:"fold"`
+type LoopExecutionPage struct {
+	Total      int64  `json:"total"`
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor"`
 }
 
-type PanelAnnotationMatch struct {
-	Namespace string   `json:"namespace"`
-	Kinds     []string `json:"kinds"`
+type LoopExecutionParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id"`
+	ExecutionID string `json:"execution_id"`
 }
 
-type PanelAttention struct {
-	Pending             []PanelAttentionItem `json:"pending,omitempty"`
-	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+type LoopExecutionPreClaimPatch struct {
+	Deny                    bool     `json:"deny,omitempty"`
+	DenyReason              string   `json:"deny_reason,omitempty"`
+	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
+	PriorityMin             *int     `json:"priority_min,omitzero"`
 }
 
-type PanelAttentionItem struct {
-	SessionID     string   `json:"session_id"`
-	InteractionID string   `json:"interaction_id"`
-	Kind          string   `json:"kind"`
-	Text          string   `json:"text,omitempty"`
-	Choices       []string `json:"choices,omitempty"`
+type LoopExecutionPreClaimPayload struct {
+	Event       HookEvent                  `json:"event"`
+	Timestamp   time.Time                  `json:"timestamp"`
+	ProfileID   string                     `json:"profile_id"`
+	WorkspaceID string                     `json:"workspace_id"`
+	ExecutionID string                     `json:"execution_id"`
+	LoopRunID   string                     `json:"loop_run_id"`
+	LoopName    string                     `json:"loop_name"`
+	NodeID      string                     `json:"node_id"`
+	Kind        string                     `json:"kind"`
+	Attempt     int64                      `json:"attempt"`
+	SessionID   string                     `json:"session_id,omitempty"`
+	AgentName   string                     `json:"agent_name,omitempty"`
+	ActorKind   string                     `json:"actor_kind"`
+	ActorID     string                     `json:"actor_id"`
+	OriginKind  string                     `json:"origin_kind"`
+	OriginRef   string                     `json:"origin_ref"`
+	Criteria    LoopExecutionClaimCriteria `json:"criteria"`
+	Denied      bool                       `json:"denied,omitzero"`
+	DenyReason  string                     `json:"deny_reason,omitempty"`
 }
 
-type PanelBlock struct {
-	Type            string                     `json:"type,omitempty"`
-	ID              string                     `json:"id,omitempty"`
-	Fallback        *PanelBlock                `json:"fallback,omitempty"`
-	Title           string                     `json:"title,omitempty"`
-	Subtitle        string                     `json:"subtitle,omitempty"`
-	State           *PanelState                `json:"state,omitempty"`
-	Actions         []PanelAction              `json:"actions,omitempty"`
-	Menu            []PanelAction              `json:"menu,omitempty"`
-	Tool            string                     `json:"tool,omitempty"`
-	Input           map[string]json.RawMessage `json:"input,omitempty"`
-	Confirm         *PanelConfirmation         `json:"confirm,omitempty"`
-	Action          *PanelAction               `json:"action,omitempty"`
-	Tabs            []PanelTab                 `json:"tabs,omitempty"`
-	Blocks          []PanelBlock               `json:"blocks,omitempty"`
-	Collapsed       bool                       `json:"collapsed,omitzero"`
-	Tone            string                     `json:"tone,omitempty"`
-	Text            string                     `json:"text,omitempty"`
-	Hint            string                     `json:"hint,omitempty"`
-	Primary         []PanelBlock               `json:"primary,omitempty"`
-	Secondary       []PanelBlock               `json:"secondary,omitempty"`
-	Metrics         []PanelMetric              `json:"metrics,omitempty"`
-	Segments        []PanelSegment             `json:"segments,omitempty"`
-	Total           float64                    `json:"total,omitzero"`
-	Label           string                     `json:"label,omitempty"`
-	Groups          []PanelRowGroup            `json:"groups,omitempty"`
-	Roster          bool                       `json:"roster,omitzero"`
-	Window          *PanelWindow               `json:"window,omitempty"`
-	Items           []PanelItem                `json:"items,omitempty"`
-	UnreadFrom      *int64                     `json:"unread_from,omitempty"`
-	Filters         []PanelFilter              `json:"filters,omitempty"`
-	Search          bool                       `json:"search,omitzero"`
-	Rail            bool                       `json:"rail,omitzero"`
-	Lanes           []PanelNode                `json:"lanes,omitempty"`
-	Spans           []PanelSpan                `json:"spans,omitempty"`
-	Marks           []PanelMark                `json:"marks,omitempty"`
-	Range           *PanelRange                `json:"range,omitempty"`
-	Replay          bool                       `json:"replay,omitzero"`
-	Playhead        *int64                     `json:"playhead,omitempty"`
-	Nodes           []PanelNode                `json:"nodes,omitempty"`
-	Edges           []PanelEdge                `json:"edges,omitempty"`
-	TableLabel      string                     `json:"table_label,omitempty"`
-	Series          []PanelMediaSeries         `json:"series,omitempty"`
-	Before          *PanelMedia                `json:"before,omitempty"`
-	After           *PanelMedia                `json:"after,omitempty"`
-	Fields          []PanelField               `json:"fields,omitempty"`
-	Submit          *PanelSubmit               `json:"submit,omitempty"`
-	Placeholder     string                     `json:"placeholder,omitempty"`
-	Mentions        []string                   `json:"mentions,omitempty"`
-	Sessions        []string                   `json:"sessions,omitempty"`
-	Attention       *PanelAttention            `json:"attention,omitempty"`
-	Stages          []PanelStage               `json:"stages,omitempty"`
-	Loops           []PanelLoop                `json:"loops,omitempty"`
-	Summary         string                     `json:"summary,omitempty"`
-	CriticalOnly    bool                       `json:"critical_only,omitzero"`
-	Unit            string                     `json:"unit,omitempty"`
-	Limit           *float64                   `json:"limit,omitempty"`
-	Complete        *bool                      `json:"complete,omitempty"`
-	MissingSources  []string                   `json:"missing_sources,omitempty"`
-	Live            bool                       `json:"live,omitzero"`
-	FormattedTotal  string                     `json:"formatted_total,omitempty"`
-	FormattedLimit  string                     `json:"formatted_limit,omitempty"`
-	TableFallback   bool                       `json:"table_fallback,omitzero"`
-	Entries         []PanelLogEntry            `json:"entries,omitempty"`
-	Arcs            []PanelLaneArc             `json:"arcs,omitempty"`
-	Milestones      []PanelMilestone           `json:"milestones,omitempty"`
-	Branch          string                     `json:"branch,omitempty"`
-	Head            string                     `json:"head,omitempty"`
-	Commits         []PanelCommit              `json:"commits,omitempty"`
-	Columns         []PanelNode                `json:"columns,omitempty"`
-	Files           []PanelFileEdits           `json:"files,omitempty"`
-	Actors          []PanelActor               `json:"actors,omitempty"`
-	Findings        []PanelFinding             `json:"findings,omitempty"`
-	TotalDurationMS *int64                     `json:"total_duration_ms,omitempty"`
-	From            *PanelStop                 `json:"from,omitempty"`
-	To              *PanelStop                 `json:"to,omitempty"`
-	Progress        *float64                   `json:"progress,omitempty"`
-	Status          string                     `json:"status,omitempty"`
-	Badge           string                     `json:"badge,omitempty"`
-	Meta            string                     `json:"meta,omitempty"`
-	Link            *PanelLink                 `json:"link,omitempty"`
+type LoopExecutionRecord struct {
+	ProfileID           string              `json:"profile_id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	ID                  string              `json:"id"`
+	LoopRunID           string              `json:"loop_run_id"`
+	Kind                LoopExecutionKind   `json:"kind"`
+	Generation          *int64              `json:"generation"`
+	NodeID              *string             `json:"node_id"`
+	ItemIndex           *int64              `json:"item_index"`
+	Attempt             int64               `json:"attempt"`
+	Status              LoopExecutionStatus `json:"status"`
+	SessionID           *string             `json:"session_id"`
+	TokensUsed          int64               `json:"tokens_used"`
+	QueuedAt            time.Time           `json:"queued_at"`
+	StartedAt           *time.Time          `json:"started_at"`
+	EndedAt             *time.Time          `json:"ended_at"`
+	FailureKind         string              `json:"failure_kind"`
+	Error               *string             `json:"error"`
+	HasResult           bool                `json:"has_result"`
+	PreviousExecutionID *string             `json:"previous_execution_id"`
 }
 
-type PanelCommit struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Author          string `json:"author"`
-	Status          string `json:"status"`
-	SHA             string `json:"sha,omitempty"`
-	SourceSHA       string `json:"source_sha,omitempty"`
-	SourceBranch    string `json:"source_branch,omitempty"`
-	BaseCommitID    string `json:"base_commit_id,omitempty"`
-	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
-	Tag             string `json:"tag,omitempty"`
-	Trailer         string `json:"trailer,omitempty"`
-	At              *int64 `json:"at,omitempty"`
-	TimeLabel       string `json:"time_label,omitempty"`
-	Files           *int   `json:"files,omitempty"`
-	Added           *int   `json:"added,omitempty"`
-	Removed         *int   `json:"removed,omitempty"`
-	ConflictCount   *int   `json:"conflict_count,omitempty"`
-	ConflictSummary string `json:"conflict_summary,omitempty"`
-	Body            string `json:"body,omitempty"`
+type LoopExecutionReleasedPayload struct {
+	Event              HookEvent `json:"event"`
+	Timestamp          time.Time `json:"timestamp"`
+	ProfileID          string    `json:"profile_id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	ExecutionID        string    `json:"execution_id"`
+	LoopRunID          string    `json:"loop_run_id"`
+	LoopName           string    `json:"loop_name"`
+	NodeID             string    `json:"node_id"`
+	Kind               string    `json:"kind"`
+	Attempt            int64     `json:"attempt"`
+	SessionID          string    `json:"session_id,omitempty"`
+	AgentName          string    `json:"agent_name,omitempty"`
+	ActorKind          string    `json:"actor_kind"`
+	ActorID            string    `json:"actor_id"`
+	OriginKind         string    `json:"origin_kind"`
+	OriginRef          string    `json:"origin_ref"`
+	Status             string    `json:"status"`
+	PreviousStatus     string    `json:"previous_status"`
+	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
+	Reason             string    `json:"reason,omitempty"`
 }
 
-type PanelConfirmation struct {
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	ActionLabel string `json:"action_label"`
+type LoopExecutionResponse struct {
+	ProfileID           string              `json:"profile_id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	ID                  string              `json:"id"`
+	LoopRunID           string              `json:"loop_run_id"`
+	Kind                LoopExecutionKind   `json:"kind"`
+	Generation          *int64              `json:"generation"`
+	NodeID              *string             `json:"node_id"`
+	ItemIndex           *int64              `json:"item_index"`
+	Attempt             int64               `json:"attempt"`
+	Status              LoopExecutionStatus `json:"status"`
+	SessionID           *string             `json:"session_id"`
+	TokensUsed          int64               `json:"tokens_used"`
+	QueuedAt            time.Time           `json:"queued_at"`
+	StartedAt           *time.Time          `json:"started_at"`
+	EndedAt             *time.Time          `json:"ended_at"`
+	FailureKind         string              `json:"failure_kind"`
+	Error               *string             `json:"error"`
+	HasResult           bool                `json:"has_result"`
+	PreviousExecutionID *string             `json:"previous_execution_id"`
+	RecoveryCount       int64               `json:"recovery_count"`
+	ClaimTokenHash      *string             `json:"claim_token_hash"`
+	LeaseUntil          *time.Time          `json:"lease_until"`
+	WorktreeID          *string             `json:"worktree_id"`
 }
 
-type PanelEdge struct {
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Weight   float64 `json:"weight"`
-	Critical bool    `json:"critical,omitzero"`
+type LoopExecutionResultParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id"`
+	ExecutionID string `json:"execution_id"`
+	Offset      int64  `json:"offset,omitempty"`
+	Limit       int64  `json:"limit,omitempty"`
 }
 
-type PanelField struct {
-	ID       string          `json:"id"`
-	Type     string          `json:"type"`
-	Label    string          `json:"label"`
-	Required bool            `json:"required,omitzero"`
-	Options  []string        `json:"options,omitempty"`
-	Default  json.RawMessage `json:"default,omitempty"`
+type LoopExecutionResultResponse struct {
+	DataBase64 string `json:"data_base64"`
+	Offset     int64  `json:"offset"`
+	NextOffset int64  `json:"next_offset"`
+	EOF        bool   `json:"eof"`
+	TotalBytes int64  `json:"total_bytes"`
 }
 
-type PanelFileEdit struct {
-	ColumnID string     `json:"column_id"`
-	Lines    PanelRange `json:"lines"`
-	Summary  string     `json:"summary,omitempty"`
-}
-
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
-}
-
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
+type LoopExecutionStatus string

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	apicontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
 
 	"github.com/compozy/compozy/internal/subprocess"
@@ -36,7 +35,7 @@ func (h *HostAPIHandler) workspaceHostAPIRateKey(ctx context.Context, name strin
 				// Use a registered, canonical workspace. Random request strings must
 				// never mint new buckets or bypass the default extension budget.
 				scope := cmp.Or(params.WorkspaceID, params.Workspace)
-				if resolved, err := h.resolveWorkspaceRegistrationID(ctx, scope); err == nil {
+				if resolved, err := h.rateScopeWorkspaceID(ctx, scope); err == nil {
 					workspace = resolved
 				}
 			}
@@ -173,30 +172,6 @@ func (l *hostAPIRateLimiter) Allow(extName string, method string) error {
 	})
 }
 
-func hostAPIJobUpdateTouchesImmutableConfigFields(req apicontract.UpdateJobRequest) bool {
-	return req.Name != nil ||
-		req.Prompt != nil ||
-		req.Schedule != nil ||
-		req.Task != nil ||
-		req.LoopTarget != nil ||
-		req.LoopInputCommand != nil ||
-		req.Retry != nil ||
-		req.FireLimit != nil
-}
-
-func hostAPITriggerUpdateTouchesImmutableConfigFields(req apicontract.UpdateTriggerRequest) bool {
-	return req.Name != nil ||
-		req.Prompt != nil ||
-		req.Event != nil ||
-		req.Filter != nil ||
-		req.LoopTarget != nil ||
-		req.Retry != nil ||
-		req.FireLimit != nil ||
-		req.WebhookID != nil ||
-		req.EndpointSlug != nil ||
-		req.WebhookSecretValue != nil
-}
-
 func minFloat(left, right float64) float64 {
 	if left < right {
 		return left
@@ -205,13 +180,6 @@ func minFloat(left, right float64) float64 {
 }
 
 func cloneJSONMap(source map[string]any) map[string]any {
-	if len(source) == 0 {
-		return nil
-	}
-	return maps.Clone(source)
-}
-
-func cloneHostAPIStringMap(source map[string]string) map[string]string {
 	if len(source) == 0 {
 		return nil
 	}

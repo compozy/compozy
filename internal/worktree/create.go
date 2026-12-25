@@ -13,6 +13,10 @@ import (
 )
 
 type CreateOptions struct {
+	// DonorPath is a checkout of the same repository whose unchanged files the new
+	// checkout may share. Only caller_head children set it. Empty uses plain Git and
+	// emits no checkout event. It never changes the result's content.
+	DonorPath string
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
 	ID                string
@@ -279,7 +283,7 @@ func (s *Service) prepareCreate(
 	path := strings.TrimSpace(options.Path)
 	_, placementRoot := s.worktreeSettings(workspace)
 	if path == "" {
-		path = filepath.Join(placementRoot, SanitizeName(workspace.Name), names.Directory)
+		path = filepath.Join(placementRoot, projectDirectory(workspace), names.Directory)
 	}
 	path, err := filepath.Abs(filepath.Clean(path))
 	if err != nil {
@@ -379,7 +383,12 @@ func (s *Service) materializePending(
 		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 			return err
 		}
-		if _, stderr, err := s.runner.Run(ctx, workspace.Root, "branch", item.Branch, item.BaseRef); err != nil {
+		args := []string{"branch", item.Branch, item.BaseRef}
+		// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
+		if !remoteBranchNamed(item.BaseRef, item.Branch) {
+			args = append(args, "--no-track")
+		}
+		if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}
 	}
@@ -389,7 +398,7 @@ func (s *Service) materializePending(
 	if err := s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID); err != nil {
 		return err
 	}
-	if err := s.addCheckout(ctx, workspace, *item); err != nil {
+	if err := s.addCheckout(ctx, workspace, *item, options.DonorPath); err != nil {
 		return err
 	}
 	gitDir, err := s.resolveGitDir(ctx, item.Path)

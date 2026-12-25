@@ -64,7 +64,7 @@ function observeBinding(
   };
 }
 
-export function useVerifiedPanelSession(
+function useVerifiedPanelSession(
   hash: string | undefined,
   workspaceId: string | undefined,
   sessionId: string,

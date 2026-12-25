@@ -16,6 +16,8 @@ type terminalLaunch struct {
 	nonce       string
 	titlePinned bool
 	startLabel  string
+	// consumerOwned marks a terminal that its opener releases.
+	consumerOwned bool
 	// worktreeRelease ends the worktree usage lease; the launch owns it once called.
 	worktreeRelease func()
 }
@@ -25,7 +27,7 @@ func (m *Service) launchTerminal(
 	ctx context.Context,
 	launch *terminalLaunch,
 ) (*session, terminalKey, error) {
-	release, err := m.prepareEnvironment(ctx, launch.info.WS, launch.origin, &launch.spec)
+	release, err := m.prepareEnvironment(ctx, launch.info.WS, launch.origin, launch.settings, &launch.spec)
 	if err != nil {
 		releaseWorktreeNow(launch.worktreeRelease)
 		return nil, terminalKey{}, err
@@ -55,6 +57,8 @@ func (m *Service) launchTerminal(
 		launch.spec.Rows,
 		launch.titlePinned,
 	)
+	item.activity.integrated = launch.spec.ShellIntegration
+	item.consumerOwned = launch.consumerOwned
 	processRecord, err := m.processRegistration(ctx, item, launch.spec)
 	if err != nil {
 		cleanupErr := cleanupUnregisteredProcess(ctx, proc)

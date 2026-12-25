@@ -6,7 +6,7 @@ persona: Dora
 journey: J-operate-terminal-windows
 expected: A local Windows workspace exposes the same interactive terminal controls and lifecycle as macOS and Linux.
 entry_points: Terminal app; terminal CLI; local Windows workspace
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -15,6 +15,14 @@ evidence: docs/qa/evidence/2026-09-10-qa-execution-unblock/platform-prerequisite
 last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-terminal-limits-capabilities
 ---
+
+## Check process identity and Windows input (PR #2394)
+
+1. Start a child in ConPTY. Verify that an active job prompts before closure. Cancel and check that the child still runs.
+2. If the shell cannot authenticate its prompt or the job cannot verify its owner, expect confirmation even without children.
+3. In PowerShell, drop names with spaces, ASCII apostrophes, and U+2018 through U+201B. Verify literal paths without submission.
+4. In cmd.exe, verify a quoted path with spaces. An ambiguous variable expansion must not reach the prompt.
+5. Test Ctrl+Shift+F, Ctrl+Shift+A, and Ctrl with `=`, `-`, and `0`. Preserve Ctrl+C and Ctrl+R for shell input.
 
 Flagged by integrated-terminal task 08. Task 10 owns the real-user Windows walk, evidence, and verdict.
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/spf13/cobra"
 )
 
 // sessionDeriveAPIError is a continue/fork failure that happened after the daemon
@@ -81,7 +82,7 @@ func (e *sessionDeriveCommandError) Unwrap() error {
 
 func (e *sessionDeriveCommandError) cliExitCode() int { return 1 }
 
-func sessionDeriveCommandFailure(err error, idempotencyKey string) error {
+func sessionDeriveCommandFailure(cmd *cobra.Command, err error, idempotencyKey string) error {
 	var payload contract.SessionDeriveErrorPayload
 	if deriveErr, ok := errors.AsType[*sessionDeriveAPIError](err); ok && deriveErr != nil {
 		payload = deriveErr.payload
@@ -96,8 +97,8 @@ func sessionDeriveCommandFailure(err error, idempotencyKey string) error {
 	}
 	if child := strings.TrimSpace(payload.ChildSessionID); child != "" {
 		message += fmt.Sprintf(
-			"\nsession %s was already created; open it with `compozy session status %s`, "+
-				"or rerun with --idempotency-key %s to get it back",
+			commandLabel(cmd, "\nsession %s was already created; open it with `compozy session status %s`, "+
+				"or rerun with --idempotency-key %s to get it back"),
 			child, child, idempotencyKey,
 		)
 	}

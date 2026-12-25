@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef, useState } from "react";
 
@@ -38,7 +41,7 @@ export interface UseSessionChangesInput {
   base?: string;
   /** Sensitive paths the operator revealed; their patches are fetched with `reveal=true`. */
   revealed: ReadonlySet<string>;
-  /** Re-fetches items whose patch was stale once the fresh summary lands. */
+  /** Re-fetches items whose last read failed, once the fresh summary lands. */
   reloadItems: (ids: readonly string[]) => void;
 }
 
@@ -64,7 +67,7 @@ export interface SessionChangesModel {
 
 class StalePatchError extends Error {
   constructor(path: string) {
-    super(`changes moved for ${path}`);
+    super(m.session_actions_changes_moved_for_path({ path }, { locale: getLocale() }));
     this.name = "StalePatchError";
   }
 }
@@ -89,6 +92,8 @@ function detailRequest(
  * summary's revision and each file's fingerprint, and the one-shot stale refetch.
  */
 export function useSessionChanges(input: UseSessionChangesInput): SessionChangesModel {
+  const locale = useLocale();
+
   const { workspaceId, sessionId, scope, base, revealed } = input;
   const computerId = useCurrentComputerId(input.computerId);
   const query = useQuery({
@@ -112,7 +117,7 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
     setExpandRefusals(current =>
       new Map(current).set(item.id, { version: String(item.version), reason })
     );
-  const staleIds = useRef(new Set<string>());
+  const failedIds = useRef(new Set<string>());
   const reloadItemsRef = useRef(input.reloadItems);
   const refetchRef = useRef(query.refetch);
   useEffect(() => {
@@ -120,22 +125,28 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
     refetchRef.current = query.refetch;
   });
 
-  // Refetch once per stale episode; the fresh summary re-renders moved files by version, and
-  // files whose version held are reloaded explicitly so none keeps the stale error.
+  // Refetch once per stale episode.
   useEffect(() => {
     if (fence !== "refetching") return;
     let cancelled = false;
     void refetchRef.current().then(() => {
-      if (cancelled) return;
-      dispatchFence("summary");
-      const ids = [...staleIds.current];
-      staleIds.current.clear();
-      if (ids.length > 0) reloadItemsRef.current(ids);
+      if (!cancelled) dispatchFence("summary");
     });
     return () => {
       cancelled = true;
     };
   }, [fence]);
+
+  // The fresh summary reloads moved files by version. A file whose version held is reloaded here,
+  // so none keeps an old error. This waits for the render of that summary: a read that goes out
+  // before it carries the old revision and is stale again.
+  const summaryAt = query.dataUpdatedAt;
+  useEffect(() => {
+    if (summaryAt === 0) return;
+    const ids = [...failedIds.current];
+    failedIds.current.clear();
+    if (ids.length > 0) reloadItemsRef.current(ids);
+  }, [summaryAt]);
 
   const request = summary ? detailRequest({ workspaceId, sessionId, computerId }, summary) : null;
   // Batchers live per summary revision; they are created on first load, outside render.
@@ -145,8 +156,10 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
     let batcher = batchers.get(key);
     if (!batcher) {
       if (batchers.size > 4) batchers.clear();
-      batcher = createPatchBatcher(targets =>
-        getSessionChangePatches(detail, targets, { reveal }).then(response => response.patches)
+      batcher = createPatchBatcher(
+        targets =>
+          getSessionChangePatches(detail, targets, { reveal }).then(response => response.patches),
+        locale
       );
       batchers.set(key, batcher);
     }
@@ -154,19 +167,20 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
   };
 
   const markStale = (id: string) => {
-    staleIds.current.add(id);
+    failedIds.current.add(id);
     dispatchFence("stale");
   };
 
   const loadPatch = async (item: SessionChangeItem): Promise<string | null> => {
-    if (!request) throw new Error("changes are not loaded");
+    if (!request) throw new Error(m.session_actions_changes_are_not_loaded({}, { locale }));
     const target = { path: item.path, ...(item.prevPath ? { oldPath: item.prevPath } : {}) };
     const batcher = batcherFor(request, revealed.has(item.path));
     let patch;
     try {
       patch = await batcher(target);
     } catch (error) {
-      if (sessionChangesErrorCode(error) === "changes_stale") markStale(item.id);
+      failedIds.current.add(item.id);
+      if (sessionChangesErrorCode(error) === "changes_stale") dispatchFence("stale");
       throw error;
     }
     // Same revision, different file identity: the file changed after the summary.
@@ -175,6 +189,7 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
       throw new StalePatchError(item.path);
     }
     dispatchFence("patch");
+    failedIds.current.delete(item.id);
     notes.delete(item.id);
     if (patch.too_large) {
       notes.set(item.id, "too_large");
@@ -194,14 +209,13 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
   };
 
   const loadContents = async (item: SessionChangeItem): Promise<DiffViewerContents> => {
-    if (!request) throw new Error("changes are not loaded");
+    if (!request) throw new Error(m.session_actions_changes_are_not_loaded({}, { locale }));
+    const target = { path: item.path, ...(item.prevPath ? { oldPath: item.prevPath } : {}) };
     let contents;
     try {
-      contents = await getSessionChangeContents(
-        request,
-        { path: item.path, ...(item.prevPath ? { oldPath: item.prevPath } : {}) },
-        { reveal: revealed.has(item.path) }
-      );
+      contents = await getSessionChangeContents(request, target, {
+        reveal: revealed.has(item.path),
+      });
     } catch (error) {
       const code = sessionChangesErrorCode(error);
       if (code === "changes_stale") markStale(item.id);
@@ -215,7 +229,7 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
     }
     if (contents.old?.sensitive || contents.new?.sensitive) {
       refuseExpansion(item, "sensitive");
-      throw new Error("sensitive contents stay hidden");
+      throw new Error(m.session_actions_sensitive_contents_stay_hidden({}, { locale }));
     }
     return { oldText: contents.old?.text ?? null, newText: contents.new?.text ?? "" };
   };

@@ -13,12 +13,15 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	storepkg "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -134,7 +137,9 @@ args = ["-c", 'cat >/dev/null; printf "%%s\n" "$1" >> "$2"; printf "{}"', "hook"
 					}
 					return h.driver.WaitForIdle(ctx, ticket)
 				},
-				extensionDeclarationProvider(func() extensionRuntime { return manager }, profiles),
+				completeHookDeclarations(
+					extensionDeclarationProvider(func() extensionRuntime { return manager }, profiles),
+				),
 			)
 			syncHooks := func(wantRecords int) {
 				t.Helper()
@@ -248,6 +253,148 @@ args = ["-c", 'cat >/dev/null; printf "%%s\n" "$1" >> "$2"; printf "{}"', "hook"
 			dispatch(h.hooks, alpha.ID, "ws-hooks", "")
 		},
 	)
+}
+
+// Invariant: a declared hook runs one time for each event of the profile and project that it names.
+// Owner: daemon hook projection; canonical suite: resource-backed hook dispatch.
+func TestConfigHooksRunForTheirProfileAndProject(t *testing.T) {
+	t.Run("Should run config hooks once with and without a project", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHookBindingIntegrationHarness(t, nil)
+		ctx := t.Context()
+		home := testHomePaths(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(h.db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		alpha, err := profiles.Create(ctx, profilepkg.CreateInput{Name: "alpha"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		beta, err := profiles.Create(ctx, profilepkg.CreateInput{Name: "beta"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const (
+			plainProject = "ws_0000000000000001"
+			namedProject = "ws_0000000000000002"
+		)
+		for _, id := range []string{plainProject, namedProject} {
+			if err := h.db.InsertWorkspace(
+				ctx,
+				workspacepkg.Workspace{ID: id, Name: id, RootDir: t.TempDir()},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		capture := filepath.Join(t.TempDir(), "hook-executions")
+		declare := func(name, extra string) string {
+			return fmt.Sprintf(`[[hooks.declarations]]
+name = %[1]q
+event = "tool.pre_call"
+mode = "sync"
+command = "/bin/sh"
+args = ["-c", 'cat >/dev/null; printf "%%s\n" "$1" >> "$2"; printf "{}"', "hook", %[1]q, %[2]q]
+%[3]s
+`, name, capture, extra)
+		}
+		writeAgentSkillIntegrationFile(t, home.ConfigFile, declare("everywhere", "")+
+			declare("muted-by-alpha", "")+
+			declare("named-project", "[hooks.declarations.matcher]\nworkspace_id = \""+namedProject+"\"\n")+
+			`[[hooks.declarations]]
+name = "push"
+event = "remote.push.sent"
+command = "/bin/sh"
+`)
+		writeAgentSkillIntegrationFile(t, filepath.Join(home.ProfilesDir, "alpha", "config.toml"),
+			declare("alpha-only", "")+declare("muted-by-alpha", "enabled = false\n"))
+
+		resolver, err := workspacepkg.NewResolver(
+			h.db,
+			workspacepkg.WithHomePaths(home),
+			workspacepkg.WithOperatorHomeDir(t.TempDir()),
+			workspacepkg.WithLogger(discardLogger()),
+			workspacepkg.WithProfileAvailabilityChecker(profiles),
+			workspacepkg.WithConfigLoader(func(root string) (compozyconfig.Config, error) {
+				return compozyconfig.LoadForHome(home, compozyconfig.WithWorkspaceRoot(root))
+			}),
+			workspacepkg.WithProfileConfigLoader(func(root, profile string) (compozyconfig.Config, error) {
+				return compozyconfig.LoadForHome(
+					home, compozyconfig.WithWorkspaceRoot(root), compozyconfig.WithProfile(profile),
+				)
+			}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		codec, err := newHookBindingCodec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := newHookBindingSourceSyncer(
+			h.store,
+			codec,
+			h.actor,
+			discardLogger(),
+			nil,
+			workspaceDeclarationProvider(nil, h.db, resolver, profiles, nil, discardLogger()),
+		).Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.RunBoot(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, tc := range []struct {
+			name, profileID, projectID, want string
+		}{
+			{"alpha without a project", alpha.ID, "", "alpha-only\neverywhere\n"},
+			{"beta without a project", beta.ID, "", "everywhere\nmuted-by-alpha\n"},
+			{"alpha in a project", alpha.ID, plainProject, "alpha-only\neverywhere\n"},
+			{"beta in a project", beta.ID, plainProject, "everywhere\nmuted-by-alpha\n"},
+			{"beta in the named project", beta.ID, namedProject, "everywhere\nmuted-by-alpha\nnamed-project\n"},
+		} {
+			if err := os.WriteFile(capture, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			payload := hookspkg.ToolPreCallPayload{
+				Event:       hookspkg.HookToolPreCall,
+				Timestamp:   time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC),
+				SessionID:   "session-hooks",
+				ProfileID:   tc.profileID,
+				WorkspaceID: tc.projectID,
+				AgentName:   "default",
+				ToolCallID:  "call-hooks", ToolID: "Read",
+			}
+			if tc.projectID != "" {
+				project, err := resolver.Resolve(ctx, tc.projectID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				payload.Workspace = project.RootDir
+			}
+			if _, err := h.hooks.DispatchToolPreCall(ctx, payload); err != nil {
+				t.Fatal(err)
+			}
+			content, err := os.ReadFile(capture)
+			if err != nil || string(content) != tc.want {
+				t.Fatalf("%s: executions = %q, want %q: %v", tc.name, content, tc.want, err)
+			}
+		}
+
+		push, err := h.hooks.Catalog(hookspkg.CatalogFilter{Event: hookspkg.HookRemotePushSent})
+		if err != nil || len(push) != 1 {
+			t.Fatalf("hooks for one push event = %d, want 1: %v", len(push), err)
+		}
+		inProject, err := h.hooks.Catalog(hookspkg.CatalogFilter{
+			ProfileID: beta.ID, WorkspaceID: plainProject, Event: hookspkg.HookToolPreCall,
+		})
+		if err != nil || len(inProject) != 2 {
+			t.Fatalf("catalog of beta in a project = %#v, want the two hooks that run there: %v", inProject, err)
+		}
+	})
 }
 
 func TestHookBindingResourceReconcileFiresPermissionHooksThroughSessionNotifier(t *testing.T) {
@@ -591,6 +738,99 @@ func TestHookBindingResourceReconcileFailurePreservesAppliedRuntimeState(t *test
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for preserved stable hook after projector failure")
 	}
+}
+
+// Invariant: a hook that an agent tool event runs writes its record through the open store of the
+// session. Only a stopped session uses the sink that opens the stored database again.
+// Owner: daemon notifier integration with a real session manager and session database.
+func TestAgentToolHooksRecordInTheSessionStore(t *testing.T) {
+	t.Run("Should use the sink only after the session stops", func(t *testing.T) {
+		home := integrationHomePaths(t)
+		workspace := newHarnessIntegrationWorkspace(
+			t, home, testConfig(t, home), filepath.Join(home.HomeDir, "workspace"),
+		)
+		manager := newHarnessIntegrationManager(
+			t,
+			home,
+			SessionManagerDeps{PromptAssembler: NewComposedAssembler()},
+			workspace,
+			newHarnessIntegrationDriver(),
+		)
+		sess, err := manager.Create(t.Context(), &session.CreateOpts{
+			AgentName: workspace.Agents[0].Name, Workspace: workspace.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		sink := &recordingHookTelemetrySink{}
+		hooks := hookspkg.NewHooks(
+			hookspkg.WithLogger(discardLogger()),
+			hookspkg.WithTelemetrySink(sink),
+			hookspkg.WithNativeDeclarations([]hookspkg.HookDecl{{
+				Name:         "tool-audit",
+				Event:        hookspkg.HookToolPreCall,
+				Mode:         hookspkg.HookModeSync,
+				ExecutorKind: hookspkg.HookExecutorNative,
+			}}),
+			hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+				return hookspkg.NewTypedNativeExecutor(
+					func(
+						context.Context,
+						hookspkg.RegisteredHook,
+						hookspkg.ToolPreCallPayload,
+					) (hookspkg.ToolCallPatch, error) {
+						return hookspkg.ToolCallPatch{}, nil
+					},
+				), nil
+			}),
+		)
+		t.Cleanup(hooks.Close)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		notifier := newHooksNotifier(discardLogger(), nil)
+		notifier.setRuntime(hooks, nil)
+		toolCall := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			TurnID:     "turn-1",
+			ToolCallID: "tool-1",
+			Raw:        mustMarshalJSON(t, toolEventRaw("tool_call", "", nil)),
+		}
+
+		notifier.OnAgentEventForSession(t.Context(), sess, toolCall)
+		if got := sink.count(); got != 0 {
+			t.Fatalf("sink writes for a live session = %d, want 0", got)
+		}
+		if err := manager.Stop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		notifier.OnAgentEventForSession(t.Context(), sess, toolCall)
+		if got := sink.count(); got != 1 {
+			t.Fatalf("sink writes after the stop = %d, want 1", got)
+		}
+
+		db, err := sessiondb.OpenSessionDB(
+			t.Context(),
+			storepkg.SessionDBOwner{SessionID: sess.ID, WorkspaceID: sess.WorkspaceID},
+			sess.DBPath(),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		runs, err := db.QueryHookRuns(t.Context(), storepkg.HookRunQuery{SessionID: sess.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) != 1 || runs[0].HookName != "tool-audit" {
+			t.Fatalf("stored hook runs = %#v, want the run of the live session", runs)
+		}
+	})
 }
 
 func waitForCapturedLoopTerminalPayload(t *testing.T, capturePath string) hookspkg.LoopTerminalPayload {

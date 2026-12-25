@@ -1,5 +1,5 @@
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
+import { parseCronFields, type ParsedCronFields } from "@compozy/ui/lib/schedule-cron";
+
 const DAY_MS = 86_400_000;
 
 export type CronFrequency = "minutes" | "hourly" | "daily" | "weekly" | "monthly" | "custom";
@@ -15,18 +15,13 @@ export interface CronModel {
   monthDay: number;
 }
 
-export interface CronField {
-  any: boolean;
-  set: Set<number>;
-}
-
-export interface ParsedCron {
-  minute: CronField;
-  hour: CronField;
-  dayOfMonth: CronField;
-  month: CronField;
-  dayOfWeek: CronField;
-}
+/** A cron expression that the friendly builder can show. */
+export type DecodedCron =
+  | { frequency: "minutes"; everyMinutes: number }
+  | { frequency: "hourly"; hourlyMinute: number }
+  | { frequency: "daily"; hour: number; minute: number }
+  | { frequency: "weekly"; hour: number; minute: number; weekdays: number[] }
+  | { frequency: "monthly"; hour: number; minute: number; monthDay: number };
 
 const DEFAULT_CRON_MODEL: CronModel = {
   frequency: "daily",
@@ -50,130 +45,53 @@ export function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-function parseCronField(raw: string, lo: number, hi: number): CronField {
-  if (raw === "*") return { any: true, set: new Set() };
-
-  const set = new Set<number>();
-  for (const part of raw.split(",")) {
-    let rangeText = part;
-    let step = 1;
-    const slash = part.indexOf("/");
-    if (slash >= 0) {
-      rangeText = part.slice(0, slash);
-      step = Number.parseInt(part.slice(slash + 1), 10);
-      if (!Number.isInteger(step) || step < 1) throw new Error("invalid cron step");
-    }
-
-    let start: number;
-    let end: number;
-    if (rangeText === "*") {
-      start = lo;
-      end = hi;
-    } else if (rangeText.includes("-")) {
-      const [rangeStart, rangeEnd] = rangeText.split("-");
-      start = Number.parseInt(rangeStart, 10);
-      end = Number.parseInt(rangeEnd, 10);
-    } else {
-      start = Number.parseInt(rangeText, 10);
-      end = start;
-    }
-    if (Number.isNaN(start) || Number.isNaN(end) || start < lo || end > hi || start > end) {
-      throw new Error("cron field out of range");
-    }
-    for (let value = start; value <= end; value += step) set.add(value);
-  }
-  if (set.size === 0) throw new Error("empty cron field");
-  return { any: false, set };
-}
-
-/** Parse a five-field cron into matchable fields, or `null` when malformed. */
-export function parseCron(expr: string): ParsedCron | null {
-  const parts = String(expr).trim().split(/\s+/);
-  if (parts.length !== 5) return null;
-  try {
-    return {
-      minute: parseCronField(parts[0], 0, 59),
-      hour: parseCronField(parts[1], 0, 23),
-      dayOfMonth: parseCronField(parts[2], 1, 31),
-      month: parseCronField(parts[3], 1, 12),
-      dayOfWeek: parseCronField(parts[4], 0, 6),
-    };
-  } catch {
-    return null;
-  }
-}
-
+/** True when the daemon accepts the five-field expression. */
 export function isValidCron(expr: string): boolean {
-  return parseCron(expr) !== null;
+  return parseCronFields(expr) !== null;
 }
 
-function singleValue(field: string): number | null {
-  return /^\d+$/.test(field) ? Number.parseInt(field, 10) : null;
+/** The daemon reads the two day fields as "or" unless one of them is open. */
+function runsEveryDay(fields: ParsedCronFields): boolean {
+  const everyMonthDay = fields.daysOfMonth.size === 31;
+  const everyWeekday = fields.daysOfWeek.size === 7;
+  return fields.domWildcard || fields.dowWildcard
+    ? everyMonthDay && everyWeekday
+    : everyMonthDay || everyWeekday;
+}
+
+/**
+ * Reads the `N` of `*\/N` back from its minutes, or `null` for other lists. The minutes start
+ * again at each hour, so only a divisor of 60 runs every `N` minutes.
+ */
+function minuteStep(minutes: readonly number[]): number | null {
+  const step = minutes[1];
+  if (step === undefined || minutes.length * step !== 60) return null;
+  return minutes.every((minute, index) => minute === index * step) ? step : null;
 }
 
 /** Reverse a cron string into the friendly builder model, or `null` for custom shapes. */
-export function decodeCron(expr: string): Partial<CronModel> | null {
-  const parts = String(expr).trim().split(/\s+/);
-  if (parts.length !== 5 || !parseCron(expr)) return null;
-  const [minuteField, hourField, domField, monthField, dowField] = parts;
-  const everyMatch = minuteField.match(/^\*\/(\d+)$/);
+export function decodeCron(expr: string): DecodedCron | null {
+  const fields = parseCronFields(expr);
+  if (!fields || fields.months.size !== 12) return null;
+  const everyDay = runsEveryDay(fields);
+  const [minute] = fields.minutes;
+  const [hour] = fields.hours;
 
-  if (
-    everyMatch &&
-    hourField === "*" &&
-    domField === "*" &&
-    monthField === "*" &&
-    dowField === "*"
-  ) {
-    return { frequency: "minutes", everyMinutes: Number.parseInt(everyMatch[1], 10) };
+  if (everyDay && fields.hours.length === 24) {
+    const everyMinutes = minuteStep(fields.minutes);
+    if (everyMinutes !== null) return { frequency: "minutes", everyMinutes };
+    return fields.minutes.length === 1 ? { frequency: "hourly", hourlyMinute: minute } : null;
   }
-
-  const minute = singleValue(minuteField);
-  const hour = singleValue(hourField);
-  const monthDay = singleValue(domField);
-  if (
-    minute !== null &&
-    hourField === "*" &&
-    domField === "*" &&
-    monthField === "*" &&
-    dowField === "*"
-  ) {
-    return { frequency: "hourly", hourlyMinute: minute };
+  if (fields.minutes.length !== 1 || fields.hours.length !== 1) return null;
+  if (everyDay) return { frequency: "daily", hour, minute };
+  if (fields.domWildcard) {
+    const weekdays = [...fields.daysOfWeek].sort((left, right) => left - right);
+    return { frequency: "weekly", hour, minute, weekdays };
   }
-  if (
-    minute !== null &&
-    hour !== null &&
-    domField === "*" &&
-    monthField === "*" &&
-    dowField === "*"
-  ) {
-    return { frequency: "daily", hour, minute };
-  }
-  if (
-    minute !== null &&
-    hour !== null &&
-    domField === "*" &&
-    monthField === "*" &&
-    dowField !== "*"
-  ) {
-    try {
-      const field = parseCronField(dowField, 0, 6);
-      const weekdays = Array.from({ length: 7 }, (_, day) => day).filter(day => field.set.has(day));
-      return weekdays.length > 0 ? { frequency: "weekly", hour, minute, weekdays } : null;
-    } catch {
-      return null;
-    }
-  }
-  if (
-    minute !== null &&
-    hour !== null &&
-    monthDay !== null &&
-    monthField === "*" &&
-    dowField === "*"
-  ) {
-    return { frequency: "monthly", hour, minute, monthDay };
-  }
-  return null;
+  const [monthDay] = fields.daysOfMonth;
+  return fields.dowWildcard && fields.daysOfMonth.size === 1
+    ? { frequency: "monthly", hour, minute, monthDay }
+    : null;
 }
 
 /** Collapse a weekday list to the most compact cron day-of-week token. */
@@ -203,35 +121,57 @@ export function compileCron(model: CronModel): string | null {
   }
 }
 
-/** Parse a positive Go-style duration (`30m`, `1h`, `2h30m`, `45s`) to milliseconds. */
+const DURATION_UNIT_MS: Readonly<Record<string, number>> = {
+  ns: 1e-6,
+  us: 1e-3,
+  "\u00b5s": 1e-3,
+  "\u03bcs": 1e-3,
+  ms: 1,
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+};
+const DURATION_SEGMENT = "(\\d+(?:\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h)";
+const DURATION_RE = new RegExp(`^\\+?(?:${DURATION_SEGMENT})+$`);
+const DURATION_SEGMENT_RE = new RegExp(DURATION_SEGMENT, "g");
+/** Go stores a duration as signed 64-bit nanoseconds. */
+const MAX_DURATION_MS = 9_223_372_036_854;
+
+/** Parse a positive Go duration (`30m`, `1.5h`, `2h30m`, `45s`) to milliseconds. */
 export function parseDuration(value: string): number | null {
-  const text = String(value).trim();
-  if (!/^(\d+(h|m|s))+$/.test(text)) return null;
+  const text = value.trim();
+  if (!DURATION_RE.test(text)) return null;
   let milliseconds = 0;
-  const segment = /(\d+)(h|m|s)/g;
-  let match: RegExpExecArray | null;
-  while ((match = segment.exec(text)) !== null) {
-    const amount = Number.parseInt(match[1], 10);
-    milliseconds +=
-      match[2] === "h" ? amount * HOUR_MS : match[2] === "m" ? amount * MINUTE_MS : amount * 1_000;
+  for (const [, amount, unit] of text.matchAll(DURATION_SEGMENT_RE)) {
+    milliseconds += Number(amount) * DURATION_UNIT_MS[unit];
   }
-  return milliseconds > 0 ? milliseconds : null;
+  return milliseconds > 0 && milliseconds <= MAX_DURATION_MS ? milliseconds : null;
 }
 
-/** Convert a timezone-naive `datetime-local` value to its UTC wall-clock `Date`. */
+const SCHEDULE_TIME_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
+
+/**
+ * Reads the time of a one-time schedule: an RFC 3339 instant from the daemon, or a
+ * `datetime-local` value without an offset, which is UTC.
+ */
 export function localInputToDate(value: string): Date | null {
-  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  const match = SCHEDULE_TIME_RE.exec(value.trim());
   if (!match) return null;
-  return new Date(
-    Date.UTC(
-      Number(match[1]),
-      Number(match[2]) - 1,
-      Number(match[3]),
-      Number(match[4]),
-      Number(match[5]),
-      0
-    )
-  );
+  const [, minutes, seconds = ":00", offset = "Z"] = match;
+  const date = new Date(`${minutes}${seconds}${offset}`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const RFC3339_CLOCK_RE = /T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * The RFC 3339 text to send for a one-time schedule. A complete instant stays as it is,
+ * because the daemon registers the job again when the text changes.
+ */
+export function scheduleTimeText(value: string): string {
+  const text = value.trim();
+  const date = localInputToDate(text);
+  return date && RFC3339_CLOCK_RE.test(text) ? text : toRfc3339(date);
 }
 
 /** Render a `Date` as the timezone-naive `datetime-local` string in UTC. */

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
 )
 
@@ -23,13 +22,9 @@ func spawnDetachedLoggedProcess(
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(req.LogPath), 0o755); err != nil {
-		return nil, fmt.Errorf("procutil: create log directory for %q: %w", req.LogPath, err)
-	}
-
-	logFile, err := os.OpenFile(req.LogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logFile, err := OpenBoundedLog(req.LogPath)
 	if err != nil {
-		return nil, fmt.Errorf("procutil: open log %q: %w", req.LogPath, err)
+		return nil, err
 	}
 
 	logInfo, err := logFile.Stat()

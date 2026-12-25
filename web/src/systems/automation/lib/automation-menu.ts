@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 import { toast, tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import { Clipboard, Hash, Link2, Lock, Pencil, Play, Search, Trash2 } from "@compozy/ui/icons";
 
@@ -19,56 +21,68 @@ export type AutomationMenuTestIds = Partial<
 >;
 
 /** Copies a webhook automation's published public link. */
-function copyAutomationLink(view: AutomationView): void {
+function copyAutomationLink(view: AutomationView, locale: Locale = getLocale()): void {
   if (!view.publicUrl) return;
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (!clipboard) {
-    toast.error("Couldn't copy the link.");
+    toast.error(m.automation_couldnt_copy_the_link({}, { locale }));
     return;
   }
   void clipboard
     .writeText(view.publicUrl)
-    .then(() => toast.success("Copied link."))
-    .catch(() => toast.error("Couldn't copy the link."));
+    .then(() => toast.success(m.automation_copied_link({}, { locale })))
+    .catch(() => toast.error(m.automation_couldnt_copy_the_link({}, { locale })));
 }
 
-function copyAutomationId(view: AutomationView): void {
+function copyAutomationId(view: AutomationView, locale: Locale = getLocale()): void {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (!clipboard) {
-    toast.error("Could not copy the automation id.");
+    toast.error(m.automation_could_not_copy_the_automation_id({}, { locale }));
     return;
   }
   void clipboard
     .writeText(view.id)
-    .then(() => toast.success(`Copied ${view.id}.`))
-    .catch(() => toast.error("Could not copy the automation id."));
+    .then(() => toast.success(m.automation_copied_id({ id: view.id }, { locale })))
+    .catch(() => toast.error(m.automation_could_not_copy_the_automation_id({}, { locale })));
 }
 
 /** The copies: behind Copy ▸ when there are several, else the single one in its place. */
-function copyNodes(view: AutomationView, testIds: AutomationMenuTestIds): MenuTreeNode[] {
+function copyNodes(
+  view: AutomationView,
+  testIds: AutomationMenuTestIds,
+  locale = getLocale()
+): MenuTreeNode[] {
   const copies: MenuTreeNode[] = [
     ...(view.publicUrl
       ? [
           {
             kind: "item",
             id: "copy-link",
-            label: "Copy link",
+            label: m.automation_copy_link({}, { locale }),
             icon: Link2,
-            onSelect: () => copyAutomationLink(view),
+            onSelect: () => copyAutomationLink(view, locale),
           } as const,
         ]
       : []),
     {
       kind: "item",
       id: "copy-id",
-      label: "Copy automation id",
+      label: m.automation_copy_automation_id({}, { locale }),
       icon: Hash,
       testId: testIds.copyId,
-      onSelect: () => copyAutomationId(view),
+      onSelect: () => copyAutomationId(view, locale),
     },
   ];
   if (copies.length === 1) return copies;
-  return [{ kind: "sub", id: "copy", label: "Copy", icon: Clipboard, children: copies }];
+  return [
+    {
+      kind: "sub",
+      id: "copy",
+      label: m.automation_copy({}, { locale }),
+      icon: Clipboard,
+      children: copies,
+    },
+  ];
 }
 
 /**
@@ -81,7 +95,8 @@ function copyNodes(view: AutomationView, testIds: AutomationMenuTestIds): MenuTr
 export function automationMenuNodes(
   view: AutomationView,
   actions: AutomationMenuActions,
-  testIds: AutomationMenuTestIds = {}
+  testIds: AutomationMenuTestIds = {},
+  locale = getLocale()
 ): MenuTreeNode[] {
   return tidyMenuTree([
     ...(view.canRunNow
@@ -89,7 +104,9 @@ export function automationMenuNodes(
           {
             kind: "item",
             id: "run",
-            label: actions.runPending ? "Starting…" : "Run now",
+            label: actions.runPending
+              ? m.automation_starting({}, { locale })
+              : m.automation_run_now({}, { locale }),
             icon: Play,
             testId: testIds.runNow,
             disabled: actions.runDisabled || actions.runPending,
@@ -102,7 +119,7 @@ export function automationMenuNodes(
           {
             kind: "item",
             id: "edit",
-            label: "Edit",
+            label: m.automation_edit({}, { locale }),
             icon: Pencil,
             testId: testIds.edit,
             onSelect: actions.onEdit,
@@ -113,7 +130,7 @@ export function automationMenuNodes(
             {
               kind: "item",
               id: "edit-in-config",
-              label: "Edit in config.toml",
+              label: m.automation_edit_in_config_toml({}, { locale }),
               icon: Lock,
               testId: testIds.editInConfig,
               disabled: true,
@@ -123,19 +140,19 @@ export function automationMenuNodes(
     {
       kind: "item",
       id: "inspect",
-      label: "Inspect",
+      label: m.automation_inspect({}, { locale }),
       icon: Search,
       testId: testIds.inspect,
       onSelect: actions.onInspect,
     },
-    ...copyNodes(view, testIds),
+    ...copyNodes(view, testIds, locale),
     { kind: "separator", id: "danger" },
     ...(view.source === "dynamic"
       ? [
           {
             kind: "item",
             id: "delete",
-            label: "Delete automation…",
+            label: m.automation_delete_automation({}, { locale }),
             icon: Trash2,
             testId: testIds.delete,
             destructive: true,

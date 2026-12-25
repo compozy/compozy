@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -865,6 +866,179 @@ func TestObserveOverviewEventAndSessionAggregates(t *testing.T) {
 		}
 	})
 
+	t.Run("Should follow new, hidden, and deleted events across repeated reads", func(t *testing.T) {
+		t.Parallel()
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		const keptSession, hiddenSession = "sess-overview-kept", "sess-overview-hidden"
+		keptWorkspaceID := registerSessionForGlobalTests(t, globalDB, keptSession)
+		hiddenWorkspaceID := registerSessionForGlobalTests(t, globalDB, hiddenSession)
+		now := time.Now()
+		since := store.LocalDayStart(now, 13)
+		assertCounts := func(step, workspaceID string, wantEvents int, wantHooks store.HookDispatchCounts) {
+			t.Helper()
+			query := store.OverviewSinceQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: workspaceID, Since: since,
+			}
+			buckets, err := globalDB.CountEventsByHourWeekday(ctx, query)
+			if err != nil {
+				t.Fatalf("%s: CountEventsByHourWeekday() error = %v", step, err)
+			}
+			events := 0
+			for _, bucket := range buckets {
+				events += bucket.Events
+			}
+			hooks, err := globalDB.CountHookDispatchesSince(ctx, query)
+			if err != nil {
+				t.Fatalf("%s: CountHookDispatchesSince() error = %v", step, err)
+			}
+			if events != wantEvents || hooks != wantHooks {
+				t.Fatalf("%s: events = %d, hooks = %+v, want %d and %+v", step, events, hooks, wantEvents, wantHooks)
+			}
+		}
+
+		assertCounts("empty ledger", "", 0, store.HookDispatchCounts{})
+		recent, expiring := store.LocalDayStart(now, 1), store.LocalDayStart(now, 5)
+		seedOverviewEvent(t, globalDB, "evt-kept-1", "message", keptSession, keptWorkspaceID, "info", expiring)
+		seedOverviewEvent(
+			t, globalDB,
+			"evt-hidden-1", "hook.dispatch.complete", hiddenSession, hiddenWorkspaceID, "failure", recent,
+		)
+		assertCounts("first rows", "", 2, store.HookDispatchCounts{Runs: 1, Failures: 1})
+
+		seedOverviewEvent(
+			t, globalDB,
+			"evt-kept-2", "hook.dispatch.complete", keptSession, keptWorkspaceID, "success", recent,
+		)
+		seedOverviewEvent(
+			t, globalDB,
+			"evt-kept-outside", "message", keptSession, keptWorkspaceID, "info", since.Add(-time.Hour),
+		)
+		assertCounts("appended rows", "", 3, store.HookDispatchCounts{Runs: 2, Failures: 1})
+
+		if _, err := globalDB.db.ExecContext(
+			ctx, `UPDATE sessions SET state = 'stopped' WHERE id = ?`, hiddenSession,
+		); err != nil {
+			t.Fatalf("stop hidden session error = %v", err)
+		}
+		if _, err := globalDB.SetWorkspaceArchived(ctx, hiddenWorkspaceID, true); err != nil {
+			t.Fatalf("SetWorkspaceArchived() error = %v", err)
+		}
+		assertCounts("archived workspace", "", 2, store.HookDispatchCounts{Runs: 1})
+		assertCounts(
+			"explicit archived workspace", hiddenWorkspaceID, 1, store.HookDispatchCounts{Runs: 1, Failures: 1},
+		)
+
+		if _, err := globalDB.db.ExecContext(
+			ctx, `INSERT INTO telemetry_deleted_scopes(kind, scope_id) VALUES ('workspace', ?)`, hiddenWorkspaceID,
+		); err != nil {
+			t.Fatalf("hide workspace telemetry error = %v", err)
+		}
+		assertCounts("deleted workspace before purge", hiddenWorkspaceID, 0, store.HookDispatchCounts{})
+
+		if _, err := globalDB.SweepObservability(ctx, store.LocalDayStart(now, 3)); err != nil {
+			t.Fatalf("SweepObservability() error = %v", err)
+		}
+		assertCounts("retention sweep", "", 1, store.HookDispatchCounts{Runs: 1})
+	})
+
+	t.Run("Should keep the counted days across midnights and cleanups", func(t *testing.T) {
+		t.Parallel()
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		const keptSession, otherSession = "sess-overview-days", "sess-overview-days-other"
+		keptWorkspaceID := registerSessionForGlobalTests(t, globalDB, keptSession)
+		otherWorkspaceID := registerSessionForGlobalTests(t, globalDB, otherSession)
+		base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
+		noon := func(day int) time.Time { return store.LocalDayStart(base, -day).Add(12 * time.Hour) }
+		var clock atomic.Int64
+		globalDB.now = func() time.Time { return noon(int(clock.Load())) }
+
+		seed := func(id string, at time.Time) {
+			t.Helper()
+			seedOverviewEvent(t, globalDB, id, "hook.dispatch.complete", keptSession, keptWorkspaceID, "success", at)
+		}
+		// A row that disappears without a cleanup proves which counts come from an earlier read.
+		forget := func(id string) {
+			t.Helper()
+			if _, err := globalDB.telemetry.DB().ExecContext(
+				ctx, `DELETE FROM event_summaries WHERE id = ?`, id,
+			); err != nil {
+				t.Fatalf("delete %s error = %v", id, err)
+			}
+		}
+		assertWindow := func(step string, days, want int) {
+			t.Helper()
+			query := store.OverviewSinceQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, Since: store.LocalDayStart(globalDB.now(), days-1),
+			}
+			hooks, err := globalDB.CountHookDispatchesSince(ctx, query)
+			if err != nil {
+				t.Fatalf("%s: CountHookDispatchesSince() error = %v", step, err)
+			}
+			buckets, err := globalDB.CountEventsByHourWeekday(ctx, query)
+			if err != nil {
+				t.Fatalf("%s: CountEventsByHourWeekday() error = %v", step, err)
+			}
+			events := 0
+			for _, bucket := range buckets {
+				events += bucket.Events
+			}
+			if hooks.Runs != want || events != want {
+				t.Fatalf("%s: %d days have %d hooks and %d events, want %d", step, days, hooks.Runs, events, want)
+			}
+		}
+
+		assertWindow("today without a row", 1, 0)
+		seed("evt-day-minus-10", noon(-10))
+		seed("evt-day-minus-5", noon(-5))
+		seed("evt-day-minus-1", noon(-1))
+		seed("evt-day-0", noon(0))
+		assertWindow("today", 1, 1)
+		assertWindow("longer window after today", 14, 4)
+
+		forget("evt-day-minus-5")
+		clock.Store(1)
+		seed("evt-day-1", noon(1))
+		assertWindow("today after midnight", 1, 1)
+		assertWindow("window after midnight", 14, 5)
+		clock.Store(5)
+		assertWindow("window without the oldest day", 14, 4)
+
+		seed("evt-day-minus-1-late", noon(-1).Add(3*time.Hour))
+		assertWindow("late row", 14, 5)
+		forget("evt-day-0")
+		if _, err := globalDB.SweepObservability(ctx, noon(-1).Add(time.Hour)); err != nil {
+			t.Fatalf("SweepObservability() error = %v", err)
+		}
+		assertWindow("sweep inside a day", 14, 3)
+
+		seedOverviewEvent(
+			t, globalDB, "evt-other", "hook.dispatch.complete", otherSession, otherWorkspaceID, "success", noon(5),
+		)
+		assertWindow("second workspace", 14, 4)
+		if err := globalDB.DeleteWorkspaceObservability(ctx, otherWorkspaceID); err != nil {
+			t.Fatalf("DeleteWorkspaceObservability() error = %v", err)
+		}
+		seedOverviewEvent(
+			t,
+			globalDB,
+			"evt-other-again",
+			"hook.dispatch.complete",
+			otherSession,
+			otherWorkspaceID,
+			"success",
+			noon(5),
+		)
+		assertWindow("workspace with new rows after its cleanup", 14, 4)
+
+		// A failed cleanup can have removed rows, so the counts come from the ledger again.
+		if _, err := globalDB.telemetry.DeleteScope(ctx, "unknown", "scope"); err == nil {
+			t.Fatal("DeleteScope(unknown) error = nil, want an unsupported scope")
+		}
+		assertWindow("complete read after a failed cleanup", 14, 3)
+	})
+
 	t.Run("Should report the latest event summary timestamp", func(t *testing.T) {
 		t.Parallel()
 		globalDB := openTestGlobalDB(t)
@@ -889,14 +1063,16 @@ func TestObserveOverviewEventAndSessionAggregates(t *testing.T) {
 		seedOverviewEvent(t, globalDB, "evt-latest-2", "message", "sess-overview-latest",
 			latestWorkspaceID, "info", latest)
 
-		observed, err := globalDB.LatestEventSummaryAt(ctx, store.OverviewWorkspaceQuery{
-			ReadScope: store.ReadScope{AllProfiles: true},
-		})
-		if err != nil {
-			t.Fatalf("LatestEventSummaryAt() error = %v", err)
-		}
-		if !observed.Equal(latest) {
-			t.Fatalf("LatestEventSummaryAt() = %v, want %v", observed, latest)
+		for _, workspaceID := range []string{"", latestWorkspaceID} {
+			observed, err := globalDB.LatestEventSummaryAt(ctx, store.OverviewWorkspaceQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: workspaceID,
+			})
+			if err != nil {
+				t.Fatalf("LatestEventSummaryAt(%q) error = %v", workspaceID, err)
+			}
+			if !observed.Equal(latest) {
+				t.Fatalf("LatestEventSummaryAt(%q) = %v, want %v", workspaceID, observed, latest)
+			}
 		}
 	})
 

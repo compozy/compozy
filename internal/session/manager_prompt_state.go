@@ -11,11 +11,13 @@ import (
 )
 
 type promptTurnDispatchState struct {
+	checkpoint       *turnCheckpoint
 	reportMessageIDs []string
 	reportBlock      string
 	session          *Session
 	turnID           string
 	runID            string
+	loopRunID        string
 	generation       int64
 	turnSource       TurnSource
 	inputClass       string
@@ -92,30 +94,38 @@ type promptMessageDispatchState struct {
 }
 
 // clearPromptState releases matching turn ownership without erasing a newer turn or runtime capabilities.
-func clearPromptState(session *Session, turnID string) {
+func clearPromptState(session *Session, turnID string) bool {
 	if session == nil {
-		return
+		return false
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
+	return session.clearPromptStateLocked(turnID)
+}
+
+func (session *Session) clearPromptStateLocked(turnID string) bool {
 	// A late completion must not clear a newer prompt's ownership or draft metadata.
 	if turnID != "" && session.currentTurnID != turnID {
-		return
+		return false
 	}
 	if session.currentPromptCancelTurn == turnID {
 		session.currentPromptCancelTurn = ""
+	}
+	if session.currentTurnID != "" {
+		session.lastReleasedTurnID = session.currentTurnID
 	}
 	session.currentTurnID = ""
 	session.creatorSteerTurnID = ""
 	session.creatorSteerInputs = nil
 	session.currentPromptRecovery = nil
 	session.openToolCalls = nil
+	session.routedCalls = routedCallIdentities{}
 	session.hasBoundarySteer = false
 	session.currentTurnSource = ""
 	session.currentPromptMessage = ""
 	session.currentPromptDelivery = PromptDeliveryNormal
 	session.currentPromptMeta = acp.PromptMeta{}
-	session.currentTurnHopFloor = 0
+	session.currentTurnHop.clear()
 	session.currentSkillInvocations = nil
 	session.currentPromptCancel = nil
 	session.promptCancelRequested = false
@@ -123,13 +133,14 @@ func clearPromptState(session *Session, turnID string) {
 		close(session.currentPromptDone)
 		session.currentPromptDone = nil
 	}
+	return true
 }
 
 // initPromptTurnReport seeds recovery and the message IDs a turn reports, including batched inputs.
 func initPromptTurnReport(turnState *promptTurnDispatchState, messageID string, dispatchInput preparedPromptInput) {
 	turnState.recovery = &promptRecoveryState{originalMessage: dispatchInput.message}
 	turnState.reportMessageIDs = []string{messageID}
-	for _, input := range dispatchInput.batched {
-		turnState.reportMessageIDs = append(turnState.reportMessageIDs, input.request.messageID)
+	for i := range dispatchInput.batched {
+		turnState.reportMessageIDs = append(turnState.reportMessageIDs, dispatchInput.batched[i].request.messageID)
 	}
 }

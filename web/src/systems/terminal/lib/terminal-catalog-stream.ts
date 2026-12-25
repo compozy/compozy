@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * The terminal catalog's live half.
  *
@@ -25,7 +27,11 @@ export const TERMINAL_CATALOG_EVENTS = [
   "terminal.deleted",
   "terminal.title_changed",
   "terminal.mode_changed",
+  "terminal.updated",
 ] as const;
+
+/** Tells that the pending input requests of a scope changed. It carries no request. */
+export const TERMINAL_INPUT_CHANGED_EVENT = "terminal.input_changed";
 
 export const TERMINAL_STREAM_EVENTS = [
   ...TERMINAL_CATALOG_EVENTS,
@@ -37,7 +43,9 @@ export type TerminalCatalogEventName = (typeof TERMINAL_CATALOG_EVENTS)[number];
 
 export class TerminalCatalogProtocolError extends Error {
   constructor() {
-    super("The daemon returned an invalid terminal catalog event.");
+    super(
+      m.terminal_the_daemon_returned_an_invalid_terminal_catalog_event({}, { locale: getLocale() })
+    );
     this.name = "TerminalCatalogProtocolError";
   }
 }
@@ -48,7 +56,7 @@ export function terminalCatalogStreamPath(
   profile: string,
   computerId?: ComputerId
 ): string {
-  const query = new URLSearchParams({ profile });
+  const query = new URLSearchParams({ profile, include_context: "true" });
   return computerApiPath(
     computerId,
     `/api/workspaces/${encodeURIComponent(workspaceId)}/terminals/stream?${query.toString()}`
@@ -60,7 +68,7 @@ const snapshotSchema = z.strictObject({
   terminals: z.array(terminalInfoSchema),
   reset: z.boolean().optional(),
 });
-const createdSchema = z.strictObject({ terminal: terminalInfoSchema });
+const terminalRowSchema = z.strictObject({ terminal: terminalInfoSchema });
 // Close and delete events name the terminal's workspace and profile.
 const ownerFields = { workspace_id: z.string().optional(), profile_id: z.string().optional() };
 const closedSchema = z.strictObject({
@@ -74,6 +82,7 @@ const modeChangedSchema = z.strictObject({ terminal_id: z.string(), mode: termin
 export type TerminalCatalogEvent =
   | { name: "terminal.snapshot"; terminals: TerminalInfo[] }
   | { name: "terminal.created"; terminal: TerminalInfo }
+  | { name: "terminal.updated"; terminal: TerminalInfo }
   | { name: "terminal.closed"; terminalId: string; exit: TerminalInfo["exit"] }
   | { name: "terminal.deleted"; terminalId: string }
   | { name: "terminal.title_changed"; terminalId: string; title: string }
@@ -89,8 +98,9 @@ export function parseTerminalCatalogEvent(name: string, raw: unknown): TerminalC
       const parsed = parseKnownCatalogEvent(snapshotSchema, raw);
       return { name, terminals: parsed.terminals };
     }
-    case "terminal.created": {
-      const parsed = parseKnownCatalogEvent(createdSchema, raw);
+    case "terminal.created":
+    case "terminal.updated": {
+      const parsed = parseKnownCatalogEvent(terminalRowSchema, raw);
       return { name, terminal: parsed.terminal };
     }
     case "terminal.closed": {
@@ -145,6 +155,9 @@ export function reconcileTerminalCatalog(
       }
       return [...terminals, event.terminal];
     }
+    case "terminal.updated":
+      // An update never revives a row that the list already dropped.
+      return patch(terminals, event.terminal.id, () => event.terminal);
     case "terminal.closed":
       // An ended terminal stays listed and readable through its exit retention;
       // dropping it here would hide a screen the person can still scroll.

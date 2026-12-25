@@ -5,6 +5,26 @@ import { Timeline } from "../timeline";
 import { TimelineEvent } from "../timeline-event";
 
 describe("Timeline", () => {
+  it("Should preserve the current compact event and its actions in the list", () => {
+    render(
+      <Timeline ariaLabel="Activity">
+        <TimelineEvent
+          variant="compact"
+          aria-current="true"
+          title="Published the release"
+          time="10:20"
+          description="Release bot"
+          meta={<button type="button">Open deployment</button>}
+        />
+      </Timeline>
+    );
+    const item = screen.getByRole("listitem", { current: true });
+    expect(item).toHaveTextContent("Published the release");
+    expect(item).toHaveTextContent("10:20");
+    expect(item).toHaveTextContent("Release bot");
+    expect(item).toContainElement(screen.getByRole("button", { name: "Open deployment" }));
+  });
+
   it("Should render events in order with markers", () => {
     const { container } = render(
       <Timeline ariaLabel="Run history">

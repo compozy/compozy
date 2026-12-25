@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -29,6 +30,8 @@ export function useWorkspaceCommandSelectState({
   onOpenChange,
   worktreesByWorkspace,
 }: UseWorkspaceCommandSelectStateOptions) {
+  const locale = useLocale();
+
   const store = useStore(workspaceCommandSelectLogic);
   const interaction = useSelector(store, snapshot => snapshot.context);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -36,7 +39,7 @@ export function useWorkspaceCommandSelectState({
   const projectWorkspaces = workspaces ?? [];
   const selected = projectWorkspaces.find(workspace => workspace.id === value) ?? null;
   const tree = worktreesByWorkspace
-    ? groupWorkspaceTree(projectWorkspaces, worktreesByWorkspace)
+    ? groupWorkspaceTree(projectWorkspaces, worktreesByWorkspace, locale)
     : null;
   const nodeByWorkspaceId = new Map(tree?.map(node => [node.workspace.id, node]) ?? []);
   const visibleSubmenu = open ? interaction.submenu : null;

@@ -45,6 +45,14 @@ func TestPlanForLaneMapsRuntimeWebCombinedAndNightlySlices(t *testing.T) {
 			wantDaemon:  true,
 			wantNightly: true,
 		},
+		{
+			name:        "Should run only nightly runtime and browser suites in the nightly-only lane",
+			lane:        LaneNightlyOnly,
+			wantGo:      expectedNightlyGoSuites(),
+			wantScripts: expectedNightlyWebSuites(),
+			wantDaemon:  true,
+			wantNightly: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -154,6 +162,64 @@ func TestPlanForLaneRejectsUnknownLane(t *testing.T) {
 
 		if _, err := PlanForLane("mystery"); err == nil {
 			t.Fatal("PlanForLane() error = nil, want non-nil")
+		}
+	})
+}
+
+func TestNightlyOnlyAndCIPartitionMatchesFullNightlyLane(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should cover every suite in full nightly across CI runtime, web, and nightly-only", func(t *testing.T) {
+		t.Parallel()
+
+		runtimePlan, err := PlanForLane(LaneRuntime)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", LaneRuntime, err)
+		}
+		webPlan, err := PlanForLane(LaneWeb)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", LaneWeb, err)
+		}
+		nightlyOnlyPlan, err := PlanForLane(LaneNightlyOnly)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", LaneNightlyOnly, err)
+		}
+		fullNightlyPlan, err := PlanForLane(LaneNightly)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", LaneNightly, err)
+		}
+
+		unionGo := append(append([]GoSuite(nil), runtimePlan.GoSuites...), nightlyOnlyPlan.GoSuites...)
+		if !reflect.DeepEqual(unionGo, fullNightlyPlan.GoSuites) {
+			t.Fatalf("runtime + nightly-only GoSuites = %#v, want %#v", unionGo, fullNightlyPlan.GoSuites)
+		}
+
+		unionScripts := append(append([]ScriptSuite(nil), webPlan.ScriptSuites...), nightlyOnlyPlan.ScriptSuites...)
+		if !reflect.DeepEqual(unionScripts, fullNightlyPlan.ScriptSuites) {
+			t.Fatalf("web + nightly-only ScriptSuites = %#v, want %#v", unionScripts, fullNightlyPlan.ScriptSuites)
+		}
+	})
+
+	t.Run("Should include both nightly daemon Go and @nightly browser scripts without CI replay", func(t *testing.T) {
+		t.Parallel()
+
+		nightlyOnlyPlan, err := PlanForLane(LaneNightlyOnly)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", LaneNightlyOnly, err)
+		}
+		if !nightlyOnlyPlan.RequiresDaemonServedBrowser {
+			t.Fatal("nightlyOnlyPlan.RequiresDaemonServedBrowser = false, want true")
+		}
+		if !nightlyOnlyPlan.IncludesCredentialedNightly {
+			t.Fatal("nightlyOnlyPlan.IncludesCredentialedNightly = false, want true")
+		}
+		wantGo := []GoSuite{{Packages: []string{lanesInternalDaemonPath}, Run: NightlyRuntimeE2EPattern}}
+		if !reflect.DeepEqual(nightlyOnlyPlan.GoSuites, wantGo) {
+			t.Fatalf("nightlyOnlyPlan.GoSuites = %#v, want %#v", nightlyOnlyPlan.GoSuites, wantGo)
+		}
+		wantScripts := []ScriptSuite{{Dir: WebDir, Script: NightlyWebScript}}
+		if !reflect.DeepEqual(nightlyOnlyPlan.ScriptSuites, wantScripts) {
+			t.Fatalf("nightlyOnlyPlan.ScriptSuites = %#v, want %#v", nightlyOnlyPlan.ScriptSuites, wantScripts)
 		}
 	})
 }

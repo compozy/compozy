@@ -1,8 +1,10 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_blog";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The reading column with the section rail beside it; the rail's beam fills as the body is read. */
 import { cn } from "@compozy/ui";
-import { m, useScroll } from "motion/react";
+import { m as motion, useScroll } from "motion/react";
 import { useRef, type ReactNode, type RefObject } from "react";
 
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
@@ -23,19 +25,20 @@ function SectionRail({
   sections: readonly RailSection[];
   body: RefObject<HTMLDivElement | null>;
 }) {
+  const locale = useSiteLocale();
   const active = useActiveHeading(sections.map(section => section.id));
   const reduced = useReducedMotionSafe();
   const { scrollYProgress } = useScroll({ target: body, offset: ["start 35%", "end 65%"] });
   const fill = useScrollTransform(scrollYProgress, [0, 1], [0, 1]);
   return (
     <nav
-      aria-label="On this page"
+      aria-label={m.site_blog_on_page({}, { locale })}
       className="hidden lg:sticky lg:top-28 lg:block lg:self-start lg:pl-12"
     >
-      <Small className="mb-4">On this page</Small>
+      <Small className="mb-4">{m.site_blog_on_page({}, { locale })}</Small>
       <div className="relative">
         <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-site-light-120">
-          <m.span
+          <motion.span
             style={{ scaleY: reduced ? 1 : fill }}
             className="absolute inset-0 origin-top bg-[linear-gradient(180deg,#1df0d7,#1f87fc)]"
           />

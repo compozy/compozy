@@ -2,6 +2,12 @@ package store
 
 import "context"
 
+// SessionContinuationSource binds a provenance reference to the continued
+// session's scope, including on pages spanning multiple projects or profiles.
+type SessionContinuationSource struct {
+	ID, WorkspaceID, ProfileID string
+}
+
 // SessionCatalogRelationsQuery scopes page relationship metadata independently of row filters.
 type SessionCatalogRelationsQuery struct {
 	AnnotatedRootIDs []string
@@ -14,10 +20,10 @@ type SessionCatalogRelationsQuery struct {
 	SessionIDs      []string
 	ParentIDs       []string
 	ActiveIDs       []string
-	// ContinuedSourceIDs are the sources of the page's continued sessions; each resolves
+	// ContinuedSources are the sources of the page's continued sessions; each resolves
 	// to the parent its continuation chain started under (ContinuedTreeParents).
-	ContinuedSourceIDs []string
-	RepositoryKeys     map[string]string
+	ContinuedSources []SessionContinuationSource
+	RepositoryKeys   map[string]string
 }
 
 type SessionCatalogRelations struct {
@@ -27,7 +33,7 @@ type SessionCatalogRelations struct {
 	ReplacementParents map[string]string
 	// ContinuedTreeParents maps a continued session's source to the hierarchy parent of
 	// the first session in its continue chain; a chain that began top-level is absent.
-	ContinuedTreeParents map[string]string
+	ContinuedTreeParents map[SessionContinuationSource]string
 }
 
 type SessionCatalogRelationReader interface {

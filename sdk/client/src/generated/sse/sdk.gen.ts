@@ -9,6 +9,10 @@ import type {
   TDataShape,
 } from "./client/index.js";
 import type {
+  BrowserCatalogStreamData,
+  BrowserCatalogStreamErrors,
+  BrowserCatalogStreamResponse,
+  BrowserCatalogStreamResponses,
   StreamAccountData,
   StreamAccountErrors,
   StreamAccountResponse,
@@ -17,6 +21,10 @@ import type {
   StreamAccountSignInErrors,
   StreamAccountSignInResponse,
   StreamAccountSignInResponses,
+  StreamCasesData,
+  StreamCasesErrors,
+  StreamCasesResponse,
+  StreamCasesResponses,
   StreamCmdPaletteData,
   StreamCmdPaletteErrors,
   StreamCmdPaletteResponse,
@@ -132,6 +140,40 @@ export const streamAccount = <ThrowOnError extends boolean = true>(
   >({
     responseStyle: "data",
     url: "/api/account/stream",
+    ...options,
+  });
+
+/**
+ * Stream browser catalog changes
+ */
+export const browserCatalogStream = <ThrowOnError extends boolean = true>(
+  options?: Options<BrowserCatalogStreamData, ThrowOnError, BrowserCatalogStreamResponse>
+): Promise<ServerSentEventsResult<BrowserCatalogStreamResponses>> =>
+  (options?.client ?? client).sse.get<
+    BrowserCatalogStreamResponses,
+    BrowserCatalogStreamErrors,
+    ThrowOnError,
+    "data"
+  >({
+    responseStyle: "data",
+    url: "/api/browsers/catalog-stream",
+    ...options,
+  });
+
+/**
+ * Stream case revision changes
+ */
+export const streamCases = <ThrowOnError extends boolean = true>(
+  options?: Options<StreamCasesData, ThrowOnError, StreamCasesResponse>
+): Promise<ServerSentEventsResult<StreamCasesResponses>> =>
+  (options?.client ?? client).sse.get<
+    StreamCasesResponses,
+    StreamCasesErrors,
+    ThrowOnError,
+    "data"
+  >({
+    responseStyle: "data",
+    url: "/api/cases/stream",
     ...options,
   });
 

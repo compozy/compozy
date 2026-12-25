@@ -12,6 +12,10 @@ func (s *Session) observeRuntimeEventActivity(activity store.SessionActivityMeta
 	_, _ = s.observeRuntimeActivityState(activity, now, false)
 }
 
+func (s *Session) observeRuntimeActivity(activity store.SessionActivityMeta, now time.Time) (string, string) {
+	return s.observeRuntimeActivityState(activity, now, true)
+}
+
 func (s *Session) observeRuntimeActivityState(
 	activity store.SessionActivityMeta,
 	now time.Time,
@@ -116,5 +120,5 @@ func (s *Session) setRecorder(recorder EventRecorder) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recorder = recorder
+	s.recorder, s.contextHistory = recorder, nil
 }

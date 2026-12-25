@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Transport for the `window-manager` settings section.
  *
@@ -6,7 +8,12 @@
  * section back, so the client never computes a binding outcome of its own
  * (ADR-006, US-022.AC-2).
  */
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import {
+  apiClient,
+  apiErrorMessage,
+  apiRequestFailed,
+  requireResponseData,
+} from "@/lib/api-client";
 
 import {
   parseSettingsWindowManagerSection,
@@ -112,11 +119,11 @@ function settingsError(response: Response, error: unknown, fallback: string) {
   const payload = error != null && typeof error === "object" ? error : {};
   const code =
     mutationCode(Reflect.get(payload, "code")) ?? mutationCode(Reflect.get(payload, "error"));
-  const message =
-    optionalText(Reflect.get(payload, "message")) ??
-    (code === "settings_stale" ? optionalText(Reflect.get(payload, "error")) : null);
+  // Other bodies have only internal text, so the fallback names the action that failed.
+  const readable = code !== null || optionalText(Reflect.get(payload, "message")) !== null;
+  const message = readable ? apiErrorMessage(payload) : undefined;
   return new WindowManagerSettingsError(
-    message ?? fallback,
+    message && message !== code ? message : fallback,
     response.status,
     code,
     optionalText(Reflect.get(payload, "owner")),
@@ -135,7 +142,10 @@ export async function fetchWindowManagerSettings(
     params: { query: scopeQuery(scope) },
     signal,
   });
-  const fallback = "Unable to load window-management settings.";
+  const fallback = m.shell_commands_unable_to_load_window_management_settings(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }
@@ -151,7 +161,7 @@ export interface WindowManagerBindingsResult {
 /** Preserves the saved section when persistence succeeded but runtime application failed. */
 export class WindowManagerBindingsApplyError extends Error {
   constructor(public readonly result: WindowManagerBindingsResult) {
-    super(windowManagerApplyMessage(result.apply));
+    super(windowManagerApplyMessage(result.apply, getLocale()));
     this.name = "WindowManagerBindingsApplyError";
   }
 }
@@ -179,7 +189,10 @@ export async function updateWindowManagerBindings(
     params: { query: scopeQuery(update) },
     signal,
   });
-  const fallback = "Unable to save the keyboard shortcut.";
+  const fallback = m.shell_commands_unable_to_save_the_keyboard_shortcut(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }

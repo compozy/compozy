@@ -209,6 +209,11 @@ describe("SecretField", () => {
     expect(onSelectRef).toHaveBeenLastCalledWith("vault:mcp/gitlab");
     expect(gitlab).toHaveFocus();
     expect(stale).toBeDisabled();
+
+    onSelectRef.mockClear();
+    await user.keyboard("{Control>}{Alt>}{ArrowUp}{/Alt}{/Control}");
+    expect(onSelectRef).not.toHaveBeenCalled();
+    expect(gitlab).toHaveFocus();
   });
 
   it("Should lock the binding method while an inline secret create is pending", async () => {

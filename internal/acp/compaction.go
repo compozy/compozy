@@ -11,7 +11,10 @@ import (
 
 const EventTypeCompaction = "compaction"
 const compactionSummaryLimit = 16 * 1024
-const compactionTextContentType = "text"
+const (
+	textContentType = "text"
+	contentField    = "content"
+)
 const compactionTruncationMark = " [summary truncated]"
 const compactionStatusCancelled = "cancelled" //nolint:misspell // ACP wire spelling.
 
@@ -35,14 +38,18 @@ type compactionState struct {
 	bufferDirty  bool
 }
 
-func (p *AgentProcess) handleCompactionUpdate(raw wireSessionNotification, kind string) error {
+func (p *AgentProcess) handleCompactionUpdate(
+	active *activePromptState,
+	raw wireSessionNotification,
+	kind string,
+) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw.Update, &fields); err != nil {
 		return fmt.Errorf("acp: decode compaction update: %w", err)
 	}
 	var id string
 	if err := json.Unmarshal(fields["compactionId"], &id); err != nil || id == "" {
-		p.emitRawSystemUpdate(raw, kind)
+		p.emitRawSystemUpdate(active, raw, kind)
 		return nil
 	}
 	p.compactionMu.Lock()
@@ -81,7 +88,7 @@ func (p *AgentProcess) handleCompactionUpdate(raw wireSessionNotification, kind 
 			}
 			return nil
 		}
-		state.appendSummary(compactionText(fields["content"]))
+		state.appendSummary(compactionText(fields[contentField]))
 		state.bufferDirty = true
 		// A chunk-first frame establishes the id without exposing partial summary text.
 		if exists {
@@ -105,11 +112,11 @@ func (p *AgentProcess) handleCompactionUpdate(raw wireSessionNotification, kind 
 	snapshot.Terminal = isCompactionTerminal(state.snapshot.Status) && !state.terminalSeen
 	if snapshot.Terminal {
 		state.terminalSeen = true
-		p.invalidatePromptOccupancy()
+		active.invalidatePromptOccupancy()
 		p.retainTerminalCompactionLocked(id)
 	}
-	p.emitPromptEvent(AgentEvent{
-		Type: EventTypeCompaction, SessionID: string(raw.SessionID), TurnID: p.activeTurnID(),
+	p.emitToPrompt(active, AgentEvent{
+		Type: EventTypeCompaction, SessionID: string(raw.SessionID), TurnID: active.id(),
 		Timestamp: timeNowUTC(), Compaction: &snapshot,
 	})
 	return nil
@@ -132,7 +139,7 @@ func (p *AgentProcess) retainTerminalCompactionLocked(id string) {
 
 func (s *compactionState) applyPatch(fields map[string]json.RawMessage) {
 	if status, ok := fields["status"]; ok {
-		if string(status) == "null" {
+		if string(status) == jsonNull {
 			s.snapshot.Status = ""
 		} else {
 			var value string
@@ -152,7 +159,7 @@ func (s *compactionState) applyPatch(fields map[string]json.RawMessage) {
 		s.bufferDirty = false
 	}
 	if failure, ok := fields["error"]; ok {
-		if string(failure) == "null" {
+		if string(failure) == jsonNull {
 			s.snapshot.Error = ""
 		} else {
 			var value string
@@ -212,7 +219,7 @@ func compactionText(raw json.RawMessage) string {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(raw, &block) == nil && (block.Type == compactionTextContentType || block.Type == "") {
+	if json.Unmarshal(raw, &block) == nil && (block.Type == textContentType || block.Type == "") {
 		return block.Text
 	}
 	return ""

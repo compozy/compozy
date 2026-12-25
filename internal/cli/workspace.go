@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"errors"
+	"fmt"
 	"path/filepath"
 
 	"strings"
@@ -114,6 +114,7 @@ func newWorkspaceListCommand(deps commandDeps) *cobra.Command {
 
   # Return workspace records as JSON
   compozy workspace list --output json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -132,6 +133,7 @@ func newWorkspaceListCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&archived, "archived", false, "List archived projects instead of active projects")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -252,7 +254,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if !workspaceEditFlagsChanged(cmd) {
-				return errors.New("cli: at least one edit flag is required")
+				return cliErrorf("cli: at least one edit flag is required")
 			}
 
 			registration, err := client.GetWorkspaceRegistration(cmd.Context(), args[0])
@@ -264,7 +266,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 			if cmd.Flags().Changed(automationNameKey) {
 				trimmedName := strings.TrimSpace(name)
 				if trimmedName == "" {
-					return errors.New("cli: --name cannot be empty")
+					return cliErrorf("cli: --name cannot be empty")
 				}
 				request.Name = &trimmedName
 			}
@@ -302,16 +304,22 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 }
 
 func newWorkspaceRemoveCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+	cmd := &cobra.Command{
 		Use:   "remove <name-or-id>",
 		Short: "Remove a workspace registration and stopped session history",
 		Long: `Remove a workspace registration and stopped session history.
 
 When a stored desktop layout cannot be read, the removal stays pending: the command prints the
 profile and project whose layout failed (HTTP 503, code window_manager_unavailable) and exits
-non-zero. Run it again with the workspace ID once that layout is readable to finish the removal.`,
+non-zero. Run it again with the workspace ID once that layout is readable to finish the removal.
+
+The command asks before it deletes. To keep the data, use compozy workspace archive.`,
 		Example: `  # Remove a workspace registration by name
-  compozy workspace remove checkout-api`,
+  compozy workspace remove checkout-api
+
+  # Remove it in a script, without a question
+  compozy workspace remove checkout-api --yes`,
 		Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
@@ -334,6 +342,9 @@ non-zero. Run it again with the workspace ID once that layout is readable to fin
 				}
 				return writeCommandOutput(cmd, workspaceRecordBundle(WorkspaceRecord{ID: args[0]}))
 			}
+			if err := confirmDestructive(cmd, deps, workspaceRemoveQuestion(registration), yes); err != nil {
+				return err
+			}
 			if err := client.DeleteWorkspace(cmd.Context(), registration.ID); err != nil {
 				return err
 			}
@@ -341,6 +352,17 @@ non-zero. Run it again with the workspace ID once that layout is readable to fin
 			return writeCommandOutput(cmd, workspaceRecordBundle(registration))
 		},
 	}
+	bindConfirmFlag(cmd, &yes)
+	return cmd
+}
+
+func workspaceRemoveQuestion(registration WorkspaceRecord) string {
+	return fmt.Sprintf(
+		humanLabel("This deletes the sessions, attachments, automations and sign-ins of %s (%s) in every profile. "+
+			"The files in the folder stay.\nTo keep the data, answer no and run: compozy workspace archive %s\n"+
+			"Delete the data for good?"),
+		registration.Name, registration.RootDir, registration.ID,
+	)
 }
 
 func newWorkspaceArchiveCommand(deps commandDeps, archived bool) *cobra.Command {

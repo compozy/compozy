@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** AGENT.md's own instructions, which the create screen writes and What it does sits on top of. */
 import { useState } from "react";
 
@@ -16,6 +18,8 @@ export function AgentStartingInstructions({
   workspace: string | null;
   readOnly: boolean;
 }) {
+  const locale = useLocale();
+
   const page = useAgentSettingsPage({ name: agent.name, section: "instructions" });
   const soul = useAgentSoul(agent.name, workspace);
   const [opened, setOpened] = useState<boolean | null>(null);
@@ -23,10 +27,15 @@ export function AgentStartingInstructions({
   // An agent with no file yet does what these say, so they lead until there's one.
   const open = opened ?? !soul.data.present;
   return (
-    <Disclosure label="Starting instructions" onOpenChange={setOpened} open={open} size="md">
+    <Disclosure
+      label={m.agent_editors_starting_instructions({}, { locale })}
+      onOpenChange={setOpened}
+      open={open}
+      size="md"
+    >
       <Field>
         <Textarea
-          aria-label="Starting instructions"
+          aria-label={m.agent_editors_starting_instructions({}, { locale })}
           className="min-h-40"
           data-testid="agent-starting-instructions"
           onChange={event => page.patchDraft({ prompt: event.target.value })}
@@ -36,7 +45,7 @@ export function AgentStartingInstructions({
         {page.dirty ? (
           <div className="flex justify-end gap-2">
             <Button onClick={page.onDiscard} size="sm" type="button" variant="ghost">
-              Discard
+              {m.agent_editors_discard({}, { locale })}
             </Button>
             <Button
               disabled={page.saveBlocked || page.phase === "saving"}
@@ -44,7 +53,7 @@ export function AgentStartingInstructions({
               size="sm"
               type="button"
             >
-              Save
+              {m.agent_editors_save({}, { locale })}
             </Button>
           </div>
         ) : null}

@@ -184,14 +184,7 @@ func queryMaterializedTranscriptPage(
 	}
 	entries := make([]transcript.Entry, 0, len(rows))
 	for _, row := range rows {
-		entry, mapErr := materializedTranscriptEntry(
-			ctx, queries,
-			projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0},
-			row.StartSequence,
-			row.UpdatedSequence,
-			row.EventType,
-			row.MarkerJson,
-		)
+		entry, mapErr := transcriptEntryBefore(ctx, queries, row, query.PartHeaders)
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -200,14 +193,65 @@ func queryMaterializedTranscriptPage(
 	return entries, nil
 }
 
+func transcriptEntryBefore(
+	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptEntriesBeforeRow, partHeaders bool,
+) (transcript.Entry, error) {
+	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
+	if partHeaders {
+		// Decode only the message itself. The part headers follow.
+		stored.parts = 0
+	}
+	entry, err := materializedTranscriptEntry(
+		ctx, queries, stored, row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
+	)
+	if err != nil || !partHeaders || row.PartCount == 0 {
+		return entry, err
+	}
+	entry.Message.Parts, err = projectedPartHeaders(ctx, queries, row.EntryKey, row.PartCount)
+	return entry, err
+}
+
+// projectedPartHeaders decodes the parts of one entry without their payload rows. It proves that each
+// stored part has one valid header, as a complete read does.
+func projectedPartHeaders(
+	ctx context.Context, queries *sqlcgen.Queries, key string, count int64,
+) ([]transcript.UIMessagePart, error) {
+	rows, err := queries.ListTranscriptEntryPartHeaders(ctx, sqlcgen.ListTranscriptEntryPartHeadersParams{
+		EntryKey: key, HeaderField: partHeaderField,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: read transcript entry %q part headers: %w", key, err)
+	}
+	if int64(len(rows)) != count {
+		return nil, fmt.Errorf(
+			"%w: message %q has %d parts, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
+		)
+	}
+	parts := make([]transcript.UIMessagePart, len(rows))
+	for index, row := range rows {
+		if row.PartIndex != int64(index) || row.Header == "" {
+			return nil, fmt.Errorf(
+				"%w: message %q has no single header for part %d", transcript.ErrProjectionCorrupt, key, index,
+			)
+		}
+		if err := json.Unmarshal([]byte(row.Header), &parts[index]); err != nil {
+			return nil, fmt.Errorf(
+				"%w: decode message %q part %d: %v", transcript.ErrProjectionCorrupt, key, index, err,
+			)
+		}
+	}
+	return parts, nil
+}
+
+// Match strings.TrimSpace when deciding whether a text part contains conversation.
+const transcriptWhitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
+	"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+
 func queryTranscriptConversationTail(
 	ctx context.Context, queries *sqlcgen.Queries, limit int,
 ) ([]transcript.Entry, int, error) {
-	// Match strings.TrimSpace when deciding whether a text part contains conversation.
-	const whitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
-		"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 	params := sqlcgen.ListLatestTranscriptConversationEntriesParams{
-		Whitespace:  whitespace,
+		Whitespace:  transcriptWhitespace,
 		HeaderField: partHeaderField,
 		TextField:   partTextField,
 		RowLimit:    int64(limit),

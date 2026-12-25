@@ -17,8 +17,8 @@ func sessionWaitBundle(outcome SessionWaitRecord) outputBundle {
 		},
 		human: func() (string, error) {
 			return renderHumanSection("Session Wait", []keyValue{
-				{Label: sessionStateValue, Value: stringOrDash(state)},
-				{Label: "Waited", Value: (time.Duration(outcome.WaitedMS) * time.Millisecond).String()},
+				{Label: sessionStateValue, Value: stringOrDash(humanSessionState(state))},
+				{Label: "Waited", Value: humanDuration((time.Duration(outcome.WaitedMS) * time.Millisecond).String())},
 				{Label: sessionSessionValue, Value: stringOrDash(outcome.SessionID)},
 			}), nil
 		},

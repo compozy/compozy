@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Repeat2, X } from "@compozy/ui/icons";
 
 import { Button, Empty, useTopbarSlot } from "@compozy/ui";
@@ -12,15 +14,16 @@ import { LoopRunForm, LoopRunFormSkeleton } from "@/systems/loops";
  * successful start the run's id routes to its live run page.
  */
 export function LoopRunFormLocation({ name }: { name: string }) {
+  const locale = useLocale();
   const page = useLoopRunFormPage(name);
   const { configQuery, liveRunPending, loopQuery, openLoop, openLoops, scope, workspaceId } = page;
   useTopbarSlot({
     onBack: openLoop,
     crumbs: [
-      { id: "loops", label: "Loops", onSelect: openLoops },
+      { id: "loops", label: m.shell_apps_loops({}, { locale }), onSelect: openLoops },
       { id: "loop", label: name, onSelect: openLoop },
     ],
-    crumb: "Run",
+    crumb: m.shell_apps_run({}, { locale }),
     // Leaving without starting is a route action, so it sits in the window chrome
     // beside the crumbs rather than as a third button next to Dry run and Start run.
     actions: (
@@ -32,7 +35,7 @@ export function LoopRunFormLocation({ name }: { name: string }) {
         variant="ghost"
       >
         <X aria-hidden="true" className="size-3.5" />
-        Close
+        {m.shell_apps_close({}, { locale })}
       </Button>
     ),
   });
@@ -40,7 +43,7 @@ export function LoopRunFormLocation({ name }: { name: string }) {
   if (workspaceId === "") {
     return (
       <LoopUnboundState
-        description="Open this Loop from the Loops catalog to run it."
+        description={m.shell_apps_open_this_loop_from_the_loops_catalog_to({}, { locale })}
         scope={scope}
         testId="loop-run-form-no-workspace"
       />
@@ -55,11 +58,13 @@ export function LoopRunFormLocation({ name }: { name: string }) {
     return (
       <RunFormState
         description={
-          loopQuery.error?.message ?? configQuery.error?.message ?? `Loop ${name} not found.`
+          loopQuery.error?.message ??
+          configQuery.error?.message ??
+          m.shell_apps_loop_not_found({ name }, { locale })
         }
         icon={AlertCircle}
         testId="loop-run-form-error"
-        title="Couldn't open this Loop"
+        title={m.shell_apps_couldnt_open_this_loop({}, { locale })}
       />
     );
   }
@@ -67,10 +72,10 @@ export function LoopRunFormLocation({ name }: { name: string }) {
   if (!configQuery.effectiveConfig) {
     return (
       <RunFormState
-        description="Couldn't load this Loop's settings. Try again in a moment."
+        description={m.shell_apps_couldnt_load_this_loops_settings_try_again_in({}, { locale })}
         icon={AlertCircle}
         testId="loop-run-form-effective-error"
-        title="Couldn't load settings"
+        title={m.shell_apps_couldnt_load_settings({}, { locale })}
       />
     );
   }

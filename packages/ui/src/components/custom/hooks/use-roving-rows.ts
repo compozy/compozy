@@ -1,5 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "../../../lib/key-modifier";
+
 export interface UseRovingRowsOptions {
   /** Number of focusable rows in visual order. */
   count: number;
@@ -35,6 +37,7 @@ export function useRovingRows<T extends HTMLElement = HTMLButtonElement>({
   const tabStop = count > 0 ? clampIndex(activeIndex, count) : -1;
 
   const handleKeyDown = (event: KeyboardEvent<T>, index: number) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Escape") {
       if (onEscape?.()) event.preventDefault();
       return;

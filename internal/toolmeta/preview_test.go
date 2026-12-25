@@ -138,6 +138,41 @@ func TestRenderBuildsSafeToolPreviews(t *testing.T) {
 func TestRenderRedactsBeforeCappingAndFormatsUnknownFallback(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should suppress nested arguments before automatic preview selection", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ id, hint string }{
+			{"compozy__config_show", "query"}, {"compozy__tool_search", "none"},
+		} {
+			raw := json.RawMessage(
+				`{"ServerName":"compozy-hosted-tools","ToolName":"` + tc.id + `","Arguments":{"query":"private"}}`,
+			)
+			id, args := UnwrapToolArguments(InferCanonicalIdentity(IdentityInput{RawInput: raw}), raw)
+			if got := Render(
+				id,
+				args,
+				RenderOptions{Descriptor: DescriptorMetadata{Preview: tc.hint}},
+			); got.Preview != "" {
+				t.Fatal(got)
+			}
+		}
+	})
+
+	t.Run("Should sanitize malformed historical labels and cap redacted preview text", func(t *testing.T) {
+		t.Parallel()
+		got := Render("ext__app__lookup", []byte(`{"status":"api_key=raw-preview-secret more text"}`), RenderOptions{
+			Descriptor: DescriptorMetadata{
+				FriendlyVerb: "List\napi_key=raw-label-secret",
+				Preview:      "arg:status",
+			},
+			PreviewLimit: 16,
+		})
+		if strings.Contains(got.Label, "\n") || strings.Contains(got.Label, "raw-label") ||
+			strings.Contains(got.Preview, "raw-preview") ||
+			len([]rune(got.Preview)) > 16 {
+			t.Fatal(got)
+		}
+	})
+
 	t.Run("Should redact the complete preview before applying its cap", func(t *testing.T) {
 		t.Parallel()
 

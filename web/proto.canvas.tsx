@@ -52,7 +52,7 @@ export function Canvas({ children, theme }: CanvasProps) {
         <CanvasContent value={children}>
           <RouterProvider router={router} />
         </CanvasContent>
-        <Toaster expand position="top-right" theme={theme} visibleToasts={5} />
+        <Toaster position="top-right" theme={theme} visibleToasts={3} />
       </TooltipProvider>
     </UIProvider>
   );

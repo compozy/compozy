@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { notifyUser, type UserFeedbackTone } from "@/lib/user-feedback";
 
 import type { CmdPaletteDispatch } from "./cmd-palette-dispatch";
@@ -50,7 +52,7 @@ export async function runSerializedViewAction(
   confirmed = false
 ): Promise<void> {
   if (!action.action) return;
-  const outcome = await dispatch.run(commandForViewAction(viewId, action, registry), {
+  const outcome = await dispatch.run(commandForViewAction(viewId, action, registry, getLocale()), {
     args: values,
     confirmed,
   });
@@ -76,21 +78,21 @@ export async function executeCmdPaletteViewEffect(
   }
   if (effect.copy) {
     await runSerializedViewAction(dispatch, viewId, {
-      title: "Copy",
+      title: m.shell_commands_copy({}, { locale: getLocale() }),
       action: { kind: "copy", args: { content: effect.copy.content } },
     });
     return;
   }
   if (effect.open_url) {
     await runSerializedViewAction(dispatch, viewId, {
-      title: "Open link",
+      title: m.shell_commands_open_link({}, { locale: getLocale() }),
       action: { kind: "url", url: effect.open_url.url },
     });
     return;
   }
   if (effect.open_app) {
     await runSerializedViewAction(dispatch, viewId, {
-      title: "Open app",
+      title: m.shell_commands_open_app({}, { locale: getLocale() }),
       action: { kind: "navigate", app: effect.open_app.app },
     });
     return;
@@ -110,8 +112,10 @@ export function acknowledgeViewEffects(
   return finalizeCmdPaletteViewEffects(pending, results);
 }
 
-export function viewErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The view is unavailable.";
+export function viewErrorMessage(error: unknown, locale: Locale = getLocale()): string {
+  return error instanceof Error
+    ? error.message
+    : m.shell_commands_the_view_is_unavailable({}, { locale });
 }
 
 function feedbackTone(tone: string): UserFeedbackTone {

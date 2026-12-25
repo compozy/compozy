@@ -44,8 +44,8 @@ func (r *runtimeRelease) unverifiedProcess() *AgentProcess {
 }
 
 // idleRuntimeReleaseDueLocked advances the idle episode of a session that has no turn in
-// flight and reports whether its runtime has been idle long enough to release. Non-monitor work
-// signal, unknown source, pending operator interaction, or ineligible runtime resets the
+// flight and reports whether its runtime has been idle long enough to release. Work that needs
+// the runtime, unknown source, pending operator interaction, or ineligible runtime resets the
 // episode. The caller holds target.mu.
 func idleRuntimeReleaseDueLocked(
 	target *Session, state *SupervisionState, after time.Duration, now time.Time,
@@ -62,9 +62,13 @@ func idleRuntimeReleaseDueLocked(
 	return !now.Before(target.supervisionIdleSince.Add(after))
 }
 
-// runtimeWorkPending excludes passive monitors and blocked inputs that can safely survive idle release.
+// runtimeWorkPending excludes passive monitors, blocked inputs, and work outside the provider
+// process, which can safely survive idle release.
 func runtimeWorkPending(signals []WorkSignal) bool {
 	for _, signal := range signals {
+		if signal.OutsideRuntime {
+			continue
+		}
 		switch signal.Kind {
 		case WorkSignalActiveMonitor, WorkSignalHeldInput:
 		default:
@@ -130,6 +134,7 @@ func (s *Session) reattachIdleRuntime(release *runtimeRelease) bool {
 	s.attachCommandsHandlerLocked()
 	if commands, exists := release.process.LatestAdvertisedCommands(); exists {
 		s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
+		s.advertisedCommandsGen++
 	}
 	s.runtimeRelease = nil
 	s.RuntimeStatus = RuntimeStatusReady

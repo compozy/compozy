@@ -304,6 +304,33 @@ func (q *Queries) GetSessionMove(ctx context.Context, moveID string) (SessionMov
 	return i, err
 }
 
+const getSessionMoveAncestor = `-- name: GetSessionMoveAncestor :one
+WITH RECURSIVE ancestors(id) AS (
+  SELECT s.id FROM sessions AS s
+  WHERE s.id = ?1 AND s.parent_session_id IS NOT NULL
+    AND s.lineage_kind NOT IN ('continue', 'fork')
+  UNION
+  SELECT parent.id FROM ancestors AS a
+  JOIN sessions AS child ON child.id = a.id
+  JOIN sessions AS parent ON parent.id = child.parent_session_id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind NOT IN ('continue', 'fork')
+)
+SELECT root.id FROM ancestors AS a JOIN sessions AS root ON root.id = a.id
+WHERE root.id <> ?1
+  AND (COALESCE(root.parent_session_id, '') = '' OR root.lineage_kind IN ('continue', 'fork'))
+LIMIT 1
+`
+
+// Follow the same workspace/profile hierarchy as ListSessionDescendants.
+// A continued or forked session starts its own hierarchy.
+func (q *Queries) GetSessionMoveAncestor(ctx context.Context, sessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSessionMoveAncestor, sessionID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getSessionMoveRequest = `-- name: GetSessionMoveRequest :one
 SELECT request_id, session_id, computer_id, continuation_prompt, reason, status, superseded_by, move_id, error_code, created_at, resolved_at FROM session_move_requests WHERE request_id = ?
 `

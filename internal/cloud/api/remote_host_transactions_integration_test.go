@@ -29,7 +29,9 @@ import (
 )
 
 func TestCloudRemoteHostTransactions(t *testing.T) {
+	t.Parallel()
 	t.Run("Should roll back a used grant when storing the session encounters SQLite busy", func(t *testing.T) {
+		t.Parallel()
 		// IT-038. Safety Invariant 3.
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		lab := newRemoteHostLab(t, f, t.TempDir())
@@ -75,6 +77,7 @@ func TestCloudRemoteHostTransactions(t *testing.T) {
 	})
 
 	t.Run("Should reject a rename already at the commit boundary when its device is revoked", func(t *testing.T) {
+		t.Parallel()
 		// IT-047. Safety Invariants 10 and 16.
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		lab := newRemoteHostLab(t, f, t.TempDir())

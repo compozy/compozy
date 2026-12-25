@@ -91,8 +91,10 @@ type sessionOverlay struct {
 	BusyInput        sessionBusyInputOverlay    `toml:"busy_input"`
 	Messaging        sessionMessagingOverlay    `toml:"messaging"`
 	Attachments      sessionAttachmentsOverlay  `toml:"attachments"`
+	Checkpoints      sessionCheckpointsOverlay  `toml:"checkpoints"`
 	Move             sessionMoveOverlay         `toml:"move"`
 	Derive           sessionDeriveOverlay       `toml:"derive"`
+	Spawn            sessionSpawnOverlay        `toml:"spawn"`
 	Voice            sessionVoiceOverlay        `toml:"voice"`
 }
 

@@ -30,6 +30,7 @@ const remoteLiveFrame = "component.live.frame"
 
 func remoteLiveComponentJourney(t *testing.T) {
 	t.Helper()
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the TypeScript extension fixture requires the Unix runtime lab")
 	}
@@ -55,24 +56,46 @@ func remoteLiveComponentJourney(t *testing.T) {
 		t.Fatalf("remote component credential scopes = %v, want %v", granted, scopes)
 	}
 
+	// The agent switch works with the session scope while the agent definitions stay closed.
+	controller.uds(t, http.MethodGet, bridgeAPI(id, "/api/sessions/agent-choices"), nil).
+		expect(t, http.StatusOK, computerFixtureAgent)
+	expectSettingsScopeDenied(t, controller.uds(t, http.MethodGet, bridgeAPI(id, "/api/agents"), nil))
+
 	path := bridgeAPI(id, controllerSessions+"/"+sessionID)
 	blockID := resolveRemoteLiveComponent(t, controller, path)
 	live := controller.uds(t, http.MethodPost, path+"/components/"+blockID+"/live", nil)
 	live.expect(t, http.StatusOK, "stream_token")
 	opened := authJSON[contract.OpenSessionComponentLiveResponse](t, live)
-	assertRemoteLiveEvent(t, controller, path+"/components/"+blockID+"/live/"+opened.ViewSession, &opened)
 
-	palette := bridgeAPI(id, "/api/cmd-palette/view-sessions/"+opened.ViewSession+
+	// Panel controls share the session scope, but a transcript component is not a panel.
+	panelStream := bridgeAPI(id, "/api/cmd-palette/view-sessions/"+opened.ViewSession+
 		"/stream?token="+url.QueryEscape(opened.StreamToken))
-	denied := controller.uds(t, http.MethodGet, palette, nil)
-	denied.expect(t, http.StatusForbidden, "remote_scope_denied")
-	if problem := authJSON[contract.ErrorPayload](
-		t,
-		denied,
-	); problem.Details["scope"] != string(
-		remoteproto.ScopeSettings,
-	) {
-		t.Fatalf("palette requires a different scope: %+v", problem)
+	active := controller.uds(t, http.MethodGet, panelStream, nil)
+	expectPanelStreamError(t, active, http.StatusForbidden, "session_forbidden")
+	assertRemoteLiveEvent(t, controller, path+"/components/"+blockID+"/live/"+opened.ViewSession, &opened)
+	closed := controller.uds(t, http.MethodGet, panelStream, nil)
+	expectPanelStreamError(t, closed, http.StatusGone, "session_gone")
+
+	palette := bridgeAPI(id, "/api/cmd-palette/views/fixture/open")
+	expectSettingsScopeDenied(t,
+		controller.uds(t, http.MethodPost, palette, contract.CmdPaletteViewSessionOpenRequest{}))
+}
+
+func expectSettingsScopeDenied(t *testing.T, denied authReply) {
+	t.Helper()
+	problem := authJSON[contract.ErrorPayload](t, denied)
+	scope := problem.Details["scope"]
+	if denied.StatusCode != http.StatusForbidden || problem.Code != "remote_scope_denied" ||
+		scope != string(remoteproto.ScopeSettings) {
+		t.Fatalf("settings route returned HTTP %d, code %q, scope %q", denied.StatusCode, problem.Code, scope)
+	}
+}
+
+func expectPanelStreamError(t *testing.T, reply authReply, status int, code string) {
+	t.Helper()
+	problem := authJSON[contract.CmdPaletteError](t, reply)
+	if reply.StatusCode != status || problem.Error != code {
+		t.Fatalf("panel stream returned HTTP %d %q, want HTTP %d %q", reply.StatusCode, problem.Error, status, code)
 	}
 }
 

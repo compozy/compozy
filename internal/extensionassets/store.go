@@ -37,7 +37,7 @@ type Scope struct {
 	Extension, Workspace, Profile string
 }
 
-func (s Scope) open() (scope *os.Root, err error) {
+func (s *Scope) open() (scope *os.Root, err error) {
 	if s.Workspace == "" || s.Profile == "" {
 		return nil, ErrOutsideScope
 	}
@@ -106,14 +106,14 @@ func ReadImage(root *os.Root, name string) (data []byte, media string, err error
 	return data, media, err
 }
 
-func (s Scope) id(data []byte) string {
+func (s *Scope) id(data []byte) string {
 	hash := sha256.New()
 	hash.Write([]byte(s.Extension + "\x00" + s.Workspace + "\x00" + s.Profile + "\x00"))
 	hash.Write(data)
 	return assetPrefix + hex.EncodeToString(hash.Sum(nil))
 }
 
-func (s Scope) Read(id string) (data []byte, media string, err error) {
+func (s *Scope) Read(id string) (data []byte, media string, err error) {
 	if !assetIDPattern.MatchString(id) {
 		return nil, "", ErrNotFound
 	}
@@ -147,7 +147,7 @@ type source struct {
 	data []byte
 }
 
-func (s Scope) Register(path, thumbnail string) (asset, thumbAsset string, err error) {
+func (s *Scope) Register(path, thumbnail string) (asset, thumbAsset string, err error) {
 	scope, err := s.open()
 	if err != nil {
 		return "", "", err
@@ -187,7 +187,7 @@ func (s Scope) Register(path, thumbnail string) (asset, thumbAsset string, err e
 	return full.id, thumb.id, err
 }
 
-func (s Scope) readSource(root *os.Root, path string) (source, error) {
+func (s *Scope) readSource(root *os.Root, path string) (source, error) {
 	dir, err := filepath.EvalSymlinks(root.Name())
 	if err != nil {
 		return source{}, err

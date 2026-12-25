@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
+import { categoryLabel } from "../lib/marketplace-installed-view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { LayoutGrid, SearchX } from "@compozy/ui/icons";
@@ -28,15 +31,17 @@ function MarketplaceCategoryPage({
   search,
   liveDataEnabled = true,
 }: MarketplaceCategoryPageProps) {
+  const locale = useLocale();
+
   const query = search.q ?? "";
   const navigate = useNavigate();
   const page = useMarketplaceCategoryPage(category, query, liveDataEnabled);
   const actions = useMarketplaceActionController();
-  const label = page.label ?? category;
+  const label = categoryLabel(category, page.label ?? category, locale);
   const strip = useMarketplaceSearchStrip({
     category,
-    label: `Search ${label}`,
-    placeholder: `Search ${label}…`,
+    label: m.marketplace_search_label_2({ label }, { locale }),
+    placeholder: m.marketplace_search_label({ label }, { locale }),
     query,
     testId: "marketplace-category-search",
     to: "/marketplace",
@@ -45,8 +50,10 @@ function MarketplaceCategoryPage({
 
   useTopbarSlot({
     onBack: back,
-    crumbs: [{ id: "marketplace", label: "Marketplace", onSelect: back }],
-    crumb: page.unknownCategory ? "Not found" : label,
+    crumbs: [
+      { id: "marketplace", label: m.marketplace_marketplace({}, { locale }), onSelect: back },
+    ],
+    crumb: page.unknownCategory ? m.marketplace_not_found({}, { locale }) : label,
     count: page.unknownCategory ? undefined : page.isLoading ? "–" : page.total,
     toolbar: page.unknownCategory ? undefined : strip.toolbar,
   });
@@ -65,7 +72,16 @@ function MarketplaceCategoryPage({
       </div>
       {actions.dialogs}
       <span aria-live="polite" className="sr-only" data-testid="marketplace-live-region">
-        <span>{query && !page.isLoading ? `Search updated · ${page.total} results` : ""}</span>
+        <span>
+          {query && !page.isLoading
+            ? page.total === 1
+              ? m.marketplace_search_updated_one({}, { locale })
+              : m.marketplace_search_updated_total_results(
+                  { total: page.total.toLocaleString(locale) },
+                  { locale }
+                )
+            : ""}
+        </span>
         <span>{actions.announcement}</span>
       </span>
     </ListingPage>
@@ -87,6 +103,8 @@ function MarketplaceCategoryBody({
   page: ReturnType<typeof useMarketplaceCategoryPage>;
   query: string;
 }) {
+  const locale = useLocale();
+
   if (page.unknownCategory) {
     return (
       <Empty
@@ -97,14 +115,14 @@ function MarketplaceCategoryBody({
             type="button"
             variant="secondary"
           >
-            Back to Marketplace
+            {m.marketplace_back_to_marketplace_2({}, { locale })}
           </Button>
         }
         data-testid="marketplace-category-not-found"
-        description="Browse every category from the Marketplace."
+        description={m.marketplace_browse_every_category_from_the_marketplace({}, { locale })}
         framed
         icon={LayoutGrid}
-        title="This category doesn't exist"
+        title={m.marketplace_this_category_doesnt_exist({}, { locale })}
         titleAs="h2"
       />
     );
@@ -128,14 +146,18 @@ function MarketplaceCategoryBody({
         action={
           query ? (
             <Button onClick={onClearSearch} size="sm" type="button" variant="secondary">
-              Clear search
+              {m.marketplace_clear_search({}, { locale })}
             </Button>
           ) : undefined
         }
         data-testid="marketplace-category-empty"
-        description={query ? "Try a different word." : undefined}
+        description={query ? m.marketplace_try_a_different_word({}, { locale }) : undefined}
         icon={SearchX}
-        title={query ? `No results for "${query}" in ${label}` : `Nothing in ${label} yet`}
+        title={
+          query
+            ? m.marketplace_no_results_for_query_in_label({ query, label }, { locale })
+            : m.marketplace_nothing_in_label_yet({ label }, { locale })
+        }
       />
     );
   }
@@ -159,10 +181,10 @@ function MarketplaceCategoryBody({
       {page.error ? (
         <div className="flex items-center justify-center gap-3 py-3" role="alert">
           <span className="text-small-body text-destructive">
-            The next entries could not be loaded.
+            {m.marketplace_the_next_entries_could_not_be_loaded({}, { locale })}
           </span>
           <Button onClick={page.retryMore} size="sm" type="button" variant="secondary">
-            Retry
+            {m.marketplace_retry({}, { locale })}
           </Button>
         </div>
       ) : page.hasMore ? (
@@ -183,6 +205,8 @@ function MarketplaceLoadMore({
   loading: boolean;
   onLoadMore: () => Promise<void>;
 }) {
+  const locale = useLocale();
+
   const sentinel = useRef<HTMLDivElement>(null);
   const latestLoadMore = useRef(onLoadMore);
   useEffect(() => {
@@ -212,7 +236,7 @@ function MarketplaceLoadMore({
         variant="ghost"
       >
         {loading ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-        {loading ? "Loading…" : "Load more"}
+        {loading ? m.marketplace_loading({}, { locale }) : m.marketplace_load_more({}, { locale })}
       </Button>
     </div>
   );

@@ -1,27 +1,34 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
-import { createElement } from "react";
+import { SessionShimmerLabel } from "@/systems/session/components/session-shimmer-label";
+import { TranscriptToolIcon } from "@/systems/session/components/tool-renderers/tool-icon";
+import { resolveToolDisplay, toolDisplaySentence } from "@/systems/session/lib/tool-display";
+import { mcpServerName } from "@/systems/session/lib/tool-identity";
 
-import {
-  SessionToolCallRow,
-  liveToolLabel,
-  parallelToolLabel,
-  getToolIcon,
-  resolveRegisteredToolName,
-} from "@/systems/session";
+import { SessionToolCallRow, parallelToolLabel } from "@/systems/session";
+import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
 import { toolMessageFromPart } from "./session-timeline-tool-message";
 
 import { cn } from "@/lib/utils";
 import { useSessionThreadLiveData } from "./hooks/use-session-thread-live-data";
-import { TranscriptDisclosure } from "@compozy/ui";
+import { Pill, TranscriptDisclosure } from "@compozy/ui";
 
 import type { SessionLiveToolRow, SessionTimelineToolPart } from "./session-timeline.logic";
 
-function LiveToolGlyph({ part }: { part: SessionTimelineToolPart }) {
-  return createElement(getToolIcon(resolveRegisteredToolName(part.toolName), part.args), {
-    "aria-hidden": true,
-    className: "size-3.5 shrink-0 text-subtle",
-  });
+const LIVE_TOOL_LINE =
+  "flex min-h-transcript-line min-w-0 items-center gap-1.5 px-1 text-small-body";
+const LIVE_TOOL_PREVIEW =
+  "min-w-0 truncate rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground";
+
+// Size the gap from the same line box and padded preview at every text scale.
+// A nonbreaking space provides a line box without retaining the previous label.
+export function SessionLiveToolSpace() {
+  return (
+    <div aria-hidden="true" className={cn(LIVE_TOOL_LINE, "invisible")}>
+      <span className={LIVE_TOOL_PREVIEW}>&nbsp;</span>
+    </div>
+  );
 }
 
 // The one live line: kind glyph in the 20px well, the verb shimmering (plain
@@ -31,15 +38,15 @@ function LiveToolGlyph({ part }: { part: SessionTimelineToolPart }) {
 // popover: the raw input is one click away once the call settles into its tool
 // row; a truncated object keeps the full text on hover.
 function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: boolean }) {
-  const label = liveToolLabel(part.toolName, part.args, part.toolTitle);
+  const locale = useLocale();
+
+  const display = resolveToolDisplay(part, "active", locale);
+  const server = mcpServerName(part);
+  const label = { verb: display.verb, preview: display.target, text: toolDisplaySentence(display) };
   return (
-    <div
-      className="flex min-h-transcript-line min-w-0 items-center gap-1.5 px-1 text-small-body"
-      data-testid="live-tool-row"
-      data-live-kind={part.toolName}
-    >
+    <div className={LIVE_TOOL_LINE} data-testid="live-tool-row" data-live-kind={part.toolName}>
       <span className="flex size-5 shrink-0 items-center justify-center rounded-xs">
-        <LiveToolGlyph part={part} />
+        <TranscriptToolIcon tool={part} kind={display.kind} listing={display.listing} />
       </span>
       <span
         className="flex min-w-0 items-center gap-1.5"
@@ -50,17 +57,16 @@ function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: b
         aria-label={label.text}
         title={part.toolTitle ?? label.text}
       >
-        <span
-          className={cn("shrink-0 whitespace-nowrap", still ? "text-subtle" : "session-shimmer")}
-        >
+        <SessionShimmerLabel className="shrink-0 whitespace-nowrap" still={still}>
           {label.verb}
-        </span>
-        {label.preview ? (
-          <span className="min-w-0 truncate rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground">
-            {label.preview}
-          </span>
-        ) : null}
+        </SessionShimmerLabel>
+        {label.preview ? <span className={LIVE_TOOL_PREVIEW}>{label.preview}</span> : null}
       </span>
+      {server ? (
+        <Pill mono size="sm" tone="neutral" className="shrink-0">
+          {server}
+        </Pill>
+      ) : null}
     </div>
   );
 }
@@ -87,6 +93,8 @@ export function SessionLiveToolRowView({
   onToggle,
   reveal,
 }: SessionLiveToolRowViewProps) {
+  const locale = useLocale();
+
   const liveData = useSessionThreadLiveData();
   const still = reducedMotion || !liveData;
   const first = row.entries[0];
@@ -100,13 +108,15 @@ export function SessionLiveToolRowView({
       >
         <LiveToolLine part={first} still={still} />
         {reveal ? (
-          <SessionToolCallRow
-            message={toolMessageFromPart(first)}
-            partIndex={first.partIndex}
-            revealOpen
-            revealField={reveal.field ?? undefined}
-            onRevealRelease={onToggle}
-          />
+          <DisclosureOwner key={first.toolCallId} id={`tool:${first.toolCallId}`}>
+            <SessionToolCallRow
+              message={toolMessageFromPart(first)}
+              partIndex={first.partIndex}
+              revealOpen
+              revealField={reveal.field ?? undefined}
+              onRevealRelease={onToggle}
+            />
+          </DisclosureOwner>
         ) : null}
       </div>
     );
@@ -125,19 +135,16 @@ export function SessionLiveToolRowView({
         expanded={row.expanded}
         icon={<Layers aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />}
         label={
-          <span
-            className={cn(still ? "text-subtle" : "session-shimmer")}
-            data-testid="live-tool-label"
-          >
-            {parallelToolLabel(row.entries.length)}
-          </span>
+          <SessionShimmerLabel data-testid="live-tool-label" still={still}>
+            {parallelToolLabel(row.entries.length, locale)}
+          </SessionShimmerLabel>
         }
         onToggle={onToggle}
       />
       {/* The disclosure label lives inside its button, so the running count is
           announced from a sibling status instead. */}
       <span className="sr-only" role="status">
-        {parallelToolLabel(row.entries.length)}
+        {parallelToolLabel(row.entries.length, locale)}
       </span>
       <div
         id={detailsId}
@@ -156,13 +163,15 @@ export function SessionLiveToolRowView({
               <div key={part.id} className="min-w-0">
                 <LiveToolLine part={part} still={still} />
                 {reveal && reveal.partIndex === part.partIndex ? (
-                  <SessionToolCallRow
-                    message={toolMessageFromPart(part)}
-                    partIndex={part.partIndex}
-                    revealOpen
-                    revealField={reveal.field ?? undefined}
-                    onRevealRelease={onToggle}
-                  />
+                  <DisclosureOwner id={`tool:${part.toolCallId}`}>
+                    <SessionToolCallRow
+                      message={toolMessageFromPart(part)}
+                      partIndex={part.partIndex}
+                      revealOpen
+                      revealField={reveal.field ?? undefined}
+                      onRevealRelease={onToggle}
+                    />
+                  </DisclosureOwner>
                 ) : null}
               </div>
             ))

@@ -1,3 +1,7 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
+import { useAuiState } from "@assistant-ui/react";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { createContext, use, useState, type ReactNode } from "react";
@@ -8,15 +12,22 @@ import {
   SessionMessageJumpContext,
   type SessionMessageJump,
 } from "@/systems/session/contexts/session-message-jump-context-value";
+import { TranscriptDisclosuresContext } from "@/systems/session/contexts/transcript-disclosures-context-value";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
+  sameInboundGroups,
   sessionInboundGroups,
   type GroupableMessage,
   type SessionInboundGroup,
   type SessionInboundGroupMember,
 } from "@/systems/session/lib/session-message-groups";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
+import { createThreadStableValue } from "@/systems/session/lib/thread-stable-value";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import {
+  rememberInboundGroups,
+  type TranscriptDisclosures,
+} from "@/systems/session/lib/transcript-disclosures";
 
 import {
   notifyDisclosureToggled,
@@ -27,7 +38,9 @@ import { deriveSessionRows } from "./session-timeline.logic";
 
 /** Which inbound groups the reader opened; every group starts collapsed. */
 const inboundGroupLogic = createStoreLogic({
-  context: { expanded: new Set<string>() },
+  context: (remembered: ReadonlySet<string> | undefined): { expanded: ReadonlySet<string> } => ({
+    expanded: remembered ?? new Set<string>(),
+  }),
   on: {
     toggled: (context, event: { id: string }) => {
       const expanded = new Set(context.expanded);
@@ -44,6 +57,14 @@ const inboundGroupLogic = createStoreLogic({
 
 type InboundGroupStore = ReturnType<typeof inboundGroupLogic.createStore>;
 
+function openInboundGroupStore(disclosures: TranscriptDisclosures | null): InboundGroupStore {
+  const store = inboundGroupLogic.createStore(disclosures?.inboundGroups);
+  if (disclosures) {
+    store.subscribe(({ context }) => rememberInboundGroups(disclosures, context.expanded));
+  }
+  return store;
+}
+
 const InboundGroupMembersContext = createContext<ReadonlyMap<
   string,
   SessionInboundGroupMember
@@ -57,24 +78,28 @@ const groupsByMessages = new WeakMap<object, ReadonlyMap<string, SessionInboundG
 
 // A message the transcript renders no row for: status-only assistant shells and
 // synthetic wakes with no visible status. Cached per message object.
-function isSilentMessage(message: ThreadMessageLike): boolean {
+function isSilentMessage(message: ThreadMessageLike, locale: Locale): boolean {
   const cached = silentByMessage.get(message);
   if (cached !== undefined) return cached;
   const silent =
     message.role !== "user" &&
-    sessionMessageWake(message.metadata) === null &&
-    (message.role !== "assistant" || deriveSessionRows(toTimelineParts(message)).length === 0);
+    sessionMessageWake(message.metadata, locale) === null &&
+    (message.role !== "assistant" ||
+      deriveSessionRows(toTimelineParts(message), {}, locale).length === 0);
   silentByMessage.set(message, silent);
   return silent;
 }
 
 const EMPTY_INBOUND_GROUPS: ReadonlyMap<string, SessionInboundGroupMember> = new Map();
+// Every row reads this lookup, so a delta that changes no group keeps the same one.
+const stableGroups =
+  createThreadStableValue<ReadonlyMap<string, SessionInboundGroupMember>>(sameInboundGroups);
 
-function inboundGroupMembers(messages: readonly ThreadMessageLike[]) {
+function inboundGroupMembers(messages: readonly ThreadMessageLike[], locale: Locale) {
   const cached = groupsByMessages.get(messages);
   if (cached) return cached;
-  const raw = sessionInboundGroups(messages, isSilentMessage);
-  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : raw;
+  const raw = sessionInboundGroups(messages, message => isSilentMessage(message, locale));
+  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : stableGroups(messages, raw);
   groupsByMessages.set(messages, members);
   return members;
 }
@@ -85,16 +110,19 @@ function inboundGroupMembers(messages: readonly ThreadMessageLike[]) {
  * group first, then scrolls.
  */
 export function SessionInboundGroupsProvider({
-  messages,
   onJump,
   children,
 }: {
-  messages: readonly ThreadMessageLike[];
   onJump?: (threadMessageId: string) => void;
   children: ReactNode;
 }) {
-  const [store] = useState(() => inboundGroupLogic.createStore(undefined));
-  const members = inboundGroupMembers(messages);
+  const locale = useLocale();
+  const disclosures = use(TranscriptDisclosuresContext);
+  const [store] = useState(() => openInboundGroupStore(disclosures));
+  // Read the same snapshot as MessageById. The readonly thread publishes new
+  // props in an effect. Grouping the incoming props earlier hides the previous
+  // card for a commit before its replacement is available.
+  const members = useAuiState(state => inboundGroupMembers(state.thread.messages, locale));
   const jump: SessionMessageJump | null = onJump
     ? threadMessageId => {
         const member = members.get(threadMessageId);
@@ -120,6 +148,8 @@ function InboundGroupToggle({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   const context = useSessionRuntimeRenderContext();
   const sender = useSessionLabel({
     sessionId: group.sender.sessionId,
@@ -128,8 +158,13 @@ function InboundGroupToggle({
     agentName: group.sender.agentName,
     titleAtSend: group.sender.titleAtSend,
   });
-  const count = `${group.memberIds.length} messages`;
-  const label = sender.pending ? count : `${sender.title ?? "A deleted session"} · ${count}`;
+  const count = (group.memberIds.length === 1 ? m.web_chat_message_one : m.web_chat_message_many)(
+    { count: group.memberIds.length.toLocaleString(locale) },
+    { locale }
+  );
+  const label = sender.pending
+    ? count
+    : `${sender.title ?? m.web_chat_a_deleted_session({}, { locale })} · ${count}`;
   return (
     <div className="flex min-w-0 pt-1">
       <TranscriptDisclosure
@@ -138,7 +173,11 @@ function InboundGroupToggle({
         expanded={expanded}
         onToggle={onToggle}
         label={label}
-        aria-label={expanded ? `${label}, showing all` : `${label}, showing the latest`}
+        aria-label={
+          expanded
+            ? m.web_chat_label_showing_all({ label }, { locale })
+            : m.web_chat_label_showing_the_latest({ label }, { locale })
+        }
         data-testid="session-inbound-group-toggle"
         data-count={group.memberIds.length}
         className="max-w-full"

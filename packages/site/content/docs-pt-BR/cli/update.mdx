@@ -1,0 +1,63 @@
+---
+title: "compozy update"
+description: "Verificar e aplicar atualizações do runtime e do app do CompozyOS"
+---
+
+## compozy update
+
+Verificar e aplicar atualizações do runtime e do app do CompozyOS
+
+### Sinopse
+
+Verifique e aplique atualizações do runtime e do app do CompozyOS. Use --if-idle para aplicar somente quando o daemon já indicar safe_to_stop. Use --drain para suspender a admissão e aguardar esse status. As flags são mutuamente exclusivas e só se aplicam quando há atualização disponível. Um estado inseguro ou tempo limite excedido retorna um código diferente de zero. Use --drain-timeout somente com --drain.
+
+```
+compozy update [flags]
+```
+
+### Exemplos
+
+```
+compozy update
+  compozy update --check
+  compozy update --cancel
+  compozy update --if-idle
+  compozy update --drain --drain-timeout 5m
+  compozy update -o json
+```
+
+### Opções
+
+```
+      --cancel                   Cancelar uma operação de atualização inativa
+      --check                    Verificar sem aplicar atualizações
+      --drain                    Suspender a admissão e aguardar até que seja seguro parar o daemon local
+      --drain-timeout duration   Tempo máximo de esvaziamento (exige --drain) (padrão 2m0s)
+  -h, --help                     ajuda para update
+      --if-idle                  Aplicar somente se o daemon local já indicar que é seguro parar
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy update -o json
+```

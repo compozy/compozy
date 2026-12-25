@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { buildStoryBeats } from "../lib/loop-run-story-beats";
 import type { LoopStoryBeat } from "../lib/loop-run-story-beats";
 import { useLoopRunTimeline } from "./use-loop-run-reads";
@@ -34,9 +35,11 @@ export function useLoopRunEventsRead(
   runId: string,
   enabled: boolean
 ): LoopRunEventsReadState {
+  const locale = useLocale();
+
   const read = useLoopRunTimeline(workspaceId, runId, "all", enabled);
   return {
-    beats: buildStoryBeats(read.entries),
+    beats: buildStoryBeats(read.entries, undefined, locale),
     hasOlder: enabled && read.hasOlder,
     // A query that was never enabled is pending, not loading. Reporting "reading
     // this run's events…" for a read nobody started would be the lane inventing

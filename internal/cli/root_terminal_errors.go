@@ -60,17 +60,39 @@ func (e *terminalTransportError) TerminalErrorEnvelope() contract.TerminalErrorR
 	}}
 }
 
-func renderTerminalExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderTerminalExecutionError(err error) (string, bool) {
+	if transport, ok := errors.AsType[*terminalTransportError](err); ok && format == OutputHuman && usePortuguese() {
+		if text, found := portugueseOutput()[transport.message]; found && err.Error() == transport.message {
+			return format.label(humanErrorPrefix) + text, true
+		}
+	}
 	terminalErr, ok := errors.AsType[*terminalpkg.Error](err)
 	if !ok || !contract.IsTerminalErrorCode(contract.TerminalErrorCode(terminalErr.Code)) {
 		return "", false
 	}
 	code := string(terminalErr.Code)
-	message := strings.TrimSpace(terminalErr.Error())
+	message := format.terminalErrorMessage(terminalErr)
 	if message == "" || message == code {
-		return "error: " + code, true
+		return format.label(humanErrorPrefix) + code, true
 	}
-	return "error: " + code + " — " + message, true
+	return format.label(humanErrorPrefix) + code + " — " + message, true
+}
+
+func (format OutputFormat) terminalErrorMessage(err *terminalpkg.Error) string {
+	message := strings.TrimSpace(err.Error())
+	if format != OutputHuman {
+		return message
+	}
+	switch err.Code {
+	case terminalpkg.ErrorCodeTimeoutOutOfRange:
+		return humanLabel(message)
+	case terminalpkg.ErrorCodeInputRequestNotFound:
+		ref, found := strings.CutPrefix(message, "expected one pending request on ")
+		if id, ok := strings.CutSuffix(ref, ", found 0"); found && ok {
+			return fmt.Sprintf(humanLabel("expected one pending request on %s, found 0"), id)
+		}
+	}
+	return message
 }
 
 func terminalExecutionErrorPayload(err *terminalpkg.Error) contract.TerminalErrorResponse {

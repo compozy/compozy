@@ -1,4 +1,7 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
+  apiClient,
   apiClientFor,
   apiErrorCode,
   apiRequestFailed,
@@ -36,7 +39,12 @@ export async function fetchSessionComponentLibrary(
       signal,
     }
   );
-  const fallback = `Failed to load the component library of session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_load_the_component_library_of_session(
+    {
+      session_id: sessionId,
+    },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, fallback, sessionId);
   }
@@ -67,7 +75,12 @@ export async function resolveSessionComponent(
       signal,
     }
   );
-  const fallback = `Failed to resolve a component of session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_resolve_a_component_of_session_session(
+    {
+      session_id: sessionId,
+    },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, fallback, sessionId);
   }
@@ -115,7 +128,12 @@ export async function fetchSessionComponentActions(
       signal,
     }
   );
-  const fallback = `Failed to load the actions of component "${blockId}"`;
+  const fallback = m.session_api_failed_to_load_the_actions_of_component_block(
+    {
+      block_id: blockId,
+    },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback).available_action_ids;
 }
@@ -143,7 +161,10 @@ export async function runSessionComponentAction(
       body,
     }
   );
-  const fallback = `Failed to run the action "${actionId}"`;
+  const fallback = m.session_api_failed_to_run_the_action_action_id(
+    { action_id: actionId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback).result;
 }
@@ -162,7 +183,7 @@ export async function fetchComponentToolApproval(
       signal,
     }
   );
-  const fallback = "Failed to load approval";
+  const fallback = m.session_api_failed_to_load_approval({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -181,7 +202,19 @@ export async function resolveComponentToolApproval(
       body: { decision },
     }
   );
-  const fallback = "Failed to record approval decision";
+  const fallback = m.session_api_failed_to_record_approval_decision({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback);
+}
+
+/** Render public media through the local daemon, including for a transcript from a peer. */
+export async function loadComponentImage(url: string, signal: AbortSignal): Promise<Blob> {
+  const { data, response } = await apiClient.POST("/api/session-components/image", {
+    body: { url },
+    signal,
+    parseAs: "blob",
+  });
+  if (!response.ok || !data)
+    throw new Error(m.session_api_cannot_load_the_image({}, { locale: getLocale() }));
+  return data;
 }

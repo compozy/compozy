@@ -1,9 +1,12 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
-import { CheckIcon, CopyIcon } from "../../icons";
+import { AlertTriangleIcon, CheckIcon, CopyIcon } from "../../icons";
 import { cn } from "../../lib/utils";
+import { writeClipboard } from "../../lib/write-clipboard";
 
 export type MonoIdSize = "default" | "sm";
 
@@ -13,7 +16,7 @@ export interface MonoIdProps extends Omit<React.ComponentProps<"span">, "childre
    * `preserveCase` for case-sensitive identifiers (e.g. `vault:` references).
    */
   value: string;
-  /** Renders an inline 14 × 14 copy button next to the identifier. */
+  /** Renders an inline 12 × 12 copy button next to the identifier, with a 24 × 24 target. */
   copy?: boolean;
   /** `default` = 10.5 px (`--text-mono-id`); `sm` = 10 px. */
   size?: MonoIdSize;
@@ -30,6 +33,8 @@ export interface MonoIdProps extends Omit<React.ComponentProps<"span">, "childre
   preserveCase?: boolean;
 }
 
+type CopyState = "idle" | "copied" | "failed";
+
 const COPY_FEEDBACK_MS = 1200;
 
 const SIZE_CLASSNAME: Record<MonoIdSize, string> = {
@@ -41,12 +46,19 @@ function MonoId({
   value,
   copy = false,
   size = "default",
-  copyLabel = "Copy identifier",
-  copiedLabel = "Copied",
+  copyLabel: providedCopyLabel,
+  copiedLabel: providedCopiedLabel,
   preserveCase = false,
   className,
   ...props
 }: MonoIdProps) {
+  const locale = useLocale();
+  const copyLabel =
+    providedCopyLabel === undefined
+      ? m.ui_controls_copy_identifier({}, { locale })
+      : providedCopyLabel;
+  const copiedLabel =
+    providedCopiedLabel === undefined ? m.ui_controls_copied({}, { locale }) : providedCopiedLabel;
   const text = preserveCase ? value : value.toLowerCase();
   return (
     <span
@@ -78,7 +90,8 @@ function MonoIdCopyButton({
   copyLabel: string;
   copiedLabel: string;
 }) {
-  const [copied, setCopied] = React.useState(false);
+  const locale = useLocale();
+  const [copyState, setCopyState] = React.useState<CopyState>("idle");
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   React.useEffect(
@@ -89,30 +102,40 @@ function MonoIdCopyButton({
   );
 
   const handleCopy = async () => {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
-    } catch {
-      // Clipboard may be unavailable in insecure contexts; swallow silently.
-    }
+    const copied = await writeClipboard(value);
+    setCopyState(copied ? "copied" : "failed");
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopyState("idle"), COPY_FEEDBACK_MS);
   };
+
+  const label =
+    copyState === "copied"
+      ? copiedLabel
+      : copyState === "failed"
+        ? m.ui_controls_copy_failed({}, { locale })
+        : copyLabel;
 
   return (
     <button
       type="button"
       data-slot="mono-id-copy"
-      data-copied={copied ? "true" : undefined}
-      aria-label={copied ? copiedLabel : copyLabel}
+      data-copy-state={copyState}
+      data-copied={copyState === "copied" ? "true" : undefined}
+      aria-label={label}
+      aria-live="polite"
       onClick={event => {
         event.preventDefault();
         void handleCopy();
       }}
-      className="inline-flex size-3 shrink-0 items-center justify-center rounded-xs text-subtle transition-colors duration-base ease-out hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring"
+      className="relative inline-flex size-3 shrink-0 items-center justify-center rounded-xs text-subtle transition-colors duration-base ease-out hover:bg-hover hover:text-fg after:absolute after:-inset-1.5 focus-visible:outline-none focus-visible:shadow-focus-ring"
     >
-      {copied ? <CheckIcon width={10} height={10} /> : <CopyIcon width={10} height={10} />}
+      {copyState === "copied" ? (
+        <CheckIcon width={10} height={10} />
+      ) : copyState === "failed" ? (
+        <AlertTriangleIcon width={10} height={10} />
+      ) : (
+        <CopyIcon width={10} height={10} />
+      )}
     </button>
   );
 }

@@ -8,8 +8,10 @@ import { join, resolve } from "node:path";
 
 import {
   app,
+  dialog,
   globalShortcut,
   ipcMain,
+  nativeImage,
   nativeTheme,
   session,
   shell,
@@ -19,16 +21,19 @@ import {
 import { BootstrapRunner } from "./bootstrap/bootstrap-runner";
 import { createDesktopCommandLineTool } from "./cli/electron-command-line-tool";
 import type { DesktopBuildChannel } from "./release/build-channel";
-import { verifyRuntimeBundle } from "./bootstrap/bundle-integrity";
 import { waitForE2EProductReady } from "./bootstrap/e2e-product-ready";
 import type { RuntimeHealthMonitor } from "./bootstrap/runtime-health-monitor";
 import { monitorProductRuntime } from "./bootstrap/runtime-reconnect";
 import { bootstrapSnapshot } from "./boot/bootstrap-state";
 import { createBootControl } from "./boot/boot-control";
+import { refuseClientCertificates } from "./browser/client-certificate";
+import { cookieEncryptionActive } from "./browser/cookie-encryption";
+import { onDownloadError } from "./browser/native-download";
 import { createControlHandler } from "./control/control-handler";
 import { ControlMethodError } from "./control/control-contract";
 import { ControlServer } from "./control/control-server";
 import { deleteControlToken, rotateControlToken } from "./control/control-token";
+import { publishLegacyControl, removeLegacyControl } from "./control/legacy-control";
 import {
   desktopProtocolName,
   parseDeepLink,
@@ -40,9 +45,11 @@ import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
 import { resolveDesktopPaths } from "./home";
 import { DesktopLogger } from "./logging/desktop-logger";
+import { logProcessErrors } from "./logging/process-errors";
+import { ShutdownSteps } from "./logging/shutdown-steps";
 import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
-import { publicSafeText } from "./state/public-safe-text";
+import { bootstrapFailure, startFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
@@ -56,7 +63,8 @@ import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
-import { operatorQuit } from "./window/unload-prompt";
+import { operatorQuit, updateRestart } from "./window/unload-prompt";
+import { DesktopLocale } from "./window/desktop-locale";
 import { WindowTheme } from "./window/window-theme";
 import type { WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
@@ -71,6 +79,7 @@ const bootId = randomUUID();
 const processStartedAt = new Date(performance.timeOrigin);
 const links = new DeepLinkQueue();
 const logger = new DesktopLogger(paths.desktopLog, bootId);
+logProcessErrors(app, logger);
 const windowPresentation: WindowPresentation =
   process.env.COMPOZY_DESKTOP_E2E === "1" && process.env.COMPOZY_DESKTOP_E2E_FOREGROUND !== "1"
     ? "inactive"
@@ -85,10 +94,15 @@ let publisher: AppStatePublisher | null = null;
 let productBridge: ProductBridgeController | null = null;
 let cleanupPromise: Promise<void> | null = null;
 let cleanupComplete = false;
-let installerOwnsQuit = false;
+const restart = updateRestart(
+  () => product,
+  cleanup,
+  () => app.releaseSingleInstanceLock()
+);
 const bootstrapAbort = new AbortController();
 let bootstrapFlow: Promise<void> | null = null;
 const commandLineTool = createDesktopCommandLineTool(paths, logger, __COMPOZY_DESKTOP_E2E_BUILD__);
+void cookieEncryptionActive().catch(error => logger.error("read the Electron fuses", error));
 
 if (app.isPackaged && !__COMPOZY_DESKTOP_E2E_BUILD__) {
   for (const name of ["remote-debugging-port", "remote-debugging-pipe", "inspect", "inspect-brk"]) {
@@ -98,6 +112,8 @@ if (app.isPackaged && !__COMPOZY_DESKTOP_E2E_BUILD__) {
 
 app.setPath("userData", join(paths.home, "electron"));
 configureDiskCache(app.commandLine);
+refuseClientCertificates(app);
+onDownloadError(error => logger.error("browser download", error));
 app.on("open-url", (event, url) => {
   event.preventDefault();
   links.push(url);
@@ -118,41 +134,27 @@ async function cleanup(): Promise<void> {
   if (cleanupPromise) return await cleanupPromise;
   cleanupPromise = (async () => {
     bootstrapAbort.abort();
-    const errors: Error[] = [];
-    const attempt = async (name: string, step: () => void | Promise<void>): Promise<boolean> => {
-      logger.info("desktop shutdown step started", { step: name });
-      try {
-        await step();
-        logger.info("desktop shutdown step completed", { step: name });
-        return true;
-      } catch (error) {
-        logger.error("desktop shutdown step failed", error, { step: name });
-        errors.push(error instanceof Error ? error : new Error(String(error)));
-        return false;
-      }
-    };
+    const steps = new ShutdownSteps(logger);
     try {
-      await attempt("bootstrap", async () => {
+      await steps.run("bootstrap", async () => {
         await bootstrapFlow;
       });
-      await attempt("window state", async () => await product?.flushState());
-      await attempt("product bridge", () => productBridge?.unregister());
-      await attempt("operation watcher", () => operationWatcher?.stop());
-      await attempt("update consumer", () => updateConsumer?.stop());
-      await attempt("runtime monitor", () => runtimeMonitor?.stop());
-      await attempt("control server", async () => {
+      await steps.run("window state", async () => await product?.flushState());
+      await steps.run("product bridge", () => productBridge?.unregister());
+      await steps.run("operation watcher", () => operationWatcher?.stop());
+      await steps.run("update consumer", () => updateConsumer?.stop());
+      await steps.run("runtime monitor", () => runtimeMonitor?.stop());
+      await steps.run("control server", async () => {
         if (controlServer) await controlServer.close();
       });
-      await attempt("control token", async () => await deleteControlToken(paths.appToken));
+      await steps.run("control token", async () => await deleteControlToken(paths.appToken));
+      await steps.run("legacy control", async () => await removeLegacyControl(paths));
       // Shell resources are drained; a stuck renderer must not hold the final quit handshake.
-      const productClosed = await attempt("product window", async () => await product?.close());
+      const productClosed = await steps.run("product window", async () => await product?.close());
       if (productClosed) {
-        await attempt("clean marker", async () => await publisher?.markCleanShutdown());
+        await steps.run("clean marker", async () => await publisher?.markCleanShutdown());
       }
-      await attempt("logs", async () => await logger.flush());
-      await logger.flush();
-      if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) throw new AggregateError(errors, "Desktop cleanup failed.");
+      await steps.finish();
     } finally {
       cleanupComplete = true;
     }
@@ -166,7 +168,7 @@ async function quitCleanly(): Promise<void> {
   } catch (error) {
     logger.error("clean desktop shutdown", error);
   }
-  if (!installerOwnsQuit) app.quit();
+  if (!restart.ownsQuit()) app.quit();
 }
 
 /** Cmd+Q, the app menu Quit, the boot window Quit and an OS quit ask the product page first. */
@@ -181,8 +183,23 @@ async function start(): Promise<void> {
     nativeTheme,
     path: join(paths.home, "desktop-theme.json"),
   });
-  await windowTheme.load();
+  const menu = () => installApplicationMenu(() => product, commandLineTool?.install);
+  const locale = new DesktopLocale(join(paths.home, "desktop-locale.json"), menu);
+  await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
   const resources = resourcePaths();
+  if (process.platform === "linux" && app.isPackaged) {
+    try {
+      await registerLinuxDesktop(
+        process.env.APPIMAGE || process.execPath,
+        app.getVersion(),
+        process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+        resources.icon,
+        error => logger.error("install Linux desktop icon", error)
+      );
+    } catch (error) {
+      logger.error("register Linux desktop URI handler", error);
+    }
+  }
   const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
   const shortcutPolicy = new GlobalShortcutPolicy({
     globalShortcut: shortcutRuntime,
@@ -198,10 +215,11 @@ async function start(): Promise<void> {
       product?.send("shell:summon", { command_id: commandID });
     },
   });
-  const attentionBadge = new AttentionBadge(app, process.platform);
+  const attentionBadge = new AttentionBadge(app, process.platform, nativeImage);
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
+    locale,
     theme: windowTheme,
     directories: electronDirectoryDialog,
     files: createElectronFileOpener({
@@ -209,6 +227,7 @@ async function start(): Promise<void> {
       log: (message, fields) => logger.info(message, fields),
     }),
     badge: attentionBadge,
+    reveal: () => product?.focus(),
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
@@ -242,7 +261,7 @@ async function start(): Promise<void> {
     });
   }
   showBootWindow();
-  installApplicationMenu(() => product, commandLineTool?.install);
+  menu();
   await statePublisher.publish({ state: "resolving" });
 
   const controlHandler = createControlHandler(statePublisher, {
@@ -264,21 +283,29 @@ async function start(): Promise<void> {
         report: statePublisher.diagnosticReport(),
       }),
   });
-  const token = await rotateControlToken(paths.appToken);
-  controlServer = await ControlServer.start(paths.appSocket, token, controlHandler, error => {
-    logger.error("serve app control request", error);
-  });
+  // Only the CLI uses this channel, so the app opens its product without it.
+  try {
+    const token = await rotateControlToken(paths.appToken);
+    controlServer = await ControlServer.start(paths.appSocket, token, controlHandler, error => {
+      logger.error("serve app control request", error);
+    });
+    await publishLegacyControl(paths, error => logger.error("publish legacy control", error));
+  } catch (error) {
+    logger.error("start app control channel", error);
+  }
+  const openLogs = async () => await shell.openPath(paths.logs);
   const bootControl = createBootControl({
-    openLogs: async () => await shell.openPath(paths.logs),
+    bootPage: () => boot?.page() ?? null,
+    openLogs,
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
     targetVersion: () => statePublisher.snapshot().to_version,
-    quit: () => void requestQuit(),
+    quit: () => {
+      if (!restart.ownsQuit()) void requestQuit();
+    },
     forward: async (method, params) => await controlHandler(method, params),
   });
-  ipcMain.handle("boot:control", async (_event, method: unknown, params: unknown) =>
-    bootControl(method, params)
-  );
+  ipcMain.handle("boot:control", bootControl);
 
   const runner = new BootstrapRunner({
     bundlePath: resources.bundle,
@@ -288,6 +315,8 @@ async function start(): Promise<void> {
     appVersion: app.getVersion(),
     channel: __COMPOZY_RELEASE_CHANNEL__,
     bootId,
+    // The update consumer also runs the bundled binary, so it starts only after the check.
+    onVerified: () => startUpdateConsumer(statePublisher),
   });
   /** Serializes bootstrap attempts and prevents new work after shutdown begins. */
   async function runBootstrap(): Promise<void> {
@@ -304,9 +333,6 @@ async function start(): Promise<void> {
   /** Verifies the bundle, observes runtime boot, and publishes a window only while the shell is active. */
   async function runBootstrapAttempt(): Promise<void> {
     try {
-      await verifyRuntimeBundle(resources.bundle, resources.manifest);
-      if (bootstrapAbort.signal.aborted) return;
-      startUpdateConsumer(statePublisher);
       const runtime = await runner.run(async event => {
         if (bootstrapAbort.signal.aborted) return;
         await statePublisher.publish(
@@ -318,6 +344,32 @@ async function start(): Promise<void> {
       await statePublisher.setRuntime(runtime.version, runtime.owned);
       if (bootstrapAbort.signal.aborted) return;
       runtimeMonitor?.stop();
+      // One monitor follows one resolved runtime, however many windows a page crash replaces.
+      const monitor = monitorProductRuntime(runtime, {
+        stopped: () => bootstrapAbort.signal.aborted,
+        publish: async snapshot => await statePublisher.publish(snapshot),
+        reloadProduct: async () => (await product?.reload()) ?? false,
+        productLoaded: () => product?.isLoaded() ?? false,
+        productFailed: () => product?.isFailed() ?? false,
+        followVersion: async version => await statePublisher.setRuntime(version, runtime.owned),
+        home: paths.home,
+        showBoot: showBootWindow,
+        renderBoot: snapshot => boot?.render(snapshot),
+        closeProduct: async () => {
+          const current = product;
+          product = null;
+          const route = current?.route();
+          try {
+            await current?.discard();
+          } finally {
+            if (route) links.push(productDeepLink(route));
+          }
+        },
+        resolveRuntime: runBootstrap,
+        logger,
+        logPath: paths.desktopLog,
+      });
+      runtimeMonitor = monitor;
       product = new ProductWindow({
         origin: runtime.origin,
         windowStatePath: paths.windowState,
@@ -334,43 +386,11 @@ async function start(): Promise<void> {
             owned: runtime.owned,
           });
           if (bootstrapAbort.signal.aborted) return;
-          runtimeMonitor = monitorProductRuntime(runtime, {
-            stopped: () => bootstrapAbort.signal.aborted,
-            publish: async snapshot => await statePublisher.publish(snapshot),
-            reloadProduct: async () => await product?.reload(),
-            productLoaded: () => product?.isLoaded() ?? false,
-            home: paths.home,
-            showBoot: showBootWindow,
-            renderBoot: snapshot => boot?.render(snapshot),
-            closeProduct: async () => {
-              const current = product;
-              product = null;
-              const route = current?.route();
-              try {
-                await current?.discard();
-              } finally {
-                if (route) links.push(productDeepLink(route));
-              }
-            },
-            resolveRuntime: runBootstrap,
-            logger,
-            logPath: paths.desktopLog,
-          });
-          runtimeMonitor.start();
+          monitor.start();
           boot?.close();
         },
-        onLoadFailure: async error => {
-          if (bootstrapAbort.signal.aborted) return;
-          await statePublisher.publish({
-            state: "error",
-            error: {
-              code: "load_deadline_exceeded",
-              safe_message: publicSafeText(error.message, "The product window did not load."),
-              log_path: paths.desktopLog,
-            },
-          });
-          showBootWindow();
-        },
+        openLogs,
+        onQuit: () => void requestQuit(),
         onError: error => logger.error("product window", error),
       });
       await waitForE2EProductReady(bootstrapAbort.signal);
@@ -382,17 +402,14 @@ async function start(): Promise<void> {
       logger.error("bootstrap runtime", error);
       const terminal = statePublisher.snapshot();
       if (terminal.state !== "error" && terminal.state !== "skew") {
-        await statePublisher.publish({
-          state: "error",
-          error: {
-            code: "boot_window_failed",
-            safe_message: publicSafeText(
-              error instanceof Error ? error.message : error,
-              "CompozyOS could not start."
-            ),
-            log_path: paths.bootstrapLog,
-          },
-        });
+        const failure = bootstrapFailure(error, paths);
+        // The boot window shows Try again even when the app record cannot be written.
+        boot?.render(failure);
+        try {
+          await statePublisher.publish(failure);
+        } catch (publishError) {
+          logger.error("publish bootstrap failure", publishError);
+        }
       }
       showBootWindow();
     }
@@ -404,27 +421,14 @@ async function start(): Promise<void> {
     updateConsumer = new AppUpdateConsumer({
       currentVersion: app.getVersion(),
       transitions: new UpdateTransitionClient(resources.bundle),
+      confirmRestart: restart.confirmRestart,
       installer: new ElectronUpdateInstaller({
-        prepareForRestart: async signal => {
-          signal.throwIfAborted();
-          installerOwnsQuit = true;
-          try {
-            await cleanup();
-            signal.throwIfAborted();
-            app.releaseSingleInstanceLock();
-          } catch (error) {
-            installerOwnsQuit = false;
-            throw error;
-          }
-        },
+        prepareForRestart: restart.prepareForRestart,
         onFeedFallback: error => logger.error("read app update feed", error),
       }),
       onError: error => {
         logger.error("consume app update operation", error);
-        if (cleanupPromise) {
-          installerOwnsQuit = false;
-          void quitCleanly();
-        }
+        if (restart.releaseAfterError() || cleanupPromise) void quitCleanly();
       },
     });
     operationWatcher = new OperationWatcher({
@@ -472,31 +476,24 @@ if (!app.requestSingleInstanceLock()) {
       void trimOversizedDiskCache(session.defaultSession).catch(error => {
         logger.error("trim desktop HTTP cache", error);
       });
-      if (process.platform === "linux" && app.isPackaged) {
-        try {
-          await registerLinuxDesktop(
-            process.env.APPIMAGE || process.execPath,
-            app.getVersion(),
-            process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-            resourcePaths().icon,
-            error => logger.error("install Linux desktop icon", error)
-          );
-        } catch (error) {
-          logger.error("register Linux desktop URI handler", error);
-        }
-      }
       await start();
     })
     .catch(error => {
       logger.error("start desktop shell", error);
+      // A quit during the start can end here too, and it needs no message. An E2E run has no
+      // operator to close one.
+      if (!cleanupPromise && process.env.COMPOZY_DESKTOP_E2E !== "1") {
+        const { title, content } = startFailure(error, paths.desktopLog);
+        dialog.showErrorBox(title, content);
+      }
       app.quit();
     });
   app.on("window-all-closed", () => {
-    if (!installerOwnsQuit) void quitCleanly();
+    if (!restart.ownsQuit()) void quitCleanly();
   });
   app.on("before-quit", event => {
     if (cleanupComplete) return;
     event.preventDefault();
-    if (!installerOwnsQuit) void requestQuit();
+    if (!restart.ownsQuit()) void requestQuit();
   });
 }

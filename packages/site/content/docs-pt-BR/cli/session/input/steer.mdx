@@ -1,0 +1,53 @@
+---
+title: "compozy session input steer"
+description: "Promover uma entrada na fila a uma orientação com controle de turno"
+---
+
+## compozy session input steer
+
+Promover uma entrada na fila a uma orientação com controle de turno
+
+```
+compozy session input steer <session-id> <input-id> <message> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session input steer sess_1234 queue_entry_1234 "Prefer the smaller patch." --expected-turn turn_1234
+```
+
+### Opções
+
+```
+      --expected-turn string     Restrição estrita opcional ao turno ativo
+  -h, --help                     ajuda para steer
+      --idempotency-key string   Chave de idempotência estável do comando para nova tentativa explícita
+      --message-id string        ID estável da mensagem original para nova tentativa explícita
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session input steer <session-id> <input-id> <message> -o json
+```

@@ -1,22 +1,24 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
-
-import { Button } from "@compozy/ui";
 
 import { useCmdPaletteDeclarativeView } from "../hooks/use-cmd-palette-declarative-view";
 import { useCmdPaletteProgramView } from "../hooks/use-cmd-palette-program-view";
 import type { CmdPaletteDispatch } from "../hooks/use-cmd-palette-dispatch";
 import { useOsPaletteDomainView } from "../hooks/use-os-palette-domain-view";
-import { useOsPaletteSessionsView } from "../hooks/use-os-palette-sessions-view";
 import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
 import {
   parseExtensionName,
   paletteViewDefinition,
   type PaletteViewId,
 } from "../lib/palette-view-registry";
-import type { PaletteBreadcrumb } from "../lib/palette-view-stack";
+import type { PaletteBreadcrumb, PaletteViewSearch } from "../lib/palette-view-stack";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { useProfilesPaletteView } from "@/systems/profiles";
 
+import { OsPaletteRetryButton } from "./os-palette-retry-button";
+import { OsPaletteSessionsView } from "./os-palette-sessions-view";
 import { OsPaletteViewShell } from "./os-palette-view-shell";
 import type { OsPaletteDomainRow } from "../lib/os-palette-domain-search";
 
@@ -33,22 +35,8 @@ interface PaletteViewFrameProps {
 /**
  * One registration = one frame: it names the view's controller and hands its
  * content to the shared shell. Everything visible and every keystroke belong to
- * the shell, so a second view is this file plus a controller — not a second
- * palette.
- */
-function SessionsPaletteViewFrame({
-  client: _client,
-  dispatch: _dispatch,
-  onDismiss,
-  ...shell
-}: PaletteViewFrameProps) {
-  const content = useOsPaletteSessionsView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("sessions");
-  if (definition === null) return null;
-  return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
-}
-
-/**
+ * the shell, so another list is one more controller, not a second palette.
+ *
  * Profiles renders identities, not catalog entries, so it names its own
  * controller. Switching happens inline; every mutation hands off to the shared
  * lifecycle dialogs, which is why nothing here touches a plan.
@@ -59,8 +47,9 @@ function ProfilesPaletteViewFrame({
   onDismiss,
   ...shell
 }: PaletteViewFrameProps) {
+  const locale = useLocale();
   const content = useProfilesPaletteView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("profiles");
+  const definition = paletteViewDefinition("profiles", locale);
   if (definition === null) return null;
   return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
 }
@@ -73,8 +62,10 @@ function DomainPaletteViewFrame({
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string; openDomainRow: (row: OsPaletteDomainRow) => void }) {
-  const definition = paletteViewDefinition(viewId);
-  const fallbackDefinition = definition ?? unavailableDefinition(viewId);
+  const locale = useLocale();
+
+  const definition = paletteViewDefinition(viewId, locale);
+  const fallbackDefinition = definition ?? unavailableDefinition(viewId, locale);
   const content = useOsPaletteDomainView(fallbackDefinition, {
     query: shell.query,
     onDismiss,
@@ -90,6 +81,7 @@ function DeclarativePaletteViewFrame({
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string }) {
+  const locale = useLocale();
   const program = useCmdPaletteProgramView({
     client,
     dispatch,
@@ -117,14 +109,16 @@ function DeclarativePaletteViewFrame({
           header: null,
           empty: (
             <div className="space-y-3 px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground">
-              <p>{source ? `${source} view unavailable.` : "View unavailable."}</p>
-              <Button size="sm" variant="secondary" onClick={model.retry}>
-                Retry
-              </Button>
+              <p>
+                {source
+                  ? m.shell_view_unavailable({ source }, { locale })
+                  : m.shell_view_unavailable_2({}, { locale })}
+              </p>
+              <OsPaletteRetryButton onRetry={model.retry} />
             </div>
           ),
           note: null,
-          backHint: "back",
+          backHint: m.shell_back({}, { locale }),
           resetKey: `${viewId}:unavailable`,
           onEmptyQueryBackspace: () => false,
         }}
@@ -147,45 +141,60 @@ export interface OsPaletteViewStackProps {
   client: WindowManagerRegisteredClientView | null;
   dispatch: CmdPaletteDispatch;
   viewId: PaletteViewId;
+  /** The search that the view continues. Absent, the field starts empty. */
+  initialSearch?: PaletteViewSearch;
   breadcrumb: PaletteBreadcrumb;
   onPop: () => void;
   onDismiss: () => void;
   openDomainRow: (row: OsPaletteDomainRow) => void;
 }
 
+const EMPTY_SEARCH: PaletteViewSearch = { query: "", searchAllProjects: false };
+
 /**
  * The palette while it is showing a pushed view.
  *
  * The query lives here rather than in the shell so that entering or leaving a
  * level starts the new level's search clean — the level owns the question being
- * asked, and a stale query would ask it of the wrong list.
+ * asked, and a stale query would ask it of the wrong list. The Sessions view
+ * keeps its own search: it has filters, and it can continue the one of the root.
  */
 export function OsPaletteViewStack({
   client,
   dispatch,
   viewId,
+  initialSearch = EMPTY_SEARCH,
   breadcrumb,
   onPop,
   onDismiss,
   openDomainRow,
 }: OsPaletteViewStackProps) {
-  const [ownedQuery, setOwnedQuery] = useState({ viewId, value: "" });
-  if (ownedQuery.viewId !== viewId) {
-    setOwnedQuery({ viewId, value: "" });
+  const locale = useLocale();
+  const [owned, setOwned] = useState({ viewId, query: initialSearch.query });
+  if (owned.viewId !== viewId) {
+    setOwned({ viewId, query: initialSearch.query });
   }
-  const definition = paletteViewDefinition(viewId);
+  const definition = paletteViewDefinition(viewId, locale);
+  if (viewId === "sessions" && definition !== null) {
+    return (
+      <OsPaletteSessionsView
+        breadcrumb={breadcrumb}
+        definition={definition}
+        initialSearch={initialSearch}
+        onDismiss={onDismiss}
+        onPop={onPop}
+      />
+    );
+  }
   const shell = {
     breadcrumb,
     client,
     dispatch,
-    query: ownedQuery.value,
-    onQueryChange: (value: string) => setOwnedQuery({ viewId, value }),
+    query: owned.query,
+    onQueryChange: (query: string) => setOwned({ viewId, query }),
     onPop,
     onDismiss,
   };
-  if (viewId === "sessions") {
-    return <SessionsPaletteViewFrame {...shell} />;
-  }
   if (viewId === "profiles") {
     return <ProfilesPaletteViewFrame {...shell} />;
   }
@@ -212,6 +221,7 @@ export function OsPaletteViewUnavailable({
   onPop: () => void;
   viewId: string;
 }) {
+  const locale = useLocale();
   return (
     <OsPaletteViewShell
       breadcrumb={breadcrumb}
@@ -220,15 +230,18 @@ export function OsPaletteViewUnavailable({
         header: null,
         empty: (
           <p className="px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground">
-            {parseExtensionName(viewId) ?? viewId} view is not available in this client.
+            {m.shell_view_is_not_available_in_this_client(
+              { parseExtensionName: parseExtensionName(viewId) ?? viewId },
+              { locale }
+            )}
           </p>
         ),
         note: null,
-        backHint: "back",
+        backHint: m.shell_back({}, { locale }),
         resetKey: viewId,
         onEmptyQueryBackspace: () => false,
       }}
-      definition={unavailableDefinition(viewId)}
+      definition={unavailableDefinition(viewId, locale)}
       query=""
       onPop={onPop}
       onQueryChange={() => {}}
@@ -236,13 +249,13 @@ export function OsPaletteViewUnavailable({
   );
 }
 
-function unavailableDefinition(viewId: string) {
+function unavailableDefinition(viewId: string, locale: Locale = getLocale()) {
   return {
     id: viewId,
-    title: "Unavailable",
+    title: m.shell_unavailable({}, { locale }),
     icon: OS_APP_DESCRIPTORS.session.icon,
-    placeholder: "Search…",
-    enterHint: "open",
-    description: "This view isn't available here.",
+    placeholder: m.shell_search({}, { locale }),
+    enterHint: m.shell_open({}, { locale }),
+    description: m.shell_this_view_isnt_available_here({}, { locale }),
   };
 }

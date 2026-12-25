@@ -4,7 +4,7 @@ area: TA
 title: One automation editor creates and edits any automation
 persona: Dora
 journey: J-24
-expected: "One dialog (Automation / New automation, \"Choose when it starts and what it does. You can turn it off any time.\") orders Name → Starts → Only if (events and links only) → Does → Options. Starts = On a schedule creates a job; When something happens or When another app calls a link creates a trigger. The schedule builder offers Repeats (quick picks, days, time, Edit expression with the min · hour · day · month · weekday hint) · Every… · Once with live readouts and the past-time and malformed-expression warnings; there is no time-zone picker. Event cards: A session starts · A session stops · A hook finishes (hook name field) · An extension sends an event; retired `memory.consolidated`, `task.*`, and `coordinator.*` events are never offered. The link start shows the User notice, Link name, Webhook id and a write-only Signing secret. Only if rows are field = value with the friendly name and path and Add a value or remove this condition for empty values. Does = Ask an agent (searchable agent picker, Sent as written for schedules, detail chips for events), Start a Loop (inputs, Fill Loop inputs from the event details. for events, Loop start-availability warning), or Tell an always-on agent (events and links only); Create a task was removed in v0.9.0. Options folds with a mono summary and opens itself in edit mode, with retries on, or when Off. The sentence bar (aria-live) reads Ready or Needs a fix with dashed missing parts and disables Create automation. Show preview swaps the body (next runs, or sample event with matches this sample / won't start on this sample) and Back to form keeps every value; the footer keeps the destination statement, Cancel and the primary in both views, and a blocking target issue is stated in the form view. Create toasts Created <name>. and opens the detail; a name conflict keeps the dialog open with the field error. Edit reads Edit automation · Changes apply from the next run. with Starts and Does locked and their reasons. Deep links `?create=1&start=…` and `?create=loop&start=…&loop=<name>` open preselected and leave the URL on close."
+expected: "One dialog (Automation / New automation, \"Choose when it starts and what it does. You can turn it off any time.\") orders Name → Starts → Only if (events and links only) → Does → Options. Starts = On a schedule creates a job; When something happens or When another app calls a link creates a trigger. The schedule builder offers Repeats (quick picks, days, time, Edit expression with the min · hour · day · month · weekday hint) · Every… · Once with live readouts and the past-time and malformed-expression warnings. Time zone starts at the inherited zone, and each readout and next run uses the zone of the schedule. Event cards: A session starts · A session stops · A hook finishes (hook name field) · An extension sends an event; retired `memory.consolidated`, `task.*`, and `coordinator.*` events are never offered. The link start shows the User notice, Link name, Webhook ID and a write-only Signing secret. Only if rows are field = value with the friendly name and path and Add a value or remove this condition for empty values. Does = Ask an agent (searchable agent picker, Sent as written for schedules, detail chips for events), Start a Loop (inputs, Fill Loop inputs from the event details. for events, Loop start-availability warning), or Tell an always-on agent (events and links only); Create a task was removed in v0.9.0. Options folds with a mono summary and opens itself in edit mode, with retries on, or when Off. The sentence bar (aria-live) reads Ready or Needs a fix with dashed missing parts and disables Create automation. Show preview swaps the body (next runs, or sample event with matches this sample / won't start on this sample) and Back to form keeps every value; the footer keeps the destination statement, Cancel and the primary in both views, and a blocking target issue is stated in the form view. Create toasts Created <name>. and opens the detail; a name conflict keeps the dialog open with the field error. Edit reads Edit automation · Changes apply from the next run. with Starts and Does locked and their reasons. Deep links `?create=1&start=…` and `?create=loop&start=…&loop=<name>` open preselected and leave the URL on close."
 entry_points: web Automations New automation; empty-state starts; palette New scheduled automation / New automation on an event; Loop page Automate ▾; detail Edit and Set up retries
 qa_status: partial
 bug_ids: Q1-F1 fixed (round 3); Q1-F3 pre-existing on main, out of scope; BUG-20261103-link-trigger-stays-on-scope
@@ -30,9 +30,32 @@ QA impact 2026-11-03 (#1199 vocabulary, v0.5.1): Does offers Tell an always-on a
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Create a task target and retired `task.*`/`coordinator.*` events were removed from the automation editor; creating a task-targeted job returns `automation_target_retired` while saved pre-v0.9.0 `job.task` definitions load disabled with their history preserved.
 
+### Schedule times
+
+QA impact 2026-12-24 (automation times): the editor uses the cron grammar and the zone of the daemon. Not walked.
+
+1. Set the automation time zone to America/Sao_Paulo and use a browser in another zone. Create a schedule for each weekday at 09:00. The readout, the sentence, Show preview and the detail page say 09:00 America/Sao_Paulo.
+2. Compare the first next run with `next_run` in `compozy automation jobs get <id> -o json`. It is the same instant.
+3. Select America/New_York in Time zone. The next runs move to that zone, also for a run after a daylight saving change.
+4. In Edit expression, enter `0 8 * * MON-FRI`, `0 8 1 JAN,JUL ?` and `5/15 * * * *`. Create accepts each one. `0 8 * * 7` and `0 8 * * FRI-MON` show an error, and `0 0 31 2 *` says that no date matches.
+5. Create a one-time automation with `--schedule at:2027-01-15T09:00:00-03:00`. In the web app, change only its name and save. `schedule.time` and `next_run` stay the same.
+6. Create an automation with `--schedule every:1h30m`. Change only its name in the web app and save. The interval stays the same.
+
 ### Narrow editor
 
 At 360 px and desktop width, try a schedule, event and webhook. Confirm choices and paired fields
 stack in the narrow pane. Add two conditions, leave a value empty and tab through field, value and
 remove. Check the error remains under its row. Expand Options with reduced motion and preview a
 long webhook URL. Compare the full wrapped URL with the copied value.
+
+### Long option names
+
+QA impact 2026-12-25 (complete text): not walked.
+
+In Português (Brasil), open Options of a scheduled automation. Select each value of **Execuções perdidas**, such as
+**Executar uma vez para compensar**. The select grows to the name and shows all of it. Repeat at 360 px: the select stays
+inside its row.
+
+QA impact 2026-12-25: not walked. Connect a second computer. A schedule numbers its steps 01 Name,
+02 Where it runs, 03 Starts and 04 Does. An event numbers them 01 Name, 02 Starts, 03 Only if and
+04 Does. No number shows twice. Without a second computer, a schedule has three steps.

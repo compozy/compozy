@@ -35,14 +35,14 @@ func renderSkillInfoTranscript(item skillInfoItem) string {
 		value string
 	}{
 		{label: cliNameHeader, value: stringOrDash(item.Name)},
-		{label: cliSourceHeader, value: stringOrDash(item.Source)},
+		{label: cliSourceHeader, value: stringOrDash(OutputHuman.skillSource(item.Source))},
 		{label: "PATH", value: stringOrDash(item.Path)},
 	}
 	if len(item.Exposures) == 0 {
 		rows = append(rows, struct {
 			label string
 			value string
-		}{label: "EXPOSED TO", value: "— none —"})
+		}{label: "EXPOSED TO", value: humanLabel("— none —")})
 	} else {
 		for index, exposure := range item.Exposures {
 			label := ""
@@ -53,26 +53,37 @@ func renderSkillInfoTranscript(item skillInfoItem) string {
 				label string
 				value string
 			}{label: label, value: fmt.Sprintf(
-				"%s → %s (%s)", exposure.Target, exposure.Path, skillExposureStatusLabel(exposure.Status),
+				"%s → %s (%s)", exposure.Target, exposure.Path, OutputHuman.skillExposureStatusLabel(exposure.Status),
 			)})
 		}
 	}
 	lines := make([]string, 0, len(rows))
 	for _, row := range rows {
-		lines = append(lines, fmt.Sprintf("%-10s   %s", row.label, row.value))
+		lines = append(lines, fmt.Sprintf("%-10s   %s", humanLabel(row.label), row.value))
 	}
 	return strings.Join(lines, "\n")
 }
 
-func skillExposureStatusLabel(status contract.SkillExposureStatus) string {
+func (format OutputFormat) skillSource(source string) string {
+	if format == OutputHuman && usePortuguese() {
+		if label, ok := portugueseOutput()["skill_source."+source]; ok {
+			return label
+		}
+	}
+	return source
+}
+
+func (format OutputFormat) skillExposureStatusLabel(status contract.SkillExposureStatus) string {
 	trimmed := strings.TrimSpace(string(status))
 	switch trimmed {
 	case string(contract.SkillExposureStatusMissing):
-		return "missing — re-expose repairs"
+		return format.label("missing — re-expose repairs")
 	case string(contract.SkillExposureStatusBroken):
-		return "broken — unexpose or re-expose repairs"
+		return format.label("broken — unexpose or re-expose repairs")
 	case string(contract.SkillExposureStatusForeignConflict):
-		return "foreign conflict — not our link; no action"
+		return format.label("foreign conflict — not our link; no action")
+	case string(contract.SkillExposureStatusHealthy):
+		return format.label(skillExposureHealthyStatus)
 	default:
 		return strings.ReplaceAll(trimmed, "_", " ")
 	}
@@ -127,12 +138,19 @@ func skillListBundle(items []skillListItem) outputBundle {
 
 func renderSkillListTranscript(items []skillListItem) string {
 	rows := make([][]string, 0, len(items)+1)
-	rows = append(rows, []string{cliNameHeader, cliSourceHeader, cliOriginHeader, "DESCRIPTION"})
+	rows = append(rows, []string{
+		humanLabel(
+			cliNameHeader,
+		),
+		humanState("skill_list.", cliSourceHeader),
+		humanLabel(cliOriginHeader),
+		humanLabel("DESCRIPTION"),
+	})
 	for _, item := range items {
 		origin := cmp.Or(strings.TrimSpace(item.Origin), "—")
 		rows = append(rows, []string{
 			stringOrDash(item.Name),
-			stringOrDash(item.Source),
+			stringOrDash(OutputHuman.skillSource(item.Source)),
 			origin,
 			stringOrDash(item.Description),
 		})
@@ -266,19 +284,23 @@ func skillWhereBundle(record skillWhereItem) outputBundle {
 			return renderSkillWhereTranscript(record), nil
 		},
 		toon: func() (string, error) {
-			return renderSkillWhereTranscript(record), nil
+			return OutputToon.skillWhereTranscript(record), nil
 		},
 	}
 }
 
 func renderSkillWhereTranscript(record skillWhereItem) string {
+	return OutputHuman.skillWhereTranscript(record)
+}
+
+func (format OutputFormat) skillWhereTranscript(record skillWhereItem) string {
 	winnerOrigin := cmp.Or(strings.TrimSpace(record.Origin), compozySkillSource)
 	winnerPath := strings.TrimSpace(record.Dir)
 	if winnerPath == "" {
 		winnerPath = skillDefinitionDirectory(record.Winner.Path)
 	}
 	lines := []string{fmt.Sprintf(
-		"WINNER   %s (%s · %s)", winnerPath, record.Source, winnerOrigin,
+		format.label("WINNER   %s (%s · %s)"), winnerPath, format.skillSource(record.Source), winnerOrigin,
 	)}
 	alternatives := make([]contract.SkillShadowEntryPayload, 0, len(record.Shadows))
 	for _, entry := range record.Shadows {
@@ -287,13 +309,13 @@ func renderSkillWhereTranscript(record skillWhereItem) string {
 		}
 	}
 	if len(alternatives) == 0 {
-		lines = append(lines, "ALSO     — none —")
+		lines = append(lines, format.label("ALSO     — none —"))
 	} else {
 		qualifiedOrigins := make(map[string]struct{})
 		for index, entry := range alternatives {
 			label := "         "
 			if index == 0 {
-				label = "ALSO     "
+				label = format.label("ALSO     ")
 			}
 			origin := strings.TrimSpace(entry.Origin)
 			if origin == "" {
@@ -308,12 +330,12 @@ func renderSkillWhereTranscript(record skillWhereItem) string {
 				_, alreadyHinted := qualifiedOrigins[origin]
 				if !alreadyHinted {
 					qualifiedOrigins[origin] = struct{}{}
-					hint = " — invoke as " + origin + ":" + record.Name
+					hint = format.label(" — invoke as ") + origin + ":" + record.Name
 				}
 			}
 			lines = append(lines, fmt.Sprintf(
-				"%s%s (%s · %s · shadowed%s)",
-				label, skillDefinitionDirectory(entry.Path), entry.Tier, origin, hint,
+				format.label("%s%s (%s · %s · shadowed%s)"),
+				label, skillDefinitionDirectory(entry.Path), format.skillSource(entry.Tier), origin, hint,
 			))
 		}
 	}
@@ -323,8 +345,8 @@ func renderSkillWhereTranscript(record skillWhereItem) string {
 			label = "LINKS    "
 		}
 		lines = append(lines, fmt.Sprintf(
-			"%s%s → %s (exposure · %s)",
-			label, exposure.Path, record.Dir, skillExposureStatusLabel(exposure.Status),
+			format.label("%s%s → %s (exposure · %s)"),
+			label, exposure.Path, record.Dir, format.skillExposureStatusLabel(exposure.Status),
 		))
 	}
 	return strings.Join(lines, "\n")
@@ -363,10 +385,10 @@ func skillCreateBundle(item skillCreateItem) outputBundle {
 				entries = append(entries, keyValue{Label: "Group", Value: item.Group})
 			}
 			entries = append(entries,
-				keyValue{Label: authoredContextSourceValue, Value: stringOrDash(item.Source)},
+				keyValue{Label: authoredContextSourceValue, Value: stringOrDash(OutputHuman.skillSource(item.Source))},
 				keyValue{Label: skillOutputPathValue, Value: stringOrDash(item.Path)},
 				keyValue{Label: "File", Value: stringOrDash(item.File)},
-				keyValue{Label: skillOutputStatusValue, Value: stringOrDash(item.Status)},
+				keyValue{Label: skillOutputStatusValue, Value: stringOrDash(humanState("skill_status.", item.Status))},
 			)
 			return renderHumanSection("Skill", entries), nil
 		},
@@ -403,8 +425,8 @@ func skillActionBundle(name string, action string, record SkillActionRecord) out
 		human: func() (string, error) {
 			return renderHumanSection("Skill Action", []keyValue{
 				{Label: automationNameValue, Value: stringOrDash(item.Name)},
-				{Label: skillOutputActionValue, Value: stringOrDash(item.Action)},
-				{Label: "OK", Value: strconv.FormatBool(item.OK)},
+				{Label: skillOutputActionValue, Value: stringOrDash(humanState("skill_action.", item.Action))},
+				{Label: "OK", Value: humanBool(item.OK)},
 			}), nil
 		},
 		toon: func() (string, error) {

@@ -52,6 +52,35 @@ describe("deriveProviderStateLabel", () => {
 });
 
 describe("getProviderStateView", () => {
+  it("shows a command correction only when the missing CLI requires inspection", () => {
+    const agy = settingsProviderFixtures.find(entry => entry.name === "agy")!;
+    const message = "Remove the override in providers.agy.command to use agy acp.";
+    const missing = {
+      ...agy,
+      command_available: false,
+      auth_status: {
+        ...agy.auth_status!,
+        state: "missing_cli",
+        message,
+        login: { ...agy.auth_status!.login!, recommended_action: "inspect" as const },
+      },
+    };
+    expect(getProviderStateView(missing)).toMatchObject({
+      display: "Command unavailable",
+      hint: message,
+      cta: { intent: "edit" },
+    });
+    expect(
+      getProviderStateView({
+        ...missing,
+        auth_status: {
+          ...missing.auth_status,
+          login: { ...missing.auth_status.login, recommended_action: "install_cli" },
+        },
+      })
+    ).toMatchObject({ display: "Not installed" });
+  });
+
   const unverified = {
     ...base,
     command_available: true,

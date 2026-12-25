@@ -138,7 +138,7 @@ func (n *daemonNativeTools) sessionClarifyAnswer(
 	result, err := broker.Answer(session.WithActingSession(ctx, scope.SessionID), toolspkg.Scope{
 		WorkspaceID: info.WorkspaceID, SessionID: target, AgentName: info.AgentName, Operator: true,
 	}, strings.TrimSpace(input.RequestID), toolspkg.ClarifyAnswerRequest{
-		ChoiceIndex: choiceIndex, Text: strings.TrimSpace(input.Text),
+		ChoiceIndex: choiceIndex, Text: strings.TrimSpace(input.Text), Cancel: input.Cancel, Answers: input.Answers,
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)

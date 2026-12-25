@@ -18,19 +18,27 @@ func automationRunBundle(item RunRecord) outputBundle {
 			return renderHumanSection("Automation Run", []keyValue{
 				{Label: "ID", Value: stringOrDash(item.ID)},
 				{Label: sessionProfileValue, Value: stringOrDash(item.ProfileName)},
-				{Label: automationTargetValue, Value: stringOrDash(displayRunTarget(item))},
+				{Label: automationTargetValue, Value: stringOrDash(OutputHuman.automationRunTarget(item))},
 				{Label: "Job ID", Value: stringOrDash(item.JobID)},
 				{Label: "Trigger ID", Value: stringOrDash(item.TriggerID)},
 				{Label: sessionIDLabel, Value: stringOrDash(item.SessionID)},
 				{Label: "Loop Run ID", Value: stringOrDash(item.LoopRunID)},
 				{Label: "Fire ID", Value: stringOrDash(item.FireID)},
-				{Label: automationStatusValue, Value: stringOrDash(string(item.Status))},
-				{Label: automationAttemptValue, Value: strconv.Itoa(item.Attempt)},
-				{Label: "Scheduled", Value: stringOrDash(formatOptionalTime(item.ScheduledAt))},
-				{Label: automationStartedValue, Value: stringOrDash(formatOptionalTime(item.StartedAt))},
-				{Label: automationEndedValue, Value: stringOrDash(formatOptionalTime(item.EndedAt))},
+				{Label: automationStatusValue, Value: stringOrDash(humanAutomationValue(string(item.Status)))},
+				{Label: automationAttemptValue, Value: OutputHuman.count(item.Attempt)},
+				{Label: "Scheduled", Value: stringOrDash(humanTimePtr(item.ScheduledAt))},
+				{Label: automationStartedValue, Value: stringOrDash(humanTimePtr(item.StartedAt))},
+				{Label: automationEndedValue, Value: stringOrDash(humanTimePtr(item.EndedAt))},
 				{Label: automationErrorValue, Value: stringOrDash(item.Error)},
-				{Label: cliReasonValue, Value: stringOrDash(automationRunMetadataString(item.Metadata, "reason"))},
+				{
+					Label: cliReasonValue,
+					Value: stringOrDash(
+						OutputHuman.domainLabel(
+							"run_reason.",
+							automationRunMetadataString(item.Metadata, cliReasonKey),
+						),
+					),
+				},
 				{Label: "Delivery Error", Value: stringOrDash(item.DeliveryError)},
 			}), nil
 		},
@@ -50,7 +58,7 @@ func automationRunBundle(item RunRecord) outputBundle {
 				automationStartedAtKey,
 				automationEndedAtKey,
 				automationErrorKey,
-				"reason",
+				cliReasonKey,
 				"delivery_error",
 			}, []string{
 				item.ID,
@@ -67,7 +75,7 @@ func automationRunBundle(item RunRecord) outputBundle {
 				formatOptionalTime(item.StartedAt),
 				formatOptionalTime(item.EndedAt),
 				item.Error,
-				automationRunMetadataString(item.Metadata, "reason"),
+				automationRunMetadataString(item.Metadata, cliReasonKey),
 				item.DeliveryError,
 			}), nil
 		},
@@ -80,11 +88,14 @@ func automationRunAggregateTable(runs []RunRecord, labels map[string]string) fun
 		rows := make([][]string, 0, len(runs))
 		for index := range runs {
 			run := &runs[index]
-			project := "Unknown project"
+			project := humanLabel("Unknown project")
 			if run.WorkspaceID != nil {
 				project = aggregateProjectName(labels, *run.WorkspaceID)
 			}
-			rows = append(rows, []string{project, run.ID, string(run.Status), formatOptionalTime(run.StartedAt)})
+			rows = append(
+				rows,
+				[]string{project, run.ID, humanAutomationValue(string(run.Status)), humanTimePtr(run.StartedAt)},
+			)
 		}
 		return renderHumanTable(
 			"Automation Runs",
@@ -131,13 +142,13 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 			return []string{
 				stringOrDash(item.ID),
 				stringOrDash(item.ProfileName),
-				stringOrDash(displayRunTarget(item)),
-				stringOrDash(string(item.Status)),
-				strconv.Itoa(item.Attempt),
+				stringOrDash(OutputHuman.automationRunTarget(item)),
+				stringOrDash(humanAutomationValue(string(item.Status))),
+				OutputHuman.count(item.Attempt),
 				stringOrDash(item.SessionID),
-				stringOrDash(formatOptionalTime(item.ScheduledAt)),
-				stringOrDash(formatOptionalTime(item.StartedAt)),
-				stringOrDash(formatOptionalTime(item.EndedAt)),
+				stringOrDash(humanTimePtr(item.ScheduledAt)),
+				stringOrDash(humanTimePtr(item.StartedAt)),
+				stringOrDash(humanTimePtr(item.EndedAt)),
 				stringOrDash(item.Error),
 				stringOrDash(item.DeliveryError),
 			}
@@ -177,8 +188,8 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 
 func automationRunPageRows(page *contract.CursorPagePayload) []keyValue {
 	return []keyValue{
-		{Label: listLimitLabel, Value: strconv.Itoa(page.Limit)},
-		{Label: listHasMoreLabel, Value: strconv.FormatBool(page.HasMore)},
+		{Label: listLimitLabel, Value: OutputHuman.count(page.Limit)},
+		{Label: listHasMoreLabel, Value: humanBool(page.HasMore)},
 		{Label: listNextCursorLabel, Value: stringOrDash(page.NextCursor)},
 	}
 }

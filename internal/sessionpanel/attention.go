@@ -76,27 +76,27 @@ func (s *Service) readAttentionSession(ctx context.Context, scope Scope, id stri
 	return attentionSession{available: err == nil, pending: pending}
 }
 
-func renderAttention(attention *extensionprotocol.PanelAttention, line func(string)) {
+func (f TextFormat) renderAttention(attention *extensionprotocol.PanelAttention, line func(string)) {
 	if attention == nil {
 		return
 	}
 	for _, item := range attention.Pending {
 		line(item.Text)
 		if len(item.Choices) != 0 {
-			line("Choices: " + strings.Join(item.Choices, ", "))
+			line(f.label("Choices: ") + strings.Join(item.Choices, ", "))
 		}
 	}
 }
 
-func renderUnavailableAttention(attention *extensionprotocol.PanelAttention, line func(string)) {
+func (f TextFormat) renderUnavailableAttention(attention *extensionprotocol.PanelAttention, line func(string)) {
 	if attention == nil {
 		return
 	}
 	switch attention.UnavailableSessions {
 	case 0:
 	case 1:
-		line("1 session is unavailable.")
+		line(f.label("1 session is unavailable."))
 	default:
-		line(fmt.Sprintf("%d sessions are unavailable.", attention.UnavailableSessions))
+		line(fmt.Sprintf(f.label("%s sessions are unavailable."), f.number(attention.UnavailableSessions)))
 	}
 }

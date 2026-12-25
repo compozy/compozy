@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -20,10 +22,11 @@ const TONE_BAR_ACCENT_CLASS: Record<TickMeterTone, string> = {
 };
 
 function TickMeterStateMark({ state }: { state: TickAllocationResult["state"] }) {
+  const locale = useLocale();
   if (state === "limit") {
     return (
       <span className="font-medium text-destructive" data-slot="tick-meter-limit-reached">
-        Limit reached
+        {m.ui_controls_limit_reached({}, { locale })}
       </span>
     );
   }
@@ -57,6 +60,7 @@ export function TickMeterHeader({
   pct: number | null;
   summaryNote?: string;
 }) {
+  const locale = useLocale();
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <div className="flex min-w-0 items-center gap-1">
@@ -68,7 +72,11 @@ export function TickMeterHeader({
       <div className="ml-auto flex items-baseline gap-1.5 text-meta tabular-nums">
         <TickMeterStateMark state={state} />
         <span className="font-medium text-fg-strong">{totalLabel}</span>
-        {limitLabel ? <span className="text-muted-foreground">of {limitLabel}</span> : null}
+        {limitLabel ? (
+          <span className="text-muted-foreground">
+            {m.ui_controls_of({}, { locale })} {limitLabel}
+          </span>
+        ) : null}
         {pct !== null ? <span className="text-subtle">({pct}%)</span> : null}
         {summaryNote ? <span className="text-subtle">· {summaryNote}</span> : null}
       </div>
@@ -94,9 +102,10 @@ export function TickMeterLegend({
   onPreview: (id: string | null) => void;
   onTogglePin: (id: string) => void;
 }) {
+  const locale = useLocale();
   return (
     <ul
-      aria-label={`${ariaLabel} parts`}
+      aria-label={m.ui_controls_meter_parts({ ariaLabel }, { locale })}
       className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-1.5 p-0 @min-[26rem]/tick-meter:flex @min-[26rem]/tick-meter:flex-wrap @min-[26rem]/tick-meter:gap-x-4"
     >
       {segments.map((segment, index) => {
@@ -132,7 +141,7 @@ export function TickMeterLegend({
                 <span
                   className={cn("font-medium", dimmed ? "text-muted-foreground" : "text-fg-strong")}
                 >
-                  {segment.formatted ?? segment.value.toLocaleString("en-US")}
+                  {segment.formatted ?? segment.value.toLocaleString(locale)}
                 </span>
                 <span className="text-subtle">{share}</span>
               </span>

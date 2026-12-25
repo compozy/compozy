@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 func TestLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("Should fence open and paused swarms, stop working members and finish [UT-032]", testLifecycleTransitions)
+	t.Run("Should withdraw only queued lead notices when finishing after a restart", testFinishQueuedNotices)
 	t.Run("Should continue unfinished retirements and preserve the original summary [UT-032]", testFinishRetry)
 	t.Run(
 		"Should stop the whole roster before archiving and continue after a stop fails [UT-032]",
@@ -581,6 +583,11 @@ func testStopMember(t *testing.T) {
 func testChangeRuntime(t *testing.T) {
 	t.Parallel()
 	c, id, h := messageFixture(t, "api")
+	applySQL(t, c.db, `INSERT INTO groups (swarm_id, name, title, position)
+		VALUES (?, 'audit', 'Audit (Fable 5.2 XHigh)', 0)`, id)
+	applySQL(t, c.db, `UPDATE members SET group_name = 'audit',
+		request_json = '{"runtime":{"provider":"claude","model":"claude-fable-5-2","reasoning_effort":"xhigh"}}'
+		WHERE name = 'api'`)
 	in := runtimeInput{
 		Name:    "api",
 		Runtime: contracts.SessionRuntimeSelectionPayload{Provider: "codex", Model: "replacement"},
@@ -612,7 +619,14 @@ func testChangeRuntime(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%codex/test%codex/replacement%'") != 1 {
 		t.Fatalf("runtime after rejection = %#v, %v", s.Members, err)
 	}
-	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'api'")
+	if len(s.Groups) != 1 || s.Groups[0].Title != "Audit" {
+		t.Fatalf("group retained the obsolete runtime: %+v", s.Groups)
+	}
+	applySQL(t, c.db, "UPDATE members SET state = 'retired', activity = 'working' WHERE name = 'api'")
+	s, err = readStatus(t.Context(), c.db, id)
+	if err != nil || s.Members[1].Activity != "" || s.Counts.Retired != 1 {
+		t.Fatalf("retired member activity = %+v, %v", s.Members, err)
+	}
 	_, err = setRuntime(t.Context(), c, in)
 	wantCode(t, err, codeSwarmState)
 }
@@ -634,11 +648,11 @@ func testChangeLimits(t *testing.T) {
 	}
 	for _, value := range []int{0, 65} {
 		_, err := changeLimits(ctx, c, limitsInput{LiveMembers: &value})
-		wantCode(t, err, "invalid_input")
+		wantLimitError(t, err, "live_members", "Live members: use a whole number from 1 to 64.")
 	}
 	for _, value := range []int{0, -1} {
 		_, err := changeLimits(ctx, c, limitsInput{SpendTokens: fmt.Appendf(nil, "%d", value)})
-		wantCode(t, err, "invalid_input")
+		wantLimitError(t, err, "spend_tokens", "Spend limit: use a whole number of 1 or more, or clear the limit.")
 	}
 	positive, err := changeLimits(ctx, c, limitsInput{SpendTokens: []byte("100")})
 	if err != nil || positive.Limits.SpendTokens == nil || *positive.Limits.SpendTokens != 100 {
@@ -656,7 +670,7 @@ func testChangeLimits(t *testing.T) {
 		}
 	}
 	_, err = changeLimits(ctx, c, limitsInput{LiveMembers: new(1)})
-	wantCode(t, err, "invalid_input")
+	wantLimitError(t, err, "live_members", "Live members: use at least 2 for the current roster and pending adds.")
 	operator := c
 	operator.caller = sdk.ToolCaller{Kind: "human"}
 	if _, err := configure(ctx, operator, settingsInput{Set: &settingsUpdate{LiveMembers: new(3)}}); err != nil {
@@ -670,4 +684,447 @@ func testChangeLimits(t *testing.T) {
 	if err != nil || next.Limits.LiveMembers != 3 {
 		t.Fatalf("next swarm limits = %#v, %v", next, err)
 	}
+}
+
+// wantLimitError checks the sentence that a person reads and the field ID that an agent reads.
+func wantLimitError(t *testing.T, err error, field, message string) {
+	t.Helper()
+	wantCode(t, err, "invalid_input")
+	rpc, ok := errors.AsType[*sdk.RPCError](err)
+	var payload struct {
+		Message string `json:"message"`
+		Details struct {
+			Field string `json:"field"`
+		} `json:"details"`
+	}
+	if !ok || json.Unmarshal(rpc.Data, &payload) != nil || rpc.Message != message ||
+		payload.Message != message || payload.Details.Field != field {
+		t.Fatalf("limit error = %v, want %q for %q", err, message, field)
+	}
+}
+
+func testFinishQueuedNotices(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t)
+	ctx, at := t.Context(), time.Unix(500, 0)
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		// The daemon accepts the last batch, but its reply never reaches the extension.
+		if p.IdempotencyKey == noticeKey(id, 6) {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "entry-" + p.MessageID}, nil
+	}
+	for i := range 6 {
+		applySQL(t, c.db, "INSERT INTO provider_notice_events (swarm_id, event_key, message) VALUES (?, ?, 'Update')",
+			id, fmt.Sprint(i))
+		now := at.Add(time.Duration(i) * 2 * time.Minute)
+		if err := sendWakeNotice(ctx, c, id, now); err != nil {
+			t.Fatal(err)
+		}
+		err := sendWakeNotice(ctx, c, id, now.Add(wakeNoticeInterval))
+		if i == 5 {
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("interrupted notice = %v", err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(host.prompts) != 6 {
+		t.Fatalf("notice batches = %+v", host.prompts)
+	}
+	dir := c.db.dir
+	closeStore(t, c.db)
+	db, err := openStore(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeStore(t, db) })
+	c.db = db
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		result := contracts.SessionPromptStatusResult{
+			State:        promptStateQueued,
+			QueueEntryID: "entry-" + p.IdempotencyKey,
+		}
+		switch p.IdempotencyKey {
+		case host.prompts[0].MessageID:
+			result.State, result.TurnID = turnStateRunning, "active"
+		case host.prompts[1].MessageID:
+			result.State = promptStateCompleted
+		case host.prompts[3].MessageID:
+			result.QueueEntryID = "unrelated-input"
+		case host.prompts[4].MessageID:
+			result.State = promptStateUnknown
+		case host.prompts[5].MessageID:
+			if p.SessionID != "sess-lead" || p.WorkspaceID != c.workspace {
+				t.Fatalf("notice lookup = %+v", p)
+			}
+			result.QueueEntryID = "recovered-entry"
+		}
+		return result, nil
+	}
+	var canceled []contracts.SessionInputTargetParams
+	host.onRequest = func(method sdk.HostAPIMethod, input, _ any) (bool, error) {
+		if method != cancelInputMethod {
+			return false, nil
+		}
+		canceled = append(canceled, input.(contracts.SessionInputTargetParams))
+		if len(canceled) == 1 {
+			return true, errInterrupted
+		}
+		return true, nil
+	}
+	if _, err := finish(ctx, c, finishInput{Summary: "Complete"}); !errors.Is(err, errInterrupted) {
+		t.Fatalf("interrupted finish = %v", err)
+	}
+	assertReconcileState(t, db, id, statePaused)
+	if _, err := finishSwarm(ctx, c, id, finishInput{Summary: "Complete"}); err != nil {
+		t.Fatal(err)
+	}
+	want := contracts.SessionInputTargetParams{
+		WorkspaceID: c.workspace, SessionID: "sess-lead", QueueEntryID: "entry-" + host.prompts[2].MessageID,
+	}
+	recovered := want
+	recovered.QueueEntryID = "recovered-entry"
+	if !slices.Equal(canceled, []contracts.SessionInputTargetParams{want, recovered, want}) ||
+		number(t, db, "SELECT COUNT(*) FROM provider_notice_batches WHERE sent = 1 AND queue_entry_id IS NULL") != 4 ||
+		len(host.prompts) != 6 {
+		t.Fatalf("notice cleanup = %+v", canceled)
+	}
+	assertReconcileState(t, db, id, stateFinished)
+}
+
+func TestStopCause(t *testing.T) {
+	t.Parallel()
+	const reset = "2026-12-11T13:36:36Z"
+	for _, tc := range []struct {
+		name, code, until, details string
+		facts                      stopFacts
+	}{
+		{
+			name: "name a provider limit and its reset time", code: causeRateLimited, until: reset,
+			details: "Provider rate limit (retry after 6m36s)",
+			facts: stopFacts{activity: "idle", turnError: providerRateLimited, turnEndedAt: "2026-12-11T13:30:00Z",
+				rateLimit: "Provider rate limit (retry after 6m36s)"},
+		},
+		{
+			name: "name a sign-in error", code: causeSignIn, details: providerAuthRequired,
+			facts: stopFacts{activity: "idle", turnError: providerAuthRequired},
+		},
+		{
+			name: "name a process exit", code: causeCrashed, details: providerProcessExit,
+			facts: stopFacts{activity: activityFailed, providerError: providerProcessExit},
+		},
+		{
+			name: "name a stop from the panel", code: causeStoppedByYou,
+			facts: stopFacts{activity: activityStopped, stoppedBy: roleOperator},
+		},
+		{
+			name: "name a stop from the lead", code: causeStoppedByLead,
+			facts: stopFacts{activity: activityStopped, stoppedBy: roleLead},
+		},
+		{
+			name: "keep other text in the details", code: causeUnknown, details: "socket closed",
+			facts: stopFacts{activity: activityFailed, providerError: "socket closed"},
+		},
+		{name: "give no cause to a member that works", facts: stopFacts{activity: activityWorking, turnError: providerAuthRequired}},
+	} {
+		t.Run("Should "+tc.name+" [UT-012]", func(t *testing.T) {
+			t.Parallel()
+			cause, details := memberStopCause(tc.facts)
+			var code, until string
+			if cause != nil {
+				code = cause.Code
+				if cause.Until != nil {
+					until = cause.Until.Format(time.RFC3339)
+				}
+			}
+			if code != tc.code || until != tc.until || details != tc.details {
+				t.Fatalf("cause = %q until %q, details %q", code, until, details)
+			}
+		})
+	}
+	t.Run("Should record a stop from the panel until the member works again [UT-012]", testPanelStopCause)
+}
+
+func testPanelStopCause(t *testing.T) {
+	t.Parallel()
+	_, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	lead, api := snapshot(
+		id,
+		"sess-lead",
+		roleLead,
+		roleLead,
+		"idle",
+	), snapshot(
+		id,
+		"sess-api",
+		roleMember,
+		"api",
+		activityWorking,
+	)
+	setReconcileCatalog(t, host, lead, api)
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
+	var member contracts.PanelRow
+	cause := func(activity string) string {
+		t.Helper()
+		row := snapshot(id, "sess-api", roleMember, "api", activity)
+		if err := saveMemberSnapshot(t.Context(), c.db, id, "api", row); err != nil {
+			t.Fatal(err)
+		}
+		r, err := readStatus(t.Context(), c.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog := map[string]contracts.AnnotatedSessionSummary{"sess-api": row}
+		r.applySessionActivity(catalog)
+		roster := panelRoster{statusResult: r, catalog: catalog}
+		member = roster.teamRow(r.Members[1])
+		if r.Members[1].Cause == nil {
+			return ""
+		}
+		return r.Members[1].Cause.Code
+	}
+	for _, stop := range []struct {
+		caller call
+		code   string
+	}{{operator, causeStoppedByYou}, {c, causeStoppedByLead}} {
+		if _, err := stopMember(t.Context(), stop.caller, memberInput{Name: "api"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := cause(activityStopped); got != stop.code {
+			t.Fatalf("cause after a stop = %q, want %q", got, stop.code)
+		}
+		if member.Status != memberFailed || member.Cause == nil || member.Cause.Code != stop.code {
+			t.Fatalf("team row after a stop = %+v, want the cause %q", member, stop.code)
+		}
+		if got := cause(activityWorking); got != "" || member.Status != memberWorking || member.Cause != nil {
+			t.Fatalf("cause of a member that works = %q, row %+v", got, member)
+		}
+	}
+	if got := cause(activityStopped); got != causeUnknown {
+		t.Fatalf("cause of a later stop = %q", got)
+	}
+	for _, tc := range []struct {
+		state, cause, tone string
+		actions            int
+	}{
+		{stateOpen, causeUnknown, "primary", 1},
+		{stateOpen, causeSignIn, "", 1},
+		{statePaused, causeUnknown, "", 0},
+	} {
+		r := statusResult{SwarmID: id, State: tc.state, Members: []memberSummary{{
+			Name: "api", Kind: roleMember, State: stateLive, SessionID: "sess-api",
+			Assignment: &assignment{State: taskOpen}, Cause: &stopCause{Code: tc.cause},
+		}}}
+		rows := needRows(&r)
+		if len(rows) == 0 || rows[0].Code != needStopped || len(rows[0].Actions) != tc.actions {
+			t.Fatalf("rows of a stopped member in state %s = %+v", tc.state, rows)
+		}
+		for _, action := range rows[0].Actions {
+			var text string
+			if err := json.Unmarshal(action.Input[fieldText], &text); err != nil {
+				t.Fatal(err)
+			}
+			if action.Tool != "ext__swarm__post" || action.Tone != tc.tone || !strings.HasPrefix(text, "@api ") {
+				t.Fatalf("retry after %s = %+v", tc.cause, action)
+			}
+		}
+	}
+}
+
+func TestPauseRecovery(t *testing.T) {
+	t.Parallel()
+	const archived, missing = "archived", "missing"
+	for _, tc := range []struct {
+		name, cause, summary string
+		lead                 string // Empty for a normal lead.
+		tokens               int64
+		code, word, sentence string
+		action               string // The first action of the row.
+	}{
+		{name: "resume a manual pause", cause: "manual", code: pauseReady, word: "Paused",
+			sentence: "The swarm is paused."},
+		{name: "resume after a stop", cause: "stop", code: pauseReady, word: "Paused",
+			sentence: "The swarm is paused, and its members stopped."},
+		{name: "resume after the lead stopped", cause: pauseOperatorStopped, code: pauseReady,
+			word: "Paused · Lead stopped", sentence: "The lead session stopped, so the swarm is paused."},
+		{name: "resume when the use is below the limit", cause: spendLimitCause, tokens: 40, code: pauseReady, word: "Paused",
+			sentence: "The swarm is paused."},
+		{name: "resume when the archived lead is back", cause: leadArchivedCause, code: pauseReady,
+			word: "Paused", sentence: "The swarm is paused."},
+		{name: "resume when the missing lead is back", cause: leadUnavailableCause, code: pauseReady,
+			word: "Paused", sentence: "The swarm is paused."},
+		{name: "show the archived lead before the used limit", cause: spendLimitCause, lead: archived, tokens: 100,
+			code: pauseLeadArchived, word: "Paused · Lead archived", sentence: "The lead session is archived.",
+			action: "Close the swarm"},
+		{name: "show the used limit after a manual pause", cause: "manual", tokens: 100,
+			code: pauseLimit, word: "Paused · Spend limit reached", sentence: "The swarm used its token limit."},
+		{name: "close a swarm without a lead", cause: "manual", lead: missing,
+			code: pauseLeadUnavailable, word: "Paused · Lead unavailable", sentence: "The lead session is not available.",
+			action: "Close the swarm"},
+		{name: "continue a close that did not end", cause: "finish", summary: "Ready", code: pauseClosing,
+			word: "Finishing", sentence: "The swarm is closing. Some members did not stop yet.", action: "Try to close again"},
+	} {
+		t.Run("Should "+tc.name+" [UT-017]", func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t)
+			applySQL(t, c.db, `UPDATE swarms SET state = 'paused', pause_cause = ?, final_summary = NULLIF(?, ''),
+				limit_spend_tokens = 100`, tc.cause, tc.summary)
+			var rows []contracts.AnnotatedSessionSummary
+			if tc.lead != missing {
+				lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+				lead.Archived = tc.lead == archived
+				rows = append(rows, lead)
+			}
+			setReconcileCatalog(t, host, rows...)
+			host.onRequest = leadUsage(&tc.tokens)
+
+			header, row := pausedPanel(t, c)
+			if header.Text != tc.sentence || offersResume(header) != (tc.code == pauseReady) {
+				t.Fatalf("header text = %q, actions = %+v", header.Text, header.Actions)
+			}
+			if header.State.Code != tc.code || header.State.Word != tc.word {
+				t.Fatalf("header state = %+v, want %q with %q", header.State, tc.code, tc.word)
+			}
+			var code, action string
+			if row != nil {
+				code = row.Code
+				if len(row.Actions) > 0 {
+					action = row.Actions[0].Label
+				}
+			}
+			if tc.code != pauseReady && code != tc.code || tc.code == pauseReady && row != nil || action != tc.action {
+				t.Fatalf("recovery row = %+v", row)
+			}
+			_, err := resume(t.Context(), operatorCall(c, "sess-lead"), controlInput{})
+			if (err == nil) != offersResume(header) {
+				t.Fatalf("header actions are %+v, and resume gives %v", header.Actions, err)
+			}
+		})
+	}
+	t.Run("Should recover an archived lead and then a used limit [IT-023]", testArchivedLeadRecovery)
+	t.Run("Should keep the known use and hold resume while the usage read fails", testUnknownUsageRecovery)
+}
+
+func testUnknownUsageRecovery(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'paused', pause_cause = 'manual', limit_spend_tokens = 100")
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+	used := int64(100)
+	sample := usageCheck{totalTokens: used, complete: true, reported: map[string]contracts.SessionUsage{
+		"sess-lead": {TotalTokens: &used},
+	}}
+	if err := storeUsageSample(t.Context(), c.db, id, sample, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	failed := true
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if failed && method == sdk.HostAPIMethodSessionsUsageSummary {
+			return true, errInterrupted
+		}
+		return leadUsage(&used)(method, in, out)
+	}
+
+	header, row := pausedPanel(t, c)
+	if label := headerBlock(
+		t,
+		&contracts.Panel{Header: header},
+		roleUsage,
+	).Label; row == nil || row.Code != pauseLimit ||
+		offersResume(header) ||
+		label != "100 of 100 tokens · Partial" {
+		t.Fatalf("known use at the limit: usage %q, header actions %+v, row %+v", label, header.Actions, row)
+	}
+
+	applySQL(t, c.db, "UPDATE swarms SET limit_spend_tokens = 200")
+	header, row = pausedPanel(t, c)
+	if row != nil || offersResume(header) ||
+		header.Text != "The swarm is paused. It can resume when its token use is available again." {
+		t.Fatalf("unknown use below the limit: text %q, header actions %+v, row %+v", header.Text, header.Actions, row)
+	}
+
+	failed = false
+	if header, row = pausedPanel(t, c); row != nil || !offersResume(header) {
+		t.Fatalf("use after a good read: header actions %+v, row %+v", header.Actions, row)
+	}
+}
+
+func testArchivedLeadRecovery(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	used := int64(40)
+	host.onRequest = leadUsage(&used)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+	setReconcileCatalog(t, host, lead)
+	setTestSpendLimit(t, c, "100")
+
+	used, lead.Archived = 100, true
+	setReconcileCatalog(t, host, lead)
+	requireReconciliation(t, p, c, time.Now())
+	header, row := pausedPanel(t, c)
+	if row == nil || row.Code != pauseLeadArchived || header.State.Code != row.Code ||
+		row.SessionID != "sess-lead" || offersResume(header) ||
+		!strings.Contains(row.Subtitle, "compozy session unarchive sess-lead") {
+		t.Fatalf("archived lead: header actions %+v, row %+v", header.Actions, row)
+	}
+
+	lead.Archived = false
+	setReconcileCatalog(t, host, lead)
+	requireReconciliation(t, p, c, time.Now())
+	header, row = pausedPanel(t, c)
+	if row == nil || row.Code != pauseLimit || header.State.Code != row.Code || offersResume(header) {
+		t.Fatalf("used limit: header state %+v, actions %+v, row %+v", header.State, header.Actions, row)
+	}
+
+	operator := operatorCall(c, "sess-lead")
+	setTestSpendLimit(t, operator, "200")
+	if header, row = pausedPanel(t, c); row != nil || header.State.Code != pauseReady || !offersResume(header) {
+		t.Fatalf("raised limit: header state %+v, actions %+v, row %+v", header.State, header.Actions, row)
+	}
+	if opened, err := resume(t.Context(), operator, controlInput{}); err != nil || opened.State != stateOpen {
+		t.Fatalf("resume = %+v, %v", opened, err)
+	}
+}
+
+func leadUsage(tokens *int64) func(sdk.HostAPIMethod, any, any) (bool, error) {
+	return func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return method == sdk.HostAPIMethodSessionsEvents, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{
+				{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(*tokens)}},
+			},
+		}
+		return true, nil
+	}
+}
+
+// pausedPanel returns the header and the row of the pause cause, or nil when no row needs the operator.
+func pausedPanel(t *testing.T, c call) (*contracts.PanelBlock, *contracts.PanelRow) {
+	t.Helper()
+	source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		SessionID: "sess-lead",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs := findSwarmPanelBlock(source.Tree.Tabs, needsList)
+	if needs == nil {
+		return source.Tree.Header, nil
+	}
+	if len(needs.Groups[0].Rows) != 1 {
+		t.Fatalf("rows that need the operator = %+v", needs.Groups[0].Rows)
+	}
+	return source.Tree.Header, &needs.Groups[0].Rows[0]
+}
+
+func offersResume(header *contracts.PanelBlock) bool {
+	return slices.ContainsFunc(header.Actions, func(action contracts.PanelAction) bool {
+		return action.Tool == "ext__swarm__resume"
+	})
 }

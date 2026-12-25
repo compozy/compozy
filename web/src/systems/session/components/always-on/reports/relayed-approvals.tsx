@@ -1,3 +1,7 @@
+import { pendingInteractionPermission } from "@compozy/client-core";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /**
@@ -9,6 +13,8 @@ import { useState } from "react";
 
 import { AgentAvatar, Marker, Receipt } from "@compozy/ui";
 
+import { inlineMessage } from "@/lib/inline-message";
+import { isSingular } from "@/lib/plural";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { PROFILE_SPRITE_URL } from "@/systems/profiles";
 import { terminalPermissionDetail } from "@/systems/terminal/parts";
@@ -17,17 +23,21 @@ import { usePermissionDock } from "../../../hooks/use-permission-dock";
 import { useRelayedAsks } from "../../../hooks/use-relayed-asks";
 import { useSession } from "../../../hooks/use-sessions";
 import { countWord } from "../../../lib/session-away";
-import { pendingInteractionPermission } from "../../../lib/session-pending-interactions";
 import type { SessionPendingInteraction } from "../../../types";
 import { PermissionDockView } from "../../permission-dock-view";
 import { reportAgent } from "../../../lib/session-report-identity";
 
-function waitsMore(expiresAt: string | undefined, now: number) {
+function waitsMore(expiresAt: string | undefined, now: number, locale: Locale) {
   const left = expiresAt ? Date.parse(expiresAt) - now : Number.NaN;
   if (!Number.isFinite(left) || left <= 0) return null;
   const minutes = Math.ceil(left / 60_000);
   const hours = Math.floor(minutes / 60);
-  return hours > 0 ? `waits ${hours}h ${minutes % 60}m more` : `waits ${minutes}m more`;
+  return hours > 0
+    ? m.session_background_waits_hours_h_detail1_m_more(
+        { hours, detail1: minutes % 60 },
+        { locale }
+      )
+    : m.session_background_waits_minutes_m_more({ minutes }, { locale });
 }
 
 function RelayedAsk({
@@ -43,6 +53,8 @@ function RelayedAsk({
   onDecided: (receipt: { allowed: boolean; subject: string; agent: string }) => void;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const permission = pendingInteractionPermission(ask);
   const { data: session } = useSession(ask.session_id);
@@ -54,7 +66,7 @@ function RelayedAsk({
         candidate.workspace_id === session?.workspace_id &&
         candidate.profile_id === session?.profile_id
     ),
-    name || "An agent"
+    name || m.session_background_an_agent({}, { locale })
   );
   const [now] = useState(() => Date.now());
   const subject = ask.title ?? null;
@@ -67,13 +79,13 @@ function RelayedAsk({
     onResolved: decision =>
       onDecided({
         allowed: decision.startsWith("allow"),
-        subject: subject ?? "this request",
+        subject: subject ?? m.session_background_this_request({}, { locale }),
         agent: agent.label,
       }),
   });
   if (isResolved) return null;
-  const wait = waitsMore(ask.expires_at ?? undefined, now);
-  const where = session?.name?.trim() || "another session";
+  const wait = waitsMore(ask.expires_at ?? undefined, now, locale);
+  const where = session?.name?.trim() || m.session_background_another_session({}, { locale });
   return (
     <PermissionDockView
       agentName={agent.label}
@@ -94,7 +106,7 @@ function RelayedAsk({
       isSubmitting={isSubmitting}
       origin={
         <span className="truncate text-small-body text-muted-foreground">
-          In {where}
+          {m.session_background_in({}, { locale })} {where}
           {wait ? ` · ${wait}` : ""}
         </span>
       }
@@ -112,6 +124,8 @@ export function RelayedApprovalDock({
   sessionId: string;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const { asks, instances } = useRelayedAsks(sessionId, workspaceId);
   const [answered, setAnswered] = useState<
     readonly { id: string; allowed: boolean; subject: string; agent: string }[]
@@ -131,14 +145,20 @@ export function RelayedApprovalDock({
           key={row.id}
           tone={row.allowed ? "allowed" : "rejected"}
         >
-          {row.allowed ? "You allowed" : "You declined"} <code>{row.subject}</code> for{" "}
-          <b>{row.agent}</b>
+          {row.allowed
+            ? m.session_background_you_allowed({}, { locale })
+            : m.session_background_you_declined({}, { locale })}{" "}
+          <code>{row.subject}</code> {m.session_background_for({}, { locale })} <b>{row.agent}</b>
         </Receipt>
       ))}
       {ask ? (
         <RelayedAsk
           ask={ask}
-          countLabel={total > 1 ? `${position} of ${total}` : null}
+          countLabel={
+            total > 1
+              ? m.session_background_position_of_total({ position, total }, { locale })
+              : null
+          }
           instances={instances}
           key={ask.interaction_id}
           onDecided={receipt =>
@@ -158,16 +178,26 @@ export function RelayedWaitingMarker({
   sessionId: string;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const { asks, instance } = useRelayedAsks(sessionId, workspaceId);
   if (!instance || asks.length === 0) return null;
-  const many = asks.length > 1;
+  const singular = isSingular(asks.length, locale);
+  const count = countWord(asks.length, locale);
+  const agent = instance.label;
   return (
     <Marker icon={<ShieldQuestion aria-hidden="true" className="size-3" />}>
-      <b>
-        {countWord(asks.length)} {many ? "requests" : "request"}
-      </b>{" "}
-      {many ? "are" : "is"} waiting for you, from {many ? "sessions" : "a session"} {instance.label}{" "}
-      started. Nothing moves until you answer.
+      {inlineMessage(
+        requests =>
+          singular
+            ? m.session_background_requests_waiting_one({ requests, agent }, { locale })
+            : m.session_background_requests_waiting_other({ requests, agent }, { locale }),
+        <b>
+          {singular
+            ? m.session_background_requests_count_one({ count }, { locale })
+            : m.session_background_requests_count_other({ count }, { locale })}
+        </b>
+      )}
     </Marker>
   );
 }

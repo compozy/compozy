@@ -80,6 +80,44 @@ func (s *service) classifyProviderWrite(
 	return classification, nil
 }
 
+// restatedProviderEntries names each changed provider entry that starts the provider in the same way. The
+// Settings form writes the complete entry, so it repeats built-in values that need no restart.
+func restatedProviderEntries(active, desired *compozyconfig.Config) [][]string {
+	var entries [][]string
+	for _, providers := range []map[string]compozyconfig.ProviderConfig{active.Providers, desired.Providers} {
+		for name := range providers {
+			if reflect.DeepEqual(active.Providers[name], desired.Providers[name]) {
+				continue
+			}
+			activeProvider, activeErr := active.ResolveProvider(name)
+			desiredProvider, desiredErr := desired.ResolveProvider(name)
+			if activeErr != nil || desiredErr != nil {
+				continue
+			}
+			if reflect.DeepEqual(
+				providerLaunchConfig(name, activeProvider), providerLaunchConfig(name, desiredProvider),
+			) {
+				entries = append(entries, []string{string(CollectionProviders), name})
+			}
+		}
+	}
+	return entries
+}
+
+// providerLaunchConfig returns the effective provider without the keys that apply live.
+func providerLaunchConfig(name string, provider compozyconfig.ProviderConfig) compozyconfig.ProviderConfig {
+	launch := providerConfigFromSettings(providerWriteSettingsFromConfig(name, provider))
+	launch.Models = compozyconfig.ProviderModelsConfig{}
+	launch.RuntimeMCP = ""
+	// The Settings form does not carry these keys.
+	launch.ReviewerMode = provider.ReviewerMode
+	launch.NoneSecurity = provider.NoneSecurity
+	launch.SessionMCP = provider.SessionMCP
+	launch.SessionMCPTransport = provider.SessionMCPTransport
+	launch.MCPServers = provider.MCPServers
+	return launch
+}
+
 func providerWriteSettingsFromConfig(
 	name string,
 	provider compozyconfig.ProviderConfig,

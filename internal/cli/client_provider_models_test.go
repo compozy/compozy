@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,6 +273,73 @@ func TestProviderUsageCLIRequest(t *testing.T) {
 			t.Fatal("request was not sent")
 		}
 	})
+	t.Run(
+		"Should list single-provider usage JSON and fail with exit code one on provider_not_found",
+		func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{
+					Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+						if req.Method != http.MethodGet {
+							t.Fatalf("method = %s, want GET", req.Method)
+						}
+						switch req.URL.Path {
+						case "/api/provider-usage/providers/codex":
+							return newHTTPResponse(
+								http.StatusOK,
+								`{"profile_id":"default","enabled":true,"tray":null,"targets":[{"provider_id":"codex","provider_name":"Codex","status":"ok","windows":[{"label":"Session","used_percent":23},{"label":"Weekly","used_percent":72}]}]}`,
+							), nil
+						case "/api/provider-usage/providers/nope":
+							return newHTTPResponse(
+								http.StatusNotFound,
+								`{"error":"provider \"nope\" not found","code":"provider_not_found"}`,
+							), nil
+						default:
+							t.Fatalf("unexpected path %q", req.URL.Path)
+							return nil, nil
+						}
+					}),
+				},
+			}
+			stdout, _, err := executeRootCommand(
+				t,
+				newTestDeps(t, client),
+				"provider",
+				"usage",
+				"list",
+				"codex",
+				"-o",
+				"json",
+			)
+			if err != nil {
+				t.Fatalf("provider usage list codex error = %v", err)
+			}
+			var env contract.ProviderUsageEnvelope
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+				t.Fatal(err)
+			}
+			if len(env.Targets) != 1 || env.Targets[0].ProviderID != "codex" || env.Tray != nil {
+				t.Fatalf("unexpected list envelope: %+v", env)
+			}
+			if len(env.Targets[0].Windows) < 2 || env.Targets[0].Windows[1].UsedPercent == nil ||
+				*env.Targets[0].Windows[1].UsedPercent != 72 {
+				t.Fatalf("unexpected windows: %+v", env.Targets[0].Windows)
+			}
+
+			_, _, missingErr := executeRootCommand(t, newTestDeps(t, client), "provider", "usage", "list", "nope")
+			if missingErr == nil {
+				t.Fatal("expected provider_not_found error")
+			}
+			exit, ok := errors.AsType[interface {
+				error
+				cliExitCode() int
+			}](missingErr)
+			if !ok || exit.cliExitCode() != 1 || !strings.Contains(missingErr.Error(), "provider_not_found") {
+				t.Fatalf("missing provider error = %v, want exit 1 containing provider_not_found", missingErr)
+			}
+		},
+	)
 	t.Run("Should map provider and profile not found errors to exit code one", func(t *testing.T) {
 		t.Parallel()
 		for _, body := range []string{`{"error":"provider \"nope\" not found","code":"provider_not_found"}`, `{"error":{"code":"profile_not_found","message":"profile not found","action":"choose profile"}}`} {
@@ -282,6 +350,77 @@ func TestProviderUsageCLIRequest(t *testing.T) {
 			}](err)
 			if !ok || exit.cliExitCode() != 1 {
 				t.Fatalf("exit contract: %v", err)
+			}
+		}
+	})
+}
+
+func TestProviderAdapterCLI(t *testing.T) {
+	const adapter = `{"package":"pi-acp","state":"update_available","installed_version":"1.0.0",` +
+		`"available_version":"1.1.0","baseline_version":"1.0.0","auto_update":true,"held":false,` +
+		`"can_update":true,"can_roll_back":false}`
+	run := func(t *testing.T, body string, args ...string) (requests []string, stdout string, err error) {
+		t.Helper()
+		client := struct {
+			*profileAwareStubClient
+			ProviderAdapterClient
+		}{newDefaultProfileTestClient(&stubClient{}), &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				requests = append(requests, req.Method+" "+req.URL.EscapedPath())
+				return newHTTPResponse(http.StatusOK, body), nil
+			})},
+		}}
+		stdout, _, err = executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			append([]string{"provider", "adapter"}, args...)...)
+		return requests, stdout, err
+	}
+
+	t.Run("Should route each action and print the same machine shape", func(t *testing.T) {
+		t.Parallel()
+		action := `{"provider":"pi","adapter":` + adapter + `}`
+		for name, tc := range map[string]struct{ body, request string }{
+			"status":   {`{"name":"pi","adapter":` + adapter + `}`, "GET /api/providers/pi"},
+			"check":    {action, "POST /api/providers/pi/adapter/check"},
+			"update":   {action, "POST /api/providers/pi/adapter/update"},
+			"rollback": {action, "POST /api/providers/pi/adapter/rollback"},
+		} {
+			requests, stdout, err := run(t, tc.body, name, "pi", "-o", "json")
+			if err != nil {
+				t.Fatalf("%s error = %v", name, err)
+			}
+			if !slices.Equal(requests, []string{tc.request}) {
+				t.Errorf("%s requests = %v, want %q", name, requests, tc.request)
+			}
+			var record contract.ProviderAdapterResponse
+			if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+				t.Fatalf("%s output = %q: %v", name, stdout, err)
+			}
+			if record.Provider != "pi" || record.Adapter.AvailableVersion != "1.1.0" {
+				t.Errorf("%s output = %+v, want the adapter of pi", name, record)
+			}
+		}
+	})
+
+	t.Run("Should reject a provider without a managed adapter", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := run(t, `{"name":"custom"}`, "status", "custom")
+		if err == nil || !strings.Contains(err.Error(), "does not manage the adapter") {
+			t.Fatalf("status error = %v, want an unmanaged adapter", err)
+		}
+	})
+
+	t.Run("Should translate the labels and the state only", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, stdout, err := run(t, `{"name":"pi","adapter":`+adapter+`}`, "status", "pi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Versão disponível", "atualização disponível", "1.1.0", "pi-acp"} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("status = %q, want %q", stdout, want)
 			}
 		}
 	})

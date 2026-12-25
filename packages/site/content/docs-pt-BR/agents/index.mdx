@@ -1,0 +1,82 @@
+---
+title: "Agentes"
+description: "Como o CompozyOS resolve definições de agentes, anuncia capacidades, inicia provedores e supervisiona subprocessos ACP."
+---
+
+O CompozyOS gerencia e executa agentes. O arquivo de definição declara a identidade do agente, o provedor que o executa, as permissões que ele herda e as capacidades que anuncia. No início da sessão, o CompozyOS usa a definição para iniciar um subprocesso ACP. Ele injeta as variáveis de ambiente, negocia a sessão e supervisiona o subprocesso até o encerramento.
+
+Consulte esta seção para saber qual agente será executado, qual comando iniciará o provedor e quais recursos orientam a seleção do agente para uma tarefa. Se uma sessão começar de forma inesperada, investigue a causa aqui. A seção de configuração descreve os arquivos. A de sessões explica o estado atual da execução. Esta seção mostra como o CompozyOS usa uma definição para iniciar e gerenciar um subprocesso.
+
+<OperatorNote>
+  Esta seção explica como os agentes funcionam em tempo de execução. Para criar um arquivo
+  `AGENT.md`, consulte o formato em [Configuração → AGENT.md](/docs/configuration/agent-md). Para
+  diagnosticar problemas na resolução da definição, use esta seção.
+</OperatorNote>
+
+Em um projeto novo, comece pelas definições e confirme o ID do provedor na página de provedores. Se o processo falhar, consulte a página sobre criação de sessões. A página de capacidades mostra o que outros agentes podem descobrir sobre o seu agente.
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/agents/definitions"
+    label="Formato"
+    title="Definições e descoberta de agentes"
+    description="Consulte o esquema de AGENT.md, a ordem de descoberta (workspace → diretórios adicionais → global), os padrões de execução e os casos especiais de análise."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/agents/capabilities"
+    label="Catálogo"
+    title="Catálogo e projeção de capacidades"
+    description="Crie catálogos de capacidades e veja como o CompozyOS apresenta as informações em greet, whois e nas transferências de capacidades."
+    meta="Descoberta"
+  />
+  <RouteRow
+    href="/docs/agents/soul"
+    label="Persona"
+    title="Persona opcional em SOUL.md"
+    description="Crie o arquivo SOUL.md do agente. Entenda como a persona aparece no prompt, como funcionam os snapshots e quais alterações o sistema gerencia."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/agents/heartbeat"
+    label="Política de ativação"
+    title="HEARTBEAT.md opcional e integridade da sessão"
+    description="Defina a política de ativação e retomada em HEARTBEAT.md, consulte a integridade da sessão ou solicite uma ativação manual de caráter consultivo."
+    meta="Criação"
+  />
+  <RouteRow
+    href="/docs/agents/providers"
+    label="Provedores"
+    title="IDs de provedores, comandos de inicialização e substituições"
+    description="Configure os provedores integrados (claude, codex, gemini, qwen-code e outros) ou conecte um provedor personalizado compatível com ACP."
+    meta="Execução"
+  />
+  <RouteRow
+    href="/docs/agents/provider-usage"
+    label="Uso"
+    title="Uso e limites dos provedores"
+    description="Consulte limites da assinatura, renovações, créditos e saldos na barra superior, no app Uso, na CLI e nas ferramentas nativas (experimental)."
+    meta="Monitoramento"
+  />
+  <RouteRow
+    href="/docs/agents/spawning"
+    label="Criação de sessões"
+    title="Da definição ao subprocesso ACP em execução"
+    description="Veja como o CompozyOS inicia o processo, injeta o ambiente, negocia a sessão ACP e encerra a execução."
+    meta="Ciclo de vida"
+  />
+</RouteList>
+
+## Consultas de atividade
+
+`GET /api/agents/{name}/activity?days=30&workspace=<id>&profile=<name>` retorna `reports_by_day`, `cost_by_project` e `busy_by_hour`. Se você omitir `workspace`, a consulta agrega todos os projetos que pode ler e o escopo do usuário. Use `workspace=@user` para consultar apenas o escopo do usuário. O intervalo aceito é de 1 a 365 dias.
+
+Os clientes de equipes podem usar `POST /api/agents/activity?profile=<name>` via HTTP ou UDS.
+
+```json
+{ "days": 14, "items": [{ "name": "reviewer", "workspaces": ["@user", "project-id"] }] }
+```
+
+O array `activities` da resposta contém os dados de atividade de cada item, sem alterações e na ordem de entrada. Cada item seleciona os workspaces da própria definição. O endpoint aceita de 1 a 100 itens e de 1 a 100 referências de workspace por item. O total não pode exceder 5.000 seleções de workspace autorizadas. As duas rotas de atividade consultam um único perfil, aplicam as permissões de acesso aos workspaces e rejeitam tokens de app. A consulta em lote não altera o estado.

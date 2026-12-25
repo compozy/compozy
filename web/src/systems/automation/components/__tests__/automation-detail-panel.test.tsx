@@ -6,7 +6,8 @@
 // Boundary IN: AutomationDetailPanel and the pure detail/run/inspect models it renders.
 // Boundary OUT: data access, toasts and navigation (use-automation-detail-page.test.tsx);
 // dispatch and persistence (daemon/store suites).
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes } from "react";
 import { toast } from "@compozy/ui";
@@ -63,7 +64,10 @@ beforeEach(() => {
 });
 
 const NOW = new Date("2026-10-07T19:00:00Z");
-const ctx = { workspaceName: (id: string) => (id === "ws_checkout_api" ? "checkout-api" : id) };
+const ctx = {
+  timeZone: "UTC",
+  workspaceName: (id: string) => (id === "ws_checkout_api" ? "checkout-api" : id),
+};
 
 function renderPanel(
   entity: AutomationEntity | undefined,
@@ -202,6 +206,17 @@ describe("AutomationDetailPanel", () => {
         pause: "Off. It won't run on its schedule until you turn it on.",
       },
       {
+        entity: makeDetailJob({
+          id: "failing-digest",
+          name: "failing-digest",
+          enabled: false,
+          next_run: null,
+          scheduler: { job_id: "failing-digest", registered: false },
+          last_run: { id: "run_5", status: "failed", failure_streak: 5, paused_job: true },
+        }),
+        pause: "Paused after 5 failed runs. Fix the cause, then turn it on.",
+      },
+      {
         entity: makeDetailTrigger({ enabled: false }),
         pause: "Off. Matching events won't start it until you turn it on.",
       },
@@ -242,6 +257,36 @@ describe("AutomationDetailPanel", () => {
       expect(screen.queryByTestId("automation-rule-only-if")).not.toBeInTheDocument();
     });
 
+    it("Should start the next runs with the run that the daemon holds, in the zone of the schedule", () => {
+      // The held run can differ from the expression, for example while its agent has no capacity.
+      const held = "2026-10-08T12:05:00Z";
+      renderPanel(
+        makeDetailJob({
+          next_run: held,
+          scheduler: { ...morningDigestJob.scheduler!, next_run_at: held },
+        }),
+        { sentenceContext: { ...ctx, timeZone: "America/Sao_Paulo" } }
+      );
+
+      expect(screen.getByTestId("automation-rule-starts")).toHaveTextContent(
+        "Monday to Friday · times in America/Sao_Paulo · 0 9 * * 1-5"
+      );
+      const nextRuns = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+      expect(nextRuns.map(run => run.textContent)).toEqual([
+        expect.stringContaining("Thu Oct 8, 09:05"),
+        expect.stringContaining("Fri Oct 9, 09:00"),
+        expect.stringContaining("Mon Oct 12, 09:00"),
+      ]);
+    });
+
+    it("Should show only the run that the daemon holds while the zone is unknown", () => {
+      renderPanel(morningDigestJob, { sentenceContext: { workspaceName: ctx.workspaceName } });
+
+      const nextRuns = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+      expect(nextRuns).toHaveLength(1);
+      expect(nextRuns[0]).toHaveTextContent("Thu Oct 8, 09:00");
+    });
+
     it("Should count an every schedule from turn-on and mark a past once as already ran (UT-064)", () => {
       const { rerenderPanel } = renderPanel(releaseChecklistJob);
 
@@ -257,6 +302,24 @@ describe("AutomationDetailPanel", () => {
       expect(starts).toHaveTextContent("Once, on Thu Oct 1 at 09:00 UTC");
       expect(starts).toHaveTextContent("Already ran");
       expect(screen.queryByTestId("automation-next-runs")).not.toBeInTheDocument();
+    });
+
+    it("Should translate the trigger scope without changing the project name or event ID", () => {
+      renderPanel(rerunDeliveryTrigger);
+      const starts = screen.getByTestId("automation-rule-starts");
+      expect(starts).toHaveTextContent("In project checkout-api");
+      const previous = getLocalePreference();
+      try {
+        act(() => {
+          setLocalePreference("pt-BR");
+        });
+        expect(starts).toHaveTextContent("No projeto checkout-api");
+        expect(starts).toHaveTextContent(rerunDeliveryTrigger.event);
+      } finally {
+        act(() => {
+          setLocalePreference(previous);
+        });
+      }
     });
 
     it("Should render one Only if clause per condition joined with and (UT-065)", () => {
@@ -585,7 +648,7 @@ describe("AutomationDetailPanel", () => {
         const menu = await screen.findByTestId("automation-detail-overflow-menu");
         expect(within(menu).queryByRole("menuitem", { name: "Copy" })).not.toBeInTheDocument();
         await user.click(within(menu).getByTestId("automation-copy-id-btn"));
-        expect(toast.error).toHaveBeenCalledWith("Could not copy the automation id.");
+        expect(toast.error).toHaveBeenCalledWith("Could not copy the automation ID.");
       } finally {
         if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
         else Reflect.deleteProperty(navigator, "clipboard");
@@ -685,7 +748,7 @@ describe("AutomationDetailPanel", () => {
 
       await user.click(screen.getByTestId("automation-inspect-btn"));
       const sheet = await screen.findByTestId("automation-inspect-sheet");
-      expect(sheet).toHaveTextContent("This is a job in the daemon's terms.");
+      expect(sheet).toHaveTextContent("CompozyOS stores this as a job.");
       expect(screen.getByTestId("automation-inspect-tile-kind")).toHaveTextContent("job · cron");
       expect(screen.getByTestId("automation-inspect-tile-scheduler")).toHaveTextContent(
         "Registered"
@@ -710,7 +773,7 @@ describe("AutomationDetailPanel", () => {
 
       await user.click(screen.getByTestId("automation-inspect-btn"));
       const sheet = await screen.findByTestId("automation-inspect-sheet");
-      expect(sheet).toHaveTextContent("a trigger in the daemon's terms");
+      expect(sheet).toHaveTextContent("CompozyOS stores this as a trigger.");
       expect(screen.getByTestId("automation-inspect-tile-kind")).toHaveTextContent(
         "trigger · webhook"
       );
@@ -768,6 +831,8 @@ describe("AutomationDetailPanel", () => {
 
       expect(screen.getByTestId("automation-detail-loading")).toBeInTheDocument();
       expect(screen.queryByTestId("automation-detail-sentence")).not.toBeInTheDocument();
+      // The head says what loads until the automation gives its own name.
+      expect(screen.getByRole("heading", { level: 1, name: "Automation" })).toBeInTheDocument();
     });
 
     it.each([
@@ -789,5 +854,33 @@ describe("AutomationDetailPanel", () => {
         expect(within(loading).queryByText("Schedule") !== null).toBe(schedule);
       }
     );
+
+    it("Should surface per-job timezone and last_read_status for scheduled agent_instance jobs [IT-008]", () => {
+      renderPanel(
+        makeDetailJob({
+          target_kind: "agent_instance",
+          target_instance_scope: "",
+          schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+          delivery_mode: "report_always",
+          respect_quiet_window: false,
+          last_read_status: {
+            occurrence_id: "occ-1",
+            checked_at: "2026-10-07T08:00:00Z",
+            read_status: "incomplete_read",
+            unsatisfied_reads: [{ read_id: "ana-thread", reason: "missing" }],
+          },
+          required_reads: [{ id: "ana-thread", tool: "mcp__gmail__get_thread" }],
+        })
+      );
+
+      expect(screen.getByTestId("automation-rule-starts")).toHaveTextContent("America/Sao_Paulo");
+      expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("America/Sao_Paulo");
+      expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("Incomplete read");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Incomplete read");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Always brief");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent(
+        "Runs during quiet hours"
+      );
+    });
   });
 });

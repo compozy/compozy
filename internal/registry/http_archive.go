@@ -10,11 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/download"
 	"github.com/compozy/compozy/internal/outboundpolicy"
 )
 
 const (
-	httpArchiveRequestTimeout = 30 * time.Second
+	httpArchiveConnectTimeout = 30 * time.Second
 	httpArchiveMaxRedirects   = 10
 	httpArchiveDrainLimit     = int64(64 << 10)
 )
@@ -139,7 +140,8 @@ func validateHTTPArchiveURL(raw string) (*url.URL, error) {
 }
 
 func httpArchiveClient(base *http.Client, policy outboundpolicy.Policy) *http.Client {
-	return outboundpolicy.NewHTTPClient(base, policy, httpArchiveRequestTimeout, httpArchiveMaxRedirects)
+	secured := outboundpolicy.NewHTTPClient(base, policy, httpArchiveConnectTimeout, httpArchiveMaxRedirects)
+	return download.NewClient(secured, download.Limits{})
 }
 
 func drainAndCloseHTTPArchiveResponse(body io.ReadCloser, slug string) error {

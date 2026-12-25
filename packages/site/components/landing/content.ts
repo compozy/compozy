@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 /** Approved landing copy (`.compozy/tasks/landing-redesign/landing-copy.md`), kept as data so the sections stay layout. */
 import {
   Bookmark,
@@ -12,6 +14,7 @@ import {
   MessageSquare,
   Plug,
   RefreshCw,
+  Smartphone,
   Sparkles,
   Terminal,
   Users,
@@ -29,10 +32,9 @@ import {
 export const INSTALL_COMMAND = VERIFIED_INSTALLER_COMMAND;
 
 /** COPY.md §2 Hero Lock: category label, headline and subhead ship together, verbatim. */
-export const HERO_CATEGORY = "An operating system for AI agents";
-export const HERO_HEADLINE = "The autonomous control plane for your agents.";
-export const HERO_SUBHEAD =
-  "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you.";
+export const heroCategory = (locale: Locale) => m.site_landing_category({}, { locale });
+export const heroHeadline = (locale: Locale) => m.site_landing_headline({}, { locale });
+export const heroSubhead = (locale: Locale) => m.site_landing_subhead({}, { locale });
 
 /** Where the landing's calls to action lead. */
 export const HREF = {
@@ -53,177 +55,271 @@ export const QUOTES = [
   ["I left it running and went to a family barbecue.", "Jefferson Veloso"],
 ] as const;
 
-export const FEATURES: ReadonlyArray<{
+export const featuresFor = (
+  locale: Locale
+): ReadonlyArray<{
   tab: string;
   icon: LucideIcon;
   title: string;
   body: string;
-  shot: string;
+  /** `null` until a capture of the current product exists: the window then shows `alt` as text. */
+  shot: string | null;
   alt: string;
-}> = [
+}> => [
   {
-    tab: "Sessions",
+    tab: m.site_landing_sessions({}, { locale }),
     icon: MessageSquare,
-    title: "Agent work that outlives the terminal",
-    body: "Fork a session, continue it with another agent, rewind to a checkpoint, or steer it mid-turn.",
+    title: m.site_landing_sessions_title({}, { locale }),
+    body: m.site_landing_sessions_body({}, { locale }),
     shot: ASSET.session,
-    alt: "A running session with Fork from here on each message and Queue, Steer and Interrupt in the composer",
+    alt: m.site_landing_sessions_alt({}, { locale }),
   },
   {
-    tab: "Files",
+    tab: m.site_landing_files({}, { locale }),
     icon: Folder,
-    title: "See what changed without leaving the session",
-    body: "Browse and search the project, and review a session's diff against its base.",
+    title: m.site_landing_files_title({}, { locale }),
+    body: m.site_landing_files_body({}, { locale }),
     shot: ASSET.files,
-    alt: "A session with its Changes panel open on a diff against the base",
+    alt: m.site_landing_files_alt({}, { locale }),
   },
   {
     tab: "Terminal",
     icon: Terminal,
-    title: "Shells people and agents share",
-    body: "Runtime-owned terminals you can open, watch, and hand to an agent.",
+    title: m.site_landing_terminal_title({}, { locale }),
+    body: m.site_landing_terminal_body({}, { locale }),
     shot: ASSET.terminal,
-    alt: "The integrated terminal after a test run in a project",
+    alt: m.site_landing_terminal_alt({}, { locale }),
   },
   {
     tab: "Desktops",
     icon: Monitor,
-    title: "Every window managed",
-    body: "Persistent desktops, split tabs, a command palette, and a global hotkey.",
+    title: m.site_landing_desktop_title({}, { locale }),
+    body: m.site_landing_desktop_body({}, { locale }),
     shot: ASSET.desktops,
-    alt: "A desktop with sessions and a terminal split side by side",
+    alt: m.site_landing_desktop_alt({}, { locale }),
   },
   {
-    tab: "Workspaces",
+    tab: m.site_landing_workspaces({}, { locale }),
     icon: Layers,
-    title: "One project, registered once",
-    body: "See all projects at once, work without a project, and give parallel agents their own worktree.",
+    title: m.site_landing_workspaces_title({}, { locale }),
+    body: m.site_landing_workspaces_body({}, { locale }),
     shot: ASSET.workspaces,
-    alt: "Sessions grouped by project with the project picker open",
+    alt: m.site_landing_workspaces_alt({}, { locale }),
   },
   {
-    tab: "Profiles",
+    tab: m.site_landing_profiles({}, { locale }),
     icon: Users,
-    title: "Separate work on one install",
-    body: "Each session and automation files under a named profile. Profiles organize work; they are not a security boundary.",
+    title: m.site_landing_profiles_title({}, { locale }),
+    body: m.site_landing_profiles_body({}, { locale }),
     shot: ASSET.profiles,
-    alt: "The profile switcher with several named profiles",
+    alt: m.site_landing_profiles_alt({}, { locale }),
   },
   {
-    tab: "Gateway",
-    icon: Globe,
-    title: "Local until you turn remote on",
-    body: "The daemon starts reachable only on this machine. Remote access is off by default.",
-    shot: ASSET.gateway,
-    alt: "Remote access settings, off by default",
+    tab: m.site_landing_remote({}, { locale }),
+    icon: Smartphone,
+    title: m.site_landing_remote_title({}, { locale }),
+    body: m.site_landing_remote_body({}, { locale }),
+    shot: null,
+    alt: m.site_landing_remote_alt({}, { locale }),
   },
 ];
 
-export const DETAILS: ReadonlyArray<readonly [LucideIcon, string, string]> = [
-  [Bookmark, "Later", "Park a session with a reason and a date."],
-  [Folder, "Folders and bulk actions", "Group sessions, then move or archive them together."],
-  [Gauge, "Provider usage (experimental)", "See subscription limits and when they reset."],
-  [RefreshCw, "One-click update", "Update the app and the runtime from the menu bar."],
-  [KeyRound, "Vault", "Keep secrets out of your config files."],
-  [Webhook, "Hooks", "Run your own code on daemon events."],
-  [Sparkles, "Skills", "Give agents reusable instructions from any source."],
-  [Plug, "MCP sign-in", "Sign in to MCP servers and attach them to agents."],
-  [Compass, "Model catalog", "Curate the models each provider offers."],
-  [HeartPulse, "Health", "Spot stuck or unhealthy sessions."],
+export const detailsFor = (
+  locale: Locale
+): ReadonlyArray<readonly [LucideIcon, string, string]> => [
+  [Globe, m.site_landing_browser({}, { locale }), m.site_landing_browser_body({}, { locale })],
+  [Bookmark, m.site_landing_later({}, { locale }), m.site_landing_later_body({}, { locale })],
+  [Folder, m.site_landing_bulk({}, { locale }), m.site_landing_bulk_body({}, { locale })],
+  [Gauge, m.site_landing_usage({}, { locale }), m.site_landing_usage_body({}, { locale })],
+  [RefreshCw, m.site_landing_update({}, { locale }), m.site_landing_update_body({}, { locale })],
+  [KeyRound, "Vault", m.site_landing_vault_body({}, { locale })],
+  [Webhook, "Hooks", m.site_landing_hooks_body({}, { locale })],
+  [Sparkles, "Skills", m.site_landing_skills_body({}, { locale })],
+  [Plug, m.site_landing_mcp({}, { locale }), m.site_landing_mcp_body({}, { locale })],
+  [Compass, m.site_landing_models({}, { locale }), m.site_landing_models_body({}, { locale })],
+  [HeartPulse, m.site_landing_health({}, { locale }), m.site_landing_health_body({}, { locale })],
 ];
 
 export const COMPARE_COLUMNS = ["Synara", "T3 Code", "Hermes", "OpenClaw", "DIY stack"] as const;
 
 export type CompareColumn = (typeof COMPARE_COLUMNS)[number];
 
+type DocumentedColumn = Exclude<CompareColumn, "DIY stack">;
+
+/** What a product documents, and the public page that says it. */
+interface DocumentedCell {
+  readonly value: string;
+  readonly source: string;
+}
+
 export interface CompareRow {
   readonly label: string;
   readonly compozy: "check" | string;
-  readonly competitors: Readonly<Record<CompareColumn, string>>;
+  readonly competitors: Readonly<Record<DocumentedColumn, DocumentedCell>>;
+  readonly diy: string;
 }
 
-/** When each product's public documentation was last checked for the table below. */
-export const COMPARE_CHECKED_ON = "November 23, 2026";
+export const comparedValue = (row: CompareRow, column: CompareColumn): string =>
+  column === "DIY stack" ? row.diy : row.competitors[column].value;
+
+/** When each `source` page below was last read. Read every page again before you change the date. */
+export const comparisonDate = (locale: Locale) =>
+  new Date("2026-12-24T00:00:00Z").toLocaleDateString(locale, {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 
 /** The public documentation each product column was checked against. */
-export const COMPARE_SOURCES: Record<Exclude<CompareColumn, "DIY stack">, string> = {
+export const COMPARE_SOURCES: Record<DocumentedColumn, string> = {
   Synara: "https://www.trysynara.com/docs",
   "T3 Code": "https://github.com/pingdotgg/t3code",
-  Hermes: "https://hermes-agent.nousresearch.com/docs",
+  Hermes: "https://hermesagent.com/docs",
   OpenClaw: "https://docs.openclaw.ai",
 };
 
-/**
- * Updated comparison table (ADR-014 §3, `remote-computers-09-computers-section`): lists CompozyOS's
- * Free + Pro remote tier alongside Synara's paid plan and replaces "Local-first and MIT" with
- * "Runs on your computers. Open source (MIT)."
- */
-export const COMPARE_ROWS: readonly CompareRow[] = [
+const T3_USER_DOCS = "https://github.com/pingdotgg/t3code/blob/main/docs/user";
+
+/** The comparison table. Each value says what the product documents, never how good it is. */
+export const comparisonRows = (locale: Locale): readonly CompareRow[] => [
   {
-    label: "Runs the agents you already use",
+    label: m.site_landing_current_agents({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: "Yes",
-      "T3 Code": "Yes",
-      Hermes: "Own agent",
-      OpenClaw: "Own agent",
-      "DIY stack": "By hand",
+      Synara: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://www.trysynara.com/docs/providers",
+      },
+      "T3 Code": {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://github.com/pingdotgg/t3code",
+      },
+      Hermes: {
+        value: m.site_landing_own({}, { locale }),
+        source: "https://hermesagent.com/docs",
+      },
+      OpenClaw: {
+        value: "Plugin",
+        source: "https://docs.openclaw.ai/tools/acp-agents",
+      },
     },
+    diy: m.site_landing_manual({}, { locale }),
   },
   {
-    label: "Always-on agents that check in on their own",
+    label: m.site_landing_comparison_always({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: "No",
-      "T3 Code": "No",
-      Hermes: "Limited",
-      OpenClaw: "Cron only",
-      "DIY stack": "Scripts",
+      Synara: {
+        value: m.site_landing_paid({}, { locale }),
+        source: "https://www.trysynara.com/docs/features/mates",
+      },
+      "T3 Code": {
+        value: m.site_landing_scheduled_tasks({}, { locale }),
+        source: `${T3_USER_DOCS}/project-settings.md`,
+      },
+      Hermes: {
+        value: m.site_landing_scheduled_tasks({}, { locale }),
+        source: "https://hermesagent.com/docs/user-guide/features/cron",
+      },
+      OpenClaw: {
+        value: m.site_landing_scheduled_tasks({}, { locale }),
+        source: "https://docs.openclaw.ai/gateway/heartbeat",
+      },
     },
+    diy: "Scripts",
   },
   {
-    label: "One board by who owns the next step",
+    label: m.site_landing_board({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: "List",
-      "T3 Code": "List",
-      Hermes: "No",
-      OpenClaw: "No",
-      "DIY stack": "No",
+      Synara: {
+        value: "Kanban",
+        source: "https://www.trysynara.com/docs/features/tasks-and-inbox",
+      },
+      "T3 Code": {
+        value: m.site_landing_list({}, { locale }),
+        source: `${T3_USER_DOCS}/thread-sidebar.md`,
+      },
+      Hermes: {
+        value: "Kanban",
+        source: "https://hermesagent.com/docs/user-guide/features/kanban",
+      },
+      OpenClaw: {
+        value: "Plugin",
+        source: "https://docs.openclaw.ai/plugins/workboard",
+      },
     },
+    diy: m.site_landing_no({}, { locale }),
   },
   {
-    label: "Loops, schedules, and triggers",
+    label: m.site_landing_schedules({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: "No",
-      "T3 Code": "No",
-      Hermes: "Basic",
-      OpenClaw: "Basic",
-      "DIY stack": "Glued",
+      Synara: {
+        value: m.site_landing_schedules_only({}, { locale }),
+        source: "https://www.trysynara.com/docs/workflows/automations",
+      },
+      "T3 Code": {
+        value: m.site_landing_yes({}, { locale }),
+        source: `${T3_USER_DOCS}/workflows.md`,
+      },
+      Hermes: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://hermesagent.com/docs/user-guide/features/loops",
+      },
+      OpenClaw: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://docs.openclaw.ai/automation/cron-jobs",
+      },
     },
+    diy: m.site_landing_glued({}, { locale }),
   },
   {
-    label: "Remote computers and phone access",
+    label: m.site_landing_access({}, { locale }),
     compozy: "Free + Pro",
     competitors: {
-      Synara: "Paid plan",
-      "T3 Code": "SSH",
-      Hermes: "No",
-      OpenClaw: "Self-hosted",
-      "DIY stack": "Tailscale + SSH",
+      Synara: {
+        value: m.site_landing_paid({}, { locale }),
+        source: "https://www.trysynara.com/docs/features/remote-connections",
+      },
+      "T3 Code": {
+        value: m.site_landing_yes({}, { locale }),
+        source: `${T3_USER_DOCS}/remote-access.md`,
+      },
+      Hermes: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://hermesagent.com/docs/user-guide/mobile",
+      },
+      OpenClaw: {
+        value: m.site_landing_hosted({}, { locale }),
+        source: "https://docs.openclaw.ai/platforms/ios",
+      },
     },
+    diy: "Tailscale + SSH",
   },
   {
-    label: "Runs on your computers. Open source (MIT).",
+    label: m.site_landing_source({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: "Closed",
-      "T3 Code": "MIT",
-      Hermes: "Open",
-      OpenClaw: "MIT",
-      "DIY stack": "Mixed",
+      Synara: {
+        value: "MIT",
+        source: "https://github.com/Emanuele-web04/synara/blob/main/LICENSE",
+      },
+      "T3 Code": {
+        value: "MIT",
+        source: "https://github.com/pingdotgg/t3code/blob/main/LICENSE",
+      },
+      Hermes: {
+        value: "MIT",
+        source: "https://github.com/NousResearch/hermes-agent/blob/main/LICENSE",
+      },
+      OpenClaw: {
+        value: "MIT",
+        source: "https://github.com/openclaw/openclaw/blob/main/LICENSE",
+      },
     },
+    diy: m.site_landing_mixed({}, { locale }),
   },
 ];
 
@@ -235,20 +331,22 @@ export const OFFICIAL_INSTALL_METHODS = [
 ] as const;
 
 /** First-run steps after any official install method (ADR-014 §3: includes Sign in). */
-export const INSTALL_STEPS: ReadonlyArray<{ title: string; command: string; note?: string }> = [
+export const installSteps = (
+  locale: Locale
+): ReadonlyArray<{ title: string; command: string; note?: string }> => [
   {
-    title: "Pick a provider",
+    title: m.site_landing_pick({}, { locale }),
     command: "compozy install",
-    note: "The verified installer opens this for you.",
+    note: m.site_landing_pick_note({}, { locale }),
   },
   {
-    title: "Sign in",
+    title: m.site_landing_sign_in({}, { locale }),
     command: "compozy account login",
-    note: "Sign in with Google or GitHub on first run. Later use works offline.",
+    note: m.site_landing_sign_in_note({}, { locale }),
   },
   {
-    title: "Open a session",
+    title: m.site_landing_start({}, { locale }),
     command: "compozy session new --agent general --name first-run",
-    note: "From the repository you want to work on, or pick a remote computer with Run on.",
+    note: m.site_landing_start_note({}, { locale }),
   },
 ];

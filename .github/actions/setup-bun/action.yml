@@ -33,14 +33,18 @@ runs:
         bun-version-file: .bun-version
 
     # Only main pushes save; pull requests and merge groups restore, so their
-    # entries never evict the shared main caches.
+    # entries never evict the shared main caches. Key on bun.lock and
+    # .bun-version only (never **/package.json): bun install --frozen-lockfile
+    # validates every workspace manifest against bun.lock and fails on drift,
+    # while version bumps or script edits should not bust the download cache.
     - name: Restore Bun dependencies
       id: bun-cache
+      if: inputs.install-dependencies == 'true'
       uses: actions/cache/restore@v6
       with:
         path: ~/.bun/install/cache
         key: ${{ runner.os }}-bun-${{ steps.setup-bun.outputs.bun-version }}-${{
-          hashFiles('bun.lock', '**/package.json', '.bun-version') }}${{
+          hashFiles('bun.lock', '.bun-version') }}${{
           inputs.cache-key-suffix }}
         restore-keys: |
           ${{ runner.os }}-bun-${{ steps.setup-bun.outputs.bun-version }}-
@@ -54,12 +58,12 @@ runs:
         bun install --frozen-lockfile
 
     - name: Save Bun dependencies
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+      if: inputs.install-dependencies == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: ~/.bun/install/cache
         key: ${{ runner.os }}-bun-${{ steps.setup-bun.outputs.bun-version }}-${{
-          hashFiles('bun.lock', '**/package.json', '.bun-version') }}${{
+          hashFiles('bun.lock', '.bun-version') }}${{
           inputs.cache-key-suffix }}
 
     - name: Resolve installed Playwright version

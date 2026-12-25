@@ -1,8 +1,10 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { ListPlus } from "@compozy/ui/icons";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
-import { Button, Spinner, Textarea } from "@compozy/ui";
+import { Button, isImeKey, Spinner, Textarea } from "@compozy/ui";
 
 import { canEditQueuedPrompt, type QueuedPrompt } from "../lib/queued-prompt";
 import { SessionQueuedHeld } from "./session-queued-held";
@@ -34,12 +36,15 @@ export function SessionQueueEditingRow({
   onSave,
   onCancel,
 }: SessionQueueEditingRowProps) {
+  const locale = useLocale();
+
   const rowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
   const canSave = !disabled && !saving && canEditQueuedPrompt(prompt) && text.trim().length > 0;
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Escape" && !saving) {
       event.preventDefault();
       onCancel();
@@ -67,15 +72,15 @@ export function SessionQueueEditingRow({
         </span>
         <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
         {prompt.held ? (
-          <SessionQueuedHeld reason={prompt.heldReason} />
+          <SessionQueuedHeld prompt={prompt} />
         ) : (
           <span data-testid="composer-queued-state" className="text-micro text-subtle">
-            {saving ? "Saving…" : "Editing"}
+            {saving ? m.composer_saving({}, { locale }) : m.composer_editing({}, { locale })}
           </span>
         )}
       </div>
       <Textarea
-        aria-label="Queued message"
+        aria-label={m.composer_queued_message({}, { locale })}
         autoFocus
         data-testid="composer-queued-editor"
         disabled={saving}
@@ -95,7 +100,7 @@ export function SessionQueueEditingRow({
           disabled={saving}
           data-testid="composer-queued-edit-cancel"
         >
-          Cancel
+          {m.composer_cancel({}, { locale })}
         </Button>
         <Button
           type="button"
@@ -106,7 +111,7 @@ export function SessionQueueEditingRow({
           data-testid="composer-queued-edit-save"
         >
           {saving ? <Spinner className="size-3" /> : null}
-          Save
+          {m.composer_save({}, { locale })}
         </Button>
       </div>
     </div>

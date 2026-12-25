@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -27,7 +26,7 @@ func reportRecoveredUpdate(
 	}
 	timeout := operation.Deadline.Sub(deps.now())
 	if timeout <= 0 {
-		err := errors.New(
+		err := cliErrorf(
 			"cli: update recovery is still unresolved; inspect `compozy update --check` before restarting the daemon",
 		)
 		return writeUpdateFailure(cmd, failedUpdateRecord(record, err, operation.Targets...), err)
@@ -70,7 +69,7 @@ func writeRecoveredUpdate(cmd *cobra.Command, record updateRecord, recovered *co
 	if err != nil {
 		return writeUpdateFailure(cmd, record, err)
 	}
-	return writeCommandOutput(cmd, updateBundle(record))
+	return writeCommandOutput(cmd, updateBundle(record, nil))
 }
 
 func recoveredUpdateRecord(record updateRecord, operation *compozyupdate.Operation) (updateRecord, error) {
@@ -92,12 +91,12 @@ func recoveredUpdateRecord(record updateRecord, operation *compozyupdate.Operati
 				record.Runtime.RestoredVersion = runtime.FromVersion
 				record.Runtime.CurrentVersion = runtime.FromVersion
 			}
-			message := cmp.Or(strings.TrimSpace(operation.LastError), "Runtime update recovery failed.")
-			if !runtime.DaemonRestarted {
-				message += " Run `compozy daemon stop && compozy daemon start` to restart the installed runtime."
-			}
-			record = failedUpdateRecord(record, errors.New(message), compozyupdate.TargetRuntime)
-			outcomeErr = errors.New(message)
+			outcomeErr = updateRecoveryError(
+				strings.TrimSpace(operation.LastError),
+				"Runtime update recovery failed.",
+				!runtime.DaemonRestarted,
+			)
+			record = failedUpdateRecord(record, outcomeErr, compozyupdate.TargetRuntime)
 		}
 	}
 	record = applyArchivedAppOutcome(record, operation)
@@ -105,7 +104,10 @@ func recoveredUpdateRecord(record updateRecord, operation *compozyupdate.Operati
 		record = completedUpdateRecord(record, compozyupdate.OperationRequest{App: operation.App}, nil)
 	}
 	if operation.App != nil && operation.App.Phase == compozyupdate.PhaseFailed {
-		outcomeErr = errors.Join(outcomeErr, errors.New(cmp.Or(operation.LastError, "App update recovery failed.")))
+		outcomeErr = errors.Join(
+			outcomeErr,
+			updateRecoveryError(operation.LastError, "App update recovery failed.", false),
+		)
 	}
 	record.Operation = nil
 	record.Status = compozyupdate.AggregateTerminalStatus(record.Runtime.Status, appUpdateStatus(record.App))
@@ -157,4 +159,17 @@ func updateRecoveryConfirmed(
 		return archived || current.Waiting == compozyupdate.WaitingForApp, nil
 	}
 	return acquired.Holder != nil && current.Holder.ExecutorGeneration != acquired.Holder.ExecutorGeneration, nil
+}
+
+func updateRecoveryError(message, fallback string, restart bool) error {
+	return &cliContextError{render: func(format OutputFormat) string {
+		text := message
+		if text == "" {
+			text = format.label(fallback)
+		}
+		if restart {
+			text += format.label(updateRestartHint)
+		}
+		return text
+	}}
 }

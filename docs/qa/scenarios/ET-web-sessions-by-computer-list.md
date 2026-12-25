@@ -21,6 +21,9 @@ with different project IDs. Give one remote computer a second project with a fol
 Start with one empty remote computer and a new window.
 
 1. Open List under **All computers**. Confirm **Separate** puts this computer first.
+   Use a long SSH address. Resize the sidebar from 480 to 200 px.
+   Keep the name, count and action on one line. Hover over the header to read the full address.
+   Confirm that the local header shows its name once. Check the alignment of **Pinned** and each computer.
 2. Under **Group by → Project**, open the remote section. Confirm project names appear instead of raw IDs.
 3. Confirm the project with sessions in two profiles splits by profile.
 4. Compare counts with the per-computer facets. Include sessions on a page you have yet to open.
@@ -52,3 +55,6 @@ Start with one empty remote computer and a new window.
 
 Walk remote folder ownership in `ET-web-session-folders-manual-order`.
 Walk disconnect and reconnect in `RT-sessions-by-computer-states`.
+
+
+QA impact 2026-12-15 (session labels): Across computers, Filter → Labels lists shared canonical names once (qualifying single-computer values), Separate keeps each computer's catalog order, Together merges whole threads using `label_sort_order` with blocking-cursor advancement and exact bucket summation, offline cached views exclude unpermitted orphan children and stay read-only, and reconnect restores totals and editability. Owning coverage: UT-008 & UT-009 (`session-list-together.test.ts`, `session-list-computer-section.test.tsx`), E2E-008 (`remote-computers.spec.ts`).

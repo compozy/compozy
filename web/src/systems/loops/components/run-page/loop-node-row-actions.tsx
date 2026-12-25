@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Play, Redo2 } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -35,6 +37,8 @@ export function LoopNodeRowActions({
   timetravel,
   onVerb,
 }: LoopNodeRowActionsProps) {
+  const locale = useLocale();
+
   const verbs = loopNodeVerbs(node, runStatus, timetravel);
   const openWait = node.waits.find(isOpenWait);
   const primary: LoopNodeVerb | null = verbs.includes("resume")
@@ -57,10 +61,10 @@ export function LoopNodeRowActions({
         >
           {primary === "requeue" ? <Redo2 aria-hidden="true" /> : <Play aria-hidden="true" />}
           {primary === "resume"
-            ? "Resume"
+            ? m.loops_resume({}, { locale })
             : primary === "resume-wait"
-              ? "Resume with data…"
-              : "Retry…"}
+              ? m.loops_resume_with_data({}, { locale })
+              : m.loops_retry({}, { locale })}
         </Button>
       ) : null}
       <LoopNodeControlMenu

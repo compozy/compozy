@@ -68,6 +68,7 @@ func RedactAgentEvent(event acp.AgentEvent) acp.AgentEvent {
 	redacted.Runtime = redactRuntimeActivity(event.Runtime)
 	redacted = redacted.WithPromptRuntime(event.PromptRuntimeSnapshot())
 	redacted = redacted.WithAttachments(redactEventAttachments(event.Attachments()))
+	redacted = redacted.WithBrowserAnnotations(redactRawMessage(event.BrowserAnnotations()))
 	redacted = redacted.WithDelivery(redactDeliveryManifest(event.DeliveryManifest()))
 	redacted.Usage = redactTokenUsage(event.Usage)
 	redacted.Compaction = redactCompactionObservation(event.Compaction)
@@ -108,6 +109,7 @@ func redactCanonicalPayload(payload *canonicalEventPayload) {
 	payload.Goal = redactGoalPromptMeta(payload.Goal)
 	payload.Origin = redactPromptOrigin(payload.Origin)
 	payload.Attachments = redactEventAttachments(payload.Attachments)
+	payload.BrowserAnnotations = redactRawMessage(payload.BrowserAnnotations)
 	payload.Runtime = redactRuntimeActivity(payload.Runtime)
 	payload.Delivery = redactDeliveryManifest(payload.Delivery)
 	payload.Usage = redactTokenUsage(payload.Usage)
@@ -128,6 +130,7 @@ func redactEventAttachments(attachments []acp.EventAttachment) []acp.EventAttach
 func redactTranscriptEvent(parsed event) event {
 	parsed.Text = redactDisplayString(parsed.Text)
 	parsed.Attachments = redactEventAttachments(parsed.Attachments)
+	parsed.BrowserAnnotations = redactRawMessage(parsed.BrowserAnnotations)
 	parsed.StopReason = redactStructuralString(parsed.StopReason)
 	parsed.Error = redactDisplayString(parsed.Error)
 	parsed.Failure = redactSessionFailure(parsed.Failure)

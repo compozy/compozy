@@ -1,0 +1,41 @@
+---
+title: "compozy session worktree"
+description: "Alterar o local de execução de uma sessão ociosa sem recriá-la"
+---
+
+## compozy session worktree
+
+Alterar o local de execução de uma sessão ociosa sem recriá-la
+
+### Opções
+
+```
+  -h, --help   ajuda para worktree
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                              | Descrição                                  |
+| -------------------------------------------------------------------- | ------------------------------------------ |
+| [compozy session worktree bind](/docs/cli/session/worktree/bind)     | Usar uma worktree pronta na mesma conversa |
+| [compozy session worktree unbind](/docs/cli/session/worktree/unbind) | Usar a raiz do workspace na mesma conversa |

@@ -44,6 +44,10 @@ func runHostedFixtureProcess(runTests func() int) int {
 		return runDetachedAccountFixtureProcess()
 	}
 	if len(os.Args) < 2 || os.Args[1] != "tunnel" || os.Getenv("COMPOZY_REMOTE_CONNECTOR") != "1" {
+		for _, key := range []string{"COMPOZY_AGENT", "COMPOZY_SESSION_ID", "COMPOZY_WORKSPACE", "COMPOZY_PROFILE"} {
+			_ = os.Unsetenv(key)
+		}
+		defer closeDaemonAccountGlobalSeed()
 		return runTests()
 	}
 	if err := runHostedFixtureConnector(os.Args[2:]); err != nil {

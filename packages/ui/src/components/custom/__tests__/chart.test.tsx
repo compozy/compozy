@@ -1,9 +1,39 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Chart } from "../chart/chart";
 
 describe("Chart", () => {
+  it("Should preserve the inspected point and caller labels when the language changes", () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const { container } = render(
+        <Chart
+          ariaLabel="Tokens per day"
+          kind="area"
+          labels={["Jul 16", "Jul 17"]}
+          series={[{ label: "Tokens", values: [12_000, 48_000] }]}
+        />
+      );
+      const plot = screen.getByRole("group", { name: /Tokens per day/ });
+      fireEvent.keyDown(plot, { key: "End" });
+      const tooltip = () => container.querySelector('[data-slot="chart-tooltip"]');
+      expect(tooltip()).toHaveTextContent("48,000");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("group", { name: /Tokens per day.*consultar os pontos/ })).toBe(plot);
+      expect(tooltip()).toHaveTextContent("Jul 17");
+      expect(tooltip()).toHaveTextContent("48.000");
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
+  });
+
   it("Should paint stacked segments with the caller's series colors", () => {
     const { container } = render(
       <Chart
@@ -49,6 +79,78 @@ describe("Chart", () => {
     expect(tooltip).toHaveTextContent("48K tokens");
   });
 
+  it.each(["stacked", "area", "sparkline"] as const)(
+    "Should announce only the point under inspection in a %s chart",
+    kind => {
+      render(
+        <Chart
+          ariaLabel="Requests"
+          kind={kind}
+          labels={["Monday", "Tuesday"]}
+          series={[{ label: "Requests", values: [12, 48] }]}
+        />
+      );
+      const plot = screen.getByRole("group", { name: /Requests/ });
+      const region = plot.querySelector('[aria-live="polite"]');
+      expect(region).toBeEmptyDOMElement();
+      expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
+
+      fireEvent.pointerMove(plot, { clientX: 0, pointerType: "mouse" });
+      expect(screen.getByRole("status")).toBe(region);
+      expect(screen.getByRole("status")).toHaveTextContent("12");
+      expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+      fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+      expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
+
+      expect(region).toBeEmptyDOMElement();
+      plot.focus();
+      fireEvent.keyDown(plot, { key: "End" });
+      expect(screen.getByRole("status")).toBe(region);
+      expect(screen.getByRole("status")).toHaveTextContent("48");
+      expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+      fireEvent.blur(plot);
+      expect(region).toBeEmptyDOMElement();
+      expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
+    }
+  );
+
+  it.each(["line", "bar"] as const)("Should name the limit beside the plot of a %s chart", kind => {
+    const { container } = render(
+      <Chart
+        ariaLabel="Spend per day"
+        kind={kind}
+        labels={["Monday", "Tuesday"]}
+        limit={{ value: 600, label: "Daily cap" }}
+        series={[{ label: "Spend", values: [420, 640] }]}
+      />
+    );
+
+    const names = container.querySelector('[data-slot="chart-end-labels"]');
+    expect(names).toHaveTextContent(/^Daily cap$/);
+    expect(container.querySelector('[data-slot="chart-limit"]')).toBeEmptyDOMElement();
+  });
+
+  it("Should keep the names beside the plot apart when their lines meet at the bottom", () => {
+    const { container } = render(
+      <Chart
+        ariaLabel="Requests per day"
+        kind="line"
+        labels={["Monday", "Tuesday"]}
+        limit={{ value: 3, label: "Quota" }}
+        series={[{ label: "Requests", values: [100, 1], previous: [80, 2] }]}
+      />
+    );
+
+    const names = container.querySelectorAll<HTMLElement>('[data-slot="chart-end-labels"] > span');
+    const tops = Array.from(names, name => Number.parseFloat(name.style.top)).sort((a, b) => a - b);
+    expect(tops).toHaveLength(3);
+    // One 14 px line of text in the default plot height of 152 px.
+    const line = (14 / 152) * 100;
+    const gaps = tops.slice(1).map((top, index) => top - (tops[index] ?? 0));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(line);
+    expect(Math.max(...tops)).toBeLessThanOrEqual(100);
+  });
+
   describe("keyboard heatmap inspection", () => {
     afterEach(() => {
       vi.restoreAllMocks();
@@ -86,9 +188,13 @@ describe("Chart", () => {
         />
       );
       const group = screen.getByRole("group", { name: /Requests by worker/ });
+      const region = group.querySelector('[aria-live="polite"]');
+      expect(region).toBeEmptyDOMElement();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       group.focus();
       fireEvent.keyDown(group, { key: "ArrowLeft" });
       const tooltip = screen.getByRole("status");
+      expect(tooltip).toBe(region);
       const root = group.closest<HTMLElement>('[data-slot="chart"]')!;
       const plot = tooltip.parentElement!;
       const bounds = vi
@@ -122,6 +228,7 @@ describe("Chart", () => {
       expect(tooltip).toHaveTextContent("Monday");
 
       fireEvent.keyDown(group, { key: "Escape" });
+      expect(region).toBeEmptyDOMElement();
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(observers.size).toBe(0);
       fireEvent.keyDown(group, { key: "ArrowRight" });

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 
 import { ArrowRight, X } from "../../icons";
@@ -23,14 +25,14 @@ const STATUS_TO_GLYPH: Record<CriticalPathSpanStatus, StateGlyphState> = {
   queued: "queued",
 };
 
-const STATUS_WORD: Record<CriticalPathSpanStatus, string> = {
-  done: "Done",
-  running: "Running",
-  waiting: "Waiting",
-  attention: "Needs you",
-  failed: "Failed",
-  queued: "Up next",
-};
+const STATUS_WORD = {
+  done: m.ui_controls_done,
+  running: m.ui_controls_running,
+  waiting: m.ui_controls_waiting,
+  attention: m.ui_controls_needs_you,
+  failed: m.ui_controls_failed,
+  queued: m.ui_controls_up_next,
+} satisfies Record<CriticalPathSpanStatus, () => string>;
 
 /** Calm neutral surfaces; only the small StateGlyph carries amber or red meaning. */
 function spanBarClass(item: PlacedCriticalSpan, selected: boolean): string {
@@ -68,19 +70,20 @@ export function CriticalSpanBar({
   onHoverChange,
   onKeyDown,
 }: CriticalSpanBarProps) {
+  const locale = useLocale();
   const { span } = item;
   const barTopPx = item.topPx + (CRITICAL_PATH_ROW_H - CRITICAL_PATH_BAR_H) / 2;
   const faceLabel = span.shortLabel ?? span.code ?? span.label;
   const durationNote = span.estimatedSlot
-    ? STATUS_WORD[span.status]
-    : `${formatCompactDuration(span.durationMs)} · ${STATUS_WORD[span.status]}`;
+    ? STATUS_WORD[span.status]({}, { locale })
+    : `${formatCompactDuration(span.durationMs, locale)} · ${STATUS_WORD[span.status]({}, { locale })}`;
 
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <button
-            aria-label={`${span.code ? `${span.code} ` : ""}${span.label}: ${durationNote}${item.isCritical ? ", on critical path" : ""}`}
+            aria-label={`${span.code ? `${span.code} ` : ""}${span.label}: ${durationNote}${item.isCritical ? m.ui_controls_on_critical_path({}, { locale }) : ""}`}
             aria-pressed={selected}
             className={cn(
               "absolute flex items-center gap-1.5 overflow-hidden rounded-md border px-2.5 text-left text-xs font-medium outline-none",
@@ -128,8 +131,10 @@ export function CriticalSpanBar({
           </span>
           <span className="text-micro text-muted-foreground">
             {durationNote}
-            {item.isCritical ? " · Critical path" : ""}
-            {span.rounds && span.rounds > 1 ? ` · Round ${span.rounds}` : ""}
+            {item.isCritical ? m.ui_controls_critical_path({}, { locale }) : ""}
+            {span.rounds && span.rounds > 1
+              ? m.ui_controls_round({ rounds: span.rounds }, { locale })
+              : ""}
           </span>
         </div>
       </TooltipContent>
@@ -152,8 +157,13 @@ export function CriticalSpanInspector({
   onSelectSpan,
   onClose,
   onInspectAction,
-  inspectActionLabel = "Open detail",
+  inspectActionLabel: providedInspectActionLabel,
 }: CriticalSpanInspectorProps) {
+  const locale = useLocale();
+  const inspectActionLabel =
+    providedInspectActionLabel === undefined
+      ? m.ui_controls_open_detail({}, { locale })
+      : providedInspectActionLabel;
   const { span } = item;
   const waitsOn = item.preds.map(id => allById.get(id)).filter((x): x is PlacedCriticalSpan => !!x);
   const unblocks = item.succs
@@ -177,18 +187,24 @@ export function CriticalSpanInspector({
             <span className="font-mono text-mono-id font-medium text-fg-strong">{span.code}</span>
           ) : null}
           <span className="font-medium text-fg-strong">{span.label}</span>
-          <span className="text-subtle">· {STATUS_WORD[span.status]}</span>
+          <span className="text-subtle">· {STATUS_WORD[span.status]({}, { locale })}</span>
           {!span.estimatedSlot ? (
             <span className="text-subtle tabular-nums">
-              · {formatCompactDuration(span.durationMs)}
+              · {formatCompactDuration(span.durationMs, locale)}
             </span>
           ) : null}
           <span className="text-subtle">
-            · {item.isCritical ? "Critical path" : `${formatCompactDuration(item.slackMs)} slack`}
+            ·{" "}
+            {item.isCritical
+              ? m.ui_controls_critical_path_2({}, { locale })
+              : m.ui_controls_slack(
+                  { compactDuration: formatCompactDuration(item.slackMs, locale) },
+                  { locale }
+                )}
           </span>
         </div>
         <Button
-          aria-label="Close path detail"
+          aria-label={m.ui_controls_close_path_detail({}, { locale })}
           className="shrink-0"
           onClick={onClose}
           size="icon-xs"
@@ -212,7 +228,7 @@ export function CriticalSpanInspector({
 
           {waitsOn.length > 0 ? (
             <span className="inline-flex flex-wrap items-center gap-1">
-              <span>Waits on</span>
+              <span>{m.ui_controls_waits_on({}, { locale })}</span>
               {waitsOn.map(dep => (
                 <button
                   className="rounded-xs bg-surface-2 px-1 py-0.5 font-mono text-mono-id text-fg hover:bg-selected focus-visible:shadow-focus-ring focus-visible:outline-none"
@@ -228,7 +244,7 @@ export function CriticalSpanInspector({
 
           {unblocks.length > 0 ? (
             <span className="inline-flex flex-wrap items-center gap-1">
-              <span>Unblocks</span>
+              <span>{m.ui_controls_unblocks({}, { locale })}</span>
               {unblocks.map(next => (
                 <button
                   className="rounded-xs bg-surface-2 px-1 py-0.5 font-mono text-mono-id text-fg hover:bg-selected focus-visible:shadow-focus-ring focus-visible:outline-none"

@@ -35,6 +35,17 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 const DEFAULT_STALE_TIME = 15_000;
 const DEFAULT_REFETCH_INTERVAL = 30_000;
 const RUNS_REFETCH_INTERVAL = 15_000;
+const LIST_REFETCH_INTERVAL = 60_000;
+
+/**
+ * No daemon event reports a change of an automation, so a visible list rereads itself. A list that
+ * holds more pages would read all of them again: it waits for focus or an invalidation.
+ */
+function onePageInterval(query: {
+  state: { data: { pages: readonly unknown[] } | undefined };
+}): number | false {
+  return (query.state.data?.pages.length ?? 0) > 1 ? false : LIST_REFETCH_INTERVAL;
+}
 
 export function automationSuggestionsListOptions(
   workspaceID: string,
@@ -87,6 +98,7 @@ export function automationJobsListOptions(
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.meta?.population === population ? previousData : undefined,
     staleTime: DEFAULT_STALE_TIME,
+    refetchInterval: onePageInterval,
   });
 }
 
@@ -102,6 +114,7 @@ export function automationJobsPageOptions(
     queryFn: ({ signal }) =>
       listAutomationJobs(automationJobRequest(normalizedFilters), signal, computerId),
     staleTime: DEFAULT_STALE_TIME,
+    refetchInterval: LIST_REFETCH_INTERVAL,
   });
 }
 
@@ -142,6 +155,7 @@ export function automationTriggersListOptions(filters: AutomationTriggerStableFi
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.meta?.population === population ? previousData : undefined,
     staleTime: DEFAULT_STALE_TIME,
+    refetchInterval: onePageInterval,
   });
 }
 

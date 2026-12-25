@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { leadingCdDir } from "@compozy/client-core";
+import * as tools from "@compozy/i18n/messages/transcript_tools";
+import { CopyIconButton, ToolCallRow } from "@compozy/ui";
+import { toolExitCode } from "../../lib/tool-exit-code";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronsUpDown } from "@compozy/ui/icons";
 
+import { PAYLOAD_PREVIEW_MAX_CHARS } from "../../lib/session-payload-truncation";
+import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
 import type { UIMessage } from "../../types";
 import { DetailPayload } from "./detail-payload";
 import { DetailPre } from "./detail-pre";
@@ -33,9 +40,56 @@ function formatBashOutput(result: NonNullable<UIMessage["toolResult"]>): string 
  * block or ring.
  */
 export function BashContent({ message }: { message: UIMessage }) {
+  const locale = useLocale();
+  const command = message.toolInput?.command;
+  const code = toolExitCode(message);
+  const cwd =
+    message.toolInput?.cwd ??
+    message.toolInput?.working_directory ??
+    message.toolInput?.Cwd ??
+    (typeof command === "string" ? leadingCdDir(command) : null);
+  return (
+    <div className="min-w-0 overflow-hidden rounded-lg border border-line-soft bg-code-bg">
+      <div className="flex items-center gap-2 border-b border-line-soft bg-surface-2 px-2.5 py-1.5">
+        <span className="text-transcript-caption">
+          {tools.transcript_tools_command({}, { locale })}
+        </span>
+        {typeof cwd === "string" ? (
+          <ToolCallRow.Badge mono>
+            <span title={cwd} className="truncate">
+              <span className="sr-only">
+                {tools.transcript_tools_working_directory({}, { locale })}{" "}
+              </span>
+              {cwd}
+            </span>
+          </ToolCallRow.Badge>
+        ) : null}
+        {code !== undefined ? (
+          <ToolCallRow.Badge mono tone={code ? "destructive" : "neutral"}>
+            {tools.transcript_tools_exit_code({ code }, { locale })}
+          </ToolCallRow.Badge>
+        ) : null}
+        {typeof command === "string" ? (
+          <CopyIconButton
+            className="ml-auto"
+            value={command}
+            copyLabel={tools.transcript_tools_copy_command({}, { locale })}
+          />
+        ) : null}
+      </div>
+      <div className="px-3 py-2">
+        <CommandOutput message={message} />
+      </div>
+    </div>
+  );
+}
+
+function CommandOutput({ message }: { message: UIMessage }) {
+  const locale = useLocale();
   const command = message.toolInput?.command;
   const result = message.toolResult;
-  const [expanded, setExpanded] = useState(false);
+  const [choice, choose] = useDisclosureChoice("output");
+  const expanded = choice === true;
 
   const output = result ? formatBashOutput(result) : "";
   const stderr = result?.stderr ?? "";
@@ -50,8 +104,24 @@ export function BashContent({ message }: { message: UIMessage }) {
             $ {String(command)}
           </DetailPre>
         ) : null}
-        <DetailPayload downloadName="command-output.txt" text={output} />
+        <DetailPayload
+          aria-label={tools.transcript_tools_stdout({}, { locale })}
+          downloadName="command-output.txt"
+          text={output}
+        />
       </div>
+    );
+  }
+
+  // Lines do not bound a stream with one very long line, so each stream gets its own bounded body.
+  if ([output, stderr, errorText].some(text => text.length > PAYLOAD_PREVIEW_MAX_CHARS)) {
+    return (
+      <OversizedBashOutput
+        command={command}
+        output={output}
+        stderr={stderr}
+        errorText={errorText}
+      />
     );
   }
 
@@ -62,8 +132,56 @@ export function BashContent({ message }: { message: UIMessage }) {
       stderr={stderr}
       errorText={errorText}
       expanded={expanded}
-      onToggle={() => setExpanded(value => !value)}
+      onToggle={() => choose(!expanded)}
     />
+  );
+}
+
+function OversizedBashOutput({
+  command,
+  output,
+  stderr,
+  errorText,
+}: {
+  command: unknown;
+  output: string;
+  stderr: string;
+  errorText: string;
+}) {
+  const locale = useLocale();
+  return (
+    <div className="flex min-w-0 flex-col gap-1" data-testid="bash-content">
+      {command ? (
+        <DetailPre className="shrink-0 text-subtle" data-testid="bash-command">
+          $ {String(command)}
+        </DetailPre>
+      ) : null}
+      {output ? (
+        <DetailPayload
+          aria-label={tools.transcript_tools_stdout({}, { locale })}
+          data-testid="bash-stdout"
+          downloadName="command-output.txt"
+          text={output}
+        />
+      ) : null}
+      {stderr ? (
+        <DetailPayload
+          aria-label={tools.transcript_tools_stderr({}, { locale })}
+          className="text-destructive"
+          data-testid="bash-stderr"
+          downloadName="command-stderr.txt"
+          text={stderr}
+        />
+      ) : null}
+      {errorText ? (
+        <DetailPayload
+          aria-label={m.transcript_cards_error({}, { locale })}
+          className="text-destructive"
+          downloadName="command-error.txt"
+          text={errorText}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -82,6 +200,8 @@ function MixedBashOutput({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   const outputLines = lineCount(output);
   const stderrLines = lineCount(stderr);
   const errorLines = lineCount(errorText);
@@ -110,7 +230,12 @@ function MixedBashOutput({
           className="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-xs px-1 text-left text-transcript-meta text-subtle transition-colors duration-base hover:bg-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none motion-reduce:transition-none"
         >
           <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0" />
-          {expanded ? "Collapse" : `Show full output (${totalLines} lines)`}
+          {expanded
+            ? m.transcript_cards_collapse({}, { locale })
+            : m.transcript_cards_show_full_output_total_lines_lines(
+                { total_lines: totalLines },
+                { locale }
+              )}
         </button>
       ) : null}
     </div>
@@ -126,12 +251,21 @@ function BashOutputLines({
   stderr: string;
   errorText: string;
 }) {
+  const locale = useLocale();
   return output || stderr || errorText ? (
     <DetailPre>
-      {output || null}
+      {output ? (
+        <span aria-label={tools.transcript_tools_stdout({}, { locale })} data-testid="bash-stdout">
+          {output}
+        </span>
+      ) : null}
       {output && (stderr || errorText) ? "\n" : null}
       {stderr ? (
-        <span className="text-destructive" data-testid="bash-stderr">
+        <span
+          className="text-destructive"
+          aria-label={tools.transcript_tools_stderr({}, { locale })}
+          data-testid="bash-stderr"
+        >
           {stderr}
         </span>
       ) : null}

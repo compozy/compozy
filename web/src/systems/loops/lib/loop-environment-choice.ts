@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { LOOP_ENVIRONMENT_MODE_LABELS } from "./loop-node-schema-types";
 import type { LoopEnvironmentMode, LoopEnvironmentSpec } from "../types";
 
@@ -15,20 +17,28 @@ function isReadOnlyWebMode(
 export function loopEnvironmentItems(
   gitBacked: boolean,
   disabled: boolean,
-  current: LoopEnvironmentChoice
+  current: LoopEnvironmentChoice,
+  locale = getLocale()
 ) {
   const items = [
-    { value: INHERIT_ENVIRONMENT as LoopEnvironmentChoice, label: "Inherit", disabled },
+    {
+      value: INHERIT_ENVIRONMENT as LoopEnvironmentChoice,
+      label: m.loops_inherit({}, { locale }),
+      disabled,
+    },
     ...WEB_EDITABLE_ENVIRONMENT_MODES.map(mode => ({
       value: mode as LoopEnvironmentChoice,
-      label: LOOP_ENVIRONMENT_MODE_LABELS[mode],
+      label: LOOP_ENVIRONMENT_MODE_LABELS(locale)[mode],
       disabled: disabled || (!gitBacked && mode === "worktree"),
     })),
   ];
   if (isReadOnlyWebMode(current)) {
     items.push({
       value: current,
-      label: `${LOOP_ENVIRONMENT_MODE_LABELS[current]} (read-only)`,
+      label: m.loops_value_read_only(
+        { value: LOOP_ENVIRONMENT_MODE_LABELS(locale)[current] },
+        { locale }
+      ),
       disabled: true,
     });
   }

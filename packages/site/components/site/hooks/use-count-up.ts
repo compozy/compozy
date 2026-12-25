@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 import { onScreen } from "@/components/site/hooks/use-arrival";
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
 
-const NUMBER = new Intl.NumberFormat("en-US");
+import { useSiteLocale } from "./use-site-locale";
+const numberFormats = { en: new Intl.NumberFormat("en"), "pt-BR": new Intl.NumberFormat("pt-BR") };
 
 /**
  * A number that counts up once it scrolls into view. The server HTML and the first client render
@@ -16,12 +17,13 @@ const NUMBER = new Intl.NumberFormat("en-US");
  * value, so the count updates the DOM without re-rendering.
  */
 export function useCountUp(value: number) {
+  const formatter = numberFormats[useSiteLocale()];
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, margin: "-10% 0px" });
   const reduced = useReducedMotionSafe();
   const raw = useMotionValue(value);
   const spring = useSpring(raw, { stiffness: 40, damping: 18 });
-  const text = useTransform(spring, latest => NUMBER.format(Math.round(latest)));
+  const text = useTransform(spring, latest => formatter.format(Math.round(latest)));
   /** Decided once, at hydration: was the count out of sight, so it may count up? */
   const counts = useRef<boolean | null>(null);
 

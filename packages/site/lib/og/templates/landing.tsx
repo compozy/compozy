@@ -1,19 +1,12 @@
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
 import { LogoLockup, SymbolGlyph } from "../logo";
 import { BEAM, COLORS, FONTS, SIZE, GLOW } from "../tokens";
 
-const HEADLINE = "The autonomous control plane for your agents.";
-const SUBHEAD =
-  "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you.";
 const EYEBROW = "COMPOZYOS";
-
-const FOOTER_RAIL = [
-  { label: "OPERATING SYSTEM FOR AI AGENTS", color: COLORS.brandText, lowercase: false },
-  { label: "compozy.com", color: COLORS.textSecondary, lowercase: true },
-  { label: "KEEP EVERY AGENT RUNNING", color: COLORS.textSecondary, lowercase: false },
-] as const;
 
 const canvasStyle: CSSProperties = {
   width: "100%",
@@ -59,8 +52,21 @@ const footerRailItemStyle: CSSProperties = {
   fontWeight: 500,
 };
 
-export async function renderLandingOG(): Promise<ImageResponse> {
+export async function renderLandingOG(locale: Locale = "en"): Promise<ImageResponse> {
   const fonts = await loadOGFonts();
+  const footerRail = [
+    {
+      label: m.site_landing_og_category({}, { locale }),
+      color: COLORS.brandText,
+      lowercase: false,
+    },
+    { label: "compozy.com", color: COLORS.textSecondary, lowercase: true },
+    {
+      label: m.site_landing_og_tagline({}, { locale }),
+      color: COLORS.textSecondary,
+      lowercase: false,
+    },
+  ] as const;
 
   return new ImageResponse(
     <div style={canvasStyle}>
@@ -97,14 +103,14 @@ export async function renderLandingOG(): Promise<ImageResponse> {
         <div
           style={{
             fontFamily: FONTS.display,
-            fontSize: "80px",
+            fontSize: locale === "en" ? "80px" : "72px",
             lineHeight: 0.96,
             letterSpacing: "-0.03em",
             color: COLORS.textPrimary,
             fontWeight: 400,
           }}
         >
-          {HEADLINE}
+          {m.site_landing_headline({}, { locale })}
         </div>
         <div
           style={{
@@ -116,7 +122,7 @@ export async function renderLandingOG(): Promise<ImageResponse> {
             fontWeight: 400,
           }}
         >
-          {SUBHEAD}
+          {m.site_landing_subhead({}, { locale })}
         </div>
       </div>
 
@@ -129,13 +135,13 @@ export async function renderLandingOG(): Promise<ImageResponse> {
           paddingTop: "28px",
         }}
       >
-        {FOOTER_RAIL.map((entry, idx) => (
+        {footerRail.map((entry, idx) => (
           <div
             key={entry.label}
             style={{
               ...footerRailItemStyle,
               paddingLeft: idx === 0 ? "0" : "32px",
-              paddingRight: idx === FOOTER_RAIL.length - 1 ? "0" : "32px",
+              paddingRight: idx === footerRail.length - 1 ? "0" : "32px",
               borderLeft: idx === 0 ? "none" : `1px solid ${COLORS.hairline}`,
               color: entry.color,
               textTransform: entry.lowercase ? "lowercase" : "uppercase",

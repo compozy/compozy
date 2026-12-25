@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Search } from "@compozy/ui/icons";
 
@@ -45,14 +47,22 @@ export function AutomationInspectSheet({
   open,
   onOpenChange,
 }: AutomationInspectSheetProps) {
+  const locale = useLocale();
+
   const [pane, setPane] = useState<InspectPane>("diagnostics");
-  const tiles = buildAutomationDiagnostics(entity);
+  const tiles = buildAutomationDiagnostics(entity, locale);
   const isTrigger = isAutomationTrigger(entity);
   const tabs = [
-    { value: "diagnostics", label: "Diagnostics", testId: "automation-inspect-tab-diagnostics" },
+    {
+      value: "diagnostics",
+      label: m.automation_diagnostics({}, { locale }),
+      testId: "automation-inspect-tab-diagnostics",
+    },
     {
       value: "raw",
-      label: isTrigger ? "Sample event" : "Scheduler state",
+      label: isTrigger
+        ? m.automation_sample_event({}, { locale })
+        : m.automation_scheduler_state({}, { locale }),
       testId: "automation-inspect-tab-raw",
     },
   ] as const satisfies ReadonlyArray<{ value: InspectPane; label: string; testId: string }>;
@@ -67,18 +77,18 @@ export function AutomationInspectSheet({
         <SheetHeader className="flex-row items-start gap-3 border-b border-line p-5">
           <KindIcon aria-hidden="true" className="mt-0.5" icon={Search} tone="well" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <Eyebrow className="text-subtle">Operator</Eyebrow>
+            <Eyebrow className="text-subtle">{m.automation_operator({}, { locale })}</Eyebrow>
             <SheetTitle className="text-item-title font-medium tracking-tight text-fg-strong">
-              Inspect
+              {m.automation_inspect({}, { locale })}
             </SheetTitle>
             <SheetDescription className="text-small-body text-muted-foreground">
-              {automationInspectDescription(entity)}
+              {automationInspectDescription(entity, locale)}
             </SheetDescription>
           </div>
         </SheetHeader>
 
         <LaneTabs
-          ariaLabel="Inspect panes"
+          ariaLabel={m.automation_inspect_panes({}, { locale })}
           className="min-h-0 flex-1 gap-0"
           items={tabs}
           listClassName="px-5"
@@ -110,7 +120,7 @@ export function AutomationInspectSheet({
               ))}
             </div>
             <p className="mt-3.5 text-form-label leading-relaxed text-muted-foreground">
-              {buildAutomationDiagnosticsNote(entity)}
+              {buildAutomationDiagnosticsNote(entity, locale)}
             </p>
           </TabsContent>
           <TabsContent
@@ -120,9 +130,15 @@ export function AutomationInspectSheet({
           >
             <CodeBlock
               className="bg-rail"
-              code={isTrigger ? formatTriggerEnvelope(entity) : formatSchedulerState(entity)}
+              code={
+                isTrigger ? formatTriggerEnvelope(entity, locale) : formatSchedulerState(entity)
+              }
               copyable
-              copyLabel={isTrigger ? "Copy sample event" : "Copy scheduler state"}
+              copyLabel={
+                isTrigger
+                  ? m.automation_copy_sample_event({}, { locale })
+                  : m.automation_copy_scheduler_state({}, { locale })
+              }
               density="compact"
             />
           </TabsContent>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Button, Empty, Spinner } from "@compozy/ui";
 import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
@@ -19,13 +21,15 @@ const loadHostedPhoneApp = () =>
 const HostedPhoneApp = lazy(() => loadHostedPhoneApp().catch(() => ({ default: PhoneLoadError })));
 
 function PhoneLoadError() {
+  const locale = useLocale();
+
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-8 text-foreground">
       <Empty
         className="max-w-xl"
-        description="This screen didn't load. Reload to try again."
+        description={m.computers_this_screen_didnt_load_reload_to_try_again({}, { locale })}
         icon={AlertTriangle}
-        title="Something went wrong"
+        title={m.computers_something_went_wrong({}, { locale })}
         titleAs="h1"
         action={
           <Button
@@ -35,7 +39,7 @@ function PhoneLoadError() {
             variant="secondary"
           >
             <RefreshCw className="size-3" />
-            Retry
+            {m.computers_retry({}, { locale })}
           </Button>
         }
       />
@@ -50,6 +54,8 @@ export interface HostedBrowserAccessBoundaryProps {
 }
 
 function HostedBrowserAccessActive({ children, accessOptions }: HostedBrowserAccessBoundaryProps) {
+  const locale = useLocale();
+
   const access = useHostedBrowserAccess({ enabled: true, ...accessOptions });
   const isWide = useIsWideBrowser();
 
@@ -68,7 +74,10 @@ function HostedBrowserAccessActive({ children, accessOptions }: HostedBrowserAcc
     >
       <div className="flex items-center gap-2 text-small-body">
         <Spinner aria-hidden="true" className="size-4" />
-        <span>Connecting to {access.computerName}…</span>
+        <span>
+          {m.computers_connecting_to({}, { locale })}
+          {access.computerName}…
+        </span>
       </div>
     </div>
   );

@@ -29,6 +29,20 @@ func StringClause(column string, value string) Clause {
 	return Clause{sql: fmt.Sprintf("%s = ?", column), arg: value, ok: true, hasArg: true}
 }
 
+// NonEmptyStringClause builds a non-empty equality clause (`col <> ” AND col = ?`)
+// so SQLite can use partial indexes defined with `WHERE col <> ”`.
+func NonEmptyStringClause(column string, value string) Clause {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return Clause{}
+	}
+	if err := validateSQLiteColumnReference(column); err != nil {
+		return alwaysFalseClause()
+	}
+
+	return Clause{sql: fmt.Sprintf("%s <> '' AND %s = ?", column, column), arg: value, ok: true, hasArg: true}
+}
+
 // StringCompareClause builds a validated string comparison when the value is non-empty.
 func StringCompareClause(column string, op string, value string) Clause {
 	value = strings.TrimSpace(value)

@@ -1,5 +1,7 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
+
 export interface HeatmapCell {
   row: number;
   column: number;
@@ -21,7 +23,7 @@ export function useHeatmapCursor(rows: number, columns: number) {
   const [active, setActive] = useState<HeatmapCell | null>(null);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (rows === 0 || columns === 0) return;
+    if (rows === 0 || columns === 0 || hasKeyModifier(event)) return;
     const delta = MOVES[event.key];
     if (delta) {
       event.preventDefault();

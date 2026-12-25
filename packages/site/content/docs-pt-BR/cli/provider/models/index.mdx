@@ -1,0 +1,43 @@
+---
+title: "compozy provider models"
+description: "Inspecionar e atualizar o catálogo de modelos dos providers"
+---
+
+## compozy provider models
+
+Inspecionar e atualizar o catálogo de modelos dos providers
+
+### Opções
+
+```
+  -h, --help   ajuda para models
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                              | Descrição                                                         |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [compozy provider models list](/docs/cli/provider/models/list)       | Listar itens do catálogo de modelos dos providers                 |
+| [compozy provider models refresh](/docs/cli/provider/models/refresh) | Atualizar origens do catálogo de modelos dos providers            |
+| [compozy provider models set](/docs/cli/provider/models/set)         | Selecionar um modelo do provider para o catálogo                  |
+| [compozy provider models status](/docs/cli/provider/models/status)   | Mostrar o status das origens do catálogo de modelos dos providers |

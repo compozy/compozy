@@ -9,6 +9,12 @@ func ToolsetCatalog() (toolspkg.ToolsetCatalog, error) {
 
 var builtinToolsets = []toolspkg.Toolset{
 	{
+		ID: toolspkg.ToolsetIDProviderAdapters,
+		Tools: []string{
+			toolspkg.ToolIDProviderAdapterStatus.String(), toolspkg.ToolIDProviderAdapterManage.String(),
+		},
+	},
+	{
 		ID:    toolspkg.ToolsetIDProviderUsage,
 		Tools: []string{toolspkg.ToolIDProviderUsageList.String(), toolspkg.ToolIDProviderUsageRefresh.String()},
 	},
@@ -18,6 +24,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDToolList.String(),
 			toolspkg.ToolIDToolSearch.String(),
 			toolspkg.ToolIDToolInfo.String(),
+			toolspkg.ToolIDToolCall.String(),
 			toolspkg.ToolIDToolArtifactRead.String(),
 		},
 	},
@@ -54,6 +61,7 @@ var builtinToolsets = []toolspkg.Toolset{
 		ID: toolspkg.ToolsetIDSessions,
 		Tools: []string{
 			toolspkg.ToolIDSessionList.String(),
+			toolspkg.ToolIDSessionSearchAll.String(),
 			toolspkg.ToolIDSessionArchive.String(),
 			toolspkg.ToolIDSessionUnarchive.String(),
 			toolspkg.ToolIDSessionArchiveStopped.String(),
@@ -61,6 +69,8 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionLater.String(),
 			toolspkg.ToolIDSessionResumeLater.String(),
 			toolspkg.ToolIDSessionMarkSeen.String(),
+			toolspkg.ToolIDSessionPin.String(),
+			toolspkg.ToolIDSessionUnpin.String(),
 			toolspkg.ToolIDSessionRename.String(),
 			toolspkg.ToolIDSessionLink.String(),
 			toolspkg.ToolIDSessionUnlink.String(),
@@ -73,6 +83,10 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionComputerMovePropose.String(),
 			toolspkg.ToolIDSessionComputerMoveConfirm.String(),
 
+			toolspkg.ToolIDSessionLabelCatalog.String(),
+			toolspkg.ToolIDSessionLabelManage.String(),
+			toolspkg.ToolIDSessionLabelsGet.String(),
+			toolspkg.ToolIDSessionLabelsUpdate.String(),
 			toolspkg.ToolIDSessionFolderList.String(),
 			toolspkg.ToolIDSessionFolderCreate.String(),
 			toolspkg.ToolIDSessionFolderRename.String(),
@@ -82,6 +96,9 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionReorder.String(),
 			toolspkg.ToolIDSessionCreate.String(),
 			toolspkg.ToolIDSessionPrompt.String(),
+			toolspkg.ToolIDSessionCheckpoints.String(),
+			toolspkg.ToolIDSessionCheckpointsRecover.String(),
+			toolspkg.ToolIDSessionRewindPreview.String(),
 			toolspkg.ToolIDSessionRewind.String(),
 			toolspkg.ToolIDSessionContinue.String(),
 			toolspkg.ToolIDSessionFork.String(),
@@ -126,6 +143,10 @@ var builtinToolsets = []toolspkg.Toolset{
 		},
 	},
 	{
+		ID:    toolspkg.ToolsetIDAgents,
+		Tools: []string{toolspkg.ToolIDAgentInstanceUnarchive.String()},
+	},
+	{
 		ID: toolspkg.ToolsetIDAuthoredContext,
 		Tools: []string{
 			toolspkg.ToolIDSessionHealth.String(),
@@ -141,14 +162,24 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstancePause.String(),
 			toolspkg.ToolIDAgentInstanceResume.String(),
 			toolspkg.ToolIDAgentInstanceArchive.String(),
+			toolspkg.ToolIDAgentInstanceUnarchive.String(),
 			toolspkg.ToolIDAgentInstanceEnsureMain.String(),
 			toolspkg.ToolIDAgentInstanceClearMain.String(),
+			toolspkg.ToolIDAgentInstanceProposalDismiss.String(),
+			toolspkg.ToolIDAgentInstanceProposalPick.String(),
+			toolspkg.ToolIDAgentInstanceProposalSnooze.String(),
+			toolspkg.ToolIDAgentInstanceProposalUnsnooze.String(),
 			toolspkg.ToolIDAgentInstanceReports.String(),
 			toolspkg.ToolIDAgentActivity.String(),
 			toolspkg.ToolIDAgentInstanceGet.String(),
 			toolspkg.ToolIDAgentInstanceAway.String(),
 			toolspkg.ToolIDAgentInstanceSeen.String(),
 			toolspkg.ToolIDAgentInstanceCheckIns.String(),
+			toolspkg.ToolIDAgentInstanceQuietCheckIns.String(),
+			toolspkg.ToolIDCaseList.String(),
+			toolspkg.ToolIDCaseGet.String(),
+			toolspkg.ToolIDCaseEvents.String(),
+			toolspkg.ToolIDCaseConclude.String(),
 		},
 	},
 	{
@@ -212,6 +243,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	{ID: toolspkg.ToolsetIDExtensions, Tools: []string{"compozy__extensions_*"}},
 	{ID: toolspkg.ToolsetIDResources, Tools: []string{"compozy__resources_*"}},
 	terminalToolset(),
+	browserToolset(),
 	{
 		ID: toolspkg.ToolsetIDWindowManager,
 		Tools: []string{

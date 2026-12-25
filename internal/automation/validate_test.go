@@ -482,6 +482,15 @@ func TestJobValidate(t *testing.T) {
 	}
 
 	job.Source = JobSourceConfig
+	for limit, valid := range map[int]bool{-1: false, 0: true, 1000: true, 1001: false} {
+		limited := job
+		limited.FailureLimit = limit
+		err := limited.Validate("job")
+		if valid != (err == nil) || (!valid && !strings.Contains(err.Error(), "job.failure_limit")) {
+			t.Fatalf("Job.Validate(failure limit %d) error = %v, want valid = %t", limit, err, valid)
+		}
+	}
+
 	job.Schedule = nil
 	if err := job.Validate("job"); err == nil {
 		t.Fatal("Job.Validate() error = nil, want non-nil")

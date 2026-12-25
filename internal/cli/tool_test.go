@@ -5,14 +5,22 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -460,6 +468,55 @@ func TestToolInvokeCommandInputs(t *testing.T) {
 		}
 	})
 
+	t.Run("Should invoke with dash input from stdin", func(t *testing.T) {
+		t.Parallel()
+
+		const payload = `{"tool_id":"compozy__skill_view"}`
+		client := &stubClient{
+			invokeToolFn: func(_ context.Context, _ string, request ToolInvokeRequest) (ToolInvokeResponseRecord, error) {
+				if string(request.Input) != payload {
+					t.Fatalf("InvokeTool input = %s, want %s", request.Input, payload)
+				}
+				return sampleInvokeResponse(), nil
+			},
+		}
+		if _, _, err := executeRootCommandWithInput(
+			t, newWorkspaceTestDeps(t, client), payload,
+			"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "--input", "-", "-o", "json",
+		); err != nil {
+			t.Fatalf("tool invoke --input - error = %v", err)
+		}
+	})
+
+	t.Run("Should explain a wait for a pipe that stays open", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			invoked := false
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				invokeToolFn: func(_ context.Context, _ string, request ToolInvokeRequest) (ToolInvokeResponseRecord, error) {
+					invoked = string(request.Input) == `{}`
+					return sampleInvokeResponse(), nil
+				},
+			})
+			release := make(chan struct{})
+			stderr := &toolInputNoticeWriter{release: release}
+			cmd := newRootCommand(deps)
+			cmd.SetIn(&blockedInput{started: func() {}, release: release})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(stderr)
+			cmd.SetArgs([]string{"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "-o", "json"})
+			started := time.Now()
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("tool invoke error = %v", err)
+			}
+			if !invoked || time.Since(started) != 2*time.Second ||
+				!strings.Contains(stderr.String(), "Use --input '{}'") {
+				t.Fatalf("invoked = %t after %s, stderr = %q", invoked, time.Since(started), stderr.String())
+			}
+		})
+	})
+
 	t.Run("Should invoke with empty object when no input is provided", func(t *testing.T) {
 		t.Parallel()
 
@@ -614,6 +671,141 @@ func TestToolInvokeCommandInputs(t *testing.T) {
 		}
 		assertToolError(t, stdout, toolspkg.ErrorCodeInvalidInput, toolspkg.ReasonSchemaInvalid)
 	})
+}
+
+// Invariant: a tool call from the shell of an agent says so, and it never claims the identity of the agent.
+// Owner: CLI tool transport. Suite: this file.
+func TestToolCallsMarkTheShellOfAnAgent(t *testing.T) {
+	t.Parallel()
+	invoke := []string{"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "--input", `{}`}
+	execute := []string{
+		"extension", "exec", "cmd-fixture", "--cmd", "greet", "--name", "Ada", "--round", "2", "--workspace", "ws-1",
+	}
+	person := func(string) string { return "" }
+	agentNameOnly := func(key string) string {
+		if key == agentidentity.EnvAgent {
+			return "coder"
+		}
+		return ""
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		env  func(string) string
+		want string
+	}{
+		{
+			name: "Should mark tool invoke in the shell of an agent",
+			args: invoke, env: agentCommandEnv, want: "sess-agent",
+		},
+		{
+			name: "Should mark extension exec in the shell of an agent",
+			args: execute, env: agentCommandEnv, want: "sess-agent",
+		},
+		{
+			name: "Should mark a shell that names only the agent", args: invoke,
+			env: agentNameOnly, want: "coder",
+		},
+		{name: "Should not mark tool invoke of a person", args: invoke, env: person},
+		{name: "Should not mark extension exec of a person", args: execute, env: person},
+		{
+			name: "Should not mark a person who names a session",
+			args: append(slices.Clone(invoke), "--session", "sess-1", "--agent", "coder"), env: person,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var headers []http.Header
+			body, err := json.Marshal(sampleInvokeResponse())
+			if err != nil {
+				t.Fatal(err)
+			}
+			daemon := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					headers = append(headers, r.Header.Clone())
+					return newHTTPResponse(http.StatusOK, string(body)), nil
+				})},
+			}
+			client := commandCLIClient(t, nil)
+			client.invokeToolFn = daemon.InvokeTool
+			client.getSessionFn = func(context.Context, string) (SessionRecord, error) {
+				return agentCommandSessionRecord(), nil
+			}
+			deps := commandCLITestDeps(t, client)
+			deps.getenv = tc.env
+			if _, _, err := executeRootCommand(t, deps, tc.args...); err != nil {
+				t.Fatalf("%v error = %v", tc.args, err)
+			}
+			if len(headers) != 1 {
+				t.Fatalf("invoke requests = %d, want 1", len(headers))
+			}
+			if got := headers[0].Get(agentidentity.HeaderShellSession); got != tc.want {
+				t.Fatalf("shell session header = %q, want %q", got, tc.want)
+			}
+			if headers[0].Get(agentidentity.HeaderSessionID) != "" || headers[0].Get(agentidentity.HeaderAgent) != "" {
+				t.Fatalf("invoke headers = %v, want no agent identity", headers[0])
+			}
+		})
+	}
+}
+
+// Invariant: an approval command from the shell of an agent says so, and the daemon can then refuse a session that
+// answers its own request. Owner: CLI approval commands. Suite: this file.
+func TestApprovalCommandsMarkTheShellOfAnAgent(t *testing.T) {
+	t.Parallel()
+	agent := func(key string) string {
+		if key == profileEnvName {
+			return configDefaultKey
+		}
+		return agentCommandEnv(key)
+	}
+	for _, command := range [][]string{
+		{"session", "approve", "sess-1", "--request-id", "req-1", "--decision", "allow-once"},
+		{"session", "clarify", "answer", "sess-1", "req-1", "--text", "Use staging"},
+		{"approvals", "resolve", "approval-1", "--decision", "approved"},
+	} {
+		for _, tc := range []struct {
+			caller string
+			env    func(string) string
+			want   any
+		}{
+			{caller: "an agent", env: agent, want: "sess-agent"},
+			{caller: "a person", env: func(string) string { return "" }},
+		} {
+			t.Run("Should send "+strings.Join(command[:2], " ")+" as "+tc.caller, func(t *testing.T) {
+				t.Parallel()
+				var shell any
+				stub := &stubClient{
+					approveSessionFn: func(
+						ctx context.Context, _ string, request SessionApprovalRequest,
+					) (SessionApprovalRecord, error) {
+						shell = ctx.Value(clientAgentShellContextKey{})
+						return SessionApprovalRecord{Outcome: "applied", RequestID: request.RequestID}, nil
+					},
+					answerSessionClarificationFn: func(
+						ctx context.Context, _, requestID string, _ ClarificationAnswerRequest,
+					) (ClarificationAnswerRecord, error) {
+						shell = ctx.Value(clientAgentShellContextKey{})
+						return ClarificationAnswerRecord{Outcome: "applied", RequestID: requestID}, nil
+					},
+				}
+				client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(stub)}
+				deps := newTestDeps(t, client)
+				deps.getenv = tc.env
+				args := append(slices.Clone(command), "-o", "json")
+				if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+					t.Fatalf("%v error = %v", command, err)
+				}
+				if client.approvalShell != nil {
+					shell = client.approvalShell
+				}
+				if shell != tc.want {
+					t.Fatalf("shell marker = %v, want %v", shell, tc.want)
+				}
+			})
+		}
+	}
 }
 
 func TestToolsetsCommandsRenderJSON(t *testing.T) {
@@ -1363,6 +1555,19 @@ func TestToolRenderingAndValidationHelpers(t *testing.T) {
 	})
 }
 
+// toolInputNoticeWriter ends the input when the command explains that it waits.
+type toolInputNoticeWriter struct {
+	bytes.Buffer
+	release chan struct{}
+}
+
+func (w *toolInputNoticeWriter) Write(data []byte) (int, error) {
+	if strings.Contains(string(data), "Waiting for JSON input") {
+		close(w.release)
+	}
+	return w.Buffer.Write(data)
+}
+
 func executeRootCommandWithInput(
 	t *testing.T,
 	deps commandDeps,
@@ -1530,4 +1735,193 @@ func toolErrorResponse(
 			},
 		},
 	}
+}
+
+func TestToolInventoryLanguage(t *testing.T) {
+	t.Run("Should keep tool IDs and reason codes while localizing page counts and availability", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := sampleToolsResponse()
+		response.Total = 1234
+		response.HasMore = true
+		bundle := toolListBundle(response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1.234") || !strings.Contains(got, "indisponível") ||
+			!strings.Contains(
+				got,
+				"mcp__github__create_issue",
+			) || !strings.Contains(got, string(toolspkg.ReasonMCPAuthRequired)) {
+			t.Fatalf("tools = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "unavailable,false") || !strings.Contains(toon, "1234,true") {
+			t.Fatalf("tools TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize policy and expansion labels without editing schemas or toolset IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		info := toolInfoBundle(&ToolResponseRecord{Tool: sampleToolsResponse().Tools[0]})
+		got, err := info.human()
+		if err != nil || !strings.Contains(got, "leitura") || !strings.Contains(got, "modelo") ||
+			!strings.Contains(got, "{\"type\":\"object\"}") || !strings.Contains(got, "sim") {
+			t.Fatalf("tool info = %q, %v", got, err)
+		}
+		sets := sampleToolsetsResponse()
+		for _, bundle := range []outputBundle{
+			toolsetListBundle(sets),
+			toolsetInfoBundle(ToolsetResponseRecord{Toolset: sets.Toolsets[0]}),
+		} {
+			human, err := bundle.human()
+			if err != nil || !strings.Contains(human, "expandido") ||
+				!strings.Contains(human, sets.Toolsets[0].ID.String()) {
+				t.Fatalf("toolsets = %q, %v", human, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "expanded") {
+				t.Fatalf("toolsets TOON = %q, %v", toon, err)
+			}
+		}
+	})
+}
+
+func TestToolTitleLanguage(t *testing.T) {
+	t.Run("Should localize built-in titles without changing the descriptor", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := ToolResponseRecord{Tool: sampleToolsResponse().Tools[0]}
+		bundle := toolInfoBundle(&response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Ver skill") || !strings.Contains(got, "compozy__skill_view") ||
+			response.Tool.Descriptor.DisplayTitle != "Skill View" {
+			t.Fatalf("native tool = %q, %v", got, err)
+		}
+		response.Tool.Descriptor.DisplayTitle = "active"
+		if got := humanToolTitle(&response.Tool); got != "active" {
+			t.Fatalf("unknown title = %q", got)
+		}
+	})
+	t.Run("Should retain matching MCP and extension titles", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, source := range []toolspkg.SourceKind{toolspkg.SourceMCP, toolspkg.SourceExtension} {
+			response := ToolResponseRecord{Tool: sampleToolsResponse().Tools[1]}
+			response.Tool.Descriptor.Source.Kind = source
+			response.Tool.Descriptor.DisplayTitle = "Skill View"
+			got, err := toolInfoBundle(&response).human()
+			if err != nil || !strings.Contains(got, "Skill View") || strings.Contains(got, "Ver skill") {
+				t.Fatalf("%s tool = %q, %v", source, got, err)
+			}
+		}
+	})
+}
+
+func TestToolInvocationLanguage(t *testing.T) {
+	t.Run("Should keep result previews verbatim and machine metrics ungrouped", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := sampleInvokeResponse()
+		response.Result.Preview = "running"
+		response.DurationMS = 1234
+		response.Result.Bytes = 5678
+		response.Truncated = true
+		bundle := toolInvokeBundle(response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "concluída") || !strings.Contains(got, "1.234 ms") ||
+			!strings.Contains(got, "5.678") || !strings.Contains(got, "sim") || !strings.Contains(got, "running") {
+			t.Fatalf("invocation = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "completed,true,1234,5678") {
+			t.Fatalf("invocation TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve approval identifiers and the machine timestamp", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := toolApprovalBundle(ToolApprovalRecord{
+			ToolID: toolspkg.ToolIDSkillView, ApprovalToken: "active", InputDigest: "running", ExpiresAt: fixedTestNow,
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "03/04/2026 12:00:00") ||
+			!strings.Contains(got, "active") || !strings.Contains(got, "running") {
+			t.Fatalf("approval = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("approval TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize a size mismatch without changing any artifact bytes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, out := newOutputTestCommand(t, OutputHuman)
+		content := []byte("active\x00running\n")
+		page := ToolArtifactPageRecord{DataBase64: base64.StdEncoding.EncodeToString(content), Bytes: 1234}
+		err := writeToolArtifactPage(cmd, page)
+		if err == nil || !strings.Contains(err.Error(), "expected 1234") ||
+			!strings.Contains(humanCLIErrorText(err), "Total esperado: 1.234") || out.Len() != 0 {
+			t.Fatalf("artifact size = %v, output = %q", err, out)
+		}
+		page.Bytes = int64(len(content))
+		if err := writeToolArtifactPage(cmd, page); err != nil || !bytes.Equal(out.Bytes(), content) {
+			t.Fatalf("artifact = %q, %v", out, err)
+		}
+	})
+}
+
+func TestToolInputLanguage(t *testing.T) {
+	t.Run("Should translate the validation message and keep the original error payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseToolIDArg("INVALID")
+		if err == nil {
+			t.Fatal("expected an invalid tool ID")
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "ID de ferramenta inválido") || !strings.Contains(got, "tool_id") ||
+			!strings.Contains(
+				got,
+				string(toolspkg.ReasonIDInvalidFormat),
+			) || !strings.Contains(got, "letra minúscula") {
+			t.Fatalf("invalid tool = %q", got)
+		}
+		response, ok := toolErrorResponseForError(err)
+		if !ok || response.Error.Message != "tool id is invalid" ||
+			response.Error.Code != toolspkg.ErrorCodeInvalidInput ||
+			!strings.Contains(err.Error(), "segment must start with a lowercase letter") {
+			t.Fatalf("invalid tool = %+v, %v", response, err)
+		}
+	})
+	t.Run("Should redact sensitive input in both rendered and returned command errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := toolspkg.NewValidationError("input", toolspkg.ReasonSchemaInvalid, "bad token=super-secret")
+		err := toolValidationCommandError(toolspkg.ToolIDSkillView, "tool input is invalid", cause)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "entrada da ferramenta") || strings.Contains(got+err.Error(), "super-secret") {
+			t.Fatal("tool input error was not localized and redacted")
+		}
+	})
+}
+
+func TestToolClientLanguage(t *testing.T) {
+	t.Run("Should explain a missing hosted binding without changing its sentinel", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newToolMCPCommand(commandDeps{})
+		if err := cmd.Flags().Set("session", "active"); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.RunE(cmd, nil)
+		if !errors.Is(err, mcppkg.ErrHostedNonceRequired) {
+			t.Fatalf("binding error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "nonce de vínculo do MCP hospedado com --bind-nonce") {
+			t.Fatalf("human binding error = %q", got)
+		}
+	})
+
+	t.Run("Should omit the rejected URI from the localized artifact error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{}
+		_, err := client.ReadToolArtifact(t.Context(), "ws", "private-value", 0, 10)
+		assertErrorContains(t, err, "cli: parse tool artifact URI: invalid tool artifact URI")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "URI de artefato de ferramenta inválido") ||
+			strings.Contains(got, "private-value") {
+			t.Fatalf("human artifact error = %q", got)
+		}
+	})
 }

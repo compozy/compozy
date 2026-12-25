@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -155,6 +156,35 @@ describe("MCPServerEditor", () => {
     expect(screen.getByTestId("settings-mcp-editor-stdio")).toBeInTheDocument();
     // More options never hides the required connection fields.
     expect(screen.getByTestId("settings-mcp-servers-editor-command-input")).toBeInTheDocument();
+  });
+
+  it("Should keep the command and environment draft when the field language changes", async () => {
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    try {
+      render(<EditorHarness />);
+      await user.click(screen.getByRole("button", { name: "More options" }));
+      await user.click(screen.getByRole("button", { name: "Add setting" }));
+      const key = screen.getByLabelText("Environment key");
+      const value = screen.getByLabelText("Environment value");
+      await user.type(key, "LOG_LEVEL");
+      await user.type(value, "debug");
+      const before = readDraft();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByLabelText("Comando")).toHaveValue("bunx");
+      expect(screen.getByLabelText("Chave de ambiente")).toBe(key);
+      expect(key).toHaveAttribute("placeholder", "CHAVE");
+      expect(key).toHaveValue("LOG_LEVEL");
+      expect(screen.getByLabelText("Valor de ambiente")).toHaveAttribute("placeholder", "valor");
+      expect(value).toHaveValue("debug");
+      expect(readDraft()).toEqual(before);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should name where a server is used in words under More options, not the scope value", async () => {

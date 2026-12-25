@@ -10,15 +10,13 @@ func (e *EffectivePolicyEvaluator) applyPermissionCeiling(d Descriptor, decision
 	case PermissionModeApproveAll:
 		return
 	case PermissionModeApproveEdits, PermissionModeAuto:
-		if isLineageCoordinationTool(d, e.inputs.AlwaysOnLineage) || isOwnAgentMemoryWrite(d) ||
+		if isLineageCoordinationTool(d, e.inputs.AlwaysOnLineage) || isOwnRecordWrite(d) ||
 			isReadOnlyAutoApprovable(d) || isCoordinationMutation(d) {
 			return
 		}
 		requireApproval(decision, e.inputs.ApprovalAvailable)
 	case PermissionModeApproveReads:
-		// Session lineage and terminal scope authorize terminal input without a
-		// second permission handoff; deny-all still asks for every tool call.
-		if d.ID == ToolIDTerminalWrite || isOwnAgentMemoryWrite(d) || isReadOnlyAutoApprovable(d) {
+		if isOwnRecordWrite(d) || isReadOnlyAutoApprovable(d) {
 			return
 		}
 		requireApproval(decision, e.inputs.ApprovalAvailable)
@@ -77,13 +75,33 @@ var selfEscalationToolPrefixes = []string{
 // and the families above.
 func asksAtEditLevel(id ToolID) bool {
 	switch id {
-	case ToolIDTerminalExec, ToolIDTerminalWrite, ToolIDTerminalOpen, ToolIDTerminalSignal, ToolIDTerminalClose,
-		ToolIDSessionApprove, ToolIDSessionClarifyAnswer, ToolIDSessionComputerMoveCancel,
+	case ToolIDAgentInstanceProposalPick,
+		ToolIDAgentInstanceProposalDismiss,
+		ToolIDAgentInstanceProposalSnooze,
+		ToolIDAgentInstanceProposalUnsnooze,
+		ToolIDTerminalExec,
+		ToolIDTerminalWrite,
+		ToolIDTerminalOpen,
+		ToolIDTerminalSignal,
+		ToolIDTerminalClose,
+		ToolIDSessionApprove,
+		ToolIDSessionClarifyAnswer,
+		ToolIDSessionComputerMoveCancel,
 		ToolIDSessionToolGrantRevoke,
-		ToolIDSessionReparent, ToolIDAgentCreate, ToolIDAgentInstanceCreate, ToolIDAgentInstanceEnsureMain,
-		ToolIDAgentInstancePause, ToolIDAgentInstanceResume, ToolIDCmdPaletteInvoke,
-		ToolIDSessionArchive, ToolIDSubagentArchive, ToolIDSessionArchiveStopped, ToolIDWorkspaceArchive,
-		ToolIDMCPAllow, ToolIDMCPImport:
+		ToolIDSessionReparent,
+		ToolIDAgentCreate,
+		ToolIDAgentInstanceCreate,
+		ToolIDAgentInstanceEnsureMain,
+		ToolIDAgentInstancePause,
+		ToolIDAgentInstanceResume,
+		ToolIDAgentInstanceUnarchive,
+		ToolIDCmdPaletteInvoke,
+		ToolIDSessionArchive,
+		ToolIDSubagentArchive,
+		ToolIDSessionArchiveStopped,
+		ToolIDWorkspaceArchive,
+		ToolIDMCPAllow,
+		ToolIDMCPImport:
 		return true
 	}
 	for _, prefix := range selfEscalationToolPrefixes {
@@ -94,13 +112,15 @@ func asksAtEditLevel(id ToolID) bool {
 	return false
 }
 
-func isOwnAgentMemoryWrite(d Descriptor) bool {
+// isOwnRecordWrite lists the writes that only touch the caller's own record. An unattended agent could not
+// answer a question, so these never ask below deny-all.
+func isOwnRecordWrite(d Descriptor) bool {
 	if d.Source.Kind != SourceBuiltin || d.Risk != RiskMutating || d.Destructive || d.OpenWorld ||
 		d.RequiresInteraction {
 		return false
 	}
 	switch d.ID {
-	case ToolIDAgentMemoryAdd, ToolIDAgentMemoryReplace, ToolIDAgentMemoryRemove:
+	case ToolIDAgentMemoryAdd, ToolIDAgentMemoryReplace, ToolIDAgentMemoryRemove, ToolIDCaseConclude:
 		return true
 	default:
 		return false

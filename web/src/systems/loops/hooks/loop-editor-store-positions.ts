@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { notifyUser } from "@/lib/user-feedback";
 
 import type {
@@ -19,7 +21,10 @@ export const loopEditorPositionTransitions = {
       return;
     }
     enqueue.effect(() =>
-      notifyUser({ message: "Could not save node positions. Try again.", tone: "error" })
+      notifyUser({
+        message: m.loops_could_not_save_node_positions_try_again({}, { locale: getLocale() }),
+        tone: "error",
+      })
     );
     return { ...current, pendingPositionsGeneration: null };
   },
@@ -36,13 +41,15 @@ export const loopEditorPositionTransitions = {
       x: Math.round(node.position.x),
       y: Math.round(node.position.y),
     }));
-    enqueue.effect(async ({ trigger }) => {
-      try {
-        await event.execute(annotations);
-        trigger.positionsSaveSucceeded({ generation, scopeGeneration });
-      } catch {
-        trigger.positionsSaveFailed({ generation, scopeGeneration });
-      }
+    enqueue.effect(({ trigger }) => {
+      void (async () => {
+        try {
+          await event.execute(annotations);
+          trigger.positionsSaveSucceeded({ generation, scopeGeneration });
+        } catch {
+          trigger.positionsSaveFailed({ generation, scopeGeneration });
+        }
+      })();
     });
     return { ...current, pendingPositionsGeneration: generation };
   },

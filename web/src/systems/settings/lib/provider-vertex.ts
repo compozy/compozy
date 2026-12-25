@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type { ProviderDraft, ProviderVertexAuth, SettingsProviderVertexPayload } from "../types";
 
 export type ProviderVertexFamily = "claude" | "gemini";
@@ -107,49 +109,58 @@ export function isValidProviderSecretRef(ref: string): boolean {
  * Client-side validation mirroring `validateProviderVertex` in `internal/config/provider_vertex.go`.
  * Untouched or disabled Vertex configurations do not block unrelated provider edits.
  */
-export function validateProviderVertexDraft(draft: ProviderDraft): ProviderVertexValidationErrors {
+export function validateProviderVertexDraft(
+  draft: ProviderDraft,
+  locale: Locale = getLocale()
+): ProviderVertexValidationErrors {
   if (!draft.vertex_enabled) return {};
 
   const errors: ProviderVertexValidationErrors = {};
   const family = providerVertexFamily(draft);
   if (draft.auth_mode === "none") {
-    errors.unsupported = "Choose an authentication mode before enabling Vertex AI.";
+    errors.unsupported = m.settings_providers_vertex_choose_mode({}, { locale });
   } else if (!family) {
     const harness = draft.harness.trim() || "acp";
     errors.unsupported =
       harness !== "acp"
-        ? "Google Vertex AI requires the acp harness."
-        : "Google Vertex AI is supported only for Claude and Gemini providers.";
+        ? m.settings_providers_vertex_requires_acp({}, { locale })
+        : m.settings_providers_vertex_unsupported({}, { locale });
   }
 
   const project = draft.vertex_project.trim();
   const location = draft.vertex_location.trim();
   if (project && !isValidVertexIdentifier(project)) {
-    errors.project = "Project ID cannot contain spaces or control characters.";
+    errors.project = m.settings_providers_vertex_invalid_project({}, { locale });
   }
   if (location && !isValidVertexIdentifier(location)) {
-    errors.location = "Location cannot contain spaces or control characters.";
+    errors.location = m.settings_providers_vertex_invalid_location({}, { locale });
   }
 
   if (draft.vertex_auth === "adc") {
-    if (!project) errors.project = "Project ID is required for ADC.";
-    if (!location) errors.location = "Location is required for ADC.";
+    if (!project) errors.project = m.settings_providers_vertex_required_project({}, { locale });
+    if (!location) errors.location = m.settings_providers_vertex_required_location({}, { locale });
     const credentialsRef = draft.vertex_credentials_file_ref.trim();
     if (credentialsRef && !isValidProviderSecretRef(credentialsRef)) {
-      errors.credentials_file_ref = "Use env:VAR or vault:providers/<provider>/<slot>.";
+      errors.credentials_file_ref = m.settings_providers_vertex_ref_format(
+        { reference: "vault:providers/<provider>/<slot>" },
+        { locale }
+      );
     }
   } else if (draft.vertex_auth === "api_key") {
     if (family === "claude") {
-      errors.auth = "Claude on Google Vertex AI requires ADC.";
+      errors.auth = m.settings_providers_vertex_requires_adc({}, { locale });
     }
     const apiKeyRef = draft.vertex_api_key_ref.trim();
     if (!apiKeyRef) {
-      errors.api_key_ref = "API key ref is required for Express Mode.";
+      errors.api_key_ref = m.settings_providers_vertex_requires_key({}, { locale });
     } else if (!isValidProviderSecretRef(apiKeyRef)) {
-      errors.api_key_ref = "Use env:VAR or vault:providers/<provider>/<slot>.";
+      errors.api_key_ref = m.settings_providers_vertex_ref_format(
+        { reference: "vault:providers/<provider>/<slot>" },
+        { locale }
+      );
     }
   } else {
-    errors.auth = "Choose ADC or Express Mode API key.";
+    errors.auth = m.settings_providers_vertex_choose_auth({}, { locale });
   }
 
   return errors;

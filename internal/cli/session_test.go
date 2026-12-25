@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,18 +13,23 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/workspaceaccess"
-
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/spf13/cobra"
 )
 
 func TestParseSinceFlagRFC3339(t *testing.T) {
@@ -258,6 +265,35 @@ func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 	})
 }
 
+func TestSessionRewindLanguage(t *testing.T) {
+	t.Run("Should translate rewind quantities but preserve draft text, cursors and retry flags", func(t *testing.T) {
+		preview := contract.SessionRewindPreviewResponse{
+			TargetMessageID: "msg-1", TargetPromptPreview: "running", DiscardedTurns: 1, DiscardedMessages: 1250,
+			TranscriptEpoch: 1234, Generation: 42, MaxSequence: 123456, FilesNextCursor: "pending",
+		}
+		bundle := rewindPreviewBundle(preview)
+		t.Setenv("COMPOZY_LANG", "")
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"running", "1 turno e 1.250 mensagens", "pending",
+			"--expected-epoch 1234 --expected-generation 42 --expected-max-sequence 123456"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("rewind output = %q, want %q", text, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("rewind TOON = %q, %v, want %q", got, err, before)
+		}
+	})
+}
+
 func TestSessionRewindForwardsTranscriptFences(t *testing.T) {
 	t.Parallel()
 
@@ -355,6 +391,33 @@ func TestSessionRewindForwardsTranscriptFences(t *testing.T) {
 	})
 }
 
+func TestSessionSelectionLanguage(t *testing.T) {
+	t.Run("Should explain session selection errors and keep original flags and errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args                []string
+			english, portuguese string
+		}{
+			{[]string{"new", "--lineage-kind", "recovery"}, "--lineage-kind requires --parent", "--lineage-kind exige --parent"},
+			{[]string{"resume", "--latest", "active"}, "--latest cannot be combined", "não combine --latest"},
+			{[]string{"runtime", "set", "active"}, "--provider is required", "informe --provider"},
+			{
+				[]string{"approve", "active", "--decision", "allow-once"},
+				"--request-id or --turn-id", "informe --request-id ou --turn-id",
+			},
+		} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"session"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.english) {
+				t.Fatalf("session %v error = %v", tc.args, err)
+			}
+			if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, tc.portuguese) {
+				t.Fatalf("session %v message = %q", tc.args, text)
+			}
+		}
+	})
+}
+
 func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 	t.Parallel()
 
@@ -425,6 +488,47 @@ func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 			"session", "runtime", "clear", "sess-1", "--expected-revision", "8", "-o", "json",
 		); err != nil {
 			t.Fatalf("executeRootCommand(session runtime clear) error = %v", err)
+		}
+	})
+}
+
+func TestSessionPromptOriginLanguage(t *testing.T) {
+	t.Run("Should preserve the sender ID and the original machine hint for a rejected reply", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		deps.getenv = func(key string) string {
+			if key == agentidentity.EnvSessionID {
+				return "active"
+			}
+			return ""
+		}
+		args := []string{"session", "prompt", "target", "message", "--in-reply-to", "msg-1"}
+		_, hint, err := executeRootCommand(t, deps, args...)
+		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "desta sessão (active)") {
+			t.Fatalf("reply hint = %q, %v", hint, err)
+		}
+		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "--in-reply-to exige") {
+			t.Fatalf("localized reply error = %q", text)
+		}
+		_, hint, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
+		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "this session (active)") {
+			t.Fatalf("JSON reply hint = %q, %v", hint, err)
+		}
+	})
+
+	t.Run("Should localize stream failures without translating the provider response", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var state sessionPromptStreamState
+		event := SSEEvent{
+			Event: "error",
+			Data:  []byte("{\"errorText\":\"session prompt response exceeds size limit\"}"),
+		}
+		if err := state.observe(event); err != nil {
+			t.Fatal(err)
+		}
+		if text, ok := renderHumanExecutionError(state.failure); !ok ||
+			!strings.Contains(text, "falha no fluxo do prompt da sessão: session prompt response exceeds size limit") {
+			t.Fatalf("stream error = %q", text)
 		}
 	})
 }
@@ -558,6 +662,218 @@ func TestSessionPromptIdentity(t *testing.T) {
 		if !decoded.Prompt.Replayed || decoded.Prompt.QueueEntryID != "queue-replayed" ||
 			decoded.Prompt.MessageID != "msg-replay" || decoded.Prompt.IdempotencyKey != "idem-replay" {
 			t.Fatalf("replay prompt response = %#v", decoded.Prompt)
+		}
+	})
+}
+
+func TestSessionPromptLiveAnswer(t *testing.T) {
+	t.Parallel()
+
+	report := func(ctx context.Context, events ...AgentEventRecord) error {
+		for i := range events {
+			if err := observeSessionPromptEvent(ctx, &events[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	args := []string{
+		"session", "prompt", "sess-1", "hello", "--message-id", "msg-1", "--idempotency-key", "idem-1",
+	}
+
+	t.Run("Should write the answer to stdout and the state of the turn to stderr", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			sendSessionPromptFn: func(ctx context.Context, _ string, _ SessionPromptRequest) (SessionPromptRecord, error) {
+				events := []AgentEventRecord{
+					{Type: acp.EventTypeThought, Text: "One"},
+					{Type: acp.EventTypeThought, Text: "Two"},
+					{Type: acp.EventTypeAgentMessage, Text: "I run "},
+					{Type: acp.EventTypeUsage},
+					{Type: acp.EventTypeAgentMessage, Text: "the \x1b[31mtests."},
+					{Type: acp.EventTypeToolCall, ToolCallID: "tool-1"},
+					{Type: acp.EventTypeToolCall, ToolCallID: "tool-1", Title: "go test\n./..."},
+					{Type: acp.EventTypePermission, RequestID: "req-1", Title: "Run a command"},
+					{Type: acp.EventTypePermission, RequestID: "req-1", Title: "Run a command", Decision: "allow-once"},
+					{Type: acp.EventTypeToolResult, ToolCallID: "tool-1", Title: "go test ./..."},
+					{Type: acp.EventTypeAgentMessage, Text: "They pass."},
+					{Type: acp.EventTypeDone, PromptStopReason: "max_tokens"},
+				}
+				return SessionPromptRecord{Events: events}, report(ctx, events...)
+			},
+		})
+
+		stdout, stderr, err := executeRootCommand(t, deps, args...)
+		if err != nil {
+			t.Fatalf("session prompt error = %v", err)
+		}
+		if want := "I run the [31mtests.\nThey pass.\n"; stdout != want {
+			t.Fatalf("session prompt stdout = %q, want %q", stdout, want)
+		}
+		want := "Thinking.\nTool: go test ./...\nThe agent waits for a permission: Run a command. " +
+			"Answer in the app or run `compozy session approve sess-1 --request-id req-1 --decision allow-once`.\n" +
+			"The turn stopped: max_tokens.\n"
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("session prompt stderr = %q, want %q", stderr, want)
+		}
+	})
+
+	t.Run("Should keep the answer that arrived and name its message after a broken stream", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			sendSessionPromptFn: func(ctx context.Context, _ string, _ SessionPromptRequest) (SessionPromptRecord, error) {
+				event := AgentEventRecord{Type: acp.EventTypeAgentMessage, Text: "Half of the answer"}
+				return SessionPromptRecord{Events: []AgentEventRecord{event}},
+					errors.Join(report(ctx, event), errSessionPromptStreamIncomplete)
+			},
+		})
+
+		code, stdout, stderr := executeRootCommandWithExit(t, deps, args...)
+		if code != 1 || stdout != "Half of the answer\n" {
+			t.Fatalf("session prompt = %d %q, want the partial answer and exit 1", code, stdout)
+		}
+		if !strings.Contains(stderr, "msg-1, run `compozy session history sess-1`") ||
+			!strings.Contains(stderr, errSessionPromptStreamIncomplete.Error()) {
+			t.Fatalf("session prompt stderr = %q, want the message ID and the cause", stderr)
+		}
+	})
+
+	t.Run("Should tell a person how to stop a turn that continues after Ctrl-C", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			sendSessionPromptFn: func(ctx context.Context, _ string, _ SessionPromptRequest) (SessionPromptRecord, error) {
+				event := AgentEventRecord{Type: acp.EventTypeAgentMessage, Text: "I start."}
+				err := report(ctx, event)
+				cancel()
+				return SessionPromptRecord{Events: []AgentEventRecord{event}}, errors.Join(err, ctx.Err())
+			},
+		})
+
+		var stdout, stderr bytes.Buffer
+		if code := executeContextWithDeps(ctx, deps, args, &stdout, &stderr); code != 1 {
+			t.Fatalf("session prompt exit = %d, want 1", code)
+		}
+		if stdout.String() != "I start.\n" || !strings.Contains(stderr.String(), "The turn continues") ||
+			!strings.Contains(stderr.String(), "`compozy session prompt-cancel sess-1`") ||
+			!strings.HasSuffix(stderr.String(), "error: stopped by the user\n") {
+			t.Fatalf("session prompt output = %q / %q, want the way to stop the turn", &stdout, &stderr)
+		}
+	})
+}
+
+func TestMessageFileFlag(t *testing.T) {
+	t.Parallel()
+
+	const brief = "Fix the \"parser\".\n\n  Keep the tests."
+	path := filepath.Join(t.TempDir(), "brief.md")
+	if err := os.WriteFile(path, []byte(brief+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(t.TempDir(), "empty.md")
+	if err := os.WriteFile(empty, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{"Should read the prompt from a file", []string{"session", "prompt", "sess-1", "--message-file", path}},
+		{"Should read the prompt from standard input", []string{"session", "prompt", "sess-1", "--message-file", "-"}},
+		{
+			"Should read the first message of a continued session from a file",
+			[]string{"session", "continue", "sess-src", "--agent", "b", "--message-file", path},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got string
+			deps := newWorkspaceTestDeps(t, repairingSourceReads(t, &stubClient{
+				getSessionOwnerFn:      deriveSourceOwner,
+				previewSessionDeriveFn: deriveSourcePreview(t),
+				sendSessionPromptFn: func(_ context.Context, _ string, request SessionPromptRequest) (SessionPromptRecord, error) {
+					got = request.Message
+					return SessionPromptRecord{Prompt: SessionPromptResultRecord{Status: "accepted"}}, nil
+				},
+				continueSessionFn: func(_ context.Context, _ SessionDeriveTarget, request SessionContinueRequest) (SessionDeriveRecord, error) {
+					got = request.Message
+					return continuedRecord(false), nil
+				},
+			}))
+			cmd := newRootCommand(deps)
+			cmd.SetIn(strings.NewReader(brief + "\n"))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(tt.args)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("command error = %v", err)
+			}
+			if got != brief {
+				t.Fatalf("message = %q, want %q", got, brief)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			"Should refuse a message argument with a message file",
+			[]string{"session", "prompt", "sess-1", "hello", "--message-file", path}, "not both",
+		},
+		{
+			"Should refuse a prompt without a message",
+			[]string{"session", "prompt", "sess-1"}, "or --message-file",
+		},
+		{
+			"Should refuse an empty message file",
+			[]string{"session", "prompt", "sess-1", "--message-file", empty}, "is empty",
+		},
+		{
+			"Should refuse two sources for the message of a continued session",
+			[]string{"session", "continue", "sess-src", "--agent", "b", "--message", "go", "--message-file", path},
+			"message message-file",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, &stubClient{}), tt.args...)
+			assertErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+func TestSessionRuntimeLanguage(t *testing.T) {
+	t.Run("Should keep the rejected speed and accepted tokens in localized errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseAgentSpeedFlag(" active ")
+		if err == nil || err.Error() != "cli: invalid --speed: speed \"active\" is invalid; expected normal or fast" {
+			t.Fatalf("original speed error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "--speed: velocidade \"active\" inválida. Use normal ou fast") {
+			t.Fatalf("localized speed error = %q", text)
+		}
+	})
+
+	t.Run("Should preserve the conflicting ACP option ID and flag names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseACPFlags([]string{"active=fast"}, []string{"active=true"})
+		if err == nil || !strings.Contains(err.Error(), "duplicate ACP option ID") {
+			t.Fatalf("original option error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "\"active\" se repete em --acp-option e --acp-toggle") {
+			t.Fatalf("localized option error = %q", text)
 		}
 	})
 }
@@ -900,6 +1216,104 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 	})
 }
 
+// Invariant: the create request names the session that creates the new one, and only that request does. The
+// lookups before it keep the access of the operator. Owner: session new.
+func TestSessionNewCreator(t *testing.T) {
+	t.Parallel()
+
+	managed := map[string]string{agentidentity.EnvSessionID: "sess-agent", agentidentity.EnvAgent: "coder"}
+	record := func(id string) SessionRecord {
+		agent := "coder"
+		if id == "sess-other" {
+			agent = "reviewer"
+		}
+		return SessionRecord{
+			ID: id, ProfileID: store.DefaultProfileID, AgentName: agent,
+			WorkspaceID: "ws_abc", State: session.StateActive,
+		}
+	}
+	run := func(
+		t *testing.T, env map[string]string, createErr error, extra ...string,
+	) (creator agentidentity.Credentials, err error) {
+		t.Helper()
+		refuseIdentity := func(ctx context.Context, read string) {
+			t.Helper()
+			if hasOriginCredentials(clientAgentCredentials(ctx)) {
+				t.Errorf("%s carries the creator identity", read)
+			}
+		}
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionFn: func(ctx context.Context, id string) (SessionRecord, error) {
+				refuseIdentity(ctx, "session lookup")
+				return record(id), nil
+			},
+			getWorkspaceFn: func(ctx context.Context, ref string) (WorkspaceDetailRecord, error) {
+				refuseIdentity(ctx, "workspace lookup")
+				return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: ref, RootDir: "/workspace/project"}}, nil
+			},
+			createSessionFn: func(ctx context.Context, _ CreateSessionRequest) (SessionRecord, error) {
+				creator = clientAgentCredentials(ctx)
+				return record("sess-new"), createErr
+			},
+		})
+		deps.getenv = func(key string) string { return env[key] }
+		args := append([]string{"session", "new", "--workspace", "ws_abc", "-o", "json"}, extra...)
+		_, _, err = executeRootCommand(t, deps, args...)
+		return creator, err
+	}
+
+	for _, tt := range []struct {
+		name  string
+		env   map[string]string
+		args  []string
+		want  agentidentity.Credentials
+		fault error
+	}{
+		{
+			name: "Should record the managed session for auto", env: managed, args: []string{"--from-session", "auto"},
+			want: agentidentity.Credentials{SessionID: "sess-agent", AgentName: "coder"},
+		},
+		{name: "Should record the operator outside a managed session"},
+		{name: "Should record the operator by default in a managed session", env: managed},
+		{name: "Should record the operator for none", env: managed, args: []string{"--from-session", "none"}},
+		{
+			name: "Should record a named session", env: managed, args: []string{"--from-session", "sess-other"},
+			want: agentidentity.Credentials{SessionID: "sess-other", AgentName: "reviewer"},
+		},
+		{
+			name: "Should refuse auto outside a managed session", args: []string{"--from-session", "auto"},
+			fault: errFromSessionAutoOutsideSession,
+		},
+		{
+			name: "Should refuse a blank creator", env: managed, args: []string{"--from-session", " "},
+			fault: errFromSessionBlank,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			creator, err := run(t, tt.env, nil, tt.args...)
+			if !errors.Is(err, tt.fault) {
+				t.Fatalf("session new error = %v, want %v", err, tt.fault)
+			}
+			if creator != tt.want {
+				t.Fatalf("creator = %+v, want %+v", creator, tt.want)
+			}
+		})
+	}
+
+	t.Run("Should name none when the daemon refuses the creator", func(t *testing.T) {
+		t.Parallel()
+		refusal := diagnosticspkg.NewStructuredError(contract.DiagnosticItem{
+			Code: contract.CodeIdentityStale, Title: "Agent identity error",
+			Message: "agent session identity is not active",
+		}, nil)
+		if _, err := run(t, managed, refusal); err == nil ||
+			!strings.Contains(err.Error(), "compozy session new --from-session none") {
+			t.Fatalf("refused creator error = %v, want the operator alternative", err)
+		}
+	})
+}
+
 func TestSessionNewRejectsRemovedFlags(t *testing.T) {
 	t.Parallel()
 
@@ -969,6 +1383,77 @@ func TestSessionNewRejectsRelativeCWD(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSessionFilterLanguage(t *testing.T) {
+	t.Run("Should retain rejected tokens, accepted values and the badge exit status", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "session", "list", "--badge", "not-a-badge")
+		if !errors.Is(err, session.ErrBadgeFilterInvalid) || cliExitCodeForError(err) != 65 {
+			t.Fatalf("badge failure = %v", err)
+		}
+		if text, ok := renderHumanExecutionError(
+			err,
+		); !ok || !strings.Contains(text, "indicador de sessão desconhecido") ||
+			!strings.Contains(text, "not-a-badge") ||
+			!strings.Contains(text, string(session.BadgeRunning)) {
+			t.Fatalf("localized badge failure = %q", text)
+		}
+	})
+
+	t.Run("Should display the same label code and translation for local and remote failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		local := store.LabelFailure("stale", nil)
+		remote := &daemonAPIError{
+			statusCode: 409,
+			payload:    contract.ErrorPayload{Code: local.Code, Error: local.Message},
+		}
+		for _, err := range []error{local, remote} {
+			if text, ok := renderHumanExecutionError(
+				err,
+			); !ok ||
+				!strings.Contains(text, "session_label_stale: Os rótulos mudaram.") {
+				t.Fatalf("localized label failure = %q", text)
+			}
+			if err.Error() != "session_label_stale: Labels changed. Reload and try again." {
+				t.Fatalf("original label failure = %v", err)
+			}
+		}
+	})
+}
+
+func TestSessionListLanguage(t *testing.T) {
+	t.Run("Should localize session state and dates but preserve names and machine values", func(t *testing.T) {
+		item := SessionRecord{
+			ID: "sess-x", Name: "active", AgentName: "running", State: session.StateActive,
+			Badge: session.BadgeWaitingForInput, CreatedAt: fixedTestNow, UpdatedAt: fixedTestNow,
+		}
+		now := func() time.Time { return fixedTestNow }
+		t.Setenv("COMPOZY_LANG", "")
+		original := sessionListToonRow(item)
+		status := sessionBundle(&item, now)
+		originalStatus, err := status.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		row := sessionListHumanRow(now)(item)
+		if row[2] != item.Name || row[3] != item.AgentName || row[6] != "ativa" || row[7] != "aguardando resposta" {
+			t.Fatalf("human session row = %q", row)
+		}
+		text, err := status.human()
+		if err != nil || !strings.Contains(text, fixedTestNow.UTC().Format("02/01/2006 15:04:05")) ||
+			!strings.Contains(text, "aguardando resposta") {
+			t.Fatalf("human status = %q, %v", text, err)
+		}
+		if got := sessionListToonRow(item); !reflect.DeepEqual(got, original) {
+			t.Fatalf("TOON session row = %q, want %q", got, original)
+		}
+		if got, err := status.toon(); err != nil || got != originalStatus {
+			t.Fatalf("TOON status = %q, %v, want %q", got, err, originalStatus)
+		}
+	})
 }
 
 func TestSessionListPassesServerOwnedPageFilters(t *testing.T) {
@@ -1186,6 +1671,33 @@ func TestSessionArchiveCommandsReturnUpdatedSession(t *testing.T) {
 // Invariant (#1924): --stopped archives a whole project through one request, prints the
 // response DTO unchanged with -o json, exits 1 when a thread failed, and refuses a session ID
 // or the single-session flags as usage errors (exit 2) before any request.
+func TestSessionHistoryLanguage(t *testing.T) {
+	t.Run(
+		"Should translate archive counts and skip reasons without changing workspace names or TOON",
+		func(t *testing.T) {
+			response := contract.SessionArchiveStoppedResponse{
+				DryRun: true, ArchivedThreadCount: 1, ArchivedSessionCount: 1234,
+				SkipCounts: map[string]int{"waiting_on_you": 2},
+			}
+			bundle := sessionArchiveStoppedBundle(response, "all projects")
+			t.Setenv("COMPOZY_LANG", "")
+			original, err := bundle.toon()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			text, err := bundle.human()
+			if err != nil || !strings.Contains(text, "1 conversa (1.234 sessões) em all projects.") ||
+				!strings.Contains(text, "2 aguardando sua resposta") {
+				t.Fatalf("archive preview = %q, %v", text, err)
+			}
+			if got, err := bundle.toon(); err != nil || got != original {
+				t.Fatalf("TOON archive preview = %q, %v, want %q", got, err, original)
+			}
+		},
+	)
+}
+
 func TestSessionArchiveStoppedCommand(t *testing.T) {
 	t.Parallel()
 
@@ -1464,7 +1976,10 @@ func TestSessionPinCommandsReturnUpdatedSession(t *testing.T) {
 				states = append(states, query.State)
 				return SessionListPage{}, nil
 			},
-			setSessionPinnedFn: func(_ context.Context, id string, pinned bool) (SessionRecord, error) {
+			setSessionPinnedFn: func(_ context.Context, workspace, id string, pinned bool) (SessionRecord, error) {
+				if (pinned && workspace != "@user") || (!pinned && workspace != "") {
+					t.Fatalf("pin=%v, workspace=%q", pinned, workspace)
+				}
 				calls = append(calls, pinned)
 				record := SessionRecord{
 					ID: id, AgentName: "coder", WorkspaceID: "ws-1", State: session.StateStopped,
@@ -1476,7 +1991,7 @@ func TestSessionPinCommandsReturnUpdatedSession(t *testing.T) {
 				return record, nil
 			},
 		})
-		output, _, err := executeRootCommand(t, deps, "session", "pin", "sess-1", "-o", "json")
+		output, _, err := executeRootCommand(t, deps, "session", "pin", "sess-1", "--workspace", "@user", "--json")
 		if err != nil {
 			t.Fatalf("executeRootCommand(session pin) error = %v", err)
 		}
@@ -2091,6 +2606,50 @@ func TestSessionListJSONLIncludesContinuationRecord(t *testing.T) {
 	})
 }
 
+func TestSessionTraceIncludesPageCursors(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, time.January, 15, 9, 0, 0, 0, time.UTC)
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		getSessionTraceFn: func(
+			context.Context, string, transcript.TraceQuery,
+		) (contract.SessionTraceResponse, error) {
+			return contract.SessionTraceResponse{
+				SessionID:  "sess-1",
+				Turns:      []transcript.TraceTurn{{TurnID: "turn-1", StartedAt: started}},
+				NextBefore: "cursor-older",
+				NextAfter:  "cursor-newer",
+				HasMore:    true,
+			}, nil
+		},
+	})
+	for _, tt := range []struct {
+		format string
+		want   []string
+	}{
+		{format: "human", want: []string{"turn-1", "Older Cursor", "cursor-older", "cursor-newer", "Has More"}},
+		{format: "toon", want: []string{"turn-1", "next_before", "cursor-older", "cursor-newer", "true"}},
+		{format: "jsonl", want: []string{
+			`"turn_id":"turn-1"`, `"type":"page"`, `"next_before":"cursor-older"`,
+			`"next_after":"cursor-newer"`, `"has_more":true`,
+		}},
+	} {
+		t.Run("Should show the cursors of the page as "+tt.format, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, _, err := executeRootCommand(t, deps, "session", "trace", "sess-1", "-o", tt.format)
+			if err != nil {
+				t.Fatalf("executeRootCommand(session trace %s) error = %v", tt.format, err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(stdout, want) {
+					t.Fatalf("session trace %s = %q, want %q", tt.format, stdout, want)
+				}
+			}
+		})
+	}
+}
+
 func TestSessionListProfileReadScope(t *testing.T) {
 	t.Parallel()
 
@@ -2266,8 +2825,56 @@ func TestSessionRepairPassesFlagsAndRendersJSON(t *testing.T) {
 	})
 }
 
+func TestSessionQuestionLanguage(t *testing.T) {
+	t.Run("Should keep original questions, choices and identifiers in localized output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionClarificationsBundle(ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
+			RequestID: "ask-1", Mode: toolspkg.ClarifyModeNonblocking, Question: "running",
+			Choices: []string{"yes", "no"}, Deadline: new(fixedTestNow),
+		}}})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "[Opcional] running") || !strings.Contains(text, "yes | no") ||
+			!strings.Contains(text, fixedTestNow.UTC().Format("02/01/2006")) {
+			t.Fatalf("pending questions = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "[Optional] running") ||
+			!strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("TOON pending questions = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the invalid choice and its parsing error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseClarifyChoiceSet("1,active")
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "use números em --choices") || !strings.Contains(text, "active") ||
+			errors.Unwrap(err) == nil {
+			t.Fatalf("invalid choice diagnostic = %q, %v", text, err)
+		}
+	})
+}
+
 func TestSessionClarifyPendingUsesLiveDaemonProjection(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should show every question and associate choices with the correct item", func(t *testing.T) {
+		t.Parallel()
+		bundle := sessionClarificationsBundle(ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
+			RequestID: "req-2", AgentName: "coder", Mode: toolspkg.ClarifyModeNonblocking,
+			Question: "Where?", Questions: []toolspkg.ClarifyItem{
+				{Question: "Where?", Description: "Enter a city."},
+				{Question: "When?", Choices: []string{"Now", "Later"}},
+			},
+		}}})
+		for _, render := range []func() (string, error){bundle.human, bundle.toon} {
+			output, err := render()
+			if err != nil || !strings.Contains(output, "[Optional] 1. Where?") ||
+				!strings.Contains(output, "Enter a city.") || !strings.Contains(output, "2. When?") ||
+				!strings.Contains(output, "2. Now | Later") {
+				t.Fatalf("pending questionnaire = %q, error = %v", output, err)
+			}
+		}
+	})
 
 	want := ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
 		RequestID: "req-1",
@@ -2436,6 +3043,151 @@ func TestSessionClarifyAnswerTranslatesOneBasedChoiceAtCLIBoundary(t *testing.T)
 	}
 }
 
+func TestSessionClarifyAnswerTranslatesOneBasedChoiceSetAtCLIBoundary(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		answerSessionClarificationFn: func(
+			_ context.Context,
+			sessionID string,
+			requestID string,
+			request ClarificationAnswerRequest,
+		) (ClarificationAnswerRecord, error) {
+			if sessionID != "sess-1" || requestID != "req-1" {
+				t.Fatalf("answer target = %q/%q, want sess-1/req-1", sessionID, requestID)
+			}
+			if request.ChoiceIndex != nil || !slices.Equal(request.ChoiceIndices, []int{0, 2, 4}) {
+				t.Fatalf("answer request = %#v, want zero-based indices [0 2 4]", request)
+			}
+			if request.Text != "" {
+				t.Fatalf("answer text = %q, want empty", request.Text)
+			}
+			return ClarificationAnswerRecord{
+				ChoiceIndices:  []int{0, 2, 4},
+				Outcome:        "answered",
+				RequestID:      requestID,
+				ResolvedAnswer: "One, Three, Five",
+			}, nil
+		},
+	})
+
+	stdout, _, err := executeRootCommand(
+		t,
+		deps,
+		"session",
+		sessionClarifyCommandUse,
+		"answer",
+		"sess-1",
+		"req-1",
+		"--choices",
+		"1,3,5",
+		"-o",
+		"json",
+	)
+	if err != nil {
+		t.Fatalf("executeRootCommand(session clarify answer) error = %v", err)
+	}
+	var got ClarificationAnswerRecord
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("json.Unmarshal(session clarify answer) error = %v", err)
+	}
+	if !slices.Equal(got.ChoiceIndices, []int{0, 2, 4}) || got.Outcome != "answered" {
+		t.Fatalf("clarification answer = %#v, want the marked set", got)
+	}
+}
+
+func TestSessionClarifyAnswerRendersTheChoiceSet(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		answerSessionClarificationFn: func(
+			_ context.Context,
+			_ string,
+			requestID string,
+			_ ClarificationAnswerRequest,
+		) (ClarificationAnswerRecord, error) {
+			return ClarificationAnswerRecord{
+				ChoiceIndices: []int{1, 3},
+				Outcome:       "answered",
+				RequestID:     requestID,
+			}, nil
+		},
+	})
+	stdout, _, err := executeRootCommand(
+		t,
+		deps,
+		"session",
+		sessionClarifyCommandUse,
+		"answer",
+		"sess-1",
+		"req-1",
+		"--choices",
+		"2,4",
+	)
+	if err != nil {
+		t.Fatalf("executeRootCommand(session clarify answer) error = %v", err)
+	}
+	if !strings.Contains(stdout, "2, 4") {
+		t.Fatalf("output = %q, want the rendered choice set", stdout)
+	}
+}
+
+func TestSessionClarifyAnswerSendsAChoiceSetWithCompanionText(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		answerSessionClarificationFn: func(
+			_ context.Context,
+			sessionID string,
+			requestID string,
+			request ClarificationAnswerRequest,
+		) (ClarificationAnswerRecord, error) {
+			if sessionID != "sess-1" || requestID != "req-1" {
+				t.Fatalf("answer target = %q/%q, want sess-1/req-1", sessionID, requestID)
+			}
+			if request.ChoiceIndex != nil || !slices.Equal(request.ChoiceIndices, []int{0, 2}) {
+				t.Fatalf("answer request = %#v, want zero-based indices [0 2]", request)
+			}
+			if request.Text != "and the docs" {
+				t.Fatalf("answer text = %q, want the companion text", request.Text)
+			}
+			return ClarificationAnswerRecord{
+				ChoiceIndices:  []int{0, 2},
+				Text:           "and the docs",
+				Outcome:        "answered",
+				RequestID:      requestID,
+				ResolvedAnswer: "One, Three\nand the docs",
+			}, nil
+		},
+	})
+
+	stdout, _, err := executeRootCommand(
+		t,
+		deps,
+		"session",
+		sessionClarifyCommandUse,
+		"answer",
+		"sess-1",
+		"req-1",
+		"--choices",
+		"1,3",
+		"--text",
+		"and the docs",
+		"-o",
+		"json",
+	)
+	if err != nil {
+		t.Fatalf("executeRootCommand(session clarify answer) error = %v", err)
+	}
+	var got ClarificationAnswerRecord
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("json.Unmarshal(session clarify answer) error = %v", err)
+	}
+	if !slices.Equal(got.ChoiceIndices, []int{0, 2}) || got.Text != "and the docs" {
+		t.Fatalf("clarification answer = %#v, want the marked set with its companion", got)
+	}
+}
+
 func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 	t.Parallel()
 
@@ -2446,12 +3198,17 @@ func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 	}{
 		{
 			name:    "Should reject a missing answer",
-			wantErr: "exactly one of --choice or --text is required",
+			wantErr: "exactly one of --choice, --choices or --text is required",
 		},
 		{
 			name:    "Should reject both answer forms",
 			args:    []string{"--choice", "1", "--text", "staging"},
-			wantErr: "exactly one of --choice or --text is required",
+			wantErr: "--choice cannot be combined with --choices or --text",
+		},
+		{
+			name:    "Should reject a choice set together with a single choice",
+			args:    []string{"--choice", "1", "--choices", "1,2"},
+			wantErr: "--choice cannot be combined with --choices or --text",
 		},
 		{
 			name:    "Should reject a zero choice",
@@ -2459,8 +3216,23 @@ func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 			wantErr: "--choice must be at least 1",
 		},
 		{
+			name:    "Should reject a non-numeric choice set",
+			args:    []string{"--choices", "1,x"},
+			wantErr: "--choices values must be numbers",
+		},
+		{
+			name:    "Should reject a zero in the choice set",
+			args:    []string{"--choices", "0,2"},
+			wantErr: "--choices values are one-based",
+		},
+		{
 			name:    "Should reject blank text",
 			args:    []string{"--text", "   "},
+			wantErr: "--text cannot be blank",
+		},
+		{
+			name:    "Should reject blank companion text with a choice set",
+			args:    []string{"--choices", "1,2", "--text", "   "},
 			wantErr: "--text cannot be blank",
 		},
 	}
@@ -2672,6 +3444,141 @@ func TestSessionHistoryUsesCursorFlags(t *testing.T) {
 	})
 }
 
+func TestSessionPanelReadLanguage(t *testing.T) {
+	t.Run(
+		"Should render host facts from typed blocks and keep authored text and machine output intact",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			tree := &protocol.Panel{Blocks: []protocol.PanelBlock{
+				{
+					Type: "stage_track", Title: "Failed",
+					Stages: []protocol.PanelStage{{Label: "active", Status: "running", Progress: new(0.125)}},
+				},
+				{
+					Type:   "branch_graph",
+					Branch: "running",
+					Commits: []protocol.PanelCommit{
+						{Title: "pending", Status: "landed", Files: new(1), Added: new(1234)},
+					},
+				},
+				{
+					Type: "text", Text: "Session unavailable",
+					Attention: &protocol.PanelAttention{
+						Pending: []protocol.PanelAttentionItem{
+							{Text: "active", Choices: []string{"user", "agent"}},
+						},
+						UnavailableSessions: 2,
+					},
+				},
+			}}
+			wire := sessionpanel.TextFormat{}.Render(tree)
+			value := sessionpanel.PanelReadResponse{Text: wire, Tree: tree}
+			text := humanSessionPanelText(value)
+			for _, want := range []string{
+				"Failed\nactive · em execução",
+				"Progresso: 12,5%", //nolint:misspell // pt-BR catalog text
+				"running\npending · integrado",
+				"1 arquivo · 1.234 adições", "Session unavailable\nactive\nOpções: user, agent", "2 sessões estão indisponíveis.",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in %q", want, text)
+				}
+			}
+			if value.Text != wire || (sessionpanel.TextFormat{}).Render(tree) != wire ||
+				!strings.Contains(wire, "Progress: 12.5%") || !strings.Contains(wire, "1 files · 1234 added") {
+				t.Fatalf("panel wire text changed to %q", value.Text)
+			}
+		},
+	)
+
+	t.Run("Should print the command of a graph pair in the active language", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text := humanSessionPanelText(
+			sessionpanel.PanelReadResponse{Tree: &protocol.Panel{Blocks: []protocol.PanelBlock{{
+				Type:  "graph",
+				Nodes: []protocol.PanelNode{{ID: "api", Title: "api"}, {ID: "lead", Title: "lead"}},
+				Edges: []protocol.PanelEdge{{From: "api", To: "lead", Weight: 1, Part: "talk:sw_1:api:lead"}},
+			}}}},
+		)
+		if want := "api\nlead\napi – lead\nMais: --part 'talk:sw_1:api:lead'"; text != want {
+			t.Fatalf("graph text = %q, want %q", text, want)
+		}
+	})
+
+	t.Run("Should keep text supplied without a typed tree", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		value := sessionpanel.PanelReadResponse{Text: "Session unavailable"}
+		if got := humanSessionPanelText(value); got != value.Text {
+			t.Fatalf("plain text changed to %q", got)
+		}
+	})
+}
+
+func TestSessionPanelLanguage(t *testing.T) {
+	t.Run("Should keep extension titles and translate the human health flag", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		panel := sessionpanel.PanelDescriptor{ID: "ext.ops.active", Title: "active", Extension: "ops", Healthy: true}
+		if row := OutputHuman.sessionPanelRow(
+			panel,
+		); !slices.Equal(
+			row,
+			[]string{"ext.ops.active", "active", "ops", "sim"},
+		) {
+			t.Fatalf("localized panel = %q", row)
+		}
+		if row := OutputToon.sessionPanelRow(panel); row[3] != "true" {
+			t.Fatalf("TOON panel = %q", row)
+		}
+	})
+
+	t.Run("Should keep the structured panel error and localize only host templates", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const body = `{"error":{"code":"panel_not_found","message":"session active has no panel \"ext.ops.active\""}}`
+		err := readAPIErrorBody(404, "404 Not Found", []byte(body))
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "panel_not_found: a sessão active não tem o painel \"ext.ops.active\"") ||
+			!strings.Contains(err.Error(), "has no panel") {
+			t.Fatalf("panel error = %q, %v", message, err)
+		}
+		failure := sessionpanel.PanelError{Code: "panel_failed", Message: "active"}
+		if got := sessionPanelMessage(failure); got != failure.Message {
+			t.Fatalf("extension diagnostic changed to %q", got)
+		}
+	})
+}
+
+func TestSessionCommandsLanguage(t *testing.T) {
+	t.Run("Should translate builtins and preserve matching external descriptions and IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const description = "Create a new session in a worktree."
+		bundle := sessionCommandsBundle(SessionCommandsRecord{Commands: []contract.SessionCommandPayload{
+			{
+				CanonicalToken: "/worktree", Description: description, Lane: cliBuiltinKey,
+				Source: contract.SessionCommandSource{Kind: cliBuiltinKey, Scope: "session"},
+			},
+			{
+				CanonicalToken: "/ops:review", Description: description, Lane: "skill",
+				Source: contract.SessionCommandSource{Kind: "extension", ID: "active", Scope: "profile"},
+			},
+		}})
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"/worktree", "Crie uma sessão em uma worktree.", "/ops:review", description, "extensão:active", "perfil",
+		} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %s", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || strings.Count(toon, description) != 2 || !strings.Contains(toon, "extension:active") {
+			t.Fatalf("TOON commands = %q, %v", toon, err)
+		}
+	})
+}
+
 func TestSessionCommandsRendersUnifiedCatalog(t *testing.T) {
 	t.Parallel()
 	t.Run("Should render the unified command catalog", func(t *testing.T) {
@@ -2707,6 +3614,34 @@ func TestSessionCommandsRendersUnifiedCatalog(t *testing.T) {
 			decoded.Commands[0].CanonicalToken != "/ops:review" ||
 			decoded.Commands[0].Source.Key != "ops" {
 			t.Fatalf("decoded commands = %#v", decoded)
+		}
+	})
+}
+
+func TestSessionLifecycleLanguage(t *testing.T) {
+	t.Run("Should localize elapsed time and retain wait state identifiers in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionWaitBundle(SessionWaitRecord{State: "idle", WaitedMS: 1500, SessionID: "running"})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "ociosa") || !strings.Contains(text, "1,5s") ||
+			!strings.Contains(text, "running") {
+			t.Fatalf("session wait output = %q, %v", text, err)
+		}
+		if toon, err := bundle.toon(); err != nil || !strings.Contains(toon, "idle") ||
+			!strings.Contains(toon, "1500") {
+			t.Fatalf("session wait TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should retain both wait errors and accepted values in localized diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := normalizeSessionWaitUntil([]string{"sleeping"})
+		if !errors.Is(err, session.ErrWaitValidation) || !errors.Is(err, session.ErrWaitStateInvalid) {
+			t.Fatalf("wait state error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(withCommandExitCode(sessionWaitExitInvalid, err))
+		if !ok || !strings.Contains(text, "estado de sessão desconhecido") ||
+			!strings.Contains(text, "sleeping") || !strings.Contains(text, "waiting-for-input") {
+			t.Fatalf("invalid state diagnostic = %q", text)
 		}
 	})
 }
@@ -3173,6 +4108,39 @@ func TestSessionStatusReturnsHealthStatus(t *testing.T) {
 	}
 }
 
+func TestSessionUsageLanguage(t *testing.T) {
+	t.Run("Should preserve cost precision and currency while localizing token counts", func(t *testing.T) {
+		record := SessionUsageRecord{
+			TotalCost: new(0.000123), CostCurrency: "USD", CostStatus: "estimated", TotalTokens: new(int64(12345)),
+			Context: contract.SessionContextPayload{
+				State: contract.SessionContextStateReported, Used: new(int64(1250)), Size: new(int64(5000)),
+				Injected: &contract.SessionContextInjectedPayload{Rows: []contract.SessionContextRowPayload{{
+					Key: "attachment", Name: "active", Kind: "binary", Bytes: 1234, DeliveredTurnID: "turn-x",
+				}}},
+			},
+		}
+		t.Setenv("COMPOZY_LANG", "")
+		bundle := sessionUsageBundle(record)
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"USD 0,000123 (estimativa)", "12.345", "1.250 / 5.000", "1.234 B", "active"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("session usage = %q, want %q", text, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("TOON usage = %q, %v, want %q", got, err, before)
+		}
+	})
+}
+
 func TestSessionUsageCommandPreservesCostProvenance(t *testing.T) {
 	t.Parallel()
 	t.Run("Should render reported context cache totals and byte-only attribution", func(t *testing.T) {
@@ -3509,6 +4477,49 @@ func TestSessionResumeReturnsSessionRecord(t *testing.T) {
 	}
 }
 
+func TestSessionAttachmentLanguage(t *testing.T) {
+	t.Run("Should keep the attachment name and machine dimensions intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionAttachmentBundle(SessionAttachmentRecord{
+			Name: "active", Kind: contract.PromptAttachmentKindImage, Bytes: 1536, Width: 1280, Height: 1024,
+			CreatedAt: fixedTestNow,
+		})
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"active", "imagem", "1.536", "1.280", "1.024", fixedTestNow.UTC().Format("02/01/2006")} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in attachment %q", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "image") || !strings.Contains(toon, "1280") ||
+			!strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("TOON attachment = %q, %v", toon, err)
+		}
+	})
+
+	t.Run("Should retain the read and close causes in a localized upload error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("failed")
+		joined := errors.Join(
+			wrapSessionAttachmentReadError("file", cause),
+			wrapSessionAttachmentFileCloseError("file", io.EOF),
+		)
+		err := cleanupSessionAttachmentUpload("file", nil, joined, nil)
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "ler o anexo \"file\" da sessão: failed") ||
+			!strings.Contains(message, "fechar o anexo \"file\" da sessão: EOF") ||
+			!strings.Contains(
+				err.Error(),
+				"read session attachment",
+			) || !errors.Is(err, cause) || !errors.Is(err, io.EOF) {
+			t.Fatalf("upload error = %q, %v", message, err)
+		}
+	})
+}
+
 func TestSessionAttachmentsUploadRendersAttachmentPayload(t *testing.T) {
 	t.Parallel()
 
@@ -3644,6 +4655,31 @@ func TestSessionPromptRendersReturnedEvents(t *testing.T) {
 	if len(decoded) != 1 || decoded[0].Text != "hello back" {
 		t.Fatalf("decoded = %#v, want one agent event", decoded)
 	}
+}
+
+func TestSessionGoalLanguage(t *testing.T) {
+	t.Run("Should localize Goal results from commands and prompts without modifying the objective", func(t *testing.T) {
+		result := contract.GoalCommandResult{
+			Outcome: contract.GoalOutcomePaused, ReasonCode: new(contract.GoalReasonWaitTimeout),
+			Snapshot: &contract.GoalSnapshot{Status: "paused", Objective: "started", TurnsUsed: 2, TurnLimit: 1200},
+		}
+		for _, bundle := range []outputBundle{sessionGoalBundle(result), goalCommandBundle(SessionPromptResultRecord{}, result)} {
+			t.Setenv("COMPOZY_LANG", "")
+			before, err := bundle.toon()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			text, err := bundle.human()
+			if err != nil || !strings.Contains(text, "pausada") || !strings.Contains(text, "started") ||
+				!strings.Contains(text, "tempo de espera esgotado") || !strings.Contains(text, "2/1.200") {
+				t.Fatalf("Goal output = %q, %v", text, err)
+			}
+			if got, err := bundle.toon(); err != nil || got != before {
+				t.Fatalf("Goal TOON = %q, %v, want %q", got, err, before)
+			}
+		}
+	})
 }
 
 func TestSessionPromptRendersStructuredGoalResult(t *testing.T) {
@@ -4083,6 +5119,42 @@ func TestSessionPromptBusyInputActions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSessionInputLanguage(t *testing.T) {
+	t.Run("Should translate queue status without changing user text or the sender title", func(t *testing.T) {
+		bundle := sessionInputListBundle(SessionInputListRecord{Inputs: []SessionInputRecord{
+			{ID: "input-1", Status: "queued", Text: "running", EnqueuedAt: fixedTestNow},
+			{ID: "input-2", Origin: &contract.PromptOriginMeta{SessionID: "sess-1", TitleAtSend: "you"}},
+		}})
+		t.Setenv("COMPOZY_LANG", "")
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"você", "you (sess-1)", "running", "na fila", fixedTestNow.UTC().Format("02/01/2006")} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("queue output = %q, want %q", text, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("TOON queue = %q, %v, want %q", got, err, before)
+		}
+	})
+	t.Run("Should keep the original argument in a localized cursor error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateSessionEventCursorFlags(0, -3)
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "Valor recebido: -3") ||
+			err.Error() != "cli: --after must be zero or positive: -3" {
+			t.Fatalf("cursor error = %q, %v", text, err)
+		}
+	})
 }
 
 func TestSessionInputCommands(t *testing.T) {
@@ -4754,6 +5826,50 @@ func TestSessionBundleRendersProviderInHumanAndToon(t *testing.T) {
 	}
 }
 
+func TestSessionNavigationLanguage(t *testing.T) {
+	t.Run("Should localize search roles and truncation without changing cursors or snippets", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionSearchBundle(contract.SessionTranscriptSearchResponse{
+			Matches: []transcript.SearchMatch{
+				{Sequence: 1234, TurnID: "active", Role: "assistant", Snippet: "running"},
+			},
+			Truncated: true,
+		})
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Busca na sessão", "--limit", "1234", "active", "assistente", "running"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %s", want, text)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "assistant") {
+			t.Fatalf("TOON search = %q, %v", toon, err)
+		}
+	})
+
+	t.Run("Should localize only the displayed time in the transcript outline", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		entry := transcript.OutlineEntry{
+			Sequence:     1234,
+			TurnID:       "active",
+			At:           fixedTestNow,
+			Preview:      "user",
+			ReplyPreview: "assistant",
+		}
+		want := []string{"1234", "active", fixedTestNow.UTC().Format("02/01/2006 15:04:05 -07:00"), "user", "assistant"}
+		if got := OutputHuman.sessionOutlineRow(entry); !slices.Equal(got, want) {
+			t.Fatalf("outline row = %q", got)
+		}
+		want[2] = fixedTestNow.UTC().Format(time.RFC3339)
+		if got := OutputToon.sessionOutlineRow(entry); !slices.Equal(got, want) {
+			t.Fatalf("TOON outline = %q", got)
+		}
+	})
+}
+
 // Invariant IT-040: CLI navigation preserves query bounds and shared JSON envelopes.
 // Owner: CLI session commands; canonical session_test.go suite.
 func TestSessionNavigationCommands(t *testing.T) {
@@ -4840,6 +5956,189 @@ func TestSessionNavigationCommands(t *testing.T) {
 			t.Fatalf("outline JSON = %s", stdout)
 		}
 	})
+	t.Run("Should print the state of the text index for status and rebuild", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionSearchIndexFn: func(context.Context) (contract.SessionSearchIndexStatus, error) {
+				return contract.SessionSearchIndexStatus{
+					State: contract.SessionSearchIndexReady, IndexedSessions: 4, TotalSessions: 4, SizeBytes: 2048,
+				}, nil
+			},
+			rebuildSessionSearchIndexFn: func(context.Context) (contract.SessionSearchIndexStatus, error) {
+				return contract.SessionSearchIndexStatus{
+					State: contract.SessionSearchIndexBuilding, TotalSessions: 4,
+				}, nil
+			},
+		})
+		for action, want := range map[string]contract.SessionSearchIndexStatus{
+			"status": {
+				State: contract.SessionSearchIndexReady, IndexedSessions: 4, TotalSessions: 4, SizeBytes: 2048,
+			},
+			"rebuild": {State: contract.SessionSearchIndexBuilding, TotalSessions: 4},
+		} {
+			stdout, _, err := executeRootCommand(t, deps, "session", "search-index", action, "-o", "json")
+			if err != nil {
+				t.Fatalf("search-index %s error = %v", action, err)
+			}
+			var got contract.SessionSearchIndexStatus
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Fatalf("search-index %s = %#v, want %#v", action, got, want)
+			}
+		}
+	})
+	t.Run("Should forward the match mode only when the person selects one", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			args []string
+			want transcript.SearchMatchMode
+		}{
+			{args: nil, want: transcript.SearchMatchLiteral},
+			{args: []string{"--match", "words"}, want: transcript.SearchMatchWords},
+		} {
+			var got transcript.SearchQuery
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				searchSessionTranscriptFn: func(
+					_ context.Context, _ string, query transcript.SearchQuery,
+				) (contract.SessionTranscriptSearchResponse, error) {
+					got = query
+					return contract.SessionTranscriptSearchResponse{}, nil
+				},
+			})
+			args := append([]string{"session", "search", "sess-1", "flaky playwright", "-o", "json"}, tc.args...)
+			if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+				t.Fatalf("%v error = %v", args, err)
+			}
+			if got.Match != tc.want || got.Limit != 200 || got.Query != "flaky playwright" {
+				t.Fatalf("%v query = %+v, want match %q and limit 200", args, got, tc.want)
+			}
+		}
+	})
+	t.Run("Should search every session and keep the answer in JSON", func(t *testing.T) {
+		t.Parallel()
+		answer := sessionSearchAnswer()
+		for _, tc := range []struct {
+			name string
+			args []string
+			want SessionSearchAllQuery
+		}{
+			{
+				name: "defaults",
+				want: SessionSearchAllQuery{Archive: "include", Later: "include", Limit: 20},
+			},
+			{
+				name: "selected scope",
+				args: []string{"--workspace", "ws-a", "--archive", "exclude", "--later", "only", "--limit", "50"},
+				want: SessionSearchAllQuery{Workspace: "ws-a", Archive: "exclude", Later: "only", Limit: 50},
+			},
+			{
+				name: "every project",
+				args: []string{"--all-workspaces", "--limit", "1"},
+				want: SessionSearchAllQuery{Archive: "include", Later: "include", Limit: 1},
+			},
+		} {
+			var got SessionSearchAllQuery
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				searchSessionsFn: func(
+					_ context.Context, query SessionSearchAllQuery,
+				) (contract.SessionSearchResponse, error) {
+					got = query
+					return answer, nil
+				},
+			})
+			tc.want.Text = "flaky playwright"
+			if tc.name == "defaults" {
+				current, err := deps.getwd()
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.want.Workspace = current
+			}
+			args := append([]string{"session", "search", "--all", "flaky playwright", "-o", "json"}, tc.args...)
+			stdout, _, err := executeRootCommand(t, deps, args...)
+			if err != nil {
+				t.Fatalf("%s error = %v", tc.name, err)
+			}
+			if got != tc.want {
+				t.Fatalf("%s query = %+v, want %+v", tc.name, got, tc.want)
+			}
+			var printed, want any
+			encoded, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(
+				json.Unmarshal([]byte(stdout), &printed),
+				json.Unmarshal(encoded, &want),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(printed, want) {
+				t.Fatalf("%s JSON = %s, want the answer without changes: %s", tc.name, stdout, encoded)
+			}
+		}
+	})
+	t.Run("Should print the author, the date and the text of each match", func(t *testing.T) {
+		t.Parallel()
+		answer := sessionSearchAnswer()
+		answer.Query.Filters = []contract.SessionSearchFilter{
+			{Key: "before", Value: "yesterdayish", Status: contract.SessionSearchFilterInvalidValue},
+			{Key: "project", Value: "nope", Status: contract.SessionSearchFilterUnknownValue},
+		}
+		answer.Index.State = contract.SessionSearchIndexBuilding
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			searchSessionsFn: func(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error) {
+				return answer, nil
+			},
+			listWorkspacesFn: func(context.Context) ([]WorkspaceRecord, error) {
+				return []WorkspaceRecord{{ID: "ws-a", Name: "storefront"}}, nil
+			},
+		})
+		stdout, _, err := executeRootCommand(t, deps, "session", "search", "--all", "flaky playwright")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"3 sessions", "3 messages", "sess-title", "sess-text", "storefront", "archived",
+			"reviewer · Apr 02 · flaky playwright again", "You · Apr 02 · the flaky playwright run", "2 of 5 sessions",
+			"edit ×3 · Apr 02 · web/playwright.config.ts", "before:yesterdayish", "YYYY-MM-DD", "project:nope",
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("output has no %q:\n%s", want, stdout)
+			}
+		}
+	})
+	t.Run("Should refuse the arguments of the other search form", func(t *testing.T) {
+		t.Parallel()
+		const usage = "session search --all <query>"
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"needle"}, usage},
+			{[]string{"sess-1", "needle", "again"}, usage},
+			{[]string{"--all"}, usage},
+			{[]string{"--all", "sess-1", "needle"}, usage},
+			{[]string{"--all", "needle", "--match", "words"}, "--match"},
+			{[]string{"--all", "needle", "--limit", "51"}, "--limit"},
+			{[]string{"--all", "needle", "--limit", "0"}, "--limit"},
+			{[]string{"--all", "needle", "--archive", "all"}, "--archive"},
+			{[]string{"sess-1", "needle", "--archive", "only"}, "--archive requires --all"},
+			{[]string{"sess-1", "needle", "--later", "only"}, "--later requires --all"},
+			{[]string{"sess-1", "needle", "--workspace", "ws-a"}, "--workspace requires --all"},
+			{[]string{"sess-1", "needle", "--all-workspaces"}, "--all-workspaces requires --all"},
+			{[]string{"sess-1", "needle", "--all-profiles"}, "--all-profiles requires --all"},
+		} {
+			args := append([]string{"session", "search"}, tc.args...)
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, &stubClient{}), args...)
+			failure, ok := errors.AsType[*commandExitError](err)
+			if !ok || failure.cliExitCode() != 2 || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%v error = %v, want a usage error with %q", args, err, tc.want)
+			}
+		}
+	})
 	t.Run("Should refuse invalid search bounds before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		for _, args := range [][]string{{"session", "search", "sess-1", " "}, {"session", "search", "sess-1", "x", "--limit", "1001"}, {"session", "search", "sess-1", "x", "--limit", "-1"}} {
@@ -4848,6 +6147,67 @@ func TestSessionNavigationCommands(t *testing.T) {
 			}
 		}
 	})
+}
+
+// sessionSearchAnswer has one session in each group.
+func sessionSearchAnswer() contract.SessionSearchResponse {
+	const snippet = "the flaky playwright run"
+	return contract.SessionSearchResponse{
+		Query: contract.SessionSearchQuery{
+			Terms:   []contract.SessionSearchTerm{{Text: "flaky"}, {Text: "playwright"}},
+			Filters: []contract.SessionSearchFilter{},
+		},
+		Sessions: []contract.SessionSearchSessionResult{{
+			Session: contract.SessionPayload{
+				ID: "sess-title", Name: "Flaky playwright", AgentName: "coder", WorkspaceID: "ws-a",
+				State: session.StateStopped, ArchivedAt: new(fixedTestNow),
+			},
+			TitleSegments: []contract.SessionSearchSegment{{Text: "Flaky playwright", Hit: true}},
+			Match: &contract.SessionSearchMatch{
+				SessionID: "sess-child", SessionTitle: "Review", AgentName: "reviewer", Sequence: 3,
+				Author: contract.SessionSearchAuthorAgent, At: fixedTestNow.Add(-24 * time.Hour),
+				Snippet:  "flaky playwright again",
+				Segments: []contract.SessionSearchSegment{{Text: "flaky playwright", Hit: true}, {Text: " again"}},
+			},
+			MatchCount: 1, Score: 3000,
+		}},
+		Messages: []contract.SessionSearchMessageResult{{
+			Session: contract.SessionPayload{
+				ID: "sess-text", Name: "Tests", AgentName: "coder", WorkspaceID: "ws-a", State: session.StateActive,
+			},
+			Match: contract.SessionSearchMatch{
+				SessionID: "sess-text",
+				Sequence:  7,
+				Author:    contract.SessionSearchAuthorOperator,
+				At:        fixedTestNow.Add(-24 * time.Hour),
+				Snippet:   snippet,
+				Segments: []contract.SessionSearchSegment{
+					{Text: "the "},
+					{Text: "flaky playwright", Hit: true},
+					{Text: " run"},
+				},
+			},
+			MatchCount: 2, Score: 203,
+		}},
+		Targets: []contract.SessionSearchTargetResult{{
+			Session: contract.SessionPayload{
+				ID: "sess-file", Name: "Config", AgentName: "coder", WorkspaceID: "ws-a", State: session.StateStopped,
+			},
+			Match: contract.SessionSearchTargetMatch{
+				SessionID: "sess-file",
+				Kind:      contract.SessionSearchTargetFile,
+				Action:    contract.SessionSearchTargetEdit,
+				Target:    "web/playwright.config.ts",
+				Uses:      3,
+				Sequence:  11,
+				At:        fixedTestNow.Add(-24 * time.Hour),
+			},
+			MatchCount: 1, Score: 1.1,
+		}},
+		Index: contract.SessionSearchIndexSummary{
+			State: contract.SessionSearchIndexReady, IndexedSessions: 2, TotalSessions: 5,
+		},
+	}
 }
 
 func continuedRecord(replayed bool) SessionDeriveRecord {
@@ -4898,6 +6258,31 @@ func repairingSourceReads(t *testing.T, client *stubClient) *stubClient {
 		return SessionTranscriptRecord{}, errors.New("repairing read")
 	}
 	return client
+}
+
+func TestSessionDeriveLanguage(t *testing.T) {
+	t.Run("Should localize replay counts and preserve source metadata and TOON", func(t *testing.T) {
+		record := continuedRecord(true)
+		record.Derived.OriginAgentName = "deleted"
+		record.Derived.ReplayMessageCount = new(1)
+		record.Derived.ReplayBytes = new(1536)
+		record.Derived.OmittedCount = 1234
+		bundle := sessionDeriveBundle(&record)
+		t.Setenv("COMPOZY_LANG", "")
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "sess-src (deleted)") ||
+			!strings.Contains(text, "1 mensagem · 1,5 KiB · 1.234 mensagens anteriores omitidas") {
+			t.Fatalf("human continuation = %q, %v", text, err)
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("TOON continuation = %q, %v, want %q", got, err, before)
+		}
+	})
 }
 
 func TestSessionContinueCommand(t *testing.T) {
@@ -5378,6 +6763,21 @@ func (c compactEventStreamClient) StreamSessionEvents(
 	return c.stream(ctx, id, query, lastID, handler)
 }
 
+func TestSessionCompactLanguage(t *testing.T) {
+	t.Run("Should distinguish the turn outcome from the compaction outcome", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionCompactBundle(sessionCompactOutcome{Command: "compact", Outcome: "turn_failed"})
+		text, err := bundle.human()
+		if err != nil || text != "Falha no turno de compactação" {
+			t.Fatalf("compaction message = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "turn_failed") || !strings.Contains(toon, "compact") {
+			t.Fatalf("compaction TOON = %q, %v", toon, err)
+		}
+	})
+}
+
 // The CLI waits for its own turn's terminal event even after observing compaction completion.
 func TestWaitSessionCompaction(t *testing.T) {
 	t.Parallel()
@@ -5449,6 +6849,26 @@ func TestWaitSessionCompaction(t *testing.T) {
 }
 
 // UT-046/UT-047: session subagent commands preserve documented output and errors.
+func TestSubagentLanguage(t *testing.T) {
+	t.Run("Should translate the child activity and preserve titles, branches and result text", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		row := subagentCLIRecord()
+		row.Title, row.Status, row.WorkState = "active", "completed", "result_available"
+		row.ChildSessionID, row.ChildActivity, row.Result = new("child-1"), "idle", new("running")
+		row.Worktree = &contract.SubagentWorktreePayload{Branch: "waiting", CommitsAhead: new(1)}
+		text := subagentDetails(row, fixedTestNow)
+		for _, want := range []string{"active", "concluído", "resultado disponível", "child-1 (ociosa)",
+			"waiting · 1 commit à frente", "running"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("subagent = %q, want %q", text, want)
+			}
+		}
+		if toon := subagentToon(row); !strings.Contains(toon, "completed") || !strings.Contains(toon, "running") {
+			t.Fatalf("subagent TOON = %q", toon)
+		}
+	})
+}
+
 func TestSubagentCommands(t *testing.T) {
 	t.Parallel()
 	t.Run("Should render isolated checkout facts and unknown pull request UT-036", func(t *testing.T) {
@@ -5844,6 +7264,42 @@ func (s *sessionLayoutStubClient) ReorderSessions(
 	), nil
 }
 
+func TestSessionOrganizationLanguage(t *testing.T) {
+	t.Run("Should keep label names, group names and cursors intact in localized rows", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		catalog := store.SessionLabelCatalog{
+			Revision: "rev",
+			Groups:   []store.SessionLabelGroup{{ID: "group", Name: "single", Mode: "multiple"}},
+			Labels:   []store.SessionLabel{{ID: "id", Name: "active", Color: "blue"}},
+			Page:     &store.SessionLabelPage{HasMore: true, NextCursor: "unknown"},
+		}
+		want := []string{
+			"rev",
+			"single  seleção múltipla  group",
+			"Sem grupo  active  blue  id",
+			"Próximo cursor  unknown",
+		}
+		if got := OutputHuman.sessionLabelCatalogLines(catalog); !slices.Equal(got, want) {
+			t.Fatalf("localized catalog = %q", got)
+		}
+		want = []string{"rev", "single  multiple  group", "Ungrouped  active  blue  id", "Next cursor  unknown"}
+		if got := OutputToon.sessionLabelCatalogLines(catalog); !slices.Equal(got, want) {
+			t.Fatalf("TOON catalog = %q", got)
+		}
+	})
+
+	t.Run("Should group folder counts only in human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		folder := contract.SessionFolderPayload{ID: "1234", Name: "single", Position: 1, SessionCount: 1234}
+		if got := OutputHuman.sessionFolderRow(folder); !slices.Equal(got, []string{"1234", "single", "1", "1.234"}) {
+			t.Fatalf("localized folder = %q", got)
+		}
+		if got := OutputToon.sessionFolderRow(folder); got[3] != "1234" {
+			t.Fatalf("TOON folder = %q", got)
+		}
+	})
+}
+
 func TestSessionLayoutCommands(t *testing.T) {
 	t.Parallel()
 
@@ -5917,6 +7373,44 @@ func TestSessionListAllProjectsColumn(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSessionListTerminalColumns(t *testing.T) {
+	t.Parallel()
+	for _, wide := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should select the columns of a terminal with wide %t", wide), func(t *testing.T) {
+			t.Parallel()
+			cmd := &cobra.Command{}
+			addWideTableFlag(cmd)
+			if err := cmd.Flags().Set(wideTableFlagName, strconv.FormatBool(wide)); err != nil {
+				t.Fatal(err)
+			}
+			bundle := sessionListBundle(
+				SessionListPage{
+					Sessions: []SessionRecord{
+						{ID: "sess-child", Name: "Fix the build", ProfileName: "work", Branch: "main"},
+					},
+					Ancestors: []SessionRecord{{ID: "sess-parent", ProfileName: "work"}},
+				},
+				func() time.Time { return fixedTestNow },
+			)
+			bundle.fitTable(cmd, 100)
+			human, err := bundle.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"sess-child", "Fix the build", "sess-parent"} {
+				if !strings.Contains(human, want) {
+					t.Fatalf("output lacks %q:\n%s", want, human)
+				}
+			}
+			for _, column := range []string{"Profile", "BRANCH", "REVIEW"} {
+				if strings.Contains(human, column) != wide {
+					t.Fatalf("output shows column %q = %t, want %t:\n%s", column, !wide, wide, human)
+				}
+			}
+		})
+	}
 }
 
 // Invariant: PR reads use the cached session projection and refresh explicitly invokes the forge route.
@@ -6086,6 +7580,24 @@ func TestSessionLifecycleProcessPolicy(t *testing.T) {
 	}
 }
 
+func TestSessionProcessLanguage(t *testing.T) {
+	t.Run("Should keep the exact stop arguments and command in localized process lists", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		process := contract.SessionProcessPayload{
+			PID: 12345, StartedAt: fixedTestNow.Add(321 * time.Nanosecond), Kind: "background",
+			Command: "running", Ports: []int{12345},
+		}
+		row := OutputHuman.sessionProcessRow(process)
+		if row[0] != "12345" || row[1] != "em segundo plano" || row[2] != process.Command ||
+			row[3] != "12345" || row[4] != process.StartedAt.Format(time.RFC3339Nano) {
+			t.Fatalf("process row = %q", row)
+		}
+		if toon := OutputToon.sessionProcessRow(process); toon[1] != "background" || toon[4] != row[4] {
+			t.Fatalf("TOON process row = %q", toon)
+		}
+	})
+}
+
 // Invariant: an unsupported host cannot report successful CLI termination.
 // Owning layer/canonical suite: CLI session command exit status.
 func TestSessionProcessStopUnsupported(t *testing.T) {
@@ -6166,6 +7678,29 @@ func TestSessionPendingDescendants(t *testing.T) {
 		if err != nil || !strings.Contains(toon, "child") ||
 			!strings.Contains(toon, expiresAt.UTC().Format(time.RFC3339)) {
 			t.Fatalf("pending toon = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestSessionChangesLanguage(t *testing.T) {
+	t.Run("Should localize the summary and keep paths and patches intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := sessionChangesRecord{
+			Truncated: true, Totals: contract.ChangeTotalsPayload{Files: 1, Additions: 1234, Partial: true},
+			Files: []contract.FileChangePayload{{Path: "active", Status: "modified", Generated: true}},
+			Patches: []contract.ChangePatchPayload{
+				{Path: "active", Patch: "diff --git a/active b/active\n+running\n"},
+				{Path: "unknown"},
+			},
+		}
+		report := sessionChangesTable(record)
+		for _, want := range []string{
+			"active (gerado)", "Resumo limitado a 1 arquivo.", "Os totais indicam os valores mínimos.",
+			"1 arquivo alterado, +1.234 −0", record.Patches[0].Patch, "unknown (patch indisponível)",
+		} {
+			if !strings.Contains(report, want) {
+				t.Fatalf("missing %q in %s", want, report)
+			}
 		}
 	})
 }
@@ -6399,8 +7934,211 @@ func TestSessionChanges(t *testing.T) {
 	})
 }
 
+func TestSessionSideLanguage(t *testing.T) {
+	t.Run("Should preserve names and identifiers in side chat output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		opened := sideOpenedText("active", "idle", "replay", true)
+		if !strings.Contains(opened, "active aberta em idle") ||
+			!strings.Contains(opened, "turno principal em andamento") {
+			t.Fatalf("opened side chat = %q", opened)
+		}
+		bundle := sessionSidesBundle("source", contract.SessionSidesResponse{
+			Sides: []contract.SessionSideItemPayload{{ID: "id", Name: "running", State: "active"}},
+		}, nil)
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "running") || !strings.Contains(text, "ativa") {
+			t.Fatalf("side list = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "active") || strings.Contains(toon, "ativa") {
+			t.Fatalf("side TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should translate the CLI context without changing the cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sideReplayAttachmentID(ctx, "file")
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, context.Canceled) || !strings.Contains(text, "anexo da conversa paralela") ||
+			!strings.HasSuffix(text, ": operação cancelada") ||
+			err.Error() != "cli: replay side attachment: "+context.Canceled.Error() {
+			t.Fatalf("attachment error = %q, %v", text, err)
+		}
+	})
+}
+
 func TestSessionSideCommands(t *testing.T) {
 	t.Parallel()
+	// UT-016 and IT-007 cover the routing read, local stale-target refusal and both typed errors.
+	for _, phase := range []string{"success", "root", "missing", "stale", "rolled_back", "post_commit_cleanup"} {
+		t.Run("Should route side deletion and decode "+phase, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			c := daemonClient{target: ClientTarget{computerID: "peer"}, httpClient: &http.Client{
+				Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					code := http.StatusOK
+					var body string
+					switch r.Method + " " + r.URL.Path {
+					case "GET /c/peer/api/sessions/side":
+						body = `{"session":{"id":"side","workspace_id":"ws","lineage":{"kind":"side","parent_session_id":"main"}}}`
+						if phase == "root" {
+							body = `{"session":{"id":"side","workspace_id":"ws"}}`
+						}
+					case "GET /c/peer/api/workspaces/ws/sessions/main/sides":
+						if r.URL.Query().Get("archived") != "true" {
+							t.Fatal("side deletion must include closed side chats")
+						}
+						body = `{"sides":[{"id":"other","delete_family_revision":"wrong"},{"id":"side","delete_family_revision":"rev+1"}]}`
+						if phase == "missing" {
+							body = `{"sides":[{"id":"other","delete_family_revision":"wrong"}]}`
+						}
+					case "DELETE /c/peer/api/workspaces/ws/sessions/main/sides/side":
+						if got := r.URL.Query().Get("expected_family_revision"); got != "rev+1" {
+							t.Fatalf("expected_family_revision = %q", got)
+						}
+						if phase == "stale" {
+							code = http.StatusConflict
+							body = `{"code":"session_side_family_changed","error":"Family changed."}`
+							break
+						}
+						body = `{"deleted_session_id":"side","deleted_predecessor_ids":["old"],"deleted_subagent_ids":["child"]}`
+						if phase != "success" {
+							code = http.StatusInternalServerError
+							ids := "[]"
+							if phase == "post_commit_cleanup" {
+								ids = `["side","old","child"]`
+							}
+							body = fmt.Sprintf(
+								`{"code":"session_delete_partial","phase":%q,"message":"failed","failed_id":"side","deleted_ids":%s}`,
+								phase,
+								ids,
+							)
+						}
+					case "POST /c/peer/api/workspaces/ws/sessions/side/promote":
+						body = `{"session":{"id":"side"},"former_parent_session_id":"main"}`
+					default:
+						t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+					}
+					return &http.Response{
+						StatusCode: code,
+						Status:     http.StatusText(code),
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				}),
+			}}
+			result, err := c.DeleteSessionSide(t.Context(), "", "side")
+			switch phase {
+			case "root":
+				if api, ok := errors.AsType[*daemonAPIError](
+					err,
+				); !ok || api.payload.Code != "session_not_side" ||
+					calls != 1 {
+					t.Fatalf("root = %v, calls = %d", err, calls)
+				}
+			case "missing", "stale":
+				wantCalls := 2
+				if phase == "stale" {
+					wantCalls = 3
+				}
+				api, ok := errors.AsType[*daemonAPIError](err)
+				if !ok || api.payload.Code != "session_side_family_changed" || calls != wantCalls {
+					t.Fatalf("%s = %v, calls = %d", phase, err, calls)
+				}
+			case "success":
+				if err != nil || result.DeletedSessionID != "side" ||
+					!slices.Equal(result.DeletedPredecessorIDs, []string{"old"}) ||
+					!slices.Equal(result.DeletedSubagentIDs, []string{"child"}) {
+					t.Fatalf("delete = %+v, %v", result, err)
+				}
+				promoted, err := c.PromoteSessionSide(t.Context(), "", "side")
+				if err != nil || promoted.Session.ID != "side" || promoted.FormerParentSessionID != "main" {
+					t.Fatalf("promote = %+v, %v", promoted, err)
+				}
+			default:
+				partial, ok := errors.AsType[*sideDeleteAPIError](err)
+				if !ok || partial.payload.Phase != phase || partial.payload.FailedID != "side" ||
+					(len(partial.payload.DeletedIDs) == 0) != (phase == "rolled_back") {
+					t.Fatalf("partial = %v", err)
+				}
+				data, ok := marshalStructuredExecutionError(
+					[]string{"session", "side", "delete", "side", "--json"},
+					err,
+				)
+				var wire contract.DeleteSideFamilyPartialErrorPayload
+				if !ok || json.Unmarshal(data, &wire) != nil || !reflect.DeepEqual(wire, partial.payload) {
+					t.Fatalf("structured error = %s", data)
+				}
+			}
+		})
+	}
+
+	// UT-014 verifies the complete CLI request, including an attachment-only question.
+	t.Run("Should forward runtime options and ordered source and uploaded attachments", func(t *testing.T) {
+		t.Parallel()
+		var got contract.OpenSessionSideRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionOwnerFn: func(context.Context, string) (contract.SessionOwner, error) {
+				return contract.SessionOwner{WorkspaceID: "ws-test"}, nil
+			},
+			uploadSessionAttachmentFn: func(_ context.Context, id, path string) (SessionAttachmentRecord, error) {
+				if id != "source" || path != "file.txt" {
+					t.Fatalf("upload = %q, %q", id, path)
+				}
+				return SessionAttachmentRecord{ID: "att-uploaded"}, nil
+			},
+			openSessionSideFn: func(_ context.Context, _ SessionDeriveTarget, request contract.OpenSessionSideRequest) (SessionDeriveRecord, error) {
+				got = request
+				return SessionDeriveRecord{}, nil
+			},
+		})
+		id := "att_" + strings.Repeat("a", 64)
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"side",
+			"open",
+			"source",
+			"--agent",
+			"b",
+			"--provider",
+			"codex",
+			"--model",
+			"gpt-6-astra",
+			"--reasoning-effort",
+			"high",
+			"--speed",
+			"fast",
+			"--acp-option",
+			"context=large",
+			"--acp-option",
+			"budget=expanded",
+			"--attachment",
+			id,
+			"--attachment",
+			"file.txt",
+		)
+		if err != nil ||
+			got.AgentName != "b" ||
+			got.Message != "" ||
+			got.Runtime == nil ||
+			got.Runtime.Provider != "codex" ||
+			got.Runtime.Model != "gpt-6-astra" ||
+			got.Runtime.ReasoningEffort != "high" ||
+			got.Runtime.Speed != "fast" ||
+			len(got.Runtime.ACPOptions) != 2 ||
+			got.Runtime.ACPOptions[0].ID != "context" ||
+			got.Runtime.ACPOptions[1].ValueID != "expanded" ||
+			len(got.Attachments) != 2 ||
+			got.Attachments[0] != id ||
+			got.Attachments[1] != "att-uploaded" {
+			t.Fatalf("side request = %+v, %v", got, err)
+		}
+	})
+
 	// Invariant: automation receives every side record and a recoverable generated retry identity.
 	// Owner: CLI output; canonical suite: TestSessionSideCommands.
 	t.Run("Should render side records and an explicit empty TOON list", func(t *testing.T) {
@@ -6420,6 +8158,56 @@ func TestSessionSideCommands(t *testing.T) {
 		empty, err := sessionSidesBundle("source", contract.SessionSidesResponse{}, time.Now).toon()
 		if err != nil || !strings.Contains(empty, "sides[0]{id,name,state}:") || !strings.Contains(empty, "(empty)") {
 			t.Fatalf("empty side TOON = %q, %v", empty, err)
+		}
+	})
+	t.Run("Should cancel side attachment replay before opening or reading the file", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sideReplayAttachmentID(ctx, filepath.Join(t.TempDir(), "missing"))
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "cli: replay side attachment: ") {
+			t.Fatalf("canceled open = %v", err)
+		}
+		reader := sideReplayReader{ctx: ctx, file: strings.NewReader("body")}
+		if n, err := reader.Read(make([]byte, 4)); n != 0 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled read = %d, %v", n, err)
+		}
+	})
+	t.Run("Should replay a local attachment by content ID after source replacement", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "question.txt")
+		content := []byte("question")
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var got contract.OpenSessionSideRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionOwnerFn: func(context.Context, string) (contract.SessionOwner, error) {
+				return contract.SessionOwner{WorkspaceID: "ws-test"}, nil
+			},
+			getSessionFn: func(context.Context, string) (SessionRecord, error) {
+				return SessionRecord{ID: "source", ReplacedBySessionID: "successor"}, nil
+			},
+			openSessionSideFn: func(_ context.Context, _ SessionDeriveTarget, request contract.OpenSessionSideRequest) (SessionDeriveRecord, error) {
+				got = request
+				return SessionDeriveRecord{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"side",
+			"open",
+			"source",
+			"--idempotency-key",
+			"existing",
+			"--attachment",
+			path,
+		)
+		if err != nil || got.IdempotencyKey != "existing" ||
+			!slices.Equal(got.Attachments, []string{fmt.Sprintf("att_%x", sha256.Sum256(content))}) {
+			t.Fatalf("retry = %+v, %v", got, err)
 		}
 	})
 	t.Run("Should expose the generated retry key after a transport failure", func(t *testing.T) {
@@ -6510,6 +8298,218 @@ func TestSessionSideCommands(t *testing.T) {
 		if requests[0].IdempotencyKey == requests[1].IdempotencyKey ||
 			requests[0].MessageID == requests[1].MessageID {
 			t.Fatalf("side identities=%+v", requests)
+		}
+	})
+}
+
+func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		flags    []string
+		wantErr  string
+		cancel   bool
+		wantSent func([]toolspkg.ClarifyItemAnswerRequest) bool
+	}{
+		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, "", false,
+			func(answers []toolspkg.ClarifyItemAnswerRequest) bool {
+				return len(answers) == 2 &&
+					answers[0].ChoiceIndex != nil && *answers[0].ChoiceIndex == 0 &&
+					answers[1].Text == "second"
+			},
+		},
+		{"Should cancel", []string{"--cancel"}, "", true, nil},
+		{"Should accept a marked set", []string{"--answers", `[{"choice_indices":[0,2]}]`}, "", false,
+			func(answers []toolspkg.ClarifyItemAnswerRequest) bool {
+				return len(answers) == 1 && len(answers[0].ChoiceIndices) == 2 &&
+					answers[0].ChoiceIndices[0] == 0 && answers[0].ChoiceIndices[1] == 2
+			},
+		},
+		{"Should accept a marked set with a note", []string{"--answers", `[{"choice_indices":[0,2],"text":"and more"}]`}, "", false,
+			func(answers []toolspkg.ClarifyItemAnswerRequest) bool {
+				return len(answers) == 1 && len(answers[0].ChoiceIndices) == 2 &&
+					answers[0].ChoiceIndices[0] == 0 && answers[0].ChoiceIndices[1] == 2 &&
+					answers[0].Text == "and more"
+			},
+		},
+		{"Should reject a choice and a marked set together", []string{"--answers", `[{"choice_index":0,"choice_indices":[1]}]`}, "not both", false, nil},
+		{"Should reject a negative marked index", []string{"--answers", `[{"choice_indices":[-1]}]`}, "nonnegative choice_indices", false, nil},
+		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, "nonnegative choice_index, a choice_indices set or nonblank text", false, nil},
+		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, "nonnegative choice_index", false, nil},
+		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, "nonnegative choice_index, a choice_indices set or nonblank text", false, nil},
+		{"Should identify an empty answers flag", []string{"--answers", ""}, "decode --answers: EOF", false, nil},
+		{"Should reject empty batch", []string{"--answers", "[]"}, "--answers requires 1 to 20 answers", false, nil},
+		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, "decode --answers: json: unknown field", false, nil},
+		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, "--answers must contain one JSON array", false, nil},
+		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, "answer forms are mutually exclusive", false, nil},
+		{"Should reject a marked set beside a cancellation", []string{"--cancel", "--choices", "1,3"}, "answer forms are mutually exclusive", false, nil},
+		{"Should reject a marked set beside ordered answers", []string{"--answers", `[{"text":"x"}]`, "--choices", "1"}, "answer forms are mutually exclusive", false, nil},
+		{"Should reject false cancellation", []string{"--cancel=false"}, "--cancel must be true", false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			deps := newWorkspaceTestDeps(
+				t,
+				&stubClient{
+					answerSessionClarificationFn: func(_ context.Context, sid, rid string, request ClarificationAnswerRequest) (ClarificationAnswerRecord, error) {
+						calls++
+						if sid != "sess-1" || rid != "req-1" || request.Cancel != tc.cancel {
+							t.Fatalf("unexpected request: %#v", request)
+						}
+						if !tc.cancel && tc.wantSent != nil && !tc.wantSent(request.Answers) {
+							t.Fatalf("order lost: %#v", request)
+						}
+						return ClarificationAnswerRecord{Outcome: "answered", RequestID: rid}, nil
+					},
+				},
+			)
+			args := append([]string{"session", "clarify", "answer", "sess-1", "req-1"}, tc.flags...)
+			_, _, err := executeRootCommand(t, deps, args...)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+				if calls != 0 {
+					t.Fatalf("invalid input reached client %d times", calls)
+				}
+				return
+			}
+			if err != nil || calls != 1 {
+				t.Fatalf("submission calls = %d, error = %v, want one successful call", calls, err)
+			}
+		})
+	}
+}
+
+func TestSessionLabelRemotePages(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject an unfiltered legacy page and distinguish a missing route from denial", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []int{200, 403, 404, 503} {
+			calls := 0
+			c := daemonClient{
+				target: ClientTarget{computerID: "peer"},
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					code, body := status, `{"error":"unavailable"}`
+					switch r.URL.Path {
+					case "/c/peer/api/session-labels":
+						if status == 200 {
+							body = `{"revision":"c1","labels":[],"groups":[]}`
+						}
+					case "/c/peer/api/sessions":
+						body = `{"sessions":[],"page":{"limit":1,"has_more":false,"total":0}}`
+						if got := r.URL.Query()["label_sort_order"]; !slices.Equal(got, []string{"urgent", "high"}) {
+							t.Fatalf("order %v", got)
+						}
+					default:
+						t.Fatalf("unexpected route %s", r.URL.Path)
+					}
+					return &http.Response{
+						StatusCode: code,
+						Status:     http.StatusText(code),
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				})},
+			}
+			_, err := c.ListSessions(
+				t.Context(),
+				SessionListQuery{
+					Workspace: "project",
+					Sort:      "label",
+					Labels: &store.LabelQuery{
+						View:      "threads",
+						SortGroup: "priority",
+						GroupBy:   "priority",
+						Revision:  "c1",
+						Order:     []string{"urgent", "high"},
+					},
+				},
+			)
+			if err == nil {
+				t.Fatal("accepted incomplete page")
+			}
+			if status == 200 {
+				if calls != 2 || !strings.Contains(err.Error(), "incomplete session label page") {
+					t.Fatalf("legacy %d %v", calls, err)
+				}
+			} else if e, ok := errors.AsType[*daemonAPIError](err); !ok || e.statusCode != status || calls != 1 {
+				t.Fatalf("catalog %d got %d %v", status, calls, err)
+			}
+		}
+	})
+}
+
+func TestSessionPullRequestErrorLanguage(t *testing.T) {
+	t.Run("Should explain a missing branch while keeping the cached error code and JSON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &stubClient{getSessionFn: func(_ context.Context, id string) (SessionRecord, error) {
+			return SessionRecord{ID: id}, nil
+		}}
+		withWorkspaceResolution(client)
+		args := []string{"session", "pr", "sess-1", "-o", "json"}
+		_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+		assertErrorContains(t, err, "session_branch_unavailable: session has no branch")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "session_branch_unavailable: a sessão não tem uma branch vinculada") {
+			t.Fatalf("human missing branch = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError(args, err)
+		var payload contract.ErrorPayload
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.Code != "session_branch_unavailable" ||
+			payload.Error != err.Error() {
+			t.Fatalf("missing branch JSON = %s", data)
+		}
+	})
+
+	t.Run("Should translate only the known refresh failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &daemonAPIError{
+			payload: contract.ErrorPayload{Code: "forge_unavailable", Error: "pull request refresh failed"},
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao atualizar o pull request") {
+			t.Fatalf("human refresh failure = %q", got)
+		}
+		err.payload.Error = "active"
+		if got, ok := renderSessionExecutionError(err); ok {
+			t.Fatalf("unexpected translation for forge text = %q", got)
+		}
+	})
+}
+
+func TestSessionGoalErrorLanguage(t *testing.T) {
+	t.Run("Should keep the operation and field names in Goal validation", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		request := contract.SessionGoalCommandRequest{
+			Operation: contract.SessionGoalOperationReplace, Objective: "active",
+		}
+		err := runSessionGoalMutation(&cobra.Command{}, commandDeps{}, "sess-1", request)
+		assertErrorContains(t, err, "objective and expected_run_id are required for \"replace\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe objective e expected_run_id para \"replace\"") {
+			t.Fatalf("human validation = %q", got)
+		}
+	})
+
+	t.Run("Should add a human explanation without changing the Goal reason code", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.GoalCommandResult{
+			Outcome:    contract.GoalOutcomeError,
+			ReasonCode: new(contract.GoalReasonWaitTimeout),
+		}
+		err := &goalCommandAPIError{result: result}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "goal_wait_timeout: tempo de espera esgotado") {
+			t.Fatalf("human Goal error = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError([]string{"session", "goal", "status", "sess-1", "-o", "json"}, err)
+		var payload contract.GoalCommandResult
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.ReasonCode == nil ||
+			*payload.ReasonCode != contract.GoalReasonWaitTimeout {
+			t.Fatalf("Goal JSON = %s", data)
 		}
 	})
 }

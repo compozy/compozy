@@ -11,6 +11,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +64,7 @@ func TestMessageCaptures(t *testing.T) {
 		testCaptureCommitFence,
 	)
 	t.Run("Should preserve legacy encoded caption and series with upgrade warnings", testCaptureLimits)
+	t.Run("Should name a capture series from its caption when the caller omits it", testCaptureSeriesDefault)
 	t.Run("Should create a thumbnail from the first animated WebP frame", testAnimatedWebPCapture)
 }
 
@@ -145,6 +148,32 @@ func testCaptureLimits(t *testing.T) {
 			len(page.Messages),
 			err,
 		)
+	}
+}
+
+func testCaptureSeriesDefault(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t)
+	c.workspaceRoot = t.TempDir()
+	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "series.png"), 24, 24)
+	newCaptureTestHost(t, &c, host)
+	// The two-byte rune starts at byte 63, so the limit falls inside it.
+	prefix := strings.Repeat("a", maxSeriesBytes-1)
+	result := requirePost(t, c, postInput{Text: "Three passes", RequestID: "series-default", Captures: []captureInput{
+		{Path: "series.png", Caption: "First pass"},
+		{Path: "series.png", Caption: "Second pass", Series: "audit"},
+		{Path: "series.png", Caption: prefix + "é and more"},
+	}})
+	page, err := read(t.Context(), c, readInput{Seq: &result.Seq})
+	if err != nil || len(page.Messages) != 1 || len(page.Messages[0].Captures) != 3 {
+		t.Fatalf("capture message = %+v, %v", page, err)
+	}
+	var got []string
+	for _, item := range page.Messages[0].Captures {
+		got = append(got, item.Series)
+	}
+	if want := []string{"First pass", "audit", prefix}; !slices.Equal(got, want) {
+		t.Fatalf("capture series = %q, want %q", got, want)
 	}
 }
 
@@ -256,10 +285,10 @@ func testCaptureFromWorkingCopy(t *testing.T) {
 	if err != nil || replayed.Seq != result.Seq || assetHost.registrations != 1 {
 		t.Fatalf("replay = %+v, %v, registrations = %d", replayed, err, assetHost.registrations)
 	}
-	assertStoredCapture(t, c, assetHost.scope, result.Seq, original)
+	assertStoredCapture(t, c, &assetHost.scope, result.Seq, original)
 }
 
-func assertStoredCapture(t *testing.T, c call, scope extensionassets.Scope, seq int, original []byte) {
+func assertStoredCapture(t *testing.T, c call, scope *extensionassets.Scope, seq int, original []byte) {
 	t.Helper()
 	page, err := read(t.Context(), c, readInput{Seq: new(seq)})
 	if err != nil || len(page.Messages) != 1 || len(page.Messages[0].Captures) != 1 {

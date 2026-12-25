@@ -21,6 +21,7 @@ type instanceRotationPublisher interface {
 
 type instanceRotationGuard interface {
 	PublishInstanceRotation(context.Context, string, func() error) error
+	PublishRotationMetadata(profileID, workspaceID, predecessorID, successorID string)
 }
 
 type instanceMonitorRetirer interface {
@@ -79,6 +80,7 @@ func (r *instanceMainRotator) Rotate(
 	if err != nil {
 		return r.rotationFailed(ctx, instance, candidate, "publication_failed", err)
 	}
+	guard.PublishRotationMetadata(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID, candidate)
 	instance.MainSessionID = candidate
 	if r.changed != nil {
 		r.changed(instance)
@@ -99,7 +101,7 @@ func (r *instanceMainRotator) rotationFailed(
 	}
 	payload, err := json.Marshal(map[string]string{
 		loopActionRuntimeReasonKey: reason,
-		"since":                    r.now().UTC().Format(time.RFC3339Nano),
+		daemonSinceKey:             r.now().UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		return errors.Join(cause, err)

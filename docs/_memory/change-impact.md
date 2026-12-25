@@ -5,8 +5,961 @@
 - **Isolation and compatibility.** Profile-specific credential resolution covers launch, inspection and catalog discovery. The active route contributes to native session affinity and catalog identity, while inactive routes retain their existing fingerprints. Config reads expose reference names. Resolved values are sensitive, including paths bound through the vault.
 - **Model and usage behavior.** Both native command families advertise their live models through ACP. `models.dev` supplies pricing and context enrichment. Credential and route changes invalidate cached availability for the old route. Claude uses the provider-side prompt-cache option and skips subscription usage polling.
 - **Launch and model changes.** Leading command assignments cannot override reserved Vertex bindings. ADC selection uses the final child directories and masks the selected path in diagnostics. Gemini imports restrictions and trust from the selected home. A change to a read-only Gemini model takes effect through process replacement at the next prompt. Claude honors explicit cache duration overrides.
-- **Stored enrichment.** Global migration `00253` adds `model_catalog_rows.enrichment_route`. Existing rows keep the empty direct-route value. Vertex rows store the native family so a cold restart can exclude incompatible enrichment. No user data is deleted. No hook or extension contract changes are required.
+- **Stored enrichment.** Global migration `00274` adds `model_catalog_rows.enrichment_route`. Existing rows keep the empty direct-route value. Vertex rows store the native family so a cold restart can exclude incompatible enrichment. No user data is deleted. No hook or extension contract changes are required.
 - **Docs and QA.** See `packages/site/content/docs/agents/{providers,model-catalog}.mdx`, `skills/compozy/references/configuration.md` and `docs/qa/scenarios/MS-vertex-provider-backend.md` for operator setup, the agent-facing config contract and real-account acceptance.
+## Production readiness sweep (PR #2560) — 2026-12-25
+
+- **Behavior.** One damaged session, project, agent file, Loop, attachment or remote access setting no longer stops the daemon start. The start
+  holds the item back, and `compozy doctor` names it. Terminal limits refuse new terminals and no longer stop a command that runs. Git and forge
+  commands have separate time limits. A failed provider turn is a failure in each surface. New worktrees start from the current default branch of
+  the remote.
+- **User state (L-040).** Global `00273` adds `automation_jobs.failure_limit` with 0, so an existing job never pauses. A new dynamic job gets 5.
+  Cloud `00017` is additive. The loader changes a stored `limits.max_concurrent_agents = 20` into a comment one time, because no release applied it.
+  No user data is deleted. An older binary refuses the upgraded global database.
+- **Public surfaces, additive.** `listSessionAgentChoices`, `readSessionTranscriptImage` and `readGlobalSessionTranscriptImage` are new operations.
+  Transcript entries name an image instead of its bytes. New config key: `mcp.tool_call_timeout` (5 minutes). New CLI flag:
+  `compozy session new --from-session`. The operator stays the default creator for one release, with a hint inside a managed session.
+- **Compatibility (SD-013).** An unknown subcommand or an extra argument ends with exit code 2, and a request without an answer in time with 69.
+  With `-o json`, errors are JSON objects. Delete commands ask for confirmation in an interactive terminal. `daemon.reload_timeouts`,
+  `observability.transcripts` and `session.limits.timeout` have no effect, still load, and leave in v0.10.0.
+- **Native tools.** No ID or input is removed. `compozy__terminal_write` asks for approval at `approve-reads`. New errors:
+  `browser_page_crashed`, `remote_tunnel_limit`, `ssh_install_busy` and `attachment_not_found`.
+- **Extensibility, hooks and config.** Hooks of a profile and of the User scope now run. A skill in a profile folder needs the same hook consent as
+  one in the User scope. A config change restarts only the extension that it affects. Manifests and SDKs do not change.
+- **Isolation.** Reads, writes and caches keep the profile, workspace and owner checks. Loops and Goals in the User scope use the same checks. A command
+  in the shell of a managed session never runs above the permission mode of that session.
+- **Web and docs.** English and Brazilian Portuguese change together in the web app, the phone app, the desktop app, the CLI, the site and the docs. CI now
+  rejects a daemon error code without a sentence in one of the languages. The official skill splits its manuals by topic.
+- **QA.** The changed scenarios are in `docs/qa/scenarios/`. A step that needs a real device, a signed build or a provider account is marked as not walked.
+
+## Swarm panel: result, four tabs and member view — 2026-12-23
+
+- **Behavior.** The Swarm panel has four tabs: Overview, Activity, Conversation and Team. Overview tells if the operator must act and, after the
+  end, shows the result. Activity replays the run in five views. A member opens in a view inside the panel. The row of a lead in the session
+  list shows the outcome and the open left items. `status` counts a task as finished only when the member reported it, so the number of an old
+  swarm can go down.
+- **Public surfaces.** `GET .../sessions/{session_id}/trace` on HTTP and UDS, `compozy session trace` and `compozy__session_trace` read turns and
+  tool calls. The panel read takes `part` and `cursor` (`--part`, `--cursor`). The session catalog returns `outcome` and `left` of a lead. OpenAPI and both
+  SDK clients carry them.
+- **Native tools.** `ext__swarm__finish` takes `outcome`, `result`, `links`, `proof` and `left`. `post` takes `headline`, `reply_to` and the kinds
+  `question`, `decision` and `handoff`. `done` takes `headline`, and `read` takes `highlights`. `plan` groups take `kind`. `status` returns `result`.
+  New: `ext__swarm__mark_handled`, for the operator only. An agent call returns `tool_denied`.
+- **Compatibility (SD-013).** All inputs are additive, and the old inputs keep their behavior. `tab: "progress"` of `ext__swarm__panel_read` returns its full
+  content with a warning in v0.9.0. v0.10.0 removes the value and `panel_progress.go`. An older Web client draws the same tree with the base blocks.
+- **User state (L-040).** Swarm migrations 18 to 21, global `00268` and session `00018` are additive. Swarm migration 22 drops two tables of derived activity
+  counts. Their source rows in `turn_spans` and `messages` stay, so no user data is lost. An older binary refuses the upgraded Swarm store. The Web maps a stored panel tab `progress` to `overview`.
+- **Extensibility, hooks and config.** The panel contract gets `presentation`, block `role`, `part`, `next`, `deferred` and `warnings` in Go and TypeScript. The
+  `Parts`/`parts` handler answers a part. `sessions/annotate` accepts `outcome` and `left`. Tools can declare `operator` visibility. No new hook or config key.
+- **Isolation.** The trace and each part use the profile, workspace and owner checks of the session read and of the panel. A part of a swarm that the
+  session does not own returns `swarm_not_found`. The Web keys both caches by workspace, profile and session.
+- **Web and docs.** Both locales update Swarm, Session Panels, the manifest page, the control plane page and the CLI reference. The official skill
+  updates `swarm.md`, `session-panels.md` and `extension-authoring.md`. The lead and member instructions teach the new fields.
+- **QA.** `ET-swarm` gets new steps 8–13 and 15, a result section and a schema 17 upgrade. `ET-session-panels` gets a team section. `ET-swarm-spend` and
+  `ET-web-session-sidebar-threads` change. `ET-spec-cycle-panel` is not affected: it keeps the standard blocks. No new step is walked.
+
+## Browser quality (PR #2511) — 2026-12-23
+
+- **Behavior.** Chromium renders streamed pages at density 2 and sends its own pictures. A screenshot is only a fallback. Only a viewer that
+  waits 150 ms for credit gets smaller pictures. Actions and input continue at the document commit, and a new address replaces a pending one.
+  The page stays visible during a load. Control and load state are in the toolbar. After a commit on a streamed page, pictures and page input
+  wait for the first paint of the new document. A title or address change without a new document no longer stops them. **Back** after a blocked
+  link returns to the page that had the link.
+- **Public surfaces, additive.** `TabSnapshot` gets `stream` (single reads of a streamed tab with a viewer), `waiting_for_server` and
+  `load_error.certificate`. `act` returns `warning` and `leave`. Log entries get `source`, `line`, `column` and `stack`. `browser_stale_ref`
+  gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. A main document that a rule or hook blocks reports
+  `net::ERR_BLOCKED_BY_CLIENT` in `load_error`. OpenAPI and the SDKs carry the new shapes.
+- **New operation.** `browserTrustCertificate`, `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust`, over HTTP and UDS.
+  The CLI verb is `compozy browser trust-certificate <tab-id> --challenge`. Only the operator can use it. A changed page or certificate
+  returns `browser_control_lost`. `act` accepts `dialog.username` and `dialog.password` over HTTP and UDS, for the operator only.
+- **CLI output.** `compozy browser get` adds a `Stream` line and a `Waiting` line to its human output, in both CLI locales.
+  JSON output returns the same fields as HTTP.
+- **Stream wire.** `client_features` lets a client declare `wide_window` (16 pictures in flight, 6 without it) and `page_info`. A client can
+  acknowledge a picture on arrival or after the paint. The daemon also offers `key_details` (`repeat`, `location`, `keypad` and `platform` of a
+  key) and `pointer_left` (`left` of a pointer move). All are optional, and an older client keeps its present input.
+- **Config.** User config only: `browser.stream_max_fps` (30, 1–60, at once) and `browser.render_density` (2, `1` or `2`, at the next
+  Chromium start). Agents can set both with the config tools. The default of `browser.remote.max_fps` goes from 15 to 30. A fixed limit of
+  12 hid the old default, so a default remote viewer goes from 12 to 30 pictures each second. An explicit value stays and now takes effect.
+  `browser.remote.max_fps = 12` is the way back. `max_quality` and `max_width` do not change.
+- **User state (SD-013, L-040).** Workspace migration `00011` rebuilds `browser_tabs` with `position_json` (default `{}`) and copies each row.
+  Global migration `00266` adds `browser_certificate_trusts`. No user state is deleted. An older binary refuses the upgraded databases.
+- **Compatibility and removal.** Internal delete targets have no shim. Public fallbacks:
+  - `navigation` in place of `page_info` for a client without that feature: deprecated in v0.8.17, removed in v0.8.18. The daemon logs
+    `browser.stream.legacy_client` one time for each connection. A client then still gets pictures and sends input.
+  - A `press` key name outside the shared table: dispatched with `warning` in the release of this change, rejected in the next one.
+  - An older desktop app or daemon lacks the relay capabilities below and keeps its present behavior. The certificate message
+    box of the app for an older daemon goes away in v0.10.0. The other cases have no removal release.
+- **Native tools.** No ID or input is removed. `compozy__browser_get`, `_logs`, `_act`, `_evaluate` and `_navigate` return more data. The
+  `dialog` input of `_act` refuses unknown fields, so it cannot carry credentials. No tool trusts a certificate.
+- **Extensibility and hooks.** `browser.pre_navigate` keeps its payload and order. The `browser.console_error` hook and the `console_error`
+  monitor now also fire for uncaught exceptions, rejected promises and browser errors. Host API `browser/get` and `browser/logs` return the
+  new fields. Its dialog type has no credentials. Apps cannot trust a certificate. Manifests, consent scopes, the bridge SDK, the
+  marketplace and MCP sidecars do not change.
+- **Isolation.** Saved positions stay in the workspace database of the tab. A certificate exception belongs to one CompozyOS profile, one
+  browser profile, one origin, one fingerprint and one error code. Profile deletion and **Clear** delete it. An Incognito exception stays in
+  memory. A streamed page can trust only a loopback origin, and its exceptions are in the global database. A page on **This computer** can trust
+  each HTTPS origin, and its exceptions stay in the partition file of the browser profile. That exception also covers the resources of the
+  same origin with the same certificate and error, as in Chrome. Before, only the main document used it. Incognito tabs save no position.
+- **Page identity.** On both runtimes, the user agent has no `HeadlessChrome`, CompozyOS or Electron name. A streamed page reports the version of
+  the Chromium binary that runs, also in its client hints. `navigator.webdriver` does not change.
+- **Desktop.** A native page is on the document, above the desk. Page prompts, notices, the find bar, the agent layer, annotation marks and
+  the load line are in layers above it that follow the window. An opaque failure or certificate card hides the page, which stays loaded.
+  The narrow annotation panel stays below the page, as before.
+  Reload acts on the guest only. Before, Chromium loaded the CompozyOS window again. After a POST, the app gets the address and sends no form.
+  Each guest has a white canvas and its own zoom. Copy, full screen and pointer lock need page focus and a recent press
+  of the operator, without a prompt. Escape in the page ends select mode. The app and the daemon negotiate new relay capabilities:
+  - `input_lease`: an agent action waits for a two-second pause while the operator types in the app. It stops when the operator types again.
+  - `page_dialogs` and `http_auth`: page dialogs and HTTP sign-in use the Browser prompt, not an Electron message box. After **Leave**, a
+    navigation that the page started needs the action again (`repeat_action`). While DevTools is open, Electron still shows its own box.
+    `prompt()` works again on a guest page, but not in an `about:blank` frame or in a dependent window.
+  - `hook_workspaces`: the app asks the daemon for each resource only if a hook applies to the workspace of the tab. A protected port always
+    needs a daemon decision. The relay runs at most 32 guard checks, and 8 for one tab.
+  - `page_position`: the app restores the saved history of a page, and the daemon restores its scroll position.
+  - `certificate_trust`: the certificate card of the page replaces the Electron message box. A dependent window, such as a sign-in pop-up, has
+    no card and keeps the box. The app saves the exception only when the load after the decision fails on the same certificate.
+- **Logs.** `browser.stream.closed`, `browser.stream.legacy_client`, `browser.density.unavailable`, `browser.server_wait.ended` and
+  `browser.certificate.trusted`. None has a credential or a page address with a path.
+- **CI.** `go-integration.yml` gets a stream report on Linux, macOS and Windows. The web E2E lane keeps the browser stream trace.
+- **Web and docs.** The `browser` catalog has all new text in both locales, and three `desktop_dialog` messages are deleted. Both site locales
+  update `browser/index`, `browser/automation` and `browser/settings`, and add `cli/browser/trust-certificate`. The official skill updates
+  `browser.md` and `native-tools.md`. Release note: `.release-notes/browser-quality.md`.
+- **QA.** `BR-browser-reconnect-remote-viewer`, `BR-browser-take-control`, `BR-browser-keyboard-shortcuts`, `BR-browser-wake-on-error`,
+  `BR-browser-guard-navigation`, `BR-browser-use-page-files`, `BR-browser-restore-window`, `BR-browser-open-worktree-server`,
+  `BR-browser-review-style-preview`, `BR-browser-switch-runtime`, `BR-browser-send-annotation` and `BR-browser-move-between-displays` have new
+  or changed steps. No new step is walked.
+
+## Session search: titles, messages, files and commands of every session — 2026-12-23
+
+- **Behavior.** One search reads the titles and the messages of the sessions in scope, archived sessions and Later included. Filters are
+  `from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:` and `cmd:`. The palette, its Sessions view and the session list use it. A
+  result opens the session at the message with Find active.
+- **Public surfaces, additive.** HTTP and UDS: `GET /api/sessions/search`, `GET /api/sessions/search/preview`, `GET /api/sessions/search/index`
+  and `POST /api/sessions/search/index/rebuild`. The transcript search route gets `match=literal|words`. CLI: `session search --all`,
+  `session search --match` and `session search-index status|rebuild`. OpenAPI and both SDK clients carry the routes.
+  The two index routes and `search-index` are operator-only: an agent identity receives `403 agent_scope_denied`.
+- **Changed match of an existing parameter.** `q` of `GET /api/sessions` and `session list --query` now need each word in any order, ignore
+  accents, and also match a branch and a pull request number. Filter words are plain text there. The archive and Later defaults do not change.
+- **User state (SD-013, L-040).** No migration of the global, telemetry or session databases. The new file `<global db>.search.db` has its own
+  `search` stream, mode `0600`, and `-wal` and `-shm` companions. `<global db>.search.db.hidden.json` exists only while a removal waits for a
+  repair and has session IDs only. Both are derived. A damaged or newer file is deleted and built again, so a downgrade loses no user data.
+  The upgrade backup and a computer move do not copy them.
+- **Stored text.** The index has finished messages, sender titles, file paths and commands of every session of the computer, side chats included.
+  It has no tool output, tool input or reasoning. Delete, clear and rewind remove the text before they report success. `secure_delete` and a WAL
+  scrub also remove it from the file.
+- **Native tools.** New read tool `compozy__session_search_all` in `compozy__sessions`. It leaves out the calling session and its children by default.
+  `compozy__session_search` gets `match`.
+- **Events and logs.** `session.search.index_ready` (`sessions`, `failed`, `duration_ms`) and `session.search.index_reset` (`reason`). No event
+  or log line has query text or message text.
+- **Extensibility, hooks and config.** No new hook, permission, Host API method or config key. `compozy mcp serve` does not change.
+- **Isolation.** The catalog gives the sessions that the caller can read before the text search runs. A filter value outside that scope is equal to a
+  value that does not exist. Side chats and internal check sessions are not in the results. Message text stays on its computer.
+- **Remote and phone.** The app asks each connected computer and joins the answers. An older computer answers with titles only. The mobile
+  gate refuses the new routes. Pairing and grants do not change.
+- **Web and docs.** Both app locales. The site gets `sessions/search`, and `sessions/control-plane`, `sessions/events`, `operations/database` and
+  `configuration/file-locations` change in both locales. The official skill updates `SKILL.md`, `runtime-operations.md` and `native-tools.md`.
+- **QA.** New `ET-session-search-all` and `RT-session-search-index`. `ET-palette-sessions-view-switch`, `ET-palette-nested-views`,
+  `ET-palette-registry-driven-root` and `RT-session-archive-catalog` get new or changed steps. No new step is walked.
+
+## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
+
+- **Behavior.** Files keeps files in tabs with a history and a start view. The tree filter also finds files in folders that were never
+  opened. The tree, the Git status and the open file refresh on focus and at the end of a turn. One menu serves the tree, the viewer and
+  the Changes header. Add to chat fills a session composer and never sends. Files stays read-only.
+- **HTML preview.** `POST .../files/previews` gives a capability URL for one HTML file. The daemon serves the page in an opaque origin
+  (CSP `sandbox` without `allow-same-origin`), so its scripts have no access to the app, the API or a credential. The page loads assets from its
+  root and data files from its own folder and below. `revision` moves when one of the first 256 files that it loaded changes.
+- **Public surfaces.** New HTTP operations `createFilePreview`, `createWorktreeFilePreview` and `readFilePreview`. The raw-bytes routes get
+  `?download=1`. OpenAPI and both SDK clients carry them. No CLI verb changes. UDS does not mount the preview routes.
+- **Security headers.** The app CSP changes `frame-src` from `'none'` to `'self'`. Every response except a preview has
+  `X-Frame-Options: DENY`. The preview token never reaches a log or a trace, and the read route drops cookies and `Authorization`.
+- **Remote tunnel.** The remote boundary refuses both mint routes and the read route with `404 route_not_remote`. A remote computer
+  and a hosted address keep the static preview without scripts.
+- **Desktop.** Open in gets more editors, terminals and Default app. Default app refuses programs, scripts, installers and shortcuts, and asks
+  for an unknown type. A desktop app from before this change shows its own shorter list. On macOS, an app counts as installed only when its
+  real path is below `/System/Applications`, `/Applications` or `~/Applications`, so a bundle in a project is never listed or launched.
+- **User state (SD-013, L-040).** No SQLite, `config.toml` or layout migration. Browser storage only: `compozy:files:v1:*` gets `roots` with the
+  tabs and keeps `worktreeId` and `path`, so an older client still opens the last file. New keys are `compozy:files:tree:v1` and
+  `compozy:files:viewer-wrap:v1`. `compozy:files:viewer-mode:v1` gets `htmlWidth`. Preview URLs are in daemon memory only.
+- **Compatibility.** The HTTP change is additive. In the Files menus, **Copy relative path** replaces **Copy path**.
+- **Native tools.** Not affected. No tool reads, lists or previews a file.
+- **Extensibility, hooks and config.** No new hook, permission or key. App tokens cannot mint a preview. An extension panel is not a preview
+  and does not change. A page that framed the CompozyOS app from another site was already refused by `frame-ancestors`.
+- **Isolation.** The mint route uses the profile and workspace checks of the other file routes. A preview is confined to its root, refuses
+  sensitive files, and ends when its workspace or worktree is removed or moved. A mention to a session outside the file's root becomes
+  an absolute path in plain text. A drag between computers is refused.
+- **Web and docs.** Both site locales update the Files pages, except the Review panel page. The official skill updates `SKILL.md`,
+  `runtime-operations.md` and `app-sdk.md`.
+- **QA.** `ET-files-app` gets steps 14–25, `ET-files-search` steps 15 and 16, and `APP-open-in-targets` steps 11–13.
+  `ET-transcript-paths-files-app` and `APP-open-transcript-paths-in-editor` carry an impact note. No new step is walked.
+
+## Import of Dia logins in the Browser (issue #2561) — 2026-12-25
+
+- **Behavior.** The operator chooses Chrome or Dia as the source of a login import. With one browser installed, no choice appears. One
+  CompozyOS profile still has one import, so a new source replaces the earlier one. The logins that came from the earlier source stay.
+- **User state / SQLite (L-040).** No migration. `browser_login_imports.source` exists and has no list of values. An import and its records
+  from Dia store the source profile as `dia/<profile>`. Chrome keeps the plain profile ID. An earlier version knows only Chrome and refuses
+  a profile with a slash, so after a downgrade it pauses the sync with `source_missing`. The imported logins stay, and no account changes.
+- **HTTP, UDS and CLI.** `source` is a new optional field of the import, source, site and sync requests. A request without it means Chrome. An
+  unknown value is a validation error. The status gains `sources`, and its `source` can be `dia`. `compozy browser logins status` shows the browser. No route
+  or code is new.
+- **Desktop relay.** The optional capability `dia_files` is separate from `chrome_files`. An older app or daemon keeps its behavior.
+  If the open app is too old for Dia, the import returns `browser_login_import_unprotected`, which asks for an update.
+- **Native tools, hooks, extensions and config.** No change. `browser.cookie_import_enabled` applies to both browsers. The environment
+  variable `COMPOZY_BROWSER_DIA_USER_DATA_DIR` is for tests only.
+- **Permissions and isolation.** The rules of the Chrome import apply. **Allow sync** names the browser of its notice. If the
+  import has a different browser by then, no prompt opens. macOS asks for `Dia Safe Storage` separately, and the answer is stored
+  for each source. Logs, events, notices and Journal entries do not name the source profile.
+- **Web.** The start card, the site list, the request card, Settings, notices and Journal labels use the name of the browser in English and
+  Brazilian Portuguese. The group is now **Browser logins**.
+- **Docs and skill.** The Browser pages in both languages, the glossary entry **Login import** and the official `browser.md` reference name
+  both browsers. The page keeps its address.
+- **QA.** `BR-browser-import-chrome-logins` gains **Choose the source browser** and steps for macOS. They are not walked. The prompt and the
+  folder access of Dia need the operator and a signed build.
+
+## Import of Chrome logins in the Browser (`browser-login-import`, PR #2508) — 2026-12-23
+
+- **Behavior.** On a Mac, the operator imports Chrome logins into **Default** and **Agents** from the start view, Settings or a sign-in
+  request. **Keep in sync** copies later changes from Chrome every 30 seconds. **Remove imported logins** deletes them from each jar.
+- **User state / SQLite (L-040).** Migration `00267` adds `browser_login_imports`, `browser_login_import_sites` and
+  `browser_login_records`. No existing row changes. The keychain record key seals each record. `app_metadata` gains three
+  `browser.login.*` keys. The deletion of a CompozyOS profile deletes its rows.
+- **Desktop cookie store.** The signed macOS app encrypts a cookie at its next write. This change is one-way: an earlier app cannot read
+  these cookies and can damage the store. The release note says so. The `macos_signing_check` input of the release workflow builds and signs
+  the app without a publication.
+- **Config.** `browser.cookie_import_enabled` is `true` by default. An explicit `false` stays, stops the sync and hides the import. Agents
+  still cannot write it.
+- **HTTP, UDS and CLI.** `/api/browser/logins*` and `compozy browser logins status|sync|remove` are new. An import starts only in a
+  registered app window. A sign-in request gains `login_import` and `completed_by`. An attention notice gains `resource` and `action`.
+- **Compatibility (SD-013).** `compozy browser profiles import`, `compozy browser profiles import-sources` and their routes stay for one
+  release. They still parse the old fields, import nothing and name the replacement. **Delete them, their contract types and the shim in
+  v0.10.0.** No shipped host could complete an import with them.
+- **Native tools.** `compozy__browser_status` gains `login_import` with `supported` and `state`. `compozy__browser_request_login` keeps its
+  outcomes. An import returns `completed`.
+- **Permissions and isolation.** One import belongs to one CompozyOS profile. Projects and User share its jars. Agents read only the coarse
+  state. Extensions and app tokens get `browser_operator_only`. Remote clients get `browser_login_import_local_only`. Only the local
+  operator sees sites and Chrome profile names. Logs, errors, events, notices and Journal entries name none of them.
+- **Accepted risk.** A process of the same macOS user is not an isolation boundary. The site page lists this limit and the others of ADR-005.
+- **Hooks, extensions and SDKs.** No new hook, permission or extension method. The generated clients gain the new routes and fields.
+- **Web.** The start card, the site list, the request card, the Settings row, the Journal labels and the notice text are new in English and
+  Brazilian Portuguese. The consent wizard of the cookie import is gone.
+- **Docs and skill.** The page `browser/chrome-logins` is new in both languages. The Browser and `desktop-release` pages, the glossary entry
+  **Login import** and the official `browser.md` reference change. The anchor `#import-cookies-for-agents` is gone.
+- **QA.** `BR-browser-import-chrome-logins` owns the new walk. `BR-browser-bind-import-consent` now covers the retired commands and routes.
+  `BR-browser-resolve-login` and `BR-browser-isolate-accounts` get new sections. They are not walked. The macOS prompt needs the operator and
+  a signed build.
+- **Folder access (2026-12-24, ADR-006).** If macOS denies the Chrome folder to the daemon, the daemon asks the desktop app for the encrypted
+  files. The relay gains the optional capability `chrome_files`. An older app or daemon keeps its behavior. No route, DTO, code, config key,
+  hook or native tool changes. `browser_import_file_access` gets a new message, a retry and a link to System Settings. On macOS 27, the
+  import and the sync need the open app.
+
+## Phone app links and remote updates — 2026-12-22
+
+- **Links.** A link from another app or a web page no longer opens a screen of the phone app. A link that launches the app shows the first
+  screen, and a link to the open app changes nothing. The app still reads the sign-in callback, the Android notification link and the links of
+  E2E builds. Navigation in the app and notification taps do not change. `openLink` opens only `http` and `https` URLs.
+- **Remote updates (operator decision).** `updates.enabled` is `false` in every build variant, with no update URL and no channel. The app runs
+  only the JavaScript of its build. No update was ever published. Each fix now needs a store build. A later version can turn updates on again,
+  with a code signature of our own.
+- **Compatibility (SD-013).** No release documented a link to a screen of the app, and no CompozyOS surface makes one. The app has no public
+  store release yet. A test build from before this change keeps its old settings until a new native build replaces it.
+- **Build.** `eas submit` gets the public App Store ID from `eas.json`. The `runtimeVersion` policy does not change.
+- **User state (L-040), native tools, extensibility, hooks, config, skill and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. `mobile/README.md` lists the links and the update rule.
+- **QA.** `ET-mobile-app-lock` gets step 10, and `ET-mobile-store-review` gets step 9. `ET-mobile-push-notifications` and
+  `ET-mobile-sign-in-sign-out` name the steps to walk again. They are not walked.
+
+## Smaller phone responses — 2026-12-22
+
+- **Behavior.** A session list for a phone has an empty `available_commands` and an empty `lineage.permission_policy` in each row, and no
+  `runtime.acp_caps`. The detail read of one session keeps `available_commands`. The app reads none of these fields from the list.
+- **Compression.** The computer compresses JSON and event-stream responses with gzip for a phone that sends `Accept-Encoding: gzip`.
+  The bridge asks for gzip and decodes it, so the app needs a new native build for this part. The events of a stream do not change.
+- **Public surfaces.** No new field, route or query. Desktop, web, CLI, SDK and native tool reads return the same bytes as before.
+- **Compatibility (SD-013).** The fields stay present with their documented types, except the optional `runtime.acp_caps`. An installed app
+  asks for no encoding and gets plain bytes. A new app works with an older computer, which ignores the request header.
+- **User state (L-040), native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-sessions-list` gets step 16. It is not walked.
+
+## Tool images in phone reads — 2026-12-22
+
+- **Behavior.** A phone gets no bytes of inline images in tool output. Each image block keeps its fields and its media type, and the bytes
+  field is empty. The rule covers the transcript page, the turn history and the session stream (snapshot, delta and raw frames).
+- **Public surfaces.** No new field, route or query. Desktop, local, CLI and native tool reads return the same bytes as before.
+- **User state (SD-013, L-040).** None. Stored events and shared transcript entries do not change: the response copies before it edits.
+- **Native tools, extensibility, hooks, config and isolation.** Not affected.
+- **Web and docs.** The web client and the site do not change. The official skill updates `computers.md`.
+- **QA.** `ET-mobile-transcript-prompt-stop` gets step 35. It is not walked.
+
+## Phone request limits — 2026-12-22
+
+- **Public surfaces.** A phone request that changes data accepts no query parameter, except those that its operation lists.
+  `GET /api/workspaces/{workspace_id}` answers a phone with the workspace registration only. The payload keeps its shape, and the other fields stay absent.
+  Desktops, browsers, CLI, UDS and SSH clients do not change.
+- **Cloud.** The sign-in quotas count one IPv6 /64 network as one client. IPv4 does not change, and no stored row needs a migration.
+- **Released apps (SD-013).** No released app build sends these query parameters or reads the workspace detail.
+- **User state, native tools, hooks, extensions, config, skill, Web and docs.** No change.
+- **Isolation.** A phone starts sessions in the default profile only.
+- **QA.** No visible behavior changes. The gate, handler and cloud integration suites own the checks.
+
+## CompozyOS mobile app (PR #2470) — 2026-12-22
+
+- **Release order.** Deploy the production cloud first, then release the computer, then build the app. The push payload changed.
+  An older cloud sends no device kind. The new computer then counts a desktop as a phone and refuses its new SSH and direct sessions.
+  The app needs a new native build for Skia, localization, the notification extension and the permission texts.
+- **User state (SD-013, L-040).** Cloud migration `00016_mobile.sql` is additive and lossless. It adds the Apple provider, phone device data,
+  store purchases, push registrations, the push outbox and re-authentication codes. The daemon has no SQLite migration: the push emitter keeps no state.
+- **Public surfaces.** Additive only. The cloud adds `/v1/mobile/*`, `/v1/devices/self/push`, `/v1/computers/{id}/notifications`,
+  the store billing routes and the Apple callback. Account responses get new fields. Account deletion can return
+  `fresh_auth_required` and `store_subscription_active`. The computer adds `POST /api/remote/push/test`, `GET /api/mobile/session-options`,
+  `GET /api/mobile/runtime-options` and one interaction read. `GET /api/remote` gets `push`. Device lists get `kind`, `platform` and `model`.
+  The CLI adds `compozy remote push test` and a push block in `compozy remote status`.
+- **Cloud and computer wire.** The new `remoteproto` fields are optional, and released computers ignore them.
+  The cloud gives no phone grant to a computer that did not report `mobile_gate.v1`.
+- **Phone boundary.** `mobileOperationGate` limits a phone to the mobile operation set and its request fields. Terminal, file contents, settings,
+  ACP options and label definitions stay refused. A phone manages only the default profile. A runtime change never raises the permission mode.
+  Phones connect only through the hosted route. The computer access of a phone ends with its cloud session.
+- **Push and account deletion.** The cloud checks push access again before each send. A test push can return `access_unconfirmed`.
+  Account deletion retries an unreadable Apple credential for 24 hours.
+- **Native tools.** `compozy__remote_push_test` is new and open world. `compozy__remote_status` gets `push`. A phone cannot call native tools.
+- **Extensibility, hooks and config.** The events `remote.push.sent` and `remote.push.failed` are new. `[remote.push]` adds `enabled` (true)
+  and `preview` (`full`). An older release refuses a `config.toml` that contains this section. The extension SDK, MCP serve and the marketplace do not change.
+- **Isolation.** A phone creates a session only in a registered workspace. An alert carries its workspace ID only for routing.
+  The computer seals the alert text for one phone. No new path exists between accounts or workspaces.
+- **Web and packages.** Session logic and identity colors move from `web/` and `packages/ui` to `packages/client-core`, without aliases.
+  Sign-in adds "Continue with Apple". Settings adds the phone app line. `mobile/` and `packages/client-core` are new workspaces.
+- **Skill and docs.** The official skill updates `computers.md`. Both site locales add the phone app guide and update the remote guides.
+- **QA.** `J-operate-from-phone` and 15 `ET-mobile-*` scenarios are new. They are not walked, because they need store and push credentials.
+
+## Managed ACP adapters (#2408) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite migration. `$COMPOZY_HOME/tools/acp` is new and can be rebuilt.
+  A home without it installs the baseline at the first start. An older release ignores the directory.
+- **Public surfaces.** Additive only. Provider reads have an optional `adapter`. HTTP and UDS add
+  `POST /api/providers/{provider_id}/adapter/{check|update|rollback}` and `/api/settings/provider-adapters`.
+  The CLI adds `compozy provider adapter status|check|update|rollback`.
+- **Native tools.** `compozy__provider_adapter_status` reads. `compozy__provider_adapter_manage` is mutating and open world.
+  Both are in the toolset `compozy__provider_adapters`.
+- **Extensibility, hooks and config.** `provider_adapters.auto_update` is global and live. Hooks and extension permissions do not change.
+  Custom commands keep their bytes, environment, and `npx` behavior.
+- **Isolation.** The install is shared by all profiles and workspaces of one home. It has no credential, project path, or account data.
+  The adapter process keeps the environment, home, and working directory of its session.
+- **Web and docs.** Settings → Providers shows the adapter and the switch. Both site locales, the CLI reference, and the official skill
+  (`native-tools.md`, `configuration.md`, `runtime-operations.md`) describe the behavior.
+- **QA.** `RT-managed-acp-adapters` is new. `RT-acp-adapter-cold-start` now covers custom `npx` commands and the fallback.
+
+## Hosted MCP split and exposure modes
+
+The `hosted-mcp-split` spec owns this entry. S1 covers catalog mode for Codex and agy.
+
+- **Native tools.** `compozy__tool_call` calls one permitted tool by canonical ID. Dispatch applies policy, approvals and hooks once to that tool.
+  The provider decides when to ask. The display, receipt and transcript identify the target.
+  Catalog mode lists up to 24 core tools and the router. An explicit router denial limits direct listing to 2,048 tools.
+- **CLI, HTTP and UDS.** The hosted proxy uses `--catalog`. Tool errors can include `input_schema` on `schema_invalid`.
+  The OpenAPI contract and generated clients include this field. Canonical IDs stay stable.
+- **Extensibility, hooks and config.** Hooks receive the target ID. S1 preserves the Claude threshold and adds no configuration key.
+  Later slices cover per-source exposure, hook attribution and retirement of `tools.hosted_mcp.tool_list_threshold`.
+- **State and isolation.** The authenticated session supplies workspace, profile and worktree scope. The router accepts only a tool ID and arguments.
+  No storage migration is necessary. Persisted `mcp_server` values retain their meaning.
+- **Web and docs.** S1 keeps the Web interface unchanged. The official skill updates `native-tools.md` and `tools-and-skills.md`.
+  Both site locales document the catalog. Later slices cover hosted rows, `compozy__session_mcp_list`, `compozy session mcp` and configuration.
+- **QA.** S1 updates RT-agy-acp-provider. The integrated walk includes ET-compozy-native-tool-invocation, ET-048, ET-mcp-protocol-interop,
+  ET-session-mcp-control-states, RT-mcp-hot-activation-next-message, RT-copilot-acp-provider and RT-hosted-mcp-large-catalog.
+
+## Spec page of the Spec Cycle extension — 2026-12-22
+
+- **User state (SD-013, L-040).** No SQLite, configuration or layout migration. The tool writes only `_overview.html` in the spec directory.
+  Existing specs stay valid without `_overview.md`. The first render of such a spec needs an agent that writes the text.
+- **Public surfaces.** The extension adds the tool `ext__spec_cycle__render_overview` and the skill `cy-spec-page`. Existing IDs do not change.
+  HTTP, UDS, OpenAPI and the CLI do not change.
+- **Tools, hooks and config.** The tool is mutating and follows the usual approval policy. It takes `spec_dir` and optional `summary_reviewed`.
+  It adds no hook, no configuration key and no permission of the extension.
+- **Isolation.** The tool requires a workspace session. It resolves the spec directory and each source file inside the trusted workspace root.
+  It refuses an output path that is not a regular file. Authored text cannot add markup, scripts, styles or network loads to the page.
+- **Panel.** The Spec Cycle panel shares the slice parser. It now accepts dependency ranges such as `S1–S5` and a second slice table with test columns.
+- **Web, skill and docs.** The Web interface does not change. The Files app shows the page with its present HTML preview.
+  The official skill updates `tools-and-skills.md` and `loops.md`. Both site locales document the page in the spec delivery guide.
+- **QA.** New ET-spec-overview-page. ET-spec-authoring-slices-review and ET-spec-cycle-skill-bundle carry an impact note.
+
+## Performance and resource sweep (PR #2408) — 2026-12-21
+
+The `Managed ACP adapters (#2408)` entry owns the adapter store, its tools, its routes and its setting. This entry owns the other changes.
+
+- **User state (SD-013, L-040).** Migration `00265` adds the partial index `idx_worktrees_owned_path` to the global database. It changes no row.
+  An older binary refuses the migrated database with `ErrSchemaAhead`, as for each migration. Session and telemetry schemas do not change.
+  A checkpoint shadow repository can get `compozy-seed.json`, `compozy-gc` and one pack with a `.keep` file. Worktrees of one repository share that pack by hard link.
+  An older release ignores the two records and keeps the pack. `boot-session-watermarks.json` gets `rewind_clear`. Only the same build and schema read that file.
+- **Downgrade of `config.toml`.** An older release refuses a file that contains `[provider_adapters]`, because it rejects unknown keys.
+  The daemon does not write the default, so this affects only a user who set the key. The user removes the section before the downgrade.
+- **HTTP and UDS.** Additive only. `GET /api/settings/update` and `POST /api/settings/update/check` can return `runtime_restart`, with the shape that `GET /api/status` uses.
+  `GET /api/account/stream` and `GET /api/computers/stream` also accept a WebSocket upgrade and the `last_event_id` query.
+  `GET /api/account/sign-in/events` also accepts the upgrade. It has no replay, so it reads no cursor.
+  SSE, `Last-Event-ID` and `after_sequence` keep their behavior. Workspace detail accepts `include_sessions`.
+- **Logs.** `skills.injection.suppressed` is now one record per turn with `session_id`, `provider`, `count` and `skills[{skill, source, reason}]`.
+  The old record had one `skill` and one `source`. A consumer of those fields must read the list. There is no release with both shapes. The operator approved this change.
+  Shutdown logs add the steps `close_stdio_mcp`, `close_browser` and `close_terminals`.
+- **Native tools, CLI, hooks and extensions.** No ID, verb, payload, hook order or SDK interface changes outside the adapter entry.
+  A registered workspace whose configuration does not load now has its own Host API rate bucket. The method still returns the configuration error.
+- **State and isolation.** No authorization rule changes. Each shared result keeps its owner in the key: extension tool catalogs use profile and workspace,
+  model discovery uses profile and command fingerprint, and read-only session databases use the exact owner and path. Each cache has a size or time limit.
+  A tool that a policy denies stays out of the hosted list of that session.
+- **Web and docs.** The local Web app opens the account and computers streams as WebSocket. The hosted app does not. The restart notice reads the update status each 10 s.
+  The workspace resolver and desktop app pages describe the new query and field in both languages.
+- **QA.** `RT-sign-in-first-run` and `RT-computers-rename` cover the two streams. `APP-web-update-indicator` covers the restart field.
+  `ET-skill-source-observe-ledger` and `MS-workspace-resolution-chain` have new expected results and are `untested` again. No scenario was walked for this change.
+
+## Swarm coordination reliability (PR #2429) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite migration and no new configuration key. The Swarm schema version does not change.
+  A prompt that v0.8.14 reserved keeps its key. If the host refuses the new text, Swarm repeats the old text. Remove this in v0.9.0.
+  A rollback does not have this retry. The older release can refuse a wake that this release reserved. Send a new mention in that case.
+  A wake that the daemon refused without a receipt goes out as a Swarm notice and starts a new hop chain, as a lost-wake notice does.
+- **Public surfaces.** Prompt admission refusals over the extension Host API keep the `-32603` envelope and add the data codes
+  `daemon_starting` and `daemon_draining`. HTTP, UDS and OpenAPI do not change.
+- **Tools, CLI and extensions.** Changes to `ext__swarm__*` inputs are additive: `view` on read, `compact` on status, nullable `runtime` on add,
+  optional `series` on a capture, and an accepted `request_id` on retire. Read by a participant accepts the ID of another swarm.
+  Results add `excerpt`, `unread_mentions`, `warnings`, `last_turn_at`, `last_message_seq`, `provider_error`, `unread` and `wake`.
+  `objective` is absent only with `compact: true`. A CLI `done` with a selected member session records that member as the author
+  and adds `reported_by: "operator"` to the feed message and the status `assignment`.
+  Tool IDs, approval rules and hook payloads do not change.
+- **Isolation.** Read and status across swarms stay inside the workspace and profile of the caller. Posting still requires participation.
+- **Web, skill and QA.** The panel renders the same messages and needs no catalog change. The Swarm skill, the member agent,
+  `skills/compozy/references/swarm.md` and both site locales describe the new behavior. QA updates ET-swarm.
+
+## Integrated terminal activity, recovery, and session drafts (PR #2394) — 2026-12-21
+
+- **User state (SD-013, L-040).** No SQLite, workspace file, recording, or saved layout migration.
+  Existing configurations inherit a blinking block cursor, 5,000 lines, and theme-dependent contrast.
+  Writes from older clients preserve the stored appearance. The Web form omits unsupported fields on older daemons.
+- **Public surfaces.** HTTP and UDS add `GET /api/workspaces/{workspace_id}/terminals/{id}/activity`.
+  The catalog retains `running` and `exited`. A verified prompt allows a conditional HUP with `if_idle_revision` in the DELETE body.
+  A conflicting revision or changed activity returns `409 terminal_activity_changed`. Never retry without the condition.
+  Screen reads accept `include_modes=true` and may return `mode_preamble` for that snapshot.
+  `GET /api/workspaces/{workspace_id}/terminals/journal/{command_id}/output` reads a sanitized live tail on demand.
+  The OpenAPI baseline additions, TypeScript and Go clients, Zod schemas, and Portuguese reference translations ship together.
+- **Tools, CLI, and extensions.** No native tool IDs, approval rules, extension permissions, or hook payloads change.
+  `compozy__window_close` removes a view. Explicit `compozy__terminal_close` and CLI termination remain available.
+  Prompt markers do not produce command rows or command hooks. The new reads grant no external app access.
+  The CLI config editor and General settings support `terminal.appearance.cursor_style`, `cursor_blink`, `scrollback_lines`, and `minimum_contrast_ratio`.
+  Appearance changes apply live. They do not change daemon byte limits or past recordings.
+- **Isolation.** The selected computer, workspace, and single profile own activity, snapshots, input, and command output.
+  A journal lookup matches the stored owner and command ID. The response is untrusted, uncached, and limited to 16 KiB.
+  A private marker suppresses the tail. The preview never copies a private answer or automatically sends a message.
+  Relative file links require a live directory inside the project or worktree. OSC 7, 8, and 52 and DCS remain filtered.
+- **Internal code.** The existing xterm adapter owns the pinned search addon, font size, and renderer lifetime.
+  The Web stream retains `flow: "drop"`. A bounded queue commits parsed output and recovers gaps with a screen snapshot.
+  A retained tail replaces pending live frames only after the read succeeds.
+  Edited error previews use `source="error_preview"` in the session draft. Only grid selections include screen line numbers.
+  The desktop preload routes trusted page zoom outside the terminal. The native View menu still changes page scale.
+  All internal consumers use the same handles and paths. No compatibility aliases or removal window are necessary.
+- **Web, skill, and QA.** The window distinguishes idle prompts from work, requests, recording, and unknown activity.
+  Search, safe paste, quoted drops, scoped links, recording, restart, and reviewed session quotes ship in English and Brazilian Portuguese.
+  The [official reference](../../skills/compozy/references/terminal.md) and both site languages describe these boundaries.
+  The [terminal journey](../qa/journeys/J-operate-integrated-terminal.md) and [journal journey](../qa/journeys/J-audit-terminal-work.md)
+  cover recovery and cancellation. The affected QA scenarios await a fresh run.
+## Browser profiles and All Projects — 2026-12-20
+
+- **User state.** [ADR 0002](../adr/0002-browser-profile-scoped-cookies.md) records the reset and the wider Vault origin union.
+  Global migration `00263` retains names, merges policies and journals the transition. Tabs and journal entries retain their owners.
+- **Authorization.** All workspaces and User share persistent sign-ins within one CompozyOS profile on one computer.
+  Profile commands use the user browser configuration. Tab commands still apply the owner's workspace rules and limits.
+  Incognito storage stays private to each tab. Workspace removal preserves the shared catalog and grants.
+- **Tools and extensions.** `compozy__browser_profiles` lists the shared catalog. `browser/profiles/list` accepts an omitted `workspace_id`.
+  No new native tool or config key is required. The official Browser reference describes the new boundary.
+  Workspace-scoped `browser.pre_navigate` hooks do not match `@user` tabs opened directly from All Projects.
+  Monitors and attachments retain the tab owner.
+- **Contracts.** HTTP and UDS add profile routes and `all_workspaces=true` reads.
+  Deprecated workspace paths and CLI selectors apply to the profile until removal in v0.8.15.
+  The desktop closes all partition guests before purge. Remote streams use the canonical `@user` path.
+- **Web and docs.** All Projects opens unpinned Start and Journal. Item actions select the owner.
+  Settings, both message catalogs, both site languages and the integrated Browser QA journey describe the profile boundary.
+
+## Integrated Browser UX overhaul (`.compozy/tasks/browser-ux-overhaul/plan.md`; S1–S6) — 2026-12-19
+
+- **Compatibility and storage (SD-013 Regime 1, lossless).** Workspace migrations `00007_schema.sql` and `00008_schema.sql` add seven nullable columns.
+  `browser_tabs.background` marks tabs that open without focus. `browser_artifacts.dismissed_at` records a dismissed download.
+  `browser_journal_entries` adds `tab_title`, `actor_label`, `outcome` and `error_code`.
+  `browser_tabs.last_url_failed` marks a saved address from a failed load. A dormant listing then omits its query and fragment for other viewers.
+  No row is rewritten. An old tab reads as a foreground human tab with no failed load. An old `kind=error` entry counts as `outcome=failed`.
+- **Workspace isolation.** Unchanged. Each new read uses the existing workspace, profile and tab authorization.
+  Incognito tabs still write no history, journal or artifacts. "Open streamed" for an HTTP auth challenge opens a new incognito headless tab.
+- **CLI, native tools and APIs (Regime 2, additive).** `load_error.code` names 12 `net::ERR_*` codes plus `load_failed`.
+  `ActResult.human_action_required` is true for a paused dialog or a new popup. `popup_tab_id` names a headless popup.
+  `LogsResult.has_more` reports more log pages. Tab, journal and download DTOs add the `runtime_reason`, `actor_kind`, `outcome` and download `state` enums.
+  Journal list and export accept `q`, `outcome` and `actor_kind`. New routes add journal facets, recent visits, the download list and download dismiss.
+  `GET /browser-profiles/{id}/clear-preview` (`browserProfileClearPreview`) reports the affected tabs and blockers. It changes nothing.
+  `POST /browser-profiles/{id}/clear` keeps its released shape. These new operations are not available to Apps.
+  `load_error.retry_url` gives the full failed address to a local operator viewer only. Shared snapshots and journal entries omit it.
+  Tab snapshots add `monitor_pinned` while an active browser monitor keeps the tab open. The stream endpoint accepts `paused`.
+  A run-agent prompt retains its Loop run ID. The browser stores it in the existing tab owner column.
+  A completed Loop closes its tabs with the new 404 reason `loop_ended`. Cancellation and restart cleanup keep `loop_cancelled`.
+  The Web client shows the reason. OpenAPI and the generated SDK include the new enum value.
+  `compozy__browser_journal` shows one close per persistent tab with the actor, reason, redacted URL and title.
+  The existing Loop terminal hook triggers cleanup. No new tool, hook, config key or official skill change is required.
+  The HTTP and UDS attach-ticket request accepts optional `takeover` for an `operate` ticket. Omission keeps the current viewer.
+  A second window for the same operator receives HTTP 409 with `browser_tab_shown_elsewhere`. The stream checks the owner again on attach.
+  An explicit handover closes the previous WebSocket with the same reason. Read tickets and other operators keep their own connections.
+  The handover changes no stored data, native tools, hooks, configuration, extension methods or official skill instructions.
+  A tab close during a runtime switch returns 409 `browser_profile_runtime_conflict`, not 404. Other scopes still get 404.
+  An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
+  `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.
+  `compozy__monitor_create` accepts `kind=browser` with `tab_id`, `until` and an optional `status_min` for `http_error` in the caller's workspace and profile.
+- **Extensions, hooks and configuration.** The Host API journal methods accept `q`, `outcome` and `actor_kind`.
+  Hook names, hook payloads and config keys are unchanged.
+- **Web and desktop (Regime 3).** The streamed page renders at the viewer's device pixel ratio. A display move keeps the page sharp and input live.
+  A window that loses the stream waits for **Show here**. Automatic retries never request a handover.
+  The stream wire removes the `gone` message and adds the `navigation` and `annotation_ended` events.
+  The `viewport` event adds optional `zoom`, so a frame paints and places the cursor with its own zoom.
+  A page dialog or HTTP sign-in answer must send `dialog_id` and `document_gen`. The web client and daemon change together.
+  The desktop keeps one persistent native guest per tab. Native downloads save to Downloads under a unique name with progress, done and failure toasts.
+  Permission prompts use plain names. The window placement policy restores windows across display changes.
+  The start view, Journal, tab strip, close path, dormant tabs, page prompts, load errors and "Release control" are redesigned.
+  `COPY.md` adds the new Browser strings.
+- **Official skill, docs and QA.** `skills/compozy/references/native-tools.md` adds a Browser Tools section.
+  `packages/site/content/docs/browser/` updates operation, automation and settings, including downloads and "Show in folder".
+  The 19 `docs/qa/scenarios/BR-browser-*.md` files cover the new behavior, including display moves and closing tabs.
+  The glossary is unchanged.
+
+## Integrated Browser (`integrated-browser`)
+
+- **Local QA on 2026-12-19.** A global desktop restores each local tab from its route workspace and the current profile.
+  Remote tabs and static routes require no local tab lookup. User settings retain the same operator permissions.
+  Browser snapshots expose `zoom` and `color_scheme`. The CLI, native tool, extension and SDK accept a zoom factor for `set_appearance`.
+  Persistent tabs use the existing workspace columns. New tabs use the current Browser defaults.
+  The web client reads the tab state. A confirmation dialog releases the input queue for the answer. The same control epoch completes the interrupted press.
+  An interrupted Browser action reports `ok: false` and the optional `dialog_pending: true` across the API, CLI, native tools and SDKs.
+  A failed project lookup leaves its global windows intact. A partial desktop read still restores known project windows and preserves unknown rows.
+  Both saved and attaching tabs require an active owner loop when they have a run ID.
+  A local operator can read the attaching desktop tab's dimensions. Commands still require a ready driver.
+  The window manager retains attaching tabs and live private tabs without adding private rows to storage.
+  Browser pages place Close after More and show full page titles in the tab tooltip.
+  The daemon identifies the main frame before navigation. Only a matching captured response can complete an aborted navigation.
+  A streamed tab uses the existing PDF endpoint and Files viewer. The viewer reads the authorized bytes directly. The tab discards them when the preview closes.
+  The annotation panel retains keyboard control after Enter applies a style preview. Pending annotations suspend automatic resizing.
+  Electron loads its bundled inspector in the active partition. Page requests still use the navigation guard.
+  The PDF notification activates its original window before the preview opens.
+  Browser hooks keep their event names and payload fields. The daemon supplies the timestamp and lets queued observations finish.
+  Headless popup requests use the navigation guard before transmission. A failed dialog release drains the affected control epoch.
+  Permissions, configuration, storage and official skill routing remain unchanged.
+  [Local QA report](../qa/reports/2026-12-19-integrated-browser.md).
+
+- **Compatibility and storage.** The public browser interfaces are additive under SD-013.
+  Workspace migration `00006_schema.sql` adds browser profiles, tabs, artifacts, journal entries,
+  recent URLs and login requests. Global migrations preserve existing monitors and prompt queues.
+  They add browser watches, annotation metadata, Vault policies and pending desktop partition purges.
+  Session events retain browser annotations across prompt delivery, steering and replay.
+- **Workspace isolation.** A CompozyOS profile and workspace own each persistent browser profile.
+  Each browser profile uses one active runtime. Loop cancellation closes only the owning run's tabs.
+  Incognito tabs have no durable browser history, artifacts or journal. An operator can explicitly send an annotation to a session.
+  A Vault fill requires a policy for the profile, workspace, reference and receiving origin.
+  The daemon masks sensitive output and denies agent evaluation on affected pages and their popups.
+- **CLI, native tools and APIs.** `compozy browser`, the 16 `compozy__browser_*` tools, HTTP, UDS and app SDKs share workspace operations.
+  `compozy__window_open` accepts `app: "browser"`. `compozy__monitor_create` accepts `kind: "browser"`.
+  App permissions apply independently of HTTP origin. The desktop relay requires the local socket.
+  Remote streams distinguish `browsers:read` from `browsers:operate`.
+  Cloud issues browser scopes only for capable hosts within device and operator limits. Live sessions keep their issued scopes.
+- **Extensions, hooks and configuration.** The Host API derives `browser.read` and `browser.write` from 14 declared methods.
+  `browser.pre_navigate` guards each request once. Four observation hooks report navigation, console errors, control changes and login requests.
+  `[browser]` adds live preferences and optional terminal integration.
+  Daemon settings control Chromium, global limits, Vault restrictions, import consent and `[browser.remote]`.
+  Operator consent binds one listed source and filter to a persistent destination for 60 seconds.
+- **Web and desktop.** Browser windows support session splits, desktop guests, streamed pages, control transfer and visual annotations.
+  The Session header opens Browser beside the conversation. It lists development servers for that session only.
+  Browser tool results link to the original tab. **Needs you** shows pending login and CAPTCHA requests for the active session.
+  The composer scopes pending annotations by computer, profile, workspace and session.
+  Prompt and steer retries retain the original `browser_annotations`. Acceptance removes only the submitted annotations.
+  Settings exposes Browser preferences and origin policies. Vault filters secrets by the `browser` namespace.
+  The workspace Browser Journal retains evidence for persistent tabs.
+- **Official skill, docs and QA.** `skills/compozy/SKILL.md` routes browser work to `references/browser.md`.
+  The glossary defines five browser terms. `packages/site/content/docs/browser/` covers operation, automation and settings.
+  [The Integrated Browser journey](../qa/journeys/J-integrated-browser.md) connects the `BR-browser-*` scenarios across S1–S13.
+  The import scenario distinguishes consent checks from fixture transfer. Integration QA must verify runtime behavior separately.
+
+## Side Chat v2: parallel side chats, full composer, lifecycle, and bridges (`.compozy/tasks/side-chat-v2/_spec.md`; S1–S7) — 2026-12-18
+
+- **Domain and storage (SD-013 Regime 1, lossless).** Append-only Goose migration `00261_schema.sql`
+  (with `atlas.sum` and sqlc output) adds nullable `promoted_at`, `promoted_from_parent_id`, and
+  `promoted_generation` to `session_derivations`. No row is rewritten, `SessionCreationProfile`
+  stays immutable, and legacy provenance children survive. `store.SessionFirstPrompt` gains
+  `Message` and `Attachments`, and `store.SessionSidePromotion` records promotion for crash
+  reconciliation; both are additive JSON fields in `meta.json`.
+- **HTTP / UDS & OpenAPI (Regime 2, additive).** `POST .../sessions/{id}/sides` accepts optional
+  `agent_name`, `runtime` (`provider`, `model`, `reasoning_effort`, `speed`, `acp_options`), and
+  `attachments`; `message` becomes optional when attachments exist. The receipt fingerprint for a
+  v1 request is unchanged. `GET .../sides` items add `agent_name`, `badge`, `has_failure`,
+  `last_reply_revision`, `owned_subagent_count`, `delete_family_revision`, and optional
+  `subagent_summary` from one shared projection. New routes: `POST .../sessions/{id}/promote` and
+  side-only `DELETE .../sessions/{id}/sides/{side_id}`. The DELETE route requires `expected_family_revision`.
+  It returns 400 for a missing or blank revision and 409 for a changed family.
+  Partial failures return 500 with `DeleteSideFamilyPartialErrorPayload`. The generic session DELETE keeps 204. `POST .../continue`
+  with `replace_source: true` now accepts a side chat. New codes: `session_not_side`,
+  `session_side_family_changed`, `session_side_loop_unsupported`, `session_side_spawn_unsupported`,
+  and `session_delete_partial` (phases `rolled_back`, `rollback_failed`, and `post_commit_cleanup`). Generated Go/TypeScript SDKs and `openapi/compozy.json` co-ship.
+- **CLI.** `compozy session side open` adds `--agent`, `--provider`, `--model`,
+  `--reasoning-effort`, `--speed`, repeatable `--acp-option`, and repeatable `--attachment`; new
+  verbs `compozy session side promote` and `compozy session side delete`. The delete command reads
+  the side chat list, including closed chats, and sends the selected chat's `delete_family_revision`.
+  `compozy session prompt`
+  accepts `/btw` like `/side`, with `--attachment`. Generated CLI pages under
+  `packages/site/content/docs/cli/session/side/` co-ship through `make cli-docs`.
+- **Native tools.** `compozy__session_side_open` (agent, runtime, attachments) and
+  `compozy__session_side_list` (rich projection) change additively. New
+  `compozy__session_side_promote` (mutating) and `compozy__session_side_delete` (destructive,
+  approval-gated, requires `expected_family_revision` from the list row’s `delete_family_revision`) join the `compozy__sessions` toolset with catalog
+  testdata and `toolmeta` entries.
+- **Extensibility, hooks, Loops, and config.** `compozy__subagent_delegate` works inside a side
+  chat; delegated subagents wake only the side chat. Shared Loop admission refuses a side caller with
+  409 `session_side_loop_unsupported` on HTTP, UDS, and native tools; governed `session_spawn`
+  refuses with `session_side_spawn_unsupported`. Session hooks keep optional `lineage_kind` and
+  `parent_session_id`; a promoted session omits both. Promotion emits `session_side_changed` and
+  `session_catalog_changed` (`kind: "upserted"`). Config keys are unchanged.
+- **Workspace data isolation.** A side chat and its subagents stay out of session lists, boards,
+  search, palette, attention counts, and child counts until promotion. Promote and delete authorize
+  the caller against the side chat's workspace and profile (`workspace_access_denied` on native
+  tools; 404 on a wrong HTTP/UDS profile) and bind trusted caller identity. Side attachments copy
+  only from the source session's scope or a workspace-validated path.
+- **Web.** The side drawer has a one-row header: the selected side chat's status and title are a
+  `Command` switcher (filter above six entries), with inline rename, an icon-only `…` actions menu,
+  `+`, an icon-only Closed side chats popover, and Hide. Drafts and active side chats reuse the shared
+  session composer (`SessionComposerToolbar`) with agent, runtime, attachments, dictation, MCP,
+  subagents, slash commands, and `@` mentions, without worktree or context controls. Additions:
+  inline subagent drill-in with child-scoped approvals, the Delete dialog with the family loss
+  preview and the amber family-changed note, Promote to session, "Ask in side chat" on main
+  transcript selection, "Send to main", `/btw` with attachments, and side signals in **More session
+  actions**. Internal `SessionSideQuestionField` and the dropdown-only side header are hard-cut
+  (Regime 3).
+- **Official skill and docs.** `skills/compozy/references/native-tools.md` (side-chat tools) and
+  `skills/compozy/references/runtime-operations.md` (Side chats) describe the new inputs, promote,
+  delete, `/btw`, subagents, and the Loop refusal. `packages/site/content/docs/sessions/side-chats.mdx`,
+  `COPY.md` §6 "Side Chat Terms", and the glossary **Session** `side` entry are updated.
+- **QA.** `docs/qa/scenarios/ET-web-side-chat.md` rewrites E2E-001–E2E-006 for the shipped
+  behavior; the integrated walk runs once after S4–S6 land.
+
+## Clarification multi-select and degraded provider forms (`multiselect-clarify`)
+
+- **Domain, native tools and interfaces.** `ClarifyQuestion` carries `multiple` (accepted from the
+  `compozy__clarify` tool input) and an internal truncation count; `ClarifyAnswer` carries
+  `choice_indices` in the operator's marking order, and `ClarifyPending` exposes `Multiple` and
+  `TruncatedChoices` on the live projection only. Answer validation now requires the shape that
+  matches the question (`choice_index` for single-select, a non-empty `choice_indices` set for
+  multi-select, plus optional text only when the question allows free text). The model-authored
+  choice cap rises from 4 to 8; provider forms above 8 render the first 8 and report
+  `truncated_choices`.
+- **HTTP / UDS & OpenAPI contracts (additive only).** `ClarificationAnswerRequest` accepts
+  `choice_indices`; `ClarificationPendingPayload` always carries `multiple`, `choices_only` and
+  `truncated_choices`; `ClarifyAnswer` always carries `choice_indices`. The advertised field is an
+  array, so the answer keeps it an array on every path: a pending, canceled or batched answer
+  carries an empty set and never `null`, because a nil slice would encode as `null` and break a
+  consumer that reads the field as the marked set. Generated Go/TypeScript SDKs and
+  `openapi/compozy.json` co-ship via `make codegen`. The durable `ClarifyEvent` does not gain
+  `multiple` or `truncated_choices`.
+- **ACP elicitation.** `items.anyOf` arrays render as multi-select and return the marked provider
+  consts in the provider's declared order; the `_custom` companion still carries free text. The
+  declared property type owns the dispatch, so a string property stays on the free-text path. A
+  field this client cannot render — including one whose rendered choices carry duplicate labels or
+  whose multi-select offers no option — is dropped (logged as `elicitation.fields_dropped`) instead
+  of declining the form; the form
+  declines only when nothing is renderable, with the named cause in the ACP `decline._meta`
+  (`reason`, `error`). Asker-generated declines carry the same named cause. A Codex `user_note`
+  companion whose parent field cannot render is released as its own free-text question instead of
+  vanishing with its parent; the release pass runs after the render pass, so a companion whose key
+  sorts before its parent is released too, and the released companion's answer reaches the provider
+  content. Generic arrays,
+  numeric/boolean fields, and enum fields without `oneOf` remain unsupported.
+- **Async recovery.** When an async elicitation resumes after a transport failure, the recovery
+  text carries the marked choice set: the provider values the provider received, in the provider's
+  declared order, plus the trimmed companion note. The operator's selection survives the recovery.
+- **Extension SDK and CLI.** `clarify/ask` and the Go SDK accept `multiple` and return
+  `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
+  with one-based presentation converted to zero-based indices, and `--choices` accepts a `--text`
+  companion for a question that allows free text; `--choice` stays mutually exclusive with both.
+  A questionnaire answer carries the same set in `--answers`, as
+  `[{"choice_indices":[0,2]}]` with an optional `"text"` companion, so a choices-only multi-select
+  question is answerable from the CLI. `--choices` is refused beside `--cancel` and beside
+  `--answers`, like every other mixed answer form. `make cli-docs` regenerates the CLI reference.
+- **Workspace isolation, config, and storage.** No config key, hook, or SQLite schema changes. The
+  restart-durable attention payload gains optional `choices_only`/`multiple` flags so a rebuilt
+  orphan request validates the same answer shape, and optional `answer_indices`/`answer_text` so
+  the winning structured answer is persisted next to its display resolution; existing rows stay
+  readable and resolved text keeps the joined labels plus any free-text companion, so a competing
+  retry returns the winning set and its note. The winning companion carries its own 2048-byte
+  limit — the structured winner's limit, not the 240-byte display limit — and is redacted through
+  the public diagnostic redaction before it can reach persistence, so a credential typed into an
+  answer never lands in the database in plain text. The durable budget is an *encoded* budget: a
+  stored choice label is bounded by its JSON-encoded size, a question accepted without room for its
+  answer is shortened so it keeps that room, and the answer's own overhead — the marked indices,
+  the `answer_text` key and the companion's floor — is reserved before the companion is sized. An
+  accepted question therefore stays answerable, and an operator's answer never fails its own
+  commit.
+- **Web, docs and QA.** The multi-select rides the questionnaire of #2302: a questionnaire question
+  carries `multiple`, and the operator marks a set of choices in the dock or the Questions panel.
+  The marked set is confirmed explicitly (`aria-pressed`, disabled submit without a mark or allowed
+  text), digit keys toggle instead of submitting, the truncation warning is linked through
+  `aria-describedby`, and the dock sends `{choice_indices}` (with optional text, or text alone when
+  the question allows it) through the existing adapter. The note and the marked set are two halves
+  of one answer: each update merges with the draft's own state in the questionnaire store, so a fast
+  typist never loses a character and a mark never drops the note. The composer does not offer text
+  for a choices-only multi-select question. The resolved receipt shows the marked labels and the
+  note that arrived with them, so an answer sent through the CLI or the API is not shown truncated.
+  The survey's choice cap returns to 4 with #2302; this change's own contract is the raised cap of
+  8, which the reconciled tool schema keeps. `RT-session-clarification-roundtrip.md` owns the walk.
+- **Merge state (delivery note, not a defect).** `origin/main` advanced during the delivery with
+  `475b37a44` (#2302), which reworked the same clarification surfaces, and then with `20a10be96`
+  (#2305), which touched the Swarm wake delivery. This branch was reconciled with both by
+  merging `origin/main` and resolving the conflicting paths by hand, so both intents survive: the
+  questionnaire of #2302 (ordered `questions` batches, `mode`, `description`, `recommended`,
+  `choice_descriptions`, explicit cancellation) and the multi-select of #2238 (`multiple`,
+  `choice_indices`, `truncated_choices`). The #2305 Swarm rework carries in untouched; its only
+  overlap with this branch was this file, where the two entries coexist.
+- **Scope changed by the reconciliation (operator observation, not a defect).** #2302 replaced the
+  clarification dock, its hook and its stories with a questionnaire dock and Questions panel, and
+  the survey's choice cap returned to 4. The multi-select therefore no longer has a surface of its
+  own: it now rides the questionnaire. The three corrections that lived in the deleted dock were
+  ported to the questionnaire — the per-instance truncation-notice id, the singular wording for
+  exactly one omitted option, and the marked-set selection with its free-text companion. The
+  companion-of-note correction stayed where it was: it is ACP-side, not dock-side, and the release
+  pass in `internal/acp/elicitation_companion.go` still carries it. The multi-select choice cap
+  stays at 8, above #2302's 4, because the raised cap is this change's own contract.
+- **Corrections from the reconciliation review.** The review after the reconciliation surfaced
+  three answer-surface defects, each now closed: the answer contract carries `choice_indices` as an
+  array on every path (a pending or canceled answer no longer encodes `null`); the CLI accepts a
+  marked set in a questionnaire answer, with its optional note, and refuses `--choices` beside
+  `--cancel` or `--answers`; and the resolved receipt shows the note that arrived beside the marked
+  set.
+- **Correction from the durable-mirror review (N1).** The durable `answer_text` mirror dropped the
+  operator's free-text companion silently in the last bytes of the durable budget: the truncation
+  marker did not fit either, so the mirror carried an absent note that read like a note the
+  operator never gave. The mirror now keeps the room for the answer's own representation before the
+  companion's body is sized, so a shortened copy always carries the marker; a companion the budget
+  could not hold at all is recorded explicitly in the new `answer_text_truncated` field, and the
+  session's stored winner reports the same marker, so no text of the operator's disappears from the
+  durable mirror without the reader being able to see it. Two root causes fed the band: the
+  create-time fit could not shorten a **questionnaire's** labels (they live inside its items), and
+  the payload's display-only details — the mode, the description, the choice descriptions and the
+  question's own text — gave up their room only after the labels, never before the answer. The fit
+  now shortens a questionnaire's labels like the single-question ones, and the display-only details
+  give up their room before the operator's note does.
+- **Correction from the durable-mirror review (N2).** The canonical answer — `payload.answer.text`
+  and every questionnaire item's `payload.answer.answers[].text` — was stored with no bound, so it
+  became the payload's irreducible floor. Past ~524 KB the fit had nothing left to shorten, and the
+  loss record had no room either: the mirror came back with neither `answer_text` nor
+  `answer_text_truncated`, and the note vanished from the mirror a second time, silently. The
+  canonical answer now gives up its room like every other text — after the labels and the
+  display-only details, and before the answer's own representation is sized — so a shortened copy
+  always carries the truncation marker and the loss record always has room to be written. The
+  structured winner is never touched: the choice and the marked indices keep their meaning. The
+  sweep over the canonical answer's own size (not the payload's shape) shows 0 silent drops against
+  the 57 the pre-fix code produced at the same boundary.
+
+## Unified always-on agents & scheduled responsibilities — 2026-12-18
+
+The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003`) unifies always-on agent main sessions into the Session List and Kanban Board, adds durable proposal dispositions (`pick`/`dismiss`/`snooze`/`unsnooze`), introduces scheduled `agent_instance` responsibilities with IANA timezones, weekday schedules (`active_days`), verified `required_reads`, and isolated read-only `read_preview` runs.
+
+- **User state & SQLite (SD-013 lossless):**
+  - Append-only Goose migration `00257_schema.sql` (with `atlas.sum` and sqlc regeneration) extends `automation_jobs` (`target_kind='agent_instance'`, `schedule.timezone`, `delivery_mode`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_events` (`author_grant_ceiling`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_reports` (`picks_tracked` backfilled `0` for legacy untracked reports and `1` for tracked reports), `agent_instance_check_tool_calls` (`matched_read_ids`), and `agent_heartbeat_wake_events` (`incomplete_read`, `scheduled_briefing`, `outside_active_days`, audit columns).
+  - Adds side tables `agent_instance_proposal_dispositions`, `agent_instance_check_previews`, and `agent_instance_job_read_status`.
+  - Atomic `PublishRotation` transfers `session_label_state` (and cascaded assignments), `(pinned_at, pin_position)` (clearing predecessor), and `session_placements` from predecessor to successor, rolling back all three on `ErrRotationChanged`.
+  - Each instance retains the latest 200 consumed job events. Pending jobs and the separate trigger history remain intact.
+  - Scheduled checks preserve the ambient digest, completion time, and cursor. Only successful reads advance the last verified time.
+- **HTTP / UDS, OpenAPI & SDKs (additive):**
+  - Unlocks active always-on main session pinning/reordering (`409 session_superseded` stale-pin guard), refuses `Later` preflight on live instance mains (`409 session_later_instance_main`) before stopping sessions/monitors, unpins+archives main on instance archive, and adds `POST /api/agent-instances/{id}/unarchive` (`409 agent_instance_conflict` on active collision).
+  - Adds proposal disposition routes `POST /api/agent-instances/{id}/reports/{report_id}/{dismiss,snooze,unsnooze}` (operator-only, 0-based `proposal`, bounded `snoozed_until <= +90d`, rejecting `skill_review:*` and `picks_tracked=0`), snooze-expiry wake sweeps emitting `agent_instance.updated` + catalog invalidation, and `SweepTerminalInstanceReports` retention protection for unresolved, snoozed, and `<7d` dismissed reports.
+  - Projects caller-authorized (`agentinstance.Authority`) instance attention consistently across durable SQL and live overlays (`catalog_{page,board,facets,page_order}.go`), keeps quiet check-ins from advancing `last_activity_at`, and hydrates batched `SessionPayload.instance_summary` (while retaining `exclude_instance_main=true` query compatibility).
+  - Extends `POST /api/agent-instances/{id}/check` with `mode: "run" | "dry_run" | "read_preview"` (session-bound zero-write preview in `agent_instance_check_previews`, `CheckInSessionBinding` write refusal, shared `MaxConcurrent` slots, daily-budget pause gates, startup orphan recovery, `state: "finished"` occurrence response with `read_evidence`/`unsatisfied_reads`/`preview_proposals`/`preview_summary`/`tool_calls`).
+  - Archive exposes the agent summary only for the authorized current main. The catalog reports `running` and `incomplete_read`.
+  - Exposes `AgentInstancePayload.triage_remediation` (`triage_unsupported` / `triage_config_unavailable`), `CheckInToolSummary.errors`, per-job `last_read_status` (`JobReadStatus`), and exact pre-pagination `target=agent_instance` + `agent_name` job listing filters. OpenAPI, TypeScript SDK, Go SDK, and CLI docs regenerated.
+- **CLI & native tools:**
+  - Adds `compozy agent instance unarchive`, `compozy agent instance {dismiss,snooze,unsnooze}` (1-based positional args), `--read-preview` / `--no-wait` on `compozy agent instance check`, `compozy session {pin,unpin}` (`@user` supported), and responsibility/timezone/`--require-read` flags on `compozy automation jobs`.
+  - Adds native tools `compozy__session_pin`, `compozy__session_unpin`, `compozy__agent_instance_unarchive`, and operator-only `compozy__agent_instance_proposal_{pick,dismiss,snooze,unsnooze}`; extends `compozy__agent_instance_check`, `compozy__agent_instance_occurrence`, and `compozy__automation_jobs_{create,update,list}`.
+- **Config, hooks & extensibility:**
+  - Adds `[[automation.jobs.required_reads]]`, `schedule.timezone`, `delivery_mode`, `expires_at`, `respect_quiet_window`, and `HEARTBEAT.md` `preferences.active_days`, `preferences.timezone`, and `TimeWindow.days` (`outside_active_days` gate and day-skipping `NextAllowedCheckTime`).
+  - Config reload compares all required read rules. A job that bypasses quiet hours retries at the minimum interval while the main is busy.
+  - Adds Prometheus counters `compozy_instance_read_previews_total` and `compozy_instance_incomplete_reads_total`. Preserves existing hook semantics and `run` authorization; required-read argument matching runs against post-hook final arguments.
+- **Workspace & profile isolation:**
+  - All instance mutations, catalog attention projections, `instance_summary` hydration, scheduled job dispatch (`author_grant_ceiling` intersection, `batch_size=1`), and `read_preview` occurrence queries enforce profile, workspace (`@user` / project), and caller `agentinstance.Authority` boundaries. Unauthorized agent callers see zero instance signals.
+- **Web, `@compozy/ui`, docs, official skill & QA:**
+  - Ships `@compozy/ui` `TimePicker`, `ActiveDaysPicker`, and `SchedulePicker` (with stories & Vitest coverage per L-031).
+  - Unifies always-on mains in Session List (mutually exclusive `Needs you` | `Pinned` top tabs, `User` first in `Group by: Project`, `Type: Always-on`, `Restore` on Archive shelf, missing-main `ensureMain` bar, deleting legacy `AlwaysOnRow`/`AlwaysOnListTop`/`AlwaysOnSignals`/`AlwaysOnCrewPopover`) and Kanban Board (`SessionBoardAlwaysOnCardView`).
+  - Ships Always-on Companion Panel (`SessionWindowRightRegion` kind `"companion"`, separated Action Proposals vs Pending Skill Reviews, per-job `last_read_status`, truthful Daily Budget Meter, live `Preview read`), in-chat `ShoulderTap` Snooze/Dismiss (`Later today` hidden >= 17:00, legacy untracked inference preserved), `scheduled_briefing` card, and honest tool-call error / `incomplete_read` audit UI on canonical `@compozy/ui` `<Alert>`.
+  - Reorders Heartbeat & Schedules editor (`ActiveDaysPicker`, `TimePicker`, `SchedulePicker`, `DateTimePicker`, Paired Daily Budget editor, `Preview read`, `triage_remediation` banner, `<HelpTip>`/`<Disclosure>` declutter), updates shared Automations form preserving `agent_instance` + timezone + responsibility fields across Trigger <-> Schedule switches, and adds everyday onboarding starters (`User` scope), 1:1 `AgentProfileHome`, and `AlwaysOnEmptyChat`.
+  - Updates `docs/_memory/glossary.md`, `skills/compozy/references/{agent-definitions,native-tools,runtime-operations}.md`, `packages/site/content/docs/{agents/heartbeat,automations/schedules,cli/*}`, and QA scenarios `docs/qa/scenarios/{always-on-unified,MS-web-stays-on-placement,ET-web-session-list-pinned,MS-web-stays-on-reports,RT-always-on-daily-spend}.md`.
+
+## Session recovery, providers and worktree execution — 2026-12-17
+
+[Issue coverage and verification](../qa/reports/2026-12-17-bugfix-verification.md) records the 29 reports and the additional account refresh report.
+
+- **Native tools.** Existing tool IDs and permissions stay the same. A hosted extension uses the trusted execution directory of its session.
+  A Loop supplies the worktree of the current run. Invalid design paths produce a tool input error.
+  A command gate starts its last child before it publishes the exit code. Group cleanup can then reach the child.
+  Session observers receive the released prompt state, including when a resumed sink cannot open.
+  An accepted Codex answer can continue after the old prompt ends. Only the resumed turn receives buffered output and errors.
+  A terminal request waits for the exact successor after the adapter announces a new turn.
+  The daemon checks the same authenticated bind, run ID and generation before dispatch.
+  An interrupted transfer preserves session commands and configuration in arrival order, including after buffer saturation.
+  A canceled successor rejects terminal calls. A retired batch cannot forward turn text on process exit.
+  Only the current prompt receives a process-wide triage failure.
+  Configuration and hosted approval metadata apply on receipt. Normal completion waits for accepted output and any failure.
+  Decoding preserves the original turn or its exact successor. User echoes consume no replay capacity.
+  A stalled replay releases the turn with a timeout after the existing two-minute attachment budget.
+- **Extensions and configuration.** A binding change restarts only the affected subprocess.
+  On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
+  Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
+- **Isolation and storage.** A worktree stays bound to its workspace and profile. Web discards protected rows when access ends.
+  Remote streams use the published lease. Expiry closes the stream before a pending session read can delay revocation.
+  The host checks the current lease again before it revokes stored sessions. The close codes and admission rules stay the same.
+  Selection and continuation checks use existing lineage records. User files keep their format.
+  Global migration 256 adds an optional reason code to dead runtime records. Existing records retain the diagnostic and timestamp.
+  A new MCP failure supplies the code. Cached reads and suppressed probes can then show the same advice after restart.
+  Cloud migration 14 adds one recovery record per rotating session. It stores two digests and the rotation epoch.
+  Deleting the session deletes the record. Legacy writes cannot reuse a record from a different successor.
+  Preserve a cold home backup before the 255 to 256 upgrade. Older daemons refuse the upgraded home.
+  The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
+  A stable offset from the session ID spreads the first passive checkpoint across writes 65 through 128.
+  Each later interval stays at 128 writes until idle maintenance.
+  The process admits up to four optional session checkpoints at once. Workers wait without a database connection or family lease.
+  Shutdown cancels the wait. Writers, idle truncation and final close need no slot.
+  An idle session checks for truncation after one second. Smaller WALs spread passive backfill across the next second.
+  A new write cancels that delay and keeps the count toward the periodic checkpoint. Admission limits and durability stay the same.
+- **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
+  App tokens cannot request images, including requests that omit the Origin header.
+  It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.
+  Device refresh accepts an optional `rotation_id`. A matching request can recover its immediate successor after sleep.
+  Existing clients retain the previous retry window. Deploy Cloud migration 14 and verify every replica before clients send the ID.
+  Keep rollback traffic on versions with rotation recovery. A delayed retry on a legacy replica can revoke the session.
+- **Web, Desktop and Docs.** The session views, palette, MCP panels, transcript and charts use current state.
+  The desktop reuses its initial loading view until the layout arrives or the 200 ms grace period expires.
+  Client commands start with the mounted controls. Setup and later project switches skip this wait.
+  Desktop checks for unsaved edits before update restart. Site guides cover providers, configuration, Loops, images and sign-in.
+  Settings and CLI distinguish a missing Antigravity command override from a missing CLI. Both use the existing login action field.
+  The official `skills/compozy/` references cover extension bindings, transport, Antigravity overrides and upgrade recovery.
+
+## Session messaging and Swarm wakes — 2026-12-17
+
+- `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
+  `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
+  Pending child inputs defer early-stop decisions and queued creator warnings until cancellation or dispatch.
+  An instance pause preserves the decision. Queue selection and claim skip the same blocked warnings for one dispatch attempt.
+  Other children can still notify the creator. The next selection checks each blocked warning again.
+  Cancellation preserves the original occurrence. A new child turn supersedes it. Successful Swarm completion reports suppress false warnings.
+  Optional session metadata preserves a deferred decision, its original restart binding and its alarm across restarts.
+  A command that fails during setup cannot change the warning's binding or trigger command replay.
+  The creator can resume independently. Admission, dismissal or new work retires the alarm.
+- `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
+  The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
+  An active `next-idle` monitor requires a compatible reader. Before a downgrade, require a successful `compozy__monitor_cancel` for each registration.
+  A final status alone cannot confirm storage. The call preserves an existing final result.
+  Stop the daemon and verify zero object-encoded scopes across all profiles before installing an older reader.
+- Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
+  The Go and TypeScript SDKs expose optional `receipt_missing` and `reservation_retryable` flags on `sessions/prompt/status`.
+  The host checks for overlapping requests from the same extension instance, profile, and workspace scope. Only an identical request can reclaim an abandoned reservation before dispatch.
+  The host binds the request and extension instance to the original sender in the receipt.
+  A matching background retry retains the sender, reply target, and hop count. It cannot supply a sender ID.
+  The optional `require_sender_reservation` flag on `sessions/prompt` prevents a background retry from creating an unattributed admission.
+  Swarm uses this guard for interrupted session sends. A confirmed missing receipt releases the slot and triggers a lead notice.
+  A lead that resumes a held notice supplies the sender policy even when Swarm wrote the notice.
+  Recovery can deliver an unsent system pointer without coverage if no other session could have triggered it.
+  An unknown status alone cannot confirm that the host has no pending request.
+  `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
+  `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.
+- Existing workspace and profile authorization, hook events, configuration, grants, HTTP and UDS shapes remain unchanged.
+  The daemon reuses the existing queue and reply watch tables.
+- Swarm migration 17 adds the nullable `rate_limit` column to `turn_spans` in each writable workspace and profile store.
+  Existing spans retain their values and have no inferred limit. Schema 16 readers cannot open an upgraded store.
+  Use a compatible Swarm binary to retain messages and pending wakes after the upgrade.
+  The database backup examples omit Swarm stores. The recovery guide identifies each workspace and profile directory, SQLite sidecars and assets.
+- Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
+- Desktop navigation starts the browser client lock while workspace data loads. Speculative preloads skip the lock. Registration still requires a confirmed client ID.
+  This changes no daemon contract, workspace scope, or layout. See [desktop shell lifecycle](../qa/scenarios/ET-web-desktop-shell-lifecycle.md).
+  See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
+  QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
+
+## Session checkpoint rewind — 2026-12-17
+
+- **Native tools and transports.** Added `compozy__session_checkpoints` (read) and
+  `compozy__session_rewind_preview` (read), and extended `compozy__session_rewind` with
+  `restore_files`, `stop_if_running`, `expected_turn_id`, and `expected_restore_plan_digest`.
+  HTTP and UDS add `GET /api/workspaces/{workspace_id}/sessions/{id}/checkpoints` (paged on
+  `start_sequence` with server-side full-prompt search `q`),
+  `POST /api/workspaces/{workspace_id}/sessions/{id}/rewind/preview` (versioned paged file diff
+  with `files_cursor` and `restore_plan_digest`), and
+  `POST /api/workspaces/{workspace_id}/checkpoints/recover` (operator checkout recovery).
+  Extended `POST .../rewind` preserves legacy 5-field request hashes via `omitempty`, removes the
+  archived-gap block (`BUG-20260929`), and supports repeatable multi-turn rewinds, expected-turn
+  stop-and-rewind, crossing steer-entry reconstruction, and missing-worktree conversation cuts.
+  CLI adds `compozy session checkpoints` (plus `recover`) and updates `compozy session rewind`.
+  OpenAPI, Go SDK, TypeScript SDK, native catalog, and generated CLI docs are co-shipped via
+  `make codegen`.
+- **Extensibility, hooks, and config.** Added `[session.checkpoints]` configuration keys
+  (`enabled`, `capture_timeout`, `max_untracked_file_bytes`, `max_checkpoints_per_session`,
+  `retention`) exposed through config surfaces. Additive `conversation_rewound` audit fields
+  record discarded counts, stop state, and restored files. No new veto hook or extension SDK
+  host API.
+- **User state and isolation.** Append-only session migrations `00014` (finalized rewind receipt
+  columns backfilled from `events.id = 'rewind:' || key`) and `00015` (`session_checkpoints` side
+  table) plus global migrations `00258`–`00260` (`checkout_rewind_recovery` keyed by session and idempotency key, `session_checkout_activity`)
+  upgrade losslessly. Shadow Git snapshots live under `$COMPOZY_HOME/checkpoints/<hash>.git`
+  outside user `.git`. `CheckoutReservationRegistry` and fail-closed checkout isolation block
+  file restoration when another session, archived live process, or unverified history shares the
+  checkout (allowing conversation-only rewind). Conflict disclosures filter by caller workspace
+  and profile visibility and redact unreadable peers behind `has_hidden_conflicts`; remote file
+  previews and restores enforce `files:read` and `files:write` scopes.
+- **Web, docs, official skill, and QA.** Web adds **Rewind to here** on durable user messages
+  (including attachment-only rows, coexisting with **Edit message**), `SessionRewindDialog`
+  (immutable preview lock, paged >200 file list, Conversation vs Conversation + Files, Stop and
+  rewind, shared-checkout/hidden-conflict/recovery states, clean composer with conditional
+  **Copy discarded prompt** toast), `/rewind` checkpoint picker with server-side search and
+  stale-cursor reset, composer `/rewind` interceptor, and command palette `session.rewind`.
+  Updated `COPY.md`, `docs/_memory/glossary.md`, `skills/compozy/references/{configuration,native-tools,runtime-operations}.md`,
+  `packages/site/content/docs/sessions/checkpoints.mdx` (and related CLI/API/config/SDK/tools
+  docs), `docs/qa/journeys/J-rewind-conversation.md`, `docs/qa/scenarios/RT-conversation-rewind.md`,
+  and `docs/qa/bugs/BUG-20260929-rewind-offered-after-rewind.md`.
+
+## Session labels — 2026-12-15
+
+The session-labels specification's impact table owns the design. Delivery adds the following
+cross-surface details.
+
+- HTTP and UDS share profile catalog and root assignment routes. The CLI, generated clients
+  and OpenAPI expose guarded revisions, thread paging and Single or Multiple group buckets.
+  On 2026-12-17, Q11 changed for Multiple groups. List sections, Kanban swimlanes and columns
+  count each root once per assigned value. Missing roots count only in the last bucket.
+  Thread totals and cursors still count each root once. Moves use the existing revision checks
+  to remove the source and add an unassigned target. The change needs no migration.
+- Label-aware lists sorted by last activity add optional `label_last_activity_at` to each
+  ranked row or thread owner, including owners returned only as ancestors. SQLite and
+  live sessions supply the exact timestamp used for the page cut. Web uses it to merge
+  profiles and computers after a turn settles. The CLI, both native result views and
+  generated clients carry the same field. Older hosts can omit it.
+- `compozy__session_label_catalog` and `compozy__session_labels_get` read definitions and
+  assignments. `compozy__session_label_manage` and `compozy__session_labels_update` mutate
+  them. `compozy__session_list` supports both views. Remote calls require `sessions:operate`.
+  No new configuration key, extension permission, hook, transcript event or MCP server.
+- Global migration 255 adds catalog, assignment and suspended selection tables. Profile
+  deletion previews include counts and revisions. Workspace and User authorization remain
+  independent of profile definition discovery. Copies do not reuse source IDs.
+- Settings, List and Board use `settings.labels`, existing catalog wakes and source-specific
+  revisions. See the official skill's runtime and native references, the Sessions and Board
+  guides and `docs/qa/scenarios/ET-session-labels.md` for the integrated walk.
+
+## Session questionnaires — 2026-12-15
+
+- **Native tools and transports.** `compozy__clarify` accepts one question or an ordered batch
+  of up to 20 items. Blocking is the default. A nonblocking native call on a live run returns
+  a pending ID and delivers the answer through the existing session input queue.
+  `compozy__session_clarify_answer`, HTTP, UDS and the CLI support ordered answers and explicit
+  cancellation. Existing single-answer shapes and index conventions remain valid.
+- **Extensibility.** ACP forms preserve provider values and selection constraints. Extension
+  `clarify/ask` and the Go and TypeScript SDKs support descriptions, batches and cancellation.
+  Extension calls still wait. No new IDs, config keys, hooks or grants. The existing timeout
+  policy and event statuses apply.
+- **Persistence and isolation.** Global migration 254 retains pending rows and indexes and
+  increases the payload limit only for clarifications. Sanitized answers preserve the winner
+  on retries. Only blocking questions count toward waiting for input. Requests stay bound to
+  their session, profile and workspace. Cross-session actions retain target access checks.
+  Pending interactions still prevent transfer to another computer.
+- **Web and guidance.** The carousel and Questions panel share a draft. Cancellation discards
+  the entire request. The sessions, tools, extensions and CLI guides and the official
+  `compozy` native tools reference describe mode selection and answer ordering.
+  See `RT-session-clarification-roundtrip` for the interaction and transport scenarios.
 
 ## Goal tool projection follows the active prompt
 
@@ -18,10 +971,12 @@
 
 - **Native tools:** six new IDs in the `sessions` toolset. `compozy__session_computer_move_propose` (agent proposal, risk `write`, not forwardable) and `compozy__session_computer_move_status` (risk `read`, forwardable with `sessions:operate`, never adopts) are agent-usable. `compozy__session_computer_move_start`, `_confirm`, `_cancel` and `_release_checkout` are operator-only: the calling side refuses an agent caller or app token with `move_operator_only` before it calls or forwards. `_release_checkout` is forwardable with `sessions:operate` + `files:write`. `compozy__session_describe`, `_list` and `_status` add `computer_move` and `computer_move_request`; `_list` hides prepared targets; `compozy__session_fork` accepts a sealed source and returns `code_source`, `forked_from_moved` and `uncommitted_unavailable`. Gated write tools return `session_moved` or `session_move_in_progress`.
 - **CLI / HTTP / UDS:** new `compozy session move-to-computer` with `status`, `list`, `confirm`, `dismiss` and `cancel`, and `compozy session release-checkout`. Public routes `/api/session-moves*` and `/api/sessions/{id}/release-checkout[/preview]` are additive (regime 2) with UDS parity and SDK co-ship. `/api/session-moves/peer/*` is documented `experimental`. `GET /api/status/identity` adds the `session_move/1` capability. Start, confirm, cancel and dismiss accept only the controller's local operator; status and the open list accept a remote device with `sessions:operate`, including a browser on a hosted route (read only).
-- **Extensibility / hooks / config:** events `session.move.requested`, `session.move.progress`, `session.move.committed`, `session.moved`, `session.move.failed`, `session.move.writers_changed` and transcript marker `transcript_marker.session_moved`. No veto hook and no extension SDK change. New global `[session.move]` keys (`max_bundle_bytes`, `max_transcript_bytes`, `retention`, `phase_timeout` 1m–15m, `writer_stop_timeout`, `clone_root`, `ignored_regenerable`), exposed through `compozy__config_*`, user scope only, restart-required. Compozy Cloud adds `signing_jwk` and `signing_kid` to the account computer list (external dependency; without it moves refuse with `move_source_key_unavailable`).
+- **Extensibility / hooks / config:** events `session.move.requested`, `session.move.progress`, `session.move.committed`, `session.moved`, `session.move.failed`, `session.move.writers_changed` and transcript marker `transcript_marker.session_moved`. No veto hook and no extension SDK change. New global `[session.move]` keys (`max_bundle_bytes`, `max_transcript_bytes`, `retention`, `phase_timeout` 1m–15m, `writer_stop_timeout`, `clone_root`, `ignored_regenerable`), exposed through `compozy__config_*`, user scope only, restart-required. Compozy Cloud publishes `signing_jwk` and `signing_kid` (the public computer link key) in the account computer list. A Cloud deployment without them refuses every move with `move_source_key_unavailable`.
 - **Workspace data isolation:** the target session belongs to the target profile chosen by the operator or by default (the profile that owns the matched workspace on the target, else the target's active profile). The prepared receipt binds that profile, and the target never writes into another profile or into a workspace with a different `repository_key`. "Add project and move" registers the cloned workspace under the bound target profile. The source keeps its profile stamp and becomes an archived moved session in its own profile. Payloads travel only over the authenticated bridge; ignored files are never sent.
 - **User state:** new tables `session_moves`, `session_move_routes`, `session_move_requests`, the `sessions.lineage_kind` CHECK gains `move` (row-preserving rebuild), and a controller checkpoint migration. All are append-only Goose migrations with upgrade coverage (SD-013). No delete targets.
 - **Web, docs, official skill and QA:** the web adds the menu and palette action, the move dialog with progress, writers review, the moved banner, the divider, the agent card and the remove-worktree dialog. `packages/site` documents the flow in `sessions/index.mdx` "Continue on another computer", `computers/controller.mdx`, `computers/index.mdx`, `configuration/config-toml.mdx` `[session.move]`, and the generated CLI pages (Cobra `Long`/`Example`). `skills/compozy/references/{runtime-operations,native-tools,computers,configuration}.md` add the agent rule (propose, never start). `COPY.md` §6 "Session Move to Computer Terms" and the glossary "Moved session" entry name the strings. QA scenario `ET-session-move-to-computer` covers the laptop + devbox walk.
+
+- **Preflight recovery (2026-12-13).** The experimental peer inspection includes reachable shallow boundaries and paths between candidate commits when present. CLI, HTTP/UDS and native moves share the same target-specific history check and refusal codes. The Web dialog reuses the source computer’s existing side chat, subagent and child session actions after explicit confirmation. While the dialog is open, it rechecks a queued-input refusal until the queue drains. Stopped spawned children retain their checkout binding. The source includes their remaining processes in the same-checkout writer review. The move gate checks the hierarchy within one workspace and profile and prevents descendants from restarting during transfer. Root aliases carry no extra grants. The Go SDK includes the optional ShallowRoots and ShallowParents fields on MoveEstimate. No changes to operator authority, config, hooks, extension SDK, persisted state or official skill commands. See the sessions guide and `ET-session-move-to-computer` steps 19–22.
 
 ## Transcript components
 
@@ -118,6 +1073,7 @@
 - The exact-ID session read accepts `skip_mcp_summary=true`. CLI identity and routing reads keep the same session, profile, and triage visibility checks.
 - Heartbeat recovery selects eligible configuration rejections before it reads the scoped model catalog. The database schema stays compatible.
 - HTTP and UDS accept the optional `registration_only` query on workspace detail. The default response and the remote computer route retain their existing contracts.
+- HTTP and UDS accept the optional `include_sessions` query on workspace detail. The default is true and keeps the response unchanged. With `false`, the daemon skips the session read. The web app sends `false`.
 - Full detail applies the selected profile to SQLite and live sessions before metadata hydration. It reuses scoped ancestry and consults durable ancestry for missing parents.
 - SQLite reuses prepared statements across scoped session relationship reads. A counted empty task page returns directly from the same read transaction.
 - Empty board pages skip branch and family reads. Pages with overlapping roots load each member's links and branch once.
@@ -534,7 +1490,6 @@ Owner: [#1851](https://github.com/compozy/compozy/issues/1851).
   already describe run-owned system sessions and origin lineage. `LP-run-agent-session-lifecycle`
   adds the always-on main and descendant cases. CI owns the managed runtime regression.
 
-||||||| 051fce873
 
 ## Composer reply answers a pending clarification (GH-1821)
 
@@ -580,7 +1535,6 @@ Owner: branch `run/gateway-manual-6-digit-pairing-device-removal-backend-a87a117
   `compozy device remove`, and RT-gateway-paired-device records the new backend receipts without
   claiming a product walk.
 
-||||||| parent of 9b114ea59 (feat: pin sessions above the session list)
 
 ## MCP OAuth offline access, repair and early renewal
 
@@ -622,7 +1576,6 @@ Owner: [#1828](https://github.com/compozy/compozy/issues/1828).
   The MCP skill reference and the ET-api-mcp-oauth-endpoints and
   ET-web-mcp-status-matrix scenarios cover automatic renewal of new and existing CIMD clients.
 
-||||||| parent of 3303a1254 (feat: pin sessions above the session list)
 ## MCP OAuth root protected-resource discovery
 
 Owner: [#1823](https://github.com/compozy/compozy/issues/1823).
@@ -638,8 +1591,6 @@ Owner: [#1823](https://github.com/compozy/compozy/issues/1823).
 - **Docs and QA.** ET-047 covers the path-specific 404, root fallback, scoped sign-in, and
   rejection of mismatched resources. The auth adapter suite exercises a local HTTP OAuth server.
 
-||||||| parent of 107366fab (feat: pin sessions above the session list)
-||||||| 051fce873
 
 ## Keyboard-first desktop navigation
 
@@ -2462,7 +3413,6 @@ operations are unchanged: pipe output remains available through read/wait. QA ow
 `ET-web-session-deep-link-isolation`, and `RT-worktree-web-missing-resolution`.
 Historical HTTP 500s remain under investigation; these changes do not suppress them.
 
-||||||| parent of e8a79c3ed (feat: remove discovered worktrees without adopting them)
 
 ## Remove discovered worktrees without adoption — 2026-10-20
 
@@ -6928,7 +7878,6 @@ step 13.
 - **Review repairs.** Instance pages authorize before filling the visible page; report cursors require a successor. Dry-run digests are arrays of bounded, redacted summaries, and check-in reads retain bounded audit details. Monitor recovery honors persisted supersession. Restart recovery preserves admitted cadence; manual hook vetoes audit without an occurrence or cadence change. Extension-authored context and Web identities use their recorded profile/workspace. Native diagnostic reads batch provider availability per session. No additional compatibility shim or state migration is needed for these repairs.
 - **Repair validation.** The User Memory editor accepts the explicit `@user` selector. Catalog publication includes personal and workspace profile definitions even without a skill registry, using canonical workspace IDs. Memory ownership follows the authored definition rather than a replicated visibility scope: user definitions share notes across projects, while repository overrides retain separate notes. API/native reads and startup projection use the same origin rule. Check-ins selects a placement belonging to the open definition when the definition itself is in User scope.
 
-||||||| parent of 2daabf375 (fix: resolve pull request candidates directly by number)
 ## Session linked work — 2026-11-02
 
 Owner: `docs/prompts/20261102-1950_backend-task.md`, branch `proto/session-links`.
@@ -7011,7 +7960,6 @@ independently malformed contracts remain strict. No wire, config, hook, SDK, Web
 skill contract changes; persisted definitions and workspace files remain untouched. IT-005
 coverage extends the existing starter and daemon reopen suites; QA-004's
 `RT-upgrade-spec-cycle-hard-cut` includes these saved shapes and the malformed control.
-||||||| parent of 5307d78ec (feat: expose session linked work across public surfaces)
 
 ## Session linked work — 2026-11-02
 
@@ -7025,7 +7973,6 @@ Owner: `docs/prompts/20261102-1950_backend-task.md`, branch `proto/session-links
 - Isolation: session workspace/profile authorization precedes API access; lineage recursion stays within workspace/profile; writes validate session membership. Native tools cannot select another session.
 - Web: generated clients include full items and catalog summaries. The following frontend task owns production UI, copy/glossary and live scenario verification.
 - Official skill: native tools reference documents self-targeting, unlink and summary semantics.
-||||||| parent of 7b8815ddc (fix: keep legacy forge providers loading and refresh linked ancestors)
 
 ### PR #1161 backend review corrections
 
@@ -7406,6 +8353,17 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
 
+## Session ACP command invocation — 2026-12-09
+
+Owner: branch `spec/acp-commands`.
+
+- **CLI / HTTP / UDS:** new `POST /api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke` on HTTP and UDS returns a 202 `{session_id, turn_id, kind, resolved_command, advertised, status, replayed?}` receipt. New error codes: `invalid_command`, `command_not_agent_scoped`, `command_unavailable`, `command_not_advertised`, `catalog_revision_mismatch`, `command_rewritten`, `command_agent_mismatch`, plus existing `session_busy` and `session_not_promptable`. The route is app-access denied: only authenticated human operator ingress is accepted. Existing `GET /commands`, `/prompt`, and `/compact` keep their shapes.
+- **Native tools / config:** no native tool ID or config key changes; the Web, HTTP, and UDS surface carries the command receipt. Builtins (`/side`, `/goal`, `/worktree`, `/run`) and skills never reach the new endpoint.
+- **Runtime semantics:** the received command is forced to ACP `agent_command` delivery (no system prompt or sections, including the first turn). The command path uses reject-if-busy instead of the /prompt steer default and refuses a stopped session without auto-resume. Advertised `compact`/`compress` route through `RequestCompaction` with operator provenance; an unadvertised compaction is sent only with `allow_unadvertised=true` and never fabricates `compaction_unsupported`. A pre-submit hook that rewrites the text returns `command_rewritten`; a denying hook still blocks.
+- **Idempotency:** `message_id` and `idempotency_key` must be provided together and reuse the durable prompt admission store; a replay returns the same turn with `replayed: true`. `expected_catalog_revision` guards a stale catalog read.
+- **Web:** the session inspector lists the daemon command catalog with lane, availability, reason, and revision, and can run agent commands; a `command_not_advertised` refusal offers a confirmation dialog before retrying with `allow_unadvertised=true`, and its receipt reads "Sent (not advertised)". The context rail offers Compact now when advertised and Send /compact anyway (receipt "Sent (not advertised)") when not. The composer claims whole-message `@agent:"command args"`, suppresses the mention picker, and rejects a different agent with `command_agent_mismatch`.
+- **Docs / QA:** update `ET-session-compact-now`, `ET-session-command-catalog-parity`, and journey `J-use-session-slash-commands`. Automated owners: `internal/command/lookup_test.go`, `internal/session/agent_command*_test.go`, `internal/api/core/session_command_invoke_test.go`, the session adapter suite, and the mention-model parser suite.
+
 ## Session-scoped tools require a caller session — 2026-12-09
 
 Owner: session-scope-required spec, branch `spec/session-scope-required`.
@@ -7587,6 +8545,12 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   is pending.
 
 
+## Swarm wake delivery and lead reminders
+
+- **Tools and isolation.** `ext__swarm__post` and `ext__swarm__done` distinguish saved messages from pending or uncertain wakes. `done` adds optional `not_woken`. When the lead resumes, `ext__swarm__resume` can return a `next` instruction to read held messages. A lookup that leaves the cursor unchanged preserves the wake. Existing workspace, profile, recipient, rate, hop and stop checks still apply.
+- **Lifecycle and storage.** Swarm migration 00016 stores the queue entry returned for a lead notice. Finish withdraws matching queued notices. Existing batches keep their content and keys. No daemon schema, hook, configuration, transport or extension SDK changes.
+- **Web, docs and QA.** The existing panel header distinguishes past refusals and unconfirmed delivery. The Swarm guide, official CompozyOS Swarm reference and `ET-swarm` cover delivery outcomes. The live walk remains pending.
+
 ## Swarm panel attachment and lifecycle recovery — #2239
 
 - **Web, HTTP and SDK:** Panel open accepts the optional shared desktop
@@ -7645,3 +8609,125 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Workspace isolation:** no change. The route is daemon-wide and reads no workspace or profile data.
 - **Hooks / extension SDKs / CLI verbs:** no change.
 - **Web, docs, official skill and QA:** composer action row gains `SessionVoiceButton`, shown when an endpoint is set or the browser can run the on-device model; the first click on the latter opens a consent dialog with the download size, progress and the load into the browser, and dictation starts once the model is ready. Settings > General > Voice dictation shows the downloaded model with a Remove button. While recording, one outlined pill holds discard (left), recording dot, level meter and timer, pause or resume, and a finish check (right); each finished part's final text joins the draft and never changes; the recording dot opens a microphone menu that names the device in use and switches devices mid-dictation (choice kept in browser storage, falling back to the system default when the device is gone); Enter finishes instead of sending, P toggles pause outside text fields, discard offers Undo for 8 s, recordings under 1 s and parts that never hear speech make no request, recording pauses at 30 minutes after sending everything recorded to transcription, a part that fails keeps its audio (retried when another part succeeds and at finish, then a `failed` pill with Retry, keep the text so far, and discard with Undo), and a disconnected microphone transcribes what was captured; Settings > General gains a Voice dictation group; `packages/site/content/docs/configuration/config-toml.mdx` and `skills/compozy/references/configuration.md` document `[session.voice]`; `docs/qa/scenarios/ET-session-composer-voice-dictation.md` covers the journey. `SESSION-REDESIGN-SPEC.md` §10.6 says the reference apps' `ComposerVoiceButton`/`ComposerVoiceRecorderBar` "were evaluated, and are out of Compozy's scope — do not reintroduce them as reference parity"; this change is not a port of those components but a separate, opt-in feature (off by default, no provider or tokens), and the PR asks the maintainer to confirm the scope.
+
+## Preserve streamed transcript text across interleaved `session.mcp_changed`
+
+- **User state / SQLite:** No SQLite schema migration (table definitions and `atlas.sum` unchanged). `transcript.ProjectionVersion` bumps from `4` to `5`; `internal/store/sessiondb/transcript_projection_upgrade.go` repairs only version-4 (and older) entries whose persisted events include `session.mcp_changed` (`ListTranscriptMCPChangedEntryKeysForUpgrade`), clearing stale `transcript_entry_parts` rows while preserving raw event bytes, message identity, generation, and unrelated entries.
+- **Public surfaces (HTTP/UDS/CLI/SDK/hooks/config/native tools):** No route, DTO, CLI verb, config key, hook, or `compozy__*` tool change. `session.mcp_changed` continues to appear in `message.parts` as `data-compozy-event` so live-tail MCP invalidation and transcript consumers keep working.
+- **Workspace isolation:** No change; projection upgrades stay scoped to each session's `events.db`.
+- **Web, docs, official skill, and QA:** No web UI or `skills/compozy/` change required. Updated `docs/qa/scenarios/RT-session-transcript-whitespace.md`; covered by unit tests in `internal/transcript/transcript_ui_projection_test.go`, upgrade tests in `internal/store/sessiondb/transcript_projection_upgrade_test.go`, and `web/e2e/__tests__/session-transcript-whitespace.spec.ts`.
+## Notification storm fix, stacked toasts, and parent escalation
+
+- **User state / SQLite:** No SQLite schema or `config.toml` changes. Subagents continue settling with `seen = true`, while spawned child sessions preserve their `done` badge for bell and supervision state without emitting live operator attention pop-ups.
+- **Public surfaces (HTTP/UDS/CLI/SDK/native tools):** Additive optional `target_session_id` on `compozy__notify`, `POST /api/agent/notify` (`AgentNotifyRequest`), and `compozy notify --target-session`. Caller identity remains bound strictly from dispatch scope (`session_required` unchanged). Shared `session.ResolveOperatorNotificationTarget` enforces uniform rules across HTTP and MCP: child/subagent callers cannot notify the operator directly (they report to their parent session to escalate), `target_session_id` accepts only the caller session or a public hierarchy descendant in the same workspace and profile (rejecting `triage`, internal verification, side, cross-scope, and cyclic targets), and rate limiting remains keyed to the caller session. OpenAPI and generated clients co-ship via `make codegen`.
+- **Stream & lifecycle behavior:** `sessionCatalogBroadcaster` keeps `session_attention_changed` and `operator_notification` live-only (excluded from reconnect replay alongside `mcp_auth_grant_rejected`). Live `session_attention_changed` and `approval_expired` operator notification publication skips non-public sessions (`SessionTypeTriage`, internal spawn roles, verification, side families) and child/subagent sessions while preserving catalog upserts, wait badges, attention hooks, and creator wakes.
+- **Workspace isolation:** Escalated `target_session_id` resolution enforces same-profile, same-workspace, public-session, and hierarchy-descendant boundaries at every hop.
+- **Web, UI, docs, official skill, and QA:** `<ThemeToaster>` (and `web/proto.canvas.tsx`) switches to stacked mode (`expand={false}`, `visibleToasts={3}`, 5.5 s duration, hover-to-expand) with `@compozy/ui` `Toaster` targeting `toast.custom` inner content (`[data-title]>*>*`) so collapsed background cards keep their floating surface while hidden 4th+ cards stay `invisible` and non-interactive; removed finished pop-up toasts, the overflow ledge toast, and unused i18n keys; added chronological 350 ms micro-batching isolated from resolve retries, stale-`done`-to-`needs-you` grace waiting, 15 s bounded dedup, immediate SSE resolution dismiss plus paginated-safe reactive dismiss, shared 10 s sound cooldown across in-app chimes and OS notifications (`silent`), and `line-clamp-2` on toast bodies and bell row titles/reasons. Updated `internal/daemon/runtime_prompt.go`, `internal/daemon/session_wake_bridge.go` (bounded child agent names preserving `compozy__notify` inside the 240-rune cap), `skills/compozy/references/native-tools.md`, and `docs/qa/scenarios/RT-web-attention-toast-delivery.md`.
+
+## Unified tool calls (`unified-tool-calls`) — 2026-12-20
+
+- **Storage.** S1 adds optional identity, strength, visibility, outcome, presentation and permission attribution fields to `compozy.session.event.v1`.
+  S2 upgrades the transcript projection from version 5 to version 6. It preserves event bytes and entry IDs without new SQLite tables.
+- **Isolation.** Ingestion reads descriptor metadata once per registry event in the session workspace. Global sessions use the empty workspace ID.
+  Only known cache reads outside both workspace and worktree roots can become internal. Unknown roots and failed reads stay visible.
+- **Native tools and CLI.** S2 enriches paged events for `compozy__session_events`, `compozy__session_history`, `compozy__session_describe` and their CLI readers.
+  Indexed projection reads preserve pagination cursors. The official skill in `skills/compozy/` needs no new commands or flags.
+- **HTTP and UDS.** S2 adds optional transcript fields and prompt SSE metadata to the existing frames and regenerates OpenAPI and clients.
+  The raw stream retains its origin filter and omits retrospective enrichment.
+- **Extensions, MCP and hooks.** S1 snapshots existing `friendly_verb` and `preview` hints, including the MCP `compozy/` keys.
+  Title parsing affects display only. Hook dispatch retains `NormalizeHostedToolName` and the original permission resource.
+  Only verified Claude and Codex bridges can defer hosted approval. No configuration keys change.
+- **Web and docs.** S3 covers prototypes. S4 uses the metadata for live and settled tool rows, grouped activity and permission receipts.
+  Product text uses English and Brazilian Portuguese. Descriptor labels retain their original language.
+  S5 owns `packages/site/content/docs/sessions/events.mdx`, session QA scenarios and end-to-end verification.
+
+## Early-stop supervision skips group members and derived sessions — 2026-12-21
+
+- **User state.** No migration. Supervision clears a mark that an earlier daemon left on an exempt active session.
+- **Public surfaces.** No route, DTO, CLI, config, hook or tool ID change. `attention: "ended_early"` keeps its meaning for other children.
+  Swarm members, Swarm helpers, and continued, forked or side sessions settle as `done` or `idle`. Their parent receives no early-stop wake.
+- **Extensibility.** The rule reads the session annotation. It applies to every annotated group member except kind `lead`.
+  The group extension owns member supervision. Swarm keeps its stall, unread-report and failed-wake notices.
+  `extensions/develop.mdx` states this duty for extension authors. A failed annotation read defers the decision to the next supervision pass.
+- **Workspace isolation.** The annotation lookup matches the session's profile and workspace.
+- **Web, docs, skill and QA.** No Web code change. Both site locales, `tasks-and-orchestration.md` and `RT-session-spawn-wake` describe the exemption.
+
+## Copy-on-write checkouts for Swarm members (`swarm-cow-checkouts`) — 2026-12-21
+
+- **User state (SD-013).** No SQLite, workspace file or layout change. The clone source is not stored.
+- **Public surfaces.** One additive live config key: `worktrees.clone_child_checkouts` (boolean, default `true`).
+  It applies to later creations only. CompozyOS never writes the key by itself.
+  An older daemon rejects a config file that contains it. The release note and the Worktree configuration page tell operators to unset it before a downgrade.
+  No CLI verb, route, DTO, event payload or error changes.
+- **Native tools.** `compozy__config_get`, `compozy__config_set` and `compozy__config_unset` accept the key. No tool ID or schema changes.
+- **Extensibility and hooks.** Any extension that creates a child session with base `caller_head` gets the behavior.
+  The host API request and result, manifests and CompozyOS hooks do not change. The Git `post-checkout` hook still runs once.
+- **Observability.** The INFO event `worktree child checkout ready` reports `method` and, for plain Git, `reason`.
+- **Workspace isolation.** The source is always the caller's own checkout in the same workspace and repository.
+  Each accepted file matches the commit. Uncommitted changes and untracked files do not reach the child. Later writes stay in one checkout.
+- **Other worktrees and computers.** Operator, `new_worktree`, Loop and subagent worktrees keep plain Git.
+  Each computer decides alone. The session move protocol does not change.
+- **Web, docs, skill and QA.** No Web change. Both site locales and the official `worktrees.md`, `configuration.md` and `swarm.md` references describe the behavior.
+  `ET-swarm`, `MS-worktree-config-bootstrap` and `RT-worktree-reconcile-branch-safety` contain the walk. Linux reflink was not measured.
+
+## Terminals beside the session (`terminal-ux`) — 2026-12-23
+
+- **User state / SQLite:** No SQLite change. `config.toml` gains the optional `[terminal].agent_idle_ttl` (default `10m`, `0s`
+  turns it off). A settings write from an older client keeps the saved value.
+- **HTTP and UDS:** The terminal reads and both catalog streams accept `include_context=true`. Only then do they return the
+  owner session, the foreground program, the input request source, `input_pending`, `terminal.updated` and
+  `terminal.input_changed`. Released Web clients validate rows strictly, so the default payload does not change.
+  Terminal create accepts the `session_id` query parameter. An older daemon ignores it.
+- **Native tools and CLI:** `compozy__terminal_list` returns the owner and the program. Read, wait and a running exec return
+  `input_pending`. `compozy terminal open --session` and the SESSION and PROGRAM columns are new. INT now reaches the
+  foreground program on Unix.
+- **Hooks, extensions and keymap:** No hook changes its shape. The keymap gains `session.terminal.toggle`, with a palette
+  command of the same name.
+- **Workspace and profile isolation:** A `session_id` outside the workspace or profile of the terminal fails with
+  `profile_session_conflict`. Terminal and request reads keep their present scope.
+- **Safety:** Prompt detection covers only terminals that an agent opened. It stores the prompt line, never the answer. The
+  idle rule closes only a shell that a complete process scan proves idle.
+- **Web and docs:** The session header, the conversation, the bell, the session mark, the dock, the launcher and the Terminal
+  window change. Text uses English and Brazilian Portuguese. The terminal, shortcut and configuration pages change in
+  both languages.
+- **Official skill:** `skills/compozy/references/{terminal,configuration,runtime-operations}.md`.
+- **QA:** `docs/qa/scenarios/ET-session-terminals-beside-chat.md` owns the new walk.
+
+## Busy pages and long snapshots in the Browser (`browser-burst-snapshot`) — 2026-12-23
+
+- **Behavior.** Each tab keeps up to 8,192 driver events in order while its worker waits for Chromium. A page that starts hundreds of
+  requests at once stays open. A full queue still closes that tab as `crashed`, and the daemon log now names the cause.
+- **Snapshot.** The accessibility tree follows the page order. Over the budget, it loses wrappers and repeated text first, then other text,
+  and controls last. `[ref=…]` numbers follow the new order. A reference was always valid only for its own snapshot.
+- **Public surfaces (SD-013).** No field, code, flag, route or tool ID changes. `omitted` keeps its values. Only the text of `tree` changes.
+- **User state (L-040), config, hooks, extensibility and isolation.** Not affected. Every paused request still passes its guard, in order.
+- **Native tools.** `compozy__browser_snapshot` returns the new tree. `compozy__browser_open` and `compozy__browser_navigate` keep busy pages.
+- **Web, docs and skill.** No Web change. The Browser automation page and the official `browser.md` reference describe the cut.
+- **QA.** `BR-browser-inspect-checkout` gets steps 12 and 13. They are not walked.
+
+## Case tracking (`case-tracking-view`, issue #2499) — 2026-12-23
+
+- **User state / SQLite.** Two additive migrations: the result of each source in a check-in, and the case ledger. A background backfill builds
+  cases from the check-in reports that still exist. Older starts read as missing records. No existing row changes its meaning.
+- **HTTP and UDS (SD-013).** New `/api/cases`, `/{id}`, `/{id}/attempts`, `/{id}/events`, `/stream`, `POST` and `DELETE /{id}/outcome`, and
+  `GET /api/agent-instances/quiet-check-ins`. Check-in reads gain optional fields and filters. All changes are additive. Local browser apps
+  cannot call the case routes.
+- **CLI.** `compozy case list|show|attempts|events|conclude` and `compozy agent instance quiet` are new. `compozy doctor` reports the backfill,
+  repairs and key conflicts of cases.
+- **Ways in.** The palette gains the commands `cases.open` and `cases.quiet_heartbeats` and a search of cases by key, title or URL. The
+  Dashboard and session headers link to cases, and the Heartbeat page opens the case of a picked proposal. For that link, `proposals.cases` of
+  a check-in is a new optional field on HTTP, UDS, CLI and the native tool.
+- **Native tools.** Reads: `compozy__case_list`, `case_get`, `case_events` and `agent_instance_quiet_check_ins`. Write: `compozy__case_conclude`
+  (experimental). `compozy__subagent_delegate` accepts `signal_keys` and returns `warnings`. Compact views have closed schemas.
+- **Extensibility and hooks.** `heartbeat.source` items accept optional `case_key` and `status`. The request lists them in `features`, in both
+  SDKs. No hook changes.
+- **Config.** `cases.retention` (default `8760h`, `0s` keeps all, minimum `48h`).
+- **Workspace and profile isolation.** Every read applies profile, workspace and origin access. An attempt without access is counted with no
+  title, text, agent or project. The stream carries only the ID and the revision.
+- **Web and `@compozy/ui`.** Activity gains Cases and Quiet heartbeats. A case has the Path, Lanes, Graph and All events views and the control
+  that states a result. `LaneChart` gains optional props. The Swarm graph gives its canvas and link list to the case graph.
+  Text uses English and Brazilian Portuguese.
+- **Docs and official skill.** New Cases page. The heartbeat, extension and configuration pages change in both languages, with the generated CLI
+  and API reference. `skills/compozy` describes the tools, the statements and the source fields.
+- **QA.** `RT-case-*`, `RT-web-case-*` and `RT-web-quiet-heartbeats` own the new walks. Five existing scenarios are reset to `untested`. None is
+  walked.

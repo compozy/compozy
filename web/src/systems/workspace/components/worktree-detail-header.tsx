@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2Icon } from "@compozy/ui/icons";
 
 import { Button, KindIcon, PillDot } from "@compozy/ui";
@@ -28,6 +30,8 @@ export function WorktreeDetailHeader({
   sessionTitle,
   onRemove,
 }: WorktreeDetailHeaderProps) {
+  const locale = useLocale();
+
   const state = toWorktreeDisplayState(worktree);
 
   return (
@@ -65,7 +69,7 @@ export function WorktreeDetailHeader({
           data-slot="worktree-detail-header-actions"
         >
           <Button onClick={onRemove} size="sm" type="button" variant="secondary">
-            <bdi>Remove…</bdi>
+            <bdi>{m.workspace_remove_10({}, { locale })}</bdi>
           </Button>
         </div>
       ) : null}

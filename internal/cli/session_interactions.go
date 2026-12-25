@@ -9,7 +9,7 @@ import (
 )
 
 func newSessionInteractionsCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "interactions <session-id>",
 		Short:   "List pending session questions and permission requests",
 		Args:    exactOneNonBlankArg(),
@@ -30,6 +30,8 @@ func newSessionInteractionsCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, sessionInteractionsBundle(response))
 		},
 	}
+	addWideTableFlag(cmd)
+	return cmd
 }
 
 func newSessionPendingCommand(deps commandDeps) *cobra.Command {
@@ -53,6 +55,7 @@ func newSessionPendingCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&descendants, "descendants", false, "Include descendant sessions")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -80,21 +83,25 @@ func sessionInteractionsBundle(response SessionInteractionsRecord) outputBundle 
 			automationSessionIDKey,
 			"expires_at",
 		},
-		sessionInteractionOutputRow,
-		sessionInteractionOutputRow,
+		OutputHuman.sessionInteractionOutputRow,
+		OutputToon.sessionInteractionOutputRow,
 	)
 }
 
-func sessionInteractionOutputRow(item contract.PendingInteractionPayload) []string {
+func (format OutputFormat) sessionInteractionOutputRow(item contract.PendingInteractionPayload) []string {
 	expiresAt := "-"
 	if item.ExpiresAt != nil {
-		expiresAt = item.ExpiresAt.UTC().Format(time.RFC3339)
+		if format == OutputHuman {
+			expiresAt = humanTimestamp(item.ExpiresAt.UTC())
+		} else {
+			expiresAt = item.ExpiresAt.UTC().Format(time.RFC3339)
+		}
 	}
 	return []string{
 		stringOrDash(item.InteractionID),
-		stringOrDash(item.Kind),
+		stringOrDash(format.label(item.Kind)),
 		stringOrDash(item.ProviderRequestID),
-		stringOrDash(item.Status),
+		stringOrDash(format.label(item.Status)),
 		stringOrDash(item.Title),
 		stringOrDash(item.SessionID),
 		expiresAt,

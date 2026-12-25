@@ -5,10 +5,16 @@
 // Canonical suite: this file (split from the dispatch seam suite).
 import { describe, expect, it, vi } from "vitest";
 
-import { subscribeSessionSideToggle } from "@/systems/session";
+import {
+  subscribeSessionSideToggle,
+  subscribeSessionTerminalToggle,
+  subscribeWindowSessionRewindPicker,
+} from "@/systems/session";
 import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
+import { registerBrowserWindowCommands } from "../browser-window-commands";
 import { paletteClientOp } from "../cmd-palette-client-ops";
+import { registerWindowCloseHandler } from "../window-close-handlers";
 import { opContext, tabBarFixture } from "./cmd-palette-dispatch-fixtures";
 
 function run(op: string, context: ReturnType<typeof opContext>, payload: unknown = {}) {
@@ -25,7 +31,72 @@ function run(op: string, context: ReturnType<typeof opContext>, payload: unknown
   );
 }
 
+describe("cmd-palette client-op table — Browser", () => {
+  it("Should send both actions only to the focused Browser tab", async () => {
+    const context = opContext(tabBarFixture(), "w-2");
+    const route = { pathname: "/browser/brw_12", search: {} };
+    Object.assign(context.state.windows["w-2"], { app: "browser", route });
+    const listener = vi.fn();
+    const toggleDevTools = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("compozyShell", { browser: { toggleDevTools } });
+    window.addEventListener("compozy:browser-annotate", listener);
+    try {
+      await run("browser.annotate", context);
+      await run("browser.toggle_devtools", context);
+      route.pathname = "/browser/journal";
+      await run("browser.annotate", context);
+      await run("browser.toggle_devtools", context);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ detail: { tabId: "brw_12" } })
+      );
+      expect(toggleDevTools).toHaveBeenCalledExactlyOnceWith("brw_12");
+    } finally {
+      window.removeEventListener("compozy:browser-annotate", listener);
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("cmd-palette client-op table — tabs", () => {
+  it("Should let the app close its own part first, and close the window when nothing is left", () => {
+    const closeInside = vi.fn(() => true);
+    const release = registerWindowCloseHandler("w-2", closeInside);
+    const context = opContext(tabBarFixture(), "w-2");
+    try {
+      void run("window.close", context);
+      expect(closeInside).toHaveBeenCalledOnce();
+      expect(context.manager.closeWindow).not.toHaveBeenCalled();
+      closeInside.mockReturnValueOnce(false);
+      void run("window.close", context);
+      expect(context.manager.closeWindow).toHaveBeenCalledExactlyOnceWith("w-2");
+    } finally {
+      release();
+    }
+    void run("window.close", context);
+    expect(closeInside).toHaveBeenCalledTimes(2);
+    expect(context.manager.closeWindow).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should open a page in the focused Browser, and a tab when that Browser cannot open one", () => {
+    const newPage = vi.fn(() => true);
+    const release = registerBrowserWindowCommands("w-2", {
+      newPage,
+      closePage: () => false,
+      reopenPage: vi.fn(),
+    });
+    try {
+      const context = opContext(tabBarFixture(), "w-2");
+      void run("window.tab.new", context);
+      expect(newPage).toHaveBeenCalledOnce();
+      expect(context.shell.openNewTab).not.toHaveBeenCalled();
+      newPage.mockReturnValueOnce(false);
+      void run("window.tab.new", context);
+      expect(context.shell.openNewTab).toHaveBeenCalledExactlyOnceWith("w-2");
+    } finally {
+      release();
+    }
+  });
+
   it("Should jump positionally, wrap next/previous from the active tab, and land last [UT-050]", () => {
     const bar = tabBarFixture();
     const jump = opContext(bar, "w-2");
@@ -85,7 +156,7 @@ describe("cmd-palette client-op table — tabs", () => {
   it("Should dispatch reopen without requiring a focused window [UT-052]", () => {
     const context = opContext(null, null);
     void run("window.tab.reopen", context);
-    expect(context.manager.reopenWindow).toHaveBeenCalledOnce();
+    expect(context.shell.reopenClosed).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it("Should ignore a jump slot beyond the bar's tabs", () => {
@@ -226,6 +297,23 @@ describe("cmd-palette client-op table — navigation v2", () => {
     }
   });
 
+  it("Should open the checkpoint rewind picker in the focused session window only [S5]", () => {
+    const focused = vi.fn();
+    const other = vi.fn();
+    const stopFocused = subscribeWindowSessionRewindPicker("w-2", focused);
+    const stopOther = subscribeWindowSessionRewindPicker("w-3", other);
+    try {
+      void run("session.rewind", opContext(tabBarFixture(), "w-2"));
+      void run("session.rewind", opContext(null, null));
+
+      expect(focused).toHaveBeenCalledOnce();
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      stopFocused();
+      stopOther();
+    }
+  });
+
   it("Should toggle the session panel in the focused session window only", () => {
     const focused = vi.fn();
     const other = vi.fn();
@@ -240,6 +328,32 @@ describe("cmd-palette client-op table — navigation v2", () => {
     } finally {
       stopFocused();
       stopOther();
+    }
+  });
+
+  it("Should toggle the terminal of the session that has the focus, also from that terminal", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const stopFirst = subscribeSessionTerminalToggle("w-1", { toggle: first, holds: () => false });
+    const stopSecond = subscribeSessionTerminalToggle("w-3", {
+      toggle: second,
+      holds: windowId => windowId === "w-2",
+    });
+    try {
+      void run("session.terminal.toggle", opContext(tabBarFixture(), "w-1"));
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).not.toHaveBeenCalled();
+
+      void run("session.terminal.toggle", opContext(tabBarFixture(), "w-2"));
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
+
+      void run("session.terminal.toggle", opContext(null, null));
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
+    } finally {
+      stopFirst();
+      stopSecond();
     }
   });
 });

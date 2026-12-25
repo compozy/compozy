@@ -497,6 +497,7 @@ func TestViewProgramSessions(t *testing.T) {
 		testPanelViewIdle(t)
 	})
 	t.Run("Should isolate events and close between mounted panel hosts", testIndependentPanelHosts)
+	t.Run("Should bind a bridged panel view to the remote device that opened it", testRemoteDevicePanelOwner)
 	t.Run(
 		"Should renew a replayed panel and resume its host event sequence",
 		testPanelReopenExtendsIdleAndResumesEvents,

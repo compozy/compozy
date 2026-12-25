@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { ShortcutBinding } from "./window-manager-shortcuts";
 import type { WindowManagerConfig, WindowManagerWorkspaceConfig } from "./window-manager-types";
 import { effectiveShortcutMap } from "./window-manager-shortcut-overrides";
@@ -5,7 +6,8 @@ import { effectiveShortcutMap } from "./window-manager-shortcut-overrides";
 /** Deterministic global + workspace merge mirroring the daemon's effective config. */
 export function effectiveWindowManagerConfig(
   global: WindowManagerConfig,
-  workspace: WindowManagerWorkspaceConfig
+  workspace: WindowManagerWorkspaceConfig,
+  locale: Locale = getLocale()
 ): WindowManagerConfig {
   return {
     newWindowPolicy: workspace.newWindowPolicy ?? global.newWindowPolicy,
@@ -23,10 +25,14 @@ export function effectiveWindowManagerConfig(
     globalShortcuts: { ...global.globalShortcuts, ...workspace.globalShortcuts },
     shortcutDefaults: global.shortcutDefaults,
     effectiveShortcuts: workspace.shortcuts
-      ? effectiveShortcutMap(workspaceShortcutBase(global), {
-          ...global.shortcuts,
-          ...workspace.shortcuts,
-        })
+      ? effectiveShortcutMap(
+          workspaceShortcutBase(global),
+          {
+            ...global.shortcuts,
+            ...workspace.shortcuts,
+          },
+          locale
+        )
       : global.effectiveShortcuts,
   };
 }

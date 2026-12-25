@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   attachmentExtensionMark,
@@ -54,8 +55,8 @@ export function isImageMediaType(mediaType: string): boolean {
   return isImageAttachmentMime(mediaType);
 }
 
-export function formatAttachmentBytes(bytes: number): string {
-  return formatAttachmentSize(bytes);
+export function formatAttachmentBytes(bytes: number, locale: Locale): string {
+  return formatAttachmentSize(bytes, locale);
 }
 
 export { attachmentExtensionMark };
@@ -153,12 +154,29 @@ export function userMessageHasAttachments(content: unknown): boolean {
   });
 }
 
+/** A file that the daemon keeps for a message. */
+export interface SessionMessageFile {
+  id: string;
+  filename: string;
+}
+
+/** The saved files of a message, in its order. */
+export function sessionMessageFiles(content: unknown): SessionMessageFile[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap(part => {
+    const fields = isRecord(part) ? filePartFields(part) : null;
+    const id = fields ? sessionAttachmentIdFromURI(fields.uri) : null;
+    return fields && id ? [{ id, filename: fields.filename }] : [];
+  });
+}
+
 export function userMessageAttachmentItems(
   content: unknown,
   metadata: unknown,
   workspaceId: string,
   sessionId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
 ): SessionAttachmentItem[] {
   if (!Array.isArray(content)) {
     return [];
@@ -191,8 +209,10 @@ export function userMessageAttachmentItems(
       id: attachmentId,
       href,
       filename: fields.filename,
-      extension: attachmentExtensionMark(fields.filename, fields.mediaType),
-      ...(meta?.bytes !== undefined ? { sizeLabel: formatAttachmentBytes(meta.bytes) } : {}),
+      extension: attachmentExtensionMark(fields.filename, fields.mediaType, locale),
+      ...(meta?.bytes !== undefined
+        ? { sizeLabel: formatAttachmentBytes(meta.bytes, locale) }
+        : {}),
     });
   }
   return items;

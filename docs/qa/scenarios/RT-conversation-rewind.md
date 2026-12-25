@@ -1,37 +1,99 @@
 ---
 id: RT-conversation-rewind
 area: RT
-title: Rewind an idle conversation and continue from its retained prefix
+title: Rewind repeated prompts and optionally restore files in the same session
 persona: Théo
 journey: J-rewind-conversation
-expected: The same session keeps the retained prefix, restores the selected prompt as a draft, continues with fresh provider context, and exposes the discarded suffix only through archived reads; a child created with --parent (lineage kind provenance) rewinds the same way while a spawned child is still refused as daemon-managed
-entry_points: Web session thread; compozy session rewind; POST /api/workspaces/:workspace_id/sessions/:session_id/rewind
+expected: The same session retains earlier messages and the unsent draft, archives discarded events, and restores only files in the confirmed plan.
+entry_points: Web session thread; /rewind; command palette; compozy session checkpoints; compozy session rewind; HTTP/UDS checkpoint and rewind routes; native session tools
 qa_status: untested
 bug_ids: BUG-20260805-rewind-reader-unavailable; BUG-20260929-rewind-draft-lost-on-row-unmount; BUG-20260929-rewind-offered-after-rewind
 fix_status: fixed
-retest_status: pass
-fix_commits: uncommitted (review round 1 QA re-walk)
-evidence: docs/qa/evidence/2026-09-29-session-continue-fork-r1-rewalk/w-rewind-retest-after.png; docs/qa/evidence/2026-09-29-session-continue-fork-r1-rewalk/rewind-retest.txt
-last_report: docs/qa/reports/2026-09-29-session-continue-fork-r1-rewalk.md
+retest_status: pending
+fix_commits: 19e434715
+evidence:
+last_report:
 overlaps: ET-web-session-fork-from-here; RT-session-lineage-upgrade
 ---
 
-Conversation rewind does not restore files, tool effects, or network calls. The composer edit notice and structured output must preserve that boundary.
+## Checkpoint rewind
 
-Rewind starts fresh provider context, so it also discards a resume replay that is still pending: after a runtime
-replacement followed only by a maintenance turn, a rewind must not let the pre-rewind replay block reappear on
-the next ordinary prompt (only the rewind's own replay of the retained prefix reaches the agent). On a home upgraded from the release that archived compacted spans, events archived by a rewind
-stay archived while the span the removed compaction had archived is visible again (RT-upgrade-memory-removal-home).
+Théo sent two prompts to the wrong session. Use an isolated Git worktree and a disposable session.
+Record the session ID, active transcript, working files, Git HEAD and index before the mistaken prompts.
+CI evidence and a new walk are pending. Earlier reports below describe previous behavior.
 
-Provenance child case: create a session with `compozy session new --parent <root-id>`, prompt it, confirm
-`compozy session status <child-id> -o json` reports `lineage.kind: "provenance"`, then rewind the child
-to its first prompt. The rewind succeeds with the same child session ID and the parent is untouched. A
-spawned child (`lineage.kind: "spawn"`) still returns `409` as a daemon-managed session.
+### Discard the prompts and repeat
 
-Web note (session-continue-fork task_06): a durable user message now shows "Fork from here" right
-before "Rewind to here", with the same availability and busy gates (thread running, a pending rewind,
-or rewind blocked disables both). Walk that both disable together and that forking leaves this
-session's transcript untouched; the fork itself is walked in ET-web-session-fork-from-here.
+1. Send four prompts with distinct text. Keep an unrelated draft and attachment in the composer.
+2. Select **Rewind to here** on prompt 3. Verify the preview counts turns 3 and 4. Cancel without changes.
+3. Confirm **Conversation only**. Verify the same ID, prompts 1 and 2, one epoch increment and unchanged files.
+4. Verify the draft and attachment remain. Use **Copy discarded prompt** to copy prompt 3. No replacement runs.
+5. Send prompts 5 and 6. Rewind to prompt 5, then to prompt 2. Reload after each rewind.
+6. Verify only prompt 1 and its response remain active. The next response must exclude all discarded prompts.
+7. Compare default events with `--archive archived` and `--archive all`. Verify one `session.conversation_rewound` per confirmed rewind.
+8. Repeat with an attachment-only message. Check its attachment count, Fork and Rewind actions, and absence of text-only actions.
+9. Select **Edit message** on retained text. Cancel without changes, then edit and send. Expect one conversation rewind and one replacement.
+10. Open `/rewind` and **Rewind to checkpoint…**. Search for text beyond the first page and outside the prompt preview.
+11. Select with Enter. Cancel and verify the draft and attachments. Repeat and confirm the selected checkpoint.
+
+### Stop the observed turn
+
+Use separate sessions for a streaming turn, an open approval and an open clarification.
+**Fork from here** and **Edit message** stay disabled while **Rewind to here** opens **Stop and rewind**.
+Confirm and verify the turn and its decision stop, partial output disappears and no prompt runs.
+With queued input, verify rewind stays blocked. Submit an older turn ID after a newer turn starts.
+Expect `rewind_fence_conflict` and verify the newer turn continues.
+
+### Confirm file changes
+
+1. Modify, add and delete files across two turns. Include a manual edit, an ignored file and a large untracked file.
+2. Compare the checkpoint totals with `compozy session rewind <session-id> --message-id <second-id> --preview --restore-files`.
+3. Inspect every file page. Confirm that `deleted` removes new files and `created` restores missing files.
+4. Edit a listed file after preview. Expect `rewind_plan_changed`, preserved edits and no conversation cut.
+5. Preview again. Confirm **Conversation and files**. Compare bytes and modes with the pre-turn state.
+6. Verify the ignored and skipped files, nested repositories, sibling directories, HEAD and index remain intact.
+7. Open an overlapping session. Check that preview names only visible conflicts and disables file restore. Confirm **Conversation only**.
+8. Repeat in User scope, outside Git and with snapshots disabled or pruned. Verify the conversation remains rewindable.
+
+### Capture files in difficult repositories
+
+Use a disposable clone for each case. Read `file_state` and `unavailable_reason` with `compozy session checkpoints <session-id> -o json`.
+
+1. Start a session in a large repository that has no snapshot yet. Set `session.checkpoints.capture_timeout` to `500ms`.
+   Send a prompt. Expect the turn to start without a wait for the import, and `failed` with `capture_timeout` on the checkpoint.
+2. Send more prompts during the import. Expect the same state, and only one `seed-*` directory for the repository under `$COMPOZY_HOME/checkpoints/`.
+3. After the import ends, set the limit back and send a prompt. Expect a `ready` checkpoint that can restore files.
+4. Set `core.excludesFile` to a symbolic link to a regular file with one ignore pattern. Send a prompt.
+   Expect a `ready` checkpoint. Restore files and verify that the ignored file stays unchanged.
+5. Point the link to a missing file. Send a prompt. Expect `failed` with `capture_failed`, and a conversation that remains rewindable.
+6. Commit in the checkout while the first import runs, inside the capture time limit. Expect `failed` with `capture_failed` for that checkpoint.
+   Send the next prompt. Expect a `ready` checkpoint with the new `head_sha`.
+
+### Check other clients and recovery
+
+- Compare CLI, HTTP, UDS and `compozy__session_checkpoints` search results. Check `compozy__session_rewind_preview` before `compozy__session_rewind`.
+  Retry the identical confirmed request after a lost response. Verify `rewind.replayed` and one audit event.
+- With only `sessions:operate`, verify preview omits paths and the digest. Add `files:read` for both.
+  Without `files:write`, file restoration must return `403` before cancellation or writes.
+- In a recovery fixture, inspect `details.rolled_back` after a failed restore. An incomplete rollback must block overlapping restores across restart.
+  Replace the checkout at the same path in a second fixture. Verify restart preserves its files and the safety pin.
+  Inspect `recovery_checkout_root` and `recovery_token`. Introduce another incomplete restore before acknowledgment.
+  Confirm `409 rewind_plan_changed` preserves both records. Inspect the new set and reconcile the files.
+  Use `compozy session checkpoints recover` with `--recovery-token` and `--acknowledge`. Compare `acknowledged_recovery_ids` with the inspected set.
+  Verify the files remain unchanged. If `pending_cleanup_refs` is positive, verify the next cleanup releases the safety refs.
+- Create a child with `compozy session new --parent <root-id>`. Confirm `lineage.kind` is `provenance`.
+  Rewind its first message without changing the parent. A governed `spawn` child returns `409 rewind_managed_session`.
+- After runtime replacement and a maintenance turn, rewind before sending an ordinary prompt.
+  Verify only the retained prefix reaches the agent. On upgrade, compacted spans remain visible and rewound events stay archived.
+
+Record the preview, receipt, active and archived reads, file comparison and Web evidence.
+The repeated rewind covers [the archived-gap regression](../bugs/BUG-20260929-rewind-offered-after-rewind.md).
+The separate fork walk remains in `ET-web-session-fork-from-here`.
+
+## Historical evidence
+
+The [September review](../reports/2026-09-29-session-continue-fork-r1-rewalk.md) predates direct checkpoint rewind.
+Its composer behavior and action gates describe that release.
 
 2026-09-28 (session-continue-fork task_08 part C, Lab B upgrade walk): pre-feature leg walked on the
 branch build over a home written by `67b86a9b9`. The pre-feature `--parent` child
@@ -72,6 +134,14 @@ that sending replaces this message and later replies without undoing files or to
 1. In an idle or stopped user session, type an unsent draft and select a durable message's Edit action.
    Verify exact multiline text, focus in the composer, no dialog, and unchanged active history.
 2. Cancel through **Cancel edit**, Escape, and clearing the text; verify the conversation is unchanged.
+   Open the `@` menu and the `/` menu during an edit. The first Escape closes the menu and keeps the
+   text and the files. The second Escape cancels the edit. An Escape that ends an input method
+   composition also keeps the edit. During an active turn, Escape cancels the edit and not the turn.
+   Send a message with text, an image and a PDF, then select its Edit action. Both files return to the
+   composer in their order. Send stays disabled until they are saved. Remove one, change the text and
+   send: the replacement carries the text and the file that you kept. If a file is no longer stored,
+   the composer names it and the edit continues without it. Clear the text while a file remains: the
+   edit stays open, and Send replaces the message with the file alone. Remove the last file: the edit ends.
 3. Select again, change the text, and submit with Enter and the send button. Verify one rewind before
    one prompt, the retained prefix, exactly one replacement message, and a fresh response in the same session.
 4. Hold the rewind response while the transcript removes the original row; the composer still completes

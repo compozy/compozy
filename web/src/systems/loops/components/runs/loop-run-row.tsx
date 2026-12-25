@@ -1,9 +1,11 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 
 import { cn, StateGlyph, TableCell, TableRow, Time } from "@compozy/ui";
 
 import { formatClockDuration, runElapsedSeconds } from "../../lib/loop-run-usage";
 import type { LoopRunRow as LoopRunRowModel } from "../../lib/loop-runs-view";
+import { LOOP_CELL_CLASS } from "./loop-runs-roster-columns";
 import { ProfileOwnerTag, type ProfileOwner } from "@/systems/profiles";
 import {
   itemBindingSearch,
@@ -33,6 +35,8 @@ const META_CELL = "font-mono text-mono-id tabular-nums text-muted-foreground";
  * to the run page, where there is room to say what it means.
  */
 export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
+  const locale = useLocale();
+
   const { run } = row;
   const windowSearch = useWindowBindingSearch();
   const linkSearch = project ? itemBindingSearch(run.workspace_id) : windowSearch;
@@ -44,7 +48,7 @@ export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
       data-status={run.status}
       data-testid="loop-run-row"
     >
-      <TableCell className="w-full min-w-64 max-w-0 py-2.5">
+      <TableCell className={cn(LOOP_CELL_CLASS, "py-2.5")}>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <Link
@@ -91,7 +95,7 @@ export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
         <Time iso={run.created_at} />
       </TableCell>
       <TableCell className={META_CELL} data-testid="loop-run-duration">
-        {formatClockDuration(runElapsedSeconds(run, nowMs))}
+        {formatClockDuration(runElapsedSeconds(run, nowMs), locale)}
       </TableCell>
     </TableRow>
   );

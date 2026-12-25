@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/compozy/compozy/internal/api/contract"
 )
 
 type renameDaemonCall struct {
@@ -61,6 +64,33 @@ func newRenameDaemonClient(t *testing.T, routes map[string]string) (*daemonClien
 	}
 }
 
+func TestAccountDeviceLanguage(t *testing.T) {
+	t.Run("Should localize device labels and keep device names, IDs and JSON unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		devices := `{"devices":[{"id":"dev_self","name":"never","kind":"browser","admin":true,"this_device":true}]}`
+		client, _ := newRenameDaemonClient(t, map[string]string{"GET /api/account/devices": devices})
+		deps := newTestDeps(t, client)
+		output, _, err := executeRootCommand(t, deps, "account", "devices", "list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"ÚLTIMO ACESSO", "dev_self", "never (este dispositivo)", "navegador", "sim", "nunca"} {
+			if !strings.Contains(output, part) {
+				t.Fatalf("account devices missing %q in %q", part, output)
+			}
+		}
+		raw, _, err := executeRootCommand(t, deps, "account", "devices", "list", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var records []struct{ ID, Name, Kind string }
+		if err := json.Unmarshal([]byte(raw), &records); err != nil || len(records) != 1 ||
+			records[0].ID != "dev_self" || records[0].Name != "never" || records[0].Kind != "browser" {
+			t.Fatalf("device JSON = %q, %v", raw, err)
+		}
+	})
+}
+
 func TestAccountDevicesCommands(t *testing.T) {
 	t.Parallel()
 	devices := `{"devices":[` +
@@ -76,6 +106,24 @@ func TestAccountDevicesCommands(t *testing.T) {
 		for _, want := range []string{"ID", "NAME", "KIND", "ADMIN", "LAST SEEN", "Laptop (this device)", "dev_phone"} {
 			if !strings.Contains(stdout, want) {
 				t.Fatalf("device list missing %q:\n%s", want, stdout)
+			}
+		}
+	})
+	t.Run("Should show a phone in both device lists", func(t *testing.T) {
+		t.Parallel()
+		client, _ := newRenameDaemonClient(t, map[string]string{
+			"GET /api/account/devices": `{"devices":[{"id":"dev_pocket","name":"Pocket","kind":"mobile"}]}`,
+			"GET " + contract.RemoteDevicesPath: `{"devices":[{"id":"dev_pocket","name":"Pocket","kind":"mobile",` +
+				`"scopes":["sessions:operate"]}]}`,
+		})
+		for _, tc := range []struct{ command, kind string }{{"account", "Phone"}, {"remote", "mobile"}} {
+			stdout, _, err := executeRootCommand(t, newTestDeps(t, client), tc.command, "devices", "list")
+			if err != nil {
+				t.Fatal(err)
+			}
+			header, row, _ := strings.Cut(strings.TrimSpace(stdout), "\n")
+			if !strings.Contains(header, "KIND") || !slices.Contains(strings.Fields(row), tc.kind) {
+				t.Fatalf("%s devices list = %q, want kind %s", tc.command, stdout, tc.kind)
 			}
 		}
 	})
@@ -184,4 +232,110 @@ func TestComputerRenameCommand(t *testing.T) {
 			t.Fatalf("rename request = %+v", last)
 		}
 	})
+}
+
+// Invariant: a test push prints the stage of each phone and fails when no push service accepted it.
+// Owning layer: the remote CLI commands.
+func TestRemotePushCommands(t *testing.T) {
+	const route = "POST /api/remote/push/test"
+	accepted := `{"event_id":"evt","results":[` +
+		`{"device_id":"dev_ios","name":"Work iPhone","stage":"provider_accepted","platform":"apns",` +
+		`"provider_code":"apns-id"},` +
+		`{"device_id":"dev_pixel","stage":"provider_rejected","platform":"fcm","provider_code":"UNREGISTERED"}]}`
+	for _, tt := range []struct {
+		name, language, response string
+		want                     []string
+		code                     int
+	}{
+		{name: "Should print the stage of each phone", language: "en", response: accepted, want: []string{
+			"Work iPhone (dev_ios) delivered to Apple",
+			"dev_pixel rejected by Google: token no longer valid",
+			"1 of 2 phones: the push service accepted the test notification.",
+		}},
+		{name: "Should print the stages in Portuguese", language: cliPortuguese, response: accepted, want: []string{
+			"Work iPhone (dev_ios) entregue à Apple",
+			"dev_pixel recusada pelo Google: token não é mais válido",
+			"1 de 2 celulares: o serviço de push aceitou a notificação de teste.",
+		}},
+		{name: "Should fail when every phone was dropped", language: "en", code: 1,
+			response: `{"event_id":"evt","results":[{"device_id":"dev_ios","stage":"dropped","reason":"computer_muted"}]}`,
+			want: []string{
+				"dev_ios dropped: notifications muted for this computer",
+				"no push service accepted the test notification",
+			}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tt.language)
+			client, calls := newRenameDaemonClient(t, map[string]string{route: tt.response})
+			code, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client), "remote", "push", "test")
+			output := strings.Join(strings.Fields(stdout+" "+stderr), " ")
+			for _, want := range tt.want {
+				if !strings.Contains(output, want) {
+					t.Fatalf("output missing %q:\n%s%s", want, stdout, stderr)
+				}
+			}
+			if code != tt.code || strings.Contains(output, "apns-id") || len(calls()) != 1 {
+				t.Fatalf("exit code = %d, want %d; calls = %d; output:\n%s", code, tt.code, len(calls()), output)
+			}
+		})
+	}
+	for _, tt := range []struct {
+		name, push string
+		want       []string
+	}{
+		{name: "Should add the push state to the remote status",
+			push: `{"enabled":true,"preview":"title","recipients":1,"last_event_at":"2026-12-12T12:00:00Z",` +
+				`"last_stage":"provider_accepted","last_platform":"apns",` +
+				`"last_error":{"code":"cloud_unreachable","message":"Can't reach Compozy Cloud. Retrying."}}`,
+			want: []string{
+				"Push on · preview title · 1 phone", "(delivered to Apple)",
+				"Push error Can't reach Compozy Cloud. Retrying. (cloud_unreachable)",
+			}},
+		{name: "Should report disabled push in one line", push: `{"enabled":false,"preview":"full"}`,
+			want: []string{"Push off"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", "en")
+			client, _ := newRenameDaemonClient(t, map[string]string{
+				"GET /api/remote": `{"enabled":true,"computer_id":"cmp_1","push":` + tt.push + `}`,
+			})
+			stdout, _, err := executeRootCommand(t, newTestDeps(t, client), "remote", "status")
+			if err != nil {
+				t.Fatal(err)
+			}
+			output := strings.Join(strings.Fields(stdout), " ")
+			for _, want := range tt.want {
+				if !strings.Contains(output, want) {
+					t.Fatalf("status missing %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}
+
+// Invariant: the remote status names the reason that remote access does not run, in the language of the user.
+// Owning layer: the remote CLI commands.
+func TestRemoteStatusStartFault(t *testing.T) {
+	for _, tt := range []struct{ name, language, want string }{
+		{"Should explain a start error", "en", "Remote access is on, but it did not start. Linked as cmp_1. " +
+			"Another program uses the port of remote access."},
+		{"Should explain a start error in Portuguese", cliPortuguese, "O acesso remoto está ativado, mas não iniciou. " +
+			"Computador vinculado como cmp_1. Outro programa usa a porta do acesso remoto."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tt.language)
+			client, _ := newRenameDaemonClient(t, map[string]string{
+				"GET /api/remote": `{"enabled":true,"computer_id":"cmp_1","diagnosis":{"code":"remote_port_in_use",` +
+					`"message":"Another program uses the port of remote access. ` +
+					`Stop that program or change the port in config.toml."}}`,
+			})
+			stdout, _, err := executeRootCommand(t, newTestDeps(t, client), "remote", "status")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if output := strings.Join(strings.Fields(stdout), " "); !strings.Contains(output, tt.want) {
+				t.Fatalf("status = %q, want %q", output, tt.want)
+			}
+		})
+	}
 }

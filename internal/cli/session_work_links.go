@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -54,13 +53,13 @@ func newSessionWorkLinkCommand(deps commandDeps, unlink bool) *cobra.Command {
 			}
 			links, ok := client.(sessionWorkClient)
 			if !ok {
-				return errors.New("session linked work client unavailable")
+				return cliErrorf("session linked work client unavailable")
 			}
 			action := method
 			var body *contract.SessionWorkLinkRequest
 			if len(args) == 1 && request.PRNumber == 0 {
 				if unlink {
-					return errors.New("branch is required")
+					return cliErrorf("branch is required")
 				}
 				action = http.MethodGet
 			} else {

@@ -161,16 +161,8 @@ func (s *LiveProviderSource) discoveryTarget(
 ) (liveDiscoveryTarget, error) {
 	discovery := provider.Models.Discovery
 	configuredCommand := strings.TrimSpace(discovery.Command)
-	if selectors := provider.VertexADCDeclarations(); len(selectors) > 0 {
-		var err error
-		if configuredCommand != "" {
-			configuredCommand, err = selectors.LaunchCommand(configuredCommand)
-		} else if provider.Command != "" {
-			provider.Command, err = selectors.LaunchCommand(provider.Command)
-		}
-		if err != nil {
-			return liveDiscoveryTarget{}, fmt.Errorf("model catalog: prepare Vertex discovery command: %w", err)
-		}
+	if err := applyVertexDiscoveryCommand(&provider, &configuredCommand); err != nil {
+		return liveDiscoveryTarget{}, err
 	}
 	configuredEndpoint := strings.TrimSpace(discovery.Endpoint)
 	hasConfiguredPath := configuredCommand != "" || configuredEndpoint != ""
@@ -473,4 +465,23 @@ func joinEndpoint(baseURL string, path string) string {
 		return trimmedBase + trimmedPath
 	}
 	return trimmedBase + "/" + trimmedPath
+}
+
+func applyVertexDiscoveryCommand(provider *compozyconfig.ProviderConfig, configuredCommand *string) error {
+	selectors := provider.VertexADCDeclarations()
+	if len(selectors) == 0 {
+		return nil
+	}
+	if *configuredCommand == "" {
+		configuredCommand = &provider.Command
+	}
+	if *configuredCommand == "" {
+		return nil
+	}
+	command, err := selectors.LaunchCommand(*configuredCommand)
+	if err != nil {
+		return fmt.Errorf("model catalog: prepare Vertex discovery command: %w", err)
+	}
+	*configuredCommand = command
+	return nil
 }

@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 
 import { sessionWindow, windowPane } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
+import { sessionWindowSelectors } from "../fixtures/selectors";
 import { seedSessionPullRequest } from "../fixtures/session-pull-request";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -71,17 +72,19 @@ test("E2E-001: the topbar shows the linked PR instead of the agent chip", async 
   const chip = frame.getByTestId("session-pull-request-chip");
   await expect(chip).toHaveAccessibleName("Pull request #931, Open");
   await expect(chip).toContainText("#931");
-  await expect(chip).toContainText("Open");
-  // Every Business Rule 9 fact is known and fresh, so one Ready signal replaces both.
-  await expect(chip.locator('[data-signal="ready"]')).toHaveText("Ready to merge");
+  // Every Business Rule 9 fact is known and fresh, so one Ready mark replaces both signals.
+  await expect(chip.locator('[data-signal="ready"]')).toBeVisible();
   await expect(frame.getByTestId("session-status-agent-chip")).toHaveCount(0);
   await expect(frame.getByTestId("session-status-provider")).toHaveCount(0);
 
-  // The breakdown lives in the tooltip.
+  // The tooltip names each signal; the breakdown leads the chip menu.
   await chip.hover();
-  const tooltip = appPage.getByTestId("session-pull-request-tooltip");
-  await expect(tooltip).toContainText("All 14 checks passed");
-  await expect(tooltip).toContainText("Approved");
+  await expect(appPage.getByTestId("session-pull-request-tooltip")).toContainText("Ready to merge");
+  await chip.click();
+  const menu = appPage.getByTestId("session-pull-request-menu");
+  await expect(menu).toContainText("Pull request #931");
+  await expect(menu).toContainText("All 14 checks passed");
+  await expect(menu).toContainText("Approved");
   await browserArtifacts.captureScreenshot("session-pr-chip-ready", appPage);
 });
 
@@ -122,7 +125,8 @@ test("E2E-003: failing checks lead the chip menu and send one prompt naming the 
 });
 
 // Invariant: a session shows its linked work in the head: several items as one count, the list one
-// step away at every width, and an unlink that touches nothing else and can be undone.
+// step away from the head or, at phone width, from Session details, and an unlink that touches
+// nothing else and can be undone.
 // Owner: public session window + daemon link resources. The second item is added through the same
 // route the link dialog uses; list ordering and copy are owned by the Vitest suites.
 test("E2E-006: the head lists linked work and an unlink can be undone", async ({
@@ -172,6 +176,12 @@ test("E2E-006: the head lists linked work and an unlink can be undone", async ({
 
   await appPage.keyboard.press("Escape");
   await appPage.setViewportSize({ width: 480, height: 800 });
-  await expect(frame.getByRole("button", { name: "2 linked to this session" })).toBeVisible();
+  // A phone-width head moves linked work to Session details, behind More session actions.
+  await expect(frame.getByTestId("session-links-summary")).toHaveCount(0);
+  const details = await sessionWindowSelectors(frame).openSessionDetails();
+  const narrowSummary = details.getByTestId("session-links-summary");
+  await expect(narrowSummary).toHaveText("2 linked");
+  await narrowSummary.click();
+  await expect(rows).toHaveCount(2);
   await browserArtifacts.captureScreenshot("session-linked-work-narrow", appPage);
 });

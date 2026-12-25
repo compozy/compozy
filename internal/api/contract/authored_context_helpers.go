@@ -85,6 +85,7 @@ func heartbeatFrontmatterPayload(front heartbeatpkg.Frontmatter) HeartbeatFrontm
 		Enabled: front.Enabled,
 		Summary: strings.TrimSpace(front.Summary),
 		Preferences: HeartbeatFrontmatterPreferencesPayload{
+			ActiveDays: slices.Clone(front.Preferences.ActiveDays), Timezone: front.Preferences.Timezone,
 			MinInterval:  strings.TrimSpace(front.Preferences.MinInterval),
 			ActiveHours:  heartbeatTimeWindowsPayload(front.Preferences.ActiveHours),
 			QuietWindows: heartbeatTimeWindowsPayload(front.Preferences.QuietWindows),
@@ -97,6 +98,7 @@ func heartbeatFrontmatterPayload(front heartbeatpkg.Frontmatter) HeartbeatFrontm
 
 func heartbeatPreferencesPayload(preferences heartbeatpkg.Preferences) HeartbeatPreferencesPayload {
 	return HeartbeatPreferencesPayload{
+		ActiveDays: slices.Clone(preferences.ActiveDays), Timezone: preferences.Timezone,
 		MinInterval:  preferences.MinInterval.String(),
 		ActiveHours:  heartbeatTimeWindowsPayload(preferences.ActiveHours),
 		QuietWindows: heartbeatTimeWindowsPayload(preferences.QuietWindows),
@@ -157,6 +159,7 @@ func heartbeatTimeWindowsPayload(items []heartbeatpkg.TimeWindow) []HeartbeatTim
 	payload := make([]HeartbeatTimeWindowPayload, 0, len(items))
 	for _, item := range items {
 		payload = append(payload, HeartbeatTimeWindowPayload{
+			Days:     slices.Clone(item.Days),
 			Timezone: strings.TrimSpace(item.Timezone),
 			Start:    strings.TrimSpace(item.Start),
 			End:      strings.TrimSpace(item.End),

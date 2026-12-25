@@ -16,3 +16,7 @@ cp internal/mcp/testdata/hosted_tools_list_09565e71d.go.txt \
 HOSTED_LIST_BASELINE_OUTPUT="$repo/internal/mcp/testdata/hosted_tools_list_09565e71d.json" \
   go -C "$base_snapshot" test -p 2 -count=1 -run '^TestEncodeHostedListingBaseline$' ./internal/mcp
 ```
+
+One later contract change is applied on top of that output. The continuation envelope of a
+declared `outputSchema` has a new description and an optional `structured` property.
+Apply the same change again if you generate the fixture from the base commit.

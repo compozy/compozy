@@ -1,6 +1,10 @@
 import { createStoreLogic } from "@xstate/store";
 
-import { buildTerminalQuote, type TerminalQuote } from "@/systems/terminal/lib/terminal-quote";
+import {
+  buildTerminalQuote,
+  type TerminalQuote,
+  type TerminalQuoteInput,
+} from "@/systems/terminal/lib/terminal-quote";
 import {
   clearChooseSessionTerminalQuote,
   takeChooseSessionTerminalQuote,
@@ -55,12 +59,7 @@ const sessionTerminalQuoteLogic = createStoreLogic<
  */
 export const sessionTerminalQuoteStore = sessionTerminalQuoteLogic.createStore();
 
-export interface StageTerminalQuoteInput {
-  sessionId: string;
-  terminalId: string;
-  fromLine: number;
-  lines: readonly string[];
-}
+export type StageTerminalQuoteInput = TerminalQuoteInput & { sessionId: string };
 
 /**
  * Stages a selection for a session.
@@ -71,11 +70,7 @@ export interface StageTerminalQuoteInput {
  * it.
  */
 export function stageSessionTerminalQuote(input: StageTerminalQuoteInput): TerminalQuote {
-  const quote = buildTerminalQuote({
-    terminalId: input.terminalId,
-    fromLine: input.fromLine,
-    lines: input.lines,
-  });
+  const quote = buildTerminalQuote(input);
   sessionTerminalQuoteStore.trigger.staged({ sessionId: input.sessionId, quote });
   return quote;
 }
@@ -113,12 +108,7 @@ export function stageChosenSessionTerminalQuote(
   sessionId: string,
   quote: TerminalQuote
 ): TerminalQuote {
-  return stageSessionTerminalQuote({
-    sessionId,
-    terminalId: quote.terminalId,
-    fromLine: quote.fromLine,
-    lines: quote.lines,
-  });
+  return stageSessionTerminalQuote({ ...quote, sessionId });
 }
 
 /**

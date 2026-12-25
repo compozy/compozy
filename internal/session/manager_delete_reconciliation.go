@@ -4,179 +4,107 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
-const (
-	deletedSessionWindowRetryInitialDelay = 250 * time.Millisecond
-	deletedSessionWindowRetryMaxDelay     = 5 * time.Second
-)
-
+// errDeletedSessionWindowReconciliationPending reports a final deletion whose folder waits until no
+// layout names the session.
 var errDeletedSessionWindowReconciliationPending = errors.New(
 	"session: deleted-session window reconciliation is pending",
 )
 
-func (m *Manager) reconcileStagedSessionDeleteWindows(ctx context.Context, staged *stagedSessionDelete) {
-	if m.sessionWindowReconciler == nil || staged.info == nil {
+// installDeletedSessionWorker creates the worker that finishes committed deletions. Without a window
+// reconciler there is no worker, and each deletion removes its folder inline.
+func (m *Manager) installDeletedSessionWorker(ctx context.Context) {
+	if m.sessionWindowReconciler == nil {
 		return
 	}
-	if err := m.reconcileDeletedSessionWindows(
-		context.WithoutCancel(ctx),
-		staged.info.ProfileID,
-		staged.info.WorkspaceID,
-		staged.info.ID,
-	); err != nil {
-		staged.windowReconciliationPending = true
-		m.logger.Warn(
-			"session: retained deletion tombstone for window reconciliation retry",
-			"session_id", staged.info.ID,
-			"workspace_id", staged.info.WorkspaceID,
-			"error", err,
-		)
-	}
-}
-
-func (m *Manager) reconcileDeletedSessionWindows(
-	ctx context.Context,
-	profileID string,
-	workspaceID string,
-	sessionID string,
-) error {
-	if m == nil || m.sessionWindowReconciler == nil {
+	worker := newDeletedSessionWorker(ctx, m.logger)
+	worker.sweep = func(ctx context.Context, sessionIDs []string) error {
+		if err := m.sessionWindowReconciler.ReconcileDeletedSessions(ctx, sessionIDs); err != nil {
+			return fmt.Errorf("session: remove the windows of deleted sessions: %w", err)
+		}
 		return nil
 	}
-	if ctx == nil {
-		return errors.New("session: deleted-session window reconciliation context is required")
-	}
-	attemptCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
-	defer cancel()
-	if err := m.sessionWindowReconciler.ReconcileDeletedSession(
-		attemptCtx,
-		profileID,
-		workspaceID,
-		sessionID,
-	); err != nil {
-		return fmt.Errorf("session: reconcile deleted-session windows for %q: %w", sessionID, err)
-	}
-	return nil
+	worker.finishFiles = m.finishDeletedSessionFiles
+	worker.eraseFiles = m.eraseDeletedSessionFiles
+	m.deletedSessions = worker
 }
 
-func (m *Manager) scheduleDeletedSessionWindowRetry(committedPath string) {
-	if m == nil || m.sessionWindowReconciler == nil || strings.TrimSpace(committedPath) == "" {
-		return
-	}
-	base := m.windowReconciliationCtx
-	if base == nil {
-		base = m.lifecycleCtx
-	}
-	if base == nil {
-		base = context.Background()
-	}
-	m.windowReconciliationMu.Lock()
-	if m.windowReconciliationClosed {
-		m.windowReconciliationMu.Unlock()
-		return
-	}
-	m.windowReconciliationWG.Add(1)
-	m.windowReconciliationMu.Unlock()
-	go func() {
-		defer m.windowReconciliationWG.Done()
-		delay := deletedSessionWindowRetryInitialDelay
-		for {
-			if !waitForDeletedSessionWindowRetry(base, delay) {
-				return
-			}
-			err := m.retryCommittedSessionDeleteTombstone(base, committedPath)
-			if err == nil {
-				return
-			}
-			if (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && base.Err() != nil {
-				return
-			}
-			logger := m.logger
-			if logger == nil {
-				logger = slog.Default()
-			}
-			logger.Warn(
-				"session: deleted-session window reconciliation retry failed",
-				"path", committedPath,
-				"error", err,
-			)
-			if delay < deletedSessionWindowRetryMaxDelay {
-				delay *= 2
-				if delay > deletedSessionWindowRetryMaxDelay {
-					delay = deletedSessionWindowRetryMaxDelay
-				}
-			}
-		}
-	}()
-}
-
-func deletedSessionWindowRetryPath(entry stagedSessionDelete) string {
-	if _, err := os.Stat(entry.committedPath); err == nil {
-		return entry.committedPath
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return entry.committedPath
-	}
-	if _, err := os.Stat(entry.stagedPath); err == nil {
-		return entry.stagedPath
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return entry.stagedPath
-	}
-	return entry.committedPath
-}
-
-func (m *Manager) stopDeletedSessionWindowReconciliation() {
+// StartDeletedSessionCleanup starts the work on committed deletions that still have windows or files.
+// The daemon calls it when its window layouts are ready.
+func (m *Manager) StartDeletedSessionCleanup() {
 	if m == nil {
 		return
 	}
-	m.windowReconciliationMu.Lock()
-	m.windowReconciliationClosed = true
-	if m.windowReconciliationCancel != nil {
-		m.windowReconciliationCancel()
-	}
-	m.windowReconciliationMu.Unlock()
+	m.deletedSessions.start()
 }
 
-func (m *Manager) waitForDeletedSessionWindowReconciliation() {
-	if m == nil {
-		return
+// finishSessionDeletes gives committed deletions to the worker. The deletions are already final, so an
+// error only reports that the worker continues in the background. A caller that does not wait gets no
+// error.
+func (m *Manager) finishSessionDeletes(wait bool, deletions ...*deletedSession) (string, error) {
+	if m.deletedSessions == nil {
+		return "", nil
 	}
-	m.windowReconciliationWG.Wait()
+	if !wait {
+		m.deletedSessions.enqueue(deletions...)
+		return "", nil
+	}
+	return m.deletedSessions.finish(deletions...)
 }
 
-func (m *Manager) retryCommittedSessionDeleteTombstone(ctx context.Context, path string) error {
-	if ctx == nil {
-		return errors.New("session: deleted-session window retry context is required")
+func (m *Manager) finishSessionDelete(wait bool, deletion *deletedSession) {
+	if id, err := m.finishSessionDeletes(wait, deletion); err != nil {
+		m.logger.Debug("session: deletion cleanup is not finished", "session_id", id, "error", err)
+	}
+}
+
+func (m *Manager) finishDeletedSessionFiles(ctx context.Context, path string, windowsClean bool) error {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
 	name := filepath.Base(path)
-	attemptCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
-	defer cancel()
-	err := m.cleanupSessionDeleteTombstoneWithContext(attemptCtx, path, name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	if fileutil.IsBoundRemovalName(name) {
+		return fileutil.FinishBoundRemoval(filepath.Dir(path), name)
 	}
-	return err
+	return m.cleanupSessionDeleteTombstoneWithContext(ctx, path, name, windowsClean)
 }
 
-func waitForDeletedSessionWindowRetry(ctx context.Context, delay time.Duration) bool {
-	timer := time.NewTimer(delay)
-	defer func() {
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
+func (m *Manager) eraseDeletedSessionFiles(ctx context.Context, path string) error {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return m.eraseSessionDeleteTombstone(ctx, path, filepath.Base(path))
+}
+
+// deletedSessionFromStage describes the committed deletion of entry for the worker. A folder that kept
+// its staged name goes through the decision between restore and removal again.
+func deletedSessionFromStage(entry *stagedSessionDelete) *deletedSession {
+	deletion := &deletedSession{id: entry.owner.SessionID, path: entry.committedPath, phase: deletedSessionSweep}
+	if entry.phase == deleteCommitStaged {
+		deletion.path = entry.stagedPath
+		deletion.phase = deletedSessionResolve
+	}
+	return deletion
+}
+
+// recoverInterruptedRemovals finishes the folder removals that a previous daemon left in parent.
+func (m *Manager) recoverInterruptedRemovals(parent string, names []string) {
+	for _, name := range names {
+		if !fileutil.IsBoundRemovalName(name) {
+			continue
 		}
-	}()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
+		path := filepath.Join(parent, name)
+		if m.deletedSessions != nil {
+			m.deletedSessions.enqueue(&deletedSession{path: path, phase: deletedSessionRemove})
+			continue
+		}
+		if err := fileutil.FinishBoundRemoval(parent, name); err != nil {
+			m.logger.Warn("session: interrupted folder removal is retained", "path", path, "error", err)
+		}
 	}
 }

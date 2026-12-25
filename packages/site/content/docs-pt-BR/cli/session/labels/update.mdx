@@ -1,0 +1,49 @@
+---
+title: "compozy session labels update"
+description: "Inspecionar ou alterar etiquetas da raiz"
+---
+
+## compozy session labels update
+
+Inspecionar ou alterar etiquetas da raiz
+
+```
+compozy session labels update <session-id> [flags]
+```
+
+### Opções
+
+```
+      --add stringArray           Adicionar um ID de etiqueta (repetível)
+      --catalog-revision string   Revisão esperada da definição
+      --clear-group string        Remover o ID de um grupo
+  -h, --help                      ajuda para update
+      --if-revision string        Revisão esperada da raiz
+      --remove stringArray        Remover um ID de etiqueta (repetível)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session labels update <session-id> -o json
+```

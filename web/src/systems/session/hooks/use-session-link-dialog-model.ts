@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -16,18 +17,17 @@ import {
   sessionLinkSearchTerm,
 } from "../lib/session-link-input";
 import {
-  candidateKey,
   linkedCandidateKeys,
   linkFailureMessage,
   linkRequest,
   type SessionLinkFailure,
-  type SessionWorkCandidate,
 } from "../lib/session-linked-work";
 import {
   sessionLinkCandidatesOptions,
   sessionLinkedWorkOptions,
 } from "../lib/session-linked-work-options";
 import { settleBounded } from "@/lib/settle-bounded";
+import { useSessionLinkSelection } from "./use-session-link-selection";
 import { closeSessionLinkDialog } from "./use-session-link-dialog";
 import { useSessionLinkMutations } from "./use-session-linked-work";
 
@@ -67,32 +67,6 @@ function useSessionLinkCandidates(workspaceId: string, sessionId: string, query:
   };
 }
 
-/** What was picked, plus the pasted match that ticks itself until it is unticked. */
-function useSessionLinkSelection(exact: SessionWorkCandidate | null) {
-  const [picked, setPicked] = useState<readonly SessionWorkCandidate[]>([]);
-  const [declined, setDeclined] = useState<string | null>(null);
-  const exactKey = exact ? candidateKey(exact) : null;
-  const pickedExact = picked.some(candidate => candidateKey(candidate) === exactKey);
-  const selected = exact && exactKey !== declined && !pickedExact ? [...picked, exact] : picked;
-  return {
-    selected,
-    /** Narrows the selection to what is left; a pasted match that went through stays unticked. */
-    keep: (remaining: readonly SessionWorkCandidate[]) => {
-      setPicked(remaining);
-      if (!remaining.some(item => candidateKey(item) === exactKey)) setDeclined(exactKey);
-    },
-    toggle: (candidate: SessionWorkCandidate) => {
-      const key = candidateKey(candidate);
-      if (key === exactKey) setDeclined(current => (current === key ? null : key));
-      setPicked(current =>
-        current.some(item => candidateKey(item) === key) || key === exactKey
-          ? current.filter(item => candidateKey(item) !== key)
-          : [...current, candidate]
-      );
-    },
-  };
-}
-
 interface UseSessionLinkDialogModelInput {
   sessionId: string;
   workspaceId: string;
@@ -106,6 +80,8 @@ export function useSessionLinkDialogModel({
   workspaceName,
   profile,
 }: UseSessionLinkDialogModelInput): SessionLinkDialogProps {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [refused, setRefused] = useState(false);
   const [forks, setForks] = useState<readonly number[]>([]);
@@ -128,7 +104,7 @@ export function useSessionLinkDialogModel({
     setPending(true);
     setError(null);
     const { selected } = selection;
-    try {
+    const link = async () => {
       const outcomes = await settleBounded(selected, LINK_CONCURRENCY, candidate =>
         add.mutateAsync(linkRequest(candidate))
       );
@@ -148,19 +124,19 @@ export function useSessionLinkDialogModel({
       setRefused(failures.some(({ cause }) => isRepositoryMismatch(cause)));
       setError(
         linkFailureMessage(
-          pastedLink ? retryable.filter(({ cause }) => !isRepositoryMismatch(cause)) : retryable
+          pastedLink ? retryable.filter(({ cause }) => !isRepositoryMismatch(cause)) : retryable,
+          locale
         )
       );
       selection.keep(retryable.map(({ candidate }) => candidate));
       if (failures.length === 0) closeSessionLinkDialog();
-    } finally {
-      setPending(false);
-    }
+    };
+    await link().finally(() => setPending(false));
   };
 
   return {
     error,
-    forge: repositoryForgeName(hosted),
+    forge: repositoryForgeName(hosted, locale),
     forgeless: repository !== null && hosted === null,
     forks,
     fetchingMore: candidates.fetchingMore,

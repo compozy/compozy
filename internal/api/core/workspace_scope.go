@@ -33,14 +33,6 @@ func (s *workspaceScope) SessionWorkspaceID() string {
 	return strings.TrimSpace(s.RegistryID)
 }
 
-func (s *workspaceScope) BodyWorkspaceIDMatches(workspaceID string) bool {
-	trimmed := strings.TrimSpace(workspaceID)
-	if trimmed == "" {
-		return true
-	}
-	return trimmed == strings.TrimSpace(s.ID) || trimmed == strings.TrimSpace(s.RegistryID)
-}
-
 func (h *BaseHandlers) resolveWorkspaceScope(c *gin.Context) (workspaceScope, bool) {
 	if c == nil {
 		return workspaceScope{}, false
@@ -130,7 +122,8 @@ func allowsMissingWorkspace(c *gin.Context) bool {
 		return true
 	}
 	return routeSessionID(c) != "" && c.Request.Method == http.MethodPost &&
-		(strings.HasSuffix(c.FullPath(), "/stop") || strings.HasSuffix(c.FullPath(), "/archive"))
+		(strings.HasSuffix(c.FullPath(), "/stop") || strings.HasSuffix(c.FullPath(), "/archive") ||
+			strings.HasSuffix(c.FullPath(), "/rewind") || strings.HasSuffix(c.FullPath(), "/rewind/preview"))
 }
 
 const workspaceRootMissingCode = "workspace_root_missing"
@@ -145,7 +138,7 @@ func MissingWorkspaceDiagnostics(workspaceID string) []contract.DiagnosticItem {
 		Severity: "warn", Category: events.ComponentSession, DataFreshness: "live",
 		Title:    "Workspace folder is missing",
 		Message:  "The workspace folder is missing. Session state is retained; stop and archive remain available.",
-		Evidence: map[string]any{"workspace_id": workspaceID},
+		Evidence: map[string]any{workspaceIDKey: workspaceID},
 	}}
 }
 
@@ -223,6 +216,14 @@ func (h *BaseHandlers) routeSessionInProfile(
 	c *gin.Context,
 	scopedWithoutSelection bool,
 ) (workspaceScope, string, *session.Info, bool) {
+	return h.routeSessionInProfileOrError(c, scopedWithoutSelection, errWorkspaceScopedResourceNotFound)
+}
+
+func (h *BaseHandlers) routeSessionInProfileOrError(
+	c *gin.Context,
+	scopedWithoutSelection bool,
+	missing error,
+) (workspaceScope, string, *session.Info, bool) {
 	scope, ok := h.resolveWorkspaceScope(c)
 	if !ok {
 		return workspaceScope{}, "", nil, false
@@ -244,7 +245,7 @@ func (h *BaseHandlers) routeSessionInProfile(
 		scope.Resolved.ProfileID = info.ProfileID
 	}
 	if scope.Resolved.Scope == workspacepkg.ScopeUser && info.ProfileID != scope.Resolved.ProfileID {
-		h.respondError(c, http.StatusNotFound, errWorkspaceScopedResourceNotFound)
+		h.respondError(c, http.StatusNotFound, missing)
 		return workspaceScope{}, "", nil, false
 	}
 	profile, err := h.sessionProfileScope(c, info.ProfileID, !scopedWithoutSelection)
@@ -252,7 +253,8 @@ func (h *BaseHandlers) routeSessionInProfile(
 		h.respondProfileReadScopeError(c, err)
 		return workspaceScope{}, "", nil, false
 	}
-	if !h.requireSessionInProfile(c, info, profile) {
+	if info == nil || info.Type == session.SessionTypeTriage || !profile.Matches(info.ProfileID) {
+		h.respondError(c, http.StatusNotFound, missing)
 		return workspaceScope{}, "", nil, false
 	}
 	scope.Profile = profile
@@ -263,7 +265,8 @@ func (h *BaseHandlers) routeSessionInProfile(
 // session's own profile is authoritative (#1193). A selected profile (profile=, or the binding of
 // an authenticated agent session) must own the session and all_profiles admits reads only. An
 // operator request that selects nothing acts in the owner profile when actInOwner is set, and
-// otherwise resolves the default profile like every scoped read.
+// otherwise resolves the default profile like every scoped read. A phone manages sessions of the
+// default profile only, so its management operations never act in another owner profile.
 func (h *BaseHandlers) sessionProfileScope(
 	c *gin.Context,
 	ownerProfileID string,
@@ -273,7 +276,7 @@ func (h *BaseHandlers) sessionProfileScope(
 	if err != nil {
 		return profilepkg.ReadScope{}, fmt.Errorf("%w: %v", profilepkg.ErrInvalidInput, err)
 	}
-	if actInOwner && strings.TrimSpace(c.Query("profile")) == "" && !allProfiles &&
+	if actInOwner && !mobileManagement(c) && strings.TrimSpace(c.Query("profile")) == "" && !allProfiles &&
 		!hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
 		if _, err := h.resolveProfileReadCaller(c, ""); err != nil {
 			return profilepkg.ReadScope{}, err

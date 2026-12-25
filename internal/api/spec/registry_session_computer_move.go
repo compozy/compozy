@@ -151,7 +151,7 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 		"journal":        {"getPeerComputerMove", nil, sessionmove.Journal{}},
 		"admit":          {"admitPeerComputerMove", sessionmove.AdmitRequest{}, sessionmove.Journal{}},
 		"reconfirm":      {"reconfirmPeerComputerMove", sessionmove.ReconfirmRequest{}, sessionmove.Journal{}},
-		"dismiss": {
+		specDismissKey: {
 			"dismissPeerComputerMove",
 			sessionmove.DismissRequest{},
 			contract.DismissComputerMoveResponse{},
@@ -191,7 +191,7 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 			op.Parameters = append(op.Parameters, moveID)
 		}
 		switch route.Operation {
-		case "dismiss":
+		case specDismissKey:
 			op.Parameters = append(op.Parameters, pathParam("request_id", "Computer move proposal id"))
 		case "payload":
 			op.Parameters = append(op.Parameters, requiredIntQueryParam("attempt", "Exported transfer attempt"))

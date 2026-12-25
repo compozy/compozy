@@ -12,6 +12,7 @@ import (
 
 	core "github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -64,6 +65,7 @@ type nativeProfileReader interface {
 type daemonNativeToolsDeps struct {
 	ComponentActions *components.Service
 	AgentInstances   func() *core.AgentInstanceAPI
+	CaseLedger       func() cases.Ledger
 	AgentMemory      *agentmemory.Store
 	WorkspaceAccess  workspaceaccess.Policy
 	// WorkspaceAccessPrompter asks the operator when approve-reads meets a profile selection.
@@ -73,6 +75,7 @@ type daemonNativeToolsDeps struct {
 	Registry                func() toolspkg.Registry
 	CmdPalette              func() cmdpalette.Registry
 	SessionPanels           func() *sessionpanel.Service
+	SessionSearch           func() core.SessionSearchIndexService
 	ToolArtifacts           toolspkg.ToolArtifactStore
 	Config                  compozyconfig.Config
 	Skills                  daemonNativeSkillsRegistry
@@ -87,6 +90,7 @@ type daemonNativeToolsDeps struct {
 	WorkspaceResolver       workspacepkg.RuntimeResolver
 	ModelCatalog            core.ModelCatalogService
 	ProviderUsage           core.ProviderUsageService
+	ProviderAdapters        core.ProviderAdapterService
 	MarketplaceCatalog      core.MarketplaceCatalogService
 	Settings                func() core.SettingsService
 
@@ -127,6 +131,7 @@ type daemonNativeToolsDeps struct {
 	Resources            core.ResourceService
 	WindowManagers       windowManagerProvider
 	Terminals            func() terminalpkg.Manager
+	Browser              func() core.BrowserService
 	TerminalExecApprover terminalExecApprover
 	Monitors             func() *monitorpkg.Service
 	Processes            func() core.SessionProcessService

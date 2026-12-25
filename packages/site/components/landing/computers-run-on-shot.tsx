@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_computers";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Interactive Run on showcase for the landing Computers section. */
 import { Button, Pill, StatusDot, cn } from "@compozy/ui";
@@ -8,7 +10,7 @@ import { useState } from "react";
 
 import {
   FLEET_CANDIDATES,
-  LANDING_COMPUTERS,
+  computersFor,
   type LandingComputer,
 } from "@/components/landing/computers-data";
 import { LoadMeter } from "@/components/landing/computers-shots";
@@ -17,13 +19,15 @@ import { FOCUS } from "@/components/site/layout";
 type RunOnSelection = "auto" | "local" | LandingComputer["id"];
 
 export function RunOnShot() {
+  const locale = useSiteLocale();
   const [selected, setSelected] = useState<RunOnSelection>("auto");
-  const selectedComputer = LANDING_COMPUTERS.find(item => item.id === selected);
+  const computers = computersFor(locale);
+  const selectedComputer = computers.find(item => item.id === selected);
   const selectedLabel =
     selected === "auto"
-      ? "Auto → studio"
+      ? m.site_computers_studio({}, { locale })
       : selected === "local"
-        ? "This computer · MacBook Pro"
+        ? m.site_computers_local_label({}, { locale })
         : (selectedComputer?.name ?? "devbox");
 
   return (
@@ -35,15 +39,21 @@ export function RunOnShot() {
             <span className="size-2.5 rounded-full bg-site-light-150" />
             <span className="size-2.5 rounded-full bg-site-light-150" />
           </div>
-          <span className="text-[13px] font-medium text-fg">New session</span>
+          <span className="text-[13px] font-medium text-fg">
+            {m.site_computers_new({}, { locale })}
+          </span>
         </div>
-        <span className="font-mono text-[11.5px] text-subtle">4 computers online</span>
+        <span className="font-mono text-[11.5px] text-subtle">
+          {m.site_computers_online({}, { locale })}
+        </span>
       </div>
 
       <div className="grid flex-1 gap-5 overflow-y-auto p-5 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:p-6">
         <div className="flex flex-col gap-3.5 rounded-[14px] border border-site-light-080 bg-[#171717] p-5">
           <div>
-            <p className="m-0 mb-1.5 text-[12px] font-medium text-muted-foreground">Run on</p>
+            <p className="m-0 mb-1.5 text-[12px] font-medium text-muted-foreground">
+              {m.site_computers_run_on({}, { locale })}
+            </p>
             <div className="flex h-9 items-center justify-between rounded-[10px] border border-site-light-120 bg-[#101010] px-3 text-[13.5px] text-fg">
               <span className="inline-flex items-center gap-2 truncate">
                 <Scale aria-hidden className="size-3.5 shrink-0 text-brand-strong" />
@@ -55,7 +65,7 @@ export function RunOnShot() {
 
           <div
             role="listbox"
-            aria-label="Run on computer"
+            aria-label={m.site_computers_target({}, { locale })}
             className="divide-y divide-site-light-060 overflow-hidden rounded-[12px] border border-site-light-100 bg-[#101010]"
           >
             <button
@@ -73,10 +83,11 @@ export function RunOnShot() {
                 <Scale aria-hidden className="size-4 shrink-0 text-brand-strong" />
                 <span className="min-w-0">
                   <span className="block text-[13px] font-medium text-fg">
-                    Auto <span className="font-normal text-muted-foreground">→ studio</span>
+                    {m.site_computers_auto({}, { locale })}{" "}
+                    <span className="font-normal text-muted-foreground">→ studio</span>
                   </span>
                   <span className="block truncate text-[11.5px] text-subtle">
-                    Picks the least busy computer
+                    {m.site_computers_least_busy({}, { locale })}
                   </span>
                 </span>
               </span>
@@ -99,7 +110,9 @@ export function RunOnShot() {
               <span className="flex min-w-0 items-center gap-2.5">
                 <Laptop aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-medium text-fg">This computer</span>
+                  <span className="block text-[13px] font-medium text-fg">
+                    {m.site_computers_this({}, { locale })}
+                  </span>
                   <span className="flex items-center gap-1.5 text-[11.5px] text-subtle">
                     <StatusDot size="sm" tone="success" />
                     MacBook Pro
@@ -109,7 +122,7 @@ export function RunOnShot() {
               <LoadMeter cpu={32} mem={58} />
             </button>
 
-            {LANDING_COMPUTERS.slice(0, 3).map(computer => (
+            {computers.slice(0, 3).map(computer => (
               <button
                 key={computer.id}
                 type="button"
@@ -139,32 +152,40 @@ export function RunOnShot() {
           <div className="mt-auto flex items-center justify-between border-t border-site-light-080 pt-3">
             <span className="text-[12px] text-muted-foreground">
               {selected === "auto"
-                ? "Auto resolves to studio"
+                ? m.site_computers_chooses({}, { locale })
                 : selected === "local"
-                  ? "Runs on MacBook Pro"
-                  : `Runs on ${selectedComputer?.name ?? "devbox"}`}
+                  ? m.site_computers_runs_mac({}, { locale })
+                  : m.site_computers_runs(
+                      { computer: selectedComputer?.name ?? "devbox" },
+                      { locale }
+                    )}
             </span>
             <Button size="sm" type="button">
-              Start session
+              {m.site_computers_start({}, { locale })}
             </Button>
           </div>
         </div>
 
         <div className="flex flex-col justify-between gap-4 rounded-[14px] border border-site-light-080 bg-[#0d0d0d] p-5">
           <div>
-            <p className="m-0 text-[12.5px] font-medium text-fg">Live fleet capacity</p>
+            <p className="m-0 text-[12.5px] font-medium text-fg">
+              {m.site_computers_capacity({}, { locale })}
+            </p>
             <p className="m-0 mt-1 text-[13px]/[1.5] text-muted-foreground">
-              Auto scores every connected computer that holds the project and picks the one with the
-              most free CPU and memory.
+              {m.site_computers_score({}, { locale })}
             </p>
 
             <div className="mt-4 grid grid-cols-2 gap-3 border-y border-site-light-080 py-3">
               <div>
-                <p className="m-0 text-[11px] text-subtle">Project</p>
+                <p className="m-0 text-[11px] text-subtle">
+                  {m.site_computers_project({}, { locale })}
+                </p>
                 <p className="m-0 mt-0.5 text-[13.5px] font-medium text-fg">api</p>
               </div>
               <div>
-                <p className="m-0 text-[11px] text-subtle">Agent</p>
+                <p className="m-0 text-[11px] text-subtle">
+                  {m.site_computers_agent({}, { locale })}
+                </p>
                 <p className="m-0 mt-0.5 inline-flex items-center gap-1.5 text-[13.5px] font-medium text-fg">
                   <ClaudeLogo className="size-3.5" aria-hidden />
                   Claude Code
@@ -190,7 +211,7 @@ export function RunOnShot() {
                     </span>
                     {candidate.winner ? (
                       <Pill form="tint" size="xs" tone="success">
-                        Chosen
+                        {m.site_computers_chosen({}, { locale })}
                       </Pill>
                     ) : null}
                   </div>
@@ -200,7 +221,7 @@ export function RunOnShot() {
             </ul>
           </div>
           <p className="m-0 border-t border-site-light-080 pt-3 text-[12px] text-subtle">
-            Works in Session create, Kanban New session, and scheduled automations.
+            {m.site_computers_where({}, { locale })}
           </p>
         </div>
       </div>

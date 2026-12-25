@@ -12,8 +12,8 @@ func newSessionMarkSeenCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "mark-seen <id>",
 		Short: "Mark a session's Needs you as seen",
-		Long: "Mark a session's Needs you as seen. A turn that ended early, a return from Later, or a stopped " +
-			"session's failure leaves Needs you until it happens again. A session that still waits on a " +
+		Long: "Mark a session's Needs you as seen. A failed turn, a turn that ended early, a return from Later, or " +
+			"a stopped session's failure leaves Needs you until it happens again. A session that still waits on a " +
 			"permission answer, a question, a sign-in, or a stop is refused; answer or resolve it instead. " +
 			"A session that does not need you is returned unchanged.",
 		Example: `  # Clear the Needs you of a session you already looked at

@@ -17,8 +17,9 @@ func (o *Observer) OnSessionCreated(ctx context.Context, sess *session.Session) 
 }
 
 // OnSessionStopped removes the live snapshot after the manager persists lifecycle state.
-func (o *Observer) OnSessionStopped(_ context.Context, sess *session.Session) {
+func (o *Observer) OnSessionStopped(ctx context.Context, sess *session.Session) {
 	info := sess.Info()
+	o.logHeldEventSummaryFailure(info.ID, o.settleEventSummaries(ctx, info.ID))
 	o.untrackSession(info.ID)
 }
 
@@ -32,7 +33,7 @@ func (o *Observer) OnAgentEventForSession(ctx context.Context, sess *session.Ses
 	if sess == nil {
 		return
 	}
-	info := sess.Info()
+	info := sess.IdentityInfo()
 	if info == nil {
 		return
 	}

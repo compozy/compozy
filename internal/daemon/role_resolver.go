@@ -85,6 +85,7 @@ type roleAgentResolver interface {
 type roleResolver struct {
 	profileNames      session.ProfileNameResolver
 	config            *compozyconfig.Config
+	activeConfig      func() *compozyconfig.Config // Overrides config when the daemon can apply a new one.
 	workspaceResolver workspacepkg.RuntimeResolver
 	agents            roleAgentResolver
 	events            roleEventSummaryWriter
@@ -208,6 +209,9 @@ func (r *roleResolver) effectiveRoleConfig(
 	}
 	target := strings.TrimSpace(workspaceID)
 	if target == "" {
+		if r.activeConfig != nil {
+			return r.activeConfig(), nil, nil
+		}
 		return r.config, nil, nil
 	}
 	if r.workspaceResolver == nil {
@@ -301,7 +305,8 @@ func resolveRoleRuntime(cfg *compozyconfig.Config, common compozyconfig.RoleConf
 	resolved.Provider = runtime.Provider
 	resolved.Model = runtime.Model
 	resolved.ReasoningEffort = runtime.ReasoningEffort
-	resolved.setRuntime(runtime.SpeedValue(), runtime.ACPOptionsValue())
+	// Session startup resolves permission-derived ACP defaults using the helper's policy.
+	resolved.setRuntime(runtime.SpeedValue(), route.ACPOptionsValue())
 	return nil
 }
 

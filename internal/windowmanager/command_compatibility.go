@@ -5,8 +5,9 @@ import "fmt"
 // reuseWindowCommand activates the restore target. edge is the request's insert_edge, kept only
 // to reject it: activating an existing window has no side to land on.
 type reuseWindowCommand struct {
-	id   WindowID
-	edge DropPlacement
+	id       WindowID
+	edge     DropPlacement
+	activate bool
 }
 
 func (reuseWindowCommand) CommandID() CommandID { return CommandWindowOpen }
@@ -71,7 +72,7 @@ func canonicalCommandSurfaces(request CommandRequest) (CommandRequest, []Depreca
 
 // canonicalProjectionSurfaces translates restore activation without a durable focus command; remove in v0.8.0.
 func canonicalProjectionSurfaces(request CommandRequest) CommandRequest {
-	if c, reuse := request.Payload.(reuseWindowCommand); reuse {
+	if c, reuse := request.Payload.(reuseWindowCommand); reuse && c.activate {
 		request.Payload = FocusWindowCommand{WindowID: new(c.id)}
 	}
 	return request
@@ -178,7 +179,7 @@ func canonicalOpenCommand(c OpenWindowCommand, report func(string)) Command {
 	c.Window.FloatingRect = NormalizedRect{}
 	payload = c
 	if c.RestoreWindowID != nil {
-		payload = reuseWindowCommand{id: *c.RestoreWindowID, edge: c.Window.InsertEdge}
+		payload = reuseWindowCommand{id: *c.RestoreWindowID, edge: c.Window.InsertEdge, activate: c.activates()}
 	}
 	return payload
 }

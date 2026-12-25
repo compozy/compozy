@@ -13,6 +13,7 @@ import (
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/browser"
 	looppkg "github.com/compozy/compozy/internal/loop"
 )
 
@@ -251,6 +252,11 @@ func (s *daemonLoopAPIService) mutateLoopRunCancellation(
 	err = s.aggregate.CancelRun(ctx, ws, normalizedRunID, "operator request", actor)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
+	}
+	if s.browser != nil && s.browser() != nil {
+		if err := s.browser().CloseLoopRunTabs(ctx, string(normalizedRunID), browser.CloseLoopCanceled); err != nil {
+			return contract.LoopMutationResponse{}, err
+		}
 	}
 	current, err := s.aggregate.Get(ctx, ws, normalizedRunID)
 	if err != nil {

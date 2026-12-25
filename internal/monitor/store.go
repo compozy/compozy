@@ -15,9 +15,9 @@ type Record struct {
 	ProfileID    string
 	Timeout      time.Duration
 	OwnerBinding string
-	// OwnerCheckFailedAt is when a recovering monitor's owner check first failed transiently; zero
+	// OwnerCheckFailedAt is when a recovering monitor's owner check first failed transiently; nil
 	// otherwise. It anchors the retry horizon across restarts.
-	OwnerCheckFailedAt time.Time
+	OwnerCheckFailedAt *time.Time
 	// RepoKey and Cursor restore a pull_request watch; Cursor is JSON owned by this package.
 	RepoKey string
 	Cursor  string

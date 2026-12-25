@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -149,6 +150,21 @@ func (r *InstanceRepo) SourcePollStatus(
 	code, detail := "", ""
 	if p.Err != nil {
 		code, detail = string(p.Err.Code), p.Err.Detail
+	} else {
+		// A detail without an error code carries warnings; older readers ignore it.
+		warnings := []string{}
+		for _, item := range p.Result.Items {
+			warnings = append(warnings, item.Warnings...)
+		}
+		slices.Sort(warnings)
+		warnings = slices.Compact(warnings)
+		if len(warnings) > 0 {
+			data, err := json.Marshal(warnings)
+			if err != nil {
+				return err
+			}
+			detail = string(data)
+		}
 	}
 	return r.executeWriteQuery(
 		ctx,
@@ -201,7 +217,7 @@ func bindHeartbeatSources(
 	if empty &&
 		slices.ContainsFunc(
 			items,
-			func(p heartbeat.PolledSource) bool { return len(p.Result.Items) > 0 || p.Result.More },
+			func(p heartbeat.PolledSource) bool { return p.Result.OpenItemCount() > 0 || p.Result.More },
 		) {
 		return nil
 	}
@@ -213,7 +229,7 @@ func bindHeartbeatSources(
 		var n int64
 		var err error
 		if empty {
-			if len(p.Result.Items) > 0 || p.Result.More {
+			if p.Result.OpenItemCount() > 0 || p.Result.More {
 				continue
 			}
 			n, err = q.CommitEmptyHeartbeatSource(
@@ -251,7 +267,9 @@ func bindHeartbeatSources(
 	return nil
 }
 
-func finishHeartbeatSources(ctx context.Context, q *sqlcgen.Queries, req heartbeat.FinishRequest, completed int) error {
+func finishHeartbeatSources(
+	ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest, completed int,
+) error {
 	return q.FinishHeartbeatSources(
 		ctx,
 		sqlcgen.FinishHeartbeatSourcesParams{
@@ -281,6 +299,13 @@ func (r *InstanceRepo) SourceStatuses(ctx context.Context, id string) ([]heartbe
 		}
 		if row.LastErrorCode.String != "" {
 			status.Error = source.Failure(row.LastErrorCode.String, row.LastErrorDetail.String)
+		} else if row.LastErrorDetail.String != "" {
+			if err := json.Unmarshal([]byte(row.LastErrorDetail.String), &status.Warnings); err != nil {
+				// One unreadable warning must not break the read of the whole instance.
+				slog.WarnContext(ctx, "heartbeat source warnings unreadable",
+					"instance_id", id, "source_id", row.SourceID, "error", err)
+				status.Warnings = nil
+			}
 		}
 		if status.LastPolledAt != "" {
 			status.Status = heartbeat.SourceResultStatus(status.Error)

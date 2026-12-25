@@ -89,5 +89,6 @@ func (d *Daemon) modelCatalogLiveSources(
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),
 		ProfileNames:   bootProfileNameResolver{state: state},
 		SecretResolver: d.modelCatalogSecretResolver(state), DefaultTimeout: timeout,
+		CredentialSlots: newModelCatalogCredentialSlots(state),
 	})
 }

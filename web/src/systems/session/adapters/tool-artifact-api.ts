@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -24,7 +26,9 @@ export class ToolArtifactApiError extends Error {
 function artifactIDFromURI(uri: string): string {
   const match = TOOL_ARTIFACT_URI_PATTERN.exec(uri);
   if (!match?.[1]) {
-    throw new ToolArtifactApiError("Invalid retained result reference");
+    throw new ToolArtifactApiError(
+      m.session_api_invalid_retained_result_reference({}, { locale: getLocale() })
+    );
   }
   return match[1];
 }
@@ -51,9 +55,17 @@ export async function fetchToolArtifactPage(
   if (apiRequestFailed(response, error)) {
     const message =
       response.status === 404
-        ? "This retained result is no longer available"
-        : defaultApiErrorMessage("Couldn't load the retained result", response, error);
+        ? m.session_api_this_retained_result_is_no_longer_available({}, { locale: getLocale() })
+        : defaultApiErrorMessage(
+            m.session_api_couldnt_load_the_retained_result({}, { locale: getLocale() }),
+            response,
+            error
+          );
     throw new ToolArtifactApiError(message, response.status);
   }
-  return requireResponseData(data, response, "Couldn't load the retained result");
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_couldnt_load_the_retained_result({}, { locale: getLocale() })
+  );
 }

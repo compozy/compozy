@@ -13,7 +13,13 @@ import (
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 )
 
-const DefaultMailboxBytes = 256 * 1024
+const (
+	DefaultMailboxBytes = 256 * 1024
+	WriteQueueCapacity  = 256
+
+	// The library keeps 10,000 styled lines by default and ignores a size of zero.
+	screenScrollbackLines = 1
+)
 
 var ErrClosed = errors.New("terminal vt actor closed")
 
@@ -30,6 +36,7 @@ type commandKind uint8
 
 const (
 	commandScreen commandKind = iota + 1
+	commandCursorLine
 	commandResize
 )
 
@@ -67,7 +74,7 @@ type Actor struct {
 func New(cols, rows int, ring RingSnapshot) *Actor {
 	actor := &Actor{
 		commands: make(chan command, 64),
-		writes:   make(chan writeMessage, 256),
+		writes:   make(chan writeMessage, WriteQueueCapacity),
 		wake:     make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		capacity: DefaultMailboxBytes,
@@ -106,6 +113,15 @@ func (a *Actor) WriteAt(input []byte, end uint64) (int, error) {
 }
 
 func (a *Actor) Screen(ctx context.Context) (Snapshot, error) {
+	return a.read(ctx, commandScreen)
+}
+
+// CursorLine returns only the screen row that holds the cursor. A closed actor returns its final screen.
+func (a *Actor) CursorLine(ctx context.Context) (Snapshot, error) {
+	return a.read(ctx, commandCursorLine)
+}
+
+func (a *Actor) read(ctx context.Context, kind commandKind) (Snapshot, error) {
 	if a.closed.Load() {
 		return a.finalSnapshot(), nil
 	}
@@ -113,7 +129,7 @@ func (a *Actor) Screen(ctx context.Context) (Snapshot, error) {
 		return Snapshot{Busy: true}, nil
 	}
 	response := make(chan Snapshot, 1)
-	if err := a.send(ctx, command{kind: commandScreen, snapshot: response}); err != nil {
+	if err := a.send(ctx, command{kind: kind, snapshot: response}); err != nil {
 		if errors.Is(err, ErrClosed) {
 			return a.finalSnapshot(), nil
 		}
@@ -182,7 +198,7 @@ func (a *Actor) markDirty() {
 }
 
 func (a *Actor) loop(cols, rows int, ring RingSnapshot) {
-	emulator, drainDone := startEmulator(cols, rows)
+	emulator, drainDone := startScreenEmulator(cols, rows)
 	applied := uint64(0)
 	ended := false
 	if ring != nil {
@@ -251,12 +267,18 @@ func (a *Actor) handleActorCommand(
 	cols, rows int,
 ) (int, int) {
 	switch request.kind {
-	case commandScreen:
+	case commandScreen, commandCursorLine:
 		if a.dirty.Load() || a.rebuilding.Load() {
 			request.snapshot <- Snapshot{Seq: applied, Busy: true, Ended: ended}
-		} else {
-			request.snapshot <- Snapshot{Content: screenText(emulator), Seq: applied, Ended: ended}
+			break
 		}
+		snapshot := Snapshot{Seq: applied, Ended: ended}
+		if request.kind == commandCursorLine {
+			snapshot.Content = rowText(emulator, emulator.CursorPosition().Y)
+		} else {
+			snapshot.Content = screenText(emulator)
+		}
+		request.snapshot <- snapshot
 	case commandResize:
 		cols, rows = normalizeSize(request.cols, request.rows)
 		if ended {
@@ -301,6 +323,14 @@ func RenderLines(ctx context.Context, data []byte, cols, rows int) (content stri
 	return strings.Join(append(lines, screenText(emulator)), "\n"), nil
 }
 
+// startScreenEmulator starts the emulator of a live terminal. It serves only the visible screen.
+// RenderLines reads the history from the retained bytes with its own emulator.
+func startScreenEmulator(cols, rows int) (*charmvt.Emulator, <-chan error) {
+	emulator, drainDone := startEmulator(cols, rows)
+	emulator.SetScrollbackSize(screenScrollbackLines)
+	return emulator, drainDone
+}
+
 func startEmulator(cols, rows int) (*charmvt.Emulator, <-chan error) {
 	cols, rows = normalizeSize(cols, rows)
 	emulator := charmvt.NewEmulator(cols, rows)
@@ -325,7 +355,7 @@ func rebuildEmulator(
 	if err := shutdownEmulator(current, drainDone); err != nil {
 		return current, drainDone, 0, err
 	}
-	next, nextDrain := startEmulator(cols, rows)
+	next, nextDrain := startScreenEmulator(cols, rows)
 	if ring == nil {
 		return next, nextDrain, 0, nil
 	}
@@ -376,21 +406,25 @@ func screenText(emulator *charmvt.Emulator) string {
 	}
 	lines := make([]string, 0, emulator.Height())
 	for y := range emulator.Height() {
-		var line strings.Builder
-		for x := 0; x < emulator.Width(); {
-			cell := emulator.CellAt(x, y)
-			if cell == nil {
-				line.WriteByte(' ')
-				x++
-				continue
-			}
-			line.WriteString(cell.String())
-			width := max(cell.Width, 1)
-			x += width
-		}
-		lines = append(lines, strings.TrimRight(line.String(), " "))
+		lines = append(lines, rowText(emulator, y))
 	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+}
+
+func rowText(emulator *charmvt.Emulator, y int) string {
+	var line strings.Builder
+	for x := 0; x < emulator.Width(); {
+		cell := emulator.CellAt(x, y)
+		if cell == nil {
+			line.WriteByte(' ')
+			x++
+			continue
+		}
+		line.WriteString(cell.String())
+		width := max(cell.Width, 1)
+		x += width
+	}
+	return strings.TrimRight(line.String(), " ")
 }
 
 func normalizeSize(cols, rows int) (int, int) {

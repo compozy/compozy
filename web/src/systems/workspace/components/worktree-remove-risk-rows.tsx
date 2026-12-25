@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpFromLine, FileDiff, FileX } from "@compozy/ui/icons";
 
 import { Icon, cn } from "@compozy/ui";
@@ -62,33 +64,53 @@ export function WorktreeRemovalRiskRows({
   compact = false,
   className,
 }: WorktreeRemovalRiskRowsProps) {
+  const locale = useLocale();
+
   return (
     <ul data-testid="worktree-remove-risks" className={cn("flex flex-col", className)}>
       {risk.changedFiles > 0 ? (
         <WorktreeRiskRow
           compact={compact}
           icon={FileDiff}
-          what={`${risk.changedFiles} changed ${risk.changedFiles === 1 ? "file" : "files"}`}
+          what={
+            risk.changedFiles === 1
+              ? m.workspace_changed_one({}, { locale })
+              : m.workspace_changed_many({ count: risk.changedFiles }, { locale })
+          }
           quantity={`+${risk.insertions} −${risk.deletions}`}
-          why={`Uncommitted changes in ${worktreeName}. Removing the checkout discards them.`}
+          why={m.workspace_uncommitted_changes_in_worktree_name_removing_the_checkout(
+            { worktree_name: worktreeName },
+            { locale }
+          )}
         />
       ) : null}
       {risk.leftoverFiles > 0 ? (
         <WorktreeRiskRow
           compact={compact}
           icon={FileX}
-          what={`${risk.leftoverFiles} leftover ${risk.leftoverFiles === 1 ? "file" : "files"}`}
-          quantity="no .git"
-          why={`${worktreeName} lost its Git metadata, so Git cannot tell which files changed. Force remove deletes all of them.`}
+          what={
+            risk.leftoverFiles === 1
+              ? m.workspace_leftover_one({}, { locale })
+              : m.workspace_leftover_many({ count: risk.leftoverFiles }, { locale })
+          }
+          quantity={m.workspace_no_git({}, { locale })}
+          why={m.workspace_worktree_name_lost_its_git_metadata_so_git(
+            { worktree_name: worktreeName },
+            { locale }
+          )}
         />
       ) : null}
       {risk.unpushedCommits > 0 ? (
         <WorktreeRiskRow
           compact={compact}
           icon={ArrowUpFromLine}
-          what={`${risk.unpushedCommits} unpushed ${risk.unpushedCommits === 1 ? "commit" : "commits"}`}
+          what={
+            risk.unpushedCommits === 1
+              ? m.workspace_unpushed_one({}, { locale })
+              : m.workspace_unpushed_many({ count: risk.unpushedCommits }, { locale })
+          }
           quantity={`↑${risk.unpushedCommits}`}
-          why={`${branch} has commits on no other branch or remote. Push them first to keep them.`}
+          why={m.workspace_branch_has_commits_on_no_other_branch_or({ branch }, { locale })}
         />
       ) : null}
     </ul>

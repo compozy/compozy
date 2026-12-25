@@ -28,13 +28,13 @@ func sessionStopBundle(result SessionStopRecord) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Session Stop", []keyValue{
 				{Label: agentKernelSessionValue, Value: result.SessionID},
-				{Label: authoredContextStateValue, Value: string(result.State)},
-				{Label: "Verified", Value: strconv.FormatBool(result.Verified)},
-				{Label: "Escalated", Value: strconv.FormatBool(result.Escalated)},
-				{Label: "Cause", Value: stringOrDash(result.StopCause)},
-				{Label: "Phase", Value: stringOrDash(string(result.Phase))},
-				{Label: "Elapsed", Value: stringOrDash(result.StoppedAfter)},
-				{Label: "Attention", Value: stringOrDash(result.Attention)},
+				{Label: authoredContextStateValue, Value: humanSessionState(string(result.State))},
+				{Label: "Verified", Value: humanBool(result.Verified)},
+				{Label: "Escalated", Value: humanBool(result.Escalated)},
+				{Label: "Cause", Value: stringOrDash(humanLabel(result.StopCause))},
+				{Label: "Phase", Value: stringOrDash(humanLabel(string(result.Phase)))},
+				{Label: "Elapsed", Value: stringOrDash(humanDuration(result.StoppedAfter))},
+				{Label: "Attention", Value: stringOrDash(humanLabel(result.Attention))},
 			}), nil
 		},
 		toon: func() (string, error) { return renderToonObject("session_stop", keys, values), nil },

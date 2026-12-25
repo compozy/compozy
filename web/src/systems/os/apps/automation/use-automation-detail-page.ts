@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -46,6 +47,8 @@ export function useAutomationDetailPage(
   id: string,
   search: AutomationDetailRouteSearch = {}
 ) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const liveDataEnabled = useCurrentWindowLiveDataEnabled();
   const {
@@ -115,8 +118,7 @@ export function useAutomationDetailPage(
     panel: {
       status,
       kind,
-      entityId: id,
-      statusMessage: automationDetailStatusMessage(status, accessError, detailQuery.error),
+      statusMessage: automationDetailStatusMessage(status, accessError, detailQuery.error, locale),
       entity,
       view,
       sentenceContext,
@@ -181,6 +183,7 @@ function useAutomationDetailPresentation(
   workspaces: readonly { id: string; name: string }[],
   detailError: Error | null
 ) {
+  const locale = useLocale();
   const settingsQuery = useSettingsAutomation();
   const identityOf = useAgentIdentityResolverView({
     workspace: entity?.workspace_id || null,
@@ -189,6 +192,7 @@ function useAutomationDetailPresentation(
   });
   const timeZone = automationTimeZoneOf(settingsQuery.data);
   const runtimeUnavailable = automationUnavailableMessage(
+    locale,
     settingsQuery.data?.runtime ?? null,
     detailError
   );
@@ -198,6 +202,6 @@ function useAutomationDetailPresentation(
     ...automationSentenceContext(timeZone, workspaceNameById),
     agentLabel: (name: string) => identityOf(name).label,
   };
-  const view = entity ? toAutomationView(entity, sentenceContext) : undefined;
+  const view = entity ? toAutomationView(entity, sentenceContext, locale) : undefined;
   return { runtimeUnavailable, workspaceNameById, sentenceContext, view };
 }

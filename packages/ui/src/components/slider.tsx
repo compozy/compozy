@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 import { useReducedMotionConfig } from "motion/react";
 import { useId } from "react";
@@ -39,13 +41,17 @@ function Slider<Value extends number | readonly number[] = number>({
   getAriaValueText,
   ...props
 }: SliderProps<Value>) {
+  const locale = useLocale();
   const reduced = useReducedMotionConfig();
   const resolved = value ?? defaultValue;
   const thumbCount = Array.isArray(resolved) ? resolved.length : 1;
   const thumbDescriptionId = useId();
   const thumbDescriptor = (index: number) => {
-    if (thumbCount === 2) return index === 0 ? "Minimum" : "Maximum";
-    return thumbCount === 1 ? "Value" : `Value ${index + 1}`;
+    if (thumbCount === 2)
+      return index === 0 ? m.ui_minimum({}, { locale }) : m.ui_maximum({}, { locale });
+    return thumbCount === 1
+      ? m.ui_value_2({}, { locale })
+      : m.ui_value_3({ value: index + 1 }, { locale });
   };
   const resolvedGetAriaLabel =
     getAriaLabel ??
@@ -53,8 +59,8 @@ function Slider<Value extends number | readonly number[] = number>({
       ? undefined
       : (index: number) =>
           thumbCount === 1
-            ? (ariaLabel ?? "Slider")
-            : `${ariaLabel ?? "Slider"}: ${thumbDescriptor(index)}`);
+            ? (ariaLabel ?? m.ui_slider({}, { locale }))
+            : `${ariaLabel ?? m.ui_slider({}, { locale })}: ${thumbDescriptor(index)}`);
 
   return (
     <SliderPrimitive.Root
@@ -97,10 +103,10 @@ function Slider<Value extends number | readonly number[] = number>({
                   : undefined
               }
               className={cn(
-                "relative block size-3 shrink-0 rounded-pill border border-line-strong bg-canvas",
+                "relative block size-3 shrink-0 rounded-pill border border-indicator bg-knob",
                 "select-none after:absolute after:-inset-2",
                 "has-[input:focus-visible]:shadow-focus-ring",
-                "data-disabled:pointer-events-none hover:border-indicator",
+                "data-disabled:pointer-events-none",
                 !reduced &&
                   "transition-[scale] duration-fast ease-out app-motion-safe:hover:scale-110 app-motion-safe:data-dragging:focus-within:scale-125"
               )}

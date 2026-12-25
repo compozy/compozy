@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -13,6 +12,7 @@ type ScannedProcess struct {
 	PID, PPID, PGID                     int
 	StartedAt                           time.Time
 	KernelToken                         string
+	KernelName                          string
 	SessionID, Home, Profile, Workspace string
 	Argv0, Command, CWD                 string
 	ConnectorExecutable                 string
@@ -20,10 +20,21 @@ type ScannedProcess struct {
 	AttributionUnreadable               bool
 	Ports                               []int
 	Zombie                              bool
+	KernelThread                        bool
+}
+
+// ScannedTermination selects one process to stop.
+type ScannedTermination struct {
+	Process ScannedProcess
+	// Lineage marks a durable lineage identity that the session process service verified. Lineage
+	// authority permits only an individual PID signal, never an inferred group signal.
+	Lineage bool
 }
 
 type ProcessSnapshot struct {
 	Supported bool
+	// Complete is true only when missing rows can be treated as absent processes.
+	Complete  bool
 	ScannedAt time.Time
 	Duration  time.Duration
 	Processes []ScannedProcess
@@ -31,9 +42,10 @@ type ProcessSnapshot struct {
 
 func ScanProcesses(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	processes, supported, err := scanProcesses(ctx, true, 0)
+	processes, complete, err := scanProcesses(ctx, true, 0)
 	return ProcessSnapshot{
-		Supported: supported,
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: processes,
@@ -78,9 +90,10 @@ func processMarkers(p *ScannedProcess, env []byte) {
 // ScanProcessTree reads host-wide lineage without loading process environments.
 func ScanProcessTree(ctx context.Context) (ProcessSnapshot, error) {
 	start := time.Now()
-	rows, supported, err := scanProcesses(ctx, false, 0)
+	rows, complete, err := scanProcesses(ctx, false, 0)
 	return ProcessSnapshot{
-		Supported: supported,
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: rows,
@@ -90,9 +103,10 @@ func ScanProcessTree(ctx context.Context) (ProcessSnapshot, error) {
 // ScanProcessDescendants reads the roots, their descendants, and individually watched PIDs.
 func ScanProcessDescendants(ctx context.Context, roots, watched []int) (ProcessSnapshot, error) {
 	start := time.Now()
-	rows, supported, err := scanProcessDescendants(ctx, roots, watched)
+	rows, complete, err := scanProcessDescendants(ctx, roots, watched)
 	return ProcessSnapshot{
-		Supported: supported,
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
 		ScannedAt: start.UTC(),
 		Duration:  time.Since(start),
 		Processes: rows,
@@ -117,11 +131,3 @@ func EnrichProcesses(ctx context.Context, rows []ScannedProcess) {
 }
 
 func InspectProcess(pid int) (ScannedProcess, error) { return scanProcessIdentity(pid) }
-
-func processArguments(p *ScannedProcess, args []string) {
-	if len(args) == 0 {
-		return
-	}
-	p.Argv0 = args[0]
-	p.Command = strings.Join(args, " ")
-}

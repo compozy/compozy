@@ -5,6 +5,14 @@ import (
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 )
 
+// terminalContextQueryParam keeps the row shape that released clients validate strictly.
+func terminalContextQueryParam() ParameterSpec {
+	return boolQueryParam(
+		"include_context",
+		"Include the owner session, the foreground program and the input request source",
+	)
+}
+
 func terminalCatalogOperation(transports []Transport, workspace ParameterSpec) OperationSpec {
 	return OperationSpec{
 		Method:      httpMethodGet,
@@ -16,11 +24,8 @@ func terminalCatalogOperation(transports []Transport, workspace ParameterSpec) O
 		Parameters: withProfileScope(
 			workspace,
 			optionalLastEventIDHeaderParam("Resume after the last terminal catalog event"),
-			queryParam(
-				"last_event_id",
-				"Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
-				false,
-			),
+			lastEventIDQueryParam(),
+			terminalContextQueryParam(),
 		),
 		Responses: terminalResponseMatrix([]ResponseSpec{
 			{Status: 101, Description: specEventStreamUpgrade},
@@ -43,7 +48,7 @@ func terminalListOperation(transports []Transport, workspace ParameterSpec) Oper
 		"listTerminals",
 		"List workspace terminals",
 		transports,
-		withProfileScope(workspace),
+		withProfileScope(workspace, terminalContextQueryParam()),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalListResponse{}},
@@ -64,6 +69,8 @@ func terminalCreateOperation(transports []Transport, workspace ParameterSpec) Op
 			workspace,
 			terminalClientIdentityHeaderParam(),
 			clientWorkspaceHeaderParam(),
+			queryParam("session_id", "Session in this workspace and profile that owns the terminal", false),
+			terminalContextQueryParam(),
 		),
 		contract.TerminalCreateRequest{},
 		[]ResponseSpec{
@@ -83,7 +90,7 @@ func terminalGetOperation(transports []Transport, workspace, id ParameterSpec) O
 		"getTerminal",
 		"Read one terminal",
 		transports,
-		withProfileScope(workspace, id),
+		withProfileScope(workspace, id, terminalContextQueryParam()),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalResponse{}},
@@ -94,19 +101,36 @@ func terminalGetOperation(transports []Transport, workspace, id ParameterSpec) O
 	)
 }
 
+func terminalActivityOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
+	return terminalOperation(
+		httpMethodGet,
+		terminalPath+"/{id}/activity",
+		"getTerminalActivity",
+		"Read terminal activity and the revision for an idle-only close",
+		transports,
+		withProfileSelector(workspace, id),
+		nil,
+		[]ResponseSpec{
+			{Status: 200, Description: "Current terminal activity", Body: contract.TerminalActivityResponse{}},
+			terminalErrorResponse(404, "Terminal not found"),
+			terminalErrorResponse(410, "Terminal expired"),
+		},
+	)
+}
+
 func terminalDeleteOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
 	operation := terminalOperation(
 		httpMethodDelete,
 		terminalPath+"/{id}",
 		"deleteTerminal",
-		"Terminate one terminal",
+		"Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.",
 		transports,
 		withProfileSelector(workspace, id),
 		contract.TerminalCloseRequest{},
 		[]ResponseSpec{
 			{Status: 200, Description: "Terminated", Body: contract.TerminalExitResponse{}},
 			terminalErrorResponse(404, "Terminal not found"),
-			terminalErrorResponse(409, "Terminal state conflict"),
+			terminalErrorResponse(409, "Terminal state or activity changed"),
 			terminalErrorResponse(410, "Terminal expired"),
 		},
 	)
@@ -138,7 +162,7 @@ func terminalTicketOperation(transports []Transport, workspace, id ParameterSpec
 }
 
 func terminalStreamOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
-	after := decimalUint64QueryParam("after_seq", "Decimal uint64 after the last parsed terminal sequence", false)
+	after := decimalUint64QueryParam("after_seq", "Decimal uint64 after the last parsed terminal sequence")
 	return terminalOperation(
 		httpMethodGet,
 		terminalPath+"/{id}/stream",

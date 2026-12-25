@@ -1,0 +1,46 @@
+---
+title: "compozy tool"
+description: "Inspecionar e executar ferramentas do registro"
+---
+
+## compozy tool
+
+Inspecionar e executar ferramentas do registro
+
+### Opções
+
+```
+  -h, --help   ajuda para tool
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                            | Descrição                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| [compozy tool approvals](/docs/cli/tool/approvals) | Gerenciar decisões salvas de aprovação de ferramentas nativas            |
+| [compozy tool approve](/docs/cli/tool/approve)     | Emitir um token de aprovação de uso único para uma chamada de ferramenta |
+| [compozy tool artifact](/docs/cli/tool/artifact)   | Ler resultados grandes de ferramentas retidos pelo sistema               |
+| [compozy tool info](/docs/cli/tool/info)           | Mostrar o descritor e o diagnóstico de uma ferramenta do registro        |
+| [compozy tool invoke](/docs/cli/tool/invoke)       | Executar uma ferramenta do registro conforme a política do daemon        |
+| [compozy tool list](/docs/cli/tool/list)           | Listar ferramentas do registro visíveis ao operador                      |
+| [compozy tool search](/docs/cli/tool/search)       | Buscar ferramentas do registro visíveis ao operador                      |

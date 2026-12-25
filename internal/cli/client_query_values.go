@@ -1,9 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
-
 	"net/url"
 
 	"strconv"
@@ -40,7 +37,7 @@ func hooksBasePath(workspaceRef string) (string, error) {
 func requirePathValue(name string, value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return "", fmt.Errorf("cli: %s is required", name)
+		return "", cliErrorf("cli: %s is required", name)
 	}
 	return trimmed, nil
 }
@@ -67,7 +64,7 @@ func vaultRefValues(ref string) url.Values {
 func requireVaultRef(ref string) (string, error) {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {
-		return "", errors.New("cli: vault ref is required")
+		return "", cliErrorf("cli: vault ref is required")
 	}
 	return trimmed, nil
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ATTACHMENT_ALLOWED_REASON,
+  attachmentAllowedReason,
   attachmentExtensionMark,
   attachmentsFromPromptMessageParts,
   formatAttachmentSize,
@@ -88,8 +88,11 @@ describe("attachment-kinds", () => {
   it("Should format sizes with the mono tile grammar", () => {
     expect(formatAttachmentSize(240 * 1024)).toBe("240 KB");
     expect(formatAttachmentSize(18.2 * 1024 * 1024)).toBe("18.2 MB");
+    expect(formatAttachmentSize(1536, "pt-BR")).toBe("1,5 KB");
+    expect(formatAttachmentSize(18.2 * 1024 * 1024, "pt-BR")).toBe("18,2 MB");
+    expect(formatAttachmentSize(1536, "en")).toBe("1.5 KB");
     expect(attachmentExtensionMark("flatten-spec.pdf", "application/pdf")).toBe("PDF");
-    expect(ATTACHMENT_ALLOWED_REASON).toBe("PNG, JPEG, WebP, PDF, Markdown, or text");
+    expect(attachmentAllowedReason()).toBe("PNG, JPEG, WebP, PDF, Markdown, or text");
   });
 
   it("Should collect prompt attachment refs from data parts", () => {

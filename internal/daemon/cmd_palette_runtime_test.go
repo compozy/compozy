@@ -128,28 +128,42 @@ func TestCmdPaletteActionExecutor(t *testing.T) {
 func TestCmdPaletteDeniedTools(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should refuse skill auto-approve before any approval or call", func(t *testing.T) {
-		t.Parallel()
-		registry := &recordingCmdPaletteToolRegistry{}
-		coordinator := &recordingCmdPaletteApprovalCoordinator{}
-		executor := &cmdPaletteActionExecutor{
-			tools: registry, approvals: coordinator, now: time.Now, approvalTTL: time.Minute,
-		}
-		request := cmdPaletteToolExecutionRequest()
-		request.Descriptor.Action.Tool = string(toolspkg.ToolIDAgentInstanceSkillAutoApprove)
-		request.Args = map[string]any{"id": "inst-a", "enabled": true}
-		_, err := executor.ExecuteAction(t.Context(), request)
-		if !errors.Is(err, errCmdPaletteToolDenied) {
-			t.Fatalf("ExecuteAction() error = %v, want errCmdPaletteToolDenied", err)
-		}
-		if registry.call.ToolID != "" || registry.getCalls != 0 || coordinator.request.InvocationID != "" {
-			t.Fatalf("denied tool reached the registry or approvals: call %#v", registry.call)
-		}
-		if _, err := executor.dispatch(t.Context(), request, "approval-token"); !errors.Is(err,
-			errCmdPaletteToolDenied) {
-			t.Fatalf("dispatch() error = %v, want errCmdPaletteToolDenied on a resumed approval", err)
-		}
-	})
+	for _, tc := range []struct {
+		name string
+		tool toolspkg.ToolID
+	}{
+		{"skill auto-approve", toolspkg.ToolIDAgentInstanceSkillAutoApprove},
+		{"the router", toolspkg.ToolIDToolCall},
+	} {
+		t.Run("Should refuse "+tc.name+" before any approval or call", func(t *testing.T) {
+			t.Parallel()
+			registry := &recordingCmdPaletteToolRegistry{}
+			coordinator := &recordingCmdPaletteApprovalCoordinator{}
+			executor := &cmdPaletteActionExecutor{
+				tools: registry, approvals: coordinator, now: time.Now, approvalTTL: time.Minute,
+			}
+			request := cmdPaletteToolExecutionRequest()
+			request.Descriptor.Action.Tool = string(tc.tool)
+			request.Args = map[string]any{"id": "inst-a", "enabled": true}
+			if tc.tool == toolspkg.ToolIDToolCall {
+				request.Args = map[string]any{
+					"tool_id":   string(toolspkg.ToolIDAgentInstanceSkillAutoApprove),
+					"arguments": request.Args,
+				}
+			}
+			_, err := executor.ExecuteAction(t.Context(), request)
+			if !errors.Is(err, errCmdPaletteToolDenied) {
+				t.Fatalf("ExecuteAction() error = %v, want errCmdPaletteToolDenied", err)
+			}
+			if registry.call.ToolID != "" || registry.getCalls != 0 || coordinator.request.InvocationID != "" {
+				t.Fatalf("denied tool reached the registry or approvals: call %#v", registry.call)
+			}
+			if _, err := executor.dispatch(t.Context(), request, "approval-token"); !errors.Is(err,
+				errCmdPaletteToolDenied) {
+				t.Fatalf("dispatch() error = %v, want errCmdPaletteToolDenied on a resumed approval", err)
+			}
+		})
+	}
 }
 
 func TestCmdPaletteClientDirectory(t *testing.T) {

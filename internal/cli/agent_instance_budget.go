@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -20,14 +19,14 @@ func (options agentInstanceOptions) updateBudget(
 ) error {
 	setTokens, setUSD := cmd.Flags().Changed("tokens"), cmd.Flags().Changed("usd")
 	if options.clearBudget && (setTokens || setUSD) {
-		return errors.New("cli: cannot combine --clear with --tokens or --usd")
+		return cliErrorf("cli: cannot combine --clear with --tokens or --usd")
 	}
 	if !options.clearBudget && (!setTokens || !setUSD) {
-		return errors.New("cli: specify both --tokens and --usd (use 'off' for an unlimited dimension), or --clear")
+		return cliErrorf("cli: specify both --tokens and --usd (use 'off' for an unlimited dimension), or --clear")
 	}
 	budgetClient, ok := base.(agentInstanceBudgetClient)
 	if !ok {
-		return errors.New("cli: instance daily budget settings unavailable")
+		return cliErrorf("cli: instance daily budget settings unavailable")
 	}
 	var input contract.AgentInstanceDailyBudgetInput
 	if !options.clearBudget {
@@ -38,7 +37,7 @@ func (options agentInstanceOptions) updateBudget(
 			} else {
 				limit, err := strconv.ParseInt(value, 10, 64)
 				if err != nil || limit < 0 {
-					return fmt.Errorf("cli: --tokens must be a non-negative integer or 'off'")
+					return cliErrorf("cli: --tokens must be a non-negative integer or 'off'")
 				}
 				input.Tokens = &limit
 			}
@@ -50,7 +49,7 @@ func (options agentInstanceOptions) updateBudget(
 			} else {
 				limit, err := strconv.ParseFloat(value, 64)
 				if err != nil || limit < 0 || math.IsNaN(limit) || math.IsInf(limit, 0) {
-					return errors.New("cli: invalid USD cap; use a finite non-negative number or 'off'")
+					return cliErrorf("cli: invalid USD cap; use a finite non-negative number or 'off'")
 				}
 				input.USD = &limit
 			}
@@ -61,4 +60,39 @@ func (options agentInstanceOptions) updateBudget(
 		return err
 	}
 	return writeInstanceOutput(cmd, result, instanceText(result.Instance))
+}
+
+func instanceBudgetText(
+	limits *contract.AgentInstanceDailyBudgetLimits,
+	usage *contract.AgentInstanceDailyBudgetUsage,
+) string {
+	if limits == nil {
+		return ""
+	}
+	tokens := humanLabel("unlimited tokens")
+	if limits.Tokens != nil {
+		tokens = humanQuantity(*limits.Tokens, "1 token", "%s tokens")
+	}
+	cost := humanLabel("$unlimited estimated USD")
+	if limits.USD != nil {
+		cost = instanceBudgetUSD(strconv.FormatFloat(*limits.USD, 'f', -1, 64))
+	}
+	result := fmt.Sprintf(humanLabel("Daily budget: %s / %s\n"), tokens, cost)
+	if usage == nil {
+		return result
+	}
+	day := humanDateOnly(usage.Day)
+	result += fmt.Sprintf(humanLabel("Today (%s): %s / %s"), day,
+		humanQuantity(usage.Tokens, "1 token", "%s tokens"), instanceBudgetUSD(usage.KnownUSD))
+	if usage.HasUnpricedUsage {
+		result += humanLabel(" (some usage unpriced)")
+	}
+	return result + "\n"
+}
+
+func instanceBudgetUSD(value string) string {
+	if usePortuguese() {
+		value = portugueseAmount(value)
+	}
+	return fmt.Sprintf(humanLabel("$%s estimated USD"), value)
 }

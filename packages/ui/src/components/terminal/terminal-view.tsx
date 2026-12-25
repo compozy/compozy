@@ -8,8 +8,12 @@ import {
   type TerminalDimensions,
   type TerminalEngineLoader,
 } from "./terminal-engine";
+import type { TerminalLink, TerminalLinkProvider } from "./terminal-links";
+import { zoomTerminal, type TerminalCursorStyle } from "./terminal-appearance";
+import type { TerminalNavigationHandle } from "./terminal-navigation";
 import type { TerminalInstance } from "./terminal-registry";
 import type { TerminalRendererKind } from "./terminal-renderer";
+import { TERMINAL_SCROLLBAR_CLASS } from "./terminal-scrollbar";
 import { useTerminalInstance } from "./use-terminal-instance";
 
 export type { TerminalDimensions, TerminalEngine, TerminalEngineLoader } from "./terminal-engine";
@@ -37,7 +41,7 @@ export interface TerminalSelectionRange {
 }
 
 /** The imperative surface a byte stream drives the view through. */
-export interface TerminalViewHandle {
+export interface TerminalViewHandle extends TerminalNavigationHandle {
   /**
    * Writes bytes and resolves once the emulator has *parsed* them. Callers that
    * return flow-control credit must wait for this, not for the socket read.
@@ -50,6 +54,9 @@ export interface TerminalViewHandle {
   /** Clears the screen and every mode, for a replay from a clean slate. */
   reset(): void;
   focus(): void;
+  resetZoom(): void;
+  paste(text: string): void;
+  getHoveredLink(): TerminalLink | null;
   getSelection(): string;
   getSelectionRange(): TerminalSelectionRange | null;
 }
@@ -65,11 +72,19 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   /** Suppresses local input. The authority over writing lives elsewhere. */
   readOnly?: boolean;
   screenReaderMode?: boolean;
+  /** The desktop can hide a tab while retaining its emulator. */
+  visible?: boolean;
   scrollbackLines?: number;
+  cursorStyle?: TerminalCursorStyle;
+  cursorBlink?: boolean;
+  /** Zero uses the theme default. */
+  minimumContrastRatio?: number;
   /** Replaces the emulator, for tests and playback harnesses. */
   engineLoader?: TerminalEngineLoader;
   handleRef?: React.Ref<TerminalViewHandle>;
+  linkProvider?: TerminalLinkProvider;
   onData?: (data: string) => void;
+  onBell?: () => void;
   onSelectionChange?: (selection: string) => void;
   /**
    * The host binds this keystroke to one of its commands from the terminal.
@@ -90,7 +105,7 @@ export interface TerminalViewProps extends Omit<React.ComponentProps<"div">, "ch
   onAttached?: () => void;
 }
 
-const DEFAULT_SCROLLBACK_LINES = 1000;
+const DEFAULT_SCROLLBACK_LINES = 5000;
 
 /**
  * A live byte-stream grid.
@@ -98,15 +113,25 @@ const DEFAULT_SCROLLBACK_LINES = 1000;
  * The view owns rendering and lifetime; it owns no protocol. Bytes arrive
  * through the handle, size is proposed but never self-applied, and read-only is
  * a local courtesy rather than a claim about who may write.
+ *
+ * The view owns its padding, because the fit depends on it: 12px on every side,
+ * with the right side kept by the scrollbar gutter. A caller that needs another
+ * inset sets the left and vertical padding only, and the gutter follows the left.
  */
 export function TerminalView({
   instanceId,
   readOnly = false,
   screenReaderMode = false,
+  visible = true,
   scrollbackLines = DEFAULT_SCROLLBACK_LINES,
+  cursorStyle = "block",
+  cursorBlink = true,
+  minimumContrastRatio = 0,
   engineLoader = loadTerminalEngine,
   handleRef,
+  linkProvider,
   onData,
+  onBell,
   onSelectionChange,
   isHostShortcut,
   onProposeDimensions,
@@ -117,13 +142,19 @@ export function TerminalView({
 }: TerminalViewProps) {
   const [renderer, setRenderer] = React.useState<TerminalRendererKind | null>(null);
   const pending = useTerminalPendingQueue(instanceId);
-  const { containerRef, instanceRef } = useTerminalInstance({
+  const { containerRef, instanceRef, navigation } = useTerminalInstance({
     instanceKey: instanceId,
+    visible,
     readOnly,
     screenReaderMode,
     scrollbackLines,
+    cursorStyle,
+    cursorBlink,
+    minimumContrastRatio,
     engineLoader,
+    linkProvider,
     onData: data => onData?.(data),
+    onBell,
     onSelectionChange: selection => onSelectionChange?.(selection),
     isHostShortcut: event => isHostShortcut?.(event) ?? false,
     onProposeDimensions: dimensions => onProposeDimensions?.(dimensions),
@@ -146,29 +177,47 @@ export function TerminalView({
     },
   });
 
-  React.useImperativeHandle(handleRef, () => createHandle(instanceRef, pending), [
-    instanceRef,
-    pending,
-  ]);
+  React.useImperativeHandle(
+    handleRef,
+    () => ({ ...createHandle(instanceRef, pending), ...navigation }),
+    [instanceRef, navigation, pending]
+  );
 
   React.useEffect(() => {
     const container = containerRef.current;
-    if (!container || !readOnly) return undefined;
-    const declineFocus = () => {
-      instanceRef.current?.terminal.blur();
+    if (!container) return undefined;
+    // One owner for the keyboard: the container while the grid only shows
+    // output, the emulator as soon as it can take input.
+    const settleFocus = (event: FocusEvent) => {
+      const terminal = instanceRef.current?.terminal;
+      const onContainer = event.target === container;
+      if (!readOnly) {
+        if (onContainer) terminal?.focus();
+        return;
+      }
+      terminal?.blur();
+      if (!onContainer) container.focus({ preventScroll: true });
     };
-    container.addEventListener("focusin", declineFocus);
-    return () => container.removeEventListener("focusin", declineFocus);
+    container.addEventListener("focusin", settleFocus);
+    return () => container.removeEventListener("focusin", settleFocus);
   }, [containerRef, instanceRef, readOnly]);
 
   return (
     <div
-      className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", className)}
+      className={cn(
+        "relative isolate min-h-0 min-w-0 flex-1 overflow-hidden py-3 pl-3 focus-visible:outline-none",
+        // The emulator fills the right side and stacks up to 11, so the ring needs its own layer.
+        "after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:shadow-focus-inset",
+        TERMINAL_SCROLLBAR_CLASS,
+        className,
+        "data-[screen=alternate]:p-0"
+      )}
       data-readonly={readOnly ? "true" : "false"}
       data-renderer={renderer ?? undefined}
       data-slot="terminal-view"
       ref={containerRef}
       role="log"
+      tabIndex={readOnly ? 0 : -1}
       {...props}
     />
   );
@@ -243,7 +292,7 @@ async function flushPendingOperations(
 function createHandle(
   instanceRef: React.RefObject<TerminalInstance | null>,
   pending: PendingQueue
-): TerminalViewHandle {
+): Omit<TerminalViewHandle, keyof TerminalNavigationHandle> {
   return {
     write: data => {
       const instance = instanceRef.current;
@@ -269,11 +318,19 @@ function createHandle(
       }
       instance.terminal.reset();
     },
+    resetZoom: () => {
+      if (instanceRef.current) zoomTerminal(instanceRef.current, 0);
+    },
     focus: () => {
       const instance = instanceRef.current;
       if (!instance || instance.terminal.options.disableStdin) return;
       instance.terminal.focus();
     },
+    paste: text => {
+      const terminal = instanceRef.current?.terminal;
+      if (terminal && !terminal.options.disableStdin && text) terminal.paste(text);
+    },
+    getHoveredLink: () => instanceRef.current?.hoveredLink ?? null,
     getSelection: () => instanceRef.current?.terminal.getSelection() ?? "",
     getSelectionRange: () => {
       const instance = instanceRef.current;

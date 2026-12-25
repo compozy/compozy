@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -37,12 +39,20 @@ export async function fetchWorkspaces(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage("Failed to fetch workspaces", response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_fetch_workspaces({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch workspaces").workspaces;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_fetch_workspaces({}, { locale: getLocale() })
+  ).workspaces;
 }
 
 export async function fetchWorkspace(
@@ -56,6 +66,8 @@ export async function fetchWorkspace(
     params: {
       path: { id: workspaceID },
       query: {
+        // Every web reader takes sessions from the session catalog; here they are megabytes.
+        include_sessions: false,
         ...(profile ? { profile } : {}),
         ...(includeProfileProviders ? { include_profile_providers: true } : {}),
       },
@@ -64,12 +76,20 @@ export async function fetchWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage("Failed to fetch workspace", response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_fetch_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch workspace");
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_fetch_workspace({}, { locale: getLocale() })
+  );
 }
 
 export async function deleteWorkspace(
@@ -83,7 +103,11 @@ export async function deleteWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage("Failed to delete workspace", response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_delete_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
@@ -106,12 +130,20 @@ export async function createWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage("Failed to create workspace", response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_create_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to create workspace").workspace;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_create_workspace({}, { locale: getLocale() })
+  ).workspace;
 }
 
 export async function resolveWorkspace(
@@ -125,12 +157,20 @@ export async function resolveWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage("Failed to resolve workspace", response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_resolve_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to resolve workspace").workspace;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_resolve_workspace({}, { locale: getLocale() })
+  ).workspace;
 }
 
 export async function setWorkspaceArchived(
@@ -146,11 +186,19 @@ export async function setWorkspaceArchived(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage("Failed to update project", response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_update_project({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error?.code,
       error?.blockers ?? []
     );
   }
-  return requireResponseData(data, response, "Failed to update project").workspace;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_update_project({}, { locale: getLocale() })
+  ).workspace;
 }

@@ -2,12 +2,9 @@ package automation
 
 import (
 	"errors"
-
+	"fmt"
 	"strings"
-
 	"time"
-
-	gocron "github.com/go-co-op/gocron/v2"
 )
 
 func normalizeScheduledJob(job Job) (Job, error) {
@@ -34,12 +31,15 @@ func predictNextRun(job Job, registeredAt time.Time, location *time.Location) ti
 
 	switch job.Schedule.Mode {
 	case ScheduleModeCron:
-		cronImpl := gocron.NewDefaultCron(false)
-		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, location, registeredAt); err != nil {
+		fires, err := newCronFires(
+			job.Schedule.Expr,
+			resolveJobLocation(job.Schedule.Timezone, location),
+			registeredAt,
+		)
+		if err != nil {
 			return time.Time{}
 		}
-		return cronImpl.Next(registeredAt)
+		return fires.next(registeredAt)
 	case ScheduleModeEvery:
 		interval, err := time.ParseDuration(strings.TrimSpace(job.Schedule.Interval))
 		if err != nil {
@@ -65,12 +65,11 @@ func nextRunAfter(job Job, scheduledAt time.Time, location *time.Location) *time
 	var next time.Time
 	switch job.Schedule.Mode {
 	case ScheduleModeCron:
-		cronImpl := gocron.NewDefaultCron(false)
-		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, location, scheduledAt); err != nil {
+		fires, err := newCronFires(job.Schedule.Expr, resolveJobLocation(job.Schedule.Timezone, location), scheduledAt)
+		if err != nil {
 			return nil
 		}
-		next = cronImpl.Next(scheduledAt)
+		next = fires.next(scheduledAt)
 	case ScheduleModeEvery:
 		interval, err := time.ParseDuration(strings.TrimSpace(job.Schedule.Interval))
 		if err != nil || interval <= 0 {
@@ -113,4 +112,38 @@ func unregisteredJobState(jobID string) ScheduledJobState {
 		JobID:      jobID,
 		Registered: false,
 	}
+}
+
+func resolveJobLocation(zone string, fallback *time.Location) *time.Location {
+	if zone != "" {
+		if loc, err := time.LoadLocation(zone); err == nil {
+			return loc
+		}
+	}
+	return fallback
+}
+
+// validateOneTimeSchedule refuses a one-time schedule that can never run. A stored job keeps its past
+// time, so only a new or changed time is checked. previous is nil for a new job.
+func validateOneTimeSchedule(previous *ScheduleSpec, next *ScheduleSpec, now time.Time) error {
+	at, oneTime := oneTimeScheduleTime(next)
+	if !oneTime || at.After(now) {
+		return nil
+	}
+	if saved, ok := oneTimeScheduleTime(previous); ok && saved.Equal(at) {
+		return nil
+	}
+	return fmt.Errorf(
+		"%w: job.schedule.time %s is in the past, choose a later time",
+		ErrInvalidScheduleTime,
+		at.Format(time.RFC3339),
+	)
+}
+
+func oneTimeScheduleTime(schedule *ScheduleSpec) (time.Time, bool) {
+	if schedule == nil || schedule.Mode != ScheduleModeAt {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(schedule.Time))
+	return at, err == nil
 }

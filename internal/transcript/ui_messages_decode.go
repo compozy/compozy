@@ -51,12 +51,26 @@ func decodeStoredCanonicalPayload(raw []byte) (canonicalEventPayload, bool, erro
 }
 
 func decodeStoredEvent(storedEvent store.SessionEvent) *decodedStoredEvent {
+	return decodeStoredEventWith(storedEvent, nil)
+}
+
+// decodeStoredEventWith lets a caller drop canonical fields that it does not read, because
+// redaction of large tool payloads dominates the decode. A nil prepare keeps every field.
+func decodeStoredEventWith(
+	storedEvent store.SessionEvent, prepare func(*canonicalEventPayload),
+) *decodedStoredEvent {
+	if storedEvent.Type == store.SessionReplySentEvent {
+		return decodeSentReply(storedEvent)
+	}
 	if storedEvent.Type == store.ComponentBlockEvent {
 		return decodeComponentEvent(storedEvent)
 	}
 	trimmed := strings.TrimSpace(storedEvent.Content)
 	if trimmed != "" {
 		if payload, hasLegacyToolCallID, err := decodeStoredCanonicalPayload([]byte(trimmed)); err == nil {
+			if prepare != nil {
+				prepare(&payload)
+			}
 			agent := agentEventFromCanonicalPayload(&payload)
 			if payload.Schema == CanonicalSchema &&
 				payload.Type != events.TranscriptMarkerCreated &&
@@ -102,18 +116,19 @@ func parsedEventFromCanonicalPayload(
 	redactedAgent acp.AgentEvent,
 ) event {
 	parsed := event{
-		ID:          strings.TrimSpace(storedEvent.ID),
-		TurnID:      strings.TrimSpace(storedEvent.TurnID),
-		Type:        firstNonEmpty(payload.Type, strings.TrimSpace(storedEvent.Type)),
-		Timestamp:   storedEvent.Timestamp.UTC(),
-		Text:        redactedAgent.Text,
-		Attachments: redactedAgent.Attachments(),
-		StopReason:  redactedAgent.StopReason,
-		Error:       redactDisplayString(payload.Error),
-		Runtime:     redactedAgent.Runtime,
-		ToolCallID:  redactStructuralString(payload.ToolCallID),
-		ToolName:    redactStructuralString(firstNonEmpty(payload.ToolName, payload.Title)),
-		ToolInput:   redactedAgent.ToolInput(),
+		ID:                 strings.TrimSpace(storedEvent.ID),
+		TurnID:             strings.TrimSpace(storedEvent.TurnID),
+		Type:               firstNonEmpty(payload.Type, strings.TrimSpace(storedEvent.Type)),
+		Timestamp:          storedEvent.Timestamp.UTC(),
+		Text:               redactedAgent.Text,
+		Attachments:        redactedAgent.Attachments(),
+		BrowserAnnotations: redactedAgent.BrowserAnnotations(),
+		StopReason:         redactedAgent.StopReason,
+		Error:              redactDisplayString(payload.Error),
+		Runtime:            redactedAgent.Runtime,
+		ToolCallID:         redactStructuralString(payload.ToolCallID),
+		ToolName:           redactStructuralString(firstNonEmpty(payload.ToolName, payload.Title)),
+		ToolInput:          redactedAgent.ToolInput(),
 	}
 	if payload.AuthoredText != "" {
 		parsed.Text = redactDisplayString(payload.AuthoredText)
@@ -210,4 +225,14 @@ func (d *decodedStoredEvent) dataPayload() json.RawMessage {
 		return nil
 	}
 	return json.RawMessage(encoded)
+}
+
+// AssignedToolEvent decodes upgrade events with the same legacy ID and update rules as the projector.
+// The event carries routing and permission facts only. It omits the tool output and the raw payload.
+func AssignedToolEvent(stored store.SessionEvent) (acp.AgentEvent, bool) {
+	decoded := decodeStoredEventWith(stored, func(payload *canonicalEventPayload) {
+		payload.Text, payload.AuthoredText = "", ""
+		payload.ToolResult, payload.Raw = nil, nil
+	})
+	return decoded.agent, decoded.parsed.Type == acp.EventTypeToolCall && followsToolRoute(decoded)
 }

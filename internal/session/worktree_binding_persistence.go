@@ -18,6 +18,9 @@ func (m *Manager) writeWorktreeBinding(
 	if !ok {
 		return errors.New("session: worktree binding store is unavailable")
 	}
+	if err := m.recordCheckoutDeparture(ctx, meta); err != nil {
+		return err
+	}
 	previous := *meta
 	if meta.SessionExecutionLocationState != nil {
 		previous.SessionExecutionLocationState = new(*meta.SessionExecutionLocationState)

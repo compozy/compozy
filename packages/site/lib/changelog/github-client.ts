@@ -29,16 +29,9 @@ const GITHUB_API_VERSION = "2026-03-10";
 const RELEASES_PER_PAGE = 25;
 const MAX_RELEASE_PAGES = 20;
 const PULL_REQUEST_BATCH_SIZE = 50;
-const RECENT_RELEASE_LOOKUP_TTL_MS = 60_000;
+/** A tag that GitHub published a moment ago appears after this time at most. */
+const RECENT_RELEASES_REVALIDATE_SECONDS = 60;
 const MAX_RELEASE_TAG_LENGTH = 64;
-
-interface RecentReleaseLookupCache {
-  fetcher: typeof globalThis.fetch;
-  expiresAt: number;
-  payloads: Promise<GitHubReleasePayload[]>;
-}
-
-let recentReleaseLookupCache: RecentReleaseLookupCache | undefined;
 
 class GitHubClientError extends Error {
   constructor(
@@ -212,7 +205,11 @@ async function fetchRecentReleasePayloads(): Promise<GitHubReleasePayload[]> {
     `https://api.github.com/repos/${COMPOZY_REPOSITORY.owner}/${COMPOZY_REPOSITORY.name}/releases`
   );
   url.searchParams.set("per_page", String(RELEASES_PER_PAGE));
-  const payload = await githubJson(url.toString(), { method: "GET", cache: "no-store" }, false);
+  const payload = await githubJson(
+    url.toString(),
+    { method: "GET", next: { revalidate: RECENT_RELEASES_REVALIDATE_SECONDS } },
+    false
+  );
   const parsed = githubReleaseListSchema.safeParse(payload);
   if (!parsed.success) {
     throw new GitHubClientError(
@@ -221,26 +218,6 @@ async function fetchRecentReleasePayloads(): Promise<GitHubReleasePayload[]> {
     );
   }
   return parsed.data;
-}
-
-function loadRecentReleasePayloads(): Promise<GitHubReleasePayload[]> {
-  const now = Date.now();
-  const fetcher = globalThis.fetch;
-  if (
-    recentReleaseLookupCache &&
-    recentReleaseLookupCache.fetcher === fetcher &&
-    recentReleaseLookupCache.expiresAt > now
-  ) {
-    return recentReleaseLookupCache.payloads;
-  }
-
-  const payloads = fetchRecentReleasePayloads();
-  recentReleaseLookupCache = {
-    fetcher,
-    expiresAt: now + RECENT_RELEASE_LOOKUP_TTL_MS,
-    payloads,
-  };
-  return payloads;
 }
 
 export async function loadChangelogReleaseByTag(tag: string): Promise<ChangelogReleaseLookup> {
@@ -254,7 +231,7 @@ export async function loadChangelogReleaseByTag(tag: string): Promise<ChangelogR
   }
 
   try {
-    const payloads = await loadRecentReleasePayloads();
+    const payloads = await fetchRecentReleasePayloads();
     const releases = buildReleases(payloads);
     const release = releases.find(candidate => candidate.version === tag);
     return release ? { status: "found", release, releases } : { status: "missing" };

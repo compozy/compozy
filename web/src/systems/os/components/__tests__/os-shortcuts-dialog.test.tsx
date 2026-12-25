@@ -109,7 +109,7 @@ describe("OsShortcutsDialog", () => {
       </OsShellContext.Provider>
     );
 
-    expect(screen.getByText("Workspaces")).toBeVisible();
+    expect(screen.getByText("Projects")).toBeVisible();
     expect(screen.getByTestId("os-shortcut-row-workspace.picker")).toHaveTextContent(
       "Workspace picker"
     );

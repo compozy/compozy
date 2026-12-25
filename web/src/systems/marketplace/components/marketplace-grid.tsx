@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
@@ -86,8 +88,10 @@ function MarketplaceGridPlaceholder({ count = 6, className }: MarketplaceGridSke
 
 /** The placeholder grid under its own status region. */
 function MarketplaceGridSkeleton(props: MarketplaceGridSkeletonProps) {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading marketplace entries">
+    <SkeletonRegion label={m.marketplace_loading_marketplace_entries({}, { locale })}>
       <MarketplaceGridPlaceholder {...props} />
     </SkeletonRegion>
   );

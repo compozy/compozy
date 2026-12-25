@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/actor"
@@ -73,7 +72,7 @@ func agentSessionLookup(client agentSessionClient) agentidentity.SessionLookup {
 		ctx = context.WithValue(ctx, profileReadSelectionContextKey{}, profileReadSelection{AllProfiles: true})
 		record, err := client.GetSessionForRouting(ctx, sessionID)
 		if err != nil {
-			return agentidentity.SessionSnapshot{}, fmt.Errorf("cli: lookup agent session %q: %w", sessionID, err)
+			return agentidentity.SessionSnapshot{}, wrapCLIError("cli: lookup agent session %q", err, sessionID)
 		}
 		return agentidentity.SessionSnapshot{
 			ID:            record.ID,

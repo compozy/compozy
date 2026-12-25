@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/session"
@@ -25,6 +26,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 			CreatedAt:     now,
 			UpdatedAt:     now,
 		},
+		0,
 	)
 	payload.StopReason = "failed"
 	payload.StopDetail = "provider failed"
@@ -77,7 +79,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 	var rows []nativeResultViewFixture
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionArchive,
 		toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater,
-		toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionReparent,
+		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin, toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionReparent,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,
 		toolspkg.ToolIDSessionWorktreeBind, toolspkg.ToolIDSessionWorktreeUnbind,
 	} {
@@ -123,6 +125,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 				CreatedAt:     now,
 				UpdatedAt:     now,
 			},
+			0,
 		)
 		rows = append(
 			rows,
@@ -237,6 +240,23 @@ func nativeSessionCompositeViewFixtures(t *testing.T, source *contract.SessionPa
 				return sessionListViews.result(view, empty)
 			},
 			MustKeep: []string{"sessions", "page.has_more", "page.total", "page.limit"}},
+		{ToolID: toolspkg.ToolIDSessionCheckpoints, Name: "checkpoint page with fences",
+			Result: func(toolspkg.ResultView) (toolspkg.ToolResult, error) {
+				return structuredResult(contract.SessionCheckpointsResponse{
+					SessionID: payload.ID, Checkpoints: []contract.SessionCheckpoint{{MessageID: "msg-view"}},
+					ConflictingSessions: []contract.SessionCheckpointConflict{},
+				}, payload.ID)
+			},
+			MustKeep: []string{"session_id", "checkpoints.0.message_id", "generation", "max_sequence", "next_cursor"}},
+		{ToolID: toolspkg.ToolIDSessionRewindPreview, Name: "rewind preview with a file page",
+			Result: func(toolspkg.ResultView) (toolspkg.ToolResult, error) {
+				return structuredResult(contract.SessionRewindPreviewResponse{
+					TargetMessageID: "msg-view", RestorePlanDigest: "sha256:preview",
+					FilesToRestore:      []contract.SessionRewindFileChange{{Path: "README.md", Action: "modified"}},
+					ConflictingSessions: []contract.SessionCheckpointConflict{},
+				}, "msg-view")
+			},
+			MustKeep: []string{"target_message_id", "files_to_restore.0.path", "restore_plan_digest", "max_sequence"}},
 		{ToolID: toolspkg.ToolIDSessionRewind, Name: "rewind fences and requested prompt",
 			Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) {
 				return sessionRewindViews.result(view, rewind)
@@ -335,6 +355,11 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 		StopReason: "failed",
 		StopDetail: "provider failed",
 		Failure:    payload.Failure,
+		ProviderError: &acp.ProviderErrorDiagnostic{
+			Code: acp.ProviderErrorRateLimited, Provider: "claude", NextAction: acp.ProviderFailureActionRetry,
+			OccurrenceCount: 1, FirstSeenAt: payload.UpdatedAt, LastSeenAt: payload.UpdatedAt,
+			RetryAt: new(payload.UpdatedAt.Add(time.Hour)),
+		},
 		Origin: &contract.PromptOriginMeta{
 			Kind:        "session",
 			SessionID:   "sess-source",
@@ -361,6 +386,7 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 				"session.annotation.fold",
 				"events.0.content.provider_payload.unknown_key.0.text",
 				"events.0.failure",
+				"events.0.provider_error.retry_at",
 				"events.0.origin",
 				"events.0.goal",
 				"history.0.events.0.content.provider_payload.unknown_key.0.text",

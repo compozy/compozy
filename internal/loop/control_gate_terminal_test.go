@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -14,6 +15,14 @@ type failingCommandRunner struct{}
 
 func (failingCommandRunner) RunCommand(context.Context, gate.CommandRequest) (gate.CommandResult, error) {
 	return gate.CommandResult{ExitCode: 1}, nil
+}
+
+// endlessCommandRunner runs a command that ends only when its context ends.
+type endlessCommandRunner struct{}
+
+func (endlessCommandRunner) RunCommand(ctx context.Context, _ gate.CommandRequest) (gate.CommandResult, error) {
+	<-ctx.Done()
+	return gate.CommandResult{}, ctx.Err()
 }
 
 func TestGateRouteTerminalShouldReconcileHaltFallback(t *testing.T) {
@@ -127,6 +136,52 @@ func TestEvaluateGateNodeShouldSettleAuthoredBlocked(t *testing.T) {
 	if result.Status != generationOutputSucceeded {
 		t.Fatalf("gate output status = %q, want succeeded", result.Status)
 	}
+}
+
+func TestEvaluateGateNodeShouldApplyAuthoredTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should stop a gate at its authored timeout", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			resolved := compileCoordinatorControlDefinition(t, dsl.Definition{Graph: dsl.Graph{Nodes: []dsl.Node{{
+				ID: "phase_gate", Class: dsl.NodeClassControl, Kind: string(dsl.ControlGate), Timeout: "2m",
+				Criteria: []dsl.GateCriterion{{ID: "check", Type: dsl.CriterionCommand, Check: "make verify"}},
+			}}}})
+			outputs := []GenerationOutput{
+				{Generation: 1, NodeID: "phase_gate", Status: generationOutputPending},
+			}
+			started := time.Now()
+			_, terminal, err := evaluateGateNode(
+				t.Context(),
+				Run{ID: "run-gate-timeout", WorkspaceID: "ws-1"},
+				1,
+				resolved,
+				newControlTopology(resolved.Definition.Graph),
+				EffectiveConfig{},
+				gate.NewEvaluator(gate.WithCommandRunner(endlessCommandRunner{})),
+				nil,
+				nil,
+				nil,
+				GenerationHistory{},
+				outputs[0],
+				resolved.Definition.Graph.Nodes[0],
+				&outputs,
+				&gateEvaluationCollector{},
+				time.Now,
+			)
+			if err != nil {
+				t.Fatalf("evaluateGateNode() error = %v", err)
+			}
+			if elapsed := time.Since(started); elapsed != 2*time.Minute {
+				t.Fatalf("gate evaluation time = %s, want 2m", elapsed)
+			}
+			if terminal == nil || terminal.Status != string(StatusFailed) || terminal.ReasonCode != "gate_timeout" {
+				t.Fatalf("terminal = %#v, want failed with gate_timeout", terminal)
+			}
+		})
+	})
 }
 
 func TestCoordinatorShouldSettleAuthoredBlockedTerminal(t *testing.T) {

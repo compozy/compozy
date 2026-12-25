@@ -1,7 +1,10 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/loops";
 import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
 import type { EditorEdge, EditorNode } from "../lib/codec";
+import { isBlockingIssue } from "../lib/loop-editor-lint";
 import type { NodeFieldEdit } from "../lib/loop-editor-draft";
 import type { PaletteItem } from "../lib/loop-palette";
 import type { LoopDefinition, LoopDetail, ValidateLoopResult } from "../types";
@@ -15,8 +18,19 @@ import {
 export type { LoopEditorSidebarTab, LoopEditorView };
 
 export function useLoopEditorState(scopeKey: string) {
+  const locale = useLocale();
   const { store } = useStoreBinding(scopeKey, () => loopEditorLogic.createStore(undefined));
   const context = useSelector(store, state => state.context);
+  let publishError = context.publishError;
+  if (context.publishFailureKind === "rejected") {
+    const errorCount = context.publishRejectedIssues.filter(isBlockingIssue).length;
+    publishError = m.loops_publish_rejected_errorcount_issue_value_to_resolve(
+      { errorCount, value: errorCount === 1 ? "" : "s" },
+      { locale }
+    );
+  } else if (context.publishFailureKind === "transport" && !publishError) {
+    publishError = m.loops_failed_to_publish_loop({}, { locale });
+  }
 
   return {
     baseDefinition: context.baseDefinition,
@@ -32,7 +46,7 @@ export function useLoopEditorState(scopeKey: string) {
     lint: context.lint,
     nodes: context.nodes,
     positionsDirty: context.positionsDirty,
-    publishError: context.publishError,
+    publishError,
     publishFailureKind: context.publishFailureKind,
     publishRejectedIssues: context.publishRejectedIssues,
     publishRejectedDockStale: context.publishRejectedDockStale,

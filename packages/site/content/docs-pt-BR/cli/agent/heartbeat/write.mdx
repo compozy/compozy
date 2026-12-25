@@ -1,0 +1,58 @@
+---
+title: "compozy agent heartbeat write"
+description: "Criar ou substituir HEARTBEAT.md pelo editor gerenciado"
+---
+
+## compozy agent heartbeat write
+
+Criar ou substituir HEARTBEAT.md pelo editor gerenciado
+
+```
+compozy agent heartbeat write <agent> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent heartbeat write coder --file HEARTBEAT.md --expected-digest sha256:old --json
+```
+
+### Opções
+
+```
+      --approve-authority        Aprovar a autorização de check-in exibida
+      --expected-digest string   Digest atual esperado do Heartbeat para CAS
+      --file string              Ler o conteúdo do contexto criado de um arquivo
+  -h, --help                     ajuda para write
+      --idempotency-key string   Chave de idempotência opcional
+      --if-match string          Alias de --expected-digest
+      --stdin                    Ler o conteúdo do contexto criado de stdin
+      --workspace string         Substituir contexto do workspace (ID, nome ou caminho)
+      --yes                      Confirmar a autorização com --approve-authority
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent heartbeat write <agent> -o json
+```

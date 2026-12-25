@@ -1,13 +1,10 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { FileText, Package } from "@compozy/ui/icons";
 
-import {
-  cn,
-  ListingRowSkeleton,
-  PAGE_CONTENT_GUTTER,
-  Skeleton,
-  SkeletonRegion,
-  SkeletonText,
-} from "@compozy/ui";
+import { cn, PAGE_CONTENT_GUTTER, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
+
+import { ExtensionKitInventoryPlaceholder } from "@/systems/extensions";
 
 import {
   MarketplaceDetailColumns,
@@ -20,6 +17,8 @@ import {
  * at its large-logo layout, a section of placeholder rows and the About rail card.
  */
 export function MarketplaceDetailSkeleton() {
+  const locale = useLocale();
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
@@ -30,7 +29,7 @@ export function MarketplaceDetailSkeleton() {
           PAGE_CONTENT_GUTTER,
           "@container/market-detail flex min-w-0 flex-col pt-6 pb-20"
         )}
-        label="Loading marketplace entry"
+        label={m.marketplace_loading_marketplace_entry({}, { locale })}
       >
         <header
           aria-hidden="true"
@@ -52,10 +51,16 @@ export function MarketplaceDetailSkeleton() {
         <MarketplaceDetailColumns
           main={
             <MarketplaceDetailSectionSkeleton icon={Package}>
-              <ListingRowSkeleton count={3} trail="pill" />
+              <ExtensionKitInventoryPlaceholder />
             </MarketplaceDetailSectionSkeleton>
           }
-          rail={<MarketplaceDetailRailCardSkeleton icon={FileText} rows={5} title="About" />}
+          rail={
+            <MarketplaceDetailRailCardSkeleton
+              icon={FileText}
+              rows={5}
+              title={m.marketplace_about({}, { locale })}
+            />
+          }
         />
       </SkeletonRegion>
     </div>

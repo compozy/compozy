@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/compozy/compozy/internal/cloud/observe"
 )
 
 func (a *App) runAccountLifecycle(ctx context.Context) {
@@ -16,7 +18,8 @@ func (a *App) runAccountLifecycle(ctx context.Context) {
 		err := errors.Join(a.Accounts.SweepAccountDeletions(work), a.Accounts.SweepAccountEmail(work))
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			a.logger.WarnContext(ctx, "Cloud account lifecycle work will be retried", "error", err)
+			a.logger.WarnContext(ctx, "Cloud account lifecycle work will be retried",
+				"cause", observe.ErrorClass(err))
 		}
 		select {
 		case <-ctx.Done():

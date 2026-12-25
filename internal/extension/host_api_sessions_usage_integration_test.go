@@ -4,7 +4,9 @@ package extensionpkg
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
+	"time"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
@@ -75,6 +77,51 @@ func TestHostAPIIntegrationSessionsUsageSummary(t *testing.T) {
 		}
 	})
 
+	t.Run("Should return the tokens of each turn that has a receipt [IT-020]", func(t *testing.T) {
+		t.Parallel()
+		env := newChildHostAPITestEnv(t, nil)
+		env.grant(childTestExtension, []string{"sessions/children/create", usageSummaryHostMethod}, nil)
+		parent := childHostTestParent(t, env, store.DefaultProfileID)
+		params := childHostTestParams(t, env, parent)
+		member := mustCreateHostTestChild(t, env, t.Context(), params).SessionID
+		foreign := insertUsageAnnotation(
+			t, env, store.DefaultProfileID, env.addForeignWorkspace(t).ID, childTestExtension)
+		recordHostTurnUsage(t, env, member, "one", 12)
+		recordHostTurnUsage(t, env, member, "two", 30)
+		recordHostTurnUsage(t, env, member, "zero", 0)
+		recordHostTurnUsage(t, env, foreign, "one", 99)
+
+		query := extensioncontract.SessionsUsageSummaryParams{
+			WorkspaceID: env.workspaceID,
+			Annotation:  extensioncontract.SessionAnnotationFilter{Namespace: childTestExtension, Key: "group"},
+			Turns: []extensioncontract.SessionUsageTurns{
+				{SessionID: member, TurnIDs: []string{"one", "two", "zero", "without-receipt"}},
+				{SessionID: foreign, TurnIDs: []string{"one"}},
+			},
+		}
+		result := hostUsageSummary(t, env, query)
+		got := make(map[string]int64)
+		for _, turn := range result.Turns {
+			if turn.SessionID != member {
+				t.Fatalf("a session of another workspace has a turn: %#v", turn)
+			}
+			got[turn.TurnID] = turn.TotalTokens
+		}
+		if want := map[string]int64{"one": 12, "two": 30, "zero": 0}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("turn tokens = %v, want %v", got, want)
+		}
+		if len(result.Sessions) != 1 || result.Sessions[0].Usage.TotalTokens == nil ||
+			*result.Sessions[0].Usage.TotalTokens != 42 {
+			t.Fatalf("the turns changed the session summary: %#v", result.Sessions)
+		}
+		query.Turns = []extensioncontract.SessionUsageTurns{{SessionID: member, TurnIDs: make([]string, 201)}}
+		for i := range query.Turns[0].TurnIDs {
+			query.Turns[0].TurnIDs[i] = strconv.Itoa(i)
+		}
+		_, err := callChildHost(t, env, t.Context(), childTestExtension, usageSummaryHostMethod, query)
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+	})
+
 	t.Run("Should isolate annotation reads by extension, profile, and workspace [IT-015]", func(t *testing.T) {
 		t.Parallel()
 		env := newChildHostAPITestEnv(t, nil)
@@ -134,7 +181,22 @@ func recordHostUsage(t *testing.T, env *hostAPITestEnv, id string, tokens int64)
 	}
 }
 
-func insertUsageAnnotation(t *testing.T, env *hostAPITestEnv, profile, workspace, namespace string) {
+func recordHostTurnUsage(t *testing.T, env *hostAPITestEnv, id, turn string, tokens int64) {
+	t.Helper()
+	now := time.Now()
+	recorded, err := env.registry.RecordTokenUsageOnce(t.Context(), store.TokenStatsUpdate{
+		SessionID: id, TurnID: turn, AgentName: "coder", TotalTokens: &tokens, Turns: 1,
+		CostStatus: "unknown", CostSource: "none", UpdatedAt: now,
+	}, store.TokenUsageDailyUpdate{
+		ProfileID: store.DefaultProfileID, Day: store.LocalDay(now), AgentName: "coder", TotalTokens: &tokens, Turns: 1,
+		CostStatus: "unknown", CostSource: "none", UpdatedAt: now,
+	})
+	if err != nil || !recorded {
+		t.Fatalf("record usage of turn %q = %v, %v", turn, recorded, err)
+	}
+}
+
+func insertUsageAnnotation(t *testing.T, env *hostAPITestEnv, profile, workspace, namespace string) string {
 	t.Helper()
 	sess, err := env.sessions.CreateAccepted(t.Context(), &session.CreateAcceptedOpts{Session: session.CreateOpts{
 		ProfileID: profile, Workspace: workspace, AgentName: "coder", Type: session.SessionTypeUser,
@@ -150,4 +212,5 @@ func insertUsageAnnotation(t *testing.T, env *hostAPITestEnv, profile, workspace
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sess.ID
 }

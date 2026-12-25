@@ -1,6 +1,8 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type KeyboardEvent } from "react";
 
-import { Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Eyebrow, hasKeyModifier, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
@@ -47,7 +49,7 @@ const TICK_OPACITY: Record<"anchor" | "in-view" | "rest", string> = {
 
 /**
  * The message trail (S9): a 28px rail on the scroller's right edge with one
- * 2px tick per sent message from the outline (full history). Ticks rest
+ * 2px tick per operator message from the outline (full history). Ticks rest
  * faint, read stronger for messages in view, the reading anchor is wider and
  * `aria-current`, and width breathes toward the pointer like a dock — colour
  * never moves. Hover/focus shows what was asked and the final reply; click
@@ -65,6 +67,8 @@ export function SessionMessageTrail({
   enabled = true,
   className,
 }: SessionMessageTrailProps) {
+  const locale = useLocale();
+
   const outline = useSessionTranscriptOutline({ enabled, refreshKey, sessionId, workspaceId });
   const entries = outline.data?.entries ?? [];
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -81,6 +85,7 @@ export function SessionMessageTrail({
   const tabIndexFor = (index: number) => (index === (focusedIndex ?? anchorIndex) ? 0 : -1);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Escape") {
       (event.currentTarget as HTMLElement).blur();
       setFocusedIndex(null);
@@ -103,7 +108,7 @@ export function SessionMessageTrail({
 
   return (
     <nav
-      aria-label="Message navigation"
+      aria-label={m.transcript_message_navigation({}, { locale })}
       data-testid="session-message-trail"
       data-compressed={layout.compressed ? "true" : undefined}
       className={cn("relative w-7 shrink-0 select-none", className)}
@@ -158,9 +163,11 @@ function SessionTrailTick({
   onJump: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
+  const locale = useLocale();
+
   const at = Date.parse(entry.at);
-  const source = trailMessageSource(entry);
-  const time = Number.isFinite(at) ? formatMessageTimestamp(at) : "";
+  const source = trailMessageSource(entry, locale);
+  const time = Number.isFinite(at) ? formatMessageTimestamp(at, locale) : "";
   const resolvedWidth = state === "anchor" ? Math.max(width, TRAIL_TICK_WIDTH_ANCHOR_PX) : width;
   return (
     <Tooltip>
@@ -169,7 +176,7 @@ function SessionTrailTick({
           <button
             type="button"
             aria-current={state === "anchor" ? "location" : undefined}
-            aria-label={trailTickLabel(entry, ordinal, source)}
+            aria-label={trailTickLabel(entry, ordinal, source, locale)}
             data-testid="session-trail-tick"
             data-trail-index={index}
             data-sequence={entry.sequence}
@@ -207,7 +214,7 @@ function SessionTrailTick({
           ) : null}
           <div className="font-mono text-micro text-faint tabular-nums">
             {time ? `${time} · ` : ""}
-            {ordinal} of {total}
+            {ordinal} {m.transcript_of({}, { locale })} {total}
           </div>
         </div>
       </TooltipContent>

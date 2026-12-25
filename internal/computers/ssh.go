@@ -114,6 +114,11 @@ func (s *registryScope) commitSSHRoute(
 	if index >= 0 {
 		route.ID = routes[index].ID
 		if !refresh && routes[index].SSH != nil && *routes[index].SSH == *route.SSH {
+			if entry.fault != nil {
+				// The setup can offer an open connection, so a failed computer gets a new attempt at once.
+				s.restart(entry)
+				s.changed(entry.view)
+			}
 			return nil
 		}
 		routes[index] = route
@@ -152,8 +157,12 @@ func (r *Registry) WaitForSSHComputer(ctx context.Context, owner string, id remo
 		if ready {
 			return nil
 		}
-		if fault != nil && (errors.Is(fault, ErrIncompatible) || describe(fault).Code == "ssh_host_key_changed") {
+		if errors.Is(fault, ErrIncompatible) {
 			return fault
+		}
+		if fault != nil && sshNeedsOperator(describe(fault).Code) {
+			failure := describe(fault)
+			return &sshsetup.Failure{HTTPStatus: failure.Status, Code: failure.Code, Message: failure.Message}
 		}
 		select {
 		case <-ctx.Done():
@@ -173,7 +182,7 @@ func (r *Registry) PublishSSHSetup(owner string, generation int64, status sshset
 	if lifetime.Err() != nil || identity.AccountID != owner || identity.AuthGeneration != generation {
 		return
 	}
-	scope, err := r.activate(lifetime, identity)
+	scope, err := r.activate(lifetime, &identity)
 	if err != nil {
 		return
 	}
@@ -193,7 +202,7 @@ func (r *Registry) sshRouteOrigin(ctx, owner context.Context, route store.Comput
 	case r.setups != nil:
 		socket, err = r.setups.Forward(ctx, owner, route)
 	}
-	if fault, ok := errors.AsType[*sshsetup.Failure](err); ok && fault.Code == "ssh_host_key_changed" {
+	if fault, ok := errors.AsType[*sshsetup.Failure](err); ok && sshNeedsOperator(fault.Code) {
 		return nil, &Failure{Status: fault.HTTPStatus, Code: fault.Code, Message: fault.Message}
 	}
 	if err == nil {
@@ -202,6 +211,11 @@ func (r *Registry) sshRouteOrigin(ctx, owner context.Context, route store.Comput
 		}
 	}
 	return nil, ErrOffline
+}
+
+// sshNeedsOperator reports an SSH failure that stays until the operator changes something.
+func sshNeedsOperator(code string) bool {
+	return code == sshsetup.CodeHostKeyChanged || code == sshsetup.CodeAuthFailed
 }
 
 func sshServiceWarning(routes []store.ComputerRoute, at time.Time) *Diagnosis {

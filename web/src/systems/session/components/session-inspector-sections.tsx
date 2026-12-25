@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { Coins } from "@compozy/ui/icons";
 
 import { Collapsible, CollapsibleContent, Metric, MetricGrid } from "@compozy/ui";
@@ -14,19 +17,21 @@ import { SessionInspectorUsageSkeleton } from "./session-inspector-skeleton";
 import type { InspectorUsage } from "./session-inspector-types";
 import { SESSION_INSPECTOR_TILE } from "./session-inspector-tile";
 
-function formatNumber(value?: number): string {
+function formatNumber(value: number | undefined, locale: Locale): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return value.toLocaleString();
+  return value.toLocaleString(locale);
 }
 
 type UsageCost = ReturnType<typeof describeCost>;
 
 /** The in/out/cache split, for the curious: one fold, closed by default. */
 function UsageBreakdown({ usage }: { usage: InspectorUsage }) {
+  const locale = useLocale();
+
   return (
     <Collapsible>
       <SessionInspectorDisclosureHead data-testid="session-inspector-usage-breakdown-toggle">
-        Token breakdown
+        {m.session_inspector_token_breakdown({}, { locale })}
       </SessionInspectorDisclosureHead>
       <CollapsibleContent>
         <MetricGrid
@@ -38,30 +43,30 @@ function UsageBreakdown({ usage }: { usage: InspectorUsage }) {
             size="compact"
             className={SESSION_INSPECTOR_TILE}
             data-testid="session-inspector-usage-tokens-in"
-            label="Tokens in"
-            value={formatNumber(usage.tokensIn)}
+            label={m.session_inspector_tokens_in({}, { locale })}
+            value={formatNumber(usage.tokensIn, locale)}
           />
           <Metric
             size="compact"
             className={SESSION_INSPECTOR_TILE}
             data-testid="session-inspector-usage-tokens-out"
-            label="Tokens out"
-            value={formatNumber(usage.tokensOut)}
+            label={m.session_inspector_tokens_out({}, { locale })}
+            value={formatNumber(usage.tokensOut, locale)}
           />
           {usage.cacheReadTokens != null ? (
             <Metric
               size="compact"
               className={SESSION_INSPECTOR_TILE}
-              label="Cache read"
-              value={formatNumber(usage.cacheReadTokens)}
+              label={m.session_inspector_cache_read({}, { locale })}
+              value={formatNumber(usage.cacheReadTokens, locale)}
             />
           ) : null}
           {usage.cacheWriteTokens != null ? (
             <Metric
               size="compact"
               className={SESSION_INSPECTOR_TILE}
-              label="Cache write"
-              value={formatNumber(usage.cacheWriteTokens)}
+              label={m.session_inspector_cache_write({}, { locale })}
+              value={formatNumber(usage.cacheWriteTokens, locale)}
             />
           ) : null}
         </MetricGrid>
@@ -72,6 +77,8 @@ function UsageBreakdown({ usage }: { usage: InspectorUsage }) {
 
 /** What the agent reported: the cost and total tiles, then the closed token breakdown. */
 function ReportedUsage({ usage, cost }: { usage: InspectorUsage; cost: UsageCost }) {
+  const locale = useLocale();
+
   return (
     <>
       <MetricGrid
@@ -83,7 +90,7 @@ function ReportedUsage({ usage, cost }: { usage: InspectorUsage; cost: UsageCost
           size="compact"
           className={SESSION_INSPECTOR_TILE}
           data-testid="session-inspector-usage-cost"
-          label="Total cost"
+          label={m.session_inspector_total_cost({}, { locale })}
           subtext={cost.note ?? undefined}
           value={
             // The provenance word is a sentence, never dressed as an amount.
@@ -98,8 +105,8 @@ function ReportedUsage({ usage, cost }: { usage: InspectorUsage; cost: UsageCost
           size="compact"
           className={SESSION_INSPECTOR_TILE}
           data-testid="session-inspector-usage-total-tokens"
-          label="Total tokens"
-          value={formatNumber(usage.totalTokens)}
+          label={m.session_inspector_total_tokens({}, { locale })}
+          value={formatNumber(usage.totalTokens, locale)}
         />
       </MetricGrid>
       <UsageBreakdown usage={usage} />
@@ -117,6 +124,8 @@ function UsageBody({
   cost: UsageCost;
   loading: boolean;
 }) {
+  const locale = useLocale();
+
   if (usage != null && hasReportableUsage(usage, cost)) {
     return <ReportedUsage usage={usage} cost={cost} />;
   }
@@ -124,9 +133,9 @@ function UsageBody({
   return (
     <SessionInspectorEmpty
       data-testid="session-inspector-usage-empty"
-      description="Token counts and cost land here once the agent reports its first turn."
+      description={m.session_inspector_token_counts_and_cost_land_here_once_the({}, { locale })}
       icon={Coins}
-      title="No usage yet"
+      title={m.session_inspector_no_usage_yet({}, { locale })}
     />
   );
 }
@@ -139,12 +148,17 @@ export function SessionInspectorUsageSection({
   /** The first usage read is in flight: tiles, not the "No usage yet" empty state. */
   loading?: boolean;
 }) {
-  const cost = describeCost({
-    status: usage?.costStatus,
-    source: usage?.costSource,
-    amount: usage?.costUsd,
-    currency: usage?.costCurrency,
-  });
+  const locale = useLocale();
+
+  const cost = describeCost(
+    {
+      status: usage?.costStatus,
+      source: usage?.costSource,
+      amount: usage?.costUsd,
+      currency: usage?.costCurrency,
+    },
+    locale
+  );
   const turnCount = usage?.turnCount ?? 0;
 
   return (
@@ -153,12 +167,18 @@ export function SessionInspectorUsageSection({
         meta={
           turnCount > 0 ? (
             <span data-testid="session-inspector-usage-turns">
-              {`across ${turnCount.toLocaleString()} turn${turnCount === 1 ? "" : "s"}`}
+              {m.session_inspector_across_turns(
+                {
+                  count: turnCount.toLocaleString(locale),
+                  suffix: turnCount === 1 ? "" : "s",
+                },
+                { locale }
+              )}
             </span>
           ) : undefined
         }
       >
-        Tokens & cost
+        {m.session_inspector_tokens_cost({}, { locale })}
       </SessionInspectorSectionHead>
       <UsageBody usage={usage} cost={cost} loading={loading} />
     </SessionInspectorSection>

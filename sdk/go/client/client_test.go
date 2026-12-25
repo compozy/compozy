@@ -311,6 +311,49 @@ func TestClientRequests(t *testing.T) {
 }
 
 func TestClientGeneratedOperations(t *testing.T) {
+	t.Run("Should encode the activity revision as a JSON string when closing a terminal", func(t *testing.T) {
+		t.Parallel()
+		activity := TerminalActivityPayload{Revision: "shell.2"}
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodDelete || r.URL.Path != "/api/workspaces/ws/terminals/term" {
+				t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode terminal close: %v", err)
+			}
+			if body["if_idle_revision"] != activity.Revision || body["signal"] != "HUP" {
+				t.Errorf("unexpected terminal close body: %v", body)
+			}
+			writeResponse(t, w, `{"exit":{"cause":"exited","code":0}}`)
+		})
+		_, err := c.DeleteTerminal(t.Context(), DeleteTerminalParams{WorkspaceID: "ws", ID: "term"},
+			TerminalCloseRequest{Signal: "HUP", IfIdleRevision: TerminalIdleRevision(activity.Revision)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("Should retain the public ClarifyAnswer type and decode a first-choice response", func(t *testing.T) {
+		t.Parallel()
+		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeResponse(t, w, `{"choice":0,"text":"Fast","fallback":false,"request_id":"r"}`)
+		})
+		params := AnswerSessionClarificationParams{WorkspaceID: "ws", SessionID: "s", RequestID: "r"}
+		first := 0
+		var answer *ClarifyAnswer
+		answer, err := c.AnswerSessionClarification(
+			t.Context(),
+			params,
+			ClarificationAnswerRequest{ChoiceIndex: &first},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer.Choice == nil || *answer.Choice != 0 || answer.Text != "Fast" || answer.RequestID != "r" {
+			t.Fatalf("unexpected clarification answer: %+v", answer)
+		}
+	})
 	t.Run("Should preserve palette source status fields alongside heartbeat status", func(t *testing.T) {
 		t.Parallel()
 		status := SourceStatus{Source: "palette", Reason: "unavailable"}

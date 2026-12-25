@@ -31,12 +31,12 @@ vi.mock("../use-os-palette-domain-search", async importOriginal => ({
   useOsPaletteDomainSearch: () => harness.sections,
 }));
 
-import { PALETTE_VIEWS } from "../../lib/palette-view-registry";
+import { paletteViewDefinition } from "../../lib/palette-view-registry";
 import { useOsPaletteDomainView } from "../use-os-palette-domain-view";
 
 function loopsView() {
   const { result } = renderHook(() =>
-    useOsPaletteDomainView(PALETTE_VIEWS.loops!, {
+    useOsPaletteDomainView(paletteViewDefinition("loops", "en")!, {
       query: "",
       onDismiss: vi.fn(),
       openDomainRow: vi.fn(),

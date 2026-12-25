@@ -4,9 +4,9 @@ area: LP
 title: Loop run views keep a labeled trail back to the catalog
 persona: Marina
 journey: J-03
-expected: The Loops window head on `/loop-runs` is a drill-in trail `Loops › Runs` (back and the Loops crumb open `/loops`). Opening a run keeps `Runs` in the trail (`Loops › Runs › {loop} › Run from {age}`); Compare inserts the run id as a parent and leaves `Compare` as the leaf. A deep link to `/loop-runs` still shows the trail. The catalog itself stays inventory chrome with no breadcrumb.
+expected: The Loops window head on `/loop-runs` is a drill-in trail `Loops › Runs` (back and the Loops crumb open `/loops`). Opening a run keeps `Runs` in the trail (`Loops › Runs › {loop} › Run from {age}`); Compare inserts the run, with the same name, as a parent and leaves `Compare` as the leaf. Until the run loads, its name is `Run`, never an id. A deep link to `/loop-runs` still shows the trail. The catalog itself stays inventory chrome with no breadcrumb.
 entry_points: web /loop-runs; web /loop-runs/$runId; web /loop-runs/$runId/diff; web /loops
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20261005-loop-breadcrumb-history-overrides-parent
 fix_status: fixed
 retest_status: pass
@@ -32,3 +32,7 @@ The nine-frame loops-trail-marina recording is closed; receipts and screenshots 
 docs/qa/evidence/2026-10-02-untested/loops-trail-marina-*.
 
 2026-10-05 functional replay: Marina's fresh touch replay confirms Compare/run/hidden Runs/catalog parents and direct-link Back navigation, followed by reload and independent window-manager revision 398. Evidence: loops-trail-marina-verified-parent-chain.json, loops-trail-marina-verified-deep-links.json and loops-trail-final-window-uds.json. Delivery gate passed; fix commit: acbeed2ec31a6d7c2f97fc82d00e0271d904ad70.
+
+QA impact 2026-12-24: the head names the run by when it started, also as the parent on Compare. The run
+id stays in About. Below 448px of window width the parent names are hidden, and Back leads to them.
+Not walked.

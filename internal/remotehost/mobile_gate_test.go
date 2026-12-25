@@ -1,0 +1,288 @@
+package remotehost
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+)
+
+// Invariant: a mobile remote session reaches only the operations and request fields in
+// MobileOperations, the device kind comes from the applied snapshot with a missing kind read
+// as mobile, and a principal of any other kind is never checked (Safety Invariant 3).
+// Owning layer: remotehost mobile operation gate (AdmitMobile, snapshotDeviceKind).
+func TestAdmitMobile(t *testing.T) {
+	t.Parallel()
+
+	phone := Principal{Kind: remoteproto.DeviceKindMobile}
+	desktop := Principal{Kind: remoteproto.DeviceKindDesktop}
+	const session = "/api/workspaces/:workspace_id/sessions/:session_id"
+
+	t.Run("Should admit every listed operation with its allowlisted fields", func(t *testing.T) {
+		t.Parallel()
+		// UT-011.
+		for _, op := range MobileOperations {
+			if err := AdmitMobile(phone, op.Method, op.Route, mobileGateQuery(op), mobileGateBody(op)); err != nil {
+				t.Fatalf("AdmitMobile(%s %s) error = %v, want nil", op.Method, op.Route, err)
+			}
+		}
+	})
+
+	t.Run("Should refuse operations outside the mobile operation set", func(t *testing.T) {
+		t.Parallel()
+		// UT-011.
+		refused := []struct{ method, route string }{
+			{http.MethodPost, "/api/tools/:id/invoke"},
+			{http.MethodGet, "/api/terminals"},
+			{http.MethodGet, "/api/settings"},
+			{http.MethodDelete, session + "/attachments/:attachment_id"},
+			{http.MethodGet, "/api/agents"},
+			// Decision D9 keeps these outside the management operations.
+			{http.MethodGet, session + "/files"},
+			{http.MethodGet, session + "/files/entries"},
+			{http.MethodGet, session + "/files/content"},
+			{http.MethodGet, session + "/files/raw/*path"},
+			{http.MethodGet, session + "/changes/contents"},
+			{http.MethodGet, session + "/changes/bases"},
+			{http.MethodPost, session + "/worktree-fork"},
+			{http.MethodPost, "/api/session-labels/edits"},
+			{http.MethodGet, "/api/sessions/search"},
+			{http.MethodGet, "/api/sessions/search/preview"},
+			{http.MethodGet, "/api/sessions/search/index"},
+			{http.MethodPost, "/api/sessions/search/index/rebuild"},
+			{http.MethodGet, "/api/model-catalog/*catalog_path"},
+			{http.MethodPost, "/api/model-catalog/*catalog_path"},
+		}
+		for _, tc := range refused {
+			err := AdmitMobile(phone, tc.method, tc.route, nil, nil)
+			if !errors.Is(err, ErrOperationNotAllowedForDeviceKind) {
+				t.Fatalf("AdmitMobile(%s %s) error = %v, want operation_not_allowed_for_device_kind",
+					tc.method, tc.route, err)
+			}
+		}
+	})
+
+	t.Run("Should refuse fields outside the operation allowlist", func(t *testing.T) {
+		t.Parallel()
+		// UT-011.
+		cases := []struct {
+			name, method, route, body, field string
+		}{
+			{"prompt runtime", http.MethodPost, session + "/prompt",
+				`{"message":"hi","runtime":{"provider":"codex"}}`, "runtime"},
+			{
+				"prompt supersede",
+				http.MethodPost,
+				session + "/prompt",
+				`{"message":"hi","supersede":true}`,
+				"supersede",
+			},
+			{"prompt file attachment", http.MethodPost, session + "/prompt",
+				`{"message":"hi","attachments":[{"id":"att_1","kind":"file"}]}`, "attachments"},
+			{"create scope", http.MethodPost, "/api/sessions", `{"workspace":"ws_1","scope":"user"}`, "scope"},
+			{"create workspace path", http.MethodPost, "/api/sessions",
+				`{"workspace":"ws_1","workspace_path":"/tmp"}`, "workspace_path"},
+			{"create worktree", http.MethodPost, "/api/sessions", `{"workspace":"ws_1","worktree":"wt_1"}`, "worktree"},
+			{"create parent", http.MethodPost, "/api/sessions",
+				`{"workspace":"ws_1","parent_session_id":"sess_1"}`, "parent_session_id"},
+			{"unknown approve field", http.MethodPost, session + "/approve",
+				`{"request_id":"perm_1","decision":"allow-once","extra":1}`, "extra"},
+			{"runtime ACP options", http.MethodPut, session + "/runtime",
+				`{"expected_revision":0,"runtime":{"provider":"codex","acp_options":[]}}`, "runtime.acp_options"},
+			{"rename folder", http.MethodPatch, session, `{"name":"n","folder_id":"f"}`, "folder_id"},
+			{"fork worktree", http.MethodPost, session + "/fork", `{"message_id":"m","worktree":"w"}`, "worktree"},
+			{"body on a pin", http.MethodPost, session + "/pin", `{"position":1}`, "position"},
+			{"body on a delete", http.MethodDelete, session, `{"force":true}`, "force"},
+			{"case variant of an allowed field", http.MethodPost, session + "/approve",
+				`{"request_id":"perm_1","Decision":"allow-once"}`, "Decision"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				failure := DescribeError(AdmitMobile(phone, tc.method, tc.route, nil, []byte(tc.body)))
+				if failure.Code != "field_not_allowed_for_device_kind" || failure.Details["field"] != tc.field {
+					t.Fatalf("AdmitMobile() = %s field %q, want field_not_allowed_for_device_kind field %q",
+						failure.Code, failure.Details["field"], tc.field)
+				}
+				if failure.Status != http.StatusForbidden {
+					t.Fatalf("AdmitMobile() status = %d, want 403", failure.Status)
+				}
+			})
+		}
+	})
+
+	t.Run("Should limit the query of a management or mutating operation", func(t *testing.T) {
+		t.Parallel()
+		// UT-011. Another profile, another commit, and a revealed secret stay on the computer.
+		for _, tc := range []struct {
+			method, route, query, field string
+		}{
+			{http.MethodPost, session + "/pin", "profile=work", "profile"},
+			{http.MethodDelete, session, "all_profiles=true", "all_profiles"},
+			{http.MethodGet, "/api/session-labels", "archived=true", "archived"},
+			{http.MethodGet, session + "/changes", "scope=session&base=main", "base"},
+			{http.MethodGet, session + "/changes/patches", "revision=r&path=a&reveal=true", "reveal"},
+			{http.MethodGet, "/api/mobile/runtime-options", "workspace_id=ws_1", "workspace_id"},
+			{http.MethodPost, "/api/sessions", "profile=work", "profile"},
+			{http.MethodPost, session + "/prompt", "profile=work", "profile"},
+			{http.MethodPost, session + "/stop", "profile=work", "profile"},
+			{http.MethodPost, session + "/mark-seen", "all_profiles=true", "all_profiles"},
+			{http.MethodPost, session + "/attachments", "profile=work", "profile"},
+			{http.MethodPost, "/api/notifications/attention/acknowledge", "receipt_profile=work", "receipt_profile"},
+		} {
+			query, err := url.ParseQuery(tc.query)
+			if err != nil {
+				t.Fatalf("ParseQuery(%q) error = %v", tc.query, err)
+			}
+			failure := DescribeError(AdmitMobile(phone, tc.method, tc.route, query, nil))
+			if failure.Status != http.StatusForbidden || failure.Code != "field_not_allowed_for_device_kind" ||
+				failure.Details["field"] != tc.field {
+				t.Fatalf("AdmitMobile(%s %s?%s) = %d %s field %q, want 403 for %q", tc.method, tc.route, tc.query,
+					failure.Status, failure.Code, failure.Details["field"], tc.field)
+			}
+		}
+	})
+
+	t.Run("Should keep the query of the reads before the management set", func(t *testing.T) {
+		t.Parallel()
+		// UT-011. The picker reads the agents of one workspace.
+		query := url.Values{"workspace_id": {"ws_1"}}
+		if err := AdmitMobile(phone, http.MethodGet, "/api/mobile/session-options", query, nil); err != nil {
+			t.Fatalf("AdmitMobile(session-options with a workspace) error = %v, want nil", err)
+		}
+	})
+
+	t.Run("Should refuse a body that is not one object without repeated names", func(t *testing.T) {
+		t.Parallel()
+		// UT-011. A duplicate key must not hide a refused value from the gate.
+		for _, tc := range []struct{ method, route, body string }{
+			{http.MethodPost, session + "/prompt", `{"message":"hi","message":"again"}`},
+			{http.MethodPut, session + "/runtime", `{"runtime":{"provider":"codex","provider":"claude"}}`},
+			// A nested allowlist accepts an object only.
+			{http.MethodPut, session + "/runtime", `{"runtime":null}`},
+			{http.MethodPut, session + "/runtime", `{"runtime":["codex"]}`},
+		} {
+			failure := DescribeError(AdmitMobile(phone, tc.method, tc.route, nil, []byte(tc.body)))
+			if failure.Status != http.StatusBadRequest {
+				t.Fatalf("AdmitMobile(%s) = %d %s, want 400", tc.body, failure.Status, failure.Code)
+			}
+		}
+	})
+
+	t.Run("Should never check a principal that is not mobile", func(t *testing.T) {
+		t.Parallel()
+		// UT-011.
+		body := []byte(`{"message":"hi","runtime":{"provider":"codex"}}`)
+		if err := AdmitMobile(desktop, http.MethodPost, session+"/prompt", nil, body); err != nil {
+			t.Fatalf("AdmitMobile(desktop prompt) error = %v, want nil", err)
+		}
+		if err := AdmitMobile(desktop, http.MethodPost, "/api/tools/:id/invoke", nil, nil); err != nil {
+			t.Fatalf("AdmitMobile(desktop tool) error = %v, want nil", err)
+		}
+	})
+
+	t.Run("Should read a missing or empty snapshot kind as mobile", func(t *testing.T) {
+		t.Parallel()
+		// UT-011. A released cloud sends no kind; the computer fails closed.
+		snapshot := remoteproto.SecuritySnapshot{Devices: []remoteproto.SnapshotDevice{
+			{DeviceID: "dev_desktop", Kind: remoteproto.DeviceKindDesktop},
+			{DeviceID: "dev_legacy"},
+		}}
+		cases := map[remoteproto.DeviceID]remoteproto.DeviceKind{
+			"dev_desktop": remoteproto.DeviceKindDesktop,
+			"dev_legacy":  remoteproto.DeviceKindMobile,
+			"dev_missing": remoteproto.DeviceKindMobile,
+		}
+		for id, want := range cases {
+			if got := snapshotDeviceKind(snapshot, id); got != want {
+				t.Fatalf("snapshotDeviceKind(%s) = %q, want %q", id, got, want)
+			}
+		}
+	})
+}
+
+// Invariant: a mobile principal is admitted only while the last access confirmation is at
+// most five minutes old; other kinds ignore the confirmation age (Safety Invariant 7).
+// Owning layer: remotehost freshness gate (accessFresh).
+func TestMobileAccessFreshness(t *testing.T) {
+	t.Parallel()
+
+	confirmed := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		kind remoteproto.DeviceKind
+		at   time.Time
+		age  time.Duration
+		want error
+	}{
+		{
+			"Should admit a phone at 4 min 59 s",
+			remoteproto.DeviceKindMobile,
+			confirmed,
+			4*time.Minute + 59*time.Second,
+			nil,
+		},
+		{"Should refuse a phone at 5 min 1 s", remoteproto.DeviceKindMobile, confirmed,
+			5*time.Minute + time.Second, ErrAccessUnconfirmed},
+		{
+			"Should refuse a phone before any confirmation",
+			remoteproto.DeviceKindMobile,
+			time.Time{},
+			0,
+			ErrAccessUnconfirmed,
+		},
+		{
+			"Should admit a phone when the caller read the clock before the confirmation",
+			remoteproto.DeviceKindMobile,
+			confirmed,
+			-time.Second,
+			nil,
+		},
+		{"Should refuse a phone after the clock moved far back", remoteproto.DeviceKindMobile, confirmed,
+			-5*time.Minute - time.Second, ErrAccessUnconfirmed},
+		{"Should admit a desktop at any age", remoteproto.DeviceKindDesktop, confirmed, 48 * time.Hour, nil},
+		{"Should admit a desktop before any confirmation", remoteproto.DeviceKindDesktop, time.Time{}, 0, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// UT-012.
+			now := confirmed.Add(tc.age)
+			if err := accessFresh(tc.kind, tc.at, now); !errors.Is(err, tc.want) {
+				t.Fatalf("accessFresh(%s, age %s) error = %v, want %v", tc.kind, tc.age, err, tc.want)
+			}
+		})
+	}
+}
+
+// mobileGateQuery sets every allowlisted query parameter of one operation.
+func mobileGateQuery(op MobileOperation) url.Values {
+	query := url.Values{}
+	for _, name := range op.Query {
+		query.Set(name, "value")
+	}
+	return query
+}
+
+// mobileGateBody builds a request body that sets every allowlisted field of one operation.
+func mobileGateBody(op MobileOperation) []byte {
+	if op.Fields == nil || op.Upload {
+		return nil
+	}
+	members := make([]string, 0, len(op.Fields))
+	for _, field := range op.Fields {
+		value := `"value"`
+		if nested := op.Nested[field]; len(nested) > 0 {
+			value = `{"` + strings.Join(nested, `":"value","`) + `":"value"}`
+		}
+		if field == "attachments" {
+			value = `[{"id":"att_1","kind":"image"}]`
+		}
+		members = append(members, `"`+field+`":`+value)
+	}
+	return []byte("{" + strings.Join(members, ",") + "}")
+}

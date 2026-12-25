@@ -1,0 +1,139 @@
+---
+title: Publique uma extensão
+description: Distribua uma extensão pelo GitHub Releases ou por um repositório Git sem exigir aprovação em catálogo ou pull request no CompozyOS.
+---
+
+Para publicar uma extensão, basta ter um repositório. Você não precisa abrir um pull request em `compozy/compozy` nem participar do catálogo selecionado.
+
+```bash
+compozy extension build
+compozy extension publish ./dist/gen-<hash> --repository acme/hello --tag v0.1.0
+```
+
+Qualquer pessoa poderá instalar a extensão.
+
+```bash
+compozy extension install github:acme/hello@v0.1.0
+```
+
+## Antes de publicar
+
+Publique uma **geração imutável**. Nunca publique o diretório de origem. Use `build` para criar a geração.
+
+```bash
+compozy extension build
+```
+
+```json
+{
+  "name": "hello",
+  "generation_hash": "cc1358b134cbf3394c562604dc17ad10b41c5478d32f01d3acb4c1f7e61b6b13",
+  "generation_dir": "/work/hello/dist/gen-cc1358…",
+  "manifest_path": "/work/hello/dist/gen-cc1358…/extension.toml"
+}
+```
+
+Depois, confira o que aparece durante a instalação.
+
+```bash
+compozy extension validate ./dist/gen-cc1358… -o json
+```
+
+Corrija todos os problemas do tipo `error`. Os avisos são orientações. O operador terá de aceitar exatamente as `consent_areas` do relatório. Se elas excederem as necessidades da extensão, restrinja [`permissions.requires`](/docs/extensions/permissions) antes da publicação.
+
+Respeite o limite das origens publicadas. Extensões instaladas de `curated`, `github` ou `git` usam o nível do Marketplace, com permissões limitadas a `logs.read`, `observe.read`, `session.read`, `skills.read` e `tool.read`. Na concessão, o CompozyOS descarta qualquer outra permissão e registra um diagnóstico.
+
+## Publique no GitHub Releases
+
+```bash
+export GITHUB_TOKEN=<token with repo scope>
+compozy extension publish ./dist/gen-<hash> --repository acme/hello --tag v0.1.0
+```
+
+| Flag           | Obrigatória | Significado                                               |
+| -------------- | ----------- | --------------------------------------------------------- |
+| `--repository` | sim         | `owner/name`.                                             |
+| `--tag`        | sim         | Tag do release. Por convenção, use a versão do manifesto. |
+| `--draft`      | não         | Criar ou atualizar um rascunho de release.                |
+
+O argumento que indica o diretório da geração usa o diretório de trabalho por padrão.
+
+`publish` compacta a geração em `<name>-<tag>.tar.gz`, calcula o SHA-256 e envia o pacote e o arquivo auxiliar `<asset>.sha256` ao release. O resultado identifica os três.
+
+```json
+{
+  "release_url": "https://github.com/acme/hello/releases/tag/v0.1.0",
+  "asset_url": "https://github.com/acme/hello/releases/download/v0.1.0/hello-v0.1.0.tar.gz",
+  "digest_sha256": "6f1c…"
+}
+```
+
+<OperatorNote label="As credenciais nunca fazem parte do payload">
+  A CLI lê `GITHUB_TOKEN` do ambiente do próprio processo. A ferramenta
+  `compozy__extensions_publish` para agentes resolve `env:GITHUB_TOKEN` e depois
+  `vault:github/publish` **dentro do daemon**. Ela registra o valor para ocultação. Nenhuma
+  interface aceita um campo de credencial. Se a resolução falhar, nenhum arquivo será enviado.
+</OperatorNote>
+
+A publicação envia credenciais por HTTPS, inclusive para endpoints personalizados da API do GitHub. Para registros locais, o HTTP também funciona na origem e porta configuradas exatamente para `127.0.0.1`, `::1` ou `localhost`. Outros endpoints HTTP falham antes de qualquer solicitação e pedem HTTPS. A publicação nunca prossegue silenciosamente sem a credencial. Redirecionamentos para outras origens não recebem credenciais.
+
+`publish` é um comando local da CLI e uma ferramenta nativa. Não há rota HTTP ou UDS.
+
+## O que o arquivo auxiliar de resumo verifica
+
+Quando um release inclui `<asset>.sha256`, o instalador compara o pacote baixado com esse arquivo antes da extração e registra `digest_matched` na procedência.
+
+Essa verificação comprova apenas a **integridade**. Um arquivo correspondente nunca eleva o nível do registro acima de `unverified`, nunca define `checksum_verified` e não dispensa o consentimento na instalação. Se os valores divergirem, a instalação para antes de gravar no registro. Não há opção para ignorar a verificação.
+
+`checksum_verified` continua exclusivo das instalações pelo catálogo selecionado. Nesse caso, o feed fixa o resumo independentemente do publicador.
+
+## Publique com Git
+
+Esse fluxo dispensa a criação de um release e o uso de tokens.
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+A instalação usa um clone superficial na referência indicada.
+
+```bash
+compozy extension install git:https://github.com/acme/hello@v0.1.0
+```
+
+O repositório deve conter uma geração compilada. Faça commit de `dist/gen-<hash>/` ou use a própria geração como raiz do repositório. As URLs de origem Git devem usar HTTPS e resolver apenas para endereços públicos. Não podem conter credenciais, consultas ou fragmentos. O daemon valida cada resposta DNS e fixa os endereços aprovados. Para o clone, desativa redirecionamentos, proxies, auxiliares de credenciais e hooks do repositório. Use Git 2.37 ou posterior. Se o executável estiver ausente, o erro será `extension_git_unavailable`. Uma versão anterior retorna `extension_git_version_unsupported`.
+
+## Distribua uma atualização
+
+Faça o build e publique uma nova tag para que os usuários possam instalar a atualização.
+
+```bash
+compozy extension build
+compozy extension publish ./dist/gen-<new-hash> --repository acme/hello --tag v0.2.0
+```
+
+```bash
+compozy extension update hello
+```
+
+A disponibilidade de atualizações aparece automaticamente. `compozy extension list` mostra a coluna `Update` e `compozy extension search` informa a versão remota sem exigir a flag `--check`. Atualizações em lote (`compozy extension update --all`) mostram o progresso de cada item e param na primeira falha. Os itens concluídos são preservados.
+
+## Facilite a descoberta
+
+A busca em várias origens consulta o catálogo selecionado e o GitHub.
+
+```bash
+compozy extension search notes --sources curated,github
+```
+
+Para consultar o GitHub, o daemon usa primeiro `GITHUB_TOKEN` do ambiente e depois o login do usuário do daemon em `gh auth token`. Se ambos estiverem ausentes, usa acesso anônimo. Execute `gh auth login` como esse usuário para aumentar o limite compartilhado de solicitações anônimas. Se uma origem estiver indisponível ou atingir o limite, a busca usa o cache ou omite os resultados dessa origem. A marca `sources_degraded` indica a limitação.
+
+O catálogo selecionado continua sendo um feed editorial separado com resumos fixados. A publicação é independente dele. Quem publica fora do catálogo fica sem o selo de nível `official`/`community`.
+
+## Veja também
+
+- [Instale extensões](/docs/extensions/install) — opções de instalação por origem.
+- [Permissões das extensões](/docs/extensions/permissions) — limite das origens publicadas.
+- [`compozy extension publish`](/docs/cli/extension/publish)
+- [`compozy extension install`](/docs/cli/extension/install)

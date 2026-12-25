@@ -68,9 +68,8 @@ func (m *Manager) normalizeEvent(session *Session, turnID string, event acp.Agen
 		if normalized.GoalPromptMeta() == nil {
 			normalized = normalized.WithGoalPromptMeta(goalPromptMetaFromPromptMeta(session.CurrentPromptMeta()))
 		}
-		info := session.Info()
 		if strings.TrimSpace(normalized.SessionID) == "" {
-			normalized.SessionID = info.ACPSessionID
+			normalized.SessionID = session.currentACPSessionID()
 		}
 	}
 	return normalized
@@ -177,6 +176,9 @@ func (m *Manager) recordEventWithWriter(
 	}
 
 	m.publishNativeSubagentEvent(ctx, session, persisted, event)
+	if event.Type == acp.EventTypeDone || event.Type == acp.EventTypeError || event.Type == EventTypeSessionStopped {
+		m.recordCaseTurnCompletion(ctx, session.ID, event.TurnID)
+	}
 	m.dispatchEventPostRecord(ctx, session, event, payload, persisted.Sequence)
 	m.dispatchSessionMessagePersisted(ctx, session, event, persisted, payload)
 	m.publishSessionEvent(ctx, session, persisted)
@@ -204,7 +206,7 @@ func (m *Manager) commitRecordedAgentEvent(
 			ID:        strings.TrimSpace(event.EventIDValue()),
 			TurnID:    event.TurnID,
 			Type:      event.Type,
-			AgentName: session.Info().AgentName,
+			AgentName: session.currentAgentName(),
 			Content:   payload,
 			Timestamp: event.Timestamp,
 		})
@@ -288,7 +290,7 @@ func (m *Manager) recordPromptInputWithAuthoredText(
 	m.dispatchEventPreRecord(ctx, session, event, payload)
 	candidate := store.SessionEvent{
 		ID: persistedEventID, TurnID: event.TurnID, Type: event.Type,
-		AgentName: session.Info().AgentName, Content: payload, Timestamp: event.Timestamp,
+		AgentName: session.currentAgentName(), Content: payload, Timestamp: event.Timestamp,
 	}
 	var persisted store.SessionEvent
 	inserted := true

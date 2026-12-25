@@ -1,23 +1,30 @@
 import { useSelector } from "@xstate/store-react";
-import { lazy, Suspense } from "react";
 
+import { deferComponent } from "@/lib/defer-component";
+import type { AgentCreateScreenProps } from "@/systems/agent";
+
+import { useOpenedOnce } from "../hooks/use-opened-once";
 import { cmdPaletteExecutionStore } from "../stores/cmd-palette-execution-store";
 import type { OsAboutDialogProps } from "./os-about-dialog";
 import type { OsCommandPaletteProps } from "./os-command-palette";
 import type { OsShortcutsDialogProps } from "./os-shortcuts-dialog";
 import type { OsWorkspacesOverviewProps } from "./os-workspaces-overview";
+import { ShellOverlayBoundary } from "./shell-overlay-boundary";
 
-const LazyOsAboutDialog = lazy(() =>
-  import("./os-about-dialog").then(module => ({ default: module.OsAboutDialog }))
+const DeferredAgentCreateScreen = deferComponent(() =>
+  import("@/systems/agent/components/agent-create-screen").then(module => module.AgentCreateScreen)
 );
-const LazyOsCommandPalette = lazy(() =>
-  import("./os-command-palette").then(module => ({ default: module.OsCommandPalette }))
+const DeferredOsAboutDialog = deferComponent(() =>
+  import("./os-about-dialog").then(module => module.OsAboutDialog)
 );
-const LazyOsShortcutsDialog = lazy(() =>
-  import("./os-shortcuts-dialog").then(module => ({ default: module.OsShortcutsDialog }))
+const DeferredOsCommandPalette = deferComponent(() =>
+  import("./os-command-palette").then(module => module.OsCommandPalette)
 );
-const LazyOsWorkspacesOverview = lazy(() =>
-  import("./os-workspaces-overview").then(module => ({ default: module.OsWorkspacesOverview }))
+const DeferredOsShortcutsDialog = deferComponent(() =>
+  import("./os-shortcuts-dialog").then(module => module.OsShortcutsDialog)
+);
+const DeferredOsWorkspacesOverview = deferComponent(() =>
+  import("./os-workspaces-overview").then(module => module.OsWorkspacesOverview)
 );
 
 export function DesktopCommandPaletteHost(props: OsCommandPaletteProps) {
@@ -27,35 +34,45 @@ export function DesktopCommandPaletteHost(props: OsCommandPaletteProps) {
   );
   if (!props.open && !hasExecution) return null;
   return (
-    <Suspense fallback={null}>
-      <LazyOsCommandPalette {...props} />
-    </Suspense>
+    <ShellOverlayBoundary open={props.open} onClose={() => props.onOpenChange(false)}>
+      <DeferredOsCommandPalette {...props} />
+    </ShellOverlayBoundary>
   );
 }
 
 export function DesktopShortcutsDialogHost(props: OsShortcutsDialogProps) {
   if (!props.open) return null;
   return (
-    <Suspense fallback={null}>
-      <LazyOsShortcutsDialog {...props} />
-    </Suspense>
+    <ShellOverlayBoundary onClose={() => props.onOpenChange(false)}>
+      <DeferredOsShortcutsDialog {...props} />
+    </ShellOverlayBoundary>
   );
 }
 
 export function DesktopAboutDialogHost(props: OsAboutDialogProps) {
   if (!props.open) return null;
   return (
-    <Suspense fallback={null}>
-      <LazyOsAboutDialog {...props} />
-    </Suspense>
+    <ShellOverlayBoundary onClose={() => props.onOpenChange(false)}>
+      <DeferredOsAboutDialog {...props} />
+    </ShellOverlayBoundary>
   );
 }
 
 export function DesktopWorkspacesOverviewHost(props: OsWorkspacesOverviewProps) {
   if (!props.open) return null;
   return (
-    <Suspense fallback={null}>
-      <LazyOsWorkspacesOverview {...props} />
-    </Suspense>
+    <ShellOverlayBoundary onClose={() => props.onOpenChange(false)}>
+      <DeferredOsWorkspacesOverview {...props} />
+    </ShellOverlayBoundary>
+  );
+}
+
+export function DesktopAgentCreateHost(props: AgentCreateScreenProps) {
+  const opened = useOpenedOnce(props.open);
+  if (!opened) return null;
+  return (
+    <ShellOverlayBoundary open={props.open} onClose={() => props.onOpenChange(false)}>
+      <DeferredAgentCreateScreen {...props} />
+    </ShellOverlayBoundary>
   );
 }

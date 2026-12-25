@@ -1,10 +1,10 @@
 import { createContext, use } from "react";
 
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import {
   AgentIdentityCatalogContext,
   AgentIdentityScopeContext,
-  humanizeAgentSlug,
-} from "@/systems/agent/identity-view";
+} from "@/systems/agent/lib/agent-identity-context";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 
 /** What the Model filter lists: the providers and models the runtime selector lists. */
@@ -24,7 +24,7 @@ export const SessionListModelCatalogContext = createContext<(() => SessionListMo
 
 export function useSessionListModelCatalog(): SessionListModelCatalog {
   const useCatalog = use(SessionListModelCatalogContext);
-  if (!useCatalog) throw new Error("Model filters require a session list catalog");
+  if (!useCatalog) throw new Error("The model filter requires a catalog provider.");
   return useCatalog();
 }
 

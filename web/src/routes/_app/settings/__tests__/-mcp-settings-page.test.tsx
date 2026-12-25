@@ -160,7 +160,7 @@ describe("MCP Settings page", () => {
     });
 
     const selected = await screen.findByRole("button", { name: "Select linear" });
-    await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
+    await waitFor(() => expect(selected).toHaveAttribute("aria-expanded", "true"));
     await user.click(screen.getByRole("button", { name: "Reauthorize linear" }));
     await waitFor(() =>
       expect(begins).toEqual([
@@ -190,9 +190,10 @@ describe("MCP Settings page", () => {
     });
 
     const selected = await screen.findByRole("button", { name: "Select github from github" });
-    await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
-    expect(screen.getByRole("button", { name: "Select github" })).not.toHaveAttribute(
-      "aria-current"
+    await waitFor(() => expect(selected).toHaveAttribute("aria-expanded", "true"));
+    expect(screen.getByRole("button", { name: "Select github" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
     );
     expect(screen.getByLabelText("Search MCP servers")).toHaveValue("github");
     expect(
@@ -200,6 +201,37 @@ describe("MCP Settings page", () => {
         name: "Reauthorize github from github",
       })
     ).toBeVisible();
+
+    // The operator can close the row of the notice, and the notice does not open it again.
+    await userEvent.click(selected);
+    expect(selected).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: "github" })).not.toBeInTheDocument();
+  });
+
+  it("Should open the detail of one server at a time and close it from the same name", async () => {
+    const user = userEvent.setup();
+    await openSettings();
+    const manual = screen.getByRole("button", { name: "Select github" });
+    const extension = screen.getByRole("button", { name: "Select github from github" });
+    expect(screen.queryByRole("region", { name: "github" })).not.toBeInTheDocument();
+
+    await user.click(manual);
+    expect(manual).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(screen.getByRole("region", { name: "github" })).getByRole("button", { name: "Delete" })
+    ).toBeVisible();
+
+    await user.click(extension);
+    expect(manual).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(screen.getByRole("region", { name: "github" })).queryByRole("button", {
+        name: "Delete",
+      })
+    ).not.toBeInTheDocument();
+
+    await user.click(extension);
+    expect(extension).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: "github" })).not.toBeInTheDocument();
   });
 
   it("Should turn off only the selected owner and show the saved state", async () => {
@@ -282,9 +314,9 @@ describe("MCP Settings page", () => {
     await openSettings();
     expect(screen.getByRole("button", { name: "Select github" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Select github from github" }));
-    expect(screen.getByTestId("settings-page-mcp-selection-provenance")).toHaveTextContent(
-      "agents see it as github.github"
-    );
+    expect(
+      screen.getByTestId(`${mcpServerRowTestId(definitions[1]!)}-runtime-name`)
+    ).toHaveTextContent("github.github");
     expect(screen.queryByTestId("settings-page-mcp-selection-delete")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit github from github" }));
     const dialog = await screen.findByRole("dialog", { name: "Set up github" });
@@ -698,6 +730,7 @@ describe("MCP Settings page", () => {
           scope: "workspace",
           workspace_id: "ws-platform",
           args: ["-y", "@modelcontextprotocol/server-github", "--root", "/work/my repo"],
+          launch: { folder: "/work/platform", home: "operator", home_folder: "/home/operator" },
           callable_in_sessions: false,
           approval: { required: true, state: "waiting", definition_digest: "sha256:seen" },
           definition_source: "/work/platform/.mcp.json",
@@ -733,6 +766,15 @@ describe("MCP Settings page", () => {
       expect(within(review).getByTestId("mcp-allow-panel-launch")).toHaveTextContent(
         "npx -y @modelcontextprotocol/server-github --root '/work/my repo'"
       );
+      expect(within(review).getByTestId("mcp-allow-panel-folder")).toHaveTextContent(
+        "/work/platform"
+      );
+      expect(within(review).getByTestId("mcp-allow-panel-home")).toHaveTextContent(
+        "Your home folder"
+      );
+      expect(within(review).getByTestId("mcp-allow-panel-home-folder")).toHaveTextContent(
+        "/home/operator"
+      );
       expect(review).toHaveTextContent("Added by .mcp.json in this project");
       expect(within(review).getByTestId("mcp-allow-panel-source")).toHaveTextContent(
         "/work/platform/.mcp.json"
@@ -767,7 +809,8 @@ describe("MCP Settings page", () => {
           ...broken,
           runtime_status: {
             ...broken.runtime_status!,
-            diagnostic: "spawn npx ENOENT again",
+            failure_class: "response_too_large",
+            diagnostic: "Response exceeds the size limit",
           },
         },
         {
@@ -807,6 +850,9 @@ describe("MCP Settings page", () => {
       expect(await within(panel).findByTestId("mcp-issue-panel-still")).toHaveTextContent(
         "Still not working after the check."
       );
+      expect(within(panel).queryByText(/its key is set/)).toBeNull();
+      expect(within(panel).queryByText(/its command runs/)).toBeNull();
+      expect(within(panel).getByText(/number of tools/)).toBeVisible();
       expect(checks[0]?.pathname).toMatch(/\/api\/settings\/mcp-servers\/github\/check$/);
       expect(checks[0]?.searchParams.get("scope")).toBe(broken.scope);
 

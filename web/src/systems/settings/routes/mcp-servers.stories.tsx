@@ -112,7 +112,7 @@ export const ToolbarHelp: Story = {
   },
 };
 
-/** Selecting a name picks that exact definition; the strip offers Delete for manual rows only. */
+/** A name opens the detail of that exact definition; it offers Delete for manual rows only. */
 export const SelectedManualRow: Story = {
   args: {},
   tags: ["play-fn"],
@@ -143,7 +143,7 @@ export const RemoveServer: Story = {
   },
 };
 
-/** An extension-provided row selected: no Delete — the server leaves with its extension. */
+/** An extension-provided row opened: no Delete — the server leaves with its extension. */
 export const SelectedExtensionRow: Story = {
   args: {},
   tags: ["play-fn"],
@@ -182,7 +182,7 @@ const endedSignInCollection = {
 
 /**
  * A sign-in notice (bell row or desktop notification) opened the page: its exact server is
- * selected with Reauthorize, and the search narrows the list to its name.
+ * open with Reauthorize, and the search narrows the list to its name.
  */
 export const SignInNoticeTarget: Story = {
   args: {},

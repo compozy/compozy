@@ -196,6 +196,47 @@ export const InspectGeminiVertex: Story = {
   render: () => <Harness initialState={{ mode: "inspect", entry: vertexGeminiFixture }} />,
 };
 
+/** The managed adapter has a newer release and a previous version to return to. */
+export const InspectManagedAdapter: Story = {
+  args: {},
+  parameters: {
+    msw: {
+      handlers: [
+        compozyApiMock.get("/api/providers/{provider_id}", () =>
+          HttpResponse.json({
+            name: "claude",
+            default: true,
+            enabled: true,
+            reviewer_mode: "",
+            auth_status: {
+              mode: "native_cli",
+              env_policy: "filtered",
+              home_policy: "operator",
+              state: "authenticated",
+              login: { configured: true, presence: "present" },
+            },
+            adapter: {
+              package: "@agentclientprotocol/claude-agent-acp",
+              state: "update_available",
+              installed_version: "1.2.0",
+              previous_version: "1.1.0",
+              available_version: "1.3.0",
+              baseline_version: "1.0.0",
+              auto_update: true,
+              held: false,
+              last_check_at: "2026-04-17T18:10:00Z",
+              can_update: true,
+              can_roll_back: true,
+            },
+          })
+        ),
+        ...freshHandlers,
+      ],
+    },
+  },
+  render: () => <Harness initialState={{ mode: "inspect", entry: claude }} />,
+};
+
 export const InspectUnconfigured: Story = {
   args: {},
   render: () => <Harness initialState={{ mode: "inspect", entry: openrouter }} />,

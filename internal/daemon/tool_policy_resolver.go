@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -64,6 +65,7 @@ type nativeToolPolicyResolver struct {
 	approvalProjection       mcpProjectionGrantReader
 	instanceCallers          agentinstance.CallerReader
 	cfg                      *compozyconfig.Config
+	activeConfig             func() *compozyconfig.Config // Overrides cfg when the daemon can apply a new one.
 	sessions                 nativeToolPolicySessionReader
 	workspaceResolver        nativeToolPolicyWorkspaceResolver
 	profileNames             session.ProfileNameResolver
@@ -124,6 +126,7 @@ func newNativeToolPolicyResolverForBoot(state *bootState) (*nativeToolPolicyReso
 	if grants, ok := state.registry.(store.SessionToolGrantStore); ok {
 		resolver.toolGrants = grants
 	}
+	resolver.activeConfig = state.currentConfig
 	resolver.readFence = state.sessionMCPReadFence
 	resolver.heartbeatCatalogRevision = state.heartbeatCatalog.Revision
 	if provider, ok := state.registry.(instanceRepositoryProvider); ok {
@@ -145,17 +148,17 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	if info != nil {
 		resolvedScope = fillToolPolicyScopeFromSession(resolvedScope, info)
 	}
+	shell, err := r.sessionInfo(ctx, resolvedScope.ShellSessionID)
+	if err != nil {
+		return toolspkg.PolicyInputs{}, err
+	}
 	resolvedWorkspace, cfg, err := r.resolveWorkspaceConfig(ctx, resolvedScope)
 	if err != nil {
 		return toolspkg.PolicyInputs{}, err
 	}
-	inputs, err := nativeToolPolicyInputs(cfg)
+	inputs, err := r.configuredPolicyInputs(cfg)
 	if err != nil {
 		return toolspkg.PolicyInputs{}, err
-	}
-	inputs.ApprovalAvailable = r.approvalAvailable
-	if r.mcpResourceNames != nil {
-		inputs.MCPResourceNames = r.mcpResourceNames()
 	}
 	if err := r.applyScopedSourceGrants(ctx, &inputs, resolvedScope, resolvedWorkspace); err != nil {
 		return toolspkg.PolicyInputs{}, err
@@ -173,7 +176,7 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 		workspaceaccess.ActorKind(resolvedScope.ActorKind) != workspaceaccess.ActorDaemon {
 		if err := r.applyAgentToolPolicy(ctx, &inputs, resolvedScope.AgentName, resolvedWorkspace, cfg); err != nil {
 			if retainMissingAgentPolicy(&inputs, info, err) {
-				applySessionPermissionLevel(&inputs, info)
+				applySessionPermissionLevel(&inputs, info, shell)
 				return inputs, nil
 			}
 			return toolspkg.PolicyInputs{}, err
@@ -182,7 +185,7 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	if err := r.applyResolvedMCPReadAuthority(ctx, &inputs, info, resolvedScope, resolvedWorkspace, cfg); err != nil {
 		return inputs, err
 	}
-	applySessionPermissionLevel(&inputs, info)
+	applySessionPermissionLevel(&inputs, info, shell)
 	if info != nil && info.Type == session.SessionTypeTriage {
 		if err := r.resolveCheckInPolicy(ctx, &inputs, info, resolvedScope, resolvedWorkspace, cfg); err != nil {
 			return inputs, err
@@ -191,18 +194,16 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	return inputs, nil
 }
 
-// applySessionPermissionLevel decides native tools at the level the session
-// actually runs at, which the provider gate also uses: an always-on default, a
-// narrowed delegation, or a degraded auto. Without it an undeclared always-on
-// agent would run native tools at the global mode while its provider asks at
-// approve-edits. Triage keeps its read-only level.
-func applySessionPermissionLevel(inputs *toolspkg.PolicyInputs, info *session.Info) {
-	if info == nil || info.Type == session.SessionTypeTriage {
-		return
+func (r *nativeToolPolicyResolver) configuredPolicyInputs(cfg *compozyconfig.Config) (toolspkg.PolicyInputs, error) {
+	inputs, err := nativeToolPolicyInputs(cfg)
+	if err != nil {
+		return toolspkg.PolicyInputs{}, err
 	}
-	if mode := strings.TrimSpace(info.EffectivePermissions); mode != "" {
-		inputs.SystemPermissionMode = nativeToolPermissionMode(compozyconfig.PermissionMode(mode))
+	inputs.ApprovalAvailable = r.approvalAvailable
+	if r.mcpResourceNames != nil {
+		inputs.MCPResourceNames = r.mcpResourceNames()
 	}
+	return inputs, nil
 }
 
 func (r *nativeToolPolicyResolver) applyMCPSourceGrants(
@@ -344,18 +345,20 @@ func (r *nativeToolPolicyResolver) applyAgentToolPolicy(
 	if err != nil {
 		return err
 	}
-	resolvedAgent, err := cfg.ResolveAgent(agent)
-	if err != nil {
-		return fmt.Errorf("daemon: resolve agent tool policy %q: %w", agentName, err)
-	}
-	policy, err := resolvedAgentToolPolicy(resolvedAgent)
+	// Spawn authority can be evaluated before the session has a provider.
+	agent = cfg.ApplyAgentOverride(agent)
+	policy, err := agentToolPolicy(agent)
 	if err != nil {
 		return err
 	}
-	inputs.Agent = policy
-	if strings.TrimSpace(resolvedAgent.Permissions) != "" {
-		inputs.SystemPermissionMode = nativeToolPermissionMode(compozyconfig.PermissionMode(resolvedAgent.Permissions))
+	permissions := cmp.Or(compozyconfig.PermissionMode(strings.TrimSpace(agent.Permissions)), cfg.Permissions.Mode)
+	if permissions != "" {
+		if err := permissions.Validate("agent.permissions"); err != nil {
+			return fmt.Errorf("daemon: resolve agent tool policy %q: %w", agentName, err)
+		}
+		inputs.SystemPermissionMode = nativeToolPermissionMode(permissions)
 	}
+	inputs.Agent = policy
 	return nil
 }
 
@@ -379,33 +382,33 @@ func (r *nativeToolPolicyResolver) resolveAgent(
 	return agent, nil
 }
 
-func resolvedAgentToolPolicy(resolved compozyconfig.ResolvedAgent) (toolspkg.AgentToolPolicy, error) {
-	tools, err := toolspkg.ParseToolPatterns(resolved.Tools)
+func agentToolPolicy(agent compozyconfig.AgentDef) (toolspkg.AgentToolPolicy, error) {
+	tools, err := toolspkg.ParseToolPatterns(agent.Tools)
 	if err != nil {
-		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q tools: %w", resolved.Name, err)
+		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q tools: %w", agent.Name, err)
 	}
-	denyTools, err := toolspkg.ParseToolPatterns(resolved.DenyTools)
+	denyTools, err := toolspkg.ParseToolPatterns(agent.DenyTools)
 	if err != nil {
-		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q deny_tools: %w", resolved.Name, err)
+		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q deny_tools: %w", agent.Name, err)
 	}
-	toolsets, err := parseAgentToolsets(resolved)
+	toolsets, err := parseAgentToolsets(agent)
 	if err != nil {
 		return toolspkg.AgentToolPolicy{}, err
 	}
 	return toolspkg.AgentToolPolicy{
-		Enforced:  resolved.ToolPolicyEnforced,
+		Enforced:  len(agent.Tools) > 0 || len(agent.Toolsets) > 0,
 		Tools:     tools,
 		Toolsets:  toolsets,
 		DenyTools: denyTools,
 	}, nil
 }
 
-func parseAgentToolsets(resolved compozyconfig.ResolvedAgent) ([]toolspkg.ToolsetID, error) {
-	toolsets := make([]toolspkg.ToolsetID, 0, len(resolved.Toolsets))
-	for i, raw := range resolved.Toolsets {
+func parseAgentToolsets(agent compozyconfig.AgentDef) ([]toolspkg.ToolsetID, error) {
+	toolsets := make([]toolspkg.ToolsetID, 0, len(agent.Toolsets))
+	for i, raw := range agent.Toolsets {
 		id := toolspkg.ToolsetID(strings.TrimSpace(raw))
 		if err := id.Validate(); err != nil {
-			return nil, fmt.Errorf("daemon: agent %q toolsets[%d]: %w", resolved.Name, i, err)
+			return nil, fmt.Errorf("daemon: agent %q toolsets[%d]: %w", agent.Name, i, err)
 		}
 		toolsets = append(toolsets, id)
 	}

@@ -1,0 +1,49 @@
+---
+title: "compozy app-token"
+description: "Gerenciar tokens de acesso de apps"
+---
+
+## compozy app-token
+
+Gerenciar tokens de acesso de apps
+
+### Sinopse
+
+Gerencie tokens para apps com ou sem navegador pelo daemon local.
+
+Experimental na versão 0.4. Nomes e formatos podem mudar na versão 0.5 sem período de transição. Fixe a versão exata.
+
+### Opções
+
+```
+  -h, --help   ajuda para app-token
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                | Descrição                                                                   |
+| ------------------------------------------------------ | --------------------------------------------------------------------------- |
+| [compozy app-token create](/docs/cli/app-token/create) | Criar um token de app e mostrar o segredo uma única vez                     |
+| [compozy app-token list](/docs/cli/app-token/list)     | Listar tokens de apps sem revelar os segredos                               |
+| [compozy app-token revoke](/docs/cli/app-token/revoke) | Revogar um token de app e encerrar seus streams ativos                      |
+| [compozy app-token update](/docs/cli/app-token/update) | Atualizar o nome ou as origens de navegador permitidas para um token de app |

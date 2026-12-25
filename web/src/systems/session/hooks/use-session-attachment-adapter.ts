@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import type {
   Attachment,
   AttachmentAdapter,
@@ -10,7 +12,7 @@ import {
   SessionAttachmentApiError,
   uploadSessionAttachment,
 } from "../adapters/session-attachment-api";
-import { ATTACHMENT_ALLOWED_REASON, SESSION_ATTACHMENT_PART_NAME } from "../lib/attachment-kinds";
+import { attachmentAllowedReason, SESSION_ATTACHMENT_PART_NAME } from "../lib/attachment-kinds";
 import {
   releaseComposerDraftFile,
   retainComposerDraftUpload,
@@ -46,12 +48,14 @@ function pendingId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// The tile maps these stable upload states to the current display locale.
 function persistFailureMessage(error: unknown): string {
   if (error instanceof SessionAttachmentApiError) {
-    if (error.statusCode === 413) return "File exceeds the server upload limit";
-    if (error.statusCode === 415) return ATTACHMENT_ALLOWED_REASON;
+    if (error.statusCode === 413)
+      return m.session_actions_file_exceeds_the_server_upload_limit({}, { locale: "en" });
+    if (error.statusCode === 415) return attachmentAllowedReason();
   }
-  return "Couldn't save";
+  return m.session_actions_couldnt_save({}, { locale: "en" });
 }
 
 export class SessionAttachmentAdapter implements AttachmentAdapter {
@@ -169,7 +173,12 @@ export class SessionAttachmentAdapter implements AttachmentAdapter {
     }
     const uploaded = this.uploads.get(attachment.id);
     if (!uploaded) {
-      throw new Error(`Attachment "${attachment.name}" is not ready to send`);
+      throw new Error(
+        m.session_actions_attachment_name_is_not_ready_to_send(
+          { name: attachment.name },
+          { locale: getLocale() }
+        )
+      );
     }
     this.uploads.delete(attachment.id);
     this.uploadedFiles.delete(attachment.id);

@@ -1,7 +1,10 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { Activity } from "@compozy/ui/icons";
-import { use } from "react";
+import { use, useMemo } from "react";
 
 import { MessageMarkdown } from "@/systems/session/components/message-markdown";
+import { hasOpenUIFence } from "@/systems/session/lib/session-openui";
 import {
   SessionOpenUIActionScope,
   SessionOpenUIMessageContext,
@@ -50,7 +53,10 @@ interface SessionAnswerTextProps {
 
 function SessionOpenUIAnswerText({ partId, text, streaming }: SessionAnswerTextProps) {
   const host = useSessionOpenUIHost(partId, text);
-  const openUI = host ? { ...host, ActionScope: SessionOpenUIActionScope } : undefined;
+  const openUI = useMemo(
+    () => (host ? { ...host, ActionScope: SessionOpenUIActionScope } : undefined),
+    [host]
+  );
   return <SessionMessageText text={text} streaming={streaming} reveal openUI={openUI} />;
 }
 
@@ -60,7 +66,7 @@ function SessionOpenUIAnswerText({ partId, text, streaming }: SessionAnswerTextP
  */
 export function SessionAnswerText(props: SessionAnswerTextProps) {
   const message = use(SessionOpenUIMessageContext);
-  if (message) return <SessionOpenUIAnswerText {...props} />;
+  if (message && hasOpenUIFence(props.text)) return <SessionOpenUIAnswerText {...props} />;
   return <SessionMessageText text={props.text} streaming={props.streaming} reveal />;
 }
 
@@ -70,9 +76,11 @@ export function SessionAnswerText(props: SessionAnswerTextProps) {
  * inspectable through the session inspector, not the transcript.
  */
 export function SessionDataEventMarker({ name }: { name: string }) {
+  const locale = useLocale();
+
   return (
     <Marker data-testid="session-data-part" icon={<Activity />}>
-      <b>Data event</b> <MarkerMeta>{name}</MarkerMeta>
+      <b>{m.web_chat_data_event({}, { locale })}</b> <MarkerMeta>{name}</MarkerMeta>
     </Marker>
   );
 }

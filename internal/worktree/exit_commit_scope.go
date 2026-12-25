@@ -272,7 +272,7 @@ func (s *Service) stageSelectedCommitPaths(ctx context.Context, root string, pat
 		return nil
 	}
 	args := append([]string{gitLiteralPathspecs, "add", "-A", "--"}, stage...)
-	_, _, err := s.runner.Run(ctx, root, args...)
+	_, _, err := s.runDeliveryGit(ctx, root, nil, args...)
 	return err
 }
 

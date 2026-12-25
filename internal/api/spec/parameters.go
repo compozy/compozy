@@ -1,6 +1,8 @@
 package spec
 
 import (
+	"net/http"
+
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -26,14 +28,29 @@ func optionalLastEventIDHeaderParam(description string) ParameterSpec {
 	}
 }
 
+func lastEventIDQueryParam() ParameterSpec {
+	return queryParam(
+		"last_event_id",
+		"Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+		false,
+	)
+}
+
+func withEventStreamUpgrade(responses []ResponseSpec) []ResponseSpec {
+	return append(
+		[]ResponseSpec{{Status: http.StatusSwitchingProtocols, Description: specEventStreamUpgrade}},
+		responses...,
+	)
+}
+
 func queryParam(name string, description string, required bool) ParameterSpec {
 	return ParameterSpec{Name: name, In: specParameterInQuery, Description: description, Required: required}
 }
 
-func decimalUint64QueryParam(name string, description string, required bool) ParameterSpec {
+func decimalUint64QueryParam(name string, description string) ParameterSpec {
 	maximumLength := terminalpkg.DecimalUint64MaxLength
 	return ParameterSpec{
-		Name: name, In: specParameterInQuery, Description: description, Required: required,
+		Name: name, In: specParameterInQuery, Description: description,
 		Pattern: terminalpkg.DecimalUint64Pattern, MaxLength: &maximumLength,
 	}
 }

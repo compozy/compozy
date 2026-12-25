@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { Scale } from "@compozy/ui/icons";
 
 import { cn, CommandItem, CommandSelectGroup, Spinner, StatusDot } from "@compozy/ui";
@@ -65,10 +68,14 @@ export function RunOnTriggerInner({
   localComputer: LocalComputerFixture;
   showRunOnLabel: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
       <RunOnTriggerIcon current={current} localComputer={localComputer} />
-      {showRunOnLabel ? <span className="shrink-0 text-muted-foreground">Run on</span> : null}
+      {showRunOnLabel ? (
+        <span className="shrink-0 text-muted-foreground">{m.computers_run_on({}, { locale })}</span>
+      ) : null}
       <span className="truncate font-medium text-fg">{current.name}</span>
       {current.suffix ? (
         <span
@@ -89,10 +96,14 @@ export function RunOnTriggerInner({
   );
 }
 
-function autoDescription(autoLoading: boolean, autoResolution: RunOnAutoSummary | null): string {
-  if (autoLoading) return "Checking eligible computers…";
-  if (autoResolution) return "Picks the least busy computer";
-  return "No computer can run this project";
+function autoDescription(
+  autoLoading: boolean,
+  autoResolution: RunOnAutoSummary | null,
+  locale: Locale = getLocale()
+): string {
+  if (autoLoading) return m.computers_checking_eligible_computers({}, { locale });
+  if (autoResolution) return m.computers_picks_the_least_busy_computer({}, { locale });
+  return m.computers_no_computer_can_run_this_project_9({}, { locale });
 }
 
 function RunOnAutoItem({
@@ -108,6 +119,8 @@ function RunOnAutoItem({
   testId: string;
   onSelect: () => void;
 }) {
+  const locale = useLocale();
+
   const healthy = Boolean(autoResolution || autoLoading);
   return (
     <CommandItem
@@ -115,7 +128,10 @@ function RunOnAutoItem({
       data-checked={selected ? "true" : "false"}
       data-testid={`${testId}-item-auto`}
       onSelect={onSelect}
-      value={`Auto load balancing ${autoResolution?.computerName ?? ""}`}
+      value={m.computers_auto_load_balancing_value(
+        { value: String(autoResolution?.computerName ?? "") },
+        { locale }
+      )}
     >
       <Scale
         aria-hidden="true"
@@ -123,7 +139,7 @@ function RunOnAutoItem({
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-1.5 text-small-body font-medium text-fg">
-          <span>Auto</span>
+          <span>{m.computers_auto({}, { locale })}</span>
           {autoLoading ? <Spinner aria-hidden="true" className="size-3" /> : null}
           {!autoLoading && autoResolution ? (
             <span className="min-w-0 font-normal wrap-anywhere text-muted-foreground">
@@ -137,7 +153,7 @@ function RunOnAutoItem({
             healthy ? "text-muted-foreground" : "text-warning"
           )}
         >
-          {autoDescription(autoLoading, autoResolution)}
+          {autoDescription(autoLoading, autoResolution, locale)}
         </span>
       </span>
     </CommandItem>
@@ -161,12 +177,14 @@ export function RunOnDefaultGroup({
   testId: string;
   onSelect: (next: "auto" | "local") => void;
 }) {
+  const locale = useLocale();
+
   if (!showAuto && !localComputer.localRunAgents) {
     return null;
   }
 
   return (
-    <CommandSelectGroup heading="Default">
+    <CommandSelectGroup heading={m.computers_default({}, { locale })}>
       {showAuto ? (
         <RunOnAutoItem
           autoLoading={autoLoading}
@@ -183,7 +201,7 @@ export function RunOnDefaultGroup({
           data-checked={value === "local" ? "true" : "false"}
           data-testid={`${testId}-item-local`}
           onSelect={() => onSelect("local")}
-          value={`This computer ${localComputer.name} local`}
+          value={m.computers_this_computer_name_local({ name: localComputer.name }, { locale })}
         >
           <ComputerPlatformIcon
             className="size-4 shrink-0"
@@ -193,7 +211,9 @@ export function RunOnDefaultGroup({
             tone="muted"
           />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-small-body font-medium text-fg">This computer</span>
+            <span className="truncate text-small-body font-medium text-fg">
+              {m.computers_this_computer({}, { locale })}
+            </span>
             <span className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
               <StatusDot size="sm" tone="success" />
               <span className="min-w-0 wrap-anywhere">{localComputer.name}</span>

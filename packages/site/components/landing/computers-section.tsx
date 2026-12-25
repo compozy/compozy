@@ -1,4 +1,7 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_computers";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /**
  * Landing section "Your agents, on all your computers" (`remote-computers-09-computers-section`,
@@ -25,39 +28,44 @@ import {
   type Icon,
 } from "@/components/site/primitives";
 
-const SHOWCASE_TABS: ReadonlyArray<{
+const showcaseTabs = (
+  locale: Locale
+): ReadonlyArray<{
   readonly id: ShowcaseTab;
   readonly label: string;
   readonly icon: Icon;
-}> = [
-  { id: "computers", label: "Computers", icon: ServerIcon },
-  { id: "run-on", label: "Run on", icon: Route },
-  { id: "phone", label: "Phone access", icon: Smartphone },
+}> => [
+  { id: "computers", label: m.site_computers_computers({}, { locale }), icon: ServerIcon },
+  { id: "run-on", label: m.site_computers_run_on({}, { locale }), icon: Route },
+  { id: "phone", label: m.site_computers_phone({}, { locale }), icon: Smartphone },
 ];
 
-const COMPUTERS_HIGHLIGHTS: ReadonlyArray<{
+const highlights = (
+  locale: Locale
+): ReadonlyArray<{
   readonly icon: Icon;
   readonly title: string;
   readonly body: string;
-}> = [
+}> => [
   {
     icon: Terminal,
-    title: "No manual daemon setup",
-    body: "Pick any host from your SSH config. CompozyOS verifies the checksum and starts the background service for you.",
+    title: m.site_computers_automatic({}, { locale }),
+    body: m.site_computers_checksum({}, { locale }),
   },
   {
     icon: Globe,
-    title: "Automatic route selection",
-    body: "Uses LAN when you are on the same network, SSH when configured, and a Pro hosted route from anywhere else.",
+    title: m.site_computers_choose({}, { locale }),
+    body: m.site_computers_lan({}, { locale }),
   },
   {
     icon: ShieldCheck,
-    title: "Sessions stay on your machines",
-    body: "Code, prompts, and transcripts stay on the computer running the agent. Compozy Cloud never sees session traffic.",
+    title: m.site_computers_private({}, { locale }),
+    body: m.site_computers_private_body({}, { locale }),
   },
 ];
 
 export function Computers({ initialTab = "computers" }: { initialTab?: ShowcaseTab }) {
+  const locale = useSiteLocale();
   const [active, setActive] = useState<ShowcaseTab>(initialTab);
 
   return (
@@ -82,18 +90,17 @@ export function Computers({ initialTab = "computers" }: { initialTab?: ShowcaseT
           <div className="grid items-end gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)] lg:gap-10">
             <div>
               <LandingEyebrow icon={ServerIcon} className="mb-3.5">
-                Remote computers
+                {m.site_computers_remote({}, { locale })}
               </LandingEyebrow>
-              <H2 size="sm">Your agents, on all your computers.</H2>
+              <H2 size="sm">{m.site_computers_headline({}, { locale })}</H2>
             </div>
 
             <div className="flex flex-col gap-4 lg:items-end">
               <Muted className="max-w-[520px] text-[15.5px]/[1.5] lg:text-right">
-                Add a Linux box or desktop over SSH in one dialog, pick where each new session runs,
-                and check in from your phone when you step away.
+                {m.site_computers_lead({}, { locale })}
               </Muted>
               <TabsList className="h-auto w-fit flex-wrap gap-1 rounded-[14px] border border-site-light-120 bg-[#111111] p-1 group-data-horizontal/tabs:h-auto">
-                {SHOWCASE_TABS.map(tab => {
+                {showcaseTabs(locale).map(tab => {
                   const isSelected = tab.id === active;
                   return (
                     <TabsTrigger
@@ -126,7 +133,7 @@ export function Computers({ initialTab = "computers" }: { initialTab?: ShowcaseT
         </Tabs>
 
         <ul className="m-0 mt-10 grid list-none gap-8 p-0 md:grid-cols-3">
-          {COMPUTERS_HIGHLIGHTS.map(item => (
+          {highlights(locale).map(item => (
             <li key={item.title} className="space-y-2">
               <item.icon className="size-5 text-brand-strong" aria-hidden />
               <p className="m-0 text-[16.5px] font-medium text-fg">{item.title}</p>
@@ -142,12 +149,11 @@ export function Computers({ initialTab = "computers" }: { initialTab?: ShowcaseT
           )}
         >
           <Muted className="max-w-[540px] text-[15px]">
-            Free includes one remote computer over LAN or SSH. Pro adds unlimited computers, hosted
-            routes, and phone access.
+            {m.site_computers_plans({}, { locale })}
           </Muted>
           <div className="flex flex-wrap items-center gap-7">
-            <TextLink href={HREF.computers}>Read the Computers docs</TextLink>
-            <TextLink href={HREF.pricing}>See pricing</TextLink>
+            <TextLink href={HREF.computers}>{m.site_computers_docs({}, { locale })}</TextLink>
+            <TextLink href={HREF.pricing}>{m.site_computers_pricing({}, { locale })}</TextLink>
           </div>
         </div>
       </div>

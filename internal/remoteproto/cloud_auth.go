@@ -45,6 +45,10 @@ type DeviceEnrollRequest struct {
 	InstallationID string `json:"installation_id"`
 }
 
+type DeviceRefreshRequest struct {
+	RotationID string `json:"rotation_id,omitempty"`
+}
+
 type DeviceSessionTokens struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Spinner, StatusDot } from "@compozy/ui";
 
 import { describeProviderUsageStatus, type ProviderUsageRowAction } from "../lib/status";
@@ -33,7 +34,9 @@ export function ProviderUsageStatusLine({
   dot = true,
   className,
 }: ProviderUsageStatusLineProps) {
-  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient });
+  const locale = useLocale();
+
+  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient }, locale);
   if (status === null) return null;
   const action = onAction ? status.action : null;
   return (

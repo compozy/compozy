@@ -38,11 +38,15 @@ func (g *SessionRepo) SessionCatalogBranches(
  UNION ALL SELECT sessions.*, l.branch AS refresh_branch FROM sessions
  JOIN session_work_links l ON l.session_id = sessions.id AND l.workspace_id = sessions.workspace_id
  WHERE l.unlinked = 0 AND l.repo_key = json_extract(?, '$.' || json_quote(l.workspace_id))) AS sessions`
+	source, sourceArgs, err := catalogInstanceSource(query, source, []any{string(repos)})
+	if err != nil {
+		return nil, err
+	}
 	// dynamic-sql: reuse authorized catalog filters without loading session metadata or cutting a page.
 	rows, err := g.readDB.QueryContext(
 		ctx,
 		store.AppendWhere("SELECT DISTINCT workspace_id, refresh_branch FROM "+source, where),
-		append([]any{string(repos)}, args...)...)
+		append(sourceArgs, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query catalog branches: %w", err)
 	}

@@ -63,13 +63,42 @@ func (d *Daemon) shutdownPrelude(ctx context.Context, targets *shutdownTargets, 
 
 // shutdownSessionDependencies closes what an in-flight tool call or a stopping session still uses.
 // It runs only after every session has stopped, so those calls are not failed by the teardown itself.
-func shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+// The runtimes close together: a stdio MCP child that ignores its closed stdin can spend the whole
+// budget, and the terminals still need theirs to store their exits before the database closes.
+func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, errs *[]error) {
+	var mcpErr, remoteMCPErr, browserErr, terminalErr error
+	var closing sync.WaitGroup
 	if targets.stdioMCP != nil {
-		appendWrappedError(errs, "daemon: close stdio MCP sessions", targets.stdioMCP.Close(ctx))
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(ctx, "close_stdio_mcp", func() { mcpErr = targets.stdioMCP.Close(ctx) })
+		})
+	}
+	if targets.mcpRemoteSessions != nil {
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(
+				ctx, "close_remote_mcp", func() { remoteMCPErr = targets.mcpRemoteSessions.Close(ctx) },
+			)
+		})
+	}
+	if targets.browser != nil {
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(ctx, "close_browser", func() { browserErr = targets.browser.shutdown(ctx) })
+		})
 	}
 	if targets.terminals != nil {
-		appendWrappedError(errs, "daemon: shutdown terminal runtime", targets.terminals.Shutdown(ctx))
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(
+				ctx,
+				"close_terminals",
+				func() { terminalErr = targets.terminals.Shutdown(ctx) },
+			)
+		})
 	}
+	closing.Wait()
+	appendWrappedError(errs, "daemon: close stdio MCP sessions", mcpErr)
+	appendWrappedError(errs, "daemon: close remote MCP sessions", remoteMCPErr)
+	appendWrappedError(errs, "daemon: shutdown browser runtime", browserErr)
+	appendWrappedError(errs, "daemon: shutdown terminal runtime", terminalErr)
 }
 
 // stopResourceWatchers stops the skills and loops watchers; both are a cancel and a short join.
@@ -106,6 +135,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.providerUsage != nil {
 		appendWrappedError(errs, "daemon: shutdown provider usage", targets.providerUsage.Shutdown(ctx))
 	}
+	if targets.providerAdapters != nil {
+		appendWrappedError(errs, "daemon: shutdown provider adapters", targets.providerAdapters.Shutdown(ctx))
+	}
 	if targets.modelCatalog != nil {
 		appendWrappedError(errs, "daemon: shutdown model catalog", targets.modelCatalog.Shutdown(ctx))
 	}
@@ -136,6 +168,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	}
 	if targets.retention != nil {
 		appendWrappedError(errs, "daemon: shutdown observability retention", targets.retention.ShutdownRetention(ctx))
+	}
+	if targets.overviewCounts != nil {
+		appendWrappedError(errs, "daemon: shutdown overview counts", targets.overviewCounts.ShutdownOverviewCounts(ctx))
 	}
 	if targets.spawnReaper != nil {
 		appendWrappedError(errs, "daemon: shutdown spawn reaper", targets.spawnReaper.shutdown(ctx))
@@ -183,9 +218,23 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
 		*errs = append(*errs, err)
 	}
+	// Each stop marks its session, and the indexer reads through the pool that the manager closes.
+	if targets.sessionSearch != nil {
+		searchCtx, cancel := context.WithTimeout(ctx, shutdownSessionSearchBudget)
+		appendWrappedError(errs, "daemon: stop session search", targets.sessionSearch.Close(searchCtx))
+		cancel()
+	}
 
 	if err := d.shutdownSessionManager(ctx, targets.sessions); err != nil {
 		targets.sessionShutdownIncomplete = true
 		*errs = append(*errs, err)
+	}
+	// The observer holds the last text of a live stream, so it stores that text while the database is open.
+	if targets.eventSummaries != nil {
+		appendWrappedError(
+			errs,
+			"daemon: store held event summaries",
+			targets.eventSummaries.ShutdownEventSummaries(ctx),
+		)
 	}
 }

@@ -1,0 +1,57 @@
+---
+title: "compozy extension install"
+description: "Instalar uma extensão do catálogo, do GitHub, do Git ou de um caminho local"
+---
+
+## compozy extension install
+
+Instalar uma extensão do catálogo, do GitHub, do Git ou de um caminho local
+
+```
+compozy extension install <source> [flags]
+```
+
+### Opções
+
+```
+      --allow-unverified                          Permitir instalação se o registro não verificou o checksum da extensão
+      --allow-unverified-dependency stringArray   Experimental. Permitir uma dependência não verificada pelo nome (repetível). --allow-unverified cobre apenas a extensão solicitada
+      --asset string                              Selecionar um artefato específico do registro quando houver vários arquivos
+      --enable                                    Ativar após a instalação. O pacote permanece instalado se a ativação falhar
+      --expected-digest string                    Fixar o digest SHA-256 da extensão revisada
+  -h, --help                                      ajuda para install
+      --input stringArray                         Definir uma entrada do manifesto como id=value (repetível)
+      --input-file string                         Ler entradas de um objeto JSON com envelopes {value} ou {vault_ref}
+      --replace                                   Substituir a extensão instalada de mesmo nome. Só para caminhos locais. Origens publicadas fazem a substituição automaticamente. A versão anterior permanece somente se a transação de reinstalação falhar antes de terminar. Falhas posteriores, inclusive na ativação, não restauram a versão anterior
+      --scope string                              Instalar globalmente ou em um workspace: global, workspace
+      --version string                            Instalar uma versão específica do registro
+      --with-dependencies                         Experimental. Primeiro instalar dependências ausentes e ativar as desativadas, com verificação de confiança individual
+      --workspace string                          Substituir contexto do workspace
+      --yes                                       Dispensar confirmação ao usar --allow-unverified
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy extension install <source> -o json
+```

@@ -116,7 +116,7 @@ and final spec QA own the integrated completion, acknowledgement, and wake-suppr
 QA impact 2026-10-21 (spawn orchestration): `compozy__session_spawn.prompt` (CLI `--prompt`,
 HTTP/UDS `prompt`) sends the child's first prompt from the parent with `notify_on_complete`. While
 the parent holds an open reply watch on the child, the bare `completed` spawn wake is suppressed
-with `suppression_reason=reply_watch_covers`, and the reply wake delivers the child's final answer
+with `suppression_reason=reply_watch_covers` (a debug log line), and the reply wake delivers the child's final answer
 instead. Needs-you, failure, and stop wakes are unchanged. A completed wake without a watch now
 points at `compozy__session_history`. Walk: spawn with `prompt`, let the child finish, and confirm
 exactly one parent wake that contains the answer text. Owning automated evidence: the
@@ -296,7 +296,8 @@ while terminal monitors fire. With injection support, every reply and only the c
 attention revision reaches the live turn. Otherwise they dispatch at the next boundary.
 A waiting operator input retains precedence. Add a covering session monitor and confirm
 its child's queued attention wake is discarded. Inspect `session.input_queue.synthetic_age`
-for `oldest_queued_synthetic_age_ms` and the session correlation fields.
+for `oldest_queued_synthetic_age_ms` and the session correlation fields. The record is INFO from an age
+of 60 s and DEBUG before that.
 
 Verification: covered by the owning session queue/promotion and spawn-wake regressions;
 execution is pending CI. Local tests and scenario labs are prohibited for this dispatch.
@@ -375,3 +376,67 @@ turn while the child's done badge stays unchanged: a transient eligibility looku
 failure must retry, and a reply watch on an older turn must not cover the newer
 completion. Retry injection must fail the first notifier attempt for each child,
 independently of whether the stop caller or process watcher finalizes it.
+
+## Report every child result (planned, not walked)
+
+1. Keep a parent in a long turn. Fill its input queue with agent messages up to `queue_cap`.
+2. Let three children finish, one child fail and one child stop. Verify the queue shows one row with
+   `synthetic_kind: "session_child"` and `coalesced_wakes: 5`.
+3. End the parent turn. Verify one turn of the parent names the five children and each result.
+   Verify the transcript divider reads **Child session updates** in English and
+   **Atualizações de sessões filhas** in Portuguese.
+4. Repeat step 1 with a child that asks a question. The queue refuses this wake. Let the parent drain
+   its queue. Verify the parent receives the question once, without another event of the child.
+5. Repeat step 4, but answer the question before the queue has space. Verify the parent receives no wake for it.
+6. Script the mock provider to refuse one child turn with a provider error, while nobody views the child.
+   Verify the child reads `needs-attention` with `attention: "turn_failed"` in CLI, HTTP and UDS. Verify
+   the row and the card read **Turn failed** (**Turno com falha**) on the web and on the phone.
+7. Verify the parent receives one `failed` wake with the provider error, and no completed wake.
+   Repeat with a reply watch, then with a session monitor. Verify only that mechanism wakes the parent.
+8. Repeat step 6 while an operator views the child. Verify the child reads `idle` and the parent still
+   receives the failure.
+9. Prompt the failed child again. Verify `turn_failed` disappears. Repeat with **Mark as seen**.
+10. Cancel a child turn, then restart the daemon during another child turn. Verify that neither turn
+    sends a completed wake.
+11. Read the daemon log. Verify that a child with `notify_creator: false` writes no
+    `session.spawn_wake.suppressed` line at the default level.
+
+Automated owners: `TestManagerDispatchSpawnWake`, `TestAlwaysOnChildSettleWake`,
+`TestFinishPromptPumpSpawnWakeCancelSuppression` and `TestSessionWakeBridge`.
+
+## Suppress false early stops
+
+1. Finish a child turn while an accepted peer message or a terminal wake waits in its queue.
+2. Verify the parent receives no early-stop warning. Verify the child processes the queued input.
+3. Have a member complete `ext__swarm__done` and end its turn. Verify the lead receives the completion report.
+4. Verify no extra `needs_attention` wake arrives. Let a terminal monitor that the member registered fire after its report.
+   Then mention the member from another member. Verify each follow-up turn leaves it out of **Needs you**.
+5. Fork, continue and open a side chat from a session, then prompt each one. Verify none reads "Stopped before delivering".
+6. Cancel the only queued child input before dispatch. Verify the parent receives one warning for the original unanswered turn.
+7. Repeat after the warning enters the parent's queue. Add child input before the parent claims the warning.
+8. Verify the warning waits. Cancel the input. Verify the parent receives the same warning once.
+9. Repeat with input that arrives during parent dispatch. Verify the same result after cancellation.
+10. Let the child start a new turn instead. Verify the parent receives no warning for the previous turn.
+11. Pause the child's instance while input waits. Let supervision inspect the hold twice.
+12. Cancel that input before dispatch. Verify one warning for the original unanswered turn.
+13. Queue two child warnings with equal priority for a busy parent. Hold input for the first child.
+14. Let the parent finish. Verify it receives the second warning while the first stays queued with zero dispatch attempts.
+15. Cancel the held input. Verify the parent receives the original first warning exactly once.
+
+## Recover an unanswered clarification turn
+
+1. Answer an asynchronous clarification after the child finishes its initial prompt.
+2. Make the queue lookup fail when the resumed turn ends without an answer.
+3. Restore the queue. Verify the creator receives one warning for the resumed turn.
+4. Repeat with a daemon restart before the retry. Verify the original prompt does not run again.
+5. Repeat with a completion monitor that fires before the retry. Verify the monitor supplies the only wake.
+6. Clear the conversation before the initial prompt. Verify the child retains its transcript epoch after restart.
+7. Leave the provenance parent idle at shutdown. Verify recovery starts only the child.
+8. Restart the daemon again after the child shows the warning. Verify the parent stays idle.
+9. Resume the parent independently. Verify it receives the pending warning once.
+10. Repeat and dismiss the warning before the parent resumes. Verify the parent receives no warning.
+11. Repeat with a worker that requires its parent. Verify both sessions resume without replaying prompts.
+12. Make delivery setup fail for a replacement prompt before the provider receives it.
+13. Verify that the creator still receives one warning for the original turn.
+14. Repeat with a maintenance command and an advertised agent command. Restart the lab daemon before the retry.
+15. Verify neither command runs. Resume the creator and verify one warning for the original turn.

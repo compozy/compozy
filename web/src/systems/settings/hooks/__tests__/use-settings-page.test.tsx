@@ -48,9 +48,11 @@ describe("useSettingsPage", () => {
     expect(result.current.sections.map(section => section.slug)).toEqual([
       "general",
       "terminal",
+      "browser",
       "appearance",
       "layouts",
       "profiles",
+      "labels",
       "providers",
       "provider-usage",
       "roles",

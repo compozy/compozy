@@ -40,3 +40,31 @@ func providerUsageCLIError(err error) error {
 	}
 	return err
 }
+
+func renderProviderUsageExecutionError(err error) (string, bool) {
+	usage, ok := errors.AsType[*providerUsageCommandError](err)
+	if !ok || !usePortuguese() || usage.Error() != err.Error() {
+		return "", false
+	}
+	message := providerUsageMessage(usage.payload.Error)
+	if message == usage.payload.Error {
+		return "", false
+	}
+	return fmt.Sprintf("%s%s (%s)", humanLabel(humanErrorPrefix), message, usage.payload.Code), true
+}
+
+func providerUsageMessage(message string) string {
+	if !usePortuguese() {
+		return message
+	}
+	if translated, ok := portugueseOutput()["usage_error."+message]; ok {
+		return translated
+	}
+	for _, pattern := range []string{"provider %q not found", "profile %q not found"} {
+		var value string
+		if _, err := fmt.Sscanf(message, pattern, &value); err == nil && fmt.Sprintf(pattern, value) == message {
+			return fmt.Sprintf(humanLabel(pattern), value)
+		}
+	}
+	return message
+}

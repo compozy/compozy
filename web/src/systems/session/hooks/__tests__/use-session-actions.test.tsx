@@ -1,7 +1,15 @@
-import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
+import { getContext } from "@/integrations/tanstack-query/root-context";
+import { pendingBrowserAnnotationsStore } from "@/systems/browser";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   composerDraftAttachmentFiles,
@@ -10,6 +18,7 @@ import {
   retainedComposerDraftUpload,
 } from "../../lib/session-composer-attachment-drafts";
 import { sessionStore } from "../../stores/session-store";
+import { sessionDeparturesStore, sessionIsLeaving } from "../../stores/session-departures-store";
 import {
   useClearSessionConversation,
   useArchiveSession,
@@ -34,6 +43,7 @@ import {
 } from "../use-session-inputs";
 import { sessionScopedDetailOptions } from "../../lib/query-options";
 import { sessionKeys } from "../../lib/query-keys";
+import { reportBatch } from "../../lib/session-batch-feedback";
 import { listSessionDescendants } from "../../adapters/session-archive-api";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
 import type {
@@ -145,8 +155,10 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
-import { SUBAGENT_DELETE_WITHHELD } from "../use-session-delete-subagents";
-import { SESSION_SAME_SETUP_RUNTIME_FAILED, useSessionSameSetup } from "../use-session-same-setup";
+import { useSessionReparent } from "../use-session-reparent";
+import { computerQueryKey } from "@/lib/computer-scope";
+import { subagentDeleteWithheld } from "../use-session-delete-subagents";
+import { sessionSameSetupRuntimeFailed, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -275,7 +287,7 @@ describe("session actions", () => {
   });
 
   it("useCreateSession seeds detail without replacing infinite list caches", async () => {
-    act(() => setProfileView({ kind: "profile", profile: "open-design" }));
+    void act(() => setProfileView({ kind: "profile", profile: "open-design" }));
     vi.mocked(createSession).mockResolvedValue(createdSession);
 
     const queryClient = new QueryClient({
@@ -328,13 +340,17 @@ describe("session actions", () => {
     expect(invalidateSpy).toHaveBeenNthCalledWith(1, {
       queryKey: sessionKeys.detail(WORKSPACE_ID, createdSession.id),
     });
-    expect(invalidateSpy).toHaveBeenNthCalledWith(2, {
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenNthCalledWith(
+      2,
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should announce the project and profile after aggregate session creation", async () => {
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     vi.mocked(createSession).mockResolvedValue(createdSession);
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -463,7 +479,7 @@ describe("session actions", () => {
       act(() => result.current.start(source, land));
 
       await waitFor(() => expect(land).toHaveBeenCalledExactlyOnceWith(createdSession));
-      expect(toast.error).toHaveBeenCalledWith(SESSION_SAME_SETUP_RUNTIME_FAILED, {
+      expect(toast.error).toHaveBeenCalledWith(sessionSameSetupRuntimeFailed(), {
         description: "model unavailable",
       });
     });
@@ -705,6 +721,7 @@ describe("session actions", () => {
         ).toBeUndefined();
       }
 
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
       await act(async () => {
         await result.current.mutateAsync({
           idempotencyKey: "rewind-idempotency-001",
@@ -718,6 +735,17 @@ describe("session actions", () => {
         expect(vi.mocked(rewindSession).mock.calls[1]?.[3]).toEqual(
           vi.mocked(rewindSession).mock.calls[0]?.[3]
         );
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: sessionKeys.checkpointsRoot(WORKSPACE_ID, createdSession.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: sessionKeys.rewindPreviewRoot(WORKSPACE_ID, createdSession.id),
+      });
+      // The rewind cancels an open clarification; its dock must not keep the stale projection.
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: sessionKeys.clarifications(WORKSPACE_ID, createdSession.id),
+        exact: true,
+      });
       expect(rewindSession).toHaveBeenCalledWith(
         WORKSPACE_ID,
         createdSession.id,
@@ -742,6 +770,75 @@ describe("session actions", () => {
           queryKey: sessionKeys.transcript(WORKSPACE_ID, createdSession.id),
         })
       );
+    }
+  );
+
+  // Invariant: message text that a rewind, a clear or a delete removes leaves the cached searches of
+  // its computer, so an immediate repeat asks the daemon. The other computers keep their answers.
+  it.each([
+    [
+      "rewind",
+      () => {
+        const { mutateAsync } = useSessionRewind(WORKSPACE_ID);
+        return (): Promise<unknown> =>
+          mutateAsync({
+            idempotencyKey: "rewind-search",
+            messageId: "message-001",
+            sessionId: createdSession.id,
+            signal: new AbortController().signal,
+          });
+      },
+    ],
+    [
+      "clear",
+      () => {
+        const { mutateAsync } = useClearSessionConversation();
+        return (): Promise<unknown> => mutateAsync(createdSession.id);
+      },
+    ],
+    [
+      "delete",
+      () => {
+        const { mutateAsync } = useDeleteSession();
+        return (): Promise<unknown> => mutateAsync(createdSession);
+      },
+    ],
+  ] as const)(
+    "Should forget the cached searches of its computer after a %s",
+    async (_name, removal) => {
+      vi.mocked(fetchSession).mockResolvedValue(createdSession);
+      vi.mocked(clearSessionConversation).mockResolvedValue(createdSession);
+      vi.mocked(deleteSession).mockResolvedValue(undefined);
+      vi.mocked(rewindSession).mockResolvedValue({
+        rewind: { draft_text: "" },
+        session: createdSession,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue(transcriptCache());
+      queryClient.setQueryData(
+        sessionKeys.transcript(WORKSPACE_ID, createdSession.id),
+        transcriptCache("message-001")
+      );
+      const readsOf = (keys: ReturnType<typeof sessionKeys.forComputer>) => [
+        keys.search({ q: "existing" }),
+        keys.searchPreview({ session_id: createdSession.id, q: "existing" }),
+      ];
+      const own = readsOf(sessionKeys.forComputer());
+      const linked = readsOf(sessionKeys.forComputer("cmp_studio"));
+      for (const key of [...own, ...linked]) queryClient.setQueryData(key, { messages: [] });
+
+      const { result } = renderHook(removal, { wrapper: createWrapper(queryClient) });
+      await act(async () => {
+        await result.current();
+      });
+
+      expect(own.map(key => queryClient.getQueryData(key))).toEqual([undefined, undefined]);
+      expect(linked.map(key => queryClient.getQueryData(key))).toEqual([
+        { messages: [] },
+        { messages: [] },
+      ]);
     }
   );
 
@@ -1042,9 +1139,12 @@ describe("session actions", () => {
     expect(queryClient.getQueryState(sessionKeys.attentionSummary())?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
 
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
     expect(onDeleteSuccess.mock.invocationCallOrder[0]).toBeLessThan(
       invalidateSpy.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
     );
@@ -1214,6 +1314,30 @@ describe("session actions", () => {
     expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true);
   });
 
+  it("Should reread the always-on owner lookups and session details after a detach", async () => {
+    vi.mocked(clearSessionParent).mockResolvedValue(createdSession);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    // An open descendant's owner walk ran through the session that is about to move (#2471).
+    const ownerKey = computerQueryKey(undefined, "always-on-thread-owner", "sess-open-child");
+    const movedKey = sessionKeys.byId(createdSession.id, "default");
+    // The open descendant's detail carries the daemon-named thread main (R14).
+    const openKey = sessionKeys.byId("sess-open-child", "default");
+    queryClient.setQueryData(ownerKey, "ainst-triage");
+    queryClient.setQueryData(movedKey, createdSession);
+    queryClient.setQueryData(openKey, { ...createdSession, id: "sess-open-child" });
+
+    const { result } = renderHook(() => useSessionReparent(), {
+      wrapper: createWrapper(queryClient),
+    });
+    act(() => result.current.detach(createdSession));
+
+    await waitFor(() => expect(queryClient.getQueryState(ownerKey)?.isInvalidated).toBe(true));
+    expect(queryClient.getQueryState(movedKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(openKey)?.isInvalidated).toBe(true);
+  });
+
   it("archive and unarchive use the row owner across workspace and profile selection", async () => {
     const target = { ...createdSession, workspace_id: "ws-other", profile_name: "design" };
     vi.mocked(archiveSession).mockResolvedValue({
@@ -1312,7 +1436,7 @@ describe("session actions", () => {
         expect(includeChildren ? archiveSessionTree : archiveSession).toHaveBeenCalledOnce()
       );
       await waitFor(() => expect(result.current.pending).toBe(true));
-      act(() =>
+      void act(() =>
         queryClient.setQueryData(sessionKeys.detail(WORKSPACE_ID, subagent.id), {
           ...subagent,
           archived_at: "2026-11-08T16:29:12Z",
@@ -1328,6 +1452,29 @@ describe("session actions", () => {
       await waitFor(() => expect(result.current.pending).toBe(false));
     }
   );
+
+  // Invariant: the internet state of the browser neither parks an action nor replays it later.
+  // Owner: the shared query client; a parked Stop is its most harmful case.
+  it("Should send a stop without internet and never send it again on reconnect", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+    const refused = new SessionApiError("Failed to stop session", 503);
+    vi.mocked(stopSession).mockRejectedValue(refused);
+    const { queryClient } = getContext();
+    const { result } = renderHook(() => useStopSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(createdSession));
+    await waitFor(() => expect(result.current.error).toBe(refused));
+    expect(stopSession).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+    });
+    expect(stopSession).toHaveBeenCalledTimes(1);
+  });
 
   it("aborts an in-flight archive request when its hook unmounts", async () => {
     let requestSignal: AbortSignal | undefined;
@@ -1819,7 +1966,7 @@ describe("session actions", () => {
     act(() => result.current.actions.onDelete(createdSession));
     await waitFor(() => expect(result.current.deleteDialog.open).toBe(true));
     expect(result.current.deleteDialog.session?.name).toBe("Prepared session");
-    act(() =>
+    void act(() =>
       client.setQueryData(
         sessionScopedDetailOptions(createdSession.id, { profile: createdSession.profile_name })
           .queryKey,
@@ -2066,6 +2213,29 @@ describe("session actions", () => {
     expect(result.current.laterDialog.open).toBe(false);
   });
 
+  it.each([
+    ["en", 1, "1 session marked as seen", "Couldn't mark 1 session as seen"],
+    ["en", 2, "2 sessions marked as seen", "Couldn't mark 2 sessions as seen"],
+    ["pt-BR", 1, "1 sessão marcada como vista", "Não foi possível marcar 1 sessão como vista"],
+    ["pt-BR", 2, "2 sessões marcadas como vistas", "Não foi possível marcar 2 sessões como vistas"],
+  ] as const)("counts in %s a batch of %d in its toast", (locale, count, done, failed) => {
+    const report = (status: "done" | "failed") =>
+      reportBatch(
+        "mark-seen",
+        ["session-a", "session-b"].slice(0, count).map(id => ({ id, status })),
+        [],
+        new Map(),
+        undefined,
+        undefined,
+        locale
+      );
+
+    report("done");
+    expect(toast.success).toHaveBeenCalledWith(done, { description: undefined });
+    report("failed");
+    expect(toast.error).toHaveBeenCalledWith(failed, expect.anything());
+  });
+
   it("skips parked and subagent sessions in a bulk Move to Later and reports the batch once", async () => {
     vi.mocked(moveSessionToLater).mockImplementation(async (_workspaceId, id) => ({
       ...createdSession,
@@ -2202,6 +2372,207 @@ describe("session actions", () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith("Archive is unavailable");
     });
+  });
+
+  const archivedAt = "2026-08-04T12:00:00Z";
+  const actionClient = () =>
+    new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+  // Invariant: a single action locks its own row, from the read before it to the daemon's answer.
+  // Other rows work side by side. Owner: lifecycle actions; canonical suite: this file.
+  it("Should archive two rows side by side and lock only those rows", async () => {
+    const first = { ...createdSession, id: "sess-first" };
+    const second = { ...createdSession, id: "sess-second" };
+    const reads = new Map<string, () => void>();
+    vi.mocked(fetchSessionById).mockImplementation(
+      id =>
+        new Promise(resolve => {
+          reads.set(id, () => resolve({ ...createdSession, id }));
+        })
+    );
+    const answers = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+    vi.mocked(archiveSession).mockImplementation(
+      (_workspaceId, id) =>
+        new Promise((resolve, reject) => {
+          answers.set(id, {
+            resolve: () => resolve({ ...createdSession, id, archived_at: archivedAt }),
+            reject,
+          });
+        })
+    );
+    const { result } = renderHook(() => useSessionLifecycleActions(), {
+      wrapper: createWrapper(actionClient()),
+    });
+
+    act(() => {
+      result.current.actions.onArchive(first);
+      result.current.actions.onArchive(second);
+      result.current.actions.onArchive(first);
+    });
+    expect(result.current.actions.pendingSessionIds).toEqual([first.id, second.id]);
+    expect(result.current.actions.pendingAction).toBeNull();
+    await waitFor(() => expect(reads.size).toBe(2));
+    await act(async () => {
+      for (const read of reads.values()) read();
+    });
+    await waitFor(() => expect(answers.size).toBe(2));
+    expect(archiveSession).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(result.current.actions.pendingSessionIds).toEqual([first.id, second.id])
+    );
+
+    // A row that works takes no second action, whatever the menu shows.
+    act(() => result.current.actions.onRename(second));
+    expect(result.current.renameDialog.open).toBe(false);
+
+    await act(async () => answers.get(first.id)!.reject(new Error("Archive is unavailable")));
+    await waitFor(() => expect(result.current.actions.pendingSessionIds).toEqual([second.id]));
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Archive is unavailable");
+    await act(async () => answers.get(second.id)!.resolve());
+    await waitFor(() => expect(result.current.actions.pendingSessionIds).toEqual([]));
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should ask about one row after the other when both need an answer", async () => {
+    const running = withSessionProcessSummary(createdSession);
+    vi.mocked(fetchSessionById).mockImplementation(async id => ({ ...running, id }));
+    vi.mocked(archiveSession).mockImplementation(async (_workspaceId, id) => ({
+      ...createdSession,
+      id,
+      archived_at: archivedAt,
+    }));
+    const { result } = renderHook(() => useSessionLifecycleActions(), {
+      wrapper: createWrapper(actionClient()),
+    });
+
+    act(() => {
+      result.current.actions.onArchive({ ...running, id: "sess-first" });
+      result.current.actions.onArchive({ ...running, id: "sess-second" });
+    });
+    // Both reads end before the first answer, so the second question waits behind the first.
+    await waitFor(() => expect(result.current.actions.pendingSessionIds).toEqual([]));
+    expect(result.current.processDialog).toMatchObject({ open: true, sessionCount: 1 });
+    act(() => result.current.processDialog.onChoose("keep"));
+    expect(result.current.processDialog.open).toBe(true);
+    act(() => result.current.processDialog.onChoose("terminate"));
+    expect(result.current.processDialog.open).toBe(false);
+    await waitFor(() => expect(archiveSession).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(archiveSession).mock.calls.map(call => [call[1], call[5]])).toEqual([
+      ["sess-first", "keep"],
+      ["sess-second", "terminate"],
+    ]);
+  });
+
+  // Invariant: Undo gives back what the archive took and nothing else, on the session's computer,
+  // also after the window that archived it closed. Owner: lifecycle actions.
+  it.each([undefined, "cmp_devbox"])(
+    "Should restore an archived session and its children from Undo (computer=%s)",
+    async computerId => {
+      const parent: SessionPayload = {
+        ...createdSession,
+        id: "sess-parent",
+        name: "Parent",
+        badge: "running",
+        ...(computerId ? { computerId } : {}),
+      };
+      const child = { ...createdSession, id: "sess-child", name: "Child" };
+      const archivedBefore = { ...createdSession, id: "sess-before", archived_at: archivedAt };
+      vi.mocked(listSessionDescendants).mockResolvedValue([child, archivedBefore]);
+      let archived = false;
+      vi.mocked(fetchSessionById).mockImplementation(async id => ({
+        ...(id === parent.id ? parent : child),
+        archived_at: archived ? archivedAt : null,
+      }));
+      vi.mocked(archiveSessionTree).mockImplementation(async () => {
+        archived = true;
+        return { ...parent, archived_at: archivedAt };
+      });
+      vi.mocked(unarchiveSession).mockImplementation(async (_workspaceId, id) => ({
+        ...createdSession,
+        id,
+      }));
+      const { result, unmount } = renderHook(() => useSessionLifecycleActions(), {
+        wrapper: createWrapper(actionClient()),
+      });
+
+      act(() => result.current.actions.onArchive(parent));
+      await waitFor(() => expect(result.current.processDialog.open).toBe(true));
+      act(() => result.current.processDialog.onChoose());
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledExactlyOnceWith("Archived Parent", {
+          description: "Some sessions were running. Undo restores them stopped.",
+          action: { label: "Undo", onClick: expect.any(Function) },
+        })
+      );
+      const receipt = vi.mocked(toast.success).mock.calls[0]?.[1] as unknown as {
+        action: { onClick: () => void };
+      };
+      unmount();
+
+      act(() => receipt.action.onClick());
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenLastCalledWith("2 sessions unarchived", {
+          description: undefined,
+        })
+      );
+      const target = computerId ? [undefined, computerId] : [];
+      expect(vi.mocked(unarchiveSession).mock.calls).toEqual([
+        [WORKSPACE_ID, parent.id, parent.profile_name, ...target],
+        [WORKSPACE_ID, child.id, child.profile_name, ...target],
+      ]);
+    }
+  );
+
+  // Invariant: the row leaves at once, returns at once after a refusal, and after a success stays
+  // out until a list read that started after the change. Owner: the archive mutation.
+  it("Should keep an archived row out of the views until a newer list read lands", async () => {
+    const queryClient = actionClient();
+    const reads: (() => void)[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      queryFn: () =>
+        new Promise<string>(resolve => {
+          reads.push(() => resolve("read"));
+        }),
+    });
+    onTestFinished(observer.subscribe(() => undefined));
+    const leaving = (session: SessionPayload) =>
+      sessionIsLeaving(sessionDeparturesStore.getSnapshot().context.rows, session);
+    const answers: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    vi.mocked(archiveSession).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push({
+            resolve: () => resolve({ ...createdSession, archived_at: archivedAt }),
+            reject,
+          });
+        })
+    );
+    const { result } = renderHook(() => useArchiveSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(createdSession));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(leaving(createdSession)).toBe(true);
+    await act(async () => answers[0]!.reject(new Error("Archive is unavailable")));
+    await waitFor(() => expect(leaving(createdSession)).toBe(false));
+
+    act(() => result.current.mutate(createdSession));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!.resolve());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // The first list read started before the change, so its rows can still hold the session.
+    expect(reads).toHaveLength(1);
+    await act(async () => reads[0]!());
+    await waitFor(() => expect(reads).toHaveLength(2));
+    expect(leaving(createdSession)).toBe(true);
+    // A row that already shows the archive is never held back.
+    expect(leaving({ ...createdSession, archived_at: archivedAt })).toBe(false);
+    await act(async () => reads[1]!());
+    await waitFor(() => expect(leaving(createdSession)).toBe(false));
   });
 
   // Invariant: an unreadable detail cannot authorize deletion from a stale catalog row.
@@ -2370,9 +2741,12 @@ describe("session actions", () => {
       expect(setSessionParent).toHaveBeenCalledWith(WORKSPACE_ID, owned.id, "work", "sess-parent")
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
     const options = vi.mocked(toast.success).mock.calls.at(-1)?.[1] as {
       action: { label: string; onClick: () => void };
     };
@@ -2475,6 +2849,57 @@ describe("session actions", () => {
       );
     }
   );
+
+  it("keeps refused browser feedback and removes it only after steer acceptance", async () => {
+    const scope = { workspaceId: WORKSPACE_ID };
+    const id = createdSession.id;
+    const annotation = {
+      id: "note",
+      kind: "browser-annotation",
+      tab_id: "brw_preview",
+      page_title: "Preview",
+      page_url: "http://localhost:5173",
+      comment: "Fix the total",
+      target_summary: "Total",
+    };
+    const store = pendingBrowserAnnotationsStore;
+    store.add({ ...scope, targetSessionId: id, annotation });
+    try {
+      vi.mocked(sendSessionPrompt).mockRejectedValueOnce(new Error("Busy")).mockResolvedValueOnce({
+        delivery: "injected",
+        disposition: "steering",
+        idempotency_key: "key",
+        message_id: "message",
+        queue_position: 0,
+        replayed: false,
+        status: "steering",
+      });
+      const { result } = renderHook(() => useSendSessionPrompt(), {
+        wrapper: createWrapper(new QueryClient()),
+      });
+      const request = {
+        id,
+        message: "Review",
+        mode: "steer" as const,
+        browserAnnotations: [annotation],
+      };
+      await act(async () => {
+        await expect(result.current.mutateAsync(request)).rejects.toThrow("Busy");
+      });
+      expect(store.get(id, scope)).toHaveLength(1);
+      await act(async () => {
+        await result.current.mutateAsync(request);
+      });
+      expect(sendSessionPrompt).toHaveBeenLastCalledWith(
+        WORKSPACE_ID,
+        id,
+        expect.objectContaining({ mode: "steer", browser_annotations: [annotation] })
+      );
+      expect(store.get(id, scope)).toHaveLength(0);
+    } finally {
+      store.clear(id, scope);
+    }
+  });
 
   it("useSendSessionPrompt builds the canonical durable request with the resolved busy verb", async () => {
     vi.mocked(sendSessionPrompt).mockResolvedValue({
@@ -3116,7 +3541,7 @@ describe("session lifecycle batches", () => {
     act(() => result.current.deleteDialog.onConfirm());
     await waitFor(() =>
       expect(result.current.batchResults).toEqual([
-        { id: createdSession.id, status: "failed", error: SUBAGENT_DELETE_WITHHELD },
+        { id: createdSession.id, status: "failed", error: subagentDeleteWithheld() },
       ])
     );
     expect(deleteSession).not.toHaveBeenCalled();
@@ -3513,6 +3938,7 @@ describe("session lifecycle batches", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("3 sessions archived", {
         description: "2 skipped: 1 already archived, 1 child session follows its parent.",
+        action: { label: "Undo", onClick: expect.any(Function) },
       })
     );
     // Every row archives through the stop-first operation, so a stopped parent with a
@@ -3591,8 +4017,28 @@ describe("session lifecycle batches", () => {
     // Successes are counted and each failure names its session.
     expect(toast.error).toHaveBeenCalledExactlyOnceWith("2 sessions archived, 1 failed", {
       description: "Failing session: stop before archiving failed",
+      action: { label: "Undo", onClick: expect.any(Function) },
     });
     expect(toast.success).not.toHaveBeenCalled();
+
+    // Undo restores the two archived sessions and leaves the failed one alone.
+    vi.mocked(unarchiveSession).mockImplementation(async (_workspaceId, id) => ({
+      ...createdSession,
+      id,
+    }));
+    const receipt = vi.mocked(toast.error).mock.calls[0]?.[1] as unknown as {
+      action: { onClick: () => void };
+    };
+    act(() => receipt.action.onClick());
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("2 sessions unarchived", {
+        description: undefined,
+      })
+    );
+    expect(vi.mocked(unarchiveSession).mock.calls.map(call => call[1])).toEqual([
+      live.id,
+      stopped.id,
+    ]);
   });
 
   /** Holds each adapter call by session id until the test settles it. */

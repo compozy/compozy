@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment, type ReactNode } from "react";
 
 import { ListingRow, Time } from "@compozy/ui";
@@ -16,7 +18,9 @@ interface LoopCatalogFactsProps {
  * recency; its id lives on the run page.
  */
 export function LoopCatalogFacts({ entry, separator }: LoopCatalogFactsProps) {
-  const texts = loopFactsSegments(entry);
+  const locale = useLocale();
+
+  const texts = loopFactsSegments(entry, locale);
   const lastRun = loopLastRunFact(entry);
   const nodes: { key: string; node: ReactNode }[] = texts.map(text => ({
     key: text,
@@ -27,7 +31,7 @@ export function LoopCatalogFacts({ entry, separator }: LoopCatalogFactsProps) {
       key: lastRun.id,
       node: (
         <span className="inline-flex items-center gap-1" title={lastRun.id}>
-          Last run <Time iso={lastRun.iso} />
+          {m.loops_last_run({}, { locale })} <Time iso={lastRun.iso} />
         </span>
       ),
     });

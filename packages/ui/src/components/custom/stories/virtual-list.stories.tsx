@@ -38,7 +38,7 @@ function NoteRow({ note }: { note: Note }) {
   );
 }
 
-function FeedDemo() {
+function FeedDemo({ listElement }: { listElement?: "ol" }) {
   const [items, setItems] = useState(() => notes(100, 300));
   const list = useVirtualList({
     items,
@@ -89,6 +89,7 @@ function FeedDemo() {
             ) : null
           }
           list={list}
+          listElement={listElement}
           renderItem={note => <NoteRow note={note} />}
         />
         {!list.isAtEnd && list.newBelowCount > 0 ? (
@@ -136,6 +137,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Feed: Story = {
   render: () => <FeedDemo />,
+};
+
+export const OrderedFeed: Story = {
+  render: () => <FeedDemo listElement="ol" />,
 };
 
 export const JumpToKey: Story = {

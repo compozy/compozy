@@ -635,6 +635,57 @@ func TestWorkspaceContractAgentConfigSnapshotBound(t *testing.T) {
 	}
 }
 
+// Invariant: a current read never returns configuration older than its files, whatever the snapshot TTL is.
+// Owner: narrow workspace resolver; canonical suite: agent-config cache contracts.
+func TestWorkspaceContractCurrentAgentConfig(t *testing.T) {
+	t.Parallel()
+	for _, profileName := range []string{"", "marketing"} {
+		t.Run("Should observe config edits inside the snapshot bound for profile "+profileName, func(t *testing.T) {
+			t.Parallel()
+			now := time.Unix(1_700_046_000, 0).UTC()
+			resolver, ws, _ := newAgentConfigContractResolver(t,
+				WithSnapshotTTL(time.Hour), withNow(func() time.Time { return now }),
+			)
+			resourceDir := filepath.Join(ws.RootDir, compozyconfig.DirName)
+			if profileName != "" {
+				resourceDir = filepath.Join(resourceDir, compozyconfig.ProfilesDirName, profileName)
+			}
+			configFile := filepath.Join(resourceDir, compozyconfig.ConfigName)
+			writeAgentDef(t, filepath.Join(ws.RootDir, compozyconfig.DirName,
+				compozyconfig.AgentsDirName, "coder", agentDefinitionFile), "coder", "original")
+			previous := ""
+			for _, want := range []string{"coder", "reviewer", "coder"} {
+				writeFile(t, configFile, "[defaults]\nagent = \""+want+"\"\n")
+				if previous != "" {
+					bounded, err := resolver.ResolveAgentConfig(t.Context(), ws.ID, profileName)
+					if err != nil || bounded.Config.Defaults.Agent != previous {
+						t.Fatalf("bounded default agent = %q, %v, want %q inside the snapshot bound",
+							bounded.Config.Defaults.Agent, err, previous)
+					}
+				}
+				previous = want
+				current, err := resolver.ResolveCurrentAgentConfig(t.Context(), ws.ID, profileName)
+				if err != nil {
+					t.Fatal(err)
+				}
+				full, err := resolver.resolve(t.Context(), ws.ID, profileName, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if current.Config.Defaults.Agent != want || !reflect.DeepEqual(current.Config, full.Config) ||
+					current.ID != full.ID || current.RootDir != full.RootDir {
+					t.Fatalf("current default agent = %q, want %q and the full configuration",
+						current.Config.Defaults.Agent, want)
+				}
+			}
+			cached, err := resolver.ResolveCurrentAgentConfig(t.Context(), ws.ID, profileName)
+			if err != nil || agentModel(cached.Agents, "coder") != "original" {
+				t.Fatalf("unchanged current read = %+v, %v", cached.Agents, err)
+			}
+		})
+	}
+}
+
 // Invariant: deny edits obey the TTL and dependency polls make sidecars, catalogs and agent changes immediate.
 // Owner: narrow workspace resolver; canonical suite: agent-config cache contracts.
 func TestWorkspaceContractAgentConfigDependencyPoll(t *testing.T) {
@@ -683,6 +734,26 @@ func TestWorkspaceContractAgentConfigDependencyPoll(t *testing.T) {
 			}
 		},
 	)
+	// Invariant: one project that does not load never stops the observation of the other scopes.
+	t.Run("Should observe the healthy projects beside a project with an invalid identity", func(t *testing.T) {
+		t.Parallel()
+		homePaths := newTestHomePaths(t)
+		broken := Workspace{ID: "ws_broken", RootDir: t.TempDir(), Name: "broken"}
+		healthy := Workspace{ID: "ws_healthy", RootDir: t.TempDir(), Name: "healthy"}
+		writeFile(t, identityPath(broken.RootDir), `workspace_id = "invalid"`)
+		agentPath := filepath.Join(healthy.RootDir, compozyconfig.DirName, "agents", "coder", agentDefinitionFile)
+		writeAgentDef(t, agentPath, "coder", "before")
+		resolver := newTestResolver(t, newMockWorkspaceStore(broken, healthy), WithHomePaths(homePaths))
+		if err := resolver.WatchAgentConfigs(t.Context(), []AgentConfigScope{
+			{WorkspaceRef: broken.ID}, {WorkspaceRef: healthy.ID},
+		}); err != nil {
+			t.Fatalf("WatchAgentConfigs() error = %v, want the healthy project observed", err)
+		}
+		writeAgentDef(t, agentPath, "coder", "a-longer-model-name")
+		if changed, err := resolver.PollAgentConfig(t.Context()); err != nil || !changed {
+			t.Fatalf("PollAgentConfig() = %t, %v, want the edit of the healthy project", changed, err)
+		}
+	})
 	// Invariant: creating AGENT.md inside an existing directory invalidates both resolver caches.
 	// Owner: workspace scanner; canonical suite: agent-config dependency polling.
 	t.Run("Should observe a definition created inside an existing empty agent directory", func(t *testing.T) {

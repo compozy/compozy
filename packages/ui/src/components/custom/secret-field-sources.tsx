@@ -1,9 +1,12 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { Plus } from "../../icons";
 import { DIALOG_TOUCH_TARGET_CLASS } from "../../lib/dialog-shell";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { FieldError } from "../field";
@@ -85,15 +88,20 @@ function SecretFieldCreateForm({
   fieldLabel: string;
   createTestId?: string;
 }) {
+  const locale = useLocale();
   return (
     <div className="flex flex-col gap-2">
-      <Eyebrow className="text-muted-foreground">Create inline</Eyebrow>
+      <Eyebrow className="text-muted-foreground">
+        {m.ui_controls_create_inline({}, { locale })}
+      </Eyebrow>
       <code className="break-all font-mono text-form-hint text-muted-foreground">{create.ref}</code>
       <Input
-        aria-label={create.valueLabel ?? `New stored value for ${fieldLabel}`}
+        aria-label={
+          create.valueLabel ?? m.ui_controls_new_stored_value_for({ fieldLabel }, { locale })
+        }
         autoComplete="new-password"
         onChange={event => create.onValueChange(event.target.value)}
-        placeholder="Secret value"
+        placeholder={m.ui_controls_secret_value({}, { locale })}
         type="password"
         value={create.value}
       />
@@ -113,7 +121,9 @@ function SecretFieldCreateForm({
           variant="neutral"
         >
           {create.pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
-          {create.pending ? "Creating…" : "Create secret"}
+          {create.pending
+            ? m.ui_controls_creating({}, { locale })
+            : m.ui_controls_create_secret({}, { locale })}
         </Button>
         <Button
           className={DIALOG_TOUCH_TARGET_CLASS}
@@ -123,7 +133,7 @@ function SecretFieldCreateForm({
           type="button"
           variant="ghost"
         >
-          Cancel
+          {m.ui_controls_cancel({}, { locale })}
         </Button>
       </div>
     </div>
@@ -137,6 +147,7 @@ function SecretFieldSourceList({
   binding: SecretFieldBinding;
   fieldLabel: string;
 }) {
+  const locale = useLocale();
   const selectableSources = binding.sources.filter(source => source.present);
   const rovingRef = selectableSources.some(source => source.ref === binding.selectedRef)
     ? binding.selectedRef
@@ -146,6 +157,7 @@ function SecretFieldSourceList({
     event: React.KeyboardEvent<HTMLButtonElement>,
     sourceRef: string
   ) => {
+    if (hasKeyModifier(event)) return;
     const currentIndex = selectableSources.findIndex(source => source.ref === sourceRef);
     if (currentIndex === -1) return;
 
@@ -163,12 +175,18 @@ function SecretFieldSourceList({
   };
 
   return (
-    <div aria-label={`${fieldLabel} stored references`} className="grid gap-1.5" role="radiogroup">
+    <div
+      aria-label={m.ui_controls_stored_references({ fieldLabel }, { locale })}
+      className="grid gap-1.5"
+      role="radiogroup"
+    >
       {binding.sources.map(source => (
         <RadioCard
           badge={
             <Pill mono size="xs" tone={source.present ? "success" : "destructive"}>
-              {source.present ? "present" : "missing"}
+              {source.present
+                ? m.ui_controls_present({}, { locale })
+                : m.ui_controls_missing({}, { locale })}
             </Pill>
           }
           className={cn(
@@ -200,12 +218,15 @@ function SecretFieldSourcePicker({
   binding: SecretFieldBinding;
   fieldLabel: string;
 }) {
+  const locale = useLocale();
   const { create } = binding;
   const isEmpty = !binding.loading && !binding.error && binding.sources.length === 0;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <Eyebrow className="text-muted-foreground">Choose existing secret</Eyebrow>
+        <Eyebrow className="text-muted-foreground">
+          {m.ui_controls_choose_existing_secret({}, { locale })}
+        </Eyebrow>
         {binding.namespaceLabel ? (
           <Pill className="ms-auto" mono size="xs">
             {binding.namespaceLabel}
@@ -214,14 +235,16 @@ function SecretFieldSourcePicker({
       </div>
       {isEmpty ? (
         <p className="text-small-body text-muted-foreground">
-          {binding.emptyLabel ?? "No stored secrets yet."}
+          {binding.emptyLabel ?? m.ui_controls_no_stored_secrets_yet({}, { locale })}
         </p>
       ) : null}
       {binding.sources.length > 0 ? (
         <SecretFieldSourceList binding={binding} fieldLabel={fieldLabel} />
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <p className="me-auto text-form-hint text-muted-foreground">Values stay hidden.</p>
+        <p className="me-auto text-form-hint text-muted-foreground">
+          {m.ui_controls_values_stay_hidden({}, { locale })}
+        </p>
         {create ? (
           <Button
             className={DIALOG_TOUCH_TARGET_CLASS}
@@ -231,7 +254,7 @@ function SecretFieldSourcePicker({
             variant="outline"
           >
             <Plus aria-hidden="true" className="size-3" />
-            {create.openLabel ?? "Create secret"}
+            {create.openLabel ?? m.ui_controls_create_secret({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -249,6 +272,7 @@ function SecretFieldSources({
   testId,
   createTestId,
 }: SecretFieldSourcesProps) {
+  const locale = useLocale();
   const { create } = binding;
   return (
     <div
@@ -262,7 +286,7 @@ function SecretFieldSources({
           role="status"
         >
           <Spinner aria-hidden="true" className="size-3" />
-          Loading stored references
+          {m.ui_controls_loading_stored_references({}, { locale })}
         </div>
       ) : null}
       {binding.error ? <FieldError>{binding.error}</FieldError> : null}

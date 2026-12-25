@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import createClient, { type Client } from "openapi-fetch";
 
 import type { paths as compozyPaths } from "@compozy/client";
@@ -9,6 +11,13 @@ import {
   normalizeComputerId,
   onAccountScopeEvicted,
 } from "./computer-scope";
+import {
+  daemonErrorMessage,
+  errorText,
+  hasProviderError,
+  loadDaemonErrors,
+  localizedDaemonError,
+} from "./daemon-error-message";
 import {
   buildBrowserDPoP,
   isHostedBrowserMode,
@@ -92,14 +101,7 @@ async function fetchWithHostedDPoP(
   return response;
 }
 
-/**
- * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
- * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
- * per-request browser DPoP proof on hosted origins, keeps the caller's `(input, init)` shape,
- * and delegates through `globalThis.fetch` at call time so tests can stub it after module import
- * (openapi-fetch captures its fetch at client creation).
- */
-export const daemonFetch: typeof globalThis.fetch = (input, init) => {
+const fetchDaemonResponse: typeof globalThis.fetch = (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
   if (shouldAttachBrowserDPoP(url)) {
     return fetchWithHostedDPoP(input, init);
@@ -113,6 +115,19 @@ export const daemonFetch: typeof globalThis.fetch = (input, init) => {
   );
   applyTraceparent(url, headers);
   return globalThis.fetch(input, { ...init, headers });
+};
+
+/**
+ * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
+ * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
+ * per-request browser DPoP proof on hosted origins, keeps the caller's `(input, init)` shape,
+ * and delegates through `globalThis.fetch` at call time so tests can stub it after module import
+ * (openapi-fetch captures its fetch at client creation).
+ */
+export const daemonFetch: typeof globalThis.fetch = async (input, init) => {
+  const response = await fetchDaemonResponse(input, init);
+  if (!response.ok) await loadDaemonErrors(response);
+  return response;
 };
 
 function attachClientMiddleware(client: Client<compozyPaths>): Client<compozyPaths> {
@@ -171,23 +186,17 @@ export function clearRemoteApiClients(): void {
 
 onAccountScopeEvicted(clearRemoteApiClients);
 
+/**
+ * The sentence that the user reads for a failed daemon body, in the language of the user. Every
+ * adapter uses this decoder, so each body shape and each known code has the same text.
+ */
 export function apiErrorMessage(error: unknown): string | undefined {
   if (typeof error === "string") {
     const normalized = error.trim();
     return normalized === "" ? undefined : normalized;
   }
-
-  if (error == null || typeof error !== "object") {
-    return undefined;
-  }
-
-  const candidate = Reflect.get(error, "error");
-  if (typeof candidate !== "string") {
-    return undefined;
-  }
-
-  const normalized = candidate.trim();
-  return normalized === "" ? undefined : normalized;
+  if (error == null || typeof error !== "object") return undefined;
+  return daemonErrorMessage(error);
 }
 
 export function defaultApiErrorMessage(
@@ -208,31 +217,24 @@ export function requireResponseData<T>(
   fallback: string
 ): T {
   if (data === undefined) {
-    throw new Error(`${fallback}: empty response (${response.status})`);
+    throw new Error(
+      m.web_core_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      )
+    );
   }
   return data;
 }
 
-function apiErrorStringField(error: unknown, key: string): string | undefined {
-  if (error == null || typeof error !== "object") {
-    return undefined;
-  }
-  const candidate = Reflect.get(error, key);
-  if (typeof candidate !== "string") {
-    return undefined;
-  }
-  const normalized = candidate.trim();
-  return normalized === "" ? undefined : normalized;
-}
-
 /** The daemon's deterministic error code (`ErrorPayload.code`), when the body carries one. */
 export function apiErrorCode(error: unknown): string | undefined {
-  return apiErrorStringField(error, "code");
+  return errorText(error, "code");
 }
 
 /** The turn the daemon reports as active on a fence refusal (`ErrorPayload.current_turn_id`). */
 export function apiErrorCurrentTurnId(error: unknown): string | undefined {
-  return apiErrorStringField(error, "current_turn_id");
+  return errorText(error, "current_turn_id");
 }
 
 /**
@@ -264,10 +266,10 @@ export function apiErrorDiagnosticMessage(error: unknown): string | undefined {
     return undefined;
   }
   const diagnostic = Reflect.get(error, "diagnostic");
-  const title = apiErrorStringField(diagnostic, "title");
-  const message = apiErrorStringField(diagnostic, "message");
-  if (title && message && message !== title) {
-    return `${title}: ${message}`;
-  }
-  return title ?? message;
+  const title = errorText(diagnostic, "title");
+  const message = errorText(diagnostic, "message");
+  const detail =
+    title && message && message !== title ? `${title}: ${message}` : (title ?? message);
+  const code = apiErrorCode(diagnostic) ?? apiErrorCode(error);
+  return localizedDaemonError(code, detail, hasProviderError(error));
 }

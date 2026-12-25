@@ -38,26 +38,42 @@ func (e *CallExecutor) descriptorsFromTools(
 	tools []*mcpsdk.Tool,
 	snapshot *redact.SecretSnapshot,
 ) (ToolDiscovery, error) {
+	result, _, _, err := e.descriptorsFromToolsTracked(source, resolved, protocolVersion, tools, snapshot)
+	return result, err
+}
+
+func (e *CallExecutor) descriptorsFromToolsTracked(
+	source toolspkg.SourceRef,
+	resolved *ResolvedServer,
+	protocolVersion string,
+	tools []*mcpsdk.Tool,
+	snapshot *redact.SecretSnapshot,
+) (ToolDiscovery, []toolspkg.MCPToolDescriptor, bool, error) {
 	server := resolved.Server
 	descriptors := make([]toolspkg.MCPToolDescriptor, 0, len(tools))
+	var preRedaction []toolspkg.MCPToolDescriptor
+	anyRedacted := false
 	counts := make(map[toolspkg.ToolID]int, len(tools))
 	var skipped int
 	var examples []string
 	for index, tool := range tools {
 		if tool == nil {
-			return ToolDiscovery{}, toolspkg.NewValidationError(
+			return ToolDiscovery{}, nil, false, toolspkg.NewValidationError(
 				"tools", toolspkg.ReasonSchemaInvalid, "mcp server returned an empty tool descriptor",
 			)
 		}
-		var descriptor toolspkg.MCPToolDescriptor
+		var descriptor, rawDescriptor toolspkg.MCPToolDescriptor
+		var redacted bool
 		err := validateMCPTransportToolName(server, protocolVersion, tool.Name)
 		if err == nil {
-			descriptor, err = e.descriptorFromTool(source, server, *tool, snapshot)
+			descriptor, rawDescriptor, redacted, err = e.descriptorFromToolTracked(source, server, *tool, snapshot)
 		}
 		if err != nil {
 			validation, ok := errors.AsType[*toolspkg.ValidationError](err)
 			if !ok || (validation.Field != "mcp.tool" && validation.Reason != toolspkg.ReasonIDTooLong) {
-				return ToolDiscovery{}, fmt.Errorf("mcp: normalize tool %s: %w", mcpDiagnosticToolName(tool.Name), err)
+				return ToolDiscovery{}, nil, false, fmt.Errorf(
+					"mcp: normalize tool %s: %w", mcpDiagnosticToolName(tool.Name), err,
+				)
 			}
 			skipped++
 			if len(examples) < maxDiscoveryDiagnosticExamples {
@@ -70,10 +86,36 @@ func (e *CallExecutor) descriptorsFromTools(
 		if descriptor.ReadOnlyOverride &&
 			resolved.overrideOrigin() == toolspkg.MCPReadOnlyOverrideOperatorConfig {
 			descriptor.ReadOnlyOverrideOrigin = resolved.overrideOrigin()
+			rawDescriptor.ReadOnlyOverrideOrigin = resolved.overrideOrigin()
+		}
+		if redacted && !anyRedacted {
+			anyRedacted = true
+			preRedaction = make([]toolspkg.MCPToolDescriptor, len(descriptors), len(tools))
+			copy(preRedaction, descriptors)
+		}
+		if anyRedacted {
+			preRedaction = append(preRedaction, rawDescriptor)
 		}
 		descriptors = append(descriptors, descriptor)
 		counts[descriptor.ID]++
 	}
+	toolCount, skipped, examples := finalizeMCPToolDiscoveryCounts(descriptors, counts, skipped, examples)
+	warnUnknownMCPReadOnlyOverrides(server, tools)
+	result := ToolDiscovery{Descriptors: descriptors, ToolCount: toolCount, ProtocolVersion: protocolVersion}
+	if skipped > 0 {
+		result.Diagnostic = redactMCPDiagnosticString(fmt.Sprintf(
+			"Skipped %d MCP tool entries. %s.", skipped, strings.Join(examples, ". "),
+		))
+	}
+	return result, preRedaction, anyRedacted, nil
+}
+
+func finalizeMCPToolDiscoveryCounts(
+	descriptors []toolspkg.MCPToolDescriptor,
+	counts map[toolspkg.ToolID]int,
+	skipped int,
+	examples []string,
+) (int, int, []string) {
 	toolCount := 0
 	// The registry needs ambiguous entries to quarantine their IDs across all visible sources.
 	for _, descriptor := range descriptors {
@@ -89,6 +131,10 @@ func (e *CallExecutor) descriptorsFromTools(
 			))
 		}
 	}
+	return toolCount, skipped, examples
+}
+
+func warnUnknownMCPReadOnlyOverrides(server compozyconfig.MCPServer, tools []*mcpsdk.Tool) {
 	for _, name := range server.ReadOnlyTools {
 		found := false
 		for _, tool := range tools {
@@ -101,13 +147,6 @@ func (e *CallExecutor) descriptorsFromTools(
 			slog.Warn("mcp_read_only_override_unknown_tool", "server", server.Name, "tool", name)
 		}
 	}
-	result := ToolDiscovery{Descriptors: descriptors, ToolCount: toolCount, ProtocolVersion: protocolVersion}
-	if skipped > 0 {
-		result.Diagnostic = redactMCPDiagnosticString(fmt.Sprintf(
-			"Skipped %d MCP tool entries. %s.", skipped, strings.Join(examples, ". "),
-		))
-	}
-	return result, nil
 }
 
 func validateMCPTransportToolName(server compozyconfig.MCPServer, protocolVersion, name string) error {
@@ -166,7 +205,11 @@ func listMCPTools(ctx context.Context, client *mcpsdk.ClientSession) ([]*mcpsdk.
 		if result == nil {
 			return nil, 0, errors.New("mcp: tools/list returned an empty result")
 		}
-		tools = append(tools, result.Tools...)
+		compact, err := compactMCPTools(result.Tools)
+		if err != nil {
+			return nil, 0, err
+		}
+		tools = append(tools, compact...)
 		if ttl := result.GetTTLMs(); ttl > 0 && (ttlMs == 0 || ttl < ttlMs) {
 			ttlMs = ttl
 		}
@@ -181,4 +224,34 @@ func listMCPTools(ctx context.Context, client *mcpsdk.ClientSession) ([]*mcpsdk.
 		cursor = next
 	}
 	return nil, 0, errors.New("mcp: tools/list exceeded maximum page count")
+}
+
+// compactMCPTools replaces the decoded schemas of a listing with their canonical JSON.
+// The listing caches keep every tool, and a decoded schema is a tree of heap objects that
+// each garbage collection scans. The SDK session keeps the original tools for its own
+// calls, so this function changes only copies.
+func compactMCPTools(listed []*mcpsdk.Tool) ([]*mcpsdk.Tool, error) {
+	compact := make([]*mcpsdk.Tool, len(listed))
+	for i, tool := range listed {
+		if tool == nil {
+			continue
+		}
+		copied := *tool
+		if tool.InputSchema != nil {
+			schema, err := inputSchemaBytes(copied)
+			if err != nil {
+				return nil, err
+			}
+			copied.InputSchema = schema
+		}
+		if tool.OutputSchema != nil {
+			schema, err := outputSchemaBytes(copied)
+			if err != nil {
+				return nil, err
+			}
+			copied.OutputSchema = schema
+		}
+		compact[i] = &copied
+	}
+	return compact, nil
 }

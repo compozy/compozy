@@ -1,6 +1,10 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 const (
 	observeObserveKey = "observe"
@@ -11,53 +15,57 @@ const (
 	observeHealthKey = "health"
 )
 
-var observeTools = []toolspkg.Descriptor{
-	nativeDescriptor(
-		toolspkg.ToolIDListLogs,
-		"logs",
-		"Logs",
-		"Read redacted runtime logs through the logs query surface.",
-		listLogsInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
-		[]string{"logs", listLogsKey},
-		[]string{"runtime logs", "log events"},
-	),
-	withResultViews(nativeDescriptor(
-		toolspkg.ToolIDObserveMetrics,
-		"observe_metrics",
-		"Observe Metrics",
-		"Read daemon observability health and metrics through the current observe surface.",
-		emptyInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
-		[]string{observeObserveKey, "metrics", observeHealthKey},
-		[]string{"observe health", "runtime metrics"},
-	), observeMetricsCompactOutputSchema, `{"type":"object"}`),
-	nativeDescriptor(
-		toolspkg.ToolIDObserveSearch,
-		"observe_search",
-		"Observe Search",
-		"Search redacted observability events using current observe filters.",
-		observeSearchInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
-		[]string{observeObserveKey, descriptorKeywordSearch},
-		[]string{"observe search", "search runtime events"},
-	),
-}
+var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		nativeDescriptor(
+			toolspkg.ToolIDListLogs,
+			"logs",
+			"Logs",
+			"Read redacted runtime logs through the logs query surface. "+
+				"The result is one page. When truncated is true, more rows match: send the returned cursor.",
+			listLogsInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{"logs", listLogsKey},
+			[]string{"runtime logs", "log events"},
+		),
+		withResultViews(nativeDescriptor(
+			toolspkg.ToolIDObserveMetrics,
+			"observe_metrics",
+			"Observe Metrics",
+			"Read daemon observability health and metrics through the current observe surface.",
+			emptyInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{observeObserveKey, "metrics", observeHealthKey},
+			[]string{"observe health", "runtime metrics"},
+		), observeMetricsCompactOutputSchema, `{"type":"object"}`),
+		nativeDescriptor(
+			toolspkg.ToolIDObserveSearch,
+			"observe_search",
+			"Observe Search",
+			"Search redacted observability events using current observe filters. One call reads up to 50,000 rows. "+
+				"When truncated is true, more rows remain, also after a result without matches: send the returned cursor.",
+			observeSearchInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDObserve},
+			[]string{observeObserveKey, descriptorKeywordSearch},
+			[]string{"observe search", "search runtime events"},
+		),
+	}
+})
 
 func observeDescriptors() []toolspkg.Descriptor {
-	return observeTools
+	return observeTools()
 }
 
 const listLogsInputSchema = `{
@@ -74,9 +82,10 @@ const listLogsInputSchema = `{
 		"outcome":{"type":"string"},
 		"component":{"type":"string"},
 		"error_only":{"type":"boolean"},
-		"after_seq":{"type":"integer"},
+		"after_seq":{"type":"integer","description":"The first rows after this sequence. Continue with next_after_seq."},
+		"before_seq":{"type":"integer","description":"The newest rows before this sequence. Continue with next_before_seq."},
 		"since":{"type":"string"},
-		"limit":{"type":"integer"}
+		"limit":{"type":"integer","description":"Rows in one page. Omitted or zero uses 200. The maximum is 1000."}
 	},
 	"additionalProperties":false
 }`
@@ -97,9 +106,10 @@ const observeSearchInputSchema = `{
 		"outcome":{"type":"string"},
 		"component":{"type":"string"},
 		"error_only":{"type":"boolean"},
-		"after_seq":{"type":"integer"},
+		"after_seq":{"type":"integer","description":"Search forward from this sequence. Continue with next_after_seq."},
+		"before_seq":{"type":"integer","description":"Search back from this sequence. Continue with next_before_seq."},
 		"since":{"type":"string"},
-		"limit":{"type":"integer"}
+		"limit":{"type":"integer","description":"Matches in one result. Omitted or zero uses 200. The maximum is 1000."}
 	},
 	"additionalProperties":false
 }`

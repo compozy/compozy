@@ -5,19 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 	speedpkg "github.com/compozy/compozy/internal/speed"
@@ -545,6 +542,99 @@ func TestReconciliationPreservesWorktreeBinding(t *testing.T) {
 	})
 }
 
+// Invariant: a session that the catalog refuses keeps its row, never hides the other sessions, and is named
+// in the result. Owner: observer reconcile.
+func TestReconciliationNamesRefusedSession(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name            string
+		creationProfile bool
+	}{
+		{name: "Should index the other sessions beside a session without its worktree"},
+		{name: "Should index the other sessions beside a foreign creation identity", creationProfile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			ctx := testutil.Context(t)
+			const refusedID, healthyID = "sess-refused", "sess-z-healthy"
+			if err := h.registry.RegisterSession(ctx, new(store.SessionInfo{
+				ID:            refusedID,
+				ProfileID:     store.DefaultProfileID,
+				AgentName:     "coder",
+				Provider:      "claude",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				WorkspaceID:   h.workspaceID,
+				SessionType:   "user",
+				State:         "stopped",
+				CreatedAt:     h.now,
+				UpdatedAt:     h.now,
+			})); err != nil {
+				t.Fatalf("RegisterSession() error = %v", err)
+			}
+			for _, id := range []string{refusedID, healthyID} {
+				meta := store.SessionMeta{
+					ID:            id,
+					ProfileID:     store.DefaultProfileID,
+					AgentName:     "coder",
+					Provider:      "claude",
+					RuntimeStatus: store.SessionRuntimeUnbound,
+					WorkspaceID:   h.workspaceID,
+					SessionType:   "user",
+					State:         "stopped",
+					CreatedAt:     h.now,
+					UpdatedAt:     h.now,
+				}
+				if id == refusedID {
+					meta.SetCWD(h.workspace)
+					meta.SetWorktreeID("wt-missing")
+				}
+				if id == refusedID && tc.creationProfile {
+					profile := store.SessionCreationProfile{
+						Version: store.SessionCreationProfileVersion, AgentName: "coder", Provider: "claude",
+						ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, CWD: h.workspace,
+						WorktreeRef: "wt-missing", Permissions: "approve-reads",
+					}
+					options := store.SessionCreationOptions{SessionID: id, SessionType: "user"}
+					ref, refErr := h.registry.PutSessionCreationProfile(ctx, profile)
+					policy, policyErr := profile.PolicySpecDigest()
+					digest, digestErr := profile.CreationDigest(options)
+					if err := errors.Join(refErr, policyErr, digestErr); err != nil {
+						t.Fatalf("creation identity error = %v", err)
+					}
+					meta.CreationProfile, meta.CreationOptions = &profile, &options
+					meta.CreationProfileRef, meta.PolicySpecDigest, meta.CreationDigest = ref, policy, digest
+				}
+				if err := store.WriteSessionMeta(
+					store.SessionMetaFile(filepath.Join(h.home.SessionsDir, id)), &meta,
+				); err != nil {
+					t.Fatalf("WriteSessionMeta(%s) error = %v", id, err)
+				}
+			}
+
+			result, err := h.observer.Reconcile(ctx)
+			if err != nil {
+				t.Fatalf("Reconcile() error = %v, want the other sessions reconciled", err)
+			}
+			if !slices.Equal(result.Indexed, []string{healthyID}) || len(result.Orphaned) != 0 {
+				t.Fatalf("result = %+v, want only the healthy session indexed and none orphaned", result)
+			}
+			if len(result.Refused) != 1 || result.Refused[0].SessionID != refusedID ||
+				result.Refused[0].WorkspaceID != h.workspaceID || result.Refused[0].Err == nil {
+				t.Fatalf("refused = %+v, want the refused session with its reason", result.Refused)
+			}
+			rows, err := h.registry.ListSessions(ctx, store.SessionListQuery{
+				ID: refusedID, ReadScope: store.ReadScope{AllProfiles: true},
+			})
+			if err != nil || len(rows) != 1 || rows[0].State != "stopped" || rows[0].WorktreeID != "" {
+				t.Fatalf("refused row = %+v, %v; want it unchanged", rows, err)
+			}
+		})
+	}
+}
+
 func TestReconciliationMarksMissingDirectoryAsOrphaned(t *testing.T) {
 	t.Parallel()
 
@@ -963,6 +1053,28 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 				read, unchanged, result)
 		}
 
+		// The session manager owns the folder of a deleted session, so a reconcile never reads it.
+		if err := os.CopyFS(
+			filepath.Join(h.home.SessionsDir, ".compozy-delete-committed-c2Vzcy1pZGxl.1"),
+			os.DirFS(filepath.Join(h.home.SessionsDir, "sess-idle")),
+		); err != nil {
+			t.Fatalf("copy a deleted session: %v", err)
+		}
+		logs.Reset()
+		if result, err := h.observer.Reconcile(ctx); err != nil || len(result.Indexed) != 0 ||
+			!strings.Contains(logs.String(), `"read_sessions":0`) || strings.Contains(logs.String(), `"level":"WARN"`) {
+			t.Fatalf("reconcile beside a deleted session = %+v, %v, want nothing read; logs=%s",
+				result, err, logs.String())
+		}
+
+		// The reconcile does not write the pin, so a pin is no reason to read the session again.
+		if _, err := h.registry.PinSession(ctx, h.workspaceID, "sess-idle"); err != nil {
+			t.Fatalf("PinSession() error = %v", err)
+		}
+		if _, read, unchanged := reconcile(); read != 0 || unchanged != 2 {
+			t.Fatalf("pinned session read=%d unchanged=%d, want nothing read", read, unchanged)
+		}
+
 		writeMeta("sess-busy", "Renamed", 30*time.Minute)
 		if _, read, unchanged := reconcile(); read != 1 || unchanged != 1 || catalogName("sess-busy") != "Renamed" {
 			t.Fatalf("changed metadata read=%d unchanged=%d name=%q, want only the renamed session read",
@@ -1047,9 +1159,6 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 
 	t.Run("Should recheck an unfinished stop after its orphan exits without a file change", func(t *testing.T) {
 		t.Parallel()
-		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-			t.Skip("requires Unix process attribution")
-		}
 		h := newHarness(t)
 		ctx := testutil.Context(t)
 		meta := store.SessionMeta{
@@ -1058,50 +1167,10 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 			RuntimeStatus: store.SessionRuntimeReady, StopVerificationFailed: true,
 			StopReason: new(store.StopAgentCrashed), CreatedAt: h.now, UpdatedAt: h.now,
 		}
-		childFile := filepath.Join(t.TempDir(), "child")
-		cmd := exec.CommandContext(ctx, "sh", "-c", `sleep 30 & printf '%s\n' "$!" > "$1"; wait`, "launcher", childFile)
-		cmd.Env = append(os.Environ(), "COMPOZY_HOME="+h.home.HomeDir, "COMPOZY_SESSION_ID="+meta.ID,
-			"COMPOZY_PROFILE_ID="+meta.ProfileID, "COMPOZY_WORKSPACE_ID="+meta.WorkspaceID)
-		procutil.ConfigureCommandProcessGroup(cmd)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			_ = cmd.Process.Kill()
-			if cmd.ProcessState == nil {
-				_ = cmd.Wait()
-			}
-		})
-		launcher, err := procutil.InspectProcess(cmd.Process.Pid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var childPID int
-		testutil.Eventually(t, "launcher child PID", 5*time.Second, func() bool {
-			data, err := os.ReadFile(childFile)
-			childPID, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-			return err == nil && strings.HasSuffix(string(data), "\n") && childPID > 1
-		})
-		child, err := procutil.InspectProcess(childPID)
-		if err != nil || child.Zombie || child.PGID != launcher.PID {
-			t.Fatalf("inspect fixture child: %+v, %v", child, err)
-		}
-		stopChild := func(ctx context.Context) error {
-			return procutil.SignalScannedGroupMembers(ctx, []procutil.ScannedProcess{child}, syscall.SIGKILL)
-		}
-		t.Cleanup(func() {
-			if err := stopChild(context.Background()); err != nil {
-				t.Errorf("kill fixture child: %v", err)
-			}
-		})
-		if err := cmd.Process.Kill(); err != nil {
-			t.Fatal(err)
-		}
-		if err := cmd.Wait(); err != nil {
-			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-				t.Fatal(err)
-			}
-		}
+		launcher, stopChild := startReconcileGroup(t, append(os.Environ(),
+			"COMPOZY_HOME="+h.home.HomeDir, "COMPOZY_SESSION_ID="+meta.ID,
+			"COMPOZY_PROFILE_ID="+meta.ProfileID, "COMPOZY_WORKSPACE_ID="+meta.WorkspaceID,
+		))
 		meta.Liveness = &store.SessionLivenessMeta{
 			SubprocessPID: launcher.PID, SubprocessStartedAt: &launcher.StartedAt,
 		}
@@ -1122,19 +1191,99 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 				t.Fatalf("reconcile settled a live orphan: %+v, %v", pending, err)
 			}
 		}
-		if err := stopChild(ctx); err != nil {
-			t.Fatal(err)
-		}
-		testutil.Eventually(t, "orphan exit", 5*time.Second, func() bool {
-			current, err := procutil.InspectProcess(childPID)
-			return errors.Is(err, procutil.ErrProcessIdentityGone) || (err == nil && current.Zombie)
-		})
+		stopChild()
 		if _, err := h.observer.Reconcile(ctx); err != nil {
 			t.Fatal(err)
 		}
 		settled, err := store.ReadSessionMeta(metaPath)
 		if err != nil || settled.State != string(session.StateStopped) || settled.StopVerificationFailed {
 			t.Fatalf("reconcile did not settle after orphan exit: %+v, %v", settled, err)
+		}
+	})
+}
+
+// gatedOwnerRegistry holds every catalog owner read until a full set of workers waits in one.
+type gatedOwnerRegistry struct {
+	*globaldb.GlobalDB
+	mu       sync.Mutex
+	inFlight int
+	peak     int
+	full     chan struct{}
+}
+
+func (r *gatedOwnerRegistry) ListSessions(
+	ctx context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	if query.ID == "" {
+		return r.GlobalDB.ListSessions(ctx, query)
+	}
+	r.mu.Lock()
+	r.inFlight++
+	if r.inFlight > r.peak {
+		r.peak = r.inFlight
+		if r.peak == reconcileLoadWorkers {
+			close(r.full)
+		}
+	}
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.inFlight--
+	}()
+	select {
+	case <-r.full:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return r.GlobalDB.ListSessions(ctx, query)
+}
+
+func TestReconciliationReadsSessionsInParallel(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: independent sessions do not wait for each other's owner check, and one reconcile
+	// never runs more than reconcileLoadWorkers of them at a time.
+	t.Run("Should read sessions with a full and bounded set of workers", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		want := make([]string, 0, reconcileLoadWorkers+3)
+		for index := range cap(want) {
+			id := fmt.Sprintf("sess-parallel-%02d", index)
+			want = append(want, id)
+			if err := store.WriteSessionMeta(
+				store.SessionMetaFile(filepath.Join(h.home.SessionsDir, id)),
+				&store.SessionMeta{
+					ID:            id,
+					ProfileID:     store.DefaultProfileID,
+					Name:          id,
+					AgentName:     "coder",
+					Provider:      "claude",
+					WorkspaceID:   h.workspaceID,
+					State:         "stopped",
+					RuntimeStatus: store.SessionRuntimeUnbound,
+					CreatedAt:     h.now,
+					UpdatedAt:     h.now,
+				},
+			); err != nil {
+				t.Fatalf("WriteSessionMeta(%s) error = %v", id, err)
+			}
+		}
+		registry := &gatedOwnerRegistry{GlobalDB: h.registry, full: make(chan struct{})}
+		h.observer.registry = registry
+		ctx, cancel := context.WithTimeout(testutil.Context(t), 10*time.Second)
+		defer cancel()
+		result, err := h.observer.Reconcile(ctx)
+		if err != nil {
+			t.Fatalf("Reconcile() error = %v, want a full set of workers in flight", err)
+		}
+		if !slices.Equal(result.Indexed, want) {
+			t.Fatalf("Indexed = %v, want %v", result.Indexed, want)
+		}
+		if registry.peak != reconcileLoadWorkers {
+			t.Fatalf("peak owner reads = %d, want %d", registry.peak, reconcileLoadWorkers)
 		}
 	})
 }

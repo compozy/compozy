@@ -11,7 +11,11 @@ import (
 	"time"
 )
 
-const defaultBuildTimeout = 60 * time.Second
+const (
+	defaultBuildTimeout = 60 * time.Second
+	// buildCommandTimeout ends a build command that hangs, for example on a prompt or a dead registry.
+	buildCommandTimeout = 10 * time.Minute
+)
 
 // BuildRequest configures one daemon-free extension package build.
 type BuildRequest struct {
@@ -19,6 +23,9 @@ type BuildRequest struct {
 	OutputDir string
 	BuildCmd  []string
 	Timeout   time.Duration
+	// InheritEnv passes the complete environment of this process to the build commands. Only a build
+	// that a person starts in a shell sets it. The daemon leaves its credentials out.
+	InheritEnv bool
 }
 
 // BuildResult identifies one immutable, fully validated extension package generation.
@@ -31,7 +38,7 @@ type BuildResult struct {
 
 // BuildBundle builds source, runs SDK describe mode, and publishes an immutable generation.
 func BuildBundle(ctx context.Context, req BuildRequest) (*BuildResult, error) {
-	return buildBundle(ctx, req, osBuildCommandRunner{})
+	return buildBundle(ctx, req, osBuildCommandRunner{inheritEnv: req.InheritEnv})
 }
 
 func buildBundle(ctx context.Context, req BuildRequest, runner buildCommandRunner) (*BuildResult, error) {
@@ -59,8 +66,8 @@ func buildBundle(ctx context.Context, req BuildRequest, runner buildCommandRunne
 	if err := prepareBuildOutput(normalized.OutputDir); err != nil {
 		return nil, err
 	}
-	if _, err := runner.Run(ctx, normalized.SourceDir, toolchain.BuildArgv); err != nil {
-		return nil, fmt.Errorf("extension: run build command %q: %w", strings.Join(toolchain.BuildArgv, " "), err)
+	if err := runBuildCommand(ctx, normalized.SourceDir, toolchain.BuildArgv, runner); err != nil {
+		return nil, err
 	}
 
 	describeCtx, cancel := context.WithTimeout(ctx, normalized.Timeout)
@@ -77,6 +84,9 @@ func buildBundle(ctx context.Context, req BuildRequest, runner buildCommandRunne
 		return nil, fmt.Errorf("extension: run describe command %q: %w", strings.Join(toolchain.DescribeArgv, " "), err)
 	}
 
+	if describeOutput.Truncated {
+		return nil, fmt.Errorf("extension: describe output is larger than %d bytes", buildCommandOutputLimit)
+	}
 	payload, err := decodeDescribePayload(describeOutput.Stdout)
 	if err != nil {
 		return nil, err
@@ -96,6 +106,18 @@ func buildBundle(ctx context.Context, req BuildRequest, runner buildCommandRunne
 		return nil, err
 	}
 	return publishBuildGeneration(ctx, normalized.OutputDir, normalized.SourceDir, manifest)
+}
+
+func runBuildCommand(ctx context.Context, dir string, argv []string, runner buildCommandRunner) error {
+	buildCtx, cancel := context.WithTimeout(ctx, buildCommandTimeout)
+	defer cancel()
+	if _, err := runner.Run(buildCtx, dir, argv); err != nil {
+		if ctx.Err() == nil && errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("extension: build timed out after %s: %w", buildCommandTimeout, context.DeadlineExceeded)
+		}
+		return fmt.Errorf("extension: run build command %q: %w", strings.Join(argv, " "), err)
+	}
+	return nil
 }
 
 func normalizeBuildRequest(req BuildRequest) (BuildRequest, error) {
@@ -137,10 +159,11 @@ func normalizeBuildRequest(req BuildRequest) (BuildRequest, error) {
 		return BuildRequest{}, errors.New("extension: build timeout must be positive")
 	}
 	return BuildRequest{
-		SourceDir: absSource,
-		OutputDir: absOutput,
-		BuildCmd:  cleanCommand(req.BuildCmd),
-		Timeout:   timeout,
+		SourceDir:  absSource,
+		OutputDir:  absOutput,
+		BuildCmd:   cleanCommand(req.BuildCmd),
+		Timeout:    timeout,
+		InheritEnv: req.InheritEnv,
 	}, nil
 }
 

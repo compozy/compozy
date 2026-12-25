@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -287,6 +288,81 @@ func TestAPIStateTransitionCommandsCallDaemonClient(t *testing.T) {
 		}
 		if payload.Approval.ApprovalToken != "compozy_tool_approval_test" {
 			t.Fatalf("tool approval payload = %#v", payload)
+		}
+	})
+}
+
+func TestResourceLanguage(t *testing.T) {
+	t.Run("Should present resource kinds and provenance without rewriting IDs or specs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		item := ResourceRecord{
+			Kind: "agent", ID: "running", Version: 1234,
+			Scope:  resources.ResourceScope{Kind: "profile", ID: "active"},
+			Owner:  resources.ResourceOwner{Kind: "operator", ID: "pending"},
+			Source: resources.ResourceSource{Kind: "extension", ID: "user"},
+			Spec:   json.RawMessage(`{"state":"running"}`), CreatedAt: fixedTestNow, UpdatedAt: fixedTestNow,
+		}
+		for _, bundle := range []outputBundle{resourceBundle(item), resourceListBundle([]ResourceRecord{item})} {
+			got, err := bundle.human()
+			for _, want := range []string{
+				"agente (agent)", "running", "1.234", "perfil:active", "operador:pending", "extensão:user",
+			} {
+				if err != nil || !strings.Contains(got, want) {
+					t.Fatalf("human record = %q, want %q, err = %v", got, want, err)
+				}
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "profile:active") || !strings.Contains(toon, "1234") ||
+				!strings.Contains(toon, "extension:user") || strings.Contains(toon, "agente (agent)") {
+				t.Fatalf("TOON = %q, err = %v", toon, err)
+			}
+		}
+		got, err := resourceBundle(item).human()
+		if err != nil || !strings.Contains(got, "03/04/2026") || !strings.Contains(got, string(item.Spec)) {
+			t.Fatalf("resource detail = %q, err = %v", got, err)
+		}
+	})
+
+	t.Run("Should preserve extension kinds and IDs in removal reports", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := resourceDeleteBundle("custom.running", "active", 1234)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "custom.running") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "excluído") || !strings.Contains(got, "1.234") {
+			t.Fatalf("human result = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "deleted") || !strings.Contains(toon, "1234") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+}
+
+func TestResourceValidationLanguage(t *testing.T) {
+	t.Run("Should keep the rejected scope value and the validation cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "resource", "list", "--scope-kind", "active")
+		if !errors.Is(err, resources.ErrValidation) || !strings.Contains(err.Error(), "scope_kind") {
+			t.Fatalf("scope error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `--scope-kind: "active"`) ||
+			!strings.Contains(got, "user, workspace, profile ou workspace_profile") {
+			t.Fatalf("human scope error = %q", got)
+		}
+	})
+
+	t.Run("Should keep JSON syntax errors when the spec flag is invalid", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := compactResourceJSON("spec", "{")
+		syntax, ok := errors.AsType[*json.SyntaxError](err)
+		if !ok || !strings.Contains(err.Error(), "invalid --spec JSON") {
+			t.Fatalf("spec error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "JSON inválido em --spec: "+syntax.Error()) {
+			t.Fatalf("human spec error = %q", got)
 		}
 	})
 }

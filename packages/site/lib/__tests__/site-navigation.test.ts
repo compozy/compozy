@@ -1,7 +1,8 @@
+import { sitePath } from "../site-locale";
 import { readdirSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LEGAL_NAV_LINKS, MARKETING_NAV_LINKS, isCurrentSection } from "../site-nav";
+import { legalNav, marketingNav, isCurrentSection } from "../site-nav";
 import { contentRoot } from "../content-test-utils";
 
 type InternalLink = {
@@ -59,8 +60,8 @@ function knownRoutes(): Set<string> {
 
 function marketingLinks(): InternalLink[] {
   return [
-    ...MARKETING_NAV_LINKS.map(link => ({ ...link, source: "MARKETING_NAV_LINKS" })),
-    ...LEGAL_NAV_LINKS.map(link => ({ ...link, source: "LEGAL_NAV_LINKS" })),
+    ...marketingNav("en").map(link => ({ ...link, source: "MARKETING_NAV_LINKS" })),
+    ...legalNav("en").map(link => ({ ...link, source: "LEGAL_NAV_LINKS" })),
   ];
 }
 
@@ -83,5 +84,31 @@ describe("site navigation configuration", () => {
     expect(isCurrentSection("/blog/introducing-compozyos", "/blog")).toBe(true);
     expect(isCurrentSection("/blogroll", "/blog")).toBe(false);
     expect(isCurrentSection("/", "/docs")).toBe(false);
+  });
+});
+
+describe("language links", () => {
+  it.each([
+    "/",
+    "/docs/cli/agent/?view=all#flags",
+    "/changelog/v0.9.0",
+    "/blog/feed.xml",
+    "/llms.mdx/docs/api/",
+  ])("retains the public path and suffix of %s", href => {
+    const translated = sitePath(href, "pt-BR");
+    expect(translated).toBe("/pt-BR" + href);
+    expect(sitePath(translated, "pt-BR")).toBe(translated);
+    expect(sitePath(translated, "en")).toBe(href);
+  });
+  it.each([
+    "//cdn.example.com/docs",
+    "https://example.com",
+    "mailto:help@example.com",
+    "#intro",
+    "/install.sh",
+    "/api/search",
+    "/images/icon.png",
+  ])("leaves %s unchanged", href => {
+    expect(sitePath(href, "pt-BR")).toBe(href);
   });
 });

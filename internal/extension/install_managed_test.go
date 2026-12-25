@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -293,7 +295,7 @@ func TestReconcileManagedExtensionArtifacts(t *testing.T) {
 			Checksum:     committedChecksum,
 		}}}
 
-		if err := ReconcileManagedExtensionArtifacts(homePaths, registry); err != nil {
+		if err := ReconcileManagedExtensionArtifacts(homePaths, registry, slog.New(slog.DiscardHandler)); err != nil {
 			t.Fatalf("ReconcileManagedExtensionArtifacts() error = %v", err)
 		}
 		retiredData, err := os.ReadFile(filepath.Join(retired, "state"))
@@ -310,6 +312,7 @@ func TestReconcileManagedExtensionArtifacts(t *testing.T) {
 				t.Fatalf("orphan %q stat error = %v, want not exists", removed, statErr)
 			}
 		}
+		assertManagedOrphan(t, homePaths, "orphan", manifestTOMLFileName, "orphan")
 		if _, statErr := os.Lstat(quarantine); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("quarantine stat error = %v, want startup sweep removal", statErr)
 		}
@@ -336,7 +339,9 @@ func TestReconcileManagedExtensionArtifactsRejectsEscapedRoot(t *testing.T) {
 	if err := os.Symlink(outside, ManagedInstallRoot(homePaths)); err != nil {
 		t.Fatalf("Symlink(managed root) error = %v", err)
 	}
-	if err := ReconcileManagedExtensionArtifacts(homePaths, managedInstallReconcileRegistryStub{}); err == nil ||
+	if err := ReconcileManagedExtensionArtifacts(
+		homePaths, managedInstallReconcileRegistryStub{}, slog.New(slog.DiscardHandler),
+	); err == nil ||
 		!strings.Contains(err.Error(), "escapes home") {
 		t.Fatalf("ReconcileManagedExtensionArtifacts(symlink root) error = %v, want containment failure", err)
 	}
@@ -369,7 +374,7 @@ func TestReconcileManagedExtensionArtifactsRejectsBackupLookalikes(t *testing.T)
 			infos: []ExtensionInfo{{
 				Name: "registered", ManifestPath: filepath.Join(registered, manifestTOMLFileName), Checksum: "expected",
 			}},
-		}); err != nil {
+		}, slog.New(slog.DiscardHandler)); err != nil {
 			t.Fatalf("ReconcileManagedExtensionArtifacts() error = %v", err)
 		}
 		content, err := os.ReadFile(filepath.Join(registered, manifestTOMLFileName))
@@ -377,9 +382,115 @@ func TestReconcileManagedExtensionArtifactsRejectsBackupLookalikes(t *testing.T)
 			t.Fatalf("registered artifact = %q, %v; want candidate untouched", content, err)
 		}
 		if _, err := os.Lstat(lookalike); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("lookalike stat error = %v, want removed as an orphan", err)
+			t.Fatalf("lookalike stat error = %v, want moved aside as an orphan", err)
+		}
+		assertManagedOrphan(t, homePaths, filepath.Base(lookalike), manifestTOMLFileName, "lookalike")
+	})
+}
+
+// Suite: managed extension reconciliation
+// Invariant: one folder that the pass cannot match never stops the daemon, and
+// the pass never deletes content that the installer did not create.
+// Boundary IN: ReconcileManagedExtensionArtifacts and ListManagedOrphans.
+// Boundary OUT: the doctor report and the extension runtime.
+func TestReconcileManagedExtensionArtifactsKeepsUnmatchedContent(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T, folders ...string) compozyconfig.HomePaths {
+		t.Helper()
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		for _, folder := range folders {
+			path := filepath.Join(ManagedInstallRoot(homePaths), folder)
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) error = %v", path, err)
+			}
+			writeFile(t, filepath.Join(path, "state"), folder)
+		}
+		return homePaths
+	}
+	reconcile := func(t *testing.T, homePaths compozyconfig.HomePaths, infos ...ExtensionInfo) {
+		t.Helper()
+		if err := ReconcileManagedExtensionArtifacts(
+			homePaths, managedInstallReconcileRegistryStub{infos: infos}, slog.New(slog.DiscardHandler),
+		); err != nil {
+			t.Fatalf("ReconcileManagedExtensionArtifacts() error = %v", err)
+		}
+	}
+	assertState := func(t *testing.T, homePaths compozyconfig.HomePaths, folder string) {
+		t.Helper()
+		content, err := os.ReadFile(filepath.Join(ManagedInstallRoot(homePaths), folder, "state"))
+		if err != nil || string(content) != folder {
+			t.Fatalf("folder %q = %q, %v; want its content untouched", folder, content, err)
+		}
+	}
+
+	t.Run("Should keep the installed folder when no artifact matches the registry", func(t *testing.T) {
+		t.Parallel()
+
+		backup := "registered" + managedInstallBackupMarker + "1755280000000000000"
+		homePaths := setup(t, "registered", backup)
+		reconcile(t, homePaths, ExtensionInfo{
+			Name:         "registered",
+			ManifestPath: filepath.Join(ManagedInstallRoot(homePaths), "registered", manifestTOMLFileName),
+			Checksum:     "checksum-of-neither",
+		})
+
+		assertState(t, homePaths, "registered")
+		if _, err := os.Lstat(filepath.Join(ManagedInstallRoot(homePaths), backup)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("backup stat error = %v, want moved aside", err)
+		}
+		assertManagedOrphan(t, homePaths, "registered", "state", backup)
+	})
+
+	t.Run("Should not touch the files of an extension with an unreadable registry row", func(t *testing.T) {
+		t.Parallel()
+
+		backup := "unreadable" + managedInstallBackupMarker + "1755280000000000000"
+		homePaths := setup(t, "unreadable", backup)
+		reconcile(t, homePaths, ExtensionInfo{Name: "unreadable", ManifestPath: "relative/extension.toml"})
+
+		assertState(t, homePaths, "unreadable")
+		assertState(t, homePaths, backup)
+	})
+
+	t.Run("Should delete a moved folder only after the retention time", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Now().UTC()
+		recent := managedInstallOrphanPrefix + "recent-" + strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)
+		expired := managedInstallOrphanPrefix + "expired-" +
+			strconv.FormatInt(now.Add(-ManagedOrphanRetention-time.Hour).UnixNano(), 10)
+		foreign := managedInstallOrphanPrefix + "without-time"
+		homePaths := setup(t, recent, expired, foreign)
+		reconcile(t, homePaths)
+
+		assertState(t, homePaths, recent)
+		assertState(t, homePaths, foreign)
+		if _, err := os.Lstat(filepath.Join(ManagedInstallRoot(homePaths), expired)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expired orphan stat error = %v, want not exists", err)
 		}
 	})
+}
+
+func assertManagedOrphan(
+	t *testing.T, homePaths compozyconfig.HomePaths, name string, file string, content string,
+) {
+	t.Helper()
+
+	orphans, err := ListManagedOrphans(homePaths)
+	if err != nil {
+		t.Fatalf("ListManagedOrphans() error = %v", err)
+	}
+	if len(orphans) != 1 || orphans[0].Name != name {
+		t.Fatalf("ListManagedOrphans() = %#v, want one folder %q", orphans, name)
+	}
+	data, err := os.ReadFile(filepath.Join(orphans[0].Path, file))
+	if err != nil || string(data) != content {
+		t.Fatalf("moved folder content = %q, %v; want %q", data, err, content)
+	}
 }
 
 func TestRemoveManagedInstallContainment(t *testing.T) {

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -103,6 +102,8 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		return cancelUpdateOperation(cmd, manager)
 	}
 
+	deps.progress = commandProgress(cmd)
+	deps.reportProgress("Checking for updates.")
 	state, _, checkErr := manager.CheckAll(cmd.Context(), compozyupdate.CheckOptions{
 		ForceRefresh: true,
 	})
@@ -112,7 +113,7 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 	}
 	targets := applicableUpdateTargets(state)
 	if options.checkOnly || len(targets) == 0 {
-		return writeCommandOutput(cmd, updateBundle(record))
+		return writeCommandOutput(cmd, updateBundle(record, nil))
 	}
 
 	var drainControl drainClient
@@ -155,6 +156,7 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		}
 		return writeUpdateFailure(cmd, record, err)
 	}
+	deps.reportProgress("Installing the update. The download can take some minutes.")
 	return runtime.runAcquiredUpdate(cmd, manager, operation, request, record)
 }
 
@@ -194,7 +196,7 @@ func (r *cliUpdateRuntime) runAcquiredUpdate(
 	if runErr != nil {
 		return writeUpdateFailure(cmd, record, runErr)
 	}
-	return writeCommandOutput(cmd, updateBundle(record))
+	return writeCommandOutput(cmd, updateBundle(record, nil))
 }
 
 func resolveUpdateManager(deps commandDeps) (updateManager, compozyconfig.HomePaths, error) {
@@ -203,7 +205,7 @@ func resolveUpdateManager(deps commandDeps) (updateManager, compozyconfig.HomePa
 		return nil, compozyconfig.HomePaths{}, err
 	}
 	if deps.newUpdateManager == nil {
-		return nil, compozyconfig.HomePaths{}, errors.New("cli: update manager factory is required")
+		return nil, compozyconfig.HomePaths{}, cliErrorf("cli: update manager factory is required")
 	}
 	manager, err := deps.newUpdateManager(homePaths)
 	return manager, homePaths, err
@@ -294,31 +296,37 @@ func updateCancelDeclinedMessage(operation *compozyupdate.Operation, holderLive 
 		return "The update operation has a live executor and was not canceled."
 	}
 	return fmt.Sprintf(
-		"Operation %s has a live executor (pid %d via %s). Not canceled.",
+		liveUpdateMessage,
 		operation.ID,
 		operation.Holder.PID,
 		operation.Holder.Surface,
 	)
 }
 
-func updateBundle(record updateRecord) outputBundle {
+func updateBundle(record updateRecord, cause error) outputBundle {
 	return outputBundle{
 		jsonValue: record,
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, record) },
 		human: func() (string, error) {
 			rows := []keyValue{
-				{Label: automationStatusValue, Value: string(record.Status)},
+				{Label: automationStatusValue, Value: humanUpdateStatus(record.Status)},
 				{
 					Label: "Runtime",
 					Value: updateTrackSummary(
 						record.Runtime.CurrentVersion,
 						record.Runtime.LatestVersion,
-						record.Runtime.InstallMethod,
+						humanUpdateMethod(record.Runtime.InstallMethod),
 					),
 				},
 			}
 			if record.Runtime.Message != "" {
-				rows = append(rows, keyValue{Label: updateMessageLabel, Value: record.Runtime.Message})
+				rows = append(
+					rows,
+					keyValue{Label: updateMessageLabel, Value: humanUpdateMessage(&record.Runtime, cause)},
+				)
+			}
+			if advice := humanUpdateAdvice(&record.Runtime); advice != "" {
+				rows = append(rows, keyValue{Label: "Recommendation", Value: advice})
 			}
 			if record.App != nil {
 				rows = append(
@@ -328,7 +336,7 @@ func updateBundle(record updateRecord) outputBundle {
 						Value: updateTrackSummary(
 							record.App.CurrentVersion,
 							record.App.LatestVersion,
-							appRunningLabel(record.App.Running),
+							humanLabel(appRunningLabel(record.App.Running)),
 						),
 					},
 				)
@@ -368,9 +376,9 @@ func updateCancelBundle(record updateCancelRecord) outputBundle {
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, record) },
 		human: func() (string, error) {
 			return renderHumanSection("Update", []keyValue{
-				{Label: automationStatusValue, Value: string(record.Status)},
+				{Label: automationStatusValue, Value: humanUpdateStatus(record.Status)},
 				{Label: "Operation", Value: stringOrDash(record.OperationID)},
-				{Label: updateMessageLabel, Value: record.Message},
+				{Label: updateMessageLabel, Value: humanUpdateCancelMessage(&record)},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -404,7 +412,7 @@ func appRunningLabel(running bool) string {
 }
 
 func writeUpdateFailure(cmd *cobra.Command, record updateRecord, cause error) error {
-	if writeErr := writeCommandOutput(cmd, updateBundle(record)); writeErr != nil {
+	if writeErr := writeCommandOutput(cmd, updateBundle(record, cause)); writeErr != nil {
 		return writeErr
 	}
 	if cause == nil {
@@ -426,11 +434,11 @@ func waitForSettingsRestart(
 	client settingsRestartStatusClient,
 	operationID string,
 	progress *restartProgressWatch,
-) (SettingsRestartStatusRecord, error) {
+) error {
 	if err := requirePollingContext(ctx); err != nil {
-		return SettingsRestartStatusRecord{}, err
+		return err
 	}
-	return pollUntil(
+	_, err := pollUntil(
 		ctx,
 		settingsRestartTimeout(deps),
 		deps.pollInterval,
@@ -445,16 +453,26 @@ func waitForSettingsRestart(
 			case restartStatusReady:
 				return status, true, nil
 			case restartStatusFailed:
-				reason := cmp.Or(strings.TrimSpace(status.FailureReason), "daemon restart failed")
-				return status, true, errors.New("cli: " + reason)
+				if reason := strings.TrimSpace(status.FailureReason); reason != "" {
+					return status, true, errors.New("cli: " + reason)
+				}
+				return status, true, cliErrorf("cli: daemon restart failed")
 			default:
 				if err := progress.observe(status); err != nil {
 					return status, true, err
+				}
+				if progress.serves(pollCtx, status) {
+					return status, true, nil
 				}
 				return SettingsRestartStatusRecord{}, false, nil
 			}
 		},
 	)
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		// The caller stopped the wait. The restart can still complete, so this is not a timeout.
+		return wrapCLIError("cli: the wait for the daemon restart was canceled", context.Canceled)
+	}
+	return err
 }
 
 type settingsRestartStatusClient interface {

@@ -1,9 +1,12 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { NativeSelect, NativeSelectOption } from "@compozy/ui";
 
 import type { RawLoopNode } from "../../lib/codec";
 import type { NodeFieldEdit } from "../../lib/loop-editor-draft";
 import { waitModeEdits } from "../../lib/loop-node-wait-fields";
 import {
+  loopEditorChoiceLabel,
   WAIT_MODES,
   type LoopWaitMode,
   type WaitModeFieldSpec,
@@ -28,11 +31,13 @@ export function LoopEditorWaitMode({
   disabled,
   onChangeFields,
 }: LoopEditorWaitModeProps) {
+  const locale = useLocale();
+
   return (
     <div>
       <span className="mb-1.5 flex items-center gap-1.5 text-form-label font-medium text-fg-strong">
         {field.label}
-        <span className="text-brand-strong" title="required">
+        <span className="text-brand-strong" title={m.loops_required({}, { locale })}>
           *
         </span>
       </span>
@@ -45,12 +50,12 @@ export function LoopEditorWaitMode({
       >
         {field.mode === null ? (
           <NativeSelectOption value="" disabled>
-            none declared
+            {m.loops_none_declared({}, { locale })}
           </NativeSelectOption>
         ) : null}
         {WAIT_MODES.map(mode => (
           <NativeSelectOption key={mode} value={mode}>
-            {mode}
+            {loopEditorChoiceLabel(mode, locale)}
           </NativeSelectOption>
         ))}
       </NativeSelect>

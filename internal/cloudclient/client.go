@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -65,12 +64,15 @@ type Option func(*Client)
 
 func WithClock(now func() time.Time) Option { return func(c *Client) { c.now = now } }
 
+// WithBaseURL overrides the Compozy Cloud origin for this client without reading COMPOZY_CLOUD_URL.
+func WithBaseURL(raw string) Option { return func(c *Client) { c.baseRaw = raw } }
+
 type Client struct {
 	base    *url.URL
+	baseRaw string
 	http    *http.Client
 	now     func() time.Time
-	mu      sync.Mutex
-	backoff *Failure
+	backoff requestBackoff
 }
 
 func New(opts ...Option) (*Client, error) {
@@ -78,16 +80,6 @@ func New(opts ...Option) (*Client, error) {
 }
 
 func newClient(signInRequired bool, opts ...Option) (*Client, error) {
-	raw := productionURL
-	if !signInRequired {
-		raw = cmp.Or(strings.TrimSpace(os.Getenv("COMPOZY_CLOUD_URL")), raw)
-	}
-	base, err := url.Parse(raw)
-	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery ||
-		base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
-		(base.Scheme != "https" && base.Scheme != "http") {
-		return nil, errors.New("COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin")
-	}
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return nil, errors.New("default HTTP transport has an unexpected type")
@@ -96,7 +88,7 @@ func newClient(signInRequired bool, opts ...Option) (*Client, error) {
 	transport.Proxy = http.ProxyFromEnvironment
 	transport.ResponseHeaderTimeout = hostedTunnelRequestTimeout
 	client := &Client{
-		base: base, now: time.Now,
+		now: time.Now,
 		http: &http.Client{
 			Transport:     transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -105,6 +97,19 @@ func newClient(signInRequired bool, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(client)
 	}
+	raw := productionURL
+	if override := strings.TrimSpace(client.baseRaw); override != "" {
+		raw = override
+	} else if !signInRequired {
+		raw = cmp.Or(strings.TrimSpace(os.Getenv("COMPOZY_CLOUD_URL")), raw)
+	}
+	base, err := url.Parse(raw)
+	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery ||
+		base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
+		(base.Scheme != "https" && base.Scheme != "http") {
+		return nil, errors.New("COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin")
+	}
+	client.base = base
 	return client, nil
 }
 
@@ -137,11 +142,9 @@ func (c *Client) open(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	backoff := c.backoff
-	c.mu.Unlock()
-	if backoff != nil && c.now().Before(backoff.RetryAt) {
-		return nil, backoff
+	group := groupOf(path)
+	if failure := c.backoff.active(group, c.now()); failure != nil {
+		return nil, failure
 	}
 	var body io.Reader
 	var payload []byte
@@ -193,12 +196,12 @@ func (c *Client) open(
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		defer response.Body.Close()
 		defer drain(ctx, response.Body)
-		return nil, c.readFailure(response)
+		return nil, c.readFailure(group, response)
 	}
 	return response, nil
 }
 
-func (c *Client) readFailure(response *http.Response) *Failure {
+func (c *Client) readFailure(group endpointGroup, response *http.Response) *Failure {
 	var wire struct {
 		Code   string `json:"code"`
 		Error  string `json:"error"`
@@ -218,16 +221,14 @@ func (c *Client) readFailure(response *http.Response) *Failure {
 	}
 	failure.RetryAt = retryAt(c.now(), response.Header.Get("Retry-After"))
 	if !failure.RetryAt.IsZero() {
-		c.mu.Lock()
-		if c.backoff == nil || failure.RetryAt.After(c.backoff.RetryAt) {
-			c.backoff = failure
-		}
-		c.mu.Unlock()
+		c.backoff.extend(group, failure)
 	}
 	return failure
 }
 
+// retryAt omits the monotonic reading of now, because that clock stops while the computer sleeps.
 func retryAt(now time.Time, value string) time.Time {
+	now = now.Round(0)
 	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds >= 0 {
 		return now.Add(time.Duration(seconds) * time.Second)
 	}

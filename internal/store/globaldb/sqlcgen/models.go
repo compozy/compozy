@@ -41,23 +41,43 @@ type AgentHeartbeatSnapshot struct {
 	CreatedAt       string `json:"created_at"`
 }
 
+type AgentHeartbeatSourceOutcome struct {
+	CheckID       string `json:"check_id"`
+	InstanceID    string `json:"instance_id"`
+	SourceID      string `json:"source_id"`
+	Polled        int64  `json:"polled"`
+	Result        string `json:"result"`
+	Items         int64  `json:"items"`
+	ItemsMissing  int64  `json:"items_missing"`
+	ErrorCode     string `json:"error_code"`
+	ErrorDetail   string `json:"error_detail"`
+	LastSuccessAt string `json:"last_success_at"`
+	CreatedAt     string `json:"created_at"`
+	ExpiresAt     string `json:"expires_at"`
+}
+
 type AgentHeartbeatWakeEvent struct {
-	ID                string         `json:"id"`
-	WorkspaceID       string         `json:"workspace_id"`
-	AgentName         string         `json:"agent_name"`
-	SessionID         sql.NullString `json:"session_id"`
-	PolicySnapshotID  sql.NullString `json:"policy_snapshot_id"`
-	Source            string         `json:"source"`
-	Result            string         `json:"result"`
-	Reason            string         `json:"reason"`
-	Detail            string         `json:"detail"`
-	DeniedCalls       int64          `json:"denied_calls"`
-	OccurrenceID      string         `json:"occurrence_id"`
-	ToolsStatus       string         `json:"tools_status"`
-	InstanceID        string         `json:"instance_id"`
-	SyntheticPromptID sql.NullString `json:"synthetic_prompt_id"`
-	CreatedAt         string         `json:"created_at"`
-	ExpiresAt         string         `json:"expires_at"`
+	SourcesAsked         sql.NullInt64  `json:"sources_asked"`
+	SourceOutcomesFailed int64          `json:"source_outcomes_failed"`
+	ID                   string         `json:"id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	AgentName            string         `json:"agent_name"`
+	SessionID            sql.NullString `json:"session_id"`
+	PolicySnapshotID     sql.NullString `json:"policy_snapshot_id"`
+	Source               string         `json:"source"`
+	Result               string         `json:"result"`
+	Reason               string         `json:"reason"`
+	Detail               string         `json:"detail"`
+	DeniedCalls          int64          `json:"denied_calls"`
+	OccurrenceID         string         `json:"occurrence_id"`
+	ToolsStatus          string         `json:"tools_status"`
+	InstanceID           string         `json:"instance_id"`
+	SyntheticPromptID    sql.NullString `json:"synthetic_prompt_id"`
+	CreatedAt            string         `json:"created_at"`
+	ExpiresAt            string         `json:"expires_at"`
+	ReadStatus           string         `json:"read_status"`
+	UnsatisfiedReads     string         `json:"unsatisfied_reads"`
+	ReadEvidence         string         `json:"read_evidence"`
 }
 
 type AgentHeartbeatWakeState struct {
@@ -93,23 +113,41 @@ type AgentInstance struct {
 	SkillAutoApprove  int64          `json:"skill_auto_approve"`
 }
 
+type AgentInstanceCheckPreview struct {
+	OccurrenceID     string         `json:"occurrence_id"`
+	InstanceID       string         `json:"instance_id"`
+	TriageSessionID  string         `json:"triage_session_id"`
+	State            string         `json:"state"`
+	Result           string         `json:"result"`
+	Reason           string         `json:"reason"`
+	ReadStatus       string         `json:"read_status"`
+	RequiredReads    string         `json:"required_reads"`
+	UnsatisfiedReads string         `json:"unsatisfied_reads"`
+	ReadEvidence     string         `json:"read_evidence"`
+	PreviewProposals string         `json:"preview_proposals"`
+	PreviewSummary   sql.NullString `json:"preview_summary"`
+	CreatedAt        string         `json:"created_at"`
+	ExpiresAt        string         `json:"expires_at"`
+}
+
 type AgentInstanceCheckToolCall struct {
-	InstanceID   string         `json:"instance_id"`
-	OccurrenceID string         `json:"occurrence_id"`
-	Seq          int64          `json:"seq"`
-	ToolID       string         `json:"tool_id"`
-	Backend      string         `json:"backend"`
-	McpServer    sql.NullString `json:"mcp_server"`
-	Access       string         `json:"access"`
-	Decision     string         `json:"decision"`
-	DenyReason   sql.NullString `json:"deny_reason"`
-	Outcome      string         `json:"outcome"`
-	Effect       string         `json:"effect"`
-	ErrorCode    sql.NullString `json:"error_code"`
-	ArgsPreview  sql.NullString `json:"args_preview"`
-	DurationMs   sql.NullInt64  `json:"duration_ms"`
-	CreatedAt    string         `json:"created_at"`
-	UpdatedAt    string         `json:"updated_at"`
+	InstanceID     string         `json:"instance_id"`
+	OccurrenceID   string         `json:"occurrence_id"`
+	Seq            int64          `json:"seq"`
+	ToolID         string         `json:"tool_id"`
+	Backend        string         `json:"backend"`
+	McpServer      sql.NullString `json:"mcp_server"`
+	Access         string         `json:"access"`
+	Decision       string         `json:"decision"`
+	DenyReason     sql.NullString `json:"deny_reason"`
+	Outcome        string         `json:"outcome"`
+	Effect         string         `json:"effect"`
+	ErrorCode      sql.NullString `json:"error_code"`
+	ArgsPreview    sql.NullString `json:"args_preview"`
+	DurationMs     sql.NullInt64  `json:"duration_ms"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
+	MatchedReadIds string         `json:"matched_read_ids"`
 }
 
 type AgentInstanceDailyBudgetLimit struct {
@@ -150,14 +188,35 @@ type AgentInstanceDailyBudgetUsage struct {
 }
 
 type AgentInstanceEvent struct {
-	ID           string         `json:"id"`
-	InstanceID   string         `json:"instance_id"`
-	TriggerID    string         `json:"trigger_id"`
-	RunID        string         `json:"run_id"`
-	Summary      string         `json:"summary"`
-	ReceivedAt   string         `json:"received_at"`
-	ConsumedAt   sql.NullString `json:"consumed_at"`
-	OccurrenceID sql.NullString `json:"occurrence_id"`
+	ID                 string         `json:"id"`
+	InstanceID         string         `json:"instance_id"`
+	TriggerID          string         `json:"trigger_id"`
+	RunID              string         `json:"run_id"`
+	Summary            string         `json:"summary"`
+	ReceivedAt         string         `json:"received_at"`
+	ConsumedAt         sql.NullString `json:"consumed_at"`
+	OccurrenceID       sql.NullString `json:"occurrence_id"`
+	SourceKind         string         `json:"source_kind"`
+	JobID              string         `json:"job_id"`
+	ExpiresAt          sql.NullString `json:"expires_at"`
+	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	RespectQuietWindow int64          `json:"respect_quiet_window"`
+	RequiredReads      string         `json:"required_reads"`
+	AttemptCount       int64          `json:"attempt_count"`
+}
+
+type AgentInstanceJobReadStatus struct {
+	JobID            string `json:"job_id"`
+	InstanceID       string `json:"instance_id"`
+	LastOccurrenceID string `json:"last_occurrence_id"`
+	LastRunID        string `json:"last_run_id"`
+	LastCheckedAt    string `json:"last_checked_at"`
+	LastVerifiedAt   string `json:"last_verified_at"`
+	LastReadStatus   string `json:"last_read_status"`
+	LastErrorCode    string `json:"last_error_code"`
+	UnsatisfiedReads string `json:"unsatisfied_reads"`
+	UpdatedAt        string `json:"updated_at"`
 }
 
 type AgentInstancePausedRun struct {
@@ -165,6 +224,16 @@ type AgentInstancePausedRun struct {
 	RunKind    string `json:"run_kind"`
 	RunID      string `json:"run_id"`
 	PausedAt   string `json:"paused_at"`
+}
+
+type AgentInstanceProposalDisposition struct {
+	ReportID      string         `json:"report_id"`
+	ProposalIndex int64          `json:"proposal_index"`
+	InstanceID    string         `json:"instance_id"`
+	State         string         `json:"state"`
+	SnoozedUntil  sql.NullString `json:"snoozed_until"`
+	Actor         string         `json:"actor"`
+	UpdatedAt     string         `json:"updated_at"`
 }
 
 type AgentInstanceProposalPick struct {
@@ -192,6 +261,7 @@ type AgentInstanceReport struct {
 	CreatedAt         string         `json:"created_at"`
 	DeliveredAt       sql.NullString `json:"delivered_at"`
 	RecoveryNoted     int64          `json:"recovery_noted"`
+	PicksTracked      int64          `json:"picks_tracked"`
 }
 
 type AgentInstanceRotationWait struct {
@@ -226,22 +296,24 @@ type AgentInstanceSourceState struct {
 }
 
 type AgentInstanceWakeState struct {
-	InstanceID          string `json:"instance_id"`
-	NextWakeAt          string `json:"next_wake_at"`
-	LastWakeAt          string `json:"last_wake_at"`
-	LastDigest          string `json:"last_digest"`
-	LastDigestAt        string `json:"last_digest_at"`
-	AutomationCursor    string `json:"automation_cursor"`
-	UnattendedTurns     int64  `json:"unattended_turns"`
-	EngagedAt           string `json:"engaged_at"`
-	EventsOmitted       int64  `json:"events_omitted"`
-	QuietStreak         int64  `json:"quiet_streak"`
-	FailureStreak       int64  `json:"failure_streak"`
-	OccurrenceID        string `json:"occurrence_id"`
-	TriageSessionID     string `json:"triage_session_id"`
-	OccurrenceStartedAt string `json:"occurrence_started_at"`
-	RotationDueSession  string `json:"rotation_due_session"`
-	OccurrenceCancelled int64  `json:"occurrence_cancelled"`
+	SourcesAsked         sql.NullInt64 `json:"sources_asked"`
+	SourceOutcomesFailed int64         `json:"source_outcomes_failed"`
+	InstanceID           string        `json:"instance_id"`
+	NextWakeAt           string        `json:"next_wake_at"`
+	LastWakeAt           string        `json:"last_wake_at"`
+	LastDigest           string        `json:"last_digest"`
+	LastDigestAt         string        `json:"last_digest_at"`
+	AutomationCursor     string        `json:"automation_cursor"`
+	UnattendedTurns      int64         `json:"unattended_turns"`
+	EngagedAt            string        `json:"engaged_at"`
+	EventsOmitted        int64         `json:"events_omitted"`
+	QuietStreak          int64         `json:"quiet_streak"`
+	FailureStreak        int64         `json:"failure_streak"`
+	OccurrenceID         string        `json:"occurrence_id"`
+	TriageSessionID      string        `json:"triage_session_id"`
+	OccurrenceStartedAt  string        `json:"occurrence_started_at"`
+	RotationDueSession   string        `json:"rotation_due_session"`
+	OccurrenceCancelled  int64         `json:"occurrence_cancelled"`
 }
 
 type AgentSkillReview struct {
@@ -628,28 +700,34 @@ type AttentionWorkspaceMute struct {
 }
 
 type AutomationJob struct {
-	ID               string         `json:"id"`
-	ProfileID        string         `json:"profile_id"`
-	Scope            string         `json:"scope"`
-	Name             string         `json:"name"`
-	AgentName        string         `json:"agent_name"`
-	WorkspaceID      sql.NullString `json:"workspace_id"`
-	Prompt           string         `json:"prompt"`
-	Schedule         sql.NullString `json:"schedule"`
-	Task             sql.NullString `json:"task"`
-	Enabled          bool           `json:"enabled"`
-	Retry            string         `json:"retry"`
-	FireLimit        string         `json:"fire_limit"`
-	Source           string         `json:"source"`
-	TargetKind       string         `json:"target_kind"`
-	LoopWorkspaceID  sql.NullString `json:"loop_workspace_id"`
-	LoopName         sql.NullString `json:"loop_name"`
-	LoopInputs       sql.NullString `json:"loop_inputs"`
-	LoopInputMapping sql.NullString `json:"loop_input_mapping"`
-	LoopInputCommand sql.NullString `json:"loop_input_command"`
-	CreatedAt        string         `json:"created_at"`
-	UpdatedAt        string         `json:"updated_at"`
-	GrantCeiling     string         `json:"grant_ceiling"`
+	ID                  string         `json:"id"`
+	ProfileID           string         `json:"profile_id"`
+	Scope               string         `json:"scope"`
+	Name                string         `json:"name"`
+	AgentName           string         `json:"agent_name"`
+	WorkspaceID         sql.NullString `json:"workspace_id"`
+	Prompt              string         `json:"prompt"`
+	Schedule            sql.NullString `json:"schedule"`
+	Task                sql.NullString `json:"task"`
+	Enabled             bool           `json:"enabled"`
+	Retry               string         `json:"retry"`
+	FireLimit           string         `json:"fire_limit"`
+	Source              string         `json:"source"`
+	TargetKind          string         `json:"target_kind"`
+	LoopWorkspaceID     sql.NullString `json:"loop_workspace_id"`
+	LoopName            sql.NullString `json:"loop_name"`
+	LoopInputs          sql.NullString `json:"loop_inputs"`
+	LoopInputMapping    sql.NullString `json:"loop_input_mapping"`
+	LoopInputCommand    sql.NullString `json:"loop_input_command"`
+	CreatedAt           string         `json:"created_at"`
+	UpdatedAt           string         `json:"updated_at"`
+	GrantCeiling        string         `json:"grant_ceiling"`
+	TargetInstanceScope string         `json:"target_instance_scope"`
+	ExpiresAt           sql.NullString `json:"expires_at"`
+	DeliveryMode        string         `json:"delivery_mode"`
+	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	RequiredReads       string         `json:"required_reads"`
+	FailureLimit        int64          `json:"failure_limit"`
 }
 
 type AutomationJobCatalogEntry struct {
@@ -808,6 +886,242 @@ type AutomationWatchEvent struct {
 	RetryJson   string         `json:"retry_json"`
 }
 
+type BrowserCertificateTrust struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Origin         string `json:"origin"`
+	Fingerprint    string `json:"fingerprint"`
+	ErrorCode      string `json:"error_code"`
+	CreatedAt      int64  `json:"created_at"`
+}
+
+type BrowserLoginImport struct {
+	ProfileID         string `json:"profile_id"`
+	Source            string `json:"source"`
+	SourceProfile     string `json:"source_profile"`
+	SourceProfileName string `json:"source_profile_name"`
+	AllSites          int64  `json:"all_sites"`
+	ChosenSites       string `json:"chosen_sites"`
+	KeepInSync        int64  `json:"keep_in_sync"`
+	State             string `json:"state"`
+	PausedReason      string `json:"paused_reason"`
+	LastErrorCode     string `json:"last_error_code"`
+	KeptCount         int64  `json:"kept_count"`
+	OfferDismissedAt  int64  `json:"offer_dismissed_at"`
+	LastSyncedAt      int64  `json:"last_synced_at"`
+	CreatedAt         int64  `json:"created_at"`
+	UpdatedAt         int64  `json:"updated_at"`
+}
+
+type BrowserLoginImportSite struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Runtime        string `json:"runtime"`
+	Site           string `json:"site"`
+	Status         string `json:"status"`
+	Replace        int64  `json:"replace"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
+type BrowserLoginRecord struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Site           string `json:"site"`
+	Sealed         []byte `json:"sealed"`
+	Revision       string `json:"revision"`
+	Fingerprint    []byte `json:"fingerprint"`
+	SourceProfile  string `json:"source_profile"`
+	ProfileGen     int64  `json:"profile_gen"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
+type BrowserProfile struct {
+	ProfileID         string        `json:"profile_id"`
+	ID                string        `json:"id"`
+	Name              string        `json:"name"`
+	Kind              string        `json:"kind"`
+	PartitionHash     string        `json:"partition_hash"`
+	ProfileGen        int64         `json:"profile_gen"`
+	CookieSyncBlob    []byte        `json:"cookie_sync_blob"`
+	CookieSyncedAt    sql.NullInt64 `json:"cookie_synced_at"`
+	RequestedRuntime  string        `json:"requested_runtime"`
+	RuntimeSwitchedAt int64         `json:"runtime_switched_at"`
+	ClearedAt         int64         `json:"cleared_at"`
+	CreatedAt         int64         `json:"created_at"`
+	UpdatedAt         int64         `json:"updated_at"`
+}
+
+type BrowserProfileReset struct {
+	ProfileID   string `json:"profile_id"`
+	StorageID   string `json:"storage_id"`
+	CompletedAt int64  `json:"completed_at"`
+}
+
+type BrowserProfileRetirement struct {
+	ProfileID      string `json:"profile_id"`
+	ID             string `json:"id"`
+	RetiredAt      int64  `json:"retired_at"`
+	LastGeneration int64  `json:"last_generation"`
+}
+
+type BrowserRecentUrl struct {
+	ProfileID      string `json:"profile_id"`
+	Url            string `json:"url"`
+	Title          string `json:"title"`
+	BrowserProfile string `json:"browser_profile"`
+	VisitedAt      int64  `json:"visited_at"`
+}
+
+type Case struct {
+	ID                 string         `json:"id"`
+	ProfileID          string         `json:"profile_id"`
+	WorkspaceID        string         `json:"workspace_id"`
+	OriginKind         string         `json:"origin_kind"`
+	OriginLabel        string         `json:"origin_label"`
+	SourceID           string         `json:"source_id"`
+	SourceRef          string         `json:"source_ref"`
+	InstanceID         string         `json:"instance_id"`
+	Title              string         `json:"title"`
+	State              string         `json:"state"`
+	Worked             int64          `json:"worked"`
+	NeedsOperator      int64          `json:"needs_operator"`
+	Sessions           int64          `json:"sessions"`
+	Attempts           int64          `json:"attempts"`
+	Failures           int64          `json:"failures"`
+	Retries            int64          `json:"retries"`
+	Again              int64          `json:"again"`
+	Stalls             int64          `json:"stalls"`
+	WaitingOperator    int64          `json:"waiting_operator"`
+	Gaps               int64          `json:"gaps"`
+	LastAgent          string         `json:"last_agent"`
+	LastAgentRole      string         `json:"last_agent_role"`
+	OutcomeKind        string         `json:"outcome_kind"`
+	OpenedAt           string         `json:"opened_at"`
+	UpdatedAt          string         `json:"updated_at"`
+	ObservedAt         string         `json:"observed_at"`
+	ClosedAt           sql.NullString `json:"closed_at"`
+	Revision           int64          `json:"revision"`
+	SummarizedRevision int64          `json:"summarized_revision"`
+	Backfilled         int64          `json:"backfilled"`
+}
+
+type CaseAttempt struct {
+	ID               string         `json:"id"`
+	CaseID           string         `json:"case_id"`
+	Kind             string         `json:"kind"`
+	CallerAttemptID  sql.NullString `json:"caller_attempt_id"`
+	CallerSessionID  string         `json:"caller_session_id"`
+	CallerTitle      string         `json:"caller_title"`
+	CallerAgentName  string         `json:"caller_agent_name"`
+	SessionID        string         `json:"session_id"`
+	WorkspaceID      string         `json:"workspace_id"`
+	ProfileID        string         `json:"profile_id"`
+	WholeSession     int64          `json:"whole_session"`
+	SubagentID       string         `json:"subagent_id"`
+	ReportID         string         `json:"report_id"`
+	ProposalIndex    string         `json:"proposal_index"`
+	AdmissionID      string         `json:"admission_id"`
+	AgentName        string         `json:"agent_name"`
+	Role             string         `json:"role"`
+	Title            string         `json:"title"`
+	PriorAttemptID   sql.NullString `json:"prior_attempt_id"`
+	Shared           int64          `json:"shared"`
+	LastStatus       string         `json:"last_status"`
+	StartedAt        string         `json:"started_at"`
+	EndedAt          string         `json:"ended_at"`
+	Error            string         `json:"error"`
+	SessionDeletedAt sql.NullString `json:"session_deleted_at"`
+}
+
+type CaseAttemptSignal struct {
+	AttemptID string `json:"attempt_id"`
+	SignalID  string `json:"signal_id"`
+	Evidence  string `json:"evidence"`
+	Rule      string `json:"rule"`
+}
+
+type CaseAttemptTurn struct {
+	SessionID string `json:"session_id"`
+	TurnID    string `json:"turn_id"`
+	AttemptID string `json:"attempt_id"`
+	Rule      string `json:"rule"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+	Outcome   string `json:"outcome"`
+}
+
+type CaseChange struct {
+	Seq    int64  `json:"seq"`
+	CaseID string `json:"case_id"`
+}
+
+type CaseFact struct {
+	ID              string         `json:"id"`
+	CaseID          string         `json:"case_id"`
+	AttemptID       sql.NullString `json:"attempt_id"`
+	SignalID        sql.NullString `json:"signal_id"`
+	Kind            string         `json:"kind"`
+	At              string         `json:"at"`
+	StatedBy        string         `json:"stated_by"`
+	OutcomeKind     string         `json:"outcome_kind"`
+	Label           string         `json:"label"`
+	Url             string         `json:"url"`
+	Strength        int64          `json:"strength"`
+	Note            string         `json:"note"`
+	AuthorSessionID string         `json:"author_session_id"`
+	RequestKey      sql.NullString `json:"request_key"`
+	Detail          string         `json:"detail"`
+}
+
+type CaseKey struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	OriginKind  string `json:"origin_kind"`
+	SourceID    string `json:"source_id"`
+	SourceRef   string `json:"source_ref"`
+	KeyKind     string `json:"key_kind"`
+	Key         string `json:"key"`
+	CaseID      string `json:"case_id"`
+}
+
+type CaseSignal struct {
+	ID          string `json:"id"`
+	CaseID      string `json:"case_id"`
+	SignalKey   string `json:"signal_key"`
+	Title       string `json:"title"`
+	Summary     string `json:"summary"`
+	Url         string `json:"url"`
+	Attributes  string `json:"attributes"`
+	FirstSeenAt string `json:"first_seen_at"`
+	LastSeenAt  string `json:"last_seen_at"`
+	Present     int64  `json:"present"`
+	Occurrences int64  `json:"occurrences"`
+	Status      string `json:"status"`
+}
+
+type CheckoutRewindRecovery struct {
+	IdempotencyKey         string `json:"idempotency_key"`
+	SessionID              string `json:"session_id"`
+	WorkspaceID            string `json:"workspace_id"`
+	Profile                string `json:"profile"`
+	RequestHash            string `json:"request_hash"`
+	CheckoutRoot           string `json:"checkout_root"`
+	CheckoutIdentity       string `json:"checkout_identity"`
+	SourceMessageID        string `json:"source_message_id"`
+	CreatedDirectoriesJson string `json:"created_directories_json"`
+	BaselineTreeOid        string `json:"baseline_tree_oid"`
+	PreRestoreTreeOid      string `json:"pre_restore_tree_oid"`
+	SafetyRef              string `json:"safety_ref"`
+	PlannedPathsJson       string `json:"planned_paths_json"`
+	AppliedPathsJson       string `json:"applied_paths_json"`
+	PendingPath            string `json:"pending_path"`
+	Phase                  string `json:"phase"`
+	LastError              string `json:"last_error"`
+	ReleasePending         int64  `json:"release_pending"`
+	CreatedAt              string `json:"created_at"`
+	UpdatedAt              string `json:"updated_at"`
+}
+
 type CmdPalettePin struct {
 	WorkspaceID   string `json:"workspace_id"`
 	ProfileLensID string `json:"profile_lens_id"`
@@ -912,6 +1226,7 @@ type DeadEntity struct {
 	EntityID    string `json:"entity_id"`
 	Reason      string `json:"reason"`
 	MarkedAt    string `json:"marked_at"`
+	ReasonCode  string `json:"reason_code"`
 }
 
 type DeletedSessionBudgetLineage struct {
@@ -1991,6 +2306,22 @@ type OperatorNoticeOutbox struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type PendingDesktopPartitionPurge struct {
+	PurgeID        string        `json:"purge_id"`
+	Partition      string        `json:"partition"`
+	ProfileID      string        `json:"profile_id"`
+	WorkspaceID    string        `json:"workspace_id"`
+	ProfileGen     int64         `json:"profile_gen"`
+	Status         string        `json:"status"`
+	RequestedAt    int64         `json:"requested_at"`
+	AcknowledgedAt sql.NullInt64 `json:"acknowledged_at"`
+}
+
+type PendingHeadlessProfilePurge struct {
+	ProfileID string `json:"profile_id"`
+	ID        string `json:"id"`
+}
+
 type PermissionLog struct {
 	InitiatorKind string `json:"initiator_kind"`
 	InitiatorID   string `json:"initiator_id"`
@@ -2261,8 +2592,24 @@ type Session struct {
 	AnnotationName           sql.NullString `json:"annotation_name"`
 	AnnotationFold           bool           `json:"annotation_fold"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
+	AnnotationOutcome        sql.NullString `json:"annotation_outcome"`
+	AnnotationLeft           int64          `json:"annotation_left"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
+}
+
+type SessionCheckoutActivity struct {
+	SessionID      string `json:"session_id"`
+	CheckoutRoot   string `json:"checkout_root"`
+	LastTurnAt     string `json:"last_turn_at"`
+	LastWriteAt    string `json:"last_write_at"`
+	ReadOnlyProven int64  `json:"read_only_proven"`
+}
+
+type SessionCheckoutWriter struct {
+	WriterID     string `json:"writer_id"`
+	SessionID    string `json:"session_id"`
+	CheckoutRoot string `json:"checkout_root"`
 }
 
 type SessionCreationProfile struct {
@@ -2272,16 +2619,19 @@ type SessionCreationProfile struct {
 }
 
 type SessionDerivation struct {
-	WorkspaceID        string         `json:"workspace_id"`
-	IdempotencyKey     string         `json:"idempotency_key"`
-	ProfileID          string         `json:"profile_id"`
-	RequestFingerprint string         `json:"request_fingerprint"`
-	SourceSessionID    string         `json:"source_session_id"`
-	ChildSessionID     string         `json:"child_session_id"`
-	Kind               string         `json:"kind"`
-	OutcomeJson        string         `json:"outcome_json"`
-	CreatedAt          string         `json:"created_at"`
-	ChildDeletedAt     sql.NullString `json:"child_deleted_at"`
+	WorkspaceID          string         `json:"workspace_id"`
+	IdempotencyKey       string         `json:"idempotency_key"`
+	ProfileID            string         `json:"profile_id"`
+	RequestFingerprint   string         `json:"request_fingerprint"`
+	SourceSessionID      string         `json:"source_session_id"`
+	ChildSessionID       string         `json:"child_session_id"`
+	Kind                 string         `json:"kind"`
+	OutcomeJson          string         `json:"outcome_json"`
+	CreatedAt            string         `json:"created_at"`
+	ChildDeletedAt       sql.NullString `json:"child_deleted_at"`
+	PromotedAt           sql.NullString `json:"promoted_at"`
+	PromotedFromParentID sql.NullString `json:"promoted_from_parent_id"`
+	PromotedGeneration   sql.NullInt64  `json:"promoted_generation"`
 }
 
 type SessionFolder struct {
@@ -2388,6 +2738,51 @@ type SessionInputQueue struct {
 	HumanIngress             int64          `json:"human_ingress"`
 	AppIngress               int64          `json:"app_ingress"`
 	UnattendedCounted        int64          `json:"unattended_counted"`
+	BrowserAnnotationsJson   string         `json:"browser_annotations_json"`
+}
+
+type SessionLabel struct {
+	ID         string         `json:"id"`
+	ProfileID  string         `json:"profile_id"`
+	GroupID    sql.NullString `json:"group_id"`
+	Name       string         `json:"name"`
+	NameKey    string         `json:"name_key"`
+	Color      string         `json:"color"`
+	Position   int64          `json:"position"`
+	ArchivedAt sql.NullString `json:"archived_at"`
+}
+
+type SessionLabelAssignment struct {
+	ProfileID string `json:"profile_id"`
+	SessionID string `json:"session_id"`
+	LabelID   string `json:"label_id"`
+}
+
+type SessionLabelCatalog struct {
+	ProfileID string `json:"profile_id"`
+	Revision  int64  `json:"revision"`
+}
+
+type SessionLabelDetachedValue struct {
+	ProfileID string `json:"profile_id"`
+	SessionID string `json:"session_id"`
+	LabelID   string `json:"label_id"`
+}
+
+type SessionLabelGroup struct {
+	ID        string `json:"id"`
+	ProfileID string `json:"profile_id"`
+	Name      string `json:"name"`
+	NameKey   string `json:"name_key"`
+	Mode      string `json:"mode"`
+	Position  int64  `json:"position"`
+}
+
+type SessionLabelState struct {
+	SessionID   string `json:"session_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Revision    int64  `json:"revision"`
 }
 
 type SessionMonitor struct {
@@ -2419,6 +2814,8 @@ type SessionMonitor struct {
 	States             string        `json:"states"`
 	Targets            string        `json:"targets"`
 	TargetScopes       string        `json:"target_scopes"`
+	BrowserTabID       string        `json:"browser_tab_id"`
+	StatusMin          int64         `json:"status_min"`
 }
 
 type SessionMove struct {
@@ -2515,10 +2912,10 @@ type SessionPendingInteraction struct {
 	PayloadJson       string         `json:"payload_json"`
 	Status            string         `json:"status"`
 	CreatedAt         string         `json:"created_at"`
-	ExpiresAt         sql.NullString `json:"expires_at"`
 	ResolvedAt        sql.NullString `json:"resolved_at"`
 	Resolution        string         `json:"resolution"`
 	ResolvedBy        string         `json:"resolved_by"`
+	ExpiresAt         sql.NullString `json:"expires_at"`
 }
 
 type SessionPlacement struct {
@@ -2590,6 +2987,7 @@ type SessionPromptAdmission struct {
 	MentionsJson           string         `json:"mentions_json"`
 	HumanIngress           int64          `json:"human_ingress"`
 	AppIngress             int64          `json:"app_ingress"`
+	BrowserAnnotationsJson string         `json:"browser_annotations_json"`
 }
 
 type SessionPromptReplyWatch struct {
@@ -2619,6 +3017,21 @@ type SessionPromptReplyWatch struct {
 type SessionReplacement struct {
 	SourceSessionID string `json:"source_session_id"`
 	ChildSessionID  string `json:"child_session_id"`
+}
+
+type SessionReplyMarker struct {
+	WatchID         string `json:"watch_id"`
+	TurnID          string `json:"turn_id"`
+	TargetSessionID string `json:"target_session_id"`
+	FiredAt         string `json:"fired_at"`
+	Content         string `json:"content"`
+}
+
+type SessionStorageConversion struct {
+	SessionID  string `json:"session_id"`
+	Format     int64  `json:"format"`
+	Outcome    string `json:"outcome"`
+	FinishedAt string `json:"finished_at"`
 }
 
 type SessionSubagent struct {
@@ -2871,6 +3284,14 @@ type UserScopeMigrationArchive struct {
 	RowJson           string `json:"row_json"`
 	Reason            string `json:"reason"`
 	ArchivedAt        string `json:"archived_at"`
+}
+
+type VaultBrowserPolicy struct {
+	ProfileID          string `json:"profile_id"`
+	Ref                string `json:"ref"`
+	AllowedOriginsJson string `json:"allowed_origins_json"`
+	CreatedAt          int64  `json:"created_at"`
+	UpdatedAt          int64  `json:"updated_at"`
 }
 
 type VaultSecret struct {

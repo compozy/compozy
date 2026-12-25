@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func testCloudProxyTransport(t *testing.T, mode string) {
 		}
 		return dial(ctx, network, address)
 	}
-	if _, err := client.Refresh(t.Context(), "refresh", nil); err == nil {
+	if _, err := client.Refresh(t.Context(), "refresh", nil, remoteproto.DeviceRefreshRequest{}); err == nil {
 		t.Fatal("expected stubbed refresh failure")
 	}
 	if _, err := client.PollDeviceFlow(t.Context(), "grant"); err == nil {
@@ -136,6 +137,27 @@ func TestCloudOrigin(t *testing.T) {
 	}
 }
 
+func TestCloudClientWithBaseURL(t *testing.T) {
+	t.Parallel()
+	t.Run("Should override origin explicitly without mutating environment", func(t *testing.T) {
+		t.Parallel()
+		client, err := newClient(true, WithBaseURL("http://127.0.0.1:48481"))
+		if err != nil {
+			t.Fatalf("newClient(WithBaseURL) error = %v", err)
+		}
+		if got := client.Origin(); got != "http://127.0.0.1:48481" {
+			t.Fatalf("client.Origin() = %q, want %q", got, "http://127.0.0.1:48481")
+		}
+	})
+	t.Run("Should reject invalid explicit base URLs", func(t *testing.T) {
+		t.Parallel()
+		_, err := newClient(false, WithBaseURL("https://cloud.test/path?q=1"))
+		if err == nil || !strings.Contains(err.Error(), "COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin") {
+			t.Fatalf("newClient(invalid base URL) error = %v, want HTTP/HTTPS origin validation error", err)
+		}
+	})
+}
+
 func TestCloudBackoff(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -176,6 +198,92 @@ func TestCloudBackoff(t *testing.T) {
 			now = now.Add(time.Second)
 			if err := client.CancelDeviceFlow(t.Context(), "grant"); err != nil || calls != 2 {
 				t.Fatalf("after retry window: error %v, network calls %d", err, calls)
+			}
+		})
+	}
+}
+
+// Invariant: a limit on one group of endpoints leaves the other groups open. An unavailable cloud stops all groups.
+func TestCloudBackoffGroups(t *testing.T) {
+	t.Parallel()
+	calls := []struct {
+		name string
+		send func(context.Context, *Client) error
+	}{
+		{"sign-in", func(ctx context.Context, c *Client) error { return c.CancelDeviceFlow(ctx, "grant") }},
+		{
+			"account",
+			func(ctx context.Context, c *Client) error { return c.RevokeDevice(ctx, Credentials{}, "dev_test") },
+		},
+		{"computer", func(ctx context.Context, c *Client) error {
+			return c.UpdateRemoteAccess(ctx, "cmp_test", nil, true, nil)
+		}},
+		{"control link", func(ctx context.Context, c *Client) error {
+			_, err := c.OpenComputerControl(ctx, "cmp_test")
+			return err
+		}},
+		{"hosted tunnel", func(ctx context.Context, c *Client) error {
+			return c.DeleteHostedTunnel(ctx, "cmp_test", nil)
+		}},
+		{"push", func(ctx context.Context, c *Client) error {
+			_, err := c.PushOutcome(ctx, "cmp_test", nil, "event")
+			return err
+		}},
+	}
+	everyCall := []string{"sign-in", "account", "computer", "control link", "hosted tunnel", "push"}
+	for _, tc := range []struct {
+		name, limited string
+		status        int
+		blocked       []string
+	}{
+		{"Should keep computers connected during a sign-in limit", "sign-in", http.StatusTooManyRequests,
+			[]string{"sign-in"}},
+		{"Should limit the control link with the other computer calls", "computer", http.StatusTooManyRequests,
+			[]string{"computer", "control link"}},
+		{"Should limit only phone notifications", "push", http.StatusTooManyRequests, []string{"push"}},
+		{"Should stop only hosted tunnel calls when Cloudflare fails", "hosted tunnel", http.StatusServiceUnavailable,
+			[]string{"hosted tunnel"}},
+		{"Should stop every call while the cloud is unavailable", "account", http.StatusServiceUnavailable, everyCall},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+			client, err := newClient(true, WithClock(func() time.Time { return now }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			limit := true
+			requests := 0
+			client.http.Transport = accountRoundTrip(func(*http.Request) (*http.Response, error) {
+				requests++
+				response := &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody}
+				if limit {
+					response.StatusCode = tc.status
+					response.Header.Set("Retry-After", "3600")
+				}
+				return response, nil
+			})
+			for _, call := range calls {
+				if call.name == tc.limited {
+					if err := call.send(t.Context(), client); err == nil {
+						t.Fatal("the limited call succeeded")
+					}
+				}
+			}
+			limit = false
+			var blocked []string
+			for _, call := range calls {
+				before := requests
+				err := call.send(t.Context(), client)
+				if requests == before {
+					blocked = append(blocked, call.name)
+					if RetryDelay(now, err) != time.Hour {
+						t.Errorf("%s call failed with %v, want the wait that the cloud asked for", call.name, err)
+					}
+				}
+			}
+			if !slices.Equal(blocked, tc.blocked) {
+				t.Fatalf("blocked calls = %v, want %v", blocked, tc.blocked)
 			}
 		})
 	}

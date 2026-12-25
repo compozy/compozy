@@ -3,15 +3,19 @@
 // frame that does not follow that revision keeps the last good tree and asks once for a full
 // tree; a failed ask waits on a bounded backoff, never asks again at once, and after the last
 // attempt waits for a new gap; a dropped stream reconnects with the tree still drawn and no error
-// state.
-// Boundary IN: panel session store, frame apply (patch and collection), reconnect transitions.
+// state. A tab that the program defers keeps the last content of this connection and this swarm.
+// Boundary IN: panel session store, frame apply (patch and collection), reconnect transitions, the
+// tabs of the team run that the views read from the store.
 // Boundary OUT: transport (adapter), rendering (block suites).
 
 import { describe, expect, it } from "vitest";
 
 import { PANEL_RECONNECT_ATTEMPTS, PANEL_RESYNC_ATTEMPTS } from "../lib/panel-session";
 import { walkPanelBlocks } from "../lib/panel-tree";
+import { toTeamRun } from "../lib/team-run/to-team-run";
+import type { TeamTabId } from "../lib/team-run/types";
 import { collectionFrame, fullFrame, patchFrame, releasePanelTree } from "../mocks/panel-fixtures";
+import { teamTasks, teamTree } from "../mocks/team-run/tree";
 import { createPanelSessionStore } from "../stores/panel-session-store";
 import type { PanelBlock, PanelTree } from "../types";
 
@@ -139,6 +143,33 @@ describe("panel session store [UT-043]", () => {
 
     const rows = block(context(store).snapshot?.tree, "suites").groups?.[0]?.rows ?? [];
     expect(rows.map(row => row.id)).toEqual(["unit", "e2e", "lint"]);
+  });
+
+  it("Should share the untouched parts of the tree when a nested block takes a collection", () => {
+    const first = releasePanelTree();
+    const feed = first.tabs?.[1]?.blocks?.[0];
+    if (!feed) throw new Error("no feed");
+    first.tabs?.[1]?.blocks?.splice(0, 1, { type: "section", id: "log", blocks: [feed] });
+    const before = structuredClone(first);
+    const store = createPanelSessionStore();
+    store.trigger.opened({ frame: fullFrame("r1", first) });
+
+    store.trigger.frameReceived({
+      frame: collectionFrame("r2", {
+        from: "r1",
+        block: "activity",
+        op: "append",
+        items: [{ id: "i12", number: 12, text: "Deployed" }],
+        last_seq: 12,
+      }),
+    });
+
+    expect(feedNumbers(store)).toEqual([10, 11, 12]);
+    expect(first).toEqual(before);
+    const next = context(store).snapshot?.tree;
+    expect(next?.header).toBe(first.header);
+    expect(next?.tabs?.[0]).toBe(first.tabs?.[0]);
+    expect(block(next, "activity").items?.[0]).toBe(feed.items?.[0]);
   });
 
   it("Should keep the last good tree on a revision gap and ask once for a full tree", () => {
@@ -274,5 +305,93 @@ describe("panel session store [UT-043]", () => {
     const missing = createPanelSessionStore();
     missing.trigger.opened({ frame: fullFrame("r1"), missing: ["timeline"] });
     expect(context(missing)).toMatchObject({ phase: "missing", missing: ["timeline"] });
+  });
+});
+
+const TEAM_TABS: readonly TeamTabId[] = ["overview", "activity", "messages", "members"];
+
+/** A frame of the program: only one tab has content. */
+function teamFrame(revision: string, open: TeamTabId, tasks = 0, swarm = "sw_1") {
+  return fullFrame(
+    revision,
+    teamTree({
+      header: { id: swarm },
+      blocks: { overview: [teamTasks(tasks)] },
+      deferred: TEAM_TABS.filter(tab => tab !== open),
+    })
+  );
+}
+
+/** What the views of the team presentation get from the store. */
+function shownTabs(store: ReturnType<typeof createPanelSessionStore>) {
+  const { snapshot, heldTabs } = context(store);
+  const run = snapshot && toTeamRun(snapshot.tree, { cached: heldTabs.tabs });
+  if (!run) throw new Error("the store has no team run");
+  return {
+    tasks: run.tasks.total,
+    ...Object.fromEntries(run.tabs.map(tab => [tab.id, tab.status])),
+  };
+}
+
+/** Overview had two tasks, and then the operator opened Activity. */
+function openActivityAfterOverview() {
+  const store = createPanelSessionStore();
+  store.trigger.opened({ frame: teamFrame("r1", "overview", 2) });
+  store.trigger.frameReceived({ frame: teamFrame("r2", "activity") });
+  return store;
+}
+
+const HELD_OVERVIEW = {
+  tasks: 2,
+  overview: "stale",
+  activity: "ready",
+  messages: "loading",
+  members: "loading",
+};
+
+describe("deferred tabs of a team panel", () => {
+  it("Should keep the last content of a deferred tab until a frame has it again [UT-029]", () => {
+    const store = openActivityAfterOverview();
+    expect(shownTabs(store)).toEqual(HELD_OVERVIEW);
+
+    store.trigger.frameReceived({ frame: teamFrame("r3", "overview", 3) });
+    expect(shownTabs(store)).toEqual({
+      ...HELD_OVERVIEW,
+      tasks: 3,
+      overview: "ready",
+      activity: "stale",
+    });
+  });
+
+  it("Should keep the content of each tab when the connection fails [UT-029]", () => {
+    const store = openActivityAfterOverview();
+    const failure = { code: "extension_unavailable", message: "stopped", details: {} };
+
+    store.trigger.streamLost();
+    expect(shownTabs(store)).toEqual(HELD_OVERVIEW);
+    for (let attempt = 0; attempt < PANEL_RECONNECT_ATTEMPTS; attempt += 1) {
+      store.trigger.openFailed({ failure });
+    }
+    expect(context(store).phase).toBe("crashed");
+    expect(shownTabs(store)).toEqual(HELD_OVERVIEW);
+  });
+
+  it("Should drop the content of the tabs with another swarm [UT-057]", () => {
+    const store = openActivityAfterOverview();
+
+    store.trigger.frameReceived({ frame: teamFrame("r3", "activity", 0, "sw_2") });
+    expect(shownTabs(store)).toEqual({ ...HELD_OVERVIEW, tasks: 0, overview: "loading" });
+    // The first swarm comes back without its old content.
+    store.trigger.frameReceived({ frame: teamFrame("r4", "activity") });
+    expect(shownTabs(store)).toEqual({ ...HELD_OVERVIEW, tasks: 0, overview: "loading" });
+  });
+
+  it("Should drop the content of the tabs with a new connection [UT-057]", () => {
+    const store = openActivityAfterOverview();
+
+    store.trigger.streamLost();
+    store.trigger.reopenRequested();
+    store.trigger.opened({ frame: teamFrame("r1", "activity") });
+    expect(shownTabs(store)).toEqual({ ...HELD_OVERVIEW, tasks: 0, overview: "loading" });
   });
 });

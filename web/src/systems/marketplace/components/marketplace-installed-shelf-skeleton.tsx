@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
 // The shelf's 40px line while the installed inventory loads, so the grid below does not drop when
@@ -25,11 +27,13 @@ function MarketplaceInstalledShelfPlaceholder() {
 }
 
 function MarketplaceInstalledShelfSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className={SHELF_SKELETON_CLASS}
       data-testid="marketplace-installed-shelf-skeleton"
-      label="Loading installed extensions"
+      label={m.marketplace_loading_installed_extensions({}, { locale })}
     >
       <MarketplaceInstalledShelfSkeletonContent />
     </SkeletonRegion>

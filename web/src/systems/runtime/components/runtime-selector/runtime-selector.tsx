@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 
 import { type RuntimeSpeed } from "@/lib/api-contract";
@@ -73,7 +75,7 @@ export function RuntimeSelector({
   disabled = false,
   readOnly = false,
   loading = false,
-  modelPlaceholder = "Select model",
+  modelPlaceholder: providedModelPlaceholder,
   onRefreshCatalog,
   refreshing = false,
   catalogStatus,
@@ -88,6 +90,12 @@ export function RuntimeSelector({
   ariaLabelledby,
   className,
 }: RuntimeSelectorProps) {
+  const locale = useLocale();
+  const modelPlaceholder =
+    providedModelPlaceholder === undefined
+      ? m.web_core_select_model({}, { locale })
+      : providedModelPlaceholder;
+
   const providers = selectableProviders(providerOptions, value.provider);
   const models = selectableModels(modelOptions, providerOptions, value);
   const controller = useRuntimeSelector({
@@ -164,7 +172,7 @@ export function RuntimeSelector({
         sideOffset={6}
         anchor={popup.anchor}
         initialFocus={popup.resolveInitialFocus}
-        aria-label="Choose model"
+        aria-label={m.web_core_choose_model({}, { locale })}
         className="max-h-[min(440px,var(--available-height))] w-[min(320px,94vw)] overflow-hidden bg-popover p-0 shadow-pop"
       >
         <div

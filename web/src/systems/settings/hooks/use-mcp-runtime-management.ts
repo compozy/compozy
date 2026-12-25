@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useEffect, useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -46,9 +49,14 @@ export interface MCPAllowTarget {
   anchor: MCPPanelAnchor;
 }
 
-function failureOf(error: unknown): MCPCopyFailure {
+function failureOf(error: unknown, locale: Locale = getLocale()): MCPCopyFailure {
   if (error instanceof SettingsApiError) return { code: error.code, message: error.message };
-  return { message: error instanceof Error ? error.message : "Couldn't copy the server." };
+  return {
+    message:
+      error instanceof Error
+        ? error.message
+        : m.settings_mcp_couldnt_copy_the_server({}, { locale }),
+  };
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -63,6 +71,8 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
  * switch reread the CompozyOS list and the runtime groups through the shared MCP root key.
  */
 export function useMCPRuntimeManagement({ enabled, filter }: UseMCPRuntimeManagementOptions) {
+  const locale = useLocale();
+
   const inventory = useRuntimeMCPInventory(filter, { enabled });
   const [runtimeFilter, setRuntimeFilter] = useState<string>(MCP_FILTER_ALL);
   const [approvalNotes, setApprovalNotes] = useState<Record<string, MCPApprovalNote>>({});
@@ -95,7 +105,10 @@ export function useMCPRuntimeManagement({ enabled, filter }: UseMCPRuntimeManage
         onSuccess: () => {
           setApprovalNotes(current => withoutKey(current, key));
           toast.success(
-            `${entry.name} allowed. Sessions in this project can use it from their next message.`
+            m.settings_mcp_name_allowed_sessions_in_this_project_can_use(
+              { name: entry.name },
+              { locale }
+            )
           );
         },
         onError: error =>
@@ -143,13 +156,21 @@ export function useMCPRuntimeManagement({ enabled, filter }: UseMCPRuntimeManage
           if (result.partial) {
             toast.warning(
               result.warnings?.[0] ??
-                `${name} was copied, but CompozyOS couldn't confirm its secrets were cleaned up. Check Settings › MCP servers › ${name}.`
+                m.settings_mcp_name_was_copied_but_compozyos_couldnt_confirm_its(
+                  {
+                    name,
+                    name_1: name,
+                  },
+                  { locale }
+                )
             );
           } else {
-            toast.success(`${name} copied. Sessions can use it from their next message.`);
+            toast.success(
+              m.settings_mcp_name_copied_sessions_can_use_it_from_their({ name }, { locale })
+            );
           }
         },
-        onError: error => setCopyFailure(failureOf(error)),
+        onError: error => setCopyFailure(failureOf(error, locale)),
       }
     );
   };

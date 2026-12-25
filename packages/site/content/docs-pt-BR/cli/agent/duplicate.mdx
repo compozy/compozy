@@ -1,0 +1,71 @@
+---
+title: "compozy agent duplicate"
+description: "Duplicar uma definição de agente sem expor segredos"
+---
+
+## compozy agent duplicate
+
+Duplicar uma definição de agente sem expor segredos
+
+```
+compozy agent duplicate <source> <new-name> [flags]
+```
+
+### Opções
+
+```
+      --acp-option stringArray         Seleção padrão da opção ACP (repetível: id=value_id)
+      --acp-toggle stringArray         Valor padrão da opção booleana ACP (repetível: id=true|false)
+      --appearance-avatar string       Avatar: generated, icon ou emoji (padrão "generated")
+      --appearance-background string   Fundo do ícone ou emoji: plate (padrão) ou none
+      --appearance-color string        Cor do avatar (#rrggbb) (padrão "#7c5cff")
+      --appearance-emoji string        Um emoji
+      --appearance-generation int      Geração do avatar (padrão 1)
+      --appearance-icon string         Nome do ícone Lucide
+      --appearance-seed string         Seed do avatar gerado (padrão: nome do agente)
+      --category stringArray           Segmento do caminho da categoria do agente (repetível)
+      --command string                 Comando opcional para substituir o do provider
+      --deny-tool stringArray          Padrão de ferramenta negada (repetível)
+      --description string             Finalidade do agente (até 280 caracteres)
+      --disable-skill stringArray      Nome da skill desativada (repetível)
+      --display-name string            Nome de exibição do agente (até 80 caracteres)
+  -h, --help                           ajuda para duplicate
+      --kind string                    Tipo de agente: on_demand (padrão) ou always_on. Definido na criação
+      --model string                   Modelo opcional do provider
+      --permissions string             Modo de permissão opcional
+      --prompt string                  Conteúdo do prompt de sistema do agente
+      --prompt-file string             Ler o prompt de sistema do agente de um arquivo
+      --provider string                Nome do provider das sessões deste agente
+      --reasoning-effort string        Nível padrão opcional de raciocínio
+      --scope string                   Escopo de destino: global ou workspace (padrão: origem da definição)
+      --speed string                   Velocidade padrão opcional do runtime (normal ou fast)
+      --tool stringArray               Padrão de ferramenta permitida (repetível)
+      --toolset stringArray            Referência de conjunto de ferramentas permitido (repetível)
+      --workspace string               Substituir workspace de origem ou destino (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent duplicate <source> <new-name> -o json
+```

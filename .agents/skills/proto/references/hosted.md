@@ -58,7 +58,11 @@ resolve/reopen, attachment access and review status; it does not publish or mana
 `https://staging-app.protohq.design`); any other value fails with `api_url_refused`. Never put tokens in
 project config, logs or documentation. See [errors](errors.md) for exact registry codes.
 
-Read [remote MCP](remote-mcp.md) for OAuth consent identity, the nine tools, quotas and grant last use.
+For a verified delivery use `proto comments round create --remote --share <slug> --delivery - --json`.
+Include the publication's exact version and snapshot. Use the returned link even when the share
+later advances. See [Review changes](cli.md#review-changes) for the payload and recovery.
+
+Read [remote MCP](remote-mcp.md) for OAuth consent identity, the twelve tools, quotas and grant last use.
 
 ## Web collaboration
 

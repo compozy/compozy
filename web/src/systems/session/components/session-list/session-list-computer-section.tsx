@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, RefreshCw, WifiOff } from "@compozy/ui/icons";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
@@ -12,11 +14,13 @@ import type { DataScope } from "@/systems/workspace";
 
 import { useComputerSectionSearch } from "../../hooks/use-computer-section-search";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
-import { SESSION_DROP_CROSS_COMPUTER_REASON } from "../../hooks/use-session-list-dnd";
+import { getSessionDropCrossComputerReason } from "../../hooks/use-session-list-dnd";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import type { SessionListGroupBy } from "../../lib/session-list-preferences";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { sessionDragComputerStore } from "../../lib/session-row-ref";
@@ -55,6 +59,10 @@ export interface SessionListComputerSectionProps {
   onOpenComputerDetails?: (computerId: string) => void;
   sectionRank?: number;
   worktreeId?: string;
+  /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
+  labelSources?: SessionLabelSourcesModel;
+  /** Active label filter/sort view for translating section search counts and probes (`#669`). */
+  labelView?: SessionLabelViewState;
 }
 
 function defaultComputerFolded(source: ComputerSessionsSource): boolean {
@@ -63,32 +71,32 @@ function defaultComputerFolded(source: ComputerSessionsSource): boolean {
   return false;
 }
 
-function ComputerSectionIdentity({ source }: { source: ComputerSessionsSource }) {
-  const quiet =
-    source.read === "offline" || source.read === "offline_empty" || source.read === "needs_pro";
+function computerDetail(source: ComputerSessionsSource) {
+  if (!source.detail || source.detail === source.name) return null;
+  const offline = source.read === "offline" || source.read === "offline_empty";
+  const quiet = offline || source.read === "needs_pro";
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      <ComputerPlatformIcon
-        className="size-3.5 shrink-0"
-        iconKind={source.computer.iconKind}
-        platform={source.computer.platform}
-        size="sm"
-        tone="muted"
-      />
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-start">
-        <bdi className="min-w-0 text-small-body font-medium wrap-anywhere text-fg">
-          {source.name}
-        </bdi>
-        <bdi
-          className={cn(
-            "min-w-0 text-eyebrow wrap-anywhere",
-            source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
-          )}
-        >
-          {source.detail}
-        </bdi>
-      </span>
-    </span>
+    <>
+      {offline ? (
+        <WifiOff
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-subtle @[224px]/computer:hidden"
+        />
+      ) : null}
+      <bdi
+        className={cn(
+          "min-w-0 flex-1 truncate text-eyebrow",
+          (offline || source.read === "ok") && "@max-[224px]/computer:sr-only",
+          source.read === "incompatible" || source.read === "denied"
+            ? "text-warning"
+            : quiet
+              ? "text-faint"
+              : "text-subtle"
+        )}
+      >
+        {source.detail}
+      </bdi>
+    </>
   );
 }
 
@@ -105,6 +113,8 @@ function ComputerSectionAction({
   onNewProjectFolder?: () => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const [reconnecting, setReconnecting] = useState(false);
 
@@ -114,7 +124,9 @@ function ComputerSectionAction({
   if (source.read === "offline" || source.read === "offline_empty") {
     return (
       <Button
-        className="ms-auto h-6 shrink-0 px-2 text-badge"
+        className="size-6 shrink-0 p-0 @[320px]/computer:w-auto @[320px]/computer:px-2"
+        aria-label={m.session_sidebar_reconnect({}, { locale })}
+        title={m.session_sidebar_reconnect({}, { locale })}
         disabled={reconnecting}
         onClick={() => {
           if (!isRemoteComputerId(source.key)) return;
@@ -122,7 +134,11 @@ function ComputerSectionAction({
           void patchComputer(source.key, { enabled: true })
             .then(() => queryClient?.invalidateQueries({ queryKey: computerRegistryKeys.all }))
             .catch(err => {
-              toast.error(err instanceof Error ? err.message : "Failed to reconnect computer.");
+              toast.error(
+                err instanceof Error
+                  ? err.message
+                  : m.session_sidebar_failed_to_reconnect_computer({}, { locale })
+              );
             })
             .finally(() => setReconnecting(false));
         }}
@@ -134,7 +150,9 @@ function ComputerSectionAction({
           aria-hidden="true"
           className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
         />
-        Reconnect
+        <span className="hidden @[320px]/computer:inline">
+          {m.session_sidebar_reconnect({}, { locale })}
+        </span>
       </Button>
     );
   }
@@ -142,13 +160,20 @@ function ComputerSectionAction({
   const canCreateProjectFolder = groupBy === "project" && onNewProjectFolder !== undefined;
   return (
     <SessionListCreateMenu
-      className="ms-auto text-subtle"
-      folderLabel="New project folder"
+      className="size-6 text-subtle"
+      folderLabel={m.session_sidebar_new_project_folder({}, { locale })}
       label={{
-        session: `New session on ${source.name}`,
-        menu: `New session or project folder on ${source.name}`,
+        session: m.session_sidebar_new_session_on_name({ name: source.name }, { locale }),
+        menu: m.session_sidebar_new_session_or_project_folder_on_name(
+          { name: source.name },
+          { locale }
+        ),
       }}
-      newFolderUnavailable={canCreateProjectFolder ? null : "Group by Project to add folders."}
+      newFolderUnavailable={
+        canCreateProjectFolder
+          ? null
+          : m.session_sidebar_group_by_project_to_add_folders({}, { locale })
+      }
       onNewFolder={canCreateProjectFolder ? onNewProjectFolder : undefined}
       onNewSession={onNewSession}
       size="icon-xs"
@@ -163,7 +188,7 @@ function ComputerSectionAction({
  * Folded sections never mount `SessionListComputerBody`, so they cost at most one facets read (`C7`).
  */
 export function SessionListComputerSection({
-  source,
+  source: rawSource,
   groupBy,
   search,
   scope = null,
@@ -182,7 +207,11 @@ export function SessionListComputerSection({
   onOpenComputerDetails,
   sectionRank = 0,
   worktreeId,
+  labelSources,
+  labelView,
 }: SessionListComputerSectionProps) {
+  const locale = useLocale();
+
   const sidebar = useSessionSidebarState();
   const dragComputer = useSelector(
     sessionDragComputerStore,
@@ -194,7 +223,7 @@ export function SessionListComputerSection({
 
   const filtering = search.trim() !== "";
   const searchState = useComputerSectionSearch({
-    source,
+    source: rawSource,
     scope,
     localLens,
     search,
@@ -202,7 +231,10 @@ export function SessionListComputerSection({
     showAutomation,
     filterParams,
     worktreeId,
+    labelView,
+    labelSources,
   });
+  const source = searchState.source;
   if (searchState.hidden) return null;
 
   const foldKey = computerFoldKey(source.key);
@@ -226,7 +258,7 @@ export function SessionListComputerSection({
   return (
     <section
       className={cn(
-        "flex flex-col gap-0.5 rounded-md",
+        "@container/computer flex min-w-0 shrink-0 flex-col",
         refused && "cursor-not-allowed bg-surface-2/60"
       )}
       data-collapsed={collapsed ? "true" : undefined}
@@ -245,17 +277,31 @@ export function SessionListComputerSection({
       }}
       onDrop={() => setHoverRefused(false)}
     >
-      <div className="sticky top-0 z-10 flex min-h-8 min-w-0 flex-wrap items-center gap-1 rounded-sm bg-sunken">
-        <div className="flex min-w-0 grow basis-40">
-          <SessionListGroupToggle
-            collapsed={collapsed}
-            count={searchState.headerCount}
-            identity={<ComputerSectionIdentity source={source} />}
-            leading={{ needsYou: source.needsYou, working: source.working, slot: "session-group" }}
-            onToggle={toggle}
-            testId={`${testId}-toggle`}
-          />
-        </div>
+      <div className="sticky top-0 z-10 grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(1.5rem,auto)] items-center gap-1 bg-sunken py-1 pe-1">
+        <SessionListGroupToggle
+          collapsed={collapsed}
+          count={searchState.headerCount}
+          sectionIcon={
+            <ComputerPlatformIcon
+              iconKind={source.computer.iconKind}
+              platform={source.computer.platform}
+            />
+          }
+          identity={
+            <bdi className="min-w-0 truncate text-item-title font-semibold text-fg">
+              {source.name}
+            </bdi>
+          }
+          title={
+            source.detail && source.detail !== source.name
+              ? [source.name, source.detail].join(" · ")
+              : source.name
+          }
+          detail={computerDetail(source)}
+          leading={{ needsYou: source.needsYou, working: source.working, slot: "session-group" }}
+          onToggle={toggle}
+          testId={`${testId}-toggle`}
+        />
         <ComputerSectionAction
           groupBy={groupBy}
           onNewProjectFolder={
@@ -273,16 +319,16 @@ export function SessionListComputerSection({
       </div>
       {refused ? (
         <SessionListComputerNote icon={Ban} testId={`${testId}-drop-refused`}>
-          {SESSION_DROP_CROSS_COMPUTER_REASON}
+          {getSessionDropCrossComputerReason({}, { locale })}
         </SessionListComputerNote>
       ) : null}
       {filtering && source.read === "offline" ? (
         <SessionListComputerNote icon={WifiOff} testId={`${testId}-offline-search-note`}>
-          Matches from the rows seen before it went offline.
+          {m.session_sidebar_matches_from_the_rows_seen_before_it_went({}, { locale })}
         </SessionListComputerNote>
       ) : null}
       {collapsed ? null : (
-        <div className="ps-2.5">
+        <div className="min-w-0 pb-2">
           <SessionListComputerBody
             collapsedThreads={collapsedThreads}
             currentSessionId={currentSessionId}
@@ -300,6 +346,7 @@ export function SessionListComputerSection({
             subagentThreads={subagentThreads}
             testIdPrefix={testIdPrefix}
             worktreeId={worktreeId}
+            labelSources={labelSources}
           />
         </div>
       )}

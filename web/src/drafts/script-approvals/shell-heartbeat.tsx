@@ -4,6 +4,7 @@
  * fixed here; only the Sources block changes between the variations.
  */
 import { Clock3, Coffee, ListChecks, MessagesSquare, Play, Workflow } from "@compozy/ui/icons";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button, Eyebrow, Switch } from "@compozy/ui";
@@ -44,18 +45,19 @@ function SettingsCard({
   which: SourcesCase;
   disabled: boolean;
 }) {
+  const locale = useLocale();
   const [stop, setStop] = useState(2);
   const [hours, setHours] = useState<readonly [number, number]>([9, 18]);
   const [lunch, setLunch] = useState(true);
   return (
     <EditorCard className="gap-7">
-      <SettingRow title="How often" value={`Every ${HOW_OFTEN[stop]!.label}`}>
+      <SettingRow title="How often" value={`Every ${HOW_OFTEN[stop]!.label(locale)}`}>
         <StopSlider
           disabled={disabled}
           floor={0}
           label="How often"
           onChange={setStop}
-          stops={HOW_OFTEN.map(item => item.label)}
+          stops={HOW_OFTEN.map(item => item.label(locale))}
           value={stop}
         />
       </SettingRow>

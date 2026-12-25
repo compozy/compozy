@@ -203,6 +203,20 @@ func parsePreferences(value any) (FrontmatterPreferences, error) {
 				)
 			}
 			parsed.MinInterval = minInterval
+		case "active_days":
+			days, err := parseWeekdays(raw[key], "preferences.active_days")
+			if err != nil {
+				return FrontmatterPreferences{}, err
+			}
+			parsed.ActiveDays = days
+		case preferenceTimezone:
+			zone, err := stringOnly(raw[key])
+			if err != nil || strings.TrimSpace(zone) == "" {
+				return FrontmatterPreferences{}, errors.New(
+					"heartbeat_invalid_timezone: preferences.timezone requires an IANA location",
+				)
+			}
+			parsed.Timezone = strings.TrimSpace(zone)
 		case "active_hours":
 			windows, err := parseTimeWindows(raw[key], "preferences.active_hours")
 			if err != nil {
@@ -283,12 +297,20 @@ func parseTimeWindows(value any, field string) ([]TimeWindow, error) {
 		var window TimeWindow
 		for _, key := range sortedKeys(raw) {
 			value := raw[key]
+			if key == "days" {
+				days, err := parseWeekdays(value, fmt.Sprintf("%s[%d].days", field, idx))
+				if err != nil {
+					return nil, err
+				}
+				window.Days = days
+				continue
+			}
 			text, err := stringOnly(value)
 			if err != nil {
 				return nil, fmt.Errorf("HEARTBEAT.md frontmatter field %q[%d].%s must be a string", field, idx, key)
 			}
 			switch key {
-			case "timezone":
+			case preferenceTimezone:
 				window.Timezone = text
 			case "start":
 				window.Start = text

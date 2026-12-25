@@ -1,0 +1,87 @@
+package store
+
+import (
+	"database/sql/driver"
+	"io"
+	"reflect"
+)
+
+type cachedSQLiteRows struct {
+	rows   driver.Rows
+	cache  *stmtCacheConn
+	entry  *cachedStmtEntry
+	closed bool
+}
+
+var (
+	_ driver.Rows                           = (*cachedSQLiteRows)(nil)
+	_ driver.RowsColumnTypeDatabaseTypeName = (*cachedSQLiteRows)(nil)
+	_ driver.RowsColumnTypeLength           = (*cachedSQLiteRows)(nil)
+	_ driver.RowsColumnTypeNullable         = (*cachedSQLiteRows)(nil)
+	_ driver.RowsColumnTypePrecisionScale   = (*cachedSQLiteRows)(nil)
+	_ driver.RowsColumnTypeScanType         = (*cachedSQLiteRows)(nil)
+	_ driver.RowsNextResultSet              = (*cachedSQLiteRows)(nil)
+)
+
+func (r *cachedSQLiteRows) Columns() []string { return r.rows.Columns() }
+
+func (r *cachedSQLiteRows) Next(dest []driver.Value) error { return r.rows.Next(dest) }
+
+func (r *cachedSQLiteRows) Close() error {
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	err := r.rows.Close()
+	r.cache.release(r.entry, err != nil)
+	return err
+}
+
+func (r *cachedSQLiteRows) ColumnTypeDatabaseTypeName(index int) string {
+	if typed, ok := r.rows.(driver.RowsColumnTypeDatabaseTypeName); ok {
+		return typed.ColumnTypeDatabaseTypeName(index)
+	}
+	return ""
+}
+
+func (r *cachedSQLiteRows) ColumnTypeLength(index int) (int64, bool) {
+	if typed, ok := r.rows.(driver.RowsColumnTypeLength); ok {
+		return typed.ColumnTypeLength(index)
+	}
+	return 0, false
+}
+
+func (r *cachedSQLiteRows) ColumnTypeNullable(index int) (bool, bool) {
+	if typed, ok := r.rows.(driver.RowsColumnTypeNullable); ok {
+		return typed.ColumnTypeNullable(index)
+	}
+	return false, false
+}
+
+func (r *cachedSQLiteRows) ColumnTypePrecisionScale(index int) (int64, int64, bool) {
+	if typed, ok := r.rows.(driver.RowsColumnTypePrecisionScale); ok {
+		return typed.ColumnTypePrecisionScale(index)
+	}
+	return 0, 0, false
+}
+
+func (r *cachedSQLiteRows) ColumnTypeScanType(index int) reflect.Type {
+	if typed, ok := r.rows.(driver.RowsColumnTypeScanType); ok {
+		return typed.ColumnTypeScanType(index)
+	}
+	return reflect.TypeFor[any]()
+}
+
+func (r *cachedSQLiteRows) HasNextResultSet() bool {
+	if typed, ok := r.rows.(driver.RowsNextResultSet); ok {
+		return typed.HasNextResultSet()
+	}
+	return false
+}
+
+func (r *cachedSQLiteRows) NextResultSet() error {
+	if typed, ok := r.rows.(driver.RowsNextResultSet); ok {
+		return typed.NextResultSet()
+	}
+	return io.EOF
+}

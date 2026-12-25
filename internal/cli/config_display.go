@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -39,7 +38,7 @@ func loadConfigForDisplay(
 	}
 	cfg, err := compozyconfig.LoadForHome(homePaths, loadOptions...)
 	if err != nil {
-		return compozyconfig.Config{}, "", err
+		return compozyconfig.Config{}, "", configLoadError(err)
 	}
 	return cfg, workspace, nil
 }
@@ -88,7 +87,7 @@ func loadConfigForDisplayScope(
 			return compozyconfig.Config{}, profileErr
 		}
 		if profileName == "" || profileName == configDefaultKey {
-			return compozyconfig.Config{}, errors.New(
+			return compozyconfig.Config{}, cliErrorf(
 				"cli: the default profile reads user config; select a non-default profile or use --scope user",
 			)
 		}
@@ -96,7 +95,10 @@ func loadConfigForDisplayScope(
 	}
 	options = append(options, deps.windowManagerWarning)
 	cfg, err := compozyconfig.LoadForHome(homePaths, options...)
-	return cfg, err
+	if err != nil {
+		return compozyconfig.Config{}, configLoadError(err)
+	}
+	return cfg, nil
 }
 
 func configDisplayCommandLoadOptions(
@@ -124,6 +126,9 @@ func configDisplayCommandLoadOptions(
 func resolveConfigDisplayProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return configDefaultKey, nil
 	}
 	profiles, ok := client.(profileResolutionClient)
@@ -132,6 +137,9 @@ func resolveConfigDisplayProfile(cmd *cobra.Command, deps commandDeps) (string, 
 	}
 	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return "", err
 	}
 	return strings.TrimSpace(resolution.Profile.Name), nil
@@ -158,7 +166,7 @@ func configDisplayLoadOptions(
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve operator home for config display: %w", err)
+		return nil, wrapCLIError("cli: resolve operator home for config display", err)
 	}
 	workspacePath, err := comparableConfigDisplayPath(workspace)
 	if err != nil {
@@ -177,7 +185,7 @@ func configDisplayLoadOptions(
 func comparableConfigDisplayPath(path string) (string, error) {
 	abs, err := filepath.Abs(filepath.Clean(path))
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve config display path %q: %w", path, err)
+		return "", wrapCLIError("cli: resolve config display path %q", err, path)
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err == nil {
@@ -245,7 +253,7 @@ func resolveConfigWriteScopeAndProfile(
 		return "", "", err
 	}
 	if profileName == "" || profileName == configDefaultKey {
-		return "", "", errors.New(
+		return "", "", cliErrorf(
 			"cli: the default profile writes user config; select a non-default profile or use --scope user",
 		)
 	}
@@ -278,6 +286,9 @@ func resolveConfigWriteWorkspace(
 func resolveConfigWriteProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return "", err
 	}
 	profiles, ok := client.(profileResolutionClient)
@@ -295,6 +306,9 @@ func resolveConfigWriteProfile(cmd *cobra.Command, deps commandDeps) (string, er
 	}
 	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return "", err
 	}
 	return resolution.Profile.Name, nil
@@ -303,13 +317,24 @@ func resolveConfigWriteProfile(cmd *cobra.Command, deps commandDeps) (string, er
 func parseWriteScope(raw string) (compozyconfig.WriteScope, error) {
 	scope := cmp.Or(compozyconfig.WriteScope(strings.ToLower(strings.TrimSpace(raw))), compozyconfig.WriteScopeUser)
 	if err := scope.Validate(); err != nil {
-		return "", err
+		return "", cliErrorf("config: invalid write scope %q", scope)
 	}
 	return scope, nil
 }
 
 func resolveConfigWorkspaceRoot(cmd *cobra.Command, deps commandDeps, raw string) (string, error) {
-	return resolveCommandWorkspaceRoot(cmd, deps, raw)
+	root, err := resolveCommandWorkspaceRoot(cmd, deps, raw)
+	if err == nil || !configWorksOffline(err) {
+		return root, err
+	}
+	offline, resolved, offlineErr := offlineConfigWorkspace(deps, raw, err)
+	if offlineErr != nil {
+		return "", offlineErr
+	}
+	if !resolved {
+		return "", err
+	}
+	return offline, nil
 }
 
 func resolveContextualConfigWorkspaceRoot(
@@ -319,6 +344,9 @@ func resolveContextualConfigWorkspaceRoot(
 ) (string, bool, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigWorkspace(deps, raw, err)
+		}
 		return "", false, err
 	}
 	resolution, ok, err := resolveContextualCommandWorkspace(
@@ -328,11 +356,14 @@ func resolveContextualConfigWorkspaceRoot(
 		client,
 		raw,
 	)
+	if err != nil && configWorksOffline(err) {
+		return offlineConfigWorkspace(deps, raw, err)
+	}
 	if err != nil || !ok {
 		return "", ok, err
 	}
 	if resolution.Root == "" {
-		return "", false, fmt.Errorf("cli: resolved workspace %q has no root directory", resolution.ID)
+		return "", false, cliErrorf("cli: resolved workspace %q has no root directory", resolution.ID)
 	}
 	return resolution.Root, true, nil
 }
@@ -349,12 +380,7 @@ func redactedConfigMap(cfg *compozyconfig.Config) map[string]any {
 }
 
 func flattenConfigEntries(configMap map[string]any) []configEntry {
-	entries := make([]configEntry, 0)
-	flattenConfigValue(&entries, "", configMap, false)
-	slices.SortFunc(entries, func(left, right configEntry) int {
-		return cmp.Compare(left.Path, right.Path)
-	})
-	return entries
+	return compozyconfig.FlattenConfigEntries(configMap)
 }
 
 func configValueAtPath(configMap map[string]any, path string) (any, bool) {
@@ -392,6 +418,31 @@ func configValueContainsRedaction(value any) bool {
 	return false
 }
 
+// projectHomeWarning reports a COMPOZY_HOME that only a project .env file sets. The config commands still
+// follow it for one release, but the daemon and each other command ignore that file. Removal: v0.9.0.
+func projectHomeWarning(cmd *cobra.Command, deps commandDeps) func(string) (compozyconfig.HomePaths, error) {
+	warned := false
+	return func(workspaceRoot string) (compozyconfig.HomePaths, error) {
+		selected, err := deps.resolveHomeForWorkspace(workspaceRoot)
+		if err != nil || warned {
+			return selected, err
+		}
+		active, err := deps.resolveHome()
+		if err != nil {
+			return compozyconfig.HomePaths{}, err
+		}
+		if selected.HomeDir != active.HomeDir {
+			warned = true
+			cmd.PrintErrf(
+				commandLabel(cmd, "warning: %s sets COMPOZY_HOME to %s, but the daemon uses %s. "+
+					"Set COMPOZY_HOME in your shell before v0.9.0.\n"),
+				compozyconfig.WorkspaceDotEnvFile(workspaceRoot), selected.HomeDir, active.HomeDir,
+			)
+		}
+		return selected, nil
+	}
+}
+
 func windowManagerWarningOutput(cmd *cobra.Command) compozyconfig.LoadOption {
 	seen := make(map[string]bool)
 	return compozyconfig.WithWindowManagerWarning(func(key string, translated bool) {
@@ -399,6 +450,19 @@ func windowManagerWarningOutput(cmd *cobra.Command) compozyconfig.LoadOption {
 			return
 		}
 		seen[key] = true
-		cmd.PrintErrln(windowmanager.RetiredConfigWarning(key, translated))
+		warnRetiredWindowManagerConfig(cmd, key, translated)
 	})
+}
+
+func warnRetiredWindowManagerConfig(cmd *cobra.Command, key string, translated bool) {
+	warning := windowmanager.RetiredConfigWarning(key, translated)
+	if localizedCommand(cmd) {
+		if translated {
+			warning = humanLabel(warning)
+		} else {
+			const message = "warning: window_manager.%s is retired and ignored; remove it before v0.8.0."
+			warning = fmt.Sprintf(humanLabel(message), key)
+		}
+	}
+	cmd.PrintErrln(warning)
 }

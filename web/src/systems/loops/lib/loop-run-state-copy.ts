@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { PillTone, StateGlyphState } from "@compozy/ui";
 
 /**
@@ -63,25 +65,26 @@ export interface LoopStateChip {
   form: LoopStateChipForm;
 }
 
-const LOOP_ROSTER_STATE_LABELS = {
-  pending: "pending",
-  queued: "queued",
-  running: "running",
-  retrying: "retrying",
-  waiting: "waiting",
-  paused: "paused",
-  awaiting_child: "awaiting child",
-  // A gate holding for a human answer. The literal word is "pending"; warning
-  // tone plus the alert glyph is what separates it from a calm roster `pending`.
-  control_pending: "pending",
-  awaiting_goal: "awaiting goal",
-  succeeded: "succeeded",
-  partial: "partial",
-  failed: "failed",
-  canceled: "canceled",
-  quarantined: "needs a decision",
-  not_taken: "not taken",
-} as const satisfies Record<LoopRosterState, string>;
+const createLoopRosterStateLabels = (locale = getLocale()) =>
+  ({
+    pending: m.loops_pending({}, { locale }),
+    queued: m.loops_queued({}, { locale }),
+    running: m.loops_running({}, { locale }),
+    retrying: m.loops_retrying({}, { locale }),
+    waiting: m.loops_waiting({}, { locale }),
+    paused: m.loops_paused({}, { locale }),
+    awaiting_child: m.loops_awaiting_child({}, { locale }),
+    // A gate holding for a human answer. The literal word is "pending"; warning
+    // tone plus the alert glyph is what separates it from a calm roster `pending`.
+    control_pending: m.loops_pending({}, { locale }),
+    awaiting_goal: m.loops_awaiting_goal({}, { locale }),
+    succeeded: m.loops_succeeded({}, { locale }),
+    partial: m.loops_partial({}, { locale }),
+    failed: m.loops_failed({}, { locale }),
+    canceled: m.loops_canceled({}, { locale }),
+    quarantined: m.loops_needs_a_decision({}, { locale }),
+    not_taken: m.loops_not_taken({}, { locale }),
+  }) as const satisfies Record<LoopRosterState, string>;
 
 const LOOP_ROSTER_STATE_TONES = {
   // Absence is calm: nothing reachable-but-unstarted, canceled, or never taken
@@ -148,11 +151,11 @@ export function isLoopRosterState(value: unknown): value is LoopRosterState {
  * state degrades to a neutral `unknown` chip rather than printing the raw wire
  * value — truthful about not knowing, without leaking mechanics.
  */
-export function loopRosterStateChip(state: string): LoopStateChip {
+export function loopRosterStateChip(state: string, locale = getLocale()): LoopStateChip {
   if (!isLoopRosterState(state)) {
     return {
       state: "pending",
-      label: "unknown",
+      label: m.loops_unknown({}, { locale }),
       tone: "neutral",
       glyph: "idle",
       form: "hollow",
@@ -160,7 +163,7 @@ export function loopRosterStateChip(state: string): LoopStateChip {
   }
   return {
     state,
-    label: LOOP_ROSTER_STATE_LABELS[state],
+    label: loopRosterStateLabelsForLocale(locale)[state],
     tone: LOOP_ROSTER_STATE_TONES[state],
     glyph: LOOP_ROSTER_STATE_GLYPHS[state],
     form:
@@ -244,17 +247,30 @@ export function isParkedRosterState(state: string): state is LoopParkedState {
  * Keyed by the parked union, so a new parked state cannot reach the page without
  * its explanation — the compiler asks for the sentence before the state ships.
  */
-const LOOP_PARK_REASONS: Record<LoopParkedState, string> = {
-  retrying: "waiting to retry",
-  waiting: "waiting on something",
-  paused: "paused",
-  awaiting_child: "waiting on a child run",
-  control_pending: "waiting for your decision",
-  awaiting_goal: "waiting on its goal",
-};
+const loopParkReasonsForLocale = (locale = getLocale()): Record<LoopParkedState, string> => ({
+  retrying: m.loops_waiting_to_retry({}, { locale }),
+  waiting: m.loops_waiting_on_something({}, { locale }),
+  paused: m.loops_paused({}, { locale }),
+  awaiting_child: m.loops_waiting_on_a_child_run({}, { locale }),
+  control_pending: m.loops_waiting_for_your_decision({}, { locale }),
+  awaiting_goal: m.loops_waiting_on_its_goal({}, { locale }),
+});
 
-export function loopParkReason(state: string): string | null {
-  return isParkedRosterState(state) ? LOOP_PARK_REASONS[state] : null;
+export function loopParkReason(state: string, locale = getLocale()): string | null {
+  return isParkedRosterState(state) ? loopParkReasonsForLocale(locale)[state] : null;
 }
 
-export { LOOP_ROSTER_STATE_LABELS, LOOP_ROSTER_STATE_TONES };
+export { LOOP_ROSTER_STATE_TONES };
+
+const loopRosterStateLabelsByLocale = new Map<
+  string,
+  ReturnType<typeof createLoopRosterStateLabels>
+>();
+function loopRosterStateLabelsForLocale(locale = getLocale()) {
+  let value = loopRosterStateLabelsByLocale.get(locale);
+  if (!value) {
+    value = createLoopRosterStateLabels(locale);
+    loopRosterStateLabelsByLocale.set(locale, value);
+  }
+  return value;
+}

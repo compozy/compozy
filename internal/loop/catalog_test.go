@@ -131,6 +131,33 @@ func TestLoopCatalogShouldApplySelfFilteredFacets(t *testing.T) {
 	})
 }
 
+func TestLoopCatalogShouldSearchNamesAndGoals(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should ignore accents in the search and in the searched text", func(t *testing.T) {
+		t.Parallel()
+
+		records := []resources.Record[loop.ResourceSpec]{
+			catalogRecord("goal", "notas", loop.SourceWorkspace, "ops", "Gestão de notas"),
+			catalogRecord("name", "revisão", loop.SourceWorkspace, "ops", "Gestao mensal"),
+			catalogRecord("other", "zeta", loop.SourceWorkspace, "ops", "Inspect only"),
+		}
+		for search, want := range map[string][]string{
+			"gestao":  {"notas", "revisão"},
+			"GESTÃO":  {"notas", "revisão"},
+			"revisao": {"revisão"},
+		} {
+			page, err := loop.BuildCatalogPage(records, nil, loop.CatalogQuery{
+				WorkspaceID: "ws-one", ProfileID: "profile-default", ProfileName: "default", Search: search,
+			})
+			if err != nil {
+				t.Fatalf("BuildCatalogPage(%q) error = %v", search, err)
+			}
+			assertCatalogNames(t, page.Items, want...)
+		}
+	})
+}
+
 func TestLoopCatalogShouldRejectInvalidQueriesAndCursors(t *testing.T) {
 	t.Parallel()
 

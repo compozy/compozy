@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
@@ -121,6 +122,7 @@ func (c client) request(
 			Scope:           reply.Scope,
 		},
 	}
+	normalizePeerRefusal(failure)
 	if failure.Code == "remote_scope_denied" {
 		failure.Code, failure.Computer, failure.Scope = "move_scope_missing", computer, reply.Details["scope"]
 	}
@@ -128,6 +130,18 @@ func (c client) request(
 		failure.Code, failure.Message = moveTargetUnavailableCode, "The computer returned an unexpected response."
 	}
 	return nil, failure
+}
+
+// Older peers sometimes sent a lower-case rendering of the code. Preserve any
+// diagnostic or specific recovery guidance from a newer peer.
+func normalizePeerRefusal(failure *Error) {
+	if failure.Code != "move_policy_unsupported" && moveSourceMessage(failure.Code) == "" {
+		return
+	}
+	if failure.Message == "" || failure.Message == failure.Code ||
+		failure.Message == strings.ReplaceAll(strings.TrimPrefix(failure.Code, "move_"), "_", " ") {
+		failure.Message = moveMessage(failure.Code, failure)
+	}
 }
 
 type ErrorResponse struct {

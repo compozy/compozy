@@ -576,6 +576,154 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should keep streamed Markdown and whitespace continuous across interleaved session.mcp_changed",
+		func(t *testing.T) {
+			t.Parallel()
+
+			at := time.Date(2026, 12, 16, 6, 26, 5, 0, time.UTC)
+			turnID := "turn-mcp-whitespace"
+			sessionID := "sess-mcp-whitespace"
+			var events []store.SessionEvent
+			var seq int64
+			addChunk := func(kind, text string) {
+				t.Helper()
+				seq++
+				events = append(events, mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", seq), seq, at, acp.AgentEvent{
+					Type: kind, SessionID: sessionID, TurnID: turnID, Text: text, Timestamp: at,
+				}))
+			}
+			addMCPChanged := func() {
+				t.Helper()
+				seq++
+				events = append(events, store.SessionEvent{
+					ID:        fmt.Sprintf("ev-%d", seq),
+					Sequence:  seq,
+					SessionID: sessionID,
+					TurnID:    turnID,
+					Type:      uiEventTypeMCPChanged,
+					AgentName: "transcript-whitespace-agent",
+					Content:   `{"mcp_summary":{"usable":0,"attention":0,"pending_reload":false}}`,
+					Timestamp: at,
+				})
+			}
+
+			addChunk(acp.EventTypeThought, "plan")
+			addMCPChanged()
+			addChunk(acp.EventTypeThought, "\n")
+			addChunk(acp.EventTypeThought, "diagram")
+			addChunk(acp.EventTypeAgentMessage, "```mermaid")
+			addMCPChanged()
+			addChunk(acp.EventTypeAgentMessage, "\n")
+			addChunk(acp.EventTypeAgentMessage, "flowchart LR")
+			addMCPChanged()
+			addChunk(acp.EventTypeAgentMessage, "\n")
+			addChunk(acp.EventTypeAgentMessage, "A --> B")
+			addChunk(acp.EventTypeAgentMessage, "\n")
+			addChunk(acp.EventTypeAgentMessage, "```")
+			addChunk(acp.EventTypeAgentMessage, "\n\n")
+			addChunk(acp.EventTypeAgentMessage, "## After the diagram")
+			addChunk(acp.EventTypeAgentMessage, "\n\n")
+			addChunk(acp.EventTypeAgentMessage, "The paragraph is outside the code block.")
+			seq++
+			events = append(events, mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", seq), seq, at, acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: sessionID, TurnID: turnID, Timestamp: at,
+			}))
+
+			const wantThinking = "plan\ndiagram"
+			const want = "```mermaid\nflowchart LR\nA --> B\n```\n\n## After the diagram\n\nThe paragraph is outside the code block."
+
+			messages, err := ToUIMessages(events)
+			if err != nil {
+				t.Fatalf("ToUIMessages() error = %v", err)
+			}
+			if len(messages) != 1 || messages[0].Role != UIRoleAssistant {
+				t.Fatalf("ToUIMessages() = %#v, want 1 assistant message", messages)
+			}
+			if got := UIMessageText(messages[0]); got != want {
+				t.Fatalf("UIMessageText() = %q, want %q", got, want)
+			}
+			var reasoningParts, textParts, mcpParts int
+			for _, part := range messages[0].Parts {
+				switch part.Type {
+				case uiPartReasoning:
+					reasoningParts++
+					if part.Text != wantThinking || part.State != uiPartStateDone {
+						t.Fatalf("reasoning part = %#v, want text %q state %q", part, wantThinking, uiPartStateDone)
+					}
+				case uiPartText:
+					textParts++
+					if part.Text != want || part.State != uiPartStateDone {
+						t.Fatalf("text part = %#v, want text %q state %q", part, want, uiPartStateDone)
+					}
+				case uiPartDataEvent:
+					var payload UIAgentEventPayload
+					if err := json.Unmarshal(part.Data, &payload); err != nil {
+						t.Fatalf("unmarshal data part: %v", err)
+					}
+					if payload.Type == uiEventTypeMCPChanged {
+						mcpParts++
+					}
+				}
+			}
+			if reasoningParts != 1 || textParts != 1 || mcpParts != 3 {
+				t.Fatalf(
+					"parts = %#v, want 1 reasoning, 1 text, and 3 %s parts",
+					messages[0].Parts,
+					uiEventTypeMCPChanged,
+				)
+			}
+
+			identity := EntryIdentity{Kind: EntryKindAssistant, LogicalID: turnID, MessageID: turnID, TurnID: turnID}
+			fold, err := NewEntryFold(identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			partFold, err := NewEntryPartFold(identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			partText := make(map[int]*strings.Builder)
+			for _, stored := range events {
+				if err := fold.Append([]store.SessionEvent{stored}); err != nil {
+					t.Fatalf("fold.Append(%d) error = %v", stored.Sequence, err)
+				}
+				changes, err := partFold.AppendPartChanges([]store.SessionEvent{stored})
+				if err != nil {
+					t.Fatalf("partFold.AppendPartChanges(%d) error = %v", stored.Sequence, err)
+				}
+				for _, change := range changes {
+					if change.Text == "" {
+						continue
+					}
+					buf := partText[change.Index]
+					if buf == nil {
+						buf = &strings.Builder{}
+						partText[change.Index] = buf
+					}
+					buf.WriteString(change.Text)
+				}
+			}
+			if got := UIMessageText(fold.Entry(identity).Message); got != want {
+				t.Fatalf("incremental fold text = %q, want %q", got, want)
+			}
+			if partText[0] == nil || partText[0].String() != wantThinking {
+				t.Fatalf("incremental part fold reasoning[0] = %v, want %q", partText[0], wantThinking)
+			}
+			if partText[2] == nil || partText[2].String() != want {
+				t.Fatalf("incremental part fold text[2] = %v, want %q", partText[2], want)
+			}
+
+			assembled, err := Assemble(events)
+			if err != nil {
+				t.Fatalf("Assemble() error = %v", err)
+			}
+			if len(assembled) != 1 || assembled[0].Thinking != wantThinking || assembled[0].Content != want {
+				t.Fatalf("Assemble() = %#v, want thinking %q and content %q", assembled, wantThinking, want)
+			}
+		},
+	)
+
 	t.Run("Should retain legacy compaction calls as ordinary tool rows", func(t *testing.T) {
 		t.Parallel()
 
@@ -1390,6 +1538,53 @@ func TestSubagentUIProjection(t *testing.T) {
 
 // Invariant: one authored send projects one updatable card with typed reply metadata; owner: transcript.
 func TestSessionMessageUIProjection(t *testing.T) {
+	t.Run(
+		"Should annotate only the selected answer after a split turn without interrupting the active turn",
+		func(t *testing.T) {
+			t.Parallel()
+			rows := []store.SessionEvent{
+				{ID: "earlier", TurnID: "turn", Sequence: 1, Type: acp.EventTypeAgentMessage, Content: "earlier text"},
+				{ID: "input", TurnID: "turn", Sequence: 2, Type: acp.EventTypeUserMessage, Content: "question"},
+				{ID: "answer", TurnID: "turn", Sequence: 3, Type: acp.EventTypeAgentMessage, Content: "the answer"},
+				{ID: "after", TurnID: "turn", Sequence: 4, Type: acp.EventTypeUserMessage, Content: "another input"},
+				{ID: "tail", TurnID: "turn", Sequence: 5, Type: acp.EventTypeThought, Content: "later thought"},
+				{ID: "live", TurnID: "next", Sequence: 6, Type: acp.EventTypeAgentMessage, Content: "live"},
+				{
+					ID:       "one",
+					TurnID:   "turn",
+					Sequence: 7,
+					Type:     store.SessionReplySentEvent,
+					Content:  `{"turn_id":"turn","answer_id":"answer","sender_session_id":"A","watch_id":"w1","sender_title":"sk-ant-api03-abcdefghijklmnopqrstuv"}`,
+				},
+				{
+					ID:       "two",
+					TurnID:   "turn",
+					Sequence: 8,
+					Type:     store.SessionReplySentEvent,
+					Content:  `{"turn_id":"turn","answer_id":"answer","sender_session_id":"B","watch_id":"w2","interim":true}`,
+				},
+				{ID: "end", TurnID: "next", Sequence: 9, Type: acp.EventTypeAgentMessage, Content: " text"},
+			}
+			messages, err := ToUIMessages(rows)
+			if err != nil || len(messages) != 6 {
+				t.Fatalf("messages = %+v, %v", messages, err)
+			}
+			for i, msg := range messages {
+				if i != 2 && len(msg.SentReplies) != 0 {
+					t.Fatalf("wrong message marked: %+v", msg)
+				}
+			}
+			replies := messages[2].SentReplies
+			if len(replies) > 0 && !strings.Contains(replies[0].SenderTitle, "[REDACTED]") {
+				t.Fatal("sender title did not use display redaction")
+			}
+			if UIMessageText(messages[2]) != "the answer" || len(replies) != 2 || replies[0].SenderSessionID != "A" ||
+				replies[1].SenderSessionID != "B" || !replies[1].Interim || UIMessageText(messages[5]) != "live text" {
+				t.Fatalf("wrong answer or active message: %+v", messages)
+			}
+		},
+	)
+
 	t.Run("Should resolve hosted envelopes only with consistent identity", func(t *testing.T) {
 		t.Parallel()
 		const canonical = "mcp__compozy-hosted-tools__compozy__session_prompt"
@@ -1955,6 +2150,64 @@ func TestSyntheticUIMetadataBoundary(t *testing.T) {
 			}
 			if kind == "session_reply" && string(meta.Synthetic["summary"]) != `"answer"` {
 				t.Fatal("reply body missing")
+			}
+		})
+	}
+}
+
+func TestPermissionProjectionAcrossEntries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ decision, actor, original, want string }{
+		{"reject-once", "operator", "", "declined"},
+		{"canceled", "timeout", "", "timed_out"},
+		{"reject-always", "repeat_denied", "timeout", "timed_out"},
+		{"canceled", "user", "", "canceled"},
+	} {
+		t.Run("Should settle only the latest call for "+tc.actor, func(t *testing.T) {
+			t.Parallel()
+			at := time.Now().UTC()
+			call := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "old", ToolCallID: "call", Title: "Read"}
+			next := call
+			next.TurnID = "owner"
+			user := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "queued", Text: "Next"}
+			permission := acp.AgentEvent{
+				Type:       acp.EventTypePermission,
+				TurnID:     "owner",
+				ToolCallID: "approval",
+				Decision:   tc.decision,
+				Action:     "session/request_permission",
+				Resource:   "Read",
+			}
+			permission = permission.WithPermissionAttribution("call", tc.original).WithResolvedBy(tc.actor)
+			projection, err := BuildProjection([]store.SessionEvent{
+				mustUIAgentSessionEvent(t, "old", 1, at, call),
+				mustUIAgentSessionEvent(t, "current", 2, at, next),
+				mustUIAgentSessionEvent(t, "queued", 3, at, user),
+				mustUIAgentSessionEvent(t, "decision", 4, at, permission),
+			}, 1)
+			if err != nil || len(projection.Segments) != 4 {
+				t.Fatalf("projection = %#v, %v", projection, err)
+			}
+			old, owner, receipt := projection.Segments[0], projection.Segments[1], projection.Segments[3]
+			if old.Entry.Message.Parts[0].ToolOutcome != "" || owner.Entry.Sequence != 4 || len(owner.Events) != 1 ||
+				len(owner.Entry.Message.Parts) != 2 ||
+				owner.Entry.Message.Parts[1].Type != uiPartDataEvent ||
+				owner.Entry.Message.Parts[0].ToolOutcome != tc.want ||
+				owner.Entry.Message.Parts[0].ToolVisibility != "visible" {
+				t.Fatalf("tool ownership = %#v", projection)
+			}
+			if receipt.Entry.Sequence != 4 || len(receipt.Entry.Message.Parts) != 1 ||
+				receipt.Entry.Message.Parts[0].Type != uiPartDataPermission ||
+				projection.EventEntryKeys["decision"] != receipt.Identity.Key {
+				t.Fatalf("receipt = %#v", receipt)
+			}
+			var data UIAgentEventPayload
+			if err := json.Unmarshal(
+				receipt.Entry.Message.Parts[0].Data,
+				&data,
+			); err != nil || data.ProviderToolCallID != "call" || data.ResolvedBy != tc.actor || data.OriginalDenialActor != tc.original || data.Resource != permission.Resource ||
+				data.Action != permission.Action {
+				t.Fatalf("permission = %#v, %v", data, err)
 			}
 		})
 	}

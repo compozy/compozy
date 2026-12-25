@@ -48,6 +48,15 @@ func (q *Queries) CanRegisterRotationCandidate(ctx context.Context, instanceID s
 	return exists, err
 }
 
+const clearInstancePin = `-- name: ClearInstancePin :exec
+UPDATE sessions SET pinned_at = NULL, pin_position = NULL WHERE id = ?
+`
+
+func (q *Queries) ClearInstancePin(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearInstancePin, id)
+	return err
+}
+
 const clearInstanceRotationDue = `-- name: ClearInstanceRotationDue :exec
 UPDATE agent_instance_wake_state SET rotation_due_session=''
 WHERE instance_id=?1 AND rotation_due_session=?2
@@ -77,6 +86,15 @@ func (q *Queries) ClearInstanceRotationWait(ctx context.Context, arg ClearInstan
 	return err
 }
 
+const deleteRotationPlacement = `-- name: DeleteRotationPlacement :exec
+DELETE FROM session_placements WHERE session_id = ?
+`
+
+func (q *Queries) DeleteRotationPlacement(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRotationPlacement, sessionID)
+	return err
+}
+
 const instanceRotationAdmissionCount = `-- name: InstanceRotationAdmissionCount :one
 SELECT count(*) FROM session_prompt_admissions WHERE session_id=?1
 `
@@ -91,7 +109,7 @@ func (q *Queries) InstanceRotationAdmissionCount(ctx context.Context, sessionID 
 const instanceRotationBlockers = `-- name: InstanceRotationBlockers :many
 WITH RECURSIVE descendants(id,state) AS (
  SELECT root.id,root.state FROM sessions root WHERE root.parent_session_id=?1
- UNION SELECT s.id,s.state FROM sessions s JOIN descendants d ON s.parent_session_id=d.id
+ UNION SELECT s.id,s.state FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT 'queued_input' AS reason WHERE EXISTS(SELECT 1 FROM session_input_queue WHERE session_id=?1 AND status IN ('queued','dispatching'))
 UNION ALL SELECT 'active_goal' WHERE EXISTS(SELECT 1 FROM loop_runs WHERE origin_kind='session' AND origin_session_id=?1 AND historical=0 AND status IN ('queued','running','watching','needs-approval','paused'))
@@ -129,11 +147,11 @@ func (q *Queries) InstanceRotationBlockers(ctx context.Context, sessionID sql.Nu
 const instanceRotationPersistenceReady = `-- name: InstanceRotationPersistenceReady :one
 WITH RECURSIVE descendants(id) AS (
  SELECT id FROM sessions WHERE parent_session_id=?1
- UNION SELECT s.id FROM sessions s JOIN descendants d ON s.parent_session_id=d.id
+ UNION SELECT s.id FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=?1
  AND s.state='active' AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
-AND NOT EXISTS(SELECT 1 FROM sessions s JOIN descendants d ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
+AND NOT EXISTS(SELECT 1 FROM descendants d CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
 AND NOT EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=?1
  AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))
 AND NOT EXISTS(SELECT 1 FROM session_subagent_wakes WHERE parent_session_id=?1 AND state IN ('open','dispatched'))
@@ -220,6 +238,46 @@ func (q *Queries) PublishRotatedInstanceMain(ctx context.Context, arg PublishRot
 		arg.InstanceID,
 		arg.PredecessorID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const transferInstancePin = `-- name: TransferInstancePin :execrows
+UPDATE sessions
+SET pinned_at = (SELECT s.pinned_at FROM sessions AS s WHERE s.id = ?1),
+    pin_position = (SELECT s.pin_position FROM sessions AS s WHERE s.id = ?1)
+WHERE sessions.id = ?2
+AND EXISTS (SELECT 1 FROM sessions AS s WHERE s.id = ?1 AND s.pinned_at IS NOT NULL)
+`
+
+type TransferInstancePinParams struct {
+	PredecessorID string `json:"predecessor_id"`
+	SuccessorID   string `json:"successor_id"`
+}
+
+func (q *Queries) TransferInstancePin(ctx context.Context, arg TransferInstancePinParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, transferInstancePin, arg.PredecessorID, arg.SuccessorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const transferInstancePlacement = `-- name: TransferInstancePlacement :execrows
+UPDATE session_placements SET session_id = ?1, updated_at = ?2
+WHERE session_id = ?3
+`
+
+type TransferInstancePlacementParams struct {
+	SuccessorID   string `json:"successor_id"`
+	UpdatedAt     string `json:"updated_at"`
+	PredecessorID string `json:"predecessor_id"`
+}
+
+func (q *Queries) TransferInstancePlacement(ctx context.Context, arg TransferInstancePlacementParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, transferInstancePlacement, arg.SuccessorID, arg.UpdatedAt, arg.PredecessorID)
 	if err != nil {
 		return 0, err
 	}

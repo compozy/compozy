@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@compozy/i18n/react";
 import { LegalPage } from "@/components/legal/legal-page";
 
 vi.mock("next/link", () => ({
@@ -22,11 +23,27 @@ vi.mock("next/link", () => ({
 afterEach(() => cleanup());
 
 describe("LegalPage", () => {
+  it("keeps the abuse report and terms fragment linked in Portuguese", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <LegalPage docId="abuse" locale="pt-BR" />
+      </LocaleProvider>
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Denunciar abuso em rota hospedada" })
+    ).toBeDefined();
+    expect(screen.getByRole("link", { name: "Termos de Serviço" }).getAttribute("href")).toBe(
+      "/pt-BR/legal/terms#acceptable-use-and-suspension"
+    );
+    expect(screen.getByRole("link", { name: "abuse@compozy.com" }).getAttribute("href")).toBe(
+      "mailto:abuse@compozy.com"
+    );
+  });
   it("renders Terms of Service with legal tabs, last updated date, and mobile TOC toggle", () => {
     render(<LegalPage docId="terms" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Terms of Service" })).toBeDefined();
-    expect(screen.getByText("Last updated: November 23, 2026")).toBeDefined();
+    expect(screen.getByText("Last updated: December 22, 2026")).toBeDefined();
     expect(screen.queryByText("Draft for legal review")).toBeNull();
 
     const docNav = screen.getByRole("navigation", { name: "Legal documents" });
@@ -46,7 +63,7 @@ describe("LegalPage", () => {
     expect(tocButton.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("renders Privacy Policy with all 8 sub-processors and the hosted-route encryption note", () => {
+  it("renders Privacy Policy with all 10 sub-processors and the hosted-route encryption note", () => {
     render(<LegalPage docId="privacy" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeDefined();
@@ -55,7 +72,9 @@ describe("LegalPage", () => {
       "Cloudflare",
       "Neon",
       "Stripe",
+      "RevenueCat",
       "Resend",
+      "Apple",
       "Google",
       "GitHub",
       "Sentry",
@@ -63,6 +82,7 @@ describe("LegalPage", () => {
     ]) {
       expect(within(table).getByText(processor)).toBeDefined();
     }
+    expect(within(table).getAllByRole("row")).toHaveLength(11);
     expect(screen.getByText(/encrypted end to end/)).toBeDefined();
     expect(screen.getByText(/analytics scripts are never loaded/)).toBeDefined();
   });
@@ -83,10 +103,23 @@ describe("LegalPage", () => {
   });
 
   it("renders Refund Policy with the 14-day refund window and account-deletion rules", () => {
-    render(<LegalPage docId="refunds" />);
+    const { unmount } = render(<LegalPage docId="refunds" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Refund Policy" })).toBeDefined();
     expect(screen.getByText(/full refund on request within 14 days/)).toBeDefined();
     expect(screen.getByText(/An active Pro subscription never blocks you/)).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "reportaproblem.apple.com" }).getAttribute("href")
+    ).toBe("https://reportaproblem.apple.com");
+    unmount();
+
+    render(
+      <LocaleProvider locale="pt-BR">
+        <LegalPage docId="refunds" locale="pt-BR" />
+      </LocaleProvider>
+    );
+    expect(
+      screen.getByRole("link", { name: "reportaproblem.apple.com" }).getAttribute("href")
+    ).toBe("https://reportaproblem.apple.com");
   });
 });

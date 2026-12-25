@@ -243,7 +243,7 @@ func newAgentNativeExtensionRegistry(
 	}
 	sourceGrant := toolspkg.SourceGrant{Kind: toolspkg.SourceExtension, Owner: agentNativeExtensionE2EName}
 	registry, err = toolspkg.NewRegistry(
-		toolspkg.WithProviders(nativeProvider, newDaemonScopedExtensionToolProvider(extensionProvider, resolver)),
+		toolspkg.WithProviders(nativeProvider, newDaemonScopedExtensionToolProvider(extensionProvider, nil, resolver)),
 		toolspkg.WithPolicyInputs(toolspkg.PolicyInputs{
 			SystemPermissionMode: toolspkg.PermissionModeApproveReads,
 			ApprovalAvailable:    true,

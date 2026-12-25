@@ -1,0 +1,6 @@
+{
+    "ios": {
+        "NSCameraUsageDescription": "Take a photo to attach to a session prompt.",
+        "NSFaceIDUsageDescription": "CompozyOS uses Face ID to unlock the app and to confirm your answers."
+    }
+}

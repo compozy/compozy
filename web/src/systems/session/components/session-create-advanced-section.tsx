@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Field, FieldError, FieldLabel, Input, Skeleton, SkeletonRegion } from "@compozy/ui";
 
 import { SessionEnvironmentField } from "./session-environment-field";
@@ -20,32 +22,39 @@ function SessionCreateAdvancedSection({
   environmentListingState,
   environmentListingError,
 }: SessionCreateAdvancedSectionProps) {
+  const locale = useLocale();
+
   return (
     <>
       {environment ? (
         <SessionEnvironmentField {...environment} disabled={isSubmitting || environment.disabled} />
       ) : environmentListingState === "loading" ? (
         <Field>
-          <FieldLabel>Environment</FieldLabel>
-          <SkeletonRegion label="Loading environments">
+          <FieldLabel>{m.session_dialogs_environment({}, { locale })}</FieldLabel>
+          <SkeletonRegion label={m.session_dialogs_loading_environments({}, { locale })}>
             <Skeleton className="h-input w-full rounded-md" />
           </SkeletonRegion>
         </Field>
       ) : environmentListingState === "error" ? (
         <Field data-invalid="">
-          <FieldLabel>Environment</FieldLabel>
-          <FieldError>{environmentListingError || "Environments could not be loaded."}</FieldError>
+          <FieldLabel>{m.session_dialogs_environment({}, { locale })}</FieldLabel>
+          <FieldError>
+            {environmentListingError ||
+              m.session_dialogs_environments_could_not_be_loaded({}, { locale })}
+          </FieldError>
         </Field>
       ) : null}
 
       <Field>
-        <FieldLabel htmlFor="session-create-name">Session name</FieldLabel>
+        <FieldLabel htmlFor="session-create-name">
+          {m.session_dialogs_session_name({}, { locale })}
+        </FieldLabel>
         <Input
           data-testid="session-create-name-input"
           disabled={isSubmitting}
           id="session-create-name"
           onChange={event => onSessionNameChange(event.target.value)}
-          placeholder="Investigate checkout latency"
+          placeholder={m.session_dialogs_investigate_checkout_latency({}, { locale })}
           value={sessionName}
         />
       </Field>

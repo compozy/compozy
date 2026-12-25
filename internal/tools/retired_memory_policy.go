@@ -58,16 +58,6 @@ type ToolPolicy struct {
 	DenyTools []string
 }
 
-// IsRetiredToolID reports whether id is a permanently recognized retired tool tombstone.
-func IsRetiredToolID(id ToolID) bool {
-	return isRetiredPolicyTool(id)
-}
-
-// IsRetiredToolsetID reports whether id is a permanently recognized retired toolset tombstone.
-func IsRetiredToolsetID(id ToolsetID) bool {
-	return isRetiredPolicyToolset(id)
-}
-
 // DropRetiredToolReferences ignores only explicitly retired references without mutating the input.
 func DropRetiredToolReferences(policy ToolPolicy) (filtered ToolPolicy, dropped []string) {
 	filter := func(values []string, toolsets bool) []string {
@@ -145,7 +135,7 @@ func dropRetiredPolicyInputs(
 		return !live
 	}
 	filterPatterns := func(values []ToolPattern) []ToolPattern {
-		return slices.DeleteFunc(slices.Clone(values), func(pattern ToolPattern) bool {
+		return filterSliceCopyOnWrite(values, func(pattern ToolPattern) bool {
 			id, exact := pattern.exactID()
 			if exact && shouldDropTool(id) {
 				recordDropped(string(id))
@@ -155,7 +145,7 @@ func dropRetiredPolicyInputs(
 		})
 	}
 	filterToolsets := func(values []ToolsetID) []ToolsetID {
-		return slices.DeleteFunc(slices.Clone(values), func(id ToolsetID) bool {
+		return filterSliceCopyOnWrite(values, func(id ToolsetID) bool {
 			if shouldDropToolset(id) {
 				recordDropped(string(id))
 				return true
@@ -170,7 +160,7 @@ func dropRetiredPolicyInputs(
 	inputs.Agent.Tools = filterPatterns(inputs.Agent.Tools)
 	inputs.Agent.DenyTools = filterPatterns(inputs.Agent.DenyTools)
 	inputs.Agent.Toolsets = filterToolsets(inputs.Agent.Toolsets)
-	inputs.Session.Tools = slices.DeleteFunc(slices.Clone(inputs.Session.Tools), func(id ToolID) bool {
+	inputs.Session.Tools = filterSliceCopyOnWrite(inputs.Session.Tools, func(id ToolID) bool {
 		if shouldDropTool(id) {
 			recordDropped(string(id))
 			return true
@@ -178,6 +168,26 @@ func dropRetiredPolicyInputs(
 		return false
 	})
 	return inputs, dropped
+}
+
+func filterSliceCopyOnWrite[T any](values []T, drop func(T) bool) []T {
+	var out []T
+	for i, item := range values {
+		if drop(item) {
+			if out == nil {
+				out = make([]T, 0, len(values)-1)
+				out = append(out, values[:i]...)
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, item)
+		}
+	}
+	if out == nil {
+		return values
+	}
+	return out
 }
 
 func isRetiredPolicyTool(id ToolID) bool {

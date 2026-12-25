@@ -1,7 +1,10 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import { useSessionWindowViewState } from "@/systems/session";
+import { DeferredSessionLaterDialog, useSessionWindowViewState } from "@/systems/session";
 
 import { useSessionWindowController } from "./hooks/use-session-window-controller";
+import { useSessionFindRoute } from "./hooks/use-session-find-route";
 import { SessionBoardWindow } from "./session-board-window";
 import { preloadSessionWindowModules } from "./session-window-module-loader";
 import { SessionProfileOwnerNotice } from "./session-profile-owner-notice";
@@ -9,8 +12,11 @@ import { SessionWindowEmpty } from "./session-window-empty";
 import { SessionWindowNotice, SessionWindowView } from "./session-window-view";
 
 // This controller is itself route-local and lazy. Once it is requested, warm
-// the chat surface chunks together so nested lazy boundaries do not waterfall.
-void Promise.allSettled([preloadSessionWindowModules()]);
+// the chat surface chunks together so nested lazy boundaries do not waterfall. The Later
+// dialog follows them, so its first open is immediate.
+void preloadSessionWindowModules()
+  .then(() => DeferredSessionLaterDialog.load())
+  .catch(() => undefined);
 
 /**
  * Session window controller: parses `agent + session` identity from the window's
@@ -24,8 +30,6 @@ void Promise.allSettled([preloadSessionWindowModules()]);
  * neither: closing it while that request is in flight is what made a perfectly
  * visible session look deleted.
  */
-
-const PROJECT_UNAVAILABLE = "This session's project isn't available right now";
 
 export function SessionWindow({ windowId }: { windowId: string }) {
   const { view } = useSessionWindowViewState();
@@ -47,6 +51,7 @@ export function SessionWindow({ windowId }: { windowId: string }) {
  * hosts mount, resolution and notices included.
  */
 export function SessionWindowSession({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const {
     agentName,
     computerId,
@@ -64,6 +69,7 @@ export function SessionWindowSession({ windowId }: { windowId: string }) {
     sessionId,
     workspaceId,
   } = useSessionWindowController(windowId);
+  useSessionFindRoute(windowId, sessionId, computerId);
 
   if (deletedLocally || sessionId === null) {
     return <SessionWindowEmpty windowId={windowId} />;
@@ -72,7 +78,11 @@ export function SessionWindowSession({ windowId }: { windowId: string }) {
     return <SessionWindowEmpty windowId={windowId} />;
   }
   if (crossesWorkspace) {
-    return <SessionWindowNotice title="This session is outside the current project" />;
+    return (
+      <SessionWindowNotice
+        title={m.shell_apps_this_session_is_outside_the_current_project({}, { locale })}
+      />
+    );
   }
   if (foreign.status === "found") {
     return (
@@ -104,11 +114,19 @@ export function SessionWindowSession({ windowId }: { windowId: string }) {
   }
   if (foreign.status === "error") {
     return (
-      <SessionWindowNotice title="Couldn't open this session" detail={foreign.error.message} />
+      <SessionWindowNotice
+        title={m.shell_apps_couldnt_open_this_session({}, { locale })}
+        detail={foreign.error.message}
+      />
     );
   }
   if (workspaceId === null) {
-    return <SessionWindowNotice title={PROJECT_UNAVAILABLE} detail={error?.message} />;
+    return (
+      <SessionWindowNotice
+        title={m.shell_apps_this_sessions_project_isnt_available_right_now({}, { locale })}
+        detail={error?.message}
+      />
+    );
   }
 
   return (

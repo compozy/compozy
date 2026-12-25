@@ -55,70 +55,85 @@ func classifyVertexDeclared(
 		return missingCredentialClassification(missing), nil
 	}
 
-	vertex := provider.Vertex
-	if slot, hasSlot := provider.VertexCredentialSlot(); hasSlot {
-		status, err := credentialStatus(ctx, slot, &normalized)
-		if err != nil {
-			return Classification{}, err
+	if slot, bound := provider.VertexCredentialSlot(); bound {
+		return classifyVertexBinding(ctx, provider.Vertex, slot, &normalized)
+	}
+	return classifyVertexADC(ctx, provider, &normalized)
+}
+
+func classifyVertexBinding(
+	ctx context.Context, vertex *compozyconfig.ProviderVertexConfig,
+	slot compozyconfig.ProviderCredentialSlot, normalized *ProbeEnv,
+) (Classification, error) {
+	status, err := credentialStatus(ctx, slot, normalized)
+	if err != nil {
+		return Classification{}, err
+	}
+	if !status.Present && vault.IsEnvRef(status.SecretRef) {
+		if value, ok := subprocess.LookupEnv(
+			normalized.CommandEnv,
+			slot.TargetEnv,
+		); ok &&
+			strings.TrimSpace(value) != "" {
+			status.Present = true
 		}
-		if !status.Present && vault.IsEnvRef(status.SecretRef) {
-			if value, ok := subprocess.LookupEnv(
-				normalized.CommandEnv,
-				slot.TargetEnv,
-			); ok &&
-				strings.TrimSpace(value) != "" {
-				status.Present = true
-			}
-		}
-		if !status.Present {
-			return missingCredentialClassification(status), nil
-		}
-		if vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthAPIKey {
-			return Classification{
-				State:      ProviderAuthStateAuthenticated,
-				Unverified: true,
-				Message:    "Vertex AI Express Mode API key is configured.",
-			}, nil
-		}
-		// Validate resolved file values when available; Vault metadata reads remain secret-free.
-		if vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
-			filePath := ""
-			if envName, nameErr := vault.EnvNameFromRef(status.SecretRef); nameErr == nil {
-				if value, ok := normalized.LookupEnv(envName); ok {
-					filePath = strings.TrimSpace(value)
-				}
-			}
-			if filePath == "" {
-				if value, ok := subprocess.LookupEnv(normalized.CommandEnv, slot.TargetEnv); ok {
-					filePath = strings.TrimSpace(value)
-				}
-			}
-			if filePath != "" {
-				if !providerenv.ReadableVertexFile(ctx, filePath, normalized.CommandDir) {
-					if err := ctx.Err(); err != nil {
-						return Classification{}, err
-					}
-					return Classification{
-						State:   ProviderAuthStateMissingCredential,
-						Code:    diagcontract.CodeProviderCredentialUnresolved,
-						Message: "Vertex AI credentials file referenced by " + status.SecretRef + " was not found.",
-						Kind:    ProviderFailureCredentialUnresolved,
-						Action:  ProviderFailureActionBindSecret,
-					}, nil
-				}
-			}
-		}
+	}
+	if !status.Present {
+		return missingCredentialClassification(status), nil
+	}
+	if vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthAPIKey {
 		return Classification{
 			State:      ProviderAuthStateAuthenticated,
 			Unverified: true,
-			Message:    "Vertex AI service account credentials reference is configured.",
+			Message:    "Vertex AI Express Mode API key is configured.",
 		}, nil
 	}
+	return classifyVertexFile(ctx, status, slot.TargetEnv, normalized)
+}
 
+func classifyVertexFile(
+	ctx context.Context, status CredentialStatus, targetEnv string, normalized *ProbeEnv,
+) (Classification, error) {
+	// Validate resolved file values when available; Vault metadata reads remain secret-free.
+	filePath := ""
+	if envName, nameErr := vault.EnvNameFromRef(status.SecretRef); nameErr == nil {
+		if value, ok := normalized.LookupEnv(envName); ok {
+			filePath = strings.TrimSpace(value)
+		}
+	}
+	if filePath == "" {
+		if value, ok := subprocess.LookupEnv(normalized.CommandEnv, targetEnv); ok {
+			filePath = strings.TrimSpace(value)
+		}
+	}
+	if filePath != "" {
+		if !providerenv.ReadableVertexFile(ctx, filePath, normalized.CommandDir) {
+			if err := ctx.Err(); err != nil {
+				return Classification{}, err
+			}
+			return Classification{
+				State:   ProviderAuthStateMissingCredential,
+				Code:    diagcontract.CodeProviderCredentialUnresolved,
+				Message: "Vertex AI credentials file referenced by " + status.SecretRef + " was not found.",
+				Kind:    ProviderFailureCredentialUnresolved,
+				Action:  ProviderFailureActionBindSecret,
+			}, nil
+		}
+	}
+	return Classification{
+		State:      ProviderAuthStateAuthenticated,
+		Unverified: true,
+		Message:    "Vertex AI service account credentials reference is configured.",
+	}, nil
+}
+
+func classifyVertexADC(
+	ctx context.Context, provider compozyconfig.ProviderConfig, normalized *ProbeEnv,
+) (Classification, error) {
 	if !normalized.VertexEnvPrepared {
 		declarations := provider.VertexADCDeclarations()
 		if len(declarations) > 0 {
-			statuses, err := SessionEnvStatuses(ctx, declarations, &normalized)
+			statuses, err := SessionEnvStatuses(ctx, declarations, normalized)
 			if err != nil {
 				return Classification{}, err
 			}

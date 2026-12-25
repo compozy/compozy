@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/design_showcase";
 type SwatchKind = "color" | "radius" | "duration" | "easing" | "tracking";
 
 /**
@@ -22,180 +24,254 @@ function colors(entries: Array<[token: string, role: string]>): TokenSwatch[] {
   return entries.map(([token, role]) => ({ token, role, kind: "color" }));
 }
 
-export const TOKEN_GROUPS: TokenGroup[] = [
-  {
-    id: "backgrounds",
-    label: "Surface ramp",
-    caption:
-      "Neutral, chroma-free greys in both themes, darkest outside: chrome → pane → card → popover, with sunken insets and hover / selected steps.",
-    swatches: colors([
-      ["--color-rail", "Chrome: rail + topbar"],
-      ["--color-rail-hover", "Hovered chrome plate"],
-      ["--color-rail-selected", "Selected chrome plate"],
-      ["--color-desk", "Desk behind panes"],
-      ["--color-canvas", "Pane surface"],
-      ["--color-canvas-soft", "Cards, KPI tiles, composer"],
-      ["--color-sunken", "Tab strip, inset lists"],
-      ["--color-surface-2", "Hover, secondary pill, pressed"],
-      ["--color-selected", "Selected row"],
-      ["--color-code-bg", "Inline code wash"],
-      ["--color-elevated", "Menus, popovers, dialogs"],
-      ["--color-well", "Identity well (mint over surface)"],
-      ["--color-disabled", "Disabled fill"],
-    ]),
-  },
-  {
-    id: "hairlines",
-    label: "Hairlines",
-    caption: "Opaque greys, one ladder per theme. Soft → strong → focus.",
-    swatches: colors([
-      ["--color-line", "Card / popover edge, seams"],
-      ["--color-line-soft", "Quiet dividers inside a card"],
-      ["--color-line-strong", "Queued ring, strong divider"],
-      ["--color-line-focus", "Input focus border"],
-    ]),
-  },
-  {
-    id: "text",
-    label: "Text",
-    caption: "Neutral text ladder. Every step that carries copy clears WCAG AA in both themes.",
-    swatches: colors([
-      ["--color-fg-strong", "Titles, active labels"],
-      ["--color-fg", "Body"],
-      ["--color-fg-3", "Assistant prose"],
-      ["--color-fg-2", "Links, legend copy"],
-      ["--color-muted-foreground", "Secondary copy"],
-      ["--color-subtle", "Placeholders, meta"],
-      ["--color-faint", "Mono ids, separators"],
-    ]),
-  },
-  {
-    id: "primary",
-    label: "Primary action",
-    caption: "The single primary is inverted: near-white on dark, near-black on light.",
-    swatches: colors([
-      ["--color-primary", "Primary pill fill"],
-      ["--color-primary-hover", "Primary hover"],
-      ["--color-primary-foreground", "Text on primary"],
-    ]),
-  },
-  {
-    id: "brand",
-    label: "Brand",
-    caption:
-      "Volt marks highlights and selection; amber (attn) marks needs-you. Neither is the default action.",
-    swatches: colors([
-      ["--color-brand", "Highlight fill / mark"],
-      ["--color-brand-hover", "Highlight pressed"],
-      ["--color-brand-strong", "Brand as text"],
-      ["--color-brand-ink", "Text on brand fill"],
-      ["--color-brand-tint", "Highlight chip tint"],
-      ["--color-brand-tint-strong", "Active find highlight"],
-      ["--color-brand-dim", "Highlight ring"],
-      ["--color-brand-glow", "Highlight glow"],
-      ["--color-attn", "Needs you"],
-      ["--color-attn-tint", "Needs-you chip tint"],
-    ]),
-  },
-  {
-    id: "signal",
-    label: "Signal palette",
-    caption:
-      "Mint marks in-progress and done; amber only real warnings. Signal is state, not taxonomy.",
-    swatches: colors([
-      ["--color-success", "In progress / done"],
-      ["--color-warning", "Real warnings"],
-      ["--color-destructive", "Error / destructive"],
-      ["--color-info", "Informational"],
-      ["--color-neutral", "Idle / cancelled"],
-    ]),
-  },
-  {
-    id: "tints",
-    label: "Signal tints",
-    caption: "Background tints for chips, pills, and kind dots.",
-    swatches: colors([
-      ["--color-success-tint", "Success chip bg"],
-      ["--color-warning-tint", "Warning chip bg"],
-      ["--color-destructive-tint", "Destructive chip bg"],
-      ["--color-info-tint", "Info chip bg"],
-      ["--color-neutral-tint", "Neutral chip bg"],
-    ]),
-  },
-  {
-    id: "overlays",
-    label: "Overlays",
-    caption: "Modal scrim and ghost hover — white-alpha on dark, ink-alpha on light.",
-    swatches: [
-      ...colors([
-        ["--color-overlay-scrim", "Modal / dialog backdrop"],
-        ["--color-overlay-ghost-hover", "Ghost hover"],
+const groupsByLocale: Partial<Record<Locale, TokenGroup[]>> = {};
+
+export function tokenGroups(locale: Locale) {
+  return (groupsByLocale[locale] ??= buildTokenGroups(locale));
+}
+
+function buildTokenGroups(locale: Locale): TokenGroup[] {
+  return [
+    {
+      id: "backgrounds",
+      label: m.design_showcase_surface_ramp({}, { locale }),
+      caption: m.design_showcase_neutral_chroma_free_greys_in_both_themes_darkest({}, { locale }),
+      swatches: colors([
+        ["--color-rail", m.design_showcase_chrome_rail_topbar({}, { locale })],
+        ["--color-rail-hover", m.design_showcase_hovered_chrome_plate({}, { locale })],
+        ["--color-rail-selected", m.design_showcase_selected_chrome_plate({}, { locale })],
+        ["--color-desk", m.design_showcase_desk_behind_panes({}, { locale })],
+        ["--color-canvas", m.design_showcase_pane_surface({}, { locale })],
+        ["--color-canvas-soft", m.design_showcase_cards_kpi_tiles_composer({}, { locale })],
+        ["--color-sunken", m.design_showcase_tab_strip_inset_lists({}, { locale })],
+        ["--color-surface-2", m.design_showcase_hover_secondary_pill_pressed({}, { locale })],
+        ["--color-selected", m.design_showcase_selected_row({}, { locale })],
+        ["--color-code-bg", m.design_showcase_inline_code_wash({}, { locale })],
+        ["--color-elevated", m.design_showcase_menus_popovers_dialogs({}, { locale })],
+        ["--color-well", m.design_showcase_identity_well_mint_over_surface({}, { locale })],
+        ["--color-disabled", m.design_showcase_disabled_fill({}, { locale })],
       ]),
-      { token: "--overlay-blur", role: "Dialog / sheet backdrop blur only", kind: "radius" },
-    ],
-  },
-  {
-    id: "glaze",
-    label: "Surface glaze ladder",
-    caption:
-      "Translucent ink over the ramp that flips per theme. Inline white or black alpha literals are forbidden.",
-    swatches: colors([["--color-bar-fill", "Priority / progress / usage bars"]]),
-  },
-  {
-    id: "avatars",
-    label: "Owner avatar palette",
-    caption:
-      "Owner palette resolved via owner-palette.ts colorsFor(); light inks are deepened to read on white.",
-    swatches: colors([
-      ["--color-avatar-agent-0-bg", "Agent slot 0 — bg"],
-      ["--color-avatar-agent-0-fg", "Agent slot 0 — fg"],
-      ["--color-avatar-agent-1-bg", "Agent slot 1 — bg"],
-      ["--color-avatar-agent-1-fg", "Agent slot 1 — fg"],
-      ["--color-avatar-agent-2-bg", "Agent slot 2 — bg"],
-      ["--color-avatar-agent-2-fg", "Agent slot 2 — fg"],
-      ["--color-avatar-agent-3-bg", "Agent slot 3 — bg"],
-      ["--color-avatar-agent-3-fg", "Agent slot 3 — fg"],
-      ["--color-avatar-human-0-bg", "Human slot 0 — bg"],
-      ["--color-avatar-human-0-fg", "Human slot 0 — fg"],
-      ["--color-avatar-human-1-bg", "Human slot 1 — bg"],
-      ["--color-avatar-human-1-fg", "Human slot 1 — fg"],
-      ["--color-avatar-human-2-bg", "Human slot 2 — bg"],
-      ["--color-avatar-human-2-fg", "Human slot 2 — fg"],
-    ]),
-  },
-  {
-    id: "radii",
-    label: "Radii",
-    caption: "Actions are pills; cards and panels take lg; the identity well takes icon-well.",
-    swatches: [
-      { token: "--radius-xs", role: "Tightest chip", kind: "radius" },
-      { token: "--radius-sm", role: "Compact chip, kbd", kind: "radius" },
-      { token: "--radius", role: "Default", kind: "radius" },
-      { token: "--radius-md", role: "Inputs, menu rows", kind: "radius" },
-      { token: "--radius-lg", role: "Cards / panels", kind: "radius" },
-      { token: "--radius-xl", role: "Sheet / hero card", kind: "radius" },
-      { token: "--radius-icon-well", role: "Identity well", kind: "radius" },
-      { token: "--radius-pill", role: "Buttons, pills, search", kind: "radius" },
-    ],
-  },
-  {
-    id: "motion",
-    label: "Motion",
-    caption: "Fast / base / slow tiers; reduced motion zeroes everything.",
-    swatches: [
-      { token: "--duration-fast", role: "Hover feedback", kind: "duration" },
-      { token: "--duration-base", role: "Default", kind: "duration" },
-      { token: "--duration-slow", role: "Panel / modal", kind: "duration" },
-      { token: "--ease-out", role: "Default easing", kind: "easing" },
-    ],
-  },
-  {
-    id: "tracking",
-    label: "Tracking",
-    caption: "Body tracking and the mono tracking used by badges and protocol strings.",
-    swatches: [
-      { token: "--tracking-body", role: "Body baseline", kind: "tracking" },
-      { token: "--tracking-mono", role: "Mono eyebrow tracking", kind: "tracking" },
-    ],
-  },
-];
+    },
+    {
+      id: "hairlines",
+      label: m.design_showcase_hairlines({}, { locale }),
+      caption: m.design_showcase_opaque_greys_one_ladder_per_theme_soft_strong({}, { locale }),
+      swatches: colors([
+        ["--color-line", m.design_showcase_card_popover_edge_seams({}, { locale })],
+        ["--color-line-soft", m.design_showcase_quiet_dividers_inside_a_card({}, { locale })],
+        ["--color-line-strong", m.design_showcase_queued_ring_strong_divider({}, { locale })],
+        ["--color-line-focus", m.design_showcase_input_focus_border({}, { locale })],
+      ]),
+    },
+    {
+      id: "text",
+      label: m.design_showcase_text({}, { locale }),
+      caption: m.design_showcase_neutral_text_ladder_every_step_that_carries_copy({}, { locale }),
+      swatches: colors([
+        ["--color-fg-strong", m.design_showcase_titles_active_labels({}, { locale })],
+        ["--color-fg", m.design_showcase_body({}, { locale })],
+        ["--color-fg-3", m.design_showcase_assistant_prose({}, { locale })],
+        ["--color-fg-2", m.design_showcase_links_legend_copy({}, { locale })],
+        ["--color-muted-foreground", m.design_showcase_secondary_copy({}, { locale })],
+        ["--color-subtle", m.design_showcase_placeholders_meta({}, { locale })],
+        ["--color-faint", m.design_showcase_mono_ids_separators({}, { locale })],
+      ]),
+    },
+    {
+      id: "primary",
+      label: m.design_showcase_primary_action({}, { locale }),
+      caption: m.design_showcase_the_single_primary_is_inverted_near_white_on({}, { locale }),
+      swatches: colors([
+        ["--color-primary", m.design_showcase_primary_pill_fill({}, { locale })],
+        ["--color-primary-hover", m.design_showcase_primary_hover({}, { locale })],
+        ["--color-primary-foreground", m.design_showcase_text_on_primary({}, { locale })],
+      ]),
+    },
+    {
+      id: "brand",
+      label: m.design_showcase_brand({}, { locale }),
+      caption: m.design_showcase_volt_marks_highlights_and_selection_amber_attn_marks(
+        {},
+        { locale }
+      ),
+      swatches: colors([
+        ["--color-brand", m.design_showcase_highlight_fill_mark({}, { locale })],
+        ["--color-brand-hover", m.design_showcase_highlight_pressed({}, { locale })],
+        ["--color-brand-strong", m.design_showcase_brand_as_text({}, { locale })],
+        ["--color-brand-ink", m.design_showcase_text_on_brand_fill({}, { locale })],
+        ["--color-brand-tint", m.design_showcase_highlight_chip_tint({}, { locale })],
+        ["--color-brand-tint-strong", m.design_showcase_active_find_highlight({}, { locale })],
+        ["--color-brand-dim", m.design_showcase_highlight_ring({}, { locale })],
+        ["--color-brand-glow", m.design_showcase_highlight_glow({}, { locale })],
+        ["--color-attn", m.design_showcase_needs_you({}, { locale })],
+        ["--color-attn-tint", m.design_showcase_needs_you_chip_tint({}, { locale })],
+      ]),
+    },
+    {
+      id: "signal",
+      label: m.design_showcase_signal_palette({}, { locale }),
+      caption: m.design_showcase_mint_marks_in_progress_and_done_amber_only({}, { locale }),
+      swatches: colors([
+        ["--color-success", m.design_showcase_in_progress_done({}, { locale })],
+        ["--color-warning", m.design_showcase_real_warnings({}, { locale })],
+        ["--color-destructive", m.design_showcase_error_destructive({}, { locale })],
+        ["--color-info", m.design_showcase_informational({}, { locale })],
+        ["--color-neutral", m.design_showcase_idle_cancelled({}, { locale })],
+      ]),
+    },
+    {
+      id: "tints",
+      label: m.design_showcase_signal_tints({}, { locale }),
+      caption: m.design_showcase_background_tints_for_chips_pills_and_kind_dots({}, { locale }),
+      swatches: colors([
+        ["--color-success-tint", m.design_showcase_success_chip_bg({}, { locale })],
+        ["--color-warning-tint", m.design_showcase_warning_chip_bg({}, { locale })],
+        ["--color-destructive-tint", m.design_showcase_destructive_chip_bg({}, { locale })],
+        ["--color-info-tint", m.design_showcase_info_chip_bg({}, { locale })],
+        ["--color-neutral-tint", m.design_showcase_neutral_chip_bg({}, { locale })],
+      ]),
+    },
+    {
+      id: "overlays",
+      label: m.design_showcase_overlays({}, { locale }),
+      caption: m.design_showcase_modal_scrim_and_ghost_hover_white_alpha_on({}, { locale }),
+      swatches: [
+        ...colors([
+          ["--color-overlay-scrim", m.design_showcase_modal_dialog_backdrop({}, { locale })],
+          ["--color-overlay-ghost-hover", m.design_showcase_ghost_hover({}, { locale })],
+        ]),
+        {
+          token: "--overlay-blur",
+          role: m.design_showcase_dialog_sheet_backdrop_blur_only({}, { locale }),
+          kind: "radius",
+        },
+      ],
+    },
+    {
+      id: "glaze",
+      label: m.design_showcase_surface_glaze_ladder({}, { locale }),
+      caption: m.design_showcase_translucent_ink_over_the_ramp_that_flips_per({}, { locale }),
+      swatches: colors([
+        ["--color-bar-fill", m.design_showcase_priority_progress_usage_bars({}, { locale })],
+      ]),
+    },
+    {
+      id: "avatars",
+      label: m.design_showcase_owner_avatar_palette({}, { locale }),
+      caption: m.design_showcase_owner_palette_resolved_via_owner_palette_ts_colorsfor(
+        {},
+        { locale }
+      ),
+      swatches: colors([
+        ["--color-avatar-agent-0-bg", m.design_showcase_agent_slot_0_bg({}, { locale })],
+        ["--color-avatar-agent-0-fg", m.design_showcase_agent_slot_0_fg({}, { locale })],
+        ["--color-avatar-agent-1-bg", m.design_showcase_agent_slot_1_bg({}, { locale })],
+        ["--color-avatar-agent-1-fg", m.design_showcase_agent_slot_1_fg({}, { locale })],
+        ["--color-avatar-agent-2-bg", m.design_showcase_agent_slot_2_bg({}, { locale })],
+        ["--color-avatar-agent-2-fg", m.design_showcase_agent_slot_2_fg({}, { locale })],
+        ["--color-avatar-agent-3-bg", m.design_showcase_agent_slot_3_bg({}, { locale })],
+        ["--color-avatar-agent-3-fg", m.design_showcase_agent_slot_3_fg({}, { locale })],
+        ["--color-avatar-human-0-bg", m.design_showcase_human_slot_0_bg({}, { locale })],
+        ["--color-avatar-human-0-fg", m.design_showcase_human_slot_0_fg({}, { locale })],
+        ["--color-avatar-human-1-bg", m.design_showcase_human_slot_1_bg({}, { locale })],
+        ["--color-avatar-human-1-fg", m.design_showcase_human_slot_1_fg({}, { locale })],
+        ["--color-avatar-human-2-bg", m.design_showcase_human_slot_2_bg({}, { locale })],
+        ["--color-avatar-human-2-fg", m.design_showcase_human_slot_2_fg({}, { locale })],
+      ]),
+    },
+    {
+      id: "radii",
+      label: m.design_showcase_radii({}, { locale }),
+      caption: m.design_showcase_actions_are_pills_cards_and_panels_take_lg({}, { locale }),
+      swatches: [
+        {
+          token: "--radius-xs",
+          role: m.design_showcase_tightest_chip({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius-sm",
+          role: m.design_showcase_compact_chip_kbd({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius",
+          role: m.design_showcase_default({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius-md",
+          role: m.design_showcase_inputs_menu_rows({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius-lg",
+          role: m.design_showcase_cards_panels({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius-xl",
+          role: m.design_showcase_sheet_hero_card({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius-icon-well",
+          role: m.design_showcase_identity_well({}, { locale }),
+          kind: "radius",
+        },
+        {
+          token: "--radius-pill",
+          role: m.design_showcase_buttons_pills_search({}, { locale }),
+          kind: "radius",
+        },
+      ],
+    },
+    {
+      id: "motion",
+      label: m.design_showcase_motion({}, { locale }),
+      caption: m.design_showcase_fast_base_slow_tiers_reduced_motion_zeroes_everything(
+        {},
+        { locale }
+      ),
+      swatches: [
+        {
+          token: "--duration-fast",
+          role: m.design_showcase_hover_feedback({}, { locale }),
+          kind: "duration",
+        },
+        {
+          token: "--duration-base",
+          role: m.design_showcase_default({}, { locale }),
+          kind: "duration",
+        },
+        {
+          token: "--duration-slow",
+          role: m.design_showcase_panel_modal({}, { locale }),
+          kind: "duration",
+        },
+        {
+          token: "--ease-out",
+          role: m.design_showcase_default_easing({}, { locale }),
+          kind: "easing",
+        },
+      ],
+    },
+    {
+      id: "tracking",
+      label: m.design_showcase_tracking({}, { locale }),
+      caption: m.design_showcase_body_tracking_and_the_mono_tracking_used_by({}, { locale }),
+      swatches: [
+        {
+          token: "--tracking-body",
+          role: m.design_showcase_body_baseline({}, { locale }),
+          kind: "tracking",
+        },
+        {
+          token: "--tracking-mono",
+          role: m.design_showcase_mono_eyebrow_tracking({}, { locale }),
+          kind: "tracking",
+        },
+      ],
+    },
+  ];
+}

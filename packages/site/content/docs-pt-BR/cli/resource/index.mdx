@@ -1,0 +1,43 @@
+---
+title: "compozy resource"
+description: "Gerenciar recursos de estado desejado"
+---
+
+## compozy resource
+
+Gerenciar recursos de estado desejado
+
+### Opções
+
+```
+  -h, --help   ajuda para resource
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                              | Descrição                                        |
+| ---------------------------------------------------- | ------------------------------------------------ |
+| [compozy resource delete](/docs/cli/resource/delete) | Excluir um recurso de estado desejado            |
+| [compozy resource get](/docs/cli/resource/get)       | Mostrar um recurso de estado desejado            |
+| [compozy resource list](/docs/cli/resource/list)     | Listar recursos de estado desejado               |
+| [compozy resource put](/docs/cli/resource/put)       | Criar ou atualizar um recurso de estado desejado |

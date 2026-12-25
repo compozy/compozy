@@ -6,6 +6,16 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// PublishRotationMetadata invalidates both session rows after the rotation lock releases.
+func (m *Manager) PublishRotationMetadata(profileID, workspaceID, predecessorID, successorID string) {
+	m.PublishInstanceMainChanged(profileID, workspaceID, predecessorID)
+	m.PublishInstanceMainChanged(profileID, workspaceID, successorID)
+	m.publishSessionCatalogEvent(
+		CatalogEvent{Name: CatalogEventNameChanged, Kind: CatalogEventLabelCatalog, ProfileID: profileID},
+	)
+	m.publishSessionLayoutChanged(store.SessionLayoutScope{ProfileID: profileID, WorkspaceID: workspaceID})
+}
+
 // PublishInstanceRotation holds the same lifecycle and turn locks as session admission.
 func (m *Manager) PublishInstanceRotation(ctx context.Context, id string, publish func() error) error {
 	if err := ctx.Err(); err != nil {

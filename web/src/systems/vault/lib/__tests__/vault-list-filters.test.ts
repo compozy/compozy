@@ -16,6 +16,7 @@ describe("vault-list-filters", () => {
     const values = "options" in field ? (field.options ?? []).map(option => option.value) : [];
     expect(values).toEqual([
       "automation",
+      "browser",
       "extensions",
       "hooks",
       "mcp",
@@ -46,14 +47,17 @@ describe("vault-list-filters", () => {
     expect(onNamespaceChange).toHaveBeenCalledWith("providers");
   });
 
-  it.each(["profiles", "observability"])("Should map the %s chip back to its namespace", value => {
-    const onNamespaceChange = vi.fn();
-    applyVaultFilterChips(
-      [{ id: "vault-filter-namespace", field: "namespace", operator: "is", values: [value] }],
-      { onNamespaceChange }
-    );
-    expect(onNamespaceChange).toHaveBeenCalledWith(value);
-  });
+  it.each(["profiles", "observability", "browser"])(
+    "Should map the %s chip back to its namespace",
+    value => {
+      const onNamespaceChange = vi.fn();
+      applyVaultFilterChips(
+        [{ id: "vault-filter-namespace", field: "namespace", operator: "is", values: [value] }],
+        { onNamespaceChange }
+      );
+      expect(onNamespaceChange).toHaveBeenCalledWith(value);
+    }
+  );
 
   it("Should reset to 'all' when the namespace chip is cleared or invalid", () => {
     const onNamespaceChange = vi.fn();

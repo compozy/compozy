@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { CenteredSurface } from "@/storybook/story-layout";
@@ -24,12 +25,13 @@ function AppLoadingFallback({
   search = {},
   aggregate = false,
 }: AppLoadingFallbackProps) {
+  const locale = useLocale();
   const definition = OS_APPS[app];
   const Fallback = definition.LoadingFallback;
   const AppIcon = definition.icon;
   return (
     <div className="flex h-[600px] w-[1000px] overflow-hidden rounded-lg border border-line-strong bg-canvas">
-      <OsWindowSurface glyph={<AppIcon />} title={definition.title}>
+      <OsWindowSurface glyph={<AppIcon />} title={definition.title(locale)}>
         {Fallback ? <Fallback aggregate={aggregate} route={{ pathname, search }} /> : null}
       </OsWindowSurface>
     </div>
@@ -120,6 +122,15 @@ export const AutomationTrigger: Story = {
 };
 
 export const MarketplaceBrowse: Story = { args: { app: "marketplace", pathname: "/marketplace" } };
+export const MarketplaceSearch: Story = {
+  args: { app: "marketplace", pathname: "/marketplace", search: { q: "review" } },
+};
+export const MarketplaceMCPServers: Story = {
+  args: { app: "marketplace", pathname: "/marketplace", search: { kind: "mcps" } },
+};
+export const MarketplaceCategory: Story = {
+  args: { app: "marketplace", pathname: "/marketplace/categories/productivity" },
+};
 export const MarketplaceInstalled: Story = {
   args: { app: "marketplace", pathname: "/marketplace/installed" },
 };

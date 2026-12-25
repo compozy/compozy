@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"time"
 
@@ -32,6 +33,11 @@ func (m *Manager) writeMeta(session *Session) error {
 	if err := store.WriteSessionMeta(session.MetaPath(), &meta); err != nil {
 		return fmt.Errorf("session: write meta for %q: %w", session.ID, err)
 	}
+	session.mu.Lock()
+	if session.earlyStopRetryDirty && reflect.DeepEqual(session.earlyStopRetry, meta.EarlyStopRetry) {
+		session.earlyStopRetryDirty = false
+	}
+	session.mu.Unlock()
 	return nil
 }
 

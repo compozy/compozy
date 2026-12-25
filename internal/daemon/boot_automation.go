@@ -95,8 +95,8 @@ func wireAutomationObservers(state *bootState, manager automationRuntime) {
 	if state.lifecycleObservers != nil {
 		state.lifecycleObservers.Add(manager.SessionObserver())
 	}
-	if state.hookTelemetrySinks != nil {
-		state.hookTelemetrySinks.Add(manager.HookTelemetrySink())
+	if state.hookRunObservers != nil {
+		state.hookRunObservers.Add(manager.HookTelemetrySink())
 	}
 }
 
@@ -107,14 +107,5 @@ func resolvedAutomationConfig(cfg *compozyconfig.Config) compozyconfig.Automatio
 	return automation
 }
 
-// userTimezone reads the user zone from the live config, which settings apply swaps under d.mu.
-func (d *Daemon) userTimezone(state *bootState) func() string {
-	return func() string {
-		d.mu.Lock()
-		zones := compozyconfig.Config{Defaults: state.cfg.Defaults, Automation: compozyconfig.AutomationConfig{
-			Timezone: state.cfg.Automation.Timezone,
-		}}
-		d.mu.Unlock()
-		return zones.UserTimezone()
-	}
-}
+// userTimezone reads the user zone from the active config.
+func (s *bootState) userTimezone() string { return s.currentConfig().UserTimezone() }

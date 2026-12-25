@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
 import type { RunOnTarget } from "../components/run-on-picker";
 import {
   LOAD_BALANCING_WEIGHT_OPTIONS,
@@ -28,17 +30,23 @@ export function normalizeLoadBalancingWeight(weight: number): LoadBalancingWeigh
   return 0;
 }
 
-export function loadBalancingWeightLabel(weight: LoadBalancingWeight): string {
-  return LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.label ?? "Normal";
+export function loadBalancingWeightLabel(
+  weight: LoadBalancingWeight,
+  locale: Locale = getLocale()
+): string {
+  return (
+    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.label ??
+    m.computers_normal({}, { locale })
+  );
 }
 
-function formatSampleAgeLabel(ageMs: number): string {
+function formatSampleAgeLabel(ageMs: number, locale: Locale = getLocale()): string {
   const seconds = Math.max(0, Math.floor(ageMs / 1000));
-  if (seconds < 2) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 2) return m.computers_just_now({}, { locale });
+  if (seconds < 60) return m.computers_seconds_ago({ seconds }, { locale });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 60) return m.computers_minutes_ago({ minutes }, { locale });
+  return m.computers_placement_hours_ago({ value: String(Math.floor(minutes / 60)) }, { locale });
 }
 
 /**
@@ -47,7 +55,8 @@ function formatSampleAgeLabel(ageMs: number): string {
  */
 export function toHostLoadView(
   sample: HostResourcesResponse | null | undefined,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  locale: Locale = getLocale()
 ): ComputerLoadFixture | null {
   if (!sample) return null;
   if (
@@ -72,7 +81,7 @@ export function toHostLoadView(
     memTotalBytes: sample.mem_total,
     memAvailableBytes: sample.mem_available,
     sampledAt: sample.sampled_at,
-    sampledAgoLabel: formatSampleAgeLabel(ageMs),
+    sampledAgoLabel: formatSampleAgeLabel(ageMs, locale),
     stale: ageMs > MAX_RESOURCE_SAMPLE_AGE_MS,
   };
 }
@@ -145,17 +154,18 @@ export interface AutoPlacementCandidateView {
 export function buildAutoPlacementCandidates(
   winnerComputerId: string,
   local: LocalComputerFixture,
-  computers: readonly ComputerFixture[]
+  computers: readonly ComputerFixture[],
+  locale: Locale = getLocale()
 ): AutoPlacementCandidateView[] {
   const rows: Array<AutoPlacementCandidateView & { weight: number }> = [];
 
   if (local.localRunAgents && local.loadBalancingWeight > 0) {
     rows.push({
       id: "local",
-      name: "This computer",
+      name: m.computers_this_computer({}, { locale }),
       load: local.load,
       weight: local.loadBalancingWeight,
-      weightLabel: loadBalancingWeightLabel(local.loadBalancingWeight),
+      weightLabel: loadBalancingWeightLabel(local.loadBalancingWeight, locale),
       winner: winnerComputerId === "local",
     });
   }
@@ -167,7 +177,7 @@ export function buildAutoPlacementCandidates(
       name: computer.name,
       load: computer.load,
       weight: computer.loadBalancingWeight,
-      weightLabel: loadBalancingWeightLabel(computer.loadBalancingWeight),
+      weightLabel: loadBalancingWeightLabel(computer.loadBalancingWeight, locale),
       winner: winnerComputerId === computer.id,
     });
   }
@@ -193,26 +203,27 @@ export function buildAutoPlacementCandidates(
  */
 export function describeNoEligibleComputerReason(
   projectName: string | null | undefined,
-  reasons?: Record<string, string>
+  reasons?: Record<string, string>,
+  locale: Locale = getLocale()
 ): string {
-  const label = projectName?.trim() || "This project";
+  const label = projectName?.trim() || m.computers_this_project_9({}, { locale });
   if (!reasons || Object.keys(reasons).length === 0) {
-    return `${label} isn't ready on any eligible computer. Pick another project or check Load balancing in Settings.`;
+    return m.computers_label_isnt_ready_on_any_eligible_computer_pick({ label }, { locale });
   }
 
   const values = new Set(Object.values(reasons));
   if (values.has("cpu_busy") || values.has("memory_busy")) {
-    return `Every eligible computer for ${label} is currently at capacity. Wait a moment or pick a specific computer.`;
+    return m.computers_every_eligible_computer_for_label_is_currently_at({ label }, { locale });
   }
   if (
     values.has("manual_only") &&
     !values.has("project_not_found") &&
     !values.has("computer_offline")
   ) {
-    return `Every connected computer is set to Manual only. Change load balancing weights in Settings or pick a specific computer.`;
+    return m.computers_every_connected_computer_is_set_to_manual_only({}, { locale });
   }
   if (values.has("computer_offline") && !values.has("project_not_found")) {
-    return `${label} is only on computers that are currently offline. Pick another project or reconnect a computer.`;
+    return m.computers_label_is_only_on_computers_that_are_currently({ label }, { locale });
   }
-  return `${label} isn't available on any connected computer eligible for Auto. Pick another project or choose a computer directly.`;
+  return m.computers_label_isnt_available_on_any_connected_computer_eligible({ label }, { locale });
 }

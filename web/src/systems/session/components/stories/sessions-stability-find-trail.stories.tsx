@@ -20,7 +20,7 @@ async function openFind(canvasElement: HTMLElement, query: string) {
   await waitFor(() => expect(input).toHaveFocus());
   // The controlled field is typed through the DOM's own value setter: user-event's
   // value interceptor does not reach React's change tracking in the browser.
-  fireEvent.input(input, { target: { value: query } });
+  await fireEvent.input(input, { target: { value: query } });
   return canvas;
 }
 
@@ -56,14 +56,14 @@ export const FindOpenEmpty: Story = {
 export const FindMatches: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await openFind(canvasElement, "lifecycle");
-    await waitFor(() => {
-      expect(canvas.getByTestId("session-find-count")).toHaveTextContent("4 matches");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("session-find-count")).toHaveTextContent("4 matches");
     });
     await expect(canvas.getAllByTestId("session-find-folded").length).toBeGreaterThan(0);
     // Enter steps to the first match: the active glaze and "1 of 4".
     await userEvent.keyboard("{Enter}");
-    await waitFor(() => {
-      expect(canvas.getByTestId("session-find-count")).toHaveTextContent("1 of 4");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("session-find-count")).toHaveTextContent("1 of 4");
     });
   },
 };
@@ -72,8 +72,8 @@ export const FindMatches: Story = {
 export const FindNoMatches: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await openFind(canvasElement, "sqlite");
-    await waitFor(() => {
-      expect(canvas.getByTestId("session-find-empty")).toBeVisible();
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("session-find-empty")).toBeVisible();
     });
   },
 };
@@ -82,15 +82,15 @@ export const FindNoMatches: Story = {
 export const FindMatchInsideFold: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await openFind(canvasElement, "lifecycle");
-    await waitFor(() => {
-      expect(canvas.getByTestId("session-find-count")).toHaveTextContent("4 matches");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("session-find-count")).toHaveTextContent("4 matches");
     });
     const folded = canvas.getAllByTestId("session-find-folded")[0]!;
     const option = folded.closest<HTMLElement>('[role="option"]');
     if (!option) throw new Error("The folded match is not a result row.");
     await userEvent.click(option);
-    await waitFor(() => {
-      expect(canvas.getByTestId("turn-fold-note")).toHaveTextContent("opened for a match");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("turn-fold-note")).toHaveTextContent("opened for a match");
     });
   },
 };
@@ -101,8 +101,8 @@ export const TrailHover: Story = {
     const canvas = within(canvasElement);
     const ticks = await canvas.findAllByTestId("session-trail-tick");
     await userEvent.hover(ticks[1]!);
-    await waitFor(() => {
-      expect(within(document.body).getByText(/the store package is untouched/)).toBeVisible();
+    await waitFor(async () => {
+      await expect(within(document.body).getByText(/the store package is untouched/)).toBeVisible();
     });
   },
 };

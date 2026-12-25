@@ -105,6 +105,34 @@ export const SelectedVsRest: Story = {
 };
 
 /**
+ * A blocked card is dim and does not react to the pointer. With `aria-disabled` it keeps the focus,
+ * so a read-only choice can still be read with the keyboard.
+ */
+export const Blocked: Story = {
+  args: {},
+  render: () => (
+    <div role="radiogroup" aria-label="Blocked choices" className="flex flex-col gap-2">
+      <RadioCard
+        aria-disabled
+        title="Read-only choice"
+        description="The chosen card of a read-only group."
+        icon={CpuIcon}
+        selected
+        onSelect={() => undefined}
+      />
+      <RadioCard
+        disabled
+        title="Disabled choice"
+        description="This card cannot take the focus."
+        icon={ZapIcon}
+        selected={false}
+        onSelect={() => undefined}
+      />
+    </div>
+  ),
+};
+
+/**
  * Opt-in 28px icon well from the modal RadioCard contract. Default wells stay
  * the 20px glyph slot.
  */

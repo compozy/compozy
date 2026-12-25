@@ -93,6 +93,7 @@ type Sources struct {
 	ConfigApplyRecords SnapshotFunc
 	EventSummaries     SnapshotFunc
 	Sessions           SnapshotFunc
+	CrashBundles       SnapshotFunc
 }
 
 type Builder struct {

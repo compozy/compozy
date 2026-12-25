@@ -1,0 +1,50 @@
+---
+title: "compozy session health"
+description: "Consultar a integridade da sessão e a possibilidade de reativação"
+---
+
+## compozy session health
+
+Consultar a integridade da sessão e a possibilidade de reativação
+
+```
+compozy session health <session-id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session health sess_123 --json
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para health
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session health <session-id> -o json
+```

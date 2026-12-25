@@ -1,0 +1,12 @@
+{
+    "title": "Automações",
+    "icon": "Zap",
+    "pages": [
+        "run-an-agent-every-morning",
+        "react-when-a-session-fails",
+        "schedules",
+        "events",
+        "webhooks",
+        "suggestions"
+    ]
+}

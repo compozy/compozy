@@ -38,7 +38,7 @@ type BadgeInputs struct {
 	ActivePrompt           bool
 	Stalled                bool
 	Waiting                bool
-	// EndedEarly marks a settled turn that stopped without delivering or open work.
+	// EndedEarly marks a settled turn that failed, or that stopped without delivering or open work.
 	EndedEarly bool
 	// ReturnedFromLater marks a stopped session the daemon brought back from Later.
 	ReturnedFromLater bool
@@ -54,7 +54,7 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if (input.StopVerificationFailed || input.SupervisionAttention) && input.State != StateStopped {
 		return BadgeNeedsAttention
 	}
-	failure := store.CloneSessionFailure(input.Failure)
+	failure := input.Failure
 	terminal := input.State == StateStopped ||
 		(input.State == "" && input.HealthState == heartbeat.SessionHealthStateStopped)
 	if terminal && terminalFailureKind(failure) {
@@ -98,7 +98,7 @@ func seenFailureBadge(input BadgeInputs) Badge {
 }
 
 // settledBadge orders the badges of a session with no turn in flight: open work
-// first, then an early stop that needs the operator, then unseen and seen results.
+// first, then a failed turn or an early stop that needs the operator, then unseen and seen results.
 func settledBadge(input BadgeInputs) Badge {
 	if idleEligibleBadgeInput(input) && input.Waiting {
 		return BadgeWaiting
@@ -132,7 +132,7 @@ func terminalFailureKind(failure *store.SessionFailure) bool {
 	if failure == nil {
 		return false
 	}
-	kind := failure.Normalize().Kind
+	kind := store.FailureKind(strings.TrimSpace(string(failure.Kind)))
 	return kind != "" && kind != store.FailureCanceled
 }
 
@@ -140,6 +140,9 @@ func terminalFailureKind(failure *store.SessionFailure) bool {
 func BadgeForInfo(info *Info) Badge {
 	if info == nil {
 		return BadgeUnknown
+	}
+	if info.CatalogInstance != nil {
+		return catalogInstanceBadge(info)
 	}
 	return CanonicalBadge(BadgeInputs{
 		State:                  info.State,
@@ -195,6 +198,9 @@ func infoHasDetectedStall(info *Info) bool {
 // BadgeForHealth computes a badge from an explicit health row, preserving
 // session/failure precedence from the base session info when supplied.
 func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
+	if info != nil && info.CatalogInstance != nil {
+		return catalogInstanceBadge(info)
+	}
 	health = health.Normalize()
 	state := State("")
 	failure := (*store.SessionFailure)(nil)
@@ -235,8 +241,8 @@ func failureKindIsAuth(failure *store.SessionFailure) bool {
 	if failure == nil {
 		return false
 	}
-	return failure.Normalize().Kind == store.FailureProviderAuth ||
-		failure.Normalize().Kind == store.FailurePermission
+	kind := store.FailureKind(strings.TrimSpace(string(failure.Kind)))
+	return kind == store.FailureProviderAuth || kind == store.FailurePermission
 }
 
 func infoFailureNeedsAuth(failure *store.SessionFailure) bool {

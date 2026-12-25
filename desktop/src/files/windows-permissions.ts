@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
+// A cold Windows PowerShell start loads .NET and is scanned by antivirus; it can exceed 10 s.
+const securityScriptTimeoutMs = 60_000;
 const protectedDirectories = new Map<string, { identity: string; pending: Promise<void> }>();
 
 /** chmod cannot protect tokens on Windows; new children must inherit a private DACL. */
@@ -26,10 +28,21 @@ async function setPrivateACL(path: string): Promise<void> {
   const script = [
     "$ErrorActionPreference = 'Stop'",
     "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User",
+    "$sids = @($user.Value, 'S-1-5-18', 'S-1-5-32-544')",
+    // A write reaches each file below the folder, so a folder that is already private stays as it is.
+    "$current = [System.IO.Directory]::GetAccessControl($env:COMPOZY_PRIVATE_DIRECTORY)",
+    "$rules = @($current.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))",
+    "$private = $current.AreAccessRulesProtected -and $rules.Count -eq $sids.Count -and " +
+      "$current.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq $user.Value",
+    "foreach ($rule in $rules) {" +
+      "if ($sids -notcontains $rule.IdentityReference.Value -or $rule.AccessControlType -ne 'Allow' " +
+      "-or $rule.FileSystemRights -ne 'FullControl' -or $rule.PropagationFlags -ne 'None' " +
+      "-or $rule.InheritanceFlags -ne 'ContainerInherit, ObjectInherit') { $private = $false } }",
+    "if ($private) { exit 0 }",
     "$acl = [System.Security.AccessControl.DirectorySecurity]::new()",
     "$acl.SetOwner($user)",
     "$acl.SetAccessRuleProtection($true, $false)",
-    "foreach ($sid in @($user.Value, 'S-1-5-18', 'S-1-5-32-544')) {" +
+    "foreach ($sid in $sids) {" +
       "$identity = [System.Security.Principal.SecurityIdentifier]::new($sid);" +
       "$rule = [System.Security.AccessControl.FileSystemAccessRule]::new(" +
       "$identity, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow');" +
@@ -72,7 +85,7 @@ async function executeSecurityScript(
     {
       env: { ...process.env, ...environment },
       windowsHide: true,
-      timeout: 10_000,
+      timeout: securityScriptTimeoutMs,
       maxBuffer: 64 * 1024,
     }
   );

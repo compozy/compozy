@@ -31,7 +31,8 @@ func (m *Manager) ListPendingInputs(ctx context.Context, id string) ([]PendingIn
 	if err != nil {
 		return nil, err
 	}
-	if session, active := m.Get(info.ID); active {
+	session, active := m.Get(info.ID)
+	if active {
 		if err := m.projectInputClearTraces(ctx, session); err != nil {
 			return nil, err
 		}
@@ -39,6 +40,9 @@ func (m *Manager) ListPendingInputs(ctx context.Context, id string) ([]PendingIn
 	inputs := make([]PendingInput, 0, len(entries))
 	for index := range entries {
 		inputs = append(inputs, pendingInputFromStore(&entries[index]))
+	}
+	if active {
+		m.showProviderHolds(session, entries, inputs)
 	}
 	return inputs, nil
 }
@@ -219,29 +223,34 @@ func promotedInputResult(entry *store.SessionInputQueueEntry) SendPromptResult {
 // pendingInputFromStore projects current queue state and hold diagnostics for public reads.
 func pendingInputFromStore(entry *store.SessionInputQueueEntry) PendingInput {
 	runtime := runtimeSelectionFromStore(entry.Runtime)
+	annotations, err := decodeBrowserAnnotations(entry.BrowserAnnotationsJSON)
+	if err != nil {
+		annotations = nil
+	}
 	return PendingInput{
 		HeldReason: entry.HeldReason, HeldInstanceID: entry.HeldInstanceID,
-		Held:             entry.Held,
-		Origin:           append([]byte(nil), entry.Origin...),
-		SyntheticKind:    queuedSyntheticKind(entry.SyntheticPrompt),
-		ID:               entry.ID,
-		SessionID:        entry.SessionID,
-		OwnerKind:        entry.OwnerKind,
-		OwnerID:          cmp.Or(entry.LoopRunID, entry.TaskRunID),
-		MessageID:        entry.MessageID,
-		IdempotencyKey:   entry.IdempotencyKey,
-		TargetTurnID:     entry.TargetTurnID,
-		Status:           entry.Status,
-		Mode:             BusyInputMode(entry.Mode),
-		Delivery:         entry.Delivery,
-		SteerDelivery:    entry.SteerDelivery,
-		Text:             entry.Text,
-		QueueGeneration:  entry.SessionGeneration,
-		EnqueuedAt:       entry.EnqueuedAt,
-		Runtime:          runtime,
-		SkillInvocations: append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
-		Mentions:         storedMentions(entry.MentionsJSON),
-		Attachments:      attachmentMetaFromStore(entry.Attachments),
-		CoalescedWakes:   entry.SyntheticPrompt.CoalescedWakes(),
+		Held:               entry.Held,
+		Origin:             append([]byte(nil), entry.Origin...),
+		SyntheticKind:      queuedSyntheticKind(entry.SyntheticPrompt),
+		ID:                 entry.ID,
+		SessionID:          entry.SessionID,
+		OwnerKind:          entry.OwnerKind,
+		OwnerID:            cmp.Or(entry.LoopRunID, entry.TaskRunID),
+		MessageID:          entry.MessageID,
+		IdempotencyKey:     entry.IdempotencyKey,
+		TargetTurnID:       entry.TargetTurnID,
+		Status:             entry.Status,
+		Mode:               BusyInputMode(entry.Mode),
+		Delivery:           entry.Delivery,
+		SteerDelivery:      entry.SteerDelivery,
+		Text:               entry.Text,
+		QueueGeneration:    entry.SessionGeneration,
+		EnqueuedAt:         entry.EnqueuedAt,
+		Runtime:            runtime,
+		SkillInvocations:   append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
+		Mentions:           storedMentions(entry.MentionsJSON),
+		BrowserAnnotations: annotations,
+		Attachments:        attachmentMetaFromStore(entry.Attachments),
+		CoalescedWakes:     pendingCoalescedWakes(entry.SyntheticPrompt),
 	}
 }

@@ -209,11 +209,21 @@ func signalFreeShellError(err error) error {
 // ownership of a surviving group after a daemon crash. Arguments keep authored
 // code separate from this fixed supervisor protocol. A caught (rather than
 // ignored) TERM resets to the default in the child shell.
+// Start the idle child before the atomic rename. A caller can kill the group
+// as soon as the status appears, and a concurrent fork can miss that signal.
+// The shell reports a killed child on stderr. That report must not reach the
+// output of the authored command.
 const loopGateSupervisorScript = `trap ':' TERM
 sh -c "$1"
 code=$?
-printf '%s\n' "$code" > "$2.tmp" && mv "$2.tmp" "$2" || exit 125
-while :; do sleep 3600 & wait $!; done
+printf '%s\n' "$code" > "$2.tmp" || exit 125
+exec 3>&2 2>/dev/null
+sleep 3600 &
+mv "$2.tmp" "$2" 2>&3 || { kill "$!"; exit 125; }
+while :; do
+    wait "$!"
+    sleep 3600 &
+done
 `
 
 func prepareLoopGateCommand(ctx context.Context, cmd *exec.Cmd) (string, func(), error) {

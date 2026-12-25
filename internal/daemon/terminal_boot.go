@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -49,7 +50,7 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 	if state.notifier != nil {
 		state.notifier.setTerminalRuntime(manager)
 	}
-	return nil
+	return d.bootBrowser(ctx, state, cleanup, databasePool)
 }
 
 func newTerminalDatabasePool(homeDir string, state *bootState) (*workspacedb.Pool, error) {
@@ -58,6 +59,9 @@ func newTerminalDatabasePool(homeDir string, state *bootState) (*workspacedb.Poo
 		workspaceID string,
 	) (workspacedb.ResolvedRoot, error) {
 		resolved, resolveErr := state.workspaceResolver.Resolve(resolveCtx, workspaceID)
+		if workspacepkg.IsRootUnavailable(resolveErr) {
+			return unavailableDatabaseRoot(resolveCtx, state, workspaceID, resolveErr)
+		}
 		if resolveErr != nil {
 			return workspacedb.ResolvedRoot{}, resolveErr
 		}
@@ -79,6 +83,24 @@ func newTerminalDatabasePool(homeDir string, state *bootState) (*workspacedb.Poo
 		return nil, fmt.Errorf("daemon: create workspace database pool: %w", err)
 	}
 	return databasePool, nil
+}
+
+// unavailableDatabaseRoot reads the registration of a project whose folder is missing or unreadable, so the
+// browser tabs and the journals in the CompozyOS home stay available.
+func unavailableDatabaseRoot(
+	ctx context.Context,
+	state *bootState,
+	workspaceID string,
+	cause error,
+) (workspacedb.ResolvedRoot, error) {
+	registration, err := state.workspaceResolver.Get(ctx, workspaceID)
+	if err != nil {
+		return workspacedb.ResolvedRoot{}, errors.Join(cause, err)
+	}
+	if registration.ID != workspaceID {
+		return workspacedb.ResolvedRoot{}, cause
+	}
+	return workspacedb.ResolvedRoot{RootDir: registration.RootDir, RootUnavailable: true}, nil
 }
 
 func terminalManagerOptions(
@@ -106,16 +128,17 @@ func terminalManagerOptions(
 		terminalpkg.WithWorkspaceResolver(state.workspaceResolver),
 		terminalpkg.WithExecutionRootResolver(terminalExecutionRootResolver(state)),
 		terminalpkg.WithWorktreeRootResolver(terminalWorktreeRootResolver(state)),
+		terminalpkg.WithSessionHomeResolver(terminalSessionHome(state)),
 	)
 	if state.profiles != nil {
 		options = append(
 			options,
 			terminalpkg.WithProfileNameResolver(state.profiles),
 			terminalpkg.WithProfileGuard(state.profiles),
-			terminalpkg.WithSettingsProvider(terminalSettingsProvider(state)),
+			terminalpkg.WithSettingsProvider(terminalSettingsProvider(state, d.homePaths.HomeDir)),
 		)
 	} else {
-		settings := terminalSettings(state.cfg.Terminal)
+		settings := browserTerminalSettings(&state.cfg, d.homePaths.HomeDir)
 		options = append(options, terminalpkg.WithSettingsProvider(
 			func(context.Context, string, string) (terminalpkg.Settings, error) { return settings, nil },
 		))
@@ -123,7 +146,14 @@ func terminalManagerOptions(
 	return options
 }
 
-func terminalSettingsProvider(state *bootState) terminalpkg.SettingsProvider {
+func browserTerminalSettings(cfg *compozyconfig.Config, home string) terminalpkg.Settings {
+	settings := terminalSettings(cfg.Terminal)
+	if cfg.Browser.Enabled && cfg.Browser.TerminalOpen {
+		settings.BrowserOpenHome = home
+	}
+	return settings
+}
+func terminalSettingsProvider(state *bootState, home string) terminalpkg.SettingsProvider {
 	return func(ctx context.Context, workspaceID, profileID string) (terminalpkg.Settings, error) {
 		if state == nil || state.workspaceResolver == nil || state.profiles == nil {
 			return terminalpkg.Settings{}, errors.New("daemon: terminal settings dependencies are unavailable")
@@ -133,7 +163,7 @@ func terminalSettingsProvider(state *bootState) terminalpkg.SettingsProvider {
 			if err != nil {
 				return terminalpkg.Settings{}, err
 			}
-			return terminalSettings(resolved.Config.Terminal), nil
+			return browserTerminalSettings(&resolved.Config, home), nil
 		}
 		profileName, err := state.profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -147,7 +177,7 @@ func terminalSettingsProvider(state *bootState) terminalpkg.SettingsProvider {
 				err,
 			)
 		}
-		return terminalSettings(resolved.Config.Terminal), nil
+		return browserTerminalSettings(&resolved.Config, home), nil
 	}
 }
 
@@ -155,7 +185,7 @@ func terminalSettings(config compozyconfig.TerminalConfig) terminalpkg.Settings 
 	return terminalpkg.Settings{
 		DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
 		ScrollbackBytes: config.ScrollbackBytes, DetachedTTL: config.DetachedTTL,
-		ExitRetention: config.ExitRetention, Recording: config.Recording,
+		ExitRetention: config.ExitRetention, AgentIdleTTL: config.AgentIdleTTL, Recording: config.Recording,
 		RecordingRetentionDays: config.RecordingRetentionDays,
 		MaxPerWorkspace:        config.MaxPerWorkspace, MaxPerDaemon: config.MaxPerDaemon,
 		MaxSubscribers: config.MaxSubscribers,

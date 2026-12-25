@@ -24,6 +24,7 @@ export function useOsWindowMember(windowId: string) {
     if (!window) return undefined;
     return {
       app: window.app,
+      pathname: window.route.pathname,
       instanceKey: window.instanceKey,
       tabId: window.tabId,
       shown: window.shown,

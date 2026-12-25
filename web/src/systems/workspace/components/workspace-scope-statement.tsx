@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/workspace";
 import { cn } from "@compozy/ui";
 
 import type { DestinationKind } from "../lib/workspace-scope-copy";
@@ -18,28 +21,33 @@ export interface WorkspaceScopeStatementProps extends React.ComponentProps<"span
 function statementParts(
   kind: WorkspaceScopeStatementKind,
   isUser: boolean,
-  root: string | undefined
+  root: string | undefined,
+  locale: Locale = getLocale()
 ): { prefix: string; suffix: string } {
   switch (kind) {
     case "install":
       return {
-        prefix: isUser ? "Installs at " : "Installs to ",
-        suffix: isUser ? " — available in every project." : ".",
+        prefix: isUser
+          ? m.workspace_installs_at({}, { locale })
+          : m.workspace_installs_to({}, { locale }),
+        suffix: isUser ? m.workspace_available_in_every_project({}, { locale }) : ".",
       };
     case "session":
       return {
-        prefix: "Runs in ",
+        prefix: m.workspace_runs_in({}, { locale }),
         suffix: root && root.length > 0 ? ` — ${root}` : "",
       };
     case "edit":
-      return { prefix: "Lives in ", suffix: "" };
+      return { prefix: m.workspace_lives_in({}, { locale }), suffix: "" };
     case "subscribe":
       return {
-        prefix: isUser ? "Subscribes at " : "Subscribes in ",
-        suffix: isUser ? " — available in every project." : ".",
+        prefix: isUser
+          ? m.workspace_subscribes_at({}, { locale })
+          : m.workspace_subscribes_in({}, { locale }),
+        suffix: isUser ? m.workspace_available_in_every_project({}, { locale }) : ".",
       };
     default:
-      return { prefix: "Creates in ", suffix: "." };
+      return { prefix: m.workspace_creates_in({}, { locale }), suffix: "." };
   }
 }
 
@@ -57,7 +65,9 @@ export function WorkspaceScopeStatement({
   ref,
   ...props
 }: WorkspaceScopeStatementProps) {
-  const { prefix, suffix } = statementParts(kind, scope === "user", root);
+  const locale = useLocale();
+
+  const { prefix, suffix } = statementParts(kind, scope === "user", root, locale);
   const chip = variant === "chip";
   const text = (
     <>

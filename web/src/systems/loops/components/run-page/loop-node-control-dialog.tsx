@@ -1,7 +1,10 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Ban, Hourglass, Info } from "@compozy/ui/icons";
 
-import { ConfirmDialog, Label, RadioCard, Textarea } from "@compozy/ui";
+import { ConfirmDialog, Label, RadioCardGroup, Textarea, useRelativeTick } from "@compozy/ui";
 
 import {
   loopNodeVerbCommitMode,
@@ -47,21 +50,20 @@ type OpenLoopNodeControlDialogProps = Omit<LoopNodeControlDialogProps, "request"
   request: LoopNodeVerbRequest;
 };
 
-const PAUSE_MODE_COPY: Record<
-  LoopNodePauseMode,
-  { title: string; description: string; icon: typeof Hourglass }
-> = {
+const pauseModeCopyForLocale = (
+  locale = getLocale()
+): Record<LoopNodePauseMode, { title: string; description: string; icon: typeof Hourglass }> => ({
   drain: {
-    title: "Let the current attempt finish",
-    description: "Nothing is interrupted. The lane parks once the attempt in flight settles.",
+    title: m.loops_let_the_current_attempt_finish({}, { locale }),
+    description: m.loops_nothing_is_interrupted_the_lane_parks_once_the({}, { locale }),
     icon: Hourglass,
   },
   cancel: {
-    title: "Ask the current attempt to stop",
-    description: "The in-flight attempt is asked to cancel, then the lane parks.",
+    title: m.loops_ask_the_current_attempt_to_stop({}, { locale }),
+    description: m.loops_the_in_flight_attempt_is_asked_to_cancel({}, { locale }),
     icon: Ban,
   },
-};
+});
 
 const DIALOG_WIDTH = { className: "sm:max-w-(--width-modal-sm)" };
 
@@ -90,15 +92,18 @@ function LoopNodeControlDialogForm({
   onOpenChange,
   onConfirm,
 }: OpenLoopNodeControlDialogProps) {
+  const locale = useLocale();
+  const now = useRelativeTick(`${request.node.lastEvidenceAt}|${request.node.nextAttemptAt}`);
+
   const [pauseMode, setPauseMode] = useState<LoopNodePauseMode>("drain");
   const [payload, setPayload] = useState("");
   const [reason, setReason] = useState("");
-  const copy = loopNodeVerbConfirmCopy(request.verb, request.node, { pauseMode });
+  const copy = loopNodeVerbConfirmCopy(request.verb, request.node, locale);
   if (!copy) return null;
   const isWaitResume = request.verb === "resume-wait";
   const offersReason = request.verb === "pause" || request.verb === "requeue";
   const waitCheck = isWaitResume
-    ? checkLoopWaitPayload(payload, request.node.waits.find(isOpenWait)?.expect)
+    ? checkLoopWaitPayload(payload, request.node.waits.find(isOpenWait)?.expect, locale)
     : null;
   const waitInvalid = waitCheck !== null && !waitCheck.ok;
   const confirmDisabled = Boolean(isPending) || waitInvalid;
@@ -116,15 +121,17 @@ function LoopNodeControlDialogForm({
       error={error}
       eyebrow={copy.eyebrow}
       footNote={
-        <>
-          <Info aria-hidden="true" />
-          <span>{copy.micro}</span>
-        </>
+        copy.micro ? (
+          <>
+            <Info aria-hidden="true" />
+            <span>{copy.micro}</span>
+          </>
+        ) : undefined
       }
       icon={LOOP_NODE_VERB_ICONS[request.verb]}
       iconTone={LOOP_NODE_VERB_ICON_TONE[request.verb]}
       isPending={isPending}
-      note={loopNodeStateStrip(request.node)}
+      note={loopNodeStateStrip(request.node, now, locale)}
       noteTone="info"
       onConfirm={() =>
         onConfirm({
@@ -143,7 +150,7 @@ function LoopNodeControlDialogForm({
         <>
           {answer ? <LoopControlAnswerAlert answer={answer} /> : null}
           {request.verb === "pause" ? (
-            <PauseModeFieldset onSelect={setPauseMode} selected={pauseMode} />
+            <PauseModeField onSelect={setPauseMode} selected={pauseMode} />
           ) : null}
           {waitCheck ? (
             <WaitPayloadField
@@ -160,29 +167,30 @@ function LoopNodeControlDialogForm({
   );
 }
 
-function PauseModeFieldset({
+function PauseModeField({
   selected,
   onSelect,
 }: {
   selected: LoopNodePauseMode;
   onSelect: (mode: LoopNodePauseMode) => void;
 }) {
+  const locale = useLocale();
+
+  const copy = pauseModeCopyForLocale(locale);
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="sr-only">What happens to the attempt already in flight</legend>
-      {(Object.keys(PAUSE_MODE_COPY) as LoopNodePauseMode[]).map(mode => (
-        <RadioCard
-          data-testid={`loop-node-pause-mode-${mode}`}
-          description={PAUSE_MODE_COPY[mode].description}
-          icon={PAUSE_MODE_COPY[mode].icon}
-          iconWellSize="lg"
-          key={mode}
-          onSelect={() => onSelect(mode)}
-          selected={selected === mode}
-          title={PAUSE_MODE_COPY[mode].title}
-        />
-      ))}
-    </fieldset>
+    <RadioCardGroup
+      aria-label={m.loops_what_happens_to_the_attempt_already_in_flight({}, { locale })}
+      iconWellSize="lg"
+      onValueChange={onSelect}
+      options={(Object.keys(copy) as LoopNodePauseMode[]).map(mode => ({
+        value: mode,
+        title: copy[mode].title,
+        description: copy[mode].description,
+        icon: copy[mode].icon,
+        "data-testid": `loop-node-pause-mode-${mode}`,
+      }))}
+      value={selected}
+    />
   );
 }
 
@@ -197,9 +205,11 @@ function WaitPayloadField({
   invalid: boolean;
   onChange: (value: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor="loop-node-wait-payload">Data</Label>
+      <Label htmlFor="loop-node-wait-payload">{m.loops_data({}, { locale })}</Label>
       <Textarea
         aria-invalid={invalid || undefined}
         className="font-mono text-mono-id"
@@ -228,10 +238,13 @@ function WaitPayloadField({
 }
 
 function ReasonField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor="loop-node-reason">
-        Reason <span className="text-muted-foreground">optional</span>
+        {m.loops_reason({}, { locale })}{" "}
+        <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
       </Label>
       <Textarea
         data-testid="loop-node-reason"

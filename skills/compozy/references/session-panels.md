@@ -12,13 +12,21 @@ The same reads are available from the CLI.
 ```console
 compozy session panel list sess-… -o json
 compozy session panel read sess-… ext.example.activity --tab overview -o json
+compozy session panel read sess-… ext.example.activity --part '<part>' --cursor '<next>'
 ```
+
+A row, item, block, graph edge or cut text can have a `part` value. Pass it as `part` to read
+that member, the rest of the text or an older page. The text rendering prints the
+next command after `More:`. Do not combine `part` with `tab`, `after` or `limit`.
+Use `cursor` only with `part`. A panel without parts returns `invalid_input`:
+"This panel has no parts."
 
 A manifest declares each contribution under `resources.session_panels`.
 Set `id`, `title`, `icon`, `activation.annotation.namespace`,
 `activation.annotation.kinds`, and `source.tool`. The source identifies a
 read-only tool published by the extension. The daemon sends the input
-`{session_id, tab, after, limit}` and the tool returns `{tree, more}`. The host
+`{session_id, tab, after, limit}` and the tool returns `{tree, more}`. For a part,
+the daemon sends `{session_id, part, cursor}`, only when the input schema of the tool has `part`. The host
 fills session facts for bound list rows in the same workspace and profile.
 For an `attention` block, the host includes pending question and approval summaries and
 choices for accessible sessions in the structured tree and the rendered text.
@@ -60,6 +68,10 @@ panel at a time in the right region (a drawer below 900 px of window width). It
 advertises only the block types it draws, so send a `fallback` for any other
 type. The open panel, width and tab are per session and shared by every window.
 Use `open_once` on a badge to open the panel by itself one time per session.
+A session on a remote computer shows that computer's panels through the
+`/c/{computer_id}` bridge. The remote daemon binds each open panel view to the
+device that opened it, so the device needs no client attachment there. The
+panel list, open, stream, events and close use `sessions:operate`.
 Timeline times are Unix milliseconds. The web host sends program events for
 operator choices: `replay` with `[{block, at, live}]` when the timeline replay
 moves, and `focus` with `[{block, node}]`, `[{block, edge: {from, to}}]` or
@@ -101,6 +113,36 @@ Declare `view/patch` when the program sends live frames. An ordinary publication
 can wait for the next slot under the ten-frames-per-second limit. Reply to
 `resync` with the full tree using the event's update handle. See the site extension
 guide, **Session Panels**, for a complete activity panel.
+
+## Team presentation
+
+Set `presentation: "team"` at the tree root to get the team views of the Web: Overview,
+Activity, Conversation and Team. Bundled Swarm uses it. The headless read and an older host
+ignore the value and draw the same blocks, so each block keeps its visible text.
+
+The Web finds each block by its `role`, not by its title or position. A tab uses the team
+view only when it has all its required blocks. Without one of them, that tab uses the standard blocks.
+Each tab can also have a `text` block with the role `notice`. Without the required block, the tab shows only this text. The first item of a series in the role `images` is the state before. Send it also when the window is partial. An item of `feed` has the status `open` while its question waits for the operator. Send the item without a status when the question closes.
+
+| Tab ID     | Required `role` (block type) | Optional `role`                                                                                                 |
+| ---------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `overview` | `tasks` (`progress`)         | `team`, `needs`, `tiles`, `run`, `time_split`, `tokens`, `waits`, `summary`, `left`, `images`, `kept`, `limits` |
+| `activity` | `entries` (`timeline`)       | `pairs`, `tokens`                                                                                               |
+| `messages` | `feed` (`feed`)              | `composer`                                                                                                      |
+| `members`  | `team` (`list`)              | `run`, `waits`                                                                                                  |
+
+- The `header` block gives the title, `state.code`, `outcome`, `proof`, `links`, `started_at` and `ended_at`.
+  `header.blocks` can have a `usage` block (`complete`, and the token limit in `total`) and a `delivery` block
+  (`spans`, `hint`) for lost or refused notifications.
+- The read of a Swarm part has a short header: title, state, start and end. Read a tab for the result and its links.
+- A tab with `deferred: true` has no blocks until the operator selects it. The host shows a loading state.
+- `tab.select` sends the tab ID. To open one message of a tab, the host sends `[tab, {ref, swarm_id?}]` in the
+  same event, where `ref` is the message number as text. Answer with the page of that message and `focus`.
+- `warnings` at the tree root are lines that the text rendering prints first.
+- To answer parts in a live panel, set `Parts` in the Go `PanelHandlers` or `parts` in the TypeScript handlers.
+  The host puts the answer in the `part` of the tree. An error stays in the part and does not close the panel.
+
+The site extension guide, **Session Panels**, has the fields of each role and the smallest valid tree.
 
 ## Visualization blocks
 

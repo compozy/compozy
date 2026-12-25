@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { useState } from "react";
 
 import { invokeSessionPanelAction, type PanelScope } from "../adapters/session-panels-api";
@@ -56,7 +57,7 @@ export async function runPanelAction(
     options.onResult?.(response.result);
     return true;
   } catch (error) {
-    const failure = panelActionFailure(error);
+    const failure = panelActionFailure(error, getLocale());
     const unknownOutcome = panelActionOutcomeUnknown(error) ? request : undefined;
     store.trigger.failed({ actionId: action.id, failure, unknownOutcome });
     if (failure.kind === "stale") deps.onStale();

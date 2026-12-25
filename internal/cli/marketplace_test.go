@@ -614,3 +614,53 @@ func TestMarketplaceCategories(t *testing.T) {
 		}
 	})
 }
+
+func TestMarketplaceLanguage(t *testing.T) {
+	t.Run("Should translate category labels and counts but preserve IDs and structured values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			searchMarketplaceFn: func(
+				context.Context, string, int, string, MarketplaceReadScope,
+			) (MarketplaceListRecord, error) {
+				return MarketplaceListRecord{Categories: []contract.MarketplaceCategoryCount{
+					{ID: "data", Label: "Data & Analytics", Count: 1234},
+				}}, nil
+			},
+		})
+		got, _, err := executeRootCommand(t, deps, "marketplace", "categories", "-o", "human")
+		if err != nil || !strings.Contains(got, "data") || !strings.Contains(got, "Dados e análises") ||
+			!strings.Contains(got, "1.234") {
+			t.Fatalf("categories = %q, %v", got, err)
+		}
+		toon, _, err := executeRootCommand(t, deps, "marketplace", "categories", "-o", "toon")
+		if err != nil || !strings.Contains(toon, "data,Data & Analytics,1234") {
+			t.Fatalf("categories TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should distinguish source names and error codes from localized results", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		sources := []contract.MarketplaceSourcePayload{{
+			Name: "off", Kind: "custom", State: "ok", Plugins: 1234, Source: "active",
+		}}
+		got, err := marketplaceSourcesBundle(sources, sources).human()
+		if err != nil || !strings.Contains(got, "off") || !strings.Contains(got, "personalizada") ||
+			!strings.Contains(got, "operacional") || //nolint:misspell // pt-BR catalog text
+			!strings.Contains(got, "active") {
+			t.Fatalf("sources = %q, %v", got, err)
+		}
+		results := marketplaceRefreshBundle(MarketplaceRefreshRecord{
+			Sources: []contract.MarketplaceRefreshSourcePayload{{
+				Source: "failed", Outcome: "failed", EntryCount: 2048, Stale: true, ErrorClass: "network",
+			}},
+		})
+		got, err = results.human()
+		if err != nil || !strings.Contains(got, "failed") || !strings.Contains(got, "falhou") ||
+			!strings.Contains(got, "2.048") || !strings.Contains(got, "network") {
+			t.Fatalf("refresh = %q, %v", got, err)
+		}
+		toon, err := results.toon()
+		if err != nil || !strings.Contains(toon, "failed,failed,2048,true,network") {
+			t.Fatalf("refresh TOON = %q, %v", toon, err)
+		}
+	})
+}

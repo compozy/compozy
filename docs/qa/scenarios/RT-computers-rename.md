@@ -5,7 +5,7 @@ title: Rename devices and computers on the account
 persona: Iris
 journey: J-operate-remote-computers
 expected: Device and computer renames reach Compozy Cloud first, persist locally and across restarts, follow the own-device rule, keep the hosted hostname, and never rename the other kind of object.
-entry_points: compozy account devices list|rename; compozy computer rename; PATCH /api/account/devices/{id}; PATCH /api/computers/{id}; PATCH /api/remote; compozy__account_device_list; compozy__account_device_rename; compozy__computer_rename; Settings → Account → Devices; Settings → Computers
+entry_points: compozy account devices list|rename; compozy computer rename; PATCH /api/account/devices/{id}; PATCH /api/computers/{id}; PATCH /api/remote; GET /api/computers/stream; compozy__account_device_list; compozy__account_device_rename; compozy__computer_rename; Settings → Account → Devices; Settings → Computers
 qa_status: pending
 ---
 
@@ -19,5 +19,16 @@ qa_status: pending
 8. On an unlinked installation, run `compozy computer rename local "Nope"`. Confirm `remote_not_linked`.
 
 9. In the Web, rename a device from Settings → Account → Devices and this computer from Settings → Computers → This computer → Computer name. Confirm the toasts, the inline error for a refused name, and that the hosted browser on a phone shows the new names after a refresh.
+10. Open the Web app of the controller on its local address and watch its network requests. Confirm that
+    `/api/computers/stream` answers with status 101 and stays open as a WebSocket. Rename a linked computer
+    from the CLI. Confirm one `computer.changed` message and the new name without a refresh.
+    - Drop the connection after that message. Rename the computer again and restore the connection. Confirm that
+      the next request has `last_event_id` and that the second change arrives.
+    - Send an unknown value in `last_event_id`. Expect `stream_reset`, as with `Last-Event-ID` and `after_sequence`.
+    - Read the stream with an SSE client. Confirm the same events.
+    - Open the app on its hosted address. Confirm that this stream does not use a WebSocket there.
 
 Record command output, redacted IDs, and timestamps in the QA report.
+
+In Settings → Computers, the accessible name of the button in the Computer name row is "Rename
+Computer name": the action first, then the row.

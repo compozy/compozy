@@ -5,17 +5,23 @@
 // UT-058 (agent editor half), UT-096 and the check-in source rows and Add source dialog
 // (UT-070 to UT-076).
 // HTTP is the mocked boundary; the router blocker has no router here, so it is stubbed.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactElement } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@compozy/ui";
+
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { createDeferred } from "@/test/event-recorder";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import {
+  settingsAutomationSectionFixture,
   settingsGeneralSectionFixture,
   settingsProvidersCollectionFixture,
 } from "@/systems/settings/mocks";
@@ -41,6 +47,9 @@ import type {
   AgentPayload,
   AgentSoulPayload,
 } from "../../types";
+import { CheckInBudgetCard } from "../agent-editors/check-in-budget-card";
+import { CheckInAdvancedPermissions } from "../agent-editors/check-in-changes";
+import { ScheduleRequiredReadsList } from "../agent-editors/check-in-schedule-required-reads";
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
 import { AgentMemoryEditor } from "../agent-editors/agent-memory-editor";
 import { AgentPermissionsEditor } from "../agent-editors/agent-permissions-editor";
@@ -49,10 +58,12 @@ import {
   type AgentEditorProps,
 } from "../agent-editors/agent-what-it-does-editor";
 
+const navigateMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@tanstack/react-router", async importOriginal => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useBlocker: () => ({ status: "idle", proceed: undefined, reset: undefined }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
 }));
 
 // The editors also read shell data: projects, tools, sessions, providers, models and Settings.
@@ -66,7 +77,13 @@ const shellHandlers = [
   compozyApiMock.get("/api/sessions", () =>
     HttpResponse.json({ sessions: [], page: { has_more: false, limit: 50, total: 0 } })
   ),
+  compozyApiMock.get("/api/automation/jobs", () =>
+    HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } })
+  ),
   compozyApiMock.get("/api/providers", () => HttpResponse.json({ providers: [] })),
+  compozyApiMock.get("/api/settings/automation", () =>
+    HttpResponse.json(settingsAutomationSectionFixture)
+  ),
   compozyApiMock.get("/api/settings/general", () =>
     HttpResponse.json(settingsGeneralSectionFixture)
   ),
@@ -175,7 +192,10 @@ Prefer short status updates.
 `;
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
-beforeEach(() => resetAgentMockState());
+beforeEach(() => {
+  resetAgentMockState();
+  navigateMock.mockReset();
+});
 afterEach(() => {
   cleanup();
   server.resetHandlers();
@@ -189,6 +209,25 @@ describe("Instructions", () => {
     expect(await screen.findByText("Start from an example")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Instructions" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep issues moving" })).toBeTruthy();
+  });
+
+  it("Should add a limit in the interface language and hide one saved in another", async () => {
+    serveSoul(soulPayload({}));
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      renderEditor(<AgentWhatItDoesEditor {...props()} />);
+      expect(await screen.findByRole("button", { name: "Remover Delete files" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Excluir arquivos" })).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Gastar dinheiro" }));
+      expect(screen.getByRole("button", { name: "Remover Gastar dinheiro" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Gastar dinheiro" })).toBeNull();
+    } finally {
+      cleanup();
+      setLocalePreference(previous);
+    }
   });
 
   it("Should offer Use theirs and Keep mine on a conflict, and keep mine on the new digest", async () => {
@@ -306,7 +345,7 @@ describe("Instructions", () => {
     );
     expect(
       await screen.findByText(
-        "An extension owns this agent, so you can read this page but not change it."
+        "An extension owns this agent, so you can read this page but not change it. Duplicate the agent to make changes."
       )
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove Delete files" })).toBeNull();
@@ -419,6 +458,12 @@ describe("Heartbeat", () => {
           created_at: now.toISOString(),
           tool_calls: [],
           tools_status: "enabled",
+          read_evidence: [],
+          unsatisfied_reads: [],
+          sources: [],
+          quiet_reason: "",
+          evidence: "recorded",
+          called_model: true,
         },
       ],
       [{ key: "session:1", summary: "Migrate tokens session is stuck" }]
@@ -436,6 +481,41 @@ describe("Heartbeat", () => {
 
     await user.click(screen.getByRole("button", { name: "Run it for real" }));
     expect(await screen.findByText("Done. It told you in its main chat.")).toBeTruthy();
+  });
+
+  it("Should group today's quiet heartbeats as the daemon counts them", async () => {
+    serveHeartbeat(heartbeatPayload());
+    seedAgentInstanceMock([
+      agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+    ]);
+    const at = new Date().toISOString();
+    server.use(
+      http.get("*/api/agent-instances/quiet-check-ins", () =>
+        HttpResponse.json({
+          agents: [],
+          groups: [
+            {
+              id: "grp-1",
+              agent_instance_id: "inst-1",
+              agent_name: agent.name,
+              reason: "nothing_found",
+              evidence: "recorded",
+              count: 4,
+              first_at: at,
+              last_at: at,
+              sources: [],
+            },
+          ],
+          source_failures: [],
+          history_from: "2026-01-01T00:00:00Z",
+          recorded_total: 4,
+          called_model_total: 0,
+          unknown_total: 0,
+        })
+      )
+    );
+    renderEditor(<AgentCheckInsEditor {...props()} />);
+    expect(await screen.findByRole("button", { name: /Nothing found.*4 heartbeats/ })).toBeTruthy();
   });
 
   it("Should say so plainly when the routes don't answer yet", async () => {
@@ -742,6 +822,64 @@ describe("Heartbeat", () => {
     await user.click(await screen.findByRole("combobox", { name: "Reads" }));
     await user.click(await screen.findByRole("option", { name: option }));
   }
+
+  it("Should translate cadence stops without replacing the selected interval", async () => {
+    serveHeartbeat(sourcesPayload([]));
+    seedCheckingInstance();
+    const previous = getLocalePreference();
+    renderEditor(<AgentCheckInsEditor {...props()} />);
+    // Base UI hides the thumb until it can measure the track. jsdom has no layout.
+    const slider = await screen.findByLabelText("How often", { selector: 'input[type="range"]' });
+    expect(slider).toHaveRole("slider");
+    expect(slider).toHaveValue("2"); // The fixture selects the 30-minute stop.
+    expect(screen.getByText("4 hr")).toBeInTheDocument();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByLabelText("Frequência", { selector: 'input[type="range"]' })).toBe(slider);
+      expect(slider).toHaveRole("slider");
+      expect(slider).toHaveValue("2");
+      expect(screen.getByText("4 h")).toBeInTheDocument();
+      expect(screen.queryByText("4 hr")).toBeNull();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
+  it("Should keep a source draft and third-party titles when the GitHub labels change language", async () => {
+    serveHeartbeat(sourcesPayload([]));
+    serveSourceCatalog({
+      kinds: [ISSUES_KIND, { extension: "vendor", kind: "vendor/issues", title: "Vendor issues" }],
+    });
+    seedCheckingInstance();
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    renderEditor(<AgentCheckInsEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Add source" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await pickReads(user, "New GitHub issues");
+    const repo = dialog.getByLabelText("Repo");
+    await user.type(repo, "compozy/compozy");
+
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(await dialog.findByLabelText("Repositório")).toBe(repo);
+      expect(repo).toHaveValue("compozy/compozy");
+      const select = dialog.getByRole("combobox", { name: "Lê" });
+      expect(select).toHaveTextContent("Novas issues do GitHub");
+      await user.click(select);
+      expect(await screen.findByRole("option", { name: "Vendor issues" })).toBeVisible();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
 
   it("Should add a kind with its string, list and duration settings, checked before saving [UT-072]", async () => {
     serveHeartbeat(sourcesPayload([]));
@@ -1398,6 +1536,7 @@ describe("Heartbeat", () => {
       const user = userEvent.setup();
       renderEditor(<AgentCheckInsEditor {...props()} />);
 
+      await user.click(await screen.findByRole("button", { name: "Advanced permissions" }));
       expect(await screen.findByText("Nothing, reads only")).toBeTruthy();
       await user.click(await screen.findByRole("switch", { name: "Add a label · github" }));
       await user.click(screen.getByRole("button", { name: "Save" }));
@@ -1420,6 +1559,7 @@ describe("Heartbeat", () => {
       const user = userEvent.setup();
       renderEditor(<AgentCheckInsEditor {...props()} />);
 
+      await user.click(await screen.findByRole("button", { name: "Advanced permissions" }));
       await user.click(await screen.findByRole("button", { name: "Add action" }));
       await user.type(screen.getByLabelText("Title"), "Triage new issues");
       await user.type(screen.getByLabelText("Instructions"), "Label each new issue.");
@@ -1477,6 +1617,503 @@ describe("Heartbeat", () => {
         await waitFor(() => expect(approvals).toEqual([{ sha256: "sha-old" }]));
       }
     );
+
+    it("Should declutter check-in write/action prose into HelpTips without nesting HelpTip inside label, and collapse CheckInAdvancedPermissions by default", async () => {
+      serveHeartbeat(heartbeatPayload({ authority: NONE }));
+      const user = userEvent.setup();
+      const { container, unmount } = renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const advancedToggle = await screen.findByRole("button", { name: "Advanced permissions" });
+      expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(advancedToggle);
+      expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+      expect(await screen.findByRole("button", { name: "About what it can change" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "About check-in actions" })).toBeVisible();
+      expect(screen.queryByText(/Check-ins run unattended\./)).toBeNull();
+      expect(screen.queryByText(/What a check-in can propose doing\./)).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Add action" }));
+      expect(screen.getByRole("button", { name: "About running without asking" })).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Do it without asking me" })).toBeVisible();
+      expect(
+        screen.queryByText(/Runs in the agent's main session with its own permissions\./)
+      ).toBeNull();
+      expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
+      unmount();
+
+      const emptyModel = {
+        settings: { authority: { writes: [], actions: [] } },
+        authority: { writeTools: [], toolsState: "ready", writeWarnings: [] },
+        document: { form: { authority: { writes: [], actions: [] } }, setForm: vi.fn() },
+      } as unknown as Parameters<typeof CheckInAdvancedPermissions>[0]["model"];
+      const advanced = render(<CheckInAdvancedPermissions disabled={false} model={emptyModel} />);
+      const toggle = advanced.getByRole("button", { name: "Advanced permissions" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(advanced.getByText("Nothing, reads only")).toBeVisible();
+      expect(advanced.container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
+    });
+  });
+
+  describe("IT-008 schedules, active days, paired daily budget, read preview and remediation", () => {
+    it("Should edit active days and active hours via ActiveDaysPicker and TimePicker with zero native time inputs [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const bodies: string[] = [];
+      server.use(
+        http.put("*/api/agents/:name/heartbeat", async ({ request }) => {
+          const { body } = (await request.json()) as { body: string };
+          bodies.push(body);
+          return HttpResponse.json({ heartbeat: heartbeatPayload({ digest: "beat-2" }) });
+        })
+      );
+      const user = userEvent.setup();
+      const { container } = renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByTestId("check-ins-active-days-picker")).toBeInTheDocument();
+      expect(screen.getByTestId("check-ins-start-time-picker")).toBeInTheDocument();
+      expect(screen.getByTestId("check-ins-end-time-picker")).toBeInTheDocument();
+      expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
+
+      await user.click(
+        within(screen.getByTestId("check-ins-active-days-picker")).getByRole("button", {
+          name: "Weekdays",
+        })
+      );
+      await user.click(screen.getByTestId("check-ins-start-time-picker"));
+      await user.click(screen.getByRole("button", { name: "09" }));
+      await user.click(screen.getByRole("button", { name: "Done" }));
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toContain("active_days: [mon, tue, wed, thu, fri]");
+      expect(bodies[0]).toContain('start: "09:00"');
+    });
+
+    it("Should preserve unchanged token/USD caps on partial daily budget edits, show one canonical Alert for unpriced holds, and surface 409 uncertain history [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({
+          agent_name: agent.name,
+          state: "paused",
+          pause_reason: "daily_budget",
+          daily_budget: { usd: 5, tokens: 250000 },
+          daily_budget_usage: {
+            day: "2026-10-07",
+            tokens: 180000,
+            known_usd: "4.60",
+            has_unpriced_usage: true,
+          },
+          last_wake_at: new Date().toISOString(),
+        }),
+      ]);
+      const patches: unknown[] = [];
+      let failConflict = false;
+      server.use(
+        http.patch("*/api/agent-instances/:id", async ({ request }) => {
+          const payload = (await request.json()) as Record<string, unknown>;
+          patches.push(payload);
+          if (failConflict) {
+            return HttpResponse.json(
+              { error: "Earlier usage rows from today are uncertain." },
+              { status: 409 }
+            );
+          }
+          const rawBudget = payload.daily_budget as
+            | { usd?: number | null; tokens?: number | null }
+            | null
+            | undefined;
+          const normalizedBudget =
+            rawBudget && (typeof rawBudget.usd === "number" || typeof rawBudget.tokens === "number")
+              ? {
+                  ...(typeof rawBudget.usd === "number" ? { usd: rawBudget.usd } : {}),
+                  ...(typeof rawBudget.tokens === "number" ? { tokens: rawBudget.tokens } : {}),
+                }
+              : undefined;
+          const updatedInstance = agentInstanceFixture({
+            agent_name: agent.name,
+            daily_budget: normalizedBudget,
+          });
+          seedAgentInstanceMock([updatedInstance]);
+          return HttpResponse.json({
+            instance: updatedInstance,
+          });
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByTestId("daily-budget-card")).toBeInTheDocument();
+      // Single canonical Alert for unpriced/budget pause (right rail meter never duplicates Alert).
+      expect(screen.getAllByTestId("budget-hold-alert")).toHaveLength(1);
+      expect(screen.getByTestId("budget-hold-alert")).toHaveTextContent(
+        "unpriced model usage under a USD cap"
+      );
+
+      // Switching USD preset preserves existing token cap.
+      await user.click(screen.getByRole("button", { name: "$10/day" }));
+      await user.click(screen.getByRole("button", { name: "Save budget" }));
+      await waitFor(() => expect(patches).toHaveLength(1));
+      expect(patches[0]).toEqual({ daily_budget: { usd: 10, tokens: 250000 } });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save budget" })).toBeDisabled()
+      );
+
+      // Remove all caps clears both dimensions together.
+      await user.click(screen.getByRole("button", { name: "Remove all caps" }));
+      await waitFor(() => expect(patches).toHaveLength(2));
+      expect(patches[1]).toEqual({ daily_budget: { usd: null, tokens: null } });
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Remove all caps" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "$5/day" })).toBeEnabled();
+      });
+
+      // 409 uncertain history renders dedicated conflict Alert without breaking state.
+      failConflict = true;
+      await user.click(screen.getByRole("button", { name: "$5/day" }));
+      await user.click(screen.getByRole("button", { name: "Save budget" }));
+      expect(await screen.findByTestId("budget-conflict-alert")).toHaveTextContent(
+        "Earlier usage rows from today are uncertain."
+      );
+    });
+
+    it.each([
+      ["en", "$10/day", "Save budget", "Saved daily budget: $10.00/day · 250,000 tokens/day"],
+      [
+        "pt-BR",
+        "US$ 10/dia",
+        "Salvar orçamento",
+        "Orçamento diário salvo: US$ 10,00/dia · 250.000 tokens/dia",
+      ],
+    ] as const)("Should confirm a saved budget in %s", async (locale, preset, save, message) => {
+      const success = vi.spyOn(toast, "success");
+      const user = userEvent.setup();
+      render(
+        <LocaleProvider locale={locale}>
+          <CheckInBudgetCard
+            instance={agentInstanceFixture({ daily_budget: { usd: 5, tokens: 250000 } })}
+            onSave={async () => undefined}
+            readOnly={false}
+            saving={false}
+          />
+        </LocaleProvider>
+      );
+      await user.click(screen.getByRole("button", { name: preset }));
+      await user.click(screen.getByRole("button", { name: save }));
+
+      await waitFor(() => expect(success).toHaveBeenCalledOnce());
+      expect(String(success.mock.calls[0]?.[0]).replace(/\s/g, " ")).toBe(message);
+      success.mockRestore();
+    });
+
+    it("Should run isolated Preview read showing read_evidence, unsatisfied_reads, preview_summary, preview_proposals and Zero writes [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const checkPayloads: unknown[] = [];
+      server.use(
+        http.post("*/api/agent-instances/:id/check", async ({ request }) => {
+          const body = await request.json();
+          checkPayloads.push(body);
+          return HttpResponse.json({ gate: "would_run", occurrence_id: "occ-preview-1" });
+        }),
+        http.get("*/api/agent-instances/:id/occurrences/occ-preview-1", () =>
+          HttpResponse.json({
+            state: "finished",
+            result: "incomplete_read",
+            read_status: "incomplete_read",
+            read_evidence: [
+              {
+                read_id: "gcal-today",
+                tool_id: "mcp__gcal__list_events",
+                resource_ref: "primary calendar",
+                summary: "4 events today",
+                complete: true,
+                call_seq: 1,
+                baseline_ref: "2026-10-07T08:00:00Z",
+              },
+            ],
+            unsatisfied_reads: [
+              { read_id: "ana-thread", reason: "gmail read returned paginated partial page" },
+            ],
+            preview_summary: {
+              title: "Morning brief (draft)",
+              body: "4 meetings on primary calendar; Gmail thread incomplete.",
+            },
+            preview_proposals: [
+              {
+                title: "Send reminder",
+                body: "Follow up once Gmail completes.",
+              },
+            ],
+            tool_calls: [
+              {
+                seq: 1,
+                tool_id: "mcp__gcal__list_events",
+                mcp_server: "gcal",
+                access: "read",
+                decision: "allowed",
+                outcome: "ok",
+                duration_ms: 140,
+                matched_read_ids: ["gcal-today"],
+              },
+            ],
+          })
+        )
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const verifyCard = await screen.findByTestId("test-and-verify-card");
+      expect(verifyCard).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Preview read" }));
+
+      const result = await screen.findByTestId("preview-read-result");
+      expect(checkPayloads).toEqual([{ mode: "read_preview" }]);
+      expect(result).toHaveTextContent("Zero writes");
+      expect(result).toHaveTextContent("Incomplete read");
+      expect(result).toHaveTextContent("primary calendar");
+      expect(result).toHaveTextContent("4 events today");
+      expect(screen.getByTestId("preview-incomplete-read-alert")).toHaveTextContent("ana-thread");
+      expect(screen.getByTestId("preview-read-summary")).toHaveTextContent("Morning brief (draft)");
+      expect(screen.getByTestId("preview-read-proposals")).toHaveTextContent("Send reminder");
+    });
+
+    it("Should render triage_remediation Alert naming current and suggested providers and navigate to runtime settings [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({
+          agent_name: agent.name,
+          workspace_id: "",
+          scope: "@user",
+          triage_remediation: {
+            code: "triage_unsupported",
+            current_provider: "cursor",
+            suggested_providers: ["claude", "codex"],
+          },
+          last_wake_at: new Date().toISOString(),
+        }),
+      ]);
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const banner = await screen.findByTestId("triage-remediation-banner");
+      expect(banner).toHaveTextContent("Cursor cannot run read-only background check-ins");
+      expect(banner).toHaveTextContent("Claude, Codex");
+
+      // User-scoped instance collapses Workspace health checks by default.
+      expect(screen.getByTestId("workspace-health-checks-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      );
+
+      await user.click(within(banner).getByRole("button", { name: "Open runtime settings" }));
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/agents/$name",
+        params: { name: agent.name },
+        search: {},
+      });
+    });
+
+    it("Should select built-in tools by localized title and save the tool ID", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const tool = (tool_id: string, title: string) => ({
+        tool_id,
+        title,
+        backend: "extension",
+        access: "read",
+        check_in_writable: false,
+      });
+      const read = {
+        id: "read-1",
+        tool: "ext__open_design__lint_artifact",
+        require_complete: true,
+      };
+      const list = (
+        <ScheduleRequiredReadsList
+          reads={[read]}
+          readTools={[
+            tool(read.tool, "Lint design artifact"),
+            tool("ext__spec_cycle__panel_read", "Read Spec Cycle panel"),
+            tool("ext__vendor__panel_read", "Vendor panel"),
+          ]}
+          disabled={false}
+          onChange={onChange}
+        />
+      );
+      const view = render(<LocaleProvider locale="en">{list}</LocaleProvider>);
+      const select = screen.getByRole("combobox", { name: "Read tool" });
+      expect(select).toHaveTextContent("Lint design artifact");
+      view.rerender(<LocaleProvider locale="pt-BR">{list}</LocaleProvider>);
+      expect(select).toHaveTextContent("Verificar o artefato de design");
+      expect(onChange).not.toHaveBeenCalled();
+      await user.click(select);
+      expect(await screen.findByRole("option", { name: "Vendor panel" })).toBeVisible();
+      await user.click(screen.getByRole("option", { name: "Ler painel do Spec Cycle" }));
+      expect(onChange).toHaveBeenCalledWith([{ ...read, tool: "ext__spec_cycle__panel_read" }]);
+    });
+
+    it("Should wait for the schedules and read one without a zone in the automation zone [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      let answer = () => {};
+      const held = new Promise<void>(resolve => {
+        answer = resolve;
+      });
+      server.use(
+        compozyApiMock.get("/api/settings/automation", () =>
+          HttpResponse.json({
+            ...settingsAutomationSectionFixture,
+            config: { ...settingsAutomationSectionFixture.config, timezone: "Asia/Kolkata" },
+          })
+        ),
+        http.get("*/api/automation/jobs", async () => {
+          await held;
+          return HttpResponse.json({
+            jobs: [
+              {
+                id: "job-inherits",
+                name: "Morning calendar brief",
+                enabled: true,
+                source: "dynamic",
+                scope: "workspace",
+                workspace_id: "ws-compozy",
+                target_kind: "agent_instance",
+                agent_name: agent.name,
+                schedule: { mode: "cron", expr: "0 8 * * 1-5" },
+                prompt: "Summarize today's meetings.",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+            ],
+            page: { has_more: false, limit: 50, total: 1 },
+          });
+        })
+      );
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByText("Loading schedules")).toBeInTheDocument();
+      expect(screen.queryByText("No schedules yet")).toBeNull();
+      answer();
+
+      const row = await screen.findByTestId("check-in-schedule-row-job-inherits");
+      await waitFor(() => expect(row).toHaveTextContent("08:00 · Asia/Kolkata"));
+      expect(screen.queryByText("Loading schedules")).toBeNull();
+    });
+
+    it("Should say that there are no schedules only after the read, and offer one action", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const read = createDeferred<void>();
+      server.use(
+        http.get("*/api/automation/jobs", async () => {
+          await read.promise;
+          return HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } });
+        })
+      );
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByText("Loading schedules")).toBeInTheDocument();
+      expect(screen.queryByText("No schedules yet")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add schedule" })).toBeNull();
+
+      read.resolve();
+      expect(await screen.findByText("No schedules yet")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Add schedule" })).toBeEnabled();
+      expect(screen.queryByText("Loading schedules")).toBeNull();
+    });
+
+    it("Should list scheduled agent_instance jobs with last_read_status and create a schedule from CheckInScheduleModal [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const createdJobs: unknown[] = [];
+      server.use(
+        http.get("*/api/automation/jobs", () =>
+          HttpResponse.json({
+            jobs: [
+              {
+                id: "job-morning",
+                name: "Morning calendar brief",
+                enabled: true,
+                source: "dynamic",
+                scope: "workspace",
+                workspace_id: "ws-compozy",
+                target_kind: "agent_instance",
+                agent_name: agent.name,
+                schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+                delivery_mode: "report_always",
+                respect_quiet_window: false,
+                last_read_status: "incomplete_read",
+                prompt: "Summarize today's meetings.",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+            ],
+            page: { has_more: false, limit: 50, total: 1 },
+          })
+        ),
+        http.post("*/api/automation/jobs", async ({ request }) => {
+          const payload = await request.json();
+          createdJobs.push(payload);
+          return HttpResponse.json(
+            {
+              job: {
+                id: "job-new",
+                enabled: true,
+                source: "dynamic",
+                created_at: "2026-10-07T00:00:00Z",
+                updated_at: "2026-10-07T00:00:00Z",
+                ...(payload as Record<string, unknown>),
+              },
+            },
+            { status: 201 }
+          );
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const row = await screen.findByTestId("check-in-schedule-row-job-morning");
+      expect(row).toHaveTextContent("Morning calendar brief");
+      expect(screen.getByTestId("check-in-schedule-status-job-morning")).toHaveTextContent(
+        "Incomplete read"
+      );
+
+      await user.click(
+        within(screen.getByTestId("active-schedules-card")).getByRole("button", {
+          name: "Add schedule",
+        })
+      );
+      const modal = await screen.findByTestId("check-in-schedule-modal");
+      await user.type(within(modal).getByLabelText("Name"), "Ana reply watch");
+      await user.click(within(modal).getByRole("button", { name: "Add read" }));
+      await user.clear(within(modal).getByLabelText("Read ID"));
+      await user.type(within(modal).getByLabelText("Read ID"), "ana-thread");
+      await user.type(within(modal).getByLabelText("Read tool"), "mcp__gmail__get_thread");
+      await user.click(within(modal).getByRole("button", { name: "Save schedule" }));
+
+      await waitFor(() => expect(createdJobs).toHaveLength(1));
+      expect(createdJobs[0]).toMatchObject({
+        name: "Ana reply watch",
+        agent_name: agent.name,
+        target_kind: "agent_instance",
+        target_instance_scope: "ws-compozy",
+        required_reads: [
+          { id: "ana-thread", tool: "mcp__gmail__get_thread", require_complete: true },
+        ],
+      });
+    });
   });
 });
 
@@ -1501,6 +2138,27 @@ describe("Memory", () => {
     await user.click(screen.getByRole("button", { name: "Go back to Version 1" }));
     expect(await screen.findByText("Old note")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/Learned in compozy/)).toBeNull());
+  });
+
+  it("Should say why it could not go back to a version, and keep the notes on screen", async () => {
+    seedAgentMemoryMock("Old note\n", MEMORY);
+    server.use(
+      http.post("*/api/agents/:name/memory/rollback", () =>
+        HttpResponse.json({ error: "Revision not found" }, { status: 404 })
+      )
+    );
+    const failure = vi.spyOn(toast, "error");
+    const user = userEvent.setup();
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Go back to Version 1" }));
+
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledWith("Couldn't restore MEMORY.md", {
+        description: "Revision not found",
+      })
+    );
+    expect(screen.getByText(/Learned in compozy/)).toBeInTheDocument();
+    failure.mockRestore();
   });
 
   it("Should show the conflict with the reread content, and keep mine on the new digest", async () => {
@@ -1573,6 +2231,25 @@ describe("Memory", () => {
     seedAgentMemoryMock(MEMORY);
     renderEditor(<AgentMemoryEditor {...props({ readOnly: true })} />);
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeTruthy();
+  });
+
+  it("Should move rule protection prose into HelpTip beside Rule badge and kind selector without nesting inside label", async () => {
+    seedAgentMemoryMock(`- [rule] Ask before deploying.\n${MEMORY}`);
+    const user = userEvent.setup();
+    const { container } = renderEditor(<AgentMemoryEditor {...props()} />);
+    expect(await screen.findByText("Ask before deploying.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "About protected rules" })).toBeVisible();
+    expect(
+      screen.queryByText(/Always-on agents can read a rule but cannot change or delete it\./)
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Add a note" }));
+    await user.click(screen.getByRole("button", { name: "Rule" }));
+    expect(screen.getByRole("button", { name: "About rules" })).toBeVisible();
+    expect(
+      screen.queryByText(/Always-on agents can read a rule but cannot change or delete it\./)
+    ).toBeNull();
+    expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
   });
 });
 
@@ -1813,8 +2490,41 @@ describe("Permissions", () => {
     const owned: AgentPayload = { ...alwaysOn, package_owned: true };
     serveAgent(owned);
     renderEditor(<AgentPermissionsEditor {...props({ agent: owned, readOnly: true })} />);
-    expect(await screen.findByTestId("agent-permissions-read-only")).toBeTruthy();
+    expect(await screen.findByTestId("agent-read-only-notice")).toHaveTextContent(
+      "Duplicate the agent to make changes."
+    );
     expect(screen.getByTestId("agent-permissions-level-deny-all")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Add an exception" })).toBeNull();
+  });
+
+  it("Should declutter permission prose into HelpTips, show only the selected mode summary, and never nest HelpTip inside label", async () => {
+    const withRule: AgentPayload = {
+      ...alwaysOn,
+      permission_rules: [{ kind: "edit", path: "docs/**", decision: "allow" }],
+    };
+    serveAgent(withRule);
+    const { container } = renderEditor(<AgentPermissionsEditor {...props({ agent: withRule })} />);
+
+    expect(
+      await screen.findByRole("button", { name: "About what can it do on its own" })
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "About whose requests can it answer" })
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "About exceptions" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "About path patterns" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About exception precedence" })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/It can edit files, so it can also change its own definition\./)
+    ).toBeNull();
+    expect(screen.queryByText(/Child sessions don't inherit any of this\./)).toBeNull();
+    // Unselected permission levels omit permanent description prose; selected mode keeps its summary.
+    expect(screen.getByTestId("agent-permissions-level-approve-edits")).toHaveTextContent(
+      /Edits files/i
+    );
+    expect(screen.getByTestId("agent-permissions-level-deny-all")).toHaveTextContent(
+      /^Ask before every action$/
+    );
+    expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
   });
 });

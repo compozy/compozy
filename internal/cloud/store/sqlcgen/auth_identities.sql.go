@@ -62,7 +62,7 @@ func (q *Queries) HasDeletedAuthAccount(ctx context.Context, accountID string) (
 const insertAuthAccount = `-- name: InsertAuthAccount :one
 INSERT INTO accounts (id, email, name, first_sign_in_provider, created_at)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (email) DO NOTHING RETURNING id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at
+ON CONFLICT (email) DO NOTHING RETURNING id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at, locale
 `
 
 type InsertAuthAccountParams struct {
@@ -101,12 +101,13 @@ func (q *Queries) InsertAuthAccount(ctx context.Context, arg InsertAuthAccountPa
 		&i.ContactRetryAt,
 		&i.ActivatedAt,
 		&i.ProEndedAt,
+		&i.Locale,
 	)
 	return i, err
 }
 
 const lockAuthAccount = `-- name: LockAuthAccount :one
-SELECT id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at FROM accounts WHERE id = $1 FOR UPDATE
+SELECT id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at, locale FROM accounts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAuthAccount(ctx context.Context, id string) (Account, error) {
@@ -131,12 +132,13 @@ func (q *Queries) LockAuthAccount(ctx context.Context, id string) (Account, erro
 		&i.ContactRetryAt,
 		&i.ActivatedAt,
 		&i.ProEndedAt,
+		&i.Locale,
 	)
 	return i, err
 }
 
 const lockAuthAccountByEmail = `-- name: LockAuthAccountByEmail :one
-SELECT id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at FROM accounts WHERE email = $1 FOR UPDATE
+SELECT id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at, locale FROM accounts WHERE email = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAuthAccountByEmail(ctx context.Context, email string) (Account, error) {
@@ -161,6 +163,7 @@ func (q *Queries) LockAuthAccountByEmail(ctx context.Context, email string) (Acc
 		&i.ContactRetryAt,
 		&i.ActivatedAt,
 		&i.ProEndedAt,
+		&i.Locale,
 	)
 	return i, err
 }
@@ -195,20 +198,27 @@ func (q *Queries) RecordSignInIdentity(ctx context.Context, arg RecordSignInIden
 	return account_id, err
 }
 
-const updateAuthAccountEmail = `-- name: UpdateAuthAccountEmail :exec
+const updateAuthAccountProfile = `-- name: UpdateAuthAccountProfile :exec
 UPDATE accounts
-SET email = $1, contact_retry_at = CASE
-    WHEN marketing_opt_in THEN $2::timestamptz ELSE contact_retry_at END
-WHERE id = $3
+SET email = $1, locale = $2,
+    contact_retry_at = CASE WHEN marketing_opt_in AND email <> $1
+        THEN $3::timestamptz ELSE contact_retry_at END
+WHERE id = $4
 `
 
-type UpdateAuthAccountEmailParams struct {
-	Email string
-	AsOf  pgtype.Timestamptz
-	ID    string
+type UpdateAuthAccountProfileParams struct {
+	Email  string
+	Locale pgtype.Text
+	AsOf   pgtype.Timestamptz
+	ID     string
 }
 
-func (q *Queries) UpdateAuthAccountEmail(ctx context.Context, arg UpdateAuthAccountEmailParams) error {
-	_, err := q.db.Exec(ctx, updateAuthAccountEmail, arg.Email, arg.AsOf, arg.ID)
+func (q *Queries) UpdateAuthAccountProfile(ctx context.Context, arg UpdateAuthAccountProfileParams) error {
+	_, err := q.db.Exec(ctx, updateAuthAccountProfile,
+		arg.Email,
+		arg.Locale,
+		arg.AsOf,
+		arg.ID,
+	)
 	return err
 }

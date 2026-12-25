@@ -66,6 +66,10 @@ type stubClient struct {
 	getSessionUsageTurnsFn        func(context.Context, string) (contract.SessionUsageTurnsResponse, error)
 	searchSessionTranscriptFn     func(context.Context, string, transcript.SearchQuery) (contract.SessionTranscriptSearchResponse, error)
 	getSessionOutlineFn           func(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
+	getSessionTraceFn             func(context.Context, string, transcript.TraceQuery) (contract.SessionTraceResponse, error)
+	searchSessionsFn              func(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error)
+	getSessionSearchIndexFn       func(context.Context) (contract.SessionSearchIndexStatus, error)
+	rebuildSessionSearchIndexFn   func(context.Context) (contract.SessionSearchIndexStatus, error)
 	statusFn                      func(context.Context) (StatusRecord, error)
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
@@ -86,6 +90,10 @@ type stubClient struct {
 		context.Context,
 		UpdateSettingsProviderUsageRequest,
 		string,
+	) (SettingsMutationRecord, error)
+	updateSettingsProviderAdaptersFn func(
+		context.Context,
+		UpdateSettingsProviderAdaptersRequest,
 	) (SettingsMutationRecord, error)
 	reloadSettingsFn           func(context.Context) (SettingsMutationRecord, error)
 	listSettingsApplyRecordsFn func(context.Context, SettingsApplyHistoryQuery) (SettingsApplyHistoryRecord, error)
@@ -173,7 +181,7 @@ type stubClient struct {
 	) (contract.SessionArchiveStoppedResponse, error)
 	resumeSessionFromLaterFn         func(context.Context, string, bool) (SessionRecord, error)
 	markSessionSeenFn                func(context.Context, string) (SessionRecord, error)
-	setSessionPinnedFn               func(context.Context, string, bool) (SessionRecord, error)
+	setSessionPinnedFn               func(context.Context, string, string, bool) (SessionRecord, error)
 	renameSessionFn                  func(context.Context, string, RenameSessionRequest) (SessionRecord, error)
 	setSessionParentFn               func(context.Context, string, SetSessionParentRequest) (SessionRecord, error)
 	clearSessionParentFn             func(context.Context, string) (SessionRecord, error)
@@ -738,6 +746,16 @@ func (s *stubClient) UpdateSettingsProviderUsage(
 		return s.updateSettingsProviderUsageFn(ctx, request, collectionProfile)
 	}
 	return SettingsMutationRecord{}, errors.New("unexpected UpdateSettingsProviderUsage call")
+}
+
+func (s *stubClient) UpdateSettingsProviderAdapters(
+	ctx context.Context,
+	request UpdateSettingsProviderAdaptersRequest,
+) (SettingsMutationRecord, error) {
+	if s.updateSettingsProviderAdaptersFn != nil {
+		return s.updateSettingsProviderAdaptersFn(ctx, request)
+	}
+	return SettingsMutationRecord{}, errors.New("unexpected UpdateSettingsProviderAdapters call")
 }
 
 func (s *stubClient) UpdateSettingsShell(
@@ -1458,9 +1476,9 @@ func (s *stubClient) ResumeSessionFromLater(ctx context.Context, id string, with
 	return SessionRecord{}, errors.New("unexpected ResumeSessionFromLater call")
 }
 
-func (s *stubClient) SetSessionPinned(ctx context.Context, id string, pinned bool) (SessionRecord, error) {
+func (s *stubClient) SetSessionPinned(ctx context.Context, workspace, id string, pinned bool) (SessionRecord, error) {
 	if s.setSessionPinnedFn != nil {
-		return s.setSessionPinnedFn(ctx, id, pinned)
+		return s.setSessionPinnedFn(ctx, workspace, id, pinned)
 	}
 	return SessionRecord{}, errors.New("unexpected SetSessionPinned call")
 }
@@ -3341,6 +3359,14 @@ func mustJSON(t *testing.T, value any) json.RawMessage {
 	return payload
 }
 
+// endStream ends a followed stream after its last event. A stream that only closes starts again.
+func endStream(err error) error {
+	if err != nil {
+		return err
+	}
+	return errStopSSE
+}
+
 func (s *stubClient) SearchSessionTranscript(
 	ctx context.Context,
 	id string,
@@ -3352,6 +3378,16 @@ func (s *stubClient) SearchSessionTranscript(
 	return contract.SessionTranscriptSearchResponse{}, errors.New("unexpected SearchSessionTranscript call")
 }
 
+func (s *stubClient) SearchSessions(
+	ctx context.Context,
+	query SessionSearchAllQuery,
+) (contract.SessionSearchResponse, error) {
+	if s.searchSessionsFn != nil {
+		return s.searchSessionsFn(ctx, query)
+	}
+	return contract.SessionSearchResponse{}, errors.New("unexpected SearchSessions call")
+}
+
 func (s *stubClient) GetSessionOutline(
 	ctx context.Context,
 	id string,
@@ -3360,6 +3396,31 @@ func (s *stubClient) GetSessionOutline(
 		return s.getSessionOutlineFn(ctx, id)
 	}
 	return contract.SessionTranscriptOutlineResponse{}, errors.New("unexpected GetSessionOutline call")
+}
+
+func (s *stubClient) GetSessionTrace(
+	ctx context.Context,
+	id string,
+	query transcript.TraceQuery,
+) (contract.SessionTraceResponse, error) {
+	if s.getSessionTraceFn != nil {
+		return s.getSessionTraceFn(ctx, id, query)
+	}
+	return contract.SessionTraceResponse{}, errors.New("unexpected GetSessionTrace call")
+}
+
+func (s *stubClient) GetSessionSearchIndex(ctx context.Context) (contract.SessionSearchIndexStatus, error) {
+	if s.getSessionSearchIndexFn != nil {
+		return s.getSessionSearchIndexFn(ctx)
+	}
+	return contract.SessionSearchIndexStatus{}, errors.New("unexpected GetSessionSearchIndex call")
+}
+
+func (s *stubClient) RebuildSessionSearchIndex(ctx context.Context) (contract.SessionSearchIndexStatus, error) {
+	if s.rebuildSessionSearchIndexFn != nil {
+		return s.rebuildSessionSearchIndexFn(ctx)
+	}
+	return contract.SessionSearchIndexStatus{}, errors.New("unexpected RebuildSessionSearchIndex call")
 }
 
 func (s *stubClient) ListMarketplaceSources(ctx context.Context) (contract.MarketplaceSourcesResponse, error) {

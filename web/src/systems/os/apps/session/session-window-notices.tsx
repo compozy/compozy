@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -55,6 +57,7 @@ function SessionWindowNoticeContent({
   session,
   sessionId,
 }: SessionWindowNoticeProps) {
+  const locale = useLocale();
   if (session.runtime.status === "recovering") {
     return (
       <SessionRuntimeRecoveryNotice
@@ -77,14 +80,14 @@ function SessionWindowNoticeContent({
       <SessionResumeFailure
         agentName={agentName}
         isRetrying={isForking}
-        message="This session can't continue. Start a new session to keep working — the history stays here."
+        message={m.shell_apps_this_session_cant_continue_start_a_new_session({}, { locale })}
         missingProvider={null}
         onDismiss={() => undefined}
         onRetry={onFork}
-        retryLabel="Restart in a new session"
+        retryLabel={m.shell_apps_restart_in_a_new_session({}, { locale })}
         sessionId={sessionId}
         showDismiss={false}
-        title="Session ended"
+        title={m.shell_apps_session_ended({}, { locale })}
       />
     );
   }

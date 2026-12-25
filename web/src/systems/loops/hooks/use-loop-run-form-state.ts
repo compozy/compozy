@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 
@@ -121,7 +123,10 @@ export const loopRunFormLogic = createStoreLogic<
         return;
       }
       enqueue.effect(() =>
-        notifyUser({ message: errorMessage(event.error, "Dry run failed"), tone: "error" })
+        notifyUser({
+          message: errorMessage(event.error, m.loops_dry_run_failed({}, { locale: getLocale() })),
+          tone: "error",
+        })
       );
       return {
         ...current,
@@ -133,13 +138,15 @@ export const loopRunFormLogic = createStoreLogic<
       if (current.pendingRequest) return;
       const attempt = current.nextAttempt + 1;
       const generation = current.dryRunGeneration + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.dryRunSucceeded({ attempt, generation, plan: result.dry_run ?? null });
-        } catch (error) {
-          trigger.dryRunFailed({ attempt, error });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.dryRunSucceeded({ attempt, generation, plan: result.dry_run ?? null });
+          } catch (error) {
+            trigger.dryRunFailed({ attempt, error });
+          }
+        })();
       });
       return {
         ...current,
@@ -161,7 +168,7 @@ export const loopRunFormLogic = createStoreLogic<
       }
       enqueue.effect(() =>
         notifyUser({
-          message: "Dry run passed — inputs valid, plan rendered",
+          message: m.loops_dry_run_passed_inputs_valid_plan_rendered({}, { locale: getLocale() }),
           tone: "success",
         })
       );
@@ -176,7 +183,10 @@ export const loopRunFormLogic = createStoreLogic<
       }
       enqueue.effect(() =>
         notifyUser({
-          message: errorMessage(event.error, `Failed to run ${event.loopName}`),
+          message: errorMessage(
+            event.error,
+            m.loops_failed_to_run_loopname({ loopName: event.loopName }, { locale: getLocale() })
+          ),
           tone: "error",
         })
       );
@@ -189,20 +199,22 @@ export const loopRunFormLogic = createStoreLogic<
     runRequested: (current, event, enqueue) => {
       if (current.pendingRequest) return;
       const attempt = current.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.runSucceeded({
-            attempt,
-            // The owner the daemon returned, never the one we asked for: an
-            // echoed request would keep saying "default" even if the run was
-            // filed elsewhere, which is the misfile this exists to surface.
-            ownerProfile: event.announceOwner ? result.run?.profile_name : undefined,
-            runId: result.run?.id,
-          });
-        } catch (error) {
-          trigger.runFailed({ attempt, error, loopName: event.loopName });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.runSucceeded({
+              attempt,
+              // The owner the daemon returned, never the one we asked for: an
+              // echoed request would keep saying "default" even if the run was
+              // filed elsewhere, which is the misfile this exists to surface.
+              ownerProfile: event.announceOwner ? result.run?.profile_name : undefined,
+              runId: result.run?.id,
+            });
+          } catch (error) {
+            trigger.runFailed({ attempt, error, loopName: event.loopName });
+          }
+        })();
       });
       return {
         ...current,
@@ -218,11 +230,13 @@ export const loopRunFormLogic = createStoreLogic<
       ) {
         return;
       }
-      const started = event.runId ? `Run started · ${event.runId}` : "Run started";
+      const started = event.runId
+        ? m.loops_run_started_runid({ runId: event.runId }, { locale: getLocale() })
+        : m.loops_run_started({}, { locale: getLocale() });
       enqueue.effect(() =>
         notifyUser({
           message: event.ownerProfile
-            ? `${started}. ${createdInProfileToast(event.ownerProfile)}`
+            ? `${started}. ${createdInProfileToast(event.ownerProfile, getLocale())}`
             : started,
           tone: "success",
         })

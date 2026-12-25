@@ -14,17 +14,21 @@ import (
 )
 
 func (n *hooksNotifier) dispatchAgentEvent(ctx context.Context, sess *session.Session, event any) {
-	sessionCtx := hookSessionContext(sess)
 	hooks, agentEventNotify := n.runtime()
-	if agentEventNotify != nil {
-		if aware, ok := agentEventNotify.(session.AgentEventNotifier); ok {
-			aware.OnAgentEventForSession(ctx, sess, event)
-		} else {
-			agentEventNotify.OnAgentEvent(ctx, sessionCtx.SessionID, event)
-		}
+	aware, sessionAware := agentEventNotify.(session.AgentEventNotifier)
+	dispatchesHook := hooks != nil && agentEventHasHook(event)
+	// Most streamed events are text or usage. Copy the session only for a consumer that reads the copy.
+	var sessionCtx hookspkg.SessionContext
+	if dispatchesHook || (agentEventNotify != nil && !sessionAware) {
+		sessionCtx = hookSessionContext(sess)
 	}
-	if hooks != nil {
-		dispatchACPAgentHookEvent(ctx, n.logger, hooks, sessionCtx, event, n.timestamp())
+	if sessionAware {
+		aware.OnAgentEventForSession(ctx, sess, event)
+	} else if agentEventNotify != nil {
+		agentEventNotify.OnAgentEvent(ctx, sessionCtx.SessionID, event)
+	}
+	if dispatchesHook {
+		dispatchACPAgentHookEvent(sess.HookRunContext(ctx), n.logger, hooks, sessionCtx, event, n.timestamp())
 	}
 }
 
@@ -87,7 +91,7 @@ func hookSessionContext(sess *session.Session) hookspkg.SessionContext {
 		return hookspkg.SessionContext{}
 	}
 
-	return hookSessionInfoContext(sess.Info())
+	return hookSessionInfoContext(sess.IdentityInfo())
 }
 
 func hookSessionInfoContext(info *session.Info) hookspkg.SessionContext {

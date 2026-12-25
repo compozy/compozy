@@ -38,6 +38,16 @@ const LOGO = Buffer.from(
   "base64"
 );
 
+// Reports what a previewed page can use: storage works, the app around it and its API do not.
+const PAGE_SCRIPT = `
+const attempt = action => { try { return action(); } catch { return "blocked"; } };
+const storage = attempt(() => (localStorage.setItem("k", "1"), localStorage.getItem("k") === "1" ? "works" : "lost"));
+const app = attempt(() => (parent.document, "reachable"));
+fetch("/api/workspaces").then(() => "reachable", () => "blocked").then(api => {
+  document.getElementById("out").textContent = \`storage \${storage}, app \${app}, api \${api}\`;
+});
+`;
+
 async function seedProjectFiles(root: string) {
   await mkdir(path.join(root, "web/src"), { recursive: true });
   await mkdir(path.join(root, "docs"), { recursive: true });
@@ -139,7 +149,12 @@ test("E2E-001: a transcript path opens the Files app as a tab at its line", asyn
   await showSessionTab(window);
   await window.page().getByTestId("composer-context-button").click();
   await expect(window.getByTestId("session-inspector")).toBeVisible();
-  await window.page().getByTestId("session-review-toggle").click();
+  await window.getByTestId("session-actions-trigger").click();
+  await window
+    .page()
+    .getByRole("menu", { name: "Session actions" })
+    .getByTestId("session-review-toggle")
+    .click();
   const panel = reviewPanel(window);
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("tab")).toHaveCount(0);
@@ -202,8 +217,10 @@ async function seedReadyWorktree(runtime: BrowserRuntime, workspaceId: string, n
 }
 
 // Invariant: the dock's Files icon (right after Agents) opens one Files window per project on
-// the active project; a Markdown file opens rendered in Preview with Source one click away; its root
-// picker re-roots the tree on a worktree, and a second dock click focuses that same window.
+// the active project; a Markdown file opens rendered in Preview with Source one click
+// away; an HTML file runs as a page that cannot reach the app or its API and follows its
+// stylesheet on disk, and its external links leave it in place; its root picker re-roots the
+// tree on a worktree, and a second dock click focuses that same window.
 // Owner: Files OS app + dock; canonical suite: this file.
 test("E2E-002: the Files dock app browses the active project and switches to a worktree root", async ({
   appPage,
@@ -213,6 +230,16 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
   try {
     await mkdir(path.join(repo.rootDir, "web"), { recursive: true });
     await writeFile(path.join(repo.rootDir, "web/README.md"), "# web\n\nFiles app fixture.\n");
+    await writeFile(
+      path.join(repo.rootDir, "web/page.html"),
+      '<!doctype html><title>Page</title><link rel="stylesheet" href="./page.css"><p id="out">scripts off</p><a href="https://external.invalid/docs">External</a> <a href="./next.html" target="_blank">Next</a><script src="./page.js"></script>\n'
+    );
+    await writeFile(
+      path.join(repo.rootDir, "web/next.html"),
+      "<!doctype html><h1>Next page</h1>\n"
+    );
+    await writeFile(path.join(repo.rootDir, "web/page.js"), PAGE_SCRIPT);
+    await writeFile(path.join(repo.rootDir, "web/page.css"), "#out { color: rgb(1, 2, 3); }\n");
     await completeOnboardingIfPrompted(appPage);
     const workspace = await runtime.resolveWorkspace(repo.rootDir);
     const worktree = await seedReadyWorktree(runtime, workspace.id, "files-app-root");
@@ -228,7 +255,7 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     expect(names[agentsIndex + 1]).toMatch(/^Files/);
 
     const files = await openAppWindow(appPage, "Files", "files");
-    await expect(files.getByTestId("files-root-name")).toContainText(workspace.name);
+    await expect(files.locator('[data-type="item"][data-item-path="web/"]')).toBeVisible();
     // One head row: the Files identity, then the project and root pickers. Only the window's
     // tab names the open file, else the project.
     const windowTitle = files.getByTestId("topbar-title-text");
@@ -241,7 +268,7 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     const expectTabLabel = async (label: string) => {
       await appPage.keyboard.press("ControlOrMeta+K");
       const palette = appPage.getByTestId("os-command-palette");
-      await palette.getByPlaceholder("Search apps, sessions, and actions…").fill(label);
+      await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(label);
       await expect(palette.getByTestId(`os-palette-tab-${filesWindowID}`)).toContainText(label);
       await appPage.keyboard.press("Escape");
       await expect(palette).toBeHidden();
@@ -260,17 +287,56 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     await expectTabLabel("README.md");
     await expect(windowTitle).toHaveText("Files");
 
+    // An HTML file runs with its own scripts, in an origin that reaches neither the app nor its API.
+    await files.locator('[data-type="item"][data-item-path="web/page.html"]').click();
+    // During a swap the next page loads in a second, inert frame.
+    const page = files.getByTestId("file-html-live").frameLocator("iframe:not([inert])");
+    await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
+    // A link that leaves the preview opens its own tab, and the page stays. The app asks first here,
+    // because the click on the page width came just before, and a script can use that click. A link
+    // of the preview that asks for a new tab opens in place.
+    const context = appPage.context();
+    await context.route("https://external.invalid/**", route =>
+      route.fulfill({ contentType: "text/html", body: "<title>External</title>" })
+    );
+    await files.getByTestId("file-html-width-390").click();
+    await page.getByRole("link", { name: "External" }).click();
+    const question = appPage
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: "This page wants to open external.invalid" });
+    const opened = context.waitForEvent("page");
+    await question.getByRole("button", { name: "Open", exact: true }).click();
+    const external = await opened;
+    await expect(external).toHaveURL("https://external.invalid/docs");
+    await external.close();
+    await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
+    await page.getByRole("link", { name: "Next" }).click();
+    await expect(page.getByRole("heading", { name: "Next page" })).toBeVisible();
+    await files.getByTestId("file-html-reload").click();
+    await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
+    await expect
+      .poll(() => page.locator("html").evaluate(root => root.ownerDocument.defaultView?.innerWidth))
+      .toBe(390);
+    // An edit of its stylesheet alone reaches the open page when the operator comes back.
+    await expect(page.locator("#out")).toHaveCSS("color", "rgb(1, 2, 3)");
+    await writeFile(path.join(repo.rootDir, "web/page.css"), "#out { color: rgb(0, 128, 0); }\n");
+    await expect(async () => {
+      await appPage.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.locator("#out")).toHaveCSS("color", "rgb(0, 128, 0)", { timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await files.locator('[data-type="item"][data-item-path="web/README.md"]').click();
+
     await appPage.getByTestId("files-root-picker").click();
     await appPage.getByTestId(`files-root-option-${worktree.id}`).click();
-    await expect(files.getByTestId("files-root-name")).toContainText(worktree.branch);
+    await expect(files.getByTestId("files-root-picker")).toContainText(worktree.name);
     await expectTabLabel("README.md");
 
     await dock.getByRole("button", { name: "Files" }).click();
     await expect(appPage.locator('[data-slot="os-window-surface"][data-app="files"]')).toHaveCount(
       1
     );
-    await expect(appWindow(appPage, "files").getByTestId("files-root-name")).toContainText(
-      worktree.branch
+    await expect(appWindow(appPage, "files").getByTestId("files-root-picker")).toContainText(
+      worktree.name
     );
   } finally {
     await repo.cleanup();

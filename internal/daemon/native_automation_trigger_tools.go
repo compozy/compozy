@@ -50,7 +50,7 @@ func (n *daemonNativeTools) automationTriggersCreate(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	trigger := core.AutomationTriggerFromCreateRequest(input.request())
+	trigger := contract.AutomationTriggerFromCreateRequest(input.request())
 	readScope, err := n.nativeProfileReadScope(ctx, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -98,12 +98,12 @@ func (n *daemonNativeTools) automationTriggersUpdate(
 	var updated automationpkg.Trigger
 	switch current.Source {
 	case automationpkg.JobSourceConfig, automationpkg.JobSourcePackage:
-		if err := core.ValidateAutomationManagedTriggerUpdate(patch); err != nil {
+		if err := contract.ValidateAutomationManagedTriggerUpdate(patch); err != nil {
 			return toolspkg.ToolResult{}, nativeAutomationValidationError(req.ToolID, err)
 		}
 		updated, err = n.automationManager().SetTriggerEnabled(ctx, current.ID, *patch.Enabled)
 	default:
-		next, patchErr := core.ApplyAutomationTriggerPatch(current, patch)
+		next, patchErr := contract.ApplyAutomationTriggerPatch(current, patch)
 		if patchErr != nil {
 			return toolspkg.ToolResult{}, nativeAutomationValidationError(req.ToolID, patchErr)
 		}

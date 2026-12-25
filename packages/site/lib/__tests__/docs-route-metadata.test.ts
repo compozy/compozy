@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 const mockedPageRender = vi.hoisted(() => ({
-  mastheads: [] as Array<{ pageUrl?: string; githubUrl?: string }>,
+  mastheads: [] as Array<{ markdownUrl?: string; githubUrl?: string }>,
   breadcrumbs: [] as Array<{ items: Array<{ name: string; path: string }> }>,
   articles: [] as Array<{ imageUrl: string }>,
 }));
@@ -40,6 +40,8 @@ const mockedDocs = vi.hoisted(() => {
     };
   }
 
+  const command =
+    "## compozy session\n\nSessions\n\n```\ncompozy session [flags]\n```\n\n### Options\n\n```\n  -h, --help   help for session\n```\n";
   const docsPages = [
     {
       slugs: [],
@@ -68,6 +70,43 @@ const mockedDocs = vi.hoisted(() => {
       path: "loops/reference/grammar.mdx",
       title: "Implementation Status",
       description: "Understand the current Loop grammar.",
+    },
+    {
+      slugs: ["sessions"],
+      url: "/docs/sessions",
+      path: "sessions/index.mdx",
+      title: "Sessions",
+      description: "Start, stop and resume agent sessions.",
+    },
+    {
+      slugs: ["cli", "session"],
+      url: "/docs/cli/session",
+      path: "cli/session/index.mdx",
+      title: "compozy session",
+      description: "Manage sessions",
+      source: `${command}\n## Subcommands\n\n| [compozy session list](/docs/cli/session/list) | List sessions |\n`,
+    },
+    {
+      slugs: ["cli", "session", "list"],
+      url: "/docs/cli/session/list",
+      path: "cli/session/list.mdx",
+      title: "compozy session list",
+      description: "List sessions",
+      source: command,
+    },
+    {
+      slugs: ["api"],
+      url: "/docs/api",
+      path: "api/index.mdx",
+      title: "API Reference",
+      description: "Every HTTP and SSE endpoint of the daemon.",
+    },
+    {
+      slugs: ["sdk"],
+      url: "/docs/sdk",
+      path: "sdk/index.mdx",
+      title: "SDK Reference",
+      description: "Typed TypeScript and Go clients.",
     },
     {
       slugs: ["api", "sessions"],
@@ -99,7 +138,7 @@ vi.mock("@/lib/source", () => ({
 }));
 
 vi.mock("@/components/docs/docs-masthead", () => ({
-  DocsMasthead: (props: { actions: { pageUrl?: string; githubUrl?: string } }) => {
+  DocsMasthead: (props: { actions: { markdownUrl?: string; githubUrl?: string } }) => {
     mockedPageRender.mastheads.push(props.actions);
     return null;
   },
@@ -160,7 +199,7 @@ import {
   default as DocsRoutePage,
   generateMetadata as generateDocsMetadata,
   generateStaticParams as generateDocsStaticParams,
-} from "@/app/docs/[[...slug]]/page";
+} from "@/app/[locale]/docs/[[...slug]]/page";
 
 function pageProps(slug: string[]) {
   return {
@@ -176,18 +215,45 @@ describe("docs route metadata", () => {
   });
 
   it("publishes canonical docs metadata from docs frontmatter", async () => {
+    const generated: Record<string, { title?: string; description: string }> = {
+      "/docs/api/sessions": {
+        title: "Sessions — API Reference",
+        description:
+          "CompozyOS Sessions HTTP endpoints. Reference with the parameters, request bodies, and responses of each endpoint.",
+      },
+      "/docs/sdk/sessions": {
+        title: "Sessions — SDK Reference",
+        description:
+          "Methods on the Sessions resource. Reference for the CompozyOS TypeScript and Go clients: options, return types, and examples.",
+      },
+      "/docs/cli/session": {
+        description:
+          "Manage sessions. Reference for the compozy session commands: subcommands, options, and output formats.",
+      },
+      "/docs/cli/session/list": {
+        description:
+          "List sessions. Reference for the compozy session list command: usage, options, and output formats.",
+      },
+    };
+    const titles = new Set<unknown>();
     for (const page of mockedDocs.docsPages) {
       const metadata = await generateDocsMetadata(pageProps(page.slugs));
+      titles.add(metadata.title);
+      const { title, description } = { ...page, ...generated[page.url] };
 
-      expect(metadata.title, page.url).toBe(page.title);
-      expect(metadata.description, page.url).toBe(page.description);
+      expect(metadata.title, page.url).toBe(title);
+      expect(metadata.description, page.url).toBe(description);
       expect(metadata.alternates?.canonical, page.url).toBe(`${page.url}/`);
-      expect(metadata.openGraph?.title, page.url).toBe(page.title);
-      expect(metadata.openGraph?.description, page.url).toBe(page.description);
+      expect(metadata.alternates?.types, page.url).toEqual({
+        "text/markdown": `/llms.mdx/docs/${page.slugs.map(slug => `${slug}/`).join("")}`,
+      });
+      expect(metadata.openGraph?.title, page.url).toBe(title);
+      expect(metadata.openGraph?.description, page.url).toBe(description);
       expect(metadata.openGraph?.url, page.url).toBe(`https://compozy.com${page.url}/`);
-      expect(metadata.twitter?.title, page.url).toBe(page.title);
-      expect(metadata.twitter?.description, page.url).toBe(page.description);
+      expect(metadata.twitter?.title, page.url).toBe(title);
+      expect(metadata.twitter?.description, page.url).toBe(description);
     }
+    expect(titles.size, "two pages share a title").toBe(mockedDocs.docsPages.length);
   });
 
   it("does not publish metadata for unknown docs routes", async () => {
@@ -203,9 +269,7 @@ describe("docs route metadata", () => {
 
     render(await DocsRoutePage(pageProps(["loops", "reference"])));
 
-    expect(mockedPageRender.mastheads.at(-1)?.pageUrl).toBe(
-      "https://compozy.com/docs/loops/reference-model/"
-    );
+    expect(mockedPageRender.mastheads.at(-1)?.markdownUrl).toBe("/llms.mdx/docs/loops/reference/");
     expect(mockedPageRender.breadcrumbs.at(-1)?.items).toEqual([
       { name: "Home", path: "/" },
       { name: "Docs", path: "/docs/" },

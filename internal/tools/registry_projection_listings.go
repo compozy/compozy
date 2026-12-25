@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/compozy/compozy/internal/redact"
 )
 
 type projectionListingsKey struct{}
@@ -32,6 +30,7 @@ func WithProjectionValidationCacheCapacity(capacity int) RegistryOption {
 type ProjectionListings struct {
 	mu                   sync.Mutex
 	entries              map[projectionListingKey]*projectionListing
+	mcpEntries           map[projectionListingKey]*projectionMCPSlicesListing
 	policies             projectionMemo[projectionPolicyKey, []ToolView]
 	authorities          projectionMemo[hostedSessionPolicyKey, SessionToolPolicy]
 	nativeObservations   projectionMemo[*RuntimeRegistry, string]
@@ -48,30 +47,23 @@ type hostedSessionPolicyKey struct {
 }
 
 // CachedHostedSessionPolicy shares materialized authority for equal hosted visibility inputs.
+// secrets identifies the registered secrets that can change the enumerated tools.
 func CachedHostedSessionPolicy(
 	ctx context.Context, scope Scope, inputs PolicyInputs, ceiling string,
-	materialize func() (SessionToolPolicy, error),
+	secrets func() [sha256.Size]byte, materialize func() (SessionToolPolicy, error),
 ) (SessionToolPolicy, error) {
 	listings, ok := ctx.Value(projectionListingsKey{}).(*ProjectionListings)
 	if !ok || !IsHostedCatalogRead(ctx) ||
 		ctx.Value(pinnedProjectionInputsKey{}) != nil || ctx.Value(nativeProjectionBuildKey{}) != nil {
 		return materialize()
 	}
-	data, err := json.Marshal(projectionPolicy(inputs))
-	if err != nil {
-		return SessionToolPolicy{}, fmt.Errorf("tools: encode hosted authority inputs: %w", err)
-	}
-	key := hostedSessionPolicyKey{scope, sha256.Sum256(data), ceiling, redact.SecretFingerprint()}
+	key := hostedSessionPolicyKey{scope, hashPolicyInputs(inputs), ceiling, secrets()}
 	return listings.authorities.load(ctx, key, func() (SessionToolPolicy, bool, error) {
 		policy, err := materialize()
-		if err != nil || key.redaction != redact.SecretFingerprint() {
+		if err != nil || key.redaction != secrets() {
 			return policy, false, err
 		}
-		encoded, err := json.Marshal(policy)
-		if err != nil {
-			return SessionToolPolicy{}, false, fmt.Errorf("tools: encode hosted authority: %w", err)
-		}
-		policy.projectionDigest = sha256.Sum256(encoded)
+		policy.projectionDigest = hashSessionToolPolicy(policy)
 		return policy, true, nil
 	})
 }
@@ -86,11 +78,7 @@ type projectionPolicyKey struct {
 func (l *ProjectionListings) loadPolicy(
 	ctx context.Context, r *RuntimeRegistry, scope Scope, inputs PolicyInputs,
 ) ([]ToolView, error) {
-	data, err := json.Marshal(projectionPolicy(inputs))
-	if err != nil {
-		return nil, fmt.Errorf("tools: encode projection policy: %w", err)
-	}
-	key := projectionPolicyKey{r, scope, sha256.Sum256(data), r.ProjectionRedactionRevision()}
+	key := projectionPolicyKey{r, scope, hashPolicyInputs(inputs), r.ProjectionRedactionRevision()}
 	return l.policies.load(ctx, key, func() ([]ToolView, bool, error) {
 		views, degraded, err := r.policyProjectionWithHealth(ctx, scope, inputs)
 		return views, !degraded && key.redaction == r.ProjectionRedactionRevision(), err
@@ -170,6 +158,79 @@ type projectionListing struct {
 	complete    bool
 }
 
+type projectionMCPSlicesListing struct {
+	done      chan struct{}
+	redaction [sha256.Size]byte
+	slices    mcpProjectionSlices
+	err       error
+}
+
+func (r *RuntimeRegistry) listMCPProviderSlices(
+	ctx context.Context,
+	provider *MCPProvider,
+	providerIndex int,
+	scope Scope,
+) (mcpProjectionSlices, error) {
+	if _, pinned := provider.pinnedProjectionInputs(ctx, scope); pinned {
+		return provider.listProjectionSlices(ctx, scope)
+	}
+	listings, shared := ctx.Value(projectionListingsKey{}).(*ProjectionListings)
+	descriptors, descriptorShare := ctx.Value(projectionDescriptorListingsKey{}).(*ProjectionListings)
+	if !shared && !descriptorShare {
+		return provider.listProjectionSlices(ctx, scope)
+	}
+	key := projectionListingKey{registry: r, providerIndex: providerIndex, scope: provider.ProjectionScope(scope)}
+	if descriptorShare {
+		listings = descriptors
+	}
+	return listings.loadMCPSlices(ctx, key, r.ProjectionRedactionRevision(), func() (mcpProjectionSlices, error) {
+		return provider.listProjectionSlices(ctx, scope)
+	})
+}
+
+func (l *ProjectionListings) loadMCPSlices(
+	ctx context.Context,
+	key projectionListingKey,
+	redaction [sha256.Size]byte,
+	list func() (mcpProjectionSlices, error),
+) (mcpProjectionSlices, error) {
+	l.mu.Lock()
+	if l.mcpEntries == nil {
+		l.mcpEntries = make(map[projectionListingKey]*projectionMCPSlicesListing)
+	}
+	entry, joined := l.mcpEntries[key]
+	if !joined || entry.redaction != redaction {
+		joined = false
+		entry = &projectionMCPSlicesListing{done: make(chan struct{}), redaction: redaction}
+		l.mcpEntries[key] = entry
+	}
+	l.mu.Unlock()
+	if !joined {
+		entry.err = errProjectionListingAbandoned
+		defer func() {
+			if entry.err != nil || !entry.slices.complete {
+				l.mu.Lock()
+				if l.mcpEntries[key] == entry {
+					delete(l.mcpEntries, key)
+				}
+				l.mu.Unlock()
+			}
+			close(entry.done)
+		}()
+		entry.slices, entry.err = list()
+		return entry.slices, entry.err
+	}
+	select {
+	case <-ctx.Done():
+		return mcpProjectionSlices{}, contextErr(ctx, "")
+	case <-entry.done:
+	}
+	if entry.err != nil || !entry.slices.complete {
+		return list()
+	}
+	return entry.slices, nil
+}
+
 // NewProjectionListings creates an empty listing share.
 func NewProjectionListings() *ProjectionListings {
 	return &ProjectionListings{entries: make(map[projectionListingKey]*projectionListing)}
@@ -200,14 +261,16 @@ func WithSharedProjectionDescriptors(ctx, observed context.Context) context.Cont
 	return ctx
 }
 
-// ProjectionRedactionRevision reports the registry's live MCP redaction dependency.
+// ProjectionRedactionRevision reports the registry's live MCP redaction dependency. A registered
+// secret that changes no discovered tool keeps the revision.
 func (r *RuntimeRegistry) ProjectionRedactionRevision() [sha256.Size]byte {
+	var revision [sha256.Size]byte
 	for _, provider := range r.providers {
-		if _, mcp := provider.(*MCPProvider); mcp {
-			return redact.SecretFingerprint()
+		if mcp, ok := provider.(*MCPProvider); ok {
+			revision = mcp.projectionSecretRevision(revision)
 		}
 	}
-	return [sha256.Size]byte{}
+	return revision
 }
 
 // listProvider returns sorted, validated descriptors that callers must clone before mutating,
@@ -237,7 +300,7 @@ func (r *RuntimeRegistry) listProvider(
 		listings = descriptors
 		redaction = r.ProjectionRedactionRevision()
 	} else if _, mcp := provider.(*MCPProvider); mcp {
-		redaction = redact.SecretFingerprint()
+		redaction = r.ProjectionRedactionRevision()
 	}
 	return listings.load(ctx, key, redaction, func() ([]Descriptor, bool, error) {
 		return r.listValidatedProvider(ctx, provider, key, scope)
@@ -327,8 +390,8 @@ func (r *RuntimeRegistry) listValidatedProvider(
 	validated.mu.Lock()
 	defer validated.mu.Unlock()
 	// Exact Go-value equality avoids re-parsing schemas while retaining non-JSON policy metadata.
-	if previous, ok := validated.entries[key]; ok && DescriptorsEqual(previous, descriptors) {
-		return previous, complete, nil
+	if previous, ok := validated.entries[key]; ok && DescriptorsEqual(previous.descriptors, descriptors) {
+		return previous.descriptors, complete, nil
 	}
 	valid := make([]Descriptor, 0, len(descriptors))
 	for i := range descriptors {
@@ -344,13 +407,13 @@ func (r *RuntimeRegistry) listValidatedProvider(
 	descriptors = valid
 	if complete {
 		if validated.entries == nil || len(validated.entries) >= validated.capacity {
-			validated.entries = make(map[projectionListingKey][]Descriptor)
+			validated.entries = make(map[projectionListingKey]validatedProviderListing)
 		}
 		immutable := make([]Descriptor, len(descriptors))
 		for i := range descriptors {
 			immutable[i] = cloneDescriptor(descriptors[i])
 		}
-		validated.entries[key] = immutable
+		validated.entries[key] = validatedProviderListing{descriptors: immutable}
 		return immutable, true, nil
 	}
 	return descriptors, complete, nil
@@ -358,6 +421,39 @@ func (r *RuntimeRegistry) listValidatedProvider(
 
 type validatedProviderListings struct {
 	mu       sync.Mutex
-	entries  map[projectionListingKey][]Descriptor
+	entries  map[projectionListingKey]validatedProviderListing
 	capacity int
+}
+
+type validatedProviderListing struct {
+	descriptors []Descriptor
+	fingerprint string // Set by the first fingerprint of this immutable listing.
+}
+
+// fingerprint encodes a retained listing once. Any other listing is encoded on each call.
+func (l *validatedProviderListings) fingerprint(key projectionListingKey, descriptors []Descriptor) (string, error) {
+	l.mu.Lock()
+	entry := l.entries[key]
+	l.mu.Unlock()
+	retained := len(descriptors) != 0 && len(entry.descriptors) == len(descriptors) &&
+		&entry.descriptors[0] == &descriptors[0]
+	if retained && entry.fingerprint != "" {
+		return entry.fingerprint, nil
+	}
+	encoded, err := json.Marshal(descriptors)
+	if err != nil {
+		return "", err
+	}
+	fingerprint := projectionFingerprint(encoded)
+	if !retained {
+		return fingerprint, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if current := l.entries[key]; len(current.descriptors) == len(descriptors) &&
+		&current.descriptors[0] == &descriptors[0] {
+		current.fingerprint = fingerprint
+		l.entries[key] = current
+	}
+	return fingerprint, nil
 }

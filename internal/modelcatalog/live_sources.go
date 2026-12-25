@@ -44,6 +44,17 @@ type ProviderSecretResolver interface {
 	ResolveRef(ctx context.Context, ref string) (string, error)
 }
 
+// ProviderCredentialSlotResolver selects the credentials that one profile uses for a provider.
+// It fails for a profile that it cannot resolve, so discovery never uses the account of another owner.
+type ProviderCredentialSlotResolver interface {
+	ResolveCredentialSlots(
+		ctx context.Context,
+		providerID string,
+		profileID string,
+		slots []compozyconfig.ProviderCredentialSlot,
+	) ([]compozyconfig.ProviderCredentialSlot, error)
+}
+
 // EnvSecretResolver resolves env: secret refs from an environment lookup.
 type EnvSecretResolver struct {
 	LookupEnv func(string) (string, bool)
@@ -107,11 +118,13 @@ var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
 
 // LiveProviderSourcesConfig configures built-in provider live discovery sources.
 type LiveProviderSourcesConfig struct {
-	ProfileNames    ProfileNameResolver
-	Providers       map[string]compozyconfig.ProviderConfig
-	HomePaths       compozyconfig.HomePaths
-	BaseEnv         []string
-	SecretResolver  ProviderSecretResolver
+	ProfileNames   ProfileNameResolver
+	Providers      map[string]compozyconfig.ProviderConfig
+	HomePaths      compozyconfig.HomePaths
+	BaseEnv        []string
+	SecretResolver ProviderSecretResolver
+	// CredentialSlots applies the credentials of the profile. Nil keeps the configured ones.
+	CredentialSlots ProviderCredentialSlotResolver
 	HTTPClient      *http.Client
 	CommandExecutor DiscoveryCommandExecutor
 	ACPProbe        ACPModelProbe
@@ -214,6 +227,7 @@ func NewLiveProviderSource(
 		homePaths:       cfg.HomePaths,
 		baseEnv:         slices.Clone(cfg.BaseEnv),
 		secretResolver:  secretResolver,
+		credentialSlots: cfg.CredentialSlots,
 		httpClient:      cfg.HTTPClient,
 		commandExecutor: executor,
 		acpProbe:        acpProbe,
@@ -238,6 +252,7 @@ type LiveProviderSource struct {
 	homePaths       compozyconfig.HomePaths
 	baseEnv         []string
 	secretResolver  ProviderSecretResolver
+	credentialSlots ProviderCredentialSlotResolver
 	httpClient      *http.Client
 	commandExecutor DiscoveryCommandExecutor
 	acpProbe        ACPModelProbe
@@ -246,8 +261,10 @@ type LiveProviderSource struct {
 	refreshTTL      time.Duration
 	workingDir      string
 
+	// providerMu guards the provider config and the discoveries it produced.
 	providerMu sync.RWMutex
 	provider   compozyconfig.ProviderConfig
+	shared     map[sharedDiscoveryKey]sharedLiveDiscovery
 }
 
 var _ Source = (*LiveProviderSource)(nil)
@@ -307,6 +324,9 @@ func (s *LiveProviderSource) ReplaceProvider(provider compozyconfig.ProviderConf
 	defer s.providerMu.Unlock()
 	changed := s.discoveryConfigChanged(s.provider, next)
 	s.provider = next
+	if changed {
+		s.shared = nil
+	}
 	return changed
 }
 
@@ -324,6 +344,7 @@ func (s *LiveProviderSource) CloneWithProvider(
 		HomePaths:       s.homePaths,
 		BaseEnv:         s.baseEnv,
 		SecretResolver:  s.secretResolver,
+		CredentialSlots: s.credentialSlots,
 		HTTPClient:      s.httpClient,
 		CommandExecutor: s.commandExecutor,
 		ACPProbe:        s.acpProbe,
@@ -374,25 +395,37 @@ func (s *LiveProviderSource) providerSnapshot() compozyconfig.ProviderConfig {
 
 // ListModels discovers live provider models. ACP-capable native providers use
 // the model options advertised by the same bridge command used for launch.
-func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (rows []ModelRow, resultErr error) {
-	secrets := &discoverySecrets{}
-	defer func() { resultErr = secrets.finish(rows, resultErr) }()
+func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) ([]ModelRow, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("model catalog: live provider context is required")
 	}
 	if requested := strings.TrimSpace(opts.ProviderID); requested != "" && requested != s.providerID {
 		return nil, nil
 	}
-	provider, err := s.providerForScope(ctx, opts.ExecutionContext)
+	now := defaultNow(opts.Now)
+	rows, err := s.discover(ctx, opts.ExecutionContext, now)
+	s.recordDiscovery(opts.ExecutionContext, now, rows, err)
+	return rows, err
+}
+
+// discover starts one external probe with the provider invocation and the credentials of the profile.
+func (s *LiveProviderSource) discover(
+	ctx context.Context,
+	executionContext CatalogExecutionContext,
+	now time.Time,
+) (rows []ModelRow, resultErr error) {
+	secrets := &discoverySecrets{}
+	defer func() { resultErr = secrets.finish(rows, resultErr) }()
+	provider, err := s.providerForScope(ctx, executionContext)
 	if err != nil {
 		return nil, err
 	}
-	if provider.VertexEnabled() && opts.ExecutionContext.CommandFingerprint != "" {
+	if provider.VertexEnabled() && executionContext.CommandFingerprint != "" {
 		fingerprint, err := s.executionFingerprint(provider)
 		if err != nil {
 			return nil, err
 		}
-		if fingerprint != opts.ExecutionContext.CommandFingerprint {
+		if fingerprint != executionContext.CommandFingerprint {
 			return nil, errors.New("model catalog: profile credential binding changed during refresh; retry discovery")
 		}
 	}
@@ -403,7 +436,7 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	if provider.VertexEnabled() && target.command != "" {
 		provider.Command = target.command
 	}
-	env, err := s.discoveryEnv(ctx, provider, opts.ExecutionContext, secrets.register)
+	env, err := s.discoveryEnv(ctx, provider, executionContext, secrets.register)
 	if err != nil {
 		return nil, err
 	}
@@ -414,37 +447,24 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	now := defaultNow(opts.Now)
 	switch target.kind {
 	case liveDiscoveryHTTP:
-		rows, err := s.listHTTP(runCtx, provider, target.endpoint, env, timeout, now)
-		if err != nil {
-			return nil, err
-		}
-		return rows, nil
+		return s.listHTTP(runCtx, provider, target.endpoint, env, timeout, now)
 	case liveDiscoveryCommand:
 		if isAutomaticOpenCodeDiscovery(s.providerID, provider) {
 			return s.listOpenCode(
 				runCtx,
 				provider,
 				env,
-				opts.ExecutionContext.CommandFingerprint,
+				executionContext.CommandFingerprint,
 				timeout,
 				now,
 			)
 		}
-		rows, err := s.listCommand(runCtx, target.command, env, timeout, now)
-		if err != nil {
-			return nil, err
-		}
-		return rows, nil
+		return s.listCommand(runCtx, target.command, env, timeout, now)
 	case liveDiscoveryACP:
 		provider.Command = target.command
-		rows, err := s.listACP(runCtx, provider, env, timeout, now)
-		if err != nil {
-			return nil, err
-		}
-		return rows, nil
+		return s.listACP(runCtx, provider, env, timeout, now)
 	default:
 		return nil, fmt.Errorf("model catalog: provider %q has no model discovery path", s.providerID)
 	}

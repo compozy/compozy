@@ -6,8 +6,8 @@ import {
   cronNext,
   decodeCron,
   formatRelative,
+  isValidCron,
   localInputToDate,
-  parseCron,
   parseDuration,
 } from "@/systems/automation/lib/cron-engine";
 import { humanCron } from "@/systems/automation/lib/cron-engine-presentation";
@@ -79,12 +79,11 @@ export const AUTOMATION_DOES_CHOICES: readonly AutomationChoice<DraftAutomationD
 
 export function scheduleDayTime(expr: string) {
   const model = decodeCron(expr);
-  if (!model || model.hour === undefined || model.minute === undefined) return null;
-  if (model.frequency === "daily") {
+  if (model?.frequency === "daily") {
     return { days: [...ALL_DAYS], hour: model.hour, minute: model.minute };
   }
-  if (model.frequency === "weekly" && model.weekdays) {
-    return { days: [...model.weekdays], hour: model.hour, minute: model.minute };
+  if (model?.frequency === "weekly") {
+    return { days: model.weekdays, hour: model.hour, minute: model.minute };
   }
   return null;
 }
@@ -127,11 +126,11 @@ export function buildScheduleReadout(
     if (daysCleared) return { valid: false, text: "Pick at least one day." };
     const expr = schedule.expr ?? "";
     const parts = expr.trim().split(/\s+/).filter(Boolean);
-    if (parts.length !== 5 || !parseCron(expr)) {
+    if (parts.length !== 5 || !isValidCron(expr)) {
       return { valid: false, text: `Needs 5 valid parts: ${CRON_PARTS_HINT}.` };
     }
     const phrase = describeSchedulePhrase(schedule, timeZone);
-    const next = cronNext(expr, 1, now)?.[0];
+    const next = cronNext(expr, 1, now, timeZone)?.[0];
     return {
       valid: true,
       text: [phrase, ...(next ? [`next ${formatRelative(next, now)}`] : []), expr.trim()].join(

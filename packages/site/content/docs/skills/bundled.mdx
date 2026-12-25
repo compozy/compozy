@@ -27,16 +27,22 @@ reference files:
 
 | Reference                               | Covers                                                                                                                  |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `references/runtime-operations.md`      | Daemon state, session lifecycle, session CLI, background roles and runtime troubleshooting.                             |
+| `references/runtime-operations.md`      | Short index for sessions and the daemon: safety rules, diagnostics order and family files.                              |
 | `references/agent-definitions.md`       | `AGENT.md`, provider defaults, permission modes, agent MCP sidecars, and setup workflow.                                |
-| `references/tools-and-skills.md`        | Tool-first operating model, skill search/view, marketplace and MCP install flows, and management exceptions.            |
-| `references/native-tools.md`            | Daemon-native toolsets, stable `compozy__*` IDs, descriptor discipline, and CLI fallback rules.                         |
+| `references/tools-and-skills.md`        | Short index for tool calls, results, skills, Marketplace and MCP: common rules and family files.                        |
+| `references/native-tools.md`            | Short index of the native tools: safety rules, workspace boundary, descriptor discipline and family files.              |
 | `references/tasks-and-orchestration.md` | Session orchestration, Loop execution inspection, quarantined node recovery, safe spawn, and retired Task replacements. |
 | `references/loops.md`                   | Loop and Goal authoring/operation, `/goal` commands, run states, approvals, and watch behavior.                         |
 | `references/window-management.md`       | Desktops, windows, tab stacks, layouts, revisions, clients, and recovery.                                               |
 | `references/extensions.md`              | Extension kits, install trust, the authoring and dev loop, instance scoping, and hook management.                       |
 | `references/extension-authoring.md`     | Code-backed and resource-only authoring: SDK declarations, static manifests, permissions, and provide surfaces.         |
 | `references/configuration.md`           | `config.toml` desired state, the settings apply lifecycle, and the settings key reference.                              |
+
+The three indexes `runtime-operations.md`, `tools-and-skills.md` and `native-tools.md` have the rules
+that apply to every operation. Each index names its family files, for example
+`references/native-tools-subagents.md` or `references/runtime-operations-session-history.md`. A family
+file holds one group of operations and has at most 24 KB. An agent reads the index, then only the
+family file of the planned operation.
 
 ## How bundled loading works
 
@@ -85,15 +91,37 @@ one:
 compozy skill view compozy --file references/tasks-and-orchestration.md
 ```
 
-With tools and skills enabled, startup includes the `compozy` router. The complete
-`references/tools-and-skills.md` and `references/native-tools.md` manuals stay available through
-`compozy__skill_view`; they are loaded on demand before the matching operation. If a result is
-truncated, the router explains how to use `compozy__tool_artifact_read` in the same workspace and
-follow `next_offset` through `eof` to recover the complete retained result. Display redaction
-remains in effect; agents do not bypass a denied read through CLI or filesystem access.
+`compozy__skill_view` returns the complete document by default. For a long reference, an agent can
+read less text:
 
-When tools are enabled but skills are disabled, capable sessions keep both complete tool manuals
-inline. This preserves operational guidance without enabling the skill registry or changing tool
+1. `outline: true` returns the headings with their level and size in bytes, without the text.
+2. `section` returns one heading with its text and subsections. The match ignores case.
+
+```json
+{ "name": "compozy", "file": "references/loops.md", "outline": true }
+```
+
+```json
+{
+  "name": "compozy",
+  "file": "references/loops.md",
+  "section": "Queued inputs and goal continuation"
+}
+```
+
+Use one of the two inputs in a call. A section that the document does not have returns
+`tool_invalid_input`.
+
+With tools and skills enabled, startup includes the `compozy` router. The short indexes
+`references/tools-and-skills.md` and `references/native-tools.md` stay available through
+`compozy__skill_view`; they are loaded on demand before the matching operation. If a result is
+truncated, the router explains how to use `compozy__tool_artifact_read` with `encoding: "text"` in the
+same workspace and follow `next_offset` through `eof` to recover the complete retained result. Display
+redaction remains in effect; agents do not bypass a denied read through CLI or filesystem access.
+
+When tools are enabled but skills are disabled, capable sessions keep both short tool indexes
+inline. The indexes have the safety rules, and the live descriptor of each tool has its inputs and
+results. This preserves operational guidance without enabling the skill registry or changing tool
 authorization. The daemon omits all tool guidance for automatic title generation, whose role
 transforms supplied input into output. This uses the persisted role rather than excluding every
 `system` or `spawned` session. Loop workers, interactive sessions, and unknown roles
@@ -105,7 +133,7 @@ choices do not change permissions or explicit skill reads.
 | Context                        | Injected guidance                                    |
 | ------------------------------ | ---------------------------------------------------- |
 | Tools and skills enabled       | `compozy` router; matching references load on demand |
-| Tools enabled, skills disabled | Both complete tool manuals inline                    |
+| Tools enabled, skills disabled | Both short tool indexes inline                       |
 
 These selections provide contextual prompt help only. Tool registration, discovery, authorization, MCP,
 and the `tools.enabled` gateway switch keep their existing behavior. No additional configuration

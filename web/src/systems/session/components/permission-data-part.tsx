@@ -1,14 +1,18 @@
+import {
+  type CompozyPermissionData,
+  normalizePermissionDecision,
+  permissionCancellationStatus,
+  type PermissionRequest,
+  toPermissionRequest,
+} from "@compozy/client-core";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, RotateCcw, X } from "@compozy/ui/icons";
 
 import { Receipt, Time } from "@compozy/ui";
 
 import type { PermissionDecision } from "../adapters/session-api";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
-import {
-  normalizePermissionDecision,
-  permissionCancellationStatus,
-  toPermissionRequest,
-} from "../lib/message-parts";
 import {
   permissionExpiredReceiptCopy,
   permissionReceiptCopy,
@@ -19,7 +23,7 @@ import {
   permissionOccurrenceKey,
   type PermissionDecisionActor,
 } from "../lib/session-pending-interactions";
-import type { CompozyPermissionData, PermissionRequest, SessionInteractionRecord } from "../types";
+import type { SessionInteractionRecord } from "../types";
 import { PermissionWaitingLine } from "./permission-waiting-line";
 
 export interface PermissionReceiptProps {
@@ -30,6 +34,7 @@ export interface PermissionReceiptProps {
    * `unknown`, which names nobody: the transcript part alone never proves an actor.
    */
   actor?: PermissionDecisionActor;
+  paired?: boolean;
   askedAt?: string;
 }
 
@@ -41,9 +46,12 @@ export function PermissionReceipt({
   permission,
   decision,
   actor = "unknown",
+  paired,
   askedAt,
 }: PermissionReceiptProps) {
-  const copy = permissionReceiptCopy(permission, decision, actor);
+  const locale = useLocale();
+
+  const copy = permissionReceiptCopy(permission, decision, actor, locale, paired);
   return (
     <Receipt
       tone={copy.tone}
@@ -73,6 +81,7 @@ export function PermissionReceipt({
 }
 
 export interface PermissionExpiredReceiptProps {
+  paired?: boolean;
   permission: PermissionRequest;
   interaction: Pick<SessionInteractionRecord, "status" | "resolution" | "resolved_by">;
   askedAt?: string;
@@ -86,14 +95,17 @@ export interface PermissionExpiredReceiptProps {
 export function PermissionExpiredReceipt({
   permission,
   interaction,
+  paired,
   askedAt,
 }: PermissionExpiredReceiptProps) {
+  const locale = useLocale();
+
   const cause = interactionExpiredByRestart(interaction)
     ? "restart"
     : interaction.status === "timed_out"
       ? "expired"
       : "canceled";
-  const copy = permissionExpiredReceiptCopy(permission, cause);
+  const copy = permissionExpiredReceiptCopy(permission, cause, locale, paired);
   return (
     <Receipt
       tone="neutral"
@@ -109,7 +121,7 @@ export function PermissionExpiredReceipt({
       {askedAt ? (
         <>
           {" "}
-          · asked <Time iso={askedAt} />
+          {m.transcript_cards_asked({}, { locale })} <Time iso={askedAt} />
         </>
       ) : null}
     </Receipt>
@@ -125,7 +137,13 @@ export function PermissionExpiredReceipt({
  * interaction row instead. A recorded decision names its actor only from the
  * daemon's resolved row; without one the receipt stays neutral.
  */
-export function PermissionDataPart({ data }: { data: CompozyPermissionData }) {
+export function PermissionDataPart({
+  data,
+  paired,
+}: {
+  data: CompozyPermissionData;
+  paired?: boolean;
+}) {
   const renderContext = useSessionRuntimeRenderContext();
   const expiredInteractions = renderContext?.expiredInteractions;
   const permission = toPermissionRequest(data);
@@ -133,11 +151,13 @@ export function PermissionDataPart({ data }: { data: CompozyPermissionData }) {
   if (decision !== null) {
     const actor = permissionDecisionActor(
       renderContext?.resolvedInteractions.get(data.request_id),
-      data.resolved_by
+      data.resolved_by,
+      data.original_denial_actor
     );
     return (
       <PermissionReceipt
         actor={actor}
+        paired={paired}
         askedAt={data.timestamp}
         decision={decision}
         permission={permission}
@@ -149,6 +169,7 @@ export function PermissionDataPart({ data }: { data: CompozyPermissionData }) {
     // A cancellation timestamp identifies the resolution, not the original ask.
     return (
       <PermissionExpiredReceipt
+        paired={paired}
         permission={permission}
         interaction={{
           status: canceledStatus,
@@ -162,6 +183,7 @@ export function PermissionDataPart({ data }: { data: CompozyPermissionData }) {
   if (expired) {
     return (
       <PermissionExpiredReceipt
+        paired={paired}
         askedAt={data.timestamp}
         interaction={expired}
         permission={permission}

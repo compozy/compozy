@@ -1,0 +1,52 @@
+---
+title: "compozy layout"
+description: "Inspecionar, visualizar e alterar layouts do workspace"
+---
+
+## compozy layout
+
+Inspecionar, visualizar e alterar layouts do workspace
+
+### Opções
+
+```
+  -h, --help   ajuda para layout
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                      | Descrição                                                                           |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| [compozy layout apply](/docs/cli/layout/apply)               | Substituir a topologia de forma atômica com um documento de layout validado         |
+| [compozy layout arrange](/docs/cli/layout/arrange)           | Organizar janelas específicas ou aplicar um recurso de layout declarativo           |
+| [compozy layout balance](/docs/cli/layout/balance)           | Igualar os tamanhos de uma divisão ou de todas as divisões de uma aba               |
+| [compozy layout export](/docs/cli/layout/export)             | Exportar um documento de layout declarativo sem histórico                           |
+| [compozy layout frame-resize](/docs/cli/layout/frame-resize) | Comando obsoleto sem efeito. Use layout resize. Removido na v0.8.0                  |
+| [compozy layout get](/docs/cli/layout/get)                   | Obter a topologia e a revisão oficiais                                              |
+| [compozy layout migration](/docs/cli/layout/migration)       | Inspecionar ou recuperar a atualização do layout                                    |
+| [compozy layout preview](/docs/cli/layout/preview)           | Visualizar um comando semântico do gerenciador de janelas sem gravar alterações     |
+| [compozy layout redo](/docs/cli/layout/redo)                 | Refazer a última operação de layout desfeita                                        |
+| [compozy layout resize](/docs/cli/layout/resize)             | Redimensionar o limite compartilhado de uma divisão                                 |
+| [compozy layout undo](/docs/cli/layout/undo)                 | Desfazer a última operação de layout do workspace                                   |
+| [compozy layout validate](/docs/cli/layout/validate)         | Validar um layout declarativo sem gravá-lo                                          |
+| [compozy layout watch](/docs/cli/layout/watch)               | Acompanhar eventos de topologia e, opcionalmente, frames de apresentação do cliente |

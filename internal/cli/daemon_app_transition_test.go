@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,6 +240,33 @@ func TestExecuteDaemonAppTransition(t *testing.T) {
 		if fenced.Revision != verified.Revision || fenced.App == nil || !fenced.App.DigestVerified {
 			t.Fatalf("fenced operation = %#v, want unchanged verified revision", fenced)
 		}
+		handoff, err := executeDaemonAppTransition(t.Context(), store, now, os.Getpid(), daemonAppTransitionOptions{
+			action: appTransitionActionPhase, operationID: fenced.ID,
+			executorGeneration: "shell-generation", expectedRevision: fenced.Revision,
+			phase: string(compozyupdate.PhaseInstallerHandoff), percent: 100, watchdogDeadline: watchdog,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := executeDaemonAppTransition(t.Context(), store, now, os.Getpid(), daemonAppTransitionOptions{
+			action: appTransitionActionRenew, operationID: handoff.ID,
+			executorGeneration: "shell-generation", expectedRevision: handoff.Revision,
+			watchdogDeadline: now.Format(time.RFC3339Nano),
+		}); err == nil || !strings.Contains(err.Error(), "future time") {
+			t.Fatalf("renew with an expired deadline returned %v", err)
+		}
+		deadline := now.Add(6 * time.Minute)
+		restart, err := executeDaemonAppTransition(t.Context(), store, now, os.Getpid(), daemonAppTransitionOptions{
+			action: appTransitionActionRenew, operationID: handoff.ID,
+			executorGeneration: "shell-generation", expectedRevision: handoff.Revision,
+			watchdogDeadline: deadline.Format(time.RFC3339Nano),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if restart.App.Phase != compozyupdate.PhaseInstallerHandoff || !restart.App.WatchdogDeadline.Equal(deadline) {
+			t.Fatalf("restart handoff = %+v, want renewed deadline %s", restart.App, deadline)
+		}
 	})
 
 	t.Run("Should reject an invalid watchdog deadline", func(t *testing.T) {
@@ -251,5 +279,32 @@ func TestExecuteDaemonAppTransition(t *testing.T) {
 			daemonAppTransitionOptions{action: appTransitionActionPhase, watchdogDeadline: "not-a-timestamp"},
 		)
 		assertErrorContains(t, err, "parse app update watchdog deadline")
+	})
+}
+
+func TestDaemonAppTransitionLanguage(t *testing.T) {
+	t.Run("Should keep the action as supplied when the app update rejects it", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := executeDaemonAppTransition(t.Context(), newCLIUpdateOperationStore(t), fixedTestNow, os.Getpid(),
+			daemonAppTransitionOptions{action: "active"})
+		assertErrorContains(t, err, "unsupported app update transition action \"active\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "a atualização do app não aceita a ação \"active\"") {
+			t.Fatalf("human transition = %q", got)
+		}
+	})
+
+	t.Run("Should retain the watchdog value and time parse error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseOptionalAppWatchdog("active")
+		assertErrorContains(t, err, "parse app update watchdog deadline")
+		cause, ok := errors.AsType[*time.ParseError](err)
+		if !ok || cause.Value != "active" {
+			t.Fatalf("watchdog error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "prazo de monitoramento da atualização do app: "+cause.Error()) {
+			t.Fatalf("human watchdog error = %q", got)
+		}
 	})
 }

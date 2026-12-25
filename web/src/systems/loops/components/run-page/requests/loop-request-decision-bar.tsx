@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Check, type LucideIcon, MessageSquare, Pencil, X } from "@compozy/ui/icons";
 
-import { Field, FieldLabel, RadioCard, Textarea } from "@compozy/ui";
+import { Field, FieldLabel, RadioCardGroup, Textarea } from "@compozy/ui";
 
 import {
   LOOP_REQUEST_DECISION_LABEL,
@@ -32,30 +34,30 @@ export function LoopRequestDecisionBar({
   onNoteChange,
   onSelect,
 }: LoopRequestDecisionBarProps) {
+  const locale = useLocale();
+
   const noteId = useId();
   if (decisions.length === 0) return null;
   return (
     <div className="flex flex-col gap-3">
-      <div aria-label="Decision" className="flex flex-col gap-1.5" role="radiogroup">
-        {decisions.map(decision => {
-          const isSelected = selected === decision;
-          return (
-            <RadioCard
-              data-testid={`loop-request-decision-${decision}`}
-              disabled={disabled}
-              icon={DECISION_ICON[decision]}
-              key={decision}
-              onSelect={() => onSelect(decision)}
-              selected={isSelected}
-              title={LOOP_REQUEST_DECISION_LABEL[decision]}
-            />
-          );
-        })}
-      </div>
+      <RadioCardGroup
+        aria-label={m.loops_decision({}, { locale })}
+        className="gap-1.5"
+        disabled={disabled}
+        onValueChange={onSelect}
+        options={decisions.map(decision => ({
+          value: decision,
+          title: LOOP_REQUEST_DECISION_LABEL(locale)[decision],
+          icon: DECISION_ICON[decision],
+          "data-testid": `loop-request-decision-${decision}`,
+        }))}
+        value={selected}
+      />
       {selected ? (
         <Field>
           <FieldLabel htmlFor={noteId}>
-            Note <span className="text-muted-foreground">optional</span>
+            {m.loops_note({}, { locale })}{" "}
+            <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
           </FieldLabel>
           <Textarea
             data-testid="loop-request-note"

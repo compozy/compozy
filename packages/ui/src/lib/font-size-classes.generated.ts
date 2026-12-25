@@ -92,8 +92,6 @@ export const sizingScale = [
   "button-xs",
   "color-picker-area",
   "control-compact",
-  "count-chip",
-  "count-chip-sm",
   "deck-badge",
   "deck-glyph",
   "detail-inspector-inline",

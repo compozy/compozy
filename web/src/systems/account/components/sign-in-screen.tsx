@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import {
   ArrowLeft,
@@ -98,6 +100,8 @@ interface WaitingPanelProps {
 }
 
 function SignInWaitingPanel({ attempt, onReopenBrowser, onCancelWaiting }: WaitingPanelProps) {
+  const locale = useLocale();
+
   return (
     <Surface
       className="@container/waiting flex flex-col gap-3.5 p-4"
@@ -107,14 +111,15 @@ function SignInWaitingPanel({ attempt, onReopenBrowser, onCancelWaiting }: Waiti
       <div className="flex min-w-0 items-center gap-2.5">
         <Spinner aria-hidden="true" className="size-4 shrink-0 text-fg-2" />
         <span className="wrap-anywhere text-item-title font-medium text-fg-strong">
-          Continue in your browser with {providerDisplayName(attempt.provider)}
+          {m.account_continue_in_your_browser_with({}, { locale })}
+          {providerDisplayName(attempt.provider)}
         </span>
       </div>
 
       <SignInVerificationCode code={attempt.userCode} copyable />
 
       <p className="text-center text-meta text-muted-foreground">
-        Check that your browser shows the same code.
+        {m.account_check_that_your_browser_shows_the_same_code({}, { locale })}
       </p>
 
       <div className="grid grid-cols-1 gap-2 pt-0.5 @2xs/waiting:grid-cols-2">
@@ -125,7 +130,7 @@ function SignInWaitingPanel({ attempt, onReopenBrowser, onCancelWaiting }: Waiti
           type="button"
           variant="secondary"
         >
-          <span>Reopen browser</span>
+          <span>{m.account_reopen_browser({}, { locale })}</span>
           <ExternalLink aria-hidden="true" className="size-3.5" />
         </Button>
         <Button
@@ -135,7 +140,7 @@ function SignInWaitingPanel({ attempt, onReopenBrowser, onCancelWaiting }: Waiti
           type="button"
           variant="secondary"
         >
-          Cancel
+          {m.account_cancel({}, { locale })}
         </Button>
       </div>
     </Surface>
@@ -170,6 +175,8 @@ export function SignInScreen({
   onOpenLegalLink,
   className,
 }: SignInScreenProps) {
+  const locale = useLocale();
+
   const consentId = useId();
 
   return (
@@ -177,11 +184,11 @@ export function SignInScreen({
       className={className}
       contentClassName="pb-12"
       dataSlot="sign-in-screen"
-      statement="Your agents, on all your computers."
+      statement={m.account_your_agents_on_all_your_computers({}, { locale })}
       visual="swarm"
     >
       <p aria-live="polite" className="sr-only" role="status">
-        {waiting ? "Waiting for sign-in in your browser" : ""}
+        {waiting ? m.account_waiting_for_sign_in_in_your_browser({}, { locale }) : ""}
       </p>
 
       <div className="flex w-full max-w-[380px] flex-col">
@@ -189,7 +196,7 @@ export function SignInScreen({
           <div className="mb-4 flex justify-start">
             <Button onClick={onBackToApp} size="sm" type="button" variant="ghost">
               <ArrowLeft aria-hidden="true" className="size-3.5" />
-              Back
+              {m.account_back({}, { locale })}
             </Button>
           </div>
         ) : null}
@@ -222,9 +229,9 @@ export function SignInScreen({
             variant="card"
           >
             <p className="text-small-body leading-relaxed text-muted-foreground">
-              Restart CompozyOS with a new{" "}
-              <code className="font-mono text-meta text-fg">COMPOZY_ACCOUNT_TOKEN</code>, or sign in
-              interactively from your terminal:
+              {m.account_restart_compozyos_with_a_new({}, { locale })}{" "}
+              <code className="font-mono text-meta text-fg">COMPOZY_ACCOUNT_TOKEN</code>
+              {m.account_or_sign_in_interactively_from_your_terminal({}, { locale })}
             </p>
             <CodeBlock
               code={cliHintCommand}
@@ -275,12 +282,12 @@ export function SignInScreen({
                   id={consentId}
                   onCheckedChange={next => onMarketingOptInChange?.(Boolean(next))}
                 />
-                <span>Email me product news and offers</span>
+                <span>{m.account_email_me_product_news_and_offers({}, { locale })}</span>
               </label>
             </div>
 
             <p className="mt-6 text-center text-meta leading-relaxed text-subtle">
-              By continuing, you agree to the{" "}
+              {m.account_by_continuing_you_agree_to_the({}, { locale })}{" "}
               <a
                 className="text-fg-2 underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg"
                 href={COMPOZY_TERMS_URL}
@@ -293,9 +300,9 @@ export function SignInScreen({
                 rel="noreferrer"
                 target="_blank"
               >
-                Terms
+                {m.account_terms({}, { locale })}
               </a>{" "}
-              and{" "}
+              {m.account_and({}, { locale })}{" "}
               <a
                 className="text-fg-2 underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg"
                 href={COMPOZY_PRIVACY_URL}
@@ -308,7 +315,7 @@ export function SignInScreen({
                 rel="noreferrer"
                 target="_blank"
               >
-                Privacy Policy
+                {m.account_privacy_policy({}, { locale })}
               </a>
               .
             </p>
@@ -320,7 +327,7 @@ export function SignInScreen({
                 rel="noreferrer"
                 target="_blank"
               >
-                <span>Why sign in?</span>
+                <span>{m.account_why_sign_in({}, { locale })}</span>
                 <ExternalLink aria-hidden="true" className="size-3" />
               </a>
             </div>
@@ -345,6 +352,8 @@ function SignInNotice({
   onRetryConnection,
   onUnlinkInstallation,
 }: SignInNoticeProps) {
+  const locale = useLocale();
+
   const showSupportLink =
     notice.kind === "suspended" || Boolean("showSupportLink" in notice && notice.showSupportLink);
 
@@ -360,7 +369,7 @@ function SignInNotice({
         {notice.kind !== "suspended" && <p>{notice.message}</p>}
         {showSupportLink && (
           <p>
-            Contact{" "}
+            {m.account_contact({}, { locale })}{" "}
             <a
               className="font-medium underline decoration-line-strong underline-offset-3 hover:text-fg-strong"
               href={COMPOZY_SUPPORT_MAILTO}
@@ -389,6 +398,8 @@ function SignInNoticeActions({
   onRetryConnection,
   onUnlinkInstallation,
 }: SignInNoticeProps) {
+  const locale = useLocale();
+
   const showUnlinkAction =
     notice.kind === "linked_other_account" ||
     Boolean("showUnlinkAction" in notice && notice.showUnlinkAction);
@@ -404,7 +415,7 @@ function SignInNoticeActions({
           type="button"
           variant="secondary"
         >
-          Try again
+          {m.account_try_again({}, { locale })}
         </Button>
       )}
       {showUnlinkAction && onUnlinkInstallation && (
@@ -415,7 +426,7 @@ function SignInNoticeActions({
           type="button"
           variant="outline"
         >
-          Unlink
+          {m.account_unlink({}, { locale })}
         </Button>
       )}
     </AlertActions>

@@ -18,12 +18,22 @@ export interface SessionRuntimeRenderContextValue {
   resolvedInteractions: ReadonlyMap<string, SessionInteractionRecord>;
   resetRuntime?: () => void;
   sendDetachedPrompt?: (message: UIMessage) => Promise<void>;
+  /** True when an open permission or clarification exists (cancelable by Stop and rewind). */
+  hasOpenDecision?: boolean;
+  /** True when queued operator inputs exist or the queue read is unresolved (blocks rewind). */
+  hasPendingInputs?: boolean;
   rewindBlocked?: boolean;
   /**
    * The daemon reports a turn in flight for this session (its detail read model),
    * including one started outside this page — the CLI, another window, a reload.
    */
   sessionRunning?: boolean;
+  /** Owner profile name from the already-resolved session detail, when available. */
+  sessionProfileName?: string;
+  /** Whether the resolved session detail is archived. */
+  sessionArchived?: boolean;
+  /** True once the owning runtime has resolved the session payload. */
+  sessionResolved?: boolean;
   sessionId: string;
   workspaceId: string;
 }

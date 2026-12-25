@@ -1,9 +1,11 @@
+import { useLocale } from "@compozy/i18n/react";
 import { windowManagerStore } from "../stores/window-manager-store";
 import {
   activePaletteViewId,
   paletteBreadcrumb,
   type PaletteBreadcrumb,
   type PaletteViewFrame,
+  type PaletteViewSearch,
 } from "../lib/palette-view-stack";
 import { paletteViewDefinition, type PaletteViewId } from "../lib/palette-view-registry";
 import { useWindowPaletteViewStack } from "./use-window-manager-store";
@@ -27,6 +29,7 @@ export interface OsPaletteViewStackModel {
  * every dismissal path has to remember.
  */
 export function useOsPaletteViewStack(): OsPaletteViewStackModel {
+  const locale = useLocale();
   const stack = useWindowPaletteViewStack();
   return {
     stack,
@@ -34,7 +37,7 @@ export function useOsPaletteViewStack(): OsPaletteViewStackModel {
     // An id without a renderer still gets a crumb — its own id — so the path
     // stays readable instead of collapsing around the level that is unavailable.
     breadcrumb: paletteBreadcrumb(
-      stack.map(frame => paletteViewDefinition(frame.viewId)?.title ?? frame.viewId)
+      stack.map(frame => paletteViewDefinition(frame.viewId, locale)?.title ?? frame.viewId)
     ),
     push: viewId => windowManagerStore.trigger.paletteViewPushed({ viewId }),
     pop: () => windowManagerStore.trigger.paletteViewPopped(),
@@ -44,6 +47,11 @@ export function useOsPaletteViewStack(): OsPaletteViewStackModel {
 /** Opens the palette straight into a view — the ⌘E path (US-030). */
 export function openPaletteView(viewId: PaletteViewId): void {
   windowManagerStore.trigger.paletteViewStackSet({ stack: [{ viewId }] });
+}
+
+/** Opens the Sessions view with the search of the palette root. */
+export function showPaletteResultsInSessions(search: PaletteViewSearch): void {
+  windowManagerStore.trigger.paletteViewPushed({ viewId: "sessions", search });
 }
 
 export function resetPaletteViewStack(): void {

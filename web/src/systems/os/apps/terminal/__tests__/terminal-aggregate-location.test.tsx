@@ -190,6 +190,7 @@ describe("TerminalAggregateLocation", () => {
     renderLocation({ readOnly: true }, { data: [...TERMINAL_FIXTURES], isPending: false });
 
     expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("terminal-launcher-idle"));
     const running = TERMINAL_FIXTURES.find(terminal => terminal.state === "running");
     expect(screen.getByTestId(`terminal-launcher-running-${running?.id}`)).toHaveTextContent(
       running?.profile_name ?? ""
@@ -199,6 +200,7 @@ describe("TerminalAggregateLocation", () => {
   it("Should list only the running terminals once the catalog arrives", () => {
     const terminals = [...TERMINAL_FIXTURES];
     renderLocation({}, { data: terminals, isPending: false });
+    fireEvent.click(screen.getByTestId("terminal-launcher-idle"));
 
     for (const terminal of terminals) {
       const row = screen.queryByTestId(`terminal-launcher-running-${terminal.id}`);

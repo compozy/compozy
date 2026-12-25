@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const expectedHookEventCount = 99
+const expectedHookEventCount = 108
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
@@ -85,6 +85,12 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookWorktreeCreated:                 {},
 			HookWorktreeAdopted:                 {},
 			HookWorktreeRemoved:                 {},
+			HookBrowserNavigated:                {},
+			HookBrowserConsoleError:             {},
+			HookBrowserControlTaken:             {},
+			HookBrowserLoginRequested:           {},
+			HookBrowserTabOpened:                {},
+			HookBrowserTabClosed:                {},
 			HookTerminalOpened:                  {},
 			HookTerminalClosed:                  {},
 			HookTerminalCommandStarted:          {},
@@ -95,6 +101,8 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookTerminalRecordingStopped:        {},
 			HookTerminalSubscriberEvicted:       {},
 			HookTerminalLimitRejected:           {},
+			HookRemotePushSent:                  {},
+			HookRemotePushFailed:                {},
 		}
 
 		if !HookSessionPreCreate.SyncEligible() {
@@ -137,7 +145,7 @@ func TestTerminalHookEventsHaveExpectedContracts(t *testing.T) {
 	t.Run("Should carry the profile through every terminal payload", func(t *testing.T) {
 		t.Parallel()
 		context := TerminalContext{ProfileID: "profile-a"}
-		payloads := []any{
+		payloads := []profileOwnedHookPayload{
 			TerminalOpenedPayload{TerminalContext: context},
 			TerminalClosedPayload{TerminalContext: context},
 			TerminalCommandStartedPayload{TerminalContext: context},
@@ -150,8 +158,8 @@ func TestTerminalHookEventsHaveExpectedContracts(t *testing.T) {
 			TerminalLimitRejectedPayload{TerminalContext: context},
 		}
 		for _, payload := range payloads {
-			if got := hookPayloadProfileID(payload); got != "profile-a" {
-				t.Fatalf("hookPayloadProfileID(%T) = %q, want profile-a", payload, got)
+			if got := payload.HookProfileID(); got != "profile-a" {
+				t.Fatalf("%T.HookProfileID() = %q, want profile-a", payload, got)
 			}
 		}
 	})

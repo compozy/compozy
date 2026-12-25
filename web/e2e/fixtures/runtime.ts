@@ -8,6 +8,13 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { ArtifactCollector } from "./artifacts";
+import {
+  linkManagedChromium,
+  loginImportDaemonBinary,
+  seedChromeLogins,
+  type ChromeLogin,
+} from "./login-import";
+import { provisionChromium } from "./runtime-chromium";
 import { seedRuntimeDatabase } from "./runtime-database";
 import {
   closeExtensionRegistryServer,
@@ -68,9 +75,13 @@ export interface RuntimePaths {
 
 export interface BrowserRuntimeOptions {
   artifactRootDir: string;
+  /** Gives the daemon the pinned Chromium, so its Browser tabs load real pages. */
+  chromium?: boolean;
   env?: NodeJS.ProcessEnv;
   extensionsAllowUnverified?: boolean;
   host?: string;
+  /** Gives the daemon a synthetic Chrome with these logins, and a synthetic Keychain. */
+  chromeLogins?: readonly ChromeLogin[];
   modelsDevEnabled?: boolean;
   /** Pins `window_manager.new_window_policy` for specs whose invariants need one placement. */
   newWindowPolicy?: "beside_focus" | "tab";
@@ -170,7 +181,9 @@ async function createBrowserRuntimeAttempt(
   }
 
   const repoRoot = await findRepoRoot();
-  const binaryPath = await ensureDaemonBinary(repoRoot);
+  const binaryPath = options.chromeLogins
+    ? loginImportDaemonBinary()
+    : await ensureDaemonBinary(repoRoot);
   const paths = await createRuntimePaths();
   const boundHost = options.host ?? DEFAULT_HOST;
   let marketplaceCatalog: Awaited<ReturnType<typeof startMarketplaceCatalogServer>> = undefined;
@@ -192,10 +205,25 @@ async function createBrowserRuntimeAttempt(
       },
       options.seed
     );
+    const chromeEnv = options.chromeLogins
+      ? await seedChromeLogins(binaryPath, paths.homeDir, options.chromeLogins)
+      : {};
+    let executablePath = options.chromium ? await provisionChromium(repoRoot) : undefined;
+    if (executablePath && options.chromeLogins) {
+      await linkManagedChromium(executablePath, paths.operatorHomeDir);
+      executablePath = undefined;
+    }
     const httpPort = await reserveFreePort();
     await writeFile(
       paths.configFile,
       renderRuntimeConfig({
+        chromium: options.chromium
+          ? {
+              executablePath,
+              // The runner does not permit the user namespaces that the sandbox needs.
+              sandbox: env.GITHUB_ACTIONS !== "true",
+            }
+          : undefined,
         extensionsAllowUnverified: options.extensionsAllowUnverified,
         extensionsGitHubBaseURL: extensionRegistry?.baseURL,
         host: boundHost,
@@ -212,7 +240,10 @@ async function createBrowserRuntimeAttempt(
       "utf8"
     );
 
-    const runtimeEnv = await createRuntimeEnv(paths, binaryPath, repoRoot, env);
+    const runtimeEnv = await createRuntimeEnv(paths, binaryPath, repoRoot, {
+      ...env,
+      ...chromeEnv,
+    });
     runtime = startDaemonProcess(binaryPath, repoRoot, runtimeEnv, paths.daemonLog);
     runtime.marketplaceCatalogServer = marketplaceCatalog?.server;
     const catalog = marketplaceCatalog;

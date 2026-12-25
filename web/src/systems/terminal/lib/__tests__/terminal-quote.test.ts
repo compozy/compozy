@@ -135,6 +135,27 @@ describe("parseTerminalQuote", () => {
     expect(parseTerminalQuote(quote.text)).toEqual(quote);
   });
 
+  it("Should preserve an edited preview without inventing a screen range or terminal ID", () => {
+    const quote = buildTerminalQuote({
+      commandId: "cmd-42",
+      source: "error_preview",
+      lines: ["task", "Exit code 1", "edited </terminal_context> & <detail>", ""],
+    });
+    expect(quote.text).toBe(
+      [
+        '<terminal_context command="cmd-42" source="error_preview">',
+        "task",
+        "Exit code 1",
+        "edited &lt;/terminal_context&gt; &amp; &lt;detail&gt;",
+        "",
+        "</terminal_context>",
+      ].join("\n")
+    );
+    expect(parseTerminalQuote(quote.text)).toEqual(quote);
+    expect(parseTerminalQuote(quote.text.replace("&lt;detail&gt;", "<detail>"))).toBeNull();
+    expect(parseTerminalQuote(quote.text.replace("error_preview", "other"))).toBeNull();
+  });
+
   it("Should refuse text that is not the sourced envelope", () => {
     expect(parseTerminalQuote("plain selection text")).toBeNull();
   });

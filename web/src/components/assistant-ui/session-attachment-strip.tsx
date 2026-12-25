@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_attachments";
 import { useAui, useAuiState } from "@assistant-ui/react";
 import type { Attachment } from "@assistant-ui/react";
 import { TriangleAlert } from "@compozy/ui/icons";
@@ -18,6 +20,7 @@ export function SessionAttachmentCapabilityGate({
   message: string;
   onRemove: () => void;
 }) {
+  const locale = useLocale();
   return (
     <div
       role="status"
@@ -29,7 +32,7 @@ export function SessionAttachmentCapabilityGate({
         <b className="font-medium text-warning">{message}</b>
       </span>
       <Button type="button" variant="ghost" size="sm" onClick={onRemove} className="ms-auto">
-        Remove unsupported files
+        {m.web_attachments_remove_unsupported({}, { locale })}
       </Button>
     </div>
   );
@@ -46,6 +49,7 @@ export function SessionAttachmentStrip({
   promptEmbeddedContextCapability: SessionPromptCapability;
   promptImageCapability: SessionPromptCapability;
 }) {
+  const locale = useLocale();
   const aui = useAui();
   const attachments = useAuiState(state => state.composer.attachments);
   const { overflow, railRef, trackRef } = useAttachmentRail(attachments.length);
@@ -57,14 +61,12 @@ export function SessionAttachmentStrip({
     ...(promptImageCapability === "unsupported" ? imageAttachments : []),
     ...(promptEmbeddedContextCapability === "unsupported" ? pdfAttachments : []),
   ];
-  const blockedKinds = [
-    ...(promptImageCapability === "unsupported" && imageAttachments.length > 0 ? ["images"] : []),
-    ...(promptEmbeddedContextCapability === "unsupported" && pdfAttachments.length > 0
-      ? ["PDF files"]
-      : []),
-  ];
-  const gateMessage =
-    blockedKinds.length > 0 ? `This agent does not accept ${blockedKinds.join(" or ")}.` : null;
+  const imagesBlocked = promptImageCapability === "unsupported" && imageAttachments.length > 0;
+  const pdfBlocked = promptEmbeddedContextCapability === "unsupported" && pdfAttachments.length > 0;
+  let gateMessage = null;
+  if (imagesBlocked && pdfBlocked) gateMessage = m.web_attachments_both_blocked({}, { locale });
+  else if (imagesBlocked) gateMessage = m.web_attachments_images_blocked({}, { locale });
+  else if (pdfBlocked) gateMessage = m.web_attachments_pdf_blocked({}, { locale });
 
   if (attachments.length === 0) return null;
 
@@ -99,7 +101,7 @@ export function SessionAttachmentStrip({
         />
         <ul
           ref={trackRef}
-          aria-label="Attachments"
+          aria-label={m.web_attachments_attachments({}, { locale })}
           className={cn(
             "m-0 flex list-none flex-nowrap items-start gap-2 p-0 py-0.5",
             "overflow-x-auto overflow-y-hidden [scrollbar-width:none]",
@@ -107,7 +109,7 @@ export function SessionAttachmentStrip({
           )}
         >
           {attachments.map(attachment => {
-            const model = sessionAttachmentTileModel(attachment);
+            const model = sessionAttachmentTileModel(attachment, locale);
             return (
               <SessionAttachmentTile
                 key={attachment.id}

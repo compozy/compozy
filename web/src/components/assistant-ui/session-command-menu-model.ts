@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_TriggerItem } from "@assistant-ui/react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import {
@@ -9,14 +11,17 @@ import {
   GitFork,
   Info,
   ListTodo,
+  MessageSquare,
   Minimize2,
   Play,
+  RotateCcw,
   SearchCode,
   Settings2,
   SquareSlash,
   Target,
   Zap,
 } from "@compozy/ui/icons";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 export type SessionCommandLane = "builtin" | "agent" | "skill";
 
@@ -149,18 +154,18 @@ export function commandItemPresentation(
 
 function rankCommand(command: SessionComposerCommand, normalizedQuery: string): number | null {
   if (normalizedQuery.length === 0) return 0;
-  const token = command.token.toLocaleLowerCase();
+  const token = foldSearchText(command.token);
   const bareToken = token.startsWith("/") ? token.slice(1) : token;
-  const label = command.label.toLocaleLowerCase();
+  const label = foldSearchText(command.label);
   if (bareToken.startsWith(normalizedQuery) || label.startsWith(normalizedQuery)) return 0;
   if (
     bareToken.includes(normalizedQuery) ||
     label.includes(normalizedQuery) ||
-    command.id.toLocaleLowerCase().includes(normalizedQuery)
+    searchTextIncludes(command.id, normalizedQuery)
   ) {
     return 1;
   }
-  if (command.description?.toLocaleLowerCase().includes(normalizedQuery) === true) return 2;
+  if (searchTextIncludes(command.description ?? "", normalizedQuery)) return 2;
   return null;
 }
 
@@ -173,7 +178,7 @@ export function searchCommandSections(
   sections: readonly SessionComposerCommandSection[],
   query: string
 ): Unstable_TriggerItem[] {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   const results: Unstable_TriggerItem[] = [];
   for (const section of sections) {
     const ranked: { command: SessionComposerCommand; rank: number }[] = [];
@@ -215,6 +220,8 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   model: Brain,
   plan: ListTodo,
   review: SearchCode,
+  rewind: RotateCcw,
+  side: MessageSquare,
   status: Info,
   help: CircleHelp,
   resume: Play,
@@ -234,9 +241,9 @@ export function commandIcon(token: string, lane: SessionCommandLane): LucideIcon
   return COMMAND_ICONS[name] ?? LANE_ICONS[lane];
 }
 
-export function formatScopeLabel(scope: string | undefined): string {
+export function formatScopeLabel(scope: string | undefined, locale: Locale): string {
   const normalized = scope?.trim() ?? "";
-  if (normalized.length === 0) return "Skill";
+  if (normalized.length === 0) return m.web_chat_skill({}, { locale });
   const words = normalized.replace(/[_-]+/gu, " ");
   return words.charAt(0).toLocaleUpperCase() + words.slice(1);
 }
@@ -253,11 +260,12 @@ export interface SessionCommandTrailing {
 
 /** Built-in/agent rows show the canonical token; skill rows show their daemon scope. */
 export function commandTrailing(
-  presentation: SessionCommandItemPresentation
+  presentation: SessionCommandItemPresentation,
+  locale: Locale
 ): SessionCommandTrailing {
   if (presentation.lane === "skill") {
     return {
-      text: formatScopeLabel(presentation.scope),
+      text: formatScopeLabel(presentation.scope, locale),
       mono: false,
       ...(presentation.origin ? { origin: presentation.origin } : {}),
     };

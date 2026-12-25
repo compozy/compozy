@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,7 +55,7 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus, 
 		provenance: provenance, fromVersion: status.Version,
 		restart: restart,
 	}); err != nil {
-		return false, fmt.Errorf("cli: replace outdated desktop runtime: %w", err)
+		return false, wrapCLIError("cli: replace outdated desktop runtime", err)
 	}
 	// A newer runtime that rejects this app would otherwise restart from the same binary and strand the
 	// shell on version skew, so the bundled runtime must replace it.
@@ -66,7 +67,23 @@ func (e *bootstrapExecution) bootstrapUpdateRuntime() *cliUpdateRuntime {
 	runtime := newCLIUpdateRuntime(e.deps, e.homePaths)
 	runtime.restartProgress = func(progress contract.RestartProgress) {
 		if err := writeBootstrapMigrationProgress(e.cmd, progress); err != nil {
-			e.cmd.PrintErrf("cli: report runtime data upgrade progress: %v\n", err)
+			e.cmd.PrintErrf(commandLabel(e.cmd, "cli: report runtime data upgrade progress: %v\n"), err)
+		}
+	}
+	runtime.restartStatus = func(status contract.RestartOperationStatus) {
+		if err := writeBootstrapRestartStatus(e.cmd, status); err != nil {
+			e.cmd.PrintErrf(commandLabel(e.cmd, "cli: report runtime readiness: %v\n"), err)
+		}
+	}
+	if e.options.readyPhase == bootstrapReadyPhaseServing {
+		probe := bootstrapServingProbe{execution: e}
+		runtime.acceptServing = func(ctx context.Context, oldPID int) bool {
+			status, ok := probe.status(ctx, 0)
+			if !ok || status.PID == oldPID {
+				return false
+			}
+			e.servingReplacement = &status
+			return true
 		}
 	}
 	return runtime
@@ -178,10 +195,9 @@ func (e *bootstrapExecution) pathRuntimeAcceptable(candidatePath string) bool {
 func (e *bootstrapExecution) validateUnownedInstalledRuntime(installedPath string) error {
 	versionText, err := e.probeRuntimeVersion(installedPath)
 	if err != nil {
-		return fmt.Errorf(
-			"cli: inspect unowned runtime at %q before launch (existing binary preserved): %w",
-			installedPath,
-			err,
+		return wrapCLIError(
+			"cli: inspect unowned runtime at %q before launch (existing binary preserved)",
+			err, installedPath,
 		)
 	}
 	return validateBootstrapCompatibility(
@@ -218,10 +234,10 @@ func probeBootstrapRuntimeVersionWithWaitDelay(
 		}
 		probeErrs = append(
 			probeErrs,
-			fmt.Errorf("%s: output did not contain a valid semantic version", strings.Join(args, " ")),
+			cliErrorf("%s: output did not contain a valid semantic version", strings.Join(args, " ")),
 		)
 	}
-	return "", fmt.Errorf("cli: probe runtime version for %q failed: %w", binaryPath, errors.Join(probeErrs...))
+	return "", wrapCLIError("cli: probe runtime version for %q failed", errors.Join(probeErrs...), binaryPath)
 }
 
 func parseBootstrapProbedVersion(output []byte) string {
@@ -260,19 +276,20 @@ func enrichBootstrapStartFailure(
 ) error {
 	tail := readBootstrapStdioTail(homePaths)
 	if tail != "" {
-		return fmt.Errorf(
-			"cli: runtime %q did not become ready after %d attempts (%s): %w",
-			runtimePath, attempts, tail, cause,
-		)
+		tail = " (" + tail + ")"
 	}
-	return fmt.Errorf(
-		"cli: runtime %q did not become ready after %d attempts: %w",
-		runtimePath, attempts, cause,
-	)
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		count, detail := fmt.Sprintf("%d attempts", attempts), cause.Error()
+		if format == OutputHuman {
+			count, detail = humanQuantity(int64(attempts), "1 attempt", "%s attempts"), humanCLIErrorText(cause)
+		}
+		message := format.label("cli: runtime %q did not become ready after %s")
+		return fmt.Sprintf(message, runtimePath, count) + tail + ": " + detail
+	}}
 }
 
 func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {
-	data, err := readFileTail(daemonStdioLogPath(homePaths), bootstrapStdioTailMaxBytes)
+	data, err := readFileTail(homePaths.DaemonStdioLogFile, bootstrapStdioTailMaxBytes)
 	if err != nil {
 		return ""
 	}
@@ -290,6 +307,8 @@ func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {
 	return strings.TrimSpace(strings.Join(lines, " | "))
 }
 
+// readFileTail returns the last maxBytes of a file without a cut first line. A tail inside one long
+// line keeps that line, because a cut reason tells more than none.
 func readFileTail(path string, maxBytes int64) (data []byte, err error) {
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
@@ -302,10 +321,20 @@ func readFileTail(path string, maxBytes int64) (data []byte, err error) {
 	if err != nil || info.Size() == 0 {
 		return nil, err
 	}
-	if offset := info.Size() - maxBytes; offset > 0 {
-		if _, err := file.Seek(offset, io.SeekStart); err != nil {
-			return nil, err
-		}
+	offset := info.Size() - maxBytes
+	if offset <= 0 {
+		return io.ReadAll(io.LimitReader(file, maxBytes))
 	}
-	return io.ReadAll(io.LimitReader(file, maxBytes))
+	// The byte before the tail tells whether the first line of the tail is complete.
+	if _, err := file.Seek(offset-1, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data, err = io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if _, lines, found := bytes.Cut(data, []byte{'\n'}); found && len(lines) > 0 {
+		return lines, nil
+	}
+	return data[min(1, len(data)):], nil
 }

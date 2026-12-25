@@ -1,3 +1,4 @@
+import { messageCatalogs } from "../i18n/scripts/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
@@ -18,6 +19,7 @@ export default defineConfig({
     ssr: { build: { outDir: ".output/server" } },
   },
   plugins: [
+    messageCatalogs(),
     tailwindcss(),
     tanstackStart({
       prerender: {

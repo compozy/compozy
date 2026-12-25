@@ -5,10 +5,18 @@ import {
   AA_TEXT_CONTRAST,
   compositeOver,
   contrastRatio,
+  mixColors,
   parseHexColor,
   parseRgbaColor,
   type Rgb,
-} from "../lib/contrast";
+} from "@compozy/client-core/identity";
+import { codeThemes } from "../lib/code-themes";
+import {
+  MOTION_DURATION_BASE,
+  MOTION_DURATION_FAST,
+  MOTION_DURATION_SLOW,
+  MOTION_EASE_OUT,
+} from "../lib/motion";
 import {
   TERMINAL_TOKENS_CSS,
   THEMES,
@@ -68,9 +76,41 @@ describe("theme-switch reach contract", () => {
 });
 
 /**
- * Readable-grey floor, per theme. Secondary copy rides `muted`, `subtle`, `faint`, and
- * `fg-2`, so each must clear WCAG AA text contrast on every surface that carries text
- * in both themes: panes, cards, sunken insets, chrome, hover steps, selected rows, and
+ * Tailwind builds `duration-*` from `--transition-duration-*` and drops an unknown name without
+ * an error: the transition then runs at Tailwind's own default.
+ */
+describe("motion tier reach contract", () => {
+  it("Should back every --duration-* tier with the adapter its utility reads", () => {
+    const theme = themeBlock(TOKENS_CSS);
+    const tiers = declaredNames(theme).filter(name => name.startsWith("duration-"));
+    expect(tiers.length).toBeGreaterThan(0);
+    const adapters = new Map(
+      Array.from(
+        theme.matchAll(/--transition-([a-z-]+)\s*:\s*var\(--([a-z-]+)\)\s*;/g),
+        match => [match[1], match[2]] as const
+      )
+    );
+    expect(tiers.filter(tier => adapters.get(tier) !== tier)).toEqual([]);
+  });
+
+  // `motion` takes numbers, so popovers, tooltips and sheets read a copy of the ladder.
+  it.each<[string, number]>([
+    ["duration-fast", MOTION_DURATION_FAST],
+    ["duration-base", MOTION_DURATION_BASE],
+    ["duration-slow", MOTION_DURATION_SLOW],
+  ])("Should run JavaScript motion at --%s", (token, seconds) => {
+    expect(seconds).toBe(Number.parseFloat(readToken(token)) / 1000);
+  });
+
+  it("Should run JavaScript motion on the --ease-out curve", () => {
+    expect(readToken("ease-out")).toBe(`cubic-bezier(${MOTION_EASE_OUT.join(", ")})`);
+  });
+});
+
+/**
+ * Readable-grey floor, per theme. Secondary copy rides `muted`, `subtle`, `faint`, `fg-2`, and
+ * the neutral pill's ink, so each must clear WCAG AA text contrast on every surface that carries
+ * text in both themes: panes, cards, sunken insets, chrome, hover steps, selected rows, and
  * popovers. The reference palette's dimmer greys (#a1a1a1 on white) fail this; the
  * production override does not.
  */
@@ -79,6 +119,7 @@ const TEXT_TOKENS = [
   "color-muted-foreground",
   "color-subtle",
   "color-faint",
+  "color-neutral-ink",
 ] as const;
 const TEXT_SURFACES = [
   "color-canvas",
@@ -132,6 +173,37 @@ describe.each(THEMES)("text ladder contrast floor (%s theme)", theme => {
 });
 
 /**
+ * A neutral pill lays its tint over the row it sits on, which moves the plate toward the text.
+ */
+describe.each(THEMES)("neutral pill contrast floor (%s theme)", theme => {
+  it(`Should hold ≥${AA_TEXT_CONTRAST}:1 for the pill text on its tint over every text surface`, () => {
+    const tint = parseRgbaColor(readToken("color-neutral-tint", theme));
+    if (!tint) throw new Error(`expected an rgba --color-neutral-tint (${theme})`);
+    for (const surface of TEXT_SURFACES) {
+      const plate = compositeOver(tint.rgb, tint.alpha, readHex(surface, theme));
+      const ratio = contrastRatio(readHex("color-neutral-ink", theme), plate);
+      expect(ratio, `neutral pill on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+        AA_TEXT_CONTRAST
+      );
+    }
+  });
+});
+
+/**
+ * List plate order, per theme. On a recessed list the hover plate must be visible, and it must
+ * stay weaker than the selected row (#1925).
+ */
+describe.each(THEMES)("list plate order (%s theme)", theme => {
+  it("Should step from the list surface to the hover plate and then to the selected row", () => {
+    const list = readHex("color-sunken", theme);
+    const hover = contrastRatio(readHex("color-surface-2", theme), list);
+    const selected = contrastRatio(readHex("color-selected", theme), list);
+    expect(hover).toBeGreaterThanOrEqual(1.05);
+    expect(selected).toBeGreaterThan(hover);
+  });
+});
+
+/**
  * Non-text indicator floor, per theme (DESIGN.md accessibility floor). A resting
  * dot, ring or mark that alone carries state rides `--color-indicator`, so it must
  * clear 3:1 on every surface it can rest on; hairlines stay decorative and are not
@@ -172,6 +244,43 @@ describe.each(THEMES)("non-text indicator contrast floor (%s theme)", theme => {
       ratio,
       `--color-brand-ink on --color-brand = ${ratio.toFixed(2)}:1`
     ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+  });
+});
+
+/**
+ * Group identity floor, per theme. A tab group's name is `TabStripGroupLabel` ink (80% group
+ * color, 20% `fg`) on the group's 12% tint, on a window head or in a popover. It is text, so
+ * each of the eight colors must clear AA there.
+ */
+const GROUP_COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map(slot => `color-group-${slot}`);
+const GROUP_SURFACES = ["color-canvas", "color-elevated"] as const;
+
+describe.each(THEMES)("group name contrast floor (%s theme)", theme => {
+  it.each(GROUP_COLORS)(`Should hold ≥${AA_TEXT_CONTRAST}:1 for a name in --%s`, color => {
+    const group = readHex(color, theme);
+    const ink = mixColors(group, readHex("color-fg", theme), 0.2);
+    for (const surface of GROUP_SURFACES) {
+      const ratio = contrastRatio(ink, compositeOver(group, 0.12, readHex(surface, theme)));
+      expect(
+        ratio,
+        `--${color} name on --${surface} = ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+    }
+  });
+
+  it.each(GROUP_COLORS)(`Should hold ≥${AA_TEXT_CONTRAST}:1 for a quiet tab in --%s`, color => {
+    const ink = readHex("color-group-quiet", theme);
+    for (const surface of GROUP_SURFACES) {
+      const plain = readHex(surface, theme);
+      const tint = compositeOver(readHex(color, theme), 0.12, plain);
+      for (const background of [plain, tint]) {
+        const ratio = contrastRatio(ink, background);
+        expect(
+          ratio,
+          `--color-group-quiet in --${color} on --${surface} = ${ratio.toFixed(2)}:1`
+        ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+      }
+    }
   });
 });
 
@@ -347,6 +456,41 @@ describe.each(THEMES)("brand text contrast pairs (%s theme)", theme => {
 });
 
 /**
+ * Syntax ink floor, per theme. Code is text: every ink of the Shiki pair must clear AA on the code
+ * plate, on the canvas of the file viewer and on both diff tints. A rule that brings its own
+ * background is a full pair and is not measured here.
+ */
+const CODE_SURFACES = [
+  "color-code-bg",
+  "color-canvas",
+  "color-success-tint",
+  "color-destructive-tint",
+] as const;
+
+describe.each(THEMES)("syntax ink contrast floor (%s theme)", theme => {
+  const rules = codeThemes[theme].tokenColors ?? [];
+  const inks = rules.flatMap(({ settings }) =>
+    settings.foreground && !settings.background ? [settings.foreground] : []
+  );
+
+  it(`Should hold ≥${AA_TEXT_CONTRAST}:1 for every syntax ink on every code surface`, () => {
+    expect(inks.length).toBeGreaterThan(20);
+    for (const ink of new Set(inks)) {
+      const rgb = parseHexColor(ink.slice(0, 7));
+      if (!rgb) throw new Error(`expected a hex syntax ink, got "${ink}"`);
+      const alpha = ink.length === 9 ? Number.parseInt(ink.slice(7), 16) / 255 : 1;
+      for (const surface of CODE_SURFACES) {
+        const plate = surfaceRgb(surface, theme);
+        const ratio = contrastRatio(compositeOver(rgb, alpha, plate), plate);
+        expect(ratio, `${ink} on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+          AA_TEXT_CONTRAST
+        );
+      }
+    }
+  });
+});
+
+/**
  * Ink on the brand gradients and bright signal plates. Text on a gradient must
  * clear the floor against every stop (the worst stop decides), so the fixed
  * `--color-on-gradient` ink is checked against each literal stop of
@@ -420,25 +564,28 @@ describe("ink on the brand gradients", () => {
 });
 
 /**
- * Light terminal foreground readability. Programs print any ANSI lane as copy —
- * SGR 30 (ANSI 0, "black") included — so on the light well every lane clears
- * AA text contrast. ANSI 8 is the one deliberately dim metadata lane.
+ * Terminal foreground readability. Programs print any ANSI lane as copy, so
+ * every lane clears AA text contrast on its well: SGR 30 (ANSI 0, "black") on
+ * the light one, and SGR 90 (ANSI 8), which shells use for suggestions and
+ * timestamps, on both. Dark ANSI 0 is a surface and stays outside the rule.
  */
-const TERMINAL_TEXT_LANES = Array.from({ length: 16 }, (_, lane) => lane).filter(
-  lane => lane !== 8
+const TERMINAL_TEXT_LANES = (["dark", "light"] as const).flatMap(theme =>
+  Array.from({ length: 16 }, (_, lane) => ({ lane, theme })).filter(
+    entry => entry.theme === "light" || entry.lane !== 0
+  )
 );
 
-describe("light terminal foreground readability", () => {
+describe("terminal foreground readability", () => {
   it.each(TERMINAL_TEXT_LANES)(
-    `Should hold ≥${AA_TEXT_CONTRAST}:1 for ANSI %i on the light well`,
-    lane => {
+    `Should hold ≥${AA_TEXT_CONTRAST}:1 for ANSI $lane on the $theme well`,
+    ({ lane, theme }) => {
       const ratio = contrastRatio(
-        readHex(`terminal-ansi-${lane}`, "light"),
-        readHex("terminal-bg", "light")
+        readHex(`terminal-ansi-${lane}`, theme),
+        readHex("terminal-bg", theme)
       );
       expect(
         ratio,
-        `--terminal-ansi-${lane} on --terminal-bg (light) = ${ratio.toFixed(2)}:1`
+        `--terminal-ansi-${lane} on --terminal-bg (${theme}) = ${ratio.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
     }
   );

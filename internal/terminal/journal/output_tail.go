@@ -2,7 +2,13 @@ package journal
 
 import terminalpkg "github.com/compozy/compozy/internal/terminal"
 
+func (l *terminalLane) resetOutputTailLocked() {
+	l.outputTail = nil
+	l.outputFilter = terminalpkg.JournalOutputFilter{}
+}
+
 func (l *terminalLane) appendOutputTailLocked(output []byte) {
+	output = l.outputFilter.Filter(output)
 	if len(output) == 0 {
 		return
 	}
@@ -26,6 +32,6 @@ func (l *terminalLane) takeOutputTail() []terminalpkg.OutputSegment {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	segments := append([]terminalpkg.OutputSegment(nil), l.outputTail...)
-	l.outputTail = nil
+	l.resetOutputTailLocked()
 	return segments
 }

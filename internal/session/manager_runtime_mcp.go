@@ -134,7 +134,7 @@ func (m *Manager) prepareRuntimeMCPStartup(
 	if runtimeMCPNeedsDigest(descriptor, runtime.activationMode) {
 		runtime.activationDigest = snapshot.ActivationDigest
 	}
-	if descriptor.Runtime == "claude" {
+	if descriptor.Runtime == runtimeProviderClaude {
 		opts.ManagedProviderMCP = !snapshot.RuntimeMCP.CanDisable
 		if runtime.activationMode == runtimeMCPOff && !opts.ManagedProviderMCP {
 			opts.IsolateProviderMCP = true
@@ -161,20 +161,30 @@ func (m *Manager) prepareRuntimeMCPStartup(
 }
 
 func (m *Manager) currentRuntimeMCPDigest(ctx context.Context, state activationState, mode string) string {
-	if state.runtimeRequest == nil {
-		return state.runtimeDigest
+	return state.observedRuntimeMCPDigest(mode, func() (runtimemcp.Snapshot, error) {
+		return m.readRuntimeMCP(ctx, *state.runtimeRequest)
+	})
+}
+
+// observedRuntimeMCPDigest reads the inventory of the accepted request only when the runtime needs a digest.
+// An inventory that cannot be read keeps the accepted digest.
+func (a activationState) observedRuntimeMCPDigest(
+	mode string, read func() (runtimemcp.Snapshot, error),
+) string {
+	if a.runtimeRequest == nil {
+		return a.runtimeDigest
 	}
 	for _, descriptor := range runtimemcp.Descriptors() {
-		if descriptor.Runtime != state.runtimeRequest.Runtime {
+		if descriptor.Runtime != a.runtimeRequest.Runtime {
 			continue
 		}
 		if !runtimeMCPNeedsDigest(descriptor, mode) {
 			return ""
 		}
-		snapshot, err := m.readRuntimeMCP(ctx, *state.runtimeRequest)
+		snapshot, err := read()
 		if err == nil && snapshot.ReadState == "ok" {
 			return snapshot.ActivationDigest
 		}
 	}
-	return state.runtimeDigest
+	return a.runtimeDigest
 }

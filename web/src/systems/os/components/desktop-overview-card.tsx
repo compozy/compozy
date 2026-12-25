@@ -1,4 +1,6 @@
-import { Button, Input, cn } from "@compozy/ui";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
+import { Button, Input, cn, isImeKey } from "@compozy/ui";
 import { useState, type PointerEvent, type RefObject } from "react";
 
 import type { SessionPayload } from "@/systems/session";
@@ -194,6 +196,7 @@ function RenameDesktop({
   onCancel: () => void;
   onRename: (name: string) => void;
 }) {
+  const locale = useLocale();
   const [name, setName] = useState(currentName);
   const nextName = name.trim();
   const canSave = nextName.length > 0 && nextName !== currentName;
@@ -206,14 +209,14 @@ function RenameDesktop({
       }}
     >
       <Input
-        aria-label="Desktop name"
+        aria-label={m.shell_desktop_name({}, { locale })}
         autoFocus
         className="h-7 flex-1"
         disabled={busy}
         value={name}
         onChange={event => setName(event.currentTarget.value)}
         onKeyDown={event => {
-          if (event.key !== "Escape") return;
+          if (event.key !== "Escape" || isImeKey(event)) return;
           // Escape leaves the rename only; the overview stays open.
           event.preventDefault();
           event.stopPropagation();
@@ -222,10 +225,10 @@ function RenameDesktop({
       />
       <span className="flex shrink-0 items-center gap-0.5">
         <Button disabled={busy} size="sm" type="button" variant="ghost" onClick={onCancel}>
-          Cancel
+          {m.shell_cancel({}, { locale })}
         </Button>
         <Button disabled={busy || !canSave} size="sm" type="submit">
-          Save
+          {m.shell_save({}, { locale })}
         </Button>
       </span>
     </form>

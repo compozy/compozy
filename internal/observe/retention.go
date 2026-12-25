@@ -46,6 +46,7 @@ type observabilityRetentionStore interface {
 	SweepObservability(ctx context.Context, cutoff time.Time) (store.ObservabilityRetentionSweepResult, error)
 }
 
+// retentionRun is one owned background goroutine: the sweep loop, or the first count for the overview.
 type retentionRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -72,6 +73,14 @@ func normalizeRetentionConfig(cfg RetentionConfig) RetentionConfig {
 
 func (cfg RetentionConfig) disabled() bool {
 	return !cfg.Enabled || cfg.RetentionDays <= 0
+}
+
+// Cutoff returns the time before which a sweep at now deletes rows. It is zero without retention.
+func (cfg RetentionConfig) Cutoff(now time.Time) time.Time {
+	if cfg.disabled() {
+		return time.Time{}
+	}
+	return now.UTC().AddDate(0, 0, -cfg.RetentionDays)
 }
 
 // StartRetention starts the owned retention sweep loop.
@@ -158,7 +167,7 @@ func (o *Observer) SweepRetention(ctx context.Context) (RetentionHealth, error) 
 	}
 
 	now := o.now().UTC()
-	cutoff := now.AddDate(0, 0, -cfg.RetentionDays)
+	cutoff := cfg.Cutoff(now)
 	result, err := retentionStore.SweepObservability(ctx, cutoff)
 	if err != nil {
 		health := o.retentionHealthForError(cfg, now, cutoff, err)
@@ -179,6 +188,7 @@ func (o *Observer) SweepRetention(ctx context.Context) (RetentionHealth, error) 
 		DeletedPermissionLogRows: result.DeletedPermissionLogs,
 	}
 	o.setRetentionHealth(health)
+	o.invalidateSessionDBSizeCache()
 	return health, nil
 }
 

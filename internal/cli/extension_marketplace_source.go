@@ -29,7 +29,7 @@ func resolvePluginInstallPlan(
 	}
 	sourcesClient, ok := client.(marketplaceSourcesReader)
 	if !ok {
-		return extensionInstallPlan{}, errors.New("cli: marketplace source index is unavailable")
+		return extensionInstallPlan{}, cliErrorf("cli: marketplace source index is unavailable")
 	}
 	response, err := sourcesClient.ListMarketplaceSources(ctx)
 	if err != nil {

@@ -80,6 +80,21 @@ function item(command: ResolvedPaletteCommand) {
 }
 
 describe("Go menu", () => {
+  it("Should open Browser from the same launcher group as Terminal", async () => {
+    const browser = resolvedPaletteCommand({
+      id: "app.open.browser",
+      title: "Open Browser",
+      action: { kind: "navigate", app: "browser" },
+    });
+    const onRun = vi.fn();
+    const { user } = await openGoMenu([agents, browser, terminal], onRun);
+    const items = within(screen.getByTestId("os-menu-go")).getAllByRole("menuitem");
+    expect(items[1]).toBe(item(terminal));
+    expect(items[2]).toBe(item(browser));
+    await user.click(item(browser));
+    expect(onRun).toHaveBeenCalledExactlyOnceWith("app.open.browser");
+  });
+
   it("Should share one visible reason across disabled dock groups and restore local reasons on reconnect", async () => {
     const onRun = vi.fn();
     const { user, rerender } = await openGoMenu([loops, agents, terminal], onRun);

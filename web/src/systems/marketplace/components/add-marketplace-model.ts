@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { MarketplaceSourceApiError } from "../adapters/marketplace-sources-api";
 import type { MarketplaceSourcePreview } from "../types";
 
@@ -34,26 +36,35 @@ export function sameMarketplaceDraft(left: AddMarketplaceDraft, right: AddMarket
   return a.ref === b.ref && a.name === b.name;
 }
 
-export function pluralPlugins(count: number): string {
-  return count === 1 ? "1 plugin" : `${count} plugins`;
+export function pluralPlugins(count: number, locale = getLocale()): string {
+  return count === 1 ? "1 plugin" : m.marketplace_count_plugins({ count }, { locale });
 }
 
 /** "claude-plugins-official · owner Anthropic · 6 plugins listed, 6 can be installed." */
-export function previewSummary(preview: MarketplaceSourcePreview): string {
+export function previewSummary(preview: MarketplaceSourcePreview, locale = getLocale()): string {
   const parts = [preview.name];
-  if (preview.owner?.trim()) parts.push(`owner ${preview.owner.trim()}`);
-  parts.push(`${pluralPlugins(preview.plugins)} listed, ${preview.installable} can be installed`);
+  if (preview.owner?.trim())
+    parts.push(m.marketplace_owner_value({ value: preview.owner.trim() }, { locale }));
+  parts.push(
+    m.marketplace_value_listed_installable_can_be_installed_2(
+      { value: pluralPlugins(preview.plugins, locale), installable: preview.installable },
+      { locale }
+    )
+  );
   return `${parts.join(" · ")}.`;
 }
 
-function joinPaths(paths: readonly string[]): string {
+function joinPaths(paths: readonly string[], locale = getLocale()): string {
   if (paths.length === 0) return "";
   if (paths.length === 1) return paths[0]!;
-  return `${paths.slice(0, -1).join(", ")} and ${paths.at(-1)}`;
+  return m.marketplace_value_and_value2(
+    { value: paths.slice(0, -1).join(", "), value2: paths.at(-1)! },
+    { locale }
+  );
 }
 
-function joinNames(names: readonly string[]): string {
-  return joinPaths(names);
+function joinNames(names: readonly string[], locale = getLocale()): string {
+  return joinPaths(names, locale);
 }
 
 /**
@@ -63,7 +74,8 @@ function joinNames(names: readonly string[]): string {
 export function describeMarketplaceFailure(
   error: unknown,
   draft: AddMarketplaceDraft,
-  fallback: string
+  fallback: string,
+  locale = getLocale()
 ): AddMarketplaceFailure {
   const base: AddMarketplaceFailure = {
     tone: "destructive",
@@ -88,8 +100,11 @@ export function describeMarketplaceFailure(
         code,
         field: "ref",
         checked,
-        title: "This repository has no plugin list.",
-        description: `CompozyOS looked for ${joinPaths(checked)}. If it is a single plugin, install it from Add ▾ › Install extension from GitHub.`,
+        title: m.marketplace_this_repository_has_no_plugin_list({}, { locale }),
+        description: m.marketplace_compozyos_looked_for_value_if_it_is_a(
+          { value: joinPaths(checked, locale) },
+          { locale }
+        ),
       };
     }
     case "marketplace_document_too_large":
@@ -97,7 +112,7 @@ export function describeMarketplaceFailure(
         ...base,
         code,
         field: "ref",
-        title: "This plugin list is too large to read.",
+        title: m.marketplace_this_plugin_list_is_too_large_to_read({}, { locale }),
         description: error.message,
       };
     case "marketplace_source_invalid_ref":
@@ -105,7 +120,7 @@ export function describeMarketplaceFailure(
         ...base,
         code,
         field: "ref",
-        title: "CompozyOS cannot read this reference.",
+        title: m.marketplace_compozyos_cannot_read_this_reference({}, { locale }),
         description: error.message,
       };
     case "marketplace_source_exists":
@@ -116,11 +131,14 @@ export function describeMarketplaceFailure(
         field: "name",
         suggestedName: error.suggestedName,
         title: name
-          ? `A marketplace named ${name} is already registered.`
-          : "A marketplace with this name is already registered.",
+          ? m.marketplace_a_marketplace_named_name_is_already_registered({ name }, { locale })
+          : m.marketplace_a_marketplace_with_this_name_is_already_registered({}, { locale }),
         description: error.suggestedName
-          ? `Register it as ${error.suggestedName} instead, or pick another name.`
-          : "Pick another name to register it again.",
+          ? m.marketplace_register_it_as_suggestedname_instead_or_pick_another(
+              { suggestedName: error.suggestedName },
+              { locale }
+            )
+          : m.marketplace_pick_another_name_to_register_it_again({}, { locale }),
       };
     case "marketplace_source_name_retained":
       return {
@@ -128,19 +146,28 @@ export function describeMarketplaceFailure(
         code,
         field: "name",
         retainedBy: error.retainedBy,
-        title: `The name ${name || "you chose"} is still used by installed extensions.`,
+        title: m.marketplace_the_name_value_is_still_used_by_installed(
+          { value: name || m.marketplace_you_chose({}, { locale }) },
+          { locale }
+        ),
         description:
           error.retainedBy.length > 0
-            ? `${joinNames(error.retainedBy)} came from a different marketplace under this name. Remove them or pick another name.`
-            : "Remove those extensions or pick another name.",
+            ? m.marketplace_value_came_from_a_different_marketplace_under_this(
+                { value: joinNames(error.retainedBy, locale) },
+                { locale }
+              )
+            : m.marketplace_remove_those_extensions_or_pick_another_name({}, { locale }),
       };
     case "marketplace_source_name_reserved":
       return {
         ...base,
         code,
         field: "name",
-        title: `${name || "This name"} is reserved for the CompozyOS catalog.`,
-        description: "Pick another name.",
+        title: m.marketplace_value_is_reserved_for_the_compozyos_catalog(
+          { value: name || m.marketplace_this_name({}, { locale }) },
+          { locale }
+        ),
+        description: m.marketplace_pick_another_name({}, { locale }),
       };
     case "marketplace_source_preset_readonly":
       return { ...base, code, field: null, title: error.message };

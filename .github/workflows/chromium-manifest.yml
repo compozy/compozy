@@ -1,0 +1,19 @@
+name: Verify Chromium manifest
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+      - name: Verify Chrome for Testing URLs, sizes and SHA-256 digests
+        run: go run ./internal/browser/driver/headless/cmd/chromium -verify

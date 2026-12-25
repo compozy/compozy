@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { Input, cn } from "@compozy/ui";
+import { Input, cn, isImeKey } from "@compozy/ui";
 
 import { filterArgOptions, type PaletteArgField } from "../lib/cmd-palette-args";
 
@@ -66,6 +66,7 @@ export function PaletteArgDropdown({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (options.length === 0) return;
       event.preventDefault();
@@ -124,7 +125,7 @@ export function PaletteArgDropdown({
               aria-selected={index === clampedIndex}
               className={cn(
                 "flex min-h-8 shrink-0 items-center rounded-md px-2.5 py-1 text-start wrap-anywhere text-small-body text-fg",
-                index === clampedIndex && "bg-surface-2"
+                index === clampedIndex && "bg-selected"
               )}
               id={`${listId}-option-${index}`}
               key={option.key}

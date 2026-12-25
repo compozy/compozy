@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationQuery, OperationResponse } from "@/lib/api-contract";
@@ -37,7 +39,16 @@ export async function searchSessionFiles(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Couldn't search files", sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_couldnt_search_files({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, "Couldn't search files");
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_couldnt_search_files({}, { locale: getLocale() })
+  );
 }

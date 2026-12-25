@@ -32,28 +32,7 @@ func (c *Config) validateWithEnv(lookup envLookup) error {
 }
 
 func (c *Config) validateCore() error {
-	if err := c.Subagents.Validate(); err != nil {
-		return err
-	}
-	if err := c.Daemon.Validate(); err != nil {
-		return err
-	}
-	if err := c.HTTP.Validate(); err != nil {
-		return err
-	}
-	if err := c.App.Validate(); err != nil {
-		return err
-	}
-	if err := c.Shell.Validate(); err != nil {
-		return err
-	}
-	if err := c.Desktop.Validate(); err != nil {
-		return err
-	}
-	if err := c.WindowManager.Validate(); err != nil {
-		return err
-	}
-	if err := c.Terminal.Validate(); err != nil {
+	if err := c.validateSurfaces(); err != nil {
 		return err
 	}
 	c.CmdPalette.normalizeFallbackTargets()
@@ -87,6 +66,27 @@ func (c *Config) validateCore() error {
 		}
 	}
 	return errors.Join(c.Computers.Validate(), c.Remote.Validate())
+}
+
+// validateSurfaces checks the sections that configure the daemon and its clients.
+func (c *Config) validateSurfaces() error {
+	for _, validate := range []func() error{
+		c.Cases.Validate,
+		c.Subagents.Validate,
+		c.Daemon.Validate,
+		c.HTTP.Validate,
+		c.App.Validate,
+		c.Shell.Validate,
+		c.Desktop.Validate,
+		c.WindowManager.Validate,
+		c.Browser.Validate,
+		c.Terminal.Validate,
+	} {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Config) validateProviders() error {

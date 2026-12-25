@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { List, SquareKanban } from "@compozy/ui/icons";
 
 import { ToggleGroup, ToggleGroupItem } from "@compozy/ui";
@@ -19,9 +21,11 @@ function isViewMode(value: unknown): value is SessionWindowViewMode {
  * selects, and an empty selection is ignored so exactly one mode stays on.
  */
 export function SessionViewToggle({ value, onValueChange }: SessionViewToggleProps) {
+  const locale = useLocale();
+
   return (
     <ToggleGroup
-      aria-label="View"
+      aria-label={m.session_board_view({}, { locale })}
       data-testid="session-view-toggle"
       multiple={false}
       onValueChange={next => {
@@ -33,11 +37,11 @@ export function SessionViewToggle({ value, onValueChange }: SessionViewTogglePro
     >
       <ToggleGroupItem data-testid="session-view-toggle-list" value="list">
         <List aria-hidden="true" data-icon="inline-start" />
-        List
+        {m.session_board_list({}, { locale })}
       </ToggleGroupItem>
       <ToggleGroupItem data-testid="session-view-toggle-kanban" value="kanban">
         <SquareKanban aria-hidden="true" data-icon="inline-start" />
-        Kanban
+        {m.session_board_kanban({}, { locale })}
       </ToggleGroupItem>
     </ToggleGroup>
   );

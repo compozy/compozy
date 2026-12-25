@@ -1,0 +1,52 @@
+---
+title: "compozy agent heartbeat sources"
+description: "Listar origens de check-in disponíveis"
+---
+
+## compozy agent heartbeat sources
+
+Listar origens de check-in disponíveis
+
+```
+compozy agent heartbeat sources <agent> [flags]
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para sources
+      --workspace string   Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent heartbeat sources <agent> -o json
+```
+
+## Subcomandos
+
+| Comando                                                                              | Descrição                                        |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| [compozy agent heartbeat sources approve](/docs/cli/agent/heartbeat/sources/approve) | Aprovar um script de check-in (somente operador) |
+| [compozy agent heartbeat sources revoke](/docs/cli/agent/heartbeat/sources/revoke)   | Revogar um script de check-in (somente operador) |

@@ -14,6 +14,7 @@ import {
 import type { SessionDeriveCommittedChildModel } from "../hooks/use-session-derive-committed-child";
 import type { SessionDerivePreviewView } from "../lib/session-derive-view";
 import type {
+  MoveChild,
   SessionMoveCapture,
   SessionMoveComputer,
   SessionMoveIgnoredFacts,
@@ -466,3 +467,20 @@ export function computerMoveFixture(
     ...overrides,
   };
 }
+
+export const MOVE_BLOCKING_CHILDREN: readonly MoveChild[] = [
+  {
+    kind: "side",
+    id: "side-pricing",
+    parentId: "session-checkout",
+    title: "Which pricing rules apply?",
+  },
+  {
+    kind: "subagent",
+    id: "child-review",
+    subagentId: "sub-review",
+    title: "Review checkout changes",
+  },
+  { kind: "session", id: "child-tests", title: "Run checkout tests", unverified: false },
+  { kind: "session", id: "nested-retry", title: "Verify the payment callback", unverified: true },
+];

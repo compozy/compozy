@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The popover's body. The work leads; where the session runs closes it as one quiet line, so the
  * difference between the two stays in view without standing between you and the list.
@@ -32,6 +34,8 @@ export function SessionLinkedWorkPanel({
   openMenuFor,
   openDetailFor,
 }: SessionLinkedWorkPanelProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const searchable = items.length >= LIST_SEARCH_MIN;
   return (
@@ -41,7 +45,7 @@ export function SessionLinkedWorkPanel({
     >
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
         <PopoverTitle className="text-small-body font-semibold text-fg-strong">
-          Linked work
+          {m.session_work_linked_work({}, { locale })}
         </PopoverTitle>
         <span className="font-mono text-mono-id text-faint tabular-nums">{items.length}</span>
         <Button
@@ -52,16 +56,16 @@ export function SessionLinkedWorkPanel({
           variant="secondary"
         >
           <Icon as={Link2} data-icon="inline-start" size="sm" />
-          Link…
+          {m.session_work_link_2({}, { locale })}
         </Button>
       </div>
       {searchable ? (
         <div className="px-4 pb-2">
           <SearchInput
-            aria-label="Filter linked work"
+            aria-label={m.session_work_filter_linked_work({}, { locale })}
             containerClassName="min-w-0"
             onChange={setQuery}
-            placeholder="Filter by title, number or branch…"
+            placeholder={m.session_work_filter_by_title_number_or_branch({}, { locale })}
             value={query}
           />
         </div>
@@ -85,8 +89,9 @@ export function SessionLinkedWorkPanel({
           className="size-3.5 shrink-0 text-subtle"
         />
         <span className="min-w-0 wrap-anywhere">
-          This session runs in <span className="font-medium text-fg">{runsIn.name}</span>. Linking
-          never moves it.
+          {m.session_work_this_session_runs_in({}, { locale })}{" "}
+          <span className="font-medium text-fg">{runsIn.name}</span>
+          {m.session_work_linking_never_moves_it({}, { locale })}
         </span>
       </div>
     </div>

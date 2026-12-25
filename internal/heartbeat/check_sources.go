@@ -148,7 +148,7 @@ func (s *CheckService) pollSourceTarget(
 		}
 		reason, err := s.environment.BeforeCheck(ctx, target, source)
 		if err != nil {
-			return s.sourceCheckFailure(ctx, state, target, manual, err)
+			return s.sourceCheckFailure(ctx, state, target, manual, PollBatch{}, err)
 		}
 		if reason != "" {
 			_, err := s.store.Skip(
@@ -161,7 +161,13 @@ func (s *CheckService) pollSourceTarget(
 					Reason:      checkHookCancelled,
 					Detail:      reason,
 					Now:         s.now(),
-					NextWakeAt:  NextCheckTime(s.now(), s.checkInterval(&target.Policy), state.InstanceID),
+					NextWakeAt: NextAllowedCheckTime(
+						s.now(),
+						s.checkInterval(&target.Policy),
+						state.InstanceID,
+						target.Policy.Preferences,
+					),
+					EventWakeAt: s.eventWakeAt(target, state.InstanceID, checkHookCancelled, s.now()),
 					ExpiresAt:   s.now().Add(s.config.Retention),
 				},
 			)
@@ -169,24 +175,25 @@ func (s *CheckService) pollSourceTarget(
 		}
 	}
 	batch, err := env.PollSources(ctx, target, dry)
+	batch.Asked = len(target.Policy.Preferences.Context.Sources)
 	if !dry {
 		s.recordSourceMetrics(batch)
 	}
 	if err != nil {
-		return s.sourceCheckFailure(ctx, state, target, manual || dry, err)
+		return s.sourceCheckFailure(ctx, state, target, manual || dry, batch, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return CheckResult{}, err
 	}
 	current, err := s.environment.ResolveCheck(ctx, state.InstanceID)
 	if err != nil {
-		return s.sourceCheckFailure(ctx, state, target, manual || dry, err)
+		return s.sourceCheckFailure(ctx, state, target, manual || dry, batch, err)
 	}
 	if current.Policy.Digest != target.Policy.Digest {
 		return s.skipPolledSourceTarget(ctx, state, &current, manual, dry, "heartbeat_invalid", batch)
 	}
 	if gate, err := s.checkGate(&current, dry, s.now()); err != nil {
-		return s.sourceCheckFailure(ctx, state, &current, manual || dry, err)
+		return s.sourceCheckFailure(ctx, state, &current, manual || dry, batch, err)
 	} else if gate != "" {
 		return s.skipPolledSourceTarget(ctx, state, &current, manual, dry, gate, batch)
 	}
@@ -217,12 +224,20 @@ func (s *CheckService) skipPolledSourceTarget(
 	}
 	now := s.now()
 	_, err := s.store.Skip(ctx, SkipRequest{
-		Deferred:    state.Deferred,
-		InstanceID:  state.InstanceID,
-		ExpectedDue: state.NextWakeAt,
-		Reason:      gate,
-		Now:         now,
-		NextWakeAt:  NextCheckTime(now, s.checkInterval(&target.Policy), state.InstanceID),
+		SourcesAsked: batch.Asked,
+		Sources:      batch.Sources,
+		Deferred:     state.Deferred,
+		InstanceID:   state.InstanceID,
+		ExpectedDue:  state.NextWakeAt,
+		Reason:       gate,
+		Now:          now,
+		NextWakeAt: NextAllowedCheckTime(
+			now,
+			s.checkInterval(&target.Policy),
+			state.InstanceID,
+			target.Policy.Preferences,
+		),
+		EventWakeAt: s.eventWakeAt(target, state.InstanceID, gate, now),
 		ExpiresAt:   now.Add(s.config.Retention),
 	})
 	return result, err
@@ -233,7 +248,16 @@ func (s *CheckService) sourceCheckFailure(
 	state InstanceWakeState,
 	target *CheckTarget,
 	passive bool,
+	batch PollBatch,
 	cause error,
 ) (CheckResult, error) {
-	return CheckResult{}, s.rescheduleCheckFailure(ctx, state, passive, s.checkInterval(&target.Policy), true, cause)
+	return CheckResult{}, s.rescheduleCheckFailure(
+		ctx,
+		state,
+		passive,
+		s.checkInterval(&target.Policy),
+		true,
+		cause,
+		batch,
+	)
 }

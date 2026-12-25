@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
 import { useContext, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
@@ -15,6 +16,7 @@ import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { useSessionRowPlace } from "../../hooks/use-session-row-place";
+import { isAlwaysOnSession, isArchivedAlwaysOnSession } from "../../lib/always-on-session-view";
 import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
 import {
   resolveSessionRowModelView,
@@ -28,14 +30,17 @@ import {
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
+import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
+import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
+import { SessionListAlwaysOnRowBody } from "./session-list-always-on-row";
 import { SessionListProviderMark } from "./session-list-provider-mark";
 import { SessionRowDragFrame } from "./session-list-row-drag-frame";
-import { SessionRowLocationLine } from "./session-list-row-location";
 import {
+  SESSION_ROW_ALWAYS_ON_FRAME,
   SESSION_ROW_FRAME,
   SESSION_ROW_LATER_FRAME,
   SESSION_ROW_MARK_TOOLTIP_DELAY,
@@ -46,7 +51,6 @@ import {
   SessionRowEndSlot,
   SessionRowMetaLine,
   SessionRowTarget,
-  SessionRowTrailing,
 } from "./session-list-row-parts";
 
 export interface SessionListRowProps {
@@ -75,12 +79,15 @@ export interface SessionListRowProps {
    * not archived says so.
    */
   archiveShelf?: boolean;
+  /** The row sits on the Later shelf, so it carries no Later note. */
+  laterShelf?: boolean;
   /**
    * The row is only context: a parent outside the list's filter or shelf that holds rows inside it.
    * It reads quieter than the rows it holds.
    */
   contextRow?: boolean;
-  /** Controls rendered in the meta line's trailing cluster (the branch toggle). */
+  /** Child sessions share the location line. Subagents share the runtime line. */
+  activity?: ReactNode;
   trailing?: ReactNode;
   selection?: SessionRowSelection;
   /** Folder moves and manual-order verbs for a root row in the workspace list. */
@@ -95,9 +102,15 @@ export interface SessionListRowProps {
   descendantsRunning?: boolean;
   /** A folded annotated branch below needs you or failed: the leading mark escalates (US-018). */
   descendantsEscalation?: SessionDescendantsEscalation | null;
+  /** Optional control in the space left after the identity and runtime text (e.g. labels or parent link). */
+  modelAccessory?: ReactNode;
+  /** Inline Restore handler for archived always-on agents on the Archive shelf. */
+  onRestoreAgent?: () => void;
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
+  /** A group head's summary line in words, for the row's accessible name. */
+  groupText?: string;
   /** The live runtime label the provider mark and meta line read. */
   runtime: SessionRuntimeLabel;
   /** Session-entry intent preload on the row target. */
@@ -148,12 +161,21 @@ function SessionRowMarks({
   return (
     <>
       {session.agent_name ? (
-        <SessionListAgentMark
-          appearance={agent.appearance}
-          label={agent.label}
-          onClick={onActivate}
-          sessionId={session.id}
-        />
+        <span className="flex min-w-4 shrink-[1000] items-center">
+          <SessionListAgentMark
+            appearance={agent.appearance}
+            label={agent.label}
+            onClick={onActivate}
+            sessionId={session.id}
+          />
+          <span
+            aria-hidden="true"
+            data-slot="session-agent-name"
+            className="hidden truncate ps-1.5 @[313px]/row:inline group-has-[[data-compact-agent]]/session-row:invisible group-has-[[data-compact-agent]]/session-row:absolute"
+          >
+            {agent.label}
+          </span>
+        </span>
       ) : null}
       <SessionListProviderMark
         sessionId={session.id}
@@ -166,18 +188,16 @@ function SessionRowMarks({
   );
 }
 
-/**
- * Two-line session row. Line 1 belongs to the title: only the end slot shares it,
- * holding the compact time at rest and the row actions on hover or focus. Line 2
- * carries where and who runs it (project, owner, the agent's face, the provider
- * mark) and one phrase: the model, or the needs-you words that replace it, then the
- * trailing cluster. The title button's `::after` stretches over the row so the whole
- * row navigates, while the checkbox, branch toggle, and actions sit above it as siblings.
- */
+/** The title target covers the row. Branch controls, selection and menus stay independent. */
 export function SessionListRowView(props: SessionListRowViewProps) {
   const { session, wrapRow } = props;
   const effectiveComputerId = props.computerId ?? sessionComputerOf(session);
-  const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
+  // A Multiple label section gives its copy of the row its own selection key.
+  const rowKey = sessionListOccurrenceRowKey(
+    session,
+    effectiveComputerId,
+    useContext(SessionListRowOccurrenceContext)
+  );
   const computer = lookupSessionComputer(
     useContext(SessionListComputerContext),
     session.id,
@@ -221,15 +241,18 @@ function sessionRowFrame(
   const selected = selection?.selectedIds.has(rowKey) ?? false;
   const offline = computer?.offline === true;
   const canAct = showActions && !offline && computer?.canOperate !== false;
+  const alwaysOn = isAlwaysOnSession(props.session);
+  // On the active list an archived agent is a search result, and its words say it is archived.
+  const archivedAgent = props.archiveShelf === true && isArchivedAlwaysOnSession(props.session);
   return {
     selected,
     offline,
     canAct,
     className: cn(
-      SESSION_ROW_FRAME,
+      alwaysOn ? SESSION_ROW_ALWAYS_ON_FRAME : SESSION_ROW_FRAME,
       "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
-      (selected || props.current) && "bg-selected",
-      (offline || props.contextRow) && "opacity-70"
+      (selected || props.current) && "bg-selected hover:bg-selected",
+      (offline || props.contextRow || archivedAgent) && "opacity-70"
     ),
     onContextMenu: () => {
       if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
@@ -254,23 +277,30 @@ function SessionListRowBody({
   onSelect,
   showActions = true,
   testIdPrefix,
+  activity,
   trailing,
   selection,
   orphanedSubagent = false,
   archiveShelf = false,
+  laterShelf = false,
   contextRow = false,
   runtime,
   modelView: containerModelView,
+  groupText,
+  modelAccessory,
   preloadHandlers,
   rowActions,
   descendantsRunning,
   descendantsEscalation,
+  onRestoreAgent,
 }: SessionListRowBodyProps) {
+  const locale = useLocale();
+
   const title = useSessionDisplayTitle(session);
-  const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
+  const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale);
+  const group = annotatedGroupSummary(session, undefined, locale);
   const modelView =
-    containerModelView ??
-    resolveSessionRowModelView(runtime, descendantsEscalation, annotatedGroupSummary(session));
+    containerModelView ?? resolveSessionRowModelView(runtime, descendantsEscalation, group);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -278,24 +308,59 @@ function SessionListRowBody({
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
-  const meta = rowMeta({
-    session,
-    agentLabel: session.agent_name ? agent.label : "",
-    runtime,
-    signal,
-    orphanedSubagent,
-    archiveShelf,
-  });
-  const { location, badge } = useSessionRowPlace(session, inheritsProject);
+  const location = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
+  if (isAlwaysOnSession(session)) {
+    return (
+      <SessionListAlwaysOnRowBody
+        actionsVisible={actionsVisible}
+        activity={activity}
+        agent={agent}
+        canAct={showActions}
+        computer={computer}
+        current={current}
+        focusHandlers={focusHandlers}
+        location={location}
+        modelAccessory={modelAccessory}
+        onActivate={activate}
+        onRestoreAgent={onRestoreAgent}
+        owner={owner}
+        preloadHandlers={preloadHandlers}
+        rowActions={rowActions}
+        rowKey={rowKey}
+        runtime={runtime}
+        selected={selected}
+        selection={selection}
+        session={session}
+        summary={session.instance_summary}
+        testIdPrefix={testIdPrefix}
+        title={title}
+        trailing={trailing}
+      />
+    );
+  }
+  const meta = rowMeta(
+    {
+      session,
+      agentLabel: session.agent_name ? agent.label : "",
+      runtime,
+      signal,
+      orphanedSubagent,
+      archiveShelf,
+      laterShelf,
+    },
+    locale
+  );
   return (
     <>
       <SessionRowTarget
         session={session}
         title={title}
         meta={meta}
+        groupText={groupText ?? group?.text}
         location={location}
+        computer={computer}
         emphasized={signal.attention === "needs-you" || current}
         current={current}
         selected={selected}
@@ -322,14 +387,13 @@ function SessionListRowBody({
         />
       ) : null}
       <SessionRowEndSlot session={session} actions={actionsVisible ? (rowActions ?? null) : null} />
-      {location ? <SessionRowLocationLine location={location} sessionId={session.id} /> : null}
       <SessionRowMetaLine
-        className={location ? "row-start-3" : undefined}
+        location={location}
+        activity={activity}
         session={session}
         // A context row is there for what it holds: its model would push its note out.
         model={contextRow ? "" : modelView.model}
         nextModel={contextRow ? "" : modelView.nextModel}
-        badge={badge}
         computer={computer}
         owner={owner}
         meta={meta}
@@ -342,12 +406,10 @@ function SessionListRowBody({
             session={session}
           />
         }
-        trailing={<SessionRowTrailing>{trailing}</SessionRowTrailing>}
+        trailing={trailing}
+        modelAccessory={modelAccessory}
       />
-      <SessionLaterDetails
-        className={cn(SESSION_ROW_LATER_FRAME, location && "row-start-4")}
-        session={session}
-      />
+      <SessionLaterDetails className={SESSION_ROW_LATER_FRAME} session={session} />
     </>
   );
 }

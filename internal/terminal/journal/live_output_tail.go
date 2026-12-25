@@ -11,11 +11,12 @@ import (
 const maximumLiveOutputTails = 256
 
 func prepareLiveOutputTail(segments []terminalpkg.OutputSegment) ([]terminalpkg.OutputSegment, error) {
+	var filter terminalpkg.JournalOutputFilter
 	cleaned := make([]terminalpkg.OutputSegment, len(segments))
 	for index, segment := range segments {
 		cleaned[index] = segment
 		if segment.Kind == terminalpkg.OutputSegmentBytes {
-			cleaned[index].Text = redact.String(segment.Text)
+			cleaned[index].Text = redact.String(string(filter.Filter([]byte(segment.Text))))
 		}
 	}
 	cleaned = terminalpkg.BoundedOutputTail(cleaned)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	authproviders "github.com/compozy/compozy/internal/providers"
 )
 
 // SessionInspectionRequest describes a short-lived ACP session used only to read advertised options.
@@ -110,15 +111,15 @@ func inspectSession(
 	if ctx == nil {
 		return errors.New("acp: session inspection context is required")
 	}
-	driver := New()
+	driver := New(WithLogger(inspectionLogger()))
 	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), StartOpts{
-		ProviderConfig:    inspectionProviderConfig(req),
-		ProviderStateRoot: req.ProviderStateRoot,
-		AgentName:         strings.TrimSpace(req.AgentName),
-		Command:           strings.TrimSpace(req.Command),
-		Cwd:               strings.TrimSpace(req.Cwd),
-		Env:               slices.Clone(req.Env),
-		Inspection:        true,
+		ProviderConfig:  inspectionProviderConfig(req),
+		ProviderAuthEnv: inspectionProviderEnv(req.ProviderStateRoot),
+		AgentName:       strings.TrimSpace(req.AgentName),
+		Command:         strings.TrimSpace(req.Command),
+		Cwd:             strings.TrimSpace(req.Cwd),
+		Env:             slices.Clone(req.Env),
+		Inspection:      true,
 	})
 	if err != nil {
 		return fmt.Errorf("acp: inspect session config options: %w", err)
@@ -144,4 +145,11 @@ func inspectionProviderConfig(req SessionInspectionRequest) *compozyconfig.Provi
 	provider := *req.ProviderConfig
 	provider.RuntimeProvider = provider.RuntimeProviderName(req.TelemetryProvider)
 	return &provider
+}
+
+func inspectionProviderEnv(root string) *authproviders.ProbeEnv {
+	if root == "" {
+		return nil
+	}
+	return &authproviders.ProbeEnv{HomePaths: compozyconfig.HomePaths{HomeDir: root}}
 }

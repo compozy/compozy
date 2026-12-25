@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const hasPermissionOccurrence = `-- name: HasPermissionOccurrence :one
@@ -40,4 +41,119 @@ func (q *Queries) HasPermissionOccurrence(ctx context.Context, arg HasPermission
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listRecentAttentionSessionIDs = `-- name: ListRecentAttentionSessionIDs :many
+SELECT id FROM (
+ SELECT id, attention_changed_at AS changed_at FROM sessions WHERE attention_changed_at >= ?1
+ UNION ALL
+ SELECT session_id AS id, created_at AS changed_at FROM session_pending_interactions
+ WHERE created_at >= ?1
+ UNION ALL
+ SELECT session_id AS id, resolved_at AS changed_at FROM session_pending_interactions
+ WHERE resolved_at >= ?1
+)
+GROUP BY id ORDER BY max(changed_at) DESC, id
+`
+
+func (q *Queries) ListRecentAttentionSessionIDs(ctx context.Context, since sql.NullString) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentAttentionSessionIDs, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionInteractionsSince = `-- name: ListSessionInteractionsSince :many
+SELECT interaction_id, session_id, kind, provider_request_id, turn_id, title, payload_json, status, created_at,
+ resolved_at, resolution, resolved_by, expires_at
+FROM session_pending_interactions
+WHERE session_id = ?1 AND (status IN ('pending', 'orphaned') OR resolved_at >= ?2)
+ORDER BY created_at, interaction_id
+`
+
+type ListSessionInteractionsSinceParams struct {
+	SessionID string         `json:"session_id"`
+	Since     sql.NullString `json:"since"`
+}
+
+func (q *Queries) ListSessionInteractionsSince(ctx context.Context, arg ListSessionInteractionsSinceParams) ([]SessionPendingInteraction, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionInteractionsSince, arg.SessionID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionPendingInteraction{}
+	for rows.Next() {
+		var i SessionPendingInteraction
+		if err := rows.Scan(
+			&i.InteractionID,
+			&i.SessionID,
+			&i.Kind,
+			&i.ProviderRequestID,
+			&i.TurnID,
+			&i.Title,
+			&i.PayloadJson,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.Resolution,
+			&i.ResolvedBy,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionsWithOpenInteractions = `-- name: ListSessionsWithOpenInteractions :many
+SELECT DISTINCT session_id FROM session_pending_interactions
+WHERE status IN ('pending', 'orphaned')
+ORDER BY session_id
+`
+
+func (q *Queries) ListSessionsWithOpenInteractions(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsWithOpenInteractions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -1,6 +1,10 @@
 import { createStoreLogic } from "@xstate/store";
 
-import { MAX_PENDING_FRAMES, transcriptRecoveryDelayMs } from "./session-live-tail-store-contract";
+import {
+  FAILED_RECONNECT_RETRY_MS,
+  MAX_PENDING_FRAMES,
+  transcriptRecoveryDelayMs,
+} from "./session-live-tail-store-contract";
 import type {
   SessionLiveTailContext,
   SessionLiveTailEvents,
@@ -19,6 +23,7 @@ import {
   openStream,
   reconnectAfter,
   refreshBeforePendingTerminal,
+  reopenStream,
   scheduleBlockingRepair,
   scheduleQueryRecovery,
   scheduleSurfaceRefresh,
@@ -36,6 +41,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
       generation: 0,
       historyReset: null,
       lastLiveAt: null,
+      liveEdgeAt: null,
       lastTranscriptError: null,
       overflowed: false,
       pendingFrames: [],
@@ -165,6 +171,8 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
           degradedAt: null,
           failure: null,
           lastLiveAt: event.at,
+          liveEdgeAt:
+            context.transportPhase === "live" ? (context.liveEdgeAt ?? event.at) : event.at,
           pendingFrames,
           reconnectAttempt: 0,
           surfaceRefreshScheduled: event.frame.kind === "delta",
@@ -181,15 +189,20 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         // Every frame queued since the last write applies as one ordered batch.
         const frames = context.pendingFrames;
         if (frames.length === 0) return { ...context, applyPhase: "idle" };
-        enqueue.effect(async ({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (!handles) return;
-          try {
-            const batch = await handles.runtime.applyFrames(frames, handles.abortController.signal);
-            trigger.applyCompleted({ ...batch, at: Date.now(), generation: event.generation });
-          } catch (error) {
-            trigger.applyFailed({ error, frame: frames[0]!, generation: event.generation });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            const handles = handlesByTrigger.get(trigger);
+            if (!handles) return;
+            try {
+              const batch = await handles.runtime.applyFrames(
+                frames,
+                handles.abortController.signal
+              );
+              trigger.applyCompleted({ ...batch, at: Date.now(), generation: event.generation });
+            } catch (error) {
+              trigger.applyFailed({ error, frame: frames[0]!, generation: event.generation });
+            }
+          })();
         });
         return { ...context, applyPhase: "applying", pendingFrames: [] };
       },
@@ -231,15 +244,17 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         if (event.generation !== context.generation || context.applyPhase !== "repair-scheduled") {
           return;
         }
-        enqueue.effect(async ({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (!handles) return;
-          try {
-            await handles.runtime.refreshTranscript(handles.abortController.signal);
-            trigger.repairSucceeded({ generation: event.generation });
-          } catch (error) {
-            trigger.repairFailed({ error, generation: event.generation });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            const handles = handlesByTrigger.get(trigger);
+            if (!handles) return;
+            try {
+              await handles.runtime.refreshTranscript(handles.abortController.signal);
+              trigger.repairSucceeded({ generation: event.generation });
+            } catch (error) {
+              trigger.repairFailed({ error, generation: event.generation });
+            }
+          })();
         });
         return { ...context, applyPhase: "repairing" };
       },
@@ -263,7 +278,10 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
       repairFailed: (context, event, enqueue) => {
         if (event.generation !== context.generation || context.applyPhase !== "repairing") return;
         // The first repair ran immediately; its retries start at the base delay.
-        const delayMs = transcriptRecoveryDelayMs(context.recoveryAttempt);
+        const delayMs =
+          context.failure === null
+            ? transcriptRecoveryDelayMs(context.recoveryAttempt)
+            : FAILED_RECONNECT_RETRY_MS;
         const recoveryAttempt = context.recoveryAttempt + 1;
         enqueue.effect(({ trigger }) => {
           const handles = handlesByTrigger.get(trigger);
@@ -295,12 +313,15 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         ) {
           return;
         }
-        enqueue.effect(({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (handles) scheduleSurfaceRefresh(handles, trigger, context.generation);
-        });
+        const shouldRefreshSurface = context.reconnectAttempt === 0;
+        if (shouldRefreshSurface) {
+          enqueue.effect(({ trigger }) => {
+            const handles = handlesByTrigger.get(trigger);
+            if (handles) scheduleSurfaceRefresh(handles, trigger, context.generation);
+          });
+        }
         return reconnectAfter(
-          { ...context, surfaceRefreshScheduled: true },
+          shouldRefreshSurface ? { ...context, surfaceRefreshScheduled: true } : context,
           enqueue,
           event.at,
           event.error
@@ -313,12 +334,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         ) {
           return;
         }
-        enqueue.effect(({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (handles) openStream(handles, trigger, context.generation);
-        });
-        // Reopened after a drop: the gap replays by sequence before the live edge.
-        return { ...context, catchingUp: true, transportPhase: "connecting" };
+        return reopenStream(context, enqueue);
       },
       degradedReceived: (context, event) => {
         if (
@@ -348,7 +364,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         if (event.generation !== context.generation || context.transportPhase === "disabled")
           return;
         enqueue.effect(({ trigger }) => handlesByTrigger.get(trigger)?.runtime.invalidateGoal());
-        return { ...context, reconnectAttempt: 0, transportPhase: "live" };
+        return { ...context, failure: null, reconnectAttempt: 0, transportPhase: "live" };
       },
       commandsChanged: (context, event, enqueue) => {
         if (event.generation !== context.generation || context.transportPhase === "disabled")
@@ -356,7 +372,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         enqueue.effect(({ trigger }) =>
           handlesByTrigger.get(trigger)?.runtime.invalidateCommands()
         );
-        return { ...context, reconnectAttempt: 0, transportPhase: "live" };
+        return { ...context, failure: null, reconnectAttempt: 0, transportPhase: "live" };
       },
       terminalReceived: (context, event, enqueue) => {
         if (
@@ -372,6 +388,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         });
         const terminalContext: SessionLiveTailContext = {
           ...context,
+          failure: null,
           pendingTerminal: { payload: event.payload, sequence: event.sequence },
           queryRecoveryPhase: context.queryRecoveryPhase === "refreshing" ? "refreshing" : "idle",
           surfaceRefreshScheduled: false,

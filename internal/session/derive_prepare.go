@@ -34,7 +34,7 @@ func (m *Manager) prepareDerive(
 	}
 	meta := &snapshot.meta
 	agentName := firstTrimmedNonEmpty(spec.agentName, meta.AgentName)
-	agentDef, workspace, err := m.resolveDeriveTargetAgent(ctx, deriveResolutionMeta(spec, meta), agentName)
+	agentDef, workspace, err := m.resolveSnapshotTargetAgent(ctx, spec, snapshot, agentName)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -42,24 +42,23 @@ func (m *Manager) prepareDerive(
 		return preparedDerive{}, err
 	}
 	pendingRoute, routeSelection, err := m.derivePendingRoute(
-		ctx,
-		workspace.ProfileName,
-		&workspace.Config,
-		agentName,
-		agentDef,
-		spec.route,
+		ctx, workspace.ProfileName, &workspace.Config, agentName, agentDef, spec.route,
 	)
 	if err != nil {
 		return preparedDerive{}, err
 	}
+	runtime, inherit, err := deriveChildRuntime(spec, meta, agentName, agentDef, &workspace.Config)
+	if err != nil {
+		return preparedDerive{}, err
+	}
 	var fork forkChildRoute
-	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
+	if inherit {
 		if fork, err = m.resolveForkChildRoute(ctx, &workspace, agentDef, meta); err != nil {
 			return preparedDerive{}, err
 		}
 		pendingRoute, routeSelection = fork.pending, fork.route
 	}
-	imported, err := m.preparedImportedContext(ctx, snapshot, spec, &workspace)
+	imported, err := m.preparedImportedContext(ctx, snapshot, spec)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -70,13 +69,7 @@ func (m *Manager) prepareDerive(
 	profileID := deriveChildProfileID(spec.childProfileID(), meta)
 	now := m.now().UTC()
 	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
-	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
-	switch {
-	case snapshot.sealedMove != nil:
-		seed.refusalReason = nativeForkReasonMoved
-	case spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide:
-		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
-	}
+	seed := m.deriveSeed(ctx, spec, snapshot, agentName, inherit, fork.resolved)
 	derivation := &store.SessionDerivation{
 		Kind: spec.kind, SourceSessionID: meta.ID, IdempotencyKey: spec.key,
 		ReplaceSource: spec.replaceSource, Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
@@ -102,24 +95,47 @@ func (m *Manager) prepareDerive(
 		deriveReceipt:   &receipt,
 	}
 	placeDeriveChild(&opts, spec, workspace.Scope)
-	runtime := spec.runtime
-	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
-		runtime = forkRuntimeFromMeta(meta)
-	}
 	applyDeriveRuntime(&opts, runtime, routeSelection, agentDef.SpeedValue())
-	if spec.kind == store.LineageKindSide {
-		applySideCreate(&opts, meta, spec.name)
-	}
+	applyDerivedSideLineage(&opts, meta, spec)
 	return preparedDerive{createOpts: opts, receipt: receipt}, nil
 }
 
+// resolveSnapshotTargetAgent resolves the child's agent in the workspace that bounded the snapshot.
+func (m *Manager) resolveSnapshotTargetAgent(
+	ctx context.Context, spec deriveSpec, snapshot *deriveSnapshot, agentName string,
+) (compozyconfig.AgentDef, workspacepkg.ResolvedWorkspace, error) {
+	if snapshot.workspace == nil {
+		return m.resolveDeriveTargetAgent(ctx, deriveResolutionMeta(spec, &snapshot.meta), agentName)
+	}
+	if snapshot.workspaceErr != nil {
+		return compozyconfig.AgentDef{}, workspacepkg.ResolvedWorkspace{}, snapshot.workspaceErr
+	}
+	agentDef, err := m.deriveTargetAgent(snapshot.workspace, agentName)
+	return agentDef, *snapshot.workspace, err
+}
+
+func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec deriveSpec) {
+	if spec.kind == store.LineageKindSide {
+		applySideCreate(opts, meta, spec.name)
+	} else if spec.replaceSource && isSideLineage(meta.Lineage) {
+		opts.Lineage.Kind = store.LineageKindSide
+		opts.Lineage.ParentSessionID = meta.Lineage.ParentSessionID
+		opts.Lineage.RootSessionID = meta.Lineage.RootSessionID
+		applySideCreate(opts, meta, opts.Name)
+		if route := opts.Derivation.PendingRoute; route != nil {
+			opts.ACPOptions = RestrictInheritedACPOptions(opts.Provider, opts.Permissions, opts.ACPOptions)
+			route.ACPOptions = storeOptionSelectionsFromACP(opts.ACPOptions)
+		}
+	}
+}
+
 func (m *Manager) preparedImportedContext(
-	ctx context.Context, snapshot *deriveSnapshot, spec deriveSpec, workspace *workspacepkg.ResolvedWorkspace,
+	ctx context.Context, snapshot *deriveSnapshot, spec deriveSpec,
 ) (*store.SessionImportedContext, error) {
 	if snapshot.imported != nil {
 		return snapshot.imported, nil
 	}
-	return m.buildImportedContext(ctx, snapshot, spec, m.deriveBudget(workspace))
+	return m.buildImportedContext(ctx, snapshot, spec, snapshot.budget)
 }
 
 func deriveHistory(
@@ -142,8 +158,11 @@ func deriveHistory(
 // the receipt's immutable outcome records the request's intent.
 func deriveFirstPrompt(spec deriveSpec) (store.SessionFirstPrompt, store.SessionFirstPrompt) {
 	firstPrompt := store.SessionFirstPrompt{State: store.SessionDerivationFirstPromptStaged}
-	if spec.message == "" {
+	if !hasFirstPromptContent(spec.message, spec.attachments) {
 		return firstPrompt, firstPrompt
+	}
+	if spec.kind == store.LineageKindSide {
+		firstPrompt.Message = spec.message
 	}
 	firstPrompt.AdmissionKey = deriveFirstAdmissionKey(spec.key)
 	firstPrompt.MessageID = deriveFirstMessageID(spec.workspaceID, spec.key)
@@ -399,4 +418,18 @@ func deriveFirstAdmissionKey(key string) string {
 func deriveFirstMessageID(workspaceID string, key string) string {
 	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(key)))
 	return "msg_derive_" + hex.EncodeToString(digest[:12])
+}
+
+func (m *Manager) deriveSeed(
+	ctx context.Context, spec deriveSpec, snapshot *deriveSnapshot,
+	agentName string, inherit bool, resolved compozyconfig.ResolvedAgent,
+) deriveSeedOutcome {
+	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
+	switch {
+	case snapshot.sealedMove != nil:
+		seed.refusalReason = nativeForkReasonMoved
+	case inherit:
+		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, resolved)
+	}
+	return seed
 }

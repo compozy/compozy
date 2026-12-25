@@ -31,9 +31,12 @@ func (q *Queries) RevokeAccountCredentials(ctx context.Context, id string, now t
 	}); err != nil {
 		return err
 	}
-	return q.generated.RevokeLifecycleAccountTokens(ctx, sqlcgen.RevokeLifecycleAccountTokensParams{
+	if err := q.generated.RevokeLifecycleAccountTokens(ctx, sqlcgen.RevokeLifecycleAccountTokensParams{
 		AccountID: id, AsOf: at,
-	})
+	}); err != nil {
+		return err
+	}
+	return q.deleteAccountPush(ctx, id, now)
 }
 
 func (q *Queries) BeginAccountDeletion(ctx context.Context, id string, now time.Time) error {
@@ -59,14 +62,28 @@ func (q *Queries) DueAccountDeletions(ctx context.Context, now time.Time) ([]str
 	return q.generated.DueAccountDeletions(ctx, timestamp(now))
 }
 
-func (q *Queries) ClaimAccountDeletion(ctx context.Context, id string, now, lease time.Time) (int16, bool, error) {
-	step, err := q.generated.ClaimAccountDeletion(ctx, sqlcgen.ClaimAccountDeletionParams{
+// AccountDeletionClaim carries the recipient through the send without a second account lookup.
+type AccountDeletionClaim struct {
+	Step             int16
+	Email, Locale    string
+	StoreCleanupDone bool
+}
+
+func (q *Queries) ClaimAccountDeletion(
+	ctx context.Context, id string, now, lease time.Time,
+) (AccountDeletionClaim, bool, error) {
+	row, err := q.generated.ClaimAccountDeletion(ctx, sqlcgen.ClaimAccountDeletionParams{
 		AccountID: id, AsOf: timestamp(now), LeaseUntil: timestamp(lease),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, nil
+		return AccountDeletionClaim{}, false, nil
 	}
-	return step, err == nil, err
+	if err != nil {
+		return AccountDeletionClaim{}, false, err
+	}
+	return AccountDeletionClaim{
+		Step: row.Step, Email: row.Email, Locale: row.Locale.String, StoreCleanupDone: row.StoreCleanupDone,
+	}, true, nil
 }
 
 func (q *Queries) LockClaimedAccountDeletion(ctx context.Context, id string, lease time.Time) error {
@@ -76,10 +93,16 @@ func (q *Queries) LockClaimedAccountDeletion(ctx context.Context, id string, lea
 	return authLookupError(err)
 }
 
-func (q *Queries) AdvanceAccountDeletion(ctx context.Context, id string, now time.Time) error {
+// AdvanceAccountDeletion moves a deletion job to next.
+func (q *Queries) AdvanceAccountDeletion(ctx context.Context, id string, next int16, now time.Time) error {
 	return q.generated.AdvanceAccountDeletion(ctx, sqlcgen.AdvanceAccountDeletionParams{
-		AccountID: id, AsOf: timestamp(now),
+		AccountID: id, AsOf: timestamp(now), NextStep: next,
 	})
+}
+
+// MarkAccountStoreCleanupDone records that the app store cleanup of a deletion job finished.
+func (q *Queries) MarkAccountStoreCleanupDone(ctx context.Context, id string) error {
+	return q.generated.MarkAccountStoreCleanupDone(ctx, id)
 }
 
 func (q *Queries) RetryAccountDeletion(ctx context.Context, id string, lease, retry time.Time) error {

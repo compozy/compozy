@@ -28,6 +28,9 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
+	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+		return
+	}
 	manager, ok := h.Sessions.(SessionCatalogFacetManager)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: session catalog facets are required"))
@@ -38,14 +41,23 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	instances, err := h.instanceFacets(c, query, true)
-	if err != nil {
-		h.instanceError(c, err)
+	if !applySessionCatalogInstanceThreads(c, &query) {
 		return
 	}
-	query.InstanceMainIDs = instances.mainIDs
+	instances, err := h.instanceFacets(c, &query, true)
+	if err != nil {
+		if !c.Writer.Written() {
+			h.instanceError(c, err)
+		}
+		return
+	}
+
 	facets, err := manager.CatalogFacets(c.Request.Context(), query)
 	if err != nil {
+		if _, ok := errors.AsType[*store.LabelError](err); ok {
+			respondLabelError(c, err)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, session.ErrListQueryInvalid) {
 			status = http.StatusBadRequest
@@ -53,11 +65,23 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
+	response := sessionCatalogFacetsResponse(&facets, query.InstanceThreads)
+	addInstanceFacets(&response, instances)
+	c.JSON(http.StatusOK, response)
+}
+
+// sessionCatalogFacetsResponse projects the catalog facets and echoes the applied thread mode.
+func sessionCatalogFacetsResponse(
+	facets *store.SessionCatalogFacetResult, mode store.SessionInstanceThreads,
+) contract.SessionCatalogFacetsResponse {
 	response := contract.SessionCatalogFacetsResponse{
+		LabelBuckets: facets.Labels.Buckets, LabelCatalogRevision: facets.Labels.Revision,
 		Facets:      sessionFacetPayload(facets.Facets),
 		ByProfile:   make([]contract.SessionProfileFacetsPayload, 0, len(facets.ByProfile)),
 		ByWorkspace: make([]contract.SessionWorkspaceFacetsPayload, 0, len(facets.ByWorkspace)),
 		Later:       facets.Later,
+
+		InstanceThreads: sessionCatalogInstanceThreadsEcho(mode),
 	}
 	for _, workspace := range facets.ByWorkspace {
 		response.ByWorkspace = append(
@@ -77,8 +101,7 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 			},
 		)
 	}
-	addInstanceFacets(&response, instances.rows)
-	c.JSON(http.StatusOK, response)
+	return response
 }
 
 func sessionFacetPayload(facets store.SessionCatalogFacets) contract.SessionCatalogFacetsPayload {

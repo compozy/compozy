@@ -72,6 +72,26 @@ export const WithNote: Story = {
   ),
 };
 
+/** A note makes the head two lines, so the action stays beside the title. */
+export const WithNoteAndRightSlot: Story = {
+  args: {},
+  render: () => (
+    <div className="w-[520px]">
+      <Section
+        label="Recent runs"
+        note="The last ten runs of this automation, with the newest first."
+        right={
+          <Button size="sm" variant="secondary" type="button">
+            View all
+          </Button>
+        }
+      >
+        <p className="text-sm text-muted-foreground">Run rows go here.</p>
+      </Section>
+    </div>
+  ),
+};
+
 export const BodyOnly: Story = {
   args: {},
   render: () => (

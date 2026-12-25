@@ -7,25 +7,30 @@ import {
   dateToLocalInput,
   decodeCron,
   defaultAtLocal,
-  formatAbsoluteUtc,
   formatClock,
   formatRelative,
   fullCronModel,
   humanCron,
   isValidCron,
   localInputToDate,
-  parseCron,
   parseDuration,
+  scheduleTimeText,
   toRfc3339,
 } from "../cron-engine";
 
 // Wed 2026-06-03 08:30:00 UTC — a deterministic anchor for every time-based case.
 const NOW = Date.UTC(2026, 5, 3, 8, 30, 0);
 
-describe("cron-engine parseCron / isValidCron", () => {
+describe("cron-engine isValidCron", () => {
   it("Should accept a well-formed 5-field expression", () => {
     expect(isValidCron("0 9 * * 1-5")).toBe(true);
-    expect(parseCron("*/15 * * * *")).not.toBeNull();
+    expect(isValidCron("*/15 * * * *")).toBe(true);
+  });
+
+  it("Should accept the names and the open field that the daemon accepts", () => {
+    expect(isValidCron("0 9 ? JAN-MAR MON-FRI")).toBe(true);
+    expect(isValidCron("5/15 * * * *")).toBe(true);
+    expect(isValidCron("0 9 * * FRI-MON")).toBe(false);
   });
 
   it("Should reject seconds fields, macros, and out-of-range values", () => {
@@ -40,7 +45,7 @@ describe("cron-engine parseCron / isValidCron", () => {
 
 describe("cron-engine cronNext", () => {
   it("Should return strictly-increasing future weekday fires at the requested time", () => {
-    const runs = cronNext("0 9 * * 1-5", 5, NOW);
+    const runs = cronNext("0 9 * * 1-5", 5, NOW, "UTC");
     expect(runs).not.toBeNull();
     expect(runs).toHaveLength(5);
     for (let i = 0; i < runs!.length; i += 1) {
@@ -60,7 +65,7 @@ describe("cron-engine cronNext", () => {
   });
 
   it("Should space minute-interval fires evenly", () => {
-    const runs = cronNext("*/15 * * * *", 3, NOW);
+    const runs = cronNext("*/15 * * * *", 3, NOW, undefined);
     expect(runs).not.toBeNull();
     expect(runs!.map(date => date.toISOString())).toEqual([
       "2026-06-03T08:45:00.000Z",
@@ -69,8 +74,24 @@ describe("cron-engine cronNext", () => {
     ]);
   });
 
+  it.each([
+    ["America/Sao_Paulo", "2026-06-03T12:00:00.000Z"],
+    ["Asia/Tokyo", "2026-06-04T00:00:00.000Z"],
+  ])("Should fire at 09:00 of %s", (timeZone, expected) => {
+    expect(cronNext("0 9 * * 1-5", 1, NOW, timeZone)?.[0]?.toISOString()).toBe(expected);
+  });
+
+  it("Should follow the change between summer and winter time", () => {
+    // New York moves from UTC-4 to UTC-5 on 2026-11-01.
+    const runs = cronNext("0 9 * * *", 2, Date.UTC(2026, 9, 31), "America/New_York");
+    expect(runs?.map(date => date.toISOString())).toEqual([
+      "2026-10-31T13:00:00.000Z",
+      "2026-11-01T14:00:00.000Z",
+    ]);
+  });
+
   it("Should return null for an invalid expression", () => {
-    expect(cronNext("nope", 5, NOW)).toBeNull();
+    expect(cronNext("nope", 5, NOW, "UTC")).toBeNull();
   });
 });
 
@@ -87,8 +108,20 @@ describe("cron-engine humanCron", () => {
     expect(humanCron("0 9 15 * *")).toBe("on day 15 of every month at 09:00");
   });
 
+  it("Should read a schedule by its meaning and not by its text", () => {
+    expect(humanCron("0 9 * * MON-FRI")).toBe("every weekday at 09:00");
+    expect(humanCron("0 9 ? * 0-6")).toBe("every day at 09:00");
+    expect(humanCron("0,30 * * * *")).toBe("every 30 minutes");
+    expect(humanCron("*/1 * * * *")).toBe("every minute");
+    // Without an open day field the daemon runs on day 1 and also on each Monday.
+    expect(humanCron("0 9 1 * MON")).toBeNull();
+  });
+
   it("Should return null for shapes it cannot phrase", () => {
     expect(humanCron("5 9 3 6 *")).toBeNull(); // specific month — unsupported phrasing
+    // Minutes 0 and 45 of each hour are 45 and 15 minutes apart.
+    expect(humanCron("0,45 * * * *")).toBeNull();
+    expect(humanCron("*/45 * * * *")).toBeNull();
     expect(humanCron("bad")).toBeNull();
   });
 });
@@ -111,6 +144,7 @@ describe("cron-engine decode / compile round-trips", () => {
       monthDay: 15,
     });
     expect(decodeCron("5 9 3 6 *")).toBeNull();
+    expect(decodeCron("5/15 * * * *")).toBeNull();
   });
 
   it("Should compile builder models back to expressions", () => {
@@ -145,9 +179,15 @@ describe("cron-engine duration + at-time helpers", () => {
     expect(parseDuration("1h")).toBe(3_600_000);
     expect(parseDuration("2h30m")).toBe(2 * 3_600_000 + 30 * 60_000);
     expect(parseDuration("45s")).toBe(45_000);
+    expect(parseDuration("1.5h")).toBe(5_400_000);
+    expect(parseDuration("500ms")).toBe(500);
     expect(parseDuration("0m")).toBeNull();
     expect(parseDuration("")).toBeNull();
     expect(parseDuration("5 minutes")).toBeNull();
+    expect(parseDuration("1d")).toBeNull();
+    expect(parseDuration("-1h")).toBeNull();
+    // Go cannot store a duration of more than about 292 years.
+    expect(parseDuration("3000000h")).toBeNull();
   });
 
   it("Should round-trip a UTC datetime-local value", () => {
@@ -157,6 +197,19 @@ describe("cron-engine duration + at-time helpers", () => {
     expect(date!.toISOString()).toBe("2026-06-04T09:00:00.000Z");
     expect(dateToLocalInput(date!)).toBe(value);
     expect(localInputToDate("garbage")).toBeNull();
+  });
+
+  it("Should read the offset of a saved one-time schedule", () => {
+    expect(localInputToDate("2026-12-25T09:00:00-03:00")?.toISOString()).toBe(
+      "2026-12-25T12:00:00.000Z"
+    );
+    expect(localInputToDate("2026-12-25T09:00:00+99:00")).toBeNull();
+  });
+
+  it("Should keep a complete instant as it is and complete a value without an offset", () => {
+    expect(scheduleTimeText("2026-12-25T09:00:00-03:00")).toBe("2026-12-25T09:00:00-03:00");
+    expect(scheduleTimeText("2026-12-25T09:00")).toBe("2026-12-25T09:00:00Z");
+    expect(scheduleTimeText("garbage")).toBe("");
   });
 
   it("Should derive a next-round-hour default one day out", () => {
@@ -170,9 +223,8 @@ describe("cron-engine duration + at-time helpers", () => {
 });
 
 describe("cron-engine formatters", () => {
-  it("Should format clock + absolute UTC labels", () => {
+  it("Should format clock labels", () => {
     expect(formatClock(9, 5)).toBe("09:05");
-    expect(formatAbsoluteUtc(new Date(Date.UTC(2026, 5, 3, 9, 0, 0)))).toBe("Wed Jun 3, 09:00");
   });
 
   it("Should format relative offsets", () => {

@@ -1,0 +1,55 @@
+---
+title: "compozy session runtime set"
+description: "Selecionar o runtime padrão dos próximos prompts"
+---
+
+## compozy session runtime set
+
+Selecionar o runtime padrão dos próximos prompts
+
+### Sinopse
+
+Selecione o runtime padrão dos próximos prompts. Se o provider aceitar configuração por sessão, mudanças de modelo, raciocínio e velocidade no mesmo provider entram em vigor imediatamente, inclusive durante um turno. Mudanças de provider aguardam o próximo prompt.
+
+```
+compozy session runtime set <id> [flags]
+```
+
+### Opções
+
+```
+      --acp-option stringArray    Seleção ACP como id=value (repetível)
+      --acp-toggle stringArray    Valor booleano ACP como id=true|false (repetível)
+      --expected-revision int     Revisão da seleção atual de runtime
+  -h, --help                      ajuda para set
+      --model string              Modelo do runtime
+      --provider string           Provider do runtime
+      --reasoning-effort string   Nível de raciocínio do runtime
+      --speed string              Velocidade do runtime (normal|fast) (padrão "normal")
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session runtime set <id> -o json
+```

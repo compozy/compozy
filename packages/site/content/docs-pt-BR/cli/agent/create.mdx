@@ -1,0 +1,89 @@
+---
+title: "compozy agent create"
+description: "Criar uma definição de agente global ou local do workspace"
+---
+
+## compozy agent create
+
+Criar uma definição de agente global ou local do workspace
+
+### Sinopse
+
+Crie uma definição de agente global ou local do workspace pelo daemon do CompozyOS em execução.
+
+```
+compozy agent create <name> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent create pricing_strategist \
+    --workspace ~/dev/ad8 \
+    --provider claude \
+    --model claude-sonnet-5 \
+    --reasoning-effort max \
+    --prompt "You own pricing strategy." \
+    -o json
+```
+
+### Opções
+
+```
+      --acp-option stringArray         Seleção padrão da opção ACP (repetível: id=value_id)
+      --acp-toggle stringArray         Valor padrão da opção booleana ACP (repetível: id=true|false)
+      --appearance-avatar string       Avatar: generated, icon ou emoji (padrão "generated")
+      --appearance-background string   Fundo do ícone ou emoji: plate (padrão) ou none
+      --appearance-color string        Cor do avatar (#rrggbb) (padrão "#7c5cff")
+      --appearance-emoji string        Um emoji
+      --appearance-generation int      Geração do avatar (padrão 1)
+      --appearance-icon string         Nome do ícone Lucide
+      --appearance-seed string         Seed do avatar gerado (padrão: nome do agente)
+      --category stringArray           Segmento do caminho da categoria do agente (repetível)
+      --clear-fallback-chain           Remover todas as rotas alternativas da definição do agente
+      --command string                 Comando opcional para substituir o do provider
+      --deny-tool stringArray          Padrão de ferramenta negada (repetível)
+      --description string             Finalidade do agente (até 280 caracteres)
+      --disable-skill stringArray      Nome da skill desativada (repetível)
+      --display-name string            Nome de exibição do agente (até 80 caracteres)
+      --fallback-route stringArray     Rota alternativa provider=<p>,model=<m>[,reasoning_effort=<r>][,speed=<s>][,command=<c>] (repetível, em ordem. Use command por último com o restante literal)
+  -h, --help                           ajuda para create
+      --kind string                    Tipo de agente: on_demand (padrão) ou always_on. Definido na criação
+      --mcp-server stringArray         Anexar um servidor MCP configurado pelo nome (repetível)
+      --model string                   Modelo opcional do provider
+      --permissions string             Modo de permissão opcional
+      --prompt string                  Conteúdo do prompt de sistema do agente
+      --prompt-file string             Ler o prompt de sistema do agente de um arquivo
+      --provider string                Nome do provider das sessões deste agente
+      --reasoning-effort string        Nível padrão opcional de raciocínio
+      --speed string                   Velocidade padrão opcional do runtime (normal ou fast)
+      --tool stringArray               Padrão de ferramenta permitida (repetível)
+      --toolset stringArray            Referência de conjunto de ferramentas permitido (repetível)
+      --workspace string               Substituir vínculo do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent create <name> -o json
+```

@@ -59,6 +59,11 @@ func TestProviderAbsorption(t *testing.T) {
 				"Toggle session panel",
 				windowmanager.ShortcutBinding{"meta+alt+KeyP", "control+alt+KeyP"},
 			},
+			{
+				"session.terminal.toggle",
+				"Toggle session terminal",
+				windowmanager.ShortcutBinding{"meta+alt+KeyT", "control+alt+KeyT"},
+			},
 		}
 		for _, tc := range cases {
 			index := slices.IndexFunc(
@@ -94,6 +99,19 @@ func TestProviderAbsorption(t *testing.T) {
 		session := byID["app.open.session"]
 		if slices.Contains(session.Keywords, "terminal") {
 			t.Fatalf("app.open.session keywords = %#v, want no terminal alias", session.Keywords)
+		}
+	})
+
+	t.Run("Should register Browser as a navigable app the window manager keeps", func(t *testing.T) {
+		t.Parallel()
+		if !RegisteredApp("browser") {
+			t.Fatal("Browser is absent from the app inventory")
+		}
+		if !slices.ContainsFunc(mustCommands(t), func(command cmdpalette.Descriptor) bool {
+			return command.ID == "app.open.browser" && command.Action.Kind == cmdpalette.ActionKindNavigate &&
+				command.Action.App == "browser"
+		}) {
+			t.Fatal("app.open.browser must navigate to Browser")
 		}
 	})
 
@@ -158,6 +176,31 @@ func TestProviderAbsorption(t *testing.T) {
 				action.Args["create"] != "1" || action.Args["start"] != want[1] {
 				t.Errorf("command %q = %#v, want %q opening /automations?create=1&start=%s",
 					id, command, want[0], want[1])
+			}
+		}
+	})
+
+	t.Run("Should open the case screens in the dashboard window", func(t *testing.T) {
+		t.Parallel()
+		commands := mustCommands(t)
+		byID := make(map[cmdpalette.CommandID]cmdpalette.Descriptor, len(commands))
+		for _, command := range commands {
+			byID[command.ID] = command
+		}
+		expected := map[cmdpalette.CommandID][2]string{
+			"cases.open":             {"Cases", "/cases"},
+			"cases.quiet_heartbeats": {"Quiet heartbeats", "/quiet-heartbeats"},
+		}
+		for id, want := range expected {
+			command, found := byID[id]
+			if !found {
+				t.Errorf("command %q is missing", id)
+				continue
+			}
+			action := command.Action
+			if command.Title != want[0] || action.Kind != cmdpalette.ActionKindNavigate ||
+				action.App != "dashboard" || action.Args["pathname"] != want[1] {
+				t.Errorf("command %q = %#v, want %q opening %s", id, command, want[0], want[1])
 			}
 		}
 	})
@@ -306,6 +349,7 @@ func TestProviderAbsorption(t *testing.T) {
 			"settings.extensions=/settings/extensions",
 			"settings.general=/settings/general",
 			"settings.hooks=/settings/hooks",
+			"settings.labels=/settings/labels",
 			"settings.layouts=/settings/layouts",
 			"settings.observability=/settings/observability",
 			"settings.palette=/settings/palette",

@@ -5,8 +5,9 @@
 // Boundary IN: the table, its recorder, its alias cell, and the single write path they share.
 // Boundary OUT: HTTP transport, chord grammar (window-manager-shortcuts suite), and the
 // daemon's own conflict arbitration (settings package suites).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -141,15 +142,38 @@ describe("WindowManagerShortcutTable", () => {
             command_id: "session.new",
             intended_chord: "meta+shift+KeyN",
             status: "failed_permission",
+            reason: "Accessibility permission is required.",
             settings_url:
               "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
           },
+          { command_id: "window.tab.new", intended_chord: "meta+KeyT", status: "registered" },
+          {
+            command_id: "window.tab.close",
+            intended_chord: "meta+KeyW",
+            status: "unsupported",
+            reason: "The shortcut is not supported by Electron.",
+          },
+          {
+            command_id: "window.tab.next",
+            intended_chord: "meta+KeyL",
+            status: "unsupported",
+            reason: "desktop shell synchronization failed",
+          },
         ]);
+        wire.global_shortcuts.push({
+          command_id: "window.tab.previous",
+          intended_chord: "meta+KeyH",
+        });
       })
     );
 
     const globalHotkeys = screen.getByTestId("window-manager-global-hotkeys");
+    expect(globalHotkeys).toHaveTextContent("checking");
+    expect(globalHotkeys).toHaveTextContent("active");
     expect(globalHotkeys).toHaveTextContent("captured");
+    expect(globalHotkeys).toHaveTextContent("unsupported");
+    expect(globalHotkeys).toHaveTextContent("The shortcut is not supported by Electron.");
+    expect(globalHotkeys).toHaveTextContent("Accessibility permission is required.");
     expect(globalHotkeys).toHaveTextContent("unavailable — in use by another application");
     expect(globalHotkeys).toHaveTextContent("Accessibility permission required");
     expect(
@@ -158,6 +182,28 @@ describe("WindowManagerShortcutTable", () => {
       "href",
       "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
     );
+
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(globalHotkeys).toHaveTextContent("verificando");
+      expect(globalHotkeys).toHaveTextContent("ativo");
+      expect(globalHotkeys).toHaveTextContent("capturado");
+      expect(globalHotkeys).toHaveTextContent("sem suporte");
+      expect(globalHotkeys).toHaveTextContent(
+        "É necessário conceder a permissão de acessibilidade."
+      );
+      expect(globalHotkeys).toHaveTextContent("O Electron não oferece suporte a este atalho.");
+      expect(globalHotkeys).toHaveTextContent("falha ao sincronizar com o aplicativo de desktop");
+      expect(globalHotkeys).toHaveTextContent("indisponível — outro aplicativo está usando");
+      expect(globalHotkeys).toHaveTextContent("palette.summon.global");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should write the whole global map when a shell hotkey is recorded [UT-150]", async () => {
@@ -177,6 +223,10 @@ describe("WindowManagerShortcutTable", () => {
         name: /Record global hotkey for palette\.summon\.global/,
       })
     );
+    // While it listens, the name says so in place of the keys.
+    expect(
+      screen.getByRole("button", { name: /Record global hotkey for .* Press keys…/ })
+    ).toBeInTheDocument();
     await user.keyboard("{Meta>}{Shift>}k{/Shift}{/Meta}");
 
     await waitFor(() => expect(updateWindowManagerBindingsMock()).toHaveBeenCalledTimes(1));
@@ -201,6 +251,27 @@ describe("WindowManagerShortcutTable", () => {
 
     expect(screen.getByTestId("window-manager-shortcut-ext.notes.capture")).toBeVisible();
     expect(screen.queryByTestId("window-manager-shortcut-session.new")).not.toBeInTheDocument();
+  });
+
+  it("Should name each recorder with its command and with what its chip shows", async () => {
+    const user = userEvent.setup();
+    renderTable(
+      sectionFrom(wire => {
+        wire.effective_shortcuts = {
+          ...wire.effective_shortcuts,
+          "window.close": ["alt+shift+KeyW"],
+        };
+      })
+    );
+
+    const close = screen.getByTestId("shortcut-recorder-window.close");
+    expect(close).toHaveAccessibleName("Close window shortcut ⌥⇧W");
+    expect(screen.getByTestId("shortcut-recorder-window.unsplit")).toHaveAccessibleName(
+      "Move to new tab shortcut unbound"
+    );
+
+    await user.click(close);
+    expect(close).toHaveAccessibleName("Close window shortcut Press keys…");
   });
 
   it("Should send the whole override map when a chord is recorded [UT-148]", async () => {

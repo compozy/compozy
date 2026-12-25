@@ -54,7 +54,7 @@ compozy app-token list --state all -o json
 Expected result: `{"app_tokens": [...]}` with metadata and last-use timestamps, never secrets. The
 first command lists active tokens; `--state all` includes revoked tokens. `--state revoked` lists only
 revoked entries. Active entries precede revoked entries, with the newest first in each group.
-`compozy device list` lists paired devices separately.
+`compozy remote devices list` lists paired devices separately.
 
 ## Replace origins or rename
 
@@ -109,6 +109,9 @@ App tokens cannot read the operator's `/api/status` diagnostics or register dire
 `/api/workspaces/resolve`. Use `/api/status/identity` for the bounded SDK handshake and list the
 workspaces the operator has already registered. Local operator HTTP and UDS retain those management
 operations.
+
+An app token does not grant a foreign browser origin access to `/api/cases` or `/api/cases/{id}`.
+Cases combine always-on agent check-ins and work across workspaces. Local operator HTTP and UDS retain access.
 
 ## Resolve errors
 

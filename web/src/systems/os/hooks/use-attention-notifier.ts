@@ -1,15 +1,19 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 
 import { toast } from "@compozy/ui";
 
 import { useDocumentActive } from "@/hooks/use-document-active";
 import { notifyUser } from "@/lib/user-feedback";
-import { cachedSessionOpenPullRequestNumber, isNeedsYouBadge } from "@/systems/session";
+import { isNeedsYouBadge } from "@/systems/session";
 import { mcpAuthNoticeLocation, type MCPAuthNoticeTarget } from "@/systems/settings";
 
 import {
   createAttentionDeliveryEngine,
+  NEEDS_YOU_TOAST_PREFIX,
+  needsYouToastKey,
   takeMCPAuthDelivery,
   type AttentionDelivery,
   type AttentionDeliveryContext,
@@ -21,6 +25,7 @@ import {
   subscribeMCPAuthGrantRejections,
   subscribeOperatorNotifications,
 } from "../lib/attention-edge-bus";
+import { dismissAttentionNotice, shownAttentionNotices } from "../lib/attention-notices";
 import type { PresentAttentionToast } from "../lib/attention-toast-request";
 import { systemNotificationContent } from "../lib/attention-notification-content";
 import { createAttentionSoundPlayer } from "../lib/attention-sound";
@@ -37,33 +42,9 @@ import {
 import { useAttentionPolicy } from "./use-attention-policy";
 import { useLayoutUpgradeToast } from "./use-layout-upgrade-toast";
 import { useOsShell } from "./use-os-shell";
+import { useTerminalInputJump, type TerminalInputJump } from "./use-terminal-input-jump";
+import { useTerminalInputNotices } from "./use-terminal-input-notices";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
-
-export const MAX_VISIBLE_NEEDS_YOU_TOASTS = 4;
-
-export interface AttentionToastPlan {
-  deliveries: AttentionDelivery[];
-  overflowNeedsYou: number;
-}
-
-/**
- * Keeps the four newest needs-you actions visible. Older actions remain in the
- * authoritative bell and collapse into one count ledge instead of filling the
- * screen with glass.
- */
-export function planAttentionToasts(batch: AttentionDelivery[]): AttentionToastPlan {
-  const needsYou = batch.filter(delivery => delivery.kind === "needs-you");
-  const overflowNeedsYou = Math.max(0, needsYou.length - MAX_VISIBLE_NEEDS_YOU_TOASTS);
-  if (overflowNeedsYou === 0) return { deliveries: batch, overflowNeedsYou };
-
-  const visibleNeedsYou = new Set(needsYou.slice(-MAX_VISIBLE_NEEDS_YOU_TOASTS));
-  return {
-    deliveries: batch.filter(
-      delivery => delivery.kind !== "needs-you" || visibleNeedsYou.has(delivery)
-    ),
-    overflowNeedsYou,
-  };
-}
 
 function targetsFromSections(sections: OsAttentionSections): Map<string, AttentionDeliveryTarget> {
   const targets = new Map<string, AttentionDeliveryTarget>();
@@ -81,6 +62,8 @@ function targetsFromSections(sections: OsAttentionSections): Map<string, Attenti
 export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJumpTarget | null {
   // An ended MCP sign-in names no session: it opens Settings instead.
   if (delivery.kind === "mcp-auth") return null;
+  // A terminal request lands on its card, or on its terminal (`useTerminalInputJump`).
+  if (delivery.kind === "terminal-input") return null;
   if (delivery.kind === "agent") {
     return {
       sessionId: delivery.notification.session_id,
@@ -89,20 +72,15 @@ export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJu
       reuseSessionWindow: true,
     };
   }
-  const target =
-    delivery.kind === "needs-you"
-      ? delivery.target
-      : delivery.targets.length === 1
-        ? (delivery.targets[0] ?? null)
-        : null;
-  return target
-    ? {
-        sessionId: target.id,
-        agentName: target.agentName,
-        workspaceId: target.workspaceId,
-        reuseSessionWindow: true,
-      }
-    : null;
+  const { parentSessionId, target } = delivery;
+  return {
+    // The parent conversation shows a child's request. The jump reads the parent's agent itself.
+    ...(parentSessionId
+      ? { sessionId: parentSessionId }
+      : { sessionId: target.id, agentName: target.agentName }),
+    workspaceId: target.workspaceId,
+    reuseSessionWindow: true,
+  };
 }
 
 function activate(
@@ -110,30 +88,45 @@ function activate(
   jump: AttentionJump,
   openBell: () => void,
   resolve: AttentionDeliveryContext["resolve"],
-  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void
+  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void,
+  jumpToTerminalInput: TerminalInputJump,
+  locale: Locale = getLocale()
 ): void {
+  if (delivery.kind === "terminal-input") {
+    jumpToTerminalInput(delivery.row);
+    return;
+  }
   if (delivery.kind === "mcp-auth") {
     openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
     return;
   }
   const target = attentionJumpTargetFor(delivery);
-  // A grouped completion lands on the list, not on a session — there is no
-  // single session it could honestly claim to be about.
   if (target === null) {
     openBell();
     return;
   }
-  if (delivery.kind === "needs-you" && !isNeedsYouBadge(resolve(delivery.target.id)?.badge)) {
-    notifyUser({ message: "This session no longer needs attention.", tone: "info" });
+  if (
+    delivery.kind === "needs-you" &&
+    !isNeedsYouBadge(resolve(delivery.target.id)?.badge, locale)
+  ) {
+    notifyUser({
+      message: m.shell_commands_this_session_no_longer_needs_attention({}, { locale }),
+      tone: "info",
+    });
   }
   jump(target);
 }
 
 export interface UseAttentionNotifierOptions {
   sections: OsAttentionSections;
+  /** True only when the bell query returned every item without server-side truncation. */
+  sectionsComplete?: boolean;
+  /** True while the bell list is loaded and its last read did not fail. */
+  sectionsCurrent?: boolean;
   /** No notification ever fires from a stale stream. */
   streamLive: boolean;
   focusedSessionId: string | null;
+  focusedTerminalId?: string | null;
   onOpenBell: () => void;
   bellOpen: boolean;
   /** The components layer's toast entry; this hook hands it plain toast requests. */
@@ -153,32 +146,40 @@ export interface UseAttentionNotifierOptions {
  */
 export function useAttentionNotifier({
   sections,
+  sectionsComplete = false,
+  sectionsCurrent = false,
   streamLive,
   focusedSessionId,
+  focusedTerminalId = null,
   onOpenBell,
   bellOpen,
   presentToast,
 }: UseAttentionNotifierOptions): void {
+  const locale = useLocale();
   const policy = useAttentionPolicy();
-  const queryClient = useQueryClient();
   const appActive = useDocumentActive();
   const jump = useAttentionJump();
+  const jumpToTerminalInput = useTerminalInputJump();
   const { coordinator } = useOsShell();
   // The same Settings row the bell item opens, with Reauthorize on it.
   const openMCPAuth = (target: MCPAuthNoticeTarget, noticeId: string) => {
     void coordinator
       .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target, noticeId) })
       .catch(() =>
-        notifyUser({ message: "Couldn't open this notification. Try again.", tone: "error" })
+        notifyUser({
+          message: m.shell_commands_couldnt_open_this_notification_try_again({}, { locale }),
+          tone: "error",
+        })
       );
   };
-  // Occurrences this client already told, across stream reconnects.
+  // Occurrences and explicit operator notices this client already told, across stream reconnects.
   const [toldMCPAuth] = useState(() => new Set<string>());
+  const [toldOperatorNotifications] = useState(() => new Set<string>());
   // Stable per-mount instances: the engine owns timers and pending state, so a
   // fresh one would silently drop in-flight deliveries. A lazy `useState`
   // initializer gives one instance for the life of the mount without writing a
   // ref during render.
-  const [sound] = useState(createAttentionSoundPlayer);
+  const [sound] = useState(() => createAttentionSoundPlayer());
   // Latest-value refs, committed in effects rather than during render: a render
   // that React discards must not leave the engine reading state that never
   // reached the screen.
@@ -196,26 +197,45 @@ export function useAttentionNotifier({
   const context: AttentionDeliveryContext = {
     mutedWorkspaceIds: policy.mutedWorkspaceIds,
     focusedSessionId,
+    focusedTerminalId,
     appActive,
-    resolve: sessionId => {
-      const target = targets.get(sessionId);
-      if (target === undefined) return null;
-      const openPullRequestNumber = cachedSessionOpenPullRequestNumber(queryClient, sessionId);
-      return openPullRequestNumber === null ? target : { ...target, openPullRequestNumber };
-    },
+    resolve: sessionId => targets.get(sessionId) ?? null,
   };
 
   // The bell is the review surface; overlapping ephemeral notices must not block it.
   useEffect(() => {
     if (!bellOpen) return;
     for (const id of toast.activeIds()) {
-      if (
-        /^(needs-you|finished|agent|mcp-auth|attention-overflow|layout-upgrade):/.test(String(id))
-      ) {
+      if (/^(needs-you|agent|mcp-auth|layout-upgrade|terminal-input):/.test(String(id))) {
         toast.dismiss(id);
       }
     }
   }, [bellOpen]);
+
+  // Withdraw stale needs-you notices as soon as their session resolves.
+  // The bell ledger caps responses at 100 combined items across all kinds, so
+  // absence from `sections.needsYou` only proves resolution when `sectionsComplete`
+  // is true; otherwise only confirmed finished rows and SSE resolution edges dismiss.
+  useEffect(() => {
+    const activeNeedsYouIds = new Set<string>();
+    for (const row of sections.needsYou) {
+      if (row.kind === "session") activeNeedsYouIds.add(row.id);
+    }
+    const finishedSessionIds = new Set<string>();
+    for (const row of sections.finished) {
+      if (row.kind === "session") finishedSessionIds.add(row.id);
+    }
+    for (const key of shownAttentionNotices()) {
+      if (!key.startsWith(NEEDS_YOU_TOAST_PREFIX)) continue;
+      const sessionId = key.slice(NEEDS_YOU_TOAST_PREFIX.length);
+      if (
+        finishedSessionIds.has(sessionId) ||
+        (streamLive && sectionsComplete && !activeNeedsYouIds.has(sessionId))
+      ) {
+        dismissAttentionNotice(key);
+      }
+    }
+  }, [sections.needsYou, sections.finished, sectionsComplete, streamLive]);
 
   useLayoutUpgradeToast({
     sections,
@@ -226,41 +246,66 @@ export function useAttentionNotifier({
     presentToast,
   });
 
+  const activateDelivery = (delivery: AttentionDelivery) =>
+    activate(
+      delivery,
+      jump,
+      onOpenBell,
+      contextRef.current.resolve,
+      openMCPAuth,
+      jumpToTerminalInput,
+      locale
+    );
+
   const render = (batch: AttentionDelivery[]) => {
     if (batch.length === 0) return;
     if (policy.toasts && !bellOpen) {
-      const plan = planAttentionToasts(batch);
-      if (plan.overflowNeedsYou > 0) {
-        presentToast({
-          kind: "overflow",
-          id: `attention-overflow:${batch.map(delivery => delivery.key).join(",")}`,
-          count: plan.overflowNeedsYou,
-          onActivate: onOpenBell,
-        });
-      }
-      for (const delivery of plan.deliveries) {
+      for (const delivery of batch) {
         presentToast({
           kind: "delivery",
           delivery,
-          onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
+          onActivate: () => activateDelivery(delivery),
         });
       }
     }
+    const systemArmed = systemNotificationsArmed(policy.system) && !appActive;
     // System alerts escalate only while the app cannot show a toast the
-    // operator would already see.
-    if (systemNotificationsArmed(policy.system) && !appActive) {
+    // operator would already see. Share the sound cooldown across OS and
+    // in-app chimes without spending the allowance when OS delivery fails.
+    if (systemArmed) {
+      const canPlaySound = policy.sound && sound.hasAllowance();
+      let systemSoundPlayed = false;
+      let anyShown = false;
       for (const delivery of batch) {
-        showSystemNotification({
-          ...systemNotificationContent(delivery, name => identityOfRef.current(name).label),
-          onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
+        const wantSound = canPlaySound && !systemSoundPlayed;
+        const shown = showSystemNotification({
+          ...systemNotificationContent(delivery, name => identityOfRef.current(name).label, locale),
+          silent: !wantSound,
+          onActivate: () => activateDelivery(delivery),
         });
+        if (shown) {
+          anyShown = true;
+          if (wantSound) systemSoundPlayed = true;
+        }
       }
+      if (systemSoundPlayed) {
+        sound.consumeAllowance();
+      } else if (!anyShown && policy.sound) {
+        sound.play();
+      }
+    } else if (policy.sound) {
+      // One chime for the whole batch, throttled by the player's cooldown.
+      sound.play();
     }
-    // One chime for the whole batch, never one per toast.
-    if (policy.sound) sound.play();
   };
+
+  useTerminalInputNotices({
+    sections,
+    current: sectionsCurrent,
+    complete: sectionsComplete,
+    context,
+    deliver: render,
+  });
 
   // The engine's lifetime is the live stream's lifetime. That is the rule, not
   // a convenience: when the stream goes stale its pending windows die with it,
@@ -273,6 +318,8 @@ export function useAttentionNotifier({
       now: () => Date.now(),
       getContext: () => contextRef.current,
       deliver: batch => renderRef.current(batch),
+      onResolveNeedsYou: sessionId => dismissAttentionNotice(needsYouToastKey(sessionId)),
+      seenNotificationIds: toldOperatorNotifications,
     });
     engineRef.current = engine;
     const unsubscribeEdges = subscribeAttentionEdges(edge => engine.ingestEdge(edge));
@@ -291,7 +338,7 @@ export function useAttentionNotifier({
       engineRef.current = null;
       engine.dispose();
     };
-  }, [streamLive, toldMCPAuth]);
+  }, [streamLive, toldMCPAuth, toldOperatorNotifications]);
 
   useEffect(() => {
     contextRef.current = context;

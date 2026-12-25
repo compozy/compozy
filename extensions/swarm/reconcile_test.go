@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/config"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -18,6 +20,7 @@ import (
 // existing Host API fake to inject complete and incomplete session snapshots.
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release only the lead stop on resume and keep the host stop guard", testResumeLeadWake)
 	t.Run("Should latch an operator stop and preserve the roster through lead archive and unarchive", testReconcileLead)
 	t.Run(
 		"Should preserve members until an operator confirms finish after the lead leaves the catalog",
@@ -35,7 +38,8 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should preserve the roster when the annotated catalog is incomplete", testReconcileIncomplete)
 	t.Run("Should reject archived leads regardless of pause cause and discard superseded samples", testReconcileEpoch)
 	t.Run("Should checkpoint backfilled usage and invalidate a stale complete sample", testFinishedUsageRecovery)
-	t.Run("Should display the live finish cost as estimated before backfill", testFinishUsageEstimate)
+	t.Run("Should keep the live finish cost as an estimate before backfill", testFinishUsageEstimate)
+	t.Run("Should refresh only the swarms that a notice or a participant changed", testScopedBackgroundRefresh)
 }
 
 func testFinishUsageEstimate(t *testing.T) {
@@ -60,9 +64,13 @@ func testFinishUsageEstimate(t *testing.T) {
 	}
 	got, err := status(t.Context(), c, statusInput{})
 	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
-		!strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
-		t.Fatalf("finished usage before backfill = %+v (%q), %v", got.Usage, panelUsage(got).Text, err)
+		!estimatedCent(&got.Usage) {
+		t.Fatalf("finished usage before backfill = %+v, %v", got.Usage, err)
 	}
+}
+
+func estimatedCent(u *usage) bool {
+	return u.cost == 0.01 && u.costCurrency == "USD" && u.costEstimate
 }
 
 func testReconcileEpoch(t *testing.T) {
@@ -110,13 +118,14 @@ func testFinishedUsageRecovery(t *testing.T) {
 		t.Fatalf("superseded host sample replaced saved usage: %+v, %v", got.Usage, err)
 	}
 	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
+	at := time.Unix(500, 0)
 	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method == sdk.HostAPIMethodSessionsUsageSummary {
 			return true, errInterrupted
 		}
 		return false, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at); err != nil {
 		t.Fatal(err)
 	}
 	got, err := status(t.Context(), c, statusInput{})
@@ -124,8 +133,8 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatalf("failed final sample = %+v, %v", got.Usage, err)
 	}
-	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
-		t.Fatalf("partial sample hid its available cost: %v", panelUsage(got).Text)
+	if !estimatedCent(&got.Usage) {
+		t.Fatalf("partial sample hid its available cost: %+v", got.Usage)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -138,11 +147,22 @@ func testFinishedUsageRecovery(t *testing.T) {
 		}
 		return true, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(reconcileInterval)); err != nil {
 		t.Fatal(err)
 	}
 	if number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatal("missing historical receipt prevented a later retry")
+	}
+	samples := 0
+	h.onRequest = func(_ sdk.HostAPIMethod, _, _ any) (bool, error) {
+		samples++
+		return true, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(3*reconcileInterval-time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if samples != 0 {
+		t.Fatalf("incomplete history was sampled %d times before its retry was due", samples)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -155,7 +175,7 @@ func testFinishedUsageRecovery(t *testing.T) {
 		}
 		return true, nil
 	}
-	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+	if err := backfillFinishedUsage(t.Context(), c, at.Add(3*reconcileInterval)); err != nil {
 		t.Fatal(err)
 	}
 	got, err = status(t.Context(), c, statusInput{})
@@ -163,8 +183,8 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
 		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
 	}
-	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
-		t.Fatalf("bounded usage erased its estimated cost: %v", panelUsage(got).Text)
+	if !estimatedCent(&got.Usage) {
+		t.Fatalf("bounded usage erased its estimated cost: %+v", got.Usage)
 	}
 	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
 	if usage := source.usage["sess-lead"]; err != nil || source.status.Usage.TotalTokens != 40 ||
@@ -467,6 +487,191 @@ func assertReconcileState(t *testing.T, db *swarmStore, id, want string) {
 func TestReconcileStall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should notify once and flag a second quiet interval across restarts", testReconcileStall)
+	t.Run("Should not repeat the reminder until a member makes progress", testStallNoticeProgress)
+	t.Run("Should report a silent member once for each instruction", testSilentMember)
+	t.Run("Should recover an interrupted Antigravity plan once before the first member", testAgyPlanRecovery)
+	t.Run("Should retry the warning lookup before the normal reminder", testAgyPlanLookupRetry)
+	t.Run("Should discard delayed setup reminders after progress", testAgyPlanReminderScope)
+}
+
+const agyWarningText = "\n⚠ Request contains an invalid argument.\n"
+
+type agyWarningHost struct {
+	sessionHost
+	text       string
+	queries    []contracts.SessionEventsParams
+	firstError error
+	deadline   time.Time
+}
+
+func (h *agyWarningHost) Request(ctx context.Context, method sdk.HostAPIMethod, args, out any) error {
+	if q, ok := args.(contracts.SessionEventsParams); ok && method == sdk.HostAPIMethodSessionsEvents &&
+		q.Type == "agent_message" {
+		h.queries = append(h.queries, q)
+		if len(h.queries) == 1 {
+			h.deadline, _ = ctx.Deadline()
+			if h.firstError != nil {
+				return h.firstError
+			}
+		}
+		*out.(*[]contracts.SessionEvent) = []contracts.SessionEvent{{
+			Type: q.Type, TurnID: q.TurnID, Data: map[string]any{"text": h.text},
+		}}
+		return nil
+	}
+	return h.sessionHost.Request(ctx, method, args, out)
+}
+
+func testAgyPlanReminderScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		member, failed bool
+	}{
+		{"Should detect a newer lead turn", false, false},
+		{"Should detect a new member", true, false},
+		{"Should not retry a failed batch after a new lead turn", false, true},
+		{"Should not retry a failed batch after a member joins", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+			lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
+			lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
+			setReconcileCatalog(t, host, lead)
+			c.host = &agyWarningHost{sessionHost: host, text: agyWarningText}
+			now := time.Now()
+			if tc.failed {
+				host.failPrompt = true
+				if err := p.reconcileWorkspace(t.Context(), c.workspace, c.host, now); !errors.Is(err, errInterrupted) {
+					t.Fatalf("admission error = %v", err)
+				}
+			} else {
+				applySQL(
+					t,
+					c.db,
+					"UPDATE swarms SET wake_notice_due_ms = ? WHERE id = ?",
+					now.Add(time.Minute).UnixMilli(),
+					id,
+				)
+				requireReconciliation(t, p, c, now)
+			}
+			if len(host.prompts) != 0 || number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND kind = 'system' AND text LIKE 'Antigravity%'",
+				id,
+			) != 1 {
+				t.Fatal("expected one feed entry before notice admission")
+			}
+			if tc.member {
+				addLiveReconcileMember(t, c, id)
+				setReconcileCatalog(t, host, lead, snapshot(id, "sess-api", roleMember, "api", "idle"))
+			} else {
+				lead.Turn.ID = "superseded"
+			}
+			requireReconciliation(t, p, c, now.Add(2*time.Minute))
+			if len(host.prompts) != 0 {
+				t.Fatalf("stale setup reminder: %+v", host.prompts)
+			}
+			requireReconciliation(t, p, c, now.Add(6*time.Minute))
+			if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, stallNotice) {
+				t.Fatalf("missing ordinary reminder after discard: %+v", host.prompts)
+			}
+		})
+	}
+}
+
+func testAgyPlanLookupRetry(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: "agy"}
+	lead.Turn = &contracts.ExtensionSessionTurn{ID: "interrupted", State: "completed"}
+	setReconcileCatalog(t, host, lead)
+	warnings := &agyWarningHost{sessionHost: host, text: agyWarningText, firstError: context.DeadlineExceeded}
+	c.host = warnings
+	now := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if err := p.reconcileWorkspace(ctx, c.workspace, c.host, now); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first lookup = %v", err)
+	}
+	end, _ := ctx.Deadline()
+	if warnings.deadline.IsZero() || !warnings.deadline.Before(end) ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE id = ? AND quiet_since_ms IS NOT NULL", id) != 1 {
+		t.Fatal("warning lookup did not reserve time for the stall timer")
+	}
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	if len(warnings.queries) != 1 || len(host.prompts) != 0 {
+		t.Fatalf("unexpected repeated lookup or wake: %v, %v", warnings.queries, host.prompts)
+	}
+	requireReconciliation(t, p, c, now.Add(5*time.Minute))
+	if len(warnings.queries) != 2 || len(host.prompts) != 1 ||
+		!strings.Contains(host.prompts[0].Message, "ext__swarm__status") {
+		t.Fatalf("lookup retry: %v, prompts %v", warnings.queries, host.prompts)
+	}
+}
+
+func testAgyPlanRecovery(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, provider, text string
+		member, recoverPlan  bool
+	}{
+		{"Should replace the first stall reminder with a scoped recovery", "agy", agyWarningText, false, true},
+		{"Should ignore quoted warnings", "agy", "Example: " + agyWarningText, false, false},
+		{"Should ignore other providers", "codex", agyWarningText, false, false},
+		{"Should preserve an existing roster", "agy", agyWarningText, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, id, host := reconciliationFixture(t)
+			lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+			lead.Runtime.Effective = &contracts.RuntimeSelectionPayload{Provider: tc.provider}
+			lead.Turn = &contracts.ExtensionSessionTurn{ID: "plan-turn", State: "completed"}
+			rows := []contracts.AnnotatedSessionSummary{lead}
+			if tc.member {
+				addLiveReconcileMember(t, c, id)
+				rows = append(rows, snapshot(id, "sess-api", roleMember, "api", "idle"))
+			}
+			setReconcileCatalog(t, host, rows...)
+			warnings := &agyWarningHost{sessionHost: host, text: tc.text}
+			c.host = warnings
+			at := time.Now()
+			requireReconciliation(t, p, c, at)
+			restarted := &provider{stores: p.stores}
+			requireReconciliation(t, restarted, c, at.Add(time.Second))
+			reads := len(warnings.queries)
+			if !tc.recoverPlan {
+				if len(host.prompts) != 0 || reads > 1 {
+					t.Fatalf("unexpected recovery: %v, reads %d", host.prompts, reads)
+				}
+				return
+			}
+			if len(host.prompts) != 1 || reads != 1 {
+				t.Fatalf("recovery: %v, reads %d", host.prompts, reads)
+			}
+			q := warnings.queries[0]
+			if q.WorkspaceID != c.workspace || q.SessionID != lead.ID || q.TurnID != "plan-turn" ||
+				!q.TopLevelOnly || q.Limit != 1 || q.Forward {
+				t.Errorf("unscoped warning lookup: %+v", q)
+			}
+			prompt := host.prompts[0]
+			if prompt.SessionID != lead.ID || !strings.Contains(prompt.Message, "ext__swarm__status") ||
+				strings.Contains(prompt.Message, "ext__swarm__add") || strings.Contains(prompt.Message, "⚠") {
+				t.Fatalf("unsafe recovery prompt: %+v", prompt)
+			}
+			lead.Turn.ID = "recovery-turn"
+			requireReconciliation(t, restarted, c, at.Add(6*time.Minute))
+			got, err := readStatus(t.Context(), c.db, id)
+			if err != nil || !got.Stalled || len(host.prompts) != 1 || len(host.creates) != 0 {
+				t.Fatalf("repeated recovery: %+v, %v, prompts %v", got, err, host.prompts)
+			}
+		})
+	}
 }
 
 func testReconcileStall(t *testing.T) {
@@ -505,6 +710,7 @@ func testReconcileStall(t *testing.T) {
 
 func TestReconcileProviderNotices(t *testing.T) {
 	t.Parallel()
+	t.Run("Should recheck the lead's unread reports before sending reminders", testUnreadReportNotice)
 	t.Run("Should batch failures, deduplicate events and prompt only an open swarm lead", testReconcileProviderNotices)
 }
 
@@ -731,6 +937,98 @@ func testReconcileExpiredCheckout(t *testing.T) {
 
 func TestReconcileTurnSpans(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report a current provider rate limit once without forwarding raw errors", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		applySQL(t, c.db, "UPDATE members SET latest_turn_id = 'current' WHERE name = 'api'")
+		data := map[string]any{
+			"provider_error": map[string]any{"code": "provider_rate_limited"},
+			"error":          "private details (429) (retry after 6m36s)",
+		}
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventError, TurnID: "previous", Data: map[string]any{
+				"provider_error": data["provider_error"],
+				"error":          "historical details (429) (retry after 22m)",
+			}},
+			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "current", Data: data},
+		}
+		for range 2 {
+			if err := storeTurnEventPage(t.Context(), c.db, id, "api", 0, events); err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, err := readStatus(t.Context(), c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "6m36s") {
+			t.Fatalf("missing rate limit in status: %+v, %v", status.Members, err)
+		}
+		var count int
+		var message string
+		err = c.db.QueryRowContext(t.Context(),
+			"SELECT COUNT(*), COALESCE(MAX(message), '') FROM provider_notice_events").Scan(&count, &message)
+		if err != nil || count != 1 || !strings.Contains(message, "api") || !strings.Contains(message, "6m36s") ||
+			strings.Contains(message, "private") {
+			t.Fatalf("provider notices = %d, %q, %v", count, message, err)
+		}
+	})
+	t.Run("Should prefer the reset time of the host over the provider text", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		applySQL(t, c.db, "UPDATE members SET latest_turn_id = 'current' WHERE name = 'api'")
+		at := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventError, TurnID: "current", Timestamp: at, Data: map[string]any{
+				"provider_error": map[string]any{
+					"code":     "provider_rate_limited",
+					"retry_at": at.Add(3*time.Hour + 20*time.Minute).Format(time.RFC3339),
+				},
+				"error": "session limit, resets 9:50pm (retry after 1s)",
+			}},
+		}
+		if err := storeTurnEventPage(t.Context(), c.db, id, "api", 0, events); err != nil {
+			t.Fatal(err)
+		}
+		status, err := readStatus(t.Context(), c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "3h20m0s") {
+			t.Fatalf("missing reset time in status: %+v, %v", status.Members, err)
+		}
+	})
+	t.Run("Should reconcile a rate limit that arrived before its catalog snapshot", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		ctx := t.Context()
+		row := contracts.AnnotatedSessionSummary{
+			Activity: "idle", Turn: &contracts.ExtensionSessionTurn{ID: "older", State: "completed"},
+		}
+		if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
+			t.Fatal(err)
+		}
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventUserMessage, TurnID: "next"},
+			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "next", Data: map[string]any{
+				"provider_error": map[string]any{"code": "provider_rate_limited"},
+				"error":          "private details (retry after 7m)",
+			}},
+		}
+		if err := storeTurnEventPage(ctx, c.db, id, "api", 0, events); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, "SELECT events_cursor FROM members WHERE name = 'api'") != 2 ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 0 {
+			t.Fatal("advanced events must wait for the matching snapshot")
+		}
+		row.Turn.ID = "next"
+		for range 2 {
+			if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, err := readStatus(ctx, c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "7m") ||
+			strings.Contains(status.Members[1].RateLimit, "private") ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 1 {
+			t.Fatalf("expected one safe notice for the current turn: %+v, %v", status.Members, err)
+		}
+	})
 	t.Run("Should persist a completed turn and its cursor between snapshots", func(t *testing.T) {
 		t.Parallel()
 		_, c, id, _ := reconciliationFixture(t)
@@ -771,5 +1069,398 @@ func testReconcileFinishSaga(t *testing.T) {
 	if !slices.Equal(host.retired, want) ||
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%Original final summary%'") != 1 {
 		t.Fatalf("finish replay repeated or skipped a lifecycle step: %v", host.retired)
+	}
+}
+
+func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	root := t.TempDir()
+	const (
+		workspace = "ws-quiescent"
+		profile   = "01J00000000000000000000000"
+	)
+	now := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
+	opts := runtimeOptions{}.resolved()
+	p := &provider{
+		stores: &stores{
+			options: &opts,
+			paths:   config.HomePaths{ExtensionDataRoot: root},
+			profile: profile,
+			opened:  make(map[string]*swarmStore),
+		},
+		nowFunc: func() time.Time { return now },
+	}
+	t.Cleanup(func() {
+		if err := p.stores.close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	// Create a finished, usage-finalized swarm in the workspace store directory.
+	db, err := p.stores.open(ctx, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(
+		ctx,
+		`INSERT INTO swarms
+		(id, workspace_id, lead_session_id, objective, title, state, request_id,
+		limit_live_members, helpers_enabled, stall_minutes, created_at, finished_at, usage_finalized)
+		VALUES ('sw_done', ?, 'sess-lead', 'Done', 'Done', 'finished', 'req-done', 8, 1, 5, ?, ?, 1)`,
+		workspace,
+		now.Add(-time.Hour).Format(time.RFC3339Nano),
+		now.Add(-time.Minute).Format(time.RFC3339Nano),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	host := &testHost{}
+	listCalls := 0
+	var sessions []contracts.AnnotatedSessionSummary
+	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		listCalls++
+		if q.Workspace != workspace || q.Archive != "include" {
+			t.Errorf("unexpected list params = %#v", q)
+		}
+		return contracts.SessionsAnnotatedListResult{Sessions: sessions, Complete: true}, nil
+	}
+
+	// First tick: reconciles AND refreshes panels using ONE shared catalog call (no queued second refresh).
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 1 {
+		t.Fatalf("first tick ListAnnotatedSessions calls = %d, want 1", listCalls)
+	}
+	_, queuedPanels := p.background.drain()
+	if len(queuedPanels) != 0 {
+		t.Fatalf("first tick queued redundant panel refreshes = %v, want empty", queuedPanels)
+	}
+
+	// Second tick 30s later: workspace is quiescent, so zero HostAPI list calls happen.
+	now = now.Add(reconcileInterval)
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 1 {
+		t.Fatalf("quiescent tick ListAnnotatedSessions calls = %d, want still 1", listCalls)
+	}
+
+	// Session change notification clears quiescence immediately.
+	p.queueSessionChange(&sdk.SessionChangedNotification{
+		WorkspaceID: workspace,
+		SessionID:   "sess-lead",
+		Annotation:  contracts.SessionAnnotationPayload{Namespace: Name, Key: "sw_done"},
+	})
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 2 {
+		t.Fatalf("post-notification tick ListAnnotatedSessions calls = %d, want 2", listCalls)
+	}
+
+	// Advancing past quiescentReconcileTTL forces a periodic safety-net reconciliation.
+	now = now.Add(quiescentReconcileTTL + time.Second)
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 3 {
+		t.Fatalf("post-TTL tick ListAnnotatedSessions calls = %d, want 3", listCalls)
+	}
+
+	// Lead facts without an owner in the catalog keep the normal retry delay.
+	applySQL(
+		t,
+		db,
+		`INSERT INTO lead_facts (lead_session_id, swarm_id, outcome, open_left, revision, published_revision)
+		VALUES ('sess-lead', 'sw_done', 'finished', 0, 2, 1)`,
+	)
+	now = now.Add(quiescentReconcileTTL + time.Second)
+	for want := 4; want <= 6; want++ {
+		p.reconcileStoredWorkspaces(ctx, host)
+		if listCalls != want {
+			t.Fatalf("tick with pending lead facts: ListAnnotatedSessions calls = %d, want %d", listCalls, want)
+		}
+		now = now.Add(reconcileInterval)
+	}
+
+	// An archived lead keeps its facts until a session change, so the workspace becomes quiescent.
+	lead := snapshot("sw_done", "sess-lead", roleLead, roleLead, activityStopped)
+	lead.Archived = true
+	sessions = []contracts.AnnotatedSessionSummary{lead}
+	for range 2 {
+		p.reconcileStoredWorkspaces(ctx, host)
+		now = now.Add(reconcileInterval)
+	}
+	if listCalls != 7 {
+		t.Fatalf("ticks with an archived lead: ListAnnotatedSessions calls = %d, want 7", listCalls)
+	}
+}
+
+func testScopedBackgroundRefresh(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "working")
+	member := snapshot(id, "sess-api", roleMember, "api", "idle")
+	member.Pending.Approvals = 1
+	var scopes []string
+	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		scopes = append(scopes, q.Annotation.Key)
+		return contracts.SessionsAnnotatedListResult{
+			Sessions: []contracts.AnnotatedSessionSummary{lead, member}, Complete: true,
+		}, nil
+	}
+	badges := capturePanelBadges(host)
+
+	// A session notice reads only its swarm, once for both the reconciliation and the badges.
+	p.queueSessionChange(&sdk.SessionChangedNotification{
+		WorkspaceID: c.workspace, SessionID: member.ID, Annotation: member.Annotation,
+	})
+	p.runBackgroundBatch(t.Context(), host)
+	if !slices.Equal(scopes, []string{id}) || badges[lead.ID].Count != 1 || badges[member.ID].Count != 1 {
+		t.Fatalf("notice read catalogs %q and published %+v", scopes, badges)
+	}
+
+	// A participant's tool call refreshes its own swarm.
+	scopes = nil
+	p.queueCallerPanelRefresh(c.workspace, sdk.ToolCaller{Kind: callerSession, SessionID: member.ID})
+	p.runBackgroundBatch(t.Context(), host)
+	if !slices.Equal(scopes, []string{id}) {
+		t.Fatalf("participant refresh read catalogs %q", scopes)
+	}
+
+	// An operator can change any swarm, so the refresh covers the workspace.
+	scopes = nil
+	p.queueCallerPanelRefresh(c.workspace, sdk.ToolCaller{Kind: callerHuman})
+	p.runBackgroundBatch(t.Context(), host)
+	if !slices.Equal(scopes, []string{everySwarm}) {
+		t.Fatalf("operator refresh read catalogs %q", scopes)
+	}
+}
+
+func testResumeLeadWake(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityStopped)
+	lead.StoppedBy, lead.StopSeq = stopActorHuman, 3
+	api := snapshot(id, "sess-api", roleMember, "api", "idle")
+	setReconcileCatalog(t, host, lead, api)
+	at := time.Unix(500, 0)
+	requireReconciliation(t, p, c, at)
+	assertReconcileState(t, c.db, id, statePaused)
+	got := requirePost(t, memberCall(c, "api"), postInput{Text: "@lead ready", RequestID: "ready"})
+	if !slices.Equal(got.NotWoken, []wakeOutcome{{roleLead, statePaused}}) {
+		t.Fatalf("paused report = %+v", got)
+	}
+	lead.Activity = activityWorking
+	setReconcileCatalog(t, host, lead, api)
+	applySQL(t, c.db, "UPDATE members SET operator_stopped = 1 WHERE name = 'api'")
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, lead.ID, "operator"
+	if _, err := resume(t.Context(), operator, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 1 || host.prompts[0].SessionID != lead.ID ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) ||
+		number(t, c.db, "SELECT operator_stopped FROM members WHERE name = 'api'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused'") != 0 {
+		t.Fatalf("resumed lead notice = %+v", host.prompts)
+	}
+	requireReconciliation(t, p, c, at.Add(time.Second))
+	assertReconcileState(t, c.db, id, stateOpen)
+	lead.Activity, lead.StopSeq = activityStopped, 4
+	setReconcileCatalog(t, host, lead, api)
+	requireReconciliation(t, p, c, at.Add(2*time.Second))
+	assertReconcileState(t, c.db, id, statePaused)
+}
+
+func testUnreadReportNotice(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	ctx, at := t.Context(), time.Unix(500, 0)
+	applySQL(t, c.db, "UPDATE members SET activity = 'standing_by' WHERE name = 'lead'")
+	report := func(sender call, request string, offset time.Duration) int {
+		t.Helper()
+		now := at.Add(offset)
+		got, _, err := sendMessage(
+			ctx,
+			sender,
+			"",
+			messageDraft{kind: kindBlocked, body: "blocked", requestID: request},
+			now,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := refreshWakeStatuses(ctx, c, id, "sess-lead"); err != nil {
+			t.Fatal(err)
+		}
+		if err := reconcileNotices(ctx, c, id, now, true); err != nil {
+			t.Fatal(err)
+		}
+		return got.Seq
+	}
+	report(c, "own", 0)
+	if err := sendWakeNotice(ctx, c, id, at.Add(time.Minute)); err != nil || len(host.prompts) != 0 {
+		t.Fatalf("lead was reminded about its own report: %+v, %v", host.prompts, err)
+	}
+	api := memberCall(c, "api")
+	first := report(api, "first", 2*time.Minute)
+	if _, err := read(ctx, c, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(ctx, c, id, at.Add(3*time.Minute)); err != nil || len(host.prompts) != 1 {
+		t.Fatalf("stale reminder after reading #%d: %+v, %v", first, host.prompts, err)
+	}
+	report(api, "second", 4*time.Minute)
+	last := report(api, "third", 4*time.Minute+time.Second)
+	report(c, "own-again", 4*time.Minute+2*time.Second)
+	if err := sendWakeNotice(ctx, c, id, at.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 4 || strings.Count(host.prompts[3].Message, "Unread reports") != 1 ||
+		!strings.Contains(host.prompts[3].Message, fmt.Sprintf("through #%d", last)) ||
+		number(t, c.db, "SELECT read_seq FROM members WHERE name = 'lead'") != first {
+		t.Fatalf("mixed reports = %+v", host.prompts)
+	}
+}
+
+func testStallNoticeProgress(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE members SET activity = 'standing_by'")
+	applySQL(t, c.db, "UPDATE swarms SET stall_minutes = 1")
+	at := time.Now()
+	// The passes start the quiet timer, reach the reminder and then the stalled state.
+	stay := func(passes int) int {
+		t.Helper()
+		for range passes {
+			at = at.Add(time.Minute)
+			if err := reconcileNotices(t.Context(), c, id, at, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", stallNotice)
+	}
+	stalled := func() int {
+		t.Helper()
+		return number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE stalled_since IS NOT NULL")
+	}
+	if got := stay(3); got != 1 || stalled() != 1 || number(t, c.db,
+		"SELECT COUNT(*) FROM provider_notice_events WHERE message LIKE '%Open assignments: api (no post).%'") != 1 {
+		t.Fatalf("first reminder count = %d, stalled = %d, or it does not name the open assignment", got, stalled())
+	}
+	requirePost(t, c, postInput{Text: "Still waiting for CI", RequestID: "waiting"})
+	applySQL(t, c.db, "UPDATE members SET activity = 'working' WHERE name = 'lead'")
+	stay(1)
+	applySQL(t, c.db, "UPDATE members SET activity = 'standing_by' WHERE name = 'lead'")
+	if got := stay(3); got != 1 || stalled() != 1 {
+		t.Fatalf("reminders after a lead turn = %d, stalled = %d, want 1 and 1", got, stalled())
+	}
+	operator := c
+	operator.caller = sdk.ToolCaller{Kind: callerHuman}
+	requirePost(t, memberCall(c, "api"), postInput{Text: "Checkpoint", RequestID: "progress"})
+	if stalled() != 0 {
+		t.Fatal("a member post left the swarm stalled")
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 0 {
+		t.Fatal("the reminder stayed pending after a member post")
+	}
+	if got := stay(3); got != 2 {
+		t.Fatalf("reminders after a member post = %d, want 2", got)
+	}
+	requirePost(t, operator, postInput{Text: "The CI outage ended", RequestID: "outage", SwarmID: id})
+	if stalled() != 0 {
+		t.Fatal("an operator post left the swarm stalled")
+	}
+	if got := stay(3); got != 3 {
+		t.Fatalf("reminders after an operator post = %d, want 3", got)
+	}
+}
+
+func testSilentMember(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	api := memberCall(c, "api")
+	now := time.Now()
+	endTurn := func(turn string) {
+		t.Helper()
+		applySQL(t, c.db, `UPDATE outbox SET state = 'consumed', turn_id = ?
+			WHERE id = (SELECT outstanding_wake_id FROM members WHERE name = 'api')`, turn)
+		applySQL(t, c.db, `UPDATE members SET activity = 'standing_by', outstanding_wake_id = NULL,
+			latest_turn_id = ? WHERE name = 'api'`, turn)
+		applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+			VALUES (?, 'api', ?, ?, ?)`, id, turn, now.UTC().Format(time.RFC3339Nano),
+			now.Add(time.Minute).UTC().Format(time.RFC3339Nano))
+	}
+	instruct := func(request string) {
+		t.Helper()
+		requirePost(t, c, postInput{Text: "@api Continue", RequestID: request})
+		if _, err := read(t.Context(), api, readInput{}); err != nil {
+			t.Fatal(err)
+		}
+		endTurn(request)
+	}
+	reported := func(at time.Time) int {
+		t.Helper()
+		if err := reportSilentMembers(t.Context(), c.db, id, at); err != nil {
+			t.Fatal(err)
+		}
+		return number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE event_key LIKE 'silent:api:%'")
+	}
+	delivered := func(at time.Time) (sent int) {
+		t.Helper()
+		if err := sendWakeNotice(t.Context(), c, id, at); err != nil {
+			t.Fatal(err)
+		}
+		for _, prompt := range host.prompts {
+			sent += strings.Count(prompt.Message, "ended its turn without a post")
+		}
+		return sent
+	}
+	instruct("first")
+	if got := reported(now.Add(time.Minute)); got != 0 {
+		t.Fatal("the member had no time to post its report")
+	}
+	for range 2 {
+		if got := reported(now.Add(5 * time.Minute)); got != 1 {
+			t.Fatalf("silent notices = %d, want 1", got)
+		}
+	}
+	if got := delivered(now.Add(5 * time.Minute)); got != 1 {
+		t.Fatalf("the lead received %d notices, want 1 without a second delay", got)
+	}
+	instruct("second")
+	requirePost(t, api, postInput{Text: "Waiting for CI", RequestID: "wait"})
+	if got := reported(now.Add(5 * time.Minute)); got != 1 {
+		t.Fatal("a member that posted after the instruction was reported")
+	}
+	instruct("third")
+	if got := reported(now.Add(5 * time.Minute)); got != 2 {
+		t.Fatalf("notices after a new instruction = %d, want 2", got)
+	}
+	requirePost(t, api, postInput{Text: "Late checkpoint", RequestID: "late"})
+	if got := delivered(now.Add(10 * time.Minute)); got != 1 {
+		t.Fatalf("the lead received %d notices after the member reported, want 1", got)
+	}
+	// A member can end the turn of its wake and never read the feed.
+	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "unread"})
+	endTurn("fourth")
+	if got := reported(now.Add(15 * time.Minute)); got != 2 || delivered(now.Add(15*time.Minute)) != 2 {
+		t.Fatalf("notices for an unread instruction = %d, want 2", got)
+	}
+	// Another instruction can join the wake after its turn ended and before Swarm settles it.
+	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "covered"})
+	last := requirePost(t, c, postInput{Text: "@api Use v2", RequestID: "joined"})
+	endTurn("fifth")
+	applySQL(t, c.db, "UPDATE messages SET time = ? WHERE seq = ?",
+		now.Add(2*time.Minute).UTC().Format(time.RFC3339Nano), last.Seq)
+	if got := reported(now.Add(20 * time.Minute)); got != 3 {
+		t.Fatalf("notices for an instruction after the turn = %d, want 3", got)
+	}
+	requirePost(t, api, postInput{Text: "Checkpoint", RequestID: "checkpoint"})
+	requirePost(t, memberCall(c, "docs"), postInput{Text: "@api The schema is ready", RequestID: "handoff"})
+	if _, err := read(t.Context(), api, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	endTurn("sixth")
+	if got := reported(now.Add(20 * time.Minute)); got != 4 {
+		t.Fatalf("notices for a peer handoff = %d, want 4", got)
 	}
 }

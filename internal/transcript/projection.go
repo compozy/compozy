@@ -55,7 +55,12 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 			return Projection{}, fmt.Errorf("%w: missing identity for %q", ErrProjectionCorrupt, key)
 		}
 		identity.MessageID = strings.TrimSpace(identity.BaseMessageID)
-		entry, projectErr := projectAssignedDecodedOrRaw(groups[key], decodedGroups[key], identity)
+		entry, projectErr := projectAssignedDecodedOrRaw(
+			groups[key],
+			decodedGroups[key],
+			identity,
+			projector.Decisions(key),
+		)
 		if projectErr != nil {
 			return Projection{}, projectErr
 		}
@@ -64,7 +69,12 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 			usedMessageIDs[uniqueID] = struct{}{}
 			if uniqueID != identity.MessageID {
 				identity.MessageID = uniqueID
-				entry, projectErr = projectAssignedDecodedOrRaw(groups[key], decodedGroups[key], identity)
+				entry, projectErr = projectAssignedDecodedOrRaw(
+					groups[key],
+					decodedGroups[key],
+					identity,
+					projector.Decisions(key),
+				)
 				if projectErr != nil {
 					return Projection{}, projectErr
 				}
@@ -85,7 +95,11 @@ func BuildProjection(events []store.SessionEvent, generation int64) (Projection,
 }
 
 // ProjectAssignedEntry reduces only the raw events assigned to one stable entry.
-func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity) (*Entry, error) {
+func ProjectAssignedEntry(
+	events []store.SessionEvent,
+	identity EntryIdentity,
+	decisions ...ToolDecision,
+) (*Entry, error) {
 	if len(events) == 0 {
 		return nil, nil
 	}
@@ -125,6 +139,7 @@ func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity) (
 			return nil, err
 		}
 		fold.applySorted(sorted)
+		fold.applyDecisions(decisions)
 		return fold.Entry(identity), nil
 	default:
 		return nil, fmt.Errorf("%w: unsupported entry kind %q", ErrProjectionCorrupt, identity.Kind)
@@ -132,7 +147,7 @@ func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity) (
 }
 
 func projectAssignedDecodedOrRaw(
-	events []store.SessionEvent, decoded []*DecodedEvent, identity EntryIdentity,
+	events []store.SessionEvent, decoded []*DecodedEvent, identity EntryIdentity, decisions []ToolDecision,
 ) (*Entry, error) {
 	if len(events) == 0 {
 		return nil, nil
@@ -147,6 +162,7 @@ func projectAssignedDecodedOrRaw(
 			if err := fold.AppendDecoded(decoded); err != nil {
 				return nil, err
 			}
+			fold.applyDecisions(decisions)
 			return fold.Entry(identity), nil
 		case EntryKindUser:
 			return projectedInputEntry(inputUIMessage(decoded[0].decoded, UIRoleUser), identity), nil
@@ -154,7 +170,7 @@ func projectAssignedDecodedOrRaw(
 			return projectedInputEntry(inputUIMessage(decoded[0].decoded, UIRoleSystem), identity), nil
 		}
 	}
-	return ProjectAssignedEntry(events, identity)
+	return ProjectAssignedEntry(events, identity, decisions...)
 }
 
 func projectedInputEntry(message *UIMessage, identity EntryIdentity) *Entry {

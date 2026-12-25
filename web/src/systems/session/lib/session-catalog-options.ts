@@ -5,6 +5,7 @@ import { fetchSessionFolders, type SessionLayoutScope } from "../adapters/sessio
 import { fetchWorkspaceLayout } from "../adapters/workspace-layout-api";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
+import { shareCatalogData } from "./session-catalog-sharing";
 import { normalizeSessionListFilters } from "./session-list-query";
 import { withSessionsComputer } from "./session-row-ref";
 
@@ -56,6 +57,7 @@ export function sessionCatalogOptions(
     initialPageParam: undefined as string | undefined,
     getNextPageParam: page =>
       page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
+    structuralSharing: shareCatalogData,
     staleTime: 5_000,
     ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
     refetchOnWindowFocus: false,
@@ -97,6 +99,7 @@ export function sessionCatalogPageQueryOptions(
         : await fetchSessionCatalogPage(request, signal);
       return remote ? catalogPageForComputer(page, computerId) : page;
     },
+    structuralSharing: shareCatalogData,
     staleTime: 5_000,
     ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
     refetchOnWindowFocus: false,
@@ -123,6 +126,11 @@ export function sessionLaunchPreviewOptions(filters: SessionListFilters) {
   });
 }
 
+/**
+ * Population counts for one scope. Row-only parameters are stripped from the request and key.
+ * `include_labels` only projects labels onto rows: facets carry no rows, and the daemon counts the
+ * same population without it. Keeping it would split one scope into two facets reads per wake.
+ */
 export function sessionFacetsOptions(
   filters: SessionListFilters = {},
   computerId: ComputerId = LOCAL_COMPUTER_ID
@@ -140,6 +148,10 @@ export function sessionFacetsOptions(
     search_fields: _fields,
     board_column: _column,
     folder: _folder,
+    label_sort_group: _labelSortGroup,
+    label_sort_order: _labelSortOrder,
+    label_bucket: _labelBucket,
+    include_labels: _includeLabels,
     ...scope
   } = normalizeSessionListFilters(filters);
   const remote = isRemoteComputerId(computerId);
@@ -186,6 +198,7 @@ export function sessionBoardPageOptions(
     initialPageParam: undefined as string | undefined,
     getNextPageParam: page =>
       page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
+    structuralSharing: shareCatalogData,
     staleTime: SESSION_BOARD_STALE_MS,
     refetchInterval: remote ? REMOTE_SESSION_REFETCH_MS : SESSION_BOARD_REFETCH_MS,
     refetchOnWindowFocus: false,

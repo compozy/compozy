@@ -1,6 +1,7 @@
 package session
 
 import (
+	"container/list"
 	"context"
 	"log/slog"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/ctxlock"
 	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/modelcatalog"
@@ -50,6 +52,9 @@ type CreateOpts struct {
 	RuntimeMode     string
 	Type            Type
 	Lineage         *store.SessionLineage
+	// ParentInferred marks a lineage parent that comes from the identity of the caller and not from the
+	// request. The session drops a parent that it cannot link to, instead of refusing the creation.
+	ParentInferred bool
 	// ProvenanceParentSessionID links an internal system session to its informational origin.
 	// It does not grant spawn governance and is unavailable on public create surfaces.
 	ProvenanceParentSessionID string
@@ -125,6 +130,7 @@ type HostedMCPLaunchRequest struct {
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
+	WorktreeID  string
 	AgentName   string
 }
 
@@ -153,7 +159,10 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
+	pendingSidePromotions         sync.Map
+	checkpoints                   *checkpointServices
 	childWakePending              sync.Map
+	deferredSpawnWakes            sync.Map
 	checkInToolsDisabled          bool
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration
@@ -163,7 +172,20 @@ type Manager struct {
 	instancePaused                func(context.Context, store.InstancePauseTrip) error
 	metadataCacheMu               sync.Mutex
 	metadataCache                 map[string]cachedSessionMetadata
+	metadataCacheOrder            *list.List
 	metadataCacheGeneration       uint64
+	metadataCacheMaxEntries       int
+	statusMetaCacheMu             sync.RWMutex
+	statusMetaCache               map[string]cachedStatusMeta
+	statusMetaCacheGen            uint64
+	statusMetaCacheMaxEntries     int
+	statusSummaryGen              atomic.Uint64
+	statusSummaryMu               sync.RWMutex
+	statusSummaryCache            cachedStatusSummary
+	extensionTurnCacheMu          sync.Mutex
+	extensionTurnCache            map[string]cachedExtensionTurn
+	extensionTurnCacheOrder       *list.List
+	extensionTurnCacheGen         uint64
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
@@ -171,11 +193,13 @@ type Manager struct {
 	branchSnapshots               BranchSnapshotReader
 	branchSnapshotSaver           BranchSnapshotSaver
 	replyWatches                  ReplyWatchService
+	searchIndex                   SearchIndexNotifier
 	laterMu                       sync.Mutex
 	laterOpMu                     sync.Mutex
 	laterProcesses                LaterProcessReleaser
 	subagents                     SubagentService
 	metadataWarnings              loggerpkg.FailureWarnings
+	heldRecoveries                recoveryFailureRecord
 	missingAncestorWarned         sync.Map
 	supervisionMu                 sync.Mutex
 	replacementStopSweepMu        sync.Mutex
@@ -184,7 +208,7 @@ type Manager struct {
 	replacementStopMaximumDelay   time.Duration
 	workSignals                   *WorkSignalRegistry
 	mu                            sync.RWMutex
-	lifecycleMu                   lifecycleMutex
+	lifecycleMu                   ctxlock.Mutex
 	worktreeDeliveryFences        map[string]bool
 	worktreeBindingUses           map[string]int
 	worktreeBindingNotifiers      []WorktreeBindingNotifier
@@ -211,7 +235,8 @@ type Manager struct {
 	asyncResumeWaitEntered  func()
 	pendingPromptAdmissions map[string]int
 	queuedInputSelectors    map[string]bool
-	spawnMu                 lifecycleMutex
+	providerLimits          providerLimits
+	spawnMu                 ctxlock.Mutex
 	managedInputMu          sync.Mutex
 	managedInputLeases      map[string]managedInputLease
 	goalCommandMu           sync.RWMutex
@@ -233,7 +258,7 @@ type Manager struct {
 	streamEventsMu        sync.Mutex
 	streamEvents          *sessionEventBroadcaster
 
-	extensionCatalogObserver func(CatalogEvent)
+	catalogObservers []catalogObserver
 
 	catalogEventsMu         sync.Mutex
 	catalogEvents           *sessionCatalogBroadcaster
@@ -258,45 +283,42 @@ type Manager struct {
 	spawnWakeEventIDs       map[string]struct{}
 	spawnWakeEventOrder     []string
 
-	logger                     *slog.Logger
-	driver                     AgentDriver
-	notifier                   Notifier
-	sessionWindowReconciler    WindowReconciler
-	windowReconciliationCtx    context.Context
-	windowReconciliationCancel context.CancelFunc
-	windowReconciliationMu     sync.Mutex
-	windowReconciliationClosed bool
-	windowReconciliationWG     sync.WaitGroup
-	turnEndNotifier            TurnEndNotifier
-	spawnWakeNotifier          SpawnWakeNotifier
-	spawnWakeCoverage          func(string, *Info, Badge) bool
-	inputAugmenter             PromptInputAugmenter
-	commandService             CommandService
-	inputQueue                 *inputqueue.Service
-	queuedTurnLinks            queuedTurnLinks
-	inputQueueStore            store.SessionInputQueueStore
-	promptAdmissionStore       store.SessionPromptAdmissionStore
-	attachmentOpener           AttachmentOpener
-	attachmentScopeLease       attachmentScopeLease
-	managedInputLifecycle      ManagedInputLifecycle
-	workAdmission              admission.Checker
-	localExecution             func() error
-	transportsListening        chan struct{}
-	transportsListeningOnce    sync.Once
-	moveService                *MoveService
-	moveDecisionSigner         MoveDecisionSigner
-	moveDecisionVerifier       MoveDecisionVerifier
-	pendingMoveStop            func(context.Context, store.SessionMove) error
-	goalCommandHandler         GoalCommandHandler
-	startupOverlay             StartupPromptOverlay
-	hooks                      HookSet
-	agentResolver              AgentResolver
-	providerSecrets            ProviderSecretResolver
-	providerTelemetryEnv       func() []string
-	profileNames               ProfileNameResolver
-	modelCatalog               modelcatalog.Service
-	skillRegistry              SkillRegistry
-	mentionRenderer            MentionReferenceRenderer
+	logger                  *slog.Logger
+	driver                  AgentDriver
+	notifier                Notifier
+	sessionWindowReconciler WindowReconciler
+	deletedSessions         *deletedSessionWorker
+	turnEndNotifier         TurnEndNotifier
+	spawnWakeNotifier       SpawnWakeNotifier
+	spawnWakeCoverage       func(string, *Info, Badge) bool
+	inputAugmenter          PromptInputAugmenter
+	commandService          CommandService
+	inputQueue              *inputqueue.Service
+	queuedTurnLinks         queuedTurnLinks
+	inputQueueStore         store.SessionInputQueueStore
+	promptAdmissionStore    store.SessionPromptAdmissionStore
+	attachmentOpener        AttachmentOpener
+	attachmentScopeLease    attachmentScopeLease
+	managedInputLifecycle   ManagedInputLifecycle
+	workAdmission           admission.Checker
+	agentLimit              *agentLimit
+	localExecution          func() error
+	transportsListening     chan struct{}
+	transportsListeningOnce sync.Once
+	moveService             *MoveService
+	moveDecisionSigner      MoveDecisionSigner
+	moveDecisionVerifier    MoveDecisionVerifier
+	pendingMoveStop         func(context.Context, store.SessionMove) error
+	goalCommandHandler      GoalCommandHandler
+	startupOverlay          StartupPromptOverlay
+	hooks                   HookSet
+	agentResolver           AgentResolver
+	providerSecrets         ProviderSecretResolver
+	providerTelemetryEnv    func() []string
+	profileNames            ProfileNameResolver
+	modelCatalog            modelcatalog.Service
+	skillRegistry           SkillRegistry
+	mentionRenderer         MentionReferenceRenderer
 	// mentionPathProbe replaces probeMentionPath at admission when set; tests count filesystem probes with it.
 	mentionPathProbe             func(workingDir string, relative string) (mention.Kind, bool)
 	toolsetCatalog               toolspkg.ToolsetCatalog
@@ -334,6 +356,7 @@ type Manager struct {
 	busyInputMu                  sync.RWMutex
 	messaging                    compozyconfig.SessionMessagingConfig
 	deriveConfig                 compozyconfig.SessionDeriveConfig
+	spawnMaxChildren             int
 	sessionHealthStaleAfter      time.Duration
 	lifecycleCtx                 context.Context
 	now                          func() time.Time

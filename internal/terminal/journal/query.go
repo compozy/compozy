@@ -96,6 +96,7 @@ func (s *Service) Query(
 }
 
 func normalizeQuery(query terminalpkg.Query) terminalpkg.Query {
+	query.CommandID = strings.TrimSpace(query.CommandID)
 	query.Actor = strings.TrimSpace(query.Actor)
 	query.Since = strings.TrimSpace(query.Since)
 	query.Terminal = strings.TrimSpace(query.Terminal)
@@ -117,6 +118,10 @@ detected_by, approval, output_bytes, truncated, recording_id FROM terminal_comma
 	if !scope.AllProfiles {
 		conditions = append(conditions, "profile_id = ?")
 		args = append(args, strings.TrimSpace(scope.ProfileID))
+	}
+	if query.CommandID != "" {
+		conditions = append(conditions, "id = ?")
+		args = append(args, query.CommandID)
 	}
 	if actor := strings.TrimSpace(query.Actor); actor != "" {
 		conditions = append(conditions, "actor_kind = ?")
@@ -187,6 +192,9 @@ func scanCommandRow(scanner rowScanner) (terminalpkg.CommandRow, error) {
 func queryFingerprint(workspaceID string, scope store.ReadScope, query terminalpkg.Query) string {
 	value := fmt.Sprintf("%s\x00%s\x00%t\x00%s\x00%s\x00%s\x00%t",
 		workspaceID, scope.ProfileID, scope.AllProfiles, query.Actor, query.Since, query.Terminal, query.Failed)
+	if query.CommandID != "" {
+		value += "\x00" + query.CommandID
+	}
 	digest := sha256.Sum256([]byte(value))
 	return base64.RawURLEncoding.EncodeToString(digest[:])
 }

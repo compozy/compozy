@@ -1,13 +1,14 @@
+import * as m from "@compozy/i18n/messages/ui_controls";
 export type StageTrackStatus = "queued" | "running" | "attention" | "done" | "failed";
 
 /** Plain status words shared by the node accessible names and the detail card. */
-export const STAGE_STATUS_LABEL: Record<StageTrackStatus, string> = {
-  queued: "Up next",
-  running: "In progress",
-  attention: "Needs your input",
-  done: "Done",
-  failed: "Needs attention",
-};
+export const STAGE_STATUS_LABEL = {
+  queued: m.ui_controls_up_next,
+  running: m.ui_controls_in_progress,
+  attention: m.ui_controls_needs_your_input,
+  done: m.ui_controls_done,
+  failed: m.ui_controls_needs_attention,
+} satisfies Record<StageTrackStatus, () => string>;
 
 export interface StageTrackStage {
   id: string;

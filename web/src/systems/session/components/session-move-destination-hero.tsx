@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight } from "@compozy/ui/icons";
 
 import {
@@ -9,6 +11,7 @@ import {
   Skeleton,
 } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
 import {
@@ -17,7 +20,10 @@ import {
   type SessionMoveTargetRow,
   sessionMoveProfileName,
 } from "../lib/session-move-view";
-import { SessionMoveTargetPicker } from "./session-move-target-picker";
+import {
+  SessionMoveTargetPicker,
+  UnavailableMoveTarget,
+} from "@/systems/session/components/session-move-target-picker";
 
 function TargetSkeleton() {
   return (
@@ -29,11 +35,19 @@ function TargetSkeleton() {
 }
 
 function ProfileRow({ target, profile }: { target: string; profile: SessionMoveProfileChoice }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center justify-between gap-4 text-small-body">
-      <span className="text-muted-foreground">Profile on {target}</span>
+      <span className="text-muted-foreground">
+        {m.session_moves_profile_on({}, { locale })} {target}
+      </span>
       <Select onValueChange={value => profile.onChange(String(value))} value={profile.value}>
-        <SelectTrigger aria-label={`Profile on ${target}`} className="w-36" size="sm">
+        <SelectTrigger
+          aria-label={m.session_moves_profile_on_target({ target }, { locale })}
+          className="w-36"
+          size="sm"
+        >
           <SelectValue>{sessionMoveProfileName(profile)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -57,6 +71,8 @@ function DestinationDetails({
   loading?: boolean;
   unavailableCount: number;
 }) {
+  const locale = useLocale();
+
   if (!target) return null;
   if (loading) {
     return (
@@ -75,12 +91,14 @@ function DestinationDetails({
         </span>
       ) : (
         <span className="min-w-0 truncate font-mono text-mono-id text-subtle">
-          {target.projectPath ?? "No project yet · clones from origin"}
+          {target.projectPath ?? m.session_moves_no_project_yet_clones_from_origin({}, { locale })}
         </span>
       )}
       {unavailableCount > 0 ? (
         <span className="shrink-0 text-micro text-faint tabular-nums">
-          {unavailableCount} unavailable
+          {isSingular(unavailableCount, locale)
+            ? m.session_moves_unavailable_count_one({ count: unavailableCount }, { locale })
+            : m.session_moves_unavailable_count_other({ count: unavailableCount }, { locale })}
         </span>
       ) : null}
     </div>
@@ -109,6 +127,8 @@ export interface SessionMoveDestinationHeroProps {
  * computer's project path or refusal, and its profile line.
  */
 export function SessionMoveDestinationHero(props: SessionMoveDestinationHeroProps) {
+  const locale = useLocale();
+
   const { source, target, targets, loading, pending } = props;
   const unavailableCount = targets.filter(row => row.refusal !== null).length;
   return (
@@ -131,7 +151,10 @@ export function SessionMoveDestinationHero(props: SessionMoveDestinationHeroProp
               />
               <span className="truncate">{source.name}</span>
             </span>
-            <ArrowRight aria-label="to" className="size-3.5 shrink-0 text-faint" />
+            <ArrowRight
+              aria-label={m.session_moves_to({}, { locale })}
+              className="size-3.5 shrink-0 text-faint"
+            />
             <SessionMoveTargetPicker
               defaultOpen={props.defaultPickerOpen}
               defaultUnavailableOpen={props.defaultUnavailableOpen}
@@ -141,11 +164,19 @@ export function SessionMoveDestinationHero(props: SessionMoveDestinationHeroProp
               targets={targets}
             />
           </div>
-          <DestinationDetails
-            loading={props.targetLoading}
-            target={target}
-            unavailableCount={unavailableCount}
-          />
+          {targets.length > 0 && unavailableCount === targets.length ? (
+            <div role="alert">
+              {targets.map(row => (
+                <UnavailableMoveTarget key={row.computerId} target={row} />
+              ))}
+            </div>
+          ) : (
+            <DestinationDetails
+              loading={props.targetLoading}
+              target={target}
+              unavailableCount={unavailableCount}
+            />
+          )}
         </div>
       )}
       {target && props.profile ? <ProfileRow profile={props.profile} target={target.name} /> : null}

@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const userSessionType = "user"
+
 // UpdateSessionLineages rewrites the hierarchy columns of every listed session in
 // one transaction. A missing session aborts the whole batch.
 func (g *SessionRepo) UpdateSessionLineages(
@@ -53,17 +55,20 @@ func (g *SessionRepo) UpdateSessionLineages(
 	}
 	return g.withImmediateTransaction(ctx, "update session lineages", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		for i := range params {
-			if err := guardLineageSession(ctx, q, workspaceID, params[i].ID); err != nil {
-				return err
-			}
-			if parent := params[i].ParentSessionID; parent.Valid {
-				if err := guardLineageSession(ctx, q, workspaceID, parent.String); err != nil {
-					return err
-				}
-			}
+		if err := guardLineageBatch(ctx, exec, workspaceID, params); err != nil {
+			return err
+		}
+		before, err := labelLineageRoots(ctx, exec, workspaceID, params)
+		if err != nil {
+			return err
 		}
 		for i := range params {
+			if takeOver := updates[i].TakeOver; takeOver != nil {
+				if err := g.projectWorkerTakeOver(ctx, exec, &params[i], takeOver); err != nil {
+					return fmt.Errorf("store: project take-over of %q: %w", params[i].ID, err)
+				}
+				continue
+			}
 			affected, err := q.UpdateSessionLineageHierarchy(ctx, params[i])
 			if err != nil {
 				return fmt.Errorf("update lineage for %q: %w", params[i].ID, err)
@@ -72,8 +77,123 @@ func (g *SessionRepo) UpdateSessionLineages(
 				return fmt.Errorf("%w: %s", store.ErrSessionNotFound, params[i].ID)
 			}
 		}
-		return nil
+		return reconcileLabelLineage(ctx, exec, workspaceID, params, before)
 	})
+}
+
+func (g *SessionRepo) projectWorkerTakeOver(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	update *sqlcgen.UpdateSessionLineageHierarchyParams,
+	takeOver *store.SessionTakeOver,
+) error {
+	row := takeOver.Row
+	if row.ID != update.ID || row.WorkspaceID != update.WorkspaceID || row.SessionType != userSessionType ||
+		update.LineageKind != string(store.LineageKindRoot) || update.RootSessionID.String != row.ID {
+		return errors.New("invalid worker take-over target")
+	}
+	row.Lineage = &store.SessionLineage{RootSessionID: row.ID, Kind: store.LineageKindRoot}
+	if err := row.Validate(); err != nil {
+		return err
+	}
+	if takeOver.Identity == nil {
+		return g.admitSessionRegistration(ctx, exec, &row)
+	}
+	if err := takeOver.Identity.Validate(); err != nil {
+		return err
+	}
+	_, err := g.registerSessionCreationTx(ctx, exec, &row, *takeOver.Identity)
+	return err
+}
+
+// Recheck ownership inside the transaction. The caller can only shift a
+// predecessor with its promoted owner and keep the existing edges below it.
+func guardLineageBatch(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	workspaceID string,
+	params []sqlcgen.UpdateSessionLineageHierarchyParams,
+) error {
+	q := sqlcgen.New(exec)
+	batch := make(map[string]*sqlcgen.UpdateSessionLineageHierarchyParams, len(params))
+	for i := range params {
+		batch[params[i].ID] = &params[i]
+	}
+	predecessors := make(map[string]string)
+	for i := range params {
+		p := &params[i]
+		err := guardLineageSession(ctx, q, workspaceID, p.ID)
+		if err == nil {
+			continue
+		}
+		replaced, ok := errors.AsType[*store.SessionReplacedError](err)
+		parent := batch[p.ParentSessionID.String]
+		if !ok || !matchesPredecessorLineage(p, parent, replaced.SuccessorID) {
+			return err
+		}
+		if predecessors[p.ID] == parent.ID {
+			continue
+		}
+		chain, lookupErr := readOwnedSideChain(ctx, exec, workspaceID, parent.ID)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if chain.ParentID != "" {
+			return err
+		}
+		for _, id := range chain.Predecessors {
+			predecessors[id] = parent.ID
+		}
+		if predecessors[p.ID] != parent.ID {
+			return err
+		}
+	}
+	for i := range params {
+		p := &params[i]
+		if !p.ParentSessionID.Valid {
+			continue
+		}
+		parentID := p.ParentSessionID.String
+		if parent := batch[parentID]; parent == nil {
+			if err := guardLineageSession(ctx, q, workspaceID, parentID); err != nil {
+				return err
+			}
+		} else if owner := predecessors[parentID]; owner != "" {
+			if err := guardPredecessorChild(ctx, exec, parent, p, owner); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func matchesPredecessorLineage(
+	child, parent *sqlcgen.UpdateSessionLineageHierarchyParams,
+	successorID string,
+) bool {
+	return child.LineageKind == string(store.LineageKindSide) && parent != nil &&
+		parent.ID == successorID && child.RootSessionID == parent.RootSessionID &&
+		child.SpawnDepth == parent.SpawnDepth+1
+}
+
+// Existing children move with the predecessor. It cannot acquire new children.
+func guardPredecessorChild(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	parent, child *sqlcgen.UpdateSessionLineageHierarchyParams,
+	owner string,
+) error {
+	row, err := sessionInWorkspace(ctx, exec, child.WorkspaceID, child.ID)
+	if err != nil {
+		return err
+	}
+	if row.Lineage == nil || row.Lineage.ParentSessionID != parent.ID ||
+		string(row.Lineage.Kind) != child.LineageKind ||
+		child.RootSessionID != parent.RootSessionID ||
+		child.SpawnDepth != parent.SpawnDepth+1 {
+		return &store.SessionReplacedError{SuccessorID: owner}
+	}
+	return nil
 }
 
 func guardLineageSession(ctx context.Context, q *sqlcgen.Queries, workspaceID, id string) error {

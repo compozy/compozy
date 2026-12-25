@@ -1,8 +1,10 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import { Clock3, Pause, Radio, Webhook } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 
-import { Time, cn } from "@compozy/ui";
+import { MetaLine, Time, cn } from "@compozy/ui";
 
 import { automationPauseLine, automationStartWord } from "../../lib/automation-detail";
 import { automationLocationSegments, type AutomationView } from "../../lib/automation-view";
@@ -14,10 +16,6 @@ const START_ICONS = {
   event: Radio,
   webhook: Webhook,
 } as const satisfies Record<AutomationStart, LucideIcon>;
-
-function DotSeparator() {
-  return <span aria-hidden="true" className="mx-1.5 inline-block size-0.5 rounded-full bg-faint" />;
-}
 
 interface AutomationDetailHeadProps extends Omit<ComponentProps<"div">, "children"> {
   view: AutomationView;
@@ -41,6 +39,8 @@ export function AutomationDetailHead({
   className,
   ...props
 }: AutomationDetailHeadProps) {
+  const locale = useLocale();
+
   const StartIcon = START_ICONS[view.start];
   return (
     <div
@@ -70,7 +70,8 @@ export function AutomationDetailHead({
               data-testid="automation-pause-line"
             >
               <Pause aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-              {view.retiredNote ?? automationPauseLine(view.start)}
+              {view.retiredNote ??
+                automationPauseLine(view.start, view.pausedAfterFailures, locale)}
             </p>
           )}
         </div>
@@ -85,30 +86,33 @@ export function AutomationDetailHead({
           />
         )}
       </div>
-      <div
-        className="mt-3 flex flex-wrap items-center gap-y-1 text-eyebrow text-subtle"
+      <MetaLine
+        className="mt-3 text-eyebrow wrap-anywhere text-subtle"
         data-testid="automation-detail-subhead"
       >
-        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-          <StartIcon aria-hidden="true" className="size-3.5 text-subtle" />
-          {automationStartWord(view.start)}
-        </span>
-        <DotSeparator />
-        <LocationText view={view} />
-        <DotSeparator />
-        <SubheadTime lastRanAt={lastRanAt} view={view} />
-        <DotSeparator />
-        <span>
-          Updated <Time className="text-fg-2" iso={updatedAt} />
-        </span>
-      </div>
+        <MetaLine.Item className="flex items-center gap-1.5 text-muted-foreground">
+          <StartIcon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+          {automationStartWord(view.start, locale)}
+        </MetaLine.Item>
+        <MetaLine.Item>
+          <LocationText view={view} />
+        </MetaLine.Item>
+        <MetaLine.Item>
+          <SubheadTime lastRanAt={lastRanAt} view={view} />
+        </MetaLine.Item>
+        <MetaLine.Item>
+          {m.automation_updated({}, { locale })} <Time className="text-fg-2" iso={updatedAt} />
+        </MetaLine.Item>
+      </MetaLine>
     </div>
   );
 }
 
 /** `Project **checkout-api**` or `User`. */
 function LocationText({ view }: { view: AutomationView }) {
-  const { lead, name } = automationLocationSegments(view);
+  const locale = useLocale();
+
+  const { lead, name } = automationLocationSegments(view, locale);
   return (
     <span>
       {lead}
@@ -124,20 +128,23 @@ function LocationText({ view }: { view: AutomationView }) {
 
 /** Schedules say when they run next; events say when they last ran. */
 function SubheadTime({ view, lastRanAt }: { view: AutomationView; lastRanAt: string | null }) {
+  const locale = useLocale();
+
   if (view.start === "schedule") {
     return view.enabled && view.nextRunAt ? (
       <span>
-        Next run <Time className="text-fg-2" iso={view.nextRunAt} />
+        {m.automation_next_run_2({}, { locale })}{" "}
+        <Time className="text-fg-2" iso={view.nextRunAt} />
       </span>
     ) : (
-      <span>No next run</span>
+      <span>{m.automation_no_next_run({}, { locale })}</span>
     );
   }
   return lastRanAt ? (
     <span>
-      Last ran <Time className="text-fg-2" iso={lastRanAt} />
+      {m.automation_last_ran({}, { locale })} <Time className="text-fg-2" iso={lastRanAt} />
     </span>
   ) : (
-    <span>Never ran</span>
+    <span>{m.automation_never_ran({}, { locale })}</span>
   );
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import type { RoleRuntimeValue } from "../lib/roles-config";
 import type { RolesRuntimeOptions } from "../hooks/use-roles-runtime-options";
 import { RuntimeSelector, type RuntimeSelectorValue } from "@/systems/runtime";
@@ -26,6 +28,8 @@ export function RoleRuntimeSelector({
   ariaLabelledby,
   onChange,
 }: RoleRuntimeSelectorProps) {
+  const locale = useLocale();
+
   const selectorValue: RuntimeSelectorValue = {
     provider: value.provider,
     model: value.model,
@@ -44,7 +48,7 @@ export function RoleRuntimeSelector({
       disabled={disabled}
       speed={value.speed || "normal"}
       onSpeedChange={speed => onChange({ ...value, speed })}
-      modelPlaceholder="Inherit"
+      modelPlaceholder={m.settings_providers_inherit({}, { locale })}
       triggerId={triggerId}
       triggerTestId={triggerTestId}
       {...(ariaLabelledby ? { ariaLabelledby } : {})}

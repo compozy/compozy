@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { OctagonX } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, AlertTitle, Button } from "@compozy/ui";
@@ -31,11 +33,15 @@ export function WindowManagerBindingConflict({
   onOverwrite,
   onCancel,
 }: WindowManagerBindingConflictProps) {
+  const locale = useLocale();
+
   return (
     <Alert data-testid={testId} variant="destructive">
       <OctagonX aria-hidden="true" />
       <AlertTitle>
-        {claim} is already used by {ownerTitle}
+        {claim}
+        {m.settings_layout_is_already_used_by({}, { locale })}
+        {ownerTitle}
       </AlertTitle>
       <AlertDescription>{consequence}</AlertDescription>
       <div className="col-start-2 flex items-center gap-2 pt-0.5">
@@ -43,7 +49,7 @@ export function WindowManagerBindingConflict({
           {overwriteLabel}
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
-          Cancel
+          {m.settings_layout_cancel({}, { locale })}
         </Button>
       </div>
     </Alert>

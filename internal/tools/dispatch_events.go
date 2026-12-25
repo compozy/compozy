@@ -57,6 +57,7 @@ func buildToolCallEvent(
 ) ToolCallEvent {
 	descriptor := target.descriptor
 	event := ToolCallEvent{
+		RoutedBy:      req.RoutedBy,
 		Kind:          kind,
 		ToolID:        descriptor.ID,
 		DisplayTitle:  descriptor.Presentation().DisplayTitle,

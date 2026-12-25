@@ -1,17 +1,18 @@
+import { pendingInteractionPermission } from "@compozy/client-core";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { AgentAvatar, Skeleton, Time } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 
 // Deep imports: the session barrel reaches this system through the window, so a barrel edge
 // here would close a cycle.
-import { ClarificationDock } from "@/systems/session/components/clarification-dock";
 import { PermissionDock } from "@/systems/session/components/permission-dock";
+import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
+import { useClosedQuestionnaire } from "@/systems/session/hooks/use-session-questionnaire";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
-import { pendingInteractionPermission } from "@/systems/session/lib/session-pending-interactions";
 import type { SessionPendingInteraction } from "@/systems/session/types";
 
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
-import type { PanelAttentionAsk } from "../../lib/panel-attention";
+import { isBrowserSignIn, type PanelAttentionAsk } from "../../lib/panel-attention";
+import { AttentionSignIn } from "./attention-sign-in";
 
 /** A question that the session read model lists before its clarification read has it. */
 const CLARIFICATION_CATCH_UP_MS = 2_000;
@@ -46,22 +47,25 @@ function AskOrigin({ name, since, first }: { name: string; since: string; first:
 function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskControlProps) {
   const computerId = useCurrentComputerId();
   const requestId = ask.provider_request_id;
+  const closed = useClosedQuestionnaire(requestId);
   const { data } = useQuery({
     ...sessionClarificationsOptions(workspaceId, ask.session_id, true, computerId),
     refetchInterval: query =>
-      query.state.data?.some(row => row.request_id === requestId)
+      closed || query.state.data?.some(row => row.request_id === requestId)
         ? false
         : CLARIFICATION_CATCH_UP_MS,
   });
-  const clarification = data?.find(row => row.request_id === requestId);
+  const clarification = closed ?? data?.find(row => row.request_id === requestId);
   if (!clarification) return <Skeleton className="h-24 w-full rounded-lg" />;
   return (
-    <ClarificationDock
+    <SessionQuestionnaireDock
       clarification={clarification}
       countLabel={countLabel}
       // Digit keys stay with the focused session's own dock; the panel answers by pointer.
       enabled={false}
       onResolved={onResolved}
+      // The asking session's Questions panel is not on screen here.
+      panelAvailable={false}
       sessionId={ask.session_id}
       workspaceId={workspaceId}
     />
@@ -69,10 +73,53 @@ function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskCont
 }
 
 /**
- * One pending question or approval of a bound session (ADR-007 decision 10). The control is the
- * session's native dock, so the answer goes to the session and request that asked, and a failed
- * answer keeps the ask with its cause while the controls stay live for a retry.
+ * The native control of one request. The answer goes to the session and request that asked, and a
+ * failed answer keeps the ask with its cause while the controls stay live for a retry.
  */
+export function AttentionAskControl({
+  entry,
+  countLabel,
+  onResolved,
+}: {
+  entry: PanelAttentionAsk;
+  countLabel: string | null;
+  onResolved: () => void;
+}) {
+  const { ask, session } = entry;
+  const workspaceId = session.workspace_id ?? "";
+  if (ask.kind === "permission") {
+    return (
+      <PermissionDock
+        countLabel={countLabel}
+        enabled={false}
+        onResolved={onResolved}
+        permission={pendingInteractionPermission(ask)}
+        sessionId={ask.session_id}
+        workspaceId={workspaceId}
+      />
+    );
+  }
+  if (isBrowserSignIn(ask)) {
+    return (
+      <AttentionSignIn
+        ask={ask}
+        countLabel={countLabel}
+        onResolved={onResolved}
+        session={session}
+      />
+    );
+  }
+  return (
+    <AttentionQuestion
+      ask={ask}
+      countLabel={countLabel}
+      onResolved={onResolved}
+      workspaceId={workspaceId}
+    />
+  );
+}
+
+/** One pending question or approval of a bound session, with its origin (ADR-007 decision 10). */
 export function AttentionSessionAsk({
   entry,
   first,
@@ -84,46 +131,16 @@ export function AttentionSessionAsk({
   countLabel: string | null;
   onResolved: () => void;
 }) {
-  const { inspectMember, canInspectActiveMember } = usePanelBlockHost();
   const { ask, session } = entry;
-  const workspaceId = session.workspace_id ?? "";
   const name = session.name?.trim() || session.agent_name;
-  const origin = <AskOrigin first={first} name={name} since={ask.created_at} />;
   return (
     <div
       className="flex min-w-0 flex-col gap-1.5"
       data-kind={ask.kind}
       data-testid={`panel-attention-ask-${ask.interaction_id}`}
     >
-      {inspectMember && ask.session_id === session.id && canInspectActiveMember?.(session.id) ? (
-        <button
-          type="button"
-          aria-label={`Inspect ${name}`}
-          className="min-w-0 max-w-full self-start rounded-sm outline-none hover:underline focus-visible:shadow-focus-ring"
-          onClick={event => inspectMember(session.id, event.currentTarget)}
-        >
-          {origin}
-        </button>
-      ) : (
-        origin
-      )}
-      {ask.kind === "permission" ? (
-        <PermissionDock
-          countLabel={countLabel}
-          enabled={false}
-          onResolved={onResolved}
-          permission={pendingInteractionPermission(ask)}
-          sessionId={ask.session_id}
-          workspaceId={workspaceId}
-        />
-      ) : (
-        <AttentionQuestion
-          ask={ask}
-          countLabel={countLabel}
-          onResolved={onResolved}
-          workspaceId={workspaceId}
-        />
-      )}
+      <AskOrigin first={first} name={name} since={ask.created_at} />
+      <AttentionAskControl countLabel={countLabel} entry={entry} onResolved={onResolved} />
     </div>
   );
 }

@@ -1,0 +1,69 @@
+---
+title: Exemplos
+description: Copie, execute e adapte exemplos de entregas com agentes, jobs, webhooks e gatilhos na versão atual do CompozyOS.
+---
+
+Cada exemplo desta página inclui um artefato completo e uma explicação passo a passo. Os guias explicam como abordar uma tarefa. Os exemplos fornecem a definição e os comandos para executá-la.
+
+<OperatorNote label="O que cada exemplo inclui">
+  Cada página traz o artefato completo, com a configuração real e uma indicação do estágio de
+  maturidade. Os exemplos de entrega usam os agentes que acompanham o runtime em
+  `extensions/spec-cycle`.
+</OperatorNote>
+
+## Entrega
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/examples/deliver-small-work"
+    label="Incluído no runtime"
+    title="Entrega de pequenas tarefas"
+    description="Mantenha um orquestrador sempre ativo que registra cada solicitação, encaminha a tarefa a um worktree e verifica o resultado."
+    meta="orchestrator"
+  />
+  <GuideCard
+    href="/docs/examples/deliver-a-spec"
+    label="Incluído no runtime"
+    title="Entrega de uma spec"
+    description="Escreva uma spec dividida em partes e deixe um único agente coordenar a implementação, a integração e a revisão."
+    meta="spec_conductor"
+  />
+</GuideGrid>
+
+## Automação
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/examples/morning-briefing-job"
+    label="Agendado"
+    title="Job de resumo matinal"
+    description="Um job do cron ativa um agente nas manhãs dos dias úteis e deixa um resumo por escrito para você."
+    meta="[[automation.jobs]]"
+  />
+  <GuideCard
+    href="/docs/examples/webhook-to-agent-run"
+    label="Entrada"
+    title="Execução de um agente por webhook"
+    description="Inicie a execução de um agente com uma requisição HTTP assinada da CI. O exemplo mostra todo o cálculo da assinatura HMAC."
+    meta="Webhook assinado"
+  />
+  <GuideCard
+    href="/docs/examples/react-to-session-end"
+    label="Por evento"
+    title="Reação ao encerramento de uma sessão"
+    description="Detecte sessões que terminam com erro e gere um resumo de cada uma automaticamente."
+    meta="session.stopped"
+  />
+</GuideGrid>
+
+## Como ler um exemplo
+
+Todas as páginas seguem a mesma estrutura de cinco seções.
+
+- **O que você vai criar** — o resultado em termos simples e quando usá-lo.
+- **O artefato** — a definição completa, que você pode copiar em um único bloco.
+- **Como executar** — os comandos exatos, na ordem esperada pelo runtime.
+- **Como funciona** — cada nó ou campo e as regras que o daemon aplica.
+- **Próximas etapas** — um artefato relacionado, a página de conceitos e a referência.
+
+Quer conhecer os conceitos por trás desses artefatos? Comece por [Loops](/docs/loops) para tarefas orientadas a objetivos e por [Automação](/docs/automation) para jobs, gatilhos e webhooks.

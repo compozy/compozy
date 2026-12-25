@@ -1,11 +1,15 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
+import type { ReactNode } from "react";
 import { DetailInspector, cn } from "@compozy/ui";
 import { deriveSessionContext, type SessionContextView } from "../lib/session-context";
 import { sessionSubagentCounts } from "../lib/session-subagent-summary";
-import type { SessionPayload, SessionUsageTurnsResponse } from "../types";
+import type { SessionPayload, SessionCommandsResponse, SessionUsageTurnsResponse } from "../types";
 import { SessionContextMeterSection } from "./session-context-meter-section";
 import { SessionContextInjectedSection } from "./session-context-injected-section";
 import { SessionContextTurnsSection } from "./session-context-turns-section";
 import { SessionActivitySection, type SessionActivityView } from "./session-activity-section";
+import { SessionInspectorCommandsSection } from "./session-inspector-commands-section";
 import { SessionInspectorOriginSection } from "./session-inspector-origin-section";
 import { SessionInspectorSubagents } from "./session-inspector-subagents";
 import { SessionInspectorUsageSection } from "./session-inspector-sections";
@@ -28,6 +32,11 @@ export interface SessionInspectorProps {
    * an agent advertising `compact`/`compress` gains Compact now.
    */
   session?: SessionPayload;
+  /** The case this session worked on, filled by the window: the cases system owns the row. */
+  caseSection?: ReactNode;
+  /** The daemon command catalog; absent until the session window loads it. */
+  commands?: SessionCommandsResponse;
+  commandsLoading?: boolean;
   /** Opens one of the session's subagents from the Subagents roster (S10). */
   onOpenSubagent?: (subagent: SubagentView, options: SubagentOpenOptions) => void;
   injectedDefaultOpen?: boolean;
@@ -45,6 +54,9 @@ export function SessionInspector({
   turnsLoading,
   activity,
   session,
+  caseSection,
+  commands,
+  commandsLoading,
   onOpenSubagent,
   injectedDefaultOpen,
   turnsDefaultOpen,
@@ -52,9 +64,11 @@ export function SessionInspector({
   onDrawerOpenChange,
   className,
 }: SessionInspectorProps) {
+  const locale = useLocale();
+
   return (
     <DetailInspector
-      title="Context"
+      title={m.session_inspector_context({}, { locale })}
       className={cn("min-w-0", className)}
       drawerClassName="rounded-none border-l border-line-strong"
       onOpenChange={onDrawerOpenChange}
@@ -75,10 +89,18 @@ export function SessionInspector({
           defaultOpen={turnsDefaultOpen}
         />
         <SessionActivitySection activity={activity} />
+        {session ? (
+          <SessionInspectorCommandsSection
+            catalog={commands}
+            loading={commandsLoading ?? false}
+            session={session}
+          />
+        ) : null}
         {session && sessionSubagentCounts(session) !== null ? (
           <SessionInspectorSubagents session={session} onOpen={onOpenSubagent} />
         ) : null}
         {session ? <SessionInspectorOriginSection session={session} /> : null}
+        {caseSection}
       </div>
     </DetailInspector>
   );

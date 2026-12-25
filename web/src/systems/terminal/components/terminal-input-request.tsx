@@ -1,21 +1,14 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound, MessageCircleQuestionMark } from "@compozy/ui/icons";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
-import {
-  Button,
-  cn,
-  Input,
-  KindIcon,
-  MonoId,
-  StateGlyph,
-  type StateGlyphState,
-  Time,
-} from "@compozy/ui";
+import { cn, KindIcon, MonoId, StateGlyph, type StateGlyphState, Time } from "@compozy/ui";
 
+import { useTerminalInputExpiry } from "../hooks/use-terminal-input-expiry";
 import { terminalInputOutcomeCopy } from "../lib/terminal-copy";
-import { terminalInputExpiry } from "../lib/terminal-input-expiry";
 import { terminalInputRequestTitle } from "../lib/terminal-input-identity";
 import { terminalRedactedInputCopy } from "../lib/terminal-redacted-marker";
 import type {
@@ -23,6 +16,7 @@ import type {
   TerminalInputRequest,
   TerminalResolvedInputRequest,
 } from "../types";
+import { TerminalInputRequestForm } from "./terminal-input-request-form";
 
 export interface TerminalInputRequestCardProps {
   request: TerminalInputRequest;
@@ -31,16 +25,16 @@ export interface TerminalInputRequestCardProps {
   /** Names the terminal when several are asking at once. */
   showOrigin?: boolean;
   terminalTitle?: string;
+  /** The program that reads the answer, when the daemon knows it. */
+  program?: string;
   onAnswer: (input: string) => void;
   onReject: () => void;
   /** Fixes the clock. Tests and capture harnesses only. */
   now?: number;
 }
 
-const INPUT_FIELD_NAME = "terminal-input";
-const EXPIRY_REFRESH_MS = 30_000;
-
-function RequestGlyph({ redacted }: { redacted: boolean }) {
+/** The key of a hidden answer, or the question mark of a plain one. */
+export function TerminalInputRequestGlyph({ redacted }: { redacted: boolean }) {
   const Glyph = redacted ? KeyRound : MessageCircleQuestionMark;
   return <KindIcon icon={Glyph} tone="well" />;
 }
@@ -49,6 +43,7 @@ function RequestPin({
   request,
   showOrigin,
   terminalTitle,
+  program,
   expiryLabel,
   expired,
   titleId,
@@ -57,21 +52,24 @@ function RequestPin({
   request: TerminalInputRequest;
   showOrigin: boolean;
   terminalTitle?: string;
+  program?: string;
   expiryLabel: string;
   expired: boolean;
   titleId: string;
   children?: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <div
-      className="flex flex-col gap-2.5 border-line border-t bg-terminal-bg px-3.5 py-3"
+      className="flex flex-col gap-2.5 border-line border-t bg-canvas px-3.5 py-3"
       data-redacted={request.redacted ? "true" : undefined}
       data-testid={`terminal-input-request-${request.id}`}
     >
       <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <RequestGlyph redacted={request.redacted} />
+        <TerminalInputRequestGlyph redacted={request.redacted} />
         <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg" id={titleId}>
-          {terminalInputRequestTitle(request)}
+          {terminalInputRequestTitle(request, locale, program)}
         </span>
         {showOrigin && terminalTitle ? (
           <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere font-mono font-normal text-eyebrow text-subtle">
@@ -79,20 +77,27 @@ function RequestPin({
             <MonoId size="sm" value={request.terminal_id} />
           </span>
         ) : null}
-        <span
-          className={cn(
-            "ml-auto flex-none font-mono font-normal text-eyebrow",
-            expired ? "text-muted-foreground" : "text-faint"
-          )}
-          data-testid={`terminal-input-request-expiry-${request.id}`}
-        >
-          {expiryLabel}
-        </span>
+        {expiryLabel ? (
+          <span
+            className={cn(
+              "ml-auto flex-none font-mono font-normal text-eyebrow",
+              expired ? "text-muted-foreground" : "text-faint"
+            )}
+            data-testid={`terminal-input-request-expiry-${request.id}`}
+          >
+            {expiryLabel}
+          </span>
+        ) : null}
       </div>
-      <p className="text-small-body wrap-anywhere text-muted-foreground">{request.reason}</p>
-      <div className="rounded-lg bg-sunken px-3 py-2 font-mono text-eyebrow leading-normal wrap-anywhere whitespace-pre-wrap text-fg-3">
-        {request.prompt_excerpt}
-      </div>
+      {request.reason ? (
+        <p className="text-small-body wrap-anywhere text-muted-foreground">{request.reason}</p>
+      ) : null}
+      {/* The daemon read a detected prompt off the screen above, so it is not said twice. */}
+      {request.source === "detected" ? null : (
+        <div className="rounded-lg bg-sunken px-3 py-2 font-mono text-eyebrow leading-normal wrap-anywhere whitespace-pre-wrap text-fg-3">
+          {request.prompt_excerpt}
+        </div>
+      )}
       {children}
     </div>
   );
@@ -105,11 +110,6 @@ function RequestPin({
  * agent: the field masks it, and the only thing that survives anywhere is the
  * fact that hidden input of some length happened.
  *
- * The field stays uncontrolled: a controlled one would put the secret in React
- * state and in the element's serialized `value` attribute, where a snapshot or
- * an error report could carry it off; here it exists only in the live DOM node
- * until the form is submitted and reset.
- *
  * Anyone on an interactive destination-profile attachment can answer;
  * aggregate reads and expired pins see no write row.
  */
@@ -118,18 +118,13 @@ export function TerminalInputRequestCard({
   canAnswer = true,
   showOrigin = false,
   terminalTitle,
+  program,
   onAnswer,
   onReject,
   now,
 }: TerminalInputRequestCardProps) {
   const titleId = useId();
-  const [liveNow, setLiveNow] = useState(() => now ?? Date.now());
-  useEffect(() => {
-    if (now !== undefined) return undefined;
-    const timer = window.setInterval(() => setLiveNow(Date.now()), EXPIRY_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [now]);
-  const expiry = terminalInputExpiry(request.requested_at, now ?? liveNow);
+  const expiry = useTerminalInputExpiry(request, now);
   const canWrite = canAnswer && !expiry.expired;
   return (
     <RequestPin
@@ -138,54 +133,16 @@ export function TerminalInputRequestCard({
       request={request}
       showOrigin={showOrigin}
       terminalTitle={terminalTitle}
+      program={program}
       titleId={titleId}
     >
       {canWrite ? (
-        <form
-          className="flex flex-wrap items-center justify-end gap-2"
-          onSubmit={event => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const answer = new FormData(form).get(INPUT_FIELD_NAME);
-            onAnswer(typeof answer === "string" ? answer : "");
-            form.reset();
-          }}
-        >
-          <div className="min-w-0 flex-[1_1_12rem]">
-            <Input
-              aria-describedby={titleId}
-              aria-label={
-                request.redacted
-                  ? "Hidden input — never shown, stored, or sent to the agent"
-                  : "Your answer"
-              }
-              autoComplete="off"
-              className={cn(request.redacted && "font-mono tracking-redacted")}
-              data-testid={`terminal-input-request-field-${request.id}`}
-              name={INPUT_FIELD_NAME}
-              type={request.redacted ? "password" : "text"}
-            />
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              data-testid={`terminal-input-request-decline-${request.id}`}
-              onClick={onReject}
-              type="button"
-              variant="secondary"
-            >
-              Decline
-            </Button>
-            {/* Enter in the field submits the form, so the ↵ hint is the real key. */}
-            <Button
-              data-testid={`terminal-input-request-send-${request.id}`}
-              kbd="↵"
-              type="submit"
-              variant="primary"
-            >
-              Send
-            </Button>
-          </div>
-        </form>
+        <TerminalInputRequestForm
+          labelledBy={titleId}
+          onAnswer={onAnswer}
+          onReject={onReject}
+          request={request}
+        />
       ) : null}
     </RequestPin>
   );
@@ -211,9 +168,11 @@ export interface TerminalInputResolvedRowProps {
  * is the whole record, in the stream, the journal, and the replay alike.
  */
 export function TerminalInputResolvedRow({ request }: TerminalInputResolvedRowProps) {
+  const locale = useLocale();
+
   return (
     <div
-      className="flex flex-none items-center gap-2 border-line border-t bg-terminal-bg px-3.5 py-3"
+      className="flex flex-none items-center gap-2 border-line border-t bg-canvas px-3.5 py-3"
       data-outcome={request.outcome}
       data-testid={`terminal-input-resolved-${request.outcome}`}
     >
@@ -222,14 +181,20 @@ export function TerminalInputResolvedRow({ request }: TerminalInputResolvedRowPr
       </span>
       <span className="text-muted-foreground text-transcript-meta">
         <b className="font-semibold text-fg">
-          {terminalInputOutcomeCopy(request.outcome, request.resolved_by)}
+          {terminalInputOutcomeCopy(request.outcome, request.resolved_by, locale)}
         </b>
         {request.outcome === "answered" && request.redacted
-          ? ` · ${terminalRedactedInputCopy(request.length)}`
+          ? ` · ${terminalRedactedInputCopy(request.length, locale)}`
           : null}
-        {request.outcome === "rejected" ? " · the agent was told no input is coming" : null}
-        {request.outcome === "superseded" ? " · the request was no longer current" : null}
-        {request.outcome === "expired" ? " · unanswered for 15 minutes" : null}
+        {request.outcome === "rejected"
+          ? m.terminal_the_agent_was_told_no_input_is_coming({}, { locale })
+          : null}
+        {request.outcome === "superseded"
+          ? m.terminal_the_request_was_no_longer_current({}, { locale })
+          : null}
+        {request.outcome === "expired"
+          ? m.terminal_unanswered_for_15_minutes({}, { locale })
+          : null}
         {" · "}
         <Time iso={request.resolved_at} />
       </span>

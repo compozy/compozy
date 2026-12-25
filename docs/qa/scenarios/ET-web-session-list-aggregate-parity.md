@@ -73,3 +73,8 @@ and one subagent.
    each applied filter shows as a small chip under the search field, followed by **Clear**. Pick
    filters that match nothing and confirm the empty state offers **Clear filters**. Confirm
    **Project** shows only in All projects on this computer.
+
+
+QA impact 2026-12-15 (session labels): Under All projects and multi-profile scopes, Filter → Labels, Sort by → Labels ▸, and Group by → Single or Multiple group keep exact per-bucket root totals and thread-unit pagination without dropping context paths or leaking foreign profile IDs. Owning coverage: UT-002 (`session-list-filter.test.ts`), UT-003 (`query-options.test.ts`, `use-session-catalog-streams.test.tsx`), E2E-004 (`session-hardening.spec.ts`).
+
+In Together and Separate, page Approve independently of Decide. A root with both labels counts once in each section.

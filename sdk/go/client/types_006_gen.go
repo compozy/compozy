@@ -2,428 +2,446 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
-// ComputerMoveBranch is a daemon API value.
-type ComputerMoveBranch struct {
-	Name       string `json:"name"`
-	TargetName string `json:"target_name"`
-	State      string `json:"state"`
+// CaseEventsPage is a daemon API value.
+type CaseEventsPage struct {
+	Events          []CaseEvent `json:"events"`
+	Total           int         `json:"total"`
+	TotalUnfiltered int         `json:"total_unfiltered"`
+	CompleteFrom    string      `json:"complete_from,omitempty"`
+	NextCursor      string      `json:"next_cursor"`
 }
 
-// ComputerMoveCapture is a daemon API value.
-type ComputerMoveCapture struct {
-	Branch                    string   `json:"branch"`
-	UnpushedCommits           int      `json:"unpushed_commits"`
-	StagedFiles               int      `json:"staged_files"`
-	UnstagedFiles             int      `json:"unstaged_files"`
-	EstimatedBytes            int64    `json:"estimated_bytes"`
-	RunsInWorkspaceRoot       bool     `json:"runs_in_workspace_root"`
-	IgnoredEntries            int      `json:"ignored_entries"`
-	IgnoredBytes              int64    `json:"ignored_bytes"`
-	IgnoredBytesPartial       bool     `json:"ignored_bytes_partial"`
-	IgnoredRegenerablePresent []string `json:"ignored_regenerable_present"`
+// CaseGap is a daemon API value.
+type CaseGap struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Between []string `json:"between,omitempty"`
+	At      string   `json:"at,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
 }
 
-// ComputerMoveErrorPayload is a daemon API value.
-type ComputerMoveErrorPayload struct {
-	Code           string                      `json:"code"`
-	Message        string                      `json:"message"`
-	StoppedWriters []ComputerMoveWriterPayload `json:"stopped_writers,omitempty"`
+// CaseGraph is a daemon API value.
+type CaseGraph struct {
+	Nodes []CaseGraphNode `json:"nodes"`
+	Edges []CaseGraphEdge `json:"edges"`
 }
 
-// ComputerMoveListResponse is a daemon API value.
-type ComputerMoveListResponse struct {
-	Moves []ComputerMoveStatusResponse `json:"moves"`
+// CaseGraphEdge is a daemon API value.
+type CaseGraphEdge struct {
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	From           string         `json:"from"`
+	To             string         `json:"to"`
+	Count          int            `json:"count"`
+	Evidence       string         `json:"evidence"`
+	EvidenceCounts map[string]int `json:"evidence_counts"`
+	Rules          []string       `json:"rules,omitempty"`
+	OnMainPath     bool           `json:"on_main_path"`
+	StepIDs        []string       `json:"step_ids"`
 }
 
-// ComputerMoveLocation is a daemon API value.
-type ComputerMoveLocation struct {
-	Location ComputerMoveParty `json:"location"`
-	Hops     int               `json:"hops"`
-	LastSeen bool              `json:"last_seen"`
+// CaseGraphNode is a daemon API value.
+type CaseGraphNode struct {
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	Label           string         `json:"label,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	Role            string         `json:"role,omitempty"`
+	WorkspaceID     string         `json:"workspace_id,omitempty"`
+	StepIDs         []string       `json:"step_ids"`
+	PathPositions   []int          `json:"path_positions"`
+	AttemptsTotal   int            `json:"attempts_total"`
+	StatusTotals    map[string]int `json:"status_totals"`
+	WorstStatus     string         `json:"worst_status,omitempty"`
+	SelfRequests    int            `json:"self_requests"`
+	OperatorCalls   int            `json:"operator_requests"`
+	UnknownCallers  int            `json:"unknown_callers"`
+	WaitingOperator int            `json:"waiting_operator"`
+	Outcome         *CaseOutcome   `json:"outcome,omitempty"`
 }
 
-// ComputerMoveLocationPayload is a daemon API value.
-type ComputerMoveLocationPayload struct {
-	ComputerID   string `json:"computer_id"`
-	ComputerName string `json:"computer_name"`
-	SessionID    string `json:"session_id"`
+// CaseIdleStretch is a daemon API value.
+type CaseIdleStretch struct {
+	From     string `json:"from"`
+	To       string `json:"to,omitempty"`
+	Complete bool   `json:"complete"`
 }
 
-// ComputerMoveMonitor is a daemon API value.
-type ComputerMoveMonitor struct {
-	ID               string `json:"id"`
-	Kind             string `json:"kind"`
-	RecreateOnTarget bool   `json:"recreate_on_target"`
+// CaseLink is a daemon API value.
+type CaseLink struct {
+	ID          string      `json:"id"`
+	From        string      `json:"from"`
+	To          string      `json:"to"`
+	Kind        string      `json:"kind"`
+	Evidence    string      `json:"evidence"`
+	SourceField string      `json:"source_field,omitempty"`
+	Rule        string      `json:"rule,omitempty"`
+	At          string      `json:"at,omitempty"`
+	Sender      *CaseSender `json:"sender,omitempty"`
 }
 
-// ComputerMoveMonitorResult is a daemon API value.
-type ComputerMoveMonitorResult struct {
-	Recreated []string `json:"recreated"`
-	Canceled  []string `json:"cancelled"`
+// CaseMatchedSignal is a daemon API value.
+type CaseMatchedSignal struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
 }
 
-// ComputerMoveParty is a daemon API value.
-type ComputerMoveParty struct {
-	ComputerID   string `json:"computer_id"`
-	ComputerName string `json:"computer_name"`
-	SessionID    string `json:"session_id"`
-	Profile      string `json:"profile,omitempty"`
+// CaseOrigin is a daemon API value.
+type CaseOrigin struct {
+	Kind            string       `json:"kind"`
+	SourceID        string       `json:"source_id"`
+	Label           string       `json:"label"`
+	Accessible      bool         `json:"accessible"`
+	SourceRef       string       `json:"source_ref,omitempty"`
+	AgentInstanceID string       `json:"agent_instance_id,omitempty"`
+	Signals         []CaseSignal `json:"signals"`
 }
 
-// ComputerMovePayload is a daemon API value.
-type ComputerMovePayload struct {
-	MoveID        string                       `json:"move_id"`
-	Role          string                       `json:"role"`
-	Phase         string                       `json:"phase"`
-	PendingReason string                       `json:"pending_reason,omitempty"`
-	Writers       *ComputerMoveWritersPayload  `json:"writers,omitempty"`
-	PrepareStep   string                       `json:"prepare_step,omitempty"`
-	DeadlineAt    *time.Time                   `json:"deadline_at,omitempty"`
-	Generation    int64                        `json:"generation"`
-	Source        ComputerMoveLocationPayload  `json:"source"`
-	Target        ComputerMoveLocationPayload  `json:"target"`
-	Worktree      *ComputerMoveWorktreePayload `json:"worktree,omitempty"`
-	RetainedUntil *time.Time                   `json:"retained_until,omitempty"`
-	Error         *ComputerMoveErrorPayload    `json:"error,omitempty"`
-	UpdatedAt     time.Time                    `json:"updated_at"`
+// CaseOutcome is a daemon API value.
+type CaseOutcome struct {
+	Kind      string        `json:"kind"`
+	Strength  int           `json:"strength"`
+	Label     string        `json:"label,omitempty"`
+	Artifact  *CaseArtifact `json:"artifact,omitempty"`
+	URL       string        `json:"url,omitempty"`
+	At        string        `json:"at,omitempty"`
+	AttemptID string        `json:"attempt_id,omitempty"`
+	Note      string        `json:"note,omitempty"`
+	StatedBy  string        `json:"stated_by"`
+	Evidence  string        `json:"evidence"`
 }
 
-// ComputerMovePhaseEntry is a daemon API value.
-type ComputerMovePhaseEntry struct {
-	Phase   string    `json:"phase"`
-	Attempt int64     `json:"attempt"`
-	At      time.Time `json:"at"`
-	Error   string    `json:"error,omitempty"`
+// CaseOutcomeRequest is a daemon API value.
+type CaseOutcomeRequest struct {
+	Kind           string `json:"kind"`
+	Note           string `json:"note,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
-// ComputerMovePreflightResponse is a daemon API value.
-type ComputerMovePreflightResponse struct {
-	Eligible   bool                          `json:"eligible"`
-	Title      string                        `json:"title,omitempty"`
-	SourceName string                        `json:"source_name,omitempty"`
-	Targets    []ComputerMovePreflightTarget `json:"targets"`
-	Capture    *ComputerMoveCapture          `json:"capture,omitempty"`
-	Writers    []ComputerMoveWriterPayload   `json:"writers"`
-	Monitors   []ComputerMoveMonitor         `json:"monitors"`
-	Refusal    *ComputerMoveRefusal          `json:"refusal"`
+// CasePage is a daemon API value.
+type CasePage struct {
+	Cases           []CaseSummary `json:"cases"`
+	Stage           string        `json:"stage"`
+	Total           int           `json:"total"`
+	NoWorkTotal     int           `json:"no_work_total"`
+	ChangedSince    int           `json:"changed_since"`
+	NextCursor      string        `json:"next_cursor"`
+	BackfillPending bool          `json:"backfill_pending,omitempty"`
 }
 
-// ComputerMovePreflightTarget is a daemon API value.
-type ComputerMovePreflightTarget struct {
-	ComputerID     string                  `json:"computer_id"`
-	ComputerName   string                  `json:"computer_name"`
-	Status         string                  `json:"status"`
-	ReleasePreview *ReleaseCheckoutPreview `json:"release_preview,omitempty"`
-	Eligible       bool                    `json:"eligible"`
-	Project        *ComputerMoveProject    `json:"project,omitempty"`
-	Profile        *ComputerMoveProfile    `json:"profile,omitempty"`
-	Branch         *ComputerMoveBranch     `json:"branch,omitempty"`
-	Runtime        *ComputerMoveRuntime    `json:"runtime,omitempty"`
-	Fetch          string                  `json:"fetch,omitempty"`
-	SetupTimeout   string                  `json:"setup_timeout,omitempty"`
-	Refusal        *ComputerMoveRefusal    `json:"refusal,omitempty"`
+// CasePeriod is a daemon API value.
+type CasePeriod struct {
+	Index       int    `json:"index"`
+	StartedAt   string `json:"started_at"`
+	EndedAt     string `json:"ended_at,omitempty"`
+	OutcomeKind string `json:"outcome_kind,omitempty"`
 }
 
-// ComputerMoveProfile is a daemon API value.
-type ComputerMoveProfile struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+// CaseRelation is a daemon API value.
+type CaseRelation struct {
+	Kind     string `json:"kind"`
+	To       string `json:"to"`
+	Evidence string `json:"evidence"`
+	Rule     string `json:"rule,omitempty"`
 }
 
-// ComputerMoveProgress is a daemon API value.
-type ComputerMoveProgress struct {
-	MoveID      string `json:"move_id"`
-	Phase       string `json:"phase"`
-	Attempt     int64  `json:"attempt"`
-	PrepareStep string `json:"prepare_step"`
-	BytesDone   int64  `json:"bytes_done"`
-	BytesTotal  int64  `json:"bytes_total"`
+// CaseSeenAgain is a daemon API value.
+type CaseSeenAgain struct {
+	Count  int    `json:"count"`
+	LastAt string `json:"last_at"`
 }
 
-// ComputerMoveProject is a daemon API value.
-type ComputerMoveProject struct {
-	WorkspaceID string `json:"workspace_id"`
+// CaseSender is a daemon API value.
+type CaseSender struct {
+	Session *CaseSessionRef `json:"session"`
+	Title   string          `json:"title"`
+}
+
+// CaseSessionRef is a daemon API value.
+type CaseSessionRef struct {
+	Accessible  bool   `json:"accessible"`
+	SessionID   string `json:"session_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Title       string `json:"title,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+}
+
+// CaseSignal is a daemon API value.
+type CaseSignal struct {
+	Untrusted     bool            `json:"untrusted"`
+	Truncated     bool            `json:"truncated,omitempty"`
+	Key           string          `json:"key"`
+	Title         string          `json:"title"`
+	Summary       string          `json:"summary,omitempty"`
+	URL           string          `json:"url,omitempty"`
+	Attributes    json.RawMessage `json:"attributes,omitempty"`
+	FirstSeenAt   string          `json:"first_seen_at"`
+	LastSeenAt    string          `json:"last_seen_at"`
+	State         string          `json:"state,omitempty"`
+	StateEvidence string          `json:"state_evidence,omitempty"`
+	Outcome       *CaseOutcome    `json:"outcome,omitempty"`
+}
+
+// CaseState is a daemon API value.
+type CaseState struct {
+	ID              string `json:"id"`
+	State           string `json:"state"`
+	WorkingSessions int    `json:"working_sessions,omitempty"`
+}
+
+// CaseStated is a daemon API value.
+type CaseStated struct {
+	Kind string `json:"kind"`
+	By   string `json:"by"`
+	At   string `json:"at"`
+	Note string `json:"note,omitempty"`
+}
+
+// CaseStatedResult is a daemon API value.
+type CaseStatedResult struct {
+	Created bool         `json:"created"`
+	Outcome *CaseOutcome `json:"outcome"`
+	Case    CaseState    `json:"case"`
+}
+
+// CaseStep is a daemon API value.
+type CaseStep struct {
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	Label           string         `json:"label"`
+	Accessible      *bool          `json:"accessible,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	Role            string         `json:"role,omitempty"`
+	OnMainPath      bool           `json:"on_main_path"`
+	ChosenAttemptID string         `json:"chosen_attempt_id,omitempty"`
+	Period          int            `json:"period,omitempty"`
+	AttachedTo      *string        `json:"attached_to"`
+	Attempts        []CaseAttempt  `json:"attempts"`
+	AttemptsTotal   int            `json:"attempts_total"`
+	NextCursor      string         `json:"next_cursor,omitempty"`
+	StatusTotals    map[string]int `json:"status_totals"`
+	WaitingOperator int            `json:"waiting_operator"`
+	FirstStartedAt  string         `json:"first_started_at,omitempty"`
+	LastEndedAt     string         `json:"last_ended_at,omitempty"`
+	RelationCounts  map[string]int `json:"relation_counts,omitempty"`
+	WorstStatus     string         `json:"worst_status"`
+}
+
+// CaseSummary is a daemon API value.
+type CaseSummary struct {
+	ProfileID        string             `json:"profile_id,omitempty"`
+	ProfileName      string             `json:"profile_name,omitempty"`
+	ProfileColor     string             `json:"profile_color,omitempty"`
+	ProfileIcon      string             `json:"profile_icon,omitempty"`
+	ProfileEmoji     string             `json:"profile_emoji,omitempty"`
+	ID               string             `json:"id"`
+	CaseKey          string             `json:"case_key"`
+	KeyEvidence      string             `json:"key_evidence"`
+	Title            string             `json:"title"`
+	State            string             `json:"state"`
+	NeedsOperator    bool               `json:"needs_operator"`
+	Origin           CaseOrigin         `json:"origin"`
+	WorkspaceIDs     []string           `json:"workspace_ids"`
+	OpenedAt         string             `json:"opened_at"`
+	UpdatedAt        string             `json:"updated_at"`
+	ClosedAt         string             `json:"closed_at,omitempty"`
+	CurrentStepID    string             `json:"current_step_id,omitempty"`
+	LastAgent        *CaseAgentRef      `json:"last_agent,omitempty"`
+	Worked           bool               `json:"worked"`
+	PathKind         string             `json:"path_kind"`
+	MainPath         []string           `json:"main_path"`
+	Outcome          *CaseOutcome       `json:"outcome,omitempty"`
+	OtherOutcomes    []CaseOutcome      `json:"other_outcomes,omitempty"`
+	Periods          []CasePeriod       `json:"periods,omitempty"`
+	SeenAgain        *CaseSeenAgain     `json:"seen_again,omitempty"`
+	Batch            *CaseBatch         `json:"batch,omitempty"`
+	Counts           CaseCounts         `json:"counts"`
+	SignalsTotal     int                `json:"signals_total,omitempty"`
+	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
+	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
+}
+
+// CaseWaitingFor is a daemon API value.
+type CaseWaitingFor struct {
+	Kind  string `json:"kind"`
+	Title string `json:"title,omitempty"`
+	Since string `json:"since"`
+}
+
+// CaseWithdrawnResult is a daemon API value.
+type CaseWithdrawnResult struct {
+	Withdrawn bool         `json:"withdrawn"`
+	Outcome   *CaseOutcome `json:"outcome,omitempty"`
+	Case      CaseState    `json:"case"`
+}
+
+// CatalogCursor is a daemon API value.
+type CatalogCursor struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
+}
+
+// CatalogMeta is a daemon API value.
+type CatalogMeta struct {
+	UseWhen  string   `json:"use_when,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Category string   `json:"category,omitempty"`
+}
+
+// CertificateDetails is a daemon API value.
+type CertificateDetails struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Fingerprint string    `json:"fingerprint"`
+	Trustable   bool      `json:"trustable"`
+	ChallengeID string    `json:"challenge_id,omitempty"`
+}
+
+// ChainLocation is a daemon API value.
+type ChainLocation struct {
+	Next *ComputerMoveParty `json:"next,omitempty"`
+}
+
+// Change is a daemon API value.
+type Change struct {
+	Kind          string          `json:"kind,omitempty"`
+	Plan          string          `json:"plan,omitempty"`
+	PaymentIssue  *bool           `json:"payment_issue,omitempty"`
+	EvictRemote   bool            `json:"evict_remote,omitzero"`
+	Approval      *ApprovalResult `json:"approval,omitempty"`
+	ApprovalID    string          `json:"approval_id,omitempty"`
+	ComputerID    ComputerID      `json:"computer_id,omitempty"`
+	DeviceID      DeviceID        `json:"device_id,omitempty"`
+	SecurityEpoch uint64          `json:"security_epoch,omitzero"`
+}
+
+// ChangeBasePayload is a daemon API value.
+type ChangeBasePayload struct {
+	Ref          string `json:"ref"`
+	Source       string `json:"source"`
+	MergeBaseSHA string `json:"merge_base_sha"`
+}
+
+// ChangeBaseRefPayload is a daemon API value.
+type ChangeBaseRefPayload struct {
+	Ref       string `json:"ref"`
+	Kind      string `json:"kind"`
+	IsDefault bool   `json:"is_default,omitzero"`
+	Source    string `json:"source,omitempty"`
+}
+
+// ChangeHeadPayload is a daemon API value.
+type ChangeHeadPayload struct {
+	Branch string `json:"branch"`
+	SHA    string `json:"sha"`
+}
+
+// ChangePatchPayload is a daemon API value.
+type ChangePatchPayload struct {
 	Path        string `json:"path"`
+	Patch       string `json:"patch,omitempty"`
+	TooLarge    bool   `json:"too_large,omitzero"`
+	Sensitive   bool   `json:"sensitive,omitzero"`
+	Fingerprint string `json:"fingerprint"`
 }
 
-// ComputerMoveRefusal is a daemon API value.
-type ComputerMoveRefusal struct {
-	Code            string                      `json:"code"`
-	Message         string                      `json:"message"`
-	Computer        string                      `json:"computer,omitempty"`
-	Scope           string                      `json:"scope,omitempty"`
-	Writers         []ComputerMoveWriterPayload `json:"writers,omitempty"`
-	WritersRevision int64                       `json:"writers_revision,omitzero"`
-	Status          string                      `json:"status,omitempty"`
-	SupersededBy    string                      `json:"superseded_by,omitempty"`
-	CanAddProject   bool                        `json:"can_add_project,omitzero"`
-	OriginURL       string                      `json:"origin_url,omitempty"`
+// ChangeSet is a daemon API value.
+type ChangeSet struct {
+	TabIDs         []TabID                 `json:"tab_ids,omitempty"`
+	TabSplit       []TabID                 `json:"tab_split,omitempty"`
+	TabUnsplit     []TabID                 `json:"tab_unsplit,omitempty"`
+	DesktopIDs     []DesktopID             `json:"desktop_ids,omitempty"`
+	WindowIDs      []WindowID              `json:"window_ids,omitempty"`
+	GroupIDs       []GroupID               `json:"group_ids,omitempty"`
+	NodeIDs        []WindowmanagerNodeID   `json:"node_ids,omitempty"`
+	ClientIDs      []WindowmanagerClientID `json:"client_ids,omitempty"`
+	StackGrouped   []WindowmanagerNodeID   `json:"stack_grouped,omitempty"`
+	StackUngrouped []WindowmanagerNodeID   `json:"stack_ungrouped,omitempty"`
 }
 
-// ComputerMoveReleaseInput is a daemon API value.
-type ComputerMoveReleaseInput struct {
-	WorktreeID    string `json:"worktree_id"`
-	PreviewDigest string `json:"preview_digest"`
+// ChangeSidePayload is a daemon API value.
+type ChangeSidePayload struct {
+	Text      *string `json:"text,omitempty"`
+	Sensitive bool    `json:"sensitive,omitzero"`
 }
 
-// ComputerMoveRequestComputerPayload is a daemon API value.
-type ComputerMoveRequestComputerPayload struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
+// ChangeTotalsPayload is a daemon API value.
+type ChangeTotalsPayload struct {
+	Files     int  `json:"files"`
+	Additions int  `json:"additions"`
+	Deletions int  `json:"deletions"`
+	Partial   bool `json:"partial,omitzero"`
 }
 
-// ComputerMoveRequestPayload is a daemon API value.
-type ComputerMoveRequestPayload struct {
-	RequestID          string                              `json:"request_id"`
-	Computer           *ComputerMoveRequestComputerPayload `json:"computer,omitempty"`
-	Reason             string                              `json:"reason"`
-	ContinuationPrompt string                              `json:"continuation_prompt"`
-	Status             string                              `json:"status"`
-	MoveID             string                              `json:"move_id,omitempty"`
-	CreatedAt          time.Time                           `json:"created_at"`
+// CheckInCase is a daemon API value.
+type CheckInCase struct {
+	ID            string `json:"id"`
+	AttemptID     string `json:"attempt_id"`
+	ProposalIndex int    `json:"proposal_index"`
+	ProposalTitle string `json:"proposal_title"`
 }
 
-// ComputerMoveRuntime is a daemon API value.
-type ComputerMoveRuntime struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Fallback bool   `json:"fallback"`
+// CheckInProposalSummary is a daemon API value.
+type CheckInProposalSummary struct {
+	Cases        []CheckInCase         `json:"cases,omitempty"`
+	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
+	AutoAccepted int64                 `json:"auto_accepted"`
+	Waiting      int64                 `json:"waiting"`
 }
 
-// ComputerMoveSetup is a daemon API value.
-type ComputerMoveSetup struct {
-	State string `json:"state"`
+// CheckInSource is a daemon API value.
+type CheckInSource struct {
+	SourceID      string `json:"source_id"`
+	Polled        bool   `json:"polled"`
+	Result        string `json:"result"`
+	Items         int64  `json:"items"`
+	ItemsMissing  int64  `json:"items_missing"`
+	Error         *Error `json:"error,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
 }
 
-// ComputerMoveSourceInput is a daemon API value.
-type ComputerMoveSourceInput struct {
-	Computer  string `json:"computer"`
-	SessionID string `json:"session_id"`
+// CheckInToolCall is a daemon API value.
+type CheckInToolCall struct {
+	MatchedReadIDs []string `json:"matched_read_ids"`
+	Seq            int64    `json:"seq"`
+	ToolID         string   `json:"tool_id"`
+	Backend        string   `json:"backend"`
+	MCPServer      string   `json:"mcp_server,omitempty"`
+	Access         string   `json:"access"`
+	Decision       string   `json:"decision"`
+	DenyReason     string   `json:"deny_reason,omitempty"`
+	Outcome        string   `json:"outcome"`
+	Effect         string   `json:"effect"`
+	ErrorCode      string   `json:"error_code,omitempty"`
+	ArgsPreview    string   `json:"args_preview,omitempty"`
+	DurationMS     int64    `json:"duration_ms"`
 }
 
-// ComputerMoveStatusResponse is a daemon API value.
-type ComputerMoveStatusResponse struct {
-	MoveID          string                       `json:"move_id"`
-	Phase           string                       `json:"phase"`
-	Attempt         int64                        `json:"attempt"`
-	Source          ComputerMoveParty            `json:"source"`
-	Target          ComputerMoveParty            `json:"target"`
-	Branch          string                       `json:"branch,omitempty"`
-	TargetBranch    string                       `json:"target_branch,omitempty"`
-	UnpushedCommits int                          `json:"unpushed_commits"`
-	StagedFiles     int                          `json:"staged_files"`
-	UnstagedFiles   int                          `json:"unstaged_files"`
-	Bytes           int64                        `json:"bytes"`
-	Stopped         []ComputerMoveWriterPayload  `json:"stopped"`
-	SourceWorktree  *ComputerMoveWorktreePayload `json:"source_worktree,omitempty"`
-	RetainedUntil   time.Time                    `json:"retained_until,omitzero"`
-	Runtime         *ComputerMoveRuntime         `json:"runtime,omitempty"`
-	Monitors        *ComputerMoveMonitorResult   `json:"monitors,omitempty"`
-	Setup           *ComputerMoveSetup           `json:"setup,omitempty"`
-	Controller      string                       `json:"controller"`
-	Progress        ComputerMoveProgress         `json:"progress"`
-	PendingReason   string                       `json:"pending_reason,omitempty"`
-	Writers         *ComputerMoveWritersPayload  `json:"writers,omitempty"`
-	DeadlineAt      time.Time                    `json:"deadline_at,omitzero"`
-	PhaseHistory    []ComputerMovePhaseEntry     `json:"phase_history"`
-	LastAttemptAt   time.Time                    `json:"last_attempt_at,omitzero"`
-	NextAttemptAt   time.Time                    `json:"next_attempt_at,omitzero"`
-	Error           *ComputerMoveRefusal         `json:"error,omitempty"`
+// CheckInToolSummary is a daemon API value.
+type CheckInToolSummary struct {
+	Errors      int64 `json:"errors"`
+	Total       int64 `json:"total"`
+	WritesDone  int64 `json:"writes_done"`
+	WritesMaybe int64 `json:"writes_maybe"`
+	Denied      int64 `json:"denied"`
 }
 
-// ComputerMoveTargetInput is a daemon API value.
-type ComputerMoveTargetInput struct {
-	Computer string `json:"computer"`
-	Profile  string `json:"profile,omitempty"`
+// CheckInsPolicy is a daemon API value.
+type CheckInsPolicy struct {
+	AllowWrites   []string `json:"allow_writes,omitempty"`
+	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
+	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
 }
 
-// ComputerMoveWorktreePayload is a daemon API value.
-type ComputerMoveWorktreePayload struct {
-	Disposition string `json:"disposition"`
-	Reason      string `json:"reason,omitempty"`
-}
-
-// ComputerMoveWriterPayload is a daemon API value.
-type ComputerMoveWriterPayload struct {
-	Kind    string `json:"kind"`
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Command string `json:"command,omitempty"`
-}
-
-// ComputerMoveWritersPayload is a daemon API value.
-type ComputerMoveWritersPayload struct {
-	Revision  int64                       `json:"revision"`
-	Current   []ComputerMoveWriterPayload `json:"current"`
-	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
-}
-
-// ComputerPlacementRequest is a daemon API value.
-type ComputerPlacementRequest struct {
-	Workspace         string     `json:"workspace"`
-	ProjectComputerID ComputerID `json:"project_computer_id,omitempty"`
-}
-
-// ComputerPlacementResponse is a daemon API value.
-type ComputerPlacementResponse struct {
-	ComputerID  ComputerID `json:"computer_id"`
-	Name        string     `json:"name"`
-	WorkspaceID string     `json:"workspace_id"`
-}
-
-// ComputerRoute is a daemon API value.
-type ComputerRoute struct {
-	ID        string    `json:"id"`
-	Kind      RouteKind `json:"kind"`
-	Address   string    `json:"address"`
-	InUse     bool      `json:"in_use"`
-	Learned   bool      `json:"learned"`
-	LastError *string   `json:"last_error"`
-}
-
-// ComputerRouteInUse is a daemon API value.
-type ComputerRouteInUse struct {
-	ID    string    `json:"id"`
-	Kind  RouteKind `json:"kind"`
-	Label string    `json:"label"`
-}
-
-// ComputerSSHHost is a daemon API value.
-type ComputerSSHHost struct {
-	Alias    string `json:"alias"`
-	Hostname string `json:"hostname"`
-	User     string `json:"user"`
-	Port     int    `json:"port"`
-	Source   string `json:"source"`
-}
-
-// ComputerSSHHostsResponse is a daemon API value.
-type ComputerSSHHostsResponse struct {
-	Hosts []ComputerSSHHost `json:"hosts"`
-}
-
-// ComputerSetupAnswer is a daemon API value.
-type ComputerSetupAnswer struct {
-	Kind   string `json:"kind"`
-	Accept *bool  `json:"accept,omitempty"`
-	Value  string `json:"value,omitempty"`
-}
-
-// ComputerSetupCanceled is a daemon API value.
-type ComputerSetupCanceled struct {
-	SetupID string `json:"setup_id"`
-	State   string `json:"state"`
-}
-
-// ComputerSetupPrompt is a daemon API value.
-type ComputerSetupPrompt struct {
-	Kind        string `json:"kind"`
-	Host        string `json:"host,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-}
-
-// ComputerSetupStarted is a daemon API value.
-type ComputerSetupStarted struct {
-	SetupID    string      `json:"setup_id"`
-	ComputerID *ComputerID `json:"computer_id"`
-}
-
-// ComputerSetupStatus is a daemon API value.
-type ComputerSetupStatus struct {
-	SetupID    string               `json:"setup_id"`
-	Step       string               `json:"step"`
-	State      string               `json:"state"`
-	Prompt     *ComputerSetupPrompt `json:"prompt"`
-	PromptKind string               `json:"prompt_kind,omitempty"`
-	Error      *ErrorPayload        `json:"error"`
-	ComputerID *ComputerID          `json:"computer_id"`
-}
-
-// ComputerUpdateStarted is a daemon API value.
-type ComputerUpdateStarted struct {
-	SetupID string `json:"setup_id"`
-}
-
-// ConcurrencyPolicy is a daemon API value.
-type ConcurrencyPolicy string
-
-// ConfigApplyRecordPayload is a daemon API value.
-type ConfigApplyRecordPayload struct {
-	ID                string                  `json:"id"`
-	DesiredConfigHash string                  `json:"desired_config_hash"`
-	ActiveConfigHash  string                  `json:"active_config_hash"`
-	Generation        int64                   `json:"generation"`
-	Actor             string                  `json:"actor"`
-	WriteTarget       SettingsWriteTargetKind `json:"write_target,omitempty"`
-	WritePath         string                  `json:"write_path,omitempty"`
-	DiffClass         SettingsApplyLifecycle  `json:"diff_class"`
-	Status            ConfigApplyStatus       `json:"status"`
-	Lifecycle         SettingsApplyLifecycle  `json:"lifecycle"`
-	NextAction        SettingsApplyNextAction `json:"next_action"`
-	Diagnostics       []DiagnosticItem        `json:"diagnostics,omitempty"`
-	CreatedAt         time.Time               `json:"created_at"`
-	AppliedAt         *time.Time              `json:"applied_at,omitempty"`
-	UpdatedAt         time.Time               `json:"updated_at"`
-}
-
-// ConfigApplyRecordsResponse is a daemon API value.
-type ConfigApplyRecordsResponse struct {
-	Entries []ConfigApplyRecordPayload `json:"entries"`
-}
-
-// ConfigApplyStatus is a daemon API value.
-type ConfigApplyStatus string
-
-// ConfigLayerDiagnosticPayload is a daemon API value.
-type ConfigLayerDiagnosticPayload struct {
-	Code    string `json:"code"`
-	Layer   string `json:"layer"`
-	Profile string `json:"profile"`
-	Path    string `json:"path"`
-	Message string `json:"message"`
-}
-
-// ConfigRuntimeStatusPayload is a daemon API value.
-type ConfigRuntimeStatusPayload struct {
-	Status          string                         `json:"status"`
-	Validated       bool                           `json:"validated"`
-	ValidationError string                         `json:"validation_error,omitempty"`
-	HomeDir         string                         `json:"home_dir,omitempty"`
-	ConfigFile      string                         `json:"config_file,omitempty"`
-	RestartRequired bool                           `json:"restart_required"`
-	ApplyState      string                         `json:"apply_state"`
-	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
-}
-
-// ConfirmComputerMoveRequest is a daemon API value.
-type ConfirmComputerMoveRequest struct {
-	WritersRevision  int64    `json:"writers_revision"`
-	ConfirmedWriters []string `json:"confirmed_writers"`
-}
-
-// Confirmation is a daemon API value.
-type Confirmation struct {
-	Title   string `json:"title"`
-	Body    string `json:"body,omitempty"`
-	Confirm string `json:"confirm"`
-}
-
-// ContextKey is a daemon API value.
-type ContextKey string
-
-// ContinueSessionRequest is a daemon API value.
-type ContinueSessionRequest struct {
-	AgentName           string                         `json:"agent_name"`
-	Runtime             *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
-	Route               int                            `json:"route,omitzero"`
-	Name                string                         `json:"name,omitempty"`
-	Message             string                         `json:"message,omitempty"`
-	IdempotencyKey      string                         `json:"idempotency_key"`
-	ReplaceSource       bool                           `json:"replace_source,omitempty"`
-	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
-	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
-	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
+// CheckSummary is a daemon API value.
+type CheckSummary struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	ItemKeys []string `json:"item_keys,omitempty"`
 }

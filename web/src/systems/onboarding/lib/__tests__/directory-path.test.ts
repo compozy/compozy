@@ -55,19 +55,22 @@ describe("directory path text", () => {
 
   it("Should explain a `~` path when the daemon's home could not be read", () => {
     const judge = (homeUnavailable: boolean) =>
-      judgeDirectoryPath({
-        typed: "~/code",
-        expanded: "~/code",
-        candidate: "",
-        home: null,
-        homeUnavailable,
-        validation: null,
-        isProject: () => false,
-      });
+      judgeDirectoryPath(
+        {
+          typed: "~/code",
+          expanded: "~/code",
+          candidate: "",
+          home: null,
+          homeUnavailable,
+          validation: null,
+          isProject: () => false,
+        },
+        "en"
+      );
     expect(judge(false)).toEqual({ status: "checking", message: null });
     expect(judge(true)).toEqual({
       status: "invalid",
-      message: DIRECTORY_PATH_COPY.homeUnavailable,
+      message: DIRECTORY_PATH_COPY.homeUnavailable({}, { locale: "en" }),
     });
   });
 
@@ -84,15 +87,18 @@ describe("directory path text", () => {
     ).toEqual(["Code", "codex"]);
 
     const judgeHome = (typed: string, home: string) =>
-      judgeDirectoryPath({
-        typed,
-        expanded: typed,
-        candidate: typed,
-        home,
-        homeUnavailable: false,
-        validation: { error: null, resolved: home },
-        isProject: () => false,
-      }).status;
+      judgeDirectoryPath(
+        {
+          typed,
+          expanded: typed,
+          candidate: typed,
+          home,
+          homeUnavailable: false,
+          validation: { error: null, resolved: home },
+          isProject: () => false,
+        },
+        "en"
+      ).status;
     expect(judgeHome("/home/ada/", "/home/ada")).toBe("incomplete");
     expect(judgeHome("/home/ada\\", "/home/ada\\")).toBe("invalid");
     expect(judgeHome("C:\\Users\\ada\\", "C:\\Users\\ada")).toBe("incomplete");

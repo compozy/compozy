@@ -1,0 +1,44 @@
+# App E2E on pull requests that change the phone app or its Go bridge: the iOS flows of .maestro on
+# a simulator, against the staging stack (docs/runbooks/cloud/mobile-e2e-staging.md).
+name: Mobile E2E (pull request)
+
+on:
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "sdk/mobilebridge/**"
+  workflow_dispatch: {}
+
+concurrency:
+  cancel_in_progress: true
+  group: ${{ workflow.filename }}-${{ github.ref }}
+
+jobs:
+  build_ios:
+    name: Build the iOS simulator app
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      profile: e2e
+
+  maestro_ios:
+    name: Maestro (iOS simulator)
+    needs: [build_ios]
+    type: maestro
+    environment: preview
+    env:
+      MAESTRO_APP_ID: com.compozy.app.preview
+      MAESTRO_APP_SCHEME: compozy-preview
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
+      flow_path: .maestro
+      include_tags: ios
+      retries: 2
+      record_screen: true
+    hooks:
+      before_maestro_tests:
+        - name: Wait for the staging stack
+          run: bash .maestro/scripts/wait-for-staging.sh
+        - name: Start the simulator helper
+          run: node .maestro/scripts/sim-helper.mjs start

@@ -10,6 +10,7 @@ export interface OsPaletteDomainContext {
   scope: DataScope;
   /** Focused selector: the project id or `@user`; `null` under All projects. */
   scopedWorkspace: string | null;
+  browserWorkspaceId?: string;
   signals: CmdPaletteRankSignals | null;
   targetDomain?: string;
   workspaceId: string | null;

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph } from "@compozy/ui";
 
 export interface WorktreeAggregateProps {
@@ -5,6 +7,8 @@ export interface WorktreeAggregateProps {
 }
 
 export function WorktreeAggregate({ runningAgents }: WorktreeAggregateProps) {
+  const locale = useLocale();
+
   if (runningAgents <= 0) return null;
 
   return (
@@ -13,7 +17,8 @@ export function WorktreeAggregate({ runningAgents }: WorktreeAggregateProps) {
       className="inline-flex shrink-0 items-center gap-1 font-mono text-micro text-faint"
     >
       <StateGlyph state="running" size="sm" />
-      {runningAgents} active
+      {runningAgents}
+      {m.workspace_active_9({}, { locale })}
     </span>
   );
 }

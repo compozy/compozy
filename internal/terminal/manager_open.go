@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
@@ -78,6 +76,10 @@ func (m *Service) open(
 		return nil, err
 	}
 	request.WS = workspaceID
+	owner, err := m.openOwner(ctx, request)
+	if err != nil {
+		return nil, err
+	}
 	releaseAdmission, err := m.reserveAdmission(ctx, request, settings)
 	if err != nil {
 		return nil, err
@@ -87,11 +89,7 @@ func (m *Service) open(
 	if err != nil {
 		return nil, err
 	}
-	id, err := newTerminalID(m.entropy)
-	if err != nil {
-		return nil, err
-	}
-	nonce, err := newMarkerNonce(m.entropy)
+	id, nonce, err := m.newShellIdentity()
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +102,7 @@ func (m *Service) open(
 	info := boundInfo(Info{
 		ID: id, WS: workspaceID, ProfileID: request.Actor.ProfileID,
 		Title: request.Title, Shell: shell, Cwd: cwd, Mode: ModePTY, State: terminalStateRunning,
-		Capabilities: request.Capabilities, CreatedAt: m.now(),
+		Owner: owner, Capabilities: request.Capabilities, CreatedAt: m.now(),
 	}, request.Actor)
 	titlePinned := strings.TrimSpace(request.Title) != ""
 	launched = true
@@ -123,6 +121,18 @@ func (m *Service) open(
 		return nil, cleanupErr
 	}
 	return item, nil
+}
+
+func (m *Service) newShellIdentity() (ID, string, error) {
+	id, err := newTerminalID(m.entropy)
+	if err != nil {
+		return "", "", err
+	}
+	nonce, err := newMarkerNonce(m.entropy)
+	if err != nil {
+		return "", "", err
+	}
+	return id, nonce, nil
 }
 
 func (m *Service) startOpenedSession(ctx context.Context, item *session, actor Actor, record bool) error {
@@ -145,6 +155,7 @@ func (m *Service) startOpenedSession(ctx context.Context, item *session, actor A
 		autoActor := Actor{Kind: ActorKindSystem, ID: "terminal-auto-recording", ProfileID: opened.ProfileID}
 		item.emitRecordingEvent(ctx, EventKindRecordingStarted, autoActor, autoRecording, "", false)
 	}
+	item.watched.Store(true)
 	item.start()
 	return nil
 }
@@ -169,63 +180,6 @@ func (m *Service) eventProfileName(ctx context.Context, profileID string) string
 		return ""
 	}
 	return name
-}
-
-func (m *Service) reserveAdmission(ctx context.Context, request OpenRequest, settings Settings) (func(), error) {
-	if err := requestContextError(ctx, "reserve admission"); err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	if m.closing {
-		m.mu.Unlock()
-		return nil, fmt.Errorf("%s: %w", errorMessageShuttingDown, ErrShuttingDown)
-	}
-	if _, sealed := m.sealedWorkspaces[request.WS]; sealed {
-		m.mu.Unlock()
-		return nil, fmt.Errorf("terminal workspace is sealed: %w", ErrServiceUnavailable)
-	}
-	workspaceCount := 0
-	daemonCount := 0
-	workspaceIDs := make([]string, 0)
-	daemonIDs := make([]string, 0)
-	for key, item := range m.terminals {
-		if item.exited() {
-			continue
-		}
-		daemonCount++
-		daemonIDs = append(daemonIDs, string(key.id))
-		if key.workspaceID == request.WS && key.profileID == request.Actor.ProfileID {
-			workspaceCount++
-			workspaceIDs = append(workspaceIDs, string(key.id))
-		}
-	}
-	slices.Sort(workspaceIDs)
-	slices.Sort(daemonIDs)
-	scope := terminalScope{workspaceID: request.WS, profileID: request.Actor.ProfileID}
-	workspaceCount += m.pendingByScope[scope]
-	daemonCount += m.pendingDaemon
-	if workspaceCount >= settings.MaxPerWorkspace {
-		m.mu.Unlock()
-		m.emitLimitRejected(ctx, request, "workspace", workspaceCount, settings.MaxPerWorkspace)
-		return nil, limitError(workspaceCount, settings.MaxPerWorkspace, workspaceIDs)
-	}
-	if daemonCount >= settings.MaxPerDaemon {
-		m.mu.Unlock()
-		m.emitLimitRejected(ctx, request, "daemon", daemonCount, settings.MaxPerDaemon)
-		return nil, limitError(daemonCount, settings.MaxPerDaemon, daemonIDs)
-	}
-	m.pendingByScope[scope]++
-	m.pendingDaemon++
-	m.mu.Unlock()
-	return sync.OnceFunc(func() {
-		m.mu.Lock()
-		m.pendingByScope[scope]--
-		if m.pendingByScope[scope] == 0 {
-			delete(m.pendingByScope, scope)
-		}
-		m.pendingDaemon--
-		m.mu.Unlock()
-	}), nil
 }
 
 func (m *Service) insert(key terminalKey, item *session) error {
@@ -253,33 +207,6 @@ func (m *Service) removeInserted(key terminalKey, expected *session) {
 	}
 }
 
-func (m *Service) emitLimitRejected(
-	ctx context.Context,
-	request OpenRequest,
-	limit string,
-	current, maximum int,
-) {
-	m.events.Notify(ctx, Event{
-		Kind: EventKindLimitRejected, WorkspaceID: request.WS, ProfileID: request.Actor.ProfileID,
-		Actor: request.Actor, Detail: &EventDetail{Limit: limit, Current: current, Max: maximum}, At: m.now(),
-	})
-}
-
-func limitError(current, maximum int, ids []string) error {
-	return &Error{
-		Code: ErrorCodeLimitReached,
-		Message: fmt.Sprintf(
-			"terminal limit reached (%d/%d); existing terminals: %s",
-			current,
-			maximum,
-			strings.Join(ids, ", "),
-		),
-		Current: current,
-		Max:     maximum,
-		Err:     ErrLimitReached,
-	}
-}
-
 func normalizedDimensions(cols, rows uint16) (uint16, uint16) {
 	if cols == 0 {
 		cols = 80
@@ -297,11 +224,11 @@ func cleanupUnregisteredProcess(ctx context.Context, proc Proc) error {
 	}
 	cleanupCtx, cancel := boundedCleanupContext(ctx, processCleanupTimeout)
 	defer cancel()
-	return cleanupProcess(cleanupCtx, proc)
+	return cleanupProcess(cleanupCtx, proc, terminalpty.SignalKILL)
 }
 
-func cleanupProcess(ctx context.Context, proc Proc) error {
-	killErr := proc.Kill(terminalpty.SignalKILL)
+func cleanupProcess(ctx context.Context, proc Proc, signal terminalpty.Signal) error {
+	killErr := proc.Kill(signal)
 	closeErr := proc.Close()
 	_, waitErr := proc.Wait(ctx)
 	return errors.Join(killErr, closeErr, waitErr)
@@ -314,7 +241,7 @@ func cleanupRegisteredProcess(
 	cause error,
 ) error {
 	cleanupCtx, cancelCleanup := boundedCleanupContext(ctx, processCleanupTimeout)
-	cleanupErr := cleanupProcess(cleanupCtx, proc)
+	cleanupErr := cleanupProcess(cleanupCtx, proc, terminalpty.SignalKILL)
 	cancelCleanup()
 	var completeErr error
 	if record != nil {
@@ -336,6 +263,9 @@ func validateSettings(settings Settings) error {
 		settings.RecordingRetentionDays <= 0 ||
 		settings.MaxPerWorkspace <= 0 || settings.MaxPerDaemon <= 0 || settings.MaxSubscribers <= 0 {
 		return errors.New("terminal: settings must contain positive limits and retention durations")
+	}
+	if settings.AgentIdleTTL < 0 {
+		return errors.New("terminal: agent idle ttl must not be negative")
 	}
 	return nil
 }

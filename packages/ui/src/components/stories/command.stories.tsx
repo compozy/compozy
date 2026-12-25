@@ -224,6 +224,40 @@ export const ExternalOrdering: Story = {
   ),
 };
 
+export const AccentSearch: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The built-in filter ignores case and accents, so `gestao` finds “Gestão”. A caller can still pass its own `filter`.",
+      },
+    },
+  },
+  render: () => (
+    <Command className="w-[24rem] border">
+      <CommandInput aria-label="Search projects" placeholder="Search projects..." />
+      <CommandList>
+        <CommandEmpty>No results found.</CommandEmpty>
+        <CommandGroup heading="Projects">
+          <CommandItem value="Gestão financeira">Gestão financeira</CommandItem>
+          <CommandItem value="Relatórios">Relatórios</CommandItem>
+          <CommandItem value="Website">Website</CommandItem>
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      await canvas.findByRole("combobox", { name: "Search projects" }),
+      "gestao"
+    );
+    await waitFor(() => expect(canvas.queryByText("Website")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("option", { name: "Gestão financeira" })).toBeVisible();
+  },
+};
+
 function ChurningPalette() {
   const [items, setItems] = useState(rankedItems);
   const values = items.map(item => item.value);
@@ -283,5 +317,62 @@ export const SelectionSurvival: Story = {
     await userEvent.click(canvas.getByRole("button", { name: /Drop/ }));
     await waitFor(() => expect(canvas.queryByText("New session")).not.toBeInTheDocument());
     await expect(selected()).toHaveTextContent("Balance layout");
+  },
+};
+
+const longItems = Array.from({ length: 40 }, (_, index) => ({
+  value: `session-${index + 1}`,
+  label: `Session ${index + 1}`,
+}));
+
+function LongControlledPalette() {
+  const [selected, setSelected] = useState("session-1");
+  return (
+    <Command
+      className="h-auto w-[24rem] border"
+      shouldFilter={false}
+      value={selected}
+      onValueChange={setSelected}
+    >
+      <CommandInput aria-label="Search sessions" placeholder="Search sessions..." />
+      <CommandList className="h-40">
+        <CommandGroup heading="Sessions">
+          {longItems.map(item => (
+            <CommandItem forceMount key={item.value} value={item.value}>
+              {item.label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+}
+
+export const LongList: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The list scrolls to the option that the keyboard selects. The pointer selects the option under it, and the list stays still, also for an option that is partly hidden.",
+      },
+    },
+  },
+  render: () => <LongControlledPalette />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("combobox", { name: "Search sessions" }));
+    const list = canvas.getByRole("listbox");
+    const option = (name: string) => canvas.getByRole("option", { name });
+    await userEvent.keyboard("{ArrowDown>12/}");
+    await waitFor(() => expect(option("Session 13")).toHaveAttribute("aria-selected", "true"));
+    await expect(option("Session 13").getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().bottom
+    );
+
+    const { scrollTop } = list;
+    await userEvent.hover(option("Session 14"));
+    await waitFor(() => expect(option("Session 14")).toHaveAttribute("aria-selected", "true"));
+    await expect(list.scrollTop).toBe(scrollTop);
   },
 };

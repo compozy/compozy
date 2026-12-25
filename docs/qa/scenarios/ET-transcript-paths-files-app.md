@@ -4,7 +4,7 @@ area: ET
 title: Open transcript file paths in the project's Files app
 persona: Dora
 journey: J-14
-expected: A plain click on a file path in an assistant message opens the project's Files app as a tab of the session's window frame (the session keeps its tab and is not navigated), on the session root (bound worktree, else checkout), with the file in the viewer at its line and the tree revealing it; a second path retargets the same Files window instead of opening another; the Review panel does not open; every viewer state (sensitive gate, image, binary, truncated, not found, outside this project) renders; a User-scope session renders plain code with no Review panel; unloaded changed folders show a dot, tree rows have a Copy path menu, image previews show their dimensions, and the target line is visible in both themes.
+expected: A plain click on a file path in an assistant message opens the project's Files app as a tab of the session's window frame (the session keeps its tab and is not navigated), on the session root (bound worktree, else checkout), with the file in the viewer at its line and the tree revealing it; a second path retargets the same Files window instead of opening another; the Review panel does not open; every viewer state (sensitive gate, image, binary, truncated, not found, outside this project) renders; a User-scope session renders plain code with no Review panel; unloaded changed folders show a dot, tree rows have a file menu with copy actions, a missing file offers Refresh tree and Show its folder, image previews show their dimensions, and the target line is visible in both themes.
 entry_points: web session window transcript (inline code paths in assistant messages); Files app tab opened from it
 qa_status: pending
 bug_ids: BUG-20261107-files-root-internal-workspace-id
@@ -38,15 +38,16 @@ Walk:
    "Sensitive file" with **Show contents**. Clicking it reveals the text.
 4. Click the PNG: the image renders. Click the binary file: "<size> · No preview". Click the long
    file at `:4800`: the viewer opens at line 4800.
-5. Click a missing path: the not-found state names the path and offers to refresh the tree. Click
+5. Click a missing path: the not-found state names the path and offers **Refresh tree** and **Show its
+   folder**, which reveals the nearest folder in the tree. Click
    `~/.ssh/config`: "Outside this project". In a browser tab, the viewer header has no Open in
    control and no "Choose application" button.
 6. Bind the session to a worktree and click a path: the Files root picker shows that worktree.
 7. Open a User-scope session whose agent cites the same paths. They render as plain inline code,
    and there is no Review panel toggle.
 8. Tree and viewer polish: a collapsed folder that contains changes shows the tree's dot before it
-   is expanded. Right-click a tree row (or Shift+F10): the menu offers **Copy path**, plus the Open
-   in targets in the desktop app. Open a PNG: the preview caption reads
+   is expanded. Right-click a tree row (or Shift+F10): the menu offers **Copy relative path**, **Copy
+   absolute path** and **Copy name**, plus the Open in targets in the desktop app. Open a PNG: the preview caption reads
    "<width> × <height> · <size>". Open `file:200` in light and dark themes: the target line is
    clearly tinted.
 
@@ -56,6 +57,9 @@ Owning automated coverage: web `file-path-links.test.ts` (UT-048–UT-051), `mes
 states), and `web/e2e/__tests__/files-explorer.spec.ts` E2E-001 and E2E-003. The root's
 `workspace_id` contract is owned by `TestProjectFileContentReveal` (core) and
 `TestNativeSessionChanges` (daemon).
+
+QA impact 2026-12-23 (Files app UX): steps 5 and 8 follow the new file menu and not-found state. A
+second path from the transcript opens in the preview tab of the same Files window. Not walked.
 
 ## Walk 2026-11-07 (superseded: Review panel Files tab)
 

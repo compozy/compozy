@@ -656,37 +656,83 @@ func TestErrorPayloadFallbacksAndExitCodes(t *testing.T) {
 
 func TestTypedWorkspaceAccess(t *testing.T) {
 	t.Parallel()
-	for _, target := range []workspaceaccess.TargetRef{
-		workspaceaccess.ScopeTarget("", "p1"),
-		workspaceaccess.ScopeTarget("ws-home", "p2"),
+	for _, tc := range []struct {
+		name, home, workspace, profile string
+	}{
+		{"Should check an implicit User target with an explicit profile", "ws-home", "", "p1"},
+		{"Should check the same project in another profile", "ws-home", "ws-home", "p2"},
+		{"Should check a project session targeting User", "ws-home", workspaceaccess.UserSelector, ""},
+		{"Should check a User session targeting a project", "", " ws-home ", ""},
+		{"Should check a User session targeting another profile", "", workspaceaccess.UserSelector, "p2"},
 	} {
-		t.Run("Should send the target to policy "+string(target.Kind)+" "+target.ProfileID, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			opts := ResolveOptions{
+				Credentials: Credentials{SessionID: "sess-a", AgentName: "coder"},
+				Lookup: func(context.Context, string) (SessionSnapshot, error) {
+					return SessionSnapshot{
+						ID: "sess-a", AgentName: "coder", State: session.StateActive,
+						WorkspaceID: tc.home, ProfileID: "p1",
+					}, nil
+				},
+				ExpectedWorkspaceID: tc.workspace,
+				ExpectedProfileID:   tc.profile,
+			}
+			_, err := Resolve(t.Context(), opts)
+			denial, ok := errors.AsType[*Error](err)
+			if !ok || denial.Code != contract.CodeIdentityUnauthorized || !errors.Is(err, ErrIdentityUnauthorized) {
+				t.Fatalf("Resolve without a policy = %v, want identity_unauthorized", err)
+			}
+
+			target := workspaceaccess.ScopeTarget(strings.TrimSpace(tc.workspace), tc.profile)
+			if target.ProfileID == "" {
+				target.ProfileID = "p1"
+			}
 			calls := 0
-			policy := workspaceAccessPolicyFunc(
+			opts.WorkspaceAccess = workspaceAccessPolicyFunc(
 				func(_ context.Context, req workspaceaccess.Request) (workspaceaccess.Decision, error) {
 					calls++
-					if req.Target != target {
-						t.Fatalf("target = %#v, want %#v", req.Target, target)
+					if req.Target != target || req.Actor.WorkspaceID != tc.home ||
+						req.Seam != workspaceaccess.SeamIdentity {
+						t.Fatalf("policy request = %#v, want home %q and target %#v", req, tc.home, target)
 					}
 					return workspaceaccess.Decision{}, nil
 				},
 			)
-			err := ValidateWorkspaceAccess(
-				t.Context(),
-				policy,
-				workspaceaccess.Request{
-					Actor: workspaceaccess.ActorRef{
-						Kind:        workspaceaccess.ActorAgentSession,
-						SessionID:   "sess-a",
-						WorkspaceID: "ws-home",
-					},
-					Target: target,
-					Seam:   workspaceaccess.SeamIdentity,
-				},
-			)
+			_, err = Resolve(t.Context(), opts)
 			if calls != 1 || !errors.Is(err, ErrIdentityUnauthorized) {
 				t.Fatalf("calls/error = %d/%v", calls, err)
+			}
+		})
+	}
+}
+
+// Invariant: a shell marker names an active session only, and a daemon failure never reads as an ended session.
+// Owner: caller identity. Suite: this file.
+func TestResolveShell(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		state session.State
+		err   error
+		want  error
+	}{
+		{name: "Should return the active session", state: session.StateActive},
+		{name: "Should report a stopped session", state: session.StateStopped, want: ErrIdentityStale},
+		{name: "Should report an unknown session", err: session.ErrSessionNotFound, want: ErrIdentityStale},
+		{name: "Should report a failed lookup", err: errors.New("disk"), want: ErrIdentityLookupUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lookup := func(_ context.Context, id string) (SessionSnapshot, error) {
+				if tc.err != nil {
+					return SessionSnapshot{}, tc.err
+				}
+				return SessionSnapshot{ID: id, AgentName: "coder", State: tc.state}, nil
+			}
+			snapshot, err := ResolveShell(t.Context(), lookup, " sess-1 ")
+			if !errors.Is(err, tc.want) || (err == nil) != (snapshot.ID == "sess-1") {
+				t.Fatalf("ResolveShell() = %#v, %v, want %v", snapshot, err, tc.want)
 			}
 		})
 	}
@@ -696,25 +742,27 @@ func TestResolveUserActor(t *testing.T) {
 	t.Parallel()
 	t.Run("Should resolve a validated User session without a workspace registration", func(t *testing.T) {
 		t.Parallel()
-		caller, err := Resolve(
-			t.Context(),
-			ResolveOptions{
-				Credentials: Credentials{SessionID: "sess-user", AgentName: "general"},
-				Lookup: func(context.Context, string) (SessionSnapshot, error) {
-					return SessionSnapshot{
-						ID:        "sess-user",
-						AgentName: "general",
-						ProfileID: store.DefaultProfileID,
-						State:     session.StateActive,
-					}, nil
-				},
+		opts := ResolveOptions{
+			Credentials: Credentials{SessionID: "sess-user", AgentName: "general"},
+			Lookup: func(context.Context, string) (SessionSnapshot, error) {
+				return SessionSnapshot{
+					ID:        "sess-user",
+					AgentName: "general",
+					ProfileID: store.DefaultProfileID,
+					State:     session.StateActive,
+				}, nil
 			},
-		)
-		if err != nil {
-			t.Fatal(err)
 		}
-		if caller.Actor.Scope.WorkspaceID != "" || caller.Session.ProfileID != store.DefaultProfileID {
-			t.Fatalf("User actor = %#v", caller)
+		for _, selector := range []string{"", " @user "} {
+			opts.ExpectedWorkspaceID = selector
+			caller, err := Resolve(t.Context(), opts)
+			if err != nil {
+				t.Fatalf("Resolve with workspace %q: %v", selector, err)
+			}
+			if caller.Actor.Scope.WorkspaceID != "" || caller.Session.ProfileID != store.DefaultProfileID ||
+				caller.Actor.Scope.UserProfileID != store.DefaultProfileID {
+				t.Fatalf("User actor with workspace %q = %#v", selector, caller)
+			}
 		}
 	})
 }

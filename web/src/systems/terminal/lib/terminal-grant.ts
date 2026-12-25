@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Reading a remembered decision as a terminal permission.
  *
@@ -42,7 +44,10 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
  * A rejection is not a grant, so it stays in the generic row where its own copy
  * already reads correctly — calling it "always allowed" would invert it.
  */
-export function terminalGrantFromToolGrant(grant: ToolApprovalGrantLike): TerminalGrant | null {
+export function terminalGrantFromToolGrant(
+  grant: ToolApprovalGrantLike,
+  locale = getLocale()
+): TerminalGrant | null {
   if (grant.decision !== "allow") return null;
   const kind = terminalGrantKind(grant.tool_id);
   if (!kind) return null;
@@ -54,7 +59,7 @@ export function terminalGrantFromToolGrant(grant: ToolApprovalGrantLike): Termin
   return {
     id: grant.id,
     kind,
-    agentName: grant.agent_name ?? "any agent",
+    agentName: grant.agent_name ?? m.terminal_any_agent({}, { locale }),
     grantedAt: grant.created_at,
     inputDigest: digest,
   };

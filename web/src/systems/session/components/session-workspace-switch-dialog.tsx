@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { ConfirmDialog } from "@compozy/ui";
 
 export interface SessionWorkspaceSwitchDialogProps {
@@ -22,6 +24,8 @@ export function SessionWorkspaceSwitchDialog({
   onConfirm,
   onCancel,
 }: SessionWorkspaceSwitchDialogProps) {
+  const locale = useLocale();
+
   return (
     <ConfirmDialog
       open={open}
@@ -29,14 +33,25 @@ export function SessionWorkspaceSwitchDialog({
         if (!nextOpen) onCancel();
       }}
       tone="neutral"
-      title={isUser ? "Switch to User?" : "Switch project?"}
+      title={
+        isUser
+          ? m.session_dialogs_switch_to_user({}, { locale })
+          : m.session_dialogs_switch_project({}, { locale })
+      }
       description={
         isUser
-          ? "This session runs in User, outside any project. Switching shows User work and the windows open there."
-          : `This session belongs to ${workspaceName}. Switching changes the active project and the windows open in it.`
+          ? m.session_dialogs_this_session_runs_in_user_outside_any_project({}, { locale })
+          : m.session_dialogs_this_session_belongs_to_workspace_name_switching_changes(
+              { workspace_name: workspaceName },
+              { locale }
+            )
       }
-      confirmLabel={isUser ? "Switch to User" : "Switch project"}
-      cancelLabel="Stay here"
+      confirmLabel={
+        isUser
+          ? m.session_dialogs_switch_to_user_2({}, { locale })
+          : m.session_dialogs_switch_project_2({}, { locale })
+      }
+      cancelLabel={m.session_dialogs_stay_here({}, { locale })}
       onConfirm={onConfirm}
       contentProps={{ "data-testid": "session-workspace-switch-dialog" }}
       confirmButtonProps={{ "data-testid": "session-workspace-switch-confirm" }}

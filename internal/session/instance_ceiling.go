@@ -167,11 +167,25 @@ func validateInstanceLaunch(spec *sessionStartSpec, before, after acp.StartOpts)
 			return fmt.Errorf("%w: instance hook added MCP server", ErrValidation)
 		}
 	}
-	paths := append([]string{after.Cwd}, after.AdditionalDirs...)
-	for _, path := range paths {
-		if !withinCeiling(*spec.instancePermissionCeiling, path) {
-			return fmt.Errorf("%w: instance execution path exceeds permission ceiling", ErrValidation)
+	return validateInstancePaths(*spec.instancePermissionCeiling, after.Cwd, after.AdditionalDirs)
+}
+
+// validateInstancePaths names the refused path and the allowed folders, so the calling agent can
+// correct the call instead of repeating it.
+func validateInstancePaths(ceiling store.SessionPermissionPolicy, cwd string, additionalDirs []string) error {
+	for _, path := range append([]string{cwd}, additionalDirs...) {
+		if withinCeiling(ceiling, path) {
+			continue
 		}
+		allowed := "none"
+		if len(ceiling.WorkspacePaths) > 0 {
+			allowed = strings.Join(ceiling.WorkspacePaths, ", ")
+		}
+		return fmt.Errorf(
+			"%w: the path %q is outside the folders that this agent instance can use (%s); "+
+				"use one of these folders or ask the operator to extend the permission ceiling",
+			ErrValidation, path, allowed,
+		)
 	}
 	return nil
 }

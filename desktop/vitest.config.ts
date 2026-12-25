@@ -1,6 +1,8 @@
+import { messageCatalogs } from "../packages/i18n/scripts/vite";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  plugins: [messageCatalogs()],
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],

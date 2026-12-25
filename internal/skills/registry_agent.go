@@ -98,11 +98,11 @@ func (r *Registry) ForAgentDefSession(
 	if err != nil {
 		return nil, err
 	}
-	skillsByName := cloneSkillMapFromList(baseSkills)
+	skillsByName := ownedSkillMapFromList(baseSkills)
 	if strings.TrimSpace(agent.SourcePath) == "" {
 		protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
 		applyForcedDisabledSkills(skillsByName, agent.Skills.Disabled)
-		return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, mergedSkillList(nil, skillsByName))
+		return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, sortedOwnedSkillList(skillsByName))
 	}
 
 	agentSkillsDir := filepath.Join(filepath.Dir(agent.SourcePath), compozyconfig.SkillsDirName)
@@ -136,7 +136,7 @@ func (r *Registry) ForAgentDefSession(
 	protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
 	applyForcedDisabledSkills(skillsByName, agent.Skills.Disabled)
 
-	return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, mergedSkillList(nil, skillsByName))
+	return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, sortedOwnedSkillList(skillsByName))
 }
 
 func (r *Registry) projectAgentSkillActivation(
@@ -321,14 +321,14 @@ func (r *Registry) loadAgentLocalSkill(
 	agentName string,
 	disabledSkills []string,
 ) error {
-	skill, content, parseErr := parseSkillFileDocument(skillPath)
+	skill, scan, parseErr := r.parseSkillFile(skillPath)
 	if parseErr != nil {
 		return wrapAgentLocalLoadError("parse", skillPath, agentName, parseErr)
 	}
 	if err := r.assignSourceAndProvenance(skill, SourceAgentLocal); err != nil {
 		return wrapAgentLocalLoadError("validation", skillPath, agentName, err)
 	}
-	if err := r.processSkillStrict(dst, skill, content, disabledSkills); err != nil {
+	if err := r.processSkillStrict(dst, skill, scan.warnings(skill), disabledSkills); err != nil {
 		code := "validation"
 		if errors.Is(err, errAgentLocalVerification) {
 			code = "verification"
@@ -352,13 +352,12 @@ func wrapAgentLocalLoadError(code string, path string, agentName string, err err
 func (r *Registry) processSkillStrict(
 	dst map[string]*Skill,
 	skill *Skill,
-	content string,
+	warnings []Warning,
 	disabledSkills []string,
 ) error {
 	r.applyDisabled(skill, disabledSkills)
 
 	verifyErr := r.verifyMarketplaceSkill(skill)
-	warnings := VerifyContent(content)
 	r.logVerificationWarnings(skill, warnings)
 	if verifyErr != nil {
 		return fmt.Errorf("%w: %w", errAgentLocalVerification, verifyErr)
@@ -387,18 +386,4 @@ func applyForcedDisabledSkills(skillsByName map[string]*Skill, disabledSkills []
 		}
 		skill.Enabled = false
 	}
-}
-
-func cloneSkillMapFromList(skills []*Skill) map[string]*Skill {
-	if len(skills) == 0 {
-		return map[string]*Skill{}
-	}
-	cloned := make(map[string]*Skill, len(skills))
-	for _, skill := range skills {
-		if skill == nil {
-			continue
-		}
-		cloned[strings.TrimSpace(skill.Meta.Name)] = cloneSkill(skill)
-	}
-	return cloned
 }

@@ -228,6 +228,42 @@ func TestPromptCallerCancellationContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should start the accepted turn when the client leaves during its setup", func(t *testing.T) {
+		t.Parallel()
+
+		deliveryCtx, leave := context.WithCancel(testutil.Context(t))
+		defer leave()
+		h := newHarness(t, WithHookSet(fullHookSet(&spyHookDispatcher{
+			dispatchInputPreSubmitFn: func(
+				_ context.Context,
+				payload hookspkg.InputPreSubmitPayload,
+			) (hookspkg.InputPreSubmitPayload, error) {
+				leave()
+				return payload, nil
+			},
+		})))
+		session := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, session.ID) })
+
+		result, err := h.manager.SendPrompt(testutil.Context(t), session.ID, SendPromptOpts{
+			Message:         "finish without me",
+			DeliveryContext: deliveryCtx,
+		})
+		if err != nil {
+			t.Fatalf("SendPrompt() error = %v, want the turn to start without its client", err)
+		}
+		collectEvents(t, result.Events)
+		if err := h.manager.WaitForPromptDrains(testutil.Context(t)); err != nil {
+			t.Fatalf("WaitForPromptDrains() error = %v", err)
+		}
+		if got := len(managerPromptCalls(h)); got != 1 {
+			t.Fatalf("driver prompt calls = %d, want 1", got)
+		}
+		if got := countEventType(readStoredEvents(t, session), acp.EventTypeDone); got != 1 {
+			t.Fatalf("stored done events = %d, want 1", got)
+		}
+	})
+
 	t.Run("Should keep accepted prompt execution after caller context cancellation", func(t *testing.T) {
 		t.Parallel()
 
@@ -453,7 +489,7 @@ func TestPromptRuntimeRecovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		enableSyntheticQueue(t, h, parent)
+		enableSyntheticQueue(t, h, parent, child)
 		t.Cleanup(func() { reportSessionStop(t, h, parent.ID); reportSessionStop(t, h, child.ID) })
 		child.mu.Lock()
 		child.EndedEarlyTurnID = "child-turn"

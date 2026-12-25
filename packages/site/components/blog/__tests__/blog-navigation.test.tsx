@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOG_CATEGORIES, blogEntries, blogEntry, featuredPost, postAuthor } from "@/lib/blog";
 import { topTopics, topicLabel } from "@/lib/blog-index";
 
+import { LocaleProvider } from "@compozy/i18n/react";
 import { BlogIndex } from "../blog-index";
 import { IndexRow, PosterCard } from "../cards";
 import { ReadingLayout } from "../reading-layout";
@@ -54,6 +55,32 @@ function indexRows() {
 }
 
 describe("blog navigation", () => {
+  it("searches translated topics and keeps the Portuguese route on links", () => {
+    const lead = featuredPost("pt-BR")!;
+    const entries = blogEntries("pt-BR");
+    const target = entries.find(entry => entry.tags.includes("remote-computers"))!;
+    render(
+      <LocaleProvider locale="pt-BR">
+        <BlogIndex
+          entries={entries}
+          categories={BLOG_CATEGORIES}
+          category={null}
+          lead={blogEntry(lead)}
+          author={postAuthor(lead)}
+        />
+      </LocaleProvider>
+    );
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar artigos" }), {
+      target: { value: "computadores remotos" },
+    });
+    const results = screen.getByRole("heading", { name: "Todos os artigos" }).closest("section")!;
+    expect(within(results).getByText(target.title).closest("a")?.getAttribute("href")).toBe(
+      `/pt-BR${target.permalink}`
+    );
+    expect(screen.getByText("Feed RSS").closest("a")?.getAttribute("href")).toBe(
+      "/pt-BR/blog/feed.xml"
+    );
+  });
   it("links posters and index rows to the public permalink with the post number", () => {
     const [entry] = blogEntries();
     const { rerender } = render(<PosterCard entry={entry} />);

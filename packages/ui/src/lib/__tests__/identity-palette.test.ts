@@ -10,14 +10,16 @@ import { describe, expect, it } from "vitest";
 
 import { THEMES, readToken } from "../../__tests__/token-source";
 
-import { AA_TEXT_CONTRAST, contrastRatio, parseHexColor } from "../contrast";
 import {
+  AA_TEXT_CONTRAST,
+  contrastRatio,
   IDENTITY_FALLBACK_COLOR,
   IDENTITY_SURFACE_TOKEN,
   identityColorsFor,
   identityInkOn,
   identitySurfaceFor,
-} from "../identity-palette";
+  parseHexColor,
+} from "@compozy/client-core/identity";
 
 // Every surface an identity plate can land on.
 const SURFACE_TOKENS = [

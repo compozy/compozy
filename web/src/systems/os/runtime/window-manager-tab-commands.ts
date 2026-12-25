@@ -205,7 +205,11 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
     }).completion;
   };
 
-  /** Serializes close admission and fences the final command to the inspected targets and revision. */
+  /**
+   * Serializes close admission and fences the final command to the inspected targets and revision.
+   * A layout that moved for another reason gets one more try, on its new revision, while the
+   * targets still show what the guard admitted.
+   */
   closeWindowScoped = async (windowId: string, scope: OsCloseScope): Promise<boolean> => {
     if (!this.closeGuard) return this.dispatch(closeWindowCommand(windowId, scope)).completion;
     if (this.closePending || !windowManagerCommandsAvailable(this.view)) return false;
@@ -229,10 +233,14 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
     try {
       if (!(await guard(targets, isCurrent)) || !isCurrent()) return false;
       // Never let a queued close expand to newly opened, unconfirmed tabs.
-      closed = await this.dispatch({
-        ...closeWindowCommand(windowId, scope),
-        expectedRevision: this.view.snapshot?.revision,
-      }).completion;
+      const close = (expectedRevision: number | undefined) =>
+        this.dispatch({ ...closeWindowCommand(windowId, scope), expectedRevision }).completion;
+      const inspected = this.view.snapshot?.revision;
+      closed = await close(inspected);
+      if (!closed && (await this.awaitConflictRecovery()) && isCurrent()) {
+        const moved = this.view.snapshot?.revision;
+        if (moved !== inspected) closed = await close(moved);
+      }
       return closed;
     } finally {
       this.closePending = false;

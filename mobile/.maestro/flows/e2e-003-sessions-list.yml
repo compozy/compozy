@@ -1,0 +1,88 @@
+# E2E-003 (US-009, US-012): the Sessions tab groups the sessions of the demo computer by project. The
+# view options change that to Needs you, Working, and Recent. The filter by that computer shows the
+# same sessions. The fixture account has one computer, so the filter opens
+# from the Computers tab. The menu in the header offers a computer only when there are two. A long
+# press shows the verbs of a session. The flow changes nothing, because both platforms share the
+# demo computer.
+appId: ${MAESTRO_APP_ID}
+name: E2E-003 sessions list
+tags:
+  - ios
+  - android
+---
+- runFlow: ../subflows/fresh-start.yml
+- runFlow: ../subflows/sign-in.yml
+
+# The first list of a new phone has the projects, with every thread folded.
+- extendedWaitUntil:
+    visible: "View options"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "risk-engine, [0-9]+"
+    timeout: 60000
+- tapOn: "View options"
+- tapOn: "Group by"
+- tapOn: "Status"
+- extendedWaitUntil:
+    visible: "View options, changed"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Needs you, [0-9]+|Working, [0-9]+"
+    direction: UP
+    timeout: 30000
+
+# Another flow can answer the pending requests. The demo computer creates them again after 3 minutes.
+- extendedWaitUntil:
+    visible: "Needs you, [0-9]+"
+    timeout: 300000
+- scrollUntilVisible:
+    element: "Working, [0-9]+"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Rerun the October backtest by partition, .*demo, Working, .*"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Recent, [0-9]+"
+    timeout: 60000
+
+- runFlow: ../subflows/expect-demo-online.yml
+- tapOn: "demo, .*Online.*"
+- extendedWaitUntil:
+    visible: "Remove filter demo"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Working, [0-9]+"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Rerun the October backtest by partition, .*demo, Working, .*"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Recent, [0-9]+"
+    timeout: 60000
+
+- scrollUntilVisible:
+    element: "Clear filters"
+    direction: UP
+    timeout: 60000
+- tapOn: "Clear filters"
+- extendedWaitUntil:
+    notVisible: "Remove filter demo"
+    timeout: 10000
+
+- scrollUntilVisible:
+    element: "Rerun the October backtest by partition, .*demo, Working, .*"
+    timeout: 60000
+    centerElement: true
+- longPressOn: "Rerun the October backtest by partition, .*demo, Working, .*"
+- extendedWaitUntil:
+    visible: "Open session"
+    timeout: 10000
+- assertVisible: "Rename session"
+- assertVisible: "Fork session"
+- tapOn: "Open session"
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 45000
+- runFlow: ../subflows/leave-session.yml
+
+- runFlow: ../subflows/sign-out.yml

@@ -8,9 +8,11 @@ import (
 
 func sessionSearchDescriptor() toolspkg.Descriptor {
 	descriptor := nativeDescriptor(toolspkg.ToolIDSessionSearch, "session_search", "Session Search",
-		"Search retained projected messages with literal case-insensitive text; bounded results report truncation.",
+		"Search the retained messages of one session. match=literal finds the text as typed; match=words finds "+
+			"messages that have every word. Bounded results report truncation. "+
+			"Use compozy__session_search_all to search every session.",
 		sessionSearchInputSchema, toolspkg.RiskRead, true, false, false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions}, []string{sessionsSessionsKey, "search"},
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions}, []string{sessionsSessionsKey, descriptorKeywordSearch},
 		[]string{"session search", "find in conversation"})
 	descriptor.OutputSchema = json.RawMessage(sessionSearchOutputSchema)
 	return descriptor
@@ -18,7 +20,7 @@ func sessionSearchDescriptor() toolspkg.Descriptor {
 
 func sessionOutlineDescriptor() toolspkg.Descriptor {
 	descriptor := nativeDescriptor(toolspkg.ToolIDSessionOutline, "session_outline", "Session Outline",
-		"Read retained sent messages with sender when known, sequence, turn, timestamp and reply preview.",
+		"Read retained operator messages with sender when known, sequence, turn, timestamp and reply preview.",
 		sessionIDInputSchema, toolspkg.RiskRead, true, false, false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions}, []string{sessionsSessionsKey, "outline"},
 		[]string{"session outline", "message trail"})
@@ -31,6 +33,7 @@ const sessionSearchInputSchema = `{
  "properties":{
   "workspace":{"type":"string"},"session_id":{"type":"string"},
   "q":{"type":"string","minLength":1,"maxLength":4096},
+  "match":{"type":"string","enum":["literal","words"],"default":"literal"},
   "limit":{"type":"integer","minimum":0,"maximum":1000,"default":200}
  },"additionalProperties":false
 }`
@@ -42,7 +45,9 @@ const sessionSearchOutputSchema = `{
    "type":"object","required":["sequence","turn_id","role","snippet"],
    "properties":{"sequence":{"type":"integer"},"turn_id":{"type":"string"},
     "role":{"type":"string"},"snippet":{"type":"string"},
-    "part_index":{"type":"integer","minimum":0},"field":{"type":"string"}},"additionalProperties":false
+    "part_index":{"type":"integer","minimum":0},"field":{"type":"string"},
+    "segments":{"type":"array","items":{"type":"object","required":["text"],"additionalProperties":false,
+     "properties":{"text":{"type":"string"},"hit":{"type":"boolean"}}}}},"additionalProperties":false
   }},"truncated":{"type":"boolean"}
  },"additionalProperties":false
 }`

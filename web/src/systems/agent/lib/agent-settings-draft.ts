@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
 
 import {
@@ -165,32 +167,45 @@ export function isAgentSettingsDraftDirty(draft: AgentSettingsDraft, agent: Agen
   );
 }
 
-export function validateAgentSettingsDraft(draft: AgentSettingsDraft): AgentSettingsValidation {
+export function validateAgentSettingsDraft(
+  draft: AgentSettingsDraft,
+  locale: Locale = getLocale()
+): AgentSettingsValidation {
   const fields: AgentSettingsValidation["fields"] = {};
-  const category = parseAgentCreateCategoryPath(draft.categoryPath);
+  const category = parseAgentCreateCategoryPath(draft.categoryPath, locale);
   if (category.error) fields.categoryPath = category.error;
 
   if (
     draft.provider.trim().length === 0 &&
     (draft.model.trim().length > 0 || draft.reasoningEffort !== "")
   ) {
-    fields.provider = "Choose a provider before setting model or reasoning overrides.";
+    fields.provider = m.agent_choose_a_provider_before_setting_model_or_reasoning({}, { locale });
   }
   if (draft.prompt.trim().length === 0) {
-    fields.prompt = "Prompt is required.";
+    fields.prompt = m.agent_prompt_is_required({}, { locale });
   }
 
   const requiresExplicitPermissions = draft.permissions === null;
   if (requiresExplicitPermissions) {
     fields.permissions = draft.legacyPermissions
-      ? `Unrecognized permission mode: ${draft.legacyPermissions}`
-      : "Choose a permission mode.";
+      ? m.agent_unrecognized_permission_mode_legacy_permissions(
+          {
+            legacy_permissions: draft.legacyPermissions,
+          },
+          { locale }
+        )
+      : m.agent_choose_a_permission_mode({}, { locale });
   }
 
-  const invalidRule = invalidPermissionRule(draft.permissionRules);
+  const invalidRule = invalidPermissionRule(draft.permissionRules, locale);
   if (invalidRule) fields.permissionRules = invalidRule.message;
   else if (draft.permissionRules.length > PERMISSION_RULE_LIMIT) {
-    fields.permissionRules = `Keep it to ${PERMISSION_RULE_LIMIT} exceptions or fewer.`;
+    fields.permissionRules = m.agent_keep_it_to_permission_rule_limit_exceptions_or(
+      {
+        permission_rule_limit: PERMISSION_RULE_LIMIT,
+      },
+      { locale }
+    );
   }
 
   return {
@@ -203,9 +218,10 @@ export function validateAgentSettingsDraft(draft: AgentSettingsDraft): AgentSett
 
 export function buildUpdateAgentParams(
   draft: AgentSettingsDraft,
-  workspaceId: string | null | undefined
+  workspaceId: string | null | undefined,
+  locale: Locale = getLocale()
 ): UpdateAgentParams | null {
-  const validation = validateAgentSettingsDraft(draft);
+  const validation = validateAgentSettingsDraft(draft, locale);
   if (!validation.canSave || draft.permissions === null) return null;
 
   const provider = draft.provider.trim();

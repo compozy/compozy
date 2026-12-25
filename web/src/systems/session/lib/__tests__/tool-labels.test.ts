@@ -7,7 +7,6 @@ import {
   resolveRegisteredToolName,
 } from "../tool-labels";
 import { resolveToolDisplay } from "../tool-display";
-import { inferShellIntent } from "../tool-shell-intent";
 import {
   Bot,
   FileEdit,
@@ -95,6 +94,33 @@ describe("getToolLabel", () => {
 
   it("returns fallback for unknown tool - failure", () => {
     expect(getToolLabel("CustomTool", "failure")).toBe("use CustomTool");
+  });
+});
+
+// UT-027
+describe("browser step labels", () => {
+  it.each([
+    ["compozy__browser_open", "Opening", "Opened"],
+    ["compozy__browser_navigate", "Opening", "Opened"],
+  ])("Should read %s as an open of its address", (toolName, active, past) => {
+    const input = { toolName, args: { url: "https://ui.example.com/radio" } };
+    expect(resolveToolDisplay(input, "active", "en")).toMatchObject({
+      verb: active,
+      target: "ui.example.com/radio",
+      fullTarget: "https://ui.example.com/radio",
+    });
+    expect(resolveToolDisplay(input, "past", "en")).toMatchObject({ verb: past });
+    expect(resolveToolDisplay(input, "past", "pt-BR")).toMatchObject({ verb: "Abriu" });
+    expect(resolveToolDisplay({ ...input, toolOutcome: "declined" }, "past", "en").verb).toBe(
+      "Open page"
+    );
+  });
+
+  it("Should keep a complete phrase when the call names no page", () => {
+    expect(getToolLabel("compozy__browser_open", "past")).toBe("Opened page");
+    expect(getToolLabel("compozy__browser_close", "past")).toBe("Closed browser tab");
+    expect(getToolLabel("compozy__browser_reopen", "active")).toBe("Reopening browser tab");
+    expect(getToolLabel("compozy__browser_reopen", "past")).toBe("Reopened browser tab");
   });
 });
 
@@ -252,7 +278,7 @@ describe("resolveToolDisplay", () => {
     });
     expect(
       past("mcp__compozy-hosted-tools__compozy__skill_view", { name: "compozy" })
-    ).toMatchObject({ kind: "other", verb: "Used", target: "skill view", targetKind: "text" });
+    ).toMatchObject({ kind: "other", verb: "Read skill" });
   });
 
   it("Should read simple read/list/search shell commands as that action", () => {
@@ -280,41 +306,62 @@ describe("resolveToolDisplay", () => {
   });
 });
 
-describe("inferShellIntent", () => {
-  it("Should stay the raw command whenever the command does more than read", () => {
-    expect(inferShellIntent("cat a.ts > b.ts")).toBeNull();
-    expect(inferShellIntent("cat a.ts && rm a.ts")).toBeNull();
-    expect(inferShellIntent("sed -i 's/a/b/' a.ts")).toBeNull();
-    expect(inferShellIntent("cat $(ls)")).toBeNull();
-    expect(inferShellIntent("cat a.ts b.ts")).toBeNull();
-    expect(inferShellIntent("git status")).toBeNull();
-    expect(inferShellIntent("rg TODO | xargs rm")).toBeNull();
-    // Write-capable options and stages never shorten to a read.
-    expect(inferShellIntent("sed -n -i.bak 's/a/b/p' a.ts")).toBeNull();
-    expect(inferShellIntent("sed -n 'w out.txt' a.ts")).toBeNull();
-    expect(inferShellIntent("cat a.ts | sort -o b.ts")).toBeNull();
-    expect(inferShellIntent("cat a.ts | uniq - b.ts")).toBeNull();
-    // An option whose value could be mistaken for the pattern keeps the raw command.
-    expect(inferShellIntent("rg -g '*.ts' TODO web")).toBeNull();
-    // An inherited property name is not a command and never throws.
-    expect(inferShellIntent("constructor --help")).toBeNull();
-    expect(inferShellIntent("cat a.ts | toString -x")).toBeNull();
-  });
-
-  it("Should parse each command's options so the object is the real file or pattern", () => {
-    expect(inferShellIntent("rg 404 web")).toEqual({ action: "search", target: "404" });
-    expect(inferShellIntent("head -n 20 a.ts")).toEqual({ action: "read", target: "a.ts" });
-    expect(inferShellIntent("sed -n '3,$p' a.ts")).toEqual({ action: "read", target: "a.ts" });
-    expect(inferShellIntent("rg -n TODO web | head -20")).toEqual({
-      action: "search",
-      target: "TODO",
-    });
-  });
-});
-
 describe("session message tool labels (agent collaboration S3)", () => {
   it("Should name compozy__session_prompt as sending a message, never the generic fallback", () => {
     expect(getToolLabel("compozy__session_prompt", "active")).toBe("Sending a message");
     expect(getToolLabel("compozy__session_prompt", "past")).toBe("Sent a message");
+  });
+});
+
+describe("canonical tool presentation", () => {
+  it("uses product verbs in each locale and preserves authored copy", () => {
+    expect(getToolLabel("compozy__worktree_create", "past", "en")).toBe("Created worktree");
+    expect(getToolLabel("compozy__worktree_create", "past", "pt-BR")).toBe("Criou a worktree");
+    expect(getToolLabel("compozy__session_export", "active", "pt-BR")).toBe(
+      "Usando session export"
+    );
+    expect(getToolLabel("compozy__session_export", "past", "en")).toBe("Used session export");
+    expect(getToolLabel("compozy__session_export", "declined", "en")).toBe("Use session export");
+    const call = {
+      toolName: "MCP Tool",
+      mcpServer: "github",
+      mcpTool: "create_issue",
+      toolTarget: "issue-1",
+    };
+    expect(resolveToolDisplay(call, "past", "en")).toMatchObject({
+      verb: "Used create issue",
+      target: "issue-1",
+    });
+    expect(
+      resolveToolDisplay(
+        { ...call, toolPresentation: { source: "descriptor", label: "File ticket" } },
+        "past",
+        "pt-BR"
+      ).verb
+    ).toBe("File ticket");
+    expect(
+      resolveToolDisplay({ toolName: "unknown", toolCategory: "delete" }, "past", "pt-BR").verb
+    ).toBe("Removeu");
+    expect(
+      resolveToolDisplay(
+        { toolName: "unknown", canonicalToolId: "Move", toolOutcome: "timed_out" },
+        "past",
+        "en"
+      ).verb
+    ).toBe("Move");
+  });
+  it.each([
+    ["rg TODO | head -n 20", "Searched", "TODO"],
+    ["rg TODO && echo done", "Ran", "rg TODO && echo done"],
+    ["cat foo > bar", "Ran", "cat foo > bar"],
+    ['python3 -c "\nprint(1)"', "Ran", 'python3 -c "…"'],
+  ])("retains the intended target for %s", (command, verb, target) => {
+    expect(
+      resolveToolDisplay(
+        { toolName: "Terminal", canonicalToolId: "Bash", args: { command }, toolOutcome: "failed" },
+        "past",
+        "en"
+      )
+    ).toMatchObject({ verb, target });
   });
 });

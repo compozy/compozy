@@ -1,11 +1,13 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { Check } from "../../icons";
 import { cn } from "../../lib/utils";
 import {
   editSpanText,
   fileName,
-  RECORDED_CONFLICT_NOTE,
+  recordedConflictNote,
   type ConflictMatrixColumn,
   type ConflictRow,
 } from "./conflict-matrix-model";
@@ -22,22 +24,49 @@ function editBarClass(row: ConflictRow, columnId: string): string {
   return "bg-line-strong";
 }
 
+function RowStateGlyph({ state }: { state: ConflictRow["state"] }) {
+  const locale = useLocale();
+  if (state === "open") {
+    return (
+      <StateGlyph
+        label={m.ui_controls_open_overlap({}, { locale })}
+        size="sm"
+        state="attention"
+        still
+      />
+    );
+  }
+  if (state === "settled") {
+    return (
+      <Check
+        aria-label={m.ui_controls_settled_overlap({}, { locale })}
+        className="size-3 shrink-0 text-subtle"
+        role="img"
+      />
+    );
+  }
+  return null;
+}
+
 function FileCell({
   row,
+  glyphSlot,
   selected,
   onSelect,
 }: {
   row: ConflictRow;
+  /** Keeps the glyph column on this row, so every file name starts on one line. */
+  glyphSlot: boolean;
   selected: boolean;
   onSelect: (path: string) => void;
 }) {
+  const locale = useLocale();
   const content = (
     <>
-      {row.state === "open" ? (
-        <StateGlyph label="Open overlap" size="sm" state="attention" still />
-      ) : null}
-      {row.state === "settled" ? (
-        <Check aria-label="Settled overlap" className="size-3 shrink-0 text-subtle" role="img" />
+      {glyphSlot ? (
+        <span className="grid size-3 shrink-0 place-items-center">
+          <RowStateGlyph state={row.state} />
+        </span>
       ) : null}
       <span className="min-w-0 truncate font-mono font-medium text-fg" title={row.file.path}>
         {fileName(row.file.path)}
@@ -50,11 +79,11 @@ function FileCell({
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">{content}</span>
         <span
-          className="truncate text-micro text-subtle"
+          className="truncate pl-4.5 text-micro text-subtle"
           data-slot="conflict-matrix-recorded"
-          title={RECORDED_CONFLICT_NOTE}
+          title={recordedConflictNote(locale)}
         >
-          {RECORDED_CONFLICT_NOTE}
+          {recordedConflictNote(locale)}
         </span>
       </span>
     );
@@ -62,10 +91,11 @@ function FileCell({
   if (!row.overlap) {
     return <span className="flex min-w-0 items-center gap-1.5">{content}</span>;
   }
+  // The button fills the padding of the cell, so the row highlights only where a click selects.
   return (
     <button
       aria-pressed={selected}
-      className="flex w-full min-w-0 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+      className="-mx-2.5 -my-2 flex min-h-8 w-[calc(100%+--spacing(5))] min-w-0 items-center gap-1.5 rounded-xs px-2.5 py-2 text-left outline-none focus-visible:shadow-focus-inset"
       data-slot="conflict-matrix-file"
       onClick={() => onSelect(row.file.path)}
       type="button"
@@ -89,6 +119,8 @@ export function ConflictMatrixTable({
   focusedPath: string | null;
   onSelect: (path: string) => void;
 }) {
+  const locale = useLocale();
+  const glyphSlot = rows.some(row => row.state !== "clean");
   return (
     <div className="overflow-x-auto rounded-md border border-line bg-canvas">
       <table
@@ -106,7 +138,7 @@ export function ConflictMatrixTable({
         <thead className="border-b border-line-soft bg-sunken text-subtle">
           <tr>
             <th className="px-2.5 py-1.5 text-left font-normal" scope="col">
-              File
+              {m.ui_controls_file({}, { locale })}
             </th>
             {columns.map(col => (
               <th
@@ -127,18 +159,23 @@ export function ConflictMatrixTable({
               <tr
                 className={cn(
                   "transition-colors duration-fast",
-                  row.overlap && "hover:bg-surface-2",
+                  row.overlap && "has-[[data-slot=conflict-matrix-file]:hover]:bg-surface-2",
                   selected && "bg-selected/70"
                 )}
                 data-state={row.state}
                 key={row.file.path}
               >
                 <th className="px-2.5 py-2 text-left font-normal" scope="row">
-                  <FileCell onSelect={onSelect} row={row} selected={selected} />
+                  <FileCell
+                    glyphSlot={glyphSlot}
+                    onSelect={onSelect}
+                    row={row}
+                    selected={selected}
+                  />
                 </th>
                 {columns.map(col => {
                   const edit = row.file.edits.find(e => e.columnId === col.id);
-                  const spanText = editSpanText(col.label, edit);
+                  const spanText = editSpanText(col.label, edit, locale);
                   return (
                     <td className="px-1 py-2" key={col.id} title={spanText}>
                       <span className="sr-only">{spanText}</span>
@@ -174,6 +211,7 @@ export function ConflictFocusCard({
   row: ConflictRow;
   columns: readonly ConflictMatrixColumn[];
 }) {
+  const locale = useLocale();
   if (!row.overlap) return null;
   const columnById = new Map(columns.map(col => [col.id, col]));
   const plainName = (id: string) => {
@@ -188,12 +226,13 @@ export function ConflictFocusCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-xs font-medium text-fg-strong">
-          {row.file.path} · lines {row.overlap.from} to {row.overlap.to}
+          {row.file.path} {m.ui_controls_lines({}, { locale })} {row.overlap.from}{" "}
+          {m.ui_controls_to({}, { locale })} {row.overlap.to}
         </span>
         <span className="text-xs text-subtle">
           {row.keptColumnId
-            ? `Resolved · kept ${plainName(row.keptColumnId)}`
-            : "Combining changes"}
+            ? m.ui_controls_resolved_kept({ plainName: plainName(row.keptColumnId) }, { locale })
+            : m.ui_controls_combining_changes({}, { locale })}
         </span>
       </div>
 
@@ -215,7 +254,7 @@ export function ConflictFocusCard({
                 <span className="truncate">{plainName(colId)}</span>
                 {isKept ? (
                   <span className="shrink-0 whitespace-nowrap rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                    Kept
+                    {m.ui_controls_kept({}, { locale })}
                   </span>
                 ) : null}
               </span>

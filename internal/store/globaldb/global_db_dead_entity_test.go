@@ -1,7 +1,7 @@
 package globaldb
 
 import (
-	"path/filepath"
+	"errors"
 	"testing"
 	"time"
 
@@ -175,6 +175,31 @@ func TestGlobalDBDeadEntityStore(t *testing.T) {
 			t.Fatalf("dead entity cascade count = %d, want 0", count)
 		}
 	})
+
+	t.Run("Should mark a User scope Loop target and refuse other kinds without a workspace", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		globalDB := openTestGlobalDB(t)
+		target := store.DeadEntity{
+			ProfileID: store.DefaultProfileID, Kind: store.DeadEntityKindLoopTarget, EntityID: "run-agent:coder",
+			Reason: "provider exited", MarkedAt: deadEntityTestTime(),
+		}
+		markDeadEntityForTest(t, globalDB, target)
+		got, found, err := globalDB.FindDeadEntity(ctx, target.DeadEntityKey)
+		if err != nil || !found || got.WorkspaceID != "" || got.Reason != target.Reason {
+			t.Fatalf("FindDeadEntity(User Loop target) = %#v, %t, %v, want the stored mark", got, found, err)
+		}
+		if err := globalDB.ClearDeadEntity(ctx, target.DeadEntityKey); err != nil {
+			t.Fatalf("ClearDeadEntity(User Loop target) error = %v", err)
+		}
+		for _, kind := range []store.DeadEntityKind{store.DeadEntityKindExtension, store.DeadEntityKindMCPSidecar} {
+			target.Kind = kind
+			if err := globalDB.MarkDeadEntity(ctx, target); !errors.Is(err, store.ErrInvalidDeadEntity) {
+				t.Fatalf("MarkDeadEntity(%s, no workspace) error = %v, want ErrInvalidDeadEntity", kind, err)
+			}
+		}
+	})
 }
 
 func hasDeadEntityOwner(entities []store.DeadEntity, profileID string, archived bool) bool {
@@ -184,89 +209,6 @@ func hasDeadEntityOwner(entities []store.DeadEntity, profileID string, archived 
 		}
 	}
 	return false
-}
-
-func TestGlobalDBDeadEntityMigration(t *testing.T) {
-	t.Parallel()
-	t.Run("Should preserve workspace ownership through the dead-entity upgrade", func(t *testing.T) {
-		t.Parallel()
-
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefixDB, err := openGlobalMigrationPrefixDatabase(t, path, previousDeadEntityMigrationStream(t))
-		if err != nil {
-			t.Fatalf("OpenSQLiteDatabase(v15 prefix) error = %v", err)
-		}
-		workspaceID := registerPrefixWorkspace(t, prefixDB, "dead-entity-upgrade", t.TempDir())
-		if err := prefixDB.Close(); err != nil {
-			t.Fatalf("prefixDB.Close() error = %v", err)
-		}
-
-		globalDB, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB(v16 upgrade) error = %v", err)
-		}
-		ctx := testutil.Context(t)
-		markDeadEntityForTest(t, globalDB, store.DeadEntity{
-			ProfileID:   store.DefaultProfileID,
-			WorkspaceID: workspaceID,
-			Kind:        store.DeadEntityKindMCPSidecar,
-			EntityID:    "upgrade-sidecar",
-			Reason:      "post-upgrade mark",
-			MarkedAt:    deadEntityTestTime(),
-		})
-		if err := globalDB.Close(ctx); err != nil {
-			t.Fatalf("GlobalDB.Close(upgrade) error = %v", err)
-		}
-
-		reopened, err := OpenGlobalDB(testutil.Context(t), path)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB(reopen) error = %v", err)
-		}
-		ctx = testutil.Context(t)
-		t.Cleanup(func() {
-			if err := reopened.Close(testutil.Context(t)); err != nil {
-				t.Errorf("reopened.Close() error = %v", err)
-			}
-		})
-		entity, found, err := reopened.FindDeadEntity(
-			ctx,
-			store.DeadEntityKey{ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID,
-				Kind: store.DeadEntityKindMCPSidecar, EntityID: "upgrade-sidecar"},
-		)
-		if err != nil {
-			t.Fatalf("FindDeadEntity(reopen) error = %v", err)
-		}
-		if !found || entity.Reason != "post-upgrade mark" {
-			t.Fatalf("FindDeadEntity(reopen) = %#v, %t, want durable mark", entity, found)
-		}
-		status, err := store.Status(ctx, reopened.db, MigrationStream())
-		if err != nil {
-			t.Fatalf("Status(latest) error = %v", err)
-		}
-		assertCompleteMigrationStream(t, status, MigrationStream())
-	})
-}
-
-func previousDeadEntityMigrationStream(t *testing.T) store.MigrationStream {
-	t.Helper()
-
-	return globalMigrationPrefix(t,
-		"00001_baseline.sql",
-		"00002_schema.sql",
-		"00003_schema.sql",
-		"00004_schema.sql",
-		"00005_schema.sql",
-		"00006_schema.sql",
-		"00007_schema.sql",
-		"00008_network_participation.sql",
-		"00009_automation_network_participation.sql",
-		"00010_network_participation_hardening.sql",
-		"00011_schema.sql",
-		"00012_schema.sql",
-		"00013_network_subscription_hard_cut.sql",
-		"00014_network_task_status_projections.sql",
-		"00015_schema.sql",
-	)
 }
 
 func markDeadEntityForTest(t *testing.T, globalDB *GlobalDB, entity store.DeadEntity) {

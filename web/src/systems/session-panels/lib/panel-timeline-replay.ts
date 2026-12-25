@@ -1,14 +1,16 @@
-import type { LaneChartMark, LaneChartSpan } from "@compozy/ui";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { localeFormatter, type LaneChartMark, type LaneChartSpan } from "@compozy/ui";
 
-const clock = new Intl.DateTimeFormat(undefined, {
+const clock = localeFormatter(Intl.DateTimeFormat, {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
   hourCycle: "h23",
 });
 
-export function replayClock(at: number): string {
-  return clock.format(at);
+export function replayClock(at: number, locale: Locale): string {
+  return clock(locale).format(at);
 }
 
 /** Preserve the first wire ID. Generated IDs cannot shadow any wire ID, even one later in the frame. */
@@ -70,7 +72,8 @@ export function replayEntries(
   spans: readonly LaneChartSpan[],
   marks: readonly LaneChartMark[],
   from: number,
-  cursor: number
+  cursor: number,
+  locale: Locale
 ) {
   const entries: ReplayEntry[] = [];
   for (const span of spans) {
@@ -84,7 +87,7 @@ export function replayEntries(
       at,
       end: open ? cursor : Math.max(at, end),
       tone: open && (span.tone === "done" || span.tone === "failed") ? "running" : span.tone,
-      label: span.label || "Turn",
+      label: span.label || m.panels_turn({}, { locale }),
       detail: !span.open && end > cursor ? undefined : span.note,
     });
   }

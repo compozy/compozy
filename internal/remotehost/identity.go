@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -23,6 +24,13 @@ const (
 	tlsRootRef      = "tls-root"
 	leafTTL         = 90 * 24 * time.Hour
 	leafRenewBefore = 30 * 24 * time.Hour
+)
+
+var (
+	// errHostKeysMissing reports a linked computer without its own keys, for example after a copy of its home folder.
+	errHostKeysMissing = errors.New("the keys of this computer are missing")
+	// errHostKeyStore reports a credential store that did not answer, for example a locked keychain.
+	errHostKeyStore = errors.New("the credential store is not available")
 )
 
 type KeyStore interface {
@@ -68,7 +76,7 @@ func loadHostKeys(store KeyStore, identity Identity, now time.Time) (hostKeys, e
 		return hostKeys{}, err
 	}
 	if !create && identity.TLSRootSHA256 != authority.fingerprint() {
-		return hostKeys{}, errors.New("computer TLS root does not match its linked identity")
+		return hostKeys{}, fmt.Errorf("computer TLS root does not match its linked identity: %w", errHostKeysMissing)
 	}
 	return hostKeys{signing: signing, ca: authority}, nil
 }
@@ -76,7 +84,7 @@ func loadHostKeys(store KeyStore, identity Identity, now time.Time) (hostKeys, e
 func loadSigningKey(store KeyStore, ref string, create bool) (ed25519.PrivateKey, error) {
 	raw, present, err := store.GetHostSecret(ref)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errHostKeyStore, err)
 	}
 	if present {
 		seed, err := base64.RawStdEncoding.DecodeString(raw)
@@ -86,7 +94,7 @@ func loadSigningKey(store KeyStore, ref string, create bool) (ed25519.PrivateKey
 		return ed25519.NewKeyFromSeed(seed), nil
 	}
 	if !create {
-		return nil, errors.New("computer signing key is missing")
+		return nil, fmt.Errorf("computer signing key: %w", errHostKeysMissing)
 	}
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -101,13 +109,13 @@ func loadSigningKey(store KeyStore, ref string, create bool) (ed25519.PrivateKey
 func loadAuthority(store KeyStore, ref string, create bool, now time.Time) (*certificateAuthority, error) {
 	raw, present, err := store.GetHostSecret(ref)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errHostKeyStore, err)
 	}
 	if present {
 		return parseAuthority(store, ref, raw)
 	}
 	if !create {
-		return nil, errors.New("computer TLS root is missing")
+		return nil, fmt.Errorf("computer TLS root: %w", errHostKeysMissing)
 	}
 	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

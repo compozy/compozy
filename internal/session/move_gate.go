@@ -40,6 +40,8 @@ const (
 	moveWriter
 )
 
+const sessionMovedCode = "session_moved"
+
 const moveAdmissionPrefix = "\x00session-move\x00"
 
 func (m *Manager) moveReader() store.SessionMoveReader {
@@ -135,10 +137,63 @@ func (m *Manager) guardMove(ctx context.Context, id string, operation moveOperat
 		unlock()
 		return ctx, nil, err
 	}
+	if operation != moveMetadata && operation != moveStop {
+		unlock, err = m.guardAncestorMove(ctx, id, unlock)
+		if err != nil {
+			return ctx, nil, err
+		}
+	}
 	if operation == moveHumanPrompt {
 		ctx = context.WithValue(ctx, moveHumanPromptContextKey{}, strings.TrimSpace(id))
 	}
 	return ctx, unlock, nil
+}
+
+// A stopped descendant may still share the source checkout. Hold the root's
+// admission through the child operation so freeze cannot race an earlier resume.
+// Probe without waiting because the child already owns its own admission.
+func (m *Manager) guardAncestorMove(ctx context.Context, id string, releaseChild func()) (func(), error) {
+	root, err := m.moveReader().SessionMoveAncestor(ctx, strings.TrimSpace(id))
+	if err != nil {
+		releaseChild()
+		return nil, err
+	}
+	if root == "" {
+		return releaseChild, nil
+	}
+	releaseRoot, err := m.acquireMoveAdmission(ctx, moveAdmissionPrefix+root, false, true)
+	if err != nil {
+		releaseChild()
+		// An exclusive probe can still refuse the move. Preserve the transient
+		// admission error so queued input retries when no move was recorded.
+		if errors.Is(err, ErrPromptInProgress) {
+			if moveErr := m.checkAncestorMove(ctx, root); moveErr != nil {
+				return nil, moveErr
+			}
+		}
+		return nil, err
+	}
+	release := func() {
+		releaseRoot()
+		releaseChild()
+	}
+	if err := m.checkAncestorMove(ctx, root); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func (m *Manager) checkAncestorMove(ctx context.Context, root string) error {
+	move, err := m.sessionMove(ctx, root)
+	if err != nil || move.Role != store.MoveRoleSource {
+		return err
+	}
+	switch move.Phase {
+	case store.MovePending, store.MoveFreezing, store.MoveExporting, store.MoveCommitted:
+		return ErrSessionMoveInProgress
+	}
+	return nil
 }
 
 func moveInProgress(move *store.SessionMove) error {
@@ -278,7 +333,8 @@ func MoveErrorCode(err error) string {
 		return "move_clone_failed"
 	}
 	for _, refusal := range []error{
-		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead, worktree.ErrMoveShallowRepository,
+		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead,
+		worktree.ErrMoveOperationInProgress, worktree.ErrMoveShallowRepository,
 		worktree.ErrMoveLFSUnpushed, worktree.ErrMoveCaptureUnstable,
 		worktree.ErrMoveBundlePrerequisiteMissing, worktree.ErrMoveBranchRace,
 	} {
@@ -287,7 +343,7 @@ func MoveErrorCode(err error) string {
 		}
 	}
 	if _, ok := errors.AsType[*ErrSessionMoved](err); ok {
-		return "session_moved"
+		return sessionMovedCode
 	}
 	if errors.Is(err, ErrSessionMoveInProgress) {
 		return "session_move_in_progress"
@@ -336,7 +392,8 @@ func (m *Manager) GuardSessionMoveWriter(ctx context.Context, id string) (contex
 		release()
 		return ctx, nil, err
 	}
-	return ctx, release, nil
+	release, err = m.guardAncestorMove(ctx, id, release)
+	return ctx, release, err
 }
 
 func GuardMoveWriter(ctx context.Context, manager any, id string) (context.Context, func(), error) {

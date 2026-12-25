@@ -90,7 +90,7 @@ func BenchmarkSessionPayloadsFromInfos(b *testing.B) {
 	}
 
 	for b.Loop() {
-		benchmarkSessionPayloads = SessionPayloadsFromInfos(infos)
+		benchmarkSessionPayloads = SessionPayloadsFromInfos(infos, 0)
 	}
 }
 

@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Bell,
   BellOff,
@@ -58,6 +61,13 @@ export function McpAuthMark() {
   return <NonSessionMark icon={Unplug} tone="bg-warning-tint text-warning" />;
 }
 
+/** A program waits in a terminal: a key for a hidden answer, a question for the rest. */
+export function TerminalInputMark({ redacted }: { redacted: boolean }) {
+  return (
+    <NonSessionMark icon={redacted ? KeyRound : MessageCircleQuestionMark} tone={NEEDS_YOU_TONE} />
+  );
+}
+
 function RowMark({ row }: { row: OsAttentionRow }) {
   switch (row.kind) {
     case "session":
@@ -67,12 +77,7 @@ function RowMark({ row }: { row: OsAttentionRow }) {
     case "loop-request":
       return <NonSessionMark icon={TriangleAlert} tone={NEEDS_YOU_TONE} />;
     case "terminal-input":
-      return (
-        <NonSessionMark
-          icon={row.redacted ? KeyRound : MessageCircleQuestionMark}
-          tone={NEEDS_YOU_TONE}
-        />
-      );
+      return <TerminalInputMark redacted={row.redacted} />;
     case "loop-node":
       return (
         <NonSessionMark
@@ -113,7 +118,7 @@ function AgentReason({ agentName, reason, workspaceId }: AgentReasonProps) {
   );
 }
 
-function rowReason(row: OsAttentionRow): ReactNode {
+function rowReason(row: OsAttentionRow, locale: Locale = getLocale()): ReactNode {
   switch (row.kind) {
     case "session":
       return (
@@ -126,7 +131,10 @@ function rowReason(row: OsAttentionRow): ReactNode {
         <AgentReason agentName={row.agentName} reason={row.reason} workspaceId={row.workspaceId} />
       );
     case "loop-node":
-      return row.reason ?? (row.state === "quarantined" ? "Needs a decision" : row.state);
+      return (
+        row.reason ??
+        (row.state === "quarantined" ? m.shell_needs_a_decision({}, { locale }) : row.state)
+      );
     case "automation-failure":
     case "operator-notice":
     case "layout-upgrade":
@@ -184,6 +192,7 @@ export interface AttentionBellRowProps {
  * mysterious. A stale row dims but stays activatable as a fallback jump.
  */
 export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
+  const locale = useLocale();
   const isSession = row.kind === "session";
   const isLoopRequest = row.kind === "loop-request";
   const isTerminalInput = row.kind === "terminal-input";
@@ -205,11 +214,11 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
     >
       <RowMark row={row} />
       <span className="flex min-w-0 flex-col gap-px">
-        <span className="wrap-anywhere text-small-body font-medium text-fg-strong">
+        <span className="line-clamp-2 wrap-anywhere text-small-body font-medium text-fg-strong">
           {row.title}
         </span>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-eyebrow text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere">{rowReason(row)}</span>
+          <span className="line-clamp-2 min-w-0 wrap-anywhere">{rowReason(row, locale)}</span>
           {workspace ? (
             <span className="min-w-0 wrap-anywhere font-mono text-eyebrow text-subtle">
               {workspace}
@@ -219,7 +228,12 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
       </span>
       <span className="flex shrink-0 items-center gap-1 text-eyebrow tabular-nums text-subtle">
         {muted ? (
-          <Icon as={BellOff} size="sm" className="text-faint" aria-label="Notifications muted" />
+          <Icon
+            as={BellOff}
+            size="sm"
+            className="text-faint"
+            aria-label={m.shell_notifications_muted({}, { locale })}
+          />
         ) : null}
         {isSession ? <Time iso={row.changedAt} /> : null}
         {isTerminalInput ? <Time iso={row.requestedAt} /> : null}

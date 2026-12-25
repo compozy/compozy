@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 
@@ -32,7 +33,7 @@ import {
   canSwitchStart,
   optionsOpenByDefault,
   resolveWorkspaceOptions,
-  savedOneShotTime,
+  savedScheduleOf,
   scheduleForMode,
 } from "../lib/automation-form-edits";
 import {
@@ -46,7 +47,7 @@ import {
   type AutomationFormDoes,
   type AutomationStart,
 } from "../lib/automation-sentence";
-import { localInputToDate, parseCron, parseDuration } from "../lib/cron-engine";
+import { isValidCron, localInputToDate, parseDuration } from "../lib/cron-engine";
 import { composeEventId, parseEventSelection } from "../lib/trigger-event-id";
 import type { WorkspaceOption } from "../lib/trigger-preview";
 import type {
@@ -54,6 +55,7 @@ import type {
   AutomationFireLimit,
   AutomationRetry,
   AutomationScheduleMode,
+  CreateAutomationJobRequest,
 } from "../types";
 import {
   type LoopAutomationStartKind,
@@ -96,7 +98,7 @@ function scheduleClockDelay(draft: AutomationFormDraft, now: number): number | n
   if (draft.start !== "schedule") return null;
   const schedule = draft.schedule;
   if (schedule.mode === "cron") {
-    return parseCron(schedule.expr ?? "") ? delayToBoundary(now, MINUTE_MS) : null;
+    return isValidCron(schedule.expr ?? "") ? delayToBoundary(now, MINUTE_MS) : null;
   }
   if (schedule.mode === "every") {
     return parseDuration(schedule.interval ?? "") ? delayToBoundary(now, SECOND_MS) : null;
@@ -149,10 +151,12 @@ export function useAutomationForm({
   onSubmit,
   workspaces,
 }: UseAutomationFormParams) {
+  const locale = useLocale();
+
   const [daysCleared, setDaysCleared] = useState(false);
   const [agentTouched, setAgentTouched] = useState(false);
-  // An edit may keep a one-shot time that has already passed; only a changed time must be ahead.
-  const [savedAtTime] = useState(() => savedOneShotTime(draft, mode));
+  // An edit may keep a schedule that the form would refuse, such as a one-time run in the past.
+  const [savedSchedule] = useState(() => savedScheduleOf(draft, mode));
   const clock = useScheduleClock(draft);
   const now = clock.now;
 
@@ -161,6 +165,7 @@ export function useAutomationForm({
 
   const computerId = normalizeComputerId(draft.computerId);
   const timeZone = useAutomationTimeZone(computerId);
+  const effectiveTimeZone = draft.schedule.timezone?.trim() || timeZone;
   const identityOf = useAgentIdentityResolverView({
     workspace: draft.workspace_id || null,
     profile,
@@ -173,26 +178,34 @@ export function useAutomationForm({
     does
   );
 
-  const sentence = describeAutomation(automationFormSentenceDraft(draft, { daysCleared }), {
-    timeZone,
-    workspaceName,
-    agentLabel: name => identityOf(name).label,
-  });
+  const sentence = describeAutomation(
+    automationFormSentenceDraft(draft, { daysCleared }),
+    {
+      timeZone: effectiveTimeZone,
+      workspaceName,
+      agentLabel: name => identityOf(name).label,
+    },
+    locale
+  );
   const ready =
     !automationSentenceIsIncomplete(sentence) &&
-    automationFormReady(draft, {
-      daysCleared,
-      loopCompatible: loopCatalog.status === "compatible",
-      mode,
-      now,
-      savedAtTime,
-    });
+    automationFormReady(
+      draft,
+      {
+        daysCleared,
+        loopCompatible: loopCatalog.status === "compatible",
+        mode,
+        now,
+        savedSchedule,
+      },
+      locale
+    );
   const readout =
     draft.start === "schedule"
-      ? scheduleReadout(draft.schedule, now, { daysCleared, timeZone })
+      ? scheduleReadout(draft.schedule, now, { daysCleared, timeZone: effectiveTimeZone }, locale)
       : null;
-  const eventDef = editorEventDef(automationFormEvent(draft));
-  const selection = parseEventSelection(draft.event);
+  const eventDef = editorEventDef(automationFormEvent(draft), locale);
+  const selection = parseEventSelection(draft.event, locale);
 
   const patch = (next: Partial<AutomationFormDraft>) => onChange({ ...draft, ...next });
   const patchSchedule = (next: Partial<AutomationFormDraft["schedule"]>) => {
@@ -201,7 +214,8 @@ export function useAutomationForm({
   };
 
   const handleStart = (start: AutomationStart) => {
-    if (canSwitchStart(mode, draft.start, start)) onChange(setAutomationFormStart(draft, start));
+    if (canSwitchStart(mode, draft.start, start))
+      onChange(setAutomationFormStart(draft, start, locale));
   };
 
   const handleDoes = (next: AutomationFormDoes) => {
@@ -232,7 +246,7 @@ export function useAutomationForm({
   };
 
   const handleEventCard = (card: EditorEventCardId) => {
-    onChange(setAutomationFormEvent(draft, editorEventIdFor(card, selection)));
+    onChange(setAutomationFormEvent(draft, editorEventIdFor(card, selection, locale), locale));
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -245,8 +259,10 @@ export function useAutomationForm({
 
   return {
     now,
-    /** The global automation time zone every phrase in the editor reads in. */
+    /** The global automation time zone for the target computer. */
     timeZone,
+    /** Effective schedule timezone (job override if set, else global automation time zone). */
+    effectiveTimeZone,
     does,
     isWebhook,
     effectiveScope,
@@ -265,7 +281,7 @@ export function useAutomationForm({
     loopWorkspaceId,
     resolvedWorkspaces,
     retry,
-    optionsSummary: automationOptionsSummary(draft),
+    optionsSummary: automationOptionsSummary(draft, locale),
     conditionProblems: incompleteConditionRows(draft.conditions),
     agentMissing: agentTouched && draft.agent_name.trim() === "",
     optionsDefaultOpen: optionsOpenByDefault(draft, mode, retry.strategy),
@@ -285,6 +301,14 @@ export function useAutomationForm({
     onTime: handleTime,
     onEveryInterval: (interval: string) => patchSchedule({ mode: "every", interval }),
     onAtTime: (time: string) => patchSchedule({ mode: "at", time }),
+    onScheduleTimezone: (timezone: string | undefined) =>
+      patchSchedule({ timezone: timezone?.trim() || undefined }),
+    onExpiresAt: (expiresAt: string | null) => patch({ expires_at: expiresAt }),
+    onDeliveryMode: (deliveryMode: "check" | "report_always") =>
+      patch({ delivery_mode: deliveryMode }),
+    onRespectQuietWindow: (respect: boolean) => patch({ respect_quiet_window: respect }),
+    onRequiredReadsChange: (reads: NonNullable<CreateAutomationJobRequest["required_reads"]>) =>
+      patch({ required_reads: reads }),
 
     onEventCard: handleEventCard,
     onHookName: (hookName: string) =>
@@ -313,6 +337,7 @@ export function useAutomationForm({
 
     onRetryChange: (next: AutomationRetry) => patch({ retry: next }),
     onFireLimitChange: (next: AutomationFireLimit) => patch({ fire_limit: next }),
+    onFailureLimitChange: (failedRuns: number) => patch({ failure_limit: failedRuns }),
     onEnabledChange: (enabled: boolean) => patch({ enabled }),
     onCatchUpPolicyChange: (policy: AutomationCatchUpPolicy | undefined) =>
       patchSchedule({ catch_up_policy: policy }),

@@ -39,6 +39,6 @@ export const handlers: HttpHandler[] = [
   compozyApiMock.get("/api/logs", ({ request }) => {
     const limit = Number(new URL(request.url).searchParams.get("limit"));
     const events = limit > 0 ? homeActivityFixture.slice(0, limit) : homeActivityFixture;
-    return HttpResponse.json({ events });
+    return HttpResponse.json({ events, truncated: false });
   }),
 ];

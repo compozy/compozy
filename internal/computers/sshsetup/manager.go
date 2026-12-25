@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/account"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/update"
@@ -62,6 +63,8 @@ type setupRun struct {
 	status             Status
 	answer             func(Answer) error
 	reservationExpires time.Time
+	// shared belongs to the goroutine of the setup. offered waits for the forward of the new route.
+	shared, offered *sharedConnection
 }
 
 func New(
@@ -90,8 +93,12 @@ func New(
 			),
 		},
 	}
-	m.forwards = &forwardPool{ssh: opener, pins: m.pins, ask: m.forwardPrompt,
+	m.forwards = &forwardPool{ssh: opener, pins: m.pins, ask: m.forwardPrompt, take: m.takeConnection,
 		processes: make(map[forwardKey]*forwardProcess)}
+	// A daemon that stopped without cleanup can leave a control socket.
+	if err := os.RemoveAll(m.controlSockets()); err != nil {
+		m.logger.WarnContext(ctx, "computers.ssh_socket_not_removed", "error", err)
+	}
 	return m
 }
 
@@ -125,7 +132,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (string, error) {
 	if name == "local" {
 		return "", invalidSSHRequest()
 	}
-	return m.start(ctx, identity, installation, store.ComputerSSHSetup{
+	return m.start(ctx, identity, &installation, store.ComputerSSHSetup{
 		HostKey: t.address(), TargetAlias: t.Alias, Name: name, Kind: KindAdd, Step: StepAdmit,
 	}, req.TrustFingerprint)
 }
@@ -139,14 +146,14 @@ func (m *Manager) StartUpdate(ctx context.Context, id remoteproto.ComputerID) (s
 	if err != nil {
 		return "", err
 	}
-	return m.start(ctx, identity, installation, store.ComputerSSHSetup{
+	return m.start(ctx, identity, &installation, store.ComputerSSHSetup{
 		HostKey: route.Address, TargetAlias: route.SSH.Alias, Kind: KindUpdate, Step: StepVerify,
 		ComputerID: string(id),
 	}, "")
 }
 
 func (m *Manager) start(
-	ctx, identity context.Context, installation account.Installation, input store.ComputerSSHSetup, fingerprint string,
+	ctx, identity context.Context, installation *account.Installation, input store.ComputerSSHSetup, fingerprint string,
 ) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -189,13 +196,13 @@ func (m *Manager) start(
 }
 
 func (m *Manager) launch(
-	identity context.Context, installation account.Installation, row store.ComputerSSHSetup, fingerprint string,
+	identity context.Context, installation *account.Installation, row store.ComputerSSHSetup, fingerprint string,
 ) string {
 	// #nosec G118 -- the worker owns cancel and is joined by Close or Cancel.
 	ctx, cancel := context.WithCancelCause(identity)
 	stop := context.AfterFunc(m.ctx, func() { cancel(errInterrupted) })
 	job := &setupRun{ctx: ctx, cancel: cancel, done: make(chan struct{}), changed: make(chan struct{}),
-		identity: identity, account: installation, row: row}
+		identity: identity, account: *installation, row: row}
 	m.runs[row.ID], m.activeHosts[row.HostKey] = job, true
 	m.publish(job, runningStatus(row))
 	m.workers.Go(func() {
@@ -253,5 +260,9 @@ func (m *Manager) persist(ctx context.Context, row *store.ComputerSSHSetup) erro
 func setupTime() string { return store.FormatTimestamp(time.Now()) }
 
 func (m *Manager) ensurePins() error {
-	return os.MkdirAll(filepath.Dir(m.pins), 0o700)
+	directory := filepath.Dir(m.pins)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	return fileutil.SetPrivatePermissions(directory, 0o700)
 }

@@ -30,14 +30,15 @@ func (r Replay) Bytes() []byte {
 }
 
 type Ring struct {
-	mu       sync.RWMutex
-	segments []retainedOutputSegment
-	bytes    int
-	capacity int
-	oldest   uint64
-	next     uint64
-	preamble []byte
-	modes    *modePreambleTracker
+	mu          sync.RWMutex
+	segments    []retainedOutputSegment
+	bytes       int
+	capacity    int
+	oldest      uint64
+	next        uint64
+	preamble    []byte
+	modes       *modePreambleTracker
+	modeHistory []screenModes
 }
 
 type retainedOutputSegment struct {
@@ -137,7 +138,11 @@ func (r *Ring) appendSegmentLocked(segment retainedOutputSegment) {
 func (r *Ring) SetModePreamble(preamble []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(r.modes.carry) == 0 && bytes.IndexByte(preamble, 0x1b) == -1 {
+		return
+	}
 	r.preamble = append(r.preamble[:0], r.modes.Observe(preamble)...)
+	r.rememberScreenModes(preamble)
 }
 
 func (r *Ring) ReplayFrom(seq uint64) Replay {
@@ -146,9 +151,7 @@ func (r *Ring) ReplayFrom(seq uint64) Replay {
 	var preamble []byte
 	truncated := seq < r.oldest
 	if truncated {
-		preamble = make([]byte, 0, len(resetSequence)+len(r.preamble))
-		preamble = append(preamble, resetSequence...)
-		preamble = append(preamble, r.preamble...)
+		preamble = r.replayPreambleLocked()
 	}
 	seq = min(seq, r.next)
 	segments := make([]SequencedOutputSegment, 0, len(r.segments))

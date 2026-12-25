@@ -7,7 +7,7 @@ description: Sign in from the CLI, check the installation's account, and manage 
 
 Official release builds require an account to use CompozyOS. Run `compozy account login` on the computer you want to sign in to. Use `--provider google` or `--provider github` to choose a provider. On a headless computer, use `--no-browser` and open the printed URL elsewhere. Compare the code and computer details on the page with your sign-in before continuing.
 
-The first sign-in needs an internet connection. For a network that uses a proxy, set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` on the daemon's launcher. The cloud client, its WebSocket, and the hosted connector use those settings.
+The first sign-in needs an internet connection. For a network that uses a proxy, set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` on the daemon's launcher. The cloud client, its WebSocket, and the hosted connector use those settings. [Networks and proxies](/docs/operations/networks) shows how to set them for a shell, the user service and the desktop app.
 
 The sign-in code expires in 15 minutes. Press Ctrl-C to cancel the attempt. If you lose the last trusted admin device, choose **Recover admin access** on the Google activation page and authenticate again.
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildTerminalQuote } from "@/systems/terminal/parts";
 
-import { FIRST_PROMPT_SEND_FAILED, sendFirstPrompt } from "../../lib/session-first-prompt";
+import { getFirstPromptSendFailed, sendFirstPrompt } from "../../lib/session-first-prompt";
 import {
   clearSessionTerminalQuote,
   peekSessionTerminalQuote,
@@ -17,6 +17,9 @@ vi.mock("@/lib/user-feedback", () => ({ notifyUser: mockNotifyUser }));
 // Invariant: Only validated non-empty drafts survive browser rehydration; session-scoped operations
 // never affect another session; Goal feedback remains coherent; and a first prompt typed before its
 // session existed is delivered at most once and never persisted or destroyed by a refusal.
+// Typing reaches storage once per pause, and a hide or a discard writes at once, so a normal exit
+// loses no text and a sent draft never returns; two windows never overwrite each other's drafts, and
+// text that one window typed after the draft that the other one sent stays.
 // Boundary IN: Session-local drafts, first-prompt handoff (store transitions + `sendFirstPrompt`),
 // and Goal feedback transitions.
 // Boundary OUT: React subscriptions and prompt transport, owned by their consumer suites.
@@ -50,6 +53,7 @@ describe("session store", () => {
       },
     });
 
+    window.dispatchEvent(new Event("pagehide"));
     expect(JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? "{}")).toEqual({
       drafts: { "session-persisted": "Revisão 😊 antes   do lançamento" },
       version: 1,
@@ -81,6 +85,205 @@ describe("session store", () => {
     });
     expect(sessionStore.getSnapshot().context.firstPrompts.unsafe).toBeUndefined();
     expect(sessionStore.getSnapshot().context.goalFeedback.unsafe).toBeUndefined();
+  });
+
+  describe("draft writes", () => {
+    const type = (sessionId: string, text: string) =>
+      sessionStore.trigger.composerDraftChanged({ sessionId, text });
+    const storedDrafts = () =>
+      JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? '{"drafts":{}}').drafts;
+    // Storage changes before this window receives the event, so a test can deliver it later.
+    const storeFromAnotherWindow = (drafts: Record<string, string>) => {
+      const newValue = JSON.stringify({ drafts, version: 1 });
+      window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, newValue);
+      const event = new StorageEvent("storage", { key: SESSION_DRAFTS_STORAGE_KEY, newValue });
+      return () => window.dispatchEvent(event);
+    };
+    const writeFromAnotherWindow = (drafts: Record<string, string>) =>
+      storeFromAnotherWindow(drafts)();
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      sessionStore.trigger.allDraftsDiscarded();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it("Should leave storage alone during a burst of typing and write after the pause", () => {
+      for (const text of ["f", "fi", "fix", "fix ", "fix it"]) {
+        type("session-a", text);
+        vi.advanceTimersByTime(100);
+        expect(storedDrafts()).toEqual({});
+      }
+
+      vi.advanceTimersByTime(300);
+      expect(storedDrafts()).toEqual({ "session-a": "fix it" });
+    });
+
+    it("Should write within two seconds while typing never pauses", () => {
+      for (let step = 1; step <= 10; step += 1) {
+        type("session-a", `text ${step}`);
+        vi.advanceTimersByTime(200);
+      }
+      expect(storedDrafts()).toEqual({ "session-a": "text 10" });
+
+      // The next burst gets its own limit.
+      type("session-a", "text 11");
+      vi.advanceTimersByTime(200);
+      expect(storedDrafts()).toEqual({ "session-a": "text 10" });
+    });
+
+    it.each([
+      { exit: "a page hide", leave: () => window.dispatchEvent(new Event("pagehide")) },
+      {
+        exit: "a hidden document",
+        leave: () => {
+          vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+          document.dispatchEvent(new Event("visibilitychange"));
+        },
+      },
+    ])("Should write waiting text at once on $exit", ({ leave }) => {
+      type("session-a", "unsent words");
+      leave();
+      expect(storedDrafts()).toEqual({ "session-a": "unsent words" });
+    });
+
+    it("Should remove a discarded draft from storage at once and keep other waiting text", () => {
+      type("session-a", "sent message");
+      vi.advanceTimersByTime(300);
+      type("session-b", "still typing");
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: "session-a" });
+      expect(storedDrafts()).toEqual({ "session-b": "still typing" });
+    });
+
+    it("Should keep newer local text over another window's write and still take its other drafts", () => {
+      type("session-a", "old text");
+      vi.advanceTimersByTime(300);
+      type("session-a", "newer text");
+      writeFromAnotherWindow({ "session-a": "old text", "session-b": "from the other window" });
+
+      const merged = { "session-a": "newer text", "session-b": "from the other window" };
+      expect(sessionStore.getSnapshot().context.drafts).toEqual(merged);
+      vi.advanceTimersByTime(300);
+      expect(storedDrafts()).toEqual(merged);
+
+      // Nothing waits here any more, so the other window's next write wins.
+      writeFromAnotherWindow({ "session-b": "from the other window" });
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({
+        "session-b": "from the other window",
+      });
+    });
+
+    it("Should write only its own changes over a value whose storage event has not arrived", () => {
+      type("session-a", "sent message");
+      type("session-b", "old text");
+      vi.advanceTimersByTime(300);
+      type("session-c", "typed here");
+      storeFromAnotherWindow({ "session-a": "sent message", "session-b": "typed there" });
+
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: "session-a" });
+      expect(storedDrafts()).toEqual({ "session-b": "typed there", "session-c": "typed here" });
+    });
+
+    it.each([
+      { order: "after its event", remove: () => writeFromAnotherWindow({}) },
+      {
+        order: "when a write runs before its event",
+        remove: () => {
+          const deliver = storeFromAnotherWindow({});
+          window.dispatchEvent(new Event("pagehide"));
+          expect(storedDrafts()).toEqual({
+            "session-a": "message, edited",
+            "session-b": "new only here",
+          });
+          deliver();
+        },
+      },
+      {
+        order: "when it cleared the storage",
+        remove: () => {
+          window.localStorage.clear();
+          window.dispatchEvent(new StorageEvent("storage", { key: null }));
+        },
+      },
+    ])(
+      "Should keep text that another window never saw when it removes the draft, $order",
+      ({ remove }) => {
+        type("session-a", "message");
+        vi.advanceTimersByTime(300);
+        type("session-a", "message, edited");
+        type("session-b", "new only here");
+        remove();
+
+        const kept = { "session-a": "message, edited", "session-b": "new only here" };
+        expect(sessionStore.getSnapshot().context.drafts).toEqual(kept);
+        vi.advanceTimersByTime(300);
+        expect(storedDrafts()).toEqual(kept);
+      }
+    );
+
+    it("Should not bring back a draft that another window sent", () => {
+      type("session-a", "message");
+      vi.advanceTimersByTime(300);
+      // Typed and deleted again: the waiting text is the text that the other window sends.
+      type("session-a", "message!");
+      type("session-a", "message");
+      writeFromAnotherWindow({});
+
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({});
+      vi.advanceTimersByTime(2_000);
+      expect(storedDrafts()).toEqual({});
+    });
+
+    it("Should take the drafts of another window when Back or Forward restores the page", () => {
+      type("session-a", "old text");
+      window.dispatchEvent(new Event("pagehide"));
+      // The page is away, so no storage event arrives.
+      storeFromAnotherWindow({ "session-a": "newer text" });
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({ "session-a": "newer text" });
+    });
+
+    it("Should keep a draft written here after the change that a late event reports", () => {
+      const deliver = storeFromAnotherWindow({ "session-b": "from the other window" });
+      type("session-a", "written here");
+      vi.advanceTimersByTime(300);
+      deliver();
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({
+        "session-a": "written here",
+        "session-b": "from the other window",
+      });
+    });
+
+    it("Should keep every draft of this window when the stored value is unreadable", () => {
+      type("session-a", "already written");
+      vi.advanceTimersByTime(300);
+      type("session-b", "waiting");
+      const newValue = JSON.stringify({ drafts: null, version: 1 });
+      window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, newValue);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: SESSION_DRAFTS_STORAGE_KEY, newValue })
+      );
+
+      const kept = { "session-a": "already written", "session-b": "waiting" };
+      expect(sessionStore.getSnapshot().context.drafts).toEqual(kept);
+      vi.advanceTimersByTime(300);
+      expect(storedDrafts()).toEqual(kept);
+    });
+
+    it("Should remove accepted text from storage at once and keep what follows it", () => {
+      type("session-a", "sent text");
+      vi.advanceTimersByTime(300);
+      type("session-a", "sent text and more");
+      sessionStore.trigger.composerSubmissionAccepted({
+        sessionId: "session-a",
+        remainder: " and more",
+      });
+      expect(storedDrafts()).toEqual({ "session-a": " and more" });
+    });
   });
 
   it("removes an empty composer draft and reports discard availability", () => {
@@ -227,7 +430,7 @@ describe("session store", () => {
       expect(sessionStore.getSnapshot().context.drafts[sessionId]).toBe("Words worth keeping");
       expect(sessionStore.getSnapshot().context.firstPrompts[sessionId]).toBeUndefined();
       expect(mockNotifyUser).toHaveBeenCalledWith({
-        message: FIRST_PROMPT_SEND_FAILED,
+        message: getFirstPromptSendFailed(),
         tone: "error",
       });
     });

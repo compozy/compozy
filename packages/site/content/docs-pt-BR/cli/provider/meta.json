@@ -1,0 +1,4 @@
+{
+    "title": "Provider",
+    "pages": ["index", "inspect", "list", "adapter", "auth", "models", "usage"]
+}

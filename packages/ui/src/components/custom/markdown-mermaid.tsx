@@ -1,68 +1,64 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { Button } from "../button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { CodeBlock, CopyIconButton } from "./code-block";
 import { useResolvedCodeTheme } from "./hooks/use-code-block";
+import { useMermaidImage } from "./hooks/use-mermaid-image";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import { OverlayContainerContext } from "../hooks/use-overlay-container";
+import { Skeleton, SkeletonRegion } from "../skeleton";
 
-/** Renders Mermaid in a stable transcript frame while preserving source access and fallback. */
+/**
+ * Renders Mermaid in a stable transcript frame while preserving source access. A diagram that
+ * cannot be drawn is a plain code block: it has no frame to hold and nothing to enlarge.
+ */
 export function MarkdownMermaid({ code, streaming }: { code: string; streaming: boolean }) {
+  const locale = useLocale();
   const theme = useResolvedCodeTheme("auto");
-  const [rendered, setRendered] = React.useState<{
-    code: string;
-    theme: string;
-    src: string;
-  } | null>(null);
-  const src =
-    !streaming && rendered?.code === code && rendered.theme === theme ? rendered.src : null;
-
-  React.useEffect(() => {
-    if (streaming) return;
-    let cancelled = false;
-    void import("../../lib/mermaid-renderer")
-      .then(({ renderMermaidImage }) => renderMermaidImage(code, theme))
-      .then(src => {
-        if (!cancelled) setRendered({ code, theme, src });
-      })
-      .catch(() => {
-        // Incomplete/invalid diagrams and unavailable chunks retain the readable source.
-        if (!cancelled) setRendered(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [code, theme, streaming]);
+  const { frameRef, image, showSource } = useMermaidImage(code, theme, streaming);
 
   const source = (
     <CodeBlock code={code} language="mermaid" caption="mermaid" copyable density="compact" />
   );
+  if (!streaming && image === null) {
+    return (
+      <div data-slot="markdown-mermaid" className="my-5">
+        {source}
+      </div>
+    );
+  }
   return (
     <div data-slot="markdown-mermaid" className="my-5">
       {/* Wheel input chains to the transcript: Chromium keeps overscroll-behavior on a scroll
           container even when it has nothing to scroll, so this frame must not contain it. */}
-      <div className="flex h-64 max-h-[40vh] items-center overflow-auto">
-        {src ? (
+      <div ref={frameRef} className="flex h-64 max-h-[40vh] items-center overflow-auto">
+        {image ? (
           <img
-            src={src}
-            alt="Mermaid diagram"
+            src={image}
+            alt={m.ui_controls_mermaid_diagram({}, { locale })}
             className="h-auto max-h-full w-auto max-w-1/2 object-contain"
-            onError={() => setRendered(null)}
+            onError={showSource}
           />
+        ) : image === undefined ? (
+          <SkeletonRegion className="h-full w-1/2">
+            <Skeleton className="size-full" />
+          </SkeletonRegion>
         ) : (
           <div className="w-full self-start">{source}</div>
         )}
       </div>
       <Collapsible>
         <div className="flex items-center gap-2">
-          <CollapsibleTrigger disabled={!src} render={<Button variant="ghost" size="sm" />}>
-            View source
+          <CollapsibleTrigger disabled={!image} render={<Button variant="ghost" size="sm" />}>
+            {m.ui_controls_view_source({}, { locale })}
           </CollapsibleTrigger>
           <CopyIconButton value={code} />
-          <MermaidFullscreen src={src} />
+          <MermaidFullscreen src={image ?? null} />
         </div>
         <CollapsibleContent>{source}</CollapsibleContent>
       </Collapsible>
@@ -106,6 +102,7 @@ function zoomModifierLabel() {
 
 /** Keeps diagram inspection at viewport scope, independent of the transcript's window portal. */
 function MermaidFullscreen({ src }: { src: string | null }) {
+  const locale = useLocale();
   const [view, setView] = React.useState(INITIAL_VIEW);
   // Last pointer position of an active drag.
   const drag = React.useRef<ViewerPoint | null>(null);
@@ -139,10 +136,10 @@ function MermaidFullscreen({ src }: { src: string | null }) {
     <OverlayContainerContext value={null}>
       <Dialog onOpenChange={reset}>
         <DialogTrigger disabled={!src} render={<Button variant="ghost" size="sm" />}>
-          Fullscreen
+          {m.ui_controls_fullscreen({}, { locale })}
         </DialogTrigger>
         <DialogContent className="h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-[calc(100%-2rem)]">
-          <DialogTitle>Mermaid diagram</DialogTitle>
+          <DialogTitle>{m.ui_controls_mermaid_diagram({}, { locale })}</DialogTitle>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="ghost"
@@ -150,32 +147,37 @@ function MermaidFullscreen({ src }: { src: string | null }) {
               disabled={view.zoom <= MIN_ZOOM}
               onClick={() => zoomBy(-ZOOM_STEP)}
             >
-              Zoom out
+              {m.ui_controls_zoom_out({}, { locale })}
             </Button>
-            <output aria-label="Zoom">{Math.round(view.zoom * 100)}%</output>
+            <output aria-label={m.ui_controls_zoom({}, { locale })}>
+              {Math.round(view.zoom * 100)}%
+            </output>
             <Button
               variant="ghost"
               size="sm"
               disabled={view.zoom >= MAX_ZOOM}
               onClick={() => zoomBy(ZOOM_STEP)}
             >
-              Zoom in
+              {m.ui_controls_zoom_in({}, { locale })}
             </Button>
             <Button variant="ghost" size="sm" onClick={reset}>
-              Reset zoom
+              {m.ui_controls_reset_zoom({}, { locale })}
             </Button>
             <span className="ms-auto text-meta text-subtle">
-              {zoomModifierLabel()}+scroll to zoom · drag to pan
+              {zoomModifierLabel()}
+              {m.ui_controls_scroll_to_zoom_drag_to_pan({}, { locale })}
             </span>
           </div>
           <div
             ref={bindWheelZoom}
             role="region"
-            aria-label="Diagram viewer"
-            aria-description="Use arrow keys to pan, plus or minus to zoom, and 0 to reset."
+            aria-label={m.ui_controls_diagram_viewer({}, { locale })}
+            aria-description={m.ui_controls_use_arrow_keys_to_pan_plus_or_minus({}, { locale })}
             tabIndex={0}
             className="flex min-h-0 touch-none items-center justify-center overflow-hidden cursor-grab outline-none focus-visible:shadow-focus-inset active:cursor-grabbing"
             onKeyDown={event => {
+              // Modified keys stay with the browser, app shortcuts, and page zoom.
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
               let x = 0;
               let y = 0;
               switch (event.key) {
@@ -196,8 +198,6 @@ function MermaidFullscreen({ src }: { src: string | null }) {
                   event.preventDefault();
                   return;
                 default: {
-                  // Modified keys stay with the browser, app shortcuts, and page zoom.
-                  if (event.ctrlKey || event.metaKey || event.altKey) return;
                   if (event.key === "+" || event.key === "=") zoomBy(ZOOM_STEP);
                   else if (event.key === "-") zoomBy(-ZOOM_STEP);
                   else if (event.key === "0") reset();
@@ -240,7 +240,7 @@ function MermaidFullscreen({ src }: { src: string | null }) {
             {src && (
               <img
                 src={src}
-                alt="Mermaid diagram"
+                alt={m.ui_controls_mermaid_diagram({}, { locale })}
                 draggable={false}
                 className="h-auto max-h-full w-auto max-w-full select-none object-contain"
                 style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}

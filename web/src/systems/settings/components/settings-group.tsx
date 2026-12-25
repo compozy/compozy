@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { ReactNode } from "react";
 
 import { cn, HelpTip } from "@compozy/ui";
@@ -49,6 +52,8 @@ export function SettingsGroup({
 }
 
 function SettingsGroupTitle({ title, help }: Pick<SettingsGroupProps, "title" | "help">) {
+  const locale = useLocale();
+
   if (!title && !help) return null;
   return (
     <div className="flex min-w-0 items-center gap-1.5">
@@ -57,7 +62,7 @@ function SettingsGroupTitle({ title, help }: Pick<SettingsGroupProps, "title" | 
           {title}
         </h2>
       ) : null}
-      {help ? <HelpTip label={groupHelpLabel(title)}>{help}</HelpTip> : null}
+      {help ? <HelpTip label={groupHelpLabel(title, locale)}>{help}</HelpTip> : null}
     </div>
   );
 }
@@ -71,7 +76,7 @@ function SettingsGroupHeader({
   if (!title && !help && !description && !action) return null;
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <div className="flex min-w-[min(100%,--spacing(40))] flex-1 flex-col gap-1">
+      <div className="flex min-w-[min(100%,--spacing(56))] flex-1 flex-col gap-1">
         <SettingsGroupTitle help={help} title={title} />
         {description ? (
           <p className="max-w-settings-page-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground">
@@ -86,6 +91,8 @@ function SettingsGroupHeader({
   );
 }
 
-function groupHelpLabel(title: ReactNode) {
-  return typeof title === "string" ? `About ${title.toLowerCase()}` : "More information";
+function groupHelpLabel(title: ReactNode, locale: Locale = getLocale()) {
+  return typeof title === "string"
+    ? m.settings_forms_about_value({ value: String(title.toLowerCase()) }, { locale })
+    : m.settings_forms_more_information({}, { locale });
 }

@@ -35,3 +35,12 @@ func WithMoveFixtureRuntime(
 		d.observeTerminal = observe
 	}
 }
+
+// MoveFixturePromptIdle checks prompt admission after a monitor wake.
+// The final transcript and badge can appear before the prompt pump releases its slot.
+func (d *Daemon) MoveFixturePromptIdle(sessionID string) bool {
+	d.mu.Lock()
+	reader, ok := d.sessions.(sessionPromptStateReader)
+	d.mu.Unlock()
+	return ok && !reader.IsPrompting(sessionID)
+}

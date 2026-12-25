@@ -1,0 +1,60 @@
+---
+title: "compozy session reparent"
+description: "Mover uma sessão de primeiro nível para dentro de outra ou devolvê-la ao primeiro nível"
+---
+
+## compozy session reparent
+
+Mover uma sessão de primeiro nível para dentro de outra ou devolvê-la ao primeiro nível
+
+### Sinopse
+
+Adote uma sessão sem pai como filha de outra sessão do usuário no mesmo workspace e perfil. Também é possível devolver uma sessão adotada ao primeiro nível. Com --top-level, um worker criado e parado passa a ser uma sessão normal do usuário. O TTL, a parada automática pelo pai, a reativação do criador, o orçamento e as restrições herdadas terminam. Subagentes e sessões continuadas ou derivadas mantêm sua linhagem.
+
+```
+compozy session reparent <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Colocar uma sessão de primeiro nível dentro de outra
+  compozy session reparent sess_child --parent sess_parent
+
+  # Devolver uma sessão adotada ao primeiro nível ou assumir um worker parado
+  compozy session reparent sess_child --top-level
+```
+
+### Opções
+
+```
+  -h, --help            ajuda para reparent
+      --parent string   ID da sessão pai que receberá esta sessão como filha
+      --top-level       Mover uma sessão filha adotada ou um worker parado para o primeiro nível
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session reparent <id> -o json
+```

@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   createExtensionInputDraft,
   prepareExtensionInputs,
@@ -871,7 +872,9 @@ describe("Marketplace page and cards", () => {
     await screen.findByTestId("marketplace-stale");
     const retry = screen.getByRole("button", { name: "Retry" });
     await userEvent.click(retry);
-    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("Feed timed out"));
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith("Feed timed out", expect.anything())
+    );
     await waitFor(() => expect(retry).toBeEnabled());
     await userEvent.click(retry);
     await waitFor(() => expect(retries).toBe(2));
@@ -1345,7 +1348,7 @@ describe("Marketplace page and cards", () => {
       await waitFor(() =>
         expect(screen.getByTestId("marketplace-installed-update-two")).toBeEnabled()
       );
-      expect(mocks.toast).toHaveBeenCalledWith("two: artifact unavailable");
+      expect(mocks.toast).toHaveBeenCalledWith("two: artifact unavailable", expect.anything());
       expect(mocks.toast).toHaveBeenCalledWith("1 of 2 updated");
     }
   );
@@ -1481,6 +1484,50 @@ describe("Marketplace page and cards", () => {
     expect(await screen.findByTestId("marketplace-installed-card-Alpha")).toBeVisible();
     expect(screen.queryByTestId("marketplace-installed-card-Zulu")).not.toBeInTheDocument();
   });
+  it("Should search translated bundled descriptions and preserve local extension text", async () => {
+    const previous = getLocalePreference();
+    const entry = {
+      ...extensionFixtures[0]!,
+      marketplace: null,
+      origin: null,
+      workspace_id: undefined,
+    };
+    extensions = [
+      {
+        ...entry,
+        name: "swarm",
+        source: "bundled",
+        dev: false,
+        description: "Coordinate named member sessions around one objective.",
+      },
+      { ...entry, name: "spec-cycle", source: "git", description: "Custom review process" },
+    ];
+    const view = setup(undefined, "/marketplace/installed");
+    const swarm = await screen.findByTestId("marketplace-installed-card-swarm");
+    expect(swarm).toHaveTextContent("Coordinate named member sessions around one objective.");
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(swarm).toHaveTextContent("objetivo comum");
+      expect(screen.getByTestId("marketplace-installed-card-spec-cycle")).toHaveTextContent(
+        "Custom review process"
+      );
+      await act(async () => {
+        await view.router.navigate({
+          to: "/marketplace/installed",
+          search: { q: "objetivo comum" },
+        });
+      });
+      expect(await screen.findByTestId("marketplace-installed-card-swarm")).toBeVisible();
+      expect(screen.queryByTestId("marketplace-installed-card-spec-cycle")).not.toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should distinguish Installed empties from filtered inventory", async () => {
     const view = setup(undefined, "/marketplace/installed");
     expect(await screen.findByText("No extensions installed yet")).toBeVisible();
@@ -1938,7 +1985,7 @@ describe("Extension source installation", () => {
       [
         "installed_elsewhere",
         { state: "installed_elsewhere", installed_version: "0.3.0" },
-        "Another profile or workspace uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
+        "Another profile or project uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
       ],
       [
         "source too old",
@@ -2128,11 +2175,15 @@ describe("Marketplace extension MCP controls", () => {
         installed
       />
     );
-    await screen.findByRole("button", { name: "Edit configuration" });
+    const edit = await screen.findByRole("button", { name: "Edit configuration" });
     expect(screen.getByTestId("marketplace-extension-server-status-github")).toHaveTextContent(
       "Needs configuration"
     );
     expect(screen.queryByRole("button", { name: "Authorize" })).not.toBeInTheDocument();
+    // The action that repairs the server comes before the operator facts, also with the keyboard.
+    expect(
+      edit.compareDocumentPosition(screen.getByRole("button", { name: "Technical details" }))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("Should authorize the extension owner and refresh Installed after callback confirmation", async () => {
@@ -2867,6 +2918,29 @@ describe("Category browse and row actions", () => {
       "From Claude plugins"
     );
   });
+
+  // Portuguese contracts the article into the preposition, so the built-in source has its sentence.
+  it("Should attribute a catalog entry in the grammar of each language", async () => {
+    const previous = getLocalePreference();
+    server.use(
+      http.get("*/api/marketplace/entries/:entryId", () =>
+        HttpResponse.json(marketplaceCatalogDetailFixture(entry.entry_id)!)
+      )
+    );
+    setup(undefined, `/marketplace/${entry.entry_id}?source=compozy-catalog`);
+    const source = await screen.findByTestId("marketplace-detail-source");
+    expect(source).toHaveTextContent("From CompozyOS catalog");
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(source).toHaveTextContent("Do catálogo do CompozyOS");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
 });
 
 // Invariant: only the exact successfully checked draft can register a source; collisions use daemon metadata.
@@ -3050,6 +3124,38 @@ describe("Marketplace source settings", () => {
     expect(
       within(row).queryByTestId("settings-page-marketplace-source-preset-off")
     ).not.toBeInTheDocument();
+  });
+
+  it("Should name the cause of a source failure that the user can correct", async () => {
+    server.use(
+      http.get("*/api/marketplace/sources", () =>
+        HttpResponse.json({
+          sources: [
+            {
+              name: "team",
+              source: "git+https://git.example/acme/team",
+              kind: "custom",
+              enabled: true,
+              state: "degraded",
+              plugins: 0,
+              installable: 0,
+              stability: "experimental",
+              error: "source_unreachable: authentication_required",
+              error_class: "authentication_required",
+              diagnostics: [],
+            },
+          ],
+        })
+      )
+    );
+    setup(<SettingsMarketplaceSourcesSection onAdd={() => {}} />);
+    const row = await screen.findByTestId("settings-page-marketplace-source-team");
+    await userEvent.click(
+      within(row).getByTestId("settings-page-marketplace-source-team-disclosure")
+    );
+    expect(
+      within(row).getByTestId("settings-page-marketplace-source-team-sentence")
+    ).toHaveTextContent("This repository requires a sign-in or does not exist.");
   });
 
   it("Should show cached counts and diagnostics, then remove only after explicit confirmation", async () => {

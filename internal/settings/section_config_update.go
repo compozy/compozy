@@ -32,6 +32,8 @@ func (s *service) updateConfigBackedSection(
 		return s.updateAttentionSection(ctx, req)
 	case SectionProviderUsage:
 		return s.updateProviderUsageSection(ctx, req)
+	case SectionProviderAdapters:
+		return s.updateProviderAdaptersSection(ctx, req)
 	case SectionShell:
 		return s.updateShellSection(ctx, req)
 	case SectionObservability:
@@ -94,10 +96,30 @@ func (s *service) updateGeneralSection(
 	desired.Daemon.ReloadTimeouts = normalizeDaemonReloadTimeouts(desired.Daemon.ReloadTimeouts)
 	if desired.Terminal == (compozyconfig.TerminalConfig{}) {
 		desired.Terminal = cfg.Terminal
+	} else {
+		if desired.PreserveTerminalAppearance {
+			desired.Terminal.Appearance = cfg.Terminal.Appearance
+		}
+		if desired.PreserveTerminalAgentIdleTTL {
+			desired.Terminal.AgentIdleTTL = cfg.Terminal.AgentIdleTTL
+		}
+	}
+	if desired.Browser != nil {
+		b := *desired.Browser
+		if desired.PreserveIdleTabTimeout {
+			b.IdleTabTimeout = cfg.Browser.IdleTabTimeout
+		}
+		if desired.PreserveFinishedTabTimeout {
+			b.FinishedTabTimeout = cfg.Browser.FinishedTabTimeout
+		}
+		if desired.PreserveHumanControlTimeout {
+			b.HumanControlTimeout = cfg.Browser.HumanControlTimeout
+		}
+		desired.Browser = &b
 	}
 	changed := diffGeneralSettings(&cfg, desired)
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
-		return applyGeneralSettings(editor, desired)
+		return applyGeneralSettings(editor, desired, changed)
 	})
 }
 
@@ -153,6 +175,10 @@ func (s *service) updateShellSection(
 		desired.Sessions.Computers = cfg.Shell.Sessions.Computers
 		desired.Sessions.ComputersExplicit = cfg.Shell.Sessions.ComputersExplicit
 	}
+	if !desired.Sessions.AlwaysOnExplicit {
+		desired.Sessions.AlwaysOn = cfg.Shell.Sessions.AlwaysOn
+		desired.Sessions.AlwaysOnExplicit = cfg.Shell.Sessions.AlwaysOnExplicit
+	}
 	if !desired.Appearance.UIFontExplicit {
 		desired.Appearance.UIFont = cfg.Shell.Appearance.UIFont
 	}
@@ -204,9 +230,21 @@ func (s *service) updateObservabilitySection(
 		)
 	}
 	changed := diffObservabilitySettings(cfg.Observability, *req.Observability)
-	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
-		return applyObservabilitySettings(editor, *req.Observability)
-	})
+	result, err := s.updateConfigSection(
+		ctx,
+		req.Section,
+		changed,
+		target,
+		func(editor *compozyconfig.OverlayEditor) error {
+			return applyObservabilitySettings(editor, *req.Observability, changed)
+		},
+	)
+	if err == nil && slices.ContainsFunc(changed, func(path string) bool {
+		return strings.HasPrefix(path, observabilityTranscriptsPrefix)
+	}) {
+		result.Warnings = append(result.Warnings, observabilityTranscriptsWarning)
+	}
+	return result, err
 }
 
 func (s *service) updateHooksExtensionsSection(

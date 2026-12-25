@@ -84,11 +84,16 @@ export const KeyboardDivider: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const divider = canvas.getByLabelText("Image comparison divider");
+    const trackWidth = () => divider.closest('[data-slot="slider"]')!.getBoundingClientRect().width;
+    const width = trackWidth();
     await expect(divider).toHaveAttribute("aria-valuetext", "Showing 40% of the earlier image");
     divider.focus();
     await userEvent.keyboard("{End}");
     await expect(divider).toHaveAttribute("aria-valuetext", "Showing 100% of the earlier image");
     await userEvent.click(canvas.getByRole("button", { name: "Center comparison divider" }));
     await expect(divider).toHaveAttribute("aria-valuetext", "Showing 50% of the earlier image");
+    // The reset button is absent at the center, and the track keeps its length.
+    await expect(canvas.queryByRole("button", { name: "Center comparison divider" })).toBeNull();
+    await expect(trackWidth()).toBe(width);
   },
 };

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { FileDiff, GitBranch, GitFork, Info } from "@compozy/ui/icons";
 import type { FormEvent } from "react";
 
@@ -24,12 +27,20 @@ import { SessionForkAgentField } from "./session-fork-agent-field";
 
 export type { SessionForkCodeSource };
 
-const CODE_SOURCE_TEXT: Record<SessionForkCodeSource, string> = {
-  bundle: "Code: changes as of the move",
-  retained_matching: "Code: changes as of the move",
-  retained_changed: "Code: current checkout (changed after the move)",
-  branch_tip: "Code: branch tip only. Uncommitted changes are not available.",
-};
+const CODE_SOURCE_TEXT = (locale: Locale): Record<SessionForkCodeSource, string> => ({
+  get bundle() {
+    return m.session_dialogs_code_changes_as_of_the_move({}, { locale });
+  },
+  get retained_matching() {
+    return m.session_dialogs_code_changes_as_of_the_move({}, { locale });
+  },
+  get retained_changed() {
+    return m.session_dialogs_code_current_checkout_changed_after_the_move({}, { locale });
+  },
+  get branch_tip() {
+    return m.session_dialogs_code_branch_tip_only_uncommitted_changes_are_not({}, { locale });
+  },
+});
 
 /** The fork of a session that moved to another computer. */
 export interface SessionForkMovedCopy {
@@ -66,10 +77,14 @@ export interface SessionForkDialogViewProps {
 }
 
 function MovedCopyLines({ moved }: { moved: SessionForkMovedCopy }) {
+  const locale = useLocale();
+
   return (
     <>
       <Field>
-        <FieldLabel id="session-fork-branch-label">Branch</FieldLabel>
+        <FieldLabel id="session-fork-branch-label">
+          {m.session_dialogs_branch({}, { locale })}
+        </FieldLabel>
         <div
           aria-labelledby="session-fork-branch-label"
           className="flex min-h-input min-w-0 items-center gap-2 rounded-md border border-line-soft px-2.5 text-form-input"
@@ -78,7 +93,9 @@ function MovedCopyLines({ moved }: { moved: SessionForkMovedCopy }) {
         >
           <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <span className="min-w-0 truncate font-mono text-mono-id text-fg">{moved.branch}</span>
-          <span className="ms-auto shrink-0 text-eyebrow text-faint">New</span>
+          <span className="ms-auto shrink-0 text-eyebrow text-faint">
+            {m.session_dialogs_new({}, { locale })}
+          </span>
         </div>
       </Field>
       <p
@@ -87,15 +104,22 @@ function MovedCopyLines({ moved }: { moved: SessionForkMovedCopy }) {
         data-testid="session-fork-code-source"
       >
         <FileDiff aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
-        <span>{CODE_SOURCE_TEXT[moved.codeSource]}</span>
+        <span>{CODE_SOURCE_TEXT(locale)[moved.codeSource]}</span>
       </p>
       <Alert data-testid="session-fork-diverge" role="note" variant="neutral">
         <Info aria-hidden="true" />
         <AlertDescription className="flex flex-col gap-1">
-          {moved.waiting ? <span>The move to {moved.targetName} has not finished.</span> : null}
+          {moved.waiting ? (
+            <span>
+              {m.session_dialogs_the_move_to({}, { locale })} {moved.targetName}{" "}
+              {m.session_dialogs_has_not_finished({}, { locale })}
+            </span>
+          ) : null}
           <span>
-            This creates a separate session on {moved.sourceName}. The session on {moved.targetName}{" "}
-            keeps going. The two can diverge.
+            {m.session_dialogs_this_creates_a_separate_session_on({}, { locale })}{" "}
+            {moved.sourceName}
+            {m.session_dialogs_the_session_on({}, { locale })} {moved.targetName}{" "}
+            {m.session_dialogs_keeps_going_the_two_can_diverge({}, { locale })}
           </span>
         </AlertDescription>
       </Alert>
@@ -126,6 +150,8 @@ export function SessionForkDialogView({
   sourceTitle,
   moved = null,
 }: SessionForkDialogViewProps) {
+  const locale = useLocale();
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSubmit();
@@ -141,11 +167,11 @@ export function SessionForkDialogView({
         unframed
       >
         <EntityDialogHeader
-          description="Start a second session with the same agent and this conversation. This session stays unchanged."
-          eyebrow="Operate · Session"
+          description={m.session_dialogs_start_a_second_session_with_the_same_agent({}, { locale })}
+          eyebrow={m.session_dialogs_operate_session({}, { locale })}
           icon={GitFork}
           onClose={() => onOpenChange(false)}
-          title="Fork session"
+          title={m.session_dialogs_fork_session({}, { locale })}
         />
 
         <form className="contents" onSubmit={handleSubmit}>
@@ -175,7 +201,7 @@ export function SessionForkDialogView({
                 role="status"
               >
                 <Spinner aria-hidden="true" className="size-3" />
-                Starting the new session…
+                {m.session_dialogs_starting_the_new_session({}, { locale })}
               </p>
             ) : null}
           </EntityDialogBody>
@@ -183,16 +209,21 @@ export function SessionForkDialogView({
           <EntityDialogFooter
             cancelTestId="session-fork-cancel"
             // After a fence conflict nothing here can succeed; the way on is to reopen.
-            cancelLabel={fenceConflict ? "Close" : "Cancel"}
+            cancelLabel={
+              fenceConflict
+                ? m.session_dialogs_close({}, { locale })
+                : m.session_dialogs_cancel({}, { locale })
+            }
             hint={
               <span className="truncate" data-testid="session-fork-source-note">
-                From <b className="font-medium text-fg">{sourceTitle}</b>
+                {m.session_dialogs_from({}, { locale })}{" "}
+                <b className="font-medium text-fg">{sourceTitle}</b>
               </span>
             }
             isSaving={isSubmitting}
             onCancel={() => onOpenChange(false)}
             primaryDisabled={!canSubmit}
-            primaryLabel="Fork session"
+            primaryLabel={m.session_dialogs_fork_session({}, { locale })}
             primaryTestId="session-fork-submit"
             primaryType="submit"
           />

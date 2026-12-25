@@ -1,0 +1,44 @@
+---
+title: "Atalhos globais"
+description: "Use o shell do app desktop para abrir o CompozyOS ou executar um comando de qualquer lugar."
+---
+
+O app desktop pode registrar um atalho global por comando para uso fora do CompozyOS. Por padrão, `meta+shift+Space` aciona `palette.summon.global`. Esse comando restaura a janela do CompozyOS e dá foco a ela com a paleta aberta.
+
+## Configure um atalho
+
+Acesse Configurações → Atalhos ou atualize o mapa do daemon pela CLI.
+
+```bash
+compozy cmd-palette bind session.new meta+shift+KeyN --global --workspace acme
+compozy cmd-palette unbind session.new --global --workspace acme
+```
+
+Antes de adicionar `--overwrite`, verifique qual comando já usa a combinação de teclas em conflito. O daemon transfere o atalho em uma única operação atômica.
+
+A configuração equivalente é a seguinte.
+
+```toml
+[window_manager.global_shortcuts]
+"palette.summon.global" = "meta+shift+Space"
+"session.new" = "meta+shift+KeyN"
+```
+
+Consulte [Atalhos de teclado](/docs/configuration/shortcuts/) para conhecer a sintaxe das combinações e os atalhos do app.
+
+## Estados de registro
+
+O daemon salva o mapa solicitado. Cada shell em execução informa quais atalhos registrou naquele computador.
+
+- **Ativo** — o shell confirmou o atalho.
+- **Capturado** — outro aplicativo usa o atalho solicitado. Se o comando tinha um atalho funcional, o CompozyOS o restaura e exibe.
+- **Permissão necessária** — o macOS bloqueou o registro por falta da permissão de Acessibilidade. Selecione **Abrir Ajustes do Sistema** no aviso, conceda acesso e volte para tentar novamente.
+- **Sem suporte** — o Electron não consegue converter ou registrar essa combinação.
+
+Ao sair, o app libera todos os atalhos registrados. Ao reabrir, lê o mapa solicitado, registra os atalhos de novo e atualiza o status. As Configurações mostram o registro informado pelo shell do perfil atual. Clientes HTTP/UDS podem selecioná-lo com `client_id` e `client_profile` em `GET /api/settings/window-manager` e na resposta correspondente de PATCH. `client_profile` identifica o perfil do shell. `scope` e `workspace_id` continuam a selecionar a configuração em edição.
+
+## Modo navegador
+
+O app web servido pelo daemon aceita atalhos internos como `meta+KeyK`. Uma aba do navegador não pode registrar atalhos para o sistema inteiro. A seção global permanece visível e desativada nas Configurações com o motivo **requer o app desktop**.
+
+O gravador salva os códigos físicos das teclas. Em layouts diferentes de QWERTY, a legenda impressa pode divergir da tecla que ativa o atalho.

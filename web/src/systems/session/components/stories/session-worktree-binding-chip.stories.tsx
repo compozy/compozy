@@ -4,6 +4,7 @@ import { fn } from "storybook/test";
 import { StorySurface } from "@/storybook/story-layout";
 import {
   worktreeMissingFixture,
+  worktreePendingFixture,
   worktreeReadyDirtyRunningFixture,
 } from "@/systems/workspace/mocks";
 
@@ -43,6 +44,26 @@ export const Bound: Story = {
 /** VC-17 — the binding no longer resolves, so the chip offers the resolution. */
 export const MissingWithResolve: Story = {
   args: {
+    worktree: worktreeMissingFixture,
+    worktreeId: worktreeMissingFixture.id,
+    onResolve: fn(),
+  },
+};
+
+/** Session head form: a pending worktree keeps its warning and opens the worktree context. */
+export const CompactPending: Story = {
+  args: {
+    compact: true,
+    worktree: worktreePendingFixture,
+    worktreeId: worktreePendingFixture.id,
+    onOpenContext: fn(),
+  },
+};
+
+/** Session head form: a missing worktree keeps its warning and opens the resolution. */
+export const CompactMissing: Story = {
+  args: {
+    compact: true,
     worktree: worktreeMissingFixture,
     worktreeId: worktreeMissingFixture.id,
     onResolve: fn(),

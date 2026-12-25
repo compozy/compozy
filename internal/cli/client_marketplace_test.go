@@ -129,3 +129,23 @@ func TestUnixSocketClientMarketplaceMethods(t *testing.T) {
 		}
 	})
 }
+
+func TestMarketplaceReadScopeLanguage(t *testing.T) {
+	t.Run("Should preserve profile and scope flag names in a marketplace error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := (MarketplaceReadScope{Scope: "user", Profile: "active"}).queryValues()
+		assertErrorContains(t, err, "--profile requires --scope profile")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "--profile exige --scope profile") {
+			t.Fatalf("profile error = %q", got)
+		}
+	})
+
+	t.Run("Should retain the user scope alias on the wire", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		values, err := (MarketplaceReadScope{Scope: "user"}).queryValues()
+		if err != nil || values.Get("scope") != contract.MarketplaceScopeGlobal {
+			t.Fatalf("user query = %v, %v", values, err)
+		}
+	})
+}

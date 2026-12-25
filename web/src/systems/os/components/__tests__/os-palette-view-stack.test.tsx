@@ -42,7 +42,8 @@ describe("OsPaletteViewStack profiles integration", () => {
       header: null,
       empty: <span>No profiles</span>,
       note: null,
-      backHint: "Profiles",
+      awaitingRows: false,
+      backHint: "back",
       resetKey: "profiles",
       onEmptyQueryBackspace: () => false,
     });
@@ -63,7 +64,8 @@ describe("OsPaletteViewStack profiles integration", () => {
 
     expect(screen.getByPlaceholderText("Switch profile…")).toBeVisible();
     expect(screen.getByTestId("os-palette-footer")).toHaveTextContent("switch");
-    expect(paletteViewDefinition("profiles")).toMatchObject({
+    expect(paletteViewDefinition("profiles", "pt-BR")?.title).toBe("Perfis");
+    expect(paletteViewDefinition("profiles", "en")).toMatchObject({
       placeholder: "Switch profile…",
       enterHint: "switch",
       description: "Switch, create, and manage profiles",

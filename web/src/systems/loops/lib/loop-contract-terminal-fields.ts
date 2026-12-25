@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { effectsField } from "./loop-node-lifecycle-fields";
 import type { EffectsFieldSpec } from "./loop-node-schema-types";
 
@@ -11,5 +13,5 @@ export const LOOP_TERMINAL_REACTIONS: EffectsFieldSpec[] = [
   effectsField("on_canceled", "on_canceled", ["on_canceled"]),
 ];
 
-export const LOOP_TERMINAL_REACTIONS_HINT =
-  "Each trigger is a plain effect list firing exactly once per run on the resulting outcome. Cancellation does not suppress terminal reactions.";
+export const LOOP_TERMINAL_REACTIONS_HINT = (locale = getLocale()) =>
+  m.loops_each_trigger_is_a_plain_effect_list_firing({}, { locale });

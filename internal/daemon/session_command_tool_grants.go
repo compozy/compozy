@@ -23,7 +23,7 @@ func (s *sessionCommandService) PlanPromptToolGrants(
 		}) {
 		return plan, nil
 	}
-	_, candidates, err := s.project(ctx, info, agent)
+	candidates, err := s.invokedCommandSkills(ctx, info, agent, invocations)
 	if err != nil {
 		return plan, err
 	}

@@ -340,7 +340,7 @@ func prepareRuntimeLayout(t testing.TB, opts *RuntimeHarnessOptions) runtimeLayo
 		if originalMutate != nil {
 			originalMutate(cfg)
 		}
-		if len(opts.MockAgents) > 0 {
+		if len(opts.MockAgents) > 0 || usesMockAgentProvider(cfg) {
 			ensureMockAgentProviderConfig(t, cfg)
 		}
 	}

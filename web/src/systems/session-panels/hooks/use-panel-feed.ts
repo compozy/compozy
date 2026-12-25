@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useVirtualList, type VirtualListController } from "@compozy/ui";
 import { useReducedMotionConfig } from "motion/react";
 import { useEffect, useRef, useState } from "react";
@@ -65,6 +66,7 @@ export function usePanelFeed(
   // The overflow test reads the virtualizer's measured viewport, a mutable instance field that a
   // compiled reader would keep from its first render.
   "use no memo";
+  const locale = useLocale();
 
   const blockId = block.id ?? "";
   const items = block.items ?? [];
@@ -83,7 +85,7 @@ export function usePanelFeed(
   const earlier = usePanelFeedEarlier(feedWindow, send);
 
   const unreadFrom = feedUnreadFrom(block.unread_from, readThrough);
-  const rows = feedRows(items, unreadFrom, nowMs);
+  const rows = feedRows(items, unreadFrom, nowMs, locale);
   const [initialScroll] = useState(() => {
     const unread = rows.find(row => row.unread);
     return unread ? { key: unread.key, align: "start" as const } : ("end" as const);

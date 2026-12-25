@@ -4,9 +4,9 @@ area: ET
 title: Navigate nested command palette views
 persona: Bruno
 journey: J-operate-desktop-shell
-expected: A root palette entry under Views pushes that view — the query clears, a breadcrumb names the path, and only the view's own results list. Backspace edits the query while it has text and pops exactly one level once it is empty. Escape closes the whole palette regardless of depth, and reopening starts at the root with no stale path. A pushed view with nothing to list says so in place instead of falling back to root results.
+expected: A root palette entry under Views pushes that view — the query clears, a breadcrumb names the path (the Sessions view has a back button instead), and only the view's own results list. Backspace edits the query while it has text and pops exactly one level once it is empty (in the Sessions view, it first removes the last filter chip). Escape closes the whole palette regardless of depth, and reopening starts at the root with no stale path. A pushed view with nothing to list says so in place instead of falling back to root results.
 entry_points: web desktop keyboard; command palette Views group; ⌘E; new-tab destination mode (new tab → ⌘K)
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -43,10 +43,14 @@ Walk (task_11 plan — stack semantics across all four kinds):
    view's results list; push a Detail from a row, then a Form — identical chrome at every level.
 2. ⌫ with text edits the query; ⌫ on empty pops exactly one level with the parent's query, chips,
    and selection intact; Esc closes the whole stack from any depth; reopen starts at root.
+   In the Sessions view, add two filters first: each ⌫ in the empty field removes one chip, and the next one pops.
+   The back button ("Back to commands") also pops. "Show all results in Sessions" at the root pushes the view with the text.
 3. Drive the stack past depth 3 — the breadcrumb keeps ≤ 3 slots, left-truncating.
-4. Open a Grid view — ←→↑↓ navigate tiles without breaking the Esc/⌫ ladder.
+4. Open a Grid view — ↓ enters the tiles, ←→↑↓ navigate them, and ↑ in the first row returns to the
+   field, without breaking the Esc/⌫ ladder.
 5. Disable the owning extension while its view is open — the frame renders "This view isn't available"
-   naming the extension; popping still works.
+   naming the extension; popping still works. Enable it again and press **Retry**: the view opens and
+   the field has the focus. A view that stopped after three misses has no **Retry**.
 6. Set a new-tab destination intent with a stack present — the stack resets (mutual exclusion);
    zero eligible destinations render the honest empty state and Esc clears the intent.
 7. While a programmable view is on the stack, force a patch-revision gap and one acknowledged
@@ -72,9 +76,19 @@ foreign client and isolates view sessions across extension restarts. This is
 backend ownership evidence, not a new visual keyboard walkthrough. See
 [PR 691 CI remediation](../reports/2026-10-05-pr-691-ci.md).
 
+QA impact 2026-12-23 (session search): step 2 has a new part for the Sessions view. It is not walked, so the status
+returns to `untested`.
+
 ### Narrow extension views
 
 Open a list with item details at 360px, then widen the window. Verify the detail moves from below
 the list to its side. Select another item with the keyboard and reach its metadata and actions by
 touch. Check empty results, loading, long errors, form validation and the grid selection outline.
 Verify the footer wraps and the search field still takes focus after Backspace.
+
+QA impact 2026-12-24 (web sweep): in a view with more rows than the palette shows, hold ↓ and then ↑.
+The selected row is completely visible at each step, also with many rows. Scroll with the wheel until a
+row is partly hidden and move the pointer onto it: the row is selected and the list stays still.
+
+QA impact 2026-12-25: not walked. Steps 4 and 5 are changed. Each pushed view names ⌫ as **back** in the
+footer, also the Profiles view.

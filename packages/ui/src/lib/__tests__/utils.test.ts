@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { TOKENS_CSS } from "../../__tests__/token-source";
 import { fontSizeClasses, radiusScale, sizingScale } from "../font-size-classes.generated";
+import { foldSearchText, searchTextIncludes } from "../search-text";
 import { cn } from "../utils";
 
 describe("cn", () => {
@@ -52,7 +54,32 @@ describe("cn", () => {
     expect(kept).toEqual([]);
   });
 
+  it("Should let a caller's duration replace any named motion tier", () => {
+    const tiers = Array.from(
+      TOKENS_CSS.matchAll(/--transition-duration-([a-z-]+)\s*:/g),
+      m => m[1]
+    );
+    expect(tiers.length).toBeGreaterThan(0);
+    const kept = tiers.filter(tier => cn(`duration-${tier}`, "duration-0") !== "duration-0");
+    expect(kept).toEqual([]);
+  });
+
   it("Should keep a font-family utility beside a font-weight utility", () => {
     expect(cn("font-sans font-semibold").split(" ")).toEqual(["font-sans", "font-semibold"]);
+  });
+});
+
+describe("foldSearchText", () => {
+  it("Should compare text without case, accents or the form of a final sigma", () => {
+    expect(foldSearchText("Gestão de ORÇAMENTO")).toBe("gestao de orcamento");
+    expect(foldSearchText("Gesta\u0303o")).toBe("gestao");
+    expect(foldSearchText("İSTANBUL")).toBe("istanbul");
+    expect(foldSearchText("ΟΔΟΣ")).toBe(foldSearchText("οδοσ"));
+    expect(searchTextIncludes("Gestão de ORÇAMENTO", foldSearchText("orçamento"))).toBe(true);
+    expect(searchTextIncludes("Gestão", foldSearchText("orçamento"))).toBe(false);
+  });
+
+  it("Should keep a mark that spells a different letter", () => {
+    expect(foldSearchText("ガ")).not.toBe(foldSearchText("カ"));
   });
 });

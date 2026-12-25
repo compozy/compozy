@@ -1,6 +1,7 @@
 import { isDeliberateTerminalTool } from "./session-terminal-tools";
 import type { NormalizedSessionTranscriptEntry, SessionTranscriptSearchMatch } from "../types";
 import type { SessionSequenceRange } from "./session-navigation";
+import { createThreadStableValue, sameEntries } from "./thread-stable-value";
 
 /*
  * The loaded transcript as navigation sees it: entries by start sequence, the
@@ -62,38 +63,66 @@ function partsEarliestAt(parts: readonly unknown[]): number | null {
   return earliest;
 }
 
+interface PartsSequenceMeta {
+  at: number | null;
+  turnId: string | undefined;
+}
+
+const sequenceMetaByParts = new WeakMap<readonly unknown[], PartsSequenceMeta>();
+const sequenceIndexByEntries = new WeakMap<
+  readonly NormalizedSessionTranscriptEntry[],
+  SessionSequenceIndex
+>();
+
+function sequenceMetaForParts(parts: readonly unknown[]): PartsSequenceMeta {
+  const cached = sequenceMetaByParts.get(parts);
+  if (cached) return cached;
+  const meta: PartsSequenceMeta = {
+    at: partsEarliestAt(parts),
+    turnId: partTurnId(parts),
+  };
+  sequenceMetaByParts.set(parts, meta);
+  return meta;
+}
+
 /**
  * The loaded transcript pages as a sequence index. Pure over the cache data;
- * the host recomputes it when the pages change.
+ * cached per immutable entries array and per entry parts array so scroll/resize
+ * renders and single-chunk updates avoid rescanning historical timestamps.
  */
 export function indexTranscriptSequences(
   entries: readonly NormalizedSessionTranscriptEntry[]
 ): SessionSequenceIndex {
   if (entries.length === 0) return EMPTY_SEQUENCE_INDEX;
+  const cached = sequenceIndexByEntries.get(entries);
+  if (cached) return cached;
   const bySequence = new Map<number, SessionSequenceEntry>();
   const sequenceOfMessage = new Map<string, number>();
   const indexed: SessionSequenceEntry[] = [];
   for (const entry of entries) {
     const parts: readonly unknown[] = entry.message.parts ?? [];
+    const meta = sequenceMetaForParts(parts);
     const item: SessionSequenceEntry = {
-      at: partsEarliestAt(parts),
+      at: meta.at,
       messageId: entry.message.id,
       parts,
       role: entry.message.role,
       sequence: entry.start_sequence,
-      turnId: partTurnId(parts) ?? entry.message.id,
+      turnId: meta.turnId ?? entry.message.id,
     };
     indexed.push(item);
     bySequence.set(item.sequence, item);
     sequenceOfMessage.set(item.messageId, item.sequence);
   }
   indexed.sort((a, b) => a.sequence - b.sequence);
-  return {
+  const index: SessionSequenceIndex = {
     bySequence,
     entries: indexed,
     range: { from: indexed[0]!.sequence, to: indexed[indexed.length - 1]!.sequence },
     sequenceOfMessage,
   };
+  sequenceIndexByEntries.set(entries, index);
+  return index;
 }
 
 export type SessionFindMatchPartKind = "text" | "reasoning" | "tool" | "data" | "file" | "other";
@@ -156,7 +185,13 @@ export function findMatchSource(
   };
 }
 
-/** Matches behind each turn's fold, by the daemon's `turn_id`, over the loaded entries. */
+const NO_FOLD_MATCHES: ReadonlyMap<string, number> = new Map();
+const stableFoldMatches = createThreadStableValue<ReadonlyMap<string, number>>(sameEntries);
+
+/**
+ * Matches behind each turn's fold, by the daemon's `turn_id`, over the loaded entries. A stream
+ * delta that changes no count returns the same map, so the rows that read it stay asleep.
+ */
 export function findMatchesInsideFolds(
   matches: readonly SessionTranscriptSearchMatch[],
   index: SessionSequenceIndex
@@ -167,7 +202,7 @@ export function findMatchesInsideFolds(
     if (!source?.insideFold) continue;
     counts.set(match.turn_id, (counts.get(match.turn_id) ?? 0) + 1);
   }
-  return counts;
+  return counts.size === 0 ? NO_FOLD_MATCHES : stableFoldMatches(matches, counts);
 }
 
 /**

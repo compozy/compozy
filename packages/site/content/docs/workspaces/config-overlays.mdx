@@ -50,9 +50,6 @@ provider = "claude"
 [permissions]
 mode = "approve-reads"
 
-[limits]
-max_concurrent_agents = 12
-
 [skills]
 disabled_skills = ["public-cloud-deploy"]
 
@@ -179,9 +176,6 @@ provider = "codex"
 [permissions]
 mode = "approve-all"
 
-[limits]
-max_concurrent_agents = 20
-
 [skills]
 disabled_skills = ["legacy-notes"]
 ```
@@ -202,13 +196,12 @@ disabled_skills = ["deploy-production", "legacy-notes"]
 
 Effective result for the workspace:
 
-| Setting                        | Final value                             | Why                                             |
-| ------------------------------ | --------------------------------------- | ----------------------------------------------- |
-| `defaults.agent`               | `reviewer`                              | Workspace scalar replaces global scalar.        |
-| `defaults.provider`            | `codex`                                 | Workspace omitted it, so global remains.        |
-| `permissions.mode`             | `approve-reads`                         | Workspace scalar replaces global scalar.        |
-| `limits.max_concurrent_agents` | `20`                                    | Workspace omitted the table, so global remains. |
-| `skills.disabled_skills`       | `["deploy-production", "legacy-notes"]` | Workspace slice replaces the global slice.      |
+| Setting                  | Final value                             | Why                                        |
+| ------------------------ | --------------------------------------- | ------------------------------------------ |
+| `defaults.agent`         | `reviewer`                              | Workspace scalar replaces global scalar.   |
+| `defaults.provider`      | `codex`                                 | Workspace omitted it, so global remains.   |
+| `permissions.mode`       | `approve-reads`                         | Workspace scalar replaces global scalar.   |
+| `skills.disabled_skills` | `["deploy-production", "legacy-notes"]` | Workspace slice replaces the global slice. |
 
 `defaults.model` and `defaults.reasoning_effort` follow `defaults.provider`: a layer that sets a
 different `defaults.provider` drops the model and reasoning inherited from lower layers, so a model
@@ -217,16 +210,18 @@ chosen for one provider never reaches another. A layer that repeats the same pro
 
 ## `.env` And `COMPOZY_HOME`
 
-If a workspace root contains `.env`, CompozyOS loads it before resolving the CompozyOS home layout for that
-config load. That means a workspace can set `COMPOZY_HOME` for sessions that resolve that workspace:
+The daemon takes `COMPOZY_HOME` from its own process environment. A `COMPOZY_HOME` in the `.env` file
+of a workspace does not change the home of the daemon or of its sessions. Set the variable before you
+start the daemon, and use the same value in each shell that runs the CLI:
 
-```dotenv
-COMPOZY_HOME=/Users/you/.compozy-checkout
+```bash
+export COMPOZY_HOME="$HOME/.compozy-checkout"
+compozy daemon start
 ```
 
-Use this carefully. It changes the global config, agents, skills, sessions, logs, socket,
-and database locations for that resolved workspace config load. Most projects should prefer
-`<workspace>/.compozy/config.toml` for project-specific behavior and keep `COMPOZY_HOME` stable.
+The `compozy config` commands still read `COMPOZY_HOME` from a workspace `.env` when the shell does not
+set it. They then print a warning, because the daemon uses a different home. They ignore the file from
+v0.9.0. Use `<workspace>/.compozy/config.toml` for project-specific behavior.
 
 ## Failure Behavior
 
@@ -250,6 +245,23 @@ Other configuration decode errors and server failures retain their existing beha
 | Invalid TOML duration or type        | Loading fails during decode or validation.                                                                                                                                                                                                                                                                                                                                 |
 | Invalid MCP JSON                     | Loading fails with path context.                                                                                                                                                                                                                                                                                                                                           |
 | Invalid final config                 | Loading fails before the workspace snapshot is returned.                                                                                                                                                                                                                                                                                                                   |
+
+### One Project Does Not Stop The Others
+
+CompozyOS holds back a project with an invalid `config.toml`, `mcp.json` or `workspace.toml`, an invalid
+hook, or a skill folder that it cannot read. The daemon starts, and all other projects work.
+
+- The agents, skills, hooks and Loops that the project already published stay. A running session keeps
+  its guard hooks.
+- While its configuration is invalid, a new session in the project fails.
+- `compozy doctor` shows the project, its path and the cause. `compozy status -o json` shows the same
+  items in `config.diagnostics`, and `config.status` is `warn`.
+- CompozyOS reads the project again after you change one of its configuration files. You do not have to
+  restart the daemon.
+
+The same rule applies to one profile. CompozyOS leaves out one personal agent or skill with an invalid
+file, and it keeps the last published version of a Loop with an invalid file. An invalid
+`$COMPOZY_HOME/config.toml` still stops the daemon start, because all projects use it.
 
 ## Related Pages
 

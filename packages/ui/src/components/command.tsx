@@ -1,14 +1,42 @@
+import * as m from "@compozy/i18n/messages/ui";
+import * as controls from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
+import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, defaultFilter } from "cmdk";
 
 import { CheckIcon, SearchIcon } from "../icons";
+import { localizedLabel } from "../lib/localized-label";
+import { foldSearchText } from "../lib/search-text";
 import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog";
+import { useCommandReveal } from "./hooks/use-command-reveal";
 
-function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
+/** The ranking of cmdk, without accents: `gestao` finds `Gestão`. */
+function rankFoldedText(value: string, search: string, keywords?: string[]): number {
+  return defaultFilter(
+    foldSearchText(value),
+    foldSearchText(search),
+    keywords?.map(keyword => foldSearchText(keyword))
+  );
+}
+
+function Command({
+  className,
+  filter = rankFoldedText,
+  ref,
+  value,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive>) {
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const mergedRef = useMergedRefs(rootRef, ref);
+  useCommandReveal(rootRef, value);
   return (
     <CommandPrimitive
+      ref={mergedRef}
       data-slot="command"
+      filter={filter}
+      value={value}
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-lg bg-popover p-1.5 text-fg",
         className
@@ -19,8 +47,8 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title: providedTitle,
+  description: providedDescription,
   children,
   className,
   showCloseButton = false,
@@ -32,6 +60,12 @@ function CommandDialog({
   showCloseButton?: boolean;
   children: React.ReactNode;
 }) {
+  const locale = useLocale();
+  const title = providedTitle === undefined ? m.ui_command_palette({}, { locale }) : providedTitle;
+  const description =
+    providedDescription === undefined
+      ? m.ui_search_for_a_command_to_run({}, { locale })
+      : providedDescription;
   return (
     <Dialog {...props}>
       <DialogContent
@@ -91,10 +125,17 @@ function CommandInput({
   );
 }
 
-function CommandList({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.List>) {
+/** `label` names the listbox. cmdk ignores an `aria-label` here and falls back to an English name. */
+function CommandList({
+  className,
+  label,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive.List>) {
+  const locale = useLocale();
   return (
     <CommandPrimitive.List
       data-slot="command-list"
+      label={localizedLabel(label, controls.ui_controls_suggestions, locale)}
       className={cn(
         "no-scrollbar max-h-72 scroll-py-1 overscroll-contain overflow-x-hidden overflow-y-auto outline-none",
         className
@@ -139,6 +180,8 @@ function CommandSeparator({
 }: React.ComponentProps<typeof CommandPrimitive.Separator>) {
   return (
     <CommandPrimitive.Separator
+      // A listbox owns options and groups only, so the line stays out of the list for a reader.
+      aria-hidden="true"
       data-slot="command-separator"
       className={cn("mx-0.5 h-px bg-line-soft", className)}
       {...props}

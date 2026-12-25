@@ -14,6 +14,18 @@ func remoteHostOperations() []OperationSpec {
 	ok := func(description string, body any) ResponseSpec {
 		return ResponseSpec{Status: http.StatusOK, Description: description, Body: body}
 	}
+	pushTest := remoteHostOperation(
+		http.MethodPost,
+		contract.RemotePushTestPath,
+		"testRemotePush",
+		"Send a test notification to the phones of this account",
+		contract.RemotePushTestRequest{},
+		ok("Push service result for each phone", contract.RemotePushTestResponse{}),
+	)
+	pushTest.RequestBodyOptional = true
+	pushTest.Responses = append(pushTest.Responses, ResponseSpec{
+		Status: http.StatusBadGateway, Description: "Compozy Cloud is unreachable", Body: contract.ErrorPayload{},
+	})
 	return []OperationSpec{
 		remoteHostOperation(
 			http.MethodGet,
@@ -65,6 +77,7 @@ func remoteHostOperations() []OperationSpec {
 		),
 		remoteHostOperation(http.MethodDelete, device, "revokeRemoteDevice", "Revoke a device on this account",
 			nil, ResponseSpec{Status: http.StatusNoContent, Description: "Device revoked"}),
+		pushTest,
 	}
 }
 

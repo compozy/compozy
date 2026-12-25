@@ -25,6 +25,7 @@ export const ACTIVE_DRAFT_TOKEN = "$active_draft";
 export const DEFAULT_ACTION_KINDS: readonly ActionKind[] = ["url", "copy"];
 
 export interface BlockActionsValue {
+  loadImage?: ComponentBlockActionProps["loadImage"];
   available: ReadonlySet<ActionKind>;
   /** Host-run action ids the daemon allows now; `null` when the host does not filter by id. */
   availableIds: ReadonlySet<string> | null;
@@ -51,6 +52,7 @@ export function blockActionsValue(
   return {
     available: new Set(props.availableActionKinds ?? DEFAULT_ACTION_KINDS),
     availableIds: props.availableActionIds ? new Set(props.availableActionIds) : null,
+    loadImage: props.loadImage,
     onAction: props.onAction,
     onChoose: props.onChoose,
     feedback: props.actionFeedback ?? FEEDBACK_IDLE,

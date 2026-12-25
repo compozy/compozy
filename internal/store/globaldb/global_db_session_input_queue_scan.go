@@ -101,6 +101,7 @@ func scanSessionInputOrigin(row *sqlcgen.SessionInputQueue, entry *store.Session
 	}
 	entry.OriginClass = strings.TrimSpace(row.OriginClass)
 	entry.MentionsJSON = store.NormalizeMentionsJSON(row.MentionsJson)
+	entry.BrowserAnnotationsJSON = store.NormalizeBrowserAnnotationsJSON(row.BrowserAnnotationsJson)
 	entry.HumanIngress = row.HumanIngress != 0
 	entry.AppIngress = row.AppIngress != 0
 	entry.SupersededBy = strings.TrimSpace(row.SupersededBy.String)

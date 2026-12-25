@@ -11,26 +11,46 @@ const profileConfigKeyDeniedCode = "profile_config_key_denied"
 
 var profileOverlayDeniedRoots = []string{
 	"http", "daemon", "log", "database", toolSurfaceShellKey, desktopConfigKey,
-	toolSurfaceMarketplaceKey, "observability", vaultConfigKey, ProviderUsageConfigKey, "client",
+	toolSurfaceMarketplaceKey, "observability", vaultConfigKey, ProviderUsageConfigKey,
+	ProviderAdaptersConfigKey, "client",
 }
 
 var profileOverlayDeniedPaths = [][]string{
 	{"window_manager", "global_shortcuts"},
 	{"terminal", "max_per_daemon"},
+	{browserConfigKey, "executable_path"},
+	{browserConfigKey, "sandbox"},
+	{browserConfigKey, "cookie_import_enabled"},
+	{browserConfigKey, "vault_allowed_origins"},
+	{browserConfigKey, remoteConfigKey},
+	{browserConfigKey, "max_tabs_daemon"},
+	{browserConfigKey, "max_browser_processes"},
+	{browserConfigKey, browserRenderDensityKey},
+	{browserConfigKey, browserStreamMaxFPSKey},
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,
+	mcpToolCallTimeoutSegments,
+	sessionSpawnSegments,
+	remotePushSegments,
 }
 
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {
+	return applyProfileConfigOverlayFileTracked(path, dst, source, nil)
+}
+
+func applyProfileConfigOverlayFileTracked(path string, dst *Config, source string, cacheable *bool) error {
 	if dst == nil {
 		return errors.New("config: destination config is required")
 	}
-	overlay, err := loadPersistedConfigOverlay(path, loadProfileConfigOverlayBytes)
+	overlay, migrated, err := loadPersistedConfigOverlayTracked(path, loadProfileConfigOverlayBytes, false)
 	if err != nil {
 		return err
 	}
-	return applyConfigOverlay(dst, &overlay, source)
+	if migrated && cacheable != nil {
+		*cacheable = false
+	}
+	return applyConfigOverlayTracked(dst, &overlay, source, cacheable)
 }
 
 func loadProfileConfigOverlayForWrite(path string, target WriteTarget, rendered []byte) (configOverlay, error) {
@@ -44,7 +64,24 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	if err := validateProfileOverlayContent(contents); err != nil {
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, err)
 	}
-	return loadConfigOverlayBytes(contents, source)
+	overlay, err := loadConfigOverlayBytes(contents, source)
+	if err != nil {
+		return configOverlay{}, err
+	}
+	if key := overlay.Browser.globalKey(); key != "" {
+		denied := profileOverlayPathError([]string{browserConfigKey, key})
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
+	// An inline table such as session = { spawn = { ... } } passes the path check above.
+	if overlay.Session.Spawn != (sessionSpawnOverlay{}) {
+		denied := profileOverlayPathError(sessionSpawnSegments)
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
+	if overlay.Remote.Push.Enabled != nil || overlay.Remote.Push.Preview != nil {
+		denied := profileOverlayPathError(remotePushSegments)
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
+	return overlay, nil
 }
 
 func validateProfileOverlayContent(contents []byte) error {

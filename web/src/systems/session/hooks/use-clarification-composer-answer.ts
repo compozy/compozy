@@ -1,17 +1,27 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { SessionApiError } from "../adapters/session-api";
-import { SessionBusyInputRefusalError } from "../lib/session-busy-input-refusal";
+import { SessionApiError } from "@/systems/session/adapters/session-api";
+import {
+  clarificationClosure,
+  type ClarificationClosure,
+} from "@/systems/session/lib/clarification-outcome";
+import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
+import { questionnaireFromPending } from "@/systems/session/lib/session-questionnaire";
 import type {
+  AnswerClarificationResult,
   ClarificationPending,
   SessionBusyInputDraft,
   SessionBusyInputHandler,
-} from "../types";
-import { isClarificationTerminalGone } from "./use-clarification-dock";
+} from "@/systems/session/types";
+import { isClarificationTerminalGone } from "@/systems/session/hooks/use-session-questionnaire";
 import {
   useAnswerSessionClarification,
+  useClarificationSendGuard,
   useSessionClarifications,
-} from "./use-session-clarifications";
+} from "@/systems/session/hooks/use-session-clarifications";
 
 export interface UseClarificationComposerAnswerOptions {
   enabled?: boolean;
@@ -24,6 +34,21 @@ export interface UseClarificationComposerAnswerOptions {
   sessionId: string;
   /** Absent for hosts without a workspace: nothing is read and sends pass through. */
   workspaceId?: string;
+}
+
+/**
+ * A blocking single question takes a composer send as its written answer. A questionnaire needs
+ * every answer at once, and an optional question leaves the agent working, so a send to either
+ * stays an ordinary steer or queue.
+ */
+function composerAnswerable(clarification: ClarificationPending): boolean {
+  const questionnaire = questionnaireFromPending(clarification);
+  if (questionnaire.mode !== "blocking" || questionnaire.batch) {
+    return false;
+  }
+  // A multiple question that only accepts listed choices cannot take a loose text
+  // answer; the dock owns it, so the composer must not offer the shortcut.
+  return !(clarification.multiple === true && clarification.choices_only === true);
 }
 
 /** Re-reads after a settled question before the send stops chasing the agent's next one. */
@@ -41,6 +66,19 @@ function refusal(message: string, draft: SessionBusyInputDraft): SessionBusyInpu
     code: "not_delivered",
     message,
   });
+}
+
+/** Names what settled the question first; the draft stays in the composer. */
+function closureMessage(closure: ClarificationClosure, locale: Locale): string {
+  if (closure.kind === "closed") {
+    return m.session_actions_the_question_closed_before_your_answer_arrived({}, { locale });
+  }
+  return closure.answer === null
+    ? m.session_actions_another_answer_reached_the_agent_first({}, { locale })
+    : m.session_actions_another_answer_reached_the_agent_first_answer(
+        { answer: closure.answer },
+        { locale }
+      );
 }
 
 /**
@@ -62,9 +100,12 @@ export function useClarificationComposerAnswer({
   sessionId,
   workspaceId = "",
 }: UseClarificationComposerAnswerOptions) {
+  const locale = useLocale();
+
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: enabled && !readOnly,
   });
+  const isSending = useClarificationSendGuard(workspaceId, sessionId);
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
   const routable = enabled && !readOnly && allowBusyInput && stopPhase !== "stopping";
   // Answers whose acknowledgment was lost, by request id. A later send of the same text replays
@@ -81,12 +122,16 @@ export function useClarificationComposerAnswer({
     });
   // A failed re-read keeps the last known question: a send still takes the answer path, which
   // re-reads before it lets anything through, so a waiting question is never bypassed.
-  const pending: ClarificationPending | null = routable ? (clarifications.data?.[0] ?? null) : null;
+  // A multiple question that only accepts listed choices cannot take a loose text answer;
+  // the dock owns it, so the composer must not offer the answer-by-text shortcut.
+  const pending: ClarificationPending | null = routable
+    ? (clarifications.data?.find(composerAnswerable) ?? null)
+    : null;
 
   /** The live question after a re-read; `null` when none waits any more. */
   const rereadPending = async (): Promise<ClarificationPending | null> => {
     const reread = await clarifications.refetch({ throwOnError: true });
-    return reread.data?.[0] ?? null;
+    return reread.data?.find(composerAnswerable) ?? null;
   };
 
   /** Answers `requestId`; `false` when that question settled before the answer landed. */
@@ -95,10 +140,16 @@ export function useClarificationComposerAnswer({
     text: string,
     draft: SessionBusyInputDraft
   ): Promise<boolean> => {
+    if (isSending(requestId)) {
+      throw refusal(
+        m.session_actions_a_response_to_this_question_is_already_being({}, { locale }),
+        draft
+      );
+    }
+    const body = { text };
+    let result: AnswerClarificationResult;
     try {
-      await answerMutation.mutateAsync({ requestId, body: { text } });
-      recordUnconfirmed(requestId, null);
-      return true;
+      result = await answerMutation.mutateAsync({ requestId, body });
     } catch (error) {
       if (isClarificationTerminalGone(error)) {
         recordUnconfirmed(requestId, null);
@@ -106,21 +157,37 @@ export function useClarificationComposerAnswer({
       }
       if (isAbortError(error)) throw error;
       if (error instanceof SessionApiError && error.status === 400) {
-        throw refusal("the agent's question only accepts a listed choice. Pick one above.", draft);
+        throw refusal(
+          m.session_actions_the_agents_question_only_accepts_a_listed_choice({}, { locale }),
+          draft
+        );
       }
       // Admission is unknown (transport, 5xx): the live projection says whether it landed.
       // A question still waiting proves the answer missed it; a gone one may have taken it or
       // settled another way, so the draft stays and a resend replays this answer.
       const live = await rereadPending().catch(() => undefined);
       if (live?.request_id === requestId) {
-        throw refusal("couldn't send your answer to the agent's question. Try again.", draft);
+        throw refusal(
+          m.session_actions_couldnt_send_your_answer_to_the_agents_question({}, { locale }),
+          draft
+        );
       }
       recordUnconfirmed(requestId, text);
       throw refusal(
-        "couldn't confirm your answer reached the agent's question. Send it again; it never answers twice.",
+        m.session_actions_couldnt_confirm_your_answer_reached_the_agents_question({}, { locale }),
         draft
       );
     }
+    recordUnconfirmed(requestId, null);
+    const closure = clarificationClosure(body, result);
+    if (closure === null) return true;
+    // A replay without a named winner is the earlier send of this same text.
+    const replayed =
+      closure.kind === "answered-elsewhere" &&
+      closure.answer === null &&
+      unconfirmedAnswers.get(requestId) === text;
+    if (replayed) return true;
+    throw refusal(closureMessage(closure, locale), draft);
   };
 
   const answering = (
@@ -135,7 +202,7 @@ export function useClarificationComposerAnswer({
       if (!pending) return handler(draft);
       if (draft.attachments.length > 0) {
         throw refusal(
-          "an answer to the agent's question can't carry files. Remove them to answer.",
+          m.session_actions_an_answer_to_the_agents_question_cant_carry({}, { locale }),
           draft
         );
       }
@@ -148,19 +215,36 @@ export function useClarificationComposerAnswer({
       let settled = pending.request_id;
       for (let attempt = 0; attempt < NEXT_QUESTION_ATTEMPTS; attempt += 1) {
         const next = await rereadPending().catch(() => {
-          throw refusal("couldn't check the agent's question. Try again.", draft);
+          throw refusal(
+            m.session_actions_couldnt_check_the_agents_question_try_again({}, { locale }),
+            draft
+          );
         });
         if (!next) return handler(draft);
+        if (next.multiple === true && next.choices_only === true) {
+          throw refusal(
+            m.session_actions_the_agents_question_only_accepts_listed_choices_answer(
+              {},
+              { locale }
+            ),
+            draft
+          );
+        }
         if (next.request_id !== settled && (await answer(next.request_id, text, draft))) return;
         settled = next.request_id;
       }
-      throw refusal("the agent's questions kept changing. Try again.", draft);
+      throw refusal(
+        m.session_actions_the_agents_questions_kept_changing_try_again({}, { locale }),
+        draft
+      );
     };
   };
 
   return {
     pending,
     answering,
-    placeholder: pending ? "Type here to answer the agent's question" : undefined,
+    placeholder: pending
+      ? m.session_actions_type_here_to_answer_the_agents_question({}, { locale })
+      : undefined,
   };
 }

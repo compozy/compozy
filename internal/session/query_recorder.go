@@ -53,9 +53,49 @@ func (m *Manager) openQueryRecorder(ctx context.Context, id string) (EventReadCl
 	return nil, nil, errors.New("session: query recorder retry exhausted")
 }
 
+// BorrowEventWindowReader lends the handle that already serves a session: the recorder of a live
+// session, or the pooled reader of a stored one. It returns false when it has no handle to lend, so
+// the caller opens its own. The reader is valid until release.
+func (m *Manager) BorrowEventWindowReader(
+	ctx context.Context, owner store.SessionDBOwner,
+) (reader store.EventWindowReader, release func() error, ok bool) {
+	if active, live := m.Get(owner.SessionID); live {
+		active.mu.RLock()
+		recorder, workspaceID := active.recorder, active.WorkspaceID
+		active.mu.RUnlock()
+		reader, ok = recorder.(store.EventWindowReader)
+		return reader, func() error { return nil }, ok && workspaceID == owner.WorkspaceID
+	}
+	if m.openQueryStore == nil {
+		return nil, nil, false
+	}
+	path := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, owner.SessionID))
+	stored, err := m.openQueryStore(ctx, owner, path)
+	if err != nil {
+		m.logger.DebugContext(
+			ctx,
+			"session: no pooled event window reader",
+			"session_id",
+			owner.SessionID,
+			"error",
+			err,
+		)
+		return nil, nil, false
+	}
+	release = m.eventStoreCleanup(stored)
+	if reader, ok = stored.(store.EventWindowReader); ok {
+		return reader, release, true
+	}
+	if closeErr := release(); closeErr != nil {
+		m.logger.WarnContext(ctx, "session: close event store", "session_id", owner.SessionID, "error", closeErr)
+	}
+	return nil, nil, false
+}
+
 // UpgradeSessionDatabase lets the daemon migrate retained histories before
-// publishing read-only surfaces. Older schemas and stale rewind baselines open a writer;
-// unknown, ahead, corrupt, or foreign databases retain their refusal unchanged.
+// publishing read-only surfaces. Older schemas, stale rewind baselines, and projection repairs
+// that outlast the reader's open bound open a writer; unknown, ahead, corrupt, or foreign
+// databases retain their refusal unchanged.
 func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 	reader, cleanup, err := m.openQueryRecorder(ctx, id)
 	if err == nil {
@@ -91,7 +131,7 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 			}
 		}
 	}
-	if err != nil && !errors.Is(err, store.ErrSchemaBehind) {
+	if !writerCanUpgrade(ctx, err) {
 		return err
 	}
 	recorder, cleanup, err := m.openMutationRecorder(ctx, id)
@@ -103,15 +143,21 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 }
 
 func (m *Manager) openMutationRecorder(ctx context.Context, id string) (EventRecorder, func() error, error) {
-	if m.openStore == nil {
-		return nil, nil, errors.New("session: mutable recorder opener is required")
-	}
 	target, err := m.resolveRecorderOpenTarget(ctx, id, false)
 	if err != nil {
 		return nil, nil, err
 	}
+	return m.openResolvedMutationRecorder(ctx, target)
+}
+
+func (m *Manager) openResolvedMutationRecorder(
+	ctx context.Context, target recorderOpenTarget,
+) (EventRecorder, func() error, error) {
 	if target.active != nil {
 		return target.active, func() error { return nil }, nil
+	}
+	if m.openStore == nil {
+		return nil, nil, errors.New("session: mutable recorder opener is required")
 	}
 	if target.stored == nil {
 		return nil, nil, errors.New("session: resolved mutable recorder target is empty")
@@ -146,44 +192,23 @@ func (m *Manager) resolveRecorderOpenTarget(
 	}
 
 	if session, ok := m.Get(target); ok {
-		recorder := session.recorderHandle()
-		if recorder == nil && session.Info().State == StateStarting {
-			if err := waitForSessionStartRecorder(ctx, m.sessionStartRun(target)); err != nil {
-				return recorderOpenTarget{}, fmt.Errorf(
-					"session: wait for recorder for %q: %w",
-					target,
-					err,
-				)
-			}
-			recorder = session.recorderHandle()
-		}
-		if recorder != nil {
-			return recorderOpenTarget{active: recorder}, nil
-		}
-		if !waited {
-			recorder := session.recorderHandle()
-			if recorder != nil {
-				return recorderOpenTarget{active: recorder}, nil
-			}
-			if allowReadOnlyFallback {
-				m.logger.DebugContext(
-					ctx,
-					"session: active recorder unavailable; falling back to stored events",
-					"session_id",
-					target,
-				)
-			} else {
-				return recorderOpenTarget{}, fmt.Errorf("session: recorder is not available for %q", target)
-			}
+		activeTarget, useStored, activeErr := m.resolveActiveRecorderTarget(
+			ctx, target, session, waited, allowReadOnlyFallback,
+		)
+		if activeErr != nil || !useStored {
+			return activeTarget, activeErr
 		}
 	}
 
-	meta, err := m.readMetaWithContext(ctx, target)
+	meta, err := m.readInventoryMetadata(target)
 	if err != nil {
-		return recorderOpenTarget{}, err
+		if errors.Is(err, ErrSessionNotFound) {
+			return recorderOpenTarget{}, err
+		}
+		return recorderOpenTarget{}, fmt.Errorf("session: read metadata for %q: %w", target, err)
 	}
 
-	dbPath := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))
+	dbPath := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
 	owner, err := m.resolveStoredSessionOwner(ctx, &meta)
 	if err != nil {
 		return recorderOpenTarget{}, fmt.Errorf("session: resolve catalog owner for %q: %w", target, err)
@@ -203,6 +228,57 @@ func (m *Manager) resolveRecorderOpenTarget(
 			dbPath: dbPath,
 		},
 	}, nil
+}
+
+func (m *Manager) resolveActiveRecorderTarget(
+	ctx context.Context,
+	target string,
+	session *Session,
+	waited bool,
+	allowReadOnlyFallback bool,
+) (recorderOpenTarget, bool, error) {
+	recorder := session.recorderHandle()
+	if recorder == nil {
+		session.mu.RLock()
+		starting := session.State == StateStarting
+		session.mu.RUnlock()
+		if starting {
+			if err := waitForSessionStartRecorder(ctx, m.sessionStartRun(target)); err != nil {
+				return recorderOpenTarget{}, false, fmt.Errorf("session: wait for recorder for %q: %w", target, err)
+			}
+			recorder = session.recorderHandle()
+		}
+	}
+	if recorder != nil {
+		return recorderOpenTarget{active: recorder}, false, nil
+	}
+	if waited {
+		return recorderOpenTarget{}, true, nil
+	}
+	if recorder := session.recorderHandle(); recorder != nil {
+		return recorderOpenTarget{active: recorder}, false, nil
+	}
+	if !allowReadOnlyFallback {
+		return recorderOpenTarget{}, false, fmt.Errorf("session: recorder is not available for %q", target)
+	}
+	m.logger.DebugContext(
+		ctx,
+		"session: active recorder unavailable; falling back to stored events",
+		"session_id",
+		target,
+	)
+	return recorderOpenTarget{}, true, nil
+}
+
+// writerCanUpgrade reports whether the writer can repair what the reader open returned. An older
+// schema qualifies. So does a read-only open bound that expired while the caller's context is still
+// live: the reader repairs an older transcript projection in place, and a large history can need
+// more time than that bound. The writer then runs the same migration under the caller's context,
+// so a retained history cannot fail every boot on the reader's deadline.
+func writerCanUpgrade(ctx context.Context, err error) bool {
+	return err == nil ||
+		errors.Is(err, store.ErrSchemaBehind) ||
+		(errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil)
 }
 
 func normalizeRecorderOpenError(sessionID string, err error) error {

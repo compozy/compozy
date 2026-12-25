@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { OsAttentionBadges } from "./attention-model";
 import type { OsAppDescriptor } from "./app-catalog";
 import type { OsAppId } from "./os-types";
@@ -6,6 +8,7 @@ const DOCK_ICON_IDS = [
   "sessions",
   "dashboard",
   "terminal",
+  "browser",
   "agents",
   "files",
   "loops",
@@ -20,6 +23,7 @@ const DOCK_ICON_BY_APP = {
   session: "sessions",
   dashboard: "dashboard",
   terminal: "terminal",
+  browser: "browser",
   agents: "agents",
   files: "files",
   loops: "loops",
@@ -43,10 +47,22 @@ export function dockBadgeFor(
 }
 
 /** OpenDesign dock name: app title, plus the exact needs-you count when present. */
-export function dockItemAccessibleName(item: Pick<OsDockItemData, "name" | "badge">): string {
+export function dockItemAccessibleName(
+  item: Pick<OsDockItemData, "name" | "badge" | "pendingLogins" | "audible">,
+  locale: Locale = getLocale()
+): string {
   const count = item.badge ?? 0;
-  if (count === 1) return `${item.name} — 1 needs you`;
-  if (count > 1) return `${item.name} — ${count} need you`;
+  if (item.pendingLogins !== undefined && count > 0) {
+    const tabs =
+      count === 1
+        ? m.shell_commands_1_browser_tab({}, { locale })
+        : m.shell_commands_browser_tabs({ count }, { locale });
+    const sound = item.audible ? m.shell_commands_plays_sound({}, { locale }) : "";
+    const pending = item.pendingLogins > 0 ? m.shell_commands_sign_in_required({}, { locale }) : "";
+    return item.name + " · " + tabs + sound + pending;
+  }
+  if (count === 1) return m.shell_commands_1_needs_you({ name: item.name }, { locale });
+  if (count > 1) return m.shell_commands_need_you({ name: item.name, count }, { locale });
   return item.name;
 }
 
@@ -63,4 +79,8 @@ export interface OsDockItemData {
   active?: boolean;
   /** Attention count from a runtime projection; 0/undefined renders nothing. */
   badge?: number;
+  /** Browser draws the pending sign-ins. Its tab count is only in the accessible name. */
+  pendingLogins?: number;
+  /** A Browser page plays sound. */
+  audible?: boolean;
 }

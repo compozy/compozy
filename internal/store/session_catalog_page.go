@@ -28,8 +28,14 @@ const SessionManualUnplacedPosition = -1
 
 // SessionCatalogPosition is the stable keyset anchor used by bounded catalog reads.
 type SessionCatalogPosition struct {
-	Name          *string `json:"name,omitzero"`
-	NavigatorBand *int    `json:"navigator_band,omitzero"`
+	LabelPrefix    string               `json:"label_prefix,omitempty"`
+	LabelDisplaced []string             `json:"label_displaced,omitempty"`
+	LabelTuple     string               `json:"label_tuple,omitempty"`
+	LabelAnchor    string               `json:"label_anchor,omitempty"`
+	LabelVersion   string               `json:"label_version,omitempty"`
+	LabelKey       *SessionLabelSortKey `json:"label_key,omitempty"`
+	Name           *string              `json:"name,omitzero"`
+	NavigatorBand  *int                 `json:"navigator_band,omitzero"`
 	// ManualFolderRank and ManualPosition anchor the manual sort; see
 	// SessionManualRootRank for sessions outside any folder.
 	ManualFolderRank *int `json:"manual_folder_rank,omitzero"`
@@ -60,14 +66,23 @@ func (p SessionCatalogPosition) Validate() error {
 	return nil
 }
 
+// SessionCatalogOverlay contains the live rows that replace durable matches for one read.
+type SessionCatalogOverlay struct {
+	// FacetIDs removes durable copies of live sessions while retaining their pending approvals.
+	FacetIDs    []string
+	LabelLive   []LabelLiveRow
+	LabelHidden []string
+}
+
 // SessionCatalogPageQuery describes one bounded durable-catalog read through one
 // explicit profile or the AllProfiles aggregate. Cursor decoding and
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
-	AnnotationFilter *SessionAnnotationFilter
-	Facets           *SessionListFacets
-	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
-	FacetOverlayIDs    []string
+	InstanceSignals    SessionInstanceSignals
+	Labels             *LabelQuery
+	Overlay            *SessionCatalogOverlay
+	AnnotationFilter   *SessionAnnotationFilter
+	Facets             *SessionListFacets
 	DefaultBranches    map[string][]string
 	RepositoryKeys     map[string]string
 	Columns            []string
@@ -110,6 +125,25 @@ type SessionCatalogPageQuery struct {
 	ExcludeSpawnRoles    []string
 }
 
+// SessionInstanceThreads selects how a catalog read treats always-on instance threads.
+type SessionInstanceThreads string
+
+const (
+	SessionInstanceThreadsInclude SessionInstanceThreads = ""
+	SessionInstanceThreadsExclude SessionInstanceThreads = "exclude"
+	SessionInstanceThreadsOnly    SessionInstanceThreads = "only"
+)
+
+// Valid reports whether the selector is a supported catalog read mode.
+func (t SessionInstanceThreads) Valid() bool {
+	switch t {
+	case SessionInstanceThreadsInclude, SessionInstanceThreadsExclude, SessionInstanceThreadsOnly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Validate ensures the durable query is bounded and its anchor is usable.
 func (q SessionCatalogPageQuery) Validate() error {
 	for _, column := range q.Columns {
@@ -148,11 +182,17 @@ func (q SessionCatalogPageQuery) Validate() error {
 	if !q.LineageKind.Valid() {
 		return fmt.Errorf("store: unsupported session lineage kind filter %q", q.LineageKind)
 	}
+	if q.Facets != nil && !q.Facets.InstanceThreads.Valid() {
+		return fmt.Errorf("store: unsupported instance threads filter %q", q.Facets.InstanceThreads)
+	}
 	return q.validateCursor()
 }
 
 func (q SessionCatalogPageQuery) validateCursor() error {
 	// The cursor clause dispatches on the trimmed key, so the guards read the same key.
+	if q.After != nil && q.After.LabelVersion != "" && q.Labels.Enabled() {
+		return q.After.Validate()
+	}
 	sort := strings.TrimSpace(q.Sort)
 	if q.After != nil && sort == "pinned" &&
 		(q.After.PinPosition == nil || strings.TrimSpace(q.After.PinRootID) == "") {
@@ -178,6 +218,7 @@ func (q SessionCatalogPageQuery) validateCursor() error {
 // SessionCatalogPage is one bounded durable-catalog result. Total is counted
 // before the keyset anchor and excludes IDs owned by the active overlay.
 type SessionCatalogPage struct {
+	Labels LabelPage
 	// OverlayMains identifies live candidates that are current always-on mains.
 	OverlayMains map[string]SessionCatalogMainOwner
 	Sessions     []SessionInfo
@@ -208,6 +249,22 @@ type SessionCatalogPager interface {
 // SessionCatalogAncestorReader reads scoped parents by exact ID outside the page cursor.
 type SessionCatalogAncestorReader interface {
 	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
+}
+
+// SessionInstanceThreadMember is one always-on instance thread member and the
+// workspace and profile its thread keeps.
+type SessionInstanceThreadMember struct {
+	ID          string
+	WorkspaceID string
+	ProfileID   string
+}
+
+// SessionInstanceThreadReader names which live sessions belong to an always-on
+// instance thread, so rows overlaid on a page follow the durable InstanceThreads rule.
+type SessionInstanceThreadReader interface {
+	InstanceThreadMembers(
+		ctx context.Context, mainIDs []string, candidateIDs []string,
+	) ([]SessionInstanceThreadMember, error)
 }
 
 // SessionAutomationRunCandidate is one live hierarchy member the

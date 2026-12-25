@@ -8,12 +8,13 @@ import { siteConfig } from "./site-config";
 /** Read built-in resources from the same manifests enrolled at daemon boot. */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const bundledDefinitions = [
-  { name: "spec-cycle", displayName: "Spec Cycle" },
-  { name: "open-design", displayName: "Open Design" },
+  { displayName: "Spec Cycle", dir: "spec-cycle" },
+  { displayName: "Open Design", dir: "open-design" },
+  { displayName: "Swarm", dir: "swarm" },
+  { displayName: "GitHub", dir: "forge/github" },
 ];
 
 const toolSchema = z.object({
-  display_title: z.string().min(1),
   description: z.string().min(1),
   risk: z.enum(["read", "mutating", "destructive"]),
   read_only: z.boolean(),
@@ -39,9 +40,9 @@ const bundledManifestSchema = z.object({
   }),
   capabilities: z.object({ provides: z.array(z.string().min(1)) }),
   resources: z.object({
-    skills: resourcePathsSchema,
+    skills: resourcePathsSchema.default([]),
     loops: resourcePathsSchema.default([]),
-    agents: resourcePathsSchema,
+    agents: resourcePathsSchema.default([]),
     tools: z.record(z.string(), toolSchema).default({}),
   }),
 });
@@ -66,7 +67,6 @@ const skillFrontmatterSchema = z.object({
 
 export interface BundledTool {
   name: string;
-  title: string;
   description: string;
   risk: z.infer<typeof toolSchema>["risk"];
   readOnly: boolean;
@@ -121,7 +121,7 @@ function readLoop(path: string): BundledLoop {
 }
 
 function readBundledExtension(definition: (typeof bundledDefinitions)[number]): BundledExtension {
-  const root = resolve(repoRoot, "extensions", definition.name);
+  const root = resolve(repoRoot, "extensions", definition.dir);
   const manifest = bundledManifestSchema.parse(
     JSON.parse(readFileSync(resolve(root, "extension.json"), "utf8"))
   );
@@ -142,7 +142,6 @@ function readBundledExtension(definition: (typeof bundledDefinitions)[number]): 
     tools: Object.entries(manifest.resources.tools)
       .map(([name, tool]) => ({
         name,
-        title: tool.display_title,
         description: tool.description,
         risk: tool.risk,
         readOnly: tool.read_only,
@@ -150,7 +149,7 @@ function readBundledExtension(definition: (typeof bundledDefinitions)[number]): 
         visibility: tool.visibility,
       }))
       .sort((left, right) => left.name.localeCompare(right.name)),
-    repositoryUrl: `${siteConfig.repoUrl}/tree/${siteConfig.repoBranch}/extensions/${definition.name}`,
+    repositoryUrl: `${siteConfig.repoUrl}/tree/${siteConfig.repoBranch}/extensions/${definition.dir}`,
     path: `/marketplace/bundled/${manifest.extension.name}`,
     statusCommand: `compozy extension status ${manifest.extension.name}`,
   };

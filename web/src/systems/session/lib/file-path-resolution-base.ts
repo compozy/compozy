@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import { workspaceDetailOptions, worktreesListOptions } from "@/systems/workspace";
 
-import type { FilePathBase } from "./file-path-links";
+import type { FilePathBase } from "@/lib/file-path-links";
 import { sessionKeys } from "./query-keys";
 import { sessionDetailOptions } from "./query-options";
 import type { SessionPayload } from "../types";
@@ -63,7 +63,8 @@ async function readOptional<T>(read: () => Promise<T>): Promise<T | undefined> {
  * The bases a transcript path resolves against, read at click time: the session's working
  * directory, its bound worktree's path, and the project root; `roots` lists the inside roots.
  * `worktreeId` is the session's bound worktree, taken from the session itself so an unreadable
- * listing never turns it into the checkout; `null` only for a session bound to none.
+ * listing never turns it into the checkout; `null` for a session bound to none, and for one that
+ * could not be read, which `sessionKnown` tells apart.
  */
 export async function readFilePathResolutionBase(queryClient: QueryClient, scope: SessionScope) {
   const session = await readSessionDetail(queryClient, scope);
@@ -88,5 +89,10 @@ export async function readFilePathResolutionBase(queryClient: QueryClient, scope
   const roots = [base.worktreePath, base.workspaceRoot]
     .map(root => root?.trim() ?? "")
     .filter((root, index, all) => root !== "" && all.indexOf(root) === index);
-  return { base, roots, worktreeId: worktreeId === "" ? null : worktreeId };
+  return {
+    base,
+    roots,
+    worktreeId: worktreeId === "" ? null : worktreeId,
+    sessionKnown: session !== undefined,
+  };
 }

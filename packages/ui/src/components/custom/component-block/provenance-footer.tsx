@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Daemon-owned provenance for `ComponentBlock`: the "From {extension}" footer, its hover card,
  * the freshness line of a closed live block, and an optional "Open in {source}" link.
@@ -47,11 +49,14 @@ export function NestedProvenanceMark({
   provenance: ComponentProvenance;
   children: ReactNode;
 }) {
-  const label = `From ${provenance.extensionTitle}`;
+  const locale = useLocale();
+  const label = m.ui_content_from({ extensionTitle: provenance.extensionTitle }, { locale });
   if (provenance.status === "removed") {
     return (
       <span
-        className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+        aria-label={label}
+        className="flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+        role="img"
         title={label}
       >
         {children}
@@ -64,7 +69,8 @@ export function NestedProvenanceMark({
         render={
           <span
             aria-label={label}
-            className="mt-0.5 flex size-5 shrink-0 cursor-default items-center justify-center rounded-xs text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+            className="flex size-5 shrink-0 cursor-default items-center justify-center rounded-xs text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+            role="img"
             tabIndex={0}
             title={label}
           />
@@ -78,6 +84,7 @@ export function NestedProvenanceMark({
 }
 
 export function ProvenanceHoverCardContent({ provenance }: { provenance: ComponentProvenance }) {
+  const locale = useLocale();
   const active = (provenance.status ?? "active") === "active";
   return (
     <HoverCardContent align="start" side="top">
@@ -99,7 +106,7 @@ export function ProvenanceHoverCardContent({ provenance }: { provenance: Compone
           <div className="mt-0.5 flex items-center gap-1.5">
             <Pill form="tint" size="xs" tone={active ? "success" : "neutral"}>
               {active ? <Pill.Dot size="sm" /> : null}
-              {active ? "Active" : "Disabled"}
+              {active ? m.ui_content_active({}, { locale }) : m.ui_content_disabled({}, { locale })}
             </Pill>
             {provenance.componentId ? (
               <span className="truncate font-mono text-mono-id text-faint">
@@ -125,6 +132,7 @@ function FooterRight({
   provenance?: ComponentProvenance;
   live: ComponentLiveState;
 }) {
+  const locale = useLocale();
   const freshness =
     live.status === "closed" ? (
       <span className="shrink-0 text-meta text-subtle tabular-nums">{live.updatedLabel}</span>
@@ -137,7 +145,10 @@ function FooterRight({
         rel="noreferrer noopener"
         target="_blank"
       >
-        <span>Open in {provenance.sourceLabel ?? provenance.extensionTitle}</span>
+        <span>
+          {m.ui_content_open_in({}, { locale })}{" "}
+          {provenance.sourceLabel ?? provenance.extensionTitle}
+        </span>
         <ArrowUpRight aria-hidden="true" className="size-3.5" />
       </a>
     ) : null;
@@ -163,15 +174,16 @@ export function ProvenanceFooter({
   footer?: string;
   live: ComponentLiveState;
 }) {
+  const locale = useLocale();
   let source: ReactNode = null;
   if (provenance && provenance.status === "removed") {
     source = (
       <span className="inline-flex min-w-0 items-center gap-1.5">
         <ProvenanceMark className="text-faint opacity-75" provenance={provenance} />
         <span className="truncate">
-          From{" "}
+          {m.ui_content_from_2({}, { locale })}{" "}
           <span className="font-medium text-muted-foreground">{provenance.extensionTitle}</span>{" "}
-          <span className="text-faint">· removed</span>
+          <span className="text-faint">{m.ui_content_removed({}, { locale })}</span>
         </span>
       </span>
     );
@@ -180,7 +192,7 @@ export function ProvenanceFooter({
       <span className="inline-flex min-w-0 items-center gap-1.5">
         <ProvenanceMark provenance={provenance} />
         <span className="truncate">
-          From{" "}
+          {m.ui_content_from_2({}, { locale })}{" "}
           <HoverCard>
             <HoverCardTrigger
               render={

@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/spf13/cobra"
@@ -30,11 +28,11 @@ func runMarketplaceSourceConfigSet(
 	cmd *cobra.Command, deps commandDeps, target compozyconfig.WriteTarget, path []string, value any,
 ) error {
 	if target.Scope() != compozyconfig.WriteScopeUser {
-		return fmt.Errorf("cli: marketplace sources are global; use --scope user")
+		return cliErrorf("cli: marketplace sources are global; use --scope user")
 	}
 	enabled, ok := value.(bool)
 	if !ok {
-		return fmt.Errorf("cli: marketplace source enabled must be a boolean")
+		return cliErrorf("cli: marketplace source enabled must be a boolean")
 	}
 	client, err := marketplaceSourcesClient(deps)
 	if err != nil {
@@ -46,7 +44,7 @@ func runMarketplaceSourceConfigSet(
 		contract.UpdateMarketplaceSourceRequest{Enabled: &enabled},
 	)
 	if err != nil {
-		return fmt.Errorf("cli: set marketplace source enabled: %w", err)
+		return wrapCLIError("cli: set marketplace source enabled", err)
 	}
 	record := configSetRecordForLocalWrite(
 		path,

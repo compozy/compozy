@@ -19,12 +19,15 @@
 
 import type { Terminal } from "@xterm/xterm";
 
-import type { TerminalFitAddon } from "./terminal-engine";
+import type { TerminalLink } from "./terminal-links";
+import type { TerminalEngine, TerminalFitAddon } from "./terminal-engine";
 import type { TerminalRendererBinding, TerminalRendererKind } from "./terminal-renderer";
 
 /** What one mounted view wants to hear from the emulator it is showing. */
 export interface TerminalInstanceListener {
   onData(data: string): void;
+  onBell(): void;
+  clearSearch(): void;
   onSelectionChange(selection: string): void;
   /** The host binds this keystroke, so the emulator releases it instead of sending it. */
   isHostShortcut(event: KeyboardEvent): boolean;
@@ -39,9 +42,11 @@ export interface TerminalInstanceListener {
 export interface TerminalInstance {
   readonly key: string;
   readonly terminal: Terminal;
+  readonly search: ReturnType<TerminalEngine["createSearchAddon"]>;
   readonly fit: TerminalFitAddon;
   readonly host: HTMLElement;
-  renderer: TerminalRendererBinding;
+  hoveredLink: TerminalLink | null;
+  readonly renderer: TerminalRendererBinding;
   /** How many mounted views currently show this instance. */
   mountCount: number;
   /**
@@ -49,6 +54,8 @@ export interface TerminalInstance {
    * newer change began compares against it and drops its write.
    */
   metricsEpoch: number;
+  zoomOffset: number;
+  minimumContrastRatio: number;
   /** The views listening right now. Mount-scoped, never instance-scoped. */
   readonly listeners: Set<TerminalInstanceListener>;
   /** Torn down with the instance: emulator subscriptions, theme observer. */
@@ -92,6 +99,12 @@ export function notifyTerminalInstance(
   }
 }
 
+/** Invalidate decorations on every attached view before deleting their buffer lines. */
+export function clearTerminalScrollback(instance: TerminalInstance): void {
+  notifyTerminalInstance(instance, listener => listener.clearSearch());
+  instance.terminal.clear();
+}
+
 /**
  * Marks the instance as shown by one more view and moves its host into
  * `container`. Appending a node that already has a parent moves it, so a
@@ -106,11 +119,13 @@ export function attachTerminalInstance(instance: TerminalInstance, container: HT
 
 /**
  * Marks the instance as shown by one fewer view and detaches its host when the
- * last one goes. The buffer, the renderer and the emulator all survive.
+ * last one goes. The parser keeps the buffer. A long absence releases the GPU context.
  */
 export function detachTerminalInstance(instance: TerminalInstance): void {
   instance.mountCount = Math.max(0, instance.mountCount - 1);
   if (instance.mountCount === 0) {
+    instance.terminal.options.cursorBlink = false;
+    instance.renderer.setVisible(false);
     instance.host.remove();
   }
 }

@@ -1,0 +1,52 @@
+---
+title: "compozy session pr"
+description: "Mostrar a pull request vinculada à branch da sessão"
+---
+
+## compozy session pr
+
+Mostrar a pull request vinculada à branch da sessão
+
+```
+compozy session pr <id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session pr sess_1234
+  compozy session pr sess_1234 --refresh -o json
+```
+
+### Opções
+
+```
+  -h, --help      ajuda para pr
+      --refresh   Atualizar a pull request vinculada a partir do serviço de hospedagem
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session pr <id> -o json
+```

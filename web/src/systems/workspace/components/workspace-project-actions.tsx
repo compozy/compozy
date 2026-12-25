@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { use, useEffect, useEffectEvent, type ComponentProps, type ReactElement } from "react";
 import { MoreHorizontal } from "@compozy/ui/icons";
 import {
@@ -40,8 +43,10 @@ function WorkspaceProjectActionDialog({
   /** Where focus lands on close when the element that opened the confirm has unmounted. */
   finalFocus?: ComponentProps<typeof DropdownMenuContent>["finalFocus"];
 }) {
+  const locale = useLocale();
+
   const { action, archived, pending, failure } = flow;
-  const copy = projectActionCopy(action, archived);
+  const copy = projectActionCopy(action, archived, locale);
   return (
     <ConfirmDialog
       open={action !== null}
@@ -50,8 +55,8 @@ function WorkspaceProjectActionDialog({
       }}
       title={`${copy.verb} ${workspace.name}?`}
       description={copy.description}
-      confirmLabel={`${copy.verb} project`}
-      cancelLabel="Cancel"
+      confirmLabel={m.workspace_verb_project({ verb: copy.verb }, { locale })}
+      cancelLabel={m.workspace_cancel({}, { locale })}
       tone={copy.tone}
       contentProps={finalFocus ? { finalFocus } : undefined}
       isPending={pending}
@@ -60,7 +65,7 @@ function WorkspaceProjectActionDialog({
       confirmButtonProps={flow.listed ? undefined : { disabled: true }}
       error={
         failure instanceof WorkspaceApiError && failure.code === "workspace_busy"
-          ? "Stop active work before archiving this project."
+          ? m.workspace_stop_active_work_before_archiving_this_project({}, { locale })
           : failure?.message
       }
       // An empty body still draws the dialog's body band; it renders only with blockers.
@@ -74,7 +79,7 @@ function WorkspaceProjectActionDialog({
             disabled={pending || !flow.listed}
             onClick={() => flow.choose("archive")}
           >
-            Archive instead
+            {m.workspace_archive_instead({}, { locale })}
           </Button>
         ) : undefined
       }
@@ -96,6 +101,8 @@ export function WorkspaceProjectActions({
   onLeave?: () => void;
   children?: ReactElement;
 }) {
+  const locale = useLocale();
+
   const flow = useWorkspaceProjectAction(workspace);
   if (children) {
     return (
@@ -108,7 +115,13 @@ export function WorkspaceProjectActions({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button variant="ghost" size="icon" aria-label={`Manage ${workspace.name}`} />}
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={m.workspace_manage_name({ name: workspace.name }, { locale })}
+            />
+          }
         >
           <MoreHorizontal />
         </DropdownMenuTrigger>
@@ -250,6 +263,8 @@ function ProjectMenuItems({
   testId?: string;
   onLeave?: () => void;
 }) {
+  const locale = useLocale();
+
   const shell = use(ProjectMenuHostContext);
   // Held for as long as this menu is mounted, which is as long as it is open.
   const holdMenuOpen = useEffectEvent(() => shell?.holdMenuOpen());
@@ -261,12 +276,15 @@ function ProjectMenuItems({
   return (
     <MenuTreeItems
       host={host}
-      nodes={projectMenuTree({
-        workspace,
-        verbs: onLeave ? leavingVerbs(merged, onLeave) : merged,
-        choose,
-        testId,
-      })}
+      nodes={projectMenuTree(
+        {
+          workspace,
+          verbs: onLeave ? leavingVerbs(merged, onLeave) : merged,
+          choose,
+          testId,
+        },
+        locale
+      )}
     />
   );
 }
@@ -290,9 +308,11 @@ function leavingVerbs(verbs: ProjectMenuVerbs, leave: () => void): ProjectMenuVe
 }
 
 function WorkspaceArchiveBlockers({ blockers }: { blockers: WorkspaceApiError["blockers"] }) {
+  const locale = useLocale();
+
   return (
     <div role="alert">
-      <p>Stop these sessions and Loops, or disable these automations, then try again.</p>
+      <p>{m.workspace_stop_these_sessions_and_loops_or_disable_these({}, { locale })}</p>
       <ul className="mt-2 space-y-1">
         {blockers.map(blocker => (
           <li key={`${blocker.kind}:${blocker.id}`}>
@@ -304,24 +324,29 @@ function WorkspaceArchiveBlockers({ blockers }: { blockers: WorkspaceApiError["b
   );
 }
 
-function projectActionCopy(action: ProjectAction | null, archived: boolean) {
+function projectActionCopy(
+  action: ProjectAction | null,
+  archived: boolean,
+  locale: Locale = getLocale()
+) {
   if (action === "remove")
     return {
-      verb: "Remove",
+      verb: m.workspace_remove({}, { locale }),
       tone: "destructive" as const,
-      description:
-        "Stopped session history is deleted and window bindings are removed. Adding this folder again creates a new project ID. Files on disk are untouched.",
+      description: m.workspace_stopped_session_history_is_deleted_and_window_bindings(
+        {},
+        { locale }
+      ),
     };
   if (archived)
     return {
-      verb: "Unarchive",
+      verb: m.workspace_unarchive({}, { locale }),
       tone: "neutral" as const,
-      description: "Restore this project to navigation with the same ID, history and layouts.",
+      description: m.workspace_restore_this_project_to_navigation_with_the_same({}, { locale }),
     };
   return {
-    verb: "Archive",
+    verb: m.workspace_archive({}, { locale }),
     tone: "neutral" as const,
-    description:
-      "Hide this project from navigation and All projects. Sessions, history, layouts, worktrees and configuration are kept.",
+    description: m.workspace_hide_this_project_from_navigation_and_all_projects({}, { locale }),
   };
 }

@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { toast } from "@compozy/ui";
 
 import type { SessionBatchResult } from "../lib/session-batch";
@@ -73,20 +75,28 @@ function afterSessions(
 }
 
 /** A session-only verb: it runs on the session members and names the subagents it skipped. */
-function skippingSubagents<T extends unknown[]>(handler: (...args: T) => void, subagents: number) {
+function skippingSubagents<T extends unknown[]>(
+  handler: (...args: T) => void,
+  subagents: number,
+  locale: Locale
+) {
   return (...args: T) => {
     handler(...args);
-    toast.info(`${subagentCount(subagents)} skipped`, {
-      description: "Subagents follow their parent session.",
-    });
+    toast.info(
+      m.session_actions_value_skipped({ value: subagentCount(subagents, locale) }, { locale }),
+      {
+        description: m.session_actions_subagents_follow_their_parent_session({}, { locale }),
+      }
+    );
   };
 }
 
 function sessionsOnly<T extends unknown[]>(
   handler: ((...args: T) => void) | undefined,
-  subagents: number
+  subagents: number,
+  locale: Locale
 ) {
-  return handler ? skippingSubagents(handler, subagents) : undefined;
+  return handler ? skippingSubagents(handler, subagents, locale) : undefined;
 }
 
 /**
@@ -102,10 +112,11 @@ export function withSubagentVerbs(
   entries: readonly SubagentSelectionEntry[],
   actions: SubagentSelectionActions | undefined,
   titleOf: (session: SessionPayload) => string,
-  halves: SessionHalves = {}
+  halves: SessionHalves = {},
+  locale: Locale
 ): SessionSelectionVerbs {
   if (entries.length === 0 || !actions) return verbs;
-  const sub = subagentSelectionCounts(entries);
+  const sub = subagentSelectionCounts(entries, locale);
   const run = (verb: "unarchive" | "mark-seen") => () => actions.actOnMany(verb, entries);
   const stopSubagents = sub.stoppable > 0 ? () => actions.actOnMany("stop", entries) : undefined;
   // A parent this batch archived took its own subagents with it. The rest, under a parent that
@@ -145,13 +156,18 @@ export function withSubagentVerbs(
     ),
     onMarkSeen: both(verbs.onMarkSeen, verbs.markSeenable, run("mark-seen"), sub.markSeenable),
     onMoveToLater: verbs.onMoveToLater,
-    onBackFromLater: sessionsOnly(verbs.onBackFromLater, skip),
-    onMakeTopLevel: sessionsOnly(verbs.onMakeTopLevel, skip),
+    onBackFromLater: sessionsOnly(verbs.onBackFromLater, skip, locale),
+    onMakeTopLevel: sessionsOnly(verbs.onMakeTopLevel, skip, locale),
     ...(moveUnder
-      ? { moveUnder: { ...moveUnder, onMoveUnder: skippingSubagents(moveUnder.onMoveUnder, skip) } }
+      ? {
+          moveUnder: {
+            ...moveUnder,
+            onMoveUnder: skippingSubagents(moveUnder.onMoveUnder, skip, locale),
+          },
+        }
       : {}),
     ...(folders
-      ? { folders: { ...folders, onMove: skippingSubagents(folders.onMove, skip) } }
+      ? { folders: { ...folders, onMove: skippingSubagents(folders.onMove, skip, locale) } }
       : {}),
     onCopyIds: () =>
       void copySessionText(

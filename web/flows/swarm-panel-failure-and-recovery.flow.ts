@@ -24,7 +24,7 @@ export const flow = defineFlow({
     "unsupported-block": { proto: "swarm-04-panel-states", state: "unsupported-block", end: true },
     "invalid-block": { proto: "swarm-04-panel-states", state: "invalid-block" },
     disabled: { proto: "swarm-04-panel-states", state: "disabled", end: true },
-    recovered: { proto: "swarm-05-overview", state: "working", end: true },
+    recovered: { proto: "overview-working", state: "working", end: true },
   },
   edges: [
     ["closed-attention", "opening", { on: "Swarm" }],

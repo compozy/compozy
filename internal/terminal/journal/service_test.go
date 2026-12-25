@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,6 +34,29 @@ import (
 )
 
 func TestService(t *testing.T) {
+	t.Run("Should exclude an oversized OSC payload before trimming the live journal tail", func(t *testing.T) {
+		t.Parallel()
+		payload := strings.Repeat("x", terminalpkg.MaximumOutputTailBytes+64)
+		for _, chunks := range [][]string{
+			{"\x1b]1337;" + payload + "\afailed"},
+			{"\x1b", "]1337;", payload, "\afailed"},
+			{"\x1b]1337;" + payload, "\x1b", "\\failed"},
+			{"\u009d1337;", payload, "\u009cfailed"},
+		} {
+			var lane terminalLane
+			for _, chunk := range chunks {
+				lane.appendOutputTailLocked([]byte(chunk))
+			}
+			tail := lane.takeOutputTail()
+			if got := terminalpkg.RenderOutputSegments(tail); got != "failed" {
+				t.Fatalf("retained %d bytes, want only the failure text", len(got))
+			}
+			if got := terminalpkg.JournalOutputText(tail); got != "failed" {
+				t.Fatalf("preview = %q", got)
+			}
+		}
+	})
+
 	t.Run("Should isolate User journals and artifacts by profile", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -227,6 +251,15 @@ func TestService(t *testing.T) {
 		}
 		if len(page.Entries) != 3 {
 			t.Fatalf("len(entries) = %d, want 3", len(page.Entries))
+		}
+		one := terminalpkg.Query{CommandID: row.ID, Limit: 1}
+		owned, err := service.Query(ctx, workspaceID, store.ReadScope{ProfileID: row.ProfileID}, one)
+		if err != nil || len(owned.Entries) != 1 || owned.Entries[0].ID != row.ID || owned.Next != "" {
+			t.Fatalf("single command = %#v, %v", owned, err)
+		}
+		foreign, err := service.Query(ctx, workspaceID, store.ReadScope{ProfileID: "profile-b"}, one)
+		if err != nil || len(foreign.Entries) != 0 {
+			t.Fatalf("foreign profile read returned %#v, %v", foreign, err)
 		}
 		got := commandRowByID(t, page, row.ID)
 		if got.ID != row.ID || got.ExitCode == nil || *got.ExitCode != 1 || got.DetectedBy != "exact" ||
@@ -917,6 +950,68 @@ func TestService(t *testing.T) {
 		})
 	})
 
+	t.Run("Should slow its retries and its log while the store stays damaged", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			runCtx, cancelRun := context.WithCancelCause(ctx)
+			workspaceRoot := t.TempDir()
+			identity, err := workspacepkg.EnsureIdentity(ctx, workspaceRoot)
+			if err != nil {
+				t.Fatalf("EnsureIdentity() error = %v", err)
+			}
+			var repaired atomic.Bool
+			homeDir := t.TempDir()
+			pool, err := workspacedb.NewPool(homeDir, func(context.Context, string) (workspacedb.ResolvedRoot, error) {
+				if !repaired.Load() {
+					return workspacedb.ResolvedRoot{}, errors.New("database disk image is malformed")
+				}
+				return workspacedb.ResolvedRoot{RootDir: workspaceRoot, WorkspaceID: identity.WorkspaceID}, nil
+			})
+			if err != nil {
+				t.Fatalf("NewPool() error = %v", err)
+			}
+			var logs bytes.Buffer
+			service, err := New(runCtx, Options{
+				Databases: pool, HomeDir: homeDir, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+			})
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			info := terminalpkg.Info{ID: "term-damaged", WS: identity.WorkspaceID, ProfileID: "profile-a"}
+			service.RegisterTerminal(info, nil, nil)
+			terminalID := info.ID
+			result := service.lane(info).enqueue(terminalpkg.CommandRow{
+				ID: "cmd-damaged", TerminalID: &terminalID, ProfileID: info.ProfileID,
+				Actor:   terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: info.ProfileID},
+				Command: "pwd", Cwd: "/workspace", StartedAt: time.UnixMilli(1),
+				ExitCause: "exited", DetectedBy: "marker", Approval: "human",
+			})
+			// The bubble owns the clock, so ten minutes pass at once.
+			<-time.After(10 * time.Minute)
+			synctest.Wait()
+			assertJournalResultPending(t, "damaged store", result)
+			if attempts := service.WriteFailureCount(); attempts <= retryBlockAttempt || attempts > 40 {
+				t.Fatalf("append attempts in ten minutes = %d, want a slow retry", attempts)
+			}
+			if lines := strings.Count(logs.String(), "append failure"); lines < 2 || lines > 11 {
+				t.Fatalf("failure lines in ten minutes = %d, want about one for each minute:\n%s", lines, logs.String())
+			}
+			repaired.Store(true)
+			closeCtx, cancelClose := context.WithTimeout(ctx, laneCleanupTimeout)
+			defer cancelClose()
+			if err := service.CloseTerminal(closeCtx, info); err != nil {
+				t.Fatalf("CloseTerminal(repaired store) error = %v, want an immediate retry", err)
+			}
+			if err := receiveReadyJournalResult(t, "repaired store", result); err != nil {
+				t.Fatalf("retained row error = %v", err)
+			}
+			cancelRun(errors.New("test complete"))
+			if err := pool.Close(ctx); err != nil {
+				t.Fatalf("Pool.Close() error = %v", err)
+			}
+		})
+	})
+
 	t.Run("Should give each sequential lane close an independent bounded drain", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
@@ -943,7 +1038,11 @@ func TestService(t *testing.T) {
 				if !ok {
 					return workspacedb.ResolvedRoot{}, errors.New("unexpected workspace")
 				}
-				recordStarted <- workspaceID
+				// A lane tries again while it closes. No receiver waits for that attempt, and its context must end it.
+				select {
+				case recordStarted <- workspaceID:
+				case <-ctx.Done():
+				}
 				<-ctx.Done()
 				return workspacedb.ResolvedRoot{}, errors.Join(storeErr, context.Cause(ctx))
 			})

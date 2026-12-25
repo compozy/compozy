@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, SlidersHorizontal } from "@compozy/ui/icons";
 import { useId } from "react";
 
@@ -66,6 +68,8 @@ function SelectOption({
   descriptionId,
   onChange,
 }: RuntimeAdvancedOptionControlProps) {
+  const locale = useLocale();
+
   const values = option.values ?? [];
   const value = selectedValue(option, selections);
   const ungrouped = values.filter(candidate => !candidate.group_id && !candidate.group_label);
@@ -92,7 +96,9 @@ function SelectOption({
       size="sm"
       value={value}
     >
-      <NativeSelectOption value="">Provider default</NativeSelectOption>
+      <NativeSelectOption value="">
+        {m.web_core_provider_default({}, { locale })}
+      </NativeSelectOption>
       {ungrouped.map(candidate => (
         <NativeSelectOption key={candidate.value} value={candidate.value}>
           {candidate.label?.trim() || candidate.value}
@@ -132,12 +138,14 @@ function BooleanOption({
 }
 
 function UnsupportedOption({ option }: { option: RuntimeACPOption }) {
+  const locale = useLocale();
+
   return (
     <span
       className="shrink-0 text-badge text-subtle"
       data-testid={`runtime-selector-option-${option.id}-unsupported`}
     >
-      Not available
+      {m.web_core_not_available({}, { locale })}
     </span>
   );
 }
@@ -210,6 +218,8 @@ export function RuntimeAdvancedOptions({
   onExpandedChange,
   onChange,
 }: RuntimeAdvancedOptionsProps) {
+  const locale = useLocale();
+
   const instanceId = useId();
   if (options.length === 0) return null;
 
@@ -226,9 +236,13 @@ export function RuntimeAdvancedOptions({
         onClick={() => onExpandedChange(!expanded)}
       >
         <SlidersHorizontal aria-hidden="true" className="size-3.5 shrink-0" />
-        <Eyebrow className="min-w-0 flex-1 text-left text-subtle">Advanced options</Eyebrow>
+        <Eyebrow className="min-w-0 flex-1 text-left text-subtle">
+          {m.web_core_advanced_options({}, { locale })}
+        </Eyebrow>
         {providerManaged ? (
-          <span className="shrink-0 text-badge text-subtle">Provider managed</span>
+          <span className="shrink-0 text-badge text-subtle">
+            {m.web_core_provider_managed({}, { locale })}
+          </span>
         ) : null}
         <ChevronDown
           aria-hidden="true"
@@ -258,7 +272,7 @@ export function RuntimeAdvancedOptions({
           ))}
           {providerManaged ? (
             <p className="border-t border-line-soft px-3 py-1.5 text-form-hint text-muted-foreground">
-              This provider controls these settings.
+              {m.web_core_this_provider_controls_these_settings({}, { locale })}
             </p>
           ) : null}
         </ScrollArea>

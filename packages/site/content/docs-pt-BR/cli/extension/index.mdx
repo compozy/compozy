@@ -1,0 +1,64 @@
+---
+title: "compozy extension"
+description: "Gerenciar extensões do CompozyOS"
+---
+
+## compozy extension
+
+Gerenciar extensões do CompozyOS
+
+### Opções
+
+```
+  -h, --help   ajuda para extension
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                                          |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [compozy extension build](/docs/cli/extension/build)           | Gerar um pacote imutável de extensão a partir do código-fonte                      |
+| [compozy extension commands](/docs/cli/extension/commands)     | Listar comandos ativos fornecidos por extensões                                    |
+| [compozy extension component](/docs/cli/extension/component)   | Visualizar componentes da transcrição                                              |
+| [compozy extension components](/docs/cli/extension/components) | Listar componentes da transcrição                                                  |
+| [compozy extension dev](/docs/cli/extension/dev)               | Compilar e vincular uma extensão ao workspace atual                                |
+| [compozy extension disable](/docs/cli/extension/disable)       | Desativar uma extensão instalada                                                   |
+| [compozy extension enable](/docs/cli/extension/enable)         | Ativar uma extensão instalada                                                      |
+| [compozy extension exec](/docs/cli/extension/exec)             | Executar um comando de extensão conforme a política de ferramentas do daemon       |
+| [compozy extension init](/docs/cli/extension/init)             | Criar um projeto de extensão com um modelo integrado                               |
+| [compozy extension install](/docs/cli/extension/install)       | Instalar uma extensão do catálogo, do GitHub, do Git ou de um caminho local        |
+| [compozy extension inventory](/docs/cli/extension/inventory)   | Mostrar recursos incluídos e ativos de uma extensão                                |
+| [compozy extension list](/docs/cli/extension/list)             | Listar extensões instaladas                                                        |
+| [compozy extension logs](/docs/cli/extension/logs)             | Ler os logs de uma instância de extensão com dados confidenciais ocultos           |
+| [compozy extension provenance](/docs/cli/extension/provenance) | Mostrar o relatório de origem e confiança da extensão                              |
+| [compozy extension publish](/docs/cli/extension/publish)       | Publicar uma geração imutável da extensão no GitHub Releases                       |
+| [compozy extension reload](/docs/cli/extension/reload)         | Compilar e recarregar de forma atômica uma extensão vinculada para desenvolvimento |
+| [compozy extension remove](/docs/cli/extension/remove)         | Remover uma extensão instalada do disco e do registro                              |
+| [compozy extension removed](/docs/cli/extension/removed)       | Listar extensões integradas removidas permanentemente                              |
+| [compozy extension restore](/docs/cli/extension/restore)       | Restaurar a versão original de uma extensão integrada removida permanentemente     |
+| [compozy extension search](/docs/cli/extension/search)         | Buscar extensões no catálogo e no GitHub                                           |
+| [compozy extension secrets](/docs/cli/extension/secrets)       | Gerenciar vínculos de ambiente da extensão com acesso somente para escrita         |
+| [compozy extension setup](/docs/cli/extension/setup)           | Completar ou alterar as entradas de uma extensão instalada                         |
+| [compozy extension status](/docs/cli/extension/status)         | Mostrar o status da extensão no runtime                                            |
+| [compozy extension update](/docs/cli/extension/update)         | Verificar ou instalar atualizações de extensões                                    |
+| [compozy extension validate](/docs/cli/extension/validate)     | Validar um pacote de extensão sem executar o código                                |

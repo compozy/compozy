@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Kbd } from "@compozy/ui";
 
 function Hint({ children }: { children: React.ReactNode }) {
@@ -23,6 +25,7 @@ export function OsWorkspacesHints({
   pickerShortcutLabel,
   globalScopeShortcutLabel,
 }: OsWorkspacesHintsProps) {
+  const locale = useLocale();
   return (
     <p
       data-slot="os-workspaces-hints"
@@ -33,33 +36,33 @@ export function OsWorkspacesHints({
         <>
           <Hint>
             <Kbd>↑</Kbd>
-            <Kbd>↓</Kbd> move
+            <Kbd>↓</Kbd> {m.shell_move({}, { locale })}
           </Hint>
           <Hint>
-            <Kbd>↵</Kbd> scope
+            <Kbd>↵</Kbd> {m.shell_scope({}, { locale })}
           </Hint>
           <Hint>
-            <Kbd>esc</Kbd> back
+            <Kbd>esc</Kbd> {m.shell_back({}, { locale })}
           </Hint>
         </>
       ) : (
         <>
           {empty ? null : (
             <Hint>
-              <Kbd>↵</Kbd> switch
+              <Kbd>↵</Kbd> {m.shell_switch({}, { locale })}
             </Hint>
           )}
           <Hint>
-            <Kbd>esc</Kbd> close
+            <Kbd>esc</Kbd> {m.shell_close_3({}, { locale })}
           </Hint>
           {pickerShortcutLabel ? (
             <Hint>
-              <Kbd>{pickerShortcutLabel}</Kbd> open
+              <Kbd>{pickerShortcutLabel}</Kbd> {m.shell_open({}, { locale })}
             </Hint>
           ) : null}
           {globalScopeShortcutLabel ? (
             <Hint>
-              <Kbd>{globalScopeShortcutLabel}</Kbd> global
+              <Kbd>{globalScopeShortcutLabel}</Kbd> {m.shell_global({}, { locale })}
             </Hint>
           ) : null}
         </>

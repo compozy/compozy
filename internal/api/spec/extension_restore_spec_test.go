@@ -10,10 +10,7 @@ import (
 // listing resolves to its own operation and the `{name}` GET stays the single-extension status read.
 func TestExtensionRemovedBuiltinRouteOrdering(t *testing.T) {
 	t.Parallel()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should resolve the static removed-builtins path to the listing, not the name route", func(t *testing.T) {
 		t.Parallel()

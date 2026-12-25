@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -52,9 +54,9 @@ interface TileMarkProps {
   session: SessionPayload | undefined;
 }
 
-/** The fallback mark: a session's provider, else its app's icon. */
+/** The fallback mark: the provider of a session window, else its app's icon. */
 function GenericTileMark({ win, session }: TileMarkProps) {
-  const provider = sessionProvider(session);
+  const provider = win.app === "session" ? sessionProvider(session) : null;
   if (provider !== null) {
     return (
       <KindIcon aria-hidden="true" kind={provider} registry={providerKindIconRegistry} size="xs" />
@@ -177,14 +179,14 @@ function OsTabTrail({
   title: string;
 }) {
   return (
-    <span className="flex max-w-64 min-w-0 items-center gap-1">
+    <span className="min-w-0 wrap-anywhere whitespace-normal">
       {(crumbs ?? []).map(part => (
         <Fragment key={part.id}>
-          <span className="truncate">{part.label}</span>
-          <span aria-hidden="true">/</span>
+          {part.label}
+          <span aria-hidden="true"> / </span>
         </Fragment>
       ))}
-      <span className="truncate">{title}</span>
+      {title}
     </span>
   );
 }
@@ -258,10 +260,11 @@ function OsTabCloseButton({
   roving: TabRovingProps | undefined;
   onClose: (() => void) | undefined;
 }) {
+  const locale = useLocale();
   return (
     <button
       type="button"
-      aria-label="Close tab"
+      aria-label={m.shell_close_tab({}, { locale })}
       // The bar keeps one tab stop; the keyboard closes through the menu or shortcut.
       tabIndex={roving ? -1 : undefined}
       className={cn(
@@ -405,7 +408,11 @@ export function OsTab({
         }
       />
       <TooltipContent side="bottom">
-        <OsTabTrail crumbs={plate.crumbs} title={plate.label} />
+        {plate.lead.app === "browser" ? (
+          <span className="min-w-0 wrap-anywhere whitespace-normal">{plate.label}</span>
+        ) : (
+          <OsTabTrail crumbs={plate.crumbs} title={plate.label} />
+        )}
       </TooltipContent>
     </Tooltip>
   );

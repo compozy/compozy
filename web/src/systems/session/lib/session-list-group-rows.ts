@@ -4,7 +4,13 @@ import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import type { SessionPayload } from "../types";
 import type { SessionListPair } from "./session-list-groups";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "./session-row-ref";
+import {
+  sessionComputerOf,
+  sessionOwnerKeyFor,
+  sessionRowKey,
+  sessionRowKeyFor,
+  withSessionComputer,
+} from "./session-row-ref";
 
 /**
  * What one rendered group contributes to the selection spanning the groups — a
@@ -82,8 +88,16 @@ export function sessionListGroupedRows(groups: Readonly<Record<string, SessionLi
       const rowComputerId = sessionComputerOf(session, groupComputerId);
       const stamped = withSessionComputer(session, rowComputerId);
       sessions.push(stamped);
-      const rowKey = sessionRowKey({ computerId: rowComputerId, sessionId: session.id });
-      pairs.set(rowKey, pair);
+      const rowKey = sessionRowKeyFor(stamped);
+      const ownerPair =
+        rowKey !== sessionOwnerKeyFor(stamped) && stamped.workspace_id
+          ? {
+              computerId: rowComputerId,
+              workspaceId: stamped.workspace_id,
+              profile: stamped.profile_name,
+            }
+          : null;
+      pairs.set(rowKey, pair ?? ownerPair);
     }
   }
   return {

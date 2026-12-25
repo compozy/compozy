@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -62,7 +61,7 @@ func readSkillSources(
 	}
 	reader, ok := client.(settingsSkillsReader)
 	if !ok {
-		return skillSourcesRecord{}, errors.New("cli: daemon client does not support skill source diagnostics")
+		return skillSourcesRecord{}, cliErrorf("cli: daemon client does not support skill source diagnostics")
 	}
 	query := settingsSkillsScopeQuery{}
 	record := skillSourcesRecord{Scope: string(contract.SettingsScopeUser)}
@@ -90,7 +89,7 @@ func readSkillSources(
 	}
 	response, err := reader.GetSettingsSkills(ctx, query)
 	if err != nil {
-		return skillSourcesRecord{}, fmt.Errorf("cli: read skill sources: %w", err)
+		return skillSourcesRecord{}, wrapCLIError("cli: read skill sources", err)
 	}
 	record.Sources = append([]contract.SettingsSkillSourcePayload(nil), response.Sources...)
 	record.Inherits = response.Inherits
@@ -104,7 +103,7 @@ func skillSourcesBundle(record skillSourcesRecord) outputBundle {
 			return renderHumanBlocks(
 				renderHumanTable("", []string{
 					cliSourceHeader, cliStateHeader, "WORKSPACE PATH", "GLOBAL PATH", "SKILLS", "NOTES",
-				}, skillSourceRows(record.Sources)),
+				}, OutputHuman.skillSourceRows(record.Sources)),
 				skillSourcesFooter(record),
 			), nil
 		},
@@ -121,23 +120,23 @@ func skillSourcesBundle(record skillSourcesRecord) outputBundle {
 				}, []string{record.Scope, record.WorkspaceID, inheritsSources, inheritsCustom}),
 				renderToonArray(cliSourcesKey, []string{
 					cliSourceKey, stateKey, "workspace_path", "global_path", configSkillsKey, "notes",
-				}, skillSourceRows(record.Sources)),
+				}, OutputToon.skillSourceRows(record.Sources)),
 			), nil
 		},
 	}
 }
 
-func skillSourceRows(sources []contract.SettingsSkillSourcePayload) [][]string {
+func (format OutputFormat) skillSourceRows(sources []contract.SettingsSkillSourcePayload) [][]string {
 	rows := make([][]string, 0, len(sources))
 	for _, source := range sources {
 		globalPath := cmp.Or(source.GlobalPath, source.Path)
 		rows = append(rows, []string{
 			source.Slug,
-			skillSourceState(source),
+			format.label(skillSourceState(source)),
 			stringOrDash(source.WorkspacePath),
 			stringOrDash(globalPath),
-			skillSourceCount(source.Roots),
-			stringOrDash(strings.Join(skillSourceNotes(source.Roots), ", ")),
+			format.skillSourceCount(source.Roots),
+			stringOrDash(strings.Join(format.skillSourceNotes(source.Roots), ", ")),
 		})
 	}
 	return rows
@@ -153,7 +152,7 @@ func skillSourceState(source contract.SettingsSkillSourcePayload) string {
 	return daemonDisabledKey
 }
 
-func skillSourceCount(roots []contract.SettingsSkillSourceRootPayload) string {
+func (format OutputFormat) skillSourceCount(roots []contract.SettingsSkillSourceRootPayload) string {
 	total := 0
 	measured := false
 	for _, root := range roots {
@@ -166,26 +165,26 @@ func skillSourceCount(roots []contract.SettingsSkillSourceRootPayload) string {
 	if !measured {
 		return "—"
 	}
-	return strconv.Itoa(total)
+	return format.count(total)
 }
 
-func skillSourceNotes(roots []contract.SettingsSkillSourceRootPayload) []string {
+func (format OutputFormat) skillSourceNotes(roots []contract.SettingsSkillSourceRootPayload) []string {
 	notes := make([]string, 0, 5)
 	for _, root := range roots {
 		switch {
 		case !root.Exists:
-			notes = appendUniqueString(notes, "absent")
+			notes = appendUniqueString(notes, format.label("absent"))
 		case !root.Readable:
-			notes = appendUniqueString(notes, "unreadable")
+			notes = appendUniqueString(notes, format.label("unreadable"))
 		}
 		if root.Truncated {
-			notes = appendUniqueString(notes, "truncated")
+			notes = appendUniqueString(notes, format.label("truncated"))
 		}
 		if len(root.SkippedLinks) > 0 {
-			notes = appendUniqueString(notes, "links skipped")
+			notes = appendUniqueString(notes, format.label("links skipped"))
 		}
 		if len(root.Collisions) > 0 {
-			notes = appendUniqueString(notes, "collisions")
+			notes = appendUniqueString(notes, format.label("collisions"))
 		}
 	}
 	return notes
@@ -200,11 +199,15 @@ func appendUniqueString(values []string, value string) []string {
 
 func skillSourcesFooter(record skillSourcesRecord) string {
 	if record.Scope == string(contract.SettingsScopeUser) {
-		return "scope: user · overrides: none"
+		return humanLabel("scope: user · overrides: none")
 	}
 	overrides, inherits := skillSourceInheritanceLabels(record.Inherits)
+	if record.Scope == string(contract.SettingsScopeProfile) && usePortuguese() {
+		return fmt.Sprintf(humanLabel("scope: profile · overrides: %s · inherits: %s"),
+			strings.Join(overrides, ", "), strings.Join(inherits, ", "))
+	}
 	return fmt.Sprintf(
-		"scope: workspace (%s) · overrides: %s · inherits: %s",
+		humanLabel("scope: workspace (%s) · overrides: %s · inherits: %s"),
 		stringOrDash(record.workspace), strings.Join(overrides, ", "), strings.Join(inherits, ", "),
 	)
 }
@@ -213,7 +216,7 @@ func skillSourceInheritanceLabels(
 	value *contract.SettingsSkillSourceInheritancePayload,
 ) ([]string, []string) {
 	if value == nil {
-		return []string{profileRepoNoneValue}, []string{profileRepoNoneValue}
+		return []string{humanLabel(profileRepoNoneValue)}, []string{humanLabel(profileRepoNoneValue)}
 	}
 	overrides := make([]string, 0, 2)
 	inherits := make([]string, 0, 2)
@@ -228,10 +231,10 @@ func skillSourceInheritanceLabels(
 		}
 	}
 	if len(overrides) == 0 {
-		overrides = append(overrides, "none")
+		overrides = append(overrides, humanLabel(profileRepoNoneValue))
 	}
 	if len(inherits) == 0 {
-		inherits = append(inherits, "none")
+		inherits = append(inherits, humanLabel(profileRepoNoneValue))
 	}
 	return overrides, inherits
 }

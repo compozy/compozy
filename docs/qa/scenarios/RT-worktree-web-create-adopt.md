@@ -94,3 +94,9 @@ cause-bearing row was verified through CLI/HTTP in the isolated lab walk recorde
 ### Adoption in a narrow dialog
 
 Inspect a discovered worktree with a long name, branch and path at 320px. Identify the full target without hovering. For a refused adoption, read the reason and tab to Close in a short window.
+
+2026-12-24 impact: create a worktree with the name `Correção de frete`. The preview and the created
+worktree must both use `correcao-de-frete` for the branch and the path. In a project with a submodule, open
+the details of a new worktree in English and in Brazilian Portuguese. A notice must name the empty
+submodule folder and offer the command with a copy button. Run the command in the worktree, reload
+the window and open the details again. The notice must be gone. Read the notice at 320px: the command must wrap inside the dialog.

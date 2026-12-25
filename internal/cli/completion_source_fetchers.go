@@ -141,6 +141,57 @@ func (r *completionRuntime) models(ctx context.Context, providerID string) []com
 	return candidates
 }
 
+func (r *completionRuntime) sideSessions(
+	ctx context.Context,
+	workspaceRef string,
+	archived bool,
+) []completionCandidate {
+	client, ok := r.client.(SessionSideClient)
+	if !ok {
+		return nil
+	}
+	query := SessionListQuery{
+		Workspace: workspaceRef,
+		Type:      string(session.SessionTypeUser),
+		Sort:      session.ListSortLastActivity,
+		Limit:     completionSessionCap,
+	}
+	if archived {
+		query.Archive = string(session.ArchiveInclude)
+	}
+	page, err := r.client.ListSessions(ctx, query)
+	if err != nil {
+		return nil
+	}
+	var candidates []completionCandidate
+	for i := range page.Sessions {
+		if ctx.Err() != nil {
+			break
+		}
+		id := strings.TrimSpace(page.Sessions[i].ID)
+		if id == "" {
+			continue
+		}
+		list, err := client.ListSessionSides(ctx, id, archived)
+		if err != nil {
+			continue
+		}
+		for _, side := range list.Sides {
+			if side.ID == "" || (!archived && side.ArchivedAt != nil) {
+				continue
+			}
+			candidates = append(
+				candidates,
+				completionCandidate{value: side.ID, description: cmp.Or(side.Name, side.AgentName)},
+			)
+			if len(candidates) >= completionSessionCap {
+				return candidates
+			}
+		}
+	}
+	return candidates
+}
+
 func (r *completionRuntime) sessions(ctx context.Context, workspaceRef string) []completionCandidate {
 	page, err := r.client.ListSessions(ctx, SessionListQuery{
 		Workspace: workspaceRef,

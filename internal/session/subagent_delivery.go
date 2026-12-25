@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -42,7 +43,23 @@ func subagentParentAcceptsWake(info *Info) bool {
 		(info.State == StateStopped && (info.StopReason == store.StopShutdown || info.StopReason == store.StopAgentCrashed)))
 }
 
+// planDelivery routes a settled result to its parent. A step that fails before the claim parks the
+// row, because only the row knows that the parent still waits.
 func (s *subagentService) planDelivery(ctx context.Context, row *store.SessionSubagent) error {
+	err := s.routeDelivery(ctx, row)
+	if err == nil {
+		return nil
+	}
+	if parkErr := s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		return s.store.SetPending(ctx, []string{row.ID})
+	}); parkErr != nil {
+		return errors.Join(err, parkErr)
+	}
+	s.deferWakeRetry(ctx, row.ParentSessionID, slog.String("subagent_id", row.ID), err)
+	return nil
+}
+
+func (s *subagentService) routeDelivery(ctx context.Context, row *store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, row.ParentSessionID)
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
 		return err
@@ -93,13 +110,13 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 	if err != nil {
 		return err
 	}
-	wake, err := s.store.OpenOrJoinWake(ctx, parent, ids, id)
+	opened, err := s.store.OpenOrJoinWake(ctx, parent, ids, id)
 	if err != nil {
 		return err
 	}
-	wake, rows, err := s.store.GetWake(ctx, wake.WakeMessageID)
+	wake, rows, err := s.store.GetWake(ctx, opened.WakeMessageID)
 	if err != nil {
-		return err
+		return s.releaseClaim(ctx, opened, err)
 	}
 	if slices.ContainsFunc(rows, func(row store.SessionSubagent) bool { return s.deletingDelivery(row.ID) }) {
 		// Joining an existing batch can bring back a member whose deletion now
@@ -110,7 +127,7 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 		}
 		pending, err := s.settleWakeRows(ctx, wake.WakeMessageID, true)
 		if err != nil {
-			return err
+			return s.deferWake(ctx, wake, err)
 		}
 		var available []string
 		for i := range pending {
@@ -127,12 +144,26 @@ func (s *subagentService) claim(ctx context.Context, parent string, ids []string
 		s.publish(ctx, row)
 	}
 	if wake.InputEntryID != "" {
-		return s.rewriteWake(ctx, wake, rows)
+		if err := s.rewriteWake(ctx, wake, rows); err != nil {
+			return s.releaseClaim(ctx, wake, err)
+		}
+		return nil
 	}
 	if wake.Route == store.SubagentWakeRouteSteer {
 		return nil
 	}
 	return s.deliver(ctx, wake, rows, false)
+}
+
+// releaseClaim takes back the rows of an open wake whose input does not name each of them. Only pending
+// rows are retried, so a claimed row without an input would stay silent until the daemon restarts.
+func (s *subagentService) releaseClaim(ctx context.Context, wake store.SessionSubagentWake, cause error) error {
+	if err := s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		return s.runtime.CancelWake(ctx, wake)
+	}); err != nil {
+		return errors.Join(cause, err)
+	}
+	return s.deferWake(ctx, wake, cause)
 }
 
 func subagentWakeText(rows []store.SessionSubagent) string {
@@ -189,7 +220,9 @@ func (s *subagentService) rewriteWake(
 	if err != nil {
 		return err
 	}
-	return s.store.RewriteSubagentWakeInput(ctx, wake.WakeMessageID, subagentWakeText(rows), metadata)
+	return s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		return s.store.RewriteSubagentWakeInput(ctx, wake.WakeMessageID, subagentWakeText(rows), metadata)
+	})
 }
 func canSteerSubagentWake(parent subagentSnapshot, rows []store.SessionSubagent) bool {
 	if !parent.Active || !parent.CanSteer || parent.UserSteer {
@@ -212,14 +245,14 @@ func (s *subagentService) deliver(
 ) error {
 	snap, err := s.runtime.Snapshot(ctx, wake.ParentSessionID)
 	if err != nil {
-		return err
+		return s.deferWake(ctx, wake, err)
 	}
 	if !forceQueue && canSteerSubagentWake(snap, rows) {
 		if err := s.store.SetWakeInput(ctx, wake.WakeMessageID, store.SubagentWakeRouteSteer, ""); err != nil {
-			return err
+			return s.deferWake(ctx, wake, err)
 		}
 		if err := s.store.MarkWakeDispatched(ctx, wake.WakeMessageID); err != nil {
-			return err
+			return s.deferWake(ctx, wake, err)
 		}
 		attempt, steerErr := s.runtime.Steer(
 			ctx,
@@ -265,44 +298,56 @@ func (s *subagentService) deliver(
 		)
 	}
 	entry, err := s.runtime.QueueWake(ctx, wake, rows)
-	if errors.Is(err, store.ErrSessionInputQueueFull) {
-		return s.deferFullWake(ctx, wake)
-	}
 	if err != nil {
-		return err
+		return s.deferWake(ctx, wake, err)
 	}
-	return s.store.SetWakeInput(ctx, wake.WakeMessageID, store.SubagentWakeRouteQueue, entry)
+	s.clearWakeFailures(wake.ParentSessionID)
+	// The queue already holds the wake under its message ID, so only its identity can be missing.
+	return s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		return s.store.SetWakeInput(ctx, wake.WakeMessageID, store.SubagentWakeRouteQueue, entry)
+	})
 }
 
-// subagentQueueFullRetrySteps scales the wake retry delay while the parent's
+// subagentWakeDeferRetrySteps scales the wake retry delay while the parent's
 // input queue has no room (5 × 200 ms).
-const subagentQueueFullRetrySteps = 5
+const subagentWakeDeferRetrySteps = 5
 
-// deferFullWake returns a wake that found the parent's input queue full to
-// pending and retries it later. A full queue is not a failed turn, so it does
+// deferWake returns the rows of an undelivered wake to pending and retries it
+// later. Neither a full queue nor a failed write is a failed turn, so it does
 // not consume the wake's attempts.
-func (s *subagentService) deferFullWake(ctx context.Context, wake store.SessionSubagentWake) error {
-	rows, err := s.settleWakeRows(ctx, wake.WakeMessageID, true)
-	if err != nil {
+func (s *subagentService) deferWake(ctx context.Context, wake store.SessionSubagentWake, cause error) error {
+	var rows []store.SessionSubagent
+	if err := s.retrySubagentWrite(ctx, func(ctx context.Context) error {
+		settled, err := s.settleWakeRows(ctx, wake.WakeMessageID, true)
+		rows = settled
 		return err
+	}); err != nil {
+		return errors.Join(cause, err)
 	}
 	for i := range rows {
 		row := &rows[i]
 		s.publish(ctx, row)
 	}
-	s.logger.InfoContext(
-		ctx,
-		"subagent.wake_deferred",
-		"reason",
-		"input_queue_full",
-		"parent_session_id",
-		wake.ParentSessionID,
-		"wake_message_id",
-		wake.WakeMessageID,
-	)
-	s.retryWake(wake.ParentSessionID, subagentQueueFullRetrySteps)
+	s.deferWakeRetry(ctx, wake.ParentSessionID, slog.String("wake_message_id", wake.WakeMessageID), cause)
 	return nil
 }
+
+// deferWakeRetry schedules the next claim of the pending rows of parent and explains the delay.
+func (s *subagentService) deferWakeRetry(ctx context.Context, parent string, owner slog.Attr, cause error) {
+	queueFull := errors.Is(cause, store.ErrSessionInputQueueFull)
+	level, reason := slog.LevelWarn, "delivery_failed"
+	if queueFull {
+		level, reason = slog.LevelInfo, "input_queue_full"
+	}
+	s.logger.LogAttrs(ctx, level, "subagent.wake_deferred", slog.String("reason", reason),
+		slog.String("parent_session_id", parent), owner, slog.Any("error", cause))
+	if queueFull {
+		s.retryWake(parent, subagentWakeDeferRetrySteps)
+		return
+	}
+	s.retryFailedWake(parent)
+}
+
 func (s *subagentService) publishID(ctx context.Context, workspace, id string) error {
 	row, err := s.store.GetSubagent(ctx, workspace, id)
 	if err == nil {

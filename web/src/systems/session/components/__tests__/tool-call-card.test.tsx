@@ -1,18 +1,32 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { terminalInputRequestsQuery, type TerminalInputRequest } from "@/systems/terminal";
 import {
+  AGENT_IDLE_TERMINAL,
+  AGENT_RUNNING_TERMINAL,
+  AGENT_SUDO_TERMINAL,
+  DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
+import { BrowserApiError, browserApi, type BrowserTab } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
 import { sessionDetailOptions } from "../../lib/query-options";
+import { TranscriptDisclosuresProvider } from "../../contexts/transcript-disclosures-provider";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
+import { stopTerminal } from "../../lib/session-terminal-stop";
 import type { SessionPayload, UIMessage } from "../../types";
+import { SessionTerminalInputList } from "../session-terminal-input-list";
 import { SessionToolCallRow } from "../tool-call-card";
 
 /** The catalog stream is a network boundary; a seeded cache must stay put. */
@@ -26,6 +40,9 @@ vi.mock("@/lib/ticketed-event-source", () => ({
     onopen: null,
   }),
 }));
+
+/** The stop rules have their own suite (session-terminal.test.tsx). */
+vi.mock("../../lib/session-terminal-stop", () => ({ stopTerminal: vi.fn() }));
 
 const ARTIFACT_ID_A = `art_${"a".repeat(64)}`;
 const ARTIFACT_ID_B = `art_${"b".repeat(64)}`;
@@ -114,6 +131,7 @@ function terminalRow(
   options: {
     profileName?: string;
     catalog?: TerminalInfo[];
+    requests?: TerminalInputRequest[];
     expanded?: boolean;
     shell?: OsShellHandle;
   } = {}
@@ -128,6 +146,10 @@ function terminalRow(
       terminalCatalogQuery(terminalScope("ws-atlas", options.profileName)).queryKey,
       options.catalog ?? []
     );
+    client.setQueryData(
+      terminalInputRequestsQuery(terminalScope("ws-atlas", options.profileName)).queryKey,
+      { pending: options.requests ?? [], resolved: [] }
+    );
   }
   return (
     <QueryClientProvider client={client}>
@@ -138,6 +160,33 @@ function terminalRow(
       </OsShellContext>
     </QueryClientProvider>
   );
+}
+
+/** A desktop with no window yet. */
+function terminalShell() {
+  const userOpen = vi.fn().mockResolvedValue("w-terminal");
+  const shell = {
+    coordinator: { userOpen },
+    projection: { get: () => ({ windows: {}, activeDesktopId: "desk" }) },
+  } as unknown as OsShellHandle;
+  return { shell, userOpen };
+}
+
+/** A terminal that the agent of this transcript opened. */
+function ownedTerminal(terminal: TerminalInfo): TerminalInfo {
+  return {
+    ...terminal,
+    owner: { session_id: "sess-77ab", home_session_id: "sess-77ab", opened_by: "agent" },
+  };
+}
+
+function openedMessage(terminalId: string): UIMessage {
+  return makeToolMessage({
+    role: "tool_result",
+    toolName: "compozy__terminal_open",
+    toolInput: {},
+    toolResult: { rawOutput: { terminal_id: terminalId } },
+  });
 }
 
 function queryRoot(): HTMLElement | null {
@@ -161,6 +210,12 @@ function queryBody(): HTMLElement | null {
 }
 
 describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compozy/ui", () => {
+  beforeAll(async () => {
+    // Warm lazy terminal modules once so the first supervised-terminal test
+    // does not race RTL's default findBy timeout against cold Vite transforms.
+    await Promise.all([import("../session-terminal-tool-row"), import("@/systems/terminal")]);
+  });
+
   // This suite owns terminal-vs-tool rendering. Canvas drawing is browser I/O;
   // model an unavailable drawing context while retaining the real terminal block.
   beforeEach(() => {
@@ -168,7 +223,363 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  // UT-027
+  describe("browser steps", () => {
+    const page = {
+      tab_id: "brw_image",
+      title: "Checkout",
+      url: "http://localhost:3000/checkout",
+    };
+    const openTab = browserTabFixture({ ...page, home_session_id: "ses_build" });
+    const closedTab = { ...openTab, state: "closed" as const, closed_at: "2026-12-22T04:00:00Z" };
+
+    /** The daemon's two lists: the open tabs, and for each Browser the closed ones that can return. */
+    function mockLists(open: BrowserTab[], closed: Record<string, BrowserTab[]> = {}) {
+      return vi
+        .spyOn(browserApi, "list")
+        .mockImplementation(async (_scope, filters = {}) =>
+          browserTabPageFixture(filters.closed ? closed[filters.session_id ?? ""] : open)
+        );
+    }
+    const browserWindow = (tabId: string) =>
+      expect.objectContaining({
+        app: "browser",
+        instanceKey: "ws-atlas:session:ses_build",
+        route: {
+          pathname: `/browser/${tabId}`,
+          search: { workspace: "ws-atlas", session: "ses_build" },
+        },
+      });
+
+    function renderStep(
+      toolName: string,
+      rawOutput: Record<string, unknown> = { structuredContent: page },
+      toolInput: Record<string, unknown> = {},
+      images?: NonNullable<UIMessage["toolResult"]>["images"]
+    ) {
+      const userOpen = vi.fn().mockResolvedValue("browser-window");
+      const shell = {
+        coordinator: { userOpen },
+        projection: { get: () => ({ windows: {}, client: { workspaceId: "ws-atlas" } }) },
+      } as unknown as OsShellHandle;
+      const message = makeToolMessage({
+        role: "tool_result",
+        toolName,
+        toolInput,
+        toolResult: { rawOutput, images },
+      });
+      render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
+      return { userOpen };
+    }
+
+    it.each([
+      ["compozy__browser_open", "Opened"],
+      ["compozy__browser_navigate", "Opened"],
+      ["compozy__browser_close", "Closed"],
+      ["compozy__browser_reopen", "Reopened"],
+    ])("names the page of %s after %s and links to it", async (toolName, verb) => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const { userOpen } = renderStep(toolName);
+      expect(queryToolName()).toHaveTextContent(new RegExp(`^${verb}$`));
+      expect(queryPreview()).toHaveTextContent("Checkout localhost:3000");
+      fireEvent.click(await screen.findByRole("button", { name: "Show tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+    });
+
+    it("opens the page of a nested artifact in the Browser of its session", async () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const { userOpen } = renderStep("compozy__browser_screenshot", {
+        browser_artifact: { tab_id: "brw_image" },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Show tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+    });
+
+    it("names the address when the page has no title", () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      renderStep(
+        "compozy__browser_open",
+        { tab_id: "brw_image" },
+        { url: "https://ui.example.com/radio" }
+      );
+      expect(queryToolName()).toHaveTextContent(/^Opened$/);
+      expect(queryPreview()).toHaveTextContent(/^ui\.example\.com\/radio$/);
+    });
+
+    it.each([
+      ["the Browser of the session", "session-artifact-test"],
+      ["the workspace Browser", ""],
+    ])("reopens a closed tab of %s while the daemon keeps it", async (_name, home) => {
+      mockLists([], { [home]: [closedTab] });
+      const open = vi.spyOn(browserApi, "open");
+      const reopen = vi.spyOn(browserApi, "reopenTab").mockResolvedValue({ ...openTab, life: 2 });
+      const { userOpen } = renderStep("compozy__browser_navigate");
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_image"))
+      );
+      expect(reopen).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws-atlas" }),
+        "brw_image"
+      );
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("offers the address when a tab passed its time before the click", async () => {
+      const list = mockLists([], { "session-artifact-test": [closedTab] });
+      vi.spyOn(browserApi, "reopenTab").mockImplementation(async () => {
+        list.mockResolvedValue(browserTabPageFixture());
+        throw new BrowserApiError("Too old", 409, "browser_tab_not_reopenable");
+      });
+      const { userOpen } = renderStep("compozy__browser_navigate");
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+      expect(await screen.findByRole("button", { name: "Open in new tab" })).toBeEnabled();
+      expect(userOpen).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["call", { ephemeral: true }, page],
+      ["result", {}, { ...page, browser_profile: "incognito" }],
+      [
+        "Codex call",
+        {
+          server: "compozy-hosted-tools",
+          tool: "compozy__browser_open",
+          arguments: { ephemeral: true },
+        },
+        { raw_output: { result: { structuredContent: page } } },
+      ],
+    ])(
+      "links a private page of the %s only while its tab is open",
+      async (_source, input, result) => {
+        const list = mockLists([openTab]);
+        renderStep("compozy__browser_open", result, input);
+        expect(await screen.findByRole("button", { name: "Show tab" })).toBeVisible();
+        cleanup();
+        list.mockClear();
+        mockLists([]);
+        renderStep("compozy__browser_open", result, input);
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Show tab" })).toBeNull());
+        expect(screen.queryByRole("button", { name: "Open in new tab" })).toBeNull();
+        expect(list).toHaveBeenCalledExactlyOnceWith(
+          expect.anything(),
+          expect.not.objectContaining({ closed: true }),
+          expect.anything()
+        );
+      }
+    );
+
+    it("opens the address of a tab that cannot return in the Browser of the session", async () => {
+      mockLists([]);
+      const open = vi
+        .spyOn(browserApi, "open")
+        .mockResolvedValue({ ...openTab, tab_id: "brw_again" });
+      const { userOpen } = renderStep("compozy__browser_navigate");
+      fireEvent.click(await screen.findByRole("button", { name: "Open in new tab" }));
+      await waitFor(() =>
+        expect(userOpen).toHaveBeenCalledExactlyOnceWith(browserWindow("brw_again"))
+      );
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws-atlas" }),
+        expect.objectContaining({ url: page.url, session_id: "session-artifact-test" })
+      );
+    });
+
+    const capture = { ...page, artifact_id: "bart_ABC234" };
+    const blocks = [
+      { type: "text", text: "Captured." },
+      { type: "text", text: JSON.stringify(capture) },
+    ];
+    it.each([
+      ["another tool", "compozy__session_list", { result: { structuredContent: capture } }],
+      ["metadata", "compozy__browser_open", { result: { metadata: capture } }],
+      ["a padded ID", "compozy__browser_open", { result: { ...capture, tab_id: " brw_image" } }],
+      [
+        "excessive nesting",
+        "compozy__browser_open",
+        { result: { result: { result: { result: { result: { result: capture } } } } } },
+      ],
+    ] as const)("ignores a screenshot from %s", (_reason, name, value) => {
+      const list = mockLists([openTab]);
+      const thumbnail = vi.spyOn(browserApi, "thumbnail").mockResolvedValue(new Blob());
+      renderStep(name, { raw_output: value });
+      expect(list).not.toHaveBeenCalled();
+      expect(thumbnail).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a structured result", { structuredContent: capture }],
+      ["a live result", { raw_output: capture }],
+      [
+        "Codex",
+        {
+          raw_output: {
+            error: null,
+            result: {
+              structuredContent: capture,
+              content: [{ type: "text", text: JSON.stringify({ ...page, title: "Ignored" }) }],
+            },
+          },
+        },
+      ],
+      ["Codex text", { raw_output: { error: null, result: { content: blocks } } }],
+      ["Claude JSON", { raw_output: JSON.stringify(capture) }],
+      ["Claude text", { raw_output: blocks }],
+    ] as const)(
+      "opens the full screenshot from %s and releases both images",
+      async (_source, result) => {
+        const createObjectURL = vi.fn(() => "blob:page");
+        const revokeObjectURL = vi.fn();
+        vi.stubGlobal(
+          "URL",
+          class extends URL {
+            static createObjectURL = createObjectURL;
+            static revokeObjectURL = revokeObjectURL;
+          }
+        );
+        const thumbnail = new Blob(["small"], { type: "image/png" });
+        const full = new Blob(["full"], { type: "image/png" });
+        vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+        vi.spyOn(browserApi, "thumbnail").mockResolvedValue(thumbnail);
+        const artifact = vi.spyOn(browserApi, "artifact").mockResolvedValue(full);
+        renderStep("compozy__browser_save_screenshot", result);
+        expect(queryPreview()).toHaveTextContent("Checkout localhost:3000");
+        const trigger = await screen.findByRole("button", { name: "Open the image of Checkout" });
+        expect(artifact).not.toHaveBeenCalled();
+        fireEvent.click(trigger);
+        expect(await screen.findByRole("img", { name: "Checkout" })).toHaveAttribute(
+          "src",
+          "blob:page"
+        );
+        expect(createObjectURL).toHaveBeenCalledWith(full);
+        cleanup();
+        expect(revokeObjectURL).toHaveBeenCalledTimes(createObjectURL.mock.calls.length);
+      }
+    );
+
+    it("says that an image expired and offers a retry only for a failed read", async () => {
+      vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
+      const thumbnail = vi
+        .spyOn(browserApi, "thumbnail")
+        .mockRejectedValue(new BrowserApiError("Not found", 404, "browser_tab_not_found"));
+      const screenshot = { ...page, artifact_id: "bart_ABC234" };
+      renderStep("compozy__browser_save_screenshot", screenshot);
+      expect(await screen.findByText("This image expired.")).toBeVisible();
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+      cleanup();
+      thumbnail.mockRejectedValue(new BrowserApiError("Unavailable", 503, "browser_failed"));
+      renderStep("compozy__browser_save_screenshot", screenshot);
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(thumbnail).toHaveBeenCalledTimes(3));
+    });
+
+    it("shows the image of the output only when the step has no stored page image", async () => {
+      mockLists([openTab]);
+      vi.spyOn(browserApi, "thumbnail").mockReturnValue(new Promise(() => undefined));
+      const images = [{ mime: "image/png", bytes: 2048, digest: "c".repeat(64) }];
+      const stored = { ...page, artifact_id: "bart_ABC234" };
+      renderStep("compozy__browser_save_screenshot", stored, {}, images);
+      expect(await screen.findByRole("status", { name: "Loading image" })).toBeVisible();
+      expect(screen.queryByRole("list", { name: "Images" })).toBeNull();
+
+      cleanup();
+      renderStep("compozy__browser_save_screenshot", page, {}, images);
+      expect(screen.getByRole("list", { name: "Images" })).toBeVisible();
+    });
+  });
+
+  describe("images of the output", () => {
+    const png = { mime: "image/png", bytes: 2048, digest: "a".repeat(64) };
+    const heic = { mime: "image/heic", bytes: 512, digest: "b".repeat(64) };
+    const imageMessage = makeToolMessage({
+      role: "tool_result",
+      toolName: "mcp__canvas__render",
+      toolInput: { frame: "hero" },
+      toolResult: {
+        images: [png, heic],
+        rawOutput: {
+          content: [
+            { type: "image", mimeType: png.mime },
+            { type: "image", mimeType: heic.mime },
+          ],
+        },
+      },
+    });
+
+    it("opens a lazy thumbnail of a fixed size in the image viewer", async () => {
+      const user = userEvent.setup();
+      const source = `/api/workspaces/ws-atlas/sessions/session-artifact-test/transcript/images/${png.digest}?tool_call_id=tc-1`;
+      render(artifactRow("ws-atlas", imageMessage));
+      expect(screen.getByRole("list", { name: "Images" }).children).toHaveLength(2);
+      const trigger = screen.getByRole("button", { name: "Open image 1" });
+      const thumbnail = trigger.querySelector("img");
+      expect(thumbnail).toHaveAttribute("src", source);
+      expect(thumbnail).toHaveAttribute("loading", "lazy");
+      expect(thumbnail).toHaveAttribute("width", "176");
+      expect(thumbnail).toHaveAttribute("height", "112");
+
+      await user.click(trigger);
+      expect(await screen.findByRole("img", { name: "Image 1" })).toHaveAttribute("src", source);
+    });
+
+    it("does not print the emptied image blocks as the result", () => {
+      render(artifactRow("ws-atlas", imageMessage));
+      expect(queryBody()).toHaveTextContent("hero");
+      expect(queryBody()).not.toHaveTextContent("mimeType");
+    });
+
+    it("names the file that cannot show and reads it again on request", () => {
+      render(artifactRow("ws-atlas", imageMessage));
+      const broken = screen.getByRole("button", { name: "Open image 2" }).querySelector("img");
+      if (!broken) throw new Error("the second thumbnail has no image");
+      fireEvent.error(broken);
+      expect(screen.getByText("Cannot show this image (image/heic, 512 B).")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Open image 2" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Open image 1" })).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(screen.getByRole("button", { name: "Open image 2" })).toBeVisible();
+    });
+  });
+
+  it("Should translate a live tool verb and preserve the command in the same row", () => {
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      const command = "bun run build --filter=web";
+      render(
+        <SessionToolCallRow
+          message={makeToolMessage({
+            toolName: "Bash",
+            toolInput: { command },
+          })}
+        />
+      );
+      const row = queryRoot();
+      expect(queryToolName()).toHaveTextContent(/^Running$/);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(queryRoot()).toBe(row);
+      expect(queryToolName()).toHaveTextContent(/^Em execução$/);
+      expect(queryPreview()?.textContent).toBe(command);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should map Bash command summaries to the row preview slot", () => {
@@ -244,7 +655,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       />
     );
     expect(queryToolName()).toHaveTextContent("Tried to send a message");
-    expect(queryPreview()).toHaveTextContent("The session is archived.");
+    expect(queryPreview()).toHaveTextContent("Ship the notes");
     expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
   });
 
@@ -322,7 +733,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
     expect(queryStatusIndicator()).toHaveAttribute("aria-label", "Failed");
     expect(queryToolName()).toHaveTextContent(/^Read$/);
-    expect(queryPreview()).toHaveTextContent("Tool call failed");
+    expect(queryPreview()).toHaveTextContent("/src/main.ts");
   });
 
   // Completion is the resting state: success carries no glyph, the verb and
@@ -368,7 +779,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryStatusIndicator()).toBeNull();
   });
 
-  it("Should map a runtime error to failed with a neutral heading and the error-first-line preview", async () => {
+  it("Should map a runtime error to failed with a neutral heading and the original target", async () => {
     const user = userEvent.setup();
     // Danger only when the failure ended the turn (ADR-009).
     render(
@@ -384,11 +795,11 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(indicator?.getAttribute("class")).toContain("text-destructive");
     expect(screen.getByRole("img", { name: "Error" })).toBe(indicator);
     // The verb keeps its tense and the row text never turns danger — the ×
-    // glyph plus the error-first-line preview carry the failure.
+    // glyph plus the original target carry the failure.
     expect(queryToolName()).toHaveTextContent(/^Read$/);
     expect(queryToolName()?.className).not.toContain("text-destructive");
     expect(document.querySelector('[data-slot="tool-call-row-preview"]')).toHaveTextContent(
-      "not found"
+      "/src/main.ts"
     );
     // Failed rows stay collapsed; expanding reveals the error detail.
     expect(document.querySelector('[data-slot="tool-call-row-error"]')).toBeNull();
@@ -420,7 +831,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(headingEl).toHaveTextContent(/^Ran$/);
     expect(headingEl?.className).not.toContain("text-destructive");
     expect(headingEl?.className).toContain("text-subtle");
-    expect(queryPreview()).toHaveTextContent("bash: deploy: command not found");
+    expect(queryPreview()).toHaveTextContent(/^deploy$/);
   });
 
   // COPY.md "Subagent Terms": the subagent family names a failed attempt ("Tried to …");
@@ -449,19 +860,19 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryToolName()).toHaveTextContent("Read subagent status");
   });
 
-  it("Should render a non-empty generic failure preview when the runtime supplies no error body", async () => {
+  it("Should preserve the path and show a generic error in details when the runtime supplies no error body", async () => {
     const user = userEvent.setup();
     render(<SessionToolCallRow message={makeToolMessage({ toolError: true })} />);
 
     expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
-    expect(queryPreview()).toHaveTextContent("Tool call failed");
+    expect(queryPreview()).toHaveTextContent("/src/main.ts");
     await user.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
     expect(document.querySelector('[data-slot="tool-call-row-error"]')).toHaveTextContent(
       "Tool call failed"
     );
   });
 
-  it("Should use stderr as the failure preview for a non-Bash tool", () => {
+  it("Should keep stderr out of the file preview", () => {
     render(
       <SessionToolCallRow
         message={makeToolMessage({
@@ -472,7 +883,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       />
     );
 
-    expect(queryPreview()).toHaveTextContent("read denied workspace is read-only");
+    expect(queryPreview()).toHaveTextContent("/src/main.ts");
   });
 
   // ADR-009: the call that was running when the operator stopped the turn reads
@@ -557,14 +968,13 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     ["resolved", "work"],
     ["still loading", undefined],
   ])(
-    "Should open the Terminal window bound to the session's project with its scope %s",
+    "Should open the terminal beside the session, bound to its project, with its scope %s",
     async (_state, profileName) => {
       // Invariant: the transcript's open action binds the window to the session's
       // project, so an All projects desktop resolves the terminal — live or reaped —
       // instead of an unbound window that lands on the launcher (#1712). The
       // project comes from the transcript itself, before the session detail settles.
-      const userOpen = vi.fn().mockResolvedValue(undefined);
-      const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+      const { shell, userOpen } = terminalShell();
       render(
         terminalRow(terminalMessage({ exit_code: 0, output: "done" }), {
           profileName,
@@ -581,7 +991,92 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
           pathname: `/terminal/${encodeURIComponent(TERMINAL_ID)}`,
           search: { workspace: "ws-atlas" },
         },
+        placement: "split",
       });
+    }
+  );
+
+  it("Should offer Stop beside a program that runs and stop its terminal", async () => {
+    const terminal = ownedTerminal(AGENT_RUNNING_TERMINAL);
+    render(
+      terminalRow(openedMessage(terminal.id), {
+        profileName: "work",
+        catalog: [terminal],
+        expanded: false,
+        shell: terminalShell().shell,
+      })
+    );
+
+    const stop = await screen.findByTestId(`session-terminal-stop-${terminal.id}`);
+    expect(queryStatusIndicator()).toHaveAttribute("data-status", "running");
+    fireEvent.click(stop);
+    await waitFor(() =>
+      expect(stopTerminal).toHaveBeenCalledWith(
+        { workspaceId: "ws-atlas", profile: "work", computerId: "local" },
+        terminal
+      )
+    );
+  });
+
+  it("Should rest once an opened shell is back at its prompt", async () => {
+    const terminal = ownedTerminal(AGENT_IDLE_TERMINAL);
+    render(
+      terminalRow(openedMessage(terminal.id), {
+        profileName: "work",
+        catalog: [terminal],
+        expanded: false,
+        shell: terminalShell().shell,
+      })
+    );
+
+    expect(await screen.findByTestId(`session-terminal-open-${terminal.id}`)).toBeInTheDocument();
+    expect(queryStatusIndicator()).toBeNull();
+    expect(screen.queryByTestId(`session-terminal-stop-${terminal.id}`)).toBeNull();
+  });
+
+  it.each(["card", "terminal"])(
+    "Should lead a terminal that waits for input to its %s",
+    async destination => {
+      // Invariant: the question outranks the running mark, and its mark goes to the card that asks
+      // it. Without a card on screen it goes to the terminal, which asks the same question.
+      const terminal = ownedTerminal(AGENT_SUDO_TERMINAL);
+      const { shell, userOpen } = terminalShell();
+      const { container } = render(
+        <>
+          {terminalRow(openedMessage(terminal.id), {
+            profileName: "work",
+            catalog: [terminal],
+            requests: [DETECTED_PASSWORD_REQUEST],
+            expanded: false,
+            shell,
+          })}
+          {destination === "card" ? (
+            <SessionTerminalInputList
+              canAnswer
+              items={[{ request: DETECTED_PASSWORD_REQUEST, state: { kind: "waiting" } }]}
+              onAnswer={vi.fn()}
+              onLeave={vi.fn()}
+              onRefuse={vi.fn()}
+              sessionId="sess-77ab"
+            />
+          ) : null}
+        </>
+      );
+
+      const mark = await screen.findByTestId(
+        `session-terminal-input-mark-${DETECTED_PASSWORD_REQUEST.id}`
+      );
+      expect(queryStatusIndicator()).toBeNull();
+      mark.focus();
+      fireEvent.click(mark);
+      if (destination === "card") {
+        expect(container.querySelector("[data-terminal-answer]")).toHaveFocus();
+        expect(userOpen).not.toHaveBeenCalled();
+      } else {
+        expect(userOpen).toHaveBeenCalledWith(
+          expect.objectContaining({ instanceKey: terminal.id, placement: "split" })
+        );
+      }
     }
   );
 
@@ -771,7 +1266,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(queryBody()).toHaveTextContent("const oldValue = false;");
   });
 
-  it("Should keep MCP and dynamic tools on the generic output renderer", () => {
+  it("Should show structured MCP parameters and results", () => {
     render(
       <SessionToolCallRow
         message={makeToolMessage({
@@ -785,16 +1280,48 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     const rowTrigger = document.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]');
     fireEvent.click(rowTrigger as HTMLElement);
 
-    expect(queryToolName()).toHaveTextContent(/^Used$/);
-    expect(queryPreview()).toHaveTextContent("resolve library id (Context7)");
-    expect(queryPreview()).not.toHaveTextContent("mcp__context7");
+    expect(queryToolName()).toHaveTextContent("Used resolve library id");
+    expect(queryRoot()?.querySelector('[data-slot="pill"]')).toHaveTextContent("context7");
     // Input and output each sit under their own label — never the input under "Output".
     expect(document.querySelector('[data-slot="tool-call-row-input"]')).toHaveTextContent(
-      '"libraryName": "react"'
+      "libraryNamereact"
     );
     expect(document.querySelector('[data-slot="tool-call-row-output"]')).toHaveTextContent(
       "/websites/react_dev"
     );
+  });
+
+  // Invariant: the reader opens one payload at a time, also when a parameter and a result field
+  // have the same name. The row comes back with exactly that one open.
+  it("Should come back with the one payload that the reader opened", () => {
+    const queryClient = new QueryClient();
+    const body = Array.from({ length: 300 }, (_, index) => `line ${index}`).join("\n");
+    const row = () => (
+      <QueryClientProvider client={queryClient}>
+        <TranscriptDisclosuresProvider sessionId="sess-payloads">
+          <SessionToolCallRow
+            message={makeToolMessage({
+              toolName: "mcp__notes__update",
+              toolInput: { body },
+              toolResult: { content: JSON.stringify({ body }) },
+            })}
+          />
+        </TranscriptDisclosuresProvider>
+      </QueryClientProvider>
+    );
+    const showAll = () => screen.getAllByTestId("detail-payload-show-all");
+
+    const first = render(row());
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(showAll()).toHaveLength(2);
+    fireEvent.click(showAll()[0]!);
+    first.unmount();
+
+    render(row());
+    expect(showAll().map(button => button.getAttribute("aria-expanded"))).toEqual([
+      "true",
+      "false",
+    ]);
   });
 
   // Invariant: an opened row never hides a field its payload carries.
@@ -877,6 +1404,36 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(payload.tool).toBe("Read");
     expect(payload.input.file_path).toBe("/src/main.ts");
     expect(payload.output.content).toBe("abc");
+  });
+
+  // Invariant: a row builds the text of its complete input and output only when the reader asks for
+  // it. Hundreds of closed rows mount while the reader scrolls.
+  it("Should serialize the payload only for Copy and for the open raw view", () => {
+    const serialize = vi.fn(() => ({ command: "ls" }));
+    const toolInput: Record<string, unknown> = { command: "ls" };
+    Object.defineProperty(toolInput, "toJSON", { value: serialize });
+    render(
+      <SessionToolCallRow
+        message={makeToolMessage({ toolName: "Bash", toolInput, toolResult: { stdout: "a.txt" } })}
+      />
+    );
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(screen.getByTestId("bash-command")).toBeInTheDocument();
+    expect(serialize).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(serialize).toHaveBeenCalled();
+    expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent('"tool": "Bash"');
+  });
+
+  it("Should start a long raw payload with its head", () => {
+    const toolInput = { command: "ls", note: "z".repeat(300_000) };
+    render(<SessionToolCallRow message={makeToolMessage({ toolName: "Bash", toolInput })} />);
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(screen.getByTestId("detail-payload-note")).toHaveTextContent(
+      "Showing the first 64 KB of 293 KB"
+    );
   });
 
   it("Should append each artifact byte page once and decode UTF-8 only after concatenation", async () => {
@@ -1080,4 +1637,63 @@ it("Should show a title-only unknown tool in full when find reveals its title", 
   );
   expect(screen.getByLabelText("Tool title").textContent).toBe(title);
   expect(queryToolName()).toHaveTextContent("Used tool");
+});
+
+it("keeps the failed command on the rail and displays the full script in the inspector", () => {
+  const command = 'python3 -c "\nprint(42)"';
+  render(
+    <SessionToolCallRow
+      onRail
+      message={makeToolMessage({
+        toolName: "Terminal",
+        canonicalToolId: "Bash",
+        toolOutcome: "failed",
+        toolInput: { command },
+        toolResult: { stderr: "bad script", rawOutput: { exit_code: 1 } },
+      })}
+    />
+  );
+  expect(queryPreview()).toHaveTextContent('python3 -c "…"');
+  expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
+  expect(queryRoot()?.querySelector('[data-slot="pill"]')).toHaveTextContent("exit 1");
+  expect(queryRoot()?.querySelector('[data-family="execute"]')).toBeInTheDocument();
+  expect(screen.queryByText("bad script")).toBeNull();
+  fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]')!);
+  expect(screen.getByTestId("bash-command")).toHaveTextContent("print(42)");
+  expect(screen.getByTestId("bash-stderr")).toHaveTextContent("bad script");
+  fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+  expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent("exit_code");
+});
+
+it("keeps an explicitly completed call green even when stderr mentions an error phrase", () => {
+  render(
+    <SessionToolCallRow
+      turnSettled
+      message={makeToolMessage({
+        toolName: "Bash",
+        toolOutcome: "completed",
+        toolInput: { command: "git status" },
+        toolResult: { stdout: "ok", stderr: "warning: no such file or directory" },
+      })}
+    />
+  );
+  expect(queryRoot()).toHaveAttribute("data-status", "success");
+  expect(queryStatusIndicator()).toBeNull();
+});
+it.each(["declined", "timed_out"])("renders just one %s badge", toolOutcome => {
+  render(
+    <SessionToolCallRow
+      message={makeToolMessage({
+        toolName: "Bash",
+        toolInput: { command: "deploy" },
+        toolOutcome,
+        toolError: true,
+      })}
+    />
+  );
+  expect(queryToolName()).toHaveTextContent(/^Run$/);
+  expect(
+    queryRoot()?.querySelectorAll('[data-slot="pill"][data-status="' + toolOutcome + '"]')
+  ).toHaveLength(1);
+  expect(screen.queryByTestId("tool-call-state-word")).toBeNull();
 });

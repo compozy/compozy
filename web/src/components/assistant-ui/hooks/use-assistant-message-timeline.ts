@@ -1,5 +1,7 @@
+import { isAgentEventPayload } from "@compozy/client-core";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
-import { useSelector, useStore } from "@xstate/store-react";
+import { useSelector } from "@xstate/store-react";
 import { use, useLayoutEffect } from "react";
 import { SessionActiveTurnContext } from "@/systems/session/lib/session-turn-outcomes-context-value";
 
@@ -17,14 +19,13 @@ import {
   stringField,
   toTimelineParts,
 } from "@/systems/session/lib/timeline-message-parts";
-import { timelineRowLogic } from "./use-timeline-row-context";
+import { useTimelineRowStore } from "./use-timeline-row-context";
 import { useSessionTurnOutcomes } from "@/systems/session/hooks/use-session-turn-outcomes";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
   sessionOpenUIMessage,
   type SessionOpenUIMessage,
 } from "@/systems/session/lib/session-openui";
-import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
 import { isSessionErrorEvent } from "@/systems/session/lib/runtime-activity-notice";
 import { useSubagentRosterContext } from "@/systems/session/hooks/use-subagent-roster-context";
@@ -287,14 +288,6 @@ function settleEndedTurn(
   };
 }
 
-function turnEndsFromOutcomes(outcomes: SessionTurnOutcomes): ReadonlyMap<string, number> {
-  const ends = new Map<string, number>();
-  for (const [turnId, outcome] of outcomes) {
-    if (outcome.endedAtMs !== null) ends.set(turnId, outcome.endedAtMs);
-  }
-  return ends;
-}
-
 function unionTurnIds(
   left: ReadonlySet<string> | undefined,
   right: ReadonlySet<string> | undefined
@@ -332,7 +325,7 @@ export function useAssistantMessageTimeline() {
   const goal = goalPromptMeta(message.content);
   // Fences render as blocks only inside a session transcript, where the daemon routes exist.
   const openUI = useSessionRuntimeRenderContext() ? sessionOpenUIMessage(message) : null;
-  const timelineStore = useStore(timelineRowLogic, undefined);
+  const timelineStore = useTimelineRowStore(message.id);
   const expandedWorkGroups = useSelector(timelineStore, state => state.context.expandedWorkGroups);
   const expandedChangedFiles = useSelector(
     timelineStore,
@@ -346,18 +339,23 @@ export function useAssistantMessageTimeline() {
     subagents.sessionId,
     settledSubagentIds
   );
-  const rows = deriveSessionRows(parts, {
-    settledSubagentIds: new Set(settledIds),
-    activeTurnId: workingPart?.turnId,
-    foldSettledTurns: true,
-    interruptedTurnIds: endings.interrupted,
-    supersededTurnIds: endings.superseded,
-    failedTurnIds: endings.failed,
-    turnEndedAtMs: turnEndsFromOutcomes(outcomes),
-    expandedWorkGroupIds: expandedWorkGroups,
-    workGroupAnchors,
-    expandedChangedFilesIds: expandedChangedFiles,
-  });
+  const locale = useLocale();
+  const rows = deriveSessionRows(
+    parts,
+    {
+      settledSubagentIds: new Set(settledIds),
+      activeTurnId: workingPart?.turnId,
+      foldSettledTurns: true,
+      interruptedTurnIds: endings.interrupted,
+      supersededTurnIds: endings.superseded,
+      failedTurnIds: endings.failed,
+      turnOutcomes: outcomes,
+      expandedWorkGroupIds: expandedWorkGroups,
+      workGroupAnchors,
+      expandedChangedFilesIds: expandedChangedFiles,
+    },
+    locale
+  );
   const observedWorkGroupAnchors = workGroupAnchorsFromRows(rows, workGroupAnchors);
   useLayoutEffect(() => {
     for (const anchor of observedWorkGroupAnchors) {

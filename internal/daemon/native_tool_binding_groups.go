@@ -8,6 +8,7 @@ func (n *daemonNativeTools) registryToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDToolCall: {call: routerGuard, availability: availability},
 		toolspkg.ToolIDToolList: {
 			call:         n.toolList,
 			availability: availability,
@@ -42,12 +43,26 @@ func (n *daemonNativeTools) skillToolBindings(
 	}
 }
 
+func (n *daemonNativeTools) sessionCheckpointBindings(
+	availability *toolspkg.NativeAvailabilityGroup,
+) map[toolspkg.ToolID]nativeToolBinding {
+	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionCheckpoints:        {call: n.sessionCheckpoints, availability: availability},
+		toolspkg.ToolIDSessionCheckpointsRecover: {call: n.sessionCheckpointsRecover, availability: availability},
+		toolspkg.ToolIDSessionRewindPreview:      {call: n.sessionRewindPreview, availability: availability},
+		toolspkg.ToolIDSessionRewind: {
+			call:         n.sessionRewind,
+			availability: availability,
+		},
+	}
+}
+
 func (n *daemonNativeTools) sessionToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 	catalogAvailability *toolspkg.NativeAvailabilityGroup,
 	runtimeAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
-	return map[toolspkg.ToolID]nativeToolBinding{
+	bindings := map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDSessionList: {
 			call:         n.sessionList,
 			availability: catalogAvailability,
@@ -83,16 +98,14 @@ func (n *daemonNativeTools) sessionToolBindings(
 			call:         n.sessionPrompt,
 			availability: availability,
 		},
-		toolspkg.ToolIDSessionRewind: {
-			call:         n.sessionRewind,
-			availability: availability,
-		},
 		toolspkg.ToolIDSessionContinue: {
 			call:         n.sessionContinue,
 			availability: n.sessionContinueAvailability(),
 		},
-		toolspkg.ToolIDSessionSideOpen: {call: n.sessionSideOpen, availability: n.sessionContinueAvailability()},
-		toolspkg.ToolIDSessionSideList: {call: n.sessionSideList, availability: n.sessionContinueAvailability()},
+		toolspkg.ToolIDSessionSideOpen:    {call: n.sessionSideOpen, availability: n.sessionContinueAvailability()},
+		toolspkg.ToolIDSessionSidePromote: {call: n.sessionSideMutation, availability: n.sessionContinueAvailability()},
+		toolspkg.ToolIDSessionSideDelete:  {call: n.sessionSideMutation, availability: n.sessionContinueAvailability()},
+		toolspkg.ToolIDSessionSideList:    {call: n.sessionSideList, availability: n.sessionContinueAvailability()},
 		toolspkg.ToolIDSessionFork: {
 			call:         n.sessionFork,
 			availability: n.sessionContinueAvailability(),
@@ -123,6 +136,8 @@ func (n *daemonNativeTools) sessionToolBindings(
 			availability: availability,
 		},
 	}
+	addNativeToolBindings(bindings, n.sessionCheckpointBindings(availability))
+	return bindings
 }
 
 func (n *daemonNativeTools) sessionComputerMoveToolBindings(
@@ -304,6 +319,10 @@ func (n *daemonNativeTools) sessionLayoutToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionLabelCatalog: {call: n.sessionLabels, availability: availability},
+		toolspkg.ToolIDSessionLabelManage:  {call: n.sessionLabels, availability: n.sessionLabelManageAvailability()},
+		toolspkg.ToolIDSessionLabelsGet:    {call: n.sessionLabels, availability: availability},
+		toolspkg.ToolIDSessionLabelsUpdate: {call: n.sessionLabels, availability: availability},
 		toolspkg.ToolIDSessionFolderList: {
 			call:         n.sessionLayoutTool(sessionFolderList),
 			availability: availability,

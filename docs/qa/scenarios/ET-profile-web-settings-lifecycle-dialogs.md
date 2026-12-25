@@ -34,6 +34,7 @@ Walk:
    (#1220). Repeat with the rename made from a terminal while the browser stays open.
 5. Archive a profile with a scheduled automation and confirm the paused list; start a session in
    another profile and confirm archiving it is blocked with the running session named as a warning.
+   Archive can be undone, so its button is never red.
 6. Unarchive and confirm the reactivation list is reported and that each automation stays paused.
 7. Confirm delete appears only on an archived, empty profile, enumerates what will be removed, and
    that a profile still holding work routes to archive instead.
@@ -162,4 +163,4 @@ upon confirmation.
 
 ### Compact profile lifecycle
 
-At 320px, compare active and archived lists with long names. Keep status, work count and available actions readable. Create a profile with an invalid name and check the field announces the error. Inspect rename paths, archive blockers, deletion counts and the automation list for reactivation. Read full identifiers and reach Cancel by keyboard without committing destructive actions.
+At 320px, compare active and archived lists with long names. Keep status, work count and available actions readable. Create a profile with an invalid name and check the field announces the error. Inspect rename paths, archive blockers, deletion counts and the automation list for reactivation. Read full identifiers and reach Cancel by keyboard without committing destructive actions. Close Create, Edit and Rename with the button in the header.

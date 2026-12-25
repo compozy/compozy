@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { generateMetadata, generateStaticParams } from "@/app/blog/categories/[category]/page";
+import {
+  generateMetadata,
+  generateStaticParams,
+} from "@/app/[locale]/blog/categories/[category]/page";
 import { categoryLabel } from "@/components/blog/format";
 import { BLOG_CATEGORIES, postsByCategory } from "../blog";
 
@@ -17,18 +20,19 @@ describe("blog category routes", () => {
   it("publishes canonical metadata for every category archive", async () => {
     for (const category of BLOG_CATEGORIES) {
       const label = categoryLabel(category);
+      const description = `Posts in the ${label} category of the CompozyOS blog: practical guides and experiments for people who run AI coding agents.`;
       const metadata = await generateMetadata(pageProps(category));
 
       expect(metadata.title, category).toBe(`${label} posts`);
-      expect(metadata.description, category).toBe(`Posts filed under ${label}.`);
+      expect(metadata.description, category).toBe(description);
       expect(metadata.alternates?.canonical, category).toBe(`/blog/categories/${category}/`);
       expect(metadata.openGraph?.title, category).toBe(`${label} posts`);
-      expect(metadata.openGraph?.description, category).toBe(`Posts filed under ${label}.`);
+      expect(metadata.openGraph?.description, category).toBe(description);
       expect(metadata.openGraph?.url, category).toBe(
         `https://compozy.com/blog/categories/${category}/`
       );
       expect(metadata.twitter?.title, category).toBe(`${label} posts`);
-      expect(metadata.twitter?.description, category).toBe(`Posts filed under ${label}.`);
+      expect(metadata.twitter?.description, category).toBe(description);
       expect(metadata.robots, category).toEqual({
         index: postsByCategory(category).length > 0,
         follow: true,

@@ -4,8 +4,8 @@ area: ET
 title: Go to file, search file contents, and find in the open file
 persona: Dora
 journey: J-14
-expected: In the Files app explorer, Cmd/Ctrl+P opens Go to file with daemon-ranked fuzzy matches and `name:line`; Cmd/Ctrl+Shift+F opens the Search pane with grouped results, options, globs, a sensitive-files note and an inline invalid-regex error; a match opens the viewer at its line with Find in file seeded; Cmd/Ctrl+F finds over the whole loaded file only while focus is in the viewer; ↑/↓ in the results keeps stepping matches without moving focus into the find bar.
-entry_points: files explorer Go to file button and Cmd/Ctrl+P; Files ↔ Search pane switch and Cmd/Ctrl+Shift+F; viewer Cmd/Ctrl+F find bar
+expected: In the Files app explorer, Cmd/Ctrl+P opens Go to file with daemon-ranked fuzzy matches and `name:line`; Cmd/Ctrl+Shift+F opens the Search pane with grouped results, options, globs, a sensitive-files note and an inline invalid-regex error; a match opens the viewer at its line with Find in file seeded; Cmd/Ctrl+F finds over the whole loaded file only while focus is in the viewer; ↑/↓ in the results keeps stepping matches without moving focus into the find bar; the tree's Filter files also finds files in folders that were never opened; Search in folder opens Search with that folder in files to include.
+entry_points: files explorer Go to file button and Cmd/Ctrl+P; Files ↔ Search pane switch and Cmd/Ctrl+Shift+F; viewer Cmd/Ctrl+F find bar; tree Filter files; folder row menu Search in folder
 qa_status: pending
 bug_ids:
 fix_status:
@@ -32,6 +32,8 @@ Walk:
    position ("7 of 39").
 5. Search a word that appears only in `.env` and `.env.example`: only `.env.example` is listed, and
    the status reads "1 sensitive file not searched".
+   Put the word also in `deploy/prod.env` and `home/.aws/credentials`: neither is listed and the
+   status reads "3 sensitive files not searched".
 6. Open the include/exclude fields and set include `src/**`: only files under `src/` are listed.
 7. Turn on **Use regular expression** and type `foo(`: the field is marked invalid and the error
    shows the daemon message inline.
@@ -43,21 +45,43 @@ Walk:
     match stays selected at the end, and ↑ steps back.
 11. Narrow Search to 180 px and look for text in a file with a long name. Check that the query,
     options and file counts fit. Hover the shortened file name to read the full path. Expand the
-    file filters, enter an include pattern, then collapse them. The filter indicator remains until
-    the pattern is cleared. Reopen the fields and confirm Include and Exclude stay labeled.
+    file filters, enter an include pattern, then collapse them. The filter icon keeps the active
+    colour until the pattern is cleared. Reopen the fields and confirm Include and Exclude stay labeled.
 12. With the viewer at 240 px, step to a match on one of the first lines. The selected row and its
     line number stand out, and the find controls sit above the code without covering the match.
 13. In the RTL Files explorer, open the second match in `docs/guide.md`. The controls mirror. The path, `**/*.md` filter, `# File explorer` snippet and source, and `2 of 2` counter read left to right. Enter a Hebrew or Arabic word in Search and Find and check that the caret follows the text direction.
     Focus Find, try Shift+Enter, Enter and Escape, then check an unmatched query and a long query.
     Inspect the active option in the accessibility tree while stepping and after collapsing its file.
-13. Repeat in right-to-left mode. At 180px the search options and filter indicator align to the
+14. Repeat in right-to-left mode. At 180px the search options and filter indicator align to the
     left of the strip. At 240px the wrapped viewer actions and Find controls follow reading order.
     Widen the viewer and check that the floating Find bar moves to the top left.
+15. In the tree, type part of a file name in **Filter files**. The file is in a folder that was never
+    opened. Loaded matches show at once, "Searching other folders…" follows, then the file shows under
+    its folders. A text with no match reads "No files match". With **Show changed only** on, the filter
+    keeps loaded rows only and reads "No loaded files match". Each of these messages takes the place of
+    the tree: no row shows behind it, and Tab does not stop on the tree.
+16. Right-click a folder and choose **Search in folder**. Search opens with focus in the query and the
+    folder in **files to include**. Results come from that folder only.
+17. In a repository, put `Ação concluída` in a file. Start the daemon with launchd or from the desktop
+    app, so it has no locale, and search `AÇÃO` without **Match case**. The file is listed.
+18. In a folder outside a repository, start the daemon with `LC_ALL=pt_BR.UTF-8` and a Git that has
+    translations. A content search lists the files on disk with the "Not a git repository" note. The
+    daemon log has no `workspacefiles.git_fallback` warning for that folder.
+19. In a repository with 25,000 files or more, run the same search twice. The second search ends in the
+    time that `git grep` needs, and "Search stopped after 10 s" does not show.
 
 Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `search-text.test.ts`
 (UT-093), `file-viewer-pane.test.tsx` (UT-094, UT-095), `@compozy/ui` files suites, and
 `web/e2e/__tests__/files-explorer.spec.ts` E2E-009–E2E-011; server `TestFileSearch*` and the
 `TestDaemonSearchSessionFilesWorktreeBoundIT005` search case.
+
+QA impact 2026-12-24 (search in every language, cost of a search): steps 17 to 19 are new and are not
+walked.
+
+QA impact 2026-12-23 (Files app UX): steps 15 and 16 are new and are not walked. The second step 13 is
+now step 14, with no other change.
+
+QA impact 2026-12-24: the last sentence of step 15 is new and is not walked.
 
 ## Walk 2026-11-07
 
@@ -78,3 +102,14 @@ the `lab-project` Files window.
 
 The invalid-regex message is the daemon's raw text (S9 residual); the API returns the same message
 (`notes/api-edges.txt`).
+
+## Step the matches from the code
+
+QA impact 2026-12-25 (find shortcuts): not walked.
+
+1. Open a file with several matches. Press Cmd+F, type the text, then click a line of the code.
+2. Press Cmd+G and Cmd+Shift+G. The counter and the active match move forward and back, and wrap at both ends.
+3. Press Ctrl+G on each system. Go to line replaces the find bar.
+4. Close the find bar and press Cmd+G in the code. CompozyOS does nothing.
+5. Type a word with an input method in **Find**. The Enter that accepts the word does not move the match, and the
+   Escape that cancels it does not close the bar.

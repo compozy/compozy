@@ -14,6 +14,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 const (
@@ -137,13 +138,14 @@ func NewManager(opts ...Option) (*Manager, error) {
 }
 
 func (m *Manager) startRuntime(ctx context.Context) error {
-	m.windowReconciliationCtx, m.windowReconciliationCancel = context.WithCancel(ctx)
+	m.installDeletedSessionWorker(ctx)
 	m.attentionReconciliation.ctx, m.attentionReconciliation.cancel = context.WithCancel(ctx)
 	if err := m.initializeRuntime(); err != nil {
 		m.stopAttentionReconciliation()
-		m.stopDeletedSessionWindowReconciliation()
-		m.waitForDeletedSessionWindowReconciliation()
-		return err
+		m.deletedSessions.stop()
+		cleanup, cancel := m.lifecycleCleanupContext()
+		defer cancel()
+		return errors.Join(err, m.shutdownProcessWatchers(cleanup), m.shutdownQueryStoreRuntime(cleanup))
 	}
 
 	return nil
@@ -162,7 +164,7 @@ func (m *Manager) initializeRuntime() error {
 	}
 	m.cleanupDeleteTombstones()
 	m.cleanupWorkspaceAttachmentDeleteTombstones()
-	return nil
+	return m.reconcilePromotedSide(m.lifecycleCtx, "")
 }
 
 // Get returns the active in-memory session by id.
@@ -404,7 +406,11 @@ func (m *Manager) registerStarting(session *Session) error {
 	if session.Info().State != StateStarting {
 		return fmt.Errorf("session: register starting %q: %w", session.ID, ErrInvalidStateTransition)
 	}
-	return m.activate(session)
+	if err := m.activate(session); err != nil {
+		return err
+	}
+	m.startLifecycle.notifyStopWaiters(session.ID)
+	return nil
 }
 
 func (m *Manager) pendingSessionForWorkspace(workspaceID string) (string, bool) {
@@ -459,4 +465,13 @@ func (m *Manager) removeActive(id string) {
 	delete(m.soulLocks, target)
 	m.soulLocksMu.Unlock()
 	m.forgetSpawnWakeEvents(target)
+}
+
+// The daemon binds the session MCP reader after it creates the runtime registry.
+func (m *Manager) lookupToolMetadata(workspaceID, toolID string) (toolmeta.DescriptorMetadata, bool) {
+	lookup, ok := m.mcpReader.(toolmeta.DescriptorLookup)
+	if !ok {
+		return toolmeta.DescriptorMetadata{}, false
+	}
+	return lookup.LookupToolMetadata(workspaceID, toolID)
 }

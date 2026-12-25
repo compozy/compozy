@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The bell's "Scripts to approve" group: one line per waiting script with its agent and Approve,
  * then a way to review them on Heartbeat. Rendered above Needs you by the shell's bell.
@@ -30,10 +32,15 @@ function ScriptRow({
   onApprove: (item: ScriptApprovalItem) => void;
   onReview: (item: ScriptApprovalItem) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 items-center gap-1 pr-1" data-testid="os-bell-script-approval">
       <button
-        aria-label={`Review ${item.script} on ${item.agentLabel}'s Heartbeat`}
+        aria-label={m.agent_review_script_on_agent_label_s_heartbeat(
+          { script: item.script, agent_label: item.agentLabel },
+          { locale }
+        )}
         className={ROW}
         onClick={() => onReview(item)}
         type="button"
@@ -51,14 +58,17 @@ function ScriptRow({
       </button>
       <Button
         aria-busy={busy || undefined}
-        aria-label={`Approve ${item.script} for ${item.agentLabel}`}
+        aria-label={m.agent_approve_script_for_agent_label(
+          { script: item.script, agent_label: item.agentLabel },
+          { locale }
+        )}
         disabled={busy}
         onClick={() => onApprove(item)}
         size="xs"
         type="button"
         variant="secondary"
       >
-        Approve
+        {m.agent_approve({}, { locale })}
       </Button>
     </div>
   );
@@ -70,6 +80,8 @@ export function ScriptApprovalsBellSection({
   onApprove,
   onReview,
 }: ScriptApprovalsBellSectionProps) {
+  const locale = useLocale();
+
   if (items.length === 0) return null;
   return (
     <section
@@ -77,7 +89,7 @@ export function ScriptApprovalsBellSection({
       data-testid="os-bell-scripts"
     >
       <Eyebrow className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 text-subtle">
-        Scripts to approve
+        {m.agent_scripts_to_approve({}, { locale })}
         <span className="font-mono text-micro text-faint">{items.length}</span>
       </Eyebrow>
       {items.map(item => (
@@ -96,7 +108,7 @@ export function ScriptApprovalsBellSection({
         type="button"
         variant="link"
       >
-        Review in Heartbeat
+        {m.agent_review_in_heartbeat({}, { locale })}
       </Button>
     </section>
   );

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"net/url"
 	"strconv"
 
@@ -54,11 +53,11 @@ func (f *sessionListFacetFlags) registerFacets(cmd *cobra.Command) {
 func (f *sessionListFlags) validateFacets(cmd *cobra.Command) error {
 	switch {
 	case cmd.Flags().Changed("agent") && cmd.Flags().Changed(cliAgentsKey):
-		return errors.New("cli: --agent and --agents are mutually exclusive")
+		return cliErrorf("cli: --agent and --agents are mutually exclusive")
 	case cmd.Flags().Changed("workspace-match") && len(trimNonEmptyStrings(f.workspaceIDs)) == 0:
-		return errors.New("cli: --workspace-match requires --workspace-ids")
+		return cliErrorf("cli: --workspace-match requires --workspace-ids")
 	case len(trimNonEmptyStrings(f.workspaceIDs)) != 0 && !f.allWorkspaces:
-		return errors.New("cli: --workspace-ids requires --all-workspaces")
+		return cliErrorf("cli: --workspace-ids requires --all-workspaces")
 	default:
 		return nil
 	}
@@ -133,6 +132,19 @@ func sessionListAncestorBundle(page SessionListPage, headers []string, row func(
 	return bundle
 }
 
+// sessionListTerminalHeaders names the columns that tell a person which session needs an action.
+// Health and labels have a value only when the caller asks for them. --wide shows all columns.
+func sessionListTerminalHeaders(allProjects bool) []string {
+	place := sessionWorkspaceValue
+	if allProjects {
+		place = cliProjectHeader
+	}
+	return []string{
+		"ID", sessionNameValue, sessionAgentValue, sessionStateValue, sessionBadgeValue, place,
+		"Health State", extensionHealthValue, sessionUpdatedValue, "Labels",
+	}
+}
+
 func writeSessionListAncestors(cmd *cobra.Command, rows []SessionRecord) error {
 	for index := range rows {
 		if err := writeJSONLine(cmd, struct {
@@ -165,6 +177,9 @@ func decorateSessionListBundle(bundle outputBundle, page SessionListPage, ancest
 	}
 	baseHuman := bundle.human
 	bundle.human = func() (string, error) {
+		if ancestors.layout != nil {
+			*ancestors.layout = *bundle.layout
+		}
 		table, err := baseHuman()
 		if err != nil {
 			return "", err

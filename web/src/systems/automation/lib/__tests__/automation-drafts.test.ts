@@ -71,6 +71,7 @@ describe("automation draft helpers", () => {
       enabled: true,
       retry: { strategy: "none", max_retries: 0, base_delay: "" },
       fire_limit: { max: 12, window: "1h" },
+      failure_limit: 5,
     });
   });
 
@@ -93,6 +94,16 @@ describe("automation draft helpers", () => {
       enabled: true,
       retry: { strategy: "backoff", max_retries: 4, base_delay: "5s" },
       fire_limit: { max: 8, window: "30m" },
+      failure_limit: 0,
+    });
+  });
+
+  it("keeps the failure limit of an edited job and never gives one to an older job", () => {
+    const limited = automationJobToDraft({ ...jobFixture, failure_limit: 3 });
+
+    expect(automationJobUpdateFromDraft(limited)).toMatchObject({ failure_limit: 3 });
+    expect(automationJobUpdateFromDraft(automationJobToDraft(jobFixture))).toMatchObject({
+      failure_limit: 0,
     });
   });
 

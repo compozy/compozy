@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type * as React from "react";
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { TooltipProvider } from "@compozy/ui";
 
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
@@ -52,6 +53,7 @@ const launchCatalog = vi.hoisted(() => ({
 }));
 
 const jumpToSession = vi.hoisted(() => vi.fn());
+const openDesktopBrowser = vi.hoisted(() => vi.fn());
 const notifyUser = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/user-feedback", () => ({ notifyUser }));
@@ -146,6 +148,11 @@ vi.mock("../../hooks/use-os-shell", () => ({
 
 vi.mock("../../hooks/use-session-launch-catalog", () => ({
   useSessionLaunchCatalog: () => launchCatalog,
+}));
+
+vi.mock("../../hooks/use-open-browser-home", () => ({
+  useOpenBrowserHome: () => null,
+  useOpenDesktopBrowser: () => openDesktopBrowser,
 }));
 
 vi.mock("../../hooks/use-attention-jump", () => ({
@@ -541,17 +548,48 @@ describe("OsDock", () => {
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
   });
 
-  it("Should ignore stale focus history and keep a live tab distinct from a running terminal", () => {
+  it("Should open the workspace Browser from a session Browser, then cycle once it has a window", () => {
+    const browser = (id: string, instanceKey: string, search: Record<string, string> = {}) =>
+      windowFixture(id, "browser", { instanceKey, route: { pathname: "/browser", search } });
+    const session = browser("window:session", "workspace:test:session:sess-1", {
+      session: "sess-1",
+    });
+    // The Browsers of another project and of a connected computer are not this workspace's Browser.
+    const project = browser("window:project", "workspace:other", { workspace: "workspace:other" });
+    const computer = browser("window:computer", "studio:workspace:test", { computer: "studio" });
+    const others = {
+      [session.id]: session,
+      [project.id]: project,
+      [computer.id]: computer,
+    };
+    setDockState(desktopState(others, session.id, [session.id, project.id, computer.id]));
+    const { result, rerender } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
+    act(() => result.current.handleSelect("browser"));
+    expect(openDesktopBrowser).toHaveBeenCalledExactlyOnceWith();
+    expect(dockShell.coordinator.userActivateWindow).not.toHaveBeenCalled();
+
+    const workspace = browser("window:workspace", "workspace:test");
+    setDockState(
+      desktopState({ [workspace.id]: workspace, [session.id]: session }, workspace.id, [
+        workspace.id,
+        session.id,
+      ])
+    );
+    rerender();
+    act(() => result.current.handleSelect("browser"));
+    expect(openDesktopBrowser).toHaveBeenCalledOnce();
+    expect(dockShell.coordinator.userActivateWindow).toHaveBeenCalledExactlyOnceWith(session.id);
+  });
+
+  it("Should ignore stale focus history and mark each app from its own windows", () => {
     const first = windowFixture("window:a", "loops");
     const last = windowFixture("window:z", "loops");
     const terminal = windowFixture("window:t", "terminal");
     const windows = { [last.id]: last, [first.id]: first, [terminal.id]: terminal };
     setDockState(desktopState(windows, terminal.id, ["closed", terminal.id]));
-    const { result, rerender } = renderHook(() =>
-      useDesktopDock({}, { onNewSession: vi.fn(), terminalLive: false })
-    );
+    const { result, rerender } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));
     const entry = (id: string) => result.current.entries.find(item => item.id === id);
-    expect(entry("terminal")).toMatchObject({ running: false, active: false });
+    expect(entry("terminal")).toMatchObject({ running: true, active: true });
     expect(entry("loops")).toMatchObject({ running: true, active: false });
     act(() => result.current.handleSelect("loops"));
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
@@ -650,6 +688,7 @@ describe("OsDock", () => {
       "dashboard",
       "session",
       "terminal",
+      "browser",
       "agents",
       "files",
       "loops",
@@ -868,6 +907,158 @@ describe("OsDock", () => {
     }
   );
 
+  it.each(["split", "compact"] as const)(
+    "Should let the keyboard filter and select a language with flags and return focus in the %s dock",
+    async presentation => {
+      const user = userEvent.setup();
+      const original = getLocalePreference();
+      onTestFinished(() => {
+        act(() => {
+          setLocalePreference(original);
+        });
+      });
+      setLocalePreference("system");
+      setDockState({ ...desktopState(), presentation });
+      renderDock(
+        <DesktopDock
+          badges={{}}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+      const trigger = screen.getByRole("button", { name: "Language" });
+      expect(trigger.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+      act(() => {
+        trigger.focus();
+      });
+      await user.keyboard("{Enter}");
+      const search = await screen.findByPlaceholderText("Search language…");
+      await waitFor(() => expect(search).toHaveFocus());
+      expect(screen.getByRole("option", { name: "System" })).toHaveAttribute(
+        "aria-current",
+        "true"
+      );
+      const englishOption = screen.getByRole("option", { name: "English" });
+      expect(englishOption).not.toHaveAttribute("aria-current");
+      expect(englishOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+      const portugueseOption = screen.getByRole("option", { name: "Português (Brasil)" });
+      expect(portugueseOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "pt-BR"
+      );
+
+      await user.type(search, "brasil");
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(trigger).toHaveAccessibleName("Idioma"));
+      expect(getLocalePreference()).toBe("pt-BR");
+      expect(trigger.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "pt-BR"
+      );
+      await waitFor(() => expect(trigger).toHaveFocus());
+
+      await user.click(trigger);
+      expect(await screen.findByRole("option", { name: "Português (Brasil)" })).toHaveAttribute(
+        "aria-current",
+        "true"
+      );
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+    }
+  );
+
+  it("Should update the System flag on device languagechange and re-sync highlight on reopen", async () => {
+    const user = userEvent.setup();
+    const originalPreference = getLocalePreference();
+    const originalLanguages = Object.getOwnPropertyDescriptor(window.navigator, "languages");
+    const originalLanguage = Object.getOwnPropertyDescriptor(window.navigator, "language");
+    try {
+      setLocalePreference("pt-BR");
+      Object.defineProperty(window.navigator, "languages", {
+        configurable: true,
+        value: ["en-US"],
+      });
+      Object.defineProperty(window.navigator, "language", {
+        configurable: true,
+        value: "en-US",
+      });
+
+      renderDock(
+        <DesktopDock
+          badges={{}}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+
+      const trigger = screen.getByRole("button", { name: "Idioma" });
+      await user.click(trigger);
+      const systemOption = await screen.findByRole("option", { name: "Sistema" });
+      expect(systemOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+
+      Object.defineProperty(window.navigator, "languages", {
+        configurable: true,
+        value: ["pt-BR"],
+      });
+      Object.defineProperty(window.navigator, "language", {
+        configurable: true,
+        value: "pt-BR",
+      });
+      act(() => {
+        window.dispatchEvent(new Event("languagechange"));
+      });
+      await waitFor(() =>
+        expect(systemOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+          "data-locale",
+          "pt-BR"
+        )
+      );
+
+      const search = screen.getByPlaceholderText("Buscar idioma…");
+      await user.type(search, "english");
+      expect(screen.getByRole("option", { name: "English" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await user.keyboard("{Escape}");
+
+      await user.click(trigger);
+      const reopenedSearch = await screen.findByPlaceholderText("Buscar idioma…");
+      await waitFor(() => expect(reopenedSearch).toHaveFocus());
+      const reopenedPortuguese = screen.getByRole("option", {
+        name: "Português (Brasil)",
+      });
+      await waitFor(() => expect(reopenedPortuguese).toHaveAttribute("aria-selected", "true"));
+      await user.keyboard("{Enter}");
+      expect(getLocalePreference()).toBe("pt-BR");
+    } finally {
+      if (originalLanguages) {
+        Object.defineProperty(window.navigator, "languages", originalLanguages);
+      } else {
+        Reflect.deleteProperty(window.navigator, "languages");
+      }
+      if (originalLanguage) {
+        Object.defineProperty(window.navigator, "language", originalLanguage);
+      } else {
+        Reflect.deleteProperty(window.navigator, "language");
+      }
+      act(() => {
+        setLocalePreference(originalPreference);
+      });
+    }
+  });
+
   it("Should put the theme toggle and Settings in the rail foot, outside the launcher navigation", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
@@ -893,6 +1084,7 @@ describe("OsDock", () => {
       button => button.getAttribute("aria-label") ?? button.textContent
     );
     expect(order).toEqual([
+      "Language",
       "Profile",
       expect.stringMatching(/^Switch to (light|dark) mode$/),
       "Settings",
@@ -981,7 +1173,7 @@ describe("OsDock", () => {
 
     const tabBar = document.querySelector('[data-slot="os-dock-tabbar"]');
     if (!(tabBar instanceof HTMLElement)) throw new Error("Expected the compact tab bar");
-    expect(tabBar.querySelectorAll('[data-slot="os-dock-item"]')).toHaveLength(9);
+    expect(tabBar.querySelectorAll('[data-slot="os-dock-item"]')).toHaveLength(10);
     expect(screen.getByRole("button", { name: "Loops — 2 need you" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New session" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
@@ -999,31 +1191,65 @@ describe("OsDock", () => {
     expect(launchers[0]).toHaveFocus();
   });
 
-  it("Should mark Terminal running from catalog truth rather than an open window", () => {
-    const open = windowFixture("window:terminal", "terminal");
-    const { result, rerender } = renderHook(
-      (live?: boolean) => useDesktopDock({}, { onNewSession: vi.fn(), terminalLive: live }),
-      { initialProps: true }
-    );
-    setDockState(desktopState());
-    rerender(true);
+  it.each(["split", "compact"] as const)(
+    "Should show the Browser tabs, sound and pending sign-in in %s",
+    presentation => {
+      setDockState({ ...desktopState(), presentation });
+      renderDock(
+        <DesktopDock
+          badges={{ browser: 3, browserLogins: 1, browserAudible: true }}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+      const browser = screen.getByRole("button", {
+        name: "Browser · 3 tabs · Plays sound · Sign-in required",
+      });
+      expect(browser).toHaveTextContent("1");
+      fireEvent.click(browser);
+      expect(openDesktopBrowser).toHaveBeenCalledExactlyOnceWith();
+    }
+  );
 
-    expect(result.current.entries.find(entry => entry.id === "terminal")).toMatchObject({
-      running: true,
-    });
+  it.each(["split", "compact"] as const)(
+    "Should keep the live count off the %s badge",
+    presentation => {
+      setDockState({ ...desktopState(), presentation });
+      renderDock(
+        <DesktopDock
+          badges={{ browser: 3, browserLogins: 0 }}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "Browser · 3 tabs" })
+          .querySelector('[data-slot="os-dock-badge"]')
+      ).toBeNull();
+    }
+  );
+
+  // Invariant (terminal-ux S3): Terminal is marked by its open windows like every other app. What
+  // waits inside a terminal is the badge's to say, so a question never lights the mark.
+  it("Should mark Terminal from its open windows and keep its badge apart", () => {
+    const open = windowFixture("window:terminal", "terminal");
+    setDockState(desktopState());
+    const { result, rerender } = renderHook(() =>
+      useDesktopDock({ terminal: 2 }, { onNewSession: vi.fn() })
+    );
+    const terminal = () => result.current.entries.find(entry => entry.id === "terminal");
+    expect(terminal()).toMatchObject({ running: false, active: false, badge: 2 });
+
+    setDockState(desktopState({ [open.id]: open }, null, [open.id]));
+    rerender();
+    expect(terminal()).toMatchObject({ running: true, active: false, badge: 2 });
 
     setDockState(desktopState({ [open.id]: open }, open.id, [open.id]));
-    rerender(false);
-
-    expect(result.current.entries.find(entry => entry.id === "terminal")).toMatchObject({
-      running: false,
-      active: false,
-    });
-    rerender(undefined);
-    expect(result.current.entries.find(entry => entry.id === "terminal")).toMatchObject({
-      running: false,
-      active: false,
-    });
+    rerender();
+    expect(terminal()).toMatchObject({ running: true, active: true, badge: 2 });
   });
 
   it("Should open the Terminal launcher instead of a window only while no Terminal window exists", () => {
@@ -1359,5 +1585,33 @@ describe("OsDock", () => {
     await user.keyboard("{Enter}");
 
     expect(onLaunch).toHaveBeenCalledExactlyOnceWith("tab");
+  });
+
+  it("Should expose no retired minimize, zoom, float, or corner-tile controls in the dock or app menu [US-018]", async () => {
+    const retired =
+      /minimi[sz]e|zoom|float|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right/i;
+    const loops = windowFixture("window:loops", "loops");
+    setDockState(desktopState({ [loops.id]: loops }, loops.id, [loops.id]));
+    const { unmount } = renderDock(
+      <OsDock
+        items={[
+          { id: "dashboard", name: "Home", icon: "dashboard" },
+          { id: "loops", name: "Loops", icon: "loops" },
+          { id: "agents", name: "Agents", icon: "agents" },
+        ]}
+        onSelect={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole("button", { name: retired })).toBeNull();
+    unmount();
+
+    render(
+      <OsDockAppMenu appId="loops" onLaunch={vi.fn()}>
+        <button type="button">Loops</button>
+      </OsDockAppMenu>
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
+    const menu = await screen.findByTestId("os-dock-app-menu-loops");
+    expect(menu).not.toHaveTextContent(retired);
   });
 });

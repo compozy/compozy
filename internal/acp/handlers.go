@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -14,12 +13,17 @@ import (
 )
 
 const (
-	sessionUpdateConfigOption = "config_option_update"
+	PermissionProviderToolCallIDMetaKey = "provider_tool_call_id"
+	sessionUpdateConfigOption           = "config_option_update"
 
 	// authStatusUpdateMethod is the agent-to-client ACP notification pushed by
 	// the Claude Code ACP adapter (@agentclientprotocol/claude-agent-acp) when
 	// a session starts. The pinned ACP SDK does not model this method yet.
 	authStatusUpdateMethod = "auth/status_update"
+	// quotaStatusUpdateMethod is the notification with which the Claude and Codex adapters report
+	// the state of each quota pool. A refused prompt carries the reset time of the exhausted pool
+	// itself, so the daemon needs nothing from this frame.
+	quotaStatusUpdateMethod = "quota/status_update"
 )
 
 type wireSessionNotification struct {
@@ -33,9 +37,11 @@ type wireSessionNotification struct {
 // default makes the ACP SDK log an ERROR for every frame (compozy/compozy
 // #2173). The method name is logged at debug level through the process logger
 // so unexpected protocol additions stay diagnosable. Unknown methods that
-// carry an id still return -32601.
+// carry an id still return -32601. notificationLogHandler covers the
+// notifications that this list does not know yet.
 var ignoredInboundNotificationMethods = map[string]struct{}{
-	authStatusUpdateMethod: {},
+	authStatusUpdateMethod:  {},
+	quotaStatusUpdateMethod: {},
 }
 
 type wireSessionUpdateEnvelope struct {
@@ -127,7 +133,7 @@ func (p *AgentProcess) handleInboundRequest(
 		return nil, nil
 	}
 	if _, ignored := ignoredInboundNotificationMethods[method]; ignored {
-		p.usageLogger().DebugContext(ctx, "acp.inbound_notification_ignored", "method", method)
+		p.usageLogger().DebugContext(ctx, inboundNotificationIgnoredLog, "method", method)
 		return nil, nil
 	}
 	if reqErr := p.rejectNonBoundSessionCallback(method, params); reqErr != nil {
@@ -266,11 +272,26 @@ func (p *AgentProcess) resolvePermissionRequest(
 		return p.triagePermission(ctx, request)
 	}
 	turnID, turnSpan := p.activeTraceContext()
-	resource, title := permissionRequestDisplay(request)
+	display, approvedCall := p.attributedPermission(request, cancellationActor)
+	resource, title := permissionRequestDisplay(display)
 	sessionID := string(request.SessionId)
 	toolCallID := strings.TrimSpace(string(request.ToolCall.ToolCallId))
 	requestID := p.nextPermissionRequestID(turnID, request)
-	if response, err := p.interceptPermissionResponse(ctx, request, turnID, requestID); response != nil || err != nil {
+	// Provider requests cannot assert a daemon-owned link.
+	providerID := ""
+	if cancellationActor == permissionActorSystem {
+		if value, ok := request.Meta[PermissionProviderToolCallIDMetaKey].(string); ok {
+			providerID = value
+		}
+	}
+	if response, err := p.interceptPermissionResponse(
+		ctx,
+		request, display,
+		turnID,
+		requestID,
+		providerID,
+	); response != nil ||
+		err != nil {
 		if response != nil {
 			return *response, err
 		}
@@ -290,55 +311,32 @@ func (p *AgentProcess) resolvePermissionRequest(
 	}
 
 	if !interactive {
-		outcome, appliedDecision, raw := p.automaticPermissionOutcome(requestID, request, decision, resolvedBy)
+		outcome, appliedDecision, raw := p.automaticPermissionOutcome(requestID, display, decision, resolvedBy)
 		p.emitPermissionEvent(
-			sessionID, turnID, requestID, title, toolCallID, resource, appliedDecision, resolvedBy, raw,
+			sessionID,
+			turnID,
+			requestID,
+			title,
+			toolCallID,
+			resource,
+			appliedDecision,
+			resolvedBy,
+			permissionReceipt(raw, providerID, ""),
 		)
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	}
 
-	digest := permissionRequestDigest(request)
-	denialEpoch := p.permissionDenials.Epoch()
-	if denialActor, denied := p.permissionDenials.lookup(digest); denied {
-		slog.InfoContext(ctx, "permission.repeat_denied", "session_id", sessionID, "request_id", requestID)
-		outcome, appliedDecision := selectPermissionOutcome(request.Options, decisionRejectOnce)
-		raw := buildPermissionEventRaw(requestID, appliedDecision, request)
-		p.emitPermissionEvent(sessionID, turnID, requestID, title, toolCallID, resource,
-			appliedDecision, "repeat_denied", raw)
-		if cancellationActor == permissionActorSystem && denialActor == permissionActorTimeout {
-			return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
-		}
-		return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
-	}
-	requestID, pending, err := p.registerPendingPermission(turnID, request)
-	if err != nil {
-		return acpsdk.RequestPermissionResponse{}, err
-	}
-	defer p.clearPendingPermission(requestID)
-	raw := buildPermissionEventRaw(requestID, decisionPending, request)
-	expiresAt := pending.expiresAt
-	p.emitPermissionEvent(sessionID, turnID, requestID, title, toolCallID, resource, "", "", raw, expiresAt)
-	wait := max(time.Until(expiresAt), 0)
-
-	waitSpan := startPermissionWaitSpan(ctx, turnSpan)
-	decision, actor := p.awaitPendingPermission(ctx, pending, wait, cancellationActor)
-	outcome, appliedDecision := selectPermissionOutcome(request.Options, decision)
-	if appliedDecision == "" {
-		appliedDecision = decisionCanceled
-	}
-	endPermissionWaitSpan(waitSpan, appliedDecision)
-	if p.permissionExpiryCountsAsDenial(actor, decision) {
-		p.permissionDenials.record(digest, denialEpoch, actor)
-	}
-	if cancellationActor == permissionActorProvider {
-		p.rememberHostedApproval(request, appliedDecision)
-	}
-	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
-	p.emitPermissionEvent(sessionID, turnID, requestID, title, toolCallID, resource, appliedDecision, actor, raw)
-	if cancellationActor == permissionActorSystem && actor == permissionActorTimeout {
-		return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
-	}
-	return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+	return p.resolveInteractivePermission(ctx, display, permissionResolutionInput{
+		hosted:            approvedCall,
+		turnID:            turnID,
+		turnSpan:          turnSpan,
+		requestID:         requestID,
+		title:             title,
+		toolCallID:        toolCallID,
+		resource:          resource,
+		providerID:        providerID,
+		cancellationActor: cancellationActor,
+	})
 }
 
 // awaitPendingPermission waits for an answer to one registered permission
@@ -369,8 +367,11 @@ func (p *AgentProcess) awaitPendingPermission(
 	}
 }
 
-func (p *AgentProcess) interceptPermissionResponse(ctx context.Context, request acpsdk.RequestPermissionRequest,
-	turnID, requestID string) (*acpsdk.RequestPermissionResponse, error) {
+func (p *AgentProcess) interceptPermissionResponse(
+	ctx context.Context,
+	request, display acpsdk.RequestPermissionRequest,
+	turnID, requestID, providerID string,
+) (*acpsdk.RequestPermissionResponse, error) {
 	handled, err := p.interceptProviderNativePermissionRequest(ctx, request)
 	if !handled || err == nil {
 		return nil, nil
@@ -380,10 +381,10 @@ func (p *AgentProcess) interceptPermissionResponse(ctx context.Context, request 
 		return &acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil
 	case errors.Is(err, ErrPermissionDenied):
 		outcome, applied := selectPermissionOutcome(request.Options, decisionRejectOnce)
-		resource, title := permissionRequestDisplay(request)
+		resource, title := permissionRequestDisplay(display)
 		p.emitPermissionEvent(string(request.SessionId), turnID, requestID, title,
 			strings.TrimSpace(string(request.ToolCall.ToolCallId)), resource, applied, permissionActorProvider,
-			buildPermissionEventRaw(requestID, applied, request))
+			permissionReceipt(buildPermissionEventRaw(requestID, applied, display), providerID, ""))
 		return &acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
 	default:
 		return nil, err
@@ -403,4 +404,22 @@ func permissionRequestDisplay(request acpsdk.RequestPermissionRequest) (string, 
 		title = *request.ToolCall.Title
 	}
 	return resource, title
+}
+
+// permissionReceipt adds daemon attribution to the generated receipt before either delivery path runs.
+func permissionReceipt(raw json.RawMessage, providerID, prior string) json.RawMessage {
+	if providerID == "" && prior == "" {
+		return raw
+	}
+	var receipt map[string]json.RawMessage
+	if json.Unmarshal(raw, &receipt) != nil || receipt == nil {
+		return raw
+	}
+	if providerID != "" {
+		receipt[PermissionProviderToolCallIDMetaKey] = mustMarshalJSON(providerID)
+	}
+	if prior != "" {
+		receipt["original_denial_actor"] = mustMarshalJSON(prior)
+	}
+	return mustMarshalJSON(receipt)
 }

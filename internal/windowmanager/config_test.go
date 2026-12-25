@@ -845,3 +845,18 @@ func TestSessionPanelKeymap(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionTerminalKeymap(t *testing.T) {
+	t.Parallel()
+	t.Run("Should toggle the session terminal with either platform chord", func(t *testing.T) {
+		t.Parallel()
+		defaults := DefaultKeymap()
+		want := ShortcutBinding{"meta+alt+KeyT", "control+alt+KeyT"}
+		if !slices.Equal(defaults["session.terminal.toggle"], want) {
+			t.Fatalf("terminal chords=%v", defaults["session.terminal.toggle"])
+		}
+		if err := validateShortcutConflicts(defaults); err != nil {
+			t.Fatalf("DefaultKeymap() conflicts: %v", err)
+		}
+	})
+}

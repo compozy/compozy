@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: FSL-1.1-MIT -->
 
 <!doctype html>
-<html lang="en">
+<html lang="{{ .Locale.Tag }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -22,7 +22,9 @@
             {{ end }}
             <button type="submit" class="primary">{{ .Button }}</button>
           </form>
-          {{ end }} {{ if .Notice }}<a class="subtle" href="?confirmed=1">This was me</a>{{ end }}
+          {{ end }} {{ if .Notice }}<a class="subtle" href="?confirmed=1"
+            >{{ $.Locale.Text "native_cloud_confirmed_by_me" }}</a
+          >{{ end }}
         </section>
       </div>
     </main>

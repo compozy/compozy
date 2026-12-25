@@ -7,6 +7,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const fixtureWorkspace = "/workspace"
+
 func NewSessionInfo(id string) *session.Info {
 	now := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
 	return &session.Info{
@@ -15,7 +17,7 @@ func NewSessionInfo(id string) *session.Info {
 		Name:        "demo",
 		AgentName:   "coder",
 		WorkspaceID: "ws-workspace",
-		Workspace:   "/workspace",
+		Workspace:   fixtureWorkspace,
 		State:       session.StateActive,
 		CreatedAt:   now,
 		UpdatedAt:   now,

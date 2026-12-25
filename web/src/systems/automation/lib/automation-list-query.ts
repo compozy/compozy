@@ -39,6 +39,7 @@ export function normalizeAutomationJobFilter(
       : undefined,
     source: filters.source,
     target: filters.target,
+    agent_name: normalizeOptionalText(filters.agent_name),
     enabled: filters.enabled,
     q: normalizeOptionalText(filters.q),
     limit: filters.limit,

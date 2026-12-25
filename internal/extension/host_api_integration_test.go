@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	storepkg "github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -418,8 +419,104 @@ func TestHostAPIIntegrationAutomationPreFireHookMutatesPrompt(t *testing.T) {
 
 const promptTestExtension = "ext-prompt-invocation"
 
+// Simulate a host exit between the durable reservation and dispatch.
+type interruptedPromptReservation struct {
+	*globaldb.GlobalDB
+}
+
+func (s interruptedPromptReservation) ClaimSessionPromptAdmission(
+	ctx context.Context, req storepkg.SessionPromptAdmissionRequest,
+) (storepkg.SessionPromptAdmission, bool, error) {
+	receipt, created, err := s.GlobalDB.ClaimSessionPromptAdmission(ctx, req)
+	if err == nil && created {
+		return storepkg.SessionPromptAdmission{}, false, context.DeadlineExceeded
+	}
+	return receipt, created, err
+}
+
 func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		notice        bool
+		requireSender bool
+	}{
+		{"a member message", false, false},
+		{"an invocation notice", true, false},
+		{"a guarded member message", false, true},
+		{"a guarded invocation notice", true, true},
+	} {
+		t.Run("Should recover "+tc.name+" only for the same extension and request", func(t *testing.T) {
+			t.Parallel()
+			env := newHostAPITestEnv(t, func(cfg *hostAPITestEnvConfig) {
+				cfg.promptQueue = true
+				cfg.admissionStore = func(db *globaldb.GlobalDB) storepkg.SessionPromptAdmissionStore {
+					return interruptedPromptReservation{db}
+				}
+			})
+			for _, name := range []string{promptTestExtension, "other"} {
+				env.grant(
+					name,
+					[]string{"sessions/prompt", "sessions/prompt/status"},
+					[]string{"session.read", "session.write"},
+				)
+			}
+			sender, target := env.createSession(t), env.createSession(t)
+			id, finish := beginPromptHostInvocation(t, env, sender.ID)
+			params := promptHostAPIParams(target.ID, env.workspaceID, "swarm-reservation")
+			params.Wait, params.WhenBusy = extensioncontract.PromptWaitAdmission, extensioncontract.PromptWhenBusyQueue
+			params.InvocationID, params.ExtensionNotice = id, tc.notice
+			params.RefuseIfStoppedBy = []string{"human"}
+			_, err := env.call(t, promptTestExtension, "sessions/prompt", params)
+			finish()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("interrupted reservation error = %v, want context.DeadlineExceeded", err)
+			}
+			reserved, found, err := env.registry.LookupSessionPromptAdmission(
+				t.Context(), env.workspaceID, target.ID, params.IdempotencyKey,
+			)
+			if err != nil || !found || reserved.State != storepkg.SessionPromptAdmissionReserved ||
+				reserved.TurnID == "" || len(env.driver.promptCalls()) != 0 {
+				t.Fatalf("expected an undispatched reservation, got %+v, %v", reserved, err)
+			}
+			params.InvocationID, params.ExtensionNotice = "", false
+			params.RequireSenderReservation = tc.requireSender
+			_, err = env.call(t, "other", "sessions/prompt", params)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			scoped := withHostAPIInstanceKey(
+				t.Context(),
+				InstanceKey{Name: promptTestExtension, WorkspaceID: env.workspaceID},
+			)
+			_, err = env.callWithContext(scoped, t, promptTestExtension, "sessions/prompt", params)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			changed := params
+			changed.Message = "different request"
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", changed)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			changed = params
+			changed.RefuseIfStoppedBy = nil
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", changed)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+
+			started := holdHostAPIPrompts(env)
+			receipt := submitHostPrompt(t, env, params)
+			held := testutil.Receive(t, "recovered turn", 5*time.Second, started)
+			defer completeHeldHostPrompt(held)
+			origin := held.request.Meta.Origin
+			if origin.DeliverySessionID() != sender.ID || origin.IsExtension() != tc.notice ||
+				origin.IsSessionMessage() == tc.notice || origin.Hop != 1 || !origin.AfterTurnOnly ||
+				receipt.TurnID != reserved.TurnID || held.request.TurnID != reserved.TurnID ||
+				len(env.driver.promptCalls()) != 1 {
+				t.Fatalf(
+					"recovered receipt = %+v, origin = %+v, want turn %s from %s",
+					receipt,
+					origin,
+					reserved.TurnID,
+					sender.ID,
+				)
+			}
+		})
+	}
 	t.Run(
 		"Should enforce the sender budget and distinguish background extension prompts",
 		func(t *testing.T) {
@@ -457,6 +554,18 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 				t.Fatalf("receipt replay = %+v", result)
 			}
 			params.InvocationID = ""
+			recovery := params
+			recovery.Wait = extensioncontract.PromptWaitAdmission
+			recovery.WhenBusy = extensioncontract.PromptWhenBusyQueue
+			recovery.RequireSenderReservation = true
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", recovery)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			_, found, err := env.registry.LookupSessionPromptAdmission(
+				t.Context(), env.workspaceID, target.ID, recovery.IdempotencyKey,
+			)
+			if err != nil || found || len(env.driver.promptCalls()) != 30 {
+				t.Fatalf("recovery created an admission after a rate refusal: found=%t, err=%v", found, err)
+			}
 			submitHostPrompt(t, env, params)
 			prompts := env.driver.promptCalls()
 			if len(prompts) != 31 {
@@ -576,6 +685,69 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 		assertHostPromptState(t, env, params, session.PromptAdmissionUnknown, "", "")
 	})
 
+	t.Run("Should keep coordinated group lead prompts at hop one while refusing peer hop nine", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		lead, memberA, memberB := env.createSession(t), env.createSession(t), env.createSession(t)
+		annotate := func(id, kind, name string) {
+			t.Helper()
+			if err := env.registry.CompareAndSetSessionAnnotation(t.Context(), storepkg.SessionAnnotationUpdate{
+				SessionID: id, WorkspaceID: env.workspaceID, ProfileID: storepkg.DefaultProfileID,
+				Namespace: promptTestExtension,
+				Annotation: &storepkg.SessionAnnotation{
+					Namespace: promptTestExtension, Key: "sw_host", Kind: kind, Name: name,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		annotate(lead.ID, "lead", "lead")
+		annotate(memberA.ID, "member", "api")
+		annotate(memberB.ID, "member", "ui")
+		started := holdHostAPIPrompts(env)
+		if _, err := env.sessions.SendPrompt(t.Context(), lead.ID, session.SendPromptOpts{
+			Message: "member report", MessageID: "member-hop8", IdempotencyKey: "member-hop8",
+			Origin: &acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: memberA.ID, WorkspaceID: env.workspaceID,
+				Hop: acp.MaxSessionMessageHops,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		heldLead := testutil.Receive(t, "lead hop-8 turn", 5*time.Second, started)
+		defer completeHeldHostPrompt(heldLead)
+		leadInv, finishLead := beginPromptHostInvocation(t, env, lead.ID)
+		defer finishLead()
+		leadParams := promptHostAPIParams(memberB.ID, env.workspaceID, "lead-to-ui")
+		leadParams.InvocationID = leadInv
+		leadParams.Wait = extensioncontract.PromptWaitAdmission
+		submitHostPrompt(t, env, leadParams)
+		heldB := testutil.Receive(t, "memberB wake", 5*time.Second, started)
+		defer completeHeldHostPrompt(heldB)
+		if heldB.request.Meta.Origin == nil || heldB.request.Meta.Origin.SessionID != lead.ID ||
+			heldB.request.Meta.Origin.Hop != 1 {
+			t.Fatalf("coordinated lead -> member origin = %+v, want hop 1 from lead", heldB.request.Meta.Origin)
+		}
+		// Peer memberA at hop 8 cannot forward to memberB through the same extension.
+		if _, err := env.sessions.SendPrompt(t.Context(), memberA.ID, session.SendPromptOpts{
+			Message: "peer hop 8", MessageID: "peer-hop8", IdempotencyKey: "peer-hop8",
+			Origin: &acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: lead.ID, WorkspaceID: env.workspaceID,
+				Hop: acp.MaxSessionMessageHops,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		heldA := testutil.Receive(t, "memberA hop-8 turn", 5*time.Second, started)
+		defer completeHeldHostPrompt(heldA)
+		memberInv, finishMember := beginPromptHostInvocation(t, env, memberA.ID)
+		defer finishMember()
+		peerParams := promptHostAPIParams(memberB.ID, env.workspaceID, "peer-hop9")
+		peerParams.InvocationID = memberInv
+		_, err := env.call(t, promptTestExtension, "sessions/prompt", peerParams)
+		assertPromptHostError(t, err, HostAPIInvalidParamsCode, "message_hop_limit")
+	})
+
 	t.Run("Should stamp operator origin for an active invocation without a session", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)
@@ -593,8 +765,97 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 	})
 }
 
+type overlappingPromptStatus struct {
+	hostAPISessionManager
+	duringLookup func()
+	reserved     bool
+}
+
+func (s overlappingPromptStatus) PromptAdmissionStatus(
+	context.Context, string, string, string,
+) (session.PromptAdmissionStatus, error) {
+	s.duringLookup()
+	return session.PromptAdmissionStatus{
+		State: session.PromptAdmissionUnknown, ReceiptMissing: !s.reserved, ReservationRetryable: s.reserved,
+	}, nil
+}
+
 func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 	t.Parallel()
+	t.Run("Should withhold missing receipts across dispatch delays and overlapping admissions", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		target := env.createSession(t)
+		params := promptHostAPIParams(target.ID, env.workspaceID, "late")
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager := NewManager(nil, WithHostAPIHandlers(env.handler))
+		owner := GlobalInstanceKey(promptTestExtension)
+		registerFor := func(instance InstanceKey) func() {
+			t.Helper()
+			release := manager.inboundTrackerFor(instance)("sessions/prompt", raw)
+			if release == nil {
+				t.Fatal("prompt was not registered")
+			}
+			return release
+		}
+		register := func() func() { return registerFor(owner) }
+		status := func(wantMissing, wantRetryable bool) {
+			t.Helper()
+			value, err := env.call(t, promptTestExtension, "sessions/prompt/status",
+				extensioncontract.SessionPromptStatusParams{
+					SessionID: target.ID, WorkspaceID: env.workspaceID, IdempotencyKey: params.IdempotencyKey,
+				})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got extensioncontract.SessionPromptStatusResult
+			decodeResult(t, value, &got)
+			if got.State != session.PromptAdmissionUnknown || got.ReceiptMissing != wantMissing ||
+				got.ReservationRetryable != wantRetryable {
+				t.Fatalf("receipt = %+v, want missing %v, retryable %v", got, wantMissing, wantRetryable)
+			}
+		}
+		// An unrelated reader can send identical bytes before the handler
+		// denies its request. It must not suppress either recovery signal.
+		for _, foreign := range []InstanceKey{
+			GlobalInstanceKey("other"),
+			ProfileInstanceKey(promptTestExtension, "other-profile", ""),
+			ProfileInstanceKey(promptTestExtension, "", env.workspaceID),
+		} {
+			release := registerFor(foreign)
+			status(true, false)
+			release()
+		}
+		first, second := register(), register()
+		first()
+		status(false, false)
+		second()
+		status(true, false)
+		source := overlappingPromptStatus{hostAPISessionManager: env.handler.sessions, duringLookup: func() {
+			release := register()
+			release()
+		}}
+		env.handler.sessions = source
+		status(false, false)
+		source.reserved = true
+		env.handler.sessions = source
+		status(false, false)
+		source.duringLookup = func() {
+			release := registerFor(GlobalInstanceKey("other"))
+			release()
+		}
+		env.handler.sessions = source
+		status(false, true)
+		source.duringLookup = func() {}
+		env.handler.sessions = source
+		release := register()
+		status(false, false)
+		release()
+		status(false, true)
+	})
 	t.Run("Should return admission early and read the queued, running, and completed receipt", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)
@@ -617,6 +878,27 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 		}
 		assertHostPromptState(t, env, queued, session.PromptAdmissionQueued, "", receipt.QueueEntryID)
 		missing := promptHostAPIParams(target.ID, env.workspaceID, "missing")
+		assertHostPromptState(t, env, missing, session.PromptAdmissionUnknown, "", "")
+		end := env.handler.trackPromptAdmission(
+			GlobalInstanceKey(promptTestExtension), missing.SessionID, missing.IdempotencyKey,
+		)
+		value, err := env.call(
+			t,
+			promptTestExtension,
+			"sessions/prompt/status",
+			extensioncontract.SessionPromptStatusParams{
+				SessionID: target.ID, WorkspaceID: env.workspaceID, IdempotencyKey: missing.IdempotencyKey,
+			},
+		)
+		end()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var unresolved extensioncontract.SessionPromptStatusResult
+		decodeResult(t, value, &unresolved)
+		if unresolved.State != session.PromptAdmissionUnknown || unresolved.ReceiptMissing {
+			t.Fatalf("in-flight admission reported as missing: %+v", unresolved)
+		}
 		assertHostPromptState(t, env, missing, session.PromptAdmissionUnknown, "", "")
 		completeHeldHostPrompt(held)
 
@@ -898,7 +1180,9 @@ func assertHostPromptState(
 	state session.PromptAdmissionState, turnID, entryID string,
 ) {
 	t.Helper()
-	want := extensioncontract.SessionPromptStatusResult{State: state, TurnID: turnID, QueueEntryID: entryID}
+	want := extensioncontract.SessionPromptStatusResult{
+		State: state, TurnID: turnID, QueueEntryID: entryID, ReceiptMissing: state == session.PromptAdmissionUnknown,
+	}
 	testutil.Eventually(t, fmt.Sprintf("prompt receipt %+v", want), 5*time.Second, func() bool {
 		value, err := env.call(
 			t,
@@ -1339,6 +1623,10 @@ type hostWorktreeGuard struct{ env *hostAPITestEnv }
 
 func (g hostWorktreeGuard) HasActiveSession(ctx context.Context, workspace, id string) (bool, error) {
 	return g.env.registry.HasActiveWorktreeSession(ctx, workspace, id)
+}
+
+func (g hostWorktreeGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	return g.env.registry.ActiveSessionWorktrees(ctx)
 }
 
 func (g hostWorktreeGuard) HasUnarchivedSession(ctx context.Context, workspace, id string) (bool, error) {

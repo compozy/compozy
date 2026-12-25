@@ -1,3 +1,15 @@
+import {
+  appendSyntheticTranscriptMessage,
+  applyTranscriptDelta,
+  applyTranscriptSnapshot,
+  numberFromEventID,
+  parseStreamPayload,
+  reconcileTranscriptTail,
+  transcriptFrameCanApply,
+  transcriptPageFromResponse,
+  transcriptStreamCursor,
+  withoutSupersededEntries,
+} from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -6,7 +18,6 @@ import { normalizeTranscriptEntries } from "../lib/message-schemas";
 import { sessionKeys } from "../lib/query-keys";
 import {
   createSessionLiveQueryInvalidator,
-  invalidateSessionByIdReads,
   invalidateSessionUsageQueries,
 } from "../lib/session-query-invalidation";
 import {
@@ -14,16 +25,7 @@ import {
   recordSessionDebugEvent,
   SESSION_DEBUG_EVENTS,
 } from "../lib/session-observability";
-import {
-  appendSyntheticTranscriptMessage,
-  applyTranscriptDelta,
-  applyTranscriptSnapshot,
-  reconcileTranscriptTail,
-  transcriptFrameMatches,
-  transcriptPageFromResponse,
-  transcriptStreamCursor,
-  type SessionTranscriptData,
-} from "../lib/session-transcript-query";
+import { type SessionTranscriptData } from "../lib/session-transcript-query";
 import {
   applySubagentsSnapshot,
   applySubagentRemoved,
@@ -43,17 +45,8 @@ import type {
   TranscriptDeltaPayload,
   TranscriptSnapshotPayload,
 } from "../types";
-import {
-  applySessionMoveEventsToCache,
-  entriesSessionMoveEvents,
-} from "../lib/session-move-events";
-import {
-  entriesContainClarifyEvent,
-  entriesContainMCPEvent,
-  numberFromEventID,
-  parseSessionStreamPayload,
-  terminalFailureMessage,
-} from "./session-live-tail-helpers";
+import { applySessionMoveEventsToCache } from "../lib/session-move-events";
+import { createWakeSignalReader, terminalFailureMessage } from "./session-live-tail-helpers";
 import type {
   SessionLiveTailAppliedFrame,
   SessionLiveTailBatchResult,
@@ -98,17 +91,18 @@ interface NormalizedFrames {
 }
 
 /**
- * Normalizes every queued frame in one pass. A rejected batch is retried frame
- * by frame so the frames before the failing one still apply, as they would
- * have one at a time.
+ * Normalizes every queued frame in one pass, and only the newest copy of an entry
+ * that several frames carry. A rejected batch is retried frame by frame with all
+ * its copies, so the frames before the failing one still apply, as they would have
+ * one at a time.
  */
 async function normalizeFrames(frames: readonly SessionLiveTailFrame[]): Promise<NormalizedFrames> {
   try {
     // Normalization may leave out an entry whose every part was invalid, so each
     // entry carries its frame instead of relying on per-frame offsets.
     const flat = await normalizeTranscriptEntries(
-      frames.flatMap((frame, frameIndex) =>
-        frame.payload.entries.map(entry => ({ entry, frameIndex, message: entry.message }))
+      withoutSupersededEntries(frames.map(frame => frame.payload)).flatMap((kept, frameIndex) =>
+        kept.map(entry => ({ entry, frameIndex, message: entry.message }))
       )
     );
     const entries: NormalizedSessionTranscriptEntry[][] = frames.map(() => []);
@@ -143,15 +137,6 @@ function replacesLoadedHistory(data: SessionTranscriptData | undefined): boolean
   return head.generation !== undefined && (head.afterSequence ?? 0) > 0;
 }
 
-function transcriptFrameCanApply(
-  data: SessionTranscriptData | undefined,
-  frame: SessionLiveTailFrame
-): boolean {
-  return frame.kind === "snapshot" && frame.payload.reset
-    ? true
-    : transcriptFrameMatches(data, frame.payload);
-}
-
 export function createSessionLiveTailRuntime({
   computerId,
   eventSourceFactory,
@@ -177,6 +162,9 @@ export function createSessionLiveTailRuntime({
       update(existing ?? EMPTY_SUBAGENT_ROSTER)
     );
   };
+
+  // One reader for the tail, not for one stream: a reconnect sends the running turn again.
+  const readWakeSignals = createWakeSignalReader();
 
   const invalidateSessionSurfaces = (reason?: "delta") => {
     void invalidateLive(reason).catch(error =>
@@ -206,7 +194,7 @@ export function createSessionLiveTailRuntime({
     signal: AbortSignal
   ): Promise<SessionLiveTailBatchResult> => {
     const [head] = frames;
-    if (!head || !transcriptFrameCanApply(readTranscript(), head)) {
+    if (!head || !transcriptFrameCanApply(readTranscript(), head.payload)) {
       return { applied: [], stop: "mismatch" };
     }
 
@@ -222,7 +210,7 @@ export function createSessionLiveTailRuntime({
       let data = existing;
       for (const [index, entries] of normalized.entries.entries()) {
         const frame = frames[index]!;
-        if (!transcriptFrameCanApply(data, frame)) {
+        if (!transcriptFrameCanApply(data, frame.payload)) {
           stop = "mismatch";
           break;
         }
@@ -266,19 +254,23 @@ export function createSessionLiveTailRuntime({
 
   const applyTerminal = (payload: SessionEventPayload | null, sequence: number) => {
     if (!payload) return;
-    queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, sessionId), existing =>
+    const patchTerminal = (existing: SessionPayload | undefined) =>
       existing
         ? {
             ...existing,
             failure: payload.failure ?? existing.failure,
-            state: "stopped",
+            state: "stopped" as const,
             stop_detail: payload.stop_detail ?? existing.stop_detail,
             stop_reason: payload.stop_reason ?? existing.stop_reason,
             updated_at: payload.timestamp || existing.updated_at,
           }
-        : existing
+        : existing;
+    queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, sessionId), patchTerminal);
+    const byIdRoot = keys.byIdRoot(sessionId);
+    queryClient.setQueriesData<SessionPayload>(
+      { queryKey: byIdRoot, predicate: query => query.queryKey.length === byIdRoot.length + 1 },
+      patchTerminal
     );
-    void invalidateSessionByIdReads(queryClient, sessionId, { computerId });
     const failureMessage = terminalFailureMessage(payload, sessionId);
     if (failureMessage) {
       queryClient.setQueryData<SessionTranscriptData>(transcriptQueryKey, existing =>
@@ -301,12 +293,10 @@ export function createSessionLiveTailRuntime({
 
     const snapshotListener: EventListener = event => {
       const message = event as MessageEvent;
-      const payload = parseSessionStreamPayload<TranscriptSnapshotPayload>(message);
+      const payload = parseStreamPayload<TranscriptSnapshotPayload>(message.data);
       if (!payload) return;
       handlers.frame({
-        containsClarification: entriesContainClarifyEvent(payload.entries),
-        containsMCPChange: entriesContainMCPEvent(payload.entries),
-        moveEvents: entriesSessionMoveEvents(payload.entries),
+        ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.max_sequence, numberFromEventID(message.lastEventId) ?? 0),
         kind: "snapshot",
         payload,
@@ -314,12 +304,10 @@ export function createSessionLiveTailRuntime({
     };
     const deltaListener: EventListener = event => {
       const message = event as MessageEvent;
-      const payload = parseSessionStreamPayload<TranscriptDeltaPayload>(message);
+      const payload = parseStreamPayload<TranscriptDeltaPayload>(message.data);
       if (!payload) return;
       handlers.frame({
-        containsClarification: entriesContainClarifyEvent(payload.entries),
-        containsMCPChange: entriesContainMCPEvent(payload.entries),
-        moveEvents: entriesSessionMoveEvents(payload.entries),
+        ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.cursor, numberFromEventID(message.lastEventId) ?? 0),
         kind: "delta",
         payload,
@@ -327,7 +315,7 @@ export function createSessionLiveTailRuntime({
     };
     const terminalListener: EventListener = event => {
       const message = event as MessageEvent;
-      const payload = parseSessionStreamPayload<SessionEventPayload>(message);
+      const payload = parseStreamPayload<SessionEventPayload>(message.data);
       const sequence = Math.max(
         payload?.sequence ?? 0,
         numberFromEventID(message.lastEventId) ?? 0
@@ -337,8 +325,8 @@ export function createSessionLiveTailRuntime({
     const goalSnapshotListener: EventListener = () => handlers.goalChanged();
     const commandsChangedListener: EventListener = () => handlers.commandsChanged();
     const degradedListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SessionConsumerDegradedPayload>(
-        event as MessageEvent
+      const payload = parseStreamPayload<SessionConsumerDegradedPayload>(
+        (event as MessageEvent).data
       );
       // No SSE id on this event: it never advances the resume cursor.
       if (!payload || typeof payload.through_sequence !== "number") return;
@@ -346,17 +334,17 @@ export function createSessionLiveTailRuntime({
     };
 
     const subagentsSnapshotListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SubagentsSnapshotPayload>(event as MessageEvent);
+      const payload = parseStreamPayload<SubagentsSnapshotPayload>((event as MessageEvent).data);
       if (!payload) return;
       updateSubagentRoster(() => applySubagentsSnapshot(payload));
     };
     const subagentUpdatedListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SubagentUpdatedPayload>(event as MessageEvent);
+      const payload = parseStreamPayload<SubagentUpdatedPayload>((event as MessageEvent).data);
       if (!payload?.subagent) return;
       updateSubagentRoster(roster => applySubagentUpdated(roster, payload));
     };
     const subagentRemovedListener: EventListener = event => {
-      const payload = parseSessionStreamPayload<SubagentRemovedPayload>(event as MessageEvent);
+      const payload = parseStreamPayload<SubagentRemovedPayload>((event as MessageEvent).data);
       // The stream belongs to one parent; a frame naming another session is not ours.
       if (!payload?.subagent_id || payload.session_id !== sessionId) return;
       const { subagent_id } = payload;

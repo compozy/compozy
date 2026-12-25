@@ -1,8 +1,10 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, FieldError, Spinner } from "@compozy/ui";
 
 import type { SessionDeriveCommittedChildModel } from "../hooks/use-session-derive-committed-child";
 
-const COMMITTED_NOTE = "The new session was already created.";
+const getCommittedNote = m.session_dialogs_the_new_session_was_already_created;
 
 export interface SessionDeriveSubmitOutcomeProps {
   /** The latest derive refusal, shown verbatim. */
@@ -28,6 +30,8 @@ export function SessionDeriveSubmitOutcome({
   model,
   testIdPrefix,
 }: SessionDeriveSubmitOutcomeProps) {
+  const locale = useLocale();
+
   if (!error && !model.childSessionId) return null;
   return (
     <div
@@ -42,7 +46,7 @@ export function SessionDeriveSubmitOutcome({
           data-testid={`${testIdPrefix}-committed-child`}
         >
           <div className="flex items-center justify-between gap-3">
-            <span>{COMMITTED_NOTE}</span>
+            <span>{getCommittedNote({}, { locale })}</span>
             <Button
               data-testid={`${testIdPrefix}-open-committed-child`}
               disabled={model.isOpening}
@@ -52,7 +56,7 @@ export function SessionDeriveSubmitOutcome({
               variant="secondary"
             >
               {model.isOpening ? <Spinner aria-hidden="true" className="size-3" /> : null}
-              Open new session
+              {m.session_dialogs_open_new_session({}, { locale })}
             </Button>
           </div>
           {model.openError ? <FieldError>{model.openError}</FieldError> : null}

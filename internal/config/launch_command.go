@@ -13,6 +13,10 @@ import (
 // ErrCommandMissingExecutable reports a command made only of environment assignments.
 var ErrCommandMissingExecutable = errors.New("command is missing an executable")
 
+// windowsEscapedChars are the characters before which an unquoted backslash is an escape on Windows.
+// They are the characters that shellquote.Join escapes, so a joined command splits the same way again.
+const windowsEscapedChars = " \t\n\\'\"`${[|&;<>()*?!~"
+
 // LaunchCommand separates private leading environment assignments from the executable and arguments.
 type LaunchCommand struct {
 	Executable  string
@@ -26,7 +30,7 @@ type LaunchCommand struct {
 // ErrCommandMissingExecutable) so callers attach their own path or subsystem prefix.
 // providerauth.ParseCommand delegates here; this is the single launch-command grammar.
 func ParseLaunchCommand(command string) (LaunchCommand, error) {
-	argv, err := shellquote.Split(command)
+	argv, err := SplitCommand(command)
 	if err != nil {
 		return LaunchCommand{}, fmt.Errorf("parse command: %w", err)
 	}
@@ -46,6 +50,48 @@ func ParseLaunchCommand(command string) (LaunchCommand, error) {
 	parsed.Executable = argv[executableIndex]
 	parsed.Args = append([]string(nil), argv[executableIndex+1:]...)
 	return parsed, nil
+}
+
+// SplitCommand splits a command line with shell-style quoting and starts no shell. On Windows an
+// unquoted backslash is also a path separator, so a native path needs no quotes.
+func SplitCommand(command string) ([]string, error) {
+	return splitCommandFor(command, runtime.GOOS)
+}
+
+func splitCommandFor(command string, goos string) ([]string, error) {
+	if goos == windowsGOOS {
+		command = keepWindowsSeparators(command)
+	}
+	return shellquote.Split(command)
+}
+
+// keepWindowsSeparators doubles each unquoted backslash that is not an escape, because the POSIX rules of
+// shellquote remove a single one.
+func keepWindowsSeparators(command string) string {
+	var kept strings.Builder
+	var quote byte
+	for index := 0; index < len(command); index++ {
+		char := command[index]
+		kept.WriteByte(char)
+		if char == '\\' && quote != '\'' {
+			followed := index+1 < len(command)
+			switch {
+			case followed && (quote == '"' || strings.IndexByte(windowsEscapedChars, command[index+1]) >= 0):
+				index++
+				kept.WriteByte(command[index])
+			case quote == 0:
+				kept.WriteByte(char)
+			}
+			continue
+		}
+		switch {
+		case quote == 0 && (char == '\'' || char == '"'):
+			quote = char
+		case char == quote:
+			quote = 0
+		}
+	}
+	return kept.String()
 }
 
 // CommandFingerprint correlates launch routes without exposing secret-bearing command
@@ -94,8 +140,8 @@ func (env SessionEnv) Declares(name string) bool {
 }
 
 // LaunchCommand removes only assignments superseded by the declared environment.
-func (declarations SessionEnv) LaunchCommand(command string) (string, error) {
-	if len(declarations) == 0 {
+func (env SessionEnv) LaunchCommand(command string) (string, error) {
+	if len(env) == 0 {
 		return command, nil
 	}
 	parsed, err := ParseLaunchCommand(command)
@@ -105,7 +151,7 @@ func (declarations SessionEnv) LaunchCommand(command string) (string, error) {
 	kept := make([]string, 0, len(parsed.Environment)+1+len(parsed.Args))
 	for _, assignment := range parsed.Environment {
 		name, _, _ := strings.Cut(assignment, "=")
-		if !declarations.Declares(name) {
+		if !env.Declares(name) {
 			kept = append(kept, assignment)
 		}
 	}

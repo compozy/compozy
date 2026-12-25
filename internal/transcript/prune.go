@@ -23,6 +23,9 @@ type PruneOptions struct {
 	MaxToolResultLines int
 	MaxArgBytes        int
 	Dedup              bool
+	// OlderCopies counts the outputs that precede the messages, when the messages are only the end
+	// of a transcript. Dedup reports them with the copies that it finds.
+	OlderCopies map[ToolResultDigest]int
 }
 
 // Prune returns an isolated transcript projection with bounded tool noise.
@@ -34,7 +37,7 @@ func Prune(messages []Message, opts PruneOptions) []Message {
 	pruned := cloneMessages(messages)
 
 	if opts.Dedup {
-		deduplicateToolResults(pruned)
+		deduplicateToolResults(pruned, opts.OlderCopies)
 	}
 	summarizeOldToolResults(pruned, opts.MaxToolResultLines)
 	truncateToolInputs(pruned, opts.MaxArgBytes)
@@ -56,32 +59,21 @@ func cloneMessages(messages []Message) []Message {
 	for i := range messages {
 		cloned[i] = messages[i]
 		cloned[i].Attachments = append([]acp.EventAttachment(nil), messages[i].Attachments...)
+		cloned[i].BrowserAnnotations = cloneRawMessage(messages[i].BrowserAnnotations)
 		cloned[i].ToolInput = cloneRawMessage(messages[i].ToolInput)
 		cloned[i].ToolResult = cloneToolResult(messages[i].ToolResult)
 	}
 	return cloned
 }
 
-func deduplicateToolResults(messages []Message) {
-	groups := make(map[[sha256.Size]byte][]int)
-	for i := range messages {
-		if messages[i].Role != RoleToolResult || toolResultSize(messages[i].ToolResult) < minPrunableResultBytes {
-			continue
-		}
-		digest := sha256.Sum256([]byte(toolResultIdentity(messages[i])))
-		groups[digest] = append(groups[digest], i)
-	}
-
-	for _, indices := range groups {
-		if len(indices) < 2 {
-			continue
-		}
+func deduplicateToolResults(messages []Message, older map[ToolResultDigest]int) {
+	for digest, indices := range duplicateToolResults(messages) {
 		newest := indices[len(indices)-1]
 		newestID := messages[newest].ID
 		if newestID == "" {
 			newestID = "the newest matching result"
 		}
-		marker := "[Duplicate tool output — " + strconv.Itoa(len(indices)-1) +
+		marker := "[Duplicate tool output — " + strconv.Itoa(len(indices)-1+older[digest]) +
 			" older copies replaced; full content kept in " + newestID + "]"
 		for _, index := range indices[:len(indices)-1] {
 			messages[index].ToolResult = &ToolResult{Content: marker}
@@ -89,14 +81,11 @@ func deduplicateToolResults(messages []Message) {
 	}
 }
 
-func toolResultIdentity(message Message) string {
-	result := message.ToolResult
+func toolResultBodyDigest(result *ToolResult) ToolResultDigest {
 	if result == nil {
-		return ""
+		return ToolResultDigest{}
 	}
-	return strings.Join([]string{
-		strconv.Quote(message.ToolName),
-		strconv.Quote(strconv.FormatBool(message.ToolError)),
+	return sha256.Sum256([]byte(strings.Join([]string{
 		strconv.Quote(result.Stdout),
 		strconv.Quote(result.Stderr),
 		strconv.Quote(result.FilePath),
@@ -104,7 +93,7 @@ func toolResultIdentity(message Message) string {
 		strconv.Quote(string(result.StructuredPatch)),
 		strconv.Quote(result.Error),
 		strconv.Quote(string(result.RawOutput)),
-	}, "\x00")
+	}, "\x00")))
 }
 
 func toolResultSize(result *ToolResult) int {

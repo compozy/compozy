@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ViewTransition, type ReactNode } from "react";
 import { PlugZap, Search } from "@compozy/ui/icons";
 
@@ -68,18 +70,21 @@ export function LoopRunInspectRegister({
   children,
   foot,
 }: LoopRunInspectRegisterProps) {
+  const locale = useLocale();
+
   // The gist is the only line a reader sees before deciding whether to open
   // this, so it is where the loaded counts have to admit what they are. A
   // truncated roster reads `200+ steps`; one still arriving says so in words.
   // The lane tabs keep the bare numbers — they label what is in the lane below.
   const steps = reach.isTruncated
-    ? `${loadedNodeCount}+ steps`
+    ? m.loops_loadednodecount_steps({ loadedNodeCount }, { locale })
     : reach.isComplete
-      ? `${loadedNodeCount} ${loadedNodeCount === 1 ? "step" : "steps"}`
-      : `reading steps…`;
-  const gist = [steps, `${generationCount} ${generationCount === 1 ? "round" : "rounds"}`].join(
-    " · "
-  );
+      ? `${loadedNodeCount} ${loadedNodeCount === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale })}`
+      : m.loops_reading_steps({}, { locale });
+  const gist = [
+    steps,
+    `${generationCount} ${generationCount === 1 ? m.loops_round_2({}, { locale }) : m.loops_rounds_2({}, { locale })}`,
+  ].join(" · ");
   return (
     <LoopSection
       data-testid="loop-run-inspect"
@@ -95,38 +100,38 @@ export function LoopRunInspectRegister({
         isReconnecting ? (
           <Pill data-testid="loop-run-inspect-reconnecting" tone="warning">
             <PlugZap aria-hidden="true" className="size-3" />
-            Reconnecting
+            {m.loops_reconnecting({}, { locale })}
           </Pill>
         ) : isLive ? (
           <LiveBadge data-testid="loop-run-inspect-live" />
         ) : null
       }
-      title="Inspect"
+      title={m.loops_inspect({}, { locale })}
     >
       <div
         className="overflow-hidden rounded-lg bg-card shadow-card"
         data-testid="loop-run-inspect-panel"
       >
         <LaneTabs
-          ariaLabel="Run details"
+          ariaLabel={m.loops_run_details({}, { locale })}
           items={[
-            { value: "graph", label: "Graph", testId: "loop-lane-graph" },
+            { value: "graph", label: m.loops_graph({}, { locale }), testId: "loop-lane-graph" },
             {
               value: "nodes",
-              label: "Steps",
+              label: m.loops_steps_2({}, { locale }),
               count: rosterPending ? "pending" : loadedNodeCount,
               testId: "loop-lane-nodes",
             },
             {
               value: "generations",
-              label: "Rounds",
+              label: m.loops_rounds({}, { locale }),
               count: rosterPending ? "pending" : generationCount,
               pendingCountDigits: 1,
               testId: "loop-lane-generations",
             },
             {
               value: "events",
-              label: "Events",
+              label: m.loops_events({}, { locale }),
               count: eventsPending ? "pending" : loadedEventCount,
               testId: "loop-lane-events",
             },

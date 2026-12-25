@@ -4,12 +4,7 @@ import { ChevronRight, Search } from "@compozy/ui/icons";
 
 import { Button, useTopbarSlot } from "@compozy/ui";
 
-import {
-  projectTerminalBadge,
-  terminalsRunning,
-  type TerminalBadgeInput,
-  type TerminalRunState,
-} from "@/systems/terminal/parts";
+import { projectTerminalBadge, type TerminalBadgeInput } from "@/systems/terminal/parts";
 
 import { OsDock, type OsDockItemData } from "../os-dock";
 import { OsWindowSurface } from "../os-window-surface";
@@ -72,8 +67,8 @@ function SessionsBody() {
           <Search className="size-3.5 shrink-0" aria-hidden="true" />
           <input
             readOnly
-            placeholder="Filter sessions…"
-            aria-label="Filter sessions"
+            placeholder="Search sessions…"
+            aria-label="Search sessions"
             className="min-w-0 flex-1 bg-transparent text-small-body text-fg outline-none placeholder:text-subtle"
           />
         </label>
@@ -193,16 +188,21 @@ export const PresentationOnly: Story = {
  * VC-03 — the terminal launcher, in the three states its runtime projection
  * produces. The count is never authored here: `projectTerminalBadge` counts the
  * questions and approvals waiting on this person under the profile they are
- * working as, and `terminalsRunning` decides the indicator. Zero renders
- * nothing at all, so the resting launcher is indistinguishable from any other
- * closed app.
+ * working as. Zero renders nothing at all, so the resting launcher is
+ * indistinguishable from any other closed app. The mark beside it follows the
+ * open Terminal windows, as for every app: a question alone never lights it.
  *
  * The launcher is registered by the activation tranche; this story composes the
  * dock with the projection to hold the badge to its contract before then.
  */
-const TERMINAL_BADGE_STATES: { label: string; input: TerminalBadgeInput }[] = [
+const TERMINAL_BADGE_STATES: {
+  label: string;
+  windowOpen: boolean;
+  input: TerminalBadgeInput;
+}[] = [
   {
     label: "Nothing waiting",
+    windowOpen: false,
     input: {
       scopeKey: "8:ws-atlas4:work",
       profileId: "work",
@@ -212,6 +212,7 @@ const TERMINAL_BADGE_STATES: { label: string; input: TerminalBadgeInput }[] = [
   },
   {
     label: "One question waiting",
+    windowOpen: false,
     input: {
       scopeKey: "8:ws-atlas4:work",
       profileId: "work",
@@ -221,6 +222,7 @@ const TERMINAL_BADGE_STATES: { label: string; input: TerminalBadgeInput }[] = [
   },
   {
     label: "Three waiting",
+    windowOpen: true,
     input: {
       scopeKey: "8:ws-atlas4:work",
       profileId: "work",
@@ -231,25 +233,19 @@ const TERMINAL_BADGE_STATES: { label: string; input: TerminalBadgeInput }[] = [
   },
 ];
 
-const TERMINAL_STRIP_TERMINALS: { state: TerminalRunState }[][] = [
-  [],
-  [{ state: "running" }],
-  [{ state: "running" }, { state: "exited" }],
-];
-
 export const TerminalLauncher: Story = {
   args: { items: DESK_ITEMS },
   parameters: {
     docs: {
       description: {
         story:
-          "Visual Contract VC-03. Left to right: resting, one question waiting, three waiting. The third strip's fixture includes a row owned by another profile to prove the count stays inside the profile you are working as.",
+          "Visual Contract VC-03. Left to right: resting, one question waiting with no Terminal window open, three waiting with one open. The third strip's fixture includes a row owned by another profile to prove the count stays inside the profile you are working as.",
       },
     },
   },
   render: () => (
     <div className="flex h-[240px] w-fit gap-4 bg-desk">
-      {TERMINAL_BADGE_STATES.map((state, index) => (
+      {TERMINAL_BADGE_STATES.map(state => (
         <OsDock
           key={state.label}
           aria-label={`Dock — ${state.label}`}
@@ -260,7 +256,7 @@ export const TerminalLauncher: Story = {
                 id: "terminal",
                 name: "Terminal",
                 icon: "terminal",
-                running: terminalsRunning(TERMINAL_STRIP_TERMINALS[index]),
+                running: state.windowOpen,
                 badge: projectTerminalBadge(state.input).count,
               },
               { id: "loops", name: "Loops", icon: "loops" },

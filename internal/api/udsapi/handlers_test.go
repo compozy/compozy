@@ -85,6 +85,86 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/account/login",
 			"POST /api/account/logout",
 			"POST /api/account/sign-in-notices/dismiss",
+			"GET /api/browser/desktop-relay",
+			"GET /api/browsers",
+			"GET /api/browser-profiles",
+			"POST /api/browser-profiles",
+			"GET /api/browser-profiles/:id/clear-preview",
+			"POST /api/browser-profiles/:id/clear",
+			"DELETE /api/browser-profiles/:id",
+			"POST /api/browser-profiles/:id/cookies/import",
+			"POST /api/browser-profiles/:id/cookies/import-batch",
+			"GET /api/browser-servers",
+			"GET /api/browser-vault-policies",
+			"PUT /api/browser-vault-policies",
+			"DELETE /api/browser-vault-policies",
+			"GET /api/browser-journal",
+			"GET /api/browser-journal/facets",
+			"GET /api/browser-journal/recent-visits",
+			"GET /api/browser/engine",
+			"GET /api/browser/import-sources",
+			"GET /api/browser/logins",
+			"PATCH /api/browser/logins",
+			"DELETE /api/browser/logins",
+			"POST /api/browser/logins/source-profiles",
+			"GET /api/browser/logins/sites",
+			"POST /api/browser/logins/import",
+			"GET /api/browser/logins/operations/:operation_id",
+			"POST /api/browser/desktop-relay/ticket",
+			"POST /api/browser/engine/install",
+			"DELETE /api/workspaces/:workspace_id/browser-profiles/:id",
+			"DELETE /api/workspaces/:workspace_id/browser-vault-policies",
+			"DELETE /api/workspaces/:workspace_id/browsers/:tab_id",
+			"GET /api/browsers/catalog-stream",
+			"GET /api/workspaces/:workspace_id/browser-login-requests",
+			"POST /api/workspaces/:workspace_id/browser-reopen",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/reopen",
+			"POST /api/workspaces/:workspace_id/browser-close",
+			"PATCH /api/workspaces/:workspace_id/browsers/:tab_id",
+			"DELETE /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+			"GET /api/workspaces/:workspace_id/browser-artifacts/:id",
+			"GET /api/workspaces/:workspace_id/browser-journal",
+			"GET /api/workspaces/:workspace_id/browser-journal/export",
+			"GET /api/workspaces/:workspace_id/browser-journal/facets",
+			"GET /api/workspaces/:workspace_id/browser-journal/recent-visits",
+			"GET /api/workspaces/:workspace_id/browser-profiles",
+			"GET /api/workspaces/:workspace_id/browser-profiles/:id/clear-preview",
+			"GET /api/workspaces/:workspace_id/browser-servers",
+			"GET /api/workspaces/:workspace_id/browser-vault-policies",
+			"GET /api/workspaces/:workspace_id/browsers",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id/logs",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id/pdf",
+			"GET /api/workspaces/:workspace_id/browsers/:tab_id/stream",
+			"POST /api/workspaces/:workspace_id/browser-profiles",
+			"POST /api/workspaces/:workspace_id/browser-profiles/:id/clear",
+			"POST /api/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
+			"POST /api/workspaces/:workspace_id/browser-profiles/:id/import",
+			"POST /api/workspaces/:workspace_id/browsers",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/act",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/attach-ticket",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/certificate-trust",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/control",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/find",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/navigate",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/pick",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/runtime",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/screenshot",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/uploads",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/wait",
+			"PUT /api/workspaces/:workspace_id/browser-vault-policies",
 			"DELETE /api/computers/:id",
 			"DELETE /api/computers/:id/routes/:route_id",
 			"DELETE /api/computers/setups/:setup_id",
@@ -117,6 +197,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"PATCH /api/remote",
 			"PATCH /api/remote/devices/:id",
 			"POST /api/remote/link",
+			"POST /api/remote/push/test",
 			"GET /api/account/tokens",
 			"POST /api/account/tokens",
 			"DELETE /api/account/tokens/:id",
@@ -201,6 +282,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/agents/:name/heartbeat/authority/approve",
 			"DELETE /api/agents/:name/heartbeat/authority/approve",
 			"POST /api/agent-instances/:id/reports/:report_id/pick",
+			"POST /api/agent-instances/:id/reports/:report_id/dismiss",
+			"POST /api/agent-instances/:id/reports/:report_id/snooze",
+			"POST /api/agent-instances/:id/reports/:report_id/unsnooze",
 			"POST /api/agents/:name/heartbeat/scripts/:script/approve",
 			"DELETE /api/agents/:name/heartbeat/scripts/:script/approve",
 			"GET /api/agents/:name/heartbeat/history",
@@ -274,6 +358,11 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/observe/overview",
 			"DELETE /api/agent-instances/:id",
 			"GET /api/agent-instances",
+			"GET /api/cases/:id/attempts",
+			"GET /api/cases/:id/events",
+			"POST /api/cases/:id/outcome",
+			"DELETE /api/cases/:id/outcome",
+			"GET /api/cases/stream",
 			"GET /api/agent-skill-reviews",
 			"GET /api/agent-skill-reviews/:id",
 			"POST /api/agent-skill-reviews/:id/approve",
@@ -284,6 +373,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/agent-instances/:id",
 			"GET /api/agent-instances/:id/away",
 			"GET /api/agent-instances/:id/check-ins",
+			"GET /api/agent-instances/quiet-check-ins",
+			"GET /api/cases",
+			"GET /api/cases/:id",
 			"GET /api/agent-instances/:id/occurrences/:occurrence",
 			"GET /api/agents/:name/activity",
 			"POST /api/agents/activity",
@@ -293,10 +385,14 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/agent-instances/:id/reports",
 			"GET /api/permissions/rollup",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/pending-interactions",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/interactions/:request_id",
+			"GET /api/mobile/session-options",
+			"GET /api/mobile/runtime-options",
 			"POST /api/agent-instances",
 			"POST /api/agent-instances/:id/ensure-main",
 			"POST /api/agent-instances/:id/pause",
 			"POST /api/agent-instances/:id/resume",
+			"POST /api/agent-instances/:id/unarchive",
 			"POST /api/agent-instances/adopt",
 			"DELETE /api/agents/:name/memory/entries",
 			"PATCH /api/agent-instances/:id",
@@ -322,10 +418,14 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/resources/:kind",
 			"GET /api/resources/:kind/:id",
 			"GET /api/sessions",
+			"GET /api/sessions/agent-choices",
 			"GET /api/sessions/attention-summary",
 			"GET /api/sessions/facets",
 			"GET /api/sessions/finished-summary",
 			"GET /api/sessions/history-cleanup",
+			"GET /api/sessions/search",
+			"GET /api/sessions/search/index",
+			"GET /api/sessions/search/preview",
 			"GET /api/sessions/catalog-stream",
 			"GET /api/session-moves",
 			"GET /api/session-moves/:move_id",
@@ -353,6 +453,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/clarifications",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/events",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/commands",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/commands/:name/invoke",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/files",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/files/entries",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/files/content",
@@ -393,9 +494,13 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/:session_id/history",
 			"GET /api/sessions/:session_id/stream",
 			"GET /api/sessions/:session_id/transcript/search",
+			"GET /api/sessions/:session_id/transcript/images/:digest",
 			"GET /api/sessions/:session_id/transcript/outline",
+			"GET /api/sessions/:session_id/trace",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/tools",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/attachments/:attachment_id/bytes",
@@ -424,6 +529,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/settings/attention",
 			"GET /api/settings/shell",
 			"GET /api/settings/provider-usage",
+			"GET /api/settings/provider-adapters",
 			"GET /api/settings/cmd-palette",
 			"GET /api/settings/window-manager",
 			"GET /api/settings/observability",
@@ -490,6 +596,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"PATCH /api/settings/attention",
 			"PATCH /api/settings/shell",
 			"PATCH /api/settings/provider-usage",
+			"PATCH /api/settings/provider-adapters",
 			"PATCH /api/settings/cmd-palette",
 			"PATCH /api/settings/general",
 			"PATCH /api/settings/persona",
@@ -544,6 +651,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/marketplace/refresh",
 			"POST /api/model-catalog/*catalog_path",
 			"POST /api/providers/:provider_id/auth/probe",
+			"POST /api/providers/:provider_id/adapter/check",
+			"POST /api/providers/:provider_id/adapter/update",
+			"POST /api/providers/:provider_id/adapter/rollback",
 			"POST /api/scheduler/drain",
 			"POST /api/scheduler/pause",
 			"POST /api/scheduler/resume",
@@ -570,16 +680,22 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/sessions/archive-stopped",
 			"POST /api/sessions/history-cleanup",
 			"POST /api/sessions/history-cleanup/stop",
+			"POST /api/sessions/search/index/rebuild",
 			"POST /api/sessions/:session_id/pull-request/refresh",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/approve",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications/:request_id/answer",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/compact",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/clear",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/checkpoints",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/rewind/preview",
+			"POST /api/workspaces/:workspace_id/checkpoints/recover",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/rewind",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/continue",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/fork",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/sides",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/sides",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/promote",
+			"DELETE /api/workspaces/:workspace_id/sessions/:session_id/sides/:side_id",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/derive/preview",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt/cancel",
@@ -607,6 +723,10 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/mark-seen",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/move",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/move-to-profile",
+			"GET /api/session-labels",
+			"POST /api/session-labels/edits",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/labels",
+			"PATCH /api/workspaces/:workspace_id/sessions/:session_id/labels",
 			"GET /api/workspaces/:workspace_id/session-folders",
 			"POST /api/workspaces/:workspace_id/session-folders",
 			"PATCH /api/workspaces/:workspace_id/session-folders/:folder_id",
@@ -683,11 +803,13 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"DELETE /api/workspaces/:workspace_id/terminals/:id",
 			"GET /api/workspaces/:workspace_id/terminals",
 			"GET /api/workspaces/:workspace_id/terminals/:id",
+			"GET /api/workspaces/:workspace_id/terminals/:id/activity",
 			"GET /api/workspaces/:workspace_id/terminals/:id/read",
 			"GET /api/workspaces/:workspace_id/terminals/:id/stream",
 			"GET /api/workspaces/:workspace_id/terminals/artifacts/:id",
 			"GET /api/workspaces/:workspace_id/terminals/input-requests",
 			"GET /api/workspaces/:workspace_id/terminals/journal",
+			"GET /api/workspaces/:workspace_id/terminals/journal/:command_id/output",
 			"GET /api/workspaces/:workspace_id/terminals/recordings/:id",
 			"GET /api/workspaces/:workspace_id/terminals/stream",
 		}
@@ -917,6 +1039,8 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 				cfg := compozyconfig.DefaultShellConfig()
 				cfg.Sessions.Computers = compozyconfig.ShellSessionComputersTogether
 				cfg.Sessions.ComputersExplicit = true
+				cfg.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOnDrawer
+				cfg.Sessions.AlwaysOnExplicit = true
 				envelope.Shell = &settingspkg.ShellSection{Config: cfg}
 			case settingspkg.SectionWindowManager:
 				envelope.WindowManager = &settingspkg.WindowManagerSection{
@@ -1078,6 +1202,10 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 				var response contract.SettingsShellResponse
 				decodeJSONResponse(t, recorder, &response)
 				layout := response.Config.Sessions.Computers
+				placement := response.Config.Sessions.AlwaysOn
+				if placement == nil || *placement != contract.SettingsShellSessionAlwaysOnDrawer {
+					t.Fatalf("shell response = %#v, want always_on=drawer", response)
+				}
 				if response.Section != contract.SettingsSectionShell ||
 					response.Config.Sessions.Sort != contract.SettingsShellSessionSortCreated ||
 					response.Config.Sessions.Scope != contract.SettingsShellSessionScopeWorkspace ||
@@ -1101,6 +1229,7 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 			body: mustJSONBody(t, contract.UpdateSettingsShellRequest{
 				Config: contract.SettingsShellPayload{Sessions: contract.SettingsShellSessionsPayload{
 					Computers: new(contract.SettingsShellSessionComputersTogether),
+					AlwaysOn:  new(contract.SettingsShellSessionAlwaysOnStrip),
 					Sort:      contract.SettingsShellSessionSortAttention,
 					Scope:     contract.SettingsShellSessionScopeAllWorkspaces,
 				}},
@@ -1118,7 +1247,9 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 					request.Shell.Sessions.Sort != compozyconfig.ShellSessionSortAttention ||
 					request.Shell.Sessions.Scope != compozyconfig.ShellSessionScopeAllWorkspaces ||
 					request.Shell.Sessions.Computers != compozyconfig.ShellSessionComputersTogether ||
-					!request.Shell.Sessions.ComputersExplicit {
+					!request.Shell.Sessions.ComputersExplicit ||
+					request.Shell.Sessions.AlwaysOn != compozyconfig.ShellSessionAlwaysOnStrip ||
+					!request.Shell.Sessions.AlwaysOnExplicit {
 					t.Fatalf("LastUpdateSectionRequest = %#v, want parsed shell config", request)
 				}
 			},
@@ -1242,7 +1373,7 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			assert: func(t *testing.T, recorder *httptest.ResponseRecorder) {
 				t.Helper()
-				if !strings.Contains(recorder.Body.String(), "404") {
+				if !strings.Contains(recorder.Body.String(), `"code":"route_not_found"`) {
 					t.Fatalf("removed install body: %s", recorder.Body.String())
 				}
 			},
@@ -1440,6 +1571,46 @@ func TestCreateSessionHandlerAllowsMissingAgent(t *testing.T) {
 	)
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+}
+
+func TestSessionLabelCapability(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report unavailable label storage separately from an empty catalog", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		resp := performRequest(t, router, http.MethodGet, "/api/session-labels", nil)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		decodeJSONResponse(t, resp, &failure)
+		if resp.Code != http.StatusServiceUnavailable || failure.Code != "session_labels_unavailable" {
+			t.Fatalf("response %d %+v", resp.Code, failure)
+		}
+	})
+}
+
+func TestListSessionsHandlerRejectsUnsupportedInstanceThreads(t *testing.T) {
+	for _, path := range []string{"/api/sessions", "/api/sessions/facets"} {
+		t.Run("Should reject an unsupported instance_threads on "+path+" over UDS", func(t *testing.T) {
+			router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+			resp := performRequest(
+				t,
+				router,
+				http.MethodGet,
+				path+"?all_workspaces=true&instance_threads=sideways",
+				nil,
+			)
+			var failure struct {
+				Code  string `json:"code"`
+				Error string `json:"error"`
+			}
+			decodeJSONResponse(t, resp, &failure)
+			if resp.Code != http.StatusBadRequest || failure.Code != "invalid_request" ||
+				failure.Error != "instance_threads: must be include, exclude or only" {
+				t.Fatalf("response %d %+v", resp.Code, failure)
+			}
+		})
 	}
 }
 
@@ -3485,7 +3656,8 @@ func TestDaemonProfiles(t *testing.T) {
 		if active.observedRate != 1 {
 			t.Fatalf("capture never enabled mutex sampling: %d", active.observedRate)
 		}
-		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "canceled") {
+		// The client ended the request, so the answer is not a server error.
+		if response.Code != 499 || !strings.Contains(response.Body.String(), "canceled") {
 			t.Fatalf("cancel: %d %s", response.Code, response.Body)
 		}
 		if rate := runtime.SetMutexProfileFraction(-1); rate != 0 {
@@ -3688,5 +3860,14 @@ func TestComputerMoveUDSRouteParity(t *testing.T) {
 				t.Errorf("missing UDS route %s", route)
 			}
 		}
+	})
+}
+
+func TestSessionCheckpointTransport(t *testing.T) {
+	apitestutil.RunCheckpointTransportTests(t, func(t *testing.T, manager *stubSessionManager, _ bool) http.Handler {
+		t.Helper()
+		handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
+
+		return newTestRouter(t, handlers)
 	})
 }

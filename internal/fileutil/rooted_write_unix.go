@@ -100,7 +100,8 @@ func publishNoFollowAt(parent *os.File, _ *os.File, sourceName string, targetNam
 		return err
 	}
 	if err := unix.Unlinkat(parentFD, sourceName, 0); err != nil {
-		return err
+		// Linkat already installed the target. Only the temporary name remains.
+		return fmt.Errorf("%w: remove temporary link: %w", ErrPublishedNotDurable, err)
 	}
 	return nil
 }

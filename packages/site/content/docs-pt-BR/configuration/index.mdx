@@ -1,0 +1,81 @@
+---
+title: "Visão geral da configuração"
+description: "Escolha qual arquivo, camada de configuração ou variável de ambiente do CompozyOS alterar para configurar uma máquina, um workspace, um agente ou uma skill."
+---
+
+A configuração adapta o CompozyOS a uma máquina, um workspace, um padrão de equipe ou uma função de agente. Primeiro, identifique onde fazer a alteração para que ela afete apenas o escopo desejado.
+
+## Comece pela tabela de decisão
+
+| O que você quer alterar                            | Onde configurar                                                             | Quando usar                                                                                                                                                                                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Padrões do usuário                                 | `$COMPOZY_HOME/config.toml`                                                 | Você quer alterar o daemon, o provedor padrão, o modo de permissão, o endereço HTTP, os padrões de automação ou a confiança no marketplace em todos os workspaces da máquina.                      |
+| Um workspace                                       | `<workspace>/.compozy/config.toml`                                          | Um repositório precisa de padrões, limites ou permissões diferentes dos demais na mesma máquina.                                                                                                   |
+| Um perfil de operador                              | `$COMPOZY_HOME/profiles/<name>/config.toml`                                 | Um perfil precisa de padrões próprios de persona, provedor, permissões, hooks ou ferramentas sem afetar outros perfis.                                                                             |
+| Um perfil em um workspace                          | `<workspace>/.compozy/profiles/<name>/config.toml`                          | O repositório fornece uma camada de perfil nomeada e somente leitura que só fica ativa quando o perfil selecionado tem o mesmo nome.                                                               |
+| Um agente                                          | `AGENT.md`                                                                  | Um agente específico precisa de outro prompt, provedor, modo de permissão ou vínculo MCP.                                                                                                          |
+| Capacidades anunciadas por um agente               | [catálogo de capacidades](/docs/agents/capabilities) ao lado de `AGENT.md`  | A seleção de tarefas precisa de metadados que descrevam os resultados que esse agente pode produzir.                                                                                               |
+| Uma skill                                          | `SKILL.md`                                                                  | Você quer definir instruções reutilizáveis, metadados opcionais de MCP ou hooks da própria skill.                                                                                                  |
+| Configuração de servidores MCP                     | `mcp.json`                                                                  | É mais fácil manter as declarações MCP em arquivos auxiliares JSON do que no cabeçalho.                                                                                                            |
+| Segredos criptografados gerenciados pelo CompozyOS | [Vault](/docs/configuration/vault)                                          | Armazene valores `vault:<namespace>/...` que aceitam apenas gravação e consulte metadados com dados sensíveis ocultos pela CLI, pelo HTTP, pelo UDS, pela web ou nas consultas restritas à sessão. |
+| Autenticação de provedores                         | configurações do provedor, login na CLI nativa, `credential_slots` ou cofre | Permita que provedores ACP nativos usem o login da própria CLI. Vincule provedores com chave de API a `env:` ou a referências criptografadas `vault:providers/<provider>/<slot>`.                  |
+| Acesso remoto a computadores                       | [Computadores](/docs/computers)                                             | Adicione um computador, escolha a rota ou publique um webhook.                                                                                                                                     |
+| Locais e ordem de prioridade de arquivos           | referência de caminhos de arquivos                                          | Você precisa saber onde o CompozyOS procura agentes, skills, sessões ou camadas de configuração.                                                                                                   |
+
+## Ordem de leitura recomendada
+
+1. [config.toml](/docs/configuration/config-toml)
+2. [Matriz do ciclo de vida da configuração](/docs/configuration/lifecycle-matrix)
+3. [Vault](/docs/configuration/vault)
+4. [Locais dos arquivos](/docs/configuration/file-locations)
+5. [AGENT.md](/docs/configuration/agent-md)
+6. [Capacidades do agente](/docs/agents/capabilities)
+7. [SKILL.md](/docs/configuration/skill-md)
+8. [mcp.json](/docs/configuration/mcp-json)
+9. [Variáveis de ambiente](/docs/configuration/env-vars)
+
+Essa ordem acompanha o diagnóstico habitual dos operadores. Comece pelos padrões do usuário. Depois, consulte o ciclo de vida, o armazenamento de segredos, a resolução de caminhos, os formatos dos arquivos e os arquivos auxiliares de agentes. Consulte [Computadores](/docs/computers) para saber mais sobre acesso remoto e recebimento de webhooks.
+
+## Prioridade das camadas de perfil
+
+Um [perfil](/docs/profiles) é um contexto de trabalho nomeado com uma camada própria no escopo do usuário e outra no workspace. O CompozyOS combina quatro camadas definidas pelo operador. As linhas posteriores têm prioridade sobre as anteriores.
+
+| Ordem | Camada                      | Arquivo                                            | Gravação pela CLI                     |
+| ----- | --------------------------- | -------------------------------------------------- | ------------------------------------- |
+| 1     | Usuário                     | `$COMPOZY_HOME/config.toml`                        | `--scope user`                        |
+| 2     | Perfil pessoal              | `$COMPOZY_HOME/profiles/<name>/config.toml`        | `--scope profile`                     |
+| 3     | Workspace                   | `<workspace>/.compozy/config.toml`                 | `--scope workspace`                   |
+| 4     | Perfil nomeado do workspace | `<workspace>/.compozy/profiles/<name>/config.toml` | Não. A definição fica no repositório. |
+
+O perfil nomeado do workspace só fica ativo quando `<name>` corresponde ao perfil selecionado. Uma pasta cujo nome não consta no catálogo de perfis permanece inativa e gera `config_profile_layer_orphaned`. Criar o perfil ativa a camada sem reescrever os arquivos.
+
+Quando você omite `--scope`, o perfil `default` grava no arquivo do usuário. Qualquer outro perfil ativo grava no arquivo pessoal do perfil. Use `--scope user|profile|workspace` para escolher explicitamente outro destino de gravação. Se uma camada mais específica já tiver prioridade, o comando retorna `ok_overridden` e identifica essa camada. O valor fica salvo, mas outro valor continua em vigor.
+
+Os arquivos de perfil não podem alterar as seções exclusivas da máquina `http`, `daemon`, `log`, `database`, `shell`, `marketplace` e `observability`. Também não podem alterar `window_manager.global_shortcuts`, pois o sistema operacional tem um único registro de atalhos. Essas gravações falham com `profile_config_key_denied` e orientam o operador a usar `--scope user`.
+
+Consulte [Crie seu primeiro perfil](/docs/profiles/quickstart) para ver um exemplo de gravação em uma camada de perfil, inclusive quando outra camada tem prioridade.
+
+## Consulta e alteração pela CLI
+
+Antes de editar, use `compozy config path` para confirmar a camada selecionada do usuário, perfil ou workspace. Para valores escalares e listas compatíveis, prefira `compozy config set <path> <value>`. Esse comando usa o mesmo processo de validação e gravação da API de configurações. `config.toml` representa o estado desejado. A geração ativa do daemon representa o estado em execução. `config_apply_records` registra cada alteração de configuração, reconciliação na inicialização e recarga explícita.
+
+Depois de editar arquivos manualmente, use `compozy config reload` para conciliar o estado desejado com a geração ativa. `POST /api/settings/reload` oferece a mesma operação. Os agentes podem consultar o histórico por `compozy config apply-history` ou `GET /api/settings/apply`.
+
+Os comandos de consulta ocultam dados sensíveis por padrão. `compozy config show`, `compozy config list` e `compozy config get <path>` substituem os valores dos mapas do MCP e do ambiente por `[redacted]`. Assim, os diagnósticos copiados não expõem credenciais do runtime.
+
+## Histórico de aplicação e recuperação
+
+`compozy config apply-history` lista as tentativas de aplicar configurações. Cada registro inclui os hashes desejado e ativo, a geração, o responsável, o ciclo de vida, o status, os diagnósticos e a próxima ação. Use `--status blocked` para localizar alterações salvas que só entrarão em vigor após reiniciar o daemon. Use `--status failed` para localizar falhas de validação ou de recarga de subsistemas. Corrija as falhas e repita a operação com `compozy config reload`.
+
+O status aceita os valores a seguir.
+
+| Status          | Significado                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `pending_apply` | O daemon criou um registro de auditoria e ainda tenta conciliar o estado do runtime.            |
+| `applied`       | O estado desejado passou a ser a geração ativa do daemon.                                       |
+| `blocked`       | O sistema gravou o estado desejado. Para aplicá-lo, reinicie o daemon ou crie uma sessão.       |
+| `failed`        | Falha na validação ou na recarga de um subsistema. O diagnóstico explica como tentar novamente. |
+
+`next_action` indica a próxima ação do operador, que pode ser `none`, `restart-daemon`, `new-session` ou `retry`. Após uma falha de recarga, o CompozyOS mantém `config.toml`. O registro de aplicação explica por que a geração ativa avançou ou permaneceu igual.
+
+Antes de parar o daemon atual, a reinicialização verifica o runtime que vai substituí-lo. O binário instalado lê `config.toml` e planeja a atualização do banco global sem alterar o arquivo ou o banco. Se detectar que não pode iniciar, por exemplo, por uma chave inválida ou um banco gravado por uma versão mais recente, o sistema recusa a reinicialização. O daemon atual continua a atender requisições. `POST /api/settings/actions/restart` retorna `409` com o motivo. O sistema registra a operação como `failed` com o mesmo `failure_reason`. Corrija o problema e tente reiniciar novamente. Se o binário não conseguir executar a verificação ou não responder em alguns segundos, a reinicialização seguirá o comportamento anterior.

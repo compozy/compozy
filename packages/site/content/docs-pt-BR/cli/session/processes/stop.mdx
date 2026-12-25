@@ -1,0 +1,48 @@
+---
+title: "compozy session processes stop"
+description: "Encerrar árvores de processos verificadas da sessão"
+---
+
+## compozy session processes stop
+
+Encerrar árvores de processos verificadas da sessão
+
+```
+compozy session processes stop <id> [flags]
+```
+
+### Opções
+
+```
+      --all                 Encerrar todas as árvores de processos deixadas pela sessão. Manter chamadas de ferramentas ainda em execução no turno
+  -h, --help                ajuda para stop
+      --include-tools       Com --all, encerrar também as chamadas de ferramentas ainda em execução no turno do agente
+      --pid int             PID retornado pela lista de processos
+      --started-at string   Horário exato de início do processo em RFC3339 retornado pela lista
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session processes stop <id> -o json
+```

@@ -67,7 +67,7 @@ func newFilesystemScanner(fsys fs.FS, root string) (*filesystemScanner, error) {
 	return &filesystemScanner{
 		fsys:  fsys,
 		root:  cleanRoot,
-		paths: make([]string, 0, MaxCandidates),
+		paths: []string{},
 	}, nil
 }
 

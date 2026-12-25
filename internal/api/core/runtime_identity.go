@@ -23,7 +23,11 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 	}
 	var capabilities []string
 	if h.MoveCoordinator != nil {
-		capabilities = append(capabilities, remoteproto.SessionMoveProtocol)
+		capabilities = append(
+			capabilities,
+			remoteproto.SessionMoveProtocol,
+			remoteproto.SessionMoveAddDirTokensCapability,
+		)
 	}
 	c.JSON(http.StatusOK, contract.RuntimeIdentityPayload{
 		SchemaVersion: contract.StatusSchemaVersion,

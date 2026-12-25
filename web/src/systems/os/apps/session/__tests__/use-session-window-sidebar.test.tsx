@@ -93,8 +93,28 @@ vi.mock("@/systems/session", async () => ({
   }),
   setSessionWindowView,
   useSessionsBoard: () => ({}),
+  useSessionLabelViewState: () => ({
+    view: {
+      include: [],
+      exclude: [],
+      withoutGroups: [],
+      unlabeled: false,
+      sortGroup: null,
+      groupBy: null,
+      columnGroup: null,
+      foldedBuckets: [],
+    },
+    setView: vi.fn(),
+    updateView: vi.fn(),
+    toggleFold: vi.fn(),
+  }),
   useSessionWindowViewState: () => ({ hideChildren: false, setView: vi.fn() }),
-  useSessionWindowOrder: () => ({ sort: "created", groupBy: "none" }),
+  useSessionWindowOrder: () => ({
+    sort: "created",
+    groupBy: "none",
+    computerScope: "all",
+    setGroupBy: vi.fn(),
+  }),
   useSessionListView,
   useSessions: () => ({ data: [], isError: false }),
   useSessionSidebarState: () => ({
@@ -164,17 +184,17 @@ describe("useSessionWindowSidebar", () => {
     disconnected = true;
     rerender();
     expect(result.current.disconnected).toBe(false);
-    act(() => vi.advanceTimersByTime(1_999));
+    void act(() => vi.advanceTimersByTime(1_999));
     expect(result.current.disconnected).toBe(false);
     transport.degradedAt = null;
     disconnected = false;
     rerender();
-    act(() => vi.advanceTimersByTime(2_000));
+    void act(() => vi.advanceTimersByTime(2_000));
     expect(result.current.disconnected).toBe(false);
     transport.degradedAt = Date.now();
     disconnected = true;
     rerender();
-    act(() => vi.advanceTimersByTime(2_000));
+    void act(() => vi.advanceTimersByTime(2_000));
     expect(result.current.disconnected).toBe(true);
     transport.degradedAt = null;
     disconnected = false;

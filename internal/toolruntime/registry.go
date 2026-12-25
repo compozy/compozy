@@ -52,6 +52,7 @@ type activeProcess struct {
 	retired    bool
 	record     ProcessRecord
 	interrupt  InterruptFunc
+	detached   bool
 }
 
 // RegisterConfig describes one process registration.
@@ -66,6 +67,9 @@ type RegisterConfig struct {
 	Cwd            string
 	StartedAt      time.Time
 	Interrupt      InterruptFunc
+	// Detached is true when the process keeps running after the agent process that asked for it
+	// exits. Leave it false when that exit closes the process or can close it.
+	Detached bool
 }
 
 // BootReconcileReport summarizes restart reconciliation.
@@ -224,7 +228,9 @@ func (r *Registry) Register(ctx context.Context, cfg RegisterConfig) (*Handle, e
 		verifiedAt = now
 	}
 	r.mu.Lock()
-	r.active[record.ID] = activeProcess{record: record, interrupt: cfg.Interrupt, verifiedAt: verifiedAt}
+	r.active[record.ID] = activeProcess{
+		record: record, interrupt: cfg.Interrupt, verifiedAt: verifiedAt, detached: cfg.Detached,
+	}
 	r.mu.Unlock()
 
 	return &Handle{registry: r, id: record.ID}, nil

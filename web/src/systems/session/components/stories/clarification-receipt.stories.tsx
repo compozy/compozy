@@ -1,9 +1,13 @@
+import type { ClarifyEventRequest, ClarifyEventView } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
-import type { ClarifyEventRequest, ClarifyEventView } from "../../types";
-import { ClarificationReceipt } from "../clarification-receipt";
+import {
+  exportSpecAnsweredEvent,
+  exportSpecCanceledEvent,
+} from "@/systems/session/mocks/session-questionnaire-fixtures";
+import { ClarificationReceipt } from "@/systems/session/components/clarification-receipt";
 
 const request: ClarifyEventRequest = {
   request_id: "req-1",
@@ -31,7 +35,7 @@ const meta: Meta<typeof ClarificationReceipt> = {
     docs: {
       description: {
         component:
-          "Truthful, non-interactive receipt for a terminal clarification. Distinct per outcome and never invents an answer for a timeout.",
+          "Truthful receipt for a terminal clarification. Sent answers sit behind View with each question. Distinct per outcome and never invents an answer for a timeout or cancel.",
       },
     },
   },
@@ -49,14 +53,30 @@ const meta: Meta<typeof ClarificationReceipt> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Resolved — shows the chosen answer. */
+/** Resolved — View shows the chosen answer. */
 export const Resolved: Story = {
-  args: { view: view("resolved", { choice: 1, text: "", fallback: false }) },
+  args: {
+    view: view("resolved", {
+      choice: 1,
+      choice_indices: [],
+      text: "",
+      fallback: false,
+      answers: [],
+    }),
+  },
 };
 
 /** Timed out — the fallback sentinel, with no invented answer. */
 export const TimedOut: Story = {
-  args: { view: view("timed_out", { choice: null, text: "", fallback: true }) },
+  args: {
+    view: view("timed_out", {
+      choice: null,
+      choice_indices: [],
+      text: "",
+      fallback: true,
+      answers: [],
+    }),
+  },
 };
 
 /** Canceled — neutral tone, no answer. */
@@ -73,7 +93,13 @@ export const ExpiredByRestart: Story = {
 export const MultiLineQuestion: Story = {
   args: {
     view: {
-      ...view("resolved", { choice: 0, text: "", fallback: false }),
+      ...view("resolved", {
+        choice: 0,
+        choice_indices: [],
+        text: "",
+        fallback: false,
+        answers: [],
+      }),
       request: {
         ...request,
         question:
@@ -82,4 +108,14 @@ export const MultiLineQuestion: Story = {
       },
     },
   },
+};
+
+/** A questionnaire: one receipt for every answer, each listed under its question. */
+export const QuestionnaireAnswered: Story = {
+  args: { view: exportSpecAnsweredEvent },
+};
+
+/** A canceled questionnaire sends nothing. */
+export const QuestionnaireCanceled: Story = {
+  args: { view: exportSpecCanceledEvent },
 };

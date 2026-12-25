@@ -22,15 +22,21 @@ import { OsSessionsDeriveHost } from "@/systems/os/components/os-sessions-derive
 import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
 import type {
   RuntimeACPOption,
+  RuntimeACPOptionSelection,
   RuntimeModelOption,
   RuntimeProviderOption,
+  RuntimeSelectorValue,
 } from "@/systems/runtime";
 import { workspaceDetailFixture } from "@/systems/workspace/mocks";
 import { createMswFetch } from "@/test/msw-fetch";
 
 import type { ContinueSessionRequest } from "../../adapters/session-derive-api";
 import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
-import { SESSION_DERIVE_TIMED_OUT } from "../../hooks/use-session-derive";
+import { sessionDeriveTimedOut } from "../../hooks/use-session-derive";
+import {
+  resolveSessionContinueRuntime,
+  SESSION_CONTINUE_DEFAULT_ROUTE,
+} from "../../lib/session-continue-runtime";
 import {
   continuedSessionFixture,
   deriveAgentsFixture,
@@ -352,6 +358,50 @@ describe("SessionContinueDialog", () => {
     expect(screen.getByTestId("session-continue-submit")).toBeDisabled();
   });
 
+  // Invariant: the sessions permission alone gives the agents and routes that Continue offers.
+  // Owner and canonical suite: this Continue dialog.
+  it("Should offer agents and routes with only the sessions permission", async () => {
+    const user = userEvent.setup();
+    const sent: ContinueSessionRequest[] = [];
+    renderDialog({
+      session: { ...source, computerId: "cmp_remote" },
+      onContinue: request => sent.push(request),
+      extraHandlers: [
+        remoteWorkspaceWithoutProviders,
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json(
+            { error: "This device needs settings access.", code: "remote_scope_denied" },
+            { status: 403 }
+          )
+        ),
+        http.get("*/c/cmp_remote/api/sessions/agent-choices", () =>
+          HttpResponse.json({
+            agents: [
+              { name: "claude", label: "claude", appearance: {}, provider: "claude" },
+              {
+                name: "codex",
+                label: "codex",
+                appearance: {},
+                provider: "codex",
+                fallback_chain: [{ provider: "claude", model: "opus" }],
+              },
+            ],
+            instances: [],
+          })
+        ),
+      ],
+    });
+
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    expect(screen.queryByText("This device needs settings access.")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("session-continue-route-select"));
+    await user.click(await screen.findByRole("option", { name: /Route 1/ }));
+    await user.click(screen.getByTestId("session-continue-submit"));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ agent_name: "codex", route: 1 });
+  });
+
   it.each([
     { scope: "user", computerId: undefined },
     { scope: "user", computerId: "cmp_remote" },
@@ -480,7 +530,7 @@ describe("SessionContinueDialog", () => {
     await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
     await user.click(screen.getByTestId("session-continue-submit"));
     expect(await screen.findByTestId("session-continue-submit-error")).toHaveTextContent(
-      SESSION_DERIVE_TIMED_OUT
+      sessionDeriveTimedOut()
     );
     await user.click(screen.getByTestId("session-continue-submit"));
 
@@ -1344,5 +1394,55 @@ describe("SessionContinueDialog", () => {
     );
     expect(openInNewWindow).not.toHaveBeenCalled();
     expect(openInThisWindow).not.toHaveBeenCalled();
+  });
+});
+
+// Invariant: a value equal to the runtime the daemon fills omitted values from stays omitted, and
+// any other value travels. A side chat on the parent's agent fills them from the parent's runtime,
+// so a choice equal to the agent default but not to the parent's still travels.
+// Owning layer: the shared runtime resolver both Continue and the side chat draft send through.
+describe("Continue runtime baseline", () => {
+  const thinkingModel: RuntimeModelOption = {
+    id: "gpt-6-astra",
+    provider: "codex",
+    name: "GPT-6-Astra",
+    efforts: ["high"],
+    availability: "live",
+    curated: true,
+    acp_options: [{ id: "thinking", label: "Thinking", kind: "boolean", current_bool: false }],
+  };
+  const agent = {
+    ...deriveAgentsFixture[0]!,
+    effective_runtime: {
+      provider: "codex",
+      model: "gpt-6-astra",
+      reasoning_effort: "high",
+      speed: "normal",
+      acp_options: [{ id: "thinking", bool_value: false }],
+      sources: { provider: "agent", model: "agent", reasoning_effort: "agent", speed: "agent" },
+    },
+  } as AgentPayload;
+  const thinking = (on: boolean): RuntimeSelectorValue => ({
+    provider: "codex",
+    model: "gpt-6-astra",
+    reasoning_effort: "high",
+    acp_options: [{ id: "thinking", bool_value: on }],
+  });
+
+  it.each<[string, RuntimeSelectorValue | undefined, RuntimeACPOptionSelection[] | undefined]>([
+    ["the agent's runtime", undefined, undefined],
+    ["a parent runtime with thinking on", thinking(true), [{ id: "thinking", bool_value: false }]],
+  ])("Should send thinking off only when it differs from %s", (_label, baseline, acpOptions) => {
+    const selection = resolveSessionContinueRuntime({
+      agent,
+      override: { value: thinking(false), speed: "normal" },
+      models: [thinkingModel],
+      providers: [{ id: "codex", name: "Codex", runtime_provider: "codex" }],
+      route: SESSION_CONTINUE_DEFAULT_ROUTE,
+      ...(baseline ? { baseline } : {}),
+    });
+
+    expect(selection.error).toBeNull();
+    expect(selection.request?.acp_options).toEqual(acpOptions);
   });
 });

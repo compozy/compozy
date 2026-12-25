@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `OpenUIFence`: renders an agent-authored `openui` fence as a `ComponentBlock`. Built-in nodes
  * render while the fence streams. Each extension node renders its persisted snapshot, or resolves
@@ -121,13 +123,14 @@ interface SlotProps {
 }
 
 function OpenUISlot({ state, results, host, nested, className }: SlotProps) {
+  const locale = useLocale();
   const outcome = slotOutcome(state, results);
   switch (outcome.kind) {
     case "loading":
       return (
         <ComponentBlockLoading
           className={className}
-          label={`Loading ${outcome.title}`}
+          label={m.ui_content_loading({ title: outcome.title }, { locale })}
           nested={nested}
           provenance={host.provenance?.(outcome.componentId, null)}
         />
@@ -224,9 +227,15 @@ function OpenUIFenceView({
   complete = true,
   className,
 }: OpenUIFenceProps) {
+  const locale = useLocale();
   const { model, results } = useOpenUIFence(code, fenceIndex, complete, host);
   if (model.kind === "loading") {
-    return <ComponentBlockLoading className={className} label="Loading component" />;
+    return (
+      <ComponentBlockLoading
+        className={className}
+        label={m.ui_content_loading_component({}, { locale })}
+      />
+    );
   }
   if (model.kind === "code") {
     return <FenceSource className={className} code={code} />;

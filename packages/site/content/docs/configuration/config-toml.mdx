@@ -20,78 +20,87 @@ CompozyOS archives them on load instead of failing; see
 [Archived retired settings](#archived-retired-settings).
 
 <OperatorNote>
-  Workspace `.env` files are loaded before CompozyOS resolves `$COMPOZY_HOME`. This means
-  `<workspace>/.env` can set `COMPOZY_HOME` for that workspace before the global config file path is
-  chosen.
+  The daemon takes `COMPOZY_HOME` from its own process environment and ignores a value in
+  `<workspace>/.env`. See [`.env` and
+  `COMPOZY_HOME`](/docs/workspaces/config-overlays#env-and-compozy_home).
 </OperatorNote>
+
+An older CompozyOS release refuses a `config.toml` with a key that it does not know. Before you install an older
+release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 
 ## Quick Reference
 
-| Section                              | Purpose                                                                                | Default                                                                                               |
-| ------------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `[daemon]`                           | UDS socket, process-memory reports, and task-run escalation from subprocess health.    | `socket = "$COMPOZY_HOME/daemon.sock"`, memory reports every `5m`, escalation after `3` failed checks |
-| `[daemon.reload_timeouts]`           | Live reload timeout budgets for provider and MCP subsystem applies.                    | providers `5s`, MCP `10s`                                                                             |
-| `[daemon.load]`                      | Agent CPU priority and load-aware admission for background work.                       | niceness `10`, threshold `1.5`, max wait `2m`                                                         |
-| `[http]`                             | HTTP and SSE bind address.                                                             | `host = "localhost"`, `port = 2123`                                                                   |
-| `[app]`                              | Desktop app update-check policy.                                                       | checks enabled every 6 hours                                                                          |
-| `[desktop]`                          | Editor command behind the desktop app's Configured editor Open in target.              | `editor_command = ""` (the system text editor)                                                        |
-| `[attention]`                        | Live operator notification delivery and per-workspace mute policy.                     | toasts and sound on, system notifications off, no muted workspaces                                    |
-| `[terminal]`                         | Live terminal process, retention, recording, and capacity policy.                      | user shell, 1 MiB scrollback, 24h idle TTL, recording off, caps 8/32/16                               |
-| `[shell.sessions]`                   | Default order, grouping, and computer layout for session windows.                      | creation order, project grouping where applicable, separate computers                                 |
-| `[shell.appearance]`                 | Fonts, text size, and letter spacing every connected client paints with.               | Figtree and Geist Mono, default text size and spacing                                                 |
-| `[user_scope]`                       | Working directory for work that belongs to no project (the User scope).                | `work_dir = "~"`                                                                                      |
-| `[cmd_palette]`                      | Command fallback targets, personalization, and workspace aliases.                      | agent fallback target, personalization on, no aliases                                                 |
-| `[window_manager]`                   | Live virtual-desktop, tab, focus, layout, transition, and shortcut defaults.           | new windows open as tabs, flush gaps, one-at-a-time splits on small viewports, 50-entry history       |
-| `[defaults]`                         | Default agent and session runtime (provider, model, reasoning effort) resolution.      | `agent = "general"`, `provider = ""`                                                                  |
-| `[roles.auto_title]`                 | Automatic-title session routing.                                                       | enabled, inherits the invoking agent                                                                  |
-| `[limits]`                           | Daemon-level concurrently running agent cap.                                           | `max_concurrent_agents = 20`                                                                          |
-| `[session.limits]`                   | Deprecated. `timeout` has no effect and is removed in v0.5.0.                          | `timeout = "0s"`                                                                                      |
-| `[session.supervision]`              | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.   | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
-| `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
-| `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
-| `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
-| `[session.move]`                     | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
-| `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
-| `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
-| `[agents.heartbeat]`                 | Optional `HEARTBEAT.md` policy bounds, wake cadence/limits, and health timing.         | enabled, 32 KiB body, 5 min/30 min intervals, 25 wakes per cycle, 168 h retention                     |
-| `[agents.overrides.<agent>]`         | Operator override of an agent's permission level and runtime; keeps its prompt.        | none                                                                                                  |
-| `[permissions]`                      | Default permission mode for tool risk and cross-workspace requests.                    | `mode = "approve-all"`                                                                                |
-| `[worktrees]`                        | Managed placement, per-run branch namespace, bootstrap, and Git discovery freshness.   | `$COMPOZY_HOME/worktrees`, `run/`, no copy/setup, 10m setup, 30s discovery                            |
-| `[tools]`                            | Tool registry lifecycle, hosted MCP enablement, and result budget defaults.            | enabled, hosted MCP enabled, 256 KiB result default                                                   |
-| `[tools.hosted_mcp]`                 | Hosted MCP session bind nonce lifecycle.                                               | 30 seconds                                                                                            |
-| `[tools.clarify]`                    | Timeout for one live agent clarification question.                                     | No automatic expiration (omitted or `0s`); `5m` restores the previous bound                           |
-| `[tools.policy]`                     | Policy for MCP sources without consent, approval timeout, and trusted sources.         | unapproved project servers disabled, 120 second approval timeout, no trusted sources                  |
-| `[mcp.oauth]`                        | Global MCP OAuth client metadata and callback identity.                                | CompozyOS public CIMD; loopback callback on port `2123`                                               |
-| `[mcp]`                              | MCP status probe deadline.                                                             | `status_probe_timeout = "15s"`                                                                        |
-| `[mcp.stdio]`                        | Reuse and launch bounds for local stdio MCP server processes.                          | `10m` idle, `60s` launch, 8 concurrent calls                                                          |
-| `[[mcp_servers]]`                    | Top-level MCP servers passed to agents.                                                | empty list                                                                                            |
-| `[providers.<name>]`                 | Built-in provider override or custom provider definition.                              | empty map plus built-ins                                                                              |
-| `[model_catalog.sources.models_dev]` | `models.dev` enrichment source (cross-provider).                                       | enabled, `https://models.dev/api.json`, 24 h TTL, 10 s timeout                                        |
-| `[provider_usage]`                   | Experimental provider usage cadence, per-provider opt-out, and Keychain consent.       | enabled, `5m` refresh, all supported providers, no Keychain access                                    |
-| `[marketplace.catalog]`              | Curated marketplace feed location and fetch timing.                                    | CompozyOS `main` catalog, 1 h TTL, 10 s timeout                                                       |
-| `[[marketplace.plugin_sources]]`     | Plugin marketplace registrations and preset choices.                                   | Preset defaults; custom registrations enabled by default                                              |
-| `[observability]`                    | Event summary retention and global byte cap.                                           | enabled, 7 days, 1 GiB                                                                                |
-| `[observability.transcripts]`        | Transcript segment sizing and per-session cap.                                         | enabled, 1 MiB segments, 256 MiB per session                                                          |
-| `[observability.otel]`               | OTLP trace and metric export to an OpenTelemetry collector. Global-only.               | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
-| `[observability.otel.headers]`       | Export request headers resolved from `env:` or `vault:observability/` refs.            | none                                                                                                  |
-| `[log]`                              | Structured log level and daemon-owned rotation.                                        | `level = "info"`, 10 MiB, 5 backups, 30 days, compression off                                         |
-| `[redact]`                           | Additive secret heuristics for agent-visible content, logs, and persisted events.      | `enabled = true`                                                                                      |
-| `[skills]`                           | Skill discovery, source roots, polling, disable list, and installed-skill trust gates. | enabled, `agents` on, no custom sources, poll every 3 seconds                                         |
-| `[extensions.trust]`                 | Operator policy for non-curated extension installs.                                    | `allow_unverified = true`; per-install consent still required                                         |
-| `[extensions.sources.*]`             | Published extension source availability and endpoints.                                 | GitHub and git enabled, `https://api.github.com`                                                      |
-| `[extensions.dev]`                   | CLI-side extension dev-loop poll cadence.                                              | `watch_interval = "2s"`                                                                               |
-| `[extensions.resources]`             | Resource kinds, scope ceiling, and rate limits for extension-published resources.      | unrestricted kinds and scope, rate limits off                                                         |
-| `[automation]`                       | Automation scheduler defaults.                                                         | enabled, schedules in `defaults.timezone` unless overridden, 5 concurrent jobs                        |
-| `[[automation.jobs]]`                | Scheduled automation jobs.                                                             | empty list                                                                                            |
-| `[[automation.triggers]]`            | Event-driven automation triggers.                                                      | empty list                                                                                            |
-| `[loops]`                            | Active workspace execution cap and daemon reconciliation cadence for Loop executions.  | `max_active_executions_per_workspace = 16`, `reconcile_interval = "1m"`                               |
-| `[loops.defaults.delivery]`          | Global/workspace seed defaults for delivery Loops, including node lifecycle policy.    | iteration cap 50, retry attempts 3, silence window 30m, fan-out 4                                     |
-| `[loops.defaults.watch]`             | Global/workspace seed defaults for `watch-source` Loops, including lifecycle policy.   | no iteration cap, retry attempts 3, silence window 30m, fan-out 2                                     |
-| `[loops.breaker]`                    | Reload-scoped target breaker shared across Loop kinds.                                 | 5 consecutive transport failures, 60s probe interval                                                  |
-| `[loops.inputs.<loop-name>]`         | Global/workspace defaults for declared inputs of one Loop.                             | empty map; per-key origin remains explicit                                                            |
-| `[goals]`                            | Goal defaults and durable session-event relay controls.                                | 20 turns, context ratio 0.8, relay batch 50 every 100 ms                                              |
-| `[[hooks.declarations]]`             | Config-defined runtime hooks.                                                          | empty list                                                                                            |
-| `[computers]`                        | Local agent execution and automatic session placement.                                 | local execution on, Auto off, local weight `50`                                                       |
+| Section                                                      | Purpose                                                                                   | Default                                                                                               |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `[daemon]`                                                   | UDS socket, process-memory reports, and Loop execution escalation from subprocess health. | `socket = "$COMPOZY_HOME/daemon.sock"`, memory reports every `5m`, escalation after `3` failed checks |
+| `[daemon.reload_timeouts]`                                   | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
+| `[daemon.load]`                                              | Agent CPU priority and load-aware admission for background work.                          | niceness `10`, threshold `1.5`, max wait `2m`                                                         |
+| `[http]`                                                     | HTTP and SSE bind address.                                                                | `host = "localhost"`, `port = 2123`                                                                   |
+| `[app]`                                                      | Desktop app update-check policy.                                                          | checks enabled every 15 minutes                                                                       |
+| `[desktop]`                                                  | Editor command behind the desktop app's Configured editor Open in target.                 | `editor_command = ""` (the system text editor)                                                        |
+| `[attention]`                                                | Live operator notification delivery and per-workspace mute policy.                        | toasts and sound on, system notifications off, no muted workspaces                                    |
+| `[terminal]`                                                 | Live terminal process, retention, recording, and capacity policy.                         | user shell, 1 MiB scrollback, 24h idle TTL, recording off, caps 8/32/16                               |
+| [`[browser]` and `[browser.remote]`](/docs/browser/settings) | Browser runtime, workspace preferences, Vault restrictions and remote streams.            | Enabled, auto runtime, 16 tabs per workspace, 32 per daemon                                           |
+| `[shell.sessions]`                                           | Default order, grouping, and computer layout for session windows.                         | creation order, project grouping where applicable, separate computers                                 |
+| `[shell.appearance]`                                         | Fonts, text size, and letter spacing every connected client paints with.                  | Figtree and Geist Mono, default text size and spacing                                                 |
+| `[user_scope]`                                               | Working directory for work that belongs to no project (the User scope).                   | `work_dir = "~"`                                                                                      |
+| `[cmd_palette]`                                              | Command fallback targets, personalization, and workspace aliases.                         | agent fallback target, personalization on, no aliases                                                 |
+| `[window_manager]`                                           | Live virtual-desktop, tab, focus, layout, transition, and shortcut defaults.              | new windows open as tabs, flush gaps, one-at-a-time splits on small viewports, 50-entry history       |
+| `[defaults]`                                                 | Default agent and session runtime (provider, model, reasoning effort) resolution.         | `agent = "general"`, `provider = ""`                                                                  |
+| `[roles.auto_title]`                                         | Automatic-title session routing.                                                          | enabled, inherits the invoking agent                                                                  |
+| `[limits]`                                                   | Number of agents that can work at the same time before background starts wait.            | no limit                                                                                              |
+| `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.10.0.                            | `timeout = "0s"`                                                                                      |
+| `[session.supervision]`                                      | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.      | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
+| `[session.auth_recovery]`                                    | How long a turn waits for a lost provider sign-in before it fails.                        | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
+| `[session]`                                                  | OpenUI authoring catalog in the startup prompt.                                           | `component_catalog = true`                                                                            |
+| `[session.derive]`                                           | Size bounds of every transcript replay into a new agent session.                          | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
+| `[session.spawn]`                                            | Default live governed-child cap of a session without a stored cap. Global-only.           | `max_children = 5`                                                                                    |
+| `[session.checkpoints]`                                      | Working tree capture and retention for session rewind.                                    | Enabled, 5 seconds, 2 MiB per untracked file, 100 checkpoints per session, 14 days                    |
+| `[session.move]`                                             | Limits and time-outs for moving a session to another computer.                            | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
+| `[subagents]`                                                | Size cap of the answer a subagent returns to its parent session.                          | `result_max_chars = 60000`                                                                            |
+| `[agents.soul]`                                              | Optional `SOUL.md` parsing, body limits, and compact projection budget.                   | enabled, 32 KiB body, 2 KiB compact projection                                                        |
+| `[agents.heartbeat]`                                         | Optional `HEARTBEAT.md` policy bounds, wake cadence/limits, and health timing.            | enabled, 32 KiB body, 5 min/30 min intervals, 25 wakes per cycle, 168 h retention                     |
+| `[cases]`                                                    | How long a [case](/docs/agents/cases) stays after its work ends.                          | 365 days                                                                                              |
+| `[agents.overrides.<agent>]`                                 | Operator override of an agent's permission level and runtime; keeps its prompt.           | none                                                                                                  |
+| `[permissions]`                                              | Default permission mode for tool risk and cross-workspace requests.                       | `mode = "approve-all"`                                                                                |
+| `[worktrees]`                                                | Managed placement, per-run branch namespace, bootstrap, and Git discovery freshness.      | `$COMPOZY_HOME/worktrees`, `run/`, no copy/setup, 10m setup, 30s discovery                            |
+| `[tools]`                                                    | Tool registry lifecycle, hosted MCP enablement, and result budget defaults.               | enabled, hosted MCP enabled, 256 KiB result default                                                   |
+| `[tools.hosted_mcp]`                                         | Hosted MCP session bind nonce lifecycle.                                                  | 30 seconds                                                                                            |
+| `[tools.clarify]`                                            | Timeout for one live agent clarification question.                                        | No automatic expiration (omitted or `0s`); `5m` restores the previous bound                           |
+| `[tools.policy]`                                             | Policy for MCP sources without consent, approval timeout, and trusted sources.            | unapproved project servers disabled, 120 second approval timeout, no trusted sources                  |
+| `[mcp.oauth]`                                                | Global MCP OAuth client metadata and callback identity.                                   | CompozyOS public CIMD; loopback callback on port `2123`                                               |
+| `[mcp]`                                                      | Limits of an MCP status probe and of an MCP tool call.                                    | `status_probe_timeout = "15s"`, `tool_call_timeout = "5m"`                                            |
+| `[mcp.stdio]`                                                | Reuse and launch bounds for local stdio MCP server processes.                             | `10m` idle, `60s` launch, 8 concurrent calls                                                          |
+| `[[mcp_servers]]`                                            | Top-level MCP servers passed to agents.                                                   | empty list                                                                                            |
+| `[providers.<name>]`                                         | Built-in provider override or custom provider definition.                                 | empty map plus built-ins                                                                              |
+| `[model_catalog.sources.models_dev]`                         | `models.dev` enrichment source (cross-provider).                                          | enabled, `https://models.dev/api.json`, 24 h TTL, 10 s timeout                                        |
+| `[provider_adapters]`                                        | Automatic updates of the ACP adapters that CompozyOS installs for built-in providers.     | enabled                                                                                               |
+| `[provider_usage]`                                           | Experimental provider usage cadence, per-provider opt-out, and Keychain consent.          | enabled, `5m` refresh, all supported providers, no Keychain access                                    |
+| `[marketplace.catalog]`                                      | Curated marketplace feed location and fetch timing.                                       | CompozyOS `main` catalog, 1 h TTL, 10 s timeout                                                       |
+| `[[marketplace.plugin_sources]]`                             | Plugin marketplace registrations and preset choices.                                      | Preset defaults; custom registrations enabled by default                                              |
+| `[observability]`                                            | Record of agent activity, its retention, and the storage warning level.                   | enabled, 7 days, 1 GiB                                                                                |
+| `[observability.transcripts]`                                | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
+| `[observability.otel]`                                       | OTLP trace and metric export to an OpenTelemetry collector. Global-only.                  | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
+| `[observability.otel.headers]`                               | Export request headers resolved from `env:` or `vault:observability/` refs.               | none                                                                                                  |
+| `[log]`                                                      | Structured log level and daemon-owned rotation.                                           | `level = "info"`, 10 MiB, 5 backups, 30 days, compression on                                          |
+| `[redact]`                                                   | Additive secret heuristics for agent-visible content, logs, and persisted events.         | `enabled = true`                                                                                      |
+| `[skills]`                                                   | Skill discovery, source roots, polling, disable list, and installed-skill trust gates.    | enabled, `agents` on, no custom sources, poll every 3 seconds                                         |
+| `[extensions.trust]`                                         | Operator policy for non-curated extension installs.                                       | `allow_unverified = true`; per-install consent still required                                         |
+| `[extensions.sources.*]`                                     | Published extension source availability and endpoints.                                    | GitHub and git enabled, `https://api.github.com`                                                      |
+| `[extensions.dev]`                                           | CLI-side extension dev-loop poll cadence.                                                 | `watch_interval = "2s"`                                                                               |
+| `[extensions.resources]`                                     | Resource kinds, scope ceiling, and rate limits for extension-published resources.         | unrestricted kinds and scope, rate limits off                                                         |
+| `[automation]`                                               | Automation scheduler defaults.                                                            | enabled, schedules in `defaults.timezone` unless overridden, 5 concurrent jobs                        |
+| `[[automation.jobs]]`                                        | Scheduled automation jobs.                                                                | empty list                                                                                            |
+| `[[automation.triggers]]`                                    | Event-driven automation triggers.                                                         | empty list                                                                                            |
+| `[loops]`                                                    | Active workspace execution cap and daemon reconciliation cadence for Loop executions.     | `max_active_executions_per_workspace = 16`, `reconcile_interval = "1m"`                               |
+| `[loops.defaults.delivery]`                                  | Global/workspace seed defaults for delivery Loops, including node lifecycle policy.       | iteration cap 50, retry attempts 3, silence window 30m, fan-out 4                                     |
+| `[loops.defaults.watch]`                                     | Global/workspace seed defaults for `watch-source` Loops, including lifecycle policy.      | no iteration cap, retry attempts 3, silence window 30m, fan-out 2                                     |
+| `[loops.breaker]`                                            | Live target breaker shared across Loop kinds.                                             | 5 consecutive transport failures, 60s probe interval                                                  |
+| `[loops.inputs.<loop-name>]`                                 | Global/workspace defaults for declared inputs of one Loop.                                | empty map; per-key origin remains explicit                                                            |
+| `[goals]`                                                    | Goal defaults and durable session-event relay controls.                                   | 20 turns, context ratio 0.8, relay batch 50 every 100 ms                                              |
+| `[[hooks.declarations]]`                                     | Config-defined runtime hooks.                                                             | empty list                                                                                            |
+| `[computers]`                                                | Local agent execution and automatic session placement.                                    | local execution on, Auto off, local weight `50`                                                       |
+| `[remote.push]`                                              | Phone notifications from this computer and the text they contain. Global-only.            | enabled, preview `full`                                                                               |
 
 ## Load And Merge Order
 
@@ -141,9 +150,8 @@ For each file that holds any of them, the loader:
    `keys=hooks.declarations.matcher.compaction_reason,memory,roles.dream`.
 
 The archived values stay in the file as comments and no longer apply. The next load finds nothing to
-archive, leaves the file byte for byte unchanged, and logs nothing. The archive step is a
-compatibility shim that CompozyOS removes in v0.7.0. v0.6.1 shipped without it, so a file that still
-held these settings stopped CompozyOS from starting; v0.6.2 restores it.
+archive, leaves the file byte for byte unchanged, and logs nothing. v0.6.1 shipped without the archive
+step, so a file that still held these settings stopped CompozyOS from starting. v0.6.2 restored the step.
 
 Archiving these settings never stops the load. The rewrite is guarded against concurrent edits: just before it
 writes, the loader re-reads the file and requires the same file with the same bytes. If an editor,
@@ -170,7 +178,7 @@ written, loading fails and the original file remains unchanged.
 
 ## Complete Annotated Example
 
-````toml
+```toml
 # ~/.compozy/config.toml
 
 [daemon]
@@ -178,15 +186,9 @@ written, loading fails and the original file remains unchanged.
 socket = "~/.compozy/daemon.sock"
 # Emit daemon process-memory snapshots every five minutes. Set to "0s" to disable.
 memory_report_interval = "5m"
-# Escalate a task-bound session after three consecutive failed subprocess health checks.
-# Set to 0 to keep status and doctor evidence without changing task-run state.
+# Escalate a session's active Loop execution after three consecutive failed subprocess health checks.
+# Set to 0 to keep status and doctor evidence without changing the execution.
 subprocess_health_escalation_threshold = 3
-
-[daemon.reload_timeouts]
-# Provider runtime reload budget. Valid range: 1s to 60s.
-providers = "5s"
-# MCP runtime reload budget. Valid range: 1s to 60s.
-mcp = "10s"
 
 [daemon.load]
 # Run agent process trees (and the tests, linters, and builds they launch) at niceness 10.
@@ -227,10 +229,11 @@ shell_integration = true
 scrollback_bytes = 1048576
 detached_ttl = "24h"
 exit_retention = "15m"
+agent_idle_ttl = "10m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
 
 [shell.sessions]
@@ -240,7 +243,9 @@ sort = "created"
 group_by = "project"
 # Computer layout: "together" or "separate".
 computers = "separate"
-# Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
+# Always-on agents in the Session List: "inline", "strip", or "drawer".
+always_on = "inline"
+# Deprecated since v0.4.0. Use group_by. Values: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
 [user_scope]
@@ -305,13 +310,8 @@ speed = "fast"
 acp_options = [{ id = "thinking", bool_value = true }]
 
 [limits]
-# Positive daemon-wide agent concurrency bound.
-max_concurrent_agents = 20
-
-[session.limits]
-# Deprecated: no session enforces this key; it is removed in v0.5.0.
-# Use session.supervision.idle_release_after for idle sessions.
-timeout = "0s"
+# Background agent starts wait while this number of agents work. Set to 0 for no limit.
+max_concurrent_agents = 0
 
 [session.busy_input]
 # Busy follow-ups steer by default; queue defers them until the current turn ends.
@@ -329,7 +329,7 @@ rate_limit_window = "10m"
 # An outstanding first reply or follow-up expires after this long and wakes the sender with `expired`.
 # "24h" is the default; "0s" never expires a watch, so a sender waiting on a long-running target stays awake.
 reply_watch_ttl = "24h"
-# A queued message from another session, or a coalesced monitor wake, waiting on a turn that has run this long is injected into the live
+# A queued message from another session, a coalesced monitor wake, or a child result, waiting on a turn that has run this long is injected into the live
 # turn when the provider supports steering. "0s" disables promotion.
 queue_promote_after = "2m"
 
@@ -361,6 +361,20 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.spawn]
+# Global-only. Live governed children a session may hold when its stored budget has no cap
+# (user sessions and sessions created with --parent). At least 1. Spawned children store the
+# cap of their parent at creation. Restart the daemon to apply a change.
+max_children = 5
+
+[session.checkpoints]
+# Global only. These limits apply live to file snapshots.
+enabled = true
+capture_timeout = "5s"
+max_untracked_file_bytes = 2097152
+max_checkpoints_per_session = 100
+retention = "336h"
 
 [session.move]
 # Global-only. Limits for "Continue on another computer". Each key is read on the computer that uses it.
@@ -401,8 +415,6 @@ default_interval = "30m"
 wake_cooldown = "1m"
 # Maximum scheduler-cycle wakes across the daemon.
 max_wakes_per_cycle = 25
-# When true, wake only sessions in active runtime state.
-active_session_only = true
 # When true, authored active_hours/quiet_windows preferences are honored within bounds.
 allow_active_hours_preferences = true
 # Retention for agent_heartbeat_wake_events audit rows. Minimum 1h.
@@ -412,6 +424,10 @@ session_health_stale_after = "2m"
 # Minimum interval between session.health.update.after hook fires for the same session.
 session_health_hook_min_interval = "1m"
 
+[cases]
+# How long a case stays after its work ends. "0s" keeps all cases. Otherwise at least 48h.
+retention = "8760h"
+
 [permissions]
 # Valid values: deny-all, approve-reads, approve-edits, auto, approve-all.
 # approve-all runs Codex, Claude Code, Antigravity, and Copilot in their unrestricted ACP mode.
@@ -420,7 +436,7 @@ mode = "approve-all"
 [worktrees]
 # Empty uses $COMPOZY_HOME/worktrees/<workspace>/<name> for new managed checkouts.
 root = ""
-# Lowercase, slash-terminated namespace for task per-run branches.
+# Lowercase, slash-terminated namespace for the branches of Loop runs.
 run_branch_namespace = "run/"
 # Relative Git pathspecs for ignored, untracked files copied during managed creation.
 copy_list = []
@@ -430,6 +446,8 @@ setup_timeout = "10m"
 teardown_command = ""
 teardown_timeout = "10m"
 checkout_timeout = "15m"
+# Lets child checkouts, such as `own` Swarm members, share unchanged files with the caller's checkout.
+clone_child_checkouts = true
 discovery_cache_ttl = "30s"
 
 [tools]
@@ -474,6 +492,8 @@ trusted_sources = []
 [mcp]
 # Deadline for one settings or compozy__mcp_status probe.
 status_probe_timeout = "15s"
+# Limit of one MCP tool call. A progress notification of the server starts it again.
+tool_call_timeout = "5m"
 
 [mcp.stdio]
 # Keep one stdio MCP server process per target; close it after 10 idle minutes.
@@ -529,6 +549,10 @@ endpoint = "https://models.dev/api.json"
 ttl = "24h"
 timeout = "10s"
 
+[provider_adapters]
+# Update the ACP adapters of built-in providers in the background.
+auto_update = true
+
 [provider_usage]
 # Experimental. Topbar usage meter and daemon-owned usage collection.
 enabled = true
@@ -561,11 +585,6 @@ enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
 
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
-
 [observability.otel]
 enabled = false
 protocol = "http/protobuf"
@@ -586,7 +605,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 
 [redact]
 # Detect likely credentials in content before logs, streams, or event storage receive them.
@@ -822,7 +841,111 @@ agent_name = "general"
 local_run_agents = true
 load_balancing = false
 local_load_balancing_weight = 50
+```
 
+## `[daemon]`
+
+`shutdown_grace` defaults to `"30s"` and accepts durations from `"0s"` through `"5m"`.
+On a requested restart it gives admitted turns time to finish before CompozyOS records interruptions
+and stops provider processes concurrently. That wait is the smaller of `shutdown_grace` and 5 seconds,
+ends as soon as no turn is running, and skips turns waiting on an approval or a question: an
+interrupted turn is checkpointed and resumed by the next start, so a longer wait only delays the
+restart. `"0s"` still disables the wait. The total shutdown budget also reserves time for the
+session termination ladder and resource cleanup; the relaunch helper waits through that budget.
+Explicit daemon stop does not wait for restart continuation and never auto-resumes work.
+Changing this setting requires a restart.
+
+| Field                                    | Type        | Default                     | Valid values                               | Description                                                                                                                        |
+| ---------------------------------------- | ----------- | --------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `shutdown_grace`                         | duration    | `30s`                       | `0s` through `5m`.                         | Time admitted turns get to finish on a requested restart, capped at 5 seconds.                                                     |
+| `socket`                                 | string path | `$COMPOZY_HOME/daemon.sock` | Non-empty path. `~` is expanded.           | Unix domain socket used by CLI IPC and the UDS API server.                                                                         |
+| `memory_report_interval`                 | duration    | `5m`                        | `0s` to disable, or any positive duration. | Cadence for daemon process-memory snapshots in logs and `runtime.memory`.                                                          |
+| `subprocess_health_escalation_threshold` | integer     | `3`                         | `0` or a positive integer.                 | Failed health checks before CompozyOS moves the session's active Loop execution to `needs_attention`; `0` disables the transition. |
+
+The daemon captures a baseline snapshot at startup, periodic snapshots at this cadence, and one
+final snapshot during joined shutdown. Each `[memory]` log record and the `runtime.memory` item from
+`compozy doctor -o json` reports the memory of the process, the memory of the Go runtime, goroutines,
+and uptime. Setting the interval to `0s` starts no sampling worker; doctor reports the feature as
+disabled. Changing this field is restart-required.
+
+| Report field                 | Meaning                                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `resident_memory_bytes`      | Memory that the process uses now. On macOS this is the Memory value of Activity Monitor.        |
+| `resident_memory_peak_bytes` | Highest memory use since the daemon started.                                                    |
+| `resident_memory_kind`       | `current` on macOS, Linux, and Windows; `unavailable` when the operating system gives no value. |
+| `heap_alloc_bytes`           | Go heap objects, including those that the next garbage collection frees.                        |
+| `heap_in_use_bytes`          | Go heap pages that hold objects.                                                                |
+| `heap_idle_bytes`            | Go heap pages that hold no object.                                                              |
+| `heap_released_bytes`        | Part of `heap_idle_bytes` that Go already returned to the operating system.                     |
+| `runtime_sys_bytes`          | Address space that the Go runtime reserved, including released pages.                           |
+
+A leak raises `resident_memory_bytes` from report to report. After a short load, only
+`resident_memory_peak_bytes` stays high.
+
+`subprocess_health_escalation_threshold` consumes the health verdict exposed by an active ACP
+subprocess. At the configured consecutive-failure count, CompozyOS moves the
+[Loop execution](/docs/loops/executions) bound to that session from `queued`, `claimed`, `starting`,
+or `running` to `needs_attention`. Repeated failed verdicts do not emit another transition, and a
+completed, failed, or canceled execution remains terminal. When the value is positive, an unexpected
+ACP process exit triggers the same transition immediately, except for a Loop worker, which follows
+the recovery rules of its Loop. Set the field to `0` when you want `compozy status` and
+`compozy doctor` evidence without a change to the execution. Changing this field is restart-required.
+
+## `[daemon.reload_timeouts]`
+
+<Callout type="warn">
+  The `daemon.reload_timeouts` keys are deprecated and have no effect: CompozyOS sets no time budget
+  for a configuration reload. They stay readable and writable through v0.9 so existing files and
+  scripts keep loading, and a value that differs from the default logs a deprecation warning at
+  load. They are removed in v0.10.0.
+</Callout>
+
+| Field       | Type     | Default | Valid values        | Description            |
+| ----------- | -------- | ------- | ------------------- | ---------------------- |
+| `providers` | duration | `5s`    | `1s` through `60s`. | Deprecated, no effect. |
+| `mcp`       | duration | `10s`   | `1s` through `60s`. | Deprecated, no effect. |
+
+## `[daemon.load]`
+
+These fields keep many concurrent agents from saturating the host and starving the desktop UI.
+
+| Field                 | Type     | Default | Valid values                                                       | Description                                                                                        |
+| --------------------- | -------- | ------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `agent_niceness`      | integer  | `10`    | `0` through `19`. `0` disables.                                    | CPU niceness applied to each agent's process group on macOS and Linux. Ignored on Windows.         |
+| `admission_threshold` | float    | `1.5`   | `0` to disable, or a positive number.                              | Normalized load (1-minute load average divided by logical CPUs) above which background work waits. |
+| `admission_max_wait`  | duration | `2m`    | `1s` through `30m` when the threshold is enabled; otherwise `0s`+. | Longest one background session start or prompt waits for load to drop before it proceeds anyway.   |
+
+CompozyOS starts each agent in its own process group. On Linux, it applies `agent_niceness` on a
+disposable launch thread before exec, so even children forked immediately at startup inherit the
+priority. The launch thread is discarded without changing the daemon's other threads. Agent-owned
+PTY and pipe terminals use the same launch policy. On macOS, priority is applied to the process
+group after startup; a fork in flight during that adjustment can retain the previous priority.
+Windows ignores this setting. Priority failures are logged and do not prevent launch. On an idle
+machine the agent still gets all available CPU; niceness matters when processes compete for CPU.
+
+When `admission_threshold` is above zero, the daemon samples the load average every five seconds.
+While normalized load exceeds the threshold, new sessions and prompts started by scheduled or
+triggered automations, Loops, and scheduler wakes wait until load drops or `admission_max_wait`
+elapses, then proceed. Prompts and sessions you start yourself, and manual automation runs, are never
+delayed. `compozy doctor -o json` reports the current state in the `runtime.load` item: the sampled and
+normalized load, whether background work is waiting, and how many admissions were delayed. Platforms
+without a load average (Windows) report the feature as unavailable and never delay work. Changing any
+field is restart-required.
+
+## `[http]`
+
+| Field  | Type    | Default     | Valid values                    | Description                                                                           |
+| ------ | ------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| `host` | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. On a host that is not loopback, the operator API answers `403`. |
+| `port` | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port.                                                                 |
+
+Changes to both fields require a restart.
+
+## `[app]`
+
+The daemon is the sole consumer of both keys. It schedules read-only checks for the runtime and,
+when installed, the desktop app. The shell never parses `config.toml`; it observes the durable
+update operation when an app apply is staged. The one setting the desktop app reads is
 [`desktop.editor_command`](#desktop), and it reads it through the local daemon's
 `GET /api/settings/general`, not from the file.
 
@@ -842,6 +965,8 @@ installing anything. All Settings clients share a one-minute minimum between ups
 including failed attempts. GitHub `Retry-After` and rate-limit reset deadlines extend that wait.
 `GET /api/settings/update` remains the cached status read; `runtime.checked_at` is optional until a
 check succeeds. Manual checks remain available when automatic checks are disabled.
+
+Changes to both keys require a daemon restart.
 
 ## `[desktop]`
 
@@ -878,7 +1003,8 @@ all without line support.
 
 On Windows, point at the editor's `.exe`; `.cmd` and `.bat` shims cannot start without a shell.
 
-The value applies live: the desktop app reads it on every open. Operators set it with
+The value applies live: the desktop app reads it on every open. If the daemon does not answer within
+two seconds, the app uses the last value that it read from that daemon. Operators set it with
 `compozy config set desktop.editor_command '<template>'`, Settings → General, or
 `PATCH /api/settings/general` (`config.desktop.editor_command`). Agents can read it with
 `compozy__config_get`, but `compozy__config_set` refuses the path, so an agent limited to native
@@ -915,16 +1041,33 @@ mutation surface does not expose these paths.
 | `scrollback_bytes`         | integer  | `1048576` | Positive.                                           | Bounded in-memory scrollback bytes per terminal.                                                                             |
 | `detached_ttl`             | duration | `24h`     | Positive.                                           | Reclaims an idle terminal with no viewers.                                                                                   |
 | `exit_retention`           | duration | `15m`     | Positive.                                           | Keeps an exited terminal readable before expiry.                                                                             |
+| `agent_idle_ttl`           | duration | `10m`     | Zero or positive.                                   | Closes an idle shell that an agent opened. `0s` turns the rule off.                                                          |
 | `recording`                | boolean  | `false`   | `true` or `false`                                   | Starts recording for new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
 | `recording_retention_days` | integer  | `30`      | Positive.                                           | Retains saved recordings for this many days.                                                                                 |
-| `max_per_workspace`        | integer  | `8`       | Positive.                                           | Per-profile, per-workspace live-terminal cap.                                                                                |
-| `max_per_daemon`           | integer  | `32`      | Positive.                                           | Daemon-global live-terminal cap.                                                                                             |
+| `max_per_workspace`        | integer  | `32`      | Positive.                                           | Per-profile, per-workspace live-terminal cap.                                                                                |
+| `max_per_daemon`           | integer  | `128`     | Positive.                                           | Daemon-global live-terminal cap.                                                                                             |
 | `max_subscribers`          | integer  | `16`      | Positive.                                           | Concurrent viewer cap per terminal.                                                                                          |
 
-Workspace overlays may set all ten keys. Profile overlays may set nine; they reject
+Workspace overlays may set all eleven keys. Profile overlays may set ten; they reject
 `terminal.max_per_daemon` with `profile_config_key_denied` because one daemon owns that global cap.
 Changing `recording` affects new terminals created by later terminal open operations and does not
 start recording an existing terminal.
+
+A terminal limit refuses new terminals only. It never stops a command that runs. A command that still
+runs after its yield time keeps its process and becomes a terminal, also above the limit. The daemon
+refuses a new command before it starts when four times `max_per_daemon` commands and terminals run.
+
+`agent_idle_ttl` applies to a shell that an agent opened. CompozyOS closes the shell when all these
+conditions are true:
+
+- The run that opened the shell ended.
+- No viewer is attached.
+- No input request and no recording is active.
+- A process check shows that the shell is idle.
+- The time passed since the end of the run and since the last output.
+
+CompozyOS never closes a busy shell or a terminal that an operator opened by this rule. The closed
+terminal stays readable for `exit_retention`.
 
 ## `[shell.sessions]`
 
@@ -934,12 +1077,13 @@ List and Kanban share those choices across reloads. The Web keeps them in window
 Use `compozy config get|set shell.sessions.<key>` or `GET/PATCH /api/settings/shell` to manage
 the global defaults.
 
-| Field      | Type   | Default     | Valid values                                              | Description                                                                              |
-| ---------- | ------ | ----------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `sort`     | string | `created`   | `created`, `name`, `last_activity`, `attention`, `manual` | Newest created first, name A–Z, recent activity, attention urgency, or manual order.     |
-| `group_by` | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
-| `computers` | string | `separate` | `together`, `separate`                                      | Sets the default computer layout for List and Kanban.                                    |
-| `scope`    | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent; kept through v0.4.0, removed in v0.5.0.           |
+| Field       | Type   | Default     | Valid values                                              | Description                                                                              |
+| ----------- | ------ | ----------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `sort`      | string | `created`   | `created`, `name`, `last_activity`, `attention`, `manual` | Newest created first, name A–Z, recent activity, attention urgency, or manual order.     |
+| `group_by`  | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
+| `computers` | string | `separate`  | `together`, `separate`                                    | Sets the default computer layout for List and Kanban.                                    |
+| `always_on` | string | `inline`    | `inline`, `strip`, `drawer`                               | Sets how always-on agents appear in the Session List.                                    |
+| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent. It still loads. Use `group_by`.                   |
 
 Created keeps parent and nested child rows still while agents work. Name orders the visible title
 case-insensitively using Unicode lowercase, then creation time descending and ID descending; unnamed
@@ -963,24 +1107,30 @@ view with computer labels. The daemon stores `computers` when you supply it expl
 `GET /api/settings/shell` omits an unset value. The Web uses **Separate** in that case.
 The computer scope belongs to each window. It starts at **All computers** in a new window.
 
+`always_on` places always-on agents in windows that have not chosen a placement in **View options**.
+**Inline** keeps each agent's main session as a row among the project's sessions. **Strip** shows one
+avatar strip per project group. **Drawer** adds a closed Always-on toggle to each project header. A
+window keeps its own choice and does not write it back. The daemon stores `always_on` when you supply
+it explicitly; `GET /api/settings/shell` omits an unset value and the Web uses **Inline**. Other
+values fail with `shell.sessions.always_on: must be inline, strip or drawer`.
+
 ### `scope` deprecation
 
 Which projects you see is now decided by the topbar globe (**All projects**), not by a config key.
-Through v0.4.0, `scope` stays stored and is returned as written. Old clients and scripts may keep
-writing it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
+`scope` is deprecated since v0.4.0. It still loads, and CompozyOS returns it as written. Old clients and
+scripts can still write it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
 globe. While `group_by` is unset, either `scope` value reads `group_by = "project"`, the default; an
 explicit `group_by` always wins. `GET /api/settings/shell` reports `warnings` and
 `legacy_scope: { value, explicit, revision }`. The Web turns on All projects only for an explicit
 `all-workspaces` written after it last looked, never from the default.
 
-In v0.5.0 the loader turns `scope = "all-workspaces"` into `group_by = "project"` when grouping is
-unset, drops `scope` with a logged notice, and the next apply removes it from `config.toml`. A
-leftover `scope` key never blocks the daemon from starting. To migrate now:
+A `scope` key in `config.toml` does not block the daemon from starting. A later release removes the key.
+To migrate now:
 
 ```bash
 compozy config unset shell.sessions.scope
 compozy config set shell.sessions.group_by project
-````
+```
 
 All fields have the `live` lifecycle. The daemon stores global preferences in `config.toml`.
 Set these fields at user scope. The daemon rejects workspace overlays and workspace-scoped writes.
@@ -1067,13 +1217,12 @@ apply them to the measured work area; normalized durable geometry never stores p
 
 ### Retired `[window_manager]` keys
 
-CompozyOS v0.7.0 removed floating windows, minimize, zoom, and snapping. These keys still load until
-v0.8.0, are ignored, and print one warning each (for example `warning: window_manager.raise_on_focus
-is retired and ignored; remove it before v0.8.0.`): `raise_on_focus`, `drag_away_policy`,
+CompozyOS v0.7.0 removed floating windows, minimize, zoom, and snapping. These keys still load.
+CompozyOS ignores them and prints one warning for each key: `raise_on_focus`, `drag_away_policy`,
 `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`,
 `snap.repeat_ratios`, `bindings.top_center`, and `bindings.bottom_center`. `new_window_policy =
-"floating"` loads as `"tab"` with a warning. The same applies to workspace overrides. Remove them
-before v0.8.0, which deletes this compatibility path.
+"floating"` loads as `"tab"` with a warning. The same applies to workspace overrides. Remove these
+keys, because a later release deletes this compatibility path.
 
 ### `[window_manager.shortcuts]`
 
@@ -1121,8 +1270,9 @@ choice. Existing configs without these keys resolve exactly as before.
 Settings → General → **Session defaults** edits this section for the active profile: the agent, a
 runtime selector for provider, model and reasoning (**Automatic (recommended)** stores an empty
 provider), and the browser-local **Smooth streaming** preference. The former Settings → Defaults page
-and its `/settings/defaults` links redirect there. Changes need a daemon restart, like every
-`defaults.*` key.
+and its `/settings/defaults` links redirect there. A change applies to the next new session without a
+daemon restart. Open sessions keep their runtime. `timezone` is the only `defaults.*` key that needs a
+daemon restart.
 Choose **Use provider default** to keep the provider while clearing its model and reasoning
 overrides, or **Use automatic** to clear the provider as well.
 
@@ -1217,11 +1367,43 @@ authored agent remains visible as `role_agent_not_found`; an unknown role return
 
 ## `[limits]`
 
-| Field                   | Type    | Default | Valid values      | Description                                                  |
-| ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------ |
-| `max_concurrent_agents` | integer | `20`    | Positive integer. | Daemon-wide cap for concurrently running agent subprocesses. |
+| Field                   | Type    | Default | Valid values      | Description                                                                                       |
+| ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------- |
+| `max_concurrent_agents` | integer | `0`     | Zero or positive. | Number of agents that can work at the same time before background starts wait. `0` sets no limit. |
+
+By default, CompozyOS sets no limit. An agent counts from its start until the end of its turn. An idle
+session does not count.
+
+When the number of working agents reaches the limit:
+
+- New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
+- An agent that spawns a child or delegates to a subagent waits up to 20 seconds. Then the start fails
+  with the reason `agent_limit_reached`. The agent that asks for the start also counts.
+- The scheduled check of an always-on agent does not run. It stays due and runs when an agent ends its
+  turn.
+- A session that you start goes through. The daemon writes the `session.start.over_agent_limit` warning
+  to its log.
+
+The limit applies to the complete daemon. The daemon reads it from the user configuration at start, so a
+value in a workspace has no effect and a change needs a restart.
+
+Earlier releases showed a default of `20` and did not apply it. A save in **Settings → General** also
+wrote this value to `config.toml`. At the first load, CompozyOS changes that written value into a
+comment. To limit the agents, set the key again.
 
 ## `[subagents]`
+
+`[subagents]` controls [subagents](/docs/sessions/subagents): child agent sessions an agent delegates
+one task to with `compozy__subagent_delegate`. The one setting caps how much of a subagent's answer reaches
+the parent, so one subagent cannot flood the parent's context. Recursion is bounded by narrowing-only
+permissions, the active-turn requirement, and the stop cascade.
+
+| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                   |
+| ------------------ | ------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true`; the full text stays in the subagent's session transcript. |
+
+An invalid value fails config validation with the key path, for example
+`subagents.result_max_chars must be between 1000 and 1000000: 999`.
 
 ```toml
 [subagents]
@@ -1233,7 +1415,8 @@ characters (default 60,000). The complete answer stays in the child session tran
 A truncated result includes a hint to use `compozy__session_history` on `child_session_id`.
 Workspace overlays override the global value only for that workspace. The service reads the
 current value when the subagent settles; changes apply to subsequent results without a restart.
-Subagents have no depth, count, or TTL caps.
+Subagents have no depth, count, or TTL caps of their own. A limit in [`[limits]`](#limits) also applies
+to them.
 
 ## `[session.restart]`
 
@@ -1268,14 +1451,14 @@ writes are rejected. They follow the restart-required settings lifecycle. See
 
 <Callout type="warn">
   `session.limits.timeout` is deprecated and has no effect: no session is ended or stopped when it
-  elapses. It stays readable and writable through v0.4 so existing files and scripts keep loading,
-  and a non-zero value logs a deprecation warning at load. It is removed in v0.5.0. To free the
+  elapses. It stays readable and writable through v0.9 so existing files and scripts keep loading,
+  and a non-zero value logs a deprecation warning at load. It is removed in v0.10.0. To free the
   agent of an idle session, use [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Field     | Type     | Default | Valid values                  | Description                                                            |
-| --------- | -------- | ------- | ----------------------------- | ---------------------------------------------------------------------- |
-| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated; not enforced. Removed in v0.5.0. Use `idle_release_after`. |
+| Field     | Type     | Default | Valid values                  | Description                                                             |
+| --------- | -------- | ------- | ----------------------------- | ----------------------------------------------------------------------- |
+| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated; not enforced. Removed in v0.10.0. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1291,7 +1474,7 @@ max_files_per_prompt = 10
 allowed_mime = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/markdown", "text/plain"]
 
 [session.attachments.retention]
-max_count = 200
+max_count = 5000
 max_bytes = 1073741824
 max_age = "720h"
 ```
@@ -1301,12 +1484,20 @@ max_age = "720h"
 | `max_file_bytes`       | integer         | `10485760`   | Maximum stored bytes for one attachment.         |
 | `max_files_per_prompt` | integer         | `10`         | Maximum attachment references on one prompt.     |
 | `allowed_mime`         | array of string | six v1 types | Exact detected MIME types accepted by the store. |
-| `retention.max_count`  | integer         | `200`        | Global retained attachment count ceiling.        |
+| `retention.max_count`  | integer         | `5000`       | Global retained attachment count ceiling.        |
 | `retention.max_bytes`  | integer         | `1073741824` | Global retained byte ceiling.                    |
 | `retention.max_age`    | duration        | `720h`       | Maximum retained age before sweep.               |
 
-All `session.attachments.*` changes are `restart-required`. A sweep runs at startup, during store
-access, and periodically. Archiving or clearing a conversation keeps its attachments; deleting a
+The files of one prompt also have a fixed limit of 22 MiB in total. A higher `max_file_bytes` does not
+change it, because a larger message does not fit in the input of the coding agent.
+
+All `session.attachments.*` changes are `restart-required`. A sweep runs at startup and each hour. An
+upload also removes the oldest files until the new file fits. The first ceiling that is reached
+removes files, and an attachment that waits in a queued prompt stays. A read of an attachment that is
+no longer stored returns HTTP 404 with the code `attachment_not_found`. A damaged file does not stop
+the others: the daemon logs a warning, leaves the file on disk, and refuses only that attachment.
+
+Archiving or clearing a conversation keeps its attachments; deleting a
 session removes its attachment directory, and unregistering a workspace removes that workspace's
 complete attachment subtree. Support bundles exclude attachment files and their home-tree entries.
 
@@ -1431,8 +1622,9 @@ Session supervision uses fresh work evidence across live sessions. `quiet_after`
 are a hung-turn watchdog: silence accrues only while a turn is in flight and waiting on the agent,
 so a session waiting for you is never warned or stopped for inactivity. `idle_release_after`
 silently releases the agent process of an idle session whose agent supports ACP `session/load`; the
-session stays active and the next prompt binds a runtime again. Daemon-owned monitors of any kind
-may remain active during release; other work signals and unknown sources still prevent it. See
+session stays active and the next prompt binds a runtime again. Daemon-owned monitors of any kind,
+held input, and terminals that outlive the agent process may remain active during release; other work
+signals and unknown sources still prevent it. See
 [session lifecycle](/docs/sessions/lifecycle#runtime-activity-supervision) for signal validity,
 quiet warnings, unknown-source attention, the stop ladder, and
 [idle runtime release](/docs/sessions/lifecycle#idle-runtime-release).
@@ -1452,8 +1644,8 @@ the current value. Changing it requires a daemon restart.
 | `stop_grace`                  | duration | `10m`   | Zero or positive.     | Continued turn silence after the warning before stopping. Zero disables only auto stop.  |
 | `timeout_cancel_grace`        | duration | `30s`   | Positive Go duration. | Grace after explicit prompt-budget cancellation.                                         |
 
-The released `inactivity_warning_after` and `inactivity_timeout` keys remain readable and writable
-through the v0.4 compatibility window and emit a deprecation warning. Remove them before v0.5.0.
+The older `inactivity_warning_after` and `inactivity_timeout` keys are deprecated. They remain readable
+and writable and emit a deprecation warning. A later release removes them.
 A file using only those keys retains their independent absolute timers, including disabled warnings
 and equal warning/stop thresholds. Setting either new timing key selects the new zero semantics;
 explicit new values override the corresponding translated legacy value. With ordinary positive
@@ -1466,9 +1658,10 @@ legacy thresholds, migrate the warning threshold to `quiet_after` and their diff
 component_catalog = true
 ```
 
-`session.component_catalog` defaults to `true`. It adds the `openui` authoring instructions and
-available component signatures to the startup prompt of new interactive and managed sessions.
-Set it to `false` to omit that prompt section. Daemon background roles omit it automatically.
+`session.component_catalog` defaults to `true`. It adds the `openui` authoring instructions, the
+rules for Mermaid diagrams and the available component signatures to the startup prompt of new
+interactive and managed sessions. Set it to `false` to omit that prompt section. Daemon background
+roles omit it automatically. A change applies to new sessions without a daemon restart.
 
 ## `[session.derive]`
 
@@ -1512,6 +1705,34 @@ max_message_bytes = 4096
 ```
 
 A workspace `.compozy/config.toml` may override either key for sessions in that workspace.
+A change applies to the next session start without a daemon restart.
+
+## `[session.checkpoints]`
+
+Set these keys in `$COMPOZY_HOME/config.toml`. They apply live. The daemon rejects workspace
+overrides and values outside the allowed ranges. They control file snapshots for
+[session checkpoints](/docs/sessions/checkpoints). Conversation rewind remains available when
+file capture is disabled.
+
+| Key                           | Default   | Valid values                | Effect                                                               |
+| ----------------------------- | --------- | --------------------------- | -------------------------------------------------------------------- |
+| `enabled`                     | `true`    | `true` or `false`           | Capture files before and after a turn in an eligible Git checkout.   |
+| `capture_timeout`             | `"5s"`    | `500ms` to `30s`            | Limit the total wait for the checkout lock and the initial snapshot. |
+| `max_untracked_file_bytes`    | `2097152` | `65536` to `67108864` bytes | Skip larger untracked files and protect them during restore.         |
+| `max_checkpoints_per_session` | `100`     | `10` to `1000`              | Prune older file snapshots above the per-session limit.              |
+| `retention`                   | `"336h"`  | `1h` to `2160h`             | Set how long the daemon retains unpinned snapshots.                  |
+
+A timeout records `file_state: "failed"` and `unavailable_reason: "capture_timeout"`. The daemon
+dispatches the prompt without further delay. A pruned snapshot has `file_state: "pruned"`.
+Both messages remain available for conversation rewind. Cleanup preserves pinned recovery snapshots.
+
+Use `compozy config get`, `set` and `unset` or the corresponding `compozy__config_*` tools.
+For example, allow eight seconds for capture and read the value again.
+
+```bash
+compozy config set session.checkpoints.capture_timeout 8s
+compozy config get session.checkpoints.capture_timeout -o json
+```
 
 ## `[session.move]`
 
@@ -1546,31 +1767,16 @@ ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build
 
 The wait for a running turn does not count in `phase_timeout`. The project setup command on the
 target gets its own allowance: the target's `worktrees.setup_timeout` (10 minutes by default) is
-added to the source deadline while setup runs. `ignored_regenerable` changes only the warning count
-and the release preview. Removal of a worktree still deletes those folders. Clone and fetch accept
-only `https` and `ssh` origins, and no key changes that.
+added to the source deadline while setup runs. In a move to another computer, `ignored_regenerable`
+changes only the warning count and the release preview. Removal of a worktree still deletes those
+folders. [Move to profile](/docs/sessions#move-a-session-to-another-profile) reads the same list: it
+copies every ignored file except the ignored folders with these names, at any depth. Clone and fetch
+accept only `https` and `ssh` origins, and no key changes that.
 
 Invalid values fail config validation with messages such as
 `session.move.phase_timeout must be between 1m and 15m` or
 `session.move.ignored_regenerable contains an invalid folder name "a/b"`. All `session.move.*`
 changes are `restart-required`.
-
-## `[subagents]`
-
-`[subagents]` controls [subagents](/docs/sessions/subagents): child agent sessions an agent delegates
-one task to with `compozy__subagent_delegate`. Subagents have no depth, count, or TTL limits; recursion
-is bounded by narrowing-only permissions, the active-turn requirement, and the stop cascade. The one
-setting caps how much of a subagent's answer reaches the parent, so one subagent cannot flood the
-parent's context.
-
-| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                   |
-| ------------------ | ------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true`; the full text stays in the subagent's session transcript. |
-
-The value is read when a subagent settles, so a reload applies to subagents that finish afterwards.
-An invalid value fails config validation with the key path, for example
-`subagents.result_max_chars must be between 1000 and 1000000: 999`. A workspace
-`.compozy/config.toml` may override it for sessions in that workspace.
 
 ## `[agents.soul]`
 
@@ -1588,6 +1794,7 @@ these keys, and forbidden operational fields in `SOUL.md` are rejected. See
 Workspace overlay merges scalar fields predictably; setting any key zero-clamps to the validated
 positive value or fails with a typed validation error. Disabling at runtime does not clear stored
 snapshots; managed authoring keeps working so operators can repair a broken file.
+A change applies to new sessions without a daemon restart.
 
 ## `[agents.overrides.<agent>]`
 
@@ -1622,6 +1829,7 @@ permissions = "approve-all"
 
 Precedence and scope:
 
+- A change applies to new sessions without a daemon restart. Open sessions keep their values.
 - The override applies to whichever definition wins for that name (workspace, global, extension,
   or builtin); it is keyed by agent name, not by origin. Unset fields keep the definition's value.
 - Global, profile, and workspace `config.toml` layers merge per agent and per field, so a workspace
@@ -1665,26 +1873,40 @@ authored files express bounded preferences only. See
 | `default_interval`                 | duration | `30m`   | Positive Go duration.                                | Default cadence baseline used when authored files omit `min_interval`.                                                       |
 | `wake_cooldown`                    | duration | `1m`    | Positive Go duration.                                | Cooldown between wakes targeting the same session.                                                                           |
 | `max_wakes_per_cycle`              | integer  | `25`    | Positive integer.                                    | Daemon-wide cap on wakes per scheduler cycle. Excess wakes return `heartbeat_rate_limited`.                                  |
-| `active_session_only`              | boolean  | `true`  | `true` or `false`                                    | When true, only sessions reported as active and attachable are wake-eligible.                                                |
+| `active_session_only`              | boolean  | `true`  | `true` or `false`                                    | Deprecated, no effect. A wake always needs an active session that accepts it. Removed in v0.10.0.                            |
 | `allow_active_hours_preferences`   | boolean  | `true`  | `true` or `false`                                    | When false, authored `active_hours`/`quiet_windows` are ignored with `heartbeat_preference_ignored`.                         |
 | `wake_event_retention`             | duration | `168h`  | Positive Go duration; minimum `1h`.                  | Retention for `agent_heartbeat_wake_events` audit rows. Cleanup runs at boot and during scheduler maintenance cycles.        |
 | `session_health_stale_after`       | duration | `2m`    | Positive Go duration.                                | Idle age before metadata-only presence becomes `stale` for wake eligibility.                                                 |
 | `session_health_hook_min_interval` | duration | `1m`    | Positive Go duration.                                | Minimum interval between `session.health.update.after` hook fires for the same session; metadata-only touches are coalesced. |
 
-`[agents.heartbeat]` does not own task-run lease heartbeat (`task_runs` + `ClaimNextRun` +
-`HeartbeatRunLease`), `[session.supervision]` activity heartbeat, or other runtime policy
-greet presence. Those four authorities remain independent.
+`[agents.heartbeat]` does not control the heartbeat of a
+[Loop execution lease](/docs/loops/executions) or the activity heartbeat of `[session.supervision]`.
+These three mechanisms are independent.
 
 `HEARTBEAT.md` snapshot digest covers the normalized body, canonical frontmatter JSON, and a
 canonical digest of the resolved `[agents.heartbeat]` config subset. Editing any field that
 affects parsing, preference resolution, eligibility, retention, or coalescing invalidates the
 digest and triggers a fresh resolution at the next wake decision.
 
+## `[cases]`
+
+`[cases]` controls the history of [case tracking](/docs/agents/cases). Set it in the global
+`config.toml`.
+
+| Field       | Type     | Default | Valid values               | Description                                                                                                                                           |
+| ----------- | -------- | ------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `retention` | duration | `8760h` | `0s`, or `48h` and longer. | How long a case stays after its work ends. `0s` keeps all cases. A case with live work never expires. A change applies at the next maintenance sweep. |
+
+Quiet heartbeats, including the result of each source, follow
+`agents.heartbeat.wake_event_retention`.
+
 ## `[permissions]`
 
 | Field  | Type   | Default       | Valid values                                                        | Description                                                                              |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `mode` | string | `approve-all` | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all` | Default permission policy used when an agent definition does not override `permissions`. |
+
+A change applies to new sessions without a daemon restart. Open sessions keep their mode.
 
 The mode also decides cross-workspace requests from agent sessions: `approve-all` crosses without
 asking, `approve-reads` asks at the native-tool boundary and denies elsewhere, and `deny-all` never
@@ -1697,21 +1919,28 @@ These values belong to the parent workspace. A workspace overlay changes later c
 discovery for that workspace; it does not move existing Worktrees or create a separate Worktree
 config scope.
 
-| Field                  | Type         | Default                   | Valid values                          | Description                                                              |
-| ---------------------- | ------------ | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
-| `root`                 | string       | `$COMPOZY_HOME/worktrees` | Empty or absolute path.               | Central parent for new managed Worktrees, grouped by workspace and name. |
-| `run_branch_namespace` | string       | `run/`                    | Lowercase slash-terminated namespace. | Prefix for per-run branches.                                             |
-| `copy_list`            | string array | empty                     | Non-empty relative Git pathspecs.     | Matching ignored, untracked files copied without overwriting files.      |
-| `setup_command`        | string       | empty                     | Shell command or empty.               | Bootstrap command run inside a new managed Worktree.                     |
-| `teardown_command`     | string       | empty                     | Shell command or empty.               | Cleanup command before removing a managed Worktree.                      |
-| `setup_timeout`        | duration     | `10m`                     | Positive Go duration.                 | Deadline for `setup_command`.                                            |
-| `teardown_timeout`     | duration     | `10m`                     | Positive Go duration.                 | Deadline for `teardown_command`.                                         |
-| `checkout_timeout`     | duration     | `15m`                     | Positive Go duration.                 | Deadline for the `git worktree add` checkout of a new managed Worktree.  |
-| `discovery_cache_ttl`  | duration     | `30s`                     | Positive Go duration.                 | Freshness window for Git discovery and cached local status.              |
+| Field                   | Type         | Default                   | Valid values                          | Description                                                              |
+| ----------------------- | ------------ | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| `root`                  | string       | `$COMPOZY_HOME/worktrees` | Empty or absolute path.               | Central parent for new managed Worktrees, grouped by workspace and name. |
+| `run_branch_namespace`  | string       | `run/`                    | Lowercase slash-terminated namespace. | Prefix for per-run branches.                                             |
+| `copy_list`             | string array | empty                     | Non-empty relative Git pathspecs.     | Matching ignored, untracked files copied without overwriting files.      |
+| `setup_command`         | string       | empty                     | Shell command or empty.               | Bootstrap command run inside a new managed Worktree.                     |
+| `teardown_command`      | string       | empty                     | Shell command or empty.               | Cleanup command before removing a managed Worktree.                      |
+| `setup_timeout`         | duration     | `10m`                     | Positive Go duration.                 | Deadline for `setup_command`.                                            |
+| `teardown_timeout`      | duration     | `10m`                     | Positive Go duration.                 | Deadline for `teardown_command`.                                         |
+| `checkout_timeout`      | duration     | `15m`                     | Positive Go duration.                 | Deadline for the `git worktree add` checkout of a new managed Worktree.  |
+| `clone_child_checkouts` | boolean      | `true`                    | `true` or `false`.                    | Lets child checkouts share unchanged files with the caller's checkout.   |
+| `discovery_cache_ttl`   | duration     | `30s`                     | Positive Go duration.                 | Freshness window for Git discovery and cached local status.              |
 
 The section applies live. New creation and later discovery read the active generation; accepted
 creations and existing paths keep their recorded decisions. Adoption does not run the copy or setup
 steps. See [Worktree configuration](/docs/worktrees/configuration) for the full bootstrap flow.
+
+`clone_child_checkouts` applies to child checkouts that start from the caller's commit, such as `own`
+Swarm members. Other Worktrees do not change. An older daemon rejects a config file that contains
+this key, so unset it before a downgrade. See
+[Share unchanged files with child checkouts](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts)
+for supported filesystems, the log event and the downgrade steps.
 
 ## `[tools]`
 
@@ -1728,11 +1957,15 @@ invoke` loop through canonical discovery tools.
 | `hosted_mcp_enabled`       | boolean | `true`   | `true` or `false`.      | Allows CompozyOS to expose the local hosted MCP proxy for session-visible tools. |
 | `default_max_result_bytes` | integer | `262144` | `0` through `16777216`. | Outer cap for tool results and Loop action results; a smaller descriptor wins.   |
 
+The daemon reads `tools.hosted_mcp_enabled` at startup. Change the setting in the user configuration and restart the daemon.
+A workspace override alone does not stop the running proxy.
+
 The effective tool-result cap is the lower positive value of this setting and the tool descriptor.
 A descriptor can tighten the configured bound but cannot raise it. Loop action completion uses the
 same configured outer bound; `0` selects the 16 MiB platform ceiling rather than unlimited storage.
-Accepted action results above 16 KiB are stored by content reference and read through the task-run
-result paging surface. No separate Settings control or additional config key is required.
+CompozyOS stores accepted action results above 16 KiB by content reference. Read them in pages with
+[`compozy loop execution result`](/docs/loops/executions#inspect-executions). No separate Settings control or
+additional config key is required.
 
 ## `[tools.artifacts]`
 
@@ -1796,12 +2029,19 @@ and hosted MCP bind nonces are transient session launch state.
 
 ## `[mcp]`
 
-| Field                  | Type     | Default | Valid values | Description                                                                                                                                                                          |
-| ---------------------- | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `status_probe_timeout` | duration | `15s`   | Positive.    | Bound one status probe and the shared runtime catalog discovery budget (capped at half the hosted bind window). Tool-call deadlines are separate. Restart-required; user scope only. |
+| Field                  | Type     | Default | Valid values             | Description                                                                                                                                                                          |
+| ---------------------- | -------- | ------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `status_probe_timeout` | duration | `15s`   | Positive.                | Bound one status probe and the shared runtime catalog discovery budget (capped at half the hosted bind window). Tool-call deadlines are separate. Restart-required; user scope only. |
+| `tool_call_timeout`    | duration | `5m`    | Positive, at most `24h`. | Limit of one MCP tool call. A progress notification of the server starts it again. Restart-required; user scope only.                                                                |
 
-A stdio server that is slower than this deadline on its first launch keeps starting in the
+A stdio server that is slower than the probe deadline on its first launch keeps starting in the
 background, bounded by `mcp.stdio.connect_timeout`; the next probe reuses the started process.
+
+`tool_call_timeout` starts when the request goes to the server, so a slow start or a slow sign-in takes
+no time from the tool. Each MCP progress notification starts the limit again. One call can take 24 hours
+at most. A server can have its own limit in [`tool_timeout`](#mcp_servers). When a call reaches its limit,
+the agent reads the name of the server, the limit, and the setting that changes it. The call may still run
+on the server.
 
 ## `[mcp.oauth]`
 
@@ -1820,47 +2060,61 @@ When the active callback is not listed, CompozyOS skips CIMD and may use the pro
 ## `[mcp.stdio]`
 
 The daemon keeps one stdio MCP server process for each MCP target (owner, scope, workspace, and
-server name) and launch definition (command, arguments, resolved environment, and working
-directory). Tool discovery, `compozy__mcp_status` probes, and tool calls share that process instead
+server name) and launch definition (command, arguments, resolved environment, and start
+folder). Tool discovery, `compozy__mcp_status` probes, and tool calls share that process instead
 of starting a new one per request. A changed definition replaces the process; an unused one closes
 after `idle_timeout`; daemon shutdown closes every process.
+
+Each server runs in its own process group. When the server stops, CompozyOS also stops the processes
+that it started, for example the real server behind `npx`, `uvx`, or `sh -c`. To keep a helper running
+after its server stops, start the helper outside the MCP server.
 
 When a process fails to start or exits unexpectedly, the next launch waits 1 second, then 2, 4, and
 so on up to 60 seconds. Requests during that window fail fast with a `mcp_unreachable` diagnostic
 instead of starting another process. Status diagnostics include the last 2 KiB of the server's
 stderr, with resolved `secret_env` values and secret-like text redacted.
 
-Each process gets an isolated `HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` under
-`$COMPOZY_HOME/cache/mcp/homes/`, removed when the process ends. Package caches are shared and
-persistent: `npm_config_cache` points to `$COMPOZY_HOME/cache/mcp/npm` and `UV_CACHE_DIR` to
-`$COMPOZY_HOME/cache/mcp/uv`, so `npx` and `uvx` servers do not reinstall on every launch. Daemon
-startup removes homes left by an earlier daemon generation.
+Each server gets its own `HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` under
+`$COMPOZY_HOME/mcp/homes/`. This home stays when the process ends, so a sign-in or a cache of the server is
+there at the next start. CompozyOS removes the home when you delete the server in **Settings → MCP
+servers**. Daemon startup removes a home that had no use for 30 days when no definition names its server.
+Set `home_policy = "operator"` on a server that needs the files or the sign-ins in your own home folder.
+
+Package caches are shared and persistent: `npm_config_cache` points to `$COMPOZY_HOME/cache/mcp/npm` and
+`UV_CACHE_DIR` to `$COMPOZY_HOME/cache/mcp/uv`, so `npx` and `uvx` servers do not reinstall on every launch.
+
+The tool calls of one CompozyOS session also share one MCP session on each remote server, so the server
+keeps its state between two calls. The session closes when the CompozyOS session stops, or after
+`idle_timeout` without a call. A new sign-in or a changed definition opens a new one.
 
 These keys are read once at daemon boot from the user config, so they are restart-required and
 rejected at workspace and profile scope.
 
-| Field                  | Type     | Default | Valid values      | Description                                                                                             |
-| ---------------------- | -------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `idle_timeout`         | duration | `10m`   | Positive.         | Close a stdio MCP server process after this long without requests.                                      |
-| `connect_timeout`      | duration | `60s`   | Positive.         | Bound one process launch plus MCP handshake. A slower first start keeps running past a caller deadline. |
-| `max_concurrent_calls` | integer  | `8`     | `1` through `64`. | In-flight requests allowed on one stdio MCP server process; more requests wait.                         |
+| Field                  | Type     | Default | Valid values      | Description                                                                                                |
+| ---------------------- | -------- | ------- | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `idle_timeout`         | duration | `10m`   | Positive.         | Close a stdio MCP server process, or the session on a remote MCP server, after this long without requests. |
+| `connect_timeout`      | duration | `60s`   | Positive.         | Bound one process launch plus MCP handshake. A slower first start keeps running past a caller deadline.    |
+| `max_concurrent_calls` | integer  | `8`     | `1` through `64`. | In-flight requests allowed on one stdio MCP server process; more requests wait.                            |
 
 ## `[[mcp_servers]]`
 
 Top-level MCP servers are merged with provider, agent, and skill MCP servers during session startup.
 They can point at local stdio processes or remote Streamable HTTP MCP endpoints.
 
-| Field        | Type         | Default             | Valid values                       | Description                                                                                                                 |
-| ------------ | ------------ | ------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string       | required            | Non-empty after trimming.          | Stable server key used for merge and replacement.                                                                           |
-| `disabled`   | boolean      | `false`             | `true`, `false`.                   | Turns the server off. An explicit `false` in a narrower TOML layer turns it back on.                                        |
-| `transport`  | string       | inferred            | `stdio`, `http`.                   | Transport kind. Command servers default to `stdio`; URL servers default to `http`.                                          |
-| `command`    | string       | required for stdio  | Non-empty command.                 | Executable command for a local stdio MCP server. Invalid for remote transports.                                             |
-| `url`        | string URL   | required for remote | Absolute URL.                      | Remote MCP endpoint for `http`. Invalid for `stdio`.                                                                        |
-| `auth`       | object       | empty               | OAuth 2.1 PKCE settings.           | Remote auth metadata and client settings. Invalid for `stdio`.                                                              |
-| `args`       | string array | empty               | Strings.                           | Process arguments passed to the command.                                                                                    |
-| `env`        | string map   | empty               | String keys and values.            | Literal environment values passed to the MCP server. CompozyOS does not perform shell expansion.                            |
-| `secret_env` | string map   | empty               | `env:NAME` or `vault:mcp/**` refs. | Scope-qualified secret environment bindings for stdio servers. Values are resolved at launch and redacted from diagnostics. |
+| Field          | Type         | Default                 | Valid values                                    | Description                                                                                                                 |
+| -------------- | ------------ | ----------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | string       | required                | Non-empty after trimming.                       | Stable server key used for merge and replacement.                                                                           |
+| `disabled`     | boolean      | `false`                 | `true`, `false`.                                | Turns the server off. An explicit `false` in a narrower TOML layer turns it back on.                                        |
+| `transport`    | string       | inferred                | `stdio`, `http`.                                | Transport kind. Command servers default to `stdio`; URL servers default to `http`.                                          |
+| `command`      | string       | required for stdio      | Non-empty command.                              | Executable command for a local stdio MCP server. Invalid for remote transports.                                             |
+| `url`          | string URL   | required for remote     | Absolute URL.                                   | Remote MCP endpoint for `http`. Invalid for `stdio`.                                                                        |
+| `auth`         | object       | empty                   | OAuth 2.1 PKCE settings.                        | Remote auth metadata and client settings. Invalid for `stdio`.                                                              |
+| `args`         | string array | empty                   | Strings.                                        | Process arguments passed to the command.                                                                                    |
+| `env`          | string map   | empty                   | String keys and values.                         | Literal environment values passed to the MCP server. CompozyOS does not perform shell expansion.                            |
+| `secret_env`   | string map   | empty                   | `env:NAME` or `vault:mcp/**` refs.              | Scope-qualified secret environment bindings for stdio servers. Values are resolved at launch and redacted from diagnostics. |
+| `cwd`          | string path  | project root            | An absolute path, or a path inside the project. | Folder in which a stdio server starts. See [Start folder and home](/docs/configuration/mcp-json#start-folder-and-home).     |
+| `home_policy`  | string       | `isolated`              | `isolated`, `operator`.                         | Home folder of a stdio server: its own folder or yours.                                                                     |
+| `tool_timeout` | duration     | `mcp.tool_call_timeout` | Positive, at most `24h`.                        | Limit of one tool call on this server.                                                                                      |
 
 OAuth-enabled remote servers store only metadata in config. Token material is encrypted in the CompozyOS
 Vault and is exposed through API, settings, CLI, logs, and the agent-callable `compozy__mcp_status` /
@@ -1890,9 +2144,8 @@ compozy mcp auth login remote-docs --scope workspace --workspace <workspace-id>
 ```
 
 `auth login` starts the daemon-owned PKCE session and prints the live authorization URL. `--manual`
-accepts the full redirect URL, which is the supported path for remote operators and non-loopback HTTP
-binds. A command succeeds only after
-status confirms both `authenticated` and `token_present`.
+accepts the full redirect URL, which is the supported path when your browser is on another computer. A
+command succeeds only after status confirms both `authenticated` and `token_present`.
 
 Agents can read the same redacted status from inside a session through `compozy__mcp_status` or
 `compozy__mcp_auth_status`. These tools never trigger an OAuth browser flow; missing or expired
@@ -1933,8 +2186,8 @@ Provider keys override built-ins with the same name or create a custom provider.
 `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`,
 `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway`, and `xai`. The retired built-ins `hermes`,
 `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq`,
-and `minimax` keep resolving with a `provider.retired_builtin` warning until v0.5.0; declare them
-here with their own `command` to keep using them. See
+and `minimax` still resolve with a `provider.retired_builtin` warning. A later release removes this
+fallback. To keep using them, declare them here with their own `command`. See
 [Retired built-in providers](/docs/agents/providers#retired-built-in-providers).
 
 | Field                   | Type                        | Default                                                                           | Valid values                                               | Description                                                                                                                                                                                                                                                                                                                                               |
@@ -1954,7 +2207,7 @@ here with their own `command` to keep using them. See
 | `auth_status_command`   | string                      | empty.                                                                            | Shell-style command string.                                | Optional status probe run by `compozy provider auth status <provider>`.                                                                                                                                                                                                                                                                                   |
 | `auth_login_command`    | string                      | empty unless a built-in provider defines one.                                     | Shell-style command string.                                | Write-only login command executed locally by `compozy provider auth login <provider>`. Reads return only its safe login descriptor.                                                                                                                                                                                                                       |
 | `session_mcp`           | boolean                     | `true` unless a provider disables it.                                             | `true`, `false`.                                           | Enables CompozyOS session MCP injection for providers that support it.                                                                                                                                                                                                                                                                                    |
-| `session_mcp_transport` | string                      | empty (`stdio`); `http` for `copilot`.                                            | `stdio`, `http`.                                           | How per-session stdio MCP servers reach an ACP provider. `http` serves each on a loopback endpoint with a per-session bearer token; agents on MCP protocol versions before 2026-07-28 get no tool-list change notifications through it. Requires `harness = "acp"`.                                                                                       |
+| `session_mcp_transport` | string                      | `stdio` by default. `http` for `copilot` and hosted Claude tools on Windows.      | `stdio`, `http`.                                           | How per-session stdio MCP servers reach an ACP provider. `http` serves each on a loopback endpoint with a per-session bearer token; agents on MCP protocol versions before 2026-07-28 get no tool-list change notifications through it. Requires `harness = "acp"`.                                                                                       |
 | `runtime_mcp`           | string                      | `load`.                                                                           | `load`, `off`.                                             | Whether the runtime CLI loads its own MCP servers (from its own files) in CompozyOS sessions. `off` is accepted for `claude`, `copilot` and `qwen-code` only; other providers fail with `runtime_mcp_unsupported`. Applies live, on each session's next message. See [Runtime servers](/docs/mcp/runtime-servers#step-3-turn-a-runtimes-own-servers-off). |
 | `enabled`               | boolean                     | `true`.                                                                           | `true`, `false`.                                           | Set `false` to turn the provider off. Global and profile config only; workspace layers are rejected. Applies live. See [Turn off a provider](#turn-off-a-provider).                                                                                                                                                                                       |
 | `credential_slots`      | array                       | empty.                                                                            | See below.                                                 | Bound secret refs injected into provider subprocess environment variables at launch.                                                                                                                                                                                                                                                                      |
@@ -2167,6 +2420,27 @@ concurrent refresh requests for the same provider coalesce behind the in-flight 
 Cursor's discovery command defaults to `cursor-agent models`; its session launch command remains
 `cursor-agent acp`. A configured discovery command must emit the same model-list format.
 
+## `[provider_adapters]`
+
+CompozyOS installs and updates the ACP adapter of some built-in providers. See
+[Managed adapters](/docs/agents/providers#managed-adapters). The section is user/machine config only.
+A workspace `config.toml` that sets it fails to load with `provider_adapters settings are global-only`.
+A change applies live.
+
+| Field         | Type    | Default | Validation        | Description                                                                                                                                                                                                                                             |
+| ------------- | ------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_update` | boolean | `true`  | `true` or `false` | Installs eligible adapter releases in the background. `false` stops updates and the first background install. The daemon still checks, reports available updates, and repairs an installed version. The first session start still installs the adapter. |
+
+```bash
+compozy config set provider_adapters.auto_update false
+```
+
+A CompozyOS release from before this section refuses to load a `config.toml` that contains it. To go
+back to such a release, restore a complete backup from before the upgrade, because the older release
+also refuses the upgraded database. If you keep the current `config.toml` with that backup, first
+delete the complete `[provider_adapters]` section, with its header. If you never changed this
+setting, the section is not in your file.
+
 ## `[provider_usage]`
 
 Provider usage is **experimental**: these keys may change without the usual deprecation window.
@@ -2299,19 +2573,37 @@ projections while refreshes run; disabling a source excludes its entries and can
 
 ## `[observability]`
 
-| Field              | Type    | Default      | Valid values      | Description                                                                                       |
-| ------------------ | ------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------- |
-| `enabled`          | boolean | `true`       | `true` or `false` | Enables global event summary and health observation paths.                                        |
-| `retention_days`   | integer | `7`          | Zero or positive. | Retention window for global event summaries, token stats, and permission logs. `0` keeps history. |
-| `max_global_bytes` | integer | `1073741824` | Positive integer. | Size cap for global observability storage.                                                        |
+| Field              | Type    | Default      | Valid values      | Description                                                                                                                          |
+| ------------------ | ------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`          | boolean | `true`       | `true` or `false` | Records the activity of agents in the event log.                                                                                     |
+| `retention_days`   | integer | `7`          | Zero or positive. | Retention window for global event summaries, token stats, and permission logs. `0` keeps history. Applies while `enabled` is `true`. |
+| `max_global_bytes` | integer | `1073741824` | Positive integer. | Warning level for the size of the saved data. CompozyOS does not enforce it.                                                         |
+
+`enabled = false` stops the record of prompts, agent messages, thoughts, plans, tool calls, and token
+use in the event log. The outcome of each turn, permission and clarification requests, and lifecycle
+events stay in the log. Token totals and budgets do not change. The setting also stops the
+[OpenTelemetry export](/docs/operations/telemetry-export) and the retention sweep, so CompozyOS keeps
+the activity that it recorded before. Conversations do not depend on this setting: CompozyOS always
+saves the complete conversation of a session.
+
+`max_global_bytes` is a warning level, not a limit. **Settings > Diagnostics** compares it with the
+size of the global, telemetry, search, and session databases and shows a warning from 80%. CompozyOS
+deletes nothing when the databases reach this size. To keep less history, use a lower `retention_days`.
 
 ## `[observability.transcripts]`
 
-| Field                   | Type    | Default     | Valid values      | Description                                               |
-| ----------------------- | ------- | ----------- | ----------------- | --------------------------------------------------------- |
-| `enabled`               | boolean | `true`      | `true` or `false` | Enables transcript capture from persisted session events. |
-| `segment_bytes`         | integer | `1048576`   | Positive integer. | Segment size for transcript retention.                    |
-| `max_bytes_per_session` | integer | `268435456` | Positive integer. | Per-session transcript byte cap.                          |
+<Callout type="warn">
+  The `observability.transcripts` keys are deprecated and have no effect: CompozyOS always saves the
+  complete conversation of a session. They stay readable and writable through v0.9 so existing files
+  and scripts keep loading, and a value that differs from the default logs a deprecation warning at
+  load. They are removed in v0.10.0.
+</Callout>
+
+| Field                   | Type    | Default     | Valid values      | Description            |
+| ----------------------- | ------- | ----------- | ----------------- | ---------------------- |
+| `enabled`               | boolean | `true`      | `true` or `false` | Deprecated, no effect. |
+| `segment_bytes`         | integer | `1048576`   | Positive integer. | Deprecated, no effect. |
+| `max_bytes_per_session` | integer | `268435456` | Positive integer. | Deprecated, no effect. |
 
 ## `[observability.otel]`
 
@@ -2375,12 +2667,23 @@ LogSink, so operators do not need an external `logrotate` rule for the default f
 Changing any `[log]` key is `restart-required` in v1. The daemon applies the new rotation
 writer on the next start.
 
-At `info`, HTTP mutations, rejected requests, server failures, and background repairs remain
-visible. Successful HTTP reads, successful hook dispatches, and background sweeps that change
-nothing use `debug`. Enable `debug` when investigating those paths. Hook dispatch records carry
-the available session, workspace, turn, Task, run, and Loop run identifiers for correlation.
+At `info`, mutations through HTTP, the local socket, and a remote connection remain visible, with
+rejected requests, server failures, and background repairs. The `surface` field names the entry
+point, and a server failure carries its cause in `error`. Successful reads, reads that the client
+canceled, the presence signal of an open app, successful hook dispatches, and background sweeps
+that change nothing use `debug`. A state that repeats without a change also uses `debug`. Enable
+`debug` when investigating those paths. Hook dispatch records carry the available session,
+workspace, turn, Task, run, and Loop run identifiers for correlation.
+
+Request records contain the route template. They never contain the raw path, the query, a header,
+or a body.
+
 Rotation retains whichever limit is reached first: a busy daemon can exhaust five backups long
 before the 30-day age limit. These file limits do not remove persisted session events.
+
+The daemon writes at most 300 lines per minute with the same level and message, and then one warning
+with the number of dropped lines. `debug` lines have no such limit. `[log]` does not control
+`daemon-stdio.log`. See [Manage logs](/docs/operations/daemon#manage-logs).
 
 | Field              | Type    | Default | Valid values                     | Description                                                           |
 | ------------------ | ------- | ------- | -------------------------------- | --------------------------------------------------------------------- |
@@ -2388,7 +2691,7 @@ before the 30-day age limit. These file limits do not remove persisted session e
 | `max_size_mb`      | integer | `10`    | Positive integer.                | Rotate `compozy.log` when the active file would exceed this size.     |
 | `max_backups`      | integer | `5`     | Zero or positive integer.        | Maximum rotated backups to keep. `0` disables backup count retention. |
 | `max_age_days`     | integer | `30`    | Zero or positive integer.        | Delete backups older than this many days. `0` disables age retention. |
-| `compress_backups` | boolean | `false` | `true` or `false`                | Compress rotated backups with gzip after rotation.                    |
+| `compress_backups` | boolean | `true`  | `true` or `false`                | Compress rotated backups with gzip after rotation.                    |
 
 ## `[redact]`
 
@@ -2534,7 +2837,7 @@ requires positive `requests` and `window`, and a non-negative `queue`.
 | `max_concurrent_jobs` | integer | `5`                             | Positive integer.                                                   | Global automation concurrency cap.                                                  |
 | `default_fire_limit`  | object  | `{ max = 12, window = "1h" }`   | `max` positive, `window` positive Go duration.                      | Default rolling fire limit copied into jobs and triggers that omit their own limit. |
 
-Schedules use `automation.timezone` when it is set, otherwise `defaults.timezone`, otherwise `UTC`.
+Cron uses `schedule.timezone` for the job, then `automation.timezone`, then `defaults.timezone`, then `UTC`.
 New user configs persist the detected IANA time zone of the machine running CompozyOS in
 `defaults.timezone` (or `UTC` if detection fails) and leave `automation.timezone` unset, so schedules
 follow your time zone. Existing configs without either key continue using `UTC`, and configs with an
@@ -2570,48 +2873,59 @@ restart action through structured config apply history.
 
 ## `[[automation.jobs]]`
 
-Jobs are appended by overlays; they do not replace earlier jobs with the same name.
+Overlays append jobs. Use a unique name for each job in its scope.
+See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent) for a CLI example.
 
-| Field               | Type    | Default                                                              | Valid values                                                         | Description                                                                       |
-| ------------------- | ------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `scope`             | string  | required                                                             | `global` or `workspace`                                              | Binding scope.                                                                    |
-| `name`              | string  | required                                                             | Non-empty.                                                           | Job name.                                                                         |
-| `agent`             | string  | required for an Agent target without `task`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). | Agent that handles the scheduled prompt.                                          |
-| `workspace`         | string  | required when `scope = "workspace"`, empty when `scope = "global"`   | Workspace ID or root accepted by the automation resolver.            | Workspace binding.                                                                |
-| `prompt`            | string  | required unless `task` is configured                                 | Non-empty.                                                           | Prompt submitted when the job fires.                                              |
-| `schedule.mode`     | string  | required                                                             | `cron`, `every`, `at`                                                | Schedule mode.                                                                    |
-| `schedule.expr`     | string  | empty                                                                | Required only for `cron`; standard five-field cron.                  | Cron expression.                                                                  |
-| `schedule.interval` | string  | empty                                                                | Required only for `every`; positive Go duration.                     | Repeating interval.                                                               |
-| `schedule.time`     | string  | empty                                                                | Required only for `at`; RFC3339 timestamp.                           | One-shot fire time.                                                               |
-| `task.title`        | string  | empty                                                                | Any string.                                                          | Task title when the job materializes a task instead of starting an agent session. |
-| `task.description`  | string  | empty                                                                | Any string.                                                          | Task description.                                                                 |
-| `task.owner`        | object  | empty                                                                | Task ownership object.                                               | Owner metadata validated by the task package.                                     |
-| `enabled`           | boolean | `true`                                                               | `true` or `false`                                                    | Enables this job.                                                                 |
-| `retry.strategy`    | string  | `none`                                                               | `none` or `backoff`                                                  | Retry behavior. Must be `none` when `task` is configured.                         |
-| `retry.max_retries` | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
-| `retry.base_delay`  | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
-| `fire_limit`        | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
+| Field                   | Type    | Default                                                              | Valid values                                                         | Description                                                                       |
+| ----------------------- | ------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `scope`                 | string  | required                                                             | `global` or `workspace`                                              | Binding scope.                                                                    |
+| `name`                  | string  | required                                                             | Non-empty.                                                           | Job name.                                                                         |
+| `agent`                 | string  | required for an Agent target without `task`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). | Agent that handles the scheduled prompt.                                          |
+| `workspace`             | string  | required when `scope = "workspace"`, empty when `scope = "global"`   | Workspace ID or root accepted by the automation resolver.            | Workspace binding.                                                                |
+| `target_kind`           | string  | `agent`                                                              | `agent`, `agent_instance`, `loop`                                    | Execution target.                                                                 |
+| `target_instance_scope` | string  | inherited                                                            | `global` or the job workspace                                        | Optional scope for an instance.                                                   |
+| `prompt`                | string  | required for `agent`                                                 | Text                                                                 | Optional instruction for `agent_instance`.                                        |
+| `delivery_mode`         | string  | `check`                                                              | `check` or `report_always`                                           | Use `report_always` for an informational briefing.                                |
+| `respect_quiet_window`  | boolean | `true`                                                               | `true` or `false`                                                    | Set to `false` to override inactive weekdays and quiet hours.                     |
+| `expires_at`            | string  | none                                                                 | RFC3339                                                              | Stop new fires and pending checks at this time.                                   |
+| `schedule.timezone`     | string  | inherited                                                            | IANA time zone                                                       | Local time zone for this job's cron expression.                                   |
+| `schedule.mode`         | string  | required                                                             | `cron`, `every`, `at`                                                | Schedule mode.                                                                    |
+| `schedule.expr`         | string  | empty                                                                | Required only for `cron`; standard five-field cron.                  | Cron expression.                                                                  |
+| `schedule.interval`     | string  | empty                                                                | Required only for `every`; positive Go duration.                     | Repeating interval.                                                               |
+| `schedule.time`         | string  | empty                                                                | Required only for `at`; RFC3339 timestamp.                           | One-shot fire time.                                                               |
+| `task.title`            | string  | empty                                                                | Any string.                                                          | Task title when the job materializes a task instead of starting an agent session. |
+| `task.description`      | string  | empty                                                                | Any string.                                                          | Task description.                                                                 |
+| `task.owner`            | object  | empty                                                                | Task ownership object.                                               | Owner metadata validated by the task package.                                     |
+| `enabled`               | boolean | `true`                                                               | `true` or `false`                                                    | Enables this job.                                                                 |
+| `retry.strategy`        | string  | `none`                                                               | `none` or `backoff`                                                  | Retry behavior. Must be `none` when `task` is configured.                         |
+| `retry.max_retries`     | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
+| `retry.base_delay`      | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
+| `fire_limit`            | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
+| `failure_limit`         | integer | `0`                                                                  | `0` to `1000`                                                        | Failed scheduled runs in a row that pause this job. `0` never pauses it.          |
 
 ## `[[automation.triggers]]`
 
 Triggers are appended by overlays; they do not replace earlier triggers with the same name.
 
-| Field                | Type       | Default                                                            | Valid values                                                                                      | Description                                                                        |
-| -------------------- | ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `scope`              | string     | required                                                           | `global` or `workspace`                                                                           | Binding scope.                                                                     |
-| `name`               | string     | required                                                           | Non-empty.                                                                                        | Trigger name.                                                                      |
-| `agent`              | string     | required for an Agent target; empty for a Loop target              | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                              | Agent that handles the trigger prompt.                                             |
-| `workspace`          | string     | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                                         | Workspace binding.                                                                 |
-| `prompt`             | string     | required                                                           | Valid Go template over the activation envelope.                                                   | Prompt submitted when the trigger fires.                                           |
-| `event`              | string     | required                                                           | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`.        | Producer-backed event name; surrounding whitespace and unknown names are rejected. |
-| `filter`             | string map | empty                                                              | Keys `kind`, `scope`, `workspace_id`, `source`, or `data.<field>`; values non-empty.              | Activation-envelope filter.                                                        |
-| `enabled`            | boolean    | `true`                                                             | `true` or `false`                                                                                 | Enables this trigger.                                                              |
-| `retry.strategy`     | string     | `none`                                                             | `none` or `backoff`                                                                               | Retry behavior.                                                                    |
-| `retry.max_retries`  | integer    | `0`                                                                | `0` for `none`; positive for `backoff`.                                                           | Maximum retry count.                                                               |
-| `retry.base_delay`   | string     | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                                             | Base backoff delay.                                                                |
-| `fire_limit`         | object     | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                                    | Per-trigger fire limit.                                                            |
-| `endpoint_slug`      | string     | empty                                                              | Required when `event = "webhook"`; empty otherwise.                                               | Webhook endpoint slug.                                                             |
-| `webhook_secret_ref` | string     | empty                                                              | Required when `event = "webhook"`; must be `env:NAME` or `vault:automation/...`; empty otherwise. | Secret ref used to validate webhook requests.                                      |
+| Field                   | Type       | Default                                                            | Valid values                                                                                      | Description                                                                         |
+| ----------------------- | ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `scope`                 | string     | required                                                           | `global` or `workspace`                                                                           | Binding scope.                                                                      |
+| `name`                  | string     | required                                                           | Non-empty.                                                                                        | Trigger name.                                                                       |
+| `agent`                 | string     | required for an Agent target; empty for a Loop target              | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                              | Agent that handles the trigger prompt.                                              |
+| `workspace`             | string     | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                                         | Workspace binding.                                                                  |
+| `target_kind`           | string     | `agent`, or `loop` when `loop_target` is present                   | `agent`, `agent_instance`, `loop`                                                                 | Execution target.                                                                   |
+| `target_instance_scope` | string     | inherited                                                          | `global` or the trigger workspace                                                                 | Optional scope for an instance.                                                     |
+| `loop_target`           | object     | empty                                                              | `workspace_id` and `loop_name`; optional `inputs`, `input_command`, and `input_mapping`.          | Loop to start. Required for a Loop target; empty otherwise.                         |
+| `prompt`                | string     | required for `agent`; empty for a Loop target                      | Valid Go template over the activation envelope.                                                   | Prompt submitted when the trigger fires. Optional instruction for `agent_instance`. |
+| `event`                 | string     | required                                                           | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`.        | Producer-backed event name; surrounding whitespace and unknown names are rejected.  |
+| `filter`                | string map | empty                                                              | Keys `kind`, `scope`, `workspace_id`, `source`, or `data.<field>`; values non-empty.              | Activation-envelope filter.                                                         |
+| `enabled`               | boolean    | `true`                                                             | `true` or `false`                                                                                 | Enables this trigger.                                                               |
+| `retry.strategy`        | string     | `none`                                                             | `none` or `backoff`                                                                               | Retry behavior.                                                                     |
+| `retry.max_retries`     | integer    | `0`                                                                | `0` for `none`; positive for `backoff`.                                                           | Maximum retry count.                                                                |
+| `retry.base_delay`      | string     | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                                             | Base backoff delay.                                                                 |
+| `fire_limit`            | object     | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                                    | Per-trigger fire limit.                                                             |
+| `endpoint_slug`         | string     | empty                                                              | Required when `event = "webhook"`; empty otherwise.                                               | Webhook endpoint slug.                                                              |
+| `webhook_secret_ref`    | string     | empty                                                              | Required when `event = "webhook"`; must be `env:NAME` or `vault:automation/...`; empty otherwise. | Secret ref used to validate webhook requests.                                       |
 
 See [Vault](/docs/configuration/vault) for the CLI, HTTP, UDS, web, and session-scoped
 surfaces that store and inspect encrypted CompozyOS-managed secret refs.
@@ -2627,7 +2941,7 @@ Top-level `[loops]` configures workspace execution capacity and terminal-executi
 
 Both keys are mutable through `compozy config set` and `compozy__config_*`, return
 `lifecycle="restart-required"`, and apply on daemon restart. If a config layer omits
-`loops.max_active_executions_per_workspace` and still carries a pre-v0.9.0
+`loops.max_active_executions_per_workspace` and still carries a pre-v0.8.5
 `task.orchestration.max_active_runs_per_workspace` key, the loader honors that legacy key for that
 layer without rewriting your config file; an explicit `loops.max_active_executions_per_workspace` in
 the same layer always wins.
@@ -2675,9 +2989,8 @@ rules. Each rule has a CEL `match` over failure facts and `action = "pause"`; th
 These arrays are operator-owned and are not available through scalar agent config mutation.
 
 These paths are mutable through `compozy config set` and the native config tools. Writes return
-`lifecycle="restart-required"` because the daemon does not rewrite active runs after defaults change.
-New starts read the resolved defaults after the daemon reloads its config state; live runs keep the
-effective config materialized at start.
+`lifecycle="restart-required"`. New starts read the changed defaults after a daemon restart. Live runs
+keep the effective config materialized at start.
 
 For workers, runtime fields resolve from per-run rules, imported task frontmatter, configured
 rules, node `params.runtime`, runtime defaults, then the agent definition. Judges use judge defaults
@@ -2688,7 +3001,7 @@ process starts.
 
 ## `[loops.breaker]`
 
-The target breaker is one reload-scoped policy because health is shared per workspace, target
+The target breaker is one live policy because health is shared per workspace, target
 family, and target rather than per Loop kind. Only `transport` failures count toward opening it;
 semantic or handled failures record target success.
 
@@ -2697,9 +3010,8 @@ semantic or handled failures record target success.
 | `threshold`      | `5`     | Positive integer.     | Consecutive transport failures before the target opens.   |
 | `probe_interval` | `60s`   | Positive Go duration. | Delay before a half-open probe may test the target again. |
 
-Both paths are available through `compozy config get|set|unset`. Breaker changes apply when the
-daemon reloads config and are not pinned per run; the per-kind lifecycle values above remain pinned
-when work is admitted.
+Both paths are available through `compozy config get|set|unset`. Breaker changes apply live and are
+not pinned per run; the per-kind lifecycle values above remain pinned when work is admitted.
 
 ## `[loops.inputs.<loop-name>]`
 
@@ -2731,7 +3043,9 @@ Loop you run. A runtime input uses the partial `{provider, model, reasoning, spe
 
 HTTP and UDS provide exact-scope inspect, replace, set, and delete operations at
 `/api/workspaces/{workspace_id}/loops/{name}/input-defaults`. These paths are also available through
-native config tools. Changes are `restart-required`; existing runs retain their materialized inputs.
+native config tools. A change applies to the next run without a daemon restart. Existing runs retain
+their materialized inputs. Config reads mask an input whose name looks like a secret, such as
+`api_token`.
 
 ## `[goals]`
 
@@ -2786,13 +3100,13 @@ validate the same allowlist and bounds, write desired state at global or workspa
 
 ## Retired Task, Autonomy, and Coordinator keys
 
-In v0.9.0, `[task]` (including `[task.orchestration]`, `[task.orchestration.profile]`,
+In v0.8.5, `[task]` (including `[task.orchestration]`, `[task.orchestration.profile]`,
 `[task.orchestration.review]`, and `[task.recovery]`), `[autonomy]`, and `[roles.coordinator]`
 were retired. CompozyOS permanently recognizes those keys on load without rewriting your config
 files, logs one warning per process naming `compozy config unset <key>`, and preserves them during
 other `compozy config set` writes. Only `task.orchestration.max_active_runs_per_workspace` remains
 translated per layer as a fallback for `loops.max_active_executions_per_workspace`. See the
-[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+[v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 Config and hook mutation tools return lifecycle truth in their structured payloads. Writes under
 `hooks.*` and `extensions.*` are persisted as desired state with `applied=false`,
@@ -2804,22 +3118,24 @@ those writes as active runtime truth until the daemon restarts.
 Config hooks merge by `name`; a later overlay replaces the whole hook declaration with the same
 name.
 
-| Field              | Type         | Default                                             | Valid values                                                          | Description                                                           |
-| ------------------ | ------------ | --------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `name`             | string       | required                                            | Non-empty.                                                            | Hook declaration name.                                                |
-| `event`            | string       | required                                            | Current dot-form hook event.                                          | Event that triggers the hook.                                         |
-| `mode`             | string       | `async`                                             | `sync` or `async`; `sync` only for sync-eligible events.              | Dispatch mode.                                                        |
-| `required`         | boolean      | `false`                                             | `true` or `false`; required hooks must be `sync`.                     | Whether a hook failure blocks the source operation.                   |
-| `priority`         | integer      | Config source default `500` when omitted.           | Integer.                                                              | Ordering priority.                                                    |
-| `timeout`          | duration     | `0s`; subprocess executor uses 5 seconds when zero. | Non-negative Go duration.                                             | Hook timeout.                                                         |
-| `matcher`          | object       | empty                                               | Supported matcher fields listed below.                                | Narrows hook eligibility.                                             |
-| `command`          | string       | empty                                               | Required for subprocess hooks unless nested executor fields are used. | Subprocess command.                                                   |
-| `args`             | string array | empty                                               | Strings.                                                              | Subprocess arguments.                                                 |
-| `env`              | string map   | empty                                               | String keys and values.                                               | Explicit hook environment values.                                     |
-| `executor.kind`    | string       | `subprocess` when a command is present.             | `subprocess` or `wasm` for user config. `native` is internal only.    | Executor kind.                                                        |
-| `executor.command` | string       | empty                                               | Same as `command`.                                                    | Nested command form. Cannot be mixed with top-level command/args/env. |
-| `executor.args`    | string array | empty                                               | Strings.                                                              | Nested args form.                                                     |
-| `executor.env`     | string map   | empty                                               | String keys and values.                                               | Nested env form.                                                      |
+| Field                 | Type         | Default                                             | Valid values                                                          | Description                                                           |
+| --------------------- | ------------ | --------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `name`                | string       | required                                            | Non-empty.                                                            | Hook declaration name.                                                |
+| `event`               | string       | required                                            | Current dot-form hook event.                                          | Event that triggers the hook.                                         |
+| `mode`                | string       | `async`                                             | `sync` or `async`; `sync` only for sync-eligible events.              | Dispatch mode.                                                        |
+| `required`            | boolean      | `false`                                             | `true` or `false`; required hooks must be `sync`.                     | Whether a hook failure blocks the source operation.                   |
+| `priority`            | integer      | Config source default `500` when omitted.           | Integer.                                                              | Ordering priority.                                                    |
+| `timeout`             | duration     | `0s`; subprocess executor uses 5 seconds when zero. | Non-negative Go duration.                                             | Hook timeout.                                                         |
+| `matcher`             | object       | empty                                               | Supported matcher fields listed below.                                | Narrows hook eligibility.                                             |
+| `command`             | string       | empty                                               | Required for subprocess hooks unless nested executor fields are used. | Subprocess command.                                                   |
+| `args`                | string array | empty                                               | Strings.                                                              | Subprocess arguments.                                                 |
+| `env`                 | string map   | empty                                               | String keys and values.                                               | Explicit hook environment values.                                     |
+| `secret_env`          | string map   | empty                                               | `env:NAME` or `vault:hooks/**` refs.                                  | Secret environment bindings. Values are resolved when the hook runs.  |
+| `executor.kind`       | string       | `subprocess` when a command is present.             | `subprocess` or `wasm` for user config. `native` is internal only.    | Executor kind.                                                        |
+| `executor.command`    | string       | empty                                               | Same as `command`.                                                    | Nested command form. Cannot be mixed with top-level command/args/env. |
+| `executor.args`       | string array | empty                                               | Strings.                                                              | Nested args form.                                                     |
+| `executor.env`        | string map   | empty                                               | String keys and values.                                               | Nested env form.                                                      |
+| `executor.secret_env` | string map   | empty                                               | `env:NAME` or `vault:hooks/**` refs.                                  | Nested secret_env form.                                               |
 
 Supported matcher fields are `agent_name`, `agent_type`, `workspace_id`, `workspace_root`,
 `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`,
@@ -2870,8 +3186,11 @@ context.post_compact
 ## `[client]`
 
 Bounds one unary request the CLI sends to the daemon. It exists for a slow host and for a daemon under
-SQLite writer contention, where the default budget can expire while the operation still succeeds. It
-changes how long the CLI waits; it does not change what the daemon does.
+SQLite writer contention, where the default budget can expire while the operation still succeeds.
+
+When the budget expires, the CLI closes the request. A change that the daemon already started can still
+complete. An operation that runs inside the request ends with it, for example a command of
+`compozy terminal exec`, a browser action or a tool call.
 
 | Field             | Type     | Default | Validation | Lifecycle |
 | ----------------- | -------- | ------- | ---------- | --------- |
@@ -2880,7 +3199,19 @@ changes how long the CLI waits; it does not change what the daemon does.
 `COMPOZY_CLIENT_TIMEOUT` overrides the key for one invocation and takes precedence over the file. Both
 sources reject a value outside the 5s–30m range; neither clamps it.
 
-The budget applies to unary requests only: log and terminal streams keep their own untimed client.
+A command that waits for its own work adds that time to the budget, so the budget cannot end the work:
+
+- `compozy terminal exec` adds `--yield`.
+- `compozy browser` adds `--timeout-ms`, or the default wait of the operation.
+- `compozy provider usage refresh` adds `--wait`.
+- `compozy automation jobs trigger --wait` adds its timeout.
+- `compozy tool invoke` and `compozy extension exec` add the longest approval and answer that a tool can need.
+
+A command that installs or updates an extension, or that adds, enables or refreshes a marketplace
+source, waits for the download without this budget, because the daemon limits the download.
+`compozy session move-to-profile` also waits without it, because the daemon limits the copy of the
+ignored files. Log and terminal streams also have no limit. Press Ctrl-C to stop a command that waits.
+
 Profiles and workspace config reject `client.*`, because the CLI resolves the budget before it selects
 a profile for the command.
 
@@ -2896,20 +3227,51 @@ These keys apply live from the installation's global `config.toml`.
 
 Manage a linked computer's weight through its controller entry. See [Place new sessions automatically](/docs/computers/controller#place-new-sessions-automatically).
 
-## Related Pages
+## `[remote.push]`
 
-- [mcp.json](/docs/configuration/mcp-json) documents JSON sidecars and whole-object replacement.
-- [AGENT.md](/docs/configuration/agent-md) documents agent-local `mcp_servers` and hooks.
-- [Providers](/docs/agents/providers) covers `[providers.<id>.models]` shape and `models.discovery` defaults.
-- [Provider Model Catalog](/docs/agents/model-catalog) explains the catalog projection, OpenAI-compatible endpoint, and extension `model.source`.
-- [File Locations](/docs/configuration/file-locations) lists the exact global and workspace paths.
+Controls the notifications that this computer sends to the [CompozyOS phone app](/docs/computers/phone-app).
+The computer encrypts the notification text for each phone. Apple, Google, and Compozy Cloud see a
+generic text and routing data, but not the encrypted text. See
+[Security model](/docs/computers/phone-app#security-model).
 
-### Follow-up behavior and steering capability
+```toml
+[remote.push]
+enabled = true      # false: the computer sends no notification to any phone
+preview = "full"    # "full": session title and request; "title": session title only; "none": no text
+```
+
+| Field     | Type   | Default  | Validation                 | Lifecycle |
+| --------- | ------ | -------- | -------------------------- | --------- |
+| `enabled` | bool   | `true`   | —                          | Live      |
+| `preview` | string | `"full"` | `full`, `title`, or `none` | Live      |
+
+- `enabled` turns phone notifications from this computer on or off. With `false`, no event leaves the
+  computer and `compozy remote push test` returns `push_disabled`.
+- `preview` sets what the encrypted text holds. `full` sends the session title and the request.
+  `title` sends the session title only. `none` sends no encrypted text. The phone then shows
+  "CompozyOS: a session needs you", without the computer name.
+
+Both keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
+change applies without a daemon restart.
+
+```sh
+compozy config set remote.push.preview title
+compozy config set remote.push.preview everything
+```
+
+```text
+Error: remote.push.preview: must be one of full, title, none
+```
+
+Read the result with `compozy remote status --json` (`push.enabled` and `push.preview`). See
+[Push notifications](/docs/computers/remote-host#push-notifications).
+
+## Follow-up behavior and steering capability
 
 `session.busy_input.default_mode` defaults to `steer`; choose `queue` to defer busy follow-ups.
 Changes to this default through General Settings apply to subsequent admissions without a daemon
-restart. The historical `interrupt` default remains accepted with a warning through v0.4 and is
-scheduled for removal in v0.5.0. Interrupt remains an explicit per-send action.
+restart. The older `interrupt` default is deprecated. It still loads with a warning, and a later
+release removes it. Interrupt remains an explicit per-send action.
 
 For providers without native steering, `steer_boundary_timeout` waits up to `45s` for all active
 tools to finish before canceling and reprompting. Set it to `"0s"` for immediate cancellation.
@@ -2917,7 +3279,7 @@ Negative durations are rejected. Without observed tool events from the runtime, 
 until the turn ends. Explicit interrupt always cancels immediately. Changes to
 `steer_boundary_timeout` take effect after a daemon restart.
 
-### Agent message budget and reply watches
+## Agent message budget and reply watches
 
 `session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
 (default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.
@@ -2931,7 +3293,7 @@ watch stops counting as work. `session.messaging.queue_promote_after` (default `
 10s–24h) delivers a `queue` message from another session into a long-running target: once the target has
 been in the same turn this long and its provider supports injected steering, the oldest waiting agent
 message is injected into the live turn with its original message id, so its reply watch still follows it.
-Coalesced monitor wakes promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
+Coalesced monitor wakes and child results promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
 turn to end, and it never runs while operator input is waiting. `0s` disables it. These values apply when the
 daemon starts.
 
@@ -2971,10 +3333,13 @@ See [User scope](/docs/user-scope) for the walkthrough.
 
 ## Proactive checks
 
-The `[agents.always_on]` section bounds instance lifecycle and triage execution. These settings apply after a daemon restart.
+The `[agents.always_on]` section bounds instance lifecycle and triage execution. Changes to
+`rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls` and
+`check_in_audit_retention` apply live. The other settings apply after a daemon restart.
 
-The section was renamed in v0.5.1. The old table name and its CLI/native config paths are rejected
-in the release after v0.5.2. Errors identify the corresponding `agents.always_on` replacement. See
+v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
+`[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
+old config paths, and the error names the `agents.always_on` replacement. See
 [the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
 `agents.always_on.*`.
 
@@ -3061,3 +3426,11 @@ env_allow = []
 instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
 Set it to `0` to disable auto picks. An action must still have operator-approved
 `auto_accept: true` authority; the limit grants no tool permissions.
+
+## Related Pages
+
+- [mcp.json](/docs/configuration/mcp-json) documents JSON sidecars and whole-object replacement.
+- [AGENT.md](/docs/configuration/agent-md) documents agent-local `mcp_servers` and hooks.
+- [Providers](/docs/agents/providers) covers `[providers.<id>.models]` shape and `models.discovery` defaults.
+- [Provider Model Catalog](/docs/agents/model-catalog) explains the catalog projection, OpenAI-compatible endpoint, and extension `model.source`.
+- [File Locations](/docs/configuration/file-locations) lists the exact global and workspace paths.

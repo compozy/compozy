@@ -14,8 +14,11 @@
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { toast } from "@compozy/ui";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+
+import { DAEMON_NETWORK_POLICY } from "@/integrations/tanstack-query/daemon-network-policy";
 
 import { OsShellContext, type OsShellHandle } from "../../../contexts/os-shell-context";
 import { WindowManagerRuntime } from "../../../runtime/window-manager-runtime";
@@ -111,7 +114,12 @@ function renderPane({ systemReducedMotion = false } = {}) {
     manager,
     coordinator: new RoutingCoordinator(manager, port),
   };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: {
+      ...DAEMON_NETWORK_POLICY,
+      queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false },
+    },
+  });
   render(
     <QueryClientProvider client={client}>
       <OsShellContext.Provider value={shell}>
@@ -155,6 +163,38 @@ describe("AppearanceSettingsPane", () => {
     themePreferenceStore.trigger.preferenceSet({ preference: "dark" });
     window.localStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it("Should share the language preference without changing daemon settings", async () => {
+    const user = userEvent.setup();
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      renderPane();
+      const language = screen.getByTestId("os-appearance-language");
+      expect(language).toHaveTextContent("English");
+      expect(language.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+      await user.click(language);
+      await user.click(await screen.findByRole("option", { name: "Português (Brasil)" }));
+      expect(getLocalePreference()).toBe("pt-BR");
+      expect(language).toHaveAccessibleName(/Idioma/);
+      expect(language.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "pt-BR"
+      );
+      act(() => {
+        setLocalePreference("system");
+      });
+      expect(language).toHaveTextContent("System");
+      expect(await shellWrites()).toEqual([]);
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should select wallpapers as a radio group with pointer and arrow keys", async () => {

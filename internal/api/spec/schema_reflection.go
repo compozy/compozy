@@ -165,6 +165,9 @@ func schemaRefForParameter(spec ParameterSpec) *openapi3.SchemaRef {
 		schema = openapi3.NewArraySchema().WithItems(openapi3.NewStringSchema())
 	case "boolean":
 		schema = openapi3.NewBoolSchema()
+		if spec.TrueOnly {
+			schema.Enum = []any{true}
+		}
 	case specIntegerKey:
 		schema = openapi3.NewIntegerSchema()
 		if spec.Format != "" {
@@ -318,7 +321,12 @@ func collectStructRequirements(
 		}
 
 		if field.Anonymous && field.Tag.Get("json") == "" {
-			collectStructRequirements(schema, field.Type, required, seen)
+			promoted := required
+			if field.Type.Kind() == reflect.Pointer {
+				// JSON leaves out every promoted field of a nil embedded pointer.
+				promoted = make(map[string]struct{})
+			}
+			collectStructRequirements(schema, field.Type, promoted, seen)
 			continue
 		}
 

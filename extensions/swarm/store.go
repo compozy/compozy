@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	schemaHead   = 15
+	schemaHead   = 22
 	databaseName = "swarm.db"
 )
 
@@ -43,16 +43,19 @@ type stores struct {
 
 type swarmStore struct {
 	*sql.DB
-	options     *runtimeOptions
-	readOnly    bool
-	dir         string
-	gates       swarmLocks
-	controls    swarmLocks
-	retirements swarmLocks
-	assets      swarmLocks
-	hostBudget  hostRequestBudget
-	panelUsage  panelUsageCache
-	panelSearch panelSearchCache
+	options      *runtimeOptions
+	readOnly     bool
+	dir          string
+	gates        swarmLocks
+	controls     swarmLocks
+	retirements  swarmLocks
+	assets       swarmLocks
+	hostBudget   hostRequestBudget
+	panelUsage   panelUsageCache
+	usageRetries usageRetries
+	panelSearch  panelSearchCache
+	// lastTurnReads maps a turnCycle to the last unreportedTurn that it asked for.
+	lastTurnReads sync.Map
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it
@@ -296,6 +299,11 @@ type messageDraft struct {
 	cites     []int
 	captures  []captureInput
 	requestID string
+	headline  string
+	via       string
+	replyTo   int
+	// asMember makes the selected member the author of an operator call.
+	asMember bool
 }
 
 func appendMessage(ctx context.Context, tx *sql.Tx, swarmID string, message messageDraft) (seq int, err error) {
@@ -311,11 +319,12 @@ func appendMessage(ctx context.Context, tx *sql.Tx, swarmID string, message mess
 		return 0, err
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO messages
-		(swarm_id, seq, author_name, author_kind, kind, text, mentions_json, cites_json, request_id)
-		SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, NULLIF(?, '')
+		(swarm_id, seq, author_name, author_kind, kind, text, mentions_json, cites_json, request_id,
+			headline, via, reply_to)
+		SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, 0)
 		FROM messages WHERE swarm_id = ? RETURNING seq`,
 		swarmID, message.author, message.role, message.kind, message.body, string(mentions), string(cites),
-		message.requestID, swarmID).Scan(&seq)
+		message.requestID, message.headline, message.via, message.replyTo, swarmID).Scan(&seq)
 	return seq, err
 }
 

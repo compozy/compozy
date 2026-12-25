@@ -1,14 +1,17 @@
 "use client";
+import * as reference from "@compozy/i18n/messages/docs_reference";
+import * as m from "@compozy/i18n/messages/docs_ui";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The section tree: only the current section's folders, with a lit marker on the page being read. */
 import { cn } from "@compozy/ui";
 import { ChevronRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import { IntentLink } from "@/components/site/site-link";
 import type { MouseEvent, ReactNode } from "react";
 
 import { BEAM, FOCUS } from "@/components/docs/docs-classes";
 import { useRevealCurrent } from "@/components/docs/hooks/use-reveal-current";
-import { containsUrl } from "@/lib/docs-navigation";
+import { containsUrl, navKey } from "@/lib/docs-navigation";
 import type { DocsNavNode } from "@/lib/docs-shell";
 
 export interface DocsSidebarGroup {
@@ -48,7 +51,7 @@ function Glyph({ icon }: { icon: ReactNode }) {
 
 function LeafRow({ node, depth, active }: { node: DocsNavNode; depth: number; active: boolean }) {
   return (
-    <Link
+    <IntentLink
       href={node.url ?? "/docs"}
       aria-current={active ? "page" : undefined}
       className={cn(ROW, "relative", active ? "text-fg" : "text-muted-foreground hover:text-fg")}
@@ -61,7 +64,7 @@ function LeafRow({ node, depth, active }: { node: DocsNavNode; depth: number; ac
       ) : null}
       {depth === 0 ? <Glyph icon={node.icon} /> : null}
       <span className="min-w-0 break-words">{shortLabel(node.name)}</span>
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -91,6 +94,7 @@ function FolderRow(props: {
   active: boolean;
   onToggle: () => void;
 }) {
+  const locale = useSiteLocale();
   const { node, open, active, depth } = props;
   const tone = active || (open && depth === 0) ? "text-fg" : "text-fg/75 hover:text-fg";
   const label = (
@@ -109,7 +113,7 @@ function FolderRow(props: {
   }
   return (
     <div className={cn("flex items-center rounded-[8px]", active && "bg-site-light-060")}>
-      <Link
+      <IntentLink
         href={node.url}
         aria-current={active ? "page" : undefined}
         onClick={event => {
@@ -120,11 +124,14 @@ function FolderRow(props: {
         className={cn(ROW, "min-w-0 flex-1 pr-1", tone)}
       >
         {label}
-      </Link>
+      </IntentLink>
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`${open ? "Collapse" : "Expand"} ${shortLabel(node.name)}`}
+        aria-label={(open ? m.docs_ui_collapse : m.docs_ui_expand)(
+          { name: shortLabel(node.name) },
+          { locale }
+        )}
         onClick={props.onToggle}
         className={cn(
           "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] bg-transparent",
@@ -141,32 +148,30 @@ function Tree({ nodes, depth, active, toggled, onToggle }: TreeProps) {
   return (
     <ul className="m-0 flex list-none flex-col gap-px p-0">
       {nodes.map(node => {
+        const key = navKey(node);
         if (node.separator) {
           return (
-            <li
-              key={node.key}
-              className="mt-4 mb-1 px-2 font-mono text-[11.5px] text-subtle first:mt-1"
-            >
+            <li key={key} className="mt-4 mb-1 px-2 font-mono text-[11.5px] text-subtle first:mt-1">
               {node.name}
             </li>
           );
         }
         if (!node.children || node.children.length === 0) {
           return (
-            <li key={node.key}>
+            <li key={key}>
               <LeafRow node={node} depth={depth} active={node.url === active} />
             </li>
           );
         }
-        const open = toggled[node.key] ?? containsUrl(node, active);
+        const open = toggled[key] ?? containsUrl(node, active);
         return (
-          <li key={node.key}>
+          <li key={key}>
             <FolderRow
               node={node}
               depth={depth}
               open={open}
               active={node.url === active}
-              onToggle={() => onToggle(node.key, !open)}
+              onToggle={() => onToggle(key, !open)}
             />
             {open ? (
               <div className="mt-px mb-1 ml-[15px] border-l border-site-light-090 pl-3">
@@ -201,14 +206,23 @@ export function DocsSidebar({
   toggled: Record<string, boolean>;
   onToggle: (key: string, open: boolean) => void;
 }) {
+  const locale = useSiteLocale();
   const nav = useRevealCurrent<HTMLElement>(activeUrl, groups.map(group => group.id).join(" "));
   return (
-    <nav ref={nav} aria-label="Docs navigation" className="flex flex-col gap-7">
+    <nav
+      ref={nav}
+      aria-label={m.docs_ui_navigation({}, { locale })}
+      className="flex flex-col gap-7"
+    >
       {groups.map(group => (
         <div key={group.id}>
           <p className="m-0 mb-2 flex items-baseline justify-between px-2 text-[13px] text-subtle">
             {group.label}
-            <span className="font-mono text-[11.5px] tabular-nums">{group.count} pages</span>
+            <span className="font-mono text-[11.5px] tabular-nums">
+              {group.count === 1
+                ? reference.docs_reference_page({ count: 1 }, { locale })
+                : reference.docs_reference_pages({ count: group.count }, { locale })}
+            </span>
           </p>
           <Tree
             nodes={group.nodes}

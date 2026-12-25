@@ -1,0 +1,62 @@
+---
+title: "compozy automation triggers create"
+description: "Criar um gatilho de automação"
+---
+
+## compozy automation triggers create
+
+Criar um gatilho de automação
+
+```
+compozy automation triggers create [flags]
+```
+
+### Opções
+
+```
+      --agent string                     Nome da definição do agente. Escolha --agent ou --loop
+      --enabled                          Criar o gatilho ativado ou desativado
+      --endpoint-slug string             Slug do endpoint público para eventos de webhook
+      --event string                     Evento do gatilho: session.created, session.stopped, hook.<hook_name>.completed, webhook ou ext.*
+      --filter stringArray               Filtros de correspondência exata: key=value ou pares key=value separados por vírgula
+  -h, --help                             ajuda para create
+      --loop string                      Nome do Loop. Escolha --loop ou --agent
+      --loop-input stringArray           Entrada estática do Loop como key=value. Repita para várias entradas
+      --loop-input-command string        Resolver entradas do Loop em cada disparo com um comando de shell no workspace
+      --loop-input-mapping stringArray   Mapeamento de entrada do Loop como key=template. Repita para vários mapeamentos
+      --loop-workspace string            Workspace responsável pelo Loop. Obrigatório para automações globais
+      --name string                      Nome do gatilho
+      --prompt string                    Conteúdo do prompt do agente. Deixe vazio para destinos do tipo Loop
+      --retry string                     Política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"
+      --scope string                     Escopo do gatilho: user (aliases: @user, global) ou workspace
+      --target-instance string           Nome do agente sempre ativo cuja verificação recebe o evento. Use o nome em vez do ID da instância
+      --webhook-id string                Identificador estável alternativo do webhook para eventos de webhook
+      --webhook-secret-value string      Valor do segredo do webhook protegido contra leitura
+      --workspace string                 Substituir vínculo do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation triggers create -o json
+```

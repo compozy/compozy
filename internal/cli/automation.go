@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
+	"fmt"
 
 	"strings"
 	"time"
@@ -79,6 +79,7 @@ type automationTriggerCommandInput struct {
 }
 
 type automationJobUpdateInput struct {
+	responsibilityFlags
 	JobID               string
 	Name                string
 	Prompt              string
@@ -101,6 +102,8 @@ func newAutomationJobsCreateCommand(deps commandDeps) *cobra.Command {
 			return runAutomationJobsCreate(cmd, deps, input)
 		},
 	}
+	input.bind(cmd, false)
+	cmd.Flags().StringVar(&input.TargetKind, "target-kind", "", "Target kind (agent, agent_instance or loop)")
 	cmd.Flags().StringVar(&input.Name, automationNameKey, "", "Job name")
 	cmd.Flags().
 		StringVar(&input.ScopeRaw, automationScopeKey, "", "Job scope: user (aliases: @user, global) or workspace")
@@ -148,6 +151,7 @@ func newAutomationJobsGetCommand(deps commandDeps) *cobra.Command {
 }
 
 func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
+	var responsibility responsibilityFlags
 	var (
 		name                string
 		prompt              string
@@ -170,6 +174,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 			}
 
 			request, err := buildAutomationJobUpdateRequest(cmd, client, automationJobUpdateInput{
+				responsibilityFlags: responsibility,
 				JobID:               args[0],
 				Name:                name,
 				Prompt:              prompt,
@@ -184,7 +189,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if !request.HasChanges() {
-				return errors.New("cli: automation job update requires at least one change flag")
+				return cliErrorf("cli: automation job update requires at least one change flag")
 			}
 
 			updated, err := client.UpdateAutomationJob(cmd.Context(), args[0], request)
@@ -194,6 +199,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, automationJobBundle(updated))
 		},
 	}
+	responsibility.bind(cmd, true)
 	cmd.Flags().StringVar(&name, automationNameKey, "", "Update the job name")
 	cmd.Flags().StringVar(&prompt, automationPromptKey, "", "Update the prompt body")
 	cmd.Flags().StringVar(
@@ -261,15 +267,16 @@ func buildAutomationJobUpdateRequest(
 	); err != nil {
 		return AutomationJobUpdateRequest{}, err
 	}
+	if err := input.apply(cmd, &request, loadCurrent); err != nil {
+		return AutomationJobUpdateRequest{}, err
+	}
 	if cmd.Flags().Changed(automationRetryKey) {
 		retry, err := parseAutomationRetryFlag(input.RetryRaw)
 		if err != nil {
 			return AutomationJobUpdateRequest{}, err
 		}
 		if retry == nil {
-			return AutomationJobUpdateRequest{}, errors.New(
-				`cli: --retry requires "none", "backoff", or "backoff:<max_retries>:<base_delay>"`,
-			)
+			return AutomationJobUpdateRequest{}, cliErrorf(automationRetryRequired)
 		}
 		request.Retry = retry
 	}
@@ -308,6 +315,7 @@ func applyAutomationScheduleUpdate(
 	if scheduleChanged &&
 		request.Schedule.Mode != automationpkg.ScheduleModeAt &&
 		currentSchedule != nil {
+		request.Schedule.Timezone = currentSchedule.Timezone
 		request.Schedule.CatchUpPolicy = currentSchedule.CatchUpPolicy
 		request.Schedule.MisfireGraceSeconds = currentSchedule.MisfireGraceSeconds
 	}
@@ -316,7 +324,7 @@ func applyAutomationScheduleUpdate(
 	}
 	if request.Schedule == nil {
 		if currentSchedule == nil {
-			return errors.New("cli: automation job has no schedule to update reliability")
+			return cliErrorf("cli: automation job has no schedule to update reliability")
 		}
 		request.Schedule = new(*currentSchedule)
 	}
@@ -344,7 +352,7 @@ func applyAutomationLoopInputCommandUpdate(
 		return err
 	}
 	if loaded.LoopTarget == nil {
-		return errors.New("cli: --loop-input-command requires a Loop target job")
+		return cliErrorf("cli: --loop-input-command requires a Loop target job")
 	}
 	// Patch only the command field. Rebuilding the whole target from this GET would revert a
 	// concurrent edit made between the read and the update.
@@ -353,6 +361,7 @@ func applyAutomationLoopInputCommandUpdate(
 }
 
 func newAutomationJobsDeleteCommand(deps commandDeps) *cobra.Command {
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   automationDeleteIDValue,
 		Short: "Delete an automation job",
@@ -367,12 +376,17 @@ func newAutomationJobsDeleteCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			question := fmt.Sprintf(humanLabel("Delete the automation job %s (%s) for good?"), current.Name, current.ID)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+				return err
+			}
 			if err := client.DeleteAutomationJob(cmd.Context(), args[0]); err != nil {
 				return err
 			}
 			return writeCommandOutput(cmd, automationJobBundle(current))
 		},
 	}
+	bindConfirmFlag(cmd, &yes)
 	configureProfileMutationCommand(cmd, deps)
 	return cmd
 }
@@ -386,7 +400,7 @@ func newAutomationJobsTriggerCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("timeout") && !wait {
-				return errors.New("--timeout requires --wait")
+				return cliErrorf("--timeout requires --wait")
 			}
 			var waitTimeout []time.Duration
 			if wait {
@@ -455,5 +469,6 @@ func newAutomationJobsHistoryCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().IntVar(&last, "last", 50, "Maximum runs per page (0 uses 50; maximum 200)")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after page.next_cursor (time filters must be RFC3339)")
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }

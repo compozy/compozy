@@ -2,7 +2,7 @@
 
 Neon Launch retains seven days of point-in-time recovery. The hourly security log and nightly Postgres custom-format dump are stored separately in each environment's R2 bucket. The bucket lock `retain-30d` protects objects for 30 days. The lifecycle rule `expire-31d` expires them on day 31 and aborts incomplete multipart uploads after one day.
 
-Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environments for unattended jobs on `main`. Bind the matching environment's `COMPOZY_CLOUD_NEON_DIRECT_URL`, `COMPOZY_CLOUD_R2_ENDPOINT`, `COMPOZY_CLOUD_R2_BACKUP_BUCKET`, `COMPOZY_CLOUD_R2_ACCESS_KEY_ID` and `COMPOZY_CLOUD_R2_SECRET_ACCESS_KEY`. Use the bucket-scoped credentials. Keep the production deploy reviewer on the separate `production` environment. Check the latest successful dump and hourly shipment during on-call handover.
+Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environments for unattended jobs on `main`. Bind the matching environment's `COMPOZY_CLOUD_NEON_DIRECT_URL`, `COMPOZY_CLOUD_R2_ENDPOINT`, `COMPOZY_CLOUD_R2_BACKUP_BUCKET`, `COMPOZY_CLOUD_R2_ACCESS_KEY_ID` and `COMPOZY_CLOUD_R2_SECRET_ACCESS_KEY`. Use the bucket-scoped credentials. Keep the production deploy reviewer on the separate `production` environment. Bind also the variables `COMPOZY_CLOUD_GRAFANA_PROM_URL` and `COMPOZY_CLOUD_GRAFANA_PROM_USER` and the secret `COMPOZY_CLOUD_GRAFANA_PROM_TOKEN`. With them, each job reports its success, and the [backup alerts](monitoring.md) find a job that stopped. Check the latest successful dump and hourly shipment during on-call handover.
 
 ## Cut over
 
@@ -16,7 +16,7 @@ Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environ
    compozy-cloud restore finalize --restore-point "$restore_point"
    ```
 
-   The finalizer bumps every account's security epoch by 1,000, revokes device and web sessions and invalidates pending sign-in credentials. It removes account-token installations with post-point activity, reapplies archived revocations and deletion tombstones, replays Stripe and sweeps Cloudflare. Retry a failed attempt with the same point and cutoff. The epoch change is recorded transactionally and applies once.
+   The finalizer bumps every account's security epoch by 1,000, revokes device and web sessions and invalidates pending sign-in credentials. It removes account-token installations with post-point activity, reapplies archived revocations and deletion tombstones, replays Stripe and sweeps Cloudflare. Retry a failed attempt with the same point and cutoff. The epoch change is recorded transactionally and applies once. The finalizer also deletes every push registration, so phones get alerts again after the next sign-in.
 5. Set the deploy environment's `COMPOZY_CLOUD_EXPECTED_RESTORE_POINT` to the chosen point. Point both pooled and direct Neon bindings at the restored branch and deploy the verified release while ingress is held. The service verifies the completion receipt before opening its listener. Remove the maintenance gate after readiness and a test computer reconnect confirm the new epoch. Resume backup jobs against the restored branch and record a fresh security log receipt.
 
 Use an R2 dump within Stripe's 30-day event history window. Keep the failed database and receipts available for incident review under the normal retention policy.

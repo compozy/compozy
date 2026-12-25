@@ -12,7 +12,12 @@ import type {
 import type { SessionToolGroupSummary } from "./session-timeline-summary";
 
 /** Why a turn ended the way it did; the fold layer derives it from stop markers and failures. */
-export type SessionTurnFoldCause = "settled" | "stopped" | "steer_fallback" | "failed";
+export type SessionTurnFoldCause =
+  | "settled"
+  | "stopped"
+  | "session_stopped"
+  | "steer_fallback"
+  | "failed";
 
 export type SessionRow =
   | SessionTextRow
@@ -52,6 +57,7 @@ export interface SessionReasoningRow extends SessionBaseRow {
 }
 
 export interface SessionDataRow extends SessionBaseRow {
+  pairedPermission?: boolean;
   kind: "data";
   /** First clustered part — the render anchor for every data payload. */
   part: SessionTimelineDataPart;
@@ -88,6 +94,7 @@ export interface SessionWorkRow extends SessionBaseRow {
   entries: SessionWorkEntry[];
   /** Receipts of this row's calls; persisted parts stay as they are. */
   approvals?: SessionWorkApprovals;
+  audit?: readonly SessionTimelineDataPart[];
   /** Cards of this row's calls, drawn under each tool row. A summary row never carries them. */
   components?: SessionWorkComponents;
   /** Non-null when the run rests as a collapsed semantic summary line. */

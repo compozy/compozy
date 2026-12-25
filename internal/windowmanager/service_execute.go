@@ -13,7 +13,7 @@ func (m *Manager) executeDurable(
 	commandID CommandID,
 	rebasedFrom *Revision,
 ) (Result, error) {
-	working, reduced, workspaceDefaults, err := m.reduceDurable(ctx, snapshot, request)
+	working, reduced, workspaceDefaults, err := m.reduceDurable(ctx, snapshot, &request)
 	if err != nil {
 		return Result{}, err
 	}
@@ -97,16 +97,28 @@ func isObservableCommand(commandID CommandID) bool {
 	}
 }
 
+// Preview and execute must project the same target that the reducer uses.
+func (m *Manager) prepareDurableRequest(
+	ctx context.Context, snapshot *Snapshot, request *CommandRequest,
+) (*ClientView, error) {
+	client, err := m.clientForRequest(*request)
+	if err != nil {
+		return nil, err
+	}
+	request.Payload, err = m.resolveBrowserLink(ctx, snapshot, *request, client)
+	return client, err
+}
+
 func (m *Manager) reduceDurable(
 	ctx context.Context,
 	snapshot Snapshot,
-	request CommandRequest,
+	request *CommandRequest,
 ) (Snapshot, reduction, Config, error) {
-	client, err := m.clientForRequest(request)
+	client, err := m.prepareDurableRequest(ctx, &snapshot, request)
 	if err != nil {
 		return Snapshot{}, reduction{}, Config{}, err
 	}
-	workspaceDefaults, err := m.resolveWorkspaceDefaults(ctx, request.WorkspaceID)
+	workspaceDefaults, err := m.commandDefaults(ctx, request.WorkspaceID, request.Payload)
 	if err != nil {
 		return Snapshot{}, reduction{}, Config{}, err
 	}
@@ -155,9 +167,10 @@ func (m *Manager) recordCommandHistory(
 	commandID CommandID,
 	workspaceDefaults Config,
 ) error {
-	if isSessionDeletionCommand(request.Payload) ||
-		commandID == CommandLayoutUndo || commandID == CommandLayoutRedo ||
-		commandID == CommandWindowNavigate || commandID == CommandWindowTabActivate {
+	// A Browser link can resolve to an open or a navigation.
+	// Lifecycle repairs also use window.navigate with private payload types.
+	switch request.Payload.CommandID() {
+	case CommandWindowNavigate, CommandLayoutUndo, CommandLayoutRedo, CommandWindowTabActivate:
 		return nil
 	}
 	config, err := effectiveConfig(workspaceDefaults, working.Overrides)

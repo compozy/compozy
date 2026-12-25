@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { createDeferred } from "@/test/event-recorder";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
@@ -22,6 +22,7 @@ import { primarySessionFixture } from "../../mocks/fixtures";
 import { filesKeys } from "@/systems/files";
 
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
@@ -210,21 +211,21 @@ describe("useSessionCatalogStreams", () => {
     rerender();
     expect(sources).toHaveLength(1);
     expect(result.current).toBe("live");
-    act(() => vi.advanceTimersByTime(9_999));
+    void act(() => vi.advanceTimersByTime(9_999));
     act(() => sources[0]!.emit("open"));
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(result.current).toBe("live");
 
     act(() => sources[0]!.emit("error"));
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     act(() => sources[0]!.emit("error"));
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(result.current).toBe("stale");
     act(() => sources[0]!.emit("open"));
     expect(result.current).toBe("live");
     act(() => sources[0]!.emit("error"));
     unmount();
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(sources[0]!.closed).toBe(true);
     client.clear();
   });
@@ -242,13 +243,13 @@ describe("useSessionCatalogStreams", () => {
       () => useSessionCatalogStreams({ eventSourceFactory: factory }),
       { wrapper: wrapper(client) }
     );
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(result.current).toBe("stale");
-    act(() => setProfileView({ kind: "profile", profile: "other" }));
+    void act(() => setProfileView({ kind: "profile", profile: "other" }));
     expect(result.current).toBe("connecting");
     act(() => sources[0]!.emit("error"));
     act(() => sources[1]!.emit("open"));
-    act(() => vi.advanceTimersByTime(10_000));
+    void act(() => vi.advanceTimersByTime(10_000));
     expect(result.current).toBe("live");
     unmount();
     client.clear();
@@ -601,7 +602,7 @@ describe("useSessionCatalogStreams", () => {
         session_id: "sess_global",
       });
     });
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists("") }),
       { cancelRefetch: false }
@@ -702,7 +703,7 @@ describe("useSessionCatalogStreams", () => {
         session_id: "",
       });
     });
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists("") }),
       { cancelRefetch: false }
@@ -998,6 +999,216 @@ describe("useSessionCatalogStreams", () => {
     );
   });
 
+  // UT-003: Profile-scoped label_catalog wakes invalidate only the affected profile's catalog and
+  // session lists, coalescing duplicates without touching unrelated profiles.
+  it("Should invalidate only the affected profile's label catalog on label_catalog wakes (UT-003)", () => {
+    const queryClient = createQueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    let source: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    renderHook(() => useSessionCatalogStreams({ eventSourceFactory: factory }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+    act(() => {
+      source.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_id: "work",
+        profile_name: "work",
+        workspace_id: "",
+        session_id: "",
+      });
+    });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: sessionKeys.labelCatalogForProfile("work"),
+    });
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: sessionKeys.labelCatalogForProfile("default"),
+    });
+  });
+
+  // Invariant: a label rename in another window reaches this window's rows. The label_catalog
+  // wake names a profile but no workspace, so it re-reads that profile's label-bearing reads in
+  // every workspace. Plain facets carry no label data and keep their single read per wake.
+  it("Should re-read workspace-keyed label rows, not plain facets, on a label_catalog wake", async () => {
+    const queryClient = createQueryClient();
+    const reads = new Map<string, number>();
+    const observe = (name: string, queryKey: readonly unknown[]) =>
+      new QueryObserver(queryClient, {
+        queryKey,
+        initialData: { name },
+        staleTime: Infinity,
+        queryFn: async () => {
+          reads.set(name, (reads.get(name) ?? 0) + 1);
+          return { name };
+        },
+      }).subscribe(() => {});
+    const unsubscribe = [
+      observe(
+        "rows",
+        sessionCatalogOptions({ workspace_id: WORKSPACE_ID, profile: "work", include_labels: true })
+          .queryKey
+      ),
+      observe(
+        "other-profile-rows",
+        sessionCatalogOptions({ workspace_id: WORKSPACE_ID, profile: "home", include_labels: true })
+          .queryKey
+      ),
+      observe(
+        "facets",
+        sessionFacetsOptions({ workspace_id: WORKSPACE_ID, profile: "work", include_labels: true })
+          .queryKey
+      ),
+    ];
+    let source: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+      { wrapper: wrapper(queryClient) }
+    );
+
+    act(() =>
+      source.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_id: "work",
+        profile_name: "work",
+        workspace_id: "",
+        session_id: "",
+      })
+    );
+
+    await waitFor(() => expect(reads.get("rows")).toBe(1));
+    expect(reads.get("other-profile-rows")).toBeUndefined();
+    expect(reads.get("facets")).toBeUndefined();
+    unmount();
+    for (const stop of unsubscribe) stop();
+  });
+
+  it("Should replace an in-flight label catalog read when a newer label_catalog revision wakes and settle on the newest revision", async () => {
+    const queryClient = createQueryClient();
+    const sources: FakeCatalogEventSource[] = [];
+    const factory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+
+    const priorityGroup = {
+      id: "g-prio",
+      name: "Priority",
+      name_key: "priority",
+      mode: "single" as const,
+      position: 0,
+    };
+    const highLabel = {
+      id: "l-high",
+      name: "High",
+      name_key: "high",
+      color: "#F97316",
+      group_id: "g-prio",
+      position: 0,
+      archived: false,
+    };
+    type CatalogSnapshot = {
+      revision: string;
+      groups: (typeof priorityGroup)[];
+      labels: (typeof highLabel)[];
+    };
+    const c0: CatalogSnapshot = { revision: "c0", groups: [], labels: [] };
+    const c1: CatalogSnapshot = { revision: "c1", groups: [priorityGroup], labels: [] };
+    const c2: CatalogSnapshot = {
+      revision: "c2",
+      groups: [priorityGroup],
+      labels: [highLabel],
+    };
+
+    const requests: Array<{
+      signal: AbortSignal;
+      resolve: (value: CatalogSnapshot) => void;
+    }> = [];
+    const defaultCatalogKey = sessionKeys.labelCatalog("default", false);
+    const workCatalogKey = sessionKeys.labelCatalog("work", false);
+    queryClient.setQueryData(defaultCatalogKey, c0);
+    queryClient.setQueryData(workCatalogKey, c0);
+
+    let workFetches = 0;
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        const defaultCatalog = useQuery({
+          queryKey: defaultCatalogKey,
+          queryFn: ({ signal }) =>
+            new Promise<CatalogSnapshot>(resolve => {
+              requests.push({ signal, resolve });
+            }),
+          staleTime: 60_000,
+        });
+        const workCatalog = useQuery({
+          queryKey: workCatalogKey,
+          queryFn: async () => {
+            workFetches += 1;
+            return c0;
+          },
+          staleTime: 60_000,
+        });
+        return { defaultCatalog, workCatalog };
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+
+    const stream = sources[0]!;
+    act(() => stream.emit("open"));
+    // Initial reconnect invalidation starts a fetch; settle it at c0 first.
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await act(async () => {
+      requests[0]!.resolve(c0);
+    });
+    await waitFor(() => expect(result.current.defaultCatalog.data?.revision).toBe("c0"));
+    const workFetchesBefore = workFetches;
+
+    // Wake 1 (c1: group Priority added, no labels yet) starts read #2.
+    act(() => {
+      stream.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_name: "default",
+      });
+    });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    const rev1Req = requests[1]!;
+    expect(rev1Req.signal.aborted).toBe(false);
+
+    // Wake 2 (c2: label High added) arrives while read #2 is still in flight:
+    // read #2 is cancelled and read #3 starts immediately.
+    act(() => {
+      stream.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_name: "default",
+      });
+    });
+    await waitFor(() => expect(requests).toHaveLength(3));
+    const rev2Req = requests[2]!;
+    expect(rev1Req.signal.aborted).toBe(true);
+    expect(rev2Req.signal.aborted).toBe(false);
+
+    // Even if read #3 resolves with c2 first and superseded read #2 later resolves with stale c1,
+    // the cache settles permanently on newest revision c2 (Priority + High) without waking "work".
+    await act(async () => {
+      rev2Req.resolve(c2);
+    });
+    await waitFor(() => expect(result.current.defaultCatalog.data?.revision).toBe("c2"));
+
+    await act(async () => {
+      rev1Req.resolve(c1);
+      await Promise.resolve();
+    });
+    expect(result.current.defaultCatalog.data).toEqual(c2);
+    expect(workFetches).toBe(workFetchesBefore);
+
+    unmount();
+    queryClient.clear();
+  });
+
   // #1717: a history cleanup's progress names only its profile; the run rereads, the lists wait
   // for the per-session `deleted` events.
   it("Should reread the history cleanup run on its progress without waking the lists", () => {
@@ -1066,46 +1277,95 @@ describe("useSessionCatalogStreams", () => {
     expect(subagentReads.length).toBeGreaterThan(1);
     unmount();
     const before = invalidate.mock.calls.length;
-    act(() => vi.advanceTimersByTime(60_000));
+    void act(() => vi.advanceTimersByTime(60_000));
     expect(invalidate.mock.calls).toHaveLength(before);
   });
 
-  it("Should defer catalog reads while unfocused and reconcile once focus returns", () => {
-    vi.useFakeTimers();
-    const registrations = vi.spyOn(window, "addEventListener");
-    const queryClient = createQueryClient();
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    let source: FakeCatalogEventSource;
-    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
-    const { unmount } = renderHook(
-      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
-      { wrapper: wrapper(queryClient) }
-    );
+  describe("window focus", () => {
+    let hasFocus: MockInstance<() => boolean>;
+    beforeEach(() => {
+      hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    });
+    afterEach(() => hasFocus.mockRestore());
+
     // Exercise the owned DOM subscription at its I/O boundary. Dispatching to
     // every library listener also invokes SWR's import-time native timer with
     // the FocusEvent as its delay (swr@2.5.1), unrelated to this query owner.
-    const focus = registrations.mock.calls.find(([type]) => type === "focus")?.[1] as EventListener;
-    const blur = registrations.mock.calls.find(([type]) => type === "blur")?.[1] as EventListener;
-    act(() => blur(new Event("blur")));
-    act(() => {
-      for (let frame = 0; frame < 100; frame++)
-        source.emit("session_catalog_changed", {
-          kind: "upserted",
-          workspace_id: "ws_busy",
-          session_id: "sess_busy",
-        });
-      vi.advanceTimersByTime(60_000);
+    function renderBlurredWindow() {
+      vi.useFakeTimers();
+      const registrations = vi.spyOn(window, "addEventListener");
+      const queryClient = createQueryClient();
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      let source: FakeCatalogEventSource;
+      const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+      const { unmount } = renderHook(
+        () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+        { wrapper: wrapper(queryClient) }
+      );
+      const listener = (name: string) =>
+        registrations.mock.calls.find(([type]) => type === name)?.[1] as EventListener;
+      const focus = listener("focus");
+      const blur = listener("blur");
+      registrations.mockRestore();
+      act(() => blur(new Event("blur")));
+      return {
+        focus: () => act(() => focus(new Event("focus"))),
+        burst: () => {
+          for (let frame = 0; frame < 100; frame++)
+            source.emit("session_catalog_changed", {
+              kind: "upserted",
+              workspace_id: "ws_busy",
+              session_id: "sess_busy",
+            });
+        },
+        catalogReads: () =>
+          invalidate.mock.calls.filter(
+            ([filters]) =>
+              JSON.stringify(filters?.queryKey) === JSON.stringify(sessionKeys.workspaceLists(""))
+          ).length,
+        unmount,
+      };
+    }
+
+    it("Should defer catalog reads while unfocused and reconcile once focus returns", () => {
+      const page = renderBlurredWindow();
+      act(() => {
+        page.burst();
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(page.catalogReads()).toBe(0);
+      page.focus();
+      expect(page.catalogReads()).toBe(1);
+      page.unmount();
     });
-    const catalogReads = () =>
-      invalidate.mock.calls.filter(
-        ([filters]) =>
-          JSON.stringify(filters?.queryKey) === JSON.stringify(sessionKeys.workspaceLists(""))
-      ).length;
-    expect(catalogReads()).toBe(0);
-    act(() => focus(new Event("focus")));
-    registrations.mockRestore();
-    expect(catalogReads()).toBe(1);
-    unmount();
+
+    it("Should reconcile a waiting change when the focus returns to an embedded page", () => {
+      const page = renderBlurredWindow();
+      act(() => page.burst());
+      expect(page.catalogReads()).toBe(0);
+      // The operator clicks directly in the embedded page: this window receives no focus event.
+      hasFocus.mockReturnValue(true);
+      void act(() => vi.advanceTimersByTime(5_000));
+      expect(page.catalogReads()).toBe(1);
+      page.unmount();
+    });
+
+    it.each(["iframe", "webview"])(
+      "Should keep the catalog live while the focus is in an embedded %s",
+      element => {
+        // A guest of the desktop app takes the focus out of the document. A frame does not.
+        hasFocus.mockReturnValue(element === "iframe");
+        const embedded = document.createElement(element);
+        embedded.tabIndex = 0;
+        document.body.append(embedded);
+        embedded.focus();
+        const page = renderBlurredWindow();
+        act(() => page.burst());
+        expect(page.catalogReads()).toBe(1);
+        page.unmount();
+        embedded.remove();
+      }
+    );
   });
 
   it.each([false, true])(
@@ -1341,6 +1601,141 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  // Invariant: a rewind, a clear or a delete from another client arrives only as a catalog event.
+  // The search that shows the session rereads, and an answer that no screen shows is not kept.
+  it("Should reread the shown search of a changed session and forget the other ones", async () => {
+    const queryClient = createQueryClient();
+    const answerWith = (id: string) => ({
+      sessions: [],
+      messages: [{ session: { id: "root" }, match: { session_id: id } }],
+      targets: [],
+    });
+    const shownKey = sessionKeys.search({ q: "shown" });
+    const unseenKey = sessionKeys.search({ q: "unseen" });
+    const titleKey = sessionKeys.search({ q: "title" });
+    const otherKey = sessionKeys.search({ q: "other" });
+    queryClient.setQueryData(unseenKey, answerWith(SESSION_ID));
+    queryClient.setQueryData(titleKey, {
+      sessions: [{ session: { id: "root" }, match: { session_id: SESSION_ID } }],
+      messages: [],
+      targets: [],
+    });
+    queryClient.setQueryData(otherKey, answerWith("sess-other"));
+    const answers: Array<(value: ReturnType<typeof answerWith>) => void> = [];
+    const read = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof answerWith>>(resolve => {
+          answers.push(resolve);
+        })
+    );
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({ queryKey: shownKey, queryFn: read, staleTime: Infinity });
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    const change = (kind: "upserted" | "deleted") =>
+      source.emit("session_catalog_changed", {
+        kind,
+        workspace_id: WORKSPACE_ID,
+        session_id: SESSION_ID,
+      });
+
+    // The first answer started before the change, so it rereads once after it comes.
+    act(() => change("upserted"));
+    expect(queryClient.getQueryData(unseenKey)).toBeUndefined();
+    expect(queryClient.getQueryData(titleKey)).toBeUndefined();
+    expect(queryClient.getQueryData(otherKey)).toBeDefined();
+    await act(async () => answers[0]?.(answerWith(SESSION_ID)));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await act(async () => answers[1]?.(answerWith(SESSION_ID)));
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: shownKey })).toBe(0));
+
+    // A deleted session leaves the screen before the new answer.
+    act(() => change("deleted"));
+    await waitFor(() => expect(queryClient.getQueryData(shownKey)).toBeUndefined());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    unmount();
+    queryClient.clear();
+  });
+
+  // Invariant: a changed session keeps its rows during the new read. When that read fails, the rows
+  // can have text that is gone, so they do not stay. Lost events of a reconnection are the same.
+  it.each([
+    ["a change", "session_catalog_changed"],
+    ["a reconnection", "open"],
+  ])("Should drop the rows of a search when the read after %s fails", async (_cause, event) => {
+    const queryClient = createQueryClient();
+    const answer = {
+      sessions: [],
+      messages: [{ session: { id: "root" }, match: { session_id: SESSION_ID } }],
+      targets: [],
+    };
+    const second = createDeferred<typeof answer>();
+    const read = vi.fn(() => second.promise).mockResolvedValueOnce(answer);
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        const { data, isError } = useQuery({
+          queryKey: sessionKeys.search({ q: "shown" }),
+          queryFn: read,
+          staleTime: Infinity,
+        });
+        return { data, isError };
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    await waitFor(() => expect(result.current.data).toEqual(answer));
+
+    act(() =>
+      source.emit(
+        event,
+        event === "open"
+          ? undefined
+          : { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: SESSION_ID }
+      )
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(result.current).toEqual({ data: answer, isError: false });
+
+    await act(async () => second.reject(new Error("search unavailable")));
+    await waitFor(() => expect(result.current).toEqual({ data: undefined, isError: true }));
+    unmount();
+    queryClient.clear();
+  });
+
+  it("Should start the first read of a search again after a reconnection", async () => {
+    const queryClient = createQueryClient();
+    const beforeRemoval = createDeferred<string>();
+    const read = vi.fn(async () => "after the removal").mockReturnValueOnce(beforeRemoval.promise);
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        return useQuery({
+          queryKey: sessionKeys.search({ q: "shown" }),
+          queryFn: read,
+          staleTime: Infinity,
+        }).data;
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    act(() => source.emit("open"));
+    await act(async () => beforeRemoval.resolve("removed text"));
+    await waitFor(() => expect(result.current).toBe("after the removal"));
+    expect(read).toHaveBeenCalledTimes(2);
+    unmount();
+    queryClient.clear();
+  });
+
   it("Should preserve a final catalog wake after an in-flight snapshot finishes", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();
@@ -1381,7 +1776,7 @@ describe("useSessionCatalogStreams", () => {
       resolveRead(["old-snapshot"]);
       await Promise.resolve();
     });
-    act(() => vi.advanceTimersByTime(5_000));
+    void act(() => vi.advanceTimersByTime(5_000));
     expect(read).toHaveBeenCalledTimes(2);
     await act(async () => {
       resolveRead(["reconciled"]);
@@ -1547,7 +1942,7 @@ describe("useSessionCatalogStreams", () => {
     );
     expect(sources).toHaveLength(1);
 
-    act(() => setProfileView({ kind: "profile", profile: "marketing" }));
+    void act(() => setProfileView({ kind: "profile", profile: "marketing" }));
 
     // A second socket opens under the new scope, and the first one is closed —
     // leaving a profile's scope stops its stream writes (US-010.EC-2).
@@ -1558,7 +1953,7 @@ describe("useSessionCatalogStreams", () => {
     expect(sources[0]?.closed).toBe(true);
     expect([...sources[0]!.listeners.values()].every(listeners => listeners.size === 0)).toBe(true);
 
-    act(() => setProfileView({ kind: "aggregate" }));
+    void act(() => setProfileView({ kind: "aggregate" }));
     expect(sources[2]?.url).toBe(
       "/api/sessions/catalog-stream?all_workspaces=true&all_profiles=true"
     );
@@ -2081,5 +2476,89 @@ describe("useSessionCatalogStreams", () => {
     );
 
     expect(factory).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should preserve a loaded second page on duplicate, out-of-order and reconnect label wakes without broadening on refresh failure (UT-003)", async () => {
+    vi.useFakeTimers();
+    const queryClient = createQueryClient();
+    const sources: FakeCatalogEventSource[] = [];
+    const factory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+
+    const page1 = {
+      sessions: [{ ...sessionWithState("active"), id: "s-p1", name: "Page 1 root" }],
+      page: { has_more: true, next_cursor: "cur-2", limit: 1, total: 2 },
+    };
+    const page2 = {
+      sessions: [{ ...sessionWithState("stopped"), id: "s-p2", name: "Page 2 root" }],
+      page: { has_more: false, next_cursor: "", limit: 1, total: 2 },
+    };
+    let catalogCall = 0;
+    const key = sessionCatalogOptions({
+      workspace_id: WORKSPACE_ID,
+      profile: "default",
+      include_labels: true,
+    }).queryKey;
+    queryClient.setQueryData(key, {
+      pageParams: [undefined, "cur-2"],
+      pages: [page1, page2],
+    });
+
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        return useInfiniteQuery({
+          queryKey: key,
+          initialPageParam: undefined as string | undefined,
+          queryFn: async ({ pageParam }) => {
+            catalogCall += 1;
+            if (catalogCall > 2) throw new Error("catalog offline");
+            return pageParam === "cur-2" ? page2 : page1;
+          },
+          getNextPageParam: last => (last.page.has_more ? last.page.next_cursor : undefined),
+          staleTime: 60_000,
+        });
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+
+    const stream = sources[0]!;
+    act(() => stream.emit("open"));
+
+    // Duplicate + out-of-order label catalog wakes for default profile refresh while keeping BOTH pages.
+    act(() => {
+      stream.emit("session_catalog_changed", { kind: "label_catalog", profile_name: "default" });
+      stream.emit("session_catalog_changed", { kind: "label_catalog", profile_name: "default" });
+      stream.emit("session_catalog_changed", { kind: "label_catalog", profile_name: "other" });
+    });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(catalogCall).toBeGreaterThanOrEqual(2);
+    expect(result.current.data?.pages).toHaveLength(2);
+    expect(result.current.data?.pages.flatMap(p => p.sessions.map(s => s.id))).toEqual([
+      "s-p1",
+      "s-p2",
+    ]);
+
+    // Reconnect wake fails to refresh -> existing 2 pages stay intact (never empty or broadened).
+    act(() => {
+      stream.emit("error");
+      stream.emit("open");
+      stream.emit("session_catalog_changed", {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        session_id: "s-p1",
+      });
+    });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(catalogCall).toBeGreaterThanOrEqual(3);
+    expect(result.current.data?.pages).toHaveLength(2);
+    expect(result.current.data?.pages[0]?.sessions[0]?.id).toBe("s-p1");
+    expect(result.current.data?.pages[1]?.sessions[0]?.id).toBe("s-p2");
+
+    unmount();
+    queryClient.clear();
   });
 });

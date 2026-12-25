@@ -1,0 +1,59 @@
+---
+title: "compozy workspace reorder"
+description: "Fixar uma ordem manual dos workspaces em uma pasta ou na raiz"
+---
+
+## compozy workspace reorder
+
+Fixar uma ordem manual dos workspaces em uma pasta ou na raiz
+
+### Sinopse
+
+Fixe os workspaces listados ou @user no topo de uma pasta ou da raiz na ordem indicada. Os demais mantêm sua ordem depois deles.
+
+```
+compozy workspace reorder <name-or-id>... [flags]
+```
+
+### Exemplos
+
+```
+  # Ordenar dois workspaces no início da raiz
+  compozy workspace reorder web-app checkout-api
+
+  # Ordenar workspaces dentro de uma pasta
+  compozy workspace reorder checkout-api billing --folder wfold-1234
+```
+
+### Opções
+
+```
+      --folder string   ID da pasta (omita para usar a raiz)
+  -h, --help            ajuda para reorder
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy workspace reorder <name-or-id>... -o json
+```

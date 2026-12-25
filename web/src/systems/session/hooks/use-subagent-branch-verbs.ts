@@ -5,6 +5,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { SubagentRowVerbs } from "../components/session-list/session-list-subagent-menu";
 import type { SubagentRowSelection } from "./use-subagent-row-selection";
 import type { SubagentView } from "../components/subagents/types";
+import { SessionListRowOccurrenceContext } from "../contexts/session-list-row-occurrence-context-value";
 import { SessionSubagentActionsContext } from "../contexts/session-subagent-actions-context-value";
 import {
   isSubagentSelectable,
@@ -37,16 +38,18 @@ export function useSubagentBranchVerbs(input: {
 }) {
   const { workspaceId, sessionId, profile, computerId, canOperate, rows, selection } = input;
   const parentArchived = input.parentArchived === true;
+  const occurrenceKey = use(SessionListRowOccurrenceContext);
   const actions = use(SessionSubagentActionsContext);
   const scope = useMemo<SubagentActionScope>(
     () => ({
       workspaceId,
       sessionId,
       profile: profile ?? "",
+      ...(occurrenceKey ? { occurrenceKey } : {}),
       ...(computerId ? { computerId } : {}),
       ...(parentArchived ? { parentArchived } : {}),
     }),
-    [workspaceId, sessionId, profile, computerId, parentArchived]
+    [workspaceId, sessionId, profile, computerId, parentArchived, occurrenceKey]
   );
   const registry = canOperate && actions ? selection?.subagentRegistry : undefined;
   const parentKey = subagentParentRowKey(scope);

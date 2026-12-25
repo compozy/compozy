@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -27,14 +26,14 @@ func windowManagerJSONBundle(name string, title string, value any) outputBundle 
 		human: func() (string, error) {
 			encoded, err := json.MarshalIndent(value, "", "  ")
 			if err != nil {
-				return "", fmt.Errorf("cli: encode %s output: %w", name, err)
+				return "", wrapCLIError("cli: encode %s output", err, name)
 			}
-			return title + "\n\n" + string(encoded), nil
+			return humanLabel(title) + "\n\n" + string(encoded), nil
 		},
 		toon: func() (string, error) {
 			encoded, err := json.Marshal(value)
 			if err != nil {
-				return "", fmt.Errorf("cli: encode %s output: %w", name, err)
+				return "", wrapCLIError("cli: encode %s output", err, name)
 			}
 			return renderToonObject(name, []string{"value"}, []string{string(encoded)}), nil
 		},
@@ -71,10 +70,10 @@ func windowManagerChangeBundle[T any](value T, summary windowManagerChangeSummar
 		human: func() (string, error) {
 			return renderHumanSection(summary.humanTitle, []keyValue{
 				{Label: cliRevisionValue, Value: strconv.FormatUint(summary.revision, 10)},
-				{Label: summary.stateLabel, Value: strconv.FormatBool(summary.state)},
-				{Label: "Desktops changed", Value: strconv.Itoa(summary.desktopChanges)},
-				{Label: "Windows changed", Value: strconv.Itoa(summary.windowChanges)},
-				{Label: windowManagerDiagnosticsLabel, Value: strconv.Itoa(summary.diagnosticCount)},
+				{Label: summary.stateLabel, Value: humanBool(summary.state)},
+				{Label: "Desktops changed", Value: OutputHuman.count(summary.desktopChanges)},
+				{Label: "Windows changed", Value: OutputHuman.count(summary.windowChanges)},
+				{Label: windowManagerDiagnosticsLabel, Value: OutputHuman.count(summary.diagnosticCount)},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -126,7 +125,7 @@ func windowManagerDesktopListBundle(desktops []contract.WindowManagerDesktop) ou
 		desktops, desktops, "Desktops", []string{"ID", "ORDER", windowManagerNameHeader},
 		"desktops", []string{"id", "order", windowManagerNameField},
 		func(desktop contract.WindowManagerDesktop) []string {
-			return []string{string(desktop.ID), strconv.Itoa(desktop.Order), desktop.Name}
+			return []string{string(desktop.ID), OutputHuman.count(desktop.Order), desktop.Name}
 		},
 		func(desktop contract.WindowManagerDesktop) []string {
 			return []string{string(desktop.ID), strconv.Itoa(desktop.Order), desktop.Name}
@@ -173,8 +172,8 @@ func windowManagerWindowListBundle(snapshot contract.WindowManagerSnapshot) outp
 			"pathname",
 			"nav_depth",
 		},
-		windowManagerWindowRow,
-		windowManagerWindowRow,
+		OutputHuman.windowManagerWindowRow,
+		OutputToon.windowManagerWindowRow,
 	)
 }
 
@@ -198,20 +197,18 @@ func windowManagerTabWindowIDs(node contract.WindowManagerLayoutNode) []windowma
 	return ids
 }
 
-func windowManagerWindowRow(item windowManagerWindowListItem) []string {
+func (format OutputFormat) windowManagerWindowRow(item windowManagerWindowListItem) []string {
 	return []string{
 		string(item.ID),
 		item.App,
 		string(item.DesktopID),
 		string(item.TabID),
-		strconv.Itoa(item.TabIndex),
-		strconv.FormatBool(
-			item.Active,
-		),
-		strconv.FormatBool(item.Pinned),
-		strconv.Itoa(item.Members),
+		format.count(item.TabIndex),
+		format.label(strconv.FormatBool(item.Active)),
+		format.label(strconv.FormatBool(item.Pinned)),
+		format.count(item.Members),
 		item.Route.Pathname,
-		strconv.Itoa(item.NavDepth),
+		format.count(item.NavDepth),
 	}
 }
 
@@ -219,18 +216,20 @@ func windowManagerClientListBundle(clients []contract.WindowManagerClientView) o
 	return listBundle(
 		clients, clients, "Window manager clients", []string{"ID", "ACTIVE DESKTOP", "FOCUSED WINDOW", "CONNECTED"},
 		"window_manager_clients", []string{"id", "active_desktop_id", "focused_window_id", "connected_at"},
-		windowManagerClientRow, windowManagerClientRow,
+		OutputHuman.windowManagerClientRow, OutputToon.windowManagerClientRow,
 	)
 }
 
-func windowManagerClientRow(client contract.WindowManagerClientView) []string {
+func (format OutputFormat) windowManagerClientRow(client contract.WindowManagerClientView) []string {
 	focused := ""
 	if client.FocusedWindowID != nil {
 		focused = string(*client.FocusedWindowID)
 	}
-	return []string{
-		string(client.ClientID), string(client.ActiveDesktopID), focused, client.ConnectedAt.Format(time.RFC3339),
+	connected := client.ConnectedAt.Format(time.RFC3339)
+	if format == OutputHuman {
+		connected = humanTimestamp(client.ConnectedAt)
 	}
+	return []string{string(client.ClientID), string(client.ActiveDesktopID), focused, connected}
 }
 
 func windowManagerValidationBundle(validation contract.WindowManagerLayoutValidationResponse) outputBundle {
@@ -239,8 +238,8 @@ func windowManagerValidationBundle(validation contract.WindowManagerLayoutValida
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, validation) },
 		human: func() (string, error) {
 			summary := renderHumanSection("Layout validation", []keyValue{
-				{Label: "Valid", Value: strconv.FormatBool(validation.Valid)},
-				{Label: windowManagerDiagnosticsLabel, Value: strconv.Itoa(len(validation.Diagnostics))},
+				{Label: "Valid", Value: humanBool(validation.Valid)},
+				{Label: windowManagerDiagnosticsLabel, Value: OutputHuman.count(len(validation.Diagnostics))},
 			})
 			if len(validation.Diagnostics) == 0 {
 				return summary, nil
@@ -263,7 +262,7 @@ func windowManagerLayoutDiagnosticsTable(diagnostics []windowmanager.Diagnostic)
 		rows = append(rows, []string{
 			stringOrDash(diagnostic.Code),
 			stringOrDash(diagnostic.Path),
-			stringOrDash(diagnostic.Message),
+			stringOrDash(humanLayoutDiagnostic(diagnostic.Message)),
 		})
 	}
 	return renderHumanTable(

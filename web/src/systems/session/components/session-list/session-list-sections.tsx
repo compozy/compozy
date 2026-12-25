@@ -1,9 +1,8 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 
-import { MessagesSquare } from "@compozy/ui/icons";
-
-import { Empty } from "@compozy/ui";
+import { use, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -18,6 +17,12 @@ import {
   sessionRowNestTarget,
   type SessionSelectionDrag,
 } from "../../hooks/use-session-list-dnd";
+import {
+  type SessionRootLookup,
+  useSessionRootLookup,
+  useSessionThreadWiring,
+  useSharedValue,
+} from "../../hooks/use-session-list-row-wiring";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import {
   MAX_SESSION_LAYOUT_ORDER,
@@ -38,12 +43,15 @@ import type { SessionFolderDialogState } from "../../hooks/use-session-list-fold
 import { SessionListFolder } from "./session-list-folder";
 import { SessionListCatalogNavigation } from "./session-list-controls";
 import { SESSION_LIST_ROOT_FOLDER } from "../../lib/session-list-partitions";
+import { sessionListThreadsWithoutExcluded } from "../../lib/session-list-needs-you";
+import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 import type {
   SessionListPartitionPage,
   SessionListPartitions,
 } from "../../hooks/use-session-list-partitions";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { GroupLoadFailure } from "./session-list-group-note";
+import { SessionListEmpty } from "./session-list-search";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
@@ -52,6 +60,8 @@ import type {
   SessionThreadFoldSet,
   SessionSubagentFolds,
 } from "../../lib/session-sidebar-scope";
+
+const NO_IDS: readonly string[] = [];
 
 export interface SessionListSectionsProps {
   ownerOf?: (session: ProfileOwnerLabel) => ProfileOwner;
@@ -79,7 +89,7 @@ export interface SessionListSectionsProps {
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
   /** `null` while the Pinned section above holds rows. */
-  emptyMessage: string | null;
+  emptyMessage: ReactNode;
 }
 
 /**
@@ -89,7 +99,7 @@ export interface SessionListSectionsProps {
  * children always follow their parent.
  */
 export function SessionListSections({
-  sections,
+  sections: servedSections,
   partitions,
   ownerOf,
   layout,
@@ -111,12 +121,18 @@ export function SessionListSections({
   testIdPrefix,
   emptyMessage,
 }: SessionListSectionsProps) {
+  const locale = useLocale();
+
+  // Rows the expanded `Needs you` tab shows leave the sections, so no row renders twice.
+  const sections = sectionsWithoutExcluded(servedSections, use(SessionListExcludedRowKeysContext));
   const folderIds = sections.folders.map(section => section.folder.id);
-  const roots = new Map(
-    [...sections.folders.flatMap(section => section.threads), ...sections.root].map(thread => [
-      sessionRowKeyFor(thread.session),
-      thread.session,
-    ])
+  const roots = useSessionRootLookup(
+    new Map(
+      [...sections.folders.flatMap(section => section.threads), ...sections.root].map(thread => [
+        sessionRowKeyFor(thread.session),
+        thread.session,
+      ])
+    )
   );
   const allFolderIds = layout.folders.map(folder => folder.id);
   const renderThreads = (threads: readonly SessionThreadModel[], folderId: string | null) => {
@@ -149,9 +165,8 @@ export function SessionListSections({
           collapsedThreads={collapsedThreads}
           subagentThreads={subagentThreads}
           onThreadBranchChange={onThreadBranchChange}
-          onSelectSession={session => {
-            if (!page?.placeholder) onSelectSession(session);
-          }}
+          placeholder={page?.placeholder === true}
+          onSelectSession={onSelectSession}
           selection={selection}
           sessionActions={sessionActions}
           testIdPrefix={testIdPrefix}
@@ -186,7 +201,9 @@ export function SessionListSections({
               page?.countOnly ? (page.working ?? 0) : countRunningThreadSessions(section.threads)
             }
             needsYou={
-              page?.countOnly ? (page.needsYou ?? 0) : countNeedsYouThreadSessions(section.threads)
+              page?.countOnly
+                ? (page.needsYou ?? 0)
+                : countNeedsYouThreadSessions(section.threads, locale)
             }
             expanded={page ? !page.countOnly : filtering || !collapsedFolders.has(folder.id)}
             onToggle={() => onToggleFolder(folder.id)}
@@ -212,23 +229,29 @@ export function SessionListSections({
           // `min-h-6` keeps an empty root droppable; it also replaces the flex item's content
           // minimum, so without `shrink-0` a long list squeezes the zone inside its scroll column
           // and its rows spill under the paging row that follows (#1724).
-          "flex min-h-6 shrink-0 flex-col gap-0.5 rounded-md transition-colors",
+          "flex min-h-6 shrink-0 flex-col gap-1 rounded-md transition-colors",
           rootTarget && "bg-brand-tint ring-1 ring-brand ring-inset"
         )}
       >
         {renderThreads(sections.root, null)}
       </div>
-      {empty && emptyMessage !== null ? (
-        <Empty
-          className="px-3 py-8"
-          fill={false}
-          icon={MessagesSquare}
-          size="compact"
-          title={emptyMessage}
-        />
-      ) : null}
+      {empty && emptyMessage !== null ? <SessionListEmpty message={emptyMessage} /> : null}
     </>
   );
+}
+
+function sectionsWithoutExcluded(
+  sections: Sections,
+  excludedRowKeys: ReadonlySet<string> | null
+): Sections {
+  if (!excludedRowKeys || excludedRowKeys.size === 0) return sections;
+  return {
+    folders: sections.folders.map(section => ({
+      ...section,
+      threads: [...sessionListThreadsWithoutExcluded(section.threads, excludedRowKeys)],
+    })),
+    root: [...sessionListThreadsWithoutExcluded(sections.root, excludedRowKeys)],
+  };
 }
 
 function PartitionStatus({
@@ -256,6 +279,7 @@ function SectionThreads({
   selectionDrag,
   orderable,
   roots,
+  placeholder,
   ownerOf,
   currentSessionId,
   collapsedThreads,
@@ -283,18 +307,37 @@ function SectionThreads({
 > & {
   threads: readonly SessionThreadModel[];
   folderId: string | null;
-  roots: ReadonlyMap<string, SessionPayload>;
+  roots: SessionRootLookup;
+  /** The rows stand in for a page that still loads, so they do not open. */
+  placeholder: boolean;
 }) {
-  const ids = threads.flatMap(thread =>
+  const locale = useLocale();
+
+  const placedIds = threads.flatMap(thread =>
     sessionHasOwnPlacement(thread.session) ? [thread.session.id] : []
   );
-  const containerOrderable = orderable && ids.length <= MAX_SESSION_LAYOUT_ORDER;
+  const containerOrderable = orderable && placedIds.length <= MAX_SESSION_LAYOUT_ORDER;
+  // Only an order verb reads the served order, so a list sorted by activity keeps its wiring.
+  const ids = useSharedValue(containerOrderable ? placedIds : NO_IDS);
   const container: SessionDropContainer = {
     folderId,
     orderable: containerOrderable,
     ids,
   };
-  const rootIds = new Set(threads.map(thread => sessionRowKeyFor(thread.session)));
+  const rootIds = new Set(
+    useSharedValue(threads.map(thread => sessionRowKeyFor(thread.session)).sort())
+  );
+  const wiring = useSessionThreadWiring({
+    onSelectSession: session => {
+      if (!placeholder) onSelectSession(session);
+    },
+    onThreadBranchChange,
+    selection,
+    sessionActions,
+  });
+  const { onAdopt } = wiring.sessionActions;
+  // An empty selection carries nothing, and its object is rebuilt on each render.
+  const rowSelectionDrag = selectionDrag?.selectedIds.size ? selectionDrag : undefined;
   // Only a thread's root row carries folder moves, order verbs, and its own drag source.
   const layoutFor = (session: SessionPayload): SessionThreadRootLayout => {
     const id = session.id;
@@ -306,7 +349,7 @@ function SectionThreads({
           id,
           container,
           undefined,
-          sessionRowNestTarget(roots, session, sessionActions.onAdopt),
+          sessionRowNestTarget(roots, session, onAdopt, locale),
           true,
           rowComputerId
         ),
@@ -330,8 +373,8 @@ function SectionThreads({
       drag: dnd?.sessionRow(
         id,
         container,
-        selectionDrag,
-        sessionRowNestTarget(roots, session, sessionActions.onAdopt),
+        rowSelectionDrag,
+        sessionRowNestTarget(roots, session, onAdopt, locale),
         !ownPlacement,
         rowComputerId
       ),
@@ -355,16 +398,17 @@ function SectionThreads({
             owner={ownerOf?.(thread.session)}
             ownerOf={ownerOf}
             childSessions={thread.childSessions}
+            childrenInNeedsYou={thread.childrenInNeedsYou}
             currentSessionId={currentSessionId}
             collapsed={threadCollapsed(thread, collapsedThreads)}
             foldsByDefault={thread.foldsByDefault}
             revealed={threadRevealed(thread, collapsedThreads)}
             threadFolds={collapsedThreads}
             subagentThreads={subagentThreads}
-            onThreadBranchChange={onThreadBranchChange}
-            onSelectSession={onSelectSession}
-            selection={selection}
-            sessionActions={sessionActions}
+            onThreadBranchChange={wiring.onThreadBranchChange}
+            onSelectSession={wiring.onSelectSession}
+            selection={wiring.selection}
+            sessionActions={wiring.sessionActions}
             testIdPrefix={testIdPrefix}
             layoutFor={layoutFor}
           />

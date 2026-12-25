@@ -16,6 +16,13 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-window-manager-public-parity; ET-window-manager-multi-client; ET-web-window-routing-lifecycle; ET-web-menubar-menu-set
 ---
 
+qa-impact: 2026-12-18 ([#1790](https://github.com/compozy/compozy/issues/1790), desktop performance census).
+On a browser with Web Locks, preload the desktop route without navigation. Verify that the browser requests no client lock.
+Navigate to the desktop. Verify that one lock request starts while workspace data loads.
+Delay the lock grant. The route can load, but the shell must wait for the grant before it registers the client.
+Reload the tab and verify that it retains its client ID. Open a copy and verify that it gets a different ID.
+Without Web Locks, verify that reload still uses the one-time handoff. Keep the eleven-tab restore limit below 500 ms.
+
 qa-impact: 2026-11-16 CI flakiness decisions relocate E2E-023 to the nightly performance
 census. Five independent, unretried eleven-tab runs retain every envelope; both the
 switch and peer median must be <=50 ms. The lane runs nightly or on explicit
@@ -28,6 +35,15 @@ this is not evidence of a production root cause or per-frame headroom. The ordin
 merge/release browser lanes exclude `@perf`; nightly and explicit `ci:full` PRs
 exercise the dedicated census. Validation receipts belong to the delivery PR; no local E2E
 walk is claimed under the overloaded-host restriction.
+
+### Initial desktop restoration (#1790)
+
+1. Reload a desktop with eleven tabs. Check all tab IDs and the active window.
+2. Run E2E-023 five times without retries. Each restore must take less than 500 ms after the snapshot response.
+3. Check the switch and peer medians. Each must stay at or below 50 ms.
+4. Delay the layout settings response. The shell waits up to 200 ms before it mounts controls without the layout.
+5. Release the response. Check the same desktop element and restored tabs. Repeat in both themes at 320 and 1,680 pixels.
+6. Verify that setup can display the desktop immediately. Switch projects and check that open editors retain unsaved changes.
 
 qa-impact: 2026-11-21 (#1790). On cold reload of the eleven-tab desktop, the
 registered client's layout configuration read starts as soon as registration
@@ -136,6 +152,12 @@ cursor, ordering, scope, and the bounded row count. Default requests retain exac
 owns the actual minute counts and final whole-app threshold receipt; unit timer acceleration is not
 sixty-minute runtime evidence.
 
+qa-impact: 2026-12-24 a window whose focus is in an embedded page keeps its session catalog live. In
+the desktop app, click in a page of the Browser app and let a session in another window finish. The
+session list and its badge must change within ten seconds, without a click on the shell. Repeat with
+an HTML preview in the Files app. Then go to another application, let a session finish, and return
+with one click in the embedded page. The list must also change within ten seconds.
+
 qa-impact: 2026-09-29 final #679 catalog consumers use one count-free first page per mounted list,
 metadata-only exact facets, and explicit Load more. Seed additional history beyond several pages
 and verify that automatic wake requests and rich hydrated rows do not grow. Load more must preserve
@@ -153,8 +175,8 @@ the exact terminal dock badge, resolving one request and switching workspace/pro
 archived, internal, and foreign-scope rows must not leak into that counter.
 
 Visible search parity: verify Greek title `ΟΣ` with query `ος` and agent `İ` with query `i̇` across
-durable and active rows. Search remains case-insensitive using the desktop Unicode lowercase
-semantics; no accent stripping or locale-specific alternate search is introduced.
+durable and active rows. Search ignores case and accents: `sessao` finds `Sessão`, and `sessão`
+finds `Sessao`. The result does not depend on the display language.
 
 qa-impact: 2026-09-30 shell rail v2 (flat topbar, left dock rail, gutterless tiling, browser-tab deck, light/dark theme). The shell grid is now topbar (full width) + rail (left) + desk; the dock band, glass menubar and wallpaper hint are gone and the default desk is flat. Reset for a boot, workspace-switch and reconnect walk in both themes.
 
@@ -276,3 +298,14 @@ Duplicate a browser tab while a project desktop is open. Verify the copy
 registers a different window-manager client, and that panels and terminal
 controls in the original tab keep working. Reload the original and verify
 its client ID is retained.
+
+QA impact 2026-12-24 (parts of the app that do not load):
+
+1. Open the desktop and a session with a draft in the composer. Block `/assets/*` in the browser tools, then open About. The desktop stays, and a dialog says "This dialog couldn't open" with **Close** and **Reload**.
+2. Select **Close**, remove the block and open About again. It opens. A browser that keeps a failed import shows the same dialog again, and **Reload** opens it.
+3. Block `/assets/*` again and open an app that was not open before. Its window shows **Reload** in place of **Retry**. Remove the block and select **Reload**. The app opens and the draft is still there.
+4. Leave a tab open while the product updates to a newer build. Then open an app that was not open before. The page reloads once on the new build. With a dialog open, the page does not reload by itself.
+5. Let the browser translate the page to a third language while a turn runs. The transcript and the menus keep updating, and the desktop stays.
+6. Reload, then open **Rename** and **Move to Later** from a session row. Each dialog opens at once on its first use.
+
+Not walked yet. Automated: `page-guards.test.tsx`, `os-window-error-boundary.test.tsx`, `sessions-modal.test.tsx`, `session-window-empty.test.tsx`.

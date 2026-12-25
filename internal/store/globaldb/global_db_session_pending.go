@@ -61,6 +61,7 @@ status, created_at, expires_at, resolution, resolved_by
 			exec,
 			normalized.SessionID,
 			normalized.Kind,
+			normalized.Payload.Mode,
 			1,
 			normalized.CreatedAt,
 		); updateErr != nil {
@@ -101,6 +102,7 @@ func (g *SessionRepo) TransitionPendingInteraction(
 			at := g.now().UTC()
 			if interaction.ExpiresAt != nil && !at.Before(*interaction.ExpiresAt) {
 				normalized.Status, normalized.Resolution = store.PendingInteractionStatusTimedOut, ""
+				normalized.Answer = nil
 				if interaction.Kind == store.PendingInteractionKindPermission {
 					normalized.Resolution = "expired"
 				}
@@ -143,11 +145,12 @@ func transitionPendingInteraction(
 	if err := appendPendingInteractionReport(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	if err := updatePendingInteraction(ctx, exec, normalized); err != nil {
+	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
-		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:")) {
+		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||
+			strings.HasPrefix(normalized.ResolvedBy, "device:")) {
 		if err := resetLineageUnattended(
 			ctx,
 			sqlcgen.New(exec),
@@ -166,6 +169,7 @@ func transitionPendingInteraction(
 		exec,
 		interaction.SessionID,
 		interaction.Kind,
+		interaction.Payload.Mode,
 		delta,
 		normalized.At,
 	); err != nil {
@@ -211,16 +215,23 @@ func enqueueInteractionContinuation(
 func updatePendingInteraction(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	interaction store.PendingInteraction,
 	transition store.PendingInteractionTransition,
 ) error {
+	payloadJSON, err := pendingInteractionPayloadJSON(interaction.Payload, transition, interaction.Kind)
+	if err != nil {
+		return err
+	}
 	resolvedAt := any(nil)
 	if transition.Status != store.PendingInteractionStatusOrphaned {
 		resolvedAt = store.FormatTimestamp(transition.At)
 	}
 	// dynamic-sql: lifecycle status and resolution are mutated inside the canonical transaction.
 	result, err := exec.ExecContext(ctx, `UPDATE session_pending_interactions
-SET status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
+SET payload_json = ?,
+status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
 WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
+		payloadJSON,
 		transition.Status,
 		resolvedAt,
 		transition.Resolution,
@@ -238,6 +249,57 @@ WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
 		return fmt.Errorf("%w: %s", store.ErrPendingInteractionAlreadyResolved, transition.InteractionID)
 	}
 	return nil
+}
+
+// pendingInteractionPayloadJSON returns the stored payload with the winning
+// answer recorded. A transition without an answer keeps the payload as it is,
+// so a permission or an unrelated transition never rewrites it. The winning
+// companion is redacted and bounded before it reaches the payload, so a
+// credential typed into an answer never lands in the database in plain text
+// and an over-long companion never fails the write. The canonical answer and
+// the marked indices travel together, so a competing retry reads the same
+// winner the first answer left.
+func pendingInteractionPayloadJSON(
+	payload store.PendingInteractionPayload,
+	transition store.PendingInteractionTransition,
+	kind string,
+) (string, error) {
+	if transition.Answer == nil &&
+		len(transition.AnswerIndices) == 0 &&
+		transition.AnswerText == "" {
+		return marshalPendingInteractionPayload(payload)
+	}
+	if kind != store.PendingInteractionKindClarify {
+		return "", errors.New("store: answers require a clarification")
+	}
+	if transition.Answer != nil && transition.Status != store.PendingInteractionStatusResolved {
+		return "", errors.New("store: answers require a resolved clarification")
+	}
+	if transition.Answer != nil {
+		payload.Answer = transition.Answer
+	}
+	limit := store.PendingInteractionPayloadLimit(store.PendingInteractionKindClarify)
+	updated := store.PendingInteractionPayloadWithAnswer(
+		payload,
+		transition.AnswerIndices,
+		transition.AnswerText,
+		limit,
+	)
+	return marshalPendingInteractionPayload(updated)
+}
+
+func marshalPendingInteractionPayload(payload store.PendingInteractionPayload) (string, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("store: encode pending interaction payload: %w", err)
+	}
+	if len(encoded) > store.ResolvedClarifyPayloadMaxBytes {
+		return "", fmt.Errorf(
+			"store: pending interaction payload exceeds %d bytes",
+			store.ResolvedClarifyPayloadMaxBytes,
+		)
+	}
+	return string(encoded), nil
 }
 
 // ListPendingInteractions returns sanitized durable interactions for one session.
@@ -281,7 +343,8 @@ func (g *SessionRepo) listPendingInteractions(
 	const query = `WITH RECURSIVE selected_sessions(id) AS (
  SELECT id FROM sessions WHERE id = ?
  UNION
- SELECT child.id FROM sessions child JOIN selected_sessions parent ON child.parent_session_id = parent.id
+ SELECT child.id FROM selected_sessions parent
+ CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
  WHERE ? AND child.workspace_id = (SELECT workspace_id FROM sessions WHERE id = ?)
  AND child.profile_id = (SELECT profile_id FROM sessions WHERE id = ?)
 )
@@ -318,6 +381,7 @@ func bumpPendingInteractionProjection(
 	exec globalSQLExecutor,
 	sessionID string,
 	kind string,
+	mode string,
 	delta int,
 	at time.Time,
 ) error {
@@ -326,7 +390,9 @@ func bumpPendingInteractionProjection(
 	case store.PendingInteractionKindPermission:
 		permissionDelta = delta
 	case store.PendingInteractionKindClarify:
-		clarifyDelta = delta
+		if mode != "nonblocking" {
+			clarifyDelta = delta
+		}
 	default:
 		return fmt.Errorf("store: invalid pending interaction kind %q", kind)
 	}
@@ -340,7 +406,11 @@ WHERE id = ?`, permissionDelta, clarifyDelta, store.FormatTimestamp(at), session
 	if err != nil {
 		return fmt.Errorf("store: update pending interaction projection: %w", err)
 	}
-	return requireOneAffected(result, sessionID)
+	if err := requireOneAffected(result, sessionID); err != nil {
+		return err
+	}
+	recordCaseAttentionChange(ctx, exec, sessionID, at)
+	return nil
 }
 
 func insertInteractionContinuation(

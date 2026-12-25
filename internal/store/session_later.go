@@ -9,7 +9,8 @@ import (
 
 var (
 	// ErrSessionInLater reports an attempt to reactivate a session parked in Later.
-	ErrSessionInLater = errors.New("store: session is in later")
+	ErrSessionInLater           = errors.New("store: session is in later")
+	ErrSessionLaterInstanceMain = errors.New("use compozy agent instance pause for an always-on main session")
 	// ErrSessionLaterRequiresStopped reports a park attempt for a live session.
 	ErrSessionLaterRequiresStopped = errors.New("store: session must be stopped before moving to later")
 )

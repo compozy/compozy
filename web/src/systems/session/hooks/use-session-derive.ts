@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
@@ -94,12 +97,19 @@ export function useSessionDerivePreview(
   sessionId: string,
   { enabled, ...params }: UseSessionDerivePreviewOptions
 ) {
+  const locale = useLocale();
+
   const options = sessionDerivePreviewOptions(workspaceId, sessionId, params);
   const query = useQuery({ ...options, enabled: enabled && options.enabled === true });
   const measuredThisOpen = query.isFetchedAfterMount;
   const preview = measuredThisOpen ? query.data : undefined;
   const status = measuredThisOpen && !query.isFetching ? query.status : "pending";
-  const view = sessionDerivePreviewView(preview, status, isSessionDeriveTimeout(query.error));
+  const view = sessionDerivePreviewView(
+    preview,
+    status,
+    isSessionDeriveTimeout(query.error),
+    locale
+  );
   return {
     preview,
     view,
@@ -229,26 +239,25 @@ export function useSessionDeriveAbort() {
 }
 
 /** The submit outlived its deadline: Try again replays the same key and opens a child it created. */
-export const SESSION_DERIVE_TIMED_OUT =
-  "Starting the new session took too long. Try again; if it was created, it opens.";
+export const sessionDeriveTimedOut = m.session_actions_starting_the_new_session_took_too_long_try;
 
 /** The words a failed submit shows; `null` when the operator left and nothing is shown. */
-export function sessionDeriveFailureText(error: Error): string | null {
+export function sessionDeriveFailureText(error: Error, locale: Locale): string | null {
   if (isSessionDeriveAbort(error)) return null;
-  if (isSessionDeriveTimeout(error)) return SESSION_DERIVE_TIMED_OUT;
+  if (isSessionDeriveTimeout(error)) return sessionDeriveTimedOut({}, { locale });
   if (!(error instanceof SessionApiError) || error.code !== "derive_source_busy")
     return error.message;
   switch (error.work) {
     case "monitors":
-      return "This session has an active monitor. Try again when the monitor finishes.";
+      return m.session_actions_this_session_has_an_active_monitor_try_again({}, { locale });
     case "messages":
-      return "This session has messages waiting to send. Try again after they send.";
+      return m.session_actions_this_session_has_messages_waiting_to_send_try({}, { locale });
     case "replies":
-      return "This session is waiting for a reply from another session. Try again when it arrives.";
+      return m.session_actions_this_session_is_waiting_for_a_reply_from({}, { locale });
     case "reply_owed":
-      return "Another session is waiting for a reply from this session. Try again after this session answers.";
+      return m.session_actions_another_session_is_waiting_for_a_reply_from({}, { locale });
     case "children":
-      return "Another session or subagent is still running for this conversation. Try again when it stops.";
+      return m.session_actions_another_session_or_subagent_is_still_running_for({}, { locale });
     default:
       return error.message;
   }

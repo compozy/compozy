@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type FormEvent } from "react";
 import { toast } from "@compozy/ui";
 
@@ -43,6 +45,8 @@ export function useWorkspaceSetupContent({
   onWorkspaceResolved,
   onSuccessClose,
 }: UseWorkspaceSetupContentOptions) {
+  const locale = useLocale();
+
   const createWorkspace = useCreateWorkspace();
   const [draft, setDraft] = useState<WorkspaceSetupDraft>(emptyDraft);
   const [submissionMode, setSubmissionMode] = useState<SubmissionMode>(null);
@@ -103,7 +107,9 @@ export function useWorkspaceSetupContent({
     event?.preventDefault();
     const rootDir = rootField.path;
     if (rootDir === null) {
-      setCreateError(rootField.status === "empty" ? "Choose the project folder." : null);
+      setCreateError(
+        rootField.status === "empty" ? m.workspace_choose_the_project_folder({}, { locale }) : null
+      );
       return;
     }
 
@@ -120,11 +126,11 @@ export function useWorkspaceSetupContent({
       });
       onWorkspaceResolved(workspace.id);
       resetDraft();
-      toast.success(`Project ready: ${workspace.name}`);
+      toast.success(m.workspace_project_ready_name({ name: workspace.name }, { locale }));
       onSuccessClose?.();
     } catch (error) {
       // The draft survives a failed write so nothing typed is lost.
-      setCreateError(getErrorMessage(error, "Couldn't add the project"));
+      setCreateError(getErrorMessage(error, m.workspace_couldnt_add_the_project({}, { locale })));
     }
     setSubmissionMode(null);
   };

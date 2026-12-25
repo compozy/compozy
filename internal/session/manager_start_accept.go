@@ -47,6 +47,24 @@ func (m *Manager) acceptSessionStart(
 	if err != nil {
 		return nil, err
 	}
+	releaseCheckout, err := m.enterCheckout(acceptCtx, spec.cwd)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			releaseCheckout()
+		}
+	}()
+	return m.acceptReservedSessionStart(acceptCtx, runBaseCtx, spec, &runtime, releaseCheckout)
+}
+
+func (m *Manager) acceptReservedSessionStart(
+	acceptCtx, runBaseCtx context.Context,
+	spec *sessionStartSpec,
+	runtime *sessionStartRuntime,
+	releaseCheckout func(),
+) (_ *acceptedSessionStart, err error) {
 	releaseLifecycle, err := m.reserveStartLifecycle(acceptCtx, spec.sessionID, spec.workspace.ID)
 	if err != nil {
 		return nil, fmt.Errorf("session: reserve %s session %q: %w", spec.startAction, spec.sessionID, err)
@@ -62,7 +80,7 @@ func (m *Manager) acceptSessionStart(
 		}
 	}()
 
-	if err := m.refreshAcceptedStartAuthority(acceptCtx, spec, &runtime); err != nil {
+	if err := m.refreshAcceptedStartAuthority(acceptCtx, spec, runtime); err != nil {
 		return nil, err
 	}
 
@@ -108,8 +126,10 @@ func (m *Manager) acceptSessionStart(
 		)
 	}
 
+	m.recordInitialCheckout(acceptCtx, spec, session)
+	run.releaseCheckout = releaseCheckout
 	return &acceptedSessionStart{
-		spec: spec, runtime: runtime, session: session, storage: storage, run: run,
+		spec: spec, runtime: *runtime, session: session, storage: storage, run: run,
 		catalogRowCreated: createCatalogRow,
 	}, nil
 }
@@ -197,6 +217,15 @@ func (m *Manager) refreshAcceptedStartAuthority(
 	}
 	if err := m.applyInstanceCeiling(acceptCtx, spec, &runtime.agent); err != nil {
 		return err
+	}
+	// The launch checks the paths again after the hooks. This check refuses a create before it leaves
+	// a failed session behind.
+	if spec.instancePermissionCeiling != nil && spec.startAction == sessionStartActionCreate {
+		if err := validateInstancePaths(
+			*spec.instancePermissionCeiling, spec.cwd, spec.executionAdditionalDirs(acceptCtx),
+		); err != nil {
+			return err
+		}
 	}
 	// Refresh reads persisted lineage on resume; materialize afterwards so legacy
 	// derived sessions are repaired without treating computed grants as create input.

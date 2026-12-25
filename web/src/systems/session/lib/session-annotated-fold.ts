@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import { Puzzle, type LucideIcon } from "@compozy/ui/icons";
 
 import type { SessionPayload } from "../types";
@@ -110,15 +112,19 @@ export interface AnnotatedGroupSummary {
   total: number;
   needsYou: number;
   text: string;
+  /** The group ended: `text` is its outcome, and the member counts say nothing more. */
+  ended: boolean;
 }
 
 /**
- * The summary line of an annotated group head, from the catalog's `annotated` rollup: every
- * active descendant of the same group, helpers included. `null` for any other row.
+ * The summary line of an annotated group head. A group that runs reads the catalog's `annotated`
+ * rollup: every active descendant of the same group, helpers included. A group that ended reads its
+ * outcome and the items it left. The list row and the board card share it. `null` for any other row.
  */
 export function annotatedGroupSummary(
   session: SessionPayload,
-  panel?: { icon: LucideIcon; count?: number }
+  panel?: { icon: LucideIcon; count?: number },
+  locale: Locale = getLocale()
 ): AnnotatedGroupSummary | null {
   const rollup = session.annotated;
   if (!session.annotation || session.annotation.fold || !rollup) return null;
@@ -127,20 +133,56 @@ export function annotatedGroupSummary(
     icon: panel?.icon ?? Puzzle,
     total: rollup.total,
     needsYou,
-    text: annotatedSummaryText({ ...rollup, needs_you: needsYou }),
+    text:
+      annotatedOutcomeText(session.annotation, locale) ??
+      annotatedSummaryText({ ...rollup, needs_you: needsYou }, locale),
+    ended: Boolean(session.annotation.outcome),
   };
 }
 
-function annotatedSummaryText(rollup: NonNullable<SessionPayload["annotated"]>): string {
+/** "Delivered · 2 left for you". `null` while the group runs. */
+function annotatedOutcomeText(
+  annotation: NonNullable<SessionPayload["annotation"]>,
+  locale: Locale
+): string | null {
+  if (!annotation.outcome) return null;
+  const word = outcomeWord(annotation.outcome, locale);
+  const left = annotation.left ?? 0;
+  return left > 0
+    ? `${word} · ${m.session_status_group_left_for_you({ count: left }, { locale })}`
+    : word;
+}
+
+function outcomeWord(outcome: string, locale: Locale): string {
+  switch (outcome) {
+    case "delivered":
+      return m.session_status_group_delivered({}, { locale });
+    case "partly":
+      return m.session_status_group_partly({}, { locale });
+    case "cancelled":
+      return m.session_status_group_cancelled({}, { locale });
+    default:
+      return m.session_status_group_finished({}, { locale });
+  }
+}
+
+function annotatedSummaryText(
+  rollup: NonNullable<SessionPayload["annotated"]>,
+  locale: Locale
+): string {
   const base =
     rollup.total === 0
-      ? "No live members"
+      ? m.session_status_no_live_members({}, { locale })
       : rollup.total === 1
-        ? "1 member"
-        : `${rollup.total} members`;
+        ? m.session_status_1_member({}, { locale })
+        : m.session_status_total_members({ total: rollup.total }, { locale });
+  const parts = [base];
   if (rollup.needs_you > 0) {
-    return `${base} · ${rollup.needs_you} ${rollup.needs_you === 1 ? "needs you" : "need you"}`;
+    parts.push(
+      `${rollup.needs_you} ${rollup.needs_you === 1 ? m.session_status_needs_you_2({}, { locale }) : m.session_status_need_you({}, { locale })}`
+    );
   }
-  if (rollup.working > 0) return `${base} · ${rollup.working} working`;
-  return base;
+  if (rollup.working > 0)
+    parts.push(m.session_status_working_working({ working: rollup.working }, { locale }));
+  return parts.join(" · ");
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -15,10 +16,15 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+// repositoryDisplayWait is the longest wait of a first list read for the origin of a workspace. The
+// catalog changes when a later answer arrives.
+const repositoryDisplayWait = time.Second
+
 type worktreeRegistry interface {
 	worktree.EventSink
 	WorktreeStore() worktree.Store
 	HasActiveWorktreeSession(context.Context, string, string) (bool, error)
+	ActiveSessionWorktrees(context.Context) (map[string]bool, error)
 	HasUnarchivedWorktreeSession(context.Context, string, string) (bool, error)
 }
 
@@ -32,6 +38,10 @@ func (g daemonWorktreeSessionGuard) HasActiveSession(
 	worktreeID string,
 ) (bool, error) {
 	return g.registry.HasActiveWorktreeSession(ctx, workspaceID, worktreeID)
+}
+
+func (g daemonWorktreeSessionGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	return g.registry.ActiveSessionWorktrees(ctx)
 }
 
 func (g daemonWorktreeSessionGuard) HasUnarchivedSession(
@@ -52,7 +62,7 @@ type daemonWorktreeWorkspaceResolver struct {
 	trashProfiles func(context.Context) ([]profilepkg.Profile, error)
 }
 
-func (r daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspace(
+func (r *daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspace(
 	ctx context.Context,
 	workspaceID, profileID string,
 ) (worktree.Workspace, error) {
@@ -70,20 +80,33 @@ func (r daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspace(
 	}, nil
 }
 
-func (daemonWorktreeWorkspaceResolver) IsWorkspaceRootMissing(err error) bool {
+func (*daemonWorktreeWorkspaceResolver) IsWorkspaceRootMissing(err error) bool {
 	return errors.Is(err, workspacepkg.ErrWorkspaceRootMissing)
 }
 
-func (r daemonWorktreeWorkspaceResolver) ListWorktreeWorkspaces(ctx context.Context) ([]worktree.Workspace, error) {
+func (r *daemonWorktreeWorkspaceResolver) ListWorktreeWorkspaces(ctx context.Context) ([]worktree.Workspace, error) {
 	if r.resolver == nil {
 		return nil, worktree.ErrNotFound
 	}
-	registered, err := r.resolver.List(ctx)
+	var (
+		registered []workspacepkg.Workspace
+		err        error
+	)
+	if lister, ok := r.resolver.(interface {
+		ListRegistrations(context.Context) ([]workspacepkg.Workspace, error)
+	}); ok {
+		registered, err = lister.ListRegistrations(ctx)
+	} else {
+		registered, err = r.resolver.List(ctx)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("daemon: list worktree workspaces: %w", err)
 	}
 	result := make([]worktree.Workspace, 0, len(registered))
 	for _, item := range registered {
+		if item.ArchivedAt != nil {
+			continue
+		}
 		result = append(result, worktree.Workspace{ID: item.ID, Name: item.Name, Root: item.RootDir})
 	}
 	return result, nil
@@ -128,6 +151,7 @@ func (d daemonWorktreeHookDispatcher) DispatchWorktreeHook(
 				Deletions: payload.Risk.Deletions, UnpushedCommits: payload.Risk.UnpushedCommits,
 				ExistsOnRemote: payload.Risk.ExistsOnRemote,
 			},
+			Discovered: payload.Discovered,
 		})
 	case worktree.EventCreated, worktree.EventAdopted, worktree.EventRemoved:
 		item, ok := request.Payload.(worktree.HookWorktree)
@@ -192,21 +216,23 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	runner, err := worktree.NewRealGitRunner(0)
 	if err != nil {
 		state.logger.Warn("daemon: Git unavailable for worktree operations", "error", err)
-		runner = nil
+		runner = worktree.NewDeferredGitRunner(0)
 	}
+	// The pull request refresh saves an empty branch when Git fails, so it runs only when Git was found at start.
 	var pulls *worktree.PullRequestService
-	if cache, ok := registry.WorktreeStore().(worktree.PullRequestStore); ok && runner != nil {
+	if cache, ok := registry.WorktreeStore().(worktree.PullRequestStore); ok && err == nil {
 		pulls = worktree.NewPullRequestService(
 			ctx,
 			cache,
 			daemonExtensionForgeProvider{runtime: state.currentExtensionRuntime},
 			runner,
 			func(workspaceID string) { publishWorkspaceCatalogChange(ctx, state, workspaceID) },
+			worktree.WithDisplayWait(repositoryDisplayWait),
 		)
 		cleanup.add(func(context.Context) error { pulls.Close(); return nil })
 	}
 	root := state.cfg.Worktrees.ResolveRoot(d.homePaths)
-	workspaceResolver := daemonWorktreeWorkspaceResolver{
+	workspaceResolver := &daemonWorktreeWorkspaceResolver{
 		resolver: state.workspaceResolver, homePaths: d.homePaths,
 		profileNames: bootProfileNameResolver{state: state},
 	}
@@ -215,6 +241,7 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	}
 	options := []worktree.Option{
 		worktree.WithWorkspaceResolver(workspaceResolver),
+		worktree.WithCheckoutReservations(state.checkoutReservations),
 		worktree.WithPullRequests(pulls),
 		worktree.WithConfig(state.cfg.Worktrees, root),
 		worktree.WithHooks(daemonWorktreeHookDispatcher{hooks: state.hookDispatcher, now: d.now}),
@@ -229,35 +256,49 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	}
 	service := worktree.NewService(registry.WorktreeStore(), runner, append(options, d.worktreeOptions...)...)
 	if err := service.RecoverCreations(ctx); err != nil {
-		return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
+		if ctx.Err() != nil {
+			return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
+		}
+		state.logger.ErrorContext(ctx, "daemon: worktree recovery waits for the next start", "error", err)
 	}
 	service.StartTrashCollector(ctx, func() bool {
-		return state.runtimeWorkers.hostLoad != nil && state.runtimeWorkers.hostLoad.Snapshot().Pressured
+		source := d.hostLoadSnapshotSource(state.runtimeWorkers.hostLoad)
+		return source != nil && source.Snapshot().Pressured
 	})
 	cleanup.add(func(context.Context) error { service.Close(); return nil })
-	if branchStore, ok := state.registry.(sessionBranchStore); ok && pulls != nil {
-		adapter := sessionPullRequestAdapter{
-			runtime:  state.currentExtensionRuntime,
-			runner:   runner,
-			service:  pulls,
-			resolver: daemonWorktreeWorkspaceResolver{resolver: state.workspaceResolver, homePaths: d.homePaths},
-		}
-		registerSessionPullRequests(
-			state.sessions,
-			branchStore,
-			adapter,
-			sessionBranchAdapter{runner: runner},
-			state.logger,
-		)
-		state.monitorPullRequests = &sessionMonitorPullRequests{
-			reader: adapter, branches: branchStore, sessions: state.sessions,
-			saveBranch: sessionBranchSaver(branchStore, adapter, sessionBranchAdapter{runner: runner}),
-		}
-	}
+	d.bootSessionPullRequests(state, runner, pulls)
 	state.worktrees = service
 	state.deps.Worktrees = service
 	registerWorktreeTurnRefresh(state.sessions, service, state.logger)
 	return nil
+}
+
+func (d *Daemon) bootSessionPullRequests(
+	state *bootState,
+	runner worktree.GitRunner,
+	pulls *worktree.PullRequestService,
+) {
+	branchStore, ok := state.registry.(sessionBranchStore)
+	if !ok || pulls == nil {
+		return
+	}
+	adapter := sessionPullRequestAdapter{
+		runtime:  state.currentExtensionRuntime,
+		runner:   runner,
+		service:  pulls,
+		resolver: &daemonWorktreeWorkspaceResolver{resolver: state.workspaceResolver, homePaths: d.homePaths},
+	}
+	registerSessionPullRequests(
+		state.sessions,
+		branchStore,
+		adapter,
+		sessionBranchAdapter{runner: runner},
+		state.logger,
+	)
+	state.monitorPullRequests = &sessionMonitorPullRequests{
+		reader: adapter, branches: branchStore, sessions: state.sessions,
+		saveBranch: sessionBranchSaver(branchStore, adapter, sessionBranchAdapter{runner: runner}),
+	}
 }
 
 func (d *Daemon) bootManagedDeliveries(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -289,7 +330,7 @@ func (d *Daemon) bootManagedDeliveries(ctx context.Context, state *bootState, cl
 }
 
 // ListWorktreeTrashRoots is collector-only; ordinary workspace enumeration stays metadata-only.
-func (r daemonWorktreeWorkspaceResolver) ListWorktreeTrashRoots(ctx context.Context) ([]string, error) {
+func (r *daemonWorktreeWorkspaceResolver) ListWorktreeTrashRoots(ctx context.Context) ([]string, error) {
 	workspaces, err := r.ListWorktreeWorkspaces(ctx)
 	if err != nil {
 		return nil, err
@@ -306,11 +347,37 @@ func (r daemonWorktreeWorkspaceResolver) ListWorktreeTrashRoots(ctx context.Cont
 	}
 	roots := make(map[string]bool)
 	var resolveErr error
+	loadedBaseProfiles := false
 	for _, workspace := range workspaces {
+		workspaceRoot := workspace.Root
+		if workspaceRoot != "" {
+			if _, statErr := os.Stat(workspaceRoot); errors.Is(statErr, os.ErrNotExist) {
+				if loadedBaseProfiles {
+					continue
+				}
+				loadedBaseProfiles = true
+				workspaceRoot = ""
+			}
+		} else {
+			if loadedBaseProfiles {
+				continue
+			}
+			loadedBaseProfiles = true
+		}
 		for _, profileName := range profiles {
 			// Read layers directly: archived profiles cannot resolve active runtime workspaces.
 			cfg, err := config.LoadForHome(r.homePaths,
-				config.WithWorkspaceRoot(workspace.Root), config.WithProfile(profileName))
+				config.WithWorkspaceRoot(workspaceRoot), config.WithProfile(profileName))
+			if err != nil {
+				resolveErr = errors.Join(resolveErr, err)
+				continue
+			}
+			roots[cfg.Worktrees.ResolveRoot(r.homePaths)] = true
+		}
+	}
+	if len(workspaces) == 0 && !loadedBaseProfiles {
+		for _, profileName := range profiles {
+			cfg, err := config.LoadForHome(r.homePaths, config.WithProfile(profileName))
 			if err != nil {
 				resolveErr = errors.Join(resolveErr, err)
 				continue

@@ -11,7 +11,7 @@ import (
 const (
 	// ProjectionVersion identifies the deterministic transcript projection contract.
 	// Changing existing part values requires a versioned repair because appends only write changed fields.
-	ProjectionVersion = 4
+	ProjectionVersion = 6
 	defaultPageLimit  = 200
 	maxPageLimit      = 1000
 )
@@ -25,6 +25,11 @@ var (
 
 // PageQuery selects one bounded chronological window ending before a stable start cursor.
 type PageQuery struct {
+	// AssignedSequence selects the one entry that owns an event, including late results.
+	AssignedSequence int64
+	// PartHeaders leaves out the text, title, input, output, data and error of streamed parts.
+	// It needs AssignedSequence. Tool identity and presentation stay complete.
+	PartHeaders      bool
 	BeforeSequence   int64
 	Limit            int
 	MetadataOnly     bool
@@ -43,6 +48,20 @@ func (q PageQuery) Normalize() (PageQuery, error) {
 	}
 	if q.ThroughSequence != nil && *q.ThroughSequence < 0 {
 		return PageQuery{}, errors.New("transcript: through sequence cannot be negative")
+	}
+	if q.PartHeaders && q.AssignedSequence == 0 {
+		return PageQuery{}, errors.New("transcript: part headers require an event assignment")
+	}
+	if q.AssignedSequence != 0 {
+		if q.AssignedSequence < 0 || q.BeforeSequence != 0 || q.ThroughSequence != nil || q.ConversationTail ||
+			q.MetadataOnly {
+			return PageQuery{}, errors.New(
+				"transcript: an event assignment requires a positive sequence and no other cursors",
+			)
+		}
+		// The store reserves negative bounds for exact event assignments. Public cursors are positive.
+		q.BeforeSequence = -q.AssignedSequence
+		q.Limit = 1
 	}
 	if q.Limit < 0 || q.Limit > maxPageLimit {
 		return PageQuery{}, fmt.Errorf("transcript: page limit must be between 0 and %d", maxPageLimit)
@@ -104,6 +123,15 @@ type RangeCounter interface {
 	TranscriptCountThrough(context.Context, int64) (int, error)
 }
 
+// ToolPartReader reads one tool call with its output and without the other parts of its turn. A
+// provider can use a tool call ID again in a later turn, so the reader offers each call with the ID
+// to accept, the latest first. The result is false when accept takes no call.
+type ToolPartReader interface {
+	TranscriptToolPart(
+		ctx context.Context, toolCallID string, accept func(UIMessagePart) bool,
+	) (UIMessagePart, bool, error)
+}
+
 // ProjectionState is the durable routing state for incremental projection.
 type ProjectionState struct {
 	Version        int
@@ -142,6 +170,7 @@ type ProjectionResolver interface {
 	EntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	ToolEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	LatestAssistantIdentity(context.Context, string) (EntryIdentity, bool, error)
+	ReplySourceEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	ComponentClaimEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 }
 
@@ -153,10 +182,11 @@ type DecodedEvent struct {
 
 // Assignment binds one canonical event to its stable logical entry.
 type Assignment struct {
-	Entry         EntryIdentity
-	CompletedKeys []string
-	ToolKey       string
-	Decoded       *DecodedEvent
+	DecisionEntryKey string
+	Entry            EntryIdentity
+	CompletedKeys    []string
+	ToolKey          string
+	Decoded          *DecodedEvent
 }
 
 // ProjectionSegment is one complete rebuildable materialized entry.

@@ -1,0 +1,50 @@
+---
+title: "compozy computer"
+description: "Gerenciar os computadores usados por este controlador"
+---
+
+## compozy computer
+
+Gerenciar os computadores usados por este controlador
+
+### Opções
+
+```
+  -h, --help   ajuda para computer
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                    | Descrição                                                  |
+| ---------------------------------------------------------- | ---------------------------------------------------------- |
+| [compozy computer add](/docs/cli/computer/add)             | Adicionar um computador a este controlador                 |
+| [compozy computer available](/docs/cli/computer/available) | Listar os computadores da conta disponíveis para adicionar |
+| [compozy computer disable](/docs/cli/computer/disable)     | Alterar a conexão deste controlador com um computador      |
+| [compozy computer enable](/docs/cli/computer/enable)       | Alterar a conexão deste controlador com um computador      |
+| [compozy computer list](/docs/cli/computer/list)           | Listar computadores adicionados a este controlador         |
+| [compozy computer remove](/docs/cli/computer/remove)       | Remover um computador deste controlador                    |
+| [compozy computer rename](/docs/cli/computer/rename)       | Renomear um computador da sua conta                        |
+| [compozy computer routes](/docs/cli/computer/routes)       | Listar ou remover rotas aprendidas de um computador        |
+| [compozy computer setup](/docs/cli/computer/setup)         | Gerenciar a configuração de um computador via SSH          |
+| [compozy computer status](/docs/cli/computer/status)       | Mostrar a conexão e as rotas de um computador              |
+| [compozy computer update](/docs/cli/computer/update)       | Atualizar um computador via SSH                            |

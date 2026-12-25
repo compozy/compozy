@@ -1,3 +1,9 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import {
+  operationFailureFallback,
+  operationSuccessMessage,
+} from "../lib/agent-authored-file-messages";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -146,7 +152,8 @@ interface AuthoredFileEditorTrigger {
 
 /**
  * A `retained` draft (#1653), kept from an editor of this file that went away unsaved, is the
- * store's context as it is, instead of a seed from the payload.
+ * store's context as it is, instead of a seed from the payload. Handlers read the active
+ * language when each event runs, because the store can outlive a language change.
  */
 export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState) {
   return createStoreLogic<
@@ -172,22 +179,24 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
         const requestId = context.requestId + 1;
         const resourceKey = context.resourceKey;
         const body = context.draft;
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            const result = await event.validate(body);
-            trigger.validationSucceeded({
-              resourceKey,
-              requestId,
-              diagnostics: result.diagnostics ?? [],
-              validationStatus: result.validation_status,
-            });
-          } catch (error) {
-            trigger.validationFailed({
-              resourceKey,
-              requestId,
-              error: errorMessage(error, operationFailureFallback(context.kind, "validate")),
-            });
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              const result = await event.validate(body);
+              trigger.validationSucceeded({
+                resourceKey,
+                requestId,
+                diagnostics: result.diagnostics ?? [],
+                validationStatus: result.validation_status,
+              });
+            } catch (error) {
+              trigger.validationFailed({
+                resourceKey,
+                requestId,
+                error: errorMessage(error, operationFailureFallback(context.kind, "validate")),
+              });
+            }
+          })();
         });
         return { ...toReady(context), phase: "validating", requestId };
       },
@@ -198,11 +207,11 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
           context.draft === context.baseline.body
         )
           return;
-        return startWrite(context, "save", context.draft, event.save, enqueue);
+        return startWrite(context, "save", context.draft, event.save, enqueue, getLocale());
       },
       createRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "validating") return;
-        return startWrite(context, "create", event.body, event.save, enqueue);
+        return startWrite(context, "create", event.body, event.save, enqueue, getLocale());
       },
       restoreRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "validating" || event.revisionId === "")
@@ -211,25 +220,28 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
         const resourceKey = context.resourceKey;
         const expectedDigest = context.baseline.digest;
         const revisionId = event.revisionId;
-        enqueue.effect(async ({ trigger }) => {
-          try {
-            trigger.writeSucceeded({
-              resourceKey,
-              requestId,
-              expectedDigest,
-              payload: await event.restore(revisionId, expectedDigest),
-            });
-          } catch (error) {
-            triggerWriteFailure(
-              trigger,
-              error,
-              resourceKey,
-              requestId,
-              expectedDigest,
-              context.kind,
-              "restore"
-            );
-          }
+        enqueue.effect(({ trigger }) => {
+          void (async () => {
+            try {
+              trigger.writeSucceeded({
+                resourceKey,
+                requestId,
+                expectedDigest,
+                payload: await event.restore(revisionId, expectedDigest),
+              });
+            } catch (error) {
+              triggerWriteFailure(
+                trigger,
+                error,
+                resourceKey,
+                requestId,
+                expectedDigest,
+                context.kind,
+                "restore",
+                getLocale()
+              );
+            }
+          })();
         });
         return { ...toReady(context), phase: "saving", operation: "restore", requestId };
       },
@@ -255,20 +267,15 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
         ) {
           return;
         }
-        const action =
-          context.operation === "save"
-            ? "saved"
-            : context.operation === "create"
-              ? "created"
-              : "restored";
+        const message = operationSuccessMessage(context.kind, context.operation);
         enqueue.effect(() =>
           notifyUser({
-            message: `${authoredFileLabel(context.kind)} ${action}`,
+            message,
             tone: "success",
           })
         );
         return seedState(
-          toAuthoredFileEditorInput(context.resourceKey, context.kind, event.payload),
+          toAuthoredFileEditorInput(context.resourceKey, context.kind, event.payload, getLocale()),
           context.requestId,
           context.observedSourceFingerprint
         );
@@ -295,30 +302,34 @@ function startWrite(
   operation: "save" | "create",
   body: string,
   save: AuthoredFileSave,
-  enqueue: AuthoredFileEditorEnqueue
+  enqueue: AuthoredFileEditorEnqueue,
+  locale: Locale = getLocale()
 ): AuthoredFileEditorSaving {
   const requestId = context.requestId + 1;
   const resourceKey = context.resourceKey;
   const expectedDigest = context.baseline.digest;
-  enqueue.effect(async ({ trigger }) => {
-    try {
-      trigger.writeSucceeded({
-        resourceKey,
-        requestId,
-        expectedDigest,
-        payload: await save(body, expectedDigest),
-      });
-    } catch (error) {
-      triggerWriteFailure(
-        trigger,
-        error,
-        resourceKey,
-        requestId,
-        expectedDigest,
-        context.kind,
-        operation
-      );
-    }
+  enqueue.effect(({ trigger }) => {
+    void (async () => {
+      try {
+        trigger.writeSucceeded({
+          resourceKey,
+          requestId,
+          expectedDigest,
+          payload: await save(body, expectedDigest),
+        });
+      } catch (error) {
+        triggerWriteFailure(
+          trigger,
+          error,
+          resourceKey,
+          requestId,
+          expectedDigest,
+          context.kind,
+          operation,
+          locale
+        );
+      }
+    })();
   });
   return { ...toReady(context), phase: "saving", operation, requestId };
 }
@@ -330,7 +341,8 @@ function triggerWriteFailure(
   requestId: number,
   expectedDigest: string,
   kind: AuthoredFileKind,
-  operation: "save" | "create" | "restore"
+  operation: "save" | "create" | "restore",
+  locale: Locale = getLocale()
 ): void {
   const conflict = isAgentDigestConflict(error);
   trigger.writeFailed({
@@ -340,7 +352,7 @@ function triggerWriteFailure(
     operation,
     conflict,
     error: conflict
-      ? "This file changed elsewhere. Reload and retry."
+      ? m.agent_editors_this_file_changed_elsewhere_reload_and_retry({}, { locale })
       : errorMessage(error, operationFailureFallback(kind, operation)),
   });
 }
@@ -380,7 +392,8 @@ function seedState(
 function toAuthoredFileEditorInput(
   resourceKey: string,
   kind: AuthoredFileKind,
-  payload: AuthoredFilePayload
+  payload: AuthoredFilePayload,
+  locale: Locale = getLocale()
 ): AuthoredFileEditorInput {
   if (kind === "soul" && !isAgentHeartbeatPayload(payload)) {
     return { resourceKey, kind, payload };
@@ -388,7 +401,9 @@ function toAuthoredFileEditorInput(
   if (kind === "heartbeat" && isAgentHeartbeatPayload(payload)) {
     return { resourceKey, kind, payload };
   }
-  throw new TypeError("Authored-file response kind did not match the editor kind.");
+  throw new TypeError(
+    m.agent_editors_authored_file_response_kind_did_not_match_the({}, { locale })
+  );
 }
 
 function isAgentHeartbeatPayload(payload: AuthoredFilePayload): payload is AgentHeartbeatPayload {
@@ -422,17 +437,6 @@ function sourceFingerprint(payload: AuthoredFilePayload | undefined): string {
     payload?.validation_status ?? null,
     payload?.diagnostics ?? [],
   ]);
-}
-
-function operationFailureFallback(
-  kind: AuthoredFileKind,
-  operation: "validate" | "save" | "create" | "restore"
-): string {
-  return `Couldn't ${operation} ${authoredFileLabel(kind)}`;
-}
-
-function authoredFileLabel(kind: AuthoredFileKind): string {
-  return kind === "soul" ? "SOUL.md" : "HEARTBEAT.md";
 }
 
 function seedFromPayload(input: AuthoredFileEditorInput) {

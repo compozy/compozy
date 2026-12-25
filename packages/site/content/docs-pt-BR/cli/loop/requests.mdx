@@ -1,0 +1,51 @@
+---
+title: "compozy loop requests"
+description: "Listar solicitações de intervenção humana"
+---
+
+## compozy loop requests
+
+Listar solicitações de intervenção humana
+
+```
+compozy loop requests [flags]
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Listar todos os projetos e o escopo do usuário
+      --cursor string      Continuar a partir de um cursor de solicitações
+  -h, --help               ajuda para requests
+      --limit int          Máximo de solicitações a retornar
+      --run-id string      Filtrar por ID da execução do Loop
+      --state string       Filtrar por pending ou resolved (padrão "pending")
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop requests -o json
+```

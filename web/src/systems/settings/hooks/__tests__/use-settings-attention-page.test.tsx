@@ -207,7 +207,7 @@ describe("useSettingsAttentionPage", () => {
 
     act(() => result.current.setToasts(false));
     await waitFor(() => expect(result.current.isSaving).toBe(true));
-    act(() => setProfileView({ kind: "profile", profile: "consulting" }));
+    void act(() => setProfileView({ kind: "profile", profile: "consulting" }));
     await waitFor(() => expect(result.current.config).toEqual(storedConfig));
     expect(result.current.isSaving).toBe(true);
     await act(async () => pending.resolve(mutationResult));

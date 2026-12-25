@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript components (`_uiux.md` S1, S2): the one wire → view mapping for the
 // `data-compozy-component` part. The daemon projects one part per rendered
 // component (`internal/transcript/ui_messages_component.go`). The UI transcript's
@@ -113,10 +115,17 @@ export function componentNoticeCode(part: SessionComponentPart): ComponentBlockE
  * snapshot footer ("From Linear"). A notice has no footer, so it falls back to
  * the extension name.
  */
-export function extensionTitleOf(block: TranscriptBlock | null, extension: string): string {
+export function extensionTitleOf(
+  block: TranscriptBlock | null,
+  extension: string,
+  locale: Locale
+): string {
   const footer = block?.footer?.trim() ?? "";
-  if (footer.startsWith("From ") && footer.length > "From ".length) {
-    return footer.slice("From ".length).trim();
+  if (
+    footer.startsWith(m.transcript_status_from({}, { locale })) &&
+    footer.length > m.transcript_status_from({}, { locale }).length
+  ) {
+    return footer.slice(m.transcript_status_from({}, { locale }).length).trim();
   }
   return extension;
 }

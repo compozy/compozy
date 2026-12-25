@@ -1,10 +1,13 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { FileTree as PierreFileTree } from "@pierre/trees/react";
-import type * as React from "react";
+import * as React from "react";
 
 import { cn } from "../../lib/utils";
 import type { FileTreeDecorations } from "./file-tree-model";
+import { fileTreeRow, fileTreeRowPath } from "./file-tree-row";
 import { FileTreeRowMenu } from "./file-tree-row-menu";
 import { useFileTreeModel } from "./hooks/use-file-tree-model";
 
@@ -20,10 +23,17 @@ export interface FileTreeRowMenuControls {
   close: () => void;
 }
 
+export interface FileTreeHandle {
+  /** Collapses these directories (`dir/`), or every directory when none are named. */
+  collapse: (directoryPaths?: readonly string[]) => void;
+}
+
 export interface FileTreeProps extends Omit<
   React.ComponentProps<"div">,
   "children" | "onSelect" | "aria-label"
 > {
+  /** Collapse control for a header button or a row menu. */
+  treeRef?: React.Ref<FileTreeHandle>;
   /** Accessible name for the tree. */
   "aria-label": string;
   /**
@@ -34,9 +44,15 @@ export interface FileTreeProps extends Omit<
   /** Directory expansion when paths first appear. Lazy explorers keep `closed`. */
   initialExpansion?: "closed" | "open";
   /**
+   * Directories (`dir/`) to open when they arrive in `paths` under an open parent, such as an
+   * expansion saved from the last visit. After that the user owns each directory's state.
+   */
+  initialExpandedPaths?: readonly string[];
+  /**
    * Fires when a directory with no loaded children is expanded. Once its children load,
    * collapsing and re-expanding does not fire again until `resetKey` changes; a directory that
-   * is still childless (its listing failed) fires again on its next expansion.
+   * is still childless (its listing failed) fires again on its next expansion. While `filter` is
+   * set, only a directory the user activates fires: the filter itself opens every match.
    */
   onExpand?: (directoryPath: string) => void;
   /**
@@ -46,12 +62,16 @@ export interface FileTreeProps extends Omit<
   onExpandedChange?: (directoryPaths: readonly string[]) => void;
   /** Directories whose children are being fetched; they show a spinner. */
   loadingPaths?: readonly string[];
-  /** Fires for every file activation, including re-clicking the selected row. */
-  onSelect?: (path: string) => void;
+  /**
+   * Fires for every file activation, including re-clicking the selected row. `clicks` is 2 for the
+   * second click of a double click, and 0 for the keyboard.
+   */
+  onSelect?: (path: string, clicks: number) => void;
   /**
    * Controlled selection. The tree selects it, expands its loaded ancestors
    * (which fires `onExpand` for unloaded ones), and scrolls it into view. A
-   * directory (`dir/`) is expanded too.
+   * directory (`dir/`) is expanded too. A file the user activates in the tree is only selected:
+   * its row is already in view.
    */
   selectedPath?: string | null;
   /**
@@ -62,7 +82,7 @@ export interface FileTreeProps extends Omit<
   decorations?: FileTreeDecorations;
   /** Hides rows that do not match; matching runs over loaded paths only. */
   filter?: string;
-  /** Shown over the tree when `filter` matches nothing. */
+  /** Shown instead of the tree when `filter` matches nothing. */
   filterEmpty?: React.ReactNode;
   /** Shown instead of the tree when `paths` is empty. */
   empty?: React.ReactNode;
@@ -72,6 +92,11 @@ export interface FileTreeProps extends Omit<
    * return `null` for a row without a menu.
    */
   rowMenu?: (item: FileTreeRowMenuItem, controls: FileTreeRowMenuControls) => React.ReactNode;
+  /**
+   * Makes the rows draggable out of the tree; it puts the row's data on the drag. The tree itself
+   * takes no drop, so a drag never moves a file.
+   */
+  onRowDragStart?: (path: string, dataTransfer: DataTransfer) => void;
   /** Changing it replaces the whole model (root switch or full refresh). */
   resetKey?: string | number;
   /**
@@ -82,9 +107,11 @@ export interface FileTreeProps extends Omit<
 }
 
 function FileTree({
+  treeRef,
   "aria-label": ariaLabel,
   paths,
   initialExpansion = "closed",
+  initialExpandedPaths,
   onExpand,
   onExpandedChange,
   loadingPaths,
@@ -96,6 +123,7 @@ function FileTree({
   filterEmpty,
   empty,
   rowMenu,
+  onRowDragStart,
   resetKey,
   surface = "canvas",
   className,
@@ -103,20 +131,27 @@ function FileTree({
   onMouseLeave,
   ...props
 }: FileTreeProps) {
-  const { filterMatches, handleClickCapture, handleHover, hoverTitle, model } = useFileTreeModel({
-    decorations,
-    filter,
-    initialExpansion,
-    loadingPaths,
-    onExpand,
-    onExpandedChange,
-    onSelect,
-    paths,
-    resetKey,
-    selectedPath,
-    revealKey,
-  });
+  const locale = useLocale();
+  const { collapse, filterMatches, handleClickCapture, handleHover, hoverTitle, model } =
+    useFileTreeModel({
+      decorations,
+      filter,
+      initialExpandedPaths,
+      initialExpansion,
+      loadingPaths,
+      onExpand,
+      onExpandedChange,
+      onSelect,
+      paths,
+      resetKey,
+      selectedPath,
+      revealKey,
+    });
+  React.useImperativeHandle(treeRef, () => ({ collapse }), [collapse]);
   const isEmpty = paths.length === 0;
+  // Pierre draws the complete tree when a filter matches nothing, and it sets an inline `display`.
+  // An invisible tree keeps its measured size, takes no focus and leaves its place to the message.
+  const isCovered = isEmpty || !filterMatches;
 
   return (
     <div
@@ -124,6 +159,16 @@ function FileTree({
       data-surface={surface}
       className={cn("relative flex h-full min-h-0 flex-col", className)}
       onClickCapture={handleClickCapture}
+      // Pierre's own drag support moves files inside the tree and stops while a filter is set, so
+      // the pressed row becomes a plain native drag source instead.
+      onMouseDownCapture={event => {
+        const row = onRowDragStart ? fileTreeRow(event.nativeEvent) : null;
+        if (row) row.draggable = true;
+      }}
+      onDragStart={event => {
+        const path = fileTreeRowPath(event.nativeEvent);
+        if (path) onRowDragStart?.(path, event.dataTransfer);
+      }}
       onMouseMove={event => {
         handleHover(event);
         onMouseMove?.(event);
@@ -138,7 +183,7 @@ function FileTree({
       <PierreFileTree
         model={model}
         aria-label={ariaLabel}
-        className={cn("block min-h-0 flex-1", isEmpty && "hidden")}
+        className={cn("block min-h-0 flex-1", isCovered && "invisible")}
         renderContextMenu={
           rowMenu
             ? (item, context) => {
@@ -150,7 +195,7 @@ function FileTree({
                 return (
                   <FileTreeRowMenu
                     anchor={{ getBoundingClientRect: () => DOMRect.fromRect(context.anchorRect) }}
-                    label={`Actions for ${item.name}`}
+                    label={m.ui_content_actions_for({ name: item.name }, { locale })}
                     onClose={() => context.close()}
                   >
                     {items}
@@ -160,10 +205,12 @@ function FileTree({
             : undefined
         }
       />
-      {isEmpty ? empty : null}
-      {!isEmpty && !filterMatches ? (
-        <div data-slot="file-tree-filter-empty" className="absolute inset-x-0 top-0">
-          {filterEmpty}
+      {isCovered ? (
+        <div
+          data-slot={isEmpty ? "file-tree-empty" : "file-tree-filter-empty"}
+          className="absolute inset-x-0 top-0"
+        >
+          {isEmpty ? empty : filterEmpty}
         </div>
       ) : null}
     </div>

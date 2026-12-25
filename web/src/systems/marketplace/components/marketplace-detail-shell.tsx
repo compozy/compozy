@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, type LucideIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -92,6 +94,8 @@ interface MarketplaceDetailRailCardProps {
   icon: LucideIcon;
   title: string;
   summary?: ReactNode;
+  /** The body repeats the summary, so the head shows it only while the card is closed. */
+  summaryWhenClosed?: boolean;
   defaultOpen?: boolean;
   children: ReactNode;
   "data-testid"?: string;
@@ -102,6 +106,7 @@ function MarketplaceDetailRailCard({
   icon: Icon,
   title,
   summary,
+  summaryWhenClosed = false,
   defaultOpen = true,
   children,
   "data-testid": testId,
@@ -122,7 +127,13 @@ function MarketplaceDetailRailCard({
       >
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <span className="shrink-0 text-item-title font-medium text-fg">{title}</span>
-        <span className="min-w-0 flex-1 wrap-anywhere text-end text-eyebrow text-subtle">
+        <span
+          className={cn(
+            "min-w-0 flex-1 wrap-anywhere text-end text-eyebrow text-subtle",
+            // Invisible, not removed: the chevron and the head keep their place.
+            summaryWhenClosed && "group-data-panel-open/detail-rail:invisible"
+          )}
+        >
           {summary}
         </span>
         <ChevronDown
@@ -142,32 +153,37 @@ function MarketplaceDetailRailCard({
 
 interface MarketplaceDetailSectionSkeletonProps {
   icon: LucideIcon;
-  /** The placeholder rows inside the panel. */
-  children: ReactNode;
+  /** The section's name, when the entry is sure to show it; a placeholder otherwise. */
+  title?: string;
+  /** The placeholder rows inside the panel. Without them the section is a closed head. */
+  children?: ReactNode;
 }
 
 /**
  * A main-column section while the entry loads: the real head layout (icon, title, chevron) on a
- * non-interactive row, over the framed panel. The title is a placeholder because the section a
- * given entry shows is only known once it arrives.
+ * non-interactive row, over the framed panel when the real section starts open.
  */
 function MarketplaceDetailSectionSkeleton({
   icon: Icon,
+  title,
   children,
 }: MarketplaceDetailSectionSkeletonProps) {
   return (
     <section aria-hidden="true" className="flex min-w-0 flex-col">
       <div className="flex w-full items-center gap-2 pb-2.5">
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        <Eyebrow className="text-subtle">
-          <SkeletonText className="w-24" />
-        </Eyebrow>
+        <Eyebrow className="text-subtle">{title ?? <SkeletonText className="w-24" />}</Eyebrow>
         <span aria-hidden="true" className="flex-1" />
-        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 text-faint" />
+        <ChevronDown
+          aria-hidden="true"
+          className={cn("size-3.5 shrink-0 text-faint", !children && "-rotate-90")}
+        />
       </div>
-      <Panel bodyClassName="p-0" className="overflow-hidden">
-        {children}
-      </Panel>
+      {children ? (
+        <Panel bodyClassName="p-0" className="overflow-hidden">
+          {children}
+        </Panel>
+      ) : null}
     </section>
   );
 }
@@ -191,7 +207,7 @@ function MarketplaceDetailRailCardSkeleton({
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <span className="shrink-0 text-item-title font-medium text-fg">{title}</span>
         <span className="min-w-0 flex-1" />
-        <ChevronDown aria-hidden="true" className="size-3 shrink-0 -rotate-90 text-faint" />
+        <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-faint" />
       </div>
       <div className="border-t border-line-soft pt-1 pb-2">
         <div className="px-3.5">
@@ -213,10 +229,12 @@ function MarketplaceDetailRailNote({ children }: { children: ReactNode }) {
 
 /** Rail property row linking to the entry's repository as an owner/repo slug. */
 function MarketplaceRepositoryRow({ repository }: { repository: string | undefined }) {
+  const locale = useLocale();
+
   const url = repository?.trim();
   if (!url) return null;
   return (
-    <PropertyRow label="Repository" valueTitle={url}>
+    <PropertyRow label={m.marketplace_repository({}, { locale })} valueTitle={url}>
       <a
         className="min-w-0 whitespace-normal wrap-anywhere font-mono text-eyebrow text-muted-foreground transition-colors duration-base hover:text-fg focus-visible:underline"
         href={url}

@@ -91,14 +91,14 @@ func (v schemaValidator) validateSchemaNot(path string, raw json.RawMessage, val
 
 // schemaValidationError contains only declared schema paths and authored constraints.
 // Submitted values and unknown property names must never enter operator diagnostics.
-type schemaValidationError struct{ message string }
+type schemaValidationError struct{ messages []string }
 
-func (e *schemaValidationError) Error() string { return e.message }
+func (e *schemaValidationError) Error() string { return strings.Join(e.messages, "; ") }
 
 func schemaViolation(path, format string, args ...any) error {
 	path = strings.ToValidUTF8(path, "?")
 	if runes := []rune(path); len(runes) > 128 {
 		path = string(runes[:128]) + "..."
 	}
-	return &schemaValidationError{message: fmt.Sprintf("%q: %s", path, fmt.Sprintf(format, args...))}
+	return &schemaValidationError{messages: []string{fmt.Sprintf("%q: %s", path, fmt.Sprintf(format, args...))}}
 }

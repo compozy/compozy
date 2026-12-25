@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateMetadata, generateStaticParams } from "../../app/blog/[slug]/page";
+import { generateMetadata, generateStaticParams } from "../../app/[locale]/blog/[slug]/page";
 import { allPosts, authorByHandle, blogPostCover } from "../blog";
 
 function pageProps(slug: string) {

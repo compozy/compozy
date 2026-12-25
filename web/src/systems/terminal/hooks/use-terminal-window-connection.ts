@@ -27,6 +27,7 @@ export interface UseTerminalWindowConnectionOptions {
   computerId?: ComputerId;
   viewer?: TerminalViewerIdentity | null;
   readOnly?: boolean;
+  visible?: boolean;
   socketFactory?: TerminalAttachmentSocketFactory;
 }
 
@@ -50,6 +51,7 @@ export function useTerminalWindowConnection({
   viewer,
   socketFactory,
   readOnly = false,
+  visible,
 }: UseTerminalWindowConnectionOptions): TerminalWindowConnection {
   const store = useTerminalStore();
   const handleRef = useRef<TerminalViewHandle>(null);
@@ -78,13 +80,6 @@ export function useTerminalWindowConnection({
     enabled: needsRetainedOutput,
     staleTime: Infinity,
   });
-  useEffect(() => {
-    if (!needsRetainedOutput || !output.data) return;
-    const handle = handleRef.current;
-    if (!handle) return;
-    handle.reset();
-    void handle.write(output.data.content.replace(/\r?\n/g, "\r\n"));
-  }, [needsRetainedOutput, output.data]);
   const attachment = useTerminalAttachment({
     workspaceId,
     terminalId: terminal.id,
@@ -96,6 +91,8 @@ export function useTerminalWindowConnection({
     socketFactory,
     restartKey,
     enabled: startedLive,
+    retainedOutput: needsRetainedOutput ? output.data?.content : undefined,
+    visible,
     onOutputPainted: () => setStreamed(true),
   });
   useEffect(() => {

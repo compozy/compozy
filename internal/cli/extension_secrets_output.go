@@ -61,7 +61,7 @@ func extensionSecretBindingLabels(item ExtensionSecretsRecord) []string {
 		server := strings.TrimSpace(binding.MCPServer)
 		header := strings.TrimSpace(binding.HeaderName)
 		if server != "" && header != "" {
-			label += " (remote-header " + server + ":" + header + ")"
+			label += fmt.Sprintf(humanLabel(" (remote-header %s:%s)"), server, header)
 		}
 		labels = append(labels, label)
 	}
@@ -76,7 +76,7 @@ func extensionSecretUnsetBundle(item extensionSecretUnsetRecord) outputBundle {
 		jsonValue: item,
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, item) },
 		human: func() (string, error) {
-			return fmt.Sprintf("✓ unbound %s", item.EnvName), nil
+			return fmt.Sprintf(humanLabel("✓ unbound %s"), item.EnvName), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject("extension_secret", []string{"env_name", automationStatusKey}, []string{

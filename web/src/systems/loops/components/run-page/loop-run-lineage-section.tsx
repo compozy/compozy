@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { GitFork } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
@@ -22,6 +24,8 @@ interface LineageRowProps {
 }
 
 function LineageRow({ generation, lead, runId, testId }: LineageRowProps) {
+  const locale = useLocale();
+
   const bindingSearch = useWindowBindingSearch();
   return (
     <li
@@ -40,25 +44,29 @@ function LineageRow({ generation, lead, runId, testId }: LineageRowProps) {
       >
         {runId}
       </Link>
-      <span className="text-small-body text-muted-foreground">{`· round ${generation}`}</span>
+      <span className="text-small-body text-muted-foreground">
+        {m.loops_round_generation_3({ generation }, { locale })}
+      </span>
     </li>
   );
 }
 
 export function LoopRunLineageSection({ forkedFrom, forks, ...props }: LoopRunLineageSectionProps) {
+  const locale = useLocale();
+
   if (!forkedFrom && forks.length === 0) return null;
   return (
     <LoopSection
       data-testid="loop-run-lineage"
       icon={<GitFork aria-hidden="true" />}
-      title="Lineage"
+      title={m.loops_lineage({}, { locale })}
       {...props}
     >
       <ul className="flex flex-col">
         {forkedFrom ? (
           <LineageRow
             generation={forkedFrom.generation}
-            lead="Forked from"
+            lead={m.loops_forked_from({}, { locale })}
             runId={forkedFrom.run_id}
             testId="loop-lineage-forked-from"
           />
@@ -67,7 +75,7 @@ export function LoopRunLineageSection({ forkedFrom, forks, ...props }: LoopRunLi
           <LineageRow
             generation={fork.generation}
             key={fork.run_id}
-            lead="Forked to"
+            lead={m.loops_forked_to({}, { locale })}
             runId={fork.run_id}
             testId={`loop-lineage-fork-${fork.run_id}`}
           />

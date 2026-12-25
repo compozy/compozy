@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputersThisComputerSection } from "../computers-this-computer-section";
+import { PhoneAppRow } from "../phone-app-row";
 import { useLocalRemoteControls } from "../../hooks/use-local-remote-controls";
 import { toLocalComputerView } from "../../lib/computer-view";
+import { phoneAppLinks } from "../../lib/phone-app-links";
 import type { AccountStateFixture } from "../../mocks/remote-computers-types";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -203,5 +205,95 @@ describe("This computer → Devices approvals & Hosted route (U1)", () => {
     );
     await expect(screen.findByText("Hosted route ready")).resolves.toBeVisible();
     expect(screen.getByText("studio.compozy.run")).toBeInTheDocument();
+    // The computer accepts phones, but no store has the phone app yet.
+    expect(screen.queryByText("Get the CompozyOS app")).not.toBeInTheDocument();
+  });
+
+  it("explains remote access that did not start and links again when its keys are missing", async () => {
+    const user = userEvent.setup();
+    const message =
+      "The remote access keys of this computer are missing. Link this computer again.";
+    let enabled = true;
+    let links = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, init) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const path = new URL(request.url, window.location.origin).pathname;
+
+        if (path === "/api/remote/link") {
+          links += 1;
+          return jsonResponse({ computer_id: "cmp-linked", name: "Studio Mac", enabled: true });
+        }
+        if (path === "/api/remote") {
+          if (request.method === "PATCH") {
+            const body = (await request.json()) as { enabled?: boolean };
+            if (body.enabled) {
+              return jsonResponse({ code: "remote_keys_missing", error: message }, 409);
+            }
+            enabled = false;
+          }
+          return jsonResponse({
+            enabled,
+            computer_id: "cmp-studio",
+            require_device_approval: false,
+            ...(enabled ? { diagnosis: { code: "remote_keys_missing", message } } : {}),
+            cloud_route: { enabled: false, state: "off", hostname: null },
+            direct: { enabled: false },
+          });
+        }
+        if (path === "/api/remote/devices" || path === "/api/account/devices") {
+          return jsonResponse({ devices: [] });
+        }
+        if (path === "/api/account/approvals") return jsonResponse({ approvals: [] });
+        return jsonResponse({}, 404);
+      })
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ThisComputerHarness />
+      </QueryClientProvider>
+    );
+
+    await expect(screen.findByText(message)).resolves.toBeVisible();
+    const access = screen.getByRole("switch", { name: "Remote access" });
+    await user.click(access);
+    await waitFor(() => expect(access).not.toBeChecked());
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    await user.click(access);
+    await waitFor(() => expect(links).toBe(1));
+  });
+});
+
+describe("Phone app store links", () => {
+  it("links each store only after its listing is published", () => {
+    const { container, rerender } = render(<PhoneAppRow />);
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(
+      <PhoneAppRow
+        links={phoneAppLinks({ appStoreId: null, googlePlayPackage: "com.compozy.app" })}
+      />
+    );
+    const row = screen.getByRole("group", { name: "Get the CompozyOS app" });
+    expect(within(row).getAllByRole("link")).toHaveLength(1);
+    expect(within(row).getByRole("link", { name: "Google Play" })).toHaveAttribute(
+      "href",
+      "https://play.google.com/store/apps/details?id=com.compozy.app"
+    );
+
+    rerender(
+      <PhoneAppRow links={phoneAppLinks({ appStoreId: "1234567890", googlePlayPackage: null })} />
+    );
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "App Store" })).toHaveAttribute(
+      "href",
+      "https://apps.apple.com/app/id1234567890"
+    );
   });
 });

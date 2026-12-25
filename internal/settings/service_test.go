@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1809,12 +1810,43 @@ func TestUpdateSectionShell(t *testing.T) {
 		expected := desired
 		expected.Sessions.ScopeExplicit = true
 		expected.Sessions.Computers = compozyconfig.ShellSessionComputersSeparate
+		expected.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOnInline
 		expected.Sessions.ResolveGroupBy()
 		if !reflect.DeepEqual(loaded.Shell, expected) {
 			t.Fatalf("loaded Shell = %#v, want %#v", loaded.Shell, expected)
 		}
 		if strings.Contains(readFile(t, homePaths.ConfigFile), "computers =") {
 			t.Fatal("an omitted computer layout must stay out of config.toml")
+		}
+		if strings.Contains(readFile(t, homePaths.ConfigFile), "always_on =") {
+			t.Fatal("an omitted always-on placement must stay out of config.toml")
+		}
+	})
+
+	t.Run("Should persist an explicit always-on placement", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		desired := compozyconfig.ShellConfig{Sessions: compozyconfig.ShellSessionsConfig{
+			AlwaysOn:         compozyconfig.ShellSessionAlwaysOnDrawer,
+			AlwaysOnExplicit: true,
+		}}
+		result, err := service.UpdateSection(ctx, SectionUpdateRequest{Section: SectionShell, Shell: &desired})
+		if err != nil {
+			t.Fatalf("UpdateSection(shell) error = %v", err)
+		}
+		if result.Behavior != MutationBehaviorAppliedNow || !result.Applied || result.RestartRequired {
+			t.Fatalf("shell result = %#v, want live applied mutation", result)
+		}
+		loaded, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome(updated shell) error = %v", err)
+		}
+		if loaded.Shell.Sessions.AlwaysOn != compozyconfig.ShellSessionAlwaysOnDrawer ||
+			!loaded.Shell.Sessions.AlwaysOnExplicit {
+			t.Fatalf("stored sessions = %#v, want explicit drawer", loaded.Shell.Sessions)
 		}
 	})
 
@@ -1972,6 +2004,51 @@ func TestUpdateSectionShell(t *testing.T) {
 		}
 		if after := readFile(t, homePaths.ConfigFile); after != before {
 			t.Fatalf("config changed after font validation failure\nbefore:\n%s\nafter:\n%s", before, after)
+		}
+	})
+}
+
+// Invariant: a general save writes the agent limit and the deprecated keys only when it changes them,
+// because a written limits.max_concurrent_agents limits the agents.
+func TestUpdateSectionGeneralWritesOnlyChangedLimits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should write, keep out and remove the agent limit", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, "[http]\nhost = \"127.0.0.1\"\nport = 9001\n")
+		service := testService(t, homePaths, Dependencies{})
+		save := func(change func(*GeneralSettings)) string {
+			t.Helper()
+			envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionGeneral})
+			if err != nil {
+				t.Fatalf("GetSection(general) error = %v", err)
+			}
+			desired := envelope.General.Settings
+			change(&desired)
+			if _, err := service.UpdateSection(
+				t.Context(),
+				SectionUpdateRequest{Section: SectionGeneral, General: &desired},
+			); err != nil {
+				t.Fatalf("UpdateSection(general) error = %v", err)
+			}
+			return readFile(t, homePaths.ConfigFile)
+		}
+
+		contents := save(func(general *GeneralSettings) { general.HTTP.Port = 9002 })
+		for _, key := range []string{"max_concurrent_agents", "session.limits", "reload_timeouts"} {
+			if strings.Contains(contents, key) {
+				t.Fatalf("save of another field wrote %s:\n%s", key, contents)
+			}
+		}
+		contents = save(func(general *GeneralSettings) { general.Limits.MaxConcurrentAgents = 4 })
+		if !strings.Contains(contents, "max_concurrent_agents = 4") {
+			t.Fatalf("save did not write the agent limit:\n%s", contents)
+		}
+		contents = save(func(general *GeneralSettings) { general.Limits.MaxConcurrentAgents = 0 })
+		if strings.Contains(contents, "max_concurrent_agents") {
+			t.Fatalf("save of zero kept the agent limit:\n%s", contents)
 		}
 	})
 }
@@ -2277,9 +2354,17 @@ func TestClassifyMutationReturnsMatrixBehavior(t *testing.T) {
 			name: "restart required",
 			descriptor: MutationDescriptor{
 				Section:       SectionGeneral,
-				ChangedFields: []string{"defaults.agent"},
+				ChangedFields: []string{"http.port"},
 			},
 			want: MutationBehaviorRestartRequired,
+		},
+		{
+			name: "applied to new sessions",
+			descriptor: MutationDescriptor{
+				Section:       SectionPersona,
+				ChangedFields: []string{"defaults.agent"},
+			},
+			want: MutationBehaviorAppliedNow,
 		},
 		{
 			name: "action trigger",
@@ -4545,6 +4630,56 @@ func TestUpdateSectionTimezones(t *testing.T) {
 	})
 }
 
+// Invariant: a save of the Observability section writes a deprecated transcript key only when the client changes
+// it, and then the result tells that the key has no effect. Owning layer: settings section update service.
+func TestUpdateSectionObservabilityTranscriptsDeprecation(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		change      func(*compozyconfig.ObservabilityConfig)
+		wantWritten bool
+	}{
+		{
+			name:   "Should leave the transcript keys out of the file when another field changes",
+			change: func(cfg *compozyconfig.ObservabilityConfig) { cfg.RetentionDays = 21 },
+		},
+		{
+			name:        "Should write and report a transcript key that the client changes",
+			change:      func(cfg *compozyconfig.ObservabilityConfig) { cfg.Transcripts.Enabled = false },
+			wantWritten: true,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, "[observability]\nretention_days = 7\n")
+			service := testService(t, homePaths, Dependencies{})
+			cfg, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome() error = %v", err)
+			}
+			desired := cfg.Observability
+			tc.change(&desired)
+			result, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+				Section: SectionObservability, Observability: &desired,
+			})
+			if err != nil {
+				t.Fatalf("UpdateSection(observability) error = %v", err)
+			}
+			if got := slices.Contains(result.Warnings, observabilityTranscriptsWarning); got != tc.wantWritten {
+				t.Fatalf("warnings = %q, want the transcript deprecation = %t", result.Warnings, tc.wantWritten)
+			}
+			payload := readFile(t, homePaths.ConfigFile)
+			if got := strings.Contains(payload, "transcripts"); got != tc.wantWritten {
+				t.Fatalf("transcript keys written = %t, want %t:\n%s", got, tc.wantWritten, payload)
+			}
+		})
+	}
+}
+
 func TestUpdateSectionObservabilityPreservesOTelExportBlock(t *testing.T) {
 	t.Parallel()
 
@@ -6066,6 +6201,46 @@ func TestCollectionMutationsProviderAndHook(t *testing.T) {
 	if strings.Contains(configPayload, `name = "ship"`) {
 		t.Fatalf("hook declaration still present after delete:\n%s", configPayload)
 	}
+}
+
+// Invariant: saving a hook keeps each field that config.toml accepts, because the writer replaces the
+// complete declaration. A lost matcher field makes the hook run for more events.
+// Owner: settings hook persistence; canonical suite: service_test.go.
+func TestPutHookKeepsEachDeclaredField(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should store the loop matcher, the secret references and the metadata", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		want := hookspkg.HookDecl{
+			Name:      "claim-policy",
+			Event:     hookspkg.HookLoopExecutionPreClaim,
+			Mode:      hookspkg.HookModeSync,
+			Command:   "/bin/claim-policy",
+			Matcher:   hookspkg.HookMatcher{Autonomy: &hookspkg.AutonomyMatcher{LoopName: "release-*"}},
+			SecretEnv: map[string]string{"CLAIM_TOKEN": "vault:hooks/claims/token"},
+			Metadata:  map[string]string{"owner": "platform"},
+		}
+		if _, err := service.PutCollectionItem(t.Context(), CollectionItemPutRequest{
+			Collection: CollectionHooks, Name: want.Name, Hook: &want,
+		}); err != nil {
+			t.Fatalf("PutCollectionItem(hook) error = %v", err)
+		}
+		stored, err := service.ListCollection(t.Context(), CollectionRequest{Collection: CollectionHooks})
+		if err != nil {
+			t.Fatalf("ListCollection(hooks) error = %v", err)
+		}
+		got := findHookItem(t, stored.Hooks, want.Name).Declaration
+		if got.Matcher.Autonomy == nil || *got.Matcher.Autonomy != *want.Matcher.Autonomy {
+			t.Errorf("stored matcher = %#v, want the loop name", got.Matcher)
+		}
+		if !maps.Equal(got.SecretEnv, want.SecretEnv) || !maps.Equal(got.Metadata, want.Metadata) {
+			t.Errorf("stored secret_env = %v metadata = %v, want the saved values", got.SecretEnv, got.Metadata)
+		}
+	})
 }
 
 func TestProviderACPMethodMutationSemantics(t *testing.T) {

@@ -136,7 +136,7 @@ func (l *terminalLane) scheduleIdleCandidateLocked(actor terminalpkg.Actor) bool
 		return false
 	}
 	if len(l.idle) == 0 && l.assembly == nil {
-		l.outputTail = nil
+		l.resetOutputTailLocked()
 	}
 	l.idle = append(l.idle, idleCandidate{
 		command: scrubCommand(command), actor: actor, startedAt: l.service.now(),
@@ -177,7 +177,7 @@ func (l *terminalLane) observeRedactedInput(characters int, actor terminalpkg.Ac
 	}
 	marker := terminalpkg.RedactedInputMarker(characters)
 	if l.assembly == nil && len(l.idle) == 0 {
-		l.outputTail = nil
+		l.resetOutputTailLocked()
 		l.idle = append(l.idle, idleCandidate{
 			command: terminalpkg.RenderOutputSegment(marker), actor: actor, startedAt: l.service.now(),
 		})

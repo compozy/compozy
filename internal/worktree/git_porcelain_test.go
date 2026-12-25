@@ -81,6 +81,14 @@ func TestGitPorcelain(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read a branch without a commit as an empty head", func(t *testing.T) {
+		t.Parallel()
+		got, err := ParseStatusV2([]byte("# branch.oid (initial)\x00# branch.head main\x00? new.txt\x00"))
+		if err != nil || got.HeadSHA != "" || got.Branch != "main" || got.DirtyFiles != 1 {
+			t.Fatalf("ParseStatusV2(unborn) = (%#v, %v), want main without a head commit", got, err)
+		}
+	})
+
 	t.Run("Should preserve a gone upstream with unknown counts", func(t *testing.T) {
 		t.Parallel()
 		got, err := ParseStatusV2([]byte("# branch.oid abc\x00# branch.head main\x00# branch.upstream origin/main\x00"))

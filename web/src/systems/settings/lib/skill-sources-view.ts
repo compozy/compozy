@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { SettingsSkillSource, SettingsSkillSourceRoot } from "../types";
 
 /**
@@ -59,14 +61,22 @@ export interface SkillSourceView {
   roots: SkillSourceRootView[];
 }
 
-const SKIP_SENTENCES: Record<string, string> = {
-  dangling: "its shortcut points to a folder that no longer exists",
-  escape: "points outside this source, so it isn't loaded",
-  cycle: "its shortcut points back at itself",
-};
+const SKIP_SENTENCES = (locale: Locale): Record<string, string> => ({
+  get dangling() {
+    return m.settings_forms_its_shortcut_points_to_a_folder_that_no({}, { locale });
+  },
+  get escape() {
+    return m.settings_forms_points_outside_this_source_so_it_isnt_loaded({}, { locale });
+  },
+  get cycle() {
+    return m.settings_forms_its_shortcut_points_back_at_itself({}, { locale });
+  },
+});
 
-export function skillCountLabel(count: number): string {
-  return count === 1 ? "1 skill" : `${count} skills`;
+export function skillCountLabel(count: number, locale: Locale = getLocale()): string {
+  return count === 1
+    ? m.settings_forms_1_skill({}, { locale })
+    : m.settings_forms_count_skills({ count }, { locale });
 }
 
 function rootState(root: SettingsSkillSourceRoot): SkillSourceRootState {
@@ -75,7 +85,10 @@ function rootState(root: SettingsSkillSourceRoot): SkillSourceRootState {
   return "measured";
 }
 
-function rootCountLabel(root: SettingsSkillSourceRoot): string | null {
+function rootCountLabel(
+  root: SettingsSkillSourceRoot,
+  locale: Locale = getLocale()
+): string | null {
   if (!root.exists || !root.readable) return null;
   const skills = root.skill_count;
   if (typeof skills !== "number") return null;
@@ -83,26 +96,41 @@ function rootCountLabel(root: SettingsSkillSourceRoot): string | null {
   // A truncated root explains its own gap in the state sentence, so the count
   // stays the plain effective number rather than repeating "found vs usable".
   if (!root.truncated && typeof scanned === "number" && scanned !== skills) {
-    return `${scanned} found · ${skills} usable`;
+    return m.settings_forms_scanned_found_skills_usable({ scanned, skills }, { locale });
   }
-  return skillCountLabel(skills);
+  return skillCountLabel(skills, locale);
 }
 
-function rootStateLabel(root: SettingsSkillSourceRoot, state: SkillSourceRootState): string | null {
-  if (state === "absent") return "no folder yet";
-  if (state === "unreadable") return "can't read this folder";
+function rootStateLabel(
+  root: SettingsSkillSourceRoot,
+  state: SkillSourceRootState,
+  locale: Locale = getLocale()
+): string | null {
+  if (state === "absent") return m.settings_forms_no_folder_yet({}, { locale });
+  if (state === "unreadable") return m.settings_forms_cant_read_this_folder({}, { locale });
   if (!root.truncated) return null;
   const scanned = root.scanned_count;
   return typeof scanned === "number"
-    ? `large folder — first ${scanned} scanned`
-    : "large folder — scanned in part";
+    ? m.settings_forms_large_folder_first_scanned_scanned({ scanned }, { locale })
+    : m.settings_forms_large_folder_scanned_in_part({}, { locale });
 }
 
-function verificationLabel(root: SettingsSkillSourceRoot): string | null {
+function verificationLabel(
+  root: SettingsSkillSourceRoot,
+  locale: Locale = getLocale()
+): string | null {
   const { blocked, warned } = root.verification;
   if (blocked === 0 && warned === 0) return null;
-  const warnPart = warned === 0 ? "no warnings" : warned === 1 ? "1 warning" : `${warned} warnings`;
-  const blockPart = blocked === 0 ? "nothing blocked" : `${blocked} blocked`;
+  const warnPart =
+    warned === 0
+      ? m.settings_forms_no_warnings({}, { locale })
+      : warned === 1
+        ? m.settings_forms_1_warning({}, { locale })
+        : m.settings_forms_warned_warnings({ warned }, { locale });
+  const blockPart =
+    blocked === 0
+      ? m.settings_forms_nothing_blocked({}, { locale })
+      : m.settings_forms_blocked_blocked({ blocked }, { locale });
   return `${warnPart} · ${blockPart}`;
 }
 
@@ -112,32 +140,33 @@ function baseName(path: string): string {
   return index === -1 ? trimmed : trimmed.slice(index + 1);
 }
 
-function diagnosticsSummary(root: SettingsSkillSourceRoot): string {
+function diagnosticsSummary(root: SettingsSkillSourceRoot, locale: Locale = getLocale()): string {
   const scanned = root.scanned_count;
   const skills = root.skill_count;
   if (typeof scanned === "number" && typeof skills === "number" && scanned !== skills) {
-    return `Why only ${skills} of ${scanned}?`;
+    return m.settings_forms_why_only_skills_of_scanned({ skills, scanned }, { locale });
   }
-  return "Scan details";
+  return m.settings_forms_scan_details({}, { locale });
 }
 
 function rootDiagnostics(
   root: SettingsSkillSourceRoot,
-  labelByRootId: ReadonlyMap<string, string>
+  labelByRootId: ReadonlyMap<string, string>,
+  locale: Locale = getLocale()
 ): SkillSourceDiagnosticsView | null {
   const skipped = root.skipped_links.map(link => ({
     name: baseName(link.path),
     path: link.path,
-    sentence: SKIP_SENTENCES[link.reason] ?? link.reason,
+    sentence: SKIP_SENTENCES(locale)[link.reason] ?? link.reason,
   }));
   const collisions = root.collisions.map(collision => ({
     name: collision.name,
     winner: labelByRootId.get(collision.winner_root_id) ?? collision.winner_root_id,
     qualifiedForm: collision.qualified_form,
   }));
-  const verification = verificationLabel(root);
+  const verification = verificationLabel(root, locale);
   if (skipped.length === 0 && collisions.length === 0 && verification === null) return null;
-  return { summary: diagnosticsSummary(root), skipped, collisions, verification };
+  return { summary: diagnosticsSummary(root, locale), skipped, collisions, verification };
 }
 
 /** Maps every reported root id to the label of the source that owns it. */
@@ -154,7 +183,8 @@ export function sourceLabelByRootId(
 export function toSkillSourceView(
   source: SettingsSkillSource,
   labelByRootId: ReadonlyMap<string, string>,
-  measurementsAvailable = true
+  measurementsAvailable = true,
+  locale: Locale = getLocale()
 ): SkillSourceView {
   const roots = source.roots.map(root => {
     if (!measurementsAvailable) {
@@ -173,10 +203,10 @@ export function toSkillSourceView(
       rootId: root.root_id,
       path: root.path,
       state,
-      stateLabel: rootStateLabel(root, state),
-      countLabel: rootCountLabel(root),
+      stateLabel: rootStateLabel(root, state, locale),
+      countLabel: rootCountLabel(root, locale),
       truncated: state === "measured" && root.truncated,
-      diagnostics: state === "measured" ? rootDiagnostics(root, labelByRootId) : null,
+      diagnostics: state === "measured" ? rootDiagnostics(root, labelByRootId, locale) : null,
     };
   });
   const counted = measurementsAvailable
@@ -193,7 +223,7 @@ export function toSkillSourceView(
     alwaysOn: source.always_on,
     isCustom: source.kind === "custom",
     path: source.path ?? null,
-    totalLabel: counted.length > 0 ? skillCountLabel(total) : null,
+    totalLabel: counted.length > 0 ? skillCountLabel(total, locale) : null,
     hasUnreadableRoot: roots.some(root => root.state === "unreadable"),
     hasTruncatedRoot: roots.some(root => root.truncated),
     roots,
@@ -211,11 +241,12 @@ export interface SkillSourceGroups {
  */
 export function groupSkillSources(
   sources: readonly SettingsSkillSource[],
-  measurementsAvailable = true
+  measurementsAvailable = true,
+  locale: Locale = getLocale()
 ): SkillSourceGroups {
   const labelByRootId = sourceLabelByRootId(sources);
   const views = sources.map(source =>
-    toSkillSourceView(source, labelByRootId, measurementsAvailable)
+    toSkillSourceView(source, labelByRootId, measurementsAvailable, locale)
   );
   return {
     presets: views.filter(view => !view.isCustom),

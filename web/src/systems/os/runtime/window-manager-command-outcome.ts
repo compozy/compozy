@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { WindowManagerApiError } from "../adapters/window-manager-api";
 import type {
   WindowManagerCommandInput,
@@ -20,28 +22,56 @@ import { windowManagerStore, type WindowManagerBinding } from "../stores/window-
  * Plain-language notices for daemon refusals that arrive as a bare error code.
  * The daemon speaks in codes; the shell's status pill speaks to a person.
  */
-const REFUSAL_NOTICES: Readonly<Record<string, string>> = {
-  window_manager_revision_conflict: "Layout changed elsewhere. Refreshed.",
-  window_manager_invalid_command: "That arrangement isn't possible here.",
-  window_manager_invalid_topology: "That arrangement isn't possible here.",
-  window_manager_window_pinned: "Unpin the window first.",
-  window_manager_final_desktop: "The last desktop stays.",
-  window_manager_history_boundary: "Nothing left to undo or redo.",
-  window_manager_unavailable: "The saved window layout is unavailable.",
-  window_manager_slow_consumer: "The live layout fell behind. Reconnecting.",
-};
-const GENERIC_REFUSAL_NOTICE = "Couldn't change the window layout.";
+const REFUSAL_NOTICES = (locale: Locale): Readonly<Record<string, string>> => ({
+  get window_manager_revision_conflict() {
+    return m.shell_commands_layout_changed_elsewhere_refreshed({}, { locale });
+  },
+  get window_manager_invalid_command() {
+    return m.shell_commands_that_arrangement_isnt_possible_here({}, { locale });
+  },
+  get window_manager_invalid_topology() {
+    return m.shell_commands_that_arrangement_isnt_possible_here({}, { locale });
+  },
+  get window_manager_window_pinned() {
+    return m.shell_commands_unpin_the_window_first({}, { locale });
+  },
+  get window_manager_final_desktop() {
+    return m.shell_commands_the_last_desktop_stays({}, { locale });
+  },
+  get window_manager_history_boundary() {
+    return m.shell_commands_nothing_left_to_undo_or_redo({}, { locale });
+  },
+  get window_manager_unavailable() {
+    return m.shell_commands_the_saved_window_layout_is_unavailable({}, { locale });
+  },
+  get window_manager_slow_consumer() {
+    return m.shell_commands_the_live_layout_fell_behind_reconnecting({}, { locale });
+  },
+});
 
-function commandDiagnostic(error: unknown): WindowManagerDiagnosticPayload {
+function commandDiagnostic(
+  error: unknown,
+  locale: Locale = getLocale()
+): WindowManagerDiagnosticPayload {
   if (error instanceof WindowManagerApiError && error.payload?.diagnostics[0]) {
     return error.payload.diagnostics[0];
   }
   if (error instanceof WindowManagerApiError) {
     const code = error.payload?.code ?? "command_failed";
-    return { code, path: null, message: REFUSAL_NOTICES[code] ?? GENERIC_REFUSAL_NOTICE };
+    return {
+      code,
+      path: null,
+      message:
+        REFUSAL_NOTICES(locale)[code] ??
+        m.shell_commands_couldnt_change_the_window_layout({}, { locale }),
+    };
   }
   // Transport errors carry engineer text; the status pill only speaks plain language.
-  return { code: "command_failed", path: null, message: GENERIC_REFUSAL_NOTICE };
+  return {
+    code: "command_failed",
+    path: null,
+    message: m.shell_commands_couldnt_change_the_window_layout({}, { locale }),
+  };
 }
 
 /** Reports a command the daemon applied, carrying its first advisory if any. */
@@ -78,9 +108,10 @@ export function reportCommandRefused(
   requestId: string,
   error: unknown,
   expectedRevision: number,
-  binding: WindowManagerBinding
+  binding: WindowManagerBinding,
+  locale: Locale = getLocale()
 ): void {
-  const diagnostic = commandDiagnostic(error);
+  const diagnostic = commandDiagnostic(error, locale);
   const storeDiagnostic = {
     code: diagnostic.code,
     message: diagnostic.message,
@@ -111,11 +142,14 @@ export function reportCommandRefused(
 }
 
 /** States that this browser cannot command windows until it reconnects. */
-export function reportClientUnavailable(): void {
+export function reportClientUnavailable(locale: Locale = getLocale()): void {
   windowManagerStore.trigger.diagnosticReported({
     diagnostic: {
       code: "client_unavailable",
-      message: "Window commands are unavailable until this browser reconnects.",
+      message: m.shell_commands_window_commands_are_unavailable_until_this_browser_reconnects(
+        {},
+        { locale }
+      ),
       severity: "warning",
       field: null,
     },

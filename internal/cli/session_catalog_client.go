@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 
 // SessionListQuery captures the CLI filters for one session catalog page.
 type SessionListQuery struct {
+	Labels           *store.LabelQuery
 	Facets           *store.SessionListFacets
 	WorkspaceIDs     []string
 	IncludeAncestors bool
@@ -46,6 +46,7 @@ type SessionListQuery struct {
 
 // SessionListPage is the counted catalog required by CLI list output.
 type SessionListPage struct {
+	labelResponse    *contract.SessionCatalogResponse
 	Sessions         []SessionRecord                   `json:"sessions"`
 	Ancestors        []SessionRecord                   `json:"ancestors,omitempty"`
 	Page             contract.CountedCursorPagePayload `json:"page"`
@@ -54,14 +55,31 @@ type SessionListPage struct {
 }
 
 func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery) (SessionListPage, error) {
+	if query.Labels.Enabled() && c.target.computerID != "" && !profileQueryValues(ctx, nil).Has("all_profiles") {
+		catalog, err := c.labelCatalog(ctx, false, 0, "")
+		if err != nil {
+			return SessionListPage{}, err
+		}
+		if catalog.Revision == "" {
+			return SessionListPage{}, cliErrorf("cli: remote label catalog omitted revision")
+		}
+	}
 	var response contract.SessionCatalogResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions", sessionListValues(query), nil, &response); err != nil {
 		return SessionListPage{}, err
 	}
 	if response.Page.Total == nil {
-		return SessionListPage{}, fmt.Errorf("cli: counted session catalog omitted total")
+		return SessionListPage{}, cliErrorf("cli: counted session catalog omitted total")
+	}
+	var labels *contract.SessionCatalogResponse
+	if query.Labels.Enabled() {
+		if err := checkLabelPage(query, &response); err != nil {
+			return SessionListPage{}, err
+		}
+		labels = &response
 	}
 	return SessionListPage{
+		labelResponse:    labels,
 		Sessions:         response.Sessions,
 		Ancestors:        response.Ancestors,
 		computerID:       c.target.computerID,
@@ -103,13 +121,19 @@ func (c *daemonClient) getSession(ctx context.Context, id string, query url.Valu
 }
 
 func (c *daemonClient) sessionScopedPath(ctx context.Context, id string, suffix string) (string, error) {
+	return c.sessionPathInWorkspace(ctx, "", id, suffix)
+}
+
+func (c *daemonClient) sessionPathInWorkspace(ctx context.Context, workspaceRef, id, suffix string) (string, error) {
 	sessionID, err := requirePathValue("session_id", id)
 	if err != nil {
 		return "", err
 	}
-	workspaceRef, err := c.sessionWorkspaceRef(ctx, sessionID)
-	if err != nil {
-		return "", err
+	if workspaceRef == "" {
+		workspaceRef, err = c.sessionWorkspaceRef(ctx, sessionID)
+		if err != nil {
+			return "", err
+		}
 	}
 	return "/api/workspaces/" + url.PathEscape(workspaceRef) + "/sessions/" +
 		url.PathEscape(sessionID) + suffix, nil
@@ -118,7 +142,7 @@ func (c *daemonClient) sessionScopedPath(ctx context.Context, id string, suffix 
 func (c *daemonClient) sessionWorkspaceRef(ctx context.Context, sessionID string) (string, error) {
 	record, err := c.GetSessionForRouting(ctx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve session %q workspace: %w", sessionID, err)
+		return "", wrapCLIError("cli: resolve session %q workspace", err, sessionID)
 	}
 	workspaceID := strings.TrimSpace(record.WorkspaceID)
 	if workspaceID == "" {
@@ -131,6 +155,7 @@ func (c *daemonClient) sessionWorkspaceRef(ctx context.Context, sessionID string
 func sessionListValues(query SessionListQuery) url.Values {
 	values := url.Values{}
 	appendSessionBoardValues(values, query)
+	appendLabelValues(values, query.Labels)
 	appendSessionListFacetValues(values, &query)
 	if query.Subagents != "" {
 		values.Set("subagents", query.Subagents)

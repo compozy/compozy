@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { TerminalEmulatorQueue } from "./terminal-emulator-queue";
 import { TerminalGapBuffer } from "./terminal-gap-buffer";
 import { renderTerminalRedactedInput } from "./terminal-wire";
@@ -28,7 +29,9 @@ export class TerminalRedactedInputConsumer {
 
   consume(frame: TerminalRedactedInputFrame): void {
     this.options.onTrustedFrame(frame);
-    const rendered = terminalTextEncoder.encode(renderTerminalRedactedInput(frame.characters));
+    const rendered = terminalTextEncoder.encode(
+      renderTerminalRedactedInput(frame.characters, getLocale())
+    );
     const end = frame.seq + 1n;
     const replayTarget = this.options.replayTarget();
     const discarding = this.options.discardReplay() && replayTarget !== null;

@@ -26,6 +26,19 @@ type projectionSQLResolver struct {
 	db projectionDB
 }
 
+func (r projectionSQLResolver) ReplySourceEntryIdentity(
+	ctx context.Context, id string,
+) (transcript.EntryIdentity, bool, error) {
+	key, err := sqlcgen.New(r.db).GetReplySourceEntryKey(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return transcript.EntryIdentity{}, false, nil
+	}
+	if err != nil {
+		return transcript.EntryIdentity{}, false, fmt.Errorf("store: query reply source entry: %w", err)
+	}
+	return r.EntryIdentity(ctx, key)
+}
+
 func (r projectionSQLResolver) ComponentClaimEntryIdentity(
 	ctx context.Context, blockID string,
 ) (transcript.EntryIdentity, bool, error) {
@@ -136,7 +149,7 @@ func optionalProjectionIdentity(
 func loadProjectionState(ctx context.Context, db projectionDB) (transcript.ProjectionState, error) {
 	row, err := sqlcgen.New(db).GetTranscriptProjectionState(ctx)
 	if err != nil {
-		return transcript.ProjectionState{}, fmt.Errorf("%w: load state: %v", transcript.ErrProjectionCorrupt, err)
+		return transcript.ProjectionState{}, projectionReadError("load state", err)
 	}
 	return checkedProjectionState(row.ProjectionVersion, row.Generation, row.ActiveEntryKey)
 }
@@ -145,17 +158,22 @@ func loadProjectionState(ctx context.Context, db projectionDB) (transcript.Proje
 func loadTranscriptWriteHead(ctx context.Context, db projectionDB) (transcript.ProjectionState, int64, error) {
 	row, err := sqlcgen.New(db).GetTranscriptWriteHead(ctx)
 	if err != nil {
-		return transcript.ProjectionState{}, 0, fmt.Errorf(
-			"%w: load transcript write head: %w",
-			transcript.ErrProjectionCorrupt,
-			err,
-		)
+		return transcript.ProjectionState{}, 0, projectionReadError("load transcript write head", err)
 	}
 	state, err := checkedProjectionState(row.ProjectionVersion, row.Generation, row.ActiveEntryKey)
 	if err != nil {
 		return transcript.ProjectionState{}, 0, err
 	}
 	return state, row.LastSequence + 1, nil
+}
+
+// projectionReadError reports a damaged projection only for a missing state row. A canceled or busy read says nothing
+// about the stored transcript.
+func projectionReadError(operation string, err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: %s: %w", transcript.ErrProjectionCorrupt, operation, err)
+	}
+	return fmt.Errorf("transcript projection: %s: %w", operation, err)
 }
 
 func checkedProjectionState(version, generation int64, active string) (transcript.ProjectionState, error) {
@@ -198,6 +216,14 @@ func persistProjectionEntry(
 		return err
 	}
 	queries := sqlcgen.New(db)
+	if identity.Kind == transcript.EntryKindAssistant {
+		var contents contentEncoder
+		stored, err := contents.encodeProjection(ctx, queries, params.MessageJson.String, messageToolLiteral)
+		if err != nil {
+			return err
+		}
+		params.MessageJson.String, params.ContentEncoding = stored.text, stored.encoding
+	}
 	if err := queries.UpsertTranscriptEntry(ctx, params); err != nil {
 		return fmt.Errorf("store: upsert transcript entry %q: %w", identity.Key, err)
 	}
@@ -304,6 +330,13 @@ func allocateProjectionMessageID(
 		if err != nil {
 			return "", fmt.Errorf("store: test transcript message id %q: %w", candidate, err)
 		}
+		// A new batch cannot reuse the shadow refs of a discarded message.
+		if count == 0 && reserved != nil {
+			count, err = sqlcgen.New(db).CountRewoundCheckpointIDs(ctx, candidate)
+			if err != nil {
+				return "", fmt.Errorf("store: read reserved checkpoint id: %w", err)
+			}
+		}
 		if count == 0 {
 			return candidate, nil
 		}
@@ -316,11 +349,13 @@ func loadAssignedEvents(
 	sessionID string,
 	entryKey string,
 ) (events []store.SessionEvent, err error) {
-	rows, err := sqlcgen.New(db).ListEventsForTranscriptEntry(ctx, entryKey)
+	queries := sqlcgen.New(db)
+	rows, err := queries.ListEventsForTranscriptEntry(ctx, entryKey)
 	if err != nil {
 		return nil, fmt.Errorf("store: query events for transcript entry %q: %w", entryKey, err)
 	}
 	events = make([]store.SessionEvent, 0, len(rows))
+	var referenced referencedSequences
 	for _, row := range rows {
 		event, scanErr := sessionEventFromSQLC(
 			row.ID,
@@ -336,7 +371,13 @@ func loadAssignedEvents(
 		if scanErr != nil {
 			return nil, scanErr
 		}
+		if err := referenced.add(row.Sequence, row.ContentEncoding); err != nil {
+			return nil, err
+		}
 		events = append(events, event)
+	}
+	if err := referenced.hydrate(ctx, queries, events); err != nil {
+		return nil, err
 	}
 	return events, nil
 }

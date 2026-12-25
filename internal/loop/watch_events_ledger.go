@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/hooks"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
@@ -26,6 +27,8 @@ type WatchEventsQuery struct {
 	Streams     map[string]int64
 	Kinds       []string
 	Limit       int
+	// Since excludes older rows from ReadMatches. A zero value reads the complete stream.
+	Since time.Time
 }
 
 // ParkedWatchEventSubscription is one dormant watch-events node recovered from
@@ -42,6 +45,9 @@ type ParkedWatchEventSubscription struct {
 	Cursors       map[string]int64
 	Contracts     map[hooks.HookEvent]WatchEventsContract
 	Wait          *ParkedNodeWaitEvent
+	// Broken is the reason that the stored row cannot be read. Only the identity fields are set then,
+	// so one broken run does not hide the subscriptions of other runs.
+	Broken error
 }
 
 // ParkedNodeWaitEvent addresses one event-backed wait through the shared watch-events index.

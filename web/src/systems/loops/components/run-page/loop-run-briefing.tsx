@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { ArrowDown, Search } from "@compozy/ui/icons";
@@ -78,6 +80,8 @@ export function LoopRunBriefing({
   className,
   ...props
 }: LoopRunBriefingProps) {
+  const locale = useLocale();
+
   const reduced = useReducedMotionConfig() === true;
   const action = briefing.action;
   const handleAction =
@@ -101,7 +105,9 @@ export function LoopRunBriefing({
               {outcome.outcome.label}
             </Pill>
             {outcome.outcome.actorLabel ? (
-              <span className="text-form-hint text-subtle">by {outcome.outcome.actorLabel}</span>
+              <span className="text-form-hint text-subtle">
+                {m.loops_by({}, { locale })} {outcome.outcome.actorLabel}
+              </span>
             ) : null}
             {/* Who stopped it is half the answer; when they stopped it is the
                 other half, and a cancellation without a time is a fact nobody

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { FilesIcon } from "@compozy/ui/icons";
 
 import { Disclosure, Eyebrow } from "@compozy/ui";
@@ -18,6 +20,8 @@ interface WorktreeScopeBlockProps {
  * that list, the block says so instead of implying it is complete.
  */
 export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
+  const locale = useLocale();
+
   const total = commitScopeTotal(scope);
   const untracked = scope.untracked_files ?? [];
 
@@ -32,7 +36,7 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
         data-slot="worktree-scope-head"
       >
         <FilesIcon aria-hidden="true" />
-        Changed files
+        {m.workspace_changed_files({}, { locale })}
         <span className="text-form-label text-muted-foreground">{total}</span>
         <span className="ms-auto">
           <WorktreeDirtySignal deletions={scope.deletions} dirty insertions={scope.insertions} />
@@ -43,7 +47,7 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
           defaultOpen
           label={
             <>
-              <Eyebrow>Untracked additions</Eyebrow>
+              <Eyebrow>{m.workspace_untracked_additions({}, { locale })}</Eyebrow>
               <span className="ms-auto text-form-hint text-muted-foreground tabular-nums">
                 {scope.untracked_total}
               </span>
@@ -74,7 +78,11 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
           className="border-t border-line-soft px-3 py-2 text-form-hint text-muted-foreground tabular-nums"
           data-slot="worktree-scope-truncation"
         >
-          Showing {untracked.length} of {scope.untracked_total} untracked additions.
+          {m.workspace_showing({}, { locale })}
+          {untracked.length}
+          {m.workspace_of({}, { locale })}
+          {scope.untracked_total}
+          {m.workspace_untracked_additions_9({}, { locale })}
         </p>
       ) : null}
     </section>

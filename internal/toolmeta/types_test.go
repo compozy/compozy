@@ -19,6 +19,71 @@ func TestValidateDescriptorMetadata(t *testing.T) {
 		wantError    string
 	}{
 		{
+			name:         "Should accept auto preview hint",
+			friendlyVerb: "List records",
+			preview:      "auto",
+		},
+		{
+			name:         "Should accept none preview hint",
+			friendlyVerb: "List records",
+			preview:      "none",
+		},
+		{
+			name:         "Should accept command preview hint",
+			friendlyVerb: "List records",
+			preview:      "command",
+		},
+		{
+			name:         "Should accept path preview hint",
+			friendlyVerb: "List records",
+			preview:      "path",
+		},
+		{
+			name:         "Should accept delegate preview hint",
+			friendlyVerb: "List records",
+			preview:      "delegate",
+		},
+		{
+			name:         "Should accept query preview hint",
+			friendlyVerb: "List records",
+			preview:      "query",
+		},
+		{
+			name:         "Should accept arg:status preview hint",
+			friendlyVerb: "List records",
+			preview:      "arg:status",
+		},
+		{
+			name:         "Should reject dotted preview hint",
+			friendlyVerb: "List records",
+			preview:      "input.field",
+			wantError:    "preview must be a supported declarative hint",
+		},
+		{
+			name:         "Should reject unsupported url preview hint",
+			friendlyVerb: "List records",
+			preview:      "url",
+			wantError:    "preview must be a supported declarative hint",
+		},
+		{
+			name:         "Should reject sensitive arg:password preview hint",
+			friendlyVerb: "List records",
+			preview:      "arg:password",
+			wantError:    "preview must be a supported declarative hint",
+		},
+		{
+			name:         "Should reject overlong arg preview hint",
+			friendlyVerb: "List records",
+			preview:      "arg:" + strings.Repeat("x", 65),
+			wantError:    "preview must be a supported declarative hint",
+		},
+		{
+			name:         "Should reject multiline arg preview hint",
+			friendlyVerb: "List records",
+			preview:      "arg:multi\nline",
+			wantError:    "preview must be a supported declarative hint",
+		},
+		{
 			name:         "Should accept bounded metadata with a supported hint",
 			friendlyVerb: "Looking up",
 			preview:      "query",

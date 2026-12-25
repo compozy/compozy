@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	mcppkg "github.com/compozy/compozy/internal/mcp"
@@ -37,11 +36,12 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 	var sessionID string
 	var bindNonce string
 	var toolListThreshold int
-	var deferBuiltins bool
+	var catalog bool
 	cmd := &cobra.Command{
 		Use:    toolMCPKey,
 		Short:  "Serve session-bound CompozyOS tools over MCP stdio",
 		Hidden: true,
+		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sessionID = strings.TrimSpace(sessionID)
 			if sessionID == "" {
@@ -51,20 +51,20 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 			if bindNonce == "" {
 				return mcppkg.ErrHostedNonceRequired
 			}
-			runtime, err := loadRuntimeContext(deps)
+			runtime, err := loadClientRuntimeContext(deps)
 			if err != nil {
 				return err
 			}
 			if err := deps.ensureHome(runtime.HomePaths); err != nil {
-				return fmt.Errorf("cli: ensure CompozyOS home: %w", err)
+				return wrapCLIError("cli: ensure CompozyOS home", err)
 			}
-			client, err := deps.newClient(runtime.Target)
+			client, err := newClientForTarget(deps, runtime.Target)
 			if err != nil {
 				return err
 			}
 			hostedClient, ok := client.(mcppkg.HostedProxyClient)
 			if !ok {
-				return errors.New("cli: daemon client does not support hosted MCP")
+				return cliErrorf("cli: daemon client does not support hosted MCP")
 			}
 			return mcppkg.RunHostedProxy(cmd.Context(), hostedClient, mcppkg.HostedProxyOptions{
 				SessionID:         sessionID,
@@ -74,7 +74,9 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 				Stderr:            os.Stderr,
 				Version:           version.Current().Version,
 				ToolListThreshold: toolListThreshold,
-				DeferBuiltins:     deferBuiltins,
+				Catalog:           catalog,
+				// One bridge runs for each session, so its idle memory multiplies.
+				TrimMemory: debug.FreeOSMemory,
 			})
 		},
 	}
@@ -82,7 +84,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&bindNonce, "bind-nonce", "", "Hosted MCP bind nonce")
 	flagName := strings.TrimPrefix(toolmeta.HostedToolListThresholdFlag, "--")
 	cmd.Flags().IntVar(&toolListThreshold, flagName, 0, "MCP tools listed per server before deferral")
-	deferFlagName := strings.TrimPrefix(toolmeta.HostedDeferBuiltinsFlag, "--")
-	cmd.Flags().BoolVar(&deferBuiltins, deferFlagName, false, "Defer non-core builtin tools behind tool search")
+	catalogFlagName := strings.TrimPrefix(toolmeta.HostedCatalogFlag, "--")
+	cmd.Flags().BoolVar(&catalog, catalogFlagName, false, "List core tools and route other calls by tool ID")
 	return cmd
 }

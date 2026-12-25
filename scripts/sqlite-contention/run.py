@@ -226,7 +226,7 @@ def main():
         raise RuntimeError(f"fixture lacks representative retention work: {retention_rows} rows")
     baseline_view = run(args.baseline, fixture, "inspect", args.output, "baseline-observe")
     copy_fixture(fixture, upgraded)
-    head_view = run(args.head, upgraded, "inspect", args.output, "head-upgrade")
+    head_view = run(args.head, upgraded, "upgrade", args.output, "head-upgrade")
     after = inspect_data(upgraded)
     save(args.output / "upgrade-after.json", after)
     for key in ("all_columns", "sha256", "rows", "max_seq", "high_water"):

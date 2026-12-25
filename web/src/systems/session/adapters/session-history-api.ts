@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClient, apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -29,9 +31,18 @@ export async function fetchSessionRecap(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session recap "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_recap_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch session recap "${id}"`).recap;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_recap_id({ id }, { locale: getLocale() })
+  ).recap;
 }
 
 export async function fetchSessionUsage(
@@ -48,9 +59,18 @@ export async function fetchSessionUsage(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session usage "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_usage_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch session usage "${id}"`).usage;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_usage_id({ id }, { locale: getLocale() })
+  ).usage;
 }
 
 export async function fetchSessionEvents(
@@ -70,9 +90,18 @@ export async function fetchSessionEvents(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session events "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_events_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch session events "${id}"`).events;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_events_id({ id }, { locale: getLocale() })
+  ).events;
 }
 
 export async function fetchSessionHistory(
@@ -88,9 +117,18 @@ export async function fetchSessionHistory(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session history "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_history_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch session history "${id}"`).history;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_history_id({ id }, { locale: getLocale() })
+  ).history;
 }
 
 export async function fetchSessionUsageTurns(
@@ -107,6 +145,15 @@ export async function fetchSessionUsageTurns(
     }
   );
   if (apiRequestFailed(response, error))
-    throwSessionRequestError(response, error, `Failed to fetch session usage turns "${id}"`, id);
-  return requireResponseData(data, response, `Failed to fetch session usage turns "${id}"`);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_usage_turns_id({ id }, { locale: getLocale() }),
+      id
+    );
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_usage_turns_id({ id }, { locale: getLocale() })
+  );
 }

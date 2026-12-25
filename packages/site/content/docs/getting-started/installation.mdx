@@ -90,11 +90,15 @@ Use the verified installer for a standalone install on macOS or Linux:
 curl -fsSL https://compozy.com/install.sh | sh
 ```
 
-The installer pins the latest published release (currently <CurrentReleaseTag />), downloads a pinned
+The installer pins the latest stable release (currently <CurrentReleaseTag />), downloads a pinned
 temporary cosign verifier when `cosign` is not already on `PATH`, downloads the matching GitHub
 release archive, verifies `checksums.txt` against `checksums.txt.sigstore.json`, verifies the
 archive checksum, installs `compozy`, runs `compozy version`, and opens `compozy install` when an
 interactive terminal is available.
+
+If the target directory has a newer `compozy` than the default release, the installer stops and changes
+nothing. Pass `--version` to install the older release. Before you do that, read
+[Update and roll back](/docs/operations/upgrade-and-rollback).
 
 Use flags when you need a pinned or scripted install:
 
@@ -132,6 +136,28 @@ npm install -g @compozy/cli
 Tagged releases publish archive checksums, `checksums.txt.sigstore.json`, SBOMs, and Linux `.deb`
 and `.rpm` packages. Download the package for your architecture from the GitHub release, verify it
 against `checksums.txt`, then install it with your distribution package manager.
+
+CompozyOS has no package repository, so `apt upgrade` and `dnf upgrade` do not find new releases. To
+update, run `compozy update`. It shows the command that installs the package of the new release.
+
+### Option 5: Windows archive
+
+On Windows, the [desktop app](/docs/getting-started/desktop-app#install-on-windows) is the recommended installation. It
+contains the command. To install only the command on an x64 computer:
+
+1. Download `compozy_windows_x86_64.zip` and `checksums.txt` from the
+   [GitHub release](https://github.com/compozy/compozy/releases/latest).
+2. In PowerShell, compare the hash of the archive with its line in `checksums.txt`. The two hashes must be the same:
+
+   ```powershell
+   (Get-FileHash .\compozy_windows_x86_64.zip -Algorithm SHA256).Hash
+   Select-String compozy_windows_x86_64.zip .\checksums.txt
+   ```
+
+3. Extract the archive into a directory of your user, for example `%LocalAppData%\Programs\compozy`.
+4. Add that directory to your user `Path` in **Edit environment variables for your account**.
+
+To install a new release, run `compozy daemon stop` and replace `compozy.exe`.
 
 ### Build from source
 
@@ -196,11 +222,20 @@ bounded repair. Pass `--workspace <id|name|path>` only to override the inferred 
 `compozy update` installs the latest stable release. An install still on a v0.3.0 beta moves to the
 latest stable release in place, without a reinstall. Use `compozy update --check` for a status-only
 check. Managed installs defer to their package manager and return the command to run instead of
-mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, or
-the hosted installer (<CurrentReleaseTag />). Windows direct-binary installs remain manual in this
-first cut.
-`compozy uninstall` removes runtime launch artifacts and preserves `~/.compozy` unless you
-explicitly pass `--purge --force`. You can uninstall while signed out or with the daemon stopped.
+mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, the
+command for the new `.deb` or `.rpm` file, or the hosted installer (<CurrentReleaseTag />). Windows
+direct-binary installs remain manual in this first cut.
+
+A slow connection does not stop an update. The download continues while data arrives, for up to
+30 minutes, and it continues from the last received byte after a lost connection. It stops when no
+data arrives for 30 seconds.
+
+`compozy uninstall` stops the daemon, removes the user service of this home, and removes runtime launch
+artifacts. It preserves `~/.compozy` unless you explicitly pass `--purge --force`. You can uninstall while
+signed out or with the daemon stopped.
+
+[Uninstall CompozyOS](/docs/operations/uninstall) has the steps to remove the service, the app, the command, the
+stored keys and the data.
 
 ## Sanity Check the Runtime Inputs
 

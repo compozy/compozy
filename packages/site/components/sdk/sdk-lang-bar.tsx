@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_reference";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Stays under the header while you read, so the language is always one click away. */
 import { cn } from "@compozy/ui";
@@ -13,6 +15,7 @@ const SEGMENT = cn(
 );
 
 export function SdkLangBar() {
+  const locale = useSiteLocale();
   const lang = useSdkLang();
   const current = SDK_LANGS.find(item => item.id === lang) ?? SDK_LANGS[0];
   return (
@@ -28,7 +31,7 @@ export function SdkLangBar() {
       </code>
       <div
         role="group"
-        aria-label="Language"
+        aria-label={m.docs_reference_lang({}, { locale })}
         className="inline-flex gap-1 rounded-[12px] border border-site-light-100 p-1"
       >
         {SDK_LANGS.map(item => (

@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { CmdPaletteArgument, ResolvedPaletteCommand } from "./cmd-palette-types";
 
 /**
@@ -80,33 +83,46 @@ export function createArgsState(command: ResolvedPaletteCommand): PaletteArgsSta
  * fragments without a trailing period, matching every other runtime reason the
  * palette renders (`_uiux.md` Copy).
  */
-export function validateArgValue(field: PaletteArgField, value: string): string {
+export function validateArgValue(
+  field: PaletteArgField,
+  value: string,
+  locale: Locale = getLocale()
+): string {
   const trimmed = value.trim();
   if (trimmed === "") return "";
   if (field.type === "dropdown") {
     if (field.options.length === 0) return "";
-    return field.options.includes(trimmed) ? "" : `expected one of ${field.options.join(", ")}`;
+    return field.options.includes(trimmed)
+      ? ""
+      : m.shell_commands_expected_one_of({ names: field.options.join(", ") }, { locale });
   }
   if (field.type === "checkbox") {
     const normalized = trimmed.toLowerCase();
     return TRUE_VALUES.includes(normalized) || FALSE_VALUES.includes(normalized)
       ? ""
-      : "expected true or false";
+      : m.shell_commands_expected_true_or_false({}, { locale });
   }
   return "";
+}
+
+/** What the operator can correct now. The first letters of an option filter the list: no error. */
+function typedArgError(field: PaletteArgField, value: string, locale: Locale): string {
+  if (field.type === "dropdown" && filterArgOptions(field, value).length > 0) return "";
+  return validateArgValue(field, value, locale);
 }
 
 /** Typing or pasting into a field; validation is immediate so paste blocks too. */
 export function setArgValue(
   state: PaletteArgsState,
   name: string,
-  value: string
+  value: string,
+  locale: Locale = getLocale()
 ): PaletteArgsState {
   return {
     ...state,
     focusField: null,
     fields: state.fields.map(field =>
-      field.name === name ? { ...field, value, error: validateArgValue(field, value) } : field
+      field.name === name ? { ...field, value, error: typedArgError(field, value, locale) } : field
     ),
   };
 }
@@ -128,11 +144,15 @@ function coerce(field: PaletteArgField): unknown {
  * placeholder emphasized; an invalid value blocks with its own message
  * (US-015.AC-2, US-015.EC-2). Only a clean pass produces values.
  */
-export function submitArgs(state: PaletteArgsState): PaletteArgsSubmission {
+export function submitArgs(
+  state: PaletteArgsState,
+  locale: Locale = getLocale()
+): PaletteArgsSubmission {
   const fields = state.fields.map(field => {
-    const typeError = validateArgValue(field, field.value);
+    const typeError = validateArgValue(field, field.value, locale);
     if (typeError !== "") return { ...field, error: typeError };
-    if (field.required && field.value.trim() === "") return { ...field, error: "required" };
+    if (field.required && field.value.trim() === "")
+      return { ...field, error: m.shell_commands_required({}, { locale }) };
     return { ...field, error: "" };
   });
   const blocked = fields.find(field => field.error !== "");
@@ -149,7 +169,7 @@ export function submitArgs(state: PaletteArgsState): PaletteArgsSubmission {
 
 /** Options a dropdown offers for the value typed so far (US-015.AC-3). */
 export function filterArgOptions(field: PaletteArgField, query: string): readonly string[] {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (needle === "") return field.options;
-  return field.options.filter(option => option.toLowerCase().includes(needle));
+  return field.options.filter(option => searchTextIncludes(option, needle));
 }

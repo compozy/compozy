@@ -1,8 +1,10 @@
 package udsapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -17,6 +20,9 @@ import (
 )
 
 var errHostedMCPBackend = errors.New("hosted-mcp backend error")
+
+// hostedMCPCanceledClass is the class that mcppkg.HostedProjectionFailureClass gives to a canceled read.
+const hostedMCPCanceledClass = "canceled"
 
 func registerHostedMCPRoutes(api gin.IRouter, handlers *Handlers) {
 	hosted := api.Group("/internal/hosted-mcp")
@@ -69,16 +75,20 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 	} else {
 		response, err = h.HostedMCP.ProjectionReadOnly(c.Request.Context(), c.Query("bind_id"), peer)
 	}
-	if err != nil {
-		h.logHostedMCPProjectionFailure(err)
-		respondHostedMCPError(c, err)
-		return
+	if err == nil {
+		err = h.HostedMCP.EncodeSnapshot(response, func(body []byte) {
+			c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+		})
 	}
-	c.JSON(http.StatusOK, response)
+	if err != nil {
+		h.logHostedMCPProjectionFailure(c.Request.Context(), err)
+		respondHostedMCPError(c, err)
+	}
 }
 
 // streamHostedMCPProjection pushes projection snapshots when the daemon projection epoch advances
-// or the bind is released, with a slow fallback re-read for availability inputs that carry no epoch.
+// or the bind is released or starts a run, with a slow fallback re-read for availability inputs that
+// carry no epoch.
 func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	if h == nil || h.HostedMCP == nil {
 		core.RespondError(c, http.StatusServiceUnavailable, mcppkg.ErrHostedDisabled, false)
@@ -92,10 +102,14 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	bindID := strings.TrimSpace(c.Query("bind_id"))
 	lastDigest := strings.TrimSpace(c.Query("last_digest"))
 	notificationsOnly := c.Query("notifications_only") == "true"
-	changes := h.HostedMCP.ProjectionChanges()
-	response, err := h.HostedMCP.StreamProjection(c.Request.Context(), bindID, peer, lastDigest)
+	read := h.HostedMCP.StreamProjection
+	if notificationsOnly {
+		read = h.HostedMCP.StreamProjectionDigest
+	}
+	changes := h.HostedMCP.ProjectionChanges(bindID)
+	response, err := read(c.Request.Context(), bindID, peer, lastDigest)
 	if err != nil {
-		h.logHostedMCPProjectionFailure(err)
+		h.logHostedMCPProjectionFailure(c.Request.Context(), err)
 		respondHostedMCPError(c, err)
 		return
 	}
@@ -108,9 +122,6 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	if coalesce <= 0 {
 		coalesce = defaultPollInterval
 	}
-	refresh := h.HostedMCP.StreamRefreshInterval()
-	fallback := time.NewTimer(refresh)
-	defer fallback.Stop()
 	for {
 		if response.Digest != "" && response.Digest != lastDigest {
 			message := core.SSEMessage{ID: response.Digest, Name: "projection", Data: response}
@@ -128,13 +139,16 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 			}
 			lastDigest = response.Digest
 		}
-		if !h.awaitHostedMCPProjectionChange(c, changes, fallback, refresh, coalesce) {
+		if !h.awaitHostedMCPProjectionChange(c, changes, coalesce) {
 			return
 		}
-		changes = h.HostedMCP.ProjectionChanges()
-		response, err = h.HostedMCP.StreamProjection(c.Request.Context(), bindID, peer, lastDigest)
+		changes = h.HostedMCP.ProjectionChanges(bindID)
+		response, err = read(c.Request.Context(), bindID, peer, lastDigest)
 		if err != nil {
-			h.logHostedMCPProjectionFailure(err)
+			h.logHostedMCPProjectionFailure(c.Request.Context(), err)
+			if c.Request.Context().Err() != nil {
+				return
+			}
 			if writeErr := core.WriteSSE(writer, core.SSEMessage{
 				Name: "error",
 				Data: hostedMCPStreamErrorData(err),
@@ -146,25 +160,33 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	}
 }
 
-func (h *Handlers) logHostedMCPProjectionFailure(err error) {
-	if h.Logger != nil {
-		h.Logger.Warn("udsapi: hosted MCP projection failed",
-			"status", hostedMCPStatus(err), "cause_class", mcppkg.HostedProjectionFailureClass(err))
+// logHostedMCPProjectionFailure keeps a request that its client ended out of the warnings.
+func (h *Handlers) logHostedMCPProjectionFailure(ctx context.Context, err error) {
+	if h.Logger == nil {
+		return
 	}
+	class := mcppkg.HostedProjectionFailureClass(err)
+	if class == hostedMCPCanceledClass || errors.Is(ctx.Err(), context.Canceled) {
+		h.Logger.DebugContext(ctx, "udsapi: hosted MCP projection ended by the client", "cause_class", class)
+		return
+	}
+	h.Logger.WarnContext(ctx, "udsapi: hosted MCP projection failed",
+		"status", hostedMCPStatus(err), "cause_class", class)
 }
 
 // awaitHostedMCPProjectionChange blocks until a change signal or the fallback refresh fires. A
-// change signal waits one coalesce interval more so a burst of epoch advances causes one rebuild.
+// change signal waits one coalesce interval more so a burst of epoch advances causes one rebuild. A
+// run start does not wait, because the agent needs a current tool list.
 // It reports false when the request or stream lifetime ended.
 func (h *Handlers) awaitHostedMCPProjectionChange(
 	c *gin.Context,
 	changes mcppkg.HostedProjectionChanges,
-	fallback *time.Timer,
-	refresh time.Duration,
 	coalesce time.Duration,
 ) bool {
 	ctx := c.Request.Context()
 	done := h.StreamDoneChannel()
+	fallback := time.NewTimer(changes.Refresh)
+	defer fallback.Stop()
 	signaled := false
 	select {
 	case <-ctx.Done():
@@ -175,6 +197,7 @@ func (h *Handlers) awaitHostedMCPProjectionChange(
 		signaled = true
 	case <-changes.Released:
 		signaled = true
+	case <-changes.RunStarted:
 	case <-fallback.C:
 	}
 	if signaled {
@@ -188,7 +211,6 @@ func (h *Handlers) awaitHostedMCPProjectionChange(
 		case <-settle.C:
 		}
 	}
-	fallback.Reset(refresh)
 	return true
 }
 
@@ -290,15 +312,36 @@ func (h *Handlers) respondHostedMCPPeerError(c *gin.Context, err error) {
 func respondHostedMCPError(c *gin.Context, err error) {
 	if isHostedMCPTerminalError(err) {
 		status, _, _ := core.TerminalErrorStatus(err)
-		c.JSON(status, core.TerminalErrorResponseForError(err, status, false))
+		c.JSON(hostedMCPReplyStatus(c, status, err), core.TerminalErrorResponseForError(err, status, false))
 		return
 	}
 	if isHostedMCPToolError(err) {
 		status := hostedMCPStatus(err)
-		c.JSON(status, core.ToolErrorResponseForError(err, status, false))
+		c.JSON(hostedMCPReplyStatus(c, status, err), core.ToolErrorResponseForError(err, status, false))
 		return
 	}
-	core.RespondError(c, hostedMCPStatus(err), hostedMCPJSONError(err), false)
+	status := hostedMCPStatus(err)
+	if hostedMCPReplyStatus(c, status, err) != status {
+		// The client left, so nobody reads the reply.
+		core.RespondError(c, status, context.Canceled, false)
+		return
+	}
+	core.RespondError(c, status, hostedMCPJSONError(err), false)
+}
+
+// hostedMCPReplyStatus keeps the class of a failure for the line of the request, because upstream text can contain
+// credentials.
+func hostedMCPReplyStatus(c *gin.Context, status int, err error) int {
+	class := mcppkg.HostedProjectionFailureClass(err)
+	cause := fmt.Errorf("%w: %s", errHostedMCPBackend, class)
+	if class == hostedMCPCanceledClass {
+		cause = fmt.Errorf("%w: %w", errHostedMCPBackend, context.Canceled)
+	}
+	if isHostedMCPToolError(err) {
+		// The tool of an agent failed, not the daemon.
+		ginutil.ExpectFailure(c)
+	}
+	return core.FailureStatus(c, status, cause)
 }
 
 func hostedMCPSafeError() error {

@@ -86,7 +86,21 @@ func (s *Service) RunExitAction(
 	if !request.Action.executable() {
 		return "", ErrExitActionInvalid
 	}
-	plan, err := s.exitPlanForPaths(ctx, workspaceID, id, request.IncludePaths, true)
+	item, err := s.Resolve(ctx, workspaceID, id)
+	if err != nil {
+		return "", err
+	}
+	release, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return "", err
+	}
+	accepted := false
+	defer func() {
+		if !accepted {
+			release()
+		}
+	}()
+	plan, err := s.exitPlanForPaths(ctx, workspaceID, item.ID, request.IncludePaths, true)
 	if err != nil {
 		return "", err
 	}
@@ -98,13 +112,6 @@ func (s *Service) RunExitAction(
 		return "", ErrExitActionInvalid
 	}
 	if err := validateRequestedExitAction(plan, request.Action); err != nil {
-		return "", err
-	}
-	item, err := s.store.Get(ctx, workspaceID, plan.WorktreeID)
-	if err != nil || item == nil {
-		if err == nil {
-			err = ErrNotFound
-		}
 		return "", err
 	}
 	opID, err := s.newID("op")
@@ -133,7 +140,8 @@ func (s *Service) RunExitAction(
 		State:       exitOperationRunning,
 		CommitScope: &plan.CommitScope,
 	})
-	go s.executeExitOperation(executionCtx, control, operation, *item, plan, request)
+	accepted = true
+	go s.executeExitOperation(executionCtx, control, operation, *item, plan, request, release)
 	return opID, nil
 }
 
@@ -179,8 +187,10 @@ func (s *Service) executeExitOperation(
 	item Worktree,
 	plan *ExitPlan,
 	request ExitActionRequest,
+	releaseCheckout func(),
 ) {
 	defer func() {
+		releaseCheckout()
 		control.cancel()
 		s.exitMu.Lock()
 		delete(s.exits, operation.ID)
@@ -266,8 +276,7 @@ func (s *Service) runExitSequence(
 		case ExitPhaseCommit:
 			step, err = s.runExitCommit(ctx, operation, request.Action, item, plan.CommitScope, request.Message)
 		case ExitPhasePush:
-			forcePush := request.Action == ExitActionCommitPush
-			step, err = s.runExitPush(ctx, item, forcePush)
+			step, err = s.runExitPush(ctx, operation, request.Action, item)
 		case ExitPhasePR:
 			step, err = s.runExitPR(ctx, item, plan, request)
 		}
@@ -287,44 +296,6 @@ func (s *Service) runExitSequence(
 	return steps, nil
 }
 
-func (s *Service) runExitPush(
-	ctx context.Context,
-	item Worktree,
-	force bool,
-) (ExitStepResult, error) {
-	step := ExitStepResult{Phase: ExitPhasePush, State: exitStepCompleted}
-	status, err := s.readCurrentGitStatus(ctx, item.Path)
-	if err != nil {
-		step.State, step.Output = exitStepFailed, err.Error()
-		return step, err
-	}
-	if !force && status.HasUpstream && valueOrZero(status.Ahead) == 0 {
-		step.State, step.Reason = exitStepSkipped, "already up to date"
-		return step, nil
-	}
-	args := []string{string(ExitPhasePush)}
-	if !status.HasUpstream {
-		args = append(args, "-u", "origin", item.Branch)
-	}
-	stdout, stderr, err := s.runner.Run(ctx, item.Path, args...)
-	if err != nil {
-		step.State, step.Output = exitStepFailed, exitCommandOutput(stdout, stderr, err)
-		return step, err
-	}
-	step.Upstream = status.Upstream
-	if step.Upstream == "" {
-		step.Upstream = "origin/" + item.Branch
-	}
-	sha, shaStderr, shaErr := s.runner.Run(ctx, item.Path, "rev-parse", "HEAD")
-	if shaErr != nil {
-		step.State = exitStepFailed
-		step.Output = exitCommandOutput(sha, shaStderr, shaErr)
-		return step, fmt.Errorf("worktree: read pushed HEAD: %w", shaErr)
-	}
-	step.SHA = strings.TrimSpace(string(sha))
-	return step, nil
-}
-
 func (s *Service) runExitPR(
 	ctx context.Context,
 	item Worktree,
@@ -339,16 +310,17 @@ func (s *Service) runExitPR(
 		step.PRStatus, step.URL = exitPRStatusBrowser, plan.BrowserURL
 		return step, nil
 	}
-	base := strings.TrimSpace(request.Base)
-	if base == "" {
-		base = plan.Base
+	base := plan.Base
+	if requested := strings.TrimSpace(request.Base); requested != "" && requested != plan.Base {
+		base = s.pullRequestBase(ctx, item.Path, requested)
 	}
 	body := request.Body
 	if strings.TrimSpace(body) == "" {
 		if base == plan.Base && plan.PRPrefill != nil {
 			body = plan.PRPrefill.Body
 		} else {
-			body = s.detectPRTemplate(ctx, item.Path, base, plan.Forge.TemplatePaths)
+			revision := s.baseRevision(ctx, item, base)
+			body = s.detectPRTemplate(ctx, item.Path, revision, plan.Forge.TemplatePaths)
 		}
 	}
 	title := strings.TrimSpace(request.Title)
@@ -377,18 +349,6 @@ func (s *Service) runExitPR(
 	step.PRStatus, step.PRNumber, step.URL = created.Status, created.Number, createdURL
 	s.requestPullRequestRefresh(ctx, item)
 	return step, nil
-}
-
-func (s *Service) readCurrentGitStatus(ctx context.Context, path string) (GitStatus, error) {
-	stdout, stderr, err := s.runner.Run(ctx, path, "status", "--porcelain=v2", "--branch", "-z")
-	if err != nil {
-		return GitStatus{}, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
-	}
-	status, err := ParseStatusV2(stdout)
-	if err != nil {
-		return GitStatus{}, refusal(ErrStatusUnreadable, err.Error())
-	}
-	return status, nil
 }
 
 func (s *Service) finishExitFailure(
@@ -476,6 +436,9 @@ func exitResultCTA(action ExitAction, plan *ExitPlan, steps []ExitStepResult) *E
 
 func exitCommandOutput(stdout, stderr []byte, cause error) string {
 	parts := make([]string, 0, 3)
+	if _, limited := errors.AsType[*deliveryLimitError](cause); limited {
+		parts = append(parts, deliveryLimitMessage())
+	}
 	if value := strings.TrimSpace(string(stdout)); value != "" {
 		parts = append(parts, value)
 	}

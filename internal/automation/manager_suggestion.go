@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 // SuggestionAcceptance is the durable suggestion transition and resulting Job.
@@ -17,7 +18,8 @@ type SuggestionAcceptance struct {
 }
 
 // ListSuggestions lists exact-workspace suggestions after idempotently seeding
-// the first-party starter catalog on first touch.
+// the first-party starter catalog on first touch. The starters need the default agent
+// of the workspace folder, so a workspace without its folder lists only the stored ones.
 func (m *Manager) ListSuggestions(
 	ctx context.Context,
 	readScope store.ReadScope,
@@ -27,7 +29,7 @@ func (m *Manager) ListSuggestions(
 	if err := readScope.Validate(); err != nil {
 		return nil, err
 	}
-	workspaceID, agentName, err := m.resolveSuggestionWorkspace(ctx, workspaceRef)
+	workspaceID, agentName, err := m.resolveStoredSuggestionWorkspace(ctx, workspaceRef)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +38,7 @@ func (m *Manager) ListSuggestions(
 			return nil, err
 		}
 	}
-	if !readScope.AllProfiles {
+	if !readScope.AllProfiles && agentName != "" {
 		if err := m.ensureStarterSuggestions(ctx, readScope.ProfileID, workspaceID, agentName); err != nil {
 			return nil, fmt.Errorf("automation: seed starter suggestions: %w", err)
 		}
@@ -60,13 +62,18 @@ func (m *Manager) AcceptSuggestion(
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
-	prepared, err := m.prepareSuggestedJob(ctx, suggestion)
+	prepared, err := m.prepareSuggestedJob(ctx, &suggestion)
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
 	existing, jobExists, err := m.suggestedJobIdentityState(ctx, prepared)
 	if err != nil {
 		return SuggestionAcceptance{}, err
+	}
+	if !jobExists {
+		if err := validateOneTimeSchedule(nil, prepared.Schedule, m.now()); err != nil {
+			return SuggestionAcceptance{}, err
+		}
 	}
 
 	accepted, err := m.store.ResolveSuggestion(
@@ -80,14 +87,14 @@ func (m *Manager) AcceptSuggestion(
 		return SuggestionAcceptance{}, err
 	}
 	if jobExists {
-		m.recordSuggestionTransition(ctx, accepted, existing.ID)
+		m.recordSuggestionTransition(ctx, &accepted, existing.ID)
 		return SuggestionAcceptance{Suggestion: accepted, Job: existing}, nil
 	}
 	created, err := m.createPreparedJob(ctx, prepared)
 	if err != nil {
-		return SuggestionAcceptance{}, m.handleAcceptedJobCreateFailure(ctx, accepted, prepared, err)
+		return SuggestionAcceptance{}, m.handleAcceptedJobCreateFailure(ctx, &accepted, prepared, err)
 	}
-	m.recordSuggestionTransition(ctx, accepted, created.ID)
+	m.recordSuggestionTransition(ctx, &accepted, created.ID)
 	return SuggestionAcceptance{Suggestion: accepted, Job: created}, nil
 }
 
@@ -98,7 +105,7 @@ func (m *Manager) DismissSuggestion(
 	workspaceRef string,
 	suggestionID string,
 ) (Suggestion, error) {
-	workspaceID, _, err := m.resolveSuggestionWorkspace(ctx, workspaceRef)
+	workspaceID, _, err := m.resolveStoredSuggestionWorkspace(ctx, workspaceRef)
 	if err != nil {
 		return Suggestion{}, err
 	}
@@ -112,8 +119,22 @@ func (m *Manager) DismissSuggestion(
 	if err != nil {
 		return Suggestion{}, err
 	}
-	m.recordSuggestionTransition(ctx, dismissed, "")
+	m.recordSuggestionTransition(ctx, &dismissed, "")
 	return dismissed, nil
+}
+
+// resolveStoredSuggestionWorkspace also finds a workspace whose folder is missing, because the stored suggestions
+// do not need the folder. It then returns no default agent.
+func (m *Manager) resolveStoredSuggestionWorkspace(
+	ctx context.Context,
+	workspaceRef string,
+) (string, string, error) {
+	workspaceID, agentName, err := m.resolveSuggestionWorkspace(ctx, workspaceRef)
+	if !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+		return workspaceID, agentName, err
+	}
+	workspaceID, err = m.missingRootWorkspaceID(ctx, strings.TrimSpace(workspaceRef), err)
+	return workspaceID, "", err
 }
 
 func (m *Manager) resolveSuggestionWorkspace(
@@ -142,7 +163,7 @@ func (m *Manager) resolveSuggestionWorkspace(
 	return workspaceID, agentName, nil
 }
 
-func (m *Manager) prepareSuggestedJob(ctx context.Context, suggestion Suggestion) (Job, error) {
+func (m *Manager) prepareSuggestedJob(ctx context.Context, suggestion *Suggestion) (Job, error) {
 	job := cloneJob(suggestion.Payload)
 	job.ID = suggestionJobID(suggestion.ProfileID, suggestion.WorkspaceID, suggestion.DedupKey)
 	job.Scope = AutomationScopeWorkspace
@@ -174,7 +195,7 @@ func (m *Manager) suggestedJobIdentityState(ctx context.Context, prepared Job) (
 
 func (m *Manager) handleAcceptedJobCreateFailure(
 	ctx context.Context,
-	accepted Suggestion,
+	accepted *Suggestion,
 	prepared Job,
 	createErr error,
 ) error {
@@ -218,7 +239,7 @@ func (m *Manager) authoritativeJobDefinition(ctx context.Context, id string) (Jo
 	return cloneJob(record.Spec), nil
 }
 
-func (m *Manager) recordSuggestionTransition(ctx context.Context, suggestion Suggestion, jobID string) {
+func (m *Manager) recordSuggestionTransition(ctx context.Context, suggestion *Suggestion, jobID string) {
 	if err := m.store.RecordSuggestionTransition(ctx, suggestion, jobID); err != nil {
 		m.logger.Warn(
 			"automation.suggestion.transition_record_failed",

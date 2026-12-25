@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle } from "@compozy/ui/icons";
 
@@ -24,6 +26,7 @@ export function MarketplaceDetailLocation({
   search: MarketplaceDetailSearch;
   liveDataEnabled: boolean;
 }) {
+  const locale = useLocale();
   const navigate = useNavigate();
   const { profileName, workspaceId } = useMarketplaceDetailScope(search);
   const query = useMarketplaceCatalogEntry(
@@ -39,7 +42,10 @@ export function MarketplaceDetailLocation({
   const actions = useMarketplaceActionController({ profileName, workspaceId });
   const entry = query.data?.entry;
   const entryName = entry?.name ?? entryId;
-  const referrer = search.from === "installed" ? "Installed" : "Marketplace";
+  const referrer =
+    search.from === "installed"
+      ? m.shell_apps_installed({}, { locale })
+      : m.shell_apps_marketplace({}, { locale });
   const back = () => {
     if (search.category && search.from !== "installed") {
       void navigate({
@@ -80,8 +86,8 @@ export function MarketplaceDetailLocation({
           framed
           titleAs="h2"
           icon={AlertCircle}
-          title="Unable to load this item"
-          description="The marketplace entry could not be loaded."
+          title={m.shell_apps_unable_to_load_this_item({}, { locale })}
+          description={m.shell_apps_the_marketplace_entry_could_not_be_loaded({}, { locale })}
           cause={query.error?.message}
           action={
             <Button
@@ -90,7 +96,7 @@ export function MarketplaceDetailLocation({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.shell_apps_retry({}, { locale })}
             </Button>
           }
         />

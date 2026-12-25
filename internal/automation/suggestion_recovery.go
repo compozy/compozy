@@ -13,7 +13,8 @@ func (m *Manager) recoverAcceptedSuggestionsLocked(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("automation: list accepted suggestions for recovery: %w", err)
 	}
-	for _, suggestion := range accepted {
+	for i := range accepted {
+		suggestion := &accepted[i]
 		prepared, prepareErr := m.prepareSuggestedJob(ctx, suggestion)
 		if prepareErr != nil {
 			return prepareErr

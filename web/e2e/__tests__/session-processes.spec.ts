@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import type { Page } from "@playwright/test";
 
-import { sessionWindow, windowPane } from "../fixtures/os-navigation";
+import { sessionWindow } from "../fixtures/os-navigation";
 import { sessionWindowSelectors } from "../fixtures/selectors";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
@@ -85,7 +85,6 @@ test("E2E-PROC-001: stopping a session with its processes ends them and clears t
     await appPage.goto(runtime.url(`/agents/${agentName}/sessions/${sessionId}`));
     const win = sessionWindow(appPage, sessionId);
     await expect(win).toBeVisible();
-    const frame = windowPane(win);
 
     const indicator = win.getByTestId("composer-processes-button");
     await expect(indicator).toHaveAccessibleName("Processes, 1 running", {
@@ -96,7 +95,8 @@ test("E2E-PROC-001: stopping a session with its processes ends them and clears t
     await browserArtifacts.captureScreenshot("session-processes-popover", appPage);
     await appPage.keyboard.press("Escape");
 
-    await frame.getByTestId("stop-button").click();
+    await win.getByTestId("session-actions-trigger").click();
+    await appPage.getByRole("menu", { name: "Session actions" }).getByTestId("stop-button").click();
     const dialog = appPage.getByRole("dialog", { name: "Stop this session?" });
     await expect(dialog).toContainText("This session started 1 process that is still running.");
     await browserArtifacts.captureScreenshot("session-processes-stop-dialog", appPage);

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -5,6 +8,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { clearSessionParent, setSessionParent } from "../adapters/session-api";
+import { invalidateAlwaysOnThreadOwners } from "../lib/always-on-owner";
 import { sessionKeys } from "../lib/query-keys";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
@@ -16,7 +20,7 @@ type ReparentVariables =
   | { kind: "detach"; session: SessionPayload; computerId?: ComputerId };
 
 function failed(error: unknown) {
-  toast.error("Couldn't move the session.", {
+  toast.error(m.session_actions_couldnt_move_the_session({}, { locale: getLocale() }), {
     description: error instanceof Error ? error.message : undefined,
   });
 }
@@ -42,6 +46,8 @@ export function useSessionReparent({
   blocked?: () => boolean;
   computerOf?: (session: SessionPayload) => ComputerId | undefined;
 } = {}) {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
   const mutation = useMutation({
@@ -84,12 +90,18 @@ export function useSessionReparent({
         session
       );
     },
-    onSettled: (_data, _error, variables) =>
-      invalidateWorkspaceSessionCatalog(
+    onSettled: (_data, _error, variables) => {
+      // The moved session's own reads and every always-on owner walk through it (#2471 BUG-2).
+      void queryClient.invalidateQueries({
+        queryKey: sessionKeys.forComputer(variables.computerId).byIdRoot(variables.session.id),
+      });
+      void invalidateAlwaysOnThreadOwners(queryClient, variables.computerId);
+      return invalidateWorkspaceSessionCatalog(
         queryClient,
         workspacePath(variables.session),
         variables.computerId
-      ),
+      );
+    },
   });
   const declined = () => mutation.isPending || blocked();
   const detach = (session: SessionPayload, computerId?: ComputerId) => {
@@ -102,8 +114,8 @@ export function useSessionReparent({
         onSuccess: () =>
           toast.success(
             session.type === "spawned"
-              ? `You took over “${titleOf(session)}”`
-              : `“${titleOf(session)}” is top-level again`
+              ? m.session_actions_you_took_over_value({ value: titleOf(session) }, { locale })
+              : m.session_actions_value_is_top_level_again({ value: titleOf(session) }, { locale })
           ),
       }
     );
@@ -118,7 +130,9 @@ export function useSessionReparent({
       }),
     adoptAsync: (session: SessionPayload, parent: SessionPayload, computerId?: ComputerId) => {
       if (sessionComputerOf(session) !== sessionComputerOf(parent)) {
-        return Promise.reject(new Error("Sessions stay on the computer that runs them."));
+        return Promise.reject(
+          new Error(m.session_actions_sessions_stay_on_the_computer_that_runs_them({}, { locale }))
+        );
       }
       return mutation.mutateAsync({
         kind: "adopt",
@@ -136,9 +150,18 @@ export function useSessionReparent({
         {
           onError: failed,
           onSuccess: moved =>
-            toast.success(`Moved “${titleOf(session)}” under “${titleOf(parent)}”`, {
-              action: { label: "Undo", onClick: () => detach(moved, resolvedComputer) },
-            }),
+            toast.success(
+              m.session_actions_moved_value_under_detail1(
+                { value: titleOf(session), detail1: titleOf(parent) },
+                { locale }
+              ),
+              {
+                action: {
+                  label: m.session_actions_undo({}, { locale }),
+                  onClick: () => detach(moved, resolvedComputer),
+                },
+              }
+            ),
         }
       );
     },

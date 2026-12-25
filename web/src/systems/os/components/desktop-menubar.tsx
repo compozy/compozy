@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 
 import { ScriptApprovalsBellSection } from "@/systems/agent";
@@ -202,21 +204,25 @@ function DesktopMenubarChrome({
   onProjectContextMenu: (workspace: WorkspacePayload, point: WorkspaceProjectMenuPoint) => void;
   onArchiveProject: (workspace: WorkspacePayload) => void;
 }) {
+  const locale = useLocale();
   const breadthMode = breadthModeProp ?? (activeWorkspace ? "focused" : "all");
   const focus: Focus =
     focusProp ??
     (activeWorkspace ? { kind: "project", workspaceId: activeWorkspace.id } : { kind: "user" });
   const actions = useMenubarActions();
   const paletteOpen = usePaletteCommand("palette.open");
-  const scopeModel = desktopMenubarScopeModel({
-    activeWorkspace,
-    breadthMode,
-    chip,
-    focus,
-    focusWorkspaceName,
-    scopePending,
-    worktreeSelection,
-  });
+  const scopeModel = desktopMenubarScopeModel(
+    {
+      activeWorkspace,
+      breadthMode,
+      chip,
+      focus,
+      focusWorkspaceName,
+      scopePending,
+      worktreeSelection,
+    },
+    locale
+  );
   const overlay = (id: DesktopOverlay) => ({
     open: activeOverlay === id,
     onOpenChange: (open: boolean) => onOverlayOpenChange(id, open),
@@ -357,7 +363,7 @@ function DesktopMenubarChrome({
           <PopoverTrigger render={trigger} />
           <PopoverContent
             align="end"
-            aria-label="Attention"
+            aria-label={m.shell_attention({}, { locale })}
             className="w-80 max-w-[calc(100vw-16px)] p-2"
             data-testid="os-bell-popover"
           >

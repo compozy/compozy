@@ -5,7 +5,7 @@ title: Generate and expose one valid manifest v2 contract
 persona: Ada
 journey: J-extension-policy-admin
 expected: Code-first registrations generate a byte-stable manifest v2 whose closed `capabilities.provides` and `permissions.requires`, extension hook source, command groups, tool command metadata, trusted_workspace, and invocation_id survive every owning projection; unknown values and malformed command metadata fail build and load before mutation.
-entry_points: `compozy extension build`; `compozy extension validate`; generated `extension.toml` `capabilities.provides`/`permissions.requires`/`resources.hooks`/`resources.command_groups`/`resources.tools.command`; `compozy hooks list`; `compozy extension commands`; `GET /api/extensions/commands` (HTTP+UDS); `compozy__extensions_build|validate`; Go `extensiontest`; TypeScript `@compozy/extension-sdk/testing`; https://compozy.com/runtime/core/extensions/manifest; https://compozy.com/runtime/core/extensions/permissions; https://compozy.com/runtime/core/extensions/commands
+entry_points: `compozy extension build`; `compozy extension validate`; generated `extension.toml` `capabilities.provides`/`permissions.requires`/`resources.hooks`/`resources.command_groups`/`resources.tools.command`; `compozy hooks list`; `compozy extension commands`; `GET /api/extensions/commands` (HTTP+UDS); `compozy__extensions_build|validate`; Go `extensiontest`; TypeScript `@compozy/extension-sdk/testing`; https://compozy.com/docs/extensions/manifest; https://compozy.com/docs/extensions/permissions; https://compozy.com/docs/extensions/commands
 qa_status: blocked-verify
 bug_ids: BUG-20260729-public-extension-sdks-unpublished;BUG-20260807-extension-template-help
 fix_status: partial

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/panels";
 // Status and tone normalizers for the visualization block kinds. Wire statuses are free strings;
 // each component draws a closed set. An unknown word maps to the calmest member of that set, so
 // a newer program never breaks an older host.
@@ -57,13 +58,13 @@ export function spanStatus(value: string | undefined): CriticalPathSpanStatus {
 }
 
 /** The plain word of a `dag` node or `critical_path` span status. */
-export const DAG_STATUS_WORD: Record<DagNodeStatus, string> = {
-  done: "Done",
-  running: "Working",
-  waiting: "Waiting",
-  attention: "Needs you",
-  failed: "Failed",
-  queued: "Up next",
+export const DAG_STATUS_WORD: Record<DagNodeStatus, typeof m.panels_done> = {
+  done: m.panels_done,
+  running: m.panels_working,
+  waiting: m.panels_waiting,
+  attention: m.panels_needs_you,
+  failed: m.panels_failed_2,
+  queued: m.panels_up_next,
 };
 
 /** The glyph of a node status; waiting work reads as delegated. */

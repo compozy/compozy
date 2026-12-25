@@ -80,7 +80,6 @@ func (d *Daemon) bootWindowManager(
 		windowmanager.WithDeprecationObserver(
 			windowManagerSurfaceDeprecationLogger(state.logger, nil),
 		),
-		windowmanager.WithEventObserver(newWindowManagerHookObserver(state)),
 		windowmanager.WithClientUnregisteredObserver(closeCmdPaletteClientViews(state)),
 		windowmanager.WithGlobalShortcutFailureObserver(notifyGlobalHotkeyRegistrationFailure(state)),
 		windowmanager.WithWorkspaceConfigResolver(
@@ -90,12 +89,16 @@ func (d *Daemon) bootWindowManager(
 	if err != nil {
 		return fmt.Errorf("daemon: create window managers: %w", err)
 	}
+	registry.eventObserver = func(profileID string) windowmanager.EventObserver {
+		return newWindowManagerHookObserver(state, profileID)
+	}
 	cleanup.add(func(context.Context) error { return registry.Close() })
 	if err := registry.expireMigrationBackups(ctx, version.Current().Version); err != nil {
 		return fmt.Errorf("daemon: expire window-manager migration backups: %w", err)
 	}
 	state.windowManagerStoreResolver = resolver
 	state.windowManagerStore = engine
+	registry.browserHomes = state.browserLayoutIndex
 	state.windowManagers = registry
 	return nil
 }
@@ -196,7 +199,17 @@ func installWorkspaceRemovalPreparer(state *bootState, sessions SessionManager) 
 				)
 				return nil, errors.Join(err, rollbackErr)
 			}
-			return &workspaceRemovalPreparation{
+			removal, err := state.browser.prepareRemoval(ctx, workspace.ID)
+			if err != nil {
+				clean := context.WithoutCancel(ctx)
+				return nil, errors.Join(
+					err,
+					windowPreparation.Rollback(clean),
+					terminalPreparation.Rollback(clean),
+					sessionPreparation.Rollback(clean),
+				)
+			}
+			return &workspaceRemovalPreparation{browser: removal,
 				windowManager: windowPreparation,
 				session:       sessionPreparation,
 				terminal:      terminalPreparation,
@@ -211,6 +224,7 @@ func installWorkspaceRemovalPreparer(state *bootState, sessions SessionManager) 
 }
 
 type workspaceRemovalPreparation struct {
+	browser       *browserRemoval
 	registry      *windowManagerRegistry
 	windowManager workspacepkg.UnregisterPreparation
 	session       workspacepkg.UnregisterPreparation
@@ -251,6 +265,9 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 	if p.retired {
 		return nil
 	}
+	// Each part commits after a failure of another part, because each commit releases the locks of its
+	// part.
+	browserErr := p.browser.commit(ctx)
 	var terminalErr, windowManagerErr, sessionErr error
 	if !p.terminalCommitted {
 		terminalErr = p.terminal.Commit(ctx)
@@ -264,7 +281,7 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 		sessionErr = p.session.Commit(ctx)
 		p.sessionCommitted = sessionErr == nil
 	}
-	if err := errors.Join(terminalErr, windowManagerErr, sessionErr); err != nil {
+	if err := errors.Join(browserErr, terminalErr, windowManagerErr, sessionErr); err != nil {
 		return err
 	}
 	if p.registry != nil {
@@ -286,6 +303,7 @@ func (p *workspaceRemovalPreparation) Rollback(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return errors.Join(
+		p.browser.rollback(ctx),
 		p.terminal.Rollback(ctx),
 		p.session.Rollback(ctx),
 		p.windowManager.Rollback(ctx),

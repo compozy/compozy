@@ -2,18 +2,16 @@ package worktree
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"golang.org/x/sys/execabs"
@@ -64,6 +62,7 @@ type GitTimeoutRunner interface {
 type RealGitRunner struct {
 	executable string
 	timeout    time.Duration
+	drainLimit time.Duration
 	environ    func() []string
 }
 
@@ -155,14 +154,39 @@ func (b *cappedBuffer) Bytes() []byte {
 }
 
 func NewRealGitRunner(timeout time.Duration) (*RealGitRunner, error) {
-	path, err := execabs.LookPath("git")
+	path, err := findGit()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGitUnavailable, err)
+		return nil, err
 	}
+	runner := NewDeferredGitRunner(timeout)
+	runner.executable = path
+	return runner, nil
+}
+
+// NewDeferredGitRunner looks for Git at each command, so an installation of Git needs no restart.
+func NewDeferredGitRunner(timeout time.Duration) *RealGitRunner {
 	if timeout <= 0 {
 		timeout = defaultGitTimeout
 	}
-	return &RealGitRunner{executable: path, timeout: timeout, environ: os.Environ}, nil
+	return &RealGitRunner{timeout: timeout, environ: os.Environ}
+}
+
+func findGit() (string, error) {
+	path, err := execabs.LookPath("git")
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrGitUnavailable, err)
+	}
+	return path, nil
+}
+
+func (r *RealGitRunner) gitExecutable() (string, error) {
+	if r == nil {
+		return "", ErrGitUnavailable
+	}
+	if r.executable != "" {
+		return r.executable, nil
+	}
+	return findGit()
 }
 
 func (r *RealGitRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, []byte, error) {
@@ -187,8 +211,9 @@ func (r *RealGitRunner) run(
 	return r.runCommand(ctx, dir, "", "", onOutput, 0, nil, args...)
 }
 
+// RunWithIndex uses the delivery limit. A new index has no file data, so Git reads the complete checkout.
 func (r *RealGitRunner) RunWithIndex(ctx context.Context, dir, index string, args ...string) ([]byte, []byte, error) {
-	return r.runCommand(ctx, dir, index, "", nil, 0, nil, args...)
+	return r.runCommand(ctx, dir, index, "", nil, deliveryCommandTimeout, nil, args...)
 }
 
 func (r *RealGitRunner) RunWithInput(ctx context.Context, dir, input string, args ...string) ([]byte, []byte, error) {
@@ -212,11 +237,17 @@ func (r *RealGitRunner) runCommand(
 	options *moveGitOptions,
 	args ...string,
 ) ([]byte, []byte, error) {
-	if r == nil || strings.TrimSpace(r.executable) == "" {
-		return nil, nil, ErrGitUnavailable
+	executable, err := r.gitExecutable()
+	if err != nil {
+		return nil, nil, err
 	}
-	// The executable is resolved once from the operator environment; callers supply structured git arguments.
-	cmd := execabs.CommandContext(ctx, r.executable, args...) // #nosec G204
+	if err := ctx.Err(); err != nil {
+		return nil, nil, gitStartError(args, err)
+	}
+	// Cancellation goes through gitCommand.stop, because exec.CommandContext kills at once.
+	// The executable comes from the operator environment; callers supply structured git arguments.
+	cmd := execabs.CommandContext(context.WithoutCancel(ctx), executable, args...) // #nosec G204
+	cmd.WaitDelay = cmp.Or(r.drainLimit, gitOutputDrainLimit)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = gitEnvironment(r.environ())
@@ -224,68 +255,42 @@ func (r *RealGitRunner) runCommand(
 		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
 	}
 	procutil.ConfigureCommandProcessGroup(cmd)
-	var callbackMu sync.Mutex
-	var serializedOutput GitOutputHandler
-	if onOutput != nil {
-		serializedOutput = func(output GitOutput) {
-			callbackMu.Lock()
-			defer callbackMu.Unlock()
-			onOutput(output)
-		}
+	emit, closeOutput := serializeGitOutput(onOutput)
+	command := &gitCommand{
+		cmd:         cmd,
+		args:        args,
+		stdout:      &gitOutputWriter{stream: GitOutputStdout, onOutput: emit},
+		stderr:      &gitOutputWriter{stream: GitOutputStderr, onOutput: emit},
+		closeOutput: closeOutput,
+		waitCh:      make(chan error, 1),
 	}
-	stdout := &gitOutputWriter{stream: GitOutputStdout, onOutput: serializedOutput}
-	stderr := &gitOutputWriter{stream: GitOutputStderr, onOutput: serializedOutput}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Stdout, cmd.Stderr = command.stdout, command.stderr
 	if options != nil {
 		options.configureCommand(cmd)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, nil, fmt.Errorf(
-			"worktree: start git %q: %w",
-			diagnostics.RedactAndBound(strings.Join(args, " "), 2048), err,
-		)
+		return nil, nil, gitStartError(args, err)
 	}
 	if err := procutil.RegisterCommandProcessGroup(cmd); err != nil {
 		killErr := procutil.KillCommandProcessGroupAndWait(cmd, time.Second)
 		waitErr := cmd.Wait()
-		stdout.Flush()
-		stderr.Flush()
-		return stdout.Bytes(), stderr.Bytes(), errors.Join(
+		command.stdout.Flush()
+		command.stderr.Flush()
+		return command.stdout.Bytes(), command.stderr.Bytes(), errors.Join(
 			fmt.Errorf("worktree: register git process group: %w", err), killErr, waitErr,
 		)
 	}
-	waitCh := make(chan error, 1)
-	go func() { waitCh <- cmd.Wait() }()
+	go command.wait()
 	timer := time.NewTimer(r.commandTimeout(timeout))
 	defer timer.Stop()
 
 	select {
-	case waitErr := <-waitCh:
-		if err := procutil.ReleaseCommandProcessGroup(cmd); err != nil {
-			slog.WarnContext(ctx, "worktree: release git process group failed", "pid", cmd.Process.Pid, "error", err)
-		}
-		stdout.Flush()
-		stderr.Flush()
-		if waitErr != nil {
-			return stdout.Bytes(), stderr.Bytes(), gitCommandError(args, stderr.String(), waitErr)
-		}
-		return stdout.Bytes(), stderr.Bytes(), nil
+	case waitErr := <-command.waitCh:
+		return command.finish(ctx, waitErr)
 	case <-ctx.Done():
-		killErr := procutil.KillCommandProcessGroupAndWait(cmd, time.Second)
-		waitErr := <-waitCh
-		stdout.Flush()
-		stderr.Flush()
-		return stdout.Bytes(), stderr.Bytes(), errors.Join(
-			gitCommandError(args, stderr.String(), ctx.Err()), killErr, waitErr,
-		)
+		return command.stop(ctx.Err())
 	case <-timer.C:
-		killErr := procutil.KillCommandProcessGroupAndWait(cmd, time.Second)
-		waitErr := <-waitCh
-		stdout.Flush()
-		stderr.Flush()
-		return stdout.Bytes(), stderr.Bytes(), errors.Join(
-			gitCommandError(args, stderr.String(), context.DeadlineExceeded), killErr, waitErr,
-		)
+		return command.stop(context.DeadlineExceeded)
 	}
 }
 
@@ -321,15 +326,6 @@ func gitEnvironment(parent []string) []string {
 	return append(filtered, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 }
 
-func gitCommandError(args []string, stderr string, cause error) error {
-	command := diagnostics.RedactAndBound(strings.Join(args, " "), 2048)
-	detail := diagnostics.RedactAndBound(strings.TrimSpace(stderr), setupDiagnosticLimit)
-	if detail == "" {
-		return fmt.Errorf("worktree: git %q: %w", command, cause)
-	}
-	return fmt.Errorf("worktree: git %q: %s: %w", command, detail, cause)
-}
-
 type moveGitOptions struct {
 	input      io.Reader
 	output     io.Writer
@@ -338,6 +334,7 @@ type moveGitOptions struct {
 	alternates string
 	protocols  string
 	timeout    time.Duration
+	locale     GitLocale
 }
 
 type moveGitRunner interface {
@@ -370,10 +367,29 @@ func (options *moveGitOptions) configureCommand(cmd *exec.Cmd) {
 	if options.protocols != "" {
 		cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+options.protocols)
 	}
+	cmd.Env = append(cmd.Env, options.locale.environment(cmd.Env)...)
 	if options.objects != "" {
 		cmd.Env = append(cmd.Env,
 			"GIT_OBJECT_DIRECTORY="+options.objects,
 			"GIT_ALTERNATE_OBJECT_DIRECTORIES="+options.alternates,
 		)
 	}
+}
+
+// GitBudgetStreamRunner streams output under a caller budget. RunStreaming always
+// uses the runner default, and Run caps output at 1 MiB.
+type GitBudgetStreamRunner interface {
+	RunStreamingWithTimeout(context.Context, string, time.Duration, GitOutputHandler, ...string) ([]byte, []byte, error)
+}
+
+var _ GitBudgetStreamRunner = (*RealGitRunner)(nil)
+
+func (r *RealGitRunner) RunStreamingWithTimeout(
+	ctx context.Context,
+	dir string,
+	timeout time.Duration,
+	output GitOutputHandler,
+	args ...string,
+) ([]byte, []byte, error) {
+	return r.runCommand(ctx, dir, "", "", output, timeout, nil, args...)
 }

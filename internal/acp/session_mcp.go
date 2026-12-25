@@ -1,7 +1,6 @@
 package acp
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,12 +31,19 @@ func (d *Driver) prepareSessionMCPServers(ctx context.Context, process *AgentPro
 			strings.TrimSpace(server.Command) == "" {
 			continue
 		}
+		dir, err := compozyconfig.ResolveMCPServerDir(server, opts.Cwd)
+		if err != nil {
+			return WrapFailure(store.FailureStartup, "session MCP bridge startup failed", errors.Join(
+				fmt.Errorf("acp: start MCP server %q: %w", server.Name, err),
+				closeMCPBridges(bridges),
+			))
+		}
 		bridge, err := mcpbridge.Start(ctx, mcpbridge.Spec{
 			Name:    server.Name,
 			Command: server.Command,
 			Args:    append([]string(nil), server.Args...),
 			Env:     bridgedServerEnv(opts.Env, server.Env),
-			Dir:     cmp.Or(strings.TrimSpace(server.CWD), opts.Cwd),
+			Dir:     dir,
 		}, d.logger)
 		if err != nil {
 			closeErr := closeMCPBridges(bridges)

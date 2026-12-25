@@ -114,19 +114,20 @@ func (s *Service) mutate(
 	}
 	attachments := append([]store.SessionInputAttachment(nil), existing.Attachments...)
 	replacement, err := s.newInsert(insertSpec{
-		sessionID:        targetSessionID,
-		text:             spec.text,
-		origin:           existing.Origin,
-		mode:             spec.mode,
-		delivery:         spec.delivery,
-		targetTurnID:     spec.targetTurnID,
-		generation:       existing.SessionGeneration,
-		runtime:          existing.Runtime,
-		skillInvocations: append([]commandpkg.Invocation(nil), spec.skillInvocations...),
-		mentions:         cloneMentions(spec.admission.Mentions),
-		humanIngress:     spec.admission.HumanIngress,
-		appIngress:       spec.admission.AppIngress,
-		attachments:      attachments,
+		sessionID:              targetSessionID,
+		text:                   spec.text,
+		origin:                 existing.Origin,
+		mode:                   spec.mode,
+		delivery:               spec.delivery,
+		targetTurnID:           spec.targetTurnID,
+		generation:             existing.SessionGeneration,
+		runtime:                existing.Runtime,
+		skillInvocations:       append([]commandpkg.Invocation(nil), spec.skillInvocations...),
+		mentions:               cloneMentions(spec.admission.Mentions),
+		humanIngress:           spec.admission.HumanIngress,
+		appIngress:             spec.admission.AppIngress,
+		attachments:            attachments,
+		browserAnnotationsJSON: existing.BrowserAnnotationsJSON,
 	})
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, err
@@ -254,6 +255,7 @@ func (s *Service) prepareAdmittedEntry(
 	spec.runtime = admission.Runtime
 	spec.skillInvocations = append([]commandpkg.Invocation(nil), admission.SkillInvocations...)
 	spec.mentionsJSON = admission.MentionsJSON
+	spec.browserAnnotationsJSON = admission.BrowserAnnotationsJSON
 	spec.humanIngress = admission.HumanIngress
 	spec.appIngress = admission.AppIngress
 	spec.attachments = append([]store.SessionInputAttachment(nil), admission.Attachments...)

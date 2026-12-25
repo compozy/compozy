@@ -121,3 +121,15 @@ func TerminalInputResolutionOutcomeValues() []string {
 		string(TerminalInputResolutionOutcomeExpired),
 	}
 }
+
+// TerminalInputSource names what raised an input request.
+type TerminalInputSource string
+
+const (
+	TerminalInputSourceAgent    TerminalInputSource = "agent"
+	TerminalInputSourceDetected TerminalInputSource = "detected"
+)
+
+func TerminalInputSourceValues() []string {
+	return []string{string(TerminalInputSourceAgent), string(TerminalInputSourceDetected)}
+}

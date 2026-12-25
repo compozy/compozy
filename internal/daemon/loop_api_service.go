@@ -54,6 +54,7 @@ type loopProfileNameResolver interface {
 }
 
 type daemonLoopAPIService struct {
+	browser           func() *browserRuntime
 	aggregate         looppkg.Service
 	persistence       loopAPIPersistence
 	executions        execution.Reader
@@ -83,16 +84,32 @@ type daemonLoopAPIService struct {
 var _ core.LoopService = (*daemonLoopAPIService)(nil)
 
 func (s *daemonLoopAPIService) Start(
-	ctx context.Context,
-	ws looppkg.WorkspaceID,
-	name string,
-	inputs looppkg.Inputs,
-	actor actorpkg.Context,
+	ctx context.Context, ws looppkg.WorkspaceID, name string, inputs looppkg.Inputs, actor actorpkg.Context,
 ) (*looppkg.Run, error) {
 	if s == nil || s.aggregate == nil {
 		return nil, errors.New("daemon: loop aggregate is unavailable")
 	}
+	if err := looppkg.CheckStartSession(ctx, actor, s.checkLoopSession); err != nil {
+		return nil, err
+	}
 	return s.aggregate.Start(ctx, ws, name, inputs, actor)
+}
+
+func (s *daemonLoopAPIService) checkLoopSession(ctx context.Context, id string) error {
+	if s.sessionStatus == nil {
+		return errors.New("daemon: Loop caller session reader is unavailable")
+	}
+	info, err := s.sessionStatus.Status(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load Loop caller session: %w", err)
+	}
+	if info == nil || info.ID != id {
+		return session.ErrSessionNotFound
+	}
+	if info.Lineage != nil && info.Lineage.Kind == store.LineageKindSide {
+		return session.ErrSideLoopUnsupported
+	}
+	return nil
 }
 
 func newDaemonLoopAPIService(
@@ -152,6 +169,7 @@ func newDaemonLoopAPIService(
 		execReader = candidate
 	}
 	return &daemonLoopAPIService{
+		browser:           func() *browserRuntime { return state.browser },
 		aggregate:         aggregate,
 		persistence:       persistence,
 		executions:        execReader,
@@ -425,71 +443,4 @@ func (s *daemonLoopAPIService) ValidateLoop(
 		return contract.LoopValidationResponse{}, err
 	}
 	return contract.LoopValidationResponse{Valid: true}, nil
-}
-
-func (s *daemonLoopAPIService) RunLoop(
-	ctx context.Context,
-	workspaceID string,
-	name string,
-	input core.LoopRunInput,
-) (contract.RunLoopResponse, error) {
-	ws, err := normalizeLoopWorkspaceID(workspaceID)
-	if err != nil {
-		return contract.RunLoopResponse{}, err
-	}
-	values, err := cloneLoopAPIMap(input.Request.Inputs)
-	if err != nil {
-		return contract.RunLoopResponse{}, err
-	}
-	inputs := looppkg.Inputs{
-		ProfileID:       strings.TrimSpace(input.ProfileID),
-		Values:          values,
-		ParentLoopRunID: looppkg.RunID(strings.TrimSpace(input.Request.ParentLoopRunID)),
-	}
-	if input.Request.ConfigOverrides != nil {
-		config, err := loopConfigDomain(*input.Request.ConfigOverrides)
-		if err != nil {
-			return contract.RunLoopResponse{}, err
-		}
-		inputs.ConfigOverrides = config
-	}
-	if input.Dry {
-		if _, err := looppkg.ResolveStartBinding(
-			ctx,
-			s.resolver,
-			ws,
-			inputs.ProfileID,
-			name,
-			input.StartKind,
-		); err != nil {
-			return contract.RunLoopResponse{}, err
-		}
-		plan, err := s.aggregate.DryRun(ctx, ws, name, inputs)
-		if err != nil {
-			return contract.RunLoopResponse{}, err
-		}
-		payload, err := loopPlanPayload(plan)
-		if err != nil {
-			return contract.RunLoopResponse{}, err
-		}
-		return contract.RunLoopResponse{DryRun: payload}, nil
-	}
-	webEndpoint, err := s.resolveLoopRunWebEndpoint(ctx, ws)
-	if err != nil {
-		return contract.RunLoopResponse{}, err
-	}
-	run, err := looppkg.StartFromActor(ctx, s.aggregate, s.resolver, looppkg.StartBindingRequest{
-		WorkspaceID: ws,
-		LoopName:    name,
-		Kind:        input.StartKind,
-		Inputs:      inputs,
-	}, input.Actor)
-	if err != nil {
-		return contract.RunLoopResponse{}, err
-	}
-	payload, err := loopRunPayload(run)
-	if err != nil {
-		return contract.RunLoopResponse{}, err
-	}
-	return contract.RunLoopResponse{Run: &payload, WebURL: webEndpoint.runURL(payload.ID)}, nil
 }

@@ -110,3 +110,59 @@ func realClarifyPingTicker(interval time.Duration) (<-chan time.Time, func()) {
 	ticker := time.NewTicker(interval)
 	return ticker.C, ticker.Stop
 }
+
+// runKeepalive sends the immediate first ping, then one per tick until done
+// closes. At most one sender runs per wait; on a wedged write it stays parked
+// until the write resolves instead of stalling terminal handling.
+func (b *clarifyBridge) runKeepalive(handle *clarifyHandle, done <-chan struct{}) {
+	newTicker := b.newPingTicker
+	if newTicker == nil {
+		newTicker = realClarifyPingTicker
+	}
+	tick, stop := newTicker(clarifyKeepaliveInterval)
+	defer stop()
+	b.sendKeepalivePing(handle)
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick:
+			b.sendKeepalivePing(handle)
+		}
+	}
+}
+
+// sendKeepalivePing delivers one fail-open ping for a live handle: terminal
+// gating under completionMu, the send on the sender goroutine, failures at
+// debug without touching the terminal transition.
+func (b *clarifyBridge) sendKeepalivePing(handle *clarifyHandle) {
+	if b.keepalive == nil || handle == nil {
+		return
+	}
+	handle.completionMu.Lock()
+	if handle.terminal {
+		handle.completionMu.Unlock()
+		return
+	}
+	handle.pingSeq++
+	ping := ClarifyPingParams{
+		SessionID: handle.pending.SessionID,
+		RequestID: handle.pending.RequestID,
+		Seq:       handle.pingSeq,
+		AskedAt:   handle.pending.AskedAt,
+		Deadline:  handle.pending.Deadline,
+	}
+	handle.completionMu.Unlock()
+	sendCtx, cancel := context.WithTimeout(context.Background(), clarifyKeepaliveSendTimeout)
+	defer cancel()
+	if err := b.keepalive.Ping(sendCtx, ping); err != nil {
+		b.logger.DebugContext(
+			sendCtx,
+			"clarification keepalive ping failed",
+			"session_id", ping.SessionID,
+			"request_id", ping.RequestID,
+			"seq", ping.Seq,
+			"error", err,
+		)
+	}
+}

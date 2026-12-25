@@ -64,7 +64,7 @@ type Grace struct {
 
 type Store interface {
 	ReadInstallationAccount(context.Context) (Installation, error)
-	SaveInstallationAccount(context.Context, int64, Installation) error
+	SaveInstallationAccount(context.Context, int64, *Installation) error
 }
 
 type Cloud interface {
@@ -77,7 +77,12 @@ type Cloud interface {
 		crypto.Signer,
 		remoteproto.DeviceEnrollRequest,
 	) (remoteproto.DeviceEnrollResponse, error)
-	Refresh(context.Context, string, crypto.Signer) (remoteproto.DeviceSessionTokens, error)
+	Refresh(
+		context.Context,
+		string,
+		crypto.Signer,
+		remoteproto.DeviceRefreshRequest,
+	) (remoteproto.DeviceSessionTokens, error)
 	Logout(context.Context, string, crypto.Signer) error
 	Account(context.Context, cloudclient.Credentials) (remoteproto.AccountSummary, error)
 	PatchAccountEmail(

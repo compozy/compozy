@@ -1,0 +1,48 @@
+---
+title: "compozy workspace folder"
+description: "Agrupar workspaces em pastas na raiz"
+---
+
+## compozy workspace folder
+
+Agrupar workspaces em pastas na raiz
+
+### Sinopse
+
+Gerencie as pastas raiz de workspaces do perfil em Todos os projetos. As pastas têm apenas um nível e contêm somente workspaces. Excluir uma pasta devolve os workspaces à raiz e preserva todos os workspaces e sessões.
+
+### Opções
+
+```
+  -h, --help   ajuda para folder
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                | Descrição                                                         |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [compozy workspace folder create](/docs/cli/workspace/folder/create)   | Criar uma pasta de workspaces na raiz                             |
+| [compozy workspace folder delete](/docs/cli/workspace/folder/delete)   | Excluir uma pasta de workspaces e devolver seus workspaces à raiz |
+| [compozy workspace folder list](/docs/cli/workspace/folder/list)       | Listar pastas e posições de workspaces na ordem manual            |
+| [compozy workspace folder rename](/docs/cli/workspace/folder/rename)   | Renomear uma pasta de workspaces                                  |
+| [compozy workspace folder reorder](/docs/cli/workspace/folder/reorder) | Definir a ordem completa das pastas de workspaces                 |

@@ -23,6 +23,10 @@ const (
 	HeaderSessionID = "X-Compozy-Session-ID"
 	// HeaderAgent carries EnvAgent over the local UDS HTTP transport.
 	HeaderAgent = "X-Compozy-Agent"
+	// HeaderShellSession tells the daemon that a command runs in the shell of a managed session. It is not an
+	// identity: it only closes the tools and the approvals that are for a person, and lowers the permission
+	// level of a tool call to the level of that session. It gives no right and changes no scope.
+	HeaderShellSession = "X-Compozy-Shell-Session"
 )
 
 // ResolveOptions configures agent caller resolution.
@@ -57,8 +61,10 @@ func Resolve(ctx context.Context, opts ResolveOptions) (Caller, error) {
 	if targetProfileID == "" {
 		targetProfileID = snapshot.ProfileID
 	}
-	if (strings.TrimSpace(opts.ExpectedWorkspaceID) != "" || opts.ExpectedProfileID != "") &&
-		(opts.ExpectedWorkspaceID != snapshot.WorkspaceID || targetProfileID != snapshot.ProfileID) {
+	expectedWorkspaceID := strings.TrimSpace(opts.ExpectedWorkspaceID)
+	target := workspaceaccess.ScopeTarget(expectedWorkspaceID, targetProfileID)
+	if (expectedWorkspaceID != "" || opts.ExpectedProfileID != "") &&
+		target != workspaceaccess.ScopeTarget(snapshot.WorkspaceID, snapshot.ProfileID) {
 		if err := ValidateWorkspaceAccess(ctx, opts.WorkspaceAccess, workspaceaccess.Request{
 			Actor: workspaceaccess.ActorRef{
 				Kind:        workspaceaccess.ActorAgentSession,
@@ -66,7 +72,7 @@ func Resolve(ctx context.Context, opts ResolveOptions) (Caller, error) {
 				WorkspaceID: snapshot.WorkspaceID,
 				AgentName:   snapshot.AgentName,
 			},
-			Target: workspaceaccess.ScopeTarget(opts.ExpectedWorkspaceID, targetProfileID),
+			Target: target,
 			Seam:   workspaceaccess.SeamIdentity,
 		}); err != nil {
 			return Caller{}, err
@@ -167,6 +173,36 @@ func lookupSessionSnapshot(ctx context.Context, lookup SessionLookup, creds Cred
 			"identity_mismatch",
 			EnvAgent+" does not match the daemon session agent",
 			"clear stale CompozyOS identity environment variables and retry",
+		)
+	}
+	return snapshot, nil
+}
+
+// ResolveShell returns the active session that a shell marker names. The marker is not an identity: use the
+// result to refuse or narrow a request, never to give a right.
+func ResolveShell(ctx context.Context, lookup SessionLookup, marker string) (SessionSnapshot, error) {
+	unavailable := identityError(
+		ErrIdentityLookupUnavailable,
+		"identity_lookup_unavailable",
+		"the CompozyOS session of this shell cannot be validated",
+		"retry after the daemon is reachable",
+	)
+	if ctx == nil || lookup == nil {
+		return SessionSnapshot{}, unavailable
+	}
+	marker = strings.TrimSpace(marker)
+	snapshot, err := lookup(ctx, marker)
+	if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
+		return SessionSnapshot{}, errors.Join(unavailable, err)
+	}
+	snapshot = normalizeSessionSnapshot(snapshot)
+	if err != nil || marker == "" || snapshot.ID != marker || snapshot.State != session.StateActive {
+		return SessionSnapshot{}, identityError(
+			ErrIdentityStale,
+			"identity_stale",
+			"the CompozyOS session of this shell has ended",
+			"to answer as the operator, open a new terminal, or clear "+EnvSessionID+" and "+EnvAgent+
+				" in this one, and retry",
 		)
 	}
 	return snapshot, nil

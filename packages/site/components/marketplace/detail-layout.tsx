@@ -1,12 +1,14 @@
+import * as m from "@compozy/i18n/messages/site_marketplace_detail";
+import type { Locale } from "@compozy/i18n";
 /** The detail page frame shared by catalog entries and bundled extensions: identity, an install aside, neighbours. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Download, ShieldCheck } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { EntryCard } from "@/components/marketplace/entry-card";
 import { CONTAINER, HAIRLINE } from "@/components/site/layout";
-import { H1, H3, InstallCommand, PrimaryCta, Small } from "@/components/site/primitives";
+import { H1, H2, InstallCommand, PrimaryCta, Small } from "@/components/site/primitives";
 import { hostnameOf, type MarketplaceCard } from "@/lib/marketplace-cards";
 
 export function Row({ term, children }: { term: string; children: ReactNode }) {
@@ -33,12 +35,14 @@ export function HomepageLink({ href }: { href: string }) {
 
 /** The install aside: a title, one line, a command, Download, the facts, and the confirmation note. */
 export function InstallAside({
+  locale = "en",
   title,
   lead,
   command,
   facts,
   note,
 }: {
+  locale?: Locale;
   title: string;
   lead: ReactNode;
   command: ReactNode;
@@ -48,12 +52,12 @@ export function InstallAside({
   return (
     <aside className="lg:sticky lg:top-24 lg:self-start">
       <div className="rounded-[20px] border border-site-light-100 bg-site-light-030 p-6">
-        <H3 className="md:text-[22px]">{title}</H3>
+        <H2 className="text-[24px]/[1.15] md:text-[22px]/[1.15]">{title}</H2>
         {lead}
         {command}
         <div className="mt-4 [&_a]:w-full [&_button]:w-full">
           <PrimaryCta icon={Download} href="/download">
-            Download CompozyOS
+            {m.site_marketplace_detail_download({}, { locale })}
           </PrimaryCta>
         </div>
         <dl className="m-0 mt-6">{facts}</dl>
@@ -121,7 +125,7 @@ export function DetailFrame({
       </div>
       {related.length ? (
         <div className={cn("mt-24 border-t pt-14", HAIRLINE)}>
-          <H3>{relatedTitle}</H3>
+          <H2 className="text-[24px]/[1.15] md:text-[30px]/[1.12]">{relatedTitle}</H2>
           <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {related.map(item => (
               <EntryCard key={item.id} entry={item} />

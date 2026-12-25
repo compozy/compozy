@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_changelog";
+import type { Locale } from "@compozy/i18n";
 import { ASSET } from "@/components/landing/assets";
 import appMarketplace from "@/components/marketplace/assets/app-marketplace.jpg";
 
@@ -11,29 +13,29 @@ export interface ReleaseCapture {
   alt: string;
 }
 
-const CAPTURES: Record<string, ReleaseCapture> = {
+const captures = (locale: Locale): Record<string, ReleaseCapture> => ({
   "v0.5.5": {
     src: appMarketplace.src,
-    alt: "The Marketplace by category, with one-step Add",
+    alt: m.site_changelog_capture_market({}, { locale }),
   },
   "v0.5.1": {
     src: ASSET.heartbeat,
-    alt: "An always-on agent's check-in schedule and sources",
+    alt: m.site_changelog_capture_schedule({}, { locale }),
   },
   "v0.5.0": {
     src: ASSET.agents,
-    alt: "A grid of agents that keep watch over projects",
+    alt: m.site_changelog_capture_grid({}, { locale }),
   },
   "v0.4.0": {
     src: ASSET.board,
-    alt: "The sessions board, sorted by who owns the next step",
+    alt: m.site_changelog_capture_board({}, { locale }),
   },
   "v0.3.0-beta.38": {
     src: ASSET.workspaces,
-    alt: "Sessions across every project",
+    alt: m.site_changelog_capture_projects({}, { locale }),
   },
-};
+});
 
-export function releaseCapture(version: string): ReleaseCapture | undefined {
-  return CAPTURES[version];
+export function releaseCapture(version: string, locale: Locale = "en"): ReleaseCapture | undefined {
+  return captures(locale)[version];
 }

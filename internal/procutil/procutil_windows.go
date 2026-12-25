@@ -55,6 +55,15 @@ func Signal(pid int, sig syscall.Signal) error {
 	switch sig {
 	case syscall.SIGTERM, syscall.SIGKILL:
 		if err := syscall.TerminateProcess(handle, 1); err != nil {
+			if errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+				if state, waitErr := syscall.WaitForSingleObject(
+					handle,
+					0,
+				); waitErr == nil &&
+					state == syscall.WAIT_OBJECT_0 {
+					err = os.ErrProcessDone
+				}
+			}
 			return fmt.Errorf("procutil: signal process %d with %s: %w", pid, sig.String(), err)
 		}
 		return nil

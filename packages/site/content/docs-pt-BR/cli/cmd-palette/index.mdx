@@ -1,0 +1,50 @@
+---
+title: "compozy cmd-palette"
+description: "Listar, inspecionar e executar comandos da paleta"
+---
+
+## compozy cmd-palette
+
+Listar, inspecionar e executar comandos da paleta
+
+### Opções
+
+```
+  -h, --help   ajuda para cmd-palette
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                      | Descrição                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------- |
+| [compozy cmd-palette alias](/docs/cli/cmd-palette/alias)                     | Gerenciar aliases de comandos                           |
+| [compozy cmd-palette bind](/docs/cli/cmd-palette/bind)                       | Associar um comando a uma combinação de teclas          |
+| [compozy cmd-palette bindings](/docs/cli/cmd-palette/bindings)               | Listar associações e aliases efetivos dos comandos      |
+| [compozy cmd-palette clients](/docs/cli/cmd-palette/clients)                 | Listar clientes do perfil ativo conectados ao workspace |
+| [compozy cmd-palette inspect](/docs/cli/cmd-palette/inspect)                 | Inspecionar o descritor de um comando                   |
+| [compozy cmd-palette invoke](/docs/cli/cmd-palette/invoke)                   | Executar um comando                                     |
+| [compozy cmd-palette list](/docs/cli/cmd-palette/list)                       | Listar comandos e sua disponibilidade atual             |
+| [compozy cmd-palette personalization](/docs/cli/cmd-palette/personalization) | Inspecionar ou redefinir a personalização da paleta     |
+| [compozy cmd-palette pin](/docs/cli/cmd-palette/pin)                         | Fixar um comando                                        |
+| [compozy cmd-palette unbind](/docs/cli/cmd-palette/unbind)                   | Remover todas as associações de um comando              |
+| [compozy cmd-palette unpin](/docs/cli/cmd-palette/unpin)                     | Desafixar um comando                                    |

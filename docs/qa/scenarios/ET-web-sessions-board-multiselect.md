@@ -57,3 +57,6 @@ still skips Archive as a child session that follows its parent. Delete on a suba
 subagent route, so its roster row leaves with it. Walk: select a settled subagent session card with
 a top-level card and archive both. Automated owner: `use-session-selection.test.ts` (settled subagent sessions archivable). Live
 walk pending.
+
+
+QA impact 2026-12-15 (session labels): Kanban multi-selection bar and selection context menu expose `Labels…` through the shared bulk-selection pipeline, targeting explicitly selected eligible roots only and refusing mixed-owner selections. Owning coverage: UT-005, E2E-003 (`session-bulk-actions.spec.ts`).

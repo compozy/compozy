@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import type { ListingViewMode } from "@compozy/ui";
@@ -40,6 +42,7 @@ import {
  * project badge per row, per-project inline errors, and the Project filter.
  */
 function useLoopsCatalog(search: LoopsRouteSearch = {}) {
+  const locale = useLocale();
   const { scope, workspaceId, search: windowSearch } = useLoopWindowScope();
   const { registeredWorkspaces, workspaces } = useActiveWorkspace();
   const profile = useProfileReadScope();
@@ -60,7 +63,7 @@ function useLoopsCatalog(search: LoopsRouteSearch = {}) {
   );
 
   const names = new Map(registeredWorkspaces.map(workspace => [workspace.id, workspace.name]));
-  const projectOf = (id: string | undefined) => workspaceBadgeIdentity(id, names);
+  const projectOf = (id: string | undefined) => workspaceBadgeIdentity(id, names, locale);
   const batchEntries = loopCatalogBatchEntries(batchQuery.entries);
   const aggregate = allProjects ? loopsCatalogAggregate(batchQuery, projectOf) : undefined;
 
@@ -119,9 +122,11 @@ function useLoopsCatalog(search: LoopsRouteSearch = {}) {
   return {
     allProjects,
     aggregate,
-    workspaceLabel: loopsWorkspaceLabel(scope, projectOf(workspaceId).name),
+    workspaceLabel: loopsWorkspaceLabel(scope, projectOf(workspaceId).name, locale),
     /** Under All profiles definitions resolve for one concrete profile; the toolbar says which. */
-    definitionsNote: profile.aggregate ? `Definitions for ${profile.destination}` : null,
+    definitionsNote: profile.aggregate
+      ? m.shell_apps_definitions_for({ destination: profile.destination }, { locale })
+      : null,
     hasActiveFilters: loopsHasActiveFilters(searchQuery, filter, projectFilter.values.length),
     clearFilters,
     filter,

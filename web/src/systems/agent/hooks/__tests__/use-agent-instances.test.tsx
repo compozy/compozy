@@ -30,6 +30,7 @@ import {
   useResumeAgentInstances,
   useMarkAgentInstanceSeen,
 } from "../use-agent-instances";
+import { useSessionAgentMains } from "../use-session-agent-mains";
 
 const server = setupServer(...profileHandlers);
 
@@ -347,6 +348,272 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.settled).toBe(true);
   });
 
+  // Invariant (#2471): retrying a failed aggregate read rereads the profile list it needs first;
+  // rereading the instances with no profile names would settle on an empty, wrong answer.
+  it("Should retry the failed aggregate profile list, then read the agents", async () => {
+    setProfileView({ kind: "aggregate" });
+    serveProfiles({ default: [agentInstanceFixture({ id: "recovered" })] });
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      )
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.retry());
+
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("recovered")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
+  // Invariant (#2471): a retry keeps reporting the failure until its rereads answer, so the drawer
+  // or strip showing it, and its focused Retry, never unmount mid-retry.
+  it("Should keep the failure while the retried profile list's agents read", async () => {
+    setProfileView({ kind: "aggregate" });
+    const answer = createDeferred<void>();
+    let instanceReads = 0;
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      ),
+      http.get("*/api/agent-instances", async () => {
+        instanceReads += 1;
+        await answer.promise;
+        return HttpResponse.json({
+          instances: [agentInstanceFixture({ id: "recovered" })],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.retry());
+    // The list answered and the agents are being read under their new key: still failed.
+    await waitFor(() => expect(instanceReads).toBeGreaterThan(0));
+    expect(result.current).toMatchObject({ settled: true, failed: true });
+
+    answer.resolve();
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("recovered")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
+  // Invariant (#2471): a second Retry while the first one's agents still read keeps the hold, so
+  // the failure and its focused Retry stay until the agents answer.
+  it("Should keep the failure when Retry is pressed again while the agents read", async () => {
+    setProfileView({ kind: "aggregate" });
+    const answer = createDeferred<void>();
+    let instanceReads = 0;
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      ),
+      http.get("*/api/agent-instances", async () => {
+        instanceReads += 1;
+        await answer.promise;
+        return HttpResponse.json({
+          instances: [agentInstanceFixture({ id: "recovered" })],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.retry());
+    // The profile list recovered; the agents are still being read.
+    await waitFor(() => expect(instanceReads).toBeGreaterThan(0));
+    expect(result.current).toMatchObject({ settled: true, failed: true });
+
+    act(() => result.current.retry());
+    expect(result.current).toMatchObject({ settled: true, failed: true });
+
+    answer.resolve();
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("recovered")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
+  // Invariant (#2471): a hold belongs to the profile view it was armed in, so switching profiles
+  // while the retried read is still pending never lends the new profile the old failure.
+  it("Should not hold a failure for another profile while the retried read is pending", async () => {
+    setProfileView({ kind: "aggregate" });
+    const never = createDeferred<void>();
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      ),
+      http.get("*/api/agent-instances", async () => {
+        await never.promise;
+        return HttpResponse.json({
+          instances: [],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 0,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current).toMatchObject({ settled: true, failed: true }));
+
+    await act(async () => {
+      setProfileView({ kind: "profile", profile: "work" });
+    });
+    await waitFor(() => expect(result.current).toMatchObject({ settled: false, failed: false }));
+    never.resolve();
+  });
+
+  // Invariant (#2471): a retry that fails again ends its hold, so a later profile switch's pending
+  // read reports no failure of its own.
+  it("Should not carry a failed retry into the next profile's pending read", async () => {
+    setProfileView({ kind: "aggregate" });
+    const pending = createDeferred<void>();
+    server.use(
+      http.get("*/api/profiles", () =>
+        HttpResponse.json({ error: "profiles unavailable" }, { status: 500 })
+      )
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current).toMatchObject({ settled: true, failed: true }));
+
+    // The profile list recovers; the next profile's agents are still being read.
+    server.resetHandlers();
+    server.use(
+      http.get("*/api/agent-instances", async () => {
+        await pending.promise;
+        return HttpResponse.json({
+          instances: [],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 0,
+        });
+      })
+    );
+    await act(async () => {
+      setProfileView({ kind: "profile", profile: "work" });
+    });
+    await waitFor(() => expect(result.current).toMatchObject({ settled: false, failed: false }));
+    pending.resolve();
+  });
+
+  // Invariant (#2471): a remote retry whose profile list comes back with the same names still
+  // rereads the failed agents read; its key does not change, so nothing else would.
+  it("Should reread a remote computer's failed agents after its profile list answers again", async () => {
+    const remote = "cmp_devbox";
+    let instancesDown = true;
+    server.use(
+      http.get(`*/c/${remote}/api/agent-instances`, () =>
+        instancesDown
+          ? HttpResponse.json({ error: "instances unavailable" }, { status: 500 })
+          : HttpResponse.json({
+              instances: [agentInstanceFixture({ id: "remote-agent" })],
+              next_cursor: "",
+              max_active_instances: 10,
+              active_count: 1,
+            })
+      )
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const own = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useAgentInstancesState(remote), { wrapper: own });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    // The profile list's next read fails too, keeping its names: the list is in error with data.
+    server.use(
+      http.get(
+        `*/c/${remote}/api/profiles`,
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      )
+    );
+    await act(() =>
+      client.refetchQueries({
+        predicate: query =>
+          query.queryKey.includes(remote) && JSON.stringify(query.queryKey).includes("profiles"),
+      })
+    );
+
+    instancesDown = false;
+    act(() => result.current.retry());
+    await waitFor(() =>
+      expect(result.current.instances.map(instance => instance.id)).toContain("remote-agent")
+    );
+    expect(result.current.failed).toBe(false);
+  });
+
+  // Invariant: a device that may not read the instances still learns which sessions are always-on
+  // mains, and an older computer without that read leaves them unknown.
+  // Owner: instance read state; canonical agent instance route suite.
+  it.each([
+    {
+      computer: "a computer with the session read",
+      answer: () =>
+        HttpResponse.json({
+          agents: [],
+          instances: [{ id: "ainst-1", agent_name: "general", main_session_id: "sess-main" }],
+        }),
+      mains: [{ id: "ainst-1", agent_name: "general", main_session_id: "sess-main" }],
+    },
+    {
+      computer: "an older computer",
+      answer: () => HttpResponse.json({ error: "session not found" }, { status: 404 }),
+      mains: undefined,
+    },
+  ])(
+    "Should read the mains with only the sessions permission from $computer",
+    async ({ answer, mains }) => {
+      const remote = "cmp_devbox";
+      const asked = vi.fn<(profile: string | null) => void>();
+      server.use(
+        http.get(`*/c/${remote}/api/agent-instances`, () =>
+          HttpResponse.json(
+            { error: "This device needs settings access.", code: "remote_scope_denied" },
+            { status: 403 }
+          )
+        ),
+        http.get(`*/c/${remote}/api/sessions/agent-choices`, ({ request }) => {
+          asked(new URL(request.url).searchParams.get("profile"));
+          return answer();
+        })
+      );
+      const { result } = renderHook(
+        () => {
+          const read = useAgentInstancesState(remote);
+          return { read, limited: useSessionAgentMains("work", remote, read.refused) };
+        },
+        { wrapper }
+      );
+
+      await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith("work"));
+      await waitFor(() => expect(result.current.limited).toEqual({ mains, pending: false }));
+      expect(result.current.read).toMatchObject({ failed: true, refused: true, instances: [] });
+    }
+  );
+
   // Invariant: a profile whose read failed is reported unread, so its instances are unknown.
   // Owner: instance read state; canonical agent instance route suite.
   it("Should report a profile whose instance read failed under the aggregate", async () => {
@@ -363,6 +630,46 @@ describe("instance routes and the selected profile", () => {
 
     await waitFor(() => expect(result.current.settled).toBe(true));
     expect(result.current).toMatchObject({ failed: false, unreadProfiles: ["marketing"] });
+  });
+
+  // Invariant (#2471): retrying a partial read keeps its loaded agents and unread profiles, never
+  // a failure, while the reread is in flight.
+  it("Should not report a failure while a partial read's retry is in flight", async () => {
+    setProfileView({ kind: "aggregate" });
+    serveProfiles({ default: [agentInstanceFixture({ id: "mine" })] });
+    const answer = createDeferred<void>();
+    let marketingReads = 0;
+    server.use(
+      http.get("*/api/agent-instances", async ({ request }) => {
+        if (new URL(request.url).searchParams.get("profile") !== "marketing") return undefined;
+        marketingReads += 1;
+        if (marketingReads === 1) {
+          return HttpResponse.json({ error: "profile unavailable" }, { status: 500 });
+        }
+        await answer.promise;
+        return HttpResponse.json({
+          instances: [agentInstanceFixture({ id: "theirs" })],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 1,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.unreadProfiles).toEqual(["marketing"]));
+
+    act(() => result.current.retry());
+    await waitFor(() => expect(marketingReads).toBe(2));
+    expect(result.current).toMatchObject({
+      settled: true,
+      failed: false,
+      unreadProfiles: ["marketing"],
+    });
+    expect(result.current.instances.map(instance => instance.id)).toContain("mine");
+
+    answer.resolve();
+    await waitFor(() => expect(result.current.unreadProfiles).toEqual([]));
+    expect(result.current.instances.map(instance => instance.id)).toContain("theirs");
   });
 
   it("Should read every profile under the aggregate and act on a row in its own", async () => {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -14,6 +16,8 @@ import {
   CommandSelectShell,
   CommandSelectTrigger,
   CommandSeparator,
+  foldSearchText,
+  searchTextIncludes,
   StatusDot,
 } from "@compozy/ui";
 
@@ -34,7 +38,9 @@ export interface SessionMoveTargetPickerProps {
   className?: string;
 }
 
-function UnavailableRow({ target }: { target: SessionMoveTargetRow }) {
+export function UnavailableMoveTarget({ target }: { target: SessionMoveTargetRow }) {
+  const locale = useLocale();
+
   return (
     <div
       aria-disabled="true"
@@ -55,7 +61,9 @@ function UnavailableRow({ target }: { target: SessionMoveTargetRow }) {
             {target.name}
           </span>
           {target.isThisComputer ? (
-            <span className="shrink-0 text-micro text-subtle">This computer</span>
+            <span className="shrink-0 text-micro text-subtle">
+              {m.session_moves_this_computer({}, { locale })}
+            </span>
           ) : null}
         </div>
         {target.refusal ? (
@@ -83,6 +91,8 @@ export function SessionMoveTargetPicker({
   defaultUnavailableOpen = false,
   className,
 }: SessionMoveTargetPickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
   const [unavailableOpen, setUnavailableOpen] = useState(defaultUnavailableOpen);
@@ -91,10 +101,10 @@ export function SessionMoveTargetPicker({
   const eligible = targets.filter(row => row.refusal === null);
   const unavailable = targets.filter(row => row.refusal !== null);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   const filteredUnavailable = normalizedQuery
     ? unavailable.filter(row =>
-        `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
+        searchTextIncludes(`${row.name} ${row.status} ${row.refusal ?? ""}`, normalizedQuery)
       )
     : unavailable;
 
@@ -112,7 +122,9 @@ export function SessionMoveTargetPicker({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={
-          selected ? `Destination computer: ${selected.name}` : "Choose destination computer"
+          selected
+            ? m.session_moves_destination_computer_name({ name: selected.name }, { locale })
+            : m.session_moves_choose_destination_computer({}, { locale })
         }
         className={cn("h-input min-w-0 flex-1 bg-canvas px-3", className)}
         data-testid="session-move-target-picker"
@@ -133,7 +145,9 @@ export function SessionMoveTargetPicker({
         }}
         initialFocus={defaultOpen ? false : undefined}
         inputPlaceholder={
-          targets.length > 5 ? `Search ${targets.length} computers…` : "Search computers…"
+          targets.length > 5
+            ? m.session_moves_search_length_computers({ length: targets.length }, { locale })
+            : m.session_moves_search_computers({}, { locale })
         }
         inputProps={{
           value: query,
@@ -145,7 +159,7 @@ export function SessionMoveTargetPicker({
         side="bottom"
       >
         <CommandList className="min-h-0 max-h-72 flex-1 overflow-y-auto p-1">
-          <CommandEmpty>No matching computer.</CommandEmpty>
+          <CommandEmpty>{m.session_moves_no_matching_computer({}, { locale })}</CommandEmpty>
 
           <AvailableMoveTargets
             onSelect={computerId => {
@@ -172,11 +186,14 @@ export function SessionMoveTargetPicker({
                       showUnavailable && "rotate-90"
                     )}
                   />
-                  <span>Unavailable ({filteredUnavailable.length})</span>
+                  <span>
+                    {m.session_moves_unavailable_2({}, { locale })}
+                    {filteredUnavailable.length})
+                  </span>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="flex flex-col gap-0.5 pt-0.5">
                   {filteredUnavailable.map(target => (
-                    <UnavailableRow key={target.computerId} target={target} />
+                    <UnavailableMoveTarget key={target.computerId} target={target} />
                   ))}
                 </CollapsibleContent>
               </Collapsible>
@@ -189,6 +206,8 @@ export function SessionMoveTargetPicker({
 }
 
 function MoveTargetPickerLabel({ selected }: { selected: SessionMoveTargetRow | null }) {
+  const locale = useLocale();
+
   return selected ? (
     <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
       <ComputerPlatformIcon
@@ -200,12 +219,16 @@ function MoveTargetPickerLabel({ selected }: { selected: SessionMoveTargetRow | 
       />
       <span className="truncate font-medium text-fg">{selected.name}</span>
       {selected.isThisComputer ? (
-        <span className="shrink-0 text-micro text-subtle">This computer</span>
+        <span className="shrink-0 text-micro text-subtle">
+          {m.session_moves_this_computer({}, { locale })}
+        </span>
       ) : null}
       <StatusDot className="ms-auto shrink-0" size="sm" tone="success" />
     </span>
   ) : (
-    <span className="truncate text-small-body text-subtle">Choose computer…</span>
+    <span className="truncate text-small-body text-subtle">
+      {m.session_moves_choose_computer({}, { locale })}
+    </span>
   );
 }
 
@@ -218,9 +241,17 @@ function AvailableMoveTargets({
   selectedId: string | null;
   onSelect: (computerId: string) => void;
 }) {
+  const locale = useLocale();
+
   if (!rows.length) return null;
   return (
-    <CommandSelectGroup heading={rows.length > 1 ? `Available (${rows.length})` : "Available"}>
+    <CommandSelectGroup
+      heading={
+        rows.length > 1
+          ? m.session_moves_available_length({ length: rows.length }, { locale })
+          : m.session_moves_available({}, { locale })
+      }
+    >
       {rows.map(target => {
         const isSelected = target.computerId === selectedId;
         return (
@@ -250,11 +281,14 @@ function AvailableMoveTargets({
                   {target.name}
                 </span>
                 {target.isThisComputer ? (
-                  <span className="shrink-0 text-micro font-normal text-subtle">This computer</span>
+                  <span className="shrink-0 text-micro font-normal text-subtle">
+                    {m.session_moves_this_computer({}, { locale })}
+                  </span>
                 ) : null}
               </span>
               <span className="wrap-anywhere font-mono text-mono-id font-normal whitespace-normal text-subtle">
-                {target.projectPath ?? "No project yet · clones from origin"}
+                {target.projectPath ??
+                  m.session_moves_no_project_yet_clones_from_origin({}, { locale })}
               </span>
             </span>
             <StatusDot className="shrink-0" size="sm" tone="success" />

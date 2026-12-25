@@ -1,0 +1,69 @@
+---
+title: "Trabalhe em todos os projetos"
+description: "Ative Todos os projetos, localize e abra uma sessão sem trocar de projeto, crie outra sessão em outro projeto e volte ao ponto inicial."
+---
+
+Ao fim deste guia, você verá o trabalho de dois projetos na mesma lista. Abra uma sessão sem sair dela e inicie outra sessão em outro projeto no mesmo lugar. Desative o globo para voltar ao projeto original.
+
+Reserve cerca de dez minutos. As etapas preservam o trabalho existente e mantêm cada item em seu lugar.
+
+## Antes de começar
+
+- Use o daemon e o app web na versão v0.4.0 ou posterior.
+- Registre dois projetos, cada um com pelo menos uma sessão. Os exemplos usam `checkout-api` e `marketing-site`.
+- Selecione `checkout-api`. O nome aparece no indicador da barra superior.
+
+## Etapa 1 — Ative Todos os projetos
+
+Clique no globo da barra superior ou pressione ⇧⌘G. Outra opção é selecionar **Todos os projetos** no topo do seletor de workspaces. Você também pode abrir a paleta com ⌘K e executar `scope.global.toggle`.
+
+O globo permanece pressionado e o indicador mostra **Todos os projetos**. O shell abre o desktop de Todos os projetos e preserva o desktop de `checkout-api`.
+
+## Etapa 2 — Localize uma sessão de qualquer projeto
+
+Abra **Sessões**. A lista mostra as sessões de todos os projetos, das mais recentes às mais antigas. A segunda linha de cada item começa com o nome do projeto. As sessões do usuário têm a identificação **Usuário**.
+
+A lista agrupa as sessões por projeto. Cada grupo exibe a contagem e um ponto quando há uma sessão em andamento ou que precisa da sua atenção, mesmo recolhido. Para ver uma lista única, abra **Opções de visualização** e escolha **Agrupar por** → **Nenhum**.
+
+<OperatorNote>
+  As pastas e a ordem manual pertencem a um único projeto e perfil. Elas só aparecem em grupos de um
+  único projeto. Na lista sem agrupamento, os itens das pastas aparecem como linhas comuns e a ordem
+  manual dá lugar a Última atividade. As pastas e a ordem salvas permanecem intactas.
+</OperatorNote>
+
+## Etapa 3 — Filtre por projeto
+
+Clique em **Projeto** na barra de ferramentas e escolha `marketing-site`. A lista passa a mostrar apenas as sessões desse projeto. Adicione **Usuário** para incluir também as sessões de usuário. Desativar Todos os projetos limpa o filtro.
+
+## Etapa 4 — Abra uma sessão no mesmo desktop
+
+Clique em uma sessão de `marketing-site`. Ela abre em uma janela no desktop de Todos os projetos com o nome do projeto no título. O globo continua ativo e você permanece no mesmo modo.
+
+O mesmo vale para Tarefas, Loops, Automações, Terminal, Agentes, Início, o sino de pendências e a paleta.
+
+## Etapa 5 — Inicie uma sessão em outro projeto
+
+Clique em **Nova sessão**. O campo de mensagem mostra uma linha com o destino.
+
+> Em **checkout-api ▾**
+
+O seletor de projeto usa primeiro o projeto da janela em foco. Em seguida, considera o último projeto usado aqui e, por fim, o primeiro da lista. Escolha `marketing-site`, digite uma mensagem e envie. A confirmação indica o projeto e o perfil. **Usuário** é sempre a última opção e cria uma sessão no escopo do usuário.
+
+Em Todos os perfis, a linha também mostra **como default ▾**. É o seletor de perfil, preenchido com o perfil atual.
+
+## Etapa 6 — Volte ao projeto inicial
+
+Clique no globo novamente. Você volta a `checkout-api` com o desktop, a seleção e a worktree como estavam. Escolher um projeto ou uma worktree no seletor também desativa Todos os projetos.
+
+## O que você fez
+
+- Consultou as sessões de todos os projetos em uma lista única ou agrupada por projeto.
+- Restringiu os resultados com o filtro Projeto.
+- Abriu e criou sessões em outros projetos sem trocar de projeto.
+- Voltou ao projeto original exatamente como estava.
+
+## Próximos passos
+
+- Para abrir cada nova janela com uma lista sem agrupamento, execute `compozy config set shell.sessions.group_by none`.
+- Para consultar as mesmas listas em scripts, veja [Consulte todos os projetos pela CLI e por HTTP](/docs/all-projects/scripts).
+- Para trabalhar sem projeto, veja [Escopo do usuário](/docs/user-scope).

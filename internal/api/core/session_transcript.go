@@ -23,6 +23,10 @@ func (h *BaseHandlers) SessionInheritedTranscript(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if err := selectToolImages(c); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	childID, child, ok := h.routeSessionRead(c)
 	if !ok {
 		return
@@ -52,6 +56,10 @@ func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if err := selectToolImages(c); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	sessionID, info, ok := h.routeSessionRead(c)
 	if !ok {
 		return
@@ -68,7 +76,7 @@ func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 
 func respondSessionTranscript(c *gin.Context, page transcript.Page, epoch int64, limit int) {
 	c.JSON(http.StatusOK, contract.SessionTranscriptResponse{
-		Entries:            transcript.CloneEntries(page.Entries),
+		Entries:            transcriptEntriesFor(c.Request.Context(), page.Entries),
 		Epoch:              epoch,
 		Generation:         page.Generation,
 		MaxSequence:        page.MaxSequence,

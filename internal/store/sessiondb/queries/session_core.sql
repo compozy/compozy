@@ -51,25 +51,33 @@ SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events;
 -- name: MaxActiveEventSequence :one
 SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events WHERE archived = 0;
 
+-- name: MaxActiveConversationEventSequence :one
+-- A background MCP summary refresh carries no conversation content.
+SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events
+WHERE archived = 0 AND type <> 'session.mcp_changed';
+
 -- name: EventWindowSequences :one
+-- The type index reads one row per matching event. The timestamp index reads every row in the
+-- window to test its type, and a window usually covers the whole session.
 SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) AS first_sequence,
        CAST(COALESCE(MAX(sequence), 0) AS INTEGER) AS last_sequence
-FROM events INDEXED BY idx_events_timestamp
+FROM events INDEXED BY idx_events_type
 WHERE type = sqlc.arg(event_type)
   AND timestamp >= sqlc.arg(since) AND timestamp < sqlc.arg(until);
 
 -- name: GetEventByID :one
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE id = sqlc.arg(id);
 
 -- name: InsertEvent :exec
 INSERT INTO events (
-    id, sequence, turn_id, type, agent_name, content, archived, timestamp, transcript_entry_key
+    id, sequence, turn_id, type, agent_name, content, archived, timestamp, transcript_entry_key,
+    content_encoding
 ) VALUES (
     sqlc.arg(id), sqlc.arg(sequence), sqlc.arg(turn_id), sqlc.arg(type),
     sqlc.arg(agent_name), sqlc.arg(content), sqlc.arg(archived), sqlc.arg(timestamp),
-    sqlc.arg(transcript_entry_key)
+    sqlc.arg(transcript_entry_key), sqlc.arg(content_encoding)
 );
 
 -- name: ArchiveEventRange :execrows
@@ -78,6 +86,16 @@ SET archived = 1
 WHERE archived = 0
   AND sequence >= sqlc.arg(from_sequence)
   AND sequence <= sqlc.arg(to_sequence);
+
+-- name: ArchiveRewindSuffix :execrows
+-- A delayed marker belongs to the selected answer, even if its own sequence follows the cut.
+UPDATE events
+SET archived = 1
+WHERE archived = 0 AND sequence >= sqlc.arg(cut)
+  AND (type <> 'session_reply_sent' OR NOT EXISTS (
+    SELECT 1 FROM transcript_entries AS e
+    WHERE e.entry_key = events.transcript_entry_key AND e.start_sequence < sqlc.arg(cut)
+  ));
 
 -- name: ClearHookRuns :exec
 DELETE FROM hook_runs;
@@ -122,11 +140,21 @@ WHERE message_id = sqlc.arg(message_id)
       AND events.archived = 0
   );
 
--- name: CountArchivedTranscriptEventsBeforeSequence :one
-SELECT COUNT(*)
-FROM events
-WHERE archived = 1 AND transcript_entry_key <> ''
-  AND sequence < sqlc.arg(before_sequence);
+-- name: CountRewindImpact :one
+SELECT COUNT(DISTINCT CASE WHEN e.kind = 'user' THEN NULLIF(e.turn_id, '') END)
+       + COUNT(CASE WHEN e.kind = 'user' AND e.turn_id = '' THEN 1 END) AS discarded_turns,
+       COUNT(*) AS discarded_messages
+FROM transcript_entries AS e
+JOIN events AS v ON v.sequence = e.start_sequence AND v.archived = 0
+WHERE e.start_sequence >= sqlc.arg(from_sequence)
+  -- A stop can precede assistant text in the same entry. Exclude only projections
+  -- that hold nothing but stops or background MCP summary refreshes.
+  AND (e.kind = 'user' OR EXISTS (
+    SELECT 1 FROM events AS ev
+    WHERE ev.transcript_entry_key = e.entry_key AND ev.archived = 0
+      AND ev.type NOT IN ('session.stop_escalated', 'session_stopped', 'session.mcp_changed')
+  ))
+  AND e.message_json IS NOT NULL AND e.kind IN ('user', 'assistant');
 
 -- name: UpsertConversationRewindState :exec
 INSERT INTO conversation_rewind_state (
@@ -148,23 +176,36 @@ FROM conversation_rewind_state
 WHERE singleton = 1;
 
 -- name: GetConversationRewindReceipt :one
-SELECT idempotency_key, request_hash, target_message_id,
-       archived_from_sequence, archived_to_sequence, archived_event_count,
-       generation, max_sequence, transcript_epoch, draft_text, created_at
-FROM conversation_rewind_receipts
+SELECT * FROM conversation_rewind_receipts
 WHERE idempotency_key = sqlc.arg(idempotency_key);
+
+-- name: GetPendingConversationRewind :one
+SELECT * FROM conversation_rewind_receipts
+WHERE finalized = 0
+ORDER BY transcript_epoch, idempotency_key
+LIMIT 1;
+
+-- name: FinalizeConversationRewind :execrows
+UPDATE conversation_rewind_receipts
+SET finalized = 1, final_generation = sqlc.arg(final_generation), final_max_sequence = sqlc.arg(final_max_sequence)
+WHERE idempotency_key = sqlc.arg(idempotency_key)
+  AND (finalized = 0 OR (final_generation = sqlc.arg(final_generation) AND final_max_sequence = sqlc.arg(final_max_sequence)));
 
 -- name: InsertConversationRewindReceipt :exec
 INSERT INTO conversation_rewind_receipts (
     idempotency_key, request_hash, target_message_id,
     archived_from_sequence, archived_to_sequence, archived_event_count,
-    generation, max_sequence, transcript_epoch, draft_text, created_at
+    generation, max_sequence, transcript_epoch, draft_text, created_at,
+    discarded_turns, discarded_messages, stopped_active_turn,
+    files_restored, restore_plan_digest, restored_files_json
 ) VALUES (
     sqlc.arg(idempotency_key), sqlc.arg(request_hash), sqlc.arg(target_message_id),
     sqlc.arg(archived_from_sequence), sqlc.arg(archived_to_sequence),
     sqlc.arg(archived_event_count), sqlc.arg(generation), sqlc.arg(max_sequence),
     sqlc.arg(transcript_epoch),
-    sqlc.arg(draft_text), sqlc.arg(created_at)
+    sqlc.arg(draft_text), sqlc.arg(created_at),
+    sqlc.arg(discarded_turns), sqlc.arg(discarded_messages), sqlc.arg(stopped_active_turn),
+    sqlc.arg(files_restored), sqlc.arg(restore_plan_digest), sqlc.arg(restored_files_json)
 );
 
 -- name: ClearConversationRewindState :exec
@@ -201,3 +242,19 @@ SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) FROM events WHERE archived = 
 UPDATE conversation_rewind_state
 SET messages_json = sqlc.arg(messages_json), baseline_stale = 0, updated_at = sqlc.arg(updated_at)
 WHERE singleton = 1 AND covered_through_sequence = sqlc.arg(covered_through_sequence);
+
+-- name: ListRewindCrossingEntries :many
+SELECT e.entry_key
+FROM transcript_entries AS e
+WHERE e.start_sequence < sqlc.arg(cut)
+  AND e.updated_sequence >= sqlc.arg(cut)
+  AND EXISTS (
+    SELECT 1 FROM events AS v
+    WHERE v.transcript_entry_key = e.entry_key AND v.archived = 0 AND v.sequence >= sqlc.arg(cut)
+      AND v.type <> 'session_reply_sent'
+  )
+ORDER BY e.start_sequence
+LIMIT 2;
+
+-- name: DeleteTranscriptToolRoutesForEntry :exec
+DELETE FROM transcript_tool_routes WHERE entry_key = sqlc.arg(entry_key);

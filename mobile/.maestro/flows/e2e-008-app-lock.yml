@@ -1,0 +1,50 @@
+# E2E-008 (US-008): app lock is on by default. After 5 minutes away the lock screen shows, and a
+# Face ID match opens the app. It is iOS only, because only the simulator can fake a match.
+appId: ${MAESTRO_APP_ID}
+name: E2E-008 app lock
+tags:
+  - ios
+---
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: enroll
+- runFlow: ../subflows/fresh-start.yml
+- runFlow: ../subflows/sign-in.yml
+
+# A short time away does not lock the app.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Sessions"
+    timeout: 10000
+- assertNotVisible: "CompozyOS is locked"
+
+# E2E builds move the app clock forward at the next return from the background (e2e-clock.ts).
+- openLink: ${MAESTRO_APP_SCHEME}://e2e/clock-skew?ms=300000
+- tapOn:
+    text: "Open"
+    optional: true
+- pressKey: Home
+- launchApp:
+    stopApp: false
+
+# iOS asks one time for the Face ID permission. The alert covers the lock screen.
+- tapOn:
+    text: "OK|Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "CompozyOS is locked"
+    timeout: 10000
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: match
+- extendedWaitUntil:
+    notVisible: "CompozyOS is locked"
+    timeout: 15000
+- assertVisible: "Sessions"
+
+# Leaves no signed-in device on the fixture account.
+- runFlow: ../subflows/sign-out.yml

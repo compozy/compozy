@@ -67,6 +67,7 @@ $executable = Join-Path $installation 'CompozyOS.exe'
 $runtime = Join-Path $runtimeHome 'bin/compozy.exe'
 $previousHome = $env:COMPOZY_HOME
 $desktopProcess = $null
+$smokeFailed = $false
 New-Item -ItemType Directory -Path $runtimeHome -Force | Out-Null
 $port = Get-SmokePort
 $config = "[app]`nupdate_check = false`n[http]`nhost = `"127.0.0.1`"`nport = $port`n"
@@ -86,11 +87,23 @@ try {
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     $record = $null
+    $recordPath = Join-Path $runtimeHome 'app.json'
+    # The desktop atomically replaces app.json during startup. Get-Content blocks that rename on Windows.
+    $options = [System.IO.FileStreamOptions]::new()
+    $options.Access = [System.IO.FileAccess]::Read
+    $options.Share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     do {
-        $recordPath = Join-Path $runtimeHome 'app.json'
         if (Test-Path $recordPath) {
-            $record = Get-Content -Raw $recordPath | ConvertFrom-Json
-            if ($record.state -eq 'error') { throw 'The packaged app failed to start; inspect desktop-bootstrap.jsonl.' }
+            $reader = [System.IO.StreamReader]::new($recordPath, $options)
+            try {
+                $snapshot = $reader.ReadToEnd()
+            } finally {
+                $reader.Dispose()
+            }
+            $record = $snapshot | ConvertFrom-Json
+            if ($record.state -eq 'error') {
+                throw "The packaged app failed to start ($($record.error.code)). Inspect app.json and desktop.log."
+            }
             if ($record.state -eq 'product') { break }
         }
         Start-Sleep -Milliseconds 250
@@ -120,6 +133,9 @@ try {
     if ($response.StatusCode -ne 200 -or $response.Content -notmatch 'CompozyOS') { throw 'The product HTML was not served.' }
     if ($smokeGate) { Test-SignedOutRuntime $runtime (Join-Path $smokeRoot 'signed-out') }
     Write-Output "Windows desktop ${Version}: installed, provisioned, rendered and controlled successfully."
+} catch {
+    $smokeFailed = $true
+    throw
 } finally {
     try {
         if ($desktopProcess -and !$desktopProcess.HasExited -and $desktopProcess.Path -eq $executable) {
@@ -143,6 +159,9 @@ try {
         if ((Get-Content -Raw (Join-Path $runtimeHome 'config.toml')).Trim() -ne $config.Trim()) {
             throw 'Uninstall changed the CompozyOS configuration.'
         }
+    } catch {
+        if (!$smokeFailed) { throw }
+        Write-Warning "Windows desktop cleanup also failed: $($_.Exception.Message)"
     } finally {
         $env:COMPOZY_HOME = $previousHome
         Write-Output "Windows desktop smoke evidence: $smokeRoot"

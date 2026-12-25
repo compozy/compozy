@@ -1,0 +1,18 @@
+{
+    "mobile_shell_sessions": "Sessions",
+    "mobile_shell_computers": "Computers",
+    "mobile_shell_settings": "Settings",
+    "mobile_shell_devices": "Devices",
+    "mobile_shell_notifications": "Notifications",
+    "mobile_shell_request": "Request",
+    "mobile_shell_changes": "Changes",
+    "mobile_shell_session": "Session",
+    "mobile_shell_delete_account": "Delete account",
+    "mobile_shell_back": "Back",
+    "mobile_shell_forked_from": "Forked from {title}",
+    "mobile_shell_cant_open_session": "Can't open this session",
+    "mobile_shell_computer_no_answer": "{name} does not answer.",
+    "mobile_shell_loading_session": "Loading the session",
+    "mobile_shell_something_went_wrong": "Something went wrong",
+    "mobile_shell_try_again": "Try again"
+}

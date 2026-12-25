@@ -1,0 +1,42 @@
+---
+title: "compozy computer setup"
+description: "Gerenciar a configuração de um computador via SSH"
+---
+
+## compozy computer setup
+
+Gerenciar a configuração de um computador via SSH
+
+### Opções
+
+```
+  -h, --help   ajuda para setup
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                       |
+| ---------------------------------------------------------------- | ----------------------------------------------- |
+| [compozy computer setup answer](/docs/cli/computer/setup/answer) | Responder à solicitação SSH atual pelo terminal |
+| [compozy computer setup cancel](/docs/cli/computer/setup/cancel) | Interromper a configuração e liberar a vaga     |
+| [compozy computer setup status](/docs/cli/computer/setup/status) | Consultar o status atual da configuração SSH    |

@@ -242,6 +242,7 @@ type Manager struct {
 	launch                 processLauncher
 	toolCallTracker        ExtensionToolCallTracker
 	hostMethods            map[string]subprocess.HandlerFunc
+	inboundTrackerFor      func(InstanceKey) subprocess.InboundTracker
 
 	protocolVersion           string
 	supportedProtocolVersions []string
@@ -275,6 +276,7 @@ type Manager struct {
 	scopedExtensions    map[InstanceKey]*managedExtension
 	devCoordinators     map[InstanceKey]*sync.Mutex
 	profileCoordinators map[InstanceKey]*sync.Mutex
+	packageGates        map[string]*packageGate
 	devLogs             map[InstanceKey]*ExtensionLogRing
 	pendingCleanups     []pendingExtensionCleanup
 }

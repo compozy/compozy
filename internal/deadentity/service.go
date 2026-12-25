@@ -138,9 +138,10 @@ func (s *Service) Status(ctx context.Context, key store.DeadEntityKey) (Status, 
 		return Status{}, nil
 	}
 	status := Status{
-		Dead:     true,
-		Reason:   state.entity.Reason,
-		MarkedAt: state.entity.MarkedAt,
+		Dead:       true,
+		Reason:     state.entity.Reason,
+		ReasonCode: state.entity.ReasonCode,
+		MarkedAt:   state.entity.MarkedAt,
 	}
 	state.mu.Unlock()
 	s.completeOperation(state, operation)

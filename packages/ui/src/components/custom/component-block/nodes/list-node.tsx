@@ -1,9 +1,12 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `list` node, ported from AffectUI `change-summary-clean.tsx` and `away-summary-clean.tsx`:
  * hairline rows (at least 40 px) with a lead slot (`icon | avatar | image | rank | check | dot`),
  * a typed trailing slot (`text | value | delta | badge`), `https:` row links, and an in-place
  * "N more" disclosure. The `check` variant shows done state from the data; it is read-only.
  */
+import { BlockImage } from "./image-node";
 import { useState, type ReactNode } from "react";
 
 import { ArrowUpRight, Check, ChevronDown } from "../../../../icons";
@@ -14,13 +17,13 @@ import { PillDot } from "../../pill";
 import { BlockIcon } from "../block-icon";
 import {
   BADGE_PILL_TONE,
-  BLOCK_IMAGE_REQUEST,
   TONE_TEXT_CLASS,
   blockTone,
   formatBlockValue,
   initials,
   isHttpsUrl,
   moreLabel,
+  notShownLabel,
 } from "../block-utils";
 import type { BlockTone, ListItem, ListLead, ListNode, ListTrailing } from "../types";
 import { BadgeNodeView } from "./badge-node";
@@ -34,9 +37,10 @@ const ICON_WELL_TONE: Record<BlockTone, string> = {
 };
 
 function CheckMark({ done }: { done: boolean }) {
+  const locale = useLocale();
   return (
     <span
-      aria-label={done ? "Done" : "Not done"}
+      aria-label={done ? m.ui_content_done({}, { locale }) : m.ui_content_not_done({}, { locale })}
       className={cn(
         "flex size-[18px] shrink-0 items-center justify-center rounded-full border",
         done ? "border-fg bg-fg text-canvas" : "border-line-strong bg-transparent text-transparent"
@@ -75,12 +79,12 @@ function LeadSlot({ lead, check }: { lead?: ListLead; check: boolean }) {
       );
     case "image":
       return isHttpsUrl(text) ? (
-        <img
+        <BlockImage
           alt=""
           className="size-10 shrink-0 rounded-sm bg-surface-2 object-cover shadow-hairline"
           decoding="async"
           loading="lazy"
-          {...BLOCK_IMAGE_REQUEST}
+
           src={text}
         />
       ) : (
@@ -116,7 +120,8 @@ function trailingToneClass(tone: ListTrailing["tone"], strong: boolean): string 
 }
 
 function DeltaTrailing({ trailing, value }: { trailing: ListTrailing; value: number }) {
-  const delta = signedDelta(value, 0, trailing.format ?? "number");
+  const locale = useLocale();
+  const delta = signedDelta(value, 0, trailing.format ?? "number", "up", locale);
   return (
     <span
       className={cn(
@@ -130,6 +135,7 @@ function DeltaTrailing({ trailing, value }: { trailing: ListTrailing; value: num
 }
 
 function TrailingValue({ trailing }: { trailing: ListTrailing }) {
+  const locale = useLocale();
   if (trailing.kind === "badge") {
     return <BadgeNodeView label={String(trailing.value)} tone={blockTone(trailing.tone)} />;
   }
@@ -145,7 +151,7 @@ function TrailingValue({ trailing }: { trailing: ListTrailing }) {
         trailingToneClass(trailing.tone, strong)
       )}
     >
-      {formatBlockValue(trailing.value, trailing.format)}
+      {formatBlockValue(trailing.value, trailing.format, locale)}
     </span>
   );
 }
@@ -213,6 +219,7 @@ function keyItems(items: readonly ListItem[]): KeyedItem[] {
 }
 
 export function ListNodeView({ variant = "rows", items, max, overflow }: ListNode["props"]) {
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
 
@@ -237,7 +244,9 @@ export function ListNodeView({ variant = "rows", items, max, overflow }: ListNod
           onClick={() => setExpanded(prev => !prev)}
           type="button"
         >
-          <span className="tabular-nums">{expanded ? "Show less" : moreLabel(hidden)}</span>
+          <span className="tabular-nums">
+            {expanded ? m.ui_content_show_less({}, { locale }) : moreLabel(hidden, locale)}
+          </span>
           <ChevronDown
             aria-hidden="true"
             className={cn("size-3.5 text-faint", expanded && "rotate-180")}
@@ -246,7 +255,7 @@ export function ListNodeView({ variant = "rows", items, max, overflow }: ListNod
       ) : null}
       {extra > 0 && (expanded || hidden === 0) ? (
         <p className="m-0 pt-2 text-meta leading-4 text-subtle tabular-nums">
-          {moreLabel(extra)} not shown
+          {notShownLabel(extra, locale)}
         </p>
       ) : null}
     </div>

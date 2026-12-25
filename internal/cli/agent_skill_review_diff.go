@@ -25,11 +25,16 @@ func agentSkillEditText(text *strings.Builder, review contract.AgentSkillReviewP
 	if base == nil {
 		base = &contract.AgentSkillAutomaticContents{}
 	}
-	fmt.Fprintf(text, "Runs automatically: %d hooks, %d MCP servers (base: %d hooks, %d MCP servers)\n",
-		proposed.Hooks, proposed.MCPServers, base.Hooks, base.MCPServers)
-	fmt.Fprintf(text, "Supporting scripts: %d (base: %d)\n", proposed.Scripts, base.Scripts)
+	fmt.Fprintf(text, humanLabel("Runs automatically: %s (base: %s)\n"),
+		automaticSkillRunText(proposed), automaticSkillRunText(*base))
+	fmt.Fprintf(
+		text,
+		humanLabel("Supporting scripts: %s (base: %s)\n"),
+		OutputHuman.count(proposed.Scripts),
+		OutputHuman.count(base.Scripts),
+	)
 	if review.Problem != "" {
-		fmt.Fprintf(text, "Problem: %s\n", review.Problem)
+		fmt.Fprintf(text, humanLabel("Problem: %s\n"), humanState("skill_problem.", review.Problem))
 	}
 	counts := map[string]int{}
 	for _, change := range review.Changes {
@@ -37,10 +42,10 @@ func agentSkillEditText(text *strings.Builder, review contract.AgentSkillReviewP
 	}
 	fmt.Fprintf(
 		text,
-		"Files: %d modified, %d added, %d removed\n",
-		counts[skillChangeModified],
-		counts[skillChangeAdded],
-		counts[skillChangeRemoved],
+		humanLabel("Files: %s, %s, %s\n"),
+		humanQuantity(int64(counts[skillChangeModified]), "1 modified", "%s modified"),
+		humanQuantity(int64(counts[skillChangeAdded]), "1 added", "%s added"),
+		humanQuantity(int64(counts[skillChangeRemoved]), "1 removed", "%s removed"),
 	)
 	files := make(map[string]string, len(review.Files))
 	for _, file := range review.Files {
@@ -58,10 +63,20 @@ func agentSkillEditText(text *strings.Builder, review contract.AgentSkillReviewP
 		after, hasProposedText := files[change.Path]
 		from, to := "a/"+change.Path, "b/"+change.Path
 		if before.Redacted && change.Change == skillChangeModified {
-			fmt.Fprintf(text, "%s: The diff may hide changes to redacted text in the installed file.\n", change.Path)
+			fmt.Fprintf(
+				text,
+				humanLabel("%s: The diff may hide changes to redacted text in the installed file.\n"),
+				change.Path,
+			)
 		}
 		if before.Binary {
-			fmt.Fprintf(text, "Binary file %s (%d bytes) %s\n", change.Path, before.Size, change.Change)
+			fmt.Fprintf(
+				text,
+				humanLabel("Binary file %s (%s) %s\n"),
+				change.Path,
+				humanBytes(before.Size),
+				humanLabel(change.Change),
+			)
 			if !hasProposedText {
 				continue
 			}
@@ -75,7 +90,7 @@ func agentSkillEditText(text *strings.Builder, review contract.AgentSkillReviewP
 		}
 		diff := udiff.Unified(from, to, before.Content, after)
 		if diff == "" {
-			fmt.Fprintf(text, "File %s %s\n", change.Path, change.Change)
+			fmt.Fprintf(text, humanLabel("File %s %s\n"), change.Path, humanLabel(change.Change))
 			continue
 		}
 		text.WriteString(diff)

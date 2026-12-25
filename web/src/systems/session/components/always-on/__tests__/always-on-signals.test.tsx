@@ -1,25 +1,30 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
+import type { AgentInstancePayload } from "@/systems/agent";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
-import { GLOBAL_SCOPE, type AgentInstancePayload } from "@/systems/agent";
 
-import { useSessionCreator } from "../../../hooks/use-session-creator";
-import { alwaysOnOwnerOf } from "../../../lib/always-on-owner";
-import { sessionListShelfFilters } from "../../../lib/session-list-shelf";
-import { normalizeSessionListFilters } from "../../../lib/session-list-query";
-import { withInstanceProjectGroups } from "../../../lib/session-list-groups";
-import { AlwaysOnCollapsedSignal, AlwaysOnProjectRow } from "../always-on-signals";
+import { groupAlwaysOnDrawerTarget } from "../../../lib/always-on-drawer-target";
+import { projectSessionGroup } from "../../../lib/session-list-groups";
+import type { SessionListAlwaysOnPlacement } from "../../../lib/session-list-preferences";
+import { AlwaysOnScopeRow } from "../always-on-signals";
 
 const mockInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
+// Profiles the next instance read could not reach, as the per-profile read reports them.
+const mockUnread = vi.hoisted(() => ({ profiles: [] as string[] }));
 
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
-  fetchAgentInstances: async () => ({ instances: await mockInstances(), capacity: {} }),
+  fetchAgentInstances: async () => ({
+    instances: await mockInstances(),
+    capacity: {},
+    ...(mockUnread.profiles.length > 0 ? { unreadProfiles: mockUnread.profiles } : {}),
+  }),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -33,178 +38,147 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
-describe("AlwaysOnCollapsedSignal", () => {
-  it("Should show who needs you in a collapsed project, by face", async () => {
-    mockInstances.mockResolvedValue([
-      agentInstanceFixture({ id: "a", needs_attention: true }),
-      agentInstanceFixture({ id: "b", needs_attention: true }),
-      agentInstanceFixture({ id: "c" }),
-    ]);
-    render(<AlwaysOnCollapsedSignal workspaceId="ws-compozy" />, { wrapper });
+const facets = {
+  terminal_approvals: 0,
+  instances_needing_attention: 0,
+  all: 1,
+  working: 0,
+  needs_you: 0,
+  finished: 0,
+  idle: 1,
+  board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+};
 
-    expect(await screen.findByTestId("always-on-collapsed-signal")).toHaveTextContent("+1");
-    expect(screen.getByRole("img", { name: /Triage Lead needs you/ })).toBeInTheDocument();
-  });
+function group(workspaceId: string) {
+  return projectSessionGroup(
+    workspaceId,
+    facets,
+    { workspaces: [{ id: "ws-compozy", name: "compozy" }], lens: { profile: "default" } },
+    "en"
+  );
+}
 
-  it("Should stay out of a project where nobody needs you", async () => {
-    mockInstances.mockResolvedValue([agentInstanceFixture()]);
-    const { container } = render(<AlwaysOnCollapsedSignal workspaceId="ws-compozy" />, { wrapper });
+function renderStrip(workspaceId: string, placement: SessionListAlwaysOnPlacement = "strip") {
+  return render(
+    <AlwaysOnScopeRow
+      onOpenSession={vi.fn()}
+      scopeName="scope"
+      target={groupAlwaysOnDrawerTarget(group(workspaceId))}
+      view={{ alwaysOnPlacement: placement }}
+    />,
+    { wrapper }
+  );
+}
 
-    await waitFor(() => expect(mockInstances).toHaveBeenCalled());
-    expect(container.querySelector('[data-testid="always-on-collapsed-signal"]')).toBeNull();
-  });
+const USER_AGENT = agentInstanceFixture({
+  id: "user-agent",
+  workspace_id: "",
+  scope: "@user",
+  label: "Secretary",
 });
+const PROJECT_AGENT = agentInstanceFixture({ id: "project-agent" });
 
-describe("User group", () => {
-  it("Should leave Global agents to the Global row instead of repeating them in the User group", async () => {
+// #2471 US-005: one strip per group; the pre-#2352 Global row is gone, so User-scope agents sit in
+// the User group's strip, and each project's strip holds only its own agents.
+describe("AlwaysOnScopeRow", () => {
+  beforeEach(() => {
+    mockInstances.mockReset().mockResolvedValue([]);
+    mockUnread.profiles = [];
+  });
+
+  it("Should report a profile the read could not reach beside the agents it did, and reread", async () => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    mockUnread.profiles = ["default"];
+    const user = userEvent.setup();
+    renderStrip("ws-compozy");
+
+    const prefix = "always-on-strip-project:ws-compozy-read";
+    await waitFor(() =>
+      expect(screen.getByTestId(`${prefix}-status`)).toHaveTextContent(
+        "Couldn’t load always-on agents"
+      )
+    );
+    // The agents the read reached keep their seats.
+    const strip = screen.getByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).getByTestId("always-on-seat-project-agent")).toBeInTheDocument();
+
+    const reads = mockInstances.mock.calls.length;
+    mockUnread.profiles = [];
+    await user.click(screen.getByTestId(`${prefix}-retry`));
+    await waitFor(() => expect(mockInstances.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(screen.getByTestId(`${prefix}-status`)).toBeEmptyDOMElement());
+  });
+
+  it("Should keep the loaded agents seated while an unread profile's retry reads", async () => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    mockUnread.profiles = ["default"];
+    const user = userEvent.setup();
+    renderStrip("ws-compozy");
+
+    const prefix = "always-on-strip-project:ws-compozy-read";
+    const retry = await screen.findByTestId(`${prefix}-retry`);
+    let recover: (rows: AgentInstancePayload[]) => void = () => undefined;
+    mockInstances.mockImplementation(() => new Promise(resolve => (recover = resolve)));
+    await user.click(retry);
+    await waitFor(() => expect(mockInstances).toHaveBeenCalledTimes(2));
+
+    // The reread is in flight: the seats and the notice stay.
+    const strip = screen.getByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).getByTestId("always-on-seat-project-agent")).toBeInTheDocument();
+    expect(screen.getByTestId(`${prefix}-status`)).toHaveTextContent(
+      "Couldn’t load always-on agents"
+    );
+
+    mockUnread.profiles = [];
+    recover([PROJECT_AGENT]);
+    await waitFor(() => expect(screen.getByTestId(`${prefix}-status`)).toBeEmptyDOMElement());
+  });
+
+  it("Should not report an unread profile outside the strip's profile", async () => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    mockUnread.profiles = ["other"];
+    renderStrip("ws-compozy");
+
+    await screen.findByRole("toolbar", { name: "Always-on agents" });
+    expect(
+      screen.getByTestId("always-on-strip-project:ws-compozy-read-status")
+    ).toBeEmptyDOMElement();
+  });
+
+  it("Should seat User-scope agents in the User group's strip [US-005 AC-5]", async () => {
+    mockInstances.mockResolvedValue([USER_AGENT, PROJECT_AGENT]);
+    renderStrip("");
+
+    const strip = await screen.findByRole("toolbar", { name: "Always-on agents" });
+    expect(within(strip).getByTestId("always-on-seat-user-agent")).toBeInTheDocument();
+    expect(within(strip).queryByTestId("always-on-seat-project-agent")).toBeNull();
+  });
+
+  it("Should seat only the project's own agents, never archived ones [US-005 AC-1]", async () => {
     mockInstances.mockResolvedValue([
+      USER_AGENT,
+      PROJECT_AGENT,
       agentInstanceFixture({
-        id: "global",
-        workspace_id: "",
-        label: "Secretary",
-        needs_attention: true,
+        id: "archived-agent",
+        state: "archived" as AgentInstancePayload["state"],
       }),
-      agentInstanceFixture({ id: "project", needs_attention: true }),
     ]);
-    render(
-      <>
-        <AlwaysOnProjectRow name="User" onOpenSession={vi.fn()} workspaceId={GLOBAL_SCOPE} />
-        <AlwaysOnCollapsedSignal workspaceId={GLOBAL_SCOPE} />
-        <AlwaysOnCollapsedSignal workspaceId="ws-compozy" />
-      </>,
-      { wrapper }
-    );
+    renderStrip("ws-compozy");
 
-    expect(await screen.findByRole("img", { name: /Triage Lead needs you/ })).toBeInTheDocument();
-    expect(screen.getAllByTestId("always-on-collapsed-signal")).toHaveLength(1);
-    expect(screen.queryByRole("img", { name: /Secretary/ })).toBeNull();
-    expect(screen.queryByRole("toolbar", { name: "Always-on agents" })).toBeNull();
-  });
-});
-
-describe("useSessionCreator", () => {
-  it("Should name the instance whose main session spawned a session", async () => {
-    mockInstances.mockResolvedValue([agentInstanceFixture()]);
-    const lineage = { parent_session_id: "sess-main-triage" } as never;
-    const { result } = renderHook(() => useSessionCreator({ id: "sess-child", lineage }), {
-      wrapper,
-    });
-
-    await waitFor(() => expect(result.current?.agent_name).toBe("triage"));
-  });
-
-  it("Should find no creator for the main session itself", async () => {
-    mockInstances.mockResolvedValue([agentInstanceFixture()]);
-    const { result } = renderHook(
-      () => useSessionCreator({ id: "sess-main-triage", lineage: undefined }),
-      { wrapper }
-    );
-
-    await waitFor(() => expect(mockInstances).toHaveBeenCalled());
-    expect(result.current).toBeUndefined();
-  });
-});
-
-describe("alwaysOnOwnerOf", () => {
-  const triage = agentInstanceFixture();
-  const review = agentInstanceFixture({ id: "ainst-review", main_session_id: "sess-main-review" });
-  const lineage = (parent: string, root: string) =>
-    ({ parent_session_id: parent, root_session_id: root }) as never;
-
-  it("Should own a main session, its side chat, and a child below it by lineage", () => {
-    expect(alwaysOnOwnerOf([triage, review], { id: "sess-main-triage", lineage: undefined })).toBe(
-      triage
-    );
+    const strip = await screen.findByRole("toolbar", { name: "Always-on agents" });
     expect(
-      alwaysOnOwnerOf([triage, review], {
-        id: "sess-side",
-        lineage: lineage("sess-main-triage", "sess-main-triage"),
-      })
-    ).toBe(triage);
-    expect(
-      alwaysOnOwnerOf([triage, review], {
-        id: "sess-grandchild",
-        lineage: lineage("sess-side", "sess-main-review"),
-      })
-    ).toBe(review);
+      within(strip)
+        .getAllByRole("button")
+        .map(seat => seat.dataset.testid)
+    ).toEqual(["always-on-seat-project-agent"]);
   });
 
-  it("Should prefer the session's own agent over the one that spawned it", () => {
-    expect(
-      alwaysOnOwnerOf([triage, review], {
-        id: "sess-main-review",
-        lineage: lineage("sess-main-triage", "sess-main-triage"),
-      })
-    ).toBe(review);
-  });
+  it.each(["inline", "drawer"] as const)("Should render no strip under %s placement", placement => {
+    mockInstances.mockResolvedValue([PROJECT_AGENT]);
+    renderStrip("ws-compozy", placement);
 
-  it("Should leave a fork or continuation of a main to itself, unless it is the main", () => {
-    for (const kind of ["fork", "continue"]) {
-      const source = {
-        kind,
-        parent_session_id: "sess-main-triage",
-        root_session_id: "sess-main-triage",
-      };
-      expect(
-        alwaysOnOwnerOf([triage], { id: "sess-copy", lineage: source as never })
-      ).toBeUndefined();
-      expect(
-        alwaysOnOwnerOf([{ ...triage, main_session_id: "sess-copy" }], {
-          id: "sess-copy",
-          lineage: source as never,
-        })?.id
-      ).toBe(triage.id);
-    }
-  });
-
-  it("Should not find a grandchild whose root moved with a reparent of the main", () => {
-    // ponytail limit: the payload carries parent and root only, no ancestor list.
-    expect(
-      alwaysOnOwnerOf([triage], {
-        id: "sess-grandchild",
-        lineage: lineage("sess-side", "sess-new-root"),
-      })
-    ).toBeUndefined();
-  });
-
-  it("Should find no owner for an ordinary session", () => {
-    expect(
-      alwaysOnOwnerOf([triage], { id: "sess-x", lineage: lineage("sess-y", "sess-y") })
-    ).toBeUndefined();
-  });
-});
-
-describe("always-on session lists", () => {
-  it("Should hide main sessions from every shelf and keep the filter on the request", () => {
-    for (const shelf of ["active", "archive", "later"] as const) {
-      expect(sessionListShelfFilters(shelf).exclude_instance_main).toBe(true);
-    }
-    expect(normalizeSessionListFilters({ exclude_instance_main: true })).toMatchObject({
-      exclude_instance_main: true,
-    });
-  });
-
-  it("Should leave automation runs out of the active shelf until the window shows them", () => {
-    expect(sessionListShelfFilters("active").exclude_automation).toBe(true);
-    expect(sessionListShelfFilters("active", true).exclude_automation).toBeUndefined();
-    expect(sessionListShelfFilters("archive").exclude_automation).toBeUndefined();
-    expect(sessionListShelfFilters("later").exclude_automation).toBeUndefined();
-    expect(normalizeSessionListFilters({ exclude_automation: true })).toMatchObject({
-      exclude_automation: true,
-    });
-  });
-
-  it("Should give a project with only an agent its own empty group", () => {
-    const input = {
-      workspaces: [{ id: "ws-a", name: "alpha" }],
-      lens: { profile: "default" },
-      ready: true,
-    };
-
-    const groups = withInstanceProjectGroups([], ["ws-a", "ws-a", ""], input);
-
-    expect(groups.map(group => [group.key, group.total])).toEqual([["project:ws-a", 0]]);
-    expect(withInstanceProjectGroups([], ["ws-a"], { ...input, ready: false })).toEqual([]);
-    expect(withInstanceProjectGroups(groups, ["ws-a"], input)).toEqual(groups);
+    // Another placement reads no instances for the strip.
+    expect(mockInstances).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("always-on-row")).toBeNull();
   });
 });

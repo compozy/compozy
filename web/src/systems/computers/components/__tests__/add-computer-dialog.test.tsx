@@ -2,7 +2,9 @@
 // Invariant: live controller states render all 7 steps, host-key trust & changed recovery without
 // a replace action, operator secret submission that clears state, plan limit, cancel vs remove,
 // and command watcher detection.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AddComputerDialog } from "../add-computer-dialog";
@@ -77,6 +79,61 @@ describe("AddComputerDialog (live mode)", () => {
     expect(live.onDeclineHost).toHaveBeenCalledTimes(1);
   });
 
+  it("reads each host sentence as one Portuguese sentence", () => {
+    const trust = makeLiveController({
+      sshStage: "trust_host",
+      hostKeyPrompt: {
+        mode: "trust",
+        target: "deploy@10.0.0.71",
+        pinEntry: "10.0.0.71",
+        keyType: "ED25519",
+        fingerprint: "SHA256:observed",
+      },
+    });
+    const view = render(
+      <LocaleProvider locale="pt-BR">
+        <AddComputerDialog
+          accountEmail="dev@example.com"
+          live={trust}
+          open
+          sshSuggestions={[]}
+          unaddedComputers={[]}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(/ainda não se conectou/)).toHaveTextContent(
+      "O CompozyOS ainda não se conectou a staging-box. Confirme se a impressão digital corresponde ao computador esperado."
+    );
+    view.unmount();
+
+    const picker = makeLiveController({
+      draft: { host: "win-vm", user: "admin", port: "22", name: "win-vm" },
+    });
+    render(
+      <LocaleProvider locale="pt-BR">
+        <AddComputerDialog
+          accountEmail="dev@example.com"
+          live={picker}
+          open
+          sshSuggestions={[
+            {
+              alias: "win-vm",
+              hostname: "10.0.0.99",
+              user: "admin",
+              port: 22,
+              source: "known_hosts",
+              unsupportedPlatform: true,
+            },
+          ]}
+          unaddedComputers={[]}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(/não aceita conexões via SSH/)).toHaveTextContent(
+      "O sistema deste computador não aceita conexões via SSH. Vincule-o com compozy remote link."
+    );
+  });
+
   it("renders host_key_changed with recovery command and no Replace button", () => {
     const live = makeLiveController({
       sshStage: "host_key_changed",
@@ -143,7 +200,25 @@ describe("AddComputerDialog (live mode)", () => {
     expect(screen.getByText(/Agents cannot see or answer this prompt/i)).toBeInTheDocument();
     const input = screen.getByLabelText(/Password or code for/i) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "s3cr3t-otp" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const title = screen.getByText("Configuração do agente");
+      expect(title.parentElement).toHaveTextContent(
+        "A sessão “Configuração do agente” iniciou esta solicitação. Os agentes não podem vê-la nem respondê-la."
+      );
+      expect(screen.getByText("Senha SSH ou código de verificação")).toBeInTheDocument();
+      expect(screen.getByLabelText(/Senha ou código de/)).toBe(input);
+      expect(input).toHaveAttribute("type", "password");
+      expect(live.onSubmitSecret).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
 
     expect(live.onSubmitSecret).toHaveBeenCalledWith("s3cr3t-otp");
     expect(input.value).toBe("");

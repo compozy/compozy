@@ -34,45 +34,26 @@ func newSpawnReparentHarness(t *testing.T) *reparentHarness {
 	return newReparentHarnessFrom(t, newHostedMCPHarness(t))
 }
 
-// failingTakeOverCatalog refuses to register a user-typed row while armed, the
-// projection a take-over writes before its lineage transaction.
-type failingTakeOverCatalog struct {
-	*globaldb.GlobalDB
-	armed atomic.Bool
-}
-
-func (c *failingTakeOverCatalog) RegisterSession(ctx context.Context, infoInput *store.SessionInfo) error {
-	info := *infoInput
-
-	if c.armed.Load() && info.SessionType == string(SessionTypeUser) {
-		return errors.New("catalog unavailable")
-	}
-	return c.GlobalDB.RegisterSession(ctx, &(info))
-}
-
-func (c *failingTakeOverCatalog) RegisterSessionWithCreationIdentity(
-	ctx context.Context,
-	infoInput *store.SessionInfo,
-	identity store.SessionCreationIdentity,
-) (store.SessionCreationRegistration, error) {
-	info := *infoInput
-
-	if c.armed.Load() && info.SessionType == string(SessionTypeUser) {
-		return store.SessionCreationRegistration{}, errors.New("catalog unavailable")
-	}
-	return c.GlobalDB.RegisterSessionWithCreationIdentity(ctx, &(info), identity)
-}
-
-// failingLineageCatalog cancels the request and refuses the lineage transaction,
-// the step after a take-over has already projected its catalog row.
+// failingLineageCatalog pauses a take-over at the transaction boundary before refusing it.
 type failingLineageCatalog struct {
 	*globaldb.GlobalDB
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
+	entered chan struct{}
+	release chan struct{}
 }
 
 func (c *failingLineageCatalog) UpdateSessionLineages(
-	context.Context, string, []store.SessionLineageUpdate,
+	ctx context.Context, workspace string, updates []store.SessionLineageUpdate,
 ) error {
+	if c.cancel == nil {
+		return c.GlobalDB.UpdateSessionLineages(ctx, workspace, updates)
+	}
+	close(c.entered)
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	c.cancel()
 	return errors.New("lineage transaction unavailable")
 }
@@ -214,6 +195,74 @@ func TestManagerAdoptSession(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should move a promoted side with its hidden predecessors and delete them atomically after adoption",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+				return WithSessionCatalog(&sideArchiveGuardCatalog{GlobalDB: db})
+			})
+			tree := &reparentHarness{harness: h.harness, db: h.db}
+			main, parent := h.newDeriveSource(t), h.newDeriveSource(t)
+			first := h.openSide(t, main, "adopt-switched")
+			delegate := h.archivedSideDelegate(t, first)
+			middle := h.switchSide(t, first, "b")
+			tip := h.switchSide(t, middle, "coder")
+			h.promote(t, tip)
+			adopt := func() {
+				t.Helper()
+				if _, err := h.manager.AdoptSession(ctx, h.workspaceID, tip.ID, parent.ID); err != nil {
+					t.Fatal(err)
+				}
+				assertReparentLineage(t, tree, tip, wantLineage{
+					parent: parent.ID, root: parent.ID, depth: 1, kind: store.LineageKindProvenance,
+				})
+				for _, previous := range []*Session{first, middle} {
+					assertReparentLineage(t, tree, previous, wantLineage{
+						parent: tip.ID, root: parent.ID, depth: 2, kind: store.LineageKindSide,
+					})
+				}
+				assertReparentLineage(t, tree, delegate, wantLineage{
+					parent: first.ID, root: parent.ID, depth: 3, kind: store.LineageKindSpawn,
+				})
+			}
+			adopt()
+			if _, err := h.manager.DetachSession(ctx, h.workspaceID, tip.ID); err != nil {
+				t.Fatal(err)
+			}
+			assertReparentLineage(t, tree, first, wantLineage{
+				parent: tip.ID, root: tip.ID, depth: 1, kind: store.LineageKindSide,
+			})
+			adopt()
+
+			if err := h.manager.Delete(ctx, tip.ID); !errors.Is(err, store.ErrSessionNotArchived) {
+				t.Fatalf("delete without archive = %v, want a rolled back chain", err)
+			}
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.restartManager(t)
+			chain, err := h.db.OwnedSideChain(ctx, h.workspaceID, tip.ID)
+			if err != nil || len(chain.Predecessors) != 2 || len(chain.Subagents) != 1 {
+				t.Fatalf("chain after rollback = %+v, %v", chain, err)
+			}
+			if err := h.manager.Delete(ctx, tip.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{first.ID, middle.ID, tip.ID, delegate.ID} {
+				if _, err := h.manager.Status(ctx, id); !errors.Is(err, ErrSessionNotFound) {
+					t.Fatalf("deleted member %s status = %v", id, err)
+				}
+			}
+			for _, id := range []string{main.ID, parent.ID} {
+				if _, err := h.manager.Status(ctx, id); err != nil {
+					t.Fatalf("lost parent %s: %v", id, err)
+				}
+			}
+		},
+	)
+
 	t.Run("Should adopt a parentless session and re-root its subtree", func(t *testing.T) {
 		t.Parallel()
 
@@ -336,6 +385,13 @@ func TestManagerAdoptSession(t *testing.T) {
 			t.Fatalf("DetachSession() type = %q, want user", info.Type)
 		}
 		assertReparentLineage(t, h, worker, wantLineage{root: worker.ID, kind: store.LineageKindRoot})
+		selection, err := h.manager.RootLabels(
+			ctx,
+			store.LabelOwner{SessionID: worker.ID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID},
+		)
+		if err != nil || selection.RootID != worker.ID || len(selection.LabelIDs) != 0 {
+			t.Fatalf("worker selection %+v %v", selection, err)
+		}
 		meta = readMeta(t, metaPath)
 		if meta.SessionType != string(SessionTypeUser) || meta.Failure == nil ||
 			meta.Failure.Kind != store.FailureCanceled {
@@ -371,10 +427,7 @@ func TestManagerAdoptSession(t *testing.T) {
 	t.Run("Should leave a worker unchanged when the take-over projection fails", func(t *testing.T) {
 		t.Parallel()
 
-		hostedHarness := newHostedMCPHarness(t)
-		catalog := &failingTakeOverCatalog{}
-		h := newReparentHarnessFrom(t, hostedHarness, catalog)
-		catalog.GlobalDB = h.db
+		h := newSpawnReparentHarness(t)
 		ctx := testutil.Context(t)
 		parent := h.spawnParent(t)
 		worker, err := h.manager.Spawn(ctx, &SpawnOpts{
@@ -389,24 +442,32 @@ func TestManagerAdoptSession(t *testing.T) {
 			}
 		}
 
-		catalog.armed.Store(true)
-		if _, err := h.manager.DetachSession(ctx, h.workspaceID, worker.ID); err == nil ||
-			!strings.Contains(err.Error(), "catalog unavailable") {
-			t.Fatalf("DetachSession() error = %v, want the injected projection failure", err)
-		}
-		meta := readMeta(t, worker.MetaPath())
-		if meta.SessionType != string(SessionTypeSpawned) || meta.Lineage == nil ||
-			meta.Lineage.ParentSessionID != parent.ID || !meta.Lineage.AutoStopOnParent {
-			t.Fatalf(
-				"meta after failed take-over = type %q lineage %#v, want unchanged",
-				meta.SessionType, meta.Lineage,
-			)
-		}
-		if got := h.catalogLineage(t, worker.ID); got.ParentSessionID != parent.ID {
-			t.Fatalf("catalog lineage after failed take-over = %#v, want unchanged", got)
-		}
+		// Fail both the row update and the later revision write. The latter must
+		// roll back the user row even though its upsert already succeeded.
+		for _, trigger := range []string{
+			`BEFORE UPDATE OF session_type ON sessions WHEN OLD.session_type='spawned' AND NEW.session_type='user'`,
+			`BEFORE INSERT ON session_label_state`,
+		} {
+			execSessionListFixture(ctx, t, h.db, "CREATE TRIGGER refuse_worker_projection "+trigger+
+				" BEGIN SELECT RAISE(ABORT, 'catalog unavailable'); END")
+			if _, err := h.manager.DetachSession(ctx, h.workspaceID, worker.ID); err == nil ||
+				!strings.Contains(err.Error(), "catalog unavailable") {
+				t.Fatalf("DetachSession() error = %v, want the injected projection failure", err)
+			}
+			meta := readMeta(t, worker.MetaPath())
+			if meta.SessionType != string(SessionTypeSpawned) || meta.Lineage == nil ||
+				meta.Lineage.ParentSessionID != parent.ID || !meta.Lineage.AutoStopOnParent {
+				t.Fatalf(
+					"meta after failed take-over = type %q lineage %#v, want unchanged",
+					meta.SessionType, meta.Lineage,
+				)
+			}
+			if got := h.catalogLineage(t, worker.ID); got.ParentSessionID != parent.ID {
+				t.Fatalf("catalog lineage after failed take-over = %#v, want unchanged", got)
+			}
 
-		catalog.armed.Store(false)
+			execSessionListFixture(ctx, t, h.db, "DROP TRIGGER refuse_worker_projection")
+		}
 		info, err := h.manager.DetachSession(ctx, h.workspaceID, worker.ID)
 		if err != nil || info.Type != SessionTypeUser {
 			t.Fatalf("retry DetachSession() = %#v, %v; want the take-over", info, err)
@@ -434,12 +495,40 @@ func TestManagerAdoptSession(t *testing.T) {
 			}
 		}
 
-		requestCtx, cancel := context.WithCancel(ctx)
+		label, err := h.manager.EditLabelCatalog(ctx, store.DefaultProfileID, store.SessionLabelEdit{
+			Op: "create_label", Name: new("Release"), ExpectedRevision: "c0",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := store.LabelOwner{SessionID: worker.ID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID}
+		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		catalog.cancel = cancel
-		if _, err := h.manager.DetachSession(requestCtx, h.workspaceID, worker.ID); err == nil ||
-			!strings.Contains(err.Error(), "lineage transaction unavailable") {
+		catalog.entered = make(chan struct{})
+		catalog.release = make(chan struct{})
+		detached := make(chan error, 1)
+		go func() {
+			_, err := h.manager.DetachSession(requestCtx, h.workspaceID, worker.ID)
+			detached <- err
+		}()
+		select {
+		case <-catalog.entered:
+		case err := <-detached:
+			t.Fatalf("detach ended before lineage update: %v", err)
+		case <-requestCtx.Done():
+			t.Fatal(requestCtx.Err())
+		}
+		_, editErr := h.manager.ChangeRootLabels(requestCtx, owner, store.RootLabelChange{
+			ExpectedRevision: "r0", CatalogRevision: label.Revision, Add: []string{label.Label.ID},
+		})
+		close(catalog.release)
+		if err := <-detached; err == nil || !strings.Contains(err.Error(), "lineage transaction unavailable") {
 			t.Fatalf("DetachSession() error = %v, want the lineage failure", err)
+		}
+		refusal, refused := errors.AsType[*store.LabelError](editErr)
+		if !refused || refusal.Code != "session_label_root_required" || refusal.Details["root_id"] != parent.ID {
+			t.Errorf("concurrent worker edit = %v, want refusal directing the caller to the parent", editErr)
 		}
 		if meta := readMeta(t, worker.MetaPath()); meta.SessionType != string(SessionTypeSpawned) {
 			t.Fatalf("meta type after failed take-over = %q, want spawned", meta.SessionType)
@@ -450,6 +539,14 @@ func TestManagerAdoptSession(t *testing.T) {
 		if err != nil || len(rows) != 1 || rows[0].SessionType != string(SessionTypeSpawned) ||
 			rows[0].Lineage == nil || rows[0].Lineage.ParentSessionID != parent.ID {
 			t.Fatalf("catalog row after failed take-over = %#v, %v; want the spawned worker restored", rows, err)
+		}
+		catalog.cancel = nil
+		if _, err := h.manager.DetachSession(ctx, h.workspaceID, worker.ID); err != nil {
+			t.Fatal(err)
+		}
+		selection, err := h.manager.RootLabels(ctx, owner)
+		if err != nil || selection.RootID != worker.ID || len(selection.LabelIDs) != 0 || selection.Revision != "r1" {
+			t.Fatalf("selection after retry = %+v, %v, want one transition to an empty root", selection, err)
 		}
 	})
 

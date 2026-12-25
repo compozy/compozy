@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 import { getAtPath, type NodeFieldEdit } from "./loop-editor-draft";
 import { str } from "./loop-node-fields";
@@ -20,7 +22,7 @@ function readThreshold(value: unknown): string {
   return "";
 }
 
-export function readStrategy(raw: RawLoopNode): StrategyFieldSpec {
+export function readStrategy(raw: RawLoopNode, locale = getLocale()): StrategyFieldSpec {
   const value = getAtPath(raw, ["strategy"]);
   const shorthand = typeof value === "string" ? value.trim() : "";
   const record =
@@ -29,12 +31,12 @@ export function readStrategy(raw: RawLoopNode): StrategyFieldSpec {
   return {
     type: "strategy",
     key: "strategy",
-    label: "Completion strategy",
+    label: m.loops_completion_strategy({}, { locale }),
     basePath: ["strategy"],
     kind: isStrategyKind(declared) ? declared : null,
     threshold: readThreshold(record?.threshold),
     missingAcceptable: str(record?.missing) === "acceptable",
-    hint: "How the join settles. Undeclared means wait for every lane.",
+    hint: m.loops_how_the_join_settles_undeclared_means_wait_for({}, { locale }),
   };
 }
 

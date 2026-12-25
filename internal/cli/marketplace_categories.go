@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -19,8 +18,7 @@ func unknownMarketplaceCategory(value string) error {
 	}
 	return withCommandExitCode(
 		2,
-		fmt.Errorf(
-			"unknown category %q (marketplace_category_unknown)\nValid categories: %s",
+		cliErrorf("unknown category %q (marketplace_category_unknown)\nValid categories: %s",
 			value,
 			strings.Join(ids, ", "),
 		),
@@ -64,7 +62,7 @@ func newMarketplaceCategoriesCommand(deps commandDeps) *cobra.Command {
 				"marketplace_categories",
 				[]string{"id", "label", marketplaceCategoryCountKey},
 				func(c contract.MarketplaceCategoryCount) []string {
-					return []string{c.ID, c.Label, strconv.Itoa(c.Count)}
+					return []string{c.ID, humanMarketplaceValue(c.Label), OutputHuman.count(c.Count)}
 				},
 				func(c contract.MarketplaceCategoryCount) []string {
 					return []string{c.ID, c.Label, strconv.Itoa(c.Count)}

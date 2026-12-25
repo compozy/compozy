@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import { processCountLabel } from "./session-processes";
 
 /** The lifecycle verbs that ask what happens to a session's running processes. */
@@ -11,20 +13,42 @@ export interface SessionProcessChoiceCopy {
   note: string;
 }
 
-const KEEP_LABEL = "Keep processes running";
-const KEEP_NOTE =
-  "Kept processes stay listed on the session's composer and under Processes left running.";
+const getKeepLabel = m.session_management_keep_processes_running;
+const getKeepNote = m.session_management_kept_processes_stay_listed_on_the_sessions_composer;
 
-function titleFor(action: SessionProcessChoiceAction, sessions: number): string {
-  const verb = action === "stop" ? "Stop" : action === "archive" ? "Archive" : "Delete";
-  return sessions === 1 ? `${verb} this session?` : `${verb} ${sessions} sessions?`;
+function titleFor(action: SessionProcessChoiceAction, sessions: number, locale: Locale): string {
+  const verb =
+    action === "stop"
+      ? m.session_management_stop({}, { locale })
+      : action === "archive"
+        ? m.session_management_archive({}, { locale })
+        : m.session_management_delete({}, { locale });
+  return sessions === 1
+    ? m.session_management_verb_this_session({ verb }, { locale })
+    : m.session_management_verb_sessions_sessions({ verb, sessions }, { locale });
 }
 
-function confirmFor(action: SessionProcessChoiceAction, sessions: number, processes: string) {
+function confirmFor(
+  action: SessionProcessChoiceAction,
+  sessions: number,
+  processes: string,
+  locale: Locale
+) {
   if (action === "stop") {
-    return sessions === 1 ? `Stop session and ${processes}` : `Stop sessions and ${processes}`;
+    return sessions === 1
+      ? m.session_management_stop_session_and_processes({ processes }, { locale })
+      : m.session_management_stop_sessions_and_processes({ processes }, { locale });
   }
-  return `${action === "archive" ? "Archive" : "Delete"} and stop ${processes}`;
+  return m.session_management_value_and_stop_processes(
+    {
+      value:
+        action === "archive"
+          ? m.session_management_archive({}, { locale })
+          : m.session_management_delete({}, { locale }),
+      processes,
+    },
+    { locale }
+  );
 }
 
 /**
@@ -35,30 +59,48 @@ function confirmFor(action: SessionProcessChoiceAction, sessions: number, proces
 export function sessionProcessChoiceCopy(
   action: SessionProcessChoiceAction,
   sessions: number,
-  processes: number
+  processes: number,
+  locale: Locale
 ): SessionProcessChoiceCopy {
-  const count = processCountLabel(processes);
-  const running = processes === 1 ? "is still running" : "are still running";
+  const count = processCountLabel(processes, locale);
+  const running =
+    processes === 1
+      ? m.session_management_is_still_running({}, { locale })
+      : m.session_management_are_still_running({}, { locale });
   return {
-    title: titleFor(action, sessions),
+    title: titleFor(action, sessions, locale),
     description:
       sessions === 1
-        ? `This session started ${count} that ${running}.`
-        : `These sessions started ${count} that ${running}.`,
-    confirmLabel: confirmFor(action, sessions, count),
-    keepLabel: KEEP_LABEL,
+        ? m.session_management_this_session_started_count_that_running(
+            { count, running },
+            { locale }
+          )
+        : m.session_management_these_sessions_started_count_that_running(
+            { count, running },
+            { locale }
+          ),
+    confirmLabel: confirmFor(action, sessions, count, locale),
+    keepLabel: getKeepLabel({}, { locale }),
     note:
-      action === "delete" ? "Kept processes stay listed under Processes left running." : KEEP_NOTE,
+      action === "delete"
+        ? m.session_management_kept_processes_stay_listed_under_processes_left_running(
+            {},
+            { locale }
+          )
+        : getKeepNote({}, { locale }),
   };
 }
 
 /** "Listening on localhost:5173 and localhost:3000"; empty when nothing listens. */
-export function processPortsSentence(ports: readonly number[]): string {
+export function processPortsSentence(ports: readonly number[], locale: Locale): string {
   const unique = [...new Set(ports)];
   if (unique.length === 0) return "";
   const names = unique.map(port => `localhost:${port}`);
-  const last = names.pop();
+  const last = names.pop() ?? "";
   return names.length === 0
-    ? `Listening on ${last}.`
-    : `Listening on ${names.join(", ")} and ${last}.`;
+    ? m.session_management_listening_on_last({ last }, { locale })
+    : m.session_management_listening_on_value_and_last(
+        { value: names.join(", "), last },
+        { locale }
+      );
 }

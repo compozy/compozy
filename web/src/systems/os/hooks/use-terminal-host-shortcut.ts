@@ -12,6 +12,7 @@ import { usePaletteRegistry } from "./use-palette-registry";
 export function useTerminalHostShortcut(): (event: KeyboardEvent) => boolean {
   const bindings = paletteKeyBindings(usePaletteRegistry());
   return event =>
+    !event.defaultPrevented &&
     eligiblePaletteKeyBinding(
       event,
       bindings,

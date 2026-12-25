@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"database/sql"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ func automationRunParams(
 	}
 	attribution := run.Attribution
 	if attribution == "" {
-		attribution = "unknown"
+		attribution = goalContextStateUnknown
 	}
 	return sqlcgen.InsertAutomationRunParams{
 		WorkspaceID: workspace, Attribution: attribution,
@@ -118,7 +119,15 @@ func automationJobParams(job automation.Job) (sqlcgen.InsertAutomationJobParams,
 	if err != nil {
 		return sqlcgen.InsertAutomationJobParams{}, err
 	}
+	reads, err := json.Marshal(job.RequiredReads)
+	if err != nil {
+		return sqlcgen.InsertAutomationJobParams{}, err
+	}
 	return sqlcgen.InsertAutomationJobParams{
+		RequiredReads:       string(reads),
+		FailureLimit:        int64(job.FailureLimit),
+		TargetInstanceScope: job.TargetInstanceScope, ExpiresAt: nullableAutomationTime(job.ExpiresAt),
+		DeliveryMode: job.EffectiveDeliveryMode(), RespectQuietWindow: boolInt64(job.RespectsQuietWindow()),
 		GrantCeiling: job.GrantCeiling,
 		ProfileID:    job.ProfileID,
 		ID:           job.ID,
@@ -152,8 +161,10 @@ func automationJobUpdateParams(job automation.Job) (sqlcgen.UpdateAutomationJobP
 		return sqlcgen.UpdateAutomationJobParams{}, err
 	}
 	return sqlcgen.UpdateAutomationJobParams{
-		GrantCeiling: insert.GrantCeiling,
-		Scope:        insert.Scope, Name: insert.Name, AgentName: insert.AgentName, WorkspaceID: insert.WorkspaceID,
+		TargetInstanceScope: insert.TargetInstanceScope, ExpiresAt: insert.ExpiresAt,
+		DeliveryMode: insert.DeliveryMode, RespectQuietWindow: insert.RespectQuietWindow,
+		RequiredReads: insert.RequiredReads, FailureLimit: insert.FailureLimit, GrantCeiling: insert.GrantCeiling,
+		Scope: insert.Scope, Name: insert.Name, AgentName: insert.AgentName, WorkspaceID: insert.WorkspaceID,
 		Prompt: insert.Prompt, Schedule: insert.Schedule, Task: insert.Task, Enabled: insert.Enabled,
 		Retry: insert.Retry, FireLimit: insert.FireLimit, Source: insert.Source, TargetKind: insert.TargetKind,
 		LoopWorkspaceID: insert.LoopWorkspaceID, LoopName: insert.LoopName, LoopInputs: insert.LoopInputs,
@@ -164,7 +175,13 @@ func automationJobUpdateParams(job automation.Job) (sqlcgen.UpdateAutomationJobP
 }
 
 func automationJobFromGenerated(row sqlcgen.AutomationJob) (automation.Job, error) {
+	expiry, err := parseNullableAutomationTime(row.ExpiresAt)
+	if err != nil {
+		return automation.Job{}, err
+	}
 	job := automation.Job{
+		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: expiry,
+		FailureLimit: int(row.FailureLimit),
 		GrantCeiling: row.GrantCeiling,
 		ID:           row.ID,
 		ProfileID:    row.ProfileID,
@@ -176,6 +193,13 @@ func automationJobFromGenerated(row sqlcgen.AutomationJob) (automation.Job, erro
 		Enabled:      row.Enabled,
 		Source:       automation.JobSource(strings.TrimSpace(row.Source)),
 		TargetKind:   automation.TargetKind(strings.TrimSpace(row.TargetKind)),
+	}
+	if job.TargetKind == automation.TargetKindAgentInstance {
+		if err := json.Unmarshal([]byte(row.RequiredReads), &job.RequiredReads); err != nil {
+			return automation.Job{}, err
+		}
+		job.DeliveryMode = row.DeliveryMode
+		job.RespectQuietWindow = new(row.RespectQuietWindow != 0)
 	}
 	if err := decodeAutomationSchedule(row.Schedule, &job.Schedule); err != nil {
 		return automation.Job{}, err
@@ -434,7 +458,9 @@ func automationJobFromHydrated(row sqlcgen.HydrateAutomationJobCatalogRow) (auto
 		return automation.Job{}, err
 	}
 	return automationJobFromGenerated(sqlcgen.AutomationJob{
-		GrantCeiling: row.GrantCeiling, ProfileID: row.ProfileID,
+		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: row.ExpiresAt,
+		RequiredReads: row.RequiredReads, DeliveryMode: row.DeliveryMode, RespectQuietWindow: row.RespectQuietWindow,
+		FailureLimit: row.FailureLimit, GrantCeiling: row.GrantCeiling, ProfileID: row.ProfileID,
 		ID: row.ID, Scope: row.Scope, Name: row.Name, AgentName: row.AgentName,
 		WorkspaceID: row.WorkspaceID, Prompt: row.Prompt, Schedule: row.Schedule, Task: row.Task,
 		Enabled: enabled, Retry: row.Retry, FireLimit: row.FireLimit, Source: row.Source,

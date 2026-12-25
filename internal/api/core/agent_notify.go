@@ -32,9 +32,32 @@ func (h *BaseHandlers) AgentNotify(c *gin.Context) {
 		h.respondError(c, http.StatusUnprocessableEntity, err)
 		return
 	}
+	callerInfo, err := h.Sessions.Status(c.Request.Context(), caller.Session.ID)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	target, err := session.ResolveOperatorNotificationTarget(
+		c.Request.Context(),
+		h.Sessions.Status,
+		callerInfo,
+		req.TargetSessionID,
+	)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, session.ErrInvalidNotification) {
+			status = http.StatusUnprocessableEntity
+		}
+		h.respondError(c, status, err)
+		return
+	}
 	result, err := publisher.PublishOperatorNotification(c.Request.Context(), session.NotifyRequest{
-		SessionID: caller.Session.ID, ProfileID: caller.Session.ProfileID, WorkspaceID: caller.Session.WorkspaceID,
-		Title: req.Title, Body: req.Body,
+		SessionID:          target.ID,
+		RateLimitSessionID: caller.Session.ID,
+		ProfileID:          target.ProfileID,
+		WorkspaceID:        target.WorkspaceID,
+		Title:              req.Title,
+		Body:               req.Body,
 	})
 	if err != nil {
 		status := http.StatusInternalServerError

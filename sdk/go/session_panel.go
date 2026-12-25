@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -29,6 +30,15 @@ type PanelOpenRequest struct {
 	Updates PanelSession
 }
 
+// Locale returns the host language for this view. Use the same language for
+// subsequent updates. Hosts that do not send a locale use English.
+func (r PanelOpenRequest) Locale() string {
+	if slices.Contains(r.Host.Capabilities, "locale:pt-BR") {
+		return "pt-BR"
+	}
+	return "en"
+}
+
 // PanelEvent carries the host's event and a handle scoped to this callback's response.
 type PanelEvent struct {
 	contracts.ViewEvent
@@ -36,16 +46,32 @@ type PanelEvent struct {
 	Updates PanelSession
 }
 
+// PanelPartRequest asks for one part of the tree in a live view.
+// Publish the answer at Panel.Detail or Panel.Part through Updates.
+type PanelPartRequest struct {
+	contracts.ViewEvent
+	// Ref is the part value of a block, row or item. Cursor continues a part from its next value.
+	Ref    string
+	Cursor string
+	// Close tells that the operator closed the part. Remove it from the tree.
+	Close   bool
+	Updates PanelSession
+}
+
 // PanelHandlers implements a programmable session panel. Open is required.
 type PanelHandlers struct {
 	Open  func(context.Context, PanelOpenRequest) (Panel, error)
 	Event func(context.Context, PanelEvent) error
+	// Parts answers the event "part". Event does not receive that event.
+	Parts func(context.Context, PanelPartRequest) error
 	Close func(ctx context.Context, viewSession string) error
 }
 
 var panelMethods = [...]string{"view/open", "view/event", "view/close"}
 
 var panelEvents = []string{"tab.select", "range", "filter", "search", "focus", "replay", "visibility", "resync"}
+
+const panelPartEvent = "part"
 
 // SessionPanel registers handlers for a programmable panel declared in Resources.SessionPanels.
 func (e *Extension) SessionPanel(id string, handlers PanelHandlers) error {
@@ -163,12 +189,36 @@ func (e *Extension) eventPanel(
 	state.mu.Lock()
 	state.generation = max(state.generation, event.Generation)
 	state.mu.Unlock()
+	updates := panelUpdates{state: state, ctx: ctx, generation: event.Generation, seq: event.Seq}
+	if event.Handler == panelPartEvent {
+		return contracts.EmptyResult{}, state.partEvent(ctx, event, updates)
+	}
 	if state.handlers.Event == nil {
 		return contracts.EmptyResult{}, nil
 	}
-	updates := panelUpdates{state: state, ctx: ctx, generation: event.Generation, seq: event.Seq}
 	return contracts.EmptyResult{}, state.handlers.Event(ctx, PanelEvent{
 		ViewEvent: event, Name: event.Handler, Updates: updates,
+	})
+}
+
+func (s *panelSessionState) partEvent(ctx context.Context, event contracts.ViewEvent, updates PanelSession) error {
+	if s.handlers.Parts == nil {
+		return nil
+	}
+	wire, err := json.Marshal(event.Args)
+	if err != nil {
+		return err
+	}
+	var args []struct {
+		Ref    string `json:"ref"`
+		Cursor string `json:"cursor"`
+		Close  bool   `json:"close"`
+	}
+	if err := json.Unmarshal(wire, &args); err != nil || len(args) != 1 || args[0].Ref == "" {
+		return NewInvalidParamsError("the event part requires one argument with a ref", nil)
+	}
+	return s.handlers.Parts(ctx, PanelPartRequest{
+		ViewEvent: event, Ref: args[0].Ref, Cursor: args[0].Cursor, Close: args[0].Close, Updates: updates,
 	})
 }
 
@@ -207,4 +257,8 @@ type PanelReadRequest struct {
 	Tab       string `json:"tab"`
 	After     int64  `json:"after"`
 	Limit     int    `json:"limit"`
+	// Part and Cursor are set only when the input schema of the tool declares part.
+	// The daemon then omits Tab, After and Limit.
+	Part   string `json:"part,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
 }

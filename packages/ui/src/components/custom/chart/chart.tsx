@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Plain-SVG chart for transcript components and product surfaces. One component draws
  * `line | area | bar | sparkline` (trend), `stacked`, and `heatmap`. Ink comes from
@@ -58,11 +60,14 @@ export function Chart({
   legend = true,
   axis,
   zero = true,
-  emptyText = "No data yet",
+  emptyText: providedEmptyText,
   className,
 }: ChartProps) {
-  const valueFormat = resolveChartFormatter(format);
-  const tickFormat = resolveChartFormatter(axisFormat ?? format, true);
+  const locale = useLocale();
+  const emptyText =
+    providedEmptyText === undefined ? m.ui_content_no_data_yet({}, { locale }) : providedEmptyText;
+  const valueFormat = resolveChartFormatter(format, false, locale);
+  const tickFormat = resolveChartFormatter(axisFormat ?? format, true, locale);
 
   if (kind === "heatmap") {
     return (
@@ -105,7 +110,7 @@ export function Chart({
       label={ariaLabel}
       labels={labels}
       limit={limit}
-      series={expandPlotSeries(series)}
+      series={expandPlotSeries(series, locale)}
       tooltip={tooltip}
       variant={kind}
       zero={zero}

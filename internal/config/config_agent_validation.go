@@ -178,14 +178,12 @@ func (c HeartbeatConfig) Validate() error {
 	}
 }
 
-// Validate ensures the configured limits are positive.
+// Validate rejects a negative limit. Zero means no limit.
 func (c LimitsConfig) Validate() error {
-	switch {
-	case c.MaxConcurrentAgents <= 0:
-		return fmt.Errorf("limits.max_concurrent_agents must be positive: %d", c.MaxConcurrentAgents)
-	default:
-		return nil
+	if c.MaxConcurrentAgents < 0 {
+		return fmt.Errorf("limits.max_concurrent_agents must be zero or positive: %d", c.MaxConcurrentAgents)
 	}
+	return nil
 }
 
 // Validate ensures session-scoped controls are internally consistent.
@@ -214,7 +212,13 @@ func (c SessionConfig) Validate() error {
 	if err := c.Derive.Validate(); err != nil {
 		return err
 	}
+	if err := c.Spawn.Validate(); err != nil {
+		return err
+	}
 	if err := c.Attachments.Validate(); err != nil {
+		return err
+	}
+	if err := c.Checkpoints.Validate(); err != nil {
 		return err
 	}
 	if err := c.Move.Validate(); err != nil {

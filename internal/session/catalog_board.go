@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -52,7 +54,8 @@ func (m *Manager) projectActiveCatalogRows(
 	}
 	visible := make([]*Info, 0, len(infos))
 	for _, info := range infos {
-		if catalogRelationVisible(info, query) && (decorate == nil || info.Annotation != nil || decorate(info)) {
+		overlayCatalogInstance(info, query.InstanceSignals)
+		if catalogRelationVisible(info, &query) && (decorate == nil || info.Annotation != nil || decorate(info)) {
 			visible = append(visible, info)
 		}
 	}
@@ -76,6 +79,9 @@ func (m *Manager) projectActiveCatalogRows(
 		if pr := views[info.ID].PullRequest; pr != nil {
 			state = pr.State
 		}
+		if info.CatalogInstance != nil {
+			continue
+		}
 		info.BoardColumn = BoardColumnWithLinkedWork(
 			BadgeForInfo(info),
 			state,
@@ -85,6 +91,10 @@ func (m *Manager) projectActiveCatalogRows(
 	}
 	active, ids, matches := m.activeSessionCatalogRowsFromInfos(query, infos, excludedIDs)
 	matches, err = m.dropAutomationRunMatches(ctx, query, matches)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	matches, err = m.filterInstanceThreadMatches(ctx, query, matches)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -165,10 +175,11 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 	sessions := m.activeSessions()
 	infos := make([]*Info, 0, len(sessions))
 	excludedIDs := make([]string, 0)
+	var parents map[sideFamilyKey]sideFamilyEntry
 	for _, target := range sessions {
 		target.mu.RLock()
 		identity := Info{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Lineage: target.Lineage}
-		if (!includeSides && target.replacedBySessionID != "") || !catalogRelationScopeMatches(&identity, query) ||
+		if (!includeSides && target.replacedBySessionID != "") || !catalogRelationScopeMatches(&identity, &query) ||
 			target.Type == SessionTypeTriage ||
 			(identity.Lineage != nil && IsInternalSpawnRole(identity.Lineage.SpawnRole)) ||
 			(!includeSides && isSideLineage(identity.Lineage)) {
@@ -176,32 +187,43 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 			target.mu.RUnlock()
 			continue
 		}
-		info := target.infoLocked()
+		info := target.infoSummaryLocked()
 		target.mu.RUnlock()
-		readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
-		var hidden bool
-		var ancestryErr error
-		if !includeSides {
-			hidden, ancestryErr = m.sideFamilyMembership(
+		if !includeSides && store.HierarchyParentSessionID(info.Lineage) != "" {
+			if parents == nil {
+				parents = make(map[sideFamilyKey]sideFamilyEntry, len(sessions))
+				for _, s := range sessions {
+					s.mu.RLock()
+					parents[sideFamilyKey{s.ProfileID, s.ID}] = sideFamilyEntry{lineage: s.Lineage}
+					s.mu.RUnlock()
+				}
+			}
+			readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+			hidden, ancestryErr := m.sideFamilyMembershipIn(
 				readCtx,
 				info.ID,
 				info.WorkspaceID,
 				info.ProfileID,
 				info.Lineage,
+				parents,
 			)
-		}
-		cancel()
-		if hidden || ancestryErr != nil {
-			excludedIDs = append(excludedIDs, info.ID)
-			continue
+			cancel()
+			if hidden || ancestryErr != nil {
+				excludedIDs = append(excludedIDs, info.ID)
+				continue
+			}
 		}
 		m.projectPendingSessionStart(info)
 		infos = append(infos, info)
 	}
 	visible, err := m.projectSessionMoves(ctx, infos, true)
 	if err != nil {
-		m.logger.WarnContext(ctx, "session: read live catalog move visibility", "error", err)
-		return nil, excludedIDs
+		m.logger.Log(
+			ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn),
+			"session: read live catalog move visibility", "error", err,
+		)
+		// The live rows are newer than the stored rows that would replace them.
+		return infos, excludedIDs
 	}
 	return visible, excludedIDs
 }
@@ -219,7 +241,7 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 	active := make(map[string]*Info)
 	children := make([]*Info, 0)
 	for _, candidate := range m.activeSessionFamily(info) {
-		if !catalogRelationVisible(candidate, query) {
+		if !catalogRelationVisible(candidate, &query) {
 			continue
 		}
 		if info.Lineage != nil && candidate.ID == info.Lineage.ParentSessionID {
@@ -230,32 +252,34 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 			children = append(children, candidate)
 		}
 	}
-	linked, err := m.SessionLinkedWork(ctx, children)
-	if err != nil {
-		return err
-	}
-	m.mu.RLock()
-	_, hasLinks := m.branchSnapshots.(WorkLinkStore)
-	m.mu.RUnlock()
-	if !hasLinks {
-		views, readErr := m.SessionPullRequests(ctx, children)
-		if readErr != nil {
-			return readErr
+	if len(children) > 0 {
+		linked, err := m.SessionLinkedWork(ctx, children)
+		if err != nil {
+			return err
 		}
-		for id, view := range views {
-			p := linked[id]
-			if view.PullRequest != nil {
-				p.Own = view.PullRequest.State
+		m.mu.RLock()
+		_, hasLinks := m.branchSnapshots.(WorkLinkStore)
+		m.mu.RUnlock()
+		if !hasLinks {
+			views, readErr := m.SessionPullRequests(ctx, children)
+			if readErr != nil {
+				return readErr
 			}
-			linked[id] = p
+			for id, view := range views {
+				p := linked[id]
+				if view.PullRequest != nil {
+					p.Own = view.PullRequest.State
+				}
+				linked[id] = p
+			}
 		}
-	}
-	for _, child := range children {
-		view := linked[child.ID]
-		child.BoardColumn = BoardColumnWithLinkedWork(BadgeForInfo(child), view.Own, view.DirectOpen, view.Pending)
+		for _, child := range children {
+			view := linked[child.ID]
+			child.BoardColumn = BoardColumnWithLinkedWork(BadgeForInfo(child), view.Own, view.DirectOpen, view.Pending)
+		}
 	}
 	repositories, defaults := m.catalogRepositories(ctx, query)
-	return m.populateCatalogRelations(ctx, query, []*Info{info}, active, repositories, defaults, false)
+	return m.populateCatalogRelations(ctx, &query, []*Info{info}, active, repositories, defaults, false)
 }
 
 func (m *Manager) activeSessionFamily(info *Info) []*Info {
@@ -276,7 +300,7 @@ func (m *Manager) activeSessionFamily(info *Info) []*Info {
 			candidate.Lineage != nil && candidate.Lineage.ParentSessionID == info.ID
 		candidate.mu.RUnlock()
 		if related {
-			family = append(family, m.sessionInfoForRead(candidate))
+			family = append(family, m.sessionSummaryInfoForRead(candidate))
 		}
 	}
 	return family
@@ -287,4 +311,110 @@ func catalogWorkspaceIDs(query ListQuery) []string {
 		return []string{query.WorkspaceID}
 	}
 	return query.CatalogWorkspaceIDs()
+}
+
+// filterInstanceThreadMatches applies the durable InstanceThreads rule to live
+// rows, which the page overlays instead of reading from the catalog.
+func (m *Manager) filterInstanceThreadMatches(
+	ctx context.Context,
+	query ListQuery,
+	matches []store.SessionInfo,
+) ([]store.SessionInfo, error) {
+	if query.InstanceThreads == store.SessionInstanceThreadsInclude || len(matches) == 0 {
+		return matches, nil
+	}
+	members, err := m.liveInstanceThreadMembers(ctx, query.InstanceMainIDs, matches)
+	if err != nil {
+		return nil, err
+	}
+	only := query.InstanceThreads == store.SessionInstanceThreadsOnly
+	return slices.DeleteFunc(matches, func(info store.SessionInfo) bool {
+		return members[info.ID] != only
+	}), nil
+}
+
+// liveInstanceThreadMembers reports which live rows belong to a thread seeded by
+// mainIDs. The catalog answers for saved rows. A live row the catalog has not
+// saved yet, such as a derived continuation before its receipt commits, joins
+// through its thread parent, walked transitively among the live rows, when it
+// shares that parent's workspace and profile, as the catalog walk requires.
+func (m *Manager) liveInstanceThreadMembers(
+	ctx context.Context, mainIDs []string, matches []store.SessionInfo,
+) (map[string]bool, error) {
+	members := make(map[string]bool, len(matches))
+	if len(mainIDs) == 0 {
+		return members, nil
+	}
+	reader, ok := m.sessionCatalog.(store.SessionInstanceThreadReader)
+	if !ok || reader == nil {
+		return nil, errors.New("session: instance thread catalog is required")
+	}
+	parents := make(map[string]string, len(matches))
+	scopes := make(map[string][2]string, 2*len(matches))
+	candidates := make([]string, 0, 2*len(matches))
+	for index := range matches {
+		parent := instanceThreadParentID(matches[index].Lineage, mainIDs)
+		parents[matches[index].ID] = parent
+		scopes[matches[index].ID] = [2]string{matches[index].WorkspaceID, matches[index].ProfileID}
+		candidates = append(candidates, matches[index].ID)
+		if parent != "" {
+			candidates = append(candidates, parent)
+		}
+	}
+	saved, err := reader.InstanceThreadMembers(ctx, mainIDs, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("session: read instance thread sessions: %w", err)
+	}
+	for _, member := range saved {
+		members[member.ID] = true
+		scopes[member.ID] = [2]string{member.WorkspaceID, member.ProfileID}
+	}
+	var resolve func(id string) bool
+	resolve = func(id string) bool {
+		member, known := members[id]
+		parent, live := parents[id]
+		if known || !live {
+			return member
+		}
+		members[id] = false // a malformed lineage cycle resolves outside the thread
+		members[id] = parent != "" && resolve(parent) && scopes[parent] == scopes[id]
+		return members[id]
+	}
+	for id := range parents {
+		resolve(id)
+	}
+	return members, nil
+}
+
+// instanceThreadParentID names the session a row joins a thread through,
+// matching the catalog walk: its hierarchy parent, or the source of a
+// continuation unless that source is a main.
+func instanceThreadParentID(lineage *store.SessionLineage, mainIDs []string) string {
+	if parent := store.HierarchyParentSessionID(lineage); parent != "" {
+		return parent
+	}
+	if lineage == nil || store.LineageKind(strings.TrimSpace(string(lineage.Kind))) != store.LineageKindContinue {
+		return ""
+	}
+	if source := strings.TrimSpace(lineage.ParentSessionID); !slices.Contains(mainIDs, source) {
+		return source
+	}
+	return ""
+}
+
+// withInstanceThreads carries the thread mode and its seeds on a copy of the
+// list facets, leaving the caller's facets, and so its cursor, untouched. A
+// non-nil result does not imply a Filter facet is set.
+func withInstanceThreads(
+	facets *store.SessionListFacets, mode store.SessionInstanceThreads, mainIDs []string,
+) *store.SessionListFacets {
+	if mode == store.SessionInstanceThreadsInclude {
+		return facets
+	}
+	scoped := store.SessionListFacets{}
+	if facets != nil {
+		scoped = *facets
+	}
+	scoped.InstanceThreads, scoped.InstanceThreadMainIDs = mode, mainIDs
+	return &scoped
 }

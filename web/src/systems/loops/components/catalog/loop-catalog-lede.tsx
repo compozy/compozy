@@ -1,6 +1,10 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { LoopPageLede, LoopPageLedeSkeleton } from "../loop-page-lede";
 
-const CATALOG_LEDE = "Repeatable jobs that keep working on a goal until it's done.";
+const catalogLedeForLocale = (locale = getLocale()) =>
+  m.loops_repeatable_jobs_that_keep_working_on_a_goal({}, { locale });
 
 interface LoopCatalogLedeProps {
   /** Server-owned total for the active filter set, not the loaded-page length. */
@@ -15,10 +19,12 @@ interface LoopCatalogLedeProps {
  * more pages load. Nothing here is derived from the rows on screen.
  */
 export function LoopCatalogLede({ total, workspaceLabel }: LoopCatalogLedeProps) {
-  const count = `${total} ${total === 1 ? "loop" : "loops"}`;
+  const locale = useLocale();
+
+  const count = `${total} ${total === 1 ? m.loops_loop_2({}, { locale }) : m.loops_loops_2({}, { locale })}`;
   return (
     <LoopPageLede
-      lede={CATALOG_LEDE}
+      lede={catalogLedeForLocale(locale)}
       meta={[count, ...(workspaceLabel ? [workspaceLabel] : [])]}
       name="Loops"
       tags={[]}
@@ -31,9 +37,11 @@ export function LoopCatalogLede({ total, workspaceLabel }: LoopCatalogLedeProps)
 export function LoopCatalogLedeSkeleton({
   workspaceLabel,
 }: Pick<LoopCatalogLedeProps, "workspaceLabel">) {
+  const locale = useLocale();
+
   return (
     <LoopPageLedeSkeleton
-      lede={CATALOG_LEDE}
+      lede={catalogLedeForLocale(locale)}
       meta={workspaceLabel ? 2 : 1}
       name="Loops"
       testId="loop-catalog-lede"

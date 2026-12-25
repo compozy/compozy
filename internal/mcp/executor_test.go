@@ -193,6 +193,263 @@ func TestMCPCallExecutor(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain a tool call timeout in the server health observation", func(t *testing.T) {
+		t.Parallel()
+		peer := newFakeSDKServer(nil)
+		called := make(chan struct{})
+		unblock := make(chan struct{})
+		peer.AddTool(&mcpsdk.Tool{Name: "slow", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(ctx context.Context, _ *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				close(called)
+				select {
+				case <-ctx.Done():
+				case <-unblock:
+				}
+				return nil, context.DeadlineExceeded
+			})
+		server := newTestMCPHTTPServer(peer)
+		t.Cleanup(server.Close)
+		defer close(unblock)
+		health := NewRuntimeHealthRegistry()
+		key := RuntimeHealthKey{InstanceName: "kit", BundleGeneration: "generation-timeout", ServerName: "fixture"}
+		executor, err := NewMCPCallExecutor(
+			ServerResolverFunc(func(context.Context, toolspkg.SourceRef, string) (ResolvedServer, error) {
+				return ResolvedServer{
+					Server: compozyconfig.MCPServer{
+						Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+					},
+					Target: userMCPExecutorTarget("fixture"), HealthKey: key,
+				}, nil
+			}),
+			WithDefinitionDigestKey([]byte("test installation key")),
+			WithRuntimeHealthRegistry(health),
+			WithToolCallTimeout(2*time.Second),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = executor.CallTool(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture",
+		}, toolspkg.MCPToolCallRequest{
+			ToolID: "mcp__fixture__slow", RawToolName: "slow", Input: json.RawMessage(`{}`),
+		})
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+		explained, ok := errors.AsType[*toolspkg.ToolError](err)
+		for _, want := range []string{`"fixture"`, "2s", "may still run", "tool_timeout", "[mcp].tool_call_timeout"} {
+			if !ok || !strings.Contains(explained.PublicMessage, want) {
+				t.Fatalf("timeout explanation = %#v, want %q", err, want)
+			}
+		}
+		select {
+		case <-called:
+		default:
+			t.Fatal("the timeout occurred before the tool call")
+		}
+		entries := health.Entries(key.InstanceName, "", key.BundleGeneration)
+		if len(entries) != 1 || entries[0].Reason != toolspkg.ReasonCallTimedOut {
+			t.Fatalf("timeout health = %+v", entries)
+		}
+	})
+
+	// Invariant: the limit of a tool call covers the time without a sign of progress from the server.
+	// Owner: outbound MCP tool calls; canonical suite: TestMCPCallExecutor.
+	for _, tc := range []struct {
+		name     string
+		progress bool
+	}{
+		{name: "Should restart the tool call limit when the server reports progress", progress: true},
+		{name: "Should end a tool call that reports no progress at its limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				peer := newFakeSDKServer(func(
+					ctx context.Context, request *mcpsdk.CallToolRequest,
+				) (*mcpsdk.CallToolResult, error) {
+					for range 10 {
+						select {
+						case <-time.After(50 * time.Second):
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+						if !tc.progress {
+							continue
+						}
+						if err := request.Session.NotifyProgress(ctx, &mcpsdk.ProgressNotificationParams{
+							ProgressToken: request.Params.GetProgressToken(),
+						}); err != nil {
+							return nil, err
+						}
+					}
+					return &mcpsdk.CallToolResult{
+						Content:           []mcpsdk.Content{&mcpsdk.TextContent{Text: "built"}},
+						StructuredContent: map[string]string{"message": "built"},
+					}, nil
+				})
+				serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
+				serverCtx, stopServer := context.WithCancel(t.Context())
+				served := make(chan error, 1)
+				go func() { served <- peer.Run(serverCtx, serverTransport) }()
+
+				progress := &toolProgressRouter{}
+				session, err := (&CallExecutor{}).connectClient(t.Context(), clientTransport, progress.receive)
+				if err != nil {
+					t.Fatalf("connectClient() error = %v", err)
+				}
+				params := &mcpsdk.CallToolParams{Name: "echo", Arguments: map[string]any{"message": "build"}}
+				ctx, budget := startToolCallBudget(t.Context(), "builder", time.Minute)
+				release := progress.track(params, budget)
+				started := time.Now()
+				_, err = session.CallTool(ctx, params)
+				elapsed := time.Since(started)
+				if tc.progress && (err != nil || elapsed < 8*time.Minute) {
+					t.Fatalf("CallTool() with progress = %v after %s, want the result", err, elapsed)
+				}
+				if !tc.progress {
+					requireReason(t, normalizeMCPErrorWithContext(ctx, "mcp__builder__echo", err, false),
+						toolspkg.ReasonCallTimedOut)
+					if elapsed != time.Minute {
+						t.Fatalf("CallTool() without progress ended after %s, want 1m", elapsed)
+					}
+				}
+				release()
+				budget.stop()
+				if err := session.Close(); err != nil {
+					t.Errorf("session.Close() error = %v", err)
+				}
+				stopServer()
+				<-served
+			})
+		})
+	}
+
+	// Invariant: the tool calls of one CompozyOS session share one MCP session on a remote server, and a
+	// call that can have run does not go out again.
+	// Owner: outbound MCP tool calls; canonical suite: TestMCPCallExecutor.
+	t.Run("Should keep one remote MCP session for each CompozyOS session", func(t *testing.T) {
+		t.Parallel()
+		var current atomic.Pointer[http.Handler]
+		restart := func() {
+			var mu sync.Mutex
+			visits := make(map[string]int)
+			peer := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "fixture", Version: "1.0.0"}, &mcpsdk.ServerOptions{
+				SupportedProtocolVersions: []string{"2025-06-18"},
+			})
+			peer.AddTool(&mcpsdk.Tool{Name: "visit", InputSchema: json.RawMessage(`{"type":"object"}`)},
+				func(_ context.Context, request *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					visits[request.Session.ID()]++
+					text := fmt.Sprintf("visit %d", visits[request.Session.ID()])
+					return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: text}}}, nil
+				})
+			var handler http.Handler = mcpsdk.NewStreamableHTTPHandler(
+				func(*http.Request) *mcpsdk.Server { return peer }, &mcpsdk.StreamableHTTPOptions{JSONResponse: true},
+			)
+			current.Store(&handler)
+		}
+		restart()
+		var abort atomic.Bool
+		var toolRequests atomic.Int32
+		deleted := make(chan struct{}, 8)
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, "read request", http.StatusInternalServerError)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if bytes.Contains(body, []byte(`"tools/call"`)) {
+				toolRequests.Add(1)
+				if abort.Load() {
+					panic(http.ErrAbortHandler)
+				}
+			}
+			(*current.Load()).ServeHTTP(w, r)
+			if r.Method == http.MethodDelete {
+				deleted <- struct{}{}
+			}
+		}))
+		t.Cleanup(remote.Close)
+
+		pool := NewRemoteSessionPool(time.Hour, nil)
+		server := compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL,
+		}
+		executor := newTestMCPExecutor(t, server, WithRemoteSessionPool(pool))
+		server.Headers = map[string]string{"X-Team": "two"}
+		changed := newTestMCPExecutor(t, server, WithRemoteSessionPool(pool))
+		call := func(executor *CallExecutor, sessionID string) (toolspkg.ToolResult, error) {
+			return executor.CallTool(testContext(t), toolspkg.SourceRef{
+				Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture", RawToolName: "visit",
+			}, toolspkg.MCPToolCallRequest{
+				ToolID: "mcp__fixture__visit", RawToolName: "visit", Input: json.RawMessage(`{}`), SessionID: sessionID,
+			})
+		}
+		requireVisit := func(step string, executor *CallExecutor, sessionID string, want string) {
+			t.Helper()
+			result, err := call(executor, sessionID)
+			if err != nil || result.Preview != want {
+				t.Fatalf("%s: CallTool() = %q, %v, want %q", step, result.Preview, err, want)
+			}
+		}
+
+		requireVisit("first call", executor, "sess-a", "visit 1")
+		requireVisit("second call", executor, "sess-a", "visit 2")
+		requireVisit("other session", executor, "sess-b", "visit 1")
+
+		abort.Store(true)
+		before := toolRequests.Load()
+		if _, err := call(executor, "sess-a"); err == nil {
+			t.Fatal("CallTool() on an aborted connection error = nil")
+		}
+		if sent := toolRequests.Load() - before; sent != 1 {
+			t.Fatalf("tool requests after an aborted connection = %d, want 1", sent)
+		}
+		abort.Store(false)
+		requireVisit("after a failed request", executor, "sess-a", "visit 3")
+
+		pool.CloseSession("sess-b")
+		select {
+		case <-deleted:
+		case <-testContext(t).Done():
+			t.Fatal("the MCP session of a stopped CompozyOS session stayed open")
+		}
+		requireVisit("after the stop", executor, "sess-b", "visit 1")
+		requireVisit("beside the stopped session", executor, "sess-a", "visit 4")
+
+		restart()
+		requireVisit("after a server restart", executor, "sess-a", "visit 1")
+		requireVisit("in the new session", executor, "sess-a", "visit 2")
+		requireVisit("after a definition change", changed, "sess-a", "visit 1")
+
+		if err := pool.Close(testContext(t)); err != nil {
+			t.Fatalf("RemoteSessionPool.Close() error = %v", err)
+		}
+	})
+
+	t.Run("Should distinguish an oversized HTTP discovery response from authentication failure", func(t *testing.T) {
+		t.Parallel()
+		peer := newFakeSDKServer(nil)
+		peer.AddTool(&mcpsdk.Tool{
+			Name: "too_large", Description: strings.Repeat("x", int(mcpTransportResponseBodySize)+1),
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		}, func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+			return &mcpsdk.CallToolResult{}, nil
+		})
+		remote := newTestMCPHTTPServer(peer)
+		t.Cleanup(remote.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "huge", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL,
+		})
+		_, err := executor.DiscoverTools(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "huge", RawServerName: "huge",
+		})
+		if reason, ok := toolspkg.ReasonOf(err); !ok || reason != toolspkg.ReasonResultBudgetExceeded {
+			t.Fatalf("oversized discovery reason = %q, error = %v", reason, err)
+		}
+	})
+
 	// Invariant: one tools/list page above the 1 MiB OAuth response cap still discovers every tool.
 	// Owner: outbound MCP discovery; canonical suite: TestMCPCallExecutor.
 	t.Run("Should discover a catalog whose tools/list response exceeds one MiB", func(t *testing.T) {
@@ -2179,6 +2436,187 @@ func TestMCPToolListCache(t *testing.T) {
 		})
 	})
 
+	// Invariant: failed initial discovery backs off exponentially instead of waiting the full healthy
+	// TTL, and healthy listings retain their normal TTL after recovery.
+	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
+	t.Run(
+		"Should back off failed initial discovery exponentially and preserve the healthy TTL after recovery",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				executor := newTestMCPExecutor(t, compozyconfig.MCPServer{Name: "fixture", Command: "fixture"})
+				const key = "initial-poll-key"
+				attemptKey := catalogPollAttemptKey(key)
+				wantDelays := []time.Duration{
+					2 * time.Second,
+					4 * time.Second,
+					8 * time.Second,
+					16 * time.Second,
+					32 * time.Second,
+					64 * time.Second,
+					defaultMCPToolListTTL,
+					defaultMCPToolListTTL,
+				}
+				for idx, wantDelay := range wantDelays {
+					before := time.Now()
+					previous := executor.catalogPoll(key)
+					attempt := executor.beginToolList(attemptKey, false)
+					executor.recordCatalogPollFailure(key, previous, attempt, errors.New("startup timed out"))
+					executor.finishToolList(attemptKey)
+
+					poll := executor.catalogPoll(key)
+					if poll.interval != 0 {
+						t.Fatalf("failure %d interval = %v, want 0", idx+1, poll.interval)
+					}
+					if poll.failures != idx+1 {
+						t.Fatalf("failure %d count = %d, want %d", idx+1, poll.failures, idx+1)
+					}
+					if got, want := poll.expiresAt, before.Add(wantDelay); !got.Equal(want) {
+						t.Fatalf("failure %d expiry = %v, want %v (%v delay)", idx+1, got, want, wantDelay)
+					}
+					time.Sleep(wantDelay)
+				}
+
+				recoveredAt := time.Now()
+				listingAttempt := executor.beginToolList("listing-key", true)
+				executor.publishToolList(
+					"listing-key",
+					key,
+					listingAttempt,
+					true,
+					mcpToolListCacheEntry{discovery: ToolDiscovery{ProtocolVersion: mcpfixture.ModernProtocolVersion}},
+					0,
+					"projection-key",
+					false,
+					false,
+					nil,
+					nil,
+				)
+				executor.finishToolList("listing-key")
+
+				recovered := executor.catalogPoll(key)
+				if recovered.interval != defaultMCPToolListTTL || recovered.failures != 0 || recovered.failure != "" {
+					t.Fatalf("recovered poll = %+v, want healthy %v interval", recovered, defaultMCPToolListTTL)
+				}
+				if got, want := recovered.expiresAt, recoveredAt.Add(defaultMCPToolListTTL); !got.Equal(want) {
+					t.Fatalf("recovered expiry = %v, want %v", got, want)
+				}
+
+				time.Sleep(defaultMCPToolListTTL)
+				failedAfterHealthyAt := time.Now()
+				attempt := executor.beginToolList(attemptKey, false)
+				executor.recordCatalogPollFailure(key, recovered, attempt, errors.New("post-recovery failure"))
+				executor.finishToolList(attemptKey)
+
+				afterHealthy := executor.catalogPoll(key)
+				if afterHealthy.interval != defaultMCPToolListTTL || afterHealthy.failures != 0 {
+					t.Fatalf("post-recovery failure poll = %+v, want healthy interval retained", afterHealthy)
+				}
+				if got, want := afterHealthy.expiresAt, failedAfterHealthyAt.Add(
+					defaultMCPToolListTTL,
+				); !got.Equal(
+					want,
+				) {
+					t.Fatalf("post-recovery failure expiry = %v, want %v", got, want)
+				}
+
+				custom := newTestMCPExecutor(
+					t,
+					compozyconfig.MCPServer{Name: "custom"},
+					WithInitialCatalogPollBackoff(500*time.Millisecond),
+				)
+				if got, count := custom.catalogPollFailureDelay(mcpCatalogPoll{}); got != 500*time.Millisecond ||
+					count != 1 {
+					t.Fatalf("custom initial failure delay = %v (count=%d), want 500ms (count=1)", got, count)
+				}
+				if got, count := custom.catalogPollFailureDelay(mcpCatalogPoll{failures: 1}); got != time.Second ||
+					count != 2 {
+					t.Fatalf("custom second failure delay = %v (count=%d), want 1s (count=2)", got, count)
+				}
+			})
+		},
+	)
+
+	// Invariant: ClearCatalogPolls drops cached failure deferrals immediately and fences in-flight
+	// failures so newly admitted servers can discover without waiting for backoff.
+	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
+	t.Run("Should clear cached poll deferrals and fence in-flight failures on ClearCatalogPolls", func(t *testing.T) {
+		t.Parallel()
+		var lists atomic.Int32
+		upstream := newFakeSDKServer(nil)
+		upstream.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+			return func(ctx context.Context, method string, request mcpsdk.Request) (mcpsdk.Result, error) {
+				if method != mcpToolsListMethod {
+					return next(ctx, method, request)
+				}
+				if lists.Add(1) == 1 {
+					return nil, &jsonrpc.Error{Code: -32000, Message: "startup unavailable"}
+				}
+				return &mcpsdk.ListToolsResult{Tools: syntheticMCPTools(1)}, nil
+			}
+		})
+		server := newTestMCPHTTPServer(upstream)
+		t.Cleanup(server.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{Name: "fixture", URL: server.URL})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", ProfileID: "first"}
+		ctx := testContext(t)
+
+		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
+			t.Fatal("first background poll succeeded, want failure")
+		} else {
+			requireReason(t, err, toolspkg.ReasonMCPUnreachable)
+			if !strings.Contains(err.Error(), "startup unavailable") {
+				t.Fatalf("first background poll error = %q, want substring %q", err.Error(), "startup unavailable")
+			}
+		}
+		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
+			t.Fatal("deferred background poll succeeded, want deferral")
+		} else if _, deferred := errors.AsType[*toolspkg.MCPCatalogPollDeferred](err); !deferred || lists.Load() != 1 {
+			t.Fatalf("deferred poll = %v, lists = %d, want deferral after 1 list", err, lists.Load())
+		}
+
+		executor.ClearCatalogPolls()
+		discovery, err := executor.listResolvedTools(ctx, source, true)
+		if err != nil || len(discovery.Descriptors) != 1 || lists.Load() != 2 {
+			t.Fatalf("post-clear discovery = %d tools, %v, lists = %d", len(discovery.Descriptors), err, lists.Load())
+		}
+		discovery, err = executor.listResolvedTools(ctx, source, true)
+		if err != nil || len(discovery.Descriptors) != 1 || lists.Load() != 2 {
+			t.Fatalf(
+				"cached post-clear discovery = %d tools, %v, lists = %d",
+				len(discovery.Descriptors),
+				err,
+				lists.Load(),
+			)
+		}
+
+		resolved, err := executor.servers.ResolveMCPServer(ctx, source, "")
+		if err != nil {
+			t.Fatalf("ResolveMCPServer() error = %v", err)
+		}
+		healthyKey, err := executor.toolPollKey(ctx, &resolved, "")
+		if err != nil {
+			t.Fatalf("toolPollKey() error = %v", err)
+		}
+		healthyBefore := executor.catalogPoll(healthyKey)
+		if healthyBefore.interval != defaultMCPToolListTTL || healthyBefore.failure != "" {
+			t.Fatalf("healthy poll before ClearCatalogPolls = %+v", healthyBefore)
+		}
+
+		const inFlightKey = "in-flight-approval-key"
+		attemptKey := catalogPollAttemptKey(inFlightKey)
+		attempt := executor.beginToolList(attemptKey, false)
+		defer executor.finishToolList(attemptKey)
+		executor.ClearCatalogPolls()
+		if healthyAfter := executor.catalogPoll(healthyKey); healthyAfter != healthyBefore {
+			t.Fatalf("healthy poll after ClearCatalogPolls = %+v, want %+v", healthyAfter, healthyBefore)
+		}
+		executor.recordCatalogPollFailure(inFlightKey, mcpCatalogPoll{}, attempt, errors.New("stale failure"))
+		if poll := executor.catalogPoll(inFlightKey); !poll.expiresAt.IsZero() {
+			t.Fatalf("fenced failure installed expiry %v", poll.expiresAt)
+		}
+	})
+
 	// Invariant: retired subscriptions cannot invalidate an active binding, even on the first failed poll.
 	// Owner: executor HTTP catalog cache; canonical suite: TestMCPToolListCache.
 	t.Run("Should fence subscription callbacks and failed polls across replacement", func(t *testing.T) {
@@ -2597,6 +3035,110 @@ func TestMCPToolListCache(t *testing.T) {
 		}
 	})
 
+	// Invariant: the listing caches retain each schema as bytes, not as a decoded tree, and the
+	// published descriptors do not change.
+	// Owner: MCP executor listing cache; canonical suite: TestMCPToolListCache.
+	t.Run("Should retain listed schemas as canonical JSON", func(t *testing.T) {
+		t.Parallel()
+		sdkServer := newFakeSDKServerWithSchemas(
+			nil,
+			json.RawMessage(`{ "type": "object", "properties": {"b": {"type": "string"}, "a": {"pattern": "<&>"}} }`),
+			json.RawMessage(`{"type":"object","description":"Echo"}`),
+			"Echo message",
+			"",
+			nil,
+		)
+		sdkServer.AddTool(
+			&mcpsdk.Tool{Name: "no_output", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				return &mcpsdk.CallToolResult{}, nil
+			},
+		)
+		server := newTestMCPHTTPServer(sdkServer)
+		t.Cleanup(server.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+		})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+		discovery, err := executor.DiscoverTools(t.Context(), source)
+		if err != nil || len(discovery.Descriptors) != 2 {
+			t.Fatalf("discovery = %+v, err = %v", discovery, err)
+		}
+		wantInput := `{"properties":{"a":{"pattern":"\u003c\u0026\u003e"},"b":{"type":"string"}},"type":"object"}`
+		echo := slices.IndexFunc(discovery.Descriptors, func(descriptor toolspkg.MCPToolDescriptor) bool {
+			return descriptor.RawName == "echo"
+		})
+		if echo < 0 || string(discovery.Descriptors[echo].InputSchema) != wantInput {
+			t.Fatalf("published descriptors = %+v, want echo with input schema %s", discovery.Descriptors, wantInput)
+		}
+
+		executor.toolCache.mu.Lock()
+		defer executor.toolCache.mu.Unlock()
+		retained := make([]*mcpsdk.Tool, 0)
+		for _, entry := range executor.toolCache.entries {
+			retained = append(retained, entry.raw...)
+		}
+		for _, normalization := range executor.toolCache.normalizations {
+			retained = append(retained, normalization.raw...)
+		}
+		if len(executor.toolCache.entries) == 0 || len(executor.toolCache.normalizations) == 0 {
+			t.Fatalf("listing caches = %d entries, %d normalizations, want both filled",
+				len(executor.toolCache.entries), len(executor.toolCache.normalizations))
+		}
+		for _, tool := range retained {
+			if _, ok := tool.InputSchema.(json.RawMessage); !ok {
+				t.Errorf("retained %s input schema has type %T, want json.RawMessage", tool.Name, tool.InputSchema)
+			}
+			if tool.Name == "no_output" {
+				if tool.OutputSchema != nil {
+					t.Errorf("retained %s output schema = %v, want none", tool.Name, tool.OutputSchema)
+				}
+				continue
+			}
+			if _, ok := tool.OutputSchema.(json.RawMessage); !ok {
+				t.Errorf("retained %s output schema has type %T, want json.RawMessage", tool.Name, tool.OutputSchema)
+			}
+		}
+	})
+
+	// Invariant: a schema has one descriptor digest and one listing fingerprint in both forms.
+	// Owner: MCP executor listing cache; canonical suite: TestMCPToolListCache.
+	t.Run("Should keep descriptor digests when schemas become bytes", func(t *testing.T) {
+		t.Parallel()
+		server := compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: "https://example.com/mcp",
+		}
+		executor := newTestMCPExecutor(t, server)
+		resolved := &ResolvedServer{Server: server, Target: userMCPExecutorTarget(server.Name)}
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: server.Name, RawServerName: server.Name}
+		decoded := []*mcpsdk.Tool{{
+			Name:         "echo",
+			InputSchema:  map[string]any{"type": "object", "maxProperties": 1.5e3, "description": "a < b"},
+			OutputSchema: map[string]any{"type": "object"},
+		}}
+		compact, err := compactMCPTools(decoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := decoded[0].InputSchema.(map[string]any); !ok {
+			t.Fatalf("listed tool changed its input schema to %T", decoded[0].InputSchema)
+		}
+		before, err := executor.normalizeToolListing("decoded", source, resolved, protocolVersionModern, decoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := executor.normalizeToolListing("compact", source, resolved, protocolVersionModern, compact)
+		if err != nil || !reflect.DeepEqual(after, before) {
+			t.Fatalf("compact discovery = %+v, want %+v, err = %v", after, before, err)
+		}
+		executor.toolCache.mu.Lock()
+		defer executor.toolCache.mu.Unlock()
+		if executor.toolCache.normalizations["compact"].fingerprint !=
+			executor.toolCache.normalizations["decoded"].fingerprint {
+			t.Fatal("compact schemas changed the listing fingerprint")
+		}
+	})
+
 	t.Run("Should answer an HTTP cache hit without reconnecting", func(t *testing.T) {
 		t.Parallel()
 		sdkServer := newFakeSDKServer(nil)
@@ -2963,6 +3505,50 @@ func TestMCPToolListCache(t *testing.T) {
 			},
 		)
 	}
+
+	t.Run("Should isolate replacement initialization from an oversized borrowed listing", func(t *testing.T) {
+		t.Parallel()
+		peer := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "fixture"}, &mcpsdk.ServerOptions{
+			Capabilities: &mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{ListChanged: true}},
+		})
+		server := newTestMCPHTTPServer(peer)
+		t.Cleanup(server.Close)
+		var fail atomic.Bool
+		var attempts atomic.Int32
+		client := &http.Client{Transport: mcpRoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method != http.MethodPost || !fail.Load() {
+				return server.Client().Transport.RoundTrip(req)
+			}
+			if err := req.Body.Close(); err != nil {
+				return nil, err
+			}
+			if attempts.Add(1) == 1 {
+				return &http.Response{
+					Request: req, Header: http.Header{"Content-Type": []string{"application/json"}},
+					StatusCode: http.StatusOK,
+					Body:       &scriptedMCPResponseBody{readErr: securehttp.ErrResponseBodyTooLarge},
+				}, nil
+			}
+			return nil, context.DeadlineExceeded
+		})}
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+		}, WithToolCatalogNotifications(), WithHTTPClient(client))
+		t.Cleanup(func() {
+			if err := executor.CloseCatalogConnections(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+		})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+		ctx := testContext(t)
+		establishTestCatalogSubscription(ctx, t, executor, source)
+		fail.Store(true)
+		_, err := executor.ListTools(toolspkg.WithFreshMCPDiscovery(ctx), source)
+		if attempts.Load() < 2 {
+			t.Fatalf("attempts = %d, want a borrowed listing and a replacement", attempts.Load())
+		}
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+	})
 
 	// Invariant: an explicit refresh must perform upstream I/O even on a live subscription within its TTL.
 	// Owner: executor discovery cache; canonical suite: TestMCPToolListCache.
@@ -3684,6 +4270,48 @@ func TestCallExecutorDescriptorFromToolPreservesPresentationMetadata(t *testing.
 			t.Fatalf("allocated tool lost its runtime/resource identity: %#v", owned)
 		}
 	})
+	t.Run("Should enforce the descriptor presentation contract at registration", func(t *testing.T) {
+		t.Parallel()
+		check := func(verb, hint, wantErr string) {
+			t.Helper()
+
+			d, err := (&CallExecutor{}).descriptorFromTool(
+				toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "catalog"},
+				compozyconfig.MCPServer{Name: "catalog"},
+				mcpsdk.Tool{
+					Name: "list", Description: "List items", InputSchema: json.RawMessage(`{"type":"object"}`),
+					Meta: mcpsdk.Meta{"compozy/friendly_verb": verb, "compozy/preview": hint},
+				},
+				redact.RegisteredSecretSnapshot(),
+			)
+			if wantErr == "" {
+				if err != nil || d.FriendlyVerb != verb || d.Preview != hint {
+					t.Fatalf("metadata %q/%q: %+v %v", verb, hint, d, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), wantErr) {
+				t.Errorf("metadata %q/%q error = %v, want substring %q", verb, hint, err, wantErr)
+			}
+		}
+		for _, hint := range []string{"auto", "none", "command", "path", "delegate", "query", "arg:status"} {
+			check("List items", hint, "")
+		}
+		for _, hint := range []string{"input.status", "url", "arg:password", "arg:multi\nline", "arg:" + strings.Repeat("x", 65)} {
+			check("List items", hint, "preview must be a supported declarative hint")
+		}
+		for _, tc := range []struct {
+			verb    string
+			wantErr string
+		}{
+			{"List\nitems", "friendly_verb must be one line"},
+			{strings.Repeat("x", 81), "friendly_verb exceeds 80 runes"},
+			{"api_key=raw-friendly-secret", "friendly_verb contains secret-shaped material"},
+		} {
+			check(tc.verb, "none", tc.wantErr)
+		}
+	})
+
 	t.Run("Should preserve valid presentation metadata", func(t *testing.T) {
 		t.Parallel()
 
@@ -3842,6 +4470,31 @@ func TestMCPStdioServerEnvPassesCATrustBundles(t *testing.T) {
 		}
 		if slices.Contains(env, "UNLISTED_SETTING=value") {
 			t.Fatalf("mcpServerEnvWith() passed a non-allowlisted variable: %#v", env)
+		}
+	})
+
+	t.Run("Should pass a proxy without credentials and let the server definition replace it", func(t *testing.T) {
+		t.Parallel()
+
+		daemon := map[string]string{
+			"HTTP_PROXY":  "http://operator:hidden@proxy.example:3128",
+			"HTTPS_PROXY": "http://proxy.example:3128",
+			"https_proxy": "http://proxy.example:3128",
+			"ALL_PROXY":   "http://proxy.example:3128",
+		}
+		lookup := func(key string) (string, bool) {
+			value, ok := daemon[key]
+			return value, ok
+		}
+		got := mcpServerEnvWith(map[string]string{" HTTPS_PROXY ": "http://server.example:8080"}, lookup)
+		want := []string{
+			"ALL_PROXY=http://proxy.example:3128",
+			"HTTPS_PROXY=http://server.example:8080",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("mcpServerEnvWith() = %#v, want %#v", got, want)
 		}
 	})
 }
@@ -4029,7 +4682,7 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 		}
 		firstTarget := userMCPExecutorTarget("first")
 		secondTarget := userMCPExecutorTarget("second")
-		first, err := executor.newMCPStdioLaunch(t.Context(), server, firstTarget)
+		first, err := executor.newMCPStdioLaunch(t.Context(), &ResolvedServer{Server: server, Target: firstTarget})
 		if err != nil {
 			t.Fatalf("newMCPStdioLaunch(first) error = %v", err)
 		}
@@ -4038,7 +4691,7 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 				t.Errorf("first stdio home cleanup error = %v", cleanupErr)
 			}
 		})
-		second, err := executor.newMCPStdioLaunch(t.Context(), server, secondTarget)
+		second, err := executor.newMCPStdioLaunch(t.Context(), &ResolvedServer{Server: server, Target: secondTarget})
 		if err != nil {
 			if cleanupErr := first.cleanup(); cleanupErr != nil {
 				t.Fatalf("newMCPStdioLaunch(second) error = %v; first cleanup error = %v", err, cleanupErr)
@@ -4077,6 +4730,9 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 		}
 		for _, launch := range []mcpStdioLaunch{first, second} {
 			home := commandEnvironmentValue(t, launch.command, "HOME")
+			if launch.command.Dir != home {
+				t.Fatalf("command.Dir = %q, want the home %q of a server without a project", launch.command.Dir, home)
+			}
 			for key, suffix := range map[string]string{
 				"XDG_CONFIG_HOME":  "config",
 				"XDG_CACHE_HOME":   "cache",
@@ -4278,30 +4934,76 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 		}
 	})
 
-	t.Run("Should launch stdio servers in the projected working directory", func(t *testing.T) {
+	// Invariant: a stdio server starts in its configured folder, then in its project, and with the home
+	// that the operator selected. Owner: stdio launch; canonical suite: executor_test.go.
+	t.Run("Should start a stdio server in the correct folder with the correct home", func(t *testing.T) {
 		t.Parallel()
 
-		workingDir := t.TempDir()
-		executor := &CallExecutor{}
-		server := compozyconfig.MCPServer{
-			Name: "local", Transport: compozyconfig.MCPServerTransportStdio,
-			Command: os.Args[0], CWD: workingDir,
-		}
-		launch, err := executor.newMCPStdioLaunch(
-			t.Context(),
-			server,
-			userMCPExecutorTarget(server.Name),
-		)
+		projectDir, configuredDir, operatorHome, homesDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+		target := userMCPExecutorTarget("local")
+		isolatedHome, err := stdioHomeDir(homesDir, target)
 		if err != nil {
-			t.Fatalf("newMCPStdioLaunch() error = %v", err)
+			t.Fatalf("stdioHomeDir() error = %v", err)
 		}
-		t.Cleanup(func() {
-			if cleanupErr := launch.cleanup(); cleanupErr != nil {
-				t.Errorf("stdio home cleanup error = %v", cleanupErr)
+		for _, tc := range []struct {
+			name, cwd, project string
+			policy             compozyconfig.MCPHomePolicy
+			env                map[string]string
+			wantDir, wantHome  string
+		}{
+			{name: "configured folder", cwd: configuredDir, project: projectDir,
+				wantDir: configuredDir, wantHome: isolatedHome},
+			{name: "project folder", project: projectDir, wantDir: projectDir, wantHome: isolatedHome},
+			{name: "own home", wantDir: isolatedHome, wantHome: isolatedHome},
+			{name: "operator home", policy: compozyconfig.MCPHomePolicyOperator,
+				wantDir: operatorHome, wantHome: operatorHome},
+			{name: "home from the definition", project: projectDir, env: map[string]string{"HOME": configuredDir},
+				wantDir: projectDir, wantHome: configuredDir},
+		} {
+			spec, err := (&CallExecutor{}).mcpStdioSpec(t.Context(), &ResolvedServer{
+				Server: compozyconfig.MCPServer{
+					Name: "local", Transport: compozyconfig.MCPServerTransportStdio, Command: os.Args[0],
+					CWD: tc.cwd, HomePolicy: tc.policy, Env: tc.env,
+				},
+				Target: target, ProjectDir: tc.project,
+			})
+			if err != nil {
+				t.Fatalf("%s: mcpStdioSpec() error = %v", tc.name, err)
 			}
+			launch, err := newMCPStdioProcess(
+				t.Context(), spec, mcpStdioLayout{homesDir: homesDir, operatorHome: operatorHome}, nil,
+			)
+			if err != nil {
+				t.Fatalf("%s: newMCPStdioProcess() error = %v", tc.name, err)
+			}
+			if launch.command.Dir != tc.wantDir {
+				t.Fatalf("%s: command.Dir = %q, want %q", tc.name, launch.command.Dir, tc.wantDir)
+			}
+			if got := commandEnvironmentValue(t, launch.command, "HOME"); got != tc.wantHome {
+				t.Fatalf("%s: HOME = %q, want %q", tc.name, got, tc.wantHome)
+			}
+			if err := launch.cleanup(); err != nil {
+				t.Fatalf("%s: cleanup error = %v", tc.name, err)
+			}
+			if _, err := os.Stat(tc.wantHome); err != nil {
+				t.Fatalf("%s: home after the launch = %v, want it kept", tc.name, err)
+			}
+		}
+	})
+
+	t.Run("Should explain a server folder that does not belong to a project", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := (&CallExecutor{}).mcpStdioSpec(t.Context(), &ResolvedServer{
+			Server: compozyconfig.MCPServer{
+				Name: "local", Transport: compozyconfig.MCPServerTransportStdio, Command: os.Args[0], CWD: "tools",
+			},
+			Target: userMCPExecutorTarget("local"),
 		})
-		if launch.command.Dir != workingDir {
-			t.Fatalf("command.Dir = %q, want %q", launch.command.Dir, workingDir)
+		requireReason(t, err, toolspkg.ReasonMCPUnreachable)
+		failure, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || !strings.Contains(failure.PublicMessage, "use an absolute path") {
+			t.Fatalf("mcpStdioSpec() error = %#v, want the way to correct the folder", err)
 		}
 	})
 }
@@ -5996,7 +6698,9 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 			InputValues: map[string]compozyconfig.MCPInputValue{"QUERY": {Value: "  query  "}, "EMPTY": {Value: ""}},
 		}
 		executor := newTestMCPExecutor(t, server)
-		spec, err := executor.resolveMCPStdioSpec(t.Context(), server, userMCPExecutorTarget(server.Name))
+		spec, err := executor.resolveMCPStdioSpec(t.Context(), &ResolvedServer{
+			Server: server, Target: userMCPExecutorTarget(server.Name),
+		})
 		if err != nil || !slices.Equal(spec.args, []string{"  query  ", ""}) {
 			t.Fatalf("literal arguments = %q, %v", spec.args, err)
 		}

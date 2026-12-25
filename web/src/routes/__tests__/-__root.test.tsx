@@ -94,7 +94,7 @@ describe("RootComponent", () => {
         const [first] = renderWithControls();
 
         reactivateWindow();
-        act(() => vi.advanceTimersByTime(100));
+        void act(() => vi.advanceTimersByTime(100));
         await act(async () => first.focus());
 
         expect(first).toHaveFocus();

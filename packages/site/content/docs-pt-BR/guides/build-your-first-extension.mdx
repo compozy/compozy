@@ -1,0 +1,177 @@
+---
+title: "Crie sua primeira extensão"
+description: "Crie a estrutura, vincule e execute uma extensão do CompozyOS em três comandos. Depois, edite e recarregue a extensão a cada alteração."
+---
+
+Uma extensão é uma unidade instalável que amplia o comportamento do runtime. Ela pode incluir ferramentas para agentes, hooks que observam ou alteram eventos do runtime e recursos que o daemon já sabe carregar. Neste guia, você parte de um diretório vazio, cria uma ferramenta executável e aprende a atualizá-la.
+
+Você escreve o código. `compozy extension build` gera o manifesto.
+
+<OperatorNote label="Antes de começar">
+  Você precisa do daemon em execução e de um workspace registrado. Consulte a [Instalação](/docs/getting-started/installation) para preparar os dois.
+
+```bash
+compozy daemon start
+```
+
+Execute os comandos abaixo nesse workspace. O exemplo em Go exige a toolchain do Go. A versão em TypeScript aparece no fim da página.
+
+</OperatorNote>
+
+## Três comandos
+
+{/* extension-quickstart:begin */}
+
+```bash
+compozy extension init hello --template tool-provider-go
+compozy extension dev hello
+compozy tool invoke ext__hello__search --workspace . --input '{"query":"compozy"}'
+```
+
+{/* extension-quickstart:end */}
+
+O último comando exibe o resultado da ferramenta.
+
+```text
+No results for compozy
+```
+
+Essas etapas bastam para a primeira execução. Você manteve a política de confiança intacta, sem instalação a partir de um registro nem solicitação de consentimento. `dev` vincula código seu.
+
+### O que cada comando fez
+
+| Comando                   | Resultado                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extension init hello`    | Criou `hello/` com os arquivos `main.go` e `go.mod` de um template integrado. O manifesto é gerado depois.                                          |
+| `extension dev hello`     | Compilou o código, executou o binário em modo de descrição, gerou `hello/dist/gen-<hash>/extension.toml` e vinculou o pacote imutável ao workspace. |
+| `tool invoke ext__hello…` | Chamou a ferramenta por meio da política do daemon, como um agente faria.                                                                           |
+
+O vínculo de desenvolvimento vale para um único workspace. Por isso, `tool invoke` exige `--workspace .` para consultar esse workspace. Os subcomandos de extensão que operam sobre uma instância, `reload`, `logs` e `remove`, identificam o workspace pelo diretório de execução.
+
+## O código inicial
+
+`hello/main.go` declara uma ferramenta. A identidade, o schema de entrada e o handler são definidos uma vez no código.
+
+```go
+type searchInput struct {
+	Query string `json:"query"`
+}
+
+var searchInputSchema = map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"required":             []string{"query"},
+	"properties": map[string]any{
+		"query": map[string]any{"type": "string"},
+	},
+}
+
+func main() {
+	extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+		Name:        "hello",
+		Version:     "0.1.0",
+		Description: "Search extension-owned data",
+		Subprocess:  compozysdk.DescribeSubprocess{Command: "./bin"},
+		Permissions: compozysdk.PermissionsConfig{},
+	})
+	if err := compozysdk.Tool[searchInput](
+		extension,
+		"search",
+		compozysdk.ToolOptions{
+			Description: "Search extension-owned data",
+			ReadOnly:    true,
+			InputSchema: searchInputSchema,
+		},
+		func(_ context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
+			return compozysdk.TextResult("No results for " + req.Input.Query), nil
+		},
+	); err != nil {
+		fmt.Fprintf(os.Stderr, "register tool: %v\n", err)
+		os.Exit(1)
+	}
+	if err := extension.Run(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "run extension: %v\n", err)
+		os.Exit(1)
+	}
+}
+```
+
+O nome do handler `search` e o nome da extensão `hello` formam o ID da ferramenta `ext__hello__search`. O formato fixo é `ext__<extension>__<tool>`. O sistema substitui `-` por `_`. Consulte a regra completa em [Desenvolva extensões](/docs/extensions/develop#tool-ids).
+
+## Edite, recarregue e observe
+
+Altere o texto do resultado em `main.go`.
+
+```go
+return compozysdk.TextResult("Found nothing for " + req.Input.Query), nil
+```
+
+Recompile e substitua a extensão em execução no mesmo lugar.
+
+```bash
+compozy extension reload hello hello
+compozy tool invoke ext__hello__search --workspace . --input '{"query":"compozy"}'
+```
+
+A segunda chamada retorna o texto novo. `reload` cria uma geração imutável e faz a troca de forma atômica. Se a ativação falhar, a geração anterior continua funcionando e a chamada retorna o erro de ativação.
+
+Para automatizar essa etapa, mantenha um watcher em execução.
+
+```bash
+compozy extension dev hello --watch
+```
+
+Leia o que o subprocesso envia para stderr.
+
+```bash
+compozy extension logs hello --follow
+```
+
+## Remova o vínculo
+
+```bash
+compozy extension remove hello
+```
+
+Dentro de um workspace, `remove` desfaz apenas a sobreposição de desenvolvimento. Se houver uma instalação publicada com o mesmo nome, ela volta a atender às chamadas. Para remover a instalação publicada, use `--global`.
+
+## Opção em TypeScript
+
+O template TypeScript exige Bun e Node.js 22 ou posterior. Instale as dependências antes de compilar.
+
+```bash
+compozy extension init hello --template tool-provider-ts
+bun install --cwd hello
+compozy extension dev hello
+compozy tool invoke ext__hello__search --workspace . --input '{"query":"compozy"}'
+```
+
+`hello/src/index.ts` declara a mesma ferramenta com [`@compozy/extension-sdk`](https://www.npmjs.com/package/@compozy/extension-sdk). Os demais comandos desta página são idênticos.
+
+Os templates TypeScript verificam tipos e empacotam as dependências de runtime em `dist/index.js`. Após a instalação, o pacote gerado pode executar sem acesso a `node_modules` do diretório de origem.
+
+Os templates disponíveis são `tool-provider-ts` (padrão), `tool-provider-go` e `view-provider-ts`.
+
+## O que você aprendeu
+
+O exemplo usou nove conceitos.
+
+1. **Extensão** — unidade instalável.
+2. **Template** — estrutura inicial criada por `init`.
+3. **Ferramenta** — operação que você disponibiliza para chamadas.
+4. **Schema de entrada** — JSON Schema declarado uma vez para a entrada da ferramenta.
+5. **Handler** — função executada na chamada.
+6. **Geração** — pacote imutável `dist/gen-<hash>` gerado por `build`.
+7. **Vínculo de desenvolvimento** — sobreposição do código-fonte limitada ao workspace, sem etapas de aprovação de confiança.
+8. **ID da ferramenta** — `ext__<extension>__<tool>`.
+9. **Recarga** — troca atômica de geração com retorno à última versão funcional em caso de falha.
+
+Empacotamento, permissões, níveis de confiança e publicação ficam para as próximas etapas, conforme a necessidade.
+
+## Próximas etapas
+
+- [Desenvolva extensões](/docs/extensions/develop) apresenta hooks, interfaces que a extensão pode oferecer, recursos e o ciclo completo de desenvolvimento.
+- [Permissões de extensões](/docs/extensions/permissions) mostra como chamar a Host API e verificar o consentimento que a extensão solicitará.
+- [Comandos de extensões](/docs/extensions/commands) explica como expor uma ferramenta como comando para o operador.
+- [Publique uma extensão](/docs/extensions/publish) explica como distribuir a extensão a outras pessoas sem intermediários.
+- [Manifesto da extensão](/docs/extensions/manifest) descreve cada campo do arquivo gerado.

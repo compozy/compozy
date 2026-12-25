@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -14,15 +16,40 @@ import (
 
 var ErrRestartContinuationSkipped = errors.New("session: restart continuation requires operator input")
 
+type checkpointResumeFilterKey struct{}
+
+// restartFilter returns the boot filter of ctx. The zero value permits all sessions.
+func restartFilter(ctx context.Context) CheckpointResumeFilter {
+	filter, ok := ctx.Value(checkpointResumeFilterKey{}).(CheckpointResumeFilter)
+	if !ok {
+		return CheckpointResumeFilter{}
+	}
+	return filter
+}
+
+// RestartResumeBlocked checks the boot filter for delegated children and parent wakes.
+func RestartResumeBlocked(ctx context.Context, id string) bool {
+	filter := restartFilter(ctx)
+	return filter.blocks(ctx, id)
+}
+
 // ResumeInterruptedSessions admits ordinary sessions through a bounded pool; delegated and task
 // sessions keep their owning recovery path.
-func (m *Manager) ResumeInterruptedSessions(ctx context.Context) error {
+func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked CheckpointResumeFilter) error {
 	infos, err := m.ListAll(ctx)
 	if err != nil {
 		return err
 	}
-	waiting := m.restartWaitingSessions(ctx, infos)
-	if err := runRestartResumes(ctx, planRestartResumes(infos), restartResumeConcurrency,
+	blocked.lookup = m.sessionCheckoutRoot
+	resumable := m.admitRestartResumes(ctx, infos, &blocked)
+	ctx = blocked.WithContext(ctx)
+	waiting := m.restartWaitingSessions(ctx, resumable)
+	// Proof from this boot keeps the pool for sessions that can have work to continue.
+	candidates := slices.DeleteFunc(resumable, func(info *Info) bool {
+		return info != nil && !waiting[info.ID] && blocked.restartSettled(info.ID)
+	})
+	var idle atomic.Int64
+	if err := runRestartResumes(ctx, planRestartResumes(candidates), restartResumeConcurrency,
 		func(ctx context.Context, id string) {
 			resumed, err := m.ResumeInterruptedSession(ctx, id)
 			if err == nil && !resumed && waiting[id] {
@@ -30,13 +57,17 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context) error {
 				resumed = err == nil
 			}
 			if err != nil && ctx.Err() == nil {
+				blocked.markUnrecovered(id)
 				m.logger.WarnContext(ctx, "session: restart continuation unavailable", "session_id", id, "error", err)
-			} else if !resumed && ctx.Err() == nil {
-				m.logger.InfoContext(ctx, "session: restart continuation skipped", "session_id", id,
-					"reason", "no_pending_interruption")
+			} else if err == nil && !resumed {
+				idle.Add(1)
 			}
 		}); err != nil {
 		return err
+	}
+	if count := idle.Load(); count > 0 {
+		m.logger.InfoContext(ctx, "session: restart continuation skipped", "sessions", count,
+			"reason", "no_pending_interruption")
 	}
 	if err := m.recoverSpawnShutdownWakes(ctx, infos); err != nil {
 		return err
@@ -49,6 +80,9 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context) error {
 // Idle instance mains and required worker parents reopen their binding without replaying a
 // completed turn. Preserve a refused binding in the existing restart history as well as the log.
 func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) error {
+	if RestartResumeBlocked(ctx, id) {
+		return ErrRestartContinuationSkipped
+	}
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
 	if err != nil {
 		return err
@@ -61,11 +95,23 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	if err := m.requireSettledRestartTurn(ctx, &meta); err != nil {
 		return err
 	}
-	var checkpoint store.SessionRestartCheckpoint
-	if meta.RestartBoundary != nil {
-		checkpoint = *meta.RestartBoundary
+	// A later command can persist a checkpoint and fail before activity starts.
+	// Its interruption checks still apply. Only the earlier alarm can use the settled binding.
+	boundary := meta.RestartBoundary
+	if retry := meta.EarlyStopRetry; retry.Boundary != nil {
+		info, err := m.StoredStatus(ctx, id)
+		if err != nil {
+			return err
+		}
+		if earlyStopRetryMatches(info, retry) {
+			boundary = retry.Boundary
+		}
 	}
-	err = m.reopenRestartWaitingSession(ctx, &meta)
+	var checkpoint store.SessionRestartCheckpoint
+	if boundary != nil {
+		checkpoint = *boundary
+	}
+	err = m.reopenRestartWaitingSession(ctx, &meta, boundary)
 	if err == nil {
 		m.logger.InfoContext(ctx, "session: waiting session reopened after restart", "session_id", id)
 		return nil
@@ -147,13 +193,15 @@ func (m *Manager) restartWaitingInstance(ctx context.Context, meta *store.Sessio
 	return instance, nil
 }
 
-func (m *Manager) reopenRestartWaitingSession(ctx context.Context, meta *store.SessionMeta) error {
+func (m *Manager) reopenRestartWaitingSession(
+	ctx context.Context, meta *store.SessionMeta, boundary *store.SessionRestartCheckpoint,
+) error {
 	instance, err := m.restartWaitingInstance(ctx, meta)
 	if err != nil {
 		return err
 	}
-	if meta.RestartBoundary != nil {
-		return m.ResumeWaitingSession(ctx, meta.ID)
+	if boundary != nil {
+		return m.resumeWaitingBinding(ctx, meta.ID, boundary)
 	}
 	if instance == nil || !instance.ActiveMain {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
@@ -249,11 +297,12 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 		return false, err
 	}
 	if normalizeSessionType(Type(meta.SessionType)) == SessionTypeSpawned {
-		unlock, err := m.lockSpawnAdmission(ctx)
+		admitted, release, err := m.lockSpawnResumeAdmission(ctx)
 		if err != nil {
 			return false, err
 		}
-		defer unlock()
+		defer release()
+		ctx = admitted
 	}
 	checkpoint, found, err := m.pendingRestartCheckpoint(ctx, &meta)
 	if err != nil || !found {
@@ -317,7 +366,7 @@ func (m *Manager) resumeRestartCheckpoint(
 func (m *Manager) pendingRestartCheckpoint(
 	ctx context.Context, meta *store.SessionMeta,
 ) (store.SessionRestartCheckpoint, bool, error) {
-	if sessionMetaStopReason(meta) != store.StopShutdown {
+	if sessionMetaStopReason(meta) != store.StopShutdown || restartFilter(ctx).restartSettled(meta.ID) {
 		return store.SessionRestartCheckpoint{}, false, nil
 	}
 	rows, err := m.Events(ctx, meta.ID, store.EventQuery{Type: restartInterruptedEvent, Limit: 1,
@@ -364,6 +413,9 @@ func (m *Manager) pendingRestartCheckpoint(
 func (m *Manager) skipRestartContinuation(
 	ctx context.Context, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint, reason string,
 ) error {
+	if reason == restartParentStoppedReason && m.restartAncestorBlocked(ctx, meta.Lineage) {
+		return ErrRestartContinuationSkipped
+	}
 	checkpoint.Reason = reason
 	if err := m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
 		"Interrupted by CompozyOS restart. Automatic continuation paused: "+strings.ReplaceAll(reason, "_", " ")+

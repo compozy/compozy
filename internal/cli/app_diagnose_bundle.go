@@ -87,13 +87,13 @@ func resolveAppDiagnosticBundlePath(
 	}
 	path, err := filepath.Abs(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("app diagnose: resolve bundle output path: %w", err)
+		return "", wrapCLIError("app diagnose: resolve bundle output path", err)
 	}
 	if filepath.Ext(path) != ".gz" {
-		return "", errors.New("app diagnose: --bundle-output must end in .gz")
+		return "", cliErrorf("app diagnose: --bundle-output must end in .gz")
 	}
 	if filepath.Base(path) == "." || filepath.Base(path) == string(filepath.Separator) {
-		return "", errors.New("app diagnose: --bundle-output must be a file path")
+		return "", cliErrorf("app diagnose: --bundle-output must be a file path")
 	}
 	return path, nil
 }
@@ -110,14 +110,14 @@ func decodeAppDiagnosticBundleExport(
 ) (appDiagnosticBundle, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: encode app control bundle export: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: encode app control bundle export", err)
 	}
 	var exported appDiagnosticBundleExportResult
 	if err := json.Unmarshal(raw, &exported); err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: decode app control bundle export: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: decode app control bundle export", err)
 	}
 	if strings.TrimSpace(exported.BundlePath) == "" || exported.Bytes < 0 {
-		return appDiagnosticBundle{}, errors.New("app diagnose: app control returned an invalid bundle export")
+		return appDiagnosticBundle{}, cliErrorf("app diagnose: app control returned an invalid bundle export")
 	}
 	if err := validateLiveAppDiagnosticBundlePath(homePaths, exported.BundlePath); err != nil {
 		return appDiagnosticBundle{}, err
@@ -136,14 +136,14 @@ func decodeAppDiagnosticBundleExport(
 func validateLiveAppDiagnosticBundlePath(homePaths compozyconfig.HomePaths, path string) error {
 	root, err := filepath.Abs(filepath.Join(homePaths.HomeDir, supportBundlesDirName))
 	if err != nil {
-		return fmt.Errorf("app diagnose: resolve desktop diagnostic root: %w", err)
+		return wrapCLIError("app diagnose: resolve desktop diagnostic root", err)
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("app diagnose: resolve app control bundle path: %w", err)
+		return wrapCLIError("app diagnose: resolve app control bundle path", err)
 	}
 	if filepath.Dir(filepath.Clean(absolute)) != filepath.Clean(root) || filepath.Ext(absolute) != ".gz" {
-		return errors.New("app diagnose: app control returned an unexpected bundle path")
+		return cliErrorf("app diagnose: app control returned an unexpected bundle path")
 	}
 	if err := validateAppDiagnosticBundleOutputAncestry(root); err != nil {
 		return err
@@ -163,7 +163,7 @@ func writeLocalAppDiagnosticBundle(
 		return appDiagnosticBundle{}, err
 	}
 	if int64(len(manifestBytes)) > appDiagnosticBundleMaxBytes {
-		return appDiagnosticBundle{}, errors.New("app diagnose: diagnostic bundle exceeds its size limit")
+		return appDiagnosticBundle{}, cliErrorf("app diagnose: diagnostic bundle exceeds its size limit")
 	}
 	if err := ensureAppDiagnosticBundleDestination(path, canonicalDefaultParent); err != nil {
 		return appDiagnosticBundle{}, err
@@ -193,17 +193,17 @@ func writeLocalAppDiagnosticBundle(
 		return appDiagnosticBundle{}, err
 	}
 	if err := file.Sync(); err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: sync bundle temporary file: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: sync bundle temporary file", err)
 	}
 	info, err := file.Stat()
 	if err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: inspect bundle temporary file: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: inspect bundle temporary file", err)
 	}
 	if info.Size() > appDiagnosticBundleMaxBytes {
-		return appDiagnosticBundle{}, errors.New("app diagnose: diagnostic bundle exceeds its size limit")
+		return appDiagnosticBundle{}, cliErrorf("app diagnose: diagnostic bundle exceeds its size limit")
 	}
 	if err := file.Close(); err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: close bundle temporary file: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: close bundle temporary file", err)
 	}
 	file = nil
 	if err := linkAppDiagnosticBundle(temporaryPath, path); err != nil {
@@ -211,14 +211,14 @@ func writeLocalAppDiagnosticBundle(
 	}
 	linked = true
 	if err := syncAppDiagnosticBundleDirectory(filepath.Dir(path)); err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: sync linked bundle output directory: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: sync linked bundle output directory", err)
 	}
 	committed = true
 	if err := os.Remove(temporaryPath); err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: remove linked bundle temporary file: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: remove linked bundle temporary file", err)
 	}
 	if err := syncAppDiagnosticBundleDirectory(filepath.Dir(path)); err != nil {
-		return appDiagnosticBundle{}, fmt.Errorf("app diagnose: sync bundle output directory: %w", err)
+		return appDiagnosticBundle{}, wrapCLIError("app diagnose: sync bundle output directory", err)
 	}
 	return appDiagnosticBundle{Path: path, Bytes: info.Size(), Manifest: manifest}, nil
 }
@@ -226,12 +226,12 @@ func writeLocalAppDiagnosticBundle(
 func createAppDiagnosticBundleTemporaryFile(path string) (*os.File, string, error) {
 	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return nil, "", fmt.Errorf("app diagnose: create bundle temporary file: %w", err)
+		return nil, "", wrapCLIError("app diagnose: create bundle temporary file", err)
 	}
 	temporaryPath := file.Name()
 	if err := file.Chmod(0o600); err != nil {
 		return nil, "", errors.Join(
-			fmt.Errorf("app diagnose: set bundle temporary file permissions: %w", err),
+			wrapCLIError("app diagnose: set bundle temporary file permissions", err),
 			closeAppDiagnosticBundleTemporaryFile(file),
 			removeAppDiagnosticBundleTemporaryFile(temporaryPath),
 		)
@@ -261,7 +261,7 @@ func closeAppDiagnosticBundleTemporaryFile(file *os.File) error {
 		return nil
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("app diagnose: close bundle temporary file: %w", err)
+		return wrapCLIError("app diagnose: close bundle temporary file", err)
 	}
 	return nil
 }
@@ -272,27 +272,27 @@ func removeLinkedAppDiagnosticBundle(temporaryPath string, path string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("app diagnose: inspect linked bundle temporary file: %w", err)
+		return wrapCLIError("app diagnose: inspect linked bundle temporary file", err)
 	}
 	bundleInfo, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("app diagnose: inspect uncommitted bundle: %w", err)
+		return wrapCLIError("app diagnose: inspect uncommitted bundle", err)
 	}
 	if !os.SameFile(temporaryInfo, bundleInfo) {
 		return nil
 	}
 	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("app diagnose: remove uncommitted bundle: %w", err)
+		return wrapCLIError("app diagnose: remove uncommitted bundle", err)
 	}
 	return nil
 }
 
 func removeAppDiagnosticBundleTemporaryFile(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("app diagnose: remove bundle temporary file: %w", err)
+		return wrapCLIError("app diagnose: remove bundle temporary file", err)
 	}
 	return nil
 }
@@ -300,9 +300,9 @@ func removeAppDiagnosticBundleTemporaryFile(path string) error {
 func linkAppDiagnosticBundle(temporaryPath string, path string) error {
 	if err := os.Link(temporaryPath, path); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return errors.New("app diagnose: bundle output path already exists")
+			return cliErrorf("app diagnose: bundle output path already exists")
 		}
-		return fmt.Errorf("app diagnose: create bundle destination: %w", err)
+		return wrapCLIError("app diagnose: create bundle destination", err)
 	}
 	return nil
 }
@@ -313,7 +313,7 @@ func newAppDiagnosticBundleManifest(
 ) (appDiagnosticBundleManifest, []byte, error) {
 	reportBytes, err := json.Marshal(report)
 	if err != nil {
-		return appDiagnosticBundleManifest{}, nil, fmt.Errorf("app diagnose: encode report for bundle: %w", err)
+		return appDiagnosticBundleManifest{}, nil, wrapCLIError("app diagnose: encode report for bundle", err)
 	}
 	validatedReport, err := validateAppDiagnosticReport(reportBytes)
 	if err != nil {
@@ -327,7 +327,7 @@ func newAppDiagnosticBundleManifest(
 	}
 	encoded, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return appDiagnosticBundleManifest{}, nil, fmt.Errorf("app diagnose: encode bundle manifest: %w", err)
+		return appDiagnosticBundleManifest{}, nil, wrapCLIError("app diagnose: encode bundle manifest", err)
 	}
 	return manifest, encoded, nil
 }
@@ -340,24 +340,24 @@ func ensureAppDiagnosticBundleDestination(path string, canonicalDefaultParent bo
 	parentInfo, err := os.Lstat(parent)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(parent, 0o700); err != nil {
-			return fmt.Errorf("app diagnose: create bundle output directory: %w", err)
+			return wrapCLIError("app diagnose: create bundle output directory", err)
 		}
 		parentInfo, err = os.Lstat(parent)
 		if err != nil {
-			return fmt.Errorf("app diagnose: inspect created bundle output directory: %w", err)
+			return wrapCLIError("app diagnose: inspect created bundle output directory", err)
 		}
 		if err := validateAppDiagnosticBundleOutputAncestry(parent); err != nil {
 			return err
 		}
 	} else if err != nil {
-		return fmt.Errorf("app diagnose: inspect bundle output directory: %w", err)
+		return wrapCLIError("app diagnose: inspect bundle output directory", err)
 	}
 	if parentInfo.Mode()&os.ModeSymlink != 0 || !parentInfo.IsDir() {
-		return errors.New("app diagnose: bundle output directory is invalid")
+		return cliErrorf("app diagnose: bundle output directory is invalid")
 	}
 	if canonicalDefaultParent {
 		if err := os.Chmod(parent, 0o700); err != nil {
-			return fmt.Errorf("app diagnose: set default bundle directory permissions: %w", err)
+			return wrapCLIError("app diagnose: set default bundle directory permissions", err)
 		}
 	}
 	return rejectExistingAppDiagnosticBundle(path)
@@ -366,7 +366,7 @@ func ensureAppDiagnosticBundleDestination(path string, canonicalDefaultParent bo
 func validateAppDiagnosticBundleOutputAncestry(path string) error {
 	absolutePath, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("app diagnose: resolve bundle output directory ancestry: %w", err)
+		return wrapCLIError("app diagnose: resolve bundle output directory ancestry", err)
 	}
 	volume := filepath.VolumeName(absolutePath)
 	root := volume + string(filepath.Separator)
@@ -382,10 +382,10 @@ func validateAppDiagnosticBundleOutputAncestry(path string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("app diagnose: inspect bundle output directory ancestry: %w", err)
+			return wrapCLIError("app diagnose: inspect bundle output directory ancestry", err)
 		}
 		if info.Mode()&os.ModeSymlink != 0 && !isAppDiagnosticBundleSystemAlias(current) {
-			return errors.New("app diagnose: bundle output directory ancestry must not contain symlinks")
+			return cliErrorf("app diagnose: bundle output directory ancestry must not contain symlinks")
 		}
 	}
 	return nil
@@ -397,10 +397,10 @@ func rejectExistingAppDiagnosticBundle(path string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("app diagnose: inspect bundle output path: %w", err)
+		return wrapCLIError("app diagnose: inspect bundle output path", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("app diagnose: bundle output path must not be a symlink")
+		return cliErrorf("app diagnose: bundle output path must not be a symlink")
 	}
-	return errors.New("app diagnose: bundle output path already exists")
+	return cliErrorf("app diagnose: bundle output path already exists")
 }

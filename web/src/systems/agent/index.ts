@@ -1,8 +1,19 @@
 // Types
 export type {
   AgentInstanceAway,
+  AgentInstanceCheckMode,
+  AgentInstanceCheckParams,
+  AgentInstanceOccurrence,
+  AgentInstanceProposalDisposition,
+  AgentInstanceReadStatus,
   AgentInstanceReport,
   AgentInstanceReportKind,
+  CheckSummary,
+  PreviewProposal,
+  ReadEvidence,
+  RequiredReadSpec,
+  TriageRemediation,
+  UnsatisfiedRead,
   AgentAggregateFilter,
   AgentCatalogFilter,
   AgentCatalogItem,
@@ -36,6 +47,7 @@ export type {
   RollbackAgentHeartbeatResponse,
   RollbackAgentSoulParams,
   RollbackAgentSoulResponse,
+  SessionAgentMain,
   UpdateAgentParams,
   ValidateAgentHeartbeatParams,
   ValidateAgentHeartbeatResponse,
@@ -66,7 +78,7 @@ export {
   isSkillReviewStale,
   type AgentSkillReviewRef,
 } from "./adapters/agent-skill-review-api";
-export { AgentInstanceApiError } from "./adapters/agent-instance-api";
+export { AgentInstanceApiError } from "./adapters/agent-instance-error";
 export {
   AgentResumeError,
   agentResumeFailureCopy,
@@ -132,7 +144,7 @@ export type {
 
 // Lib
 export {
-  AGENT_PERMISSION_LEVELS,
+  agentPermissionLevels,
   agentPermissionSummary,
   permissionLabel,
   type AgentPermissionLevel,
@@ -314,13 +326,7 @@ export { AgentProfileHome } from "./components/agent-profile/agent-profile-home"
 export { AgentWhereItWorks, AgentAddPlace } from "./components/agent-profile/agent-where-it-works";
 export { useAgentProfile, type UseAgentProfile } from "./hooks/use-agent-profile";
 export { AgentCreateScreen, type AgentCreateScreenProps } from "./components/agent-create-screen";
-export {
-  AgentIdentityCatalogContext,
-  AgentIdentityScopeContext,
-  AgentMark,
-  humanizeAgentSlug,
-  useAgentIdentityView,
-} from "./identity-view";
+export { AgentMark } from "./components/agent-mark";
 export {
   AgentIdentityChip,
   AgentIdentityLabel,
@@ -356,9 +362,13 @@ export {
 export type { AgentAddPlaceActions } from "./components/agent-team/agent-team-parts";
 export { AgentFleetSkeleton } from "./components/agent-fleet-skeleton";
 export { useAgentWindowScope } from "./hooks/use-agent-window-scope";
-export { useAgentIdentityResolverView } from "./hooks/use-agent-identity-view";
+export {
+  useAgentIdentityResolverView,
+  useAgentIdentityView,
+} from "./hooks/use-agent-identity-view";
 export type { AgentIdentityScope } from "./lib/agent-identity-context";
 export { AgentIdentityProvider } from "./components/agent-identity-provider";
+export { agentAvatarAppearance, humanizeAgentSlug } from "@compozy/client-core/identity";
 export {
   agentIdentityOf,
   resolveAgentIdentity,
@@ -378,6 +388,7 @@ export {
   useCreateAgentInstance,
   useAlwaysOnAgents,
 } from "./hooks/use-agent-instances";
+export { useSessionAgentMains } from "./hooks/use-session-agent-mains";
 export {
   agentPauseCopy,
   agentAuthorityCopy,
@@ -385,7 +396,6 @@ export {
   agentNextWakeLine,
   agentInstancePausedUnattended,
   GLOBAL_SCOPE,
-  agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstanceBinding,
   alwaysOnMainInstance,
@@ -405,21 +415,76 @@ export { agentFromOrphanInstance } from "./lib/agent-instance-wire";
 export {
   agentInstanceAwayOptions,
   agentInstanceCheckInsOptions,
+  agentInstanceOccurrenceOptions,
   agentInstancesOptions,
   agentInstanceIndeterminateReportsOptions,
   agentInstanceProjectedReportsOptions,
   agentInstanceReportsOptions,
+  agentMemoryOptions,
+  agentToolsOptions,
 } from "./lib/query-options";
 export { proposalPickFailure, useProposalPick } from "./hooks/use-proposal-pick";
 export {
+  proposalDispositionFailure,
+  useProposalDispositions,
+  type ProposalDispositionVariables,
+  type ProposalSnoozeVariables,
+} from "./hooks/use-proposal-dispositions";
+export {
+  CheckInHistoryToolCalls,
   CheckInToolCallRows,
   CheckInToolCallsDisclosure,
+  IncompleteReadAlert,
+  JobReadStatusPill,
+  ReadEvidenceList,
   ReportToolCalls,
 } from "./components/check-in-tool-calls";
-export { blockedReason, toolCallLine } from "./lib/agent-check-in-tool-calls";
-export { markAgentInstanceSeen, type AgentInstanceRef } from "./adapters/agent-instance-api";
+export {
+  blockedReason,
+  readStatusMeta,
+  summarizeToolCalls,
+  toolCallLine,
+  toolCallRows,
+  toolCallSummaryHasErrors,
+  unsatisfiedReadReasonLabel,
+  type CheckInToolCall,
+  type CheckInToolSummary,
+  type ReadStatusDisplayKind,
+  type ToolCallRowView,
+} from "./lib/agent-check-in-tool-calls";
+export {
+  SNOOZE_LATER_TODAY_CUTOFF_HOUR,
+  SNOOZE_MAX_DAYS,
+  buildProposalSnoozePresets,
+  formatSnoozedUntilLabel,
+  isLaterTodayAvailable,
+  maxSnoozeUntil,
+  validateCustomSnoozeUntil,
+  type ProposalSnoozePreset,
+  type ProposalSnoozePresetId,
+} from "./lib/proposal-snooze";
+export {
+  markAgentInstanceSeen,
+  runAgentInstanceCheck,
+  unarchiveAgentInstance,
+  type AgentInstanceRef,
+} from "./adapters/agent-instance-api";
 
-export { noAgentCatalog } from "./lib/agent-identity-context";
+export {
+  AgentIdentityCatalogContext,
+  AgentIdentityScopeContext,
+  noAgentCatalog,
+} from "./lib/agent-identity-context";
 export { InlineCodeText } from "./components/inline-code-text";
 
+export {
+  dismissAgentInstanceProposal,
+  runAgentInstanceReadPreview,
+  snoozeAgentInstanceProposal,
+  unsnoozeAgentInstanceProposal,
+  type RunReadPreviewParams,
+} from "./adapters/agent-instance-actions-api";
+
+export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
+export { checkInReason } from "./lib/agent-check-in-activity";
 export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";

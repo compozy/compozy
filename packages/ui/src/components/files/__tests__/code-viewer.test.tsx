@@ -1,5 +1,6 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
 import { CodeViewer } from "../code-viewer";
@@ -13,6 +14,7 @@ import {
   visibleCharWindow,
 } from "../find-highlight-window";
 import { delimiterForPath, parseDelimited } from "../delimited-text";
+import { FileHtmlLivePreview } from "../file-html-live-preview";
 import { FileHtmlPreview } from "../file-html-preview";
 import { prepareHtmlPreview } from "../html-preview-document";
 import { FileMediaPreview } from "../file-media-preview";
@@ -20,6 +22,7 @@ import { FileNotebookPreview } from "../file-notebook-preview";
 import { FileTablePreview } from "../file-table-preview";
 import { imageDataUrl } from "../image-data-url";
 import { parseNotebook } from "../notebook-model";
+import { revealRange } from "../reveal-range";
 
 function sourceText(lines: number): string {
   return Array.from({ length: lines }, (_, index) => `const line${index + 1} = ${index + 1};`).join(
@@ -53,6 +56,15 @@ describe("CodeViewer", () => {
     );
     expect(Math.max(...scrolledTo)).toBeGreaterThan(0);
     expect(container.querySelector('[data-slot="code-viewer-past-end"]')).toBeNull();
+  });
+
+  // Invariant: the keyboard reaches the scroller, so the arrow and Page keys scroll the file.
+  it("Should make the scrolling code a tab stop named after the open file", async () => {
+    const { rerender } = render(<CodeViewer path="internal/a.go" text={sourceText(312)} />);
+    await userEvent.tab();
+    expect(screen.getByRole("group", { name: "internal/a.go" })).toHaveFocus();
+    rerender(<CodeViewer path="internal/b.go" text={sourceText(40)} />);
+    expect(screen.getByRole("group", { name: "internal/b.go" })).toHaveFocus();
   });
 
   // UT-042
@@ -96,6 +108,31 @@ describe("CodeViewer", () => {
     expect(Math.max(...scrolledTo)).toBeGreaterThan(0);
   });
 
+  // Invariant: a match paints only while its registered highlight and the rule of the shadow root
+  // are both on. With no search, the host is not marked and the browser computes no highlight style.
+  // Boundary: jsdom has no CSS Custom Highlight API, so the registry is a stand-in.
+  it("Should turn the find highlight rules on only while the viewer has matches", async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const highlights = new Map<string, unknown>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal("Highlight", class {});
+    const view = (findMatches?: { line: number; start: number; end: number }[]) => (
+      <CodeViewer path="internal/a.go" text={sourceText(40)} findMatches={findMatches} />
+    );
+    const { container, rerender } = render(view());
+    const host = () => container.querySelector("diffs-container");
+    await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
+    expect(host()).not.toHaveAttribute("data-find-highlights");
+
+    rerender(view([{ line: 1, start: 6, end: 11 }]));
+    await waitFor(() => expect(host()).toHaveAttribute("data-find-highlights"));
+    expect(highlights.size).toBeGreaterThan(0);
+
+    rerender(view([]));
+    await waitFor(() => expect(host()).not.toHaveAttribute("data-find-highlights"));
+    expect(highlights.size).toBe(0);
+  });
+
   // Invariant: the viewer is never blank while the highlighter loads (US-003): the lines paint
   // as plain text with line numbers first, and the highlighted view replaces them.
   it("Should paint plain numbered lines while the highlight pool is not ready", () => {
@@ -126,6 +163,217 @@ describe("CodeViewer", () => {
     const { container } = render(<CodeViewer path="internal/a.go" text={sourceText(40)} />);
     await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
     expect(container.querySelector('[data-slot="code-viewer-plain"]')).toBeNull();
+  });
+
+  // Invariant: the action of a selection names the selected source lines from the rows, waits for
+  // the end of the selection, never covers it, and goes away with Escape. Boundary: jsdom has no
+  // layout and no shadow selection, so both are stubbed.
+  describe("Selection action", () => {
+    async function renderSelectable(viewHeight = 400, text = sourceText(40)) {
+      const onAdd = vi.fn();
+      // The viewer reads its height once, when it mounts, and renders only the rows near the view.
+      // The layout must be in place before that: without a height, only lines 1 to 10 exist.
+      // Lines are 20 px high, the first one at the top of the viewer.
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element
+      ) {
+        const line = Number(this.getAttribute("data-line") ?? 0);
+        return line > 0
+          ? new DOMRect(60, (line - 1) * 20, 500, 20)
+          : new DOMRect(0, 0, 800, viewHeight);
+      });
+      const { container } = render(
+        <CodeViewer
+          path="internal/a.go"
+          text={text}
+          selectionAction={(selection, dismiss) => (
+            <button
+              type="button"
+              onClick={() => {
+                onAdd(selection);
+                dismiss();
+              }}
+            >
+              Add
+            </button>
+          )}
+        />
+      );
+      await waitFor(() => expect(renderedLine(container, 12)).not.toBeNull());
+      const source = container.querySelector<HTMLElement>('[data-slot="code-viewer-source"]')!;
+      /** Selects from the start of `from` to the start of `to`. */
+      const select = (from: number, to: number) => {
+        const range = document.createRange();
+        range.setStart(renderedLine(container, from)!, 0);
+        range.setEnd(renderedLine(container, to)!, 0);
+        Object.defineProperty(
+          container.querySelector("diffs-container")!.shadowRoot!,
+          "getSelection",
+          {
+            configurable: true,
+            value: () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => range }),
+          }
+        );
+      };
+      const press = (type: "pointerdown" | "pointerup", target: Element = source) =>
+        act(() => {
+          target.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, button: 0 }));
+        });
+      return { container, onAdd, press, select, source };
+    }
+
+    it("Should offer the selected lines once the selection ends, and end it with its use", async () => {
+      const { onAdd, press, select } = await renderSelectable();
+      press("pointerdown");
+      select(5, 8);
+      fireEvent(document, new Event("selectionchange"));
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+
+      press("pointerup");
+      fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+      // The selection stops before the first character of line 8.
+      expect(onAdd).toHaveBeenCalledExactlyOnceWith({ startLine: 5, endLine: 7 });
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    });
+
+    it("Should count a blank line only when the selection goes past it", async () => {
+      const text = sourceText(40).replace("const line8 = 8;", "");
+      const { onAdd, press, select } = await renderSelectable(400, text);
+      for (const [to, endLine] of [
+        [8, 7],
+        [9, 8],
+      ] as const) {
+        press("pointerdown");
+        select(5, to);
+        press("pointerup");
+        fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+        expect(onAdd).toHaveBeenLastCalledWith({ startLine: 5, endLine });
+      }
+    });
+
+    it("Should keep the line where a drag started, but not the line of a click before a keyboard selection", async () => {
+      const { container, onAdd, press, select, source } = await renderSelectable();
+      /** Presses on a line, then takes its row away as the viewer does when it scrolls far. */
+      const pressAndLeave = (line: number) => {
+        const row = renderedLine(container, line)!;
+        press("pointerdown", row);
+        row.removeAttribute("data-line");
+      };
+      pressAndLeave(12);
+      press("pointerup");
+      fireEvent.keyDown(source, { key: "ArrowDown", shiftKey: true });
+      select(5, 8);
+      fireEvent(document, new Event("selectionchange"));
+      fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+      expect(onAdd).toHaveBeenLastCalledWith({ startLine: 5, endLine: 7 });
+
+      pressAndLeave(11);
+      select(5, 8);
+      press("pointerup");
+      // The keyboard extends this selection: it still starts at line 11.
+      fireEvent.keyDown(source, { key: "ArrowDown", shiftKey: true });
+      fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+      expect(onAdd).toHaveBeenLastCalledWith({ startLine: 5, endLine: 11 });
+    });
+
+    it("Should sit above the selection, below it at the top, and under the code when it fills the view", async () => {
+      const place = async (from: number, to: number, height?: number) => {
+        const { press, select, source } = await renderSelectable(height);
+        press("pointerdown");
+        select(from, to);
+        press("pointerup");
+        await screen.findByRole("button", { name: "Add" });
+        const slot = source.querySelector<HTMLElement>(
+          '[data-slot="code-viewer-selection-action"]'
+        )!;
+        const found = { top: slot.style.top, docked: slot.hasAttribute("data-docked") };
+        cleanup();
+        vi.restoreAllMocks();
+        return found;
+      };
+      // Line 5 starts at 80 px, and the action's row takes 40 px.
+      expect(await place(5, 8)).toEqual({ top: "46px", docked: false });
+      // Lines 1 to 3 end at 60 px.
+      expect(await place(1, 4)).toEqual({ top: "66px", docked: false });
+      expect(await place(1, 11, 200)).toEqual({ top: "", docked: true });
+    });
+
+    it("Should hide on Escape until the selection changes", async () => {
+      const { press, select, source } = await renderSelectable();
+      press("pointerdown");
+      select(5, 8);
+      press("pointerup");
+      await screen.findByRole("button", { name: "Add" });
+      const onEscape = vi.fn();
+      document.addEventListener("keydown", onEscape);
+      onTestFinished(() => document.removeEventListener("keydown", onEscape));
+
+      fireEvent.keyDown(source, { key: "Escape" });
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      // This Escape is spent: Find or a dialog behind the viewer does not see it.
+      expect(onEscape).not.toHaveBeenCalled();
+
+      select(5, 9);
+      fireEvent(document, new Event("selectionchange"));
+      expect(await screen.findByRole("button", { name: "Add" })).toBeInTheDocument();
+    });
+  });
+
+  // Invariant: a refresh of the open file keeps the reader's place; only a new jump scrolls.
+  it("Should keep the scroll on a content refresh and scroll again on a new target key", async () => {
+    const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
+    const furthest = () =>
+      Math.max(0, ...scrollTo.mock.calls.map(([to]) => (to as ScrollToOptions).top ?? 0));
+    const view = (text: string, targetKey: number) => (
+      <CodeViewer path="internal/a.go" text={text} targetLine={280} targetKey={targetKey} />
+    );
+    const { container, rerender } = render(view(sourceText(312), 0));
+    await waitFor(() => expect(renderedLine(container, 280)).not.toBeNull());
+    expect(furthest()).toBeGreaterThan(0);
+
+    // The reader scrolls back to the top; a wheel gesture ends the pending jump.
+    const scroller = container.querySelector("diffs-container")?.closest(".overflow-auto");
+    if (!scroller) throw new Error("Expected the code scroller");
+    fireEvent.wheel(scroller);
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
+    scrollTo.mockClear();
+
+    const refreshed = sourceText(312).replace("line1 =", "changed =");
+    rerender(view(refreshed, 0));
+    await waitFor(() => expect(renderedLine(container, 1)).toHaveTextContent("changed"));
+    expect(furthest()).toBe(0);
+
+    rerender(view(refreshed, 1));
+    await waitFor(() => expect(furthest()).toBeGreaterThan(0));
+  });
+
+  // Invariant: the current match or column is visible even deep inside one long line.
+  it("Should bring a range of a long line into view sideways, and down when wrapped", () => {
+    const container = document.createElement("div");
+    const code = document.createElement("div");
+    code.setAttribute("data-code", "");
+    const line = document.createElement("div");
+    code.append(line);
+    container.append(code);
+    const box = (element: Element, rect: DOMRect) =>
+      vi.spyOn(element, "getBoundingClientRect").mockReturnValue(rect);
+    box(container, new DOMRect(0, 0, 400, 300));
+    box(code, new DOMRect(0, 0, 400, 300));
+    box(line, new DOMRect(0, 100, 9_000, 20));
+    const range = document.createRange();
+    const at = vi.spyOn(range, "getBoundingClientRect");
+
+    at.mockReturnValue(new DOMRect(5_000, 100, 40, 20));
+    expect(revealRange(container, line, range, false)).toBe(false);
+    expect(code.scrollLeft).toBe(5_000 - (400 - 40) / 2);
+    at.mockReturnValue(new DOMRect(180, 100, 40, 20));
+    expect(revealRange(container, line, range, false)).toBe(true);
+
+    box(line, new DOMRect(0, 100, 400, 4_000));
+    at.mockReturnValue(new DOMRect(10, 2_000, 40, 20));
+    expect(revealRange(container, line, range, true)).toBe(false);
+    expect(container.scrollTop).toBe(2_000 - (300 - 20) / 2);
   });
 
   it("Should count lines without a phantom trailing line and clamp targets", () => {
@@ -163,6 +411,93 @@ describe("FileImagePreview", () => {
     Object.defineProperty(image, "naturalHeight", { value: 720 });
     fireEvent.load(image);
     expect(caption()).toBe("1280 × 720 · 245 KB");
+  });
+
+  // Invariant: the image opens fitted; 100 % and the steps show its real pixels, Fit returns.
+  it("Should zoom between fit, 100% and steps once the image has a size", () => {
+    const { getByRole, queryByRole, container } = render(
+      <FileImagePreview data={btoa("png")} mimeType="image/png" alt="shot.png" />
+    );
+    expect(queryByRole("button", { name: "Fit" })).toBeNull();
+    const image = getByRole("img", { name: "shot.png" });
+    Object.defineProperty(image, "naturalWidth", { value: 1280 });
+    Object.defineProperty(image, "naturalHeight", { value: 720 });
+    fireEvent.load(image);
+
+    const zoom = () =>
+      container.querySelector('[data-slot="file-image-preview"]')?.getAttribute("data-zoom");
+    expect(zoom()).toBe("fit");
+    expect(getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(getByRole("button", { name: "100%" }));
+    expect(zoom()).toBe("1");
+    expect(image).toHaveStyle({ width: "1280px", height: "720px" });
+    fireEvent.click(getByRole("button", { name: "Zoom in" }));
+    expect(zoom()).toBe("1.5");
+    expect(image).toHaveStyle({ width: "1920px" });
+
+    const viewport = getByRole("region", { name: "Image viewer: shot.png" });
+    // A plain wheel scrolls; with Cmd or Ctrl it zooms and never reaches the page zoom.
+    expect(fireEvent.wheel(viewport, { deltaY: -10 })).toBe(true);
+    expect(zoom()).toBe("1.5");
+    expect(fireEvent.wheel(viewport, { deltaY: -10, ctrlKey: true })).toBe(false);
+    expect(Number(zoom())).toBeGreaterThan(1.5);
+    fireEvent.keyDown(viewport, { key: "0" });
+    expect(zoom()).toBe("fit");
+  });
+
+  // Invariant: zoom out never enlarges the image, also when it is fitted under the least zoom.
+  it("Should keep a very large fitted image as it is on zoom out", () => {
+    const resized: (() => void)[] = [];
+    class Observer {
+      constructor(callback: () => void) {
+        resized.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", Observer);
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const { getByRole, container } = render(
+      <FileImagePreview data={btoa("png")} mimeType="image/png" alt="map.png" />
+    );
+    const image = getByRole("img", { name: "map.png" });
+    Object.defineProperty(image, "naturalWidth", { value: 40_000 });
+    Object.defineProperty(image, "naturalHeight", { value: 20_000 });
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 400));
+    fireEvent.load(image);
+    const zoom = () =>
+      container.querySelector('[data-slot="file-image-preview"]')?.getAttribute("data-zoom");
+
+    const viewport = getByRole("region", { name: "Image viewer: map.png" });
+    fireEvent.click(getByRole("button", { name: "Zoom out" }));
+    fireEvent.keyDown(viewport, { key: "-" });
+    fireEvent.wheel(viewport, { deltaY: 10, ctrlKey: true });
+    expect(zoom()).toBe("fit");
+    act(() => resized.forEach(notify => notify()));
+    expect(getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    fireEvent.click(getByRole("button", { name: "Zoom in" }));
+    expect(zoom()).toBe("0.05");
+  });
+
+  // Invariant: a changed image takes the place of the old one without a reset of the reader's zoom.
+  it("Should keep the zoom and the caption while a new version of the image loads", () => {
+    const { getByRole, container, rerender } = render(
+      <FileImagePreview src="/raw/shot.png?v=1" alt="shot.png" />
+    );
+    const image = getByRole("img", { name: "shot.png" });
+    Object.defineProperty(image, "naturalWidth", { value: 1280 });
+    Object.defineProperty(image, "naturalHeight", { value: 720 });
+    fireEvent.load(image);
+    fireEvent.click(getByRole("button", { name: "100%" }));
+
+    rerender(<FileImagePreview src="/raw/shot.png?v=2" alt="shot.png" />);
+    expect(getByRole("img", { name: "shot.png" })).toBe(image);
+    expect(image).toHaveStyle({ width: "1280px" });
+    expect(getByRole("button", { name: "100%" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector('[data-slot="file-image-preview-caption"]')).toHaveTextContent(
+      "1280 × 720"
+    );
   });
 
   it("Should render the fallback for a non-previewable type or a bad payload", () => {
@@ -222,6 +557,14 @@ describe("delimited text", () => {
     expect(table?.querySelector("table")?.getAttribute("aria-rowcount")).toBe("3");
     rerender(<FileTablePreview text="" delimiter="," empty={<p>No rows</p>} />);
     expect(getByText("No rows")).toBeInTheDocument();
+  });
+
+  it("Should make the scrolling table a named tab stop", async () => {
+    render(<FileTablePreview aria-label="people.csv" text={"id,name\n1,ada\n"} delimiter="," />);
+    await userEvent.tab();
+    const scroller = screen.getByRole("group", { name: "people.csv" });
+    expect(scroller).toHaveFocus();
+    expect(scroller).toContainElement(screen.getByRole("table"));
   });
 });
 
@@ -307,6 +650,100 @@ describe("FileHtmlPreview", () => {
     const frame = getByTitle("index.html");
     expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
     expect(frame.getAttribute("srcdoc")).toContain("<p>Hi</p>");
+  });
+});
+
+describe("FileHtmlLivePreview", () => {
+  const frames = (container: HTMLElement) => [...container.querySelectorAll("iframe")];
+
+  it("Should run the page in an opaque origin, without the app's origin or a referrer", () => {
+    const { getByTitle } = render(<FileHtmlLivePreview src="/preview/a" title="index.html" />);
+    const frame = getByTitle("index.html");
+    expect(frame.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-forms allow-modals allow-downloads"
+    );
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(frame.hasAttribute("srcdoc")).toBe(false);
+  });
+
+  it("Should keep the old page on screen until the refreshed one loads", () => {
+    const { container, rerender } = render(
+      <FileHtmlLivePreview src="/preview/a" title="index.html" version={1} />
+    );
+    const [first] = frames(container);
+    fireEvent.load(first!);
+    rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={1} />);
+    expect(frames(container)).toEqual([first]);
+
+    rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={2} />);
+    const [shown, pending] = frames(container);
+    expect(shown).toBe(first);
+    expect(shown?.hasAttribute("inert")).toBe(false);
+    expect(pending?.hasAttribute("inert")).toBe(true);
+
+    fireEvent.load(pending!);
+    expect(frames(container)).toEqual([pending]);
+    expect(pending?.hasAttribute("inert")).toBe(false);
+  });
+
+  it("Should show a refreshed page that never finishes loading after the time limit", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(
+        <FileHtmlLivePreview src="/preview/a" title="index.html" version={1} />
+      );
+      const [first] = frames(container);
+      rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={2} />);
+      const pending = frames(container)[1];
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(frames(container)).toEqual([pending]);
+      expect(first?.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should drop the page at once on a hard reload and report a later load of its own", () => {
+    const onRevisit = vi.fn();
+    const props = { src: "/preview/a", title: "index.html", onRevisit };
+    const { container, rerender } = render(<FileHtmlLivePreview {...props} />);
+    const [first] = frames(container);
+    fireEvent.load(first!);
+    rerender(<FileHtmlLivePreview {...props} reload={1} />);
+    const [second, ...rest] = frames(container);
+    expect(rest).toEqual([]);
+    expect(second).not.toBe(first);
+
+    fireEvent.load(second!);
+    expect(onRevisit).not.toHaveBeenCalled();
+    fireEvent.load(second!);
+    expect(onRevisit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should tell its host that the keyboard entered the page", () => {
+    vi.useFakeTimers();
+    try {
+      const onFocus = vi.fn();
+      const { container } = render(
+        <div onFocusCapture={onFocus}>
+          <FileHtmlLivePreview src="/preview/a" title="index.html" />
+        </div>
+      );
+      const [frame] = frames(container);
+      // A click inside the page moves `activeElement` to the frame. A browser then blurs the window
+      // and sends no `focusin`; jsdom sends one, which does not count here.
+      frame!.focus();
+      onFocus.mockClear();
+      fireEvent.blur(window);
+      act(() => {
+        vi.advanceTimersByTime(0);
+      });
+      expect(onFocus).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

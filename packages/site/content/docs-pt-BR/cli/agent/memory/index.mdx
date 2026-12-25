@@ -1,0 +1,48 @@
+---
+title: "compozy agent memory"
+description: "Inspecionar e gerenciar a memória do agente (experimental)"
+---
+
+## compozy agent memory
+
+Inspecionar e gerenciar a memória do agente (experimental)
+
+### Opções
+
+```
+  -h, --help   ajuda para memory
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                          |
+| ---------------------------------------------------------------- | -------------------------------------------------- |
+| [compozy agent memory add](/docs/cli/agent/memory/add)           | Adicionar uma memória ao agente                    |
+| [compozy agent memory history](/docs/cli/agent/memory/history)   | Consultar o histórico de memória do agente         |
+| [compozy agent memory inspect](/docs/cli/agent/memory/inspect)   | Inspecionar a memória do agente                    |
+| [compozy agent memory remove](/docs/cli/agent/memory/remove)     | Remover uma memória do agente                      |
+| [compozy agent memory replace](/docs/cli/agent/memory/replace)   | Substituir uma memória do agente                   |
+| [compozy agent memory rollback](/docs/cli/agent/memory/rollback) | Restaurar uma versão anterior da memória do agente |
+| [compozy agent memory search](/docs/cli/agent/memory/search)     | Buscar na memória do agente                        |
+| [compozy agent memory validate](/docs/cli/agent/memory/validate) | Validar a memória do agente                        |
+| [compozy agent memory write](/docs/cli/agent/memory/write)       | Gravar a memória do agente                         |

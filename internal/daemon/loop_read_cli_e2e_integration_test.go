@@ -567,7 +567,8 @@ func TestDaemonE2ELoopRunReadCLIJourneys(t *testing.T) {
 			stderr,
 			1,
 			fmt.Sprintf(
-				"error: position %d is beyond this run's history (head: %d)\n",
+				`{"type":"error","error":{"error":"position %d is beyond this run's history (head: %d)",`+
+					`"code":"command_failed"}}`+"\n",
 				beyond,
 				timeline.HeadSeq,
 			),

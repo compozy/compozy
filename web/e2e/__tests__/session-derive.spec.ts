@@ -7,7 +7,7 @@ import { sessionLifecycleSelectors, sessionWindowSelectors } from "../fixtures/s
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 // session-continue-fork: E2E-001 (continue via the web) and E2E-004 (a failed turn offers
 // Continue), written by task_04; E2E-002 (fork from here via the web), written by task_06.
@@ -231,7 +231,8 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
     await expect(childWin).toBeVisible();
     expect(await windowID(childWin)).toBe(sourceWindowID);
     await expect(sourceWin).toHaveCount(0);
-    await expect(childWin.getByTestId("session-origin-pill")).toContainText("Forked from");
+    // The head may show the short origin label; the full words live in its name and tooltip.
+    await expect(childWin.getByTestId("session-origin-pill")).toContainText("Forked");
     // The head's meta (agent, origin pill, time) yields before the window title ever truncates.
     const childTitle = childWin.locator('[data-slot="topbar-title"] button');
     await expect(childTitle).toHaveText("New session");
@@ -310,7 +311,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
 
     const childWin = sessionWindow(appPage, child!.id);
     await expect(childWin).toBeVisible();
-    await expect(childWin.getByTestId("session-origin-pill")).toHaveText("Switched from Alpha");
+    await expect(childWin.getByTestId("session-origin-pill")).toContainText("Switched");
     await expect(childWin.getByTestId("session-origin-divider")).toContainText(
       "Switched from Alpha"
     );
@@ -366,7 +367,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
   });
 });
 
-// side-chat: E2E-001 (`/side` while the main turn runs), E2E-002 (the head toggle, then the
+// side-chat: E2E-001 (`/side` while the main turn runs), E2E-002 (the actions menu, then the
 // shortcut), E2E-003 (an idle `/side` adds nothing to the main thread). The acpmock fixture is the
 // backend slice's `browser_side_chat_fixture.json`: agent `side-web-agent` answers "hello side",
 // holds "keep working until stopped" open until the turn is cancelled, and answers side first
@@ -399,15 +400,20 @@ test.describe("side chat", () => {
     return { workspace, source, win, mainComposer, before };
   }
 
-  async function sideChats(runtime: BrowserRuntime, workspaceID: string, sessionID: string) {
-    const { sides } = await runtime.requestJSON<{ sides: Array<{ id: string }> }>(
-      sessionAPIPath(workspaceID, sessionID, "/sides")
-    );
+  async function sideChats(
+    runtime: BrowserRuntime,
+    workspaceID: string,
+    sessionID: string,
+    includeArchived = false
+  ) {
+    const { sides } = await runtime.requestJSON<{
+      sides: Array<{ id: string; archived_at: string | null }>;
+    }>(sessionAPIPath(workspaceID, sessionID, includeArchived ? "/sides?archived=true" : "/sides"));
     return sides;
   }
 
-  // Invariant: `/side` opens a side chat that answers while the main turn keeps streaming, and the
-  // panel's status chip follows the main session; closing stops and archives the side chat.
+  // The side chat answers while the main turn runs. Stopping main preserves the reply.
+  // Close archives an idle side chat without deleting it.
   test("E2E-001: operator asks a side question while the main session works", async ({
     appPage,
     browserArtifacts,
@@ -418,8 +424,8 @@ test.describe("side chat", () => {
     // The fixture holds this turn until it is stopped, so no timer races the side chat (N-004).
     await mainComposer.pressSequentially("keep working until stopped");
     await mainComposer.press("Enter");
-    // The side panel mounts its own composer after the main one: the main stop control is first.
-    const mainStop = win.getByTestId("composer-stop-button").first();
+    const mainStack = win.getByTestId("session-composer-stack").first();
+    const mainStop = mainStack.getByTestId("composer-stop-button");
     await expect(mainStop).toBeVisible();
 
     await mainComposer.pressSequentially("/side what now?");
@@ -430,31 +436,40 @@ test.describe("side chat", () => {
     await expect(panel).toContainText("what now?");
     await expect(panel).toContainText("side: main is still working");
     await expect(panel).not.toContainText("hello side");
-    await expect(appPage.getByTestId("side-chat-main-status")).toHaveText("Main working");
+    await expect(mainStop).toHaveAttribute("data-state", "stop");
     await browserArtifacts.captureScreenshot("side-chat-while-main-works", appPage);
 
-    // Releasing the held main turn: the chip follows the main session, the side chat stays.
     await mainStop.click();
-    await expect(appPage.getByTestId("side-chat-main-status")).toHaveText("Main finished");
+    await expect(mainStop).toBeHidden();
+    await expect(mainStack.getByTestId("composer-send-button")).toBeVisible();
     await expect(panel).toContainText("side: main is still working");
 
     const [side] = await sideChats(runtime, workspace.id, source.id);
     expect(side).toBeDefined();
-    await appPage.getByTestId("side-chat-close").click();
+    await appPage.getByTestId("side-chat-actions").click();
+    const close = appPage.getByTestId("side-chat-close");
+    await expect(close).toBeVisible();
+    await expect(appPage.getByTestId("side-chat-stop")).toHaveCount(0);
+    await close.click();
     await expect(panel).toBeHidden();
     await expect
       .poll(async () => (await sideChats(runtime, workspace.id, source.id)).length)
       .toBe(0);
+    const archived = await sideChats(runtime, workspace.id, source.id, true);
+    expect(archived).toMatchObject([{ id: side.id, archived_at: expect.any(String) }]);
   });
 
-  // Invariant: the head toggle opens an empty side chat whose first question creates it, and the
-  // `session.side.toggle` shortcut brings the same side chat back after Escape in the panel hides it.
+  // Invariant: Side chats in the actions menu opens an empty side chat whose first question creates
+  // it, and the `session.side.toggle` shortcut brings the same side chat back after Escape in the
+  // panel hides it.
   test("E2E-002: operator opens a side chat from the head toggle and reopens it with the shortcut", async ({
     appPage,
     runtime,
   }) => {
     const { win } = await openSideSource(runtime, appPage);
-    await win.getByTestId("session-side-toggle").click();
+    await win.getByTestId("session-actions-trigger").click();
+    const actions = appPage.getByRole("menu", { name: "Session actions" });
+    await actions.getByRole("menuitem", { name: "Side chats" }).click();
     const question = appPage.getByTestId("side-chat-question-input");
     await expect(question).toBeFocused();
     await question.fill("quick side question");
@@ -462,7 +477,6 @@ test.describe("side chat", () => {
 
     const panel = appPage.getByTestId("side-chat-thread");
     await expect(panel).toContainText("side: quick answer");
-    await expect(win.getByTestId("session-side-toggle-count")).toHaveText("1");
 
     // The question settles into its thread and focus lands in the side composer, so Escape there
     // hides the non-modal panel; Escape from the main pane leaves it open.
@@ -474,6 +488,12 @@ test.describe("side chat", () => {
       process.platform === "darwin" ? "Meta+Alt+KeyS" : "Control+Alt+KeyS"
     );
     await expect(panel).toContainText("side: quick answer");
+
+    // The menu counts the side chat. It is checked last because the menu takes focus.
+    await win.getByTestId("session-actions-trigger").click();
+    await expect(actions.getByTestId("session-side-toggle-count")).toHaveText("1");
+    await appPage.keyboard.press("Escape");
+    await expect(actions).toBeHidden();
   });
 
   // Invariant: an idle `/side <question>` reaches the side chat only; the main transcript is unchanged.

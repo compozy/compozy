@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 /**
  * Lane B fixtures extending the canonical shared Remote Computers fixtures
  * for Screen 03 (Add computer, U2) and Screen 04 (Computer details, U7).
@@ -5,11 +6,9 @@
  * Never redefines existing computers, devices, or plans — imports and extends
  * them from `./remote-computers-fixtures`.
  */
-import type { StepProgressItem } from "../components/step-progress-list";
 import {
   ALL_REMOTE_SCOPES,
   COMPUTERS_PRO,
-  OWNER_EMAIL,
   type ComputerFixture,
   type ComputerRouteFixture,
 } from "./remote-computers-fixtures";
@@ -62,13 +61,19 @@ export const SSH_SECRET_PROMPT_FIXTURE = {
 } as const;
 
 export const SSH_DOWNLOAD_FAILURE_FIXTURE = {
-  errorMessage: "Couldn't download CompozyOS on staging-box",
+  get errorMessage() {
+    return m.computers_ssh_download_failed();
+  },
   outputLine: "curl: (6) Could not resolve host: releases.compozy.com",
 } as const;
 
 export const SSH_LINGER_NOTE_FIXTURE = {
-  summary: "Runs only while you're logged in on staging-box",
-  detail: "Enable Linux user lingering so agents keep running after SSH closes.",
+  get summary() {
+    return m.computers_ssh_linger_summary();
+  },
+  get detail() {
+    return m.computers_ssh_linger_detail();
+  },
   command: "sudo loginctl enable-linger deploy",
 } as const;
 
@@ -84,188 +89,6 @@ export const LINK_WITH_COMMAND_FIXTURE = {
     linkedVia: "command" as const,
   },
 };
-
-export interface BuildSshSetupStepsOptions {
-  stage: AddComputerSshStage;
-  hostLabel?: string;
-  targetAddress?: string;
-  useExistingInstall?: boolean;
-  trustPromptNode?: StepProgressItem["prompt"];
-  secretPromptNode?: StepProgressItem["prompt"];
-  planLimitPromptNode?: StepProgressItem["prompt"];
-  unsupportedPromptNode?: StepProgressItem["prompt"];
-  retryAction?: StepProgressItem["action"];
-}
-
-/**
- * Builds the canonical 7-step SSH setup sequence (`admit, verify, connect,
- * install, service, link, forward`) in product language (`_uiux.md` U2).
- */
-export function buildSshSetupSteps({
-  stage,
-  hostLabel = "staging-box",
-  targetAddress = "deploy@10.0.0.71",
-  useExistingInstall = false,
-  trustPromptNode,
-  secretPromptNode,
-  planLimitPromptNode,
-  unsupportedPromptNode,
-  retryAction,
-}: BuildSshSetupStepsOptions): StepProgressItem[] {
-  const installTitle = useExistingInstall
-    ? "Using installed CompozyOS 0.8.0"
-    : "Installing CompozyOS 0.8.0";
-
-  if (stage === "plan_limit") {
-    return [
-      {
-        id: "admit",
-        title: "Checking your plan",
-        status: "failed",
-        detail: "Free · 1 of 1 used",
-        caption: "Free includes 1 remote computer. Upgrade to Pro for unlimited computers.",
-        prompt: planLimitPromptNode,
-      },
-      { id: "verify", title: "Verifying release", status: "pending" },
-      { id: "connect", title: "Connecting over SSH", status: "pending" },
-      { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: "Starting CompozyOS service", status: "pending" },
-      { id: "link", title: "Linking to your account", status: "pending" },
-      { id: "forward", title: "Opening the connection", status: "pending" },
-    ];
-  }
-
-  if (stage === "trust_host" || stage === "host_key_changed") {
-    const isChanged = stage === "host_key_changed";
-    return [
-      { id: "admit", title: "Checking your plan", status: "done", detail: "Pro · Unlimited" },
-      { id: "verify", title: "Verifying release", status: "done", detail: "v0.8.0 · Sigstore" },
-      {
-        id: "connect",
-        title: "Connecting over SSH",
-        status: isChanged ? "failed" : "needs_input",
-        detail: targetAddress,
-        caption: isChanged ? undefined : "Verify this computer's host key before continuing.",
-        prompt: trustPromptNode,
-      },
-      { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: "Starting CompozyOS service", status: "pending" },
-      { id: "link", title: "Linking to your account", status: "pending" },
-      { id: "forward", title: "Opening the connection", status: "pending" },
-    ];
-  }
-
-  if (stage === "password" || stage === "agent_secret") {
-    return [
-      { id: "admit", title: "Checking your plan", status: "done", detail: "Pro · Unlimited" },
-      { id: "verify", title: "Verifying release", status: "done", detail: "v0.8.0 · Sigstore" },
-      {
-        id: "connect",
-        title: "Connecting over SSH",
-        status: "needs_input",
-        detail: targetAddress,
-        caption: `${hostLabel} asked for a password or one-time code.`,
-        prompt: secretPromptNode,
-      },
-      { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: "Starting CompozyOS service", status: "pending" },
-      { id: "link", title: "Linking to your account", status: "pending" },
-      { id: "forward", title: "Opening the connection", status: "pending" },
-    ];
-  }
-
-  if (stage === "unsupported") {
-    return [
-      { id: "admit", title: "Checking your plan", status: "done", detail: "Pro · Unlimited" },
-      { id: "verify", title: "Verifying release", status: "done", detail: "v0.8.0 · Sigstore" },
-      {
-        id: "connect",
-        title: "Connecting over SSH",
-        status: "failed",
-        detail: "admin@10.0.0.99 · windows_x86_64",
-        caption:
-          "This computer's system isn't supported over SSH. Link it with compozy remote link instead.",
-        prompt: unsupportedPromptNode,
-      },
-      { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: "Starting CompozyOS service", status: "pending" },
-      { id: "link", title: "Linking to your account", status: "pending" },
-      { id: "forward", title: "Opening the connection", status: "pending" },
-    ];
-  }
-
-  if (stage === "failed") {
-    return [
-      { id: "admit", title: "Checking your plan", status: "done", detail: "Pro · Unlimited" },
-      { id: "verify", title: "Verifying release", status: "done", detail: "v0.8.0 · Sigstore" },
-      {
-        id: "connect",
-        title: "Connecting over SSH",
-        status: "done",
-        detail: `${targetAddress} · linux_x86_64`,
-      },
-      {
-        id: "install",
-        title: installTitle,
-        status: "failed",
-        caption: SSH_DOWNLOAD_FAILURE_FIXTURE.errorMessage,
-        outputLine: SSH_DOWNLOAD_FAILURE_FIXTURE.outputLine,
-        action: retryAction,
-      },
-      { id: "service", title: "Starting CompozyOS service", status: "pending" },
-      { id: "link", title: "Linking to your account", status: "pending" },
-      { id: "forward", title: "Opening the connection", status: "pending" },
-    ];
-  }
-
-  if (stage === "done") {
-    return [
-      { id: "admit", title: "Checking your plan", status: "done", detail: "Pro · Unlimited" },
-      { id: "verify", title: "Verifying release", status: "done", detail: "v0.8.0 · Sigstore" },
-      {
-        id: "connect",
-        title: "Connecting over SSH",
-        status: "done",
-        detail: `${targetAddress} · linux_x86_64`,
-      },
-      { id: "install", title: installTitle, status: "done", detail: "v0.8.0" },
-      {
-        id: "service",
-        title: "Starting CompozyOS service",
-        status: "done",
-        detail: "systemd --user",
-      },
-      { id: "link", title: "Linking to your account", status: "done", detail: OWNER_EMAIL },
-      {
-        id: "forward",
-        title: "Opening the connection",
-        status: "done",
-        detail: `via SSH ${targetAddress}`,
-      },
-    ];
-  }
-
-  // `running` and `cancel_confirm`
-  return [
-    { id: "admit", title: "Checking your plan", status: "done", detail: "Pro · Unlimited" },
-    { id: "verify", title: "Verifying release", status: "done", detail: "v0.8.0 · Sigstore" },
-    {
-      id: "connect",
-      title: "Connecting over SSH",
-      status: "done",
-      detail: `${targetAddress} · linux_x86_64`,
-    },
-    {
-      id: "install",
-      title: installTitle,
-      status: "running",
-      detail: "Downloading binary…",
-    },
-    { id: "service", title: "Starting CompozyOS service", status: "pending" },
-    { id: "link", title: "Linking to your account", status: "pending" },
-    { id: "forward", title: "Opening the connection", status: "pending" },
-  ];
-}
 
 // ---------------------------------------------------------------------------
 // Screen 04 (Computer details, U7) extended fixtures
@@ -471,99 +294,3 @@ export const DETAILS_LONG_VOLUME: ComputerFixture = {
 };
 
 export type UpdateRunState = "idle" | "running" | "provenance_failed" | "done";
-
-export function buildSshUpdateSteps(
-  state: UpdateRunState,
-  computerName: string
-): StepProgressItem[] {
-  if (state === "provenance_failed") {
-    return [
-      {
-        id: "verify",
-        title: "Verifying release 0.8.0",
-        status: "failed",
-        caption: "Couldn't verify this CompozyOS release. Nothing was installed.",
-      },
-      { id: "install", title: "Installing CompozyOS 0.8.0", status: "pending" },
-      { id: "restart", title: `Restarting service on ${computerName}`, status: "pending" },
-      { id: "reconnect", title: "Opening the connection", status: "pending" },
-    ];
-  }
-  if (state === "done") {
-    return [
-      {
-        id: "verify",
-        title: "Verifying release 0.8.0",
-        status: "done",
-        detail: "Sigstore verified",
-      },
-      { id: "install", title: "Installing CompozyOS 0.8.0", status: "done", detail: "v0.8.0" },
-      {
-        id: "restart",
-        title: `Restarting service on ${computerName}`,
-        status: "done",
-        detail: "systemd --user",
-      },
-      { id: "reconnect", title: "Opening the connection", status: "done", detail: "Connected" },
-    ];
-  }
-  if (state === "running") {
-    return [
-      {
-        id: "verify",
-        title: "Verifying release 0.8.0",
-        status: "done",
-        detail: "Sigstore verified",
-      },
-      {
-        id: "install",
-        title: "Installing CompozyOS 0.8.0",
-        status: "running",
-        detail: "Uploading…",
-      },
-      { id: "restart", title: `Restarting service on ${computerName}`, status: "pending" },
-      { id: "reconnect", title: "Opening the connection", status: "pending" },
-    ];
-  }
-  return [
-    { id: "verify", title: "Verifying release 0.8.0", status: "pending" },
-    { id: "install", title: "Installing CompozyOS 0.8.0", status: "pending" },
-    { id: "restart", title: `Restarting service on ${computerName}`, status: "pending" },
-    { id: "reconnect", title: "Opening the connection", status: "pending" },
-  ];
-}
-
-export function buildHealthyDiagnosisSteps(computer: ComputerFixture): StepProgressItem[] {
-  return [
-    {
-      id: "cloud",
-      title: "Compozy Cloud",
-      status: "done",
-      detail: "4s ago",
-      caption: "Account and device grant verified",
-    },
-    {
-      id: "route",
-      title: "Route",
-      status: "done",
-      detail: "4s ago",
-      caption: computer.routeInUse
-        ? `Connected ${computer.routeInUse.label}`
-        : "Active route healthy",
-    },
-    {
-      id: "computer",
-      title: "Computer",
-      status: "done",
-      detail: "4s ago",
-      caption: `CompozyOS ${computer.version}`,
-    },
-    {
-      id: "sign_in",
-      title: "Sign-in",
-      status: "done",
-      detail: "4s ago",
-      caption: `Signed in with ${computer.scopes.length} granted permissions`,
-    },
-  ];
-}

@@ -125,6 +125,7 @@ func (q *Queries) SweepAuth(ctx context.Context, now time.Time) error {
 	for _, sweep := range []func(context.Context, pgtype.Timestamptz) error{
 		q.generated.SweepAuthAttempts, q.generated.SweepCloudProofs, q.generated.SweepExpiredDeviceGrants,
 		q.generated.SweepPendingBrowserKeys, q.generated.SweepAuthIPWindows,
+		q.generated.SweepMobileAuthCodes, q.generated.SweepReauthEmailCodes,
 	} {
 		if err := sweep(ctx, timestamp(now)); err != nil {
 			return err

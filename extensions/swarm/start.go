@@ -12,6 +12,13 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const (
+	planFields = "Use only title, objective_line and groups. Each group must be an object with name and title. " +
+		"Omit swarm_id from plan and add calls."
+	planStep = "Call ext__swarm__plan alone. " + planFields +
+		" Wait for the plan result before you call ext__swarm__add."
+)
+
 type startInput struct {
 	Objective string `json:"objective"`
 	Title     string `json:"title,omitempty"`
@@ -30,6 +37,7 @@ type startResult struct {
 	Lead     string `json:"lead"`
 	Limits   limits `json:"limits"`
 	Existing bool   `json:"existing,omitempty"`
+	NextStep string `json:"next_step,omitempty"`
 }
 
 type startIntent struct {
@@ -71,6 +79,10 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 		return startResult{}, err
 	}
 	intent.State = stateOpen
+	// A group must exist before add can reference it. A replay can already have a plan.
+	if !intent.Existing {
+		intent.NextStep = planStep
+	}
 	return intent.startResult, nil
 }
 
@@ -226,6 +238,9 @@ func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string, baseline
 		usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency)
 		VALUES (?, 'lead', 'lead', ?, 'live', ?, ?, ?)`, id, leadSession, baseline.tokens, baseline.cost, baseline.currency)
 	if err != nil {
+		return err
+	}
+	if err := claimLeadFacts(ctx, tx, id); err != nil {
 		return err
 	}
 	return appendSystemMessage(ctx, tx, id, "Swarm started.")

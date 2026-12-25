@@ -1,0 +1,207 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/mobile_list";
+import { useLocale } from "@compozy/i18n/react";
+import CloudOff from "lucide-react-native/icons/cloud-off";
+import MessagesSquare from "lucide-react-native/icons/messages-square";
+import Monitor from "lucide-react-native/icons/monitor";
+import SearchX from "lucide-react-native/icons/search-x";
+import { View } from "react-native";
+
+import { Button, EmptyState, Skeleton } from "@/components/ui";
+
+import {
+  facetChoice,
+  filterCount,
+  filteredComputers,
+  type SessionListFilter,
+} from "./session-list-filter";
+import { staleLabelOf, type ComputerSessions, type SessionsListState } from "./session-list-model";
+import { SessionRowSkeleton } from "./session-row";
+
+export interface SessionsEmptyProps {
+  state: SessionsListState;
+  filter: SessionListFilter;
+  search: string;
+  searching: boolean;
+  now: Date;
+  refreshing: boolean;
+  onRefresh?(): void;
+  onClearFilter?(): void;
+  onNewSession?(): void;
+  onShowComputers?(): void;
+}
+
+/** What the list shows without a row: loading, a failure, no match, or no session yet. */
+export function SessionsEmpty({
+  state,
+  filter,
+  search,
+  searching,
+  now,
+  refreshing,
+  onRefresh,
+  onClearFilter,
+  onNewSession,
+  onShowComputers,
+}: SessionsEmptyProps) {
+  const locale = useLocale();
+  if (state.status === "loading" || searching) {
+    return (
+      <SessionsSkeleton
+        label={
+          searching
+            ? m.mobile_list_searching_sessions({}, { locale })
+            : m.mobile_list_loading_sessions({}, { locale })
+        }
+      />
+    );
+  }
+  if (state.status === "error") {
+    return (
+      <EmptyState
+        icon={CloudOff}
+        title={m.mobile_list_cant_load_sessions({}, { locale })}
+        description={m.mobile_list_cant_reach_compozyos({}, { locale })}
+        className="flex-1"
+        actions={
+          <Button
+            label={m.mobile_list_try_again({}, { locale })}
+            variant="secondary"
+            loading={refreshing}
+            onPress={onRefresh}
+          />
+        }
+      />
+    );
+  }
+  if (!state.computers.some(entry => entry.live)) {
+    return (
+      <ComputersEmpty
+        title={m.mobile_list_no_computer_online({}, { locale })}
+        description={m.mobile_list_sessions_show_when({}, { locale })}
+        onShowComputers={onShowComputers}
+      />
+    );
+  }
+  // The automation runs only add sessions, so an empty list with them is still an empty list.
+  const count = filterCount(filter) - Number(filter.automation);
+  const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
+  if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
+    return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
+  }
+  const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
+  if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
+  return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
+}
+
+/** The one chosen computer, when it does not answer now. */
+function staleComputer(
+  computers: readonly ComputerSessions[],
+  filter: SessionListFilter,
+  now: Date,
+  locale: Locale
+) {
+  const [chosen] = filteredComputers(computers, filter);
+  const description = chosen && staleLabelOf(chosen, now, locale);
+  return chosen && description ? { title: chosen.computer.computer.name, description } : null;
+}
+
+/** No computer that the list shows answers now. */
+function ComputersEmpty({
+  title,
+  description,
+  onShowComputers,
+}: Pick<SessionsEmptyProps, "onShowComputers"> & { title: string; description: string }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={Monitor}
+      title={title}
+      description={description}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_see_computers({}, { locale })}
+          variant="secondary"
+          onPress={onShowComputers}
+        />
+      }
+    />
+  );
+}
+
+function NoMatch({
+  filtered,
+  onClearFilter,
+}: Pick<SessionsEmptyProps, "onClearFilter"> & { filtered: boolean }) {
+  const locale = useLocale();
+  if (!filtered) {
+    return (
+      <EmptyState
+        icon={SearchX}
+        title={m.mobile_list_no_sessions_match({}, { locale })}
+        className="flex-1"
+      />
+    );
+  }
+  return (
+    <EmptyState
+      icon={SearchX}
+      title={m.mobile_list_no_sessions_match_filters({}, { locale })}
+      description={m.mobile_list_remove_a_filter({}, { locale })}
+      className="flex-1"
+      actions={
+        <Button
+          label={m.mobile_list_clear_filters({}, { locale })}
+          variant="secondary"
+          onPress={onClearFilter}
+        />
+      }
+    />
+  );
+}
+
+function NoSessionYet({
+  onlyComputer,
+  onNewSession,
+}: Pick<SessionsEmptyProps, "onNewSession"> & { onlyComputer: boolean }) {
+  const locale = useLocale();
+  return (
+    <EmptyState
+      icon={MessagesSquare}
+      title={m.mobile_list_no_sessions_yet({}, { locale })}
+      description={
+        onlyComputer
+          ? m.mobile_list_start_on_this_computer({}, { locale })
+          : m.mobile_list_start_on_a_computer({}, { locale })
+      }
+      className="flex-1"
+      actions={<Button label={m.mobile_list_new_session({}, { locale })} onPress={onNewSession} />}
+    />
+  );
+}
+
+function SessionsSkeleton({ label }: { label: string }) {
+  return (
+    <View accessible accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      <SkeletonHeader />
+      <SessionRowSkeleton wide chips />
+      <SessionRowSkeleton />
+      <SkeletonHeader />
+      <SessionRowSkeleton />
+      <SessionRowSkeleton wide />
+      <SessionRowSkeleton chips />
+      <SkeletonHeader />
+      <SessionRowSkeleton wide />
+      <SessionRowSkeleton />
+    </View>
+  );
+}
+
+function SkeletonHeader() {
+  return (
+    <View className="flex-row px-4 pb-2 pt-5">
+      <Skeleton className="h-3 w-20 rounded-xs" />
+    </View>
+  );
+}

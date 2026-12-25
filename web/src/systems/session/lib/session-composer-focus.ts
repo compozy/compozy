@@ -95,6 +95,7 @@ const FOCUS_OWNER_SELECTOR = [
   '[aria-modal="true"]',
   '[role="menu"]',
   '[role="listbox"]',
+  '[role="separator"]',
 ].join(", ");
 const OS_WINDOW_SELECTOR = '[data-slot="os-window-surface"]';
 const COMPOSER_SURFACE_SELECTOR = '[data-testid="composer-shell"]';

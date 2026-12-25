@@ -1,0 +1,5 @@
+{
+    "title": "Primeiros passos",
+    "icon": "Rocket",
+    "pages": ["installation", "desktop-app", "quick-start", "first-agent", "web-ui"]
+}

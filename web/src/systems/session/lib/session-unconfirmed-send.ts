@@ -1,6 +1,6 @@
 import { SessionApiError } from "../adapters/session-api-errors";
 import type { SessionPromptRuntimeSnapshot } from "../contexts/session-prompt-runtime-context-value";
-import type { SessionPromptAttachment } from "../types";
+import type { SessionPromptAttachment, SessionPromptRequest } from "../types";
 import type { SessionSendAction } from "./session-busy-input";
 
 /** The send identity the daemon admits exactly once (invariant 8). */
@@ -12,6 +12,7 @@ export interface SessionSendIdentity {
 /** Everything a busy send carried, kept so a replay reproduces it byte for byte. */
 export interface SessionSendEnvelope {
   action: SessionSendAction;
+  browserAnnotations?: SessionPromptRequest["browser_annotations"];
   attachments: SessionPromptAttachment[];
   expectedTurnId: string | null;
   identity: SessionSendIdentity;

@@ -13,6 +13,17 @@ var (
 	ErrSessionAnnotationConflict = errors.New("store: session annotation conflict")
 )
 
+// SessionAnnotationKindLead marks the session that coordinates an extension-owned group.
+const SessionAnnotationKindLead = "lead"
+
+// The outcomes that a lead can show after its group ends. Finished means that the group reported no outcome.
+const (
+	SessionAnnotationOutcomeDelivered = "delivered"
+	SessionAnnotationOutcomePartly    = "partly"
+	SessionAnnotationOutcomeCancelled = "cancelled" //nolint:misspell // Wire and stored value.
+	SessionAnnotationOutcomeFinished  = "finished"
+)
+
 // SessionAnnotation identifies one extension-owned session group and member.
 type SessionAnnotation struct {
 	Namespace string
@@ -20,6 +31,13 @@ type SessionAnnotation struct {
 	Kind      string
 	Name      string
 	Fold      bool
+	Outcome   string // Empty while the group runs. Only a lead has an outcome.
+	Left      int    // Open items that the group left for the operator. Only a lead has them.
+}
+
+// Subordinate reports whether an extension group's lead coordinates this session.
+func (a *SessionAnnotation) Subordinate() bool {
+	return a != nil && a.Kind != SessionAnnotationKindLead
 }
 
 func (a *SessionAnnotation) Validate() error {
@@ -30,7 +48,22 @@ func (a *SessionAnnotation) Validate() error {
 		!validAnnotationText(a.Key, 64) || !validAnnotationText(a.Kind, 32) || !validAnnotationText(a.Name, 64) {
 		return ErrSessionAnnotationInvalid
 	}
-	return nil
+	if a.Subordinate() && (a.Outcome != "" || a.Left != 0) {
+		return fmt.Errorf("%w: outcome and left are valid only on kind %q",
+			ErrSessionAnnotationInvalid, SessionAnnotationKindLead)
+	}
+	if a.Left < 0 {
+		return fmt.Errorf("%w: left must not be negative", ErrSessionAnnotationInvalid)
+	}
+	switch a.Outcome {
+	case "", SessionAnnotationOutcomeDelivered, SessionAnnotationOutcomePartly,
+		SessionAnnotationOutcomeCancelled, SessionAnnotationOutcomeFinished:
+		return nil
+	default:
+		return fmt.Errorf("%w: outcome must be %s, %s, %s or %s", ErrSessionAnnotationInvalid,
+			SessionAnnotationOutcomeDelivered, SessionAnnotationOutcomePartly,
+			SessionAnnotationOutcomeCancelled, SessionAnnotationOutcomeFinished)
+	}
 }
 
 func validAnnotationText(value string, limit int) bool {

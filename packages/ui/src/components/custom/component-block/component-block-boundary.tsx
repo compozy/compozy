@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/ui_content";
 import { Component, type ReactNode } from "react";
 
 import { TriangleAlert } from "../../../icons";
@@ -13,6 +15,11 @@ interface Props {
 interface State {
   failed: boolean;
   resetKey: unknown;
+}
+
+function FailureLabel() {
+  const locale = useLocale();
+  return m.ui_content_could_not_show_this_component({}, { locale });
 }
 
 export class ComponentBlockBoundary extends Component<Props, State> {
@@ -36,7 +43,7 @@ export class ComponentBlockBoundary extends Component<Props, State> {
           icon={<TriangleAlert aria-hidden="true" />}
           tone="warning"
         >
-          Could not show this component.
+          <FailureLabel />
         </Marker>
       )
     );

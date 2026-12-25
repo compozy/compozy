@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -71,7 +74,7 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 				answer.Body.String(),
 			)
 		}
-		var answerPayload contract.ClarificationAnswerPayload
+		var answerPayload contract.ClarifyAnswer
 		if err := json.Unmarshal(answer.Body.Bytes(), &answerPayload); err != nil {
 			t.Fatalf("decode answer response error = %v", err)
 		}
@@ -114,6 +117,61 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 		})
 	}
 
+	t.Run("Should always serialize the multiple mode and truncation count", func(t *testing.T) {
+		t.Parallel()
+
+		broker := &clarifyBrokerStub{multiple: true, truncated: 2}
+		response := performClarifyCoreRequest(
+			t,
+			newClarifyCoreRouter(broker),
+			http.MethodGet,
+			"/api/workspaces/ws-one/sessions/session-one/clarifications",
+			nil,
+		)
+		if response.Code != http.StatusOK {
+			t.Fatalf("list status = %d, want 200", response.Code)
+		}
+		var payload struct {
+			Clarifications []map[string]any `json:"clarifications"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		entry := payload.Clarifications[0]
+		if multiple, ok := entry["multiple"].(bool); !ok || !multiple {
+			t.Fatalf("multiple = %#v, want an always-present true", entry["multiple"])
+		}
+		if truncated, ok := entry["truncated_choices"].(float64); !ok || truncated != 2 {
+			t.Fatalf("truncated_choices = %#v, want 2", entry["truncated_choices"])
+		}
+	})
+
+	t.Run("Should accept and return a choice set", func(t *testing.T) {
+		t.Parallel()
+
+		broker := &clarifyBrokerStub{multiple: true}
+		response := performClarifyCoreRequest(
+			t,
+			newClarifyCoreRouter(broker),
+			http.MethodPost,
+			"/api/workspaces/ws-one/sessions/session-one/clarifications/request-one/answer",
+			[]byte(`{"choice_indices":[1,0]}`),
+		)
+		if response.Code != http.StatusOK {
+			t.Fatalf("answer status = %d, want 200; body=%s", response.Code, response.Body.String())
+		}
+		if !slices.Equal(broker.answerRequest.ChoiceIndices, []int{1, 0}) {
+			t.Fatalf("Answer() request = %#v, want the marked set", broker.answerRequest)
+		}
+		var payload contract.ClarifyAnswer
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode answer response error = %v", err)
+		}
+		if !slices.Equal(payload.ChoiceIndices, []int{1, 0}) {
+			t.Fatalf("answer payload = %#v, want the marked set", payload)
+		}
+	})
+
 	t.Run("Should reject a foreign workspace before consulting the broker", func(t *testing.T) {
 		t.Parallel()
 
@@ -138,6 +196,63 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 			t.Fatalf("Pending() calls = %d, want 0", broker.pendingCalls)
 		}
 	})
+
+	t.Run("Should list and answer a User-scope session with the User scope", func(t *testing.T) {
+		t.Parallel()
+
+		broker := &clarifyBrokerStub{}
+		engine := newClarifyCoreRouter(broker)
+		list := performClarifyCoreRequest(
+			t, engine, http.MethodGet, "/api/workspaces/@user/sessions/session-user/clarifications", nil,
+		)
+		if list.Code != http.StatusOK {
+			t.Fatalf("list status = %d, want %d; body=%s", list.Code, http.StatusOK, list.Body.String())
+		}
+		answer := performClarifyCoreRequest(
+			t,
+			engine,
+			http.MethodPost,
+			"/api/workspaces/@user/sessions/session-user/clarifications/request-one/answer",
+			[]byte(`{"choice_index":0}`),
+		)
+		if answer.Code != http.StatusOK {
+			t.Fatalf("answer status = %d, want %d; body=%s", answer.Code, http.StatusOK, answer.Body.String())
+		}
+		want := toolspkg.Scope{SessionID: "session-user", AgentName: "coder", Operator: true}
+		if broker.pendingScope != want || broker.answerScope != want {
+			t.Fatalf("broker scopes = %#v / %#v, want User scope %#v", broker.pendingScope, broker.answerScope, want)
+		}
+	})
+
+	for _, path := range []string{
+		"/api/workspaces/ws-one/sessions/session-user/clarifications",
+		"/api/workspaces/@user/sessions/session-one/clarifications",
+	} {
+		t.Run("Should reject a cross-scope route "+path, func(t *testing.T) {
+			t.Parallel()
+
+			broker := &clarifyBrokerStub{}
+			engine := newClarifyCoreRouter(broker)
+			for _, request := range []struct {
+				method string
+				path   string
+				body   []byte
+			}{
+				{method: http.MethodGet, path: path},
+				{method: http.MethodPost, path: path + "/request-one/answer", body: []byte(`{"choice_index":0}`)},
+			} {
+				response := performClarifyCoreRequest(t, engine, request.method, request.path, request.body)
+				if response.Code != http.StatusNotFound {
+					t.Fatalf("%s %s status = %d, want %d; body=%s",
+						request.method, request.path, response.Code, http.StatusNotFound, response.Body.String())
+				}
+				assertClarifyErrorContains(t, response, errWorkspaceScopedResourceNotFound.Error())
+			}
+			if broker.pendingCalls != 0 || broker.requestID != "" {
+				t.Fatalf("broker consulted across scopes: pending=%d answer=%q", broker.pendingCalls, broker.requestID)
+			}
+		})
+	}
 
 	t.Run("Should reject unknown and ambiguous answer fields", func(t *testing.T) {
 		t.Parallel()
@@ -243,6 +358,9 @@ func newClarifyCoreRouter(broker *clarifyBrokerStub) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	manager := sessionManagerStub{
 		status: func(_ context.Context, id string) (*session.Info, error) {
+			if id == "session-user" {
+				return &session.Info{ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder"}, nil
+			}
 			return &session.Info{ID: id, WorkspaceID: "ws-one", AgentName: "coder"}, nil
 		},
 	}
@@ -289,7 +407,10 @@ func performClarifyCoreRequest(
 }
 
 type clarifyBrokerStub struct {
+	question      toolspkg.ClarifyQuestion
 	choicesOnly   bool
+	multiple      bool
+	truncated     int
 	pendingCalls  int
 	pendingScope  toolspkg.Scope
 	answerScope   toolspkg.Scope
@@ -318,14 +439,16 @@ func (s *clarifyBrokerStub) Pending(
 	}
 	now := time.Now().UTC()
 	return []toolspkg.ClarifyPending{{
-		RequestID:   "request-one",
-		WorkspaceID: "ws-one",
-		SessionID:   "session-one",
-		AgentName:   "coder",
-		Question:    "Continue?",
-		ChoicesOnly: s.choicesOnly,
-		AskedAt:     now,
-		Deadline:    now.Add(time.Minute),
+		RequestID:        "request-one",
+		WorkspaceID:      "ws-one",
+		SessionID:        "session-one",
+		AgentName:        "coder",
+		Question:         "Continue?",
+		ChoicesOnly:      s.choicesOnly,
+		Multiple:         s.multiple,
+		TruncatedChoices: s.truncated,
+		AskedAt:          now,
+		Deadline:         now.Add(time.Minute),
 	}}, nil
 }
 
@@ -341,11 +464,138 @@ func (s *clarifyBrokerStub) Answer(
 	if s.answerErr != nil {
 		return toolspkg.ClarifyAnswerResult{}, s.answerErr
 	}
-	answer, err := request.Normalize(toolspkg.ClarifyQuestion{Question: "Continue?", Choices: []string{"Yes"}})
+	question := s.question
+	if question.Question == "" && len(question.Questions) == 0 {
+		question = toolspkg.ClarifyQuestion{Question: "Continue?", Choices: []string{"Yes", "No"}}
+	}
+	if s.multiple {
+		question.Multiple = true
+	}
+	answer, err := request.Normalize(question)
 	return toolspkg.ClarifyAnswerResult{
 		ClarifyAnswer:  answer,
 		Outcome:        "answered",
 		RequestID:      requestID,
-		ResolvedAnswer: "Yes",
+		ResolvedAnswer: answer.Resolution(toolspkg.ClarifyQuestion{Choices: []string{"Yes", "No"}}),
 	}, err
+}
+
+func TestQuestionnaireCoreAnswerBoundary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, workspace, body string
+		status                int
+	}{
+		{"Should preserve ordered answers", "ws-one", `{"answers":[{"choice_index":0},{"text":"second"}]}`, 200},
+		{"Should cancel questionnaire", "ws-one", `{"cancel":true}`, 200},
+		{"Should reject foreign batch", "ws-foreign", `{"answers":[{"text":"x"},{"text":"y"}]}`, 404},
+		{"Should reject foreign cancellation", "ws-foreign", `{"cancel":true}`, 404},
+		{"Should reject partial answers", "ws-one", `{"answers":[{"text":"x"}]}`, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			broker := &clarifyBrokerStub{
+				question: toolspkg.ClarifyQuestion{
+					Questions: []toolspkg.ClarifyItem{
+						{Question: "First", Choices: []string{"yes"}},
+						{Question: "Second"},
+					},
+				},
+			}
+			response := performClarifyCoreRequest(
+				t,
+				newClarifyCoreRouter(broker),
+				http.MethodPost,
+				"/api/workspaces/"+tc.workspace+"/sessions/session-one/clarifications/request-one/answer",
+				[]byte(tc.body),
+			)
+			if response.Code != tc.status {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if tc.workspace != "ws-one" {
+				assertClarifyErrorContains(t, response, errWorkspaceScopedResourceNotFound.Error())
+				if broker.requestID != "" {
+					t.Fatal("foreign request reached broker")
+				}
+				return
+			}
+			if tc.status == http.StatusBadRequest {
+				assertClarifyErrorContains(t, response, toolspkg.ErrClarifyInvalid.Error(), "exactly one answer")
+				return
+			}
+			if !broker.answerRequest.Cancel {
+				a := broker.answerRequest.Answers
+				if len(a) != 2 || a[0].ChoiceIndex == nil || *a[0].ChoiceIndex != 0 || a[1].Text != "second" {
+					t.Fatalf("answers reordered: %#v", a)
+				}
+			}
+		})
+	}
+}
+
+func TestQuestionnaireRejectsIncompleteAgentAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, body string }{
+		{"Should reject cancellation with incomplete agent credentials", `{"cancel":true}`},
+		{"Should reject a batch with incomplete agent credentials", `{"answers":[{"text":"one"},{"text":"two"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			broker := &clarifyBrokerStub{}
+			router := newClarifyCoreRouter(broker)
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/workspaces/ws-one/sessions/session-one/clarifications/request-one/answer",
+				strings.NewReader(tc.body),
+			)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set(agentidentity.HeaderAgent, "coder")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized || broker.requestID != "" {
+				t.Fatalf(
+					"unauthorized request: status=%d broker=%q body=%s",
+					response.Code,
+					broker.requestID,
+					response.Body.String(),
+				)
+			}
+			assertClarifyErrorContains(t, response, agentidentity.EnvSessionID+" is required for agent commands")
+		})
+	}
+}
+
+func TestQuestionnairePendingMetadataMapping(t *testing.T) {
+	t.Parallel()
+	t.Run("Should map the mode and question metadata into the pending response", func(t *testing.T) {
+		t.Parallel()
+		recommended := 0
+		question := toolspkg.ClarifyItem{
+			Question:           "First",
+			Description:        "Details",
+			Choices:            []string{"yes"},
+			ChoicesOnly:        true,
+			Recommended:        &recommended,
+			ChoiceDescriptions: []string{"Proceed"},
+		}
+		pending := toolspkg.ClarifyPending{
+			RequestID:          "r",
+			SessionID:          "s",
+			Question:           "First",
+			Mode:               toolspkg.ClarifyModeNonblocking,
+			Description:        "Details",
+			Recommended:        &recommended,
+			ChoiceDescriptions: []string{"Proceed"},
+			Questions:          []toolspkg.ClarifyItem{question},
+		}
+		payload := contract.ClarificationPendingPayloadFromDomain(pending)
+		if payload.Mode != pending.Mode || payload.Description != pending.Description || payload.Recommended == nil ||
+			*payload.Recommended != 0 ||
+			len(payload.Questions) != 1 ||
+			payload.Questions[0].Description != "Details" ||
+			payload.ChoiceDescriptions[0] != "Proceed" {
+			t.Fatalf("pending metadata lost: %#v", payload)
+		}
+	})
 }

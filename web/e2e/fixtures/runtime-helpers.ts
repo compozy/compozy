@@ -15,6 +15,8 @@ interface RuntimeModeLaunch {
 export type RuntimeMode = RuntimeModeAttach | RuntimeModeLaunch;
 
 export interface RuntimeConfigInput {
+  /** The Chromium that renders the pages of Browser tabs. Without a path, CompozyOS manages it. */
+  chromium?: { executablePath?: string; sandbox: boolean };
   extensionsAllowUnverified?: boolean;
   extensionsGitHubBaseURL?: string;
   host: string;
@@ -87,6 +89,16 @@ export function renderRuntimeConfig(input: RuntimeConfigInput): string {
     "[mcp.oauth]",
     `redirect_uri = ${tomlString(`http://127.0.0.1:${input.port}/api/mcp/oauth/callback`)}`,
     "",
+    ...(input.chromium === undefined
+      ? []
+      : [
+          "[browser]",
+          ...(input.chromium.executablePath === undefined
+            ? []
+            : [`executable_path = ${tomlString(input.chromium.executablePath)}`]),
+          `sandbox = ${input.chromium.sandbox ? "true" : "false"}`,
+          "",
+        ]),
     ...(input.modelsDevEnabled === undefined
       ? []
       : [

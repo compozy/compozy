@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { createElement, useEffect, useRef } from "react";
 import { useReducedMotionConfig } from "motion/react";
@@ -191,6 +193,8 @@ export function LoopRunDag({
   className,
   ...props
 }: LoopRunDagProps) {
+  const locale = useLocale();
+
   const reduced = useReducedMotionConfig() === true;
   const laneRef = useRef<HTMLDivElement>(null);
 
@@ -212,14 +216,17 @@ export function LoopRunDag({
       return (
         <Empty
           data-testid="loop-dag-error"
-          description="This run's shape could not be read. The run itself is unaffected."
-          title="Graph unavailable"
+          description={m.loops_this_runs_shape_could_not_be_read_the({}, { locale })}
+          title={m.loops_graph_unavailable({}, { locale })}
         />
       );
     }
     if (read?.isLoading) {
       return (
-        <SkeletonRegion data-testid="loop-dag-loading" label="Loading graph">
+        <SkeletonRegion
+          data-testid="loop-dag-loading"
+          label={m.loops_loading_graph({}, { locale })}
+        >
           <LoopRunDagSkeleton />
         </SkeletonRegion>
       );
@@ -231,8 +238,8 @@ export function LoopRunDag({
         // every step: the roster read is paged and can stop at its budget with
         // a continuation still open. Promising completeness here would have the
         // fallback contradict the truncation note the register prints.
-        description="This run's definition could not be read, so its shape cannot be drawn. The Nodes lane still lists the steps read so far."
-        title="No readable graph"
+        description={m.loops_this_runs_definition_could_not_be_read_so({}, { locale })}
+        title={m.loops_no_readable_graph({}, { locale })}
       />
     );
   }

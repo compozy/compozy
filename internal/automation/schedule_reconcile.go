@@ -16,6 +16,9 @@ func (s *Scheduler) reconcileSchedulerState(
 	plan schedulePlan,
 ) (SchedulerState, error) {
 	now := s.now()
+	if isJobExpired(job, now) {
+		return SchedulerState{JobID: job.ID}, expireJob(ctx, s.store, job, now)
+	}
 	defaultPolicy, err := s.defaultCatchUpPolicy(ctx, job)
 	if err != nil {
 		return SchedulerState{}, err
@@ -37,12 +40,9 @@ func (s *Scheduler) reconcileSchedulerState(
 	}
 	if loadErr == nil {
 		state = s.mergeSchedulerState(existing, job, plan, now, defaultPolicy)
-		// A deferred job returns below without another save, so a refreshed policy persists here too.
-		if state.ScheduleHash != existing.ScheduleHash || state.CatchUpPolicy != existing.CatchUpPolicy {
-			state, err = s.store.SaveSchedulerState(ctx, state)
-			if err != nil {
-				return SchedulerState{}, err
-			}
+		state, err = s.saveRefreshedPolicy(ctx, existing, state)
+		if err != nil {
+			return SchedulerState{}, err
 		}
 	}
 
@@ -50,8 +50,10 @@ func (s *Scheduler) reconcileSchedulerState(
 		return state, nil
 	}
 	if !plan.register {
-		state = unregisteredSchedulerState(state, signedOut, now)
-		return s.store.SaveSchedulerState(ctx, state)
+		held := heldOneTimeFire(state, signedOut)
+		if held || loadErr != nil || !keepsOneTimeFire(existing, state) {
+			return s.store.SaveSchedulerState(ctx, unregisteredSchedulerState(state, held, now))
+		}
 	}
 	if state.NextRunAt == nil || state.NextRunAt.IsZero() {
 		state.NextRunAt = new(plan.nextRun)
@@ -64,9 +66,36 @@ func (s *Scheduler) reconcileSchedulerState(
 	return s.store.SaveSchedulerState(ctx, state)
 }
 
-func unregisteredSchedulerState(state SchedulerState, signedOut bool, now time.Time) SchedulerState {
-	if state.NextRunAt != nil && !state.NextRunAt.IsZero() && (state.HeldForSignIn || signedOut) {
+// saveRefreshedPolicy saves a changed schedule or policy, because a deferred job has no later save.
+func (s *Scheduler) saveRefreshedPolicy(
+	ctx context.Context,
+	existing SchedulerState,
+	state SchedulerState,
+) (SchedulerState, error) {
+	if state.ScheduleHash == existing.ScheduleHash && state.CatchUpPolicy == existing.CatchUpPolicy {
+		return state, nil
+	}
+	return s.store.SaveSchedulerState(ctx, state)
+}
+
+func heldOneTimeFire(state SchedulerState, signedOut bool) bool {
+	return cloneTimePointer(state.NextRunAt) != nil && (state.HeldForSignIn || signedOut)
+}
+
+// keepsOneTimeFire reports whether the past time of a one-time job is a fire that the scheduler
+// accepted earlier. Such a fire runs in its grace time or leaves a missed run.
+func keepsOneTimeFire(saved SchedulerState, current SchedulerState) bool {
+	savedAt, currentAt := cloneTimePointer(saved.NextRunAt), cloneTimePointer(current.NextRunAt)
+	return savedAt != nil && currentAt != nil && savedAt.Equal(*currentAt)
+}
+
+func unregisteredSchedulerState(state SchedulerState, held bool, now time.Time) SchedulerState {
+	if held {
 		state.HeldForSignIn = true
+		return state
+	}
+	if cloneTimePointer(state.NextRunAt) == nil {
+		// The only fire of this job already ran or was recorded as missed.
 		return state
 	}
 	state.NextRunAt = nil

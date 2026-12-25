@@ -108,7 +108,10 @@ func (r *sessionMCPReadModel) listSessionMCP(
 			item := &collection.MCPServers[index]
 			name := cmp.Or(item.RuntimeName, row.Name)
 			code, reason := provider.CatalogDiscoveryStatus(ctx, scope, name)
-			if isSessionMCPOAuthCapable(item) && isMCPDiscoveryAuthRequired(code) {
+			if code != "" {
+				row.FailureClass = mcpFailureClass(code, item.Transport)
+			}
+			if isSessionMCPOAuthCapable(item) && code.RequiresMCPAuthentication() {
 				row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
 				continue
 			}
@@ -160,12 +163,22 @@ func composeSessionMCP(
 		),
 		LastReload:     runtime.LastReload,
 		PendingReload:  runtime.Pending,
-		CompozyServers: []session.MCPServerRow{},
-		RuntimeServers: session.RuntimeMCP{RuntimeMCP: runtime.Mode, Servers: []session.RuntimeMCPRow{}},
+		CompozyServers: make([]session.MCPServerRow, 0, len(items)),
+		RuntimeServers: session.RuntimeMCP{
+			RuntimeMCP: runtime.Mode,
+			Servers:    make([]session.RuntimeMCPRow, 0, len(runtime.Inventory.Servers)),
+		},
+	}
+	var allowedSet map[string]struct{}
+	if len(allowed) > 2 {
+		allowedSet = make(map[string]struct{}, len(allowed))
+		for _, name := range allowed {
+			allowedSet[name] = struct{}{}
+		}
 	}
 	for i := range items {
 		item := &items[i]
-		row := sessionMCPRow(item, allowed, catalog, runtime)
+		row := sessionMCPRow(item, allowed, allowedSet, catalog, runtime)
 		result.CompozyServers = append(result.CompozyServers, row)
 		switch row.State {
 		case "ready", "applies_next_message":
@@ -219,6 +232,7 @@ func runtimeMCPRowState(server *runtimemcp.Server, offInCompozy bool) string {
 func sessionMCPRow(
 	item *settingspkg.MCPServerItem,
 	allowed []string,
+	allowedSet map[string]struct{},
 	catalog toolspkg.SessionMCPCatalog,
 	runtime session.MCPRuntimeSnapshot,
 ) session.MCPServerRow {
@@ -254,20 +268,61 @@ func sessionMCPRow(
 	if item.AuthStatus != nil && item.AuthStatus.Status != "" {
 		_, authBlocked = runtimeStateFromMCPAuthStatus(*item.AuthStatus)
 	}
+	serverAllowed := false
+	if allowedSet != nil {
+		_, serverAllowed = allowedSet[item.Name]
+	} else {
+		serverAllowed = slices.Contains(allowed, item.Name)
+	}
 	switch {
 	case item.Approval.State == mcpApprovalWaiting:
 		row.State, row.Reason = mcpWaitingApproval, "Project server waiting for approval"
 		setSessionMCPPreview(&row, item)
-	case !slices.Contains(allowed, item.Name):
+	case !serverAllowed:
 		row.State, row.Reason = "not_available", "Limited by the parent session"
 	case authBlocked:
+		row.FailureClass = mcpFailureAuth
 		row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
 	case row.CallableCount == 0:
 		row.State, row.Reason = hookAgentEventsFailedKey, "No callable tools available"
+		if item.RuntimeStatus != nil {
+			row.FailureClass = item.RuntimeStatus.FailureClass
+		}
 	case runtime.Pending && (runtime.PendingServers[name] || runtime.BoundServers[name] != row.CallableCount):
 		row.State = "applies_next_message"
 	}
 	return row
+}
+
+const (
+	mcpFailureAuth             = "auth"
+	mcpFailureTransport        = "transport"
+	mcpFailureTimeout          = "timeout"
+	mcpFailureCommand          = "command"
+	mcpFailureSchema           = "schema"
+	mcpFailureResponseTooLarge = "response_too_large"
+)
+
+// Classify only structured reasons. A server controls the text in a diagnostic.
+func mcpFailureClass(reason toolspkg.ReasonCode, transport compozyconfig.MCPServerTransport) string {
+	if reason.RequiresMCPAuthentication() || reason == toolspkg.ReasonMCPAuthUnconfigured {
+		return mcpFailureAuth
+	}
+	switch reason {
+	case toolspkg.ReasonSchemaInvalid:
+		return mcpFailureSchema
+	case toolspkg.ReasonResultBudgetExceeded:
+		return mcpFailureResponseTooLarge
+	case toolspkg.ReasonCallTimedOut:
+		return mcpFailureTimeout
+	case toolspkg.ReasonMCPUnreachable, toolspkg.ReasonDependencyMissing:
+		if transport == compozyconfig.MCPServerTransportStdio {
+			return mcpFailureCommand
+		}
+		return mcpFailureTransport
+	default:
+		return ""
+	}
 }
 
 func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
@@ -277,22 +332,18 @@ func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
 	return item.Transport == "" || item.Transport == compozyconfig.MCPServerTransportHTTP
 }
 
-func isMCPDiscoveryAuthRequired(reason toolspkg.ReasonCode) bool {
-	switch reason {
-	case toolspkg.ReasonMCPAuthRequired,
-		toolspkg.ReasonMCPAuthExpired,
-		toolspkg.ReasonMCPAuthInvalid,
-		toolspkg.ReasonMCPAuthRefreshFailed:
-		return true
-	default:
-		return false
-	}
-}
-
 func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServerItem) {
 	row.Command = diagnosticspkg.Redact(item.Command)
 	row.Args = redact.Args(item.Args)
 	row.Source.Path = diagnosticspkg.Redact(item.DefinitionSource)
+	if launch := item.Launch; launch != nil {
+		row.Launch = &session.MCPServerLaunch{
+			Folder:      diagnosticspkg.Redact(launch.Folder),
+			FolderError: diagnosticspkg.Redact(launch.FolderError),
+			Home:        string(launch.Home),
+			HomeFolder:  diagnosticspkg.Redact(launch.HomeFolder),
+		}
+	}
 	if endpoint, err := url.Parse(item.URL); err == nil {
 		endpoint.User = nil
 		query := endpoint.Query()

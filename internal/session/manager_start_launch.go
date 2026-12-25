@@ -3,10 +3,10 @@ package session
 import (
 	"context"
 	"fmt"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
@@ -24,7 +24,7 @@ func (m *Manager) prepareSessionLaunch(
 	runtime *sessionStartRuntime,
 	run *sessionStartRun,
 ) (acp.StartOpts, error) {
-	startOpts, err := m.sessionStartOpts(spec, session, runtime.agent, runtime.mcpServers)
+	startOpts, err := m.sessionStartOpts(ctx, spec, session, runtime.agent, runtime.mcpServers)
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session runtime adapter failed", err)
 	}
@@ -127,11 +127,20 @@ func (m *Manager) prepareHostedMCPStartup(
 	runtime *sessionStartRuntime,
 	startOpts acp.StartOpts,
 ) acp.StartOpts {
-	const failedOutcome = string(BadgeFailed)
-	// Only the Claude bridge is verified to consume list_changed. Other hosts
-	// reload at the turn boundary, using the effective post-hook command.
-	reloadTools := !providerexec.IsClaudeAgentBridge(startOpts.Command)
+	claude := providerexec.IsClaudeAgentBridge(startOpts.Command)
+	if claude && m.hostedMCP != nil && len(runtime.mcpServers) > 0 {
+		startOpts.ProviderConfig = claudeHostedProvider(startOpts.ProviderConfig, goruntime.GOOS)
+	}
+	// Only Claude over stdio is verified to consume list_changed. Other
+	// transports reload at the turn boundary when the tool digest changes.
+	reloadTools := !claude || (startOpts.ProviderConfig != nil && startOpts.ProviderConfig.SessionMCPOverHTTP())
+	pi := runtime.agent.Harness == compozyconfig.ProviderHarnessPiACP
+	required := claude || providerexec.IsCodexAgentBridge(startOpts.Command)
+	gated := !pi && m.hostedMCP != nil && len(startOpts.MCPServers) > 0 &&
+		(required || connectsToolsAtStart(startOpts.ProviderName))
 	session.mu.Lock()
+	// The bridge of Pi reports its own tools.
+	session.startReportsHostedTools = pi || gated
 	session.hostedMCPRequiresReload = m.hostedMCP != nil && len(runtime.mcpServers) > 0 && reloadTools
 	session.hostedMCPDigest = ""
 	session.directMCPDigest = ""
@@ -139,9 +148,11 @@ func (m *Manager) prepareHostedMCPStartup(
 		session.directMCPDigest = directMCPDigest(runtime.mcpServers)
 	}
 	session.mu.Unlock()
-	if runtime.agent.Harness != compozyconfig.ProviderHarnessPiACP && m.hostedMCP != nil &&
-		len(startOpts.MCPServers) > 0 &&
-		(providerexec.IsClaudeAgentBridge(startOpts.Command) || providerexec.IsCodexAgentBridge(startOpts.Command)) {
+	if gated {
+		gate := hostedMCPGate{
+			required: required, reloadTools: reloadTools,
+			agentName: startOpts.AgentName, provider: startOpts.ProviderName, command: startOpts.Command,
+		}
 		prompt, manifest := startOpts.SystemPrompt, startOpts.StartupManifest
 		finalize := startOpts.FinalizeStartup
 		startOpts.FinalizeStartup = func(ctx context.Context) (string, acp.StartupManifest, error) {
@@ -152,25 +163,30 @@ func (m *Manager) prepareHostedMCPStartup(
 					return prompt, manifest, err
 				}
 			}
-			started := time.Now()
-			var err error
-			if reloadTools {
-				err = m.captureHostedMCPDigest(ctx, session)
-			} else {
-				err = m.hostedMCP.WaitForBind(ctx, session.ID)
-			}
-			outcome := "succeeded"
-			if err != nil {
-				outcome = failedOutcome
-				m.hostedMCP.CancelLaunch(session.ID)
-			}
-			m.sessionLogger(session).
-				Info("acp.start.stage", "stage", "mcp_bind", "outcome", outcome, "duration_ms", time.Since(started).Milliseconds())
-			return prompt, manifest, err
+			return prompt, manifest, m.awaitHostedMCPBind(ctx, session, gate)
 		}
 	}
 
 	return startOpts
+}
+
+// On Windows, launch the hosted child directly so its bind does not depend
+// on Claude Code spawning a second stdio process. The authenticated bridge
+// completes the bind and initial tool projection before session/new.
+func claudeHostedProvider(provider *compozyconfig.ProviderConfig, goos string) *compozyconfig.ProviderConfig {
+	if goos != providerOSWindows || provider == nil || provider.SessionMCPTransport != "" ||
+		provider.EffectiveHarness() != compozyconfig.ProviderHarnessACP {
+		return provider
+	}
+	config := *provider
+	config.SessionMCPTransport = compozyconfig.MCPServerTransportHTTP
+	return &config
+}
+
+func usesHostedCatalog(provider, command string, triage bool) bool {
+	name := compozyconfig.CanonicalProviderName(provider)
+	return triage || name == "agy" || name == runtimeProviderCodex ||
+		compozyconfig.IsNativeAgyACPCommand(command) || providerexec.IsCodexAgentBridge(command)
 }
 
 func (m *Manager) hostedMCPBudgetedServers(
@@ -180,9 +196,12 @@ func (m *Manager) hostedMCPBudgetedServers(
 		return opts.MCPServers
 	}
 	isClaude := providerexec.IsClaudeAgentBridge(opts.Command)
-	isAgy := compozyconfig.CanonicalProviderName(opts.ProviderName) == "agy" ||
-		compozyconfig.IsNativeAgyACPCommand(opts.Command)
-	if !isAgy && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
+	catalog := usesHostedCatalog(
+		opts.ProviderName,
+		opts.Command,
+		opts.ExecutionPolicyValue() == acp.ExecutionPolicyTriage,
+	)
+	if !catalog && (!isClaude || m.hostedMCPToolListThreshold <= 0) {
 		return opts.MCPServers
 	}
 	index := slices.IndexFunc(opts.MCPServers, func(server compozyconfig.MCPServer) bool {
@@ -193,11 +212,10 @@ func (m *Manager) hostedMCPBudgetedServers(
 	}
 	servers := slices.Clone(opts.MCPServers)
 	args := slices.Clone(servers[index].Args)
-	if m.hostedMCPToolListThreshold > 0 {
+	if catalog {
+		args = append(args, toolmeta.HostedCatalogFlag)
+	} else {
 		args = append(args, toolmeta.HostedToolListThresholdFlag, strconv.Itoa(m.hostedMCPToolListThreshold))
-	}
-	if isAgy {
-		args = append(args, toolmeta.HostedDeferBuiltinsFlag)
 	}
 	servers[index].Args = args
 	return servers

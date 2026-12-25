@@ -1,11 +1,11 @@
 ---
 id: MS-web-stays-on-placement
 area: MS
-title: Always-on agents sit as avatars above sessions and in Kanban headers
+title: Always-on agents render inline in the Session List and Sessions Kanban Board
 persona: Dora
 journey: J-31
-expected: With no instance there is no row and no empty space. Global instances sit in a row labeled Global above all projects and nowhere else: the User group, which shares Global's scope, shows no avatar row or collapsed signal for them; each project's instances sit under its name, and in its Kanban lane header. Anyone needing the operator is ordered first and shows the Needs you triangle. A click opens the main session, created again if it was lost, and while that agent's main session, or a side chat, child or subagent under it, is open, its avatar shows the selected background (clearly distinct from hover) and the row is marked current; when that agent sits in `+N`, the `+N` trigger takes the selected background and the agent's entry in the panel is marked. Hover or focus opens a card with what it's doing, last and next check, Open conversation and Pause or Resume. The context menu offers Pause or Resume with the pause reason, Open agent, Check-ins and Archive; Resume is disabled when the definition is gone. More agents than fit move into `+N`, a searchable panel grouped by state. A collapsed project shows who needs you by face. Main sessions leave session rows, cards and counts. Sessions they spawn stay ordinary rows and cards; the card carries a creator badge, while the row leaves it to the session itself (#1191). A project with only an agent still gets its group. A project's `+` offers New session, New folder and Add always-on agent; Add opens a picker of always-on agents not yet there, with Create new opening New agent on Always-on with that project chosen. The list toolbar's `+` offers Add always-on agent in every grouping: with one scope it adds there; when the list spans several projects it first asks where the agent lives (Global or a project), with the focused or last-used project preselected. At the limit the rows and Create new are blocked and the popover shows it. Flat mode shows one row: Global first, then the focused project's. The dock's Home app reads Dashboard.
-entry_points: web Sessions window (list and Kanban); project `+`; list toolbar `+`; avatar row; avatar context menu
+expected: Always-on agent main sessions participate inline in the Session List and Sessions Kanban Board alongside regular sessions (zero legacy horizontal avatar strips above the list, under project headers, or in Kanban lane headers). Each always-on row uses the standard session row frame with a vertically centered 24px AgentMark carrying the live status dot, a plain-language status line (such as "2 need you", "1 skill review", "Paused · daily budget", "Checking…", "Next check 08:00", or "Archived · read-only", never raw provider/model at rest; provider, model, budget, and next check live in the hover card), sibling SessionLabelMarks (omitting the active grouping label group when grouped by Label), and catalog-visible child sessions nested beneath it (side chats stay excluded). Active always-on rows offer Pin/Unpin, Labels, folders/order Move, Check now, Preview read, Pause/Resume, New side chat, Open agent settings, Clear conversation, and Archive agent… (confirmation dialog) — never raw Stop, Fork, Move to Later, Archive session, or Delete session. Group by: Project always places User first across local, Separate, and Together views and preserves projects that contain only an always-on agent. The Archive shelf renders archived always-on agents muted/read-only with an inline Restore action (and Restore agent menu verb) calling POST /api/agent-instances/{id}/unarchive and surfacing 409 agent_instance_conflict errors. When an active/paused non-archived instance has no main session in scope, a conditional recovery bar offers Start main session (POST /api/agent-instances/{id}/ensure-main). On the Sessions Kanban Board, always-on agents render as native cards with a stretched underlay button, sibling z-20 SessionLabelMarks (zero nested buttons), scope label, concise status pill, 24px AgentMark, 1-line status body, active watch count, pending attention badge, and compact relative time across both Status and Label columns. The Filter popover includes Type: Always-on (kind=always_on).
+entry_points: web Sessions window (list and Kanban); project `+`; list toolbar `+`; always-on row and context menu; Archive shelf Restore; missing-main recovery bar; Kanban card
 qa_status: pass
 bug_ids: BUG-20261103-resume-all-rate-limited
 fix_status: fixed
@@ -324,3 +324,110 @@ QA impact 2026-11-11 (#1487): the sessions list toggle moved to the start of eve
 QA impact 2026-11-12 (#1616 instance main recovery): an always-on main whose provider thread belongs to another provider account or backend no longer loops on `session/load`. Walk: create an always-on Codex agent, let its main bind, queue an input while it is stopped, change Codex `model_provider`, and wait three maintenance wakes; expect one `load_session_failure` row, one "provider backend changed" notice, the earlier transcript intact, the queued input delivered on the new thread, and no repeated `instance maintenance failed` log lines. Operator recovery: `compozy agent instance clear-main <agent-or-instance-id>` and native `compozy__agent_instance_clear_main` (operator only) keep the instance, session ID, queued inputs and agent memory and replace the main's conversation; an agent session calling the tool gets `forbidden`, a running turn refuses the clear, and an instance without a main is told to run `ensure-main`. Automated owners: `TestInstancePausedRuntimeIntegration` (daemon, real ACP process), `TestResumeReplayFallback` (session), `TestNativeInstanceClearMain` and `TestAgentInstanceCommands`. Not walked; planning flag only.
 
 QA impact 2026-11-23 (#1293 auto-approve, task_07): every place card on the agent profile has an "Auto-approve skills" switch, off by default. Turning it on sends `PATCH /api/agent-instances/<id> {"skill_auto_approve": true}` (only that field) and the switch reads on after the response; the switch is disabled while saving, and a failure shows an error toast and leaves it off. Owner: `agent-profile-home.test.tsx` (switch on, saving). Walk: part of E2E-003, task_09. Not walked.
+
+QA impact 2026-12-18 (`always-on-unified` S6): Retired the legacy horizontal avatar strips (`AlwaysOnRow`, `AlwaysOnListTop`, `AlwaysOnGlobalRow`, `AlwaysOnProjectRow`, `AlwaysOnSignals`, `AlwaysOnCrewPopover`) and removed default `exclude_instance_main: true` from Web list/Kanban shelves. Always-on main sessions now render inline in `SessionListRowView` and `SessionBoardCardView` via `session.instance_summary`, with instance-safe row/card menus, `Archive` shelf `Restore` (`POST /api/agent-instances/{id}/unarchive` + `409 agent_instance_conflict`), conditional missing-main recovery (`POST /api/agent-instances/{id}/ensure-main`), `User` first in `Group by: Project`, and `Type: Always-on` filter. Automated coverage: `UT-010` (`session-list-shelf.test.ts`, `session-menu-tree.test.ts`) and `IT-006` (`session-list.test.tsx`, `sessions-board.test.tsx`). Not walked in a live lab on this slice; flagged for integration QA.
+
+## Always-on placement: Drawer (#2471, S2)
+
+Inline stays the default and renders exactly as above. With two ordinary sessions and two
+always-on agents in one project, open View options → Always-on agents and pick Drawer:
+
+1. The project header shows `[Bot 2 >]` after its session count and before the `+`; the
+   project's rows hold only the ordinary sessions, and its total counts only them.
+2. The drawer starts closed. Give one agent a needs-you request: the closed toggle shows the
+   amber dot and its name reads "Always-on agents, 2, collapsed, 1 needs you". With no request and
+   one agent checking, it shows the green working dot instead. Open an agent's main session or a
+   side chat under it: the closed toggle shows the selected plate with `aria-current="page"`.
+3. Open the drawer: the agents' rows, with their nested children, sit above the project's
+   sessions and folders; the toggle shows no dot and no plate. Reload: it is still open; another
+   project's drawer stays closed. Expand all and Collapse all leave every drawer as it was;
+   collapsing the project group hides the block but keeps the toggle, which then reads collapsed
+   and shows its dot and plate again. Clicking that toggle expands the group and opens the drawer.
+   A new window starts with every drawer closed. When the agents cannot be read, the toggle (or
+   strip) is replaced by "Couldn't load always-on agents" with Retry.
+4. Type search text, set a Type facet, or add a label filter: no toggle renders and matching
+   always-on rows show inline with their hierarchy. Clearing restores the drawer.
+5. Group by None (one project in view): one "Always-on agents" drawer sits at the top of the
+   list. Group by Profile: each profile group carries its own toggle.
+6. A second window that never chose a placement follows `shell.sessions.always_on`
+   (`compozy config set shell.sessions.always_on drawer`); a window that chose Strip keeps it.
+7. Mixed versions: a remote computer whose catalog response lacks the `instance_threads` echo
+   renders its agents Inline under Drawer.
+8. Group by Profile with "Show empty projects" off: a profile holding only always-on agents keeps
+   its group and toggle, also in the Together layout.
+
+Web suites: `session-list.test.tsx` ("Always-on drawer (#2471)"), `use-session-list-groups.test.tsx`
+("always-on placement reads"), `use-session-sidebar-state.test.ts`, `session-list-filter.test.ts`,
+`always-on-scope.test.ts`. CI owns verification; not walked under the dispatch restriction.
+
+## Always-on placement: Avatar strip (#2471, S3)
+
+The pre-#2352 strip is back as the Avatar strip placement, without the old Global row above every
+group. With ordinary sessions and always-on agents in a project and one User-scope agent, open
+View options → Always-on agents and pick Avatar strip:
+
+1. Each project group shows one avatar row under its header with one avatar per non-archived
+   agent, most urgent first, each with its status dot; the project's rows and total hold only the
+   ordinary sessions. The User group (always first) carries the User-scope agents' strip.
+2. With more agents than the row seats, `+N` opens the crew popover: "N agents in <project>",
+   the state summary, Needs you / Working / Resting / Paused bands, Find an agent from seven
+   agents, and Resume all once two or more were paused by the brake.
+3. Click an avatar: the agent's main session opens; an agent whose main was lost is recreated
+   through ensure-main first. Open an agent's main session or a side chat under it: its avatar (or
+   `+N` when it sits in the overflow, and its crew item) shows the selected plate with
+   `aria-current="page"`.
+4. Right-click an avatar: Mark as seen (dismissible attention only), Check now, Pause/Resume,
+   Open agent, Heartbeat, Archive. On a remote computer Open agent and Heartbeat are absent; on a
+   remote computer without `sessions:operate` a click opens nothing.
+5. Collapse the project group: the strip hides with it.
+6. Type search text, set a Type facet, or add a label filter: no strip renders and matching
+   always-on rows show inline with their hierarchy. Clearing restores the strips.
+7. Group by None (one project in view): one strip sits at the top of the list. Group by Profile:
+   each profile group carries one strip with that profile's agents.
+8. Switch to Brazilian Portuguese: the strip's name, the crew popover's title, bands, search and
+   Resume all read in pt-BR.
+9. Mixed versions: a remote computer whose catalog response lacks the `instance_threads` echo
+   renders its agents Inline under Avatar strip.
+
+Web suites: `always-on-row.test.tsx`, `always-on-signals.test.tsx`, `session-list.test.tsx`
+("Always-on strip (#2471)"). CI owns verification; not walked under the dispatch restriction.
+
+## Always-on placement: read notices and thread ownership (#2471)
+
+Use Drawer and then Avatar strip, with the fixture above plus a second profile that holds one
+always-on agent. Fail the agent reads at the browser network layer (for example a Playwright route
+that answers `GET /api/agent-instances?…&profile=<name>` with 503):
+
+1. Fail every profile's read under All projects: each shown project group replaces its toggle (or
+   strip) with "Couldn’t load always-on agents" and Retry. A group that holds only agents (User, an
+   agent-only project) hides while its agents are unknown. Scope the list to the agent-only project:
+   the notice and Retry sit at the top of the list. Let the read pass and click Retry: one reread,
+   and every group and toggle returns.
+2. Keep every profile's read failing under All projects: above the shown groups' own notices, one
+   list-level "Couldn’t load always-on agents" with Retry also shows, since the agent-only groups
+   are hidden and nothing else names them. Let the read pass and click that list-level Retry: one
+   reread, the list-level and group notices clear, and the agent-only groups (User, the agent-only
+   project) return.
+3. Under All profiles, fail one profile's read only: the agents the other profiles returned keep
+   their toggles (or avatars), and each group shows the notice with Retry beside them. Hold that
+   read (delay it) and click Retry twice: the loaded agents stay, and the notice stays until the
+   read answers, then clears.
+4. Group by Profile with that profile's read failing: the profile group that holds only its agents
+   hides, and one list-level notice with Retry reports it; no shown group repeats it.
+5. Switch to another profile while that Retry is pending: the new profile's list shows no notice,
+   also after the held read fails.
+6. Nest one always-on main under another main in the same project
+   (`compozy session reparent <inner main> --parent <outer main>`): the Always-on shelf still lists
+   both mains as separate flat rows, and its count includes both. Open a child of the inner main:
+   the closed drawer toggle shows the selected plate; under Avatar strip the inner agent's avatar,
+   not the outer one's, carries `aria-current="page"`.
+7. Start a child of an always-on main in another project (`compozy spawn --agent <agent>
+   --ttl-seconds 3600 --workspace <other> --inherit-permissions` from the main; this needs the main at `approve-all` and the other project
+   added to the main's project with `compozy workspace edit <project> --add-dir`): the child is an
+   ordinary row of the other project under Inline, Drawer and Strip, no toggle or avatar is plated
+   while it is open, `instance_threads=exclude` lists it, and its detail
+   `instance_thread_main_session_id` is `""`.
+
+Web suites: `session-list.test.tsx` ("Always-on drawer (#2471)", read-notice cases),
+`use-agent-instances.test.tsx`; Go: `session_catalog_test.go` (cross-project thread). Walked in QA
+r3 of #2471.

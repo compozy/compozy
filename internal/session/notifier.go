@@ -74,12 +74,12 @@ func NotificationSessionFromInfo(info *Info) *Session {
 func (m *Manager) enrichNotifiedAgentEvent(session *Session, event any) any {
 	switch typed := event.(type) {
 	case acp.AgentEvent:
-		return m.enrichRecordedAgentEvent(session, typed)
+		return m.enrichRecordedAgentEvent(session, m.enrichToolIdentity(session, typed))
 	case *acp.AgentEvent:
 		if typed == nil {
 			return event
 		}
-		return new(m.enrichRecordedAgentEvent(session, *typed))
+		return new(m.enrichRecordedAgentEvent(session, m.enrichToolIdentity(session, *typed)))
 	default:
 		return event
 	}

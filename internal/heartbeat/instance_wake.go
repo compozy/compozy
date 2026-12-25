@@ -8,6 +8,7 @@ import (
 )
 
 type InstanceWakeState struct {
+	LatestTriageReason                                                             string
 	LastReason                                                                     string
 	UnattendedTurns                                                                int64
 	RotationDueSession                                                             string
@@ -18,11 +19,14 @@ type InstanceWakeState struct {
 	Deferred                                                                       bool
 }
 type AdmitRequest struct {
+	SourcesAsked             int
+	Scheduled                bool
 	ExpectedDue              string
 	Sources                  []PolledSource
 	EventIDs                 []string
 	InstanceID, OccurrenceID string
 	Now, NextWakeAt          time.Time
+	ExpiresAt                time.Time
 	ManualCheck              bool
 	MaxConcurrent            int
 }
@@ -33,6 +37,11 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
+	Duration time.Duration
+	agentinstance.ReadAudit
+	Preview                                                  bool
+	Preferences                                              Preferences
+	Scheduled                                                bool
 	Actions                                                  []ActionDecl
 	AuthorityDigest, DefinitionDir                           string
 	AutoAcceptPerDay, QueueCap                               int
@@ -50,11 +59,14 @@ type FinishRequest struct {
 	Report                                                   *agentinstance.ReportInput
 }
 type SkipRequest struct {
+	SourcesAsked                            int
 	Deferred                                bool
 	Sources                                 []PolledSource
 	ManualCheck                             bool
 	InstanceID, ExpectedDue, Reason, Detail string
 	Now, NextWakeAt, ExpiresAt              time.Time
+	// EventWakeAt is the earliest time a waiting event may wake the agent. The zero value uses NextWakeAt.
+	EventWakeAt time.Time
 }
 type InstanceWakeStore interface {
 	Due(context.Context, time.Time, int) ([]InstanceWakeState, error)
@@ -63,5 +75,5 @@ type InstanceWakeStore interface {
 	Admit(context.Context, AdmitRequest) (bool, error)
 	Skip(context.Context, SkipRequest) (bool, error)
 	BindTriage(context.Context, string, string, string) (bool, error)
-	Finish(context.Context, FinishRequest) (FinishResult, error)
+	Finish(context.Context, *FinishRequest) (FinishResult, error)
 }

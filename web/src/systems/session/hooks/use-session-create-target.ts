@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -9,7 +11,7 @@ import {
 import { useComputerWorkspaces } from "@/systems/computers";
 import { useProfileReadScope, useProfiles } from "@/systems/profiles";
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   USER_SCOPE_SELECTOR,
   useActiveWorkspace,
   type FocusedDataScope,
@@ -67,6 +69,7 @@ interface Picks {
 }
 
 function buildTargetProjection({
+  locale,
   activeProjectWorkspaces,
   activeBreadthMode,
   activePending,
@@ -79,6 +82,7 @@ function buildTargetProjection({
   current,
   focusedBinding,
 }: {
+  locale: Locale;
   activeProjectWorkspaces: readonly WorkspacePayload[];
   activeBreadthMode: string;
   activePending: boolean;
@@ -96,7 +100,7 @@ function buildTargetProjection({
     : activeProjectWorkspaces;
   const projectAxis = isRemote ? true : activeBreadthMode === "all" && !activePending;
   const profileAxis = !isRemote && profileAggregate;
-  const projectOptions = projectAxis ? sessionProjectOptions(projectWorkspaces) : [];
+  const projectOptions = projectAxis ? sessionProjectOptions(projectWorkspaces, locale) : [];
   const projectValue =
     // A named remote project holds only until that computer's project list arrives.
     (isRemote && remoteWorkspaces === undefined ? current.project : null) ??
@@ -127,7 +131,7 @@ function buildTargetProjection({
     profile,
     scope,
     workspace,
-    projectLabel: workspace?.name ?? DESTINATION_COPY.user,
+    projectLabel: workspace?.name ?? destinationCopy(locale).user,
   };
 }
 
@@ -149,6 +153,7 @@ export function useSessionCreateTarget({
   computerId?: ComputerId;
   open: boolean;
 }): SessionCreateTarget {
+  const locale = useLocale();
   const active = useActiveWorkspace();
   const profileScope = useProfileReadScope();
   const scopedComputerId = normalizeComputerId(computerId);
@@ -170,6 +175,7 @@ export function useSessionCreateTarget({
   if (current !== picks) setPicks(current);
 
   const projected = buildTargetProjection({
+    locale,
     activeProjectWorkspaces: active.projectWorkspaces,
     activeBreadthMode: active.breadthMode,
     activePending: active.pending,

@@ -22,6 +22,7 @@ export {
   openTargetsOptions,
 } from "./lib/query-options";
 export {
+  directoryViewerTarget,
   fileViewerTarget,
   outsideViewerTarget,
   type FileViewerTarget,
@@ -34,12 +35,26 @@ export { OpenInButton } from "./components/open-in-button";
 export { FileMenuItems } from "./components/open-in-menu-items";
 export { canListOpenTargets, canOpenInTargets } from "./lib/open-in-targets";
 export { copyFilePath } from "./lib/copy-file-path";
+export { FilesAddToChatContext, type FilesAddToChat } from "./contexts/files-add-to-chat-context";
+export {
+  lineReferenceText,
+  type FileReference,
+  type FileReferenceLines,
+} from "./lib/file-reference";
+export {
+  hasFileReferenceDrag,
+  readFileReferenceDrag,
+  writeFileReferenceDrag,
+} from "./lib/file-reference-drag";
+export { absolutePath, pathBelow } from "./lib/file-path";
+export { loadRootPaths } from "./lib/root-path";
 export {
   FilesAppNoProjects,
   FilesAppWindow,
   type FilesAppWindowProps,
 } from "./components/files-app-window";
 export {
+  closeActiveFilesTab,
   filesAppPlace,
   filesAppPlaceStorageKey,
   filesAppRequestTarget,

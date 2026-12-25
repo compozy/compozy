@@ -1,8 +1,9 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
 
 import { cn, StatusDot } from "@compozy/ui";
 
-import { workspaceWorkingLabel } from "../lib/workspace-working-label";
+import { workspaceWorkingLabel } from "../labels";
 
 export interface WorkspaceWorkingDotProps {
   /** Sessions working in the workspace; `0` renders nothing. */
@@ -21,6 +22,8 @@ export function WorkspaceWorkingDot({
   placement = "corner",
   className,
 }: WorkspaceWorkingDotProps) {
+  const locale = useLocale();
+
   const reduced = useReducedMotionConfig();
   if (count <= 0) return null;
 
@@ -28,7 +31,7 @@ export function WorkspaceWorkingDot({
     <StatusDot
       tone="success"
       size="sm"
-      label={workspaceWorkingLabel(count)}
+      label={workspaceWorkingLabel(count, locale)}
       data-slot="workspace-working-dot"
       className={cn(
         "pointer-events-none",

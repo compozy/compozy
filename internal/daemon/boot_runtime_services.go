@@ -11,6 +11,10 @@ func (d *Daemon) bootRuntimeServices(
 	cleanup *bootCleanup,
 ) error {
 	state.notifier = newHooksNotifier(state.logger, d.now)
+	if writer, ok := state.registry.(caseTrackingWriter); ok {
+		state.notifier.caseWriter = writer
+		state.notifier.caseTask = pickCaseLine(state)
+	}
 	if err := d.bootRuntimeMemoryMonitor(ctx, state, cleanup); err != nil {
 		return err
 	}
@@ -34,6 +38,8 @@ func (d *Daemon) bootRuntimeServices(
 		return err
 	}
 	state.providerVault = providerVault
+	// Model probes and sessions both launch adapters.
+	d.bootProviderAdapters(state, cleanup)
 	if err := d.bootModelCatalog(ctx, state, cleanup); err != nil {
 		return err
 	}
@@ -57,6 +63,12 @@ func (d *Daemon) bootRuntimeServices(
 	if err := d.bootSessionRuntime(ctx, state, cleanup); err != nil {
 		return err
 	}
+	// Login recovery publishes attention changes through the session manager.
+	d.reconcileBrowserTabs(ctx, state)
+	state.runtimeWorkers.archivedTerminals = attachArchivedSessionTerminals(ctx, state)
+	cleanup.add(func(cleanupCtx context.Context) error {
+		return stopOwnedWorker(cleanupCtx, archivedTerminalsLabel, state.runtimeWorkers.archivedTerminals)
+	})
 	d.bootComputers(ctx, state, cleanup)
 	return d.bootRemoteHost(ctx, state, cleanup)
 }

@@ -31,6 +31,8 @@ func SettingsSectionResponseFromEnvelope(envelope settingspkg.SectionEnvelope) (
 		return settingsAttentionSectionResponse(envelope)
 	case settingspkg.SectionProviderUsage:
 		return settingsProviderUsageSectionResponse(envelope)
+	case settingspkg.SectionProviderAdapters:
+		return settingsProviderAdaptersSectionResponse(envelope)
 	case settingspkg.SectionShell:
 		return settingsShellSectionResponse(envelope)
 	case settingspkg.SectionObservability:
@@ -163,103 +165,6 @@ func SettingsCollectionResponseFromEnvelope(envelope settingspkg.CollectionEnvel
 		}, nil
 	default:
 		return nil, fmt.Errorf("unknown settings collection %q", envelope.Collection)
-	}
-}
-
-// SettingsSectionMutationResultPayloadFromResult converts one settings section mutation result into the shared payload.
-func SettingsSectionMutationResultPayloadFromResult(result settingspkg.MutationResult) (any, error) {
-	switch result.Section {
-	case settingspkg.SectionGeneral,
-		settingspkg.SectionAutomation,
-		settingspkg.SectionProviderUsage,
-		settingspkg.SectionShell,
-		settingspkg.SectionObservability,
-		settingspkg.SectionHooksExtensions, settingspkg.SectionMarketplace:
-		return contract.SettingsUserSectionMutationResult{
-			Section:         contract.SettingsSectionName(result.Section),
-			Scope:           contract.SettingsUserScopeKind(result.Scope),
-			WriteTarget:     contract.SettingsWriteTargetKind(result.WriteTarget),
-			Behavior:        contract.SettingsMutationBehavior(result.Behavior),
-			Applied:         result.Applied,
-			RestartRequired: result.RestartRequired,
-			RestartScope:    strings.TrimSpace(result.RestartScope),
-			Warnings:        cloneStrings(result.Warnings),
-		}, nil
-	case settingspkg.SectionPersona, settingspkg.SectionCmdPalette, settingspkg.SectionAttention:
-		return contract.SettingsLayeredSectionMutationResult{
-			Section:         contract.SettingsSectionName(result.Section),
-			Scope:           contract.SettingsLayeredScopeKind(result.Scope),
-			WriteTarget:     contract.SettingsWriteTargetKind(result.WriteTarget),
-			WorkspaceID:     strings.TrimSpace(result.WorkspaceID),
-			Profile:         strings.TrimSpace(result.ProfileName),
-			Behavior:        contract.SettingsMutationBehavior(result.Behavior),
-			Applied:         result.Applied,
-			RestartRequired: result.RestartRequired,
-			RestartScope:    strings.TrimSpace(result.RestartScope),
-			Warnings:        cloneStrings(result.Warnings),
-		}, nil
-	case settingspkg.SectionRoles, settingspkg.SectionWindowManager:
-		return contract.SettingsWorkspaceSectionMutationResult{
-			Section:         contract.SettingsSectionName(result.Section),
-			Scope:           contract.SettingsWorkspaceScopeKind(result.Scope),
-			WriteTarget:     contract.SettingsWriteTargetKind(result.WriteTarget),
-			WorkspaceID:     strings.TrimSpace(result.WorkspaceID),
-			Behavior:        contract.SettingsMutationBehavior(result.Behavior),
-			Applied:         result.Applied,
-			RestartRequired: result.RestartRequired,
-			RestartScope:    strings.TrimSpace(result.RestartScope),
-			Warnings:        cloneStrings(result.Warnings),
-		}, nil
-	case settingspkg.SectionSkills:
-		return contract.SettingsSkillsMutationResult{
-			Section:         contract.SettingsSectionName(result.Section),
-			Scope:           contract.SettingsScopeKind(result.Scope),
-			WriteTarget:     contract.SettingsWriteTargetKind(result.WriteTarget),
-			WorkspaceID:     strings.TrimSpace(result.WorkspaceID),
-			Profile:         strings.TrimSpace(result.ProfileName),
-			AgentName:       strings.TrimSpace(result.AgentName),
-			Behavior:        contract.SettingsMutationBehavior(result.Behavior),
-			Applied:         result.Applied,
-			RestartRequired: result.RestartRequired,
-			RestartScope:    strings.TrimSpace(result.RestartScope),
-			Warnings:        cloneStrings(result.Warnings),
-		}, nil
-	default:
-		return nil, fmt.Errorf("unknown settings section mutation %q", result.Section)
-	}
-}
-
-// SettingsCollectionMutationResultPayloadFromResult converts one settings
-// collection mutation result into the shared payload.
-func SettingsCollectionMutationResultPayloadFromResult(result settingspkg.MutationResult) (any, error) {
-	collection := contract.SettingsCollectionName(result.Section)
-	switch collection {
-	case contract.SettingsCollectionProviders:
-		return contract.SettingsUserCollectionMutationResult{
-			Section:         collection,
-			Scope:           contract.SettingsUserScopeKind(result.Scope),
-			WriteTarget:     contract.SettingsWriteTargetKind(result.WriteTarget),
-			Behavior:        contract.SettingsMutationBehavior(result.Behavior),
-			Applied:         result.Applied,
-			RestartRequired: result.RestartRequired,
-			RestartScope:    strings.TrimSpace(result.RestartScope),
-			Warnings:        cloneStrings(result.Warnings),
-		}, nil
-	case contract.SettingsCollectionMCPServers, contract.SettingsCollectionHooks:
-		return contract.SettingsLayeredCollectionMutationResult{
-			Section:         collection,
-			Scope:           contract.SettingsLayeredScopeKind(result.Scope),
-			WriteTarget:     contract.SettingsWriteTargetKind(result.WriteTarget),
-			WorkspaceID:     strings.TrimSpace(result.WorkspaceID),
-			Profile:         strings.TrimSpace(result.ProfileName),
-			Behavior:        contract.SettingsMutationBehavior(result.Behavior),
-			Applied:         result.Applied,
-			RestartRequired: result.RestartRequired,
-			RestartScope:    strings.TrimSpace(result.RestartScope),
-			Warnings:        cloneStrings(result.Warnings),
-		}, nil
-	default:
-		return nil, fmt.Errorf("unknown settings collection mutation %q", result.Section)
 	}
 }
 

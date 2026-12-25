@@ -23,6 +23,8 @@ type HostedTunnel struct {
 	Origin       string
 	DeleteAfter  time.Time
 	TakenDown    bool
+	// LeaseUntil is set while one caller changes the route at Cloudflare outside a transaction.
+	LeaseUntil time.Time
 }
 
 func hostedTunnel(row sqlcgen.Tunnel, err error) (HostedTunnel, error) {
@@ -30,6 +32,7 @@ func hostedTunnel(row sqlcgen.Tunnel, err error) (HostedTunnel, error) {
 		ComputerID: remoteproto.ComputerID(row.ComputerID), Generation: row.Generation,
 		Hostname: row.Hostname, State: row.State, CloudflareID: row.CfTunnelID.String,
 		Origin: row.HostedOrigin.String, DeleteAfter: row.DeleteAfter.Time, TakenDown: row.AdminTakedownAt.Valid,
+		LeaseUntil: row.ProviderLeaseUntil.Time,
 	}, err
 }
 
@@ -55,6 +58,7 @@ func (q *Queries) UpdateHostedTunnel(ctx context.Context, tunnel HostedTunnel) (
 	return hostedTunnel(q.generated.UpdateHostedTunnel(ctx, sqlcgen.UpdateHostedTunnelParams{
 		ComputerID: string(tunnel.ComputerID), Generation: tunnel.Generation,
 		State: tunnel.State, CfTunnelID: dbText(tunnel.CloudflareID), HostedOrigin: dbText(tunnel.Origin),
+		ProviderLeaseUntil: timestamp(tunnel.LeaseUntil),
 	}))
 }
 
@@ -101,4 +105,10 @@ func (q *Queries) HostedTunnelCanSweep(
 
 func (q *Queries) CountAllocatedHostedTunnels(ctx context.Context) (int64, error) {
 	return q.generated.CountAllocatedHostedTunnels(ctx)
+}
+
+// HostedRouteOn reports whether the computer keeps its hosted route. A computer deletes its tunnel before it
+// turns the hosted route off.
+func (q *Queries) HostedRouteOn(ctx context.Context, id remoteproto.ComputerID) (bool, error) {
+	return q.generated.HostedRouteOn(ctx, string(id))
 }

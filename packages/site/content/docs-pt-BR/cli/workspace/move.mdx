@@ -1,0 +1,59 @@
+---
+title: "compozy workspace move"
+description: "Mover um workspace para uma pasta da raiz ou de volta para a raiz"
+---
+
+## compozy workspace move
+
+Mover um workspace para uma pasta da raiz ou de volta para a raiz
+
+### Sinopse
+
+Mova um workspace ou @user (escopo do usuário) para o fim de uma pasta ou da raiz. Se o workspace já estiver no destino, mantém sua posição. Use reorder para alterá-la.
+
+```
+compozy workspace move <name-or-id> [flags]
+```
+
+### Exemplos
+
+```
+  # Mover um workspace para uma pasta
+  compozy workspace move checkout-api --folder wfold-1234
+
+  # Devolver um workspace à raiz
+  compozy workspace move checkout-api
+```
+
+### Opções
+
+```
+      --folder string   ID da pasta de destino (omita para usar a raiz)
+  -h, --help            ajuda para move
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy workspace move <name-or-id> -o json
+```

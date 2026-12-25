@@ -11,6 +11,11 @@ go run ./cmd/compozy-catalog publish ./catalog ./catalog
 go run ./cmd/compozy-catalog validate ./catalog
 ```
 
+The v3 field set is frozen. A merge into `main` reaches every installed version in about one hour, and
+CompozyOS v0.5.5 to v0.8.17 refuse a complete document with one unknown field. `validate` and `publish`
+reject a new field in `extensions.json`, `marketplaces.json` or `compatibility.json`. Put new data in a
+separate document, as `compatibility.json` does, or in a v4 family.
+
 For an isolated publication, replace the second `./catalog` with another output directory. The
 publisher stages the complete output, validates its manifests and artifacts through the production
 installer and checks packaged inputs against v3 entries before replacing output files. Artifacts are written before feeds. Invalid sources leave
@@ -34,6 +39,8 @@ and artifact remain available for existing references; removing the listing does
 
 The daemon reads `<base_url>/v3/extensions.json` and `<base_url>/v3/marketplaces.json`.
 Missing or invalid v3 documents report a source failure without reading root feeds.
+The daemon ignores unknown fields and leaves out an entry that it cannot use. The source diagnostics name
+each entry that it left out.
 Mirrors keep their configured base URL and must serve the v3 family.
 
 ## Packaged MCP manifests

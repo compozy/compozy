@@ -9,6 +9,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { paletteRowClass, paletteRowTwoLineClass } from "../lib/palette-view-inset";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 
 // The palette's async areas in their loading shape. Each is the area's twin: the same row
 // frames (`palette-view-inset`), with the figures left as blocks, under one named busy region.
@@ -42,8 +43,10 @@ export function OsPaletteRowsSkeleton({ count = 3, ...props }: OsPaletteRowsSkel
           className={cn(ROW_FRAME, paletteRowClass, "animate-skeleton-reveal")}
           key={row.id}
         >
-          <Skeleton className="size-3.5 shrink-0 rounded-xs" />
-          <SkeletonText className={cn("leading-none", row.label)} />
+          <OsPaletteRowMark>
+            <Skeleton className="size-3.5 rounded-xs" />
+          </OsPaletteRowMark>
+          <SkeletonText className={row.label} />
           <SkeletonText className={cn("ml-auto text-eyebrow", row.detail)} />
         </div>
       ))}
@@ -61,15 +64,34 @@ export function OsPaletteSessionRowsSkeleton({ count = 5, ...props }: OsPaletteR
           className={cn(ROW_FRAME, paletteRowTwoLineClass, "animate-skeleton-reveal")}
           key={row.id}
         >
-          <Skeleton className="size-4.5 shrink-0 rounded-full" />
-          <span className="flex min-w-0 flex-col gap-1">
-            <SkeletonText className={cn("leading-none font-medium", row.label)} />
+          <OsPaletteRowMark>
+            <Skeleton className="size-4.5 rounded-full" />
+          </OsPaletteRowMark>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <SkeletonText className={cn("leading-tight font-medium", row.label)} />
             <SkeletonText className="w-28 text-eyebrow leading-snug" />
           </span>
           <SkeletonText className="ml-auto w-8 font-mono text-eyebrow" />
         </div>
       ))}
     </SkeletonRegion>
+  );
+}
+
+/** Chips of a loading filter row: the widths of "All" and of two states with their counts. */
+const CHIP_WIDTHS = ["w-12", "w-20", "w-16"] as const;
+
+/**
+ * The filter chips of a session search on its way (`OsPaletteSessionChips`). It holds the height of
+ * the row, so the first answer does not move the results. The rows under it are the busy region.
+ */
+export function OsPaletteChipsSkeleton() {
+  return (
+    <div aria-hidden="true" className="flex gap-1 px-2 pt-3 pb-1">
+      {CHIP_WIDTHS.map(width => (
+        <Skeleton className={cn("h-pill-md rounded-pill", width)} key={width} />
+      ))}
+    </div>
   );
 }
 

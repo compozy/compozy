@@ -57,7 +57,8 @@ export function extractRegisteredRoutes(
   }
 
   function visit(body: string, groups: Map<string, string>, packagePrefix = "") {
-    for (const line of body.split("\n")) {
+    // A long registration puts its path on the line after the call.
+    for (const line of body.replace(/\(\n\s*"/g, '("').split("\n")) {
       const assignment = line.match(assignmentMatcher);
       if (assignment) {
         const [, target, expression] = assignment;

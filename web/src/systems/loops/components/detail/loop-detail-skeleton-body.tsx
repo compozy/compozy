@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ChevronRight,
   Gauge,
@@ -27,19 +29,24 @@ const GIST = <SkeletonText className="ml-auto w-24" />;
  * cannot know before the definition arrives.
  */
 function ContractSkeleton() {
+  const locale = useLocale();
+
   return (
-    <LoopSectionSkeleton icon={<ScrollText aria-hidden="true" />} title="Goal and finish line">
+    <LoopSectionSkeleton
+      icon={<ScrollText aria-hidden="true" />}
+      title={m.loops_goal_and_finish_line({}, { locale })}
+    >
       <div className="flex flex-col rounded-lg bg-card shadow-card">
-        <ContractRow label="Goal">
+        <ContractRow label={m.loops_goal({}, { locale })}>
           <SkeletonText className="text-small-body leading-relaxed" />
         </ContractRow>
-        <ContractRow label="Done when">
+        <ContractRow label={m.loops_done_when({}, { locale })}>
           <SkeletonText className="text-small-body leading-relaxed" />
         </ContractRow>
         <div className="border-t border-line-soft">
           <div className="flex w-full items-center gap-1.5 px-4 py-3 text-left text-form-hint text-subtle">
             <ChevronRight aria-hidden="true" className="size-3 shrink-0" />
-            Details
+            {m.loops_details({}, { locale })}
           </div>
         </div>
       </div>
@@ -48,12 +55,14 @@ function ContractSkeleton() {
 }
 
 function InputsRailSkeleton() {
+  const locale = useLocale();
+
   return (
     <LoopRailSectionSkeleton
       gist={GIST}
       icon={<TextCursorInput aria-hidden="true" className="size-3.5" />}
       open
-      title="Inputs"
+      title={m.loops_inputs({}, { locale })}
     >
       <div className="flex flex-col">
         {placeholderSlots("input", 3).map(slot => (
@@ -79,11 +88,13 @@ export interface LoopDetailSkeletonProps {
  * show it before its code has loaded.
  */
 export function LoopDetailSkeletonBody({ name }: LoopDetailSkeletonProps) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex min-h-0 flex-1 flex-col"
       data-testid="loop-detail-loading"
-      label="Loading Loop"
+      label={m.loops_loading_loop({}, { locale })}
     >
       <LoopDetailFrame
         lede={<LoopPageLedeSkeleton lede={1} meta={2} name={name} tags={2} />}
@@ -93,14 +104,14 @@ export function LoopDetailSkeletonBody({ name }: LoopDetailSkeletonProps) {
             <LoopSectionSkeleton
               icon={<Workflow aria-hidden="true" />}
               right={<Skeleton className="h-button-sm w-24" />}
-              title="Steps"
+              title={m.loops_steps_2({}, { locale })}
             >
               <LoopBodyDagSkeleton />
             </LoopSectionSkeleton>
             <LoopSectionSkeleton
               icon={<History aria-hidden="true" />}
               right={<Skeleton className="h-button-sm w-28" />}
-              title="Recent runs"
+              title={m.loops_recent_runs({}, { locale })}
             >
               <LoopRecentRunsSkeleton />
             </LoopSectionSkeleton>
@@ -112,12 +123,12 @@ export function LoopDetailSkeletonBody({ name }: LoopDetailSkeletonProps) {
             <LoopRailSectionSkeleton
               gist={GIST}
               icon={<Zap aria-hidden="true" className="size-3.5" />}
-              title="Automations"
+              title={m.loops_automations_2({}, { locale })}
             />
             <LoopRailSectionSkeleton
               gist={GIST}
               icon={<Gauge aria-hidden="true" className="size-3.5" />}
-              title="Limits"
+              title={m.loops_limits({}, { locale })}
             />
           </>
         }

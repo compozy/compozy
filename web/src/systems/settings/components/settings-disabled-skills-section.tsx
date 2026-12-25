@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { Wrench } from "@compozy/ui/icons";
 import {
@@ -41,11 +43,18 @@ export function SettingsDisabledSkillsSection({
   onToggle,
   readOnly = false,
 }: SettingsDisabledSkillsSectionProps) {
+  const locale = useLocale();
+
   const disabledSkills = new Set(disabled);
   const candidates = Array.from(new Set([...baselineDisabled, ...disabled])).sort();
 
   return (
-    <Section divided label="Disabled skills" note={note} right={controls}>
+    <Section
+      divided
+      label={m.settings_forms_disabled_skills({}, { locale })}
+      note={note}
+      right={controls}
+    >
       {candidates.length === 0 ? (
         <Empty
           icon={Wrench}
@@ -58,8 +67,12 @@ export function SettingsDisabledSkillsSection({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={SKILL_COLUMN_CLASS}>Skill</TableHead>
-                <TableHead className={DISABLED_COLUMN_CLASS}>Disabled</TableHead>
+                <TableHead className={SKILL_COLUMN_CLASS}>
+                  {m.settings_forms_skill({}, { locale })}
+                </TableHead>
+                <TableHead className={DISABLED_COLUMN_CLASS}>
+                  {m.settings_forms_disabled({}, { locale })}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -79,7 +92,7 @@ export function SettingsDisabledSkillsSection({
                       checked={disabledSkills.has(name)}
                       disabled={readOnly}
                       onCheckedChange={() => onToggle(name)}
-                      aria-label={`Toggle ${name}`}
+                      aria-label={m.settings_forms_toggle_name({ name }, { locale })}
                     />
                   </TableCell>
                 </TableRow>
@@ -97,6 +110,8 @@ export function SettingsDisabledSkillsSection({
  * a placeholder where the title, note and controls go.
  */
 export function SettingsDisabledSkillsSkeleton() {
+  const locale = useLocale();
+
   return (
     <Section
       aria-hidden="true"
@@ -109,8 +124,12 @@ export function SettingsDisabledSkillsSkeleton() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className={SKILL_COLUMN_CLASS}>Skill</TableHead>
-              <TableHead className={DISABLED_COLUMN_CLASS}>Disabled</TableHead>
+              <TableHead className={SKILL_COLUMN_CLASS}>
+                {m.settings_forms_skill({}, { locale })}
+              </TableHead>
+              <TableHead className={DISABLED_COLUMN_CLASS}>
+                {m.settings_forms_disabled({}, { locale })}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

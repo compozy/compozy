@@ -60,31 +60,45 @@ tool reference exposed by the harness. Pass:
 - `artifact_uri`: the opaque URI returned with the truncated result
 - `offset`: the next byte offset, starting at `0`
 - `limit`: up to `65536` bytes
+- `encoding`: `text` or `base64`
+
+With `encoding: "text"`, the page has `text` in place of `data_base64`. An agent reads the text
+directly, and the page is smaller than base64. A text page ends at a complete UTF-8 character, so it can
+have fewer bytes than `limit`. Continue at `next_offset` and join the text of all pages before you
+parse the JSON.
+
+Use `encoding: "base64"` for binary data. A text read of binary data returns `tool_invalid_input`. If you
+omit `encoding`, the page has base64. A later release can make `text` the default, so set `encoding`
+when a client needs exact bytes.
 
 The native reader belongs to the bootstrap and tool-artifacts toolsets, so an agent can recover a
 large result without shell access. Hosted MCP returns the same page envelope as the native registry.
 
 ## Hosted MCP clients
 
-A truncated hosted result returns `structuredContent`, carrying a continuation envelope
-instead of the declared payload:
+For each truncated result, the hosted MCP server returns a continuation envelope in `structuredContent`.
 
 ```json
 {
   "truncated": true,
   "truncated_from_bytes": 541203,
-  "preview": "{\"events\":[...",
+  "preview": "Browser snapshot\nUse compozy__tool_artifact_read with the artifact URI to read the omitted media.",
+  "structured": { "title": "Example", "truncated": false },
   "artifacts": [{ "uri": "compozy://tool-artifacts/art_<sha256>", "bytes": 541520 }],
   "read_tool": "compozy__tool_artifact_read"
 }
 ```
 
-Hosted native tools advertise no `outputSchema`. Results retain this envelope and the typed
-`{"error": {...}}` payload of a failed call. Check `truncated` first, then page the artifact with
-`read_tool` as described above. The retained artifact holds the complete canonical result, including
-the original structured payload. A harness that caps tool output size, such as Claude Code's MCP
-output token limit, needs smaller pages: request `limit: 32768` or less so each base64 page stays
-inline.
+If only the media exceeds the byte limit, the optional `structured` field contains the original structured data.
+In this example, `structured.truncated: false` means the page snapshot is complete.
+The outer `truncated: true` means the response omits the media.
+
+To read the complete result, call the tool in `read_tool` with `artifacts[0].uri` as `artifact_uri` and
+`encoding: "text"`.
+If your client limits output size, request `limit: 32768` or less for each page.
+The artifact contains the original structured data and the media.
+
+Hosted native tools omit `outputSchema`. Failed calls can return a typed `{"error": {...}}` payload.
 
 ## HTTP and UDS reads
 

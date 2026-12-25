@@ -1,0 +1,55 @@
+---
+title: "compozy install"
+description: "Inicializar o CompozyOS e criar o agente padrão general"
+---
+
+## compozy install
+
+Inicializar o CompozyOS e criar o agente padrão general
+
+```
+compozy install [flags]
+```
+
+### Exemplos
+
+```
+  # Criar ~/.compozy/config.toml e ~/.compozy/agents/general/AGENT.md
+  compozy install
+
+  # Inicializar sem interação para automação
+  compozy install --provider codex --model gpt-5.6-sol -o json
+```
+
+### Opções
+
+```
+  -h, --help              ajuda para install
+      --model string      Modelo padrão a configurar sem abrir o assistente
+      --provider string   Provider padrão a configurar sem abrir o assistente
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy install -o json
+```

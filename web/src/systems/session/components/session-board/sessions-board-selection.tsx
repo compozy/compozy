@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
@@ -40,6 +42,8 @@ export function SessionsBoardSelection({
   topbar,
   children,
 }: SessionsBoardSelectionProps) {
+  const locale = useLocale();
+
   const { bulk, rows } = useSessionsBoardSelection({ selectionKey, sessionActions, paused });
   const { count } = bulk.bar.verbs;
   useTopbarSlot({
@@ -75,7 +79,9 @@ export function SessionsBoardSelection({
         data-testid="sessions-board-selection-status"
         role="status"
       >
-        {count > 0 ? `${sessionCountLabel(count)} selected` : ""}
+        {count > 0
+          ? m.session_board_value_selected({ value: sessionCountLabel(count, locale) }, { locale })
+          : ""}
       </span>
       {bulk.folderMove ? (
         <SessionListSelectionFolders active={bulk.active} folders={bulk.folderMove} />

@@ -18,6 +18,10 @@ func (r callerReaderStub) InstanceCaller(context.Context, string) (Caller, error
 	return r.caller, nil
 }
 
+func (r callerReaderStub) OriginatingInstanceID(context.Context, string) (string, error) {
+	return r.caller.InstanceID, nil
+}
+
 func TestInstanceAuthority(t *testing.T) {
 	for _, tc := range []struct {
 		name, verb, reason, callerInstance string
@@ -27,6 +31,8 @@ func TestInstanceAuthority(t *testing.T) {
 		{"Should allow own instance listing", "list", "", "own", true},
 		{"Should allow pausing own instance", "pause", "", "own", true},
 		{"Should allow archiving own instance", "archive", "", "own", true},
+		{"Should allow restoring own instance", "unarchive", "", "own", true},
+		{"Should refuse to restore another instance", "unarchive", "", "other", false},
 		{"Should allow ensuring own main session", "ensure_main", "", "own", true},
 		{"Should allow checking own instance", "check", "", "own", true},
 		{"Should allow disabling own checks", "checks_off", "", "own", true},

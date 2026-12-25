@@ -150,7 +150,7 @@ func goalCompactionCheckpointProjection(
 		projection.pendingAfter = nullableGoalInt64Value(checkpoint.UsageSequence)
 		projection.baselineUsed = nullableGoalInt64Value(checkpoint.CompactionBaselineUsed)
 		projection.recoveryRequired = false
-		if result.PromptResult.Compaction != nil && result.PromptResult.Compaction.Status == "completed" {
+		if result.PromptResult.Compaction != nil && result.PromptResult.Compaction.Status == goalJudgeStatusCompleted {
 			projection.contextState = goalContextStateUnknown
 			projection.usageSequence = nil
 			projection.pendingAfter = nil

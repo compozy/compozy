@@ -1,9 +1,10 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Globe } from "@compozy/ui/icons";
 
 import { Icon, Toggle, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
-import { DESTINATION_COPY } from "@/systems/workspace";
+import { destinationCopy } from "@/systems/workspace";
 
 export interface GlobalScopeToggleProps {
   checked: boolean;
@@ -26,17 +27,14 @@ export function GlobalScopeToggle({
   tooltip,
   onCheckedChange,
 }: GlobalScopeToggleProps) {
-  const [prevChecked, setPrevChecked] = useState(checked);
-  const [announcement, setAnnouncement] = useState("");
-  if (checked !== prevChecked) {
-    setPrevChecked(checked);
-    setAnnouncement(checked ? DESTINATION_COPY.liveOn : DESTINATION_COPY.liveOff);
-  }
-
+  const locale = useLocale();
+  const copy = destinationCopy(locale);
+  const [initialChecked] = useState(checked);
+  const [changed, setChanged] = useState(false);
+  if (!changed && checked !== initialChecked) setChanged(true);
+  const announcement = !changed ? "" : checked ? copy.liveOn : copy.liveOff;
   const accessibleName =
-    locked && lockedReason
-      ? `${DESTINATION_COPY.allProjects} — ${lockedReason}`
-      : DESTINATION_COPY.allProjects;
+    locked && lockedReason ? `${copy.allProjects} — ${lockedReason}` : copy.allProjects;
 
   const handlePressedChange = (next: boolean) => {
     if (locked) return;

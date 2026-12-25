@@ -1,0 +1,49 @@
+---
+title: "Gerencie o ciclo de vida dos perfis"
+description: "Crie, renomeie, arquive, recupere e exclua perfis com segurança pelas interfaces locais do daemon."
+---
+
+Crie um perfil com nome iniciado por uma letra. Use apenas letras minúsculas, dígitos e hífens. Os nomes `default`, `all` e `global` são reservados. O daemon preenche os campos de identidade omitidos. A CLI ativa o novo perfil em todos os workspaces.
+
+```bash
+compozy profile create marketing --color '#FF7F3A' --icon megaphone
+compozy profile update marketing --emoji '🚀'
+```
+
+Escolha entre `--icon` e `--emoji`. Você também pode atualizar a identidade de um perfil arquivado.
+
+## Alterações planejadas
+
+Renomear, arquivar e excluir exigem um plano. A CLI lê o plano, exibe os efeitos quando a operação exige confirmação e envia a `plan_revision` recebida. O daemon rejeita planos desatualizados para evitar efeitos que ficaram fora da prévia.
+
+```bash
+compozy profile rename dev eng --repos none
+compozy profile archive finance
+compozy profile unarchive finance
+compozy profile delete scratch --yes
+```
+
+A renomeação move o estado do perfil gerenciado pelo daemon e atualiza as referências correspondentes no Vault. Isso inclui credenciais MCP configuradas em `config.toml` e `mcp.json`. O histórico de operações do ciclo de vida permite recuperar a atualização da pasta pessoal. O sistema só renomeia as pastas `.compozy/profiles/<name>/` dos repositórios selecionados com `--repos`. As demais ficam inativas e podem voltar a valer se você criar outro perfil com o nome antigo.
+
+O arquivamento preserva o trabalho do perfil. Ele fica bloqueado enquanto houver sessões em execução ou outras operações protegidas em andamento. O sistema pausa automações ativas e congela execuções na fila. Desarquivar permite selecionar o perfil novamente e restaura o trabalho congelado. As automações pausadas permanecem assim até a reativação explícita.
+
+A exclusão tem condições mais restritas. Ela exige um perfil sem trabalho associado, mostra um resumo completo da remoção, limpa as seleções salvas e libera o nome. Você não pode renomear, arquivar ou excluir `default`. A exclusão estruturada ou não interativa exige `--yes`.
+
+## Recupere operações do ciclo de vida
+
+Operações persistentes com várias etapas aparecem em `compozy profile ops`. Em caso de falha, a etapa e o erro ficam disponíveis para consulta. Repita a operação pelo ID.
+
+```bash
+compozy profile ops
+compozy profile ops retry <op-id>
+```
+
+Os eventos normais do ciclo de vida são `profile.created`, `profile.identity_updated`, `profile.renamed`, `profile.archived`, `profile.unarchived`, `profile.deleted` e `profile.selection_changed`. Recuperações e conflitos emitem `profile.lifecycle_op_recovered`, `profile.lifecycle_op_failed` e `profile.plan_stale`. Os dados dos eventos não incluem referências a segredos.
+
+## Limites da API
+
+HTTP e UDS oferecem as mesmas rotas de `/api/profiles`, inclusive seleção, planos e recuperação de operações. Interfaces HTTP remotas permitem consultar o catálogo de perfis e as seleções. Tentativas de gravação retornam `403` com `profile_remote_management_forbidden`. Para alterar o ciclo de vida, use uma conexão local pela CLI, pelo desktop, por HTTP ou por UDS.
+
+## Páginas relacionadas
+
+[Crie seu primeiro perfil](/docs/profiles/quickstart) mostra a criação na prática. [Arquivos de perfil](/docs/configuration/file-locations#profile-files) lista as pastas movidas na renomeação. [`compozy profile`](/docs/cli/profile) e a [API de perfis](/docs/api/profiles) detalham flags, rotas e payloads.

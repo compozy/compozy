@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { shallowEqual } from "@xstate/store";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,13 +31,14 @@ import type { PresentAttentionToast } from "../lib/attention-toast-request";
 import type { PaletteShellHandlers } from "../lib/cmd-palette-client-ops";
 import type { ClientCommandChannel } from "../lib/client-command-channel";
 import type { OsDesktopRuntimeStore, OsOpenTarget, OsSplitEdge } from "../lib/os-types";
+import { hasOpenDialog, openShellDialog } from "../lib/shell-dialog";
 import { shortcutActionLabel } from "../lib/window-manager-shortcuts";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { windowManagerStore } from "../stores/window-manager-store";
 import type { DesktopOverviewSegmentRequest } from "../stores/window-manager-store-types";
 import type { FocusedSessionControls } from "../components/focused-session-controls";
 import { useDesktop } from "./use-desktop";
-import { useDesktopOverlays } from "./use-desktop-overlays";
+import { useDesktopOverlays, type DesktopOverlay } from "./use-desktop-overlays";
 import { useDesktopPager, useDesktopShellState } from "./use-desktop-shell-state";
 import type { DesktopShellModel } from "./use-desktop-shell-model";
 import { useDesktopTransitionIntent } from "./use-window-manager-store";
@@ -43,16 +46,24 @@ import { useAttentionNotifier } from "./use-attention-notifier";
 import { useAttentionJump } from "./use-attention-jump";
 import { useCmdPaletteDispatch } from "./use-cmd-palette-dispatch";
 import { useDocumentTitleBadge } from "./use-document-title-badge";
-import { useFocusedSessionId } from "./use-focused-session-id";
+import { useFocusedSessionId, useFocusedTerminalId } from "./use-focused-session-id";
 import { useOsAttention } from "./use-os-attention";
 import { openPaletteView } from "./use-os-palette-view-stack";
+import { subscribePaletteCommands } from "../lib/raise-palette-command";
 import { subscribePaletteViewRaise } from "../lib/raise-palette-view";
 import type { PaletteViewId } from "../lib/palette-view-registry";
 import { useOsDocumentReducedMotion } from "./use-os-reduced-motion";
 import { useOpenFilesApp } from "./use-open-files-app";
 import { useOsShell } from "./use-os-shell";
 import { useOsShortcuts } from "./use-os-shortcuts";
+import { useReopenClosed } from "./use-reopen-closed";
 import { usePaletteRegistry } from "./use-palette-registry";
+
+/** The commands that toggle an overlay or that the overlay shows. They run while it is open. */
+const OVERLAY_COMMAND_IDS: Partial<Record<DesktopOverlay, readonly string[]>> = {
+  sessions: ["shell.sessions.toggle"],
+  workspaces: ["workspace.picker", "scope.global.toggle"],
+};
 
 function subscribeDesktopSummon(
   listener: (payload: DesktopShellEventMap["shell:summon"]) => void
@@ -180,6 +191,7 @@ export function focusedSessionRowKey(state: OsDesktopRuntimeStore): string | und
 
 /** Composes the live runtime models consumed by the presentational desktop shell body. */
 export function useDesktopShellBody(model: DesktopShellModel, options: DesktopShellBodyOptions) {
+  const locale = useLocale();
   const firstRun = options.firstRun ?? false;
   const desktopRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -200,8 +212,11 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
   useDocumentTitleBadge(attention.notificationCount);
   useAttentionNotifier({
     sections: attention.sections,
+    sectionsComplete: attention.notificationsComplete,
+    sectionsCurrent: !attention.attentionSessionsDisconnected,
     streamLive: model.sessionCatalogStreamStatus === "live",
     focusedSessionId: useFocusedSessionId(),
+    focusedTerminalId: useFocusedTerminalId(),
     onOpenBell: () => overlays.setOverlayOpen("bell", true),
     bellOpen: overlays.activeOverlay === "bell",
     presentToast: options.presentAttentionToast,
@@ -234,6 +249,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
   // The shell's half of the dispatch seam: what a `client_op` is allowed to
   // reach in this client. The seam owns which operation runs; this owns what it
   // can touch.
+  const reopenClosed = useReopenClosed();
   const paletteShell: PaletteShellHandlers = {
     openPalette: () => overlays.toggleOverlay("palette"),
     openPaletteView: viewId => {
@@ -279,25 +295,32 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
             );
       if (rail !== null) {
         if (!walkSessionList(rail, direction, focusedSessionId(state))) {
-          notifyUser({ message: "No other visible session.", tone: "info" });
+          notifyUser({
+            message: m.shell_commands_no_other_visible_session({}, { locale }),
+            tone: "info",
+          });
         }
         return;
       }
       const controls = options.sessionControls.current;
       if (controls === null) return;
       const { listView, sidebar } = controls;
-      const visibleSessions = sessionListVisibleOrder(listView, {
-        queryClient,
-        sessions: listView.catalog?.sessions ?? attention.sessions,
-        collapsedThreadIds: sessionThreadFolds({
-          ...sidebar,
-          filtering: (listView.search ?? "").trim() !== "",
-          archive: listView.shelf === "archive",
-          contextOpen: listView.filtering,
-          currentRowKey: focusedSessionRowKey(state),
-        }).collapsedThreads,
-        collapsedFolderIds: sidebar.folderFolds,
-      });
+      const visibleSessions = sessionListVisibleOrder(
+        listView,
+        {
+          queryClient,
+          sessions: listView.catalog?.sessions ?? attention.sessions,
+          collapsedThreadIds: sessionThreadFolds({
+            ...sidebar,
+            filtering: (listView.search ?? "").trim() !== "",
+            archive: listView.shelf === "archive",
+            contextOpen: listView.filtering,
+            currentRowKey: focusedSessionRowKey(state),
+          }).collapsedThreads,
+          collapsedFolderIds: sidebar.folderFolds,
+        },
+        locale
+      );
       const target = adjacentShortcutItem<SessionPayload>(
         visibleSessions,
         focusedSessionId(state),
@@ -313,7 +336,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
           })
         );
       } else {
-        notifyUser({ message: "No other visible session.", tone: "info" });
+        notifyUser({
+          message: m.shell_commands_no_other_visible_session({}, { locale }),
+          tone: "info",
+        });
       }
     },
     focusAttention: () => {
@@ -325,7 +351,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
           workspaceId: target.workspaceId,
         });
       } else {
-        notifyUser({ message: "No session needs attention.", tone: "info" });
+        notifyUser({
+          message: m.shell_commands_no_session_needs_attention({}, { locale }),
+          tone: "info",
+        });
       }
     },
     openNewTab: afterWindowId => {
@@ -335,6 +364,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
         userOpen: target => coordinator.userOpen(target),
       });
     },
+    reopenClosed,
     openSplit: splitEdge => {
       void completePaletteSplitOpen({
         closePalette: () => overlays.setOverlayOpen("palette", false),
@@ -361,7 +391,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     ...paletteInvokeIdentity(options.client),
   });
   const onDesktopSummon = useEffectEvent((payload: DesktopShellEventMap["shell:summon"]) => {
-    const dialog = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+    const dialog = openShellDialog();
     if (dialog !== null) {
       dialog.focus();
       return;
@@ -376,6 +406,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     paletteShell.openPaletteView(viewId);
   });
   useEffect(() => subscribePaletteViewRaise(onPaletteViewRaise), []);
+  const onPaletteCommand = useEffectEvent((commandId: string) => {
+    if (!firstRun) void paletteDispatch.runById(commandId);
+  });
+  useEffect(() => subscribePaletteCommands(onPaletteCommand), []);
   // The daemon forwards agent-initiated client operations over the same
   // channel; they enter the same table as ⌘W and the palette row (SI-17).
   const executeClientOp = useEffectEvent(paletteDispatch.executeClientOp);
@@ -389,9 +423,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
 
   useOsShortcuts(paletteRegistry, commandId => void paletteDispatch.runById(commandId), {
     enabled: !firstRun,
+    overlayCommandIds:
+      overlays.activeOverlay === null ? undefined : OVERLAY_COMMAND_IDS[overlays.activeOverlay],
     onEscape: () => {
-      if (overlays.activeOverlay !== null) return;
-      if (document.querySelector('[data-slot="dialog-content"]')) return;
+      if (overlays.activeOverlay !== null || hasOpenDialog()) return;
       desktopRef.current?.focus();
     },
   });

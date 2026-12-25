@@ -1,3 +1,6 @@
+import { blockingQuestionPending, interactionBlocksAgent } from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 // The one status line under the transcript (S3 / ADR-006 rule 3 / US-027):
 // "Thinking…" until the first content, then "Working for {elapsed} · {activity}"
 // from the daemon's durable turn start, still "working" while spawned agents run,
@@ -60,21 +63,27 @@ export interface SessionLastTurn {
 }
 
 /** "no work for 40 minutes" — the supervision episode from its start to the stop, in words. */
-export function formatNoWorkDuration(ms: number): string {
-  return formatQuietDurationWords(ms);
+export function formatNoWorkDuration(ms: number, locale: Locale): string {
+  return formatQuietDurationWords(ms, locale);
 }
 
 /** The words after "Stopped after {d} ·" for a stop that was not the operator's; `null` for a plain stop. */
-export function stopAttributionDetail(stop: SessionStopAttribution): string | null {
+export function stopAttributionDetail(
+  stop: SessionStopAttribution,
+  locale: Locale = getLocale()
+): string | null {
   switch (stop.kind) {
     case "user":
       return null;
     case "escalated":
-      return "the agent didn't answer the stop, so it was closed for you";
+      return m.transcript_status_the_agent_didnt_answer_the_stop_so_it({}, { locale });
     case "inactivity":
       return stop.noWorkMs === null
-        ? "no work signal from the agent"
-        : `no work for ${formatNoWorkDuration(stop.noWorkMs)}`;
+        ? m.transcript_status_no_work_signal_from_the_agent({}, { locale })
+        : m.transcript_status_no_work_for_value(
+            { value: formatNoWorkDuration(stop.noWorkMs, locale) },
+            { locale }
+          );
     case "other":
       return stop.detail;
   }
@@ -122,6 +131,11 @@ export type SessionWorkingStatus =
     }
   | { kind: "failed"; duration: string; cause: string | null };
 
+/** A blocking question hides the row while the same turn still counts toward total work. */
+export function runningTurnStart(session: Pick<SessionPayload, "activity">, running: boolean) {
+  return running ? parseInstant(session.activity?.turn_started_at) : null;
+}
+
 function parseInstant(value: string | null | undefined): number | null {
   if (!value) return null;
   const parsed = Date.parse(value);
@@ -158,27 +172,45 @@ export function runningAgentCount(
 // The activity segment only speaks for a decision waiting on the operator. The
 // running tool (or the parallel count) is owned by the live row in the
 // transcript, one line above; repeating it here said the same fact twice.
-function currentActivity(session: SessionWorkingStatusInput["session"]): string | null {
-  return session.pending_interactions.length > 0 ? "Waiting for your decision" : null;
+function currentActivity(
+  session: SessionWorkingStatusInput["session"],
+  locale: Locale
+): string | null {
+  return session.pending_interactions.some(interactionBlocksAgent)
+    ? m.transcript_status_waiting_for_your_decision({}, { locale })
+    : null;
 }
 
-export function agentCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "agent" : "agents"} running`;
+export function agentCountLabel(count: number, locale: Locale = getLocale()): string {
+  return m.transcript_status_count_detail1_running(
+    {
+      count,
+      detail1:
+        count === 1
+          ? m.transcript_status_agent({}, { locale })
+          : m.transcript_status_agents({}, { locale }),
+    },
+    { locale }
+  );
 }
 
-export function deriveWorkingStatus(input: SessionWorkingStatusInput): SessionWorkingStatus {
+export function deriveWorkingStatus(
+  input: SessionWorkingStatusInput,
+  locale: Locale = getLocale()
+): SessionWorkingStatus {
   const { session, running, thinking, lastTurn, nowMs, subagents } = input;
+  if (running && blockingQuestionPending(session)) return { kind: "hidden" };
   if (running) {
     // A reported quiet episode outranks "Thinking": a turn hung before its first
     // token must still say how long it has been quiet.
     const quietSinceMs = parseInstant(session.supervision?.quiet_warning?.quiet_since);
     if (thinking && quietSinceMs === null) return { kind: "thinking" };
-    const startedAtMs = parseInstant(session.activity?.turn_started_at);
+    const startedAtMs = runningTurnStart(session, running);
     return {
       kind: "working",
       startedAtMs,
       elapsed: startedAtMs === null ? null : formatWorkingElapsed(startedAtMs, nowMs),
-      activity: currentActivity(session),
+      activity: currentActivity(session, locale),
       agentCount: runningAgentCount(session, subagents),
       quietSinceMs,
       quietFor: quietSinceMs === null ? null : formatQuietDuration(nowMs - quietSinceMs),
@@ -192,7 +224,7 @@ export function deriveWorkingStatus(input: SessionWorkingStatusInput): SessionWo
     case "stopped": {
       const stop = lastTurn.stop ?? { kind: "user" as const };
       const byYou = stop.kind === "user";
-      const detail = stopAttributionDetail(stop);
+      const detail = stopAttributionDetail(stop, locale);
       // The turn's fold already reads "You stopped after …"; the row only
       // speaks when it adds who stopped it or why.
       if (byYou && detail === null) return { kind: "hidden" };

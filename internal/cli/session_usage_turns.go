@@ -13,7 +13,6 @@ import (
 const sequenceHeader = "SEQ"
 
 func sessionUsageTurnsBundle(value contract.SessionUsageTurnsResponse) outputBundle {
-	rows := sessionUsageTurnRows(value)
 	headers := []string{
 		"TURN",
 		sequenceHeader,
@@ -28,8 +27,10 @@ func sessionUsageTurnsBundle(value contract.SessionUsageTurnsResponse) outputBun
 	}
 	return outputBundle{
 		jsonValue: value,
-		human:     func() (string, error) { return renderHumanTable("Session Usage Turns", headers, rows), nil },
-		toon:      func() (string, error) { return sessionUsageTurnsToon(value) },
+		human: func() (string, error) {
+			return renderHumanTable("Session Usage Turns", headers, sessionUsageTurnRows(value)), nil
+		},
+		toon: func() (string, error) { return sessionUsageTurnsToon(value) },
 	}
 }
 
@@ -44,13 +45,13 @@ func sessionUsageTurnRows(value contract.SessionUsageTurnsResponse) [][]string {
 		ordered = append(ordered, orderedRow{sequence: turn.Sequence, values: row})
 	}
 	for _, marker := range value.Compactions {
-		description := fmt.Sprintf("Agent compaction · %s · %s · %s · %s / %s",
-			marker.CompactionID, marker.Trigger, marker.Status,
-			formatInt64Ptr(marker.ContextUsed), formatInt64Ptr(marker.ContextSize))
+		description := fmt.Sprintf(humanLabel("Agent compaction · %s · %s · %s · %s / %s"),
+			marker.CompactionID, humanLabel(marker.Trigger), humanLabel(marker.Status),
+			humanTokenCount(marker.ContextUsed), humanTokenCount(marker.ContextSize))
 		if marker.ContextAfter != nil {
-			description += " → " + strconv.FormatInt(marker.ContextAfter.Used, 10)
+			description += " → " + humanNumber(marker.ContextAfter.Used)
 			if marker.ContextAfter.Size != nil {
-				description += " / " + formatInt64Ptr(marker.ContextAfter.Size)
+				description += " / " + humanTokenCount(marker.ContextAfter.Size)
 			}
 		}
 		ordered = append(
@@ -87,17 +88,17 @@ func sessionUsageTurnRow(turn contract.SessionUsageTurnPayload) []string {
 			row[2] = usage.Timestamp.Format("15:04:05")
 		}
 		if usage.ContextUsed != nil {
-			row[3] = formatInt64Ptr(usage.ContextUsed)
+			row[3] = humanTokenCount(usage.ContextUsed)
 			if usage.ContextSize != nil {
-				row[3] += " / " + formatInt64Ptr(usage.ContextSize)
+				row[3] += " / " + humanTokenCount(usage.ContextSize)
 			}
 		}
-		row[4] = stringOrDash(formatInt64Ptr(usage.InputTokens))
-		row[5] = stringOrDash(formatInt64Ptr(usage.OutputTokens))
-		row[6] = stringOrDash(formatInt64Ptr(usage.CacheReadTokens))
-		row[7] = stringOrDash(formatInt64Ptr(usage.CacheWriteTokens))
+		row[4] = stringOrDash(humanTokenCount(usage.InputTokens))
+		row[5] = stringOrDash(humanTokenCount(usage.OutputTokens))
+		row[6] = stringOrDash(humanTokenCount(usage.CacheReadTokens))
+		row[7] = stringOrDash(humanTokenCount(usage.CacheWriteTokens))
 		row[8] = stringOrDash(
-			formatCostProvenance(
+			OutputHuman.costProvenance(
 				usage.CostAmount,
 				formatStringPtr(usage.CostCurrency),
 				modelcatalog.CostStatusActual,
@@ -108,13 +109,13 @@ func sessionUsageTurnRow(turn contract.SessionUsageTurnPayload) []string {
 		if row[2] == "-" {
 			row[2] = delivery.SentAt.Format("15:04:05")
 		}
-		row[9] = fmt.Sprintf("≈ %d", delivery.Tokens)
+		row[9] = "≈ " + humanNumber(delivery.Tokens)
 		unchanged := len(delivery.Spans) > 0
 		for _, span := range delivery.Spans {
 			unchanged = unchanged && span.Unchanged
 		}
 		if unchanged {
-			row[9] += " (unchanged)"
+			row[9] += humanLabel(" (unchanged)")
 		}
 	}
 	return row

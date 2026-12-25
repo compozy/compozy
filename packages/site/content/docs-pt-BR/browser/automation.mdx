@@ -1,0 +1,417 @@
+---
+title: "Automação do navegador"
+description: "Inspecione uma página pela CLI ou em uma sessão, solicite login, monitore erros e exporte evidências portáteis."
+---
+
+## Inspecione uma página pela CLI
+
+Execute este exemplo no workspace que serve a aplicação. Ele usa `jq` para ler o ID da aba do navegador.
+
+```bash
+URL=http://localhost:5173/
+TAB_ID=$(compozy browser open "$URL" --runtime headless -o json | jq -er .tab_id)
+```
+
+Confira a mesma aba antes de cada snapshot. Se `loading` for verdadeiro, repita apenas esta verificação após o carregamento.
+Se aparecer `load_error` ou uma URL inesperada, examine o resultado antes de continuar.
+
+```bash
+TAB=$(compozy browser get "$TAB_ID" -o json)
+if jq -e --arg url "$URL" '.url == $url and (.loading != true) and (.load_error == null)' <<<"$TAB" >/dev/null
+then
+  compozy browser snapshot "$TAB_ID" -o json
+  compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+else
+  jq '{url, loading, load_error}' <<<"$TAB"
+fi
+```
+
+Em uma página de teste com o campo **E-mail**, substitua `1:4` pela referência atual do campo na árvore de acessibilidade. Use a mesma identidade para obter o snapshot e executar a ação.
+
+```bash
+EMAIL_REF='1:4'
+compozy browser act "$TAB_ID" --action fill --ref "$EMAIL_REF" --text "qa@acme.dev"
+compozy browser screenshot "$TAB_ID" -o json
+compozy browser close "$TAB_ID"
+compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evidence.zip
+```
+
+Uma captura de tela cria um artefato. Um snapshot apenas lê a página. A árvore de acessibilidade segue a ordem da página e tem um limite de 20 KB. Se `omitted` contiver `tree`, o snapshot removeu contêineres e textos antes de links, botões e campos. Se `omitted` contiver `frame:` e uma origem, o snapshot não conseguiu ler essa página incorporada. A página principal continua no snapshot. Depois de navegar, trocar de runtime ou transferir o controle, obtenha novas referências com outro snapshot. Se `has_more` for verdadeiro, consulte a próxima página de logs com `--after-seq`. Passe o valor de `next_after_seq` sem alterações.
+Consulte `dropped_before_seq` para identificar lacunas.
+
+Você pode exportar os [registros do Histórico](/docs/browser#review-the-workspace-journal) depois de fechar uma aba persistente.
+A CLI aceita filtros por aba, sessão, tipo de evento e período.
+Para filtrar por `q`, `actor_kind` ou `outcome`, use a ferramenta ou a API do Histórico.
+Os formatos `markdown-zip` e `json-zip` incluem links relativos para arquivos PNG em `assets/`.
+Abas anônimas não permitem salvar capturas de tela nem exportar o Histórico.
+
+## Use uma aba aberta
+
+Use `--workspace` e `--computer` para selecionar o destino. Use `-o json` para obter uma saída estruturada. Defina `TAB_ID` com um ID da lista antes de executar comandos em uma página aberta.
+
+Os comandos de perfil e de políticas do Vault ignoram `--workspace` e emitem um aviso.
+Use `/api/browser-profiles` e `/api/browser-vault-policies`. As rotas antigas também alteram o perfil inteiro.
+Omita `workspace_id` em `browser/profiles/list`. O hook `browser.pre_navigate` de um projeto não se aplica às abas de `@user`.
+
+| Tarefa                                                                  | CLI                                                                                          |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Localizar uma página                                                    | `compozy browser list --limit 20`                                                            |
+| Inspecionar o controle, as caixas de diálogo e os seletores de arquivos | `compozy browser get "$TAB_ID"`                                                              |
+| Visitar outra página                                                    | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
+| Assumir o controle                                                      | `compozy browser control take "$TAB_ID"`                                                     |
+| Liberar o controle                                                      | `compozy browser control release "$TAB_ID"`                                                  |
+| Inspecionar a atividade da aba                                          | `compozy browser journal list --tab "$TAB_ID"`                                               |
+
+Use `set_appearance` para alterar o fator de zoom, o esquema de cores ou ambos em uma única aba. Com o fator `1.25`, a área de visualização fica em 125%. O intervalo permitido vai de 0,25 a 5. O esquema de cores pode ser `light`, `dark` ou `system`. As configurações omitidas mantêm os valores atuais.
+
+```bash
+compozy browser act "$TAB_ID" --action set_appearance --zoom 1.25 --color-scheme dark
+compozy browser get "$TAB_ID" -o json
+```
+
+As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
+
+O Browser aceita entrada assim que o Chromium confirma o documento. A opção de prontidão controla quando o comando retorna.
+
+Por padrão, `compozy browser open` espera a página carregar (`load`).
+Use `--readiness none` para receber a aba antes da resposta do servidor.
+Use `domcontentloaded` para esperar o Chromium interpretar o documento ou `network_idle` para esperar o carregamento terminar sem solicitações pendentes.
+Se a espera atingir 30 segundos, a aba continua aberta. Consulte `loading` e `load_error` com `compozy browser get "$TAB_ID" -o json`.
+O operador pode selecionar **Parar**. Computadores remotos com versões anteriores recusam `readiness`. Omita a opção nesses computadores.
+
+Uma nova navegação substitui a solicitação pendente. O comando anterior retorna a URL atual.
+Uma resposta HTTP 204 ou um download mantém a página atual.
+
+Clientes de stream podem enviar `page_info` em `display.features` quando o servidor oferece `client_features`.
+Clientes antigos recebem `navigation` para mudanças na página. Uma versão futura remove essa compatibilidade.
+
+Abas persistentes guardam até 50 entradas e 64 KiB de histórico em torno da entrada atual.
+A aba salva a rolagem antes de dormir ou de um encerramento normal. Após uma falha, a página pode abrir no topo.
+Voltar e Avançar abrem endereços salvos com GET. Em páginas por stream, scripts acessam apenas o histórico ativo.
+Abas anônimas fecham ao atingir o limite de inatividade.
+
+## Escolha a conta do agente
+
+Para usar a conta habitual, omita `browser_profile` e `runtime` em `compozy__browser_open`.
+Os agentes abrem páginas em modo headless, inclusive com `reveal: true`.
+O User-Agent HTTP e `navigator.userAgent` informam a versão do Chromium em execução.
+Os client hints identificam o Chromium e a plataforma do host. O Navegador preserva `navigator.webdriver`.
+A mesma regra vale quando extensões, apps e o sistema abrem novas páginas.
+
+- Com o app local de desktop conectado ou executando `default`, a primeira abertura persistente nessas condições cria **Agentes** (`compozy_agents`).
+- As próximas aberturas usam **Agentes** mesmo depois que você fecha o app. Sem esse perfil e sem conexão com o app, os agentes usam `default`.
+- Para usar outra conta, liste os perfis com `compozy__browser_profiles`. Informe o ID em `browser_profile` ou use `--browser-profile` na CLI.
+- Uma página aberta a partir de outra mantém o perfil de origem. Para uma aba anônima, use `ephemeral: true` e omita `browser_profile`.
+
+**Agentes** começa sem os logins do operador. Se o site exigir login, chame `compozy__browser_request_login` com o novo `tab_id` e um `reason`.
+Aguarde `completed` e confira a página. O login permanece em **Agentes**.
+O operador pode limpar o perfil com `compozy browser profiles clear --browser-profile compozy_agents`.
+O comando fecha as abas desse perfil em todos os projetos e no escopo Usuário.
+
+## Selecione, feche e reabra abas
+
+Para o operador, `compozy browser open` e `POST /api/workspaces/{workspace_id}/browsers` podem retornar uma aba do app de desktop com `state: "dormant"`.
+Isso ocorre se nenhuma janela puder exibir a página. Guarde o `tab_id` retornado. Selecione a aba para carregar a página.
+Uma solicitação HTTP com `background: true` também adia o carregamento da página no app de desktop até a seleção.
+Uma página em modo headless carrega imediatamente. Quando o operador escolhe `compozy_agents`, a página sempre usa o modo headless.
+
+Use os IDs da sua lista nos exemplos. Cada comando é independente.
+
+```bash
+compozy browser list --session sess-1a90 --state awake --json
+compozy browser list --session= --closed
+compozy browser update "$TAB_ID" --pinned=true --muted=true
+compozy browser update "$TAB_ID" --after=
+compozy browser wait "$TAB_ID" --control-available --timeout-ms 60000
+compozy browser close --group agent:sess-7c1e --session sess-1a90
+compozy browser reopen --session sess-1a90
+```
+
+Sem `--session`, a lista inclui todos os Navegadores do workspace. Use `--session=` para selecionar apenas o Navegador do workspace.
+Uma sessão filha seleciona o Navegador da sessão principal na lista. Use `--creator-session-id` para filtrar pelo agente que abriu a aba.
+Use `--group` com `--session`. Os filtros se aplicam antes da paginação.
+O estado `dormant` no JSON corresponde ao filtro `--state asleep`. Listar as abas mantém a suspensão.
+`compozy browser get "$TAB_ID"` reativa a aba selecionada.
+
+Com `open --reuse-existing`, o Navegador procura a URL apenas no perfil de navegador selecionado.
+Ele procura primeiro nas abas que você abriu.
+Depois, procura nas outras abas do mesmo Navegador e, por fim, nas demais abas do workspace.
+Em cada conjunto, as abas ativas têm prioridade. Se a aba escolhida estiver suspensa, o Navegador a reativa.
+Adicione `--reveal` para solicitar a exibição da página, mesmo quando o Navegador reutiliza uma aba.
+
+- Dentro de uma sessão de agente, `--mine` seleciona as abas que essa sessão abriu. Fora dela, a CLI retorna o código 2.
+- Para fechar abas, especifique IDs, `--mine` ou a sessão principal. A operação em lote recusa IDs de sessões filhas.
+- Se alguma aba continuar aberta por erro, a CLI mostra cada falha e retorna o código 1.
+- Use `--after=` para mover a aba ao início do grupo. Para outra posição, informe uma aba aberta do mesmo grupo e Navegador.
+- Use `--pinned=false` para desafixar uma aba ou `--muted=false` para permitir o som.
+- Use `compozy browser reopen "$TAB_ID"` para recuperar uma aba específica. Sem argumentos, o comando recupera a última aba disponível do Navegador do workspace.
+
+A reabertura retorna o mesmo `tab_id` com um novo valor de `life` e `state: "dormant"`.
+A próxima solicitação que precisar da página vai carregá-la novamente. Obtenha um novo snapshot antes de agir.
+
+## Sincronize a lista por HTTP ou UDS
+
+Abra `GET /api/browsers/catalog-stream` com `workspace_id` ou `all_workspaces=true`. O stream exige acesso de leitura ao Navegador.
+Após cada `ready`, leia todas as páginas da lista. Guarde `catalog.seq` da primeira página.
+Compare sequências apenas no mesmo `epoch`. Releia a lista após um evento com sequência maior.
+Um `reset` invalida o cursor. Aguarde o próximo `ready`. O stream não repete eventos `browser_reveal` após uma reconexão.
+
+Para repetir um fechamento com segurança, use `DELETE /api/workspaces/{workspace_id}/browsers/{tab_id}?life=1`. Substitua `1` pelo valor de `life` da lista.
+Para várias abas, envie pares de `tab_id` e `life` em `tabs` para `POST /api/workspaces/{workspace_id}/browser-close`.
+Se o valor de `life` for anterior à reabertura, a aba continua aberta. A resposta individual contém `closed: false`.
+A resposta em lote inclui `reason: "reopened"` em `failed`.
+Clientes antigos ainda podem fechar uma aba só pelo ID. Sem `life`, a solicitação fecha a aba que usa esse ID no momento.
+Se perder a resposta, releia a lista antes de repetir a solicitação.
+
+Para consultar logins pendentes, `GET /api/workspaces/{workspace_id}/browser-login-requests` exige `session_id`.
+Informe o ID da sessão ou use `?session_id=` para o Navegador do workspace.
+
+## Ferramentas nativas
+
+Consulte o [registro de ferramentas](/docs/tools) para identificar os parâmetros de entrada e as permissões disponíveis.
+
+| Tarefa                                                          | Ferramentas canônicas                                                         |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Inspecionar o mecanismo, os servidores e os perfis do navegador | `compozy__browser_status`, `compozy__browser_profiles`                        |
+| Localizar uma página aberta                                     | `compozy__browser_list`, `compozy__browser_get`                               |
+| Abrir, fechar ou reabrir uma aba                                | `compozy__browser_open`, `compozy__browser_close`, `compozy__browser_reopen`  |
+| Navegar e interagir                                             | `compozy__browser_navigate`, `compozy__browser_act`                           |
+| Inspecionar uma página ou aguardar uma condição                 | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
+| Salvar um PNG ou ler o Histórico                                | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
+| Solicitar controle, trocar de runtime ou solicitar login        | `compozy__browser_control`, `compozy__browser_request_login`                  |
+| Avaliar JavaScript com aprovação por padrão                     | `compozy__browser_evaluate`                                                   |
+
+Para enviar arquivos, obtenha o `chooser_id` atual com `compozy__browser_get`. Os caminhos usados pelo agente devem permanecer nas raízes autorizadas do workspace.
+
+Use `mine: true` em `compozy__browser_list` para conferir as abas da sessão atual.
+Em `compozy__browser_close`, informe apenas `tab_id` ou `mine: true`. Confira `failed` antes de repetir a operação em lote.
+Um agente só pode reabrir uma aba própria se o motivo registrado confirmar que o operador não a fechou.
+Após `closed_by_user`, respeite a decisão do operador. Uma aba indisponível para recuperação retorna `browser_tab_not_reopenable` (HTTP 409).
+
+Use `control_available: true` como condição única em `compozy__browser_wait`. A espera não reserva o controle.
+Obtenha outro snapshot após a espera ou a reativação de uma aba. As referências anteriores podem ter expirado.
+
+## Investigue uma ação que falhou
+
+Para `browser_stale_ref` com `cause: "target_covered"`, leia `cover.role`, `cover.name` e `cover.ref`.
+Use a referência para interagir com o elemento que cobre o alvo. Um alvo removido não tem `cover`.
+Um erro de script em `evaluate` inclui o texto da exceção, a linha e a coluna.
+Se o script iniciar uma navegação que o Navegador bloqueia, o resultado traz o `value` e um `load_error`.
+
+Uma solicitação bloqueada em uma página carregada, como um rastreador ou um frame incorporado, não interrompe a página.
+Para localizá-la, use `compozy__browser_logs` com `failed_only: true` e procure `net::ERR_BLOCKED_BY_CLIENT`.
+
+Para `press`, informe um caractere ou o nome da tecla.
+Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` ou `F1` a `F24`.
+Outros nomes ainda chegam à página com `warning`. A próxima versão vai rejeitá-los.
+
+Exceções sem tratamento, promessas rejeitadas e erros do navegador disparam `console_error` e `browser.console_error`.
+O log do console inclui a origem e a posição disponível no script. A pilha contém até dez frames e 2 KiB.
+O navegador agrupa erros repetidos no mesmo documento por um segundo. Falhas de recursos ficam no log de rede.
+
+## Envie comandos a uma página nativa
+
+Quando você digita em outra parte do app, o Browser espera uma pausa de dois segundos.
+Se `browser_operator_typing` indicar `effect_may_have_committed: false`, tente novamente após a pausa.
+Se o valor for `true`, inspecione a página antes de repetir a ação.
+O limite de cinco segundos também pode interromper a ação com `browser_timeout`.
+
+## Lide com uma caixa de diálogo ou um pop-up
+
+Somente o operador pode responder a uma solicitação de autenticação HTTP.
+Envie `dialog.username` e `dialog.password` com `dialog_id` e `document_gen` atuais por HTTP ou UDS.
+Após **Sair**, `leave: "continued"` indica que a navegação continua.
+Para `leave: "repeat_action"`, repita o gesto original em até 30 segundos. Não reconstrua o envio do formulário pela URL.
+
+Confira `ActResult.human_action_required` após cada chamada de `compozy__browser_act`, mesmo quando `ok` for verdadeiro.
+Se a flag for verdadeira, pare de enviar comandos e peça ao operador que resolva a caixa de diálogo ou o pop-up.
+
+- **Caixa de diálogo.** A ação retorna `ok: false` e `dialog_pending: true`. Leia `pending_dialog` com `compozy__browser_get`.
+- **Pop-up.** Um clique do agente pode abrir uma aba em segundo plano sem confirmação. Uma aba headless pode retornar `popup_tab_id` assim que o Navegador registrar a nova aba.
+  Use esse ID com `compozy__browser_get`. Se o ID estiver ausente, use `compozy__browser_list` para localizar a aba.
+
+Nos dois runtimes, o operador precisa selecionar **Salvar** em **Downloads** quando um agente inicia o download.
+O app de desktop guarda o arquivo temporariamente e não fornece ao agente um ID de artefato.
+Salve o arquivo antes de fechar a janela do app ou a aba anônima.
+
+Depois que o operador responder, confira a aba e obtenha um novo snapshot. Não repita a ação original automaticamente.
+
+## Diagnostique uma falha no carregamento da página
+
+Use `compozy__browser_get` ou `compozy browser get "$TAB_ID" -o json` para consultar a aba.
+Se a aba tiver um `load_error`, use `load_error.code` para escolher o próximo passo.
+
+| Código                              | O que verificar                                                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `net::ERR_NAME_NOT_RESOLVED`        | Confira o nome do host e o DNS.                                                                       |
+| `net::ERR_CONNECTION_REFUSED`       | Verifique se o servidor escuta na porta indicada.                                                     |
+| `net::ERR_CONNECTION_RESET`         | Investigue por que a conexão foi encerrada durante a solicitação.                                     |
+| `net::ERR_INTERNET_DISCONNECTED`    | Confira a rede no computador que executa a aba.                                                       |
+| `net::ERR_TIMED_OUT`                | Verifique quanto tempo a página leva para carregar.                                                   |
+| `net::ERR_CONNECTION_TIMED_OUT`     | Verifique se o servidor aceita conexões.                                                              |
+| `net::ERR_SSL_PROTOCOL_ERROR`       | Confira a configuração de TLS do servidor.                                                            |
+| `net::ERR_CERT_COMMON_NAME_INVALID` | Compare o nome do host com os nomes no certificado.                                                   |
+| `net::ERR_CERT_DATE_INVALID`        | Confira o relógio do sistema e as datas do certificado.                                               |
+| `net::ERR_CERT_AUTHORITY_INVALID`   | Confira o emissor do certificado e a cadeia de confiança.                                             |
+| `net::ERR_TOO_MANY_REDIRECTS`       | Procure um ciclo na cadeia de redirecionamentos.                                                      |
+| `net::ERR_ABORTED`                  | Verifique se outra navegação interrompeu o carregamento.                                              |
+| `net::ERR_BLOCKED_BY_CLIENT`        | Confira as regras do Navegador e os hooks que bloqueiam este endereço.                                |
+| `renderer_crashed`                  | Recarregue a página. O processo dela parou, mas a aba e o histórico de navegação continuam.           |
+| `load_failed`                       | Confira a URL e os logs do navegador. O Navegador usa esse código para outras falhas de carregamento. |
+
+## Responda a um erro de ferramenta nativa
+
+Leia `error.code` e `error.details`. O campo `phase` identifica a etapa que falhou.
+O Navegador valida a solicitação (`validate`), executa a operação (`execute`) e prepara a resposta (`result`).
+
+**Não repita a ação se `retryable` for falso ou se `effect_may_have_committed` for verdadeiro.**
+A ação pode já ter alterado a página. Confira a aba e o Histórico dela antes de continuar.
+
+| Código                                                                            | Próximo passo                                                                                                              |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `browser_stale_ref`                                                               | Obtenha um novo snapshot e identifique o elemento novamente.                                                               |
+| `browser_engine_installing`                                                       | Consulte `compozy__browser_status` para acompanhar a instalação.                                                           |
+| `browser_host_setup_required`                                                     | Peça ao operador que confira **Mecanismo** nas [configurações do navegador](/docs/browser/settings#prepare-chromium).      |
+| `browser_control_human`, `browser_control_agent_conflict`, `browser_control_lost` | Pare de enviar comandos. Confira quem controla a aba e aguarde a liberação do controle.                                    |
+| `browser_annotating`, `browser_devtools_open`                                     | Aguarde até que o operador termine a anotação ou feche o DevTools.                                                         |
+| `browser_tab_not_found`, `browser_tab_limit_reached`                              | Liste as abas abertas. Confira o ID da aba ou peça ao operador que feche uma aba sem uso.                                  |
+| `browser_page_crashed`                                                            | Recarregue a aba com `compozy__browser_navigate` e `reload: true`. Depois, obtenha um novo snapshot.                       |
+| `browser_profile_runtime_conflict`                                                | Confira qual runtime atende ao perfil. Consulte o operador antes de trocar de runtime.                                     |
+| `browser_process_limit_reached`                                                   | Peça ao operador que feche as abas de um perfil de navegador sem uso.                                                      |
+| `browser_incognito_persistence_denied`                                            | Interrompa o salvamento da captura de tela ou a exportação do Histórico. Abas anônimas não podem guardar essas evidências. |
+| `browser_result_too_large`                                                        | Reduza o tamanho do resultado. Para exportar o Histórico, selecione um período menor.                                      |
+| `browser_no_file_chooser`                                                         | Verifique se há um seletor de arquivos ativo na aba atual.                                                                 |
+| `browser_login_request_pending`                                                   | Aguarde a conclusão da solicitação de login em andamento.                                                                  |
+| `browser_login_removal_pending`                                                   | Pare. Peça ao operador que selecione **Tentar de novo** em **Configurações → Navegador**.                                  |
+| `browser_navigation_blocked`                                                      | Interrompa a navegação e informe qual destino foi bloqueado.                                                               |
+| `browser_secret_origin_mismatch`                                                  | Interrompa o preenchimento. Confira a origem de destino e a política do Vault.                                             |
+| `browser_tab_tainted_evaluate_denied`                                             | Interrompa a execução de JavaScript. A aba contém um segredo do Vault.                                                     |
+| `browser_disabled`, `permission_denied`, `browser_operator_only`                  | Confira a disponibilidade do Navegador, a sessão ativa e as permissões do operador.                                        |
+| `invalid_request`                                                                 | Compare os dados de entrada com o descritor da ferramenta.                                                                 |
+| `browser_timeout`, `browser_failed`                                               | Inspecione a página e as flags de nova tentativa. O tempo limite pode expirar depois que a ação já surtiu efeito.          |
+
+Se uma aba fechou após uma falha do navegador, `browser_tab_not_found` traz a falha em `cause`.
+
+### Erros do app de desktop
+
+Se receber `browser_desktop_unavailable`, confira `cause`. Com `background_unsupported`, o agente solicitou o runtime de desktop ou um perfil que o app executa.
+O daemon envia a mensagem em inglês.
+
+> The desktop app shows this browser profile only in a window of the operator. Open the URL without browser_profile, then sign in with browser_request_login if the site needs it.
+
+Para abrir outra página, omita `runtime` e `browser_profile`. Use `compozy__browser_request_login` se o site exigir login.
+Para usar a página suspensa original, peça ao operador que a selecione no Navegador.
+
+Com `not_connected` ou `attach_failed`, o daemon envia a mesma mensagem para as duas causas.
+
+> The desktop app does not host this page now. It returns when the app connects. To continue without the app, open the URL without browser_profile. That page does not have the same sign-ins.
+
+Reconecte o app para continuar no mesmo perfil. Antes de usar outra conta, confirme a troca com o operador.
+
+## Localize e exporte registros do Histórico
+
+Use `compozy__browser_journal` com `action: "list"`. Este exemplo busca operações de agentes que falharam e correspondem a `checkout`.
+
+```json
+{
+  "action": "list",
+  "actor_kind": "agent",
+  "outcome": "failed",
+  "q": "checkout"
+}
+```
+
+Use `actor_kind` para selecionar `human`, `agent`, `extension`, `app` ou `system`.
+Você também pode filtrar por `tab_id`, `session_id`, `kind`, `since` e `until`.
+Para cada página adicional, passe `next_cursor` como `cursor` e mantenha os mesmos filtros.
+Para exportar todos os resultados, omita o cursor e informe `action: "export"`. Escolha `format: "markdown-zip"` ou `format: "json-zip"`.
+Decodifique `bundle_base64` para salvar o arquivo ZIP.
+
+Confira o campo `outcome` da operação antes de decidir o próximo passo.
+
+| Resultado            | Significado                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `ok`                 | A operação teve sucesso.                                                                                                 |
+| `failed`             | A operação falhou. Confira `error_code` quando disponível. Esse filtro também encontra registros de erro antigos.        |
+| `interrupted`        | A operação foi interrompida antes do fim. Verifique se houve uma caixa de diálogo, um cancelamento ou perda de controle. |
+| `applied_unrecorded` | O Navegador aplicou a ação, mas não conseguiu registrá-la no Histórico. Leia `journal_warning`. Não repita a ação.       |
+
+## Transferência de login e Vault
+
+Chame `compozy__browser_request_login` com `tab_id` e `reason` para solicitar login, MFA ou CAPTCHA. O operador conclui a solicitação em **Precisa de você**. Cada aba aceita uma solicitação pendente. O tempo limite padrão é de 900 segundos. Somente `completed` indica que o operador confirmou a transferência.
+O operador também pode responder com uma [importação do login do Chrome ou do Dia](/docs/browser/chrome-logins#answer-a-sign-in-request). A página então carrega novamente, e o agente recebe o mesmo `completed`. Obtenha um novo snapshot e confira a página. Agentes não podem iniciar uma importação. Em `login_import`, `compozy__browser_status` retorna somente `supported` e `state`.
+
+Para preencher um campo com o Vault, armazene primeiro um segredo de teste em `vault:browser/`. Um operador precisa autorizar a origem do frame de destino no perfil atual do CompozyOS.
+
+```bash
+compozy browser vault-policy set vault:browser/staging-password --allow-origin https://staging.acme.dev
+compozy browser vault-policy list
+```
+
+Na página autorizada, use `compozy__browser_act` com `action: "fill"`, a referência `ref` atual do campo e `secret_ref: "vault:browser/staging-password"`. Omita `text`. Se o destinatário mudar ou não tiver permissão, o daemon retornará `browser_secret_origin_mismatch`. O daemon oculta o valor nas evidências da página e bloqueia a avaliação de código pelo agente nessa aba e nos pop-ups dela. A exclusão de um segredo do Vault remove as políticas de origem dele. O segredo que o substituir exigirá uma nova política.
+
+## Reative uma sessão com um evento do navegador
+
+Use `compozy__monitor_create` para reativar a sessão mais tarde. Substitua o ID do exemplo pelo ID de uma aba aberta.
+
+```json
+{
+  "kind": "browser",
+  "tab_id": "brw_01j9x7m4p2q8r5s1",
+  "until": "http_error",
+  "status_min": 500,
+  "timeout_seconds": 1800,
+  "description": "Watch checkout for HTTP server errors"
+}
+```
+
+Use `console_error` para erros do console. Use `url_match` ou `text_match` com uma expressão regular de Go em `pattern`. Cada aba aceita quatro monitores ativos. Um monitor impede a limpeza por inatividade. Fechar a aba reativa a sessão com `browser_closed`. Uma reinicialização do daemon pode reativá-la com `browser_unavailable`.
+
+O fechamento pelo operador inclui `close_reason: "closed_by_user"` no resultado do monitor e no login com status `tab_closed`.
+
+## Hooks do navegador
+
+Use as [declarações de hooks](/docs/hooks/declaration) para registrar `browser.pre_navigate` como proteção síncrona. A proteção é executada uma vez antes de cada solicitação de rede de uma página. Isso inclui documentos, redirecionamentos, envios de formulários, pop-ups e recursos como imagens e scripts. Ela recebe `tab_id`, `workspace_id`, `profile_id`, `actor`, `from_url`, `to_url` e `is_redirect`. No documento principal de uma aba, ela também recebe `top_level: true`. Use esse campo para responder logo quando a solicitação for de um recurso. O daemon verifica até oito recursos de uma aba ao mesmo tempo. Uma proteção lenta ainda atrasa a página. Uma recusa interrompe a solicitação com `browser_navigation_blocked`. Se um hook obrigatório falhar ou exceder o tempo limite, o daemon bloqueará a navegação. Se um hook opcional falhar, o daemon registrará o erro e permitirá a navegação. Mesmo sem hooks, as restrições fixas de esquema e de origem do produto continuam em vigor.
+
+Use `browser.tab_opened`, `browser.tab_closed`, `browser.navigated`, `browser.console_error`, `browser.control_taken` e `browser.login_requested` para observar eventos. Esses hooks recebem dados sem os valores do Vault. Eles não podem bloquear a navegação.
+
+## API do host de extensões
+
+Declare cada método no manifesto da [extensão](/docs/extensions). O CompozyOS determina a área de consentimento a partir desses métodos.
+
+| Área de consentimento | Métodos                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browser.read`        | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
+| `browser.write`       | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/reopen`, `browser/request_login`                     |
+
+Um método não declarado retorna `capability_denied` (JSON-RPC `-32001`). Extensões não podem avaliar JavaScript, mudar o controle ou o runtime, gerenciar perfis do navegador ou políticas do Vault nem resolver solicitações de login.
+
+Em `browser/list` e `browser/close`, `mine: true` seleciona apenas as abas que a mesma extensão abriu.
+Em Go, use `HostAPIBrowserCloseContract` para um `tab_id`. Para `mine: true`, use `HostAPIBrowserCloseMineContract` e confira `closed` e `failed`.
+
+## Acesso de apps
+
+O cliente TypeScript oferece `browserOpen` e `browserSnapshot` com o ID do workspace em `path`. Use o `tab_id` retornado para obter o snapshot. Um token de app pode solicitar uma transmissão somente para leitura. O daemon aplica as permissões do app mesmo que a solicitação HTTP não tenha o cabeçalho `Origin`. Um token de app não pode solicitar login, mudar o controle ou avaliar JavaScript.
+
+Um app só pode atualizar, fechar ou reabrir as próprias abas. A identidade do token determina quais abas pertencem ao app.
+O token não permite consultar o catálogo agregado, o stream do catálogo nem os pedidos de login.
+
+## Servidores locais e certificados
+
+Se o servidor local recusar a conexão, a aba aguarda por até dez minutos. Ela verifica a porta a cada segundo.
+Quando o servidor aceita conexões, a aba tenta abrir a página de novo.
+A linha `Aguardando` de `compozy browser get <tab-id>` mostra o endereço e a hora local de início da espera.
+Use `-o json` para consultar `waiting_for_server.address` e `waiting_for_server.since`.
+Selecione **Parar** para cancelar a espera. Uma nova navegação, a suspensão ou o fechamento da aba também encerram a espera.
+
+Em caso de erro de certificado, compare `load_error.certificate.fingerprint` com a impressão digital SHA-256 fornecida pelo responsável pelo servidor.
+Só o operador pode aceitar o desafio atual.
+
+```sh
+compozy browser trust-certificate <tab-id> --challenge <challenge-id>
+```
+
+Uma página transmitida aceita apenas localhost, seus subdomínios, 127.0.0.0/8 e ::1.
+O daemon lê o certificado em outra conexão local. Ele não pode confirmar se o Chromium recebeu o mesmo certificado.
+Uma página nativa usa o certificado do app desktop. A exceção vale para o perfil, perfil de navegador, origem, impressão digital e erro atuais.
+Limpe o perfil de navegador para remover as exceções. Em uma aba anônima, feche a aba para removê-las.

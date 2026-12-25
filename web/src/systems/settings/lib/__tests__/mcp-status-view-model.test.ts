@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import type { SettingsMCPServerEntry, SettingsSource } from "../../types";
@@ -127,6 +128,18 @@ describe("mcp status tone mapping", () => {
 });
 
 describe("probeToolLabel", () => {
+  it("keeps skipped probes distinct from a successful count in Portuguese", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      expect(probeToolLabel("succeeded", 1)).toBe("1 ferramenta");
+      expect(probeToolLabel("succeeded", 12)).toBe("12 ferramentas");
+      expect(probeToolLabel("skipped", 12)).toBe("nenhuma verificação realizada");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("renders the tool count only on a succeeded probe", () => {
     expect(probeToolLabel("succeeded", 12)).toBe("12 tools");
     expect(probeToolLabel("succeeded", 1)).toBe("1 tool");
@@ -140,6 +153,18 @@ describe("probeToolLabel", () => {
 });
 
 describe("formatStatusLabel", () => {
+  it("localizes known status labels and preserves the fallback for a new provider state", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      expect(formatStatusLabel("auth_refresh_failed")).toBe("Falha ao renovar a autenticação");
+      expect(formatStatusLabel("provider_throttled")).toBe("Provider throttled");
+      expect(runtimeTone("auth_refresh_failed")).toBe("destructive");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("converts snake_case daemon values to sentence case", () => {
     expect(formatStatusLabel("auth_refresh_failed")).toBe("Auth refresh failed");
     expect(formatStatusLabel("ready")).toBe("Ready");
@@ -162,6 +187,25 @@ describe("authorize gating", () => {
       summary: { label: "Access denied" },
       authorizeLabel: null,
     });
+  });
+
+  it("translates the sign-in action without changing whether the server needs credentials", () => {
+    const previous = getLocalePreference();
+    const remote = makeEntry({
+      transport: "http",
+      auth: null,
+      runtimeStatus: { state: "auth_required", probe: "failed" },
+    });
+    try {
+      setLocalePreference("pt-BR");
+      expect(authorizeLabel(remote)).toBe("Entrar");
+      expect(isOAuthRepairable(remote)).toBe(true);
+      setLocalePreference("en");
+      expect(authorizeLabel(remote)).toBe("Sign in");
+      expect(isOAuthRepairable(remote)).toBe(true);
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("offers Sign in to a bare challenged remote but leaves an open remote alone", () => {
@@ -418,7 +462,7 @@ describe("authorization target", () => {
 });
 
 describe("composeMCPRowStatus", () => {
-  it("composes four independent cells for a needs-login remote with no false green", () => {
+  it("composes independent cells for a needs-login remote with no false green", () => {
     const status = composeMCPRowStatus(
       makeEntry({
         transport: "http",
@@ -427,11 +471,6 @@ describe("composeMCPRowStatus", () => {
         runtimeStatus: { state: "auth_required", probe: "skipped" },
       })
     );
-    expect(status.config).toEqual({
-      label: "Configured",
-      tone: "neutral",
-      code: "configured=true",
-    });
     expect(status.auth).toEqual({ label: "Needs login", tone: "warning", code: "token absent" });
     expect(status.runtime.tone).toBe("warning");
     expect(status.runtime.label).toBe("Auth required");
@@ -469,7 +508,20 @@ describe("composeMCPRowStatus", () => {
       })
     );
 
-    expect(status.runtime.code).toBe("protocol 2026-07-28 · ready");
+    expect(status.runtime.code).toBe("protocol 2026-07-28");
+  });
+
+  it("does not repeat the runtime state under its label when the daemon gives no detail", () => {
+    const status = composeMCPRowStatus(
+      makeEntry({
+        transport: "stdio",
+        authStatus: null,
+        runtimeStatus: { state: "ready", probe: "succeeded", tool_count: 3 },
+      })
+    );
+
+    expect(status.runtime.label).toBe("Ready");
+    expect(status.runtime.code).toBeUndefined();
   });
 
   it("renders a dead workspace runtime as unavailable with its redacted diagnostic", () => {

@@ -35,3 +35,5 @@ outline contained its checklist response. [Reported issues QA evidence](../repor
 ## Console lifecycle regression (#873)
 
 Delete a disposable session while its window is open. Presence acquisition stops on scoped 404, including on the next heartbeat. No presence is acquired before a session resolves in the selected profile. The focused presence regression passes; full browser re-walk remains pending.
+
+QA impact 2026-12-24 (prompt intake): a presence write now blocks only its own session. Keep windows of several sessions open while turns end. The done state and the seen state must stay correct for each session, and a slow write in one session must not delay another one. Walk pending.

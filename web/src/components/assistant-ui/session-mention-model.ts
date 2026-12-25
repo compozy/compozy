@@ -1,6 +1,12 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_DirectiveFormatter, Unstable_TriggerItem } from "@assistant-ui/react";
 
-import { agentIdentityOf, humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { foldSearchText } from "@compozy/ui";
+import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
+import { isAgentCommandPrefix } from "@/systems/session/lib/agent-command-syntax";
+import { pathMentionToken } from "@/systems/session/lib/path-mention-token";
 import type { AgentPayload } from "@/systems/agent";
 import type {
   SessionFileEntry,
@@ -8,6 +14,13 @@ import type {
   SessionMentionSourceStatus,
   SessionPayload,
 } from "@/systems/session";
+
+export {
+  isAgentCommandPrefix,
+  parseAgentCommandMessage,
+  type AgentCommandMessage,
+} from "@/systems/session/lib/agent-command-syntax";
+export { pathMentionToken };
 
 /** Directive type of every `@` mention chip; skills keep their own type. */
 export const MENTION_DIRECTIVE_TYPE = "session-mention";
@@ -44,29 +57,10 @@ export function detectMentionTrigger(text: string, cursor: number): SessionMenti
     if (WHITESPACE_RE.test(char)) return null;
     if (char !== MENTION_TRIGGER_CHARACTER) continue;
     if (index > 0 && !WHITESPACE_RE.test(upToCursor[index - 1]!)) continue;
+    if (isAgentCommandPrefix(text, index)) return null;
     return { offset: index, query: upToCursor.slice(index + 1) };
   }
   return null;
-}
-
-/** The daemon trims these from an unquoted token's end (Business Rule 2). */
-const TRIMMED_TRAILING_RE = /[.,;:!?)\]}'"]$/u;
-
-/** Unquoted, these leading characters change what the daemon reads the token as. */
-const RESERVED_PATH_PREFIXES = ["@", "session:"] as const;
-
-/**
- * The token a picked path serializes to. A path the daemon would split at
- * whitespace, trim at its end, or read as something else (`@@notes.md` is no
- * token, `@session:notes.md` is a session lookup) is quoted, so the sent text
- * always names exactly the picked target (US-002.EC-1).
- */
-export function pathMentionToken(path: string): string {
-  const quote =
-    WHITESPACE_RE.test(path) ||
-    TRIMMED_TRAILING_RE.test(path) ||
-    RESERVED_PATH_PREFIXES.some(prefix => path.startsWith(prefix));
-  return quote ? `@"${path}"` : `@${path}`;
 }
 
 export function sessionMentionToken(sessionId: string): string {
@@ -268,7 +262,10 @@ function groupMessage(
  * other (US-001.EC-3, US-003.EC-3). Rows keep the previous answer while a new
  * one loads; a group in error offers no rows.
  */
-export function buildMentionMenuModel(sources: MentionMenuSources): MentionMenuModel {
+export function buildMentionMenuModel(
+  sources: MentionMenuSources,
+  locale = getLocale()
+): MentionMenuModel {
   const files = sources.files.status === "error" ? [] : fileItems(sources);
   const sessions =
     sources.sessions.status === "error" ? [] : sources.sessions.sessions.map(sessionMentionItem);
@@ -280,25 +277,25 @@ export function buildMentionMenuModel(sources: MentionMenuSources): MentionMenuM
   const groups: MentionMenuGroup[] = [
     {
       id: "files",
-      label: "Files",
+      label: m.web_chat_files({}, { locale }),
       status: sources.files.status,
       rows: files.map((item, index) => ({ item, flatIndex: index })),
       message: groupMessage(sources.files.status, files.length, {
-        loading: "Loading files…",
-        empty: "No matching files",
-        error: "Couldn't search files",
+        loading: m.web_chat_loading_files({}, { locale }),
+        empty: m.web_chat_no_matching_files({}, { locale }),
+        error: m.web_chat_couldnt_search_files({}, { locale }),
       }),
       truncated: sources.files.status === "ready" && sources.files.truncated && files.length > 0,
     },
     {
       id: "sessions",
-      label: "Sessions",
+      label: m.web_chat_sessions({}, { locale }),
       status: sources.sessions.status,
       rows: sessions.map((item, index) => ({ item, flatIndex: files.length + index })),
       message: groupMessage(sources.sessions.status, sessions.length, {
-        loading: "Loading sessions…",
-        empty: "No matching sessions",
-        error: "Couldn't load sessions",
+        loading: m.web_chat_loading_sessions({}, { locale }),
+        empty: m.web_chat_no_matching_sessions({}, { locale }),
+        error: m.web_chat_couldnt_load_sessions({}, { locale }),
       }),
       truncated: false,
     },
@@ -306,16 +303,16 @@ export function buildMentionMenuModel(sources: MentionMenuSources): MentionMenuM
   if (sources.agents) {
     groups.push({
       id: "agents",
-      label: "Agents",
+      label: m.web_chat_agents({}, { locale }),
       status: sources.agents.status,
       rows: agents.map((item, index) => ({
         item,
         flatIndex: files.length + sessions.length + index,
       })),
       message: groupMessage(sources.agents.status, agents.length, {
-        loading: "Loading agents…",
-        empty: "No matching agents",
-        error: "Couldn't load agents",
+        loading: m.web_chat_loading_agents({}, { locale }),
+        empty: m.web_chat_no_matching_agents({}, { locale }),
+        error: m.web_chat_couldnt_load_agents({}, { locale }),
       }),
       truncated: false,
     });
@@ -341,14 +338,28 @@ export interface MatchSegment {
   match: boolean;
 }
 
-/** Splits `text` around its first case-insensitive occurrence of `query`. */
+/** A character with the marks that combine with it. */
+const CHARACTER_RE = /\P{M}\p{M}*|\p{M}+/gu;
+
+/** Splits `text` around its first occurrence of `query`. Case and accents do not count. */
 export function emphasizeMatch(text: string, query: string): MatchSegment[] {
-  const needle = query.trim().toLowerCase();
-  const index = needle ? text.toLowerCase().indexOf(needle) : -1;
-  if (index < 0) return [{ text, match: false }];
+  const needle = foldSearchText(query.trim());
+  const start = needle ? foldSearchText(text).indexOf(needle) : -1;
+  if (start < 0) return [{ text, match: false }];
+  // The folded text can be shorter or longer, so its offsets go back to complete characters.
+  const end = start + needle.length;
+  let from = 0;
+  let to = text.length;
+  let offset = 0;
+  for (const { 0: character, index } of text.matchAll(CHARACTER_RE)) {
+    const next = offset + foldSearchText(character).length;
+    if (offset <= start && start < next) from = index;
+    if (offset < end && end <= next) to = index + character.length;
+    offset = next;
+  }
   return [
-    { text: text.slice(0, index), match: false },
-    { text: text.slice(index, index + needle.length), match: true },
-    { text: text.slice(index + needle.length), match: false },
+    { text: text.slice(0, from), match: false },
+    { text: text.slice(from, to), match: true },
+    { text: text.slice(to), match: false },
   ].filter(segment => segment.text.length > 0);
 }

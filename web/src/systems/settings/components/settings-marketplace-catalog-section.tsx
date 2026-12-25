@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Input } from "@compozy/ui";
 
 import type { SettingsMarketplaceCatalogConfig } from "./marketplace-catalog-draft";
@@ -30,14 +32,23 @@ export function SettingsMarketplaceCatalogSection({
   draft,
   onChange,
 }: SettingsMarketplaceCatalogSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid={TEST_ID} title="CompozyOS catalog">
+    <SettingsGroup data-testid={TEST_ID} title={m.settings_forms_compozyos_catalog({}, { locale })}>
       <SettingRow
         data-testid={`${TEST_ID}-base-url`}
-        error={draft.base_url.trim() === "" ? "Enter the feed URL." : undefined}
-        description="CompozyOS loads the extension list from this URL."
+        error={
+          draft.base_url.trim() === ""
+            ? m.settings_forms_enter_the_feed_url({}, { locale })
+            : undefined
+        }
+        description={m.settings_forms_compozyos_loads_the_extension_list_from_this_url(
+          {},
+          { locale }
+        )}
         help={catalogHelp("base_url")}
-        label="Feed URL"
+        label={m.settings_forms_feed_url({}, { locale })}
         control={
           <Input
             className="w-72 font-mono"
@@ -51,10 +62,12 @@ export function SettingsMarketplaceCatalogSection({
       />
       <SettingRow
         data-testid={`${TEST_ID}-ttl`}
-        error={draft.ttl.trim() === "" ? "Enter a duration." : undefined}
-        description="Refreshes the catalog and its marketplaces."
+        error={
+          draft.ttl.trim() === "" ? m.settings_forms_enter_a_duration({}, { locale }) : undefined
+        }
+        description={m.settings_forms_refreshes_the_catalog_and_its_marketplaces({}, { locale })}
         help={catalogHelp("ttl")}
-        label="Refresh every"
+        label={m.settings_forms_refresh_every({}, { locale })}
         control={
           <Input
             className="w-32 font-mono"
@@ -68,10 +81,17 @@ export function SettingsMarketplaceCatalogSection({
       />
       <SettingRow
         data-testid={`${TEST_ID}-timeout`}
-        description="If a source takes longer than this, CompozyOS keeps the last list it loaded."
-        error={draft.timeout.trim() === "" ? "Enter a duration." : undefined}
-        help={catalogHelp("timeout", "Enter a duration, such as 30s for 30 seconds.")}
-        label="Timeout"
+        description={m.settings_forms_if_a_source_takes_longer_than_this_compozyos({}, { locale })}
+        error={
+          draft.timeout.trim() === ""
+            ? m.settings_forms_enter_a_duration({}, { locale })
+            : undefined
+        }
+        help={catalogHelp(
+          "timeout",
+          m.settings_forms_enter_a_duration_such_as_30s_for_30({}, { locale })
+        )}
+        label={m.settings_forms_timeout({}, { locale })}
         control={
           <Input
             className="w-32 font-mono"

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -10,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/tools/builtin"
 )
@@ -33,7 +35,7 @@ type operatorRouteGroups struct {
 type RemoteRoutes struct{ router *gin.Engine }
 
 func NewRemoteRoutes(register func(*RemoteRoutes)) http.Handler {
-	return buildRemoteRoutes(false, register)
+	return buildRemoteRoutes(slog.Default(), false, register)
 }
 
 func (r *RemoteRoutes) Group(path string, scope remoteproto.Scope, middleware ...gin.HandlerFunc) *gin.RouterGroup {
@@ -50,16 +52,18 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 	server.applyDefaults()
 	server.configureAddress()
 	handlers := newHandlers(server.handlerConfig(nil))
+	handlers.Browser = server.browser
+	handlers.BrowserLogins = server.browserLogins
 	return newRemoteOperatorRouter(handlers, browser)
 }
 
 func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
-	return buildRemoteRoutes(browser, func(routes *RemoteRoutes) {
+	return buildRemoteRoutes(handlers.Logger, browser, func(routes *RemoteRoutes) {
 		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
-		))
-		api := routes.router.Group("/api", handlers.WorkspaceReferenceGuard)
+		), mobileOperationGate(), remoteCompression(handlers.Logger))
+		api := routes.router.Group("/api", sameOriginFetchGuard, handlers.WorkspaceReferenceGuard)
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)
 		registerSignedOutOperatorRoutes(operator, handlers)
@@ -73,10 +77,13 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 	})
 }
 
-func buildRemoteRoutes(browser bool, register func(*RemoteRoutes)) *gin.Engine {
+func buildRemoteRoutes(logger *slog.Logger, browser bool, register func(*RemoteRoutes)) *gin.Engine {
 	router := ginutil.NewEngine()
 	router.RedirectTrailingSlash = false
-	router.Use(gin.Recovery(), remoteOperatorBoundary(browser), core.ProfileLabels)
+	router.Use(
+		filePreviewBoundary(), remoteRequestLoggingMiddleware(logger), ginutil.Recovery(logger),
+		remoteOperatorBoundary(browser), core.ProfileLabels,
+	)
 	ginutil.QuietDebug(func() {
 		register(&RemoteRoutes{router})
 	})
@@ -98,7 +105,12 @@ func remoteOperatorBoundary(browser bool) gin.HandlerFunc {
 		// act as its authenticated device, including over an unbridged tunnel.
 		c.Request.Header.Del(agentidentity.HeaderSessionID)
 		c.Request.Header.Del(agentidentity.HeaderAgent)
-		c.Request = c.Request.WithContext(toolspkg.WithoutComputerForwarding(c.Request.Context()))
+		ctx := toolspkg.WithoutComputerForwarding(c.Request.Context())
+		if principal, remote := remotehost.PrincipalFromContext(ctx); remote {
+			// Interaction answers from a remote device record "device:<id>" as the resolver.
+			ctx = session.WithActingDevice(ctx, string(principal.DeviceID))
+		}
+		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
 }
@@ -125,7 +137,7 @@ func (r operatorRouteGroups) toolInvoke(privileged, handler gin.HandlerFunc) {
 func RequireScope(scope remoteproto.Scope) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		p, _ := remotehost.PrincipalFromContext(c.Request.Context())
-		if err := remotehost.CheckScope(p, scope); err != nil {
+		if err := remotehost.CheckScope(p, requiredRemoteScope(c, scope)); err != nil {
 			core.RespondRemoteError(c, err)
 			return
 		}

@@ -2,22 +2,26 @@ package skillscan
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/filesnap"
 )
 
 type directorySnapshot struct {
-	root         string
-	trustedRoots []string
-	files        map[string]filesnap.Snapshot
-	directories  map[string][]directoryEntry
-	resolved     map[string]string
-	complete     bool
+	root                  string
+	trustedRoots          []string
+	files                 map[string]filesnap.Snapshot
+	directories           map[string][]directoryEntry
+	resolved              map[string]string
+	complete              bool
+	missing               bool
+	hasFirstLevelSymlinks bool
 }
 
 type directoryEntry struct {
@@ -25,12 +29,21 @@ type directoryEntry struct {
 	typeBits fs.FileMode
 }
 
-// newDirectorySnapshot binds discovery evidence to the original root, resolved path, and trusted roots.
-func newDirectorySnapshot(root, resolved string, trustedRoots []string) *directorySnapshot {
+// newDirectorySnapshot binds discovery evidence to the original root and resolved path.
+func newDirectorySnapshot(root, resolved string) *directorySnapshot {
 	return &directorySnapshot{
-		root: root, trustedRoots: slices.Clone(trustedRoots), complete: true,
+		root: root, complete: true,
 		files: make(map[string]filesnap.Snapshot), resolved: map[string]string{root: resolved},
 		directories: make(map[string][]directoryEntry),
+	}
+}
+
+// newMissingDirectorySnapshot records a missing root so callers can revalidate with a single stat.
+func newMissingDirectorySnapshot(root string) *directorySnapshot {
+	return &directorySnapshot{
+		root:     root,
+		complete: true,
+		missing:  true,
 	}
 }
 
@@ -41,11 +54,29 @@ func (r DirectoryResult) Unchanged(ctx context.Context, root string, trustedRoot
 		!r.Stats.Readable {
 		return false
 	}
-	absolute, err := filepath.Abs(root)
-	if err != nil || absolute != snapshot.root {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
 		return false
 	}
-	if !slices.Equal(canonicalTrustedRoots(trustedRoots, snapshot.resolved[absolute]), snapshot.trustedRoots) {
+	var absolute string
+	if !filepath.IsAbs(trimmed) {
+		var err error
+		absolute, err = filepath.Abs(trimmed)
+		if err != nil {
+			return false
+		}
+	} else {
+		absolute = filepath.Clean(trimmed)
+	}
+	if absolute != snapshot.root {
+		return false
+	}
+	if snapshot.missing {
+		_, err := os.Stat(snapshot.root)
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if snapshot.hasFirstLevelSymlinks &&
+		!slices.Equal(canonicalTrustedRoots(trustedRoots, snapshot.resolved[absolute]), snapshot.trustedRoots) {
 		return false
 	}
 	return snapshot.unchangedPaths(ctx) && snapshot.unchangedFiles(ctx) &&

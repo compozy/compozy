@@ -98,7 +98,7 @@ describe("LoopConfigureDialog", () => {
     const input = screen.getByTestId("loop-configure-limit-input-iteration_cap");
     fireEvent.change(input, { target: { value: "80" } });
     expect(input).toHaveValue(80);
-    act(() => setProfileView({ kind: "profile", profile: "studio" }));
+    void act(() => setProfileView({ kind: "profile", profile: "studio" }));
     expect(screen.getByTestId("loop-configure-limit-input-iteration_cap")).toHaveValue(null);
     expect(putBodies).toEqual([]);
   });

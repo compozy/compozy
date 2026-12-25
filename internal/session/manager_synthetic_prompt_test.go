@@ -3,8 +3,12 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,6 +184,298 @@ func TestEnqueueSyntheticWakeRunsOnceWithoutADeliveryStream(t *testing.T) {
 		if len(calls) != 2 || calls[1].Meta.Synthetic == nil ||
 			calls[1].Meta.Synthetic.Kind != acp.PromptSyntheticKindMonitor {
 			t.Fatalf("prompt calls = %#v, want the user turn then one monitor wake", calls)
+		}
+	})
+}
+
+type providerLimitHarness struct {
+	*harness
+	// Both sessions use the same provider route.
+	session *Session
+	other   *Session
+	clock   *sessionHealthTestClock
+	reset   time.Time
+	// refuse makes the provider refuse each turn until the reset time.
+	refuse atomic.Bool
+}
+
+func newProviderLimitHarness(t *testing.T, opts ...Option) *providerLimitHarness {
+	t.Helper()
+
+	start := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
+	f := &providerLimitHarness{clock: newSessionHealthTestClock(start), reset: start.Add(3 * time.Hour)}
+	f.harness = newHarness(t, append(opts, WithNow(f.clock.Now))...)
+	f.session, f.other = createSession(t, f.harness), createSession(t, f.harness)
+	enableSyntheticQueue(t, f.harness, f.session, f.other)
+	t.Cleanup(func() {
+		reportSessionStop(t, f.harness, f.session.ID)
+		reportSessionStop(t, f.harness, f.other.ID)
+	})
+	f.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		if f.refuse.Load() {
+			return refusedPromptEvents(req.TurnID, &f.reset), nil
+		}
+		return completedSyntheticPromptEvents(req.TurnID), nil
+	}
+	return f
+}
+
+func refusedPromptEvents(turnID string, retryAt *time.Time) <-chan acp.AgentEvent {
+	const summary = "usage limit reached, token=super-secret"
+	events := make(chan acp.AgentEvent, 1)
+	events <- acp.AgentEvent{
+		Type: acp.EventTypeError, TurnID: turnID, Error: summary,
+		Failure: &store.SessionFailure{Kind: store.FailurePrompt, Summary: summary},
+		ProviderError: &acp.ProviderErrorDiagnostic{
+			Code: acp.ProviderErrorRateLimited, Provider: "claude", NextAction: acp.ProviderFailureActionRetry,
+			OccurrenceCount: 1, RetryAt: retryAt,
+		},
+	}
+	close(events)
+	return events
+}
+
+func (f *providerLimitHarness) wake(t *testing.T, session *Session, text string) {
+	t.Helper()
+	if _, err := f.manager.EnqueueSyntheticWake(t.Context(), session.ID, SyntheticPromptOpts{
+		MessageID: "monitor:" + text, Message: text,
+		Metadata: acp.PromptSyntheticMeta{
+			Kind: acp.PromptSyntheticKindMonitor, Reason: "monitor_exit", WakeEventID: text,
+		},
+	}); err != nil {
+		t.Fatalf("EnqueueSyntheticWake(%q) error = %v", text, err)
+	}
+}
+
+func (f *providerLimitHarness) waitForHeldWakes(
+	t *testing.T, session *Session, until time.Time, texts ...string,
+) {
+	t.Helper()
+	want := make(map[string]time.Time, len(texts))
+	for _, text := range texts {
+		want[text] = until
+	}
+	waitForCondition(t, "the wakes to wait for the provider reset", func() bool {
+		pending, err := f.manager.ListPendingInputs(t.Context(), session.ID)
+		if err != nil {
+			t.Fatalf("ListPendingInputs() error = %v", err)
+		}
+		held := make(map[string]time.Time, len(pending))
+		for index := range pending {
+			input := &pending[index]
+			if input.Held && input.HeldReason == InputHeldProviderLimit && input.HeldUntil != nil {
+				held[input.Text] = *input.HeldUntil
+			}
+		}
+		return len(pending) == len(want) && maps.EqualFunc(held, want, time.Time.Equal)
+	})
+}
+
+// waitForMessages waits until the queues are empty and the provider got exactly these messages.
+func (f *providerLimitHarness) waitForMessages(t *testing.T, want ...string) {
+	t.Helper()
+	f.waitForQueuedWakes(t, len(want))
+	f.requireMessages(t, want...)
+}
+
+// waitForQueuedWakes waits until the queues are empty and the provider got at least this many messages.
+func (f *providerLimitHarness) waitForQueuedWakes(t *testing.T, count int) {
+	t.Helper()
+	waitForCondition(t, "the queued wakes to run", func() bool {
+		for _, session := range []*Session{f.session, f.other} {
+			pending, err := f.manager.ListPendingInputs(t.Context(), session.ID)
+			if err != nil {
+				t.Fatalf("ListPendingInputs() error = %v", err)
+			}
+			if len(pending) > 0 {
+				return false
+			}
+		}
+		return len(managerPromptCalls(f.harness)) >= count
+	})
+}
+
+func (f *providerLimitHarness) requireMessages(t *testing.T, want ...string) {
+	t.Helper()
+	calls := managerPromptCalls(f.harness)
+	got := make([]string, 0, len(calls))
+	for index := range calls {
+		got = append(got, calls[index].Message)
+	}
+	// The turns of two sessions have no order between them.
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("messages to the provider = %q, want %q", got, want)
+	}
+}
+
+// A provider that names its reset time refuses each turn until then. The daemon spends no wake on it in
+// the meantime and loses none.
+func TestSyntheticWakesWaitForProviderReset(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the wakes until the reset and then run each one", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		f.refuse.Store(true)
+		f.wake(t, f.session, "first")
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		f.wake(t, f.session, "second")
+		f.waitForHeldWakes(t, f.session, f.reset, "first", "second")
+
+		// The author of a message sees the refusal at once.
+		events, err := f.manager.Prompt(t.Context(), f.session.ID, "question")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		if got := collectEvents(t, events); len(got) != 1 || got[0].Type != acp.EventTypeError {
+			t.Fatalf("prompt events = %#v, want the refusal", got)
+		}
+		f.waitForHeldWakes(t, f.session, f.reset, "first", "second")
+		f.requireMessages(t, "first", "question")
+
+		f.refuse.Store(false)
+		f.clock.Set(f.reset)
+		f.manager.checkProviderRoute(f.session.turnProviderRoute(""))
+		f.waitForMessages(t, "first", "question", "first", "second")
+	})
+
+	t.Run("Should wait longer when the provider refuses again after its reset", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		f.refuse.Store(true)
+		f.wake(t, f.session, "first")
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		f.clock.Set(f.reset)
+		f.manager.checkProviderRoute(f.session.turnProviderRoute(""))
+		f.waitForHeldWakes(t, f.session, f.reset.Add(time.Minute), "first")
+		f.requireMessages(t, "first", "first")
+	})
+
+	t.Run("Should run the wakes of each session after a later turn succeeds", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		finishEarly := make(chan struct{})
+		finish := sync.OnceFunc(func() { close(finishEarly) })
+		t.Cleanup(finish)
+		answer := f.driver.promptHook
+		f.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if req.Message != "early" {
+				return answer(proc, req)
+			}
+			events := make(chan acp.AgentEvent, 1)
+			go func() {
+				defer close(events)
+				<-finishEarly
+				events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+			}()
+			return events, nil
+		}
+		early, err := f.manager.Prompt(t.Context(), f.other.ID, "early")
+		if err != nil {
+			t.Fatalf("Prompt(early) error = %v", err)
+		}
+		f.clock.Set(f.clock.Now().Add(time.Second))
+		f.refuse.Store(true)
+		f.wake(t, f.session, "first")
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		f.refuse.Store(false)
+
+		// The early turn started before the refusal, so its success proves nothing.
+		finish()
+		collectEvents(t, early)
+		f.wake(t, f.other, "second")
+		f.waitForHeldWakes(t, f.other, f.reset, "second")
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		f.requireMessages(t, "early", "first")
+
+		events, err := f.manager.Prompt(t.Context(), f.session.ID, "question")
+		if err != nil {
+			t.Fatalf("Prompt(question) error = %v", err)
+		}
+		collectEvents(t, events)
+		f.waitForMessages(t, "early", "first", "question", "first", "second")
+	})
+
+	t.Run("Should run the wake at once on another provider and record the refusal", func(t *testing.T) {
+		t.Parallel()
+		logs := &mentionLogSink{}
+		f := newProviderLimitHarness(t, WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+		f.refuse.Store(true)
+		f.wake(t, f.session, "first")
+		f.waitForHeldWakes(t, f.session, f.reset, "first")
+		f.refuse.Store(false)
+		if _, err := f.manager.SetRuntimeSelection(t.Context(), f.session.ID, RuntimeSelection{
+			Provider: "codex", Model: f.cfg.Providers["codex"].Models.Default,
+		}, 0); err != nil {
+			t.Fatalf("SetRuntimeSelection() error = %v", err)
+		}
+		f.waitForQueuedWakes(t, 2)
+		// The new provider did not see the conversation, so its first message starts with the history.
+		calls := managerPromptCalls(f.harness)
+		if len(calls) != 2 || calls[0].Message != "first" ||
+			!strings.HasPrefix(calls[1].Message, resumeReplayInstruction) ||
+			!strings.HasSuffix(calls[1].Message, "\n\nUser request:\n\nfirst") {
+			t.Fatalf("messages to the providers = %+v, want the wake and then the history with the wake", calls)
+		}
+
+		record := logs.record(t, "session.prompt.failed")
+		if record["level"] != slog.LevelWarn.String() || record["session_id"] != f.session.ID ||
+			record["turn_id"] != calls[0].TurnID ||
+			record["provider_code"] != acp.ProviderErrorRateLimited ||
+			record["retry_at"] != f.reset.Format(time.RFC3339) {
+			t.Fatalf("refused turn record = %#v", record)
+		}
+		if text, ok := record["error"].(string); !ok || !strings.Contains(text, "usage limit reached") ||
+			strings.Contains(text, "super-secret") {
+			t.Fatalf("refused turn error = %v, want the redacted refusal", record["error"])
+		}
+	})
+
+	t.Run("Should not queue a refused proposal pick again outside its case", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		f.refuse.Store(true)
+		if _, err := f.manager.EnqueueSyntheticWake(t.Context(), f.session.ID, SyntheticPromptOpts{
+			MessageID: "pick:report:0", Message: "picked work",
+			Metadata: acp.PromptSyntheticMeta{Reason: "proposal_pick"},
+		}); err != nil {
+			t.Fatalf("EnqueueSyntheticWake(pick) error = %v", err)
+		}
+		f.waitForMessages(t, "picked work")
+		f.wake(t, f.session, "second")
+		f.waitForHeldWakes(t, f.session, f.reset, "second")
+
+		f.refuse.Store(false)
+		f.clock.Set(f.reset)
+		f.manager.checkProviderRoute(f.session.turnProviderRoute(""))
+		f.waitForMessages(t, "picked work", "second")
+	})
+
+	t.Run("Should not hold a wake when the provider names no reset time", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		f.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return refusedPromptEvents(req.TurnID, nil), nil
+		}
+		f.wake(t, f.session, "first")
+		f.waitForMessages(t, "first")
+		f.wake(t, f.session, "second")
+		f.waitForMessages(t, "first", "second")
+	})
+
+	t.Run("Should never hold a session that the daemon owns", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		session := &Session{Provider: "claude", Model: "claude-haiku-4-5"}
+		f.manager.holdProviderRoute(session.turnProviderRoute(""), f.reset)
+		if _, limited := f.manager.sessionProviderLimit(session); !limited {
+			t.Fatal("the refused route is open, want it held")
+		}
+		session.Lineage = &store.SessionLineage{SpawnRole: SpawnRoleAutoTitle}
+		if _, limited := f.manager.sessionProviderLimit(session); limited {
+			t.Fatal("the title session waits, want the refusal so that its next route runs")
 		}
 	})
 }
@@ -586,11 +882,13 @@ func completedSyntheticPromptEvents(turnID string) <-chan acp.AgentEvent {
 	return events
 }
 
-func enableSyntheticQueue(t *testing.T, h *harness, session *Session) {
+func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) {
 	t.Helper()
 	database := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, database, h)
-	registerManagerInputQueueSession(t, database, h, session)
+	for _, session := range sessions {
+		registerManagerInputQueueSession(t, database, h, session)
+	}
 	WithSessionInputQueueStore(database)(h.manager)
 	if err := h.manager.applyInputQueueDefaults(); err != nil {
 		t.Fatal(err)

@@ -3,7 +3,10 @@ package daemon
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,15 +48,15 @@ func (w *mcpDeclarationWatcher) capture(ctx context.Context) (map[string]filesna
 	if err != nil {
 		return nil, err
 	}
-	current := make(map[string]filesnap.Snapshot, len(paths))
+	current := make(map[string]filesnap.Snapshot)
 	for _, path := range paths {
-		snapshot, err := filesnap.FromPath(path)
+		info, err := os.Stat(path)
 		if err != nil {
 			// Declaration loading retains unreadable scopes. Continue observing healthy
 			// layers; recovery of this path will trigger its next reconciliation.
 			continue
 		}
-		current[path] = snapshot
+		current[path] = filesnap.FromInfo(path, info)
 	}
 	return current, nil
 }
@@ -77,7 +80,7 @@ func (d *Daemon) bootMCPDeclarationWatcher(ctx context.Context, state *bootState
 		paths: mcpDeclarationPaths(d.homePaths, state.registry, bootProfileCatalog{state: state}),
 		sync: func(refreshCtx context.Context) error {
 			state.workspaceResolver.InvalidateAll()
-			err := state.toolMCPResources.Sync(refreshCtx)
+			err := ignoreHeldExtensions(state.toolMCPResources.Sync(refreshCtx))
 			if checks := state.currentProactiveChecks(); checks != nil {
 				err = errors.Join(err, checks.RecoverConfiguration(refreshCtx, nil))
 			}
@@ -126,6 +129,7 @@ func runMCPDeclarationWatcher(
 		} else {
 			delay = interval
 		}
+		recoverHeldSources(ctx, state)
 		if state.sessionMCPReadModel != nil {
 			if err := state.sessionMCPReadModel.refresh(
 				ctx,
@@ -144,6 +148,18 @@ func runMCPDeclarationWatcher(
 		case <-ticker.C:
 			refresh()
 		}
+	}
+}
+
+// recoverHeldSources publishes again when a held source can load now. The publishers report the
+// sources that they still hold.
+func recoverHeldSources(ctx context.Context, state *bootState) {
+	if ctx.Err() != nil || !state.heldSources.due() {
+		return
+	}
+	state.workspaceResolver.InvalidateAll()
+	if err := syncExtensionResourcePublishers(ctx, state); err != nil && ctx.Err() == nil {
+		state.logger.WarnContext(ctx, "daemon: publication of held sources deferred", "error", err)
 	}
 }
 
@@ -184,7 +200,17 @@ func mcpDeclarationPaths(
 				return nil, err
 			}
 			for idx := range workspaces {
-				roots = append(roots, filepath.Join(workspaces[idx].RootDir, compozyconfig.DirName))
+				if workspaces[idx].ArchivedAt != nil {
+					continue
+				}
+				rootDir := strings.TrimSpace(workspaces[idx].RootDir)
+				if rootDir == "" {
+					continue
+				}
+				if _, statErr := os.Stat(rootDir); errors.Is(statErr, fs.ErrNotExist) {
+					continue
+				}
+				roots = append(roots, filepath.Join(rootDir, compozyconfig.DirName))
 			}
 		}
 		paths := []string{home.ConfigFile}

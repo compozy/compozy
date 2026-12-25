@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 import { getAtPath, type NodeFieldEdit } from "./loop-editor-draft";
 import { idField, str } from "./loop-node-fields";
@@ -13,33 +15,37 @@ export function readRoutes(raw: RawLoopNode): LoopRouteEntry[] {
   });
 }
 
-export function routeFields(raw: RawLoopNode, targets: string[] = []): FieldSpec[] {
+export function routeFields(
+  raw: RawLoopNode,
+  targets: string[] = [],
+  locale = getLocale()
+): FieldSpec[] {
   const routesField: RoutesFieldSpec = {
     type: "routes",
     key: "routes",
-    label: "Routes",
+    label: m.loops_routes({}, { locale }),
     path: ["routes"],
     defaultPath: ["default"],
     routes: readRoutes(raw),
     defaultRoute: str(getAtPath(raw, ["default"])),
     targets,
-    hint: "Evaluated top to bottom; the first matching condition wins. Declaration order is the tiebreak.",
+    hint: m.loops_evaluated_top_to_bottom_the_first_matching_condition({}, { locale }),
   };
   return [
-    idField(),
+    idField(locale),
     routesField,
     {
       type: "static",
       key: "on_eval_error",
       label: "on_eval_error",
       value: "fail",
-      badge: "fail-closed",
-      hint: "A routing predicate that cannot be evaluated stops the run rather than guessing a branch.",
+      badge: m.loops_badge_fail_closed({}, { locale }),
+      hint: m.loops_a_routing_predicate_that_cannot_be_evaluated_stops({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "Sends the run down exactly one branch. Every route target must be forward of this node, and a default is required so a run always has somewhere to go.",
+      hint: m.loops_sends_the_run_down_exactly_one_branch_every({}, { locale }),
     },
   ];
 }

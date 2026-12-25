@@ -45,6 +45,17 @@ Every issue gets a type when it is created, including follow-ups filed by execut
 
 Independent issues get separate worktrees; several symptoms of one defect stay together.
 
+## Localization
+
+When human-facing text changes, use the repository guide at `packages/i18n/README.md`.
+
+- Authors must include every configured locale in the same change. Cover accessibility, errors, plurals, dates and numbers.
+- Preserve user data, provider output, agent instructions, identifiers and machine-readable output.
+- Exercise the changed behavior in each locale. For interactive controls, test an in-place switch with existing state.
+- Reviewers must inspect the changed surfaces and the owning tests. Check search, labels, fallback paths and interpolation values.
+- Inspect the current CI results for hardcoded text, catalog parity, parameter checks and affected journeys. Check the captures for clipping.
+- Request a correction for missing translations or lost state. The literal inventory cannot detect every dynamic string.
+
 ## Pull request
 
 Write everything in English, from `.github/PULL_REQUEST_TEMPLATE.md`. Keep its exact three headings and checklist, fill every section, and leave no HTML comments.

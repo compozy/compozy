@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { cn, Table, TableBody, TableHead, TableHeader, TableRow } from "@compozy/ui";
 
@@ -12,10 +14,12 @@ export function TerminalJournalTableFrame({
   compact?: boolean;
   loading?: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="@container/journal min-h-0 min-w-0 flex-1 overflow-y-auto">
       <Table
-        aria-label={loading ? undefined : "Command journal"}
+        aria-label={loading ? undefined : m.terminal_command_journal({}, { locale })}
         aria-hidden={loading || undefined}
         className="table-fixed @max-[54rem]/journal:block"
         overflowX="hidden"
@@ -42,18 +46,20 @@ export function TerminalJournalTableFrame({
  * attribute columns away while the record rail is open.
  */
 export function TerminalJournalColumns({ compact = false }: { compact?: boolean }) {
+  const locale = useLocale();
+
   return (
     <TableHeader className="@max-[54rem]/journal:sr-only">
       <TableRow>
-        <TableHead className="w-18">When</TableHead>
-        <TableHead className="w-35">Who</TableHead>
-        <TableHead>Command</TableHead>
-        <TableHead className="w-43">Result</TableHead>
+        <TableHead className="w-18">{m.terminal_when({}, { locale })}</TableHead>
+        <TableHead className="w-35">{m.terminal_who({}, { locale })}</TableHead>
+        <TableHead>{m.terminal_command({}, { locale })}</TableHead>
+        <TableHead className="w-43">{m.terminal_result({}, { locale })}</TableHead>
         {compact ? null : (
           <>
-            <TableHead className="w-30">Permission</TableHead>
-            <TableHead className="w-29">Confidence</TableHead>
-            <TableHead aria-label="Recording" className="w-13" />
+            <TableHead className="w-30">{m.terminal_permission({}, { locale })}</TableHead>
+            <TableHead className="w-29">{m.terminal_confidence({}, { locale })}</TableHead>
+            <TableHead aria-label={m.terminal_recording({}, { locale })} className="w-13" />
           </>
         )}
       </TableRow>

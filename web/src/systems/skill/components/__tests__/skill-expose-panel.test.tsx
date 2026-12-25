@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 // Suite: skill expose panel state matrix.
 // Invariant: repair affordances follow ownership — CompozyOS repairs links it
 // created and never offers an action on a foreign entry — and every target the
@@ -5,7 +6,7 @@
 // Owning layer: skill domain component.
 // Canonical suite: this file (the panel has no other owner).
 // Boundary IN: exposure views + the expose model. Boundary OUT: HTTP.
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -107,6 +108,26 @@ function renderPanel(
 }
 
 describe("SkillExposePanel", () => {
+  it("Should keep the selected targets when the language changes", async () => {
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    const model = renderPanel({ exposures: [skillExposuresFixture[0]] });
+    const target = screen.getByTestId("skill-expose-target-picker-option-claude");
+    await user.click(target);
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(target).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByTestId("skill-expose-panel-row-agents-status")).toHaveTextContent("ativo");
+      await user.click(screen.getByRole("button", { name: "Compartilhar" }));
+      expect(model.expose).toHaveBeenCalledWith(["claude"]);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
   it("Should offer the action and list nothing when the skill is exposed nowhere", () => {
     renderPanel();
 

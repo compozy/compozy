@@ -5,7 +5,7 @@ title: Inspect command history and recordings
 persona: Dora
 journey: J-audit-terminal-work
 expected: Journal filters change the server query, approximate boundaries are labeled, filtered misses are distinct from an empty history, and a recording replays from its owning profile with its retention stated.
-entry_points: Terminal window head Journal toggle; terminal journal CLI; terminal recording download; terminal selection to active session composer
+entry_points: Terminal window head ⋯ menu Journal; terminal journal CLI; terminal recording download; terminal selection to active session composer
 qa_status: untested
 bug_ids: BUG-20260826-terminal-journal-workspace-id; BUG-20260826-terminal-config-set-unsupported; BUG-20260906-terminal-selection-resize-loop
 fix_status: fixed
@@ -15,6 +15,19 @@ evidence: web/e2e/__tests__/terminal.spec.ts E2E-007; docs/qa/reports/2026-08-31
 last_report: docs/qa/reports/2026-08-31-terminal-stabilization.md
 overlaps:
 ---
+
+## Review output for a failed command (PR #2394)
+
+1. Start recording from the menu. Check the elapsed time, close warning, and **Stop recording** action.
+   Set the window width to 390 px. Check that the red dot and the elapsed time stay in the head and that the stop icon stops the recording.
+2. Stop the recording without stopping the process. Verify playback from the matching journal row.
+3. Run two commands that fail with the same status and different output. Open the earlier entry.
+4. Confirm the list never requests command output. Select **Ask agent about this error**.
+5. Verify one request for that command ID. Only the selected command, status, and bounded tail appear.
+6. Cancel. Reopen the preview, edit the text, and add it to a draft. Verify the original journal row is unchanged.
+7. Repeat after the live tail expires. The command and status remain available. No current screen or recording replaces missing output.
+8. Confirm a successful command has no error action. Check both themes and locales in a narrow journal panel.
+9. Set the computer to a zone other than UTC. The time of a row and **Started** in its record show the local time. Hover the time of the row to read the full date.
 
 reset 2026-08-31: the Journal opens from the window head's toggle (with a back affordance) — the journal tab no longer exists; the prior verdict predates that surface.
 Flagged by integrated-terminal task 06. Task 10 owns the real-user walk, evidence, and verdict.
@@ -28,7 +41,7 @@ also passed completely under `-race`.
 
 Walk:
 
-1. Run exact and estimated commands, then open the Journal from the window head's toggle.
+1. Run exact and estimated commands, then open the Journal from the window head's ⋯ menu.
 2. Filter by actor, time, terminal, and failed result; clear one filter and then all filters.
 3. Verify an empty filtered result does not claim the project has no history.
 4. Replay a recording and return to its journal row; compare the CLI and browser record.
@@ -54,7 +67,7 @@ removal without a project root. The existing HTTP/WebSocket, UDS/WebSocket and A
 integration journeys also passed with real terminal processes. This storage slice does not
 replace the historical browser recording/selection verdict.
 
-PR #973 offline regression: open an uncached journal after the browser goes offline. The unlocked journal must keep its loading region visible while its first read is paused; it must not render a blank panel. Reconnect and verify history replaces the placeholder. A journal that has never been opened remains locked and does not fetch.
+PR #973 offline regression: open an uncached journal while the browser cannot reach the daemon. The journal shows its loading region, then "Couldn't load the journal" with Retry. It must not render a blank panel. Restore the connection and verify that the history replaces the error without reopening the journal. Then turn off only the internet of a computer that runs its own daemon: an uncached journal must load. A journal that has never been opened remains locked and does not fetch.
 
 CI journey reconciliation (#1547): E2E-003 now holds the approved agent process at a
 stdin barrier until its live window/output are observed, then verifies successful

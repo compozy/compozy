@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment } from "react";
 import { ChevronRight, ScrollText } from "@compozy/ui/icons";
 
@@ -40,6 +43,8 @@ export function LoopRequestDetails({
   onRequestFull,
   className,
 }: LoopRequestDetailsProps) {
+  const locale = useLocale();
+
   const preview = loopRequestContextBlock(view.request.context);
   const full = loopRequestContextBlock(fullContext);
   const canFetchFull = onRequestFull !== undefined && full === null;
@@ -53,13 +58,13 @@ export function LoopRequestDetails({
           aria-hidden="true"
           className="size-3 shrink-0 app-motion-safe:transition-transform group-data-open/details:rotate-90"
         />
-        Details
+        {m.loops_details({}, { locale })}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="mt-2 rounded-lg bg-sunken px-3 py-2.5" data-testid="loop-request-context">
           {preview ? (
             <>
-              <Eyebrow className="text-faint">Context</Eyebrow>
+              <Eyebrow className="text-faint">{m.loops_context({}, { locale })}</Eyebrow>
               <ContextBody block={preview} />
             </>
           ) : null}
@@ -68,7 +73,7 @@ export function LoopRequestDetails({
               className={cn(preview && "mt-2.5 border-t border-line-soft pt-2.5")}
               data-testid="loop-request-context-full"
             >
-              <Eyebrow className="text-faint">Full context</Eyebrow>
+              <Eyebrow className="text-faint">{m.loops_full_context({}, { locale })}</Eyebrow>
               <ContextBody block={full} />
             </div>
           ) : null}
@@ -86,7 +91,7 @@ export function LoopRequestDetails({
               (preview || full || canFetchFull) && "mt-2.5 border-t border-line-soft pt-2.5"
             )}
           >
-            {identityLine(view)}
+            {identityLine(view, locale)}
           </div>
         </div>
       </CollapsibleContent>
@@ -105,6 +110,8 @@ function FullContextFetch({
   isLoading?: boolean;
   onRequestFull: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className={cn(hasPreview && "mt-2.5")}>
       {error ? (
@@ -122,14 +129,17 @@ function FullContextFetch({
         variant="secondary"
       >
         {isLoading ? <Spinner /> : <ScrollText aria-hidden="true" />}
-        {error ? "Try again" : "Show full context"}
+        {error ? m.loops_try_again({}, { locale }) : m.loops_show_full_context({}, { locale })}
       </Button>
     </div>
   );
 }
 
-function identityLine(view: LoopRequestView): string {
-  const parts = [humanizeLoopNodeId(view.request.node_id), `round ${view.request.generation}`];
+function identityLine(view: LoopRequestView, locale = getLocale()): string {
+  const parts = [
+    humanizeLoopNodeId(view.request.node_id),
+    m.loops_round_generation({ generation: view.request.generation }, { locale }),
+  ];
   if (view.laneLabel !== "") parts.push(view.laneLabel);
   return parts.join(" · ");
 }

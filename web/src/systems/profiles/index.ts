@@ -69,25 +69,26 @@ export {
   type ProfileRowState,
 } from "./lib/profile-rows";
 export {
-  ALL_PROFILES_LABEL,
-  ARCHIVED_OWNER_SUFFIX,
+  allProfilesLabel,
+  archivedOwnerSuffix,
   createdInProfileToast,
   emptyAcrossProfiles,
   emptyForScope,
   emptyInProfile,
-  NAME_REQUIRED_MESSAGE,
+  nameRequiredMessage,
   ownedByProfileLine,
   switchToProfileLabel,
-  PROFILE_BOUNDARY_ANSWER,
-  PROFILE_PERMANENT_LINE,
-  PROFILE_REMOTE_MANAGEMENT_LINE,
-  PROFILE_SEPARATION_LINE,
+  profileBoundaryAnswer,
+  profilePermanentLine,
+  profileRemoteManagementLine,
+  profileSeparationLine,
   profileErrorMessage,
   workItemsLabel,
 } from "./lib/profile-copy";
 export {
   PROFILE_EMOJIBASE_URL,
   PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
   starterIdentity,
   symbolOf,
@@ -129,7 +130,7 @@ export {
 } from "./stores/profile-dialog-store";
 
 // Hooks
-export { usePinnedProfile } from "./hooks/use-pinned-profile";
+export { usePinIsForeign, usePinnedProfile } from "./hooks/use-pinned-profile";
 export { useProfile, useProfileOperations, useProfiles } from "./hooks/use-profiles";
 export {
   useActiveProfileView,

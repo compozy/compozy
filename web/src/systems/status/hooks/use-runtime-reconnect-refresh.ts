@@ -49,7 +49,9 @@ export function useRuntimeReconnectRefresh(): void {
     if (current === null) return;
     const previous = bound.current;
     bound.current = current;
-    if (previous !== null && previous !== current) void queryClient.invalidateQueries();
+    if (previous !== null && previous !== current) {
+      void queryClient.invalidateQueries(undefined, { cancelRefetch: false });
+    }
   }, [current, queryClient]);
 
   const status = useQuery({
@@ -64,6 +66,8 @@ export function useRuntimeReconnectRefresh(): void {
     if (phase === null) return;
     const previousPhase = boundPhase.current;
     boundPhase.current = phase;
-    if (daemonRecoveryFinished(previousPhase, phase)) void queryClient.invalidateQueries();
+    if (daemonRecoveryFinished(previousPhase, phase)) {
+      void queryClient.invalidateQueries(undefined, { cancelRefetch: false });
+    }
   }, [phase, queryClient]);
 }

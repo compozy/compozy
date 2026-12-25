@@ -1,5 +1,6 @@
 "use client";
 
+import { useRender } from "@base-ui/react/use-render";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -7,7 +8,9 @@ import type { PillTone } from "./pill";
 
 type IconComponent = React.ComponentType<{ className?: string; size?: number }>;
 
-export interface TimelineEventProps extends Omit<React.ComponentProps<"li">, "title"> {
+export interface TimelineEventProps extends Omit<useRender.ComponentProps<"li">, "title"> {
+  /** Compact events share the second line between the description and metadata. */
+  variant?: "default" | "compact";
   title: React.ReactNode;
   /** Body / description rendered under the title. */
   description?: React.ReactNode;
@@ -43,6 +46,8 @@ const TONE_ICON: Record<PillTone, string> = {
 
 function TimelineEvent({
   title,
+  render,
+  variant = "default",
   description,
   time,
   meta,
@@ -53,13 +58,37 @@ function TimelineEvent({
   children,
   ...props
 }: TimelineEventProps) {
-  return (
-    <li
-      data-slot="timeline-event"
-      data-tone={tone}
-      className={cn("relative flex min-w-0 gap-3 ps-6", className)}
-      {...props}
-    >
+  const compact = variant === "compact";
+  const details = (
+    <>
+      {description ? (
+        <p
+          data-slot="timeline-event-description"
+          className={cn(
+            "text-form-label text-muted-foreground",
+            compact ? "truncate" : "wrap-anywhere"
+          )}
+        >
+          {description}
+        </p>
+      ) : null}
+      {meta ? (
+        <div
+          data-slot="timeline-event-meta"
+          className={cn(
+            "min-w-0 text-form-hint text-subtle",
+            compact
+              ? "relative ms-auto max-w-1/2 truncate"
+              : "flex flex-wrap items-center gap-2 wrap-anywhere"
+          )}
+        >
+          {meta}
+        </div>
+      ) : null}
+    </>
+  );
+  const body = (
+    <>
       {hasMarker ? (
         <span
           aria-hidden="true"
@@ -80,43 +109,53 @@ function TimelineEvent({
           )}
         </span>
       ) : null}
-      <div data-slot="timeline-event-body" className="flex min-w-0 flex-1 flex-col gap-1 pb-3">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <div
+        data-slot="timeline-event-body"
+        className={cn("flex min-w-0 flex-1 flex-col", compact ? "gap-0 py-1" : "gap-1 pb-3")}
+      >
+        <div
+          className={cn("flex min-w-0 items-baseline gap-x-2 gap-y-0.5", !compact && "flex-wrap")}
+        >
           <div
             data-slot="timeline-event-title"
-            className="min-w-0 wrap-anywhere text-small-body font-medium tracking-eyebrow text-fg-strong"
+            className={cn(
+              "min-w-0 text-small-body font-medium tracking-eyebrow text-fg-strong",
+              compact ? "flex-1 truncate" : "wrap-anywhere"
+            )}
           >
             {title}
           </div>
           {time ? (
             <span
               data-slot="timeline-event-time"
-              className="ms-auto min-w-0 wrap-anywhere font-mono text-mono-id tabular-nums text-subtle"
+              className={cn(
+                "ms-auto min-w-0 font-mono text-mono-id tabular-nums text-subtle",
+                compact ? "relative shrink-0" : "wrap-anywhere"
+              )}
             >
               {time}
             </span>
           ) : null}
         </div>
-        {description ? (
-          <p
-            data-slot="timeline-event-description"
-            className="text-form-label wrap-anywhere text-muted-foreground"
-          >
-            {description}
-          </p>
-        ) : null}
-        {meta ? (
-          <div
-            data-slot="timeline-event-meta"
-            className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere text-form-hint text-subtle"
-          >
-            {meta}
-          </div>
-        ) : null}
+        {compact && (description || meta) ? (
+          <div className="flex min-w-0 items-center justify-between gap-2">{details}</div>
+        ) : (
+          details
+        )}
         {children}
       </div>
-    </li>
+    </>
   );
+  return useRender({
+    defaultTagName: "li",
+    render,
+    state: { slot: "timeline-event", tone, variant },
+    props: {
+      ...props,
+      className: cn("relative flex min-w-0 gap-3 ps-6", className),
+      children: body,
+    },
+  });
 }
 
 export { TimelineEvent };

@@ -151,7 +151,9 @@ func (n *daemonNativeTools) workspaceDescribe(
 		Preview: func(workspaceDescribeResult) string { return workspaceID },
 	}).result(req.View, workspaceDescribeResult{
 		Workspace: core.WorkspacePayloadFromWorkspace(resolved.Workspace),
-		Sessions:  core.SessionPayloadsForWorkspace(sessions, workspaceID, readScope),
+		Sessions: core.SessionPayloadsForWorkspace(
+			sessions, workspaceID, readScope, n.deps.Config.Session.Spawn.MaxChildren,
+		),
 		Agents:    core.AgentPayloadsFromEntries(agents, &resolved.Config),
 		Skills:    core.WorkspaceSkillPayloads(resolved.Skills),
 		Providers: core.SessionProviderOptionPayloadsFromConfig(&resolved.Config),
@@ -175,13 +177,11 @@ func (n *daemonNativeTools) listLogs(
 	if input.WorkspaceID == workspaceaccess.UserSelector {
 		query.WorkspaceID = workspaceaccess.UserSelector
 	}
-	events, err := n.deps.Observer.QueryEvents(ctx, query)
+	page, err := n.readLogsPage(ctx, query)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := logEventPayloads(events)
-	payload = limitLogPayloads(payload, input.Limit)
-	return structuredResult(map[string]any{nativeToolsLogsKey: payload}, fmt.Sprintf("%d logs", len(payload)))
+	return page.result(nativeToolsLogsKey)
 }
 
 func (n *daemonNativeTools) observeMetrics(
@@ -223,6 +223,9 @@ func (n *daemonNativeTools) observeMetrics(
 			result["agent_instances"] = metrics
 			result["heartbeat_check_in_tool_calls_total"] = metrics.CheckInToolCalls
 			result["agent_instance_picks_total"] = metrics.Picks
+			result["compozy_instance_read_previews_total"] = metrics.ReadPreviews
+			result["compozy_instance_incomplete_reads_total"] = metrics.IncompleteReads
+			result["compozy_instance_proposal_dispositions_total"] = metrics.Dispositions
 		}
 	}
 	return (resultViews[map[string]any]{
@@ -248,14 +251,11 @@ func (n *daemonNativeTools) observeSearch(
 	if input.WorkspaceID == workspaceaccess.UserSelector {
 		query.WorkspaceID = workspaceaccess.UserSelector
 	}
-	query.Limit = 0
-	events, err := n.deps.Observer.QueryEvents(ctx, query)
+	page, err := n.searchLogs(ctx, query, input.Query)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := filterListLogs(logEventPayloads(events), input.Query)
-	payload = limitLogPayloads(payload, input.Limit)
-	return structuredResult(map[string]any{nativeToolsEventsKey: payload}, fmt.Sprintf("%d logs", len(payload)))
+	return page.result(nativeToolsEventsKey)
 }
 
 func (n *daemonNativeTools) workspaceArchive(

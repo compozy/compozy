@@ -11,7 +11,8 @@ ON CONFLICT DO NOTHING;
 
 -- name: GetSessionDerivation :one
 SELECT workspace_id, idempotency_key, profile_id, request_fingerprint, source_session_id,
-       child_session_id, kind, outcome_json, created_at, child_deleted_at
+       child_session_id, kind, outcome_json, created_at, child_deleted_at,
+       promoted_at, promoted_from_parent_id, promoted_generation
 FROM session_derivations
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND idempotency_key = sqlc.arg(idempotency_key)
@@ -35,7 +36,7 @@ FROM session_derivations receipt
 WHERE receipt.child_session_id = sqlc.arg(session_id)
   AND receipt.workspace_id = sqlc.arg(workspace_id)
   AND receipt.profile_id = sqlc.arg(profile_id)
-  AND receipt.kind = 'side'
+  AND receipt.kind = 'side' AND receipt.promoted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
 LIMIT 1;
 
@@ -70,13 +71,17 @@ WITH RECURSIVE family_parents(id) AS (
   FROM family_parents JOIN session_replacements AS edge ON edge.child_session_id = family_parents.id
 ), family_children(id) AS (
   SELECT child.id AS id FROM family_parents
-  JOIN sessions AS parent ON parent.id = family_parents.id
-  JOIN sessions AS child ON child.parent_session_id = parent.id
+  CROSS JOIN sessions AS parent INDEXED BY sqlite_autoindex_sessions_1 ON parent.id = family_parents.id
+  CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
   WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
     AND child.lineage_kind NOT IN ('continue','fork')
   UNION
-  SELECT edge.child_session_id AS id
-  FROM family_children JOIN session_replacements AS edge ON edge.source_session_id = family_children.id
+  SELECT child.id AS id
+  FROM family_children
+  CROSS JOIN sessions AS parent INDEXED BY sqlite_autoindex_sessions_1 ON parent.id = family_children.id
+  CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind = 'continue'
 )
 SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = sqlc.arg(source_id)
@@ -84,13 +89,32 @@ SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = sqlc.arg(source_id)
     AND status IN ('queued', 'dispatching'))
    OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = sqlc.arg(source_id)
-    AND state IN ('reserved','dispatch_committed')) THEN 'messages'
+    AND state IN ('reserved','dispatch_committed'))
+   OR EXISTS (
+     SELECT 1 FROM session_replacements AS replacement
+     JOIN session_derivations AS receipt
+       ON receipt.source_session_id = replacement.source_session_id
+      AND receipt.child_session_id = replacement.child_session_id
+     WHERE replacement.child_session_id = sqlc.arg(source_id)
+       AND receipt.child_deleted_at IS NULL
+       AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
+       AND NOT EXISTS (
+         SELECT 1 FROM session_prompt_admissions AS admission
+         WHERE admission.workspace_id = receipt.workspace_id
+           AND admission.session_id = receipt.child_session_id
+           AND admission.idempotency_key = receipt.outcome_json ->> '$.first_admission_key'
+           AND admission.operation = 'prompt'
+       )
+   ) THEN 'messages'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE sender_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'replies'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
-  WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
+  WHEN EXISTS (SELECT 1 FROM family_children
+    CROSS JOIN sessions AS child INDEXED BY sqlite_autoindex_sessions_1 ON child.id = family_children.id
     WHERE child.state IN ('starting','active','stopping')
+      AND (child.lineage_kind <> 'continue' OR EXISTS (
+        SELECT 1 FROM session_replacements AS edge WHERE edge.child_session_id = child.id))
       AND NOT EXISTS (SELECT 1 FROM session_replacements AS edge WHERE edge.source_session_id = child.id))
    OR EXISTS (SELECT 1 FROM family_parents
     JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
@@ -121,6 +145,8 @@ AND NOT EXISTS (
   WHERE receipt.child_session_id = replacement.child_session_id
     AND receipt.source_session_id = replacement.source_session_id
     AND receipt.child_deleted_at IS NULL
+    -- A previous release could replace an unadmitted child. It can no longer accept its prompt.
+    AND NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = receipt.child_session_id)
     AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
     AND NOT EXISTS (
       SELECT 1 FROM session_prompt_admissions AS admission
@@ -142,3 +168,29 @@ WITH RECURSIVE chain(source, successor) AS (
 )
 SELECT CAST(source AS TEXT) AS source_id, CAST(successor AS TEXT) AS successor_id FROM chain
 WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor);
+
+-- name: RecordSessionSidePromotion :execrows
+UPDATE session_derivations
+SET promoted_at = sqlc.arg(promoted_at),
+    promoted_from_parent_id = sqlc.arg(promoted_from_parent_id),
+    promoted_generation = sqlc.arg(promoted_generation)
+WHERE child_session_id = sqlc.arg(child_session_id)
+  AND kind IN ('side', 'continue') AND promoted_at IS NULL;
+
+-- name: ClearPromotedSessionOrigin :exec
+UPDATE sessions SET origin_message_id = NULL, origin_agent_name = '' WHERE id = ?;
+
+-- name: ListSessionSidePromotions :many
+SELECT receipt.workspace_id, receipt.profile_id, receipt.child_session_id,
+       receipt.promoted_at, receipt.promoted_from_parent_id, receipt.promoted_generation
+FROM session_derivations AS receipt
+JOIN sessions AS owner ON owner.id = receipt.child_session_id
+WHERE receipt.promoted_at IS NOT NULL AND receipt.child_deleted_at IS NULL
+  AND (sqlc.arg(target_id) = '' OR receipt.child_session_id = sqlc.arg(target_id));
+
+-- name: ListOwnedSideChildren :many
+SELECT id, spawn_role FROM sessions
+WHERE workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
+  AND parent_session_id = sqlc.arg(parent_session_id)
+  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
+ORDER BY id;

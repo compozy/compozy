@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_reference";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /**
  * The parts of the API resource template (`web/src/drafts/docs/api-page.tsx`) that
@@ -6,10 +8,11 @@
  * library's hooks, so nothing here keeps a second copy of the API.
  */
 import { Button, Disclosure, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
-import { useComponents, useOpenAPI, type OperationItem } from "fumadocs-openapi";
+import { useOpenAPI, type OperationItem } from "fumadocs-openapi";
 import { useCodeUsage, useOperation, type ResponseTab } from "fumadocs-openapi/operation";
 import { useState, type ComponentProps, type ReactNode } from "react";
 
+import { ApiCode } from "@/components/docs/api-code";
 import { BELOW_HEADER, FOCUS, LINE } from "@/components/docs/docs-classes";
 import { CodeFrame } from "@/components/docs/docs-prose";
 import { useOpenAtFragment } from "@/components/docs/hooks/use-open-at-fragment";
@@ -82,6 +85,7 @@ interface IndexEntry {
 
 /** Every endpoint of the resource, linking to its section; the first twelve until asked. */
 export function EndpointIndex({ items }: { items: readonly OperationItem[] }) {
+  const locale = useSiteLocale();
   const { doc } = useOpenAPI();
   const [all, setAll] = useState(false);
   const entries: IndexEntry[] = items.map(item => {
@@ -95,9 +99,12 @@ export function EndpointIndex({ items }: { items: readonly OperationItem[] }) {
   });
   const shown = all ? entries : entries.slice(0, PREVIEW);
   return (
-    <section aria-label="Endpoints" className="mt-10 max-w-[860px]">
+    <section
+      aria-label={m.docs_reference_endpoints({}, { locale })}
+      className="mt-10 max-w-[860px]"
+    >
       <p className="m-0 mb-3 flex items-baseline gap-3 text-[15px] text-fg">
-        Endpoints
+        {m.docs_reference_endpoints({}, { locale })}
         <span className="font-mono text-[13px] text-subtle tabular-nums">{entries.length}</span>
       </p>
       <ul className={cn("m-0 list-none divide-y divide-site-light-080 border-y p-0", LINE)}>
@@ -121,7 +128,7 @@ export function EndpointIndex({ items }: { items: readonly OperationItem[] }) {
       </ul>
       {all || entries.length <= PREVIEW ? null : (
         <Button variant="outline" size="sm" className="mt-4" onClick={() => setAll(true)}>
-          Show all {entries.length} endpoints
+          {m.docs_reference_show_endpoints({ count: entries.length }, { locale })}
         </Button>
       )}
     </section>
@@ -159,13 +166,14 @@ export function Transports({ transports }: { transports: unknown }) {
  * schema stays one click away below the list, so no field of the current page is lost.
  */
 export function ApiResponses({ schema }: { schema: ReactNode }) {
+  const locale = useSiteLocale();
   const { responses } = useOperation();
   const [schemaOpen, setSchemaOpen] = useState(false);
   const frame = useOpenAtFragment<HTMLDivElement>(schemaOpen, setSchemaOpen);
   if (responses.length === 0) return null;
   return (
     <div ref={frame} className="mt-9">
-      <p className={LABEL}>Responses</p>
+      <p className={LABEL}>{m.docs_reference_responses({}, { locale })}</p>
       <dl className={cn("m-0 divide-y divide-site-light-080 border-y", LINE)}>
         {responses.map(({ status, response }) => (
           <div key={status} className="grid grid-cols-[52px_minmax(0,1fr)] gap-4 py-3">
@@ -183,7 +191,7 @@ export function ApiResponses({ schema }: { schema: ReactNode }) {
       </dl>
       {schema ? (
         <Disclosure
-          label="Response schema"
+          label={m.docs_reference_schema({}, { locale })}
           size="md"
           // Findable while closed, as the `<details>` it replaces was: find-in-page and a link to
           // an id inside the schema open it.
@@ -201,27 +209,12 @@ export function ApiResponses({ schema }: { schema: ReactNode }) {
   );
 }
 
-/** Shiki through the page's own highlighter, inside the docs code frame. */
-function HighlightedCode({ code, lang }: { code: string; lang: string }) {
-  const { CodeBlock } = useComponents();
-  return (
-    <CodeBlock
-      lang={lang}
-      code={code}
-      codeblock={{
-        allowCopy: false,
-        keepBackground: false,
-        className: "api-code m-0 rounded-none border-0 bg-transparent shadow-none",
-      }}
-    />
-  );
-}
-
 function SampleCode({ id, lang }: { id: string; lang: string }) {
+  const locale = useSiteLocale();
   const code = useCodeUsage(id) ?? "";
   return (
-    <CodeFrame code={code} label="Request" shell={lang === "bash"}>
-      <HighlightedCode code={code} lang={lang} />
+    <CodeFrame code={code} label={m.docs_reference_request({}, { locale })} shell={lang === "bash"}>
+      <ApiCode code={code} lang={lang} />
     </CodeFrame>
   );
 }
@@ -257,6 +250,7 @@ export function SampleTabs({ samples }: { samples: readonly SampleTab[] }) {
 
 /** The response example, opening on the first success; other statuses with examples switch it. */
 export function ResponseExample({ tabs }: { tabs: readonly ResponseTab[] }) {
+  const locale = useSiteLocale();
   const withExamples = tabs.filter(tab => tab.examples?.length);
   const fallback = withExamples.find(tab => tab.code.startsWith("2")) ?? withExamples[0];
   const [selected, setSelected] = useState(fallback?.code);
@@ -269,7 +263,7 @@ export function ResponseExample({ tabs }: { tabs: readonly ResponseTab[] }) {
         {withExamples.length > 1 ? (
           <div
             role="group"
-            aria-label="Response status"
+            aria-label={m.docs_reference_status({}, { locale })}
             className={cn("flex flex-wrap gap-1 border-b px-3 py-2", LINE)}
           >
             {withExamples.map(item => (
@@ -291,7 +285,7 @@ export function ResponseExample({ tabs }: { tabs: readonly ResponseTab[] }) {
             ))}
           </div>
         ) : null}
-        <HighlightedCode code={code} lang="json" />
+        <ApiCode code={code} lang="json" />
       </CodeFrame>
     </div>
   );

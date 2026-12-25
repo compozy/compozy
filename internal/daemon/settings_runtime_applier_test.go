@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -19,6 +20,7 @@ import (
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
@@ -143,6 +145,87 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		}
 		if !attentionConfigsEqual(daemonInstance.config.Attention, next.Attention) {
 			t.Fatalf("published attention = %#v, want %#v", daemonInstance.config.Attention, next.Attention)
+		}
+	})
+
+	// Invariant: work that runs outside boot reads one complete config while an apply publishes the next one.
+	t.Run("Should give concurrent readers one complete config during live applies", func(t *testing.T) {
+		t.Parallel()
+
+		configFor := func(name string) compozyconfig.Config {
+			cfg := compozyconfig.Config{MCPServers: []compozyconfig.MCPServer{{Name: name, Command: "echo"}}}
+			cfg.Defaults.Timezone = name
+			return cfg
+		}
+		state := &bootState{cfg: configFor("first")}
+		initializeRoleResolver(state)
+		policy, err := newNativeToolPolicyResolverForBoot(state)
+		if err != nil {
+			t.Fatalf("newNativeToolPolicyResolverForBoot() error = %v", err)
+		}
+		readConfig := func(name string, cfg *compozyconfig.Config, err error) (string, error) {
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", name, err)
+			}
+			if len(cfg.MCPServers) != 1 || cfg.MCPServers[0].Name != cfg.Defaults.Timezone {
+				return "", fmt.Errorf("%s: mixed config %#v", name, cfg.MCPServers)
+			}
+			return cfg.Defaults.Timezone, nil
+		}
+		readers := map[string]func() (string, error){
+			"MCP sources": func() (string, error) {
+				sources, err := daemonMCPSources(t.Context(), state)
+				if err != nil {
+					return "", fmt.Errorf("MCP sources: %w", err)
+				}
+				if len(sources) != 1 {
+					return "", fmt.Errorf("MCP sources = %#v, want one", sources)
+				}
+				return sources[0].RawServerName, nil
+			},
+			"user timezone": func() (string, error) { return state.userTimezone(), nil },
+			"role config": func() (string, error) {
+				cfg, _, err := state.roleResolver.effectiveRoleConfig(t.Context(), "")
+				return readConfig("role config", cfg, err)
+			},
+			"tool policy config": func() (string, error) {
+				_, cfg, err := policy.loadWorkspaceConfig(t.Context(), toolspkg.Scope{})
+				return readConfig("tool policy config", cfg, err)
+			},
+		}
+
+		applied := make(chan struct{})
+		var readersDone sync.WaitGroup
+		for _, read := range readers {
+			readersDone.Go(func() {
+				for {
+					if _, err := read(); err != nil {
+						t.Error(err)
+						return
+					}
+					select {
+					case <-applied:
+						return
+					default:
+					}
+				}
+			})
+		}
+		applier := daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}
+		for index := range 50 {
+			next := configFor([]string{"second", "third"}[index%2])
+			if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
+				t.Errorf("ApplyActiveConfig() failures = %#v, want none", failures)
+				break
+			}
+		}
+		close(applied)
+		readersDone.Wait()
+
+		for name, read := range readers {
+			if got, err := read(); err != nil || got != "third" {
+				t.Errorf("%s after the last apply = %q, error = %v, want third", name, got, err)
+			}
 		}
 	})
 

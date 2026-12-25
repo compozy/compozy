@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { RuntimeSelector, type RuntimeSelectorValue } from "@/systems/runtime";
@@ -14,25 +16,25 @@ import { Button, Input, Switch } from "@compozy/ui";
 
 type PersonaPageModel = ReturnType<typeof useSettingsPersonaPage>;
 
-const AUTOMATIC_RUNTIME_LABEL = "Automatic (recommended)";
-
 const AUTOMATIC_RUNTIME: RuntimeSelectorValue = { provider: "", model: "", reasoning_effort: "" };
 
 // Client-local presentation preference (ADR-008, S10): stored per browser,
 // never a daemon key, so it lives outside the persona draft and the save bar.
 function SmoothStreamingSetting() {
+  const locale = useLocale();
+
   const smoothStreaming = useSmoothStreamingPreference();
   return (
     <SettingRow
       control={
         <Switch
-          aria-label="Smooth streaming"
+          aria-label={m.web_routes_smooth_streaming({}, { locale })}
           checked={smoothStreaming.enabled}
           data-testid="settings-page-general-smooth-streaming"
           onCheckedChange={checked => smoothStreaming.setEnabled(checked === true)}
         />
       }
-      label="Smooth streaming"
+      label={m.web_routes_smooth_streaming({}, { locale })}
     />
   );
 }
@@ -51,6 +53,8 @@ export function SessionDefaultsGroup({
   runtime: SettingsRuntimeCatalog;
   disabled: boolean;
 }) {
+  const locale = useLocale();
+
   const runtimeLabelId = `${useId().replace(/:/g, "")}-runtime-label`;
   const { draft, setDraft } = persona;
   if (draft === null) return null;
@@ -64,12 +68,12 @@ export function SessionDefaultsGroup({
       data-testid="settings-page-general-session-defaults"
       description={
         <span data-testid="settings-page-general-session-defaults-scope">
-          New sessions in the{" "}
-          <span className="font-medium text-muted-foreground">{persona.profileName}</span> profile
-          start with these.
+          {m.web_routes_new_sessions_in_the({}, { locale })}{" "}
+          <span className="font-medium text-muted-foreground">{persona.profileName}</span>
+          {m.web_routes_profile_start_with_these({}, { locale })}
         </span>
       }
-      title="Session defaults"
+      title={m.web_routes_session_defaults({}, { locale })}
     >
       <SettingRow
         control={
@@ -84,13 +88,13 @@ export function SessionDefaultsGroup({
             value={draft.agent}
           />
         }
-        label="Agent"
+        label={m.web_routes_agent({}, { locale })}
       />
       <SettingRow
         data-testid="settings-page-general-default-runtime"
-        help="Provider, model and reasoning effort for new sessions that don't pick their own."
-        label={<span id={runtimeLabelId}>Model</span>}
-        helpLabel="About model"
+        help={m.web_routes_provider_model_and_reasoning_effort_for_new_sessions({}, { locale })}
+        label={<span id={runtimeLabelId}>{m.web_routes_model({}, { locale })}</span>}
+        helpLabel={m.web_routes_about_model({}, { locale })}
         control={
           <div className="flex flex-wrap items-center gap-2">
             {value.provider ? (
@@ -102,7 +106,7 @@ export function SessionDefaultsGroup({
                 type="button"
                 variant="ghost"
               >
-                Use automatic
+                {m.web_routes_use_automatic({}, { locale })}
               </Button>
             ) : null}
             {value.provider && (value.model || value.reasoning_effort) ? (
@@ -114,14 +118,18 @@ export function SessionDefaultsGroup({
                 type="button"
                 variant="ghost"
               >
-                Use provider default
+                {m.web_routes_use_provider_default({}, { locale })}
               </Button>
             ) : null}
             <RuntimeSelector
               ariaLabelledby={runtimeLabelId}
               disabled={disabled || runtime.providers.length === 0}
               loading={runtime.loading}
-              modelPlaceholder={value.provider ? "Provider default" : AUTOMATIC_RUNTIME_LABEL}
+              modelPlaceholder={
+                value.provider
+                  ? m.web_routes_provider_default({}, { locale })
+                  : m.web_routes_automatic_recommended({}, { locale })
+              }
               models={runtime.models}
               onChange={setRuntime}
               onRefreshCatalog={runtime.refresh}

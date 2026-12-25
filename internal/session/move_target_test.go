@@ -293,6 +293,14 @@ func TestSessionMovePreparedActivation(t *testing.T) {
 		second, err := f.s.Activate(t.Context(), moveTestID, token, "replacement")
 		requireMoveOK(t, err)
 		requireMoveEqual(t, first, second)
+		selection, err := f.h.manager.RootLabels(
+			t.Context(),
+			store.LabelOwner{ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID, SessionID: receipt.SessionID},
+		)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, receipt.SessionID, selection.RootID)
+		requireMoveEqual(t, 0, len(selection.LabelIDs))
+		requireMoveEqual(t, "r0", selection.Revision)
 		requireMoveEqual(t, int64(1), f.keyReads.Load())
 		f.h.driver.mu.Lock()
 		defer f.h.driver.mu.Unlock()
@@ -317,6 +325,78 @@ func TestSessionMovePreparedActivation(t *testing.T) {
 		row, err := f.s.Journal(t.Context(), moveTestID)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MoveActive, row.Phase)
+	})
+
+	t.Run("Should keep the message of the user until a provider starts", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		f.manifest.Monitors = []MoveMonitor{{Kind: "pull_request", Repository: "acme/project", Number: 123}}
+		f.s.env.RecreatePRMonitor = func(context.Context, string, string, MoveMonitor) error { return nil }
+		f.h.driver.startHook = func(_ acp.StartOpts, _ int) (*fakeProcess, error) {
+			return nil, errors.New("provider unavailable")
+		}
+		starts := func() int {
+			f.h.driver.mu.Lock()
+			defer f.h.driver.mu.Unlock()
+			return len(f.h.driver.startCalls)
+		}
+		receipt, err := f.s.Prepare(t.Context(), &f.manifest, "controller", f.open)
+		requireMoveOK(t, err)
+		pending := func() []PendingInput {
+			t.Helper()
+			inputs, err := f.h.manager.ListPendingInputs(t.Context(), receipt.SessionID)
+			requireMoveOK(t, err)
+			return inputs
+		}
+		_, err = f.s.Activate(t.Context(), moveTestID, f.commit(t, receipt), "controller")
+		requireMoveOK(t, err)
+		var row store.SessionMove
+		var resources moveTargetResources
+		testutil.Eventually(t, "settled arrival", 5*time.Second, func() bool {
+			var err error
+			if row, err = f.s.Journal(t.Context(), moveTestID); err != nil {
+				return false
+			}
+			resources, err = readMoveTargetResources(&row)
+			return err == nil && resources.ArrivalSettled
+		})
+
+		// The stop of the session ends its monitors, so the kept notice does not promise one.
+		held := pending()
+		requireMoveEqual(t, 1, len(held))
+		requireMoveContains(t, held[0].Text, "This session moved from MacBook to devbox.")
+		requireMoveContains(t, held[0].Text, "Couldn't watch PR #123 on devbox.")
+		requireMoveContains(t, held[0].Text, "Continue.")
+		requireMoveEqual(t, 0, len(resources.MonitorsRecreated))
+
+		// A daemon that stopped before it settled the arrival runs it again.
+		failed := starts()
+		resources.ArrivalSettled = false
+		requireMoveOK(t, f.s.runMoveArrival(t.Context(), &row, &f.manifest, &resources))
+		requireMoveEqual(t, true, resources.ArrivalSettled)
+		requireMoveEqual(t, failed, starts())
+		requireMoveEqual(t, 1, len(pending()))
+
+		_, err = f.h.manager.Resume(t.Context(), receipt.SessionID)
+		requireMoveOK(t, err)
+		testutil.Eventually(t, "message queued again after a failed start", 5*time.Second, func() bool {
+			inputs := pending()
+			return starts() > failed && len(inputs) == 1 && inputs[0].Status == store.SessionInputQueueStatusQueued
+		})
+		requireMoveEqual(t, 0, len(managerPromptCalls(f.h)))
+
+		f.h.driver.mu.Lock()
+		f.h.driver.startHook = nil
+		f.h.driver.mu.Unlock()
+		_, err = f.h.manager.Resume(t.Context(), receipt.SessionID)
+		requireMoveOK(t, err)
+		testutil.Eventually(t, "delivered message", 5*time.Second, func() bool {
+			return len(managerPromptCalls(f.h)) == 1 && len(pending()) == 0
+		})
+		requireMoveContains(t, managerPromptCalls(f.h)[0].Message, "Continue.")
+		_, err = f.h.manager.Resume(t.Context(), receipt.SessionID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, 1, len(managerPromptCalls(f.h)))
 	})
 }
 
@@ -396,6 +476,10 @@ func TestSessionMoveTargetCheck(t *testing.T) {
 		input.Session.PermissionPolicy.WorkspacePaths = []string{"/an/absolute/source/path"}
 		_, err = f.s.CheckTarget(t.Context(), &input)
 		requireMoveEqual(t, "move_policy_unsupported", MoveErrorCode(err))
+		pathErr, ok := errors.AsType[*MovePolicyPathError](err)
+		if !ok || pathErr.Path != "/an/absolute/source/path" {
+			t.Fatalf("error %v does not carry blocking path /an/absolute/source/path", err)
+		}
 	})
 }
 

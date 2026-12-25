@@ -372,18 +372,27 @@ func TestDaemonProfileEventRecorder(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should republish profile-owned skills after the lifecycle event is durable", func(t *testing.T) {
+	t.Run("Should republish profile-owned skills and hooks after the lifecycle event is durable", func(t *testing.T) {
 		t.Parallel()
 
 		writer := &profileEventSummaryWriterStub{}
-		syncCalls := 0
-		state := &bootState{agentSkillResources: agentSkillPublisherFunc(func(context.Context) error {
-			syncCalls++
-			if writer.summary.Type == "" {
-				t.Fatal("skill republication ran before the profile event was durable")
-			}
-			return nil
-		})}
+		syncCalls, hookSyncCalls := 0, 0
+		state := &bootState{
+			agentSkillResources: agentSkillPublisherFunc(func(context.Context) error {
+				syncCalls++
+				if writer.summary.Type == "" {
+					t.Fatal("skill republication ran before the profile event was durable")
+				}
+				return nil
+			}),
+			hookBindings: hookBindingPublisherFunc(func(context.Context) error {
+				hookSyncCalls++
+				if syncCalls == 0 {
+					t.Fatal("hook republication ran before the skills that declare hooks")
+				}
+				return nil
+			}),
+		}
 		recorder := &daemonProfileEventRecorder{writer: writer, state: state}
 
 		recorder.RecordProfileEvent(profile.Event{
@@ -393,6 +402,9 @@ func TestDaemonProfileEventRecorder(t *testing.T) {
 
 		if syncCalls != 1 {
 			t.Fatalf("profile skill republication calls = %d, want 1", syncCalls)
+		}
+		if hookSyncCalls != 1 {
+			t.Fatalf("profile hook republication calls = %d, want 1", hookSyncCalls)
 		}
 	})
 

@@ -1,5 +1,8 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import { toast } from "../sonner-toast";
 
@@ -7,6 +10,7 @@ import { AlertTriangleIcon, CheckIcon, CopyIcon } from "../../icons";
 import type { CodeBlockThemeMode } from "../../lib/code-theme";
 import type { HighlightedCodeToken } from "../../lib/shiki-highlighter";
 import { cn } from "../../lib/utils";
+import { writeClipboard } from "../../lib/write-clipboard";
 import { Button } from "../button";
 import { Eyebrow } from "./eyebrow";
 import { useCodeBlock } from "./hooks/use-code-block";
@@ -40,36 +44,23 @@ export interface CodeBlockProps extends Omit<React.ComponentProps<"div">, "child
 
 export type CodeBlockDensity = "default" | "compact";
 
-export interface CopyIconButtonProps extends Omit<React.ComponentProps<typeof Button>, "children"> {
+export interface CopyIconButtonProps extends Omit<
+  React.ComponentProps<typeof Button>,
+  "children" | "value"
+> {
   copiedLabel?: string;
   copiedToastLabel?: string;
   copyFailedLabel?: string;
   copyFailedToastLabel?: string;
   copyLabel?: string;
-  value: string;
+  /** The text to copy. Pass a function for text that costs time to build: it runs on each copy. */
+  value: string | (() => string);
 }
 
 type CopyState = "idle" | "copied" | "failed";
 
 const COPY_FEEDBACK_MS = 1500;
 const EMPTY_LINE = "\u00A0";
-
-async function writeClipboard(value: string): Promise<boolean> {
-  if (typeof navigator === "undefined") {
-    return false;
-  }
-
-  try {
-    const clipboard = navigator.clipboard;
-    if (!clipboard || typeof clipboard.writeText !== "function") {
-      return false;
-    }
-    await clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function codeBlockPreClassName({
   clamped,
@@ -107,7 +98,8 @@ function codeBlockPreClassName({
   );
 }
 
-function CodeBlockLine({
+// A completed line keeps its tokens between streaming ticks, so only new lines render.
+const CodeBlockLine = React.memo(function CodeBlockLine({
   highlighted,
   line,
   lineNumber,
@@ -156,7 +148,7 @@ function CodeBlockLine({
       </span>
     </span>
   );
-}
+});
 
 /**
  * Code block per DESIGN.md §4. Canvas-deep container, `--font-mono` body on
@@ -171,9 +163,9 @@ function CodeBlock({
   language,
   showPrompt = false,
   copyable = true,
-  copyLabel = "Copy to clipboard",
-  copiedLabel = "Copied",
-  copyFailedLabel = "Copy failed",
+  copyLabel: providedCopyLabel,
+  copiedLabel: providedCopiedLabel,
+  copyFailedLabel: providedCopyFailedLabel,
   density = "default",
   themeMode = "auto",
   truncateLines,
@@ -185,6 +177,14 @@ function CodeBlock({
   className,
   ...props
 }: CodeBlockProps) {
+  const locale = useLocale();
+  const copyLabel = localizedLabel(providedCopyLabel, m.ui_controls_copy_to_clipboard, locale);
+  const copiedLabel = localizedLabel(providedCopiedLabel, m.ui_controls_copied, locale);
+  const copyFailedLabel = localizedLabel(
+    providedCopyFailedLabel,
+    m.ui_controls_copy_failed,
+    locale
+  );
   const {
     clampedLines,
     displayLines,
@@ -282,11 +282,11 @@ function CodeBlock({
 
 function CopyIconButton({
   className,
-  copiedLabel = "Copied",
-  copiedToastLabel = "Copied to clipboard",
-  copyFailedLabel = "Copy failed",
-  copyFailedToastLabel = "Couldn't copy to clipboard",
-  copyLabel = "Copy to clipboard",
+  copiedLabel: providedCopiedLabel,
+  copiedToastLabel: providedCopiedToastLabel,
+  copyFailedLabel: providedCopyFailedLabel,
+  copyFailedToastLabel: providedCopyFailedToastLabel,
+  copyLabel: providedCopyLabel,
   onClick,
   value,
   variant = "ghost",
@@ -294,6 +294,24 @@ function CopyIconButton({
   type = "button",
   ...props
 }: CopyIconButtonProps) {
+  const locale = useLocale();
+  const copiedLabel = localizedLabel(providedCopiedLabel, m.ui_controls_copied, locale);
+  const copiedToastLabel = localizedLabel(
+    providedCopiedToastLabel,
+    m.ui_controls_copied_to_clipboard,
+    locale
+  );
+  const copyFailedLabel = localizedLabel(
+    providedCopyFailedLabel,
+    m.ui_controls_copy_failed,
+    locale
+  );
+  const copyFailedToastLabel = localizedLabel(
+    providedCopyFailedToastLabel,
+    m.ui_controls_couldnt_copy_to_clipboard,
+    locale
+  );
+  const copyLabel = localizedLabel(providedCopyLabel, m.ui_controls_copy_to_clipboard, locale);
   const [copyState, setCopyState] = React.useState<CopyState>("idle");
   const copyFeedbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyRequestRef = React.useRef(0);
@@ -321,7 +339,7 @@ function CopyIconButton({
       clearTimeout(copyFeedbackTimerRef.current);
       copyFeedbackTimerRef.current = null;
     }
-    const copied = await writeClipboard(value);
+    const copied = await writeClipboard(typeof value === "function" ? value() : value);
     if (requestID !== copyRequestRef.current) return;
     const nextState: CopyState = copied ? "copied" : "failed";
     setCopyState(nextState);

@@ -1,3 +1,6 @@
+import type { ComponentType } from "react";
+import { toolArguments, toolIdentity, mcpServerName } from "../../lib/tool-identity";
+import { StructuredToolContent } from "./structured-tool-content";
 import type { UIMessage } from "../../types";
 import { BashContent } from "./bash-content";
 import { ReadContent } from "./read-content";
@@ -29,37 +32,109 @@ function bashViewHoldsPayload(message: UIMessage): boolean {
   );
 }
 
-/** Routes a UIMessage to its tool-specific expanded renderer. */
-export function ExpandedToolContent({ message }: { message: UIMessage }) {
-  switch (message.toolName) {
-    case "Bash":
-      return <BashContent message={message} />;
-    // Deliberate terminal use renders as the terminal it ran in, not as generic
-    // tool output — the contrast with an agent's own reported output is the
-    // point (US-011 vs US-025). Pipe exec (no terminal object) stays in this
-    // dispatcher; a supervised id is intercepted earlier as its own row.
-    case "compozy__terminal_exec":
-    case "compozy__terminal_open":
-      return <TerminalContent message={message} />;
-    case "Read":
-      return <ReadContent message={message} />;
-    case "Write":
-      return <WriteContent message={message} />;
-    case "Edit":
-      return <EditContent message={message} />;
-    case "Grep":
-    case "Glob":
-      return <SearchContent message={message} />;
-    case "TodoWrite":
-      return <TodoContent message={message} />;
-    default:
-      // A provider that names its shell tool by title ("Terminal") still sent
-      // a command: it reads as the command and its output when that view holds
-      // the whole payload; any other field keeps the generic Input/Output.
-      return bashViewHoldsPayload(message) ? (
-        <BashContent message={message} />
-      ) : (
-        <GenericContent message={message} />
-      );
+type ExpandedToolRendererKind =
+  | "structured"
+  | "bash"
+  | "terminal"
+  | "read"
+  | "write"
+  | "edit"
+  | "search"
+  | "todo"
+  | "generic";
+
+function firstDefined(...values: unknown[]): unknown {
+  return values.find(value => value !== undefined && value !== null && value !== "");
+}
+
+function resolveExpandedToolPlan(original: UIMessage): {
+  kind: ExpandedToolRendererKind;
+  message: UIMessage;
+} {
+  const name = toolIdentity(original);
+  const args = toolArguments(original.toolInput);
+  const message: UIMessage = { ...original, toolName: name, toolInput: args };
+
+  if (
+    mcpServerName(message) ||
+    name.startsWith("ext__") ||
+    (message.toolCategory === "mcp" && !name.startsWith("compozy__"))
+  ) {
+    return { kind: "structured", message };
   }
+
+  const filePath = firstDefined(
+    args.file_path,
+    args.filePath,
+    args.AbsolutePath,
+    args.TargetFile,
+    args.path,
+    args.Path,
+    args.source,
+    original.toolTarget
+  );
+  const fileMessage: UIMessage = { ...message, toolInput: { ...args, file_path: filePath } };
+
+  if (name === "Bash") {
+    return {
+      kind: "bash",
+      message: {
+        ...message,
+        toolInput: {
+          ...args,
+          command: firstDefined(args.command, args.cmd, args.CommandLine, original.toolTarget),
+        },
+      },
+    };
+  }
+  if (name === "compozy__terminal_exec" || name === "compozy__terminal_open") {
+    return { kind: "terminal", message };
+  }
+  if (name === "Read" || name === "Move" || name === "Delete") {
+    return { kind: "read", message: fileMessage };
+  }
+  if (name === "Write") {
+    return { kind: "write", message: fileMessage };
+  }
+  if (name === "Edit") {
+    return { kind: "edit", message: fileMessage };
+  }
+  if (name === "Grep" || name === "Glob") {
+    return {
+      kind: "search",
+      message: {
+        ...message,
+        toolInput: {
+          ...args,
+          pattern: firstDefined(args.pattern, args.Query, args.query, message.toolTarget),
+        },
+      },
+    };
+  }
+  if (name === "compozy__plan_update" || name === "compozy__todo_write" || name === "TodoWrite") {
+    return { kind: "todo", message };
+  }
+  if (name.startsWith("compozy__") || name === "ToolSearch" || name === "Agent") {
+    return { kind: "structured", message };
+  }
+  return { kind: bashViewHoldsPayload(message) ? "bash" : "generic", message };
+}
+
+const RENDERERS: Record<ExpandedToolRendererKind, ComponentType<{ message: UIMessage }>> = {
+  structured: StructuredToolContent,
+  bash: BashContent,
+  terminal: TerminalContent,
+  read: ReadContent,
+  write: WriteContent,
+  edit: EditContent,
+  search: SearchContent,
+  todo: TodoContent,
+  generic: GenericContent,
+};
+
+/** Routes a UIMessage to its tool-specific expanded renderer. */
+export function ExpandedToolContent({ message: original }: { message: UIMessage }) {
+  const plan = resolveExpandedToolPlan(original);
+  const Renderer = RENDERERS[plan.kind];
+  return <Renderer message={plan.message} />;
 }

@@ -259,6 +259,7 @@ func assertMentionReferencesDelivery(
 // IT-002: compozy__session_prompt from session C to session B with @session:A delivers the
 // reference form when B can call compozy__session_history.
 func TestSessionMentionReferencesNativePromptIT002(t *testing.T) {
+	t.Parallel()
 	acpmock.RequireDriver(t)
 	h := newMentionIntegrationDaemon(t, true)
 	source := h.create(t, "Fix login bug")
@@ -294,6 +295,7 @@ func TestSessionMentionReferencesNativePromptIT002(t *testing.T) {
 // IT-003: with tools disabled for the receiving session, a human prompt inlines the referenced
 // session's history and an agent-origin prompt gets the unavailable form without history.
 func TestSessionMentionReferencesToolsDisabledIT003(t *testing.T) {
+	t.Parallel()
 	acpmock.RequireDriver(t)
 	h := newMentionIntegrationDaemon(t, false)
 	source := h.create(t, "Fix login bug")
@@ -349,6 +351,7 @@ func TestSessionMentionReferencesToolsDisabledIT003(t *testing.T) {
 // IT-003 (policy half): when the receiving agent's tool policy denies compozy__session_history,
 // even a human prompt gets the unavailable form and no history.
 func TestSessionMentionReferencesPolicyDeniedIT003(t *testing.T) {
+	t.Parallel()
 	acpmock.RequireDriver(t)
 	h := newMentionIntegrationDaemon(t, true)
 	source := h.create(t, "Fix login bug")
@@ -392,6 +395,7 @@ func TestSessionMentionReferencesPolicyDeniedIT003(t *testing.T) {
 // IT-004 (daemon half): a queued session mention whose target is deleted before dispatch is left
 // out of the references block, and the manifest counts only the sessions still rendered.
 func TestSessionMentionReferencesQueuedDeletedTargetIT004(t *testing.T) {
+	t.Parallel()
 	acpmock.RequireDriver(t)
 	h := newMentionIntegrationDaemon(t, true)
 	gone := h.create(t, "Deleted later")

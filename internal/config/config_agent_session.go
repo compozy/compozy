@@ -50,6 +50,8 @@ type HeartbeatConfig struct {
 
 // LimitsConfig defines runtime safety bounds.
 type LimitsConfig struct {
+	// MaxConcurrentAgents makes background agent starts wait while this number of agents work.
+	// Zero, the value of an absent key, means no limit.
 	MaxConcurrentAgents int `toml:"max_concurrent_agents"`
 }
 
@@ -63,8 +65,10 @@ type SessionConfig struct {
 	BusyInput        SessionBusyInputConfig    `toml:"busy_input"`
 	Messaging        SessionMessagingConfig    `toml:"messaging"`
 	Attachments      SessionAttachmentsConfig  `toml:"attachments"`
+	Checkpoints      SessionCheckpointsConfig  `toml:"checkpoints"`
 	Move             SessionMoveConfig         `toml:"move"`
 	Derive           SessionDeriveConfig       `toml:"derive"`
+	Spawn            SessionSpawnConfig        `toml:"spawn"`
 	ComponentCatalog bool                      `toml:"component_catalog"`
 	Voice            SessionVoiceConfig        `toml:"voice"`
 }
@@ -91,9 +95,8 @@ type SessionAttachmentsRetentionConfig struct {
 
 // SessionLimitsConfig holds the released session.limits keys.
 type SessionLimitsConfig struct {
-	// Timeout is deprecated and enforced by no session; it stays readable and
-	// writable until its removal in v0.5.0. Idle sessions use
-	// SessionSupervisionConfig.IdleReleaseAfter.
+	// Timeout is deprecated and enforced by no session; see inertConfigKeys. Idle
+	// sessions use SessionSupervisionConfig.IdleReleaseAfter.
 	Timeout time.Duration `toml:"timeout,omitempty"`
 }
 
@@ -201,15 +204,28 @@ func IsUnrestrictedACPMode(provider, mode string) bool {
 	}
 }
 
+// acpModeOptionID is the ACP config option that selects the mode of a provider.
+const acpModeOptionID = "mode"
+
 // IsUnrestrictedACPOption reports ACP config selections that bypass the
 // provider's normal sandbox or approvals: an unrestricted mode, or an
 // approval option switched to approve everything.
 func IsUnrestrictedACPOption(provider, optionID, valueID string) bool {
 	switch strings.ToLower(strings.TrimSpace(optionID)) {
-	case "mode":
+	case acpModeOptionID:
 		return IsUnrestrictedACPMode(provider, valueID)
 	case CopilotAllowAllOptionID:
 		return strings.EqualFold(strings.TrimSpace(valueID), CopilotAllowAllOn)
+	default:
+		return false
+	}
+}
+
+// IsPermissionACPOption reports ACP options whose value decides what the provider may do without approval.
+func IsPermissionACPOption(optionID string) bool {
+	switch strings.ToLower(strings.TrimSpace(optionID)) {
+	case acpModeOptionID, CopilotAllowAllOptionID:
+		return true
 	default:
 		return false
 	}
@@ -247,7 +263,8 @@ type ObservabilityConfig struct {
 	OTel              ObservabilityOTelConfig       `toml:"otel"`
 }
 
-// ObservabilityTranscriptConfig configures transcript capture and retention.
+// ObservabilityTranscriptConfig holds the released observability.transcripts keys. All of them are
+// deprecated and read by no runtime code; see inertConfigKeys.
 type ObservabilityTranscriptConfig struct {
 	Enabled            bool  `toml:"enabled"`
 	SegmentBytes       int   `toml:"segment_bytes"`

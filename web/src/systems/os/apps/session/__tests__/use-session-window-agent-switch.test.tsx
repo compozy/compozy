@@ -142,11 +142,13 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(result.current.agentSwitch.target).toBe("codex");
     expect(result.current.submitInterceptor.claims("  Implement the spec  ")).toBe(true);
 
-    let cleared: boolean | undefined;
+    let cleared: unknown;
     await act(async () => {
       cleared = await result.current.submitInterceptor.submit({
         text: "  Implement the spec  ",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -185,7 +187,12 @@ describe("useSessionWindowAgentSwitch", () => {
     act(() => result.current.agentSwitch.selectAgent(child.agent_name));
     await act(async () => {
       expect(
-        await result.current.submitInterceptor.submit({ text: "Keep going", attachmentCount: 0 })
+        await result.current.submitInterceptor.submit({
+          text: "Keep going",
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        })
       ).toBe(true);
     });
     expect(onContinue.mock.calls[0]?.[0]).not.toHaveProperty("replace_source");
@@ -241,6 +248,8 @@ describe("useSessionWindowAgentSwitch", () => {
       const cleared = await result.current.submitInterceptor.submit({
         text: "Implement",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
       expect(cleared).toBe(true);
     });
@@ -305,6 +314,64 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(result.current.agentSwitch.agents).toEqual([]);
   });
 
+  // Invariant: the sessions permission alone is enough to switch agents on a remote computer.
+  // Owner: session-window submit interceptor. Suite: useSessionWindowAgentSwitch.
+  it("Should switch agents on a remote computer with only the sessions permission", async () => {
+    const computerId = "cmp_remote";
+    const child = continuedSessionFixture(source, "codex");
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const { result, openInThisWindow } = renderSwitch({
+      computerId,
+      catalogHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json(
+            { error: "This device needs settings access.", code: "remote_scope_denied" },
+            { status: 403 }
+          )
+        ),
+        http.get("*/c/cmp_remote/api/sessions/agent-choices", () =>
+          HttpResponse.json({
+            agents: [
+              { name: "claude", label: "claude", appearance: {}, provider: "claude" },
+              { name: "codex", label: "codex", appearance: {}, provider: "codex" },
+              {
+                name: "secretary",
+                label: "secretary",
+                kind: "always_on",
+                appearance: {},
+                provider: "claude",
+              },
+            ],
+            instances: [],
+          })
+        ),
+      ],
+      result: deriveResultFixture(child),
+      onContinue,
+    });
+
+    await waitFor(() =>
+      expect(result.current.agentSwitch.agents.map(agent => agent.name)).toEqual([
+        "claude",
+        "codex",
+      ])
+    );
+    expect(result.current.agentSwitch.remoteError).toBeNull();
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    await act(async () => {
+      expect(
+        await result.current.submitInterceptor.submit({
+          text: "Keep going",
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        })
+      ).toBe(true);
+    });
+    expect(onContinue.mock.calls[0]?.[0]).toMatchObject({ agent_name: "codex" });
+    expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId });
+  });
+
   it("Should disarm the switch when the session's own agent is chosen again", () => {
     const { result } = renderSwitch();
 
@@ -352,7 +419,12 @@ describe("useSessionWindowAgentSwitch", () => {
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     await act(async () => {
-      await result.current.submitInterceptor.submit({ text: "Fix this", attachmentCount: 0 });
+      await result.current.submitInterceptor.submit({
+        text: "Fix this",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
     });
 
     expect(peekSessionTerminalQuote(source.id)?.lines).toEqual(["second excerpt"]);
@@ -364,10 +436,20 @@ describe("useSessionWindowAgentSwitch", () => {
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     await act(async () => {
-      await result.current.submitInterceptor.submit({ text: "/side why?", attachmentCount: 0 });
+      await result.current.submitInterceptor.submit({
+        text: "/side why?",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
     });
 
-    expect(sideSubmit).toHaveBeenCalledExactlyOnceWith({ text: "/side why?", attachmentCount: 0 });
+    expect(sideSubmit).toHaveBeenCalledExactlyOnceWith({
+      text: "/side why?",
+      attachmentCount: 0,
+      attachments: [],
+      attachmentBlocker: null,
+    });
     expect(sent).toHaveLength(0);
   });
 
@@ -384,9 +466,14 @@ describe("useSessionWindowAgentSwitch", () => {
 
       act(() => result.current.agentSwitch.selectAgent("codex"));
       expect(result.current.submitInterceptor.claims(text)).toBe(true);
-      let cleared: boolean | undefined;
+      let cleared: unknown;
       await act(async () => {
-        cleared = await result.current.submitInterceptor.submit({ text, attachmentCount: 1 });
+        cleared = await result.current.submitInterceptor.submit({
+          text,
+          attachmentCount: 1,
+          attachments: [],
+          attachmentBlocker: null,
+        });
       });
 
       expect(cleared).toBe(false);
@@ -414,11 +501,13 @@ describe("useSessionWindowAgentSwitch", () => {
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     expect(result.current.submitInterceptor.claims("")).toBe(true);
-    let cleared: boolean | undefined;
+    let cleared: unknown;
     await act(async () => {
       cleared = await result.current.submitInterceptor.submit({
         text: "Fix this",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -434,9 +523,14 @@ describe("useSessionWindowAgentSwitch", () => {
     const { result } = renderSwitch({ onContinue: request => sent.push(request) });
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
-    let cleared: boolean | undefined;
+    let cleared: unknown;
     await act(async () => {
-      cleared = await result.current.submitInterceptor.submit({ text: "  ", attachmentCount: 0 });
+      cleared = await result.current.submitInterceptor.submit({
+        text: "  ",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
     });
 
     expect(cleared).toBe(false);
@@ -486,9 +580,14 @@ describe("useSessionWindowAgentSwitch", () => {
             lines: retryQuote,
           });
         }
-        let cleared: boolean | undefined;
+        let cleared: unknown;
         await act(async () => {
-          cleared = await result.current.submitInterceptor.submit({ text, attachmentCount: 0 });
+          cleared = await result.current.submitInterceptor.submit({
+            text,
+            attachmentCount: 0,
+            attachments: [],
+            attachmentBlocker: null,
+          });
         });
         expect(cleared).toBe(false);
       }
@@ -523,13 +622,20 @@ describe("useSessionWindowAgentSwitch", () => {
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     await act(async () => {
-      await result.current.submitInterceptor.submit({ text: "Implement", attachmentCount: 0 });
+      await result.current.submitInterceptor.submit({
+        text: "Implement",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
     });
-    let cleared: boolean | undefined;
+    let cleared: unknown;
     await act(async () => {
       cleared = await result.current.submitInterceptor.submit({
         text: "Implement",
         attachmentCount: 1,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -571,11 +677,21 @@ describe("useSessionWindowAgentSwitch", () => {
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
     await act(async () => {
-      await result.current.submitInterceptor.submit({ text: "Implement", attachmentCount: 0 });
+      await result.current.submitInterceptor.submit({
+        text: "Implement",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
     });
     const restaged = stageSessionTerminalQuote(excerpt);
     await act(async () => {
-      await result.current.submitInterceptor.submit({ text: "Implement", attachmentCount: 0 });
+      await result.current.submitInterceptor.submit({
+        text: "Implement",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
     });
 
     expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child);
@@ -594,11 +710,13 @@ describe("useSessionWindowAgentSwitch", () => {
     });
 
     act(() => result.current.agentSwitch.selectAgent("codex"));
-    let cleared: boolean | undefined;
+    let cleared: unknown;
     await act(async () => {
       cleared = await result.current.submitInterceptor.submit({
         text: "Implement",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     expect(cleared).toBe(false);
@@ -609,6 +727,8 @@ describe("useSessionWindowAgentSwitch", () => {
       cleared = await result.current.submitInterceptor.submit({
         text: "Implement",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     expect(cleared).toBe(true);
@@ -645,11 +765,13 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(result.current.agentSwitch.held).toBe(true);
     expect(result.current.agentSwitch.target).toBeNull();
     expect(result.current.submitInterceptor.claims("Implement the spec")).toBe(true);
-    let cleared: boolean | undefined;
+    let cleared: unknown;
     await act(async () => {
       cleared = await result.current.submitInterceptor.submit({
         text: "Implement the spec",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     expect(cleared).toBe(false);

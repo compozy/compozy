@@ -22,6 +22,7 @@ var settingsDestinations = []settingsDestination{
 		Icon:     "palette",
 		Keywords: []string{"theme", "dark mode", "light mode", "wallpaper", "motion"},
 	},
+	{Slug: "labels", Title: "Labels", Icon: "tag", Keywords: []string{"session labels", "groups"}},
 	{Slug: coreProfilesKey, Title: "Profiles", Icon: "users", Keywords: []string{"identity", "context", "switch"}},
 	{
 		Slug:     "layouts",
@@ -36,7 +37,7 @@ var settingsDestinations = []settingsDestination{
 		Keywords: []string{coreIconKeyboard, "keymap", "keybindings", "hotkeys", "aliases"},
 	},
 	{Slug: "providers", Title: "Providers", Icon: "cpu", Keywords: []string{"models", "auth", "codex", "claude"}},
-	{Slug: "roles", Title: "Roles", Icon: "route", Keywords: []string{"coordinator", "routing", "model"}},
+	{Slug: "roles", Title: "Roles", Icon: coreIconRoute, Keywords: []string{"coordinator", "routing", "model"}},
 	{Slug: "skills", Title: "Skills", Icon: "wrench", Keywords: []string{"registry", coreAppMarketplace, "install"}},
 	{
 		Slug:     "automation",
@@ -54,7 +55,7 @@ var settingsDestinations = []settingsDestination{
 	{
 		Slug:     "observability",
 		Title:    "Observability",
-		Icon:     "activity",
+		Icon:     coreIconActivity,
 		Keywords: []string{"logs", "capture", "support bundle"},
 	},
 	{Slug: "hooks", Title: "Hooks", Icon: coreKeywordWebhook, Keywords: []string{"lifecycle", "events", "presets"}},

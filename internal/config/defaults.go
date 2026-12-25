@@ -21,7 +21,9 @@ func defaultSessionConfig() SessionConfig {
 		BusyInput:        DefaultSessionBusyInputConfig(),
 		Messaging:        DefaultSessionMessagingConfig(),
 		Derive:           DefaultSessionDeriveConfig(),
+		Spawn:            DefaultSessionSpawnConfig(),
 		Move:             DefaultSessionMoveConfig(),
+		Checkpoints:      DefaultSessionCheckpointsConfig(),
 		Attachments:      DefaultSessionAttachmentsConfig(),
 		Voice:            DefaultSessionVoiceConfig(),
 	}
@@ -29,15 +31,18 @@ func defaultSessionConfig() SessionConfig {
 
 func DefaultWithHome(homePaths HomePaths) Config {
 	return Config{
-		ProviderUsage: DefaultProviderUsageConfig(),
-		Vault:         VaultConfig{KeyProvider: VaultKeyProviderFile},
-		Daemon:        defaultDaemonConfig(homePaths),
-		HTTP:          HTTPConfig{Host: "localhost", Port: 2123},
-		App:           defaultAppConfig(),
-		WindowManager: DefaultWindowManagerConfig(),
-		Terminal:      DefaultTerminalConfig(),
-		CmdPalette:    DefaultCmdPaletteConfig(),
-		UserScope:     UserScopeConfig{WorkDir: "~"},
+		Cases:            CasesConfig{Retention: 8760 * time.Hour},
+		ProviderUsage:    DefaultProviderUsageConfig(),
+		ProviderAdapters: DefaultProviderAdaptersConfig(),
+		Vault:            VaultConfig{KeyProvider: VaultKeyProviderFile},
+		Daemon:           defaultDaemonConfig(homePaths),
+		HTTP:             HTTPConfig{Host: "localhost", Port: 2123},
+		App:              defaultAppConfig(),
+		WindowManager:    DefaultWindowManagerConfig(),
+		Browser:          DefaultBrowserConfig(),
+		Terminal:         DefaultTerminalConfig(),
+		CmdPalette:       DefaultCmdPaletteConfig(),
+		UserScope:        UserScopeConfig{WorkDir: "~"},
 		Defaults: DefaultsConfig{
 			Agent: DefaultAgentName,
 		},
@@ -45,9 +50,6 @@ func DefaultWithHome(homePaths HomePaths) Config {
 			AlwaysOn:  DefaultAlwaysOnConfig(),
 			Soul:      DefaultSoulConfig(),
 			Heartbeat: DefaultHeartbeatConfig(),
-		},
-		Limits: LimitsConfig{
-			MaxConcurrentAgents: 20,
 		},
 		Session: defaultSessionConfig(),
 		Permissions: PermissionsConfig{
@@ -60,6 +62,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 			},
 			Stdio:              DefaultMCPStdioConfig(),
 			StatusProbeTimeout: DefaultMCPStatusProbeTimeout,
+			ToolCallTimeout:    DefaultMCPToolCallTimeout,
 		},
 		Providers:     map[string]ProviderConfig{},
 		ModelCatalog:  DefaultModelCatalogConfig(),
@@ -103,9 +106,7 @@ func defaultObservabilityConfig() ObservabilityConfig {
 		RetentionDays:     7,
 		MaxGlobalBytes:    1 << 30,
 		AgentProbeTimeout: DefaultObservabilityAgentProbeTimeout,
-		Transcripts: ObservabilityTranscriptConfig{
-			Enabled: true, SegmentBytes: 1 << 20, MaxBytesPerSession: 256 << 20,
-		},
+		Transcripts:       defaultObservabilityTranscriptConfig(),
 		OTel: ObservabilityOTelConfig{
 			Protocol:       OTelProtocolHTTPProtobuf,
 			Traces:         true,
@@ -118,8 +119,12 @@ func defaultObservabilityConfig() ObservabilityConfig {
 	}
 }
 
+func defaultObservabilityTranscriptConfig() ObservabilityTranscriptConfig {
+	return ObservabilityTranscriptConfig{Enabled: true, SegmentBytes: 1 << 20, MaxBytesPerSession: 256 << 20}
+}
+
 func defaultLogConfig() LogConfig {
 	return LogConfig{
-		Level: configLogLevelInfo, MaxSizeMB: 10, MaxBackups: 5, MaxAgeDays: 30, CompressBackups: false,
+		Level: configLogLevelInfo, MaxSizeMB: 10, MaxBackups: 5, MaxAgeDays: 30, CompressBackups: true,
 	}
 }

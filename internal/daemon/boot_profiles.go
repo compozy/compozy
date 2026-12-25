@@ -123,20 +123,36 @@ func (r *daemonProfileEventRecorder) RecordProfileEvent(event profile.Event) {
 		r.warn(event, "write", err)
 		return
 	}
-	r.republishProfileSkills(event)
+	r.republishProfileResources(event)
 }
 
-func (r *daemonProfileEventRecorder) republishProfileSkills(event profile.Event) {
-	if r == nil || r.state == nil || r.state.agentSkillResources == nil {
+// republishProfileResources publishes the skills first, because the hooks of a skill come from them.
+func (r *daemonProfileEventRecorder) republishProfileResources(event profile.Event) {
+	if r == nil || r.state == nil || (r.state.agentSkillResources == nil && r.state.hookBindings == nil) {
 		return
 	}
 	if r.state.workspaceResolver != nil {
 		r.state.workspaceResolver.InvalidateAll()
 	}
-	syncCtx, cancel := context.WithTimeout(context.Background(), profileLifecycleEventWriteTimeout)
+	if r.state.agentSkillResources != nil {
+		r.republish(event, "skill_resources", func(ctx context.Context) error {
+			return syncSkillResources(ctx, r.state.agentSkillResources)
+		})
+	}
+	if r.state.hookBindings != nil {
+		r.republish(event, "hook_bindings", r.state.hookBindings.Sync)
+	}
+}
+
+func (r *daemonProfileEventRecorder) republish(
+	event profile.Event,
+	operation string,
+	sync func(context.Context) error,
+) {
+	ctx, cancel := context.WithTimeout(context.Background(), profileLifecycleEventWriteTimeout)
 	defer cancel()
-	if err := syncSkillResources(syncCtx, r.state.agentSkillResources); err != nil {
-		r.warn(event, "skill_resources", err)
+	if err := sync(ctx); err != nil {
+		r.warn(event, operation, err)
 	}
 }
 

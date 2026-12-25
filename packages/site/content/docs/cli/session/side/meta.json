@@ -1,4 +1,4 @@
 {
     "title": "Side",
-    "pages": ["index", "list", "open"]
+    "pages": ["index", "delete", "list", "open", "promote"]
 }

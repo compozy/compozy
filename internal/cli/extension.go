@@ -111,6 +111,7 @@ func newExtensionSearchCommand(deps commandDeps) *cobra.Command {
 		IntVar(&limit, "limit", defaultExtensionRegistrySearchLimit, "Maximum number of extension registry results to return")
 	cmd.Flags().StringVar(&sources, "sources", "curated,github", "Comma-separated discovery sources: curated,github")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue a stable extension search page")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -119,6 +120,7 @@ func newExtensionListCommand(deps commandDeps) *cobra.Command {
 	command := &cobra.Command{
 		Use:   extensionListKey,
 		Short: "List installed extensions",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			items, err := loadExtensionRecords(cmd, deps, workspaceRef)
 			if err != nil {
@@ -128,6 +130,7 @@ func newExtensionListCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&workspaceRef, workspaceFlagName, "", "Override workspace context")
+	addWideTableFlag(command)
 	return command
 }
 
@@ -238,10 +241,10 @@ func runExtensionInstall(
 	item, err := executeExtensionInstallPlanWithPrompts(cmd, deps, plan)
 	if err != nil {
 		if len(item.InstallDependenciesInstalled) > 0 {
-			_, writeErr := fmt.Fprintf(cmd.ErrOrStderr(), "Installed dependencies first: %s.\n",
+			_, writeErr := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, "Installed dependencies first: %s.\n"),
 				strings.Join(item.InstallDependenciesInstalled, ", "))
 			if writeErr != nil {
-				return errors.Join(err, fmt.Errorf("cli: write partial extension install notice: %w", writeErr))
+				return errors.Join(err, wrapCLIError("cli: write partial extension install notice", writeErr))
 			}
 		}
 		return err
@@ -254,7 +257,7 @@ func runExtensionInstall(
 func newExtensionRemoveCommand(deps commandDeps) *cobra.Command {
 	var workspaceRef string
 	var global bool
-	var permanent bool
+	var permanent, yes bool
 	var force bool
 	command := &cobra.Command{
 		Use:   cliRemoveNameUse,
@@ -272,6 +275,12 @@ func newExtensionRemoveCommand(deps commandDeps) *cobra.Command {
 			if permanent {
 				// Permanent removal targets the global built-in. A profile selection must not reach its request,
 				// which the daemon answers with 400, so this branch returns before the profile is prepared.
+				question := fmt.Sprintf(
+					humanLabel("The built-in extension %s stays removed until you restore it. Remove it?"), args[0],
+				)
+				if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+					return err
+				}
 				item, removeErr := removeExtensionPermanently(cmd.Context(), baseClient, args[0])
 				if removeErr != nil {
 					return removeErr
@@ -309,6 +318,7 @@ func newExtensionRemoveCommand(deps commandDeps) *cobra.Command {
 		false,
 		"Remove a bundled built-in permanently; it will not return until restored (global only)",
 	)
+	bindConfirmFlag(command, &yes)
 	registerExtensionForceFlag(command, &force)
 	return command
 }
@@ -326,10 +336,10 @@ func newExtensionUpdateCommand(deps commandDeps) *cobra.Command {
 		Short: "Check for or install extension updates",
 		Args: func(_ *cobra.Command, args []string) error {
 			if updateAll && len(args) > 0 {
-				return errors.New("cli: update accepts either an extension name or --all, not both")
+				return cliErrorf("cli: update accepts either an extension name or --all, not both")
 			}
 			if !updateAll && len(args) != 1 {
-				return errors.New("cli: update requires an extension name unless --all is set")
+				return cliErrorf("cli: update requires an extension name unless --all is set")
 			}
 			return nil
 		},

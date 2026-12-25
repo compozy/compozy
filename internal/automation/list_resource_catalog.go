@@ -31,11 +31,15 @@ func (m *Manager) listProjectedJobCatalog(ctx context.Context, query JobListQuer
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	now := m.now()
 	candidates := make([]resourceCatalogCandidate, 0, len(m.projectedJobs))
 	for _, job := range m.projectedJobs {
 		effective := job
 		if enabled, ok := overlays[job.ID]; ok && isOverlayManagedSource(job.Source) {
 			effective.Enabled = enabled
+		}
+		if isJobExpired(job, now) {
+			effective.Enabled = false
 		}
 		if !modelpkg.JobMatchesListQuery(effective, query) {
 			continue
@@ -55,6 +59,9 @@ func (m *Manager) listProjectedJobCatalog(ctx context.Context, query JobListQuer
 		job := cloneJob(m.projectedJobs[candidate.id])
 		if enabled, ok := overlays[job.ID]; ok && isOverlayManagedSource(job.Source) {
 			job.Enabled = enabled
+		}
+		if isJobExpired(job, now) {
+			job.Enabled = false
 		}
 		jobs = append(jobs, job)
 	}

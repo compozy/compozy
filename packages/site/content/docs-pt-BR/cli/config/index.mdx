@@ -1,0 +1,50 @@
+---
+title: "compozy config"
+description: "Inspecionar e alterar a configuração do CompozyOS"
+---
+
+## compozy config
+
+Inspecionar e alterar a configuração do CompozyOS
+
+### Opções
+
+```
+  -h, --help   ajuda para config
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                                  |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [compozy config apply-history](/docs/cli/config/apply-history) | Listar os registros salvos de aplicação da configuração                    |
+| [compozy config check](/docs/cli/config/check)                 | Alias de config validate                                                   |
+| [compozy config edit](/docs/cli/config/edit)                   | Abrir a camada de configuração selecionada em $VISUAL ou $EDITOR           |
+| [compozy config get](/docs/cli/config/get)                     | Consultar um valor efetivo de configuração com dados confidenciais ocultos |
+| [compozy config list](/docs/cli/config/list)                   | Listar valores efetivos de configuração com dados confidenciais ocultos    |
+| [compozy config path](/docs/cli/config/path)                   | Mostrar os caminhos efetivos da configuração do CompozyOS                  |
+| [compozy config reload](/docs/cli/config/reload)               | Reconciliar config.toml com a geração ativa do daemon                      |
+| [compozy config set](/docs/cli/config/set)                     | Definir um valor de configuração com validação na gravação                 |
+| [compozy config show](/docs/cli/config/show)                   | Mostrar a configuração efetiva com dados confidenciais ocultos             |
+| [compozy config unset](/docs/cli/config/unset)                 | Remover um valor de configuração com validação na gravação                 |
+| [compozy config validate](/docs/cli/config/validate)           | Validar a configuração do CompozyOS                                        |

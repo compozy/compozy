@@ -150,9 +150,34 @@ describe("shortcut eligibility", () => {
     expect(eligible("text", false, { code: "KeyZ", meta: true })).toBe(true);
   });
 
-  it("Should give the shell its Ctrl chords off Apple and every unbound chord on Apple", () => {
-    // Apple: any bound chord with ⌘, ⌃ or ⌥ runs; the caller only asks about bound chords.
-    expect(eligible("terminal", true, { code: "KeyW", ctrl: true })).toBe(true);
+  it("Should leave editing chords to a web page and offer it the format chords first", () => {
+    for (const apple of [true, false]) {
+      const primary = apple ? { meta: true } : { ctrl: true };
+      for (const code of ["KeyA", "KeyC", "KeyV", "KeyX", "KeyZ", "ArrowLeft"]) {
+        expect(eligible("page", apple, { code, ...primary })).toBe(false);
+      }
+      expect(eligible("page", apple, { code: "KeyB", ...primary })).toBe(true);
+      expect(eligible("page", apple, { code: "KeyK", ...primary })).toBe(true);
+      expect(eligible("page", apple, { code: "Slash", shift: true })).toBe(false);
+    }
+  });
+
+  it("Should reserve the logical Ctrl+W on AZERTY and keep physical KeyK for the palette", () => {
+    expect(eligible("terminal", true, { key: "w", code: "KeyZ", ctrl: true })).toBe(false);
+    expect(eligible("terminal", true, { key: "z", code: "KeyW", ctrl: true })).toBe(true);
+    expect(eligible("terminal", false, { key: "k", code: "KeyK", ctrl: true })).toBe(true);
+  });
+
+  it("Should protect shell editing and interrupt keys on every platform", () => {
+    for (const code of ["KeyC", "KeyD", "KeyL", "KeyR", "KeyW"]) {
+      expect(
+        eligible("terminal", true, { code, key: code.slice(-1).toLowerCase(), ctrl: true })
+      ).toBe(false);
+      expect(
+        eligible("terminal", false, { code, key: code.slice(-1).toLowerCase(), ctrl: true })
+      ).toBe(false);
+    }
+    expect(eligible("terminal", true, { code: "KeyH", ctrl: true })).toBe(true);
     expect(eligible("terminal", true, { code: "KeyH", alt: true })).toBe(true);
     expect(eligible("terminal", true, { code: "KeyW", meta: true })).toBe(true);
 

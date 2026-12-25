@@ -890,7 +890,7 @@ func (q *Queries) ListLoopRunExecutions(ctx context.Context, loopRunID string) (
 
 const listOpenLoopExecutions = `-- name: ListOpenLoopExecutions :many
 SELECT e.id, e.profile_id, e.workspace_id, e.loop_run_id, e.kind, e.generation, e.node_id, e.item_index, e.attempt, e.cell_epoch, e.goal_control_epoch, e.status, e.recovery_count, e.max_attempts, e.previous_execution_id, e.failure_kind, e.claimed_by_kind, e.claimed_by_ref, e.claim_token, e.claim_token_hash, e.lease_until, e.heartbeat_at, e.session_id, e.worktree_id, e.resolved_worktree_mode, e.resolved_worktree_ref, e.origin_kind, e.origin_ref, e.idempotency_key, e.priority, e.metadata_json, e.result_json, e.error, e.tokens_used, e.queued_at, e.claimed_at, e.started_at, e.ended_at, CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name
-FROM loop_executions AS e
+FROM loop_executions AS e INDEXED BY idx_loop_executions_open
 LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
 WHERE e.status IN ('queued', 'claimed', 'starting', 'running')
 ORDER BY e.queued_at ASC, e.id ASC

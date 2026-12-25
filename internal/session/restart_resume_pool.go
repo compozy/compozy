@@ -14,10 +14,37 @@ import (
 // Each resume starts a provider process, so the pool trades restart time against host load.
 const restartResumeConcurrency = 4
 
+// restartWithheldLogLimit bounds the session IDs of the line that reports withheld restarts.
+const restartWithheldLogLimit = 5
+
 // restartResumeItem is one interrupted session and the earlier items that must settle first.
 type restartResumeItem struct {
 	id    string
 	after []int
+}
+
+// admitRestartResumes drops the sessions that this boot must not resume. A stopped session without a
+// reason looks like lost work, so one line names the withheld sessions.
+func (m *Manager) admitRestartResumes(ctx context.Context, infos []*Info, blocked *CheckpointResumeFilter) []*Info {
+	var withheld []string
+	resumable := slices.DeleteFunc(slices.Clone(infos), func(info *Info) bool {
+		if info == nil || !blocked.blocks(ctx, info.ID) {
+			return false
+		}
+		if info.StopReason == store.StopShutdown {
+			blocked.markUnrecovered(info.ID)
+			if !blocked.moved[info.ID] && !blocked.restartSettled(info.ID) {
+				withheld = append(withheld, info.ID)
+			}
+		}
+		return true
+	})
+	if len(withheld) > 0 {
+		m.logger.WarnContext(ctx, "session: restart recovery withheld", "sessions", len(withheld),
+			"session_ids", withheld[:min(len(withheld), restartWithheldLogLimit)],
+			"reason", "checkpoint_recovery_incomplete")
+	}
+	return resumable
 }
 
 // planRestartResumes orders interrupted public sessions for the bounded resume pool. Parents come
@@ -70,45 +97,64 @@ func restartResumeOwns(sessionType Type, lineage *store.SessionLineage) bool {
 		lineage.SpawnRole != store.SubagentSpawnRole && !IsInternalSpawnRole(lineage.SpawnRole))
 }
 
-// Idle instance mains and required worker parents reopen their captured binding without
-// continuing a completed turn. Other idle sessions remain stopped.
+// Waiting sessions reopen their captured binding without continuing a completed turn.
+// Include a creator only when its child qualifies for restart.
 func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map[string]bool {
 	waiting := make(map[string]bool)
 	for _, info := range infos {
-		if info != nil && info.Type == SessionTypeUser && info.InstanceID != "" &&
-			info.StopReason == store.StopShutdown {
+		if info == nil || info.StopReason != store.StopShutdown {
+			continue
+		}
+		if info.Type == SessionTypeUser && info.InstanceID != "" {
 			waiting[info.ID] = true
 		}
-		if info != nil && info.Type == SessionTypeSpawned && restartResumeOwns(info.Type, info.Lineage) &&
-			info.StopReason == store.StopShutdown && info.Lineage.AutoStopOnParent && info.ArchivedAt == nil &&
-			info.Lineage.TTLExpiresAt != nil && info.Lineage.TTLExpiresAt.After(m.now()) {
-			meta, err := m.readMetaWithContext(ctx, info.ID)
-			if err != nil {
-				m.logger.WarnContext(ctx, "session: worker restart metadata unavailable", "session_id", info.ID,
-					"parent_session_id", info.Lineage.ParentSessionID, "error", err)
-				continue
-			}
-			checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
-			if err != nil {
-				m.logger.WarnContext(ctx, "session: worker restart checkpoint unavailable", "session_id", info.ID,
-					"parent_session_id", info.Lineage.ParentSessionID, "error", err)
-				continue
-			}
-			if !pending {
-				continue
-			}
-			reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
-			if err != nil {
-				m.logger.WarnContext(ctx, "session: worker restart eligibility unavailable", "session_id", info.ID,
-					"parent_session_id", info.Lineage.ParentSessionID, "error", err)
-				continue
-			}
-			if reason == restartParentStoppedReason {
-				waiting[info.Lineage.ParentSessionID] = true
-			}
+		parent := restartResumeParent(info)
+		if parent == "" || info.ArchivedAt != nil || info.ReplacedBySessionID != "" ||
+			!restartResumeOwns(info.Type, info.Lineage) {
+			continue
+		}
+		child, creator, err := m.restartWaitingChild(ctx, info)
+		if err != nil {
+			m.logger.WarnContext(ctx, "session: child restart eligibility unavailable", "session_id", info.ID,
+				"parent_session_id", parent, "error", err)
+			continue
+		}
+		if child {
+			waiting[info.ID] = true
+		}
+		if creator {
+			waiting[parent] = true
 		}
 	}
 	return waiting
+}
+
+func (m *Manager) restartWaitingChild(ctx context.Context, info *Info) (child, creator bool, err error) {
+	meta, err := m.readMetaWithContext(ctx, info.ID)
+	if err != nil {
+		return false, false, err
+	}
+	// A completed turn can still owe its creator a queue decision. Supervision
+	// retries it after recovery, when monitor coverage is available again.
+	if retry := meta.EarlyStopRetry; retry.Boundary != nil && earlyStopRetryMatches(info, retry) {
+		reason, err := m.restartSkipReason(ctx, &meta, *retry.Boundary)
+		if err != nil || (reason != "" && reason != restartParentStoppedReason) {
+			return false, false, err
+		}
+		// Only a governed worker can require its parent to resume. Provenance
+		// identifies an alarm recipient without granting control of its runtime.
+		return true, reason == restartParentStoppedReason, nil
+	}
+	if info.Type != SessionTypeSpawned || !info.Lineage.AutoStopOnParent ||
+		info.Lineage.TTLExpiresAt == nil || !info.Lineage.TTLExpiresAt.After(m.now()) {
+		return false, false, nil
+	}
+	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	if err != nil || !pending {
+		return false, false, err
+	}
+	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
+	return false, reason == restartParentStoppedReason, err
 }
 
 func restartResumeParent(info *Info) string {

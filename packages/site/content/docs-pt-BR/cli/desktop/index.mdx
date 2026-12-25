@@ -1,0 +1,46 @@
+---
+title: "compozy desktop"
+description: "Gerenciar desktops virtuais em um workspace"
+---
+
+## compozy desktop
+
+Gerenciar desktops virtuais em um workspace
+
+### Opções
+
+```
+  -h, --help   ajuda para desktop
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                              | Descrição                                                                   |
+| ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| [compozy desktop clients](/docs/cli/desktop/clients) | Gerenciar os clientes conectados ao gerenciador de janelas                  |
+| [compozy desktop create](/docs/cli/desktop/create)   | Criar um desktop virtual persistente                                        |
+| [compozy desktop delete](/docs/cli/desktop/delete)   | Excluir um desktop com destino explícito de transferência quando necessário |
+| [compozy desktop list](/docs/cli/desktop/list)       | Listar desktops virtuais persistentes                                       |
+| [compozy desktop reorder](/docs/cli/desktop/reorder) | Mover um desktop para uma posição na lista                                  |
+| [compozy desktop switch](/docs/cli/desktop/switch)   | Trocar o desktop de um cliente conectado                                    |
+| [compozy desktop update](/docs/cli/desktop/update)   | Renomear um desktop virtual                                                 |

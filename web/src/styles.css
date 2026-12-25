@@ -16,6 +16,13 @@
 @source "../../packages/ui/src/**/*.{ts,tsx}";
 @source "../../node_modules/streamdown/dist/*.js";
 
+/* A sideways swipe that reaches the edge of a wide code block, table or diff must not go back in
+   the browser history. The public site keeps that gesture, so the rule is not in `@compozy/ui`. */
+html,
+body {
+  overscroll-behavior-x: none;
+}
+
 #app {
   min-height: 100%;
 }
@@ -123,40 +130,64 @@
   animation: runtime-speed-bolt 420ms var(--ease-spring);
 }
 
-/* Session live-thinking shimmer — a shimmering text label only (design ref:
-   session.css §05). Reduced motion falls back to static subtle text because the
-   effect relies on background-clip, which a zeroed animation alone can't undo. */
-@keyframes session-shimmer {
+/* Session live-text shimmer (`SessionShimmerLabel`, design ref: session.css
+   §05): a bright copy of the label shows through a soft band that crosses it.
+   The band moves with a transform and the copy moves the opposite way, so the
+   copy stays on top of the label and the text never repaints. The copy is
+   generated content: find, selection and copy see one label. */
+@keyframes session-shimmer-band {
   from {
-    background-position: 180% 0;
+    transform: translateX(-130%);
   }
   to {
-    background-position: -20% 0;
+    transform: translateX(70%);
+  }
+}
+
+@keyframes session-shimmer-copy {
+  from {
+    transform: translateX(130%);
+  }
+  to {
+    transform: translateX(-70%);
   }
 }
 
 .session-shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--color-subtle) 0%,
-    var(--color-subtle) 40%,
-    var(--color-fg-strong) 50%,
-    var(--color-subtle) 60%,
-    var(--color-subtle) 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: session-shimmer 2s linear infinite;
+  position: relative;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-subtle);
+}
+
+.session-shimmer-band {
+  position: absolute;
+  inset: 0;
+  color: var(--color-fg-strong);
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent 30%, #000 50%, transparent 70%);
+  animation: session-shimmer-band 2s linear infinite;
+}
+
+/* The same box and overflow as the label, so it wraps and truncates alike. */
+.session-shimmer-band::before {
+  content: attr(data-label);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: session-shimmer-copy 2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .session-shimmer {
-    animation: none;
-    background: none;
-    color: var(--color-subtle);
+  .session-shimmer-band {
+    display: none;
   }
+}
+
+html[data-reduce-motion="true"] .session-shimmer-band {
+  display: none;
 }
 
 /* Session work rail — the steps behind an open work group hang off one spine
@@ -446,13 +477,18 @@
 
 /* Find in conversation (S8): match marks through the CSS Custom Highlight API,
    registered by the session viewport — a neutral glaze on every hit, the active
-   hit in the accent tint. Highlight pseudo-elements take colour only. */
-::highlight(session-find-match) {
+   hit in the accent tint. Highlight pseudo-elements take colour only. The rules
+   hold only inside a searched transcript (`useSessionFindHighlights` marks it):
+   a bare `::highlight` makes the browser compute a highlight style for each
+   element of the page on every restyle, with no search open. */
+[data-session-find-highlights]::highlight(session-find-match),
+[data-session-find-highlights] ::highlight(session-find-match) {
   background-color: var(--color-bar-fill);
   color: var(--color-fg);
 }
 
-::highlight(session-find-active) {
+[data-session-find-highlights]::highlight(session-find-active),
+[data-session-find-highlights] ::highlight(session-find-active) {
   background-color: var(--color-brand-tint-strong);
   color: var(--color-fg);
 }

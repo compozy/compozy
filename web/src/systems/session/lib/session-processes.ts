@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import type {
   SessionProcessKind,
   SessionProcessPayload,
@@ -29,23 +31,29 @@ export function sessionsRunningProcesses(sessions: readonly SessionProcessSummar
   return sessions.reduce((total, session) => total + sessionRunningProcesses(session), 0);
 }
 
-export function processCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "process" : "processes"}`;
+export function processCountLabel(count: number, locale: Locale): string {
+  return `${count} ${count === 1 ? m.session_management_process({}, { locale }) : m.session_management_processes({}, { locale })}`;
 }
 
 /** Composer trigger aria: "Processes, {N} running". */
-export function processControlLabel(count: number): string {
-  return `Processes, ${count} running`;
+export function processControlLabel(count: number, locale: Locale): string {
+  return m.session_management_processes_count_running({ count }, { locale });
 }
 
-const KIND_LABELS: Record<SessionProcessKind, string> = {
-  background: "Background",
-  terminal: "Terminal",
-  tool: "Tool call",
-};
+const KIND_LABELS = (locale: Locale): Record<SessionProcessKind, string> => ({
+  get background() {
+    return m.session_management_background({}, { locale });
+  },
+  get terminal() {
+    return m.session_management_terminal({}, { locale });
+  },
+  get tool() {
+    return m.session_management_tool_call({}, { locale });
+  },
+});
 
-export function processKindLabel(kind: SessionProcessKind): string {
-  return KIND_LABELS[kind] ?? kind;
+export function processKindLabel(kind: SessionProcessKind, locale: Locale): string {
+  return KIND_LABELS(locale)[kind] ?? kind;
 }
 
 /** The command line as one row: newlines folded so a heredoc cannot push the row open. */
@@ -84,9 +92,9 @@ function shortenCommandPaths(command: string, cwd: string): string {
  * is linked to its session by ancestry, from the first scan that saw it under the
  * live agent. The row says so quietly; the title carries the reason.
  */
-export const PROCESS_LINEAGE_LABEL = "linked at launch";
-export const PROCESS_LINEAGE_HINT =
-  "This process hides its environment, so CompozyOS linked it to the session when it first saw it running under the agent.";
+export const getProcessLineageLabel = m.session_management_linked_at_launch;
+export const getProcessLineageHint =
+  m.session_management_this_process_hides_its_environment_so_compozy_os;
 
 /** Only an explicit `lineage` reads as linked by ancestry; an absent field is the env marker. */
 export function processLinkedByLineage(process: Pick<SessionProcessPayload, "attribution">) {
@@ -187,8 +195,8 @@ export function buildProcessTrees(
   );
 }
 
-export function processHelperCountLabel(count: number): string {
-  return `+${count} ${count === 1 ? "helper" : "helpers"}`;
+export function processHelperCountLabel(count: number, locale: Locale): string {
+  return `+${count} ${count === 1 ? m.session_management_helper({}, { locale }) : m.session_management_helpers({}, { locale })}`;
 }
 
 /** The program a helper runs, by name: `Google Chrome Helper (Renderer)`, not its bundle path. */
@@ -199,13 +207,17 @@ function processProgramName(process: Pick<SessionProcessPayload, "argv0" | "comm
 
 /** A tree's helpers folded by program: eight Chrome helpers read as three lines. */
 export function processHelperGroups(
-  helpers: readonly SessionProcessPayload[]
+  helpers: readonly SessionProcessPayload[],
+  locale: Locale
 ): { program: string; count: number; title: string }[] {
   const groups = new Map<string, { program: string; count: number; title: string }>();
   for (const helper of helpers) {
     const program = processProgramName(helper);
     const group = groups.get(program);
-    const line = `pid ${helper.pid}: ${helper.command}`;
+    const line = m.session_management_pid_pid_command(
+      { pid: helper.pid, command: helper.command },
+      { locale }
+    );
     if (group) {
       group.count += 1;
       group.title = `${group.title}\n${line}`;
@@ -235,12 +247,22 @@ export interface ProcessStopReport {
   description?: string;
 }
 
-const OUTCOME_COPY: Record<Exclude<SessionProcessResult["outcome"], "terminated">, string> = {
-  already_exited: "It had already exited.",
-  identity_mismatch: "It changed since the list was read. Refresh and try again.",
-  unproven: "Stop was sent, but its exit couldn't be confirmed.",
-  failed: "Couldn't stop it.",
-};
+const OUTCOME_COPY = (
+  locale: Locale
+): Record<Exclude<SessionProcessResult["outcome"], "terminated">, string> => ({
+  get already_exited() {
+    return m.session_management_it_had_already_exited({}, { locale });
+  },
+  get identity_mismatch() {
+    return m.session_management_it_changed_since_the_list_was_read_refresh({}, { locale });
+  },
+  get unproven() {
+    return m.session_management_stop_was_sent_but_its_exit_couldnt_be({}, { locale });
+  },
+  get failed() {
+    return m.session_management_couldnt_stop_it({}, { locale });
+  },
+});
 
 /**
  * One toast for a stop: "2 processes stopped", or the partial outcome with each
@@ -248,28 +270,39 @@ const OUTCOME_COPY: Record<Exclude<SessionProcessResult["outcome"], "terminated"
  */
 export function processStopReport(
   results: readonly SessionProcessResult[],
-  commandFor: (result: SessionProcessResult) => string
+  commandFor: (result: SessionProcessResult) => string,
+  locale: Locale = getLocale()
 ): ProcessStopReport {
   const isDone = (result: SessionProcessResult) =>
     result.outcome === "terminated" || result.outcome === "already_exited";
   const done = results.filter(isDone);
   const refused = results.filter(result => !isDone(result));
-  if (results.length === 0) return { tone: "info", title: "Nothing was running." };
+  if (results.length === 0)
+    return { tone: "info", title: m.session_management_nothing_was_running({}, { locale }) };
   if (refused.length === 0) {
     if (done.every(result => result.outcome === "already_exited")) {
       return {
         tone: "info",
-        title: done.length === 1 ? "Process already exited" : "Processes already exited",
+        title:
+          done.length === 1
+            ? m.session_management_process_already_exited({}, { locale })
+            : m.session_management_processes_already_exited({}, { locale }),
       };
     }
-    return { tone: "success", title: `${processCountLabel(done.length)} stopped` };
+    return {
+      tone: "success",
+      title: m.session_management_value_stopped(
+        { value: processCountLabel(done.length, locale) },
+        { locale }
+      ),
+    };
   }
   const description = refused
     .map(result => {
       const reason =
         result.outcome === "failed" && result.error
           ? result.error
-          : OUTCOME_COPY[result.outcome as keyof typeof OUTCOME_COPY];
+          : OUTCOME_COPY(locale)[result.outcome as keyof ReturnType<typeof OUTCOME_COPY>];
       return `${commandFor(result)}: ${reason}`;
     })
     .join(" · ");
@@ -277,8 +310,17 @@ export function processStopReport(
     tone: "error",
     title:
       done.length > 0
-        ? `${processCountLabel(done.length)} stopped, ${refused.length} not stopped`
-        : `Couldn't stop ${processCountLabel(refused.length)}`,
+        ? m.session_management_value_stopped_length_not_stopped(
+            {
+              value: processCountLabel(done.length, locale),
+              length: refused.length,
+            },
+            { locale }
+          )
+        : m.session_management_couldnt_stop_value(
+            { value: processCountLabel(refused.length, locale) },
+            { locale }
+          ),
     description,
   };
 }

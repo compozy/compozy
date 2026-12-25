@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -63,6 +63,95 @@ function nextOperation(
 // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.
 describe("app update consumer", () => {
   afterEach(() => vi.useRealTimers());
+  it.each([true, false])("Should renew the lease until the restart answer is %s", async leave => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-16T00:00:00Z"));
+    const answer = Promise.withResolvers<boolean>();
+    const confirmRestart = vi.fn(() => answer.promise);
+    let current = stagedOperation();
+    const next = () => (current = nextOperation(current));
+    const phase = vi.fn(
+      async (transition: Parameters<AppUpdateTransitions["phase"]>[0]) =>
+        (current = nextOperation(
+          current,
+          transition.phase,
+          transition.percent,
+          transition.watchdogDeadline instanceof Date
+            ? transition.watchdogDeadline.toISOString()
+            : undefined
+        ))
+    );
+    const renew = vi.fn(
+      async (_identity: Parameters<AppUpdateTransitions["renew"]>[0], deadline?: Date) =>
+        (current = nextOperation(current, undefined, undefined, deadline?.toISOString()))
+    );
+    const fence = vi.fn(async () => current);
+    const quitAndInstall = vi.fn(async () => {});
+    const onError = vi.fn();
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => next(),
+        recover: async () => next(),
+        renew,
+        fence,
+        phase,
+        progress: async () => next(),
+        verifyArtifact: async () => next(),
+      },
+      installer: {
+        download: async () => ({ artifactPath: "/tmp/app.zip", version: "1.1.0" }),
+        prepareInstall: async () => {},
+        quitAndInstall,
+      },
+      confirmRestart,
+      onError,
+    });
+    const handling = consumer.handle(current);
+
+    await vi.advanceTimersByTimeAsync(365_000);
+    expect(confirmRestart).toHaveBeenCalledOnce();
+    expect(fence).toHaveBeenCalledOnce();
+    expect(renew).toHaveBeenCalledTimes(12);
+    expect(quitAndInstall).not.toHaveBeenCalled();
+    expect(current.app?.phase).toBe("installer-handoff");
+    const renewed = current.revision;
+    answer.resolve(leave);
+    expect(await handling).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+    if (leave) {
+      expect(quitAndInstall).toHaveBeenCalledOnce();
+      // The operation watcher can read the journal again before Electron exits.
+      await consumer.handle(current);
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(current.app?.phase).toBe("installer-handoff");
+      expect(current.app?.watchdog_deadline).toBe("2026-08-16T00:11:05.000Z");
+      expect(fence).toHaveBeenLastCalledWith(
+        expect.objectContaining({ revision: current.revision })
+      );
+      expect(renew).toHaveBeenLastCalledWith(
+        expect.objectContaining({ revision: renewed }),
+        new Date("2026-08-16T00:11:05Z")
+      );
+      await vi.advanceTimersByTimeAsync(30);
+      expect(phase.mock.calls.at(-1)?.[0]).toMatchObject({
+        phase: "failed",
+        incrementFailures: true,
+      });
+    } else {
+      expect(quitAndInstall).not.toHaveBeenCalled();
+      const last = phase.mock.calls.at(-1)?.[0];
+      expect(last).toMatchObject({
+        revision: renewed,
+        phase: "failed",
+        lastError: expect.stringContaining("Restart deferred"),
+        watchdogDeadline: "clear",
+      });
+      expect(last?.incrementFailures).not.toBe(true);
+    }
+    consumer.stop();
+  });
+
   it("Should journal applying and verify the artifact before installer handoff", async () => {
     const calls: string[] = [];
     let acquireIdentity: Parameters<AppUpdateTransitions["acquire"]>[0] | null = null;
@@ -318,6 +407,61 @@ describe("app update consumer", () => {
       "fence",
       "quit-and-install",
     ]);
+  });
+
+  // Invariant: each progress report starts a process, so a download reports steps and its end.
+  // Owner: desktop update consumer. Canonical suite: app-update-consumer.test.ts.
+  it("Should report download progress in steps and not for each event", async () => {
+    let seconds = 0;
+    const reported: number[] = [];
+    let current = stagedOperation();
+    const next = () => (current = nextOperation(current));
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => next(),
+        recover: async () => next(),
+        renew: async () => next(),
+        fence: async () => next(),
+        phase: async transition =>
+          (current = nextOperation(current, transition.phase, transition.percent)),
+        progress: async (_identity, percent) => {
+          reported.push(percent);
+          return next();
+        },
+        verifyArtifact: async () => next(),
+      },
+      installer: {
+        async download(_operation, onProgress) {
+          for (const [at, percent] of [
+            [0, 0],
+            [0, 1],
+            [0, 5],
+            [1, 5],
+            [2, 8],
+            [5, 8],
+            [6, 9],
+            [7, 13],
+            [7, 99],
+            [7, 100],
+            [7, 100],
+          ] as const) {
+            seconds = at;
+            await onProgress(percent);
+          }
+          return { artifactPath: "/tmp/app.zip", version: "1.1.0" };
+        },
+        async prepareInstall() {},
+        async quitAndInstall() {},
+      },
+      now: () => new Date(Date.UTC(2026, 7, 16, 0, 0, seconds)),
+      onError: error => {
+        throw error;
+      },
+    });
+    await consumer.handle(current);
+    consumer.stop();
+    expect(reported).toEqual([5, 8, 13, 99, 100]);
   });
 
   // Invariant: an installer deadline settles the operation and a late I/O completion cannot install.
@@ -595,6 +739,122 @@ describe("app update consumer", () => {
     } finally {
       watcher.stop();
       consumer.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("Should react to fs.watch updates while avoiding frequent polling when idle", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "compozy-operation-watcher-idle-"));
+    const path = join(directory, "update-operation.json");
+    const observedRevisions: (number | null)[] = [];
+    const errors: Error[] = [];
+    const watcher = new OperationWatcher({
+      path,
+      pollIntervalMs: 20,
+      idlePollIntervalMs: 60_000,
+      onOperation: async operation => {
+        observedRevisions.push(operation?.revision ?? null);
+        return true;
+      },
+      onError: error => errors.push(error),
+    });
+    try {
+      watcher.start();
+      await expect.poll(() => observedRevisions).toEqual([null]);
+      // While idle with fs.watch active, no redundant callbacks fire over 100ms.
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(observedRevisions).toEqual([null]);
+
+      // Writing an operation file delivers immediately via fs.watch despite 60s idle poll.
+      const op = stagedOperation();
+      await writeFile(path, JSON.stringify(op));
+      await expect.poll(() => observedRevisions).toEqual([null, op.revision]);
+      expect(errors).toEqual([]);
+    } finally {
+      watcher.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("Should report an unreadable operation once and read it again after it changes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "compozy-operation-watcher-unreadable-"));
+    const path = join(directory, "update-operation.json");
+    const referencePath = join(directory, "reference.json");
+    const op = stagedOperation();
+    await writeFile(path, JSON.stringify({ ...op, percent: 101 }));
+    await writeFile(referencePath, JSON.stringify(op));
+    const delivered: (number | null)[] = [];
+    const errors: string[] = [];
+    let referencePolls = 0;
+    const interval = { pollIntervalMs: 20, idlePollIntervalMs: 20 };
+    const watcher = new OperationWatcher({
+      ...interval,
+      path,
+      onOperation: async operation => {
+        delivered.push(operation?.revision ?? null);
+        return true;
+      },
+      onError: error => errors.push(error.message),
+    });
+    // This watcher reads its file at each poll, so it counts the polls of the watcher under test.
+    const reference = new OperationWatcher({
+      ...interval,
+      path: referencePath,
+      onOperation: async () => {
+        referencePolls++;
+        return false;
+      },
+      onError: error => errors.push(error.message),
+    });
+    try {
+      watcher.start();
+      await expect.poll(() => errors).toEqual(["The update operation is invalid."]);
+      reference.start();
+      await expect.poll(() => referencePolls, { timeout: 5_000 }).toBeGreaterThan(4);
+      expect(errors).toEqual(["The update operation is invalid."]);
+      expect(delivered).toEqual([]);
+
+      const replacement = join(directory, "replacement.json");
+      await writeFile(replacement, JSON.stringify(op));
+      await rename(replacement, path);
+      await expect.poll(() => delivered).toEqual([op.revision]);
+      expect(errors).toEqual(["The update operation is invalid."]);
+    } finally {
+      watcher.stop();
+      reference.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("Should retry at pollIntervalMs instead of idlePollIntervalMs after a transient error", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "compozy-operation-watcher-retry-"));
+    const path = join(directory, "update-operation.json");
+    const op = stagedOperation();
+    await writeFile(path, JSON.stringify(op));
+    let attempts = 0;
+    const delivered: number[] = [];
+    const errors: Error[] = [];
+    const watcher = new OperationWatcher({
+      path,
+      pollIntervalMs: 25,
+      idlePollIntervalMs: 60_000,
+      onOperation: async operation => {
+        attempts++;
+        if (attempts === 1) {
+          throw new Error("transient handler error");
+        }
+        if (operation) delivered.push(operation.revision);
+        return true;
+      },
+      onError: error => errors.push(error),
+    });
+    try {
+      watcher.start();
+      await expect.poll(() => delivered, { timeout: 1_000 }).toEqual([op.revision]);
+      expect(attempts).toBe(2);
+      expect(errors.map(error => error.message)).toEqual(["transient handler error"]);
+    } finally {
+      watcher.stop();
       await rm(directory, { recursive: true, force: true });
     }
   });

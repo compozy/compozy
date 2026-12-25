@@ -44,7 +44,10 @@ func (r envProviderSecretResolver) ResolveRef(ctx context.Context, ref string) (
 	if r.lookupEnv == nil {
 		return "", errors.New("session: provider env lookup is not configured")
 	}
-	envName := strings.TrimSpace(strings.TrimPrefix(normalized, "env:"))
+	envName, err := vault.EnvNameFromRef(normalized)
+	if err != nil {
+		return "", err
+	}
 	value, ok := r.lookupEnv(envName)
 	if !ok || strings.TrimSpace(value) == "" {
 		return "", fmt.Errorf("%w: env:%s", vault.ErrMissingSecret, envName)
@@ -58,7 +61,6 @@ func (m *Manager) prepareProviderForStart(
 	resolved compozyconfig.ResolvedAgent,
 	opts acp.StartOpts,
 ) (acp.StartOpts, error) {
-	opts.ProviderStateRoot = m.homePaths.HomeDir
 	opts, secretBindings, err := m.prepareProviderStartPolicies(ctx, resolved, opts)
 	if err != nil {
 		return acp.StartOpts{}, err
@@ -269,4 +271,27 @@ func providerHomeIdentity(env []string) string {
 
 func providerLookupEnv(env []string) func(string) (string, bool) {
 	return subprocess.LookupEnvFunc(env)
+}
+
+func (m *Manager) subagentProbeEnv(
+	ctx context.Context, name, profileName, cwd string, provider compozyconfig.ProviderConfig,
+) (compozyconfig.ProviderConfig, authproviders.ProbeEnv, error) {
+	env := authproviders.ProbeEnv{ProviderName: name, HomePaths: m.homePaths}
+	if provider.VertexEnabled() {
+		var err error
+		metadata := providerSecretMetadataResolver{resolver: m.providerSecrets}
+		provider, err = authproviders.ProfileProviderConfig(ctx, name, profileName, provider, metadata)
+		if err != nil {
+			return provider, env, fmt.Errorf("session: resolve subagent Vertex profile: %w", err)
+		}
+		env, err = authproviders.DaemonProbeEnv(ctx, &authproviders.DaemonProbeEnvOptions{
+			HomePaths:  m.homePaths,
+			CommandDir: cwd,
+			Vault:      metadata,
+		}, name, provider)
+		if err != nil {
+			return provider, env, fmt.Errorf("session: prepare subagent Vertex probe: %w", err)
+		}
+	}
+	return provider, env, nil
 }

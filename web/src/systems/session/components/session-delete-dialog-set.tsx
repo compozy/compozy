@@ -1,10 +1,11 @@
-import { Info } from "@compozy/ui/icons";
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   StateGlyph,
@@ -24,7 +25,7 @@ import { sessionBadgeSignal } from "../lib/session-badge";
 import { sessionBadgeWordClass } from "../lib/session-badge-classes";
 import { SessionBadgeMark } from "./session-badge-mark";
 import { SessionChildrenCheckbox } from "./session-children-checkbox";
-import { SessionDeleteActions } from "./session-delete-actions";
+import { SessionDeleteSetFooter } from "./session-delete-set-footer";
 import { sessionWaitingOn } from "../lib/session-pull-request";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionDeleteSubagentRows } from "../hooks/session-lifecycle-types";
@@ -57,6 +58,8 @@ export function SessionDeleteDialogSet({
   onRetry,
   subagents,
 }: SessionDeleteDialogSetProps) {
+  const locale = useLocale();
+
   const treeReadPending = childSessions?.pending === true;
   const subagentCount = subagents?.entries.length ?? 0;
   const count = sessions.length + subagentCount;
@@ -67,12 +70,14 @@ export function SessionDeleteDialogSet({
   const active = sessionSelectionCounts(sessions, []).stoppable;
   // Subagents delete before their parents, so the ordinal counts both kinds of receipt.
   const progressIndex = settled.some(result => result.status === "running") ? failed + deleted : -1;
-  const note = sessionDeleteNote(isDeleting, partial, active);
+  const note = sessionDeleteNote(isDeleting, partial, active, locale);
   const resultsById = new Map(results.map(result => [result.id, result]));
   const targetProcessCount = processCount ?? sessionsRunningProcesses(sessions);
   const runningProcessCount = targetProcessCount + (childSessions?.includedProcessCount ?? 0);
   const processChoice =
-    runningProcessCount > 0 ? sessionProcessChoiceCopy("delete", count, runningProcessCount) : null;
+    runningProcessCount > 0
+      ? sessionProcessChoiceCopy("delete", count, runningProcessCount, locale)
+      : null;
   return (
     <Dialog
       open={open}
@@ -89,12 +94,14 @@ export function SessionDeleteDialogSet({
     >
       <DialogContent
         showCloseButton={!isDeleting}
-        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col overflow-hidden"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-xl"
         data-testid="delete-dialog"
         aria-busy={isDeleting}
       >
         <DialogHeader className="shrink-0">
-          <DialogTitle>Delete {count} sessions</DialogTitle>
+          <DialogTitle>
+            {m.session_dialogs_delete_count_sessions({ count }, { locale })}
+          </DialogTitle>
           <DialogDescription aria-live="polite">
             <SessionDeleteSetDescription
               partial={partial}
@@ -151,22 +158,34 @@ function SessionDeleteSetDescription({
   processDescription?: string;
   subagentCount: number;
 }) {
+  const locale = useLocale();
+
   return partial ? (
     <>
-      <strong>
-        {deleted} deleted · {failed} couldn't be deleted.
-      </strong>{" "}
+      <strong>{m.session_dialogs_deleted_and_failed({ deleted, failed }, { locale })}</strong>{" "}
       {failed === 1
-        ? "The one that failed is still in the list and still selected."
-        : "The ones that failed are still in the list and still selected."}
+        ? m.session_dialogs_the_one_that_failed_is_still_in_the({}, { locale })
+        : m.session_dialogs_the_ones_that_failed_are_still_in_the({}, { locale })}
     </>
   ) : (
     <>
-      This permanently removes <strong>{count} sessions</strong>
+      {m.session_dialogs_this_permanently_removes({}, { locale })}{" "}
+      <strong>
+        {count} {m.session_dialogs_sessions({}, { locale })}
+      </strong>
       {subagentCount > 0
-        ? ` (${subagentCount} of them ${subagentCount === 1 ? "a subagent" : "subagents"})`
+        ? m.session_dialogs_subagent_count(
+            {
+              count: subagentCount,
+              noun:
+                subagentCount === 1
+                  ? m.session_dialogs_a_subagent({}, { locale })
+                  : m.session_dialogs_subagents({}, { locale }),
+            },
+            { locale }
+          )
         : null}
-      , including their transcripts and history, and removes them from the session list.
+      {m.session_dialogs_including_their_transcripts_and_history_and_removes_them({}, { locale })}
       {processDescription ? ` ${processDescription}` : null}
     </>
   );
@@ -191,6 +210,8 @@ function SessionDeleteSetResults({
   resultsById: ReadonlyMap<string, SessionBatchResult>;
   subagents?: SessionDeleteSubagentRows;
 }) {
+  const locale = useLocale();
+
   const subagentResults = new Map((subagents?.results ?? []).map(result => [result.id, result]));
   const subagentRows = (subagents?.entries ?? []).slice(
     0,
@@ -228,7 +249,7 @@ function SessionDeleteSetResults({
   return (
     <div
       role="region"
-      aria-label="Deletion results"
+      aria-label={m.session_dialogs_deletion_results({}, { locale })}
       tabIndex={0}
       className="min-h-0 space-y-4 overflow-y-auto rounded-lg focus-visible:shadow-focus-inset focus-visible:outline-none"
     >
@@ -254,7 +275,9 @@ function SessionDeleteSetResults({
           />
         ))}
         {count > PREVIEW_LIMIT ? (
-          <li className="px-3 py-1.5 text-micro text-subtle">and {count - PREVIEW_LIMIT} more</li>
+          <li className="px-3 py-1.5 text-micro text-subtle">
+            {m.session_dialogs_and_count_more({ count: count - PREVIEW_LIMIT }, { locale })}
+          </li>
         ) : null}
       </ul>
       {Array.from(failures, ([error, targets]) => {
@@ -264,7 +287,8 @@ function SessionDeleteSetResults({
           <div key={first.key} className="@container space-y-1.5 text-small-body wrap-anywhere">
             <p role="alert" className="text-destructive">
               {targets.length === 1 ? `${first.title}: ` : null}
-              Couldn't delete{error ? `: ${error}` : null}
+              {m.session_dialogs_couldnt_delete({}, { locale })}
+              {error ? `: ${error}` : null}
             </p>
             {targets.length > 1 ? (
               <ul className="grid gap-x-4 gap-y-1 text-meta text-fg @xs:grid-cols-2">
@@ -301,61 +325,6 @@ function SessionDeleteSetChildChoice({
   ) : null;
 }
 
-function SessionDeleteSetFooter({
-  childrenPending,
-  isDeleting,
-  note,
-  partial,
-  processChoice,
-  progressIndex,
-  count,
-  failed,
-  onOpenChange,
-  onConfirm,
-  onRetry,
-  childSessions,
-}: {
-  childrenPending: boolean;
-  isDeleting: boolean;
-  note: string | null;
-  partial: boolean;
-  processChoice: ReturnType<typeof sessionProcessChoiceCopy> | null;
-  progressIndex: number;
-  count: number;
-  failed: number;
-  onOpenChange: (open: boolean) => void;
-  onConfirm: (processes?: SessionProcessPolicy) => void;
-  onRetry?: () => void;
-  childSessions?: SessionChildrenChoice;
-}) {
-  return (
-    <DialogFooter className="shrink-0 flex-wrap gap-2">
-      {note ? (
-        <span
-          className="mr-auto flex items-center gap-1.5 text-micro text-muted-foreground"
-          data-testid="delete-dialog-note"
-        >
-          {!isDeleting ? <Info className="size-3 shrink-0" /> : null}
-          {note}
-        </span>
-      ) : null}
-      <SessionDeleteActions
-        childrenPending={childrenPending}
-        askOnRetry={(childSessions?.includedProcessCount ?? 0) > 0}
-        isDeleting={isDeleting}
-        retrying={partial}
-        processChoice={processChoice}
-        deleteLabel={`Delete ${count} sessions`}
-        deletingLabel={`Deleting ${Math.max(1, progressIndex + 1)} of ${count}`}
-        retryLabel={`Retry ${failed}`}
-        onClose={() => onOpenChange(false)}
-        onConfirm={onConfirm}
-        onRetry={onRetry}
-      />
-    </DialogFooter>
-  );
-}
-
 /** Present a target and its latest deletion result without changing original set order. */
 function SessionDeleteResultRow({
   session,
@@ -368,12 +337,14 @@ function SessionDeleteResultRow({
   result?: SessionBatchResult;
   showError: boolean;
 } & React.ComponentProps<"li">) {
+  const locale = useLocale();
+
   const title = useSessionDisplayTitle(session);
   return (
     <li
       data-testid={`delete-dialog-row-${session.id}`}
       className={cn(
-        "grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-form",
+        "grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body",
         className
       )}
       {...props}
@@ -381,22 +352,27 @@ function SessionDeleteResultRow({
       <SessionBadgeMark badge={session.badge} waitingOn={sessionWaitingOn(session)} />
       <span className="min-w-0 wrap-anywhere">{title}</span>
       <span
-        className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session))}`}
+        className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session), locale)}`}
       >
-        {sessionBadgeSignal(session.badge, sessionWaitingOn(session)).displayLabel}
+        {sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale).displayLabel}
       </span>
       <span className="grid size-3.5 place-items-center">
         {result?.status === "done" ? (
-          <StateGlyph label="Deleted" size="sm" state="done" />
+          <StateGlyph label={m.session_dialogs_deleted_2({}, { locale })} size="sm" state="done" />
         ) : result?.status === "running" ? (
-          <StateGlyph label="Deleting" size="sm" state="running" />
+          <StateGlyph
+            label={m.session_dialogs_deleting({}, { locale })}
+            size="sm"
+            state="running"
+          />
         ) : result?.status === "failed" ? (
-          <StateGlyph label="Failed" size="sm" state="failed" />
+          <StateGlyph label={m.session_dialogs_failed({}, { locale })} size="sm" state="failed" />
         ) : null}
       </span>
       {showError ? (
         <span className="col-start-2 col-end-5 text-micro wrap-anywhere text-destructive">
-          Couldn't delete{result?.error ? `: ${result.error}` : null}
+          {m.session_dialogs_couldnt_delete({}, { locale })}
+          {result?.error ? `: ${result.error}` : null}
         </span>
       ) : null}
     </li>
@@ -413,21 +389,27 @@ function SubagentDeleteResultRow({
   subagentId: string;
   result?: SessionBatchResult;
 }) {
+  const locale = useLocale();
+
   return (
     <li
       data-testid={`delete-dialog-subagent-${subagentId}`}
-      className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
+      className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body"
     >
       <span aria-hidden="true" />
       <span className="min-w-0 wrap-anywhere">{title}</span>
-      <span className="text-micro text-subtle">Subagent</span>
+      <span className="text-micro text-subtle">{m.session_dialogs_subagent({}, { locale })}</span>
       <span className="grid size-3.5 place-items-center">
         {result?.status === "done" ? (
-          <StateGlyph label="Deleted" size="sm" state="done" />
+          <StateGlyph label={m.session_dialogs_deleted_2({}, { locale })} size="sm" state="done" />
         ) : result?.status === "running" ? (
-          <StateGlyph label="Deleting" size="sm" state="running" />
+          <StateGlyph
+            label={m.session_dialogs_deleting({}, { locale })}
+            size="sm"
+            state="running"
+          />
         ) : result?.status === "failed" ? (
-          <StateGlyph label="Failed" size="sm" state="failed" />
+          <StateGlyph label={m.session_dialogs_failed({}, { locale })} size="sm" state="failed" />
         ) : null}
       </span>
     </li>
@@ -435,8 +417,15 @@ function SubagentDeleteResultRow({
 }
 
 /** Prioritize in-flight guidance; otherwise disclose active targets only before a partial result. */
-function sessionDeleteNote(isDeleting: boolean, partial: boolean, active: number): string | null {
-  if (isDeleting) return "Don't close the window while this runs.";
+function sessionDeleteNote(
+  isDeleting: boolean,
+  partial: boolean,
+  active: number,
+  locale: Locale
+): string | null {
+  if (isDeleting) return m.session_dialogs_dont_close_the_window_while_this_runs({}, { locale });
   if (partial || active === 0) return null;
-  return active === 1 ? "1 of them is active." : `${active} of them are active.`;
+  return active === 1
+    ? m.session_dialogs_1_of_them_is_active({}, { locale })
+    : m.session_dialogs_active_of_them_are_active({ active }, { locale });
 }

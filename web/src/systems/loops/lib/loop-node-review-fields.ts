@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 import { getAtPath, type NodeFieldEdit } from "./loop-editor-draft";
 import { str } from "./loop-node-fields";
@@ -11,7 +13,11 @@ function isReviewDecision(value: string): value is LoopReviewDecision {
   return (LOOP_REVIEW_DECISIONS as readonly string[]).includes(value);
 }
 
-export function readReview(raw: RawLoopNode, targets: string[] = []): ReviewFieldSpec {
+export function readReview(
+  raw: RawLoopNode,
+  targets: string[] = [],
+  locale = getLocale()
+): ReviewFieldSpec {
   const value = getAtPath(raw, ["review"]);
   const record =
     typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
@@ -33,7 +39,7 @@ export function readReview(raw: RawLoopNode, targets: string[] = []): ReviewFiel
   return {
     type: "review",
     key: "review",
-    label: "Review before running",
+    label: m.loops_review_before_running({}, { locale }),
     basePath: ["review"],
     enabled: record !== null,
     decisions: decisions.filter(isReviewDecision),
@@ -43,7 +49,7 @@ export function readReview(raw: RawLoopNode, targets: string[] = []): ReviewFiel
     onRejectRoute: str(onReject?.route),
     expiresAfter: str(expires?.after),
     targets,
-    hint: "Parks the run before this node executes so a human decides on the exact arguments. Leaving the decisions empty means approve or reject.",
+    hint: m.loops_parks_the_run_before_this_node_executes_so({}, { locale }),
   };
 }
 

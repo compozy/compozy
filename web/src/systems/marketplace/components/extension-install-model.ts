@@ -1,34 +1,38 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import type { ExtensionInstallPreview } from "@/systems/extensions";
 import type { ExtensionInstallRequest } from "../types";
 
 export type ExtensionInstallSource = "local_path" | "github" | "git";
 
-export const EXTENSION_INSTALL_SOURCES: readonly {
+export const EXTENSION_INSTALL_SOURCES = (
+  locale = getLocale()
+): readonly {
   value: ExtensionInstallSource;
   label: string;
   hint: string;
   refLabel: string;
   refPlaceholder: string;
-}[] = [
+}[] => [
   {
     value: "local_path",
-    label: "Local path",
-    hint: "An absolute path to a built extension directory on the CompozyOS machine.",
-    refLabel: "Directory path",
+    label: m.marketplace_local_path({}, { locale }),
+    hint: m.marketplace_an_absolute_path_to_a_built_extension_directory({}, { locale }),
+    refLabel: m.marketplace_directory_path({}, { locale }),
     refPlaceholder: "/Users/you/src/hello/dist/gen-a1b2c3",
   },
   {
     value: "github",
-    label: "GitHub release",
-    hint: "An owner/repo release. Add @tag to pin one release.",
-    refLabel: "Repository",
+    label: m.marketplace_github_release({}, { locale }),
+    hint: m.marketplace_an_owner_repo_release_add_tag_to_pin({}, { locale }),
+    refLabel: m.marketplace_repository({}, { locale }),
     refPlaceholder: "acme/hello",
   },
   {
     value: "git",
-    label: "Git URL",
-    hint: "A public HTTPS repository URL. Add a branch, tag, or commit in Version.",
-    refLabel: "Repository URL",
+    label: m.marketplace_git_url({}, { locale }),
+    hint: m.marketplace_a_public_https_repository_url_add_a_branch({}, { locale }),
+    refLabel: m.marketplace_repository_url({}, { locale }),
     refPlaceholder: "https://git.example.com/acme/hello.git",
   },
 ];
@@ -51,24 +55,25 @@ export function createExtensionInstallForm(
 
 /** Performs the form's early syntax checks; the daemon owns destination and DNS policy. */
 export function validateExtensionInstallForm(
-  form: ExtensionInstallForm
+  form: ExtensionInstallForm,
+  locale = getLocale()
 ): ExtensionInstallFieldError {
   const ref = form.ref.trim();
-  if (ref === "") return { ref: "A source reference is required." };
-  if (form.source === "local_path") return validateLocalPath(ref);
-  if (form.source === "github") return validateGitHubRef(ref);
-  return validateGitRef(ref);
+  if (ref === "") return { ref: m.marketplace_a_source_reference_is_required({}, { locale }) };
+  if (form.source === "local_path") return validateLocalPath(ref, locale);
+  if (form.source === "github") return validateGitHubRef(ref, locale);
+  return validateGitRef(ref, locale);
 }
 
-function validateLocalPath(ref: string): ExtensionInstallFieldError {
+function validateLocalPath(ref: string, locale = getLocale()): ExtensionInstallFieldError {
   const absolute = ref.startsWith("/") || /^[A-Za-z]:[\\/]/.test(ref);
   if (!absolute) {
-    return { ref: "Use an absolute path on the CompozyOS machine." };
+    return { ref: m.marketplace_use_an_absolute_path_on_the_compozyos_machine({}, { locale }) };
   }
   return {};
 }
 
-function validateGitHubRef(ref: string): ExtensionInstallFieldError {
+function validateGitHubRef(ref: string, locale = getLocale()): ExtensionInstallFieldError {
   const at = ref.lastIndexOf("@");
   if (
     at === 0 ||
@@ -76,7 +81,7 @@ function validateGitHubRef(ref: string): ExtensionInstallFieldError {
     (at > 0 && ref.indexOf("@") !== at) ||
     (at > 0 && ref.slice(at + 1).trim() !== ref.slice(at + 1))
   ) {
-    return { ref: "Use owner/repo, optionally pinned with @tag." };
+    return { ref: m.marketplace_use_owner_repo_optionally_pinned_with_tag({}, { locale }) };
   }
   const repository = at > 0 ? ref.slice(0, at) : ref;
   const parts = repository.split("/");
@@ -84,29 +89,31 @@ function validateGitHubRef(ref: string): ExtensionInstallFieldError {
     parts.length !== 2 ||
     parts.some(part => part.trim() === "" || part.trim() !== part || part.includes("@"))
   ) {
-    return { ref: "Use owner/repo, optionally pinned with @tag." };
+    return { ref: m.marketplace_use_owner_repo_optionally_pinned_with_tag({}, { locale }) };
   }
   return {};
 }
 
-function validateGitRef(ref: string): ExtensionInstallFieldError {
+function validateGitRef(ref: string, locale = getLocale()): ExtensionInstallFieldError {
   const repository = splitGitDistributionRef(ref);
   let parsed: URL;
   try {
     parsed = new URL(repository);
   } catch {
     return {
-      ref: "Use a public HTTPS repository URL, such as https://git.example.com/acme/hello.git.",
+      ref: m.marketplace_use_a_public_https_repository_url_such_as({}, { locale }),
     };
   }
   if (parsed.protocol !== "https:") {
     return {
-      ref: "Use a public HTTPS repository URL, such as https://git.example.com/acme/hello.git.",
+      ref: m.marketplace_use_a_public_https_repository_url_such_as({}, { locale }),
     };
   }
   const authority = gitURLAuthority(repository);
   if (parsed.username !== "" || parsed.password !== "" || authority.includes("@")) {
-    return { ref: "Remove credentials from the URL. Credentials in Git URLs are not accepted." };
+    return {
+      ref: m.marketplace_remove_credentials_from_the_url_credentials_in_git({}, { locale }),
+    };
   }
   if (
     parsed.search !== "" ||
@@ -114,7 +121,7 @@ function validateGitRef(ref: string): ExtensionInstallFieldError {
     repository.includes("?") ||
     repository.includes("#")
   ) {
-    return { ref: "Remove the query or fragment. Put the Git ref in the Version field." };
+    return { ref: m.marketplace_remove_the_query_or_fragment_put_the_git({}, { locale }) };
   }
   if (
     parsed.hostname === "" ||
@@ -123,7 +130,7 @@ function validateGitRef(ref: string): ExtensionInstallFieldError {
     parsed.pathname === "/" ||
     parsed.port === "0"
   ) {
-    return { ref: "Add a valid host and repository path to the HTTPS URL." };
+    return { ref: m.marketplace_add_a_valid_host_and_repository_path_to({}, { locale }) };
   }
   return {};
 }
@@ -179,13 +186,14 @@ export function createExtensionInputDraft(
 
 export function prepareExtensionInputs(
   definitions: ExtensionInputDefinitions,
-  draft: ExtensionInputDraft
+  draft: ExtensionInputDraft,
+  locale = getLocale()
 ) {
   const inputs: NonNullable<ExtensionInstallRequest["inputs"]> = {};
   const errors: Record<string, string> = {};
   for (const input of definitions) {
     const value = draft[input.id];
-    const error = extensionInputError(input, value);
+    const error = extensionInputError(input, value, locale);
     if (error) {
       errors[input.id] = error;
       continue;
@@ -200,18 +208,22 @@ export function prepareExtensionInputs(
 
 function extensionInputError(
   input: ExtensionInputDefinitions[number],
-  value: string | boolean | undefined
+  value: string | boolean | undefined,
+  locale = getLocale()
 ): string | undefined {
   const blank = value === undefined || value === "";
-  if (blank) return input.required ? "Required" : undefined;
+  if (blank) return input.required ? m.marketplace_required({}, { locale }) : undefined;
   if (input.type === "boolean")
-    return typeof value === "boolean" ? undefined : "Choose true or false";
-  if (typeof value !== "string") return "Enter a text value";
-  if (new TextEncoder().encode(value).length > 8192) return "Too long (max 8 KB)";
-  if (value.includes("\0")) return "Null characters are not allowed";
+    return typeof value === "boolean"
+      ? undefined
+      : m.marketplace_choose_true_or_false({}, { locale });
+  if (typeof value !== "string") return m.marketplace_enter_a_text_value({}, { locale });
+  if (new TextEncoder().encode(value).length > 8192)
+    return m.marketplace_too_long_max_8_kb({}, { locale });
+  if (value.includes("\0")) return m.marketplace_null_characters_are_not_allowed({}, { locale });
   if (input.type === "identifier" && !/^[A-Za-z0-9._~-]+$/.test(value.trim())) {
-    return "Use letters, numbers, dots, underscores, tildes or hyphens";
+    return m.marketplace_use_letters_numbers_dots_underscores_tildes_or_hyphens({}, { locale });
   }
-  if (input.type === "secret" && value.trim() === "") return "Required";
+  if (input.type === "secret" && value.trim() === "") return m.marketplace_required({}, { locale });
   return undefined;
 }

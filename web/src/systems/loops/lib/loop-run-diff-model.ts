@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import {
   isLoopDiffChange,
   LOOP_DIFF_CHANGE_LABEL,
@@ -54,10 +55,11 @@ export interface LoopDiffView {
   terminalAgainst: string;
 }
 
-function formatBytes(size: number): string {
+function formatBytes(size: number, locale = getLocale()): string {
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size < 1024 * 1024)
+    return `${(size / 1024).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} KB`;
+  return `${(size / (1024 * 1024)).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`;
 }
 
 function formatInline(value: unknown): string {
@@ -66,7 +68,7 @@ function formatInline(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function projectValue(value: LoopDiffValue | undefined): LoopDiffValueView {
+function projectValue(value: LoopDiffValue | undefined, locale = getLocale()): LoopDiffValueView {
   if (!value) {
     return { text: "", summary: "", isSummarized: false, isAbsent: true };
   }
@@ -79,7 +81,7 @@ function projectValue(value: LoopDiffValue | undefined): LoopDiffValueView {
     };
   }
   const parts: string[] = [];
-  if (value.size !== undefined) parts.push(formatBytes(value.size));
+  if (value.size !== undefined) parts.push(formatBytes(value.size, locale));
   if (value.hash) parts.push(value.hash);
   return {
     text: "",
@@ -89,7 +91,7 @@ function projectValue(value: LoopDiffValue | undefined): LoopDiffValueView {
   };
 }
 
-function projectRow(node: LoopDiffNode, index: number): LoopDiffRowView {
+function projectRow(node: LoopDiffNode, index: number, locale = getLocale()): LoopDiffRowView {
   const change: LoopDiffChange = isLoopDiffChange(node.change) ? node.change : "changed";
   return {
     key: `${node.node_id}:${node.item_index ?? "x"}:${index}`,
@@ -97,14 +99,14 @@ function projectRow(node: LoopDiffNode, index: number): LoopDiffRowView {
     itemIndex: node.item_index ?? null,
     change,
     cause: node.cause ?? "",
-    base: projectValue(node.base),
-    against: projectValue(node.against),
+    base: projectValue(node.base, locale),
+    against: projectValue(node.against, locale),
   };
 }
 
-function projectInput(input: LoopDiffInput): LoopDiffInputRowView {
-  const base = projectValue(input.base);
-  const against = projectValue(input.against);
+function projectInput(input: LoopDiffInput, locale = getLocale()): LoopDiffInputRowView {
+  const base = projectValue(input.base, locale);
+  const against = projectValue(input.against, locale);
   return {
     key: input.key,
     base,
@@ -113,8 +115,8 @@ function projectInput(input: LoopDiffInput): LoopDiffInputRowView {
   };
 }
 
-export function projectLoopDiff(diff: LoopDiff): LoopDiffView {
-  const rows = diff.nodes.map(projectRow);
+export function projectLoopDiff(diff: LoopDiff, locale = getLocale()): LoopDiffView {
+  const rows = diff.nodes.map((item, index) => projectRow(item, index, locale));
 
   const byChange = new Map<LoopDiffChange, LoopDiffRowView[]>();
   for (const row of rows) {
@@ -128,11 +130,11 @@ export function projectLoopDiff(diff: LoopDiff): LoopDiffView {
     if (!grouped || grouped.length === 0) continue;
     groups.push({
       change,
-      label: LOOP_DIFF_CHANGE_LABEL[change],
+      label: LOOP_DIFF_CHANGE_LABEL(locale)[change],
       rows: grouped,
     });
   }
-  const inputs = diff.inputs.map(projectInput);
+  const inputs = diff.inputs.map(input => projectInput(input, locale));
   const baseLive = !isTerminalLoopStatus(diff.base.status);
   const againstLive = !isTerminalLoopStatus(diff.against.status);
   return {

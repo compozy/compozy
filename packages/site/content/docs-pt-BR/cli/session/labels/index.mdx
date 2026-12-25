@@ -1,0 +1,41 @@
+---
+title: "compozy session labels"
+description: "Ler ou alterar as etiquetas de uma sessão raiz"
+---
+
+## compozy session labels
+
+Ler ou alterar as etiquetas de uma sessão raiz
+
+### Opções
+
+```
+  -h, --help   ajuda para labels
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                |
+| ---------------------------------------------------------------- | ---------------------------------------- |
+| [compozy session labels get](/docs/cli/session/labels/get)       | Inspecionar ou alterar etiquetas da raiz |
+| [compozy session labels update](/docs/cli/session/labels/update) | Inspecionar ou alterar etiquetas da raiz |

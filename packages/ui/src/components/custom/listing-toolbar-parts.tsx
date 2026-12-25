@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { LayoutGrid, List, SearchIcon } from "../../icons";
@@ -34,28 +37,34 @@ export interface ListingToolbarViewToggleProps extends Omit<
 const VIEW_ICON_CLASS =
   "motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-out app-motion-safe:[button:active_&]:scale-90";
 
-const VIEW_ITEMS = [
-  {
-    value: "rows" as const,
-    label: (
-      <span className="inline-flex items-center gap-1.5">
-        <List aria-hidden="true" className={VIEW_ICON_CLASS} />
-        <span className="@max-xl/listing-toolbar:sr-only">Rows</span>
-      </span>
-    ),
-    testId: "listing-view-rows",
-  },
-  {
-    value: "cards" as const,
-    label: (
-      <span className="inline-flex items-center gap-1.5">
-        <LayoutGrid aria-hidden="true" className={VIEW_ICON_CLASS} />
-        <span className="@max-xl/listing-toolbar:sr-only">Cards</span>
-      </span>
-    ),
-    testId: "listing-view-cards",
-  },
-];
+function viewItems(locale: Locale) {
+  return [
+    {
+      value: "rows" as const,
+      label: (
+        <span className="inline-flex items-center gap-1.5">
+          <List aria-hidden="true" className={VIEW_ICON_CLASS} />
+          <span className="@max-xl/listing-toolbar:sr-only">
+            {m.ui_controls_rows({}, { locale })}
+          </span>
+        </span>
+      ),
+      testId: "listing-view-rows",
+    },
+    {
+      value: "cards" as const,
+      label: (
+        <span className="inline-flex items-center gap-1.5">
+          <LayoutGrid aria-hidden="true" className={VIEW_ICON_CLASS} />
+          <span className="@max-xl/listing-toolbar:sr-only">
+            {m.ui_controls_cards({}, { locale })}
+          </span>
+        </span>
+      ),
+      testId: "listing-view-cards",
+    },
+  ];
+}
 
 /**
  * Search and filters on one line. Toolbars sit in a fixed-height window strip,
@@ -96,13 +105,16 @@ export function ListingToolbarSearch({
   onKeyDown,
   ...props
 }: ListingToolbarSearchProps) {
+  const locale = useLocale();
   const search = useCollapsibleSearch({ collapsed, disabled, value, defaultValue, ref });
   const { showToggle, open, engage, release, close, trackValue, inputRefs, toggleRef } = search;
 
   if (showToggle) {
     return (
       <Button
-        aria-label={props["aria-label"] ?? props.placeholder ?? "Search"}
+        aria-label={
+          props["aria-label"] ?? props.placeholder ?? m.ui_controls_search_2({}, { locale })
+        }
         data-slot="listing-toolbar-search-toggle"
         disabled={disabled}
         onClick={open}
@@ -168,12 +180,13 @@ export function ListingToolbarViewToggle({
   className,
   ...props
 }: ListingToolbarViewToggleProps) {
+  const locale = useLocale();
   return (
     <div data-slot="listing-toolbar-view" className={cn(className)} {...props}>
       <PillGroup<ListingViewMode>
-        aria-label="View mode"
+        aria-label={m.ui_controls_view_mode({}, { locale })}
         data-testid="listing-view-toggle"
-        items={VIEW_ITEMS}
+        items={viewItems(locale)}
         onChange={onChange}
         size="md"
         value={value}

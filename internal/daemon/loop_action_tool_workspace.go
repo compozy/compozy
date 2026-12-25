@@ -7,6 +7,7 @@ import (
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -19,7 +20,8 @@ type loopActionWorktreeUsage interface {
 }
 
 type loopActionToolWorkspaceRootResolver struct {
-	worktrees loopActionWorktreeUsage
+	worktrees  loopActionWorktreeUsage
+	workspaces daemonExtensionWorkspaceResolver
 }
 
 var _ looppkg.ActionToolWorkspaceRootResolver = (*loopActionToolWorkspaceRootResolver)(nil)
@@ -28,6 +30,20 @@ func (r *loopActionToolWorkspaceRootResolver) AcquireActionToolWorkspaceRoot(
 	ctx context.Context,
 	req looppkg.ActionToolWorkspaceRootRequest,
 ) (string, func(), error) {
+	if req.Environment.Mode == dsl.EnvironmentDirectory {
+		if r.workspaces == nil {
+			return "", nil, fmt.Errorf("%w: loop workspace resolver is unavailable", looppkg.ErrActionDependencyMissing)
+		}
+		ws, err := r.workspaces.ResolveRegistration(ctx, string(req.WorkspaceID))
+		if err != nil {
+			return "", nil, err
+		}
+		root, err := session.ResolveSessionCWD(ws.RootDir, req.Environment.Directory)
+		if err != nil {
+			return "", nil, err
+		}
+		return root, func() {}, nil
+	}
 	if req.Environment.Mode != dsl.EnvironmentWorktree {
 		return "", nil, nil
 	}

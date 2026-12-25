@@ -28,6 +28,10 @@ func (m *Manager) effectiveJob(ctx context.Context, id string) (Job, error) {
 
 func (m *Manager) effectiveJobFromStored(ctx context.Context, job Job) (Job, error) {
 	effective := cloneJob(job)
+	if isJobExpired(effective, m.now()) {
+		effective.Enabled = false
+		return effective, nil
+	}
 	if effective.IsRetiredTaskTarget() {
 		effective.MarkRetiredTaskTarget("job:" + effective.ID)
 		return effective, nil
@@ -118,6 +122,7 @@ func (m *Manager) buildSchedulerRuntime(_ context.Context) (*Scheduler, error) {
 	}
 	scheduler.localExecution = m.dispatcher.checkLocalExecution
 	scheduler.waitForSignIn = m.dispatcher.waitForSignIn
+	scheduler.afterFailedRun = m.reviewFailedRun
 	return scheduler, nil
 }
 

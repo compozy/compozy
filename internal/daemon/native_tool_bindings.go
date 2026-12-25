@@ -9,6 +9,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	availability := n.nativeToolAvailability()
 	bindings := make(map[toolspkg.ToolID]nativeToolBinding, 32)
 	addNativeToolBindings(bindings, n.agentInstanceBindings())
+	addNativeToolBindings(bindings, n.caseToolBindings())
 	addNativeToolBindings(bindings, n.agentSkillBindings())
 	addNativeToolBindings(bindings, n.subagentToolBindings())
 	addNativeToolBindings(bindings, n.agentMemoryToolBindings())
@@ -34,7 +35,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.sessionMonitorToolBindings(availability.sessionMonitors))
 	addNativeToolBindings(bindings, n.sessionProcessToolBindings())
 	addNativeToolBindings(bindings, n.sessionInputToolBindings(availability.sessions))
-	addNativeToolBindings(bindings, n.sessionNavigationToolBindings(availability.sessions))
+	addNativeToolBindings(bindings, n.sessionNavigationToolBindings(availability.sessions, availability.sessionCatalog))
 	addNativeToolBindings(
 		bindings,
 		n.sessionOrchestrationToolBindings(
@@ -62,12 +63,11 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 		),
 	)
 	addNativeToolBindings(bindings, n.providerUsageToolBindings())
+	addNativeToolBindings(bindings, n.providerAdapterToolBindings())
 	addNativeToolBindings(bindings, n.vaultToolBindings(availability.vault))
 	addNativeToolBindings(bindings, n.worktreeToolBindings(availability.worktrees))
-	addNativeToolBindings(bindings, n.providerModelToolBindings(
-		n.providerModelReadAvailability(),
-		n.providerModelMutationAvailability(),
-	))
+	addNativeToolBindings(bindings,
+		n.providerModelToolBindings(n.providerModelReadAvailability(), n.providerModelMutationAvailability()))
 	addNativeToolBindings(bindings, n.observeToolBindings(availability.observe))
 	addNativeToolBindings(bindings, n.remoteHostBindings())
 	addNativeToolBindings(bindings, n.configToolBindings(availability.config))
@@ -80,6 +80,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.extensionSetupToolBindings(availability.extensions))
 	addNativeToolBindings(bindings, n.resourceToolBindings(availability.resources))
 	addNativeToolBindings(bindings, n.terminalToolBindings(availability.terminal))
+	addNativeToolBindings(bindings, n.browserToolBindings())
 	addNativeToolBindings(bindings, n.windowManagerToolBindings(availability.windowManager))
 	addNativeToolBindings(bindings, n.mcpListToolBindings())
 	addNativeToolBindings(bindings, n.mcpAuthToolBindings(availability.mcpStatus, availability.mcpAuth))

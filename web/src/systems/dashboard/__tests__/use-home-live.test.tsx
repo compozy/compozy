@@ -26,11 +26,16 @@ const AGGREGATE: ProfileScopeParams = { all_profiles: true };
 class FakeHomeEventSource implements HomeLiveEventSource {
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
+  onopen: ((event: Event) => void) | null = null;
   closed = false;
   constructor(readonly url: string) {}
 
   close() {
     this.closed = true;
+  }
+
+  open() {
+    this.onopen?.(new Event("open"));
   }
 
   emit(payload: unknown) {
@@ -167,7 +172,7 @@ describe("useHomeLive", () => {
 
     renderHook(() => useHomeLive({ scope: SCOPED, eventSourceFactory: factory }), { wrapper });
     expect(sources).toHaveLength(1);
-    expect(sources[0]?.url).toBe("/api/logs/stream?profile=default");
+    expect(sources[0]?.url).toBe("/api/logs/stream?profile=default&replay=false");
 
     act(() => {
       sources[0]?.emit(activityEvent("evt-2", "message"));
@@ -369,6 +374,22 @@ describe("useHomeLive", () => {
     currentReads.close();
   });
 
+  it("Should read the events before the stream start and reconcile the aggregates after a reconnect", () => {
+    const { queryClient, sources, factory, wrapper } = harness();
+    const activityKey = homeActivityOptions(SCOPED).queryKey;
+    const overviewKey = homeOverviewOptions({ profile: "default" }).queryKey;
+    queryClient.setQueryData<HomeActivityEvent[]>(activityKey, [activityEvent("evt-1", "message")]);
+    queryClient.setQueryData(overviewKey, makeHomeOverview());
+
+    renderHook(() => useHomeLive({ scope: SCOPED, eventSourceFactory: factory }), { wrapper });
+    act(() => sources[0]?.open());
+    expect(queryClient.getQueryState(activityKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(overviewKey)?.isInvalidated).toBe(false);
+
+    act(() => sources[0]?.open());
+    expect(queryClient.getQueryState(overviewKey)?.isInvalidated).toBe(true);
+  });
+
   it("Should throttle overview refreshes for non-lifecycle events", () => {
     const { queryClient, sources, factory, wrapper } = harness();
     const overviewKey = homeOverviewOptions({ profile: "default" }).queryKey;
@@ -442,7 +463,7 @@ describe("useHomeLive", () => {
       { wrapper }
     );
 
-    expect(sources[0]?.url).toBe("/api/logs/stream?workspace_id=ws-1&profile=default");
+    expect(sources[0]?.url).toBe("/api/logs/stream?workspace_id=ws-1&profile=default&replay=false");
     unmount();
     expect(sources[0]?.closed).toBe(true);
   });
@@ -473,7 +494,7 @@ describe("useHomeLive", () => {
     const { sources, factory, wrapper } = harness();
     renderHook(() => useHomeLive({ scope: AGGREGATE, eventSourceFactory: factory }), { wrapper });
 
-    expect(sources[0]?.url).toBe("/api/logs/stream?all_profiles=true");
+    expect(sources[0]?.url).toBe("/api/logs/stream?all_profiles=true&replay=false");
   });
 
   it("Should fence retired activity frames across profile changes and returning to the same lens", () => {

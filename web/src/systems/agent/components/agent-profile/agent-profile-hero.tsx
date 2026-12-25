@@ -1,9 +1,13 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** The agent's header: who it is, edited in place, and what it's doing right now. */
+import { Folder, UserRound } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import { Pill, StatusDot, type AgentAvatarAppearance, type AgentAvatarState } from "@compozy/ui";
 
 import type { AgentIdentityPatch } from "../../lib/agent-create-identity";
+import { GLOBAL_SCOPE } from "../../lib/agent-instance";
 import { AGENT_STATE_DOT } from "../../lib/agent-team";
 import { AgentAvatarEditor, AgentInlineText } from "./agent-identity-editor";
 
@@ -23,14 +27,19 @@ export function AgentProfileHero({
   state,
   line,
   action,
+  singlePlace = null,
   onSave,
 }: {
   identity: AgentHeroIdentity;
   state: AgentAvatarState;
   line: string;
   action: ReactNode;
+  /** Shown as a compact scope badge when an always-on agent runs in one place. */
+  singlePlace?: { scope: string; label: string } | null;
   onSave: (patch: AgentIdentityPatch) => void;
 }) {
+  const locale = useLocale();
+
   const { readOnly } = identity;
   const live = state === "working" || state === "needs-you";
   return (
@@ -52,7 +61,7 @@ export function AgentProfileHero({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="flex min-w-0 flex-col">
             <AgentInlineText
-              label="Name"
+              label={m.agent_name({}, { locale })}
               max={80}
               onSave={display_name => onSave({ display_name })}
               readOnly={readOnly}
@@ -62,24 +71,38 @@ export function AgentProfileHero({
             />
           </h2>
           <Pill data-testid="agent-profile-kind" size="sm" tone="neutral">
-            {identity.alwaysOn ? "Always-on" : "On-demand"}
+            {identity.alwaysOn
+              ? m.agent_always_on({}, { locale })
+              : m.agent_on_demand({}, { locale })}
           </Pill>
+          {identity.alwaysOn && singlePlace ? (
+            <Pill data-testid="profile-1to1-place-badge" size="sm" tone="info">
+              {singlePlace.scope === GLOBAL_SCOPE ? (
+                <UserRound aria-hidden="true" className="size-3" />
+              ) : (
+                <Folder aria-hidden="true" className="size-3" />
+              )}
+              {m.agent_working_in({}, { locale })}
+              {singlePlace.label}
+            </Pill>
+          ) : null}
           {identity.owner ? (
             <Pill
               className="h-auto max-w-full whitespace-normal wrap-anywhere leading-snug"
               form="plain"
               size="sm"
             >
-              From {identity.owner}
+              {m.agent_from({}, { locale })}
+              {identity.owner}
             </Pill>
           ) : null}
         </div>
         <AgentInlineText
-          label="Description"
+          label={m.agent_description({}, { locale })}
           max={280}
           multiline
           onSave={description => onSave({ description })}
-          placeholder="Add what it does"
+          placeholder={m.agent_add_what_it_does({}, { locale })}
           readOnly={readOnly}
           textClassName="text-body text-muted-foreground"
           value={identity.description}

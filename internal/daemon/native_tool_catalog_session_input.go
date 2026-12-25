@@ -44,6 +44,8 @@ type skillViewInput struct {
 	CommandID   string `json:"command_id,omitempty"`
 	WorkspaceID string `json:"workspace,omitempty"`
 	File        string `json:"file,omitempty"`
+	Section     string `json:"section,omitempty"`
+	Outline     bool   `json:"outline,omitempty"`
 }
 
 type sessionIDInput struct {

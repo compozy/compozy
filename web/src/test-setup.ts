@@ -1,8 +1,22 @@
 import * as matchers from "@testing-library/jest-dom/matchers";
 import type { TestingLibraryMatchers } from "@testing-library/jest-dom/matchers";
-import { beforeEach, expect } from "vitest";
+import { beforeEach, expect, vi } from "vitest";
 
 import { clearRetainedEditorDrafts } from "@/systems/agent/lib/retained-editor-drafts";
+
+// Vitest evaluates a `?worker` module in the page. The highlight worker script would then add its
+// `message` listener to the `window` of the test and answer each message that a suite dispatches.
+// This module is the only importer of that script, and the session barrel loads it. An inert worker
+// replaces it for every jsdom suite.
+vi.mock("@compozy/ui/lib/code-highlight-worker", () => ({
+  createCodeHighlightWorker: () =>
+    ({
+      postMessage: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      terminate: () => {},
+    }) as unknown as Worker,
+}));
 
 // jest-dom 8 declares the pre-Vitest-5 assertion interface.
 declare module "vitest" {
@@ -104,6 +118,11 @@ if (typeof window !== "undefined") {
   if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
     Element.prototype.getAnimations = function getAnimations() {
       return [];
+    };
+  }
+  if (typeof Element !== "undefined" && !Element.prototype.checkVisibility) {
+    Element.prototype.checkVisibility = function checkVisibility() {
+      return this.isConnected;
     };
   }
   if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {

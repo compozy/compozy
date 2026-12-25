@@ -30,6 +30,9 @@ type mcpJSONServer struct {
 	Transport      MCPServerTransport `json:"transport,omitempty"`
 	Command        string             `json:"command,omitempty"`
 	Args           []string           `json:"args,omitempty"`
+	CWD            string             `json:"cwd,omitempty"`
+	HomePolicy     MCPHomePolicy      `json:"home_policy,omitempty"`
+	ToolTimeout    string             `json:"tool_timeout,omitempty"`
 	Env            map[string]string  `json:"env,omitempty"`
 	SecretEnv      map[string]string  `json:"secret_env,omitempty"`
 	URL            string             `json:"url,omitempty"`
@@ -48,7 +51,7 @@ func ParseMCPServersJSON(content []byte, source string) ([]MCPServer, error) {
 func parseMCPServersJSON(content []byte, source string, agentSidecar bool) ([]MCPServer, error) {
 	sourceName := cmp.Or(strings.TrimSpace(source), MCPJSONName)
 
-	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder := json.NewDecoder(bytes.NewReader(fileutil.TrimUTF8ByteOrderMark(content)))
 	var root map[string]json.RawMessage
 	if err := decoder.Decode(&root); err != nil {
 		return nil, fmt.Errorf("config: decode MCP JSON %q: %w", sourceName, err)
@@ -91,6 +94,14 @@ func LoadMCPServersJSONFile(path string) ([]MCPServer, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
+	if cached, ok := defaultMCPJSONCache.get(trimmed); ok {
+		return cached, nil
+	}
+	state, cacheable := captureRegularFileState(trimmed)
+	if cacheable && !state.exists {
+		defaultMCPJSONCache.put(trimmed, state, nil)
+		return nil, nil
+	}
 
 	content, exists, err := readOptionalRegularFile(trimmed, "MCP JSON")
 	if err != nil {
@@ -100,7 +111,14 @@ func LoadMCPServersJSONFile(path string) ([]MCPServer, error) {
 		return nil, nil
 	}
 
-	return ParseMCPServersJSON(content, trimmed)
+	servers, err := ParseMCPServersJSON(content, trimmed)
+	if err != nil {
+		return nil, err
+	}
+	if cacheable && state.matches() {
+		defaultMCPJSONCache.put(trimmed, state, servers)
+	}
+	return servers, nil
 }
 
 func loadMCPServersJSONFromDirectory(directory *fileutil.Directory, path string) ([]MCPServer, error) {
@@ -161,6 +179,9 @@ func sortedMCPJSONServers(values map[string]mcpJSONServer) []MCPServer {
 			Transport:      MCPServerTransport(strings.TrimSpace(string(entry.Transport))),
 			Command:        strings.TrimSpace(entry.Command),
 			Args:           append([]string(nil), entry.Args...),
+			CWD:            strings.TrimSpace(entry.CWD),
+			HomePolicy:     MCPHomePolicy(strings.TrimSpace(string(entry.HomePolicy))),
+			ToolTimeout:    strings.TrimSpace(entry.ToolTimeout),
 			Env:            mergeStringMaps(nil, entry.Env),
 			SecretEnv:      mergeStringMaps(nil, entry.SecretEnv),
 			URL:            strings.TrimSpace(entry.URL),

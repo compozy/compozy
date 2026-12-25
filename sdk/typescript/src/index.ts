@@ -307,6 +307,8 @@ export type {
   SessionsListParams,
   SessionsPromptParams,
   SessionUsageWindow,
+  SessionUsageTurns,
+  SessionTurnUsage,
   SessionsUsageSummaryParams,
   SessionsUsageSummaryResult,
   WorktreeLandedIn,
@@ -362,10 +364,12 @@ export type { State as SessionState } from "./types.js";
 
 export * from "./heartbeat-source.js";
 export * from "./panel-blocks.js";
+export { panelLocale } from "./session-panel.js";
 export type {
   PanelEvent,
   PanelHandlers,
   PanelOpenRequest,
+  PanelPartRequest,
   PanelReadRequest,
   PanelSession,
 } from "./session-panel.js";

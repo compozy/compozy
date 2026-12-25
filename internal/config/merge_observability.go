@@ -39,15 +39,10 @@ func (o observabilityOverlay) Apply(dst *ObservabilityConfig) {
 }
 
 func (o observabilityTranscriptsOverlay) Apply(dst *ObservabilityTranscriptConfig) {
-	if o.Enabled != nil {
-		dst.Enabled = *o.Enabled
-	}
-	if o.SegmentBytes != nil {
-		dst.SegmentBytes = *o.SegmentBytes
-	}
-	if o.MaxBytesPerSession != nil {
-		dst.MaxBytesPerSession = *o.MaxBytesPerSession
-	}
+	builtIn := defaultObservabilityTranscriptConfig()
+	applyInertKey(&dst.Enabled, o.Enabled, builtIn.Enabled, transcriptsEnabledKey)
+	applyInertKey(&dst.SegmentBytes, o.SegmentBytes, builtIn.SegmentBytes, transcriptSegmentBytesKey)
+	applyInertKey(&dst.MaxBytesPerSession, o.MaxBytesPerSession, builtIn.MaxBytesPerSession, transcriptSessionBytesKey)
 }
 
 // Apply writes file values over the OTEL_* layer: a written field drops its environment source, and

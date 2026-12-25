@@ -11,8 +11,10 @@ import (
 )
 
 const readSessionPendingWork = `-- name: ReadSessionPendingWork :many
-SELECT DISTINCT session_id FROM session_input_queue JOIN json_each(?1) i ON session_id = i.value
-WHERE status = 'dispatching' OR (status = 'queued' AND dispatchable = 1)
+SELECT DISTINCT q.session_id
+FROM json_each(?1) i
+CROSS JOIN session_input_queue q INDEXED BY idx_session_input_queue_board_pending ON q.session_id = i.value
+WHERE q.status = 'dispatching' OR (q.status = 'queued' AND q.dispatchable = 1)
 `
 
 func (q *Queries) ReadSessionPendingWork(ctx context.Context, ids any) ([]string, error) {
@@ -39,30 +41,36 @@ func (q *Queries) ReadSessionPendingWork(ctx context.Context, ids any) ([]string
 }
 
 const readSessionWorkFamily = `-- name: ReadSessionWorkFamily :many
-WITH RECURSIVE family(root_id, id, workspace_id, profile_id) AS (
- SELECT s.id AS root_id, s.id AS id, s.workspace_id AS workspace_id, s.profile_id AS profile_id FROM sessions s JOIN json_each(?1) i ON i.value = s.id
+WITH RECURSIVE family(root_id, id, workspace_id, profile_id, name, worktree_id, branch) AS (
+ SELECT s.id AS root_id, s.id AS id, s.workspace_id AS workspace_id, s.profile_id AS profile_id,
+  s.name AS name, s.worktree_id AS worktree_id, s.branch AS branch
+ FROM json_each(?1) i
+ CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id = i.value
  UNION
- SELECT f.root_id, s.id, s.workspace_id, s.profile_id FROM sessions s INDEXED BY idx_sessions_parent JOIN family f ON s.parent_session_id = f.id
+ SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, s.worktree_id, s.branch
+ FROM family f
+ CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id = f.id
  WHERE s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
 )
-SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, COALESCE(s.worktree_id, '') AS worktree_id, COALESCE(w.name, '') AS worktree_name,
- CAST(CASE WHEN COALESCE(s.worktree_id, '') <> '' THEN
+SELECT f.root_id, f.id, f.workspace_id, f.profile_id, CAST(COALESCE(f.name, '') AS TEXT) AS name,
+ CAST(COALESCE(f.worktree_id, '') AS TEXT) AS worktree_id, COALESCE(w.name, '') AS worktree_name,
+ CAST(CASE WHEN COALESCE(f.worktree_id, '') <> '' THEN
   CASE WHEN w.state IN ('pending','ready') THEN CASE WHEN ws.detached = 1 THEN '' ELSE COALESCE(ws.branch,w.branch,'') END ELSE '' END
-  ELSE s.branch END AS TEXT) AS branch
-FROM family f JOIN sessions s ON s.id = f.id
-LEFT JOIN worktrees w ON w.id = s.worktree_id AND w.workspace_id = s.workspace_id
-LEFT JOIN worktree_status ws ON ws.worktree_id = w.id
+  ELSE f.branch END AS TEXT) AS branch
+FROM family f
+LEFT JOIN worktrees w ON COALESCE(f.worktree_id, '') <> '' AND w.id = f.worktree_id AND w.workspace_id = f.workspace_id
+LEFT JOIN worktree_status ws ON w.id IS NOT NULL AND ws.worktree_id = w.id
 `
 
 type ReadSessionWorkFamilyRow struct {
-	RootID       string         `json:"root_id"`
-	ID           string         `json:"id"`
-	WorkspaceID  string         `json:"workspace_id"`
-	ProfileID    string         `json:"profile_id"`
-	Name         sql.NullString `json:"name"`
-	WorktreeID   string         `json:"worktree_id"`
-	WorktreeName string         `json:"worktree_name"`
-	Branch       string         `json:"branch"`
+	RootID       string `json:"root_id"`
+	ID           string `json:"id"`
+	WorkspaceID  string `json:"workspace_id"`
+	ProfileID    string `json:"profile_id"`
+	Name         string `json:"name"`
+	WorktreeID   string `json:"worktree_id"`
+	WorktreeName string `json:"worktree_name"`
+	Branch       string `json:"branch"`
 }
 
 func (q *Queries) ReadSessionWorkFamily(ctx context.Context, ids any) ([]ReadSessionWorkFamilyRow, error) {
@@ -99,8 +107,9 @@ func (q *Queries) ReadSessionWorkFamily(ctx context.Context, ids any) ([]ReadSes
 
 const readSessionWorkLinks = `-- name: ReadSessionWorkLinks :many
 SELECT l.session_id, l.workspace_id, l.repo_key, l.branch, l.pr_number, l.worktree_id, l.worktree_name, l.provenance, l.unlinked, CAST(CASE WHEN l.worktree_id <> '' AND (w.id IS NULL OR w.state = 'removed') THEN 1 ELSE 0 END AS INTEGER) AS worktree_removed
-FROM session_work_links l JOIN json_each(?1) i ON l.session_id = i.value
-LEFT JOIN worktrees w ON w.id = l.worktree_id AND w.workspace_id = l.workspace_id
+FROM json_each(?1) i
+CROSS JOIN session_work_links l INDEXED BY sqlite_autoindex_session_work_links_1 ON l.session_id = i.value
+LEFT JOIN worktrees w ON l.worktree_id <> '' AND w.id = l.worktree_id AND w.workspace_id = l.workspace_id
 `
 
 type ReadSessionWorkLinksRow struct {

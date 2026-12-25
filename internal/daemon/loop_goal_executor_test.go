@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,6 +220,53 @@ func TestLoopGoalContextRuntimeShouldUseLatestTypedSessionEvidence(t *testing.T)
 			t.Fatalf("fresh pinned=%#v %v", pinned, err)
 		}
 	})
+	for _, test := range []struct {
+		name        string
+		newer       int64
+		compaction  bool
+		wantUsed    int64
+		wantContent int
+	}{
+		{name: "Should read the newest usage without the older observations", wantUsed: 2000, wantContent: 256},
+		{name: "Should find an old usage behind events without occupancy", newer: 3000, wantUsed: 2000, wantContent: 2000},
+		{name: "Should stop at a terminal compaction behind newer events", newer: 3000, compaction: true, wantContent: 2001},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var events []store.SessionEvent
+			add := func(event acp.AgentEvent) {
+				events = append(events, managedGoalContextEvent(t, int64(len(events)+1), event))
+			}
+			for used := int64(1); used <= 2000; used++ {
+				add(acp.AgentEvent{
+					Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: &used, ContextSize: new(int64(4000))},
+				})
+			}
+			if test.compaction {
+				add(acp.AgentEvent{
+					Type:       acp.EventTypeCompaction,
+					Compaction: &acp.CompactionObservation{CompactionID: "c1", Status: "completed", Terminal: true},
+				})
+			}
+			for range test.newer {
+				add(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "work"})
+			}
+			content := 0
+			runtime := loopGoalContextRuntime{sessions: staticLoopSessionEventReader{
+				events: events, onContent: func(store.SessionEvent) { content++ },
+			}}
+			usage, err := runtime.Usage(t.Context(), looppkg.ActionSessionBinding{SessionID: "session-context"})
+			if err != nil {
+				t.Fatalf("Usage() error = %v", err)
+			}
+			if usage.Known == test.compaction || usage.Used != test.wantUsed {
+				t.Fatalf("Usage() = %#v, want used %d", usage, test.wantUsed)
+			}
+			if content > test.wantContent {
+				t.Fatalf("Usage() read the content of %d events, want at most %d", content, test.wantContent)
+			}
+		})
+	}
 	for _, commands := range [][]store.SessionAdvertisedCommand{{{Name: "compress"}}, {{Name: "compress"}, {Name: "compact"}}, {{Name: "Compact"}}, {{Name: "review"}}} {
 		t.Run("Should share compaction command resolution for "+commands[0].Name, func(t *testing.T) {
 			t.Parallel()
@@ -525,6 +573,168 @@ func TestReadManagedGoalPromptOutputShouldIgnoreOnlyCorrelatedAuxiliaryEvents(t 
 			looppkg.ActionPromptResult{PromptID: promptID, EventStartSeq: 41, EventEndSeq: 42})
 		if err != nil || text != "reply" {
 			t.Fatalf("terminal with telemetry = %q, %v", text, err)
+		}
+	})
+
+	t.Run("Should ignore non-ACP session lifecycle and hook events during read and recovery", func(t *testing.T) {
+		t.Parallel()
+
+		promptID := "goal-prompt-mcp-lifecycle"
+		ts := time.Date(2026, 7, 10, 21, 35, 0, 0, time.UTC)
+		events := []store.SessionEvent{
+			{
+				Sequence: 50, SessionID: "session-recovery", TurnID: promptID,
+				Type: session.EventTypeMCPChanged, Timestamp: ts,
+				Content: `{"mcp_summary":{"usable":0,"attention":0,"pending_reload":false}}`,
+			},
+			{
+				Sequence: 51, SessionID: "session-recovery", TurnID: promptID,
+				Type: session.EventTypeMCPReloaded, Timestamp: ts.Add(time.Second),
+				Content: `{"outcome":"applied"}`,
+			},
+			managedGoalRecoveryEvent(t, 52, promptID, acp.AgentEvent{
+				Type: acp.EventTypeSyntheticReentry, Text: "managed objective",
+			}),
+			managedGoalRecoveryEvent(t, 53, promptID, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, Text: `{"status":"complete"}`,
+			}),
+			managedGoalRecoveryEvent(t, 54, promptID, acp.AgentEvent{
+				Type:             acp.EventTypeDone,
+				PromptStopReason: acp.PromptStopReasonEndTurn,
+				Usage:            &acp.TokenUsage{TotalTokens: new(int64(4))},
+			}),
+			{
+				Sequence: 55, SessionID: "session-recovery", TurnID: promptID,
+				Type: session.EventTypeMCPChanged, Timestamp: ts.Add(2 * time.Second),
+				Content: `{"mcp_summary":{"usable":1,"attention":0,"pending_reload":true}}`,
+			},
+			{
+				Sequence: 56, SessionID: "session-recovery", TurnID: promptID,
+				Type: eventspkg.HookDispatchComplete, Timestamp: ts.Add(3 * time.Second),
+				Content: `{"type":"hook.dispatch.complete"}`,
+			},
+			managedGoalRecoveryEvent(t, 57, promptID, acp.AgentEvent{
+				Type:  acp.EventTypeUsage,
+				Usage: &acp.TokenUsage{TotalTokens: new(int64(11))},
+			}),
+			managedGoalRecoveryEvent(t, 58, promptID, acp.AgentEvent{
+				Type: acp.EventTypeAvailableCommands,
+			}),
+		}
+		reader := staticLoopSessionEventReader{events: events}
+		entry := &store.SessionInputQueueEntry{SessionID: "session-recovery", PromptID: promptID}
+		result := looppkg.ActionPromptResult{PromptID: promptID, EventStartSeq: 52, EventEndSeq: 54}
+
+		text, structured, err := readManagedGoalPromptOutput(t.Context(), reader, entry, result)
+		if err != nil {
+			t.Fatalf("readManagedGoalPromptOutput() error = %v", err)
+		}
+		if text != `{"status":"complete"}` || string(structured) != text {
+			t.Fatalf("managed Goal output = text:%q structured:%s", text, structured)
+		}
+
+		recovered, _, found, err := reconstructManagedGoalPromptResult(
+			t.Context(), reader, "session-recovery", promptID,
+		)
+		if err != nil {
+			t.Fatalf("reconstructManagedGoalPromptResult() error = %v", err)
+		}
+		if !found || recovered.EventStartSeq != 52 || recovered.EventEndSeq != 54 ||
+			recovered.Text != text || string(recovered.Structured) != text ||
+			!recovered.TokensReported || recovered.TokensUsed != 11 ||
+			recovered.Outcome != looppkg.ActionPromptOutcomeCompleted ||
+			recovered.StopReason != looppkg.ActionStopEndTurn {
+			t.Fatalf("recovered Goal result = %#v found=%t", recovered, found)
+		}
+
+		events = append(events, managedGoalRecoveryEvent(t, 59, promptID, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, Text: "late",
+		}))
+		lateReader := staticLoopSessionEventReader{events: events}
+		if _, _, err := readManagedGoalPromptOutput(t.Context(), lateReader, entry, result); !errors.Is(
+			err, looppkg.ErrTransitionConflict,
+		) {
+			t.Fatalf("readManagedGoalPromptOutput(late) error = %v, want transition conflict", err)
+		}
+		if lateResult, _, lateFound, lateErr := reconstructManagedGoalPromptResult(
+			t.Context(), lateReader, "session-recovery", promptID,
+		); lateErr != nil || lateFound || lateResult.PromptID != "" {
+			t.Fatalf("reconstructManagedGoalPromptResult(late) = %#v found=%t err=%v", lateResult, lateFound, lateErr)
+		}
+	})
+
+	t.Run("Should read and recover a prompt with tools without their payloads", func(t *testing.T) {
+		t.Parallel()
+
+		promptID := "goal-prompt-tools"
+		tool := func(sequence int64, kind string) store.SessionEvent {
+			return managedGoalRecoveryEvent(t, sequence, promptID, acp.AgentEvent{
+				Type: kind, ToolCallID: "tool-1", Raw: json.RawMessage(`{"rawOutput":{"stdout":"payload"}}`),
+			})
+		}
+		events := []store.SessionEvent{
+			tool(61, acp.EventTypeToolCall),
+			managedGoalRecoveryEvent(t, 62, promptID, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "first "}),
+			tool(63, acp.EventTypeToolResult),
+			managedGoalRecoveryEvent(t, 64, promptID, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "second"}),
+			managedGoalRecoveryEvent(t, 65, promptID, acp.AgentEvent{
+				Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn,
+				Usage: &acp.TokenUsage{TotalTokens: new(int64(9))},
+			}),
+		}
+		reader := staticLoopSessionEventReader{events: events, onContent: func(row store.SessionEvent) {
+			if row.Type == acp.EventTypeToolCall || row.Type == acp.EventTypeToolResult {
+				t.Errorf("read the payload of %s event %d", row.Type, row.Sequence)
+			}
+		}}
+		entry := &store.SessionInputQueueEntry{SessionID: "session-recovery", PromptID: promptID}
+		result := looppkg.ActionPromptResult{PromptID: promptID, EventStartSeq: 61, EventEndSeq: 65}
+		text, _, err := readManagedGoalPromptOutput(t.Context(), reader, entry, result)
+		if err != nil || text != "first second" {
+			t.Fatalf("readManagedGoalPromptOutput() = %q, %v", text, err)
+		}
+		recovered, _, found, err := reconstructManagedGoalPromptResult(
+			t.Context(), reader, "session-recovery", promptID,
+		)
+		if err != nil || !found || recovered.Text != text || recovered.EventStartSeq != 61 ||
+			recovered.EventEndSeq != 65 || recovered.TokensUsed != 9 {
+			t.Fatalf("recovered Goal result = %#v found=%t err=%v", recovered, found, err)
+		}
+
+		reader.events = append(reader.events, tool(66, acp.EventTypeToolResult))
+		if _, _, err := readManagedGoalPromptOutput(t.Context(), reader, entry, result); !errors.Is(
+			err, looppkg.ErrTransitionConflict,
+		) {
+			t.Fatalf("readManagedGoalPromptOutput(late tool) error = %v, want transition conflict", err)
+		}
+		if _, _, found, err := reconstructManagedGoalPromptResult(
+			t.Context(), reader, "session-recovery", promptID,
+		); err != nil || found {
+			t.Fatalf("reconstructManagedGoalPromptResult(late tool) found=%t err=%v", found, err)
+		}
+	})
+
+	t.Run("Should reject a turn that changes between the metadata read and the content read", func(t *testing.T) {
+		t.Parallel()
+
+		promptID := "goal-prompt-changed"
+		events := []store.SessionEvent{
+			managedGoalRecoveryEvent(t, 71, promptID, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "first "}),
+			managedGoalRecoveryEvent(t, 72, promptID, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "second"}),
+			managedGoalRecoveryEvent(t, 73, promptID, acp.AgentEvent{
+				Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn,
+			}),
+		}
+		// The content read misses a message that the metadata read returned.
+		reader := staticLoopSessionEventReader{events: events, content: []store.SessionEvent{events[0], events[2]}}
+		text, _, err := readManagedGoalPromptOutput(
+			t.Context(),
+			reader,
+			&store.SessionInputQueueEntry{SessionID: "session-recovery", PromptID: promptID},
+			looppkg.ActionPromptResult{PromptID: promptID, EventStartSeq: 71, EventEndSeq: 73},
+		)
+		if !errors.Is(err, looppkg.ErrTransitionConflict) {
+			t.Fatalf("readManagedGoalPromptOutput() = %q, %v, want transition conflict", text, err)
 		}
 	})
 
@@ -948,6 +1158,13 @@ func (s *managedLifecycleClaimStore) FlushAndCheck(
 	return goalpkg.BudgetDecision{Allowed: true, BudgetVersion: 7}, nil
 }
 
+func (s *managedLifecycleClaimStore) BudgetAllows(
+	context.Context,
+	goalpkg.BudgetBoundarySnapshot,
+) (bool, error) {
+	return true, nil
+}
+
 func (s *managedLifecycleClaimStore) ClaimPreparedWorkPrompt(
 	context.Context,
 	goalpkg.ClaimPreparedWorkPromptRequest,
@@ -967,16 +1184,65 @@ func (s *managedLifecycleClaimStore) MarkAmbiguous(
 	return nil
 }
 
+// staticLoopSessionEventReader applies the type, sequence and limit filters of the session ledger.
+// It ignores the turn filter, so a test can present a row that belongs to a different prompt.
 type staticLoopSessionEventReader struct {
 	events []store.SessionEvent
+	// content replaces the rows of content reads, for a ledger that changes after a metadata read.
+	content []store.SessionEvent
+	// onContent observes each row whose content leaves the ledger.
+	onContent func(store.SessionEvent)
 }
 
 func (r staticLoopSessionEventReader) Events(
-	context.Context,
-	string,
-	store.EventQuery,
+	_ context.Context,
+	_ string,
+	query store.EventQuery,
 ) ([]store.SessionEvent, error) {
-	return append([]store.SessionEvent(nil), r.events...), nil
+	if r.content != nil {
+		r.events = r.content
+	}
+	rows := r.query(query)
+	if r.onContent != nil {
+		for _, row := range rows {
+			r.onContent(row)
+		}
+	}
+	return rows, nil
+}
+
+func (r staticLoopSessionEventReader) EventMetadata(
+	_ context.Context,
+	_ string,
+	query store.EventQuery,
+) ([]store.EventMetadata, error) {
+	var metadata []store.EventMetadata
+	for _, row := range r.query(query) {
+		metadata = append(metadata, store.EventMetadata{
+			ID: row.ID, SessionID: row.SessionID, Sequence: row.Sequence, TurnID: row.TurnID,
+			Type: row.Type, AgentName: row.AgentName, Timestamp: row.Timestamp,
+		})
+	}
+	return metadata, nil
+}
+
+func (r staticLoopSessionEventReader) query(query store.EventQuery) []store.SessionEvent {
+	var rows []store.SessionEvent
+	for _, row := range r.events {
+		if len(query.Types) > 0 && !slices.Contains(query.Types, row.Type) ||
+			row.Sequence <= query.AfterSequence && query.AfterSequence > 0 ||
+			row.Sequence >= query.BeforeSequence && query.BeforeSequence > 0 {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	if query.Limit > 0 && len(rows) > query.Limit {
+		if query.Forward || query.AfterSequence > 0 {
+			return rows[:query.Limit]
+		}
+		return rows[len(rows)-query.Limit:]
+	}
+	return rows
 }
 
 func managedGoalContextEvent(t *testing.T, sequence int64, event acp.AgentEvent) store.SessionEvent {

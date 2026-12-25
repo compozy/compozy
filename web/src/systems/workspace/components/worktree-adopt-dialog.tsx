@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { ShieldAlert } from "@compozy/ui/icons";
 
@@ -25,6 +27,8 @@ export interface WorktreeAdoptDialogProps {
   discovered: DiscoveredWorktreePayload | null;
   /** Set when the daemon refused adoption; replaces the confirm entirely. */
   refusal: WorktreeRefusal | null;
+  /** A failure that is no refusal, such as a lost connection. The confirm stays for a new try. */
+  error?: string | null;
   isAdopting: boolean;
   onConfirm: () => void;
 }
@@ -39,9 +43,12 @@ export function WorktreeAdoptDialog({
   onOpenChange,
   discovered,
   refusal,
+  error,
   isAdopting,
   onConfirm,
 }: WorktreeAdoptDialogProps) {
+  const locale = useLocale();
+
   const refusalId = useId();
   if (refusal) {
     return (
@@ -56,9 +63,13 @@ export function WorktreeAdoptDialog({
           unframed
         >
           <DialogHeader variant="ruled">
-            <Eyebrow className="text-warning">Adoption blocked</Eyebrow>
+            <Eyebrow className="text-warning">
+              {m.workspace_adoption_blocked({}, { locale })}
+            </Eyebrow>
             <DialogTitle id={`${refusalId}-title`}>
-              {discovered ? `${discovered.name} cannot be adopted` : "Adoption blocked"}
+              {discovered
+                ? m.workspace_name_cannot_be_adopted({ name: discovered.name }, { locale })
+                : m.workspace_adoption_blocked({}, { locale })}
             </DialogTitle>
           </DialogHeader>
           <div className="flex min-w-0 flex-col gap-4 px-5 pt-4 pb-5">
@@ -71,11 +82,11 @@ export function WorktreeAdoptDialog({
               </AlertDescription>
             </Alert>
             <p className="text-form-hint text-subtle rtl:text-right rtl:[unicode-bidi:plaintext]">
-              The directory stays exactly where it is.
+              {m.workspace_the_directory_stays_exactly_where_it_is({}, { locale })}
             </p>
           </div>
           <DialogFooter variant="ruled">
-            <Button onClick={() => onOpenChange(false)}>Close</Button>
+            <Button onClick={() => onOpenChange(false)}>{m.workspace_close({}, { locale })}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -87,9 +98,16 @@ export function WorktreeAdoptDialog({
       open={open}
       onOpenChange={onOpenChange}
       tone="neutral"
-      title={discovered ? `Adopt ${discovered.name}?` : "Adopt worktree?"}
-      description="Its metadata resolves to this repository. CompozyOS manages it in place — bootstrap is not re-run, the directory is not moved."
-      note="Sessions and runs can target it once adopted."
+      title={
+        discovered
+          ? m.workspace_adopt_name({ name: discovered.name }, { locale })
+          : m.workspace_adopt_worktree({}, { locale })
+      }
+      description={m.workspace_its_metadata_resolves_to_this_repository_compozyos_manages(
+        {},
+        { locale }
+      )}
+      note={m.workspace_sessions_and_runs_can_target_it_once_adopted({}, { locale })}
       noteTone="info"
       body={
         discovered ? (
@@ -112,9 +130,10 @@ export function WorktreeAdoptDialog({
           </div>
         ) : null
       }
-      confirmLabel="Adopt worktree"
-      cancelLabel="Cancel"
+      confirmLabel={m.workspace_adopt_worktree_9({}, { locale })}
+      cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isAdopting}
+      error={error}
       onConfirm={onConfirm}
       confirmIcon={ShieldAlert}
       contentProps={{ "data-testid": "worktree-adopt-confirm" }}

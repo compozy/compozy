@@ -3,14 +3,39 @@ package e2e
 import (
 	"bufio"
 	"bytes"
-
 	"encoding/json"
-
 	"fmt"
 	"io"
-
+	"mime"
+	"net/http"
 	"strings"
 )
+
+func requirePromptSSEStreamResponse(response *http.Response, label string) error {
+	if response.StatusCode != http.StatusOK {
+		payload, readErr := io.ReadAll(response.Body)
+		if readErr != nil {
+			return fmt.Errorf("read %s failure response: %w", label, readErr)
+		}
+		return fmt.Errorf("%s status %d: %s", label, response.StatusCode, bytes.TrimSpace(payload))
+	}
+	contentType := response.Header.Get("Content-Type")
+	mediaType, _, parseErr := mime.ParseMediaType(contentType)
+	if parseErr != nil || !strings.EqualFold(mediaType, "text/event-stream") {
+		payload, readErr := io.ReadAll(response.Body)
+		if readErr != nil {
+			return fmt.Errorf("read %s non-stream response: %w", label, readErr)
+		}
+		return fmt.Errorf(
+			"%s content-type %q (status %d): %s",
+			label,
+			contentType,
+			response.StatusCode,
+			bytes.TrimSpace(payload),
+		)
+	}
+	return nil
+}
 
 func readSSERecords(reader io.Reader, limit int) ([]SSEEvent, error) {
 	return readSSERecordsWithCallback(reader, limit, nil)

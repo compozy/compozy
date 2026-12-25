@@ -1,33 +1,38 @@
-import { win32 } from "node:path";
-import type { ChildProcess, SpawnOptions } from "node:child_process";
+import { getLocale } from "@compozy/i18n";
+import { failure, OpenFailure } from "./file-open-errors";
+import * as m from "@compozy/i18n/messages/desktop_dialog";
+import { posix, win32 } from "node:path";
 
 import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "electron";
 
 import {
-  EditorTemplateError,
-  expandEditorArgv,
-  fallbackEditorArgv,
-  isWindowsBatchExecutable,
-  parseEditorCommand,
-} from "./editor-command";
-import { OPEN_TARGETS, openTargetEntry, targetSupportsLine, targetTemplate } from "./open-targets";
-import type { OpenTarget, OpenWithParams } from "./open-in-editor-contract";
+  defaultAppNameVerdict,
+  defaultAppVerdict,
+  type DefaultAppHost,
+} from "./default-app-policy";
+import { ConfiguredEditor, type ConfiguredEditorDeps } from "./configured-editor";
+import { expandEditorArgv } from "./editor-command";
 import { FileOpenPolicy } from "./file-open-policy";
-import { lookPath, type CommandRunner } from "./login-shell-path";
+import { launchProcess, type Spawner } from "./launch-process";
 import {
   isNetworkOrDevicePath,
   isWindowsDrivePath,
-  type OpenInEditorErrorCode,
   type OpenInEditorParams,
   type OpenInEditorResult,
+  type OpenTarget,
+  type OpenWithParams,
 } from "./open-in-editor-contract";
+import { OpenTargetLocator, type OpenTargetLocatorDeps } from "./open-target-locator";
+import { editorTemplate, OPEN_TARGETS, openTargetEntry, targetSupportsLine } from "./open-targets";
+import {
+  locatableTerminal,
+  OPEN_TERMINALS,
+  openTerminalEntry,
+  terminalLaunch,
+} from "./open-terminals";
 
-/** Settings fetch bound; the daemon is on loopback, so anything slower is unavailable. */
-export const SETTINGS_TIMEOUT_MS = 2_000;
-const XDG_MIME_TIMEOUT_MS = 2_000;
-const XDG_MIME_MAX_BYTES = 4 * 1024;
-/** How long the Linux `gtk-launch` fallback may take to report a broken desktop entry. */
-export const LAUNCHER_EXIT_TIMEOUT_MS = 5_000;
+/** Target ids that name no catalog entry. */
+const BUILT_IN_TARGETS = new Set(["configured", "default", "reveal"]);
 
 export interface FileOpener {
   listOpenTargets(): Promise<OpenTarget[]>;
@@ -35,68 +40,40 @@ export interface FileOpener {
   open(params: OpenInEditorParams, window: BrowserWindow | null): Promise<OpenInEditorResult>;
 }
 
-type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
-type Spawner = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
-
 /** Every boundary the opener touches, injected so the decision logic is testable. */
-export interface FileOpenerDeps {
+export interface FileOpenerDeps
+  extends OpenTargetLocatorDeps, ConfiguredEditorDeps, DefaultAppHost {
   showItemInFolder?: (path: string) => void;
-  platform: NodeJS.Platform;
-  homedir: () => string;
-  env: NodeJS.ProcessEnv;
+  /** Opens a file with its default app; resolves an error message, empty on success. */
+  openPath: (path: string) => Promise<string>;
   fs: {
     realpath(path: string): Promise<string>;
-    stat(path: string): Promise<{ isFile(): boolean; isDirectory?(): boolean }>;
+    stat(path: string): Promise<{ isFile(): boolean; isDirectory?(): boolean; mode: number }>;
   };
   showMessageBox(
     window: BrowserWindow | null,
     options: MessageBoxOptions
   ): Promise<MessageBoxReturnValue>;
-  /** The product loopback origin the settings are read from, when a runtime is attached. */
-  origin: () => string | null;
-  fetch: Fetcher;
   spawn: Spawner;
-  run: CommandRunner;
-  /** The operator login-shell PATH; called at most once per opener (one per app run). */
-  loginShellPath: () => Promise<string | null>;
-  isExecutable: (path: string) => Promise<boolean>;
   log: (message: string, fields: Record<string, unknown>) => void;
 }
 
-type ConfirmReason = "outside" | "sensitive";
+type ConfirmReason = "outside" | "sensitive" | "unknown_type";
 
 interface PreparedLaunch {
-  /** argv with argv[0] resolved; `{path}`, `{line}`, `{col}` in the arguments stay unexpanded. */
-  template: string[];
+  executable: string;
+  args: string[];
   env: NodeJS.ProcessEnv;
+  cwd?: string;
   /** Wait for the launcher's exit status (bounded) instead of returning at `spawn`. */
   awaitExit: boolean;
+  failed: () => OpenFailure;
 }
 
-const ERROR_MESSAGES: Record<Exclude<OpenInEditorErrorCode, "not_found" | "not_a_file">, string> = {
-  target_unknown: "Unknown application target.",
-  target_unavailable: "This app is no longer available.",
-  editor_invalid: "The editor command is invalid.",
-  editor_unavailable: "Couldn't read the editor command. Try again.",
-  editor_not_configured: "No text editor found. Set an editor command in Settings.",
-  editor_failed: "Couldn't open the editor. Check the editor command in Settings.",
-};
-
-class OpenFailure extends Error {
-  readonly code: OpenInEditorErrorCode;
-
-  constructor(code: OpenInEditorErrorCode, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
-
-function failure(code: keyof typeof ERROR_MESSAGES, detail?: string): OpenFailure {
-  return new OpenFailure(code, detail ? `${ERROR_MESSAGES[code]} ${detail}` : ERROR_MESSAGES[code]);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** A checked target: symlinks are resolved, and it is a file or, where allowed, a directory. */
+interface RealTarget {
+  path: string;
+  directory: boolean;
 }
 
 /**
@@ -106,40 +83,51 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class ElectronFileOpener implements FileOpener {
   readonly #deps: FileOpenerDeps;
   readonly #policy: FileOpenPolicy;
-  #loginPath: Promise<string | null> | null = null;
+  readonly #locator: OpenTargetLocator;
+  readonly #configured: ConfiguredEditor;
 
   constructor(deps: FileOpenerDeps) {
     this.#deps = deps;
+    this.#locator = new OpenTargetLocator(deps);
+    this.#configured = new ConfiguredEditor(deps, this.#locator);
     this.#policy = new FileOpenPolicy(deps.platform);
   }
 
   /**
    * The configured editor only when `[desktop] editor_command` is set, then every detected
-   * catalog editor, then the platform file manager (spec §3a).
+   * catalog editor, the default app, every detected terminal, and the platform file manager.
    */
   async listOpenTargets(): Promise<OpenTarget[]> {
     const targets: OpenTarget[] = [];
-    const command = await this.#editorCommand().catch(() => "");
+    const command = await this.#configured.command().catch(() => "");
     if (command.trim() !== "") {
       targets.push({
         id: "configured",
-        label: "Configured editor",
+        label: m.desktop_dialog_configured({}, { locale: getLocale() }),
         kind: "editor",
-        supportsLine: true,
+        supportsLine: command.includes("{line}"),
       });
     }
-    const env = await this.#targetEnv();
-    const detected = await Promise.all(
-      OPEN_TARGETS.map(async target => ((await this.#resolveTarget(target, env)) ? target : null))
-    );
-    for (const target of detected) {
-      if (!target) continue;
-      targets.push({
-        id: target.id,
-        label: target.label,
-        kind: "editor",
-        supportsLine: targetSupportsLine(target.id),
-      });
+    const terminals = OPEN_TERMINALS.flatMap(terminal => {
+      const app = locatableTerminal(terminal, this.#deps.platform);
+      return app ? [app] : [];
+    });
+    const env = await this.#locator.env();
+    const located = await this.#locator.locate([...OPEN_TARGETS, ...terminals], env);
+    for (const { id, label } of OPEN_TARGETS) {
+      const location = located.get(id);
+      if (!location) continue;
+      const supportsLine = targetSupportsLine(id, location);
+      targets.push({ id, label, kind: "editor", supportsLine });
+    }
+    targets.push({
+      id: "default",
+      label: m.desktop_dialog_default_app({}, { locale: getLocale() }),
+      kind: "default",
+      supportsLine: false,
+    });
+    for (const { id, label } of OPEN_TERMINALS) {
+      if (located.has(id)) targets.push({ id, label, kind: "terminal", supportsLine: false });
     }
     targets.push({ id: "reveal", label: this.#revealLabel(), kind: "reveal", supportsLine: false });
     return targets;
@@ -147,53 +135,24 @@ export class ElectronFileOpener implements FileOpener {
 
   #revealLabel(): string {
     if (this.#deps.platform === "darwin") return "Finder";
-    return this.#deps.platform === "win32" ? "Show in Explorer" : "Show in folder";
+    return this.#deps.platform === "win32"
+      ? m.desktop_dialog_explorer({}, { locale: getLocale() })
+      : m.desktop_dialog_folder({}, { locale: getLocale() });
   }
 
   async openWith(
     params: OpenWithParams,
     window: BrowserWindow | null
   ): Promise<OpenInEditorResult> {
-    const known = ["configured", "reveal"].includes(params.target);
-    if (!known && !openTargetEntry(params.target)) {
-      return { status: "error", code: "target_unknown", message: ERROR_MESSAGES.target_unknown };
+    const { target } = params;
+    if (!BUILT_IN_TARGETS.has(target) && !openTargetEntry(target) && !openTerminalEntry(target)) {
+      return {
+        status: "error",
+        code: "target_unknown",
+        message: m.desktop_dialog_target_unknown({}, { locale: getLocale() }),
+      };
     }
     return this.open(params, window);
-  }
-
-  async #resolveTarget(
-    target: (typeof OPEN_TARGETS)[number],
-    env: NodeJS.ProcessEnv
-  ): Promise<string[] | null> {
-    if (this.#deps.platform === "win32") {
-      for (const directory of (env.PATH ?? "").split(";")) {
-        if (!win32.isAbsolute(directory)) continue;
-        const names = [win32.join(directory, `${target.binary}.exe`)];
-        if (target.windowsExe) names.push(win32.join(directory, "..", target.windowsExe));
-        for (const executable of names)
-          if (await this.#deps.isExecutable(executable)) return [executable];
-      }
-      return null;
-    }
-    const binary = await lookPath(target.binary, env.PATH ?? "", this.#deps.isExecutable);
-    if (binary) return [binary];
-    if (this.#deps.platform !== "darwin") return null;
-    try {
-      const apps = await this.#deps.run(
-        "/usr/bin/mdfind",
-        ["kMDItemCFBundleIdentifier == '" + target.bundle + "'"],
-        { env, timeoutMs: 2_000, maxBytes: 4096 }
-      );
-      const app = apps.split("\n").find(path => path.startsWith("/") && path.endsWith(".app"));
-      return app ? ["/usr/bin/open", "-a", app, "--args"] : null;
-    } catch {
-      return null;
-    }
-  }
-
-  async #targetEnv(): Promise<NodeJS.ProcessEnv> {
-    this.#loginPath ??= this.#deps.loginShellPath().catch(() => null);
-    return { ...this.#deps.env, PATH: (await this.#loginPath) ?? this.#deps.env.PATH ?? "" };
   }
 
   async open(
@@ -233,12 +192,21 @@ export class ElectronFileOpener implements FileOpener {
     // A drive path names no file off Windows; resolving it would show a dialog for a path
     // the agent never wrote.
     if (this.#deps.platform !== "win32" && isWindowsDrivePath(params.path)) {
-      throw new OpenFailure("not_found", `File not found: ${params.path}`);
+      throw new OpenFailure(
+        "not_found",
+        m.desktop_dialog_missing({ path: params.path }, { locale: getLocale() })
+      );
     }
     const policy = this.#policy;
     const home = policy.normalize(this.#deps.homedir());
     const lexical = policy.expand(params.path, home);
-    if (isNetworkOrDevicePath(lexical)) throw new TypeError("The file path is not local.");
+    if (isNetworkOrDevicePath(lexical))
+      throw new TypeError(m.desktop_dialog_local({}, { locale: getLocale() }));
+    const target = "target" in params ? String(params.target) : "configured";
+    // A program is refused by name before any question: no answer would open it.
+    if (target === "default" && defaultAppNameVerdict(this.#deps.platform, lexical) === "refuse") {
+      throw failure("unsafe_file");
+    }
     const roots = params.roots.map(root => policy.normalize(root));
     const keptRoots = roots.filter(root => !policy.discardsRoot(root, [home]));
 
@@ -252,7 +220,9 @@ export class ElectronFileOpener implements FileOpener {
       confirmed = lexical;
     }
 
-    const real = await this.#realTarget(lexical, "target" in params);
+    const allowDirectory = "target" in params && target !== "default";
+    const checked = await this.#realTarget(lexical, allowDirectory);
+    const real = checked.path;
     const realHome = await this.#realpathOrNull(home);
     const homes = realHome && !policy.same(realHome, home) ? [home, realHome] : [home];
     const realRoots = (await Promise.all(keptRoots.map(root => this.#realpathOrNull(root)))).filter(
@@ -267,43 +237,109 @@ export class ElectronFileOpener implements FileOpener {
       if (!(await this.#confirm(window, real, reason))) return { status: "cancelled" };
     }
 
+    if (target === "default") return await this.#openDefault(window, lexical, real);
     // Everything fallible (settings, xdg-mime, login-shell PATH) runs before the last check,
-    // so nothing awaits between re-validating the target and handing it to the editor.
-    const target = "target" in params ? String(params.target) : "configured";
-    let launch: PreparedLaunch | null = null;
-    if (target !== "reveal") {
-      if (target === "configured") launch = await this.#prepareLaunch(outcome);
-      else {
-        const entry = openTargetEntry(target);
-        const env = await this.#targetEnv();
-        const resolved = entry && (await this.#resolveTarget(entry, env));
-        if (!entry) throw failure("target_unknown");
-        if (!resolved) {
-          throw new OpenFailure("target_unavailable", `${entry.label} is no longer available.`);
-        }
-        launch = {
-          template: [...resolved, ...targetTemplate(entry.id, params.line !== undefined)],
-          env,
-          awaitExit: false,
-        };
-      }
-    }
-    if ((await this.#realpathOrNull(lexical)) !== real) {
-      throw new OpenFailure("not_found", `The file changed while opening: ${lexical}`);
-    }
+    // so nothing awaits between re-validating the target and handing it to the app.
+    const launch =
+      target === "reveal" ? null : await this.#prepareTarget(target, checked, params, outcome);
+    await this.#requireUnchanged(lexical, real);
     if (!launch) {
       if (!this.#deps.showItemInFolder) throw failure("target_unavailable");
       this.#deps.showItemInFolder(real);
       return { status: "opened" };
     }
-    const [executable = "", ...template] = launch.template;
-    const args = expandEditorArgv(template, {
-      path: real,
-      line: params.line,
-      column: params.column,
-    });
-    await this.#spawn(launch.env, launch.awaitExit, executable, args);
+    await launchProcess(this.#deps.spawn, launch);
     return { status: "opened" };
+  }
+
+  /**
+   * Opens a file with the operating system's default app. The last step before the launch inspects
+   * the same path again, because the file can change while a dialog or the path check waits. The
+   * system takes a path and not an open file, so a change after that inspection is not seen.
+   */
+  async #openDefault(
+    window: BrowserWindow | null,
+    lexical: string,
+    real: string
+  ): Promise<OpenInEditorResult> {
+    const verdict = await defaultAppVerdict(this.#deps, real);
+    if (verdict === "refuse") throw failure("unsafe_file");
+    if (verdict === "ask" && !(await this.#confirm(window, real, "unknown_type"))) {
+      return { status: "cancelled" };
+    }
+    await this.#requireUnchanged(lexical, real);
+    if ((await defaultAppVerdict(this.#deps, real)) === "refuse") throw failure("unsafe_file");
+    if ((await this.#deps.openPath(real)) !== "") {
+      throw new OpenFailure(
+        "target_unavailable",
+        m.desktop_dialog_default_app_failed({ path: real }, { locale: getLocale() })
+      );
+    }
+    return { status: "opened" };
+  }
+
+  async #requireUnchanged(lexical: string, real: string): Promise<void> {
+    if ((await this.#realpathOrNull(lexical)) === real) return;
+    throw new OpenFailure(
+      "not_found",
+      m.desktop_dialog_changed({ path: lexical }, { locale: getLocale() })
+    );
+  }
+
+  /** Resolves the program and argv of a configured, catalog editor, or terminal target. */
+  async #prepareTarget(
+    target: string,
+    real: RealTarget,
+    params: OpenInEditorParams,
+    outcome: { fallback: boolean }
+  ): Promise<PreparedLaunch> {
+    const position = { path: real.path, line: params.line, column: params.column };
+    if (target === "configured") {
+      const { template, env, awaitExit } = await this.#configured.prepare(outcome);
+      const [executable = "", ...args] = template;
+      return {
+        executable,
+        args: expandEditorArgv(args, position),
+        env,
+        awaitExit,
+        failed: () => failure("editor_failed"),
+      };
+    }
+    const { platform } = this.#deps;
+    const editor = openTargetEntry(target);
+    const terminal = openTerminalEntry(target);
+    const app = editor ?? (terminal && locatableTerminal(terminal, platform));
+    const unavailable = () =>
+      new OpenFailure(
+        "target_unavailable",
+        m.desktop_dialog_unavailable(
+          { app: editor?.label ?? terminal?.label ?? target },
+          { locale: getLocale() }
+        )
+      );
+    const env = await this.#locator.env();
+    const location = app && (await this.#locator.locate([app], env)).get(app.id);
+    if (!location) throw unavailable();
+    if (editor) {
+      const [executable = "", ...args] = editorTemplate(
+        editor.id,
+        location,
+        params.line !== undefined
+      );
+      return {
+        executable,
+        args: expandEditorArgv(args, position),
+        env,
+        awaitExit: false,
+        failed: () => failure("editor_failed"),
+      };
+    }
+    const folder = real.directory
+      ? real.path
+      : (platform === "win32" ? win32 : posix).dirname(real.path);
+    const launch = terminal && terminalLaunch(terminal, platform, location, folder);
+    if (!launch) throw unavailable();
+    return { ...launch, env, awaitExit: false, failed: unavailable };
   }
 
   async #confirm(
@@ -311,21 +347,26 @@ export class ElectronFileOpener implements FileOpener {
     path: string,
     reason: ConfirmReason
   ): Promise<boolean> {
+    const locale = getLocale();
     // A credential file inside the root is not "outside"; it gets its own question.
-    const copy =
-      reason === "sensitive"
-        ? {
-            message: "Open a file that may contain credentials?",
-            detail: `${path}\n\nIt may contain credentials, such as keys or tokens.`,
-          }
-        : {
-            message: "Open file outside this workspace?",
-            detail: `${path}\n\nAn agent mentioned this file. It is outside the session's workspace.`,
-          };
+    const copy = {
+      sensitive: {
+        message: m.desktop_dialog_sensitive({}, { locale }),
+        detail: m.desktop_dialog_sensitive_detail({ path }, { locale }),
+      },
+      outside: {
+        message: m.desktop_dialog_outside({}, { locale }),
+        detail: m.desktop_dialog_outside_detail({ path }, { locale }),
+      },
+      unknown_type: {
+        message: m.desktop_dialog_unknown_type({}, { locale }),
+        detail: m.desktop_dialog_unknown_type_detail({ path }, { locale }),
+      },
+    }[reason];
     const { response } = await this.#deps.showMessageBox(window, {
       type: "warning",
       ...copy,
-      buttons: ["Open", "Cancel"],
+      buttons: [m.desktop_dialog_open({}, { locale }), m.desktop_dialog_cancel({}, { locale })],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -333,26 +374,33 @@ export class ElectronFileOpener implements FileOpener {
     return response === 0;
   }
 
-  async #realTarget(lexical: string, allowDirectory: boolean): Promise<string> {
+  async #realTarget(lexical: string, allowDirectory: boolean): Promise<RealTarget> {
+    const locale = getLocale();
     let real: string;
     try {
       real = await this.#deps.fs.realpath(lexical);
     } catch {
-      throw new OpenFailure("not_found", `File not found: ${lexical}`);
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }, { locale }));
     }
     // A local link can resolve to a UNC or device path; never stat or open it.
     if (isNetworkOrDevicePath(real)) {
-      throw new OpenFailure("not_a_file", `Not a local file: ${lexical}`);
+      throw new OpenFailure(
+        "not_a_file",
+        m.desktop_dialog_not_local({ path: lexical }, { locale })
+      );
     }
     let file = false;
+    let directory = false;
     try {
       const entry = await this.#deps.fs.stat(real);
-      file = entry.isFile() || (allowDirectory && entry.isDirectory?.() === true);
+      file = entry.isFile();
+      directory = allowDirectory && entry.isDirectory?.() === true;
     } catch {
-      throw new OpenFailure("not_found", `File not found: ${lexical}`);
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }, { locale }));
     }
-    if (!file) throw new OpenFailure("not_a_file", `Not a file: ${lexical}`);
-    return real;
+    if (!file && !directory)
+      throw new OpenFailure("not_a_file", m.desktop_dialog_not_file({ path: lexical }, { locale }));
+    return { path: real, directory };
   }
 
   async #realpathOrNull(path: string): Promise<string | null> {
@@ -361,131 +409,5 @@ export class ElectronFileOpener implements FileOpener {
     } catch {
       return null;
     }
-  }
-
-  /** Reads `config.desktop.editor_command`; an absent `desktop` (older daemon) means unset. */
-  async #editorCommand(): Promise<string> {
-    const origin = this.#deps.origin();
-    if (!origin) throw failure("editor_unavailable");
-    let body: unknown;
-    try {
-      const response = await this.#deps.fetch(new URL("/api/settings/general", origin).toString(), {
-        method: "GET",
-        headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error(`settings returned HTTP ${response.status}`);
-      body = await response.json();
-    } catch {
-      throw failure("editor_unavailable");
-    }
-    if (!isRecord(body) || !isRecord(body.config)) throw failure("editor_unavailable");
-    const desktop = body.config.desktop;
-    if (desktop === undefined || desktop === null) return "";
-    if (!isRecord(desktop)) throw failure("editor_unavailable");
-    const command = desktop.editor_command;
-    if (command === undefined) return "";
-    if (typeof command !== "string") throw failure("editor_unavailable");
-    return command;
-  }
-
-  /** Resolves the argv template and executable; `{path}` stays a placeholder until launch. */
-  async #prepareLaunch(outcome: { fallback: boolean }): Promise<PreparedLaunch> {
-    const command = await this.#editorCommand();
-    let template: string[];
-    let awaitExit = false;
-    if (command.trim() === "") {
-      outcome.fallback = true;
-      template = await this.#fallbackTemplate();
-      // gtk-launch reports an unknown or broken desktop entry only through its exit status.
-      awaitExit = this.#deps.platform === "linux";
-    } else {
-      const parsed = parseEditorCommand(command);
-      if (parsed instanceof EditorTemplateError) {
-        throw failure("editor_invalid", `It ${parsed.message}.`);
-      }
-      template = parsed;
-      if (isWindowsBatchExecutable(this.#deps.platform, template[0] ?? "")) {
-        throw new OpenFailure(
-          "editor_invalid",
-          "The editor command is invalid: use the editor's .exe path."
-        );
-      }
-    }
-    const [executable = "", ...args] = template;
-    if (this.#deps.platform === "win32") {
-      return { template, env: this.#deps.env, awaitExit };
-    }
-    this.#loginPath ??= this.#deps.loginShellPath().catch(() => null);
-    const path = (await this.#loginPath) ?? this.#deps.env.PATH ?? "";
-    const env = { ...this.#deps.env, PATH: path };
-    if (executable.includes("/")) return { template, env, awaitExit };
-    // A bare name spawn would search relative PATH entries against main's cwd; only an
-    // absolute PATH directory may supply the editor.
-    const resolved = await lookPath(executable, path, this.#deps.isExecutable);
-    if (!resolved) throw failure("editor_failed");
-    return { template: [resolved, ...args], env, awaitExit };
-  }
-
-  async #fallbackTemplate(): Promise<string[]> {
-    let handler: string | null = null;
-    if (this.#deps.platform === "linux") {
-      try {
-        const output = await this.#deps.run("xdg-mime", ["query", "default", "text/plain"], {
-          env: this.#deps.env,
-          timeoutMs: XDG_MIME_TIMEOUT_MS,
-          maxBytes: XDG_MIME_MAX_BYTES,
-        });
-        handler = output.trim() || null;
-      } catch {
-        handler = null;
-      }
-    }
-    const template = fallbackEditorArgv(this.#deps.platform, "{path}", {
-      linuxTextHandler: handler,
-      systemRoot: this.#deps.env.SystemRoot,
-    });
-    if (!template) throw failure("editor_not_configured");
-    return template;
-  }
-
-  /** Must be entered synchronously after the final target check. */
-  async #spawn(
-    env: NodeJS.ProcessEnv,
-    awaitExit: boolean,
-    executable: string,
-    args: string[]
-  ): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
-      let child: ChildProcess;
-      try {
-        child = this.#deps.spawn(executable, args, {
-          shell: false,
-          detached: true,
-          stdio: "ignore",
-          env,
-          windowsHide: false,
-        });
-      } catch {
-        reject(failure("editor_failed"));
-        return;
-      }
-      // Stays attached: an `error` after launch must not crash main, and is not tracked.
-      child.on("error", () => reject(failure("editor_failed")));
-      child.once("spawn", () => {
-        child.unref();
-        if (!awaitExit) {
-          resolve();
-          return;
-        }
-        // A launcher still running after the bound is treated as opened.
-        const timer = setTimeout(resolve, LAUNCHER_EXIT_TIMEOUT_MS);
-        child.once("exit", code => {
-          clearTimeout(timer);
-          if (code === 0) resolve();
-          else reject(failure("editor_failed"));
-        });
-      });
-    });
   }
 }

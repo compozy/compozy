@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 func (s *Service) PatchAccountEmail(
@@ -180,8 +181,30 @@ func (s *Service) deliverSecurityEmails(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
+// deliverSecurityEmail sends a claimed message with no open transaction. After a failure or a stop, the next
+// attempt repeats the message with the same idempotency key.
 func (s *Service) deliverSecurityEmail(ctx context.Context, entry store.AccountEmailEntry, now time.Time) error {
-	return s.db.Transaction(ctx, func(q *store.Queries) error {
+	message, claimed, err := s.claimSecurityEmail(ctx, entry, now)
+	if err != nil || !claimed {
+		return err
+	}
+	if err := s.config.Email.Send(ctx, message.key, message.Message); err != nil {
+		return err
+	}
+	return s.db.RemoveAccountEmail(ctx, entry.ID)
+}
+
+type claimedEmail struct {
+	email.Message
+	key string
+}
+
+// claimSecurityEmail moves the retry time forward, so no other replica sends the message at the same time. It
+// removes the message of an account that is being deleted.
+func (s *Service) claimSecurityEmail(
+	ctx context.Context, entry store.AccountEmailEntry, now time.Time,
+) (message claimedEmail, claimed bool, err error) {
+	err = s.db.Transaction(ctx, func(q *store.Queries) error {
 		account, err := q.LockAuthAccount(ctx, entry.AccountID)
 		if errors.Is(err, store.ErrAuthNotFound) {
 			return nil
@@ -196,28 +219,34 @@ func (s *Service) deliverSecurityEmail(ctx context.Context, entry store.AccountE
 		if err != nil {
 			return err
 		}
-		if account.State != accountDeleting {
-			key := event.Type + "/" + strconv.FormatInt(entry.ID, 10)
-			msg := s.securityEmail(account.Email, entry.ID, event)
-			if err := s.config.Email.Send(ctx, key, msg); err != nil {
-				return err
-			}
+		if account.State == accountDeleting {
+			return q.RemoveAccountEmail(ctx, entry.ID)
 		}
-		return q.RemoveAccountEmail(ctx, entry.ID)
+		message = claimedEmail{
+			Message: s.securityEmail(account, entry.ID, event),
+			key:     event.Type + "/" + strconv.FormatInt(entry.ID, 10),
+		}
+		claimed = true
+		return q.RetryAccountEmail(ctx, entry.ID, now, s.config.Now().Add(lifecycleRetry))
 	})
+	return message, claimed && err == nil, err
 }
 
-func (s *Service) securityEmail(address string, id int64, event store.AccountEmail) email.Message {
+func (s *Service) securityEmail(account store.AuthAccount, id int64, event store.AccountEmail) email.Message {
+	locale := uilocale.Locale(account.Locale)
 	if event.Type == store.EventAccountSuspended {
-		return email.Message{To: address, Subject: "Your CompozyOS account was suspended",
-			Text: "This account is suspended. Contact support@compozy.com."}
+		return email.Message{
+			To: account.Email, Subject: locale.Text("native_cloud_mail_suspension_subject"),
+			Text: locale.Text("native_cloud_mail_suspension_body"),
+		}
 	}
-	name, location := event.Notice.Name, cmp.Or(event.Notice.Location, "Unknown location")
 	link := s.config.Issuer + "/account/sign-ins/" + strconv.FormatInt(id, 10)
 	return email.Message{
-		To:      address,
-		Subject: "New sign-in to CompozyOS on " + name + " (" + location + ")",
-		Text: "A device signed in to your CompozyOS account. " +
-			"If this wasn’t you, sign in again to revoke this device:\n" + link,
+		To: account.Email,
+		Subject: locale.Format("native_cloud_mail_sign_in_subject", map[string]string{
+			"device":   cmp.Or(event.Notice.Name, locale.Text("native_cloud_mail_device")),
+			"location": cmp.Or(event.Notice.Location, locale.Text("native_cloud_mail_unknown_location")),
+		}),
+		Text: locale.Format("native_cloud_mail_sign_in_body", map[string]string{"link": link}),
 	}
 }

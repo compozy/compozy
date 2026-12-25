@@ -6,6 +6,28 @@ import (
 )
 
 func TestUpdateProjectionContracts(t *testing.T) {
+	t.Run("Should preserve the archived app error and the English fallback for older journals", func(t *testing.T) {
+		t.Parallel()
+		const paused = "Automatic app update checks are paused after the previous install failed. Retry manually."
+		const timeout = "The app update download timed out. Retry the update."
+		for _, tc := range []struct{ detail, want string }{
+			{timeout, timeout},
+			{"", "The previous app install did not complete."},
+		} {
+			app := &AppTrackState{CurrentVersion: "v1.0.0", LatestVersion: "v1.1.0"}
+			archived := &Operation{LastError: tc.detail, App: &AppOperationState{
+				ToVersion: "v1.1.0", Phase: PhaseFailed, ConsecutiveFailures: 1,
+			}}
+			applyArchivedAppFailure(app, archived, false)
+			if app.Status != StatusFailed || app.Message != paused || app.LastError != tc.want {
+				t.Fatalf("app = %#v, want paused checks with error %q", app, tc.want)
+			}
+			if archived.LastError != tc.detail {
+				t.Fatalf("archived detail changed to %q", archived.LastError)
+			}
+		}
+	})
+
 	t.Run("Should offer a newer app release after an older installation failed", func(t *testing.T) {
 		t.Parallel()
 		app := &AppTrackState{CurrentVersion: "v1.0.0", LatestVersion: "v1.2.0", Status: StatusAvailable}

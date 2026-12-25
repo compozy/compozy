@@ -39,6 +39,15 @@ classify() {
       echo "desktop"
       return
       ;;
+    packages/i18n/*.go | packages/i18n/src/locale-registry.json | packages/i18n/messages/native_*/*.json)
+      echo "backend web desktop"
+      return
+      ;;
+    packages/i18n/* | packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/client-core/src/identity/agent-avatar-tones.ts | packages/brand/public/brand/*)
+      # Shared UI tokens, avatar tones, and brand boot assets read by desktop/scripts and window-theme tests.
+      echo "web desktop"
+      return
+      ;;
     Makefile)
       echo "backend desktop"
       return
@@ -55,8 +64,12 @@ classify() {
       return
       ;;
     .bun-version | .oxfmtrc.json | .oxlintrc.json | bun.lock | package.json | tsconfig.json | tsconfig.base.json | \
-      turbo.json | vitest.config.ts | knip.json | README.md | \
-      web/* | packages/* | scripts/* | sdk/* | lint-plugins/* | patches/* | catalog/icons/* | docs/release/*)
+      turbo.json | patches/*)
+      echo "web desktop"
+      return
+      ;;
+    vitest.config.ts | knip.json | README.md | \
+      web/* | mobile/* | packages/* | scripts/* | sdk/* | lint-plugins/* | catalog/icons/* | docs/release/*)
       echo "web"
       return
       ;;
@@ -93,7 +106,7 @@ require_lanes() {
       changes: true, preflight: true, frontend: $web,
       "go-static": $backend, "go-test": $backend, "sdk-go-test": $backend,
       "go-build": $backend, "go-peer-darwin": $backend,
-      desktop: ($desktop or $web),
+      desktop: $desktop,
       # Release owns the identical reusable lane and gates its dry-run on it.
       "go-integration": ($heavy and $backend and ($o.release_pr != "true")),
       "go-terminal-windows": ($heavy and $backend),
@@ -159,9 +172,23 @@ openapi/compozy.yaml|backend web
 Makefile|backend desktop
 desktop/src/main.ts|desktop
 web/src/app.tsx|web
+mobile/src/app/index.tsx|web
+mobile/locales/pt-BR.json|web
+packages/site/app/page.tsx|web
+packages/i18n/messages/runtime_language/en.json|web desktop
+packages/i18n/messages/mobile_list/pt-BR.json|web desktop
+packages/i18n/messages/native_panel/pt-BR.json|backend web desktop
+packages/i18n/src/locale-registry.json|backend web desktop
+packages/i18n/native.go|backend web desktop
 packages/ui/src/index.ts|web
+packages/ui/src/tokens.css|web desktop
+packages/ui/src/tokens-light.css|web desktop
+packages/client-core/src/identity/agent-avatar-tones.ts|web desktop
+packages/brand/public/brand/png/compozy-symbol-192.png|web desktop
+packages/brand/public/brand/visuals/horizon-1280.jpg|web desktop
 packages/brand/src/routes/index.tsx|web
-bun.lock|web
+bun.lock|web desktop
+package.json|web desktop
 catalog/icons/github.svg|web
 catalog/marketplaces.json|backend web desktop unclassified
 some-new-dir/file.txt|backend web desktop unclassified
@@ -172,8 +199,12 @@ EOF
   fi
   local projection
   projection='{"changes":{"result":"success","outputs":{"backend":"false","web":"true","desktop":"false","heavy":"false"}},"preflight":{"result":"success"},"frontend":{"result":"success"}}'
-  projection=$(jq '. + {"go-static":{"result":"skipped"},"go-test":{"result":"skipped"},"sdk-go-test":{"result":"skipped"},"go-build":{"result":"skipped"},"go-peer-darwin":{"result":"skipped"},"desktop":{"result":"success"}}' <<<"$projection")
+  projection=$(jq '. + {"go-static":{"result":"skipped"},"go-test":{"result":"skipped"},"sdk-go-test":{"result":"skipped"},"go-build":{"result":"skipped"},"go-peer-darwin":{"result":"skipped"},"desktop":{"result":"skipped"}}' <<<"$projection")
   require_lanes <<<"$projection"
+  if jq '.changes.outputs.desktop = "true"' <<<"$projection" | require_lanes; then
+    echo "required desktop skip was accepted" >&2; return 1
+  fi
+  jq '.changes.outputs.desktop = "true" | .desktop.result = "success"' <<<"$projection" | require_lanes
   if jq 'del(.frontend)' <<<"$projection" | require_lanes; then
     echo "missing frontend was accepted" >&2; return 1
   fi
@@ -246,6 +277,19 @@ spec = importlib.util.spec_from_file_location("ci_workspaces", "scripts/ci-works
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 assert "compozy-web" in module.select(["packages/ui/src/index.ts"])
+assert {"compozy-web", "@compozy/ui", "@compozy/site", "@compozy/desktop", "@compozy/i18n"}.issubset(
+    module.select(["packages/i18n/messages/runtime_language/en.json"]))
+for path in ("web/src/features/new-feature.tsx", "packages/i18n/messages/runtime_language/pt-BR.json"):
+    selection = module.select([path])
+    assert {"compozy-web", "@compozy/i18n", "@compozy/lint-plugins"} <= set(selection)
+    assert {"lint", "web"} <= {lane["lane"] for lane in module.frontend_lanes(selection)}
+# The phone reads the same catalogs, and the guards of its text run with every new screen.
+for path in ("mobile/src/app/index.tsx", "packages/i18n/messages/mobile_list/pt-BR.json"):
+    selection = module.select([path])
+    assert {"@compozy/mobile", "@compozy/i18n", "@compozy/lint-plugins"} <= set(selection)
+    assert {"lint", "web"} <= {lane["lane"] for lane in module.frontend_lanes(selection)}
+assert "compozy-web" not in module.select(["mobile/src/app/index.tsx"])
+assert "@compozy/site" not in module.select(["web/src/features/new-feature.tsx"])
 assert "@compozy/site" in module.select(["internal/config/config.go"])
 assert "@compozy/lint-plugins" in module.select(["packages/ui/src/primitives.ts"])
 assert module.select(["unknown/input"]) == module.select(["package.json"])
@@ -289,12 +333,15 @@ with tempfile.TemporaryDirectory() as directory:
             (root / '.turbo/runs/current.json').write_text(json.dumps({'tasks': [{
                 'taskId': '@compozy/lint-plugins#test', 'package': '@compozy/lint-plugins',
                 'task': 'test', 'cache': {'status': 'HIT'}}]}))
-            with patch('subprocess.run') as audit:
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as audit:
+                runpy.run_path(report)
+                audit.assert_not_called()
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as audit:
                 runpy.run_path(report)
                 audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
                     '--filter=@compozy/lint-plugins', '--cache=', '--concurrency=2'], check=True)
             failure = subprocess.CalledProcessError(7, ['turbo', 'test'])
-            with patch('subprocess.run', side_effect=failure):
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run', side_effect=failure):
                 try:
                     runpy.run_path(report)
                     raise AssertionError('failed cold audit was accepted')
@@ -313,27 +360,57 @@ with tempfile.TemporaryDirectory() as directory:
                 pass
         (root / 'web').mkdir()
         (root / 'web/package.json').write_text('{"name": "compozy-web"}')
-        (root / 'package.json').write_text('{"workspaces": ["web", "lint-plugins"]}')
+        (root / 'packages/i18n').mkdir(parents=True)
+        (root / 'packages/i18n/package.json').write_text('{"name": "@compozy/i18n"}')
+        (root / 'package.json').write_text('{"workspaces": ["web", "lint-plugins", "packages/i18n"]}')
         receipt_number = 0
         def write_fresh_receipt(*args, **kwargs):
             global receipt_number
             receipt_number += 1
             (root / f'.turbo/runs/run-{receipt_number}.json').write_text('{"tasks": []}')
-        with patch.dict(os.environ, CI_WORKSPACES='["compozy-web", "@compozy/lint-plugins"]'):
+        with patch.dict(os.environ, CI_WORKSPACES='["compozy-web", "@compozy/lint-plugins", "@compozy/i18n"]'):
             with patch('sys.argv', [frontend, 'web']), patch('subprocess.run', side_effect=write_fresh_receipt) as common:
                 runpy.run_path(frontend)
                 commands = [call.args[0] for call in common.call_args_list]
                 assert any('test' in command and '--filter=@compozy/lint-plugins' in command for command in commands)
+                assert any('test' in command and 'typecheck' in command and '--filter=@compozy/i18n' in command for command in commands)
                 assert not any('test' in command and '--filter=compozy-web' in command for command in commands)
                 assert any('typecheck' in command and '--filter=compozy-web' in command for command in commands)
                 assert len(json.loads((root / '.turbo/ci-receipts.json').read_text())) == 3
+            # A pull request reports the prototype problems of its own files, a compilation that names no
+            # prototype, and every problem when the check itself changes.
+            (root / 'event.json').write_text('{"pull_request": {"base": {"sha": "base"}}}')
+            other = {'code': 'markup', 'file': 'src/drafts/other/index.proto.tsx', 'slug': 'other'}
+            for changed, problem, refused in [
+                ('web/src/drafts/mine/index.proto.tsx', other, False),
+                ('web/src/drafts/mine/index.proto.tsx', {'code': 'network_import', 'file': ''}, True),
+                ('web/proto.config.ts', other, True),
+                ('scripts/ci-frontend.py', other, True),
+            ]:
+                def answer(args, **kwargs):
+                    if args[:2] == ['git', 'diff']:
+                        return subprocess.CompletedProcess(args, 0, stdout=changed + '\n')
+                    if args[:4] == ['bun', 'run', 'proto', 'check']:
+                        return subprocess.CompletedProcess(args, 1, stdout=json.dumps({'problems': [problem]}))
+                    if args[:4] == ['bun', 'run', 'proto', 'flow']:
+                        return subprocess.CompletedProcess(args, 0, stdout='{}')
+                    write_fresh_receipt()
+                with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', GITHUB_EVENT_PATH=str(root / 'event.json')), \
+                        patch('sys.argv', [frontend, 'web']), patch('sys.stderr'), patch('subprocess.run', side_effect=answer):
+                    try:
+                        runpy.run_path(frontend)
+                        stopped = False
+                    except SystemExit:
+                        stopped = True
+                assert stopped == refused, (changed, problem)
+            audited_shards = []
             for shard in ['1/4', '2/4', '3/4', '4/4']:
-                with patch.dict(os.environ, CI_WEB_SHARD=shard), patch('sys.argv', [frontend, 'web-tests']):
+                with patch.dict(os.environ, CI_WEB_SHARD=shard, GITHUB_SHA='abc123', GITHUB_EVENT_NAME='push'), patch('sys.argv', [frontend, 'web-tests']):
                     with patch('subprocess.run', side_effect=write_fresh_receipt) as execute:
                         runpy.run_path(frontend)
                     execute.assert_called_once_with(('bunx', '--no-install', 'turbo', 'run', 'test',
                         '--filter=compozy-web', '--concurrency=2', '--log-order=stream', '--summarize',
-                        '--', '--shard=' + shard, '--maxWorkers=75%', '--retry=2'), check=True)
+                        '--', '--shard=' + shard, '--maxWorkers=75%'), check=True)
                     receipts = json.loads((root / '.turbo/ci-receipts.json').read_text())
                     assert len(receipts) == 1
                     Path(receipts[0]).write_text(json.dumps({'tasks': [{
@@ -341,9 +418,14 @@ with tempfile.TemporaryDirectory() as directory:
                         'task': 'test', 'cache': {'status': 'HIT'}}]}))
                     with patch('subprocess.run') as audit:
                         runpy.run_path(report)
-                    audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
-                        '--filter=compozy-web', '--cache=', '--concurrency=2',
-                        '--', '--shard=' + shard, '--maxWorkers=75%', '--retry=2'], check=True)
+                    if audit.called:
+                        audited_shards.append(shard)
+                        audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
+                            '--filter=compozy-web', '--cache=', '--concurrency=2',
+                            '--', '--shard=' + shard, '--maxWorkers=75%'], check=True)
+                    with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as pr_audit:
+                        runpy.run_path(report)
+                        pr_audit.assert_not_called()
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
                         with patch('subprocess.run', side_effect=effect):
                             try:
@@ -360,6 +442,7 @@ with tempfile.TemporaryDirectory() as directory:
                             raise AssertionError('multiple shard receipts were accepted')
                         except RuntimeError:
                             pass
+            assert len(audited_shards) == 1, f'expected exactly 1 cold-audited shard, got {audited_shards}'
         with patch.dict(os.environ, CI_WORKSPACES='["@compozy/lint-plugins"]'), patch('sys.argv', [frontend, 'web-tests']):
             with patch('subprocess.run') as execute:
                 runpy.run_path(frontend)

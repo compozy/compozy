@@ -56,7 +56,7 @@ export function RemoteSearchOverlayScene({ initialQuery = "" }: { initialQuery?:
   const searchDialog = (
     <Dialog onOpenChange={() => undefined} open>
       <DialogContent
-        className="w-full max-w-xl overflow-hidden p-0 text-fg"
+        className="overflow-hidden p-0 text-fg sm:max-w-xl"
         data-testid="remote-cross-computer-search"
         showCloseButton={false}
         unframed

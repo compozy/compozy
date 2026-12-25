@@ -7,8 +7,9 @@
 // Boundary IN: AccountUpgradeSheetProvider, UpgradeSheet, useUpgradeSheet.
 // Boundary OUT: /api/account/checkout, /api/account, /api/account/stream, window.open.
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -66,6 +67,7 @@ function renderSheet(queryClient: QueryClient, children: ReactNode, waitingTimeo
 
 describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -125,9 +127,9 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
       expect(checkoutSpy).toHaveBeenCalledWith("month");
       expect(navigate).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_test_123");
       expect(sheet).toHaveAttribute("data-phase", "waiting");
+      expect(streamHandlers).not.toBeNull();
     });
     expect(screen.getByText("Waiting for checkout…")).toBeInTheDocument();
-    expect(streamHandlers).not.toBeNull();
 
     // Account stream delivers plan: "pro" (works even with remote access off).
     act(() => {
@@ -141,7 +143,11 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
     await waitFor(() => {
       expect(sheet).toHaveAttribute("data-phase", "done");
     });
-    expect(screen.getAllByText("You're on Pro").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "You're on Pro" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("You're on Pro");
+    expect(
+      screen.getByText(/phone access, and hosted webhooks are active now/)
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onUpgraded).toHaveBeenCalledTimes(1);
@@ -224,6 +230,9 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
       .mockResolvedValueOnce({ url: "https://checkout.stripe.com/c/pay/cs_cancel" })
       .mockRejectedValueOnce(
         new accountApi.AccountApiError("Cloud unreachable", 503, "account_cloud_unreachable")
+      )
+      .mockRejectedValueOnce(
+        new accountApi.AccountApiError("Internal service detail", 503, "account_unavailable")
       );
 
     renderSheet(queryClient, <TriggerHarness />);
@@ -252,5 +261,26 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
         "Can't reach Compozy Cloud. Local work is unaffected."
       );
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue to checkout/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-sheet-error")).toHaveTextContent(
+        "Account service unavailable."
+      )
+    );
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("upgrade-sheet-error")).toHaveTextContent(
+        "O serviço de conta está indisponível."
+      );
+      expect(checkoutSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 });

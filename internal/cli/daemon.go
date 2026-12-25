@@ -2,18 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"log/slog"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 
-	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -51,6 +44,9 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 		Use:   daemonDaemonKey,
 		Short: "Manage the CompozyOS daemon",
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := validateOutputFormat(cmd); err != nil {
+				return err
+			}
 			if err := validateComputerFlag(cmd); err != nil {
 				return err
 			}
@@ -60,7 +56,7 @@ func newDaemonCommand(deps commandDeps) *cobra.Command {
 	configureMachineProfileFlag(cmd, true)
 
 	cmd.AddCommand(newDaemonProfileCommand(deps))
-	cmd.AddCommand(newDaemonStartCommand(deps))
+	cmd.AddCommand(newDaemonStartCommand(deps), newStatusCommand(deps))
 	cmd.AddCommand(newDaemonBootstrapCommand(deps))
 	cmd.AddCommand(newDaemonRelaunchCommand(deps))
 	cmd.AddCommand(newDaemonPreflightCommand(deps))
@@ -110,7 +106,7 @@ func runDaemonUpdateCoordinator(
 	}
 	startedAt, err := procutil.StartedAt(os.Getpid())
 	if err != nil {
-		return fmt.Errorf("cli: resolve detached update executor identity: %w", err)
+		return wrapCLIError("cli: resolve detached update executor identity", err)
 	}
 	holder := *operation.Holder
 	holder.PID = os.Getpid()
@@ -167,8 +163,12 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 
   # Keep logs attached to the current terminal
   compozy daemon start --foreground`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if internalService {
+				if runtime.GOOS == platformDarwin {
+					captureServiceOutput(cmd.Context(), deps)
+				}
 				return runServiceDaemon(cmd, deps, runtime.GOOS)
 			}
 			if internalChild {
@@ -184,6 +184,7 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
 				}
 				return err
 			}
+			deps.progress = commandProgress(cmd)
 			status, err := runDaemonDetached(cmd.Context(), deps)
 			if err != nil {
 				return err
@@ -211,18 +212,23 @@ func newDaemonRelaunchCommand(deps commandDeps) *cobra.Command {
 		Use:    "relaunch",
 		Short:  "Internal daemon relaunch helper",
 		Hidden: true,
+		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			runtime, err := loadRuntimeContext(deps)
 			if err != nil {
 				return err
 			}
 
+			sandbox := os.Environ()
+			if runtime.HomePaths.HomeDir != "" {
+				sandbox = withSandboxEnvVar(sandbox, compozyHomeEnvKey, runtime.HomePaths.HomeDir)
+			}
 			return deps.runRelaunchHelper(cmd.Context(), &compozydaemon.RelaunchHelperConfig{
 				HomePaths:      runtime.HomePaths,
 				ReleaseTimeout: compozydaemon.GracefulShutdownTimeout(&runtime.Config) + 5*time.Second,
 				OperationID:    strings.TrimSpace(os.Getenv(compozydaemon.RestartOperationEnvKey)),
 				Executable:     deps.executable,
-				Sandbox:        os.Environ(),
+				Sandbox:        sandbox,
 			})
 		},
 	}
@@ -234,10 +240,17 @@ func newDaemonStopCommand(deps commandDeps) *cobra.Command {
 		Short: "Stop the CompozyOS daemon",
 		Example: `  # Ask the running daemon to stop
   compozy daemon stop`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			status, err := stopLocalDaemon(cmd.Context(), deps)
+			deps.progress = commandProgress(cmd)
+			status, startsAtLogin, err := stopLocalDaemon(cmd.Context(), deps)
 			if err != nil {
 				return err
+			}
+			if startsAtLogin {
+				const notice = "The user service starts the daemon again at the next login. " +
+					"To remove the service, run `compozy service uninstall`"
+				cmd.PrintErrln(commandLabel(cmd, notice))
 			}
 			return writeCommandOutput(cmd, daemonStatusBundle(status, deps.now))
 		},
@@ -252,6 +265,7 @@ func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			deps.progress = commandProgress(cmd)
 			if err := newCLIUpdateRuntime(deps, runtime.HomePaths).RestartDaemon(cmd.Context()); err != nil {
 				return err
 			}
@@ -264,229 +278,27 @@ func newDaemonRestartCommand(deps commandDeps) *cobra.Command {
 	}
 }
 
-func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, error) {
-	runtime, err := loadRuntimeContext(deps)
+// stopLocalDaemon also reports a user service that starts the daemon again at the next login.
+func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, bool, error) {
+	runtime, err := loadRepairRuntimeContext(deps)
 	if err != nil {
-		return DaemonStatus{}, err
+		return DaemonStatus{}, false, err
 	}
 	info, running, err := daemonInfo(runtime.HomePaths, deps)
 	if err != nil {
-		return DaemonStatus{}, err
+		return DaemonStatus{}, false, err
 	}
 	if !running {
-		return DaemonStatus{}, errors.New("cli: daemon is not running")
+		return DaemonStatus{}, false, cliErrorf("cli: daemon is not running; start it with `compozy daemon start`")
 	}
-	if err := deps.signalProcess(info.PID, syscall.SIGTERM); err != nil {
-		return DaemonStatus{}, err
-	}
-	return waitForDaemonStop(ctx, deps, runtime, info)
-}
-
-func runDaemonForeground(ctx context.Context, deps commandDeps, exitWhenOrphaned bool) error {
-	return runDaemonForegroundMode(ctx, deps, exitWhenOrphaned, true)
-}
-
-func runDaemonForegroundChild(ctx context.Context, deps commandDeps, exitWhenOrphaned bool) error {
-	return runDaemonForegroundMode(ctx, deps, exitWhenOrphaned, false)
-}
-
-func runDaemonForegroundMode(
-	ctx context.Context,
-	deps commandDeps,
-	exitWhenOrphaned bool,
-	acquireUpdateLock bool,
-) (returnErr error) {
-	deps = deps.withDaemonRuntimeDefaults()
-	runtime, err := loadRuntimeContext(deps)
+	startsAtLogin, err := requestDaemonStop(ctx, deps, runtime.HomePaths, info.PID)
 	if err != nil {
-		return err
+		return DaemonStatus{}, false, err
 	}
-	if err := deps.ensureHome(runtime.HomePaths); err != nil {
-		return err
-	}
-	refreshDesktopOwnedRuntimePathBeforeStart(ctx, deps, runtime.HomePaths)
-	var updateLock *compozydaemon.UpdateLock
-	if acquireUpdateLock {
-		updateLock, err = acquireDaemonStartUpdateLock(daemonStartUpdateLockPath(runtime.HomePaths))
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if updateLock != nil {
-				if unlockErr := updateLock.Release(); unlockErr != nil {
-					returnErr = errors.Join(returnErr, unlockErr)
-				}
-			}
-		}()
-	}
-
-	if _, running, err := daemonInfo(runtime.HomePaths, deps); err != nil {
-		return err
-	} else if running {
-		return errLocalDaemonAlreadyRunning
-	}
-
-	runner, err := deps.newDaemon()
-	if err != nil {
-		return err
-	}
-	if updateLock != nil {
-		if err := updateLock.Release(); err != nil {
-			return err
-		}
-		updateLock = nil
-	}
-
-	// A harness-launched daemon self-terminates gracefully when its launcher
-	// dies abruptly (SIGKILL / test timeout), which would otherwise orphan it.
-	if exitWhenOrphaned {
-		watchCtx, cancel := context.WithCancel(ctx)
-		var watchers sync.WaitGroup
-		watchers.Go(func() {
-			procutil.WatchParentExit(watchCtx, 0, cancel)
-		})
-		defer func() {
-			cancel()
-			watchers.Wait()
-		}()
-		ctx = watchCtx
-	}
-	return runner.Run(ctx)
-}
-
-func runDaemonDetached(ctx context.Context, deps commandDeps) (
-	status DaemonStatus,
-	returnErr error,
-) {
-	runtime, err := loadRuntimeContext(deps)
-	if err != nil {
-		return DaemonStatus{}, err
-	}
-	if err := deps.ensureHome(runtime.HomePaths); err != nil {
-		return DaemonStatus{}, err
-	}
-	updateLock, err := acquireDaemonStartUpdateLock(daemonStartUpdateLockPath(runtime.HomePaths))
-	if err != nil {
-		return DaemonStatus{}, err
-	}
-	defer func() {
-		returnErr = errors.Join(returnErr, updateLock.Release())
-	}()
-
-	if info, running, err := daemonInfo(runtime.HomePaths, deps); err != nil {
-		return DaemonStatus{}, err
-	} else if running {
-		return DaemonStatus{}, fmt.Errorf("cli: daemon already running (pid=%d)", info.PID)
-	}
-
-	child, err := deps.spawnDetached(ctx, runtime.HomePaths)
-	if err != nil {
-		return DaemonStatus{}, err
-	}
-	if child == nil {
-		return DaemonStatus{}, errors.New("cli: detached daemon process is required")
-	}
-
-	status, err = waitForDaemonStart(ctx, deps, child)
-	if err != nil {
-		return DaemonStatus{}, err
-	}
-	return status, nil
-}
-
-func daemonStartUpdateLockPath(homePaths compozyconfig.HomePaths) string {
-	return filepath.Join(homePaths.HomeDir, compozyconfig.UpdateLockName)
-}
-
-func acquireDaemonStartUpdateLock(path string) (*compozydaemon.UpdateLock, error) {
-	startedAt, err := procutil.StartedAt(os.Getpid())
-	if err != nil {
-		return nil, fmt.Errorf("cli: resolve daemon start identity: %w", err)
-	}
-	lock, err := compozydaemon.AcquireUpdateLock(path, compozydaemon.UpdateLockOwner{
-		PID:       os.Getpid(),
-		StartedAt: startedAt,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("cli: acquire daemon start mutation lock: %w", err)
-	}
-	return lock, nil
-}
-
-// waitForDaemonStart observes readiness until success, actual exit, or caller cancellation.
-// Polling windows report slow startup without killing a possibly migrating daemon.
-func waitForDaemonStart(ctx context.Context, deps commandDeps, child daemonProcess) (DaemonStatus, error) {
-	for {
-		status, err := waitForDaemonStartWindow(ctx, deps, child)
-		if err != nil && ctx != nil && ctx.Err() != nil && child != nil {
-			return status, fmt.Errorf(
-				"cli: stopped waiting for daemon pid=%d; it may still be starting; inspect the runtime log before retrying: %w",
-				child.PID(),
-				err,
-			)
-		}
-		if !errors.Is(err, context.DeadlineExceeded) {
-			return status, err
-		}
-		slog.InfoContext(
-			ctx,
-			"cli: daemon is still starting; waiting for readiness or process exit",
-			"pid",
-			child.PID(),
-		)
-	}
-}
-
-// waitForDaemonStartWindow checks process exit and daemon readiness within one polling window.
-func waitForDaemonStartWindow(ctx context.Context, deps commandDeps, child daemonProcess) (DaemonStatus, error) {
-	if err := requirePollingContext(ctx); err != nil {
-		return DaemonStatus{}, err
-	}
-	if child == nil {
-		return DaemonStatus{}, errors.New("cli: detached daemon process is required")
-	}
-	childPID := child.PID()
-	if childPID <= 0 {
-		return DaemonStatus{}, errors.New("cli: detached daemon process pid is required")
-	}
-	client, err := clientFromDeps(deps)
-	if err != nil {
-		return DaemonStatus{}, err
-	}
-
-	processAlive := deps.processAlive
-	if processAlive == nil {
-		processAlive = procutil.Alive
-	}
-
-	return pollUntil(
-		ctx,
-		deps.startTimeout,
-		deps.pollInterval,
-		child.Done(),
-		"cli: daemon did not become ready before timeout",
-		func(pollCtx context.Context, event pollEvent) (DaemonStatus, bool, error) {
-			if event == pollEventInterrupt {
-				if err := child.Wait(); err != nil {
-					return DaemonStatus{}, true, fmt.Errorf("cli: detached daemon exited before readiness: %w", err)
-				}
-				return DaemonStatus{}, true, errors.New("cli: detached daemon exited before readiness")
-			}
-
-			status, statusErr := client.DaemonStatus(pollCtx)
-			if statusErr == nil && daemonReadyAs(status, childPID) {
-				return status, true, nil
-			}
-			if !processAlive(childPID) {
-				return DaemonStatus{}, true, errors.New("cli: detached daemon exited before readiness")
-			}
-			return DaemonStatus{}, false, nil
-		},
+	deps.reportProgress(
+		"Stopping the daemon. Active work has up to %s to end.",
+		humanDuration(daemonStopWaitTimeout(deps.stopTimeout, &runtime.Config).String()),
 	)
-}
-
-// daemonReadyAs reports whether status is the running readiness answer of the expected daemon pid.
-// Start waits expect their spawned child; bootstrap attach waits expect the live lock owner.
-func daemonReadyAs(status DaemonStatus, pid int) bool {
-	return pid > 0 && status.PID == pid && strings.TrimSpace(status.Status) == daemonRunningStatus
+	status, err := waitForDaemonStop(ctx, deps, runtime, info)
+	return status, startsAtLogin, err
 }

@@ -662,6 +662,47 @@ func TestRuntimeMCPInventory(t *testing.T) {
 		}
 	})
 
+	// Invariant: a rewrite of unrelated runtime state keeps an observation usable. A server change does not.
+	// Owner: daemon runtime inventory; canonical suite: TestRuntimeMCPInventory.
+	t.Run("Should renew an observation only when a rewritten file keeps the same servers", func(t *testing.T) {
+		t.Parallel()
+		inventory := newTestRuntimeMCPInventory(t)
+		root := t.TempDir()
+		req := runtimemcp.Request{Runtime: "claude", Context: runtimemcp.ReadContext{
+			Home: root, SystemRoot: root, CWD: root,
+		}}
+		write := func(startups int, server string) {
+			t.Helper()
+			config := fmt.Sprintf(`{"numStartups":%d,"mcpServers":{%q:{"command":"echo"}}}`, startups, server)
+			if err := os.WriteFile(filepath.Join(root, ".claude.json"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(1, "alpha")
+		var observed runtimeMCPObservation
+		ctx := context.WithValue(t.Context(), runtimeMCPObservationKey{}, &observed)
+		if _, err := inventory.List(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		write(200, "alpha")
+		inventory.Poll(t.Context())
+		if inventory.matches(observed) {
+			t.Fatal("a changed file kept an observation usable before the next read")
+		}
+		if !inventory.current(t.Context(), observed) || !inventory.matches(observed) {
+			t.Fatal("unrelated state invalidated the observed inventory")
+		}
+		write(200, "beta")
+		inventory.Poll(t.Context())
+		if inventory.current(t.Context(), observed) || inventory.matches(observed) {
+			t.Fatal("a server change kept the previous observation usable")
+		}
+		result, err := inventory.List(t.Context(), req)
+		if err != nil || !runtimeInventoryHasServer(result, "beta") {
+			t.Fatalf("changed inventory = %v, %v", result, err)
+		}
+	})
+
 	// Invariant: a poll invalidates an in-flight publication even if the cache was already expired.
 	// Owner: daemon runtime inventory; canonical suite: runtime MCP inventory.
 	t.Run("Should decline a publication after another poll invalidates an expired entry", func(t *testing.T) {
@@ -1319,7 +1360,7 @@ func TestRuntimeMCPCopy(t *testing.T) {
 		{"Should reject malformed arguments UT-064", `{"command":"echo","args":["kept",3]}`, "invalid-args", "mcp_import_unsupported_definition", "invalid-args has a definition CompozyOS can't represent"},
 		{"Should reject overlapping env aliases UT-064", `{"command":"echo","env":{"A":"x"},"environment":{"B":"y"}}`, "aliases", "mcp_import_unsupported_definition", "aliases has a definition CompozyOS can't represent"},
 		{"Should reject forbidden env UT-064", `{"command":"echo","env":{"NODE_OPTIONS":"--require=module"}}`, "forbidden", "mcp_import_unsupported_definition", "forbidden has a definition CompozyOS can't represent"},
-		{"Should reject runtime CWD UT-064", `{"command":"echo","cwd":"/tmp"}`, "local-scripts", "mcp_import_unsupported_definition", "local-scripts runs in its own working directory (cwd), which CompozyOS servers can't keep"},
+		{"Should reject a folder outside the project UT-064", `{"command":"echo","cwd":"../other"}`, "local-scripts", "mcp_import_unsupported_definition", "local-scripts has a definition CompozyOS can't represent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2009,6 +2050,12 @@ func TestSessionMCPReadModel(t *testing.T) {
 		assertApproval(0, false)
 		assertApproval(1, false)
 		assertApproval(2, true)
+		// Persist the stop while the observer still holds the original hosted bindings.
+		if err := fixture.db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+			ID: root, State: string(session.StateStopped),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		wake(false)
 		if _, err := fixture.db.Instances().Archive(t.Context(), adopted.ID); err != nil {
 			t.Fatal(err)
@@ -2320,6 +2367,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 				Args:             []string{"-y", "token=super-secret", "--token", "opaque-credential"},
 				URL:              "https://alice:password@example.test/mcp?custom=private-value",
 				DefinitionSource: "/project/.compozy/mcp.json",
+				Launch: &settingspkg.MCPLaunch{
+					Folder: "/project", Home: settingspkg.MCPLaunchHomeOperator, HomeFolder: "/srv/home",
+				},
 				SourceMetadata: settingspkg.SourceMetadata{
 					EffectiveSource: settingspkg.SourceRef{
 						Kind:  settingspkg.SourceKindWorkspaceMCPSidecar,
@@ -2346,6 +2396,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 			len(row.Args) != 4 || row.Args[3] != "[REDACTED]" ||
 			row.Source.Path != "/project/.compozy/mcp.json" ||
 			row.Source.Kind != string(settingspkg.SourceKindWorkspaceMCPSidecar) ||
+			row.Launch == nil ||
+			*row.Launch != (session.MCPServerLaunch{Folder: "/project", Home: "operator", HomeFolder: "/srv/home"}) ||
 			row.Approval == nil ||
 			row.Approval.Reason != "changed" ||
 			row.Approval.DefinitionDigest != "sha256:definition" {
@@ -2432,6 +2484,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 		listErr           error
 		wantState         string
 		wantReason        string
+		wantClass         string
 	}{
 		{
 			name:       "Should project bare HTTP 401 without stored token as needs_sign_in",
@@ -2442,6 +2495,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "needs_sign_in",
 			wantReason: "Sign in to linear in CompozyOS",
+			wantClass:  "auth",
 		},
 		{
 			name: "Should project refresh-failed OAuth discovery failure as needs_sign_in",
@@ -2454,6 +2508,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "needs_sign_in",
 			wantReason: "Sign in to linear in CompozyOS",
+			wantClass:  "auth",
 		},
 		{
 			name: "Should project remote 401 or insufficient scope for authenticated OAuth server as needs_sign_in",
@@ -2466,6 +2521,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "needs_sign_in",
 			wantReason: "Sign in to linear in CompozyOS",
+			wantClass:  "auth",
 		},
 		{
 			name:              "Should keep static-header HTTP 401 on the failed path",
@@ -2477,6 +2533,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "failed",
 			wantReason: "Authentication required during tool discovery",
+			wantClass:  "auth",
 		},
 		{
 			name:              "Should keep non-OAuth auth rejection on the failed path",
@@ -2488,6 +2545,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "failed",
 			wantReason: "Server rejected authentication",
+			wantClass:  "auth",
 		},
 		{
 			name:       "Should keep unreachable bare HTTP server on the failed path",
@@ -2498,6 +2556,18 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "failed",
 			wantReason: "Server unavailable during tool discovery",
+			wantClass:  "transport",
+		},
+		{
+			name:       "Should keep oversized discovery distinct for an authenticated server",
+			authStatus: &mcpauth.Status{Status: mcpauth.StatusAuthenticated, TokenPresent: true},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", "server mentioned a key",
+				toolspkg.ErrToolUnavailable, toolspkg.ReasonResultBudgetExceeded,
+			),
+			wantState:  "failed",
+			wantReason: "Tool discovery response exceeds the size limit",
+			wantClass:  "response_too_large",
 		},
 		{
 			name:       "Should keep protocol or discovery error on the failed path",
@@ -2544,6 +2614,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 				t.Fatalf("CompozyServers = %+v, want 1 row", result.CompozyServers)
 			}
 			row := result.CompozyServers[0]
+			if row.FailureClass != tc.wantClass {
+				t.Errorf("failure class = %q, want %q", row.FailureClass, tc.wantClass)
+			}
 			if row.State != tc.wantState || row.Reason != tc.wantReason || row.CallableCount != 0 {
 				t.Fatalf(
 					"row = %+v, want state=%q reason=%q callable=0",

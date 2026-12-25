@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { type AgentPayload, useAgents } from "@/systems/agent";
@@ -91,6 +93,8 @@ function resolveSelection(
  * A named acting profile turns the personal lane into the profile layer.
  */
 export function useSettingsSkillsScope(): SettingsSkillsScopeModel {
+  const locale = useLocale();
+
   const agentsQuery = useAgents();
   const workspace = useActiveWorkspace();
   const { destination } = useProfileReadScope();
@@ -141,7 +145,7 @@ export function useSettingsSkillsScope(): SettingsSkillsScopeModel {
         ? null
         : (workspaces.find(candidate => candidate.id === selection.workspaceId) ?? null),
     actingProfile,
-    personalLabel: profileScope ? actingProfile : "User",
+    personalLabel: profileScope ? actingProfile : m.settings_forms_user({}, { locale }),
     isLoading: agentsQuery.isLoading || workspace.isLoading,
     error: (agentsQuery.error ?? workspace.error ?? null) as Error | null,
     selectUser: () => setStored({ scope: "user" }),

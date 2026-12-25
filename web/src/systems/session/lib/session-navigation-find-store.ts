@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import { createStoreLogic } from "@xstate/store";
 
 import { reconcileFindMatches, stepFindMatch } from "./session-navigation";
@@ -62,7 +64,8 @@ function beginJump(
   context: SessionFindContext,
   sequence: number,
   handlers: SessionFindJumpHandlers,
-  enqueue: { effect: (fn: (api: { trigger: SessionFindTrigger }) => void | Promise<void>) => void }
+  enqueue: { effect: (fn: (api: { trigger: SessionFindTrigger }) => void | Promise<void>) => void },
+  locale: Locale
 ): SessionFindContext {
   const loaded = handlers.isSequenceLoaded(sequence);
   enqueue.effect(async ({ trigger }) => {
@@ -71,7 +74,9 @@ function beginJump(
         const reached = await handlers.loadOlderUntil(sequence);
         if (!reached) {
           trigger.jumpFailed({
-            error: new Error("That part of the history is not loaded."),
+            error: new Error(
+              m.session_status_that_part_of_the_history_is_not_loaded({}, { locale })
+            ),
             sequence,
           });
           return;
@@ -131,11 +136,11 @@ export const sessionFindLogic = createStoreLogic<SessionFindContext, SessionFind
       if (context.jump?.phase === "loading") return;
       const next = stepFindMatch(context.observed, context.activeSequence, event.direction);
       if (next === null) return;
-      return beginJump(context, next, event.handlers, enqueue);
+      return beginJump(context, next, event.handlers, enqueue, getLocale());
     },
     jumpRequested: (context, event, enqueue) => {
       if (context.jump?.phase === "loading") return;
-      return beginJump(context, event.sequence, event.handlers, enqueue);
+      return beginJump(context, event.sequence, event.handlers, enqueue, getLocale());
     },
     jumpLanding: (context, event) =>
       context.jump?.sequence === event.sequence

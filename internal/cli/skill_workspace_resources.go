@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"io/fs"
 
 	"os"
@@ -16,14 +14,14 @@ import (
 
 func listSkillResources(skill *skills.Skill, bundledFS fs.FS) ([]string, error) {
 	if skill == nil {
-		return nil, errors.New("skill is required")
+		return nil, cliErrorf("skill is required")
 	}
 
 	resources := make([]string, 0)
 	switch skill.Source {
 	case skills.SourceBundled:
 		if bundledFS == nil {
-			return nil, errors.New("bundled skills filesystem is required")
+			return nil, cliErrorf("bundled skills filesystem is required")
 		}
 
 		root := strings.TrimSpace(skill.Dir)
@@ -51,7 +49,7 @@ func listSkillResources(skill *skills.Skill, bundledFS fs.FS) ([]string, error) 
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("cli: list bundled skill resources for %q: %w", skill.Meta.Name, err)
+			return nil, wrapCLIError("cli: list bundled skill resources for %q", err, skill.Meta.Name)
 		}
 	default:
 		root := strings.TrimSpace(skill.Dir)
@@ -79,7 +77,7 @@ func listSkillResources(skill *skills.Skill, bundledFS fs.FS) ([]string, error) 
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("cli: list skill resources for %q: %w", skill.Meta.Name, err)
+			return nil, wrapCLIError("cli: list skill resources for %q", err, skill.Meta.Name)
 		}
 	}
 
@@ -89,13 +87,13 @@ func listSkillResources(skill *skills.Skill, bundledFS fs.FS) ([]string, error) 
 
 func readSkillResource(skill *skills.Skill, bundledFS fs.FS, relativePath string) (string, error) {
 	if skill == nil {
-		return "", errors.New("skill is required")
+		return "", cliErrorf("skill is required")
 	}
 
 	switch skill.Source {
 	case skills.SourceBundled:
 		if bundledFS == nil {
-			return "", errors.New("bundled skills filesystem is required")
+			return "", cliErrorf("bundled skills filesystem is required")
 		}
 
 		cleanPath, err := cleanBundledSkillRelativePath(relativePath)
@@ -104,12 +102,12 @@ func readSkillResource(skill *skills.Skill, bundledFS fs.FS, relativePath string
 		}
 		root := strings.TrimSpace(skill.Dir)
 		if root == "" {
-			return "", errors.New("skill directory is required")
+			return "", cliErrorf("skill directory is required")
 		}
 
 		content, err := fs.ReadFile(bundledFS, path.Join(root, cleanPath))
 		if err != nil {
-			return "", fmt.Errorf("cli: read bundled skill file %q: %w", cleanPath, err)
+			return "", wrapCLIError("cli: read bundled skill file %q", err, cleanPath)
 		}
 		return string(content), nil
 	default:
@@ -120,38 +118,38 @@ func readSkillResource(skill *skills.Skill, bundledFS fs.FS, relativePath string
 
 		root := strings.TrimSpace(skill.Dir)
 		if root == "" {
-			return "", errors.New("skill directory is required")
+			return "", cliErrorf("skill directory is required")
 		}
 
 		targetPath := filepath.Join(root, cleanPath)
 		absRoot, err := filepath.Abs(root)
 		if err != nil {
-			return "", fmt.Errorf("cli: resolve skill directory %q: %w", root, err)
+			return "", wrapCLIError("cli: resolve skill directory %q", err, root)
 		}
 		resolvedRoot, err := filepath.EvalSymlinks(absRoot)
 		if err != nil {
-			return "", fmt.Errorf("cli: resolve skill directory %q: %w", absRoot, err)
+			return "", wrapCLIError("cli: resolve skill directory %q", err, absRoot)
 		}
 		absTarget, err := filepath.Abs(targetPath)
 		if err != nil {
-			return "", fmt.Errorf("cli: resolve skill file %q: %w", targetPath, err)
+			return "", wrapCLIError("cli: resolve skill file %q", err, targetPath)
 		}
 		resolvedTarget, err := filepath.EvalSymlinks(absTarget)
 		if err != nil {
-			return "", fmt.Errorf("cli: resolve skill file %q: %w", absTarget, err)
+			return "", wrapCLIError("cli: resolve skill file %q", err, absTarget)
 		}
 
 		relativeToRoot, err := filepath.Rel(resolvedRoot, resolvedTarget)
 		if err != nil {
-			return "", fmt.Errorf("cli: resolve skill file %q within %q: %w", resolvedTarget, resolvedRoot, err)
+			return "", wrapCLIError("cli: resolve skill file %q within %q", err, resolvedTarget, resolvedRoot)
 		}
 		if relativeToRoot == ".." || strings.HasPrefix(relativeToRoot, ".."+string(filepath.Separator)) {
-			return "", errors.New("skill file path must stay within the skill directory")
+			return "", cliErrorf("skill file path must stay within the skill directory")
 		}
 
 		content, err := os.ReadFile(resolvedTarget)
 		if err != nil {
-			return "", fmt.Errorf("cli: read skill file %q: %w", cleanPath, err)
+			return "", wrapCLIError("cli: read skill file %q", err, cleanPath)
 		}
 		return string(content), nil
 	}
@@ -161,11 +159,11 @@ func cleanBundledSkillRelativePath(relativePath string) (string, error) {
 	cleaned := path.Clean(strings.TrimSpace(strings.ReplaceAll(relativePath, "\\", "/")))
 	switch {
 	case cleaned == ".", cleaned == "":
-		return "", errors.New("skill file path is required")
+		return "", cliErrorf("skill file path is required")
 	case strings.HasPrefix(cleaned, "/"):
-		return "", errors.New("skill file path must be relative")
+		return "", cliErrorf("skill file path must be relative")
 	case cleaned == "..", strings.HasPrefix(cleaned, "../"):
-		return "", errors.New("skill file path must stay within the skill directory")
+		return "", cliErrorf("skill file path must stay within the skill directory")
 	default:
 		return cleaned, nil
 	}
@@ -175,11 +173,11 @@ func cleanFilesystemSkillRelativePath(relativePath string) (string, error) {
 	cleaned := filepath.Clean(strings.TrimSpace(relativePath))
 	switch {
 	case cleaned == ".", cleaned == "":
-		return "", errors.New("skill file path is required")
+		return "", cliErrorf("skill file path is required")
 	case filepath.IsAbs(cleaned):
-		return "", errors.New("skill file path must be relative")
+		return "", cliErrorf("skill file path must be relative")
 	case cleaned == "..", strings.HasPrefix(cleaned, ".."+string(filepath.Separator)):
-		return "", errors.New("skill file path must stay within the skill directory")
+		return "", cliErrorf("skill file path must stay within the skill directory")
 	default:
 		return cleaned, nil
 	}
@@ -187,7 +185,7 @@ func cleanFilesystemSkillRelativePath(relativePath string) (string, error) {
 
 func renderSkillXML(skill *skills.Skill, content string, resources []string) (string, error) {
 	if skill == nil {
-		return "", errors.New("skill is required")
+		return "", cliErrorf("skill is required")
 	}
 
 	var builder strings.Builder

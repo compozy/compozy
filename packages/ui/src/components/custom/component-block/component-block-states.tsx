@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Non-content states for `ComponentBlock`: the card-sized pending skeleton, the one-line
  * failure notice keyed by the daemon error code, and the node-limit fallback. Copy comes from
@@ -40,30 +42,31 @@ function FactCellsSkeleton() {
 }
 
 function NestedLoading({ label, provenance, className }: ComponentBlockLoadingProps) {
+  const locale = useLocale();
   return (
     <SkeletonRegion className={cn("min-w-0", className)} label={label}>
       <section
-        className="flex min-w-0 flex-col gap-2.5 border-t border-line-soft pt-3"
+        className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-3.5"
         data-slot="component-block-nested-skeleton"
       >
         <div className="flex min-w-0 items-start justify-between gap-2.5">
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
             {provenance ? (
               <span
-                className="mt-0.5 flex size-5 shrink-0 items-center justify-center"
-                title={`From ${provenance.extensionTitle}`}
+                className="flex size-5 shrink-0 items-center justify-center"
+                title={m.ui_content_from({ extensionTitle: provenance.extensionTitle }, { locale })}
               >
                 <ProvenanceMark className="size-4" provenance={provenance} />
               </span>
             ) : (
-              <Skeleton className="mt-0.5 size-5 shrink-0 rounded-xs" />
+              <Skeleton className="size-5 shrink-0 rounded-xs" />
             )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Skeleton className="h-4 w-3/4 max-w-72 rounded-xs" />
-              <Skeleton className="h-3 w-36 rounded-xs" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <Skeleton className="my-0.5 h-4 w-3/4 max-w-72 rounded-xs" />
+              <Skeleton className="my-0.5 h-3 w-36 rounded-xs" />
             </div>
           </div>
-          <Skeleton className="mt-0.5 h-pill-xs w-20 shrink-0 rounded-xxs" />
+          <Skeleton className="h-pill-xs w-20 shrink-0 rounded-xxs" />
         </div>
         <FactCellsSkeleton />
       </section>
@@ -73,31 +76,34 @@ function NestedLoading({ label, provenance, className }: ComponentBlockLoadingPr
 
 /** Card-sized pending skeleton that reserves the footprint of a resolved card. */
 export function ComponentBlockLoading({
-  label = "Loading component",
+  label: providedLabel,
   provenance,
   nested = false,
   className,
 }: ComponentBlockLoadingProps) {
+  const locale = useLocale();
+  const label =
+    providedLabel === undefined ? m.ui_content_loading_component({}, { locale }) : providedLabel;
   if (nested) return <NestedLoading className={className} label={label} provenance={provenance} />;
   return (
     <SkeletonRegion
       className={cn("@container/card w-full max-w-[640px] min-w-0", className)}
       label={label}
     >
-      <Card className="gap-3 py-3.5" data-slot="component-block-skeleton">
+      <Card className="gap-4 py-4" data-slot="component-block-skeleton">
         <CardHeader className="gap-x-3 gap-y-0.5 px-4">
           <div className="flex min-w-0 items-start gap-2.5">
-            <Skeleton className="mt-0.5 size-5 shrink-0 rounded-xs" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Skeleton className="h-4 w-3/4 max-w-80 rounded-xs" />
-              <Skeleton className="h-3 w-40 rounded-xs" />
+            <Skeleton className="size-5 shrink-0 rounded-xs" />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <Skeleton className="my-0.5 h-4 w-3/4 max-w-80 rounded-xs" />
+              <Skeleton className="my-0.5 h-3 w-40 rounded-xs" />
             </div>
           </div>
           <CardAction className="pt-0.5">
             <Skeleton className="h-pill-xs w-20 rounded-xxs" />
           </CardAction>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3 px-4">
+        <CardContent className="flex flex-col gap-4 px-4">
           <FactCellsSkeleton />
           <div className="flex flex-col gap-2">
             <SkeletonText className="text-small-body" lastLineWidth={0.82} lines={2} />
@@ -113,7 +119,7 @@ export function ComponentBlockLoading({
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <ProvenanceMark provenance={provenance} />
               <span className="truncate">
-                From{" "}
+                {m.ui_content_from_2({}, { locale })}{" "}
                 <span className="font-medium text-muted-foreground">
                   {provenance.extensionTitle}
                 </span>
@@ -134,34 +140,34 @@ export function ComponentBlockLoading({
 interface NoticeCopy {
   icon: LucideIcon;
   tone: "warning" | "neutral";
-  reason: string;
+  reason: typeof m.ui_content_the_extension_didnt_respond_in_time;
 }
 
 const NOTICE_COPY: Record<ComponentBlockErrorCode, NoticeCopy> = {
   component_render_timeout: {
     icon: ClockAlert,
     tone: "warning",
-    reason: "the extension didn't respond in time.",
+    reason: m.ui_content_the_extension_didnt_respond_in_time,
   },
   component_extension_unavailable: {
     icon: ClockAlert,
     tone: "warning",
-    reason: "the extension didn't respond in time.",
+    reason: m.ui_content_the_extension_didnt_respond_in_time,
   },
   component_block_invalid: {
     icon: TriangleAlert,
     tone: "warning",
-    reason: "the extension returned an invalid component.",
+    reason: m.ui_content_the_extension_returned_an_invalid_component,
   },
   component_extension_inactive: {
     icon: CircleSlash,
     tone: "neutral",
-    reason: "the extension is disabled.",
+    reason: m.ui_content_the_extension_is_disabled,
   },
   component_render_interrupted: {
     icon: RefreshCw,
     tone: "neutral",
-    reason: "rendering was interrupted.",
+    reason: m.ui_content_rendering_was_interrupted,
   },
 };
 
@@ -185,16 +191,17 @@ export function ComponentBlockNotice({
   inline = false,
   className,
 }: ComponentBlockNoticeProps) {
+  const locale = useLocale();
   const copy = NOTICE_COPY[code] ?? NOTICE_COPY.component_block_invalid;
   const Glyph = copy.icon;
   const sentence =
     inline && code === "component_extension_inactive" ? (
       <span>
-        <b>{title}</b> unavailable: {copy.reason}
+        <b>{title}</b> {m.ui_content_unavailable({}, { locale })} {copy.reason({}, { locale })}
       </span>
     ) : (
       <span>
-        Couldn&apos;t show <b>{title}</b>: {copy.reason}
+        {m.ui_content_couldnt_show({}, { locale })} <b>{title}</b>: {copy.reason({}, { locale })}
       </span>
     );
   const marker = (
@@ -217,12 +224,15 @@ export function ComponentBlockNotice({
 
 /** One quiet row for each extension node past the per-fence limit. */
 export function ComponentBlockLimitNotice({ className }: { className?: string }) {
+  const locale = useLocale();
   return (
     <section
       className={cn("border-t border-line-soft pt-2.5", className)}
       data-slot="component-block-limit-fallback"
     >
-      <p className="m-0 py-0.5 text-meta text-subtle">Component not shown (limit reached)</p>
+      <p className="m-0 py-0.5 text-meta text-subtle">
+        {m.ui_content_component_not_shown_limit_reached({}, { locale })}
+      </p>
     </section>
   );
 }

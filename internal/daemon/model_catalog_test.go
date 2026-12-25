@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -29,8 +31,10 @@ import (
 	"github.com/compozy/compozy/internal/providerusage"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/gin-gonic/gin"
 )
 
@@ -1707,6 +1711,42 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should serve fixture reads without automatic provider discovery and allow explicit refresh",
+		func(t *testing.T) {
+			t.Parallel()
+			service := newCatalogReadRefreshService()
+			ctx := testutil.Context(t)
+			runtime, err := newModelCatalogRuntime(ctx, service, discardLogger(), time.Now, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := catalogDynamicSource{id: "extension/acme"}
+			runtime.dynamicSources = map[string]modelcatalog.Source{source.ID(): source}
+			runtime.disableBackgroundRefresh = true
+			for _, force := range []bool{false, true} {
+				models, err := runtime.ListModels(ctx, modelcatalog.ListOptions{Refresh: force})
+				if err != nil || !containsCatalogModel(models, "codex", "persisted-model") {
+					t.Fatalf("list with refresh=%t: models=%v err=%v", force, models, err)
+				}
+				testutil.Eventually(t, "catalog sweep ends", time.Second, func() bool {
+					runtime.backgroundRefreshMu.Lock()
+					defer runtime.backgroundRefreshMu.Unlock()
+					return !runtime.backgroundRefreshRunning
+				})
+			}
+			if err := runtime.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if count := len(service.refreshes); count != 1 {
+				t.Fatalf("got %d refreshes, want only the explicit refresh", count)
+			}
+			if refresh := <-service.refreshes; !refresh.Force {
+				t.Fatal("expected a forced refresh")
+			}
+		},
+	)
+
 	t.Run("Should coalesce catalog reads while a background refresh is active", func(t *testing.T) {
 		t.Parallel()
 
@@ -2136,6 +2176,365 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 				t.Fatalf("retried scopes = %v, want only the verified profile and its workspace", got)
 			}
 		})
+	})
+
+	t.Run("Should serve the execution contexts of one profile from one live discovery", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		db, source, probe := newAgyDiscoveryFixture(t)
+		service, err := modelcatalog.NewService(db, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scopes := []modelcatalog.CatalogExecutionContext{
+			{Scope: modelcatalog.ExecutionScopeProfile, ProfileID: store.DefaultProfileID},
+		}
+		for _, workspaceID := range []string{"workspace-a", "workspace-b", "workspace-c"} {
+			scopes = append(scopes, modelcatalog.CatalogExecutionContext{
+				Scope:       modelcatalog.ExecutionScopeWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: workspaceID,
+			})
+		}
+		start := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+		refresh := func(
+			scope modelcatalog.CatalogExecutionContext, now time.Time, opts modelcatalog.RefreshOptions,
+		) (modelcatalog.SourceStatus, error) {
+			t.Helper()
+			opts.ProviderID, opts.SourceID, opts.ExecutionContext, opts.Now = "agy", source.ID(), scope, now
+			statuses, err := service.Refresh(ctx, opts)
+			status, _ := findSourceStatus(statuses, source.ID())
+			return status, err
+		}
+
+		// Contexts come due at different times inside one freshness window.
+		for index, scope := range scopes {
+			now := start.Add(time.Duration(index) * time.Minute)
+			status, err := refresh(scope, now, modelcatalog.RefreshOptions{})
+			if err != nil {
+				t.Fatalf("Refresh(%v) error = %v", scope, err)
+			}
+			if status.RefreshState != modelcatalog.RefreshStateSucceeded || status.RowCount != 1 ||
+				!status.LastRefresh.Equal(start) || !status.NextRefresh.Equal(start.Add(source.TTL())) {
+				t.Fatalf("status(%v) = %#v, want the first discovery and its expiry", scope, status)
+			}
+			models, err := service.ListModels(ctx, modelcatalog.ListOptions{
+				ProviderID: "agy", View: modelcatalog.CatalogViewAll, ExecutionContext: scope,
+				SkipRefreshIfEmpty: true, Now: now,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := catalogModelIDs(models, "agy"); !slices.Equal(got, []string{"gemini-4-argon"}) {
+				t.Fatalf("models(%v) = %#v, want the discovered model", scope, got)
+			}
+		}
+		if got := probe.callCount(); got != 1 {
+			t.Fatalf("discoveries for %d contexts = %d, want 1", len(scopes), got)
+		}
+
+		// Another profile can use another account, so it never reuses this discovery.
+		otherProfile := modelcatalog.CatalogExecutionContext{
+			Scope: modelcatalog.ExecutionScopeWorkspace, ProfileID: "other-profile", WorkspaceID: "workspace-a",
+		}
+		otherStart := start.Add(time.Minute)
+		status, err := refresh(otherProfile, otherStart, modelcatalog.RefreshOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 2 || !status.LastRefresh.Equal(otherStart) {
+			t.Fatalf("other profile discoveries = %d, status = %#v, want its own discovery", got, status)
+		}
+
+		// The window ends one TTL after the discovery, also for the context that reused it last.
+		expired := start.Add(source.TTL())
+		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 3 {
+			t.Fatalf("discoveries after the TTL = %d, want 3", got)
+		}
+		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := probe.callCount(); got != 4 {
+			t.Fatalf("discoveries after a forced refresh = %d, want 4", got)
+		}
+
+		// A failure withdraws the earlier success, so no context reports it afterwards.
+		probe.setErr(errors.New("discovery offline"))
+		if _, err := refresh(scopes[3], expired, modelcatalog.RefreshOptions{Force: true}); err == nil {
+			t.Fatal("forced Refresh() error = nil, want the discovery failure")
+		}
+		status, err = refresh(scopes[0], expired, modelcatalog.RefreshOptions{})
+		if err == nil || status.RefreshState != modelcatalog.RefreshStateFailed {
+			t.Fatalf("Refresh() after failure = %#v, error = %v, want its own failed discovery", status, err)
+		}
+		if got := probe.callCount(); got != 6 {
+			t.Fatalf("discoveries after a failure = %d, want 6", got)
+		}
+	})
+
+	t.Run("Should share one live discovery when a refresh names no provider", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		db, source, probe := newAgyDiscoveryFixture(t)
+		service, err := modelcatalog.NewService(db, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fingerprint, err := source.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+		for index, workspaceID := range []string{"workspace-a", "workspace-b"} {
+			scope := modelcatalog.CatalogExecutionContext{
+				Scope:       modelcatalog.ExecutionScopeWorkspace,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: workspaceID,
+			}
+			persisted, err := scope.WithCommandFingerprint(fingerprint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// An expired status of another provider makes the refresh visit that provider too.
+			expired := start.Add(-2 * source.TTL())
+			if err := db.ReplaceSourceRows(ctx, persisted, source.ID(), "codex", nil, modelcatalog.SourceStatus{
+				SourceID: source.ID(), SourceKind: source.Kind(), ProviderID: "codex", Priority: source.Priority(),
+				LastRefresh: expired, LastSuccess: expired, NextRefresh: expired.Add(source.TTL()),
+				RefreshState: modelcatalog.RefreshStateSucceeded,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			statuses, err := service.Refresh(ctx, modelcatalog.RefreshOptions{
+				SourceID: source.ID(), ExecutionContext: scope, Now: start.Add(time.Duration(index) * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("Refresh(%s) error = %v", workspaceID, err)
+			}
+			rowCounts := make(map[string]int, len(statuses))
+			for _, status := range statuses {
+				rowCounts[status.ProviderID] = status.RowCount
+				if !status.LastRefresh.Equal(start) {
+					t.Fatalf("status(%s) = %#v, want the time of the first discovery", workspaceID, status)
+				}
+			}
+			if want := map[string]int{"agy": 1, "codex": 0}; len(statuses) != 2 || !maps.Equal(rowCounts, want) {
+				t.Fatalf("rows by provider(%s) = %v, want %v", workspaceID, rowCounts, want)
+			}
+		}
+		if got := probe.callCount(); got != 1 {
+			t.Fatalf("discoveries for two contexts = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should discover with the key of each profile and again after a profile changes its key", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		home := testHomePaths(t)
+		database := openDaemonTestGlobalDB(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(database), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		marketing, err := profiles.Create(ctx, profilepkg.CreateInput{Name: "marketing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sales, err := profiles.Create(ctx, profilepkg.CreateInput{Name: "sales"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secrets, err := vault.NewService(database.VaultRepo, vault.NewFileKeyProvider(t.TempDir(), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const (
+			userRef    = "vault:providers/openrouter/api_key"
+			profileRef = "vault:profiles/marketing/providers/openrouter/api_key"
+		)
+		for ref, value := range map[string]string{userRef: "user-key", profileRef: "profile-key"} {
+			if _, err := secrets.PutSecret(ctx, ref, "api_key", value); err != nil {
+				t.Fatalf("PutSecret(%s) error = %v", ref, err)
+			}
+		}
+
+		modelByKey := map[string]string{
+			"user-key": "user-model", "profile-key": "profile-model", "rotated-key": "rotated-model",
+		}
+		var requestsMu sync.Mutex
+		requests := make(map[string]int)
+		requestCount := func(key string) int {
+			requestsMu.Lock()
+			defer requestsMu.Unlock()
+			return requests[key]
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			requestsMu.Lock()
+			requests[key]++
+			requestsMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if _, err := fmt.Fprintf(w, `{"data":[{"id":%q}]}`, modelByKey[key]); err != nil {
+				t.Errorf("Fprintf(response) error = %v", err)
+			}
+		}))
+		t.Cleanup(server.Close)
+
+		cfg := testConfig(t, home)
+		provider := compozyconfig.BuiltinProviders()["openrouter"]
+		provider.CredentialSlots[0].SecretRef = userRef
+		provider.CredentialSlots[0].Name = "api_key"
+		provider.Models.Discovery.Endpoint = server.URL
+		cfg.Providers["openrouter"] = provider
+		daemonInstance := newTestDaemon(t, home, &cfg)
+		sources, err := daemonInstance.modelCatalogLiveSources(
+			&bootState{cfg: cfg, profiles: profiles, providerVault: secrets}, cfg.Providers, time.Minute,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var source *modelcatalog.LiveProviderSource
+		for _, candidate := range sources {
+			if live, ok := candidate.(*modelcatalog.LiveProviderSource); ok &&
+				live.ID() == modelcatalog.SourceKindProviderLiveID("openrouter") {
+				source = live
+			}
+		}
+		if source == nil {
+			t.Fatal("modelCatalogLiveSources() has no openrouter source")
+		}
+		service, err := modelcatalog.NewService(database, []modelcatalog.Source{source}, modelcatalog.MergeOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var elapsed atomic.Int64
+		start := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+		clock := func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+		runtime, err := newModelCatalogRuntime(ctx, service, discardLogger(), clock, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := runtime.Shutdown(testutil.Context(t)); err != nil {
+				t.Errorf("Shutdown() error = %v", err)
+			}
+		})
+		runtime.disableBackgroundRefresh = true
+		runtime.liveSources = map[string]*modelcatalog.LiveProviderSource{"openrouter": source}
+		refreshed := make(chan modelcatalog.CatalogExecutionContext, 4)
+		runtime.afterRefresh = func(_ context.Context, opts modelcatalog.RefreshOptions) {
+			if !opts.DiscardBefore.IsZero() {
+				refreshed <- opts.ExecutionContext
+			}
+		}
+		list := func(profileID, workspaceID string, refresh bool) ([]string, error) {
+			models, err := runtime.ListModels(ctx, modelcatalog.ListOptions{
+				ProviderID: "openrouter", View: modelcatalog.CatalogViewAll, Refresh: refresh,
+				ExecutionContext: modelcatalog.CatalogExecutionContext{ProfileID: profileID, WorkspaceID: workspaceID},
+			})
+			return catalogModelIDs(models, "openrouter"), err
+		}
+
+		for _, scope := range []struct{ profileID, workspaceID, want string }{
+			{store.DefaultProfileID, "", "user-model"},
+			{sales.ID, "", "user-model"},
+			{marketing.ID, "", "profile-model"},
+			{marketing.ID, "workspace-a", "profile-model"},
+		} {
+			got, err := list(scope.profileID, scope.workspaceID, true)
+			if err != nil || !slices.Equal(got, []string{scope.want}) {
+				t.Fatalf("models(%s, %q) = %v, %v; want %s", scope.profileID, scope.workspaceID, got, err, scope.want)
+			}
+		}
+		userRequests := requestCount("user-key")
+		if got, err := list("01ARZ3NDEKTSV4RRFFQ69G5FAV", "", true); err == nil || len(got) != 0 {
+			t.Fatalf("models(missing profile) = %v, %v; want an error", got, err)
+		}
+		if got := requestCount("user-key"); got != userRequests {
+			t.Fatalf("user key requests = %d, want %d: a missing profile used the key of the user", got, userRequests)
+		}
+
+		router := gin.New()
+		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+			Config: cfg, HomePaths: home, ModelCatalog: runtime, Profiles: profiles, Vault: secrets,
+			Logger: discardLogger(), Now: clock,
+		})
+		router.PUT("/vault/secrets", handlers.PutVaultSecret)
+		router.DELETE("/vault/secrets", handlers.DeleteVaultSecret)
+		for _, change := range []struct{ method, path, body, key, want string }{
+			{
+				method: http.MethodPut, path: "/vault/secrets",
+				body: `{"ref":"` + profileRef + `","kind":"api_key","secret_value":"rotated-key"}`,
+				key:  "rotated-key", want: "rotated-model",
+			},
+			{
+				method: http.MethodDelete, path: "/vault/secrets?ref=" + profileRef,
+				key: "user-key", want: "user-model",
+			},
+		} {
+			// The stored and the shared results stay inside their freshness window.
+			elapsed.Add(int64(time.Second))
+			before := requestCount(change.key)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(
+				ctx, change.method, change.path, strings.NewReader(change.body),
+			))
+			if response.Code >= http.StatusBadRequest {
+				t.Fatalf("%s %s = %d %s", change.method, change.path, response.Code, response.Body.String())
+			}
+			for range 2 {
+				if scope := testutil.Receive(
+					t,
+					"profile model refresh",
+					10*time.Second,
+					refreshed,
+				); scope.ProfileID != marketing.ID {
+					t.Fatalf("%s refreshed %#v, want only the changed profile", change.method, scope)
+				}
+			}
+			if got := requestCount(change.key) - before; got != 1 {
+				t.Fatalf("%s discoveries = %d, want one for the profile and its workspace", change.method, got)
+			}
+			for _, workspaceID := range []string{"", "workspace-a"} {
+				got, err := list(marketing.ID, workspaceID, false)
+				if err != nil || !slices.Equal(got, []string{change.want}) {
+					t.Fatalf("%s models(%q) = %v, %v; want %s", change.method, workspaceID, got, err, change.want)
+				}
+			}
+		}
+
+		// A parked source is due again only for the profile that got a key.
+		if err := secrets.DeleteSecret(ctx, userRef); err != nil {
+			t.Fatal(err)
+		}
+		profileScope := func(profileID string) modelcatalog.CatalogExecutionContext {
+			return modelcatalog.CatalogExecutionContext{Scope: modelcatalog.ExecutionScopeProfile, ProfileID: profileID}
+		}
+		for _, profileID := range []string{sales.ID, marketing.ID} {
+			if _, err := runtime.Refresh(ctx, modelcatalog.RefreshOptions{
+				ProviderID: "openrouter", SourceID: source.ID(), ExecutionContext: profileScope(profileID), Force: true,
+			}); err == nil {
+				t.Fatalf("Refresh(%s) error = nil, want a missing credential", profileID)
+			}
+		}
+		if _, err := secrets.PutSecret(ctx, profileRef, "api_key", "profile-key"); err != nil {
+			t.Fatal(err)
+		}
+		holds := runtime.newHoldSweep()
+		for _, tc := range []struct {
+			profileID string
+			want      int
+		}{{sales.ID, 0}, {marketing.ID, 1}} {
+			due := runtime.dueRefreshTargets(profileScope(tc.profileID), runtime.dynamicRefreshTargets(), holds)
+			if len(due) != tc.want {
+				t.Fatalf("due targets of %s = %#v, want %d", tc.profileID, due, tc.want)
+			}
+		}
 	})
 
 	t.Run("Should evaluate parked causes separately across execution contexts", func(t *testing.T) {
@@ -2781,6 +3180,47 @@ func catalogModelIDs(models []modelcatalog.Model, providerID string) []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// newAgyDiscoveryFixture returns one live source whose discoveries the probe counts.
+func newAgyDiscoveryFixture(
+	t *testing.T,
+) (*globaldb.GlobalDB, *modelcatalog.LiveProviderSource, *recordingAgyACPProbe) {
+	t.Helper()
+
+	ctx := testutil.Context(t)
+	homePaths := testHomePaths(t)
+	cfg := testConfig(t, homePaths)
+	provider, err := cfg.ResolveProvider("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelOption := acp.SessionConfigOption{
+		ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+		CurrentValueID: "gemini-4-argon",
+		Values:         []acp.SessionConfigOptionValue{{Value: "gemini-4-argon", Label: "gemini-4-argon"}},
+	}
+	probe := &recordingAgyACPProbe{
+		options: []acp.SessionConfigOption{modelOption},
+		models:  map[string][]acp.SessionConfigOption{"gemini-4-argon": {modelOption}},
+	}
+	source, err := modelcatalog.NewLiveProviderSource("agy", provider, &modelcatalog.LiveProviderSourcesConfig{
+		HomePaths: homePaths, BaseEnv: []string{"PATH=/bin", "HOME=/tmp/agy-operator"},
+		ACPProbe: probe, WorkingDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(ctx, homePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(context.Background()); closeErr != nil {
+			t.Errorf("CloseGlobalDB() error = %v", closeErr)
+		}
+	})
+	return db, source, probe
 }
 
 // recordingAgyACPProbe isolates the ACP discovery I/O boundary: the catalog may

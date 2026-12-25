@@ -38,9 +38,9 @@ type extensionEntry struct {
 	Format       string       `json:"format,omitempty"`
 }
 
-func decodeExtensionEntry(raw []byte) (Entry, error) {
+func decodeExtensionEntry(raw []byte, decode documentDecoder) (Entry, error) {
 	var value extensionEntry
-	if err := decodeStrict(raw, &value); err != nil {
+	if err := decode(raw, &value); err != nil {
 		return Entry{}, err
 	}
 	if err := value.validate(); err != nil {

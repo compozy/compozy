@@ -41,6 +41,16 @@ func windowsConsoleModeHelper(operation string) {
 	}
 	switch {
 	case operation == "query":
+	case operation == "drained":
+		// The console input handle is signaled when unread events are present.
+		status, err := windows.WaitForSingleObject(input, 0)
+		if err != nil {
+			os.Exit(int(windowsConsoleModeErrorMask | windowsErrorCode(err)))
+		}
+		if status == uint32(syscall.WAIT_TIMEOUT) {
+			os.Exit(0)
+		}
+		os.Exit(1)
 	default:
 		os.Exit(int(windowsConsoleModeErrorMask | uint32(windows.ERROR_INVALID_PARAMETER)))
 	}
@@ -91,6 +101,10 @@ func (p *windowsProc) WriteRedacted(input []byte) (RedactedWriteResult, error) {
 }
 
 func (p *windowsProc) runConsoleModeHelper(operation string) (uint32, error) {
+	return p.runConsoleModeHelperWithTimeout(operation, windowsConsoleModeWaitMS)
+}
+
+func (p *windowsProc) runConsoleModeHelperWithTimeout(operation string, timeout uint32) (uint32, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return 0, fmt.Errorf("terminal pty: resolve ConPTY mode helper: %w", err)
@@ -116,7 +130,7 @@ func (p *windowsProc) runConsoleModeHelper(operation string) (uint32, error) {
 		cleanupErr := cleanupWindowsConsoleModeHelper(process, pid)
 		return 0, errors.Join(fmt.Errorf("terminal pty: resume ConPTY mode helper: %w", err), cleanupErr)
 	}
-	event, waitErr := windows.WaitForSingleObject(process, windowsConsoleModeWaitMS)
+	event, waitErr := windows.WaitForSingleObject(process, timeout)
 	if waitErr == nil && event != windows.WAIT_OBJECT_0 {
 		waitErr = fmt.Errorf("unexpected wait status %d", event)
 	}

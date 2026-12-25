@@ -1,4 +1,13 @@
-import { useProfileReadScope } from "@/systems/profiles";
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
+import { useSelector } from "@xstate/store-react";
+
+import {
+  profileViewStore,
+  usePinnedProfile,
+  useProfileReadScope,
+  useRememberedProfile,
+} from "@/systems/profiles";
 import { useProviderUsage } from "@/systems/provider-usage";
 import { isProviderEnabled } from "@/systems/providers";
 
@@ -70,8 +79,8 @@ function usageProviders(
 }
 
 /** Display names the usage rows show, by provider ID. */
-function useUsageCatalogNames(profile: string): ReadonlyMap<string, string> {
-  const { viewModel } = useProviderUsage(profile);
+function useUsageCatalogNames(profile: string, enabled: boolean): ReadonlyMap<string, string> {
+  const { viewModel } = useProviderUsage(profile, { enabled });
   return new Map(
     (viewModel?.rows ?? []).map(row => [row.providerId, row.target.provider_name.trim()])
   );
@@ -83,13 +92,25 @@ function useUsageCatalogNames(profile: string): ReadonlyMap<string, string> {
  * envelope. User scope only — the daemon rejects these keys in overlays.
  */
 export function useSettingsProviderUsagePage() {
+  const locale = useLocale();
+
   const query = useSettingsProviderUsage();
   const providersQuery = useSettingsProviders();
   const mutation = useUpdateSettingsProviderUsage();
+  const pinnedProfile = usePinnedProfile();
+  const localProfile = useSelector(profileViewStore, state => state.context.view);
+  const needsRememberedProfile = pinnedProfile === null && localProfile?.kind !== "profile";
+  const rememberedProfileQuery = useRememberedProfile(needsRememberedProfile);
+  const isProfilePending =
+    needsRememberedProfile &&
+    (rememberedProfileQuery.isPending ||
+      (localProfile === null &&
+        rememberedProfileQuery.isFetching &&
+        !rememberedProfileQuery.isError));
   // The shell's active profile: usage names come from it, and a consent
   // change collects for it.
   const profile = useProfileReadScope().destination;
-  const catalogNames = useUsageCatalogNames(profile);
+  const catalogNames = useUsageCatalogNames(profile, !isProfilePending);
   const page = useSettingsPage({ currentSlug: "provider-usage" });
   const envelope = query.data ?? null;
   const draftStore = useSettingsDraftStore<ProviderUsageSettingsConfig>(
@@ -105,6 +126,7 @@ export function useSettingsProviderUsagePage() {
     submittedDraft: ProviderUsageSettingsConfig,
     expectedRevision: string | undefined
   ) => {
+    if (isProfilePending) return;
     mutation.mutate(
       {
         body: withExpectedRevision({ config: submittedDraft }, expectedRevision),
@@ -116,8 +138,8 @@ export function useSettingsProviderUsagePage() {
             submittedDraft,
             result.revision,
             result.restart_required
-              ? "Saved · restart required to apply"
-              : "Saved · applied immediately"
+              ? m.settings_providers_saved_restart_required_to_apply({}, { locale })
+              : m.settings_providers_saved_applied_immediately({}, { locale })
           );
         },
       }
@@ -125,9 +147,10 @@ export function useSettingsProviderUsagePage() {
   };
 
   return {
-    // One loading area: the section and the provider list its rows come from arrive together, so
-    // the Providers group is never inserted into a page that has already rendered.
-    isLoading: query.isPending || providersQuery.isPending,
+    // One loading area: the section, the provider list its rows come from, and the active profile
+    // selection arrive together, so the Providers group is never inserted into a page that has
+    // already rendered and Save never submits against an unresolved fallback profile.
+    isLoading: query.isPending || providersQuery.isPending || isProfilePending,
     error: query.error,
     // Reported in the Providers section only: the collection and privacy controls stay usable, and
     // eligible aliases the config does not name would otherwise drop out silently.
@@ -154,7 +177,7 @@ export function useSettingsProviderUsagePage() {
     },
     handleReapply: () => {
       const clickedDraft = draftStore.readDirtyDraft();
-      if (draft === null || !isDirty || clickedDraft === null) return;
+      if (isProfilePending || draft === null || !isDirty || clickedDraft === null) return;
       const clickedVersion = draftStore.readDraftVersion();
       const fallbackRevision = staleErrorCurrentRevision(mutation.error);
       void query.refetch().then(result => {
@@ -171,7 +194,7 @@ export function useSettingsProviderUsagePage() {
     handleRetryProviders: () => void providersQuery.refetch(),
     handleSave: () => {
       const currentDraft = draftStore.readDraft();
-      if (currentDraft === null || !isDirty) return;
+      if (isProfilePending || currentDraft === null || !isDirty) return;
       submitSave(currentDraft, draftStore.readBaseRevision());
     },
   };

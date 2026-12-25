@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/marketplace"
 
 	"github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	registrypkg "github.com/compozy/compozy/internal/registry"
 
@@ -500,25 +501,25 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			name:        "list with the default profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_context=true&profile=default",
 		},
 		{
 			name:        "list with an explicit profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--profile", "work", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_context=true&profile=work",
 		},
 		{
 			name:        "list across profiles",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true",
+			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_context=true",
 		},
 		{
 			name:        "get with the default profile",
 			args:        []string{"terminal", "get", "--workspace", "workspace-a", "term-a", "-o", "json"},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_context=true&profile=default",
 		},
 		{
 			name: "get with an explicit profile",
@@ -534,7 +535,7 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				"json",
 			},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_context=true&profile=work",
 		},
 		{
 			name:        "journal with the default profile",
@@ -752,19 +753,43 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			},
 		},
 		{
+			name:   "Should open a terminal for the named session",
+			method: http.MethodPost, path: basePath,
+			query: "include_context=true&profile=work+profile&session_id=sess-child",
+			body:  `{"shell":"zsh"}`, status: http.StatusCreated,
+			response: string(mustJSON(t, contract.TerminalResponse{Terminal: contract.TerminalInfoPayload{
+				ID: terminalIDPayload,
+				Owner: &contract.TerminalOwnerPayload{
+					SessionID: "sess-child", HomeSessionID: "sess-root", OpenedBy: "human",
+				},
+			}})),
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				terminal, err := client.CreateTerminal(
+					ctx, workspaceID, " sess-child ", TerminalCreateRequest{Shell: "zsh"},
+				)
+				if err == nil && (terminal.Owner == nil || terminal.Owner.SessionID != "sess-child" ||
+					terminal.Owner.HomeSessionID != "sess-root") {
+					return fmt.Errorf("terminal owner = %#v, want sess-child under sess-root", terminal.Owner)
+				}
+				return err
+			},
+		},
+		{
 			name:   "Should encode terminal read scope and filters",
 			method: http.MethodGet, path: basePath + "/term%20%2Fa/read",
-			query:  "from=2&grep=fail+%2Fnow&max_bytes=2048&profile=work+profile&since_seq=9&to=4&view=lines",
+			query: "from=2&grep=fail+%2Fnow&include_context=true&max_bytes=2048&profile=work+profile" +
+				"&since_seq=9&to=4&view=lines",
 			status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalReadResponse{
 				Content: "screen", Seq: contract.TerminalSequence("9"), Truncated: true, Untrusted: true,
+				InputPending: true,
 			})),
 			invoke: func(ctx context.Context, client *daemonClient) error {
 				result, err := client.ReadTerminal(ctx, workspaceID, terminalID, TerminalReadOptions{
 					View: "lines", MaxBytes: 2048, SinceSeq: 9, FromLine: 2, ToLine: 4, Grep: "fail /now",
 				})
 				if err == nil && (result.Content != "screen" || result.Seq != 9 || !result.Truncated ||
-					result.Busy || !result.Untrusted) {
+					result.Busy || !result.Untrusted || !result.InputPending) {
 					return fmt.Errorf("read result = %#v, want complete screen response", result)
 				}
 				return err
@@ -781,13 +806,15 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		{
 			name:   "Should list scoped terminal input requests",
 			method: http.MethodGet, path: basePath + "/input-requests",
-			query: "profile=work+profile&terminal_id=term+%2Fa", status: http.StatusOK,
+			query: "include_context=true&profile=work+profile&terminal_id=term+%2Fa", status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalInputRequestsResponse{
 				Pending: []contract.TerminalPendingInputRequest{{
 					ID: requestID, TerminalID: terminalIDPayload, WorkspaceID: workspaceID,
 					ProfileID: "profile-a", ProfileName: profileName, Reason: "password",
 					PromptExcerpt: "Password:", Redacted: true, RequestedAt: requestedAt,
 					Requester: contract.TerminalInputActorPayload{Kind: "agent", ID: "agent-a"},
+					Source:    contract.TerminalInputSourceDetected, ExpiresAt: &resolvedAt,
+					SessionID: "sess-child", HomeSessionID: "sess-root",
 				}},
 				Resolved: []contract.TerminalResolvedInputRequest{{
 					ID: "resolved-a", TerminalID: terminalIDPayload, WorkspaceID: workspaceID,
@@ -806,6 +833,10 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 				)
 				if err == nil && (len(requests.Pending) != 1 || len(requests.Resolved) != 1 ||
 					requests.Pending[0].Requester.ID != "agent-a" ||
+					requests.Pending[0].Source != terminalpkg.InputSourceDetected ||
+					requests.Pending[0].ExpiresAt == nil || !requests.Pending[0].ExpiresAt.Equal(resolvedAt) ||
+					requests.Pending[0].SessionID != "sess-child" ||
+					requests.Pending[0].HomeSessionID != "sess-root" ||
 					requests.Resolved[0].Outcome != terminalpkg.InputResolutionOutcomeAnswered ||
 					requests.Resolved[0].Length != 4) {
 					return fmt.Errorf("input requests = %#v, want complete pending/resolved response", requests)
@@ -1008,6 +1039,7 @@ var errUnexpectedTerminalClientCall = errors.New("unexpected terminal client cal
 
 func (*terminalAgentCommandClient) CreateTerminal(
 	context.Context,
+	string,
 	string,
 	TerminalCreateRequest,
 ) (contract.TerminalInfoPayload, error) {
@@ -2671,8 +2703,17 @@ func newIntegrationHarness(t *testing.T) integrationHarness {
 		readDaemonInfo: compozydaemon.ReadInfo,
 		signalProcess:  runner.signalProcess,
 		processAlive:   runner.processAlive,
+		inspectProcess: func(pid int) (procutil.ScannedProcess, error) {
+			if !runner.processAlive(pid) {
+				return procutil.ScannedProcess{}, procutil.ErrProcessIdentityGone
+			}
+			return procutil.ScannedProcess{PID: pid, StartedAt: runner.startedAt}, nil
+		},
 		processMatchesStartTime: func(pid int, startedAt time.Time) bool {
 			return pid == runner.pid && startedAt.Equal(runner.startedAt)
+		},
+		processOwnsFileLock: func(pid int, path string) (bool, error) {
+			return path == homePaths.DaemonLock && runner.processAlive(pid), nil
 		},
 		getwd: func() (string, error) {
 			return workspace, nil
@@ -3158,6 +3199,21 @@ func (d *integrationDriver) Prompt(
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
 	ch := make(chan acp.AgentEvent, 4)
+	tool := acp.AgentEvent{
+		Type:       acp.EventTypeToolCall,
+		SessionID:  proc.SessionID,
+		TurnID:     req.TurnID,
+		Timestamp:  time.Now().UTC(),
+		ToolCallID: "cross-turn",
+	}
+	switch {
+	case strings.Contains(req.Message, "__tool_result__"):
+		ch <- tool
+		tool.Type = acp.EventTypeToolResult
+		ch <- tool
+	case strings.Contains(req.Message, "__tool_call__"):
+		ch <- tool.WithTool("Read", json.RawMessage(`{"path":"docs/guide.md"}`), false)
+	}
 	if strings.Contains(req.Message, "__advertise_compact__") {
 		ch <- acp.AgentEvent{Type: acp.EventTypeAvailableCommands, SessionID: proc.SessionID,
 			TurnID: req.TurnID, Timestamp: time.Now().UTC()}.WithAvailableCommands([]store.SessionAdvertisedCommand{{Name: "compact"}})
@@ -3525,7 +3581,8 @@ func TestSessionCompactIntegration(t *testing.T) {
 // Invariant: session origin stamping from the CLI is opt-in this release: only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
-// --in-reply-to without a calling session are refused. Owner: CLI integration (#760).
+// --in-reply-to without a calling session are refused. session new uses the same opt-in for the creator.
+// Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should stamp the calling session origin only when --from-session opts in", func(t *testing.T) {
@@ -3553,6 +3610,30 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 				return sender.AgentName
 			default:
 				return ""
+			}
+		}
+		// "auto" names the sender as the parent. The operator stays the creator without the flag and with "none".
+		for _, creation := range []struct {
+			args       []string
+			wantParent string
+		}{
+			{},
+			{args: []string{"--from-session", "none"}},
+			{args: []string{"--from-session", "auto"}, wantParent: sender.ID},
+		} {
+			args := append(
+				[]string{"session", "new", "--agent", "coder", "--cwd", h.workspace, "-o", "json"},
+				creation.args...)
+			var record SessionRecord
+			if err := json.Unmarshal([]byte(mustExecuteRoot(t, inside, args...)), &record); err != nil {
+				t.Fatalf("json.Unmarshal(session new inside the sender) error = %v", err)
+			}
+			parent := ""
+			if record.Lineage != nil {
+				parent = record.Lineage.ParentSessionID
+			}
+			if parent != creation.wantParent {
+				t.Fatalf("session new %v parent = %q, want %q", creation.args, parent, creation.wantParent)
 			}
 		}
 		prompt := func(deps commandDeps, message string, extra ...string) string {
@@ -3635,6 +3716,30 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 	})
 }
 
+func TestIntegrationHarnessDaemonStopWaitsForExit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should wait until the harness daemon exits regardless of test process age", func(t *testing.T) {
+		t.Parallel()
+
+		h := newIntegrationHarness(t)
+		// Simulate a test binary older than procutil's 2s start-time match tolerance.
+		h.runner.startedAt = time.Now().UTC().Add(10 * time.Second)
+		mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
+		waitForCondition(t, h.deps.startTimeout, func() bool {
+			_, err := os.Stat(h.homePaths.DaemonInfo)
+			return err == nil
+		})
+
+		mustExecuteRoot(t, h.deps, "daemon", "stop", "-o", "json")
+		if h.runner.processAlive(h.runner.pid) {
+			t.Fatalf("daemon stop returned while integration daemon was still running")
+		}
+		if _, err := os.Stat(h.homePaths.DaemonInfo); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("daemon info stat after daemon stop = %v, want not exist", err)
+		}
+	})
+}
+
 // cliIntegrationMCPAuthority decodes the stored lineage intent; this harness has no daemon resolver.
 type cliIntegrationMCPAuthority struct{ sessions *session.Manager }
 
@@ -3654,4 +3759,34 @@ func (r cliIntegrationMCPAuthority) EffectiveMCPAuthority(
 	policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
 	policy.MCPServers = store.BoundMCPServers(policy, nil)
 	return policy, nil
+}
+
+func TestSessionToolPageIntegration(t *testing.T) {
+	// Run sequentially so this harness does not stack another concurrent daemon onto -race peak memory.
+	h := newIntegrationHarness(t)
+	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
+	mustExecuteRoot(t, h.deps, "workspace", "add", h.workspace, "--name", "alpha", "-o", "json")
+	created := createIntegrationSession(t, h, "tool-page", "alpha")
+	answer := mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, "Say this.")
+	if !strings.Contains(answer, "Say this.") || strings.Contains(answer, "Prompt Events") {
+		t.Fatalf("session prompt answer = %q, want the text of the agent without an event table", answer)
+	}
+	for _, msg := range []string{"__tool_call__", "__tool_result__"} {
+		mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, msg, "-o", "json")
+	}
+	for _, args := range [][]string{
+		{"session", "events", created.ID, "--type", "tool_result", "--last", "1", "-o", "json"},
+		{"session", "history", created.ID, "--last", "1", "-o", "json"},
+	} {
+		output := mustExecuteRoot(t, h.deps, args...)
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, []byte(output)); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{`"canonical_tool_id":"Read"`, `"tool_target":"docs/guide.md"`, `"tool_outcome":"completed"`} {
+			if !strings.Contains(compact.String(), field) {
+				t.Fatalf("%v missing %s in %s", args, field, output)
+			}
+		}
+	}
 }

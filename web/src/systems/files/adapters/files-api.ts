@@ -1,4 +1,7 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import {
+  apiClient,
   apiClientFor,
   apiErrorCode,
   apiRequestFailed,
@@ -12,6 +15,8 @@ import { apiErrorDetails, remoteRejectionMessage } from "@/lib/remote-error-copy
 export type FileEntriesResponse = OperationResponse<"listSessionFileEntries", 200>;
 export type FileEntry = FileEntriesResponse["entries"][number];
 export type FileContentResponse = OperationResponse<"readSessionFileContent", 200>;
+/** A page URL for one HTML file; anyone who holds it can load the page until it expires. */
+export type FilePreviewGrant = OperationResponse<"createFilePreview", 200>["preview"];
 export type FileRootPayload = FileEntriesResponse["root"];
 export type FileFindResponse = OperationResponse<"findSessionFiles", 200>;
 export type FileFindMatch = FileFindResponse["results"][number];
@@ -60,7 +65,8 @@ function throwFilesError(response: Response, error: unknown, fallback: string): 
   const message = remoteRejectionMessage(
     code,
     defaultApiErrorMessage(fallback, response, error),
-    details
+    details,
+    getLocale()
   );
   throw new FilesApiError(message, response.status, code, details);
 }
@@ -72,7 +78,7 @@ export async function listFileEntries(
   options: { showIgnored: boolean; fresh?: boolean },
   signal?: AbortSignal
 ): Promise<FileEntriesResponse> {
-  const fallback = "Couldn't list files";
+  const fallback = m.files_couldnt_list_files({}, { locale: getLocale() });
   const query = { ...(path ? { path } : {}), show_ignored: options.showIgnored };
   // A refresh skips the daemon's short-lived status snapshot; expansions reuse it.
   const headers = options.fresh ? { "Cache-Control": "no-cache" } : undefined;
@@ -112,7 +118,7 @@ export async function readFileContent(
   options: { reveal: boolean },
   signal?: AbortSignal
 ): Promise<FileContentResponse> {
-  const fallback = "Couldn't read this file";
+  const fallback = m.files_couldnt_read_this_file({}, { locale: getLocale() });
   const query = { path, ...(options.reveal ? { reveal: true } : {}) };
   const client = apiClientFor(root.computerId);
   const result =
@@ -137,13 +143,48 @@ export async function readFileContent(
   return requireResponseData(result.data, result.response, fallback);
 }
 
+/**
+ * Creates or renews the page URL of one HTML file. Only the daemon on this computer serves
+ * preview pages, so the request never goes to a remote computer.
+ */
+export async function createFilePreview(
+  root: { workspaceId: string; worktreeId?: string },
+  path: string,
+  options: { allProfiles?: boolean } = {},
+  signal?: AbortSignal
+): Promise<FilePreviewGrant> {
+  const fallback = m.files_couldnt_load_the_preview({}, { locale: getLocale() });
+  const query = options.allProfiles ? { all_profiles: true } : {};
+  const result = root.worktreeId
+    ? await apiClient.POST(
+        "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews",
+        {
+          params: {
+            path: { workspace_id: root.workspaceId, worktree_id: root.worktreeId },
+            query,
+          },
+          body: { path },
+          signal,
+        }
+      )
+    : await apiClient.POST("/api/workspaces/{workspace_id}/files/previews", {
+        params: { path: { workspace_id: root.workspaceId }, query },
+        body: { path },
+        signal,
+      });
+  if (apiRequestFailed(result.response, result.error)) {
+    throwFilesError(result.response, result.error, fallback);
+  }
+  return requireResponseData(result.data, result.response, fallback).preview;
+}
+
 /** Ranks the root's paths by fuzzy name match on the daemon (ADR-005); `q` is never empty. */
 export async function findFiles(
   root: FilesRootRef,
   q: string,
   signal?: AbortSignal
 ): Promise<FileFindResponse> {
-  const fallback = "Couldn't search files";
+  const fallback = m.files_couldnt_search_files({}, { locale: getLocale() });
   const client = apiClientFor(root.computerId);
   const result =
     root.kind === "session"
@@ -173,7 +214,7 @@ export async function searchFileContents(
   params: FileSearchParams,
   signal?: AbortSignal
 ): Promise<FileSearchResponse> {
-  const fallback = "Couldn't search file contents";
+  const fallback = m.files_couldnt_search_file_contents({}, { locale: getLocale() });
   const query = {
     q: params.pattern,
     ...(params.regex ? { regex: true } : {}),

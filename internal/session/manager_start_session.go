@@ -21,7 +21,18 @@ func (s *sessionStartSpec) newStartingSession(
 		createdAt = now
 	}
 
-	return &Session{
+	var retry store.SessionEarlyStopRetry
+	if s.resumeMeta != nil {
+		retry = s.resumeMeta.EarlyStopRetry.Clone()
+	}
+	var generation int64
+	if s.sidePromotion != nil {
+		generation = s.sidePromotion.GenerationAtPromotion + 1
+		if s.resumeMeta != nil {
+			generation = max(generation, s.resumeMeta.RuntimeGeneration+1)
+		}
+	}
+	return &Session{RuntimeGeneration: generation,
 		InitiatorKind: s.initiatorKind, InitiatorID: s.initiatorID,
 		EffectiveWorkspaceAccess: s.effectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.effectiveSessionApproval,
@@ -43,6 +54,9 @@ func (s *sessionStartSpec) newStartingSession(
 		ACPSessionID:        s.acpSessionID,
 		acceptedRoute:       store.CloneSessionAcceptedRoute(s.acceptedRoute),
 		restartBoundary:     store.CloneSessionRestartCheckpoint(s.restartBoundary),
+		earlyStopRetry:      retry,
+		TranscriptEpoch:     s.transcriptEpoch,
+		sidePromotion:       s.sidePromotion.Clone(),
 		derivation:          store.CloneSessionDerivation(s.derivation),
 		importedContext:     store.CloneSessionImportedContext(s.importedContext),
 		pendingResumeReplay: s.resumeReplayBlock,

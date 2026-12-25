@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -49,6 +48,6 @@ func agentMemoryRoute(operation string) (string, string, error) {
 	case agentMemoryRollbackOperation:
 		return http.MethodPost, "/rollback", nil
 	default:
-		return "", "", errors.New("unknown agent memory operation")
+		return "", "", cliErrorf("unknown agent memory operation")
 	}
 }

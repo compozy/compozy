@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { primaryAgentFixture } from "@/systems/agent/testing";
 
+import { AgentDigestConflictError } from "../../adapters/agent-api";
+
 import type { AgentHeartbeatPayload, AgentSoulPayload } from "../../types";
 import {
   createAuthoredFileEditorLogic,
@@ -332,7 +334,7 @@ describe("agent editor store logic", () => {
       })
     ).toBe(false);
 
-    store.trigger.saveRequested({ name: agent.name, save, workspaceId: "ws-test" });
+    store.trigger.saveRequested({ locale: "en", name: agent.name, save, workspaceId: "ws-test" });
     snapshot = store.getSnapshot();
     const requestId = snapshot.context.requestId;
     expect(snapshot.context.draft?.mcpAdditions).toEqual([{ name: "team-docs", reference: true }]);
@@ -346,6 +348,7 @@ describe("agent editor store logic", () => {
     store.trigger.saveSucceeded({
       requestId: requestId - 1,
       agent: { ...agent, prompt: "local prompt" },
+      locale: "en",
     });
     snapshot = store.getSnapshot();
     expect(snapshot.context.phase).toBe("saving");
@@ -356,6 +359,7 @@ describe("agent editor store logic", () => {
         definition_digest: "saved-digest",
         mcp_servers: [{ name: "team-docs", reference: true }],
       },
+      locale: "en",
     });
     expect(store.getSnapshot().context.draft?.mcpAdditions).toBeUndefined();
   });
@@ -372,11 +376,13 @@ describe("agent editor store logic", () => {
     });
 
     store.trigger.draftPatched({ patch: { prompt: "local prompt" } });
-    expect(store.can.saveRequested({ name: agent.name, save, workspaceId: "ws-test" })).toBe(true);
+    expect(
+      store.can.saveRequested({ locale: "en", name: agent.name, save, workspaceId: "ws-test" })
+    ).toBe(true);
     expect(save).not.toHaveBeenCalled();
 
-    store.trigger.saveRequested({ name: agent.name, save, workspaceId: "ws-test" });
-    store.trigger.saveRequested({ name: agent.name, save, workspaceId: "ws-test" });
+    store.trigger.saveRequested({ locale: "en", name: agent.name, save, workspaceId: "ws-test" });
+    store.trigger.saveRequested({ locale: "en", name: agent.name, save, workspaceId: "ws-test" });
     expect(save).toHaveBeenCalledOnce();
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -388,10 +394,34 @@ describe("agent editor store logic", () => {
     await vi.waitFor(() => expect(store.getSnapshot().context.phase).toBe("ready"));
     expect(store.getSnapshot().context.draft?.prompt).toBe("local prompt");
 
-    store.trigger.reloadRequested({ reload });
-    store.trigger.reloadRequested({ reload });
+    store.trigger.reloadRequested({ locale: "en", reload });
+    store.trigger.reloadRequested({ locale: "en", reload });
     expect(reload).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(store.getSnapshot().context.phase).toBe("ready"));
     expect(store.getSnapshot().context.draft?.prompt).toBe("reloaded prompt");
+  });
+
+  it("Should report a save conflict in the language that is active when the user saves", async () => {
+    const agent = { ...primaryAgentFixture, origin: "workspace" as const };
+    const save = vi.fn().mockRejectedValue(new AgentDigestConflictError("digest mismatch"));
+    // One store stays mounted while the user switches from English to Portuguese.
+    const store = createAgentSettingsEditorLogic().createStore({
+      resourceKey: "ws-test:coder",
+      agent,
+    });
+
+    store.trigger.draftPatched({ patch: { prompt: "local prompt" } });
+    store.trigger.saveRequested({
+      locale: "pt-BR",
+      name: agent.name,
+      save,
+      workspaceId: "ws-test",
+    });
+
+    await vi.waitFor(() => expect(store.getSnapshot().context.phase).toBe("conflict"));
+    expect(store.getSnapshot().context).toMatchObject({
+      error:
+        "Este agente mudou em outro lugar. Recarregue a definição mais recente e tente editar de novo.",
+    });
   });
 });

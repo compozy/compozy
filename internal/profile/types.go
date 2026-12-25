@@ -74,6 +74,7 @@ type RemovalSummary struct {
 	AgentInstances, AgentMemoryFiles                                   int
 	Agents, Skills, Loops, MCPServers, ConfigKeys, CredentialOverrides int
 	DesktopPartitions                                                  int
+	SessionLabelGroups, SessionLabels, SessionLabelAssignments         int
 	PaletteUsage, PaletteQueryHits, PalettePins, TerminalApprovals     int
 	EventSummaries, ArchivedTaskRecords                                int
 }
@@ -138,10 +139,8 @@ type LifecycleOp struct{ ID, Kind, Profile, Status, Step, Error string }
 
 type SelectionLens string
 
-const (
-	SelectionLensWorkspace SelectionLens = "workspace"
-	SelectionLensGlobal    SelectionLens = "global"
-)
+// SelectionLensGlobal is the one remembered choice, which every workspace shares.
+const SelectionLensGlobal SelectionLens = "global"
 
 type Lens struct {
 	Kind        SelectionLens

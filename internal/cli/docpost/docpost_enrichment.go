@@ -157,7 +157,7 @@ func extractOutputExampleLine(body string) string {
 		if !inExamples || !inFence {
 			continue
 		}
-		if trimmed == "# Output example" {
+		if trimmed == "# Output example" || trimmed == "# Exemplo de saída" {
 			outputExample = true
 			continue
 		}

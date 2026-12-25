@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, TreeBranchNode } from "@compozy/ui";
 
 export interface SessionListBranchMoreProps {
@@ -23,6 +25,8 @@ export function SessionListBranchMore({
   disabled = false,
   testId,
 }: SessionListBranchMoreProps) {
+  const locale = useLocale();
+
   if (count <= 0 && !onShowLess) return null;
   return (
     <TreeBranchNode className="px-0.5 py-0.5">
@@ -34,7 +38,9 @@ export function SessionListBranchMore({
         onClick={count > 0 ? onShowMore : onShowLess}
         data-testid={testId}
       >
-        {count > 0 ? `Show ${count} more` : "Show less"}
+        {count > 0
+          ? m.session_sidebar_show_count_more({ count }, { locale })
+          : m.session_sidebar_show_less({}, { locale })}
       </Button>
     </TreeBranchNode>
   );

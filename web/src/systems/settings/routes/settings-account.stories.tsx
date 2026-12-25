@@ -84,6 +84,39 @@ export const Error: Story = {
   render: () => <StorybookWorkspaceSetup />,
 };
 
+/** The account is read and its device list is not: the section holds the place of a row. */
+export const DevicesLoading: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/settings/account"),
+    ...storybookMswParameters({
+      settings: [
+        http.get("/api/account/devices", async () => {
+          await delay("infinite");
+          return HttpResponse.json({ devices: [] });
+        }),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+/** The device read fails while Compozy Cloud answers, so the section offers its own retry. */
+export const DevicesError: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/settings/account"),
+    ...storybookMswParameters({
+      settings: [
+        http.get("/api/account/devices", () =>
+          HttpResponse.json({ error: "Failed to load devices" }, { status: 500 })
+        ),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
 export const CloudUnavailable: Story = {
   args: {},
   parameters: {

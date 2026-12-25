@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { getLocale } from "@compozy/i18n";
 import type {
   FileTreeBatchOperation,
   FileTreeRowDecoration,
@@ -41,6 +43,8 @@ interface DecorationPart {
 
 export type FileTreeDecorations = Readonly<Record<string, FileTreeDecoration>>;
 
+/** The one built-in set that Pierre colours by file type; `FileTypeIcon` draws from it too. */
+export const FILE_ICON_SET = "complete";
 export const TREE_SPINNER_ICON = "compozy-tree-spinner";
 /** The same arc without motion, for reduced-motion users. */
 export const TREE_SPINNER_STATIC_ICON = "compozy-tree-spinner-static";
@@ -72,20 +76,39 @@ export const TREE_SPRITE_SHEET = [
 ].join("");
 
 /**
- * Row layout fixes injected into the tree's shadow root (Pierre's `unsafeCSS` layer outranks its
+ * Row layout and ink injected into the tree's shadow root (Pierre's `unsafeCSS` layer outranks its
  * base layer). Pierre's decoration lane (`+N −M`, `C`, lock) has a zero basis and shrinks first,
  * so a long name squeezed the counts to a clipped tail (`·0 M`); it keeps its width now and the
  * name truncates instead. The indent never shrank, so a deep branched path in a narrow pane could
  * push the name out of the row; now the indent gives way (clipping its deepest guides) only once
  * the name is down to a couple of characters.
+ *
+ * Pierre inks a changed row's icon, name and letter in the status colour, so a tree with many
+ * changes reads as a warning. Here only the letter carries it: names keep the row's ink, a
+ * deleted name is struck through, and an ignored one is dim. Pierre also rings the row it calls
+ * focused, a clicked one included; the ring now shows for keyboard focus alone.
  */
 export const TREE_UNSAFE_CSS = [
   '[data-item-section="decoration"] { flex: 1 0 auto; }',
+  // The chevron guides the eye to a folder. It is quieter than the folder's name.
+  '[data-icon-name="file-tree-icon-chevron"] { width: 12px; height: 12px; color: var(--color-subtle); }',
+  // A lock or a link is a note: the size and weight of the status letter, in the letter's lane while
+  // the row has no letter. The conflict letter takes the same lane, at the weight of the others.
+  '[data-item-section="decoration"] svg { width: 12px; height: 12px; color: var(--color-subtle); }',
+  '[data-item-section="decoration"] > span[title] > span:last-child { flex: none; width: var(--trees-git-lane-width); margin-inline-start: var(--trees-item-row-gap); text-align: center; font-weight: var(--trees-font-weight-semibold); }',
+  '[data-item-section="decoration"]:has(svg, > span[title]):has(+ [data-item-section="git"]:empty) { margin-inline-end: calc(-1 * (var(--trees-git-lane-width) + var(--trees-item-row-gap))); }',
   // The name's huge shrink factor makes it take the whole shortfall until it hits its minimum,
   // so rows keep their true depth unless the name would otherwise vanish. (A sub-1 factor on
   // the indent instead would let flexbox absorb only that fraction of the shortfall.)
   '[data-item-section="spacing"] { min-width: 0; overflow: hidden; }',
   '[data-item-section="content"] { flex-shrink: 100000; min-width: 2em; }',
+  '[data-item-git-status] > [data-item-section="content"] { color: inherit; }',
+  '[data-item-git-status] > [data-item-section="icon"] { --trees-item-git-status-color: var(--trees-fg-muted); }',
+  '[data-item-git-status="ignored"] > [data-item-section="content"] { color: var(--trees-git-ignored-color); }',
+  // The name can sit in nested boxes that a text decoration does not reach by itself.
+  '[data-item-git-status="deleted"] > [data-item-section="content"], [data-item-git-status="deleted"] > [data-item-section="content"] * { text-decoration-line: line-through; }',
+  '[data-type="item"]:not(:focus-visible)::before { content: none; }',
+  '[data-type="item"][data-item-selected="true"] > [data-item-section="content"] { font-weight: var(--font-weight-medium); }',
 ].join("\n");
 
 const PIERRE_STATUS: Record<FileTreeStatus, GitStatus | null> = {
@@ -142,6 +165,21 @@ export function soleChildDirectories(added: readonly string[], paths: readonly s
     .sort((left, right) => depth(left) - depth(right));
 }
 
+/**
+ * Directories among `added` that `expanded` names, shallowest first, so a caller opens each
+ * parent before it checks the child.
+ */
+export function restoredDirectories(
+  added: readonly string[],
+  expanded: readonly string[] | undefined
+): string[] {
+  if (!expanded || expanded.length === 0) return [];
+  const wanted = new Set(expanded);
+  return added
+    .filter(path => isDirectoryPath(path) && wanted.has(path))
+    .sort((left, right) => depth(left) - depth(right));
+}
+
 function depth(path: string): number {
   let count = 0;
   for (const char of path) if (char === "/") count += 1;
@@ -186,8 +224,8 @@ export function toGitStatusEntries(decorations: FileTreeDecorations | undefined)
   return entries;
 }
 
-function formatCount(value: number): string {
-  return value.toLocaleString("en-US");
+function formatCount(value: number, locale = getLocale()): string {
+  return value.toLocaleString(locale);
 }
 
 /**
@@ -199,10 +237,14 @@ function formatCount(value: number): string {
 export function buildRowDecoration(
   decoration: FileTreeDecoration | undefined,
   loading: boolean,
-  reducedMotion = false
+  reducedMotion = false,
+  locale = getLocale()
 ): FileTreeRowDecoration | null {
   if (loading) {
-    return { icon: reducedMotion ? TREE_SPINNER_STATIC_ICON : TREE_SPINNER_ICON, title: "Loading" };
+    return {
+      icon: reducedMotion ? TREE_SPINNER_STATIC_ICON : TREE_SPINNER_ICON,
+      title: m.ui_content_loading_3({}, { locale }),
+    };
   }
   if (!decoration) return null;
 
@@ -210,24 +252,27 @@ export function buildRowDecoration(
   const hasCounts = decoration.additions !== undefined || decoration.deletions !== undefined;
   if (hasCounts) {
     parts.push({
-      text: `+${formatCount(decoration.additions ?? 0)}`,
+      text: `+${formatCount(decoration.additions ?? 0, locale)}`,
       color: "var(--color-success)",
     });
     parts.push({ text: " " });
     parts.push({
-      text: `−${formatCount(decoration.deletions ?? 0)}`,
+      text: `−${formatCount(decoration.deletions ?? 0, locale)}`,
       color: "var(--color-destructive)",
     });
   }
   if (decoration.status === "conflicted") {
-    if (parts.length > 0) parts.push({ text: " " });
-    parts.push({ text: "C", color: "var(--color-destructive)" });
+    // The letter's lane makes the gap, so this space collapses and only separates the text.
+    parts.push({ text: parts.length > 0 ? " C" : "C", color: "var(--color-destructive)" });
   }
   if (parts.length > 0) {
-    const title = decoration.status === "conflicted" ? "Conflicted" : undefined;
+    const title =
+      decoration.status === "conflicted" ? m.ui_content_conflicted({}, { locale }) : undefined;
     return { text: parts.map(part => part.text).join(""), parts, title };
   }
-  if (decoration.sensitive) return { icon: TREE_LOCK_ICON, title: "Sensitive file" };
-  if (decoration.symlink) return { icon: TREE_SYMLINK_ICON, title: "Symlink" };
+  if (decoration.sensitive)
+    return { icon: TREE_LOCK_ICON, title: m.ui_content_sensitive_file({}, { locale }) };
+  if (decoration.symlink)
+    return { icon: TREE_SYMLINK_ICON, title: m.ui_content_symlink({}, { locale }) };
   return null;
 }

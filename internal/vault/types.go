@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 const (
@@ -20,6 +22,8 @@ var (
 	ErrSecretNotFound = errors.New("vault: secret not found")
 	// ErrUnsupportedSecretRef reports that a launch binding uses an unsupported reference scheme.
 	ErrUnsupportedSecretRef = errors.New("vault: unsupported secret ref")
+	// ErrInternalEnvRef reports an env: reference to a variable that CompozyOS keeps for itself.
+	ErrInternalEnvRef = fmt.Errorf("%w: CompozyOS keeps this variable for itself", ErrUnsupportedSecretRef)
 	// ErrMissingSecret reports that a required env or secret reference resolved to no value.
 	ErrMissingSecret = errors.New("vault: secret value missing")
 )
@@ -28,17 +32,18 @@ var (
 var EnvNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var vaultRefPattern = regexp.MustCompile(
-	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability)/` +
+	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability|browser)/` +
 		`[a-z0-9][a-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$`,
 )
 
 var vaultRefPrefixPattern = regexp.MustCompile(
-	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability)/` +
+	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability|browser)/` +
 		`(?:[A-Za-z0-9][A-Za-z0-9_.-]*(?:/|$))*$`,
 )
 
 var supportedNamespaces = map[string]struct{}{
 	"automation":     {},
+	"browser":        {},
 	"extensions":     {},
 	"hooks":          {},
 	"mcp":            {},
@@ -108,8 +113,21 @@ func IsEnvRef(ref string) bool {
 	return strings.HasPrefix(NormalizeRef(ref), "env:")
 }
 
-// EnvNameFromRef returns the validated environment variable name in an env: ref.
+// EnvNameFromRef returns the environment variable that an env: ref reads. It refuses the variables that
+// CompozyOS keeps for itself. A configuration that names one still loads, so that one bad binding
+// cannot stop the daemon.
 func EnvNameFromRef(ref string) (string, error) {
+	envName, err := parseEnvRef(ref)
+	if err != nil {
+		return "", err
+	}
+	if redact.IsInternalName(envName) {
+		return "", fmt.Errorf("%w: %s", ErrInternalEnvRef, envName)
+	}
+	return envName, nil
+}
+
+func parseEnvRef(ref string) (string, error) {
 	normalized := NormalizeRef(ref)
 	envName, ok := strings.CutPrefix(normalized, "env:")
 	if !ok {
@@ -128,9 +146,9 @@ func ValidateSecretRef(ref string) error {
 	if !vaultRefPattern.MatchString(normalized) {
 		return fmt.Errorf(
 			"%w: use vault:<namespace>/<path> with providers, profiles, automation, mcp, hooks, extensions, sessions, "+
-				"or observability. "+
-				"Path segments must start with a letter or digit and contain only letters, digits, dots, underscores, or hyphens; "+
-				"keep the first path segment lowercase",
+				"observability, or browser. "+
+				"Path segments must start with a letter or digit and contain only letters, digits, dots, underscores, or hyphens. "+
+				"Use lowercase letters in the first path segment",
 			ErrUnsupportedSecretRef,
 		)
 	}
@@ -244,7 +262,7 @@ func ValidateRef(ref string) error {
 	normalized := NormalizeRef(ref)
 	switch {
 	case IsEnvRef(normalized):
-		_, err := EnvNameFromRef(normalized)
+		_, err := parseEnvRef(normalized)
 		return err
 	case IsSecretRef(normalized):
 		return ValidateSecretRef(normalized)
@@ -258,7 +276,7 @@ func ValidateRefNamespace(ref string, namespace string) error {
 	normalized := NormalizeRef(ref)
 	switch {
 	case IsEnvRef(normalized):
-		_, err := EnvNameFromRef(normalized)
+		_, err := parseEnvRef(normalized)
 		return err
 	case IsSecretRef(normalized):
 		return ValidateSecretRefNamespace(normalized, namespace)
@@ -277,6 +295,14 @@ func SecretLikeEnvName(name string) bool {
 	return slices.ContainsFunc(secretLikeEnvNeedles, func(needle string) bool {
 		return strings.Contains(normalized, needle)
 	})
+}
+
+// CredentialEnvName applies the shared classifier of secret names to a variable that is about to leave
+// the daemon. It is wider than SecretLikeEnvName, whose result decides whether a saved configuration
+// loads.
+func CredentialEnvName(name string) bool {
+	normalized := strings.ToUpper(strings.TrimSpace(name))
+	return !nonCredentialEnvName(normalized) && redact.IsSecretName(normalized)
 }
 
 func nonCredentialEnvName(name string) bool {

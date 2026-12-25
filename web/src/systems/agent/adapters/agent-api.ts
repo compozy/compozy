@@ -1,6 +1,9 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import {
   apiClient,
   apiClientFor,
+  apiErrorCode,
   apiErrorMessage,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -16,8 +19,12 @@ import type {
   CreateAgentParams,
   DeleteAgentResponse,
   DuplicateAgentParams,
+  SessionAgentChoices,
   UpdateAgentParams,
 } from "../types";
+
+/** The daemon's code for a request that the permissions of this device do not include. */
+export const REMOTE_SCOPE_DENIED_CODE = "remote_scope_denied";
 
 export async function fetchAgentCatalog(
   params: AgentCatalogFilter,
@@ -29,11 +36,19 @@ export async function fetchAgentCatalog(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage("Failed to fetch agent catalog", response, error),
+      defaultApiErrorMessage(
+        m.agent_failed_to_fetch_agent_catalog({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch agent catalog");
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_agent_catalog({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -50,11 +65,19 @@ export async function fetchAgentAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage("Failed to fetch agent catalog", response, error),
+      defaultApiErrorMessage(
+        m.agent_failed_to_fetch_agent_catalog({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch agent catalog");
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_agent_catalog({}, { locale: getLocale() })
+  );
 }
 
 export type AgentApiErrorKind = "digest_conflict" | "target_exists" | "generic";
@@ -116,6 +139,11 @@ function composeAgentApiErrorMessage(fallback: string, response: Response, error
   return `${fallback}: ${response.status}`;
 }
 
+/**
+ * The agents of one profile. A device without the settings permission may not read the definitions,
+ * so it gets the choices that a session needs. An older computer has no such read, so its refusal
+ * stands.
+ */
 export async function fetchAgents(
   workspace?: string | null,
   signal?: AbortSignal,
@@ -127,12 +155,79 @@ export async function fetchAgents(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw new AgentApiError(
-      defaultApiErrorMessage("Failed to fetch agents", response, error),
-      response.status
-    );
+    const refusal = agentListError(response, error);
+    if (apiErrorCode(error) !== REMOTE_SCOPE_DENIED_CODE) throw refusal;
+    try {
+      const choices = await fetchSessionAgentChoices(workspace, signal, profile, computerId);
+      return choices.agents.map(agentFromChoice);
+    } catch (choicesError) {
+      throw isAgentNotFound(choicesError) ? refusal : choicesError;
+    }
   }
-  return requireResponseData(data, response, "Failed to fetch agents").agents;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_agents({}, { locale: getLocale() })
+  ).agents;
+}
+
+/** The read of the agent switch: it needs only the permission to operate sessions. */
+export async function fetchSessionAgentChoices(
+  workspace?: string | null,
+  signal?: AbortSignal,
+  profile?: string,
+  computerId?: ComputerId
+): Promise<SessionAgentChoices> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/sessions/agent-choices",
+    {
+      params: { query: { ...agentWorkspaceQuery(workspace), ...(profile ? { profile } : {}) } },
+      signal,
+    }
+  );
+  if (apiRequestFailed(response, error)) throw agentListError(response, error);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_agents({}, { locale: getLocale() })
+  );
+}
+
+function agentListError(response: Response, error: unknown) {
+  return new AgentApiError(
+    defaultApiErrorMessage(
+      m.agent_failed_to_fetch_agents({}, { locale: getLocale() }),
+      response,
+      error
+    ),
+    response.status
+  );
+}
+
+/**
+ * A choice in the shape that the session screens read. The empty fields are the parts that the
+ * daemon keeps from this device: they are unknown here, not absent from the definition.
+ */
+function agentFromChoice({
+  appearance,
+  ...choice
+}: SessionAgentChoices["agents"][number]): AgentPayload {
+  const { provider, model, reasoning_effort, speed, fallback_chain } = choice;
+  return {
+    ...choice,
+    resolved_appearance: appearance,
+    effective_runtime: {
+      provider,
+      model,
+      reasoning_effort,
+      speed,
+      fallback_chain,
+      sources: { provider: "" },
+    },
+    prompt: "",
+    origin: "global",
+    definition_digest: "",
+  };
 }
 
 export async function fetchAgent(
@@ -150,14 +245,22 @@ export async function fetchAgent(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AgentApiError(`Agent not found: ${name}`, 404);
+      throw new AgentApiError(m.agent_agent_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch agent "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_failed_to_fetch_agent_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch agent "${name}"`).agent;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_agent_name({ name }, { locale: getLocale() })
+  ).agent;
 }
 
 export async function createAgent(
@@ -174,23 +277,33 @@ export async function createAgent(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentTargetExistsError(
-        defaultApiErrorMessage("Failed to create agent", response, error)
+        defaultApiErrorMessage(
+          m.agent_failed_to_create_agent({}, { locale: getLocale() }),
+          response,
+          error
+        )
       );
     }
-    const message = defaultApiErrorMessage("Failed to create agent", response, error);
+    const message = defaultApiErrorMessage(
+      m.agent_failed_to_create_agent({}, { locale: getLocale() }),
+      response,
+      error
+    );
     const missingDefault =
       response.status === 400 &&
       !params.agent.provider?.trim() &&
       message.includes("agent provider is required;");
     throw new AgentApiError(
-      missingDefault
-        ? "Couldn't create this agent. No default model is set. Choose a model and try again."
-        : message,
+      missingDefault ? m.agent_create_model_required({}, { locale: getLocale() }) : message,
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to create agent").agent;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_create_agent({}, { locale: getLocale() })
+  ).agent;
 }
 
 export async function updateAgent(
@@ -208,16 +321,28 @@ export async function updateAgent(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        composeAgentApiErrorMessage(`Failed to update agent "${name}"`, response, error)
+        composeAgentApiErrorMessage(
+          m.agent_failed_to_update_agent_name({ name }, { locale: getLocale() }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      composeAgentApiErrorMessage(`Failed to update agent "${name}"`, response, error),
+      composeAgentApiErrorMessage(
+        m.agent_failed_to_update_agent_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to update agent "${name}"`).agent;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_update_agent_name({ name }, { locale: getLocale() })
+  ).agent;
 }
 
 export async function deleteAgent(
@@ -236,15 +361,23 @@ export async function deleteAgent(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AgentApiError(`Agent not found: ${name}`, 404);
+      throw new AgentApiError(m.agent_agent_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to delete agent "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_failed_to_delete_agent_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to delete agent "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_delete_agent_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function duplicateAgent(
@@ -262,16 +395,37 @@ export async function duplicateAgent(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentTargetExistsError(
-        composeAgentApiErrorMessage(`Failed to duplicate agent "${sourceName}"`, response, error)
+        composeAgentApiErrorMessage(
+          m.agent_failed_to_duplicate_agent_source_name(
+            { source_name: sourceName },
+            { locale: getLocale() }
+          ),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      composeAgentApiErrorMessage(`Failed to duplicate agent "${sourceName}"`, response, error),
+      composeAgentApiErrorMessage(
+        m.agent_failed_to_duplicate_agent_source_name(
+          { source_name: sourceName },
+          { locale: getLocale() }
+        ),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to duplicate agent "${sourceName}"`).agent;
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_duplicate_agent_source_name(
+      { source_name: sourceName },
+      { locale: getLocale() }
+    )
+  ).agent;
 }
 
 export function agentWorkspaceQuery(workspace?: string | null): { workspace: string } | undefined {

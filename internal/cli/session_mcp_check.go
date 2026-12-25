@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -45,7 +44,7 @@ func newSessionMCPCheckCommand(deps commandDeps) *cobra.Command {
 				CheckSessionMCP(context.Context, string, string, string) (contract.SessionMCPResponse, error)
 			})
 			if !ok {
-				return errors.New("session MCP check client unavailable")
+				return cliErrorf("session MCP check client unavailable")
 			}
 			result, err := checker.CheckSessionMCP(cmd.Context(), args[0], args[1], owner)
 			if err != nil {

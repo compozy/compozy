@@ -52,7 +52,7 @@ type HostedProxyClient interface {
 // HostedProxyOptions configures one `compozy tool mcp` stdio proxy process.
 type HostedProxyOptions struct {
 	ToolListThreshold int
-	DeferBuiltins     bool
+	Catalog           bool
 	SessionID         string
 	Nonce             string
 	Stdin             io.Reader
@@ -64,6 +64,9 @@ type HostedProxyOptions struct {
 	DiscoveryRefreshTimeout time.Duration
 	// PendingDiscoveryTTL defaults to 30 s when nonpositive.
 	PendingDiscoveryTTL time.Duration
+
+	// TrimMemory runs once the proxy is idle after it applies or lists a projection. Nil disables it.
+	TrimMemory func()
 }
 
 // RunHostedProxy binds to the daemon and serves hosted Compozy tools over MCP stdio.
@@ -112,18 +115,19 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 
 	mcpServer := sdkmcp.NewServer(
 		&sdkmcp.Implementation{Name: HostedServerName, Version: version},
-		&sdkmcp.ServerOptions{
-			Capabilities: &sdkmcp.ServerCapabilities{Tools: &sdkmcp.ToolCapabilities{ListChanged: true}},
-		},
+		hostedServerOptions(opts.Catalog, bind.Tools),
 	)
 	defer hostedServerToolFingerprints.Delete(mcpServer)
 	catalog := newHostedProxyCatalog(opts)
+	defer catalog.memory.stop()
+	mcpServer.AddReceivingMiddleware(privateToolListCacheMiddleware())
 	mcpServer.AddReceivingMiddleware(catalog.middleware(client, bind.BindID))
 	mcpServer.AddReceivingMiddleware(catalog.callMiddleware(mcpServer, client, bind.BindID))
-	mcpServer.AddReceivingMiddleware(privateToolListCacheMiddleware())
 	mcpServer.AddReceivingMiddleware(hostedProviderProtocolVersionMiddleware())
 	catalog.apply(mcpServer, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})
-	budgeted := opts.ToolListThreshold > 0 || opts.DeferBuiltins
+	// The server owns its registered tools, so the process does not keep the decoded projection too.
+	bind.Tools, bind.Catalog = nil, tools.AdvertisedCatalog{}
+	budgeted := catalog.budgeted()
 	if budgeted {
 		stdout = hostedListOutput{Writer: stdout, catalog: catalog}
 	}
@@ -133,15 +137,13 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 	var streamWG sync.WaitGroup
 	streamWG.Go(func() { streamHostedProjectionCatalog(proxyCtx, client, mcpServer, bind, catalog) })
 
-	err = mcpServer.Run(
-		proxyCtx,
-		hostedProviderProtocolTransport{
-			Transport: hostedIdentityTransport{
-				Transport:  &sdkmcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{Writer: stdout}},
-				trackLists: budgeted,
-			},
-		},
-	)
+	transport := hostedIdentityTransport{
+		Transport:     &sdkmcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{Writer: stdout}},
+		trackLists:    budgeted,
+		subscriptions: catalog.subscriptions,
+		freshness:     catalog.freshness,
+	}
+	err = mcpServer.Run(proxyCtx, hostedProviderProtocolTransport{Transport: transport})
 	cancel()
 	streamWG.Wait()
 	return err
@@ -202,13 +204,14 @@ func applyHostedTools(
 	client HostedProxyClient,
 	bindID string,
 	views []tools.ToolView,
-) {
+) bool {
 	if mcpServer == nil {
-		return
+		return false
 	}
 	previous := hostedToolFingerprints(mcpServer)
 	next := reconcileHostedTools(mcpServer, client, bindID, previous, views)
 	setHostedToolFingerprints(mcpServer, next)
+	return hostedToolFingerprintsChanged(previous, next)
 }
 
 func reconcileHostedTools(
@@ -233,6 +236,9 @@ func reconcileHostedListing(
 		view := &listing.views[i]
 		id := view.Descriptor.ID
 		tool := hostedMCPTool(view.Descriptor)
+		if id == tools.ToolIDToolCall && listing.catalog {
+			tool.Meta["anthropic/alwaysLoad"] = true
+		}
 		if id == tools.ToolIDToolSearch {
 			tool.Description += listing.directory
 		}
@@ -256,10 +262,7 @@ func registerHostedTool(
 	registry hostedToolRegistry, client HostedProxyClient, bindID string,
 	descriptor tools.Descriptor, tool *sdkmcp.Tool, previousFingerprint string, discover hostedDiscovery,
 ) string {
-	requiresStructured := len(descriptor.OutputSchema) > 0
-	if contracts := descriptor.ResultViews(); contracts != nil {
-		requiresStructured = len(contracts.Compact.Schema) > 0
-	}
+	requiresStructured := descriptor.RequiresStructuredResult()
 	fingerprint := hostedToolFingerprint(tool, requiresStructured)
 	if fingerprint == "" || fingerprint != previousFingerprint {
 		registry.AddTool(tool, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
@@ -272,7 +275,11 @@ func registerHostedTool(
 func hostedMCPTool(descriptor tools.Descriptor) sdkmcp.Tool {
 	name := descriptor.ID.String()
 	readOnly := descriptor.ReadOnly
-	destructive := descriptor.Destructive
+	destructive := new(descriptor.Destructive)
+	if descriptor.ID == tools.ToolIDToolCall {
+		destructive = nil
+		readOnly = false
+	}
 	openWorld := descriptor.OpenWorld
 	var outputSchema any
 	if descriptor.Backend.Kind != tools.BackendNativeGo {
@@ -288,7 +295,7 @@ func hostedMCPTool(descriptor tools.Descriptor) sdkmcp.Tool {
 			Title:           descriptor.Presentation().DisplayTitle,
 			ReadOnlyHint:    readOnly,
 			IdempotentHint:  descriptor.ExecutionMetadata().Idempotent,
-			DestructiveHint: &destructive,
+			DestructiveHint: destructive,
 			OpenWorldHint:   &openWorld,
 		},
 		Meta: hostedToolMeta(descriptor),
@@ -355,6 +362,9 @@ func callHostedTool(
 			IsError:           true,
 		}, nil
 	}
+	if response.EffectiveToolID != "" {
+		requiresStructured = response.RequiresStructured
+	}
 	render := hostedToolResult
 	if requiresStructured {
 		render = hostedDeclaredToolResult
@@ -388,19 +398,6 @@ func hostedToolDescription(descriptor tools.Descriptor) string {
 	}
 
 	return strings.Join(sections, "\n\n")
-}
-
-func hostedToolMeta(descriptor tools.Descriptor) sdkmcp.Meta {
-	fields := map[string]any{
-		"anthropic/searchHint": hostedSearchHint(descriptor),
-	}
-	switch descriptor.ID {
-	// The wait path stays loaded so a monitor is never costlier than a shell loop.
-	case tools.ToolIDToolList, tools.ToolIDToolSearch, tools.ToolIDToolInfo,
-		tools.ToolIDTerminalExec, tools.ToolIDMonitorCreate:
-		fields["anthropic/alwaysLoad"] = true
-	}
-	return fields
 }
 
 func hostedSearchHint(descriptor tools.Descriptor) string {

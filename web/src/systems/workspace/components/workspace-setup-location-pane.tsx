@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import {
   DirectoryPickerInput,
   Field,
@@ -24,15 +26,17 @@ interface WorkspaceSetupLocationPaneProps {
  * the desktop shell offers one.
  */
 export function WorkspaceSetupLocationPane({ setup }: WorkspaceSetupLocationPaneProps) {
+  const locale = useLocale();
+
   const root = setup.rootField;
   return (
     <div className="flex min-h-0 flex-col gap-4">
-      <FormSection className="flex min-h-0 flex-col" title="Location">
+      <FormSection className="flex min-h-0 flex-col" title={m.workspace_location({}, { locale })}>
         <div className="flex min-h-0 flex-col gap-4">
           <Field data-invalid={root.status === "invalid" || undefined}>
             <FieldHeader>
               <FieldLabel htmlFor="workspace-setup-root">
-                Root directory
+                {m.workspace_root_directory({}, { locale })}
                 <RequiredMark />
               </FieldLabel>
             </FieldHeader>
@@ -55,22 +59,26 @@ export function WorkspaceSetupLocationPane({ setup }: WorkspaceSetupLocationPane
               </FieldError>
             ) : (
               <FieldDescription id="workspace-setup-root-hint">
-                Sessions read and write inside this folder — it cannot change later.
+                {m.workspace_sessions_read_and_write_inside_this_folder_it({}, { locale })}
               </FieldDescription>
             )}
           </Field>
 
           <Field>
             <FieldHeader>
-              <FieldLabel htmlFor="workspace-setup-name">Display name</FieldLabel>
-              <HelpTip label="About display name">Defaults to the folder name.</HelpTip>
+              <FieldLabel htmlFor="workspace-setup-name">
+                {m.workspace_display_name({}, { locale })}
+              </FieldLabel>
+              <HelpTip label={m.workspace_about_display_name({}, { locale })}>
+                {m.workspace_defaults_to_the_folder_name({}, { locale })}
+              </HelpTip>
             </FieldHeader>
             <Input
               data-testid="workspace-setup-name-input"
               disabled={setup.submissionMode !== null}
               id="workspace-setup-name"
               onChange={event => setup.setName(event.target.value)}
-              placeholder="Checkout platform"
+              placeholder={m.workspace_checkout_platform({}, { locale })}
               value={setup.draft.name}
             />
           </Field>

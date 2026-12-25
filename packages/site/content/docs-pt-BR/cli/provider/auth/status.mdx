@@ -1,0 +1,51 @@
+---
+title: "compozy provider auth status"
+description: "Mostrar o status da autenticação do provider"
+---
+
+## compozy provider auth status
+
+Mostrar o status da autenticação do provider
+
+### Sinopse
+
+Mostre o status de autenticação do provider. Para providers native_cli com comando de status de autenticação, o daemon local executa a verificação quando acessível. Assim, Configurações mostra o mesmo resultado. Caso contrário, a verificação ocorre neste processo. --local sempre usa este processo.
+
+```
+compozy provider auth status <provider> [flags]
+```
+
+### Opções
+
+```
+  -h, --help       ajuda para status
+      --local      Executar a verificação de status do provider neste processo da CLI mesmo com o daemon ativo
+      --no-probe   Não executar o comando de status do provider
+      --remote     Retornar os dados de verificação do daemon pelo destino configurado do cliente
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy provider auth status <provider> -o json
+```

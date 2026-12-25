@@ -164,6 +164,41 @@ func TestDecodePreservesMultiLineData(t *testing.T) {
 	})
 }
 
+func TestDecodeWithLimitAppliesTheLimitOfTheCaller(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		dataSize int
+		maxBytes int
+		wantErr  string
+	}{
+		{name: "Should deliver a line above the default limit", dataSize: maxLineBytes + 1, maxBytes: 2 * maxLineBytes},
+		{name: "Should name the limit that a line exceeds", dataSize: 256, maxBytes: 128, wantErr: "exceeds 128 bytes"},
+	}
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			delivered := 0
+			body := strings.NewReader("data: " + strings.Repeat("a", tt.dataSize) + "\n\n")
+			err := DecodeWithLimit(t.Context(), body, tt.maxBytes, func(event Event) error {
+				delivered = len(event.Data)
+				return nil
+			})
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || delivered != 0 {
+					t.Fatalf("DecodeWithLimit() = %d bytes, %v, want %q", delivered, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || delivered != tt.dataSize {
+				t.Fatalf("DecodeWithLimit() = %d bytes, %v, want %d bytes", delivered, err, tt.dataSize)
+			}
+		})
+	}
+}
+
 func TestDecodeRejectsOversizedPendingEvent(t *testing.T) {
 	t.Parallel()
 

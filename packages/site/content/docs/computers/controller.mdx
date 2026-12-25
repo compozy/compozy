@@ -19,6 +19,10 @@ The controller keeps the entry while the computer is offline. It prefers a direc
 
 If the hosted route fails its public TLS handshake and the controller has no working route, `compozy computer status <id> --json` can report `diagnosis.code` as `hosted_route_tls_failed`. Check the hosted route on the target with `compozy remote status --json`.
 
+When the controller has a tunnel to a computer, it checks the tunnel at regular intervals. One slow answer does not close the connection. The controller closes it after two missed checks in a row when the computer has another route, and after three when it has one route. After a loss, it tries to connect each second for 30 seconds, then less often, up to one time each minute. A new list of routes does not close a connection that works.
+
+A forwarded request returns `computer_offline` only when the controller has no open tunnel to the computer. If the tunnel stays open, the request returns `computer_response_timeout` when the computer does not answer in time. Other failures return `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the computer starts the agent.
+
 ## View sessions from linked computers
 
 List shows a section for each computer by default. Kanban shows a band for each computer.
@@ -38,7 +42,17 @@ See [View sessions by computer](/docs/sessions#view-sessions-by-computer) for th
 - Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and `local` is reserved. Run `compozy computer rename local "Studio"` to rename this computer.
 - Run `compozy computer remove devbox` to remove the entry and its routes from this controller. Add `--unlink` to unlink the computer from the account and free its slot. Agents already running there keep running.
 
-Use `--computer local` to target the local daemon. The `account`, `computer`, `daemon`, `install`, `remote`, `service`, `uninstall`, and `update` commands act on the local installation.
+Use `--computer local` to target the local daemon.
+
+Some commands use only the files and the installation of this computer. They refuse the name of another computer with `flag_not_applicable` and exit code 2:
+
+- `account`, `app`, `computer`, `daemon`, `install`, `remote`, `service`, `tasks-archive`, `uninstall`, and `update`.
+- `config`, except `config reload` and `config apply-history`.
+- `browser setup`, `provider auth login`, `provider inspect`, `skill create`, and `vault key`.
+- `extension init`, `extension build`, `extension dev`, `extension publish`, `extension reload`, and `extension validate`.
+- `completion`, `open`, `version`, and `whoami`.
+
+To change the configuration of another computer, run `compozy config` in a terminal on that computer.
 
 ## Place new sessions automatically
 
@@ -94,6 +108,8 @@ Use the same operator routes for files, Changes, worktrees, Loops, terminals, ex
 To inspect Loop executions on the target computer, query `GET /c/{computer_id}/api/loop-executions?all_workspaces=true` or `GET /c/{computer_id}/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`. Sending an `X-Compozy-Claim-Token` header returns `400 claim_token_not_remote`.
 
 The tunnel returns `404 route_not_remote` for account, computer registry, agent-kernel, and computer link and unlink routes. A second `/c/{computer_id}` prefix returns `403 remote_bridge_not_transitive`.
+
+A response from another computer cannot act as a page of the controller. The bridge removes cookie, redirect and cross-origin headers, and a browser opens a returned document without scripts. A redirect from the computer returns `computer_request_failed`. An upload can continue for as long as data arrives at least every 30 seconds.
 
 For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. Invoke a tool with that scope using `POST /c/{computer_id}/api/tools/{id}/invoke`. Use `workspace_id` to select a target workspace. A remote invocation that supplies `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `400 remote_caller_override_forbidden`.
 

@@ -34,7 +34,7 @@ The parser is strict. Unknown frontmatter fields fail loading.
 | `tools`            | string array                | empty                                                | Exact canonical ToolIDs or namespace-prefix wildcards.               | Additional agent tool allowlist grammar.                                  |
 | `toolsets`         | string array                | empty                                                | Canonical ToolsetIDs.                                                | Additional named tool bundles allowed for the agent.                      |
 | `deny_tools`       | string array                | empty                                                | Exact canonical ToolIDs or namespace-prefix wildcards.               | Tool denies that always narrow the agent grants.                          |
-| `permissions`      | string                      | `[permissions].mode`, default `approve-all`          | `deny-all`, `approve-reads`, `approve-all`                           | Agent-specific permission mode.                                           |
+| `permissions`      | string                      | `[permissions].mode`, default `approve-all`          | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all`  | Agent-specific permission mode.                                           |
 | `workspace_access` | string                      | absent                                               | absent or `unrestricted`                                             | Operator-only grant to reach every project, User, and profile.            |
 | `skills`           | object                      | empty                                                | Currently only `disabled` is accepted.                               | Agent-scoped logical skill tombstones and agent-local overlay policy.     |
 | `category_path`    | string array                | empty                                                | Non-empty path segments without `.`, `..`, `/`, or `\`.              | Display-only hierarchy used by CLI/API/Web views.                         |
@@ -78,7 +78,7 @@ does not merge lower-precedence definitions.
 
 `general` is the normal managed public agent created by installation and remains editable. Other
 authored agents may be selected through `[roles.<role>].agent` (such as `[roles.auto_title]`).
-The legacy `coordinator` role was retired in v0.9.0; existing `coordinator` sessions stay readable
+The legacy `coordinator` role was retired in v0.8.5; existing `coordinator` sessions stay readable
 and are not resumable.
 
 ## Parser Rules
@@ -245,13 +245,13 @@ Missing or unsupported live options fail loudly with `reasoning_option_missing` 
 
 ### `permissions`
 
-| Attribute    | Value                                                 |
-| ------------ | ----------------------------------------------------- |
-| Type         | string                                                |
-| Default      | `[permissions].mode`, which defaults to `approve-all` |
-| Required     | no                                                    |
-| Valid values | `deny-all`, `approve-reads`, `approve-all`            |
-| Description  | Overrides the global permission mode for this agent.  |
+| Attribute    | Value                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Type         | string                                                                                                                    |
+| Default      | `[permissions].mode`, which defaults to `approve-all`                                                                     |
+| Required     | no                                                                                                                        |
+| Valid values | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all`                                                       |
+| Description  | Overrides the global permission mode for this agent. See [Permission modes](/docs/sessions/permissions#permission-modes). |
 
 ### `workspace_access`
 
@@ -374,8 +374,8 @@ this agent.
 A hook `matcher` that still carries the retired `compaction_reason` or `compaction_strategy` key
 loads normally. CompozyOS ignores those two keys, leaves `AGENT.md` untouched, and logs one
 `agent.retired_entries_ignored` warning with the `agent` name and the ignored `entries` (for example
-`hooks[0].matcher.compaction_reason`). Any other invalid matcher field is still rejected. CompozyOS
-stops ignoring the two keys in v0.7.0, so remove them before then. See
+`hooks[0].matcher.compaction_reason`). Any other invalid matcher field is still rejected. A later
+release stops ignoring the two keys, so remove them. See
 [Hook declarations](/docs/hooks/declaration#matchers).
 
 ## Provider Examples
@@ -554,7 +554,7 @@ The current runtime diverges from the broader RFC 001 draft in these ways:
 | `categories`           | Ambiguous multi-tag grouping.         | Rejected.                                                                                                                 |
 
 RFC examples also use permission values such as `plan`. Current CompozyOS uses `deny-all`,
-`approve-reads`, and `approve-all`.
+`approve-reads`, `approve-edits`, `auto`, and `approve-all`.
 
 ## Common Errors
 
@@ -564,7 +564,7 @@ RFC examples also use permission values such as `plan`. Current CompozyOS uses `
 | `config: unterminated YAML frontmatter` | The opening delimiter has no closing delimiter.            | Close the frontmatter before the prompt body.                                 |
 | `unknown field`                         | A draft or misspelled frontmatter field is present.        | Remove it or move the setting to a supported config surface.                  |
 | `agent prompt is required`              | The body after frontmatter is empty.                       | Add the agent prompt.                                                         |
-| `agent.permissions must be one of ...`  | Unsupported permission value.                              | Use `deny-all`, `approve-reads`, or `approve-all`.                            |
+| `agent.permissions must be one of ...`  | Unsupported permission value.                              | Use `deny-all`, `approve-reads`, `approve-edits`, `auto`, or `approve-all`.   |
 | `workspace_access_operator_only`        | An agent tried to set or raise `workspace_access`.         | Set it yourself in the agent editor or the file.                              |
 | `workspace_access_untrusted_source`     | A marketplace or extension agent declared the field.       | The field is dropped. Author the agent in your own agents folder to grant it. |
 | `agent.category_path[...]`              | A category segment is blank, `.`, `..`, or contains slash. | Use an array of clean path segments, for example `["Marketing", "Sales"]`.    |

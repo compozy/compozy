@@ -10,6 +10,8 @@ import (
 	"github.com/compozy/compozy/internal/profiling"
 )
 
+const callScopeFieldProfileID = "profile_id"
+
 type dispatchTarget struct {
 	descriptor Descriptor
 	handle     Handle
@@ -26,7 +28,10 @@ func (r *RuntimeRegistry) dispatch(
 	ctx, _ = withCallScopeAccess(ctx)
 	handlerCtx := ctx
 	ctx = r.ReadContext(EnsureProjectionListings(ctx))
-	inputs, err := r.policyInputsFor(ctx, scope)
+	if r.useCachedMCPForDispatch(req.ToolID) {
+		ctx = WithCachedMCPProjection(ctx)
+	}
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
 	audit := &checkInDispatch{
 		recorder:   r.checkInRecorder,
 		policy:     inputs.CheckIn,
@@ -48,6 +53,12 @@ func (r *RuntimeRegistry) dispatch(
 		audit.denyReason = string(ReasonCheckInPolicyUnavailable)
 		return ToolResult{}, err
 	}
+	// Recheck explicit denies even if a client retained an older listing.
+	if req.RoutedBy == ToolIDToolCall &&
+		(matchesToolPattern(inputs.DenyTools, req.RoutedBy) || matchesToolPattern(inputs.Agent.DenyTools, req.RoutedBy)) {
+		return ToolResult{}, NewToolError(ErrorCodeDenied, req.RoutedBy,
+			"Tool policy denies this call.", ErrToolDenied, ReasonPolicyDenied)
+	}
 	started := time.Now().UTC()
 	// The record exists before normalization so a cross-workspace admission there marks it.
 	if err := contextErr(ctx, req.ToolID); err != nil {
@@ -64,8 +75,28 @@ func (r *RuntimeRegistry) dispatch(
 	if err != nil {
 		return ToolResult{}, err
 	}
+	return r.dispatchAdmitted(ctx, handlerCtx, scope, req, audit, started)
+}
+
+func (r *RuntimeRegistry) dispatchAdmitted(
+	ctx, handlerCtx context.Context,
+	scope Scope,
+	req CallRequest,
+	audit *checkInDispatch,
+	started time.Time,
+) (result ToolResult, callErr error) {
 	target, err := r.resolveDispatchTarget(ctx, scope, req)
 	target.audit = audit
+	if req.RoutedBy == ToolIDToolCall {
+		defer func() {
+			if callErr != nil {
+				callErr = routedFailure(callErr, target.descriptor)
+				return
+			}
+			result.EffectiveToolID = target.descriptor.ID
+			result.RequiresStructured = target.descriptor.RequiresStructuredResult()
+		}()
+	}
 	if target.descriptor.ID != "" {
 		audit.descriptor = target.descriptor
 		setCallSpanRisk(ctx, target.descriptor.Risk)
@@ -78,6 +109,9 @@ func (r *RuntimeRegistry) dispatch(
 			return ToolResult{}, normalizeToolError(req.ToolID, err)
 		}
 		return ToolResult{}, r.failDispatch(ctx, &target, req, started, err, ToolCallFailed)
+	}
+	if err := ProposalOperatorGuard(scope, req.ToolID); err != nil {
+		return ToolResult{}, r.failDispatch(ctx, &target, req, started, err, ToolCallDenied)
 	}
 	if err := r.prepareComputerDispatch(ctx, scope, &target, &req, started); err != nil {
 		return ToolResult{}, err
@@ -130,29 +164,9 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 		}
 		return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallFailed)
 	}
-	patchedReq, err := r.runPreCallHook(ctx, scope, target, req)
+	patchedReq, err := r.applyPreCallHook(ctx, scope, target, req, started)
 	if err != nil {
-		if target.audit != nil {
-			target.audit.denyReason = string(ReasonCheckInHookDenied)
-		}
-		return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallDenied)
-	}
-	patchedReq, err = r.bindCallInput(ctx, scope, target.descriptor, patchedReq)
-	if err != nil {
-		return ToolResult{}, r.failDispatch(
-			ctx,
-			target,
-			patchedReq,
-			started,
-			err,
-			callInputFailureEvent(err),
-		)
-	}
-	if err := validateCallInput(target.descriptor, patchedReq.Input); err != nil {
-		if target.audit != nil {
-			target.audit.denyReason = string(ReasonCheckInInputInvalid)
-		}
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
+		return ToolResult{}, err
 	}
 	if err := checkPinnedResultView(target.descriptor, patchedReq); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
@@ -165,7 +179,7 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 	}
 	// Hooks may change dry-run or checks-off into a mutating operation.
 	if target.evaluator != nil {
-		decision, err := target.evaluator.evaluateCallContext(ctx, target.descriptor, patchedReq.Input)
+		decision, err := target.evaluator.evaluateCallContext(ctx, scope, target.descriptor, patchedReq.Input)
 		if err != nil {
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}
@@ -178,6 +192,43 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 	}
 	return r.invokeDispatchTarget(ctx, handlerCtx, scope, patchedReq, target, started)
+}
+
+func (r *RuntimeRegistry) applyPreCallHook(
+	ctx context.Context,
+	scope Scope,
+	target *dispatchTarget,
+	req CallRequest,
+	started time.Time,
+) (CallRequest, error) {
+	if r.hooks == nil {
+		return req, nil
+	}
+	patchedReq, err := r.runPreCallHook(ctx, scope, target, req)
+	if err != nil {
+		if target.audit != nil {
+			target.audit.denyReason = string(ReasonCheckInHookDenied)
+		}
+		return CallRequest{}, r.failDispatch(ctx, target, req, started, err, ToolCallDenied)
+	}
+	patchedReq, err = r.bindCallInput(ctx, scope, target.descriptor, patchedReq)
+	if err != nil {
+		return CallRequest{}, r.failDispatch(
+			ctx,
+			target,
+			patchedReq,
+			started,
+			err,
+			callInputFailureEvent(err),
+		)
+	}
+	if err := validateCallInput(target.descriptor, patchedReq.Input); err != nil {
+		if target.audit != nil {
+			target.audit.denyReason = string(ReasonCheckInInputInvalid)
+		}
+		return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
+	}
+	return patchedReq, nil
 }
 
 func (r *RuntimeRegistry) invokeDispatchTarget(
@@ -226,7 +277,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 }
 
 func normalizeCallRequest(scope Scope, req CallRequest) (CallRequest, error) {
-	if err := bindCallScopeField(req.ToolID, "profile_id", scope.ProfileID, &req.ProfileID); err != nil {
+	if err := bindCallScopeField(req.ToolID, callScopeFieldProfileID, scope.ProfileID, &req.ProfileID); err != nil {
 		return CallRequest{}, err
 	}
 	if err := bindCallScopeField(req.ToolID, "session_id", scope.SessionID, &req.SessionID); err != nil {
@@ -300,7 +351,7 @@ func validateHookCallRequestIdentity(original CallRequest, patched CallRequest) 
 		{field: "tool_call_id", left: original.ToolCallID, right: patched.ToolCallID},
 		{field: "turn_id", left: original.TurnID, right: patched.TurnID},
 		{field: "run_id", left: original.RunID, right: patched.RunID},
-		{field: "profile_id", left: original.ProfileID, right: patched.ProfileID},
+		{field: callScopeFieldProfileID, left: original.ProfileID, right: patched.ProfileID},
 		{field: "session_id", left: original.SessionID, right: patched.SessionID},
 		{field: "workspace_id", left: original.WorkspaceID, right: patched.WorkspaceID},
 		{field: "agent_name", left: original.AgentName, right: patched.AgentName},

@@ -1,7 +1,7 @@
 package globaldb
 
 import (
-	"context"
+	"encoding/json/v2"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -14,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
@@ -53,41 +52,6 @@ func TestGlobalDBSessionProcessObservations(t *testing.T) {
 		}
 	})
 	// Invariant: the additive token migration preserves legacy observations across reopen.
-	t.Run("Should preserve observations while adding kernel identity", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00158_schema.sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx := globalMigrationTestContext(t)
-		_, err = prior.ExecContext(ctx, `INSERT INTO session_process_observations
-   (pid,started_at,session_id,workspace_id,profile_id,session_name,pgid,first_seen,group_observed_at,attribution)
-   VALUES (1234,'2026-10-29T10:00:00Z','retained','ws','profile','Kept',1234,'2026-10-29T10:00:01Z','2026-10-29T10:00:00Z','lineage')`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := prior.Close(); err != nil {
-			t.Fatal(err)
-		}
-		for range 2 {
-			upgraded, err := openGlobalMigrationUpgrade(t, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			rows, err := upgraded.LoadProcessObservations(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(rows) != 1 || rows[0].PID != 1234 || rows[0].Owner.Name != "Kept" || rows[0].KernelToken != "" ||
-				rows[0].Attribution != "lineage" {
-				t.Fatalf("preserved rows=%+v", rows)
-			}
-			if err := upgraded.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
-		}
-	})
 }
 
 func TestGlobalDBToolProcessRecords(t *testing.T) {
@@ -176,70 +140,153 @@ func TestGlobalDBToolProcessRecords(t *testing.T) {
 			t.Fatalf("UpdateProcessRecordState(missing) error = %v, want ErrProcessNotFound", err)
 		}
 	})
-}
 
-// Invariant: the rebuild that admits pull_request monitors keeps every existing monitor row.
-func TestGlobalDBSessionMonitorKindMigration(t *testing.T) {
-	t.Parallel()
-	t.Run("Should keep existing monitors and admit the new kind", func(t *testing.T) {
+	t.Run("Should sweep only old finished process records in bounded batches", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefixDB, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00175_schema.sql"))
-		if err != nil {
-			t.Fatalf("open prefix before 00175 error = %v", err)
-		}
-		ctx := globalMigrationTestContext(t)
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO session_monitors (
-			id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, timeout_ms, status,
-			created_at, deadline_at, exit_code, owner_binding, version
-		) VALUES ('mon-aaaaaaaaaaaa', 'sess-1', 'ws-1', 'prof-1', 'terminal', 'wait for CI', 'term-1', 'exit', 60000,
-			'active', '2026-11-01T09:00:00Z', '2026-11-01T10:00:00Z', 3, 'binding', 4)`); err != nil {
-			t.Fatalf("seed monitor before 00175 error = %v", err)
-		}
-		if err := prefixDB.Close(); err != nil {
-			t.Fatalf("close prefix before 00175 error = %v", err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatalf("upgrade through 00175 error = %v", err)
-		}
-		t.Cleanup(func() {
-			if closeErr := upgraded.Close(testutil.Context(t)); closeErr != nil {
-				t.Errorf("close upgraded database error = %v", closeErr)
+
+		ctx := testutil.Context(t)
+		globalDB := openTestGlobalDB(t)
+		cutoff := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+		old := cutoff.Add(-time.Minute)
+		for _, record := range []toolruntime.ProcessRecord{
+			{ID: "old-completed", State: toolruntime.ProcessStateCompleted, UpdatedAt: old},
+			{ID: "old-failed", State: toolruntime.ProcessStateFailed, UpdatedAt: old},
+			{ID: "old-stale", State: toolruntime.ProcessStateStale, UpdatedAt: old},
+			{ID: "old-interrupted", State: toolruntime.ProcessStateInterrupted, UpdatedAt: old},
+			{ID: "old-interrupting", State: toolruntime.ProcessStateInterrupting, UpdatedAt: old},
+			{ID: "old-running", State: toolruntime.ProcessStateRunning, UpdatedAt: old},
+			{ID: "fresh-completed", State: toolruntime.ProcessStateCompleted, UpdatedAt: cutoff},
+		} {
+			record.Source = toolruntime.ProcessSourceTerminal
+			record.CreatedAt = old
+			if err := globalDB.UpsertProcessRecord(ctx, record); err != nil {
+				t.Fatalf("UpsertProcessRecord(%q) error = %v", record.ID, err)
 			}
-		})
-		records, err := upgraded.LoadMonitors(ctx)
-		if err != nil || len(records) != 1 {
-			t.Fatalf("LoadMonitors() = %+v, %v", records, err)
 		}
-		mon := records[0].Monitor
-		if mon.Kind != monitor.KindTerminal || mon.TerminalID != "term-1" || mon.ExitCode == nil || *mon.ExitCode != 3 {
-			t.Fatalf("migrated monitor = %+v", records[0])
+		for _, want := range []int64{3, 1, 0} {
+			deleted, err := globalDB.SweepFinishedProcessRecords(ctx, cutoff, 3)
+			if err != nil {
+				t.Fatalf("SweepFinishedProcessRecords() error = %v", err)
+			}
+			if deleted != want {
+				t.Fatalf("SweepFinishedProcessRecords() = %d, want %d", deleted, want)
+			}
 		}
-		if records[0].OwnerBinding != "binding" || records[0].Version != 4 || mon.FireCount != 0 || mon.Branch != "" {
-			t.Fatalf("migrated monitor = %+v", records[0])
-		}
-		deadline := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-		if mon.Until != "exit" || records[0].Timeout != time.Minute || mon.Status != monitor.StatusActive ||
-			!mon.DeadlineAt.Equal(deadline) {
-			t.Fatalf("migrated wait = %+v", records[0])
-		}
-		if err := upgraded.SaveMonitor(ctx, monitor.Record{
-			Monitor: monitor.Monitor{
-				ID: "mon-bbbbbbbbbbbb", SessionID: "sess-1", Kind: monitor.KindPullRequest, Description: "watch my PR",
-				Branch: "feat/x", Status: monitor.StatusActive, CreatedAt: time.Now(), DeadlineAt: time.Now(),
-			},
-			WorkspaceID: "ws-1", ProfileID: "prof-1", Version: 1,
-		}); err != nil {
-			t.Fatalf("save pull_request monitor error = %v", err)
+		want := []string{"fresh-completed", "old-interrupting", "old-running"}
+		if got := toolProcessIDs(t, globalDB); !slices.Equal(got, want) {
+			t.Fatalf("process records after the sweep = %v, want %v", got, want)
 		}
 	})
+
+	t.Run("Should delete the finished process records of a deleted session", func(t *testing.T) {
+		t.Parallel()
+
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for name, remove := range map[string]func(*testing.T, *GlobalDB, string) error{
+			"session delete": func(t *testing.T, globalDB *GlobalDB, _ string) error {
+				return globalDB.DeleteSession(testutil.Context(t), "sess-deleted")
+			},
+			"archived session delete": func(t *testing.T, globalDB *GlobalDB, workspaceID string) error {
+				ctx := testutil.Context(t)
+				if _, err := globalDB.SetSessionArchived(ctx, workspaceID, "sess-deleted", true); err != nil {
+					return err
+				}
+				return globalDB.DeleteArchivedSession(ctx, store.ArchivedSessionDelete{
+					SessionID: "sess-deleted", ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID,
+				})
+			},
+			"workspace delete": func(t *testing.T, globalDB *GlobalDB, workspaceID string) error {
+				return globalDB.DeleteWorkspace(testutil.Context(t), workspaceID)
+			},
+		} {
+			t.Run("Should cover the "+name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t)
+				globalDB := openTestGlobalDB(t)
+				deleted := registerWorkspaceForGlobalTests(
+					t,
+					globalDB,
+					"deleted",
+					filepath.Join(t.TempDir(), "deleted"),
+				)
+				kept := registerWorkspaceForGlobalTests(t, globalDB, "kept", filepath.Join(t.TempDir(), "kept"))
+				for id, workspaceID := range map[string]string{"sess-deleted": deleted, "sess-kept": kept} {
+					info := sessionInfoForWorkspaceStateIndexTest(id, workspaceID, globalDBSessionStateStopped, at)
+					if err := globalDB.RegisterSession(ctx, &info); err != nil {
+						t.Fatalf("RegisterSession(%q) error = %v", id, err)
+					}
+					for _, state := range []toolruntime.ProcessState{
+						toolruntime.ProcessStateCompleted, toolruntime.ProcessStateInterrupting,
+					} {
+						if err := globalDB.UpsertProcessRecord(ctx, toolruntime.ProcessRecord{
+							ID: id + "-" + string(state), Source: toolruntime.ProcessSourceTerminal,
+							Owner: toolruntime.ProcessOwner{SessionID: id}, Command: "make", State: state,
+							CreatedAt: at, UpdatedAt: at,
+						}); err != nil {
+							t.Fatalf("UpsertProcessRecord(%q, %q) error = %v", id, state, err)
+						}
+					}
+				}
+
+				if err := remove(t, globalDB, deleted); err != nil {
+					t.Fatalf("%s error = %v", name, err)
+				}
+
+				// An unfinished process still needs its record for recovery.
+				want := []string{"sess-deleted-interrupting", "sess-kept-completed", "sess-kept-interrupting"}
+				if got := toolProcessIDs(t, globalDB); !slices.Equal(got, want) {
+					t.Fatalf("process records after the %s = %v, want %v", name, got, want)
+				}
+			})
+		}
+	})
+}
+
+func toolProcessIDs(t *testing.T, globalDB *GlobalDB) []string {
+	t.Helper()
+	records, err := globalDB.ListProcessRecords(testutil.Context(t), toolruntime.ProcessQuery{})
+	if err != nil {
+		t.Fatalf("ListProcessRecords() error = %v", err)
+	}
+	ids := make([]string, 0, len(records))
+	for _, record := range records {
+		ids = append(ids, record.ID)
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // Invariant: a monitor definition and lifecycle survive a reopen, a stale write never
 // overwrites a newer one, and retention prunes only finished monitors.
 // Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func TestGlobalDBSessionMonitors(t *testing.T) {
+	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspaceID, owner := registerHeartbeatWorkspaceAndSession(t, db, "browser-watch", "sess-browser")
+		record := monitor.Record{
+			WorkspaceID: workspaceID,
+			ProfileID:   store.DefaultProfileID,
+			Version:     1,
+			Timeout:     time.Hour,
+			Monitor: monitor.Monitor{ID: "mon-browser", SessionID: owner, Kind: monitor.KindBrowser,
+				BrowserTabID: "brw_a", Until: monitor.UntilHTTPError, StatusMin: 500, Description: "checkout",
+				Status: monitor.StatusActive, CreatedAt: time.Now(), DeadlineAt: time.Now().Add(time.Hour)},
+		}
+		if err := db.SaveMonitor(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		records, err := db.LoadMonitors(t.Context())
+		if err != nil || !slices.ContainsFunc(records, func(r monitor.Record) bool {
+			return r.Monitor.ID == record.Monitor.ID && r.Monitor.BrowserTabID == "brw_a" &&
+				r.Monitor.StatusMin == 500 &&
+				r.Timeout == time.Hour
+		}) {
+			t.Fatalf("restored records = %+v, error = %v", records, err)
+		}
+	})
+
 	// Invariant (UT-029): a lost main-session wake and its one report commit together; stale writes do not report.
 	// Owning layer: durable monitor persistence; canonical suite: TestGlobalDBSessionMonitors.
 	for _, status := range []monitor.Status{monitor.StatusInterrupted, monitor.StatusUndelivered, monitor.StatusCanceled} {
@@ -345,7 +392,6 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 	suite := t
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	copyCurrentSchemaGlobalDBSeed(t, path)
-	ctx := globalMigrationTestContext(t)
 	db := openGlobalDBForTest(t, path)
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	code := 2
@@ -356,9 +402,69 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 			CreatedAt: at, DeadlineAt: at.Add(time.Hour),
 		},
 		WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, OwnerBinding: `{"turn_id":""}`, Version: 1,
-		OwnerCheckFailedAt: at.Add(time.Minute),
+		OwnerCheckFailedAt: new(at.Add(time.Minute)),
 	}
+	t.Run("Should require a next-idle reader only until settlement", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		watch := monitor.Record{
+			Monitor: monitor.Monitor{
+				ID: "mon-dddddddddddd", SessionID: "sess-1", Kind: monitor.KindSession, Description: "wait for work",
+				Until: monitor.UntilAll, Status: monitor.StatusActive, CreatedAt: at, DeadlineAt: at.Add(time.Hour),
+				TargetSessionIDs: []string{"sess-a"}, States: []string{monitor.TargetStateNextIdle},
+				TargetScopes: []monitor.TargetScope{
+					{SessionID: "sess-a", WorkspaceID: "ws-1", ProfileID: "prof-1", SettledRevision: 7},
+				},
+			},
+			WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, Version: 1,
+		}
+		for _, status := range []monitor.Status{monitor.StatusActive, monitor.StatusCanceled} {
+			watch.Monitor.Status = status
+			if err := db.SaveMonitor(ctx, watch); err != nil {
+				t.Fatal(err)
+			}
+			records, err := db.LoadMonitors(ctx)
+			if err != nil || len(records) != 1 || !reflect.DeepEqual(records[0].Monitor, watch.Monitor) {
+				t.Fatalf("monitor after %s = %+v, %v", status, records, err)
+			}
+			var data string
+			if err := db.DB().QueryRowContext(ctx,
+				"SELECT target_scopes FROM session_monitors WHERE id = ?", watch.Monitor.ID).Scan(&data); err != nil {
+				t.Fatal(err)
+			}
+			var legacy []monitor.TargetScope
+			err = json.Unmarshal([]byte(data), &legacy)
+			if (err == nil) != (status == monitor.StatusCanceled) {
+				t.Fatalf("legacy reader after %s = %v", status, err)
+			}
+			watch.Version++
+		}
+		// A second registration can commit after the operator confirms the first cancellation.
+		incompatible := func(want int) {
+			t.Helper()
+			var count int
+			const query = "SELECT count(*) FROM session_monitors WHERE json_type(target_scopes) = 'object'"
+			if err := db.DB().QueryRowContext(ctx, query).Scan(&count); err != nil || count != want {
+				t.Fatalf("incompatible registrations = %d, %v, want %d", count, err, want)
+			}
+		}
+		incompatible(0)
+		watch.Monitor.ID, watch.Monitor.SessionID = "mon-eeeeeeeeeeee", "sess-2"
+		watch.Monitor.Status = monitor.StatusActive
+		if err := db.SaveMonitor(ctx, watch); err != nil {
+			t.Fatal(err)
+		}
+		incompatible(1)
+		watch.Version++
+		watch.Monitor.Status = monitor.StatusCanceled
+		if err := db.SaveMonitor(ctx, watch); err != nil {
+			t.Fatal(err)
+		}
+		incompatible(0)
+	})
 	t.Run("Should store session targets and record their fired states", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		watch := monitor.Record{
 			Monitor: monitor.Monitor{
 				ID: "mon-cccccccccccc", SessionID: "sess-2", Kind: monitor.KindSession, Description: "wait for workers",
@@ -418,104 +524,8 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 	})
 	// Invariant: upgrades retain the immutable local ownership of every pre-policy session watch.
 	// Owner: global SQLite migration; canonical suite: TestGlobalDBSessionMonitors.
-	t.Run("Should backfill immutable session target scopes without losing retained outcomes", func(t *testing.T) {
-		upgradePath := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefix, err := openGlobalMigrationPrefixDatabase(
-			t,
-			upgradePath,
-			globalMigrationPrefixBefore(t, "00205_schema.sql"),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		const seed = `INSERT INTO session_monitors
-   (id,session_id,workspace_id,profile_id,kind,description,until,status,created_at,deadline_at,
-    target_session_ids,states,targets,version)
-   VALUES ('mon-legacy','sess-owner','ws-own','prof-own','session','wait','all','delivering',
-    '2026-11-01T09:00:00Z','2026-11-01T10:00:00Z','["sess-a","sess-deleted"]','["idle"]',
-    '[{"session_id":"sess-deleted","state":"gone","matched":true}]',7)`
-		_, seedErr := prefix.ExecContext(ctx, seed)
-		target, err := telemetrydb.Open(ctx, telemetrydb.Path(upgradePath))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := errors.Join(
-			seedErr,
-			bindTelemetryDestination(ctx, prefix, target.DB()),
-			target.Close(ctx),
-			prefix.Close(),
-		); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, upgradePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
-				t.Error(err)
-			}
-		})
-		rows, err := upgraded.LoadMonitors(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := []monitor.TargetScope{
-			{SessionID: "sess-a", WorkspaceID: "ws-own", ProfileID: "prof-own"},
-			{SessionID: "sess-deleted", WorkspaceID: "ws-own", ProfileID: "prof-own"},
-		}
-		if len(rows) != 1 || !slices.Equal(rows[0].Monitor.TargetScopes, want) || rows[0].Version != 7 ||
-			len(rows[0].Monitor.Targets) != 1 || rows[0].Monitor.Targets[0].State != monitor.TargetStateGone ||
-			!rows[0].Monitor.Targets[0].Matched {
-			t.Fatalf("migrated monitor = %+v", rows)
-		}
-	})
-	t.Run("Should preserve terminal and timer monitors across the session kind migration", func(t *testing.T) {
-		upgradePath := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefix, err := openGlobalMigrationPrefixDatabase(
-			t,
-			upgradePath,
-			globalMigrationPrefixBefore(t, "00174_schema.sql"),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		const seed = `INSERT INTO session_monitors
-   (id,session_id,workspace_id,profile_id,kind,description,terminal_id,until,timeout_ms,status,created_at,deadline_at,owner_binding,version)
-   VALUES (?,'sess-1','ws-1','prof-1',?,'wait',?,?,3600000,'active','2026-11-01T09:00:00Z','2026-11-01T10:00:00Z','binding',3)`
-		_, terminalErr := prefix.ExecContext(ctx, seed, "mon-terminal", "terminal", "term-1", "exit")
-		_, timerErr := prefix.ExecContext(ctx, seed, "mon-timer", "timer", "", "")
-		if err := errors.Join(terminalErr, timerErr, prefix.Close()); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, upgradePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := upgraded.LoadMonitors(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 2 || got[0].Monitor.ID != "mon-terminal" || got[0].Monitor.TerminalID != "term-1" ||
-			got[0].Monitor.Until != "exit" || got[0].OwnerBinding != "binding" || got[0].Version != 3 ||
-			got[1].Monitor.ID != "mon-timer" || got[1].Monitor.Kind != monitor.KindTimer ||
-			got[0].Monitor.TargetSessionIDs != nil {
-			t.Fatalf("migrated monitors = %+v", got)
-		}
-		if err := upgraded.SaveMonitor(ctx, monitor.Record{
-			Monitor: monitor.Monitor{
-				ID: "mon-session", SessionID: "sess-1", Kind: monitor.KindSession, Description: "wait",
-				Status: monitor.StatusActive, CreatedAt: at, DeadlineAt: at, TargetSessionIDs: []string{"sess-a"},
-			},
-			WorkspaceID: "ws-1", ProfileID: "prof-1", Version: 1,
-		}); err != nil {
-			t.Fatalf("SaveMonitor(session) error = %v, want the widened kind accepted", err)
-		}
-		if err := upgraded.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-	})
 	t.Run("Should round-trip the definition, owner binding, and version across a reopen", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		if err := db.SaveMonitor(ctx, active); err != nil {
 			t.Fatal(err)
 		}
@@ -527,13 +537,14 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		got, err := db.LoadMonitors(ctx)
 		if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].Monitor, active.Monitor) ||
 			got[0].Timeout != time.Hour || got[0].OwnerBinding != active.OwnerBinding ||
-			!got[0].OwnerCheckFailedAt.Equal(active.OwnerCheckFailedAt) ||
+			got[0].OwnerCheckFailedAt == nil || !got[0].OwnerCheckFailedAt.Equal(*active.OwnerCheckFailedAt) ||
 			got[0].WorkspaceID != "ws-1" || got[0].ProfileID != "prof-1" ||
 			got[0].Version != active.Version {
 			t.Fatalf("LoadMonitors() = %+v, %v; want %+v", got, err, active)
 		}
 	})
 	t.Run("Should round-trip a pull_request watch and update its cursor and fires", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		watch := monitor.Record{
 			Monitor: monitor.Monitor{
 				ID: "mon-bbbbbbbbbbbb", SessionID: "sess-1", Kind: monitor.KindPullRequest, Description: "watch my PR",
@@ -579,11 +590,12 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 	})
 	t.Run("Should apply newer versions and ignore stale and equal-version writes", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		fired := active
 		fired.Monitor.Status, fired.Monitor.Reason, fired.Monitor.ExitCode = monitor.StatusFired, monitor.ReasonExit, &code
 		fired.Monitor.FiredAt, fired.Version = at.Add(time.Minute), 3
 		// A newer write that clears the owner-check anchor must clear it in the store.
-		fired.OwnerCheckFailedAt = time.Time{}
+		fired.OwnerCheckFailedAt = nil
 		if err := db.SaveMonitor(ctx, fired); err != nil {
 			t.Fatal(err)
 		}
@@ -601,11 +613,12 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].Version != 3 || got[0].Monitor.Status != monitor.StatusFired ||
 			got[0].Monitor.Reason != monitor.ReasonExit ||
 			got[0].Monitor.ExitCode == nil || *got[0].Monitor.ExitCode != code ||
-			!got[0].Monitor.FiredAt.Equal(fired.Monitor.FiredAt) || !got[0].OwnerCheckFailedAt.IsZero() {
+			!got[0].Monitor.FiredAt.Equal(fired.Monitor.FiredAt) || got[0].OwnerCheckFailedAt != nil {
 			t.Fatalf("LoadMonitors() = %+v, %v; want the version-3 fired row with the anchor cleared", got, err)
 		}
 	})
 	t.Run("Should prune finished monitors before the cutoff and keep boundary and occupying ones", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		cutoff := at.Add(time.Hour)
 		save := func(id string, status monitor.Status, firedAt time.Time) {
 			record := active

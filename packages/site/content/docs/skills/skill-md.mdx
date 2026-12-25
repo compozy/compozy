@@ -72,7 +72,7 @@ metadata:
   compozy:
     when:
       platforms: [darwin, linux]
-      requires_tools: [compozy__browser_screenshot]
+      requires_tools: [compozy__browser_save_screenshot]
       requires_capabilities: [browser.operate]
 ```
 
@@ -159,6 +159,11 @@ copy. A useful skill body usually includes:
 CompozyOS scans the body for critical prompt-injection, destructive command, and credential-extraction
 patterns. Critical findings block the skill from loading. Warning findings are logged but allowed.
 Content over 50,000 characters creates an info warning.
+
+A local skill can forbid an action by name. A rule such as "Never print secrets" or "Do not run
+`rm -rf`" is not a finding when the prohibition stands before the action in the same sentence or
+list item. Skills from the marketplace and from extensions do not get this exception. Each finding
+shows the matched text, and a load finding also shows its line in `SKILL.md`.
 
 ## Sidecar Files
 
@@ -303,15 +308,15 @@ remain available; the retired MCP allowlist cannot enable its embedded servers.
 
 ## Validation Failures
 
-| Failure                             | Cause                                                                              | Fix                                                           |
-| ----------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `missing YAML frontmatter`          | File does not start with `---`.                                                    | Add a frontmatter block.                                      |
-| `unterminated YAML frontmatter`     | Opening delimiter has no closing delimiter.                                        | Close frontmatter before the Markdown body.                   |
-| `skill name is required`            | `name` is missing or blank.                                                        | Add a non-empty `name`.                                       |
-| `metadata.compozy.when` parse error | `when` has an unknown key, non-array value, non-string item, or blank item.        | Use only the four documented gates with non-empty strings.    |
-| MCP server skipped                  | One `metadata.compozy.mcp_servers` entry is malformed or missing `name`/`command`. | Fix that entry or move the server into `mcp.json`.            |
-| Hook parse failure                  | A hook has an unknown field, invalid event, or missing command.                    | Use current dot-form hook events and supported hook fields.   |
-| Skill blocked                       | Verification found critical content or marketplace hash verification failed.       | Restore trusted skill content or update its owning extension. |
+| Failure                             | Cause                                                                              | Fix                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `missing YAML frontmatter`          | File does not start with `---`.                                                    | Add a frontmatter block.                                                                                                  |
+| `unterminated YAML frontmatter`     | Opening delimiter has no closing delimiter.                                        | Close frontmatter before the Markdown body.                                                                               |
+| `skill name is required`            | `name` is missing or blank.                                                        | Add a non-empty `name`.                                                                                                   |
+| `metadata.compozy.when` parse error | `when` has an unknown key, non-array value, non-string item, or blank item.        | Use only the four documented gates with non-empty strings.                                                                |
+| MCP server skipped                  | One `metadata.compozy.mcp_servers` entry is malformed or missing `name`/`command`. | Fix that entry or move the server into `mcp.json`.                                                                        |
+| Hook parse failure                  | A hook has an unknown field, invalid event, or missing command.                    | Use current dot-form hook events and supported hook fields.                                                               |
+| Skill blocked                       | Verification found critical content or marketplace hash verification failed.       | Change the text that the finding shows. After a hash failure, restore the installed files or update the owning extension. |
 
 ## Related Pages
 

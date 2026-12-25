@@ -43,6 +43,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 	if !s.reconciliationReady() {
 		return
 	}
+	s.drainReplyMarkers(ctx, "")
 	rows, err := s.store.ListReplyWatches(ctx, store.ReplyWatchFilter{})
 	if err != nil {
 		s.logError(ctx, err)

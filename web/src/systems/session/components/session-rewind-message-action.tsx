@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Pencil } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -8,6 +10,8 @@ import { useSessionRewindMessageAction } from "../hooks/use-session-rewind-messa
  * present in the daemon-owned transcript cache, never for an optimistic tail.
  */
 export function SessionRewindMessageAction() {
+  const locale = useLocale();
+
   const action = useSessionRewindMessageAction();
 
   if (!action.available) {
@@ -16,7 +20,7 @@ export function SessionRewindMessageAction() {
 
   return (
     <Button
-      aria-label="Edit message"
+      aria-label={m.session_dialogs_edit_message({}, { locale })}
       data-testid="user-message-rewind"
       disabled={action.busy}
       onClick={action.trigger}
@@ -25,7 +29,7 @@ export function SessionRewindMessageAction() {
       variant="quiet"
     >
       <Pencil aria-hidden="true" />
-      Edit message
+      {m.session_dialogs_edit_message({}, { locale })}
     </Button>
   );
 }

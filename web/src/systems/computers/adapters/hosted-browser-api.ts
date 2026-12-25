@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
 import type { components } from "@compozy/client";
 
 import {
@@ -44,9 +46,17 @@ export async function fetchHostedBrowserStatus(
 ): Promise<BrowserStatusPayload> {
   const { data, error, response } = await apiClient.GET("/remote/v1/browser/status", { signal });
   if (apiRequestFailed(response, error)) {
-    throwHostedBrowserError("Failed to read hosted computer status", response, error);
+    throwHostedBrowserError(
+      m.computers_failed_to_read_hosted_computer_status({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to read hosted computer status");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_read_hosted_computer_status({}, { locale: getLocale() })
+  );
 }
 
 /** Redeems the one-time browser sign-in code (`POST /remote/v1/browser/session`). */
@@ -60,9 +70,17 @@ export async function startHostedBrowserSession(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwHostedBrowserError("Failed to start browser session", response, error);
+    throwHostedBrowserError(
+      m.computers_failed_to_start_browser_session({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to start browser session");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_start_browser_session({}, { locale: getLocale() })
+  );
 }
 
 /** Ends the current browser session without revoking the device (`DELETE /remote/v1/browser/session`). */
@@ -72,7 +90,11 @@ export async function endHostedBrowserSession(signal?: AbortSignal): Promise<voi
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwHostedBrowserError("Failed to sign out browser session", response, error);
+    throwHostedBrowserError(
+      m.computers_failed_to_sign_out_browser_session({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -86,9 +108,17 @@ export async function fetchHostedBrowserApproval(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwHostedBrowserError("Failed to check device approval", response, error);
+    throwHostedBrowserError(
+      m.computers_failed_to_check_device_approval({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to check device approval");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_check_device_approval({}, { locale: getLocale() })
+  );
 }
 
 /** Lists other hosted computers on this account (`GET /remote/v1/browser/peers`). */
@@ -100,7 +130,15 @@ export async function fetchHostedBrowserPeers(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwHostedBrowserError("Failed to list hosted computers", response, error);
+    throwHostedBrowserError(
+      m.computers_failed_to_list_hosted_computers({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to list hosted computers");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_list_hosted_computers({}, { locale: getLocale() })
+  );
 }

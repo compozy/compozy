@@ -1,0 +1,38 @@
+# Deletes the account of ACCOUNT_EMAIL from the "Delete your account?" screen and waits for the
+# sign-in screen. The simulator must have Face ID enrolled. This cannot be undone.
+appId: ${MAESTRO_APP_ID}
+---
+- assertVisible: "Delete your account\\?"
+- tapOn: "Sign in with Google"
+- runFlow:
+    file: fixture-provider.yml
+    env:
+      FIXTURE_EMAIL: ${ACCOUNT_EMAIL}
+- extendedWaitUntil:
+    visible: "Confirm your email"
+    timeout: 45000
+
+# A different email stops the flow before the Face ID check.
+- tapOn: "Account email"
+- inputText: "other@example.com"
+- tapOn: "Delete account"
+- assertVisible: "That email doesn't match this account\\."
+- tapOn: "Account email"
+- eraseText: 60
+- inputText: ${ACCOUNT_EMAIL}
+- tapOn: "Delete account"
+
+# iOS asks one time for the Face ID permission.
+- tapOn:
+    text: "OK|Allow"
+    optional: true
+- runScript:
+    file: ../scripts/biometrics.js
+    env:
+      ACTION: match
+
+# The app shows this notice only after the cloud accepts the deletion.
+- extendedWaitUntil:
+    visible: "Your account is being deleted\\..*"
+    timeout: 45000
+- assertVisible: "Continue with Google"

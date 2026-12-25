@@ -62,8 +62,37 @@ func (s *LiveProviderSource) discoveryEnv(
 			return nil, fmt.Errorf("model catalog: apply pi discovery home policy for %q: %w", s.providerID, err)
 		}
 	}
+	if provider.VertexEnabled() {
+		env, err = s.vertexDiscoveryEnv(ctx, provider, scope, env, register...)
+		if err != nil {
+			return nil, err
+		}
+	} else if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret {
+		return env, nil
+	}
+	slots, err := s.profileCredentialSlots(ctx, provider, scope.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	for _, slot := range slots {
+		env, err = s.injectProviderSecret(ctx, env, slot, register...)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return env, nil
+}
+
+func (s *LiveProviderSource) vertexDiscoveryEnv(
+	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
+	scope CatalogExecutionContext,
+	env []string,
+	register ...func(string),
+) ([]string, error) {
 	env = providerenv.ApplyVertexEnv(s.providerID, provider, env)
 	if declarations := provider.VertexADCDeclarations(); len(declarations) > 0 {
+		var err error
 		profile := ""
 		for _, binding := range declarations {
 			if strings.HasPrefix(vault.NormalizeRef(binding.Ref), vault.ProfileSecretRefPrefix) {
@@ -89,20 +118,37 @@ func (s *LiveProviderSource) discoveryEnv(
 		env = providerenv.ProjectVertexADCSelectors(env, declarations, values)
 	}
 	env = providerenv.ApplyVertexADCEnv(ctx, provider, env, s.baseEnv, s.workingDir)
-	if provider.VertexEnabled() && provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
+	if provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
 		if path := firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS"); path != "" {
 			for _, registerValue := range register {
 				registerValue(path)
 			}
 		}
 	}
-	for _, slot := range provider.EffectiveLaunchCredentialSlots() {
-		env, err = s.injectProviderSecret(ctx, env, slot, register...)
-		if err != nil {
-			return nil, err
-		}
-	}
 	return env, nil
+}
+
+// profileCredentialSlots gives the credentials that the profile uses. A failure parks the source
+// until a preflight gives another result, so a removed profile causes no periodic discovery.
+func (s *LiveProviderSource) profileCredentialSlots(
+	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
+	profileID string,
+) ([]compozyconfig.ProviderCredentialSlot, error) {
+	if provider.VertexEnabled() {
+		return provider.EffectiveLaunchCredentialSlots(), nil
+	}
+	slots := provider.EffectiveCredentialSlots()
+	if s.credentialSlots == nil || len(slots) == 0 {
+		return slots, nil
+	}
+	resolved, err := s.credentialSlots.ResolveCredentialSlots(ctx, s.providerID, strings.TrimSpace(profileID), slots)
+	if err != nil {
+		return nil, permanentSourceFailure(
+			fmt.Errorf("model catalog: resolve profile credentials for %q: %w", s.providerID, err),
+		)
+	}
+	return resolved, nil
 }
 
 func (s *LiveProviderSource) injectProviderSecret(

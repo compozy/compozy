@@ -299,6 +299,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/quiet-check-ins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read quiet groups and failed sources across recorded check-ins */
+    get: operations["listAgentInstanceQuietCheckIns"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}": {
     parameters: {
       query?: never;
@@ -310,7 +327,7 @@ export interface paths {
     get: operations["getAgentInstance"];
     put?: never;
     post?: never;
-    /** Archive an agent instance */
+    /** Archive an agent instance and its main session */
     delete: operations["archiveAgentInstance"];
     options?: never;
     head?: never;
@@ -345,7 +362,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Check an agent instance */
+    /** Run a check, inspect gates or preview read-only tools */
     post: operations["checkAgentInstance"];
     delete?: never;
     options?: never;
@@ -438,6 +455,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/{id}/reports/{report_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dismiss an instance proposal */
+    post: operations["dismissAgentInstanceProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}/reports/{report_id}/pick": {
     parameters: {
       query?: never;
@@ -455,6 +489,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/{id}/reports/{report_id}/snooze": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Snooze an instance proposal until a future RFC3339 time within 90 days */
+    post: operations["snoozeAgentInstanceProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/reports/{report_id}/unsnooze": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Clear an instance proposal snooze */
+    post: operations["unsnoozeAgentInstanceProposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}/resume": {
     parameters: {
       query?: never;
@@ -466,6 +534,23 @@ export interface paths {
     put?: never;
     /** Resume an agent instance */
     post: operations["resumeAgentInstance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/unarchive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore an agent instance and its main session */
+    post: operations["unarchiveAgentInstance"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1410,6 +1495,505 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/browser-journal": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser journal list across all projects and User */
+    get: operations["browserJournalListAll"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-journal/facets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List journal facets across all projects and User */
+    get: operations["browserJournalFacetsAll"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-journal/recent-visits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List up to 32 recent visits */
+    get: operations["browserRecentVisitsForProfile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-profiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser profiles */
+    get: operations["browserProfilesForProfile"];
+    put?: never;
+    /** Browser profile create */
+    post: operations["browserProfileCreateForProfile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-profiles/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Browser profile delete */
+    delete: operations["browserProfileDeleteForProfile"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-profiles/{id}/clear": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser profile clear */
+    post: operations["browserProfileClearForProfile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-profiles/{id}/clear-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview a browser profile clear */
+    get: operations["browserProfileClearPreviewForProfile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-profiles/{id}/cookies/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. */
+    post: operations["browserProfileImportForProfile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-profiles/{id}/cookies/import-batch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. */
+    post: operations["browserCookieBatchForProfile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-servers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser servers across all projects and User */
+    get: operations["browserServersAll"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser-vault-policies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser vault policies */
+    get: operations["browserVaultPoliciesForProfile"];
+    /** Browser vault put */
+    put: operations["browserVaultPutForProfile"];
+    post?: never;
+    /** Browser vault delete */
+    delete: operations["browserVaultDeleteForProfile"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/desktop-relay": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser desktop relay */
+    get: operations["browserDesktopRelay"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/desktop-relay/ticket": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser relay ticket */
+    post: operations["browserRelayTicket"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/engine": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser status */
+    get: operations["browserStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/engine/install": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser install */
+    post: operations["browserInstall"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/import-sources": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser import sources (deprecated, remove in v0.10.0). Use /api/browser/logins. */
+    get: operations["browserImportSources"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the state of the imported logins. An agent reads only the coarse state. */
+    get: operations["browserLoginImportStatus"];
+    put?: never;
+    post?: never;
+    /** Remove the imported logins from CompozyOS. The source browser does not change. */
+    delete: operations["browserLoginImportRemove"];
+    options?: never;
+    head?: never;
+    /** Change the sync of the imported logins or dismiss the offer */
+    patch: operations["browserLoginImportUpdate"];
+    trace?: never;
+  };
+  "/api/browser/logins/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import logins from Chrome or Dia. Only an app window can start it. */
+    post: operations["browserLoginImportStart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins/operations/{operation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the result of an import. The daemon keeps results until it stops. */
+    get: operations["browserLoginImportOperation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins/sites": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the sites with logins in a Chrome or Dia profile */
+    get: operations["browserLoginImportSites"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins/source-profiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** List the Chrome or Dia profiles of this Mac */
+    post: operations["browserLoginImportSourceProfiles"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browsers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser list across all projects and User */
+    get: operations["browserListAll"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browsers/catalog-stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream browser catalog changes */
+    get: operations["browserCatalogStream"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Find cases by their signals and work */
+    get: operations["listCases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream case revision changes */
+    get: operations["streamCases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a case and its work history */
+    get: operations["getCase"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/attempts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read attempts of a case step */
+    get: operations["getCaseAttempts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read case events in time order */
+    get: operations["getCaseEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/outcome": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** State how a case ended */
+    post: operations["stateCaseOutcome"];
+    /** Withdraw the result that you stated */
+    delete: operations["withdrawCaseOutcome"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/cmd-palette/clients": {
     parameters: {
       query?: never;
@@ -2222,6 +2806,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/file-previews/{token}/{path}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Serve one file of an isolated HTML preview; HEAD is also accepted */
+    get: operations["readFilePreview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/fs/browse": {
     parameters: {
       query?: never;
@@ -2626,6 +3227,40 @@ export interface paths {
     put?: never;
     /** Dismiss an upgrade notice on this computer */
     post: operations["dismissMigrationNotice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/mobile/runtime-options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the providers and models a phone can select for a session */
+    get: operations["getMobileRuntimeOptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/mobile/session-options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the workspaces and agents a phone can pick for a new session */
+    get: operations["getMobileSessionOptions"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3232,6 +3867,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/providers/{provider_id}/adapter/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read the npm registry for a newer adapter release without an install */
+    post: operations["checkProviderAdapter"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/providers/{provider_id}/adapter/rollback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Use the previous adapter version for new sessions */
+    post: operations["rollbackProviderAdapter"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/providers/{provider_id}/adapter/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start an install of the newest adapter release for new sessions */
+    post: operations["updateProviderAdapter"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/providers/{provider_id}/auth/probe": {
     parameters: {
       query?: never;
@@ -3315,6 +4001,23 @@ export interface paths {
     post: operations["linkRemote"];
     /** Unlink this computer from the local daemon */
     delete: operations["unlinkRemote"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/push/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send a test notification to the phones of this account */
+    post: operations["testRemotePush"];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -3469,6 +4172,57 @@ export interface paths {
     put?: never;
     /** Resume scheduler dispatch and Loop execution claims */
     post: operations["resumeScheduler"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-components/image": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read a public HTTPS image for the local transcript */
+    post: operations["readComponentImage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-labels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read profile label definitions */
+    get: operations["listSessionLabels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-labels/edits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Edit profile label definitions */
+    post: operations["editSessionLabels"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3902,6 +4656,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/agent-choices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the agents a session can continue with and the main sessions of always-on agents */
+    get: operations["listSessionAgentChoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/archive-stopped": {
     parameters: {
       query?: never;
@@ -4016,6 +4787,74 @@ export interface paths {
     put?: never;
     /** Stop the selected profile's running cleanup; sessions already deleted stay deleted */
     post: operations["stopSessionHistoryCleanup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search sessions by title and by the text of their messages */
+    get: operations["searchSessions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/index": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the state of the text index of every session */
+    get: operations["getSessionSearchIndex"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/index/rebuild": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Delete the text index and build it again from the stored sessions */
+    post: operations["rebuildSessionSearchIndex"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the messages around one search match and a window of the matches of its session */
+    get: operations["previewSessionSearch"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4311,6 +5150,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output for a Global session */
+    get: operations["getGlobalSessionTrace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/transcript": {
     parameters: {
       query?: never;
@@ -4320,6 +5176,23 @@ export interface paths {
     };
     /** Get a bounded materialized transcript page for a Global session */
     get: operations["getGlobalSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/transcript/images/{digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one image of a tool output that a transcript page references for a Global session */
+    get: operations["readGlobalSessionTranscriptImage"];
     put?: never;
     post?: never;
     delete?: never;
@@ -4369,7 +5242,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Search retained transcript messages with bounded literal matches for a Global session */
+    /** Search retained transcript messages by literal text or by words for a Global session */
     get: operations["searchGlobalSessionTranscript"];
     put?: never;
     post?: never;
@@ -4780,6 +5653,24 @@ export interface paths {
     head?: never;
     /** Update profile-layerable persona defaults */
     patch: operations["updateSettingsPersona"];
+    trace?: never;
+  };
+  "/api/settings/provider-adapters": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the managed ACP adapter settings section */
+    get: operations["getSettingsProviderAdapters"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update the managed ACP adapter settings section */
+    patch: operations["updateSettingsProviderAdapters"];
     trace?: never;
   };
   "/api/settings/provider-usage": {
@@ -5887,6 +6778,811 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/browser-artifacts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser artifact */
+    get: operations["browserArtifact"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Close selected tabs */
+    post: operations["browserBulkClose"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-journal": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser journal list */
+    get: operations["browserJournalList"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-journal/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser journal export */
+    get: operations["browserJournalExport"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-journal/facets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List journal facets */
+    get: operations["browserJournalFacets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-journal/recent-visits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List up to 32 recent visits (deprecated, remove in v0.8.15) */
+    get: operations["browserRecentVisits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-login-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List pending sign-in requests */
+    get: operations["browserLoginList"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-profiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser profiles (deprecated, remove in v0.8.15) */
+    get: operations["browserProfiles"];
+    put?: never;
+    /** Browser profile create (deprecated, remove in v0.8.15) */
+    post: operations["browserProfileCreate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-profiles/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Browser profile delete (deprecated, remove in v0.8.15) */
+    delete: operations["browserProfileDelete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser profile clear (deprecated, remove in v0.8.15) */
+    post: operations["browserProfileClear"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview a browser profile clear (deprecated, remove in v0.8.15) */
+    get: operations["browserProfileClearPreview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. */
+    post: operations["browserCookieBatch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-profiles/{id}/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. */
+    post: operations["browserProfileImport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-reopen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reopen the last closed tab */
+    post: operations["browserReopenLatest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-servers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser servers */
+    get: operations["browserServers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-vault-policies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser vault policies (deprecated, remove in v0.8.15) */
+    get: operations["browserVaultPolicies"];
+    /** Browser vault put (deprecated, remove in v0.8.15) */
+    put: operations["browserVaultPut"];
+    post?: never;
+    /** Browser vault delete (deprecated, remove in v0.8.15) */
+    delete: operations["browserVaultDelete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser list */
+    get: operations["browserList"];
+    put?: never;
+    /** Browser open */
+    post: operations["browserOpen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser get */
+    get: operations["browserGet"];
+    put?: never;
+    post?: never;
+    /** Browser close */
+    delete: operations["browserClose"];
+    options?: never;
+    head?: never;
+    /** Update a tab */
+    patch: operations["browserUpdate"];
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/act": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser act */
+    post: operations["browserAct"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser annotation start */
+    post: operations["browserAnnotationStart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Browser annotation cancel */
+    delete: operations["browserAnnotationCancel"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/commit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser annotation commit */
+    post: operations["browserAnnotationCommit"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/style-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser style preview */
+    post: operations["browserStylePreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/attach-ticket": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser attach ticket */
+    post: operations["browserAttachTicket"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Trust the current browser certificate */
+    post: operations["browserTrustCertificate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/control": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser control */
+    post: operations["browserControl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List tab downloads */
+    get: operations["browserDownloads"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser download */
+    get: operations["browserDownload"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dismiss a download. This operation is idempotent. */
+    post: operations["browserDownloadDismiss"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/evaluate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser evaluate */
+    post: operations["browserEvaluate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/find": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Find text on the current page */
+    post: operations["browserFind"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser request login */
+    post: operations["browserRequestLogin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser login get */
+    get: operations["browserLoginGet"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/ack": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser login ack */
+    post: operations["browserLoginAck"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser login resolve */
+    post: operations["browserLoginResolve"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser logs */
+    get: operations["browserLogs"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/navigate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser navigate */
+    post: operations["browserNavigate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser pdf */
+    get: operations["browserPdf"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/pick": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser pick */
+    post: operations["browserPick"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/reopen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reopen a tab */
+    post: operations["browserReopen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/runtime": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser runtime */
+    post: operations["browserRuntime"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/screenshot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser save screenshot */
+    post: operations["browserSaveScreenshot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/snapshot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser snapshot */
+    post: operations["browserSnapshot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Browser stream */
+    get: operations["browserStream"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/uploads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser uploads */
+    post: operations["browserUploads"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/wait": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Browser wait */
+    post: operations["browserWait"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/checkpoints/recover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Acknowledge inspected records with the recovery token and report refs pending cleanup */
+    post: operations["recoverCheckoutRewind"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}": {
     parameters: {
       query?: never;
@@ -5949,6 +7645,23 @@ export interface paths {
     get: operations["findFiles"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/files/previews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create or renew the isolated preview of a project HTML file */
+    post: operations["createFilePreview"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6919,6 +8632,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List active user checkpoints from newest to oldest */
+    get: operations["listSessionCheckpoints"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications": {
     parameters: {
       query?: never;
@@ -6945,7 +8675,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Answer a live session clarification */
+    /** Answer or cancel a live session questionnaire */
     post: operations["answerSessionClarification"];
     delete?: never;
     options?: never;
@@ -6981,6 +8711,23 @@ export interface paths {
     get: operations["getSessionCommands"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Invoke one advertised agent command in a session */
+    post: operations["invokeSessionCommand"];
     delete?: never;
     options?: never;
     head?: never;
@@ -7275,6 +9022,41 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the stored outcome of one session interaction */
+    get: operations["getSessionInteraction"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/labels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read root assignments */
+    get: operations["getSessionLabels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Change root assignments */
+    patch: operations["updateSessionLabels"];
     trace?: never;
   };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/later": {
@@ -7638,6 +9420,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/promote": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Promote a side chat to an independent session */
+    post: operations["promoteSessionSide"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt": {
     parameters: {
       query?: never;
@@ -7785,8 +9584,25 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Rewind a conversation before one durable user message */
+    /** Rewind a conversation. File restore requires the preview digest and files:write. */
     post: operations["rewindSessionConversation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview discarded messages. Only the file plan and recovery details require files:read. */
+    post: operations["previewSessionRewind"];
     delete?: never;
     options?: never;
     head?: never;
@@ -7824,6 +9640,23 @@ export interface paths {
     /** Open a side chat without changing its source session */
     post: operations["openSessionSide"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete a side chat, its replaced predecessors and their delegated subagents */
+    delete: operations["deleteSessionSide"];
     options?: never;
     head?: never;
     patch?: never;
@@ -7999,6 +9832,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output */
+    get: operations["getSessionTrace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript": {
     parameters: {
       query?: never;
@@ -8008,6 +9858,23 @@ export interface paths {
     };
     /** Get a bounded materialized transcript page */
     get: operations["getSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one image of a tool output that a transcript page references */
+    get: operations["readSessionTranscriptImage"];
     put?: never;
     post?: never;
     delete?: never;
@@ -8057,7 +9924,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Search retained transcript messages with bounded literal matches */
+    /** Search retained transcript messages by literal text or by words */
     get: operations["searchSessionTranscript"];
     put?: never;
     post?: never;
@@ -8326,6 +10193,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/terminals/journal/{command_id}/output": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the sanitized output tail for one terminal command */
+    get: operations["getTerminalJournalOutput"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/terminals/recordings/{id}": {
     parameters: {
       query?: never;
@@ -8371,8 +10255,25 @@ export interface paths {
     get: operations["getTerminal"];
     put?: never;
     post?: never;
-    /** Terminate one terminal */
+    /** Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt. */
     delete: operations["deleteTerminal"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/terminals/{id}/activity": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read terminal activity and the revision for an idle-only close */
+    get: operations["getTerminalActivity"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -8911,6 +10812,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create or renew the isolated preview of a worktree HTML file */
+    post: operations["createWorktreeFilePreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/raw/{path}": {
     parameters: {
       query?: never;
@@ -9133,6 +11051,7 @@ export interface components {
     AccountDeleteResponse: {
       refund: string;
       state: string;
+      store_subscription_active?: string;
       subscription_cancelled: boolean;
     };
     AccountDevice: {
@@ -9141,7 +11060,9 @@ export interface components {
       kind: string;
       /** Format: date-time */
       last_seen_at: string;
+      model?: string;
       name: string;
+      platform?: string;
       this_device: boolean;
     };
     AccountDevicePatch: {
@@ -9238,6 +11159,7 @@ export interface components {
       /** Format: date-time */
       current_period_end: string | null;
       interval: string | null;
+      manage?: string;
       /** Format: date-time */
       refund_eligible_until: string | null;
       source: string;
@@ -9262,6 +11184,52 @@ export interface components {
     AcknowledgeAttentionRequest: {
       id?: string;
       snapshot: string;
+    };
+    ActRequest: {
+      action: string;
+      chooser_id?: string;
+      color_scheme?: string;
+      /** Format: double */
+      delta_x?: number | null;
+      /** Format: double */
+      delta_y?: number | null;
+      dialog?: components["schemas"]["DialogResponse"] | null;
+      key?: string;
+      modifiers?: string[];
+      paths?: string[];
+      ref?: string;
+      secret_ref?: string;
+      selector?: string;
+      source_ref?: string;
+      target_ref?: string;
+      text?: string | null;
+      timeout_ms?: number;
+      values?: string[];
+      viewport?: components["schemas"]["Viewport"] | null;
+      /** Format: double */
+      x?: number | null;
+      /** Format: double */
+      y?: number | null;
+      /** Format: double */
+      zoom?: number | null;
+    };
+    ActResult: {
+      action: string;
+      dialog_pending?: boolean;
+      /** Format: uint64 */
+      epoch: number;
+      error_code?: string;
+      human_action_required?: boolean;
+      /** @enum {string} */
+      leave?: "continued" | "repeat_action";
+      ok: boolean;
+      /** @enum {string} */
+      outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+      popup_tab_id?: string;
+      tab_id: string;
+      title: string;
+      url: string;
+      warning?: string;
     };
     Action: {
       app?: string;
@@ -9487,29 +11455,48 @@ export interface components {
       summary: string;
     };
     AgentInstanceCheckInPayload: {
+      called_model: boolean;
       /** Format: date-time */
       created_at: string;
       detail?: string;
+      evidence: string;
       id: string;
       occurrence_id: string;
       proposals: components["schemas"]["CheckInProposalSummary"];
+      quiet_reason: string;
+      read_evidence: components["schemas"]["ReadEvidence"][];
+      /** @enum {string} */
+      read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason: string;
       result: string;
+      sources: components["schemas"]["CheckInSource"][];
       tool_calls: components["schemas"]["CheckInToolCall"][];
       tools_status: string;
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
     AgentInstanceCheckInsResponse: {
       check_ins: components["schemas"]["AgentInstanceCheckInPayload"][];
       next_cursor: string;
     };
     AgentInstanceCheckRequest: {
-      dry_run: boolean;
+      dry_run?: boolean;
+      instruction?: string | null;
+      /**
+       * @description The default is run. Only read_preview accepts instruction and required_reads.
+       * @enum {string}
+       */
+      mode?: "run" | "dry_run" | "read_preview";
+      required_reads?: components["schemas"]["RequiredReadSpec"][];
     };
     AgentInstanceCheckResponse: {
+      cases?: components["schemas"]["SourceCase"][];
       digest: components["schemas"]["AgentInstanceCheckDigest"][];
       gate?: string;
       occurrence_id?: string;
+      preview?: boolean;
       sources?: components["schemas"]["SourceOutcome"][];
+      /** @enum {string} */
+      state?: "running";
     };
     AgentInstanceCreateRequest: {
       agent: string;
@@ -9534,6 +11521,9 @@ export interface components {
       /** Format: int64 */
       tokens: number;
     };
+    AgentInstanceDispositionResponse: {
+      disposition: components["schemas"]["AgentInstanceProposalDisposition"];
+    };
     AgentInstanceListResponse: {
       /** Format: int64 */
       active_count: number;
@@ -9549,10 +11539,19 @@ export interface components {
       kind: string;
     };
     AgentInstanceOccurrenceResponse: {
+      preview?: boolean;
+      preview_proposals: components["schemas"]["PreviewProposal"][];
+      preview_summary?: components["schemas"]["CheckSummary"] | null;
+      read_evidence: components["schemas"]["ReadEvidence"][];
+      /** @enum {string} */
+      read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason?: string;
       report_id?: string;
       result?: string;
-      state: string;
+      /** @enum {string} */
+      state: "running" | "finished";
+      tool_calls: components["schemas"]["CheckInToolCall"][];
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
     AgentInstancePayload: {
       activity: string;
@@ -9591,6 +11590,7 @@ export interface components {
       skill_auto_approve: boolean;
       sources: components["schemas"]["HeartbeatSourceStatus"][];
       state: string;
+      triage_remediation?: components["schemas"]["TriageRemediation"] | null;
       /** Format: int64 */
       unattended_turn_limit: number;
       /** Format: int64 */
@@ -9633,6 +11633,18 @@ export interface components {
       id: string;
       title: string;
     };
+    AgentInstanceProposalDisposition: {
+      actor: string;
+      instance_id: string;
+      proposal_index: number;
+      report_id: string;
+      /** Format: date-time */
+      snoozed_until?: string | null;
+      /** @enum {string} */
+      state: "dismissed" | "snoozed";
+      /** Format: date-time */
+      updated_at: string;
+    };
     AgentInstanceProposalSource: {
       event_id: string;
       item_key?: string;
@@ -9651,6 +11663,7 @@ export interface components {
       created_at: string;
       detail?: string;
       diagnostics?: string[];
+      dispositions: components["schemas"]["AgentInstanceProposalDisposition"][];
       expired_by?: string;
       id: string;
       kind: string;
@@ -9658,6 +11671,9 @@ export interface components {
       picks: components["schemas"]["Pick"][];
       picks_tracked: boolean;
       proposals?: components["schemas"]["AgentInstanceProposal"][];
+      read_evidence: components["schemas"]["ReadEvidence"][];
+      /** @enum {string} */
+      read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason?: string;
       resource?: string;
       session_id?: string;
@@ -9665,8 +11681,10 @@ export interface components {
       skill_review_id?: string;
       source?: components["schemas"]["AgentInstanceReportSource"] | null;
       state: string;
+      summary?: components["schemas"]["CheckSummary"] | null;
       tool?: string;
       tool_calls: components["schemas"]["CheckInToolSummary"];
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
     AgentInstanceReportSource: {
       event: string;
@@ -9688,6 +11706,13 @@ export interface components {
     AgentInstanceSeenResponse: {
       /** Format: date-time */
       last_seen_at: string;
+    };
+    AgentInstanceSnoozeRequest: {
+      proposal: number | null;
+      until: string;
+    };
+    AgentInstanceUnsnoozeResponse: {
+      cleared: boolean;
     };
     /** @description Set exactly one of checks_enabled, daily_budget, or skill_auto_approve. An empty daily_budget object removes both caps. Only an operator can turn skill_auto_approve on. */
     AgentInstanceUpdateRequest: {
@@ -9763,9 +11788,11 @@ export interface components {
       args?: string[];
       auth?: components["schemas"]["SettingsMCPAuthConfigPayload"] | null;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       reference?: boolean;
@@ -9781,6 +11808,7 @@ export interface components {
       secret_headers?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -9789,9 +11817,11 @@ export interface components {
       auth?: components["schemas"]["SettingsMCPAuthConfigViewPayload"] | null;
       broken_reference?: boolean;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       reference?: boolean;
@@ -9801,6 +11831,7 @@ export interface components {
       secret_headers?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -9881,6 +11912,7 @@ export interface components {
     };
     AgentNotifyRequest: {
       body?: string;
+      target_session_id?: string;
       title: string;
     };
     AgentNotifyResponse: {
@@ -9951,6 +11983,10 @@ export interface components {
       executable?: string;
       provider?: string;
       status: string;
+    };
+    AgentRef: {
+      label: string;
+      session_id: string;
     };
     AgentResponse: {
       agent: components["schemas"]["AgentPayload"];
@@ -10221,6 +12257,10 @@ export interface components {
     AgentSpawnResponse: {
       spawn: components["schemas"]["AgentSpawnPayload"];
     };
+    AgentUse: {
+      acting?: components["schemas"]["AgentRef"][];
+      waiting?: components["schemas"]["AgentRef"][];
+    };
     AgentWorkspacePayload: {
       id?: string;
       name?: string;
@@ -10228,6 +12268,16 @@ export interface components {
     };
     AgentsResponse: {
       agents: components["schemas"]["AgentPayload"][];
+    };
+    AnnotationMarks: unknown;
+    AnnotationRect: unknown;
+    AnnotationSession: {
+      annotation_session_id: string;
+      /** Format: uint64 */
+      document_seq: number;
+      /** Format: date-time */
+      expires_at: string;
+      tab_id: string;
     };
     AppTokenIssuedResponse: {
       app_token: components["schemas"]["AppTokenPayload"];
@@ -10319,9 +12369,11 @@ export interface components {
       ttl_seconds?: number;
     };
     AttentionNotificationPayload: {
+      action?: string;
       agent_name?: string;
       badge?: string;
       detail: string;
+      failure_streak?: number;
       finished: boolean;
       generation: number;
       id: string;
@@ -10333,8 +12385,10 @@ export interface components {
       node_id?: string;
       /** Format: date-time */
       occurred_at: string;
+      paused_job?: boolean;
       redacted: boolean;
       request_kind?: string;
+      resource?: string;
       run_id?: string;
       session_type?: string;
       source_id: string;
@@ -10386,7 +12440,9 @@ export interface components {
     AutomationLastRunPayload: {
       /** Format: date-time */
       ended_at?: string | null;
+      failure_streak?: number;
       id: string;
+      paused_job?: boolean;
       skip_reason?: string;
       /** Format: date-time */
       started_at?: string | null;
@@ -10504,14 +12560,130 @@ export interface components {
       tone: string;
       usage: components["schemas"]["RunUsage"];
     };
+    BrowserAnnotationElementDetail: {
+      outer_html?: string;
+      selector: string;
+      tag_name: string;
+      text?: string;
+    };
+    BrowserAnnotationStyleChange: {
+      after: string;
+      before: string;
+      property: string;
+      selector: string;
+    };
     BrowserApprovalStatus: {
       approval_id: string;
       /** Format: date-time */
       expires_at: string;
       state: string;
     };
+    BrowserCatalogPayload: {
+      catalog?: components["schemas"]["CatalogCursor"] | null;
+      /** Format: int64 */
+      expires_in_ms?: number;
+      home_session_id?: string | null;
+      kind?: string;
+      previous_home_session_id?: string | null;
+      profile_id?: string;
+      /** @enum {string} */
+      reason?:
+        | "closed_by_user"
+        | "closed_by_agent"
+        | "closed_by_page"
+        | "navigation_blocked"
+        | "idle"
+        | "loop_cancelled"
+        | "loop_ended"
+        | "profile_cleared"
+        | "runtime_switch"
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
+      tab_id?: string;
+      /** Format: int64 */
+      turn_age_ms?: number | null;
+      workspace_id?: string;
+    };
+    BrowserClearedProfile: {
+      affected_tabs?: number | null;
+      blockers?: string[];
+      cleared: boolean;
+      closed_tabs?: number | null;
+      deleted: boolean;
+      id: string;
+      partial?: boolean | null;
+    };
+    BrowserCreateProfileRequest: {
+      id: string;
+      name: string;
+    };
+    BrowserError: {
+      active_runtime?: string;
+      awake?: number | null;
+      cause?: string;
+      clear_result?: components["schemas"]["BrowserClearedProfile"] | null;
+      code: string;
+      cover?: components["schemas"]["TargetCover"] | null;
+      effect_may_have_committed?: boolean | null;
+      held_by?: string;
+      limit?: number;
+      message: string;
+      own_tab_ids?: string[];
+      phase?: string;
+      /** @enum {string} */
+      reason?:
+        | "closed_by_user"
+        | "closed_by_agent"
+        | "closed_by_page"
+        | "navigation_blocked"
+        | "idle"
+        | "loop_cancelled"
+        | "loop_ended"
+        | "profile_cleared"
+        | "runtime_switch"
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
+      release_after_seconds?: number;
+      remediation_command?: string;
+      retryable?: boolean | null;
+      scope?: string;
+    };
+    BrowserImportResult: {
+      /** Format: date-time */
+      expires_at?: string | null;
+      import_consent_id?: string;
+      imported_count?: number | null;
+      skipped_count?: number | null;
+      skipped_hosts?: string[];
+    };
+    BrowserImportSources: {
+      sources: components["schemas"]["Source"][];
+    };
+    BrowserInstallingResponse: {
+      code: string;
+      status: components["schemas"]["StatusResult"];
+    };
+    BrowserOK: {
+      ok: boolean;
+    };
     BrowserPeersResponse: {
       peers: components["schemas"]["HostedPeer"][];
+    };
+    BrowserProfileSummary: {
+      cookie_count: number;
+      id: string;
+      kind: string;
+      name: string;
+    };
+    BrowserProfilesResult: {
+      profiles: components["schemas"]["BrowserProfileSummary"][];
+    };
+    BrowserServersResult: {
+      next_cursor?: string;
+      servers: components["schemas"]["DevServerInfo"][];
+      total?: number;
     };
     BrowserSessionRequest: {
       code: string;
@@ -10534,6 +12706,20 @@ export interface components {
       expires_at: string;
       ticket: string;
     };
+    BrowserSwitchRuntimeResult: {
+      control: components["schemas"]["ControlState"];
+      migrated_tabs: string[];
+      runtime: string;
+      tab_id: string;
+      warnings: string[];
+    };
+    BrowserVaultDeleted: {
+      deleted: boolean;
+      ref: string;
+    };
+    BrowserVaultPolicies: {
+      policies: components["schemas"]["VaultBrowserPolicy"][];
+    };
     Budget: {
       /** @enum {string} */
       on_exceeded?: "halt" | "escalate";
@@ -10541,6 +12727,17 @@ export interface components {
       tokens: number;
       /** Format: int32 */
       wall_clock_sec: number;
+    };
+    BulkCloseRequest: {
+      group?: string;
+      mine?: boolean;
+      session_id?: string | null;
+      tab_ids?: string[];
+      tabs?: components["schemas"]["TabLife"][];
+    };
+    BulkCloseResult: {
+      closed: string[];
+      failed: components["schemas"]["CloseFailure"][];
     };
     BusyInputState: {
       default_mode: string;
@@ -10560,10 +12757,369 @@ export interface components {
     CancelWorktreeExitActionRequest: {
       op_id: string;
     };
+    Case: {
+      batch?: components["schemas"]["CaseBatch"] | null;
+      case_key: string;
+      closed_at?: string;
+      counts: components["schemas"]["CaseCounts"];
+      current_step_id?: string;
+      events: components["schemas"]["CaseEvent"][];
+      gaps: components["schemas"]["CaseGap"][];
+      graph: components["schemas"]["CaseGraph"];
+      id: string;
+      idle?: components["schemas"]["CaseIdleStretch"][];
+      key_evidence: string;
+      last_agent?: components["schemas"]["CaseAgentRef"] | null;
+      links: components["schemas"]["CaseLink"][];
+      main_path: string[];
+      matched_signal?: components["schemas"]["CaseMatchedSignal"] | null;
+      needs_operator: boolean;
+      opened_at: string;
+      origin: components["schemas"]["CaseOrigin"];
+      other_outcomes?: components["schemas"]["CaseOutcome"][];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_kind: string;
+      periods?: components["schemas"]["CasePeriod"][];
+      profile_color?: string;
+      profile_emoji?: string;
+      profile_icon?: string;
+      profile_id?: string;
+      profile_name?: string;
+      seen_again?: components["schemas"]["CaseSeenAgain"] | null;
+      session_attempt_id?: string;
+      signals_total?: number;
+      state: string;
+      steps: components["schemas"]["CaseStep"][];
+      title: string;
+      updated_at: string;
+      worked: boolean;
+      workspace_ids: string[];
+    };
+    CaseAgentRef: {
+      agent_name: string;
+      role?: string;
+    };
+    CaseArtifact: {
+      ref: string;
+      state: string;
+    };
+    CaseAttempt: {
+      asked?: string;
+      ended_at?: string;
+      error?: components["schemas"]["CaseAttemptError"] | null;
+      id: string;
+      idempotency_key?: string;
+      native_subagents?: number;
+      relation?: components["schemas"]["CaseRelation"] | null;
+      returned?: string;
+      session: components["schemas"]["CaseSessionRef"] | null;
+      shared_with_case_ids?: string[];
+      signal_evidence?: string;
+      signal_keys?: string[];
+      started_at?: string;
+      stated?: components["schemas"]["CaseStated"] | null;
+      status: string;
+      step_id: string;
+      title: string;
+      truncated?: boolean;
+      turn_id?: string;
+      waiting_for?: components["schemas"]["CaseWaitingFor"] | null;
+      waiting_on?: string;
+    };
+    CaseAttemptError: {
+      code?: string;
+      detail: string;
+    };
+    CaseAttemptsPage: {
+      attempts: components["schemas"]["CaseAttempt"][];
+      next_cursor: string;
+      total: number;
+    };
+    CaseBatch: {
+      cases: components["schemas"]["CaseBatchCase"][];
+      signal_count: number;
+    };
+    CaseBatchCase: {
+      case_id: string;
+      state: string;
+      title: string;
+    };
+    CaseChange: {
+      case_id: string;
+      /** Format: int64 */
+      revision: number;
+    };
+    CaseCounts: {
+      again: number;
+      attempts: number;
+      failures: number;
+      gaps: number;
+      retries: number;
+      sessions: number;
+      stalls: number;
+      waiting_operator: number;
+    };
+    CaseEvent: {
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      id: string;
+      kind: string;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      signal_key?: string;
+      stated_by?: string;
+      step_id?: string;
+      summary?: string;
+    };
+    CaseEventsPage: {
+      complete_from?: string;
+      events: components["schemas"]["CaseEvent"][];
+      next_cursor: string;
+      total: number;
+      total_unfiltered: number;
+    };
+    CaseGap: {
+      at?: string;
+      between?: string[];
+      detail?: string;
+      id: string;
+      kind: string;
+    };
+    CaseGraph: {
+      edges: components["schemas"]["CaseGraphEdge"][];
+      nodes: components["schemas"]["CaseGraphNode"][];
+    };
+    CaseGraphEdge: {
+      count: number;
+      evidence: string;
+      evidence_counts: {
+        [key: string]: number;
+      };
+      from: string;
+      id: string;
+      kind: string;
+      on_main_path: boolean;
+      rules?: string[];
+      step_ids: string[];
+      to: string;
+    };
+    CaseGraphNode: {
+      agent_name?: string;
+      attempts_total: number;
+      id: string;
+      kind: string;
+      label?: string;
+      operator_requests: number;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_positions: number[];
+      role?: string;
+      self_requests: number;
+      status_totals: {
+        [key: string]: number;
+      };
+      step_ids: string[];
+      unknown_callers: number;
+      waiting_operator: number;
+      workspace_id?: string;
+      worst_status?: string;
+    };
+    CaseIdleStretch: {
+      complete: boolean;
+      from: string;
+      to?: string;
+    };
+    CaseLink: {
+      at?: string;
+      evidence: string;
+      from: string;
+      id: string;
+      kind: string;
+      rule?: string;
+      sender?: components["schemas"]["CaseSender"] | null;
+      source_field?: string;
+      to: string;
+    };
+    CaseMatchedSignal: {
+      key: string;
+      title: string;
+    };
+    CaseOrigin: {
+      accessible: boolean;
+      agent_instance_id?: string;
+      kind: string;
+      label: string;
+      signals: components["schemas"]["CaseSignal"][];
+      source_id: string;
+      source_ref?: string;
+    };
+    CaseOutcome: {
+      artifact?: components["schemas"]["CaseArtifact"] | null;
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      kind: string;
+      label?: string;
+      note?: string;
+      stated_by: string;
+      strength: number;
+      url?: string;
+    };
+    CaseOutcomeRequest: {
+      idempotency_key?: string;
+      kind: string;
+      note?: string;
+    };
+    CasePage: {
+      backfill_pending?: boolean;
+      cases: components["schemas"]["CaseSummary"][];
+      changed_since: number;
+      next_cursor: string;
+      no_work_total: number;
+      stage: string;
+      total: number;
+    };
+    CasePeriod: {
+      ended_at?: string;
+      index: number;
+      outcome_kind?: string;
+      started_at: string;
+    };
+    CaseRelation: {
+      evidence: string;
+      kind: string;
+      rule?: string;
+      to: string;
+    };
+    CaseSeenAgain: {
+      count: number;
+      last_at: string;
+    };
+    CaseSender: {
+      session: components["schemas"]["CaseSessionRef"] | null;
+      title: string;
+    };
+    CaseSessionRef: {
+      accessible: boolean;
+      agent_name?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
+    };
+    CaseSignal: {
+      attributes?: unknown;
+      first_seen_at: string;
+      key: string;
+      last_seen_at: string;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      state?: string;
+      state_evidence?: string;
+      summary?: string;
+      title: string;
+      truncated?: boolean;
+      untrusted: boolean;
+      url?: string;
+    };
+    CaseState: {
+      id: string;
+      state: string;
+      working_sessions?: number;
+    };
+    CaseStated: {
+      at: string;
+      by: string;
+      kind: string;
+      note?: string;
+    };
+    CaseStatedResult: {
+      case: components["schemas"]["CaseState"];
+      created: boolean;
+      outcome: components["schemas"]["CaseOutcome"] | null;
+    };
+    CaseStep: {
+      accessible?: boolean | null;
+      agent_name?: string;
+      attached_to: string | null;
+      attempts: components["schemas"]["CaseAttempt"][];
+      attempts_total: number;
+      chosen_attempt_id?: string;
+      first_started_at?: string;
+      id: string;
+      kind: string;
+      label: string;
+      last_ended_at?: string;
+      next_cursor?: string;
+      on_main_path: boolean;
+      period?: number;
+      relation_counts?: {
+        [key: string]: number;
+      };
+      role?: string;
+      status_totals: {
+        [key: string]: number;
+      };
+      waiting_operator: number;
+      worst_status: string;
+    };
+    CaseSummary: {
+      batch?: components["schemas"]["CaseBatch"] | null;
+      case_key: string;
+      closed_at?: string;
+      counts: components["schemas"]["CaseCounts"];
+      current_step_id?: string;
+      id: string;
+      key_evidence: string;
+      last_agent?: components["schemas"]["CaseAgentRef"] | null;
+      main_path: string[];
+      matched_signal?: components["schemas"]["CaseMatchedSignal"] | null;
+      needs_operator: boolean;
+      opened_at: string;
+      origin: components["schemas"]["CaseOrigin"];
+      other_outcomes?: components["schemas"]["CaseOutcome"][];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_kind: string;
+      periods?: components["schemas"]["CasePeriod"][];
+      profile_color?: string;
+      profile_emoji?: string;
+      profile_icon?: string;
+      profile_id?: string;
+      profile_name?: string;
+      seen_again?: components["schemas"]["CaseSeenAgain"] | null;
+      session_attempt_id?: string;
+      signals_total?: number;
+      state: string;
+      title: string;
+      updated_at: string;
+      worked: boolean;
+      workspace_ids: string[];
+    };
+    CaseWaitingFor: {
+      kind: string;
+      since: string;
+      title?: string;
+    };
+    CaseWithdrawnResult: {
+      case: components["schemas"]["CaseState"];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      withdrawn: boolean;
+    };
+    CatalogCursor: {
+      epoch: string;
+      /** Format: uint64 */
+      seq: number;
+    };
     CatalogMeta: {
       category?: string;
       keywords?: string[];
       use_when?: string;
+    };
+    CertificateDetails: {
+      challenge_id?: string;
+      /** Format: date-time */
+      expires_at: string;
+      fingerprint: string;
+      issuer: string;
+      subject: string;
+      trustable: boolean;
     };
     ChainLocation: {
       next?: components["schemas"]["ComputerMoveParty"] | null;
@@ -10636,11 +13192,30 @@ export interface components {
       files: number;
       partial?: boolean;
     };
+    CheckInCase: {
+      attempt_id: string;
+      id: string;
+      proposal_index: number;
+      proposal_title: string;
+    };
     CheckInProposalSummary: {
       /** Format: int64 */
       auto_accepted: number;
+      cases?: components["schemas"]["CheckInCase"][];
+      dispositions?: components["schemas"]["AgentInstanceProposalDisposition"][];
       /** Format: int64 */
       waiting: number;
+    };
+    CheckInSource: {
+      error?: components["schemas"]["Error"] | null;
+      /** Format: int64 */
+      items: number;
+      /** Format: int64 */
+      items_missing: number;
+      last_success_at?: string;
+      polled: boolean;
+      result: string;
+      source_id: string;
     };
     CheckInToolCall: {
       access: string;
@@ -10652,6 +13227,7 @@ export interface components {
       duration_ms: number;
       effect: string;
       error_code?: string;
+      matched_read_ids: string[];
       mcp_server?: string;
       outcome: string;
       /** Format: int64 */
@@ -10661,6 +13237,8 @@ export interface components {
     CheckInToolSummary: {
       /** Format: int64 */
       denied: number;
+      /** Format: int64 */
+      errors: number;
       /** Format: int64 */
       total: number;
       /** Format: int64 */
@@ -10672,6 +13250,11 @@ export interface components {
       allow_writes?: string[];
       max_tool_calls?: number | null;
       max_write_calls?: number | null;
+    };
+    CheckSummary: {
+      body: string;
+      item_keys?: string[];
+      title: string;
     };
     CheckTargetRequest: {
       account_id: string;
@@ -10690,6 +13273,19 @@ export interface components {
       source_signing_kid: string;
       target: components["schemas"]["MoveComputer"];
     };
+    CheckoutRewindRecoverRequest: {
+      acknowledge: boolean;
+      checkout_root: string;
+      recovery_token: string;
+    };
+    CheckoutRewindRecoverResponse: {
+      acknowledged_records: number;
+      acknowledged_recovery_ids?: string[];
+      checkout_root: string;
+      pending_cleanup_refs: number;
+      recovered: boolean;
+      unpinned_refs: number;
+    };
     Chip: {
       count?: number | null;
       fallback?: string;
@@ -10700,28 +13296,79 @@ export interface components {
       };
     };
     ClarificationAnswerRequest: {
+      answers?: components["schemas"]["ClarifyItemAnswerRequest"][];
+      cancel?: boolean;
       choice_index?: number | null;
+      choice_indices?: number[];
       text?: string;
     };
     ClarificationPendingPayload: {
       agent_name: string;
       /** Format: date-time */
       asked_at: string;
+      choice_descriptions?: string[];
       choices?: string[];
       choices_only: boolean;
       /** Format: date-time */
       deadline: string | null;
+      description?: string;
+      mode?: string;
+      multiple: boolean;
       question: string;
+      questions?: components["schemas"]["ClarifyItem"][];
+      recommended?: number | null;
       request_id: string;
       session_id: string;
+      truncated_choices: number;
     };
     ClarificationsResponse: {
       clarifications: components["schemas"]["ClarificationPendingPayload"][];
     };
     ClarifyAnswer: {
+      answers?: components["schemas"]["ClarifyItemAnswer"][];
+      canceled?: boolean;
       choice: number | null;
+      choice_indices: number[];
       fallback: boolean;
+      interaction_id?: string;
+      outcome?: string;
+      request_id?: string;
+      resolved_answer?: string;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by?: string;
       text: string;
+    };
+    ClarifyItem: {
+      choice_descriptions?: string[];
+      choices?: string[];
+      choices_only?: boolean;
+      description?: string;
+      multiple?: boolean;
+      question: string;
+      recommended?: number | null;
+      truncated_choices?: number;
+    };
+    ClarifyItemAnswer: {
+      choice: number | null;
+      choice_indices: number[];
+      text: string;
+    };
+    ClarifyItemAnswerRequest: {
+      choice_index?: number | null;
+      choice_indices?: number[];
+      text?: string;
+    };
+    CloseFailure: {
+      code: string;
+      message: string;
+      reason?: string;
+      tab_id: string;
+    };
+    CloseResult: {
+      closed: boolean;
+      tab?: components["schemas"]["TabSnapshot"] | null;
+      tab_id: string;
     };
     CloseSessionComponentLiveResponse: {
       closed: boolean;
@@ -10885,6 +13532,9 @@ export interface components {
       protocol: string;
       session_id: string;
     };
+    ComponentImageRequest: {
+      url: string;
+    };
     Computer: {
       account_id: string;
       /** Format: date-time */
@@ -11035,6 +13685,7 @@ export interface components {
       runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
       setup_timeout?: string;
       status: string;
+      warnings?: components["schemas"]["ComputerMoveWarning"][];
     };
     ComputerMoveProfile: {
       id: string;
@@ -11136,6 +13787,10 @@ export interface components {
     ComputerMoveTargetInput: {
       computer: string;
       profile?: string;
+    };
+    ComputerMoveWarning: {
+      code: string;
+      path?: string;
     };
     ComputerMoveWorktreePayload: {
       disposition: string;
@@ -11355,6 +14010,13 @@ export interface components {
       terminal_states?: string[];
       verification?: components["schemas"]["GateCriterion"][];
     };
+    ContractCreateProfileRequest: {
+      activate?: components["schemas"]["ProfileSelection"] | null;
+      color?: string;
+      emoji?: string;
+      icon?: string;
+      name: string;
+    };
     ContractWindowManagerClientFrame: {
       client: components["schemas"]["ContractWindowManagerClientView"];
       revision: number;
@@ -11558,6 +14220,27 @@ export interface components {
       pinned: boolean;
       root: components["schemas"]["WindowManagerLayoutNode"];
     };
+    ControlRequest: {
+      action: string;
+    };
+    ControlResult: {
+      control: components["schemas"]["ControlState"];
+      tab_id: string;
+    };
+    ControlState: {
+      annotating: boolean;
+      devtools: boolean;
+      draining: boolean;
+      /** Format: uint64 */
+      epoch: number;
+      login_req_id?: string;
+      owner: string;
+    };
+    CookieImportReport: {
+      imported_count: number;
+      skipped_count: number;
+      skipped_hosts: string[];
+    };
     CopyEffect: {
       content: string;
     };
@@ -11624,15 +14307,22 @@ export interface components {
     };
     CreateJobRequest: {
       agent_name: string;
+      delivery_mode?: string;
       enabled?: boolean | null;
+      /** Format: date-time */
+      expires_at?: string | null;
+      failure_limit?: number | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
-      prompt: string;
+      prompt?: string;
+      required_reads?: components["schemas"]["RequiredReadSpec"][];
+      respect_quiet_window?: boolean | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       schedule: components["schemas"]["ScheduleSpec"];
       /** @enum {string} */
       scope: "global" | "workspace" | "user" | "@user";
+      target_instance_scope?: string;
       target_kind?: string;
       task?: components["schemas"]["JobTaskConfig"] | null;
       workspace_id?: string;
@@ -11641,13 +14331,6 @@ export interface components {
       definition?: components["schemas"]["LoopDefinitionDocument"] | null;
       fork_from_name?: string;
     };
-    CreateProfileRequest: {
-      activate?: components["schemas"]["ProfileSelection"] | null;
-      color?: string;
-      emoji?: string;
-      icon?: string;
-      name: string;
-    };
     CreateSessionFolderRequest: {
       name: string;
     };
@@ -11655,6 +14338,7 @@ export interface components {
       agent_name?: string;
       computer?: string;
       folder_id?: string;
+      idempotency_key?: string;
       lineage_kind?: string;
       name?: string;
       new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
@@ -11791,6 +14475,18 @@ export interface components {
       /** Format: int64 */
       expected_version: number;
     };
+    DeleteSideFamilyPartialErrorPayload: {
+      code: string;
+      deleted_ids: string[];
+      failed_id: string;
+      message: string;
+      phase: string;
+    };
+    DeleteSideFamilyResponse: {
+      deleted_predecessor_ids: string[];
+      deleted_session_id: string;
+      deleted_subagent_ids: string[];
+    };
     Deprecation: {
       code: string;
       message: string;
@@ -11807,6 +14503,12 @@ export interface components {
     DevLinkExtensionRequest: {
       generation_hash: string;
       origin_path: string;
+    };
+    DevServerInfo: {
+      label: string;
+      session_id: string;
+      url: string;
+      workspace_id?: string;
     };
     Diagnostic: {
       code: string;
@@ -11826,6 +14528,21 @@ export interface components {
       severity: string;
       suggested_command?: string;
       title: string;
+    };
+    Dialog: {
+      default_prompt: string;
+      dialog_id?: string;
+      /** Format: uint64 */
+      document_gen?: number;
+      message: string;
+      type: string;
+    };
+    DialogResponse: {
+      accept: boolean;
+      dialog_id?: string;
+      /** Format: uint64 */
+      document_gen?: number;
+      prompt_text?: string;
     };
     DirectStatus: {
       addresses?: string[];
@@ -11868,6 +14585,17 @@ export interface components {
         [key: string]: number;
       };
       total: number;
+    };
+    DownloadInfo: {
+      download_id: string;
+      filename: string;
+      /** Format: int64 */
+      size: number;
+      /** @enum {string} */
+      state: "ready";
+    };
+    DownloadList: {
+      downloads: components["schemas"]["DownloadInfo"][];
     };
     DraftAgentInstructionsRequest: {
       goal: string;
@@ -11967,6 +14695,16 @@ export interface components {
       icon?: string;
       title: string;
     };
+    EngineStatus: {
+      /** Format: int64 */
+      bytes_downloaded: number;
+      /** Format: int64 */
+      bytes_total: number;
+      executable_path: string;
+      remediation_command: string;
+      state: string;
+      version: string;
+    };
     EntitlementStatus: {
       plan: string;
       /** Format: date-time */
@@ -11995,6 +14733,7 @@ export interface components {
       };
       diagnostic?: components["schemas"]["DiagnosticItem"] | null;
       error: string;
+      field?: string;
       provider_error?: string;
       retryable?: boolean;
       unknown_keys?: string[];
@@ -12013,6 +14752,16 @@ export interface components {
       writers?: components["schemas"]["ComputerMoveWriterPayload"][];
       /** Format: int64 */
       writers_revision?: number;
+    };
+    EvaluateRequest: {
+      await_promise: boolean;
+      expression: string;
+      timeout_ms: number;
+    };
+    EvaluateResult: {
+      load_error?: components["schemas"]["TabLoadError"] | null;
+      tab_id: string;
+      value: unknown;
     };
     Event: {
       data: components["schemas"]["Change"];
@@ -12508,6 +15257,13 @@ export interface components {
       sensitive?: boolean;
       status: string;
     };
+    FileChooser: {
+      accept: string[];
+      chooser_id: string;
+      /** Format: uint64 */
+      document_gen?: number;
+      multiple: boolean;
+    };
     FileContentResponse: {
       image_base64?: string;
       image_mime?: string;
@@ -12555,6 +15311,18 @@ export interface components {
       results: components["schemas"]["FileFindMatch"][];
       root: components["schemas"]["FileRootPayload"];
     };
+    FilePreviewPayload: {
+      /** Format: date-time */
+      expires_at: string;
+      revision: string;
+      url: string;
+    };
+    FilePreviewRequest: {
+      path: string;
+    };
+    FilePreviewResponse: {
+      preview: components["schemas"]["FilePreviewPayload"];
+    };
     FileRootPayload: {
       branch?: string;
       kind: string;
@@ -12595,6 +15363,27 @@ export interface components {
     FileSearchTotals: {
       files: number;
       matches: number;
+    };
+    FindHighlight: {
+      /** Format: double */
+      height: number;
+      id: string;
+      /** Format: double */
+      width: number;
+      /** Format: double */
+      x: number;
+      /** Format: double */
+      y: number;
+    };
+    FindRequest: {
+      direction?: string;
+      query?: string;
+    };
+    FindResult: {
+      active_index: number;
+      count: number;
+      highlight?: components["schemas"]["FindHighlight"] | null;
+      truncated: boolean;
     };
     FinishedSessionDayPayload: {
       date: string;
@@ -13418,9 +16207,11 @@ export interface components {
       version: number;
     };
     HeartbeatFrontmatterPreferencesPayload: {
+      active_days?: string[];
       active_hours?: components["schemas"]["HeartbeatTimeWindowPayload"][];
       min_interval?: string;
       quiet_windows?: components["schemas"]["HeartbeatTimeWindowPayload"][];
+      timezone?: string;
     };
     HeartbeatHistoryResponse: {
       next_cursor?: string;
@@ -13457,10 +16248,12 @@ export interface components {
       validation_status: "missing" | "inactive" | "valid" | "invalid";
     };
     HeartbeatPreferencesPayload: {
+      active_days?: string[];
       active_hours?: components["schemas"]["HeartbeatTimeWindowPayload"][];
       context: components["schemas"]["HeartbeatContextProjectionPayload"];
       min_interval: string;
       quiet_windows?: components["schemas"]["HeartbeatTimeWindowPayload"][];
+      timezone?: string;
     };
     HeartbeatPromptContributionPayload: {
       active: boolean;
@@ -13552,6 +16345,7 @@ export interface components {
       script_path?: string;
       script_sha256?: string;
       status: string;
+      warnings?: string[];
     };
     HeartbeatStatusResponse: {
       active: boolean;
@@ -13574,6 +16368,7 @@ export interface components {
       wake_state?: components["schemas"]["HeartbeatWakeStatePayload"] | null;
     };
     HeartbeatTimeWindowPayload: {
+      days?: string[];
       end: string;
       start: string;
       timezone: string;
@@ -13851,6 +16646,7 @@ export interface components {
     };
     HostedStatus: {
       diagnosis?: string;
+      diagnosis_code?: string;
       enabled: boolean;
       hostname: string | null;
       state: string;
@@ -13959,9 +16755,14 @@ export interface components {
       agent_name: string;
       /** Format: date-time */
       created_at: string;
+      delivery_mode?: string;
       enabled: boolean;
+      /** Format: date-time */
+      expires_at?: string | null;
+      failure_limit?: number;
       fire_limit: components["schemas"]["FireLimitConfig"];
       id: string;
+      last_read_status?: components["schemas"]["JobReadStatus"] | null;
       last_run?: components["schemas"]["AutomationLastRunPayload"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
@@ -13972,6 +16773,8 @@ export interface components {
       profile_id: string;
       profile_name: string;
       prompt: string;
+      required_reads?: components["schemas"]["RequiredReadSpec"][];
+      respect_quiet_window?: boolean | null;
       retry: components["schemas"]["RetryConfig"];
       schedule?: components["schemas"]["ScheduleSpec"] | null;
       scheduler?: components["schemas"]["AutomationSchedulerStatePayload"] | null;
@@ -13979,11 +16782,22 @@ export interface components {
       scope: "global" | "workspace";
       /** @enum {string} */
       source: "config" | "package" | "dynamic";
+      target_instance_scope?: string;
       target_kind: string;
       task?: components["schemas"]["JobTaskConfig"] | null;
       /** Format: date-time */
       updated_at: string;
       workspace_id?: string;
+    };
+    JobReadStatus: {
+      /** Format: date-time */
+      checked_at: string;
+      error_code?: string;
+      occurrence_id: string;
+      read_status: string;
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
+      /** Format: date-time */
+      verified_at?: string | null;
     };
     JobResponse: {
       job: components["schemas"]["JobPayload"];
@@ -14005,6 +16819,50 @@ export interface components {
       facts: components["schemas"]["ComputerMoveStatusResponse"];
       row: components["schemas"]["SessionMove"];
     };
+    JournalDetail: {
+      action?: string;
+      target_name?: string;
+      target_role?: string;
+    };
+    JournalEntry: {
+      /** @enum {string} */
+      actor_kind?: "agent" | "human" | "extension" | "app" | "system";
+      actor_label?: string;
+      artifact_id: string;
+      /** Format: date-time */
+      created_at: string;
+      detail?: components["schemas"]["JournalDetail"] | null;
+      /** Format: int64 */
+      duration_ms?: number;
+      error_code?: string;
+      id: string;
+      kind: string;
+      /** @enum {string} */
+      outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+      session_id?: string;
+      summary: string;
+      tab_id: string;
+      tab_title?: string;
+      url: string;
+      workspace_id?: string;
+    };
+    JournalFacet: {
+      count: number;
+      label: string;
+      value: string;
+    };
+    JournalFacets: {
+      actors: components["schemas"]["JournalFacet"][];
+      kinds: components["schemas"]["JournalFacet"][];
+      outcomes: components["schemas"]["JournalFacet"][];
+      sessions: components["schemas"]["JournalFacet"][];
+      tabs: components["schemas"]["JournalFacet"][];
+      total?: number;
+    };
+    JournalPage: {
+      entries: components["schemas"]["JournalEntry"][];
+      next_cursor: string;
+    };
     KindDescriptor: {
       description?: string;
       extension: string;
@@ -14016,6 +16874,26 @@ export interface components {
       load_balancing: boolean;
       load_balancing_weight: number;
       run_agents: boolean;
+    };
+    LogEntry: {
+      column?: number;
+      /** Format: int64 */
+      duration_ms?: number;
+      error_text?: string;
+      failed?: boolean;
+      kind: string;
+      level?: string;
+      line?: number;
+      method?: string;
+      /** Format: uint64 */
+      seq: number;
+      source?: string;
+      stack?: string;
+      status?: number;
+      text?: string;
+      /** Format: date-time */
+      timestamp: string;
+      url?: string;
     };
     LogEventPayload: {
       actor_id?: string;
@@ -14060,8 +16938,174 @@ export interface components {
       available: boolean;
       status: string;
     };
+    LoginImportDestination: {
+      browser_profile: string;
+      /** @enum {string} */
+      runtime: "desktop" | "headless";
+    };
+    LoginImportFailure: {
+      code: string;
+      message: string;
+    };
+    LoginImportOperation: {
+      error?: components["schemas"]["LoginImportFailure"] | null;
+      operation_id: string;
+      /** @enum {string} */
+      result: "running" | "done" | "failed" | "unknown";
+    };
+    LoginImportProfile: {
+      id: string;
+      last_used: boolean;
+      name: string;
+    };
+    LoginImportProfiles: {
+      source_profiles: components["schemas"]["LoginImportProfile"][];
+    };
+    LoginImportRemoval: {
+      failed_destinations: components["schemas"]["LoginImportDestination"][];
+      removed_sites: number;
+      waiting_destinations: components["schemas"]["LoginImportDestination"][];
+    };
+    LoginImportRequest: {
+      /** @description Null keeps the current choice. */
+      keep_in_sync?: boolean | null;
+      login_request?: components["schemas"]["LoginImportRequestLink"] | null;
+      prompt_announced?: boolean;
+      /** @description Null imports every site. A list replaces the current login of these sites. */
+      sites?: string[] | null;
+      source?: string;
+      source_profile: string;
+    };
+    LoginImportRequestLink: {
+      request_id: string;
+      tab_id: string;
+      workspace_id: string;
+    };
+    LoginImportSite: {
+      cookie_count: number;
+      selected: boolean;
+      site: string;
+    };
+    LoginImportSites: {
+      sites: components["schemas"]["LoginImportSite"][];
+    };
+    LoginImportSource: {
+      id: string;
+      needs_macos_prompt: boolean;
+    };
+    LoginImportSourceProfile: {
+      id: string;
+      name: string;
+    };
+    /** @description An agent gets only supported, enabled and state. */
+    LoginImportStatus: {
+      all_sites?: boolean | null;
+      enabled: boolean;
+      failed_destinations?: components["schemas"]["LoginImportDestination"][];
+      keep_in_sync?: boolean;
+      kept_count?: number;
+      /** Format: date-time */
+      last_synced_at?: string | null;
+      needs_macos_prompt?: boolean;
+      offer?: boolean;
+      operation_id?: string;
+      /** @enum {string} */
+      paused_reason?:
+        | ""
+        | "key_access"
+        | "key_locked"
+        | "key_lost"
+        | "protection_missing"
+        | "source_missing"
+        | "format_unknown"
+        | "file_access";
+      removing_destinations?: components["schemas"]["LoginImportDestination"][];
+      site_count?: number;
+      source?: string;
+      source_profile?: components["schemas"]["LoginImportSourceProfile"] | null;
+      sources?: components["schemas"]["LoginImportSource"][];
+      /** @enum {string} */
+      state: "none" | "importing" | "imported" | "active" | "paused";
+      supported: boolean;
+      /** @enum {string} */
+      unsupported_reason?:
+        | "browser_unsupported_platform"
+        | "browser_login_import_unprotected"
+        | "browser_login_import_custom_browser";
+      waiting_destinations?: components["schemas"]["LoginImportDestination"][];
+    };
+    LoginImportSummary: {
+      /** @enum {string} */
+      state: "none" | "importing" | "imported" | "active" | "paused";
+      supported: boolean;
+    };
+    LoginImportUpdate: {
+      keep_in_sync?: boolean | null;
+      offer_dismissed?: boolean | null;
+      prompt_announced?: boolean;
+      source?: string;
+    };
+    LoginPage: {
+      requests: components["schemas"]["PendingLogin"][];
+    };
+    LoginRequest: {
+      expected_url_pattern: string;
+      reason: string;
+      timeout_seconds: number;
+    };
+    LoginResolution: {
+      outcome: string;
+    };
+    LoginResult: {
+      /** @enum {string} */
+      close_reason?:
+        | "closed_by_user"
+        | "closed_by_agent"
+        | "closed_by_page"
+        | "navigation_blocked"
+        | "idle"
+        | "loop_cancelled"
+        | "loop_ended"
+        | "profile_cleared"
+        | "runtime_switch"
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
+      /** @enum {string} */
+      completed_by?: "operator" | "import";
+      /** Format: date-time */
+      deadline_at: string;
+      delivery_mode: string;
+      delivery_state: string;
+      expected_url_pattern: string;
+      /** @enum {string} */
+      login_import?: "available" | "imported" | "unavailable";
+      outcome?: string;
+      reason: string;
+      request_id: string;
+      session_id: string;
+      status: string;
+      tab_id: string;
+      timeout_seconds: number;
+      title: string;
+      url: string;
+    };
     LogsListResponse: {
       events: components["schemas"]["LogEventPayload"][];
+      /** Format: int64 */
+      next_after_seq?: number;
+      /** Format: int64 */
+      next_before_seq?: number;
+      truncated: boolean;
+    };
+    LogsResult: {
+      /** Format: uint64 */
+      dropped_before_seq: number;
+      entries: components["schemas"]["LogEntry"][];
+      has_more: boolean;
+      /** Format: uint64 */
+      next_after_seq: number;
+      tab_id: string;
     };
     LoopAmendmentValueSummary: {
       byte_size: number;
@@ -15317,11 +18361,19 @@ export interface components {
       definition_digest: string;
       reason?: string;
     };
+    MCPServerLaunch: {
+      folder?: string;
+      folder_error?: string;
+      home: string;
+      home_folder?: string;
+    };
     MCPServerRow: {
       approval?: components["schemas"]["MCPServerApproval"] | null;
       args?: string[];
       callable_count: number;
       command?: string;
+      failure_class?: string;
+      launch?: components["schemas"]["MCPServerLaunch"] | null;
       name: string;
       owner: string;
       profile?: string;
@@ -15548,6 +18600,81 @@ export interface components {
     MarketplaceSourcesResponse: {
       sources: components["schemas"]["MarketplaceSourcePayload"][];
     };
+    MediaCommit: {
+      annotation_session_id?: string;
+      comment: string;
+      confirm_incognito?: boolean;
+      /** Format: uint64 */
+      document_seq?: number;
+      elements?: components["schemas"]["MediaElement"][];
+      marks: components["schemas"]["AnnotationMarks"];
+      region?: components["schemas"]["AnnotationRect"] | null;
+      session_id: string;
+      target_ids?: string[];
+    };
+    MediaDetail: {
+      outer_html?: string;
+      selector: string;
+      tag_name: string;
+      text?: string;
+    };
+    MediaElement: {
+      component_name?: string;
+      html_preview: string;
+      name: string;
+      role: string;
+      selector: string;
+      source?: string;
+      styles: string;
+      summary: string;
+      tag_name: string;
+      target_id: string;
+    };
+    MediaPick: {
+      annotation_session_id?: string;
+      /** Format: uint64 */
+      document_seq?: number;
+      region?: components["schemas"]["AnnotationRect"] | null;
+      /** Format: double */
+      x?: number | null;
+      /** Format: double */
+      y?: number | null;
+    };
+    MediaPreview: {
+      annotation_session_id?: string;
+      /** Format: uint64 */
+      document_seq?: number;
+      property: string;
+      target_id: string;
+      value: string;
+    };
+    MediaRecord: {
+      attachment_id?: string;
+      comment: string;
+      elements?: components["schemas"]["MediaDetail"][];
+      id: string;
+      kind: string;
+      page_title: string;
+      page_url: string;
+      region_count?: number;
+      screenshot_failed?: boolean;
+      stroke_count?: number;
+      style_changes?: components["schemas"]["MediaStyleChange"][];
+      tab_id: string;
+      target_summary: string;
+    };
+    MediaSelection: {
+      element?: components["schemas"]["MediaElement"] | null;
+      elements?: components["schemas"]["MediaElement"][];
+      quads: number[][];
+    };
+    MediaStyleChange: {
+      after: string;
+      before: string;
+      property: string;
+      selector: string;
+      target_id: string;
+    };
     Meta: {
       catalog: components["schemas"]["CatalogMeta"];
       description?: string;
@@ -15605,6 +18732,42 @@ export interface components {
       windows: number;
       zoom_desktops_merged: number;
     };
+    MobileAgentOption: {
+      appearance?: {
+        [key: string]: unknown;
+      };
+      default: boolean;
+      display_name: string;
+      model?: string;
+      name: string;
+      provider?: string;
+      reasoning_effort?: string;
+    };
+    MobileRuntimeModelOption: {
+      default_reasoning_effort?: string;
+      display_name: string;
+      id: string;
+      reasoning_efforts: string[];
+      speeds: ("normal" | "fast")[];
+    };
+    MobileRuntimeOptionsResponse: {
+      providers: components["schemas"]["MobileRuntimeProviderOption"][];
+    };
+    MobileRuntimeProviderOption: {
+      display_name: string;
+      id: string;
+      models: components["schemas"]["MobileRuntimeModelOption"][];
+    };
+    MobileSessionOptionsResponse: {
+      agents: components["schemas"]["MobileAgentOption"][];
+      workspaces: components["schemas"]["MobileWorkspaceOption"][];
+    };
+    MobileWorkspaceOption: {
+      id: string;
+      /** Format: date-time */
+      last_used_at?: string | null;
+      name: string;
+    };
     ModelCatalogCostPayload: {
       /** Format: double */
       cache_read_per_million?: number | null;
@@ -15661,6 +18824,7 @@ export interface components {
       /** Format: int64 */
       setup_allowance_ms: number;
       target: components["schemas"]["MoveTarget"];
+      target_add_dir_tokens_supported?: boolean;
       target_branch: string;
     };
     MoveComputer: {
@@ -15727,6 +18891,10 @@ export interface components {
       omitted_count?: number;
       sha256: string;
     };
+    MovePermissionWarning: {
+      code: string;
+      path: string;
+    };
     MovePreparedReceipt: {
       /** Format: int64 */
       attempt: number;
@@ -15785,6 +18953,7 @@ export interface components {
     };
     MoveTargetInspection: {
       missing_project?: boolean;
+      permission_warnings?: components["schemas"]["MovePermissionWarning"][];
       release_preview?: components["schemas"]["ReleasePreview"] | null;
     };
     MoveWorkspaceRequest: {
@@ -15799,6 +18968,23 @@ export interface components {
       pid?: number;
       /** Format: date-time */
       started_at?: string;
+    };
+    NavigateRequest: {
+      /** @enum {string} */
+      direction: "" | "back" | "forward" | "stop";
+      /** Format: uint64 */
+      navigation_id?: number;
+      readiness: string;
+      reload: boolean;
+      timeout_ms: number;
+      url: string;
+    };
+    NavigateResult: {
+      http_status: number;
+      load_error: string;
+      tab_id: string;
+      title: string;
+      url: string;
     };
     NewSessionWorktreeRequest: {
       name?: string;
@@ -15877,6 +19063,7 @@ export interface components {
       /** Format: int64 */
       global_db_size_bytes: number;
       persistence: components["schemas"]["ObservePersistenceHealthPayload"];
+      reasons?: components["schemas"]["ObserveHealthReasonPayload"][];
       retention: components["schemas"]["ObserveRetentionHealthPayload"];
       /** Format: int64 */
       session_db_size_bytes: number;
@@ -15884,6 +19071,14 @@ export interface components {
       /** Format: int64 */
       uptime_seconds: number;
       version: string;
+    };
+    ObserveHealthReasonPayload: {
+      code: string;
+      count: number;
+      /** Format: date-time */
+      last_at?: string | null;
+      message: string;
+      severity: string;
     };
     ObserveOverviewPayload: {
       attention: components["schemas"]["OverviewAttentionPayload"];
@@ -15981,6 +19176,21 @@ export interface components {
     OpenAppEffect: {
       app: string;
     };
+    OpenRequest: {
+      /** @description For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field. */
+      background?: boolean;
+      browser_profile: string;
+      ephemeral: boolean;
+      /** @description ID of the source tab. It must be open in the same Browser. */
+      opener_tab_id?: string | null;
+      readiness?: string;
+      reuse_existing: boolean;
+      reveal: boolean;
+      runtime: string;
+      session_id?: string | null;
+      url: string;
+      viewport: components["schemas"]["Viewport"];
+    };
     OpenSessionComponentLiveResponse: {
       first_frame: components["schemas"]["SessionComponentLiveFrame"];
       live_token: string;
@@ -15988,9 +19198,12 @@ export interface components {
       view_session: string;
     };
     OpenSessionSideRequest: {
+      agent_name?: string;
+      attachments?: string[];
       idempotency_key: string;
-      message: string;
+      message?: string;
       name?: string;
+      runtime?: components["schemas"]["SideRuntimeOverrideInput"] | null;
     };
     OpenURLEffect: {
       url: string;
@@ -16149,11 +19362,16 @@ export interface components {
     };
     Panel: {
       blocks?: components["schemas"]["PanelBlock"][];
+      detail?: components["schemas"]["PanelPart"];
       focus?: components["schemas"]["PanelFocus"] | null;
       header?: components["schemas"]["PanelBlock"];
+      part?: components["schemas"]["PanelPart"];
+      /** @enum {string} */
+      presentation?: "team";
       protocol_version?: number;
       requires?: string[];
       tabs?: components["schemas"]["PanelTab"][];
+      warnings?: string[];
     };
     PanelAction: {
       confirm?: components["schemas"]["PanelConfirmation"] | null;
@@ -16223,6 +19441,7 @@ export interface components {
       confirm?: components["schemas"]["PanelConfirmation"] | null;
       critical_only?: boolean;
       edges?: components["schemas"]["PanelEdge"][];
+      ended_at?: string;
       entries?: components["schemas"]["PanelLogEntry"][];
       fallback?: components["schemas"]["PanelBlock"];
       fields?: components["schemas"]["PanelField"][];
@@ -16245,6 +19464,7 @@ export interface components {
       /** Format: double */
       limit?: number | null;
       link?: components["schemas"]["PanelLink"] | null;
+      links?: components["schemas"]["PanelLink"][];
       live?: boolean;
       loops?: components["schemas"]["PanelLoop"][];
       marks?: components["schemas"]["PanelMark"][];
@@ -16254,16 +19474,21 @@ export interface components {
       metrics?: components["schemas"]["PanelMetric"][];
       milestones?: components["schemas"]["PanelMilestone"][];
       missing_sources?: string[];
+      next?: string;
       nodes?: components["schemas"]["PanelNode"][];
+      outcome?: string;
+      part?: string;
       placeholder?: string;
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
       /** Format: double */
       progress?: number | null;
+      proof?: string;
       rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
+      role?: string;
       roster?: boolean;
       search?: boolean;
       secondary?: components["schemas"]["PanelBlock"][];
@@ -16272,6 +19497,7 @@ export interface components {
       sessions?: string[];
       spans?: components["schemas"]["PanelSpan"][];
       stages?: components["schemas"]["PanelStage"][];
+      started_at?: string;
       state?: components["schemas"]["PanelState"] | null;
       status?: string;
       submit?: components["schemas"]["PanelSubmit"] | null;
@@ -16289,11 +19515,17 @@ export interface components {
       total?: number;
       /** Format: int64 */
       total_duration_ms?: number | null;
+      truncated?: boolean;
       type?: string;
       unit?: string;
       /** Format: int64 */
       unread_from?: number | null;
       window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelCause: {
+      code: string;
+      detail?: string;
+      until?: string;
     };
     PanelCommit: {
       added?: number | null;
@@ -16334,6 +19566,9 @@ export interface components {
     PanelEdge: {
       critical?: boolean;
       from: string;
+      part?: string;
+      ref?: string;
+      since?: string;
       to: string;
       /** Format: double */
       weight: number;
@@ -16395,19 +19630,29 @@ export interface components {
     PanelItem: {
       actions?: components["schemas"]["PanelAction"][];
       author?: string;
+      count?: number;
       detail?: string;
       duration?: string;
       /** Format: int64 */
       duration_ms?: number | null;
       excerpt?: string;
+      /** Format: int64 */
+      first?: number;
+      headline?: string;
       id?: string;
       key?: string;
       kind?: string;
       label?: string;
+      /** Format: int64 */
+      last?: number;
       media?: components["schemas"]["PanelMedia"][];
       /** Format: int64 */
       number?: number | null;
+      part?: string;
+      receipts?: components["schemas"]["PanelReceipt"][];
       repair_note?: string;
+      /** Format: int64 */
+      reply_to?: number;
       since?: string;
       spans?: components["schemas"]["PanelSpan"][];
       /** Format: int64 */
@@ -16415,6 +19660,9 @@ export interface components {
       status?: string;
       text?: string;
       time?: string;
+      to?: string[];
+      truncated?: boolean;
+      via?: string;
     };
     PanelLaneArc: {
       /** Format: int64 */
@@ -16461,10 +19709,16 @@ export interface components {
     PanelMark: {
       /** Format: int64 */
       at: number;
+      headline?: string;
       id?: string;
+      kind?: string;
       label?: string;
       lane: string;
+      part?: string;
       ref: string;
+      /** Format: int64 */
+      reply_to?: number;
+      to?: string[];
       tone?: string;
     };
     PanelMedia: {
@@ -16482,6 +19736,7 @@ export interface components {
     };
     PanelMetric: {
       hint?: string;
+      id?: string;
       label: string;
       value: unknown;
     };
@@ -16525,6 +19780,22 @@ export interface components {
       stream_token: string;
       view_session: string;
     };
+    PanelPart: {
+      blocks?: components["schemas"]["PanelBlock"][];
+      cursor?: string;
+      error?: components["schemas"]["PanelPartError"] | null;
+      kind?: string;
+      media?: components["schemas"]["PanelMedia"][];
+      next?: string;
+      ref: string;
+      text?: string;
+      /** Format: int64 */
+      total?: number;
+    };
+    PanelPartError: {
+      code: string;
+      message: string;
+    };
     PanelRange: {
       /** Format: int64 */
       from: number;
@@ -16538,21 +19809,41 @@ export interface components {
       text: string;
       tree: components["schemas"]["Panel"];
     };
+    PanelReceipt: {
+      cause?: components["schemas"]["PanelCause"] | null;
+      name: string;
+      state: string;
+    };
     PanelRow: {
       actions?: components["schemas"]["PanelAction"][];
+      cause?: components["schemas"]["PanelCause"] | null;
       children?: components["schemas"]["PanelRow"][];
+      code?: string;
       detail?: components["schemas"]["PanelBlock"][];
+      group?: string;
+      handled?: boolean;
+      headline?: string;
       id: string;
+      model?: string;
+      parent?: string;
+      part?: string;
       secondary_state?: string;
       session?: components["schemas"]["PanelRowSession"] | null;
       session_id?: string;
+      since?: string;
+      status?: string;
       subtitle?: string;
       tags?: string[];
       title: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      waiting_for?: string[];
     };
     PanelRowGroup: {
       collapsed?: boolean;
       count: number;
+      id?: string;
+      kind?: string;
       rows: components["schemas"]["PanelRow"][];
       title: string;
     };
@@ -16583,6 +19874,7 @@ export interface components {
       id?: string;
       label?: string;
       lane?: string;
+      model?: string;
       name?: string;
       owner?: string;
       ref?: string;
@@ -16592,6 +19884,8 @@ export interface components {
       text?: string;
       /** Format: int64 */
       to?: number;
+      /** Format: int64 */
+      tokens?: number | null;
       tone?: string;
       type?: string;
       url?: string;
@@ -16607,6 +19901,7 @@ export interface components {
       status: string;
     };
     PanelState: {
+      code?: string;
       tone: string;
       word: string;
     };
@@ -16621,8 +19916,10 @@ export interface components {
     PanelTab: {
       badge?: number | null;
       blocks: components["schemas"]["PanelBlock"][];
+      deferred?: boolean;
       id: string;
       title: string;
+      unread?: boolean;
     };
     PanelWindow: {
       /** Format: int64 */
@@ -16653,15 +19950,22 @@ export interface components {
       value?: unknown;
     };
     PendingInteractionPayload: {
+      choice_descriptions?: string[];
       choices?: string[];
+      choices_only?: boolean;
       /** Format: date-time */
       created_at: string;
       decisions?: string[];
+      description?: string;
       /** Format: date-time */
       expires_at?: string | null;
       interaction_id: string;
       kind: string;
+      mode?: string;
+      multiple?: boolean;
       provider_request_id: string;
+      questions?: components["schemas"]["ClarifyItem"][];
+      recommended?: number | null;
       resolution?: string;
       /** Format: date-time */
       resolved_at?: string | null;
@@ -16671,6 +19975,40 @@ export interface components {
       title?: string;
       tool_id?: string;
       turn_id?: string;
+    };
+    PendingLogin: {
+      agent: components["schemas"]["AgentRef"];
+      /** @enum {string} */
+      close_reason?:
+        | "closed_by_user"
+        | "closed_by_agent"
+        | "closed_by_page"
+        | "navigation_blocked"
+        | "idle"
+        | "loop_cancelled"
+        | "loop_ended"
+        | "profile_cleared"
+        | "runtime_switch"
+        | "crashed"
+        | "session_archived"
+        | "session_deleted";
+      /** @enum {string} */
+      completed_by?: "operator" | "import";
+      /** Format: date-time */
+      deadline_at: string;
+      delivery_mode: string;
+      delivery_state: string;
+      expected_url_pattern: string;
+      home_session_id: string;
+      /** @enum {string} */
+      login_import?: "available" | "imported" | "unavailable";
+      reason: string;
+      request_id: string;
+      session_id: string;
+      status: string;
+      tab: components["schemas"]["TabSnapshot"];
+      tab_id: string;
+      timeout_seconds: number;
     };
     PermissionDailyRollupPayload: {
       agent_name: string;
@@ -16721,6 +20059,11 @@ export interface components {
       reason?: string;
       value: unknown;
     };
+    PreviewProposal: {
+      body: string;
+      item_keys?: string[];
+      title: string;
+    };
     ProcessesResponse: {
       groups: components["schemas"]["SessionProcessGroupPayload"][];
       /** Format: date-time */
@@ -16741,6 +20084,15 @@ export interface components {
       needs_setup?: boolean;
       state: string;
       work_items?: number;
+    };
+    ProfileClearResult: {
+      affected_tabs: number;
+      blockers: string[];
+      cleared: boolean;
+      closed_tabs: number;
+      deleted: boolean;
+      id: string;
+      partial: boolean;
     };
     ProfileCredentialRequirement: {
       missing: boolean;
@@ -16795,6 +20147,9 @@ export interface components {
       palette_pins: number;
       palette_query_hits: number;
       palette_usage: number;
+      session_label_assignments?: number;
+      session_label_groups?: number;
+      session_labels?: number;
       skills: number;
       terminal_approvals: number;
     };
@@ -16822,6 +20177,10 @@ export interface components {
       message_id: string;
       text: string;
     };
+    PromoteSessionSideResponse: {
+      former_parent_session_id: string;
+      session: components["schemas"]["SessionPayload"];
+    };
     PromptAttachmentRef: {
       /** Format: int64 */
       bytes: number;
@@ -16832,6 +20191,20 @@ export interface components {
       name: string;
       sha256: string;
       width: number;
+    };
+    PromptBrowserAnnotation: {
+      attachment_id?: string;
+      comment: string;
+      elements?: components["schemas"]["BrowserAnnotationElementDetail"][];
+      id: string;
+      kind: string;
+      page_title: string;
+      page_url: string;
+      region_count?: number;
+      stroke_count?: number;
+      style_changes?: components["schemas"]["BrowserAnnotationStyleChange"][];
+      tab_id: string;
+      target_summary: string;
     };
     PromptOriginMeta:
       | {
@@ -16902,6 +20275,32 @@ export interface components {
       slug?: string;
       version?: string;
     };
+    ProviderAdapterErrorPayload: {
+      /** Format: date-time */
+      at: string;
+      message: string;
+      version?: string;
+    };
+    ProviderAdapterPayload: {
+      auto_update: boolean;
+      available_version?: string;
+      baseline_version: string;
+      can_roll_back: boolean;
+      can_update: boolean;
+      held: boolean;
+      installed_version?: string;
+      /** Format: date-time */
+      last_check_at?: string | null;
+      last_error?: components["schemas"]["ProviderAdapterErrorPayload"] | null;
+      package: string;
+      previous_version?: string;
+      /** @enum {string} */
+      state: "not_installed" | "current" | "update_available" | "installing" | "failed" | "blocked";
+    };
+    ProviderAdapterResponse: {
+      adapter: components["schemas"]["ProviderAdapterPayload"];
+      provider: string;
+    };
     ProviderAuthProbeResponse: {
       auth_status: components["schemas"]["ProviderAuthStatusPayload"];
       probe?: components["schemas"]["ProviderAuthProbeResult"] | null;
@@ -16937,6 +20336,8 @@ export interface components {
       /** Format: uint64 */
       occurrence_count: number;
       provider: string;
+      /** Format: date-time */
+      retry_at?: string | null;
     };
     ProviderListResponse: {
       providers: components["schemas"]["ProviderSummaryPayload"][];
@@ -17029,8 +20430,10 @@ export interface components {
       code?: string;
       default: boolean;
       display_name?: string;
+      enabled: boolean;
       env_policy?: string;
       home_policy?: string;
+      in_use: boolean;
       /** Format: date-time */
       last_probe_at?: string | null;
       login: components["schemas"]["ProviderLoginDescriptorPayload"];
@@ -17039,8 +20442,10 @@ export interface components {
       name: string;
       state: string;
       status_command?: string;
+      unverified: boolean;
     };
     ProviderSummaryPayload: {
+      adapter?: components["schemas"]["ProviderAdapterPayload"] | null;
       auth_status: components["schemas"]["ProviderAuthStatusPayload"];
       default: boolean;
       display_name?: string;
@@ -17160,6 +20565,34 @@ export interface components {
       /** Format: double */
       used_percent: number | null;
     };
+    PushError: {
+      /** Format: date-time */
+      at: string;
+      code: string;
+      message: string;
+    };
+    PushStatus: {
+      backlog: number;
+      enabled: boolean;
+      last_error: components["schemas"]["PushError"] | null;
+      /** Format: date-time */
+      last_event_at: string | null;
+      last_platform?: string;
+      last_stage?: string;
+      preview: string;
+      recipients: number;
+      unattested: number;
+    };
+    PushTestOutcome: {
+      device_id: string;
+      name?: string;
+      platform?: string;
+      preview?: string;
+      preview_reason?: string;
+      provider_code?: string;
+      reason?: string;
+      stage: string;
+    };
     PutLoopAnnotationsRequest: {
       annotations: components["schemas"]["LoopAnnotationPayload"][];
     };
@@ -17208,6 +20641,60 @@ export interface components {
       /** Format: double */
       weight: number;
     };
+    QuietCheckAgent: {
+      active_hours?: components["schemas"]["TimeWindow"][];
+      agent_instance_id: string;
+      agent_name: string;
+      checks_enabled: boolean;
+      profile_name: string;
+      state: string;
+      workspace_id: string;
+    };
+    QuietCheckGroup: {
+      agent_instance_id: string;
+      agent_name: string;
+      /** Format: int64 */
+      count: number;
+      evidence: string;
+      first_at: string;
+      id: string;
+      last_at: string;
+      raw_reason?: string;
+      reason: string;
+      sources: components["schemas"]["QuietCheckSource"][];
+    };
+    QuietCheckInsResponse: {
+      agents: components["schemas"]["QuietCheckAgent"][];
+      /** Format: int64 */
+      called_model_total: number;
+      groups: components["schemas"]["QuietCheckGroup"][];
+      history_from: string;
+      /** Format: int64 */
+      recorded_total: number;
+      source_failures: components["schemas"]["QuietSourceFailure"][];
+      /** Format: int64 */
+      unknown_total: number;
+    };
+    QuietCheckSource: {
+      error?: components["schemas"]["Error"] | null;
+      /** Format: int64 */
+      items: number;
+      last_success_at?: string;
+      source_id: string;
+    };
+    QuietSourceFailure: {
+      agent_instance_id: string;
+      agent_name: string;
+      /** Format: int64 */
+      called_model_count: number;
+      /** Format: int64 */
+      count: number;
+      error?: components["schemas"]["Error"] | null;
+      first_at: string;
+      last_at: string;
+      last_success_at?: string;
+      source_id: string;
+    };
     QuietWarning: {
       /** Format: date-time */
       quiet_since: string;
@@ -17215,6 +20702,16 @@ export interface components {
       stop_at: string | null;
       /** Format: date-time */
       warned_at: string;
+    };
+    ReadEvidence: {
+      baseline_ref?: string;
+      /** Format: int64 */
+      call_seq: number;
+      complete: boolean;
+      read_id: string;
+      resource_ref: string;
+      summary: string;
+      tool_id: string;
     };
     RecapPayload: {
       pending_inputs: number;
@@ -17234,6 +20731,15 @@ export interface components {
       queue_generation: number;
       /** Format: int64 */
       transcript_cursor: number;
+    };
+    RecentVisit: {
+      title: string;
+      url: string;
+      /** Format: date-time */
+      visited_at: string;
+    };
+    RecentVisits: {
+      visits: components["schemas"]["RecentVisit"][];
     };
     ReconfirmRequest: {
       confirmed_writers: string[];
@@ -17314,6 +20820,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -17339,6 +20846,16 @@ export interface components {
       kind?: string;
       script?: string;
       with?: unknown;
+    };
+    RelayTicketRequest: {
+      desktop_client_id: string;
+      /** Format: int64 */
+      product_wc_id: number;
+    };
+    RelayTicketResult: {
+      capabilities?: string[];
+      protected_origins: string[];
+      ticket: string;
     };
     ReleaseCheckoutDifference: {
       change: string;
@@ -17389,14 +20906,21 @@ export interface components {
       admin: boolean;
       approvals?: components["schemas"]["Approval"][];
       id: string;
+      kind: string;
       /** Format: date-time */
       last_seen_at: string | null;
+      model?: string;
       name: string;
       pending_approval: boolean;
+      platform?: string;
       scopes: string[];
     };
     RemoteDevicesResponse: {
       devices: components["schemas"]["RemoteDeviceResponse"][];
+    };
+    RemoteDiagnosis: {
+      code: string;
+      message: string;
     };
     RemoteLinkRequest: {
       link_token?: string;
@@ -17419,15 +20943,24 @@ export interface components {
       name?: string | null;
       require_device_approval?: boolean | null;
     };
+    RemotePushTestRequest: {
+      device_id?: string;
+    };
+    RemotePushTestResponse: {
+      event_id: string;
+      results: components["schemas"]["PushTestOutcome"][];
+    };
     RemoteStatusResponse: {
       cloud_route: components["schemas"]["HostedStatus"];
       computer_id: string;
       control_link: string;
+      diagnosis?: components["schemas"]["RemoteDiagnosis"] | null;
       direct: components["schemas"]["DirectStatus"];
       enabled: boolean;
       entitlement: components["schemas"]["EntitlementStatus"] | null;
       listener: string;
       name: string;
+      push?: components["schemas"]["PushStatus"] | null;
       require_device_approval: boolean;
     };
     RemoveComputerResponse: {
@@ -17486,6 +21019,9 @@ export interface components {
       component: string;
       nodes: number;
     };
+    ReopenRequest: {
+      session_id?: string | null;
+    };
     ReorderSessionFoldersRequest: {
       folder_ids: string[];
     };
@@ -17517,6 +21053,14 @@ export interface components {
     ReplyWatchRefPayload: {
       id: string;
       state: string;
+    };
+    RequiredReadSpec: {
+      expected_args?: {
+        [key: string]: string;
+      };
+      id: string;
+      require_complete?: boolean | null;
+      tool: string;
     };
     RerunLoopRequest: {
       from_node: string;
@@ -17708,6 +21252,19 @@ export interface components {
     };
     RolesResponse: {
       roles: components["schemas"]["RoleStatus"][];
+    };
+    RootLabelChange: {
+      add?: string[];
+      catalog_revision: string;
+      clear_group?: string;
+      expected_revision: string;
+      remove?: string[];
+    };
+    RootLabels: {
+      catalog_revision: string;
+      label_ids: string[];
+      revision: string;
+      root_id: string;
     };
     RosterNode: {
       attempt: number;
@@ -17903,6 +21460,13 @@ export interface components {
       daemon: components["schemas"]["DaemonIdentityPayload"];
       schema_version: string;
     };
+    RuntimeImportRequest: {
+      confirm?: boolean;
+      host_filter?: string;
+      import_consent_id?: string;
+      source: string;
+      source_profile: string;
+    };
     RuntimeMCPImportRequest: {
       name?: string;
       profile?: string;
@@ -17957,6 +21521,14 @@ export interface components {
       /** @enum {string} */
       speed?: "normal" | "fast";
     };
+    SaveScreenshotResult: {
+      artifact_id: string;
+      artifact_url: string;
+      screenshot_path: string;
+      tab_id: string;
+      title?: string;
+      url?: string;
+    };
     ScheduleSpec: {
       /** @enum {string} */
       catch_up_policy?: "skip_missed" | "coalesce" | "replay" | "run_once_on_catchup";
@@ -17966,6 +21538,7 @@ export interface components {
       /** @enum {string} */
       mode: "cron" | "every" | "at";
       time?: string;
+      timezone?: string;
     };
     SchedulerCountersPayload: {
       capacity_waiting_runs: number;
@@ -18036,6 +21609,7 @@ export interface components {
       field?: string;
       part_index?: number | null;
       role: string;
+      segments?: components["schemas"]["SearchSegment"][];
       /** Format: int64 */
       sequence: number;
       snippet: string;
@@ -18044,6 +21618,10 @@ export interface components {
     SearchResult: {
       matches: components["schemas"]["SearchMatch"][];
       truncated: boolean;
+    };
+    SearchSegment: {
+      hit?: boolean;
+      text: string;
     };
     Section: {
       rows: components["schemas"]["Row"][];
@@ -18056,6 +21634,7 @@ export interface components {
     };
     SendPromptRequest: {
       attachments?: components["schemas"]["PromptAttachmentRef"][];
+      browser_annotations?: components["schemas"]["PromptBrowserAnnotation"][];
       expected_turn_id?: string;
       idempotency_key: string;
       in_reply_to?: string;
@@ -18123,6 +21702,11 @@ export interface components {
       target: string;
       transport: string;
     };
+    ServerWait: {
+      address: string;
+      /** Format: date-time */
+      since: string;
+    };
     SessionActivityHealthPayload: {
       current_tool?: string;
       /** Format: date-time */
@@ -18151,6 +21735,36 @@ export interface components {
       /** Format: date-time */
       turn_started_at?: string | null;
     };
+    SessionAgentChoice: {
+      appearance: {
+        [key: string]: unknown;
+      };
+      fallback_chain?: components["schemas"]["SessionAgentRoute"][];
+      kind?: string;
+      label: string;
+      model?: string;
+      name: string;
+      provider: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
+    SessionAgentChoicesResponse: {
+      agents: components["schemas"]["SessionAgentChoice"][];
+      instances: components["schemas"]["SessionAgentInstanceChoice"][];
+    };
+    SessionAgentInstanceChoice: {
+      agent_name: string;
+      id: string;
+      main_session_id: string;
+    };
+    SessionAgentRoute: {
+      model: string;
+      provider: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
     SessionAggregatePayload: {
       active: number;
       by_badge?: {
@@ -18171,14 +21785,19 @@ export interface components {
       fold: boolean;
       key: string;
       kind: string;
+      left?: number;
       name: string;
       namespace: string;
+      outcome?: string;
     };
     SessionApprovalResponse: {
       decision: string;
       interaction_id?: string;
       outcome: string;
       request_id: string;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by?: string;
       resolved_decision?: string;
     };
     SessionArchiveStoppedFailure: {
@@ -18269,6 +21888,7 @@ export interface components {
       profile_id: string;
       profile_name: string;
       session_id: string;
+      source_session_id?: string;
       /** @enum {string} */
       to:
         | "running"
@@ -18299,6 +21919,7 @@ export interface components {
       working: number;
     };
     SessionCatalogEventPayload: {
+      activity_only?: boolean;
       execution_location_changed?: boolean;
       kind: string;
       name?: string;
@@ -18323,6 +21944,10 @@ export interface components {
       by_profile: components["schemas"]["SessionProfileFacetsPayload"][];
       by_workspace: components["schemas"]["SessionWorkspaceFacetsPayload"][];
       facets: components["schemas"]["SessionCatalogFacetsPayload"];
+      /** @enum {string} */
+      instance_threads?: "include" | "exclude" | "only";
+      label_buckets?: components["schemas"]["SessionLabelBucket"][];
+      label_catalog_revision?: string;
       later?: number;
     };
     SessionCatalogPagePayload: {
@@ -18331,10 +21956,15 @@ export interface components {
       needs_you?: number | null;
       next_cursor?: string;
       total?: number | null;
+      unit?: string;
       working?: number | null;
     };
     SessionCatalogResponse: {
       ancestors?: components["schemas"]["SessionPayload"][];
+      /** @enum {string} */
+      instance_threads?: "include" | "exclude" | "only";
+      label_buckets?: components["schemas"]["SessionLabelBucket"][];
+      label_catalog_revision?: string;
       page: components["schemas"]["SessionCatalogPagePayload"];
       sessions: components["schemas"]["SessionPayload"][];
     };
@@ -18367,6 +21997,52 @@ export interface components {
       totals: components["schemas"]["ChangeTotalsPayload"];
       truncated: boolean;
     };
+    SessionCheckpoint: {
+      /** Format: int64 */
+      attachment_count: number;
+      checkout_root?: string;
+      /** Format: int64 */
+      checkpoint_index: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: int64 */
+      deletions: number;
+      file_state: string;
+      /** Format: int64 */
+      files_changed: number;
+      head_sha?: string;
+      /** Format: int64 */
+      insertions: number;
+      message_id: string;
+      prompt_preview: string;
+      /** Format: int64 */
+      sequence: number;
+      turn_id: string;
+      unavailable_reason: string;
+    };
+    SessionCheckpointConflict: {
+      session_id: string;
+      state: string;
+      title: string;
+    };
+    SessionCheckpointsResponse: {
+      checkpoints: components["schemas"]["SessionCheckpoint"][];
+      conflicting_sessions: components["schemas"]["SessionCheckpointConflict"][];
+      file_restore_eligible: boolean;
+      file_restore_ineligible_reason: string;
+      file_restore_supported: boolean;
+      /** Format: int64 */
+      generation: number;
+      has_hidden_conflicts: boolean;
+      /** Format: int64 */
+      max_sequence: number;
+      next_cursor: string;
+      rewind_eligible: boolean;
+      rewind_ineligible_reason: string;
+      session_id: string;
+      /** Format: int64 */
+      transcript_epoch: number;
+    };
     SessionChildrenPayload: {
       done: number;
       in_review: number;
@@ -18374,6 +22050,22 @@ export interface components {
       total: number;
       waiting: number;
       working: number;
+    };
+    SessionCommandInvokeRequest: {
+      allow_unadvertised?: boolean;
+      args?: string;
+      expected_catalog_revision?: string;
+      idempotency_key?: string;
+      message_id?: string;
+    };
+    SessionCommandInvokeResponse: {
+      advertised: boolean;
+      kind: string;
+      replayed?: boolean;
+      resolved_command: string;
+      session_id: string;
+      status: string;
+      turn_id: string;
     };
     SessionCommandPayload: {
       available: boolean;
@@ -18601,12 +22293,20 @@ export interface components {
       archived_from_sequence: number;
       /** Format: int64 */
       archived_through_sequence: number;
+      /** Format: int64 */
+      discarded_messages: number;
+      /** Format: int64 */
+      discarded_turns: number;
       draft_text: string;
+      files_restored: boolean;
       /** Format: int64 */
       generation: number;
       /** Format: int64 */
       max_sequence: number;
       replayed: boolean;
+      restore_plan_digest?: string;
+      restored_files?: components["schemas"]["SessionRewindRestoredFile"][];
+      stopped_active_turn: boolean;
       target_message_id: string;
       /** Format: int64 */
       transcript_epoch: number;
@@ -18618,8 +22318,12 @@ export interface components {
       expected_generation: number | null;
       /** Format: int64 */
       expected_max_sequence: number | null;
+      expected_restore_plan_digest?: string;
+      expected_turn_id?: string;
       idempotency_key: string;
       message_id: string;
+      restore_files?: boolean;
+      stop_if_running?: boolean;
     };
     SessionConversationRewindResponse: {
       rewind: components["schemas"]["SessionConversationRewindPayload"];
@@ -18658,6 +22362,7 @@ export interface components {
       };
       diagnostic?: components["schemas"]["DiagnosticItem"] | null;
       error: string;
+      field?: string;
       provider_error?: string;
       retryable?: boolean;
       unknown_keys?: string[];
@@ -18965,6 +22670,7 @@ export interface components {
     };
     SessionInputPayload: {
       attachments?: components["schemas"]["PromptAttachmentRef"][];
+      browser_annotations?: components["schemas"]["PromptBrowserAnnotation"][];
       coalesced_wakes?: number;
       delivery: string;
       /** Format: date-time */
@@ -18972,6 +22678,8 @@ export interface components {
       held: boolean;
       held_instance_id?: string;
       held_reason?: string;
+      /** Format: date-time */
+      held_until?: string | null;
       id: string;
       idempotency_key?: string;
       mentions?: components["schemas"]["SessionInputMentionPayload"][];
@@ -19010,8 +22718,98 @@ export interface components {
       wake_events?: components["schemas"]["HeartbeatWakeEventPayload"][];
       wake_state?: components["schemas"]["HeartbeatWakeStatePayload"] | null;
     };
+    SessionInstanceSummary: {
+      /** Format: int64 */
+      active_schedules_count: number;
+      checks_enabled: boolean;
+      daily_budget_exceeded: boolean;
+      instance_id: string;
+      /** Format: date-time */
+      last_check_at: string | null;
+      last_check_status: string;
+      /** Format: date-time */
+      next_wake_at: string | null;
+      pause_reason: string;
+      /** Format: int64 */
+      pending_proposals_count: number;
+      /** Format: int64 */
+      pending_skill_reviews_count: number;
+      state: string;
+      /** Format: int64 */
+      unread_failures_count: number;
+    };
+    SessionInteractionOutcomeResponse: {
+      answer?: string;
+      decision?: string;
+      kind: string;
+      request?: components["schemas"]["PendingInteractionPayload"] | null;
+      request_id: string;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by?: string;
+      status: string;
+    };
     SessionInteractionsResponse: {
       interactions: components["schemas"]["PendingInteractionPayload"][];
+    };
+    SessionLabel: {
+      archived: boolean;
+      color: string;
+      group_id: string | null;
+      id: string;
+      name: string;
+      name_key: string;
+      position: number;
+    };
+    SessionLabelBucket: {
+      archived_label?: components["schemas"]["SessionLabel"] | null;
+      label_id: string | null;
+      total: number;
+    };
+    SessionLabelCatalog: {
+      groups: components["schemas"]["SessionLabelGroup"][];
+      labels: components["schemas"]["SessionLabel"][];
+      page?: components["schemas"]["SessionLabelPage"] | null;
+      revision: string;
+    };
+    SessionLabelEdit: {
+      color?: string | null;
+      expected_revision: string;
+      group_id?: string | null;
+      group_ids?: string[];
+      label_id?: string;
+      label_ids?: string[];
+      mode?: string | null;
+      name?: string | null;
+      op: string;
+    };
+    SessionLabelGroup: {
+      id: string;
+      mode: string;
+      name: string;
+      name_key: string;
+      position: number;
+    };
+    SessionLabelPage: {
+      has_more: boolean;
+      limit: number;
+      next_cursor?: string;
+    };
+    SessionLabelResult: {
+      group?: components["schemas"]["SessionLabelGroup"] | null;
+      group_ids?: string[];
+      label?: components["schemas"]["SessionLabel"] | null;
+      label_ids?: string[];
+      revision: string;
+      ungrouped?: number | null;
+    };
+    SessionLabelSortKey: {
+      archived: boolean;
+      /** Format: date-time */
+      created_at: string;
+      position: number | null;
+      root_id: string;
+      value_id: string | null;
     };
     SessionLaterPayload: {
       /** Format: date-time */
@@ -19169,6 +22967,13 @@ export interface components {
       health?: components["schemas"]["SessionHealthPayload"] | null;
       id: string;
       instance_id?: string;
+      instance_summary?: components["schemas"]["SessionInstanceSummary"] | null;
+      instance_thread_main_session_id?: string | null;
+      /** Format: date-time */
+      label_last_activity_at?: string | null;
+      label_revision?: string;
+      label_root_id?: string;
+      label_sort_key?: components["schemas"]["SessionLabelSortKey"] | null;
       later?: components["schemas"]["SessionLaterPayload"] | null;
       lineage?: components["schemas"]["SessionLineagePayload"] | null;
       linked_work?: components["schemas"]["SessionLinkedWorkSummary"] | null;
@@ -19196,6 +23001,7 @@ export interface components {
       returned_from_later_at?: string | null;
       runtime: components["schemas"]["SessionRuntimePayload"];
       scope: string;
+      session_labels?: components["schemas"]["SessionLabel"][];
       /** @enum {string} */
       state: "starting" | "active" | "stopping" | "stopped";
       stop_cause?: string;
@@ -19367,6 +23173,7 @@ export interface components {
       };
       diagnostic?: components["schemas"]["DiagnosticItem"] | null;
       error: string;
+      field?: string;
       message: string;
       provider_error?: string;
       retryable?: boolean;
@@ -19435,9 +23242,71 @@ export interface components {
     SessionRepairResponse: {
       repair: components["schemas"]["SessionRepairPayload"];
     };
+    SessionReplySent: {
+      answer_id: string;
+      interim: boolean;
+      message_id: string;
+      outcome: string;
+      sender_session_id: string;
+      sender_title: string;
+      sender_workspace_id: string;
+      turn_id: string;
+      watch_id: string;
+    };
     SessionResponse: {
       computer_id?: string;
       session: components["schemas"]["SessionPayload"];
+    };
+    SessionRewindFileChange: {
+      action: string;
+      deletions: number;
+      insertions: number;
+      path: string;
+    };
+    SessionRewindPreviewRequest: {
+      files_cursor?: string;
+      files_limit?: number;
+      message_id: string;
+    };
+    SessionRewindPreviewResponse: {
+      active_turn_id: string;
+      active_turn_running: boolean;
+      checkpoint_head_sha?: string;
+      conflicting_sessions: components["schemas"]["SessionCheckpointConflict"][];
+      current_head_sha?: string;
+      /** Format: int64 */
+      discarded_messages: number;
+      /** Format: int64 */
+      discarded_turns: number;
+      file_restore_eligible: boolean;
+      file_restore_ineligible_reason: string;
+      files_next_cursor: string;
+      files_to_restore?: components["schemas"]["SessionRewindFileChange"][];
+      files_truncated: boolean;
+      /** Format: int64 */
+      generation: number;
+      has_hidden_conflicts: boolean;
+      has_open_decision: boolean;
+      head_moved: boolean;
+      /** Format: int64 */
+      max_sequence: number;
+      /** Format: int64 */
+      pending_inputs: number;
+      recovery_checkout_root?: string;
+      recovery_token?: string;
+      restore_plan_digest?: string;
+      /** Format: int64 */
+      target_attachment_count: number;
+      target_message_id: string;
+      target_prompt_preview: string;
+      /** Format: int64 */
+      total_files_to_restore: number;
+      /** Format: int64 */
+      transcript_epoch: number;
+    };
+    SessionRewindRestoredFile: {
+      action: string;
+      path: string;
     };
     SessionRuntimeMCP: {
       runtime_mcp: string;
@@ -19474,22 +23343,152 @@ export interface components {
       /** Format: date-time */
       started_at: string;
     };
+    SessionSearchChild: {
+      agent_name: string;
+      session_id: string;
+      title_segments: components["schemas"]["SearchSegment"][];
+    };
+    SessionSearchFilter: {
+      key: string;
+      /** @enum {string} */
+      status: "applied" | "unknown_value" | "invalid_value";
+      value: string;
+    };
+    SessionSearchIndexStatus: {
+      /** Format: int64 */
+      failed_sessions: number;
+      /** Format: int64 */
+      indexed_sessions: number;
+      last_error_code: string;
+      /** Format: int64 */
+      size_bytes: number;
+      /** @enum {string} */
+      state: "ready" | "building" | "degraded" | "unavailable";
+      /** Format: int64 */
+      total_sessions: number;
+    };
+    SessionSearchIndexSummary: {
+      /** Format: int64 */
+      indexed_sessions: number;
+      /** @enum {string} */
+      state: "ready" | "building" | "degraded" | "unavailable";
+      /** Format: int64 */
+      total_sessions: number;
+    };
+    SessionSearchMatch: {
+      agent_name?: string;
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      author: "operator" | "agent" | "session" | "automation";
+      segments: components["schemas"]["SearchSegment"][];
+      sender_title?: string;
+      /** Format: int64 */
+      sequence: number;
+      session_id: string;
+      session_title?: string;
+      snippet: string;
+    };
+    SessionSearchMessageResult: {
+      match: components["schemas"]["SessionSearchMatch"];
+      match_count: number;
+      /** Format: double */
+      score: number;
+      session: components["schemas"]["SessionPayload"];
+    };
+    SessionSearchPreviewMessage: {
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      author: "operator" | "agent" | "session" | "automation";
+      segments: components["schemas"]["SearchSegment"][];
+      selected?: boolean;
+      sender_title?: string;
+      /** Format: int64 */
+      sequence: number;
+    };
+    SessionSearchPreviewResponse: {
+      match_count: number;
+      match_offset: number;
+      matches: components["schemas"]["SessionSearchPreviewMessage"][];
+      messages: components["schemas"]["SessionSearchPreviewMessage"][];
+      session_id: string;
+    };
+    SessionSearchQuery: {
+      filters: components["schemas"]["SessionSearchFilter"][];
+      terms: components["schemas"]["SessionSearchTerm"][];
+    };
+    SessionSearchResponse: {
+      index: components["schemas"]["SessionSearchIndexSummary"];
+      messages: components["schemas"]["SessionSearchMessageResult"][];
+      query: components["schemas"]["SessionSearchQuery"];
+      sessions: components["schemas"]["SessionSearchSessionResult"][];
+      targets: components["schemas"]["SessionSearchTargetResult"][];
+      truncated: components["schemas"]["SessionSearchTruncated"];
+    };
+    SessionSearchSessionResult: {
+      child?: components["schemas"]["SessionSearchChild"] | null;
+      match?: components["schemas"]["SessionSearchMatch"] | null;
+      match_count: number;
+      /** Format: double */
+      score: number;
+      session: components["schemas"]["SessionPayload"];
+      title_segments: components["schemas"]["SearchSegment"][];
+    };
+    SessionSearchTargetMatch: {
+      /** @enum {string} */
+      action: "read" | "edit" | "write" | "delete" | "move" | "execute";
+      agent_name?: string;
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      kind: "file" | "command";
+      /** Format: int64 */
+      sequence: number;
+      session_id: string;
+      session_title?: string;
+      target: string;
+      uses: number;
+    };
+    SessionSearchTargetResult: {
+      match: components["schemas"]["SessionSearchTargetMatch"];
+      match_count: number;
+      /** Format: double */
+      score: number;
+      session: components["schemas"]["SessionPayload"];
+    };
+    SessionSearchTerm: {
+      text: string;
+    };
+    SessionSearchTruncated: {
+      messages: boolean;
+      sessions: boolean;
+      targets: boolean;
+    };
     SessionSideCommandResult: {
       seed: string;
       session_id: string;
       source_turn_in_progress: boolean;
     };
     SessionSideItemPayload: {
+      agent_name: string;
       /** Format: date-time */
       archived_at: string | null;
+      badge: string;
       /** Format: date-time */
       created_at: string;
+      delete_family_revision: string;
+      has_failure: boolean;
       id: string;
+      /** Format: int64 */
+      last_reply_revision: number;
       name: string;
+      owned_subagent_count: number;
       pending_clarify_count: number;
       pending_permission_count: number;
       prompting: boolean;
       state: string;
+      subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       /** Format: date-time */
       updated_at: string;
     };
@@ -19527,10 +23526,14 @@ export interface components {
         | "unknown"
         | "needs-attention"
         | "waiting";
+      computer_move?: components["schemas"]["ComputerMovePayload"] | null;
+      /** Format: date-time */
+      created_at?: string | null;
       derivation?: components["schemas"]["SessionDerivationPayload"] | null;
       diagnostics?: components["schemas"]["DiagnosticItem"][];
       eligible_for_wake: boolean;
       escalated?: boolean | null;
+      failure?: components["schemas"]["SessionFailurePayload"] | null;
       /** @enum {string} */
       health: "healthy" | "degraded" | "stale" | "dead" | "unknown";
       /** @enum {string} */
@@ -19548,9 +23551,26 @@ export interface components {
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      runtime?: components["schemas"]["SessionRuntimePayload"] | null;
       session_id: string;
       /** @enum {string} */
       state: "idle" | "prompting" | "stopped" | "detached";
+      stop_detail?: string;
+      /** @enum {string} */
+      stop_reason?:
+        | "completed"
+        | "owner_released"
+        | "user_canceled"
+        | "max_iterations"
+        | "loop_detected"
+        | "timeout"
+        | "budget_exceeded"
+        | "error"
+        | "agent_crashed"
+        | "hook_stopped"
+        | "shutdown"
+        | "session_move";
+      supervision?: components["schemas"]["SupervisionState"] | null;
       /** Format: date-time */
       updated_at: string;
       verified?: boolean | null;
@@ -19728,6 +23748,10 @@ export interface components {
     SetSettingsProviderEnabledRequest: {
       enabled: boolean;
     };
+    SetVaultPolicyRequest: {
+      allowed_origins: string[];
+      ref: string;
+    };
     SettingsActionMetadataPayload: {
       available: boolean;
       /** @enum {string} */
@@ -19773,6 +23797,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace"
@@ -19819,6 +23844,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -19851,6 +23877,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -19869,6 +23896,29 @@ export interface components {
       scheduler_running: boolean;
       trigger_enabled: number;
       trigger_total: number;
+    };
+    SettingsBrowserPayload: {
+      cookie_import_enabled: boolean;
+      custom_search_url: string;
+      default_appearance: string;
+      default_runtime: string;
+      default_viewport: string;
+      /** Format: double */
+      default_zoom: number;
+      finished_tab_timeout?: string | null;
+      human_control_timeout?: string | null;
+      idle_tab_timeout?: string | null;
+      journal_retention_days: number;
+      link_target: string;
+      remote: components["schemas"]["SettingsBrowserRemotePayload"];
+      search_engine: string;
+      terminal_open: boolean;
+    };
+    SettingsBrowserRemotePayload: {
+      enabled: boolean;
+      max_fps: number;
+      max_quality: number;
+      max_width: number;
     };
     SettingsBusyInputPayload: {
       default_mode: string;
@@ -19896,6 +23946,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -19984,6 +24035,7 @@ export interface components {
       restart: components["schemas"]["SettingsActionMetadataPayload"];
     };
     SettingsGeneralConfigPayload: {
+      browser?: components["schemas"]["SettingsBrowserPayload"] | null;
       busy_input?: components["schemas"]["SettingsBusyInputPayload"] | null;
       daemon: components["schemas"]["SettingsDaemonPayload"];
       desktop?: components["schemas"]["SettingsDesktopPayload"] | null;
@@ -19995,7 +24047,7 @@ export interface components {
       redact: components["schemas"]["SettingsRedactPayload"];
       /**
        * @deprecated
-       * @description Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.
+       * @description Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.
        */
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
@@ -20023,6 +24075,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -20137,6 +24190,15 @@ export interface components {
         | "terminal.recording_stopped"
         | "terminal.subscriber_evicted"
         | "terminal.limit_rejected"
+        | "browser.pre_navigate"
+        | "browser.navigated"
+        | "browser.console_error"
+        | "browser.control_taken"
+        | "browser.login_requested"
+        | "browser.tab_opened"
+        | "browser.tab_closed"
+        | "remote.push.sent"
+        | "remote.push.failed"
         | "agent.instance.proposal.picked"
         | "loop.execution.enqueued"
         | "loop.execution.pre_claim"
@@ -20188,6 +24250,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -20341,6 +24404,12 @@ export interface components {
       };
       url?: string;
     };
+    SettingsMCPLaunchPayload: {
+      folder?: string;
+      folder_error?: string;
+      home: string;
+      home_folder?: string;
+    };
     SettingsMCPSecretPreservationPayload: {
       oauth_client_secret?: boolean;
       secret_env?: string[];
@@ -20363,10 +24432,13 @@ export interface components {
       catalog_entry?: string;
       catalog_version?: string;
       command?: string;
+      cwd?: string;
       definition_source?: string;
       disabled?: boolean;
       env_keys?: string[];
       headers_configured?: boolean;
+      home_policy?: string;
+      launch?: components["schemas"]["SettingsMCPLaunchPayload"] | null;
       name: string;
       override?: components["schemas"]["SettingsMCPExtensionOverridePayload"] | null;
       owner?: string;
@@ -20378,6 +24450,7 @@ export interface components {
       scope: "user" | "profile" | "workspace" | "agent";
       secret_env_keys?: string[];
       source_metadata: components["schemas"]["SettingsSourceMetadataPayload"];
+      tool_timeout?: string;
       transport: string;
       url?: string;
       workspace_id?: string;
@@ -20386,17 +24459,20 @@ export interface components {
       args?: string[];
       auth?: components["schemas"]["SettingsMCPAuthConfigPayload"] | null;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
       headers?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       secret_env?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -20406,6 +24482,7 @@ export interface components {
     SettingsMCPServerRuntimeStatusPayload: {
       configured: boolean;
       diagnostic?: string;
+      failure_class?: string;
       initialized: boolean;
       probe: string;
       protocol_version?: string;
@@ -20446,13 +24523,17 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
     };
     SettingsObservabilityConfigPayload: {
       enabled: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Warning level for the size of the saved data. CompozyOS does not enforce it.
+       */
       max_global_bytes: number;
       retention_days: number;
       transcripts: components["schemas"]["SettingsObservabilityTranscriptPayload"];
@@ -20477,6 +24558,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -20493,10 +24575,19 @@ export interface components {
       /** Format: int64 */
       uptime_seconds: number;
     };
+    /**
+     * @deprecated
+     * @description Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.
+     */
     SettingsObservabilityTranscriptPayload: {
+      /** @deprecated */
       enabled: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @deprecated
+       */
       max_bytes_per_session: number;
+      /** @deprecated */
       segment_bytes: number;
     };
     SettingsOperationalLinkPayload: {
@@ -20526,10 +24617,41 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
       workspace_id?: string;
+    };
+    SettingsProviderAdaptersPayload: {
+      auto_update: boolean;
+    };
+    SettingsProviderAdaptersResponse: {
+      available_scopes: "user"[];
+      config: components["schemas"]["SettingsProviderAdaptersPayload"];
+      revision?: string;
+      /** @enum {string} */
+      scope: "user";
+      /** @enum {string} */
+      section:
+        | "general"
+        | "persona"
+        | "roles"
+        | "skills"
+        | "automation"
+        | "window-manager"
+        | "cmd-palette"
+        | "attention"
+        | "shell"
+        | "provider-usage"
+        | "provider-adapters"
+        | "observability"
+        | "hooks-extensions"
+        | "marketplace";
+    };
+    SettingsProviderAdaptersUpdateRequest: {
+      config: components["schemas"]["SettingsProviderAdaptersPayload"];
+      expected_revision?: string;
     };
     SettingsProviderAuthStatusPayload: {
       code?: string;
@@ -20689,6 +24811,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -20785,6 +24908,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -20842,6 +24966,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace"
@@ -20886,12 +25011,15 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
       warnings: string[];
     };
     SettingsShellSessionsPayload: {
+      /** @enum {string|null} */
+      always_on?: "inline" | "strip" | "drawer" | null;
       /** @enum {string|null} */
       computers?: "together" | "separate" | null;
       /** @enum {string} */
@@ -20994,6 +25122,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -21043,6 +25172,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -21084,7 +25214,16 @@ export interface components {
       scope: "user" | "profile" | "workspace" | "agent";
       workspace_id?: string;
     };
+    SettingsTerminalAppearancePayload: {
+      cursor_blink: boolean;
+      cursor_style: string;
+      /** Format: double */
+      minimum_contrast_ratio: number;
+      scrollback_lines: number;
+    };
     SettingsTerminalPayload: {
+      agent_idle_ttl?: string;
+      appearance?: components["schemas"]["SettingsTerminalAppearancePayload"] | null;
       default_shell: string;
       detached_ttl: string;
       exit_retention: string;
@@ -21212,6 +25351,7 @@ export interface components {
       app: components["schemas"]["SettingsUpdateAppPayload"] | null;
       operation: components["schemas"]["SettingsUpdateOperationPayload"] | null;
       runtime: components["schemas"]["SettingsUpdateRuntimePayload"];
+      runtime_restart?: components["schemas"]["RuntimeRestartPayload"] | null;
     };
     SettingsUpdateRuntimePayload: {
       /** Format: date-time */
@@ -21386,6 +25526,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -21422,6 +25563,7 @@ export interface components {
         | "attention"
         | "shell"
         | "provider-usage"
+        | "provider-adapters"
         | "observability"
         | "hooks-extensions"
         | "marketplace";
@@ -21436,6 +25578,14 @@ export interface components {
       edge_band: number;
       exit_slack: number;
       repeat_ratios: number[];
+    };
+    SideRuntimeOverrideInput: {
+      acp_options?: components["schemas"]["AgentACPOptionSelection"][];
+      model?: string;
+      provider?: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
     };
     SignalSourceState: {
       error?: string;
@@ -21626,6 +25776,35 @@ export interface components {
       runtime_mcp: components["schemas"]["RuntimeMode"];
       servers: components["schemas"]["Server"][];
     };
+    SnapshotRequest: {
+      include_image: boolean;
+      max_bytes: number;
+    };
+    SnapshotResult: {
+      /** Format: uint64 */
+      generation: number;
+      /** Format: byte */
+      image?: string;
+      omitted: string[];
+      tab_id: string;
+      title: string;
+      tree: string;
+      url: string;
+      viewport: components["schemas"]["Viewport"];
+      visible_text: string;
+    };
+    Source: {
+      id: string;
+      name: string;
+      profiles: components["schemas"]["SourceProfile"][];
+      status: string;
+    };
+    SourceCase: {
+      case_id?: string;
+      case_key?: string;
+      item_key: string;
+      source_id: string;
+    };
     SourceOutcome: {
       /** Format: int64 */
       duration_ms: number;
@@ -21634,6 +25813,11 @@ export interface components {
       items: number;
       more: boolean;
       result: string;
+    };
+    SourceProfile: {
+      cookie_count: number;
+      id: string;
+      name: string;
     };
     SourceStatus: {
       reason?: string;
@@ -21721,8 +25905,19 @@ export interface components {
       skills: components["schemas"]["SkillRuntimeStatusPayload"];
       subprocess_health: components["schemas"]["SubprocessHealthAggregatePayload"];
     };
+    StatusResult: {
+      active_tabs: number;
+      asleep: number;
+      awake: number;
+      desktop_bridge: boolean;
+      dev_servers: components["schemas"]["DevServerInfo"][];
+      engine: components["schemas"]["EngineStatus"];
+      limit: number;
+      login_import?: components["schemas"]["LoginImportSummary"] | null;
+    };
     SteerPromptRequest: {
       attachments?: components["schemas"]["PromptAttachmentRef"][];
+      browser_annotations?: components["schemas"]["PromptBrowserAnnotation"][];
       expected_turn_id?: string;
       idempotency_key: string;
       message_id: string;
@@ -21745,6 +25940,29 @@ export interface components {
           /** @enum {string} */
           on_eval_error?: "fail" | "exit";
         };
+    StreamStats: {
+      backlogged: boolean;
+      /** Format: int64 */
+      capture_p95_ms: number;
+      /** Format: double */
+      density: number;
+      /** Format: double */
+      fps: number;
+      /** Format: uint64 */
+      frames_dropped: number;
+      /** Format: uint64 */
+      frames_sent: number;
+      height: number;
+      /** Format: int64 */
+      input_p95_ms: number;
+      max_fps: number;
+      /** Format: uint64 */
+      screenshots: number;
+      /** Format: int64 */
+      send_p95_ms: number;
+      viewers: number;
+      width: number;
+    };
     StuckLoopExecutionPayload: {
       /** Format: int64 */
       age_ms: number;
@@ -21930,6 +26148,153 @@ export interface components {
     SupportBundleOperationResponse: {
       operation: components["schemas"]["SupportBundleOperationPayload"];
     };
+    SwitchRuntimeRequest: {
+      runtime: string;
+      scope: string;
+    };
+    TabGroup: {
+      color: number;
+      key: string;
+      label: string;
+      order: number;
+    };
+    TabLife: {
+      /** Format: int64 */
+      life: number;
+      tab_id: string;
+    };
+    TabLoadError: {
+      certificate?: components["schemas"]["CertificateDetails"] | null;
+      /**
+       * @description Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.
+       * @enum {string}
+       */
+      code:
+        | "net::ERR_NAME_NOT_RESOLVED"
+        | "net::ERR_CONNECTION_REFUSED"
+        | "net::ERR_CONNECTION_RESET"
+        | "net::ERR_INTERNET_DISCONNECTED"
+        | "net::ERR_TIMED_OUT"
+        | "net::ERR_CONNECTION_TIMED_OUT"
+        | "net::ERR_SSL_PROTOCOL_ERROR"
+        | "net::ERR_CERT_COMMON_NAME_INVALID"
+        | "net::ERR_CERT_DATE_INVALID"
+        | "net::ERR_CERT_AUTHORITY_INVALID"
+        | "net::ERR_TOO_MANY_REDIRECTS"
+        | "net::ERR_BLOCKED_BY_CLIENT"
+        | "net::ERR_ABORTED"
+        | "load_failed"
+        | "renderer_crashed";
+      retry_url?: string;
+      url: string;
+    };
+    TabOrigin: {
+      background: boolean;
+      creator_id?: string;
+      /** @enum {string} */
+      creator_kind: "agent" | "human" | "extension" | "app" | "system";
+      session_id?: string;
+    };
+    TabPage: {
+      agents_active: number;
+      audible: number;
+      awake: number;
+      catalog: components["schemas"]["CatalogCursor"];
+      next_cursor: string;
+      pending_logins: number;
+      tabs: components["schemas"]["TabSnapshot"][];
+      total: number;
+    };
+    TabSnapshot: {
+      /**
+       * @description Only a new desktop tab that the operator opens reports open while the guest attaches.
+       * @enum {string}
+       */
+      attach_cause?: "open";
+      audible: boolean;
+      browser_profile: string;
+      can_go_back?: boolean;
+      can_go_forward?: boolean;
+      /** Format: date-time */
+      closed_at?: string;
+      color_scheme?: string;
+      control: components["schemas"]["ControlState"];
+      favicon_url?: string;
+      group: components["schemas"]["TabGroup"];
+      home_session_id: string;
+      /** Format: date-time */
+      last_activity_at?: string;
+      /** Format: int64 */
+      life: number;
+      load_error?: components["schemas"]["TabLoadError"] | null;
+      loading?: boolean;
+      monitor_pinned?: boolean;
+      muted: boolean;
+      /** Format: uint64 */
+      navigation_id?: number;
+      opener_tab_id?: string;
+      origin?: components["schemas"]["TabOrigin"] | null;
+      pending_dialog: components["schemas"]["Dialog"] | null;
+      pending_file_choosers: components["schemas"]["FileChooser"][];
+      pinned: boolean;
+      /** Format: int64 */
+      position: number;
+      runtime: string;
+      /** @enum {string} */
+      runtime_reason?:
+        | "requested"
+        | "remote"
+        | "unattended"
+        | "visible_desktop"
+        | "desktop_unavailable"
+        | "attach_failed"
+        | "profile_lease"
+        | "runtime_switch";
+      /** Format: double */
+      scale?: number;
+      /** @enum {string} */
+      state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+      stream?: components["schemas"]["StreamStats"] | null;
+      tab_id: string;
+      title: string;
+      url: string;
+      use: components["schemas"]["AgentUse"];
+      vault_tainted: boolean;
+      viewer?: components["schemas"]["TabViewer"] | null;
+      viewport: components["schemas"]["Viewport"];
+      waiting_for_server?: components["schemas"]["ServerWait"] | null;
+      workspace_id?: string;
+      /** Format: double */
+      zoom?: number;
+    };
+    TabViewer: {
+      can_close: boolean;
+      can_drive: boolean;
+      driving: boolean;
+    };
+    TargetCover: {
+      name: string;
+      ref?: string;
+      role: string;
+    };
+    TerminalActivityPayload: {
+      command?: string;
+      cwd?: string;
+      reasons: (
+        | "foreground_process"
+        | "subprocess"
+        | "shell_command"
+        | "pending_input"
+        | "recording"
+        | "unverified"
+      )[];
+      revision: string;
+      /** @enum {string} */
+      state: "idle" | "busy" | "unknown";
+    };
+    TerminalActivityResponse: {
+      activity: components["schemas"]["TerminalActivityPayload"];
+    };
     TerminalAnswerInputRequest: {
       input: string;
     };
@@ -21955,6 +26320,7 @@ export interface components {
       terminals: components["schemas"]["TerminalInfoPayload"][];
     };
     TerminalCloseRequest: {
+      if_idle_revision?: string;
       /** @enum {string} */
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
@@ -22036,6 +26402,7 @@ export interface components {
       /** Format: int64 */
       duration_ms: number;
       exit_code: number | null;
+      input_pending?: boolean;
       output: string;
       /** @enum {string|null} */
       signal: "INT" | "TERM" | "KILL" | "HUP" | null;
@@ -22057,6 +26424,11 @@ export interface components {
     TerminalExitResponse: {
       exit: components["schemas"]["TerminalExitPayload"] | null;
     };
+    TerminalForegroundPayload: {
+      command: string;
+      /** Format: date-time */
+      started_at: string;
+    };
     TerminalInfoPayload: {
       bound_run: components["schemas"]["TerminalRunPayload"] | null;
       capabilities: components["schemas"]["TerminalCapabilitiesPayload"];
@@ -22064,9 +26436,11 @@ export interface components {
       created_at: string;
       cwd: string;
       exit?: components["schemas"]["TerminalExitPayload"] | null;
+      foreground?: components["schemas"]["TerminalForegroundPayload"] | null;
       id: string;
       /** @enum {string} */
       mode: "pty" | "pipe";
+      owner?: components["schemas"]["TerminalOwnerPayload"] | null;
       profile_id: string;
       profile_name: string;
       shell: string;
@@ -22093,6 +26467,11 @@ export interface components {
       pending: components["schemas"]["TerminalPendingInputRequest"][];
       resolved: components["schemas"]["TerminalResolvedInputRequest"][];
     };
+    TerminalJournalOutputResponse: {
+      command_id: string;
+      content: string;
+      untrusted: boolean;
+    };
     TerminalJournalResponse: {
       entries: components["schemas"]["TerminalCommandRowPayload"][];
       next: string | null;
@@ -22105,7 +26484,16 @@ export interface components {
       max_bytes?: number;
       strategy?: string;
     };
+    TerminalOwnerPayload: {
+      home_session_id: string;
+      /** @enum {string} */
+      opened_by: "human" | "agent" | "system";
+      session_id: string;
+    };
     TerminalPendingInputRequest: {
+      /** Format: date-time */
+      expires_at?: string | null;
+      home_session_id?: string;
       id: string;
       profile_id: string;
       profile_name: string;
@@ -22115,12 +26503,17 @@ export interface components {
       /** Format: date-time */
       requested_at: string;
       requester: components["schemas"]["TerminalInputActorPayload"];
+      session_id?: string;
+      /** @enum {string} */
+      source?: "agent" | "detected";
       terminal_id: string;
       workspace_id?: string;
     };
     TerminalReadResponse: {
       busy: boolean;
       content: string;
+      input_pending?: boolean;
+      mode_preamble?: string;
       seq: string;
       spill?: components["schemas"]["TerminalSpillPayload"] | null;
       truncated: boolean;
@@ -22195,6 +26588,7 @@ export interface components {
     };
     TerminalWaitResponse: {
       exit_code?: number | null;
+      input_pending?: boolean;
       reason: string;
       screen: string;
       untrusted: boolean;
@@ -22210,6 +26604,22 @@ export interface components {
     TerminateSessionProcessesResponse: {
       results: components["schemas"]["SessionProcessResult"][];
       supported: boolean;
+    };
+    TicketRequest: {
+      mode: string;
+      takeover?: boolean;
+    };
+    TicketResult: {
+      /** Format: date-time */
+      expires_at: string;
+      mode: string;
+      ticket: string;
+    };
+    TimeWindow: {
+      days?: string[];
+      end: string;
+      start: string;
+      timezone: string;
     };
     TimelineEntry: {
       /** Format: date-time */
@@ -22451,6 +26861,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -22496,6 +26907,7 @@ export interface components {
       error_code?:
         | "agent_instance_not_found"
         | "agent_instance_starting"
+        | "agent_not_found"
         | "approval_rejected"
         | "attention_requires_action"
         | "compaction_unsupported"
@@ -22532,6 +26944,7 @@ export interface components {
         | "slow_consumer"
         | "subagent_later_follows_parent"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -22640,6 +27053,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -22721,6 +27135,7 @@ export interface components {
       code:
         | "agent_instance_not_found"
         | "agent_instance_starting"
+        | "agent_not_found"
         | "approval_rejected"
         | "attention_requires_action"
         | "compaction_unsupported"
@@ -22757,6 +27172,7 @@ export interface components {
         | "slow_consumer"
         | "subagent_later_follows_parent"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -22791,6 +27207,7 @@ export interface components {
       details?: {
         [key: string]: unknown;
       };
+      input_schema?: unknown;
       layer?: string;
       message: string;
       partial_result?: components["schemas"]["ToolResult"] | null;
@@ -22862,6 +27279,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -22990,6 +27408,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -23016,6 +27435,11 @@ export interface components {
       system_permission_mode?: string;
       visible_to_operator: boolean;
       visible_to_session: boolean;
+    };
+    ToolPresentationPart: {
+      label?: string;
+      preview?: string;
+      source: string;
     };
     ToolResponse: {
       tool: components["schemas"]["ToolPayload"];
@@ -23133,6 +27557,7 @@ export interface components {
         | "source_disabled"
         | "spawn_budget_exhausted"
         | "subscriber_limit_reached"
+        | "terminal_activity_changed"
         | "terminal_exited"
         | "terminal_expired"
         | "terminal_interactive_unavailable"
@@ -23162,6 +27587,46 @@ export interface components {
     };
     ToolsetsResponse: {
       toolsets: components["schemas"]["ToolsetPayload"][];
+    };
+    TraceCall: {
+      /** Format: int64 */
+      changed_sequence: number;
+      /** Format: date-time */
+      ended_at?: string | null;
+      error?: string;
+      id: string;
+      kind: string;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+      target?: string;
+      tool: string;
+    };
+    TracePage: {
+      has_more: boolean;
+      next_after?: string;
+      next_before?: string;
+      reset?: boolean;
+      session_id: string;
+      turns: components["schemas"]["TraceTurn"][];
+    };
+    TraceTurn: {
+      calls: components["schemas"]["TraceCall"][];
+      /** Format: int64 */
+      changed_sequence: number;
+      end_reason?: string;
+      /** Format: date-time */
+      ended_at?: string | null;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      turn_id: string;
     };
     TranscriptDeltaPayload: {
       /** Format: int64 */
@@ -23211,6 +27676,12 @@ export interface components {
       props: unknown;
       type: string;
     };
+    TriageRemediation: {
+      /** @enum {string} */
+      code: "triage_unsupported" | "triage_config_unavailable";
+      current_provider: string;
+      suggested_providers: string[];
+    };
     TriggerPayload: {
       agent_name: string;
       /** Format: date-time */
@@ -23253,6 +27724,15 @@ export interface components {
       page: components["schemas"]["CountedCursorPagePayload"];
       triggers: components["schemas"]["TriggerPayload"][];
     };
+    TrustCertificateRequest: {
+      challenge_id: string;
+    };
+    TrustedCertificate: {
+      error_code: string;
+      fingerprint: string;
+      origin: string;
+      tab_id: string;
+    };
     TurnHistoryPayload: {
       events: components["schemas"]["SessionEventPayload"][];
       turn_id: string;
@@ -23262,13 +27742,17 @@ export interface components {
       metadata?: unknown;
       parts: components["schemas"]["UIMessagePart"][];
       role: string;
+      sent_replies?: components["schemas"]["SessionReplySent"][];
     };
     UIMessagePart: {
+      canonicalToolId?: string;
       data?: unknown;
       errorText?: string;
       filename?: string;
       id?: string;
       input?: unknown;
+      mcpServer?: string;
+      mcpTool?: string;
       mediaType?: string;
       output?: unknown;
       parentToolCallId?: string;
@@ -23278,13 +27762,24 @@ export interface components {
       text?: string;
       title?: string;
       toolCallId?: string;
+      toolCategory?: string;
+      toolIdentityStrength?: number;
+      toolKind?: string;
       toolName?: string;
+      toolOutcome?: string;
+      toolPresentation?: components["schemas"]["ToolPresentationPart"] | null;
+      toolTarget?: string;
+      toolVisibility?: string;
       type: string;
       url?: string;
     };
     UnarchiveProfileResponse: {
       paused_automations: string[];
       state: string;
+    };
+    UnsatisfiedRead: {
+      read_id: string;
+      reason: string;
     };
     UpdateAgentRequest: {
       agent: components["schemas"]["CreateAgentPayload"];
@@ -23330,14 +27825,22 @@ export interface components {
       workspace_id?: string;
     };
     UpdateJobRequest: {
+      clear_expires_at?: boolean;
+      delivery_mode?: string | null;
       enabled?: boolean | null;
+      /** Format: date-time */
+      expires_at?: string | null;
+      failure_limit?: number | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_input_command?: string | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name?: string | null;
       prompt?: string | null;
+      required_reads?: components["schemas"]["RequiredReadSpec"][] | null;
+      respect_quiet_window?: boolean | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       schedule?: components["schemas"]["ScheduleSpec"] | null;
+      target_instance_scope?: string | null;
       task?: components["schemas"]["JobTaskConfig"] | null;
     };
     UpdateMarketplaceSourceRequest: {
@@ -23418,6 +27921,11 @@ export interface components {
         [key: string]: string | string[];
       } | null;
     };
+    UpdateTabRequest: {
+      after_tab_id?: string | null;
+      muted?: boolean | null;
+      pinned?: boolean | null;
+    };
     UpdateTriggerRequest: {
       enabled?: boolean | null;
       endpoint_slug?: string | null;
@@ -23468,6 +27976,12 @@ export interface components {
       | {
           vault_ref: string;
         };
+    VaultBrowserPolicy: {
+      allowed_origins: string[];
+      profile_id: string;
+      ref: string;
+      workspace_id: string;
+    };
     VaultSecretPayload: {
       /** Format: date-time */
       created_at: string;
@@ -23547,6 +28061,12 @@ export interface components {
       sections?: components["schemas"]["Section"][];
       view: string;
     };
+    Viewport: {
+      height: number;
+      mode: string;
+      preset_id?: string;
+      width: number;
+    };
     VoiceLocalModelResponse: {
       /** Format: int64 */
       downloaded_bytes: number;
@@ -23563,6 +28083,23 @@ export interface components {
     };
     VoiceTranscriptionResponse: {
       text: string;
+    };
+    WaitRequest: {
+      control_available?: boolean;
+      network_idle: boolean;
+      ref: string;
+      selector: string;
+      text: string;
+      timeout_ms: number;
+      url_includes: string;
+    };
+    WaitResult: {
+      condition: string;
+      /** Format: int64 */
+      elapsed_ms: number;
+      matched: boolean;
+      tab_id: string;
+      url: string;
     };
     WebhookDeliveryPayload: {
       matched: number;
@@ -24243,6 +28780,7 @@ export interface components {
         }
     );
     WindowManagerOpenWindowPayload: {
+      activate?: boolean | null;
       /**
        * @deprecated
        * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
@@ -24383,6 +28921,7 @@ export interface components {
     };
     WindowManagerWindowSpecPayload: {
       app: string;
+      beside_window_id?: string | null;
       desktop_id: string;
       /**
        * @deprecated
@@ -24668,6 +29207,7 @@ export interface components {
       created_branch: boolean;
       created_head?: string;
       dirty: boolean | null;
+      empty_submodules?: string[];
       id: string;
       name: string;
       origin: string;
@@ -26059,6 +30599,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Sign-in progress and account state */
       200: {
         headers: {
@@ -26140,6 +30687,8 @@ export interface operations {
       query?: {
         /** @description Last account event ID in this auth generation */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: never;
       path?: never;
@@ -26147,6 +30696,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Account changes and stream resets */
       200: {
         headers: {
@@ -26487,7 +31043,7 @@ export interface operations {
         peers?: string;
         /** @description Agent name */
         agent?: string;
-        /** @description Instance state */
+        /** @description Instance state. Use archived for archived instances only. */
         state?: string;
         /** @description Pagination cursor */
         cursor?: string;
@@ -26720,6 +31276,113 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentInstanceResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentInstanceQuietCheckIns: {
+    parameters: {
+      query?: {
+        /** @description Instance ID */
+        instance?: string;
+        /** @description Workspace selector */
+        workspace?: string;
+        /** @description Inclusive RFC3339 start */
+        since?: string;
+        /** @description Exclusive RFC3339 end */
+        until?: string;
+        /** @description Quiet reason; totals and source failures ignore this filter */
+        reason?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recorded check-in groups and source failures */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuietCheckInsResponse"];
         };
       };
       /** @description Invalid profile selection */
@@ -27322,7 +31985,7 @@ export interface operations {
           "application/json": components["schemas"]["AgentInstanceCheckResponse"];
         };
       };
-      /** @description Check admitted */
+      /** @description Check or preview admitted */
       202: {
         headers: {
           [name: string]: unknown;
@@ -27408,6 +32071,20 @@ export interface operations {
   listAgentInstanceCheckIns: {
     parameters: {
       query?: {
+        /** @description Filter recorded check-ins by occurrence */
+        occurrence?: string;
+        /** @description Filter recorded check-ins by quiet_reason */
+        quiet_reason?: string;
+        /** @description Filter recorded check-ins by raw_reason */
+        raw_reason?: string;
+        /** @description Filter recorded check-ins by evidence */
+        evidence?: string;
+        /** @description Filter recorded check-ins by failed_source */
+        failed_source?: string;
+        /** @description Filter recorded check-ins by since */
+        since?: string;
+        /** @description Filter recorded check-ins by until */
+        until?: string;
         /** @description Pagination cursor */
         cursor?: string;
         /** @description Page size from 1 to 100; defaults to 50 */
@@ -27913,6 +32590,111 @@ export interface operations {
       };
     };
   };
+  dismissAgentInstanceProposal: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+        /** @description Report ID */
+        report_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentInstancePickRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceDispositionResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   pickAgentInstanceProposal: {
     parameters: {
       query?: {
@@ -27935,13 +32717,223 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Picked */
+      /** @description OK */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["AgentInstancePickResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  snoozeAgentInstanceProposal: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+        /** @description Report ID */
+        report_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentInstanceSnoozeRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceDispositionResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  unsnoozeAgentInstanceProposal: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+        /** @description Report ID */
+        report_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentInstancePickRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceUnsnoozeResponse"];
         };
       };
       /** @description Invalid profile selection */
@@ -28070,6 +33062,104 @@ export interface operations {
         };
       };
       /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  unarchiveAgentInstance: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -32890,7 +37980,9 @@ export interface operations {
         /** @description Filter by job source */
         source?: "config" | "package" | "dynamic";
         /** @description Filter by target kind; task matches jobs with a task target */
-        target?: "agent" | "loop" | "task";
+        target?: "agent" | "loop" | "task" | "agent_instance";
+        /** @description Filter by exact agent name */
+        agent_name?: string;
         /** @description Filter by enabled state */
         enabled?: boolean;
         /** @description Search jobs by name, agent, prompt, scope, source, or schedule */
@@ -33343,7 +38435,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Automation run conflict */
+      /** @description Automation run conflict or expired job (automation_job_expired) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -34037,6 +39129,3511 @@ export interface operations {
         };
       };
       /** @description Automation manager is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  browserJournalListAll: {
+    parameters: {
+      query: {
+        /** @description Journal filter */
+        kind?: string;
+        /** @description Journal filter */
+        tab_id?: string;
+        /** @description Journal filter */
+        session_id?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
+        since?: string;
+        /** @description Journal filter */
+        until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size */
+        limit?: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Set to true for All Projects */
+        all_workspaces: true;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalPage"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserJournalFacetsAll: {
+    parameters: {
+      query: {
+        /** @description Journal filter */
+        kind?: string;
+        /** @description Journal filter */
+        tab_id?: string;
+        /** @description Journal filter */
+        session_id?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
+        since?: string;
+        /** @description Journal filter */
+        until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Set to true for All Projects */
+        all_workspaces: true;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalFacets"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserRecentVisitsForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecentVisits"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfilesForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserProfilesResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileCreateForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BrowserCreateProfileRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserProfileSummary"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileDeleteForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserClearedProfile"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileClearForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserClearedProfile"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileClearPreviewForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileClearResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileImportForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RuntimeImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserImportResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserCookieBatchForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RuntimeImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CookieImportReport"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserServersAll: {
+    parameters: {
+      query: {
+        /** @description Page size */
+        limit?: number;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Set to true for All Projects */
+        all_workspaces: true;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserServersResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserVaultPoliciesForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserVaultPolicies"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserVaultPutForProfile: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetVaultPolicyRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VaultBrowserPolicy"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserVaultDeleteForProfile: {
+    parameters: {
+      query: {
+        /** @description Vault reference */
+        ref: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserVaultDeleted"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserDesktopRelay: {
+    parameters: {
+      query: {
+        /** @description Replace the current connection */
+        replace?: boolean;
+        /** @description Single-use browser ticket */
+        ticket: string;
+        /** @description Start the stream without frames until the viewer resumes it */
+        paused?: boolean;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description WebSocket upgrade */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserRelayTicket: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RelayTicketRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelayTicketResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserStatus: {
+    parameters: {
+      query?: {
+        /** @description Workspace for server discovery */
+        workspace_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserInstall: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatusResult"];
+        };
+      };
+      /** @description Chromium installation in progress */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserInstallingResponse"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserImportSources: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserImportSources"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportStatus: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportStatus"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportRemove: {
+    parameters: {
+      query?: {
+        /** @description Finish only the open removals. The import stays. */
+        outstanding?: boolean;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportRemoval"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportUpdate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginImportUpdate"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportStatus"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportStart: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginImportRequest"];
+      };
+    };
+    responses: {
+      /** @description The daemon owns the import. Read its result with operation_id. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportStatus"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportOperation: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        operation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportOperation"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportSites: {
+    parameters: {
+      query: {
+        /** @description Source browser: chrome or dia. The default is chrome. */
+        source?: string;
+        /** @description Source profile identifier */
+        source_profile: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportSites"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportSourceProfiles: {
+    parameters: {
+      query?: {
+        /** @description Source browser: chrome or dia. The default is chrome. */
+        source?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportProfiles"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserListAll: {
+    parameters: {
+      query: {
+        /** @description Page size */
+        limit?: number;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Set to true for All Projects */
+        all_workspaces: true;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabPage"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserCatalogStream: {
+    parameters: {
+      query?: {
+        /** @description Workspace identifier */
+        workspace_id?: string;
+        /** @description Include all workspaces */
+        all_workspaces?: boolean;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": components["schemas"]["BrowserCatalogPayload"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  listCases: {
+    parameters: {
+      query?: {
+        /** @description Signal key, URL or title */
+        q?: string;
+        /** @description Session that handled the case */
+        session_id?: string;
+        /** @description Work started */
+        stage?: "worked" | "no_work" | "all";
+        /** @description Inclusive update time in RFC3339 */
+        since?: string;
+        /** @description Exclusive update time in RFC3339 */
+        until?: string;
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Match any selected state */
+        state?: string[];
+        /** @description Match any selected source */
+        source?: string[];
+        /** @description Match any selected agent */
+        agent?: string[];
+        /** @description Match any selected workspace */
+        workspace?: string[];
+        /** @description Match any selected workspace_ids */
+        workspace_ids?: string[];
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case page with filtered totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CasePage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  streamCases: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case identifiers and revisions without content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": components["schemas"]["CaseChange"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCase: {
+    parameters: {
+      query?: {
+        /** @description Include an accessible attempt in its first page */
+        attempt_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Case"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCaseAttempts: {
+    parameters: {
+      query: {
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Step identifier */
+        step_id: string;
+        /** @description Include an accessible attempt in its first page */
+        attempt_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case attempt page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseAttemptsPage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCaseEvents: {
+    parameters: {
+      query?: {
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Event kinds to include */
+        kind?: string[];
+        /** @description Start at the oldest or newest page */
+        from?: "start" | "end";
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case event page with filtered totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseEventsPage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  stateCaseOutcome: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CaseOutcomeRequest"];
+      };
+    };
+    responses: {
+      /** @description The same statement already stands */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseStatedResult"];
+        };
+      };
+      /** @description Statement recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseStatedResult"];
+        };
+      };
+      /** @description The caller cannot state a result for this case */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The idempotency key came with other content */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  withdrawCaseOutcome: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Withdraw only the statement made at this time, as the case gives it */
+        stated_at?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Statement withdrawn */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseWithdrawnResult"];
+        };
+      };
+      /** @description The caller cannot state a result for this case */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The idempotency key came with other content */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -35830,6 +44427,8 @@ export interface operations {
       query?: {
         /** @description Resume from a computer event sequence */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: {
         /** @description Resume from the last computer event received */
@@ -35840,6 +44439,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Computer changes and resets */
       200: {
         headers: {
@@ -36485,6 +45091,15 @@ export interface operations {
           "application/json": components["schemas"]["DoctorPayload"];
         };
       };
+      /** @description Unknown probe id or category */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Internal server error */
       500: {
         headers: {
@@ -36670,7 +45285,7 @@ export interface operations {
             | components["schemas"]["ExtensionOperationErrorPayload"];
         };
       };
-      /** @description Extension trust decision or package validation failure */
+      /** @description Extension trust decision, package validation failure, or an extension that did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -37127,7 +45742,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Extension trust or input configuration is required */
+      /** @description Extension trust or input configuration is required, or the new version did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -37269,7 +45884,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Extension trust or input configuration is required */
+      /** @description Extension trust or input configuration is required, or the new version did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -37517,7 +46132,7 @@ export interface operations {
           "application/json": components["schemas"]["ExtensionOperationErrorPayload"];
         };
       };
-      /** @description Extension inputs are required, or experimental: its dependencies are unmet */
+      /** @description Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet */
       422: {
         headers: {
           [name: string]: unknown;
@@ -38191,6 +46806,99 @@ export interface operations {
       };
     };
   };
+  readFilePreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Preview token from the preview URL; it is the only credential */
+        token: string;
+        /** @description Root-relative file path; its slashes are path segments */
+        path: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description File bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Requested byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description File unchanged since the supplied date */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description File preview failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description File preview failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   browseDirectory: {
     parameters: {
       query?: {
@@ -38352,6 +47060,15 @@ export interface operations {
           | "terminal.recording_stopped"
           | "terminal.subscriber_evicted"
           | "terminal.limit_rejected"
+          | "browser.pre_navigate"
+          | "browser.navigated"
+          | "browser.console_error"
+          | "browser.control_taken"
+          | "browser.login_requested"
+          | "browser.tab_opened"
+          | "browser.tab_closed"
+          | "remote.push.sent"
+          | "remote.push.failed"
           | "agent.instance.proposal.picked"
           | "loop.execution.enqueued"
           | "loop.execution.pre_claim"
@@ -38654,7 +47371,9 @@ export interface operations {
         after_seq?: number;
         /** @description Only logs emitted since this timestamp */
         since?: string;
-        /** @description Maximum number of records to return */
+        /** @description Return the newest rows before this event summary sequence */
+        before_seq?: number;
+        /** @description Maximum number of records in one page. Default 200, maximum 1000 */
         limit?: number;
         /** @description Read one profile's rows by name */
         profile?: string;
@@ -40113,6 +48832,112 @@ export interface operations {
       };
     };
   };
+  getMobileRuntimeOptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MobileRuntimeOptionsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Model catalog unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getMobileSessionOptions: {
+    parameters: {
+      query?: {
+        /** @description Registered workspace whose agents to list. Without it the list has the global agents */
+        workspace_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MobileSessionOptionsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid workspace configuration */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listProviderModels: {
     parameters: {
       query?: {
@@ -41025,8 +49850,10 @@ export interface operations {
   listPermissionEntries: {
     parameters: {
       query?: {
-        /** @description UTC calendar days including today, 1 through 90 (default 30) */
+        /** @description Calendar days including today, 1 through 90 (default 30) */
         days?: string;
+        /** @description IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC */
+        tz?: string;
         /** @description Filter by agent name */
         agent?: string;
         /** @description Include only automation, daemon and extension initiators */
@@ -41092,8 +49919,10 @@ export interface operations {
   getPermissionRollup: {
     parameters: {
       query?: {
-        /** @description UTC calendar days including today, 1 through 90 (default 30) */
+        /** @description Calendar days including today, 1 through 90 (default 30) */
         days?: string;
+        /** @description IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC */
+        tz?: string;
         /** @description Filter by agent name */
         agent?: string;
         /** @description Include only automation, daemon and extension initiators */
@@ -41203,7 +50032,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -41276,7 +50105,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -41371,7 +50200,7 @@ export interface operations {
     /** @description JSON request body */
     requestBody: {
       content: {
-        "application/json": components["schemas"]["CreateProfileRequest"];
+        "application/json": components["schemas"]["ContractCreateProfileRequest"];
       };
     };
     responses: {
@@ -41559,9 +50388,7 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Selection scope */
-        scope?: "global" | "workspace";
-        /** @description Workspace selection lens */
-        workspace_id?: string;
+        scope?: "global";
       };
       header?: never;
       path?: never;
@@ -42699,6 +51526,192 @@ export interface operations {
       };
     };
   };
+  checkProviderAdapter: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description CompozyOS provider id */
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Adapter status after the action */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderAdapterResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description npm registry check failed */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  rollbackProviderAdapter: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description CompozyOS provider id */
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Adapter status after the action */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderAdapterResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateProviderAdapter: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description CompozyOS provider id */
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Adapter status after the action */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderAdapterResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Provider not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The provider has no managed adapter, another adapter operation is in progress, or no previous version is installed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   probeProviderAuth: {
     parameters: {
       query?: never;
@@ -43392,6 +52405,112 @@ export interface operations {
       };
       /** @description Too Many Requests */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  testRemotePush: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["RemotePushTestRequest"];
+      };
+    };
+    responses: {
+      /** @description Push service result for each phone */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemotePushTestResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Compozy Cloud is unreachable */
+      502: {
         headers: {
           [name: string]: unknown;
         };
@@ -44125,6 +53244,205 @@ export interface operations {
         };
       };
       /** @description Scheduler service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readComponentImage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ComponentImageRequest"];
+      };
+    };
+    responses: {
+      /** @description Raster image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid image request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unsupported image type or size */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Image unavailable */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Page archived labels */
+        archived?: boolean;
+        /** @description Archive page size (1-100) */
+        limit?: number;
+        /** @description Archive continuation */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionLabelCatalog"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  editSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionLabelEdit"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionLabelResult"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -47048,6 +56366,8 @@ export interface operations {
         workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
         /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
@@ -47056,6 +56376,8 @@ export interface operations {
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted, whatever its state; search, type, parent, root, archive=only and later=only reads ignore it */
@@ -47123,11 +56445,34 @@ export interface operations {
           | "attention"
           | "navigator"
           | "manual"
-          | "pinned";
+          | "pinned"
+          | "label";
         /** @description Opaque next_cursor from the previous page */
         cursor?: string;
         /** @description Sessions per page (1-100) */
         limit?: number;
+        /** @description Include authorized label owners and root labels */
+        include_labels?: boolean;
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Label sort group or none */
+        label_sort_group?: string;
+        /** @description Ordered active IDs for this read */
+        label_sort_order?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Page rows or whole threads */
+        label_view?: "rows" | "threads";
+        /** @description Count distinct roots per label in a Single or Multiple group */
+        label_group_by?: string;
+        /** @description Restrict to one value or none */
+        label_bucket?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -47157,8 +56502,26 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale label catalog */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -47258,6 +56621,76 @@ export interface operations {
         };
       };
       /** @description New-work admission is unavailable while the daemon is draining */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionAgentChoices: {
+    parameters: {
+      query?: {
+        /** @description Workspace id, name, or path used to resolve workspace-local agents */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionAgentChoicesResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent instances are unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -47457,6 +56890,8 @@ export interface operations {
       query?: {
         /** @description Exclude always-on main sessions from all session counts */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted from the counts, whatever its state; facets ignore the text query, so the counts keep excluding runs a search can list. type, parent, root, archive=only and later=only reads ignore it */
@@ -47511,6 +56946,51 @@ export interface operations {
         model?: string[];
         /** @description Model match mode */
         model_match?: "is" | "is_not";
+        /** @description Include authorized label owners and root labels */
+        include_labels?: boolean;
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Label sort group or none */
+        label_sort_group?: string;
+        /** @description Ordered active IDs for this read */
+        label_sort_order?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Page rows or whole threads */
+        label_view?: "rows" | "threads";
+        /** @description Count distinct roots per label in a Single or Multiple group */
+        label_group_by?: string;
+        /** @description Restrict to one value or none */
+        label_bucket?: string;
+        /** @description Filter by session folder id or @root for unfoldered sessions; descendants follow their thread's folder. Requires one workspace and profile */
+        folder?: string;
+        /** @description Search session id, name, agent, or provider; title_agent searches visible title and agent */
+        q?: string;
+        /** @description Select visible title/agent search instead of the default catalog fields */
+        search_fields?: "title_agent";
+        /** @description Only list sessions in the needs-you attention class */
+        attention?: boolean;
+        /** @description Repeatable board column filter: needs_you, working, waiting, in_review, done */
+        board_column?: string[];
+        /** @description Filter by comma-separated exact session badges */
+        badge?: string;
+        /** @description Stable session ordering; pinned (the operator's Pinned order, pages by pin with each pin's subtree) requires pinned=only */
+        sort?:
+          | "recent"
+          | "created"
+          | "name"
+          | "last_activity"
+          | "attention"
+          | "navigator"
+          | "manual"
+          | "pinned"
+          | "label";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -47540,8 +57020,26 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale label catalog */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -47813,6 +57311,317 @@ export interface operations {
       };
       /** @description No cleanup is running for this profile */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  searchSessions: {
+    parameters: {
+      query: {
+        /** @description Text to find, 1 to 512 bytes. Every word must match in one message or title. Supports "exact phrase", from:, project:, agent:, before:, after:, is:, file: and cmd: */
+        q: string;
+        /** @description Results in each group, 1 to 50; defaults to 20 */
+        limit?: number;
+        /** @description Archived sessions */
+        archive?: "include" | "only" | "exclude";
+        /** @description Later sessions */
+        later?: "include" | "only" | "exclude";
+        /** @description Workspace id or path */
+        workspace_id?: string;
+        /** @description Use the explicit all-workspaces aggregate */
+        all_workspaces?: boolean;
+        /** @description Project IDs or @user; repeatable, requires all_workspaces */
+        workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
+        agent?: string;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchResponse"];
+        };
+      };
+      /** @description session_search_query_required, session_search_query_too_long or session_search_parameter_invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or profile does not exist */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description A label of the filter changed or the label catalog revision is old */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace root is missing */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionSearchIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchIndexStatus"];
+        };
+      };
+      /** @description Operator surface */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  rebuildSessionSearchIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted: the build runs in the background. During a build the request changes nothing. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchIndexStatus"];
+        };
+      };
+      /** @description Operator surface */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  previewSessionSearch: {
+    parameters: {
+      query: {
+        /** @description Session to read, as match.session_id names it */
+        session_id: string;
+        /** @description Message to select and center of the matches; without it, the answer has the last five messages and the first matches */
+        sequence?: number;
+        /** @description Search text of at most 512 bytes; its words mark the messages, its filters do not */
+        q?: string;
+        /** @description Repeatable author of the matches; without it, the matches of every author count */
+        from?: ("me" | "agent")[];
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchPreviewResponse"];
+        };
+      };
+      /** @description session_search_query_too_long or session_search_parameter_invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description session_search_match_gone */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -48922,6 +58731,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -48997,6 +58808,80 @@ export interface operations {
       };
     };
   };
+  getGlobalSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionTranscript: {
     parameters: {
       query?: {
@@ -49004,6 +58889,8 @@ export interface operations {
         limit?: number;
         /** @description Return entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -49065,6 +58952,90 @@ export interface operations {
       };
     };
   };
+  readGlobalSessionTranscriptImage: {
+    parameters: {
+      query: {
+        /** @description toolCallId of the transcript part that holds the reference */
+        tool_call_id: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Digest of the image reference; hexadecimal SHA-256 of the image bytes */
+        digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid digest or tool call id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or image not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionInheritedTranscript: {
     parameters: {
       query?: {
@@ -49072,6 +59043,8 @@ export interface operations {
         limit?: number;
         /** @description Return inherited entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -49200,8 +59173,10 @@ export interface operations {
   searchGlobalSessionTranscript: {
     parameters: {
       query: {
-        /** @description Literal case-insensitive text; 1 to 4096 bytes */
+        /** @description Case-insensitive text; 1 to 4096 bytes */
         q: string;
+        /** @description literal finds the text as typed in any field; words finds messages that have every word and "exact phrase", without accents, and adds segments */
+        match?: "literal" | "words";
         /** @description Maximum matches; defaults to 200, capped at 1000; truncated reports omitted matches */
         limit?: number;
         /** @description Read one profile's rows by name */
@@ -51408,6 +61383,98 @@ export interface operations {
       };
     };
   };
+  getSettingsProviderAdapters: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsProviderAdaptersResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateSettingsProviderAdapters: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsProviderAdaptersUpdateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          /** @description Present when expected_revision is omitted; deprecated and scheduled for removal in v0.10.0 */
+          Warning?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsApplyResponse"];
+        };
+      };
+      /** @description Invalid settings payload */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflicting settings change */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSettingsProviderUsage: {
     parameters: {
       query?: never;
@@ -53378,6 +63445,8 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Repeatable project IDs or @user; requires all_workspaces=true */
         workspace_ids?: string[];
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -53472,6 +63541,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
         last_event_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -53788,13 +63859,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -54036,13 +64109,15 @@ export interface operations {
             | components["schemas"]["ToolErrorResponse"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -54414,13 +64489,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -56018,6 +66095,8 @@ export interface operations {
         registration_only?: boolean;
         /** @description Include providers resolved for the selected profile */
         include_profile_providers?: boolean;
+        /** @description Include the workspace sessions. The default is true. */
+        include_sessions?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -56486,6 +66565,5964 @@ export interface operations {
       };
     };
   };
+  browserArtifact: {
+    parameters: {
+      query?: {
+        /** @description Thumbnail width in pixels */
+        w?: "320" | "480";
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserBulkClose: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BulkCloseRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BulkCloseResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserJournalList: {
+    parameters: {
+      query?: {
+        /** @description Journal filter */
+        kind?: string;
+        /** @description Journal filter */
+        tab_id?: string;
+        /** @description Journal filter */
+        session_id?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
+        since?: string;
+        /** @description Journal filter */
+        until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size */
+        limit?: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalPage"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserJournalExport: {
+    parameters: {
+      query: {
+        /** @description Journal filter */
+        kind?: string;
+        /** @description Journal filter */
+        tab_id?: string;
+        /** @description Journal filter */
+        session_id?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
+        since?: string;
+        /** @description Journal filter */
+        until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size */
+        limit?: number;
+        /** @description Archive format */
+        format: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserJournalFacets: {
+    parameters: {
+      query?: {
+        /** @description Journal filter */
+        kind?: string;
+        /** @description Journal filter */
+        tab_id?: string;
+        /** @description Journal filter */
+        session_id?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
+        since?: string;
+        /** @description Journal filter */
+        until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalFacets"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserRecentVisits: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecentVisits"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginList: {
+    parameters: {
+      query: {
+        /** @description Requester home session */
+        session_id: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginPage"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfiles: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserProfilesResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileCreate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BrowserCreateProfileRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserProfileSummary"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileDelete: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserClearedProfile"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileClear: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserClearedProfile"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileClearPreview: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileClearResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserCookieBatch: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RuntimeImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CookieImportReport"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileImport: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RuntimeImportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserImportResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserReopenLatest: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReopenRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabSnapshot"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserServers: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserServersResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserVaultPolicies: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserVaultPolicies"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserVaultPut: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetVaultPolicyRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VaultBrowserPolicy"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserVaultDelete: {
+    parameters: {
+      query: {
+        /** @description Vault reference */
+        ref: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserVaultDeleted"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserList: {
+    parameters: {
+      query?: {
+        /** @description Only tabs that the caller created */
+        mine?: boolean;
+        /** @description Home session or an empty string for the workspace Browser */
+        session_id?: string;
+        /** @description Creator session */
+        creator_session_id?: string;
+        /** @description Creator group */
+        group?: string;
+        /** @description Page state */
+        state?: "awake" | "asleep";
+        /** @description List recently closed tabs */
+        closed?: boolean;
+        /** @description Page size */
+        limit?: number;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabPage"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserOpen: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenRequest"];
+      };
+    };
+    responses: {
+      /** @description A desktop tab can return with state dormant if no window can show it or the operator opens it in the background. Select the tab to load the page. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabSnapshot"];
+        };
+      };
+      /** @description Chromium installation in progress */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserInstallingResponse"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserGet: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabSnapshot"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserClose: {
+    parameters: {
+      query?: {
+        /** @description Tab lifetime at the time of selection */
+        life?: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CloseResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserUpdate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateTabRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabSnapshot"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserAct: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserAnnotationStart: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AnnotationSession"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserAnnotationCancel: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserOK"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserAnnotationCommit: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        sid: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MediaCommit"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaRecord"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserStylePreview: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        sid: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MediaPreview"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserOK"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserAttachTicket: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TicketRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TicketResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserTrustCertificate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrustCertificateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrustedCertificate"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserControl: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ControlRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ControlResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserDownloads: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DownloadList"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserDownload: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        download_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserDownloadDismiss: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        download_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserOK"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserEvaluate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvaluateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EvaluateResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserFind: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FindRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FindResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserRequestLogin: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginGet: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        req_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginAck: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        req_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginResolve: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        req_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginResolution"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLogs: {
+    parameters: {
+      query?: {
+        /** @description Log type */
+        kind?: string;
+        /** @description Log level */
+        level?: string;
+        /** @description Only failed requests */
+        failed_only?: boolean;
+        /** @description Exclusive event sequence */
+        after_seq?: string;
+        /** @description Page size */
+        limit?: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LogsResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserNavigate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NavigateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NavigateResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserPdf: {
+    parameters: {
+      query: {
+        /** @description Current document identifier */
+        doc_id: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserPick: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MediaPick"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaSelection"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserReopen: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TabSnapshot"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserRuntime: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SwitchRuntimeRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserSwitchRuntimeResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserSaveScreenshot: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SaveScreenshotResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserSnapshot: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SnapshotRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SnapshotResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserStream: {
+    parameters: {
+      query: {
+        /** @description Single-use browser ticket */
+        ticket: string;
+        /** @description Start the stream without frames until the viewer resumes it */
+        paused?: boolean;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description WebSocket upgrade */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserUploads: {
+    parameters: {
+      query?: {
+        /** @description Document generation for this file chooser */
+        document_gen?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Send chooser_id first. Upload up to 20 files or omit files to cancel and keep the current selection. */
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          chooser_id: string;
+          files?: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Conflict. A stale prompt returns browser_stale_ref. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserWait: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WaitRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WaitResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  recoverCheckoutRewind: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CheckoutRewindRecoverRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckoutRewindRecoverResponse"];
+        };
+      };
+      /** @description Invalid checkout, recovery token or acknowledgment */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Only an operator with files:write can acknowledge recovery */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace or recovery record not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description The recovery records changed or recovery remains incomplete */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   readExtensionAsset: {
     parameters: {
       query?: {
@@ -56832,9 +72869,98 @@ export interface operations {
       };
     };
   };
+  createFilePreview: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FilePreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FilePreviewResponse"];
+        };
+      };
+      /** @description File preview failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   readFileBytes: {
     parameters: {
       query?: {
+        /** @description Send the file as an attachment whatever its type */
+        download?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -57122,6 +73248,15 @@ export interface operations {
           | "terminal.recording_stopped"
           | "terminal.subscriber_evicted"
           | "terminal.limit_rejected"
+          | "browser.pre_navigate"
+          | "browser.navigated"
+          | "browser.console_error"
+          | "browser.control_taken"
+          | "browser.login_requested"
+          | "browser.tab_opened"
+          | "browser.tab_closed"
+          | "remote.push.sent"
+          | "remote.push.failed"
           | "agent.instance.proposal.picked"
           | "loop.execution.enqueued"
           | "loop.execution.pre_claim"
@@ -61259,6 +77394,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
         /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
@@ -61267,6 +77404,8 @@ export interface operations {
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted, whatever its state; search, type, parent, root, archive=only and later=only reads ignore it */
@@ -61334,11 +77473,34 @@ export interface operations {
           | "attention"
           | "navigator"
           | "manual"
-          | "pinned";
+          | "pinned"
+          | "label";
         /** @description Opaque next_cursor from the previous page */
         cursor?: string;
         /** @description Sessions per page (1-100) */
         limit?: number;
+        /** @description Include authorized label owners and root labels */
+        include_labels?: boolean;
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Label sort group or none */
+        label_sort_group?: string;
+        /** @description Ordered active IDs for this read */
+        label_sort_order?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Page rows or whole threads */
+        label_view?: "rows" | "threads";
+        /** @description Count distinct roots per label in a Single or Multiple group */
+        label_group_by?: string;
+        /** @description Restrict to one value or none */
+        label_bucket?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -61371,8 +77533,26 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale label catalog */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -61954,7 +78134,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found, or the attachment is not stored (attachment_not_found) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -62022,6 +78202,13 @@ export interface operations {
           "*/*": string;
         };
       };
+      /** @description ETag matched; response body is empty */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Invalid attachment id */
       400: {
         headers: {
@@ -62031,7 +78218,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found, or the attachment is not stored (attachment_not_found) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -62464,6 +78651,91 @@ export interface operations {
       };
     };
   };
+  listSessionCheckpoints: {
+    parameters: {
+      query?: {
+        /** @description Search the full prompt before pagination */
+        q?: string;
+        /** @description Checkpoints per page (default 50, maximum 200) */
+        limit?: number;
+        /** @description Cursor from the previous page for the same query */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionCheckpointsResponse"];
+        };
+      };
+      /** @description Invalid checkpoint query */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description The device lacks a required scope */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description The checkpoint cursor expired */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listSessionClarifications: {
     parameters: {
       query?: {
@@ -62677,6 +78949,104 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Command catalog unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  invokeSessionCommand: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Bare command name */
+        name: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionCommandInvokeRequest"];
+      };
+    };
+    responses: {
+      /** @description Command accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionCommandInvokeResponse"];
+        };
+      };
+      /** @description invalid_command, or session_not_promptable for a stopped session */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator human ingress required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description command_not_agent_scoped or command_agent_mismatch */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -63393,6 +79763,8 @@ export interface operations {
   readSessionFileBytes: {
     parameters: {
       query?: {
+        /** @description Send the file as an attachment whatever its type */
+        download?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -64119,6 +80491,225 @@ export interface operations {
       };
     };
   };
+  getSessionInteraction: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Provider request id or interaction id */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionInteractionOutcomeResponse"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found, or interaction_not_found for an unknown request or one settled more than 24 hours ago */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session attention is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id or @user */
+        workspace_id: string;
+        /** @description Displayed root id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RootLabels"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id or @user */
+        workspace_id: string;
+        /** @description Displayed root id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RootLabelChange"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RootLabels"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   moveSessionToLater: {
     parameters: {
       query?: {
@@ -64168,7 +80759,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagents move with their parent, or the session tree could not be stopped */
+      /** @description Active always-on mains return session_later_instance_main before any stop. Subagents follow their parent. A session stop can also fail. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -65121,6 +81712,10 @@ export interface operations {
         after?: number;
         /** @description Maximum collection items */
         limit?: number;
+        /** @description Read one part of the panel */
+        part?: string;
+        /** @description Continue the part from its next value */
+        cursor?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -65621,7 +82216,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned */
+      /** @description Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -65694,7 +82289,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned */
+      /** @description Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -65863,7 +82458,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -65941,7 +82536,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -65960,6 +82555,70 @@ export interface operations {
         };
       };
       /** @description Process scanner unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  promoteSessionSide: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Side chat id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Promoted session */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PromoteSessionSideResponse"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Promotion refused */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Side chat service is unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -66688,6 +83347,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description The device lacks a required scope */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Session not found */
       404: {
         headers: {
@@ -66715,8 +83383,92 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description New-work admission is unavailable while the daemon is draining */
+      /** @description Admission unavailable or rewind outcome unknown. Retry the identical request with the same key. */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  previewSessionRewind: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionRewindPreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionRewindPreviewResponse"];
+        };
+      };
+      /** @description Invalid rewind target or file page */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description The device lacks a required scope */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or message not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description The session is ineligible or the plan changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
         headers: {
           [name: string]: unknown;
         };
@@ -66880,7 +83632,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Complete side chat list */
+      /** @description Side chats with agent, status, and completed reply revision */
       200: {
         headers: {
           [name: string]: unknown;
@@ -66918,6 +83670,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Side chat service is unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -66967,7 +83728,7 @@ export interface operations {
           "application/json": components["schemas"]["SessionDeriveResponse"];
         };
       };
-      /** @description Invalid side chat question or identity */
+      /** @description Invalid side chat question, attachment, runtime, or identity */
       400: {
         headers: {
           [name: string]: unknown;
@@ -67019,6 +83780,83 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionDeriveErrorPayload"];
+        };
+      };
+    };
+  };
+  deleteSessionSide: {
+    parameters: {
+      query: {
+        /** @description Family revision from the side chat list */
+        expected_family_revision: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Parent session id */
+        session_id: string;
+        /** @description Side chat id */
+        side_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted side chat family */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeleteSideFamilyResponse"];
+        };
+      };
+      /** @description Missing family revision */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Side chat deletion refused */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog rollback or cleanup failure */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeleteSideFamilyPartialErrorPayload"];
+        };
+      };
+      /** @description Side chat service is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
     };
@@ -67334,6 +84172,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -67658,6 +84498,17 @@ export interface operations {
           "application/json": components["schemas"]["ToolsResponse"];
         };
       };
+      /** @description Session or agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
+        };
+      };
       /** @description Internal daemon error */
       500: {
         headers: {
@@ -67718,6 +84569,17 @@ export interface operations {
           "application/json": components["schemas"]["ToolErrorResponse"];
         };
       };
+      /** @description Session or agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
+        };
+      };
       /** @description Internal daemon error */
       500: {
         headers: {
@@ -67738,6 +84600,82 @@ export interface operations {
       };
     };
   };
+  getSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSessionTranscript: {
     parameters: {
       query?: {
@@ -67745,6 +84683,8 @@ export interface operations {
         limit?: number;
         /** @description Return entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -67808,6 +84748,92 @@ export interface operations {
       };
     };
   };
+  readSessionTranscriptImage: {
+    parameters: {
+      query: {
+        /** @description toolCallId of the transcript part that holds the reference */
+        tool_call_id: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Digest of the image reference; hexadecimal SHA-256 of the image bytes */
+        digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid digest or tool call id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or image not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSessionInheritedTranscript: {
     parameters: {
       query?: {
@@ -67815,6 +84841,8 @@ export interface operations {
         limit?: number;
         /** @description Return inherited entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -67947,8 +84975,10 @@ export interface operations {
   searchSessionTranscript: {
     parameters: {
       query: {
-        /** @description Literal case-insensitive text; 1 to 4096 bytes */
+        /** @description Case-insensitive text; 1 to 4096 bytes */
         q: string;
+        /** @description literal finds the text as typed in any field; words finds messages that have every word and "exact phrase", without accents, and adds segments */
+        match?: "literal" | "words";
         /** @description Maximum matches; defaults to 200, capped at 1000; truncated reports omitted matches */
         limit?: number;
         /** @description Read one profile's rows by name */
@@ -68996,6 +86026,8 @@ export interface operations {
   listTerminals: {
     parameters: {
       query?: {
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -69087,6 +86119,10 @@ export interface operations {
   createTerminal: {
     parameters: {
       query?: {
+        /** @description Session in this workspace and profile that owns the terminal */
+        session_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -69393,6 +86429,8 @@ export interface operations {
       query?: {
         /** @description Filter by terminal id */
         terminal_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -69584,6 +86622,97 @@ export interface operations {
       };
     };
   };
+  getTerminalJournalOutput: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal command id */
+        command_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalJournalOutputResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal command not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal journal unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
   downloadTerminalRecording: {
     parameters: {
       query?: {
@@ -69682,6 +86811,8 @@ export interface operations {
       query?: {
         /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
         last_event_id?: string;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -69783,6 +86914,8 @@ export interface operations {
   getTerminal: {
     parameters: {
       query?: {
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -69949,7 +87082,107 @@ export interface operations {
           "application/json": components["schemas"]["TerminalErrorResponse"];
         };
       };
-      /** @description Terminal state conflict */
+      /** @description Terminal state or activity changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal expired */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  getTerminalActivity: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current terminal activity */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalActivityResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
       409: {
         headers: {
           [name: string]: unknown;
@@ -70308,6 +87541,10 @@ export interface operations {
         from?: number;
         /** @description Last scrollback line */
         to?: number;
+        /** @description Include terminal modes for screen recovery */
+        include_modes?: boolean;
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -70717,6 +87954,8 @@ export interface operations {
   waitTerminal: {
     parameters: {
       query?: {
+        /** @description Include the owner session, the foreground program and the input request source */
+        include_context?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -73041,9 +90280,100 @@ export interface operations {
       };
     };
   };
+  createWorktreeFilePreview: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Worktree id */
+        worktree_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FilePreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FilePreviewResponse"];
+        };
+      };
+      /** @description File preview failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description File preview failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   readWorktreeFileBytes: {
     parameters: {
       query?: {
+        /** @description Send the file as an attachment whatever its type */
+        download?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

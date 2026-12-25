@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 // S10: what the "Tell an always-on agent" target can reach. The daemon resolves the instance in the
 // trigger's own scope (`internal/automation/dispatch_instance.go`), so picking a scope moves the
 // trigger there. A link that tells an always-on agent keeps that scope too, since the daemon serves
@@ -32,17 +34,25 @@ export interface AlwaysOnTargetModel {
   status: AlwaysOnTargetStatus;
 }
 
-function scopeLabel(instance: Pick<AgentInstancePayload, "workspace_id" | "scope">) {
-  return instance.workspace_id ? instance.scope || instance.workspace_id : "Global";
+function scopeLabel(
+  instance: Pick<AgentInstancePayload, "workspace_id" | "scope">,
+  locale = getLocale()
+) {
+  return instance.workspace_id
+    ? instance.scope || instance.workspace_id
+    : m.automation_global({}, { locale });
 }
 
-export function alwaysOnTargetModel(input: {
-  /** Instances in the trigger's own profile: the daemon resolves the target only there. */
-  instances: readonly AgentInstancePayload[];
-  agent: string;
-  /** The trigger's own scope: `""` for User. */
-  workspaceId: string;
-}): AlwaysOnTargetModel {
+export function alwaysOnTargetModel(
+  input: {
+    /** Instances in the trigger's own profile: the daemon resolves the target only there. */
+    instances: readonly AgentInstancePayload[];
+    agent: string;
+    /** The trigger's own scope: `""` for User. */
+    workspaceId: string;
+  },
+  locale = getLocale()
+): AlwaysOnTargetModel {
   const agent = input.agent.trim();
   const labels = new Map<string, string>();
   for (const instance of input.instances) {
@@ -66,7 +76,7 @@ export function alwaysOnTargetModel(input: {
   const scopes = own
     .map(instance => ({
       workspaceId: instance.workspace_id,
-      label: scopeLabel(instance),
+      label: scopeLabel(instance, locale),
     }))
     .sort((a, b) => (a.workspaceId === "" ? -1 : b.workspaceId === "" ? 1 : 0));
   const target = input.workspaceId;
@@ -77,7 +87,13 @@ export function alwaysOnTargetModel(input: {
       agents,
       scopes,
       selectedScope: null,
-      status: { kind: "missing", agent, scope: target ? "this project" : "Global" },
+      status: {
+        kind: "missing",
+        agent,
+        scope: target
+          ? m.automation_this_project({}, { locale })
+          : m.automation_global({}, { locale }),
+      },
     };
   }
   const label = instance.label || agent;

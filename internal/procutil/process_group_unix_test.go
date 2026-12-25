@@ -10,7 +10,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -193,6 +196,85 @@ while :; do read hold <&3; done`
 	})
 }
 
+// Invariant: a stopped command can clean up, no group member outlives the stop, and each wait has a limit.
+// Owning layer/canonical suite: procutil real-process group signaling.
+func TestStopCommandProcessGroup(t *testing.T) {
+	t.Parallel()
+
+	start := func(t *testing.T, script string, args ...string) (*exec.Cmd, *os.File) {
+		t.Helper()
+		read, write, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeHoldPipe(t, read) })
+		//nolint:noctx // StopCommandProcessGroup owns the end of this command.
+		command := exec.Command("sh", append([]string{"-c", script, "sh"}, args...)...)
+		command.Stdout = write
+		ConfigureCommandProcessGroup(command)
+		startErr := command.Start()
+		closeHoldPipe(t, write)
+		if startErr != nil {
+			t.Fatal(startErr)
+		}
+		if err := read.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		ready := make([]byte, len("ready\n"))
+		if _, err := io.ReadFull(read, ready); err != nil {
+			t.Fatalf("command did not become ready: %v", err)
+		}
+		return command, read
+	}
+	wait := func(command *exec.Cmd) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- command.Wait() }()
+		return done
+	}
+
+	t.Run("Should let a command remove its lock file", func(t *testing.T) {
+		t.Parallel()
+		lock := filepath.Join(t.TempDir(), "index.lock")
+		command, _ := start(
+			t, `trap 'rm -f "$1"; exit 3' TERM; : >"$1"; echo ready; while :; do sleep 0.1; done`, lock,
+		)
+		err := StopCommandProcessGroup(command, wait(command), CommandStopGrace)
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 3 {
+			t.Fatalf("StopCommandProcessGroup() error = %v, want the exit code of the handler", err)
+		}
+		if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(lock) error = %v, want it removed", err)
+		}
+	})
+
+	t.Run("Should kill a descendant that ignores the stop request", func(t *testing.T) {
+		t.Parallel()
+		command, output := start(
+			t, `sh -c 'trap "" TERM; echo ready; while :; do sleep 0.1; done' & wait`,
+		)
+		err := StopCommandProcessGroup(command, wait(command), 100*time.Millisecond)
+		if errors.Is(err, ErrCommandNotReaped) {
+			t.Fatalf("StopCommandProcessGroup() error = %v, want a reaped command", err)
+		}
+		// The descendant holds the write end, so the end of the stream proves that it is gone.
+		if _, err := io.Copy(io.Discard, output); err != nil {
+			t.Fatalf("read output after the stop: %v", err)
+		}
+	})
+
+	t.Run("Should return when the command cannot be reaped", func(t *testing.T) {
+		t.Parallel()
+		command, _ := start(t, "echo ready; exec sleep 600")
+		err := StopCommandProcessGroup(command, make(chan error), 10*time.Millisecond)
+		if !errors.Is(err, ErrCommandNotReaped) {
+			t.Fatalf("StopCommandProcessGroup() error = %v, want ErrCommandNotReaped", err)
+		}
+		if _, ok := errors.AsType[*exec.ExitError](command.Wait()); !ok {
+			t.Fatal("the command was not killed")
+		}
+	})
+}
+
 // Invariant: Linux launches inherit priority before exec and immediate forks inherit it.
 // Owner/canonical suite: procutil real-process group niceness.
 func TestSetProcessGroupNiceness(t *testing.T) {
@@ -269,10 +351,13 @@ func TestSetProcessGroupNiceness(t *testing.T) {
 	t.Run("Should leave a group already niced above the target unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		// The shell blocks on a builtin read of fd 3 until cleanup, so the group stays a
-		// single live process: a fork in flight during the first call would keep the
-		// old niceness and make the second call try to lower the group.
-		pgid := startNicenessProcessGroup(t, "read hold <&3").pgid
+		// Wait for the leader to finish exec before the first priority change.
+		// The shell blocks on fd 3 and stays the only group member until cleanup.
+		group := startNicenessProcessGroup(t, "echo $$; read hold <&3")
+		pgid := group.pgid
+		if pid := group.readPID(t); pid != pgid {
+			t.Fatalf("shell pid = %d, want group leader %d", pid, pgid)
+		}
 		higher := max(9, testProcessGroupNiceness(t, pgid)+2)
 		if higher > maxTestNiceness {
 			t.Skipf("group niceness leaves no room above target %d", higher-2)
@@ -457,6 +542,10 @@ func testMemberNiceness(t *testing.T, pgid int, pid int) int {
 }
 
 func TestScannedProcessTermination(t *testing.T) {
+	if os.Getenv("COMPOZY_PROCSCAN_HELPER") == "signals" {
+		reportTerminationSignals()
+		return
+	}
 	if os.Getenv("COMPOZY_PROCSCAN_HELPER") == "1" {
 		timer := time.NewTimer(9999 * time.Second)
 		defer timer.Stop()
@@ -526,21 +615,26 @@ func TestScannedProcessTermination(t *testing.T) {
 		}
 		stale := target
 		stale.StartedAt = stale.StartedAt.Add(-time.Hour)
-		if result := TerminateScannedProcess(t.Context(), stale, time.Second); result.Outcome != "identity_mismatch" {
+		if result := terminateScannedProcess(t, stale, time.Second); result.Outcome != "identity_mismatch" {
 			t.Fatalf("stale identity result: %#v", result)
 		}
 		if !Alive(target.PID) {
 			t.Fatal("stale identity signaled the process")
 		}
-		if result := TerminateScannedProcess(t.Context(), target, 3*time.Second); result.Outcome != "terminated" {
+		if result := terminateScannedProcess(t, target, 3*time.Second); result.Outcome != "terminated" {
 			t.Fatalf("termination: %#v", result)
 		}
 		<-done
-		if result := TerminateScannedProcess(t.Context(), target, time.Second); result.Outcome != "already_exited" {
+		if result := terminateScannedProcess(t, target, time.Second); result.Outcome != "already_exited" {
 			t.Fatalf("repeat termination: %#v", result)
 		}
 		t.Logf("scan duration=%s total processes=%d", snapshot.Duration, len(snapshot.Processes))
 	})
+}
+
+func terminateScannedProcess(t *testing.T, target ScannedProcess, grace time.Duration) ProcessTermination {
+	t.Helper()
+	return TerminateScannedProcesses(t.Context(), []ScannedTermination{{Process: target}}, grace)[0]
 }
 
 // Invariant: joining an inspected process group never grants termination authority to the new member.
@@ -577,6 +671,135 @@ func TestScannedGroupMembershipFence(t *testing.T) {
 			t.Fatal("late group member received a signal without being selected")
 		}
 	})
+}
+
+// Invariant: one stop sends a process one SIGTERM, also when several targets reach it. A stale identity adds none.
+// Owning layer/canonical suite: procutil real-process signaling safety.
+func TestScannedTerminationBatch(t *testing.T) {
+	t.Parallel()
+	t.Run("Should signal a process once when a batch names it and its group leader", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		leader := startSignalReporter(t, home, 0)
+		member := startSignalReporter(t, home, leader.pid)
+		snapshot, err := ScanProcesses(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var targets [3]ScannedTermination
+		for _, p := range snapshot.Processes {
+			switch p.PID {
+			case leader.pid:
+				targets[0].Process = p
+			case member.pid:
+				targets[1].Process, targets[2].Process = p, p
+			}
+		}
+		targets[2].Process.StartedAt = targets[2].Process.StartedAt.Add(-time.Hour)
+		released := make(chan error, 1)
+		go func() {
+			// The processes stay alive until both have their signal, so a second one would still arrive.
+			released <- errors.Join(leader.awaitSignal(), member.awaitSignal(), leader.input.Close(), member.input.Close())
+		}()
+		results := TerminateScannedProcesses(t.Context(), targets[:], 10*time.Second)
+		// The member can end after the signal for its leader, before the batch reaches it.
+		for i, want := range [][]string{{"terminated"}, {"terminated", "already_exited"}, {"identity_mismatch"}} {
+			if !slices.Contains(want, results[i].Outcome) || results[i].Err != nil {
+				t.Fatalf("results = %+v, want outcome %d in %q", results, i, want)
+			}
+		}
+		if err := <-released; err != nil {
+			t.Fatal(err)
+		}
+		for name, reporter := range map[string]*signalReporter{"leader": leader, "member": member} {
+			rest, err := io.ReadAll(reporter.output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(rest), terminationSignalLine) {
+				t.Fatalf("%s received SIGTERM more than once", name)
+			}
+		}
+	})
+}
+
+const terminationSignalLine = "received SIGTERM\n"
+
+type signalReporter struct {
+	pid    int
+	input  io.Closer
+	output *bufio.Reader
+}
+
+func (r *signalReporter) awaitSignal() error {
+	line, err := r.output.ReadString('\n')
+	if err == nil && line != terminationSignalLine {
+		err = fmt.Errorf("process %d reported %q", r.pid, line)
+	}
+	return err
+}
+
+// reportTerminationSignals prints one line for each SIGTERM and exits when its input closes.
+func reportTerminationSignals() {
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGTERM)
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}()
+	fmt.Print("ready\n")
+	for {
+		select {
+		case <-signals:
+			fmt.Print(terminationSignalLine)
+		case <-closed:
+			return
+		}
+	}
+}
+
+func startSignalReporter(t *testing.T, home string, pgid int) *signalReporter {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestScannedProcessTermination$")
+	command.Env = append(
+		os.Environ(),
+		"COMPOZY_PROCSCAN_HELPER=signals",
+		"COMPOZY_SESSION_ID=sess-termination-batch",
+		"COMPOZY_HOME="+home,
+	)
+	ConfigureCommandProcessGroup(command)
+	command.SysProcAttr.Pgid = pgid
+	input, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("cleanup: %v", err)
+		}
+		if err := command.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok && !errors.Is(err, context.Canceled) {
+				t.Errorf("wait: %v", err)
+			}
+		}
+	})
+	reporter := &signalReporter{pid: command.Process.Pid, input: input, output: bufio.NewReader(output)}
+	if line, err := reporter.output.ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("helper start = %q, %v", line, err)
+	}
+	return reporter
 }
 
 func startScannedGroupHelper(t testing.TB, pgid int) int {
@@ -625,7 +848,7 @@ func BenchmarkProcessScan(b *testing.B) {
 		{"tree", ScanProcessTree},
 		{"environment", ScanProcesses},
 	}
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		startScannedGroupHelper(b, 0)
 		roots := []int{os.Getpid()}
 		scans = append(scans, scanCase{"tree-scoped", func(ctx context.Context) (ProcessSnapshot, error) {

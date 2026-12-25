@@ -74,7 +74,7 @@ func (s *Service) DismissSignInNotices(ctx context.Context) error {
 	}
 	next := s.installation
 	next.SignInNoticesDismissedAt = s.clock.Now()
-	if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, next); err != nil {
+	if err := s.store.SaveInstallationAccount(ctx, next.AuthGeneration, &next); err != nil {
 		return err
 	}
 	s.installation = next
@@ -82,7 +82,7 @@ func (s *Service) DismissSignInNotices(ctx context.Context) error {
 	return nil
 }
 
-func withVisibleNotices(installation Installation, now time.Time) Installation {
+func withVisibleNotices(installation *Installation, now time.Time) Installation {
 	cutoff := now.Add(-remoteproto.SignInNoticeTTL)
 	if installation.SignInNoticesDismissedAt.After(cutoff) {
 		cutoff = installation.SignInNoticesDismissedAt
@@ -93,8 +93,9 @@ func withVisibleNotices(installation Installation, now time.Time) Installation {
 			notices = append(notices, notice)
 		}
 	}
-	installation.Profile.RecentSignIns = notices
-	return installation
+	visible := *installation
+	visible.Profile.RecentSignIns = notices
+	return visible
 }
 
 func (s *Service) RefreshProfile(ctx context.Context) error {

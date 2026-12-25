@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 
 import { Check, ChevronRight } from "../../icons";
@@ -15,18 +17,18 @@ import {
 import { MonoId } from "./mono-id";
 import { StateGlyph } from "./state-glyph";
 
-const DISPOSITION_LABEL: Record<FindingDisposition, string> = {
-  open: "Open",
-  sent_back: "Sent back for a fix",
-  fixed: "Fixed",
-  verified: "Verified",
-};
+const DISPOSITION_LABEL = {
+  open: m.ui_controls_open,
+  sent_back: m.ui_controls_sent_back_for_a_fix,
+  fixed: m.ui_controls_fixed,
+  verified: m.ui_controls_verified,
+} satisfies Record<FindingDisposition, () => string>;
 
-const SEVERITY_LABEL: Record<FindingSeverity, string> = {
-  blocker: "Must fix",
-  nit: "Suggestion",
-  deferred: "Later",
-};
+const SEVERITY_LABEL = {
+  blocker: m.ui_controls_must_fix,
+  nit: m.ui_controls_suggestion,
+  deferred: m.ui_controls_later,
+} satisfies Record<FindingSeverity, () => string>;
 
 /**
  * Reviewer consensus card ported from AffectUI `agent-consensus-clean.tsx`:
@@ -45,13 +47,14 @@ export function FindingActorRow({
   dimmed: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
   const pct = actor.total > 0 ? Math.min(100, Math.round((actor.done / actor.total) * 100)) : 0;
   const stepText =
     actor.status === "done"
-      ? "Checks complete"
+      ? m.ui_controls_checks_complete({}, { locale })
       : actor.status === "failed"
-        ? "Stopped"
-        : (actor.step ?? "Checking changes");
+        ? m.ui_controls_stopped({}, { locale })
+        : (actor.step ?? m.ui_controls_checking_changes({}, { locale }));
 
   return (
     <button
@@ -88,9 +91,19 @@ export function FindingActorRow({
 
       <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs tabular-nums">
         <span className="font-medium text-fg-2">
-          {actor.done} of {actor.total}
+          {actor.done.toLocaleString(locale)} {m.ui_controls_of({}, { locale })}{" "}
+          {actor.total.toLocaleString(locale)}
         </span>
-        {blockerCount > 0 ? <span className="text-subtle">{blockerCount} must fix</span> : null}
+        {blockerCount > 0 ? (
+          <span className="text-subtle">
+            {blockerCount === 1
+              ? m.ui_controls_one_must_fix({}, { locale })
+              : m.ui_controls_must_fix_count(
+                  { count: blockerCount.toLocaleString(locale) },
+                  { locale }
+                )}
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -105,7 +118,7 @@ function FindingRowGlyph({
 }) {
   if (showRedGlyph) return <StateGlyph size="sm" state="failed" still />;
   if (isSettled) return <Check aria-hidden="true" className="size-3.5 text-subtle" />;
-  return <span aria-hidden="true" className="mt-1 block size-1.5 rounded-pill bg-indicator" />;
+  return <span aria-hidden="true" className="block size-1.5 rounded-pill bg-indicator" />;
 }
 
 function FindingTechnicalDetails({
@@ -115,8 +128,9 @@ function FindingTechnicalDetails({
   finding: FindingRecord;
   technicalEvidence: string | undefined;
 }) {
+  const locale = useLocale();
   return (
-    <Disclosure label="Technical details" size="sm" variant="inline">
+    <Disclosure label={m.ui_controls_technical_details({}, { locale })} size="sm" variant="inline">
       <div className="flex flex-col gap-2.5 text-xs text-muted-foreground">
         {technicalEvidence ? (
           <p className="m-0 rounded-md border border-line bg-canvas px-3 py-2 font-mono leading-relaxed text-fg">
@@ -129,7 +143,8 @@ function FindingTechnicalDetails({
           ) : null}
           {finding.reference ? (
             <span>
-              Ref <MonoId className="text-fg-2" preserveCase value={finding.reference} />
+              {m.ui_controls_ref({}, { locale })}{" "}
+              <MonoId className="text-fg-2" preserveCase value={finding.reference} />
             </span>
           ) : null}
           {finding.timeLabel ? <span className="ml-auto">{finding.timeLabel}</span> : null}
@@ -194,6 +209,7 @@ export function FindingItemRow({
   onToggle: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
+  const locale = useLocale();
   const isSettled = finding.disposition === "verified" || finding.disposition === "fixed";
 
   return (
@@ -214,7 +230,7 @@ export function FindingItemRow({
         tabIndex={tabIndex}
         type="button"
       >
-        <span className="mt-1 shrink-0">
+        <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center">
           <FindingRowGlyph isSettled={isSettled} showRedGlyph={showRedGlyph} />
         </span>
 
@@ -229,17 +245,17 @@ export function FindingItemRow({
               {finding.title}
             </span>
             {agreedCount > 1 ? (
-              <span className="mt-0.5 shrink-0 whitespace-nowrap rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                {agreementLabel(agreedCount)}
+              <span className="shrink-0 whitespace-nowrap rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+                {agreementLabel(agreedCount, locale)}
               </span>
             ) : null}
           </span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-subtle">
-            <span>{SEVERITY_LABEL[finding.severity]}</span>
+            <span>{SEVERITY_LABEL[finding.severity]({}, { locale })}</span>
             <span aria-hidden="true" className="text-faint">
               ·
             </span>
-            <span>{DISPOSITION_LABEL[finding.disposition]}</span>
+            <span>{DISPOSITION_LABEL[finding.disposition]({}, { locale })}</span>
             <span aria-hidden="true" className="text-faint">
               ·
             </span>
@@ -250,7 +266,7 @@ export function FindingItemRow({
         <ChevronRight
           aria-hidden="true"
           className={cn(
-            "mt-1 size-3.5 shrink-0 text-subtle transition-transform duration-fast motion-reduce:transition-none",
+            "mt-0.5 size-3.5 shrink-0 text-subtle transition-transform duration-fast motion-reduce:transition-none",
             expanded && "rotate-90"
           )}
         />

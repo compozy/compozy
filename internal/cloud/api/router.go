@@ -32,6 +32,7 @@ type EndpointStore interface {
 
 type Router struct {
 	currentKeys func(context.Context) (remoteproto.JWKS, error)
+	probeKeys   func(context.Context) error
 	revision    string
 	metrics     *observe.Metrics
 	reporter    *observe.Sentry
@@ -41,6 +42,7 @@ type Router struct {
 	ready       func() bool
 	draining    func() bool
 	now         func() time.Time
+	probe       readiness
 }
 
 var _ http.Handler = (*Router)(nil)
@@ -73,38 +75,20 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		writeUnavailable(w)
 		return
 	}
-	if r.metrics != nil || r.reporter != nil {
-		w = &observedResponse{ResponseWriter: w, router: r, request: req}
-	}
+	observed := &observedResponse{ResponseWriter: w, router: r, request: req, started: time.Now()}
+	defer observed.finish()
 	if rejectAccountTokenOutsideExchange(req) {
-		WriteAuthError(w, auth.AccountTokenRouteError())
+		WriteAuthError(observed, auth.AccountTokenRouteError())
 		return
 	}
-	r.mux.ServeHTTP(w, req)
+	r.mux.ServeHTTP(observed, req)
 }
 
-func (r *Router) health(w http.ResponseWriter, req *http.Request) {
-	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
-	defer cancel()
-	if !r.ready() || r.store.Ping(ctx) != nil {
-		writeUnavailable(w)
-		return
-	}
-	if _, err := r.signingKeys(ctx); err != nil {
-		writeUnavailable(w)
-		return
-	}
-	w.Header().Set(cacheControl, noStore)
-	if r.revision != "" {
-		w.Header().Set("X-Compozy-Cloud-Revision", r.revision)
-	}
-	WriteJSON(w, http.StatusOK, struct {
-		Status string `json:"status"`
-	}{Status: "ok"})
-}
-
-func (r *Router) UseSigningKeySource(source func(context.Context) (remoteproto.JWKS, error)) {
-	r.currentKeys = source
+// UseSigningKeySource sets the key reader of the requests and the key check of the readiness route.
+func (r *Router) UseSigningKeySource(
+	source func(context.Context) (remoteproto.JWKS, error), probe func(context.Context) error,
+) {
+	r.currentKeys, r.probeKeys = source, probe
 }
 
 func (r *Router) jwks(w http.ResponseWriter, request *http.Request) {
@@ -152,6 +136,8 @@ type ErrorResponse struct {
 	Code    string         `json:"code"`
 	Reason  string         `json:"reason,omitempty"`
 	Details map[string]any `json:"details,omitempty"`
+	// Source names the Pro source of an already_pro billing refusal.
+	Source string `json:"source,omitempty"`
 }
 
 func WriteJSON(w http.ResponseWriter, status int, value any) {

@@ -11,6 +11,16 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+// resolveSpawnParentAuthority reuses a caller-computed parent ceiling when present.
+func (m *Manager) resolveSpawnParentAuthority(
+	ctx context.Context, parent *Info, opts *SpawnOpts,
+) (store.SessionPermissionPolicy, error) {
+	if opts != nil && opts.resolvedParentAuthority != nil {
+		return *opts.resolvedParentAuthority, nil
+	}
+	return m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, parent), parent.ID)
+}
+
 // resolveSpawnPermissionPolicy turns the public spawn permission inputs into the
 // concrete child policy. Inheritance and toolsets only select atoms from the
 // parent's ceiling; ValidatePermissionSubset still guards the result.
@@ -21,6 +31,13 @@ func (m *Manager) resolveSpawnPermissionPolicy(
 	if err != nil {
 		return store.SessionPermissionPolicy{}, err
 	}
+	policy, _, _, err := m.resolveSpawnPermissionPolicyWithCeiling(ctx, parent, opts, ceiling)
+	return policy, err
+}
+
+func (m *Manager) resolveSpawnPermissionPolicyWithCeiling(
+	ctx context.Context, parent *Info, opts *SpawnOpts, ceiling store.SessionPermissionPolicy,
+) (store.SessionPermissionPolicy, store.SessionPermissionPolicy, bool, error) {
 	policy := opts.PermissionPolicy
 	inheritTools := false
 	if opts.InheritPermissions {
@@ -45,7 +62,7 @@ func (m *Manager) resolveSpawnPermissionPolicy(
 	if len(opts.Toolsets) > 0 {
 		selected, err := m.expandSpawnToolsets(opts.Toolsets, ceiling.Tools)
 		if err != nil {
-			return store.SessionPermissionPolicy{}, err
+			return store.SessionPermissionPolicy{}, store.SessionPermissionPolicy{}, false, err
 		}
 		// Toolsets name the wanted tools, so they replace an inherited full ceiling.
 		base := policy.Tools
@@ -55,19 +72,20 @@ func (m *Manager) resolveSpawnPermissionPolicy(
 		policy.Tools = append(slices.Clone(base), selected...)
 		policy.MaterializedTools = false
 	}
+	var err error
 	policy, err = bindSpawnPermissionIntent(parent, opts, ceiling, policy)
 	if err != nil {
-		return store.SessionPermissionPolicy{}, err
+		return store.SessionPermissionPolicy{}, store.SessionPermissionPolicy{}, false, err
 	}
 	_, _, toolsNamed := spawnPermissionSelections(parent, opts)
 	if toolsNamed {
-		return policy, nil
+		return policy, store.SessionPermissionPolicy{}, false, nil
 	}
 	candidate := *opts
 	candidate.PermissionPolicy = policy
 	child, err := m.effectiveSpawnAuthority(ctx, parent, &candidate)
 	if err != nil {
-		return store.SessionPermissionPolicy{}, err
+		return store.SessionPermissionPolicy{}, store.SessionPermissionPolicy{}, false, err
 	}
 	bounded := slices.DeleteFunc(slices.Clone(child.Tools), func(id string) bool {
 		return !slices.Contains(ceiling.Tools, id)
@@ -76,8 +94,9 @@ func (m *Manager) resolveSpawnPermissionPolicy(
 		policy.Tools = bounded
 		policy.ToolsMode = store.PermissionList
 		policy.MaterializedTools = false
+		return store.NormalizeSessionPermissionPolicy(policy), store.SessionPermissionPolicy{}, false, nil
 	}
-	return store.NormalizeSessionPermissionPolicy(policy), nil
+	return store.NormalizeSessionPermissionPolicy(policy), child, true, nil
 }
 
 // bindSpawnPermissionIntent records the immutable inherited bounds, separately from live authority.

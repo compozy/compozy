@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 import { useEffect, useState } from "react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -156,6 +158,7 @@ function useRetireSessionWindow(
     deletedByOperator: boolean;
   }
 ) {
+  const locale = useLocale();
   const { coordinator } = useOsShell();
   const retire =
     sessionId !== null &&
@@ -166,8 +169,8 @@ function useRetireSessionWindow(
   const announce = !state.deletedByOperator && !state.archivedWhileOpen;
   useEffect(() => {
     if (!retire || sessionId === null) return;
-    if (announce) toast.error("Session not found");
+    if (announce) toast.error(m.shell_apps_session_not_found({}, { locale }));
     // The shell may retarget before this effect runs; retire only the session we resolved.
     void coordinator.userRetireSession(windowId, sessionId);
-  }, [announce, coordinator, retire, sessionId, windowId]);
+  }, [locale, announce, coordinator, retire, sessionId, windowId]);
 }

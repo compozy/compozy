@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -29,7 +28,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
-	normalized, cleanupSettings, err := prepareGeminiVertexSettings(ctx, normalized)
+	normalized, cleanupSettings, err := d.prepareGeminiVertexSettings(ctx, normalized)
 	if err != nil {
 		return nil, err
 	}
@@ -43,17 +42,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
 	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
-	launcher := d.launcherForStart(normalized)
-	identity := startOptsPreparedLaunchIdentity(normalized)
-
-	handle, err := launcher.Launch(ctx, LaunchSpec{
-		Command:            normalized.Command,
-		ResolvedExecutable: identity.spec.ResolvedExecutable,
-		Args:               append([]string(nil), identity.spec.Args...),
-		Cwd:                normalized.Cwd,
-		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
-		Env:                launchEnv(ctx, normalized),
-	})
+	handle, err := d.launchPreparedAgent(ctx, normalized)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"acp: start agent %q subprocess %s in %q: %w",
@@ -132,28 +121,19 @@ func (d *Driver) configureAgentConnection(process *AgentProcess, handle Handle, 
 		process.managed = localHandle.process
 	}
 	ready := make(chan struct{})
+	logger := newConnectionLogger(newSDKLogger(process, d.logger))
+	input := &agentInputWriter{out: handle.Stdin()}
 	process.conn = acpsdk.NewConnectionWithOptions(
 		process.handleInbound,
-		handle.Stdin(),
-		&connectionStartupReader{reader: handle.Stdout(), ready: ready},
+		input,
+		newAgentFrameReader(handle.Stdout(), input, ready, logger),
 		acpsdk.ConnectionOptions{
 			NotificationQueueOverflow:          acpsdk.NotificationQueueOverflowBlock,
 			WaitForNotificationsBeforeRequests: true,
 		},
 	)
-	process.conn.SetLogger(d.logger)
+	process.conn.SetLogger(logger)
 	close(ready)
-}
-
-// The SDK starts receiving in its constructor, before SetLogger is safe to call.
-type connectionStartupReader struct {
-	reader io.Reader
-	ready  <-chan struct{}
-}
-
-func (r *connectionStartupReader) Read(p []byte) (int, error) {
-	<-r.ready
-	return r.reader.Read(p)
 }
 
 func (d *Driver) newAgentProcess(
@@ -336,4 +316,20 @@ func launchEnv(ctx context.Context, opts StartOpts) []string {
 		env = providerenv.ApplyTraceParent(env, telemetry.TraceParent(ctx))
 	}
 	return env
+}
+
+func (d *Driver) launchPreparedAgent(ctx context.Context, normalized StartOpts) (Handle, error) {
+	launcher := d.launcherForStart(normalized)
+	identity := startOptsPreparedLaunchIdentity(normalized)
+
+	return launcher.Launch(ctx, LaunchSpec{
+		Command:            normalized.Command,
+		ResolvedExecutable: identity.spec.ResolvedExecutable,
+		Args:               append([]string(nil), identity.spec.Args...),
+		Cwd:                normalized.Cwd,
+		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
+		Env:                launchEnv(ctx, normalized),
+		adapter:            identity.spec.adapter,
+		trace:              startTraceFrom(ctx),
+	})
 }

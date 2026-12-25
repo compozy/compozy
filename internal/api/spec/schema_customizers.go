@@ -4,6 +4,8 @@ import (
 	"reflect"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/importer"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extensioninput"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -18,6 +20,67 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[browser.OpenRequest](): func(schema *openapi3.Schema) {
+		schema.Properties["background"].Value.Description = "For an operator in the desktop app, " +
+			"save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field."
+		schema.Properties["opener_tab_id"].Value.Description = "ID of the source tab. It must be open in the same Browser."
+	},
+	reflect.TypeFor[browser.ActResult](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["leave"].Value, []string{"continued", "repeat_action"})
+	},
+	reflect.TypeFor[browser.NavigateRequest](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["direction"].Value, []string{"", "back", "forward", "stop"})
+	},
+	reflect.TypeFor[browser.TabLoadError](): func(schema *openapi3.Schema) {
+		code := schema.Properties["code"].Value
+		setStringEnum(code, browser.NavigationErrorCodes())
+		code.Description = "Both browser runtimes report the same network codes. " +
+			"A headless page whose renderer stopped reports renderer_crashed. Reload it. " +
+			"Other failures use load_failed."
+	},
+	reflect.TypeFor[browser.TabSnapshot](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["runtime_reason"].Value, browserRuntimeReasons)
+		cause := schema.Properties["attach_cause"].Value
+		setStringEnum(cause, []string{browser.AttachCauseOpen})
+		cause.Description = "Only a new desktop tab that the operator opens reports open while the guest attaches."
+	},
+	reflect.TypeFor[browser.LoginImportSummary](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, importer.StateValues())
+	},
+	reflect.TypeFor[importer.LoginImportStatus](): func(schema *openapi3.Schema) {
+		schema.Description = "An agent gets only supported, enabled and state."
+		setStringEnum(schema.Properties["unsupported_reason"].Value, []string{
+			string(browser.ErrorCodeUnsupportedPlatform), string(browser.ErrorCodeLoginImportUnprotected),
+			string(browser.ErrorCodeLoginImportCustomBrowser),
+		})
+	},
+	reflect.TypeFor[importer.LoginImportRequest](): func(schema *openapi3.Schema) {
+		sites := schema.Properties["sites"].Value
+		sites.Nullable = true
+		sites.Description = "Null imports every site. A list replaces the current login of these sites."
+		schema.Properties["keep_in_sync"].Value.Description = "Null keeps the current choice."
+	},
+	reflect.TypeFor[browser.DownloadInfo](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, browserDownloadStates)
+	},
+	reflect.TypeFor[contract.AgentInstanceCheckRequest](): func(schema *openapi3.Schema) {
+		customizeClosedObjectSchema(schema)
+		setStringEnum(schema.Properties["mode"].Value, []string{"run", "dry_run", "read_preview"})
+		schema.Properties["mode"].Value.Description = "The default is run. " +
+			"Only read_preview accepts instruction and required_reads."
+	},
+	reflect.TypeFor[contract.AgentInstanceCheckResponse](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{specRunningKey})
+	},
+	reflect.TypeFor[contract.AgentInstanceOccurrenceResponse](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{specRunningKey, "finished"})
+		customizeReadStatusSchema(schema)
+	},
+	reflect.TypeFor[contract.AgentInstanceReportPayload]():  customizeReadStatusSchema,
+	reflect.TypeFor[contract.AgentInstanceCheckInPayload](): customizeReadStatusSchema,
+	reflect.TypeFor[contract.TriageRemediation](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["code"].Value, []string{"triage_unsupported", "triage_config_unavailable"})
+	},
 	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
 	reflect.TypeFor[contract.PromptOriginMeta]():              customizePromptOriginSchema,
 	reflect.TypeFor[contract.PromptStreamChunk](): func(schema *openapi3.Schema) {
@@ -152,6 +215,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.ForkSessionWorktreeRequest]():     customizeClosedObjectSchema,
 	reflect.TypeFor[contract.NewSessionWorktreeRequest]():      customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SchedulerDrainRequest]():          customizeSchedulerDrainRequestSchema,
+
+	reflect.TypeFor[contract.SettingsObservabilityConfigPayload]():     customizeSettingsObservabilityConfigSchema,
+	reflect.TypeFor[contract.SettingsObservabilityTranscriptPayload](): customizeSettingsObservabilityTranscriptSchema,
 	rawMessageType: func(schema *openapi3.Schema) {
 		*schema = *openapi3.NewSchema()
 	},
@@ -187,4 +253,8 @@ func customizeSchedulerDrainRequestSchema(schema *openapi3.Schema) {
 	timeoutSeconds.Value.
 		WithMin(0).
 		WithMax(float64(contract.SchedulerDrainTimeoutMaxSeconds))
+}
+
+func customizeReadStatusSchema(schema *openapi3.Schema) {
+	setStringEnum(schema.Properties["read_status"].Value, []string{"ok", "incomplete_read", "skipped", "failed"})
 }

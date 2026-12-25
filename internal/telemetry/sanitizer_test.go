@@ -1,6 +1,7 @@
 package telemetry_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -39,6 +40,8 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrToolRisk.String("read"),
 		telemetry.AttrOutcome.String(telemetry.OutcomeOK),
 		telemetry.AttrMCPProjectionLoop.String(telemetry.MCPProjectionHostedStream),
+		telemetry.AttrMCPProjectionReason.String(telemetry.MCPProjectionReasonRedaction),
+		telemetry.AttrCaseTransition.String("turn_end"),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
 		telemetry.AttrCostStatus.String(telemetry.CostActual),
 		telemetry.AttrDBOperation.String("sessiondb.flush"),
@@ -257,7 +260,32 @@ var catalogInstruments = []struct {
 		instrument: telemetry.MetricMCPProjectionObservations,
 		kind:       typeCounter,
 		unit:       "{observation}",
-		want:       []attribute.Key{telemetry.AttrMCPProjectionLoop, attrOutcome},
+		want: []attribute.Key{
+			telemetry.AttrMCPProjectionLoop, telemetry.AttrMCPProjectionReason, attrOutcome,
+		},
+	},
+	{
+		name:       "Should keep only the case write failure dimensions",
+		instrument: telemetry.MetricCaseWriteFailures,
+		kind:       typeCounter,
+		unit:       "{failure}",
+		want:       []attribute.Key{telemetry.AttrCaseTransition},
+	},
+	{
+		name: "Should keep no pending case gauge dimensions", instrument: telemetry.MetricCaseSummaryPending,
+		kind: typeGauge, unit: "{case}",
+	},
+	{
+		name: "Should keep no case summary age dimensions", instrument: telemetry.MetricCaseSummaryAge,
+		kind: typeGauge, unit: "s",
+	},
+	{
+		name: "Should keep no case assembly dimensions", instrument: telemetry.MetricCaseAssemblyDuration,
+		kind: typeHistogram, unit: "s",
+	},
+	{
+		name: "Should keep no case retention dimensions", instrument: telemetry.MetricCaseRetentionRemoved,
+		kind: typeCounter, unit: "{case}",
 	},
 }
 
@@ -552,6 +580,7 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 		instrument string
 		key        attribute.Key
 		value      string
+		want       string // the exported value, when it differs from the recorded one
 		omitted    bool
 	}{
 		{
@@ -601,12 +630,24 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 			key: telemetry.AttrCostStatus, value: "unknown", omitted: true,
 		},
 		{
+			name: "Should export an unknown case transition as other", instrument: telemetry.MetricCaseWriteFailures,
+			key: telemetry.AttrCaseTransition, value: "SECRET", want: telemetry.ValueOther,
+		},
+		{
 			name: "Should omit a free-text projection loop", instrument: telemetry.MetricMCPProjectionObservations,
 			key: telemetry.AttrMCPProjectionLoop, value: "custom workflow", omitted: true,
 		},
 		{
 			name: "Should omit a path used as a projection loop", instrument: telemetry.MetricMCPProjectionObservations,
 			key: telemetry.AttrMCPProjectionLoop, value: "workspace/private", omitted: true,
+		},
+		{
+			name: "Should keep a registered rebuild reason", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionReason, value: "redaction",
+		},
+		{
+			name: "Should omit a free-text rebuild reason", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionReason, value: "secret of server x", omitted: true,
 		},
 	}
 	for _, tc := range cases {
@@ -629,8 +670,8 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 			switch {
 			case tc.omitted && present:
 				t.Fatalf("%s = %q exported, want it omitted", tc.key, got.AsString())
-			case !tc.omitted && (!present || got.AsString() != tc.value):
-				t.Fatalf("%s = %q (present %t), want %q", tc.key, got.AsString(), present, tc.value)
+			case !tc.omitted && (!present || got.AsString() != cmp.Or(tc.want, tc.value)):
+				t.Fatalf("%s = %q (present %t), want %q", tc.key, got.AsString(), present, cmp.Or(tc.want, tc.value))
 			}
 		})
 	}

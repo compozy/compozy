@@ -1,7 +1,8 @@
 import { useDeferredValue, useState, type MouseEvent, type PointerEvent } from "react";
 
 import { useDesktop } from "./use-desktop";
-import { useOsTabDragStart, useOsTabPreviewed, useOsWindowDragged } from "./use-os-tab-drag";
+import { useOsTabDragStart } from "./use-os-tab-drag";
+import { useOsTabPreviewed, useOsWindowDragged } from "./use-os-tab-drag-view";
 import { useOsWindowMember } from "./use-os-window-member";
 import { useDeskBoundToActingProfile } from "./use-window-manager-store";
 

@@ -322,6 +322,11 @@ func testInstalledWorkspaceRuntimeLifecycle(t *testing.T) {
 		slices.Contains(initial.GrantedResourceScopes, resources.ResourceScopeKindUser) {
 		t.Fatalf("workspace runtime = %#v, %v", initial, err)
 	}
+	state, err := manager.toolRuntimeState(key)
+	if err != nil || !state.Enabled || !state.Active || state.Healthy != initial.Status.Healthy ||
+		!slices.Equal(state.ProvidedCapabilities, initial.InitializeResult.AcceptedCapabilities.Provides) {
+		t.Fatalf("workspace tool state = %#v, %v, want the state of %#v", state, err, initial)
+	}
 	for _, id := range []string{store.DefaultProfileID, profileID} {
 		view := ProfileInstanceKey(key.Name, id, workspaceID)
 		tools, err := manager.ProvideToolsForInstance(t.Context(), view)
@@ -350,6 +355,11 @@ func testInstalledWorkspaceRuntimeLifecycle(t *testing.T) {
 			ErrExtensionNotFound,
 		) {
 			t.Fatalf("workspace runtime leaked into %q: %v", other, err)
+		}
+		if _, err := manager.toolRuntimeState(
+			InstanceKey{Name: key.Name, WorkspaceID: other},
+		); !errors.Is(err, ErrExtensionNotFound) {
+			t.Fatalf("workspace tool state leaked into %q: %v", other, err)
 		}
 	}
 	if err := manager.Reload(t.Context()); err != nil {
@@ -588,6 +598,33 @@ path = "skills/shared"
 	if err != nil || enabled || projected == nil || projected.Status.LastError == "" ||
 		len(projected.Skills) != 0 || projected.Status.WorkspaceID != workspaceID {
 		t.Fatalf("broken package projection = %#v, enabled=%v, err=%v, want withdrawn", projected, enabled, err)
+	}
+
+	foreignHook := createManagerTestExtension(t, `[extension]
+name = "foreign-hook-kit"
+version = "1.0.0"
+min_compozy_version = "0.5.0"
+[[resources.hooks]]
+name = "foreign-hook"
+event = "turn.start"
+command = "/bin/sh"
+[resources.hooks.matcher]
+workspace_id = "ws-other"
+`, nil)
+	if err := env.registry.Install(
+		foreignHook.manifest,
+		foreignHook.dir,
+		foreignHook.checksum,
+		WithInstallScope(scope),
+	); err != nil {
+		t.Fatal(err)
+	}
+	projected, enabled, err = manager.ProjectForProfile(
+		t.Context(), InstanceKey{Name: foreignHook.manifest.Name, WorkspaceID: workspaceID}, lens,
+	)
+	if err != nil || enabled || projected == nil || len(projected.Hooks) != 0 ||
+		!strings.Contains(projected.Status.LastError, `declares workspace "ws-other"`) {
+		t.Fatalf("foreign hook projection = %#v, enabled=%v, err=%v, want withdrawn", projected, enabled, err)
 	}
 
 	if _, err := env.db.ExecContext(t.Context(), `DROP TABLE extension_dev_links`); err != nil {
@@ -1216,21 +1253,20 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			stopErr := errors.New("selected shutdown boundary failure")
 			bad := newFakeProcess(101)
 			bad.shutdownFn = func(context.Context) error { bad.close(nil); return stopErr }
-			launcher := &fakeLauncher{
-				queue: []*fakeProcess{bad, newFakeProcess(202), newFakeProcess(303), newFakeProcess(404)},
-			}
+			launcher := &fakeLauncher{queue: []*fakeProcess{bad, newFakeProcess(202), newFakeProcess(303)}}
 			manager := NewManager(env.registry, withProcessLauncher(launcher.launch))
 			if err := manager.Start(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := manager.Stop(context.Background()); err != nil {
+				err := manager.Stop(context.Background())
+				if err != nil && (selectedFailure || !errors.Is(err, stopErr)) {
 					t.Error(err)
 				}
 			})
-			target := "z-good-stop"
+			target, unrelated, unrelatedPID := "z-good-stop", "a-bad-stop", 101
 			if selectedFailure {
-				target = "a-bad-stop"
+				target, unrelated, unrelatedPID = "a-bad-stop", "z-good-stop", 202
 			}
 			err := manager.ReloadForExtensions(t.Context(), []string{target})
 			if selectedFailure {
@@ -1240,12 +1276,137 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("unrelated stop rejected reload: %v", err)
 			}
-			good, err := manager.Get("z-good-stop")
-			if err != nil || !good.Status.Active || good.Status.PID != 404 {
-				t.Fatalf("healthy target was not relaunched: %#v, %v", good, err)
+			reloaded, err := manager.Get(target)
+			if err != nil || !reloaded.Status.Active || reloaded.Status.PID != 303 {
+				t.Fatalf("selected target was not relaunched: %#v, %v", reloaded, err)
+			}
+			kept, err := manager.Get(unrelated)
+			if err != nil || !kept.Status.Active || kept.Status.PID != unrelatedPID {
+				t.Fatalf("reload replaced an unrelated process: %#v, %v", kept, err)
 			}
 		})
 	}
+	t.Run("Should end the calls in progress and restart after the request is gone", func(t *testing.T) {
+		t.Parallel()
+		withDaemonVersion(t, "0.5.0")
+		env := newRegistryTestEnv(t)
+		fixture := createManagerTestExtension(
+			t,
+			managerTestManifest(
+				"busy",
+				managerManifestOptions{command: "fake-extension", capabilities: []string{"tool.provider"}},
+			),
+			nil,
+		)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		first := &drainingFakeProcess{
+			fakeProcess: newFakeProcess(601), waiting: make(chan struct{}), answered: make(chan struct{}),
+		}
+		launches := make(chan processHandle, 2)
+		launches <- first
+		launches <- newFakeProcess(602)
+		manager := NewManager(env.registry, withProcessLauncher(
+			func(context.Context, subprocess.LaunchConfig) (processHandle, error) { return <-launches, nil },
+		))
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+
+		requestCtx, endRequest := context.WithCancel(t.Context())
+		reloaded := make(chan error, 1)
+		go func() { reloaded <- manager.ReloadForExtensions(requestCtx, []string{"busy"}) }()
+		<-first.waiting
+		if _, err := manager.ProvideTools(t.Context(), "busy"); !errors.Is(err, toolspkg.ErrToolUnavailable) {
+			t.Fatalf("new call during the reload = %v, want an unavailable tool", err)
+		}
+		if got := first.shutdownCount(); got != 0 {
+			t.Fatalf("shutdowns before the call ended = %d, want 0", got)
+		}
+		endRequest()
+		close(first.answered)
+		if err := <-reloaded; err != nil {
+			t.Fatalf("reload after the request ended = %v", err)
+		}
+		if got := first.shutdownCount(); got != 1 {
+			t.Fatalf("shutdowns after the call ended = %d, want 1", got)
+		}
+		current, err := manager.Get("busy")
+		if err != nil || !current.Status.Active || current.Status.PID != 602 {
+			t.Fatalf("extension after the reload = %#v, %v; want active PID 602", current, err)
+		}
+
+		if err := manager.ReloadForExtensions(requestCtx, []string{"busy"}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("reload for an ended request = %v, want context.Canceled", err)
+		}
+		current, err = manager.Get("busy")
+		if err != nil || !current.Status.Active || current.Status.PID != 602 {
+			t.Fatalf("refused reload changed the extension: %#v, %v", current, err)
+		}
+	})
+	t.Run("Should wait for an on-demand start before it replaces the package", func(t *testing.T) {
+		t.Parallel()
+		withDaemonVersion(t, "0.5.0")
+		env := newRegistryTestEnv(t)
+		fixture := createManagerTestExtension(
+			t,
+			managerTestManifest(
+				"on-demand",
+				managerManifestOptions{command: "fake-extension", capabilities: []string{"tool.provider"}},
+			),
+			nil,
+		)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		profileID := insertActiveRegistryProfile(t, env, "on-demand")
+		starting, release := make(chan struct{}), make(chan struct{})
+		stale := newFakeProcess(702)
+		stale.initHook = func() {
+			close(starting)
+			<-release
+		}
+		launcher := &fakeLauncher{queue: []*fakeProcess{newFakeProcess(701), stale, newFakeProcess(703)}}
+		manager := NewManager(
+			env.registry,
+			withProcessLauncher(launcher.launch),
+			WithProfileNameResolver(fixedProfileNameResolver{profileID: "on-demand"}),
+		)
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		started := make(chan error, 1)
+		go func() {
+			_, err := manager.ensureProfileRuntime(t.Context(), ProfileInstanceKey("on-demand", profileID, ""))
+			started <- err
+		}()
+		<-starting
+		reloaded := make(chan error, 1)
+		go func() { reloaded <- manager.ReloadForExtensions(t.Context(), []string{"on-demand"}) }()
+		select {
+		case err := <-reloaded:
+			close(release)
+			t.Fatalf("reload ended before the on-demand start: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(release)
+		if err := <-started; err != nil {
+			t.Fatalf("on-demand start = %v", err)
+		}
+		if err := <-reloaded; err != nil {
+			t.Fatalf("reload = %v", err)
+		}
+		if got := stale.shutdownCount(); got != 1 {
+			t.Fatalf("shutdowns of the runtime from the old package = %d, want 1", got)
+		}
+	})
 	t.Run("Should retain discovery failures only for the selected profile reload", func(t *testing.T) {
 		t.Parallel()
 		selected := ProfileInstanceKey("swarm", "profile-selected", "")
@@ -1303,6 +1464,73 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 		if err := m.startProfileRuntimesOnBoot(t.Context(), []string{manifest.Name}, ""); !errors.Is(err, storeErr) ||
 			errors.Is(err, discoveryErr) {
 			t.Fatalf("a disabled default runtime masked the store-wide failure: %v", err)
+		}
+	})
+	t.Run("Should hand off cleanly across back-to-back disable and re-enable profile reloads", func(t *testing.T) {
+		t.Parallel()
+		withDaemonVersion(t, "0.5.0")
+		env := newRegistryTestEnv(t)
+		fixture := createManagerTestExtension(
+			t,
+			managerTestManifest(
+				"activation",
+				managerManifestOptions{command: "fake-extension", capabilities: []string{"tool.provider"}},
+			),
+			nil,
+		)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		first := newFakeProcess(501)
+		second := newFakeProcess(502)
+		launcher := &fakeLauncher{queue: []*fakeProcess{first, second}}
+		manager := NewManager(env.registry, withProcessLauncher(launcher.launch))
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+
+		if err := env.registry.SetEnabledForProfile("activation", store.DefaultProfileID, false); err != nil {
+			t.Fatalf("SetEnabledForProfile(false) error = %v", err)
+		}
+		if err := manager.ReloadForExtensionProfile(
+			t.Context(),
+			"activation",
+			store.DefaultProfileID,
+			false,
+		); err != nil {
+			t.Fatalf("ReloadForExtensionProfile(false) error = %v", err)
+		}
+		disabled, err := manager.Get("activation")
+		if err != nil || disabled.Status.Active || disabled.Status.PID != 0 {
+			t.Fatalf("Get(disabled) = %#v, %v; want inactive with zero PID", disabled, err)
+		}
+		first.mu.Lock()
+		shutdowns := first.shutdownCnt
+		first.mu.Unlock()
+		if shutdowns != 1 {
+			t.Fatalf("first shutdown calls = %d, want 1", shutdowns)
+		}
+
+		if err := env.registry.SetEnabledForProfile("activation", store.DefaultProfileID, true); err != nil {
+			t.Fatalf("SetEnabledForProfile(true) error = %v", err)
+		}
+		if err := manager.ReloadForExtensionProfile(
+			t.Context(),
+			"activation",
+			store.DefaultProfileID,
+			true,
+		); err != nil {
+			t.Fatalf("ReloadForExtensionProfile(true) error = %v", err)
+		}
+		reactivated, err := manager.Get("activation")
+		if err != nil || !reactivated.Status.Active || reactivated.Status.PID != 502 {
+			t.Fatalf("Get(reactivated) = %#v, %v; want active PID 502", reactivated, err)
+		}
+		if got := launcher.launchCount(); got != 2 {
+			t.Fatalf("launch count = %d, want 2", got)
 		}
 	})
 }
@@ -2524,6 +2752,23 @@ type fakeProcess struct {
 	shutdownCnt int
 }
 
+// drainingFakeProcess reports one call in progress until the test answers it.
+type drainingFakeProcess struct {
+	*fakeProcess
+	waiting  chan struct{}
+	answered chan struct{}
+}
+
+func (p *drainingFakeProcess) WaitIdle(ctx context.Context) error {
+	close(p.waiting)
+	select {
+	case <-p.answered:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func newFakeProcess(pid int) *fakeProcess {
 	return &fakeProcess{
 		pid:      pid,
@@ -3589,7 +3834,8 @@ env = { FLAG = "flag" }
 				}},
 			}}
 			bystanderProcess := newFakeProcess(101)
-			launcher := &fakeLauncher{queue: []*fakeProcess{bystanderProcess, newFakeProcess(202)}}
+			gatedProcess := newFakeProcess(202)
+			launcher := &fakeLauncher{queue: []*fakeProcess{bystanderProcess, gatedProcess, newFakeProcess(303)}}
 			manager := NewManager(
 				env.registry,
 				WithEnvBindingStore(bindings),
@@ -3624,6 +3870,25 @@ env = { FLAG = "flag" }
 			launcher.mu.Unlock()
 			if len(configs) != 2 || launchEnvValue(configs[1].Env, "FLAG") != "true" {
 				t.Fatalf("launch configs = %d, want one relaunch with FLAG=true", len(configs))
+			}
+			values["vault:flag"] = "false"
+			if err := manager.InvalidateProfileRuntime(
+				t.Context(),
+				GlobalInstanceKey(gated.manifest.Name),
+			); err != nil {
+				t.Fatal(err)
+			}
+			launcher.mu.Lock()
+			configs = slices.Clone(launcher.config)
+			launcher.mu.Unlock()
+			if len(configs) != 3 || launchEnvValue(configs[2].Env, "FLAG") != "false" {
+				t.Fatal("base runtime did not receive the changed binding")
+			}
+			gatedProcess.mu.Lock()
+			shutdowns := gatedProcess.shutdownCnt
+			gatedProcess.mu.Unlock()
+			if shutdowns != 1 {
+				t.Fatalf("old process shutdowns = %d, want one", shutdowns)
 			}
 			bystanderProcess.mu.Lock()
 			bystanderShutdowns := bystanderProcess.shutdownCnt

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `chart` node: caps the block payload to the `_dx.md` limits (60 labels, 3 series, 7 heatmap
  * rows) and draws it with the shared plain-SVG `Chart`, plus an optional muted caption.
@@ -17,6 +19,7 @@ export function ChartNodeView({
   caption,
   height,
 }: ChartNode["props"]) {
+  const locale = useLocale();
   const shownLabels = labels.slice(0, MAX_LABELS);
   const count = shownLabels.length;
   const shownSeries: ChartSeries[] = series.slice(0, kind === "heatmap" ? 7 : 3).map(entry => ({
@@ -30,7 +33,9 @@ export function ChartNodeView({
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="component-block-chart">
       <Chart
-        ariaLabel={names ? `Chart: ${names}` : "Chart"}
+        ariaLabel={
+          names ? m.ui_content_chart({ names }, { locale }) : m.ui_content_chart_2({}, { locale })
+        }
         format={format}
         height={height ?? (kind === "sparkline" ? undefined : "md")}
         kind={kind}

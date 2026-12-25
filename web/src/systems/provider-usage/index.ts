@@ -19,9 +19,9 @@ export {
   getProviderUsage,
   getProviderUsageProvider,
   providerUsageStreamPath,
-  ProviderUsageApiError,
   refreshProviderUsage,
 } from "./adapters/provider-usage-api";
+export { ProviderUsageApiError } from "./adapters/provider-usage-error";
 export { providerUsageKeys } from "./lib/query-keys";
 export { providerUsageOptions } from "./lib/query-options";
 export type { ProviderUsageRowAction } from "./lib/status";
@@ -29,7 +29,6 @@ export {
   buildProviderUsageViewModel,
   formatTrayLabel,
   hasProviderUsageTargets,
-  PROVIDER_USAGE_TITLE,
   type ProviderUsageRowModel,
   type ProviderUsageViewModel,
 } from "./lib/view-model";

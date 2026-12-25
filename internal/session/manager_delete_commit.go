@@ -16,6 +16,103 @@ const (
 	deleteCommitCleaned
 )
 
+// deletePreparedSession commits the deletion under lifecycleMu. The windows and the folder go after the
+// lock, so a slow layout cannot stop the start of other sessions.
+func (m *Manager) deletePreparedSession(
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
+) error {
+	staged, err := m.commitPreparedSessionDelete(ctx, target, info, opts)
+	if err != nil {
+		return err
+	}
+	if staged.windowReconciliationPending {
+		m.finishSessionDelete(opts.archived == nil, deletedSessionFromStage(staged))
+	}
+	return nil
+}
+
+func (m *Manager) commitPreparedSessionDelete(
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
+) (*stagedSessionDelete, error) {
+	if err := m.lifecycleMu.LockContext(ctx); err != nil {
+		return nil, fmt.Errorf("session: await delete lifecycle lock: %w", err)
+	}
+	defer m.lifecycleMu.Unlock()
+
+	predecessor, err := m.sessionReplacementSource(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	staged, err := m.stageSessionDirectoryDelete(ctx, target, info)
+	if err != nil {
+		return nil, err
+	}
+
+	staged.replacementSourceID = predecessor
+	if m.sessionCatalog != nil {
+		if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
+			deleteErr := fmt.Errorf("session: delete catalog state for %q: %w", target, err)
+			if rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{staged}); rollbackErr != nil {
+				return nil, errors.Join(deleteErr, rollbackErr)
+			}
+			return nil, deleteErr
+		}
+	}
+	m.restoreReplacementAfterDelete(ctx, &staged)
+	m.replyWatchSessionDeleted(ctx, target)
+	staged.windowReconciliationPending = m.deletedSessions != nil
+	if cleanupErr := errors.Join(
+		m.commitStagedSessionDelete(ctx, &staged),
+		releaseAttachmentDeleteCapabilities(staged.attachments),
+	); cleanupErr != nil {
+		// The catalog deletion is already committed. The tombstone is retained and
+		// retried by the deletion worker or during the next manager construction,
+		// while the logical deletion remains successful and cannot lose partially
+		// restored audit history.
+		m.logger.Warn(
+			"session: deferred deletion tombstone cleanup",
+			"session_id", target,
+			"error", cleanupErr,
+		)
+	}
+	return &staged, nil
+}
+
+func (m *Manager) deleteCatalogOnlySession(
+	ctx context.Context,
+	target string,
+	info *Info,
+	opts sessionDeleteOptions,
+) error {
+	if err := m.commitCatalogOnlyDelete(ctx, target, info, opts); err != nil {
+		return err
+	}
+	m.finishSessionDelete(opts.archived == nil, &deletedSession{id: target, phase: deletedSessionSweep})
+	return nil
+}
+
+func (m *Manager) commitCatalogOnlyDelete(
+	ctx context.Context,
+	target string,
+	info *Info,
+	opts sessionDeleteOptions,
+) error {
+	if err := m.lifecycleMu.LockContext(ctx); err != nil {
+		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
+	}
+	defer m.lifecycleMu.Unlock()
+	predecessor, err := m.sessionReplacementSource(ctx, target)
+	if err != nil {
+		return err
+	}
+	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
+		return err
+	}
+	m.replyWatchSessionDeleted(ctx, target)
+	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
+	return nil
+}
+
 func (m *Manager) commitStagedSessionDeletes(ctx context.Context, staged []stagedSessionDelete) error {
 	var cleanupErr error
 	for i := range staged {
@@ -34,10 +131,13 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 
 	var commitErr error
 	if entry.phase == deleteCommitStaged {
+		m.removeFromSearch(ctx, entry.owner.SessionID)
 		if err := m.ensureSessionDeleteCapabilities(ctx, entry, entry.stagedPath); err != nil {
+			m.markSearchPending(ctx, entry.owner.SessionID)
 			return err
 		}
 		if err := verifyStagedSessionDelete(ctx, *entry); err != nil {
+			m.markSearchPending(ctx, entry.owner.SessionID)
 			return errors.Join(err, releaseSessionDeleteCapabilities(entry))
 		}
 		result, moveErr := entry.capabilities.database.MoveParentDirectory(
@@ -48,14 +148,17 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 		}
 		commitErr = errors.Join(moveErr, result.PostCommitErr, releaseSessionDeleteCapabilities(entry))
 		if !result.Committed() {
+			m.markSearchPending(ctx, entry.owner.SessionID)
 			return commitErr
 		}
 	}
 
+	commitErr = errors.Join(commitErr, m.protectPendingCheckout(ctx, entry.owner.SessionID))
 	m.publishCommittedSessionDelete(ctx, entry)
 	attachmentErr := m.commitStagedAttachmentDelete(ctx, entry.attachments)
 	commitErr = errors.Join(commitErr, attachmentErr)
 	if attachmentErr != nil || entry.windowReconciliationPending {
+		// The deletion worker removes the folder after the windows of the session.
 		return commitErr
 	}
 	if err := m.ensureSessionDeleteCapabilities(ctx, entry, entry.committedPath); err != nil {
@@ -110,10 +213,14 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	if entry == nil || entry.logicalRemovalPublished || entry.info == nil {
 		return
 	}
+	// A session without a directory comes here without the removal of the staged commit.
+	m.removeFromSearch(ctx, entry.info.ID)
+	m.forgetCheckpoints(ctx, entry.info.ID, entry.checkpointRefs)
 	m.publishWaitSessionGone(entry.info)
 	m.remove(entry.info.ID)
 	m.forgetInventoryMetadata(entry.info.ID)
 	m.settledStatus.forget(entry.info.ID)
+	m.forgetSessionRateState(entry.info.ID)
 	m.mu.Lock()
 	delete(m.stopRuns, entry.info.ID)
 	delete(m.turnStopRuns, entry.info.ID)
@@ -123,6 +230,17 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	event.DeletedSession = entry.info
 	m.publishSessionCatalogEvent(event)
 	entry.logicalRemovalPublished = true
+}
+
+// forgetSessionRateState drops the hook, notification and warning limits of a deleted session.
+func (m *Manager) forgetSessionRateState(sessionID string) {
+	m.sessionHealthHookMu.Lock()
+	delete(m.sessionHealthHookLast, sessionID)
+	m.sessionHealthHookMu.Unlock()
+	m.notifyMu.Lock()
+	delete(m.notifyLastBySession, sessionID)
+	m.notifyMu.Unlock()
+	m.missingAncestorWarned.Delete(sessionID)
 }
 
 func (m *Manager) restoreReplacementAfterDelete(ctx context.Context, entry *stagedSessionDelete) {

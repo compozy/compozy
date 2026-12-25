@@ -1,15 +1,14 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, Bot, HeartPulse, Pause, Play } from "@compozy/ui/icons";
 
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  TopbarOverflowIcon,
 } from "@compozy/ui";
 
 import {
@@ -28,6 +27,8 @@ export function AlwaysOnAgentMenu({
   instance: AgentInstancePayload;
   computerId?: ComputerId;
 }) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const { archive, pause, resume } = useAgentInstanceActions(computerId);
   const paused = instance.state === "paused";
@@ -37,46 +38,44 @@ export function AlwaysOnAgentMenu({
   const openCheckIns = () =>
     void navigate({ to: "/agents/$name/$page", params: { name, page: "check-ins" }, search });
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`${instance.label} actions`}
-        render={<Button size="icon-sm" type="button" variant="quiet" />}
-      >
-        <TopbarOverflowIcon aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-48">
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>
+          {m.session_background_always_on_agent({}, { locale })}
+        </DropdownMenuLabel>
         {paused ? (
           <DropdownMenuItem
             disabled={agentInstanceResumeBlocked(instance)}
             onClick={() => resume(instance)}
           >
             <Play aria-hidden="true" />
-            Resume
+            {m.session_background_resume({}, { locale })}
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem onClick={() => pause(instance)}>
             <Pause aria-hidden="true" />
-            Pause
+            {m.session_background_pause({}, { locale })}
           </DropdownMenuItem>
         )}
         {isRemoteComputerId(computerId) || agentInstanceDefinitionGone(instance) ? null : (
           <>
             <DropdownMenuItem onClick={openAgent}>
               <Bot aria-hidden="true" />
-              Open agent
+              {m.session_background_open_agent({}, { locale })}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={openCheckIns}>
               <HeartPulse aria-hidden="true" />
-              Heartbeat
+              {m.session_background_heartbeat({}, { locale })}
             </DropdownMenuItem>
           </>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => archive(instance)}>
           <Archive aria-hidden="true" />
-          Archive
+          {m.session_background_archive({}, { locale })}
         </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenuGroup>
+    </>
   );
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
 import { ButtonGroup, ButtonGroupText } from "../button-group";
 import { FilterOperatorDropdown, FilterRemoveButton } from "./filter-controls";
@@ -20,6 +22,7 @@ function FiltersContent<T = unknown>({
   onChange,
   focusFilterId = null,
 }: FiltersContentProps<T>) {
+  const locale = useLocale();
   const context = useFilterContext();
   const fieldsMap = getFieldsMap(fields);
 
@@ -59,7 +62,11 @@ function FiltersContent<T = unknown>({
                 {field.label}
               </ButtonGroupText>
               <FilterRemoveButton
-                aria-label={`Remove ${field.label ?? "this"} filter`}
+                aria-label={
+                  field.label == null
+                    ? m.ui_remove_this_filter({}, { locale })
+                    : m.ui_remove_filter({ value: field.label }, { locale })
+                }
                 onClick={() => removeFilter(filter.id)}
               />
             </ButtonGroup>
@@ -86,7 +93,11 @@ function FiltersContent<T = unknown>({
               focusOnMount={filter.id === focusFilterId}
             />
             <FilterRemoveButton
-              aria-label={`Remove ${field.label ?? "this"} filter`}
+              aria-label={
+                field.label == null
+                  ? m.ui_remove_this_filter({}, { locale })
+                  : m.ui_remove_filter({ value: field.label }, { locale })
+              }
               onClick={() => removeFilter(filter.id)}
             />
           </ButtonGroup>

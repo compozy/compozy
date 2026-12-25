@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert, Lock, MoreHorizontal, SkipForward } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 
@@ -12,8 +14,9 @@ import {
   cn,
 } from "@compozy/ui";
 
-import { automationLastRunMeta } from "../lib/automation-formatters";
+import { automationLastRunMeta, describeFailurePause } from "../lib/automation-formatters";
 import { automationMenuNodes } from "../lib/automation-menu";
+import { automationReadStatusBadge } from "../lib/automation-read-status";
 import { AUTOMATION_START_ICON } from "../lib/automation-start-icon";
 import type { AutomationSentence } from "../lib/automation-sentence";
 import type { AutomationStart, AutomationView } from "../lib/automation-view";
@@ -57,27 +60,37 @@ export function AutomationSentenceText({
   );
 }
 
-/** Exception-only badges: hollow "Retired" / "Off" and the config/package lock. */
+/** Exception-only badges: hollow "Retired" / "Off", per-job read status, and config/package lock. */
 export function AutomationBadges({
   view,
 }: {
-  view: Pick<AutomationView, "enabled" | "source" | "retiredNote">;
+  view: Pick<AutomationView, "enabled" | "source" | "retiredNote" | "lastReadStatus">;
 }) {
+  const locale = useLocale();
+
+  const readBadge = automationReadStatusBadge(view.lastReadStatus, locale);
   return (
     <>
       {view.retiredNote ? (
         <Pill data-testid="automation-retired-badge" form="hollow" size="xs">
-          Retired
+          {m.automation_retired({}, { locale })}
         </Pill>
       ) : view.enabled ? null : (
         <Pill data-testid="automation-off-badge" form="hollow" size="xs">
-          Off
+          {m.automation_off({}, { locale })}
         </Pill>
       )}
+      {readBadge ? (
+        <Pill data-testid="automation-read-status-badge" size="xs" tone={readBadge.tone}>
+          {readBadge.label}
+        </Pill>
+      ) : null}
       {view.source === "dynamic" ? null : (
         <Pill data-testid="automation-source-badge" size="xs">
           <Lock aria-hidden="true" className="size-3" />
-          {view.source === "config" ? "From config" : "From package"}
+          {view.source === "config"
+            ? m.automation_from_config({}, { locale })
+            : m.automation_from_package({}, { locale })}
         </Pill>
       )}
     </>
@@ -86,7 +99,9 @@ export function AutomationBadges({
 
 /** Last-run truth: danger text + glyph for a failed run, neutral otherwise, nothing if never ran. */
 export function AutomationLastRunText({ view }: { view: AutomationView }) {
-  const meta = automationLastRunMeta(view.lastRun);
+  const locale = useLocale();
+
+  const meta = automationLastRunMeta(view.lastRun, locale);
   if (!meta) return null;
   return (
     <span
@@ -100,7 +115,9 @@ export function AutomationLastRunText({ view }: { view: AutomationView }) {
       {meta.glyph === "fail" ? <CircleAlert aria-hidden="true" className="size-3" /> : null}
       {meta.glyph === "skip" ? <SkipForward aria-hidden="true" className="size-3" /> : null}
       <span className="truncate">
-        {meta.text}
+        {view.pausedAfterFailures
+          ? describeFailurePause(view.pausedAfterFailures, locale)
+          : meta.text}
         {meta.at ? (
           <>
             {" "}
@@ -113,8 +130,16 @@ export function AutomationLastRunText({ view }: { view: AutomationView }) {
 }
 
 export function AutomationPublicLinkText({ view }: { view: AutomationView }) {
+  const locale = useLocale();
+
   if (view.start !== "webhook") return null;
-  return <span>{view.publicLinkLive ? "Public link live" : "Public link off"}</span>;
+  return (
+    <span>
+      {view.publicLinkLive
+        ? m.automation_public_link_live({}, { locale })
+        : m.automation_public_link_off({}, { locale })}
+    </span>
+  );
 }
 
 export interface AutomationOverflowHandlers {
@@ -140,6 +165,8 @@ export function AutomationOverflowMenu({
   onInspect,
   onDelete,
 }: AutomationOverflowMenuProps) {
+  const locale = useLocale();
+
   const nodes = automationMenuNodes(
     view,
     {
@@ -154,7 +181,8 @@ export function AutomationOverflowMenu({
       runNow: `automation-run-now-${view.id}`,
       edit: `automation-edit-${view.id}`,
       delete: `automation-delete-${view.id}`,
-    }
+    },
+    locale
   );
   return (
     <DropdownMenu>
@@ -162,7 +190,7 @@ export function AutomationOverflowMenu({
         render={
           <Button
             aria-haspopup="menu"
-            aria-label={`More actions for ${view.name}`}
+            aria-label={m.automation_more_actions_for_name({ name: view.name }, { locale })}
             data-testid={`automation-more-${view.id}`}
             size="icon-sm"
             type="button"

@@ -12,12 +12,28 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/session"
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 func TestPanelVisualizationContract(t *testing.T) {
 	t.Parallel()
+	t.Run("Should negotiate the view language and filter unknown capabilities", func(t *testing.T) {
+		t.Parallel()
+		host := HostCapabilities(nil, []string{"resync", "locale:pt-BR", "locale:unknown"})
+		if !slices.Equal(host.Capabilities, []string{"resync", "locale:pt-BR"}) {
+			t.Fatalf("unexpected negotiated capabilities: %v", host.Capabilities)
+		}
+		request := sdk.PanelOpenRequest{Host: sdk.PanelHostCapabilities(host)}
+		if got := request.Locale(); got != "pt-BR" {
+			t.Fatalf("panel locale = %q, want pt-BR", got)
+		}
+		request.Host.Capabilities = nil
+		if got := request.Locale(); got != "en" {
+			t.Fatalf("default locale = %q, want en", got)
+		}
+	})
 	t.Run("Should identify panel measurement decode failures", func(t *testing.T) {
 		t.Parallel()
 		_, err := MeasureReadResponse("example", json.RawMessage("{"), false)

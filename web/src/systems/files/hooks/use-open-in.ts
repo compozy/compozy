@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -10,44 +12,21 @@ import {
   EDITOR_SETTINGS_PATH,
   type OpenTarget,
 } from "@/systems/os";
-import { sessionDetailOptions } from "@/systems/session";
-import { workspaceDetailOptions, worktreesListOptions } from "@/systems/workspace";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import type { OpenIn, OpenInRequest } from "../lib/open-in-targets";
 import { filesKeys } from "../lib/query-keys";
 import { openTargetsOptions, primaryOpenTarget } from "../lib/query-options";
-
-async function rootPaths(queryClient: ReturnType<typeof useQueryClient>, root: FilesRootRef) {
-  const workspace = await queryClient.ensureQueryData(workspaceDetailOptions(root.workspaceId));
-  let worktreeId = root.kind === "workspace" ? root.worktreeId : undefined;
-  if (root.kind === "session")
-    worktreeId =
-      (await queryClient.fetchQuery(sessionDetailOptions(root.workspaceId, root.sessionId)))
-        .worktree_id ?? undefined;
-  const worktrees = worktreeId
-    ? await queryClient.ensureQueryData(worktreesListOptions(root.workspaceId))
-    : undefined;
-  const worktree = worktrees?.worktrees.find(item => item.id === worktreeId);
-  if (worktreeId && !worktree) throw new Error("The worktree is unavailable.");
-  return {
-    base: worktree?.path ?? workspace.workspace.root_dir,
-    project: workspace.workspace.root_dir,
-  };
-}
-
-function absolutePath(base: string, path: string): string {
-  if (/^(\/|[A-Za-z]:[\\/]|~\/)/.test(path)) return path;
-  const trimmed = base.replace(/[\\/]$/, "");
-  const relative = path.replace(/\/$/, "");
-  return relative === "" ? trimmed : `${trimmed}/${relative}`;
-}
+import { absolutePath } from "../lib/file-path";
+import { loadRootPaths } from "../lib/root-path";
 
 /**
  * The desktop Open in targets for one root (US-006). The renderer sends a target id and a
  * path; the shell owns detection, confirmation, and launching.
  */
 export function useOpenIn(root: FilesRootRef): OpenIn {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [selected, setSelected] = useState(lastOpenTarget);
@@ -62,8 +41,8 @@ export function useOpenIn(root: FilesRootRef): OpenIn {
     setBusy(true);
     let shown = request.path;
     try {
-      const { base, project } = await rootPaths(queryClient, root);
-      const path = absolutePath(base, request.path);
+      const { base, project } = await loadRootPaths(queryClient, root);
+      const path = request.external ? request.path : absolutePath(base, request.path);
       shown = path;
       const withLine = !request.directory && target.supportsLine;
       const result = await openWith({
@@ -72,18 +51,24 @@ export function useOpenIn(root: FilesRootRef): OpenIn {
         ...(withLine ? { line: request.line ?? 1, column: 1 } : {}),
         roots: [base, project],
       });
-      if (result.status === "opened") {
+      // Transcript links open with the remembered target too, so only an editor is remembered.
+      if (result.status === "opened" && target.kind === "editor") {
         rememberOpenTarget(target.id);
         setSelected(target.id);
       }
       // The editor went away since detection (US-006.EC-1): the list must not offer it again.
       if (result.status === "error" && result.code === "target_unavailable") refresh();
-      reportOpenInEditorResult(result, path, openSettings);
+      reportOpenInEditorResult(result, path, openSettings, locale);
     } catch {
       reportOpenInEditorResult(
-        { status: "error", code: "editor_failed", message: "Couldn't open the file. Try again." },
+        {
+          status: "error",
+          code: "editor_failed",
+          message: m.files_couldnt_open_the_file_try_again({}, { locale }),
+        },
         shown,
-        openSettings
+        openSettings,
+        locale
       );
     } finally {
       setBusy(false);

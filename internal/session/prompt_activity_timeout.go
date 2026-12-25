@@ -28,6 +28,9 @@ func (s *promptActivitySupervisor) handlePromptDeadline(now time.Time) {
 	s.recordRuntimeTimeout(now, store.SessionStallReasonPromptDeadlineExceeded)
 	s.emitPreparedRuntimeEvent(warning)
 	s.waitForPromptDeadlineWarningAck(ack)
+	if s.turnEnded() {
+		return
+	}
 	s.cancelPromptAfterRuntimeTimeout()
 	s.stopSessionAfterRuntimeTimeout(store.SessionStallReasonPromptDeadlineExceeded)
 }
@@ -79,6 +82,8 @@ func (s *promptActivitySupervisor) stopSessionAfterRuntimeTimeout(stopDetail str
 
 	for {
 		select {
+		case <-s.ctx.Done():
+			return
 		case <-timer.C:
 			goto forceStop
 		case <-ticker.C:
@@ -89,7 +94,7 @@ func (s *promptActivitySupervisor) stopSessionAfterRuntimeTimeout(stopDetail str
 	}
 
 forceStop:
-	if !s.session.IsPrompting() {
+	if s.turnEnded() || !s.session.IsPrompting() {
 		return
 	}
 
@@ -104,6 +109,12 @@ forceStop:
 		s.manager.sessionLogger(s.session).
 			Warn("session: stop session after runtime timeout failed", "turn_id", s.turnID, "error", err)
 	}
+}
+
+// turnEnded reports whether the pump finished the turn. It cancels the supervisor only then, and it
+// keeps the prompt slot until the supervisor returns, so a wait on IsPrompting cannot see the end.
+func (s *promptActivitySupervisor) turnEnded() bool {
+	return s.ctx.Err() != nil
 }
 
 func (s *promptActivitySupervisor) timeoutStopDeadline() time.Duration {

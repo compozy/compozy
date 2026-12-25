@@ -1,3 +1,6 @@
+import { sessionStreamQuery, type SessionStreamCursor } from "@compozy/client-core";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -11,12 +14,8 @@ import type { NormalizedSessionTranscriptResponse, SessionTranscriptQuery } from
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
-export interface SessionStreamCursor {
-  afterSequence?: number;
-  epoch?: number;
-  generation?: number;
-  limit?: number;
-}
+/** The pages and the live frames hold a reference to each tool image, not its bytes. */
+const TOOL_IMAGES = "reference";
 
 export function buildSessionStreamUrl(
   workspaceId: string,
@@ -25,19 +24,7 @@ export function buildSessionStreamUrl(
   computerId?: ComputerId
 ): string {
   const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/stream`;
-  const params = new URLSearchParams({ frames: "transcript" });
-  if (cursor.afterSequence !== undefined && cursor.afterSequence > 0) {
-    params.set("after_sequence", String(cursor.afterSequence));
-  }
-  if (cursor.epoch !== undefined) {
-    params.set("epoch", String(cursor.epoch));
-  }
-  if (cursor.generation !== undefined) {
-    params.set("generation", String(cursor.generation));
-  }
-  if (cursor.limit !== undefined) {
-    params.set("limit", String(cursor.limit));
-  }
+  const params = new URLSearchParams({ tool_images: TOOL_IMAGES, ...sessionStreamQuery(cursor) });
   return computerApiPath(computerId, `${path}?${params.toString()}`);
 }
 
@@ -49,24 +36,34 @@ export async function fetchSessionTranscript(
   computerId?: ComputerId
 ): Promise<NormalizedSessionTranscriptResponse> {
   const client = apiClientFor(computerId);
+  const pageQuery: SessionTranscriptQuery = { ...query, tool_images: TOOL_IMAGES };
   const { data, error, response } =
     workspaceId === ""
       ? await client.GET("/api/sessions/{session_id}/transcript", {
-          params: { path: { session_id: id }, query: { ...query, all_profiles: true } },
+          params: { path: { session_id: id }, query: { ...pageQuery, all_profiles: true } },
           signal,
         })
       : await client.GET("/api/workspaces/{workspace_id}/sessions/{session_id}/transcript", {
           params: {
             path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
-            query: Object.keys(query).length > 0 ? query : undefined,
+            query: pageQuery,
           },
           signal,
         });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session transcript "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_transcript_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
 
-  const payload = requireResponseData(data, response, `Failed to fetch session transcript "${id}"`);
+  const payload = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_transcript_id({ id }, { locale: getLocale() })
+  );
   return { ...payload, entries: await normalizeTranscriptEntries(payload.entries) };
 }
 
@@ -83,11 +80,15 @@ export async function fetchSessionInheritedTranscript(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<NormalizedSessionTranscriptResponse> {
-  const fallback = `Failed to fetch the inherited transcript of session "${id}"`;
+  const fallback = m.session_api_failed_to_fetch_the_inherited_transcript_of_session(
+    { id },
+    { locale: getLocale() }
+  );
+  const pageQuery: SessionTranscriptQuery = { ...query, tool_images: TOOL_IMAGES };
   const { data, error, response } =
     workspaceId === ""
       ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/inherited", {
-          params: { path: { session_id: id }, query: { ...query, all_profiles: true } },
+          params: { path: { session_id: id }, query: { ...pageQuery, all_profiles: true } },
           signal,
         })
       : await apiClientFor(computerId).GET(
@@ -95,7 +96,7 @@ export async function fetchSessionInheritedTranscript(
           {
             params: {
               path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
-              query: Object.keys(query).length > 0 ? query : undefined,
+              query: pageQuery,
             },
             signal,
           }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Gauge } from "@compozy/ui/icons";
 
 import { useTopbarSlot } from "@compozy/ui";
@@ -13,15 +15,16 @@ import { USAGE_WINDOW_FRAME } from "./usage-window-frame";
  * Feature-off renders the panel's turned-off state with that same link.
  */
 export function UsageWindow() {
+  const locale = useLocale();
   const surface = useProviderUsageSurface();
   const { usage, actions } = surface;
-  useTopbarSlot({ glyph: <Gauge />, crumb: "Usage" });
+  useTopbarSlot({ glyph: <Gauge />, crumb: m.shell_apps_usage({}, { locale }) });
 
   return (
     <div data-testid="os-usage-app" className={USAGE_WINDOW_FRAME}>
       <ProviderUsagePanel
         chrome="window"
-        title="Usage"
+        title={m.shell_apps_usage({}, { locale })}
         viewModel={usage.viewModel}
         loading={usage.loading}
         daemonUnavailable={usage.daemonUnavailable}

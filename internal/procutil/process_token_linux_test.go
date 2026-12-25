@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -55,20 +56,45 @@ func TestProcessToken(t *testing.T) {
 // Owning layer and canonical suite: procutil Linux process inspection at the filesystem boundary.
 func TestLinuxProcessTree(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish kernel threads by flags even with identical command names", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			flags           string
+			kernel, invalid bool
+		}{
+			{flags: "2097153", kernel: true},
+			{flags: "1"},
+			{flags: "invalid", invalid: true},
+		} {
+			stat := "2 (kworker/0:1) S 0 0 0 0 0 " + tc.flags + " " + strings.Repeat("0 ", 12) + "98765 0"
+			proc := fstest.MapFS{"2/stat": {Data: []byte(stat)}}
+			p, err := readLinuxProcessStat(proc, 2, linuxClock{boot: 100, ticks: 100})
+			if tc.invalid {
+				parseErr, ok := errors.AsType[*strconv.NumError](err)
+				if !ok || parseErr.Num != tc.flags || !strings.Contains(err.Error(), "parse flags for PID 2") {
+					t.Fatalf("flags %q gave an unexpected parse error: %v", tc.flags, err)
+				}
+				return
+			}
+			if err != nil || p.KernelThread != tc.kernel {
+				t.Fatalf("flags %q gave kernel thread %v, error %v", tc.flags, p.KernelThread, err)
+			}
+		}
+	})
 	t.Run(
 		"Should read grandchildren across threads and keep watched PIDs without scanning the host",
 		func(t *testing.T) {
 			t.Parallel()
 			proc := scopedProcFixture("101")
-			rows, err := readLinuxProcessTree(
+			rows, complete, err := readLinuxProcessTree(
 				t.Context(),
 				proc,
 				linuxClock{boot: 100, ticks: 100},
 				[]int{100},
 				[]int{200},
 			)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || !complete {
+				t.Fatalf("scoped scan complete = %v, error = %v", complete, err)
 			}
 			if got := scannedPIDs(rows); !slices.Equal(got, []int{100, 101, 102, 200}) {
 				t.Fatalf("PIDs = %v, want leader, child, grandchild and detached observation", got)
@@ -81,15 +107,62 @@ func TestLinuxProcessTree(t *testing.T) {
 	t.Run("Should find a surviving descendant when a listed sibling exits before its stat read", func(t *testing.T) {
 		t.Parallel()
 		proc := scopedProcFixture("103") // 103 disappeared and 101 was omitted from the children file.
-		rows, err := readLinuxProcessTree(t.Context(), proc, linuxClock{boot: 100, ticks: 100}, []int{100}, nil)
-		if err != nil {
-			t.Fatal(err)
+		rows, complete, err := readLinuxProcessTree(
+			t.Context(),
+			proc,
+			linuxClock{boot: 100, ticks: 100},
+			[]int{100},
+			nil,
+		)
+		if err != nil || !complete {
+			t.Fatalf("fallback scan complete = %v, error = %v", complete, err)
 		}
 		got := scannedPIDs(rows)
 		if !slices.Contains(got, 102) || slices.Contains(got, 103) {
 			t.Fatalf("PIDs = %v, want the surviving grandchild and no vanished process", got)
 		}
 	})
+	t.Run("Should report an incomplete fallback scan if a process cannot be read", func(t *testing.T) {
+		t.Parallel()
+		proc := scopedProcFixture("103")
+		proc.FS.(fstest.MapFS)["101/stat"] = &fstest.MapFile{Data: []byte("truncated")}
+		rows, complete, err := readLinuxProcessTree(
+			t.Context(),
+			proc,
+			linuxClock{boot: 100, ticks: 100},
+			[]int{100},
+			nil,
+		)
+		if err != nil || complete || !slices.Contains(scannedPIDs(rows), 100) {
+			t.Fatalf("partial fallback = %v, complete = %v, error = %v", scannedPIDs(rows), complete, err)
+		}
+	})
+}
+
+// The checkout scan needs kernel credentials even when the process denies access to its cwd.
+func TestLinuxProcessUser(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, ids string
+		other     bool
+	}{
+		{name: "Should identify a system service", ids: "0 0 0 0", other: true},
+		{name: "Should retain a non-dumpable process with the daemon UID", ids: "1000 1000 1000 1000"},
+		{name: "Should retain a matching real UID", ids: "1000 0 0 0"},
+		{name: "Should retain a matching effective UID", ids: "0 1000 0 0"},
+		{name: "Should retain a matching saved UID", ids: "0 0 1000 0"},
+		{name: "Should retain a matching filesystem UID", ids: "0 0 0 1000"},
+		{name: "Should retain unknown credentials", ids: "0 0"},
+		{name: "Should retain malformed credentials", ids: "0 bad 0 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status := "Name:\tworker\nUid:\t" + tc.ids + "\nGid:\t0 0 0 0\n"
+			if got := linuxOtherProcessUser(status, 1000); got != tc.other {
+				t.Fatalf("other process user = %t, want %t", got, tc.other)
+			}
+		})
+	}
 }
 
 func TestLinuxProcessGroup(t *testing.T) {

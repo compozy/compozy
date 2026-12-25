@@ -1,3 +1,6 @@
+import type { ToolMetadata } from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_tools";
 // Tool visual hierarchy (ADR-009): a tool row communicates exactly two axes —
 // status (live / settled / absorbed failure / stopped / turn-ending failure /
 // empty) and kind (command / edit / read / search / web / agent / other).
@@ -11,6 +14,8 @@ import { resolveToolDisplay, toolDisplaySentence } from "./tool-display";
 import { resolveRegisteredToolName } from "./tool-labels";
 
 export type SessionToolVisualStatus =
+  | "declined"
+  | "timed_out"
   | "live"
   | "settled"
   | "absorbed"
@@ -27,7 +32,7 @@ export interface SessionToolVisualState {
   statusLabel: string;
 }
 
-export interface SessionToolVisualInput {
+export interface SessionToolVisualInput extends ToolMetadata {
   /** The transcript lifecycle of the call. */
   status: "running" | "settled" | "interrupted";
   /** The runtime reported the call itself as an error. */
@@ -40,14 +45,28 @@ export interface SessionToolVisualInput {
   turnFailed?: boolean;
 }
 
-const STATUS_LABEL: Record<SessionToolVisualStatus, string> = {
-  live: "Running",
-  settled: "Done",
-  absorbed: "Failed, turn continued",
-  stopped: "Stopped",
-  failed: "Failed",
-  empty: "Empty",
-};
+const STATUS_LABEL = (locale: Locale): Record<SessionToolVisualStatus, string> => ({
+  declined: m.transcript_tools_declined({}, { locale }),
+  timed_out: m.transcript_tools_timed_out({}, { locale }),
+  get live() {
+    return m.transcript_tools_running({}, { locale });
+  },
+  get settled() {
+    return m.transcript_tools_done({}, { locale });
+  },
+  get absorbed() {
+    return m.transcript_tools_failed_turn_continued({}, { locale });
+  },
+  get stopped() {
+    return m.transcript_tools_stopped({}, { locale });
+  },
+  get failed() {
+    return m.transcript_tools_failed({}, { locale });
+  },
+  get empty() {
+    return m.transcript_tools_empty({}, { locale });
+  },
+});
 
 const COMMAND_TOOLS = new Set(["Bash"]);
 const EDIT_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -68,6 +87,13 @@ export function toolVisualKind(toolName: string): SessionToolKind {
 }
 
 export function toolVisualStatus(input: SessionToolVisualInput): SessionToolVisualStatus {
+  if (input.toolOutcome === "declined" || input.toolOutcome === "timed_out")
+    return input.toolOutcome;
+  if (input.toolOutcome === "canceled") return "stopped";
+  if (input.toolOutcome === "failed") return input.turnFailed ? "failed" : "absorbed";
+  if (input.toolOutcome === "completed" || input.toolOutcome === "success") {
+    return input.resultEmpty ? "empty" : "settled";
+  }
   if (input.status === "running") return "live";
   if (input.status === "interrupted") return "stopped";
   if (input.isError || input.resultFailed) {
@@ -78,10 +104,15 @@ export function toolVisualStatus(input: SessionToolVisualInput): SessionToolVisu
 
 export function toolVisualState(
   toolName: string,
-  input: SessionToolVisualInput
+  input: SessionToolVisualInput,
+  locale: Locale = getLocale()
 ): SessionToolVisualState {
   const status = toolVisualStatus(input);
-  return { status, kind: toolVisualKind(toolName), statusLabel: STATUS_LABEL[status] };
+  return {
+    status,
+    kind: resolveToolDisplay({ ...input, toolName }, "past", locale).kind,
+    statusLabel: STATUS_LABEL(locale)[status],
+  };
 }
 
 /** The live row sentence: verb from the kind, preview from the production summary extractor. */
@@ -96,17 +127,20 @@ export interface SessionLiveToolLabel {
 export function liveToolLabel(
   toolName: string,
   args: Record<string, unknown> = {},
-  title?: string
+  title?: string,
+  locale: Locale = getLocale(),
+  metadata: ToolMetadata = {}
 ): SessionLiveToolLabel {
   const display = resolveToolDisplay(
-    { toolName, args, ...(title ? { toolTitle: title } : {}) },
-    "active"
+    { ...metadata, toolName, args, ...(title ? { toolTitle: title } : {}) },
+    "active",
+    locale
   );
   const preview = display.target ?? null;
   return { verb: display.verb, preview, text: toolDisplaySentence(display) };
 }
 
 /** The parallel row sentence: one honest count, never one row per call. */
-export function parallelToolLabel(count: number): string {
-  return `Running ${count} tools…`;
+export function parallelToolLabel(count: number, locale: Locale = getLocale()): string {
+  return m.transcript_tools_running_count_tools({ count }, { locale });
 }

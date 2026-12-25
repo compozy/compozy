@@ -20,7 +20,15 @@ const (
 	runtimeMemoryResidentKindCurrent = "current"
 )
 
-type residentMemoryCollector func() (bytes uint64, kind string, err error)
+// residentMemory is the memory that the system counts for this process. peakBytes is the highest
+// value since the process started.
+type residentMemory struct {
+	bytes     uint64
+	peakBytes uint64
+	kind      string
+}
+
+type residentMemoryCollector func() (residentMemory, error)
 
 type runtimeMemoryTicker interface {
 	C() <-chan time.Time
@@ -163,17 +171,21 @@ func (m *runtimeMemoryMonitor) capture(phase string, active bool) {
 	var memoryStats runtime.MemStats
 	runtime.ReadMemStats(&memoryStats)
 	now := m.opts.now().UTC()
-	residentBytes, residentKind, residentErr := m.opts.residentMemory()
+	resident, residentErr := m.opts.residentMemory()
 	snapshot := doctor.RuntimeMemorySnapshot{
 		Enabled:                 true,
 		Active:                  active,
 		CapturedAt:              now,
 		Phase:                   phase,
-		ResidentMemoryBytes:     residentBytes,
-		ResidentMemoryKind:      residentKind,
+		ResidentMemoryBytes:     resident.bytes,
+		ResidentMemoryPeakBytes: resident.peakBytes,
+		ResidentMemoryKind:      resident.kind,
 		ResidentMemoryAvailable: residentErr == nil,
 		HeapAllocBytes:          memoryStats.HeapAlloc,
 		HeapInUseBytes:          memoryStats.HeapInuse,
+		HeapIdleBytes:           memoryStats.HeapIdle,
+		HeapReleasedBytes:       memoryStats.HeapReleased,
+		RuntimeSysBytes:         memoryStats.Sys,
 		Goroutines:              runtime.NumGoroutine(),
 		UptimeSeconds:           int64(max(now.Sub(m.startedAt).Seconds(), 0)),
 	}
@@ -191,10 +203,14 @@ func (m *runtimeMemoryMonitor) logSnapshot(snapshot doctor.RuntimeMemorySnapshot
 		"[memory] runtime snapshot",
 		"phase", snapshot.Phase,
 		"resident_memory_bytes", snapshot.ResidentMemoryBytes,
+		"resident_memory_peak_bytes", snapshot.ResidentMemoryPeakBytes,
 		"resident_memory_kind", snapshot.ResidentMemoryKind,
 		"resident_memory_available", snapshot.ResidentMemoryAvailable,
 		"heap_alloc_bytes", snapshot.HeapAllocBytes,
 		"heap_in_use_bytes", snapshot.HeapInUseBytes,
+		"heap_idle_bytes", snapshot.HeapIdleBytes,
+		"heap_released_bytes", snapshot.HeapReleasedBytes,
+		"runtime_sys_bytes", snapshot.RuntimeSysBytes,
 		"goroutines", snapshot.Goroutines,
 		"uptime_seconds", snapshot.UptimeSeconds,
 	)

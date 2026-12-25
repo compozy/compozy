@@ -31,6 +31,11 @@ func (h *BaseHandlers) readProjectFileBytes(c *gin.Context, worktreeID string) {
 	if !ok {
 		return
 	}
+	download, err := parseBoolQuery(c, "download")
+	if err != nil {
+		h.respondSessionFilesError(c, http.StatusBadRequest, "invalid_download", err)
+		return
+	}
 	file, err := h.FileTree.Open(c.Request.Context(), root, strings.TrimPrefix(c.Param("path"), "/"))
 	if err != nil {
 		h.projectFileError(c, err)
@@ -39,16 +44,16 @@ func (h *BaseHandlers) readProjectFileBytes(c *gin.Context, worktreeID string) {
 	defer h.closeProjectFileStream(file)
 	mediaType, inline := projectfiles.InlineMediaType(file.Path)
 	disposition := "attachment"
-	if inline {
+	if inline && !download {
 		disposition = "inline"
 	}
-	if named := mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(file.Path)}); named != "" {
+	if named := mime.FormatMediaType(disposition, map[string]string{filenameKey: path.Base(file.Path)}); named != "" {
 		disposition = named
 	}
 	headers := c.Writer.Header()
 	headers.Set("Content-Type", mediaType)
 	headers.Set("Content-Disposition", disposition)
-	headers.Set("X-Content-Type-Options", "nosniff")
+	headers.Set(contentTypeOptionsHeader, contentTypeNoSniff)
 	headers.Set("Content-Security-Policy", rawFileContentSecurityPolicy)
 	headers.Set("Cross-Origin-Resource-Policy", "same-origin")
 	headers.Set("Cache-Control", "private, no-cache")

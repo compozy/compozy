@@ -1,0 +1,43 @@
+---
+title: "compozy automation"
+description: "Gerenciar tarefas, gatilhos, sugestões e execuções de automações"
+---
+
+## compozy automation
+
+Gerenciar tarefas, gatilhos, sugestões e execuções de automações
+
+### Opções
+
+```
+  -h, --help   ajuda para automation
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                            | Descrição                                                      |
+| ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| [compozy automation jobs](/docs/cli/automation/jobs)               | Gerenciar tarefas de automação                                 |
+| [compozy automation runs](/docs/cli/automation/runs)               | Inspecionar o histórico de execuções de automações             |
+| [compozy automation suggestions](/docs/cli/automation/suggestions) | Revisar sugestões de automação que exigem consentimento prévio |
+| [compozy automation triggers](/docs/cli/automation/triggers)       | Gerenciar gatilhos de automação                                |

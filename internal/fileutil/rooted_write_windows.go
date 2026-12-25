@@ -11,6 +11,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Windows NT FILE_INFORMATION_CLASS value for FILE_RENAME_INFORMATION_EX, which honors
+// FILE_RENAME_POSIX_SEMANTICS on NTFS (unlike FileRenameInformation = 10, which interprets
+// the first field as legacy BOOLEAN ReplaceIfExists).
+const fileRenameInformationEx = 65
+
 type fileRenameInformation struct {
 	Flags          uint32
 	RootDirectory  windows.Handle
@@ -118,14 +123,30 @@ func publishNoFollowAt(parent *os.File, source *os.File, sourceName string, targ
 	bufferSize := int(unsafe.Offsetof(template.FileName)) + targetByteLength
 	buffer := make([]byte, bufferSize)
 	info := (*fileRenameInformation)(unsafe.Pointer(&buffer[0]))
-	if replace {
-		info.Flags = windows.FILE_RENAME_REPLACE_IF_EXISTS | windows.FILE_RENAME_POSIX_SEMANTICS
-	}
 	info.RootDirectory = windows.Handle(parent.Fd())
 	info.FileNameLength = uint32(targetByteLength)
 	copy((*[windows.MAX_LONG_PATH]uint16)(unsafe.Pointer(&info.FileName[0]))[:len(targetUTF16)-1], targetUTF16)
 
 	var status windows.IO_STATUS_BLOCK
+	if replace {
+		info.Flags = windows.FILE_RENAME_REPLACE_IF_EXISTS | windows.FILE_RENAME_POSIX_SEMANTICS
+		err = windows.NtSetInformationFile(
+			windows.Handle(source.Fd()),
+			&status,
+			&buffer[0],
+			uint32(bufferSize),
+			fileRenameInformationEx,
+		)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, windows.STATUS_INVALID_INFO_CLASS) &&
+			!errors.Is(err, windows.STATUS_NOT_SUPPORTED) &&
+			!errors.Is(err, windows.STATUS_INVALID_PARAMETER) {
+			return windowsOpenError(err)
+		}
+		info.Flags = windows.FILE_RENAME_REPLACE_IF_EXISTS
+	}
 	if err := windows.NtSetInformationFile(
 		windows.Handle(source.Fd()),
 		&status,

@@ -1,12 +1,14 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 import type { TerminalActorKind, TerminalJournalEntry } from "../types";
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const KIND_LABEL: Record<TerminalActorKind, string> = {
-  human: "A person",
-  agent: "An agent",
+const kindLabelForLocale = (locale = getLocale()): Record<TerminalActorKind, string> => ({
+  human: m.terminal_a_person({}, { locale }),
+  agent: m.terminal_an_agent({}, { locale }),
   system: "CompozyOS",
-};
+});
 
 /**
  * Who ran the command, from the fields the journal row actually carries.
@@ -15,9 +17,10 @@ const KIND_LABEL: Record<TerminalActorKind, string> = {
  * name, so the kind label stands in. A readable id is shown as itself.
  */
 export function terminalJournalActorLabel(
-  actor: Pick<TerminalJournalEntry["actor"], "id" | "kind">
+  actor: Pick<TerminalJournalEntry["actor"], "id" | "kind">,
+  locale = getLocale()
 ): string {
   const id = actor.id.trim();
-  if (id === "" || UUID_SHAPE.test(id)) return KIND_LABEL[actor.kind];
+  if (id === "" || UUID_SHAPE.test(id)) return kindLabelForLocale(locale)[actor.kind];
   return id;
 }

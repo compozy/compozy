@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type { Dispatch, SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -92,7 +93,7 @@ export async function confirmSessionDelete({
           ? currentTargets
           : target.sessions.map(session => currentById.get(sessionRowKeyFor(session)) ?? session);
       if (failedIds.size > 0) {
-        reportDeletedSessions(batchResults);
+        reportDeletedSessions(batchResults, undefined, getLocale());
         setBatchResults([]);
       }
       setTarget(value =>
@@ -115,6 +116,6 @@ export async function confirmSessionDelete({
       includeChildren && nextScope.members.length > 0 ? mergedTrees : undefined;
     performDelete(processes, current.errors, confirmedTrees, currentById);
   } catch (error) {
-    if (isCurrent()) reportActionError("delete", error);
+    if (isCurrent()) reportActionError("delete", error, getLocale());
   }
 }

@@ -2,11 +2,10 @@ import { useQueries } from "@tanstack/react-query";
 
 import { useProfileReadScope } from "@/systems/profiles";
 
-import { agentPulse, type AgentTeamMember } from "../lib/agent-team";
+import { PULSE_DAYS, agentPulse, agentPulseEnd, type AgentTeamMember } from "../lib/agent-team";
 import { agentActivityBatchOptions } from "../lib/query-options";
 import type { AgentActivityPayload } from "../types";
 
-const PULSE_READ_DAYS = 14;
 const MAX_BATCH_ITEMS = 100;
 const MAX_BATCH_SCOPES = 5000;
 
@@ -54,7 +53,7 @@ export function useAgentPulses(members: readonly AgentTeamMember[]) {
     queries: batches.map(batch =>
       agentActivityBatchOptions(
         batch.map(({ name, workspaces }) => ({ name, workspaces })),
-        PULSE_READ_DAYS,
+        PULSE_DAYS,
         destination
       )
     ),
@@ -75,6 +74,7 @@ export function useAgentPulses(members: readonly AgentTeamMember[]) {
       ]);
     }
   }
+  const windowEnd = agentPulseEnd(days.values());
   return new Map(
     selected.map(member => {
       const totals = new Map<string, AgentActivityPayload["reports_by_day"][number]>();
@@ -93,9 +93,10 @@ export function useAgentPulses(members: readonly AgentTeamMember[]) {
         {
           known: complete,
           pulse: complete
-            ? agentPulse({
-                reports_by_day: [...totals.values()].sort((a, b) => a.day.localeCompare(b.day)),
-              })
+            ? agentPulse(
+                { reports_by_day: [...totals.values()].sort((a, b) => a.day.localeCompare(b.day)) },
+                windowEnd
+              )
             : null,
         },
       ];

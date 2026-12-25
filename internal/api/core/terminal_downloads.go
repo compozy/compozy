@@ -101,7 +101,7 @@ func (h *BaseHandlers) streamTerminalDownload(c *gin.Context, reader io.ReadClos
 		h.respondTerminalError(c, errors.New("terminal artifact store returned a nil reader"))
 		return
 	}
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": download.filename})
+	disposition := mime.FormatMediaType("attachment", map[string]string{filenameKey: download.filename})
 	c.Header("Content-Type", download.contentType)
 	c.Header("Content-Disposition", disposition)
 	if download.contentLength > 0 {

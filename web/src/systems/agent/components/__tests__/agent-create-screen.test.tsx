@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -151,21 +152,77 @@ describe("AgentCreateScreen", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("Should show one screen with the fields, How it works and a live preview", () => {
+  it("Should show one screen with everyday/developer starters, concise How it works, HelpTips, and no preview box", () => {
     renderScreen();
 
     expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument();
     expect(screen.getByTestId("agent-create-name")).toBeInTheDocument();
     expect(screen.getByTestId("agent-create-description")).toBeInTheDocument();
     expect(screen.getByTestId("agent-create-runtime")).toBeInTheDocument();
+    expect(screen.getByText("Everyday starters")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inbox follow-up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Daily calendar brief" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Personal reminders" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Research monitor" })).toBeInTheDocument();
+    expect(screen.getByText("Developer starters")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Watch issues" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review code" })).toBeInTheDocument();
     expect(screen.getByText("How it works")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "About Always-on and On-demand" })
+    ).toBeInTheDocument();
     const kinds = screen.getByRole("radiogroup", { name: "How it works" });
-    expect(within(kinds).getByRole("radio", { name: /^On-demand/ })).toBeInTheDocument();
-    expect(within(kinds).getByRole("radio", { name: /^Always-on/ })).toBeInTheDocument();
+    expect(within(kinds).getByRole("radio", { name: "On-demand" })).toBeInTheDocument();
+    expect(within(kinds).getByRole("radio", { name: "Always-on" })).toBeInTheDocument();
     expect(screen.queryByText(/Stays on/)).toBeNull();
-    expect(screen.getByTestId("agent-create-preview")).toHaveTextContent("Your agent");
+    expect(screen.queryByTestId("agent-create-preview")).toBeNull();
+    expect(screen.queryByText("How it will look")).toBeNull();
     expect(screen.queryByTestId("agent-create-mode-advanced")).toBeNull();
     expect(screen.queryByTestId("agent-create-category-path")).toBeNull();
+  });
+
+  it("Should apply an everyday starter template without overwriting a custom name", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Inbox follow-up" }));
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Inbox Helper");
+    expect(screen.getByTestId("agent-create-description")).toHaveValue(
+      "Follows up on quiet threads and drafts polite reminders"
+    );
+    expect(screen.getByText(/Suggested schedule:/)).toBeInTheDocument();
+
+    await user.clear(screen.getByTestId("agent-create-name"));
+    await user.type(screen.getByTestId("agent-create-name"), "My Mail Bot");
+    await user.click(screen.getByRole("button", { name: "Personal reminders" }));
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("My Mail Bot");
+  });
+
+  it("Should replace an untouched starter written in another language", async () => {
+    const user = userEvent.setup();
+    renderScreen({
+      draft: {
+        ...createDefaultAgentCreateDraft(true, "ws_alpha"),
+        displayName: "Assistente de e-mail",
+        description: "Acompanha conversas sem resposta e prepara lembretes educados",
+        prompt: m.agent_starter_inbox_body({}, { locale: "pt-BR" }),
+      },
+    });
+    expect(screen.getByRole("button", { name: "Inbox follow-up" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await user.click(screen.getByRole("button", { name: "Daily calendar brief" }));
+    // The chip is pressed only when the prompt is the starter alone, with no text before it.
+    expect(screen.getByRole("button", { name: "Daily calendar brief" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Calendar Brief");
+    expect(screen.getByTestId("agent-create-description")).toHaveValue(
+      "Sends a concise morning agenda and flags conflicts"
+    );
   });
 
   it("Should derive the Short name from the name and keep it editable under Advanced", async () => {
@@ -179,7 +236,6 @@ describe("AgentCreateScreen", () => {
       "placeholder",
       "triage-lead"
     );
-    expect(screen.getByTestId("agent-create-preview")).toHaveTextContent("Triage Lead!");
   });
 
   it("Should report a taken name before submit and offer a free one", async () => {
@@ -279,16 +335,30 @@ describe("AgentCreateScreen", () => {
 
     await user.click(screen.getByTestId("agent-create-kind-always-on"));
 
-    expect(screen.getByTestId("agent-create-where")).toHaveTextContent("alpha");
+    expect(screen.getByTestId("agent-create-where")).toHaveAccessibleName("Where it works alpha");
     expect(screen.getByTestId("submit-agent-create")).toHaveTextContent("Create and start");
   });
 
-  it("Should find a project in Where it works and offer Global and Decide later", async () => {
+  it("Should find a project in Where it works, label @user as User (never Global), and default to User with no open project", async () => {
     const user = userEvent.setup();
+    const { unmount } = renderScreen({
+      draft: { ...createDefaultAgentCreateDraft(false), kind: "always_on" },
+      hasActiveWorkspace: false,
+      workspaceName: null,
+    });
+
+    expect(screen.getByTestId("agent-create-where")).toHaveTextContent("User");
+    expect(
+      screen.getByRole("button", { name: "About User and project places" })
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Global")).toBeNull();
+    unmount();
+
     renderScreen({ draft: validDraft({ kind: "always_on" }) });
 
     await user.click(screen.getByTestId("agent-create-where"));
-    expect(await screen.findByText("Global")).toBeInTheDocument();
+    expect(await screen.findByText("User")).toBeInTheDocument();
+    expect(screen.queryByText("Global")).toBeNull();
     await user.click(screen.getByText("Decide later"));
 
     expect(screen.getByTestId("agent-create-where")).toHaveTextContent("Decide later");
@@ -339,7 +409,6 @@ describe("AgentCreateScreen", () => {
     expect(screen.getByTestId("agent-create-start-failure")).toHaveTextContent(
       "Release Captain was created, but it couldn't start"
     );
-    expect(screen.getByTestId("agent-create-preview")).toHaveTextContent("Couldn't start");
     expect(screen.queryByTestId("agent-create-name")).toBeNull();
 
     await user.click(screen.getByTestId("submit-agent-create"));
@@ -369,6 +438,18 @@ describe("AgentCreateScreen", () => {
     await user.click(advancedToggle());
 
     expect(screen.queryByText(/mcp/i)).toBeNull();
+  });
+
+  // Invariant: the rich-text editor is not a form control, so its label names it by reference and
+  // moves the focus into it.
+  it("Should name the instructions editor by its label and focus it from there", async () => {
+    const user = userEvent.setup();
+    renderScreen({ draft: validDraft() });
+
+    const editor = await screen.findByRole("textbox", { name: "Instructions" });
+    await user.click(screen.getByText("Instructions", { selector: "label" }));
+
+    expect(editor).toHaveFocus();
   });
 
   it("Should submit once name, prompt and runtime are valid", async () => {
@@ -535,9 +616,9 @@ describe("AgentCreateScreen", () => {
   it("Should retain the draft and stay open when the save fails", () => {
     renderScreen({ draft: validDraft(), submitError: "agent definition already exists" });
 
-    expect(screen.getByTestId("agent-create-submit-error")).toHaveTextContent(
-      "agent definition already exists"
-    );
+    const failure = screen.getByTestId("agent-create-submit-error");
+    expect(within(failure).getByText("Couldn't create this agent")).toBeVisible();
+    expect(within(failure).getByText("agent definition already exists")).toBeVisible();
     expect(screen.getByTestId("agent-create-name")).toHaveValue("Release Captain");
     expect(screen.getByTestId("submit-agent-create")).toBeEnabled();
   });

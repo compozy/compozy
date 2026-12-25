@@ -33,6 +33,16 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 
 	nativeDescriptors := NativeDescriptors()
 	descriptors := descriptorMap(nativeDescriptors)
+	t.Run("Should advertise a transport without a result schema [UT-053]", func(t *testing.T) {
+		t.Parallel()
+		d := descriptors[toolspkg.ToolIDToolCall]
+		if !d.OpenWorld || d.ReadOnly || d.Destructive || d.Risk != toolspkg.RiskOpenWorld ||
+			d.RequiresStructuredResult() ||
+			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDBootstrap) ||
+			!slices.Contains(d.Toolsets, toolspkg.ToolsetIDCatalog) {
+			t.Fatalf("router descriptor = %+v", d)
+		}
+	})
 
 	t.Run("Should advertise enums without empty strings", func(t *testing.T) {
 		t.Parallel()
@@ -143,6 +153,32 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("Should accept browser monitor conditions and report browser monitors", func(t *testing.T) {
+		t.Parallel()
+		create := descriptors[toolspkg.ToolIDMonitorCreate]
+		schema := compileNativeSchema(t, create, create.InputSchema, "input")
+		for _, condition := range []string{
+			`"until":"http_error","status_min":500`,
+			`"until":"console_error"`,
+			`"until":"url_match","pattern":"checkout"`,
+			`"until":"text_match","pattern":"Success"`,
+		} {
+			input := `{"kind":"browser","description":"Watch checkout","tab_id":"brw_123",` + condition + `}`
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema.Validate(value); err != nil {
+				t.Fatalf("Rejected browser condition %s: %v", condition, err)
+			}
+		}
+		const item = `{"monitor_id":"mon-0123456789ab","session_id":"sess-1","kind":"browser",` +
+			`"description":"Watch checkout","tab_id":"brw_123","until":"http_error","status_min":500,` +
+			`"status":"active","created_at":"2026-01-01T00:00:00Z","deadline_at":"2026-01-01T00:30:00Z"}`
+		assertNativeOutputSchemaAccepts(t, create, `{"monitor":`+item+`}`)
+		assertNativeOutputSchemaAccepts(t, descriptors[toolspkg.ToolIDMonitorList], `{"monitors":[`+item+`]}`)
 	})
 
 	t.Run("Should enforce the session list facet input contract", func(t *testing.T) {
@@ -813,6 +849,13 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 				},
 				output: execution.ResultPage{DataBase64: "YQ==", NextOffset: 1, EOF: true, TotalBytes: 1},
 			},
+			{
+				id: toolspkg.ToolIDLoopExecutionResult,
+				inputs: []string{
+					`{"run_id":"run-a","execution_id":"exec-a","encoding":"text"}`,
+				},
+				output: map[string]any{"text": "a", "offset": 0, "next_offset": 1, "eof": true, "total_bytes": 1},
+			},
 		} {
 			descriptor := descriptors[testCase.id]
 			if !descriptor.ReadOnly || descriptor.Risk != toolspkg.RiskRead {
@@ -843,21 +886,71 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 			t.Fatal("clarify RequiresInteraction = true, want false")
 		}
 		var input struct {
-			Required             []string `json:"required"`
-			AdditionalProperties bool     `json:"additionalProperties"`
+			AdditionalProperties bool `json:"additionalProperties"`
 			Properties           map[string]struct {
-				MaxItems int `json:"maxItems"`
+				Type     string `json:"type"`
+				MaxItems int    `json:"maxItems"`
+				Default  *bool  `json:"default"`
 			} `json:"properties"`
 		}
 		if err := json.Unmarshal(descriptor.InputSchema, &input); err != nil {
 			t.Fatalf("clarify input schema unmarshal error = %v", err)
 		}
-		if !slices.Equal(input.Required, []string{"question"}) || input.AdditionalProperties {
-			t.Fatalf("clarify input schema = %s, want closed question contract", descriptor.InputSchema)
+		if input.AdditionalProperties {
+			t.Fatal("clarification input must reject unknown fields")
 		}
+		schema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+		assertClarifySchemaCases(t, schema, []clarifySchemaCase{
+			{"Should accept a single question", `{"question":"Where?"}`, nil},
+			{
+				"Should accept optional questions with descriptions",
+				`{"mode":"nonblocking","questions":[{"question":"When?","description":"Choose a date"}]}`,
+				nil,
+			},
+			{"Should reject a missing question", `{}`, validationErrorKindIsNot},
+			{"Should reject an empty questionnaire", `{"questions":[]}`, validationErrorKindIsMinItems},
+			{
+				"Should reject a single question alongside a form",
+				`{"question":"A","questions":[{"question":"B"}]}`,
+				validationErrorKindIsNot,
+			},
+			{
+				"Should reject unknown item fields",
+				`{"questions":[{"question":"A","extra":true}]}`,
+				validationErrorKindIsAdditionalProperties,
+			},
+			{"Should reject unknown modes", `{"mode":"maybe","question":"A"}`, validationErrorKindIsEnum},
+		})
 		if got, want := input.Properties["choices"].MaxItems, toolspkg.MaxClarifyChoices; got != want {
 			t.Fatalf("clarify choices maxItems = %d, want %d", got, want)
 		}
+		if got := input.Properties["questions"].MaxItems; got != toolspkg.MaxClarifyQuestions {
+			t.Fatalf("question count = %d, want %d", got, toolspkg.MaxClarifyQuestions)
+		}
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"answers":[{"choice":0,"choice_indices":[],"text":""},{"choice":null,"choice_indices":[],"text":"yes"}]}`,
+		)
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`,
+		)
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"canceled":true}`,
+		)
+		multiple := input.Properties["multiple"]
+		if multiple.Type != "boolean" || multiple.Default == nil || *multiple.Default {
+			t.Fatalf("clarify multiple schema = %#v, want a boolean defaulting to false", multiple)
+		}
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"choice_indices":[0,2],"text":"","fallback":false}`,
+		)
 	})
 
 	t.Run("Should accept profile-owned tool approval output contracts", func(t *testing.T) {
@@ -1453,6 +1546,23 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
+		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserControl, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserEvaluate, risk: toolspkg.RiskOpenWorld, openWorld: true},
+		{id: toolspkg.ToolIDBrowserGet, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserJournal, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserLogs, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserNavigate, risk: toolspkg.RiskOpenWorld, openWorld: true},
+		{id: toolspkg.ToolIDBrowserOpen, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserProfiles, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserRequestLogin, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserSaveScreenshot, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDBrowserSnapshot, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDBrowserWait, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionComputerMoveStart, risk: toolspkg.RiskDestructive, destructive: true},
 		{id: toolspkg.ToolIDSessionComputerMoveStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionComputerMoveCancel, risk: toolspkg.RiskMutating},
@@ -1462,6 +1572,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDSessionPanelList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionPanelRead, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionSidePromote, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionSideDelete, risk: toolspkg.RiskDestructive, destructive: true},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPImport, risk: toolspkg.RiskMutating},
@@ -1469,6 +1581,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentDraftInstructions, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionPendingInteractions, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceArchive, risk: toolspkg.RiskMutating, destructive: true},
+		{id: toolspkg.ToolIDAgentInstanceUnarchive, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceCheck, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceChecks, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceSkillAutoApprove, risk: toolspkg.RiskMutating},
@@ -1485,13 +1598,24 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentInstanceGet, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceAway, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceCheckIns, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceQuietCheckIns, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDCaseList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDCaseGet, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDCaseEvents, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceProposalDismiss, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceProposalPick, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceProposalSnooze, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceProposalUnsnooze, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceSeen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceResume, risk: toolspkg.RiskMutating},
 
+		{id: toolspkg.ToolIDCaseConclude, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentMemoryAdd, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentMemoryReplace, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentMemoryRemove, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentMemorySearch, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDProviderAdapterStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDProviderAdapterManage, risk: toolspkg.RiskMutating, openWorld: true},
 		{id: toolspkg.ToolIDProviderUsageList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderUsageRefresh, risk: toolspkg.RiskMutating, openWorld: true},
 		{id: toolspkg.ToolIDSubagentCapabilities, risk: toolspkg.RiskRead, readOnly: true},
@@ -1787,6 +1911,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: "compozy__profile_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: toolspkg.ToolIDRemoteStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDRemotePushTest, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDComputerSetupCancel, risk: toolspkg.RiskDestructive, destructive: true},
 		{id: toolspkg.ToolIDComputerList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDComputerStatus, risk: toolspkg.RiskRead, readOnly: true},
@@ -1832,6 +1957,10 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__session_label_catalog", risk: toolspkg.RiskRead, readOnly: true},
+		{id: "compozy__session_labels_get", risk: toolspkg.RiskRead, readOnly: true},
+		{id: "compozy__session_label_manage", risk: toolspkg.RiskMutating},
+		{id: "compozy__session_labels_update", risk: toolspkg.RiskMutating},
 		{id: "compozy__session_folder_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_folder_create", risk: toolspkg.RiskMutating,
@@ -1854,7 +1983,11 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: true, openWorld: false},
 		{id: "compozy__session_outline", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__session_trace", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_search", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__session_search_all", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_prompt", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
@@ -1874,6 +2007,12 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_fork", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: "compozy__session_checkpoints", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__session_checkpoints_recover", risk: toolspkg.RiskDestructive,
+			readOnly: false, destructive: true, openWorld: false},
+		{id: "compozy__session_rewind_preview", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_rewind", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: false},
 		{id: "compozy__session_runtime_clear", risk: toolspkg.RiskMutating,
@@ -1900,6 +2039,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_mark_seen", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDSessionPin, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionUnpin, risk: toolspkg.RiskMutating},
 		{id: "compozy__session_wait", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__skill_list", risk: toolspkg.RiskRead,
@@ -1934,6 +2075,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: true, openWorld: false},
 		{id: "compozy__tool_artifact_read", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__tool_call", risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: "compozy__tool_info", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__tool_list", risk: toolspkg.RiskRead,
@@ -2324,48 +2466,80 @@ func assertSessionPromptMutationSchema(t *testing.T, descriptor toolspkg.Descrip
 	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
 }
 
-func assertSessionClarifyAnswerSchema(t *testing.T, descriptor toolspkg.Descriptor) {
+type clarifySchemaCase struct {
+	name, payload string
+	matchesKind   func(jsonschema.ErrorKind) bool
+}
+
+func assertClarifySchemaCases(t *testing.T, schema *jsonschema.Schema, cases []clarifySchemaCase) {
 	t.Helper()
-	compiled := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
-	for _, testCase := range []struct {
-		name    string
-		payload string
-		valid   bool
-	}{
-		{
-			name:    "Should accept one choice",
-			payload: `{"session_id":"sess-1","request_id":"clr-1","choice":1}`,
-			valid:   true,
-		},
-		{
-			name:    "Should accept one text answer",
-			payload: `{"session_id":"sess-1","request_id":"clr-1","text":"Use staging"}`,
-			valid:   true,
-		},
-		{
-			name:    "Should reject a missing answer",
-			payload: `{"session_id":"sess-1","request_id":"clr-1"}`,
-		},
-		{
-			name:    "Should reject choice and text together",
-			payload: `{"session_id":"sess-1","request_id":"clr-1","choice":1,"text":"Use staging"}`,
-		},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			instance, err := jsonschema.UnmarshalJSON(strings.NewReader(testCase.payload))
+			instance, err := jsonschema.UnmarshalJSON(strings.NewReader(tc.payload))
 			if err != nil {
-				t.Fatalf("%s payload parse error = %v", descriptor.ID, err)
+				t.Fatalf("parse clarification fixture: %v", err)
 			}
-			err = compiled.Validate(instance)
-			if testCase.valid && err != nil {
-				t.Fatalf("%s input schema rejected payload: %v", descriptor.ID, err)
+			err = schema.Validate(instance)
+			if tc.matchesKind == nil {
+				if err != nil {
+					t.Fatalf("schema rejected valid payload: %v", err)
+				}
+				return
 			}
-			if !testCase.valid && err == nil {
-				t.Fatalf("%s input schema accepted forbidden payload", descriptor.ID)
+			validationErr, ok := errors.AsType[*jsonschema.ValidationError](err)
+			if !ok || !validationErrorContainsKind(validationErr, tc.matchesKind) {
+				t.Fatalf("unexpected validation result for %s: %v", tc.payload, err)
 			}
 		})
 	}
+}
+
+func assertSessionClarifyAnswerSchema(t *testing.T, descriptor toolspkg.Descriptor) {
+	t.Helper()
+	compiled := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+	assertClarifySchemaCases(t, compiled, []clarifySchemaCase{
+		{"Should accept cancellation", `{"session_id":"s","request_id":"r","cancel":true}`, nil},
+		{
+			"Should accept ordered answers",
+			`{"session_id":"s","request_id":"r","answers":[{"choice_index":0},{"text":"second"}]}`,
+			nil,
+		},
+		{"Should accept a one-item form", `{"session_id":"s","request_id":"r","answers":[{"text":"x"}]}`, nil},
+		{
+			"Should reject cancellation with answers",
+			`{"session_id":"s","request_id":"r","cancel":true,"answers":[{"text":"x"}]}`,
+			validationErrorKindIsNot,
+		},
+		{
+			"Should reject ambiguous batch items",
+			`{"session_id":"s","request_id":"r","answers":[{"choice_index":0,"text":"x"}]}`,
+			validationErrorKindIsOneOf,
+		},
+		{
+			"Should reject empty batches",
+			`{"session_id":"s","request_id":"r","answers":[]}`,
+			validationErrorKindIsMinItems,
+		},
+		{
+			"Should reject false cancellation",
+			`{"session_id":"s","request_id":"r","cancel":false}`,
+			validationErrorKindIsConst,
+		},
+		{"Should accept one choice", `{"session_id":"sess-1","request_id":"clr-1","choice":1}`, nil},
+		{"Should accept one text answer", `{"session_id":"sess-1","request_id":"clr-1","text":"Use staging"}`, nil},
+		{"Should reject a missing answer", `{"session_id":"sess-1","request_id":"clr-1"}`, validationErrorKindIsNot},
+		{
+			"Should reject choice and text together",
+			`{"session_id":"sess-1","request_id":"clr-1","choice":1,"text":"Use staging"}`,
+			validationErrorKindIsNot,
+		},
+	})
+}
+
+func validationErrorKindIsConst(errorKind jsonschema.ErrorKind) bool {
+	_, ok := errorKind.(*jsonschemakind.Const)
+	return ok
 }
 
 func validationErrorContainsKind(
@@ -3498,6 +3672,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 		}
 		if want := []toolspkg.ToolID{
 			toolspkg.ToolIDToolArtifactRead,
+			toolspkg.ToolIDToolCall,
 			toolspkg.ToolIDToolInfo,
 			toolspkg.ToolIDToolList,
 			toolspkg.ToolIDToolSearch,
@@ -3541,12 +3716,18 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			t.Fatalf("Expand(sessions) error = %v", err)
 		}
 		if !slices.Contains(sessions, toolspkg.ToolIDSessionList) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionSearchAll) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionArchive) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionUnarchive) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionPin) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionUnpin) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionRename) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionReparent) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionCreate) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionPrompt) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionCheckpoints) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionCheckpointsRecover) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionRewindPreview) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionRewind) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionContinue) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionFork) ||
@@ -3567,6 +3748,11 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			!slices.Contains(sessions, toolspkg.ToolIDSessionClarifyAnswer) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionPromptCancel) {
 			t.Fatalf("sessions toolset expansion = %#v, want session read and mutation tools", sessions)
+		}
+
+		agents, err := catalog.Expand(toolspkg.ToolsetIDAgents, universe)
+		if err != nil || !slices.Contains(agents, toolspkg.ToolIDAgentInstanceUnarchive) {
+			t.Fatalf("agents expansion = %v, %v", agents, err)
 		}
 
 		authoredContext, err := catalog.Expand(toolspkg.ToolsetIDAuthoredContext, universe)
@@ -3591,9 +3777,19 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceSeen,
 			toolspkg.ToolIDAgentInstanceOccurrence,
 			toolspkg.ToolIDAgentInstancePause,
+			toolspkg.ToolIDAgentInstanceProposalDismiss,
+			toolspkg.ToolIDAgentInstanceProposalPick,
+			toolspkg.ToolIDAgentInstanceProposalSnooze,
+			toolspkg.ToolIDAgentInstanceProposalUnsnooze,
+			toolspkg.ToolIDAgentInstanceQuietCheckIns,
 			toolspkg.ToolIDAgentInstanceReports,
 			toolspkg.ToolIDAgentInstanceResume,
 			toolspkg.ToolIDAgentInstanceSkillAutoApprove,
+			toolspkg.ToolIDAgentInstanceUnarchive,
+			toolspkg.ToolIDCaseConclude,
+			toolspkg.ToolIDCaseEvents,
+			toolspkg.ToolIDCaseGet,
+			toolspkg.ToolIDCaseList,
 			toolspkg.ToolIDSessionHealth,
 		}; !slices.Equal(authoredContext, want) {
 			t.Fatalf("authored context expansion = %#v, want %#v", authoredContext, want)
@@ -3934,6 +4130,13 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__agent_memory_remove",
 			"compozy__agent_memory_replace",
 			"compozy__agent_skill_propose",
+			"compozy__browser_close",
+			"compozy__browser_control",
+			"compozy__browser_open",
+			"compozy__browser_reopen",
+			"compozy__browser_request_login",
+			"compozy__browser_save_screenshot",
+			"compozy__case_conclude",
 			"compozy__desktop_create",
 			"compozy__desktop_reorder",
 			"compozy__desktop_switch",
@@ -3961,9 +4164,12 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_input_promote",
 			"compozy__session_input_replace",
 			"compozy__session_inputs_clear",
+			"compozy__session_label_manage",
+			"compozy__session_labels_update",
 			"compozy__session_link",
 			"compozy__session_mark_seen",
 			"compozy__session_move",
+			"compozy__session_pin",
 			"compozy__session_prompt",
 			"compozy__session_prompt_cancel",
 			"compozy__session_rename",
@@ -3972,9 +4178,11 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_runtime_clear",
 			"compozy__session_runtime_set",
 			"compozy__session_side_open",
+			"compozy__session_side_promote",
 			"compozy__session_spawn",
 			"compozy__session_unarchive",
 			"compozy__session_unlink",
+			"compozy__session_unpin",
 			"compozy__session_worktree_bind",
 			"compozy__session_worktree_unbind",
 			"compozy__subagent_cancel",
@@ -3983,6 +4191,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__subagent_status",
 			"compozy__subagent_unarchive",
 			"compozy__terminal_request_input",
+			"compozy__tool_call", // Only the target can execute. Its own approval policy still applies.
 			"compozy__window_activate",
 			"compozy__window_float",
 			"compozy__window_focus",
@@ -4105,9 +4314,11 @@ func TestCheckInWritableInventory(t *testing.T) {
 			toolspkg.ToolIDMCPAllow:                           false,
 			toolspkg.ToolIDMCPImport:                          false,
 			"compozy__agent_create":                           false,
+			"compozy__case_conclude":                          false,
 			"compozy__agent_draft_instructions":               false,
 			"compozy__agent_heartbeat_wake":                   false,
 			"compozy__agent_instance_archive":                 false,
+			"compozy__agent_instance_unarchive":               false,
 			"compozy__agent_instance_check":                   false,
 			"compozy__agent_instance_skill_auto_approve":      false,
 			"compozy__agent_instance_checks":                  false,
@@ -4115,6 +4326,10 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__agent_instance_create":                  false,
 			"compozy__agent_instance_ensure_main":             false,
 			"compozy__agent_instance_mark_seen":               false,
+			"compozy__agent_instance_proposal_dismiss":        false,
+			"compozy__agent_instance_proposal_pick":           false,
+			"compozy__agent_instance_proposal_snooze":         false,
+			"compozy__agent_instance_proposal_unsnooze":       false,
 			"compozy__agent_instance_pause":                   false,
 			"compozy__agent_instance_resume":                  false,
 			"compozy__agent_memory_add":                       false,
@@ -4135,6 +4350,15 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__automation_triggers_disable":            false,
 			"compozy__automation_triggers_enable":             false,
 			"compozy__automation_triggers_update":             false,
+			"compozy__browser_act":                            false,
+			"compozy__browser_close":                          false,
+			"compozy__browser_reopen":                         false,
+			"compozy__browser_control":                        false,
+			"compozy__browser_evaluate":                       false,
+			"compozy__browser_navigate":                       false,
+			"compozy__browser_open":                           false,
+			"compozy__browser_request_login":                  false,
+			"compozy__browser_save_screenshot":                false,
 			"compozy__cmd_palette_invoke":                     false,
 			"compozy__computer_add":                           false,
 			"compozy__computer_remove":                        false,
@@ -4142,6 +4366,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__account_device_rename":                  false,
 			"compozy__computer_setup_answer":                  false,
 			"compozy__computer_setup_cancel":                  false,
+			"compozy__remote_push_test":                       false,
 			"compozy__config_set":                             false,
 			"compozy__config_unset":                           false,
 			"compozy__desktop_create":                         false,
@@ -4197,6 +4422,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__monitor_cancel":                         false,
 			"compozy__monitor_create":                         false,
 			"compozy__notify":                                 true,
+			"compozy__provider_adapter_manage":                false,
 			"compozy__provider_models_curate":                 false,
 			"compozy__provider_models_refresh":                false,
 			"compozy__provider_usage_refresh":                 false,
@@ -4205,6 +4431,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_clarify_answer":                 false,
 			"compozy__session_archive_stopped":                false,
 			"compozy__session_cleanup":                        false,
+			"compozy__session_checkpoints_recover":            false,
 			"compozy__session_compact":                        false,
 			"compozy__session_computer_move_cancel":           false,
 			"compozy__session_computer_move_confirm":          false,
@@ -4213,12 +4440,16 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_computer_move_start":            false,
 			"compozy__session_continue":                       false,
 			"compozy__session_create":                         false,
+			"compozy__session_label_manage":                   false,
+			"compozy__session_labels_update":                  false,
 			"compozy__session_folder_create":                  false,
 			"compozy__session_folder_delete":                  false,
 			"compozy__session_folder_rename":                  false,
 			"compozy__session_folder_reorder":                 false,
 			"compozy__session_fork":                           false,
 			"compozy__session_side_open":                      false,
+			"compozy__session_side_promote":                   false,
+			"compozy__session_side_delete":                    false,
 			"compozy__session_input_cancel":                   false,
 			"compozy__session_input_promote":                  false,
 			"compozy__session_input_replace":                  false,
@@ -4227,6 +4458,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_link":                           false,
 			"compozy__session_mark_seen":                      false,
 			"compozy__session_move":                           false,
+			"compozy__session_pin":                            false,
 			"compozy__session_move_to_profile":                false,
 			"compozy__session_processes_terminate":            false,
 			"compozy__session_prompt":                         false,
@@ -4243,6 +4475,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			toolspkg.ToolIDSessionToolGrantRevoke:             false,
 			"compozy__session_unarchive":                      false,
 			"compozy__session_unlink":                         false,
+			"compozy__session_unpin":                          false,
 			"compozy__session_worktree_bind":                  false,
 			"compozy__session_worktree_unbind":                false,
 			"compozy__subagent_cancel":                        false,
@@ -4260,6 +4493,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__terminal_write":                         false,
 			"compozy__tool_approvals_revoke":                  false,
 			"compozy__tool_approvals_set":                     false,
+			toolspkg.ToolIDToolCall:                           false, // The target determines whether a check-in can write.
 			"compozy__window_activate":                        false,
 			"compozy__window_close":                           false,
 			"compozy__window_float":                           false,
@@ -4413,6 +4647,35 @@ func TestNativeResultClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBrowserCatalog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should advertise all Browser tools and the list filters", func(t *testing.T) {
+		t.Parallel()
+		descriptors := browserDescriptors()
+		if len(descriptors) != 17 {
+			t.Fatalf("Browser tool count = %d, want 17", len(descriptors))
+		}
+		for _, d := range descriptors {
+			if d.ID != toolspkg.ToolIDBrowserList {
+				continue
+			}
+			var schema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			}
+			if err := json.Unmarshal(d.InputSchema, &schema); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"mine", "session_id", "creator_session_id", "group", "closed", "state"} {
+				if schema.Properties[name] == nil {
+					t.Fatalf("Missing browser_list filter %s", name)
+				}
+			}
+			return
+		}
+		t.Fatal("Missing browser_list")
+	})
 }
 
 // UT-015: the generated product catalog describes the live contracts.

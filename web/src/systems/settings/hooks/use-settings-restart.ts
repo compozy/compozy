@@ -25,7 +25,11 @@ function selectRestartReadiness(status: StatusPayload) {
   };
 }
 
-export function useSettingsRestart() {
+export interface UseSettingsRestartOptions {
+  pollIntervalMs?: number;
+}
+
+export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
   const queryClient = useQueryClient();
   const operationId = useSettingsRestartState(state => state.operationId);
   const operationStartedAt = useSettingsRestartState(state => state.operationStartedAt);
@@ -48,7 +52,9 @@ export function useSettingsRestart() {
     },
   });
 
-  const statusQuery = useQuery(settingsRestartStatusOptions(operationId));
+  const statusQuery = useQuery(
+    settingsRestartStatusOptions(operationId, true, options.pollIntervalMs)
+  );
   const daemonStatusQuery = useQuery({ ...statusOptions(), select: selectRestartReadiness });
   const applyRecordsQuery = useQuery(settingsApplyRecordsOptions({ limit: 1 }));
   // A temporary daemon outage keeps polling until the operation ends or becomes inaccessible.
@@ -75,6 +81,8 @@ export function useSettingsRestart() {
   useEffect(() => {
     if (operationId !== null && isTerminalRestartStatus(status)) {
       void invalidateSettingsApplyRecords(queryClient);
+      // The update status says whether the runtime still needs a restart.
+      void queryClient.invalidateQueries({ queryKey: settingsKeys.updateStatus() });
     }
   }, [operationId, status, queryClient]);
 
@@ -91,6 +99,8 @@ export function useSettingsRestart() {
     operationId: resolvedOperationId,
     status,
     activeSessionCount,
+    /** False until the runtime has reported its live sessions, so the count above can be a guess. */
+    isActiveSessionCountKnown: daemonStatusQuery.data !== undefined,
     failureReason,
     lastMutation,
     trigger: triggerMutation.mutate,

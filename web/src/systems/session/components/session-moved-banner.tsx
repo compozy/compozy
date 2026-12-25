@@ -1,6 +1,9 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, FolderGit2, GitFork } from "@compozy/ui/icons";
 
-import { Button } from "@compozy/ui";
+import { Alert, Button } from "@compozy/ui";
 
 import { ComputerStatusChip } from "@/systems/computers/components/computer-status-chip";
 import type { ComputerStatus } from "@/systems/computers/mocks/remote-computers-types";
@@ -33,14 +36,27 @@ export interface SessionMovedBannerProps {
   waiting?: boolean;
 }
 
-function headline(target: SessionMovedBannerProps["target"], waiting: boolean): string {
+function headline(
+  target: SessionMovedBannerProps["target"],
+  waiting: boolean,
+  locale: Locale
+): string {
   if (waiting) {
-    return `This session is moving to ${target.name}. Waiting for ${target.name} to start it.`;
+    return m.session_moves_this_session_is_moving_to_destination_waiting_for(
+      {
+        destination: target.name,
+        computer: target.name,
+      },
+      { locale }
+    );
   }
   if (target.status === "unlinked") {
-    return `This session moved to ${target.name}, which is no longer linked.`;
+    return m.session_moves_this_session_moved_to_name_which_is_no(
+      { name: target.name },
+      { locale }
+    );
   }
-  return `This session moved to ${target.name}.`;
+  return m.session_moves_this_session_moved_to_name({ name: target.name }, { locale });
 }
 
 /**
@@ -57,6 +73,8 @@ export function SessionMovedBanner({
   forkNote = null,
   waiting = false,
 }: SessionMovedBannerProps) {
+  const locale = useLocale();
+
   const offline = target.status === "offline";
   const canOpen = !waiting && target.status !== "unlinked" && onOpen !== undefined;
   const openName = target.openOn?.name ?? target.name;
@@ -65,9 +83,8 @@ export function SessionMovedBanner({
       className="mx-auto flex w-full max-w-3xl px-3 pt-2 pb-4 sm:px-6 sm:pb-5"
       data-state={waiting ? "waiting" : "moved"}
       data-testid="session-moved-banner"
-      role="status"
     >
-      <div className="flex min-w-0 flex-1 flex-col rounded-lg border border-line bg-surface-2">
+      <Alert className="flex flex-1 flex-col gap-0 border-line p-0" role="status" variant="neutral">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-3.5 py-3 sm:flex-nowrap sm:px-4 sm:py-3.5">
           <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5 sm:items-center sm:gap-3">
             <ArrowRight
@@ -75,19 +92,19 @@ export function SessionMovedBanner({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0"
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-small-body text-fg">{headline(target, waiting)}</span>
+              <span className="text-small-body text-fg">{headline(target, waiting, locale)}</span>
               {target.lastSeen ? (
                 <span
                   className="text-meta text-muted-foreground"
                   data-testid="session-moved-banner-last-seen"
                 >
-                  Last seen on {target.lastSeen.name}
+                  {m.session_moves_last_seen_on({}, { locale })} {target.lastSeen.name}
                 </span>
               ) : null}
               {offline && !waiting ? (
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground">
                   <span>
-                    {openName} is offline.
+                    {openName} {m.session_moves_is_offline({}, { locale })}
                     {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
                   </span>
                   <ComputerStatusChip status="offline" />
@@ -102,12 +119,12 @@ export function SessionMovedBanner({
             {onFork ? (
               <Button onClick={onFork} size="sm" type="button" variant="ghost">
                 <GitFork aria-hidden="true" data-icon="inline-start" />
-                Fork
+                {m.session_moves_fork({}, { locale })}
               </Button>
             ) : null}
             {canOpen ? (
               <Button disabled={offline} onClick={onOpen} size="sm" type="button">
-                Open on {openName}
+                {m.session_moves_open_on({}, { locale })} {openName}
               </Button>
             ) : null}
           </div>
@@ -123,7 +140,7 @@ export function SessionMovedBanner({
                 className="mt-0.5 size-4 shrink-0 text-subtle sm:mt-0"
               />
               <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
-                {sessionMovedWorktreeText(worktree.reason, sourceName)}
+                {sessionMovedWorktreeText(worktree.reason, sourceName, locale)}
               </span>
             </div>
             <Button
@@ -133,11 +150,11 @@ export function SessionMovedBanner({
               type="button"
               variant="secondary"
             >
-              Remove worktree
+              {m.session_moves_remove_worktree({}, { locale })}
             </Button>
           </div>
         ) : null}
-      </div>
+      </Alert>
     </div>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { StateGlyph, type StateGlyphState } from "./state-glyph";
-import { LANE_SPAN_SURFACE } from "./lane-chart-model";
+import { LANE_SPAN_SURFACE, type LaneChartAttributes } from "./lane-chart-model";
 import {
   formatLaneClock,
   laneAxisCssAt,
@@ -26,6 +28,12 @@ export interface LaneChartSpan {
   /** Shown inside the bar when it fits, and in the tooltip and detail always. */
   label?: string;
   note?: string;
+  /** The end is not known: the bar is a short stub with an open side and claims no length. */
+  endUnknown?: boolean;
+  /** Replaces the accessible name "{lane}: {label}". */
+  ariaLabel?: string;
+  /** Data attributes of the bar, for the keyboard handling of the caller. */
+  attributes?: LaneChartAttributes;
 }
 
 export interface LaneChartInspection {
@@ -34,6 +42,14 @@ export interface LaneChartInspection {
   label: string;
   detail: string;
 }
+
+const TONE_LABELS = {
+  done: m.ui_content_tone_done,
+  running: m.ui_content_tone_running,
+  waiting: m.ui_content_tone_waiting,
+  attention: m.ui_content_tone_attention,
+  failed: m.ui_content_tone_failed,
+} satisfies Record<LaneChartSpanTone, () => string>;
 
 const LANE_SPAN_INK: Record<LaneChartSpanTone, string> = {
   done: "text-fg-2",
@@ -45,6 +61,8 @@ const LANE_SPAN_INK: Record<LaneChartSpanTone, string> = {
 
 /** The narrowest open bar, so work that just started still shows its working glyph. */
 const OPEN_SPAN_MIN_PX = 18;
+/** A bar with an unknown end. A longer bar would claim a duration. */
+const UNKNOWN_SPAN_PX = 44;
 const LABEL_TRACK_PX = 225;
 const LABEL_CHAR_PX = 7.2;
 const LABEL_PAD_PX = 16;
@@ -95,6 +113,33 @@ export interface LaneChartSpanBarProps {
   totalBreaks: number;
   inspected: boolean;
   onInspect: (item: LaneChartInspection) => void;
+  /** The share of the lane height this bar takes, when bars overlap in time. */
+  slot?: { index: number; count: number };
+}
+
+/** CSS box of a bar: a stub that stays inside the track when the end is unknown. */
+function spanBox(
+  span: LaneChartSpan,
+  a: LaneAxisPoint,
+  b: LaneAxisPoint,
+  totalBreaks: number,
+  slot: { index: number; count: number } | undefined
+) {
+  const box = span.endUnknown
+    ? {
+        left: `min(${laneAxisCssAt(a, totalBreaks)}, calc(100% - ${UNKNOWN_SPAN_PX}px))`,
+        width: `${UNKNOWN_SPAN_PX}px`,
+      }
+    : barBox(span.open === true, a, b, totalBreaks);
+  if (!slot || slot.count < 2) return box;
+  // The 2rem track keeps its 4px top and 10px bottom margins, and grows with the text size.
+  const height = 18 / slot.count;
+  return {
+    ...box,
+    top: `${(4 + slot.index * height) / 16}rem`,
+    bottom: "auto",
+    height: `${Math.max(2, height - 1) / 16}rem`,
+  };
 }
 
 /** One span bar on a lane, with its tooltip and a click that opens the detail line. */
@@ -108,26 +153,35 @@ export function LaneChartSpanBar({
   totalBreaks,
   inspected,
   onInspect,
+  slot,
 }: LaneChartSpanBarProps) {
+  const locale = useLocale();
   const open = span.open === true;
-  const title = span.label ?? span.tone;
-  const timeRange = `${formatLaneClock(fromMs)} to ${open ? "now" : formatLaneClock(toMs)}`;
+  const title = span.label ?? TONE_LABELS[span.tone]({}, { locale });
+  const endTime = open ? m.ui_content_now_2({}, { locale }) : formatLaneClock(toMs, locale);
+  const timeRange = m.ui_content_time_range(
+    { fullFrom: formatLaneClock(fromMs, locale), fullTo: endTime },
+    { locale }
+  );
   const detail = span.note || title;
-  const box = barBox(open, a, b, totalBreaks);
+  const box = spanBox(span, a, b, totalBreaks, slot);
   const glyph = SPAN_GLYPH[span.tone];
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <button
-            aria-label={`${laneTitle}: ${title}`}
+            {...span.attributes}
+            aria-label={span.ariaLabel ?? `${laneTitle}: ${title}`}
             aria-pressed={inspected}
             className={cn(
               "absolute top-1 bottom-2.5 flex items-center overflow-hidden rounded-xs border px-1.5 text-micro font-medium outline-none focus-visible:shadow-focus-ring",
               LANE_SPAN_SURFACE[span.tone],
               LANE_SPAN_INK[span.tone],
+              span.endUnknown && "rounded-r-none border-r-0 border-dotted bg-transparent",
               inspected && "border-fg-strong shadow-focus-ring"
             )}
+            data-end-unknown={span.endUnknown ? "true" : undefined}
             data-open={open ? "true" : undefined}
             data-slot="lane-chart-span"
             data-tone={span.tone}
@@ -153,7 +207,7 @@ export function LaneChartSpanBar({
             still={glyph !== "running"}
           />
         ) : null}
-        {labelFits(span, a, b) ? (
+        {!span.endUnknown && !(slot && slot.count > 1) && labelFits(span, a, b) ? (
           <span className="min-w-0 truncate whitespace-nowrap">{span.label}</span>
         ) : null}
       </TooltipTrigger>

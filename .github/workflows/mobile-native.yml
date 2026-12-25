@@ -1,0 +1,160 @@
+name: Mobile native
+
+# Compiles the Swift and Kotlin code of the phone app. Expo Go does not contain this code, so no
+# other pull request check builds it. Each job runs the steps of an EAS build in the same order:
+# the gomobile bindings, prebuild, CocoaPods or Gradle, and the generated messages. No job signs,
+# and no job needs a secret. The EAS builds sign the app.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mobile-native.yml"
+      - "mobile/**"
+      - "sdk/mobilebridge/**"
+      - "internal/remoteclient/**"
+      - "internal/remoteproto/**"
+      # The config plugin copies these words into the native projects.
+      - "packages/i18n/messages/mobile_notifications/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.5"
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  bundle:
+    name: Mobile JavaScript bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      # Git ignores the generated messages, so this bundle fails when the hook does not make them.
+      - name: Run the EAS post-install hook
+        working-directory: mobile
+        run: bun run eas-build-post-install
+
+      - name: Bundle both platforms
+        working-directory: mobile
+        run: bunx --no-install expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/export"
+
+  android:
+    name: Mobile Android compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EAS_BUILD_PLATFORM: android
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Build and link the gomobile AAR
+        working-directory: mobile
+        run: bun run eas-build-pre-install
+
+      - name: Generate the Android project
+        working-directory: mobile
+        run: bunx --no-install expo prebuild --platform android --no-install
+
+      - name: Run the EAS post-install hook
+        working-directory: mobile
+        run: bun run eas-build-post-install
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # One ABI is enough to compile the Kotlin and C++ code.
+      - name: Compile the debug app
+        working-directory: mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon --continue -PreactNativeArchitectures=x86_64
+
+  ios:
+    name: Mobile iOS compile
+    # Expo SDK 58 needs Xcode 26.4 or later.
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      EAS_BUILD_PLATFORM: ios
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Build and link the gomobile framework
+        working-directory: mobile
+        run: bun run eas-build-pre-install
+
+      - name: Generate the iOS project
+        working-directory: mobile
+        run: bunx --no-install expo prebuild --platform ios --no-install
+
+      - name: Install the pods
+        working-directory: mobile/ios
+        run: pod install
+
+      - name: Run the EAS post-install hook
+        working-directory: mobile
+        run: bun run eas-build-post-install
+
+      - name: Compile the simulator app without a signature
+        working-directory: mobile/ios
+        run: |
+          workspace=$(ls -d *.xcworkspace)
+          set +e
+          xcodebuild build \
+            -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Debug \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/derived" -IDEBuildingContinueBuildingAfterErrors=YES \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          status=$?
+          set -e
+          if [[ $status -ne 0 ]]; then
+            echo "Compile errors:"
+            grep -E '(error|fatal error): ' "$RUNNER_TEMP/xcodebuild.log" | sort -u || true
+            tail -n 150 "$RUNNER_TEMP/xcodebuild.log"
+            exit "$status"
+          fi
+
+      - name: Check that the app contains the notification extension
+        run: |
+          find "$RUNNER_TEMP/derived/Build/Products" -path '*.app/PlugIns/CompozyNotifications.appex/CompozyNotifications' \
+            | tee "$RUNNER_TEMP/extension.txt"
+          test -s "$RUNNER_TEMP/extension.txt"
+
+      - name: Upload the build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobile-ios-xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7

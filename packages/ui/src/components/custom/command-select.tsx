@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
 
@@ -13,11 +15,24 @@ interface CommandSelectTriggerProps extends Omit<
   "children"
 > {
   children?: React.ReactNode;
+  /**
+   * Name of the field this trigger sets. The accessible name becomes this label and then the value
+   * on the trigger. An `aria-label` hides the value, so keep it for a name that already has it.
+   */
+  fieldLabel?: string;
   icon?: React.ReactNode;
   label?: React.ReactNode;
   placeholder?: React.ReactNode;
   selected?: boolean;
+  /** `quiet` has no field plate: for a picker inside a sentence, a composer or a chrome row. */
+  variant?: "outline" | "quiet";
 }
+
+const TRIGGER_VARIANT = {
+  outline:
+    "border-line bg-canvas hover:border-line-strong focus-visible:border-line-strong disabled:border-line-soft disabled:bg-sunken disabled:text-disabled disabled:**:text-disabled aria-invalid:border-destructive data-popup-open:border-line-strong",
+  quiet: "border-transparent bg-transparent disabled:opacity-50",
+};
 
 type CommandSelectShellProps = React.ComponentProps<typeof PopoverContent> & {
   commandProps?: React.ComponentProps<typeof Command>;
@@ -38,15 +53,24 @@ function CommandSelect(props: CommandSelectProps) {
 }
 
 function CommandSelectTrigger({
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   children,
   className,
+  fieldLabel,
   icon,
+  id,
   label,
   placeholder,
   selected,
   type = "button",
+  variant = "outline",
   ...props
 }: CommandSelectTriggerProps) {
+  const generatedId = React.useId();
+  const triggerId = id ?? generatedId;
+  const valueId = `${triggerId}-value`;
+  const fieldId = fieldLabel ? triggerId : ariaLabelledBy;
   const content = children ?? (
     <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
       {icon ? <span className="shrink-0 text-subtle">{icon}</span> : null}
@@ -58,15 +82,25 @@ function CommandSelectTrigger({
 
   return (
     <PopoverTrigger
+      aria-label={fieldLabel ?? ariaLabel}
+      aria-labelledby={fieldId ? `${fieldId} ${valueId}` : undefined}
       data-slot="command-select-trigger"
+      id={triggerId}
       type={type}
       className={cn(
-        "flex h-input w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-small-body text-fg transition-colors outline-none hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:border-line-strong focus-visible:shadow-focus-ring",
+        "flex h-input w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-small-body text-fg transition-colors outline-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:shadow-focus-ring",
+        TRIGGER_VARIANT[variant],
         className
       )}
       {...props}
     >
-      {content}
+      {fieldId ? (
+        <span className="contents" id={valueId}>
+          {content}
+        </span>
+      ) : (
+        content
+      )}
       <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-subtle" />
     </PopoverTrigger>
   );
@@ -77,11 +111,16 @@ function CommandSelectShell({
   className,
   commandProps,
   inputProps,
-  inputPlaceholder = "Search...",
+  inputPlaceholder: providedInputPlaceholder,
   align = "start",
   initialFocus,
   ...props
 }: CommandSelectShellProps) {
+  const locale = useLocale();
+  const inputPlaceholder =
+    providedInputPlaceholder === undefined
+      ? m.ui_controls_search({}, { locale })
+      : providedInputPlaceholder;
   // The search field owns focus on open so typing and arrow keys reach the list.
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const mergedInputRef = useMergedRefs(inputRef, inputProps?.ref);

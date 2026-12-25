@@ -1,0 +1,4 @@
+{
+    "title": "Revisão",
+    "pages": ["index", "approve", "list", "reject", "revert", "show"]
+}

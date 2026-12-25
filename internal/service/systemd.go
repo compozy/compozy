@@ -108,9 +108,9 @@ func (m *Manager) registrationLinux(ctx context.Context) (Registration, error) {
 	state, err := m.systemctl(ctx, "show", "--property=UnitFileState", "--value", unitName)
 	switch strings.TrimSpace(state) {
 	case "enabled", "enabled-runtime":
-		return Registration{Enabled: true, UsesBinary: usesBinary}, err
+		return Registration{OwnsHome: true, Enabled: true, UsesBinary: usesBinary}, err
 	default:
-		return Registration{}, err
+		return Registration{OwnsHome: true}, err
 	}
 }
 

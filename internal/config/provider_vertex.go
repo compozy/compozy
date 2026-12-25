@@ -17,10 +17,10 @@ const (
 )
 
 const (
-	vertexCredentialsSlotName  = "vertex_credentials_file"
-	vertexCredentialsTargetEnv = "GOOGLE_APPLICATION_CREDENTIALS"
-	vertexAPIKeySlotName       = "vertex_api_key"
-	vertexAPIKeyTargetEnv      = "GOOGLE_API_KEY"
+	vertexADCSlot       = "vertex_credentials_file"
+	vertexADCTarget     = "GOOGLE_APPLICATION_CREDENTIALS"
+	vertexExpressSlot   = "vertex_api_key"
+	vertexExpressTarget = "GOOGLE_API_KEY"
 )
 
 // ProviderVertexConfig configures Google Vertex AI as the backend for a native
@@ -145,8 +145,8 @@ func (c *ProviderVertexConfig) CredentialSlot() (ProviderCredentialSlot, bool) {
 			return ProviderCredentialSlot{}, false
 		}
 		return ProviderCredentialSlot{
-			Name:      vertexAPIKeySlotName,
-			TargetEnv: vertexAPIKeyTargetEnv,
+			Name:      vertexExpressSlot,
+			TargetEnv: vertexExpressTarget,
 			SecretRef: ref,
 			Kind:      providerAPIKeyCredential,
 			Required:  true,
@@ -157,8 +157,8 @@ func (c *ProviderVertexConfig) CredentialSlot() (ProviderCredentialSlot, bool) {
 			return ProviderCredentialSlot{}, false
 		}
 		return ProviderCredentialSlot{
-			Name:      vertexCredentialsSlotName,
-			TargetEnv: vertexCredentialsTargetEnv,
+			Name:      vertexADCSlot,
+			TargetEnv: vertexADCTarget,
 			SecretRef: ref,
 			Kind:      "credentials_file",
 			Required:  true,
@@ -262,6 +262,10 @@ func validateProviderVertex(name string, provider ProviderConfig) error {
 	if family != providerClaudeKey && family != providerGeminiKey {
 		return fmt.Errorf("%s is supported only for claude and gemini providers", basePath)
 	}
+	return validateVertexAuthentication(vertex, family, basePath)
+}
+
+func validateVertexAuthentication(vertex *ProviderVertexConfig, family, basePath string) error {
 	switch vertex.EffectiveAuth() {
 	case ProviderVertexAuthADC:
 		if strings.TrimSpace(vertex.APIKeyRef) != "" {
@@ -369,7 +373,7 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 		return err
 	}
 	if err := provider.ValidateVertexCommand(name, provider.Models.Discovery.Command); err != nil {
-		return fmt.Errorf("Vertex discovery: %w", err)
+		return fmt.Errorf("vertex discovery: %w", err)
 	}
 
 	for key := range provider.SessionEnv {
@@ -398,8 +402,8 @@ func vertexReservedEnvironment(key string) bool {
 }
 
 // ValidateVertexCommand checks effective launch commands, including hook replacements.
-func (provider ProviderConfig) ValidateVertexCommand(name, command string) error {
-	if !provider.VertexEnabled() {
+func (p ProviderConfig) ValidateVertexCommand(name, command string) error {
+	if !p.VertexEnabled() {
 		return nil
 	}
 	if strings.TrimSpace(command) != "" {
@@ -410,7 +414,7 @@ func (provider ProviderConfig) ValidateVertexCommand(name, command string) error
 		for _, assignment := range parsed.Environment {
 			key, _, _ := strings.Cut(assignment, "=")
 			upper := strings.ToUpper(key)
-			isolatedSelector := provider.EffectiveHomePolicy() == ProviderHomePolicyIsolated && VertexADCSelector(key)
+			isolatedSelector := p.EffectiveHomePolicy() == ProviderHomePolicyIsolated && VertexADCSelector(key)
 			if vertexReservedEnvironment(upper) || upper == "GEMINI_CLI_HOME" || upper == "GEMINI_MODEL" ||
 				isolatedSelector {
 				return fmt.Errorf("providers.%s.command assignment %s conflicts with Vertex routing", name, key)

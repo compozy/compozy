@@ -1,5 +1,7 @@
 package hooks
 
+import "strings"
+
 // WindowManagerChanges identifies entities changed by one committed command.
 type WindowManagerChanges struct {
 	TabIDs         []string `json:"tab_ids,omitempty"`
@@ -23,6 +25,7 @@ type WindowManagerActor struct {
 // WindowManagerPayload observes one durable topology mutation.
 type WindowManagerPayload struct {
 	PayloadBase
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -30,6 +33,9 @@ type WindowManagerPayload struct {
 	Actor       WindowManagerActor   `json:"actor"`
 	Origin      string               `json:"origin,omitempty"`
 }
+
+// HookProfileID returns the owner of the desktops used to isolate profile-scoped declarations.
+func (p WindowManagerPayload) HookProfileID() string { return strings.TrimSpace(p.ProfileID) }
 
 // WindowManagerLayoutAppliedPayload observes a committed layout application.
 type WindowManagerLayoutAppliedPayload = WindowManagerPayload

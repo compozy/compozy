@@ -220,6 +220,25 @@ describe("runtime helpers", () => {
     ).toContain("[model_catalog.sources.models_dev]\nenabled = false\n");
   });
 
+  it("Should point the daemon at the provisioned Chromium when a scenario loads real pages", () => {
+    expect(
+      renderRuntimeConfig({
+        chromium: { executablePath: "/cache/chrome-headless-shell", sandbox: false },
+        host: "127.0.0.1",
+        port: 4321,
+        socketPath: "/tmp/compozy.sock",
+      })
+    ).toContain('[browser]\nexecutable_path = "/cache/chrome-headless-shell"\nsandbox = false\n');
+    expect(
+      renderRuntimeConfig({
+        chromium: { sandbox: false },
+        host: "127.0.0.1",
+        port: 4321,
+        socketPath: "/tmp/compozy.sock",
+      })
+    ).toContain("[browser]\nsandbox = false\n");
+  });
+
   it("Should pin a POSIX default shell so specs never inherit the host account's shell", () => {
     expect(hermeticTerminalShell({ SHELL: "/bin/zsh" }, "darwin")).toBe("/bin/zsh");
     expect(hermeticTerminalShell({}, "linux")).toBe("/bin/sh");

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/resources"
 )
@@ -208,12 +209,15 @@ func validateSkillResourceProvenance(provenance *Provenance) error {
 
 func normalizeMCPServerDecl(decl MCPServerDecl) MCPServerDecl {
 	normalized := MCPServerDecl{
-		Disabled:  decl.Disabled,
-		Name:      strings.TrimSpace(decl.Name),
-		Command:   strings.TrimSpace(decl.Command),
-		Args:      append([]string(nil), decl.Args...),
-		Env:       cloneStringMap(decl.Env),
-		SecretEnv: cloneStringMap(decl.SecretEnv),
+		Disabled:    decl.Disabled,
+		Name:        strings.TrimSpace(decl.Name),
+		Command:     strings.TrimSpace(decl.Command),
+		Args:        append([]string(nil), decl.Args...),
+		Env:         cloneStringMap(decl.Env),
+		SecretEnv:   cloneStringMap(decl.SecretEnv),
+		CWD:         strings.TrimSpace(decl.CWD),
+		HomePolicy:  compozyconfig.MCPHomePolicy(strings.TrimSpace(string(decl.HomePolicy))),
+		ToolTimeout: strings.TrimSpace(decl.ToolTimeout),
 	}
 	for idx := range normalized.Args {
 		normalized.Args[idx] = strings.TrimSpace(normalized.Args[idx])

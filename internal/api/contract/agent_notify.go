@@ -3,8 +3,9 @@ package contract
 import "time"
 
 type AgentNotifyRequest struct {
-	Title string `json:"title"`
-	Body  string `json:"body,omitempty"`
+	Title           string `json:"title"`
+	Body            string `json:"body,omitempty"`
+	TargetSessionID string `json:"target_session_id,omitempty"`
 }
 
 type AgentNotifyResponse struct {

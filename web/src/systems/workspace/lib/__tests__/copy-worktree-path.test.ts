@@ -53,7 +53,10 @@ describe("copyWorktreePath", () => {
 
     copyWorktreePath("/workspace/feature");
 
-    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith("Could not copy the path");
+    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
+      "Could not copy the path",
+      expect.anything()
+    );
   });
 
   it("Should report an asynchronous clipboard rejection", async () => {
@@ -63,7 +66,10 @@ describe("copyWorktreePath", () => {
     toastMocks.error.mockImplementationOnce(() => failed.resolve());
     copyWorktreePath("/workspace/feature");
     await failed.promise;
-    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith("Could not copy the path");
+    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
+      "Could not copy the path",
+      expect.anything()
+    );
   });
 
   it("Should report a synchronous clipboard failure", () => {
@@ -73,6 +79,9 @@ describe("copyWorktreePath", () => {
 
     copyWorktreePath("/workspace/feature");
 
-    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith("Could not copy the path");
+    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
+      "Could not copy the path",
+      expect.anything()
+    );
   });
 });

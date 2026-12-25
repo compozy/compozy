@@ -134,7 +134,7 @@ func (h *relaunchHelper) run(ctx context.Context) error {
 		binary:  binary,
 		args:    []string{harnessSummaryDefaultAgentName, "start", "--foreground"},
 		sandbox: withRestartOperationEnv(h.cfg.Sandbox, operation.OperationID),
-		logPath: h.cfg.HomePaths.LogFile,
+		logPath: h.cfg.HomePaths.DaemonStdioLogFile,
 	})
 	if err != nil {
 		return h.fail(

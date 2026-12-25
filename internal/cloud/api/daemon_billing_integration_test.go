@@ -34,6 +34,7 @@ import (
 )
 
 func TestDaemonBilling(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	for _, tc := range []struct {
@@ -44,6 +45,7 @@ func TestDaemonBilling(t *testing.T) {
 		{"Should cancel Pro without refund outside the window (IT-111)", "none", 20 * 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Safety Invariants 4 and 35. Stripe cancellation must succeed before any later deletion step.
 			resend := remotetest.StartResend(t)
 			f, stripe := newBillingFixture(t, func(cfg *cloud.Config) { cfg.Email = resend.Client })
@@ -134,6 +136,7 @@ func TestDaemonBilling(t *testing.T) {
 	t.Run(
 		"Should receive checkout completion over the account stream with hosting disabled (IT-064)",
 		func(t *testing.T) {
+			t.Parallel()
 			f, stripe := newBillingFixture(t, nil)
 			d, _ := startDaemonAccountFixture(t, f, filepath.Join(root, "ctrl"))
 			const email = "stream-checkout@example.test"
@@ -169,6 +172,7 @@ func TestDaemonBilling(t *testing.T) {
 	t.Run(
 		"Should fence hosted access and reconnect the same computers on renewal (IT-062, IT-063, IT-082)",
 		func(t *testing.T) {
+			t.Parallel()
 			// Safety Invariants 4, 6, 8 and 15. Existing leases, a retained hostname and the controller observe the change.
 			f, stripe, fake, owner, sub := hostedBillingFixture(t)
 			hostHome := filepath.Join(root, "hosted")
@@ -250,6 +254,7 @@ func TestDaemonBilling(t *testing.T) {
 	t.Run(
 		"Should retain the plan-required hosted shell across a restart until the seven-day deletion (IT-074)",
 		func(t *testing.T) {
+			t.Parallel()
 			// Safety Invariants 4, 9 and 15. The retained generation serves only status and the SPA until it expires.
 			f, stripe, fake, _, sub := hostedBillingFixture(t)
 			home := filepath.Join(root, "lapse")
@@ -330,7 +335,7 @@ func assertDeletedTunnelRefused(t *testing.T, f authFixture, ring *daemonAccount
 	if err != nil || len(seed) != ed25519.SeedSize {
 		t.Fatal("missing fixture computer signing key")
 	}
-	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
+	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now), cloudclient.WithBaseURL(f.replica.Server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}

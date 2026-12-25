@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_subagents";
 // Facts a roster row shows beyond its status: who runs it and what it is doing now.
 
 import {
@@ -44,17 +46,29 @@ export function subagentRuntimeWords(
   return { modelLabel, kind, label: [provider, modelLabel, kind].filter(Boolean).join(" · ") };
 }
 
-const TOKEN_FORMAT = new Intl.NumberFormat("en", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+const TOKEN_FORMAT = {
+  en: new Intl.NumberFormat("en", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }),
+  "pt-BR": new Intl.NumberFormat("pt-BR", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }),
+};
 
-export function subagentTokenLabel(tokens: number): string {
-  return TOKEN_FORMAT.format(tokens).toLowerCase();
+export function subagentTokenLabel(tokens: number, locale: Locale = getLocale()): string {
+  return TOKEN_FORMAT[locale].format(tokens).toLowerCase();
 }
 
-export function subagentFinishedLabel(counts: SubagentCounts): string {
-  return `${counts.total - counts.live} of ${counts.total} finished`;
+export function subagentFinishedLabel(counts: SubagentCounts, locale: Locale): string {
+  return m.session_subagents_live_of_total_finished(
+    {
+      live: counts.total - counts.live,
+      total: counts.total,
+    },
+    { locale }
+  );
 }
 
 export interface SubagentLiveLine {
@@ -67,9 +81,10 @@ export interface SubagentLiveLine {
 /** The row's third line: the failure, or what a live subagent is doing right now. */
 export function subagentLiveLine(
   subagent: SubagentView,
-  options: { stale?: boolean } = {}
+  options: { stale?: boolean } = {},
+  locale: Locale = getLocale()
 ): SubagentLiveLine | null {
-  const display = subagentDisplay(subagent, options);
+  const display = subagentDisplay(subagent, options, locale);
   if (display.tone === "destructive") {
     const text = firstLine(subagent.error) || firstLine(subagent.result_preview);
     return text ? { verb: "", text, tone: "destructive" } : null;
@@ -90,9 +105,10 @@ export function subagentLiveLine(
 export function subagentRosterViewWith(
   subagents: readonly SubagentView[],
   view: SubagentRosterView,
-  id: string | null
+  id: string | null,
+  locale: Locale
 ): SubagentRosterView {
-  const groups = subagentRosterGroups(subagents);
+  const groups = subagentRosterGroups(subagents, locale);
   const pinned = [...groups.failed, ...groups.live];
   const ordered = [...pinned, ...groups.previous];
   const index = ordered.findIndex(subagent => subagent.id === id);

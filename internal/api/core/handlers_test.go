@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,6 +40,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/sessionprocess"
@@ -53,6 +56,8 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
 
@@ -204,10 +209,11 @@ func TestBaseHandlersSessionCommandsUseWorkspaceFenceAndUnifiedCatalog(t *testin
 		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("json.Unmarshal(commands) error = %v", err)
 		}
-		if payload.Revision != catalog.Revision || len(payload.Commands) != 5 ||
-			payload.Commands[2].CanonicalToken != "/worktree" || payload.Commands[2].Available ||
-			payload.Commands[2].UnavailableReason != "Wait for the current turn to finish." ||
-			payload.Commands[4].CanonicalToken != "/review" || payload.Commands[4].Source.Key != "" {
+		if payload.Revision != catalog.Revision || len(payload.Commands) != 6 ||
+			payload.Commands[0].ID != "builtin:btw" || payload.Commands[0].CanonicalToken != "/btw" ||
+			payload.Commands[3].CanonicalToken != "/worktree" || payload.Commands[3].Available ||
+			payload.Commands[3].UnavailableReason != "Wait for the current turn to finish." ||
+			payload.Commands[5].CanonicalToken != "/review" || payload.Commands[5].Source.Key != "" {
 			t.Fatalf("commands payload = %#v, want unified path-free catalog", payload)
 		}
 
@@ -227,29 +233,33 @@ func TestBaseHandlersSessionCommandsUseWorkspaceFenceAndUnifiedCatalog(t *testin
 	})
 }
 
-// treeProcessService records which sessions a process policy reached.
+// treeProcessService records the sessions that each process policy operation reached.
 type treeProcessService struct {
 	core.SessionProcessService
-	fail       map[string]bool
-	terminated []string
+	operations [][]string
+	misscoped  []string
 }
 
 func (s *treeProcessService) Refresh(context.Context) (sessionprocess.Snapshot, error) {
 	return sessionprocess.Snapshot{Supported: true}, nil
 }
 
-func (s *treeProcessService) Terminate(
+func (s *treeProcessService) TerminateSessions(
 	_ context.Context,
-	id string,
-	_ []sessionprocess.Identity,
-	_ sessionprocess.Scope,
-	_ func(sessionprocess.Owner) bool,
+	ids []string,
+	allowed func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
-	s.terminated = append(s.terminated, id)
-	if s.fail[id] {
-		return nil, errors.New("terminate failed")
+	s.operations = append(s.operations, slices.Clone(ids))
+	for _, id := range ids {
+		if !allowed(
+			sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-workspace"},
+		) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: "foreign", WorkspaceID: "ws-workspace"}) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "foreign"}) {
+			s.misscoped = append(s.misscoped, id)
+		}
 	}
-	return nil, nil
+	return nil, errors.New("terminate failed")
 }
 
 // treeSessionManager adds the tree operations to the session stub.
@@ -416,7 +426,7 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		}
 	})
 
-	t.Run("Should attempt process cleanup for every member after one fails", func(t *testing.T) {
+	t.Run("Should clean up the processes of every member in one operation and report its failure", func(t *testing.T) {
 		t.Parallel()
 		root := &session.Info{ID: "sess-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-workspace"}
 		fixture := treeFixture(t, &treeSessionManager{
@@ -430,9 +440,7 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 				return []*session.Info{child}, nil
 			},
 		})
-		processes := &treeProcessService{
-			fail: map[string]bool{"sess-a": true, "sess-child": true, "sess-grandchild": true},
-		}
+		processes := &treeProcessService{}
 		fixture.Handlers.SessionProcesses = processes
 		archive := performRequest(
 			t, fixture.Engine, http.MethodPost,
@@ -441,10 +449,9 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		if archive.Code != http.StatusInternalServerError {
 			t.Fatalf("archive status = %d body = %s", archive.Code, archive.Body.String())
 		}
-		if !slices.Equal(processes.terminated, []string{"sess-a", "sess-child"}) {
-			t.Fatalf("archive terminated = %v, want every member", processes.terminated)
+		if len(processes.operations) != 1 || !slices.Equal(processes.operations[0], []string{"sess-a", "sess-child"}) {
+			t.Fatalf("archive operations = %v, want one for every member", processes.operations)
 		}
-		processes.terminated = nil
 		remove := performRequest(
 			t, fixture.Engine, http.MethodDelete,
 			"/workspaces/ws-workspace/sessions/sess-a?with_children=true&processes=terminate", nil,
@@ -452,8 +459,12 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		if remove.Code != http.StatusInternalServerError {
 			t.Fatalf("delete status = %d body = %s", remove.Code, remove.Body.String())
 		}
-		if !slices.Equal(processes.terminated, []string{"sess-grandchild", "sess-child"}) {
-			t.Fatalf("delete terminated = %v, want every deleted member", processes.terminated)
+		if len(processes.operations) != 2 ||
+			!slices.Equal(processes.operations[1], []string{"sess-grandchild", "sess-child"}) {
+			t.Fatalf("delete operations = %v, want one more for every deleted member", processes.operations)
+		}
+		if len(processes.misscoped) != 0 {
+			t.Fatalf("members outside their profile and workspace scope = %v", processes.misscoped)
 		}
 	})
 
@@ -1338,6 +1349,11 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 				refused.Body.String(),
 			)
 		}
+		main := performRequest(t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/later",
+			[]byte(`{"reason":"instance"}`))
+		if main.Code != http.StatusConflict || !strings.Contains(main.Body.String(), "session_later_instance_main") {
+			t.Fatalf("Later(main) = %d %s", main.Code, main.Body.String())
+		}
 		for _, body := range [][]byte{nil, []byte(`{"with_children":true}`)} {
 			back := performRequest(
 				t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/resume-later", body,
@@ -1351,12 +1367,12 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("Should pin and unpin a session and refuse rows the list never shows alone", func(t *testing.T) {
+	t.Run("Should pin and unpin a main and identify its successor after rotation", func(t *testing.T) {
 		previous := fixture.Handlers.Sessions
 		fixture.Handlers.Sessions = &laterHandlerSessionManager{StubSessionManager: *manager, now: now}
 		defer func() { fixture.Handlers.Sessions = previous }()
 		pinned := performRequest(
-			t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/pin", nil,
+			t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-main/pin", nil,
 		)
 		var body contract.SessionResponse
 		if pinned.Code != http.StatusOK || json.Unmarshal(pinned.Body.Bytes(), &body) != nil ||
@@ -1364,20 +1380,28 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			t.Fatalf("pin = %d %s, want 200 with pinned_at", pinned.Code, pinned.Body.String())
 		}
 		unpinned := performRequest(
-			t, fixture.Engine, http.MethodDelete, "/workspaces/ws-workspace/sessions/sess-a/pin", nil,
+			t, fixture.Engine, http.MethodDelete, "/workspaces/ws-workspace/sessions/sess-main/pin", nil,
 		)
 		if unpinned.Code != http.StatusOK || strings.Contains(unpinned.Body.String(), `"pinned_at"`) {
 			t.Fatalf("unpin = %d %s, want 200 without pinned_at", unpinned.Code, unpinned.Body.String())
 		}
-		for id, code := range map[string]string{
-			"sess-child": "subagent_pin_follows_parent",
-			"sess-main":  "session_pin_instance_main",
-		} {
-			refused := performRequest(
-				t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/"+id+"/pin", nil,
-			)
-			if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), code) {
-				t.Fatalf("pin(%s) = %d %s, want 409 %s", id, refused.Code, refused.Body.String(), code)
+		child := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/workspaces/ws-workspace/sessions/sess-child/pin",
+			nil,
+		)
+		if child.Code != http.StatusConflict || !strings.Contains(child.Body.String(), "subagent_pin_follows_parent") {
+			t.Fatalf("pin(child) = %d %s", child.Code, child.Body.String())
+		}
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			stale := performRequest(t, fixture.Engine, method, "/workspaces/ws-workspace/sessions/sess-old/pin", nil)
+			var payload contract.ErrorPayload
+			decodeJSON(t, stale.Body.Bytes(), &payload)
+			if stale.Code != http.StatusConflict || payload.Code != "session_superseded" ||
+				payload.Details["current_main_session_id"] != "sess-main" {
+				t.Fatalf("%s stale pin = %d %s", method, stale.Code, stale.Body.String())
 			}
 		}
 	})
@@ -1790,6 +1814,135 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 	})
 }
 
+// Invariant: a phone gets no bytes of inline tool images on any session read, and every other
+// caller still gets them from the same shared entries and events.
+func TestBaseHandlersSessionReadsOmitToolImagesForPhones(t *testing.T) {
+	t.Parallel()
+
+	const (
+		imageBytes = "c2NyZWVuc2hvdC1ieXRlcw=="
+		keptBlock  = `"media_type":"image/png"`
+		rawOutput  = `[{"type":"text","text":"captured"},{"type":"image","source":` +
+			`{"type":"base64","media_type":"image/png","data":"` + imageBytes + `"}}]`
+	)
+	entries := []transcript.Entry{{
+		StartSequence: 4,
+		Sequence:      6,
+		Message: transcript.UIMessage{
+			ID:   "turn-1",
+			Role: transcript.UIRoleAssistant,
+			Parts: []transcript.UIMessagePart{{
+				Type:       "tool-Read",
+				ToolCallID: "call-1",
+				State:      "output-available",
+				Output:     json.RawMessage(`{"type":"tool_result","raw":{"raw_output":` + rawOutput + `}}`),
+			}},
+		},
+	}}
+	events := []store.SessionEvent{{
+		ID: "ev-6", SessionID: "sess-a", Sequence: 6, TurnID: "turn-1", Type: acp.EventTypeToolResult,
+		Content: `{"schema":"` + transcript.CanonicalSchema + `","type":"tool_result","tool_call_id":"call-1",` +
+			`"tool_name":"Read","tool_result":{"raw_output":` + rawOutput + `}}`,
+	}}
+	manager := &testutil.StubSessionManager{
+		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			info := testutil.NewSessionInfo(id)
+			info.State, info.TranscriptEpoch = session.StateStopped, 2
+			return info, nil
+		},
+		EventsFn: func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error) {
+			return events, nil
+		},
+		HistoryFn: func(context.Context, string, store.EventQuery) ([]store.TurnHistory, error) {
+			return []store.TurnHistory{{TurnID: "turn-1", Events: events}}, nil
+		},
+		TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+			return transcript.Page{Entries: entries, Generation: 4, MaxSequence: 6}, nil
+		},
+		TranscriptChangesFn: func(context.Context, string, transcript.ChangeQuery) (transcript.ChangePage, error) {
+			return transcript.ChangePage{Entries: entries, Generation: 4, MaxSequence: 6, NextAfter: 6}, nil
+		},
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+
+	for _, tc := range []struct{ name, path, frame string }{
+		{"Should filter the transcript page", "transcript?limit=20", `"entries":[`},
+		{"Should filter the turn history", "history?limit=20", `"history":[`},
+		{"Should filter the snapshot frame", "stream?limit=20", "event: transcript_snapshot"},
+		{
+			"Should filter the delta frame",
+			"stream?limit=20&after_sequence=3&epoch=2&generation=4",
+			"event: transcript_delta",
+		},
+		{"Should filter the raw frames", "stream?frames=raw&limit=20", "event: tool_result"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			read := func(ctx context.Context) string {
+				t.Helper()
+				reply := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(reply, httptest.NewRequestWithContext(
+					ctx, http.MethodGet, "/workspaces/ws-workspace/sessions/sess-a/"+tc.path, http.NoBody,
+				))
+				body := reply.Body.String()
+				if reply.Code != http.StatusOK || !strings.Contains(body, tc.frame) {
+					t.Fatalf("GET %s = %d %s, want %s", tc.path, reply.Code, body, tc.frame)
+				}
+				return body
+			}
+			local := read(t.Context())
+			if !strings.Contains(local, imageBytes) {
+				t.Fatalf("local read lost the image bytes: %s", local)
+			}
+			filtered := read(phone)
+			if strings.Contains(filtered, imageBytes) {
+				t.Fatalf("phone read holds the image bytes: %s", filtered)
+			}
+			for _, kept := range []string{keptBlock, `"type":"image"`, "captured"} {
+				if !strings.Contains(filtered, kept) {
+					t.Fatalf("phone read lost %s: %s", kept, filtered)
+				}
+			}
+			if after := read(desktop); after != local {
+				t.Fatalf("desktop read after the phone read = %s, want %s", after, local)
+			}
+			if !strings.HasPrefix(tc.path, "transcript") && !strings.HasPrefix(tc.path, "stream?limit") {
+				return
+			}
+			// A caller that asks for references gets one address for each image, on a phone too.
+			reference := fmt.Sprintf(`"tool_images":[{"mime":"image/png","digest":"%x","bytes":16}]`,
+				sha256.Sum256([]byte("screenshot-bytes")))
+			tc.path += "&tool_images=reference"
+			for _, ctx := range []context.Context{t.Context(), phone} {
+				body := read(ctx)
+				if strings.Contains(body, imageBytes) || !strings.Contains(body, reference) ||
+					!strings.Contains(body, "captured") {
+					t.Fatalf("referenced read = %s, want %s and no image bytes", body, reference)
+				}
+			}
+		})
+	}
+
+	for _, path := range []string{
+		"transcript?tool_images=other",
+		"stream?tool_images=other",
+		"stream?frames=raw&limit=20&tool_images=reference",
+	} {
+		t.Run("Should refuse "+path, func(t *testing.T) {
+			t.Parallel()
+			reply := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(reply, httptest.NewRequestWithContext(
+				t.Context(), http.MethodGet, "/workspaces/ws-workspace/sessions/sess-a/"+path, http.NoBody,
+			))
+			if reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), "tool_images") {
+				t.Fatalf("GET %s = %d %s, want 400 for tool_images", path, reply.Code, reply.Body)
+			}
+		})
+	}
+}
+
 // The routed session's profile is authoritative on every workspace session route (#1193).
 func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 	t.Parallel()
@@ -2021,6 +2174,124 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 			"session not found",
 		)
 	})
+
+	t.Run("Should keep the management of a phone inside the default profile", func(t *testing.T) {
+		t.Parallel()
+		fixture, writes := newFixture(t)
+		fixture.Engine.PUT(
+			"/api/workspaces/:workspace_id/sessions/:session_id/runtime",
+			fixture.Handlers.SetSessionRuntime,
+		)
+		const managed = "/api" + route + "/runtime"
+		passedFence(t, "desktop", serve(t, fixture, http.MethodPut, managed, false), http.StatusOK)
+		if len(*writes) != 1 {
+			t.Fatalf("desktop runtime writes = %+v, want one", *writes)
+		}
+		request := httptest.NewRequestWithContext(
+			testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions), http.MethodPut, managed,
+			strings.NewReader(`{"runtime":{"provider":"codex"},"expected_revision":0}`),
+		)
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, request)
+		assertAPIErrorResponse(t, response, http.StatusNotFound, fenced)
+	})
+}
+
+// A phone never sees the ACP options of a session, so its runtime change must not replace them.
+func TestPhoneRuntimeSelectionIsRestricted(t *testing.T) {
+	t.Parallel()
+	const route = "/workspaces/ws-workspace/sessions/sess-a/runtime"
+	for _, tc := range []struct {
+		name, method, path, body string
+		phone                    bool
+		restrictedErr            error
+		wantStatus               int
+		wantCode, wantCall       string
+	}{
+		{
+			name: "Should select a runtime for a phone with the restricted rule", method: http.MethodPut, path: route,
+			body: `{"runtime":{"provider":"codex"},"expected_revision":3}`, phone: true,
+			wantStatus: http.StatusOK, wantCall: "restricted set codex 3",
+		},
+		{
+			name: "Should clear a runtime for a phone with the restricted rule", method: http.MethodDelete,
+			path: route + "?expected_revision=3", phone: true,
+			wantStatus: http.StatusOK, wantCall: "restricted clear 3",
+		},
+		{
+			name: "Should name the refusal of a change that widens permissions", method: http.MethodPut, path: route,
+			body: `{"runtime":{"provider":"codex"},"expected_revision":3}`, phone: true,
+			restrictedErr: session.ErrRuntimeSelectionWidensPermissions,
+			wantStatus:    http.StatusForbidden, wantCode: "runtime_change_widens_permissions",
+			wantCall: "restricted set codex 3",
+		},
+		{
+			name: "Should replace the runtime for a desktop caller", method: http.MethodPut, path: route,
+			body: `{"runtime":{"provider":"codex"},"expected_revision":3}`,
+			// The desktop path must not reach the restricted rule.
+			restrictedErr: session.ErrRuntimeSelectionWidensPermissions,
+			wantStatus:    http.StatusOK, wantCall: "set codex 3",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls []string
+			answer := func(call string, err error) (*session.Info, error) {
+				calls = append(calls, call)
+				if err != nil {
+					return nil, err
+				}
+				return testutil.NewSessionInfo("sess-a"), nil
+			}
+			type selection = session.RuntimeSelection
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return testutil.NewSessionInfo(id), nil
+				},
+				SetRuntimeSelectionFn: func(
+					_ context.Context, _ string, next selection, revision int64,
+				) (*session.Info, error) {
+					return answer(fmt.Sprintf("set %s %d", next.Provider, revision), nil)
+				},
+				SetRestrictedRuntimeSelectionFn: func(
+					_ context.Context, _ string, next selection, revision int64,
+				) (*session.Info, error) {
+					return answer(fmt.Sprintf("restricted set %s %d", next.Provider, revision), tc.restrictedErr)
+				},
+				ClearRestrictedRuntimeSelectionFn: func(
+					_ context.Context, _ string, revision int64,
+				) (*session.Info, error) {
+					return answer(fmt.Sprintf("restricted clear %d", revision), tc.restrictedErr)
+				},
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+				GetFn: func(context.Context, string) (workspacepkg.Workspace, error) {
+					return workspacepkg.Workspace{ID: "ws-workspace", Name: "Primary workspace"}, nil
+				},
+			})
+			fixture.Handlers.Profiles = sessionProfileServiceStub{}
+			ctx := t.Context()
+			if tc.phone {
+				ctx = testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+			}
+			request := httptest.NewRequestWithContext(ctx, tc.method, tc.path, strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, request)
+			if response.Code != tc.wantStatus || !slices.Equal(calls, []string{tc.wantCall}) {
+				t.Fatalf("runtime change = %d %s after %v, want %d after %q",
+					response.Code, response.Body, calls, tc.wantStatus, tc.wantCall)
+			}
+			if tc.wantCode == "" {
+				return
+			}
+			var payload contract.ErrorPayload
+			testutil.DecodeJSONResponse(t, response, &payload)
+			if payload.Code != tc.wantCode {
+				t.Fatalf("error code = %q, want %q", payload.Code, tc.wantCode)
+			}
+		})
+	}
 }
 
 func TestGetSessionOwnerNeverRepairsTheSession(t *testing.T) {
@@ -2612,6 +2883,134 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 			if raw, ok := item["working_dir"]; ok {
 				t.Fatalf("list working_dir = %s, want omitted", raw)
 			}
+		}
+	})
+}
+
+// Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets
+// the command catalog only from the detail read. A list gives the same small rows to a reader that
+// declines the capabilities. Every other caller keeps every field.
+func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
+	t.Parallel()
+
+	info := testutil.NewSessionInfo("sess-phone")
+	info.WorkspaceID = "ws-phone"
+	info.Type = session.SessionTypeUser
+	info.AdvertisedCommands = []store.SessionAdvertisedCommand{{Name: "compact", Description: "Compact"}}
+	info.ACPCapsKnown = true
+	info.ACPCaps = acp.Caps{SupportsLoadSession: true}
+	info.Lineage = &store.SessionLineage{
+		RootSessionID: "sess-root", ParentSessionID: "sess-root", SpawnDepth: 1,
+		PermissionPolicy: store.SessionPermissionPolicy{
+			Tools: []string{"read_file"}, Skills: []string{"review"},
+			MCPServers: []string{"docs"}, WorkspacePaths: []string{"/workspace"},
+		},
+	}
+	manager := &testutil.StubSessionManager{
+		ListAllFn: func(context.Context) ([]*session.Info, error) { return []*session.Info{info}, nil },
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+
+	list := func(t *testing.T, body []byte) contract.SessionPayload {
+		t.Helper()
+		var payload contract.SessionsResponse
+		if err := json.Unmarshal(body, &payload); err != nil || len(payload.Sessions) != 1 {
+			t.Fatalf("list = %s, error %v, want one session", body, err)
+		}
+		return payload.Sessions[0]
+	}
+	detail := func(t *testing.T, body []byte) contract.SessionPayload {
+		t.Helper()
+		var payload contract.SessionResponse
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("json.Unmarshal(detail) error = %v", err)
+		}
+		return payload.Session
+	}
+
+	for _, tc := range []struct {
+		name, path    string
+		decode        func(*testing.T, []byte) contract.SessionPayload
+		phoneCommands int
+	}{
+		{"Should slim the session list", "/sessions?all_workspaces=true", list, 0},
+		{"Should keep the commands on the detail read", "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			read := func(ctx context.Context) (string, contract.SessionPayload) {
+				t.Helper()
+				reply := httptest.NewRecorder()
+				request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+				fixture.Engine.ServeHTTP(reply, request)
+				if reply.Code != http.StatusOK {
+					t.Fatalf("GET %s = %d %s, want 200", tc.path, reply.Code, reply.Body)
+				}
+				return reply.Body.String(), tc.decode(t, reply.Body.Bytes())
+			}
+			_, before := read(desktop)
+			body, slim := read(phone)
+			_, after := read(desktop)
+			for _, full := range []contract.SessionPayload{before, after} {
+				if len(full.AvailableCommands) != 1 || full.Runtime.ACPCaps == nil || full.Lineage == nil ||
+					!slices.Equal(full.Lineage.PermissionPolicy.Tools, []string{"read_file"}) {
+					t.Fatalf("desktop session = %#v, want every field", full)
+				}
+			}
+			if len(slim.AvailableCommands) != tc.phoneCommands || slim.Runtime.ACPCaps != nil {
+				t.Fatalf("phone session = %s, want %d commands and no capabilities", body, tc.phoneCommands)
+			}
+			if slim.Lineage == nil || slim.Lineage.ParentSessionID != "sess-root" ||
+				!strings.Contains(
+					body, `"permission_policy":{"tools":[],"skills":[],"mcp_servers":[],"workspace_paths":[]}`,
+				) {
+				t.Fatalf("phone lineage = %s, want the parent and an empty policy", body)
+			}
+			if tc.phoneCommands == 0 && !strings.Contains(body, `"available_commands":[]`) {
+				t.Fatalf("phone list = %s, want an empty command array", body)
+			}
+		})
+	}
+
+	t.Run("Should slim the rows and the ancestors only when a reader declines the capabilities", func(t *testing.T) {
+		t.Parallel()
+		catalog := newHandlerFixture(t, &testutil.StubSessionManager{
+			ListPageFn: func(context.Context, session.ListQuery) (session.ListPage, error) {
+				return session.ListPage{
+					Sessions: []*session.Info{info}, Ancestors: []*session.Info{info}, Total: 1, Limit: 1,
+				}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		for query, slim := range map[string]bool{
+			"": false, "&include_capabilities=true": false, "&include_capabilities=false": true,
+		} {
+			reply := performRequest(
+				t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true"+query, nil,
+			)
+			var page contract.SessionCatalogResponse
+			if err := json.Unmarshal(reply.Body.Bytes(), &page); err != nil {
+				t.Fatalf("json.Unmarshal(list%s) error = %v", query, err)
+			}
+			if reply.Code != http.StatusOK || len(page.Sessions) != 1 || len(page.Ancestors) != 1 {
+				t.Fatalf("list%s = %d %s, want one row and one ancestor", query, reply.Code, reply.Body)
+			}
+			for _, row := range []contract.SessionPayload{page.Sessions[0], page.Ancestors[0]} {
+				if row.Lineage == nil || row.Lineage.ParentSessionID != "sess-root" {
+					t.Fatalf("list%s row = %#v, want its parent", query, row)
+				}
+				if left := len(row.AvailableCommands) == 0 && row.Runtime.ACPCaps == nil &&
+					len(row.Lineage.PermissionPolicy.Tools) == 0; left != slim {
+					t.Fatalf("list%s row = %#v, want a small row = %t", query, row, slim)
+				}
+			}
+		}
+		refused := performRequest(
+			t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true&include_capabilities=maybe", nil,
+		)
+		if refused.Code != http.StatusBadRequest {
+			t.Fatalf("invalid include_capabilities = %d %s, want 400", refused.Code, refused.Body)
 		}
 	})
 }
@@ -6009,6 +6408,13 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				repeat.Body.String(),
 			)
 		}
+		unknown := performRequest(t, fixture.Engine, http.MethodDelete, "/agents/ghost?workspace=alpha", nil)
+		var refusal contract.ErrorPayload
+		decodeJSON(t, unknown.Body.Bytes(), &refusal)
+		if unknown.Code != http.StatusNotFound || refusal.Code != "agent_not_found" ||
+			!strings.Contains(refusal.Error, "compozy agent list") {
+			t.Fatalf("unknown agent delete = %d %#v, want agent_not_found and the next step", unknown.Code, refusal)
+		}
 	})
 
 	t.Run("Should preserve the workspace definition when history purge fails", func(t *testing.T) {
@@ -6591,17 +6997,24 @@ func TestBaseHandlersAgentCatalogEndpoints(t *testing.T) {
 			t.Fatalf("get onboarding catalog status = %d, want %d", onboardingResp.Code, http.StatusOK)
 		}
 
-		missingResp := performRequest(t, fixture.Engine, http.MethodGet, "/agents/missing", nil)
-		if missingResp.Code != http.StatusNotFound {
-			t.Fatalf("get missing catalog agent status = %d, want %d", missingResp.Code, http.StatusNotFound)
+		assertMissing := func(method string) {
+			t.Helper()
+			missingResp := performRequest(t, fixture.Engine, method, "/agents/missing", nil)
+			if missingResp.Code != http.StatusNotFound {
+				t.Fatalf("%s missing agent status = %d, want %d", method, missingResp.Code, http.StatusNotFound)
+			}
+			var payload contract.ErrorPayload
+			decodeJSON(t, missingResp.Body.Bytes(), &payload)
+			if payload.Code != "agent_not_found" ||
+				payload.Error != `Agent "missing" does not exist. Run "compozy agent list" to see the agents.` {
+				t.Fatalf("%s missing agent payload = %#v, want the agent name and the next step", method, payload)
+			}
 		}
-		var missingPayload contract.ErrorPayload
-		if err := json.Unmarshal(missingResp.Body.Bytes(), &missingPayload); err != nil {
-			t.Fatalf("json.Unmarshal(missing catalog error) error = %v; body=%s", err, missingResp.Body.String())
-		}
-		if !strings.Contains(missingPayload.Error, "file does not exist") {
-			t.Fatalf("missing catalog error = %q, want file-missing message", missingPayload.Error)
-		}
+		assertMissing(http.MethodGet)
+		// The live catalog serves the same refusal to a read and to a change.
+		fixture.Handlers.AgentCatalog = stubAgentCatalog{}
+		assertMissing(http.MethodGet)
+		assertMissing(http.MethodDelete)
 	})
 }
 
@@ -6874,6 +7287,19 @@ func TestBaseHandlersWorkspaceAgentEndpoints(t *testing.T) {
 			t.Fatalf("exact-name agent catalog = status %d payload %#v", exactResp.Code, exact)
 		}
 
+		accentResp := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/agents/catalog?workspace=alpha&q="+url.QueryEscape("BÉTA"),
+			nil,
+		)
+		var accent contract.AgentCatalogResponse
+		decodeJSON(t, accentResp.Body.Bytes(), &accent)
+		if accentResp.Code != http.StatusOK || len(accent.Agents) != 1 || accent.Agents[0].Agent.Name != "beta" {
+			t.Fatalf("accented agent catalog search = status %d payload %#v", accentResp.Code, accent)
+		}
+
 		secondResp := performRequest(
 			t,
 			fixture.Engine,
@@ -7081,6 +7507,45 @@ func TestDoctorProjectsProfileLayerDiagnostics(t *testing.T) {
 		item := payload.Items[index]
 		if item.Evidence["profile"] != "ghost" || item.SuggestedCommand != "compozy profile create ghost" {
 			t.Fatalf("profile-layer diagnostic = %#v, want ghost evidence and recovery command", item)
+		}
+	})
+
+	t.Run("Should show a held source in doctor and status", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			okStatusObserver(),
+			testutil.StubWorkspaceService{},
+		)
+		fixture.Handlers.HeldSources = func() []contract.ConfigLayerDiagnosticPayload {
+			return []contract.ConfigLayerDiagnosticPayload{{
+				Code: contract.CodeConfigInvalid, Layer: "project", Path: "/work/site", Message: "site does not load",
+			}}
+		}
+
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("doctor status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, response.Body.Bytes(), &payload)
+		index := slices.IndexFunc(payload.Items, func(item contract.DiagnosticItem) bool {
+			return item.Code == contract.CodeConfigInvalid
+		})
+		if index < 0 {
+			t.Fatalf("doctor items = %#v, want the held source", payload.Items)
+		}
+		item := payload.Items[index]
+		if item.Severity != contract.SeverityWarn || item.Message != "site does not load" ||
+			item.Evidence["path"] != "/work/site" || item.SuggestedCommand != "" {
+			t.Fatalf("held source diagnostic = %#v, want a warning with the path and the cause", item)
+		}
+
+		var configStatus contract.ConfigRuntimeStatusPayload
+		decodeJSON(t, statusSection(t, fixture, "config"), &configStatus)
+		if configStatus.Status != "warn" || !configStatus.Validated || len(configStatus.Diagnostics) != 1 {
+			t.Fatalf("config status = %#v, want a warning with the held source", configStatus)
 		}
 	})
 }
@@ -7709,6 +8174,99 @@ func TestLogsEndpointsRejectConflictingAliases(t *testing.T) {
 	})
 }
 
+// Invariant: the log list is one bounded page, and its cursor and its filters reach the ledger.
+func TestListLogsReadsBoundedPages(t *testing.T) {
+	t.Parallel()
+
+	newFixture := func(t *testing.T, retained int, queries *[]store.EventSummaryQuery) handlerFixture {
+		t.Helper()
+		return newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{
+			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
+				*queries = append(*queries, query)
+				events := make([]store.EventSummary, 0, min(query.Limit, retained))
+				for index := range min(query.Limit, retained) {
+					sequence := int64(retained - min(query.Limit, retained) + index + 1)
+					if query.ReadsForward() {
+						sequence = query.AfterSequence + int64(index) + 1
+					}
+					events = append(events, store.EventSummary{ID: fmt.Sprintf("sum-%d", sequence), Sequence: sequence})
+				}
+				return events, nil
+			},
+		}, testutil.StubWorkspaceService{})
+	}
+
+	for _, tc := range []struct {
+		name, path string
+		retained   int
+		wantQuery  store.EventSummaryQuery
+		want       contract.LogsListResponse
+		wantEvents int
+	}{
+		{
+			name: "Should read the default page without a limit", path: "/logs", retained: 500,
+			wantQuery: store.EventSummaryQuery{Limit: 201}, wantEvents: 200,
+			want: contract.LogsListResponse{Truncated: true, NextBeforeSeq: 301},
+		},
+		{
+			name: "Should clamp a large limit", path: "/logs?limit=100000", retained: 5000,
+			wantQuery: store.EventSummaryQuery{Limit: 1001}, wantEvents: 1000,
+			want: contract.LogsListResponse{Truncated: true, NextBeforeSeq: 4001},
+		},
+		{
+			name: "Should continue with older rows", path: "/logs?limit=5&before_seq=40&type=settings.changed", retained: 3,
+			wantQuery: store.EventSummaryQuery{Limit: 6, BeforeSequence: 40, Type: "settings.changed"}, wantEvents: 3,
+		},
+		{
+			name: "Should continue with newer rows", path: "/logs?limit=2&after_seq=10", retained: 9,
+			wantQuery: store.EventSummaryQuery{Limit: 3, AfterSequence: 10}, wantEvents: 2,
+			want: contract.LogsListResponse{Truncated: true, NextAfterSeq: 12},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var queries []store.EventSummaryQuery
+			fixture := newFixture(t, tc.retained, &queries)
+			resp := performRequest(t, fixture.Engine, http.MethodGet, tc.path, nil)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
+			}
+			var got contract.LogsListResponse
+			decodeJSON(t, resp.Body.Bytes(), &got)
+			if len(queries) != 1 {
+				t.Fatalf("ledger reads = %d, want 1", len(queries))
+			}
+			query := queries[0]
+			query.ReadScope = store.ReadScope{}
+			if query != tc.wantQuery {
+				t.Fatalf("ledger query = %+v, want %+v", query, tc.wantQuery)
+			}
+			if len(got.Events) != tc.wantEvents || got.Truncated != tc.want.Truncated ||
+				got.NextBeforeSeq != tc.want.NextBeforeSeq || got.NextAfterSeq != tc.want.NextAfterSeq {
+				t.Fatalf("page has %d events, truncated = %t, cursors = %d and %d; want %d events and %+v",
+					len(got.Events), got.Truncated, got.NextBeforeSeq, got.NextAfterSeq, tc.wantEvents, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should reject cursors that the ledger cannot read", func(t *testing.T) {
+		t.Parallel()
+		var queries []store.EventSummaryQuery
+		fixture := newFixture(t, 1, &queries)
+		for _, path := range []string{
+			"/logs?limit=-1", "/logs?before_seq=-1", "/logs?before_seq=x", "/logs?before_seq=9&after_seq=3",
+		} {
+			resp := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			if resp.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d, want %d; body=%s", path, resp.Code, http.StatusBadRequest, resp.Body.String())
+			}
+		}
+		if len(queries) != 0 {
+			t.Fatalf("ledger reads after invalid cursors = %d, want none", len(queries))
+		}
+	})
+}
+
 func TestDoctorSessionMetadataProbe(t *testing.T) {
 	t.Parallel()
 	t.Run("Should expose unreadable session metadata through the operator doctor endpoint", func(t *testing.T) {
@@ -7732,6 +8290,40 @@ func TestDoctorSessionMetadataProbe(t *testing.T) {
 			t.Fatalf("doctor payload = %#v", payload)
 		}
 	})
+}
+
+// Invariant: the operator sees which session the last start held back in the doctor of the daemon.
+func TestDoctorSessionRecoveryProbe(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name a held session through the operator doctor endpoint", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		fixture.Handlers.Sessions = &recoveryDoctorSessions{}
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.session_recovery", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, response.Body.Bytes(), &payload)
+		if len(payload.Items) != 1 || payload.Items[0].Severity != contract.SeverityWarn ||
+			payload.Items[0].Evidence["session_id"] != "sess-held" ||
+			payload.Items[0].Evidence["cause"] != string(session.RecoveryCauseCorrupt) {
+			t.Fatalf("doctor payload = %#v", payload)
+		}
+	})
+}
+
+type recoveryDoctorSessions struct{ testutil.StubSessionManager }
+
+func (*recoveryDoctorSessions) RecoveryFailures() []session.RecoveryFailure {
+	return []session.RecoveryFailure{
+		session.NewRecoveryFailure("sess-held", "ws-1", store.ErrSQLiteCorrupt),
+	}
 }
 
 type metadataDoctorSessions struct{ testutil.StubSessionManager }
@@ -7832,6 +8424,62 @@ func TestCreateSessionLineageKind(t *testing.T) {
 				if opts == nil || opts.Lineage == nil || opts.Lineage.ParentSessionID != "sess-p" ||
 					opts.Lineage.Kind != tt.want {
 					t.Fatalf("CreateAccepted opts = %#v, want parent sess-p with kind %q", opts, tt.want)
+				}
+			})
+		}
+	})
+
+	// Invariant: a parent that the request names stays authoritative. A parent that comes from the caller
+	// identity is only a proposal for the session manager, and the origin names the caller in both cases.
+	t.Run("Should mark only the parent of the caller identity as inferred", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range []struct {
+			name         string
+			body         string
+			wantParent   string
+			wantInferred bool
+		}{
+			{
+				name:         "Should infer the calling session",
+				body:         `{"agent_name":"coder","workspace":"alpha"}`,
+				wantParent:   "sess-caller",
+				wantInferred: true,
+			},
+			{
+				name:       "Should keep the named parent",
+				body:       `{"agent_name":"coder","workspace":"alpha","parent_session_id":"sess-p"}`,
+				wantParent: "sess-p",
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				var captured atomic.Pointer[session.CreateOpts]
+				fixture := newFixture(t, &captured)
+				request := httptest.NewRequestWithContext(
+					t.Context(), http.MethodPost, "/sessions", strings.NewReader(tt.body),
+				)
+				request.Header.Set("Content-Type", "application/json")
+				request.Header.Set(agentidentity.HeaderSessionID, "sess-caller")
+				request.Header.Set(agentidentity.HeaderAgent, "coder")
+				response := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(response, request)
+				if response.Code != http.StatusCreated {
+					t.Fatalf("create = %d %s, want %d", response.Code, response.Body, http.StatusCreated)
+				}
+				opts := captured.Load()
+				if opts == nil || opts.Lineage == nil || opts.Lineage.ParentSessionID != tt.wantParent ||
+					opts.ParentInferred != tt.wantInferred {
+					t.Fatalf(
+						"CreateAccepted opts = %#v, want parent %q inferred=%t",
+						opts,
+						tt.wantParent,
+						tt.wantInferred,
+					)
+				}
+				if opts.Origin.Kind != workspaceaccess.ActorAgentSession || opts.Origin.ID != "sess-caller" {
+					t.Fatalf("origin = %#v, want the agent session sess-caller", opts.Origin)
 				}
 			})
 		}
@@ -8056,6 +8704,9 @@ func (s *laterHandlerSessionManager) MoveToLater(
 	if req.Reason == "invalid" {
 		return nil, fmt.Errorf("%w: reason must be one line", session.ErrSessionLaterInvalid)
 	}
+	if req.Reason == "instance" {
+		return nil, store.ErrSessionLaterInstanceMain
+	}
 	if req.Reason == "subagent" {
 		return nil, session.ErrSubagentLaterFollowsParent
 	}
@@ -8072,8 +8723,8 @@ func (s *laterHandlerSessionManager) Pin(_ context.Context, workspaceID string, 
 		return nil, fmt.Errorf("Pin workspace = %q, want ws-workspace", workspaceID)
 	case id == "sess-child":
 		return nil, session.ErrSubagentPinFollowsParent
-	case id == "sess-main":
-		return nil, session.ErrSessionPinInstanceMain
+	case id == "sess-old":
+		return nil, &store.SessionSupersededError{CurrentMainSessionID: "sess-main"}
 	}
 	info := testutil.NewSessionInfo(id)
 	info.ProfileID = store.DefaultProfileID
@@ -8082,6 +8733,9 @@ func (s *laterHandlerSessionManager) Pin(_ context.Context, workspaceID string, 
 }
 
 func (s *laterHandlerSessionManager) Unpin(_ context.Context, _ string, id string) (*session.Info, error) {
+	if id == "sess-old" {
+		return nil, &store.SessionSupersededError{CurrentMainSessionID: "sess-main"}
+	}
 	info := testutil.NewSessionInfo(id)
 	info.ProfileID = store.DefaultProfileID
 	return info, nil
@@ -8469,6 +9123,36 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 		}
 	})
 	t.Parallel()
+	t.Run("Should warn about a failed summary and not about a removed worktree", func(t *testing.T) {
+		t.Parallel()
+		for name, tc := range map[string]struct {
+			err  error
+			warn bool
+		}{
+			"removed worktree": {err: fmt.Errorf("resolve worktree: %w", worktree.ErrMissing)},
+			"failed read":      {err: errors.New("inventory failed"), warn: true},
+		} {
+			info := testutil.NewSessionInfo("sess-mcp")
+			info.WorkspaceID, info.ProfileID = "ws-mcp", store.DefaultProfileID
+			base := &testutil.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+			}
+			fixture := newHandlerFixture(t, base, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			var logs bytes.Buffer
+			fixture.Handlers.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			fixture.Handlers.Sessions = &sessionMCPSummaryHandlerStub{
+				sessionMCPHandlerStub: &sessionMCPHandlerStub{SessionManager: fixture.Handlers.Sessions},
+				summaryErr:            tc.err,
+			}
+			response := performRequest(
+				t, fixture.Engine, http.MethodGet, "/workspaces/ws-mcp/sessions/sess-mcp", nil,
+			)
+			warned := strings.Contains(logs.String(), "session MCP summary unavailable")
+			if response.Code != http.StatusOK || warned != tc.warn {
+				t.Fatalf("%s: detail=%d, log=%q, want a warning %v", name, response.Code, logs.String(), tc.warn)
+			}
+		}
+	})
 	t.Run("Should omit waiting previews from app-token reads without mutating operator rows", func(t *testing.T) {
 		t.Parallel()
 		info := testutil.NewSessionInfo("sess-mcp")
@@ -8651,7 +9335,7 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 			if (payload.Session.MCPSummary != nil) != (count > 0) {
 				t.Fatalf("summary=%+v", payload.Session.MCPSummary)
 			}
-			list := core.SessionPayloadsFromInfos([]*session.Info{info})
+			list := core.SessionPayloadsFromInfos([]*session.Info{info}, 0)
 			data, err := json.Marshal(list)
 			if err != nil {
 				t.Fatal(err)
@@ -8701,6 +9385,7 @@ func (s *sessionMCPHandlerStub) CheckSessionMCP(_ context.Context, _ string, nam
 type sessionMCPSummaryHandlerStub struct {
 	*sessionMCPHandlerStub
 	summary      session.MCPSummary
+	summaryErr   error
 	summaryReads int
 }
 
@@ -8710,5 +9395,8 @@ var _ interface {
 
 func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string) (*session.MCPSummary, error) {
 	s.summaryReads++
+	if s.summaryErr != nil {
+		return nil, s.summaryErr
+	}
 	return &s.summary, nil
 }

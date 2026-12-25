@@ -40,6 +40,9 @@ func (m *Manager) prepareSpawnWakeEvent(
 		if err != nil {
 			return event, err
 		}
+		if id == "" {
+			return event, errChildStopReceiptMissing
+		}
 		event.WakeEventID = id
 		event.Detail = "Daemon shutdown stopped this child. Inspect its current status before intervening."
 	}
@@ -63,6 +66,7 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 	if m.spawnWakeNotifier == nil {
 		return nil
 	}
+	filter, withheld := restartFilter(ctx), 0
 	for _, info := range infos {
 		if info == nil || info.StopReason != store.StopShutdown || info.Lineage == nil ||
 			!info.Lineage.NotifyCreator || info.Type == SessionTypeTriage || info.ArchivedAt != nil ||
@@ -72,10 +76,22 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if filter.blocks(ctx, info.Lineage.ParentSessionID) {
+			if !filter.moved[info.Lineage.ParentSessionID] {
+				withheld++
+			}
+			continue
+		}
+		// The stop event owns this notification even if the worker has resumed.
+		// Its durable admission ID prevents duplicate delivery across restarts.
 		if err := m.recoverSpawnShutdownWake(ctx, info); err != nil && ctx.Err() == nil {
 			m.logger.WarnContext(ctx, "session: shutdown wake recovery unavailable", "session_id", info.ID,
 				"parent_session_id", info.Lineage.ParentSessionID, "error", err)
 		}
+	}
+	if withheld > 0 {
+		m.logger.WarnContext(ctx, "session: shutdown wake recovery withheld", "children", withheld,
+			"reason", "parent_recovery_incomplete")
 	}
 	return ctx.Err()
 }

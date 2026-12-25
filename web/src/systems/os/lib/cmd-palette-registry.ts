@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import { localizeCoreCommand } from "./cmd-palette-core-labels";
 import { resolvePaletteAvailability } from "./cmd-palette-availability";
 import type { CmdPaletteContextSnapshot } from "./cmd-palette-context";
 import type {
@@ -17,12 +19,15 @@ export const EMPTY_PALETTE_REGISTRY: PaletteRegistry = {
 };
 
 export interface PaletteRegistryInput {
+  readonly locale?: Locale;
   readonly catalog: CmdPaletteStructuralCatalog | null;
   readonly context: CmdPaletteContextSnapshot | null;
   readonly daemonReachable: boolean;
   readonly stale: boolean;
   /** Platform string used to render ⌘ vs ⌃ in chord badges. */
   readonly platform: string;
+  readonly browserTab?: boolean;
+  readonly desktopBrowserTab?: boolean;
 }
 
 /**
@@ -37,10 +42,13 @@ export interface PaletteRegistryInput {
  */
 export function buildPaletteRegistry({
   catalog,
+  locale = getLocale(),
   context,
   daemonReachable,
   stale,
   platform,
+  browserTab,
+  desktopBrowserTab,
 }: PaletteRegistryInput): PaletteRegistry {
   if (catalog === null) {
     return { ...EMPTY_PALETTE_REGISTRY, stale, daemonReachable };
@@ -48,20 +56,27 @@ export function buildPaletteRegistry({
   const primaryModifier = primaryShortcutModifier(platform);
   const commands: ResolvedPaletteCommand[] = [];
   for (const command of catalog.commands) {
-    const availability = resolvePaletteAvailability(command, context, { daemonReachable });
+    if (command.id === "browser.annotate" && !browserTab) continue;
+    if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
+    const availability = resolvePaletteAvailability(command, context, { daemonReachable }, locale);
     if (!availability.visible) continue;
     commands.push({
       ...command,
       ...availability,
+      ...localizeCoreCommand(command, availability, locale),
       chords: command.bindings.flatMap(binding => {
         const label = shortcutLabel(binding, primaryModifier);
         return label === "" ? [] : [label];
       }),
     });
   }
+  const byId = new Map(commands.map(command => [command.id, command]));
   return {
-    commands,
-    byId: new Map(commands.map(command => [command.id, command])),
+    // The Go menu resolves app.open.browser by ID. The palette has one Open Browser row.
+    commands: byId.has("browser.open")
+      ? commands.filter(command => command.id !== "app.open.browser")
+      : commands,
+    byId,
     sources: catalog.sources,
     catalogRevision: catalog.catalogRevision,
     stale,

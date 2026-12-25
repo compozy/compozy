@@ -33,12 +33,20 @@ type PanelOpenResponse struct {
 	Missing      []string                                `json:"missing,omitempty"`
 }
 
+// OpenOrigin names the host that opens a panel. A local host proves a client attachment in
+// AttachmentWorkspace. A controller computer that reaches this daemon through its remote bridge
+// has no client here, so RemoteDevice names the authenticated device instead.
+type OpenOrigin struct {
+	AttachmentWorkspace windowmanager.WorkspaceID
+	RemoteDevice        string
+}
+
 func (s *Service) Open(
 	ctx context.Context,
 	scope Scope,
 	panel string,
 	request PanelOpenRequest,
-	attachmentWorkspace windowmanager.WorkspaceID,
+	origin OpenOrigin,
 ) (PanelOpenResponse, error) {
 	key := panelKey{scope, panel}
 	info, item, err := s.resolve(ctx, key)
@@ -77,23 +85,16 @@ func (s *Service) Open(
 			return result.Tree, err
 		}
 	}
-	dataPartition := windowmanager.WorkspaceID(scope.Workspace)
-	if dataPartition == "" {
-		dataPartition = windowmanager.UserDesktopWorkspaceID
+	open := cmdpalette.ViewSessionOpenRequest{
+		ProfileLens: scope.Profile, View: panel, Panel: bound,
+		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
 	}
-	if attachmentWorkspace == "" {
-		attachmentWorkspace = dataPartition
-	}
-	if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
-		return PanelOpenResponse{}, openError(item.Extension, cmdpalette.ErrClientUnauthorized)
+	if err := origin.bind(&open, scope, request.AttachmentToken); err != nil {
+		return PanelOpenResponse{}, openError(item.Extension, err)
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.openView(openCtx, cmdpalette.ViewSessionOpenRequest{
-		ProfileLens: scope.Profile, Workspace: cmdpalette.WorkspaceID(attachmentWorkspace),
-		View: panel, AttachmentToken: request.AttachmentToken, Panel: bound,
-		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
-	})
+	result, err := s.openView(openCtx, open)
 	if err != nil {
 		return PanelOpenResponse{}, openError(item.Extension, err)
 	}
@@ -114,6 +115,30 @@ func (s *Service) Open(
 		}
 	}
 	return response, nil
+}
+
+// bind sets the view owner and partition. A remote device opens in the session data workspace. A
+// local host proves its attachment in that workspace or in the global desktop.
+func (origin OpenOrigin) bind(open *cmdpalette.ViewSessionOpenRequest, scope Scope, attachmentToken string) error {
+	dataPartition := windowmanager.WorkspaceID(scope.Workspace)
+	if dataPartition == "" {
+		dataPartition = windowmanager.UserDesktopWorkspaceID
+	}
+	open.Workspace = cmdpalette.WorkspaceID(dataPartition)
+	if origin.RemoteDevice != "" {
+		open.Owner = cmdpalette.RemoteDeviceViewOwner(origin.RemoteDevice)
+		return nil
+	}
+	attachmentWorkspace := origin.AttachmentWorkspace
+	if attachmentWorkspace == "" {
+		attachmentWorkspace = dataPartition
+	}
+	if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
+		return cmdpalette.ErrClientUnauthorized
+	}
+	open.Workspace = cmdpalette.WorkspaceID(attachmentWorkspace)
+	open.AttachmentToken = attachmentToken
+	return nil
 }
 
 func openError(extension string, err error) error {

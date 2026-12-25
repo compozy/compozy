@@ -1,11 +1,15 @@
 package tools
 
+import "github.com/compozy/compozy/internal/toolmeta"
+
 const (
 	// BuiltinSourceOwner is the source owner for daemon-compiled Compozy tools.
 	BuiltinSourceOwner = "daemon"
 )
 
 const (
+	// ToolIDToolCall routes a call to one session tool by canonical ID.
+	ToolIDToolCall ToolID = toolmeta.RouterToolID
 	// ToolIDToolList lists tools in the caller's effective registry projection.
 	ToolIDToolList ToolID = "compozy__tool_list"
 	// ToolIDToolSearch searches tools in the caller's effective registry projection.
@@ -18,7 +22,7 @@ const (
 	ToolIDToolApprovalsList ToolID = "compozy__tool_approvals_list"
 	// ToolIDToolApprovalsRevoke revokes one durable native-tool approval decision.
 	ToolIDToolApprovalsRevoke ToolID = "compozy__tool_approvals_revoke"
-	// ToolIDClarify asks the user one bounded session-scoped question.
+	// ToolIDClarify asks the operator a session-scoped question or questionnaire.
 	ToolIDClarify ToolID = "compozy__clarify"
 	// ToolIDSkillList lists skills through the existing skill registry.
 	ToolIDSkillList ToolID = "compozy__skill_list"
@@ -43,6 +47,8 @@ const (
 	ToolIDSessionLater ToolID = "compozy__session_later"
 	// ToolIDSessionResumeLater returns a parked session to the normal flow.
 	ToolIDSessionResumeLater ToolID = "compozy__session_resume_later"
+	ToolIDSessionPin         ToolID = "compozy__session_pin"
+	ToolIDSessionUnpin       ToolID = "compozy__session_unpin"
 	// ToolIDSessionMarkSeen clears a session's Needs you until its next occurrence.
 	ToolIDSessionMarkSeen ToolID = "compozy__session_mark_seen"
 	// ToolIDSessionRename changes one user session's durable display name.
@@ -60,6 +66,10 @@ const (
 	ToolIDSessionComputerMoveConfirm         ToolID = "compozy__session_computer_move_confirm"
 	ToolIDSessionComputerMoveCancel          ToolID = "compozy__session_computer_move_cancel"
 
+	ToolIDSessionLabelCatalog ToolID = "compozy__session_label_catalog"
+	ToolIDSessionLabelManage  ToolID = "compozy__session_label_manage"
+	ToolIDSessionLabelsGet    ToolID = "compozy__session_labels_get"
+	ToolIDSessionLabelsUpdate ToolID = "compozy__session_labels_update"
 	// ToolIDSessionFolderList lists one workspace's session folders.
 	ToolIDSessionFolderList ToolID = "compozy__session_folder_list"
 	// ToolIDSessionFolderCreate creates one session folder.
@@ -77,15 +87,20 @@ const (
 	// ToolIDSessionCreate accepts one unbound logical user session.
 	ToolIDSessionCreate ToolID = "compozy__session_create"
 	// ToolIDSessionPrompt submits one prompt with an optional runtime snapshot.
-	ToolIDSessionPrompt ToolID = "compozy__session_prompt"
+	ToolIDSessionPrompt             ToolID = "compozy__session_prompt"
+	ToolIDSessionCheckpoints        ToolID = "compozy__session_checkpoints"
+	ToolIDSessionCheckpointsRecover ToolID = "compozy__session_checkpoints_recover"
+	ToolIDSessionRewindPreview      ToolID = "compozy__session_rewind_preview"
 	// ToolIDSessionRewind archives a conversation suffix and restarts the session context.
 	ToolIDSessionRewind ToolID = "compozy__session_rewind"
 	// ToolIDSessionContinue continues a user session with another agent, runtime, or route.
 	ToolIDSessionContinue ToolID = "compozy__session_continue"
 	// ToolIDSessionFork forks a user session with the same agent, whole or through one message.
-	ToolIDSessionFork     ToolID = "compozy__session_fork"
-	ToolIDSessionSideOpen ToolID = "compozy__session_side_open"
-	ToolIDSessionSideList ToolID = "compozy__session_side_list"
+	ToolIDSessionFork        ToolID = "compozy__session_fork"
+	ToolIDSessionSideOpen    ToolID = "compozy__session_side_open"
+	ToolIDSessionSideList    ToolID = "compozy__session_side_list"
+	ToolIDSessionSidePromote ToolID = "compozy__session_side_promote"
+	ToolIDSessionSideDelete  ToolID = "compozy__session_side_delete"
 	// ToolIDSessionRuntimeSet selects the default runtime for future prompts.
 	ToolIDSessionRuntimeSet     ToolID = "compozy__session_runtime_set"
 	ToolIDSessionWorktreeBind   ToolID = "compozy__session_worktree_bind"
@@ -111,8 +126,12 @@ const (
 	ToolIDSessionEvents ToolID = "compozy__session_events"
 	// ToolIDSessionSearch searches retained projected messages.
 	ToolIDSessionSearch ToolID = "compozy__session_search"
-	// ToolIDSessionOutline reads the retained sent-message trail.
+	// ToolIDSessionSearchAll searches the titles and the messages of every readable session.
+	ToolIDSessionSearchAll ToolID = "compozy__session_search_all"
+	// ToolIDSessionOutline reads the retained operator-message trail.
 	ToolIDSessionOutline ToolID = "compozy__session_outline"
+	// ToolIDSessionTrace reads the turns and tool calls without their bodies.
+	ToolIDSessionTrace ToolID = "compozy__session_trace"
 	// ToolIDSessionDescribe reads a composite read-only session description.
 	ToolIDSessionDescribe ToolID = "compozy__session_describe"
 	// ToolIDSessionWait waits for one bounded session badge transition.
@@ -204,6 +223,7 @@ const (
 	// ToolIDObserveSearch searches redacted observability events.
 	ToolIDObserveSearch       ToolID = "compozy__observe_search"
 	ToolIDRemoteStatus        ToolID = "compozy__remote_status"
+	ToolIDRemotePushTest      ToolID = "compozy__remote_push_test"
 	ToolIDComputerSetupCancel ToolID = "compozy__computer_setup_cancel"
 	ToolIDComputerSetupAnswer ToolID = "compozy__computer_setup_answer"
 	ToolIDComputerSetupStatus ToolID = "compozy__computer_setup_status"
@@ -333,6 +353,7 @@ const (
 	ToolsetIDClarify ToolsetID = "compozy__clarify"
 	// ToolsetIDSessions groups runtime session tools.
 	ToolsetIDSessions ToolsetID = "compozy__sessions"
+	ToolsetIDAgents   ToolsetID = "compozy__agents"
 	// ToolsetIDAuthoredContext groups managed Soul/Heartbeat read and wake tools.
 	ToolsetIDAuthoredContext ToolsetID = "compozy__authored_context"
 	// ToolsetIDWorkspace groups workspace inspection and managed agent authoring tools.
@@ -378,6 +399,12 @@ const (
 	ToolIDProviderUsageList    ToolID    = "compozy__provider_usage_list"
 	ToolIDProviderUsageRefresh ToolID    = "compozy__provider_usage_refresh"
 	ToolsetIDProviderUsage     ToolsetID = "compozy__provider_usage"
+)
+
+const (
+	ToolIDProviderAdapterStatus ToolID    = "compozy__provider_adapter_status"
+	ToolIDProviderAdapterManage ToolID    = "compozy__provider_adapter_manage"
+	ToolsetIDProviderAdapters   ToolsetID = "compozy__provider_adapters"
 )
 
 const (

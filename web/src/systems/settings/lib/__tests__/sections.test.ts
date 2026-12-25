@@ -18,9 +18,11 @@ describe("settings sections metadata", () => {
     expect(SETTINGS_SECTIONS.map(section => section.slug)).toEqual([
       "general",
       "terminal",
+      "browser",
       "appearance",
       "layouts",
       "profiles",
+      "labels",
       "providers",
       "provider-usage",
       "roles",
@@ -37,6 +39,22 @@ describe("settings sections metadata", () => {
       "extensions",
       "marketplace",
     ]);
+  });
+
+  it("Should find sections by localized labels, unaccented terms and English aliases", () => {
+    expect(filterSettingsSections("aparencia", "pt-BR").map(section => section.slug)).toEqual([
+      "appearance",
+    ]);
+    expect(filterSettingsSections("idioma", "pt-BR")[0]?.label).toBe("Aparência");
+    expect(filterSettingsSections("recording", "pt-BR")[0]?.slug).toBe("terminal");
+    expect(filterSettingsSections("arênc", "pt-BR").map(section => section.slug)).toContain(
+      "appearance"
+    );
+    expect(filterSettingsSections("perfil", "pt-BR").map(section => section.slug)).toContain(
+      "account"
+    );
+    expect(filterSettingsSections("perfil", "en")).toEqual([]);
+    expect(findSettingsSection("appearance", "en")?.label).toBe("Appearance");
   });
 
   it("groups operator-facing sections together", () => {
@@ -59,6 +77,7 @@ describe("settings sections metadata", () => {
 
   it("looks sections up by slug", () => {
     expect(findSettingsSection("roles")?.label).toBe("Roles");
+    expect(findSettingsSection("labels")?.label).toBe("Labels");
     expect(findSettingsSection("terminal")?.label).toBe("Terminal");
     expect(findSettingsSection("nope")).toBeUndefined();
     expect(findSettingsSection(null)).toBeUndefined();
@@ -94,6 +113,7 @@ describe("settings sections metadata", () => {
 
   it("Should resolve a settings window route to its section, following retired and unknown slugs", () => {
     expect(settingsSectionSlugFromPathname("/settings/providers")).toBe("providers");
+    expect(settingsSectionSlugFromPathname("/settings/labels")).toBe("labels");
     expect(settingsSectionSlugFromPathname("/settings/defaults")).toBe("general");
     expect(settingsSectionSlugFromPathname("/settings/gateway")).toBe("computers");
     expect(settingsSectionSlugFromPathname("/settings/computers")).toBe("computers");

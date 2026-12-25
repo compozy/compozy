@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, TriangleAlert } from "@compozy/ui/icons";
 
 import { EntityDialogToolbar, Pill } from "@compozy/ui";
@@ -15,6 +17,8 @@ interface AutomationEditorSentenceBarProps {
  * missing parts dashed, and the status pill "Ready" or "Needs a fix".
  */
 export function AutomationEditorSentenceBar({ sentence, ready }: AutomationEditorSentenceBarProps) {
+  const locale = useLocale();
+
   return (
     <EntityDialogToolbar
       className="flex-nowrap border-b border-line-soft bg-sunken"
@@ -31,7 +35,7 @@ export function AutomationEditorSentenceBar({ sentence, ready }: AutomationEdito
       trailing={
         <Pill data-testid="automation-editor-status" tone={ready ? "success" : "warning"}>
           {ready ? <Check aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-          {ready ? "Ready" : "Needs a fix"}
+          {ready ? m.automation_ready({}, { locale }) : m.automation_needs_a_fix({}, { locale })}
         </Pill>
       }
     />

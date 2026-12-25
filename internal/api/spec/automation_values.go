@@ -24,7 +24,7 @@ func automationJobTargetParam() ParameterSpec {
 	return enumQueryParam(
 		"target",
 		"Filter by target kind; task matches jobs with a task target",
-		automationTargetFilterValues(),
+		append(automationTargetFilterValues(), string(automationpkg.TargetKindAgentInstance)),
 	)
 }
 

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithTopbar } from "@/test/render-with-topbar";
@@ -532,9 +533,9 @@ describe("GeneralSettingsPage", () => {
     });
     render(<GeneralSettingsPage />);
 
-    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
-      "America/Sao_Paulo (this machine)"
-    );
+    expect(
+      screen.getByRole("button", { name: "Your time zone America/Sao_Paulo (this machine)" })
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Not set. Agents use this machine’s time zone (America/Sao_Paulo) and scheduled automations use UTC, unless Automation sets a zone."
@@ -559,7 +560,7 @@ describe("GeneralSettingsPage", () => {
     });
     render(<GeneralSettingsPage />);
 
-    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(screen.getByRole("button", { name: "Your time zone Asia/Tokyo" }));
     await user.click(
       await screen.findByRole("option", {
         name: "Follow this machine’s time zone (America/Sao_Paulo)",
@@ -580,9 +581,9 @@ describe("GeneralSettingsPage", () => {
     pageState.envelope = { ...envelope, runtime };
     render(<GeneralSettingsPage />);
 
-    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
-      "Asia/Tokyo (from Automation)"
-    );
+    expect(
+      screen.getByRole("button", { name: "Your time zone Asia/Tokyo (from Automation)" })
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Not set. Agents and scheduled automations use the Automation time zone (Asia/Tokyo)."
@@ -598,7 +599,7 @@ describe("GeneralSettingsPage", () => {
     });
     cleanup();
     render(<GeneralSettingsPage />);
-    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(screen.getByRole("button", { name: "Your time zone Europe/Paris" }));
     await user.click(
       await screen.findByRole("option", { name: "Use default (Asia/Tokyo, from Automation)" })
     );
@@ -808,6 +809,30 @@ describe("GeneralSettingsPage", () => {
     expect(screen.getByTestId("settings-page-general-session-defaults-scope")).toHaveTextContent(
       "New sessions in the work profile start with these."
     );
+  });
+
+  it("Should translate the automatic runtime option without changing the agent", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<GeneralSettingsPage />);
+      const agent = screen.getByTestId("settings-page-general-default-agent");
+      const permission = screen.getByRole("radio", { name: /Full access/ });
+      expect(permission).toBeChecked();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("settings-page-general-default-runtime-select")).toHaveTextContent(
+        "Automático (recomendado)"
+      );
+      expect(permission).toHaveAccessibleName(/Acesso total/);
+      expect(permission).toBeChecked();
+      expect(agent).toHaveValue("general");
+      expect(personaState.setDraft).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should edit the default agent and offer Automatic only once a provider is chosen", () => {

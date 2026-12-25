@@ -4,6 +4,7 @@
  * `TranscriptColumn`/`DraftComposer`, `PanelToggle`, and `RightRegion` so S4 renders
  * inside the real OS shell with zero swarm vocabulary or fixtures.
  */
+import { useLocale } from "@compozy/i18n/react";
 import { ClipboardCheck, MessageSquare } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
@@ -12,7 +13,7 @@ import { SearchInput, StateGlyph, type TopbarSlotValue } from "@compozy/ui";
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
+import { sideChatPanelToggle } from "@/systems/session/lib/session-side";
 import {
   SESSION_ENTRY_PRELOAD_FIXTURE,
   sessionLifecycleActionsFixture,
@@ -181,6 +182,7 @@ export function ReleaseWindow({
   attentionCount = RELEASE_SNAPSHOT.needsOperator,
   panel,
 }: ReleaseWindowProps) {
+  const locale = useLocale();
   const {
     windowBodyRef,
     narrowWindow,
@@ -209,7 +211,7 @@ export function ReleaseWindow({
       <>
         <SessionPanelToggle onToggle={() => undefined} open={false} panel="review" />
         <SessionPanelToggle
-          {...SIDE_CHAT_PANEL_TOGGLE}
+          {...sideChatPanelToggle(locale)}
           attention={false}
           count={0}
           onToggle={() => undefined}

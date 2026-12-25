@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
@@ -57,14 +58,15 @@ const MAIN_STACK: LayoutNode = {
 };
 
 function Pane({ windowId, shown = true }: { windowId: string; shown?: boolean }) {
+  const locale = useLocale();
   const win = WINDOWS[windowId]!;
   return (
     <section
-      aria-label={`${getOsAppDescriptor(win.app).title} window`}
+      aria-label={`${getOsAppDescriptor(win.app).title(locale)} window`}
       className="flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas text-body text-subtle"
       hidden={!shown}
     >
-      {storySessionOf(win)?.name ?? getOsAppDescriptor(win.app).title}
+      {storySessionOf(win)?.name ?? getOsAppDescriptor(win.app).title(locale)}
     </section>
   );
 }

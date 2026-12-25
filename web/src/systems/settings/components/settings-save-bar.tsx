@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { Button, cn, Pill, Spinner } from "@compozy/ui";
@@ -22,14 +25,17 @@ function warningsFor(state: SettingsSaveBarState): string[] {
 }
 
 /** Choose the status message from the save lifecycle without losing supplied diagnostics. */
-function messageFor(state: Exclude<SettingsSaveBarState, { kind: "idle" }>): string {
+function messageFor(
+  state: Exclude<SettingsSaveBarState, { kind: "idle" }>,
+  locale: Locale = getLocale()
+): string {
   switch (state.kind) {
     case "dirty":
-      return "Unsaved changes";
+      return m.settings_forms_unsaved_changes({}, { locale });
     case "invalid":
-      return "Resolve validation errors before saving";
+      return m.settings_forms_resolve_validation_errors_before_saving({}, { locale });
     case "saving":
-      return "Saving…";
+      return m.settings_forms_saving_9({}, { locale });
     case "conflict":
     case "error":
     case "saved":
@@ -75,6 +81,8 @@ function SaveBarActions({
 }: Pick<SettingsSaveBarProps, "slug" | "onSave" | "onReset" | "onReload" | "onReapply"> & {
   state: VisibleSaveBarState;
 }) {
+  const locale = useLocale();
+
   if (state.kind === "conflict") {
     return (
       <>
@@ -86,7 +94,7 @@ function SaveBarActions({
           type="button"
           variant="ghost"
         >
-          Reload latest
+          {m.settings_forms_reload_latest({}, { locale })}
         </Button>
         <Button
           data-testid={`settings-page-${slug}-reapply`}
@@ -95,7 +103,7 @@ function SaveBarActions({
           size="sm"
           type="button"
         >
-          Reapply changes
+          {m.settings_forms_reapply_changes({}, { locale })}
         </Button>
       </>
     );
@@ -115,7 +123,7 @@ function SaveBarActions({
         type="button"
         variant="ghost"
       >
-        Discard
+        {m.settings_forms_discard({}, { locale })}
       </Button>
       <Button
         data-testid={`settings-page-${slug}-save`}
@@ -124,7 +132,7 @@ function SaveBarActions({
         size="sm"
         type="button"
       >
-        Save changes
+        {m.settings_forms_save_changes({}, { locale })}
       </Button>
     </>
   );
@@ -140,6 +148,8 @@ function SettingsSaveBar({
   onReapply,
   className,
 }: SettingsSaveBarProps) {
+  const locale = useLocale();
+
   if (state.kind === "idle") return null;
 
   const isDirty = state.kind === "dirty" || state.kind === "invalid";
@@ -173,7 +183,7 @@ function SettingsSaveBar({
               )}
               data-testid={`settings-page-${slug}-save-message`}
             >
-              {messageFor(state)}
+              {messageFor(state, locale)}
             </span>
             {warnings.length > 0 ? (
               <span

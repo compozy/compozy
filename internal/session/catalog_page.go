@@ -54,55 +54,62 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
+	InstanceSignals  store.SessionInstanceSignals
+	InstanceCaller   string
+	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
+	Columns          []string
+	Subagents        string
+	ReadScope        store.ReadScope
+	WorkspaceID      string
+	WorkspaceIDs     []string
+	WorktreeID       string
+	Folder           string
+	State            string
+	SessionType      Type
+	AgentName        string
+	ParentSessionID  string
+	RootSessionID    string
+	// ExcludeRootSessionID leaves out that session and every session rooted at it.
+	ExcludeRootSessionID string
+	Search               string
+	// parsedSearch lets live rows share one parse of Search. A pointer keeps this by-value struct small.
+	parsedSearch *listSearch
+	Badges       []Badge
+	Archive      store.SessionArchiveFilter
+	Later        store.SessionLaterFilter
+	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
+	Pinned           store.SessionPinnedFilter
+	Sort             string
+	Cursor           string
+	Limit            int
+	AncestorScope    AncestorScope
+	catalogMains     map[string]store.SessionCatalogMainOwner
+	InstanceMainIDs  []string
+	HideChildren     bool
+	AllWorkspaces    bool
+	Resumable        bool
+	AttentionOnly    bool
+	SearchTitleAgent bool // searches the visible title and the agent, not the default fields
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
-	InstanceMainIDs     []string
+	InstanceThreads     store.SessionInstanceThreads // removes or isolates the InstanceMainIDs threads
 	// ExcludeFinishedAutomation hides settled automation-run sessions from a
 	// default read; normalizeListQuery clears it for an explicit lookup.
 	ExcludeFinishedAutomation bool
 	// ExcludeAutomation hides every automation job or trigger run family the
 	// operator has not prompted; normalizeListQuery clears it for an explicit lookup.
 	ExcludeAutomation bool
-	Columns           []string
-	HideChildren      bool
-	Subagents         string
-	ReadScope         store.ReadScope
-	WorkspaceID       string
-	WorkspaceIDs      []string
-	AllWorkspaces     bool
-	WorktreeID        string
-	Folder            string
-	State             string
-	SessionType       Type
-	AgentName         string
-	ParentSessionID   string
-	RootSessionID     string
-	// ExcludeRootSessionID leaves out that session and every session rooted at it.
-	ExcludeRootSessionID string
-	SearchFields         string
-	Search               string
-	Resumable            bool
-	AttentionOnly        bool
-	Badges               []Badge
-	Archive              store.SessionArchiveFilter
-	Later                store.SessionLaterFilter
-	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
-	Pinned          store.SessionPinnedFilter
-	Sort            string
-	Cursor          string
-	Limit           int
-	SkipTotal       bool
-	SkipDecorations bool
+	SkipTotal         bool
+	SkipDecorations   bool
 	// IncludeAncestors adds hierarchy context to a decorated page.
 	IncludeAncestors bool
-	AncestorScope    AncestorScope
-	catalogMains     map[string]store.SessionCatalogMainOwner
 }
 
 // ListPage contains one bounded public session catalog result.
 type ListPage struct {
+	Labels   store.LabelPage
 	Sessions []*Info
 	// Ancestors provides missing parents outside the ranked page.
 	Ancestors  []*Info
@@ -122,6 +129,8 @@ type ListPage struct {
 }
 
 type sessionListFingerprint struct {
+	InstanceCaller  string                     `json:"instance_caller,omitempty"`
+	Labels          *store.LabelQuery          `json:"labels,omitzero"`
 	Facets          *store.SessionListFacets   `json:"facets,omitempty"`
 	Columns         []string                   `json:"columns,omitempty"`
 	HideChildren    bool                       `json:"hide_children,omitempty"`
@@ -153,6 +162,8 @@ type sessionListFingerprint struct {
 	// ExcludeInstanceMain binds the population, not the current main IDs, so a
 	// rotation between pages keeps the cursor valid.
 	ExcludeInstanceMain bool `json:"exclude_instance_main,omitempty"`
+	// InstanceThreads stays empty for include so existing cursors remain valid.
+	InstanceThreads store.SessionInstanceThreads `json:"instance_threads,omitempty"`
 	// ExcludeFinishedAutomation stays empty when unset so existing cursors remain valid.
 	ExcludeFinishedAutomation bool `json:"exclude_finished_automation,omitempty"`
 	// ExcludeAutomation stays empty when unset so existing cursors remain valid.
@@ -212,11 +223,28 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
 	durableQuery.DefaultBranches = defaultBranches
+	if normalized.Labels.Enabled() {
+		return m.labelListPage(ctx, pager, normalized, durableQuery, fingerprint)
+	}
 	durable, activeByID, activeMatches, err := m.readCatalogPageRows(ctx, pager, normalized, durableQuery)
 	if err != nil {
 		return ListPage{}, err
 	}
 
+	return m.mergeCatalogPage(ctx, normalized, durableQuery, fingerprint, durable, activeByID, activeMatches)
+}
+
+func (m *Manager) mergeCatalogPage(
+	ctx context.Context,
+	normalized ListQuery,
+	durableQuery store.SessionCatalogPageQuery,
+	fingerprint string,
+	durable store.SessionCatalogPage,
+	activeByID map[string]*Info,
+	activeMatches []store.SessionInfo,
+) (ListPage, error) {
+	after := durableQuery.After
+	var err error
 	var placements map[string]store.SessionPlacement
 	if catalogPageNeedsPlacement(normalized) {
 		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
@@ -239,7 +267,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		page.Working = new(durable.Working + working)
 		page.NeedsYou = new(durable.NeedsYou + needsYou)
 	}
-	page.Sessions, err = m.projectSessionMoves(ctx, projectSessionCatalogPage(candidates, activeByID), false)
+	page.Sessions, err = m.projectSessionMoves(ctx, m.projectSessionCatalogPage(candidates, activeByID), false)
 	if err != nil {
 		return ListPage{}, err
 	}
@@ -323,6 +351,8 @@ func sessionCatalogPageQuery(
 	excludedIDs []string,
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
+		InstanceSignals:      normalized.InstanceSignals,
+		Labels:               normalized.Labels,
 		AnnotationFilter:     normalized.AnnotationFilter,
 		Facets:               normalized.Facets,
 		Columns:              normalized.Columns,
@@ -340,7 +370,7 @@ func sessionCatalogPageQuery(
 		ParentSessionID:      normalized.ParentSessionID,
 		RootSessionID:        normalized.RootSessionID,
 		ExcludeRootSessionID: normalized.ExcludeRootSessionID,
-		SearchTitleAgent:     normalized.SearchFields == sessionCatalogSearchTitleAgent,
+		SearchTitleAgent:     normalized.SearchTitleAgent,
 		Search:               normalized.Search,
 		AttentionOnly:        normalized.AttentionOnly,
 		Badges:               badgeStrings(normalized.Badges),
@@ -360,6 +390,7 @@ func sessionCatalogPageQuery(
 	if normalized.SessionType == "" {
 		query.ExcludeVerdictOnly = true
 	}
+	query.Facets = withInstanceThreads(normalized.Facets, normalized.InstanceThreads, normalized.InstanceMainIDs)
 	return query
 }
 
@@ -384,7 +415,7 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 		info = normalizeExpiredSessionAttach(info, now)
 		activeByID[info.ID] = info
 		activeIDs = append(activeIDs, info.ID)
-		if sessionMatchesListQuery(info, query, now) {
+		if sessionMatchesListQuery(info, &query, now) {
 			activeMatches = append(activeMatches, sessionCatalogInfoFromRuntime(info))
 		}
 	}
@@ -393,6 +424,8 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 
 func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	fingerprint, err := listcursor.Fingerprint(sessionListFingerprint{
+		InstanceCaller:  query.InstanceCaller,
+		Labels:          query.Labels,
 		Facets:          query.Facets,
 		Columns:         query.Columns,
 		HideChildren:    query.HideChildren,
@@ -410,7 +443,7 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 		ParentSessionID: query.ParentSessionID,
 		RootSessionID:   query.RootSessionID,
 		ExcludeRoot:     query.ExcludeRootSessionID,
-		SearchFields:    query.SearchFields,
+		SearchFields:    query.searchFields(),
 		Search:          query.Search,
 		Resumable:       query.Resumable,
 		AttentionOnly:   query.AttentionOnly,
@@ -421,6 +454,7 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 		Sort:            query.Sort,
 
 		ExcludeInstanceMain:       query.ExcludeInstanceMain,
+		InstanceThreads:           query.InstanceThreads,
 		ExcludeFinishedAutomation: query.ExcludeFinishedAutomation,
 		ExcludeAutomation:         query.ExcludeAutomation,
 
@@ -432,7 +466,7 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	return fingerprint, nil
 }
 
-func projectSessionCatalogPage(
+func (m *Manager) projectSessionCatalogPage(
 	sessions []store.SessionInfo,
 	activeByID map[string]*Info,
 ) []*Info {
@@ -440,6 +474,7 @@ func projectSessionCatalogPage(
 	for index := range sessions {
 		stored := &sessions[index]
 		if active := activeByID[stored.ID]; active != nil {
+			m.hydrateCatalogLiveDetails(active)
 			active.InstanceID = stored.InstanceID
 			infos = append(infos, active)
 			continue
@@ -451,7 +486,7 @@ func projectSessionCatalogPage(
 
 func normalizeSubagentListFilter(value string) (string, error) {
 	switch value {
-	case "", "include":
+	case "", childrenInclude:
 		return "", nil
 	case childrenExclude, "only":
 		return value, nil

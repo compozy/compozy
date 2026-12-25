@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 
 import { useSettingsPage } from "./use-settings-page";
@@ -29,6 +30,8 @@ interface PendingProfileItem {
 }
 
 export function useSettingsHooksPage() {
+  const locale = useLocale();
+
   const { destination } = useProfileReadScope();
   const { activeWorkspaceId } = useActiveWorkspace();
   const filter =
@@ -61,7 +64,7 @@ export function useSettingsHooksPage() {
 
   const hooks: SettingsHookEntry[] = query.data?.hooks ?? [];
   const catalogHooks: HookCatalogEntry[] = catalogQuery.data?.hooks ?? [];
-  const displayRows = buildHooksDisplayRows(hooks, catalogHooks);
+  const displayRows = buildHooksDisplayRows(hooks, catalogHooks, locale);
   const liveRows = displayRows.filter(row => row.retirement === null);
   const retiredCount = displayRows.length - liveRows.length;
 

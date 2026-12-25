@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
-import { SIDE_CHAT_PANEL_TOGGLE } from "../../lib/session-side";
+import { sideChatPanelToggle } from "../../lib/session-side";
 import { SessionPanelToggle } from "../session-panel-toggle";
 
 function render(ui: ReactElement) {
@@ -74,7 +74,7 @@ describe("SessionPanelToggle", () => {
 
   it("Should render a listed icon token with its own glyph", () => {
     const { container } = render(
-      <SessionPanelToggle {...SIDE_CHAT_PANEL_TOGGLE} onToggle={vi.fn()} open={false} />
+      <SessionPanelToggle {...sideChatPanelToggle("en")} onToggle={vi.fn()} open={false} />
     );
 
     expect(container.querySelector('[data-icon="messages-square"]')).toBeInTheDocument();

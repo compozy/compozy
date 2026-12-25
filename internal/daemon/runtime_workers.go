@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/retention"
 
@@ -21,10 +22,13 @@ type daemonRuntimeWorkers struct {
 	signInRecovery        *ownedWorkerGroup
 	cloud                 *cloudclient.Client
 	remote                *remotehost.Host
+	push                  *mobilepush.Emitter
+	pushWorker            *ownedWorkerGroup
 	computers             *computers.Registry
 	proactiveChecks       *heartbeat.CheckService
-	loopMaintenance       *retention.PeriodicWorker
+	loopMaintenance       *loopMaintenanceWorker
 	instanceMaintenance   *retention.PeriodicWorker
+	checkpoints           *retention.PeriodicWorker
 	supervision           *retention.PeriodicWorker
 	replacementStops      *retention.PeriodicWorker
 	autoTitle             *autoTitleRuntime
@@ -32,6 +36,7 @@ type daemonRuntimeWorkers struct {
 	hostLoad              *admission.LoadMonitor
 	toolArtifacts         *toolspkg.ToolArtifactSweeper
 	sessionAttachments    *attachmentspkg.Sweeper
+	crashBundles          *retention.PeriodicWorker
 	authoredHeartbeatWake *apiHeartbeatWakePrompter
 	loopReconciler        *loopReconcilerRuntime
 	monitorWaits          *monitorWaitRunner
@@ -40,10 +45,14 @@ type daemonRuntimeWorkers struct {
 	mcpDeclarations       *ownedWorkerGroup
 	mcpAuthRenewal        *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
+	archivedTerminals     *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
+	sessionStorage        *ownedWorkerGroup
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
+	appendWrappedError(errs, "daemon: stop session storage conversion",
+		stopOwnedWorker(ctx, sessionStorageWorkerLabel, w.sessionStorage))
 	appendWrappedError(
 		errs,
 		"daemon: stop session move recovery",
@@ -54,6 +63,8 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	if w.computers != nil {
 		w.computers.Close()
 	}
+	appendWrappedError(errs, "daemon: stop phone notifications",
+		stopOwnedWorker(ctx, mobilePushWorkerLabel, w.pushWorker))
 	if w.remote != nil {
 		w.remote.Close()
 	}
@@ -62,6 +73,8 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	}
 	appendWrappedError(errs, "daemon: stop terminal window retirement",
 		stopOwnedWorker(ctx, "terminal window retirement", w.terminalWindows))
+	appendWrappedError(errs, "daemon: stop archived session terminals",
+		stopOwnedWorker(ctx, archivedTerminalsLabel, w.archivedTerminals))
 	appendWrappedError(errs, "daemon: stop MCP declarations watcher",
 		stopOwnedWorker(ctx, mcpDeclarationWatcherLabel, w.mcpDeclarations))
 	if w.proactiveChecks != nil {
@@ -79,6 +92,9 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	}
 	if w.replacementStops != nil {
 		appendWrappedError(errs, "daemon: stop replacement settlement", w.replacementStops.Shutdown(ctx))
+	}
+	if w.checkpoints != nil {
+		appendWrappedError(errs, "daemon: shutdown checkpoint retention", w.checkpoints.Shutdown(ctx))
 	}
 	if w.supervision != nil {
 		appendWrappedError(errs, "daemon: shutdown supervision", w.supervision.Shutdown(ctx))
@@ -125,6 +141,9 @@ func (w daemonRuntimeWorkers) shutdownObservability(ctx context.Context, errs *[
 			"daemon: shutdown session attachment retention",
 			w.sessionAttachments.Shutdown(ctx),
 		)
+	}
+	if w.crashBundles != nil {
+		appendWrappedError(errs, "daemon: shutdown crash bundle retention", w.crashBundles.Shutdown(ctx))
 	}
 	if w.authoredHeartbeatWake != nil {
 		appendWrappedError(

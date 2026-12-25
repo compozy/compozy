@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -17,6 +20,10 @@ const (
 	defaultReadLimit = 20
 	maxReadLimit     = 100
 	maxReadBytes     = 256 * 1024
+	viewFull         = "full"
+	viewFocus        = "focus"
+	focusExcerpt     = 500
+	emptyReadHint    = "No new messages. Do not poll. Swarm wakes you when a message addresses you."
 )
 
 type readInput struct {
@@ -25,8 +32,10 @@ type readInput struct {
 	Seq        *int   `json:"seq,omitempty"`
 	Author     string `json:"author,omitempty"`
 	Kind       string `json:"kind,omitempty"`
+	Highlights bool   `json:"highlights,omitempty"`
 	MentionsMe bool   `json:"mentions_me,omitempty"`
 	Advance    *bool  `json:"advance,omitempty"`
+	View       string `json:"view,omitempty"`
 	SwarmID    string `json:"swarm_id,omitempty"`
 }
 
@@ -36,6 +45,7 @@ type readResult struct {
 	More     bool          `json:"more"`
 	Limit    int           `json:"limit"`
 	Warnings []string      `json:"warnings,omitempty"`
+	Next     string        `json:"next,omitempty"`
 }
 
 type feedMessage struct {
@@ -43,11 +53,17 @@ type feedMessage struct {
 	Time      string        `json:"time"`
 	Author    messageAuthor `json:"author"`
 	Kind      string        `json:"kind"`
+	Headline  string        `json:"headline,omitempty"`
 	Text      string        `json:"text"`
+	ReplyTo   int           `json:"reply_to,omitempty"`
+	Via       string        `json:"via,omitempty"`
 	Mentions  []string      `json:"mentions"`
 	Cites     []int         `json:"cites"`
 	Captures  []capture     `json:"captures,omitempty"`
 	Truncated bool          `json:"truncated,omitempty"`
+	Excerpt   bool          `json:"excerpt,omitempty"`
+	// ReportedBy is "operator" when the CLI filed this report for the author.
+	ReportedBy string `json:"reported_by,omitempty"`
 }
 
 type messageAuthor struct {
@@ -63,7 +79,7 @@ func read(ctx context.Context, c call, in readInput) (readResult, error) {
 	if err != nil {
 		return readResult{}, err
 	}
-	a.swarmID, err = resolveSwarm(a, in.SwarmID)
+	a, a.swarmID, err = resolveReadableSwarm(a, in.SwarmID)
 	if err != nil {
 		return readResult{}, err
 	}
@@ -98,12 +114,16 @@ func validateRead(in readInput) error {
 		return invalid(fieldLimit, "use a positive page limit")
 	case in.Seq != nil && *in.Seq < 1:
 		return invalid("seq", "use a positive message number")
+	case in.View != "" && in.View != viewFull && in.View != viewFocus:
+		return invalid("view", "use full or focus")
+	case in.Highlights && (in.Kind != "" || in.Seq != nil):
+		return invalid("highlights", "do not combine it with kind or seq")
 	}
 	switch in.Kind {
-	case "", "brief", kindNote, kindBlocked, kindDone, kindError, system:
+	case "", kindBrief, kindNote, kindBlocked, kindDone, kindError, kindQuestion, kindDecision, kindHandoff, system:
 		return nil
 	default:
-		return invalid("kind", "use a feed message kind")
+		return invalid(fieldKind, "use brief, note, blocked, done, error, question, decision, handoff, or system")
 	}
 }
 
@@ -151,11 +171,30 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 	if in.Seq != nil && len(page.Messages) == 0 {
 		return readResult{}, failure("message_not_found", "Message not found.", details{"seq": *in.Seq})
 	}
-	if update && state != stateFinished && a.memberState == stateLive {
-		err = applyRead(ctx, q, a, in, &page)
+	if a.hasRoster() && in.After == nil && !in.filtered() && len(page.Messages) == 0 {
+		page.Next = emptyReadHint
+	}
+	if !update {
+		return page, nil
+	}
+	// The answer is the evidence of a read, also after the member or the swarm ended.
+	if err := markReceiptsRead(ctx, q, a, page.Messages); err != nil {
+		return page, err
+	}
+	if state != stateFinished && a.memberState == stateLive {
+		err = advanceRead(ctx, q, a, in, &page)
 	}
 	return page, err
 }
+
+// filtered reports a read that can skip messages. Such a read keeps the cursor unless the caller advances it.
+func (in *readInput) filtered() bool {
+	return in.Author != "" || in.Kind != "" || in.Highlights || in.MentionsMe
+}
+
+// highlightSQL selects the messages that a person reads first from row m.
+const highlightSQL = `(m.kind IN ('question', 'decision', 'handoff', 'blocked', 'error', 'done')
+	OR m.author_kind = 'operator' OR 'operator' IN (SELECT value FROM json_each(m.mentions_json)))`
 
 func loadReadPage(
 	ctx context.Context, q feedQuery, a actor, in readInput, result *readResult, after int,
@@ -164,23 +203,75 @@ func loadReadPage(
 	if in.Seq != nil {
 		seq, after, in.Author, in.Kind, in.MentionsMe = *in.Seq, 0, "", "", false
 	}
+	focused := in.View == viewFocus && in.Seq == nil && a.hasRoster()
+	var cited []int
+	if focused {
+		if cited, err = citedForMember(ctx, q, a, after); err != nil {
+			return err
+		}
+	}
 	rows, err := q.QueryContext(ctx, `SELECT seq, time, author_name, author_kind, kind, text, mentions_json, cites_json,
 		(SELECT json_group_array(json_object('id', c.id, 'series', c.series, 'caption', c.caption,
 			'bytes', c.bytes, 'width', c.width, 'height', c.height) ORDER BY c.rowid)
-		 FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq)
+		 FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq),
+		COALESCE(json_extract(m.post_receipt, '$.reported_by'), ''),
+		COALESCE(headline, ''), COALESCE(reply_to, 0), COALESCE(via, '')
 		FROM messages m WHERE swarm_id = ? AND seq > ? AND (? IS NULL OR seq = ?)
 			AND (? = '' OR author_name = ?) AND (? = '' OR kind = ?)
 			AND (NOT ? OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = ?))
+			AND (NOT ? OR `+highlightSQL+`)
 		ORDER BY seq LIMIT ?`, a.swarmID, after, seq, seq, in.Author, in.Author, in.Kind, in.Kind,
-		in.MentionsMe, a.name, result.Limit+1)
+		in.MentionsMe, a.name, in.Highlights, result.Limit+1)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	return collectReadPage(rows, result)
+	return collectReadPage(rows, result, func(message *feedMessage) {
+		if focused && len(message.Text) > focusExcerpt && !message.concerns(a.name) &&
+			!slices.Contains(cited, message.Seq) {
+			message.Text, message.Excerpt = feedExcerpt(message.Text, focusExcerpt), true
+		}
+	})
 }
 
-func collectReadPage(rows *sql.Rows, result *readResult) error {
+// concerns also matches a plain name, because authors discuss a member's work without a mention.
+func (m *feedMessage) concerns(name string) bool {
+	return m.Author.Kind == roleOperator || slices.Contains(m.Mentions, name) ||
+		m.Author.Name != name && namesMember(m.Text, name)
+}
+
+func namesMember(text, name string) bool {
+	for start := 0; ; {
+		found := strings.Index(text[start:], name)
+		if found < 0 {
+			return false
+		}
+		begin := start + found
+		end := begin + len(name)
+		if referenceBoundary(text, begin, end) && !strings.HasSuffix(text[:begin], "-") {
+			return true
+		}
+		start = end
+	}
+}
+
+// citedForMember lists the messages that unread messages to the member cite.
+func citedForMember(ctx context.Context, q feedQuery, a actor, after int) ([]int, error) {
+	var encoded string
+	err := q.QueryRowContext(ctx, `SELECT json_group_array(DISTINCT c.value)
+		FROM messages f, json_each(f.cites_json) c WHERE f.swarm_id = ? AND f.seq > ? AND f.author_name <> ?
+			AND f.cites_json <> '[]' AND f.mentions_json <> '[]'
+			AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = ?)`,
+		a.swarmID, after, a.name, a.name).Scan(&encoded)
+	if err != nil {
+		return nil, fmt.Errorf("swarm %s: list messages cited for %s: %w", a.swarmID, a.name, err)
+	}
+	var cited []int
+	err = jsonv2.Unmarshal([]byte(encoded), &cited)
+	return cited, err
+}
+
+func collectReadPage(rows *sql.Rows, result *readResult, project func(*feedMessage)) error {
 	size, err := readPageOverhead(result)
 	if err != nil {
 		return err
@@ -194,6 +285,7 @@ func collectReadPage(rows *sql.Rows, result *readResult) error {
 		if err != nil {
 			return err
 		}
+		project(&message)
 		encoded, err := json.Marshal(message)
 		if err != nil {
 			return err
@@ -267,7 +359,8 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	var message feedMessage
 	var mentions, cites, captures string
 	if err := rows.Scan(&message.Seq, &message.Time, &message.Author.Name, &message.Author.Kind,
-		&message.Kind, &message.Text, &mentions, &cites, &captures); err != nil {
+		&message.Kind, &message.Text, &mentions, &cites, &captures, &message.ReportedBy,
+		&message.Headline, &message.ReplyTo, &message.Via); err != nil {
 		return feedMessage{}, err
 	}
 	return message, errors.Join(
@@ -277,24 +370,21 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	)
 }
 
-func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
-	var lastReturned int
-	if n := len(page.Messages); n > 0 {
-		lastReturned = page.Messages[n-1].Seq
-		if err := consumeReadWake(ctx, q, a, lastReturned); err != nil {
-			return err
-		}
-	}
-	filtered := in.Author != "" || in.Kind != "" || in.MentionsMe
-	advance := !filtered
+// advanceRead moves the cursor past the messages of the page, and uses the wake that covers them.
+func advanceRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
+	advance := !in.filtered()
 	if in.Advance != nil {
 		advance = *in.Advance
 	}
-	if in.Seq != nil || !advance {
+	if in.Seq != nil || !advance || len(page.Messages) == 0 {
 		return nil
 	}
+	lastReturned := page.Messages[len(page.Messages)-1].Seq
 	if lastReturned <= *page.ReadSeq {
 		return nil
+	}
+	if err := consumeReadWake(ctx, q, a, lastReturned); err != nil {
+		return err
 	}
 	_, err := q.ExecContext(ctx, "UPDATE members SET read_seq = ? WHERE swarm_id = ? AND name = ?",
 		lastReturned, a.swarmID, a.name)

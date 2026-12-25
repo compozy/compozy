@@ -20,7 +20,7 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 		Use: "subagents <session-id>", Short: "List a session's subagents", Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if query.Limit < 1 || query.Limit > 200 {
-				return errors.New("cli: --limit must be between 1 and 200")
+				return cliErrorf("cli: --limit must be between 1 and 200")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -28,7 +28,7 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 			}
 			subagents, ok := client.(sessionSubagentsClient)
 			if !ok {
-				return errors.New("cli: subagents are unavailable")
+				return cliErrorf("cli: subagents are unavailable")
 			}
 			result, err := subagents.ListSessionSubagents(cmd.Context(), strings.TrimSpace(args[0]), query)
 			if err != nil {
@@ -97,9 +97,14 @@ func newSubagentCancelCommand(deps commandDeps) *cobra.Command {
 				return nil, "", err
 			}
 			if result.Status != "cancel_requested" {
-				return result, fmt.Sprintf("Subagent %s (%s) is %s.\n", id, row.Title, result.Status), nil
+				return result, fmt.Sprintf(
+					humanLabel("Subagent %s (%s) is %s.\n"),
+					id,
+					row.Title,
+					humanSubagentState(result.Status),
+				), nil
 			}
-			return result, fmt.Sprintf("Cancel requested for %s (%s).\n", id, row.Title), nil
+			return result, fmt.Sprintf(humanLabel("Cancel requested for %s (%s).\n"), id, row.Title), nil
 		},
 	)
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason for cancellation")
@@ -120,10 +125,10 @@ func newSubagentDeleteCommand(deps commandDeps) *cobra.Command {
 				return nil, "", err
 			}
 			if row.ChildSessionID != nil {
-				return *row, fmt.Sprintf("Deleted subagent %s (%s) and child session %s.\n",
+				return *row, fmt.Sprintf(humanLabel("Deleted subagent %s (%s) and child session %s.\n"),
 					id, row.Title, *row.ChildSessionID), nil
 			}
-			return *row, fmt.Sprintf("Deleted subagent %s (%s).\n", id, row.Title), nil
+			return *row, fmt.Sprintf(humanLabel("Deleted subagent %s (%s).\n"), id, row.Title), nil
 		},
 	)
 	flags.bind(cmd)
@@ -145,7 +150,7 @@ func newSubagentArchiveCommand(deps commandDeps, archive bool) *cobra.Command {
 			ctx context.Context, client sessionSubagentsClient, id string, row *contract.SubagentPayload,
 		) (any, string, error) {
 			result, err := client.SetSubagentArchived(ctx, row.WorkspaceID, id, archive)
-			return result, fmt.Sprintf("%s subagent %s (%s).\n", past, id, result.Title), err
+			return result, fmt.Sprintf(humanLabel(past+" subagent %s (%s).\n"), id, result.Title), err
 		},
 	)
 }
@@ -168,7 +173,7 @@ func newSubagentRenameCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, subagentOutput(result, func() (string, error) {
-				return fmt.Sprintf("Renamed subagent %s to %s.\n", id, result.Title), nil
+				return fmt.Sprintf(humanLabel("Renamed subagent %s to %s.\n"), id, result.Title), nil
 			}))
 		},
 	}
@@ -234,7 +239,7 @@ func executeSubagentCommand(
 	ctx context.Context, client sessionSubagentsClient, workspaceID, id string, action subagentCommandAction,
 ) (any, string, error) {
 	if id == "" {
-		return nil, "", errors.New("subagent ID is required")
+		return nil, "", cliErrorf("subagent ID is required")
 	}
 	row, err := client.GetSubagent(ctx, workspaceID, id)
 	if err != nil {
@@ -250,7 +255,7 @@ func subagentCommandClient(cmd *cobra.Command, deps commandDeps) (sessionSubagen
 	}
 	subagents, ok := client.(sessionSubagentsClient)
 	if !ok {
-		return nil, "", errors.New("cli: subagents are unavailable")
+		return nil, "", cliErrorf("cli: subagents are unavailable")
 	}
 	workspaceID, err := resolveWorkspaceFlagOverride(cmd, deps, client, false)
 	return subagents, workspaceID, err
@@ -264,10 +269,14 @@ func subagentOutput(value any, human func() (string, error)) outputBundle {
 	}
 }
 
+func humanSubagentState(state string) string {
+	return humanState("subagent.", state)
+}
+
 func subagentTable(page contract.SubagentListPayload, now time.Time) (string, error) {
 	var output strings.Builder
 	writer := tabwriter.NewWriter(&output, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(writer, "ID\tTITLE\tRUNTIME\tSTATUS\tELAPSED"); err != nil {
+	if _, err := fmt.Fprintln(writer, humanLabel("ID\tTITLE\tRUNTIME\tSTATUS\tELAPSED")); err != nil {
 		return "", err
 	}
 	for _, row := range page.Subagents {
@@ -278,7 +287,7 @@ func subagentTable(page contract.SubagentListPayload, now time.Time) (string, er
 			row.Title,
 			row.Runtime.Provider,
 			row.Runtime.Model,
-			row.Status,
+			humanSubagentState(row.Status),
 			subagentElapsed(row, now),
 		); err != nil {
 			return "", err
@@ -303,7 +312,7 @@ func subagentElapsed(row contract.SubagentPayload, now time.Time) string {
 		return fmt.Sprintf("%ds", seconds)
 	}
 	if seconds >= 3600 {
-		return fmt.Sprintf("%dh %02dm", seconds/3600, seconds%3600/60)
+		return fmt.Sprintf("%sh %02dm", OutputHuman.count(seconds/3600), seconds%3600/60)
 	}
 	return fmt.Sprintf("%dm %ds", seconds/60, seconds%60)
 }
@@ -313,74 +322,88 @@ func subagentDetails(row contract.SubagentPayload, now time.Time) string {
 	if row.ChildSessionID != nil {
 		child = *row.ChildSessionID
 		if row.ChildActivity != "" {
-			child += " (" + string(row.ChildActivity) + ")"
+			child += " (" + humanSessionState(string(row.ChildActivity)) + ")"
 		}
 	}
 	started := "—"
 	if row.StartedAt != nil {
-		started = row.StartedAt.Format("2006-01-02 15:04:05")
+		started = row.StartedAt.Format(humanLabel(time.DateTime))
 	}
 	if row.SettledAt != nil {
-		started += " · settled " + row.SettledAt.Format("2006-01-02 15:04:05") + " (" + subagentElapsed(row, now) + ")"
+		started += humanLabel(
+			" · settled ",
+		) + row.SettledAt.Format(
+			humanLabel(time.DateTime),
+		) + " (" + subagentElapsed(
+			row,
+			now,
+		) + ")"
 	}
 	runtime := []string{}
 	for _, value := range []string{
-		row.Runtime.Provider, row.Runtime.Model, row.Runtime.ReasoningEffort, row.Runtime.Speed,
+		row.Runtime.Provider, row.Runtime.Model, humanLabel(row.Runtime.ReasoningEffort), humanLabel(row.Runtime.Speed),
 	} {
 		if value != "" {
 			runtime = append(runtime, value)
 		}
 	}
 	output := fmt.Sprintf(
-		"Subagent      %s\nTitle         %s\nParent        %s (turn %s)\nChild         %s\n"+
-			"Runtime       %s\nStatus        %s (%s) · %s\n",
+		humanLabel("Subagent      %s\nTitle         %s\nParent        %s (turn %s)\nChild         %s\n"+
+			"Runtime       %s\nStatus        %s (%s) · %s\n"),
 		row.SubagentID,
 		row.Title,
 		row.ParentSessionID,
 		row.ParentTurnID,
 		child,
 		strings.Join(runtime, " · "),
-		row.Status,
-		strings.ReplaceAll(row.WorkState, "_", " "),
-		row.Delivery,
+		humanSubagentState(row.Status),
+		humanLabel(strings.ReplaceAll(row.WorkState, "_", " ")),
+		humanLabel(row.Delivery),
 	)
-	output += "Isolation     " + row.Isolation + "\n"
-	if wt := row.Worktree; wt != nil {
-		branch := wt.Branch
-		if wt.BaseSHA != "" {
-			branch += " ← " + wt.BaseSHA[:min(7, len(wt.BaseSHA))]
-		}
-		if wt.CommitsAhead != nil {
-			branch += fmt.Sprintf(" · %d ahead", *wt.CommitsAhead)
-		}
-		if wt.DirtyFiles != nil {
-			if *wt.DirtyFiles == 0 {
-				branch += " · clean"
-			} else {
-				branch += fmt.Sprintf(" · %d changed", *wt.DirtyFiles)
-			}
-		}
-		output += fmt.Sprintf("Worktree      %s (%s)\nBranch        %s\n", wt.Name, wt.ID, branch)
-		if wt.PullRequest != nil {
-			output += fmt.Sprintf(
-				"Pull request  #%d %s · %s\n",
-				wt.PullRequest.Number,
-				wt.PullRequest.State,
-				wt.PullRequest.URL,
-			)
-		} else if wt.PullRequestStatus != "" {
-			output += "Pull request  status " + wt.PullRequestStatus + "\n"
-		}
-		if wt.ObservedAt != nil {
-			output += "Observed      " + wt.ObservedAt.Format("2006-01-02 15:04:05") + "\n"
-		}
-	}
-	output += "Started       " + started + "\n"
+	output += humanLabel("Isolation     ") + humanLabel(row.Isolation) + "\n"
+	output += subagentWorktreeDetails(row.Worktree)
+	output += humanLabel("Started       ") + started + "\n"
 	if row.Result != nil {
-		output += "\nResult\n" + *row.Result + "\n"
+		output += humanLabel("\nResult\n") + *row.Result + "\n"
 	}
 	if row.Error != nil {
-		output += "\nError\n" + *row.Error + "\n"
+		output += humanLabel("\nError\n") + *row.Error + "\n"
+	}
+	return output
+}
+
+func subagentWorktreeDetails(wt *contract.SubagentWorktreePayload) string {
+	if wt == nil {
+		return ""
+	}
+	var output string
+	branch := wt.Branch
+	if wt.BaseSHA != "" {
+		branch += " ← " + wt.BaseSHA[:min(7, len(wt.BaseSHA))]
+	}
+	if wt.CommitsAhead != nil {
+		branch += " · " + humanQuantity(int64(*wt.CommitsAhead), "1 ahead", "%s ahead")
+	}
+	if wt.DirtyFiles != nil {
+		if *wt.DirtyFiles == 0 {
+			branch += humanLabel(" · clean")
+		} else {
+			branch += " · " + humanQuantity(int64(*wt.DirtyFiles), "1 changed", "%s changed")
+		}
+	}
+	output += fmt.Sprintf(humanLabel("Worktree      %s (%s)\nBranch        %s\n"), wt.Name, wt.ID, branch)
+	if wt.PullRequest != nil {
+		output += fmt.Sprintf(
+			"Pull request  #%d %s · %s\n",
+			wt.PullRequest.Number,
+			humanLabel(wt.PullRequest.State),
+			wt.PullRequest.URL,
+		)
+	} else if wt.PullRequestStatus != "" {
+		output += humanLabel("Pull request  status ") + humanLabel(wt.PullRequestStatus) + "\n"
+	}
+	if wt.ObservedAt != nil {
+		output += humanLabel("Observed      ") + wt.ObservedAt.Format(humanLabel(time.DateTime)) + "\n"
 	}
 	return output
 }

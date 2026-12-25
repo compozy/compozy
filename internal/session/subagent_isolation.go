@@ -18,7 +18,7 @@ func (s *subagentService) provisionIsolation(
 	row *store.SessionSubagent,
 ) error {
 	if s.worktrees == nil {
-		return &ErrSubagentIsolationFailed{Cause: "unavailable"}
+		return &ErrSubagentIsolationFailed{Cause: statusUnavailable}
 	}
 	wt, err := s.worktrees.Provision(
 		ctx,

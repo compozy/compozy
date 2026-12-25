@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw } from "@compozy/ui/icons";
 
 import {
@@ -48,6 +50,8 @@ export function ProviderModelCatalogStatus({
   enabled = true,
   variant = "catalog",
 }: ProviderModelCatalogStatusProps) {
+  const locale = useLocale();
+
   const inspecting = variant === "inspector";
   const statusQuery = useProviderModelStatus({ providerId, enabled });
   const refreshMutation = useRefreshProviderModels();
@@ -55,7 +59,7 @@ export function ProviderModelCatalogStatus({
   if (!enabled) {
     return (
       <p className="text-form-hint text-subtle" data-testid={`${testId}-disabled`}>
-        The model list updates once the app is installed.
+        {m.settings_providers_the_model_list_updates_once_the_app_is({}, { locale })}
       </p>
     );
   }
@@ -65,11 +69,13 @@ export function ProviderModelCatalogStatus({
   }
 
   const sources = statusQuery.data?.sources ?? [];
-  const refreshError = modelRefreshErrorMessage(refreshMutation.error, sources);
+  const refreshError = modelRefreshErrorMessage(refreshMutation.error, sources, locale);
   const queryError = errorMessage(statusQuery.error);
 
   const refreshing = refreshMutation.isPending || statusQuery.isFetching;
-  const refreshLabel = inspecting ? "Refresh model list" : "Refresh catalog";
+  const refreshLabel = inspecting
+    ? m.settings_providers_refresh_model_list({}, { locale })
+    : m.settings_providers_refresh_catalog({}, { locale });
 
   const handleRefresh = () => {
     refreshMutation.mutate({ providerId, force: true });
@@ -116,7 +122,7 @@ export function ProviderModelCatalogStatus({
         ) : (
           <RefreshCw aria-hidden="true" />
         )}
-        {refreshing ? "Refreshing…" : refreshLabel}
+        {refreshing ? m.settings_providers_refreshing({}, { locale }) : refreshLabel}
       </Button>
     </div>
   );
@@ -128,11 +134,17 @@ interface CatalogViewProps {
 }
 
 function CatalogLoading({ inspecting, testId }: CatalogViewProps) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex flex-col gap-3"
       data-testid={`${testId}-loading`}
-      label={inspecting ? "Loading model list" : "Loading catalog status"}
+      label={
+        inspecting
+          ? m.settings_providers_loading_model_list({}, { locale })
+          : m.settings_providers_loading_catalog_status({}, { locale })
+      }
     >
       <div className="flex flex-col gap-1.5">
         {SKELETON_SOURCES.map(source => (
@@ -161,6 +173,8 @@ function CatalogSources({
   testId,
   hasError,
 }: CatalogViewProps & { sources: readonly ProviderModelSourceStatus[]; hasError: boolean }) {
+  const locale = useLocale();
+
   if (sources.length === 0) {
     if (hasError) return null;
     return inspecting ? (
@@ -168,11 +182,11 @@ function CatalogSources({
         data-testid={`${testId}-empty`}
         fill={false}
         size="compact"
-        title="No model list yet"
+        title={m.settings_providers_no_model_list_yet({}, { locale })}
       />
     ) : (
       <p className="text-form-hint text-subtle" data-testid={`${testId}-empty`}>
-        No catalog sources reporting yet.
+        {m.settings_providers_no_catalog_sources_reporting_yet({}, { locale })}
       </p>
     );
   }
@@ -199,10 +213,11 @@ function CatalogSourceRow({
   inspecting,
   testId,
 }: CatalogViewProps & { source: ProviderModelSourceStatus }) {
-  const failure = modelSourceFailureMessage(source);
+  const locale = useLocale();
+
+  const failure = modelSourceFailureMessage(source, locale);
   const lastSuccess = source.last_success?.trim();
   const timestamp = lastSuccess || source.last_refresh?.trim();
-  const noun = inspecting ? "model" : "row";
 
   return (
     <Item className={SOURCE_ITEM_CLASS} size="xs" data-testid={testId}>
@@ -212,7 +227,9 @@ function CatalogSourceRow({
         </ItemTitle>
         {timestamp ? (
           <span className="flex flex-wrap items-center gap-1 text-form-hint text-muted-foreground">
-            {lastSuccess ? "Updated" : "Last attempt"}
+            {lastSuccess
+              ? m.settings_providers_updated({}, { locale })
+              : m.settings_providers_last_attempt({}, { locale })}
             <Time iso={timestamp} mode="relative" />
           </span>
         ) : null}
@@ -222,8 +239,19 @@ function CatalogSourceRow({
           className="text-form-hint whitespace-nowrap text-muted-foreground tabular-nums"
           data-testid={`${testId}-rows`}
         >
-          {source.row_count} {noun}
-          {source.row_count === 1 ? "" : "s"}
+          {inspecting
+            ? (source.row_count === 1
+                ? m.settings_providers_models_one
+                : m.settings_providers_models_many)(
+                { count: source.row_count.toLocaleString(locale) },
+                { locale }
+              )
+            : (source.row_count === 1
+                ? m.settings_providers_rows_one
+                : m.settings_providers_rows_many)(
+                { count: source.row_count.toLocaleString(locale) },
+                { locale }
+              )}
         </span>
         <CatalogSourceCues source={source} inspecting={inspecting} />
       </ItemActions>
@@ -234,6 +262,13 @@ function CatalogSourceRow({
   );
 }
 
+const refreshLabel = new Map([
+  ["idle", m.settings_providers_refresh_state_idle],
+  ["refreshing", m.settings_providers_refresh_state_refreshing],
+  ["succeeded", m.settings_providers_refresh_state_succeeded],
+  ["failed", m.settings_providers_refresh_state_failed],
+  ["ready", m.settings_providers_refresh_state_ready],
+]);
 function CatalogSourceCues({
   source,
   inspecting,
@@ -241,13 +276,21 @@ function CatalogSourceCues({
   source: ProviderModelSourceStatus;
   inspecting: boolean;
 }) {
+  const locale = useLocale();
+
   const needsAuth = source.failure_reason === "auth_required";
   const state = source.refresh_state;
-  const staleLabel = inspecting ? "Out of date" : "stale";
+  const staleLabel = inspecting
+    ? m.settings_providers_out_of_date({}, { locale })
+    : m.settings_providers_refresh_state_stale({}, { locale });
   return (
     <>
       <Pill tone={needsAuth || state === "stale" ? "warning" : modelRefreshStateTone(state)}>
-        {needsAuth ? "Sign in" : state === "stale" ? staleLabel : state}
+        {needsAuth
+          ? m.settings_providers_sign_in_9({}, { locale })
+          : state === "stale"
+            ? staleLabel
+            : (refreshLabel.get(state)?.({}, { locale }) ?? state)}
       </Pill>
       {source.stale && (state !== "stale" || needsAuth) ? (
         <Pill tone="warning">{staleLabel}</Pill>

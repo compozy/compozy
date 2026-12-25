@@ -1,6 +1,8 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { type ComponentProps, type ContextType, use, useEffect, useState } from "react";
+import { type ComponentProps, type ContextType, type ReactNode, use, useEffect } from "react";
 
 import {
   SessionContinueDivider,
@@ -21,6 +23,8 @@ import {
 } from "@/systems/session/lib/session-message-payload";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import { SubagentOriginContext } from "@/systems/session/contexts/session-subagents-context-value";
+import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
+import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
 import { AssistantMessage } from "./session-assistant-message";
 import { deriveSessionRows } from "./session-timeline.logic";
@@ -31,11 +35,13 @@ import {
   SessionAgentMessage,
   SessionAutomatedMessage,
   SessionChildWakeMessage,
+  SessionChildrenWakeMessage,
   SessionSubagentWakeMessage,
   SessionMonitorWakeMessage,
   SessionReplyMessage,
 } from "./session-agent-message";
 import { SessionInboundGroupSlot, SessionInboundGroupsProvider } from "./session-inbound-group";
+import { SessionHiddenReportsProvider } from "@/systems/session/lib/session-hidden-reports-context";
 import {
   type SessionFailurePayload,
   type SessionState,
@@ -43,11 +49,13 @@ import {
   useSessionTransportState,
 } from "@/systems/session";
 
-function SessionThreadMessage() {
+function SessionThreadMessageContent() {
+  const locale = useLocale();
+
   const role = useAuiState(state => state.message.role);
   const metadata = useAuiState(state => state.message.metadata);
 
-  const wake = sessionMessageWake(metadata);
+  const wake = sessionMessageWake(metadata, locale);
   switch (wake?.kind) {
     case "reply":
       return <SessionReplyMessage reply={wake.reply} />;
@@ -55,6 +63,8 @@ function SessionThreadMessage() {
       return <SessionMonitorWakeMessage wake={wake.monitor} />;
     case "child":
       return <SessionChildWakeMessage child={wake.child} />;
+    case "children":
+      return <SessionChildrenWakeMessage />;
     case "subagent":
       return <SessionSubagentWakeMessage />;
   }
@@ -64,13 +74,22 @@ function SessionThreadMessage() {
     return origin ? (
       <SessionAgentMessage origin={origin} />
     ) : (
-      <SessionAutomatedMessage source={extensionMessageSource(metadata)} />
+      <SessionAutomatedMessage source={extensionMessageSource(metadata, locale)} />
     );
   }
   if (role === "assistant") {
     return <AssistantMessage />;
   }
   return null;
+}
+
+function SessionThreadMessage() {
+  const messageId = useAuiState(state => state.message.id);
+  return (
+    <DisclosureOwner id={messageId}>
+      <SessionThreadMessageContent />
+    </DisclosureOwner>
+  );
 }
 
 type MessageComponents = ComponentProps<typeof ThreadPrimitive.Unstable_MessageById>["components"];
@@ -205,13 +224,14 @@ function ThreadMessageRows({
 // Status events (hook dispatches, usage, progress ticks) are transcript messages that
 // render nothing, so a transcript holding only those has said nothing yet.
 function hasNarrativeMessage(
-  messages: ReturnType<typeof useSessionTranscriptThreadState>["messages"]
+  messages: ReturnType<typeof useSessionTranscriptThreadState>["messages"],
+  locale: Locale
 ): boolean {
   return messages.some(
     message =>
       message.role === "user" ||
-      sessionMessageWake(message.metadata) !== null ||
-      deriveSessionRows(toTimelineParts(message)).length > 0
+      sessionMessageWake(message.metadata, locale) !== null ||
+      deriveSessionRows(toTimelineParts(message), undefined, locale).length > 0
   );
 }
 
@@ -284,6 +304,7 @@ export function ThreadMessages({
   failure,
   startupFailed,
   onJumpToMessage,
+  emptyState,
 }: {
   agentName: string;
   sessionId: string;
@@ -305,15 +326,20 @@ export function ThreadMessages({
   startupFailed: boolean;
   /** Scrolls the transcript to one of its messages (an "In reply" jump). */
   onJumpToMessage?: (threadMessageId: string) => void;
+  /** Optional custom empty state rendered when the session has zero narrative messages. */
+  emptyState?: ReactNode;
 }) {
+  const locale = useLocale();
+
   const transport = useSessionTransportState();
   const origin = use(SessionOriginContext);
   // Held here, not in the virtualized first row, so the block stays open while
   // that row scrolls out of the window and back.
-  const [inheritedExpanded, setInheritedExpanded] = useState(false);
+  const [inheritedChoice, chooseInherited] = useDisclosureChoice("inherited");
+  const inheritedExpanded = inheritedChoice === true;
   const inherited: InheritedDisclosure = {
     expanded: inheritedExpanded,
-    toggle: () => setInheritedExpanded(expanded => !expanded),
+    toggle: () => chooseInherited(!inheritedExpanded),
   };
   const syncFailure =
     transport.phase === "failed" && transport.failure !== null
@@ -335,7 +361,7 @@ export function ThreadMessages({
   // Nothing said yet: no messages, or only status events that render no row. With
   // older history still unloaded the window cannot claim the session is empty.
   const saidNothing =
-    messageCount === 0 || (!showLoadOlder && !hasNarrativeMessage(transcriptMessages));
+    messageCount === 0 || (!showLoadOlder && !hasNarrativeMessage(transcriptMessages, locale));
   if (
     origin !== null &&
     saidNothing &&
@@ -366,6 +392,7 @@ export function ThreadMessages({
           startupFailed={startupFailed}
           isSessionRunning={isSessionRunning}
           syncFailure={syncFailure}
+          emptyState={emptyState}
         />
       </>
     );
@@ -373,18 +400,20 @@ export function ThreadMessages({
 
   return (
     <ReadonlyThreadProvider messages={transcriptMessages}>
-      <SessionInboundGroupsProvider messages={transcriptMessages} onJump={onJumpToMessage}>
-        <ThreadMessageRows
-          messageIds={transcriptMessages.map(message => message.id)}
-          measureVirtualElement={measureVirtualElement}
-          virtualItems={virtualItems}
-          virtualTotalSize={virtualTotalSize}
-          leadingItemCount={leadingItemCount}
-          isFetchingOlder={isFetchingOlder}
-          loadOlder={loadOlder}
-          inherited={inherited}
-        />
-      </SessionInboundGroupsProvider>
+      <SessionHiddenReportsProvider>
+        <SessionInboundGroupsProvider onJump={onJumpToMessage}>
+          <ThreadMessageRows
+            messageIds={transcriptMessages.map(message => message.id)}
+            measureVirtualElement={measureVirtualElement}
+            virtualItems={virtualItems}
+            virtualTotalSize={virtualTotalSize}
+            leadingItemCount={leadingItemCount}
+            isFetchingOlder={isFetchingOlder}
+            loadOlder={loadOlder}
+            inherited={inherited}
+          />
+        </SessionInboundGroupsProvider>
+      </SessionHiddenReportsProvider>
     </ReadonlyThreadProvider>
   );
 }

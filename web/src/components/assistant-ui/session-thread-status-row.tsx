@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   deriveThinkingState,
   SessionThinkingRow,
@@ -53,6 +54,8 @@ export function SessionThreadStatusRow({
   stopCompletionNote = false,
   stopping = false,
 }: SessionThreadStatusRowProps) {
+  const locale = useLocale();
+
   const { messages } = useSessionTranscriptThreadState();
   const transport = useSessionTransportState();
   const dispatch = useSessionPromptDispatch();
@@ -78,7 +81,7 @@ export function SessionThreadStatusRow({
       running={running}
       stopping={stopping}
       thinking={thinking === "thinking"}
-      lastTurn={running ? null : lastSettledTurn(messages, session ?? {})}
+      lastTurn={running ? null : lastSettledTurn(messages, session ?? {}, locale)}
       liveDataEnabled={liveDataEnabled}
       pausedAtMs={liveDataEnabled ? null : transport.lastLiveAt}
       reducedMotion={reducedMotion}

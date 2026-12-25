@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +27,13 @@ export interface OsAboutDialogProps {
 const UNKNOWN = "—";
 
 /** The headline rows' labels: static copy, so the loading shape names them too. */
-const ABOUT_LABELS = { version: "Version", status: "Status", started: "Started" } as const;
+function aboutLabels(locale: Locale) {
+  return {
+    version: m.shell_version({}, { locale }),
+    status: "Status",
+    started: m.shell_started({}, { locale }),
+  };
+}
 const ABOUT_VALUE_PROPS = { className: "truncate font-mono text-micro text-fg" };
 
 /**
@@ -33,15 +42,17 @@ const ABOUT_VALUE_PROPS = { className: "truncate font-mono text-micro text-fg" }
  * in `internal/version` but are never published, so they are not invented here.
  */
 export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
+  const locale = useLocale();
+  const labels = aboutLabels(locale);
   const daemon = useDaemonStatus({ enabled: open });
   const status = useStatus({ enabled: open });
   const rows = daemon.data
     ? [
-        { id: "version", label: ABOUT_LABELS.version, value: daemon.data.version ?? UNKNOWN },
-        { id: "status", label: ABOUT_LABELS.status, value: daemon.data.status },
+        { id: "version", label: labels.version, value: daemon.data.version ?? UNKNOWN },
+        { id: "status", label: labels.status, value: daemon.data.status },
         {
           id: "started",
-          label: ABOUT_LABELS.started,
+          label: labels.started,
           value: <Time iso={daemon.data.started_at} />,
         },
       ]
@@ -49,13 +60,21 @@ export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
   // Operator detail stays one step deeper: closed by default (calm defaults).
   const technicalRows = daemon.data
     ? [
-        { id: "pid", label: "Process", value: String(daemon.data.pid) },
-        { id: "http", label: "HTTP", value: `${daemon.data.http_host}:${daemon.data.http_port}` },
-        { id: "socket", label: "Socket", value: daemon.data.socket },
-        { id: "home", label: "Home directory", value: daemon.data.user_home_dir },
+        { id: "pid", label: m.shell_process({}, { locale }), value: String(daemon.data.pid) },
+        {
+          id: "http",
+          label: m.shell_http({}, { locale }),
+          value: `${daemon.data.http_host}:${daemon.data.http_port}`,
+        },
+        { id: "socket", label: m.shell_socket({}, { locale }), value: daemon.data.socket },
+        {
+          id: "home",
+          label: m.shell_home_directory({}, { locale }),
+          value: daemon.data.user_home_dir,
+        },
         {
           id: "config",
-          label: "Config file",
+          label: m.shell_config_file({}, { locale }),
           value: status.data?.config.config_file ?? UNKNOWN,
         },
       ]
@@ -72,20 +91,22 @@ export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
           <Logo variant="symbol" decorative className="size-6" />
           <div className="flex min-w-0 flex-col gap-1">
             <DialogTitle>CompozyOS</DialogTitle>
-            <DialogDescription>An operating system for AI agents.</DialogDescription>
+            <DialogDescription>
+              {m.shell_an_operating_system_for_ai_agents({}, { locale })}
+            </DialogDescription>
           </div>
         </DialogHeader>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 wrap-anywhere">
           {daemon.isPending ? <AboutRowsSkeleton /> : null}
           {daemon.isError ? (
             <p className="text-small-body text-destructive" role="status">
-              CompozyOS status is unavailable. The desktop keeps running on its last snapshot.
+              {m.shell_compozy_os_status_is_unavailable_the_desktop_keeps({}, { locale })}
             </p>
           ) : null}
           {rows.length > 0 ? (
             <div className="flex flex-col gap-4">
               <AboutRows rows={rows} />
-              <Disclosure label="Technical details" size="md">
+              <Disclosure label={m.shell_technical_details({}, { locale })} size="md">
                 <AboutRows rows={technicalRows} />
               </Disclosure>
             </div>
@@ -122,10 +143,14 @@ function AboutRows({
  * and the closed Technical details fold as a chevron and a line, under one busy region.
  */
 function AboutRowsSkeleton() {
+  const locale = useLocale();
   return (
-    <SkeletonRegion className="flex flex-col gap-4" label="Reading CompozyOS status">
+    <SkeletonRegion
+      className="flex flex-col gap-4"
+      label={m.shell_reading_compozy_os_status({}, { locale })}
+    >
       <MetadataList aria-hidden="true">
-        {Object.values(ABOUT_LABELS).map(label => (
+        {Object.values(aboutLabels(locale)).map(label => (
           <MetadataListRow key={label} label={label} valueProps={ABOUT_VALUE_PROPS}>
             <SkeletonText className="w-32" />
           </MetadataListRow>

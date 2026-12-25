@@ -22,8 +22,10 @@ import {
 } from "lexical";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { claimSessionComposerFocus, sessionComposerFocusStore } from "@/systems/session";
+import { readClipboardPaste } from "@/systems/session/lib/session-attachment-paste";
 
 import { readCursorSnapshot, type EditorCursorSnapshot } from "./session-composer-cursor-snapshot";
 import { detectMentionTrigger, type SessionMentionTrigger } from "./session-mention-model";
@@ -37,12 +39,20 @@ export interface SessionComposerInputHandle {
  * Exposes an imperative focus handle for prefill flows outside the editor.
  */
 export function SessionComposerHandleBridge({
+  editing,
   onHandle,
 }: {
+  editing: boolean;
   onHandle: (handle: SessionComposerInputHandle | null) => void;
 }) {
   const [editor] = useLexicalComposerContext();
   const publishHandle = useEffectEvent(onHandle);
+
+  // Edit can start while the stopped session's composer is inert. Transfer DOM focus
+  // after React enables the field, even if Lexical already has a selection.
+  useEffect(() => {
+    if (editing) editor.getRootElement()?.focus({ preventScroll: true });
+  }, [editing, editor]);
 
   useEffect(() => {
     publishHandle({
@@ -102,7 +112,7 @@ export function SessionBusyEnterPlugin({
     return editor.registerCommand(
       KEY_ENTER_COMMAND,
       event => {
-        if (!event || event.isComposing) return false;
+        if (!event || isImeKey(event)) return false;
         if (event.shiftKey) return false;
         const opposite = event.ctrlKey || event.metaKey;
         if (!opposite && pluginRegistry) {
@@ -303,8 +313,7 @@ export function SessionMentionTriggerPlugin({
       },
       COMMAND_PRIORITY_CRITICAL
     );
-    const yieldToComposition = (event: KeyboardEvent | null) =>
-      event !== null && (event.isComposing || event.keyCode === 229);
+    const yieldToComposition = (event: KeyboardEvent | null) => event !== null && isImeKey(event);
     const unregisterCompositionKeys = [
       KEY_ARROW_DOWN_COMMAND,
       KEY_ARROW_UP_COMMAND,
@@ -324,7 +333,7 @@ export function SessionMentionTriggerPlugin({
 
 /**
  * Clipboard files become composer attachments. Binary never enters the editor;
- * text/markdown clipboard content keeps the default paste path.
+ * text of the same clipboard keeps the default paste path.
  */
 export function SessionComposerPastePlugin() {
   const [editor] = useLexicalComposerContext();
@@ -340,11 +349,11 @@ export function SessionComposerPastePlugin() {
     return editor.registerCommand(
       PASTE_COMMAND,
       event => {
-        if (!isClipboardEvent(event)) return false;
-        const files = Array.from(event.clipboardData?.files ?? []);
-        if (files.length === 0) return false;
-        event.preventDefault();
+        if (!isClipboardEvent(event) || !event.clipboardData) return false;
+        const { files, keepsText } = readClipboardPaste(event.clipboardData);
         addFiles(files);
+        if (keepsText) return false;
+        event.preventDefault();
         return true;
       },
       COMMAND_PRIORITY_HIGH

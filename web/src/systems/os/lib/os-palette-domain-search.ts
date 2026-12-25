@@ -1,4 +1,8 @@
-import type { LucideIcon } from "@compozy/ui/icons";
+import { getLocale, type Locale } from "@compozy/i18n";
+import { paletteSectionLabel } from "./palette-section-label";
+import { paletteStatusLabel } from "./palette-status-label";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { FolderGit2, type LucideIcon } from "@compozy/ui/icons";
 
 import {
   automationSentenceText,
@@ -12,7 +16,7 @@ import {
 import type { ExtensionEntry } from "@/systems/extensions";
 import type { VaultSecret } from "@/systems/vault";
 import { ownerFromRow, type ProfileOwner, type ProfileOwnerLabel } from "@/systems/profiles";
-import { DESTINATION_COPY, type DataScope } from "@/systems/workspace";
+import { destinationCopy, type DataScope } from "@/systems/workspace";
 
 import { compareStatusAttentionFirst } from "@/lib/status-tone";
 
@@ -20,7 +24,7 @@ import type { CmdPaletteRankSignals } from "./cmd-palette-types";
 import type { OsAppId, OsWindowRoute } from "./os-types";
 import { rankCandidates } from "./ranking/rank";
 import type { RankingCandidate } from "./ranking/types";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 
 export interface OsPaletteDomainRow {
   readonly key: string;
@@ -30,7 +34,7 @@ export interface OsPaletteDomainRow {
   /** Owning workspace for global rows that need a workspace switch before opening. */
   readonly workspaceId?: string;
   readonly app: OsAppId;
-  /** Kind glyph that replaces the app mark (automation start kinds). */
+  /** Kind glyph that replaces the app mark (automation start kinds, worktrees). */
   readonly icon?: LucideIcon;
   readonly route: OsWindowRoute;
   /** Worktree rows scope the shell instead of opening an application route. */
@@ -64,7 +68,6 @@ export interface DomainSeed extends RankingCandidate {
 export interface QueryState {
   readonly isError: boolean;
   readonly isLoading: boolean;
-  readonly error: unknown;
 }
 
 export interface PaletteWorktreeRow extends ProfileOwnerLabel {
@@ -92,10 +95,11 @@ export function isPaletteDomainSearchEnabled(
 export function workspaceLabel(
   scope: DataScope,
   workspaceId: string | null | undefined,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): string | undefined {
   if (scope.kind !== "all") return undefined;
-  if (!workspaceId) return DESTINATION_COPY.user;
+  if (!workspaceId) return destinationCopy(locale).user;
   return names.get(workspaceId) ?? workspaceId;
 }
 
@@ -117,6 +121,10 @@ export function agentRoute(name: string): OsWindowRoute {
 
 export function terminalRoute(id: string): OsWindowRoute {
   return { pathname: `/terminal/${encodedSegment(id)}`, search: {} };
+}
+
+export function caseRoute(id: string): OsWindowRoute {
+  return { pathname: `/cases/${encodedSegment(id)}`, search: {} };
 }
 
 export function marketplaceEntryRoute(input: {
@@ -159,9 +167,12 @@ export function vaultRoute(ref: string): OsWindowRoute {
  * ("disabled") rather than a health word nobody observed.
  */
 export function extensionRowDetail(
-  extension: Pick<ExtensionEntry, "enabled" | "health" | "state">
+  extension: Pick<ExtensionEntry, "enabled" | "health" | "state">,
+  locale = getLocale()
 ): string | undefined {
-  return extension.enabled ? extension.health : extension.state;
+  const detail = extension.enabled ? extension.health : extension.state;
+  if (!detail || locale === "en") return detail;
+  return paletteStatusLabel(detail, locale).toLocaleLowerCase(locale);
 }
 
 export function rowSeed(
@@ -199,7 +210,9 @@ function worktreeRowSeed(worktree: PaletteWorktreeRow, workspaceName?: string): 
     {
       key: `worktree:${worktree.id}`,
       label: worktree.name,
-      detail: worktree.branch,
+      // A new worktree has the name of its branch, and the row says it once.
+      ...(worktree.branch === worktree.name ? {} : { detail: worktree.branch }),
+      icon: FolderGit2,
       workspaceLabel: workspaceName,
       status: worktree.state,
       owner: ownerFromRow(worktree),
@@ -221,7 +234,8 @@ export function section(
   enabled: boolean,
   query: string,
   signals: CmdPaletteRankSignals,
-  options: { limit?: number; catalogTotal?: number } = {}
+  options: { limit?: number; catalogTotal?: number } = {},
+  locale: Locale = getLocale()
 ): OsPaletteDomainSection {
   const attentionOrdered = [...seeds].sort((left, right) =>
     compareStatusAttentionFirst(left.row.status, right.row.status)
@@ -240,14 +254,15 @@ export function section(
     rows,
     total: emptyQuery ? (options.catalogTotal ?? matched.length) : matched.length,
     loading: enabled && state.isLoading,
-    error: enabled && state.isError ? errorMessage(title, state.error) : null,
+    error: enabled && state.isError ? errorMessage(title, locale) : null,
   };
 }
 
 export function projectVaultRows(
   secrets: readonly VaultSecret[],
   scope: DataScope,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): readonly OsPaletteVaultRow[] {
   return secrets.map(secret => {
     const name = secret.ref.split("/").at(-1) || secret.ref;
@@ -255,7 +270,7 @@ export function projectVaultRows(
       key: `vault:${secret.ref}`,
       label: name,
       detail: [secret.namespace, secret.kind].filter(Boolean).join(" · "),
-      workspaceLabel: workspaceLabel(scope, undefined, names),
+      workspaceLabel: workspaceLabel(scope, undefined, names, locale),
       app: "vault",
       route: vaultRoute(secret.ref),
       namespace: secret.namespace,
@@ -276,7 +291,8 @@ export function paletteAutomationViews(
     timeZone?: string;
     names: ReadonlyMap<string, string>;
     projects: readonly { id: string; name: string }[];
-  }
+  },
+  locale = getLocale()
 ): AutomationView[] {
   const sentence = {
     timeZone: ctx.timeZone,
@@ -285,21 +301,22 @@ export function paletteAutomationViews(
       ctx.names.get(id) ?? ctx.projects.find(project => project.id === id)?.name,
   };
   return [
-    ...jobs.map(job => toAutomationView(job, sentence)),
-    ...triggers.map(trigger => toAutomationView(trigger, sentence)),
+    ...jobs.map(job => toAutomationView(job, sentence, locale)),
+    ...triggers.map(trigger => toAutomationView(trigger, sentence, locale)),
   ].sort(compareAutomationViews);
 }
 
 export function projectAutomationRows(
   views: readonly AutomationView[],
   scope: DataScope,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): readonly OsPaletteDomainRow[] {
   return views.map(view => ({
     key: `${view.kind}:${view.id}`,
     label: view.name,
     detail: automationSentenceText(view.sentence),
-    workspaceLabel: workspaceLabel(scope, view.workspaceId, names),
+    workspaceLabel: workspaceLabel(scope, view.workspaceId, names, locale),
     app: "automations",
     icon: AUTOMATION_START_ICON[view.start],
     route: { pathname: view.detailPath, search: {} },
@@ -320,7 +337,10 @@ export function paletteWorkspaceCatalogFilters(scope: DataScope): {
   return {};
 }
 
-function errorMessage(title: string, error: unknown): string {
-  const message = error instanceof Error ? error.message.trim() : "";
-  return message === "" ? `${title} unavailable` : `${title}: ${message}`;
+/** The group did not load. The transport text says nothing to the operator, so it stays out. */
+function errorMessage(title: string, locale: Locale): string {
+  return m.shell_commands_couldnt_load(
+    { title: paletteSectionLabel(title, locale).toLocaleLowerCase(locale) },
+    { locale }
+  );
 }

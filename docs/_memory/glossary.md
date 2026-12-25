@@ -2,6 +2,8 @@
 
 Canonical vocabulary for CompozyOS. When the corpus is ambiguous (older RFC drafts, older `.codex/ledger` entries, internal Slack/notes), this document is authoritative.
 
+[`packages/i18n/terms.json`](../../packages/i18n/terms.json) has the term of each concept in every interface language. The catalog check rejects a different word. When you add or rename a UI label here, update that list and the messages in the same change.
+
 ---
 
 ## Core Concepts
@@ -39,9 +41,24 @@ A durable managed agent run: saved history, resumable state, and the same view f
 - **continue** — carry a conversation into another agent, runtime, or declared route. In the Web, the conversation keeps its place and the source stops. UI: "Continue with another agent…" and "Switched from {agent}". API callers opt in to replacement.
 - **fork** — a conversation fork: a second session with the same agent and the conversation up to a point. UI: "Fork session…", "Fork from here", "Forked from …". Unqualified `fork` means this; worktree and Loop forks are always qualified.
 - **recovery** — an empty restart of a session whose runtime cannot be resumed. UI: "Restart in a new session" — never "fork".
-- **side** — a side chat: a hidden user session that answers a side question about its source session while the source keeps working. Listed only under its source (never in the session list, board, search, or palette); deleting the source deletes its side chats. UI: "side chat", "Side chats", "New side chat", "Close side chat"; composer `/side <question>`; copy rules in `COPY.md` §6 "Side Chat Terms". Never call it a fork.
+- **side** — a side chat: a hidden user session that answers a side question about its source session while the source keeps working. Listed only under its source (never in the session list, board, search, or palette) until promoted; deleting the source deletes its side chats. A side chat can choose its own agent and runtime, take files, switch agents in place (`continue` with `replace_source: true` keeps `kind = side`), and delegate subagents. It cannot start Loops, Goals, governed workers, worktree changes, Later, forks, or its own side chats. UI: "side chat", "Side chats", "New side chat", "Close", "Promote to session"; composer `/side <question>` or its alias `/btw <question>`; copy rules in `COPY.md` §6 "Side Chat Terms". Never call it a fork.
+  - **Side chat switcher** — the single-row header control that shows the selected side chat's status and title and lists every open side chat and draft. It filters by title or agent above six entries. There is no tab strip.
+  - **Closed side chats** — archived side chats of one source, listed in the header's icon-only **Closed side chats** popover with **Reopen** and **Delete**. "Close" archives; it never deletes.
+  - **Side family** — a side chat plus its replaced side predecessors and all their delegated subagents, open or archived. **Delete** on a side chat (`DELETE .../sides/{side_id}`, `compozy session side delete`, `compozy__session_side_delete`) removes the whole family permanently and keeps legacy provenance children. `delete_family_revision` identifies the family; a change while the dialog is open refuses with `session_side_family_changed`.
+  - **Promote to session** — turns a side chat into an independent root session (`lineage.kind = ""`) with the same ID, history, and subagents. All side chat restrictions lift. Wire: `POST .../sessions/{id}/promote`, `compozy session side promote`, `compozy__session_side_promote`. A promoted session is no longer a side chat (`session_not_side`).
+  - **Subagent drill-in** — a subagent of a side chat opened inside the side panel, with "Back to {side title}". A delegated subagent's approvals and questions are answered there. A provider-native subagent is read-only.
+  - **`/btw`** — composer alias of `/side`. Both accept attached files. Agent-authored `/side` and `/btw` stay literal.
 - **move** — the session that arrives on another computer after "Continue on another computer". It has a new session id on the target, carries the conversation and the code, and is the only writable copy. The copy that stays behind is a [moved session](#moved-session). UI: divider "Session moved · {source} → {target}".
 - `handoff` stays the Network term; it never labels continue or fork in UI copy (the `provider_error.next_action` value `handoff` is a wire value, not a label).
+
+---
+
+### Checkpoint (session checkpoint)
+
+A durable user-turn boundary in a session that records transcript coordinates and, in eligible Git checkouts, a shadow working-tree snapshot for rewind.
+
+Rewind archives the selected user message and every later active event. File restoration is optional.
+The snapshot is independent of the user's Git history.
 
 ---
 
@@ -49,6 +66,7 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 Optional metadata owned by an extension. A session can have one annotation containing the
 extension namespace, group key, member kind, unique member name, and default fold preference.
+The lead of a group that ended also has the outcome and the number of items left for the operator.
 Names are unique within a workspace, namespace, and group key.
 
 ---
@@ -127,6 +145,34 @@ browser. A device is not a computer. One installation can be both a device and a
 each with its own name; renaming one does not rename the other.
 
 
+### Phone
+
+A device of kind `mobile`: one sign-in of the CompozyOS app on an iPhone or Android phone, bound to
+one hardware key. Each sign-in on the phone enrolls a new device. Sign-out revokes it. A phone is
+never admin. On a computer it reaches only the mobile operation set under `sessions:operate`: session
+reads, prompts, stop, new sessions, image attachments, and answers to permission requests and
+questions. It reaches a computer only through the hosted route, so the computer must have
+**Hosted route** on in Settings → Computers.
+
+**UI label:** "Phone" for kind `mobile` in device lists, with the model name ("iPhone 17 Pro").
+`mobile` stays the wire value in payloads, CLI JSON, and reference docs. **Say:** "the phone", "the
+CompozyOS app". **Do not say:** "mobile device", "handset", "client", or "pairing" in UI copy. The
+phone does not pair. It signs in. Not to be conflated with a **browser** device on the hosted route.
+
+
+### Needs you
+
+The state of a session that waits on the operator: a pending permission request or agent question,
+a turn that ended early, a return from Later, or a failure. The phone app's "Needs you" tab lists
+the pending permission requests and questions from all online computers, oldest first. A
+**needs-you notification** is the push the phone receives when a request becomes pending. Its text
+is encrypted on the computer for each phone.
+
+**UI label:** "Needs you" for the tab, the session group, and the badge. **Say:** "a session needs
+you", "answer it from your phone". **Do not say:** "alert", "blocker", "inbox", or "action required".
+"Mark as seen" clears one occurrence and never mutes the session (`COPY.md` §6 "Mark as Seen Terms").
+
+
 ### Control surface
 
 A human/agent-operable surface — CLI, HTTP/SSE, UDS, or web UI — over the same daemon-owned state. The term names the class, not any one surface.
@@ -174,6 +220,28 @@ Enforcement is per call against the effective grant, which is the declared list 
 ### Extension Kit
 
 The static resources shipped by one extension: skills, agents and their sidecars, Loops, automation, layouts, and MCP sidecars. Marketplace and local installs leave the kit inert; enable publishes resources owned by that extension instance, and disable removes them. The bundled `spec-cycle` extension is enabled on a fresh CompozyOS home, while later boot and update paths preserve the operator's explicit enabled or disabled state. Use **extension kit**, never **Bundle**, for this product concept.
+
+### Session search
+
+The search over the titles and the messages of every session in a scope. It has three result groups: `sessions` (title, agent, branch, or pull request), `messages` (message text), and `targets` (files and commands). Do not confuse it with **Find in session**, which searches one open session, or with `compozy__session_search`, which reads one session by ID.
+
+**UI label:** "Search sessions" for the field in the list, "Sessions", "Files and commands", and "In messages" for the groups. Copy rules are in `COPY.md` §6 "Session Search Terms".
+
+---
+
+### Search index
+
+The derived SQLite file `<global db>.search.db` with the text that session search reads. It is a copy: the session databases own the messages. Its states are `ready`, `building`, `degraded`, and `unavailable`. The CLI noun is `search-index`. Do not call it a cache, a memory, or a vector index.
+
+**UI label:** none. The app says "message search", for example "Preparing message search".
+
+---
+
+### Search filter
+
+A `key:value` word in a session search: `from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:`, and `cmd:`. The keys are English in every locale. The finished form in the Sessions view is a **chip**.
+
+---
 
 ### Transcript component
 
@@ -270,6 +338,14 @@ A **bundled procedural instruction** that a CompozyOS session can activate befor
 
 ---
 
+### Spec page
+
+The **spec page** is `_overview.html` in a spec directory: one self-contained page of about 2,000 words that a person reads before approving a spec. The agent writes `_overview.md` with the `cy-spec-page` skill. The `ext__spec_cycle__render_overview` tool checks it, adds facts read from the spec files, and writes the page. The spec files stay the authority. The page never replaces them.
+
+**UI label:** "spec page" in prose. Keep `_overview.md` and `_overview.html` as file names. Do not call it a summary, a report or a spec viewer.
+
+---
+
 ### Command palette identifiers
 
 **Command palette** is the prose name for the daemon-canonical command catalog and invocation surface.
@@ -330,6 +406,15 @@ The two agent kinds, set by the AGENT.md `kind` field and fixed at creation. Wir
 
 `stays_on` is the retired spelling of `always_on`. The release after v0.5.2 rejects it on every input with `agent_kind_invalid`; use `always_on`. The old config table and paths are removed; use `[agents.always_on]` and `agents.always_on.*`. The kind is a renamed wire value, not a UI alias.
 
+### Always-on placement
+
+Where a Session List window shows always-on agents: `inline` (the default; main sessions are rows
+among the project's sessions), `strip` (one avatar strip per project) or `drawer` (a collapsible
+"Always-on agents" toggle in each project header, closed by default). Each window keeps its own
+choice; `shell.sessions.always_on` seeds windows that never chose. Strip and Drawer read rows with
+the catalog's `instance_threads=exclude` (an instance thread is a main and every session nested under
+it); filters and search suspend the placement. The Kanban board ignores it.
+
 ### `always_on` (skill source preset)
 
 A different concept from the agent kind: a boolean on a skill source preset meaning "always loaded" (`internal/config/skill_source_presets.go`). Settings → Skill sources keeps its own wording, and no agent copy reuses it.
@@ -340,13 +425,23 @@ A different concept from the agent kind: a boolean on a skill source preset mean
 
 A lead session, its member sessions, and their shared numbered feed for one
 objective. The lead owns the objective. A member owns one assignment,
-consisting of a title and a brief. A member can add a helper when helpers are
-enabled.
+consisting of a title and a brief. The web calls it a **task**. A member can add
+a helper when helpers are enabled.
+
+A task has one of three states. It is **finished** when the member reported a
+result, **closed** when the member left before it reported, and **open** in all
+other cases.
+
+The **outcome** is how the swarm ended: `delivered`, `partly` or `cancelled`. The
+lead gives it at finish. When the operator closes the swarm in the panel, Swarm
+derives it from the final task states. A swarm without an outcome reads
+"Finished". A **left item** is one thing that only the operator can do after the
+swarm ends. Only the operator marks it as handled.
 
 A mention addresses a member or group. A wake prompts an addressed session
-to read its messages. A live member with no running turn is **standing by**.
-A **retired** member has permanently left its swarm and keeps its reserved
-name. A **capture** is an image attached to a message. Cite a message by number,
+to read its messages. A live member with no running turn is **standing by**,
+and the web shows it as Ready. A **retired** member has permanently left its
+swarm and keeps its reserved name. The web shows Left the swarm. A **capture** is an image attached to a message. Cite a message by number,
 such as `#12`.
 
 ## Identity
@@ -528,6 +623,73 @@ One persistent virtual arrangement inside a workspace. A workspace may own multi
 
 One entry of a desktop's tab bar. A tab holds one window or a split tree of windows; pinned tabs form a contiguous prefix of the bar. Tabs replaced floating windows, minimize, zoom, tiled islands and per-pane stacks in v0.7.0. The active tab is per client (`active_tab`); `active_tab_id` is only the default for new clients.
 
+### Browser
+
+A collection of browser tabs with a tab strip and a Start view.
+The dock opens the workspace Browser. A top-level session and its subagents share a **session Browser** in that workspace.
+Several windows can show the same Browser. Each window can show a different tab.
+
+### Session Browser
+
+The Browser that a top-level session shares with its subagents in one workspace and CompozyOS profile.
+The tab field `home_session_id` identifies the top-level session. The workspace Browser has no home session.
+Each session that opens tabs has a group. Tabs that the operator opens form one unlabeled group.
+A change of control does not move a tab to another group.
+
+### Browser tab
+
+One web page that a project or User (`@user`) owns. User owns a new address opened directly from All Projects.
+Each browser tab has a `tab_id` that starts with `brw_`. It belongs to one Browser.
+A window can show the tab at `/browser/<tab-id>`. The tab can also run without a visible window.
+Use **browser tab** when a desktop **Tab** also appears.
+A background tab leaves the current page and keyboard focus in place. The legacy field `origin.background` does not report visibility.
+The `audible` field reports sound from the page. The `muted` field records the mute setting for that tab.
+
+### Asleep
+
+The state of a persistent browser tab whose page has unloaded. The tab stays in its group and keeps its ID.
+Listing the tab leaves it asleep. Selecting the tab or calling a tool that needs the page loads it again.
+The API reports `state: "dormant"`. Use `state=asleep` to filter the tab list.
+
+### Closed browser tab
+
+A tab that has left the open list. Closing a Browser window alone leaves the tabs open.
+Reopening an eligible tab restores its ID and group with a new `life`. The tab starts asleep.
+A client can send the listed `life` with a close request to protect a reopened tab from a retry.
+
+### Browser profile
+
+A persistent browser profile shares cookies and web storage across projects and User within one CompozyOS profile on one computer.
+Each Incognito tab has independent temporary storage.
+Choose `default`, `incognito`, or a named browser profile with `--browser-profile` or `browser_profile`.
+The separate `--profile` flag selects the CompozyOS **Profile**.
+
+### Browser annotation
+
+Structured feedback that an operator sends to a session about selected page elements.
+The `browser-annotation` record can include element details, style changes and a cropped PNG on a white background.
+Send and steer requests carry these records in `BrowserAnnotations`. A **Mention** links to a reference.
+
+### Login handoff
+
+An agent pauses with `compozy__browser_request_login`. The request appears in **Needs you**.
+The operator can sign in, complete MFA or solve a CAPTCHA in the browser tab and return control.
+The operator can also answer with a **Login import** for the site of the request.
+
+### Login import
+
+A copy of the operator's Chrome or Dia logins in the browser profiles **Default** and **Agents** of one CompozyOS profile.
+A login is one site (registrable domain) with its cookies. The copy goes from the source browser to CompozyOS only.
+**Keep in sync** copies later changes from the source browser.
+The interface says "Browser logins" for the group and names the source browser, "Chrome" or "Dia", in each action. It never removes a login.
+Say that a login is "imported". Do not say "signed in", because a site can refuse a copied login.
+Say "login import", not "cookie import". The config key `browser.cookie_import_enabled` keeps its name.
+
+### Browser runtime
+
+The environment that runs a browser tab. The `desktop` runtime uses a local Electron `<webview>`.
+The `headless` runtime uses daemon-managed Chromium and streams the page over WebSocket.
+
 ### Split
 
 The tree of horizontal and vertical splits inside a tab whose leaves are windows. Shares are weights, not pixels; resizing acts only on the seam between two split members (`layout.resize`). **Move to new tab** (`window.move` with placement `tab`, shortcut `window.unsplit`) takes a window out of a split; there is no maximize, minimize or zoom.
@@ -664,6 +826,7 @@ This table mirrors the Surface Aliases table in `COPY.md` §6. The two are one t
 | extension dev overlay | "local development copy" | Menu verb "Unlink local copy". |
 | session status tokens (`waiting-for-input`, `hung`, `unhealthy`, …) | "Needs your answer", "Stuck", "Having trouble", … | Display words only; the token stays on `data-badge`/aria. Color only states that need the user. |
 | permission `approve-edits` / `auto` / `approve-all` | "Accept edits" / "Auto-review" / "Full access" | Labels only; wire values are unchanged, and `deny-all` and `approve-reads` keep their labels. Exception to one-step-deeper: the value is reachable in the site docs, `packages/site/content/docs/sessions/permissions.mdx` (a label → value table), not in the UI. |
+| device kind `mobile` | "Phone" | Device lists show "Phone" and the model name. `mobile` stays in code, payloads, CLI JSON, and reference docs. |
 | agent setup section | "Setup" | Section label on the agent home. No canonical wire noun. |
 | `SOUL.md`, page slug `what-it-does` | "Instructions" | Setup row, page title, editor head, and aria. Exception: reachable at the page URL (`what-it-does`) and `agents/soul.mdx` in the site docs, not in the UI. Never "What it does" or "How it behaves". |
 | `HEARTBEAT.md`, `check_ins`, page slug `check-ins` | "Heartbeat"; one scheduled run is "a heartbeat" | Setup row and page title; copy reads "Next heartbeat", "Recent heartbeats", "Heartbeat is off". Exception: reachable at the page URL (`check-ins`) and `agents/heartbeat.mdx` in the site docs, not in the UI. Code identifiers (`checkIns`, `check-ins-view.tsx`) keep the wire noun. Not the task-lease Heartbeat. |
@@ -703,7 +866,66 @@ An action flag (`auto_accept: true`; UI "Do it without asking me"). The daemon p
 
 ### Pick
 
-The recorded choice of one proposal, by the operator or by auto-accept, which queues one prompt to the instance's main session. Each proposal is picked at most once. Operator picks are operator-only (CLI index is 1-based, wire index 0-based); there is no native pick tool. UI: "Pick", "You picked", "Auto-accepted".
+A pick queues one prompt to the instance's main session. The operator or auto-accept can pick each proposal once.
+Only the operator can use `compozy__agent_instance_proposal_pick`. The CLI counts from one. Native tools, HTTP and UDS count from zero.
+The UI shows “You picked” or “Auto-accepted”.
+
+### Proposal disposition
+
+An operator decision that changes attention without execution. Dismiss permanently closes a tracked action proposal.
+Snooze defers attention until a future time within 90 days. Unsnooze restores attention immediately.
+Picking a snoozed proposal clears its snooze. Dispositions do not consume the daily auto-accept limit.
+
+## Case tracking
+
+### Case
+
+One problem, followed from its first signal to its result, with every session that worked on it.
+Only check-in sources open cases today. Nobody claims, schedules or runs a case: it is not a Loop run.
+A batch of signals is not a case, and a proposal is not a case.
+
+**UI label:** "Case" / "Caso". The product term. Never "incident" or "trail".
+
+### Signal
+
+One keyed item that a check-in source returned. It is the origin of a case. What an agent told the
+operator is a report, never a signal. A terminal signal (`SIGINT`) is a different concept.
+
+**UI label:** "signal" / "sinal".
+
+### Case step and attempt
+
+A **step** is the work of one agent, in one role, for one caller in a case. An **attempt** is one try at
+a step, in one session. Loops also have steps: say "case step" when both appear.
+
+**UI label:** "step" / "etapa", "attempt" / "tentativa". A link between agents reads "{A} asked {B}",
+never "hand-off": `handoff` belongs to Network.
+
+### Case result
+
+A recorded fact about how the work ended: the source or the operator says the problem is solved
+("resolved"), a pull request is open or merged ("delivered"), or an agent states no action or a move to
+Spec Cycle. A finished turn and the text of a reply are never results. Only the source or the operator
+says "resolved".
+
+**UI label:** "result" / "resultado".
+
+### Case evidence
+
+How a case knows a link: **recorded** (a stored fact joins both ends), **derived** (a fixed rule joins
+them, and the case names the rule) or **missing** (something is known to be absent). The wire value of
+the third kind is `unknown` or a gap.
+
+**UI label:** "Recorded", "Derived", "Missing record" / "Registrado", "Derivado", "Registro ausente".
+Never "gap" on an end-user surface.
+
+### Quiet heartbeat
+
+A heartbeat that called no model. It is grouped as source failed, outside active hours, did not run,
+nothing changed or nothing found. A heartbeat that called a model and found nothing is not quiet.
+**Check-in** stays the canonical noun in code and wire. "Quiet check" is a Heartbeat delivery mode.
+
+**UI label:** "quiet heartbeat" / "heartbeat silencioso".
 
 ## Result view
 

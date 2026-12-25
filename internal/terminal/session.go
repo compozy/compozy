@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -25,10 +26,28 @@ type session struct {
 	origin             Actor
 	environmentRelease func()
 	worktreeRelease    func()
+	// runsCommand is true when the terminal runs a command instead of a shell.
+	runsCommand bool
+	// consumerOwned is true when the opener releases the terminal, as an ACP agent does on exit.
+	consumerOwned bool
+	// watched turns on after the opened event, so no activity event can precede it.
+	watched atomic.Bool
+	watch   activityWatch
+	// eventMu orders catalog events with the exit. Take it before mu.
+	eventMu sync.Mutex
 
-	mu                  sync.RWMutex
-	info                Info
-	lastActivity        time.Time
+	mu           sync.RWMutex
+	info         Info
+	activity     shellActivity
+	lastActivity time.Time
+	outputs      uint64
+	outputAt     time.Time
+	inputFloor   uint64
+	runEndedAt   time.Time
+	// endedRun is the last run of the owner session that ended. A late write must not bind it again.
+	endedRun            RunRef
+	viewerLeftAt        time.Time
+	idleProbeAt         time.Time
 	revision            uint64
 	revisionReady       chan struct{}
 	readerEnded         bool
@@ -61,6 +80,7 @@ type session struct {
 	captureMu           sync.Mutex
 	capture             []byte
 	captureBytes        int64
+	captureTailStart    int
 	captureTruncated    bool
 	captureOutput       bool
 	beforeExitPublish   func(context.Context, Info) error
@@ -95,6 +115,7 @@ func newSession(
 		origin:        origin,
 		info:          info,
 		lastActivity:  manager.now(),
+		outputAt:      manager.now(),
 		policy:        settings,
 		revisionReady: make(chan struct{}),
 		subscribers:   make(map[uint64]*subscription),
@@ -103,9 +124,12 @@ func newSession(
 		rows:          rows,
 	}
 	item.filter = newOSCSecurityFilter(nonce, item.programTitleChanged)
-	item.vt = terminalvt.New(int(cols), int(rows), func() ([]byte, uint64) {
-		return item.ring.Snapshot()
-	})
+	// Pipe commands have no screen, so they do not pay for an emulator and its parser buffer.
+	if info.Mode != ModePipe {
+		item.vt = terminalvt.New(int(cols), int(rows), func() ([]byte, uint64) {
+			return item.ring.Snapshot()
+		})
+	}
 	return item
 }
 

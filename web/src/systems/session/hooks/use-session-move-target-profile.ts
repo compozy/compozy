@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
@@ -30,7 +32,8 @@ function targetPreflightState(
   preflight: SessionMovePreflightResponse | undefined,
   targetId: string | null,
   profileId: string | null,
-  targeted: UseQueryResult<SessionMovePreflightResponse>
+  targeted: UseQueryResult<SessionMovePreflightResponse>,
+  locale: Locale
 ) {
   if (profileId === null) {
     return {
@@ -42,7 +45,7 @@ function targetPreflightState(
     };
   }
   return {
-    response: withTargetPreflight(preflight, targeted.data, targetId),
+    response: withTargetPreflight(preflight, targeted.data, targetId, locale),
     pending: targeted.isPending,
     ready: !targeted.isFetching && targetPreflightMatches(targeted.data, targetId, profileId),
     refetch: targeted.refetch,
@@ -51,6 +54,7 @@ function targetPreflightState(
 }
 
 export interface UseSessionMoveTargetProfileInput {
+  enabled: boolean;
   sourceComputer: ComputerId;
   sessionId: string;
   /** The session-wide preflight over every computer. */
@@ -67,6 +71,8 @@ export interface UseSessionMoveTargetProfileInput {
  * returns the preflight the start request must use: its `target.profile` is the profile id sent.
  */
 export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileInput) {
+  const locale = useLocale();
+
   const { sourceComputer, sessionId, preflight, targetId } = input;
   const [chosen, setChosen] = useState<{ targetId: string; profileId: string } | null>(null);
   const resolved = preflightTargetProfile(preflight, targetId);
@@ -75,7 +81,10 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
       ? chosen.profileId
       : null;
   const profiles = useQuery(
-    profilesListOptions(targetId !== null, targetId !== null ? input.scope(targetId) : undefined)
+    profilesListOptions(
+      input.enabled && targetId !== null,
+      targetId !== null ? input.scope(targetId) : undefined
+    )
   );
   const targeted = useQuery(
     sessionMoveTargetPreflightOptions(
@@ -83,10 +92,10 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
       sessionId,
       targetId ?? "",
       profileId ?? "",
-      profileId !== null
+      input.enabled && profileId !== null && !preflight?.refusal
     )
   );
-  const read = targetPreflightState(preflight, targetId, profileId, targeted);
+  const read = targetPreflightState(preflight, targetId, profileId, targeted, locale);
   const options = profiles.data
     ? activeProfiles(profiles.data).map(profile => ({ id: profile.id, name: profile.name }))
     : undefined;
@@ -95,5 +104,5 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
   const choice = sessionMoveProfileChoice(selected, options, next => {
     if (targetId !== null) setChosen({ targetId, profileId: next });
   });
-  return { ...read, choice };
+  return { ...read, choice, fetching: profileId !== null && targeted.isFetching };
 }

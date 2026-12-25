@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { getLocale } from "@compozy/i18n";
 /**
  * Value shapes and matching rules for `SymbolPicker`.
  *
@@ -5,7 +7,9 @@
  * while the icon set, emoji set, and suggested swatches are supplied by whoever
  * mounts it.
  */
-import { formatHexColor, parseHexColor } from "./contrast";
+import { formatHexColor, parseHexColor } from "@compozy/client-core/identity";
+
+import { foldSearchText } from "./search-text";
 
 export type SymbolKind = "icon" | "emoji";
 
@@ -31,26 +35,39 @@ export interface SymbolPickerLabels {
   noResults: (kind: SymbolKind, query: string, otherTab: string) => string;
 }
 
-/** Generic English. Override to localize or to re-word for a surface. */
-export const SYMBOL_PICKER_DEFAULT_LABELS: SymbolPickerLabels = {
-  kind: "Symbol kind",
-  icons: "Icons",
-  emojis: "Emojis",
-  searchIcons: "Search icons",
-  searchEmojis: "Search emojis",
-  swatches: "Suggested colors",
-  customColor: "Custom color",
-  customColorToggle: "Pick a custom color",
-  invalidColor: "Enter a color like #4ea7fc.",
-  skinTone: "Change skin tone",
-  loadingEmojis: "Loading emojis…",
-  loadingIcons: "Loading icons…",
-  background: "Background",
-  backgroundPlate: "Filled",
-  backgroundNone: "No background",
-  noResults: (kind, query, otherTab) =>
-    `No ${kind === "icon" ? "icons" : "emojis"} match "${query}". Try the ${otherTab} tab.`,
-};
+export function symbolPickerLabels(locale = getLocale()): SymbolPickerLabels {
+  return {
+    kind: m.ui_symbol_kind({}, { locale }),
+    icons: m.ui_icons({}, { locale }),
+    emojis: m.ui_emojis({}, { locale }),
+    searchIcons: m.ui_search_icons({}, { locale }),
+    searchEmojis: m.ui_search_emojis({}, { locale }),
+    swatches: m.ui_suggested_colors({}, { locale }),
+    customColor: m.ui_custom_color({}, { locale }),
+    customColorToggle: m.ui_pick_a_custom_color({}, { locale }),
+    invalidColor: m.ui_enter_a_color_like_4ea7fc({}, { locale }),
+    skinTone: m.ui_change_skin_tone({}, { locale }),
+    loadingEmojis: m.ui_loading_emojis({}, { locale }),
+    loadingIcons: m.ui_loading_icons({}, { locale }),
+    background: m.ui_background({}, { locale }),
+    backgroundPlate: m.ui_filled({}, { locale }),
+    backgroundNone: m.ui_no_background({}, { locale }),
+    noResults: (kind, query, otherTab) =>
+      m.ui_no_match_try_the_tab(
+        {
+          value:
+            kind === "icon"
+              ? m.ui_icons({}, { locale }).toLocaleLowerCase(locale)
+              : m.ui_emojis({}, { locale }).toLocaleLowerCase(locale),
+          query,
+          otherTab,
+        },
+        { locale }
+      ),
+  };
+}
+
+export const SYMBOL_PICKER_DEFAULT_LABELS = symbolPickerLabels("en");
 
 export interface SymbolValue {
   kind: SymbolKind;
@@ -80,10 +97,11 @@ export function normalizeHexColor(input: string): string | null {
   return parsed === null ? null : formatHexColor(parsed);
 }
 
-/** Case-insensitive substring match over name, label, and keywords. */
+/** Substring match over name, label, and keywords, without case or accents. */
 export function matchesSymbolQuery(option: SymbolIconOption, query: string): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (needle === "") return true;
-  const haystack = `${option.name} ${option.label ?? ""} ${option.keywords ?? ""}`.toLowerCase();
-  return haystack.includes(needle);
+  return foldSearchText(`${option.name} ${option.label ?? ""} ${option.keywords ?? ""}`).includes(
+    needle
+  );
 }

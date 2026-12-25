@@ -1,5 +1,6 @@
 import type { ProfileScopeParams } from "@/systems/profiles";
-import { breadthQuery, sessionCatalogBreadthParams, type DataScope } from "@/systems/workspace";
+import { breadthQuery, sessionCatalogBreadthParams } from "@/systems/workspace/lib/breadth-query";
+import type { DataScope } from "@/systems/workspace/lib/destination";
 
 import type { SessionListFilters } from "../types";
 
@@ -15,8 +16,9 @@ export function sessionCatalogScopedFilters(
   filters: SessionListFilters,
   lens: ProfileScopeParams
 ): SessionListFilters {
+  const { all_profiles: _allProfiles, profile: _profile, ...base } = filters;
   return {
-    ...filters,
+    ...base,
     ...sessionCatalogBreadthParams(breadthQuery(scope ?? { kind: "all" })),
     ...lens,
   };

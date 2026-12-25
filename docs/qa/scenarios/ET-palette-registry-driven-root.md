@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-command-os-from-palette
 expected: Command-K opens instantly against the last-known catalog and lists apps, shell, window, tab, layout and settings commands sourced from the daemon registry with their effective chords; a command unavailable in context stays visible and disabled carrying the runtime's own reason verbatim, a command irrelevant to this surface is absent rather than dead, a capped group states the exact overflow, and the same id, label and chord appear on the palette row, the menubar item, the cheatsheet line and the settings shortcut table.
 entry_points: Command-K; menubar palette affordance; menubar Go/Window/Session/Help menus; Help > Keyboard shortcuts; Settings > Shortcuts; compozy cmd-palette list
-qa_status: skipped
+qa_status: untested
 bug_ids: BUG-0017; BUG-20260813-desktop-shell-context-order; BUG-20260729-session-window-cross-tab-focus
 fix_status: fixed
 retest_status: pending
@@ -40,6 +40,9 @@ Walk (task_11 plan):
    an empty pane.
 2. Type 2–4 characters — commands, entities, and settings resolve in fixed group order; the ghost
    completion tail preserves typed casing; async entity sections land without stealing selection.
+   Type a word that a session has in a message: "Sessions" and "In messages" show at most three rows each, then "Show all
+   results in Sessions". The placeholder reads "Search apps, sessions, messages, and actions…". `ET-session-search-all` owns
+   these results.
 3. Pick one command visible in the palette, the menubar, the cheatsheet, and the settings table —
    confirm identical id, label, and effective chord on all four surfaces.
 4. Find one context-unavailable command — its row is disabled with the runtime's verbatim reason;
@@ -59,3 +62,6 @@ report's session matrix in a future QA cycle.
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). Shortcuts moved from Settings › Layouts to
 their own Settings › Shortcuts page (shortcut table, aliases, conflicts and global hotkeys); walk the
 steps above there. An old `/settings/layouts?command=<id>` link opens Settings › Shortcuts on that row.
+
+QA impact 2026-12-23 (session search): step 2 has a new part for the title and message groups. It is not walked, so the status
+returns to `untested`.

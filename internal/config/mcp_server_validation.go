@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -28,12 +27,7 @@ func (s MCPServer) Validate(path string) error {
 		return fmt.Errorf("%s.name: %w", path, err)
 	}
 	if s.Reference {
-		if s.Command != "" || s.URL != "" || s.Transport != "" || s.CatalogEntry != "" || s.CatalogVersion != "" ||
-			len(s.Args)+len(s.Env)+len(s.SecretEnv)+len(s.Headers)+len(s.SecretHeaders)+len(s.InputValues) > 0 ||
-			!s.Auth.IsZero() {
-			return fmt.Errorf("%s: a reference must contain only name and reference", path)
-		}
-		return nil
+		return s.validateReference(path)
 	}
 	if err := vault.ValidateMCPOwner(s.Owner); err != nil {
 		return fmt.Errorf("%s.owner: %w", path, err)
@@ -52,6 +46,9 @@ func (s MCPServer) Validate(path string) error {
 	if err := validateMCPServerTransportFields(path, transport, s); err != nil {
 		return err
 	}
+	if err := s.validateLaunchFields(path, transport); err != nil {
+		return err
+	}
 	if err := s.validateInputEnvironment(path, transport); err != nil {
 		return err
 	}
@@ -60,6 +57,15 @@ func (s MCPServer) Validate(path string) error {
 		return nil
 	}
 	return validateRemoteMCPServer(path, s)
+}
+
+func (s MCPServer) validateReference(path string) error {
+	if s.Command != "" || s.URL != "" || s.Transport != "" || s.CatalogEntry != "" || s.CatalogVersion != "" ||
+		len(s.Args)+len(s.Env)+len(s.SecretEnv)+len(s.Headers)+len(s.SecretHeaders)+len(s.InputValues) > 0 ||
+		s.CWD != "" || s.HomePolicy != "" || s.ToolTimeout != "" || !s.Auth.IsZero() {
+		return fmt.Errorf("%s: a reference must contain only name and reference", path)
+	}
+	return nil
 }
 
 func validateMCPServerTransportFields(path string, transport MCPServerTransport, server MCPServer) error {
@@ -75,8 +81,6 @@ func validateStdioMCPServerFields(path string, server MCPServer) error {
 		return fmt.Errorf("%s.command is required", path)
 	case strings.TrimSpace(server.URL) != "":
 		return fmt.Errorf("%s.url requires remote transport", path)
-	case strings.TrimSpace(server.CWD) != "" && !filepath.IsAbs(server.CWD):
-		return fmt.Errorf("%s.cwd must be absolute", path)
 	case !server.Auth.IsZero():
 		return fmt.Errorf("%s.auth is only valid for remote MCP servers", path)
 	case len(server.Headers) > 0:
@@ -223,7 +227,10 @@ func (c MCPConfig) Validate() error {
 	if c.StatusProbeTimeout <= 0 {
 		return errors.New("mcp.status_probe_timeout must be a positive duration")
 	}
-	return c.Stdio.Validate("mcp.stdio")
+	if err := c.Stdio.Validate("mcp.stdio"); err != nil {
+		return err
+	}
+	return validateMCPToolTimeout("mcp.tool_call_timeout", c.ToolCallTimeout)
 }
 
 // Validate ensures stdio MCP process reuse bounds are usable.

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { SyntheticEvent } from "react";
 
 import { AlertCircle } from "../../icons";
@@ -21,6 +23,7 @@ export function ImageCompareSideMeta({
   dimensions: string | null;
   showDimensions: boolean;
 }) {
+  const locale = useLocale();
   const secondary = showDimensions && dimensions ? dimensions : side.caption;
   return (
     <div
@@ -42,7 +45,7 @@ export function ImageCompareSideMeta({
               }
             >
               <time data-slot="time" dateTime={side.timestamp}>
-                {formatMediaClockTime(side.timestamp)}
+                {formatMediaClockTime(side.timestamp, locale)}
               </time>
             </TooltipTrigger>
             <TooltipContent>
@@ -65,10 +68,13 @@ export function ImageCompareSideMeta({
 
 /**
  * One stage layer: the image at its fitted size, or a hatched plate when it failed to load.
- * Both layers share the top-left origin so different sizes align at the corner.
+ * Both layers share the top-left origin so different sizes align at the corner. The divider leaves
+ * `visiblePct` of a layer in view, from its `edge`: the failure text stays inside that part.
  */
 export function ImageCompareLayer({
   side,
+  edge,
+  visiblePct,
   sizesDiffer,
   widthPct,
   heightPct,
@@ -76,21 +82,34 @@ export function ImageCompareLayer({
   onError,
 }: {
   side: ImageCompareSide;
+  edge: "left" | "right";
+  visiblePct: number;
   sizesDiffer: boolean;
   widthPct: number;
   heightPct: number;
   onLoad: (event: SyntheticEvent<HTMLImageElement>) => void;
   onError?: () => void;
 }) {
+  const locale = useLocale();
   if (side.state === "error") {
     return (
       <div
-        className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-sunken text-muted-foreground"
+        className="absolute inset-0 bg-sunken text-muted-foreground"
         data-slot="image-compare-failed"
         style={MEDIA_HATCH_STYLE}
       >
-        <AlertCircle aria-hidden="true" className="size-4 text-destructive" />
-        <span className="text-micro font-medium">{side.label} image failed to load</span>
+        <div
+          className={cn(
+            "absolute inset-y-0 flex flex-col items-center justify-center gap-1 overflow-hidden px-4",
+            edge === "left" ? "left-0" : "right-0"
+          )}
+          style={{ width: `${visiblePct}%` }}
+        >
+          <AlertCircle aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+          <span className="text-center text-micro font-medium text-balance">
+            {m.ui_controls_image_unavailable({ label: side.label }, { locale })}
+          </span>
+        </div>
       </div>
     );
   }

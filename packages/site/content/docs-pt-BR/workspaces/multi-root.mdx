@@ -1,0 +1,268 @@
+---
+title: "Workspaces com várias raízes"
+description: "Conecte diretórios adicionais a um workspace do CompozyOS para monorepos, agentes compartilhados e grupos de projetos."
+---
+
+Um workspace com várias raízes tem uma raiz principal e pode ter raízes adicionais. A configuração do workspace pertence à raiz principal. Todas as raízes podem fornecer agentes e skills.
+
+Use várias raízes quando uma sessão precisar de arquivos, agentes ou skills de diretórios próximos. O CompozyOS envia as raízes adicionais registradas ao ACP em `additional_dirs`.
+
+<OperatorNote>
+  Mantenha `.compozy/config.toml` na raiz principal. O CompozyOS carrega a configuração do workspace
+  dessa raiz.
+</OperatorNote>
+
+## Registre raízes adicionais
+
+```bash
+compozy workspace add /Users/you/src/acme/checkout \
+  --name checkout \
+  --add-dir /Users/you/src/acme/shared-agents \
+  --add-dir /Users/you/src/acme/platform
+```
+
+Depois, você pode adicionar ou remover raízes.
+
+```bash
+compozy workspace edit checkout \
+  --add-dir /Users/you/src/acme/ops-notes
+```
+
+```bash
+compozy workspace edit checkout \
+  --remove-dir /Users/you/src/acme/platform
+```
+
+A CLI impede que um mesmo comando de edição adicione e remova o mesmo diretório.
+
+## O que muda com várias raízes
+
+Esta tabela descreve as sessões que usam o checkout principal.
+
+| Recurso                                       | Raiz principal         | Raízes adicionais         | Diretório global                              |
+| --------------------------------------------- | ---------------------- | ------------------------- | --------------------------------------------- |
+| `cwd` do processo do agente                   | Sim                    | Não                       | Não                                           |
+| `additional_dirs` do ACP                      | Não                    | Sim                       | Não                                           |
+| `.compozy/config.toml`                        | Sim                    | Não                       | A configuração global é separada.             |
+| Sidecar `.compozy/mcp.json` de nível superior | Sim                    | Não                       | O sidecar global é separado.                  |
+| `.compozy/agents/*/AGENT.md`                  | Sim, prioridade máxima | Sim, na ordem de registro | Sim, prioridade mínima                        |
+| `.compozy/skills/**/SKILL.md`                 | Sim, prioridade máxima | Sim, na ordem de registro | Sim, prioridade mínima no sistema de arquivos |
+
+Por padrão, a sessão usa a raiz do workspace ou a worktree vinculada como `cwd`.
+
+```text
+cwd = <workspace root or bound worktree>
+additional_dirs = [<additional root 1>, <additional root 2>, ...]
+```
+
+O suporte do provider a `additional_dirs` depende do agente ACP. O CompozyOS inclui essas raízes na política de permissões de arquivos do ACP. O nível de permissão da sessão continua em vigor. Para uma sessão vinculada, a política usa o `cwd` da sessão e as raízes adicionais registradas. Se uma raiz registrada se sobrepuser ao checkout principal, os arquivos dessa raiz ficam dentro do escopo. Os terminais de agentes do CompozyOS exigem um diretório de trabalho dentro da worktree vinculada.
+
+Uma raiz adicional ausente impede que a sessão inicie. Restaure o diretório ou remova-o do workspace antes de iniciar ou retomar uma sessão.
+
+## Precedência
+
+O sistema usa a primeira ocorrência nesta ordem de descoberta.
+
+1. Raiz principal do workspace.
+2. Raízes adicionais, na ordem salva no workspace.
+3. Diretório global do CompozyOS.
+
+Para agentes, vale o primeiro `AGENT.md` cujo `name` corresponda ao nome procurado. O CompozyOS não combina duas definições de agente com o mesmo nome.
+
+Para skills, vale a primeira declaração com o mesmo `name` no frontmatter. Os diretórios de grupo servem apenas para organização e preservam a identidade da skill. O CompozyOS não combina dois arquivos `SKILL.md` com o mesmo `name`, mesmo em grupos diferentes.
+
+<Mermaid
+  chart={`flowchart LR
+Root[raiz principal .compozy] --> AddOne[raiz adicional 1 .compozy]
+AddOne --> AddTwo[raiz adicional 2 .compozy]
+AddTwo --> Global[global ~/.compozy]
+Root --> Winner{mesmo nome?}
+AddOne --> Winner
+AddTwo --> Winner
+Global --> Winner
+Winner --> First[usar o primeiro recurso encontrado]`}
+  caption="A raiz principal tem prioridade máxima no sistema de arquivos. Seguem as raízes adicionais em ordem de registro e, por último, os recursos globais."
+/>
+
+## Estrutura para monorepos
+
+Use a raiz do repositório como raiz do workspace quando um único `.compozy/config.toml` precisar controlar todo o monorepo.
+
+```text
+acme-platform/
+  .compozy/
+    config.toml
+    agents/
+      monorepo-maintainer/AGENT.md
+    skills/
+      architecture/
+        architecture-map/SKILL.md
+  services/
+    checkout/
+    billing/
+  packages/
+    ui/
+```
+
+Registre uma vez.
+
+```bash
+compozy workspace add /Users/you/src/acme-platform --name acme-platform
+```
+
+Inicie as sessões pelo nome do workspace.
+
+```bash
+compozy session new --workspace acme-platform --agent monorepo-maintainer
+```
+
+Assim, uma única sobreposição de configuração vale para todo o monorepo.
+
+## Estrutura para recursos compartilhados
+
+Use raízes adicionais quando cada projeto precisar de configuração própria e a equipe quiser compartilhar agentes ou skills.
+
+```text
+acme/
+  checkout/
+    .compozy/
+      config.toml
+  billing/
+    .compozy/
+      config.toml
+  shared-agent-kit/
+    .compozy/
+      agents/
+        incident-reviewer/AGENT.md
+      skills/
+        operations/
+          runbook-reader/SKILL.md
+```
+
+Registre cada projeto com a mesma raiz compartilhada.
+
+```bash
+compozy workspace add /Users/you/src/acme/checkout \
+  --name checkout \
+  --add-dir /Users/you/src/acme/shared-agent-kit
+```
+
+```bash
+compozy workspace add /Users/you/src/acme/billing \
+  --name billing \
+  --add-dir /Users/you/src/acme/shared-agent-kit
+```
+
+Agora, `checkout` e `billing` podem usar `incident-reviewer` e manter suas próprias configurações principais.
+
+## Estrutura para workspaces aninhados
+
+Você pode registrar diretórios aninhados como workspaces distintos. O CompozyOS consulta os registros de workspaces sem procurar um marcador no diretório pai mais próximo, como faz o Git.
+
+```text
+acme-platform/
+  .compozy/
+    config.toml
+    agents/
+      platform/AGENT.md
+  services/
+    checkout/
+      .compozy/
+        config.toml
+        agents/
+          checkout/AGENT.md
+```
+
+Você pode registrar os dois.
+
+```bash
+compozy workspace add /Users/you/src/acme-platform --name platform
+```
+
+```bash
+compozy workspace add /Users/you/src/acme-platform/services/checkout --name checkout
+```
+
+Execute o comando em uma das árvores registradas. A descoberta pelo diretório atual seleciona a raiz mais próxima.
+
+```bash
+cd /Users/you/src/acme-platform
+compozy session new --agent platform
+```
+
+```bash
+cd /Users/you/src/acme-platform/services/checkout
+compozy session new --agent checkout
+```
+
+Em qualquer subdiretório de `services/checkout`, a descoberta seleciona a raiz `checkout`, que é o workspace registrado mais próximo que contém esse diretório. Nos demais locais de `acme-platform`, ela seleciona `platform`. Use `--workspace <id|name|path>` apenas se precisar substituir o contexto detectado. As raízes adicionais nunca participam dessa seleção.
+
+## Normalização de caminhos e duplicatas
+
+O CompozyOS normaliza todas as raízes com `filepath.Abs`, `os.Stat` e `filepath.EvalSymlinks`.
+
+| Caso                                                                               | Comportamento                                                                                           |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A raiz adicional é relativa                                                        | A validação da API rejeita o caminho. A normalização do resolvedor também exige um diretório existente. |
+| A raiz adicional não existe                                                        | O registro ou a atualização falha.                                                                      |
+| A raiz adicional coincide com a principal após a conversão para o caminho canônico | O sistema ignora a raiz adicional.                                                                      |
+| Uma raiz adicional aparece duas vezes após a conversão                             | O sistema ignora a duplicata.                                                                           |
+| Dois registros de workspace usam a mesma raiz canônica                             | O segundo registro falha com `workspace path already registered`.                                       |
+| Uma raiz salva como link simbólico passa a apontar para outro local                | A resolução atualiza o caminho canônico salvo em `root_dir` para o destino atual.                       |
+
+## Limites da configuração
+
+Uma raiz adicional amplia a descoberta de agentes e skills sem se tornar um checkout de execução. Uma worktree é um checkout Git vinculado usado por uma sessão, uma execução de tarefa ou uma ação de Loop. A worktree pertence ao workspace principal e usa a configuração efetiva dele. O CompozyOS não carrega outra sobreposição de workspace a partir da worktree.
+
+As raízes adicionais não carregam configurações.
+
+```text
+checkout/
+  .compozy/config.toml       # loaded
+
+shared-agent-kit/
+  .compozy/config.toml       # ignored for checkout
+  .compozy/agents/...        # discovered
+  .compozy/skills/...        # discovered
+```
+
+Para configurações compartilhadas entre workspaces, use o arquivo global `~/.compozy/config.toml`. Para configurações específicas do projeto, use `<workspace>/.compozy/config.toml` na raiz principal. Evite definir políticas de runtime compartilhadas em raízes adicionais. O CompozyOS não lê essas políticas para o workspace principal.
+
+## Consulte um workspace com várias raízes
+
+`compozy workspace info` resolve o workspace e mostra as sessões, os agentes visíveis e as skills visíveis.
+
+```bash
+compozy workspace info checkout
+```
+
+A saída JSON inclui o registro salvo e os recursos resolvidos.
+
+```json
+{
+  "workspace": {
+    "id": "ws_8f33a913d23c4fd1",
+    "name": "checkout",
+    "root_dir": "/Users/you/src/acme/checkout",
+    "add_dirs": ["/Users/you/src/acme/shared-agent-kit"]
+  },
+  "agents": [{ "name": "incident-reviewer", "provider": "claude" }],
+  "skills": [
+    {
+      "name": "runbook-reader",
+      "source": "additional",
+      "dir": "/Users/you/src/acme/shared-agent-kit/.compozy/skills/runbook-reader"
+    }
+  ]
+}
+```
+
+Use esse comando após editar os valores de `--add-dir`. Ele usa o mesmo processo de resolução da criação de sessões.
+
+## Páginas relacionadas
+
+- [Resolução de workspaces](/docs/workspaces/resolver) explica o modelo de registro e consulta.
+- [Sobreposições de configuração](/docs/workspaces/config-overlays) explica por que a configuração vem apenas da raiz principal.
+- [Worktrees](/docs/worktrees) explica os checkouts de execução aninhados e o escopo do workspace pai.
+- [Visão geral das skills](/docs/skills) explica como os caminhos de skills do workspace complementam o registro global.
+- [Definições de agentes](/docs/agents/definitions) documenta a descoberta de agentes e o comportamento do parser.

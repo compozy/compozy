@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { cn, StateGlyph } from "@compozy/ui";
@@ -17,6 +18,8 @@ export interface LoopStatusMarkProps extends Omit<React.ComponentProps<"span">, 
  * status stays truthful everywhere it renders (never a coerced state).
  */
 export function LoopStatusMark({ status, size = "sm", className, ...props }: LoopStatusMarkProps) {
+  const locale = useLocale();
+
   return (
     <span
       className={cn(
@@ -29,7 +32,7 @@ export function LoopStatusMark({ status, size = "sm", className, ...props }: Loo
       {...props}
     >
       <StateGlyph size={size === "xs" ? "sm" : "md"} state={loopStatusGlyph(status)} />
-      {loopStatusLabel(status)}
+      {loopStatusLabel(status, locale)}
     </span>
   );
 }

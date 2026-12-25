@@ -5,6 +5,96 @@ import extensionsFeed from "../../catalog/v3/extensions.json" with { type: "json
 
 const withMDX = createMDX({ macro: { include: ["**/docs-collection.ts"] } });
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const publicPages = "docs|blog|changelog|marketplace|legal|download|pricing|abuse|llms.mdx";
+const catalogIcons = extensionsFeed.entries.flatMap(entry =>
+  entry.icon?.startsWith("https://") ? [new URL(entry.icon)] : []
+);
+const imageOrigins = new Set([
+  ...catalogIcons.map(icon => icon.origin),
+  // Blog authors and release contributors. github.com redirects a profile image to the second host.
+  "https://github.com",
+  "https://avatars.githubusercontent.com",
+]);
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  // `next dev` evaluates its modules.
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  `img-src 'self' data: blob: ${[...imageOrigins].join(" ")}`,
+  "media-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+].join("; ");
+
+/**
+ * The files that `lib/marketplace-bundled.ts` reads when it loads. A server function that imports it
+ * needs a tracing rule: without the files, an unknown extension name answers 500 and not 404.
+ */
+const bundledExtensionFiles = [
+  "../../extensions/*/extension.json",
+  "../../extensions/forge/github/extension.json",
+  "../../extensions/*/agents/*/AGENT.md",
+  "../../extensions/*/loops/*/loop.yaml",
+  "../../extensions/*/skills/*/SKILL.md",
+];
+
+const networksRemoval = "/docs/migration/#networks-bridges-and-sandbox-removal";
+const memoryRemoval = "/docs/migration/#memory-removal";
+const tasksRemoval = "/docs/migration/#loop-substrate-0-9-0";
+const marketplaceRemoval = "/docs/migration/#marketplace-acquisition-hard-cut";
+
+/**
+ * Addresses that a release, a README or a search index published before the page moved or left.
+ * A page that moves or leaves gets a rule here in the same change. The first match wins, and a
+ * `/runtime` address can need a second rule. Vercel writes an empty `:path*` as nothing, so a
+ * destination uses `:path+` only.
+ */
+const publishedMoves = [
+  ["/docs/install/", "/docs/getting-started/installation/"],
+  ["/docs/cli-reference/:path*/", "/docs/cli/"],
+  ["/docs/memory/:path*/", memoryRemoval],
+  ["/docs/cli/memory/:path*/", memoryRemoval],
+  ["/docs/api/memory/", memoryRemoval],
+  ["/docs/:feature(network|bridges|sandbox)/:path*/", networksRemoval],
+  [
+    "/docs/cli/:command(network|bridge|ch|notifications|notification-preset)/:path*/",
+    networksRemoval,
+  ],
+  ["/docs/api/:feature(network|bridges)/", networksRemoval],
+  ["/docs/guides/coordinate-agents-over-network/", networksRemoval],
+  ["/docs/loops/converse-and-decide/", networksRemoval],
+  ["/docs/cli/bundle/:path*/", "/docs/cli/extension/"],
+  ["/docs/api/bundles/", "/docs/extensions/"],
+  ["/docs/resources/bundles/", "/docs/extensions/"],
+  ["/docs/skills/marketplace/", marketplaceRemoval],
+  ["/docs/cli/skill/:command(install|search|inspect|remove|update)/", marketplaceRemoval],
+  ["/docs/cli/mcp/install/", marketplaceRemoval],
+  ["/docs/cli/mcp/authorize/", "/docs/cli/mcp/"],
+  ["/docs/cli/loop/:command(kill|stop)/", "/docs/cli/loop/cancel/"],
+  ["/docs/cli/loop/node/kill/", "/docs/cli/loop/node/cancel/"],
+  ["/docs/cli/app/update/", "/docs/cli/update/"],
+  ["/docs/cli/extension/preview/", "/docs/cli/extension/"],
+  [
+    "/docs/examples/:example(software-delivery-loop|orchestrate-tasks-loop)/",
+    "/docs/examples/deliver-a-spec/",
+  ],
+  ["/docs/sdk/tasks/", tasksRemoval],
+  ["/docs/sdk/gateway/", "/docs/computers/remote-host/"],
+  ["/marketplace/bundled/dev-cycle/", "/marketplace/bundled/spec-cycle/"],
+  ["/marketplace/:kind(extensions|skills|mcp|bridges)/:path*/", "/marketplace/"],
+  ["/blog/introducing-compozy-the-first-agent-network-protocol/", "/blog/"],
+  ["/protocol/:path*/", networksRemoval],
+  ["/runtime/api-reference/:path*/", "/docs/api/"],
+  ["/runtime/cli-reference/", "/docs/cli/"],
+  ["/runtime/cli-reference/:path+/", "/docs/cli/:path+/"],
+  ["/runtime/", "/docs/"],
+  ["/runtime/core/:path+/", "/docs/:path+/"],
+  ["/runtime/:path+/", "/docs/:path+/"],
+].map(([source, destination]) => ({ source, destination, permanent: true }));
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -13,8 +103,45 @@ const config = {
   reactCompiler: true,
   reactStrictMode: true,
   trailingSlash: true,
-  redirects() {
+  poweredByHeader: false,
+  headers() {
     return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "Content-Security-Policy", value: contentSecurityPolicy },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+          },
+        ],
+      },
+    ];
+  },
+  // The unprefixed English URLs remain public. Only page and feed requests reach this rewrite.
+  rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/", destination: "/en/" },
+        // Vercel writes an empty `:path*` as nothing. One rule for both cases would send
+        // /changelog/ to /en/changelog//, which no dynamic route matches.
+        { source: `/:page(${publicPages})/`, destination: "/en/:page/" },
+        { source: `/:page(${publicPages})/:path+/`, destination: "/en/:page/:path+/" },
+        { source: "/blog/feed.xml", destination: "/en/blog/feed.xml" },
+        // Next.js removes the trailing slash after a dot, so this rule serves feed.xml and v1.2.3.
+        { source: "/changelog/:version", destination: "/en/changelog/:version" },
+        { source: "/og/:path*", destination: "/en/og/:path*" },
+        { source: "/llms.txt", destination: "/en/llms.txt" },
+        { source: "/llms-full.txt", destination: "/en/llms-full.txt" },
+      ],
+    };
+  },
+  redirects() {
+    const redirects = [
+      ...publishedMoves,
       {
         source: "/docs/gateway/webhooks/",
         destination: "/docs/computers/remote-host/#webhook-ingress",
@@ -111,26 +238,26 @@ const config = {
         permanent: true,
       },
     ];
+    return [
+      ...redirects,
+      ...redirects.map(({ source, destination, permanent }) => ({
+        source: `/pt-BR${source}`,
+        destination: `/pt-BR${destination}`,
+        permanent,
+      })),
+    ];
   },
   turbopack: {
     root: repoRoot,
   },
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
-    "/api/search": [
-      "../../extensions/spec-cycle/extension.json",
-      "../../extensions/spec-cycle/agents/*/AGENT.md",
-      "../../extensions/spec-cycle/skills/*/SKILL.md",
-      "../../extensions/open-design/extension.json",
-      "../../extensions/open-design/loops/*/loop.yaml",
-      "../../extensions/open-design/agents/*/AGENT.md",
-      "../../extensions/open-design/skills/*/SKILL.md",
-    ],
+    "/*/og/**": ["./lib/og/fonts/*"],
+    "/*/marketplace/bundled/*": bundledExtensionFiles,
+    "/sitemap.xml": bundledExtensionFiles,
   },
   images: {
-    remotePatterns: extensionsFeed.entries.flatMap(entry =>
-      entry.icon?.startsWith("https://") ? [new URL(entry.icon)] : []
-    ),
+    remotePatterns: catalogIcons,
     formats: ["image/avif", "image/webp"],
     qualities: [75, 90],
   },

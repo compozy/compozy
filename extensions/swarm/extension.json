@@ -81,7 +81,7 @@
                         },
                         "assignment": {
                             "type": "string",
-                            "description": "Short one-line label for the member's task shown in status and the panel, 1 to 120 characters."
+                            "description": "Short one-line label for the member's task shown in status and the panel. Swarm shortens it to 120 characters."
                         },
                         "brief": {
                             "type": "string",
@@ -98,10 +98,10 @@
                             "description": "Working copy mode. Choose own for a separate Git working copy from the caller's current commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the caller's checkout directly."
                         },
                         "runtime": {
-                            "type": "object",
+                            "type": ["object", "null"],
                             "additionalProperties": false,
                             "required": ["provider"],
-                            "description": "Optional runtime override for this member. Omit to inherit the caller's effective runtime unless the operator asks for another or quota requires it.",
+                            "description": "Optional runtime override for this member. Omit it or pass null to inherit the caller's effective runtime unless the operator asks for another or quota requires it. Pass an object, not a JSON string.",
                             "properties": {
                                 "provider": {
                                     "type": "string",
@@ -137,7 +137,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": false,
-                "description": "Report a finished assignment with working copy branch stats and wake the lead. End your turn after you call this tool.",
+                "description": "Report a finished assignment with working copy branch stats and wake the lead. If the result lists unread_mentions, read those messages first. Otherwise end your turn.",
                 "destructive": false,
                 "handler": "done",
                 "input_schema": {
@@ -150,6 +150,11 @@
                             "maxLength": 32768,
                             "description": "Concise completion report, up to 32,768 bytes, with outcome, changed paths, key signatures, commits, and check results."
                         },
+                        "headline": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "description": "Optional result of your assignment in plain words, for a person who scans the panel. Use one line of up to 120 characters."
+                        },
                         "request_id": {
                             "type": "string",
                             "description": "Unique idempotency key for this completion report. Reuse the same value on retry."
@@ -160,7 +165,7 @@
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["path", "caption", "series"],
+                                "required": ["path", "caption"],
                                 "properties": {
                                     "path": {
                                         "type": "string",
@@ -168,11 +173,11 @@
                                     },
                                     "caption": {
                                         "type": "string",
-                                        "description": "Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."
+                                        "description": "Short caption shown with the image in the Swarm panel. Captions longer than 500 bytes will be rejected from v0.9.0."
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."
+                                        "description": "Groups captures of the same screen in the Swarm panel. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -189,13 +194,12 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": false,
-                "description": "Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
+                "description": "Close the swarm, retire remaining members, record the result, and leave the feed read-only. Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
                 "destructive": true,
                 "handler": "finish",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["summary"],
                     "properties": {
                         "swarm_id": {
                             "type": "string",
@@ -204,7 +208,61 @@
                         "summary": {
                             "type": "string",
                             "maxLength": 32768,
-                            "description": "Final summary recorded in the feed and panel, up to 32,768 bytes."
+                            "description": "Final summary recorded in the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."
+                        },
+                        "outcome": {
+                            "type": "string",
+                            "description": "End state: delivered, partly or cancelled. Omit it when none of them is correct."
+                        },
+                        "result": {
+                            "type": "string",
+                            "description": "One sentence for a person without technical knowledge: what the swarm achieved. One line, up to 200 characters."
+                        },
+                        "links": {
+                            "type": "array",
+                            "description": "Where the result is, up to 8 links. Put the most important link first.",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["label", "url"],
+                                "properties": {
+                                    "label": {
+                                        "type": "string",
+                                        "description": "Button text, up to 80 characters."
+                                    },
+                                    "url": {
+                                        "type": "string",
+                                        "description": "An http or https URL, up to 2,048 characters."
+                                    }
+                                }
+                            }
+                        },
+                        "proof": {
+                            "type": "string",
+                            "description": "What proves the result, such as the checks that passed. One line, up to 160 characters."
+                        },
+                        "left": {
+                            "type": "array",
+                            "description": "Work that only the operator can do, up to 12 items.",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["title"],
+                                "properties": {
+                                    "title": {
+                                        "type": "string",
+                                        "description": "The action for the operator, up to 160 characters."
+                                    },
+                                    "detail": {
+                                        "type": "string",
+                                        "description": "Optional detail, up to 600 characters."
+                                    }
+                                }
+                            }
+                        },
+                        "derive_outcome": {
+                            "type": "boolean",
+                            "description": "Operator only. Write a standard summary and derive the outcome from the final task states. Do not combine it with outcome."
                         }
                     }
                 },
@@ -256,7 +314,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "List swarms in the current workspace and profile, newest first.",
+                "description": "List open, paused, then finished swarms in this workspace and profile. Each group lists the newest first.",
                 "destructive": false,
                 "handler": "list",
                 "input_schema": {
@@ -288,6 +346,39 @@
                 "risk": "read",
                 "visibility": "model"
             },
+            "mark_handled": {
+                "backend": {
+                    "handler": "mark_handled",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": false,
+                "description": "Operator only. Mark an item that a finished swarm left for the operator as handled, or open it again.",
+                "destructive": false,
+                "handler": "mark_handled",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["item", "handled"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
+                        },
+                        "item": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "ID of the item in result.left of ext__swarm__status."
+                        },
+                        "handled": {
+                            "type": "boolean",
+                            "description": "Set true to mark the item as handled, or false to open it again."
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "operator"
+            },
             "panel_read": {
                 "backend": {
                     "handler": "panel_read",
@@ -308,7 +399,7 @@
                         },
                         "tab": {
                             "type": "string",
-                            "description": "Optional panel tab to read or page, such as overview, messages, members, activity, or progress."
+                            "description": "Optional panel tab to read or page, such as overview, activity, messages, or members. The value progress still works, and v0.10.0 removes it."
                         },
                         "after": {
                             "type": "integer",
@@ -324,6 +415,16 @@
                         "swarm_id": {
                             "type": "string",
                             "description": "Optional for the operator or the lead reading its own session to select an earlier swarm of session_id. Required for other callers outside the swarm."
+                        },
+                        "part": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "A part value from an earlier read: the rest of a cut text, one member, or an older page. The value has its swarm. Do not combine it with tab, after or limit."
+                        },
+                        "cursor": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The next value of the part read before. Use it only with part."
                         }
                     }
                 },
@@ -391,6 +492,20 @@
                                     "title": {
                                         "type": "string",
                                         "description": "Human-readable group heading shown in the Swarm panel."
+                                    },
+                                    "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                            "research",
+                                            "build",
+                                            "review",
+                                            "check",
+                                            "docs",
+                                            "design",
+                                            "mobile",
+                                            "other"
+                                        ],
+                                        "description": "Optional kind of work in this group. It selects the group icon in the Swarm panel."
                                     }
                                 }
                             }
@@ -422,8 +537,27 @@
                         },
                         "kind": {
                             "type": "string",
-                            "enum": ["note", "blocked", "error"],
-                            "description": "Message kind. Defaults to note (wakes explicit @mentions only). Both blocked and error from a member or helper also wake the lead automatically."
+                            "enum": ["note", "blocked", "error", "question", "decision", "handoff"],
+                            "description": "Message kind. Defaults to note. The kinds note, question, decision, and handoff wake explicit @mentions only. Both blocked and error from a member or helper also wake the lead automatically. Mention the member that you wait for in blocked. Mention @operator in a question that only the operator can answer."
+                        },
+                        "headline": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "description": "Optional closed line of this message in the Swarm panel, in plain words. Use one line of up to 120 characters."
+                        },
+                        "reply_to": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Optional number of the earlier message that this one answers. It sets the thread and answers that question or wait."
+                        },
+                        "via": {
+                            "type": "string",
+                            "enum": ["panel"],
+                            "description": "Operator only. The Swarm panel sets it on messages from its composer."
+                        },
+                        "as_member": {
+                            "type": "boolean",
+                            "description": "Operator only. Set true to post as the member session that you selected. The feed keeps reported_by: operator."
                         },
                         "request_id": {
                             "type": "string",
@@ -439,7 +573,7 @@
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["path", "caption", "series"],
+                                "required": ["path", "caption"],
                                 "properties": {
                                     "path": {
                                         "type": "string",
@@ -447,11 +581,11 @@
                                     },
                                     "caption": {
                                         "type": "string",
-                                        "description": "Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."
+                                        "description": "Short caption shown with the image in the Swarm panel. Captions longer than 500 bytes will be rejected from v0.9.0."
                                     },
                                     "series": {
                                         "type": "string",
-                                        "description": "Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."
+                                        "description": "Groups captures of the same screen in the Swarm panel. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -491,7 +625,11 @@
                         },
                         "kind": {
                             "type": "string",
-                            "description": "Optional filter for one feed message kind: brief, note, blocked, done, error, or system."
+                            "description": "Optional filter for one feed message kind: brief, note, blocked, done, error, question, decision, handoff, or system."
+                        },
+                        "highlights": {
+                            "type": "boolean",
+                            "description": "Set true to return only questions, decisions, handoffs, blocked, error, and done messages, and messages to or from the operator. Combine it with author, after, and limit, but not with kind or seq. As a filter, it leaves your read cursor unchanged by default."
                         },
                         "mentions_me": {
                             "type": "boolean",
@@ -501,6 +639,11 @@
                             "type": "integer",
                             "minimum": 1,
                             "description": "Read one exact message by sequence number, ignoring after, limit, and filters. Never moves your read cursor."
+                        },
+                        "view": {
+                            "type": "string",
+                            "enum": ["full", "focus"],
+                            "description": "Use focus to receive the full text of messages that mention, name, or are cited to you, or come from the operator. Other messages are cut to 500 bytes with excerpt: true. Read one in full with seq. Defaults to full. Applies to participants."
                         },
                         "advance": {
                             "type": "boolean",
@@ -565,6 +708,10 @@
                             "type": "string",
                             "maxLength": 32768,
                             "description": "Optional short retirement reason recorded as a system message in the feed, up to 32,768 bytes."
+                        },
+                        "request_id": {
+                            "type": "string",
+                            "description": "Accepted and ignored. A repeated call for the same name returns the recorded result."
                         }
                     }
                 },
@@ -716,13 +863,17 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read the swarm roster, member activity, assignment progress, wake counts, token usage, kept working copies, and limits.",
+                "description": "Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, limits, and the result of a finished swarm. Each member reports its activity, last turn, last message, unread messages, and provider error.",
                 "destructive": false,
                 "handler": "status",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                        "compact": {
+                            "type": "boolean",
+                            "description": "Set true to omit the objective text and members in state retired or add_failed. The counts still include them."
+                        },
                         "swarm_id": {
                             "type": "string",
                             "description": "Required when calling from outside a participant session without a selected participant. The runtime infers it for participants."

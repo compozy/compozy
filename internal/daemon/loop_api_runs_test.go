@@ -954,6 +954,41 @@ func TestDaemonLoopAPIServiceApproveLoopRun(t *testing.T) {
 			t.Fatal("Approve() was not called")
 		}
 	})
+
+	// Invariant: the Loop aggregate reads an empty workspace as the User scope, so a request
+	// that names no project is refused here and never reaches a User run.
+	t.Run("Should refuse a request that names no project and no User scope", func(t *testing.T) {
+		t.Parallel()
+
+		run := loopApprovalRun("sess-author")
+		run.WorkspaceID = ""
+		approveCalled := false
+		service := &daemonLoopAPIService{aggregate: &loopApprovalAggregateStub{
+			run: run,
+			approveFn: func(
+				context.Context,
+				looppkg.WorkspaceID,
+				looppkg.RunID,
+				looppkg.NodeID,
+				looppkg.GateDecision,
+				actor.Context,
+			) error {
+				approveCalled = true
+				return nil
+			},
+		}}
+
+		err := service.ApproveLoopRun(
+			t.Context(),
+			" ",
+			"run-1",
+			contract.ApproveLoopRunRequest{GateID: "human", Decision: contract.LoopGateDecisionApprove},
+			mustLoopApprovalActor(t, "sess-reviewer"),
+		)
+		if !errors.Is(err, looppkg.ErrValidation) || approveCalled {
+			t.Fatalf("ApproveLoopRun() = %v, approved = %t, want a validation error", err, approveCalled)
+		}
+	})
 }
 
 func loopApprovalRun(starterSession string) *looppkg.Run {

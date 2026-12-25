@@ -94,3 +94,26 @@ warning/stop interval. Confirm the supervision payload includes `held_permission
 the session remains active without an inactivity warning, and answering removes
 that signal. Orphaned permissions after restart must not count as live work.
 Pending live QA; focused supervision tests are not a scenario execution receipt.
+
+### Always-on main sessions
+
+Use two agents in the same project and profile. Give each agent a main session.
+Pin the first main, assign a label and place it in a folder. Rotate the main.
+Confirm that the successor keeps all three and that the predecessor loses its pin.
+
+Keep the successor active beyond page one. Add a proposal that requires a pick or a child permission request.
+Compare `compozy session list --column needs_you` with `GET /api/sessions?workspace_id=<id>&board_column=needs_you` over HTTP and UDS.
+The successor must appear on page one. Compare the label bucket and board count with `GET /api/sessions/facets`.
+Repeat after a daemon restart. Set `exclude_instance_main=true` on both routes to exclude both mains.
+
+Give the first main a child with a nested child, continue that child, and fork the main; give the fork a child.
+Read both routes with `instance_threads=exclude` and `instance_threads=only` over HTTP and UDS.
+`exclude` must return only operator sessions, the fork and the fork's child; `only` must return both mains,
+the child, the nested child and the continuation. Together they must equal the default read, rows and facets.
+Each response must echo `instance_threads`. A cursor from `exclude` must fail under `only` with `400`.
+`instance_threads=sideways` must return `400 invalid_request` with `instance_threads: must be include, exclude or only`.
+
+Repeat the reads as the second agent with catalog access.
+The first main must contribute no instance attention or `instance_summary` to that agent.
+As the operator, mark a delivered failure as seen. Verify that the pending proposal and skill review remain open.
+A quiet check must preserve the last activity order and cursor.

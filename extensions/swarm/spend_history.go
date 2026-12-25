@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
-	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -72,14 +74,61 @@ func storeUsageSample(
 	return nil
 }
 
-func backfillFinishedUsage(ctx context.Context, c call) error {
-	ids, err := retentionStrings(ctx, c.db, `SELECT id FROM swarms WHERE state = 'finished' AND usage_finalized = 0
-		ORDER BY usage_sampled_at, id LIMIT ?`, c.db.limits().usageBackfillBatch)
+// usageRetryCap bounds how long a late historical receipt can stay uncounted.
+const usageRetryCap = time.Hour
+
+type usageRetry struct {
+	due  time.Time
+	wait time.Duration
+}
+
+// usageRetries spaces out the samples of finished swarms whose receipts are still incomplete.
+// A receipt that never arrives must not cost a history read on every reconciliation.
+type usageRetries struct {
+	mu      sync.Mutex
+	bySwarm map[string]usageRetry
+}
+
+func (r *usageRetries) isDue(id string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !now.Before(r.bySwarm[id].due)
+}
+
+func (r *usageRetries) postpone(id string, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.bySwarm == nil {
+		r.bySwarm = make(map[string]usageRetry)
+	}
+	wait := min(usageRetryCap, max(reconcileInterval, 2*r.bySwarm[id].wait))
+	r.bySwarm[id] = usageRetry{due: now.Add(wait), wait: wait}
+}
+
+// retain drops the swarms that are final or removed.
+func (r *usageRetries) retain(ids []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	maps.DeleteFunc(r.bySwarm, func(id string, _ usageRetry) bool { return !slices.Contains(ids, id) })
+}
+
+func dueFinishedUsage(ctx context.Context, db *swarmStore, now time.Time) ([]string, error) {
+	ids, err := retentionStrings(ctx, db, `SELECT id FROM swarms WHERE state = 'finished' AND usage_finalized = 0
+		ORDER BY usage_sampled_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	db.usageRetries.retain(ids)
+	return slices.DeleteFunc(ids, func(id string) bool { return !db.usageRetries.isDue(id, now) }), nil
+}
+
+func backfillFinishedUsage(ctx context.Context, c call, now time.Time) error {
+	ids, err := dueFinishedUsage(ctx, c.db, now)
 	if err != nil {
 		return err
 	}
 	var result error
-	for _, id := range ids {
+	for _, id := range ids[:min(len(ids), c.db.limits().usageBackfillBatch)] {
 		if ctx.Err() != nil {
 			break
 		}
@@ -87,6 +136,7 @@ func backfillFinishedUsage(ctx context.Context, c call) error {
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().usageSaveTimeout)
 		result = errors.Join(result, storeUsageSample(saveCtx, c.db, id, usage, sampleErr, true))
 		cancel()
+		c.db.usageRetries.postpone(id, now)
 	}
 	return result
 }
@@ -100,12 +150,11 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	if len(windows) == 0 {
 		return usageCheck{started: started}, errors.New("finished swarm is missing membership timestamps")
 	}
-	var summary contracts.SessionsUsageSummaryResult
-	err = c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
-		WorkspaceID: c.workspace,
-		Annotation:  contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
-		Windows:     windows,
-	}, &summary)
+	turns, err := unreportedTurns(ctx, c.db, id)
+	if err != nil {
+		return usageCheck{started: started}, err
+	}
+	summary, err := requestUsage(ctx, c, id, windows, turns)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
@@ -124,6 +173,12 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 		}
 		result.reported[row.SessionID] = row.Usage
 		result.totalTokens += min(max(*row.Usage.TotalTokens, 0), math.MaxInt64-result.totalTokens)
+	}
+	// A complete total ends the checks of this swarm, so an error in an older page must keep it open.
+	cycle := turnCycle{swarm: id, final: result.complete}
+	if err := requestOlderTurns(ctx, c, cycle, windows, turns); err != nil {
+		slog.WarnContext(ctx, "Could not read the tokens of all Swarm turns", "swarm_id", id, "error", err)
+		result.complete = false
 	}
 	return result, nil
 }

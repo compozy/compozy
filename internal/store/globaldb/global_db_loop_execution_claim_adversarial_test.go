@@ -388,6 +388,71 @@ func TestGlobalDBLoopExecutionWorkspaceActiveCap(t *testing.T) {
 		}
 	})
 
+	t.Run("Should give the places of a project only to actions that work", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 18, 22, 45, 0, 0, time.UTC)
+		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "exec-cap-waiting", t.TempDir())
+		execs := seedAdversarialWorkerExecutions(
+			ctx, t, globalDB, "cap-waiting", workspaceID, store.DefaultProfileID, 3, now,
+		)
+		coordinator := execution.Execution{
+			ID: "exec-cap-coordinator", ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID,
+			LoopRunID: execs[0].LoopRunID, Kind: execution.KindCoordinator, Status: execution.StatusQueued,
+			QueuedAt: now,
+		}
+		seedLoopExecutionForTest(ctx, t, globalDB, &coordinator)
+		svc := newExecutionServiceForTest(
+			t,
+			globalDB,
+			func() time.Time { return now },
+			execution.WithWorkspaceActiveRunCap(1),
+		)
+		claim := func(exec *execution.Execution) error {
+			_, err := svc.Claim(ctx, execution.ClaimRequest{
+				Key: exec.Key(), CellEpoch: exec.CellEpoch, LeaseDuration: time.Minute, At: now,
+			}, coordinatorActorContextForTest())
+			return err
+		}
+		setGoalPhase := func(phase string, status string) {
+			t.Helper()
+			if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_goal_checkpoints (
+				loop_run_id, generation, node_id, item_index, execution_id, phase, goal_status,
+				turn_limit, context_nudge_ratio, updated_at
+			) VALUES (?, 1, ?, 0, ?, ?, ?, 3, 0.8, ?)
+			ON CONFLICT (loop_run_id, generation, node_id, item_index)
+			DO UPDATE SET phase = excluded.phase, goal_status = excluded.goal_status`,
+				execs[0].LoopRunID, *execs[0].NodeID, execs[0].ID, phase, status,
+				store.FormatTimestamp(now)); err != nil {
+				t.Fatalf("set Goal phase %q error = %v", phase, err)
+			}
+		}
+
+		if err := claim(&execs[0]); err != nil {
+			t.Fatalf("Claim(Goal) error = %v", err)
+		}
+		if err := claim(&execs[1]); !errors.Is(err, execution.ErrWorkspaceActiveRunCapReached) {
+			t.Fatalf("Claim(full project) error = %v, want ErrWorkspaceActiveRunCapReached", err)
+		}
+		if err := claim(&coordinator); err != nil {
+			t.Fatalf("Claim(coordinator of a full project) error = %v", err)
+		}
+		setGoalPhase("waiting", "waiting")
+		if err := claim(&execs[1]); err != nil {
+			t.Fatalf("Claim(while the Goal waits) error = %v", err)
+		}
+		setGoalPhase("preparing", "active")
+		count, err := globalDB.CountActiveWorkspaceExecutionLeases(ctx, workspaceID, now)
+		if err != nil || count != 2 {
+			t.Fatalf("active executions after the wait = %d, %v, want the Goal and the worker", count, err)
+		}
+		if err := claim(&execs[2]); !errors.Is(err, execution.ErrWorkspaceActiveRunCapReached) {
+			t.Fatalf("Claim(after the wait) error = %v, want ErrWorkspaceActiveRunCapReached", err)
+		}
+	})
+
 	t.Run("Should exempt user-scope executions from workspace active execution cap", func(t *testing.T) {
 		t.Parallel()
 

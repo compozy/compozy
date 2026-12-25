@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -372,6 +373,219 @@ func TestPromptRuntimeKeepsRestrictedSessionAfterRuntimeChange(t *testing.T) {
 	})
 }
 
+// Invariant: a runtime change from a caller that never sees ACP options keeps the options that the
+// next runtime takes, and never drops one that limits the permissions of the session. The change of
+// any other caller stays a plain replacement.
+// Owning layer: session manager runtime selection.
+func TestRestrictedRuntimeSelectionKeepsPermissions(t *testing.T) {
+	t.Parallel()
+
+	thinking := acp.SessionConfigOptionSelection{ID: "thinking", BoolValue: new(true)}
+	longContext := acp.SessionConfigOptionSelection{ID: "context", ValueID: "long"}
+	planMode := acp.SessionConfigOptionSelection{ID: "mode", ValueID: "plan"}
+	fullAccess := acp.SessionConfigOptionSelection{ID: "mode", ValueID: "bypassPermissions"}
+	contextOption := func(values ...string) modelcatalog.ModelOptionDescriptor {
+		descriptor := modelcatalog.ModelOptionDescriptor{ID: "context", Kind: modelcatalog.ModelOptionKindSelect}
+		for _, value := range values {
+			descriptor.Values = append(descriptor.Values, modelcatalog.ModelOptionValue{ValueID: value})
+		}
+		return descriptor
+	}
+	// newSession starts an approve-all session that runs Claude without approvals, and saves the
+	// options on top of it at revision 1.
+	newSession := func(t *testing.T, saved ...acp.SessionConfigOptionSelection) (*harness, *Session) {
+		t.Helper()
+		h := newHarness(t)
+		h.cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+		claude, err := h.cfg.ResolveProvider(runtimeProviderClaude)
+		if err != nil {
+			t.Fatalf("ResolveProvider() error = %v", err)
+		}
+		workspace, err := h.resolver.Resolve(testutil.Context(t), h.workspaceID)
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		workspace.Config = h.cfg
+		h.resolver.upsert(&workspace)
+		h.manager = newManagerWithHarness(t, h, WithModelCatalog(modelCatalogStub{models: []modelcatalog.Model{
+			{
+				ProviderID: runtimeProviderClaude, ModelID: claude.Models.Default,
+				AvailabilityState: modelcatalog.AvailabilityStateAvailableLive,
+				TransportBindings: []modelcatalog.ModelTransportBinding{{TransportModelID: "default"}},
+				Sources: []modelcatalog.SourceRef{{
+					SourceID:   modelcatalog.SourceKindProviderLiveID(runtimeProviderClaude),
+					SourceKind: modelcatalog.SourceKindProviderLive,
+				}},
+			},
+			{
+				ProviderID: runtimeProviderClaude, ModelID: "claude-wide",
+				ConfigOptions: []modelcatalog.ModelOptionDescriptor{
+					{ID: "thinking", Kind: modelcatalog.ModelOptionKindBoolean}, contextOption("short", "long"),
+				},
+			},
+			{
+				ProviderID: runtimeProviderClaude, ModelID: "claude-narrow",
+				ConfigOptions: []modelcatalog.ModelOptionDescriptor{contextOption("short")},
+			},
+		}}))
+		active := createSession(t, h)
+		t.Cleanup(func() {
+			if err := h.manager.Stop(testutil.Context(t), active.ID); err != nil &&
+				!errors.Is(err, ErrSessionNotFound) {
+				t.Errorf("Stop() cleanup error = %v", err)
+			}
+		})
+		if _, err := h.manager.SetRuntimeSelection(testutil.Context(t), active.ID, RuntimeSelection{
+			Provider: runtimeProviderClaude, Model: "claude-wide", ACPOptions: saved,
+		}, 0); err != nil {
+			t.Fatalf("SetRuntimeSelection() error = %v", err)
+		}
+		return h, active
+	}
+	savedOptions := func(t *testing.T, active *Session) map[string]acp.SessionConfigOptionSelection {
+		t.Helper()
+		meta := readMeta(t, active.MetaPath())
+		selected, _ := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+		if selected == nil {
+			t.Fatal("the session has no saved runtime")
+		}
+		options := make(map[string]acp.SessionConfigOptionSelection)
+		for _, option := range runtimeSelectionFromSessionStore(selected).ACPOptions {
+			options[option.ID] = option
+		}
+		return options
+	}
+
+	for _, test := range []struct {
+		name  string
+		saved []acp.SessionConfigOptionSelection
+		next  RuntimeSelection
+		want  []string
+	}{
+		{
+			name:  "Should keep every option for a change of effort",
+			saved: []acp.SessionConfigOptionSelection{thinking, longContext, planMode},
+			next:  RuntimeSelection{Provider: "claude", Model: "claude-wide", ReasoningEffort: "high"},
+			want:  []string{"context", "mode", "thinking"},
+		},
+		{
+			name:  "Should drop only the options that the new model does not take",
+			saved: []acp.SessionConfigOptionSelection{thinking, longContext, planMode},
+			next:  RuntimeSelection{Provider: "claude", Model: "claude-narrow"},
+			want:  []string{"mode"},
+		},
+		{
+			name:  "Should not carry the options of the old provider",
+			saved: []acp.SessionConfigOptionSelection{thinking, fullAccess},
+			next:  RuntimeSelection{Provider: "codex", Model: "gpt-5.4"},
+			want:  []string{},
+		},
+		{
+			name:  "Should ignore options that the caller sends",
+			saved: []acp.SessionConfigOptionSelection{planMode},
+			next: RuntimeSelection{
+				Provider: "claude", Model: "claude-wide",
+				ACPOptions: []acp.SessionConfigOptionSelection{fullAccess},
+			},
+			want: []string{"mode"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := newSession(t, test.saved...)
+			updated, err := h.manager.SetRestrictedRuntimeSelection(testutil.Context(t), active.ID, test.next, 1)
+			if err != nil {
+				t.Fatalf("SetRestrictedRuntimeSelection() error = %v", err)
+			}
+			if updated.RuntimeSelectionRevision != 2 || updated.SelectedRuntime == nil ||
+				updated.SelectedRuntime.Provider != test.next.Provider ||
+				updated.SelectedRuntime.Model != test.next.Model ||
+				updated.SelectedRuntime.ReasoningEffort != test.next.ReasoningEffort {
+				t.Fatalf("selected runtime = %#v, want %#v at revision 2", updated.SelectedRuntime, test.next)
+			}
+			options := savedOptions(t, active)
+			if got := slices.Sorted(maps.Keys(options)); !slices.Equal(got, test.want) {
+				t.Fatalf("saved options = %v, want %v", got, test.want)
+			}
+			if mode, ok := options["mode"]; ok && mode.ValueID != planMode.ValueID {
+				t.Fatalf("saved mode = %q, want %q", mode.ValueID, planMode.ValueID)
+			}
+		})
+	}
+
+	for _, test := range []struct {
+		name   string
+		change func(context.Context, *Manager, string) error
+	}{
+		{
+			name: "Should refuse a provider change that drops the plan mode",
+			change: func(ctx context.Context, manager *Manager, id string) error {
+				next := RuntimeSelection{Provider: "codex", Model: "gpt-5.4"}
+				_, err := manager.SetRestrictedRuntimeSelection(ctx, id, next, 1)
+				return err
+			},
+		},
+		{
+			name: "Should refuse a clear that returns to a runtime without the plan mode",
+			change: func(ctx context.Context, manager *Manager, id string) error {
+				_, err := manager.ClearRestrictedRuntimeSelection(ctx, id, 1)
+				return err
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := newSession(t, planMode)
+			err := test.change(testutil.Context(t), h.manager, active.ID)
+			if !errors.Is(err, ErrRuntimeSelectionWidensPermissions) {
+				t.Fatalf("restricted change error = %v, want ErrRuntimeSelectionWidensPermissions", err)
+			}
+			if mode := savedOptions(t, active)["mode"]; mode.ValueID != planMode.ValueID {
+				t.Fatalf("saved mode after the refusal = %q, want %q", mode.ValueID, planMode.ValueID)
+			}
+		})
+	}
+
+	t.Run("Should clear a selection that does not limit the session", func(t *testing.T) {
+		t.Parallel()
+		h, active := newSession(t, thinking)
+		cleared, err := h.manager.ClearRestrictedRuntimeSelection(testutil.Context(t), active.ID, 1)
+		if err != nil {
+			t.Fatalf("ClearRestrictedRuntimeSelection() error = %v", err)
+		}
+		if cleared.SelectedRuntime != nil || cleared.RuntimeSelectionRevision != 2 {
+			t.Fatalf("cleared info = %#v, want no selection at revision 2", cleared)
+		}
+	})
+
+	t.Run("Should apply the same rule to a stopped session", func(t *testing.T) {
+		t.Parallel()
+		h, active := newSession(t, planMode)
+		if err := h.manager.Stop(testutil.Context(t), active.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		_, err := h.manager.SetRestrictedRuntimeSelection(testutil.Context(t), active.ID, RuntimeSelection{
+			Provider: "codex", Model: "gpt-5.4",
+		}, 1)
+		if !errors.Is(err, ErrRuntimeSelectionWidensPermissions) {
+			t.Fatalf("stopped provider change error = %v, want ErrRuntimeSelectionWidensPermissions", err)
+		}
+	})
+
+	t.Run("Should keep a plain replacement for every other caller", func(t *testing.T) {
+		t.Parallel()
+		h, active := newSession(t, thinking, planMode)
+		if _, err := h.manager.SetRuntimeSelection(testutil.Context(t), active.ID, RuntimeSelection{
+			Provider: runtimeProviderClaude, Model: "claude-wide",
+		}, 1); err != nil {
+			t.Fatalf("SetRuntimeSelection() error = %v", err)
+		}
+		if options := savedOptions(t, active); len(options) != 0 {
+			t.Fatalf("saved options = %v, want none", options)
+		}
+	})
+}
+
 func TestPromptRuntimeRejectsUnrestrictedModeForPersistedRestrictedSession(t *testing.T) {
 	t.Parallel()
 
@@ -459,6 +673,39 @@ func (s *permissionTransitionFailOnce) TransitionPendingInteraction(
 // TestManagerLifecycleCatalogTransitions keeps memory, persisted metadata, and catalog transitions consistent.
 func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should expose the managed Loop only during its own prompt", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newHarness(t)
+		catalog := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, catalog, h)
+		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionPromptAdmissionStore(catalog))
+		cleanupTestManager(t, h.manager)
+		target := createSession(t, h)
+		for _, want := range []string{"loop-run", ""} {
+			source := make(chan acp.AgentEvent, 1)
+			h.driver.mu.Lock()
+			h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				return source, nil
+			}
+			h.driver.mu.Unlock()
+			promptCtx := ctx
+			if want != "" {
+				promptCtx = WithManagedRun(ctx, want)
+			}
+			output, err := h.manager.Prompt(promptCtx, target.ID, "Read the page")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			run, err := h.manager.ActivePromptRun(ctx, target.ID)
+			source <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: run.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(source)
+			drainPromptEvents(t, output)
+			if err != nil || run.LoopRunID != want {
+				t.Fatalf("ActivePromptRun() Loop = %q, %v, want %q", run.LoopRunID, err, want)
+			}
+		}
+	})
 	// Owner: lifecycle catalog boundary; absence stays distinguishable from transient storage failure.
 	t.Run("Should preserve typed lifecycle snapshot lookup errors", func(t *testing.T) {
 		t.Parallel()
@@ -860,6 +1107,45 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 					t.Fatalf("repeated expiry: %d, %v", count, err)
 				}
 			})
+		}
+	})
+	t.Run("Should expire a late orphaned questionnaire without storing or queuing its answer", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t, store.PendingInteractionKindClarify, store.PendingInteractionPayload{},
+		)
+		expires := restarted.now().Add(-time.Minute)
+		const id = "late-questionnaire"
+		if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: id, SessionID: sessionID, Kind: store.PendingInteractionKindClarify,
+			ProviderRequestID: id, CreatedAt: expires.Add(-time.Hour), ExpiresAt: &expires,
+			Payload: store.PendingInteractionPayload{
+				Mode:      toolspkg.ClarifyModeNonblocking,
+				Questions: []store.PendingClarifyItem{{Question: "Which release?"}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := catalog.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+			InteractionID: id, Status: store.PendingInteractionStatusOrphaned, At: restarted.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			toolspkg.Scope{WorkspaceID: h.workspaceID, SessionID: sessionID, Operator: true},
+			id, toolspkg.ClarifyAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{{Text: "Preview"}}})
+		if !errors.Is(err, toolspkg.ErrClarifyCanceled) {
+			t.Fatalf("late answer = %v, want a terminal conflict", err)
+		}
+		rows, err := catalog.ListPendingInteractions(ctx, sessionID, []string{store.PendingInteractionStatusTimedOut})
+		if err != nil || len(rows) != 1 || rows[0].InteractionID != id || rows[0].Payload.Answer != nil ||
+			rows[0].Resolution != "" {
+			t.Fatalf("expired questionnaire = %#v, %v", rows, err)
+		}
+		if queued, err := catalog.ListPendingSessionInputs(ctx, sessionID); err != nil || len(queued) != 0 {
+			t.Fatalf("unexpected continuation = %#v, %v", queued, err)
 		}
 	})
 	t.Run("Should settle an expired orphan when refusing a late approval", func(t *testing.T) {
@@ -1264,6 +1550,59 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should resolve a User-scope orphaned clarification only through the User scope", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, _, sessionID := newScopedOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+			true,
+		)
+		ctx := testutil.Context(t)
+		choice := 1
+		answer := toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice}
+		project := toolspkg.Scope{WorkspaceID: h.workspaceID, SessionID: sessionID, AgentName: "coder", Operator: true}
+		if _, err := restarted.ResolveOrphanedClarification(ctx, project, "request-orphan", answer); !errors.Is(
+			err,
+			toolspkg.ErrClarifyNotFound,
+		) {
+			t.Fatalf(
+				"ResolveOrphanedClarification(project scope) error = %v, want %v",
+				err,
+				toolspkg.ErrClarifyNotFound,
+			)
+		}
+		user := project
+		user.WorkspaceID = ""
+		result, err := restarted.ResolveOrphanedClarification(ctx, user, "request-orphan", answer)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(User scope) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart || result.ResolvedAnswer != "Safe" {
+			t.Fatalf("ResolveOrphanedClarification(User scope) = %#v, want Safe resolved after restart", result)
+		}
+	})
+
+	t.Run("Should refuse a User-scope caller for a project orphaned clarification", func(t *testing.T) {
+		t.Parallel()
+
+		_, restarted, _, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+		)
+		choice := 1
+		if _, err := restarted.ResolveOrphanedClarification(
+			testutil.Context(t),
+			toolspkg.Scope{SessionID: sessionID, AgentName: "coder", Operator: true},
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice},
+		); !errors.Is(err, toolspkg.ErrClarifyNotFound) {
+			t.Fatalf("ResolveOrphanedClarification(User scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
+		}
+	})
+
 	t.Run("Should atomically resolve an orphaned clarification with its validated choice", func(t *testing.T) {
 		t.Parallel()
 
@@ -1326,6 +1665,252 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		if duplicate.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
 			duplicate.Choice == nil || *duplicate.Choice != choice || duplicate.ResolvedAnswer != "Safe" {
 			t.Fatalf("ResolveOrphanedClarification(duplicate) = %#v", duplicate)
+		}
+	})
+
+	t.Run("Should resolve a rebuilt orphaned multi-select clarification with its choice set", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{
+				Choices:     []string{"Lint", "Unit", "E2E"},
+				ChoicesOnly: true,
+				Multiple:    true,
+			},
+		)
+		creator := createSession(t, h)
+		registerManagerInputQueueSession(t, catalog, h, creator)
+		ctx := WithActingSession(testutil.Context(t), creator.ID)
+		scope := toolspkg.Scope{
+			WorkspaceID: h.workspaceID,
+			SessionID:   sessionID,
+			AgentName:   "coder",
+			Operator:    true,
+		}
+		if _, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{Text: "manual"},
+		); !errors.Is(err, toolspkg.ErrClarifyInvalid) {
+			t.Fatalf("ResolveOrphanedClarification(text) error = %v, want choices-only refusal", err)
+		}
+		choice := 1
+		if _, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice},
+		); !errors.Is(err, toolspkg.ErrClarifyInvalid) {
+			t.Fatalf("ResolveOrphanedClarification(choice_index) error = %v, want multiple refusal", err)
+		}
+
+		result, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2, 0}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(choice set) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+			!slices.Equal(result.ChoiceIndices, []int{2, 0}) || result.ResolvedAnswer != "Lint, E2E" {
+			t.Fatalf("ResolveOrphanedClarification(choice set) = %#v", result)
+		}
+		competing, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{1}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
+		}
+		if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{2, 0}) ||
+			competing.ResolvedAnswer != "Lint, E2E" {
+			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winning set", competing)
+		}
+		assertOrphanResolutionQueue(t, catalog, sessionID, "Response: Lint, E2E")
+		resolved, err := catalog.ListPendingInteractions(
+			ctx,
+			sessionID,
+			[]string{store.PendingInteractionStatusResolved},
+		)
+		if err != nil {
+			t.Fatalf("ListPendingInteractions() error = %v", err)
+		}
+		if len(resolved) != 1 || !resolved[0].Payload.Multiple || !resolved[0].Payload.ChoicesOnly {
+			t.Fatalf("resolved interaction payload = %#v, want durable multiple/choices-only flags", resolved)
+		}
+		if !slices.Equal(resolved[0].Payload.AnswerIndices, []int{2, 0}) {
+			t.Fatalf(
+				"resolved interaction answer indices = %#v, want the winning set",
+				resolved[0].Payload.AnswerIndices,
+			)
+		}
+	})
+
+	t.Run("Should keep the winning set and free text of a competing orphaned multi-select answer", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{
+				Choices:  []string{"Lint", "Unit", "E2E"},
+				Multiple: true,
+			},
+		)
+		creator := createSession(t, h)
+		registerManagerInputQueueSession(t, catalog, h, creator)
+		ctx := WithActingSession(testutil.Context(t), creator.ID)
+		scope := toolspkg.Scope{
+			WorkspaceID: h.workspaceID,
+			SessionID:   sessionID,
+			AgentName:   "coder",
+			Operator:    true,
+		}
+		result, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2}, Text: "after the backup finishes"},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(choice set with text) error = %v", err)
+		}
+		wantResolution := "E2E\nafter the backup finishes"
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+			!slices.Equal(result.ChoiceIndices, []int{2}) ||
+			result.Text != "after the backup finishes" || result.ResolvedAnswer != wantResolution {
+			t.Fatalf("ResolveOrphanedClarification(choice set with text) = %#v", result)
+		}
+		assertOrphanResolutionQueue(t, catalog, sessionID, "Response: "+wantResolution)
+
+		competing, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{0, 1}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
+		}
+		if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{2}) ||
+			competing.Text != "after the backup finishes" || competing.ResolvedAnswer != wantResolution {
+			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winner and its text", competing)
+		}
+	})
+
+	t.Run(
+		"Should keep the winning set of a competing orphaned multi-select answer whose labels contain a comma",
+		func(t *testing.T) {
+			t.Parallel()
+
+			h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+				t,
+				store.PendingInteractionKindClarify,
+				store.PendingInteractionPayload{
+					Choices:  []string{"Lint, Unit", "E2E"},
+					Multiple: true,
+				},
+			)
+			creator := createSession(t, h)
+			registerManagerInputQueueSession(t, catalog, h, creator)
+			ctx := WithActingSession(testutil.Context(t), creator.ID)
+			scope := toolspkg.Scope{
+				WorkspaceID: h.workspaceID,
+				SessionID:   sessionID,
+				AgentName:   "coder",
+				Operator:    true,
+			}
+			result, err := restarted.ResolveOrphanedClarification(
+				ctx,
+				scope,
+				"request-orphan",
+				toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{1, 0}},
+			)
+			if err != nil {
+				t.Fatalf("ResolveOrphanedClarification(choice set) error = %v", err)
+			}
+			if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+				!slices.Equal(result.ChoiceIndices, []int{1, 0}) ||
+				result.ResolvedAnswer != "Lint, Unit, E2E" {
+				t.Fatalf("ResolveOrphanedClarification(choice set) = %#v", result)
+			}
+
+			competing, err := restarted.ResolveOrphanedClarification(
+				ctx,
+				scope,
+				"request-orphan",
+				toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{1}},
+			)
+			if err != nil {
+				t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
+			}
+			if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+				competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{1, 0}) ||
+				competing.ResolvedAnswer != "Lint, Unit, E2E" {
+				t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winning set", competing)
+			}
+		},
+	)
+
+	t.Run("Should keep a single-mark winning set for a competing orphaned multi-select answer", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{
+				Choices:  []string{"Lint", "Unit", "E2E"},
+				Multiple: true,
+			},
+		)
+		creator := createSession(t, h)
+		registerManagerInputQueueSession(t, catalog, h, creator)
+		ctx := WithActingSession(testutil.Context(t), creator.ID)
+		scope := toolspkg.Scope{
+			WorkspaceID: h.workspaceID,
+			SessionID:   sessionID,
+			AgentName:   "coder",
+			Operator:    true,
+		}
+		result, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(choice set) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+			result.Choice != nil || !slices.Equal(result.ChoiceIndices, []int{2}) ||
+			result.ResolvedAnswer != "E2E" {
+			t.Fatalf("ResolveOrphanedClarification(choice set) = %#v", result)
+		}
+
+		competing, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{0, 1}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
+		}
+		// A one-mark winner is still a set: the competing caller observes the
+		// marked index, not a single choice or a plain text answer.
+		if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{2}) ||
+			competing.Text != "" || competing.ResolvedAnswer != "E2E" {
+			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winning set", competing)
 		}
 	})
 
@@ -3009,17 +3594,57 @@ func newOrphanResolutionHarness(
 	payload store.PendingInteractionPayload,
 ) (*harness, *Manager, *globaldb.GlobalDB, string) {
 	t.Helper()
+	return newScopedOrphanResolutionHarness(t, kind, payload, false)
+}
+
+// newScopedOrphanResolutionHarness orphans one interaction of a project session, or of a
+// User-scope session (empty workspace in metadata and catalog) when userScope is set.
+func newScopedOrphanResolutionHarness(
+	t *testing.T,
+	kind string,
+	payload store.PendingInteractionPayload,
+	userScope bool,
+) (*harness, *Manager, *globaldb.GlobalDB, string) {
+	t.Helper()
 
 	ctx := testutil.Context(t)
 	h := newHarness(t)
 	cleanupTestManager(t, h.manager)
-	target := createSession(t, h)
-	if err := h.manager.Stop(ctx, target.ID); err != nil {
-		t.Fatalf("Stop() error = %v", err)
-	}
 	catalog := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, catalog, h)
-	registerManagerInputQueueSession(t, catalog, h, target)
+	var (
+		target      *Session
+		restartOpts []Option
+	)
+	if userScope {
+		resolved, err := h.resolver.Resolve(ctx, h.workspaceID)
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		resolved.ID, resolved.WorkspaceID, resolved.Scope = "", "", workspacepkg.ScopeUser
+		restartOpts = append(restartOpts, WithWorkspaceResolver(
+			&userLifecycleResolver{WorkspaceResolver: h.resolver, resolved: resolved},
+		))
+		// The owner records the User session and its creation witness in the shared catalog,
+		// which Global ownership requires on restart.
+		owner := newManagerWithHarness(t, h, append(restartOpts,
+			WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
+		)...)
+		cleanupTestManager(t, owner)
+		target, err = owner.Create(ctx, &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"})
+		if err != nil {
+			t.Fatalf("Create(User scope) error = %v", err)
+		}
+		if err := owner.Stop(ctx, target.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+	} else {
+		target = createSession(t, h)
+		if err := h.manager.Stop(ctx, target.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		registerManagerInputQueueSession(t, catalog, h, target)
+	}
 	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 		InteractionID:     "interaction-orphan",
 		SessionID:         target.ID,
@@ -3035,8 +3660,7 @@ func newOrphanResolutionHarness(
 	restarted := newManagerWithHarness(
 		t,
 		h,
-		WithSessionCatalog(catalog),
-		WithSessionInputQueueStore(catalog),
+		append(restartOpts, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))...,
 	)
 	cleanupTestManager(t, restarted)
 	orphaned, err := restarted.RecoverPendingInteractions(ctx, target.ID)
@@ -3594,6 +4218,279 @@ func TestPromptRuntimePiStartupRecovery(t *testing.T) {
 				strings.Contains(prompt, "Previously assembled") || active.NativeToolsUnavailable() != (attempt != 2) {
 				t.Fatalf("recovery retained stale guidance: %q", prompt)
 			}
+		}
+	})
+}
+
+func TestQuestionnairePendingAttention(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain nonblocking questions without waiting for operator input", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		catalog := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, catalog, h)
+		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog))
+		cleanupTestManager(t, h.manager)
+		target := createSession(t, h)
+		request := toolspkg.ClarifyPending{
+			RequestID: "nonblocking-question", SessionID: target.ID, WorkspaceID: h.workspaceID,
+			AgentName: target.Info().AgentName, Question: "Choose", Mode: toolspkg.ClarifyModeNonblocking,
+			Description: "Context", Choices: []string{"A", "B"}, ChoiceDescriptions: []string{"First", "Second"},
+			Recommended: new(0), ChoicesOnly: true, AskedAt: h.manager.now(),
+		}
+		if err := h.manager.PublishClarifyEvent(
+			t.Context(),
+			toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt},
+		); err != nil {
+			t.Fatal(err)
+		}
+		info := target.Info()
+		if info.PendingClarifyCount != 0 || len(info.PendingInteractions) != 1 {
+			t.Fatalf("attention = %#v", info)
+		}
+		payload := info.PendingInteractions[0].Payload
+		if payload.Mode != request.Mode || payload.Description != "Context" || !payload.ChoicesOnly ||
+			payload.Recommended == nil ||
+			*payload.Recommended != 0 ||
+			len(payload.ChoiceDescriptions) != 2 {
+			t.Fatalf("payload = %#v", payload)
+		}
+	})
+}
+
+func TestQuestionnaireOrphanResolution(t *testing.T) {
+	t.Parallel()
+	for _, cancel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should retain canonical orphan outcome when canceled is %t", cancel), func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			catalog := openManagerInputQueueStore(t)
+			registerManagerInputQueueWorkspace(t, catalog, h)
+			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))
+			cleanupTestManager(t, h.manager)
+			target := createSession(t, h)
+			request := toolspkg.ClarifyPending{
+				RequestID:   "orphan-batch",
+				SessionID:   target.ID,
+				WorkspaceID: h.workspaceID,
+				AgentName:   target.Info().AgentName,
+				Question:    "Question",
+				Mode:        toolspkg.ClarifyModeNonblocking,
+				AskedAt:     h.manager.now(),
+			}
+			prefix := strings.Repeat("x", 120)
+			for range 20 {
+				request.Questions = append(
+					request.Questions,
+					toolspkg.ClarifyItem{
+						Question:           "Question",
+						Description:        strings.Repeat("Context ", 100),
+						Choices:            []string{prefix + "-staging", prefix + "-production"},
+						ChoiceDescriptions: []string{"First", "Second"},
+					},
+				)
+			}
+			ctx := t.Context()
+			if err := h.manager.PublishClarifyEvent(
+				ctx,
+				toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt},
+			); err != nil {
+				t.Fatal(err)
+			}
+			interaction := target.Info().PendingInteractions[0]
+			if _, err := h.manager.transitionPendingInteraction(
+				ctx,
+				target.ID,
+				store.PendingInteractionTransition{
+					InteractionID: interaction.InteractionID,
+					Status:        store.PendingInteractionStatusOrphaned,
+					At:            h.manager.now(),
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			manager := h.manager
+			var live <-chan store.SessionEvent
+			if cancel {
+				manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))
+				cleanupTestManager(t, manager)
+				if _, loaded := manager.Get(target.ID); loaded {
+					t.Fatal("orphaned session already loaded")
+				}
+				stream, unsubscribe, err := manager.SubscribeSessionEvents(ctx, target.ID, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer unsubscribe()
+				live = stream
+			}
+			submitted := toolspkg.ClarifyAnswerRequest{Cancel: cancel}
+			if !cancel {
+				for range 20 {
+					submitted.Answers = append(
+						submitted.Answers,
+						toolspkg.ClarifyItemAnswerRequest{Text: strings.Repeat("Original answer ", 40)},
+					)
+				}
+				submitted.Answers[0].Text = strings.Repeat("Long response ", 700)
+				submitted.Answers[1] = toolspkg.ClarifyItemAnswerRequest{ChoiceIndex: new(1)}
+			}
+			scope := toolspkg.Scope{
+				SessionID:   target.ID,
+				WorkspaceID: h.workspaceID,
+				AgentName:   target.Info().AgentName,
+				Operator:    true,
+			}
+			first, err := manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cancel {
+				if !first.Canceled {
+					t.Fatalf("result = %#v", first)
+				}
+			} else if len(first.Answers) != 20 || first.Answers[0].Text != strings.TrimSpace(submitted.Answers[0].Text) {
+				t.Fatalf("winner = %#v", first)
+			}
+			if !cancel {
+				for i := range submitted.Answers {
+					submitted.Answers[i] = toolspkg.ClarifyItemAnswerRequest{Text: "Losing retry"}
+				}
+			}
+			retry, err := manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cancel && !retry.Canceled {
+				t.Fatalf("retry = %#v", retry)
+			}
+			queued, queueErr := catalog.ListPendingSessionInputs(ctx, target.ID)
+			if queueErr != nil {
+				t.Fatal(queueErr)
+			}
+			if cancel {
+				select {
+				case event := <-live:
+					if event.ID != request.RequestID+"-canceled" || event.Type != EventTypeClarify {
+						t.Fatalf("unexpected live cancellation: %#v", event)
+					}
+				case <-testutil.Context(t).Done():
+					t.Fatal("unloaded session did not broadcast its cancellation")
+				}
+				select {
+				case duplicate := <-live:
+					t.Fatalf("retry published another event: %#v", duplicate)
+				default:
+				}
+				if len(queued) != 0 {
+					t.Fatalf("cancellation queued input: %#v", queued)
+				}
+				events, eventErr := manager.Events(ctx, target.ID, store.EventQuery{Type: EventTypeClarify})
+				if eventErr != nil {
+					t.Fatal(eventErr)
+				}
+				canceled := 0
+				for _, event := range events {
+					if event.ID == request.RequestID+"-canceled" {
+						canceled++
+					}
+				}
+				if canceled != 1 {
+					t.Fatalf("canceled event count = %d", canceled)
+				}
+			} else {
+				if len(queued) != 1 {
+					t.Fatalf("queued inputs = %#v", queued)
+				}
+				fullResolution := first.Resolution(request.AsQuestion())
+				if first.ResolvedAnswer != fullResolution || retry.ResolvedAnswer != fullResolution {
+					t.Fatal("the answer response used the abbreviated display resolution")
+				}
+				expected := "Questionnaire responses\n" + fullResolution
+				if queued[0].Text != expected {
+					t.Fatal("ordered continuation was truncated or changed")
+				}
+			}
+
+			if !cancel && (len(retry.Answers) != 20 || retry.Answers[0].Text != first.Answers[0].Text) {
+				t.Fatalf("retry changed winner: %#v", retry)
+			}
+		})
+	}
+}
+
+func TestQuestionnaireActiveContinuation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should queue full native answers while the originating run remains active", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		catalog := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, catalog, h)
+		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))
+		cleanupTestManager(t, h.manager)
+		target := createSession(t, h)
+		source := make(chan acp.AgentEvent, 1)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+		ctx := t.Context()
+		output, err := h.manager.Prompt(ctx, target.ID, "Work while I answer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := h.manager.ActivePromptRun(ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			source <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: run.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(source)
+			drainPromptEvents(t, output)
+		}()
+		request := toolspkg.ClarifyPending{
+			RequestID:   "active-question",
+			SessionID:   target.ID,
+			WorkspaceID: h.workspaceID,
+			AgentName:   target.Info().AgentName,
+			Question:    "Details?",
+			Mode:        toolspkg.ClarifyModeNonblocking,
+			AskedAt:     h.manager.now(),
+		}
+		if err := h.manager.PublishClarifyEvent(
+			ctx,
+			toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if target.Info().PendingClarifyCount != 0 {
+			t.Fatal("nonblocking request changed waiting count")
+		}
+		target.mu.RLock()
+		waitingOnAgent := target.turnAwaitsAgentLocked()
+		target.mu.RUnlock()
+		if !waitingOnAgent {
+			t.Fatal("nonblocking request suppressed active agent work")
+		}
+		answer := toolspkg.ClarifyAnswer{Text: strings.Repeat("Full answer ", 100)}
+		wake, err := h.manager.PublishClarifyAnswer(
+			ctx,
+			toolspkg.ClarifyEvent{
+				Status:  toolspkg.ClarifyStatusResolved,
+				Request: request,
+				Answer:  &answer,
+				At:      h.manager.now(),
+			},
+			toolspkg.Scope{RunID: run.RunID, Generation: run.Generation},
+			nil,
+		)
+		if err != nil || wake == nil {
+			t.Fatalf("wake=%v error=%v", wake != nil, err)
+		}
+		wake()
+		queued, err := catalog.ListPendingSessionInputs(ctx, target.ID)
+		if err != nil || len(queued) != 1 || queued[0].Text != "Details?\nResponse: "+strings.TrimSpace(answer.Text) {
+			t.Fatalf("queue=%#v error=%v", queued, err)
 		}
 	})
 }

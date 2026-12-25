@@ -1,3 +1,11 @@
+import type {
+  AgentEventPayload,
+  CompozyPermissionData,
+  SessionCompactionItemData,
+  SessionReportData,
+  ToolMetadata,
+  ToolUseResult,
+} from "@compozy/client-core";
 import type { components } from "@compozy/client";
 import type { UIMessage as AIUIMessage } from "ai";
 
@@ -81,6 +89,8 @@ export type TurnHistoryPayload = SessionHistoryResponse["history"][number];
 export type SessionTranscriptResponse = OperationResponse<"getSessionTranscript", 200>;
 export type SessionCommandsResponse = OperationResponse<"getSessionCommands", 200>;
 export type SessionCommandPayload = SessionCommandsResponse["commands"][number];
+export type SessionCommandInvokeRequest = OperationRequestBody<"invokeSessionCommand">;
+export type SessionCommandInvokeReceipt = OperationResponse<"invokeSessionCommand", 202>;
 export type SessionTranscriptEntry = SessionTranscriptResponse["entries"][number];
 export type SessionTranscriptQuery = OperationQuery<"getSessionTranscript">;
 export type SessionStreamResponse = OperationResponse<"streamSession", 200>;
@@ -124,6 +134,7 @@ export type SessionPromptAttachment = NonNullable<
 >[number];
 
 export interface SessionBusyInputDraft {
+  browserAnnotations?: SessionPromptRequest["browser_annotations"];
   attachments: SessionPromptAttachment[];
   message: string;
 }
@@ -138,6 +149,7 @@ export type SessionBusyInputHandler = (
 ) => void | Promise<SessionSendOutcome | void>;
 
 export interface SessionPromptRequest {
+  browser_annotations?: OperationRequestBody<"sendSessionPrompt">["browser_annotations"];
   attachments?: SessionPromptAttachment[];
   expected_turn_id?: string;
   idempotency_key: string;
@@ -226,160 +238,6 @@ export type ClarificationPending = ClarificationsResponse["clarifications"][numb
 export type AnswerClarificationBody = OperationRequestBody<"answerSessionClarification">;
 export type AnswerClarificationResult = OperationResponse<"answerSessionClarification", 200>;
 export type ToolArtifactPage = OperationResponse<"readToolArtifact", 200>;
-export type ToolArtifactRef = ToolArtifactPage["artifact"];
-
-export type ClarifyStatus = "pending" | "resolved" | "timed_out" | "canceled";
-
-export interface ClarifyEventAnswer {
-  choice: number | null;
-  text: string;
-  fallback: boolean;
-}
-
-export interface ClarifyEventRequest {
-  request_id: string;
-  workspace_id?: string;
-  session_id?: string;
-  agent_name?: string;
-  question: string;
-  choices?: string[];
-  asked_at?: string;
-  deadline?: string | null;
-}
-
-/**
- * Parsed view of a durable `clarify` transcript event. The pending card renders from the live GET,
- * never from this payload; terminal receipts are truthful historical evidence read from it.
- */
-export interface ClarifyEventView {
-  status: ClarifyStatus;
-  requestId: string;
-  request: ClarifyEventRequest;
-  answer: ClarifyEventAnswer | null;
-  at?: string;
-}
-
-export interface ToolUseResult {
-  stdout?: string;
-  stderr?: string;
-  filePath?: string;
-  content?: string;
-  structuredPatch?: unknown[];
-  error?: string;
-  preview?: string;
-  truncated?: boolean;
-  artifacts?: ToolArtifactRef[];
-  rawOutput?: unknown;
-}
-
-export interface TokenUsagePayload {
-  meta?: Record<string, unknown>;
-  sequence?: number;
-  turn_id?: string;
-  input_tokens?: number;
-  output_tokens?: number;
-  total_tokens?: number;
-  thought_tokens?: number;
-  cache_read_tokens?: number;
-  cache_write_tokens?: number;
-  context_used?: number;
-  context_size?: number;
-  cost_amount?: number;
-  cost_currency?: string;
-  timestamp?: string;
-}
-
-export interface RuntimeActivityPayload {
-  turn_id?: string;
-  turn_source?: string;
-  turn_started_at?: string | null;
-  deadline_at?: string | null;
-  last_activity_at?: string | null;
-  last_activity_kind?: string;
-  last_activity_detail?: string;
-  current_tool?: string;
-  tool_call_id?: string;
-  last_progress_at?: string | null;
-  iteration_current?: number;
-  iteration_max?: number;
-  idle_seconds?: number;
-  elapsed_ms: number;
-  elapsed_seconds?: number;
-}
-
-export interface PromptDeliveryPayload {
-  turn_id: string;
-  sent_at: string;
-  estimate: string;
-  /** `null` when the delivery sent no sections (a literal maintenance prompt). */
-  spans: Array<{
-    key: string;
-    kind: string;
-    bytes: number;
-    tokens?: number | null;
-    delivery?: string;
-    name?: string;
-    unchanged?: boolean;
-    startup_dedup?: boolean;
-    hook_modified?: boolean;
-  }> | null;
-}
-
-export interface AgentEventPayload {
-  type: string;
-  session_id?: string;
-  turn_id?: string;
-  message_id?: string;
-  request_id?: string;
-  timestamp?: string;
-  text?: string;
-  title?: string;
-  tool_call_id?: string;
-  stop_reason?: string;
-  action?: string;
-  resource?: string;
-  decision?: string;
-  /** Who settled a permission ask: `operator`, `timeout`, `policy`, `rule`, `repeat_denied`, … */
-  resolved_by?: string;
-  error?: string;
-  failure?: SessionFailurePayload;
-  provider_error?: ProviderErrorDiagnosticPayload | null;
-  usage?: TokenUsagePayload;
-  delivery?: PromptDeliveryPayload;
-  runtime?: RuntimeActivityPayload;
-  marker?: TranscriptMarkerPayload;
-  goal?: GoalPromptMeta;
-  raw?: unknown;
-}
-
-export interface CompozyPermissionData extends AgentEventPayload {
-  request_id: string;
-  raw?: Record<string, unknown>;
-}
-
-/**
- * One observed agent compaction, carried by a `data-compozy-compaction` transcript
- * part (`internal/transcript/projection_compaction.go`). `status` is
- * `in_progress | completed | failed | cancelled` or a vendor value passed through
- * verbatim; the item updates in place under the same `compaction_id`.
- */
-export interface SessionReportData {
-  report_id: string;
-  instance_id: string;
-  kind: string;
-  payload: unknown;
-  created_at: string;
-}
-
-export interface SessionCompactionItemData {
-  kind: "compaction";
-  compaction_id: string;
-  status: string;
-  summary?: string;
-  error?: string;
-  started_at: string;
-  ended_at?: string;
-}
 
 export interface SessionDataParts extends Record<string, unknown> {
   "compozy-event": AgentEventPayload;
@@ -415,7 +273,7 @@ export interface UIMessageDiff {
   removals?: number;
 }
 
-export interface UIMessage {
+export interface UIMessage extends ToolMetadata {
   id: string;
   role: UIMessageRole;
   content: string;
@@ -431,20 +289,6 @@ export interface UIMessage {
   timestamp: number;
 }
 
-export interface PermissionRequest {
-  requestId: string;
-  timestamp?: string;
-  /** Stable runtime identity when the permission originated from a CompozyOS native tool. */
-  toolId?: string;
-  toolName: string;
-  toolInput: Record<string, unknown>;
-  action: string;
-  resource: string;
-  supportedDecisions?: string[];
-  turnId?: string;
-  toolCallId?: string;
-}
-
 /*
  * Navigation reads over the materialized transcript (S8/S9): the bounded
  * full-history literal search and the operator-message outline. `sequence` is
@@ -453,11 +297,30 @@ export interface PermissionRequest {
 export type SessionTranscriptSearchResponse = OperationResponse<"searchSessionTranscript", 200>;
 export type SessionTranscriptSearchMatch = SessionTranscriptSearchResponse["matches"][number];
 export type SessionTranscriptSearchQuery = OperationQuery<"searchSessionTranscript">;
+/** How a transcript search reads its text: as one literal, or as words in any order. */
+export type SessionTranscriptSearchMode = NonNullable<
+  NonNullable<SessionTranscriptSearchQuery>["match"]
+>;
 export type SessionTranscriptOutlineResponse = OperationResponse<
   "getSessionTranscriptOutline",
   200
 >;
 export type SessionTranscriptOutlineEntry = SessionTranscriptOutlineResponse["entries"][number];
+
+/* The search across sessions: one group by title, one by what was said. */
+export type SessionSearchResponse = OperationResponse<"searchSessions", 200>;
+export type SessionSearchRequest = NonNullable<OperationQuery<"searchSessions">>;
+export type SessionSearchSessionResult = SessionSearchResponse["sessions"][number];
+export type SessionSearchMessageResult = SessionSearchResponse["messages"][number];
+export type SessionSearchMatch = SessionSearchMessageResult["match"];
+export type SessionSearchSegment = SessionSearchMatch["segments"][number];
+export type SessionSearchIndexSummary = SessionSearchResponse["index"];
+export type SessionSearchTargetResult = SessionSearchResponse["targets"][number];
+export type SessionSearchTargetMatch = SessionSearchTargetResult["match"];
+export type SessionSearchQueryFilter = SessionSearchResponse["query"]["filters"][number];
+export type SessionSearchPreviewRequest = NonNullable<OperationQuery<"previewSessionSearch">>;
+export type SessionSearchPreviewResponse = OperationResponse<"previewSessionSearch", 200>;
+export type SessionSearchPreviewMessage = SessionSearchPreviewResponse["messages"][number];
 
 /* Session folders and manual order (issue #781): daemon-owned sidebar layout. */
 export type SessionFoldersResponse = OperationResponse<"listSessionFolders", 200>;

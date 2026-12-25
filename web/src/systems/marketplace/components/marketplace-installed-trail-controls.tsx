@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
@@ -53,6 +55,8 @@ function MarketplaceInstalledTrailControls({
   onUpdate,
   onToggleEnabled,
 }: MarketplaceInstalledTrailControlsProps) {
+  const locale = useLocale();
+
   const [removing, setRemoving] = useState(false);
   const { extension } = item;
   const name = installedDisplayName(item);
@@ -73,17 +77,17 @@ function MarketplaceInstalledTrailControls({
           data-testid={`marketplace-installed-needs-configuration-${extension.name}`}
         >
           <StatusDot aria-hidden="true" size="sm" tone="warning" />
-          Needs configuration
+          {m.marketplace_needs_configuration({}, { locale })}
         </span>
       ) : null}
       <MarketplaceInstalledUpdate item={item} pending={pending} onUpdate={onUpdate} />
       <div className="flex shrink-0 items-center gap-3">
-        <span aria-hidden="true" className="w-6 text-end text-eyebrow text-subtle">
-          {extension.enabled ? "On" : "Off"}
-        </span>
+        <MarketplaceInstalledSwitchWord enabled={extension.enabled} />
         <Switch
           aria-label={
-            isDevOverlay ? `Turn on ${name} · managed on the published extension` : `Enable ${name}`
+            isDevOverlay
+              ? m.marketplace_turn_on_name_managed_on_the_published_extension({ name }, { locale })
+              : m.marketplace_enable_name({ name }, { locale })
           }
           checked={extension.enabled}
           data-testid={`marketplace-installed-switch-${extension.name}`}
@@ -96,7 +100,7 @@ function MarketplaceInstalledTrailControls({
             render={
               <Button
                 aria-haspopup="menu"
-                aria-label={`More for ${name}`}
+                aria-label={m.marketplace_more_for_name({ name }, { locale })}
                 data-testid={`marketplace-installed-more-${extension.name}`}
                 disabled={pending}
                 size="icon-sm"
@@ -108,7 +112,9 @@ function MarketplaceInstalledTrailControls({
             <MoreHorizontal aria-hidden="true" className="size-3.5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem render={<Link {...detailLink} />}>View details</DropdownMenuItem>
+            <DropdownMenuItem render={<Link {...detailLink} />}>
+              {m.marketplace_view_details({}, { locale })}
+            </DropdownMenuItem>
             {menuItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -116,13 +122,16 @@ function MarketplaceInstalledTrailControls({
               data-testid={`marketplace-installed-remove-${extension.name}`}
               onClick={() => setRemoving(true)}
             >
-              {isDevOverlay ? "Unlink local copy…" : "Remove…"}
+              {isDevOverlay
+                ? m.marketplace_unlink_local_copy({}, { locale })
+                : m.marketplace_remove({}, { locale })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
       <RemoveExtensionDialog
         canRemovePermanently
+        displayName={name}
         extension={extension}
         onOpenChange={setRemoving}
         open={removing}
@@ -134,11 +143,28 @@ function MarketplaceInstalledTrailControls({
 export { MarketplaceInstalledTrailControls };
 export type { MarketplaceInstalledTrailControlsProps, MarketplaceInstalledTrailProps };
 
+/** Both words share one cell, so the longer one sizes the slot and a toggle never moves the row. */
+function MarketplaceInstalledSwitchWord({ enabled }: { enabled: boolean }) {
+  const locale = useLocale();
+
+  return (
+    <span
+      aria-hidden="true"
+      className="grid text-end text-eyebrow whitespace-nowrap text-subtle *:col-start-1 *:row-start-1"
+    >
+      <span className={enabled ? undefined : "invisible"}>{m.marketplace_on({}, { locale })}</span>
+      <span className={enabled ? "invisible" : undefined}>{m.marketplace_off({}, { locale })}</span>
+    </span>
+  );
+}
+
 function MarketplaceInstalledUpdate({
   item,
   pending,
   onUpdate,
 }: Pick<MarketplaceInstalledTrailControlsProps, "item" | "pending" | "onUpdate">) {
+  const locale = useLocale();
+
   const { extension } = item;
   const name = installedDisplayName(item);
   const isDevOverlay = extension.dev === true;
@@ -146,12 +172,13 @@ function MarketplaceInstalledUpdate({
   return (
     <>
       {item.updateAvailable && !isDevOverlay ? (
-        <>
+        // One flex item, so a narrow row wraps the version and its button together.
+        <span className="inline-flex shrink-0 items-center gap-2">
           {targetVersion ? (
             <span className="font-mono text-mono-id text-faint tabular-nums">{targetVersion}</span>
           ) : null}
           <Button
-            aria-label={`Update ${name}`}
+            aria-label={m.marketplace_update_name({ name }, { locale })}
             data-testid={`marketplace-installed-update-${extension.name}`}
             disabled={pending}
             onClick={() => onUpdate(item)}
@@ -160,9 +187,11 @@ function MarketplaceInstalledUpdate({
             variant="neutral"
           >
             {pending ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-            {pending ? "Updating…" : "Update"}
+            {pending
+              ? m.marketplace_updating({}, { locale })
+              : m.marketplace_update({}, { locale })}
           </Button>
-        </>
+        </span>
       ) : null}
     </>
   );

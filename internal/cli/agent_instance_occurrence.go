@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -47,11 +48,20 @@ func waitInstanceOccurrence(
 			return err
 		}
 		if result.State == "finished" {
-			return writeCommandOutput(cmd, outputBundle{jsonValue: result,
+			err := writeCommandOutput(cmd, outputBundle{jsonValue: result,
 				human: func() (string, error) { return instanceOccurrenceText(cmd.Context(), client, id, result) },
 				json:  func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, result) },
 				jsonl: func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, result) },
 			})
+			if err != nil {
+				return err
+			}
+			if result.Preview &&
+				(result.ReadStatus == cliStatusFailed || result.ReadStatus == "incomplete_read" ||
+					result.Result == cliStatusFailed) {
+				return &commandExitError{code: 1}
+			}
+			return nil
 		}
 		select {
 		case <-cmd.Context().Done():
@@ -73,11 +83,11 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 			}
 			instances, ok := base.(agentInstancesClient)
 			if !ok {
-				return errors.New("cli: agent instances unavailable")
+				return cliErrorf(agentInstancesUnavailable)
 			}
 			reader, ok := base.(agentInstanceOccurrenceClient)
 			if !ok {
-				return errors.New("cli: instance occurrences unavailable")
+				return cliErrorf("cli: instance occurrences unavailable")
 			}
 			query := url.Values{"all_workspaces": {toolBoolTrue}, listLimitField: {"100"}}
 			for {
@@ -91,7 +101,15 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 						return writeInstanceOutput(
 							cmd,
 							result,
-							fmt.Sprintf("%s\t%s\t%s\n", result.State, result.Result, result.Reason),
+							fmt.Sprintf(
+								"%s\t%s\t%s\n",
+								humanLabel(result.State),
+								humanCheckResult(result.Result),
+								humanCheckReason(result.Reason),
+							)+readAuditText(
+								result.ReadAudit,
+								result.ToolCalls,
+							),
 						)
 					}
 					apiErr, ok := errors.AsType[*daemonAPIError](err)
@@ -100,7 +118,7 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 					}
 				}
 				if page.NextCursor == "" {
-					return errors.New("cli: occurrence not found")
+					return cliErrorf("cli: occurrence not found")
 				}
 				query.Set("cursor", page.NextCursor)
 			}
@@ -114,12 +132,35 @@ func instanceOccurrenceText(
 	id string,
 	result contract.AgentInstanceOccurrenceResponse,
 ) (string, error) {
+	if result.Preview {
+		var text strings.Builder
+		fmt.Fprintf(
+			&text,
+			humanLabel("Preview %s (%s)\n"),
+			humanCheckResult(result.Result),
+			humanCheckReason(result.Reason),
+		)
+		text.WriteString(readAuditText(result.ReadAudit, result.ToolCalls))
+		for _, proposal := range result.PreviewProposals {
+			fmt.Fprintln(&text, proposal.Title)
+			fmt.Fprintln(&text, proposal.Body)
+		}
+		if summary := result.PreviewSummary; summary != nil {
+			fmt.Fprintln(&text, summary.Title)
+			fmt.Fprintln(&text, summary.Body)
+		}
+		return text.String(), nil
+	}
 	if result.Result != "reported" || result.ReportID == "" {
-		return fmt.Sprintf("Check finished: %s (%s)\n", result.Result, result.Reason), nil
+		return fmt.Sprintf(
+			humanLabel("Check finished: %s (%s)\n"),
+			humanCheckResult(result.Result),
+			humanCheckReason(result.Reason),
+		), nil
 	}
 	reports, ok := client.(agentInstancesClient)
 	if !ok {
-		return "", errors.New("cli: instance reports unavailable")
+		return "", cliErrorf("cli: instance reports unavailable")
 	}
 	query := url.Values{listLimitField: {"100"}}
 	for {
@@ -135,11 +176,29 @@ func instanceOccurrenceText(
 			if len(report.Proposals) == 1 {
 				noun = "proposal"
 			}
-			return fmt.Sprintf("Check finished: %d %s %s\n", len(report.Proposals), noun, report.State), nil
+			return fmt.Sprintf(
+				humanLabel("Check finished: %s %s %s\n"),
+				OutputHuman.count(len(report.Proposals)),
+				humanLabel(noun),
+				humanLabel(report.State),
+			), nil
 		}
 		if page.NextCursor == "" {
-			return "", errors.New("cli: completed check report not found")
+			return "", cliErrorf("cli: completed check report not found")
 		}
 		query.Set("cursor", page.NextCursor)
 	}
+}
+
+func humanCheckResult(result string) string {
+	return humanState("check_result.", result)
+}
+
+func humanCheckReason(reason string) string {
+	if usePortuguese() {
+		if label, ok := portugueseOutput()["check_reason."+reason]; ok {
+			return label
+		}
+	}
+	return reason
 }

@@ -1,6 +1,6 @@
+import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import type { AgentEventPayload, RuntimeActivityPayload } from "@/systems/session/types";
 import { PanelSurface } from "@/storybook/story-layout";
 
 import { RuntimeActivityNotice } from "../runtime-activity-notice";
@@ -77,6 +77,7 @@ const providerRateLimitEvent: AgentEventPayload = {
     occurrence_count: 3,
     first_seen_at: "2026-09-05T14:02:00Z",
     last_seen_at: "2026-09-05T14:09:00Z",
+    retry_at: "2026-09-05T18:00:00Z",
   },
   timestamp: "2026-09-05T14:09:00Z",
 };

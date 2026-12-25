@@ -53,7 +53,12 @@ func resolvePreferences(
 		preferences.MinInterval = cfg.MinInterval
 	}
 
-	hasTimePreferences := len(front.Preferences.ActiveHours) > 0 || len(front.Preferences.QuietWindows) > 0
+	if invalid := validateDayTimezone(front.Preferences.Timezone, sourcePath); invalid != nil {
+		return Preferences{}, []Diagnostic{*invalid}
+	}
+	hasTimePreferences := front.Preferences.ActiveDays != nil || front.Preferences.Timezone != "" ||
+		len(front.Preferences.ActiveHours) > 0 ||
+		len(front.Preferences.QuietWindows) > 0
 	if hasTimePreferences && !cfg.AllowActiveHoursPreferences {
 		diagnosticsList = append(diagnosticsList, Diagnostic{
 			Code:       "heartbeat_preference_ignored",
@@ -80,9 +85,27 @@ func resolvePreferences(
 	if hasErrorDiagnostics(diagnosticsList) {
 		return Preferences{}, diagnosticsList
 	}
+	preferences.ActiveDays = front.Preferences.ActiveDays
+	preferences.Timezone = front.Preferences.Timezone
 	preferences.ActiveHours = activeHours
 	preferences.QuietWindows = quietWindows
 	return preferences, diagnosticsList
+}
+
+func validateDayTimezone(zone, sourcePath string) *Diagnostic {
+	if zone == "" {
+		return nil
+	}
+	if _, err := time.LoadLocation(zone); err == nil && zone != "Local" {
+		return nil
+	}
+	return &Diagnostic{
+		Code:       "heartbeat_invalid_timezone",
+		Field:      "preferences.timezone",
+		SourcePath: sourcePath,
+		Severity:   diagnosticError,
+		Message:    "Use an IANA location for preferences.timezone.",
+	}
 }
 
 func validateTimeWindows(windows []TimeWindow, field string, sourcePath string) ([]TimeWindow, []Diagnostic) {
@@ -90,6 +113,7 @@ func validateTimeWindows(windows []TimeWindow, field string, sourcePath string) 
 	diagnosticsList := make([]Diagnostic, 0)
 	for idx, window := range windows {
 		normalized := TimeWindow{
+			Days:     window.Days,
 			Timezone: strings.TrimSpace(window.Timezone),
 			Start:    strings.TrimSpace(window.Start),
 			End:      strings.TrimSpace(window.End),

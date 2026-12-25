@@ -144,6 +144,21 @@ func (g *SessionRepo) SessionMove(ctx context.Context, id string) (store.Session
 	return value, err == nil, err
 }
 
+// SessionMoveAncestor returns the hierarchy root that can move while this descendant is stopped.
+func (g *SessionRepo) SessionMoveAncestor(ctx context.Context, id string) (string, error) {
+	if err := g.checkReady(ctx, "read session move ancestor"); err != nil {
+		return "", err
+	}
+	root, err := g.readQueries.GetSessionMoveAncestor(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: read move ancestor for %q: %w", id, err)
+	}
+	return root, nil
+}
+
 func (g *SessionRepo) LatestSessionMove(ctx context.Context, id string) (store.SessionMove, bool, error) {
 	if err := g.checkReady(ctx, "read session_moves"); err != nil {
 		return store.SessionMove{}, false, err

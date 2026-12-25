@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, X } from "@compozy/ui/icons";
 
 import { Button, Label, NativeSelect, NativeSelectOption, Pill } from "@compozy/ui";
@@ -44,6 +46,8 @@ export function LoopEditorWatchEvents({
   suggestions = EMPTY_REFERENCE_SUGGESTIONS,
   disabled = false,
 }: LoopEditorWatchEventsProps) {
+  const locale = useLocale();
+
   const subscriptions = asSubscriptions(value);
   // Row IDs are component-local: they stabilize editor instances without entering the loop DSL.
   const rowKeys = useLocalRowKeys(subscriptions, "watch-event");
@@ -66,7 +70,7 @@ export function LoopEditorWatchEvents({
         <div key={rowKeys.keys[index]} className="rounded-md bg-sunken p-2.5">
           <div className="mb-2 flex items-center gap-2">
             <Pill size="xs" tone="neutral">
-              Event
+              {m.loops_event_2({}, { locale })}
             </Pill>
             <span className="font-mono text-mono-id text-fg-strong">#{index + 1}</span>
             <Button
@@ -75,7 +79,7 @@ export function LoopEditorWatchEvents({
               size="icon-sm"
               disabled={disabled}
               onClick={() => remove(index)}
-              aria-label={`Remove subscription ${index + 1}`}
+              aria-label={m.loops_remove_subscription_value({ value: index + 1 }, { locale })}
               className="ml-auto"
             >
               <X aria-hidden="true" />
@@ -83,13 +87,13 @@ export function LoopEditorWatchEvents({
           </div>
           <div className="flex flex-col gap-2">
             <Label className="text-badge text-faint">
-              kind
+              {m.loops_kind_2({}, { locale })}
               <NativeSelect
                 className="mt-1"
                 value={str(subscription.kind) || DEFAULT_WATCH_EVENT_KIND}
                 disabled={disabled}
                 onChange={event => update(index, { kind: event.target.value })}
-                aria-label={`Subscription ${index + 1} kind`}
+                aria-label={m.loops_subscription_value_kind({ value: index + 1 }, { locale })}
                 data-testid={`loop-watch-event-kind-${index}`}
               >
                 {LOOP_WATCH_EVENT_KINDS.map(option => (
@@ -100,7 +104,7 @@ export function LoopEditorWatchEvents({
               </NativeSelect>
             </Label>
             <Label className="text-badge text-faint">
-              filter
+              {m.loops_filter_2({}, { locale })}
               <div className="mt-1">
                 <LoopReferenceInput
                   value={str(subscription.filter)}
@@ -110,7 +114,7 @@ export function LoopEditorWatchEvents({
                   mono
                   cel
                   placeholder="event.payload.to_status == 'completed'"
-                  ariaLabel={`Subscription ${index + 1} filter`}
+                  ariaLabel={m.loops_subscription_value_filter({ value: index + 1 }, { locale })}
                   testId={`loop-watch-event-filter-${index}`}
                 />
               </div>
@@ -127,7 +131,7 @@ export function LoopEditorWatchEvents({
         data-testid="loop-editor-watch-events-add"
       >
         <Plus aria-hidden="true" />
-        Add subscription
+        {m.loops_add_subscription({}, { locale })}
       </Button>
     </div>
   );

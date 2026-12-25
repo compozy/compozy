@@ -1,4 +1,15 @@
-import { CircleStop, Ellipsis, FolderGit2, GitBranch, Plus, ScrollText } from "@compozy/ui/icons";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
+import {
+  Circle,
+  CircleStop,
+  Ellipsis,
+  FolderGit2,
+  GitBranch,
+  Plus,
+  ScrollText,
+  Zap,
+} from "@compozy/ui/icons";
 
 import {
   Button,
@@ -7,7 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Separator,
+  TopbarAction,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -15,127 +26,133 @@ import {
 
 import type { TerminalHeaderProps } from "./terminal-header";
 
+type TerminalHeaderActionsProps = Pick<
+  TerminalHeaderProps,
+  | "recording"
+  | "onStop"
+  | "onSignal"
+  | "onWait"
+  | "onStartRecording"
+  | "onStopRecording"
+  | "onNewTerminal"
+  | "onNewTerminalIn"
+  | "newTerminalWorktrees"
+  | "onViewJournal"
+>;
+
 /**
- * At most two trailing actions, set off from the chips by a hairline.
+ * Two actions and one menu.
  *
- * Stop and Wait stay available; closing belongs to the OS window chrome.
- * `leadingRule` is set only when chips precede the actions in this row; the
- * OS head draws its own rule between status and actions.
+ * The first action is what this terminal needs now: stop the recording, wait for the command, or
+ * stop the process. The second opens another terminal. Everything else lives in the menu, and
+ * closing belongs to the OS window chrome.
  */
 export function TerminalHeaderActions({
-  isPipe,
-  leadingRule,
   recording,
   onStop,
   onSignal,
   onWait,
+  onStartRecording,
   onStopRecording,
-}: TerminalHeaderActionsProps) {
-  if (isPipe) {
-    return (
-      <TerminalPipeHeaderActions leadingRule={leadingRule} onSignal={onSignal} onWait={onWait} />
-    );
-  }
-  // Stopping the recording is ghost text; danger stays on the rec dot.
-  const quietAction =
-    recording && onStopRecording ? (
-      <Button
-        data-testid="terminal-stop-recording"
-        onClick={onStopRecording}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        Stop recording
-      </Button>
-    ) : onStop ? (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              aria-label="Stop"
-              data-testid="terminal-stop"
-              onClick={onStop}
-              size="icon-sm"
-              type="button"
-              variant="quiet"
-            />
-          }
-        >
-          <CircleStop aria-hidden="true" className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Stop</TooltipContent>
-      </Tooltip>
-    ) : null;
-  if (!quietAction) return null;
-  return (
-    <>
-      {leadingRule ? <TerminalHeaderRule /> : null}
-      {quietAction}
-    </>
-  );
-}
-
-/**
- * Window-level verbs: another terminal, and the journal. They belong to the
- * window rather than to the active terminal, so they trail everything else,
- * behind a rule only when something precedes them in the actions row.
- */
-export function TerminalWindowVerbs({
-  leadingRule,
   onNewTerminal,
   onNewTerminalIn,
   newTerminalWorktrees = [],
   onViewJournal,
-}: Pick<
-  TerminalHeaderProps,
-  "onNewTerminal" | "onNewTerminalIn" | "newTerminalWorktrees" | "onViewJournal"
-> & { leadingRule: boolean }) {
-  if (!onNewTerminal && !onViewJournal) return null;
+}: TerminalHeaderActionsProps) {
+  const stopsRecording = Boolean(recording && onStopRecording);
   return (
     <>
-      {leadingRule ? <TerminalHeaderRule /> : null}
+      <TerminalLeadAction
+        onStop={onStop}
+        onStopRecording={stopsRecording ? onStopRecording : undefined}
+        onWait={onWait}
+      />
       {onNewTerminal && onNewTerminalIn && newTerminalWorktrees.length > 0 ? (
         <TerminalNewPlaceMenu onNewTerminalIn={onNewTerminalIn} worktrees={newTerminalWorktrees} />
       ) : onNewTerminal ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label="New terminal"
-                data-testid="terminal-new"
-                onClick={onNewTerminal}
-                size="icon-sm"
-                type="button"
-                variant="quiet"
-              />
-            }
-          >
-            <Plus aria-hidden="true" className="size-3.5" />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">New terminal</TooltipContent>
-        </Tooltip>
+        <TerminalNewAction onNewTerminal={onNewTerminal} />
       ) : null}
-      {onViewJournal ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label="Journal"
-                data-testid="terminal-journal-toggle"
-                onClick={onViewJournal}
-                size="icon-sm"
-                type="button"
-                variant="quiet"
-              />
-            }
-          >
-            <ScrollText aria-hidden="true" className="size-3.5" />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Journal</TooltipContent>
-        </Tooltip>
-      ) : null}
+      <TerminalMoreMenu
+        onSignal={onSignal}
+        onStartRecording={recording ? undefined : onStartRecording}
+        onStop={stopsRecording ? onStop : undefined}
+        onViewJournal={onViewJournal}
+      />
     </>
+  );
+}
+
+function TerminalLeadAction({
+  onStop,
+  onStopRecording,
+  onWait,
+}: Pick<TerminalHeaderActionsProps, "onStop" | "onStopRecording" | "onWait">) {
+  const locale = useLocale();
+
+  if (onWait) {
+    return (
+      <Button data-testid="terminal-wait" onClick={onWait} size="sm" type="button" variant="ghost">
+        {m.terminal_wait({}, { locale })}
+      </Button>
+    );
+  }
+  // Stopping the recording is ghost text; danger stays on the rec dot. The glyph replaces the text
+  // in a narrow head only.
+  if (onStopRecording) {
+    return (
+      <TopbarAction
+        data-testid="terminal-stop-recording"
+        icon={<CircleStop aria-hidden="true" className="hidden @max-md/topbar:block" />}
+        label={m.terminal_stop_recording({}, { locale })}
+        onClick={onStopRecording}
+        type="button"
+        variant="ghost"
+      />
+    );
+  }
+  if (!onStop) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={m.terminal_stop({}, { locale })}
+            data-testid="terminal-stop"
+            onClick={onStop}
+            size="icon-sm"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        <CircleStop aria-hidden="true" className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{m.terminal_stop({}, { locale })}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function TerminalNewAction({ onNewTerminal }: { onNewTerminal: () => void }) {
+  const locale = useLocale();
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={m.terminal_new_terminal({}, { locale })}
+            data-testid="terminal-new"
+            onClick={onNewTerminal}
+            size="icon-sm"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        <Plus aria-hidden="true" className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{m.terminal_new_terminal({}, { locale })}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -150,6 +167,8 @@ function TerminalNewPlaceMenu({
   onNewTerminalIn: (worktreeId: string | null) => void;
   worktrees: NonNullable<TerminalHeaderProps["newTerminalWorktrees"]>;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <Tooltip>
@@ -158,7 +177,7 @@ function TerminalNewPlaceMenu({
             <DropdownMenuTrigger
               render={
                 <Button
-                  aria-label="New terminal"
+                  aria-label={m.terminal_new_terminal({}, { locale })}
                   data-testid="terminal-new"
                   size="icon-sm"
                   type="button"
@@ -170,12 +189,12 @@ function TerminalNewPlaceMenu({
         >
           <Plus aria-hidden="true" className="size-3.5" />
         </TooltipTrigger>
-        <TooltipContent side="bottom">New terminal</TooltipContent>
+        <TooltipContent side="bottom">{m.terminal_new_terminal({}, { locale })}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="min-w-56">
         <DropdownMenuItem data-testid="terminal-new-root" onClick={() => onNewTerminalIn(null)}>
           <FolderGit2 aria-hidden="true" />
-          <span className="truncate">Project root</span>
+          <span className="truncate">{m.terminal_project_root({}, { locale })}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {worktrees.map(worktree => (
@@ -193,24 +212,24 @@ function TerminalNewPlaceMenu({
   );
 }
 
-/** Keeps pipe supervision actions available while window chrome owns close confirmation. */
-function TerminalPipeHeaderActions({
-  leadingRule,
+/** What a person needs now and then: record, signal, stop during a recording, and the journal. */
+function TerminalMoreMenu({
   onSignal,
-  onWait,
-}: Pick<TerminalHeaderActionsProps, "leadingRule" | "onSignal" | "onWait">) {
-  const wait = onWait ? (
-    <Button data-testid="terminal-wait" onClick={onWait} size="sm" type="button" variant="ghost">
-      Wait
-    </Button>
-  ) : null;
-  const overflow = onSignal ? (
+  onStartRecording,
+  onStop,
+  onViewJournal,
+}: Pick<TerminalHeaderActionsProps, "onSignal" | "onStartRecording" | "onStop" | "onViewJournal">) {
+  const locale = useLocale();
+  const label = m.terminal_more_actions({}, { locale });
+
+  if (!onSignal && !onStartRecording && !onStop && !onViewJournal) return null;
+  return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label="More actions"
-            data-testid="terminal-pipe-overflow"
+            aria-label={label}
+            data-testid="terminal-more"
             size="icon-sm"
             type="button"
             variant="quiet"
@@ -220,27 +239,31 @@ function TerminalPipeHeaderActions({
         <Ellipsis aria-hidden="true" className="size-3.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem data-testid="terminal-signal" onClick={onSignal}>
-          Signal
-        </DropdownMenuItem>
+        {onStartRecording ? (
+          <DropdownMenuItem data-testid="terminal-start-recording" onClick={onStartRecording}>
+            <Circle aria-hidden="true" />
+            {m.terminal_start_recording({}, { locale })}
+          </DropdownMenuItem>
+        ) : null}
+        {onStop ? (
+          <DropdownMenuItem data-testid="terminal-stop" onClick={onStop}>
+            <CircleStop aria-hidden="true" />
+            {m.terminal_stop({}, { locale })}
+          </DropdownMenuItem>
+        ) : null}
+        {onSignal ? (
+          <DropdownMenuItem data-testid="terminal-signal" onClick={onSignal}>
+            <Zap aria-hidden="true" />
+            {m.terminal_signal({}, { locale })}
+          </DropdownMenuItem>
+        ) : null}
+        {onViewJournal ? (
+          <DropdownMenuItem data-testid="terminal-journal-toggle" onClick={onViewJournal}>
+            <ScrollText aria-hidden="true" />
+            {m.terminal_journal({}, { locale })}
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
-  ) : null;
-  if (!wait && !overflow) return null;
-  return (
-    <>
-      {leadingRule ? <TerminalHeaderRule /> : null}
-      {wait}
-      {overflow}
-    </>
   );
 }
-
-function TerminalHeaderRule() {
-  return <Separator className="h-3.5 self-center" orientation="vertical" />;
-}
-
-type TerminalHeaderActionsProps = Pick<
-  TerminalHeaderProps,
-  "recording" | "onStop" | "onSignal" | "onWait" | "onStopRecording"
-> & { isPipe: boolean; leadingRule: boolean };

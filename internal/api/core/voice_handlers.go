@@ -95,7 +95,7 @@ func readVoiceUpload(c *gin.Context, maxBytes int64) (voice.Audio, error) {
 		if err != nil {
 			return voice.Audio{}, voiceReadError(err)
 		}
-		if part.FormName() != "file" {
+		if part.FormName() != fileField {
 			// Close only drains the skipped field; a broken body surfaces from the next NextPart.
 			_ = part.Close()
 			continue

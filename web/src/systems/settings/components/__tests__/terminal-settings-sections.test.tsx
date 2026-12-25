@@ -1,11 +1,15 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
-import { terminalSettingsFixture } from "../../mocks/fixtures";
+import {
+  terminalAppearanceFixture,
+  terminalSettingsFixture,
+} from "../../mocks/terminal-settings-fixtures";
 import { parsePositiveDurationMilliseconds } from "../../lib/terminal-settings-duration";
 import { readTerminalSettings } from "../../lib/terminal-settings-projection";
 import {
@@ -29,19 +33,51 @@ function Harness({
   validationErrors?: Record<string, string | null>;
 }) {
   const [draft, setDraft] = useState<Partial<TerminalSettingsConfig> | null>(initial);
+  const [errors, setErrors] = useState(validationErrors);
   if (draft === null) return null;
   return (
     <UIProvider reducedMotion="never" skipAnimations>
       <TerminalSettingsSections
         draft={draft}
         setDraft={setDraft}
-        validationErrors={validationErrors}
+        onValidationError={(key, message) => setErrors(current => ({ ...current, [key]: message }))}
+        validationErrors={errors}
       />
     </UIProvider>
   );
 }
 
 describe("TerminalSettingsSections", () => {
+  it("Should preserve each appearance choice and reject a scrollback limit outside the supported range", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness initial={{ ...terminalSettingsFixture, appearance: terminalAppearanceFixture }} />
+    );
+    const lines = screen.getByLabelText("Scrollback lines");
+    expect(lines).toHaveValue("5000");
+    await user.selectOptions(screen.getByLabelText("Cursor shape"), "underline");
+    await user.click(screen.getByLabelText("Blink cursor"));
+    const contrast = screen.getByRole("combobox", { name: "Minimum contrast ratio" });
+    expect(contrast.id).not.toBe("");
+    expect(contrast).toHaveAttribute(
+      "aria-labelledby",
+      screen.getByText("Minimum contrast ratio").id
+    );
+    expect(contrast).toHaveAccessibleDescription(
+      "Automatic uses 4.5 in light themes and preserves the original colors in dark themes."
+    );
+    await user.selectOptions(contrast, "4.5");
+    await user.clear(lines);
+    await user.type(lines, "50001");
+    expect(lines).toHaveAttribute("aria-invalid", "true");
+    await user.clear(lines);
+    await user.type(lines, "1000");
+    expect(lines).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Cursor shape")).toHaveValue("underline");
+    expect(screen.getByLabelText("Blink cursor")).not.toBeChecked();
+    expect(screen.getByLabelText("Minimum contrast ratio")).toHaveValue("4.5");
+  });
+
   it("Should render each documented key with its live value", () => {
     render(<Harness />);
 
@@ -51,8 +87,8 @@ describe("TerminalSettingsSections", () => {
     expect(screen.getByTestId("settings-terminal-exit-retention")).toHaveValue("15m");
     expect(screen.getByTestId("settings-terminal-recording")).not.toBeChecked();
     expect(screen.getByTestId("settings-terminal-recording-retention")).toHaveValue("30");
-    expect(screen.getByTestId("settings-terminal-max-per-workspace")).toHaveValue("8");
-    expect(screen.getByTestId("settings-terminal-max-per-daemon")).toHaveValue("32");
+    expect(screen.getByTestId("settings-terminal-max-per-workspace")).toHaveValue("32");
+    expect(screen.getByTestId("settings-terminal-max-per-daemon")).toHaveValue("128");
     expect(screen.getByTestId("settings-terminal-max-subscribers")).toHaveValue("16");
     // 1 MiB, shown in the unit a person would read it in.
     expect(screen.getByLabelText("Scrollback kept per terminal")).toHaveValue("1");
@@ -103,6 +139,29 @@ describe("TerminalSettingsSections", () => {
     );
   });
 
+  it("Should translate a shell validation error and preserve the command while editing", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const shell = screen.getByTestId("settings-terminal-default-shell");
+    await user.type(shell, "relative/bash");
+    const row = screen.getByTestId("settings-terminal-default-shell-row");
+    expect(row).toHaveTextContent("Enter a command name or an absolute path.");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(shell).toHaveValue("relative/bash");
+      expect(row).toHaveTextContent("Digite o nome de um comando ou um caminho absoluto.");
+      await user.clear(shell);
+      expect(row).not.toHaveTextContent("caminho absoluto");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should write an edited value back into the draft", async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -111,6 +170,26 @@ describe("TerminalSettingsSections", () => {
     await user.type(shell, "/bin/bash");
 
     expect(shell).toHaveValue("/bin/bash");
+  });
+
+  it("Should accept zero as never for idle agent terminals and refuse an empty value", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={{ ...terminalSettingsFixture, agent_idle_ttl: "10m0s" }} />);
+
+    const field = screen.getByLabelText("Close idle agent terminals after");
+    expect(field).toHaveValue("10m0s");
+    await user.clear(field);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    await user.type(field, "0s");
+    expect(field).toHaveValue("0s");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("Should offer no idle agent setting when the daemon omits the key", () => {
+    render(<Harness />);
+
+    expect(screen.getByTestId("settings-terminal-detached-ttl")).toBeVisible();
+    expect(screen.queryByTestId("settings-terminal-agent-idle-ttl")).not.toBeInTheDocument();
   });
 
   it("Should carry a limit change through to the control", async () => {
@@ -135,6 +214,20 @@ describe("TerminalSettingsSections", () => {
  */
 describe("readTerminalSettings", () => {
   const FULL_BLOCK = { ...terminalSettingsFixture, default_shell: "/bin/zsh" };
+
+  it("Should distinguish legacy responses from a malformed appearance group", () => {
+    const current = {
+      ...FULL_BLOCK,
+      agent_idle_ttl: "0s",
+      appearance: terminalAppearanceFixture,
+    };
+    expect(readTerminalSettings({ terminal: current }).values).toEqual(current);
+    const invalid = {
+      ...current,
+      appearance: { ...terminalAppearanceFixture, cursor_blink: "true" },
+    };
+    expect(readTerminalSettings({ terminal: invalid }).invalidKeys).toEqual(["appearance"]);
+  });
 
   it("Should keep every value the daemon projected", () => {
     expect(readTerminalSettings({ terminal: FULL_BLOCK })).toEqual({

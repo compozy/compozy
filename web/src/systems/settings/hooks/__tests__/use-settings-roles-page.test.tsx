@@ -216,7 +216,7 @@ describe("useSettingsRolesPage", () => {
     const baseline = { auto_title: { agent: "claude" } } as SettingsRolesConfig;
     const edited = { auto_title: { agent: "codex" } } as SettingsRolesConfig;
     const replacement = { auto_title: { agent: "gemini" } } as SettingsRolesConfig;
-    const store = settingsRolesDraftLogic.createStore({ baseline, lastAppliedLabel: null });
+    const store = settingsRolesDraftLogic.createStore({ baseline, hasApplied: false });
 
     store.trigger.draftChanged({ draft: edited });
 

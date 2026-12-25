@@ -60,8 +60,7 @@ func parseBootstrapReadyPhase(value string) (bootstrapReadyPhase, error) {
 	case bootstrapReadyPhaseServing:
 		return phase, nil
 	default:
-		return "", fmt.Errorf(
-			"cli: --ready-phase %q is invalid; use %q or %q",
+		return "", cliErrorf("cli: --ready-phase %q is invalid; use %q or %q",
 			value, bootstrapReadyPhaseReady, bootstrapReadyPhaseServing,
 		)
 	}
@@ -168,7 +167,7 @@ func (e *bootstrapExecution) observeStart(resolution bootstrapResolution, attemp
 			Resolution: resolution, Attempt: attempt, Readiness: readiness,
 			Message: "The CompozyOS runtime is starting.",
 		}); err != nil {
-			e.cmd.PrintErrf("cli: report runtime readiness: %v\n", err)
+			e.cmd.PrintErrf(commandLabel(e.cmd, "cli: report runtime readiness: %v\n"), err)
 		}
 		return false
 	}
@@ -235,7 +234,11 @@ func (e *bootstrapExecution) launch(
 		message := "Another CompozyOS update or restart is in progress; waiting for it to finish."
 		if ownerPID > 0 {
 			message = fmt.Sprintf(
-				"Another CompozyOS update or restart is in progress (pid %d); waiting for it to finish.", ownerPID,
+				commandLabel(
+					e.cmd,
+					"Another CompozyOS update or restart is in progress (pid %d); waiting for it to finish.",
+				),
+				ownerPID,
 			)
 		}
 		if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
@@ -267,7 +270,7 @@ func (e *bootstrapExecution) waitForRuntimeMutation(
 	serving := bootstrapServingProbe{execution: e}
 	extendOrTimeout := func() error {
 		if ctx.Err() != nil {
-			return fmt.Errorf("cli: stopped waiting for the runtime mutation: %w", ctx.Err())
+			return wrapCLIError("cli: stopped waiting for the runtime mutation", ctx.Err())
 		}
 		if e.isActiveUpgrade(ownerPID) {
 			if err := e.emitMutationUpgradeOnce(resolution, ownerPID, &emittedUpgrade); err != nil {
@@ -277,16 +280,12 @@ func (e *bootstrapExecution) waitForRuntimeMutation(
 			windowCtx, windowCancel = context.WithTimeout(ctx, timeout)
 			return nil
 		}
-		return fmt.Errorf(
-			"cli: another CompozyOS update or restart did not finish within %s; "+
-				"inspect the runtime log before retrying: %w",
-			timeout, mutationErr,
-		)
+		return bootstrapMutationTimeout(timeout, mutationErr)
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return DaemonStatus{}, fmt.Errorf("cli: stopped waiting for the runtime mutation: %w", ctx.Err())
+			return DaemonStatus{}, wrapCLIError("cli: stopped waiting for the runtime mutation", ctx.Err())
 		case <-windowCtx.Done():
 			if err := extendOrTimeout(); err != nil {
 				return DaemonStatus{}, err
@@ -315,6 +314,18 @@ func (e *bootstrapExecution) waitForRuntimeMutation(
 		}
 		mutationErr = err
 	}
+}
+
+func bootstrapMutationTimeout(timeout time.Duration, cause error) error {
+	const message = "cli: another CompozyOS update or restart did not finish within %s; " +
+		"inspect the runtime log before retrying"
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		delay, detail := timeout.String(), cause.Error()
+		if format == OutputHuman {
+			delay, detail = humanDuration(delay), humanCLIErrorText(cause)
+		}
+		return fmt.Sprintf(format.label(message), delay) + ": " + detail
+	}}
 }
 
 func (e *bootstrapExecution) emitMutationUpgradeOnce(

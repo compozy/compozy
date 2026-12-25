@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Curated catalog of runtime events a trigger can listen for.
  *
@@ -59,13 +61,13 @@ const SESSION_FIELDS = [
   "data.updated_at",
 ];
 
-export const EVENTS: readonly EventDef[] = [
+export const EVENTS = (locale = getLocale()): readonly EventDef[] => [
   {
     id: "session.created",
     family: "fixed",
     icon: "session-start",
-    label: "Session started",
-    description: "An agent session is initialized in a workspace.",
+    label: m.automation_session_started({}, { locale }),
+    description: m.automation_an_agent_session_is_initialized_in_a_workspace({}, { locale }),
     fields: SESSION_FIELDS,
     sample: {
       kind: "session.created",
@@ -90,8 +92,8 @@ export const EVENTS: readonly EventDef[] = [
     id: "session.stopped",
     family: "fixed",
     icon: "session-stop",
-    label: "Session stopped",
-    description: "A session ends — completed, cancelled, or failed with a reason.",
+    label: m.automation_session_stopped({}, { locale }),
+    description: m.automation_a_session_ends_completed_cancelled_or_failed_with({}, { locale }),
     fields: [...SESSION_FIELDS, "data.stop_reason", "data.stop_detail"],
     sample: {
       kind: "session.stopped",
@@ -118,8 +120,8 @@ export const EVENTS: readonly EventDef[] = [
     id: "hook.completed",
     family: "hook",
     icon: "hook",
-    label: "Hook completed",
-    description: "A named hook finishes — succeeded or failed.",
+    label: m.automation_hook_completed({}, { locale }),
+    description: m.automation_a_named_hook_finishes_succeeded_or_failed({}, { locale }),
     fields: [
       "data.session_id",
       "data.session_name",
@@ -161,8 +163,8 @@ export const EVENTS: readonly EventDef[] = [
     id: "webhook",
     family: "webhook",
     icon: "webhook",
-    label: "Incoming webhook",
-    description: "A signed external HTTP POST arrives at your endpoint.",
+    label: m.automation_incoming_webhook({}, { locale }),
+    description: m.automation_a_signed_external_http_post_arrives_at_your({}, { locale }),
     openPayload: true,
     fields: [
       "data.payload",
@@ -189,8 +191,8 @@ export const EVENTS: readonly EventDef[] = [
     id: "ext",
     family: "ext",
     icon: "extension",
-    label: "Extension event",
-    description: "A custom event published by an installed extension — payload is fully open.",
+    label: m.automation_extension_event({}, { locale }),
+    description: m.automation_a_custom_event_published_by_an_installed_extension({}, { locale }),
     openPayload: true,
     fields: [],
     sample: {
@@ -207,10 +209,15 @@ export const EVENTS: readonly EventDef[] = [
   },
 ];
 
-const EVENTS_BY_ID = new Map<string, EventDef>(EVENTS.map(event => [event.id, event]));
+const eventCatalogs = new Map<string, ReadonlyMap<string, EventDef>>();
 
-export function getEventDef(id: string): EventDef | undefined {
-  return EVENTS_BY_ID.get(id);
+export function getEventDef(id: string, locale = getLocale()): EventDef | undefined {
+  let catalog = eventCatalogs.get(locale);
+  if (!catalog) {
+    catalog = new Map(EVENTS(locale).map(event => [event.id, event]));
+    eventCatalogs.set(locale, catalog);
+  }
+  return catalog.get(id);
 }
 
 /**

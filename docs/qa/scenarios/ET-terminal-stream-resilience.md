@@ -16,6 +16,27 @@ last_report: docs/qa/reports/2026-10-17-issue-774-terminal-workspace-stall.md
 overlaps: ET-terminal-browser-lifecycle; ET-terminal-limits-capabilities
 ---
 
+## Recover ordered output and terminal modes (PR #2394)
+
+1. Compare labeled bursts, short interactive echoes, and final output with a second viewer. Keep the Web stream in `flow: "drop"`.
+2. Hide the first window for more than 15 seconds. Generate over 1 MiB of output or more than 1,024 queued frames.
+3. Return to it. Check the grid size, cursor, and screen. Input stays disabled until the replacement snapshot and newer frames agree.
+4. Interrupt a full-screen session with application cursor keys, keypad, mouse reporting, focus events, and bracketed paste enabled.
+5. Force a truncated reconnect. Verify mode restoration before input, without duplicate query replies, old bells, or replayed keystrokes.
+6. Leave the full-screen program. Check the normal screen and confirm that the shell receives no mouse reports.
+7. During resize bursts, observe one initial size and no repeated votes for an unchanged grid.
+8. Simulate repeated WebGL loss. Verify a bounded recovery attempt and a usable DOM renderer after a second failure.
+9. Reconnect during a clear, a redaction marker, and an exit. No old frames can cross these boundaries.
+10. Hide a new terminal before its first output. Print one line and exit. Restore the tab after the retained read.
+11. Check for one copy of that line. Repeat with the retained read unavailable. The queued line must still appear once.
+
+qa-impact: 2026-12-24 a first attach now restores the retained output instead of one screen. Print about
+500 KiB of numbered colored lines, reload the page and scroll up: the lines and the colors are there, and no
+gap notice shows. Repeat after more than 1 MiB of output: the newest retained part is there. Repeat while a
+command prints continuously. Then run a full-screen program for more than 1 MiB of output, leave it and
+reload: the shell shows without remains of the program. Reload again while the program is open: its screen
+is exact. Repeat with `compozy terminal attach`. Flag only: the next QA cycle owns live retesting.
+
 qa-impact: 2026-11-12 (#1607) each Web attach attempt now has a 10 s deadline to reach `ATTACHED`,
 covering the pass mint and a socket that stays in `CONNECTING` or opens silently. A stalled attempt
 retries through the usual backoff with a fresh pass. After three stalls in a row the pane stops
@@ -133,3 +154,6 @@ No browser re-walk is claimed for this audit. The prior scenario verdict remains
 the owning root/CI run must attach its fresh receipt before claiming the changed journey passed.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Minimize is retired; step 9's hidden-terminal leg now puts the terminal in a background tab (activate another tab on the tab bar) instead of minimizing it. Walk step 9 with the background tab and the backgrounded browser; the "minimized" wording in the dated 2026-10-17 note is history. Reset for the current build.
+
+2026-12-23 qa-impact (terminal UX): a reconnect shows a small mark in the corner and never changes the grid size. The first
+connection shows nothing for 150 ms, then one line at the prompt position. Keys typed before it connects arrive once and in order.

@@ -5,9 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/worktree"
 )
+
+// monitorWaitChecksGrace is how long a commit must stay without checks before the wait accepts that
+// it has none. The forge creates the checks of a pushed commit some seconds after the push.
+const monitorWaitChecksGrace = 90 * time.Second
 
 // loopMonitorPullRequests reads pull requests for Loop monitor waits through the
 // same cache and resolver the session surface uses, so one branch shares one read
@@ -51,6 +59,7 @@ func (l loopMonitorPullRequests) Read(
 	workspaceID string,
 	profileID string,
 	branch string,
+	since time.Time,
 ) (worktree.PullRequestEntry, error) {
 	source := l.source()
 	if source == nil {
@@ -66,5 +75,43 @@ func (l loopMonitorPullRequests) Read(
 	}
 	return source.reader.service.RefreshPolled(ctx, worktree.PullRequestKey{
 		WorkspaceID: workspaceID, RepoKey: repo, Branch: branch,
-	})
+	}, since)
+}
+
+// pullRequestSettleGate accepts an observation only when it describes the commit that the wait is
+// about. After a push the forge can still report the result of the commit before it, or a new
+// commit that has no checks yet.
+type pullRequestSettleGate struct {
+	until string
+	// head is the declared commit id, complete or abbreviated. An empty head accepts each commit.
+	head  string
+	since time.Time
+
+	seenHead string
+	seenAt   time.Time
+}
+
+func (g *pullRequestSettleGate) settled(
+	observedAt time.Time,
+	payload *contract.SessionPullRequestPayload,
+) bool {
+	if observedAt.Before(g.since) {
+		return false
+	}
+	if g.seenAt.IsZero() || payload.HeadSHA != g.seenHead {
+		g.seenHead, g.seenAt = payload.HeadSHA, observedAt
+	}
+	if !strings.HasPrefix(strings.ToLower(payload.HeadSHA), strings.ToLower(g.head)) {
+		return false
+	}
+	if !monitorPullRequestSettled(g.until, payload) {
+		return false
+	}
+	switch g.until {
+	case dsl.MonitorPRChecksSettled, dsl.MonitorPRReadyToMerge:
+		return payload.Checks.State != session.ChecksNone ||
+			observedAt.Sub(g.seenAt) >= monitorWaitChecksGrace
+	default:
+		return true
+	}
 }

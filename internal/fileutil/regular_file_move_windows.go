@@ -58,10 +58,14 @@ func removeBoundRegularFile(
 			wrapDirectoryMovePostCommitError("close rejected regular-file removal handle", closeErr),
 		)
 	}
-	return errors.Join(
+	err = errors.Join(
 		wrapDirectoryMovePostCommitError("close removed regular-file handle", closeErr),
 		wrapDirectoryMovePostCommitError("sync regular-file removal parent", directory.Sync()),
 	)
+	if err != nil {
+		return errors.Join(ErrPublishedNotDurable, err)
+	}
+	return nil
 }
 
 func openBoundWindowsRegularFile(

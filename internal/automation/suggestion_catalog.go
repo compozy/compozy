@@ -53,7 +53,7 @@ func (m *Manager) ensureStarterSuggestions(
 ) error {
 	for _, entry := range starterSuggestionCatalog {
 		dedupKey := starterSuggestionDedupKey(entry.key)
-		_, err := m.store.CreateSuggestion(ctx, Suggestion{
+		_, err := m.store.CreateSuggestion(ctx, &Suggestion{
 			ID:          stableConfigID("sugcat", profileID, workspaceID, dedupKey),
 			ProfileID:   profileID,
 			WorkspaceID: workspaceID,
@@ -74,10 +74,11 @@ func (m *Manager) ensureStarterSuggestions(
 					Expr:          entry.cronExpr,
 					CatchUpPolicy: SchedulerCatchUpPolicyRunOnce,
 				},
-				Enabled:   true,
-				Retry:     DefaultRetryConfig(),
-				FireLimit: DefaultFireLimitConfig(),
-				Source:    JobSourceDynamic,
+				Enabled:      true,
+				Retry:        DefaultRetryConfig(),
+				FireLimit:    DefaultFireLimitConfig(),
+				FailureLimit: DefaultFailureLimit(),
+				Source:       JobSourceDynamic,
 			},
 		}, m.config.Suggestions.PendingCap)
 		if errors.Is(err, ErrSuggestionPendingCap) {

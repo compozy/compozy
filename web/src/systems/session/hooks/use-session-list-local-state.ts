@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useLocale } from "@compozy/i18n/react";
+import { useRef, useState } from "react";
+import { foldSearchText } from "@compozy/ui";
 
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionPayload, WorkspaceFolderPayload } from "../types";
+import type { useSessionListComputers } from "./use-session-list-computers";
 import type { SessionFolderDialogState } from "./use-session-list-folder-layout";
+import { useSessionListMessages } from "./use-session-list-messages";
 import type { SessionListViewModel } from "./use-session-list-view";
 import { useSubagentContextSessions } from "./use-subagent-context-sessions";
 import { useSessionAgentLabelOf } from "./use-session-display-title";
@@ -27,15 +31,20 @@ export function useSessionListLocalState(lens: string) {
   };
 }
 
+/** The text of the list, with the threads and the messages that it finds. */
 export function useSessionListSearch(
-  view: Pick<SessionListViewModel, "search" | "selectionKey" | "shelf" | "filtering">,
+  view: SessionListViewModel,
   sessions: readonly SessionPayload[],
-  revealedSession: SessionPayload | null | undefined
+  revealedSession: SessionPayload | null | undefined,
+  multi: ReturnType<typeof useSessionListComputers> | null
 ) {
+  const locale = useLocale();
+
   const local = useSessionListLocalState(view.selectionKey);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const remoteSearch = view.search !== undefined;
   const activeSearch = view.search ?? local.filter;
-  const normalizedFilter = activeSearch.trim().toLocaleLowerCase();
+  const normalizedFilter = foldSearchText(activeSearch.trim());
   const listed = useSubagentContextSessions(
     sessions,
     revealedSession,
@@ -47,8 +56,20 @@ export function useSessionListSearch(
   const threads = buildSessionListThreads(
     listed,
     remoteSearch ? "" : normalizedFilter,
-    agentLabelOf
+    agentLabelOf,
+    locale
   );
 
-  return { ...local, activeSearch, normalizedFilter, listed, threads };
+  const messages = useSessionListMessages(view, multi, activeSearch);
+
+  return {
+    ...local,
+    activeSearch,
+    setSearch: view.setSearch ?? local.setFilter,
+    normalizedFilter,
+    listed,
+    threads,
+    messages,
+    searchInputRef,
+  };
 }

@@ -38,6 +38,7 @@ func (q *Queries) DevicePopulation(ctx context.Context, accountID string) (enrol
 
 type AuthDevice struct {
 	ID, AccountID, Name, Kind, InstallationID string
+	Platform, Model                           string
 	BrowserBinding                            []byte
 	Admin                                     bool
 }
@@ -46,7 +47,7 @@ func (q *Queries) CreateAuthDevice(ctx context.Context, d AuthDevice, now time.T
 	err := q.generated.InsertAuthDevice(ctx, sqlcgen.InsertAuthDeviceParams{
 		ID: d.ID, AccountID: d.AccountID, Name: d.Name, Kind: d.Kind,
 		InstallationID: authText(d.InstallationID), BrowserBindingSha256: d.BrowserBinding,
-		Admin: d.Admin, LastSeenAt: timestamp(now),
+		Admin: d.Admin, LastSeenAt: timestamp(now), Platform: authText(d.Platform), Model: authText(d.Model),
 	})
 	if err != nil {
 		return err
@@ -98,9 +99,9 @@ func (q *Queries) AdvanceDeviceActivity(ctx context.Context, deviceID string, no
 
 type AuthDeviceSession struct {
 	ID, AccountID, DeviceID, JKT, Provider string
-	AccountState, KeyState                 string
+	AccountState, KeyState, DeviceKind     string
 	RefreshHash                            []byte
-	RotatedAt                              time.Time
+	RotatedAt, FreshAuthAt                 time.Time
 	SecurityEpoch                          int64
 	Revoked, DeviceRevoked, Admin          bool
 }
@@ -112,6 +113,7 @@ func (q *Queries) ReadDeviceSession(ctx context.Context, id, accountID string) (
 		AccountState: r.AccountState, KeyState: r.KeyState, RefreshHash: r.RefreshTokenSha256,
 		RotatedAt: r.RotatedAt.Time, SecurityEpoch: r.SecurityEpoch,
 		Revoked: r.RevokedAt.Valid, DeviceRevoked: r.DeviceRevokedAt.Valid, Admin: r.Admin,
+		DeviceKind: r.DeviceKind, FreshAuthAt: r.LastFreshAuthAt.Time,
 	}, authLookupError(err)
 }
 
@@ -131,10 +133,32 @@ func (q *Queries) RevokeDeviceSessions(ctx context.Context, deviceID string, now
 	})
 }
 
-func (q *Queries) RotateAuthDeviceSession(ctx context.Context, s AuthDeviceSession, next []byte, now time.Time) error {
-	return authChanged(q.generated.RotateAuthDeviceSession(ctx, sqlcgen.RotateAuthDeviceSessionParams{
+type RefreshRotation struct {
+	OperationHash []byte
+	SecurityEpoch int64
+}
+
+// ReadRefreshRotation ignores older records when a legacy replica rotates the session.
+func (q *Queries) ReadRefreshRotation(ctx context.Context, s AuthDeviceSession) (RefreshRotation, error) {
+	r, err := q.generated.ReadAuthRefreshRotation(ctx, sqlcgen.ReadAuthRefreshRotationParams{
+		SessionID: s.ID, SuccessorSha256: s.RefreshHash,
+	})
+	return RefreshRotation{OperationHash: r.OperationSha256, SecurityEpoch: r.SecurityEpoch}, authLookupError(err)
+}
+
+// RotateAuthDeviceSession writes the successor and its recovery record in the caller's transaction.
+func (q *Queries) RotateAuthDeviceSession(
+	ctx context.Context, s AuthDeviceSession, next, operationHash []byte, now time.Time,
+) error {
+	err := authChanged(q.generated.RotateAuthDeviceSession(ctx, sqlcgen.RotateAuthDeviceSessionParams{
 		ID: s.ID, NextSha256: next, AsOf: timestamp(now), PreviousSha256: s.RefreshHash,
 	}))
+	if err != nil || len(operationHash) == 0 {
+		return err
+	}
+	return q.generated.RecordAuthRefreshRotation(ctx, sqlcgen.RecordAuthRefreshRotationParams{
+		SessionID: s.ID, SuccessorSha256: next, OperationSha256: operationHash, SecurityEpoch: s.SecurityEpoch,
+	})
 }
 
 func (q *Queries) RememberDeviceProof(ctx context.Context, jkt, jti string, now time.Time) error {

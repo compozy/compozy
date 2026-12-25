@@ -128,3 +128,11 @@ In an isolated daemon, point a manual Streamable HTTP definition at a local fake
 `compozy mcp check <name> -o json` to report a ready probe that counts every tool. Require the
 session MCP panel to show the server as ready with that tool count. Invoke one of its tools by ID.
 OAuth metadata and token responses keep their separate 1 MiB cap.
+
+### Remote server state between two calls
+
+QA impact 2026-12-24 (MCP calls): new section, not walked. In an isolated daemon, declare a local Streamable HTTP
+fixture that negotiates `2025-11-25`, gives an `Mcp-Session-Id` and counts the calls of each MCP session. Call its
+tool two times from one CompozyOS session. Require the counts 1 and 2. Call it from a second CompozyOS session and
+require 1. Restart the fixture and call it again from the first session: require one successful result with count
+1, and one tool run in the fixture log. Stop the first session and require one `DELETE` for its MCP session.

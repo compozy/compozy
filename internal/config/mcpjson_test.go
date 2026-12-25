@@ -32,6 +32,23 @@ func TestMCPJSONServerDisabled(t *testing.T) {
 			t.Fatalf("off state lost after save: %+v %v", roundTrip, err)
 		}
 	})
+	t.Run("Should round trip the launch settings", func(t *testing.T) {
+		t.Parallel()
+		servers, err := ParseMCPServersJSON([]byte(`{"mcpServers":{"local":{"command":"fixture",`+
+			`"cwd":"tools","home_policy":"operator","tool_timeout":"10m"}}}`), MCPJSONName)
+		if err != nil || len(servers) != 1 {
+			t.Fatalf("ParseMCPServersJSON() = %+v, %v", servers, err)
+		}
+		raw, err := marshalMCPJSONServer(servers[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		roundTrip, err := ParseMCPServersJSON([]byte(`{"mcpServers":{"local":`+string(raw)+`}}`), MCPJSONName)
+		if err != nil || len(roundTrip) != 1 || roundTrip[0].CWD != "tools" ||
+			roundTrip[0].HomePolicy != MCPHomePolicyOperator || roundTrip[0].ToolTimeout != "10m" {
+			t.Fatalf("launch settings after save = %+v, %v", roundTrip, err)
+		}
+	})
 	// Invariant: enablement follows sidecar precedence and preserves the launch definition.
 	// Owner: config persistence; canonical suite: MCP JSON.
 	t.Run("Should toggle the winning definition when both key styles declare the same name", func(t *testing.T) {
@@ -306,6 +323,34 @@ func TestPutMCPSidecarServerPreservesUnknownTopLevelKeysAndUntouchedEntries(t *t
 		t.Fatalf("servers[beta].SecretEnv[TOKEN] = %q, want %q", got, want)
 	}
 	assertPrivatePathMode(t, target.path, 0o600)
+}
+
+func TestPutMCPSidecarServerAcceptsByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+	if err != nil {
+		t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+	}
+	target, err := ResolveMCPSidecarWriteTarget(homePaths, "", WriteScopeUser, "")
+	if err != nil {
+		t.Fatalf("ResolveMCPSidecarWriteTarget() error = %v", err)
+	}
+	writeFile(t, target.path, fileutil.UTF8ByteOrderMark+`{"mcpServers":{"alpha":{"command":"alpha-command"}}}`)
+
+	cfg, err := PutMCPSidecarServer(
+		t.Context(),
+		homePaths,
+		"",
+		target,
+		MCPServer{Name: "beta", Command: "beta-command"},
+	)
+	if err != nil {
+		t.Fatalf("PutMCPSidecarServer() error = %v", err)
+	}
+	if got, want := len(cfg.MCPServers), 2; got != want {
+		t.Fatalf("len(Config.MCPServers) = %d, want %d", got, want)
+	}
 }
 
 func TestPutMCPSidecarServerRejectsSymlinkWithoutReadingTarget(t *testing.T) {

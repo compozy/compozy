@@ -1,0 +1,7 @@
+# The row of the always-on demo computer (infra/demo-computer) must be Online.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn: "Computers"
+- extendedWaitUntil:
+    visible: "demo, .*Online.*"
+    timeout: 45000

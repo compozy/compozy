@@ -32,6 +32,7 @@ func runtimeStatusOperations() []OperationSpec {
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.DoctorPayload{}},
+				{Status: 400, Description: "Unknown probe id or category", Body: contract.ErrorPayload{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},
@@ -102,7 +103,7 @@ func daemonProfileOperation() OperationSpec {
 		Auth: map[Transport]OperationAuth{TransportUDS: OperationAuthLocalSocket},
 		Parameters: []ParameterSpec{
 			{
-				Name:     "kind",
+				Name:     specKindKey,
 				In:       "path",
 				Required: true,
 				Kind:     "string",

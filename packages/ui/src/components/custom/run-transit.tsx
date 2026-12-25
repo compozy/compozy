@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { ArrowRight, Check } from "../../icons";
@@ -60,12 +62,12 @@ export interface RunTransitProps {
  * `decision-pipeline-clean.tsx`. Flat calm card surface (`bg-canvas-soft`), generous padding,
  * and semantic status strictly in one small glyph. Read-only: `link` is the only control.
  */
-const STATUS_WORD: Record<RunTransitStatus, string> = {
-  running: "In progress",
-  waiting: "Waiting",
-  done: "Done",
-  failed: "Failed",
-};
+const STATUS_WORD = {
+  running: m.ui_controls_in_progress,
+  waiting: m.ui_controls_waiting,
+  done: m.ui_controls_done,
+  failed: m.ui_controls_failed,
+} satisfies Record<RunTransitStatus, () => string>;
 
 function DefaultRunTransitLink({ link, className, children }: RunTransitLinkSlotProps) {
   return (
@@ -89,7 +91,7 @@ function RunTransitStatusMark({ status }: { status: RunTransitStatus }) {
 }
 
 export function RunTransit({
-  title = "Merge readiness",
+  title: providedTitle,
   headerAccessory,
   from,
   to,
@@ -101,7 +103,10 @@ export function RunTransit({
   renderLink = DefaultRunTransitLink,
   className,
 }: RunTransitProps) {
-  const badgeText = badge ?? STATUS_WORD[status];
+  const locale = useLocale();
+  const title =
+    providedTitle === undefined ? m.ui_controls_merge_readiness({}, { locale }) : providedTitle;
+  const badgeText = badge ?? STATUS_WORD[status]({}, { locale });
   const clamped =
     status === "done" ? 1 : Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
   const pct = Math.round(clamped * 100);
@@ -153,7 +158,10 @@ export function RunTransit({
         </div>
 
         <div
-          aria-label={`${from.code} to ${to.code}: ${badgeText} (${pct}%)`}
+          aria-label={m.ui_controls_transit_progress(
+            { code: from.code, code2: to.code, badgeText, pct },
+            { locale }
+          )}
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={pct}

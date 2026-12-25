@@ -31,6 +31,8 @@ export interface PaletteShellHandlers {
   openNewTab(afterWindowId: string | null): void;
   /** Splits the focused window with a fresh New tab pane on `edge` and hands the palette its destination. */
   openSplit(edge: OsSplitEdge): void;
+  /** Returns the last page closed in the Browser on screen, else the last window closed. */
+  reopenClosed(focusedWindowId: string | null): void;
   /** Tab and window activation owns exactly one URL write (US-020). */
   activateWindow(windowId: string): void;
   /** Directional focus; the keyboard follows it into the window it lands on (#1655). */

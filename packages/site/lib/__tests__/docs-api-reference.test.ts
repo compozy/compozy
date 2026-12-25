@@ -7,9 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { OperationObject } from "fumadocs-openapi";
 import type { OpenAPIPageProps_Preloaded } from "fumadocs-openapi/ui";
 import { AppAllowedOperations } from "@/components/docs/app-allowed-operations";
+import { withPageDocument } from "../openapi-page-document";
 import { generateSDKCodeSamples, withSDKCodeSamples, type SDKSampleManifest } from "../sdk-samples";
+import { portugueseDocument, referenceLabel } from "../reference-locales";
+import { applyApiTagSplits } from "../api-tag-splits";
 import { API_TAG_ICONS, DOCS_ICONS } from "../docs-icons";
 import { API_SECTIONS } from "../docs-navigation";
+import { apiSearchData } from "../api-reference-markdown";
 import { apiOperationCount, apiOperations, operationAnchor } from "../api-reference";
 import {
   apiOperationKey,
@@ -35,9 +39,10 @@ function tagSlug(name: string): string {
   return name.toLowerCase().replace(/\s+/g, "-");
 }
 
+/** The page tags of the generated reference: contract tags after the site's page splits. */
 function collectUsedTags(doc: OpenAPIDocument): string[] {
   const tags = new Set<string>();
-  for (const path of Object.values(doc.paths ?? {})) {
+  for (const path of Object.values(applyApiTagSplits(doc).paths ?? {})) {
     for (const op of Object.values(path)) {
       for (const tag of op.tags ?? []) tags.add(tag);
     }
@@ -46,6 +51,34 @@ function collectUsedTags(doc: OpenAPIDocument): string[] {
 }
 
 describe("api reference", () => {
+  it("indexes localized operation names under the same endpoint fragments", () => {
+    const source = '<OpenAPIPage operations={[{"path":"/api/sessions","method":"get"}]} />';
+    const index = { headings: [], contents: [] };
+    const en = apiSearchData(source, index, "en");
+    const pt = apiSearchData(source, index, "pt-BR");
+    expect(pt.headings[0]?.id).toBe("op-get-api-sessions");
+    expect(pt.headings[0]?.id).toEqual(en.headings[0]?.id);
+    expect(pt.headings[0]?.content).not.toBe(en.headings[0]?.content);
+    expect(pt.contents).toEqual([{ heading: "op-get-api-sessions", content: "GET /api/sessions" }]);
+  });
+  it("translates all public operation summaries and keeps examples and endpoint anchors stable", () => {
+    const source = loadOpenAPI();
+    const translated = portugueseDocument(source);
+    const en = buildApiOperationFacts(source);
+    const pt = buildApiOperationFacts(translated);
+    expect(Object.keys(pt)).toEqual(Object.keys(en));
+    for (const [key, operation] of Object.entries(en)) {
+      if (operation.summary) expect(pt[key]?.summary).not.toEqual(operation.summary);
+    }
+    for (const tag of collectUsedTags(translated)) expect(referenceLabel(tag)).toBeTruthy();
+    const example = { summary: "List sessions", description: "Session id" };
+    expect(portugueseDocument({ example, ...example })).toEqual({
+      example,
+      summary: "Listar sessões",
+      description: "ID da sessão",
+    });
+    expect(() => portugueseDocument({ summary: "Untranslated new operation" })).toThrow("pt-BR");
+  });
   it("Should partition every used tag into exactly one navigation section", () => {
     const usedTags = collectUsedTags(loadOpenAPI()).map(tagSlug);
     const sectionByTag = new Map<string, string[]>();
@@ -197,6 +230,43 @@ describe("api reference", () => {
     expect(
       generateSDKCodeSamples(samples, "websocket").every(sample => sample.source === false)
     ).toBe(true);
+  });
+
+  it("Should send a page only its own paths and the schemas they reach", () => {
+    const schema = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const answer = (name: string) => ({
+      responses: {
+        "200": { description: "OK", content: { "application/json": { schema: schema(name) } } },
+      },
+    });
+    const props: OpenAPIPageProps_Preloaded = {
+      document: "compozy",
+      operations: [{ path: "/sessions", method: "get" }],
+      preloaded: {
+        docs: {
+          compozy: {
+            openapi: "3.2.0",
+            info: { title: "Test", version: "1" },
+            servers: [{ url: "http://localhost:2123" }],
+            paths: { "/sessions": { get: answer("Session") }, "/loops": { get: answer("Loop") } },
+            components: {
+              schemas: {
+                Session: { type: "object", properties: { parent: schema("Parent") } },
+                Parent: { anyOf: [schema("Session"), { type: "null" }] },
+                Loop: { type: "object" },
+              },
+            },
+          },
+        },
+      },
+    };
+    const before = JSON.stringify(props);
+    const document = withPageDocument(props).preloaded.docs.compozy;
+
+    expect(document.servers).toEqual([{ url: "http://localhost:2123" }]);
+    expect(Object.keys(document.paths ?? {})).toEqual(["/sessions"]);
+    expect(Object.keys(document.components?.schemas ?? {})).toEqual(["Session", "Parent"]);
+    expect(JSON.stringify(props)).toBe(before);
   });
 
   it("Should group only browser-allowed operations by their generated resource", () => {

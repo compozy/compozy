@@ -5,6 +5,7 @@
             "name": "side-web-agent",
             "provider": "claude",
             "permissions": "approve-all",
+            "embedded_context": true,
             "prompt": "Answer main and side questions for side chat browser journeys.",
             "turns": [
                 {
@@ -95,6 +96,40 @@
                             "text": "side: quick answer"
                         }
                     ]
+                }
+            ]
+        },
+        {
+            "name": "side-claude-agent",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "embedded_context": true,
+            "config_options": [
+                {
+                    "id": "mode",
+                    "name": "Mode",
+                    "current": "bypassPermissions",
+                    "values": [{ "value": "bypassPermissions", "label": "Full access" }]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "current": "claude-sonnet-5",
+                    "values": [{ "value": "claude-sonnet-5", "label": "Claude Sonnet 5" }]
+                },
+                {
+                    "id": "effort",
+                    "name": "Effort",
+                    "current": "high",
+                    "values": [{ "value": "high", "label": "High" }]
+                }
+            ],
+            "turns": [
+                {
+                    "name": "quick-side",
+                    "match": { "user_text_contains": "quick side question" },
+                    "steps": [{ "kind": "assistant", "text": "side: quick answer" }]
                 }
             ]
         },

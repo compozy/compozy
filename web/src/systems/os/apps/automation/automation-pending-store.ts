@@ -23,12 +23,14 @@ export const automationPendingLogic = createStoreLogic<
   on: {
     actionRequested: (context, event, enqueue) => {
       if (!event.permitted || context.pendingIds.has(event.id)) return;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          await event.run();
-        } finally {
-          trigger.actionSettled({ id: event.id });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            await event.run();
+          } finally {
+            trigger.actionSettled({ id: event.id });
+          }
+        })();
       });
       return { pendingIds: new Set([...context.pendingIds, event.id]) };
     },

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Checkbox } from "@compozy/ui";
@@ -27,6 +29,8 @@ export function SessionsBoardSelectAll({
   /** The mark the checkbox replaces; a lane header has none. */
   children?: ReactNode;
 }) {
+  const locale = useLocale();
+
   const group = useSessionsBoardGroupSelection(ids);
   if (!group) return children ?? null;
   const all = group.state === "all";
@@ -43,7 +47,11 @@ export function SessionsBoardSelectAll({
         </span>
       ) : null}
       <Checkbox
-        aria-label={all ? `Deselect all in ${label}` : `Select all in ${label}`}
+        aria-label={
+          all
+            ? m.session_board_deselect_all_in_label({ label }, { locale })
+            : m.session_board_select_all_in_label({ label }, { locale })
+        }
         checked={all}
         className={cn(
           "absolute inset-0 transition-opacity duration-fast motion-reduce:transition-none pointer-coarse:static pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",

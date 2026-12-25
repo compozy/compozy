@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert, CircleCheck, KeyRound, Lock, ShieldCheck } from "@compozy/ui/icons";
 
 import { Button, CopyIconButton, PopoverPanel } from "@compozy/ui";
@@ -41,24 +44,34 @@ export interface MCPSignInPanelProps {
 }
 
 function CopyLink({ url }: { url?: string }) {
+  const locale = useLocale();
+
   if (!url) return null;
   return (
     <CopyIconButton
       value={url}
       size="icon-sm"
-      copyLabel="Copy sign-in link"
-      copiedToastLabel="Sign-in link copied"
+      copyLabel={m.settings_mcp_copy_sign_in_link({}, { locale })}
+      copiedToastLabel={m.settings_mcp_sign_in_link_copied({}, { locale })}
       className="text-muted-foreground"
       data-testid="mcp-sign-in-copy-link"
     />
   );
 }
 
-function connectedLine(server: string, toolCount: number | undefined, appliesOn: string) {
-  const tools = toolCount && toolCount > 0 ? `${toolCount} tools` : "Its tools";
+function connectedLine(
+  server: string,
+  toolCount: number | undefined,
+  appliesOn: string,
+  locale: Locale = getLocale()
+) {
+  const tools =
+    toolCount && toolCount > 0
+      ? m.settings_mcp_tool_count_tools({ tool_count: toolCount }, { locale })
+      : m.settings_mcp_its_tools({}, { locale });
   return appliesOn === "now"
-    ? `${tools} from ${server} are ready to use.`
-    : `${tools} from ${server} join this chat on your next message.`;
+    ? m.settings_mcp_tools_from_server_are_ready_to_use({ tools, server }, { locale })
+    : m.settings_mcp_tools_from_server_join_this_chat_on_your({ tools, server }, { locale });
 }
 
 /**
@@ -84,6 +97,8 @@ export function MCPSignInPanel({
   onRequestPaste,
   onSubmitPaste,
 }: MCPSignInPanelProps) {
+  const locale = useLocale();
+
   if (phase === "connected") {
     return (
       <PopoverPanel
@@ -91,7 +106,7 @@ export function MCPSignInPanel({
         data-phase={phase}
         icon={CircleCheck}
         tone="success"
-        title={`Connected to ${server}`}
+        title={m.settings_mcp_connected_to_server({ server }, { locale })}
         subtitle={host}
         onClose={onClose}
         footer={
@@ -103,12 +118,12 @@ export function MCPSignInPanel({
             onClick={onClose}
             data-testid="mcp-sign-in-done"
           >
-            Done
+            {m.settings_mcp_done({}, { locale })}
           </Button>
         }
       >
         <p className="text-small-body text-fg" role="status">
-          {connectedLine(server, toolCount, appliesOn)}
+          {connectedLine(server, toolCount, appliesOn, locale)}
         </p>
       </PopoverPanel>
     );
@@ -120,7 +135,7 @@ export function MCPSignInPanel({
         data-phase={phase}
         icon={CircleAlert}
         tone="destructive"
-        title="Sign-in didn't finish"
+        title={m.settings_mcp_sign_in_didnt_finish({}, { locale })}
         subtitle={host}
         onClose={onClose}
         aside={
@@ -135,19 +150,21 @@ export function MCPSignInPanel({
         footer={
           <>
             <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
-              Cancel
+              {m.settings_mcp_cancel({}, { locale })}
             </Button>
             <Button type="button" size="sm" onClick={onRetry} data-testid="mcp-sign-in-retry">
-              Try again
+              {m.settings_mcp_try_again({}, { locale })}
             </Button>
           </>
         }
       >
         <p className="text-small-body text-fg" role="alert">
-          {error ?? "Something went wrong in the browser."}
+          {error ?? m.settings_mcp_something_went_wrong_in_the_browser({}, { locale })}
         </p>
         <p className="text-meta text-muted-foreground">
-          Nothing changed: {server} keeps its previous sign-in.
+          {m.settings_mcp_nothing_changed({}, { locale })}
+          {server}
+          {m.settings_mcp_keeps_its_previous_sign_in({}, { locale })}
         </p>
       </PopoverPanel>
     );
@@ -159,13 +176,13 @@ export function MCPSignInPanel({
         data-phase={phase}
         icon={ShieldCheck}
         tone="warning"
-        title={`${server} asks for more access`}
+        title={m.settings_mcp_server_asks_for_more_access({ server }, { locale })}
         subtitle={host}
         onClose={onClose}
         footer={
           <>
             <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
-              Not now
+              {m.settings_mcp_not_now({}, { locale })}
             </Button>
             <Button
               type="button"
@@ -174,16 +191,17 @@ export function MCPSignInPanel({
               onClick={onContinue}
               data-testid="mcp-sign-in-continue"
             >
-              Continue
+              {m.settings_mcp_continue({}, { locale })}
             </Button>
           </>
         }
       >
         <p className="text-meta text-muted-foreground">
-          {server} wants more access than you gave it last time. You'll confirm in your browser.
+          {server}
+          {m.settings_mcp_wants_more_access_than_you_gave_it_last({}, { locale })}
         </p>
         <ul
-          aria-label="More access"
+          aria-label={m.settings_mcp_more_access({}, { locale })}
           className="flex flex-col overflow-hidden rounded-md bg-sunken shadow-hairline-inset"
         >
           {scopes.map(scope => (
@@ -208,7 +226,7 @@ export function MCPSignInPanel({
       data-testid="mcp-sign-in-panel"
       data-phase={phase}
       icon={KeyRound}
-      title={`Sign in to ${server}`}
+      title={m.settings_mcp_sign_in_to_server({ server }, { locale })}
       subtitle={host}
       onClose={onClose}
       aside={
@@ -226,7 +244,7 @@ export function MCPSignInPanel({
         <>
           <CopyLink url={url} />
           <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
-            Cancel
+            {m.settings_mcp_cancel({}, { locale })}
           </Button>
         </>
       }

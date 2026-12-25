@@ -13,6 +13,32 @@ const migrationFamilyRecoveryInstruction = "stop CompozyOS; preserve or move the
 	"then start CompozyOS with a separately " +
 	"selected fresh COMPOZY_HOME or workspace"
 
+// MigrationRefusalError retains the migration details for CLI recovery instructions.
+type MigrationRefusalError struct {
+	Path        string
+	LegacyTable string
+	Stream      string
+	Version     int64
+	MaxVersion  int64
+}
+
+func (e *MigrationRefusalError) Unwrap() error {
+	if e.LegacyTable != "" {
+		return ErrLegacyDatabase
+	}
+	return ErrSchemaAhead
+}
+
+func (e *MigrationRefusalError) Error() string {
+	if e.LegacyTable != "" {
+		return fmt.Sprintf("%v: %s contains legacy table %s; %s",
+			ErrLegacyDatabase, e.Path, e.LegacyTable, migrationFamilyRecoveryInstruction)
+	}
+	return fmt.Sprintf("%v: %s stream %s is at version %d, binary head is %d; "+
+		"install a newer CompozyOS binary or %s",
+		ErrSchemaAhead, e.Path, e.Stream, e.Version, e.MaxVersion, migrationFamilyRecoveryInstruction)
+}
+
 // RefuseLegacyDatabaseAtPath checks legacy markers through a read-only handle
 // before a writable SQLite connection can mutate the database header.
 func RefuseLegacyDatabaseAtPath(ctx context.Context, path string, stream MigrationStream) (err error) {
@@ -58,13 +84,7 @@ func refuseLegacyDatabase(ctx context.Context, db *sql.DB, stream MigrationStrea
 			return err
 		}
 		if exists {
-			return fmt.Errorf(
-				"%w: %s contains legacy table %s; %s",
-				ErrLegacyDatabase,
-				path,
-				table,
-				migrationFamilyRecoveryInstruction,
-			)
+			return &MigrationRefusalError{Path: path, LegacyTable: table}
 		}
 	}
 	return nil
@@ -77,16 +97,9 @@ func refuseAheadDatabase(
 	maxEmbeddedVersion int64,
 ) error {
 	if status.Version > maxEmbeddedVersion {
-		return fmt.Errorf(
-			"%w: %s stream %s is at version %d, binary head is %d; "+
-				"install a newer CompozyOS binary or %s",
-			ErrSchemaAhead,
-			path,
-			stream.Name,
-			status.Version,
-			maxEmbeddedVersion,
-			migrationFamilyRecoveryInstruction,
-		)
+		return &MigrationRefusalError{
+			Path: path, Stream: stream.Name, Version: status.Version, MaxVersion: maxEmbeddedVersion,
+		}
 	}
 	return nil
 }

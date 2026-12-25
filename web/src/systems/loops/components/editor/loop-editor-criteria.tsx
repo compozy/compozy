@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, X } from "@compozy/ui/icons";
 
 import { Button, Input, Label, NativeSelect, NativeSelectOption, Pill } from "@compozy/ui";
@@ -21,20 +24,21 @@ const CRITERION_TYPES = ["command", "agent-judge", "human", "extension"] as cons
 type CriterionType = (typeof CRITERION_TYPES)[number];
 
 /** Display-only labels; the submitted `type` / `expect` values stay canonical. */
-const CRITERION_TYPE_LABEL: Record<CriterionType, string> = {
-  command: "Command",
-  "agent-judge": "Agent review",
-  human: "You approve",
-  extension: "Extension check",
-};
+const criterionTypeLabelForLocale = (locale = getLocale()): Record<CriterionType, string> => ({
+  command: m.loops_command_2({}, { locale }),
+  "agent-judge": m.loops_agent_review({}, { locale }),
+  human: m.loops_you_approve({}, { locale }),
+  extension: m.loops_extension_check({}, { locale }),
+});
 
-const COMMAND_EXPECT_OPTIONS = [
-  { value: "exit_zero", label: "Finishes without errors" },
-  { value: "stdout_match", label: "Output matches" },
-] as const;
+const commandExpectOptionsForLocale = (locale = getLocale()) =>
+  [
+    { value: "exit_zero", label: m.loops_finishes_without_errors({}, { locale }) },
+    { value: "stdout_match", label: m.loops_output_matches({}, { locale }) },
+  ] as const;
 
-function criterionTypeLabel(type: string): string {
-  return CRITERION_TYPE_LABEL[type as CriterionType] ?? type;
+function criterionTypeLabel(type: string, locale = getLocale()): string {
+  return criterionTypeLabelForLocale(locale)[type as CriterionType] ?? type;
 }
 
 function asCriteria(value: unknown): Criterion[] {
@@ -75,6 +79,8 @@ export function LoopEditorCriteria({
   disabled = false,
   allowedTypes = CRITERION_TYPES,
 }: LoopEditorCriteriaProps) {
+  const locale = useLocale();
+
   const defaultType = allowedTypes[0];
   const allowedTypeSet = new Set(allowedTypes);
   const criteria = asCriteria(value).map(criterion => {
@@ -106,10 +112,10 @@ export function LoopEditorCriteria({
         <div key={rowKeys.keys[index]} className="rounded-md bg-sunken p-3">
           <div className="mb-2 flex items-center gap-2">
             <span className="font-mono text-mono-id text-fg-strong">
-              {str(criterion.id) || "criterion"}
+              {str(criterion.id) || m.loops_criterion({}, { locale })}
             </span>
             <Pill size="xs" tone="neutral" className="ml-auto">
-              {criterionTypeLabel(str(criterion.type) || "command")}
+              {criterionTypeLabel(str(criterion.type) || "command", locale)}
             </Pill>
             <Button
               type="button"
@@ -117,7 +123,10 @@ export function LoopEditorCriteria({
               size="icon-sm"
               disabled={disabled}
               onClick={() => remove(index)}
-              aria-label={`Remove criterion ${str(criterion.id) || index + 1}`}
+              aria-label={m.loops_remove_criterion_value(
+                { value: str(criterion.id) || index + 1 },
+                { locale }
+              )}
             >
               <X aria-hidden="true" />
             </Button>
@@ -140,7 +149,7 @@ export function LoopEditorCriteria({
         data-testid="loop-editor-criteria-add"
       >
         <Plus aria-hidden="true" />
-        Add criterion
+        {m.loops_add_criterion({}, { locale })}
       </Button>
     </div>
   );
@@ -163,6 +172,8 @@ function CriterionBody({
   onChange,
   allowedTypes,
 }: CriterionBodyProps) {
+  const locale = useLocale();
+
   const type = str(criterion.type);
   return (
     <div className="flex flex-col gap-2">
@@ -170,11 +181,11 @@ function CriterionBody({
         value={type}
         disabled={disabled}
         onChange={event => onChange({ type: event.target.value })}
-        aria-label="Criterion type"
+        aria-label={m.loops_criterion_type({}, { locale })}
       >
         {allowedTypes.map(option => (
           <NativeSelectOption key={option} value={option}>
-            {criterionTypeLabel(option)}
+            {criterionTypeLabel(option, locale)}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -188,7 +199,7 @@ function CriterionBody({
               disabled={disabled}
               mono
               placeholder="{{ .inputs.verify_command }}"
-              ariaLabel="Command check"
+              ariaLabel={m.loops_command_check({}, { locale })}
             />
           </div>
           <NativeSelect
@@ -196,9 +207,9 @@ function CriterionBody({
             value={str(criterion.expect) || "exit_zero"}
             disabled={disabled}
             onChange={event => onChange({ expect: event.target.value })}
-            aria-label="Passes when"
+            aria-label={m.loops_passes_when({}, { locale })}
           >
-            {COMMAND_EXPECT_OPTIONS.map(option => (
+            {commandExpectOptionsForLocale(locale).map(option => (
               <NativeSelectOption key={option.value} value={option.value}>
                 {option.label}
               </NativeSelectOption>
@@ -214,7 +225,7 @@ function CriterionBody({
             disabled={disabled}
             placeholder="reviewer"
             onChange={event => onChange({ agent: event.target.value })}
-            aria-label="Judge agent"
+            aria-label={m.loops_judge_agent({}, { locale })}
           />
           <LoopReferenceInput
             value={str(criterion.rubric)}
@@ -222,8 +233,8 @@ function CriterionBody({
             suggestions={suggestions}
             disabled={disabled}
             multiline
-            placeholder="Judge the diff against each task's acceptance…"
-            ariaLabel="Rubric"
+            placeholder={m.loops_judge_the_diff_against_each_tasks_acceptance({}, { locale })}
+            ariaLabel={m.loops_rubric({}, { locale })}
           />
         </>
       ) : null}
@@ -234,8 +245,8 @@ function CriterionBody({
           suggestions={suggestions}
           disabled={disabled}
           mono
-          placeholder="Approve the delivered work?"
-          ariaLabel="Human prompt"
+          placeholder={m.loops_approve_the_delivered_work({}, { locale })}
+          ariaLabel={m.loops_human_prompt({}, { locale })}
         />
       ) : null}
       {type === "extension" ? (
@@ -245,7 +256,7 @@ function CriterionBody({
           disabled={disabled}
           placeholder="ext__gate_check"
           onChange={event => onChange({ tool: event.target.value })}
-          aria-label="Extension tool"
+          aria-label={m.loops_extension_tool({}, { locale })}
         />
       ) : null}
       <Label className="text-badge text-faint">
@@ -255,7 +266,7 @@ function CriterionBody({
           value={str(criterion.id)}
           disabled={disabled}
           onChange={event => onChange({ id: event.target.value })}
-          aria-label="Criterion id"
+          aria-label={m.loops_criterion_id({}, { locale })}
         />
       </Label>
     </div>

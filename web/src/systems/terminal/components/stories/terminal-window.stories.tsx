@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fireEvent, fn } from "storybook/test";
 
 import type { TerminalSocket } from "../../adapters/terminal-socket";
 import type { TerminalInfo } from "../../types";
@@ -15,7 +15,7 @@ import {
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_VIEWER,
 } from "../../mocks/terminal-fixtures";
-import { TerminalConnectingLine } from "../terminal-connecting-line";
+import { TerminalConnectingLine, TerminalConnectionMark } from "../terminal-connecting-line";
 import { TerminalExpiredState, TerminalNotFoundState } from "../terminal-empty-states";
 import { TerminalHeader } from "../terminal-header";
 import { TerminalExitBar, TerminalSizeVoteBar } from "../terminal-exit-bar";
@@ -25,6 +25,7 @@ import {
   AGENT_SCREEN,
   DEV_SERVER_SCREEN,
   EXITED_SCREEN,
+  endedScreen,
   WORKER_SCREEN,
   WORKTREE_SCREEN,
   scriptedSocketFactory,
@@ -94,6 +95,7 @@ const ACTIONS: TerminalWindowAppProps["actions"] = {
   onCloseTerminal: fn(async () => true),
   onStop: fn(),
   onWait: fn(),
+  onStartRecording: fn(),
   onStopRecording: fn(),
   onAnswerInputRequest: fn(),
   onRejectInputRequest: fn(),
@@ -135,6 +137,35 @@ export const Shared: Story = {
     stagedWindow({
       socketFactory: SHARED_SOCKET,
     }),
+};
+
+const HISTORY_SOCKET = scriptedSocketFactory({
+  ...PTY_SCREEN,
+  output: DEV_SERVER_SCREEN.repeat(12),
+});
+
+export const TerminalActions: Story = {
+  name: "Terminal context menu",
+  render: () => stagedWindow({ socketFactory: SHARED_SOCKET }),
+  play: async ({ canvas }) => {
+    const grid = await canvas.findByRole("log");
+    const rect = grid.getBoundingClientRect();
+    await fireEvent.contextMenu(grid, {
+      button: 2,
+      clientX: rect.left + 80,
+      clientY: rect.top + 70,
+    });
+  },
+};
+
+export const SearchScrollback: Story = {
+  name: "Find in scrollback",
+  render: () => stagedWindow({ socketFactory: HISTORY_SOCKET }),
+  play: async ({ canvas, userEvent }) => {
+    const grid = await canvas.findByRole("log");
+    await fireEvent.keyDown(grid, { key: "F", ctrlKey: true, shiftKey: true });
+    await userEvent.type(await canvas.findByRole("searchbox"), "vite");
+  },
 };
 
 /** VC-02 — an agent and operator can work on the same screen. */
@@ -200,7 +231,7 @@ export const WorktreeTerminal: Story = {
 
 /** VC-04 — a project with no terminals. */
 export const Empty: Story = {
-  name: "VC-04 · No terminals yet",
+  name: "VC-04 · No open terminal",
   render: () => stagedWindow({ terminals: [] }),
 };
 
@@ -254,6 +285,8 @@ export const Exited: Story = {
               signal: outcome.terminal.exit?.signal ?? null,
             }}
             key={outcome.terminal.id}
+            onClose={fn()}
+            onRestart={fn()}
             retentionNote={outcome.retentionNote}
             terminal={outcome.terminal}
           />
@@ -266,6 +299,7 @@ export const Exited: Story = {
 /** An exited terminal stays on screen, with its outcome pinned under the grid. */
 export const ExitedWindow: Story = {
   name: "Exited and readable",
+  parameters: endedScreen(EXITED_SCREEN),
   render: () =>
     stagedWindow({
       exitRetentionMs: 15 * 60 * 1000,
@@ -324,10 +358,10 @@ export const AuditBlocked: Story = {
 /**
  * What the connection is doing, before the screen is live.
  *
- * Three different facts, one line each: the pass is being minted, the
- * connection dropped and is coming back, or the screen is being rebuilt after
- * skipped output. None of them fills the grid with placeholder content —
- * waiting must never look like output.
+ * Three different facts: the pass is being minted, which is a line where the
+ * prompt will be, then the two marks over a screen that a person still reads —
+ * the connection dropped, or the screen is being rebuilt after skipped output.
+ * Waiting must never look like output.
  */
 export const ConnectionStates: Story = {
   name: "Connecting, reconnecting, catching up",
@@ -335,8 +369,10 @@ export const ConnectionStates: Story = {
     <TerminalVisualStage>
       <div className="flex flex-col bg-terminal-bg">
         <TerminalConnectingLine status="connecting" />
-        <TerminalConnectingLine status="reconnecting" />
-        <TerminalConnectingLine status="resyncing" />
+        <div className="flex flex-col items-end gap-1.5 p-3">
+          <TerminalConnectionMark status="reconnecting" />
+          <TerminalConnectionMark status="resyncing" />
+        </div>
       </div>
     </TerminalVisualStage>
   ),

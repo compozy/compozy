@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { fetchWindowManagerSnapshot } from "../adapters/window-manager-api";
 import type { WindowManagerSnapshot } from "../lib/window-manager-types";
 
@@ -32,7 +34,12 @@ export class WindowManagerSnapshotRefresher {
       if (this.isStale(controller, bindingIsCurrent)) return { status: "stale" };
       return {
         status: "failed",
-        error: error instanceof Error ? error : new Error("Unable to reload the window layout."),
+        error:
+          error instanceof Error
+            ? error
+            : new Error(
+                m.shell_commands_unable_to_reload_the_window_layout({}, { locale: getLocale() })
+              ),
       };
     } finally {
       if (this.controller === controller) this.controller = null;

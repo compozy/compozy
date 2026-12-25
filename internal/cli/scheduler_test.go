@@ -212,3 +212,42 @@ func TestSchedulerCommandsMapRequests(t *testing.T) {
 		}
 	})
 }
+
+func TestSchedulerLanguage(t *testing.T) {
+	t.Run("Should localize pause and drain values while keeping the actor and reason", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := SchedulerStatusRecord{
+			Paused: true, PausedBy: "active", PausedReason: "running", PausedAt: new(fixedTestNow),
+			ActiveClaimCount: 1234, QueuedRunCount: 2345, AsOf: fixedTestNow,
+		}
+		out, err := schedulerStatusBundle(status).human()
+		for _, want := range []string{"Agendador", "sim", "active", "running", "03/04/2026", "1.234", "2.345"} {
+			if err != nil || !strings.Contains(out, want) {
+				t.Fatalf("status = %q, want %q, err = %v", out, want, err)
+			}
+		}
+		bundle := schedulerDrainBundle(SchedulerDrainRecord{
+			Scheduler: status, RemainingClaims: 1234, TimedOut: true, StartedAt: fixedTestNow,
+		})
+		out, err = bundle.human()
+		for _, want := range []string{"Reservas restantes", "não", "sim", "1.234", "03/04/2026"} {
+			if err != nil || !strings.Contains(out, want) {
+				t.Fatalf("drain = %q, want %q, err = %v", out, want, err)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "1234") || !strings.Contains(toon, "2026-04-03") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should retain the exact timeout in both errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseSchedulerDrainTimeout("1.5s")
+		assertErrorContains(t, err, "--timeout must use whole seconds: 1.5s")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "use segundos inteiros em --timeout: 1.5s") {
+			t.Fatalf("human timeout = %q", got)
+		}
+	})
+}

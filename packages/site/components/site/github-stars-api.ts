@@ -1,16 +1,10 @@
-interface GithubRepositoryResponse {
-  stargazers_count?: unknown;
-}
+/** The trailing slash is the canonical path: without it the site answers with a redirect. */
+const STARS_PATH = "/api/github-stars/";
 
-export async function loadGithubStars(
-  username: string,
-  repo: string,
-  signal: AbortSignal
-): Promise<number | null> {
-  const response = await fetch(`https://api.github.com/repos/${username}/${repo}`, { signal });
-  if (!response.ok) {
-    throw new Error(`GitHub repository request failed with status ${response.status}`);
-  }
-  const data = (await response.json()) as GithubRepositoryResponse;
-  return typeof data.stargazers_count === "number" ? data.stargazers_count : null;
+/** The star count that the site reads from GitHub, or `null` when it has none. */
+export async function loadGithubStars(): Promise<number | null> {
+  const response = await fetch(STARS_PATH);
+  if (!response.ok) throw new Error(`Star count request failed with status ${response.status}`);
+  const { stars } = (await response.json()) as { stars?: unknown };
+  return typeof stars === "number" ? stars : null;
 }

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -71,7 +70,7 @@ func newLayoutPreviewCommand(deps commandDeps) *cobra.Command {
 				return newWindowManagerCLIValidationError(
 					windowManagerCLIValidationUnsupported,
 					"command",
-					fmt.Errorf("cli: unsupported --command %q", commandID),
+					cliErrorf("cli: unsupported --command %q", commandID),
 				)
 			}
 			if windowManagerCommandRequiresClient(id) {
@@ -234,7 +233,7 @@ func runLayoutWatchCommand(
 		return err
 	}
 	if format != OutputHuman && format != OutputJSONL {
-		return errors.New("cli: layout watch supports human or jsonl output")
+		return cliErrorf("cli: layout watch supports human or jsonl output")
 	}
 	afterRevision, err := optionalWindowManagerRevision(cmd, "after-revision", after)
 	if err != nil {
@@ -264,7 +263,7 @@ func windowManagerStreamHandlers(cmd *cobra.Command, format OutputFormat) Window
 			}
 			_, err := fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"event\trevision=%d\tcommand=%s\n",
+				format.label("event\trevision=%d\tcommand=%s\n"),
 				frame.Revision,
 				frame.Event.CommandID,
 			)
@@ -287,10 +286,10 @@ func writeWindowManagerSnapshotFrame(
 	if frame.Client != nil {
 		_, err := fmt.Fprintf(
 			cmd.OutOrStdout(),
-			"snapshot\trevision=%d\tdesktops=%d\twindows=%d\tclient=%s\tpresentation_revision=%d\n",
+			format.label("snapshot\trevision=%d\tdesktops=%s\twindows=%s\tclient=%s\tpresentation_revision=%d\n"),
 			frame.Revision,
-			len(frame.Snapshot.Desktops),
-			len(frame.Snapshot.Windows),
+			format.count(len(frame.Snapshot.Desktops)),
+			format.count(len(frame.Snapshot.Windows)),
 			frame.Client.ClientID,
 			frame.Client.PresentationRevision,
 		)
@@ -298,10 +297,10 @@ func writeWindowManagerSnapshotFrame(
 	}
 	_, err := fmt.Fprintf(
 		cmd.OutOrStdout(),
-		"snapshot\trevision=%d\tdesktops=%d\twindows=%d\n",
+		format.label("snapshot\trevision=%d\tdesktops=%s\twindows=%s\n"),
 		frame.Revision,
-		len(frame.Snapshot.Desktops),
-		len(frame.Snapshot.Windows),
+		format.count(len(frame.Snapshot.Desktops)),
+		format.count(len(frame.Snapshot.Windows)),
 	)
 	return err
 }
@@ -320,7 +319,7 @@ func writeWindowManagerClientFrame(
 	}
 	_, err := fmt.Fprintf(
 		cmd.OutOrStdout(),
-		"client\trevision=%d\tpresentation_revision=%d\tactive_desktop=%s\tfocused_window=%s\n",
+		format.label("client\trevision=%d\tpresentation_revision=%d\tactive_desktop=%s\tfocused_window=%s\n"),
 		frame.Revision,
 		frame.Client.PresentationRevision,
 		frame.Client.ActiveDesktopID,

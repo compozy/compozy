@@ -13,6 +13,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
@@ -600,8 +601,7 @@ func newTestRouter(t *testing.T, handlers *Handlers) *gin.Engine {
 
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	engine.Use(gin.Recovery())
-	engine.Use(requestLoggingMiddleware(discardLogger()))
+	engine.Use(requestLoggingMiddleware(discardLogger(), engine), ginutil.Recovery(discardLogger()))
 	boundHost := "127.0.0.1"
 	if handlers != nil && handlers.boundHost != "" {
 		boundHost = handlers.boundHost
@@ -648,7 +648,7 @@ func newSession(id string) *session.Session {
 
 func performRequest(t *testing.T, engine http.Handler, method, path string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
-	return testutil.PerformRequest(t, engine, method, path, body)
+	return performRequestWithHeaders(t, engine, method, path, body, nil)
 }
 
 func performRequestWithHeaders(
@@ -659,6 +659,9 @@ func performRequestWithHeaders(
 	headers map[string]string,
 ) *httptest.ResponseRecorder {
 	t.Helper()
+	if strings.HasPrefix(path, "/") {
+		path = "http://127.0.0.1" + path
+	}
 	return testutil.PerformRequestWithHeaders(t, engine, method, path, body, headers)
 }
 

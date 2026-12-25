@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
@@ -9,11 +11,15 @@ import {
   Textarea,
 } from "@compozy/ui";
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
+import { use } from "react";
 
+import { PanelDraftPlaceContext } from "../../contexts/panel-drafts-context";
+import { composerDraftKey } from "../../stores/panel-drafts-store";
 import type { PanelBlock } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelActionNote } from "./panel-action-button";
 import { usePanelComposer } from "../../hooks/use-panel-composer";
+import { usePanelDrafts } from "../../hooks/use-panel-draft";
 
 function MentionMenu({
   mentions,
@@ -24,13 +30,15 @@ function MentionMenu({
   disabled: boolean;
   onPick: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   if (mentions.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label="Insert mention"
+            aria-label={m.panels_insert_mention({}, { locale })}
             disabled={disabled}
             size="icon-sm"
             type="button"
@@ -61,9 +69,15 @@ function MentionSuggestions({
   suggestions: readonly string[];
   onPick: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   if (suggestions.length === 0) return null;
   return (
-    <div aria-label="Mention suggestions" className="flex flex-wrap gap-1" role="group">
+    <div
+      aria-label={m.panels_mention_suggestions({}, { locale })}
+      className="flex flex-wrap gap-1"
+      role="group"
+    >
       {suggestions.map(name => (
         <Button key={name} onClick={() => onPick(name)} size="xs" type="button" variant="quiet">
           <span aria-hidden="true">
@@ -81,9 +95,17 @@ function MentionSuggestions({
  * Enter sends; Shift+Enter adds a line. The text stays until the action succeeds.
  */
 export function ComposerBlock({ block }: { block: PanelBlock }) {
-  const composer = usePanelComposer(block);
+  const locale = useLocale();
+
+  const drafts = usePanelDrafts();
+  const place = use(PanelDraftPlaceContext);
+  const composer = usePanelComposer(block, {
+    drafts,
+    key: composerDraftKey(place, block.id, block.submit?.action.id),
+    start: block.text ?? "",
+  });
   const { disabled, sending } = composer;
-  const placeholder = block.placeholder ?? "Write a message";
+  const placeholder = block.placeholder ?? m.panels_write_a_message({}, { locale });
   return (
     <div className="flex min-w-0 flex-col gap-1 wrap-anywhere" data-slot="panel-composer-block">
       <div
@@ -109,7 +131,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
         />
         <Button
           aria-busy={sending || undefined}
-          aria-label="Send"
+          aria-label={m.panels_send({}, { locale })}
           disabled={disabled || sending || !composer.canSend}
           onClick={() => void composer.send()}
           size="icon-sm"

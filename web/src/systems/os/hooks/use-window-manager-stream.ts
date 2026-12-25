@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -15,7 +18,8 @@ import {
 import { parseWindowManagerStreamFrame } from "../lib/window-manager-stream-schema";
 import {
   browserWindowManagerSocket,
-  type WindowManagerSocket,
+  refreshWindowManagerContext,
+  type BoundWindowManagerSocket,
   type WindowManagerSocketFactory,
 } from "../lib/window-manager-stream-socket";
 import { reconcileWindowManagerSnapshot, windowManagerKeys } from "../lib/window-manager-query";
@@ -85,6 +89,8 @@ export function useWindowManagerStream({
   onClientInvalidated,
   onError,
 }: UseWindowManagerStreamOptions): void {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const lifecycleStore = useStore(windowManagerStreamLogic, {
     topologyRevision: afterRevision,
@@ -100,18 +106,14 @@ export function useWindowManagerStream({
   const executeClientCommand = useEffectEvent(
     onClientCommand ??
       (command => {
-        throw new Error(`Unsupported client operation: ${command.op}`);
+        throw new Error(
+          m.shell_commands_unsupported_client_operation({ op: command.op }, { locale })
+        );
       })
   );
   const publishClientInvalidated = useEffectEvent(onClientInvalidated);
   const publishError = useEffectEvent(onError);
-  const boundSocketRef = useRef<{
-    bindingKey: string;
-    ready: boolean;
-    socket: WindowManagerSocket;
-    /** Reports a client-side stream failure and reconnects for a fresh fence snapshot. */
-    recover: (cause: Error) => void;
-  } | null>(null);
+  const boundSocketRef = useRef<BoundWindowManagerSocket | null>(null);
   // Consecutive client-side stream failures, kept across sockets so a frame that
   // fails on every reconnect backs off instead of spinning; a snapshot resets it.
   const recoveryAttemptRef = useRef(0);
@@ -134,23 +136,7 @@ export function useWindowManagerStream({
     }
     contextRefreshTimerRef.current = setTimeout(() => {
       contextRefreshTimerRef.current = null;
-      const bound = boundSocketRef.current;
-      if (
-        bound === null ||
-        !bound.ready ||
-        bindingKey === null ||
-        bound.bindingKey !== bindingKey ||
-        clientContextFrame === null
-      ) {
-        return;
-      }
-      try {
-        bound.socket.send(clientContextFrame);
-      } catch (cause) {
-        bound.recover(
-          cause instanceof Error ? cause : new Error("Unable to refresh the client context.")
-        );
-      }
+      refreshWindowManagerContext(boundSocketRef.current, bindingKey, clientContextFrame);
     }, 75);
   });
 
@@ -291,7 +277,11 @@ export function useWindowManagerStream({
         .catch(cause => {
           if (request.controller.signal.aborted) return;
           recoverStream(
-            cause instanceof Error ? cause : new Error("Unable to re-read the window layout.")
+            cause instanceof Error
+              ? cause
+              : new Error(
+                  m.shell_commands_unable_to_re_read_the_window_layout({}, { locale: getLocale() })
+                )
           );
         })
         .finally(() => {
@@ -312,13 +302,17 @@ export function useWindowManagerStream({
       lifecycleStore.trigger.presentationObserved({ revision: client.presentationRevision });
     };
 
-    const eventRefresh = createWindowManagerEventRefresh(binding, {
-      current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
-      read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
-      apply: applySnapshot,
-      onError: cause => publishError(cause),
-      recover: cause => recoverStream(cause),
-    });
+    const eventRefresh = createWindowManagerEventRefresh(
+      binding,
+      {
+        current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
+        read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
+        apply: applySnapshot,
+        onError: cause => publishError(cause),
+        recover: cause => recoverStream(cause),
+      },
+      getLocale()
+    );
 
     const recoverMissingClient = () => {
       if (clientRecoveryRequested) return;
@@ -393,7 +387,12 @@ export function useWindowManagerStream({
               recoverStream(
                 sendCause instanceof Error
                   ? sendCause
-                  : new Error("Unable to return the client operation result.")
+                  : new Error(
+                      m.shell_commands_unable_to_return_the_client_operation_result(
+                        {},
+                        { locale: getLocale() }
+                      )
+                    )
               );
             }
           };
@@ -401,7 +400,8 @@ export function useWindowManagerStream({
             frame.command,
             executeClientCommand,
             sendFrame,
-            () => !stopped
+            () => !stopped,
+            getLocale()
           );
           return;
         }
@@ -444,7 +444,11 @@ export function useWindowManagerStream({
         } else eventRefresh.receive(frame.event);
       } catch (cause) {
         recoverStream(
-          cause instanceof Error ? cause : new Error("The window-manager stream was invalid.")
+          cause instanceof Error
+            ? cause
+            : new Error(
+                m.shell_commands_the_window_manager_stream_was_invalid({}, { locale: getLocale() })
+              )
         );
       }
     };

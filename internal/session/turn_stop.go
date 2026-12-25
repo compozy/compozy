@@ -20,6 +20,7 @@ type TurnCancelOutcome struct {
 }
 
 type turnStopRun struct {
+	checkpoint *turnCheckpoint
 	session    *Session
 	process    *AgentProcess
 	turnID     string
@@ -131,7 +132,8 @@ func (s *Session) claimTurnStopLocked(expected string) (*turnStopRun, bool, erro
 		return nil, false, ErrActiveTurnMismatch
 	}
 	run := &turnStopRun{
-		session: s, process: s.process, turnID: s.currentTurnID,
+		checkpoint: s.currentCheckpoint,
+		session:    s, process: s.process, turnID: s.currentTurnID,
 		promptDone: s.currentPromptDone, cancel: s.currentPromptCancel,
 		setup: s.promptSetupCount > 0, recovering: s.RuntimeRecovery != nil, done: make(chan struct{}),
 	}
@@ -166,8 +168,13 @@ func (m *Manager) executeTurnStop(ctx context.Context, run *turnStopRun, cause S
 	if result.Verified && result.processExited {
 		err = errors.Join(err, m.rebindCanceledTurn(run))
 	}
+	if result.Verified && run.checkpoint != nil && run.checkpoint.turnID == run.turnID {
+		m.settleTurnCheckpoint(run.checkpoint)
+	}
+	receiptLost := false
 	if err == nil && result.Verified {
 		err = m.recordTurnQuiesced(ctx, run, cause)
+		receiptLost = err != nil
 	}
 	if err != nil {
 		run.session.setStopCause(cause)
@@ -192,6 +199,22 @@ func (m *Manager) executeTurnStop(ctx context.Context, run *turnStopRun, cause S
 	run.session.mu.Unlock()
 	if err == nil {
 		m.startNextQueuedInputPrompt(run.session.ID)
+	}
+	if receiptLost {
+		m.stopAfterLostTurnReceipt(ctx, run, cause)
+	}
+}
+
+// stopAfterLostTurnReceipt gives the session to a stop run. The turn ended without a durable receipt, so
+// the session refuses new work, and supervision skips a stopping session. Only a stop run can end that state.
+func (m *Manager) stopAfterLostTurnReceipt(ctx context.Context, run *turnStopRun, cause StopCause) {
+	if active, ok := m.Get(run.session.ID); !ok || active != run.session {
+		return
+	}
+	if _, err := m.requestSessionStop(ctx, run.session.ID, cause, "turn completion could not be recorded"); err != nil {
+		m.sessionLogger(run.session).ErrorContext(
+			ctx, "session: stop after a lost turn receipt failed", "turn_id", run.turnID, "error", err,
+		)
 	}
 }
 

@@ -49,7 +49,7 @@ type Store interface {
 	GetTriggerEnabledOverlay(ctx context.Context, triggerID string) (TriggerEnabledOverlay, error)
 	ListTriggerEnabledOverlays(ctx context.Context) ([]TriggerEnabledOverlay, error)
 	DeleteTriggerEnabledOverlay(ctx context.Context, triggerID string) error
-	CreateSuggestion(ctx context.Context, suggestion Suggestion, pendingCap int) (Suggestion, error)
+	CreateSuggestion(ctx context.Context, suggestion *Suggestion, pendingCap int) (Suggestion, error)
 	GetSuggestion(ctx context.Context, profileID string, workspaceID string, id string) (Suggestion, error)
 	ListSuggestions(
 		ctx context.Context,
@@ -72,5 +72,5 @@ type Store interface {
 		id string,
 		resolvedAt time.Time,
 	) error
-	RecordSuggestionTransition(ctx context.Context, suggestion Suggestion, jobID string) error
+	RecordSuggestionTransition(ctx context.Context, suggestion *Suggestion, jobID string) error
 }

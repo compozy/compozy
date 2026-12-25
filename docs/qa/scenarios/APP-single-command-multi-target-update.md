@@ -22,3 +22,12 @@ mock GitHub release/channel fixture with running-app, closed-app, headless, and 
 2026-10-21 targeted implementation verification: [update-flow report](../reports/2026-10-21-desktop-update-flow.md). The current full scenario is flagged
 `untested`; native fixture and owning-suite results do not replace published-release or
 cross-platform acceptance. Prior dated reports retain their historical evidence.
+
+QA impact 2026-12-24: the archive download limits silence instead of size. Walk these checks on a standalone runtime:
+
+1. Serve the release fixture at a speed that needs more than 30 seconds for the archive. Run `compozy update`.
+   The update completes, and the recorded download percentage grows during the transfer.
+2. Count the archive requests of that update. The server receives one.
+3. Drop the connection in the middle of the archive. The next request has a `Range` header, and the update completes.
+4. Stop the server output without a disconnect. The update fails about 30 seconds later, and the error gives the
+   received bytes, the expected bytes and the elapsed time.

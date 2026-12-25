@@ -1,5 +1,7 @@
 "use client";
 
+import * as messages from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import { AnimatePresence, m, useReducedMotionConfig, type Variants } from "motion/react";
@@ -8,7 +10,7 @@ import * as React from "react";
 import { XIcon } from "../icons";
 import { defaultDialogInitialFocus } from "../lib/dialog-initial-focus";
 import { DIALOG_CLOSE_BUTTON_CLASS } from "../lib/dialog-shell";
-import { MOTION_DURATION_SLOW, MOTION_EASE_IN_OUT, MOTION_EASE_OUT } from "../lib/motion";
+import { MOTION_DURATION_SLOW, MOTION_EASE_OUT } from "../lib/motion";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import {
@@ -140,6 +142,7 @@ function SheetContent({
   ref,
   ...props
 }: SheetContentProps) {
+  const locale = useLocale();
   const { actionsRef, open } = useSheetMotion();
   const reduced = useReducedMotionConfig();
   const popupRef = React.useRef<HTMLDivElement | null>(null);
@@ -168,7 +171,7 @@ function SheetContent({
                 exit="hidden"
                 transition={{
                   duration: reduced ? 0 : MOTION_DURATION_SLOW,
-                  ease: MOTION_EASE_IN_OUT,
+                  ease: MOTION_EASE_OUT,
                 }}
               />
             }
@@ -193,7 +196,7 @@ function SheetContent({
                 }
               >
                 <XIcon />
-                <span className="sr-only">Close</span>
+                <span className="sr-only">{messages.ui_close({}, { locale })}</span>
               </SheetPrimitive.Close>
             ) : null}
           </SheetPrimitive.Popup>

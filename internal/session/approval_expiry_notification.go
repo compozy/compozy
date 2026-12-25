@@ -13,6 +13,9 @@ func (m *Manager) notifyApprovalExpiry(ctx context.Context, current *Session, ev
 		return
 	}
 	info := current.Info()
+	if !m.shouldPublishOperatorAttentionEvent(ctx, info) {
+		return
+	}
 	_, err := m.publishOperatorNotification(ctx, NotifyRequest{
 		Kind: "approval_expired", Action: event.Action, Resource: event.Resource,
 		SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,

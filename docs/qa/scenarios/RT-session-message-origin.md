@@ -54,7 +54,9 @@ the trailing QA pair. Do not infer a real-provider pass from fixture evidence.
 6. Replace an agent-authored queue entry: 409 `input_agent_authored` and unchanged text. Promote it
    to steer successfully (step 13). Cancel the same entry successfully. Reply-watch effects are owned by the reply scenario.
 7. Send to A from A: `invalid_request`, no admission. Build a chain to hop 8, including steers during
-   a turn: the next send returns `message_hop_limit`. An operator turn starts at hop 0 again.
+   a turn: the next send returns `message_hop_limit`. Operator input — either a new prompt or an
+   operator steer injected into the active turn — resets the hop budget to 0 for messages sent
+   afterwards.
 8. Upgrade a database containing v4 receipts and queue rows. Values survive and `origin_json` starts
    NULL. Replaying the original request returns the original result without fabricated attribution.
 
@@ -161,7 +163,17 @@ while terminal monitors fire. With injection support, every reply and only the c
 attention revision reaches the live turn. Otherwise they dispatch at the next boundary.
 A waiting operator input retains precedence. Add a covering session monitor and confirm
 its child's queued attention wake is discarded. Inspect `session.input_queue.synthetic_age`
-for `oldest_queued_synthetic_age_ms` and the session correlation fields.
+for `oldest_queued_synthetic_age_ms` and the session correlation fields. The record is INFO from an age
+of 60 s and DEBUG before that.
 
 Verification: covered by the owning session queue/promotion and spawn-wake regressions;
 execution is pending CI. Local tests and scenario labs are prohibited for this dispatch.
+
+## Preserve two messages from the same sender
+
+1. Keep B busy on a provider that cannot inject guidance.
+2. Send two watched messages from A to B. Omit `mode` and `supersede`.
+3. Verify both inputs survive. End the active turn and check the consuming turn for both message IDs.
+4. Repeat with a provider that rejects a pending injection after the second message arrives.
+5. Verify each message appears once. Repeat with `supersede: true` on the second message.
+6. Verify A receives a replacement reason for the first message. Other senders retain their messages.

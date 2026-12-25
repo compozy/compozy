@@ -179,3 +179,29 @@ func TestCommandDepsApplyResolvedRequestTimeout(t *testing.T) {
 		}
 	})
 }
+
+func TestClientTimeoutLanguage(t *testing.T) {
+	t.Run("Should retain the environment key and format the rejected duration", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := resolveClientRequestTimeout(func(string) string { return "1.5s" }, nil)
+		assertErrorContains(t, err, "cli: COMPOZY_CLIENT_TIMEOUT must be between 5s and 30m0s, got 1.5s")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "COMPOZY_CLIENT_TIMEOUT deve ficar entre 5s e 30m0s. Valor recebido: 1,5s") {
+			t.Fatalf("environment timeout = %q", got)
+		}
+	})
+
+	t.Run("Should keep the config error and setting name through validation", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		rejected := &compozyconfig.ClientRequestTimeoutError{Value: time.Second}
+		_, err := resolveClientRequestTimeout(nil, func() (compozyconfig.Config, error) {
+			return compozyconfig.Config{}, fmt.Errorf("validate config: %w", rejected)
+		})
+		assertErrorContains(t, err, "validate config: client.request_timeout must be between")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, rejected) ||
+			!strings.Contains(got, "falha ao validar a configuração: client.request_timeout deve ficar entre") {
+			t.Fatalf("config timeout = %q", got)
+		}
+	})
+}

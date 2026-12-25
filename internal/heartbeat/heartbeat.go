@@ -96,6 +96,8 @@ type Frontmatter struct {
 
 // FrontmatterPreferences captures authored preference hints before config bounds.
 type FrontmatterPreferences struct {
+	ActiveDays   []Weekday    `json:"active_days,omitempty"`
+	Timezone     string       `json:"timezone,omitempty"`
 	MinInterval  string       `json:"min_interval,omitempty"`
 	ActiveHours  []TimeWindow `json:"active_hours,omitempty"`
 	QuietWindows []TimeWindow `json:"quiet_windows,omitempty"`
@@ -103,6 +105,8 @@ type FrontmatterPreferences struct {
 
 // Preferences captures config-bound resolved wake-policy hints.
 type Preferences struct {
+	ActiveDays   []Weekday         `json:"active_days,omitempty"`
+	Timezone     string            `json:"timezone,omitempty"`
 	MinInterval  time.Duration     `json:"min_interval"`
 	ActiveHours  []TimeWindow      `json:"active_hours,omitempty"`
 	QuietWindows []TimeWindow      `json:"quiet_windows,omitempty"`
@@ -119,9 +123,10 @@ type ContextProjection struct {
 
 // TimeWindow is one local wall-clock active or quiet window.
 type TimeWindow struct {
-	Timezone string `json:"timezone"`
-	Start    string `json:"start"`
-	End      string `json:"end"`
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
 }
 
 // ConfigSubset is the canonical config authority subset included in digests.
@@ -408,34 +413,16 @@ func ConfigProvenanceFor(cfg compozyconfig.HeartbeatConfig) (ConfigProvenance, e
 
 // AllowsAt evaluates active-hours allow windows minus quiet-window deny windows.
 func (p Preferences) AllowsAt(now time.Time) (bool, error) {
-	activeAllowed := len(p.ActiveHours) == 0
-	for _, window := range p.ActiveHours {
-		contains, err := window.Contains(now)
-		if err != nil {
-			return false, err
-		}
-		if contains {
-			activeAllowed = true
-			break
-		}
-	}
-	if !activeAllowed {
-		return false, nil
-	}
-	for _, window := range p.QuietWindows {
-		contains, err := window.Contains(now)
-		if err != nil {
-			return false, err
-		}
-		if contains {
-			return false, nil
-		}
-	}
-	return true, nil
+	allowed, _, err := p.AllowsAtDetailed(now)
+	return allowed, err
 }
 
 // Contains reports whether now falls inside this local wall-clock window.
 func (w TimeWindow) Contains(now time.Time) (bool, error) {
+	return w.contains(now, nil, now)
+}
+
+func (w TimeWindow) contains(now time.Time, activeDays []Weekday, day time.Time) (bool, error) {
 	location, err := time.LoadLocation(strings.TrimSpace(w.Timezone))
 	if err != nil {
 		return false, fmt.Errorf("load heartbeat time window timezone %q: %w", w.Timezone, err)
@@ -452,6 +439,14 @@ func (w TimeWindow) Contains(now time.Time) (bool, error) {
 	current := local.Hour()*60 + local.Minute()
 	startMinutes := start.Hour()*60 + start.Minute()
 	endMinutes := end.Hour()*60 + end.Minute()
+	// Both weekday filters apply to the day the shift started, each in its own zone.
+	if endMinutes <= startMinutes && current < endMinutes {
+		local = local.AddDate(0, 0, -1)
+		day = day.AddDate(0, 0, -1)
+	}
+	if !matchesWeekday(w.Days, local) || !matchesWeekday(activeDays, day) {
+		return false, nil
+	}
 	if endMinutes <= startMinutes {
 		return current >= startMinutes || current < endMinutes, nil
 	}

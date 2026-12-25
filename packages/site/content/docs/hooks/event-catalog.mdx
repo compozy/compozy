@@ -147,7 +147,7 @@ tokens never appear in hook payloads.
 
 Saved declarations on retired `task.*` or `coordinator.*` events remain listed in
 `compozy hooks list` as `retired` and never fire; creating new hooks on retired events returns
-`hook_event_retired`. See [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+`hook_event_retired`. See [v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 ### Spawn
 
@@ -500,16 +500,28 @@ rejects delegation with `capability_denied`.
 | `window_manager.tab.unsplit`     | async only | `WindowManagerTabUnsplitPayload`     | `WindowManagerObservationPatch` | After a split tab goes back to one window, or closes.                                   |
 | `window_manager.tab.activated`   | async only | `WindowManagerTabActivatedPayload`   | `WindowManagerObservationPatch` | After a `window.tab.activate` command (or its alias `window.stack.set_active`) commits. |
 | `window_manager.stack.activated` | async only | `WindowManagerStackActivatedPayload` | `WindowManagerObservationPatch` | Deprecated: fires together with `window_manager.tab.activated`.                         |
-| `window_manager.stack.grouped`   | async only | `WindowManagerStackGroupedPayload`   | `WindowManagerObservationPatch` | Retired: loads until v0.8.0 and never fires.                                            |
-| `window_manager.stack.ungrouped` | async only | `WindowManagerStackUngroupedPayload` | `WindowManagerObservationPatch` | Retired: loads until v0.8.0 and never fires.                                            |
+| `window_manager.stack.grouped`   | async only | `WindowManagerStackGroupedPayload`   | `WindowManagerObservationPatch` | Retired: still loads and never fires.                                                   |
+| `window_manager.stack.ungrouped` | async only | `WindowManagerStackUngroupedPayload` | `WindowManagerObservationPatch` | Retired: still loads and never fires.                                                   |
 
-This family is observe-only and fires after the change commits. Every payload has `workspace_id`,
-`revision`, `command_id`, `actor` (`kind`, `id`), optional `origin`, and `changes` with the ids the
-command touched: `tab_ids`, `tab_split`, `tab_unsplit`, `desktop_ids`, `window_ids`, `node_ids`, and
-`client_ids`. `group_ids`, `stack_grouped`, and `stack_ungrouped` stay empty until v0.8.0 removes
-them. Pointer previews, navigation, focus changes and desktop switching emit no window-manager
-hooks. `compozy hooks list` warns about a hook bound to a retired or deprecated event; see
+This family is observe-only and fires after the change commits. Every payload has `profile_id` (the
+profile that owns the desktops), `workspace_id`, `revision`, `command_id`, `actor` (`kind`, `id`),
+optional `origin`, and `changes` with the ids the command touched: `tab_ids`, `tab_split`,
+`tab_unsplit`, `desktop_ids`, `window_ids`, `node_ids`, and `client_ids`. `group_ids`, `stack_grouped`,
+and `stack_ungrouped` stay empty until a later release removes them. Pointer previews, navigation,
+focus changes and desktop switching emit no window-manager hooks. `compozy hooks list` warns about a hook bound to a retired or deprecated event; see
 [Window management](/docs/workspaces/window-management#retired-in-v070).
+
+## Remote Push Events
+
+| Event                | Sync       | Payload             | Patch                        | Fires when                                                          |
+| -------------------- | ---------- | ------------------- | ---------------------------- | ------------------------------------------------------------------- |
+| `remote.push.sent`   | async only | `RemotePushPayload` | `RemotePushObservationPatch` | After Compozy Cloud stores the notification for at least one phone. |
+| `remote.push.failed` | async only | `RemotePushPayload` | `RemotePushObservationPatch` | After this computer stops the retries of a notification.            |
+
+This family is observe-only and has no matcher fields. The payload has `event`, `timestamp`,
+`event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state`, and an optional `reason`. It
+never holds the session title or the request text. See
+[Push notifications](/docs/computers/remote-host#push-notifications).
 
 ## Native tool result views
 

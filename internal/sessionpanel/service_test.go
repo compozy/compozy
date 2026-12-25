@@ -130,6 +130,65 @@ func TestPanelTreeValidation(t *testing.T) {
 			t.Fatalf("ApplyPanelPatch() = %#v, %v, want Waiting", patched, err)
 		}
 	})
+	t.Run("Should accept only a known presentation [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		if _, err := validateTree(&protocol.Panel{Presentation: "team"}, "swarm"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := validateTree(&protocol.Panel{Presentation: "board"}, "swarm")
+		if err == nil || !strings.Contains(err.Error(), "presentation") || !strings.Contains(err.Error(), "board") {
+			t.Fatalf("validateTree error = %v, want the path presentation", err)
+		}
+	})
+	t.Run("Should accept the smallest team tree of another producer [UT-061]", func(t *testing.T) {
+		t.Parallel()
+		wire, err := json.Marshal(smallestTeamTree())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tree protocol.Panel
+		if err := json.Unmarshal(wire, &tree); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := validateTree(&tree, "nightly"); err != nil {
+			t.Fatal(err)
+		}
+		var roles []string
+		walkPanel(&tree, func(block *protocol.PanelBlock) bool {
+			if block.Role != "" {
+				roles = append(roles, block.Role)
+				if !slices.Contains(legacyBlockTypes, block.Type) {
+					t.Errorf("role %q uses the block type %q, which an older host cannot draw", block.Role, block.Type)
+				}
+			}
+			return true
+		})
+		if want := []string{"tasks", "entries", "feed", "team"}; !slices.Equal(roles, want) {
+			t.Fatalf("roles = %v, want %v", roles, want)
+		}
+	})
+}
+
+// smallestTeamTree uses only the public builders, as an extension author does.
+func smallestTeamTree() contracts.Panel {
+	feed := panel.Feed("feed", contracts.PanelWindow{})
+	feed.Role = "feed"
+	tree := panel.New(
+		panel.Header(contracts.PanelBlock{
+			ID: "run-1", Title: "Nightly build",
+			State: &contracts.PanelState{Word: "Working", Tone: "info", Code: "open"},
+		}),
+		panel.Tabs(
+			panel.Tab("overview", "Overview", panel.Progress(contracts.PanelBlock{Role: "tasks", Total: 0})),
+			panel.Tab("activity", "Activity", panel.Timeline(contracts.PanelBlock{
+				ID: "entries", Role: "entries", Range: &contracts.PanelRange{From: 1, To: 2},
+			})),
+			panel.Tab("messages", "Conversation", feed),
+			panel.Tab("members", "Team", panel.List(contracts.PanelBlock{ID: "team", Role: "team"})),
+		),
+	)
+	tree.Presentation = contracts.PanelPresentationTeam
+	return tree
 }
 
 func sdkPanelTree(word string) contracts.Panel {
@@ -216,6 +275,7 @@ func TestPanelProjection(t *testing.T) {
 		if _, err := service.List(t.Context(), foreign); panelErrorCode(err) != "session_not_found" {
 			t.Fatalf("foreign profile List() error = %v", err)
 		}
+		enabled := items
 		items = nil
 		result, err = service.List(t.Context(), scope)
 		if err != nil || len(result.Panels) != 0 {
@@ -225,6 +285,12 @@ func TestPanelProjection(t *testing.T) {
 		result, err = service.List(t.Context(), scope)
 		if err != nil || result.Panels == nil || len(result.Panels) != 0 {
 			t.Fatalf("unannotated List() = %+v, %v", result, err)
+		}
+		items = enabled
+		info.Annotation = &store.SessionAnnotation{Namespace: "swarm", Key: "next", Kind: "lead"}
+		result, err = service.List(t.Context(), scope)
+		if err != nil || len(result.Panels) != 3 || result.Panels[0].Badge != nil {
+			t.Fatalf("a new annotation has the badge of the removed one: %+v, %v", result, err)
 		}
 	})
 
@@ -288,6 +354,69 @@ func TestPanelProjection(t *testing.T) {
 			"Read the report\n2 sessions are unavailable.\n#12 and #34"
 		if result.Text != expected {
 			t.Fatalf("Read() text = %q, want %q", result.Text, expected)
+		}
+	})
+
+	t.Run("Should print each continuation of a part once", func(t *testing.T) {
+		t.Parallel()
+		page := protocol.PanelBlock{Type: "timeline", ID: "entries", Part: "activity:sw_1", Next: "10"}
+		nested := protocol.PanelBlock{Type: "text", Text: "Schema", Part: "text:sw_1:message:41", Truncated: true}
+		cases := []struct {
+			name string
+			part protocol.PanelPart
+			want []string
+		}{
+			{"the block has the same page as the part",
+				protocol.PanelPart{Ref: page.Part, Next: page.Next, Blocks: []protocol.PanelBlock{page, nested}},
+				[]string{"--part 'activity:sw_1' --cursor '10'", "--part 'text:sw_1:message:41'"}},
+			{"only the part has a next page",
+				protocol.PanelPart{Ref: "notes:sw_1:1:90", Next: "41", Blocks: []protocol.PanelBlock{nested}},
+				[]string{"--part 'text:sw_1:message:41'", "--part 'notes:sw_1:1:90' --cursor '41'"}},
+			{"the block and the part have different pages",
+				protocol.PanelPart{Ref: page.Part, Next: "20", Blocks: []protocol.PanelBlock{page}},
+				[]string{"--part 'activity:sw_1' --cursor '10'", "--part 'activity:sw_1' --cursor '20'"}},
+		}
+		for i := range cases {
+			tc := &cases[i]
+			var got []string
+			for text := range strings.Lines(renderText(&protocol.Panel{Part: &tc.part})) {
+				if command, ok := strings.CutPrefix(strings.TrimSpace(text), "More: "); ok {
+					got = append(got, command)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s: continuations = %q, want %q", tc.name, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("Should print the command of each pair of a graph once", func(t *testing.T) {
+		t.Parallel()
+		text := renderText(&protocol.Panel{Blocks: []protocol.PanelBlock{
+			{
+				Type: "graph",
+				ID:   "pairs",
+				Part: "pairs:sw_1",
+				Next: "9:2",
+				Nodes: []protocol.PanelNode{
+					{ID: "lead", Title: "Lead"},
+					{ID: "api", Title: "api"},
+					{ID: "web", Title: "web"},
+				},
+				Edges: []protocol.PanelEdge{
+					{From: "api", To: "lead", Weight: 1, Part: "talk:sw_1:api:lead"},
+					{From: "lead", To: "api", Weight: 2, Part: "talk:sw_1:api:lead"},
+					{From: "web", To: "lead", Weight: 1, Part: "talk:sw_1:lead:web"},
+					{From: "web", To: "api", Weight: 1},
+				},
+			},
+		}})
+		want := "Lead\napi\nweb\n" +
+			"api – Lead\nMore: --part 'talk:sw_1:api:lead'\n" +
+			"web – Lead\nMore: --part 'talk:sw_1:lead:web'\n" +
+			"More: --part 'pairs:sw_1' --cursor '9:2'"
+		if text != want {
+			t.Fatalf("graph text = %q, want %q", text, want)
 		}
 	})
 }

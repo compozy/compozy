@@ -21,6 +21,8 @@ export type ProviderLastAction =
   | { kind: "saved"; name: string; result: SettingsMutationResult }
   | { hadFallback: boolean; kind: "deleted"; name: string; result: SettingsMutationResult };
 
+type ProviderSaveError = string | { kind: "saveFailed" };
+
 export type ProviderInspectorFlow = {
   deleteTarget: SettingsProviderEntry | null;
   draftRevision: number;
@@ -29,7 +31,7 @@ export type ProviderInspectorFlow = {
   nextAttempt: number;
   pendingDeleteAttempt: number | null;
   pendingSave: { attempt: number; revision: number } | null;
-  saveError: string | null;
+  saveError: ProviderSaveError | null;
 };
 
 /** Per-page provider CRUD workflow with event-scoped mutation executors. */
@@ -72,12 +74,14 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
       if (!context.deleteTarget || context.pendingDeleteAttempt !== null) return;
       const attempt = context.nextAttempt + 1;
       const name = context.deleteTarget.name;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.deleteSucceeded({ attempt, result: await event.execute(name) });
-        } catch {
-          trigger.deleteFailed({ attempt });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.deleteSucceeded({ attempt, result: await event.execute(name) });
+          } catch {
+            trigger.deleteFailed({ attempt });
+          }
+        })();
       });
       return { ...context, nextAttempt: attempt, pendingDeleteAttempt: attempt };
     },
@@ -162,17 +166,19 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
       }
       const attempt = context.nextAttempt + 1;
       const revision = context.draftRevision;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          trigger.saveSucceeded({
-            attempt,
-            name: event.name,
-            revision,
-            result: await event.execute(),
-          });
-        } catch (error) {
-          trigger.saveFailed({ attempt, error: saveErrorMessage(error), revision });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            trigger.saveSucceeded({
+              attempt,
+              name: event.name,
+              revision,
+              result: await event.execute(),
+            });
+          } catch (error) {
+            trigger.saveFailed({ attempt, error: providerSaveError(error), revision });
+          }
+        })();
       });
       return {
         ...context,
@@ -181,7 +187,10 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
         saveError: null,
       };
     },
-    saveFailed: (context, event: { attempt: number; error: string; revision: number }) => {
+    saveFailed: (
+      context,
+      event: { attempt: number; error: ProviderSaveError; revision: number }
+    ) => {
       if (
         context.pendingSave?.attempt !== event.attempt ||
         context.pendingSave.revision !== event.revision
@@ -232,8 +241,8 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
   },
 });
 
-function saveErrorMessage(error: unknown): string {
+function providerSaveError(error: unknown): ProviderSaveError {
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : "Failed to save provider.";
+    : { kind: "saveFailed" };
 }

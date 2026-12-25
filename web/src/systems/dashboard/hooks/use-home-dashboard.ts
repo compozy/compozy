@@ -1,10 +1,12 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { ConnectionStatus } from "@compozy/ui";
 
 import type { AttentionNotificationScope } from "@/systems/notifications";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import { useDaemonConnectionStatus } from "@/systems/status";
-import { DESTINATION_COPY, useActiveWorkspace } from "@/systems/workspace";
+import { destinationCopy, useActiveWorkspace } from "@/systems/workspace";
 
 import { hasNoRecordedWork } from "../lib/home-overview-empty";
 import { homeScopeForActiveWorkspace, type HomeScope } from "../lib/home-scope";
@@ -44,6 +46,8 @@ export interface HomeDashboardModel {
   overviewErrorMessage: string | null;
   /** The overview and live sources report no work at all — the first-run read. */
   hasNoWork: boolean;
+  /** A read beside the overview reports work: Home is not a first run, whatever the overview says. */
+  hasSeenWork: boolean;
   needsYou: HomeNeedsYouModel;
   outcomes: HomeOutcomesModel;
   outcomesStatus: HomeSurfaceStatus;
@@ -134,13 +138,32 @@ function computeHasNoWork(
   );
 }
 
+function computeHasSeenWork(
+  workingNow: HomeWorkingNowModel,
+  needsYou: HomeNeedsYouModel,
+  outcomes: HomeOutcomesModel,
+  finishedToday: HomeFinishedTodayModel,
+  agents: HomeAgentsModel
+): boolean {
+  return (
+    workingNow.total > 0 ||
+    needsYou.total > 0 ||
+    outcomes.hasData ||
+    finishedToday.sessions > 0 ||
+    finishedToday.loopSteps > 0 ||
+    finishedToday.failed > 0 ||
+    agents.rows.some(row => row.sessions > 0)
+  );
+}
+
 function resolveActiveWorkspaceName(
   scope: HomeScope,
-  activeWorkspaceName: string | undefined
+  activeWorkspaceName: string | undefined,
+  locale: Locale
 ): string | null {
   if (scope.dataScope.kind === "project") return activeWorkspaceName ?? null;
-  if (scope.dataScope.kind === "user") return DESTINATION_COPY.user;
-  return DESTINATION_COPY.allProjects;
+  if (scope.dataScope.kind === "user") return destinationCopy(locale).user;
+  return destinationCopy(locale).allProjects;
 }
 
 function setUsageWindowPref(nextWindow: HomeUsageWindow): void {
@@ -167,6 +190,7 @@ const UNSETTLED_HOME_SCOPE: HomeScope = {
 export function useHomeDashboard({
   liveEnabled = true,
 }: UseHomeDashboardOptions = {}): HomeDashboardModel {
+  const locale = useLocale();
   const connectionStatus = useDaemonConnectionStatus();
   const { activeWorkspace, dataScope, registeredWorkspaces } = useActiveWorkspace();
   const usageWindow = useHomeUsageWindow();
@@ -235,6 +259,13 @@ export function useHomeDashboard({
     summaries.outcomes,
     summaries.finishedToday
   );
+  const hasSeenWork = computeHasSeenWork(
+    workingNow,
+    needsYou,
+    summaries.outcomes,
+    summaries.finishedToday,
+    agents
+  );
 
   return {
     scope,
@@ -248,6 +279,7 @@ export function useHomeDashboard({
     overviewStatus: overviewPresentation.status,
     overviewErrorMessage: overviewPresentation.errorMessage,
     hasNoWork,
+    hasSeenWork,
     needsYou,
     outcomes: summaries.outcomes,
     outcomesStatus: summaries.outcomesStatus,
@@ -256,7 +288,7 @@ export function useHomeDashboard({
     activity: activityQuery.data,
     activityStatus: activityPresentation.status,
     activityErrorMessage: activityPresentation.errorMessage,
-    activeWorkspaceName: resolveActiveWorkspaceName(scope, activeWorkspace?.name),
+    activeWorkspaceName: resolveActiveWorkspaceName(scope, activeWorkspace?.name, locale),
     workingNow,
     agents,
     system: systemState.system,

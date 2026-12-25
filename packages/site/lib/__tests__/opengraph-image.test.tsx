@@ -96,6 +96,18 @@ describe("Landing OpenGraph image (root)", () => {
     expect((response.init as { fonts: unknown[] }).fonts.length).toBeGreaterThan(0);
   });
 
+  it("renders the Portuguese footer in the localized landing image", async () => {
+    const { GET } = await import("@/app/[locale]/opengraph-image/route");
+    const response = asMockImageResponse(
+      await GET(new Request("https://compozy.com/pt-BR/opengraph-image"), {
+        params: Promise.resolve({ locale: "pt-BR" }),
+      })
+    );
+    expect(textContent(response.element)).toContain(
+      "SISTEMA OPERACIONAL PARA AGENTES DE IA compozy.com MANTENHA SEUS AGENTES EM EXECUÇÃO"
+    );
+  });
+
   it("renders the locked hero pair and footer rail with the ink palette", async () => {
     const { default: Image } = await import("@/app/opengraph-image");
     const response = asMockImageResponse(await Image());
@@ -136,6 +148,22 @@ describe("Landing OpenGraph image (root)", () => {
 });
 
 describe("Docs OpenGraph template", () => {
+  it("renders the Portuguese eyebrow and chip with the supplied technical path", async () => {
+    const { renderDocsOG } = await import("@/lib/og/templates/docs");
+    const response = asMockImageResponse(
+      await renderDocsOG({
+        locale: "pt-BR",
+        variant: "docs",
+        title: "Sessões",
+        path: "pt-BR/docs/sessions",
+      })
+    );
+    const copy = textContent(response.element);
+    expect(copy).toContain("DOCUMENTAÇÃO DO COMPOZYOS");
+    expect(copy).toContain("pt-BR/docs/sessions");
+    expect(copy).toContain("DOCUMENTAÇÃO COMPOZYOS");
+  });
+
   it("renders the docs eyebrow, technical path, and Instrument Sans title on the beam palette", async () => {
     const { renderDocsOG } = await import("@/lib/og/templates/docs");
     const response = asMockImageResponse(
@@ -167,6 +195,22 @@ describe("Docs OpenGraph template", () => {
 });
 
 describe("Blog OpenGraph template", () => {
+  it("renders the Portuguese blog label and byline without changing the author", async () => {
+    const { renderBlogOG } = await import("@/lib/og/templates/blog");
+    const response = asMockImageResponse(
+      await renderBlogOG({
+        locale: "pt-BR",
+        title: "Conheça o CompozyOS",
+        slug: "introducing-compozyos",
+        author: "pnauck",
+      })
+    );
+    const copy = textContent(response.element);
+    expect(copy).toContain("BLOG DO COMPOZYOS");
+    expect(copy).toContain("POR pnauck");
+    expect(copy).toContain("compozy.com/pt-BR/blog/introducing-compozyos");
+  });
+
   it("renders editorial title, formatted date, slug-based footer, and accent rail", async () => {
     const { renderBlogOG } = await import("@/lib/og/templates/blog");
     const response = asMockImageResponse(

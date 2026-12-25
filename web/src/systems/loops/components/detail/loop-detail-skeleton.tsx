@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useTopbarSlot } from "@compozy/ui";
@@ -10,7 +11,9 @@ import { loopDetailTopbarIdentity } from "./loop-detail-topbar";
  * names the Loop and offers the way back, so only its actions arrive late.
  */
 export function LoopDetailSkeleton({ name }: LoopDetailSkeletonProps) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
-  useTopbarSlot(loopDetailTopbarIdentity(name, () => void navigate({ to: "/loops" })));
+  useTopbarSlot(loopDetailTopbarIdentity(name, () => void navigate({ to: "/loops" }), locale));
   return <LoopDetailSkeletonBody name={name} />;
 }

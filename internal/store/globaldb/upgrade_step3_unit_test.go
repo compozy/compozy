@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"os"
@@ -252,4 +253,26 @@ func writeUpgradeHookFixtureFile(t *testing.T, path string, body string) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatalf("WriteFile(%q): %v", path, err)
 	}
+}
+
+func TestWithUpgradeHooksOption(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should override default upgrade hooks when configured", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		cfg := newOpenConfig([]OpenOption{withUpgradeHooks(UpgradeGateHooks{
+			Step5PostMigration: func(context.Context, *sql.DB, *UpgradeStep3Baseline) error {
+				called = true
+				return nil
+			},
+		})})
+		hooks := cfg.effectiveUpgradeHooks()
+		if hooks.Step5PostMigration == nil {
+			t.Fatal("effectiveUpgradeHooks().Step5PostMigration = nil, want configured hook")
+		}
+		if err := hooks.Step5PostMigration(t.Context(), nil, nil); err != nil || !called {
+			t.Fatalf("Step5PostMigration() called=%t err=%v, want true nil", called, err)
+		}
+	})
 }

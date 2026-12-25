@@ -1,8 +1,11 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { shallowEqual } from "@xstate/store";
 import { useCallback } from "react";
 
 import type { OsAttentionBadges } from "../lib/attention-model";
 import { dockStripDescriptors, OS_APP_DESCRIPTORS } from "../lib/app-catalog";
+import { browserHomeWindows, desktopBrowserHome } from "../lib/browser-window-identity";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   launchInPlacement,
@@ -19,6 +22,7 @@ import { useHostedBrowserContext } from "@/systems/computers";
 import type { SessionPayload } from "@/systems/session";
 import { useAttentionJump } from "./use-attention-jump";
 import { useDesktop } from "./use-desktop";
+import { useOpenDesktopBrowser } from "./use-open-browser-home";
 import { useOpenFilesApp } from "./use-open-files-app";
 import { useOsShell } from "./use-os-shell";
 import { useSessionLaunchCatalog } from "./use-session-launch-catalog";
@@ -40,11 +44,6 @@ export interface UseDesktopDockOptions {
   onNewSession: () => void;
   onPreload?: DockPreload;
   /**
-   * Catalog truth for the Terminal launcher. When omitted, Terminal stays
-   * idle until live catalog data is available; saved windows alone never imply a live terminal.
-   */
-  terminalLive?: boolean;
-  /**
    * Opens the Terminal launcher instead of a window when no Terminal window is
    * open: under All projects the operator picks the project first, and in a
    * project with a ready worktree the operator picks the checkout first.
@@ -59,13 +58,15 @@ export interface UseDesktopDockOptions {
  */
 export function useDesktopDock(
   badges: OsAttentionBadges,
-  { onNewSession, onPreload, terminalLive, onOpenTerminalLauncher }: UseDesktopDockOptions
+  { onNewSession, onPreload, onOpenTerminalLauncher }: UseDesktopDockOptions
 ): DesktopDockModel {
+  const locale = useLocale();
   const { manager, coordinator } = useOsShell();
   const hosted = useHostedBrowserContext();
   const launchCatalog = useSessionLaunchCatalog();
   const jumpToSession = useAttentionJump();
   const openFiles = useOpenFilesApp();
+  const openWorkspaceBrowser = useOpenDesktopBrowser();
   const presentation = useDesktop(state => state.presentation);
   const commandsAvailable = useDesktop(windowManagerCommandsAvailable);
   // Dock state aggregates every instance of an app (ADR-010 §3): the icon
@@ -108,12 +109,15 @@ export function useDesktopDock(
     const state = windowStates[app.id];
     entries.push({
       id: app.id,
-      name: app.id === sessionApp.id ? "Sessions" : app.title,
+      name:
+        app.id === sessionApp.id ? m.shell_commands_sessions({}, { locale }) : app.title(locale),
       icon: dockIconForApp(app),
-      running:
-        app.id === "terminal" ? terminalLive === true : state === "open" || state === "focused",
-      active: state === "focused" && (app.id !== "terminal" || terminalLive === true),
+      running: state !== undefined,
+      active: state === "focused",
       badge: dockBadgeFor(app, badges),
+      ...(app.id === "browser"
+        ? { pendingLogins: badges.browserLogins ?? 0, audible: badges.browserAudible === true }
+        : {}),
     });
   }
 
@@ -122,6 +126,11 @@ export function useDesktopDock(
   const handleLaunch = (id: string, placement: LaunchPlacement) => {
     if (!commandsAvailable) return;
     if (id === sessionApp.id && !launchCatalog.ready) return;
+    // The workspace Browser has one window. Where it is open already, it takes the focus.
+    if (id === "browser" && windowStates.browser !== undefined) {
+      openWorkspaceBrowser(placement === "split" ? "split" : undefined);
+      return;
+    }
     void launchInPlacement({ manager, coordinator }, { app: id as OsAppId }, placement);
   };
 
@@ -152,13 +161,30 @@ export function useDesktopDock(
             workspaceId: latest.workspace_id?.trim() ?? "",
           });
         })
-        .catch(() => notifyUser({ message: "Couldn't load sessions. Try again.", tone: "error" }));
+        .catch(() =>
+          notifyUser({
+            message: m.shell_commands_couldnt_load_sessions_try_again({}, { locale }),
+            tone: "error",
+          })
+        );
       return;
     }
     // Files opens or focuses the active project's window, never another project's (US-002.AC-2).
     if (appId === "files" && openFiles !== null) {
       openFiles();
       return;
+    }
+    // The dock opens the workspace Browser, also from a session Browser while the workspace Browser
+    // has no window. Once it has one, activation from a focused Browser cycles the Browsers.
+    if (appId === "browser") {
+      const partition = state.snapshot?.workspaceId;
+      const home = desktopBrowserHome(partition);
+      const closed =
+        home !== null && browserHomeWindows(state.windows, partition, home).length === 0;
+      if (closed || state.windows[state.focusedId ?? ""]?.app !== "browser") {
+        openWorkspaceBrowser();
+        return;
+      }
     }
     // Repeat activation cycles the app's instances (ADR-002).
     const target = activationTarget(

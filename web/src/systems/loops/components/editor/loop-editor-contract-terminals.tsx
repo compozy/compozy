@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   LOOP_TERMINAL_REACTIONS,
   LOOP_TERMINAL_REACTIONS_HINT,
@@ -19,10 +21,18 @@ export function LoopEditorContractTerminals({
   disabled,
   onChangePath,
 }: LoopEditorContractTerminalsProps) {
+  const locale = useLocale();
+
   return (
-    <LoopEditorFold defaultOpen label="Terminal reactions" subLabel="on_done … on_canceled">
+    <LoopEditorFold
+      defaultOpen
+      label={m.loops_terminal_reactions({}, { locale })}
+      subLabel="on_done … on_canceled"
+    >
       <div className="flex flex-col gap-3" data-testid="loop-editor-contract-terminals">
-        <p className="text-form-hint leading-relaxed text-subtle">{LOOP_TERMINAL_REACTIONS_HINT}</p>
+        <p className="text-form-hint leading-relaxed text-subtle">
+          {LOOP_TERMINAL_REACTIONS_HINT(locale)}
+        </p>
         {LOOP_TERMINAL_REACTIONS.map(field => (
           <div key={field.key}>
             <span className="mb-1.5 block font-mono text-mono-id text-fg-strong">

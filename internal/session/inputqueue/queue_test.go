@@ -328,9 +328,16 @@ func (s *recordingQueueStore) ClaimNextSessionInput(
 	return store.SessionInputQueueEntry{}, false, unusedQueueStoreError()
 }
 
+func (s *recordingQueueStore) ClaimSelectedSessionInput(
+	context.Context, string, string, time.Time, ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	return store.SessionInputQueueEntry{}, false, unusedQueueStoreError()
+}
+
 func (s *recordingQueueStore) PeekNextSessionInput(
 	context.Context,
 	string,
+	...string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	return store.SessionInputQueueEntry{}, false, unusedQueueStoreError()
 }

@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
-	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/spf13/cobra"
 )
 
@@ -70,14 +68,14 @@ func ignoreRetiredWindowManagerConfigSet(
 	if !ok || !spec.retired {
 		return false, nil
 	}
-	if err := compozyconfig.ValidateConfigWriteScope(target.Scope(), path); err != nil {
-		return true, fmt.Errorf("cli: %w", err)
+	if err := validateConfigMutationScope(target.Scope(), path); err != nil {
+		return true, err
 	}
 	value, err := parseConfigSetValue(spec.kind, raw)
 	if err != nil {
 		value = raw
 	}
-	cmd.PrintErrln(windowmanager.RetiredConfigWarning(strings.Join(path[1:], "."), false))
+	warnRetiredWindowManagerConfig(cmd, strings.Join(path[1:], "."), false)
 	record := configSetRecordForLocalWrite(path, value, target, redacted, classifyConfigSetLifecycle(path))
 	record.Applied, record.RestartRequired, record.RestartScope = false, false, ""
 	record.NextAction = "ignored retired setting; remove before v0.8.0."
@@ -87,7 +85,7 @@ func ignoreRetiredWindowManagerConfigSet(
 func translateRetiredWindowManagerConfigSetValue(cmd *cobra.Command, path []string, value any) any {
 	if len(path) == 2 && path[0] == configWindowManagerKey && path[1] == "new_window_policy" &&
 		value == compozyconfig.WindowNewPolicyFloating {
-		cmd.PrintErrln(windowmanager.RetiredConfigWarning("new_window_policy", true))
+		warnRetiredWindowManagerConfig(cmd, "new_window_policy", true)
 		return compozyconfig.WindowNewPolicyTab
 	}
 	return value

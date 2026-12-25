@@ -10,8 +10,8 @@ const toolSurfaceShellKey = "shell"
 
 // globalOnlyConfigRoots are sections that only the home config may set.
 var globalOnlyConfigRoots = []string{
-	toolSurfaceMarketplaceKey, ProviderUsageConfigKey, toolSurfaceShellKey, desktopConfigKey,
-	vaultConfigKey,
+	toolSurfaceMarketplaceKey, ProviderUsageConfigKey, ProviderAdaptersConfigKey, toolSurfaceShellKey,
+	desktopConfigKey, vaultConfigKey, remoteConfigKey,
 }
 
 const (
@@ -30,8 +30,10 @@ func bootConsumedGlobalPath(clean []string) bool {
 	}
 	return slices.Equal(clean, toolSurfaceToolsClarifyTimeoutSegments) ||
 		slices.Equal(clean, mcpStatusProbeTimeoutSegments) ||
+		slices.Equal(clean, mcpToolCallTimeoutSegments) ||
 		hasPrefix(mcpStdioConfigSegments) ||
 		hasPrefix(sessionAuthRecoverySegments) ||
+		hasPrefix(sessionSpawnSegments) ||
 		hasPrefix(otelConfigSegments)
 }
 
@@ -53,7 +55,7 @@ func ValidateConfigWriteScope(scope WriteScope, path []string) error {
 			strings.Join(clean, "."),
 		)
 	}
-	if scope == WriteScopeWorkspace && bootConsumedGlobalPath(clean) {
+	if scope == WriteScopeWorkspace && (bootConsumedGlobalPath(clean) || browserGlobalPath(clean)) {
 		return fmt.Errorf(
 			"config: path %q is global-only and cannot be written at workspace scope; write this key with --scope user",
 			strings.Join(clean, "."),

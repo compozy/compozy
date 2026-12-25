@@ -125,6 +125,60 @@ func TestSchedulerCronSkipsSpringForwardMissingWallTime(t *testing.T) {
 	)
 }
 
+func TestSchedulerCronRepeatedWallTime(t *testing.T) {
+	t.Parallel()
+
+	// 01:30 happens two times on 2026-11-01 in this zone, one hour apart.
+	first := time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC)
+	newJob := func(schedule ScheduleSpec) Job {
+		job := testJob(AutomationScopeGlobal, "fall-back", "")
+		schedule.Mode, schedule.Timezone = ScheduleModeCron, "America/New_York"
+		job.Schedule = &schedule
+		return job
+	}
+
+	for _, tc := range []struct {
+		name string
+		expr string
+		want time.Time
+	}{
+		{
+			name: "Should run a fixed hour one time",
+			expr: "30 1 * * *",
+			want: time.Date(2026, 11, 2, 6, 30, 0, 0, time.UTC),
+		},
+		{
+			name: "Should run a wildcard hour in both hours",
+			expr: "30 * * * *",
+			want: first.Add(time.Hour),
+		},
+		{
+			name: "Should use the zone that the expression selects",
+			expr: "CRON_TZ=UTC 30 1 * * *",
+			want: time.Date(2026, 11, 2, 1, 30, 0, 0, time.UTC),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			job := newJob(ScheduleSpec{Expr: tc.expr})
+			if next := nextRunAfter(job, first, time.UTC); next == nil || !next.Equal(tc.want) {
+				t.Fatalf("nextRunAfter() = %v, want %s", next, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should catch up from the first occurrence", func(t *testing.T) {
+		t.Parallel()
+
+		job := newJob(ScheduleSpec{Expr: "30 1 * * *"})
+		missedAt, now := first.Add(-24*time.Hour), first.Add(6*time.Hour)
+		if latest := latestMissedRunAt(job, missedAt, now, time.UTC); !latest.Equal(first) {
+			t.Fatalf("latestMissedRunAt() = %s, want %s", latest, first)
+		}
+	})
+}
+
 func TestSchedulerEveryStateUsesIntervalSemantics(t *testing.T) {
 	t.Parallel()
 
@@ -1018,6 +1072,75 @@ func TestSchedulerPastOneTimeJobIsSkippedWithoutRegistration(t *testing.T) {
 	}
 }
 
+func TestSchedulerOneTimeJobMissedDuringRestart(t *testing.T) {
+	t.Parallel()
+
+	baseTime := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+	fireAt := baseTime.Add(time.Hour)
+	newMissedJob := func(t *testing.T, restartAfter time.Duration) (
+		Job, *memorySchedulerStore, *clockwork.FakeClock,
+	) {
+		t.Helper()
+		fakeClock := clockwork.NewFakeClockAt(baseTime)
+		schedulerStore := newMemorySchedulerStore()
+		job := testJob(AutomationScopeGlobal, "missed-at", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: fireAt.Format(time.RFC3339)}
+		stopped := newTestScheduler(
+			t, newStubScheduleDispatcher(), WithSchedulerClock(fakeClock), WithSchedulerStore(schedulerStore),
+		)
+		if state, err := stopped.Register(t.Context(), job); err != nil || !state.Registered {
+			t.Fatalf("Register() = %#v, %v, want a registered job", state, err)
+		}
+		fakeClock.Advance(time.Hour + restartAfter)
+		return job, schedulerStore, fakeClock
+	}
+
+	t.Run("Should record a missed run outside the grace time", func(t *testing.T) {
+		t.Parallel()
+
+		job, schedulerStore, fakeClock := newMissedJob(t, time.Hour)
+		// A second restart must not record the same fire again.
+		for range 2 {
+			dispatcher := newStubScheduleDispatcher()
+			scheduler := newTestScheduler(
+				t, dispatcher, WithSchedulerClock(fakeClock), WithSchedulerStore(schedulerStore),
+			)
+			state, err := scheduler.Register(t.Context(), job)
+			if err != nil || state.Registered || state.NextRun != nil || state.MisfireCount != 1 {
+				t.Fatalf("Register() = %#v, %v, want one missed fire", state, err)
+			}
+			dispatcher.assertDispatchCount(t, 0)
+		}
+		runs := schedulerStore.runsForJob(job.ID)
+		if len(runs) != 1 || runs[0].Status != RunCancelled || runs[0].ScheduledAt == nil ||
+			!runs[0].ScheduledAt.Equal(fireAt) ||
+			runs[0].Metadata[SchedulerSkipReasonMetadataKey] != string(SchedulerSkipReasonGraceExceeded) {
+			t.Fatalf("runs = %#v, want one missed run at %s", runs, fireAt)
+		}
+	})
+
+	t.Run("Should run one time inside the grace time", func(t *testing.T) {
+		t.Parallel()
+
+		job, schedulerStore, fakeClock := newMissedJob(t, schedulerCatchUpJitterGrace/2)
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(
+			t, dispatcher, WithSchedulerClock(fakeClock), WithSchedulerStore(schedulerStore),
+		)
+		if state, err := scheduler.Register(t.Context(), job); err != nil || !state.Registered {
+			t.Fatalf("Register() = %#v, %v, want a registered job", state, err)
+		}
+		if err := scheduler.Start(testutil.Context(t)); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		dispatcher.waitForCompletionCount(t, 1, 2*time.Second)
+		if runs := schedulerStore.runsForJob(job.ID); len(runs) != 1 || runs[0].ScheduledAt == nil ||
+			!runs[0].ScheduledAt.Equal(fireAt) {
+			t.Fatalf("runs = %#v, want one run at %s", runs, fireAt)
+		}
+	})
+}
+
 func TestNewSchedulerAppliesLocationAndStopTimeoutOptions(t *testing.T) {
 	t.Parallel()
 
@@ -1648,4 +1771,60 @@ func waitForTimers(t *testing.T, clock *clockwork.FakeClock, count int) {
 	if err := clock.BlockUntilContext(ctx, count); err != nil {
 		t.Fatalf("BlockUntilContext() error = %v", err)
 	}
+}
+
+func TestScheduledJobTimezonesAndExpiry(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the daemon default and use the selected zone across DST transitions", func(t *testing.T) {
+		t.Parallel()
+		job := testJob(AutomationScopeGlobal, "local", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeCron, Expr: "30 2 * * *"}
+		base := time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)
+		hash := scheduleHash(job.Schedule)
+		if got := predictNextRun(job, base, time.UTC); !got.Equal(base.Add(150 * time.Minute)) {
+			t.Fatalf("default next run: %s", got)
+		}
+		job.Schedule.Timezone = "America/New_York"
+		if scheduleHash(job.Schedule) == hash {
+			t.Fatal("zone did not invalidate schedule")
+		}
+		if got := predictNextRun(job, base, time.UTC); !got.Equal(time.Date(2026, 3, 9, 6, 30, 0, 0, time.UTC)) {
+			t.Fatalf("spring next run: %s", got)
+		}
+		job.Schedule.Expr = "30 9 * * *"
+		before := time.Date(2026, 10, 31, 13, 30, 0, 0, time.UTC)
+		if next := nextRunAfter(job, before, time.UTC); next == nil || !next.Equal(before.Add(25*time.Hour)) {
+			t.Fatalf("fall next run: %v", next)
+		}
+	})
+	t.Run("Should discard a due claim at expiry and keep it discarded after restart", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(base)
+		db := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.onDispatch = func(DispatchRequest) { t.Fatal("dispatched expired job") }
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(db))
+		job := testJob(AutomationScopeGlobal, "expires", "")
+		job.TargetKind = TargetKindAgentInstance
+		job.ExpiresAt = new(base.Add(30 * time.Minute))
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(30 * time.Minute)
+		if err := scheduler.executeScheduledJob(t.Context(), job.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := scheduler.registrationSnapshot(job.ID); ok {
+			t.Fatal("expired registration retained")
+		}
+		restarted := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(db))
+		state, err := restarted.Register(t.Context(), job)
+		if err != nil || state.Registered || state.NextRun != nil {
+			t.Fatalf("restart: %+v %v", state, err)
+		}
+		if _, err := db.GetSchedulerState(t.Context(), job.ID); !errors.Is(err, ErrSchedulerStateNotFound) {
+			t.Fatalf("state: %v", err)
+		}
+	})
 }

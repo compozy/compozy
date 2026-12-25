@@ -17,10 +17,72 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
+func TestAddWindowsInheritedHandles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve session flags and handle order across process group setup", func(t *testing.T) {
+		t.Parallel()
+		in, out, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := errors.Join(in.Close(), out.Close()); err != nil {
+				t.Error(err)
+			}
+		})
+
+		cmd := exec.CommandContext(t.Context(), "cmd.exe")
+		ConfigureCommandSession(cmd)
+		read, write := syscall.Handle(in.Fd()), syscall.Handle(out.Fd())
+		if err := AddWindowsInheritedHandles(cmd, read, write); err != nil {
+			t.Fatal(err)
+		}
+		ConfigureCommandProcessGroup(cmd)
+
+		attr := cmd.SysProcAttr
+		const flags = windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP
+		if !attr.HideWindow || attr.CreationFlags&flags != flags {
+			t.Fatalf("process attributes = %+v, want both session and process group flags", attr)
+		}
+		if got := attr.AdditionalInheritedHandles; len(got) != 2 || got[0] != read || got[1] != write {
+			t.Fatalf("inherited handles = %v, want [%d %d]", got, read, write)
+		}
+	})
+}
+
 // Invariant: process inspection returns the target account, not the caller's account.
 // Owner: procutil Windows process identity; canonical suite: native Windows process tests.
 func TestWindowsProcessIdentity(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should report an exited process as gone while a handle keeps it alive", func(t *testing.T) {
+		t.Parallel()
+		cmd, finish := startWindowsJobCommand(t)
+		pid := cmd.Process.Pid
+		handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := windows.CloseHandle(handle); err != nil {
+				t.Error(err)
+			}
+		})
+		started, err := StartedAt(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := finish(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := StartedAt(pid); !errors.Is(err, ErrProcessIdentityGone) || MatchesStartTime(pid, started) {
+			t.Fatalf("exited process still matches its start time: %v", err)
+		}
+		if err := Signal(pid, syscall.SIGTERM); !IsProcessMissingError(err) {
+			t.Fatalf("signal after exit = %v, want missing process", err)
+		}
+	})
 
 	t.Run("Should inspect the owner of a running system service", func(t *testing.T) {
 		t.Parallel()

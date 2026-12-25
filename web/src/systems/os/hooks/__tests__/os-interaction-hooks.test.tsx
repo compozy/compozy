@@ -1,6 +1,15 @@
 // Suite: OS interaction hooks
 // Invariant: OS hooks translate keyboard, pointer, and viewport changes into current shell actions and geometry.
 // Owning layer: the browser-to-OS-hook interaction boundary.
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  OverlayContainerContext,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import {
@@ -12,8 +21,10 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
+import { useReducedMotionConfig } from "motion/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { OsShellProvider } from "../../components/os-shell-provider";
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import { RoutingCoordinator } from "../../lib/routing-coordinator";
 import type {
@@ -32,11 +43,21 @@ import type {
 } from "../../lib/window-manager-types";
 import type { WindowManagerGlobalShortcutMap } from "../../lib/window-manager-shortcut-types";
 import { SCROLL_OWNER_ATTRIBUTE, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
+import { browserApi } from "@/systems/browser";
+import {
+  browserTabFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace";
 import { ensureWindowSlotStore, pruneWindowSlotStores } from "../../lib/window-slot-registry";
 import { useCmdPaletteContext } from "../use-cmd-palette-context";
-import { usePaletteFocus, usePaletteTabs } from "../use-os-palette-entities";
+import { usePaletteFocus } from "../use-os-palette-entities";
+import { usePaletteTabs } from "../use-os-palette-tabs";
+import { useOpenDesktopBrowser } from "../use-open-browser-home";
+import { useCurrentWindowVisible } from "../use-focused-session-id";
 import { useOsWindowMember } from "../use-os-window-member";
 import { useAnimationFrameLatest } from "../use-animation-frame-latest";
 import {
@@ -59,7 +80,8 @@ import { useDesktopCardDrag } from "../use-desktop-card-drag";
 import { windowManagerStore } from "../../stores/window-manager-store";
 import { osTabDragStore } from "../../stores/os-tab-drag-store";
 import { useOsSplitSeam } from "../use-os-split-seam";
-import { useOsTabDrag, useOsTabDragStart } from "../use-os-tab-drag";
+import { useOsTabDragStart } from "../use-os-tab-drag";
+import { useOsTabDrag, useOsTabDragPreviewTab, useOsTabDropTarget } from "../use-os-tab-drag-view";
 import { TAB_DRAG_EXIT_PX } from "../../lib/drop-edge";
 import { createWindowManagerProjectionAtom } from "../../lib/window-manager-projection";
 import { applySeamPreviewToTab, seamWeightDelta } from "../../lib/seam-preview";
@@ -247,6 +269,7 @@ function createShell({ live = true, authoritative = true, withPeer = true } = {}
     setConnectionStatus: vi.fn(),
     setLoadError: vi.fn(),
     openOrFocus: vi.fn(target => ({ windowId: `w-test-${target.app}`, ...acceptedOutcome() })),
+    openInBackground: vi.fn(() => acceptedOutcome()),
     closeWindow: vi.fn(async () => true),
     focusWindow: vi.fn(() => acceptedOutcome()),
     moveWindow: vi.fn(() => acceptedOutcome()),
@@ -298,6 +321,7 @@ function createShell({ live = true, authoritative = true, withPeer = true } = {}
   return {
     controller,
     coordinator,
+    handle: shell,
     history,
     get state() {
       return currentState;
@@ -378,6 +402,20 @@ describe("document reduced motion", () => {
     unmount();
     expect(document.documentElement).toHaveAttribute("data-reduce-motion", "false");
     document.documentElement.removeAttribute("data-reduce-motion");
+  });
+
+  it("Should give React motion the app preference live", () => {
+    const shell = createShell();
+    const { result } = renderHook(useReducedMotionConfig, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <OsShellProvider shell={shell.handle}>{children}</OsShellProvider>
+      ),
+    });
+    expect(result.current).not.toBe(true);
+    act(() => shell.setRuntimeState({ reduceMotion: true }));
+    expect(result.current).toBe(true);
+    act(() => shell.setRuntimeState({ reduceMotion: false }));
+    expect(result.current).not.toBe(true);
   });
 });
 
@@ -567,7 +605,7 @@ describe("useCmdPaletteContext store subscriptions", () => {
         },
       })
     );
-    act(() => vi.advanceTimersByTime(100));
+    void act(() => vi.advanceTimersByTime(100));
     expect(result.current!["desktop.windowCount"]).toBe(count - 1);
   });
 });
@@ -617,6 +655,42 @@ describe("usePaletteFocus", () => {
   });
 });
 
+// Invariant: a new Browser opens on a page of its own project or User; All projects opens on Start.
+// Owning layer: dock and palette opens; canonical suite: OS interaction hooks.
+describe("useOpenDesktopBrowser", () => {
+  it.each([
+    ["global", "/browser", {}],
+    ["ws_a", "/browser/brw_1", { workspace: "ws_a" }],
+    ["user", "/browser/brw_1", { workspace: "@user" }],
+  ])("Should open the Browser of the %s desktop on %s", async (workspaceId, pathname, search) => {
+    const list = vi
+      .spyOn(browserApi, "list")
+      .mockResolvedValue(browserTabPageFixture([browserTabFixture({ tab_id: "brw_1" })]));
+    const shell = createShell();
+    const { client, snapshot } = shell.state;
+    act(() =>
+      shell.setRuntimeState({
+        client: { ...client!, workspaceId },
+        snapshot: { ...snapshot!, workspaceId },
+      })
+    );
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(useOpenDesktopBrowser, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queries}>{shell.wrapper({ children })}</QueryClientProvider>
+      ),
+    });
+    act(() => result.current());
+    await waitFor(() =>
+      expect(shell.controller.openOrFocus).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ app: "browser", route: { pathname, search } })
+      )
+    );
+    // Start does not wait for the pages of every project.
+    if (workspaceId === "global") expect(list).not.toHaveBeenCalled();
+  });
+});
+
 describe("usePaletteTabs", () => {
   afterEach(() => act(() => pruneWindowSlotStores(new Set())));
   it("Should ignore closed-palette topology and title updates and read current tabs on reopen", () => {
@@ -663,6 +737,30 @@ describe("usePaletteTabs", () => {
       expect.objectContaining({ windowId: primary.id, label: "Reopened title" }),
     ]);
   });
+
+  it("Should name the Browser of a session as its tab does, with no attention mark of the session", () => {
+    const shell = createShell();
+    const session = {
+      ...primarySessionFixture,
+      name: "Build",
+      badge: "waiting-for-input" as const,
+    };
+    const browser = windowFixture("window:browser", {
+      app: "browser",
+      route: { pathname: "/browser", search: { session: session.id } },
+    });
+    act(() => shell.setRuntimeState({ windows: { [browser.id]: browser } }));
+    const { result } = renderHook(() => usePaletteTabs(true, null, [session]), {
+      wrapper: shell.wrapper,
+    });
+    expect(result.current).toEqual([
+      expect.objectContaining({
+        windowId: browser.id,
+        label: "Browser · Build",
+        needsInput: false,
+      }),
+    ]);
+  });
 });
 
 describe("useOsWindowMember", () => {
@@ -697,6 +795,15 @@ describe("useOsWindowMember", () => {
       })
     );
     expect(renders).toBe(initialRenders);
+    act(() =>
+      shell.setRuntimeState({
+        windows: {
+          ...shell.state.windows,
+          [primary.id]: { ...primary, route: { ...primary.route, pathname: "/browser/journal" } },
+        },
+      })
+    );
+    expect(result.current.win?.pathname).toBe("/browser/journal");
     act(() =>
       shell.setRuntimeState({
         windows: {
@@ -899,7 +1006,7 @@ describe("useWorkspacesStripScroll", () => {
     rerender({ itemCount: 1 });
     act(() => result.current.trackProps.onScroll());
     const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 });
-    act(() => overlay.dispatchEvent(wheel));
+    void act(() => overlay.dispatchEvent(wheel));
 
     expect(wheel.defaultPrevented).toBe(true);
     expect(track.scrollLeft).toBe(30);
@@ -942,8 +1049,8 @@ describe("useWorkspacesStripScroll", () => {
     vi.clearAllTimers();
     act(() => result.current.keepInView(tile));
     const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 });
-    act(() => overlay.dispatchEvent(wheel));
-    act(() => vi.advanceTimersByTime(90));
+    void act(() => overlay.dispatchEvent(wheel));
+    void act(() => vi.advanceTimersByTime(90));
 
     expect(onSettleFocus).toHaveBeenCalledExactlyOnceWith(0);
   });
@@ -1026,10 +1133,10 @@ describe("useWindowLiveDataEnabled", () => {
     );
     // The lease moves once the new focus has held for the settle interval.
     expect(result.current).toEqual({ primary: true, peer: true, third: false });
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(result.current).toEqual({ primary: true, peer: false, third: true });
     act(() => shell.setRuntimeState({ activeDesktopId: "desktop:other" }));
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(result.current).toEqual({ primary: false, peer: false, third: false });
   });
 
@@ -1064,7 +1171,7 @@ describe("useWindowLiveDataEnabled", () => {
     // A burst of switches that returns to the settled focus before the interval ends.
     for (let round = 0; round < 4; round += 1) {
       act(() => shell.setRuntimeState(passThrough));
-      act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
+      void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
       act(() =>
         shell.setRuntimeState({
           windows: passThrough.windows,
@@ -1072,10 +1179,10 @@ describe("useWindowLiveDataEnabled", () => {
           client: settled.client,
         })
       );
-      act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
+      void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS - 1));
       expect(result.current).toEqual({ primary: true, peer: true, third: false });
     }
-    act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
+    void act(() => vi.advanceTimersByTime(LIVE_DATA_SETTLE_MS));
     expect(result.current).toEqual({ primary: true, peer: true, third: false });
     // Callers subscribe to the settled lease only: passing through never re-renders them.
     expect(renders).toBe(mountedRenders);
@@ -1148,6 +1255,48 @@ describe("useWindowLiveDataEnabled", () => {
     visibilityState = "visible";
     fireEvent(document, new Event("visibilitychange"));
     expect(result.current).toBe(true);
+  });
+});
+
+// Invariant: a window counts as visible exactly while the operator can see it. Every window of a
+// split counts, also the ones that hold no live-data lease.
+describe("useCurrentWindowVisible", () => {
+  function visibleIn(shell: ReturnType<typeof createShell>, windowId: string) {
+    return renderHook(() => useCurrentWindowVisible(), {
+      wrapper: ({ children }) => (
+        <shell.wrapper>
+          <WindowScopeContext value={windowId}>{children}</WindowScopeContext>
+        </shell.wrapper>
+      ),
+    }).result;
+  }
+
+  it("Should count each window on screen and follow the tab, the split and the desktop", () => {
+    const shell = createShell();
+    const third = windowFixture("window:third", { tabId: "tab:main", inSplit: true });
+    const windows = { ...shell.state.windows, [third.id]: third };
+    act(() => shell.setRuntimeState({ windows }));
+    const results = Object.keys(windows).map(id => visibleIn(shell, id));
+    const visible = () => results.map(result => result.current);
+    expect(visible()).toEqual([true, true, true]);
+
+    act(() =>
+      shell.setRuntimeState({ windows: { ...windows, [third.id]: { ...third, shown: false } } })
+    );
+    expect(visible()).toEqual([true, true, false]);
+
+    act(() => shell.setRuntimeState({ windows, activeDesktopId: "desktop:other" }));
+    expect(visible()).toEqual([false, false, false]);
+  });
+
+  it("Should be visible outside the shell until the browser document is hidden", () => {
+    let visibilityState: DocumentVisibilityState = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibilityState);
+    const { result } = renderHook(() => useCurrentWindowVisible());
+    expect(result.current).toBe(true);
+    visibilityState = "hidden";
+    fireEvent(document, new Event("visibilitychange"));
+    expect(result.current).toBe(false);
   });
 });
 
@@ -1282,6 +1431,81 @@ describe("useOsShortcuts", () => {
     fireEvent.keyDown(search, { key: "k", code: "KeyK", metaKey: true });
     expect(run).toHaveBeenCalledExactlyOnceWith("palette.open");
     dialog.remove();
+  });
+
+  it.each([
+    {
+      surface: "dialog",
+      node: (
+        <Dialog open>
+          {/* Some dialogs replace the slot of the kit. */}
+          <DialogContent data-slot="worktree-commit-dialog">
+            <DialogTitle>Commit</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      ),
+    },
+    {
+      surface: "sheet",
+      node: (
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Details</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      ),
+    },
+  ])("Should not change the layout behind a $surface that covers the shell", ({ node }) => {
+    const run = vi.fn();
+    renderHook(() =>
+      useOsShortcuts(shortcutRegistry(), run, {
+        overlayCommandIds: ["workspace.picker"],
+        onEscape: vi.fn(),
+      })
+    );
+    const view = render(node);
+
+    // The focus can be outside the dialog. The browser does not get the chord either.
+    expect(fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: "n", code: "KeyN", metaKey: true })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "k", code: "KeyK", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "o", code: "KeyO", metaKey: true, shiftKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["palette.open", "workspace.picker"]);
+
+    view.unmount();
+    fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true });
+    expect(run).toHaveBeenLastCalledWith("window.close");
+  });
+
+  it("Should keep every chord for a dialog of one window and for Desktops Overview", () => {
+    const run = vi.fn();
+    renderHook(() => useOsShortcuts(shortcutRegistry(), run, { onEscape: vi.fn() }));
+    const pane = document.createElement("div");
+    pane.dataset.windowId = "window:a";
+    document.body.append(pane);
+    onTestFinished(() => pane.remove());
+    render(
+      <>
+        <OverlayContainerContext value={pane}>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Rename</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </OverlayContainerContext>
+        <Dialog open>
+          <DialogContent data-slot="desktops-overview">
+            <DialogTitle>Desktops</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+
+    fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "n", code: "KeyN", metaKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["window.close", "session.new"]);
   });
 
   it("Should run terminal chords by the platform's shell ownership", () => {
@@ -1671,7 +1895,7 @@ describe("useVisitedTabs", () => {
   });
 });
 
-// Invariant: a pane keeps the scroll offsets of its scroll containers and its focused element
+// Invariant: a pane keeps the scroll offsets of its scroll containers, its focused element and caret
 // across a slot change and across being hidden and shown, unless focus was given elsewhere; DOM
 // focus returns only into the window that holds the client's authoritative focus, so a restore
 // never reads as the operator choosing a window [AS-F-20, R13-02].
@@ -1811,6 +2035,40 @@ describe("WindowPaneHosts", () => {
     expect(document.activeElement).toBe(field);
     cleanup();
   });
+
+  it.each(["a slot change", "a reorder of the slots"])(
+    "Should keep the caret of a contenteditable composer across %s",
+    async move => {
+      const { hosts, surface, first, second } = setup();
+      const composer = document.createElement("div");
+      composer.setAttribute("contenteditable", "true");
+      const text = document.createTextNode("The total is wrong");
+      composer.append(text);
+      surface.append(composer);
+      const desk = document.createElement("div");
+      desk.dataset.slot = "os-desk-layer";
+      document.body.append(desk);
+      onTestFinished(() => desk.remove());
+      desk.append(first, second);
+      const leave = hosts.place("w", first);
+      composer.focus();
+      document.getSelection()?.collapse(text, 9);
+      document.dispatchEvent(new Event("selectionchange"));
+
+      if (move === "a slot change") {
+        leave();
+        hosts.place("w", second);
+      } else {
+        desk.append(first);
+        expect(document.activeElement).toBe(document.body);
+      }
+
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+      const selection = document.getSelection();
+      expect([selection?.anchorNode, selection?.anchorOffset]).toEqual([text, 9]);
+      expect(selection?.isCollapsed).toBe(true);
+    }
+  );
 
   it("Should leave focus where the move gave it, and still restore scroll", () => {
     const { hosts, scroller, field, first, second, scrollTo, loseLayoutState, cleanup } = setup();
@@ -2963,6 +3221,58 @@ describe("useOsTabDragStart pointer gestures", () => {
     // No reorder leaves once the tab left the bar.
     expect(shell.controller.reorderTab).not.toHaveBeenCalled();
     layer.remove();
+  });
+
+  // Every mounted desktop reads these two, so pointer travel inside one target must not render it.
+  it("Should notify the desk only when the previewed tab or the drop target changes", () => {
+    const { tabs } = renderTabBar();
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return {
+        preview: useOsTabDragPreviewTab("desktop:main"),
+        otherDesktop: useOsTabDragPreviewTab("desktop:other"),
+        target: useOsTabDropTarget("tab:b"),
+        otherTab: useOsTabDropTarget("tab:c"),
+      };
+    });
+    const moveOverContent = (x: number, edge: "left" | "right") =>
+      act(() =>
+        osTabDragStore.trigger.moved({
+          point: { x, y: 200 },
+          zone: {
+            kind: "content",
+            drop: { kind: "window", windowId: "window:b", nodeId: "leaf:window:b", edge },
+          },
+          swapHeld: false,
+        })
+      );
+
+    fireEvent.pointerDown(tabs[0]!, { button: 0, pointerId: 7, clientX: 50, clientY: 15 });
+    moveOverContent(20, "left");
+    expect(result.current).toEqual({
+      preview: "tab:b",
+      otherDesktop: null,
+      target: {
+        kind: "window",
+        tabId: "tab:b",
+        windowId: "window:b",
+        nodeId: "leaf:window:b",
+        edge: "left",
+      },
+      otherTab: null,
+    });
+
+    const settled = renders;
+    for (let x = 21; x <= 60; x += 1) moveOverContent(x, "left");
+    expect(osTabDragStore.getSnapshot().context.pointer).toEqual({ x: 60, y: 200 });
+    expect(renders).toBe(settled);
+
+    moveOverContent(280, "right");
+    expect(renders).toBe(settled + 1);
+    expect(result.current.target).toMatchObject({ edge: "right" });
+    fireEvent.pointerCancel(window, { pointerId: 7 });
+    expect(result.current).toMatchObject({ preview: null, target: null });
   });
 
   it("Should drag a window head by its title, a popover trigger, past the threshold", () => {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useWorktreeRemovalSelection,
   WorktreeSelectionToolbar,
@@ -81,6 +83,7 @@ export function OsWorkspacesWorktreeMenu({
   onRemoveWorktrees,
   onResolveMissing,
 }: OsWorkspacesWorktreeMenuProps) {
+  const locale = useLocale();
   const selection = useWorktreeRemovalSelection(
     model.node.workspace.id,
     model.visible,
@@ -108,7 +111,7 @@ export function OsWorkspacesWorktreeMenu({
         onClick={createNavIndex === undefined ? undefined : rowHandlers(createNavIndex).onClick}
       >
         <Plus aria-hidden="true" className="size-3.5" />
-        New worktree
+        {m.shell_new_worktree({}, { locale })}
       </button>
     );
   }
@@ -121,7 +124,7 @@ export function OsWorkspacesWorktreeMenu({
         moveSelectionFocus(event);
       }}
       role="menu"
-      aria-label={`Worktrees of ${model.node.workspace.name}`}
+      aria-label={m.shell_worktrees_of({ name: model.node.workspace.name }, { locale })}
       data-slot="os-workspaces-worktree-menu"
       data-testid="os-workspaces-worktree-menu"
       className={cn(
@@ -171,6 +174,7 @@ function SelectableWorktreeRow({
   selection: ReturnType<typeof useWorktreeRemovalSelection>;
   userHomeDir?: string;
 }) {
+  const locale = useLocale();
   const reason = selection.reason(entry);
   return (
     // A menu row in the navigable rows' grammar (os-workspaces-worktree-row):
@@ -180,7 +184,7 @@ function SelectableWorktreeRow({
       type="button"
       role="menuitemcheckbox"
       aria-checked={selection.selectedIds.has(entry.key)}
-      aria-label={`Select ${entry.name}`}
+      aria-label={m.shell_select({ name: entry.name }, { locale })}
       disabled={Boolean(reason)}
       title={reason ?? undefined}
       className={cn(
@@ -284,6 +288,7 @@ function WorktreeCreationFooter({
   ruled: boolean;
   selectionMode: boolean;
 }) {
+  const locale = useLocale();
   return (
     <>
       {canCreate ? (
@@ -292,7 +297,7 @@ function WorktreeCreationFooter({
           <div
             ref={registerRow(WORKSPACES_MENU_CREATE_KEY)}
             role="menuitem"
-            aria-label="New worktree"
+            aria-label={m.shell_new_worktree({}, { locale })}
             tabIndex={selectionMode || focusedRowKey === WORKSPACES_MENU_CREATE_KEY ? 0 : -1}
             data-testid="os-workspaces-worktree-create"
             data-on={focusedRowKey === WORKSPACES_MENU_CREATE_KEY ? "true" : undefined}
@@ -319,7 +324,7 @@ function WorktreeCreationFooter({
                 focusedRowKey === WORKSPACES_MENU_CREATE_KEY && "text-fg-strong"
               )}
             >
-              New worktree
+              {m.shell_new_worktree({}, { locale })}
             </b>
           </div>
         </>

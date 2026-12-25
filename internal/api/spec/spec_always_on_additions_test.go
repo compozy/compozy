@@ -17,6 +17,79 @@ var alwaysOnHardeningAdditions = []struct {
 	pathPrefix string
 	keys       []string
 }{
+	// The production readiness sweep: MCP launch settings, safe retries, and readable states.
+	{"#/components/schemas/AgentMCPServerInput", []string{"cwd", "home_policy", "tool_timeout"}},
+	{"#/components/schemas/AgentMCPServerJSON", []string{"cwd", "home_policy", "tool_timeout"}},
+	{"#/components/schemas/CreateSessionRequest", []string{"idempotency_key"}},
+	{"#/components/schemas/ObserveHealthPayload", []string{"reasons"}},
+	{"#/components/schemas/ProviderStatusPayload", []string{"enabled", "in_use", "unverified"}},
+	{"#/components/schemas/SessionStatusResponse", []string{
+		"computer_move",
+		"created_at",
+		"failure",
+		"runtime",
+		"stop_detail",
+		"stop_reason",
+		"supervision",
+	}},
+	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
+	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
+	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
+	// Scheduled jobs, read audits, and heartbeat preferences.
+	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
+	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
+		"read_evidence",
+		"read_status",
+		"unsatisfied_reads",
+	}},
+	{"#/components/schemas/AgentInstanceCheckRequest", []string{"mode", "instruction", "required_reads"}},
+	{"#/components/schemas/AgentInstanceCheckResponse", []string{"preview", "state"}},
+	{"#/components/schemas/AgentInstanceOccurrenceResponse", []string{
+		"preview",
+		"preview_proposals",
+		"preview_summary",
+		"read_evidence",
+		"read_status",
+		"tool_calls",
+		"unsatisfied_reads",
+	}},
+	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"dispositions",
+		"read_evidence",
+		"read_status",
+		"summary",
+		"unsatisfied_reads",
+	}},
+	{"#/components/schemas/CheckInProposalSummary", []string{"dispositions"}},
+	{"#/components/schemas/CheckInToolCall", []string{"matched_read_ids"}},
+	{"#/components/schemas/CheckInToolSummary", []string{"errors"}},
+	{"#/components/schemas/HeartbeatPreferencesPayload", []string{"active_days", "timezone"}},
+	{"#/components/schemas/HeartbeatFrontmatterPreferencesPayload", []string{"active_days", "timezone"}},
+	{"#/components/schemas/HeartbeatTimeWindowPayload", []string{"days"}},
+	{"#/components/schemas/ScheduleSpec", []string{"timezone"}},
+	{"#/components/schemas/CreateJobRequest", []string{
+		"delivery_mode",
+		"expires_at",
+		"required_reads",
+		"respect_quiet_window",
+		"target_instance_scope",
+	}},
+	{"#/components/schemas/JobPayload", []string{
+		"delivery_mode",
+		"expires_at",
+		"required_reads",
+		"respect_quiet_window",
+		"target_instance_scope",
+		"last_read_status",
+	}},
+	{"#/components/schemas/UpdateJobRequest", []string{
+		"delivery_mode",
+		"expires_at",
+		"required_reads",
+		"respect_quiet_window",
+		"target_instance_scope",
+		"clear_expires_at",
+	}},
 	// Managed harness controls are optional additions to these exact public contracts.
 	{"#/components/schemas/AgentEffectiveRuntimePayload", []string{"auto_compact_window", "lean_environment"}},
 	{"#/components/schemas/AgentPayload", []string{"auto_compact_window", "lean_environment"}},
@@ -39,6 +112,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"side"}},
 	{"#/components/schemas/SessionDeriveErrorPayload", []string{"child_session_id"}},
 	{"#/components/schemas/SessionCatalogEventPayload", []string{"name", "side_session_id"}},
+	// A catalog wake says when a running turn only made progress.
+	{"#/components/schemas/SessionCatalogEventPayload", []string{"activity_only"}},
 	// Structured wake classification is optional on durable inputs and their events.
 	{"#/components/schemas/SessionInputPayload", []string{"synthetic_kind"}},
 	{"#/components/schemas/SessionEventPayload", []string{"synthetic_kind"}},
@@ -46,6 +121,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/WorkSignal", []string{"held_reason", "held_instance_id"}},
+	// A provider limit carries its reset time on the refusal and on each wake that waits for it.
+	{"#/components/schemas/ProviderErrorDiagnostic", []string{"retry_at"}},
+	{"#/components/schemas/SessionInputPayload", []string{"held_until"}},
 	// Queued input rows: input held while an always-on lineage is paused.
 	{"#/", []string{"held"}},
 	// Agent definitions: operator-only approval reach and exceptions.
@@ -85,14 +163,16 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	// Session catalog pages can include an authorized main session summary.
+	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
 	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},
 	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},
 	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
 	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
-	// General settings gain the optional session voice dictation block; omitted keeps the current value.
-	{"#/paths/~1api~1settings~1general", []string{"voice"}},
-	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice"}},
+	// General settings preserve omitted voice and browser blocks.
+	{"#/paths/~1api~1settings~1general", []string{"voice", "browser"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice", "browser"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
@@ -100,16 +180,21 @@ var alwaysOnHardeningAdditions = []struct {
 	// #2271: provider settings gain the optional Google Vertex AI backend configuration block.
 	{"#/components/schemas/SettingsProviderSettingsPayload", []string{"vertex"}},
 	{"#/components/schemas/SettingsProviderWritePayload", []string{"vertex"}},
+	// The attention bell can name and open the subject of a notice that has no session.
+	{"#/components/schemas/AttentionNotificationPayload", []string{"action", "resource"}},
+	// The failure limit of a scheduled job, and the run and the bell item that report it.
+	{"#/components/schemas/CreateJobRequest", []string{"failure_limit"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"failure_limit"}},
+	{"#/components/schemas/JobPayload", []string{"failure_limit"}},
+	{"#/components/schemas/AutomationLastRunPayload", []string{"failure_streak", "paused_job"}},
+	{"#/components/schemas/AttentionNotificationPayload", []string{"failure_streak", "paused_job"}},
 }
 
 // addAlwaysOnHardeningSchemas copies exactly the approved fields from the current document into
 // the historical baseline, including their required membership, and fails on any other key.
 func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document: %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	data, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -127,7 +212,10 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")
 		}
 	}
-	relaxTriggerCreatePrompt(t, baseline)
+	relaxAutomationCreatePrompt(t, baseline, "/api/automation/triggers")
+	relaxAutomationCreatePrompt(t, baseline, "/api/automation/jobs")
+	addScheduledJobFilters(t, baseline)
+	removeWorkspaceProfileSelection(t, baseline)
 	components := current["components"].(map[string]any)["schemas"].(map[string]any)
 	walker := approvedAdditionWalker{
 		oldComponents: baseline["components"].(map[string]any)["schemas"].(map[string]any),
@@ -249,6 +337,7 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 		"triage_config_unavailable",
 		"triage_failed",
 	},
+	"#/paths/~1api~1automation~1jobs/get/parameters/schema":               {"agent_instance"},
 	"#/paths/~1api~1automation~1triggers/get/parameters/schema":           {"agent_instance"},
 	"#/components/schemas/HeartbeatWakeDecisionPayload/properties/source": {"timer", "instance_check"},
 	"#/components/schemas/HeartbeatWakeByPathRequest/properties/source":   {"timer", "instance_check"},
@@ -433,37 +522,92 @@ func escapePointerToken(token string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(token, "~", "~0"), "/", "~1")
 }
 
-// relaxTriggerCreatePrompt records the one approved loosening: an agent_instance trigger may omit
-// its prompt, so the create request no longer lists it as required. Agent targets still need one,
-// which the automation model enforces.
-func relaxTriggerCreatePrompt(t *testing.T, baseline map[string]any) {
+// The profile choice for one workspace expired in v0.5.0. Only the shared choice remains.
+func removeWorkspaceProfileSelection(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	get := paths["/api/profiles/selection"].(map[string]any)["get"].(map[string]any)
+	params := get["parameters"].([]any)
+	if len(params) != 2 {
+		t.Fatalf("historical profile selection parameters = %d, want 2", len(params))
+	}
+	scope := params[0].(map[string]any)
+	if scope["name"] != "scope" || params[1].(map[string]any)["name"] != "workspace_id" {
+		t.Fatal("missing historical profile selection parameters")
+	}
+	scope["schema"].(map[string]any)["enum"] = []any{"global"}
+	get["parameters"] = params[:1]
+}
+
+func addScheduledJobFilters(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	get := paths["/api/automation/jobs"].(map[string]any)["get"].(map[string]any)
+	params := get["parameters"].([]any)
+	for i, param := range params {
+		if param.(map[string]any)["name"] == "target" {
+			get["parameters"] = slices.Insert(params, i+1, any(map[string]any{
+				"name": "agent_name", "in": "query", "schema": map[string]any{"type": "string"},
+			}))
+			return
+		}
+	}
+	t.Fatal("missing historical target filter")
+}
+
+// The automation model requires a prompt for ordinary agent targets.
+func relaxAutomationCreatePrompt(t *testing.T, baseline map[string]any, path string) {
 	t.Helper()
 	node := baseline
 	for _, key := range []string{
-		"paths", "/api/automation/triggers", "post", "requestBody", "content", "application/json", "schema",
+		"paths", path, "post", "requestBody", "content", "application/json", "schema",
 	} {
 		next, ok := node[key].(map[string]any)
 		if !ok {
-			t.Fatalf("approved trigger prompt relaxation: missing object %q", key)
+			t.Fatalf("approved automation prompt relaxation: missing object %q", key)
 		}
 		node = next
 	}
 	required, ok := node["required"].([]any)
 	if !ok || !slices.Contains(required, any("prompt")) {
-		t.Fatal("approved trigger prompt relaxation: historical create request does not require prompt")
+		t.Fatal("approved automation prompt relaxation: historical create request does not require prompt")
 	}
 	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool { return value == "prompt" })
 }
 
-// TestAgentKindRequestSchemas owns the UT-023 schema rows: request kinds accept the deprecated
-// stays_on alias through v0.5.1, while response kinds stay a plain string.
+// The compatibility walker copies approved fields, including required membership.
+// Check the original schema independently before that normalization.
+func TestSourceReplacementSchemas(t *testing.T) {
+	t.Parallel()
+	schemas := sharedSpecDocument(t).Components.Schemas
+	for _, field := range []struct{ schema, name, kind string }{
+		{"ContinueSessionRequest", "replace_source", "boolean"},
+		{"SessionDerivationPayload", "replace_source", "boolean"},
+		{"SessionPayload", "replaced_by_session_id", "string"},
+		{"SessionPayload", "supports_source_replacement", "boolean"},
+		{"WorkspaceDetailPayload", "profile_providers", "array"},
+		{"WorkspaceDetailPayload", "profile_providers_unavailable", "boolean"},
+	} {
+		t.Run("Should preserve optional "+field.schema+"."+field.name, func(t *testing.T) {
+			t.Parallel()
+			ref := schemas[field.schema]
+			if ref == nil || ref.Value == nil {
+				t.Fatalf("missing schema %s", field.schema)
+			}
+			assertNotRequired(t, ref.Value, field.name)
+			property := ref.Value.Properties[field.name]
+			if property == nil || property.Value == nil || !property.Value.Type.Is(field.kind) {
+				t.Fatalf("%s.%s must be a %s", field.schema, field.name, field.kind)
+			}
+		})
+	}
+}
+
+// UT-023 requires two canonical request kinds and a plain string in responses.
 func TestAgentKindRequestSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document: %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	schemas := doc.Components.Schemas
 	for _, name := range []string{"CreateAgentPayload", "DuplicateAgentRequest", "DuplicateAgentOverrides"} {
 		t.Run("Should list the request kinds on "+name, func(t *testing.T) {

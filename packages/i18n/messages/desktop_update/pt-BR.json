@@ -1,0 +1,17 @@
+{
+    "desktop_update_download_timeout": "O download da atualização do aplicativo excedeu o tempo limite. Tente atualizar novamente.",
+    "desktop_update_installer_timeout": "O instalador do aplicativo não ficou pronto a tempo. Tente atualizar novamente.",
+    "desktop_update_restart_deferred": "Reinicialização adiada. Salve ou descarte suas alterações e tente atualizar novamente.",
+    "desktop_update_restart_failed": "O aplicativo não conseguiu reiniciar para concluir a atualização. Tente atualizar novamente.",
+    "desktop_update_network_failed": "Não foi possível baixar a atualização do aplicativo. A conexão falhou com o erro {error}. Verifique a conexão de rede e tente atualizar novamente.",
+    "desktop_update_install_failed": "Não foi possível instalar a atualização do aplicativo.",
+    "desktop_update_version_unchanged": "O instalador do aplicativo não substituiu a versão {version}.",
+    "desktop_update_handoff_timeout": "A instalação da atualização do aplicativo não começou dentro do prazo.",
+    "desktop_update_previous_install_incomplete": "A instalação anterior do aplicativo não foi concluída.",
+    "desktop_update_checks_paused": "A instalação anterior falhou. As verificações automáticas de atualização do aplicativo estão pausadas. Tente de novo manualmente.",
+    "desktop_update_attempt_mismatch": "o ID da tentativa de atualização do aplicativo não corresponde à operação",
+    "desktop_update_digest_mismatch": "o hash do arquivo do aplicativo não corresponde ao da operação",
+    "desktop_update_version_incomparable": "Não é possível comparar a versão instalada do aplicativo com a versão publicada.",
+    "desktop_update_current": "O aplicativo CompozyOS está atualizado.",
+    "desktop_update_available": "A versão {version} do aplicativo CompozyOS está disponível."
+}

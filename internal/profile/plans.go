@@ -300,10 +300,28 @@ func (m *Manager) deletePlan(ctx context.Context, q queryer, profile Profile) (D
 	if err != nil {
 		return DeletePlan{}, err
 	}
+	return finalizeDeletePlan(ctx, q, profile, plan)
+}
+
+func finalizeDeletePlan(ctx context.Context, q queryer, profile Profile, plan DeletePlan) (DeletePlan, error) {
+	var err error
+	var catalogRevision, assignmentVersion int64
+	if err := q.QueryRowContext(ctx, `
+ SELECT (SELECT COUNT(*) FROM session_label_groups WHERE profile_id=?1),
+ (SELECT COUNT(*) FROM session_labels WHERE profile_id=?1),
+ (SELECT COUNT(*) FROM session_label_assignments WHERE profile_id=?1) +
+ (SELECT COUNT(*) FROM session_label_detached_values WHERE profile_id=?1),
+ COALESCE((SELECT revision FROM session_label_catalogs WHERE profile_id=?1),0),
+ COALESCE((SELECT SUM(revision) FROM session_label_state WHERE profile_id=?1),0)`, profile.ID).
+		Scan(&plan.Removed.SessionLabelGroups, &plan.Removed.SessionLabels, &plan.Removed.SessionLabelAssignments,
+			&catalogRevision, &assignmentVersion); err != nil {
+		return DeletePlan{}, fmt.Errorf("profile: count session labels for removal: %w", err)
+	}
 	plan.Revision, err = fingerprint(struct {
-		Profile Profile
-		Plan    DeletePlan
-	}{profile, plan})
+		Profile                            Profile
+		Plan                               DeletePlan
+		CatalogRevision, AssignmentVersion int64
+	}{profile, plan, catalogRevision, assignmentVersion})
 	if err != nil {
 		return DeletePlan{}, err
 	}

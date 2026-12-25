@@ -3,9 +3,10 @@
  *
  * - `text` — an input, textarea, select or contenteditable (the Lexical composer).
  * - `terminal` — anything inside a terminal view, including xterm's helper textarea.
+ * - `page` — a web page of the Browser, which can have a text field in focus.
  * - `none` — the shell itself.
  */
-export type ShortcutSurface = "text" | "terminal" | "none";
+export type ShortcutSurface = "text" | "terminal" | "page" | "none";
 
 /** The slice of a keyboard event the policy reads; a DOM `KeyboardEvent` satisfies it. */
 export interface ShortcutKeyEvent {
@@ -30,16 +31,10 @@ const CARET_CODES: ReadonlySet<string> = new Set([
   "Delete",
 ]);
 
-/** Editing chords a text control owns: select all, clipboard, bold/italic/underline. */
-const TEXT_EDITING_CODES: ReadonlySet<string> = new Set([
-  "KeyA",
-  "KeyC",
-  "KeyV",
-  "KeyX",
-  "KeyB",
-  "KeyI",
-  "KeyU",
-]);
+/** Editing chords every text control owns: select all and clipboard. */
+const TEXT_EDITING_CODES: ReadonlySet<string> = new Set(["KeyA", "KeyC", "KeyV", "KeyX"]);
+/** Bold, italic and underline. A page says itself whether it used them. */
+const TEXT_FORMAT_CODES: ReadonlySet<string> = new Set(["KeyB", "KeyI", "KeyU"]);
 
 export function shortcutSurface(target: EventTarget | null): ShortcutSurface {
   if (!(target instanceof Element)) return "none";
@@ -60,7 +55,7 @@ export function shortcutSurface(target: EventTarget | null): ShortcutSurface {
 }
 
 /** Undo/redo, select all, clipboard, formatting and caret moves stay with the text control. */
-function isNativeTextChord(event: ShortcutKeyEvent, apple: boolean): boolean {
+function isNativeTextChord(event: ShortcutKeyEvent, apple: boolean, formats: boolean): boolean {
   const primary = apple ? event.metaKey : event.ctrlKey;
   const secondary = apple ? event.ctrlKey : event.metaKey;
   if (primary && !secondary && !event.altKey) {
@@ -68,6 +63,7 @@ function isNativeTextChord(event: ShortcutKeyEvent, apple: boolean): boolean {
     // Ctrl+Y is redo on Windows and Linux.
     if (!apple && !event.shiftKey && event.code === "KeyY") return true;
     if (!event.shiftKey && TEXT_EDITING_CODES.has(event.code)) return true;
+    if (formats && !event.shiftKey && TEXT_FORMAT_CODES.has(event.code)) return true;
   }
   if (!CARET_CODES.has(event.code)) return false;
   if (apple) return !event.ctrlKey && event.altKey !== event.metaKey;
@@ -127,7 +123,7 @@ function isShellControlChord(event: ShortcutKeyEvent): boolean {
  * One policy for the document listener and the terminal, so both decide alike:
  * composition, AltGr and Mac layout characters typed with Option are typing; unmodified and shift-only chords never leave a
  * text field or the terminal (WCAG 2.1.4); every other bound chord fires, except the
- * native editing chords a text control owns and, off Apple, Ctrl-only chords in the terminal.
+ * native editing chords and reserved terminal control keys.
  */
 export function isShortcutEligible(
   event: ShortcutKeyEvent,
@@ -139,7 +135,10 @@ export function isShortcutEligible(
   if (!modified) return surface === "none";
   if (!apple && event.getModifierState("AltGraph")) return false;
   if (apple && surface !== "none" && isOptionTyping(event)) return false;
-  if (surface === "text") return !isNativeTextChord(event, apple);
-  if (surface === "terminal") return apple || !isShellControlChord(event);
+  if (surface === "text" || surface === "page")
+    return !isNativeTextChord(event, apple, surface === "text");
+  if (surface === "terminal" && isShellControlChord(event)) {
+    return apple && !["c", "d", "l", "r", "w"].includes(event.key.toLowerCase());
+  }
   return true;
 }

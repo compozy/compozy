@@ -1,3 +1,6 @@
+import { loopStartKindLabel } from "./loop-bindings";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopCatalogEntry } from "../types";
 
 export type LoopAutomationStartKind = "schedule" | "trigger" | "webhook";
@@ -75,36 +78,63 @@ export function projectLoopTargetCatalog({
 }
 
 /** Plain words for each automation start a Loop may allow. */
-const START_KIND_COPY: Record<
-  LoopAutomationStartKind,
-  { by: string; noun: string; fallback: string }
-> = {
-  schedule: { by: "on a schedule", noun: "scheduled", fallback: "" },
-  trigger: { by: "by an event", noun: "event", fallback: ", or start it on a schedule" },
-  webhook: { by: "by a link", noun: "link", fallback: ", or start it on a schedule" },
-};
+const startKindCopyForLocale = (
+  locale = getLocale()
+): Record<LoopAutomationStartKind, { by: string; noun: string; fallback: string }> => ({
+  schedule: {
+    by: m.loops_on_a_schedule({}, { locale }),
+    noun: m.loops_scheduled({}, { locale }),
+    fallback: "",
+  },
+  trigger: {
+    by: m.loops_by_an_event({}, { locale }),
+    noun: m.loops_event({}, { locale }),
+    fallback: m.loops_or_start_it_on_a_schedule({}, { locale }),
+  },
+  webhook: {
+    by: m.loops_by_a_link({}, { locale }),
+    noun: m.loops_link({}, { locale }),
+    fallback: m.loops_or_start_it_on_a_schedule({}, { locale }),
+  },
+});
 
 export function loopTargetAvailabilityMessage(
   catalog: LoopTargetCatalog,
-  mode: "create" | "edit"
+  mode: "create" | "edit",
+  locale = getLocale()
 ): string | null {
   if (catalog.status === "loading") {
-    return `Checking whether ${catalog.selectedName} declares the ${catalog.requiredStartKind} start kind.`;
+    return m.loops_checking_whether_selectedname_declares_the_requiredstartkind_start_kind(
+      {
+        selectedName: catalog.selectedName,
+        requiredStartKind: loopStartKindLabel(catalog.requiredStartKind, locale),
+      },
+      { locale }
+    );
   }
   if (catalog.status === "incompatible") {
-    const start = START_KIND_COPY[catalog.requiredStartKind];
+    const start = startKindCopyForLocale(locale)[catalog.requiredStartKind];
     const recovery =
       mode === "edit"
-        ? `Update this Loop to allow ${start.noun} starts before saving.`
-        : `Choose a Loop that allows ${start.noun} starts${start.fallback}.`;
-    return `${catalog.selectedName} can't be started ${start.by}. ${recovery}`;
+        ? m.loops_update_this_loop_to_allow_noun_starts_before({ noun: start.noun }, { locale })
+        : m.loops_choose_a_loop_that_allows_noun_starts_fallback(
+            { noun: start.noun, fallback: start.fallback },
+            { locale }
+          );
+    return m.loops_selectedname_cant_be_started_by_recovery(
+      { selectedName: catalog.selectedName, by: start.by, recovery },
+      { locale }
+    );
   }
   if (catalog.status === "unavailable") {
     const recovery =
       mode === "edit"
-        ? "Restore access to this Loop before saving."
-        : "Choose an available Loop before saving.";
-    return `${catalog.selectedName} could not be loaded from this workspace. ${recovery}`;
+        ? m.loops_restore_access_to_this_loop_before_saving({}, { locale })
+        : m.loops_choose_an_available_loop_before_saving({}, { locale });
+    return m.loops_selectedname_could_not_be_loaded_from_this_workspace(
+      { selectedName: catalog.selectedName, recovery },
+      { locale }
+    );
   }
   return null;
 }

@@ -86,6 +86,7 @@ func (n *daemonNativeTools) automationTriggersList(
 }
 
 type automationJobsListInput struct {
+	AgentName   string `json:"agent_name,omitempty"`
 	Scope       string `json:"scope,omitempty"`
 	WorkspaceID string `json:"workspace,omitempty"`
 	Source      string `json:"source,omitempty"`
@@ -102,6 +103,7 @@ func (i automationJobsListInput) query(
 	readScope store.ReadScope,
 ) (automationpkg.JobListQuery, error) {
 	query := automationpkg.JobListQuery{
+		AgentName:   strings.TrimSpace(i.AgentName),
 		ReadScope:   readScope,
 		WorkspaceID: strings.TrimSpace(i.WorkspaceID),
 		Target:      strings.TrimSpace(i.Target),

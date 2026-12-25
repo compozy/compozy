@@ -1,5 +1,6 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { SessionGoalSnapshot } from "@/systems/session/types";
@@ -249,6 +250,57 @@ describe("SessionGoalStrip", () => {
     expect(onPrefillComposer).toHaveBeenCalledWith(
       "/goal replace run_expected Ship the calm transcript"
     );
+  });
+
+  it("Should keep the expanded goal, run link, and exact draft when the locale changes", () => {
+    const previous = getLocalePreference();
+    const onPrefillComposer = vi.fn();
+    const goal = snapshot({
+      last_verdict: {
+        outcome: "rejected",
+        blocking_issues: [{ id: "issue_1", note: "Fix the API" }],
+        evidence_ref: "verdict_007",
+        evaluated_at: "2026-07-10T12:00:00Z",
+      },
+    });
+    try {
+      setLocalePreference("en");
+      render(
+        <SessionGoalStrip
+          snapshot={goal}
+          onPrefillComposer={onPrefillComposer}
+          composerAffordance={{
+            kind: "replace",
+            expectedRunId: goal.run_id,
+            objective: goal.objective,
+          }}
+        />
+      );
+      fireEvent.click(screen.getByTestId("goal-strip-line"));
+      const body = screen.getByTestId("goal-strip-body");
+      expect(body).toHaveTextContent("Running · live");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(body).toHaveTextContent("Em execução · ao vivo");
+      expect(body).toHaveTextContent("Rejeitado · 1 problema impeditivo");
+      expect(body).toHaveTextContent("verdict_007");
+      expect(screen.getByTestId("session-goal-strip")).toHaveAttribute(
+        "data-run-status",
+        "running"
+      );
+      const link = screen.getByRole("link", { name: "Abrir execução" });
+      expect(link).toHaveAttribute("data-params", JSON.stringify({ runId: "run_1" }));
+      expect(link).toHaveAttribute("data-hash", "node-goal");
+      fireEvent.click(screen.getByRole("button", { name: "Criar rascunho de substituição" }));
+      expect(onPrefillComposer).toHaveBeenCalledExactlyOnceWith(
+        "/goal replace run_1 Migrate the session transcript"
+      );
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should render the last verdict as quiet body text with mono evidence", () => {

@@ -15,6 +15,8 @@ export default defineConfig({
     },
     projects: [
       "web/vitest.config.ts",
+      "packages/i18n/vitest.config.ts",
+      "packages/client-core/vitest.config.ts",
       "infra/cloud-edge/vitest.config.ts",
       "packages/ui/vitest.config.ts",
       "packages/site/vitest.config.ts",

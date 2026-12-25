@@ -37,9 +37,9 @@ func warnWindowManagerDeprecations(cmd *cobra.Command, deprecations []windowmana
 		}
 		seen[deprecation.Surface] = true
 		if deprecation.Surface == "window.toggle_floating" {
-			cmd.PrintErrln(
-				"warning: `window float` is deprecated and does nothing; floating windows were removed. It will be deleted in v0.8.0.",
-			)
+			const warning = "warning: `window float` is deprecated and does nothing; " +
+				"floating windows were removed. It will be deleted in v0.8.0."
+			cmd.PrintErrln(commandLabel(cmd, warning))
 			continue
 		}
 		surface := surfaces[deprecation.Surface]
@@ -64,7 +64,12 @@ func warnWindowManagerDeprecations(cmd *cobra.Command, deprecations []windowmana
 			"layout.balance.tab_id",
 			"layout balance --tab",
 		).Replace(deprecation.Replacement)
-		cmd.PrintErrln(fmt.Sprintf("warning: %#q is deprecated; %s Use %s. It will be deleted in %s.",
-			surface, deprecation.Message, replacement, deprecation.RemovalRelease))
+		if replacement == "remove the retired shortcut binding" {
+			replacement = commandLabel(cmd, replacement)
+		}
+		cmd.PrintErrln(fmt.Sprintf(
+			commandLabel(cmd, "warning: %#q is deprecated; %s Use %s. It will be deleted in %s."),
+			surface, commandLabel(cmd, deprecation.Message), replacement, deprecation.RemovalRelease,
+		))
 	}
 }

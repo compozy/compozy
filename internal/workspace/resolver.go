@@ -55,20 +55,23 @@ type Resolver struct {
 	agentConfigWatched    map[string]struct{}
 	agentConfigGeneration uint64
 	skillsConfigCache     map[string]*cachedSkillsConfig
+	skillSourceCache      map[string]*cachedSkillSources
 	identityCache         map[string]cachedIdentityEntry
 	rootCanonicalCache    map[string]cachedCanonicalRoot
+	missingRoots          map[string]*missingRootEntry
+	missingRootRefs       map[string]string
+	missingRootWarned     map[string]struct{}
 }
 
 var _ RuntimeResolver = (*Resolver)(nil)
 var _ ProfileRuntimeResolver = (*Resolver)(nil)
 
 type cachedEntry struct {
-	workspace    Workspace
-	resolved     ResolvedWorkspace
-	snapshots    map[string]filesnap.Snapshot
-	skillSources map[string]workspaceSkillScan
-	lastAccess   time.Time
-	validatedAt  time.Time
+	workspace   Workspace
+	resolved    ResolvedWorkspace
+	snapshots   map[string]filesnap.Snapshot
+	lastAccess  time.Time
+	validatedAt time.Time
 }
 
 const rollbackDeleteTimeout = 2 * time.Second
@@ -103,8 +106,12 @@ func NewResolver(store Store, opts ...Option) (*Resolver, error) {
 		agentConfigCache:    make(map[string]*cachedAgentConfig),
 		agentConfigObserved: make(map[string]*agentConfigObservation),
 		skillsConfigCache:   make(map[string]*cachedSkillsConfig),
+		skillSourceCache:    make(map[string]*cachedSkillSources),
 		identityCache:       make(map[string]cachedIdentityEntry),
 		rootCanonicalCache:  make(map[string]cachedCanonicalRoot),
+		missingRoots:        make(map[string]*missingRootEntry),
+		missingRootRefs:     make(map[string]string),
+		missingRootWarned:   make(map[string]struct{}),
 	}, nil
 }
 
@@ -135,10 +142,14 @@ func (r *Resolver) resolve(
 ) (resolved ResolvedWorkspace, err error) {
 	start := r.now()
 	cacheHit := false
+	suppressedMissing := false
 	workspaceID := ""
-	defer r.observeResolve(start, &workspaceID, &cacheHit, &resolved, &err)
+	defer func() {
+		r.observeResolveWithSuppressed(start, &workspaceID, &cacheHit, suppressedMissing, &resolved, &err)
+	}()
 
-	ws, identity, err := r.resolveRegistration(ctx, idOrNameOrPath)
+	ws, identity, suppressed, err := r.resolveRegistrationObserved(ctx, idOrNameOrPath)
+	suppressedMissing = suppressed
 	workspaceID = ws.ID
 	if err != nil {
 		return ResolvedWorkspace{}, err
@@ -153,33 +164,22 @@ func (r *Resolver) resolve(
 	r.mu.RLock()
 	generation := r.agentConfigGeneration
 	r.mu.RUnlock()
-	cfg, hadCachedConfig, err := r.configForSkillScan(ws, profileName, cacheKey)
+	cfg, skillsCfg, hadCachedConfig, err := r.configForSkillScan(ws, profileName, cacheKey)
 	if err != nil {
 		return ResolvedWorkspace{}, err
 	}
-	scan, err := r.scanWorkspace(ctx, ws, profileName, &cfg.Skills)
+	scan, err := r.scanWorkspace(ctx, ws, profileName, &skillsCfg)
 	if err != nil {
 		return ResolvedWorkspace{}, err
 	}
 
 	now := r.now()
-
-	r.mu.Lock()
-	r.evictExpiredLocked(now)
-	if cached := r.cache[cacheKey]; cached != nil && cached.canReuse(ws, scan) {
-		cached.lastAccess = now
-		cached.validatedAt = now
-		cached.skillSources = scan.skillSources
+	if reused, ok := r.reuseValidatedCacheEntry(cacheKey, ws, identity.WorkspaceID, scan, now); ok {
 		cacheHit = true
-		resolved = cloneResolvedWorkspace(&cached.resolved)
-		resolved.Workspace = cloneWorkspace(ws)
-		resolved.WorkspaceID = identity.WorkspaceID
-		r.mu.Unlock()
-		return resolved, nil
+		return reused, nil
 	}
-	r.mu.Unlock()
 	if hadCachedConfig {
-		cfg, scan, err = r.refreshSkillScanConfig(ctx, ws, profileName, &cfg, scan)
+		cfg, scan, err = r.refreshSkillScanConfig(ctx, ws, profileName, &skillsCfg, scan)
 		if err != nil {
 			return ResolvedWorkspace{}, err
 		}
@@ -191,21 +191,7 @@ func (r *Resolver) resolve(
 	}
 	resolved.WorkspaceID = identity.WorkspaceID
 	resolved.ProfileID = strings.TrimSpace(profileID)
-
-	r.mu.Lock()
-	r.evictExpiredLocked(now)
-	if generation == r.agentConfigGeneration {
-		r.cache[cacheKey] = &cachedEntry{
-			workspace:    cloneWorkspace(ws),
-			resolved:     cloneResolvedWorkspace(&resolved),
-			snapshots:    cloneSnapshots(scan.snapshots),
-			skillSources: scan.skillSources,
-			lastAccess:   now,
-			validatedAt:  now,
-		}
-	}
-	r.mu.Unlock()
-
+	r.storeResolvedCacheEntry(cacheKey, generation, ws, &resolved, scan, now)
 	return resolved, nil
 }
 
@@ -213,6 +199,17 @@ func (r *Resolver) observeResolve(
 	start time.Time,
 	workspaceID *string,
 	cacheHit *bool,
+	resolved *ResolvedWorkspace,
+	err *error,
+) {
+	r.observeResolveWithSuppressed(start, workspaceID, cacheHit, false, resolved, err)
+}
+
+func (r *Resolver) observeResolveWithSuppressed(
+	start time.Time,
+	workspaceID *string,
+	cacheHit *bool,
+	suppressed bool,
 	resolved *ResolvedWorkspace,
 	err *error,
 ) {
@@ -228,7 +225,7 @@ func (r *Resolver) observeResolve(
 	}
 
 	level := slog.LevelWarn
-	if errors.Is(*err, context.Canceled) {
+	if errors.Is(*err, context.Canceled) || suppressed {
 		level = slog.LevelDebug
 	}
 	r.logger.Log(context.Background(), level, "workspace.resolve.error",
@@ -289,6 +286,7 @@ func (r *Resolver) resolveOrRegisterForProfile(
 		return ResolvedWorkspace{}, err
 	}
 	if !created {
+		r.clearMissingRoot(ws.ID, true, ws.RootDir)
 		return r.resolve(ctx, ws.ID, profileName, profileID)
 	}
 
@@ -388,6 +386,8 @@ func (r *Resolver) Invalidate(workspaceID string) {
 		}
 	}
 	r.deleteSkillsConfigLocked(trimmedID)
+	r.deleteSkillSourcesLocked(trimmedID)
+	r.evictMissingRootEntryLocked(trimmedID)
 	r.mu.Unlock()
 	if r.invalidationHook != nil {
 		r.invalidationHook()
@@ -395,6 +395,7 @@ func (r *Resolver) Invalidate(workspaceID string) {
 }
 
 // InvalidateAll clears every cached runtime snapshot after a global dependency changes.
+// Skill discovery evidence stays, because each scan checks it against the filesystem before reuse.
 func (r *Resolver) InvalidateAll() {
 	if r == nil {
 		return

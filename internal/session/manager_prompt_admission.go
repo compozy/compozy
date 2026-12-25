@@ -121,12 +121,13 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	if parked || queuedInstance {
+	queueOnly := parked || queuedInstance
+	if queueOnly {
 		// The fingerprint keeps the requested mode so a retry matches across a
 		// park or a return; only delivery becomes a queued input.
 		admissionReq.Mode = string(BusyInputModeQueue)
 	}
-	admissionReq.DirectDispatch = !parked && !queuedInstance && (target.session == nil || !target.session.IsPrompting())
+	admissionReq.DirectDispatch = !queueOnly && (target.session == nil || !target.session.IsPrompting())
 	req := preparation.request
 	sender := promptBudgetSender(req)
 	if sender != "" {
@@ -138,6 +139,11 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	replayed, found, err := m.replayPromptAdmission(ctx, admissionReq)
 	if err != nil {
 		return SendPromptResult{}, err
+	}
+	// The sender comes from the bound receipt. Recheck the key under the
+	// admission lock so a recovery cannot create a fresh extension prompt.
+	if req.requireSenderReservation && (!found || sender == "") {
+		return SendPromptResult{}, store.ErrSessionPromptIdempotencyConflict
 	}
 	if replayed != nil {
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
@@ -282,13 +288,16 @@ func (m *Manager) submitAdmittedDirectPrompt(
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {
 		if errors.Is(err, ErrPromptInProgress) && !committed {
+			if req.rejectIfBusy {
+				return SendPromptResult{}, err
+			}
 			if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == restartContinuationKind {
 				return SendPromptResult{}, err
 			}
 			return m.submitAdmittedBusyPrompt(ctx, session, req, mode, admissionReq)
 		}
 		if committed {
-			return SendPromptResult{}, m.promptDispatchIndeterminate(ctx, admission, err)
+			return SendPromptResult{}, m.failCommittedPrompt(ctx, admission, err, directPromptDropSummary(err))
 		}
 		return SendPromptResult{}, err
 	}
@@ -308,6 +317,9 @@ func (m *Manager) submitAdmittedBusyPrompt(
 	mode BusyInputMode,
 	admissionReq store.SessionPromptAdmissionRequest,
 ) (SendPromptResult, error) {
+	if req.rejectIfBusy {
+		return SendPromptResult{}, ErrPromptInProgress
+	}
 	switch mode {
 	case BusyInputModeQueue:
 		return m.enqueueAdmittedBusyPrompt(ctx, session, req.supersede, admissionReq)

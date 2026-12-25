@@ -1,4 +1,12 @@
-import { clientID, computerApiBaseUrl, daemonFetch, type ComputerId } from "@/lib/api-client";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import {
+  apiErrorMessage,
+  clientID,
+  computerApiBaseUrl,
+  daemonFetch,
+  type ComputerId,
+} from "@/lib/api-client";
 import type { ZodType } from "zod";
 
 import {
@@ -35,11 +43,12 @@ export class TerminalApiError extends Error {
   }
 }
 
-const TERMINAL_PROTOCOL_ERROR_MESSAGE = "The daemon returned an invalid terminal response.";
+const terminalProtocolErrorMessageForLocale = (locale = getLocale()) =>
+  m.terminal_the_daemon_returned_an_invalid_terminal_response({}, { locale });
 
 export class TerminalProtocolError extends Error {
   constructor(public readonly status: number) {
-    super(TERMINAL_PROTOCOL_ERROR_MESSAGE);
+    super(terminalProtocolErrorMessageForLocale(getLocale()));
     this.name = "TerminalProtocolError";
   }
 }
@@ -72,6 +81,13 @@ export function terminalScopeQuery(scope: TerminalScopeParams): URLSearchParams 
   return query;
 }
 
+/** Asks for the owner session, the foreground program and the input request source. */
+export function terminalContextQuery(scope: TerminalScopeParams): URLSearchParams {
+  const query = terminalScopeQuery(scope);
+  query.set("include_context", "true");
+  return query;
+}
+
 export function withTerminalQuery(url: string, query: URLSearchParams): string {
   const serialized = query.toString();
   return serialized === "" ? url : `${url}?${serialized}`;
@@ -99,7 +115,7 @@ export function terminalResponseError(response: Response, body: unknown): Termin
   const parsed = terminalErrorEnvelopeSchema.safeParse(body);
   if (parsed.success) {
     return new TerminalApiError(
-      parsed.data.error.message,
+      apiErrorMessage(body) ?? parsed.data.error.message,
       response.status,
       parsed.data.error.code,
       parsed.data.error.details
@@ -108,7 +124,7 @@ export function terminalResponseError(response: Response, body: unknown): Termin
   const remoteParsed = remoteTerminalErrorEnvelopeSchema.safeParse(body);
   if (remoteParsed.success) {
     return new TerminalApiError(
-      remoteParsed.data.error,
+      apiErrorMessage(body) ?? remoteParsed.data.error,
       response.status,
       remoteParsed.data.code,
       remoteParsed.data.details

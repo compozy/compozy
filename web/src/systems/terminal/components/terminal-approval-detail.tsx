@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Folder, SquareTerminal, TriangleAlert } from "@compozy/ui/icons";
 
 import { CodeBlock, cn, MonoId } from "@compozy/ui";
@@ -27,12 +29,16 @@ function TerminalOpenApprovalDetail({
 }: {
   detail: Extract<TerminalPermissionDetail, { kind: "open" }>;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-start gap-2" data-testid="terminal-open-approval-detail">
       <SquareTerminal aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-warning" />
       <div className="flex min-w-0 flex-col gap-1.5">
         {detail.title ? (
-          <span className="text-form-input wrap-anywhere text-fg">Open {detail.title}</span>
+          <span className="text-form-input wrap-anywhere text-fg">
+            {m.terminal_open({}, { locale })} {detail.title}
+          </span>
         ) : null}
         {detail.cwd || detail.shell ? (
           <span className="flex min-w-0 flex-wrap items-center gap-1.25 wrap-anywhere font-mono text-eyebrow text-subtle">
@@ -55,6 +61,8 @@ function TerminalExecApprovalDetail({
 }: {
   detail: Extract<TerminalPermissionDetail, { kind: "exec" }>;
 }) {
+  const locale = useLocale();
+
   const danger = detail.risk === "irreversible";
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="terminal-approval-detail">
@@ -64,14 +72,14 @@ function TerminalExecApprovalDetail({
           data-testid="terminal-approval-irreversible"
         >
           <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
-          This can&apos;t be undone
+          {m.terminal_this_cant_be_undone({}, { locale })}
         </span>
       ) : null}
       <CodeBlock
         caption=""
         className={cn(danger && "border-transparent bg-destructive-tint shadow-destructive-inset")}
         code={detail.command}
-        copyLabel="Copy command"
+        copyLabel={m.terminal_copy_command({}, { locale })}
         data-testid="terminal-approval-command"
         density="compact"
         language="bash"
@@ -97,7 +105,7 @@ function TerminalExecApprovalDetail({
       ) : null}
       {detail.risk === "unclassifiable" ? (
         <p className="text-eyebrow text-faint" data-testid="terminal-approval-unclassifiable">
-          Couldn&apos;t be classified, so it always asks.
+          {m.terminal_couldnt_be_classified_so_it_always_asks({}, { locale })}
         </p>
       ) : null}
     </div>

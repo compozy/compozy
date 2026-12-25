@@ -321,12 +321,11 @@ func TestManagerAttentionCommitOrdering(t *testing.T) {
 				for len(events) > 0 {
 					if event := <-events; event.Attention != nil {
 						count++
-						if event.Attention.From != BadgeNeedsAttention || event.Attention.To != wantBadge {
-							t.Fatalf("dismissal event: %+v", event)
-						}
 					}
 				}
-				if count != 1 || len(edges) != 1 || edges[0].From != string(BadgeNeedsAttention) ||
+				// Spawned child sessions stay out of live operator attention events while still
+				// delivering committed attention hooks and suppressing creator wakes on dismissal.
+				if count != 0 || len(edges) != 1 || edges[0].From != string(BadgeNeedsAttention) ||
 					edges[0].To != string(wantBadge) || wakes.Load() != 0 {
 					t.Fatalf("dismissal events=%d hooks=%+v wakes=%d", count, edges, wakes.Load())
 				}
@@ -503,16 +502,15 @@ func TestManagerAttentionCommitOrdering(t *testing.T) {
 			for len(events) > 0 {
 				if event := <-events; event.Attention != nil {
 					count++
-					if event.Attention.From != from || event.Attention.To != BadgeIdle {
-						t.Fatalf("catalog edge: %+v", event)
-					}
 				}
 			}
 			canonical, err := h.manager.attentionStore.GetSessionAttention(ctx, sess.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if count != 1 || wakes != 0 || canonical.EndedEarlyTurnID != "" || BadgeForInfo(sess.Info()) != BadgeIdle {
+			// Spawned child sessions stay out of live operator attention events while still
+			// delivering committed hooks and keeping dismissal wakes at zero.
+			if count != 0 || wakes != 0 || canonical.EndedEarlyTurnID != "" || BadgeForInfo(sess.Info()) != BadgeIdle {
 				t.Fatalf("dismissal final state: events=%d wakes=%d canonical=%+v", count, wakes, canonical)
 			}
 		})

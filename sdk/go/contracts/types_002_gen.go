@@ -4,6 +4,38 @@ package contracts
 
 import "time"
 
+type AgentLifecyclePatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type AgentLifecyclePayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	Command         string    `json:"command,omitempty"`
+	Args            []string  `json:"args,omitempty"`
+	Cwd             string    `json:"cwd,omitempty"`
+	PID             int       `json:"pid,omitempty"`
+	Provider        string    `json:"provider,omitempty"`
+	Model           string    `json:"model,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
 type AgentPreStartPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -28,6 +60,11 @@ type AgentPreStartPayload struct {
 	Cwd             string    `json:"cwd,omitempty"`
 	Provider        string    `json:"provider,omitempty"`
 	Model           string    `json:"model,omitempty"`
+}
+
+type AgentRef struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
 }
 
 type AgentSoulConfigProvenancePayload struct {
@@ -87,6 +124,7 @@ type AgentSoulHistoryResponse struct {
 type AgentSoulMutationAfterPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
+	ProfileID        string    `json:"profile_id,omitempty"`
 	WorkspaceID      string    `json:"workspace_id,omitempty"`
 	AgentName        string    `json:"agent_name,omitempty"`
 	SourcePath       string    `json:"source_path,omitempty"`
@@ -200,6 +238,7 @@ type AgentSoulSectionPayload struct {
 type AgentSoulSnapshotResolvedPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
+	ProfileID        string    `json:"profile_id,omitempty"`
 	WorkspaceID      string    `json:"workspace_id,omitempty"`
 	AgentName        string    `json:"agent_name,omitempty"`
 	SourcePath       string    `json:"source_path,omitempty"`
@@ -216,42 +255,4 @@ type AgentSoulValidateParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
 	Body        string `json:"body,omitempty"`
-}
-
-type AgentSoulValidateRequest struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	Body        string `json:"body,omitempty"`
-}
-
-type AgentSpawnedPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type AgentSpawnedPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	Command         string    `json:"command,omitempty"`
-	Args            []string  `json:"args,omitempty"`
-	Cwd             string    `json:"cwd,omitempty"`
-	PID             int       `json:"pid,omitempty"`
-	Provider        string    `json:"provider,omitempty"`
-	Model           string    `json:"model,omitempty"`
-	Error           string    `json:"error,omitempty"`
 }

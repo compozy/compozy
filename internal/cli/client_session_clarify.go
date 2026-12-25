@@ -18,7 +18,7 @@ type ClarificationPendingRecord = contract.ClarificationPendingPayload
 type ClarificationAnswerRequest = contract.ClarificationAnswerRequest
 
 // ClarificationAnswerRecord is the exact shared clarification result.
-type ClarificationAnswerRecord = contract.ClarificationAnswerPayload
+type ClarificationAnswerRecord = contract.ClarifyAnswer
 
 func (c *daemonClient) ListSessionClarifications(
 	ctx context.Context,

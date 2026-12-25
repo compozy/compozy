@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -113,7 +112,7 @@ func newVaultPutCommand(deps commandDeps) *cobra.Command {
 		Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !valueStdin {
-				return errors.New("cli: --value-stdin is required")
+				return cliErrorf("cli: --value-stdin is required")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -141,7 +140,8 @@ func newVaultPutCommand(deps commandDeps) *cobra.Command {
 }
 
 func newVaultDeleteCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+	cmd := &cobra.Command{
 		Use:   "delete <ref>",
 		Short: "Delete one vault secret",
 		Args:  exactOneNonBlankArg(),
@@ -151,22 +151,28 @@ func newVaultDeleteCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			ref := strings.TrimSpace(args[0])
+			question := fmt.Sprintf(humanLabel("Delete the secret %s for good?"), ref)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+				return err
+			}
 			if err := client.DeleteVaultSecret(cmd.Context(), ref); err != nil {
 				return err
 			}
 			return writeVaultDeleteOutput(cmd, vaultDeleteRecord{Ref: ref, Status: vaultDeletedKey})
 		},
 	}
+	bindConfirmFlag(cmd, &yes)
+	return cmd
 }
 
 func readVaultSecretStdin(cmd *cobra.Command) (string, error) {
-	content, err := readOptionalCommandInput(cmd.InOrStdin())
+	content, err := readOptionalCommandInput(cmd.Context(), cmd.InOrStdin(), nil)
 	if err != nil {
 		return "", err
 	}
 	content = strings.TrimRight(content, "\r\n")
 	if strings.TrimSpace(content) == "" {
-		return "", errors.New("cli: secret value is required via --value-stdin")
+		return "", cliErrorf("cli: secret value is required via --value-stdin")
 	}
 	return content, nil
 }
@@ -222,7 +228,7 @@ func vaultRecordsBundle(items []VaultRecord, now func() time.Time) outputBundle 
 				item.Ref,
 				item.Namespace,
 				stringOrDash(item.Kind),
-				fmt.Sprintf("%t", item.Present),
+				humanBool(item.Present),
 				formatAge(now, item.UpdatedAt),
 			}
 		},
@@ -246,9 +252,9 @@ func vaultRecordBundle(item VaultRecord) outputBundle {
 				{Label: vaultRefValue, Value: item.Ref},
 				{Label: "Namespace", Value: stringOrDash(item.Namespace)},
 				{Label: vaultKindValue, Value: stringOrDash(item.Kind)},
-				{Label: authoredContextPresentValue, Value: fmt.Sprintf("%t", item.Present)},
-				{Label: vaultCreatedValue, Value: stringOrDash(formatTime(item.CreatedAt))},
-				{Label: authoredContextUpdatedValue, Value: stringOrDash(formatTime(item.UpdatedAt))},
+				{Label: authoredContextPresentValue, Value: humanBool(item.Present)},
+				{Label: vaultCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
+				{Label: authoredContextUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -281,7 +287,7 @@ func vaultDeleteBundle(item vaultDeleteRecord) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Vault Secret", []keyValue{
 				{Label: vaultRefValue, Value: item.Ref},
-				{Label: vaultStatusValue, Value: item.Status},
+				{Label: vaultStatusValue, Value: humanLabel(item.Status)},
 			}), nil
 		},
 		toon: func() (string, error) {

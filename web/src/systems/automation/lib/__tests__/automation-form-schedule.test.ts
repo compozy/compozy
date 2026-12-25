@@ -6,12 +6,15 @@ import { describe, expect, it } from "vitest";
 import {
   SCHEDULE_QUICK_PICKS,
   scheduleDayTime,
+  scheduleNextRuns,
+  scheduleReadout,
   setScheduleTime,
   toggleScheduleDay,
 } from "../automation-form-schedule";
 import { describeSchedule } from "../automation-sentence";
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const NOW = Date.parse("2026-10-31T12:00:00Z");
 
 describe("schedule builder", () => {
   it.each([
@@ -21,7 +24,7 @@ describe("schedule builder", () => {
     ["Every hour", "0 * * * *", "Every hour, on the hour", null],
     ["Midnight", "0 0 * * *", "Every day at midnight UTC", ALL_DAYS],
   ])("quick pick %s compiles to %s and reads %s", (label, expr, phrase, days) => {
-    expect(SCHEDULE_QUICK_PICKS.find(pick => pick.label === label)?.expr).toBe(expr);
+    expect(SCHEDULE_QUICK_PICKS().find(pick => pick.label === label)?.expr).toBe(expr);
     expect(describeSchedule({ mode: "cron", expr })).toBe(phrase);
     expect(scheduleDayTime(expr)?.days ?? null).toEqual(days);
   });
@@ -49,5 +52,35 @@ describe("schedule builder", () => {
     expect(describeSchedule({ mode: "at", time: "2026-10-08T09:00:00Z" })).toBe(
       "Once on Thu Oct 8 at 09:00 UTC"
     );
+  });
+});
+
+describe("schedule runs", () => {
+  it("shows each run on the clock of its zone across a time change", () => {
+    const schedule = { mode: "cron" as const, expr: "0 9 * * *" };
+    const next = scheduleNextRuns(schedule, NOW, 2, "America/New_York");
+    // New York leaves summer time on November 1, so the second run comes 25 hours later.
+    expect(next.runs?.map(run => [run.relative, run.absolute])).toEqual([
+      ["in 1h", "Sat Oct 31, 09:00"],
+      ["in 1d 2h", "Sun Nov 1, 09:00"],
+    ]);
+  });
+
+  it("shows interval and one-time runs on the clock of the zone", () => {
+    const every = { mode: "every" as const, interval: "1.5h" };
+    expect(scheduleNextRuns(every, NOW, 1, "Asia/Kolkata").runs?.[0]?.absolute).toBe(
+      "Sat Oct 31, 19:00"
+    );
+    const once = { mode: "at" as const, time: "2026-11-01T09:00:00-03:00" };
+    expect(scheduleNextRuns(once, NOW, 1, "America/Sao_Paulo").runs?.[0]?.absolute).toBe(
+      "Sun Nov 1, 09:00"
+    );
+  });
+
+  it("refuses an expression that names no real date, as the daemon does", () => {
+    const schedule = { mode: "cron" as const, expr: "0 9 31 2 *" };
+    const text = "No date matches this expression. It would never run.";
+    expect(scheduleReadout(schedule, NOW)).toEqual({ valid: false, text });
+    expect(scheduleNextRuns(schedule, NOW, 4, "UTC")).toEqual({ runs: [], emptyReason: text });
   });
 });

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { moveSessionToProfile } from "../adapters/session-profile-move-api";
@@ -8,6 +9,8 @@ import type { SessionActionTarget } from "./use-session-actions";
 
 /** Moves the supplied row to another profile and refreshes the catalogs that listed it. */
 export function useMoveSessionToProfile() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
   return useMutation({
@@ -19,7 +22,7 @@ export function useMoveSessionToProfile() {
     }: SessionActionTarget & { targetProfile: string }) =>
       request(signal =>
         moveSessionToProfile(
-          requireWorkspace(workspace_id ?? ""),
+          requireWorkspace(workspace_id ?? "", locale),
           id,
           profile_name,
           targetProfile,
@@ -27,7 +30,11 @@ export function useMoveSessionToProfile() {
         )
       ),
     onSettled: (_data, _error, { id, workspace_id }) => {
-      void invalidateSessionMutationQueries(queryClient, requireWorkspace(workspace_id ?? ""), id);
+      void invalidateSessionMutationQueries(
+        queryClient,
+        requireWorkspace(workspace_id ?? "", locale),
+        id
+      );
     },
   });
 }

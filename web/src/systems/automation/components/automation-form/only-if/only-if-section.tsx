@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 import { useId } from "react";
 
@@ -16,6 +18,8 @@ interface OnlyIfSectionProps {
 
 /** 03 Only if (events and links): optional exact-match conditions, all of which must match. */
 export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
+  const locale = useLocale();
+
   const datalistId = useId();
   const fieldOptions = conditionFieldOptions(form.eventDef);
   const openPayload = form.eventDef ? form.eventDef.openPayload === true : true;
@@ -38,15 +42,15 @@ export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
   return (
     <AutomationFormSection
       data-testid="automation-form-only-if"
-      description="Optional. Every condition must match."
+      description={m.automation_optional_every_condition_must_match({}, { locale })}
       number={3}
-      title="Only if"
+      title={m.automation_only_if({}, { locale })}
     >
       {openPayload ? (
         <datalist id={datalistId}>
           {fieldOptions.map(option => (
             <option key={option} value={option}>
-              {conditionFieldLabel(option)}
+              {conditionFieldLabel(option, locale)}
             </option>
           ))}
         </datalist>
@@ -81,9 +85,11 @@ export function OnlyIfSection({ conditions, form }: OnlyIfSectionProps) {
           variant="ghost"
         >
           <Plus aria-hidden="true" />
-          Add condition
+          {m.automation_add_condition({}, { locale })}
         </Button>
-        <FieldDescription>With no conditions, every event of this kind starts it.</FieldDescription>
+        <FieldDescription>
+          {m.automation_with_no_conditions_every_event_of_this_kind({}, { locale })}
+        </FieldDescription>
       </div>
     </AutomationFormSection>
   );

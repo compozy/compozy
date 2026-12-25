@@ -1,6 +1,10 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { StateGlyphState } from "@compozy/ui";
 
 import type { SessionPayload } from "@/systems/session";
+
+import type { OsWindow } from "./os-types";
 
 export interface TabSignal {
   state: StateGlyphState;
@@ -9,21 +13,37 @@ export interface TabSignal {
 }
 
 /** Session badge → the tab's signal; accent marks attention only. */
-export function sessionSignal(session: SessionPayload | undefined): TabSignal | null {
+function sessionSignal(
+  session: SessionPayload | undefined,
+  locale: Locale = getLocale()
+): TabSignal | null {
   switch (session?.badge) {
     case "running":
-      return { state: "running", label: "Session running" };
+      return { state: "running", label: m.shell_commands_session_running({}, { locale }) };
     case "failed":
-      return { state: "failed", label: "Session failed" };
+      return { state: "failed", label: m.shell_commands_session_failed({}, { locale }) };
+    case "waiting-for-input":
     case "waiting-for-auth":
-      return { state: "attention", label: "Session needs input" };
+      return { state: "attention", label: m.shell_commands_session_needs_input({}, { locale }) };
     case "hung":
     case "needs-attention":
     case "unhealthy":
-      return { state: "attention", label: "Session needs attention" };
+      return {
+        state: "attention",
+        label: m.shell_commands_session_needs_attention({}, { locale }),
+      };
     default:
       return null;
   }
+}
+
+/** The signal of a window's session. A Browser takes only the name of its session. */
+export function windowSessionSignal(
+  win: OsWindow,
+  session: SessionPayload | undefined,
+  locale?: Locale
+): TabSignal | null {
+  return win.app === "session" ? sessionSignal(session, locale) : null;
 }
 
 const SIGNAL_RANK: Record<string, number> = { attention: 0, failed: 1, running: 2 };

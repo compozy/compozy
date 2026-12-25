@@ -3,10 +3,12 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
@@ -17,36 +19,66 @@ func parseLoopInputValidationAPIError(statusCode int, status string, body []byte
 	if json.Unmarshal(body, &payload) != nil || payload.InputValidation == nil {
 		return false, nil
 	}
-	return true, &daemonAPIError{
+	original := &daemonAPIError{
 		statusCode: statusCode,
 		status:     status,
 		payload: contract.ErrorPayload{
-			Error: loopInputValidationMessage(*payload.InputValidation),
+			Error: OutputJSON.loopInputValidationMessage(*payload.InputValidation),
 		},
 	}
+	return true, &cliContextError{cause: original, render: func(format OutputFormat) string {
+		if format == OutputHuman && usePortuguese() {
+			return format.loopInputValidationMessage(*payload.InputValidation)
+		}
+		return original.Error()
+	}}
 }
+
+func loopPromptValidationError(err error) error {
+	failure, ok := errors.AsType[*loop.InputValidationError](err)
+	if !ok || failure.Error() != err.Error() {
+		return err
+	}
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		if format != OutputHuman || !usePortuguese() {
+			return err.Error()
+		}
+		message := format.loopInputValidationMessage(contract.LoopInputValidationErrorPayload{
+			Field: failure.Field, Kind: failure.Kind, Origin: string(failure.Origin),
+			Value: failure.Value, Reason: string(failure.Reason),
+		})
+		if failure.Err != nil {
+			message += ": " + redactToolDiagnostic(humanCLIErrorText(failure.Err))
+		}
+		return fmt.Sprintf("Loop %s: %s", redactToolDiagnostic(failure.Loop), message)
+	}}
+}
+
+const loopInputDomain = "loop_input."
 
 // loopInputKindEnum is how the daemon reports an enum-backed string input.
 const loopInputKindEnum = "enum"
 
-func loopInputValidationMessage(failure contract.LoopInputValidationErrorPayload) string {
+func (format OutputFormat) loopInputValidationMessage(failure contract.LoopInputValidationErrorPayload) string {
 	field := redactToolDiagnostic(failure.Field)
 	kind := cmp.Or(strings.TrimSpace(redactToolDiagnostic(failure.Kind)), "input")
 	message := fmt.Sprintf(
-		"input %q (%s) at %s: ", field, kind, redactToolDiagnostic(failure.Origin),
+		format.label("input %q (%s) at %s: "), field, format.domainLabel(loopInputDomain, kind),
+		format.domainLabel(loopInputDomain, redactToolDiagnostic(failure.Origin)),
 	)
 	if strings.TrimSpace(failure.Reason) != "type_mismatch" {
-		return message + strings.ReplaceAll(
+		reason := strings.ReplaceAll(
 			cmp.Or(strings.TrimSpace(failure.Reason), "invalid value"), "_", " ",
 		)
+		return message + format.domainLabel(loopInputDomain, reason)
 	}
-	message += "type mismatch"
+	message += format.domainLabel(loopInputDomain, "type mismatch")
 	if value := strings.TrimSpace(redactToolDiagnostic(failure.Value)); value != "" {
-		message += fmt.Sprintf(" for value %q", value)
+		message += fmt.Sprintf(format.label(" for value %q"), value)
 	}
 	if loopInputKindIsTextual(failure.Kind) {
 		message += fmt.Sprintf(
-			`; quote it as a JSON string, for example --input '%s="false"'`,
+			format.label(`; quote it as a JSON string, for example --input '%s="false"'`),
 			shellSafeLoopInputField(field),
 		)
 	}

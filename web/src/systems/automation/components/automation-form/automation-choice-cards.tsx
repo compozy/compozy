@@ -1,7 +1,7 @@
 import { Lock, type LucideIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { RadioCard, cn } from "@compozy/ui";
+import { RadioCardGroup } from "@compozy/ui";
 
 export interface AutomationChoice<T extends string> {
   value: T;
@@ -20,7 +20,7 @@ interface AutomationChoiceCardsProps<T extends string> {
   testIdPrefix: string;
 }
 
-/** A row of three `RadioCard`s (Starts, Does); a locked card says why instead of describing. */
+/** A row of three radio cards (Starts, Does). A locked card says why instead of describing. */
 export function AutomationChoiceCards<T extends string>({
   label,
   choices,
@@ -29,36 +29,28 @@ export function AutomationChoiceCards<T extends string>({
   testIdPrefix,
 }: AutomationChoiceCardsProps<T>) {
   return (
-    <div
+    <RadioCardGroup
       aria-label={label}
-      className="grid grid-cols-1 gap-2 @xl/automation:grid-cols-3"
-      role="radiogroup"
-    >
-      {choices.map(choice => {
-        const locked = choice.lockedReason !== undefined;
-        return (
-          <RadioCard
-            className={cn("h-full", locked && "cursor-not-allowed opacity-60")}
-            data-testid={`${testIdPrefix}-${choice.value}`}
-            description={
-              locked ? (
-                <AutomationLockLine>{choice.lockedReason}</AutomationLockLine>
-              ) : (
-                choice.description
-              )
-            }
-            disabled={locked}
-            icon={choice.icon}
-            iconWellSize="lg"
-            key={choice.value}
-            onSelect={() => onChange(choice.value)}
-            selected={choice.value === value}
-            title={choice.title}
-            titleClassName="whitespace-normal"
-          />
-        );
-      })}
-    </div>
+      className="grid-cols-1 @xl/automation:grid-cols-3"
+      iconWellSize="lg"
+      onValueChange={onChange}
+      options={choices.map(choice => ({
+        value: choice.value,
+        title: choice.title,
+        titleClassName: "whitespace-normal",
+        description:
+          choice.lockedReason === undefined ? (
+            choice.description
+          ) : (
+            <AutomationLockLine>{choice.lockedReason}</AutomationLockLine>
+          ),
+        icon: choice.icon,
+        disabled: choice.lockedReason !== undefined,
+        className: "h-full",
+        "data-testid": `${testIdPrefix}-${choice.value}`,
+      }))}
+      value={value}
+    />
   );
 }
 

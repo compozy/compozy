@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { CodeBlock, CopyIconButton, Disclosure, Eyebrow, cn } from "@compozy/ui";
@@ -16,6 +18,8 @@ export function AutomationWebhookEndpoint({
   className,
   ...props
 }: AutomationWebhookEndpointProps) {
+  const locale = useLocale();
+
   return (
     <div
       className={cn("mt-2.5 flex flex-col gap-2", className)}
@@ -28,13 +32,13 @@ export function AutomationWebhookEndpoint({
           {path}
         </span>
         <CopyIconButton
-          copiedLabel="Webhook path copied"
-          copyLabel="Copy webhook path"
+          copiedLabel={m.automation_webhook_path_copied({}, { locale })}
+          copyLabel={m.automation_copy_webhook_path({}, { locale })}
           value={path}
         />
       </div>
       <Disclosure
-        label="Show example request"
+        label={m.automation_show_example_request({}, { locale })}
         size="sm"
         triggerProps={{ "data-testid": "automation-webhook-example-toggle" }}
       >

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"golang.org/x/sys/execabs"
@@ -25,21 +26,27 @@ type gitVersion struct {
 
 var minimumGitVersion = gitVersion{major: 2, minor: 37}
 
+// capabilityRetryInterval is how long a failed probe stands. The user can install or update Git, and a busy
+// machine can delay the probe past its limit, so a failure is never permanent.
+const capabilityRetryInterval = 30 * time.Second
+
 type CapabilityGate struct {
 	runner   GitRunner
 	lookPath func(string) (string, error)
+	now      func() time.Time
 	mu       sync.Mutex
 	cached   bool
+	retryAt  time.Time
 	result   CapabilityDiagnostic
 	err      error
 }
 
 func NewCapabilityGate(runner GitRunner) *CapabilityGate {
-	return &CapabilityGate{runner: runner, lookPath: execabs.LookPath}
+	return NewCapabilityGateWithLookPath(runner, execabs.LookPath)
 }
 
 func NewCapabilityGateWithLookPath(runner GitRunner, lookPath func(string) (string, error)) *CapabilityGate {
-	return &CapabilityGate{runner: runner, lookPath: lookPath}
+	return &CapabilityGate{runner: runner, lookPath: lookPath, now: time.Now}
 }
 
 func (g *CapabilityGate) Check(ctx context.Context) (CapabilityDiagnostic, error) {
@@ -48,7 +55,7 @@ func (g *CapabilityGate) Check(ctx context.Context) (CapabilityDiagnostic, error
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.cached {
+	if g.cached && (g.err == nil || g.clock().Before(g.retryAt)) {
 		return g.result, g.err
 	}
 	result, err := g.probe(ctx)
@@ -56,7 +63,15 @@ func (g *CapabilityGate) Check(ctx context.Context) (CapabilityDiagnostic, error
 		return result, ctxErr
 	}
 	g.result, g.err, g.cached = result, err, true
+	g.retryAt = g.clock().Add(capabilityRetryInterval)
 	return result, err
+}
+
+func (g *CapabilityGate) clock() time.Time {
+	if g.now == nil {
+		return time.Now()
+	}
+	return g.now()
 }
 
 func (g *CapabilityGate) probe(ctx context.Context) (CapabilityDiagnostic, error) {

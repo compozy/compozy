@@ -1,13 +1,13 @@
 // @vitest-environment node
 
-import { lstat, mkdtemp, mkdir, readFile, stat, writeFile, rm } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { seedRuntimeDatabase } from "../runtime-database";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyBrowserRuntimeSeed,
@@ -799,34 +799,55 @@ describe("browser runtime seed helpers", () => {
 });
 
 describe("runtime database seed", () => {
-  // Invariant: each runtime owns a writable database; neither sibling copies nor
-  // later copies inherit writes. Owner: real SQLite, canonical runtime seed suite.
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
-  let root: string | undefined;
-  let homes: string[];
-
-  // The first two copies share the cold helper build and create independently writable databases.
-  beforeAll(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "compozy-browser-database-test-"));
-    homes = ["first", "second", "later"].map(name => path.join(root!, name));
-    await Promise.all(homes.map(home => mkdir(home)));
-    await Promise.all(homes.slice(0, 2).map(home => seedRuntimeDatabase(repoRoot, home)));
-  }, 180_000);
-
-  afterAll(async () => {
-    if (root) await rm(root, { recursive: true, force: true });
-  });
-
+  // Invariant: seedRuntimeDatabase coalesces concurrent template creation and gives each
+  // runtime an independently writable SQLite copy without overwriting an existing home.
+  // Live Go seeder compilation and real schema initialization are verified in
+  // web/e2e/fixtures/runtime-database-seeder/main_integration_test.go (and e2e-web).
   it("keeps concurrent and later database copies independent", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "compozy-browser-database-test-"));
+    const homes = ["first", "second", "later"].map(name => path.join(root, name));
+    const seederPath = path.join(root, "fake-database-seeder.mjs");
+    const invocationsPath = path.join(root, "seeder-invocations.log");
     const databases: DatabaseSync[] = [];
     try {
+      await Promise.all(homes.map(home => mkdir(home)));
+      await writeFile(
+        seederPath,
+        `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const outputIndex = process.argv.indexOf("--output");
+const output = outputIndex === -1 ? "" : process.argv[outputIndex + 1];
+if (!output) {
+  throw new Error("missing --output");
+}
+appendFileSync(${JSON.stringify(invocationsPath)}, "1\\n");
+const db = new DatabaseSync(output);
+db.exec(
+  "CREATE TABLE scheduler_pause (id INTEGER PRIMARY KEY, paused INTEGER NOT NULL); " +
+    "INSERT INTO scheduler_pause (id, paused) VALUES (1, 0);"
+);
+db.close();
+writeFileSync(output + ".telemetry.db", "");
+`,
+        { encoding: "utf8", mode: 0o755 }
+      );
+      await chmod(seederPath, 0o755);
+      vi.stubEnv("COMPOZY_TEST_DATABASE_SEEDER_BIN", seederPath);
+
+      await Promise.all(homes.slice(0, 2).map(home => seedRuntimeDatabase(root, home)));
+
       const first = new DatabaseSync(path.join(homes[0]!, "compozy.db"));
       databases.push(first);
       first.exec("UPDATE scheduler_pause SET paused = 1 WHERE id = 1");
       expect(first.prepare("SELECT paused FROM scheduler_pause WHERE id = 1").get()).toEqual({
         paused: 1,
       });
-      await seedRuntimeDatabase(repoRoot, homes[2]!);
+      await seedRuntimeDatabase(root, homes[2]!);
+      for (const home of homes) {
+        await expect(stat(path.join(home, "compozy.db.telemetry.db"))).resolves.toBeDefined();
+      }
       for (const home of homes.slice(1)) {
         const db = new DatabaseSync(path.join(home, "compozy.db"));
         databases.push(db);
@@ -834,14 +855,17 @@ describe("runtime database seed", () => {
           paused: 0,
         });
       }
-      await expect(seedRuntimeDatabase(repoRoot, homes[0]!)).rejects.toMatchObject({
+      await expect(seedRuntimeDatabase(root, homes[0]!)).rejects.toMatchObject({
         code: "EEXIST",
       });
       expect(first.prepare("SELECT paused FROM scheduler_pause WHERE id = 1").get()).toEqual({
         paused: 1,
       });
+      const invocations = (await readFile(invocationsPath, "utf8")).trim().split("\n");
+      expect(invocations).toHaveLength(1);
     } finally {
       for (const db of databases) db.close();
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

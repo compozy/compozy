@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { Radar, X } from "@compozy/ui/icons";
 
 import {
@@ -50,6 +52,8 @@ function MonitorRow({
   canceling: boolean;
   onCancel?: (monitorId: string) => void;
 }) {
+  const locale = useLocale();
+
   const waking = monitorIsWaking(monitor);
   return (
     <li
@@ -63,13 +67,15 @@ function MonitorRow({
           {monitor.description}
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-transcript-caption text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere">{monitorWatchLabel(monitor)}</span>
+          <span className="min-w-0 wrap-anywhere">{monitorWatchLabel(monitor, locale)}</span>
           <span aria-hidden="true">·</span>
           {waking ? (
-            <span className="shrink-0">Waking the session…</span>
+            <span className="shrink-0">{m.composer_waking_the_session({}, { locale })}</span>
           ) : (
             <span className="shrink-0">
-              {monitor.kind === "timer" ? "fires " : "gives up "}
+              {monitor.kind === "timer"
+                ? m.composer_fires({}, { locale })
+                : m.composer_gives_up({}, { locale })}
               <Time iso={monitor.deadline_at} />
             </span>
           )}
@@ -80,7 +86,10 @@ function MonitorRow({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={`Cancel monitor: ${monitor.description}`}
+          aria-label={m.composer_cancel_monitor_description(
+            { description: monitor.description },
+            { locale }
+          )}
           disabled={canceling}
           onClick={() => onCancel(monitor.monitor_id)}
           className="text-muted-foreground"
@@ -93,12 +102,14 @@ function MonitorRow({
 }
 
 function MonitorLoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center justify-between gap-2 px-0.5">
       <p className="text-transcript-caption text-muted-foreground">{message}</p>
       {onRetry ? (
         <Button type="button" variant="ghost" size="xs" onClick={onRetry}>
-          Try again
+          {m.composer_try_again({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -115,9 +126,13 @@ function MonitorComposerBody({
   onCancel,
   cancelingId = null,
 }: Omit<MonitorComposerControlProps, "onOpenChange">) {
+  const locale = useLocale();
+
   // A gone session outranks rows cached from an earlier read.
   if (missing) {
-    return <MonitorLoadError message="This session is no longer available." />;
+    return (
+      <MonitorLoadError message={m.composer_this_session_is_no_longer_available({}, { locale })} />
+    );
   }
   if (monitors.length > 0) {
     return (
@@ -133,19 +148,27 @@ function MonitorComposerBody({
           ))}
         </ul>
         {failed ? (
-          <MonitorLoadError message="Couldn't refresh monitors." onRetry={onRetry} />
+          <MonitorLoadError
+            message={m.composer_couldnt_refresh_monitors({}, { locale })}
+            onRetry={onRetry}
+          />
         ) : null}
       </div>
     );
   }
   if (failed) {
-    return <MonitorLoadError message="Couldn't load monitors." onRetry={onRetry} />;
+    return (
+      <MonitorLoadError
+        message={m.composer_couldnt_load_monitors({}, { locale })}
+        onRetry={onRetry}
+      />
+    );
   }
   if (loading) {
     // One placeholder row per active monitor the session's summary reports (capped).
     return (
       <ComposerPopoverRowsSkeleton
-        label="Loading monitors"
+        label={m.composer_loading_monitors({}, { locale })}
         data-testid="composer-monitors-loading"
         count={active}
         rowClassName={MONITOR_ROW_FRAME}
@@ -157,7 +180,7 @@ function MonitorComposerBody({
   }
   return (
     <p className="px-0.5 text-transcript-caption text-muted-foreground">
-      Nothing is being monitored.
+      {m.composer_nothing_is_being_monitored({}, { locale })}
     </p>
   );
 }
@@ -169,6 +192,8 @@ function MonitorComposerBody({
  * gives up, with a cancel action that never wakes the session.
  */
 export function MonitorComposerControl({ onOpenChange, ...body }: MonitorComposerControlProps) {
+  const locale = useLocale();
+
   const { active } = body;
   if (active <= 0) return null;
   return (
@@ -178,7 +203,7 @@ export function MonitorComposerControl({ onOpenChange, ...body }: MonitorCompose
           <InputGroupButton
             type="button"
             size="tool"
-            aria-label={monitorControlLabel(active)}
+            aria-label={monitorControlLabel(active, locale)}
             data-testid="composer-monitors-button"
             className="shrink-0 text-warning data-[popup-open]:bg-surface-2"
           />
@@ -194,10 +219,10 @@ export function MonitorComposerControl({ onOpenChange, ...body }: MonitorCompose
       >
         <div className="flex items-baseline gap-2 px-0.5">
           <PopoverTitle className="text-transcript-meta font-semibold text-fg-strong">
-            Monitoring
+            {m.composer_monitoring({}, { locale })}
           </PopoverTitle>
           <span className="ml-auto text-transcript-caption text-faint">
-            Wakes this session when it fires
+            {m.composer_wakes_this_session_when_it_fires({}, { locale })}
           </span>
         </div>
         <MonitorComposerBody {...body} />

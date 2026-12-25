@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { useId, type ReactNode } from "react";
 
@@ -40,6 +42,29 @@ type MarketplaceEntryLinkProps = Omit<
   "flashing" | "onFlashEnd" | "trail" | "className" | "data-testid"
 >;
 
+function MarketplaceEntryMeta({
+  id,
+  contents,
+  words,
+  unverified,
+}: { id: string } & Required<Pick<MarketplaceEntryCardProps, "words" | "unverified">> &
+  Pick<MarketplaceEntryCardProps, "contents">) {
+  const locale = useLocale();
+  return (
+    <CatalogCard.Meta className="gap-y-0.5 font-normal" id={id}>
+      {contents ? <span>{contents}</span> : null}
+      {words.map(word => (
+        <span key={word}>{word}</span>
+      ))}
+      {unverified ? (
+        <Pill form="hollow" size="xs" tone="warning">
+          {m.marketplace_unverified({}, { locale })}
+        </Pill>
+      ) : null}
+    </CatalogCard.Meta>
+  );
+}
+
 /** The same link owns the name, logo and descriptions so the whole target disables together. */
 function MarketplaceEntryLink({
   entry,
@@ -53,6 +78,8 @@ function MarketplaceEntryLink({
   pending,
   compact,
 }: MarketplaceEntryLinkProps) {
+  const locale = useLocale();
+
   const metadataId = useId();
   const descriptionId = useId();
   const hasMetadata = Boolean(contents || words.length || unverified);
@@ -62,13 +89,14 @@ function MarketplaceEntryLink({
   return (
     <Link
       {...link}
-      aria-label={`View ${name} details`}
+      aria-label={m.marketplace_view_name_details({ name }, { locale })}
       aria-describedby={describedBy || undefined}
       disabled={pending}
       tabIndex={pending ? -1 : undefined}
       className={cn(
         MARKETPLACE_ENTRY_IDENTITY_CLASS,
-        "group/entry-link rounded-md outline-none focus-visible:shadow-focus-ring"
+        "group/entry-link rounded-md outline-none focus-visible:shadow-focus-ring",
+        pending && "opacity-55"
       )}
     >
       <MarketplaceEntryLogo entry={entry} size="md" />
@@ -84,17 +112,12 @@ function MarketplaceEntryLink({
             {highlightQuery(name, query)}
           </CatalogCard.Title>
           {hasMetadata ? (
-            <CatalogCard.Meta className="gap-y-0.5 font-normal" id={metadataId}>
-              {contents ? <span>{contents}</span> : null}
-              {words.map(word => (
-                <span key={word}>{word}</span>
-              ))}
-              {unverified ? (
-                <Pill form="hollow" size="xs" tone="warning">
-                  unverified
-                </Pill>
-              ) : null}
-            </CatalogCard.Meta>
+            <MarketplaceEntryMeta
+              id={metadataId}
+              contents={contents}
+              words={words}
+              unverified={unverified}
+            />
           ) : null}
         </div>
         {text ? (
@@ -125,11 +148,7 @@ function MarketplaceEntryCard({
     <CatalogCard
       actionable={!pending}
       aria-busy={pending || undefined}
-      className={cn(
-        MARKETPLACE_ENTRY_CARD_CLASS,
-        flashing ? "marketplace-card-flash" : pending ? "opacity-55" : undefined,
-        className
-      )}
+      className={cn(MARKETPLACE_ENTRY_CARD_CLASS, flashing && "marketplace-card-flash", className)}
       data-compact={compact || undefined}
       data-testid={testId}
       onAnimationEnd={event => {

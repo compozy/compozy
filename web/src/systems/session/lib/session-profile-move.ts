@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import type { SessionPayload } from "../types";
 
 /**
@@ -5,10 +7,11 @@ import type { SessionPayload } from "../types";
  * the row knows; `null` when the move can be tried. The daemon still decides:
  * a worktree with uncommitted changes is only known there.
  */
-export function sessionProfileMoveRefusal(session: SessionPayload): string | null {
-  if (session.state !== "stopped") return "Stop this session before moving it.";
+export function sessionProfileMoveRefusal(session: SessionPayload, locale: Locale): string | null {
+  if (session.state !== "stopped")
+    return m.session_management_stop_this_session_before_moving_it({}, { locale });
   if ((session.children?.total ?? 0) > 0) {
-    return "This session has child sessions. Make them top-level first.";
+    return m.session_management_this_session_has_child_sessions_make_them_top({}, { locale });
   }
   return null;
 }

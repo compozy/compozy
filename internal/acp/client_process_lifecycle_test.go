@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -217,6 +218,32 @@ func TestAgentProcessExitLifecycle(t *testing.T) {
 			}
 			if _, err := handle.stdoutWriter.Write([]byte("late output")); !errors.Is(err, io.ErrClosedPipe) {
 				t.Fatalf("write after process completion error = %v, want closed pipe", err)
+			}
+		})
+	})
+
+	t.Run("Should log a closed connection at DEBUG with its session", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			handle := newFakeHandle(t.TempDir())
+			processCtx, cancelProcess := context.WithCancel(t.Context())
+			defer cancelProcess()
+			proc := &AgentProcess{
+				handle: handle, processCtx: processCtx, cancelProcess: cancelProcess,
+				done: make(chan struct{}), compozySessionID: "sess-closed",
+			}
+			var logs strings.Builder
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			New(WithLogger(logger)).configureAgentConnection(proc, handle, nil)
+			if err := handle.finish(); err != nil {
+				t.Fatal(err)
+			}
+			<-proc.conn.Done()
+			synctest.Wait()
+			for _, fragment := range []string{"level=DEBUG", `msg="connection closed"`, "session_id=sess-closed"} {
+				if !strings.Contains(logs.String(), fragment) {
+					t.Fatalf("connection log = %q, want %s", logs.String(), fragment)
+				}
 			}
 		})
 	})

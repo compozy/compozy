@@ -73,6 +73,9 @@ describe("parseAsciicast", () => {
     expect(() => parseAsciicast(JSON.stringify({ version: 1 }))).toThrow(
       /Unsupported recording format/
     );
+    expect(() => parseAsciicast(JSON.stringify({ version: "draft" }))).toThrow(
+      "Unsupported recording format: version draft."
+    );
     expect(() => parseAsciicast("")).toThrow(/empty/);
   });
 

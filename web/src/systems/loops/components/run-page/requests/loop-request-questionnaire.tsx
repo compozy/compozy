@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "@compozy/ui/icons";
 
@@ -72,6 +74,8 @@ export function LoopRequestQuestionnaire({
   requestState,
   workspaceId = "",
 }: LoopRequestQuestionnaireProps) {
+  const locale = useLocale();
+
   const open = requests.filter(view => view.isAnswerable);
   const settled = requests.filter(view => !view.isAnswerable);
   const focusView = requestFocus ? open.find(view => matchesFocus(view, requestFocus)) : undefined;
@@ -104,11 +108,14 @@ export function LoopRequestQuestionnaire({
       {open.length > 1 ? (
         <div className="flex items-center justify-between gap-2 border-b border-line-soft px-4 py-2">
           <Eyebrow className="text-subtle" data-testid="loop-request-progress">
-            {`Question ${activeIndex + 1} of ${open.length}`}
+            {m.loops_question_value_of_count(
+              { value: activeIndex + 1, count: open.length },
+              { locale }
+            )}
           </Eyebrow>
           <span className="flex items-center gap-0.5">
             <Button
-              aria-label="Previous question"
+              aria-label={m.loops_previous_question({}, { locale })}
               data-testid="loop-request-prev"
               disabled={activeIndex === 0}
               onClick={() => selectAt(activeIndex - 1)}
@@ -119,7 +126,7 @@ export function LoopRequestQuestionnaire({
               <ChevronLeft aria-hidden="true" />
             </Button>
             <Button
-              aria-label="Next question"
+              aria-label={m.loops_next_question({}, { locale })}
               data-testid="loop-request-next"
               disabled={activeIndex >= open.length - 1}
               onClick={() => selectAt(activeIndex + 1)}

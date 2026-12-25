@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -25,7 +26,7 @@ func setExtensionProfileEnablement(
 	}
 	enablement, ok := client.(extensionProfileEnablementClient)
 	if !ok {
-		return ExtensionEnablementRecord{}, errors.New("cli: extension profile enablement client is unavailable")
+		return ExtensionEnablementRecord{}, cliErrorf("cli: extension profile enablement client is unavailable")
 	}
 	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, enablement, client)
 	if err != nil {
@@ -43,11 +44,11 @@ func extensionEnablementBundle(item ExtensionEnablementRecord) outputBundle {
 		jsonValue: item,
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, item) },
 		human: func() (string, error) {
-			state := "Disabled"
+			label := "Disabled in profile %s."
 			if item.Enabled {
-				state = authoredContextEnabledValue
+				label = "Enabled in profile %s."
 			}
-			return state + " in profile " + item.Profile + ".", nil
+			return fmt.Sprintf(humanLabel(label), item.Profile), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject("extension_enablement", []string{profileFlagName, automationEnabledKey}, []string{

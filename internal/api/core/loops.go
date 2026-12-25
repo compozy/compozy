@@ -22,6 +22,8 @@ const (
 	loopActionResume  = "loop_resume"
 	loopActionApprove = "loop_approve"
 	loopInvalidCursor = "invalid_cursor"
+
+	loopEventsMaxBackoff = time.Second
 )
 
 func (h *BaseHandlers) requireLoopService(c *gin.Context) (LoopService, bool) {
@@ -246,8 +248,11 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 	if pollInterval <= 0 {
 		pollInterval = defaultPollInterval
 	}
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
+	// A settled run emits nothing more, but its view can stay open for hours.
+	maxInterval := max(pollInterval, loopEventsMaxBackoff)
+	currentInterval := pollInterval
+	timer := time.NewTimer(currentInterval)
+	defer timer.Stop()
 	for {
 		events, err := service.ListLoopRunEvents(
 			c.Request.Context(),
@@ -260,6 +265,7 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 			h.logSSEWriteFailure("loop_events", err)
 			return
 		}
+		previousSeq := afterSeq
 		for _, event := range events {
 			if event.Seq <= afterSeq {
 				continue
@@ -274,12 +280,18 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 				return
 			}
 		}
+		if afterSeq > previousSeq {
+			currentInterval = pollInterval
+		} else {
+			currentInterval = min(currentInterval*2, maxInterval)
+		}
+		timer.Reset(currentInterval)
 		select {
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }
@@ -309,6 +321,10 @@ func (h *BaseHandlers) mutateLoopRun(c *gin.Context, mutate func(LoopService) er
 }
 
 func (h *BaseHandlers) respondLoopError(c *gin.Context, err error) {
+	if payload, ok := SideLoopErrorPayload(err); ok {
+		c.JSON(FailureStatus(c, StatusForLoopError(err), err), payload)
+		return
+	}
 	if conflict, ok := errors.AsType[*LoopVersionConflictError](err); ok {
 		c.JSON(http.StatusConflict, contract.LoopVersionConflictResponse{
 			Error:          ErrLoopVersionConflict.Error(),

@@ -51,12 +51,18 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
 	}
 
+	var nextBrowser *browserSnapshot
+	if a.state.browser != nil {
+		nextBrowser = a.state.browser.settings.prepare(next.Browser)
+	}
 	a.daemon.mu.Lock()
+	if nextBrowser != nil {
+		a.state.browser.settings.active.Store(nextBrowser)
+	}
 	if nextLoopTargetHealth != nil {
 		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
 	}
-	a.state.deps.Config = next
-	a.state.cfg = next
+	a.state.activeCfg.Store(&next)
 	a.daemon.config = next
 	a.daemon.localComputers.Store(new(next.Computers))
 	preStarter := a.daemon.providerPreStarter
@@ -80,6 +86,9 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if a.state.providerUsage != nil {
 		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)
 	}
+	if a.state.providerAdapters != nil {
+		a.state.providerAdapters.SetAutoUpdate(next.ProviderAdapters.AutoUpdate)
+	}
 	if a.state.toolProjectionEpoch != nil {
 		a.state.toolProjectionEpoch.Advance()
 	}
@@ -95,9 +104,7 @@ func (a daemonSettingsRuntimeApplier) previousActiveConfig(ctx context.Context) 
 	}); ok {
 		return active.ActiveConfig(ctx)
 	}
-	a.daemon.mu.Lock()
-	defer a.daemon.mu.Unlock()
-	return a.state.cfg, nil
+	return *a.state.currentConfig(), nil
 }
 
 func (a daemonSettingsRuntimeApplier) prepareLoopTargetHealthConfigChange(

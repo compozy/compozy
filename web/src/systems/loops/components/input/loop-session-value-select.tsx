@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Button,
@@ -31,8 +33,10 @@ interface LoopSessionValueSelectProps {
 
 /** Session rows before the first page has answered, in a `CommandItem`'s own frame. */
 function SessionRowsSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading sessions">
+    <SkeletonRegion label={m.loops_loading_sessions_2({}, { locale })}>
       {placeholderSlots("session", 4).map(slot => (
         <div
           aria-hidden="true"
@@ -57,6 +61,8 @@ export function LoopSessionValueSelect({
   describedBy,
   onChange,
 }: LoopSessionValueSelectProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const titleOf = useSessionTitleOf();
   const catalog = useLoopSessionCatalog(workspaceId, value);
@@ -72,25 +78,31 @@ export function LoopSessionValueSelect({
         selected={value !== ""}
       >
         <span className="min-w-0 flex-1 truncate text-left text-small-body">
-          {catalog.selected ? titleOf(catalog.selected) : value || "Select session"}
+          {catalog.selected
+            ? titleOf(catalog.selected)
+            : value || m.loops_select_session({}, { locale })}
         </span>
       </CommandSelectTrigger>
       <CommandSelectShell
-        commandProps={{ shouldFilter: false, label: "Search sessions" }}
-        inputPlaceholder="Search session titles or agents..."
+        commandProps={{ shouldFilter: false, label: m.loops_search_sessions({}, { locale }) }}
+        inputPlaceholder={m.loops_search_session_titles_or_agents({}, { locale })}
         inputProps={{
           value: catalog.search,
           onValueChange: catalog.setSearch,
-          "aria-label": "Search sessions",
+          "aria-label": m.loops_search_sessions({}, { locale }),
         }}
       >
-        {catalog.paging ? <span role="status">Loading sessions…</span> : null}
+        {catalog.paging ? (
+          <span role="status">{m.loops_loading_sessions({}, { locale })}</span>
+        ) : null}
         <CommandList>
           {catalog.loading ? (
             <SessionRowsSkeleton />
           ) : (
             <CommandEmpty>
-              {catalog.failed ? "Sessions could not be loaded." : "No sessions match your search."}
+              {catalog.failed
+                ? m.loops_sessions_could_not_be_loaded({}, { locale })
+                : m.loops_no_sessions_match_your_search({}, { locale })}
             </CommandEmpty>
           )}
           <CommandSelectGroup>
@@ -119,9 +131,9 @@ export function LoopSessionValueSelect({
         </CommandList>
         {catalog.failed ? (
           <div role="status" className="px-2 py-1 text-form-hint text-warning">
-            Unable to load sessions.{" "}
+            {m.loops_unable_to_load_sessions({}, { locale })}{" "}
             <Button type="button" size="sm" variant="ghost" onClick={catalog.retry}>
-              Retry
+              {m.loops_retry_3({}, { locale })}
             </Button>
           </div>
         ) : null}
@@ -141,7 +153,7 @@ export function LoopSessionValueSelect({
                 if (event.key === "Enter") event.stopPropagation();
               }}
             >
-              {catalog.paging ? "Loading…" : "Load more"}
+              {catalog.paging ? m.loops_loading({}, { locale }) : m.loops_load_more({}, { locale })}
             </Button>
           </div>
         ) : null}

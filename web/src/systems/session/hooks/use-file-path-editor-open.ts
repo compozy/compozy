@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import type { FilePathToken } from "../lib/file-path-links";
+import type { FilePathToken } from "@/lib/file-path-links";
 import type { OpenInEditor } from "./use-open-in-editor";
 
 /** One editor open at a time per path span, while the desktop shell answers. */

@@ -204,7 +204,8 @@ DELETE FROM session_subagents WHERE workspace_id = sqlc.arg(workspace_id) AND id
 WITH RECURSIVE family(id,state,in_side) AS (
  SELECT sessions.id,sessions.state,sessions.lineage_kind = 'side' FROM sessions WHERE sessions.workspace_id = sqlc.arg(workspace_id) AND sessions.id = sqlc.arg(session_id)
  UNION
- SELECT child.id,child.state,parent.in_side OR child.lineage_kind = 'side' FROM sessions child JOIN family parent ON child.parent_session_id = parent.id
+ SELECT child.id,child.state,parent.in_side OR child.lineage_kind = 'side'
+ FROM family parent CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
  WHERE child.workspace_id = sqlc.arg(workspace_id) AND (child.spawn_role = 'subagent' OR child.lineage_kind = 'side'
   OR (parent.in_side AND LOWER(TRIM(COALESCE(child.spawn_role,''))) = 'auto-title'))
 )
@@ -214,12 +215,13 @@ SELECT id,state FROM family ORDER BY id;
 WITH RECURSIVE tree(id,profile_id,in_side) AS (
  SELECT sessions.id,sessions.profile_id,sessions.lineage_kind = 'side' FROM sessions WHERE sessions.workspace_id = sqlc.arg(workspace_id) AND sessions.id = sqlc.arg(session_id)
  UNION
- SELECT child.id,child.profile_id,parent.in_side OR child.lineage_kind = 'side' FROM sessions child JOIN tree parent ON child.parent_session_id = parent.id
+ SELECT child.id,child.profile_id,parent.in_side OR child.lineage_kind = 'side'
+ FROM tree parent CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
  WHERE child.workspace_id = sqlc.arg(workspace_id) AND child.profile_id = parent.profile_id
   AND child.lineage_kind NOT IN ('continue','fork')
   AND (parent.in_side OR LOWER(TRIM(COALESCE(child.spawn_role,''))) <> 'auto-title')
 )
-SELECT member.id FROM sessions member JOIN tree ON tree.id = member.id
+SELECT member.id FROM tree CROSS JOIN sessions member INDEXED BY sqlite_autoindex_sessions_1 ON member.id = tree.id
 WHERE member.id <> sqlc.arg(session_id)
 ORDER BY member.spawn_depth,member.id;
 

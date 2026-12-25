@@ -153,3 +153,11 @@ containers may use any non-void tag; delimited icon names such as `feature-icon`
 while `iconography` and `silicon` are not. The current native tool rejected the bad tracking/icon
 fixtures and accepted their refinements and the prose control with matching hashes. Evidence:
 `qa/round3-public-lint.json`; all 159 canonical cases and the native extension race suite pass.
+
+## Execution roots
+
+1. Create `docs/design/example/index.html` only in a managed worktree. Keep the registered checkout empty.
+2. Run `open-design-review` there. Confirm that the lint node and a direct session call return the same file digest.
+3. Repeat the Loop with `directory` set to a workspace subdirectory. Confirm that the agent and tool use that directory.
+4. Remove the file. Confirm a path diagnostic with `tool_invalid_input` and no transport retry.
+5. Confirm that a different profile cannot use the session worktree binding.

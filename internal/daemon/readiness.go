@@ -2,12 +2,15 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
+
+const logKeyPhase = "phase"
 
 // readinessSnapshot is the daemon's current lifecycle phase and the step it is running.
 type readinessSnapshot struct {
@@ -67,10 +70,15 @@ func (d *Daemon) timeLifecycleStep(
 	if logger == nil {
 		logger = slog.Default()
 	}
-	attrs := []any{"phase", string(phase), "step", step, "duration_ms", time.Since(started).Milliseconds()}
+	attrs := []any{logKeyPhase, string(phase), "step", step, "duration_ms", time.Since(started).Milliseconds()}
+	level := slog.LevelInfo
 	if err != nil {
 		attrs = append(attrs, "error", err)
+		level = slog.LevelError
+		if errors.Is(err, context.Canceled) {
+			level = slog.LevelWarn
+		}
 	}
-	logger.InfoContext(ctx, "daemon: lifecycle step", attrs...)
+	logger.Log(ctx, level, "daemon: lifecycle step", attrs...)
 	return err
 }

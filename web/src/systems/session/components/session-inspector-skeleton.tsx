@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Metric,
   MetricGrid,
@@ -15,9 +17,11 @@ import { SESSION_INSPECTOR_TILE } from "./session-inspector-tile";
 
 /** The meter before its first reading: the figure and amount, the track, and the tier legend. */
 export function SessionContextMeterSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading context"
+      label={m.session_inspector_loading_context({}, { locale })}
       className="flex flex-col gap-2.25"
       data-testid="session-context-meter-skeleton"
     >
@@ -69,9 +73,11 @@ export function SessionContextMeterSkeleton() {
  * provenance line, and the closed "Token breakdown" fold's head.
  */
 export function SessionInspectorUsageSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading usage"
+      label={m.session_inspector_loading_usage({}, { locale })}
       className="flex flex-col gap-2.25"
       data-testid="session-inspector-usage-skeleton"
     >
@@ -104,9 +110,11 @@ const TURN_ROW_KEYS = ["turn-a", "turn-b", "turn-c"] as const;
 
 /** The per-turn history inside its fold: the live turn row's grid, one figure line and one detail line. */
 export function SessionContextTurnsSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading turns"
+      label={m.session_inspector_loading_turns({}, { locale })}
       className="flex flex-col overflow-hidden rounded-lg bg-sunken py-1"
       data-testid="session-context-turns-skeleton"
     >

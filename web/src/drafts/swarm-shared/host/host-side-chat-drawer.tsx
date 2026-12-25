@@ -1,8 +1,8 @@
 /**
  * Pure side-chat drawer stand-in composing the real `SessionSideHeader` and
  * `SessionSidePanelBody` pure views (`_uiux.md` §S2 `with-side-chat`).
- * Sized to `w-92` (368 px) with switcher shrink enabled so switcher, main status,
- * close, and hide fit cleanly inside the column without clipping.
+ * Sized to `w-92` (368 px) with switcher shrink enabled so the switcher, actions, and
+ * hide fit cleanly inside the column without clipping.
  */
 import { useState } from "react";
 
@@ -12,8 +12,10 @@ import {
   SessionSidePanelBody,
   type SessionSidePanelBodyState,
 } from "@/systems/session/components/side-chat/session-side-panel-body";
-import { sideMainStatus } from "@/systems/session/lib/session-side";
-import { sideChatMainSessionFixture } from "@/systems/session/mocks/side-chat-fixtures";
+import {
+  sideChatHeaderModelFixture,
+  sideChatItemFixture,
+} from "@/systems/session/mocks/side-chat-fixtures";
 
 import {
   AgentTurn,
@@ -26,40 +28,51 @@ import { alignIsoToWallClock } from "../swarm-time-format";
 import { HostComposer } from "./host-session-window";
 
 const HOST_SIDE_CHATS: readonly SessionSideItem[] = [
-  {
+  sideChatItemFixture({
     id: "sess-side-backfill",
     name: "Backfill index",
-    state: "active",
     prompting: true,
-    pending_permission_count: 0,
-    pending_clarify_count: 0,
-    archived_at: null,
+    badge: "running",
     created_at: isoAgo(14),
     updated_at: isoAgo(1),
-  },
-  {
+  }),
+  sideChatItemFixture({
     id: "sess-side-cutover",
     name: "Cutover lock window",
-    state: "active",
-    prompting: false,
-    pending_permission_count: 0,
-    pending_clarify_count: 0,
-    archived_at: null,
     created_at: isoAgo(32),
     updated_at: isoAgo(18),
-  },
-  {
+  }),
+  sideChatItemFixture({
     id: "sess-side-retries",
     name: "Retry queue cap",
     state: "stopped",
-    prompting: false,
-    pending_permission_count: 0,
-    pending_clarify_count: 0,
-    archived_at: null,
+    badge: "stopped",
     created_at: isoAgo(55),
     updated_at: isoAgo(40),
-  },
+  }),
 ];
+
+/** The host drawer's one draft: New opens it with a composer. */
+const HOST_DRAFT_TAB = {
+  id: "host-draft",
+  title: "Draft",
+  agentName: HOST_SIDE_CHATS[0]!.agent_name,
+};
+const HOST_DRAFT_BODY: SessionSidePanelBodyState = {
+  kind: "draft",
+  hero: {
+    agentName: HOST_DRAFT_TAB.agentName,
+    agent: undefined,
+    provider: "claude",
+    modelLabel: "Opus 5.5",
+    quoted: false,
+  },
+  opening: null,
+  onRetry: () => undefined,
+  retrying: false,
+  readOnly: false,
+  composer: <HostComposer placeholder="Ask a side question…" />,
+};
 
 export interface HostSideChatDrawerProps {
   open: boolean;
@@ -68,7 +81,8 @@ export interface HostSideChatDrawerProps {
 
 export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
   const [currentId, setCurrentId] = useState<string | null>(HOST_SIDE_CHATS[0]!.id);
-  const [draft, setDraft] = useState("");
+  // New side chat opens a draft with its composer; empty is the state with neither.
+  const [drafting, setDrafting] = useState(false);
   const [wallNowMs] = useState(() => Date.now());
 
   if (!open) return null;
@@ -78,19 +92,21 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
     created_at: alignIsoToWallClock(side.created_at, wallNowMs),
     updated_at: alignIsoToWallClock(side.updated_at, wallNowMs),
   }));
-  const mainStatus = sideMainStatus(sideChatMainSessionFixture, true);
+  const current = alignedSides.find(side => side.id === currentId) ?? null;
 
+  const showSide = (id: string | null) => {
+    setCurrentId(id);
+    setDrafting(false);
+  };
+  const startDraft = () => {
+    setCurrentId(null);
+    setDrafting(true);
+  };
   const bodyState: SessionSidePanelBodyState =
     currentId === null
-      ? {
-          kind: "new",
-          draft,
-          onDraftChange: setDraft,
-          onSend: () => {
-            setDraft("");
-            setCurrentId(HOST_SIDE_CHATS[0]!.id);
-          },
-        }
+      ? drafting
+        ? HOST_DRAFT_BODY
+        : { kind: "empty", readOnly: false, onNew: startDraft }
       : {
           kind: "thread",
           thread: (
@@ -121,13 +137,22 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
       data-testid="host-side-chat-drawer"
     >
       <SessionSideHeader
-        currentId={currentId}
-        mainStatus={mainStatus}
-        onClose={currentId ? () => setCurrentId(null) : undefined}
-        onHide={onHide}
-        onNew={() => setCurrentId(null)}
-        onSelect={setCurrentId}
-        sides={alignedSides}
+        model={sideChatHeaderModelFixture({
+          sides: alignedSides,
+          drafts: drafting ? [HOST_DRAFT_TAB] : [],
+          current: current
+            ? { kind: "side", side: current }
+            : drafting
+              ? { kind: "draft", draft: HOST_DRAFT_TAB }
+              : null,
+          closed: [],
+          onClose: () => showSide(null),
+          onDiscardDraft: () => setDrafting(false),
+          onHide,
+          onNew: startDraft,
+          onSelectDraft: () => startDraft(),
+          onSelectSide: showSide,
+        })}
       />
       <SessionSidePanelBody state={bodyState} />
     </aside>

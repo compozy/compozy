@@ -12,14 +12,16 @@ import {
   reconcileTerminalProfileSnapshot,
   TerminalCatalogProtocolError,
   terminalCatalogStreamPath,
+  TERMINAL_INPUT_CHANGED_EVENT,
   TERMINAL_STREAM_EVENTS,
 } from "../lib/terminal-catalog-stream";
 import { terminalKeys } from "../lib/query-keys";
+import { trackTerminalCatalogSource } from "../lib/terminal-catalog-live";
 import {
   acquireCatalogStreamLease,
   defaultEventSourceFactory,
   factoryIdentity,
-} from "../lib/terminal-stream-lease";
+} from "@/lib/catalog-stream-lease";
 import {
   applyTerminalRecordingEvent,
   clearTerminalRecordingsForProfile,
@@ -76,13 +78,15 @@ function openTerminalCatalogStream(
   const queryKey = keys.catalog({ workspaceId, profileKey });
   const inputQueryKey = keys.inputRequests({ workspaceId, profileKey });
   const recordingsKey = keys.recordings({ workspaceId, profileKey });
+  // Several owners share an aggregate scope, so one open source does not cover it.
+  const live = aggregate ? null : trackTerminalCatalogSource(inputQueryKey);
   let closed = false;
-  const refreshCatalog = () => {
-    void queryClient.invalidateQueries({ queryKey, exact: true });
+  const refreshInputRequests = () => {
+    void queryClient.invalidateQueries({ queryKey: inputQueryKey, exact: true });
   };
   const refreshFromREST = () => {
-    refreshCatalog();
-    void queryClient.invalidateQueries({ queryKey: inputQueryKey, exact: true });
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+    refreshInputRequests();
   };
   const dropRecordingsForStream = () => {
     queryClient.setQueryData<TerminalRecordingMap>(recordingsKey, current =>
@@ -98,7 +102,7 @@ function openTerminalCatalogStream(
       try {
         raw = JSON.parse(event.data);
       } catch {
-        refreshCatalog();
+        refreshFromREST();
         return;
       }
       const recording = parseTerminalRecordingEvent(name, raw);
@@ -117,7 +121,7 @@ function openTerminalCatalogStream(
         parsed = parseTerminalCatalogEvent(name, raw);
       } catch (error) {
         if (!(error instanceof TerminalCatalogProtocolError)) throw error;
-        refreshCatalog();
+        refreshFromREST();
         return;
       }
       if (!parsed) return;
@@ -127,6 +131,9 @@ function openTerminalCatalogStream(
       void queryClient.cancelQueries({ queryKey, exact: true });
       if (parsed.name === "terminal.snapshot") {
         dropRecordingsForStream();
+        // The daemon also sends a snapshot in place of frames that it no longer holds, and the
+        // snapshot has no requests.
+        refreshInputRequests();
       } else if (parsed.name === "terminal.closed") {
         queryClient.setQueryData<TerminalRecordingMap>(recordingsKey, current =>
           dropTerminalRecording(current ?? {}, parsed.terminalId)
@@ -146,15 +153,26 @@ function openTerminalCatalogStream(
   // recording after the snapshot or replay. The terminal list rereads from REST.
   const handleOpen: EventListener = () => {
     if (closed) return;
+    live?.opened();
     dropRecordingsForStream();
     refreshFromREST();
   };
 
-  const listeners = TERMINAL_STREAM_EVENTS.map(name => ({ name, listener: handleFrame(name) }));
+  const handleInputChanged: EventListener = () => {
+    if (!closed) refreshInputRequests();
+  };
+  const listeners: { name: string; listener: EventListener }[] = [
+    ...TERMINAL_STREAM_EVENTS.map(name => ({ name, listener: handleFrame(name) })),
+    { name: TERMINAL_INPUT_CHANGED_EVENT, listener: handleInputChanged },
+  ];
   const source = eventSourceFactory(
     terminalCatalogStreamPath(workspaceId, streamProfile, computerId)
   );
+  // The source tears its listeners down before a retry, but always calls `onerror` first.
+  source.onerror = () => live?.closed();
   const detach = () => {
+    live?.closed();
+    source.onerror = null;
     source.removeEventListener("open", handleOpen);
     for (const entry of listeners) {
       source.removeEventListener(entry.name, entry.listener);

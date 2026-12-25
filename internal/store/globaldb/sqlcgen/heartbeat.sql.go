@@ -180,15 +180,15 @@ func (q *Queries) GetHeartbeatSnapshotByDigest(ctx context.Context, arg GetHeart
 }
 
 const getHeartbeatWakeEvent = `-- name: GetHeartbeatWakeEvent :one
-SELECT id, workspace_id, agent_name, session_id, policy_snapshot_id, source, result, reason,
-       detail, denied_calls, occurrence_id, tools_status, instance_id, synthetic_prompt_id, created_at, expires_at
-FROM agent_heartbeat_wake_events WHERE id = ?1
+SELECT sources_asked, source_outcomes_failed, id, workspace_id, agent_name, session_id, policy_snapshot_id, source, result, reason, detail, denied_calls, occurrence_id, tools_status, instance_id, synthetic_prompt_id, created_at, expires_at, read_status, unsatisfied_reads, read_evidence FROM agent_heartbeat_wake_events WHERE id = ?1
 `
 
 func (q *Queries) GetHeartbeatWakeEvent(ctx context.Context, id string) (AgentHeartbeatWakeEvent, error) {
 	row := q.db.QueryRowContext(ctx, getHeartbeatWakeEvent, id)
 	var i AgentHeartbeatWakeEvent
 	err := row.Scan(
+		&i.SourcesAsked,
+		&i.SourceOutcomesFailed,
 		&i.ID,
 		&i.WorkspaceID,
 		&i.AgentName,
@@ -205,6 +205,9 @@ func (q *Queries) GetHeartbeatWakeEvent(ctx context.Context, id string) (AgentHe
 		&i.SyntheticPromptID,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.ReadStatus,
+		&i.UnsatisfiedReads,
+		&i.ReadEvidence,
 	)
 	return i, err
 }
@@ -282,14 +285,15 @@ func (q *Queries) GetSessionHealthOwner(ctx context.Context, sessionID string) (
 }
 
 const hasExpiredHeartbeatWakeEvents = `-- name: HasExpiredHeartbeatWakeEvents :one
-SELECT EXISTS (SELECT 1 FROM agent_heartbeat_wake_events WHERE expires_at < ?1)
+SELECT EXISTS (SELECT 1 FROM agent_heartbeat_wake_events w WHERE w.expires_at < ?1)
+ OR EXISTS (SELECT 1 FROM agent_heartbeat_source_outcomes o WHERE o.expires_at < ?1)
 `
 
-func (q *Queries) HasExpiredHeartbeatWakeEvents(ctx context.Context, cutoff string) (bool, error) {
+func (q *Queries) HasExpiredHeartbeatWakeEvents(ctx context.Context, cutoff string) (sql.NullBool, error) {
 	row := q.db.QueryRowContext(ctx, hasExpiredHeartbeatWakeEvents, cutoff)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var column_1 sql.NullBool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const insertHeartbeatRevision = `-- name: InsertHeartbeatRevision :exec

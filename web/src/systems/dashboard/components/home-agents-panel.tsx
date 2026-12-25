@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
@@ -19,8 +22,17 @@ export interface HomeAgentsPanelProps {
   loading?: boolean;
 }
 
-function formatRuntimeHours(runtimeSeconds: number): string {
-  return `${(runtimeSeconds / 3600).toFixed(1)}h`;
+function formatRuntimeHours(runtimeSeconds: number, locale: Locale): string {
+  return m.dashboard_hours(
+    {
+      value: (runtimeSeconds / 3600).toLocaleString(locale, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        useGrouping: false,
+      }),
+    },
+    { locale }
+  );
 }
 
 /**
@@ -28,9 +40,11 @@ function formatRuntimeHours(runtimeSeconds: number): string {
  * bar normalizes against the busiest agent in neutral ink.
  */
 export function HomeAgentsPanel({ rows, loading = false }: HomeAgentsPanelProps) {
+  const locale = useLocale();
+
   if (loading && rows.length === 0) {
     return (
-      <SkeletonRegion label="Loading agents">
+      <SkeletonRegion label={m.dashboard_loading_agents({}, { locale })}>
         <HomeAgentsPanelSkeleton />
       </SkeletonRegion>
     );
@@ -41,23 +55,27 @@ export function HomeAgentsPanel({ rows, loading = false }: HomeAgentsPanelProps)
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
       data-slot="home-agents"
-      label="Agents"
-      right={<span className="text-eyebrow text-muted-foreground">runtime · all time</span>}
+      label={m.dashboard_agents({}, { locale })}
+      right={
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_runtime_all_time({}, { locale })}
+        </span>
+      }
     >
       <Panel
         bodyClassName="flex flex-1 flex-col p-0"
         className="flex-1"
         foot={
           <Button nativeButton={false} render={<Link to="/agents" />} size="sm" variant="link">
-            View agents
+            {m.dashboard_view_agents({}, { locale })}
             <ChevronRight aria-hidden="true" />
           </Button>
         }
       >
         {rows.length === 0 ? (
           <Empty
-            description="Create an agent to start working with it."
-            title="No agents in this project"
+            description={m.dashboard_create_an_agent_to_start_working_with_it({}, { locale })}
+            title={m.dashboard_no_agents_in_this_project({}, { locale })}
           />
         ) : (
           <div className="@container/fleet flex flex-1 flex-col">
@@ -92,7 +110,7 @@ export function HomeAgentsPanel({ rows, loading = false }: HomeAgentsPanelProps)
                       />
                     </span>
                     <span className="shrink-0 text-eyebrow tabular-nums text-subtle">
-                      {formatRuntimeHours(row.runtimeSeconds)}
+                      {formatRuntimeHours(row.runtimeSeconds, locale)}
                     </span>
                   </span>
                 </Link>

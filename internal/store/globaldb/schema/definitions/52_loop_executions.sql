@@ -218,6 +218,10 @@ CREATE INDEX idx_loop_executions_worktree
 CREATE INDEX idx_loop_executions_status
 	ON loop_executions(status);
 
+CREATE INDEX idx_loop_executions_open
+	ON loop_executions(queued_at ASC, id ASC)
+	WHERE status IN ('queued', 'claimed', 'starting', 'running');
+
 CREATE INDEX idx_loop_execution_idempotency_execution
 	ON loop_execution_idempotency(execution_id);
 

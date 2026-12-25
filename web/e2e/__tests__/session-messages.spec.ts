@@ -35,6 +35,8 @@ writeFileSync(fixturePath, fixtureTemplate, "utf8");
 
 const senderAgent = "session-message-sender";
 const receiverAgent = "session-message-receiver";
+// The receiver that waits on a monitor needs hosted native tools, so it stays a separate agent.
+const reporterAgent = "session-message-reporter";
 const senderTitle = "Refactor billing";
 const receiverTitle = "Billing reviewer";
 
@@ -44,6 +46,7 @@ test.use({
       mockAgents: [
         { fixturePath, fixtureAgent: senderAgent },
         { fixturePath, fixtureAgent: receiverAgent },
+        { fixturePath, fixtureAgent: reporterAgent },
       ],
     },
   },
@@ -138,6 +141,7 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
   await expect(
     receiver.window.getByText("Per job. The retry budget caps attempts across a job's requests.")
   ).toBeVisible();
+  await expect(receiver.window.getByTestId("session-sent-replies")).toHaveCount(0);
   // Only the operator's own prompt is a right-aligned bubble.
   const bubbles = receiver.window.getByTestId("user-message-bubble");
   await expect(bubbles).toHaveCount(1);
@@ -149,6 +153,83 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
 
   await message.getByRole("button", { name: senderTitle }).click();
   await expect(sessionWindow(appPage, senderId)).toBeVisible();
+});
+
+test("an inbound card stays still as a grouped run starts its next tool", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const scene = await prepare(appPage, runtime);
+  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  // Fill the scroller before opening it so the end pin actually moves with its content.
+  for (let turn = 0; turn < 6; turn += 1) {
+    await promptSession(scene, receiverId, "hello reviewer");
+  }
+  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const ui = sessionWindowSelectors(receiver.window, appPage);
+  await expect(ui.chatView.getByText("Ready to review.").last()).toBeVisible();
+  const senderId = await createSender(scene, receiverId);
+
+  // A small upward gesture hands the viewport to the reader even inside the
+  // 40px band. Appending and measuring the incoming card must not move it.
+  const bottomGap = () =>
+    ui.chatView.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await ui.chatView.hover();
+  await appPage.mouse.wheel(0, -24);
+  // Chromium can deliver a wheel gesture over several frames. Take the
+  // baseline only after the reader has moved and two samples agree.
+  let readingTop = -1;
+  await expect
+    .poll(async () => {
+      const { top, gap } = await ui.chatView.evaluate(view => ({
+        top: view.scrollTop,
+        gap: view.scrollHeight - view.clientHeight - view.scrollTop,
+      }));
+      const settled = top === readingTop && gap > 1 && gap < 40;
+      readingTop = top;
+      return settled;
+    })
+    .toBe(true);
+  await promptSession(scene, senderId, "request checks");
+
+  const card = ui.chatView.getByRole("article", { name: `Message from ${senderTitle}` });
+  const group = ui.chatView.getByTestId("work-summary-row");
+  const live = ui.chatView.getByTestId("live-tool");
+  await expect(group).toHaveAttribute("data-live", "true");
+  await expect(card).toBeAttached();
+  const afterDelivery = await ui.chatView.evaluate(view => view.scrollTop);
+  expect(Math.abs(afterDelivery - readingTop)).toBeLessThanOrEqual(1);
+
+  // Re-arm following for the settled-to-running transition.
+  await ui.chatView.hover();
+  await appPage.mouse.wheel(0, 2_000);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await expect(card).toBeInViewport();
+  await expect(live).toHaveCount(0);
+  const position = () =>
+    card.evaluate(element => {
+      const viewport = element.closest<HTMLElement>('[data-testid="chat-view"]')!;
+      return {
+        top: element.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+        scroll: viewport.scrollTop,
+        gap: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop,
+      };
+    });
+  const before = await position();
+  expect(before.scroll).toBeGreaterThan(0);
+  expect(Math.abs(before.gap)).toBeLessThanOrEqual(1);
+  await browserArtifacts.captureScreenshot("between-grouped-calls", appPage);
+
+  await expect(live).toBeVisible({ timeout: 15_000 });
+  await expect(group).toHaveAttribute("data-live", "true");
+  const after = await position();
+  expect(Math.abs(after.gap)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+  await browserArtifacts.captureScreenshot("next-grouped-call", appPage);
+  await ui.stopSession();
+  await expect(live).toHaveCount(0);
 });
 
 test("E2E-002: a queued message opens its sender, offers only Steer and Remove, and leaves the queue on removal", async ({
@@ -219,6 +300,46 @@ test("E2E-003: the sender sees Sent to, Waiting for reply, then the Reply from c
   await expect(sent).toContainText("Replied");
   // The reply wake started a turn on the sender with the answer.
   await expect(sender.window.getByText("The reviewer answered: per job.")).toBeVisible();
+});
+
+test("a receiver links the interim and final answers to the sender live and after reload", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const scene = await prepare(appPage, runtime);
+  const receiverId = await createSession(scene, reporterAgent, receiverTitle);
+  const receiver = await openSession(scene, reporterAgent, receiverId);
+  const senderId = await createSender(scene, receiverId);
+  await promptSession(scene, senderId, "ask for the retry results");
+
+  const answers = receiver.window.getByTestId("assistant-message");
+  const interim = answers.filter({ hasText: "The retry tests are still running." });
+  const final = answers.filter({ hasText: "All 12 retry tests passed." });
+  const marker = (answer: Locator) => answer.getByTestId("session-sent-replies");
+  await expect(marker(interim)).toContainText("Interim reply");
+  await expect(marker(interim).getByRole("button", { name: senderTitle })).toBeVisible();
+  await expect(marker(final)).toContainText("Sent to", { timeout: 30_000 });
+  await expect(marker(final)).not.toContainText("Interim reply");
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await browserArtifacts.captureScreenshot("receiver-replies", appPage);
+  await appPage.setViewportSize({ width: 320, height: 840 });
+  await expect(marker(interim).getByRole("button", { name: senderTitle })).toBeVisible();
+  const markerFits = (element: Element) => element.scrollWidth <= element.clientWidth;
+  expect(await marker(interim).evaluate(markerFits)).toBe(true);
+  await browserArtifacts.captureScreenshot("receiver-replies-narrow", appPage);
+  await appPage.evaluate(() => window.localStorage.setItem("compozy.theme", "light"));
+
+  await appPage.reload();
+  await expect(marker(interim)).toContainText("Interim reply");
+  await expect(receiver.window.getByTestId("session-sent-replies")).toHaveCount(2);
+  expect(await marker(interim).evaluate(markerFits)).toBe(true);
+  await browserArtifacts.captureScreenshot("receiver-replies-narrow-light", appPage);
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await expect(marker(final).getByRole("button", { name: senderTitle })).toBeVisible();
+  await browserArtifacts.captureScreenshot("receiver-replies-light", appPage);
+  await marker(final).getByRole("button", { name: senderTitle }).press("Enter");
+  await expect(sessionWindow(appPage, senderId)).toBeVisible();
 });
 
 interface HeaderGeometry {

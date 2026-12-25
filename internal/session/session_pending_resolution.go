@@ -26,10 +26,14 @@ type ApprovalResult struct {
 
 // PendingInteractionResolution reports one canonical orphan-resolution attempt.
 type PendingInteractionResolution struct {
+	Answer        *store.PendingClarifyAnswer
 	Outcome       string
 	InteractionID string
 	RequestID     string
 	Resolution    string
+	// Winner is the structured answer persisted with the resolution. A competing
+	// answer observes this answer, never its own.
+	Winner toolspkg.ClarifyAnswer
 }
 
 // ApprovePermission resolves either a live provider request or its restart-orphaned record.
@@ -183,6 +187,9 @@ func (m *Manager) resolveOrphanedPermission(
 		interaction,
 		decision,
 		resolvedByFromContext(ctx, "operator:control"),
+		nil,
+		"",
+		nil,
 	)
 	if err != nil {
 		return ApprovalResult{}, err
@@ -216,7 +223,8 @@ func (m *Manager) ResolveOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
 	if !scope.Operator ||
-		(strings.TrimSpace(scope.WorkspaceID) != "" && strings.TrimSpace(scope.WorkspaceID) != meta.WorkspaceID) ||
+		// An empty WorkspaceID is the User scope, so it matches exactly, never as a wildcard.
+		strings.TrimSpace(scope.WorkspaceID) != strings.TrimSpace(meta.WorkspaceID) ||
 		(strings.TrimSpace(scope.AgentName) != "" && strings.TrimSpace(scope.AgentName) != meta.AgentName) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
@@ -229,19 +237,22 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
-	question := toolspkg.ClarifyQuestion{
-		Question: interaction.Title,
-		Choices:  append([]string(nil), interaction.Payload.Choices...),
-	}
+	question := storedClarifyQuestion(interaction)
 	answer, err := request.Normalize(question)
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
+	}
+	if request.Cancel {
+		return m.cancelOrphanedClarification(ctx, interaction)
 	}
 	resolution, err := m.resolveOrphanedInteraction(
 		ctx,
 		interaction,
 		answer.Resolution(question),
 		resolvedByFromContext(ctx, "operator:control"),
+		clarifyAnswerIndices(&answer),
+		clarifyAnswerText(&answer),
+		storedClarifyAnswer(answer),
 	)
 	if errors.Is(err, errPendingInteractionNotOrphaned) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
@@ -249,31 +260,51 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
-	winner := answerForStoredResolution(question, resolution.Resolution, answer)
+	winner := restoredClarifyAnswer(resolution.Answer)
+	if resolution.Answer == nil {
+		winner = answerForStoredResolution(question, resolution.Resolution, toolspkg.ClarifyAnswer{})
+	}
+	if stored := resolution.Winner; len(stored.ChoiceIndices) > 0 || stored.Text != "" {
+		// The persisted winner is authoritative: a competing answer observes the
+		// set that won, not its own proposal.
+		winner = stored
+	}
 	return toolspkg.ClarifyAnswerResult{
 		ClarifyAnswer:  winner,
 		Outcome:        resolution.Outcome,
 		InteractionID:  resolution.InteractionID,
 		RequestID:      resolution.RequestID,
-		ResolvedAnswer: resolution.Resolution,
+		ResolvedAnswer: winner.Resolution(question),
 	}, nil
 }
 
+// answerForStoredResolution returns the answer a caller observes for a resolved
+// clarification. It is the fallback for rows stored before the durable payload
+// carried the winning indices: a stored resolution is display text, so a
+// multiple question recovers its winning set from the labels, and a single
+// choice recovers its index. A row written by the current code keeps the
+// structured winner instead, so the caller never observes a rebuilt answer.
 func answerForStoredResolution(
 	question toolspkg.ClarifyQuestion,
 	resolution string,
 	fallback toolspkg.ClarifyAnswer,
 ) toolspkg.ClarifyAnswer {
 	value := strings.TrimSpace(resolution)
-	if value == "" || value == fallback.Resolution(question) {
+	if value == "" || value == strings.TrimSpace(fallback.Resolution(question)) {
 		return fallback
+	}
+	if question.Multiple {
+		if restored, ok := toolspkg.ClarifyAnswerFromResolution(question, value); ok {
+			return restored
+		}
+		return toolspkg.ClarifyAnswer{ChoiceIndices: []int{}, Text: value}
 	}
 	for index, choice := range question.Choices {
 		if strings.TrimSpace(choice) == value {
-			return toolspkg.ClarifyAnswer{Choice: new(index)}
+			return toolspkg.ClarifyAnswer{Choice: new(index), ChoiceIndices: []int{}}
 		}
 	}
-	return toolspkg.ClarifyAnswer{Text: value}
+	return toolspkg.ClarifyAnswer{ChoiceIndices: []int{}, Text: value}
 }
 
 func (m *Manager) resolveOrphanedInteraction(
@@ -281,6 +312,9 @@ func (m *Manager) resolveOrphanedInteraction(
 	interaction store.PendingInteraction,
 	resolution string,
 	resolvedBy string,
+	answerIndices []int,
+	answerText string,
+	answer *store.PendingClarifyAnswer,
 ) (PendingInteractionResolution, error) {
 	if interaction.Status == store.PendingInteractionStatusPending {
 		return PendingInteractionResolution{}, errPendingInteractionNotOrphaned
@@ -291,6 +325,9 @@ func (m *Manager) resolveOrphanedInteraction(
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
 		At:            m.now().UTC(),
+		AnswerIndices: answerIndices,
+		AnswerText:    answerText,
+		Answer:        answer,
 	}
 	if interaction.Status == store.PendingInteractionStatusOrphaned {
 		insert, err := m.prepareInteractionContinuation(ctx, interaction, resolution)
@@ -331,7 +368,32 @@ func (m *Manager) resolveOrphanedInteraction(
 		InteractionID: resolved.InteractionID,
 		RequestID:     resolved.ProviderRequestID,
 		Resolution:    resolved.Resolution,
+		Winner:        storedClarifyWinner(resolved),
+		Answer:        resolved.Payload.Answer,
 	}, nil
+}
+
+// storedClarifyWinner rebuilds the structured answer persisted with a resolved
+// clarification. The persisted indices are the winning set; the persisted text is
+// the winning free-text companion. A companion the durable budget dropped is
+// reported as dropped, so a reader never mistakes it for a note the operator
+// never gave.
+func storedClarifyWinner(interaction store.PendingInteraction) toolspkg.ClarifyAnswer {
+	indices := make([]int, 0, len(interaction.Payload.AnswerIndices))
+	for _, index := range interaction.Payload.AnswerIndices {
+		if index < 0 {
+			continue
+		}
+		indices = append(indices, index)
+	}
+	text := strings.TrimSpace(interaction.Payload.AnswerText)
+	if text == "" && interaction.Payload.AnswerTextTruncated {
+		text = store.PendingInteractionAnswerTextTruncationMarker
+	}
+	return toolspkg.ClarifyAnswer{
+		ChoiceIndices: indices,
+		Text:          text,
+	}
 }
 
 func (m *Manager) prepareInteractionContinuation(
@@ -422,6 +484,9 @@ func (m *Manager) interactionForResolution(
 }
 
 func interactionResolutionPrompt(interaction store.PendingInteraction, resolution string) string {
+	if len(interaction.Payload.Questions) > 0 {
+		return "Questionnaire responses\n" + strings.TrimSpace(resolution)
+	}
 	title := strings.TrimSpace(interaction.Title)
 	if title == "" {
 		title = strings.TrimSpace(interaction.Kind) + " request " + strings.TrimSpace(interaction.ProviderRequestID)

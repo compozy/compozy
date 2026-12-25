@@ -1,6 +1,10 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 const (
 	catalogToolsKey = "tools"
@@ -15,36 +19,53 @@ const (
 	toolListMaxResultBytes int64 = 1 << 20
 )
 
-var catalogTools = []toolspkg.Descriptor{
-	toolListDescriptor(),
-	nativeDescriptor(
-		toolspkg.ToolIDToolSearch,
-		"tool_search",
-		"Tool Search",
-		"Search the caller's tool catalog with diagnostics; defaults to 20 results, continued with next_offset.",
-		toolSearchInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
+var catalogTools = sync.OnceValue(func() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
+		toolListDescriptor(),
+		routerDescriptor(),
+		nativeDescriptor(
+			toolspkg.ToolIDToolSearch,
+			"tool_search",
+			"Tool Search",
+			"Search the caller's tool catalog with diagnostics; defaults to 20 results, continued with next_offset.",
+			toolSearchInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDBootstrap, toolspkg.ToolsetIDCatalog},
+			[]string{catalogToolsKey, catalogRegistryKey, catalogCatalogKey},
+			[]string{"find tools", "tool registry search"},
+		),
+		nativeDescriptor(
+			toolspkg.ToolIDToolInfo,
+			"tool_info",
+			"Tool Info",
+			"Read one known tool descriptor and effective callable or denied diagnostics view.",
+			toolInfoInputSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{toolspkg.ToolsetIDBootstrap, toolspkg.ToolsetIDCatalog},
+			[]string{catalogToolsKey, catalogRegistryKey, descriptorKeywordDiagnostics},
+			[]string{"tool descriptor", "tool policy diagnostics"},
+		),
+	}
+})
+
+func routerDescriptor() toolspkg.Descriptor {
+	const input = `{"type":"object","required":["tool_id"],"properties":{"tool_id":{"type":"string"},"arguments":{"type":"object"}},"additionalProperties":false}`
+	d := nativeDescriptor(toolspkg.ToolIDToolCall, "tool_call", "Tool Call",
+		"Call one visible session tool by canonical tool ID. "+
+			"Use compozy__tool_search to find the ID and compozy__tool_info to read its input schema. "+
+			"Policy, approval and hooks apply to the called tool.",
+		input, toolspkg.RiskOpenWorld, false, false, true,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDBootstrap, toolspkg.ToolsetIDCatalog},
-		[]string{catalogToolsKey, catalogRegistryKey, catalogCatalogKey},
-		[]string{"find tools", "tool registry search"},
-	),
-	nativeDescriptor(
-		toolspkg.ToolIDToolInfo,
-		"tool_info",
-		"Tool Info",
-		"Read one known tool descriptor and effective callable or denied diagnostics view.",
-		toolInfoInputSchema,
-		toolspkg.RiskRead,
-		true,
-		false,
-		false,
-		[]toolspkg.ToolsetID{toolspkg.ToolsetIDBootstrap, toolspkg.ToolsetIDCatalog},
-		[]string{catalogToolsKey, catalogRegistryKey, descriptorKeywordDiagnostics},
-		[]string{"tool descriptor", "tool policy diagnostics"},
-	),
+		[]string{catalogToolsKey, catalogCatalogKey}, []string{"call tool"})
+	d.InputSchema = []byte(input)
+	d.OutputSchema = nil
+	return d
 }
 
 func toolListDescriptor() toolspkg.Descriptor {
@@ -67,8 +88,8 @@ func toolListDescriptor() toolspkg.Descriptor {
 }
 
 func catalogDescriptors() []toolspkg.Descriptor {
-	descriptors := make([]toolspkg.Descriptor, len(catalogTools))
-	for i, d := range catalogTools {
+	descriptors := make([]toolspkg.Descriptor, len(catalogTools()))
+	for i, d := range catalogTools() {
 		switch d.ID {
 		case toolspkg.ToolIDToolList:
 			d = withResultViews(d, toolListCompactSchema, string(d.OutputSchema))

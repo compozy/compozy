@@ -1,0 +1,65 @@
+---
+title: "Como disponibilizar o CompozyOS via MCP"
+description: "Conecte um cliente MCP confiável à Host API de um workspace do CompozyOS via stdio ou HTTP local com autenticação."
+---
+
+Use `compozy mcp serve` quando um cliente MCP externo precisar operar um workspace do CompozyOS pela Host API do daemon. O comando executa um processo intermediário em primeiro plano. Inicie o daemon antes desse processo. Mantenha o processo ativo durante a conexão do cliente e encerre-o quando o cliente não precisar mais de acesso.
+
+<OperatorNote>
+  Cada processo intermediário concede ao cliente permissões de operador para os métodos da Host API
+  que publica no workspace selecionado. Use apenas clientes e definições de agentes de sua
+  confiança.
+</OperatorNote>
+
+## Como servir via stdio
+
+O transporte padrão é stdio. Adicione um comando como o seguinte à configuração de servidores do cliente MCP. Adapte a estrutura do JSON aos requisitos do cliente.
+
+```json
+{
+  "mcpServers": {
+    "compozy-workspace": {
+      "command": "compozy",
+      "args": ["mcp", "serve", "--workspace", "/absolute/path/to/workspace"]
+    }
+  }
+}
+```
+
+O processo intermediário usa a mesma ordem de resolução de contexto da CLI. Primeiro consulta `--workspace`, depois `COMPOZY_WORKSPACE` e a identidade de sessão validada. Por último, identifica o workspace pelo diretório atual. A opção aceita um ID, nome ou caminho e tem prioridade sobre o workspace detectado. Se o diretório de inicialização do cliente variar, mantenha a opção explícita na configuração. O daemon já deve estar em execução com o mesmo `COMPOZY_HOME` do processo intermediário.
+
+O transporte stdio dispensa a troca de tokens de portador. O processo local que inicia o comando recebe as permissões de operador publicadas para o workspace vinculado. A saída padrão contém apenas quadros do protocolo MCP. Os diagnósticos seguem para stderr.
+
+## Como servir via HTTP na interface de loopback
+
+Use HTTP com streaming se o cliente local não puder iniciar um servidor stdio.
+
+```bash
+export COMPOZY_MCP_SERVE_TOKEN='replace-with-a-high-entropy-token'
+compozy mcp serve \
+  --workspace /absolute/path/to/workspace \
+  --transport http \
+  --listen 127.0.0.1:3210
+```
+
+Conecte o cliente MCP a `http://127.0.0.1:3210/mcp` e envie o token como `Authorization: Bearer <token>` em todas as requisições.
+
+O servidor HTTP não inicia se o endereço estiver fora da interface de loopback ou se a variável de ambiente do token estiver vazia. A variável padrão é `COMPOZY_MCP_SERVE_TOKEN`. Para selecionar outro nome, use `--token-env`. O comando não aceita o valor do token como argumento nem oferece uma chave em `config.toml`. Assim, a credencial fica fora dos argumentos do processo e da configuração persistente do CompozyOS.
+
+## Ferramentas publicadas
+
+O processo intermediário deriva os esquemas dos contratos oficiais da Host API e publica ferramentas no namespace próprio `compozy_host__<family>__<verb>`. Entre os exemplos estão `compozy_host__sessions__list` e `compozy_host__resources__list`. Esses nomes pertencem à interface MCP. As ferramentas nativas usam `compozy__*`.
+
+As famílias aprovadas são sessões e recursos. A interface exclui métodos globais do daemon, execuções de Loops e outras famílias da Host API até que haja uma decisão explícita de publicá-los.
+
+O processo intermediário identifica o workspace uma vez por sessão da interface e inclui a identidade canônica em todas as chamadas. O cliente não pode substituir essa identidade nos argumentos das ferramentas. Um processo vinculado ao workspace B não consegue listar as sessões ou os recursos do workspace A.
+
+## Limites de confiança
+
+- `compozy mcp serve` encaminha as chamadas pelo socket de domínio Unix do daemon ativo. Ele não inicia outro daemon nem abre diretamente os bancos do runtime. As verificações de capacidades e limites de requisições da Host API continuam ativas durante o encaminhamento.
+- O transporte stdio confia no processo local que o inicia. O HTTP exige autenticação com token de portador e só aceita conexões pela interface de loopback.
+- O vínculo com o workspace impede o acesso aos dados de outros workspaces. Processos que usam a mesma conta do sistema operacional continuam no mesmo ambiente.
+- `BackendLocal` executa agentes diretamente na máquina do daemon, sem isolamento. Para execuções não confiáveis, use outra conta do sistema operacional ou um contêiner.
+- A ocultação de segredos fornece proteção adicional. As regras de correspondência exata continuam ativas mesmo com a heurística opcional desativada. Mantenha também os controles de autorização e o isolamento de processos.
+
+Consulte [Política de segurança](https://github.com/compozy/compozy/blob/main/SECURITY.md) no repositório para conhecer o modelo de confiança oficial. [Configuração](/docs/configuration/config-toml#redact) descreve o ciclo de ocultação de segredos.

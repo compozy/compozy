@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
 import type { ReactNode } from "react";
 
 import { RotateCcw } from "../../icons";
@@ -38,17 +41,19 @@ export interface DagNodeCardProps {
   className?: string;
 }
 
-const STATUS_WORD: Record<DagNodeStatus, string> = {
-  done: "Done",
-  running: "Running",
-  waiting: "Waiting",
-  attention: "Needs you",
-  failed: "Failed",
-  queued: "Up next",
-};
+const STATUS_WORD = {
+  done: m.ui_controls_done,
+  running: m.ui_controls_running,
+  waiting: m.ui_controls_waiting,
+  attention: m.ui_controls_needs_you,
+  failed: m.ui_controls_failed,
+  queued: m.ui_controls_up_next,
+} satisfies Record<DagNodeStatus, () => string>;
 
-function returnsLabel(count: number): string {
-  return `Sent back for ${count} ${count === 1 ? "fix" : "fixes"}`;
+function returnsLabel(count: number, locale: Locale): string {
+  return count === 1
+    ? m.ui_controls_sent_back_for_1_fix({}, { locale })
+    : m.ui_controls_sent_back_for_fixes({ count: count.toLocaleString(locale) }, { locale });
 }
 
 const STATUS_TO_GLYPH: Record<DagNodeStatus, StateGlyphState> = {
@@ -93,15 +98,16 @@ function dagNodeCardClass({
 }
 
 function DagNodeReturnsBadge({ returns }: { returns: number }) {
+  const locale = useLocale();
   return (
     <span
       className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-pill bg-surface-2 px-1 py-0.5 text-micro text-muted-foreground tabular-nums"
       data-slot="dag-node-card-returns"
-      title={returnsLabel(returns)}
+      title={returnsLabel(returns, locale)}
     >
       <RotateCcw aria-hidden="true" className="size-2.5" />
       <span aria-hidden="true">{returns}</span>
-      <span className="sr-only">{returnsLabel(returns)}</span>
+      <span className="sr-only">{returnsLabel(returns, locale)}</span>
     </span>
   );
 }
@@ -161,6 +167,7 @@ export function DagNodeCard({
   returns = 0,
   className,
 }: DagNodeCardProps) {
+  const locale = useLocale();
   const showFooter = !compact && Boolean(avatar || meta);
   const name = fullTitle || title;
 
@@ -187,7 +194,7 @@ export function DagNodeCard({
 
         <div className="flex min-w-0 items-center gap-1.5">
           <StateGlyph
-            label={STATUS_WORD[status]}
+            label={STATUS_WORD[status]({}, { locale })}
             size="sm"
             state={STATUS_TO_GLYPH[status]}
             still={status !== "running"}

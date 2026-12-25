@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 
-import { ListingRow, Time, cn } from "@compozy/ui";
+import { ListingRow, Time, cn, useRelativeTick } from "@compozy/ui";
 
 import {
   automationLocationLabel,
@@ -61,7 +63,10 @@ export function AutomationDetailLink({
 
 /** One automation as a row: kind glyph, name, sentence, meta, time stat, switch, overflow. */
 export function AutomationRow({ view, controls }: AutomationRowProps) {
-  const stat = automationTimeStat(view);
+  const locale = useLocale();
+
+  const now = useRelativeTick(view.nextRunAt ?? "");
+  const stat = automationTimeStat(view, now, locale);
   const failed = view.lastRun?.status === "failed";
   return (
     <ListingRow
@@ -72,7 +77,7 @@ export function AutomationRow({ view, controls }: AutomationRowProps) {
       <ListingRow.Link
         render={
           <AutomationDetailLink
-            aria-label={`Open ${view.name}`}
+            aria-label={m.automation_open_name({ name: view.name }, { locale })}
             search={controls.detailSearch}
             view={view}
           />
@@ -98,7 +103,7 @@ export function AutomationRow({ view, controls }: AutomationRowProps) {
                 identity={view.project}
               />
             ) : (
-              <span>{automationLocationLabel(view)}</span>
+              <span>{automationLocationLabel(view, locale)}</span>
             )}
             {view.start === "webhook" && !failed ? (
               <>

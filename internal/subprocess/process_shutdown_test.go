@@ -1,11 +1,13 @@
 package subprocess
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -92,6 +94,158 @@ func TestProcessShutdownCancellationContract(t *testing.T) {
 			return !procutil.Alive(childPID)
 		})
 	})
+
+	for _, tc := range []struct {
+		name     string
+		exitCode int
+	}{
+		{name: "Should report a clean root exit while a child holds stderr"},
+		{name: "Should report a crashed root while a child holds stderr", exitCode: 23},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			childPIDPath := filepath.Join(t.TempDir(), "child.pid")
+			process, err := Launch(testContext(t), LaunchConfig{
+				Command: "sh",
+				Args: []string{
+					"-c",
+					`sleep 30 </dev/null >/dev/null & printf '%s\n' "$!" > "$1"; exit "$2"`,
+					"sh",
+					childPIDPath,
+					strconv.Itoa(tc.exitCode),
+				},
+				DisableTransport: true,
+			})
+			if err != nil {
+				t.Fatalf("Launch() error = %v", err)
+			}
+			cleanupProcessShutdownContract(t, process)
+
+			select {
+			case <-process.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("Done() waited for the child that holds stderr")
+			}
+			if err := process.Wait(); (err != nil) != (tc.exitCode != 0) {
+				t.Fatalf("Wait() error = %v, want the result of the root", err)
+			}
+			if status, ok := process.ExitStatus(); !ok || status.ExitCode != tc.exitCode {
+				t.Fatalf("ExitStatus() = %+v, %t, want exit code %d", status, ok, tc.exitCode)
+			}
+			payload, err := os.ReadFile(childPIDPath)
+			if err != nil {
+				t.Fatalf("os.ReadFile(child pid) error = %v", err)
+			}
+			childPID, err := strconv.Atoi(strings.TrimSpace(string(payload)))
+			if err != nil {
+				t.Fatalf("parse child pid %q error = %v", payload, err)
+			}
+			waitForCondition(t, time.Second, func() bool { return !procutil.Alive(childPID) })
+		})
+	}
+
+	t.Run("Should stop a process that does not read its input", func(t *testing.T) {
+		t.Parallel()
+
+		process, err := Launch(testContext(t), LaunchConfig{
+			Command:         "sleep",
+			Args:            []string{"30"},
+			ShutdownTimeout: 50 * time.Millisecond,
+			PostSignalGrace: 50 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("Launch() error = %v", err)
+		}
+		cleanupProcessShutdownContract(t, process)
+		process.markReady()
+
+		callCtx, cancelCall := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancelCall()
+		called := make(chan error, 1)
+		go func() { called <- process.Call(callCtx, "echo", strings.Repeat("x", 1<<20), nil) }()
+		select {
+		case err := <-called:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Call() error = %v, want context.DeadlineExceeded", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Call() outlived its context while the pipe was full")
+		}
+
+		shutdownCtx := testContext(t)
+		stopped := make(chan error, 1)
+		go func() { stopped <- process.Shutdown(shutdownCtx) }()
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Shutdown() did not escalate while the pipe was full")
+		}
+	})
+
+	for _, tc := range []struct {
+		name       string
+		otherFrame bool
+	}{
+		{name: "Should cancel a call that stopped while its own frame was blocked"},
+		{name: "Should cancel a call that stopped while another frame was blocked", otherFrame: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				stdin, frames := io.Pipe()
+				process := newStalledShutdownProcess(t, frames)
+				process.logger = slog.New(slog.DiscardHandler)
+				callCtx, cancelCall := context.WithCancel(t.Context())
+				defer cancelCall()
+				called := make(chan error, 1)
+				go func() {
+					called <- process.Call(callCtx, "echo", nil, nil)
+					if err := frames.Close(); err != nil {
+						t.Errorf("close frames: %v", err)
+					}
+				}()
+
+				reader := bufio.NewReader(stdin)
+				if tc.otherFrame {
+					if _, err := reader.ReadBytes('\n'); err != nil {
+						t.Fatalf("read the call: %v", err)
+					}
+					go func() {
+						if err := process.transport.sendResult(json.RawMessage("7"), nil); err != nil {
+							t.Errorf("sendResult() error = %v", err)
+						}
+					}()
+				}
+				synctest.Wait()
+				cancelCall()
+				synctest.Wait()
+				if _, err := reader.ReadBytes('\n'); err != nil {
+					t.Fatalf("read the blocked frame: %v", err)
+				}
+				line, err := reader.ReadBytes('\n')
+				if err != nil {
+					t.Fatalf("read the cancel notification: %v", err)
+				}
+				var request struct {
+					Method string          `json:"method"`
+					Params rpcCancelParams `json:"params"`
+				}
+				if err := json.Unmarshal(line, &request); err != nil {
+					t.Fatalf("decode the cancel notification: %v", err)
+				}
+				if request.Method != jsonRPCCancel || string(request.Params.ID) != "1" {
+					t.Fatalf("frame = %s, want the cancel of the call", line)
+				}
+				if err := <-called; !errors.Is(err, context.Canceled) {
+					t.Fatalf("Call() error = %v, want context.Canceled", err)
+				}
+			})
+		})
+	}
 
 	t.Run("Should accept transport closure after a cooperative shutdown request", func(t *testing.T) {
 		t.Parallel()
@@ -383,6 +537,74 @@ func TestProcessShutdownCancellationContract(t *testing.T) {
 		case <-callErr:
 		case <-time.After(time.Second):
 			t.Fatal("relay Call() did not settle after shutdown")
+		}
+	})
+
+	t.Run("Should wait for an answer and then report a stopped call as a shutdown", func(t *testing.T) {
+		t.Parallel()
+
+		process := launchHelperProcess(t, "default", LaunchConfig{})
+		cleanupProcessShutdownContract(t, process)
+		initializeProcess(t, process, InitializeRuntime{
+			HealthCheckIntervalMS: 60_000,
+			HealthCheckTimeoutMS:  100,
+			ShutdownTimeoutMS:     250,
+			DefaultHookTimeoutMS:  100,
+		})
+		started := make(chan struct{})
+		release := make(chan struct{}, 1)
+		if err := process.HandleMethod(
+			"host/block",
+			func(ctx context.Context, _ json.RawMessage) (any, error) {
+				started <- struct{}{}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+					return map[string]bool{"released": true}, nil
+				}
+			},
+		); err != nil {
+			t.Fatalf("HandleMethod(host/block) error = %v", err)
+		}
+		callErr := make(chan error, 1)
+		startCall := func() {
+			t.Helper()
+			go func() {
+				callErr <- process.Call(testContext(t), "relay_to_host", map[string]any{
+					"method": "host/block",
+					"params": map[string]string{"value": "blocked"},
+				}, nil)
+			}()
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("inbound handler did not start")
+			}
+		}
+
+		startCall()
+		endedCtx, cancel := context.WithCancel(testContext(t))
+		cancel()
+		if err := process.WaitIdle(endedCtx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("WaitIdle(call in progress) error = %v, want context.Canceled", err)
+		}
+		idle := make(chan error, 1)
+		go func() { idle <- process.WaitIdle(testContext(t)) }()
+		release <- struct{}{}
+		if err := <-idle; err != nil {
+			t.Fatalf("WaitIdle(answered call) error = %v", err)
+		}
+		if err := <-callErr; err != nil {
+			t.Fatalf("Call(answered) error = %v", err)
+		}
+
+		startCall()
+		if err := process.Shutdown(testContext(t)); err != nil {
+			t.Fatalf("Shutdown() error = %v", err)
+		}
+		if err := <-callErr; !errors.Is(err, ErrShutdownInProgress) {
+			t.Fatalf("Call(stopped process) error = %v, want ErrShutdownInProgress", err)
 		}
 	})
 }

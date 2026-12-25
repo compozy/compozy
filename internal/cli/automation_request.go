@@ -1,14 +1,20 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
+	"strconv"
 
 	"strings"
 	"time"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/spf13/cobra"
+)
+
+const (
+	automationRetryChoices  = `"none", "backoff", or "backoff:<max_retries>:<base_delay>"`
+	automationRetryRequired = "cli: --retry requires " + automationRetryChoices
+	automationRetryInvalid  = "cli: invalid retry value %q: use " + automationRetryChoices
 )
 
 func buildAutomationTriggerCreateRequest(
@@ -106,9 +112,7 @@ func buildAutomationTriggerUpdateRequest(
 			return AutomationTriggerUpdateRequest{}, err
 		}
 		if retry == nil {
-			return AutomationTriggerUpdateRequest{}, errors.New(
-				`cli: --retry requires "none", "backoff", or "backoff:<max_retries>:<base_delay>"`,
-			)
+			return AutomationTriggerUpdateRequest{}, cliErrorf(automationRetryRequired)
 		}
 		request.Retry = retry
 	}
@@ -125,11 +129,46 @@ func buildAutomationTriggerUpdateRequest(
 		request.WebhookSecretValue = new(input.WebhookSecretValue)
 	}
 	if !request.HasChanges() {
-		return AutomationTriggerUpdateRequest{}, errors.New(
+		return AutomationTriggerUpdateRequest{}, cliErrorf(
 			"cli: automation trigger update requires at least one change flag",
 		)
 	}
 	return request, nil
+}
+
+func humanAutomationValue(value string) string {
+	return OutputHuman.domainLabel("automation.", value)
+}
+
+func humanAutomationSchedule(spec *automationpkg.ScheduleSpec) string {
+	if spec == nil || !usePortuguese() {
+		return formatAutomationSchedule(spec)
+	}
+	switch spec.Mode {
+	case automationpkg.ScheduleModeEvery:
+		return fmt.Sprintf(humanLabel("every %s"), humanDuration(strings.TrimSpace(spec.Interval)))
+	case automationpkg.ScheduleModeAt:
+		return fmt.Sprintf(humanLabel("at %s"), humanRFC3339(strings.TrimSpace(spec.Time)))
+	default:
+		return formatAutomationSchedule(spec)
+	}
+}
+
+func humanAutomationRetry(cfg automationpkg.RetryConfig) string {
+	if !usePortuguese() {
+		return formatAutomationRetry(cfg)
+	}
+	if cfg.Strategy != automationpkg.RetryStrategyBackoff {
+		return humanAutomationValue(string(automationpkg.RetryStrategyNone))
+	}
+	return fmt.Sprintf(
+		humanLabel("backoff: %s; initial delay: %s"),
+		OutputHuman.count(cfg.MaxRetries), humanDuration(strings.TrimSpace(cfg.BaseDelay)),
+	)
+}
+
+func humanAutomationFireLimit(cfg automationpkg.FireLimitConfig) string {
+	return OutputHuman.count(cfg.Max) + "/" + humanDuration(strings.TrimSpace(cfg.Window))
 }
 
 func formatAutomationSchedule(spec *automationpkg.ScheduleSpec) string {
@@ -175,11 +214,15 @@ func displayTriggerEndpoint(item TriggerRecord) string {
 }
 
 func displayRunTarget(item RunRecord) string {
+	return OutputToon.automationRunTarget(item)
+}
+
+func (format OutputFormat) automationRunTarget(item RunRecord) string {
 	switch {
 	case strings.TrimSpace(item.JobID) != "":
-		return "job:" + strings.TrimSpace(item.JobID)
+		return format.label("job:") + strings.TrimSpace(item.JobID)
 	case strings.TrimSpace(item.TriggerID) != "":
-		return "trigger:" + strings.TrimSpace(item.TriggerID)
+		return format.label("trigger:") + strings.TrimSpace(item.TriggerID)
 	default:
 		return ""
 	}
@@ -190,4 +233,48 @@ func formatOptionalTime(value *time.Time) string {
 		return ""
 	}
 	return formatTime(*value)
+}
+
+// The automation model validates these fields for all transports. Keep its
+// original error and localize only the CLI's human representation.
+func automationValidationError(err error) error {
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		detail := err.Error()
+		if format == OutputHuman && usePortuguese() {
+			detail = humanAutomationValidation(detail)
+		}
+		return "cli: " + detail
+	}}
+}
+
+func humanAutomationValidation(detail string) string {
+	if key, ok := strings.CutPrefix(detail, "filter["); ok {
+		quoted, err := strconv.QuotedPrefix(key)
+		if err != nil {
+			return detail
+		}
+		if path, found := strings.CutPrefix(key, quoted+"]: unsupported filter path "); found {
+			return fmt.Sprintf(humanLabel("filter[%s]: unsupported filter path %s"), quoted, path)
+		}
+		return detail
+	}
+	if field, options, ok := strings.Cut(detail, " must be one of "); ok {
+		choices, rejected, found := strings.Cut(options, ": ")
+		if found {
+			choices = strings.Replace(choices, ", or ", " or ", 1)
+			choices = strings.Replace(choices, " or ", humanLabel(" or "), 1)
+			return fmt.Sprintf(humanLabel("%s must be one of %s: %s"), field, choices, rejected)
+		}
+	}
+	for _, infix := range []string{
+		" is invalid: ", " must be positive: ", " must be zero or positive: ",
+		" must be positive when retry.strategy is ", " is required when retry.strategy is ",
+		" is required when schedule.mode is ", " must be empty when schedule.mode is ",
+		" must be zero when schedule.mode is ",
+	} {
+		if field, value, found := strings.Cut(detail, infix); found {
+			return field + humanLabel(infix) + value
+		}
+	}
+	return detail
 }

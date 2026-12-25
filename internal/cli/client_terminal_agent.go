@@ -1,17 +1,21 @@
 package cli
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
+
+// defaultTerminalExecYield is the yield of the daemon for a request without one.
+const defaultTerminalExecYield = 10 * time.Second
 
 type TerminalExecRequest struct {
 	Worktree string                  `json:"worktree,omitempty"`
@@ -75,15 +79,16 @@ func (c *daemonClient) ExecTerminal(
 	request TerminalExecRequest,
 ) (terminalpkg.ExecResult, error) {
 	var response contract.TerminalExecResponse
-	if err := c.doJSON(
-		ctx, http.MethodPost, terminalClientPath(workspace)+"/exec", nil,
+	yield := cmp.Or(time.Duration(request.YieldMs)*time.Millisecond, defaultTerminalExecYield)
+	if err := c.doJSONWithWait(
+		ctx, yield, http.MethodPost, terminalClientPath(workspace)+"/exec", nil,
 		terminalExecRequestContract(request), &response,
 	); err != nil {
 		return terminalpkg.ExecResult{}, err
 	}
 	result, err := terminalExecResultFromContract(response)
 	if err != nil {
-		return terminalpkg.ExecResult{}, fmt.Errorf("cli: decode terminal exec response: %w", err)
+		return terminalpkg.ExecResult{}, wrapCLIError("cli: decode terminal exec response", err)
 	}
 	return result, nil
 }
@@ -94,11 +99,11 @@ func (c *daemonClient) ReadTerminal(
 	id string,
 	options TerminalReadOptions,
 ) (terminalpkg.ReadResult, error) {
-	query := make(url.Values)
+	query := terminalContextQuery()
 	query.Set("view", options.View)
 	setTerminalPositiveInt(query, "max_bytes", options.MaxBytes)
 	setTerminalPositiveUint64(query, "since_seq", options.SinceSeq)
-	setTerminalPositiveInt(query, "from", options.FromLine)
+	setTerminalPositiveInt(query, cliFromKey, options.FromLine)
 	setTerminalPositiveInt(query, "to", options.ToLine)
 	if options.Grep != "" {
 		query.Set("grep", options.Grep)
@@ -110,22 +115,23 @@ func (c *daemonClient) ReadTerminal(
 	}
 	sequence, err := response.Seq.Uint64()
 	if err != nil {
-		return terminalpkg.ReadResult{}, fmt.Errorf("cli: decode terminal read sequence: %w", err)
+		return terminalpkg.ReadResult{}, wrapCLIError("cli: decode terminal read sequence", err)
 	}
 	spill, err := terminalSpillFromContractStrict(response.Spill)
 	if err != nil {
-		return terminalpkg.ReadResult{}, fmt.Errorf("cli: decode terminal read spill: %w", err)
+		return terminalpkg.ReadResult{}, wrapCLIError("cli: decode terminal read spill", err)
 	}
 	return terminalpkg.ReadResult{
 		Content: response.Content, Seq: sequence, Truncated: response.Truncated,
 		Busy: response.Busy, Untrusted: response.Untrusted, Spill: spill,
+		InputPending: response.InputPending,
 	}, nil
 }
 
 func (c *daemonClient) SignalTerminal(ctx context.Context, workspace, id, signal string) error {
 	path := terminalClientPath(workspace) + "/" + url.PathEscape(strings.TrimSpace(id)) + "/signal"
 	if !slices.Contains(contract.TerminalSignalValues(), signal) {
-		return fmt.Errorf("unsupported terminal signal %q", signal)
+		return cliErrorf("unsupported terminal signal %q", signal)
 	}
 	return c.doJSON(ctx, http.MethodPost, path, nil, contract.TerminalSignalRequest{
 		Signal: contract.TerminalSignal(signal),
@@ -137,7 +143,7 @@ func (c *daemonClient) ListTerminalInputRequests(
 	workspace string,
 	queryInput TerminalInputRequestQuery,
 ) (TerminalInputRequests, error) {
-	query := make(url.Values)
+	query := terminalContextQuery()
 	if queryInput.TerminalID != "" {
 		query.Set("terminal_id", queryInput.TerminalID)
 	}
@@ -154,7 +160,7 @@ func (c *daemonClient) ListTerminalInputRequests(
 	}
 	requests, err := terminalInputRequestsFromContract(response)
 	if err != nil {
-		return TerminalInputRequests{}, fmt.Errorf("cli: decode terminal input response: %w", err)
+		return TerminalInputRequests{}, wrapCLIError("cli: decode terminal input response", err)
 	}
 	return requests, nil
 }
@@ -238,7 +244,7 @@ func (c *daemonClient) ControlTerminalRecording(
 	}
 	recording, err := terminalRecordingFromContract(response.Recording)
 	if err != nil {
-		return terminalpkg.RecordingRef{}, fmt.Errorf("cli: decode terminal recording response: %w", err)
+		return terminalpkg.RecordingRef{}, wrapCLIError("cli: decode terminal recording response", err)
 	}
 	return recording, nil
 }

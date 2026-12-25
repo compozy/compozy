@@ -143,7 +143,7 @@ func (d *Daemon) startBackgroundUpdates(
 	d.mu.Unlock()
 	runtime, err := newBackgroundUpdateRuntime(
 		manager,
-		state.cfg.App,
+		state.currentConfig().App,
 		state.logger,
 		func(recoveryCtx context.Context) error {
 			select {

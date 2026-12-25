@@ -113,3 +113,14 @@ export const Composed: Story = {
     </>
   ),
 };
+
+export const Compact: Story = {
+  args: {
+    variant: "compact",
+    title: "Checked the deployment status",
+    description: "Atlas · Release verification",
+    time: "14:32",
+    meta: <Pill>Staging</Pill>,
+    icon: ZapIcon,
+  },
+};

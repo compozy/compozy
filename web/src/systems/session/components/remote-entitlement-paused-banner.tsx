@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -15,6 +17,8 @@ export function RemoteEntitlementPausedBanner({
   computerName,
   onUpgrade,
 }: RemoteEntitlementPausedBannerProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 pt-2 pb-5"
@@ -25,8 +29,11 @@ export function RemoteEntitlementPausedBanner({
         <span className="flex min-w-0 flex-[1_1_13rem] items-start gap-2 text-fg-2">
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
           <span className="min-w-0 wrap-anywhere">
-            <span className="font-medium text-fg">Remote access paused:</span> your Pro plan ended.
-            Running agents on {computerName} keep running.
+            <span className="font-medium text-fg">
+              {m.transcript_remote_access_paused({}, { locale })}
+            </span>{" "}
+            {m.transcript_your_pro_plan_ended_running_agents_on({}, { locale })} {computerName}{" "}
+            {m.transcript_keep_running({}, { locale })}
           </span>
         </span>
         {onUpgrade ? (
@@ -38,7 +45,7 @@ export function RemoteEntitlementPausedBanner({
             variant="default"
           >
             <Sparkles aria-hidden="true" data-icon="inline-start" />
-            Upgrade
+            {m.transcript_upgrade({}, { locale })}
           </Button>
         ) : null}
       </div>

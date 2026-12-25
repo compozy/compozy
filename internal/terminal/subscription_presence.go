@@ -23,6 +23,7 @@ func (s *session) removeSubscriber(subscriber *subscription) {
 	delete(s.subscribers, subscriber.id)
 	s.info.Viewers = len(s.subscribers)
 	s.lastActivity = s.manager.now()
+	s.viewerLeftAt = s.lastActivity
 	cols, rows := s.resizeVoteLocked()
 	changed := cols != s.cols || rows != s.rows
 	s.cols, s.rows = cols, rows
@@ -80,6 +81,20 @@ func (s *session) resizeVoteLocked() (uint16, uint16) {
 }
 
 func (s *session) applyResize(cols, rows, previousCols, previousRows uint16) error {
+	s.mu.Lock()
+	if s.activity.closingRevision != "" || s.exit != nil {
+		s.mu.Unlock()
+		return ErrActivityChanged
+	}
+	// SIGWINCH can start a shell handler. Fence the PTY change and any rollback together.
+	s.activity.revision++
+	s.activity.resizing++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.activity.resizing--
+		s.mu.Unlock()
+	}()
 	if err := s.proc.Resize(cols, rows); err != nil {
 		return fmt.Errorf("terminal: resize process: %w", err)
 	}

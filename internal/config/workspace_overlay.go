@@ -8,14 +8,28 @@ import (
 )
 
 func applyWorkspaceConfigOverlayFile(path string, dst *Config) error {
+	return applyWorkspaceConfigOverlayFileTracked(path, dst, nil)
+}
+
+func applyWorkspaceConfigOverlayFileTracked(path string, dst *Config, cacheable *bool) error {
 	if dst == nil {
 		return errors.New("config: destination config is required")
 	}
-	overlay, err := loadPersistedConfigOverlay(path, loadWorkspaceConfigOverlayBytes)
+	warned := false
+	overlay, migrated, err := loadPersistedConfigOverlayTracked(
+		path,
+		func(contents []byte, source string) (configOverlay, error) {
+			return loadWorkspaceConfigOverlayBytesTracked(contents, source, &warned)
+		},
+		false,
+	)
 	if err != nil {
 		return err
 	}
-	if err := applyConfigOverlay(dst, &overlay, RoleFieldSourceWorkspace); err != nil {
+	if (migrated || warned) && cacheable != nil {
+		*cacheable = false
+	}
+	if err := applyConfigOverlayTracked(dst, &overlay, RoleFieldSourceWorkspace, cacheable); err != nil {
 		return err
 	}
 	return nil
@@ -33,6 +47,14 @@ func loadWorkspaceOverlayForWrite(
 }
 
 func loadWorkspaceConfigOverlayBytes(contents []byte, source string) (configOverlay, error) {
+	return loadWorkspaceConfigOverlayBytesTracked(contents, source, nil)
+}
+
+func loadWorkspaceConfigOverlayBytesTracked(
+	contents []byte,
+	source string,
+	warned *bool,
+) (configOverlay, error) {
 	overlay, err := loadConfigOverlayBytes(contents, source)
 	if err != nil {
 		if _, ok := errors.AsType[*UnknownKeysError](err); ok {
@@ -45,13 +67,17 @@ func loadWorkspaceConfigOverlayBytes(contents []byte, source string) (configOver
 		}
 		return configOverlay{}, err
 	}
-	if err := validateWorkspaceConfigOverlay(source, &overlay); err != nil {
+	if err := validateWorkspaceConfigOverlayTracked(source, &overlay, warned); err != nil {
 		return configOverlay{}, err
 	}
 	return overlay, nil
 }
 
 func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
+	return validateWorkspaceConfigOverlayTracked(path, overlay, nil)
+}
+
+func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, warned *bool) error {
 	if overlay == nil {
 		return nil
 	}
@@ -64,6 +90,9 @@ func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
 				"path",
 				path,
 			)
+			if warned != nil {
+				*warned = true
+			}
 			provider.ReviewerMode = nil
 			overlay.Providers[name] = provider
 		}
@@ -71,8 +100,14 @@ func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
 	if overlay.Session.AuthRecovery != (sessionAuthRecoveryOverlay{}) {
 		return fmt.Errorf("workspace config %q: session.auth_recovery settings are global-only", path)
 	}
+	if overlay.Session.Spawn != (sessionSpawnOverlay{}) {
+		return fmt.Errorf("workspace config %q: session.spawn settings are global-only", path)
+	}
 	if overlay.ProviderUsage != nil {
 		return fmt.Errorf("workspace config %q: provider_usage settings are global-only", path)
+	}
+	if overlay.ProviderAdapters != nil {
+		return fmt.Errorf("workspace config %q: provider_adapters settings are global-only", path)
 	}
 	if overlay.Marketplace != nil {
 		return fmt.Errorf("workspace config %q: marketplace catalog settings are global-only", path)
@@ -83,6 +118,9 @@ func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
 	if overlay.Shell != nil {
 		return fmt.Errorf("workspace config %q: shell settings are global-only", path)
 	}
+	if key := overlay.Browser.globalKey(); key != "" {
+		return fmt.Errorf("workspace config %q: browser.%s is global-only", path, key)
+	}
 	if overlay.Desktop != nil {
 		return fmt.Errorf("workspace config %q: desktop settings are global-only", path)
 	}
@@ -92,8 +130,12 @@ func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
 	if overlay.Observability.OTel != nil {
 		return fmt.Errorf("workspace config %q: observability.otel settings are global-only", path)
 	}
-	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.Stdio != (mcpStdioOverlay{}) {
-		return fmt.Errorf("workspace config %q: mcp.status_probe_timeout and mcp.stdio settings are global-only", path)
+	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.ToolCallTimeout != nil ||
+		overlay.MCP.Stdio != (mcpStdioOverlay{}) {
+		return fmt.Errorf(
+			"workspace config %q: mcp.status_probe_timeout, mcp.tool_call_timeout and mcp.stdio settings are global-only",
+			path,
+		)
 	}
 	return nil
 }

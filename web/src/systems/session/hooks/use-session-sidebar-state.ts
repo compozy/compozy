@@ -8,6 +8,7 @@ import { onAccountScopeEvicted } from "@/lib/computer-scope";
 import { SHELL_WORKTREE_SCOPE } from "@/systems/workspace";
 
 import type {
+  SessionListAlwaysOnPlacement,
   SessionListComputerLayout,
   SessionListGroupBy,
   SessionListSort,
@@ -17,11 +18,11 @@ import {
   closedSessionSidebarScopes,
   mergeSessionSidebarPreferences,
   migrateSessionSidebarPreferences,
+  persistSessionSidebarPrune,
   prunedSessionSidebarScopes,
   type SessionSidebarContext,
 } from "../lib/session-sidebar-persistence";
 import {
-  isRecord,
   normalizedComputerScope,
   sessionFoldSet,
   toggledFlag,
@@ -39,6 +40,7 @@ import {
   resolveSessionSidebarScope,
   resolveSessionWindowOrder,
   scopeBaseState,
+  withResolvedGroupLens,
   withScopeState,
 } from "../lib/session-sidebar-window-events";
 import type { SessionThreadSegment } from "../lib/session-thread-branch";
@@ -46,6 +48,12 @@ import {
   normalizedSessionListFilters,
   type SessionListFilterState,
 } from "../lib/session-list-filter";
+import {
+  clearSessionSidebarLabelFolds,
+  toggleSessionSidebarLabelFold,
+  updateSessionSidebarLabelView,
+} from "../lib/session-sidebar-label-events";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { normalizeSessionBoardDrawerWidth } from "../lib/session-board-drawer-width";
 import {
   normalizeSessionSidebarWidth,
@@ -118,6 +126,14 @@ export const sessionSidebarLogic = createStoreLogic({
         filters: normalizedSessionListFilters(event.filters, undefined, { keepEmpty: true }),
       }));
     },
+    labelViewChanged: (
+      context,
+      event: { scopeId: string; viewKey: string; view: SessionLabelViewState }
+    ) => updateSessionSidebarLabelView(context, event),
+    labelFoldToggled: (
+      context,
+      event: { scopeId: string; viewKey: string; foldKey: string; defaultCollapsed?: boolean }
+    ) => toggleSessionSidebarLabelFold(context, event),
     boardColumnCollapsedChanged: (
       context,
       event: { scopeId: string; columnId: string; collapsed: boolean }
@@ -136,6 +152,22 @@ export const sessionSidebarLogic = createStoreLogic({
       withScopeState(context, event.scopeId, state => ({ ...state, groupBy: event.groupBy })),
     computersChanged: (context, event: { scopeId: string; computers: SessionListComputerLayout }) =>
       withScopeState(context, event.scopeId, state => ({ ...state, computers: event.computers })),
+    alwaysOnChanged: (
+      context,
+      event: { scopeId: string; alwaysOn: SessionListAlwaysOnPlacement }
+    ) => withScopeState(context, event.scopeId, state => ({ ...state, alwaysOn: event.alwaysOn })),
+    /** Only its own toggle moves a drawer (BR-6): fold-all gestures never write it. */
+    alwaysOnDrawerToggled: (context, event: { scopeId: string; drawerId: string }) => {
+      if (!event.drawerId) return;
+      return withScopeState(context, event.scopeId, state => ({
+        ...state,
+        alwaysOnDrawers: withoutFalseFlag(
+          state.alwaysOnDrawers,
+          event.drawerId,
+          state.alwaysOnDrawers[event.drawerId] !== true
+        ),
+      }));
+    },
     computerScopeChanged: (
       context,
       event: { scopeId: string; computerScope: SessionWindowComputerScope }
@@ -161,6 +193,7 @@ export const sessionSidebarLogic = createStoreLogic({
         subagentThreads: {},
         collapsedFolders: {},
         collapsedGroups: {},
+        labelViews: clearSessionSidebarLabelFolds(state.labelViews),
       })),
     widthChanged: (context, event: { scopeId: string; width: number }) => {
       const width = normalizeSessionSidebarWidth(event.width);
@@ -229,28 +262,8 @@ export const sessionSidebarLogic = createStoreLogic({
             : toggledGroup(state.collapsedGroups, event.groupId, state.foldAll === "collapsed"),
       }));
     },
-    groupLensResolved: (context, event: { from: string; to: string }) => {
-      if (event.from === event.to) return;
-      const prefix = `${event.from}\u0000`;
-      const byScope = { ...context.byScope };
-      let changed = false;
-      // Resolve each window independently, including the default new windows inherit.
-      for (const [scopeId, state] of Object.entries(byScope)) {
-        const entries = Object.entries(state.collapsedGroups).filter(([id]) =>
-          id.startsWith(prefix)
-        );
-        if (entries.length === 0) continue;
-        const collapsedGroups = { ...state.collapsedGroups };
-        for (const [id, collapsed] of entries) {
-          const resolved = `${event.to}\u0000${id.slice(prefix.length)}`;
-          collapsedGroups[resolved] ??= collapsed;
-          delete collapsedGroups[id];
-        }
-        byScope[scopeId] = { ...state, collapsedGroups };
-        changed = true;
-      }
-      return changed ? { ...context, byScope } : undefined;
-    },
+    groupLensResolved: (context, event: { from: string; to: string }) =>
+      withResolvedGroupLens(context, event.from, event.to),
     /**
      * Pins a window to the state it opened with. Without its own entry a window
      * would keep following the shell, i.e. every other window's gestures.
@@ -273,6 +286,8 @@ export const sessionSidebarLogic = createStoreLogic({
      */
     scopesPruned: (context, event: { partition: string; liveScopeIds: readonly string[] }) =>
       prunedSessionSidebarScopes(context, event.partition, event.liveScopeIds),
+    /** Clears in-memory rail state without touching persisted storage (for reload rehydration). */
+    stateReset: (): SessionSidebarContext => ({ byScope: {}, partitionByScope: {} }),
   },
 });
 
@@ -284,7 +299,7 @@ export const sessionSidebarStore = sessionSidebarLogic.createStore().with(
     version: SESSION_SIDEBAR_SCHEMA_VERSION,
     // Window cleanup is derived from the daemon, not an operator gesture.
     // Persisting it would let a background document overwrite another tab's choice.
-    filter: event => event.type !== "scopesPruned",
+    filter: event => event.type !== "scopesPruned" && event.type !== "stateReset",
     migrate: migrateSessionSidebarPreferences,
     merge: mergeSessionSidebarPreferences,
   })
@@ -311,45 +326,11 @@ export function pruneSessionSidebarScopes(
   sessionSidebarStore.trigger.scopesPruned({ partition, liveScopeIds });
   // A closed window's shelf goes with its rail entry.
   if (closed.length > 0) sessionListShelfStore.trigger.scopesReleased({ scopeIds: closed });
-  persistSessionSidebarPrune(partition, liveScopeIds);
-}
-
-/**
- * The store's persist filter skips `scopesPruned` so this document's possibly
- * stale rail choices never overwrite another tab's. The claims and cleanup
- * still have to survive a reload — otherwise a window closed before the next
- * gesture keeps its entry forever — so apply the same prune to the stored
- * blob alone, leaving every stored choice as it is.
- */
-function persistSessionSidebarPrune(partition: string, liveScopeIds: readonly string[]): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  try {
-    const raw = window.localStorage.getItem(SESSION_SIDEBAR_STORAGE_KEY);
-    const stored: unknown = raw === null ? null : JSON.parse(raw);
-    if (
-      !isRecord(stored) ||
-      stored.version !== SESSION_SIDEBAR_SCHEMA_VERSION ||
-      !isRecord(stored.context)
-    ) {
-      // Nothing stored yet, or an older schema the next gesture migrates.
-      return;
-    }
-    const persisted = mergeSessionSidebarPreferences(stored.context, {
-      byScope: {},
-      partitionByScope: {},
-    });
-    const next = prunedSessionSidebarScopes(persisted, partition, liveScopeIds);
-    if (next) {
-      window.localStorage.setItem(
-        SESSION_SIDEBAR_STORAGE_KEY,
-        JSON.stringify({ ...stored, context: next })
-      );
-    }
-  } catch {
-    // Storage unavailable or corrupt: the next gesture rewrites the blob.
-  }
+  persistSessionSidebarPrune(
+    { key: SESSION_SIDEBAR_STORAGE_KEY, version: SESSION_SIDEBAR_SCHEMA_VERSION },
+    partition,
+    liveScopeIds
+  );
 }
 
 if (typeof window !== "undefined") {
@@ -381,6 +362,9 @@ export interface UseSessionSidebarStateResult {
   /** A group's stored fold alone; `undefined` follows `foldAll`. */
   groupFlag: (groupId: string) => boolean | undefined;
   toggleGroup: (groupId: string, defaultCollapsed?: boolean) => void;
+  /** Whether an always-on drawer is open; drawers start closed. */
+  drawerOpen: (drawerId: string) => boolean;
+  toggleDrawer: (drawerId: string) => void;
   /** The last Collapse all, Expand groups or Expand all in this window. */
   foldAll: SessionFoldAll;
   setFoldAll: (foldAll: Exclude<SessionFoldAll, null>) => void;
@@ -446,6 +430,9 @@ export function useSessionSidebarState(): UseSessionSidebarStateResult {
     groupFlag: groupId => state.collapsedGroups[groupId],
     toggleGroup: (groupId: string, defaultCollapsed?: boolean) =>
       sessionSidebarStore.trigger.groupToggled({ scopeId, groupId, defaultCollapsed }),
+    drawerOpen: drawerId => state.alwaysOnDrawers[drawerId] === true,
+    toggleDrawer: drawerId =>
+      sessionSidebarStore.trigger.alwaysOnDrawerToggled({ scopeId, drawerId }),
     foldAll: state.foldAll,
     setFoldAll: foldAll => sessionSidebarStore.trigger.foldAllChanged({ scopeId, foldAll }),
     showEmptyProjects: state.showEmptyProjects,

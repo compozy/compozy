@@ -1,6 +1,9 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, toast } from "@compozy/ui";
 import { AlertCircle, FolderOpen, TerminalSquare } from "@compozy/ui/icons";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { remoteRejectionMessage } from "@/lib/remote-error-copy";
 import { ComputerChip, toComputerView } from "@/systems/computers";
@@ -19,10 +22,13 @@ import {
 import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import { useDesktop } from "../../hooks/use-desktop";
 import { useTerminalHostShortcut } from "../../hooks/use-terminal-host-shortcut";
+import { useTerminalLauncherContext } from "../../hooks/use-terminal-launcher-sessions";
 import { matchSessionInstance, matchTerminalInstance } from "../../lib/app-catalog";
 import { sessionWindowRouteComputer } from "../../lib/session-window-identity";
+import { runningTerminals } from "../../lib/terminal-launcher-model";
 import { useTerminalWindowControllerState } from "./hooks/use-terminal-window-controller-state";
 import { TerminalAggregateLocation } from "./terminal-aggregate-location";
+import { useTerminalOwnerSession } from "./hooks/use-terminal-owner-session";
 import { useTerminalWindowHostActions } from "./hooks/use-terminal-window-host-actions";
 import {
   TerminalWindowControllerContext,
@@ -37,10 +43,19 @@ function quoteSessionKey(window: OsWindow): string | null {
     : null;
 }
 
-function mostRecentSessionKey(state: OsDesktopRuntimeStore, currentWindowId: string) {
+function mostRecentSessionKey(
+  state: OsDesktopRuntimeStore,
+  currentWindowId: string,
+  computerId: ComputerId
+) {
   for (const id of state.client?.focusOrder ?? []) {
     const candidate = state.windows[id];
-    if (id === currentWindowId || !candidate) continue;
+    if (
+      id === currentWindowId ||
+      !candidate ||
+      sessionWindowRouteComputer(candidate.route) !== computerId
+    )
+      continue;
     const sessionKey = quoteSessionKey(candidate);
     if (sessionKey) return sessionKey;
   }
@@ -73,55 +88,74 @@ function TerminalWindowController({ windowId }: { windowId: string }) {
   );
 }
 
+/** The All projects launcher, with the questions and the sessions of the terminals it lists. */
+function TerminalWindowLauncher({
+  aggregate,
+  windowId,
+}: {
+  aggregate: NonNullable<ReturnType<typeof useTerminalWindowControllerContext>["aggregate"]>;
+  windowId: string;
+}) {
+  const { coordinator, pathname, profile, viewer, workspace } =
+    useTerminalWindowControllerContext();
+  const { requests, sessionTitles } = useTerminalLauncherContext({
+    enabled: true,
+    dataScope: { kind: "all" },
+    terminals: runningTerminals(aggregate.catalog.data ?? []),
+  });
+  return (
+    <TerminalAggregateLocation
+      catalog={aggregate.catalog}
+      coordinator={coordinator}
+      profile={profile.destination}
+      readOnly={profile.aggregate}
+      rememberedWorkspaceId={workspace.rememberedWorkspace?.id}
+      requestedId={matchTerminalInstance(pathname)}
+      requests={requests}
+      sessionTitles={sessionTitles}
+      viewer={viewer}
+      windowId={windowId}
+      workspaces={workspace.workspaces}
+      worktrees={aggregate.worktrees}
+    />
+  );
+}
+
 function TerminalWindowLoadBoundary({ windowId }: { windowId: string }) {
-  const {
-    aggregate,
-    catalog,
-    coordinator,
-    inputRequests,
-    pathname,
-    profile,
-    viewer,
-    workspace,
-    workspaceId,
-  } = useTerminalWindowControllerContext();
-  if (aggregate) {
-    return (
-      <TerminalAggregateLocation
-        catalog={aggregate.catalog}
-        coordinator={coordinator}
-        profile={profile.destination}
-        readOnly={profile.aggregate}
-        rememberedWorkspaceId={workspace.rememberedWorkspace?.id}
-        requestedId={matchTerminalInstance(pathname)}
-        viewer={viewer}
-        windowId={windowId}
-        workspaces={workspace.workspaces}
-        worktrees={aggregate.worktrees}
-      />
-    );
-  }
+  const locale = useLocale();
+  const { aggregate, catalog, inputRequests, workspaceId } = useTerminalWindowControllerContext();
+  if (aggregate) return <TerminalWindowLauncher aggregate={aggregate} windowId={windowId} />;
   if (workspaceId === "") {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10">
-        <Empty className="max-w-md" icon={FolderOpen} title="Choose a project to use Terminal" />
+        <Empty
+          className="max-w-md"
+          icon={FolderOpen}
+          title={m.shell_apps_choose_a_project_to_use_terminal({}, { locale })}
+        />
       </div>
     );
   }
   if (catalog.isPending || inputRequests.isPending) {
-    return <TerminalWindowSkeleton label="Loading terminals" />;
+    return <TerminalWindowSkeleton label={m.shell_apps_loading_terminals({}, { locale })} />;
   }
   const error = catalog.error ?? inputRequests.error;
   if (error) {
     const retry = catalog.error ? catalog.refetch : inputRequests.refetch;
-    return <TerminalWindowError error={error} retry={retry} title="Couldn't load Terminal" />;
+    return (
+      <TerminalWindowError
+        error={error}
+        retry={retry}
+        title={m.shell_apps_couldnt_load_terminal({}, { locale })}
+      />
+    );
   }
   return <TerminalWindowLoaded windowId={windowId} />;
 }
 
 /** Wires a resolved window to process controls while preserving its data binding on retarget and new tabs. */
 function TerminalWindowLoaded({ windowId }: { windowId: string }) {
-  const activeSessionKey = useDesktop(state => mostRecentSessionKey(state, windowId));
+  const locale = useLocale();
   const {
     answer,
     catalog,
@@ -143,7 +177,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     unlockJournal,
     settings,
     stop,
-    stopRecording,
+    recordingControl,
     wait,
     viewerId,
     viewerToken,
@@ -153,6 +187,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     retargetSearch,
     workspaceId,
   } = useTerminalWindowControllerContext();
+  const activeSessionKey = useDesktop(state => mostRecentSessionKey(state, windowId, computerId));
   const openTerminal = isRemote
     ? () => create.mutate(null)
     : viewer
@@ -167,12 +202,21 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   };
   const actions = useTerminalWindowHostActions({
     coordinator,
-    getActiveSessionId: () => mostRecentSessionKey(manager.getState(), windowId),
+    getActiveSessionId: () => mostRecentSessionKey(manager.getState(), windowId, computerId),
     activateSession: sessionKey => {
       const target = sessionWindowId(manager.getState(), sessionKey);
       if (target) void coordinator.userActivateWindow(target);
     },
     hasActiveSession: activeSessionKey !== null,
+    restartTerminal:
+      openTerminal && !profile.aggregate && !create.isPending
+        ? source =>
+            create.restart(
+              viewer,
+              source,
+              () => manager.getState().windows[windowId]?.instanceKey === source.terminalId
+            )
+        : undefined,
     openTerminal,
     openTerminalRefusal: create.refusal,
     retargetTerminal,
@@ -194,7 +238,9 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     closePending: close.isPending,
     stop: terminalId => stop.mutate(terminalId),
     wait: terminalId => wait.mutate(terminalId),
-    stopRecording: terminalId => stopRecording.mutate(terminalId),
+    computerId,
+    recordingControl: (terminalId, action) => recordingControl.mutate({ terminalId, action }),
+    recordingPending: recordingControl.isPending,
     answer: (request, value) => answer.mutate({ request, value }),
     reject: request => reject.mutate(request),
   });
@@ -202,6 +248,10 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   const isHostShortcut = useTerminalHostShortcut();
   const requestedId = matchTerminalInstance(pathname);
   const terminals = catalog.data ?? [];
+  const owner = useTerminalOwnerSession(
+    terminals.find(terminal => terminal.id === requestedId),
+    computerId
+  );
   const terminalSettings = settings.data?.config.terminal;
 
   if (requestedId === null && create.completedTerminal) {
@@ -211,12 +261,12 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
         <Empty
           action={
             <Button onClick={() => retargetTerminal(terminal.id)} type="button" variant="primary">
-              Open terminal
+              {m.shell_apps_open_terminal({}, { locale })}
             </Button>
           }
           className="max-w-md"
           icon={TerminalSquare}
-          title="Terminal ready"
+          title={m.shell_apps_terminal_ready({}, { locale })}
         />
       </div>
     );
@@ -226,12 +276,15 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
     <TerminalWindowApp
       hostChrome
       actions={actions}
+      appearance={terminalSettings?.appearance}
       computerId={computerId}
       createIntent={createRequested}
       detachedTtl={terminalSettings?.detached_ttl}
       exitRetentionMs={parsePositiveDurationMilliseconds(terminalSettings?.exit_retention)}
       headerStatusExtra={
-        remoteComputer ? <ComputerChip computer={toComputerView(remoteComputer)} /> : undefined
+        remoteComputer ? (
+          <ComputerChip computer={toComputerView(remoteComputer, undefined, locale)} />
+        ) : undefined
       }
       inputRequestTitles={new Map(terminals.map(terminal => [terminal.id, terminal.title]))}
       inputRequests={inputRequests.data ?? []}
@@ -241,6 +294,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
         <TerminalWindowJournal openTerminal={openTerminal} retargetTerminal={retargetTerminal} />
       }
       limit={terminalSettings?.max_per_workspace}
+      owner={owner}
       recordings={recordings}
       onViewJournal={unlockJournal}
       profile={profile.destination}
@@ -265,6 +319,7 @@ function TerminalWindowJournal({
   openTerminal?: () => void;
   retargetTerminal: (terminalId: string) => void;
 }) {
+  const locale = useLocale();
   const {
     journal,
     journalUnlocked,
@@ -285,7 +340,7 @@ function TerminalWindowJournal({
       <TerminalWindowError
         error={journal.error}
         retry={journal.refetch}
-        title="Couldn't load the journal"
+        title={m.shell_apps_couldnt_load_the_journal({}, { locale })}
       />
     );
   }
@@ -303,7 +358,9 @@ function TerminalWindowJournal({
       onCopyCommand={
         canCopyCommand
           ? command =>
-              void navigator.clipboard.writeText(command).catch(() => toast.error("Copy failed"))
+              void navigator.clipboard
+                .writeText(command)
+                .catch(() => toast.error(m.shell_apps_copy_failed({}, { locale })))
           : undefined
       }
       onFiltersChange={setJournalChips}
@@ -330,6 +387,7 @@ function TerminalWindowJournal({
 }
 
 function TerminalWindowReplay({ retentionDays }: { retentionDays?: number }) {
+  const locale = useLocale();
   const { recording, replay, setReplay } = useTerminalWindowControllerContext();
   const isHostShortcut = useTerminalHostShortcut();
   if (replay === null) return null;
@@ -341,7 +399,7 @@ function TerminalWindowReplay({ retentionDays }: { retentionDays?: number }) {
       <TerminalWindowError
         error={recording.error}
         retry={recording.refetch}
-        title="Couldn't load the recording"
+        title={m.shell_apps_couldnt_load_the_recording({}, { locale })}
       />
     );
   }
@@ -350,7 +408,16 @@ function TerminalWindowReplay({ retentionDays }: { retentionDays?: number }) {
       isHostShortcut={isHostShortcut}
       onOpenJournal={() => setReplay(null)}
       recordingId={replay.id}
-      retentionNote={retentionDays === undefined ? undefined : `Kept for ${retentionDays} days`}
+      retentionNote={
+        retentionDays === undefined
+          ? undefined
+          : retentionDays === 1
+            ? m.shell_apps_kept_for_1_day({}, { locale })
+            : m.shell_apps_kept_for_days(
+                { retentionDays: retentionDays.toLocaleString(locale) },
+                { locale }
+              )
+      }
       source={recording.data ?? ""}
       title={replay.title}
     />
@@ -366,9 +433,10 @@ function TerminalWindowError({
   retry: () => Promise<unknown>;
   title: string;
 }) {
+  const locale = useLocale();
   const description =
     error instanceof TerminalApiError
-      ? remoteRejectionMessage(error.code, error.message, error.details)
+      ? remoteRejectionMessage(error.code, error.message, error.details, locale)
       : error instanceof Error
         ? error.message
         : undefined;
@@ -377,7 +445,7 @@ function TerminalWindowError({
       <Empty
         action={
           <Button onClick={() => void retry()} size="sm" type="button" variant="secondary">
-            Retry
+            {m.shell_apps_retry({}, { locale })}
           </Button>
         }
         className="max-w-md"

@@ -1,0 +1,50 @@
+---
+title: "compozy window reorder"
+description: "Reordenar a aba da janela"
+---
+
+## compozy window reorder
+
+Reordenar a aba da janela
+
+```
+compozy window reorder <window-id> [flags]
+```
+
+### Opções
+
+```
+      --actor-id string    Identificador opcional do autor
+      --client string      ID do cliente de apresentação conectado
+  -h, --help               ajuda para reorder
+      --index int          Índice da aba a partir de zero, limitado ao intervalo de abas fixadas ou não fixadas
+      --origin string      Rótulo de origem do comando (padrão "cli")
+      --revision uint      Revisão esperada do workspace
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy window reorder <window-id> -o json
+```

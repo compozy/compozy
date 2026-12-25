@@ -5,6 +5,8 @@ import { ListingRowSkeleton, ListingToolbar, Section, Skeleton, SkeletonText } f
 import { ProfileSettingsListSkeleton } from "@/systems/profiles";
 
 import type { SettingsSectionSlug } from "../types";
+import { AppearanceSettingsSkeleton } from "./appearance-settings-skeleton";
+import { BrowserSettingsSkeleton } from "./browser-settings-skeleton";
 import { MarketplaceSourceRowSkeletons } from "./marketplace-source-row";
 import { MCPServersTableSkeleton } from "./mcp-servers-table";
 import { ProviderCardGrid, ProviderCardSkeleton } from "./provider-card";
@@ -16,6 +18,7 @@ import { SettingsDisabledSkillsSkeleton } from "./settings-disabled-skills-secti
 import { SettingsGroup } from "./settings-group";
 import { SettingsHeroBoardSkeleton } from "./settings-hero-board";
 import { SettingsHeroGaugeSkeleton } from "./settings-hero-gauge";
+import { SettingsLabelsSectionSkeleton } from "./settings-labels-section-skeleton";
 import { SettingsGroupSkeleton, SettingsPageSkeleton } from "./settings-page-skeleton";
 import { SettingsSkillSourceRowSkeletons } from "./settings-skill-source-row";
 
@@ -29,19 +32,9 @@ import { SettingsSkillSourceRowSkeletons } from "./settings-skill-source-row";
 // of lines its consequence text wraps to in the loaded page.
 
 const HOOK_ROWS = ["first", "second"] as const;
-const APPEARANCE_TEXT_ROWS = [
-  { id: "interface", control: "select" },
-  { id: "code", control: "select" },
-  { id: "size", control: "segmented" },
-  { id: "spacing", control: "segmented" },
-] as const;
-const WALLPAPER_CARDS = ["flat", "ember", "mesh", "carbon"] as const;
 const SKILL_PRESET_ROWS = ["builtin", "universal", "claude"] as const;
 const SKILL_CUSTOM_ROWS = ["team"] as const;
-
-function pageTestId(slug: SettingsSectionSlug): string {
-  return `settings-page-${slug}-skeleton`;
-}
+const pageTestId = (slug: SettingsSectionSlug): string => `settings-page-${slug}-skeleton`;
 
 /** The icon well, title and description of an `Empty` state inside a group's panel. */
 function EmptyPanelSkeleton({ descriptionLines }: { descriptionLines: number }) {
@@ -90,34 +83,6 @@ function GeneralSkeleton() {
       <SettingsGroupSkeleton rows={[{ id: "redact", description: 2 }]} />
       <SettingsGroupSkeleton action description={1} rows={[{ id: "version", control: "value" }]} />
       <SettingsAdvancedFoldSkeleton />
-    </SettingsPageSkeleton>
-  );
-}
-
-function AppearanceSkeleton() {
-  return (
-    <SettingsPageSkeleton testId={pageTestId("appearance")}>
-      <div className="flex flex-col gap-6">
-        <SettingsGroupSkeleton
-          rows={[
-            { id: "theme", control: "segmented" },
-            { id: "motion", control: "switch" },
-          ]}
-        />
-        <SettingsGroupSkeleton description={1} rows={APPEARANCE_TEXT_ROWS} />
-        <SettingsGroup bare title={<SkeletonText className="w-24" />}>
-          <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3">
-            {WALLPAPER_CARDS.map(card => (
-              <div className="overflow-hidden rounded-lg border border-line bg-card" key={card}>
-                <Skeleton className="aspect-video w-full rounded-none" />
-                <div className="px-3 py-2 text-small-body">
-                  <SkeletonText className="w-16" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </SettingsGroup>
-      </div>
     </SettingsPageSkeleton>
   );
 }
@@ -266,7 +231,7 @@ function SkillsSkeleton() {
         </div>
         <div className="overflow-hidden rounded-lg bg-card shadow-card">
           <SettingsSkillSourceRowSkeletons rows={SKILL_CUSTOM_ROWS} />
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2.5">
             <SkeletonText className="w-36 text-body" />
             <Skeleton className="h-control-compact w-64 max-w-full rounded-md" />
           </div>
@@ -313,7 +278,7 @@ function AutomationSkeleton() {
 
 function AccountSkeleton() {
   return (
-    <SettingsPageSkeleton subhead={1} testId={pageTestId("account")}>
+    <SettingsPageSkeleton testId={pageTestId("account")}>
       <SettingsGroupSkeleton rows={[{ id: "profile", description: 1, control: "button" }]} />
       <SettingsGroupSkeleton
         description={1}
@@ -386,7 +351,6 @@ function ObservabilitySkeleton() {
           { id: "retention", description: 1, control: "input" },
         ]}
       />
-      <SettingsGroupSkeleton rows={[{ id: "transcripts", control: "switch" }]} />
       <SettingsGroupSkeleton
         rows={[
           { id: "bundle", control: "button" },
@@ -467,12 +431,14 @@ function MarketplaceSkeleton() {
 const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   general: GeneralSkeleton,
   terminal: TerminalSkeleton,
-  appearance: AppearanceSkeleton,
+  browser: BrowserSettingsSkeleton,
+  appearance: AppearanceSettingsSkeleton,
   layouts: LayoutsSkeleton,
   account: AccountSkeleton,
   shortcuts: ShortcutsSkeleton,
   palette: PaletteSkeleton,
   profiles: ProfilesSkeleton,
+  labels: SettingsLabelsSectionSkeleton,
   providers: ProvidersSkeleton,
   "provider-usage": ProviderUsageSkeleton,
   roles: RolesSkeleton,

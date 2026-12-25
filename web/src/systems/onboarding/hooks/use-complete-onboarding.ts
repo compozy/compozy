@@ -13,7 +13,7 @@ export function useCompleteOnboarding() {
       queryClient.setQueryData<OnboardingStatus>(onboardingKeys.status(), status);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: onboardingKeys.status() });
+      void queryClient.invalidateQueries({ queryKey: onboardingKeys.status() });
     },
   });
 }

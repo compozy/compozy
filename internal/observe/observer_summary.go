@@ -9,6 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 )
 
+const maxSummaryRunes = 240
+
 func summarizeEvent(event acp.AgentEvent) string {
 	if strings.TrimSpace(event.Type) == acp.EventTypePermission {
 		if summary := firstNonEmptySummary(
@@ -50,22 +52,20 @@ func firstNonEmptySummary(values ...string) string {
 }
 
 func truncateSummary(summary string) string {
-	const maxRunes = 240
-
 	clean := strings.TrimSpace(summary)
 	if clean == "" {
 		return ""
 	}
-	if len(clean) <= maxRunes {
+	if len(clean) <= maxSummaryRunes {
 		return clean
 	}
 
 	runes := []rune(clean)
-	if len(runes) <= maxRunes {
+	if len(runes) <= maxSummaryRunes {
 		return clean
 	}
 
-	return string(runes[:maxRunes-3]) + "..."
+	return string(runes[:maxSummaryRunes-3]) + "..."
 }
 
 func sanitizeHookSessionID(sessionID string) (string, error) {

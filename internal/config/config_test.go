@@ -168,7 +168,7 @@ level = "debug"
 max_size_mb = 20
 max_backups = 4
 max_age_days = 14
-compress_backups = true
+compress_backups = false
 
 [skills]
 enabled = false
@@ -311,7 +311,7 @@ agent = "claude"
 		t.Fatalf("Load() Log.Level = %q, want %q", cfg.Log.Level, "debug")
 	}
 	if cfg.Log.MaxSizeMB != 20 || cfg.Log.MaxBackups != 4 ||
-		cfg.Log.MaxAgeDays != 14 || !cfg.Log.CompressBackups {
+		cfg.Log.MaxAgeDays != 14 || cfg.Log.CompressBackups {
 		t.Fatalf("Load() Log rotation = %#v", cfg.Log)
 	}
 	if cfg.Skills.Enabled {
@@ -384,8 +384,8 @@ func TestLogConfigDefaultsAndValidation(t *testing.T) {
 		if cfg.Log.MaxSizeMB != 10 || cfg.Log.MaxBackups != 5 || cfg.Log.MaxAgeDays != 30 {
 			t.Fatalf("DefaultWithHome() Log = %#v, want rotation defaults", cfg.Log)
 		}
-		if cfg.Log.CompressBackups {
-			t.Fatal("DefaultWithHome() Log.CompressBackups = true, want false")
+		if !cfg.Log.CompressBackups {
+			t.Fatal("DefaultWithHome() Log.CompressBackups = false, want true")
 		}
 	})
 
@@ -1261,6 +1261,53 @@ scopes = ["tools"]
 	}
 }
 
+func TestLimitsConfigValidate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should accept zero as no limit", func(t *testing.T) {
+		t.Parallel()
+		if err := (LimitsConfig{}).Validate(); err != nil {
+			t.Fatalf("LimitsConfig.Validate() error = %v", err)
+		}
+	})
+
+	t.Run("Should reject a negative agent limit", func(t *testing.T) {
+		t.Parallel()
+		err := LimitsConfig{MaxConcurrentAgents: -1}.Validate()
+		if err == nil || !strings.Contains(err.Error(), "limits.max_concurrent_agents must be zero or positive") {
+			t.Fatalf("LimitsConfig.Validate() error = %v, want the agent limit context", err)
+		}
+	})
+}
+
+// Invariant: the loader keeps the value of an inert key and warns one time, with the advice, when the
+// value differs from the built-in one. The test replaces the default logger, so it is not parallel.
+func TestApplyInertKeyWarnsOnce(t *testing.T) {
+	t.Run("Should warn once for a value that a user set", func(t *testing.T) {
+		var logs bytes.Buffer
+		original := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		defer slog.SetDefault(original)
+		warnedInertConfigKeys.Delete(sessionTimeoutKey)
+
+		var limits SessionLimitsConfig
+		sessionLimitsOverlay{Timeout: new(time.Duration(0))}.Apply(&limits)
+		if logs.Len() != 0 {
+			t.Fatalf("built-in value logs = %q, want none", logs.String())
+		}
+		for range 2 {
+			sessionLimitsOverlay{Timeout: new(time.Minute)}.Apply(&limits)
+		}
+		if limits.Timeout != time.Minute {
+			t.Fatalf("Timeout = %s, want the configured value", limits.Timeout)
+		}
+		if strings.Count(logs.String(), "key="+sessionTimeoutKey) != 1 ||
+			!strings.Contains(logs.String(), "session.supervision.idle_release_after") {
+			t.Fatalf("logs = %q, want one warning with the replacement", logs.String())
+		}
+	})
+}
+
 func TestSessionLimitsConfigValidateRejectsNegativeTimeout(t *testing.T) {
 	t.Run("Should reject negative timeout", func(t *testing.T) {
 		t.Parallel()
@@ -1441,6 +1488,98 @@ func TestLoadSessionDeriveConfig(t *testing.T) {
 		_, err := load(t, "[session.derive]\nmax_replay_bytes = 4095\n")
 		if err == nil || !strings.Contains(err.Error(), "session.derive.max_replay_bytes must be at least 4096") {
 			t.Fatalf("Load() error = %v, want max_replay_bytes validation", err)
+		}
+	})
+}
+
+// Invariant: session.spawn.max_children defaults to 5, rejects caps below 1, and loads from
+// the global config. Owner: config loader; canonical config suite.
+func TestSessionSpawnConfig(t *testing.T) {
+	t.Run("Should default and validate the per-session child cap", func(t *testing.T) {
+		cfg := DefaultWithHome(HomePaths{}).Session.Spawn
+		if cfg.MaxChildren != 5 {
+			t.Fatalf("default Session.Spawn = %#v, want max_children 5", cfg)
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("default Session.Spawn.Validate() error = %v", err)
+		}
+		if err := (SessionSpawnConfig{MaxChildren: 1}).Validate(); err != nil {
+			t.Fatalf("Validate(max_children 1) error = %v, want nil", err)
+		}
+		err := SessionSpawnConfig{MaxChildren: 0}.Validate()
+		if err == nil || err.Error() != "session.spawn.max_children must be at least 1" {
+			t.Fatalf("Validate(max_children 0) error = %v, want the minimum rule", err)
+		}
+	})
+
+	load := func(t *testing.T, globalTOML string) (Config, error) {
+		t.Helper()
+		t.Setenv("COMPOZY_HOME", filepath.Join(t.TempDir(), "home"))
+		homePaths, err := ResolveHomePaths()
+		if err != nil {
+			t.Fatalf("ResolveHomePaths() error = %v", err)
+		}
+		if err := EnsureHomeLayout(homePaths); err != nil {
+			t.Fatalf("EnsureHomeLayout() error = %v", err)
+		}
+		writeFile(t, homePaths.ConfigFile, globalTOML)
+		return Load()
+	}
+
+	t.Run("Should load the configured cap from the global config", func(t *testing.T) {
+		cfg, err := load(t, "[session.spawn]\nmax_children = 10\n")
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.Session.Spawn.MaxChildren != 10 {
+			t.Fatalf("Load() Session.Spawn = %#v, want max_children 10", cfg.Session.Spawn)
+		}
+	})
+
+	t.Run("Should reject a cap below the minimum at load", func(t *testing.T) {
+		_, err := load(t, "[session.spawn]\nmax_children = 0\n")
+		if err == nil || !strings.Contains(err.Error(), "session.spawn.max_children must be at least 1") {
+			t.Fatalf("Load() error = %v, want max_children validation", err)
+		}
+	})
+
+	t.Run("Should keep the cap global-only", func(t *testing.T) {
+		_, err := loadWorkspaceConfigOverlayBytes([]byte("[session.spawn]\nmax_children = 10\n"), "workspace.toml")
+		if err == nil || !strings.Contains(err.Error(), "session.spawn settings are global-only") {
+			t.Fatalf("workspace overlay error = %v, want global-only rejection", err)
+		}
+		path := []string{"session", "spawn", "max_children"}
+		if err := ValidateConfigWriteScope(WriteScopeUser, path); err != nil {
+			t.Fatalf("ValidateConfigWriteScope(user) error = %v, want nil", err)
+		}
+		if err := ValidateConfigWriteScope(WriteScopeWorkspace, path); err == nil ||
+			!strings.Contains(err.Error(), "global-only") {
+			t.Fatalf("ValidateConfigWriteScope(workspace) error = %v, want global-only denial", err)
+		}
+		policy, err := ClassifyToolConfigPath(path)
+		if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
+			t.Fatalf("ClassifyToolConfigPath() = %#v, %v; want a writable int key", policy, err)
+		}
+		mutationErr, ok := errors.AsType[ValidationError](validateProfileMutationPath(path))
+		if !ok || mutationErr.Code != profileConfigKeyDeniedCode {
+			t.Fatalf("validateProfileMutationPath() error = %#v, want profile denial", mutationErr)
+		}
+		for _, profileTOML := range []string{
+			"[session.spawn]\nmax_children = 10\n",
+			"session = { spawn = { max_children = 10 } }\n",
+		} {
+			cfg := DefaultWithHome(HomePaths{})
+			profileFile := filepath.Join(t.TempDir(), "profile.toml")
+			writeFile(t, profileFile, profileTOML)
+			err = applyProfileConfigOverlayFile(profileFile, &cfg, "test-profile")
+			overlayErr, ok := errors.AsType[ValidationError](err)
+			if !ok || overlayErr.Code != profileConfigKeyDeniedCode || overlayErr.Path != "session.spawn" {
+				t.Fatalf("profile overlay %q error = %#v, want session.spawn denial", profileTOML, err)
+			}
+			if cfg.Session.Spawn.MaxChildren != DefaultSessionSpawnMaxChildren {
+				t.Fatalf("Session.Spawn after denied profile overlay %q = %#v, want the default",
+					profileTOML, cfg.Session.Spawn)
+			}
 		}
 	})
 }
@@ -1816,6 +1955,7 @@ editor_command = "x {path}"
 	for _, tc := range []struct{ name, contents string }{
 		{name: "Should reject a workspace mcp.stdio idle timeout", contents: "[mcp.stdio]\nidle_timeout = \"1m\"\n"},
 		{name: "Should reject a workspace mcp status probe timeout", contents: "[mcp]\nstatus_probe_timeout = \"1m\"\n"},
+		{name: "Should reject a workspace mcp tool call timeout", contents: "[mcp]\ntool_call_timeout = \"1m\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFile(t, filepath.Join(workspaceRoot, DirName, ConfigName), tc.contents)
@@ -2583,6 +2723,9 @@ func TestLoadMissingConfigReturnsDefaults(t *testing.T) {
 	if cfg.HTTP != want.HTTP || cfg.Defaults != want.Defaults || cfg.Limits != want.Limits ||
 		cfg.Permissions != want.Permissions {
 		t.Fatalf("Load() = %#v, want defaults %#v", cfg, want)
+	}
+	if cfg.Limits.MaxConcurrentAgents != 0 {
+		t.Fatalf("Load() MaxConcurrentAgents = %d, want no limit for an absent key", cfg.Limits.MaxConcurrentAgents)
 	}
 	if cfg.Daemon.Socket != want.Daemon.Socket {
 		t.Fatalf("Load() Daemon.Socket = %q, want %q", cfg.Daemon.Socket, want.Daemon.Socket)
@@ -3410,9 +3553,31 @@ enabled = false
 			}
 		}
 	})
-	t.Run("Should restrict provider usage writes to user scope", func(t *testing.T) {
+	t.Run("Should load the adapter update policy from the user config only", func(t *testing.T) {
 		t.Parallel()
-		for _, path := range []string{"provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access"} {
+		cfg := DefaultWithHome(HomePaths{})
+		if !cfg.ProviderAdapters.AutoUpdate {
+			t.Fatal("automatic adapter updates are off by default")
+		}
+		for _, contents := range []string{"[provider_adapters]", "[provider_adapters]\nauto_update = false"} {
+			for _, load := range []func([]byte, string) (configOverlay, error){loadWorkspaceConfigOverlayBytes, loadProfileConfigOverlayBytes} {
+				if _, err := load([]byte(contents), "overlay.toml"); err == nil ||
+					!strings.Contains(err.Error(), "provider_adapters") {
+					t.Fatalf("overlay error = %v", err)
+				}
+			}
+		}
+		overlay, err := loadConfigOverlayBytes([]byte("[provider_adapters]\nauto_update = false"), "config.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := overlay.Apply(&cfg); err != nil || cfg.ProviderAdapters.AutoUpdate {
+			t.Fatalf("applied policy = %+v, %v", cfg.ProviderAdapters, err)
+		}
+	})
+	t.Run("Should restrict machine-wide provider writes to user scope", func(t *testing.T) {
+		t.Parallel()
+		for _, path := range []string{"provider_adapters.auto_update", "provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access", "remote.push.enabled", "remote.push.preview"} {
 			parts := strings.Split(path, ".")
 			if err := ValidateConfigWriteScope(WriteScopeUser, parts); err != nil {
 				t.Fatal(err)

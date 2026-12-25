@@ -88,7 +88,7 @@ func (m *Manager) detectInstall(ctx context.Context) (installInfo, error) {
 func (m *Manager) resolveInstall(ctx context.Context) (installInfo, error) {
 	override := normalizeInstallMethod(strings.TrimSpace(m.getenv(ManagedEnvName)))
 	if override != "" {
-		return installInfo{Method: override, Managed: true}, nil
+		return installInfo{Method: override, Managed: true, Declared: true}, nil
 	}
 
 	normalizedPath := normalizePath(m.executablePath)

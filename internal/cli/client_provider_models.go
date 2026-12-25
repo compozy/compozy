@@ -3,7 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -86,7 +86,7 @@ func (c *daemonClient) CurateProviderModel(
 ) (ProviderModelCurationRecord, error) {
 	trimmedProvider := strings.TrimSpace(providerID)
 	if trimmedProvider == "" {
-		return ProviderModelCurationRecord{}, fmt.Errorf("provider model provider_id is required")
+		return ProviderModelCurationRecord{}, cliErrorf("provider model provider_id is required")
 	}
 	path := providerModelsPath(trimmedProvider, "curate")
 	var response ProviderModelCurationRecord
@@ -168,7 +168,19 @@ type providerModelRefreshAPIError struct {
 }
 
 func (e *providerModelRefreshAPIError) Error() string {
-	details := []string{"Could not refresh the model list."}
+	return e.message(OutputJSON)
+}
+
+func renderProviderModelRefreshError(err error) (string, bool) {
+	failure, ok := errors.AsType[*providerModelRefreshAPIError](err)
+	if !ok || failure == nil || failure.Error() != err.Error() {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + failure.message(OutputHuman), true
+}
+
+func (e *providerModelRefreshAPIError) message(format OutputFormat) string {
+	details := []string{format.label("Could not refresh the model list.")}
 	for _, source := range e.payload.Sources {
 		if source.RefreshState != string(modelcatalog.RefreshStateFailed) {
 			continue
@@ -176,8 +188,8 @@ func (e *providerModelRefreshAPIError) Error() string {
 		if source.FailureReason == "" {
 			source.FailureReason = "refresh_failed"
 		}
-		source = providerModelSourceStatusHumanSource(source)
-		details = append(details, source.ProviderID+" ("+source.FailureReason+"): "+source.LastError)
+		message := format.providerModelRefreshMessage(source)
+		details = append(details, source.ProviderID+" ("+source.FailureReason+"): "+message)
 	}
 	return strings.Join(details, " ")
 }

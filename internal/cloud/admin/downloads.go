@@ -33,7 +33,7 @@ func (c *console) exportAccount(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
 	c.download(w, eventID, "application/json", "compozy-account.json", content)
@@ -57,7 +57,7 @@ func (c *console) exportContacts(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
 	c.download(w, eventID, "text/csv; charset=utf-8", "compozy-contacts.csv", content)

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderTree } from "@compozy/ui/icons";
 
 import {
@@ -27,13 +29,21 @@ export function AgentCreateOrganizeSection({
   errors,
   onDraftChange,
 }: AgentCreateOrganizeSectionProps) {
+  const locale = useLocale();
+
   return (
-    <FormSection data-testid="agent-create-organize" icon={FolderTree} title="Organize">
+    <FormSection
+      data-testid="agent-create-organize"
+      icon={FolderTree}
+      title={m.agent_organize({}, { locale })}
+    >
       <Field data-invalid={Boolean(errors.categoryPath)}>
         <FieldHeader>
-          <FieldLabel htmlFor="agent-create-category-path">Group</FieldLabel>
-          <HelpTip label="About group">
-            Use / to nest, e.g. operations/incident. It only sorts the agent list.
+          <FieldLabel htmlFor="agent-create-category-path">
+            {m.agent_group({}, { locale })}
+          </FieldLabel>
+          <HelpTip label={m.agent_about_group({}, { locale })}>
+            {m.agent_use_to_nest_e_g_operations_incident_it({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <Input

@@ -1,5 +1,8 @@
+import type { SessionAgentLabelOf } from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import { searchTextIncludes } from "@compozy/ui";
 import type { SessionPayload } from "../types";
-import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
+import { getSessionDisplayTitle } from "./session-display-title";
 import {
   activeChildSessionsFirst,
   buildSessionTree,
@@ -26,18 +29,23 @@ export interface SessionThreadModel {
    * when no client-side filter ran; a server search then reveals through the fold set.
    */
   revealed?: boolean;
+  /**
+   * The expanded `Needs you` tab shows one or more child rows of this thread instead of the lower
+   * list. The root still renders as a thread.
+   */
+  childrenInNeedsYou?: boolean;
 }
 
-/** A session matches a normalized (trimmed, lowercased) filter by its shown title or agent name. */
+/** A session matches a trimmed and folded filter by its shown title or agent name. */
 function sessionMatchesFilter(
   session: SessionPayload,
   normalizedFilter: string,
-  agentLabelOf: SessionAgentLabelOf | undefined
+  agentLabelOf: SessionAgentLabelOf | undefined,
+  locale: Locale
 ): boolean {
   if (normalizedFilter === "") return true;
-  return (
-    getSessionDisplayTitle(session, agentLabelOf).toLocaleLowerCase().includes(normalizedFilter) ||
-    session.agent_name.toLocaleLowerCase().includes(normalizedFilter)
+  return [getSessionDisplayTitle(session, agentLabelOf, locale), session.agent_name].some(text =>
+    searchTextIncludes(text, normalizedFilter)
   );
 }
 
@@ -59,41 +67,64 @@ const threadCache = new WeakMap<
 export function buildSessionListThreads(
   sessions: readonly SessionPayload[],
   normalizedFilter: string,
-  agentLabelOf?: SessionAgentLabelOf
+  agentLabelOf?: SessionAgentLabelOf,
+  locale: Locale = getLocale()
 ): SessionThreadModel[] {
   const labels = normalizedFilter === "" ? undefined : agentLabelOf;
   const cached = threadCache.get(sessions);
   if (cached?.filter === normalizedFilter && cached.agentLabelOf === labels) return cached.threads;
-  const threads = groupSessionThreads(sessions, normalizedFilter, labels);
+  const threads = groupSessionThreads(sessions, normalizedFilter, labels, locale);
   threadCache.set(sessions, { filter: normalizedFilter, agentLabelOf: labels, threads });
   return threads;
+}
+
+// The last thread built per root row. A refresh that leaves a root and its children alone keeps
+// their thread, so the memoized row skips the render when another session changes.
+const threadByRoot = new WeakMap<SessionPayload, SessionThreadModel>();
+
+function sharedThread(next: SessionThreadModel): SessionThreadModel {
+  const previous = threadByRoot.get(next.session);
+  if (
+    previous !== undefined &&
+    previous.foldsByDefault === next.foldsByDefault &&
+    previous.revealed === next.revealed &&
+    previous.childSessions.length === next.childSessions.length &&
+    previous.childSessions.every((child, index) => child === next.childSessions[index])
+  ) {
+    return previous;
+  }
+  threadByRoot.set(next.session, next);
+  return next;
 }
 
 function groupSessionThreads(
   sessions: readonly SessionPayload[],
   normalizedFilter: string,
-  agentLabelOf: SessionAgentLabelOf | undefined
+  agentLabelOf: SessionAgentLabelOf | undefined,
+  locale: Locale
 ): SessionThreadModel[] {
   const tree = buildSessionTree(sessions);
   const threads: SessionThreadModel[] = [];
   for (const root of tree.roots) {
     const childSessions = filterThreadSessions(root, tree.childrenByParent, session =>
-      sessionMatchesFilter(session, normalizedFilter, agentLabelOf)
+      sessionMatchesFilter(session, normalizedFilter, agentLabelOf, locale)
     );
     if (childSessions === null) continue;
     // Rows, keyboard cycles and selection ranges all walk this one order.
-    threads.push({
-      session: root,
-      childSessions: activeChildSessionsFirst(childSessions),
-      foldsByDefault: foldsByDefault(childSessions),
-      ...(normalizedFilter === ""
-        ? {}
-        : {
-            revealed: childSessions.some(child =>
-              sessionMatchesFilter(child, normalizedFilter, agentLabelOf)
-            ),
-          }),
-    });
+    threads.push(
+      sharedThread({
+        session: root,
+        childSessions: activeChildSessionsFirst(childSessions, locale),
+        foldsByDefault: foldsByDefault(childSessions),
+        ...(normalizedFilter === ""
+          ? {}
+          : {
+              revealed: childSessions.some(child =>
+                sessionMatchesFilter(child, normalizedFilter, agentLabelOf, locale)
+              ),
+            }),
+      })
+    );
   }
   return threads;
 }
@@ -114,12 +145,15 @@ export function countRunningThreadSessions(threads: readonly SessionThreadModel[
 }
 
 /** Rows whose own badge needs you: a collapsed folder's leading signal, outranking running. */
-export function countNeedsYouThreadSessions(threads: readonly SessionThreadModel[]): number {
+export function countNeedsYouThreadSessions(
+  threads: readonly SessionThreadModel[],
+  locale: Locale
+): number {
   let needsYou = 0;
   for (const thread of threads) {
-    if (isNeedsYouBadge(sessionBadgeOf(thread.session))) needsYou += 1;
+    if (isNeedsYouBadge(sessionBadgeOf(thread.session), locale)) needsYou += 1;
     for (const child of thread.childSessions)
-      if (isNeedsYouBadge(sessionBadgeOf(child))) needsYou += 1;
+      if (isNeedsYouBadge(sessionBadgeOf(child), locale)) needsYou += 1;
   }
   return needsYou;
 }

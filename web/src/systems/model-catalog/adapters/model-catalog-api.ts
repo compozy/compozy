@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -53,11 +55,25 @@ export async function listProviderModels(
   );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
-      defaultApiErrorMessage(`Failed to load models for "${providerId}"`, response, error),
+      defaultApiErrorMessage(
+        m.web_core_failed_to_load_models_for_provider_id(
+          { provider_id: providerId },
+          { locale: getLocale() }
+        ),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to load models for "${providerId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_load_models_for_provider_id(
+      { provider_id: providerId },
+      { locale: getLocale() }
+    )
+  );
 }
 
 export async function listAllModels(
@@ -75,11 +91,19 @@ export async function listAllModels(
   );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
-      defaultApiErrorMessage("Failed to load the model catalog", response, error),
+      defaultApiErrorMessage(
+        m.web_core_failed_to_load_the_model_catalog({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load the model catalog");
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_load_the_model_catalog({}, { locale: getLocale() })
+  );
 }
 
 export async function refreshAllModels(
@@ -98,12 +122,16 @@ export async function refreshAllModels(
   );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
-      "Could not refresh the model list. Try again.",
+      m.web_core_could_not_refresh_the_model_list_try_again({}, { locale: getLocale() }),
       response.status,
       error && "sources" in error ? error.sources : []
     );
   }
-  return requireResponseData(data, response, "Failed to refresh the model catalog");
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_refresh_the_model_catalog({}, { locale: getLocale() })
+  );
 }
 
 export async function getModelSourceStatus(
@@ -119,9 +147,16 @@ export async function getModelSourceStatus(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw new ModelCatalogApiError("Could not load model list status. Try again.", response.status);
+    throw new ModelCatalogApiError(
+      m.web_core_could_not_load_model_list_status_try_again({}, { locale: getLocale() }),
+      response.status
+    );
   }
-  return requireResponseData(data, response, "Could not load model list status. Try again.");
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_could_not_load_model_list_status_try_again({}, { locale: getLocale() })
+  );
 }
 
 export async function getProviderModelStatus(
@@ -142,14 +177,21 @@ export async function getProviderModelStatus(
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
       defaultApiErrorMessage(
-        `Failed to load model source status for "${trimmed}"`,
+        m.web_core_failed_to_load_model_source_status_for_trimmed(
+          { trimmed },
+          { locale: getLocale() }
+        ),
         response,
         error
       ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to load model source status for "${trimmed}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_load_model_source_status_for_trimmed({ trimmed }, { locale: getLocale() })
+  );
 }
 
 export async function refreshProviderModels(
@@ -171,12 +213,19 @@ export async function refreshProviderModels(
   );
   if (apiRequestFailed(response, error)) {
     throw new ModelCatalogApiError(
-      "Could not refresh the model list. Try again.",
+      m.web_core_could_not_refresh_the_model_list_try_again({}, { locale: getLocale() }),
       response.status,
       error && "sources" in error ? error.sources : []
     );
   }
-  return requireResponseData(data, response, `Failed to refresh models for "${providerId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_failed_to_refresh_models_for_provider_id(
+      { provider_id: providerId },
+      { locale: getLocale() }
+    )
+  );
 }
 
 function buildListQuery(input: ProviderModelsQuery): {

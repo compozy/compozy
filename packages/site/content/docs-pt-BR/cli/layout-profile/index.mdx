@@ -1,0 +1,43 @@
+---
+title: "compozy layout-profile"
+description: "Listar, ler, salvar e excluir layouts salvos"
+---
+
+## compozy layout-profile
+
+Listar, ler, salvar e excluir layouts salvos
+
+### Opções
+
+```
+  -h, --help   ajuda para layout-profile
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                                                  |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [compozy layout-profile delete](/docs/cli/layout-profile/delete) | Excluir um layout salvo                                                    |
+| [compozy layout-profile get](/docs/cli/layout-profile/get)       | Obter um layout salvo                                                      |
+| [compozy layout-profile list](/docs/cli/layout-profile/list)     | Listar layouts salvos visíveis no workspace, inclusive os de escopo global |
+| [compozy layout-profile put](/docs/cli/layout-profile/put)       | Criar ou substituir um layout salvo                                        |

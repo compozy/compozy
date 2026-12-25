@@ -38,6 +38,7 @@ func (d *Daemon) bootRuntimeFoundation(ctx context.Context, state *bootState, cl
 	if err := d.acquireBootLock(ctx, state, cleanup); err != nil {
 		return err
 	}
+	d.logDaemonStart(ctx, state)
 	if err := removeStaleSocket(state.cfg.Daemon.Socket); err != nil {
 		return err
 	}
@@ -137,7 +138,7 @@ func (d *Daemon) bootRegistryState(
 	return nil
 }
 
-const agentConfigMaxStaleness = time.Second
+const agentConfigMaxStaleness = 3 * time.Second
 const agentConfigPollInterval = agentConfigMaxStaleness / 2
 
 func (d *Daemon) newBootWorkspaceResolver(state *bootState, registry Registry) (*workspacepkg.Resolver, error) {

@@ -120,7 +120,7 @@ func cleanOutput(ctx context.Context, dstDir string) error {
 // writeSubdirMetas walks dstDir and emits a meta.json in every subdirectory
 // (never the root) listing its direct children alphabetically, with an
 // optional leading "index" when an index.mdx is present.
-func writeSubdirMetas(ctx context.Context, dstDir string) error {
+func writeSubdirMetas(ctx context.Context, dstDir string, opts Options) error {
 	return filepath.WalkDir(dstDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("docpost: walk %s: %w", p, err)
@@ -138,11 +138,11 @@ func writeSubdirMetas(ctx context.Context, dstDir string) error {
 		if rel == "." {
 			return nil // root is hand-maintained
 		}
-		return writeDirMeta(ctx, p)
+		return writeDirMeta(ctx, p, opts)
 	})
 }
 
-func writeDirMeta(ctx context.Context, dir string) error {
+func writeDirMeta(ctx context.Context, dir string, opts Options) error {
 	if err := ensureContext(ctx, fmt.Sprintf("write meta for %s", dir)); err != nil {
 		return err
 	}
@@ -184,6 +184,9 @@ func writeDirMeta(ctx context.Context, dir string) error {
 	}{
 		Title: titleCase(filepath.Base(dir)),
 		Pages: pages,
+	}
+	if opts.Portuguese {
+		meta.Title = docText(meta.Title)
 	}
 	data, err := json.MarshalIndent(meta, "", "    ")
 	if err != nil {

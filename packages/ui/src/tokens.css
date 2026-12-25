@@ -57,8 +57,9 @@
   --color-line: #262626;
   --color-line-soft: #202020;
   --color-line-strong: #383838;
-  /* Input focus border rides the cyan focus colour (brand v1.2). */
-  --color-line-focus: #3df2e0;
+  /* Input focus border rides the neutral grey focus colour: the faintest
+     grey that keeps the 3:1 focus contrast on every surface. */
+  --color-line-focus: #777777;
   /* Resting non-text indicator: a dot, ring or mark that alone carries state
      (inactive pager dot, queued ring). Clears 3:1 on every surface in the ramp;
      the hairlines above stay decorative boundaries. */
@@ -135,8 +136,24 @@
   /* Spectrum-only hues — identity/color data, never status signals. */
   --color-spectrum-blue: #4ea7fc;
   --color-spectrum-violet: #c26ad6;
+  /* Group palette — the identity of a set of tabs, never a status: muted, even
+     in lightness and away from the brand, attention, success and destructive
+     hues. A group paints a 12% tint of its color and names itself in an 80%
+     mix with `fg`, which clears AA on that tint and on its hover step.
+     `subtle` does not clear AA there in light, so a quiet tab uses `group-quiet`. */
+  --color-group-1: #b99ee9;
+  --color-group-2: #67c6cb;
+  --color-group-3: #e391b8;
+  --color-group-4: #b8bd81;
+  --color-group-5: #d89678;
+  --color-group-6: #95a8e4;
+  --color-group-7: #d29bd4;
+  --color-group-8: #99bdd3;
+  --color-group-quiet: #9e9e9e;
   --color-neutral: #7a7a80;
-  --color-neutral-ink: #8a8a90;
+  /* Neutral pill text: AA on `neutral-tint` over every surface, the selected row
+     included. */
+  --color-neutral-ink: #9e9ea4;
   --color-neutral-tint: rgba(150, 150, 155, 0.06);
 
   /* Data-viz ink — neutral monochrome ink (white-alpha on dark, black-alpha on
@@ -210,7 +227,7 @@
   --color-destructive-foreground: var(--color-fg-strong);
   --color-border: var(--color-line);
   --color-input: var(--color-line);
-  --color-ring: #3df2e0;
+  --color-ring: #777777;
   --color-chart-1: var(--color-brand);
   --color-chart-2: var(--color-success);
   --color-chart-3: var(--color-info);
@@ -434,6 +451,12 @@
   --duration-fast: 120ms;
   --duration-base: 180ms;
   --duration-slow: 260ms;
+  /* Tailwind builds `duration-*` from `--transition-duration-*` only and drops an
+     unknown name without an error, so each tier has an adapter. CSS and JS read
+     `--duration-*`. */
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-base: var(--duration-base);
+  --transition-duration-slow: var(--duration-slow);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   /* View-transition travel — how far a collection item nudges while it fades in
@@ -450,8 +473,8 @@
      `:root` (dark) and tokens-light.css: Tailwind inlines a literal `--shadow-*`
      value into its `shadow-*` utility, so a per-theme override of the @theme
      name would never reach the utility. Focus indicator (`focus-ring` /
-     `focus-inset`) — EXCLUSIVE :focus-visible semantics: a 2 px cyan ring
-     (cyan ink on light) clears ≥3:1 on every surface-ramp background;
+     `focus-inset`) — EXCLUSIVE :focus-visible semantics: a 2 px neutral grey
+     ring (#777 dark, #808080 light) clears ≥3:1 on every surface-ramp background;
      outset by default, `-inset` for full-bleed rows / triggers. */
   --shadow-card: var(--theme-shadow-card);
   --shadow-elevated: var(--theme-shadow-elevated);
@@ -548,11 +571,9 @@
   /* Sidebar nav row — leaf links and folder headers share one height. */
   --height-sidebar-row: 32px;
 
-  /* Tabs list + count chip + tab underline. */
+  /* Tabs list + tab underline. */
   --height-tabs-list: 40px;
   --height-tab-underline: 1.5px;
-  --spacing-count-chip: 19px;
-  --spacing-count-chip-sm: 17px;
 
   /* Detail-rail property rows. */
   --height-property-row: 30px;
@@ -659,6 +680,9 @@
   --duration-shell-fast: 120ms;
   --duration-shell-base: 240ms;
   --duration-shell-slow: 320ms;
+  --transition-duration-shell-fast: var(--duration-shell-fast);
+  --transition-duration-shell-base: var(--duration-shell-base);
+  --transition-duration-shell-slow: var(--duration-shell-slow);
   --ease-spring: cubic-bezier(0.32, 0.72, 0.28, 1);
   /* Desktop-switch slide amplitude shared by the os-desk slide keyframes. */
   --distance-desk-slide: 4%;
@@ -729,8 +753,8 @@
     0 1.5px 3px #0006;
   --theme-shadow-overlay: 0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--color-line);
   --theme-shadow-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  --theme-shadow-focus-ring: 0 0 0 2px rgba(61, 242, 224, 1);
-  --theme-shadow-focus-inset: inset 0 0 0 2px rgba(61, 242, 224, 1);
+  --theme-shadow-focus-ring: 0 0 0 2px rgba(119, 119, 119, 1);
+  --theme-shadow-focus-inset: inset 0 0 0 2px rgba(119, 119, 119, 1);
 
   /* Brand gradients — always 45deg, bottom-left → top-right; deep is never in
      a gradient. Consumed via `bg-(image:--gradient-brand)`. */

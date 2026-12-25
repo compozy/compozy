@@ -24,6 +24,7 @@ func ErrorMessage(err error, activeLimit int) string {
 		{ErrForbidden, "An agent can only act on its own instance, within its limits."},
 		{ErrDepth, "An instance created by an agent can't create more instances."},
 		{ErrWorkspaceAccessDenied, "This agent can't reach that workspace."},
+		{ErrConflict, "Another instance of this agent occupies the selected workspace and profile."},
 		{ErrExists, "This agent already runs in that scope."},
 		{ErrSessionNotRoot, "Only root sessions can be adopted."},
 		{ErrScopeMismatch, "This session can't be adopted by this agent and profile."},

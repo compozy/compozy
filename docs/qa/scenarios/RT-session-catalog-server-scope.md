@@ -55,3 +55,16 @@ Session annotation acceptance. Read a catalog page filtered by `annotation_names
 another key. On a page containing only the annotated parent, verify that `annotated` counts matching
 unarchived descendants, including grandchildren, and `children` still counts unrelated direct
 children. Verify the parent's `annotation` through `compozy__session_describe`.
+
+## Session labels
+
+Use the same profile in two projects and User. Create Release in one project and verify that
+each catalog returns the same ID. Assign it to one root. A workspace-bound caller with the
+read grant can discover the definition. Verify that it cannot manage the catalog, name a
+foreign root to change it, or obtain conflict examples. Repeat without the tool grant.
+A foreign profile with its own Release must have a different ID. Check an authorized
+`include_labels=true` aggregate and reject a scoped predicate with `all_profiles=true`.
+
+Subscribe in both projects and the other profile. A rename wakes both projects through
+`session_catalog_changed` with kind `label_catalog`. An assignment wakes the owning project
+and its aggregate. Verify replay from the last event ID and silence for stale or unchanged writes.

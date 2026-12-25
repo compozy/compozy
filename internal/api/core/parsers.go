@@ -48,7 +48,7 @@ func parseSessionEventArchive(raw string) (store.EventArchiveFilter, error) {
 	switch strings.TrimSpace(raw) {
 	case "", queryFilterActiveValue:
 		return store.EventArchiveUnarchived, nil
-	case "archived":
+	case queryFilterArchivedValue:
 		return store.EventArchiveArchived, nil
 	case queryFilterAllValue:
 		return store.EventArchiveAll, nil
@@ -289,6 +289,11 @@ func ParseOptionalTime(raw string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid time %q", value)
 }
 
+// wholeNumberError also covers a number that does not fit. The text of strconv does not help a client.
+func wholeNumberError(value string) error {
+	return fmt.Errorf("%q is not a valid whole number", value)
+}
+
 // ParseOptionalInt parses an optional integer query value.
 func ParseOptionalInt(raw string) (int, error) {
 	value := strings.TrimSpace(raw)
@@ -298,7 +303,7 @@ func ParseOptionalInt(raw string) (int, error) {
 
 	parsed, err := strconv.Atoi(value)
 	if err != nil {
-		return 0, fmt.Errorf("invalid integer %q: %w", value, err)
+		return 0, wholeNumberError(value)
 	}
 	return parsed, nil
 }
@@ -312,7 +317,7 @@ func ParseOptionalInt64(raw string) (int64, error) {
 
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("invalid integer %q: %w", value, err)
+		return 0, wholeNumberError(value)
 	}
 	return parsed, nil
 }
@@ -326,7 +331,7 @@ func ParseOptionalBool(raw string) (bool, error) {
 
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
-		return false, fmt.Errorf("invalid boolean %q: %w", value, err)
+		return false, fmt.Errorf("%q is not true or false", value)
 	}
 	return parsed, nil
 }
@@ -341,7 +346,7 @@ func parseBoolQuery(c *gin.Context, key string) (bool, error) {
 	}
 	parsed, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, fmt.Errorf("query parameter %q must be a boolean: %w", key, err)
+		return false, fmt.Errorf("query parameter %q must be a boolean, not %q", key, raw)
 	}
 	return parsed, nil
 }
@@ -357,7 +362,7 @@ func parsePositiveIntQuery(c *gin.Context) (int, error) {
 	}
 	parsed, err := strconv.Atoi(raw)
 	if err != nil {
-		return 0, fmt.Errorf("query parameter %q must be a positive integer: %w", key, err)
+		return 0, fmt.Errorf("query parameter %q must be a positive integer, not %q", key, raw)
 	}
 	if parsed <= 0 {
 		return 0, fmt.Errorf("query parameter %q must be a positive integer: %d", key, parsed)

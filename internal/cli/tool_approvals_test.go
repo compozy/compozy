@@ -2,12 +2,31 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
+
+func TestToolApprovalLanguage(t *testing.T) {
+	t.Run("Should translate the decision and date but preserve access scopes and identifiers", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		grant := toolApprovalGrantCLIRecord()
+		grant.AccessScope = "active"
+		bundle := toolApprovalGrantListBundle(ToolApprovalGrantListRecord{Grants: []ToolApprovalGrantRecord{grant}})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "permitir") || !strings.Contains(text, "15/07/2026") ||
+			!strings.Contains(text, "active") || !strings.Contains(text, grant.ToolID.String()) {
+			t.Fatalf("grant output = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "allow") || !strings.Contains(toon, formatTime(grant.LastUsedAt)) {
+			t.Fatalf("grant TOON = %q, %v", toon, err)
+		}
+	})
+}
 
 func TestToolApprovalGrantCommands(t *testing.T) {
 	t.Parallel()

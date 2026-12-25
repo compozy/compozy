@@ -38,7 +38,7 @@ func classifyBootstrapLockOwner(
 ) error {
 	owner, err := deps.inspectDaemonLock(homePaths.DaemonLock)
 	if err != nil {
-		return errors.Join(startErr, fmt.Errorf("cli: inspect daemon lock owner: %w", err))
+		return errors.Join(startErr, wrapCLIError("cli: inspect daemon lock owner", err))
 	}
 	if !owner.Held || owner.PID <= 0 || owner.PID == childPID || !deps.processAlive(owner.PID) {
 		return startErr
@@ -61,7 +61,11 @@ func (e *bootstrapExecution) attachBootingOwner(ownerPID int) error {
 		Type: bootstrapEventType, Phase: bootstrapPhaseAttach, Status: bootstrapStatusStarted,
 		Resolution: bootstrapResolutionAttach,
 		Message: fmt.Sprintf(
-			"A CompozyOS runtime is already starting (pid %d); waiting for it to become ready.", ownerPID,
+			commandLabel(
+				e.cmd,
+				"A CompozyOS runtime is already starting (pid %d); waiting for it to become ready.",
+			),
+			ownerPID,
 		),
 	}); err != nil {
 		return err
@@ -105,6 +109,10 @@ func (p *bootstrapDaemonProbe) status(ctx context.Context) (DaemonStatus, bool, 
 		return DaemonStatus{}, false, err
 	}
 	if p.client == nil {
+		// A replacement of this daemon cannot start with a configuration that does not load.
+		if _, err := p.deps.loadConfig(); err != nil {
+			return DaemonStatus{}, false, &bootstrapConfigFailure{cause: err}
+		}
 		p.target, err = resolveLocalClientTarget(p.deps, p.homePaths)
 		if err != nil {
 			return DaemonStatus{}, false, &bootstrapConfigFailure{cause: err}
@@ -120,13 +128,13 @@ func (p *bootstrapDaemonProbe) status(ctx context.Context) (DaemonStatus, bool, 
 	}
 	if status.PID <= 0 || !daemonServesAs(status, p.readyPhase) {
 		return status, false, &bootstrapStatusFailure{
-			cause: errors.New("cli: running daemon did not report healthy status"),
+			cause: cliErrorf("cli: running daemon did not report healthy status"),
 		}
 	}
 	if status.PID != info.PID || !status.StartedAt.Equal(info.StartedAt) ||
 		status.HTTPPort != info.Port || filepath.Clean(status.Socket) != filepath.Clean(p.target.socketPath) {
 		return status, false, &bootstrapStatusFailure{
-			cause: errors.New("cli: daemon status does not match the local discovery record"),
+			cause: cliErrorf("cli: daemon status does not match the local discovery record"),
 		}
 	}
 	return status, true, nil
@@ -158,10 +166,10 @@ func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int, emittedUpgrade 
 			windowCtx, windowCancel = context.WithTimeout(parentCtx, timeout)
 			return nil
 		}
-		return fmt.Errorf(
+		return wrapCLIError(
 			"cli: the running CompozyOS daemon pid=%d did not become ready within %s; "+
-				"it may still be starting, inspect the runtime log before retrying: %w",
-			pid, timeout, context.DeadlineExceeded,
+				"it may still be starting, inspect the runtime log before retrying",
+			context.DeadlineExceeded, pid, timeout,
 		)
 	}
 	for parentCtx.Err() == nil {
@@ -203,8 +211,8 @@ func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int, emittedUpgrade 
 		case <-ticker.C:
 		}
 	}
-	return DaemonStatus{}, fmt.Errorf(
-		"cli: stopped waiting for the running CompozyOS daemon pid=%d: %w", ownerPID, parentCtx.Err(),
+	return DaemonStatus{}, wrapCLIError(
+		"cli: stopped waiting for the running CompozyOS daemon pid=%d", parentCtx.Err(), ownerPID,
 	)
 }
 
@@ -232,7 +240,7 @@ func (e *bootstrapExecution) shouldExtendAttachUpgrade(ownerPID int, lockHeld bo
 }
 
 func (e *bootstrapExecution) bootingOwnerExitError(ownerPID int) error {
-	exitErr := fmt.Errorf(
+	exitErr := cliErrorf(
 		"cli: the running CompozyOS daemon pid=%d exited before it became ready; inspect the runtime log",
 		ownerPID,
 	)
@@ -278,6 +286,11 @@ func (e *bootstrapExecution) attachRunning(status DaemonStatus) error {
 	}
 	if !replaced {
 		return writeAttachedBootstrap(e.cmd, e.options, status)
+	}
+	if serving := e.servingReplacement; serving != nil {
+		// The discovery record exists only at full readiness, so a start would launch a second daemon.
+		e.servingReplacement = nil
+		return e.writeStarted(*serving, bootstrapResolutionProvision, 1, true)
 	}
 	return e.start(bootstrapResolutionProvision, e.installedPath, true)
 }

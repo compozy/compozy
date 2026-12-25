@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +25,6 @@ var piNativeToolsExtension []byte
 
 const (
 	piBridgeTimeout      = 10 * time.Second
-	piBridgeWindows      = "windows"
 	piACPCommandEnv      = "PI_ACP_PI_COMMAND"
 	piBridgeCommandEnv   = "COMPOZY_PI_COMMAND"
 	piBridgeExtensionEnv = "COMPOZY_PI_EXTENSION"
@@ -79,9 +79,9 @@ func preparePiNativeTools(session *Session, opts acp.StartOpts) (_ acp.StartOpts
 		if server.EffectiveTransport() != compozyconfig.MCPServerTransportStdio || server.Command == "" {
 			return opts, "", errors.New("session: pi bridge requires stdio MCP servers")
 		}
-		cwd := server.CWD
-		if cwd == "" {
-			cwd = opts.Cwd
+		cwd, err := compozyconfig.ResolveMCPServerDir(server, opts.Cwd)
+		if err != nil {
+			return opts, "", fmt.Errorf("session: start MCP server %q: %w", server.Name, err)
 		}
 		config.Servers = append(config.Servers, piBridgeServer{
 			Name: "compozy_" + strings.ReplaceAll(config.Nonce, "-", "_") + "_" + strconv.Itoa(i),
@@ -104,13 +104,13 @@ func preparePiNativeTools(session *Session, opts acp.StartOpts) (_ acp.StartOpts
 	}
 	if command == "" {
 		command = "pi"
-		if runtime.GOOS == piBridgeWindows {
+		if runtime.GOOS == providerOSWindows {
 			command = "pi.cmd"
 		}
 	}
 	wrapper := filepath.Join(dir, "pi")
 	script := "#!/bin/sh\nexec \"$COMPOZY_PI_COMMAND\" --extension \"$COMPOZY_PI_EXTENSION\" \"$@\"\n"
-	if runtime.GOOS == piBridgeWindows {
+	if runtime.GOOS == providerOSWindows {
 		wrapper += ".cmd"
 		script = "@\"%COMPOZY_PI_COMMAND%\" --extension \"%COMPOZY_PI_EXTENSION%\" %*\r\n"
 	}
@@ -178,7 +178,7 @@ func preparePiBridgeCommand(opts acp.StartOpts) (acp.StartOpts, string, error) {
 	kept := make([]string, 0, len(parsed.Environment)+1+len(parsed.Args))
 	for _, assignment := range parsed.Environment {
 		key, value, _ := strings.Cut(assignment, "=")
-		if runtime.GOOS == piBridgeWindows {
+		if runtime.GOOS == providerOSWindows {
 			key = strings.ToUpper(key)
 		}
 		switch key {

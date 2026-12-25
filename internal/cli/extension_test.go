@@ -431,12 +431,12 @@ func TestExtensionLogsFollowEmitsAnEmptyResetRecord(t *testing.T) {
 						streamEpoch,
 					)
 				}
-				return handler(SSEEvent{
+				return endStream(handler(SSEEvent{
 					Event: "extension_log_reset",
 					Data: mustJSON(t, ExtensionLogsRecord{
 						Logs: []ExtensionLogRecord{}, StreamEpoch: "epoch-new",
 					}),
-				})
+				}))
 			},
 		}
 		deps, _ := newExtensionLocalDeps(t, client)
@@ -493,7 +493,7 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 		reader := newExtensionSecretReader(input, &output, func(io.Reader) bool { return true })
 		reader.readPassword = func(int) ([]byte, error) { return []byte(" secret-value\r\n"), nil }
 
-		value, err := reader.Read("API_KEY")
+		value, err := reader.Read(t.Context(), "API_KEY")
 		if err != nil {
 			t.Fatalf("Read() error = %v", err)
 		}
@@ -510,9 +510,33 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 		reader := newExtensionSecretReader(input, io.Discard, func(io.Reader) bool { return true })
 		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
 
-		_, err := reader.Read("API_KEY")
+		_, err := reader.Read(t.Context(), "API_KEY")
 		if !errors.Is(err, readErr) {
 			t.Fatalf("Read() error = %v, want password read failure", err)
+		}
+	})
+
+	t.Run("Should stop a hidden read that the user cancels", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		var output bytes.Buffer
+		reader := newExtensionSecretReader(
+			openExtensionSecretTestInput(t), &output, func(io.Reader) bool { return true },
+		)
+		reader.readPassword = func(int) ([]byte, error) {
+			cancel()
+			<-release
+			return nil, io.EOF
+		}
+
+		_, err := reader.Read(ctx, "API_KEY")
+		if !errors.Is(err, context.Canceled) || err.Error() != "cli: stopped by the user" ||
+			output.String() != "API_KEY: \n" {
+			t.Fatalf("Read() error = %v, output = %q, want the end by the user", err, output.String())
 		}
 	})
 
@@ -526,9 +550,71 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 		reader := newExtensionSecretReader(input, output, func(io.Reader) bool { return true })
 		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
 
-		_, err := reader.Read("API_KEY")
+		_, err := reader.Read(t.Context(), "API_KEY")
 		if !errors.Is(err, readErr) || !errors.Is(err, newlineErr) {
 			t.Fatalf("Read() error = %v, want joined read and newline failures", err)
+		}
+	})
+}
+
+func TestExtensionSecretLanguage(t *testing.T) {
+	t.Run("Should localize hidden input failures while retaining the variable and cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		input := openExtensionSecretTestInput(t)
+		var output bytes.Buffer
+		reader := newExtensionSecretReader(input, &output, func(io.Reader) bool { return true })
+		readErr := errors.New("active")
+		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
+		value, err := reader.Read(t.Context(), "API_KEY")
+		if !errors.Is(err, readErr) || value != "" || output.String() != "API_KEY: \n" {
+			t.Fatalf("hidden prompt = %q, %v", output.String(), err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "segredo oculto \"API_KEY\" da extensão: active") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+	t.Run("Should preserve remote header identifiers and policy codes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := extensionSecretsBundle(ExtensionSecretsRecord{
+			Bindings: []contract.ExtensionSecretBindingPayload{
+				{EnvName: "KEY", MCPServer: "active", HeaderName: "X-Key"},
+			},
+		})
+		if got, err := bundle.human(); err != nil || !strings.Contains(got, "KEY (cabeçalho remoto active:X-Key)") {
+			t.Fatalf("human binding = %q, %v", got, err)
+		}
+		_, _, err := parseExtensionRemoteHeader("active:Content-Type")
+		assertErrorContains(t, err, "mcp header policy:")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "política de cabeçalhos MCP:") || !strings.HasSuffix(got, ": content-type") {
+			t.Fatalf("human policy failure = %q", got)
+		}
+	})
+}
+
+func TestExtensionInputLanguage(t *testing.T) {
+	t.Run("Should accept localized answers only in boolean prompts and keep extension text intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var output bytes.Buffer
+		prompter := extensionInputPrompter{
+			output: &output, reader: bufio.NewReader(strings.NewReader("maybe\nsim\nnão\nsim\n")),
+		}
+		values, err := prompter.promptAll(t.Context(), []extensionPromptInput{
+			{ID: "first", Prompt: "Extension", Type: extensionInputTypeBoolean, Required: true},
+			{ID: "second", Prompt: "Use cache", Type: extensionInputTypeBoolean, Required: true},
+			{ID: "text", Type: "string", Required: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(output.String(), "Extension [s/N]") ||
+			!strings.Contains(output.String(), "Responda s ou n.") {
+			t.Fatalf("localized prompt = %q", output.String())
+		}
+		if string(values["first"].Value) != toolBoolTrue || string(values["second"].Value) != toolBoolFalse ||
+			string(values["text"].Value) != "\"sim\"" {
+			t.Fatal("localized prompts changed a typed value")
 		}
 	})
 }

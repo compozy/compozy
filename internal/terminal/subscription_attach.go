@@ -130,12 +130,10 @@ func (s *subscription) enqueueInitialFrames(options AttachOptions, info Info, co
 	if err != nil {
 		return fmt.Errorf("terminal: encode ATTACHED frame: %w", err)
 	}
-	s.queue.Enqueue(Frame{Op: terminalwire.ServerOpAttached, Seq: replay.Seq, Payload: attached}, replay.Seq)
+	s.queue.EnqueueReplay(Frame{Op: terminalwire.ServerOpAttached, Seq: replay.Seq, Payload: attached}, replay.Seq)
 	for _, segment := range replay.Segments {
 		if segment.Segment.Kind == OutputSegmentBytes {
-			s.queue.Enqueue(Frame{
-				Op: terminalwire.ServerOpOutput, Seq: segment.Seq, Payload: []byte(segment.Segment.Text),
-			}, segment.End)
+			s.enqueueReplayOutput(segment.Seq, segment.Segment.Text)
 			continue
 		}
 		payload, encodeErr := json.Marshal(redactedInputFramePayload{
@@ -144,11 +142,31 @@ func (s *subscription) enqueueInitialFrames(options AttachOptions, info Info, co
 		if encodeErr != nil {
 			return fmt.Errorf("terminal: encode redacted input replay frame: %w", encodeErr)
 		}
-		s.queue.Enqueue(Frame{
+		s.queue.EnqueueReplay(Frame{
 			Op: terminalwire.ServerOpRedactedInput, Seq: segment.Seq, Payload: payload,
 		}, segment.End)
 	}
 	return nil
+}
+
+// enqueueReplayOutput sends retained output in frames of the size that live output uses. Each frame
+// copies its own part, so the queue frees the replay while the viewer reads it. An empty segment still
+// sends one frame, because a viewer waits for the frame that ends its replay.
+func (s *subscription) enqueueReplayOutput(seq uint64, output string) {
+	for {
+		part := []byte(output[:min(len(output), outputReadBytes)])
+		if len(part) < len(output) {
+			if complete, _ := splitCompleteUTF8(part); len(complete) > 0 {
+				part = complete
+			}
+		}
+		end := seq + uint64(len(part))
+		s.queue.EnqueueReplay(Frame{Op: terminalwire.ServerOpOutput, Seq: seq, Payload: part}, end)
+		output, seq = output[len(part):], end
+		if output == "" {
+			return
+		}
+	}
 }
 
 func terminalSequenceString(sequence uint64) string {

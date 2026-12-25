@@ -47,7 +47,7 @@ func (h *BaseHandlers) readSessionPanel(c *gin.Context) {
 }
 
 func sessionPanelQuery(c *gin.Context) (sessionpanel.PanelReadQuery, error) {
-	query := sessionpanel.PanelReadQuery{Tab: c.Query("tab")}
+	query := sessionpanel.PanelReadQuery{Tab: c.Query("tab"), Part: c.Query("part"), Cursor: c.Query("cursor")}
 	var err error
 	if value, ok := c.GetQuery("after"); ok {
 		query.After, err = strconv.ParseInt(value, 10, 64)
@@ -77,9 +77,14 @@ func (h *BaseHandlers) openSessionPanel(c *gin.Context) {
 		respondSessionPanel(c, 0, nil, panelRequestError(err.Error()))
 		return
 	}
-	attachmentWorkspace, _ := clientAttachmentWorkspace(c, scope.Workspace)
+	origin := sessionpanel.OpenOrigin{}
+	if owner, bridged := bridgedViewOwner(c); bridged {
+		origin.RemoteDevice = owner.DeviceID
+	} else {
+		origin.AttachmentWorkspace, _ = clientAttachmentWorkspace(c, scope.Workspace)
+	}
 	result, err := h.SessionPanels.Open(
-		c.Request.Context(), scope, c.Param("panel"), request.PanelOpenRequest, attachmentWorkspace,
+		c.Request.Context(), scope, c.Param("panel"), request.PanelOpenRequest, origin,
 	)
 	respondSessionPanel(c, http.StatusCreated, result, err)
 }
@@ -174,5 +179,5 @@ func respondSessionPanel(c *gin.Context, status int, result any, err error) {
 			}
 		}
 	}
-	c.JSON(panelError.Status, contract.SessionPanelErrorResponse{Error: *panelError})
+	c.JSON(FailureStatus(c, panelError.Status, err), contract.SessionPanelErrorResponse{Error: *panelError})
 }

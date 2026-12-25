@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { LoopsApiError } from "../adapters/loops-api";
@@ -21,13 +23,16 @@ export interface UseLoopForkResult {
  * the invalidation still runs, so the editor lands on the existing copy.
  */
 export function useLoopFork(workspaceId: string, name: string): UseLoopForkResult {
+  const locale = useLocale();
+
   const createLoop = useCreateLoop();
   const fork = () => {
     if (workspaceId === "" || name === "" || createLoop.isPending) return;
     void createLoop.mutateAsync({ workspaceId, data: { fork_from_name: name } }).catch(error => {
       if (error instanceof LoopsApiError && error.status === 409) return;
       void notifyUser({
-        message: error instanceof Error ? error.message : "Failed to fork loop.",
+        message:
+          error instanceof Error ? error.message : m.loops_failed_to_fork_loop({}, { locale }),
         tone: "error",
       });
     });

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, buttonVariants, Disclosure, MonoId, StateGlyph } from "@compozy/ui";
 import { ArrowRight, RotateCcw, X } from "@compozy/ui/icons";
 
@@ -42,6 +44,8 @@ function NeighborChips({
 }
 
 function NodeNavigation({ node }: { node: PanelNode }) {
+  const locale = useLocale();
+
   const { onOpenSession } = usePanelBlockHost();
   const link = panelVizLink(node.link);
   if (link) {
@@ -56,7 +60,7 @@ function NodeNavigation({ node }: { node: PanelNode }) {
   if (!sessionId || !onOpenSession) return null;
   return (
     <Button onClick={() => onOpenSession(sessionId)} size="xs" type="button" variant="quiet">
-      <span>Open session</span>
+      <span>{m.panels_open_session({}, { locale })}</span>
       <ArrowRight aria-hidden="true" className="size-3" />
     </Button>
   );
@@ -78,12 +82,14 @@ function dagNeighbors(node: PanelNode, model: PanelDagModel) {
 
 /** Status word, group, key-path mark and fix count above the node title. */
 function DagDetailFacts({ node, critical }: { node: PanelNode; critical: boolean }) {
+  const locale = useLocale();
+
   const status = spanStatus(node.status);
   const returns = node.badge ?? 0;
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <StateGlyph size="sm" state={dagGlyphState(status)} still={status !== "running"} />
-      <span className="font-medium text-fg-2">{DAG_STATUS_WORD[status]}</span>
+      <span className="font-medium text-fg-2">{DAG_STATUS_WORD[status]({}, { locale })}</span>
       {node.group ? (
         <>
           <span aria-hidden="true" className="text-faint">
@@ -94,13 +100,15 @@ function DagDetailFacts({ node, critical }: { node: PanelNode; critical: boolean
       ) : null}
       {critical ? (
         <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs text-muted-foreground">
-          Key path
+          {m.panels_key_path({}, { locale })}
         </span>
       ) : null}
       {returns > 0 ? (
         <span className="inline-flex items-center gap-1 tabular-nums">
           <RotateCcw aria-hidden="true" className="size-3" />
-          {returns === 1 ? "1 fix" : `${returns} fixes`}
+          {returns === 1
+            ? m.panels_1_fix({}, { locale })
+            : m.panels_returns_fixes({ returns }, { locale })}
         </span>
       ) : null}
     </div>
@@ -123,24 +131,26 @@ function TechnicalFact({ label, value }: { label: string; value: string | undefi
  * hashes and slice ids in `meta` and `detail`, so they never sit on the plain surface.
  */
 function DagDetailTechnical({ node }: { node: PanelNode }) {
+  const locale = useLocale();
+
   return (
-    <Disclosure label="Technical details" size="sm" variant="inline">
+    <Disclosure label={m.panels_technical_details({}, { locale })} size="sm" variant="inline">
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-meta">
-        <dt className="text-subtle">ID</dt>
+        <dt className="text-subtle">{m.panels_id({}, { locale })}</dt>
         <dd className="m-0 text-fg">
           <MonoId preserveCase value={node.id} />
         </dd>
         {node.owner ? (
           <>
-            <dt className="text-subtle">Owner</dt>
+            <dt className="text-subtle">{m.panels_owner({}, { locale })}</dt>
             <dd className="m-0 flex min-w-0 items-center gap-1.5 text-fg">
               <PanelMemberAvatar name={node.owner} size={16} />
               <span className="truncate">{node.owner}</span>
             </dd>
           </>
         ) : null}
-        <TechnicalFact label="Meta" value={node.meta} />
-        <TechnicalFact label="Details" value={node.detail} />
+        <TechnicalFact label={m.panels_meta({}, { locale })} value={node.meta} />
+        <TechnicalFact label={m.panels_details({}, { locale })} value={node.detail} />
       </dl>
     </Disclosure>
   );
@@ -162,11 +172,13 @@ export function PanelDagDetail({
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const { waitsOn, unblocks } = dagNeighbors(node, model);
   const name = panelShortName(node);
   return (
     <section
-      aria-label={`${name} details`}
+      aria-label={m.panels_name_details({ name }, { locale })}
       className="flex flex-col gap-3.5 rounded-lg border border-line bg-canvas-soft p-4"
       data-slot="panel-dag-detail"
     >
@@ -178,7 +190,7 @@ export function PanelDagDetail({
           </h3>
         </div>
         <Button
-          aria-label={`Close ${name} details`}
+          aria-label={m.panels_close_name_details({ name }, { locale })}
           onClick={onClose}
           size="icon-xs"
           type="button"
@@ -192,8 +204,16 @@ export function PanelDagDetail({
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-subtle">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <NeighborChips label="Waits on" nodes={waitsOn} onSelect={onSelect} />
-          <NeighborChips label="Unblocks" nodes={unblocks} onSelect={onSelect} />
+          <NeighborChips
+            label={m.panels_waits_on({}, { locale })}
+            nodes={waitsOn}
+            onSelect={onSelect}
+          />
+          <NeighborChips
+            label={m.panels_unblocks({}, { locale })}
+            nodes={unblocks}
+            onSelect={onSelect}
+          />
         </div>
         <NodeNavigation node={node} />
       </div>

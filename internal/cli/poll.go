@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 )
 
@@ -18,7 +17,7 @@ type pollStep[T any] func(context.Context, pollEvent) (T, bool, error)
 
 func requirePollingContext(ctx context.Context) error {
 	if ctx == nil {
-		return errors.New("cli: polling context is required")
+		return cliErrorf("cli: polling context is required")
 	}
 	return nil
 }
@@ -36,17 +35,17 @@ func pollUntil[T any](
 		return zero, err
 	}
 	if interval <= 0 {
-		return zero, errors.New("cli: polling interval must be greater than zero")
+		return zero, cliErrorf("cli: polling interval must be greater than zero")
 	}
 	if step == nil {
-		return zero, errors.New("cli: polling step is required")
+		return zero, cliErrorf("cli: polling step is required")
 	}
 
 	pollCtx := ctx
 	cancel := func() {}
 	if _, hasDeadline := pollCtx.Deadline(); !hasDeadline {
 		if timeout <= 0 {
-			return zero, errors.New("cli: polling timeout must be greater than zero")
+			return zero, cliErrorf("cli: polling timeout must be greater than zero")
 		}
 		pollCtx, cancel = context.WithTimeout(pollCtx, timeout)
 	}
@@ -57,11 +56,11 @@ func pollUntil[T any](
 
 	for {
 		if err := pollCtx.Err(); err != nil {
-			return zero, fmt.Errorf("%s: %w", timeoutMessage, err)
+			return zero, pollEndError(timeoutMessage, err)
 		}
 		select {
 		case <-pollCtx.Done():
-			return zero, fmt.Errorf("%s: %w", timeoutMessage, pollCtx.Err())
+			return zero, pollEndError(timeoutMessage, pollCtx.Err())
 		case <-interrupt:
 			interrupt = nil
 			value, done, err := step(pollCtx, pollEventInterrupt)
@@ -75,4 +74,18 @@ func pollUntil[T any](
 			}
 		}
 	}
+}
+
+// pollEndError keeps the timeout text for a timeout. Ctrl-C ends the same wait.
+func pollEndError(timeoutMessage string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return stoppedByUserError(err)
+	}
+	return wrapCLIError(timeoutMessage, err)
+}
+
+func stoppedByUserError(cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		return format.label("cli: stopped by the user")
+	}}
 }

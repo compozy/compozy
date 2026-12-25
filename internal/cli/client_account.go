@@ -40,13 +40,13 @@ func accountClientFromDeps(deps commandDeps) (accountCommandClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := deps.newClient(target)
+	client, err := newClientForTarget(deps, target)
 	if err != nil {
 		return nil, err
 	}
 	local, ok := client.(accountCommandClient)
 	if !ok {
-		return nil, errors.New("daemon client does not support account commands")
+		return nil, cliErrorf("daemon client does not support account commands")
 	}
 	return local, nil
 }

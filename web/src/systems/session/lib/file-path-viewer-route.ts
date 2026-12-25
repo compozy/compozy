@@ -5,7 +5,7 @@ import {
   type FilePathPlatformOptions,
   type FilePathRoot,
   type FilePathToken,
-} from "./file-path-links";
+} from "@/lib/file-path-links";
 
 /** The latest viewer request per session; an older click that resolves later is dropped. */
 const latestRequest = new Map<string, number>();

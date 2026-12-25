@@ -64,7 +64,9 @@ export function FocusedSessionControlsHost({
       workspaceId={workspaceId}
       open={open}
       onOpenChange={onOpenChange}
-      disconnected={attentionDisconnected || Boolean(listView.catalog?.failed)}
+      disconnected={
+        attentionDisconnected || Boolean(!listView.labelView?.groupBy && listView.catalog?.failed)
+      }
       view={listView}
       onNewSession={onNewSession}
     />

@@ -15,6 +15,7 @@ import (
 
 // SessionManagerDeps captures the composition-root dependencies needed to create a session manager.
 type SessionManagerDeps struct {
+	Checkpoints             session.CheckpointDependencies
 	PermissionWaitResolver  acp.PermissionWaitResolver
 	HomePaths               compozyconfig.HomePaths
 	ComponentLifetimeID     string
@@ -41,6 +42,8 @@ type SessionManagerDeps struct {
 	SessionBusyInput        compozyconfig.SessionBusyInputConfig
 	SessionMessaging        compozyconfig.SessionMessagingConfig
 	SessionDerive           compozyconfig.SessionDeriveConfig
+	SpawnMaxChildren        int
+	MaxConcurrentAgents     int
 	SessionInputQueue       store.SessionInputQueueStore
 	SessionPromptAdmission  store.SessionPromptAdmissionStore
 	SessionAttachments      session.AttachmentOpener
@@ -68,9 +71,8 @@ type SessionManagerDeps struct {
 }
 
 func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
-	reconciler := windowManagerSessionReconcilerDependency(state.windowManagers)
-	state.sessionWindowReconciler = reconciler
 	return SessionManagerDeps{
+		Checkpoints:            sessionCheckpointDependencies(state),
 		HomePaths:              d.homePaths,
 		ComponentLifetimeID:    state.componentLifetimeID,
 		PermissionWaitResolver: instancePermissionWaitResolver(state),
@@ -105,13 +107,15 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		MCPConsentFilter:        sessionMCPConsentFilter(state),
 		WorkspaceResolver:       state.workspaceResolver,
 		WorktreeResolver:        daemonSessionWorktreeResolver{state: state},
-		WindowReconciler:        reconciler,
+		WindowReconciler:        windowManagerSessionReconcilerDependency(state.windowManagers),
 		SessionSupervision:      state.cfg.Session.Supervision,
 		SessionStop:             state.cfg.Session.Stop,
 		SessionAuthRecovery:     state.cfg.Session.AuthRecovery,
 		SessionBusyInput:        state.cfg.Session.BusyInput,
 		SessionMessaging:        state.cfg.Session.Messaging,
 		SessionDerive:           state.cfg.Session.Derive,
+		SpawnMaxChildren:        state.cfg.Session.Spawn.MaxChildren,
+		MaxConcurrentAgents:     state.cfg.Limits.MaxConcurrentAgents,
 		SessionInputQueue:       sessionInputQueueStoreDependency(state.registry),
 		SessionPromptAdmission:  sessionPromptAdmissionStoreDependency(state.registry),
 		SessionAttachments:      state.sessionAttachments,
@@ -137,6 +141,21 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		AgentNiceness:           state.cfg.Daemon.Load.AgentNiceness,
 		ProviderTelemetryEnv:    state.ensureTelemetry().ProviderEnv,
 	}
+}
+
+func sessionCheckpointDependencies(state *bootState) session.CheckpointDependencies {
+	deps := session.CheckpointDependencies{
+		Config:        state.cfg.Session.Checkpoints,
+		Reservations:  state.checkoutReservations,
+		LiveProcesses: checkpointLiveProcesses(state),
+	}
+	if history, ok := state.registry.(store.CheckoutHistory); ok {
+		deps.History = history
+	}
+	if recovery, ok := state.registry.(store.CheckoutRecoveryRepository); ok {
+		deps.Recovery = recovery
+	}
+	return deps
 }
 
 func sessionOperatorNoticeOutboxDependency(value any) session.OperatorNoticeOutbox {

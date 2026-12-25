@@ -144,10 +144,20 @@ func validateCallerOwnedQueueIdentity(req store.SessionInputQueueInsert) error {
 	return nil
 }
 
+// Peek and claim must exclude the same blocked wakes for one dispatch attempt.
+func deferredWakeIDsJSON(ids []string) (string, error) {
+	if len(ids) == 0 {
+		return "[]", nil
+	}
+	data, err := json.Marshal(ids)
+	return string(data), err
+}
+
 // PeekNextSessionInput returns the oldest eligible human or managed row without claiming it.
 func (g *SessionRepo) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	if err := g.checkReady(ctx, "peek next session input"); err != nil {
 		return store.SessionInputQueueEntry{}, false, err
@@ -156,8 +166,13 @@ func (g *SessionRepo) PeekNextSessionInput(
 	if target == "" {
 		return store.SessionInputQueueEntry{}, false, errors.New("store: session id is required")
 	}
+	deferred, err := deferredWakeIDsJSON(deferredWakeIDs)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
 	row, err := g.readQueries.PeekNextSessionInput(ctx, sqlcgen.PeekNextSessionInputParams{
-		SessionID: target, QueuedStatus: store.SessionInputQueueStatusQueued,
+		DeferredWakeIds: deferred,
+		SessionID:       target, QueuedStatus: store.SessionInputQueueStatusQueued,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionInputQueueEntry{}, false, nil
@@ -258,21 +273,14 @@ func (g *SessionRepo) SessionInputQueueSummary(
 		return store.SessionInputQueueSummary{}, errors.New("store: session id is required")
 	}
 	summary.SessionID = target
-	summary.Generation, err = g.readQueries.GetSessionInputGeneration(ctx, target)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.SessionInputQueueSummary{}, fmt.Errorf("%w: %s", store.ErrSessionNotFound, target)
-		}
-		return store.SessionInputQueueSummary{}, fmt.Errorf("store: read session input generation: %w", err)
-	}
-	rows, err := g.readQueries.ListSessionInputQueueSummary(ctx, sqlcgen.ListSessionInputQueueSummaryParams{
-		SessionID: target, SessionGeneration: summary.Generation,
-		QueuedStatus:      store.SessionInputQueueStatusQueued,
-		DispatchingStatus: store.SessionInputQueueStatusDispatching,
-	})
+	rows, err := g.readQueries.ListSessionInputQueueSummary(ctx, target)
 	if err != nil {
 		return store.SessionInputQueueSummary{}, fmt.Errorf("store: query session input queue summary: %w", err)
 	}
+	if len(rows) == 0 {
+		return store.SessionInputQueueSummary{}, fmt.Errorf("%w: %s", store.ErrSessionNotFound, target)
+	}
+	summary.Generation = rows[0].InputGeneration
 	for _, row := range rows {
 		count := int(row.Count)
 		summary.PendingActive += count
@@ -282,7 +290,8 @@ func (g *SessionRepo) SessionInputQueueSummary(
 		case store.SessionInputQueueModeSteer:
 			summary.PendingSteer += count
 		}
-		if strings.TrimSpace(row.Status) == store.SessionInputQueueStatusDispatching {
+		if row.LeaseID != "" {
+			summary.PendingLeaseIDs = append(summary.PendingLeaseIDs, row.LeaseID)
 			summary.PendingLeased += count
 		}
 	}
@@ -324,21 +333,18 @@ func insertSessionInputQueueEntry(
 		return store.SessionInputQueueEntry{}, err
 	}
 	if err := sqlcgen.New(exec).InsertSessionInputQueueEntry(ctx, sqlcgen.InsertSessionInputQueueEntryParams{
-		Priority:  int64(normalized.Priority),
-		ID:        normalized.ID,
-		SessionID: normalized.SessionID,
-		PromptAdmissionID: sql.NullString{
-			String: normalized.PromptAdmissionID,
-			Valid:  normalized.PromptAdmissionID != "",
-		},
-		MessageID:      normalized.MessageID,
-		IdempotencyKey: normalized.IdempotencyKey,
-		TurnID:         normalized.TurnID,
-		TargetTurnID:   normalized.TargetTurnID,
-		EventID:        normalized.EventID,
-		Status:         store.SessionInputQueueStatusQueued,
-		Mode:           normalized.Mode,
-		Delivery:       normalized.Delivery,
+		Priority:          int64(normalized.Priority),
+		ID:                normalized.ID,
+		SessionID:         normalized.SessionID,
+		PromptAdmissionID: nullableSessionString(normalized.PromptAdmissionID),
+		MessageID:         normalized.MessageID,
+		IdempotencyKey:    normalized.IdempotencyKey,
+		TurnID:            normalized.TurnID,
+		TargetTurnID:      normalized.TargetTurnID,
+		EventID:           normalized.EventID,
+		Status:            store.SessionInputQueueStatusQueued,
+		Mode:              normalized.Mode,
+		Delivery:          normalized.Delivery,
 		SteerDelivery: sql.NullString{
 			String: string(normalized.SteerDelivery),
 			Valid:  normalized.SteerDelivery != "",
@@ -348,6 +354,7 @@ func insertSessionInputQueueEntry(
 		SyntheticPromptJson:    syntheticJSON,
 		SkillInvocationsJson:   string(skillInvocationsJSON),
 		MentionsJson:           store.NormalizeMentionsJSON(normalized.MentionsJSON),
+		BrowserAnnotationsJson: nullableSessionString(normalized.BrowserAnnotationsJSON),
 		HumanIngress:           boolToInt64(normalized.HumanIngress),
 		AppIngress:             boolToInt64(normalized.AppIngress),
 		OriginJson:             sql.NullString{String: string(normalized.Origin), Valid: len(normalized.Origin) > 0},

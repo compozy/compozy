@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_blog";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /**
  * The blog front page: a lead story, the latest as posters, then a numbered index of everything.
@@ -7,7 +9,7 @@
  */
 import { Empty, SearchInput, cn } from "@compozy/ui";
 import { SearchX } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { useSearchParams } from "next/navigation";
 
 import { useUrlBackedValue } from "@/components/site/hooks/use-url-backed-value";
@@ -66,12 +68,13 @@ function Toolbar({
   onTopic: (topic: string | null) => void;
   onQuery: (query: string) => void;
 }) {
+  const locale = useSiteLocale();
   const tabs = [null, ...categories];
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <nav
-          aria-label="Category"
+          aria-label={m.site_blog_category({}, { locale })}
           className="inline-flex gap-1 rounded-[12px] border border-site-light-100 p-1"
         >
           {tabs.map(id => {
@@ -87,7 +90,7 @@ function Toolbar({
                   current ? "bg-site-light-100 text-fg" : "text-muted-foreground hover:text-fg"
                 )}
               >
-                {id ? categoryLabel(id) : "All"}
+                {id ? categoryLabel(id, locale) : m.site_blog_all({}, { locale })}
                 <span className="font-mono text-[12px] text-subtle tabular-nums">
                   {id ? entries.filter(entry => entry.category === id).length : entries.length}
                 </span>
@@ -98,12 +101,16 @@ function Toolbar({
         <SearchInput
           value={filters.query}
           onChange={onQuery}
-          placeholder="Search posts"
-          aria-label="Search posts"
+          placeholder={m.site_blog_search({}, { locale })}
+          aria-label={m.site_blog_search({}, { locale })}
           containerClassName="h-10 w-full sm:w-[280px] [&_input]:text-[14px]"
         />
       </div>
-      <div role="group" aria-label="Topic" className="mt-4 flex flex-wrap gap-2">
+      <div
+        role="group"
+        aria-label={m.site_blog_topic({}, { locale })}
+        className="mt-4 flex flex-wrap gap-2"
+      >
         {topTopics(entries).map(({ tag, count }) => (
           <button
             key={tag}
@@ -117,8 +124,10 @@ function Toolbar({
                 : "border-site-light-100 bg-transparent text-muted-foreground hover:text-fg"
             )}
           >
-            {topicLabel(tag)}
-            <span className="font-mono text-[12px] text-subtle tabular-nums">{count}</span>
+            {topicLabel(tag, locale)}
+            <span className="font-mono text-[12px] text-subtle tabular-nums">
+              {count.toLocaleString(locale)}
+            </span>
           </button>
         ))}
       </div>
@@ -148,6 +157,7 @@ export function BlogIndex({
   initialTopic = null,
   initialQuery = "",
 }: BlogIndexProps) {
+  const locale = useSiteLocale();
   const [topic, setTopic] = useUrlBackedValue(initialTopic);
   const [query, setQuery] = useUrlBackedValue(initialQuery);
   const filters: BlogFilters = { category, topic, query };
@@ -160,7 +170,7 @@ export function BlogIndex({
     writeFilters(topic, next);
   };
   const filtering = isFiltering(filters);
-  const found = filterEntries(entries, filters);
+  const found = filterEntries(entries, filters, locale);
   const latest = entries.filter(entry => entry.slug !== lead.slug).slice(0, 3);
   return (
     <div className={cn(CONTAINER, "pt-32 pb-28 md:pt-40")}>
@@ -170,20 +180,20 @@ export function BlogIndex({
             <H1>Blog</H1>
           </div>
           <Lead className="mt-4 max-w-[560px] md:text-[19px]">
-            Practical engineering for working with AI agents.
+            {m.site_blog_intro({}, { locale })}
           </Lead>
         </div>
-        <SecondaryCta href="/blog/feed.xml">RSS feed</SecondaryCta>
+        <SecondaryCta href="/blog/feed.xml">{m.site_blog_rss({}, { locale })}</SecondaryCta>
       </div>
       {filtering ? null : (
         <>
           <Entrance className="mt-12">
-            <LeadStory entry={lead} author={author} />
+            <LeadStory locale={locale} entry={lead} author={author} />
           </Entrance>
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {latest.map((entry, order) => (
               <Entrance key={entry.slug} delay={order * 0.07}>
-                <PosterCard entry={entry} />
+                <PosterCard locale={locale} entry={entry} />
               </Entrance>
             ))}
           </div>
@@ -194,9 +204,15 @@ export function BlogIndex({
         className={cn("scroll-mt-6", filtering ? "mt-12" : "mt-24 border-t pt-16", HAIRLINE)}
       >
         <div className="flex flex-wrap items-baseline justify-between gap-4">
-          <H2 size="sm">All posts</H2>
+          <H2 size="sm">{m.site_blog_posts({}, { locale })}</H2>
           <p className="m-0 font-mono text-[13.5px] text-muted-foreground">
-            {found.length} of {entries.length}
+            {m.site_blog_count(
+              {
+                visible: found.length.toLocaleString(locale),
+                total: entries.length.toLocaleString(locale),
+              },
+              { locale }
+            )}
           </p>
         </div>
         <div className="mt-8">
@@ -213,11 +229,11 @@ export function BlogIndex({
             <Empty
               framed
               icon={SearchX}
-              title="No post matches that"
-              description="Try another word, or clear the category and topic."
+              title={m.site_blog_no_match({}, { locale })}
+              description={m.site_blog_try_again({}, { locale })}
             />
           ) : (
-            groupByMonth(found).map(month => (
+            groupByMonth(found, locale).map(month => (
               <div
                 key={month.label}
                 className={cn(
@@ -235,7 +251,7 @@ export function BlogIndex({
                 </div>
                 <ol className="m-0 list-none p-0">
                   {month.entries.map(entry => (
-                    <IndexRow key={entry.slug} entry={entry} />
+                    <IndexRow locale={locale} key={entry.slug} entry={entry} />
                   ))}
                 </ol>
               </div>

@@ -1,5 +1,6 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -67,6 +68,26 @@ describe("ProviderModelCatalogStatus", () => {
     mockStatusQuery.error = null;
     mockStatusQuery.isFetching = false;
     mockStatusQuery.isLoading = false;
+  });
+
+  it("Should translate the live refresh status without another provider request", () => {
+    const previous = getLocalePreference();
+    try {
+      renderStatus();
+      const row = screen.getByTestId("provider-catalog-source-models.dev");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(row).toHaveTextContent("models.dev");
+      expect(row).toHaveTextContent("42 linhas");
+      expect(row).toHaveTextContent("concluído");
+      expect(row).toHaveTextContent("desatualizado");
+      expect(mockRefreshMutation.mutate).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should render catalog source rows through Item slots", () => {

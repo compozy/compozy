@@ -1,0 +1,115 @@
+// Suite: permission message-part models
+// Invariant: the latest permission part per request decides its state; undecided requests stay
+// pending in first-seen order; decision options keep the canonical order.
+// Boundary IN: permission part helpers and derivations over transcript messages.
+// Boundary OUT: transcript fetch and rendering.
+
+import { describe, expect, it } from "vitest";
+
+import {
+  deriveDecidedPermissionRequestIds,
+  derivePendingPermissions,
+} from "../pending-permissions";
+import {
+  normalizePermissionDecision,
+  permissionCancellationStatus,
+  permissionDecisionOptions,
+  permissionSubject,
+  toPermissionRequest,
+  type PermissionRequest,
+} from "../permission-parts";
+
+function permissionPart(data: Record<string, unknown>) {
+  return { type: "data-compozy-permission", data };
+}
+
+describe("toPermissionRequest", () => {
+  it("Should read the tool, input, and advertised decisions from the raw part", () => {
+    const request = toPermissionRequest({
+      request_id: "perm-1",
+      title: "Bash",
+      action: "execute",
+      resource: "/repo",
+      turn_id: "turn-1",
+      raw: {
+        tool_id: " compozy__exec ",
+        tool_input: { command: "rm -rf build" },
+        options: [
+          { decision: "allow-once" },
+          { option_id: "reject-once" },
+          { decision: "allow-once" },
+        ],
+      },
+    });
+
+    expect(request).toEqual({
+      requestId: "perm-1",
+      timestamp: undefined,
+      toolId: "compozy__exec",
+      toolName: "Bash",
+      toolInput: { command: "rm -rf build" },
+      action: "execute",
+      resource: "/repo",
+      supportedDecisions: ["allow-once", "reject-once"],
+      turnId: "turn-1",
+      toolCallId: undefined,
+    });
+    expect(permissionSubject(request)).toBe("rm -rf build");
+  });
+
+  it("Should normalize decisions and classify cancellations", () => {
+    expect(normalizePermissionDecision(" allow-always ")).toBe("allow-always");
+    expect(normalizePermissionDecision("canceled")).toBeNull();
+    expect(permissionCancellationStatus({ decision: "canceled", resolved_by: "timeout" })).toBe(
+      "timed_out"
+    );
+    expect(permissionCancellationStatus({ decision: "canceled", resolved_by: "operator" })).toBe(
+      "canceled"
+    );
+    expect(permissionCancellationStatus({ decision: "allow-once" })).toBeNull();
+  });
+
+  it("Should offer canonical decisions filtered by the advertisement", () => {
+    const base: PermissionRequest = {
+      requestId: "r",
+      toolName: "t",
+      toolInput: {},
+      action: "",
+      resource: "",
+    };
+    expect(permissionDecisionOptions(base)).toEqual([
+      "allow-once",
+      "allow-always",
+      "reject-once",
+      "reject-always",
+    ]);
+    expect(
+      permissionDecisionOptions({ ...base, supportedDecisions: ["reject-once", "allow-once"] })
+    ).toEqual(["allow-once", "reject-once"]);
+    expect(permissionDecisionOptions({ ...base, supportedDecisions: ["custom"] })).toEqual([]);
+  });
+});
+
+describe("derivePendingPermissions", () => {
+  it("Should keep undecided requests and drop decided or canceled ones", () => {
+    const messages = [
+      {
+        content: [
+          permissionPart({ request_id: "a", title: "Bash" }),
+          permissionPart({ request_id: "b", title: "Edit" }),
+          permissionPart({ request_id: "c", title: "Read" }),
+        ],
+      },
+      {
+        content: [
+          permissionPart({ request_id: "a", title: "Bash", decision: "allow-once" }),
+          permissionPart({ request_id: "c", title: "Read", decision: "canceled" }),
+        ],
+      },
+    ];
+
+    expect(derivePendingPermissions(messages).map(request => request.requestId)).toEqual(["b"]);
+    expect([...deriveDecidedPermissionRequestIds(messages)]).toEqual(["a"]);
+    expect(derivePendingPermissions(messages)).toBe(derivePendingPermissions(messages));
+  });
+});

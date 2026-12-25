@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { BULK_SESSION_FAMILY, BULK_SELECTED_SESSIONS } from "./session-bulk-fixtures";
@@ -24,8 +25,7 @@ import { CenteredSurface } from "@/storybook/story-layout";
 import { AgentCreateHostProvider } from "@/systems/agent";
 
 import { SessionSidebar } from "../session-sidebar";
-import { projectGroupTreeGroups } from "../../lib/workspace-folders";
-import { PROJECT_GROUPS, PROJECT_LAYOUT, PROJECT_TREE } from "./project-folder-fixtures";
+import { projectFolderView } from "./project-folder-fixtures";
 import {
   sessionListCatalogFixture,
   sessionListViewFixture,
@@ -477,17 +477,10 @@ export const ProjectFolders: Story = {
   args: {
     ...ProvenanceThreads.args,
     sessions: [],
-    view: sessionListViewFixture({
-      ...ProvenanceThreads.args!.view!,
-      storedGroupBy: "project",
-      groupBy: "project",
-      groupByOptions: ["none", "project"],
-      newFolderUnavailable: null,
-      groups: projectGroupTreeGroups(PROJECT_TREE),
-      collapsedGroupKeys: new Set(PROJECT_GROUPS.map(group => group.key)),
-      projectFolders: { layout: PROJECT_LAYOUT, tree: PROJECT_TREE },
-      totals: { needsYou: 1, working: 3, idle: 8 },
-    }),
+  },
+  render: function ProjectFolderSidebar(args) {
+    const locale = useLocale();
+    return <SessionSidebar {...args} view={projectFolderView(args.view, locale)} />;
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

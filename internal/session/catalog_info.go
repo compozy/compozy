@@ -19,10 +19,11 @@ func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *In
 
 func sessionInfoFromCatalog(info *store.SessionInfo) *Info {
 	attention := info.AttentionSnapshot()
-	return &Info{
-		Annotation:    info.Annotation,
-		InstanceID:    info.InstanceID,
-		InitiatorKind: info.InitiatorKind, InitiatorID: info.InitiatorID,
+	result := &Info{
+		CatalogInstance: info.CatalogInstance,
+		Annotation:      info.Annotation,
+		InstanceID:      info.InstanceID,
+		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
 		VerdictOnly:              info.VerdictOnly,
 		ID:                       strings.TrimSpace(info.ID),
 		ProfileID:                strings.TrimSpace(info.ProfileID),
@@ -79,6 +80,8 @@ func sessionInfoFromCatalog(info *store.SessionInfo) *Info {
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
+	result.BoardColumn = catalogInstanceColumn(result)
+	return result
 }
 
 func (m *Manager) populateInstanceMetadata(ctx context.Context, info *Info) error {

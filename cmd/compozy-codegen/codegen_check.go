@@ -19,6 +19,7 @@ func checkAllCodegenArtifacts(ctx context.Context, paths codegenArtifactPaths) e
 		func() error { return checkSDKGoContracts(paths.sdkGoContracts) },
 		func() error { return checkLoopEnums(ctx, paths.loopEnums) },
 		func() error { return checkTerminalWire(ctx, paths.terminalWire) },
+		func() error { return runBrowserWire(ctx, browserWirePathFor(paths.openapi), true) },
 		func() error { return checkLifecycleMatrix(paths.lifecycleMatrix) },
 		func() error { return checkNativeToolCatalog(paths.nativeToolCatalog) },
 		func() error { return checkSDKClient(sdkClientPathFor(paths.openapi)) },

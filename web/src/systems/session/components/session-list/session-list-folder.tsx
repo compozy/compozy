@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowDown, ArrowUp, Folder, Pencil, Plus, Trash2 } from "@compozy/ui/icons";
 import type * as React from "react";
 
@@ -112,7 +114,7 @@ export function SessionListFolder({
         <Icon as={Folder} size="sm" className="shrink-0 text-faint" />
         <span className="min-w-0 flex-1 truncate font-medium text-fg">{folder.name}</span>
         <span
-          className="shrink-0 font-mono text-micro text-faint tabular-nums"
+          className="shrink-0 text-eyebrow text-subtle tabular-nums"
           data-testid={`${testId}-count`}
         >
           {count}
@@ -171,6 +173,8 @@ function SessionListFolderMenu({
   onMoveUp,
   onMoveDown,
 }: FolderVerbs) {
+  const locale = useLocale();
+
   return (
     <ContextMenuContent className="min-w-52">
       {holds === "sessions" ? (
@@ -180,12 +184,12 @@ function SessionListFolderMenu({
           onClick={onNewSession}
         >
           <Plus aria-hidden="true" className="size-3" />
-          New session in folder
+          {m.session_sidebar_new_session_in_folder({}, { locale })}
         </ContextMenuItem>
       ) : null}
       <ContextMenuItem data-testid={`${testId}-menu-rename`} onClick={onRename}>
         <Pencil aria-hidden="true" className="size-3" />
-        Rename folder…
+        {m.session_sidebar_rename_folder_2({}, { locale })}
       </ContextMenuItem>
       {onMoveUp !== undefined || onMoveDown !== undefined ? (
         <>
@@ -195,7 +199,7 @@ function SessionListFolderMenu({
             onClick={onMoveUp}
           >
             <ArrowUp aria-hidden="true" className="size-3" />
-            Move folder up
+            {m.session_sidebar_move_folder_up({}, { locale })}
           </ContextMenuItem>
           <ContextMenuItem
             data-testid={`${testId}-menu-down`}
@@ -203,7 +207,7 @@ function SessionListFolderMenu({
             onClick={onMoveDown}
           >
             <ArrowDown aria-hidden="true" className="size-3" />
-            Move folder down
+            {m.session_sidebar_move_folder_down({}, { locale })}
           </ContextMenuItem>
         </>
       ) : null}
@@ -214,7 +218,7 @@ function SessionListFolderMenu({
         onClick={onDelete}
       >
         <Trash2 aria-hidden="true" className="size-3" />
-        Delete folder…
+        {m.session_sidebar_delete_folder_3({}, { locale })}
       </ContextMenuItem>
     </ContextMenuContent>
   );
@@ -234,11 +238,13 @@ function SessionListFolderBody({
   readOnly?: boolean;
   children: React.ReactNode;
 }) {
+  const locale = useLocale();
+
   if (holds === "projects") {
-    return <TreeBranch className="flex flex-col gap-0.5 pt-0.5">{children}</TreeBranch>;
+    return <TreeBranch className="flex flex-col gap-1 pt-0.5">{children}</TreeBranch>;
   }
   return (
-    <div className="flex flex-col gap-0.5 pt-0.5 pl-2.5">
+    <div className="flex flex-col gap-1 pt-0.5 pl-2.5">
       {children}
       {readOnly ? null : (
         <button
@@ -249,7 +255,7 @@ function SessionListFolderBody({
           className="flex items-center gap-2 rounded-md px-2 py-1 text-left text-small-body text-subtle transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
         >
           <Icon as={Plus} size="sm" />
-          New session
+          {m.session_sidebar_new_session({}, { locale })}
         </button>
       )}
     </div>

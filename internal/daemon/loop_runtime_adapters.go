@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,9 +11,9 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
-	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/verdict"
 	"github.com/compozy/compozy/internal/store"
@@ -114,8 +113,6 @@ func (r *loopGateJudgeRunner) Judge(
 	if err := r.policyGate.apply(ctx, &opts, agent, nil); err != nil {
 		return gate.JudgeResponse{}, err
 	}
-	opts.RuntimeMode = session.RuntimeModeVerdictOnly
-	opts.Permissions = compozyconfig.PermissionModeDenyAll
 	judgeMeta := acp.PromptJudgeMeta{
 		Role:          acp.PromptJudgeRoleAgent,
 		Attempt:       req.Attempt,
@@ -176,6 +173,7 @@ func (r *loopGateJudgeRunner) judgeCreateOptions(
 		PromptOverlay:   contractOverlay,
 		ContractOverlay: contractOverlay,
 		Type:            session.SessionTypeSystem,
+		RuntimeMode:     session.RuntimeModeVerdictOnly,
 	}
 	if workspaceID := strings.TrimSpace(req.WorkspaceID); workspaceID != "" {
 		opts.Workspace = workspaceID
@@ -244,11 +242,12 @@ func (r loopGateCommandRunner) RunCommand(
 	//nolint:noctx // CommandContext kills only the shell pid; runLoopGateCommandTree owns group termination.
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = rootDir
-	cmd.Env = acp.DaemonMatchedEnv(cmd.Environ())
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	// The check runs project code. The filter keeps the credentials of the daemon out of it.
+	cmd.Env = acp.DaemonMatchedEnv(procutil.FilteredDaemonEnv(cmd.Environ()))
+	stdout := newLoopGateCommandOutput(loopGateCommandOutputLimit, req.Contains)
+	stderr := newLoopGateCommandOutput(loopGateCommandOutputLimit, "")
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan struct{})
@@ -260,24 +259,22 @@ func (r loopGateCommandRunner) RunCommand(
 		return registerErr
 	})
 	r.completeCommand(ctx, handle, err)
-	exitCode := 0
+	var result gate.CommandResult
+	result.Stdout, result.StdoutTruncated, result.StdoutContained = stdout.snapshot()
+	result.Stderr, result.StderrTruncated, _ = stderr.snapshot()
 	if err != nil {
 		// A process-group cleanup failure is not the command's exit status, so it is reported before
 		// the nested exit error is matched.
 		if _, cleanupFailed := errors.AsType[*loopGateCommandCleanupError](err); cleanupFailed {
-			return gate.CommandResult{}, err
+			return result, err
 		}
-		if exitErr, ok := errors.AsType[*loopGateCommandExitError](err); ok {
-			exitCode = exitErr.code
-		} else {
-			return gate.CommandResult{}, err
+		exitErr, ok := errors.AsType[*loopGateCommandExitError](err)
+		if !ok {
+			return result, err
 		}
+		result.ExitCode = exitErr.code
 	}
-	return gate.CommandResult{
-		ExitCode: exitCode,
-		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
-	}, nil
+	return result, nil
 }
 
 type lazyToolRegistry struct {
@@ -370,12 +367,11 @@ func collectLoopPromptResult(
 	if strings.TrimSpace(sessionID) == "" {
 		return looppkg.ActionPromptResult{}, errors.New("daemon: loop prompt session id is required")
 	}
-	// Loop prompts are daemon-initiated and yield to host CPU pressure at admission.
-	events, err := sessions.Prompt(
-		session.WithManagedRun(admission.WithBackgroundWork(ctx), string(req.Owner.LoopRunID)),
-		sessionID,
-		req.Message,
-	)
+	// A run-agent prompt can have a binding without a queued input owner.
+	if session.ManagedRunID(ctx) == "" && req.Owner.LoopRunID != "" {
+		ctx = session.WithManagedRun(ctx, string(req.Owner.LoopRunID))
+	}
+	events, err := sessions.Prompt(admission.WithBackgroundWork(ctx), sessionID, req.Message)
 	if err != nil {
 		return looppkg.ActionPromptResult{}, err
 	}

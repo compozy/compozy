@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 import { use, useEffect, useRef } from "react";
@@ -119,6 +122,8 @@ function useRuntimeProviderAvailability(
   selectedProvider: string,
   profile: string | undefined
 ) {
+  const locale = useLocale();
+
   // User sessions use the provider inventory. Workspace detail accepts only projects.
   const isUserScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
   const workspace = useWorkspace(workspaceId, { enabled: canPrompt && !isUserScope, computerId });
@@ -129,7 +134,8 @@ function useRuntimeProviderAvailability(
     : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
   const availabilityError = describeProviderAvailabilityError(
     isUserScope ? null : workspace.error,
-    inventory.error
+    inventory.error,
+    locale
   );
 
   return {
@@ -150,6 +156,8 @@ function useRuntimeProviderAvailability(
  * dispatch boundary, so catalog refetches never overwrite a user choice.
  */
 export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const session = use(SessionPromptRuntimeSessionContext);
   const owner = use(AgentIdentityScopeContext);
@@ -205,12 +213,11 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     profile,
     enabled: input.canPrompt && inventoryReady && catalogProviders.length > 0,
   });
+  // Keep the selector interactive while a runtime save is in flight: follow-up
+  // picks (such as adjusting reasoning immediately after selecting a model) queue
+  // in `queuedSelection` and persist sequentially against the updated revision.
   const canSelectRuntime =
-    input.canPrompt &&
-    !runtimeSelection.isPending &&
-    !workspaceLoading &&
-    inventoryReady &&
-    providers.length > 0;
+    input.canPrompt && !workspaceLoading && inventoryReady && providers.length > 0;
 
   const persistRuntimeSelection = (nextValue: RuntimeSelectorValue, nextSpeed: RuntimeSpeed) => {
     if (persistDraft) {
@@ -257,11 +264,6 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
             sessionId: input.sessionId,
             workspaceId: input.workspaceId,
           });
-          const queued = queuedSelection.current;
-          if (queued) {
-            store.trigger.runtimeSelected({ value: queued.value });
-            store.trigger.speedSelected({ speed: queued.speed });
-          }
         },
         onError: error => {
           if (controller.signal.aborted) return;
@@ -272,7 +274,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
           toast.error(
             error instanceof Error && error.message.trim().length > 0
               ? error.message
-              : "Couldn't save the session runtime."
+              : m.session_actions_couldnt_save_the_session_runtime({}, { locale })
           );
         },
         onSettled: () => {
@@ -281,6 +283,8 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
             const queued = queuedSelection.current;
             queuedSelection.current = null;
             if (queued && !controller.signal.aborted) {
+              store.trigger.runtimeSelected({ value: queued.value });
+              store.trigger.speedSelected({ speed: queued.speed });
               persistRuntimeSelection(queued.value, queued.speed);
             }
           }
@@ -402,12 +406,13 @@ function userRuntimeProfile(workspaceId: string, profileName?: string): string |
 
 function describeProviderAvailabilityError(
   workspaceError: Error | null,
-  inventoryError: Error | null
+  inventoryError: Error | null,
+  locale: Locale
 ) {
   const error = workspaceError || inventoryError;
   if (!error) return null;
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return workspaceError
-    ? "Couldn't load workspace providers. Retry to choose a runtime."
-    : "Couldn't load provider authentication. Retry to choose a runtime.";
+    ? m.session_actions_couldnt_load_workspace_providers_retry_to_choose_a({}, { locale })
+    : m.session_actions_couldnt_load_provider_authentication_retry_to_choose_a({}, { locale });
 }

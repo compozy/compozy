@@ -1,0 +1,121 @@
+---
+title: "Resultados de ferramentas acima do limite"
+description: "Abra, consulte por páginas e armazene resultados exatos de ferramentas que ultrapassam o limite em vigor."
+---
+
+O histórico mantém uma versão de tamanho limitado do resultado de cada chamada. Se o resultado final, já processado pelos hooks e com dados sensíveis ocultos, ultrapassar o limite efetivo de bytes, o CompozyOS também armazena o envelope JSON canônico exato. Ele retorna uma referência opaca ao artefato, restrita ao workspace de origem ou ao escopo de usuário do perfil responsável.
+
+Use este guia quando o cartão da ferramenta indicar um resultado truncado ou quando um resultado estruturado contiver `truncated: true` com uma URI `compozy://tool-artifacts/...`.
+
+<OperatorNote label="Limites de escopo">
+  Um artefato de workspace só pode ser lido no workspace de origem. Um artefato de usuário só pode
+  ser lido em sessões de usuário do perfil que o gerou. Referências inexistentes, expiradas ou de
+  outro escopo retornam a mesma resposta de item não encontrado.
+</OperatorNote>
+
+## Como abrir um resultado na interface web
+
+1. Mantenha a prévia visível para consultar o contexto imediato.
+2. Selecione **Abrir resultado completo** no cartão de resultado da ferramenta.
+3. Selecione **Carregar mais** enquanto o servidor retornar uma nova posição em bytes.
+
+O CompozyOS reúne os bytes exatos de cada página antes de decodificar o JSON. Assim, um caractere multibyte dividido entre páginas permanece intacto. Fechar ou reabrir o visualizador preserva os bytes armazenados.
+
+## Como ler um resultado pela CLI
+
+Para ler os bytes exatos da primeira página, execute o comando a seguir.
+
+```bash
+compozy tool artifact read \
+  compozy://tool-artifacts/art_<sha256> \
+  --workspace <workspace-id>
+```
+
+Para um artefato de usuário, informe `--workspace @user` e selecione o perfil com `--profile <name>`.
+
+Para scripts, solicite a saída estruturada.
+
+```bash
+compozy tool artifact read \
+  compozy://tool-artifacts/art_<sha256> \
+  --workspace <workspace-id> \
+  --offset 0 \
+  --limit 65536 \
+  -o json
+```
+
+A página estruturada inclui `data_base64`, `offset`, `bytes`, `total_bytes`, `next_offset` e `eof`. Decodifique `data_base64`, concatene os bytes na ordem dos deslocamentos e continue a partir de `next_offset` até que `eof` seja verdadeiro. A saída para leitura humana grava uma página diretamente em stdout, sem envelope.
+
+## Como ler um resultado em uma sessão gerenciada
+
+Resolva o ID canônico `compozy__tool_artifact_read` com a busca ou a consulta de ferramentas. Chame a referência exata que o ambiente do agente disponibilizou. Informe os parâmetros a seguir.
+
+- `artifact_uri` recebe a URI opaca retornada com o resultado truncado
+- `offset` indica o próximo deslocamento em bytes, a partir de `0`
+- `limit` aceita até `65536` bytes
+- `encoding` aceita `text` ou `base64`
+
+Com `encoding: "text"`, a página traz `text` no lugar de `data_base64`. O agente lê o texto diretamente, e a página fica menor que em base64. Uma página de texto termina em um caractere UTF-8 completo. Por isso, ela pode ter menos bytes que `limit`. Continue a partir de `next_offset` e junte o texto de todas as páginas antes de interpretar o JSON.
+
+Use `encoding: "base64"` para dados binários. A leitura de dados binários como texto retorna `tool_invalid_input`. Sem `encoding`, a página vem em base64. Uma versão futura pode adotar `text` como padrão. Por isso, informe `encoding` quando o cliente precisar dos bytes exatos.
+
+O leitor nativo pertence aos conjuntos de ferramentas bootstrap e tool-artifacts. Assim, o agente pode recuperar um resultado grande sem acesso ao shell. O MCP hospedado retorna o mesmo envelope de página do registro nativo.
+
+## Clientes do MCP hospedado
+
+Para cada resultado truncado, o servidor MCP hospedado retorna um envelope de continuação em `structuredContent`.
+
+```json
+{
+  "truncated": true,
+  "truncated_from_bytes": 541203,
+  "preview": "Browser snapshot\nUse compozy__tool_artifact_read with the artifact URI to read the omitted media.",
+  "structured": { "title": "Example", "truncated": false },
+  "artifacts": [{ "uri": "compozy://tool-artifacts/art_<sha256>", "bytes": 541520 }],
+  "read_tool": "compozy__tool_artifact_read"
+}
+```
+
+Se apenas a mídia ultrapassar o limite de bytes, o campo opcional `structured` contém os dados estruturados originais.
+Neste exemplo, `structured.truncated: false` indica que o snapshot da página está completo.
+O campo externo `truncated: true` indica que a resposta omitiu a mídia.
+
+Para ler o resultado completo, chame a ferramenta indicada em `read_tool`. Passe `artifacts[0].uri` como `artifact_uri` e informe `encoding: "text"`.
+Se o cliente limitar o tamanho da saída, solicite `limit: 32768` ou menos por página.
+O artefato contém os dados estruturados originais e a mídia.
+
+As ferramentas nativas hospedadas omitem `outputSchema`. Quando uma chamada falha, ela pode retornar o conteúdo tipado `{"error": {...}}`.
+
+## Leitura por HTTP e UDS
+
+HTTP e UDS usam a mesma rota gerada.
+
+```text
+GET /api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}?offset=0&limit=65536
+```
+
+Use o identificador opaco `artifact_id` da URI retornada. A resposta contém os bytes da página em base64 e os mesmos campos de paginação da saída estruturada da CLI. Intervalos inválidos retornam `400`. Artefatos indisponíveis retornam `404`. Bytes armazenados corrompidos ou ilegíveis retornam `502`.
+
+## Retenção
+
+`[tools.artifacts]` define três limites positivos para todo o daemon.
+
+```toml
+[tools.artifacts]
+max_count = 200
+max_bytes = 1073741824
+max_age = "720h"
+```
+
+O CompozyOS aplica regras determinísticas de limpeza por quantidade, tamanho em bytes e idade. Essas opções são da categoria `restart-required`. Uma alteração na configuração muda o estado desejado. O daemon aplica os novos limites de retenção após reiniciar. Consulte o contrato completo dos campos em [Referência de configuração](/docs/configuration/config-toml).
+
+## Falhas de armazenamento
+
+Se o CompozyOS não conseguir armazenar um resultado acima do limite, a chamada retorna o erro tipado `result_persistence_failed` com um resultado parcial de tamanho limitado. Essa resposta não garante um artefato permanente. Guarde o resultado parcial como evidência. Corrija a falha de armazenamento ou retenção antes de chamar outra vez a ferramenta que altera dados. Uma nova tentativa pode repetir um efeito já confirmado.
+
+## Páginas relacionadas
+
+- [Registro de ferramentas](/docs/tools)
+- [Política e chamadas](/docs/tools/policy-and-invocation)
+- [Referência de configuração](/docs/configuration/config-toml)
+- [Referência da CLI de ferramentas](/docs/cli/tool)

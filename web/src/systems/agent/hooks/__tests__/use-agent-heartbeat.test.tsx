@@ -186,7 +186,7 @@ describe("use-agent-heartbeat", () => {
       { workspaceId: "ws_alpha", profile: "open-design" },
       expect.any(AbortSignal)
     );
-    act(() => setProfileView({ kind: "profile", profile: "default" }));
+    void act(() => setProfileView({ kind: "profile", profile: "default" }));
     await waitFor(() => expect(result.current.file.data).toEqual(original));
     await waitFor(() => expect(result.current.history.data).toEqual(defaultHistory));
     expect(
@@ -326,7 +326,7 @@ describe("use-agent-heartbeat", () => {
       } else {
         await waitFor(() => expect(adapter).toHaveBeenCalledOnce());
       }
-      act(() => setProfileView({ kind: "profile", profile: "default" }));
+      void act(() => setProfileView({ kind: "profile", profile: "default" }));
       rerender({ name: "reviewer", workspace: "ws_beta" });
       await waitFor(() => expect(result.current.profile).toBe("default"));
       act(() => onlineManager.setOnline(true));

@@ -1,0 +1,52 @@
+---
+title: "compozy agent"
+description: "Inspecionar definições de agentes do CompozyOS"
+---
+
+## compozy agent
+
+Inspecionar definições de agentes do CompozyOS
+
+### Opções
+
+```
+  -h, --help   ajuda para agent
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                              | Descrição                                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------- |
+| [compozy agent activity](/docs/cli/agent/activity)   | Mostrar a atividade do agente                              |
+| [compozy agent create](/docs/cli/agent/create)       | Criar uma definição de agente global ou local do workspace |
+| [compozy agent delete](/docs/cli/agent/delete)       | Excluir permanentemente uma definição de agente            |
+| [compozy agent draft](/docs/cli/agent/draft)         | Preparar instruções para o agente sem salvar uma definição |
+| [compozy agent duplicate](/docs/cli/agent/duplicate) | Duplicar uma definição de agente sem expor segredos        |
+| [compozy agent heartbeat](/docs/cli/agent/heartbeat) | Inspecionar e gerenciar arquivos HEARTBEAT.md de agentes   |
+| [compozy agent info](/docs/cli/agent/info)           | Mostrar uma definição de agente                            |
+| [compozy agent instance](/docs/cli/agent/instance)   | Gerenciar instâncias de agentes sempre ativos              |
+| [compozy agent list](/docs/cli/agent/list)           | Listar as definições de agentes instaladas                 |
+| [compozy agent memory](/docs/cli/agent/memory)       | Inspecionar e gerenciar a memória do agente (experimental) |
+| [compozy agent skill](/docs/cli/agent/skill)         | Gerenciar propostas de skills do agente (experimental)     |
+| [compozy agent soul](/docs/cli/agent/soul)           | Inspecionar e gerenciar arquivos SOUL.md de agentes        |
+| [compozy agent update](/docs/cli/agent/update)       | Atualizar uma definição de agente para sessões futuras     |

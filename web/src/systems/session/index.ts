@@ -1,8 +1,5 @@
 export type {
   ACPCaps,
-  AgentEventPayload,
-  CompozyPermissionData,
-  SessionCompactionItemData,
   AnswerClarificationBody,
   AnswerClarificationResult,
   ApproveSessionParams,
@@ -10,12 +7,9 @@ export type {
   SessionInteractionRecord,
   SessionInteractionStatus,
   SessionInteractionsResponse,
-  ClarifyEventView,
-  ClarifyStatus,
   CreateSessionParams,
   FetchSessionEventsParams,
   PermissionDecision,
-  PermissionRequest,
   NormalizedSessionTranscriptResponse,
   SessionEventPayload,
   SessionFailurePayload,
@@ -81,12 +75,11 @@ export type {
   SessionTranscriptResponse,
   TranscriptMarkerPayload,
   SessionDataParts,
-  TokenUsagePayload,
-  ToolUseResult,
   TranscriptMessage,
   TranscriptMessageRole,
   TurnHistoryPayload,
   UIMessage,
+  SessionSearchIndexSummary,
 } from "./types";
 export type { SessionPromptRuntimeSnapshot } from "./contexts/session-prompt-runtime-context-value";
 export { isEditableTarget } from "./lib/editable-target";
@@ -128,7 +121,6 @@ export {
   repairSession,
   renameSession,
   replaceSessionInput,
-  rewindSession,
   sendSessionPrompt,
   setSessionRuntime,
   SessionApiError,
@@ -136,15 +128,14 @@ export {
   stopSession,
   unarchiveSession,
 } from "./adapters/session-api";
-export type { SessionRewindRequest, SessionRewindResult } from "./adapters/session-api";
+// Checkpoint rewind surface — API, preview, dialogs, picker, and palette routing (./rewind).
+export * from "./rewind";
 export { sessionPromptCapability } from "./lib/session-prompt-capability";
 export { resetSessionPromptRecovery, sessionPromptRecovery } from "./lib/session-prompt-recovery";
 export type { SessionPromptCapability } from "./lib/session-prompt-capability";
 // Attachment surface — byte URLs, prompt parts, item shaping, cards; ./attachments is the public list.
 export * from "./attachments";
 export { formatMessageTimestamp, formatMessageTimestampFull } from "./lib/format-timestamp";
-export { derivePendingClarifyRequestIds, isClarifyEventData } from "./lib/clarify-event";
-export { isAgentEventPayload, isCompactionItemData, resolveToolResult } from "./lib/message-parts";
 export { isProviderErrorEvent } from "./lib/provider-error";
 export * from "./lib/session-display-title";
 export * from "./hooks/use-session-display-title";
@@ -157,7 +148,6 @@ export {
   maskedAttentionNote,
   pendingClarifyCount,
   pendingInteractionReason,
-  pendingInteractions,
   pendingPermissionCount,
   releaseSessionPresence,
   renewSessionPresence,
@@ -179,7 +169,7 @@ export {
   toSessionListSort,
   useSessionListGroups,
   useSessionListPreferences,
-  SESSION_LIST_MANUAL_SORT_NOTE,
+  sessionListManualSortNote,
   useSessionListView,
   useSessionPresence,
   type SessionAttentionClass,
@@ -224,10 +214,13 @@ export {
   sessionOwnerDialogState,
 } from "./lib/session-owner-resolution";
 export { fetchSessionOwner } from "./adapters/session-owner-api";
+export { consumeSessionFindSearch, requestSessionFind } from "./lib/session-find-request";
 export {
   SESSION_WORKSPACE_SWITCH_STATES,
+  takeSessionFindTarget,
   validateSessionDeepLinkSearch,
   type SessionDeepLinkSearch,
+  type SessionFindTarget,
   type SessionWorkspaceSwitchState,
 } from "./lib/session-deeplink-search";
 export {
@@ -336,7 +329,6 @@ export {
   type SessionToolVisualStatus,
 } from "./lib/session-tool-visual-state";
 export { getToolIcon, humanizeToolId, resolveRegisteredToolName } from "./lib/tool-labels";
-export { alignLines, splitLines, type AlignedDiffLine } from "./lib/tool-diff-stat";
 export { ToolDiffBody } from "./components/tool-renderers/tool-diff-body";
 export {
   formatPayloadSize,
@@ -376,7 +368,7 @@ export {
   SessionRenameDialog,
   type SessionRenameDialogProps,
 } from "./components/session-rename-dialog";
-export { SessionLaterDialog } from "./components/session-later-dialog";
+export { DeferredSessionLaterDialog } from "./components/deferred-session-later-dialog";
 export { SessionRowActions, type SessionRowActionsProps } from "./components/session-row-actions";
 export { SessionList, type SessionListProps } from "./components/session-list/session-list";
 export { preloadSessionEntry } from "./lib/session-entry-preload";
@@ -390,6 +382,7 @@ export {
   buildSessionTree,
   childSessionSignalState,
   collectThreadSessions,
+  sessionTreeRootId,
 } from "./lib/session-hierarchy";
 export { visibleSessionOrder, type VisibleSessionOrderOptions } from "./lib/session-folders";
 export {
@@ -415,7 +408,13 @@ export {
   type PermissionReceiptProps,
 } from "./components/permission-data-part";
 export { PermissionDock, type PermissionDockProps } from "./components/permission-dock";
-export { ClarificationDock, type ClarificationDockProps } from "./components/clarification-dock";
+export { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
+export {
+  SessionQuestionnaireDock,
+  SessionQuestionnairePanel,
+  type SessionQuestionnaireDockProps,
+  type SessionQuestionnairePanelProps,
+} from "@/systems/session/components/session-questionnaire";
 export {
   SessionDecisionDock,
   type SessionDecisionDockProps,
@@ -443,6 +442,7 @@ export {
   type InspectorUsage,
   type SessionInspectorProps,
 } from "./components/session-inspector";
+export * from "./components/session-inspector-section";
 // Environment surface — worktree binding, fork, target selection (./environment).
 export * from "./environment";
 // Derive surface — continue (and fork) plus origin display (./derive).
@@ -450,7 +450,7 @@ export * from "./derive";
 export * from "./computer-move";
 // Board surface — Sessions board plus its pull-request facts (./board).
 export * from "./board";
-export { sendFirstPrompt, FIRST_PROMPT_SEND_FAILED } from "./lib/session-first-prompt";
+export { sendFirstPrompt, getFirstPromptSendFailed } from "./lib/session-first-prompt";
 export * from "./quote";
 export * from "./mentions";
 export type { SessionSendAction } from "./lib/session-busy-input";
@@ -464,11 +464,35 @@ export { SessionPromptRuntimeContext } from "./contexts/session-prompt-runtime-c
 export type { SessionThreadBranchChange, SessionThreadSegment } from "./lib/session-thread-branch";
 export * from "./subagents";
 export * from "./side-chat";
+export {
+  requestSessionTerminalToggle,
+  subscribeSessionTerminalToggle,
+} from "./lib/session-terminal-toggle-request";
 // Processes surface — what a session left running and the stop/keep choice (./processes).
 export * from "./processes";
 export * from "./board-drawer";
 export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
+export * from "./hooks/use-linked-search-scope";
+export { useSessionSearch } from "./hooks/use-session-search";
+export { useSessionSearchCounts, type SessionSearchCount } from "./hooks/use-session-search-counts";
+export {
+  useSessionSearchPreview,
+  type SessionSearchPreviewModel,
+  type SessionSearchPreviewTarget,
+} from "./hooks/use-session-search-preview";
+export { useSessionListAgentOptions } from "./hooks/use-session-list-filter-sources";
+export * from "./components/session-search";
+export { sessionCatalogScopedFilters } from "./lib/session-catalog-scope";
+export type {
+  SessionSearchComputer,
+  SessionSearchMessageRow,
+  SessionSearchResults,
+  SessionSearchSessionRow,
+  SessionSearchTargetRow,
+} from "./hooks/use-session-search";
+export { useRootTurnSettled, type SessionTurnRoot } from "./hooks/use-root-turn-settled";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
 export * from "./transcript-components";
+export * from "./labels";

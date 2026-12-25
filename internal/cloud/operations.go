@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 func (a *App) RunOperationalMail(ctx context.Context) error {
@@ -35,20 +36,23 @@ func (a *App) RunOperationalMail(ctx context.Context) error {
 }
 
 func operationalMail(message store.OperationalMail) email.Message {
+	locale := uilocale.Locale(message.Locale)
 	mail := email.Message{To: message.Email}
 	date := message.DeleteAt.UTC().Format("January 2, 2006")
+	if locale == uilocale.Portuguese {
+		date = message.DeleteAt.UTC().Format("02/01/2006")
+	}
+	values := map[string]string{"date": date, "computer": message.ComputerName}
 	switch message.Kind {
 	case "pro_ended":
-		mail.Subject = "Pro ended"
-		mail.Text = "Your Compozy Pro subscription ended. Your hosted routes will be deleted on " + date +
-			" (UTC). Resubscribe before that date to keep them."
+		mail.Subject = locale.Text("native_cloud_mail_pro_ended_subject")
+		mail.Text = locale.Format("native_cloud_mail_pro_ended_body", values)
 	case "pro_reminder":
-		mail.Subject = "Your Compozy hosted routes will be deleted in 2 days"
-		mail.Text = "Your hosted routes will be deleted on " + date + " (UTC). Resubscribe to keep them."
+		mail.Subject = locale.Text("native_cloud_mail_pro_reminder_subject")
+		mail.Text = locale.Format("native_cloud_mail_pro_reminder_body", values)
 	case "offline":
-		mail.Subject = "A Compozy computer has been offline for 10 days"
-		mail.Text = fmt.Sprintf("%s has been offline for 10 days. Its hosted route will be deleted on %s (UTC). "+
-			"Reconnect the computer to keep its hosted route.", message.ComputerName, date)
+		mail.Subject = locale.Text("native_cloud_mail_offline_subject")
+		mail.Text = locale.Format("native_cloud_mail_offline_body", values)
 	}
 	return mail
 }
@@ -79,14 +83,25 @@ func (a *App) publishMetrics(ctx context.Context) error {
 	if a.publisher == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	now := a.now()
-	samples, err := a.operationalSamples(ctx, now)
+	read, cancel := context.WithTimeout(ctx, 10*time.Second)
+	samples, err := a.operationalSamples(read, now)
+	cancel()
 	if err != nil {
-		return err
+		// The process samples show why the database gauges are missing.
+		samples = a.processSamples()
 	}
-	return a.publisher.Publish(ctx, now, samples)
+	send, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return errors.Join(err, a.publisher.Publish(send, now, samples))
+}
+
+// processSamples needs no database connection.
+func (a *App) processSamples() []observe.Sample {
+	samples := append(a.Metrics.Samples(), a.Store.PoolSamples()...)
+	return append(samples, observe.Sample{
+		Name: "cloud_control_links", Value: float64(a.Control.ComputersConnected()),
+	})
 }
 
 func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.Sample, error) {
@@ -94,13 +109,20 @@ func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.
 	if err != nil {
 		return nil, err
 	}
-	gauges = append(gauges, observe.Sample{Name: "cloud_control_links", Value: float64(a.Control.ComputersConnected())})
-	return append(a.Metrics.Samples(), gauges...), nil
+	if a.Push != nil {
+		depth, err := a.Push.Depth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		gauges = append(gauges, depth)
+	}
+	return append(a.processSamples(), gauges...), nil
 }
 
 func (a *App) reportOperation(ctx context.Context, operation string, fn func(context.Context) error) {
 	if err := fn(ctx); err != nil && ctx.Err() == nil {
-		a.logger.WarnContext(ctx, "Cloud operation failed", "operation", operation)
+		a.logger.WarnContext(ctx, "Cloud operation failed",
+			"operation", operation, "cause", observe.ErrorClass(err))
 		a.reporter.Capture(ctx, operation, observe.Client{})
 	}
 }

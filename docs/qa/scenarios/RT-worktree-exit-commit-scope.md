@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: The assisted commit preview names untracked files, excludes ignored files, reports the bounded change summary, and commits exactly the full visible worktree state with the supplied or deterministic default message.
 entry_points: compozy worktree exit|commit -o json; GET .../exit; POST .../exit/actions
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -33,6 +33,12 @@ With a real managed session bound to the checkout, read the scoped exit plan and
 
 Repeat the same admitted intent after an interrupted commit, push, or ambiguous forge response. Verify the daemon reconciles the exact branch/base/HEAD and reuses the intended draft PR without duplicate commits or PRs. Change the base, selected content, remote, or HEAD and verify recovery refuses publication. Configure a different push URL and verify managed delivery refuses it before pushing.
 
+Disconnect the network after the commit and before the push. Verify the operation fails, names the
+Git command and asks for the same delivery ID. Connect the network and submit the same delivery ID.
+Verify the delivery pushes the existing commit once and opens one draft PR. Repeat with a daemon
+restart instead of the second submit. Then decline the push with a server hook and with a local
+pre-push hook. Verify the delivery ends and the same delivery ID is refused.
+
 PR #686 review regression: after admission, restage a selected file with different contents and
 restore its reviewed working bytes. Delivery must refuse before overwriting that staged version;
 repeat through recovery. Recover the daemon's recorded authorized staging, but refuse a legacy
@@ -53,3 +59,8 @@ SQLite contention during initial boot must likewise defer recovery instead of ab
 is temporarily unavailable, retries back off; recovery stops polling after
 success and cancels/joins on shutdown or a later boot failure. A concurrent live delivery retains
 its receipt and completes once, without recovery releasing its fence or duplicating publication.
+
+2026-12-24 impact: set `status.showUntrackedFiles=no` in the repository and create a new file. Verify
+that the status counts it, that the plan names it in `untracked_files`, and that the commit includes it.
+Install a `pre-commit` hook that needs more than 30 seconds. Verify that the commit completes and that
+the hook output arrives while the hook runs.

@@ -34,14 +34,34 @@ ORDER BY created_at, id;
 UPDATE session_prompt_reply_watches SET turn_id = ?, queue_entry_id = ?
 WHERE id = ? AND state = 'armed';
 
--- name: FireReplyWatch :execrows
+-- name: FireReplyWatch :one
 UPDATE session_prompt_reply_watches
 SET state = 'fired', outcome = sqlc.narg(outcome), reply_text = sqlc.narg(reply_text),
  reply_truncated = sqlc.arg(reply_truncated), fired_at = sqlc.narg(fired_at),
  turn_id = COALESCE(sqlc.narg(result_turn_id), turn_id),
  follow_up_after = sqlc.arg(next_after),
  interim_wait = sqlc.narg(interim_wait)
-WHERE id = sqlc.arg(id) AND state = 'armed' AND follow_up_after = sqlc.arg(expected_after);
+WHERE session_prompt_reply_watches.id = sqlc.arg(id) AND session_prompt_reply_watches.state = 'armed'
+ AND follow_up_after = sqlc.arg(expected_after)
+RETURNING CAST(COALESCE((
+ SELECT CASE WHEN json_valid(a.origin_json) THEN json_extract(a.origin_json, '$.title_at_send') END
+ FROM session_prompt_admissions AS a WHERE a.id = session_prompt_reply_watches.admission_id
+   AND a.session_id = session_prompt_reply_watches.target_session_id
+   AND a.message_id = session_prompt_reply_watches.message_id
+), '') AS TEXT) AS title_at_send;
+
+-- name: QueueReplyMarker :exec
+INSERT INTO session_reply_markers (watch_id, turn_id, target_session_id, fired_at, content)
+SELECT id, sqlc.arg(turn_id), target_session_id, sqlc.arg(fired_at), sqlc.arg(content)
+FROM session_prompt_reply_watches WHERE id = sqlc.arg(watch_id);
+
+-- name: ListPendingReplyMarkers :many
+SELECT * FROM session_reply_markers
+WHERE sqlc.arg(watch_filter) = '' OR watch_id = sqlc.arg(watch_filter)
+ORDER BY fired_at, watch_id, turn_id;
+
+-- name: ClearReplyMarker :exec
+DELETE FROM session_reply_markers WHERE watch_id = ? AND turn_id = ?;
 
 -- name: DeliverReplyWatch :execrows
 UPDATE session_prompt_reply_watches SET state = 'delivered', delivered_input_id = ?, delivered_at = ?
@@ -59,6 +79,7 @@ SET state = CASE WHEN state = 'armed' THEN 'abandoned' ELSE state END,
  follow_up_after = CASE WHEN state = 'armed' THEN follow_up_after ELSE 0 END,
  interim_wait = NULL
 WHERE follow_up_after > 0
+ AND state IN ('armed', 'fired')
  AND (state = 'armed' OR (state = 'fired' AND interim_wait IS NOT NULL))
  AND EXISTS (
   SELECT 1 FROM session_prompt_reply_watches AS newer
@@ -91,7 +112,7 @@ WHERE id = sqlc.arg(id) AND state IN ('armed', 'fired')
 SELECT * FROM session_prompt_admissions WHERE id = ?;
 
 -- name: ReplyWatchMessageInputs :many
-SELECT * FROM session_input_queue WHERE session_id = ? AND message_id = ? ORDER BY enqueued_at, id;
+SELECT * FROM session_input_queue WHERE session_id = ? AND message_id <> '' AND message_id = ? ORDER BY enqueued_at, id;
 
 -- name: ReplyWatchSenderExists :one
 SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ? AND workspace_id = ? AND archived_at IS NULL);

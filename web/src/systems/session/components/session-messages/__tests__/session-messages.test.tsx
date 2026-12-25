@@ -17,11 +17,13 @@ import {
   sessionMessageOrigin,
   sessionMonitorWakeMeta,
   sessionReplyMeta,
-  sessionReplyOutcomes,
   sessionSentMessagePart,
 } from "@/systems/session/lib/session-message-payload";
 import type { QueuedPrompt } from "@/systems/session/lib/queued-prompt";
-import { sessionInboundGroups } from "@/systems/session/lib/session-message-groups";
+import {
+  sameInboundGroups,
+  sessionInboundGroups,
+} from "@/systems/session/lib/session-message-groups";
 import {
   sessionMessageReplyIndex,
   sessionReplyKey,
@@ -51,7 +53,8 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
 // cards render the sender or target, its link, the mode and reply chips, the outcome and the
 // reply state from it; a deleted session reads "a deleted session" with no link; a session
 // message queued for this session offers Steer and Remove, never Edit; `in_reply_to` resolves to
-// the loaded original and consecutive inbound messages group per sender (#760).
+// the loaded original and consecutive inbound messages group per sender (#760). A token of
+// another message changes neither of the two lookups, so it wakes no card.
 // Owning layer: session-messages components and their adapter (props in, callbacks out). Canonical suite: this file (`_tests.md`).
 // Boundary IN: session detail / workspace detail reads (fetch). Boundary OUT: openSession.
 
@@ -294,7 +297,7 @@ describe("session message payload adapter", () => {
         },
       },
     });
-    const outcomes = sessionReplyOutcomes([
+    const { outcomes } = sessionMessageReplyIndex([
       { role: "user", metadata: {} },
       reply("rw-a", "completed"),
       reply("rw-b", "dropped"),
@@ -397,6 +400,33 @@ describe("session message replies (#760)", () => {
     expect(sessionReplyTargetMessageId(index, "plan", "sess-target-a", "incoming")).toBe(
       "turn-plan-a"
     );
+  });
+
+  it("Should keep the index through a token of another message until a reply arrives", () => {
+    const settled = [sent("turn-ask", "msg-ask-1"), inbound("msg-from-peer")];
+    const live = (text: string) => ({
+      id: "msg-live",
+      role: "assistant",
+      content: [{ type: "text", text }],
+    });
+    const index = sessionMessageReplyIndex([...settled, live("Wor")]);
+    expect(sessionMessageReplyIndex([...settled, live("Working")])).toBe(index);
+
+    const replied = sessionMessageReplyIndex([
+      ...settled,
+      live("Working"),
+      inbound("msg-answer", "msg-ask-1"),
+    ]);
+    expect(replied.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(true);
+    expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(false);
+  });
+
+  it("Should tell a group that grew from the same groups read again", () => {
+    const run = [inbound("a1"), inbound("a2")];
+    const groupsOf = (messages: typeof run) => sessionInboundGroups(messages, () => false);
+    expect(sameInboundGroups(groupsOf(run), groupsOf([...run]))).toBe(true);
+    expect(sameInboundGroups(groupsOf(run), groupsOf([...run, inbound("a3")]))).toBe(false);
+    expect(sameInboundGroups(groupsOf(run), groupsOf([inbound("a1"), inbound("a4")]))).toBe(false);
   });
 
   it("Should group consecutive inbound messages per sender across silent rows only", () => {

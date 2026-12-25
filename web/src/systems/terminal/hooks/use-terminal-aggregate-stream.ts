@@ -12,12 +12,13 @@ import {
   reconcileTerminalCatalog,
   TerminalCatalogProtocolError,
   TERMINAL_CATALOG_EVENTS,
+  TERMINAL_INPUT_CHANGED_EVENT,
 } from "../lib/terminal-catalog-stream";
 import {
   acquireCatalogStreamLease,
   defaultEventSourceFactory,
   factoryIdentity,
-} from "../lib/terminal-stream-lease";
+} from "@/lib/catalog-stream-lease";
 import type { TerminalInfo } from "../types";
 
 export type TerminalAggregateEventSourceFactory = (url: string) => StreamEventSource;
@@ -41,8 +42,18 @@ function openTerminalAggregateStream(
 ): () => void {
   const queryKey = terminalKeys.aggregate(scope.selection, scope.profileKey);
   let closed = false;
-  const refresh = () => void queryClient.invalidateQueries({ queryKey, exact: true });
-  const listeners = TERMINAL_CATALOG_EVENTS.map(name => ({
+  // The frame names a project, but the requests are cached per scope: reread each one on screen.
+  const refreshInputRequests = () => {
+    void queryClient.invalidateQueries({ queryKey: terminalKeys.allInputRequests() });
+  };
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+    refreshInputRequests();
+  };
+  const handleInputChanged: EventListener = () => {
+    if (!closed) refreshInputRequests();
+  };
+  const catalogListeners = TERMINAL_CATALOG_EVENTS.map(name => ({
     name,
     listener: ((event: Event) => {
       if (closed) return;
@@ -58,6 +69,9 @@ function openTerminalAggregateStream(
         return;
       }
       if (!parsed) return;
+      // The daemon also sends a snapshot in place of frames that it no longer holds, and the
+      // snapshot has no requests.
+      if (parsed.name === "terminal.snapshot") refreshInputRequests();
       // A REST read started before this frame may hold an older list.
       void queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData<TerminalInfo[]>(queryKey, current =>
@@ -65,6 +79,10 @@ function openTerminalAggregateStream(
       );
     }) as EventListener,
   }));
+  const listeners = [
+    ...catalogListeners,
+    { name: TERMINAL_INPUT_CHANGED_EVENT, listener: handleInputChanged },
+  ];
   // A reconnect may have missed frames past retention; the daemon then sends a
   // reset snapshot, and the list rereads from REST meanwhile.
   const handleOpen: EventListener = () => {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * S9: a skill the agent proposed. The card says why and what would run on its own, first; Review
  * skill opens the exact contents, where the operator approves or rejects them.
@@ -19,16 +21,23 @@ import { Notice } from "./report-entry";
 const AUTOMATIC_ICON = { hook: Terminal, mcp: Plug, script: FileCode };
 
 export function RunsAutomatically({ items }: { items: readonly SkillAutomaticItem[] }) {
+  const locale = useLocale();
+
   if (items.length === 0) {
     return (
       <p className="text-small-body text-muted-foreground">
-        Nothing runs automatically. This skill is only instructions.
+        {m.session_background_nothing_runs_automatically_this_skill_is_only_instructions(
+          {},
+          { locale }
+        )}
       </p>
     );
   }
   return (
     <div className="flex flex-col gap-1.5" data-testid="skill-review-automatic">
-      <Eyebrow className="text-subtle">Runs automatically</Eyebrow>
+      <Eyebrow className="text-subtle">
+        {m.session_background_runs_automatically({}, { locale })}
+      </Eyebrow>
       <ul className="flex flex-col gap-1">
         {items.map(item => {
           const Glyph = AUTOMATIC_ICON[item.kind];
@@ -65,6 +74,8 @@ function UnreadableSkillReview({
   view: AgentSkillReviewView;
   when: string;
 }) {
+  const locale = useLocale();
+
   return (
     <Notice
       actions={
@@ -75,11 +86,11 @@ function UnreadableSkillReview({
           type="button"
           variant="secondary"
         >
-          Reject
+          {m.session_background_reject({}, { locale })}
         </Button>
       }
       agent={agent}
-      body="CompozyOS can't read this version. Reject it, or wait for the agent to propose it again."
+      body={m.session_background_compozy_os_cant_read_this_version_reject_it({}, { locale })}
       detail={
         view.decideError ? (
           <Alert variant="destructive">
@@ -88,7 +99,7 @@ function UnreadableSkillReview({
         ) : null
       }
       state="needs-you"
-      title={`New skill to review: ${name}`}
+      title={m.session_background_new_skill_to_review_name({ name }, { locale })}
       when={when}
     />
   );
@@ -108,16 +119,21 @@ function ApprovedSkillReview({
   /** Set for an automatic approval, which the operator never read: opens the exact contents. */
   onReview?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-testid="skill-review-approved">
       <div className="flex min-w-0 items-center gap-2">
         <Receipt className="min-w-0 flex-1" icon={<Check aria-hidden="true" />} tone="allowed">
-          {onReview ? "Approved automatically: " : "You approved "}
-          <b>{name}</b>. It's active now.
+          {onReview
+            ? m.session_background_approved_automatically({}, { locale })
+            : m.session_background_you_approved({}, { locale })}
+          <b>{name}</b>
+          {m.session_background_its_active_now({}, { locale })}
         </Receipt>
         {onReview ? (
           <Button onClick={onReview} size="sm" type="button" variant="secondary">
-            Review
+            {m.session_background_review({}, { locale })}
           </Button>
         ) : null}
         {view.revertAllowed ? (
@@ -128,7 +144,7 @@ function ApprovedSkillReview({
             type="button"
             variant="secondary"
           >
-            Revert
+            {m.session_background_revert({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -153,11 +169,13 @@ function ClosedSkillReview({
   edit: boolean;
   state: "rejected" | "reverted";
 }) {
+  const locale = useLocale();
+
   if (state === "reverted") {
     return (
       <Receipt icon={<Undo2 aria-hidden="true" />} tone="rejected">
-        Reverted <b>{name}</b>
-        {edit ? " to its previous contents." : "."}
+        {m.session_background_reverted({}, { locale })} <b>{name}</b>
+        {edit ? m.session_background_to_its_previous_contents({}, { locale }) : "."}
       </Receipt>
     );
   }
@@ -165,11 +183,13 @@ function ClosedSkillReview({
     <Receipt icon={<X aria-hidden="true" />} tone="rejected">
       {edit ? (
         <>
-          You rejected the change to <b>{name}</b>. The installed skill stays as it is.
+          {m.session_background_you_rejected_the_change_to({}, { locale })} <b>{name}</b>
+          {m.session_background_the_installed_skill_stays_as_it_is({}, { locale })}
         </>
       ) : (
         <>
-          You rejected <b>{name}</b>. It stays off unless its contents change.
+          {m.session_background_you_rejected({}, { locale })} <b>{name}</b>
+          {m.session_background_it_stays_off_unless_its_contents_change({}, { locale })}
         </>
       )}
     </Receipt>
@@ -190,6 +210,8 @@ export function SkillReviewCardView({
   view: AgentSkillReviewView;
   defaultOpen?: boolean;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen);
   const { review } = view;
   if (!review) return null;
@@ -241,26 +263,25 @@ export function SkillReviewCardView({
       <Notice
         actions={
           <Button onClick={() => setOpen(true)} size="sm" type="button">
-            {view.stale ? "Review the latest" : "Review skill"}
+            {view.stale
+              ? m.session_background_review_the_latest({}, { locale })
+              : m.session_background_review_skill({}, { locale })}
           </Button>
         }
         agent={agent}
-        body={
-          view.why ??
-          "I wrote down a procedure as a skill. Nothing in it runs until you approve it."
-        }
+        body={view.why ?? m.session_background_i_wrote_down_a_procedure_as_a_skill({}, { locale })}
         detail={
           <div className="flex min-w-0 flex-col gap-3">
             {view.stale ? (
               <Alert variant="warning">
                 <AlertDescription>
-                  This changed after you opened it. Read the latest version before deciding.
+                  {m.session_background_this_changed_after_you_opened_it_read_the({}, { locale })}
                 </AlertDescription>
               </Alert>
             ) : null}
             {review.lesson ? (
               <p className="text-small-body text-muted-foreground" data-testid="skill-review-cue">
-                When: {review.lesson.cue}
+                {m.session_background_when({}, { locale })} {review.lesson.cue}
               </p>
             ) : null}
             <RunsAutomatically items={view.automatic} />
@@ -269,8 +290,8 @@ export function SkillReviewCardView({
         state="needs-you"
         title={
           review.kind === "edit"
-            ? `Change to review: ${review.name}`
-            : `New skill to review: ${review.name}`
+            ? m.session_background_change_to_review_name({ name: review.name }, { locale })
+            : m.session_background_new_skill_to_review_name({ name: review.name }, { locale })
         }
         when={when}
       />

@@ -10,8 +10,12 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
+	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	automationpkg "github.com/compozy/compozy/internal/automation"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/heartbeat"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
@@ -21,13 +25,50 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-const successorSessionIDKey = "successor_session_id"
+const (
+	successorSessionIDKey = "successor_session_id"
+	// attachmentNotFoundCode separates an attachment that retention removed from a missing session.
+	attachmentNotFoundCode = "attachment_not_found"
+)
+
+func checkDiagnosticCode(err error) string {
+	for _, sentinel := range []error{
+		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode,
+		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
+		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidScheduleTime,
+		automationpkg.ErrInvalidExpiresAt,
+	} {
+		if errors.Is(err, sentinel) {
+			return sentinel.Error()
+		}
+	}
+	if invalid, ok := errors.AsType[*heartbeat.DiagnosticError](err); ok {
+		for _, diag := range invalid.Diagnostics {
+			if diag.Code == "invalid_active_days" {
+				return diag.Code
+			}
+		}
+	}
+	return ""
+}
 
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if enrichConversationRewindError(&payload, err) {
+		return payload
+	}
+	if code := checkDiagnosticCode(err); code != "" {
+		payload.Code = code
+		return payload
+	}
 	if code := session.MoveErrorCode(err); code != "" {
 		payload.Code = code
+		return payload
+	}
+	if rotated, ok := errors.AsType[*store.SessionSupersededError](err); ok {
+		payload.Code = "session_superseded"
+		payload.Details = map[string]string{currentMainSessionIDKey: rotated.CurrentMainSessionID}
 		return payload
 	}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
@@ -38,17 +79,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	if refusal := workAdmissionErrorPayload(err); refusal != nil {
 		return *refusal
 	}
-	if refusal, ok := errors.AsType[*session.RebindTimeoutError](err); ok && refusal != nil {
-		payload.Error = diagnosticspkg.RedactAndBound(refusal.Error(), 2048)
-		payload.Code, payload.Retryable = session.SessionRebindTimeoutCode, true
-		payload.ProviderError = refusal.ProviderError()
-		return payload
-	}
-	if refusal, ok := errors.AsType[*session.MCPReloadError](err); ok {
-		payload.Error = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(refusal.Error()))
-		payload.Code, payload.Retryable = session.MCPReloadFailedCode, true
-		payload.ClientMessageID = refusal.ClientMessageID
-		payload.ProviderError = diagnosticspkg.RedactAndBound(refusal.Cause.Error(), 2048)
+	if enrichPromptStartRefusal(&payload, err) {
 		return payload
 	}
 	enrichDefinitionError(&payload, err)
@@ -91,12 +122,19 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	enrichProviderEnabledError(&payload, err)
 	payload.Diagnostic = errorDiagnosticItem(message, err)
 	enrichSessionInputError(&payload, err)
+	enrichRequestTimeoutError(&payload, err)
 	return payload
 }
 
 func enrichSessionLifecycleError(payload *contract.ErrorPayload, err error) {
 	if errors.Is(err, session.ErrSessionArchiveRequiresStopped) {
 		payload.Code = "session_archive_requires_stopped"
+	}
+	if errors.Is(err, attachmentspkg.ErrNotFound) {
+		payload.Code = attachmentNotFoundCode
+	}
+	if errors.Is(err, session.ErrRuntimeSelectionWidensPermissions) {
+		payload.Code = "runtime_change_widens_permissions"
 	}
 	// Later and pin refusals are distinct sentinels, so at most one names a code.
 	if code := cmp.Or(sessionLaterErrorCode(err), sessionPinErrorCode(err)); code != "" {
@@ -150,13 +188,18 @@ func enrichWorkspaceBusyError(payload *contract.ErrorPayload, err error) {
 	}
 }
 
-func enrichOperationError(payload *contract.ErrorPayload, err error) {
-	if validation, ok := errors.AsType[compozyconfig.ValidationError](
-		err,
-	); ok &&
-		validation.Code == "shell_config_invalid" {
+func enrichShellConfigValidationError(payload *contract.ErrorPayload, err error) {
+	validation, ok := errors.AsType[compozyconfig.ValidationError](err)
+	if ok && validation.Code == "shell_config_invalid" {
 		payload.Code = validation.Code
 	}
+}
+
+func enrichOperationError(payload *contract.ErrorPayload, err error) {
+	if enrichAgentCommandError(payload, err) {
+		return
+	}
+	enrichShellConfigValidationError(payload, err)
 	switch queueCode := sessionQueueErrorCode(err); {
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
 		payload.Code = sessionNotFoundCode
@@ -198,6 +241,34 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	default:
 		payload.Code = cmp.Or(subagentActionErrorCode(err), payload.Code)
 	}
+}
+
+func enrichAgentCommandError(payload *contract.ErrorPayload, err error) bool {
+	switch {
+	case errors.Is(err, session.ErrInvalidCommand):
+		payload.Code = "invalid_command"
+	case errors.Is(err, session.ErrCommandNotAgentScoped):
+		payload.Code = "command_not_agent_scoped"
+	case errors.Is(err, session.ErrCommandUnavailable), errors.Is(err, commandpkg.ErrUnavailable):
+		payload.Code = "command_unavailable"
+		if unavailable, ok := errors.AsType[*session.CommandUnavailableError](err); ok &&
+			strings.TrimSpace(unavailable.Reason) != "" {
+			payload.Details = map[string]string{"unavailable_reason": unavailable.Reason}
+		}
+	case errors.Is(err, session.ErrCommandNotAdvertised):
+		payload.Code = "command_not_advertised"
+	case errors.Is(err, session.ErrCommandCatalogRevisionMismatch):
+		payload.Code = "catalog_revision_mismatch"
+	case errors.Is(err, session.ErrCommandRewritten):
+		payload.Code = "command_rewritten"
+	case errors.Is(err, session.ErrCommandAgentMismatch):
+		payload.Code = "command_agent_mismatch"
+	case errors.Is(err, session.ErrCommandIngressForbidden):
+		payload.Code = terminalTransportForbidden
+	default:
+		return false
+	}
+	return true
 }
 
 func sessionQueueErrorCode(err error) string {
@@ -318,7 +389,7 @@ func sessionMessageRateLimitDetails(err error) map[string]string {
 	}
 	return map[string]string{
 		"target_session_id":   limit.TargetSessionID,
-		"limit":               strconv.Itoa(limit.Limit),
+		limitKey:              strconv.Itoa(limit.Limit),
 		"window":              limit.Window.String(),
 		"retry_after_seconds": strconv.FormatInt(int64(limit.RetryAfter.Seconds()), 10),
 	}
@@ -358,6 +429,9 @@ func enrichDefinitionError(payload *contract.ErrorPayload, err error) {
 	}
 	if cause, ok := errors.AsType[*source.Error](err); ok {
 		payload.Code = string(cause.Code)
+	}
+	if _, ok := errors.AsType[*agentNotFoundError](err); ok {
+		payload.Code = deriveCodeAgentNotFound
 	}
 	for code, target := range map[string]error{
 		"session_superseded":         store.ErrSessionSuperseded,

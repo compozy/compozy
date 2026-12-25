@@ -47,6 +47,48 @@ func overviewTestPayload() contract.ObserveOverviewPayload {
 	}
 }
 
+func TestObserveLanguage(t *testing.T) {
+	t.Run("Should format times, costs and plural counts without changing the overview payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		overview := overviewTestPayload()
+		overview.System.HookRunsToday = 1
+		overview.System.HookFailuresToday = 1
+		overview.Usage.RetentionDays = 1
+		overview.Pulse.LongestSession.AgentName = "waiting"
+		text := renderObserveOverviewHuman(&overview)
+		for _, want := range []string{
+			"Resultados · últimos 14 dias", "1.400.000", "1,25 USD (estimado)", "limitada a 1 dia",
+			"ter. 14:00 · 42 eventos", "waiting · 2h 14m · 22/07/2026", "1 execução · 1 falha",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %q", want, text)
+			}
+		}
+		if overview.Pulse.LongestSession.Date != "2026-07-22" || overview.Usage.CostStatus != "estimated" {
+			t.Fatalf("modified overview = %+v", overview)
+		}
+		overview.Pulse = contract.OverviewPulsePayload{WindowDays: 1}
+		if got := renderObserveOverviewHuman(&overview); !strings.Contains(got, "nenhum evento no período") {
+			t.Fatalf("empty pulse = %q", got)
+		}
+	})
+	t.Run("Should keep permission decisions and ISO dates in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		item := contract.PermissionDailyRollupPayload{
+			Day:       "2026-04-03",
+			AgentName: "waiting",
+			Decision:  "deny",
+			Count:     1234,
+		}
+		if got := strings.Join(OutputHuman.permissionRollupRow(item), "|"); got != "03/04/2026|waiting|negar|1.234" {
+			t.Fatalf("human = %q", got)
+		}
+		if got := strings.Join(OutputToon.permissionRollupRow(item), "|"); got != "2026-04-03|waiting|deny|1234" {
+			t.Fatalf("TOON = %q", got)
+		}
+	})
+}
+
 func TestObserveOverviewCommand(t *testing.T) {
 	t.Parallel()
 

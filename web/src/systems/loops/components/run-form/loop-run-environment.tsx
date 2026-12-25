@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2 } from "@compozy/ui/icons";
 
 import { Field, FieldError, FieldLabel, Input, PillGroup } from "@compozy/ui";
@@ -30,9 +32,11 @@ export function LoopRunEnvironment({
   disabled = false,
   onChange,
 }: LoopRunEnvironmentProps) {
+  const locale = useLocale();
+
   const choice = value?.mode ?? INHERIT_ENVIRONMENT;
   const invalidWorktree = value?.mode === "worktree" && !value.worktree_ref?.trim();
-  const items = loopEnvironmentItems(gitBacked, disabled, choice);
+  const items = loopEnvironmentItems(gitBacked, disabled, choice, locale);
 
   function handleModeChange(next: LoopEnvironmentChoice) {
     onChange(environmentSpecForChoice(next, value));
@@ -40,13 +44,13 @@ export function LoopRunEnvironment({
 
   return (
     <LoopRailSection
-      gist={environmentGist(value)}
+      gist={environmentGist(value, locale)}
       icon={<FolderGit2 aria-hidden="true" className="size-3.5" />}
-      title="Environment"
+      title={m.loops_environment({}, { locale })}
     >
       <div className="px-4 py-3" data-mode={choice} data-slot="loop-run-environment">
         <PillGroup
-          aria-label="Run environment"
+          aria-label={m.loops_run_environment({}, { locale })}
           data-testid="loop-run-environment-mode"
           items={items}
           onChange={handleModeChange}
@@ -55,21 +59,25 @@ export function LoopRunEnvironment({
         />
         {value?.mode === "worktree" ? (
           <Field className="mt-3" data-invalid={invalidWorktree ? "" : undefined}>
-            <FieldLabel>Worktree</FieldLabel>
+            <FieldLabel>{m.loops_worktree({}, { locale })}</FieldLabel>
             <WorktreeRefSelect
-              ariaLabel="Run worktree"
+              ariaLabel={m.loops_run_worktree({}, { locale })}
               disabled={disabled}
               onChange={worktreeRef => onChange({ mode: "worktree", worktree_ref: worktreeRef })}
               testId="loop-run-environment-ref"
               value={value.worktree_ref ?? ""}
               worktrees={worktrees}
             />
-            {invalidWorktree ? <FieldError>Pick a ready worktree.</FieldError> : null}
+            {invalidWorktree ? (
+              <FieldError>{m.loops_pick_a_ready_worktree({}, { locale })}</FieldError>
+            ) : null}
           </Field>
         ) : null}
         {value?.mode === "directory" ? (
           <Field className="mt-3">
-            <FieldLabel htmlFor="loop-run-environment-directory">Directory</FieldLabel>
+            <FieldLabel htmlFor="loop-run-environment-directory">
+              {m.loops_directory({}, { locale })}
+            </FieldLabel>
             <Input
               disabled={disabled}
               id="loop-run-environment-directory"

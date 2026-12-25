@@ -24,7 +24,7 @@ func TestGlobalDBVaultSecretsCRUD(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00186_schema.sql"))
+		old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixThrough(t, "00001_baseline.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}

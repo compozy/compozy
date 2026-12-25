@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Check } from "@compozy/ui/icons";
 
 import {
@@ -41,18 +44,28 @@ export interface LoopExecutionResultProps {
   onCancelSave: () => void;
 }
 
-function resolveSaveProgress(bytesWritten: number, totalBytes: number | null) {
+function resolveSaveProgress(
+  bytesWritten: number,
+  totalBytes: number | null,
+  locale = getLocale()
+) {
   if (totalBytes && totalBytes > 0) {
     return {
       max: totalBytes,
       value: Math.min(bytesWritten, totalBytes),
-      label: `${formatExecutionBytes(bytesWritten)} of ${formatExecutionBytes(totalBytes)}`,
+      label: m.loops_value_of_value2(
+        {
+          value: formatExecutionBytes(bytesWritten, locale),
+          value2: formatExecutionBytes(totalBytes, locale),
+        },
+        { locale }
+      ),
     };
   }
   return {
     max: 100,
     value: 0,
-    label: formatExecutionBytes(bytesWritten),
+    label: formatExecutionBytes(bytesWritten, locale),
   };
 }
 
@@ -65,11 +78,15 @@ function SavingFooterBar({
   totalBytes: number | null;
   onCancelSave: () => void;
 }) {
-  const progress = resolveSaveProgress(bytesWritten, totalBytes);
+  const locale = useLocale();
+
+  const progress = resolveSaveProgress(bytesWritten, totalBytes, locale);
   return (
     <>
       <Progress className="min-w-0 flex-1" max={progress.max} tone="brand" value={progress.value}>
-        <ProgressLabel className="font-normal text-subtle">Saving to file</ProgressLabel>
+        <ProgressLabel className="font-normal text-subtle">
+          {m.loops_saving_to_file({}, { locale })}
+        </ProgressLabel>
         <ProgressValue>{() => progress.label}</ProgressValue>
       </Progress>
       <Button
@@ -80,7 +97,7 @@ function SavingFooterBar({
         type="button"
         variant="ghost"
       >
-        Cancel
+        {m.loops_cancel_2({}, { locale })}
       </Button>
     </>
   );
@@ -104,12 +121,23 @@ function IdleFooterBar({
   | "onLoadNextPage"
   | "onSaveToFile"
 >) {
+  const locale = useLocale();
+
   const rangeText = eof
-    ? formatExecutionBytes(totalBytes)
-    : `Showing ${formatExecutionBytes(shownBytes)} of ${formatExecutionBytes(totalBytes)}`;
+    ? formatExecutionBytes(totalBytes, locale)
+    : m.loops_showing_value_of_value2(
+        {
+          value: formatExecutionBytes(shownBytes, locale),
+          value2: formatExecutionBytes(totalBytes, locale),
+        },
+        { locale }
+      );
   const nextLabel = isLoadingNextPage
-    ? "Loading…"
-    : `Show the next ${formatExecutionBytes(RESULT_PAGE_BYTES)}`;
+    ? m.loops_loading({}, { locale })
+    : m.loops_show_the_next_value(
+        { value: formatExecutionBytes(RESULT_PAGE_BYTES, locale) },
+        { locale }
+      );
 
   return (
     <>
@@ -136,7 +164,7 @@ function IdleFooterBar({
           type="button"
           variant="outline"
         >
-          Save to file
+          {m.loops_save_to_file({}, { locale })}
         </Button>
       </span>
     </>
@@ -157,6 +185,8 @@ function ResultFooterBar(
     | "onCancelSave"
   >
 ) {
+  const locale = useLocale();
+
   const { saveState, fileName, onSaveToFile, onCancelSave } = props;
 
   if (saveState.status === "saving") {
@@ -177,10 +207,12 @@ function ResultFooterBar(
           data-testid="loop-execution-save-complete"
         >
           <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" />
-          <span className="truncate">Saved {saveState.fileName}</span>
+          <span className="truncate">
+            {m.loops_saved({}, { locale })} {saveState.fileName}
+          </span>
         </span>
         <span className="shrink-0 font-mono text-mono-id text-faint">
-          {formatExecutionBytes(saveState.bytesWritten)}
+          {formatExecutionBytes(saveState.bytesWritten, locale)}
         </span>
       </>
     );
@@ -188,8 +220,17 @@ function ResultFooterBar(
 
   if (saveState.status === "incomplete") {
     const message = saveState.partialSaved
-      ? `Saving stopped at ${formatExecutionBytes(saveState.bytesWritten)}, so ${saveState.fileName} isn't complete.`
-      : `Couldn't save ${saveState.fileName}: ${saveState.error}`;
+      ? m.loops_saving_stopped_at_value_so_filename_isnt_complete(
+          {
+            value: formatExecutionBytes(saveState.bytesWritten, locale),
+            fileName: saveState.fileName,
+          },
+          { locale }
+        )
+      : m.loops_couldnt_save_filename_error(
+          { fileName: saveState.fileName, error: saveState.error },
+          { locale }
+        );
     return (
       <>
         <span
@@ -207,7 +248,7 @@ function ResultFooterBar(
           type="button"
           variant="outline"
         >
-          Try again
+          {m.loops_try_again({}, { locale })}
         </Button>
       </>
     );
@@ -227,18 +268,20 @@ function ResultFooterBar(
 }
 
 function ResultContentView(props: LoopExecutionResultProps) {
+  const locale = useLocale();
+
   const { displayStatus, hasResult, isLoading, isError, totalBytes, text, eof, onRetry } = props;
 
   if (!hasResult) {
     return (
       <p className="text-small-body text-muted-foreground" data-testid="loop-execution-no-result">
-        {executionResultAbsentNote(displayStatus)}
+        {executionResultAbsentNote(displayStatus, locale)}
       </p>
     );
   }
   if (isLoading) {
     return (
-      <SkeletonRegion label="Loading result">
+      <SkeletonRegion label={m.loops_loading_result({}, { locale })}>
         <Skeleton className="h-48 w-full rounded-lg" />
       </SkeletonRegion>
     );
@@ -246,10 +289,10 @@ function ResultContentView(props: LoopExecutionResultProps) {
   if (isError) {
     return (
       <Alert data-testid="loop-execution-result-error" variant="neutral">
-        <AlertTitle>This result couldn&apos;t be read</AlertTitle>
+        <AlertTitle>{m.loops_this_result_couldnt_be_read({}, { locale })}</AlertTitle>
         <AlertDescription>
           <Button onClick={onRetry} size="sm" type="button" variant="outline">
-            Try again
+            {m.loops_try_again({}, { locale })}
           </Button>
         </AlertDescription>
       </Alert>
@@ -258,7 +301,7 @@ function ResultContentView(props: LoopExecutionResultProps) {
   if (totalBytes === 0 && text === "") {
     return (
       <p className="text-small-body text-muted-foreground" data-testid="loop-execution-no-result">
-        {executionResultAbsentNote(displayStatus)}
+        {executionResultAbsentNote(displayStatus, locale)}
       </p>
     );
   }
@@ -269,7 +312,7 @@ function ResultContentView(props: LoopExecutionResultProps) {
     <>
       <CodeBlock
         code={text}
-        copyLabel={eof ? undefined : "Copy what's shown"}
+        copyLabel={eof ? undefined : m.loops_copy_whats_shown({}, { locale })}
         data-testid="loop-execution-result-code"
         density="compact"
         language={language}
@@ -307,13 +350,15 @@ function shouldShowSizeHeader(props: LoopExecutionResultProps): boolean {
  * while more pages remain unread, and Save to file streams every page to disk.
  */
 export function LoopExecutionResult(props: LoopExecutionResultProps) {
+  const locale = useLocale();
+
   return (
     <section className="flex flex-col gap-2" data-testid="loop-execution-result-section">
       <div className="flex items-baseline justify-between gap-3">
-        <Eyebrow>Result</Eyebrow>
+        <Eyebrow>{m.loops_result({}, { locale })}</Eyebrow>
         {shouldShowSizeHeader(props) ? (
           <span className="font-mono text-mono-id text-faint">
-            {formatExecutionBytes(props.totalBytes)}
+            {formatExecutionBytes(props.totalBytes, locale)}
           </span>
         ) : null}
       </div>

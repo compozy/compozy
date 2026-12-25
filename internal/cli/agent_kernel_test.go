@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +59,21 @@ func TestMeCommandJSONReturnsValidatedIdentity(t *testing.T) {
 		}
 		if got.Self.SessionID != "sess-agent" || got.Self.AgentName != "coder" || got.Workspace.ID != "ws-1" {
 			t.Fatalf("compozy me payload = %#v, want caller session/workspace identity", got)
+		}
+	})
+}
+
+func TestNotificationLanguage(t *testing.T) {
+	t.Run("Should translate the delivery result and preserve the retry delay in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := agentNotifyBundle(AgentNotifyRecord{Outcome: "rate-limited", RetryAfterMS: 875})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "limite de notificações atingido") {
+			t.Fatalf("notification output = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "rate-limited") || !strings.Contains(toon, "875") {
+			t.Fatalf("notification TOON = %q, %v", toon, err)
 		}
 	})
 }
@@ -173,6 +190,42 @@ func TestMeContextCommandJSONKeepsStableSectionOrder(t *testing.T) {
 			"provenance",
 		})
 	})
+}
+
+func TestSpawnLanguage(t *testing.T) {
+	t.Run(
+		"Should localize wake policy, expiry and prompt status while preserving child identifiers",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			expiry := fixedTestNow.Add(time.Hour)
+			record := AgentSpawnRecord{
+				Session: SessionRecord{ID: "active", AgentName: "running"},
+				Lineage: contract.SessionLineagePayload{
+					NotifyCreator: true,
+					TTLExpiresAt:  &expiry,
+					SpawnRole:     "queued",
+				},
+				Prompt: &contract.SpawnPromptPayload{MessageID: "failed", Status: "accepted"},
+			}
+			bundle := agentSpawnBundle(&record)
+			text, err := bundle.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				"active", "running", "queued", "ao concluir (padrão)", "failed aceito", expiry.UTC().Format("02/01/2006"),
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in %q", want, text)
+				}
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "accepted") ||
+				!strings.Contains(toon, expiry.UTC().Format(time.RFC3339)) {
+				t.Fatalf("TOON spawn = %q, %v", toon, err)
+			}
+		},
+	)
 }
 
 func TestSpawnCommandMapsBoundedChildRequest(t *testing.T) {
@@ -377,6 +430,17 @@ func TestSpawnCommandMapsBoundedChildRequest(t *testing.T) {
 		}
 		if !strings.Contains(stdout, "feat/auth") || !strings.Contains(stdout, "spawn-prompt-sess-child") {
 			t.Fatalf("spawn output = %q, want worktree and first prompt rows", stdout)
+		}
+
+		brief := filepath.Join(t.TempDir(), "brief.md")
+		if err := os.WriteFile(brief, []byte("Implement auth.\n\nReport the branch.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = executeRootCommand(
+			t, deps, "spawn", "--agent", "general", "--ttl-seconds", "600", "--message-file", brief,
+		)
+		if err != nil || gotRequest.Prompt != "Implement auth.\n\nReport the branch." {
+			t.Fatalf("compozy spawn --message-file = %q, %v, want the text of the file", gotRequest.Prompt, err)
 		}
 
 		_, _, err = executeRootCommand(

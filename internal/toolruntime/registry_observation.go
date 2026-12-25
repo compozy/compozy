@@ -9,10 +9,14 @@ import (
 // SweepInterval bounds the lifetime of a verified subprocess identity.
 const SweepInterval = 15 * time.Second
 
+// FinishedRecordRetention bounds the history of finished processes. Only diagnostics read it.
+const FinishedRecordRetention = 7 * 24 * time.Hour
+
 // ProcessObservation is ephemeral PID evidence owned by registry reconciliation.
 type ProcessObservation struct {
 	Record     ProcessRecord
 	VerifiedAt time.Time
+	Detached   bool
 }
 
 // Observations returns evidence without renewing it. ACP agent processes are not tools.
@@ -37,7 +41,9 @@ func (r *Registry) observations(sessionID string, all bool) []ProcessObservation
 		}
 		record := active.record
 		record.Args = append([]string(nil), record.Args...)
-		result = append(result, ProcessObservation{Record: record, VerifiedAt: active.verifiedAt})
+		result = append(result, ProcessObservation{
+			Record: record, VerifiedAt: active.verifiedAt, Detached: active.detached,
+		})
 	}
 	return result
 }

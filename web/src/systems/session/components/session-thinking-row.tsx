@@ -1,5 +1,8 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { LoaderCircle } from "@compozy/ui/icons";
 
+import { SessionShimmerLabel } from "./session-shimmer-label";
 import { SessionSummaryDisclosure } from "./session-summary-disclosure";
 
 import { StateGlyph, TypingDots } from "@compozy/ui";
@@ -81,10 +84,13 @@ function QuietFor({
   enabled: boolean;
   fallback: string | null;
 }) {
+  const locale = useLocale();
+
   const now = useSecondClock(enabled);
   return (
     <span data-testid="session-working-quiet" className="shrink-0 whitespace-nowrap">
-      quiet for {enabled || fallback === null ? formatQuietDuration(now - quietSinceMs) : fallback}
+      {m.transcript_quiet_for({}, { locale })}{" "}
+      {enabled || fallback === null ? formatQuietDuration(now - quietSinceMs) : fallback}
     </span>
   );
 }
@@ -94,7 +100,11 @@ function Dots({ reducedMotion }: { reducedMotion: boolean }) {
   return <TypingDots className="session-working-dots gap-transcript-meta-gap [&>span]:bg-faint" />;
 }
 
-/** Keeps elapsed time and agent counts beside an inspectable activity summary. */
+/**
+ * Keeps elapsed time and agent counts beside an inspectable activity summary. The live region holds
+ * only the words of the state: the timers change each second, and a screen reader would read each
+ * change.
+ */
 function WorkingStatusLine({
   status,
   liveDataEnabled,
@@ -108,22 +118,32 @@ function WorkingStatusLine({
   reducedMotion: boolean;
   activityDetail?: string;
 }) {
-  const asOf = !liveDataEnabled && pausedAtMs !== null ? formatMessageTimestamp(pausedAtMs) : null;
+  const locale = useLocale();
+
+  const asOf =
+    !liveDataEnabled && pausedAtMs !== null ? formatMessageTimestamp(pausedAtMs, locale) : null;
+  const announced = [
+    m.transcript_working({}, { locale }),
+    status.quietSinceMs !== null ? m.transcript_quiet({}, { locale }) : null,
+    status.activity,
+    status.agentCount > 0 ? agentCountLabel(status.agentCount, locale) : null,
+  ].filter(Boolean);
   return (
     <div
-      role="status"
-      aria-label="Working"
       data-testid="session-working-row"
       data-status="working"
       data-agents={status.agentCount || undefined}
       className={ROW_CLASS}
     >
+      <span className="sr-only" role="status">
+        {announced.join(", ")}
+      </span>
       <Dots reducedMotion={reducedMotion || !liveDataEnabled} />
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1">
         <span className="shrink-0 whitespace-nowrap">
           {status.startedAtMs !== null ? (
             <>
-              Working for{" "}
+              {m.transcript_working_for({}, { locale })}{" "}
               <WorkingTimer
                 startedAtMs={status.startedAtMs}
                 enabled={liveDataEnabled}
@@ -131,7 +151,7 @@ function WorkingStatusLine({
               />
             </>
           ) : (
-            "Working…"
+            m.transcript_working_2({}, { locale })
           )}
         </span>
         {status.quietSinceMs !== null ? (
@@ -149,7 +169,7 @@ function WorkingStatusLine({
             <SessionStatusSeparator />
             <span data-testid="session-working-activity" className="min-w-0 max-w-sm">
               <SessionSummaryDisclosure
-                label="Activity details"
+                label={m.transcript_activity_details({}, { locale })}
                 summary={status.activity}
                 detail={activityDetail ?? status.activity}
                 className="max-w-full"
@@ -161,7 +181,7 @@ function WorkingStatusLine({
           <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <span data-testid="session-working-agents" className="shrink-0 whitespace-nowrap">
-              {agentCountLabel(status.agentCount)}
+              {agentCountLabel(status.agentCount, locale)}
             </span>
           </span>
         ) : null}
@@ -169,7 +189,7 @@ function WorkingStatusLine({
           <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <span data-testid="session-working-as-of" className="shrink-0 whitespace-nowrap">
-              as of {asOf}
+              {m.transcript_as_of({}, { locale })} {asOf}
             </span>
           </span>
         ) : null}
@@ -192,6 +212,8 @@ function SessionStatusLine({
   reducedMotion: boolean;
   activityDetail?: string;
 }) {
+  const locale = useLocale();
+
   switch (status.kind) {
     case "thinking": {
       // A paused window shows no cadence either: still text, the word carries the state.
@@ -199,15 +221,15 @@ function SessionStatusLine({
       return (
         <div
           role="status"
-          aria-label="Agent is responding"
+          aria-label={m.transcript_agent_is_responding({}, { locale })}
           data-testid="session-thinking-row"
           data-status="thinking"
           className={ROW_CLASS}
         >
           <Dots reducedMotion={still} />
-          <span className={cn("font-medium", still ? "text-subtle" : "session-shimmer")}>
-            Thinking…
-          </span>
+          <SessionShimmerLabel className="font-medium" still={still}>
+            {m.transcript_thinking({}, { locale })}
+          </SessionShimmerLabel>
         </div>
       );
     }
@@ -232,7 +254,9 @@ function SessionStatusLine({
         >
           <StateGlyph size="sm" state="stopped" />
           <span>
-            {status.byYou ? "Stopped by you after " : "Stopped after "}
+            {status.byYou
+              ? m.transcript_stopped_by_you_after({}, { locale })
+              : m.transcript_stopped_after({}, { locale })}
             <span className="font-medium">{status.duration}</span>
             {status.detail ? (
               <>
@@ -253,7 +277,8 @@ function SessionStatusLine({
         >
           <StateGlyph size="sm" state="failed" />
           <span>
-            Failed after <span className="font-medium">{status.duration}</span>
+            {m.transcript_failed_after({}, { locale })}{" "}
+            <span className="font-medium">{status.duration}</span>
             {status.cause ? (
               <>
                 <SessionStatusSeparator />
@@ -291,15 +316,20 @@ export function SessionThinkingRow({
   stopping = false,
   subagents,
 }: SessionThinkingRowProps) {
+  const locale = useLocale();
+
   const now = useSecondClock(false);
-  const status = deriveWorkingStatus({
-    session,
-    running,
-    thinking,
-    lastTurn,
-    nowMs: now,
-    subagents,
-  });
+  const status = deriveWorkingStatus(
+    {
+      session,
+      running,
+      thinking,
+      lastTurn,
+      nowMs: now,
+      subagents,
+    },
+    locale
+  );
   if (stopping) {
     return (
       <div role="status" data-testid="session-stopping-row" className={ROW_CLASS}>
@@ -307,7 +337,7 @@ export function SessionThinkingRow({
           aria-hidden="true"
           className={cn("size-3", !reducedMotion && liveDataEnabled && "animate-spin")}
         />
-        <span>Stopping…</span>
+        <span>{m.transcript_stopping({}, { locale })}</span>
       </div>
     );
   }
@@ -320,9 +350,9 @@ export function SessionThinkingRow({
         className={cn(ROW_CLASS, "text-faint")}
       >
         <span>
-          Completed
+          {m.transcript_completed({}, { locale })}
           <SessionStatusSeparator />
-          the stop arrived after the turn finished
+          {m.transcript_the_stop_arrived_after_the_turn_finished({}, { locale })}
         </span>
       </div>
     );

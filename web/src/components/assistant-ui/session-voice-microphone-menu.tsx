@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,8 +34,13 @@ export function MicrophoneMenu({
   status: ReactNode;
   microphone: MicrophoneMenuProps;
 }) {
+  const locale = useLocale();
+
   const { name, options, selectedId, onSelect } = microphone;
-  const label = name === "" ? "Microphone" : `Microphone: ${name}`;
+  const label =
+    name === ""
+      ? m.web_chat_microphone({}, { locale })
+      : m.web_chat_microphone_name({ name }, { locale });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -52,7 +59,7 @@ export function MicrophoneMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Microphone</DropdownMenuLabel>
+          <DropdownMenuLabel>{m.web_chat_microphone({}, { locale })}</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={selectedId} onValueChange={next => onSelect(String(next))}>
             {options.map(option => (
               <DropdownMenuRadioItem

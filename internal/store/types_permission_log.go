@@ -59,6 +59,8 @@ type PermissionRollupQuery struct {
 	Unattended  bool
 	Since       time.Time
 	Until       time.Time
+	// Location groups the decisions by its calendar days. A nil location is UTC.
+	Location *time.Location
 }
 
 // PermissionEntriesQuery reads the newest audit rows in the caller's reach.

@@ -3,6 +3,7 @@ package builtin
 import toolspkg "github.com/compozy/compozy/internal/tools"
 
 var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
+	toolspkg.ToolIDSessionCheckpointsRecover:          SingleResultMinimal,
 	toolspkg.ToolIDSessionToolGrantList:               SingleResultMinimal,
 	toolspkg.ToolIDSessionToolGrantRevoke:             SingleResultMinimal,
 	toolspkg.ToolIDSessionPanelList:                   SingleResultMinimal,
@@ -22,6 +23,10 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionEvents:                      SingleResultContent,
 	toolspkg.ToolIDSessionFolderCreate:                SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderDelete:                SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelCatalog:                SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelManage:                 SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelsGet:                   SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelsUpdate:                SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderList:                  SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderRename:                SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderReorder:               SingleResultMinimal,
@@ -35,6 +40,7 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionLink:                        SingleResultMinimal,
 	toolspkg.ToolIDSessionMove:                        SingleResultMinimal,
 	toolspkg.ToolIDSessionOutline:                     SingleResultContent,
+	toolspkg.ToolIDSessionTrace:                       SingleResultCallerBounded,
 	toolspkg.ToolIDSessionPendingInteractions:         SingleResultMinimal,
 	toolspkg.ToolIDSessionProcessesList:               SingleResultContent,
 	toolspkg.ToolIDSessionProcessesTerminate:          SingleResultMinimal,
@@ -42,7 +48,10 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionPromptCancel:                SingleResultMinimal,
 	toolspkg.ToolIDSessionReorder:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionSearch:                      SingleResultContent,
+	toolspkg.ToolIDSessionSearchAll:                   SingleResultContent,
 	toolspkg.ToolIDSessionSideOpen:                    SingleResultMinimal,
+	toolspkg.ToolIDSessionSidePromote:                 SingleResultContent,
+	toolspkg.ToolIDSessionSideDelete:                  SingleResultMinimal,
 	toolspkg.ToolIDSessionSideList:                    SingleResultContent,
 	toolspkg.ToolIDSessionStop:                        SingleResultMinimal,
 	toolspkg.ToolIDSessionUnlink:                      SingleResultMinimal,

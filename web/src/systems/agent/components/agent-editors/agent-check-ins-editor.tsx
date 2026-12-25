@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { useAgentHeartbeat } from "../../hooks/use-agent-heartbeat";
 import { useCheckInsEditor } from "../../hooks/use-check-ins-editor";
 import { useUnsavedGuard } from "../../hooks/use-unsaved-guard";
@@ -10,6 +12,8 @@ function LoadedEditor({
   payload,
   ...props
 }: AgentEditorProps & { payload: AgentHeartbeatPayload }) {
+  const locale = useLocale();
+
   const model = useCheckInsEditor(
     props.agent,
     props.workspace,
@@ -19,7 +23,7 @@ function LoadedEditor({
   );
   const guard = useUnsavedGuard({
     dirty: model.document.changes > 0,
-    entityName: "Heartbeat",
+    entityName: m.agent_editors_heartbeat({}, { locale }),
     onDiscard: model.document.discard,
     resourceKey: model.document.resourceKey,
     revision: model.document.revision,
@@ -38,12 +42,17 @@ function LoadedEditor({
 }
 
 export function AgentCheckInsEditor(props: AgentEditorProps) {
+  const locale = useLocale();
+
   const heartbeat = useAgentHeartbeat(props.agent.name, props.workspace);
   if (heartbeat.data) return <LoadedEditor {...props} payload={heartbeat.data} />;
   if (heartbeat.isError) {
     return (
-      <EditorLoadError onRetry={() => void heartbeat.refetch()} title="Couldn't load this page" />
+      <EditorLoadError
+        onRetry={() => void heartbeat.refetch()}
+        title={m.agent_editors_couldnt_load_this_page({}, { locale })}
+      />
     );
   }
-  return <EditorLoading label="Loading heartbeat" />;
+  return <EditorLoading label={m.agent_editors_loading_heartbeat({}, { locale })} />;
 }

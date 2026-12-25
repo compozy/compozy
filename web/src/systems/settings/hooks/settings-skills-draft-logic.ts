@@ -235,20 +235,22 @@ export const settingsSkillsDraftLogic = createStoreLogic({
     ) => {
       if (!context.draft || context.pending[event.kind] !== null) return;
       const attempt = context.nextAttempt + 1;
-      enqueue.effect(async ({ trigger }) => {
-        try {
-          const result = await event.execute();
-          trigger.saveSucceeded({
-            attempt,
-            baseline: event.baseline,
-            kind: event.kind,
-            label: event.label,
-            nextRevision: readResultRevision(result),
-            submittedRevision: event.submittedRevision,
-          });
-        } catch {
-          trigger.saveFailed({ attempt, kind: event.kind });
-        }
+      enqueue.effect(({ trigger }) => {
+        void (async () => {
+          try {
+            const result = await event.execute();
+            trigger.saveSucceeded({
+              attempt,
+              baseline: event.baseline,
+              kind: event.kind,
+              label: event.label,
+              nextRevision: readResultRevision(result),
+              submittedRevision: event.submittedRevision,
+            });
+          } catch {
+            trigger.saveFailed({ attempt, kind: event.kind });
+          }
+        })();
       });
       return {
         ...context,

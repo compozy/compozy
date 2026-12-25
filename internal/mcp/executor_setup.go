@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/mcp/securehttp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+// defaultCallTimeout bounds discovery and the preparation of a tool call. The call itself has its own limit.
 const defaultCallTimeout = 30 * time.Second
 
 // mcpTransportResponseBodySize caps one remote MCP transport response. Large
@@ -44,15 +46,21 @@ type CallExecutor struct {
 	dataDirCreator func(string) error
 	runtimeHealth  *RuntimeHealthRegistry
 	httpClient     *http.Client
+	// toolHTTPClient and publicToolHTTPClient carry tool calls, whose limit comes from the context.
+	toolHTTPClient       *http.Client
+	publicToolHTTPClient *http.Client
 	// secureClient serves OAuth requests with the default response cap.
-	secureClient   *securehttp.Client
-	authGeneration *mcpauth.MutationGeneration
-	redirectURI    string
-	timeout        time.Duration
-	toolListFloor  time.Duration
-	toolCache      mcpToolListCache
-	stdioPool      *StdioSessionPool
-	catalogHTTP    *mcpCatalogHTTP
+	secureClient              *securehttp.Client
+	authGeneration            *mcpauth.MutationGeneration
+	redirectURI               string
+	timeout                   time.Duration
+	toolCallTimeout           time.Duration
+	toolListFloor             time.Duration
+	initialCatalogPollBackoff time.Duration
+	toolCache                 mcpToolListCache
+	stdioPool                 *StdioSessionPool
+	remoteSessions            *RemoteSessionPool
+	catalogHTTP               *mcpCatalogHTTP
 }
 
 var _ toolspkg.MCPCallExecutor = (*CallExecutor)(nil)
@@ -134,11 +142,21 @@ func WithHTTPClient(client *http.Client) CallExecutorOption {
 	}
 }
 
-// WithTimeout configures the default bounded call timeout when a caller has no deadline.
+// WithTimeout bounds discovery and the preparation of a tool call.
 func WithTimeout(timeout time.Duration) CallExecutorOption {
 	return func(executor *CallExecutor) {
 		if timeout > 0 {
 			executor.timeout = timeout
+		}
+	}
+}
+
+// WithToolCallTimeout bounds one tool call after the request goes to the server. A server definition
+// with its own tool_timeout replaces this limit.
+func WithToolCallTimeout(timeout time.Duration) CallExecutorOption {
+	return func(executor *CallExecutor) {
+		if timeout > 0 {
+			executor.toolCallTimeout = timeout
 		}
 	}
 }
@@ -148,6 +166,15 @@ func withToolListFloor(interval time.Duration) CallExecutorOption {
 	return func(executor *CallExecutor) {
 		if interval > 0 {
 			executor.toolListFloor = interval
+		}
+	}
+}
+
+// WithInitialCatalogPollBackoff configures the initial failure retry delay for never-listed MCP servers.
+func WithInitialCatalogPollBackoff(delay time.Duration) CallExecutorOption {
+	return func(executor *CallExecutor) {
+		if delay > 0 {
+			executor.initialCatalogPollBackoff = delay
 		}
 	}
 }
@@ -165,6 +192,13 @@ func WithToolListNormalizationCapacity(capacity int) CallExecutorOption {
 func WithStdioSessionPool(pool *StdioSessionPool) CallExecutorOption {
 	return func(executor *CallExecutor) {
 		executor.stdioPool = pool
+	}
+}
+
+// WithRemoteSessionPool keeps the MCP session of a remote server between the tool calls of one CompozyOS session.
+func WithRemoteSessionPool(pool *RemoteSessionPool) CallExecutorOption {
+	return func(executor *CallExecutor) {
+		executor.remoteSessions = pool
 	}
 }
 
@@ -187,8 +221,10 @@ func NewMCPCallExecutor(
 		)
 	}
 	executor := &CallExecutor{
-		servers: servers,
-		timeout: defaultCallTimeout,
+		servers:                   servers,
+		timeout:                   defaultCallTimeout,
+		toolCallTimeout:           compozyconfig.DefaultMCPToolCallTimeout,
+		initialCatalogPollBackoff: defaultInitialCatalogPollFailureBackoff,
 		toolCache: mcpToolListCache{
 			normalizationCapacity: defaultToolNormalizationCacheCapacity,
 			entries:               make(map[string]mcpToolListCacheEntry),
@@ -215,6 +251,7 @@ func NewMCPCallExecutor(
 	if executor.timeout <= 0 {
 		executor.timeout = defaultCallTimeout
 	}
+	executor.prepareToolHTTPClients(executor.httpClient)
 	if executor.httpClient == nil {
 		executor.secureClient = securehttp.NewClient(
 			securehttp.WithAllowLoopback(true),

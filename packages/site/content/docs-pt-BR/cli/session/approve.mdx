@@ -1,0 +1,47 @@
+---
+title: "compozy session approve"
+description: "Aprovar ou rejeitar uma solicitação de permissão pendente da sessão"
+---
+
+## compozy session approve
+
+Aprovar ou rejeitar uma solicitação de permissão pendente da sessão
+
+```
+compozy session approve <id> [flags]
+```
+
+### Opções
+
+```
+      --decision string     Decisão: allow-once, allow-always, reject-once ou reject-always
+  -h, --help                ajuda para approve
+      --request-id string   ID da solicitação de permissão pendente
+      --turn-id string      ID do turno de permissão pendente
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session approve <id> -o json
+```

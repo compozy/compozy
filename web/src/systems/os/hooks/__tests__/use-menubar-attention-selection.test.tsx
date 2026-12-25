@@ -4,11 +4,15 @@
 // destination never changes. With a project focused, a foreign item focuses its destination first
 // and opens only once that partition's window manager is live. A retired safety-hook row opens
 // Settings → Hooks. A session or operator-notice row jumps through the shared attention jump
-// asking to reuse a Session window (#1927). An ended MCP sign-in opens Settings › MCP servers on
-// its exact server: name, owner and credential scope (#2141).
+// asking to reuse a Session window (#1927). Only a notice about the browser logins opens
+// Settings → Browser. An ended MCP sign-in opens Settings › MCP servers on
+// its exact server: name, owner and credential scope (#2141). A terminal row of a session jumps to
+// that session and asks for the card of its request; without a session it opens its terminal.
 // Owning layer: OS navigation hook. No prior suite owned bell row selection.
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { sessionTerminalInputFocusStore } from "@/systems/session/lib/session-terminal-input-focus";
 
 import type { OsAttentionRow } from "../../lib/attention-model";
 
@@ -226,6 +230,39 @@ describe("useMenubarAttentionSelection", () => {
     expect(jumpToSession).not.toHaveBeenCalled();
   });
 
+  it("Should jump to the session of a terminal request and ask for its card", () => {
+    const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
+
+    act(() =>
+      result.current({
+        kind: "terminal-input",
+        id: "req-1",
+        notificationId: "terminal-input:1",
+        sessionId: "sess-atlas",
+        title: "Atlas migration",
+        agentName: "claude",
+        terminalId: "term-1",
+        workspaceId: "ws-beta",
+        workspaceLabel: "Beta",
+        reason: "Password requested: [sudo] password for pedro:",
+        requestedAt: "2026-11-18T11:30:00Z",
+        redacted: true,
+        stale: false,
+      })
+    );
+
+    expect(jumpToSession).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "sess-atlas",
+      workspaceId: "ws-beta",
+      reuseSessionWindow: true,
+    });
+    expect(sessionTerminalInputFocusStore.getSnapshot().context.request).toMatchObject({
+      sessionId: "sess-atlas",
+      requestId: "req-1",
+    });
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
   it("Should open a terminal input request in place bound to its terminal's scope", () => {
     const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
 
@@ -368,5 +405,52 @@ describe("useMenubarAttentionSelection (Loop rows)", () => {
       workspaceId: "ws-beta",
       reuseSessionWindow: true,
     });
+  });
+
+  it("Should open Settings → Browser for a notice about the browser logins", () => {
+    const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
+
+    act(() =>
+      result.current({
+        kind: "operator-notice",
+        id: "notice-2",
+        sessionId: "",
+        resource: "browser_logins",
+        title: "Browser logins imported",
+        workspaceId: "",
+        workspaceLabel: "User",
+        reason: "Agents can use these accounts.",
+        occurredAt: "2026-12-23T12:00:00Z",
+        stale: false,
+      })
+    );
+
+    expect(jumpToSession).not.toHaveBeenCalled();
+    expect(userOpen).toHaveBeenCalledExactlyOnceWith({
+      app: "settings",
+      route: { pathname: "/settings/browser", search: {} },
+    });
+  });
+
+  it("Should not open Settings for another notice without a session", () => {
+    const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
+
+    act(() =>
+      result.current({
+        kind: "operator-notice",
+        id: "notice-3",
+        sessionId: "",
+        resource: "agent_instance",
+        title: "Daily budget almost used",
+        workspaceId: "",
+        workspaceLabel: "User",
+        reason: "The agent used 80% of its budget.",
+        occurredAt: "2026-12-23T12:00:00Z",
+        stale: false,
+      })
+    );
+
+    expect(userOpen).not.toHaveBeenCalled();
+    expect(jumpToSession).toHaveBeenCalledOnce();
   });
 });

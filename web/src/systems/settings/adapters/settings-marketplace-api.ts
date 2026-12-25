@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
   apiRequestFailed,
@@ -17,11 +19,19 @@ export async function getSettingsMarketplace(
   const { data, error, response } = await apiClient.GET("/api/settings/marketplace", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to load marketplace settings", response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_marketplace_settings({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load marketplace settings");
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_marketplace_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function updateSettingsMarketplace(
@@ -33,7 +43,15 @@ export async function updateSettingsMarketplace(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw settingsApiErrorFromResponse("Failed to update marketplace settings", response, error);
+    throw settingsApiErrorFromResponse(
+      m.settings_forms_failed_to_update_marketplace_settings({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to update marketplace settings");
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_update_marketplace_settings({}, { locale: getLocale() })
+  );
 }

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { editorEdgeId, type EditorEdge, type EditorNode, type RawLoopNode } from "./codec";
 import { readRoutes } from "./loop-node-route-fields";
 
@@ -118,26 +120,37 @@ export interface RouteEdgeDisplay {
   routeLabel: string;
 }
 
-export function routeCardRows(node: EditorNode): { handle: string; label: string; to: string }[] {
+export function routeCardRows(
+  node: EditorNode,
+  locale = getLocale()
+): { handle: string; label: string; to: string }[] {
   if (node.data.kind !== "route") return [];
   const routes = readRoutes(node.data.raw);
   const rows = routes.map((route, index) => ({
     handle: routeHandleId(index),
-    label: route.when || "(no condition)",
+    label: route.when || m.loops_no_condition({}, { locale }),
     to: route.to,
   }));
   const fallback = typeof node.data.raw.default === "string" ? node.data.raw.default : "";
-  rows.push({ handle: ROUTE_DEFAULT_HANDLE_ID, label: "default", to: fallback });
+  rows.push({
+    handle: ROUTE_DEFAULT_HANDLE_ID,
+    label: m.loops_default({}, { locale }),
+    to: fallback,
+  });
   return rows;
 }
 
-function routeDisplayFor(node: EditorNode, target: string): RouteEdgeDisplay | null {
+function routeDisplayFor(
+  node: EditorNode,
+  target: string,
+  locale = getLocale()
+): RouteEdgeDisplay | null {
   const routes = readRoutes(node.data.raw);
   const index = routes.findIndex(route => route.to === target);
   if (index >= 0) {
     return {
       sourceHandle: routeHandleId(index),
-      routeLabel: routes[index]?.when || "(no condition)",
+      routeLabel: routes[index]?.when || m.loops_no_condition({}, { locale }),
     };
   }
   const fallback = typeof node.data.raw.default === "string" ? node.data.raw.default : "";
@@ -155,7 +168,8 @@ export interface DisplayEdgeOptions {
 export function buildDisplayEdges(
   edges: readonly EditorEdge[],
   nodes: readonly EditorNode[],
-  { readOnly, onDelete }: DisplayEdgeOptions
+  { readOnly, onDelete }: DisplayEdgeOptions,
+  locale = getLocale()
 ): EditorEdge[] {
   const routeNodes = new Map<string, EditorNode>();
   for (const node of nodes) {
@@ -163,7 +177,7 @@ export function buildDisplayEdges(
   }
   return edges.map(edge => {
     const source = routeNodes.get(edge.source);
-    const display = source ? routeDisplayFor(source, edge.target) : null;
+    const display = source ? routeDisplayFor(source, edge.target, locale) : null;
     return {
       ...edge,
       type: LOOP_EDITOR_EDGE_TYPE,

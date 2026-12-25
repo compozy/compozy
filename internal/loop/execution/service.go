@@ -60,14 +60,6 @@ func WithReader(reader Reader) Option {
 	return func(service *Service) { service.reader = reader }
 }
 
-func WithTerminalCommandStore(store TerminalCommandStore) Option {
-	return func(service *Service) { service.terminalCommands = store }
-}
-
-func WithLoopRunLivenessReader(reader LoopRunLivenessReader) Option {
-	return func(service *Service) { service.liveness = reader }
-}
-
 func WithSessionStopper(stopper SessionStopper) Option {
 	return func(service *Service) { service.sessionStopper = stopper }
 }

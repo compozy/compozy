@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -82,7 +81,7 @@ func newSkillExposureCommand(deps commandDeps, expose bool) *cobra.Command {
 				return err
 			}
 			if !scope.useDaemon {
-				return errors.New("cli: skill exposure requires the running daemon")
+				return cliErrorf("cli: skill exposure requires the running daemon")
 			}
 			client, err := skillExposureClientFromDeps(deps)
 			if err != nil {
@@ -107,7 +106,7 @@ func skillExposureClientFromDeps(deps commandDeps) (skillExposureClient, error) 
 	}
 	exposureClient, ok := client.(skillExposureClient)
 	if !ok {
-		return nil, errors.New("cli: skill exposure client is unavailable")
+		return nil, cliErrorf("cli: skill exposure client is unavailable")
 	}
 	return exposureClient, nil
 }
@@ -158,7 +157,7 @@ func parseSkillExposureTargets(value string) ([]string, error) {
 	for _, part := range parts {
 		target := strings.TrimSpace(part)
 		if target == "" {
-			return nil, errors.New("skill exposure target is required")
+			return nil, cliErrorf("skill exposure target is required")
 		}
 		targets = append(targets, target)
 	}

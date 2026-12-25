@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import type { SetStateAction } from "react";
 
 import {
@@ -20,6 +22,8 @@ import {
 type ObservabilityConfig = SettingsObservabilitySection["config"];
 
 export function useSettingsObservabilityPage() {
+  const locale = useLocale();
+
   const query = useSettingsObservability();
   const mutation = useUpdateSettingsObservability();
   const page = useSettingsPage({ currentSlug: "observability" });
@@ -57,8 +61,8 @@ export function useSettingsObservabilityPage() {
           submittedDraft,
           result.revision,
           result.restart_required
-            ? "Saved · restart required to apply"
-            : "Saved · applied immediately"
+            ? m.settings_forms_saved_restart_required_to_apply({}, { locale })
+            : m.settings_forms_saved_applied_immediately({}, { locale })
         );
       },
     });

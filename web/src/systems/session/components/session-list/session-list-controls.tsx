@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
@@ -10,6 +12,7 @@ import { SessionListSelectionBar } from "./session-list-selection-bar";
 import { useSessionListViewFilter } from "../../hooks/use-session-list-view-filter";
 import { SessionListFilterButton } from "./session-list-filter";
 import { SessionListToolbar } from "./session-list-toolbar";
+import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
 
 /** The list's toolbar, or the selection bar while a bulk selection is open. */
 export function SessionListControls({
@@ -21,6 +24,7 @@ export function SessionListControls({
   computerLayout,
   laterCount,
   pinnedCount,
+  alwaysOnAgents,
   archiveStoppedDisabled = false,
   archiveStoppedSource,
   disableAlwaysOnCreate = false,
@@ -34,6 +38,7 @@ export function SessionListControls({
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   laterCount?: number;
   pinnedCount?: number;
+  alwaysOnAgents?: AlwaysOnScopeSignal;
   archiveStoppedDisabled?: boolean;
   archiveStoppedSource?: ComputerSessionsSource | null;
   disableAlwaysOnCreate?: boolean;
@@ -44,6 +49,18 @@ export function SessionListControls({
     disabled: archiveStoppedDisabled,
     source: archiveStoppedSource,
   });
+  const labelOptions =
+    view.labelView && view.setLabelView && view.labelSources && !view.labelSources.allUnsupported
+      ? {
+          facets: view.labelSources.facets,
+          sortGroup: view.labelView.sortGroup,
+          onSortGroupChange: (sortGroup: typeof view.labelView.sortGroup) =>
+            view.setLabelView!({ ...view.labelView!, sortGroup }),
+          groupByGroup: view.labelView.groupBy,
+          onGroupByGroupChange: (groupBy: typeof view.labelView.groupBy) =>
+            view.setLabelView!({ ...view.labelView!, groupBy }),
+        }
+      : undefined;
   return bulk.active ? (
     <SessionListSelectionBar {...bulk.bar} testIdPrefix={testIdPrefix} />
   ) : (
@@ -52,9 +69,11 @@ export function SessionListControls({
         shelf={view.shelf}
         laterCount={laterCount ?? view.laterCount}
         pinnedCount={pinnedCount}
+        alwaysOnAgents={alwaysOnAgents}
         sort={view.sort}
         groupBy={view.groupBy}
         groupByOptions={view.groupByOptions}
+        labelOptions={labelOptions}
         onShelfChange={view.setShelf}
         onSortChange={view.setSort}
         onGroupByChange={view.setGroupBy}
@@ -67,6 +86,11 @@ export function SessionListControls({
         onNewFolder={onNewFolder}
         newFolderUnavailable={newFolderUnavailable}
         computerLayout={computerLayout}
+        alwaysOn={
+          view.alwaysOn && view.setAlwaysOn
+            ? { value: view.alwaysOn, onValueChange: view.setAlwaysOn }
+            : undefined
+        }
         createMenu={
           <AlwaysOnCreateMenu
             newFolderUnavailable={newFolderUnavailable}
@@ -102,6 +126,8 @@ export function SessionListCatalogNavigation({
     "paging" | "hasMore" | "loadMore" | "failed" | "sessions" | "retry"
   >;
 }) {
+  const locale = useLocale();
+
   const showRetry = catalog.failed && catalog.sessions.length > 0;
   if (!catalog.paging && !catalog.hasMore && !showRetry) return null;
   return (
@@ -118,19 +144,19 @@ export function SessionListCatalogNavigation({
               if (!catalog.paging) catalog.loadMore();
             }}
           >
-            Load more
+            {m.session_sidebar_load_more({}, { locale })}
           </Button>
         ) : null}
         {catalog.paging ? (
           <span role="status" className="text-micro text-subtle">
-            Loading sessions…
+            {m.session_sidebar_loading_sessions_2({}, { locale })}
           </span>
         ) : null}
       </div>
       {/* An empty failed list already states the failure with its one Retry above. */}
       {showRetry ? (
         <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
-          Retry loading sessions
+          {m.session_sidebar_retry_loading_sessions({}, { locale })}
         </Button>
       ) : null}
     </div>

@@ -7,6 +7,7 @@ import (
 
 	"strings"
 
+	modelpkg "github.com/compozy/compozy/internal/automation/model"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	storepkg "github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -227,21 +228,37 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 	}
 
 	job := Job{
-		ID:          configJobID(raw.Scope, workspaceID, raw.Name),
-		ProfileID:   storepkg.DefaultProfileID,
-		Scope:       raw.Scope,
-		Name:        strings.TrimSpace(raw.Name),
-		AgentName:   strings.TrimSpace(raw.AgentName),
-		WorkspaceID: workspaceID,
-		Prompt:      strings.TrimSpace(raw.Prompt),
-		Schedule:    new(raw.Schedule),
-		Task:        cloneJobTaskConfig(raw.Task),
-		TargetKind:  raw.TargetKind,
-		LoopTarget:  cloneLoopTarget(raw.LoopTarget),
-		Enabled:     raw.Enabled,
-		Retry:       retry,
-		FireLimit:   fireLimit,
-		Source:      JobSourceConfig,
+		TargetInstanceScope: strings.TrimSpace(
+			raw.TargetInstanceScope,
+		),
+		DeliveryMode:       raw.DeliveryMode,
+		RequiredReads:      raw.RequiredReads,
+		RespectQuietWindow: raw.RespectQuietWindow,
+		ID:                 configJobID(raw.Scope, workspaceID, raw.Name),
+		ProfileID:          storepkg.DefaultProfileID,
+		Scope:              raw.Scope,
+		Name:               strings.TrimSpace(raw.Name),
+		AgentName:          strings.TrimSpace(raw.AgentName),
+		WorkspaceID:        workspaceID,
+		Prompt:             strings.TrimSpace(raw.Prompt),
+		Schedule:           new(raw.Schedule),
+		Task:               cloneJobTaskConfig(raw.Task),
+		TargetKind:         raw.TargetKind,
+		LoopTarget:         cloneLoopTarget(raw.LoopTarget),
+		Enabled:            raw.Enabled,
+		Retry:              retry,
+		FireLimit:          fireLimit,
+		FailureLimit:       raw.FailureLimit,
+		Source:             JobSourceConfig,
+	}
+	if raw.Scope == AutomationScopeWorkspace && job.TargetInstanceScope == strings.TrimSpace(raw.Workspace) {
+		job.TargetInstanceScope = workspaceID
+	}
+	if raw.ExpiresAt != "" {
+		job.ExpiresAt, err = modelpkg.ParseJobExpiry(raw.ExpiresAt)
+		if err != nil {
+			return Job{}, err
+		}
 	}
 	if job.IsRetiredTaskTarget() {
 		job.MarkRetiredTaskTarget("config:" + job.Name)
@@ -333,22 +350,18 @@ func (m *Manager) resolveConfigWorkspace(
 	}
 	resolved, err := m.workspaceResolver.Resolve(ctx, ref)
 	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
-		if registry, ok := m.workspaceResolver.(interface {
-			Get(context.Context, string) (workspacepkg.Workspace, error)
-		}); ok {
-			registered, lookupErr := registry.Get(ctx, ref)
-			if lookupErr != nil {
-				return "", lookupErr
-			}
-			m.logger.Warn(
-				"automation.config.workspace_unavailable",
-				"workspace_id",
-				registered.ID,
-				"code",
-				"workspace_root_missing",
-			)
-			return registered.ID, nil
+		registeredID, lookupErr := m.missingRootWorkspaceID(ctx, ref, err)
+		if lookupErr != nil {
+			return "", lookupErr
 		}
+		m.logger.Warn(
+			"automation.config.workspace_unavailable",
+			"workspace_id",
+			registeredID,
+			"code",
+			"workspace_root_missing",
+		)
+		return registeredID, nil
 	}
 	if err != nil {
 		return "", err
@@ -357,6 +370,22 @@ func (m *Manager) resolveConfigWorkspace(
 		return "", errors.New("automation: resolved workspace id is required")
 	}
 	return strings.TrimSpace(resolved.ID), nil
+}
+
+// missingRootWorkspaceID reads the registration of a workspace whose folder is missing. A resolver without a
+// registry keeps the cause.
+func (m *Manager) missingRootWorkspaceID(ctx context.Context, ref string, cause error) (string, error) {
+	registry, ok := m.workspaceResolver.(interface {
+		Get(context.Context, string) (workspacepkg.Workspace, error)
+	})
+	if !ok {
+		return "", cause
+	}
+	registered, err := registry.Get(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return registered.ID, nil
 }
 
 func (m *Manager) persistJobOverlay(ctx context.Context, definition Job, enabled bool) error {

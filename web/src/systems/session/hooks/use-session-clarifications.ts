@@ -1,10 +1,16 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type MutationFilters,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
-import { answerSessionClarification } from "../adapters/session-clarification-api";
-import { sessionClarificationsOptions } from "../lib/query-options";
-import { sessionKeys } from "../lib/query-keys";
-import type { AnswerClarificationBody, AnswerClarificationResult } from "../types";
+import { answerSessionClarification } from "@/systems/session/adapters/session-clarification-api";
+import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
+import type { AnswerClarificationBody, AnswerClarificationResult } from "@/systems/session/types";
 
 /** Read the live pending clarification projection for one session. */
 export function useSessionClarifications(
@@ -28,6 +34,47 @@ export interface AnswerClarificationVariables {
   body: AnswerClarificationBody;
 }
 
+function submissionFilters(mutationKey: readonly unknown[], requestId: string): MutationFilters {
+  return {
+    mutationKey,
+    exact: true,
+    predicate: ({ state }) =>
+      (state.variables as AnswerClarificationVariables | undefined)?.requestId === requestId,
+  };
+}
+
+/** Read the cache at send time, before disabled controls have necessarily rendered. */
+export function useClarificationSendGuard(workspaceId: string, id: string) {
+  const queryClient = useQueryClient();
+  const key = sessionKeys.forComputer(useCurrentComputerId()).clarifications(workspaceId, id);
+  return (requestId: string) => queryClient.isMutating(submissionFilters(key, requestId)) > 0;
+}
+
+/** The dock and panel can mount independently during the same send or retry. */
+export function useClarificationSubmission(workspaceId: string, id: string, requestId: string) {
+  const key = sessionKeys.forComputer(useCurrentComputerId()).clarifications(workspaceId, id);
+  const submissions = useMutationState({
+    filters: submissionFilters(key, requestId),
+    select: ({ state }) => {
+      const variables = state.variables as AnswerClarificationVariables | undefined;
+      return {
+        kind: variables?.body.cancel ? ("cancel" as const) : ("answer" as const),
+        pending: state.status === "pending",
+        error: state.error,
+      };
+    },
+  });
+  // A completed request cannot unlock an older in-flight write. Once all writes finish, a
+  // successful retry supersedes earlier failures, and a failed retry owns the error message.
+  const active = submissions.find(submission => submission.pending);
+  const latest = active ?? submissions.at(-1);
+  return {
+    pending: Boolean(active),
+    kind: latest?.kind ?? null,
+    error: latest?.error,
+  };
+}
+
 /**
  * Resolve one live clarification and reconcile the exact owner keys. Invalidation runs in
  * `onSettled` so the pending list and its durable transcript receipt re-read on both success and
@@ -38,6 +85,7 @@ export function useAnswerSessionClarification(workspaceId: string, id: string) {
   const computerId = useCurrentComputerId();
   const keys = sessionKeys.forComputer(computerId);
   return useMutation<AnswerClarificationResult, Error, AnswerClarificationVariables>({
+    mutationKey: keys.clarifications(workspaceId, id),
     mutationFn: ({ requestId, body }) =>
       answerSessionClarification(workspaceId, id, requestId, body, undefined, computerId),
     onSettled: () => {

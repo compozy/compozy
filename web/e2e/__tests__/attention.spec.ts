@@ -5,7 +5,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { sessionWindow, setGlobalScope } from "../fixtures/os-navigation";
 import {
@@ -19,9 +19,10 @@ import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixture
 /**
  * Browser journeys for the attention program (E2E-009..E2E-015).
  *
- * Runtime truth comes from isolated acpmock sessions. Transport overrides are
- * limited to presentation boundaries that cannot be produced by an acpmock
- * turn: an unavailable notification ledger and an agent that reports an unknown badge.
+ * Runtime truth comes from isolated acpmock sessions. Disconnected notification
+ * ledger handling, failing-workspace group isolation, and unreported-badge
+ * fallback are owned by the Vitest suites (`attention-bell.test.tsx`,
+ * `use-os-attention.test.tsx`, `sessions-modal.test.tsx`).
  * E2E-020 (system notifications) belongs to the desktop lane.
  */
 
@@ -61,16 +62,6 @@ interface SessionPayload {
 
 interface SessionEnvelope {
   session: SessionPayload;
-}
-
-interface SessionsEnvelope {
-  sessions: SessionPayload[];
-  page: {
-    has_more: boolean;
-    limit: number;
-    next_cursor?: string | null;
-    total: number;
-  };
 }
 
 test.use({
@@ -282,26 +273,6 @@ test.describe("E2E-009 attention bell", () => {
       );
     });
   });
-
-  test("Should state that a disconnected source is frozen and uncounted", async ({
-    appPage: page,
-  }) => {
-    // The bell reads the notification ledger, independently of the session catalog stream.
-    await page.route(/\/api\/notifications\/attention(?:\?.*)?$/, route => route.abort());
-    await Promise.all([
-      page.waitForEvent(
-        "requestfailed",
-        request => new URL(request.url()).pathname === "/api/notifications/attention"
-      ),
-      page.reload(),
-    ]);
-    await completeOnboardingIfPrompted(page);
-
-    await page.locator(bell.trigger).click();
-    await expect(page.getByTestId(bell.disconnected)).toContainText(
-      "Some notifications can't update right now."
-    );
-  });
 });
 
 test.describe("E2E-010 needs-you toasts", () => {
@@ -337,8 +308,8 @@ test.describe("E2E-010 needs-you toasts", () => {
   });
 });
 
-test.describe("E2E-011 coalesced completions", () => {
-  test("Should group near-simultaneous completions into one toast opening the bell", async ({
+test.describe("E2E-011 silent completions in the bell", () => {
+  test("Should record near-simultaneous completions in the bell without popping up toasts", async ({
     appPage: page,
     runtime,
   }) => {
@@ -355,15 +326,19 @@ test.describe("E2E-011 coalesced completions", () => {
       waitForBadge(runtime, second.id, "done"),
     ]);
 
-    const grouped = page.getByTestId("os-attention-toast-finished").first();
-    await expect(grouped).toContainText("2 sessions finished");
-    await grouped.getByRole("button", { name: "Review finished" }).click();
+    await page.waitForTimeout(1_500);
+    await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-agent")).toHaveCount(0);
+    await page.locator(bell.trigger).click();
     await expect(page.getByTestId(bell.finished)).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${first.id}`)).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${second.id}`)).toBeVisible();
   });
 });
 
 test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
-  test("Should hold the finished toast while a child works, then fire it once", async ({
+  test("Should keep the parent waiting while a child works, then settle quietly in the bell", async ({
     appPage: page,
     runtime,
   }) => {
@@ -394,20 +369,22 @@ test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
     await expect(row.locator("..")).toContainText("Waiting on sessions");
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
-    // A whole coalescing window passes without a finished delivery.
-    await page.waitForTimeout(6_000);
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
 
-    // The last child stops: the coordinator becomes done by itself and announces it once.
+    // The last child stops: the coordinator becomes done silently in the bell without a toast.
     const stopped = await fetch(
       runtime.url(sessionAPIPath(workspace.id, created.session.id, "/stop")),
       { method: "POST" }
     );
     expect(stopped.ok).toBe(true);
     await waitForBadge(runtime, coordinator.id, "done");
-    const toast = page.getByTestId("os-attention-toast-finished");
-    await expect(toast).toHaveCount(1);
-    await expect(toast).toContainText("Finished while you were away");
+    await page.waitForTimeout(1_500);
+    await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-agent")).toHaveCount(0);
+    await page.locator(bell.trigger).click();
+    await expect(page.getByTestId(`os-attention-session-${coordinator.id}`)).toBeVisible();
   });
 });
 
@@ -507,30 +484,6 @@ test.describe("E2E-014 All workspaces breadth", () => {
     // Narrow again so the persisted breadth returns to its default for the suites that follow.
     await setGlobalScope(page, false);
   });
-
-  test("Should isolate a failing workspace instead of blanking the list", async ({
-    appPage: page,
-    runtime,
-  }) => {
-    const healthy = await createWorkspace(runtime, "attention-healthy");
-    const project = await createWorkspace(runtime, "attention-unreachable");
-    const healthySession = await createSession(runtime, healthy, attentionAgent);
-    await createSession(runtime, project, attentionAgent);
-    await reloadShell(page);
-    await failWorkspaceSessionCatalog(page, project.id);
-
-    await setGlobalScope(page, true);
-    const modal = await openSessionsModal(page);
-    await groupSessionsByProject(page, modal);
-    await expect(
-      modal.getByTestId(`os-sessions-modal-group-project:${project.id}-retry`)
-    ).toBeVisible();
-    await expect(modal.getByText("Couldn’t load sessions")).toBeVisible();
-    await expect(modal.getByTestId(`os-sessions-modal-session-${healthySession.id}`)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(modal).toBeHidden();
-    await setGlobalScope(page, false);
-  });
 });
 
 test.describe("E2E-015 sidebar badges and sort", () => {
@@ -556,25 +509,6 @@ test.describe("E2E-015 sidebar badges and sort", () => {
     await expect(first).toHaveAttribute("data-status", "failed");
     await expect(first).toHaveAttribute("data-testid", `os-sessions-modal-session-${failed.id}`);
     await expect(modal.getByTestId(`os-sessions-modal-session-${done.id}`)).toBeVisible();
-  });
-
-  test("Should render an unreporting session honestly as unknown", async ({
-    appPage: page,
-    runtime,
-  }) => {
-    const workspace = await globalWorkspace(runtime);
-    const session = await createSession(runtime, workspace, attentionAgent);
-    await overrideSessionBadge(page, workspace.id, session.id, "provider-state-unreported");
-    try {
-      await reloadShell(page);
-
-      const modal = await openSessionsModal(page);
-      const row = modal.getByTestId(`os-sessions-modal-session-${session.id}`);
-      await expect(row.getByRole("img")).toHaveAttribute("aria-label", "Session badge: unknown");
-      await expect(row.getByRole("img")).toHaveAttribute("data-badge", "unknown");
-    } finally {
-      await page.unrouteAll({ behavior: "ignoreErrors" });
-    }
   });
 });
 
@@ -692,62 +626,6 @@ async function groupSessionsByProject(page: Page, modal: Locator): Promise<void>
   await modal.getByTestId("os-sessions-modal-view-options-trigger").click();
   await page.getByTestId("os-sessions-modal-group-by-project").click();
   await page.keyboard.press("Escape");
-}
-
-async function failWorkspaceSessionCatalog(page: Page, workspaceID: string): Promise<void> {
-  await page.route("**/api/**/sessions?*", async route => {
-    const url = new URL(route.request().url());
-    const ids = [url.searchParams.get("workspace_id"), ...url.searchParams.getAll("workspace_ids")];
-    if (ids.includes(workspaceID) || url.pathname.includes(`/workspaces/${workspaceID}/sessions`)) {
-      await route.fulfill({ status: 500, json: { error: "workspace unreachable" } });
-      return;
-    }
-    await route.continue();
-  });
-}
-
-async function overrideSessionBadge(
-  page: Page,
-  workspaceID: string,
-  sessionID: string,
-  badge: string
-): Promise<void> {
-  await page.route("**/api/sessions?*", async route => {
-    const url = new URL(route.request().url());
-    if (
-      url.searchParams.get("workspace_id") !== workspaceID ||
-      url.searchParams.has("attention") ||
-      url.searchParams.has("archive") ||
-      url.searchParams.has("badge")
-    ) {
-      await route.continue();
-      return;
-    }
-    const response = await fetchRouteAcrossDaemonTransition(route);
-    const payload = (await response.json()) as SessionsEnvelope;
-    await route.fulfill({
-      response,
-      json: {
-        ...payload,
-        sessions: payload.sessions.map(session =>
-          session.id === sessionID ? { ...session, badge } : session
-        ),
-      },
-    });
-  });
-}
-
-async function fetchRouteAcrossDaemonTransition(route: Route) {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    try {
-      return await route.fetch({ maxRetries: 3 });
-    } catch (error) {
-      const retryable = String(error).includes("ECONNREFUSED");
-      if (!retryable || attempt === 3) throw error;
-      await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
-    }
-  }
-  throw new Error("unreachable route fetch retry state");
 }
 
 function sessionPath(agentName: string, sessionID: string): string {

@@ -1,4 +1,4 @@
-// Suite: Continue on another computer (`session-machine-handoff` E2E-001–E2E-006).
+// Suite: Continue on another computer (`session-machine-handoff` E2E-001–E2E-007).
 // Invariant: an operator moves a session between two linked Pro computers of one account from the
 // web; the window follows the session, the source copy stays readable and sealed, and refusals and
 // reviews happen before anything stops.
@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import type { Locator, Page } from "@playwright/test";
 
 import { appWindow, openCommandPalette, sessionWindow } from "../fixtures/os-navigation";
+import { sessionWindowSelectors } from "../fixtures/selectors";
 import {
   cliSessionPrompt,
   expect,
@@ -85,6 +86,27 @@ async function sessionSidebar(session: Locator): Promise<Locator> {
   }
   await expect(sidebar).toHaveAttribute("data-state", "open");
   return sidebar;
+}
+
+/** The session window that shows a session's copy on `computerId`, once a move retargets it. */
+async function windowOnComputer(page: Page, computerId: string): Promise<Locator> {
+  const session = page.locator(
+    `[data-slot="os-window-surface"][data-app="session"][data-instance-key^="${computerId}:"]`
+  );
+  await expect(session).toBeVisible({ timeout: MOVE_TIMEOUT });
+  return session;
+}
+
+/** Session details names the computer: the head shows a healthy computer only when it has room. */
+async function expectSessionComputer(
+  page: Page,
+  session: Locator,
+  computerId: string
+): Promise<void> {
+  const details = await sessionWindowSelectors(session).openSessionDetails();
+  await expect(details.getByTestId(`session-computer-chip-${computerId}`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
 }
 
 /** Opens the seeded session in the session window and returns that window. */
@@ -259,10 +281,9 @@ test.describe("Continue on another computer", () => {
     await expect(dialog.getByTestId("session-move-steps")).toBeVisible();
 
     // The window retargets to the copy on the other computer.
-    await expect(session.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
-      timeout: MOVE_TIMEOUT,
-    });
+    const moved = await windowOnComputer(page, target.id);
     await expect(dialog).toBeHidden();
+    await expectSessionComputer(page, moved, target.id);
     const divider = session.getByTestId("session-move-divider");
     await expect(divider).toHaveAccessibleName(
       `Session moved from ${lab.source_computer} to ${target.name}`,
@@ -289,14 +310,13 @@ test.describe("Continue on another computer", () => {
 
     await banner.getByRole("button", { name: `Open on ${target.name}` }).click();
     const moved = sessionWindow(page, `${target.id}:${move.target?.session_id ?? ""}`);
-    await expect(moved.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
-      timeout: MOVE_TIMEOUT,
-    });
+    await expect(moved).toBeVisible({ timeout: MOVE_TIMEOUT });
+    await expectSessionComputer(page, moved, target.id);
 
     // Move back to this computer from the copy on the other computer, through the palette.
     const palette = await openCommandPalette(page);
     await palette
-      .getByPlaceholder("Search apps, sessions, and actions…")
+      .getByPlaceholder("Search apps, sessions, messages, and actions…")
       .fill("Continue on another computer");
     await palette.getByText("Continue on another computer…").first().click();
     const back = page.getByTestId("session-move-dialog");
@@ -308,9 +328,8 @@ test.describe("Continue on another computer", () => {
       { timeout: 20_000 }
     );
     await back.getByRole("button", { name: /^Move to / }).click();
-    await expect(moved.getByTestId(`session-computer-chip-${target.id}`)).toHaveCount(0, {
-      timeout: MOVE_TIMEOUT,
-    });
+    // The window follows the session back to this computer.
+    await expect(moved).toHaveCount(0, { timeout: MOVE_TIMEOUT });
 
     // The first moved copy stays sealed and still reads where the session went.
     const first = await openMovedCopy(page, lab);
@@ -346,9 +365,7 @@ test.describe("Continue on another computer", () => {
       );
       await release();
     });
-    await expect(session.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
-      timeout: MOVE_TIMEOUT,
-    });
+    await expectSessionComputer(page, await windowOnComputer(page, target.id), target.id);
   });
 
   test("E2E-004 remove the kept worktree, then fork the moved copy", async ({ page, lab }) => {
@@ -409,12 +426,27 @@ test.describe("Continue on another computer", () => {
         { timeout: 20_000 }
       );
       await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toHaveCount(0);
-      // Nothing started: the source keeps its composer.
-      await page.keyboard.press("Escape");
-      await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
+      const retry = dialog.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeEnabled();
+      // An early retry still sees the blocked queue. Once "echo" runs the open
+      // dialog must recover without another click or a move starting.
+      const reread = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === "/api/session-moves/preflight" && response.ok()
+      );
+      await retry.click();
+      await reread;
+      await expect(retry).toBeEnabled();
       await release();
       const error = await queued;
       if (error) throw error;
+      await expect(session.getByText("echo from the source", { exact: true })).toBeVisible({
+        timeout: MOVE_TIMEOUT,
+      });
+      await chooseTarget(page, dialog, target);
+      await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toBeEnabled();
+      await page.keyboard.press("Escape");
+      await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
     });
   });
 
@@ -445,8 +477,34 @@ test.describe("Continue on another computer", () => {
     const review = page.getByTestId("session-move-writers-review");
     await expect(review).toContainText("New");
     await page.getByRole("button", { name: "Stop and move" }).click();
-    await expect(session.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
+    await expectSessionComputer(page, await windowOnComputer(page, target.id), target.id);
+  });
+
+  test("E2E-007 close an open side chat and review the destination without moving", async ({
+    page,
+    lab,
+  }) => {
+    const target = moveTarget(lab);
+    const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
+    if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for side chats.");
+    const id = lab.session_id ?? "";
+    // Side chats require an existing conversation to inherit.
+    await cliSessionPrompt(lab, id, "echo", { timeout: TURN_TIMEOUT });
+    await execFileAsync(binary, ["session", "side", "open", id, "echo", "--json"], {
+      cwd: lab.controller.operator_home,
+      env: cliEnv(lab),
       timeout: MOVE_TIMEOUT,
     });
+    const session = await openSeededSession(page, lab);
+    const dialog = await openMoveDialog(page, session, id);
+    await dialog
+      .getByRole("button", { name: "Close side chat", exact: true })
+      .click({ timeout: 20_000 });
+    await expect(dialog.getByTestId("session-move-refusal")).toBeVisible();
+    await dialog.getByRole("button", { name: "Stop and close" }).click();
+    await chooseTarget(page, dialog, target);
+    await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
   });
 });

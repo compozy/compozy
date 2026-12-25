@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import { LayoutDashboard, ListChecks, PanelLeft } from "../../../icons";
+import { LayoutDashboard, ListChecks, PanelLeft, Pause, Play, X } from "../../../icons";
 import { Button } from "../../button";
 import { ListingToolbar } from "../listing-toolbar";
 import { RouteNav } from "../route-nav";
 import { Topbar, TopbarOverflowIcon, TopbarSlotProvider } from "../topbar";
+import { TopbarAction } from "../topbar-action";
 import { useTopbarSlot } from "../hooks/use-topbar-slot";
 
 const meta: Meta<typeof Topbar> = {
@@ -107,7 +108,7 @@ function DetailActionsSetup() {
         <Button size="sm" variant="ghost">
           Edit
         </Button>
-        <Button size="sm">Run loop</Button>
+        <TopbarAction icon={<Play aria-hidden="true" />} label="Run loop" />
       </div>
     ),
     overflow: (
@@ -210,6 +211,58 @@ export const TasksDrillIn: Story = {
       <TasksDrillInSetup />
       <Topbar title="Tasks" />
     </TopbarSlotProvider>
+  ),
+};
+
+function NarrowRunSetup() {
+  useTopbarSlot({
+    onBack: () => undefined,
+    crumbs: [
+      { id: "loops", label: "Loops", onSelect: () => undefined },
+      { id: "runs", label: "Runs", onSelect: () => undefined },
+      { id: "loop", label: "implement-tasks", onSelect: () => undefined },
+    ],
+    crumb: "Run from 5m ago",
+    actions: (
+      <div className="flex items-center gap-2">
+        <TopbarAction icon={<Pause aria-hidden="true" />} label="Pause" variant="outline" />
+        <TopbarAction icon={<X aria-hidden="true" />} label="Cancel run" variant="outline" />
+      </div>
+    ),
+    overflow: (
+      <Button aria-label="More actions" size="icon-sm" variant="quiet">
+        <TopbarOverflowIcon className="size-4" />
+      </Button>
+    ),
+  });
+  return null;
+}
+
+/**
+ * T4b · Phone width — Back stands for the parents and each action folds to its icon, so the page
+ * name keeps its width.
+ */
+export const NarrowWindow: Story = {
+  args: {},
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("heading", { level: 1, name: "Run from 5m ago" });
+    const name = within(title).getByRole("button");
+    await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    await expect(canvas.queryByRole("button", { name: "Loops" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Back one level" })).toBeVisible();
+    const pause = canvas.getByRole("button", { name: "Pause" });
+    await expect(pause.getBoundingClientRect().width).toBe(pause.getBoundingClientRect().height);
+    canvasElement.dataset.narrowChecks = "passed";
+  },
+  render: () => (
+    <div className="w-[390px]">
+      <TopbarSlotProvider>
+        <NarrowRunSetup />
+        <Topbar title="Loops" />
+      </TopbarSlotProvider>
+    </div>
   ),
 };
 

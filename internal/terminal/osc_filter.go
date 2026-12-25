@@ -25,6 +25,7 @@ type oscSecurityFilter struct {
 }
 
 type oscParser struct {
+	stripAll      bool
 	pending       []byte
 	utf8Carry     []byte
 	discarding    bool
@@ -82,7 +83,7 @@ func (p *oscParser) filter(
 	for len(data) > 0 {
 		start, kind, prefixBytes := controlStart(data)
 		if start < 0 {
-			if len(data) > 0 && data[len(data)-1] == 0x1b {
+			if data[len(data)-1] == 0x1b {
 				display = append(display, data[:len(data)-1]...)
 				p.pending = append(p.pending, 0x1b)
 				break
@@ -93,19 +94,12 @@ func (p *oscParser) filter(
 		display = append(display, data[:start]...)
 		end, terminatorBytes := controlEnd(data[start+prefixBytes:], kind)
 		if end < 0 {
-			partial := data[start:]
-			if len(partial) > maxPendingOSCBytes {
-				p.discarding = true
-				p.discardEscape = partial[len(partial)-1] == 0x1b
-				p.discardKind = kind
-			} else {
-				p.pending = append(p.pending, partial...)
-			}
+			p.holdControl(data[start:], kind)
 			break
 		}
 		content := data[start+prefixBytes : start+prefixBytes+end]
 		wholeEnd := start + prefixBytes + end + terminatorBytes
-		if kind == 'd' {
+		if p.stripAll || kind == 'd' {
 			data = data[wholeEnd:]
 			continue
 		}
@@ -128,6 +122,16 @@ func (p *oscParser) filter(
 		data = data[wholeEnd:]
 	}
 	return display, facts
+}
+
+func (p *oscParser) holdControl(partial []byte, kind byte) {
+	if p.stripAll || len(partial) > maxPendingOSCBytes {
+		p.discarding = true
+		p.discardEscape = partial[len(partial)-1] == 0x1b
+		p.discardKind = kind
+		return
+	}
+	p.pending = append(p.pending, partial...)
 }
 
 func (p *oscParser) discardUntilTerminator(input []byte) []byte {
@@ -199,6 +203,12 @@ func parseMarkerFact(content, nonce string) (MarkerFacts, bool) {
 	}
 	fact := MarkerFacts{Kind: parts[3]}
 	switch fact.Kind {
+	case "P":
+		cwd, err := url.PathUnescape(markerValues(parts[4:])["cwd"])
+		if err != nil || !strings.HasPrefix(cwd, "/") || !utf8.ValidString(cwd) || strings.ContainsRune(cwd, 0) {
+			return MarkerFacts{}, false
+		}
+		fact.Cwd = cwd
 	case "S":
 		values := markerValues(parts[4:])
 		command, commandErr := url.PathUnescape(values["cmd"])

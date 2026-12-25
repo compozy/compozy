@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -52,14 +54,26 @@ export async function cancelQueuedSessionPrompt(
     throwQueueEntryError(
       response,
       error,
-      `Failed to cancel queued prompt "${queueEntryId}" for session "${id}"`,
+      m.session_api_failed_to_cancel_queued_prompt_queue_entry_id(
+        {
+          queue_entry_id: queueEntryId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    `Failed to cancel queued prompt "${queueEntryId}" for session "${id}"`
+    m.session_api_failed_to_cancel_queued_prompt_queue_entry_id(
+      {
+        queue_entry_id: queueEntryId,
+        id,
+      },
+      { locale: getLocale() }
+    )
   ).prompt;
 }
 
@@ -87,9 +101,18 @@ export async function clearSessionInputs(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to clear the queue for session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_clear_the_queue_for_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to clear the queue for session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_clear_the_queue_for_session_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function fetchSessionInputs(
@@ -109,11 +132,15 @@ export async function fetchSessionInputs(
     throwSessionRequestError(
       response,
       error,
-      `Failed to fetch pending inputs for session "${id}"`,
+      m.session_api_failed_to_fetch_pending_inputs_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
-  return requireResponseData(data, response, `Failed to fetch pending inputs for session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_pending_inputs_for_session_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function replaceSessionInput(
@@ -142,14 +169,26 @@ export async function replaceSessionInput(
     throwQueueEntryError(
       response,
       error,
-      `Failed to replace pending input "${queueEntryId}" for session "${id}"`,
+      m.session_api_failed_to_replace_pending_input_queue_entry_id(
+        {
+          queue_entry_id: queueEntryId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    `Failed to replace pending input "${queueEntryId}" for session "${id}"`
+    m.session_api_failed_to_replace_pending_input_queue_entry_id(
+      {
+        queue_entry_id: queueEntryId,
+        id,
+      },
+      { locale: getLocale() }
+    )
   ).input;
 }
 
@@ -179,13 +218,22 @@ export async function promoteSessionInputToSteer(
     throwQueueEntryError(
       response,
       error,
-      `Failed to steer pending input "${queueEntryId}" for session "${id}"`,
+      m.session_api_failed_to_steer_pending_input_queue_entry_id(
+        {
+          queue_entry_id: queueEntryId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    `Failed to steer pending input "${queueEntryId}" for session "${id}"`
+    m.session_api_failed_to_steer_pending_input_queue_entry_id(
+      { queue_entry_id: queueEntryId, id },
+      { locale: getLocale() }
+    )
   ).prompt;
 }

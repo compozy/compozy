@@ -288,6 +288,45 @@ describe("ComponentBlockRow actions", () => {
     observed.callback = null;
   });
 
+  it("Should request a visible image through the local daemon without a direct fallback", async () => {
+    const url = "https://images.example/room.png?variant=small";
+    const requests: unknown[] = [];
+    handlers = [
+      ...actionHandlers([]),
+      compozyApiMock.post("/api/session-components/image", async ({ request }) => {
+        requests.push(await request.json());
+        return new HttpResponse("pixels", { headers: { "Content-Type": "image/png" } });
+      }),
+    ];
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL() {
+          return "blob:image";
+        }
+        static override revokeObjectURL() {}
+      }
+    );
+    renderRow({
+      ...part,
+      block: {
+        block: "v1",
+        root: {
+          type: "card",
+          props: { title: "Room" },
+          children: [{ type: "image", props: { url, alt: "Room photo" } }],
+        },
+      },
+    });
+    const image = screen.getByAltText("Room photo");
+    expect(image).not.toHaveAttribute("src");
+    expect(requests).toEqual([]);
+    showRow();
+    await waitFor(() => expect(image).toHaveAttribute("src", "blob:image"));
+    expect(requests).toEqual([{ url }]);
+  });
+
   it("renders a saved card with the extension name when its footer is invalid", () => {
     const snapshot = sessionComponentPart(SESSION_COMPONENT_PART_NAME, {
       block_id: part.blockId,

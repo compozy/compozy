@@ -1,10 +1,53 @@
 /* Pierre theme bridge. `FileTree` (@pierre/trees) and `CodeViewer` /
    `DiffViewer` (@pierre/diffs) render inside shadow roots, which only accept
    theming through inherited `--trees-*-override` and `--diffs-*` custom
-   properties. This file maps them once onto tokens.css roles; it declares no
-   colour literals, so light and dark follow the token theme. Syntax colours
-   come from the Shiki pair in lib/code-theme.ts. Visual gaps are fixed here,
+   properties. This file maps them once onto tokens.css roles, so light and dark
+   follow the token theme. The file-type hues are its only colour literals. Syntax colours
+   come from the Shiki pair in lib/code-themes.ts. Visual gaps are fixed here,
    never at callsites. */
+
+/* File-type hues: the values Pierre gives its coloured icons. Pierre declares them inside the
+   tree's shadow root, out of reach of `FileTypeIcon`, so they live here and the tree reads them
+   too. They mark what a file is, never a state. */
+:root {
+  --file-type-blue: light-dark(#1a85d4, #69b1ff);
+  --file-type-cyan: light-dark(#1ca1c7, #68cdf2);
+  --file-type-gray: light-dark(#84848a, #adadb1);
+  --file-type-green: light-dark(#199f43, #5ecc71);
+  --file-type-indigo: light-dark(#693acf, #9d6afb);
+  --file-type-mauve: light-dark(#594c5b, #79697b);
+  --file-type-orange: light-dark(#d47628, #ffa359);
+  --file-type-pink: light-dark(#d32a61, #ff678d);
+  --file-type-purple: light-dark(#a631be, #d568ea);
+  --file-type-red: light-dark(#d52c36, #ff6762);
+  --file-type-teal: light-dark(#17a5af, #64d1db);
+  --file-type-vermilion: light-dark(#ff8c5b, #d5512f);
+  --file-type-yellow: light-dark(#d5a910, #ffd452);
+}
+
+[data-slot="file-tree"] file-tree-container {
+  --trees-icon-blue: var(--file-type-blue);
+  --trees-icon-cyan: var(--file-type-cyan);
+  --trees-icon-gray: var(--file-type-gray);
+  --trees-icon-green: var(--file-type-green);
+  --trees-icon-indigo: var(--file-type-indigo);
+  --trees-icon-mauve: var(--file-type-mauve);
+  --trees-icon-orange: var(--file-type-orange);
+  --trees-icon-pink: var(--file-type-pink);
+  --trees-icon-purple: var(--file-type-purple);
+  --trees-icon-red: var(--file-type-red);
+  --trees-icon-teal: var(--file-type-teal);
+  --trees-icon-vermilion: var(--file-type-vermilion);
+  --trees-icon-yellow: var(--file-type-yellow);
+}
+
+/* Pierre's hosts declare `color-scheme: light dark`, so their `light-dark()` values followed the
+   system and not the app's theme. */
+[data-slot="file-tree"] file-tree-container,
+[data-slot="code-viewer"] diffs-container,
+[data-slot="diff-viewer"] diffs-container {
+  color-scheme: inherit;
+}
 
 /* The tree paints its own surface and Pierre draws every row on it. Pierre's truncation "…"
    is a chip filled with that background laid over the clipped glyphs, so the background must
@@ -18,7 +61,13 @@
   --truncate-marker-fade-width: 6px;
   --trees-fg-override: var(--color-fg-2);
   --trees-fg-muted-override: var(--color-muted-foreground);
-  --trees-bg-muted-override: var(--color-hover);
+  /* Hover is half the step to the selected fill, so the pointer never looks like the open row.
+     Opaque, because the truncation chip repeats it. */
+  --trees-bg-muted-override: color-mix(
+    in srgb,
+    var(--color-selected) 50%,
+    var(--file-tree-surface)
+  );
   --trees-selected-bg-override: var(--color-selected);
   --trees-selected-fg-override: var(--color-fg);
   --trees-selected-focused-border-color-override: var(--color-line-focus);
@@ -40,8 +89,13 @@
   /* Row inset: Pierre's 16 px per side cost a 240 px Changes tree 32 px of name; 8 px lines the
      rows up with the 8 px-padded filter box above the tree. */
   --trees-padding-inline-override: calc(var(--spacing) * 2);
+  /* Pierre scales these by its density, so the row, the icon and the name fell on fractions of a
+     pixel. The row now fills its lane, and 6 px is the inset and gap of every other list row. */
+  --trees-item-margin-x-override: 0px;
+  --trees-item-padding-x-override: calc(var(--spacing) * 1.5);
+  --trees-item-row-gap-override: calc(var(--spacing) * 1.5);
   /* Focus indicator: the 2 px, 50 %-ink ring of `shadow-focus-inset`, drawn
-     inside full-bleed rows. */
+     inside full-bleed rows. `TREE_UNSAFE_CSS` limits it to keyboard focus. */
   --trees-focus-ring-width-override: 2px;
   --trees-focus-ring-offset-override: -2px;
   --trees-focus-ring-color-override: color-mix(in srgb, var(--color-fg-strong) 50%, transparent);
@@ -70,6 +124,9 @@
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-sans);
   --diffs-font-size: var(--text-code-block);
+  /* Code keeps the grid of its mono face. The page's body tracking also made Chromium lose the
+     start of a mouse selection that began in the first characters of a line. */
+  letter-spacing: normal;
   --diffs-fg-number-override: var(--color-faint);
   --diffs-bg-context-override: var(--color-canvas);
   --diffs-bg-buffer-override: var(--color-sunken);
@@ -94,6 +151,8 @@
    ΔE 15), dark row #44251a (1.35:1, ΔE 24) on canvas. Find matches stay brand
    tints over the text, with the current one underlined. */
 [data-slot="code-viewer"] {
+  /* Line numbers guide the eye and never compete with the code. */
+  --diffs-fg-number-override: var(--color-indicator);
   --diffs-bg-selection-override: var(--color-brand);
   --diffs-bg-selection-number-override: var(--color-brand);
 }

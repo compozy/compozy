@@ -5,6 +5,7 @@ import type {
 } from "../../hooks/use-session-list-folder-layout";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { WorkspaceFolderPayload } from "../../types";
+import { AlwaysOnArchiveDialog } from "../always-on/always-on-archive-dialog";
 import { SessionFolderDialogs } from "./session-folder-dialogs";
 
 export function SessionListLocalDialogs({
@@ -20,9 +21,10 @@ export function SessionListLocalDialogs({
   setProjectFolderDialog: (state: SessionFolderDialogState<WorkspaceFolderPayload>) => void;
   scopedRemoteSource: ComputerSessionsSource | null;
 }) {
-  if (scopedRemoteSource) return null;
+  if (scopedRemoteSource) return <AlwaysOnArchiveDialog />;
   return (
     <>
+      <AlwaysOnArchiveDialog />
       {folders.layout ? (
         <SessionFolderDialogs
           state={folders.dialog}

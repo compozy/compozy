@@ -1,6 +1,7 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 
-import { useSessionPromptFallback } from "@/systems/session";
+import { fileOfSearchText, fileSearchText, useSessionPromptFallback } from "@/systems/session";
 import { clearChooseSessionTerminalQuote } from "@/systems/terminal/parts";
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -33,6 +34,7 @@ import {
 import { useWindowPaletteIntent } from "./use-window-manager-store";
 import { useOsPaletteLandingActions } from "./use-os-palette-landing-actions";
 import { useOsPaletteDispatchActions } from "./use-os-palette-dispatch-actions";
+import { showPaletteResultsInSessions } from "./use-os-palette-view-stack";
 
 export interface OsPaletteRootModel {
   readonly registry: PaletteRegistry;
@@ -42,6 +44,20 @@ export interface OsPaletteRootModel {
   readonly entities: OsPaletteEntities;
   readonly domainSections: readonly OsPaletteDomainSection[];
   readonly query: string;
+  /** The search has a result, so the Sessions view can show all of them. */
+  readonly canShowAllResults: boolean;
+  /** Opens the Sessions view with the same text and scope. */
+  showAllResults(): void;
+  /** The text can be the name of a file that sessions used. `null` when it cannot. */
+  readonly searchedFile: string | null;
+  /** Opens the Sessions view on the sessions that used the file. */
+  showSessionsThatUsed(file: string): void;
+  /** The text can go from the project in scope to every project. */
+  readonly canSearchAllProjects: boolean;
+  /** The text already goes to every project. */
+  readonly searchesAllProjects: boolean;
+  /** Widens the search. The text and the palette stay. */
+  searchAllProjects(): void;
   readonly ghostTail: string | null;
   setQuery(query: string): void;
   /** Pinned command ids from the rank-signal snapshot; the panel reads them. */
@@ -63,6 +79,7 @@ export interface OsPaletteRootModel {
   moveSession(sessionId: string): void;
   newSessionSameSetup(sessionId: string): void;
   moveToComputer(sessionId: string): void;
+  rewindSession(sessionId: string): void;
   selectWorktree(entry: OsPaletteWorktreeResult): void;
   openDomainRow(row: OsPaletteDomainRow): void;
 }
@@ -83,23 +100,42 @@ export interface UseOsPaletteRootOptions {
   setPinned(command: ResolvedPaletteCommand, pinned: boolean): void;
 }
 
+/**
+ * The way to an agent when nothing matches. It waits for the first answer of each search: before
+ * that nobody knows that nothing matches, and Enter on a fast text would start a session.
+ */
 function visiblePaletteFallback(
   fallback: PaletteAgentFallback | null,
   sectionCount: number,
   entities: OsPaletteEntities,
   domainSections: readonly OsPaletteDomainSection[]
 ): PaletteAgentFallback | null {
+  if (entities.sessionSearch?.pending || domainSections.some(section => section.loading)) {
+    return null;
+  }
   const hasDirectResult =
     sectionCount > 0 ||
     entities.sessions.length > 0 ||
+    entities.messages.length > 0 ||
     entities.tabs.length > 0 ||
     entities.worktrees.length > 0 ||
     Boolean(entities.linkSessionId) ||
     Boolean(entities.moveSessionId) ||
     Boolean(entities.sameSetupSessionId) ||
     Boolean(entities.moveToComputerSessionId) ||
+    Boolean(entities.rewindSessionId) ||
     domainSections.some(section => section.rows.length > 0);
   return fallback !== null && hasDirectResult ? null : fallback;
+}
+
+/** Offered with the first answer, so that Enter on a fast text never opens it in place of a result. */
+function searchedFileOf(
+  { sessionSearch }: OsPaletteEntities,
+  destination: boolean,
+  query: string
+): string | null {
+  if (destination || sessionSearch === undefined || sessionSearch.pending) return null;
+  return fileOfSearchText(query);
 }
 
 function paletteRowSources({
@@ -116,6 +152,7 @@ function paletteRowSources({
   return {
     commands: sections.flatMap(section => section.commands),
     sessions: entities.sessions,
+    messages: entities.messages,
     tabs: destination ? [] : entities.tabs,
     worktrees: destination ? [] : entities.worktrees,
     domainRows: domainSections.flatMap(section => section.rows),
@@ -124,6 +161,7 @@ function paletteRowSources({
       ...(entities.moveSessionId ? ["session-move-under"] : []),
       ...(entities.sameSetupSessionId ? ["session-same-setup"] : []),
       ...(entities.moveToComputerSessionId ? ["session-move-to-computer"] : []),
+      ...(entities.rewindSessionId ? ["session-rewind"] : []),
     ],
   };
 }
@@ -143,11 +181,14 @@ export function useOsPaletteRoot({
   dispatch,
   setPinned,
 }: UseOsPaletteRootOptions): OsPaletteRootModel {
+  const locale = useLocale();
+
   const registry = usePaletteRegistry();
   const jumpToSession = useAttentionJump();
   const workspace = useActiveWorkspace();
   const { activeWorkspaceId, dataScope, registeredWorkspaces, runtimeWorkspaceId } = workspace;
   const [query, setQuery] = useState("");
+  const [searchesAllProjects, setSearchesAllProjects] = useState(false);
   const paletteIntent = useWindowPaletteIntent();
   const destination = open && paletteIntent?.kind === "destination";
   const destinationWindowId = destination ? paletteIntent.windowId : null;
@@ -156,6 +197,7 @@ export function useOsPaletteRoot({
     open,
     activeWorkspaceId,
     dataScope,
+    searchAllProjects: searchesAllProjects,
     destinationWindowId,
     destination,
     query,
@@ -167,13 +209,16 @@ export function useOsPaletteRoot({
     open,
     settled: workspace.hasHydrated && !workspace.pending,
   });
-  const assembly = assemblePaletteResults({
-    registry,
-    query,
-    destination,
-    signals: rankSignals.data,
-    fallbackAgentEnabled,
-  });
+  const assembly = assemblePaletteResults(
+    {
+      registry,
+      query,
+      destination,
+      signals: rankSignals.data,
+      fallbackAgentEnabled,
+    },
+    locale
+  );
   const sections = assembly.sections;
   const ghostTail = paletteGhostCompletion(registry, query, destination, rankSignals.data);
   const domainSections = useOsPaletteDomainSearch({
@@ -240,8 +285,24 @@ export function useOsPaletteRoot({
     entities,
     domainSections,
     query,
+    canShowAllResults: !destination && (entities.sessionSearch?.total ?? 0) > 0,
+    showAllResults: () =>
+      showPaletteResultsInSessions({ query, searchAllProjects: searchesAllProjects }),
+    searchedFile: searchedFileOf(entities, destination, query),
+    showSessionsThatUsed: file =>
+      showPaletteResultsInSessions({
+        query: fileSearchText(file),
+        searchAllProjects: searchesAllProjects,
+      }),
+    canSearchAllProjects: entities.sessionSearch?.canWiden === true,
+    searchesAllProjects,
+    searchAllProjects: () => setSearchesAllProjects(true),
     ghostTail,
-    setQuery,
+    setQuery: next => {
+      // A new search starts in the scope that the palette opened on.
+      if (next.trim() === "") setSearchesAllProjects(false);
+      setQuery(next);
+    },
     pins: rankSignals.data?.pins ?? [],
     rowSources: paletteRowSources({ destination, domainSections, entities, sections }),
     destinationWindowId,
@@ -257,6 +318,7 @@ export function useOsPaletteRoot({
     moveSession: landing.moveSession,
     newSessionSameSetup: landing.newSessionSameSetup,
     moveToComputer: landing.moveToComputer,
+    rewindSession: landing.rewindSession,
     selectWorktree: landing.selectWorktree,
     openDomainRow,
   };

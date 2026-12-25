@@ -9,6 +9,8 @@ export interface WindowInstanceQuery {
   app: OsAppId;
   /** Session windows dedup on their session id; plain apps pass nothing. */
   instanceKey?: string | null;
+  /** The instance to prefer to the most recent one, while it matches the query. */
+  windowId?: string;
 }
 
 /** Matches the daemon's `w-<26 hex>` generator so client and agent opens are indistinguishable. */
@@ -49,6 +51,8 @@ export function mruWindowInstance(
   focusOrder: readonly string[],
   query: WindowInstanceQuery
 ): OsWindow | null {
+  const preferred = query.windowId === undefined ? undefined : windows[query.windowId];
+  if (preferred && matchesQuery(preferred, query)) return preferred;
   for (const id of focusOrder) {
     const win = windows[id];
     if (win && matchesQuery(win, query)) return win;

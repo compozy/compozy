@@ -21,3 +21,18 @@ export const docs = defineDocs({
     },
   },
 });
+
+// The macro requires literal collection roots. Keep postprocessing identical for both trees.
+export const portugueseDocs = defineDocs({
+  dir: "content/docs-pt-BR",
+  docs: {
+    async: false,
+    schema: pageSchema.extend({
+      maturity: z.enum(MATURITY_LEVELS).optional(),
+    }),
+    postprocess: {
+      includeProcessedMarkdown: { headingIds: false },
+      valueToExport: ["rawSource"],
+    },
+  },
+});

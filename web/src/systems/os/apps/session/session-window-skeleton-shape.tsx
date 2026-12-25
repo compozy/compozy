@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentType, ReactNode } from "react";
 
 import { SkeletonRegion } from "@compozy/ui";
@@ -30,6 +32,7 @@ export function SessionWindowSkeletonShape({
   pane = "thread",
   inert = false,
 }: SessionWindowSkeletonShapeProps) {
+  const locale = useLocale();
   const split = (
     <Layout sidebar={sidebar}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -40,7 +43,11 @@ export function SessionWindowSkeletonShape({
 
   return (
     <SkeletonRegion
-      label={pane === "thread" ? "Loading session" : "Loading sessions"}
+      label={
+        pane === "thread"
+          ? m.shell_apps_loading_session_2({}, { locale })
+          : m.shell_apps_loading_sessions({}, { locale })
+      }
       data-testid="session-route-loading"
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
     >

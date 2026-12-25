@@ -1,5 +1,5 @@
 import { terminalInputStackNeedsOrigin } from "../lib/terminal-input-identity";
-import type { TerminalInputRequest, TerminalResolvedInputRequest } from "../types";
+import type { TerminalInfo, TerminalInputRequest, TerminalResolvedInputRequest } from "../types";
 
 import { TerminalInputRequestCard, TerminalInputResolvedRow } from "./terminal-input-request";
 
@@ -8,6 +8,8 @@ export interface TerminalInputRequestStackProps {
   resolved?: readonly TerminalResolvedInputRequest[];
   /** Terminal id → title, used only when origin must name the source. */
   titles?: ReadonlyMap<string, string>;
+  /** The terminal of the window. Its foreground program names who asks. */
+  terminal?: TerminalInfo;
   canAnswer?: boolean;
   onAnswer: (request: TerminalInputRequest, input: string) => void;
   onReject: (request: TerminalInputRequest) => void;
@@ -24,6 +26,7 @@ export function TerminalInputRequestStack({
   pending,
   resolved = [],
   titles,
+  terminal,
   canAnswer = true,
   onAnswer,
   onReject,
@@ -39,6 +42,7 @@ export function TerminalInputRequestStack({
           now={now}
           onAnswer={input => onAnswer(request, input)}
           onReject={() => onReject(request)}
+          program={request.terminal_id === terminal?.id ? terminal.foreground?.command : undefined}
           request={request}
           showOrigin={showOrigin}
           terminalTitle={titles?.get(request.terminal_id)}

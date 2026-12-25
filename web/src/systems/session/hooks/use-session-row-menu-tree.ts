@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { MenuTreeNode } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 import { use } from "react";
@@ -11,6 +12,7 @@ import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-va
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
 import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
 import { SessionMoveToComputerContext } from "../contexts/session-move-to-computer-context-value";
+import { SessionLabelPickerContext } from "../contexts/session-label-picker-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
@@ -25,6 +27,7 @@ import {
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
+import { useAlwaysOnSessionMenu } from "./use-always-on-session-menu";
 import { useSessionAgentLabelOf } from "./use-session-display-title";
 import { requestSessionLinkDialog } from "./use-session-link-dialog";
 import { requestSessionParentPicker } from "./use-session-parent-picker";
@@ -150,29 +153,55 @@ export function useSessionRowMenuTree(
   actions: SessionLifecycleActionHandlers,
   options: SessionRowMenuOptions
 ): MenuTreeNode[] {
+  const locale = useLocale();
+
   const requestContinue = use(SessionDeriveContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
   const moveToComputer = use(SessionMoveToComputerContext);
+  const openLabelPicker = use(SessionLabelPickerContext);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
   const localActions = useLocalRowMenuActions(session.id, actions, remote);
+  const alwaysOn = useAlwaysOnSessionMenu(session, options.onOpen, openSession);
   const agentLabelOf = useSessionAgentLabelOf({
     workspace: remote ? (session.workspace_id ?? null) : session.workspace_id,
     profile: session.profile_name,
     ...(remote ? { computerId } : {}),
   });
-  return sessionMenuTree({
-    session,
-    agentLabelOf,
-    actions,
-    testIdPrefix: options.testIdPrefix,
-    ...localActions,
-    ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
-    onContinue: requestContinue ?? undefined,
-    layout: options.layout,
-    parentArchived,
-    linkedWork: linkedWorkMenu(session, options, openSession, computerId),
-    onCopy: (text, kind) => void copySessionText(text, kind),
-  });
+  return sessionMenuTree(
+    {
+      session,
+      agentLabelOf,
+      actions,
+      testIdPrefix: options.testIdPrefix,
+      alwaysOn,
+      ...localActions,
+      ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
+      ...(openLabelPicker
+        ? {
+            onLabels: (target: SessionPayload) =>
+              openLabelPicker({
+                targets: [target],
+                computerId: sessionComputerOf(target),
+                profileName: target.profile_name,
+                anchorElement: () =>
+                  document.querySelector<HTMLElement>(
+                    `[data-testid="session-row-actions-${target.id}"]`
+                  ),
+                fallbackAnchorElement: () =>
+                  document.querySelector<HTMLElement>(
+                    `[data-testid="session-row-actions-${target.id}"]`
+                  ),
+              }),
+          }
+        : {}),
+      onContinue: requestContinue ?? undefined,
+      layout: options.layout,
+      parentArchived,
+      linkedWork: linkedWorkMenu(session, options, openSession, computerId),
+      onCopy: (text, kind) => void copySessionText(text, kind),
+    },
+    locale
+  );
 }

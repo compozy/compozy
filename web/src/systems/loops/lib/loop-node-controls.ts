@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { isOpenWait, type LoopNodeLifecycle } from "./loop-node-lifecycle";
 import { isTerminalLoopStatus } from "./loop-formatters";
 import { quarantineEntryNeedsWatchAmend } from "./loop-quarantine-entry";
@@ -143,22 +145,28 @@ export interface LoopNodeVerbPresentation {
  * Menu copy for each verb (COPY.md sentence case; a trailing ellipsis means the
  * verb opens a confirm or a form rather than firing immediately).
  */
-export const LOOP_NODE_VERB_PRESENTATION: Record<LoopNodeVerb, LoopNodeVerbPresentation> = {
-  pause: { label: "Pause…", destructive: false },
-  resume: { label: "Resume", mode: "plain", destructive: false },
+const createLoopNodeVerbPresentation = (
+  locale = getLocale()
+): Record<LoopNodeVerb, LoopNodeVerbPresentation> => ({
+  pause: { label: m.loops_pause({}, { locale }), destructive: false },
+  resume: { label: m.loops_resume({}, { locale }), mode: "plain", destructive: false },
   "resume-reset-attempts": {
-    label: "Resume, reset attempts…",
+    label: m.loops_resume_reset_attempts({}, { locale }),
     mode: "reset_attempts",
     destructive: false,
   },
-  "resume-immediate": { label: "Resume now", mode: "immediate", destructive: false },
-  "resume-wait": { label: "Resume with data…", destructive: false },
-  cancel: { label: "Cancel…", destructive: true },
-  requeue: { label: "Retry…", destructive: false },
-  "open-quarantine": { label: "View details", destructive: false },
-  amend: { label: "Amend output…", destructive: false },
-  rerun: { label: "Rerun from here…", destructive: false },
-};
+  "resume-immediate": {
+    label: m.loops_resume_now({}, { locale }),
+    mode: "immediate",
+    destructive: false,
+  },
+  "resume-wait": { label: m.loops_resume_with_data({}, { locale }), destructive: false },
+  cancel: { label: m.loops_cancel({}, { locale }), destructive: true },
+  requeue: { label: m.loops_retry({}, { locale }), destructive: false },
+  "open-quarantine": { label: m.loops_view_details({}, { locale }), destructive: false },
+  amend: { label: m.loops_amend_output({}, { locale }), destructive: false },
+  rerun: { label: m.loops_rerun_from_here({}, { locale }), destructive: false },
+});
 
 /**
  * The deterministic answer the daemon returns when a verb no longer applies
@@ -193,68 +201,103 @@ export interface LoopControlAnswerInput {
   subject: string;
 }
 
-function winnerLabel(kind: string, id: string): string {
+function winnerLabel(kind: string, id: string, locale = getLocale()): string {
   if (id !== "") return id;
-  return kind === "" ? "someone else" : kind;
+  return kind === "" ? m.loops_someone_else({}, { locale }) : kind;
 }
 
-function relativeVerbList(verbs: string[]): string {
+function relativeVerbList(verbs: string[], locale = getLocale()): string {
   if (verbs.length === 0) return "";
   if (verbs.length === 1) return verbs[0];
-  return `${verbs.slice(0, -1).join(", ")} or ${verbs[verbs.length - 1]}`;
+  return m.loops_value_or_count(
+    { value: verbs.slice(0, -1).join(", "), count: verbs[verbs.length - 1] },
+    { locale }
+  );
 }
 
-export function loopControlAnswer(input: LoopControlAnswerInput): LoopControlAnswer {
-  const micro = [input.code || "rejected", input.actualState ? `state ${input.actualState}` : null]
+export function loopControlAnswer(
+  input: LoopControlAnswerInput,
+  locale = getLocale()
+): LoopControlAnswer {
+  const micro = [
+    input.code || "rejected",
+    input.actualState
+      ? m.loops_state_actualstate({ actualState: input.actualState }, { locale })
+      : null,
+  ]
     .filter(Boolean)
     .join(" · ");
   const base = { allowedTransitions: input.allowedTransitions, micro };
   switch (input.code) {
     case "node_not_paused": {
-      const next = relativeVerbList(input.allowedTransitions);
+      const next = relativeVerbList(input.allowedTransitions, locale);
       return {
         ...base,
         tone: "info",
-        title: "Nothing to resume",
+        title: m.loops_nothing_to_resume({}, { locale }),
         detail:
-          `${input.subject} isn't paused — it's ${input.actualState || "not parked"}.` +
-          (next === "" ? "" : ` From here you can ${next} it.`),
+          m.loops_subject_isnt_paused_its_value(
+            {
+              subject: input.subject,
+              value: input.actualState || m.loops_not_parked({}, { locale }),
+            },
+            { locale }
+          ) + (next === "" ? "" : m.loops_from_here_you_can_next_it({ next }, { locale })),
       };
     }
     case "node_not_quarantined":
       return {
         ...base,
         tone: "info",
-        title: "Already handled",
-        detail: `${input.subject} is ${
-          input.actualState || "no longer waiting for a decision"
-        } — nothing left to retry.`,
+        title: m.loops_already_handled({}, { locale }),
+        detail: m.loops_subject_is_value_nothing_left_to_retry(
+          {
+            subject: input.subject,
+            value: input.actualState || m.loops_no_longer_waiting_for_a_decision({}, { locale }),
+          },
+          { locale }
+        ),
       };
     case "node_amend_required":
       return {
         ...base,
         tone: "warning",
-        title: "Change what this step waits for first",
-        detail: `${input.subject} still uses a retired event or filter field. Change what it waits for before retrying it.`,
+        title: m.loops_change_what_this_step_waits_for_first({}, { locale }),
+        detail: m.loops_subject_still_uses_a_retired_event_or_filter(
+          { subject: input.subject },
+          { locale }
+        ),
       };
     case "run_terminal":
       return {
         ...base,
         tone: "info",
-        title: "This run is closed",
-        detail: `The run ended as ${
-          input.actualState || "terminal"
-        } — node controls no longer apply. Starting again is a new run.`,
+        title: m.loops_this_run_is_closed({}, { locale }),
+        detail: m.loops_the_run_ended_as_value_node_controls_no(
+          { value: input.actualState || "terminal" },
+          { locale }
+        ),
       };
     case "already_decided": {
-      const who = winnerLabel(input.winnerActorKind, input.winnerActorId);
+      const who = winnerLabel(input.winnerActorKind, input.winnerActorId, locale);
       const because = input.winnerReason === "" ? "" : ` — “${input.winnerReason}”`;
       return {
         ...base,
         tone: "success",
-        title: "Already handled",
-        detail: `Someone got there first: ${who} already acted on ${input.subject}${because}. Nothing was done twice.`,
-        micro: [micro, input.winnerRequestedAt === "" ? null : `winner ${input.winnerRequestedAt}`]
+        title: m.loops_already_handled({}, { locale }),
+        detail: m.loops_someone_got_there_first_who_already_acted_on(
+          { who, subject: input.subject, because },
+          { locale }
+        ),
+        micro: [
+          micro,
+          input.winnerRequestedAt === ""
+            ? null
+            : m.loops_winner_winnerrequestedat(
+                { winnerRequestedAt: input.winnerRequestedAt },
+                { locale }
+              ),
+        ]
           .filter(Boolean)
           .join(" · "),
       };
@@ -263,7 +306,7 @@ export function loopControlAnswer(input: LoopControlAnswerInput): LoopControlAns
       return {
         ...base,
         tone: "warning",
-        title: "The request did not go through",
+        title: m.loops_the_request_did_not_go_through({}, { locale }),
         detail: input.message,
       };
   }
@@ -282,4 +325,17 @@ export function loopNodeVerbCommitMode(
     return LOOP_NODE_RESUME_MODES[verb as keyof typeof LOOP_NODE_RESUME_MODES];
   }
   return undefined;
+}
+
+const loopNodeVerbPresentationByLocale = new Map<
+  string,
+  ReturnType<typeof createLoopNodeVerbPresentation>
+>();
+export function LOOP_NODE_VERB_PRESENTATION(locale = getLocale()) {
+  let value = loopNodeVerbPresentationByLocale.get(locale);
+  if (!value) {
+    value = createLoopNodeVerbPresentation(locale);
+    loopNodeVerbPresentationByLocale.set(locale, value);
+  }
+  return value;
 }

@@ -1385,3 +1385,106 @@ func findSkillListItemByName(items []skillListItem, name string) *skillListItem 
 	}
 	return nil
 }
+
+func TestSkillSourcesLanguage(t *testing.T) {
+	t.Run("Should format human totals and preserve configuration keys and TOON notes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := skillSourcesBundle(skillSourcesRecord{
+			Scope: string(contract.SettingsScopeWorkspace), workspace: "active",
+			Inherits: &contract.SettingsSkillSourceInheritancePayload{Sources: true},
+			Sources: []contract.SettingsSkillSourcePayload{{
+				Slug: "user", AlwaysOn: true, WorkspacePath: ".agents/skills", GlobalPath: "~/skills",
+				Roots: []contract.SettingsSkillSourceRootPayload{{
+					Exists: true, Readable: true, SkillCount: new(1234), Truncated: true,
+				}},
+			}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "sempre ativa") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "resultado parcial") || !strings.Contains(got, "workspace (active)") ||
+			!strings.Contains(got, "ajustes locais: custom_sources · herda: sources") {
+			t.Fatalf("sources = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "user,always on,.agents/skills,~/skills,1234,truncated") {
+			t.Fatalf("sources TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep source suggestions and quoted paths unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := compozyconfig.ValidateSkillSources([]string{"agentz"})
+		if err == nil {
+			t.Fatal("expected an unknown skill source")
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "desconhecida: \"agentz\"") ||
+			!strings.Contains(got, "opções válidas: ") || !strings.Contains(got, "agents") {
+			t.Fatalf("source error = %q", got)
+		}
+		msg := "invalid skill source path \"active/%s\": workspace-relative paths require workspace scope"
+		if got := skillSourceErrorDetail(msg); got != "caminho de origem de skills inválido \"active/%s\": "+
+			"caminhos relativos ao workspace exigem o escopo do workspace" {
+			t.Fatalf("path error = %q", got)
+		}
+	})
+}
+
+func TestSkillMutationLanguage(t *testing.T) {
+	t.Run("Should preserve the group and nested validation cause in both languages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := normalizeSkillGroup("team/.private")
+		if err == nil || err.Error() != "skill group segment \".private\": skill name must not be hidden" {
+			t.Fatalf("skill group error = %v", err)
+		}
+		want := "segmento \".private\" do grupo de skills: o nome da skill não pode começar com ponto"
+		if got := humanCLIErrorText(err); got != want {
+			t.Fatalf("group diagnostic = %q", got)
+		}
+	})
+	t.Run("Should translate only the status and action for a skill named disable", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		created := skillCreateBundle(skillCreateItem{Name: "disable", Status: "created", File: "/active/SKILL.md"})
+		got, err := created.human()
+		if err != nil || !strings.Contains(got, "criada") || !strings.Contains(got, "/active/SKILL.md") ||
+			!strings.Contains(got, "disable") {
+			t.Fatalf("created skill = %q, %v", got, err)
+		}
+		action := skillActionBundle("disable", "enable", SkillActionRecord{OK: true})
+		got, err = action.human()
+		if err != nil || !strings.Contains(got, "ativar") || !strings.Contains(got, "disable") ||
+			!strings.Contains(got, "sim") {
+			t.Fatalf("skill action = %q, %v", got, err)
+		}
+		toon, err := action.toon()
+		if err != nil || !strings.Contains(toon, "disable,enable,true") {
+			t.Fatalf("skill action TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestSkillResourceLanguage(t *testing.T) {
+	t.Run("Should translate path errors for bundled and filesystem resources", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, clean := range []func(string) (string, error){
+			cleanBundledSkillRelativePath,
+			cleanFilesystemSkillRelativePath,
+		} {
+			_, err := clean("../outside")
+			if err == nil || err.Error() != "skill file path must stay within the skill directory" ||
+				humanCLIErrorText(err) != "o caminho do arquivo deve ficar dentro do diretório da skill" {
+				t.Fatalf("skill path error = %v", err)
+			}
+		}
+	})
+	t.Run("Should keep authored skill instructions verbatim even if they match a catalog entry", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const content = "skill file path is required"
+		bundle := skillViewBundle(skillViewItem{Name: "active", Content: content}, content)
+		for _, render := range []func() (string, error){bundle.human, bundle.toon} {
+			got, err := render()
+			if err != nil || got != content {
+				t.Fatalf("skill body = %q, %v", got, err)
+			}
+		}
+	})
+}

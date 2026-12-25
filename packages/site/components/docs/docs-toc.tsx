@@ -1,9 +1,11 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_ui";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** "On this page": the section list beside the article, with the brand beam filling as you read. */
 import { cn } from "@compozy/ui";
 import { ChevronRight } from "@compozy/ui/icons";
-import { m, useScroll } from "motion/react";
+import { m as motion, useScroll } from "motion/react";
 import { useRef, type ReactNode } from "react";
 
 import { BEAM, BELOW_HEADER, LINE } from "@/components/docs/docs-classes";
@@ -58,6 +60,7 @@ export function DocsPageFrame({
 }) {
   const body = useRef<HTMLElement>(null);
   const ids = toc.map(item => item.id);
+  const locale = useSiteLocale();
   const active = useActiveHeading(ids);
   // A long page's list scrolls inside its rail: the current entry stays in view as you read.
   const rail = useRevealCurrent<HTMLElement>(active ?? "", "toc", '[aria-current="location"]');
@@ -81,16 +84,16 @@ export function DocsPageFrame({
       ) : (
         <nav
           ref={rail}
-          aria-label="On this page"
+          aria-label={m.docs_ui_toc({}, { locale })}
           className={cn(
             "docs-rail hidden max-h-[calc(100vh-136px)] overflow-y-auto pt-10 pb-10 xl:sticky xl:block xl:self-start",
             BELOW_HEADER
           )}
         >
-          <p className="m-0 mb-4 text-[13px] text-subtle">On this page</p>
+          <p className="m-0 mb-4 text-[13px] text-subtle">{m.docs_ui_toc({}, { locale })}</p>
           <div className="relative">
             <span aria-hidden className="absolute inset-y-0 left-0 w-px bg-site-light-120">
-              <m.span
+              <motion.span
                 style={{ scaleY: reduced ? 1 : scrollYProgress }}
                 className={cn("absolute inset-y-0 -left-px w-0.5 origin-top", BEAM)}
               />
@@ -105,6 +108,7 @@ export function DocsPageFrame({
 
 /** Below `xl` the rail is hidden: the same list, collapsed under the masthead. */
 export function DocsTocDisclosure({ toc }: { toc: readonly DocsTocItem[] }) {
+  const locale = useSiteLocale();
   if (toc.length === 0) return null;
   return (
     <details className={cn("group mt-7 rounded-[14px] border xl:hidden", LINE)}>
@@ -113,7 +117,7 @@ export function DocsTocDisclosure({ toc }: { toc: readonly DocsTocItem[] }) {
           aria-hidden
           className="size-3.5 text-subtle transition-transform group-open:rotate-90"
         />
-        On this page
+        {m.docs_ui_toc({}, { locale })}
         <span className="ml-auto font-mono text-[11.5px] text-subtle tabular-nums">
           {toc.length}
         </span>

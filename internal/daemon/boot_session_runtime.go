@@ -17,12 +17,13 @@ func (d *Daemon) bootSessionRuntime(
 	state *bootState,
 	cleanup *bootCleanup,
 ) error {
-	sessionWakeBridge, err := newSessionWakeBridge(ctx, func() sessionWakeSessionManager {
-		if state == nil || state.sessions == nil {
+	sessionWakeBridge, err := newSessionWakeBridge(func() sessionWakeSessionManager {
+		manager, ok := state.sessions.(sessionWakeSessionManager)
+		if !ok {
 			return nil
 		}
-		return state.sessions
-	}, state.logger)
+		return manager
+	})
 	if err != nil {
 		return fmt.Errorf("daemon: create session wake bridge: %w", err)
 	}
@@ -83,6 +84,9 @@ func (d *Daemon) bootSessionRuntime(
 }
 
 func configureSessionObservers(state *bootState, sessions SessionManager) {
+	if registrar, ok := sessions.(turnEndNotifierRegistrar); ok && state.browser != nil {
+		registrar.AddTurnEndNotifier(browserLifecycleObserver{controls: state.browser.Manager}.turnEnded)
+	}
 	if state.notifier != nil {
 		state.notifier.setSessionProfileResolver(
 			daemonSessionProfileResolver(sessions, "daemon: hook session profile is unavailable"),
@@ -105,7 +109,7 @@ func daemonSessionProfileResolver(
 	unavailableMessage string,
 ) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, sessionID string) (string, error) {
-		info, err := sessions.Status(ctx, sessionID)
+		info, err := storedSessionStatus(ctx, sessions, sessionID)
 		if err != nil {
 			return "", err
 		}

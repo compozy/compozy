@@ -1,4 +1,5 @@
-import { BrowserWindow } from "electron";
+import { getLocale } from "@compozy/i18n";
+import { BrowserWindow, type WebContents } from "electron";
 
 import type { ShellSnapshot } from "../state/app-state";
 import { linuxWindowIcon } from "./product-window-chrome";
@@ -60,7 +61,9 @@ export class BootWindow {
       this.render(this.#lastSnapshot);
       presentWindow(this.#window, this.#presentation);
     });
-    void this.#window.loadFile(options.pagePath).catch(options.onError);
+    void this.#window
+      .loadFile(options.pagePath, { query: { locale: getLocale() } })
+      .catch(options.onError);
   }
 
   render(snapshot: ShellSnapshot): void {
@@ -72,6 +75,11 @@ export class BootWindow {
     if (!this.#window.isDestroyed()) {
       presentWindow(this.#window, this.#presentation);
     }
+  }
+
+  /** The boot page, or `null` after the window closed. */
+  page(): WebContents | null {
+    return this.#window.isDestroyed() ? null : this.#window.webContents;
   }
 
   /** Whether the window was closed; a closed boot window cannot be shown again. */

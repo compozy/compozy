@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"reflect"
 	"slices"
@@ -250,6 +251,40 @@ func TestBindHostedMCPRetriesOnlyWhileTheDaemonCannotBeDialed(t *testing.T) {
 			_, err := bindHostedMCPWithDialRetry(t.Context(), client, request)
 			if !errors.Is(err, ErrHostedNonceInvalid) || client.bindCalls != 1 {
 				t.Fatalf("bind error = %v after %d calls; want the refusal on the first call", err, client.bindCalls)
+			}
+		})
+	})
+	t.Run("Should wait for a connected daemon longer than the dial window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			client := newHostedProxyClientStub(HostedBindResponse{BindID: "bind-1"})
+			client.beforeBind = func(ctx context.Context) error {
+				httptrace.ContextClientTrace(ctx).GotConn(httptrace.GotConnInfo{})
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(2 * hostedBindDialRetryWindow):
+					return nil
+				}
+			}
+			bind, err := bindHostedMCPWithDialRetry(t.Context(), client, request)
+			if err != nil || bind.BindID != "bind-1" || client.bindCalls != 1 {
+				t.Fatalf("bind = %#v, %v after %d calls; want the slow answer", bind, err, client.bindCalls)
+			}
+		})
+	})
+	t.Run("Should stop a dial that hangs until the window ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			client := newHostedProxyClientStub(HostedBindResponse{BindID: "bind-1"})
+			client.beforeBind = func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			started := time.Now()
+			_, err := bindHostedMCPWithDialRetry(t.Context(), client, request)
+			if !errors.Is(err, context.Canceled) || time.Since(started) != hostedBindDialRetryWindow {
+				t.Fatalf("bind error = %v after %s; want the end of the window", err, time.Since(started))
 			}
 		})
 	})
@@ -1234,6 +1269,7 @@ type hostedProxyClientStub struct {
 	bind         HostedBindResponse
 	bindErrors   []error
 	bindCalls    int
+	beforeBind   func(context.Context) error
 	callResult   HostedCallResponse
 	block        func(HostedCallRequest) (HostedCallResponse, error)
 	calls        []HostedCallRequest
@@ -1254,10 +1290,15 @@ func newHostedProxyClientStub(bind HostedBindResponse) *hostedProxyClientStub {
 	}
 }
 
-func (c *hostedProxyClientStub) BindHostedMCP(context.Context, HostedBindRequest) (HostedBindResponse, error) {
+func (c *hostedProxyClientStub) BindHostedMCP(ctx context.Context, _ HostedBindRequest) (HostedBindResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.bindCalls++
+	if c.beforeBind != nil {
+		if err := c.beforeBind(ctx); err != nil {
+			return HostedBindResponse{}, err
+		}
+	}
 	if len(c.bindErrors) > 0 {
 		err := c.bindErrors[0]
 		c.bindErrors = c.bindErrors[1:]
@@ -2096,7 +2137,390 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 			t.Fatalf("receipts = %+v, want %+v", client.served, want)
 		}
 	})
+
+	updatedMetadata := hostedToolView("compozy__hosted_first")
+	updatedMetadata.Descriptor.Description = "Updated hosted tool instructions"
+	updatedMetadata.Descriptor.ToolPresentation = tools.NewToolPresentation("Updated First", "", "")
+	updatedMetadata.Descriptor.ReadOnly = false
+	for _, tc := range []struct {
+		name       string
+		second     tools.ToolView
+		sameDigest bool
+	}{
+		{
+			name:   "Should omit cache TTL when a native tool update lands while a served receipt is in flight",
+			second: hostedToolView("compozy__hosted_second"),
+		},
+		{
+			name:   "Should omit cache TTL when an external MCP tool update lands while a served receipt is in flight",
+			second: hostedBudgetTestView("sentry", "echo"),
+		},
+		{
+			name:       "Should omit cache TTL when tool metadata changes while a served receipt is in flight",
+			second:     updatedMetadata,
+			sameDigest: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			first := hostedToolView("compozy__hosted_first")
+			if tc.sameDigest {
+				before := tools.NewAdvertisedCatalog([]tools.ToolView{first})
+				after := tools.NewAdvertisedCatalog([]tools.ToolView{tc.second})
+				if before.Digest != after.Digest || before.NativeDigest != after.NativeDigest {
+					t.Fatalf("expected identical advertised digests, got %+v vs %+v", before, after)
+				}
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			releaseReceipt := sync.OnceFunc(func() { close(release) })
+			var firstCall atomic.Bool
+			client := &hostedProxyClientStub{beforeServed: func(ctx context.Context, _ HostedServedRequest) {
+				if firstCall.CompareAndSwap(false, true) {
+					close(entered)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+			}}
+			catalog := newHostedProxyCatalog(HostedProxyOptions{})
+			server := newHostedProxyTestServer()
+			server.AddReceivingMiddleware(
+				catalog.middleware(client, "bind-moved"),
+				privateToolListCacheMiddleware(),
+			)
+			catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{first}})
+			session := connectHostedProxyClient(t, server)
+			firstResult := make(chan hostedListUpdate, 1)
+			go func() {
+				list, err := session.ListTools(ctx, nil)
+				firstResult <- hostedListUpdate{result: list, err: err}
+			}()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				releaseReceipt()
+				t.Fatal("first tools/list did not start reporting its receipt")
+			}
+			catalog.apply(
+				server,
+				client,
+				"bind-moved",
+				HostedProjectionResponse{Tools: []tools.ToolView{tc.second}},
+			)
+			releaseReceipt()
+			initial := <-firstResult
+			if initial.err != nil {
+				t.Fatalf("first ListTools() error = %v", initial.err)
+			}
+			if got, want := sdkToolNames(initial.result.Tools), []string{first.Descriptor.ID.String()}; !slices.Equal(
+				got,
+				want,
+			) {
+				t.Fatalf("first tools = %#v, want %#v", got, want)
+			}
+			if initial.result.TTLMs != 0 {
+				t.Fatalf("superseded first tools/list TTL = %d, want 0", initial.result.TTLMs)
+			}
+			refreshed, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatalf("second ListTools() error = %v", err)
+			}
+			if got, want := sdkToolNames(refreshed.Tools), []string{tc.second.Descriptor.ID.String()}; !slices.Equal(
+				got,
+				want,
+			) {
+				t.Fatalf("refreshed tools = %#v, want %#v", got, want)
+			}
+			if got, want := refreshed.Tools[0].Description, hostedToolDescription(
+				tc.second.Descriptor,
+			); got != want {
+				t.Fatalf("refreshed description = %q, want %q", got, want)
+			}
+			if refreshed.TTLMs != hostedToolListCacheTTLMs {
+				t.Fatalf("fresh tools/list TTL = %d, want %d", refreshed.TTLMs, hostedToolListCacheTTLMs)
+			}
+		})
+	}
+
+	t.Run("Should order tools/list behind a queued subscriptions/listen acknowledgment", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			decode := func(raw string) jsonrpc.Message {
+				t.Helper()
+				msg, err := jsonrpc.DecodeMessage([]byte(raw))
+				if err != nil {
+					t.Fatalf("DecodeMessage(%s) error = %v", raw, err)
+				}
+				return msg
+			}
+			stub := &hostedSubscriptionConnStub{reads: make(chan jsonrpc.Message, 4)}
+			gate := newHostedSubscriptionGate()
+			conn := hostedIdentityConnection{Connection: stub, subscriptions: gate}
+			catalog := &hostedProxyCatalog{subscriptions: gate}
+			handler := catalog.middleware(&hostedProxyClientStub{}, "bind-sub")(
+				func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) {
+					return &sdkmcp.ListToolsResult{}, nil
+				},
+			)
+			startList := func() <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					_, err := handler(t.Context(), mcpToolsListMethod, &sdkmcp.ListToolsRequest{})
+					done <- err
+				}()
+				synctest.Wait()
+				select {
+				case err := <-done:
+					t.Fatalf("tools/list completed before subscriptions/listen resolved: err=%v", err)
+				default:
+				}
+				return done
+			}
+
+			stub.reads <- decode(
+				`{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true}}}`,
+			)
+			if _, err := conn.Read(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			done := startList()
+			if err := conn.Write(t.Context(), decode(
+				`{"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged","params":{"notifications":{"toolsListChanged":true},"_meta":{"io.modelcontextprotocol/subscriptionId":2}}}`,
+			)); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := <-done; err != nil {
+				t.Fatalf("tools/list after ack error = %v", err)
+			}
+
+			stub.reads <- decode(`{"jsonrpc":"2.0","id":"sub-err","method":"subscriptions/listen","params":{}}`)
+			if _, err := conn.Read(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			done = startList()
+			if err := conn.Write(
+				t.Context(),
+				decode(`{"jsonrpc":"2.0","id":"sub-err","error":{"code":-32602,"message":"bad"}}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := <-done; err != nil {
+				t.Fatalf("tools/list after listen error response = %v", err)
+			}
+
+			stub.reads <- decode(`{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{}}`)
+			if _, err := conn.Read(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			done = startList()
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := <-done; err != nil {
+				t.Fatalf("tools/list after connection close = %v", err)
+			}
+		})
+	})
+
+	t.Run("Should zero stale tools/list cache TTL at the connection boundary after list_changed", func(t *testing.T) {
+		t.Parallel()
+		decode := func(raw string) jsonrpc.Message {
+			t.Helper()
+			msg, err := jsonrpc.DecodeMessage([]byte(raw))
+			if err != nil {
+				t.Fatalf("DecodeMessage(%s) error = %v", raw, err)
+			}
+			return msg
+		}
+		stub := &hostedSubscriptionConnStub{reads: make(chan jsonrpc.Message, 8)}
+		catalog := newHostedProxyCatalog(HostedProxyOptions{})
+		transport := hostedIdentityTransport{
+			Transport:     hostedSubscriptionTransportStub{conn: stub},
+			subscriptions: catalog.subscriptions,
+			freshness:     catalog.freshness,
+		}
+		conn, err := transport.Connect(t.Context())
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		handler := catalog.middleware(&hostedProxyClientStub{}, "bind-wire")(
+			privateToolListCacheMiddleware()(
+				func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) {
+					return &sdkmcp.ListToolsResult{
+						Tools: []*sdkmcp.Tool{{Name: "compozy__hosted_first"}},
+					}, nil
+				},
+			),
+		)
+		buildResponse := func(id int64) *jsonrpc.Response {
+			t.Helper()
+			stub.reads <- decode(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{}}`, id))
+			msg, readErr := conn.Read(t.Context())
+			if readErr != nil {
+				t.Fatalf("Read(%d) error = %v", id, readErr)
+			}
+			req, ok := msg.(*jsonrpc.Request)
+			if !ok {
+				t.Fatalf("Read(%d) = %T, want *jsonrpc.Request", id, msg)
+			}
+			extra, ok := req.Extra.(*sdkmcp.RequestExtra)
+			if !ok || extra == nil {
+				t.Fatalf("req.Extra(%d) = %T, want non-nil *sdkmcp.RequestExtra", id, req.Extra)
+			}
+			res, callErr := handler(t.Context(), mcpToolsListMethod, &sdkmcp.ListToolsRequest{Extra: extra})
+			if callErr != nil {
+				t.Fatalf("handler(%d) error = %v", id, callErr)
+			}
+			listed, ok := res.(*sdkmcp.ListToolsResult)
+			if !ok {
+				t.Fatalf("handler(%d) = %T, want *sdkmcp.ListToolsResult", id, res)
+			}
+			if listed.TTLMs != hostedToolListCacheTTLMs {
+				t.Fatalf("pre-write TTLMs(%d) = %d, want %d", id, listed.TTLMs, hostedToolListCacheTTLMs)
+			}
+			raw, marshalErr := json.Marshal(listed)
+			if marshalErr != nil {
+				t.Fatalf("json.Marshal(%d) error = %v", id, marshalErr)
+			}
+			return &jsonrpc.Response{ID: req.ID, Result: raw}
+		}
+		decodeWrittenList := func(msg jsonrpc.Message) sdkmcp.ListToolsResult {
+			t.Helper()
+			resp, ok := msg.(*jsonrpc.Response)
+			if !ok {
+				t.Fatalf("written message = %T, want *jsonrpc.Response", msg)
+			}
+			var got sdkmcp.ListToolsResult
+			if unmarshalErr := json.Unmarshal(resp.Result, &got); unmarshalErr != nil {
+				t.Fatalf("json.Unmarshal(Result) error = %v", unmarshalErr)
+			}
+			return got
+		}
+
+		// Case 1: notifications/tools/list_changed reaches Write before the older tools/list response.
+		staleAfterNotify := buildResponse(10)
+		if err := conn.Write(
+			t.Context(),
+			decode(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{}}`),
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Write(t.Context(), staleAfterNotify); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != 0 || got.CacheScope != "private" {
+			t.Fatalf("after list_changed: TTLMs=%d CacheScope=%q, want 0 and private", got.TTLMs, got.CacheScope)
+		}
+
+		// Case 2: a catalog update lands after middleware returns and before Write flushes the response.
+		staleAfterApply := buildResponse(11)
+		catalog.freshness.advanceCatalog()
+		if err := conn.Write(t.Context(), staleAfterApply); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != 0 || got.CacheScope != "private" {
+			t.Fatalf("after catalog advance: TTLMs=%d CacheScope=%q, want 0 and private", got.TTLMs, got.CacheScope)
+		}
+
+		// Case 3: a fresh tools/list response without intervening updates keeps its positive TTL.
+		fresh := buildResponse(12)
+		if err := conn.Write(t.Context(), fresh); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != hostedToolListCacheTTLMs ||
+			got.CacheScope != "private" {
+			t.Fatalf(
+				"fresh list: TTLMs=%d CacheScope=%q, want %d and private",
+				got.TTLMs,
+				got.CacheScope,
+				hostedToolListCacheTTLMs,
+			)
+		}
+
+		// Case 4: pending-map overflow conservatively zeroes TTL on evicted list responses while
+		// keeping normally tracked fresh responses cacheable and leaving non-list responses intact.
+		evicted := buildResponse(100)
+		var latest *jsonrpc.Response
+		for id := int64(101); id <= 100+hostedListPageLimit; id++ {
+			latest = buildResponse(id)
+		}
+		if err := conn.Write(t.Context(), evicted); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != 0 || got.CacheScope != "private" {
+			t.Fatalf(
+				"evicted list after overflow: TTLMs=%d CacheScope=%q, want 0 and private",
+				got.TTLMs,
+				got.CacheScope,
+			)
+		}
+		if err := conn.Write(t.Context(), latest); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != hostedToolListCacheTTLMs ||
+			got.CacheScope != "private" {
+			t.Fatalf(
+				"tracked fresh list after overflow: TTLMs=%d CacheScope=%q, want %d and private",
+				got.TTLMs,
+				got.CacheScope,
+				hostedToolListCacheTTLMs,
+			)
+		}
+		nonList := decode(`{"jsonrpc":"2.0","id":999,"result":{"content":[],"ttlMs":60000}}`)
+		if err := conn.Write(t.Context(), nonList); err != nil {
+			t.Fatal(err)
+		}
+		if resp, ok := stub.lastWrite().(*jsonrpc.Response); !ok ||
+			!strings.Contains(string(resp.Result), `"ttlMs":60000`) {
+			t.Fatalf("non-list response after overflow was modified: %#v", stub.lastWrite())
+		}
+	})
 }
+
+type hostedSubscriptionTransportStub struct {
+	conn sdkmcp.Connection
+}
+
+func (t hostedSubscriptionTransportStub) Connect(context.Context) (sdkmcp.Connection, error) {
+	return t.conn, nil
+}
+
+type hostedSubscriptionConnStub struct {
+	mu     sync.Mutex
+	reads  chan jsonrpc.Message
+	writes []jsonrpc.Message
+}
+
+func (c *hostedSubscriptionConnStub) Read(ctx context.Context) (jsonrpc.Message, error) {
+	select {
+	case msg := <-c.reads:
+		return msg, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *hostedSubscriptionConnStub) Write(_ context.Context, msg jsonrpc.Message) error {
+	c.mu.Lock()
+	c.writes = append(c.writes, msg)
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *hostedSubscriptionConnStub) lastWrite() jsonrpc.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.writes[len(c.writes)-1]
+}
+
+func (*hostedSubscriptionConnStub) Close() error      { return nil }
+func (*hostedSubscriptionConnStub) SessionID() string { return "stub" }
 
 // Invariant: a call for a tool that the daemon projects after the last applied snapshot reaches the daemon.
 // Owner: bind-scoped hosted proxy; canonical suite: hosted proxy tests.
@@ -2181,6 +2605,35 @@ func TestHostedProxyBudgetedToolList(t *testing.T) {
 		if !bytes.Equal(got, bytes.TrimSuffix(want, []byte("\n"))) {
 			t.Fatalf("default tools/list payload changed\ngot: %s\nwant: %s", got, want)
 		}
+	})
+
+	// Invariant: the proxy returns memory once after a burst of projection work and stays silent while idle.
+	// Owner: hosted proxy catalog; canonical suite: TestHostedProxyBudgetedToolList.
+	t.Run("Should trim memory once after each burst of projection work", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var trims atomic.Int32
+			server, proxy := newHostedProxyTestServer(), &hostedProxyClientStub{}
+			catalog := newHostedProxyCatalog(HostedProxyOptions{TrimMemory: func() { trims.Add(1) }})
+			settle := func(elapsed time.Duration, want int32) {
+				t.Helper()
+				time.Sleep(elapsed)
+				synctest.Wait()
+				if got := trims.Load(); got != want {
+					t.Fatalf("trims = %d, want %d", got, want)
+				}
+			}
+			update := HostedProjectionResponse{Tools: []tools.ToolView{hostedToolView("compozy__hosted_echo")}}
+			settle(time.Hour, 0)
+			for range 3 {
+				catalog.apply(server, proxy, "bind-trim", update)
+				settle(hostedMemoryTrimDelay/2, 0)
+			}
+			settle(time.Hour, 1)
+			catalog.apply(server, proxy, "bind-trim", update)
+			catalog.memory.stop()
+			settle(time.Hour, 1)
+		})
 	})
 
 	t.Run("Should retain the full list without a callable search tool", func(t *testing.T) {
@@ -2853,78 +3306,264 @@ func TestHostedProxyBudgetedListDelivery(t *testing.T) {
 			t.Fatal("untracked stdout write waited for the catalog")
 		}
 	})
+}
 
-	t.Run("Should expose core builtins eagerly and activate deferred builtins on search", func(t *testing.T) {
+func hostedRouterView(t *testing.T) tools.ToolView {
+	t.Helper()
+	for _, d := range builtin.NativeDescriptors() {
+		if d.ID == tools.ToolIDToolCall {
+			v := hostedBuiltinTestView(d.ID)
+			v.Descriptor = d
+			return v
+		}
+	}
+	t.Fatal("missing router")
+	return tools.ToolView{}
+}
+
+func TestHostedCatalogListing(t *testing.T) {
+	t.Parallel()
+	t.Run("Should expose only core tools and keep search stable [UT-008 UT-009 UT-011 UT-078]", func(t *testing.T) {
 		t.Parallel()
-		delegateID := tools.ToolID("compozy__subagent_delegate")
-		vaultID := tools.ToolID("compozy__vault_list")
-		searchView := hostedBuiltinTestView(tools.ToolIDToolSearch)
-		infoView := hostedBuiltinTestView(tools.ToolIDToolInfo)
-		delegateView := hostedBuiltinTestView(delegateID)
-		vaultView := hostedBuiltinTestView(vaultID)
-		full := []tools.ToolView{searchView, infoView, delegateView, vaultView}
-		for _, threshold := range []int{0, 1} {
-			t.Run(fmt.Sprintf("threshold=%d", threshold), func(t *testing.T) {
-				t.Parallel()
-				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-				defer cancel()
-				proxy := newHostedProxyClientStub(HostedBindResponse{
-					BindID: "bind-agy",
-					Tools:  full,
-					Digest: "initial",
-				})
-				proxy.block = func(req HostedCallRequest) (HostedCallResponse, error) {
-					if req.ToolName == tools.ToolIDToolSearch.String() {
-						return HostedCallResponse{DiscoveredToolIDs: []tools.ToolID{vaultID}}, nil
-					}
-					return HostedCallResponse{Result: tools.ToolResult{Content: []tools.ToolContent{
-						{Type: "text", Text: req.ToolName},
-					}}}, nil
+		views := []tools.ToolView{hostedRouterView(t)}
+		for id := range hostedCoreBuiltinTools {
+			views = append(views, hostedBuiltinTestView(id))
+		}
+		for i := range 10000 {
+			views = append(views, hostedBudgetTestView("fixture", fmt.Sprintf("echo%d", i)))
+		}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: views, Digest: "initial"})
+		stub.block = func(HostedCallRequest) (HostedCallResponse, error) {
+			return HostedCallResponse{
+				DiscoveredToolIDs: []tools.ToolID{"mcp__fixture__echo1"},
+				Result:            tools.ToolResult{Structured: []byte(`{"tools":[{"id":"mcp__fixture__echo1"}]}`)},
+			}, nil
+		}
+		updates, opts := hostedListUpdates()
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true, ToolListThreshold: 1}, opts)
+		list, err := session.ListTools(t.Context(), nil)
+		if err != nil || len(list.Tools) != 25 || list.NextCursor != "" {
+			t.Fatalf("catalog list = %v %v", list, err)
+		}
+		eager := []tools.ToolID{
+			tools.ToolIDToolSearch,
+			tools.ToolIDToolInfo,
+			tools.ToolIDToolCall,
+			tools.ToolIDTerminalExec,
+			tools.ToolIDMonitorCreate,
+		}
+		for _, tool := range list.Tools {
+			id := tools.ToolID(tool.Name)
+			if !isHostedCoreBuiltinTool(id) && id != tools.ToolIDToolCall ||
+				(tool.Meta["anthropic/alwaysLoad"] == true) != slices.Contains(eager, id) {
+				t.Fatalf("unexpected catalog entry %s", id)
+			}
+			if id == tools.ToolIDToolCall &&
+				(tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint != nil) {
+				t.Fatalf("unsafe hints: %+v", tool.Annotations)
+			}
+		}
+		result, err := session.CallTool(
+			t.Context(),
+			&sdkmcp.CallToolParams{
+				Name:      tools.ToolIDToolSearch.String(),
+				Arguments: map[string]string{"message": "echo"},
+			},
+		)
+		if err != nil || result.IsError || stub.lastCall(t).DiscoverTools {
+			t.Fatalf("search = %+v %v", result, err)
+		}
+		again, err := session.ListTools(t.Context(), nil)
+		if err != nil || !slices.Equal(sdkToolNames(again.Tools), sdkToolNames(list.Tools)) {
+			t.Fatalf("search changed listing: %v", err)
+		}
+		select {
+		case <-updates:
+			t.Fatal("unexpected discovery notification")
+		default:
+		}
+		reduced := slices.DeleteFunc(
+			slices.Clone(views),
+			func(v tools.ToolView) bool { return v.Descriptor.ID == tools.ToolIDTerminalExec },
+		)
+		stub.emitProjection(t, HostedProjectionResponse{Digest: "restricted", Tools: reduced})
+		select {
+		case update := <-updates:
+			if update.err != nil || len(update.result.Tools) != 24 ||
+				slices.Contains(sdkToolNames(update.result.Tools), tools.ToolIDTerminalExec.String()) {
+				t.Fatalf("restricted list = %+v", update)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("missing projection change")
+		}
+	})
+	t.Run("Should refresh the search directory when the projection changes [UT-010]", func(t *testing.T) {
+		t.Parallel()
+		search := hostedBuiltinTestView(tools.ToolIDToolSearch)
+		router := hostedRouterView(t)
+		initial := []tools.ToolView{search, router, hostedBudgetTestView("alpha", "first")}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "catalog", Tools: initial, Digest: "initial"})
+		updates, opts := hostedListUpdates()
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, opts)
+		description := func(list *sdkmcp.ListToolsResult, err error) string {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range list.Tools {
+				if tool.Name == tools.ToolIDToolSearch.String() {
+					return tool.Description
 				}
-				updates, options := hostedListUpdates()
-				session := startHostedBudgetProxy(
-					t,
-					proxy,
-					HostedProxyOptions{ToolListThreshold: threshold, DeferBuiltins: true},
-					options,
-				)
-				list, err := session.ListTools(ctx, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				got := sdkToolNames(list.Tools)
-				wantInitial := []string{
-					delegateID.String(),
-					tools.ToolIDToolInfo.String(),
-					tools.ToolIDToolSearch.String(),
-				}
-				if !slices.Equal(got, wantInitial) {
-					t.Fatalf("initial DeferBuiltins list = %v, want %v", got, wantInitial)
-				}
-				if _, err := session.CallTool(
-					ctx,
-					&sdkmcp.CallToolParams{Name: tools.ToolIDToolSearch.String()},
-				); err != nil {
-					t.Fatal(err)
-				}
-				select {
-				case update := <-updates:
-					if update.err != nil {
-						t.Fatal(update.err)
-					}
-					wantAfter := append(slices.Clone(wantInitial), vaultID.String())
-					slices.Sort(wantAfter)
-					if gotAfter := sdkToolNames(update.result.Tools); !slices.Equal(gotAfter, wantAfter) {
-						t.Fatalf("activated DeferBuiltins list = %v, want %v", gotAfter, wantAfter)
-					}
-				case <-ctx.Done():
-					t.Fatal("timed out waiting for deferred builtin list_changed notification")
-				}
-				res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: vaultID.String()})
-				if err != nil || res.IsError || proxy.lastCall(t).ToolName != vaultID.String() {
-					t.Fatalf("deferred builtin call = %#v, %v", res, err)
-				}
-			})
+			}
+			t.Fatal("missing search tool")
+			return ""
+		}
+		refresh := func(projection HostedProjectionResponse) string {
+			t.Helper()
+			// The SDK invalidates its list cache when it receives the projection notification.
+			stub.emitProjection(t, projection)
+			select {
+			case update := <-updates:
+				return description(update.result, update.err)
+			case <-time.After(2 * time.Second):
+				t.Fatal("missing directory change notification")
+				return ""
+			}
+		}
+		if got := description(session.ListTools(t.Context(), nil)); !strings.Contains(got, "- alpha: 1 tool") {
+			t.Fatal(got)
+		}
+		next := []tools.ToolView{
+			search,
+			router,
+			hostedBudgetTestView("beta", "one"),
+			hostedBudgetTestView("beta", "two"),
+		}
+		replaced := refresh(HostedProjectionResponse{Digest: "replaced", Tools: next})
+		if strings.Contains(replaced, "- alpha:") || !strings.Contains(replaced, "- beta: 2 tools") {
+			t.Fatal(replaced)
+		}
+		direct := refresh(HostedProjectionResponse{Digest: "direct", Tools: []tools.ToolView{search, next[2]}})
+		if direct != hostedToolDescription(search.Descriptor) {
+			t.Fatalf("direct listing retained the directory: %s", direct)
+		}
+	})
+	t.Run("Should describe only unlisted sources by count [UT-010 UT-040]", func(t *testing.T) {
+		t.Parallel()
+		views := []tools.ToolView{hostedRouterView(t), hostedBuiltinTestView(tools.ToolIDToolList)}
+		instructions := hostedServerOptions(true, views).Instructions
+		if !strings.Contains(instructions, "- compozy: 1 more tool") ||
+			!strings.Contains(instructions, "compozy__tool_call") ||
+			strings.Count(instructions, "\n- ") != 1 {
+			t.Fatal(instructions)
+		}
+		for n, suffix := range map[int]string{17: "... 1 more source", 18: "... 2 more sources"} {
+			counts := map[string]int{}
+			for i := range n {
+				counts[fmt.Sprintf("server%d", i)] = i + 1
+			}
+			got := catalogInstructions(counts)
+			if !strings.Contains(got, suffix+"\n") || strings.Count(got, "\n- ") != 16 ||
+				strings.Contains(got, "- server0:") {
+				t.Fatal(got)
+			}
+		}
+		if text := hostedServerOptions(true, views[:1]).Instructions; text != "" {
+			t.Fatal(text)
+		}
+	})
+	t.Run("Should cap the direct fallback in pinned order [UT-052 UT-086]", func(t *testing.T) {
+		t.Parallel()
+		var views []tools.ToolView
+		for i := range 2044 {
+			views = append(views, hostedBudgetTestView("fixture", fmt.Sprintf("echo%04d", i)))
+		}
+		pinned := []tools.ToolID{
+			tools.ToolIDToolList,
+			tools.ToolIDToolSearch,
+			tools.ToolIDToolInfo,
+			tools.ToolIDTerminalExec,
+			tools.ToolIDMonitorCreate,
+		}
+		for _, id := range pinned {
+			views = append(views, hostedBuiltinTestView(id))
+		}
+		stub := newHostedProxyClientStub(HostedBindResponse{BindID: "direct", Tools: views, Digest: "direct"})
+		stub.callResult = HostedCallResponse{Result: tools.ToolResult{Structured: []byte(`{"ok":true}`)}}
+		session := startHostedBudgetProxy(t, stub, HostedProxyOptions{Catalog: true}, nil)
+		instructions := session.InitializeResult().Instructions
+		if strings.Contains(instructions, tools.ToolIDToolCall.String()) ||
+			!strings.Contains(instructions, "tools/list") {
+			t.Fatalf("direct listing instructions = %q", instructions)
+		}
+		if got := hostedServerOptions(true, views[1:]).Instructions; got != "" {
+			t.Fatalf("unexpected limit notice for a complete list: %q", got)
+		}
+		params := &sdkmcp.ListToolsParams{}
+		var names []string
+		for _, want := range []int{1000, 1000, 48} {
+			page, err := session.ListTools(t.Context(), params)
+			if err != nil || len(page.Tools) != want {
+				t.Fatalf("page size want %d, error %v", want, err)
+			}
+			for _, tool := range page.Tools {
+				names = append(names, tool.Name)
+			}
+			params.Cursor = page.NextCursor
+		}
+		for i, id := range pinned {
+			if names[i] != id.String() {
+				t.Fatalf("pinned entries = %v", names[:5])
+			}
+		}
+		if params.Cursor != "" || names[2047] != "mcp__fixture__echo2042" || !slices.IsSorted(names[5:]) {
+			t.Fatal("incorrect overflow cut")
+		}
+		last := names[len(names)-1]
+		if !strings.Contains(instructions, last) {
+			t.Fatalf("missing cutoff %q in %q", last, instructions)
+		}
+		miss := func(name string) contract.ToolErrorPayload {
+			t.Helper()
+			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name})
+			if err != nil || result == nil || !result.IsError {
+				t.Fatalf("call %q = %v %v", name, result, err)
+			}
+			data, err := json.Marshal(result.StructuredContent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failure contract.ToolErrorResponse
+			if err := json.Unmarshal(data, &failure); err != nil || failure.Error.Code != tools.ErrorCodeNotFound {
+				t.Fatalf("call %q = %s, %v", name, data, err)
+			}
+			return failure.Error
+		}
+		if got := miss("mcp__fixture__echo2043"); got.ToolID != "mcp__fixture__echo2043" ||
+			!strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("overflow error = %+v", got)
+		}
+		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: last})
+		if err != nil || result == nil || result.IsError {
+			t.Fatalf("last listed tool = %v %v", result, err)
+		}
+
+		// A new tool sorts ahead of the last listed tool. Both remain in the permitted projection.
+		expanded := append(slices.Clone(views), hostedBudgetTestView("alpha", "first"))
+		stub.mu.Lock()
+		stub.bind.Tools, stub.bind.Digest = expanded, "expanded"
+		stub.mu.Unlock()
+		stub.emitProjection(t, HostedProjectionResponse{Tools: expanded, Digest: "expanded"})
+		if got := miss(last); got.ToolID.String() != last || !strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("displaced tool error = %+v", got)
+		}
+		if got := miss("mcp__fixture__absent"); got.ToolID != "" || strings.Contains(got.Message, "tool limit") {
+			t.Fatalf("unknown tool error = %+v", got)
+		}
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		if len(stub.calls) != 1 || stub.calls[0].ToolName != last {
+			t.Fatalf("expected one dispatch of %q, got %d calls", last, len(stub.calls))
 		}
 	})
 }

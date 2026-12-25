@@ -87,3 +87,7 @@ installation, relaunch on the new app version, matching owned-runtime version an
 `updated` outcome. The original configuration and workspace data must remain readable. Uninstall
 the app and verify its executable disappears while those files still exist. The native `Desktop (Windows install and update)` CI
 lane owns this acceptance; pending CI is not a passing Windows receipt.
+
+QA impact 2026-12-24 (download progress, walk pending): during an app download, the percentage must
+advance in steps of about 5 points or 5 seconds, and it must reach 100. The app must start at most one
+helper process for each step, and none for a repeated percentage.

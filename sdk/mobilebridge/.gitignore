@@ -1,0 +1,8 @@
+# gomobile outputs and interop test inputs (CI builds them).
+/build/
+/interop/ios/Mobilebridge.xcframework/
+/interop/ios/.build/
+/interop/ios/.swiftpm/
+/interop/android/libs/
+/interop/android/.gradle/
+/interop/android/build/

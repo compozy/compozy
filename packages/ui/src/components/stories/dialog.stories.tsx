@@ -13,6 +13,12 @@ import {
   DialogTrigger,
 } from "../dialog";
 import { Button } from "../button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../dropdown-menu";
 import { Input } from "../input";
 import { Label } from "../label";
 
@@ -71,6 +77,44 @@ export const NestedFocusHandoff: Story = {
     );
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(page.getByRole("button", { name: "Open projects" })).toHaveFocus());
+  },
+};
+
+function MenuOpenedDialog() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex gap-2">
+      <Button variant="outline">New task</Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="outline">Task actions</Button>} />
+        <DropdownMenuContent>
+          <DropdownMenuItem onClick={() => setOpen(true)}>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogTitle>Rename task</DialogTitle>
+          <DialogDescription>Update the display name of the task.</DialogDescription>
+          <Input aria-label="Task name" defaultValue="Spin up agent" />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The menu closes with the item that opened the dialog, so focus returns to the menu trigger. */
+export const OpenedFromMenu: Story = {
+  tags: ["play-fn"],
+  render: () => <MenuOpenedDialog />,
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", { name: "Task actions" });
+    const page = within(document.body);
+    await userEvent.click(trigger);
+    await userEvent.click(await page.findByRole("menuitem", { name: "Rename" }));
+    await userEvent.click(await page.findByRole("textbox", { name: "Task name" }));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(page.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
   },
 };
 
@@ -180,7 +224,7 @@ export const RuledHeader: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="ruled-header-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="ruled-header-dialog">
         <DialogHeader variant="ruled">
           <DialogTitle>Add workspace</DialogTitle>
           <DialogDescription>
@@ -205,7 +249,7 @@ export const RuledFooter: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="ruled-footer-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="ruled-footer-dialog">
         <div className="p-5">
           <DialogTitle className="text-base font-medium">Discard draft?</DialogTitle>
           <DialogDescription className="mt-2">
@@ -233,7 +277,7 @@ export const Unframed: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="unframed-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="unframed-dialog">
         <div
           data-testid="unframed-body"
           className="flex flex-col gap-3 p-5 text-sm text-muted-foreground"
@@ -258,7 +302,7 @@ export const RuledFull: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="ruled-full-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="ruled-full-dialog">
         <DialogHeader variant="ruled">
           <DialogTitle>Connect workspace</DialogTitle>
           <DialogDescription>

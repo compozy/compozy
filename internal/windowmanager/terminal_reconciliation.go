@@ -10,6 +10,7 @@ import (
 type terminalRetirementCommand struct{ ids map[string]bool }
 
 func (terminalRetirementCommand) CommandID() CommandID { return CommandWindowNavigate }
+func (terminalRetirementCommand) lifecycleRepair()     {}
 
 // ReconcileTerminalWindows removes dead terminal references, including undo and reopen history.
 func ReconcileTerminalWindows(snapshot Snapshot, live func(string) bool) (Snapshot, bool) {
@@ -35,6 +36,9 @@ func (m *Manager) RetireTerminals(ctx context.Context, workspaceID WorkspaceID, 
 		if err != nil {
 			return err
 		}
+		if _, stale := ReconcileTerminalWindows(snapshot, survivingTerminals(ids)); !stale {
+			return nil
+		}
 		_, err = m.Execute(ctx, CommandRequest{
 			WorkspaceID: workspaceID, ExpectedRevision: snapshot.Revision,
 			Actor: Actor{Kind: systemActorKind, ID: "terminal.retire"}, Origin: "terminal.retire",
@@ -49,8 +53,13 @@ func (m *Manager) RetireTerminals(ctx context.Context, workspaceID WorkspaceID, 
 	}
 }
 
+// survivingTerminals keeps every terminal outside ids. A nil set keeps none.
+func survivingTerminals(ids map[string]bool) func(string) bool {
+	return func(id string) bool { return ids != nil && !ids[id] }
+}
+
 func (r *reducer) retireTerminalWindows(snapshot *Snapshot, ids map[string]bool) bool {
-	reconciled, changed := ReconcileTerminalWindows(*snapshot, func(id string) bool { return ids != nil && !ids[id] })
+	reconciled, changed := ReconcileTerminalWindows(*snapshot, survivingTerminals(ids))
 	if !changed {
 		return false
 	}

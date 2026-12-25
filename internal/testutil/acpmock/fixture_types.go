@@ -34,6 +34,10 @@ type AgentFixture struct {
 	Tools           []string `json:"tools,omitempty"`
 	Prompt          string   `json:"prompt,omitempty"`
 	LoadSession     *bool    `json:"load_session,omitzero"`
+	// EmbeddedContext lets the client send files as resources separate from the prompt text.
+	EmbeddedContext bool `json:"embedded_context,omitzero"`
+	// PromptImages lets the client send image blocks with the prompt.
+	PromptImages bool `json:"prompt_images,omitzero"`
 	// ForkSession advertises the unstable ACP session/fork capability; the driver answers
 	// session/fork with a clone id after sending clone-id updates first (OpenCode shape).
 	ForkSession bool `json:"fork_session,omitzero"`
@@ -169,6 +173,10 @@ type Step struct {
 	ExpectErrorContains  string             `json:"expect_error_contains,omitempty"`
 	EmitOutput           bool               `json:"emit_output,omitzero"`
 	DriverControl        *DriverControlStep `json:"driver_control,omitzero"`
+
+	// LeaveRunning ends a command step when the client acknowledges the terminal. The turn continues
+	// and the terminal stays open.
+	LeaveRunning bool `json:"leave_running,omitzero"`
 }
 
 // DriverControlStep injects driver-level protocol or lifecycle faults.

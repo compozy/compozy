@@ -22,12 +22,14 @@ comparison, and verdict.
 Walk (task_11 plan):
 
 1. Select an argument-bearing command — the input bar morphs into its declared fields with
-   placeholders; ⇥ traverses in declared order; a dropdown opens with type-to-filter.
+   placeholders; ⇥ traverses in declared order; a dropdown opens with type-to-filter. The first
+   letters of an option show no error. Letters that no option has show the message.
 2. Press ⏎ with a required field empty — execution blocks and the first empty field focuses; paste
    a type-invalid value — the field shows its message and blocks until fixed.
 3. Fill a password-typed field — it renders masked; after execution, confirm no trace of the value
    in recents, query learning, or `compozy cmd-palette personalization show`.
-4. Press Esc mid-entry — search restores with every draft discarded; re-selecting starts clean.
+4. The footer reads **run** and **back**, and **move** only when a field is a dropdown. Press Esc
+   mid-entry — search restores with every draft discarded; re-selecting starts clean.
 5. Invoke the command via its bound chord — the palette opens directly in argument mode.
 6. Run a destructive command — the declared confirmation renders naming the target with Cancel
    focused; a held ⏎ from the trigger cannot confirm; Esc returns without executing; invalidate the
@@ -49,3 +51,6 @@ report's session matrix in a future QA cycle.
 At 360 × 480, check that argument fields stack, a long option wraps, and the active option scrolls
 into view with the arrow keys while focus stays on the input. Check the full invalidation reason,
 confirmation body and all actions remain reachable when the window is short. Cancel without running.
+
+QA impact 2026-12-25: not walked. Steps 1 and 4 are changed. In Brazilian Portuguese, the message of an
+empty field is **obrigatório**.

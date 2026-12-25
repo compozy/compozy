@@ -228,6 +228,7 @@ func capReplayMessage(message transcript.Message, limit int) (transcript.Message
 func cloneReplayMessage(message transcript.Message) transcript.Message {
 	cloned := message
 	cloned.Attachments = append(cloned.Attachments[:0:0], message.Attachments...)
+	cloned.BrowserAnnotations = append(json.RawMessage(nil), message.BrowserAnnotations...)
 	cloned.ToolInput = append(json.RawMessage(nil), message.ToolInput...)
 	if message.ToolResult != nil {
 		result := *message.ToolResult
@@ -245,7 +246,14 @@ func trimLargestReplayField(message *transcript.Message, excess int) bool {
 		raw  *json.RawMessage
 		size int
 	}
-	fields := []field{{text: &message.Content}, {text: &message.Thinking}, {raw: &message.ToolInput}}
+	fields := []field{
+		{
+			text: &message.Content,
+		},
+		{text: &message.Thinking},
+		{raw: &message.ToolInput},
+		{raw: &message.BrowserAnnotations},
+	}
 	if result := message.ToolResult; result != nil {
 		fields = append(fields,
 			field{text: &result.Stdout}, field{text: &result.Stderr}, field{text: &result.Content},

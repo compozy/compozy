@@ -1,19 +1,22 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import {
-  CheckIcon,
+  CheckCircle2,
   ChevronDownIcon,
+  CircleAlertIcon,
   CircleHelpIcon,
   CircleSlashIcon,
+  CircleX,
   ClockIcon,
   GitBranchIcon,
-  type LucideIcon,
 } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
-  cn,
+  Button,
   DropdownMenu,
   DropdownMenuTrigger,
-  Pill,
   Spinner,
   StateGlyph,
   Tooltip,
@@ -21,17 +24,9 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 
-import {
-  PULL_REQUEST_SHAPE_ICON,
-  SESSION_CHIP_CLASS,
-  SESSION_PULL_REQUEST_DETAILS_CLASS,
-} from "./session-pull-request-chip-style";
+import { PULL_REQUEST_SHAPE_ICON, SESSION_CHIP_CLASS } from "./session-pull-request-chip-style";
 import { SessionPullRequestDetails } from "./session-pull-request-details";
-import {
-  pullRequestChipModel,
-  type PullRequestChipModel,
-  type PullRequestSignalPart,
-} from "../lib/pull-request-signal";
+import { pullRequestChipModel, type PullRequestChipModel } from "../lib/pull-request-signal";
 import type { PullRequestExitPlanView } from "../lib/pull-request-actions";
 import type { SessionPullRequestFacts } from "../lib/session-pull-request";
 import type { SessionPullRequestPromptKind } from "../lib/pull-request-menu-tree";
@@ -53,15 +48,29 @@ export interface SessionPullRequestChipProps {
   onPrompt?: (kind: SessionPullRequestPromptKind, text: string) => void;
   /** Opens the Review panel on Changes (US-007.AC-8); absent in user scope. */
   onReviewChanges?: () => void;
+  /** Opens the session's worktree details; the menu shows `Worktree details` last. */
+  onOpenWorktree?: () => void;
   /** The linked item's own verbs: where it runs, its child session, link and unlink. */
   link?: Pick<SessionPullRequestMenuProps, "worktree" | "onOpenSession" | "onLink" | "onUnlink">;
   /** Opens with the menu shown (prototypes and stories). */
   defaultMenuOpen?: boolean;
 }
 
+/** What the tooltip reads: the full branch name, or the PR and each of its signals. */
+function chipSummary(model: PullRequestChipModel, locale: Locale): string {
+  if (model.kind === "branch") return model.branch;
+  return [
+    model.ariaLabel,
+    ...model.signals.map(signal => signal.label),
+    model.stale && m.session_work_stale({}, { locale }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /**
- * The session's branch or pull request in the topbar status zone (`_uiux.md` S1),
- * with the next delivery action in its menu (S2). No branch renders nothing.
+ * The session's branch or pull request in the head: the PR number or the branch name with one
+ * status mark. The menu carries the details and the next delivery action. No branch renders nothing.
  */
 export function SessionPullRequestChip({
   facts,
@@ -73,12 +82,16 @@ export function SessionPullRequestChip({
   onRefresh,
   onPrompt,
   onReviewChanges,
+  onOpenWorktree,
   link,
   defaultMenuOpen = false,
 }: SessionPullRequestChipProps) {
+  const locale = useLocale();
+
   const [menuOpen, setMenuOpen] = useState(defaultMenuOpen);
-  const model = pullRequestChipModel(facts);
+  const model = pullRequestChipModel(facts, locale);
   if (model === null) return null;
+  const Glyph = model.kind === "branch" ? GitBranchIcon : PULL_REQUEST_SHAPE_ICON[model.shape];
 
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -86,26 +99,41 @@ export function SessionPullRequestChip({
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
-              aria-label={model.ariaLabel}
-              className={SESSION_CHIP_CLASS}
-              data-kind={model.kind}
-              data-slot="session-pull-request-chip"
-              data-stale={model.kind === "pull-request" && model.stale ? "true" : undefined}
-              data-testid="session-pull-request-chip"
-              render={<button type="button" />}
+              render={
+                <Button
+                  aria-label={model.ariaLabel}
+                  className={SESSION_CHIP_CLASS}
+                  data-kind={model.kind}
+                  data-slot="session-pull-request-chip"
+                  data-stale={model.kind === "pull-request" && model.stale ? "true" : undefined}
+                  data-testid="session-pull-request-chip"
+                  size="sm"
+                  type="button"
+                  variant="quiet"
+                />
+              }
             />
           }
         >
-          <ChipBody model={model} refreshing={refreshing} />
-          <ChevronDownIcon aria-hidden="true" className="text-subtle" />
+          <Glyph aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          {model.kind === "branch" ? (
+            <span className={MONO_ID} data-slot="chip-branch">
+              {model.branchLabel}
+            </span>
+          ) : (
+            <span className="tabular-nums" data-slot="chip-number">
+              #{model.number}
+            </span>
+          )}
+          <ChipMark model={model} refreshing={refreshing} />
+          <ChevronDownIcon aria-hidden="true" className="size-3 text-subtle" />
         </TooltipTrigger>
         <TooltipContent
-          align="start"
-          className={SESSION_PULL_REQUEST_DETAILS_CLASS}
+          className="max-w-80 text-wrap wrap-anywhere"
           data-testid="session-pull-request-tooltip"
           side="bottom"
         >
-          <SessionPullRequestDetails model={model} />
+          {chipSummary(model, locale)}
         </TooltipContent>
       </Tooltip>
       <SessionPullRequestMenu
@@ -114,8 +142,15 @@ export function SessionPullRequestChip({
         controllable={controllable}
         exitPlan={exitPlan}
         exitRunning={exitRunning}
+        header={<ChipMenuHeader model={model} />}
+        label={
+          model.kind === "branch"
+            ? m.session_work_branch_actions({}, { locale })
+            : m.session_work_pull_request_actions({}, { locale })
+        }
         observedAt={facts.pull_request_lookup?.observed_at}
         onExitAction={onExitAction}
+        onOpenWorktree={onOpenWorktree}
         onPrompt={onPrompt}
         onRefresh={onRefresh}
         onReviewChanges={onReviewChanges}
@@ -126,57 +161,97 @@ export function SessionPullRequestChip({
   );
 }
 
-function ChipGlyph({ icon: Icon, refreshing }: { icon: LucideIcon; refreshing: boolean }) {
-  return (
-    <span className="grid size-3 shrink-0 place-items-center text-subtle" data-slot="chip-glyph">
-      {refreshing ? <Spinner aria-label="Refreshing" className="size-3" /> : <Icon aria-hidden />}
-    </span>
-  );
-}
+const MONO_ID = "min-w-0 font-mono text-mono-id tracking-mono-id";
 
-const MONO_ID = "font-mono text-mono-id tracking-mono-id text-fg-2";
+function ChipMenuHeader({ model }: { model: PullRequestChipModel }) {
+  const locale = useLocale();
 
-function ChipBody({ model, refreshing }: { model: PullRequestChipModel; refreshing: boolean }) {
-  if (model.kind === "branch") {
-    return (
-      <>
-        <ChipGlyph icon={GitBranchIcon} refreshing={refreshing} />
-        <span className={MONO_ID} data-slot="chip-branch">
-          {model.branchLabel}
-        </span>
-        <BranchMarker marker={model.marker} />
-      </>
-    );
-  }
+  const Glyph = model.kind === "branch" ? GitBranchIcon : PULL_REQUEST_SHAPE_ICON[model.shape];
   return (
     <>
-      <ChipGlyph icon={PULL_REQUEST_SHAPE_ICON[model.shape]} refreshing={refreshing} />
-      <span
-        className={cn(
-          MONO_ID,
-          "font-medium tabular-nums",
-          model.stale && "underline decoration-faint decoration-dotted underline-offset-3"
+      <div className="flex items-center gap-2 text-small-body font-medium text-fg">
+        <Glyph aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        {model.kind === "branch" ? (
+          m.session_work_branch({}, { locale })
+        ) : (
+          <>
+            {m.session_work_pull_request({}, { locale })}
+            {model.number}
+            <span className="ml-auto text-eyebrow text-muted-foreground">{model.word}</span>
+          </>
         )}
-        data-slot="chip-number"
-      >
-        #{model.number}
-      </span>
-      <span className="text-muted-foreground" data-slot="chip-word">
-        {model.word}
-      </span>
-      {model.signals.map(signal => (
-        <ChipSignal key={signal.id} signal={signal} />
-      ))}
-      {model.stale ? (
-        <span className="grid place-items-center text-subtle" data-slot="chip-stale">
-          <ClockIcon aria-label="Stale" />
-        </span>
-      ) : null}
+      </div>
+      <SessionPullRequestDetails model={model} />
     </>
   );
 }
 
+/**
+ * One mark beside the number. A failure takes precedence over activity and keeps its words, so a
+ * blocker stays readable at rest; stale facts show only their age mark.
+ */
+function ChipMark({ model, refreshing }: { model: PullRequestChipModel; refreshing: boolean }) {
+  const locale = useLocale();
+
+  if (model.kind === "branch") {
+    if (refreshing)
+      return <Spinner aria-label={m.session_work_refreshing({}, { locale })} className="size-3" />;
+    return <BranchMarker marker={model.marker} />;
+  }
+  if (model.stale) {
+    return (
+      <span className="grid place-items-center text-subtle" data-slot="chip-stale">
+        <ClockIcon aria-label={m.session_work_stale({}, { locale })} className="size-3" />
+      </span>
+    );
+  }
+  const failure = model.signals.find(signal => signal.tone === "destructive");
+  if (failure) {
+    const Mark = failure.id === "checks" ? CircleX : CircleAlertIcon;
+    return (
+      <span
+        className="inline-flex items-center gap-1 text-destructive tabular-nums"
+        data-signal={failure.id}
+        data-slot="chip-signal"
+        data-tone="destructive"
+      >
+        <Mark aria-hidden className="size-3.5" />
+        {failure.label}
+      </span>
+    );
+  }
+  const pending = model.signals.find(signal => signal.mark === "spinner");
+  if (refreshing || pending) {
+    return (
+      <span
+        className="grid place-items-center text-muted-foreground"
+        data-signal={pending?.id}
+        data-slot="chip-signal"
+      >
+        <Spinner
+          aria-label={refreshing ? m.session_work_refreshing({}, { locale }) : pending?.label}
+          className="size-3"
+        />
+      </span>
+    );
+  }
+  const ready = model.signals.find(signal => signal.id === "ready");
+  if (!ready) return null;
+  return (
+    <span
+      className="grid place-items-center text-success"
+      data-signal="ready"
+      data-slot="chip-signal"
+      data-tone="success"
+    >
+      <CheckCircle2 aria-label={ready.label} className="size-3.5" />
+    </span>
+  );
+}
+
 function BranchMarker({ marker }: { marker: "pending" | "unavailable" | "incomplete" | null }) {
+  const locale = useLocale();
+
   if (marker === null) return null;
   return (
     <span
@@ -185,46 +260,18 @@ function BranchMarker({ marker }: { marker: "pending" | "unavailable" | "incompl
       data-slot="chip-marker"
     >
       {marker === "pending" ? (
-        <StateGlyph label="Looking up" size="sm" state="queued" />
+        <StateGlyph label={m.session_work_looking_up({}, { locale })} size="sm" state="queued" />
       ) : marker === "unavailable" ? (
-        <CircleSlashIcon aria-label="Unavailable" />
+        <CircleSlashIcon
+          aria-label={m.session_work_unavailable({}, { locale })}
+          className="size-3"
+        />
       ) : (
-        <CircleHelpIcon aria-label="No confirmed match" />
+        <CircleHelpIcon
+          aria-label={m.session_work_no_confirmed_match({}, { locale })}
+          className="size-3.5"
+        />
       )}
     </span>
-  );
-}
-
-const SIGNAL_TONE_CLASS = { destructive: "text-destructive", success: "text-success" } as const;
-
-function ChipSignal({ signal }: { signal: PullRequestSignalPart }) {
-  const toneClass =
-    signal.tone === "destructive" || signal.tone === "success"
-      ? SIGNAL_TONE_CLASS[signal.tone]
-      : "";
-  return (
-    <>
-      <span aria-hidden="true" className="text-faint">
-        ·
-      </span>
-      <span
-        className={cn(
-          "inline-flex items-center gap-1 text-muted-foreground tabular-nums",
-          toneClass
-        )}
-        data-signal={signal.id}
-        data-slot="chip-signal"
-        data-tone={signal.tone ?? undefined}
-      >
-        {signal.mark === "dot" ? (
-          <Pill.Dot size="sm" tone={signal.tone ?? "neutral"} />
-        ) : signal.mark === "spinner" ? (
-          <Spinner aria-hidden="true" className="size-2.5" role={undefined} />
-        ) : signal.mark === "check" ? (
-          <CheckIcon aria-hidden="true" />
-        ) : null}
-        {signal.label}
-      </span>
-    </>
   );
 }

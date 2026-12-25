@@ -3,6 +3,7 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 const (
+	sessionCatalogDeniedDescription        = "Catalog access denied (session_label_forbidden for label queries)"
 	sessionCatalogKindParam                = "kind"
 	sessionCatalogWorkspaceMatchParam      = "workspace_match"
 	agentIdentityDeniedDescription         = "Agent identity is denied"
@@ -17,7 +18,7 @@ const (
 )
 
 func sessionCatalogOperations() []OperationSpec {
-	return []OperationSpec{
+	return append(sessionLabelOperations(), []OperationSpec{
 		sessionCatalogListOperation(),
 		sessionCatalogFacetsOperation(),
 		sessionCatalogStreamOperation(),
@@ -27,7 +28,8 @@ func sessionCatalogOperations() []OperationSpec {
 		sessionInteractionsOperation(),
 		sessionPendingInteractionsOperation(),
 		sessionAttentionSummaryOperation(),
-	}
+		sessionAgentChoicesOperation(),
+	}...)
 }
 
 func sessionPromptCancelOperation() OperationSpec {
@@ -92,6 +94,15 @@ func sessionCatalogListOperation() OperationSpec {
 	}
 }
 
+func sessionIncludeCapabilitiesQueryParam() ParameterSpec {
+	return boolQueryParam(
+		"include_capabilities",
+		"Include the slash commands, the provider capabilities and the permission policy of each session. "+
+			"The default is true. With false, these fields are empty and a page is small; "+
+			"the read of one session always has them.",
+	)
+}
+
 // sessionCatalogListParameters lists the catalog read's filters: scope and
 // population first, then the shelf visibilities, ordering and paging.
 func sessionCatalogListParameters() []ParameterSpec {
@@ -101,6 +112,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 		sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 		boolQueryParam("include_health", "Include metadata-only health for returned sessions"),
+		sessionIncludeCapabilitiesQueryParam(),
 		boolQueryParam(
 			"include_ancestors",
 			"Include ancestors outside the ranked page without changing the total or cursor. "+
@@ -109,6 +121,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		sessionAncestorScopeQueryParam(),
 		boolQueryParam("skip_total", "Omit the exact catalog count for a bounded cursor read"),
 		boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from the page and its total"),
+		sessionInstanceThreadsQueryParam(),
 		boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
 		boolQueryParam("exclude_automation", automationParamDescription),
 		enumQueryParam(
@@ -123,6 +136,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 	}
 	params = append(params, sessionCatalogKindAgentModelParameters()...)
 	params = append(params, sessionCatalogRowParameters()...)
+	params = append(params, sessionLabelParameters()...)
 	return withProfileScope(params...)
 }
 
@@ -182,7 +196,17 @@ func sessionCatalogRowParameters() []ParameterSpec {
 			"sort",
 			"Stable session ordering; pinned (the operator's Pinned order, pages by pin with each pin's "+
 				"subtree) requires pinned=only",
-			[]string{"recent", "created", "name", "last_activity", "attention", "navigator", "manual", "pinned"},
+			[]string{
+				"recent",
+				"created",
+				"name",
+				"last_activity",
+				"attention",
+				"navigator",
+				"manual",
+				"pinned",
+				"label",
+			},
 		),
 		queryParam("cursor", "Opaque next_cursor from the previous page", false),
 		intQueryParam("limit", "Sessions per page (1-100)"),
@@ -325,11 +349,7 @@ func sessionCatalogStreamOperation() OperationSpec {
 			queryParam("workspace_id", "Workspace id or path", false),
 			boolQueryParam("all_workspaces", "Subscribe to the explicit all-workspaces aggregate"),
 			optionalLastEventIDHeaderParam("Resume after this catalog sequence"),
-			queryParam(
-				"last_event_id",
-				"Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
-				false,
-			),
+			lastEventIDQueryParam(),
 		),
 		Responses: []ResponseSpec{
 			{Status: 101, Description: specEventStreamUpgrade},
@@ -363,6 +383,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: withProfileScope(append([]ParameterSpec{
 			boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from all session counts"),
+			sessionInstanceThreadsQueryParam(),
 			boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
 			boolQueryParam("exclude_automation", automationFacetsParamDescription),
 			queryParam("workspace_id", "Workspace id or path", false),
@@ -408,7 +429,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 				"Visibility of pinned sessions and the subtrees their pins carry; included by default",
 				[]string{specExcludeKey, specOnlyKey, specIncludeKey},
 			),
-		}, sessionCatalogKindAgentModelParameters()...)...),
+		}, sessionFacetExtraParameters()...)...),
 		Responses: []ResponseSpec{
 			{
 				Status:      200,
@@ -416,7 +437,9 @@ func sessionCatalogFacetsOperation() OperationSpec {
 				Body:        contract.SessionCatalogFacetsResponse{},
 			},
 			{Status: 400, Description: "Invalid catalog scope or filters", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: sessionCatalogDeniedDescription, Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "Stale label catalog", Body: contract.ErrorPayload{}},
 			{Status: 410, Description: workspaceRootMissingDescription, Body: contract.ErrorPayload{}},
 			{Status: 503, Description: "Session catalog facets are unavailable", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
@@ -428,7 +451,9 @@ func sessionCatalogListResponses() []ResponseSpec {
 	return []ResponseSpec{
 		{Status: 200, Description: "OK", Body: contract.SessionCatalogResponse{}},
 		{Status: 400, Description: "Invalid session list query or cursor", Body: contract.ErrorPayload{}},
+		{Status: 403, Description: sessionCatalogDeniedDescription, Body: contract.ErrorPayload{}},
 		{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
+		{Status: 409, Description: "Stale label catalog", Body: contract.ErrorPayload{}},
 		{Status: 410, Description: workspaceRootMissingDescription, Body: contract.ErrorPayload{}},
 		{
 			Status:      503,
@@ -437,4 +462,16 @@ func sessionCatalogListResponses() []ResponseSpec {
 		},
 		{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 	}
+}
+
+// sessionInstanceThreadsQueryParam documents the always-on thread mode shared by
+// the catalog page and its facets.
+func sessionInstanceThreadsQueryParam() ParameterSpec {
+	return enumQueryParam(
+		"instance_threads",
+		"Include (default), exclude, or keep only always-on instance threads: each always-on main session "+
+			"and the sessions nested under it. Forks and continuations of a main are not part of its thread. "+
+			"exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+		contract.SessionCatalogInstanceThreadsValues(),
+	)
 }

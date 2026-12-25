@@ -24,7 +24,7 @@ func (n *daemonNativeTools) sessionInputsClear(
 	}
 	actorKind, actorID := "agent", firstNonEmpty(scope.AgentName, scope.SessionID)
 	if scope.Operator {
-		actorKind, actorID = "human", "operator"
+		actorKind, actorID = "human", nativeOperatorActor
 	}
 	result, err := n.deps.Sessions.ClearPendingInputs(ctx, sessionID, session.PromptCaller{
 		Kind: actorKind, ID: actorID, Source: req.ToolID.String(),

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,7 +25,7 @@ func parseExtensionInstallPlan(
 ) (extensionInstallPlan, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
-		return extensionInstallPlan{}, errors.New("cli: extension install source is required")
+		return extensionInstallPlan{}, cliErrorf("cli: extension install source is required")
 	}
 
 	request := contract.InstallExtensionRequest{
@@ -94,17 +93,17 @@ func isPathLikeExtensionInstallRef(value string) bool {
 func resolveExtensionInstallPath(value string) (string, error) {
 	absPath, err := filepath.Abs(value)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve extension install path %q: %w", value, err)
+		return "", wrapCLIError("cli: resolve extension install path %q", err, value)
 	}
 	info, err := os.Stat(absPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("cli: extension install path %q does not exist", value)
+		return "", cliErrorf("cli: extension install path %q does not exist", value)
 	}
 	if err != nil {
-		return "", fmt.Errorf("cli: inspect extension install path %q: %w", value, err)
+		return "", wrapCLIError("cli: inspect extension install path %q", err, value)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("cli: extension install path %q must be a directory", value)
+		return "", cliErrorf("cli: extension install path %q must be a directory", value)
 	}
 	return filepath.Clean(absPath), nil
 }
@@ -112,7 +111,7 @@ func resolveExtensionInstallPath(value string) (string, error) {
 func validateGitHubExtensionRef(value string) error {
 	ref := strings.TrimSpace(value)
 	if ref == "" {
-		return errors.New("GitHub repository is required")
+		return cliErrorf("GitHub repository is required")
 	}
 	repository := ref
 	if before, _, found := strings.CutLast(repository, "@"); found && before != "" {
@@ -120,7 +119,7 @@ func validateGitHubExtensionRef(value string) error {
 	}
 	parts := strings.Split(repository, "/")
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
-		return fmt.Errorf("GitHub repository %q must use owner/repo format", ref)
+		return cliErrorf("GitHub repository %q must use owner/repo format", ref)
 	}
 	return nil
 }
@@ -128,11 +127,11 @@ func validateGitHubExtensionRef(value string) error {
 func validateGitExtensionRef(value string) error {
 	ref := strings.TrimSpace(value)
 	if ref == "" {
-		return errors.New("cli: git repository URL is required")
+		return cliErrorf("cli: git repository URL is required")
 	}
 	repository, _ := splitExtensionDistributionRef(ref)
 	if err := registrygit.ValidateRepositoryRef(repository); err != nil {
-		return fmt.Errorf("cli: invalid git repository URL: %w", err)
+		return wrapCLIError("cli: invalid git repository URL", err)
 	}
 	return nil
 }

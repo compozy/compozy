@@ -121,3 +121,11 @@ QA impact 2026-11-14: rail deletes now use the OS shell's persistent lifecycle h
 request store, so the shared confirmation survives the daemon removing the session window. The catalog
 modal's own host was already outside the row list. Automated coverage and reset scope: see the
 2026-11-14 note in `RT-session-list-row-actions.md`.
+
+## Non-main roots of an always-on agent (#2012)
+
+1. Start an always-on agent in a workspace. Record its main session ID.
+2. Create another user session with the same agent, workspace and profile. Leave it unpinned and outside folders.
+3. Open Sessions with child sessions hidden. Check the second root in List and Kanban.
+4. Send a prompt to the second root. Confirm that Working shows the same session ID during the turn.
+5. Verify that the main session remains accessible from the agent. It has no duplicate row in either view.

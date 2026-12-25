@@ -1,4 +1,6 @@
 "use client";
+import * as messages from "@compozy/i18n/messages/site_download";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The interactive and motion-backed marketing primitives: install command, product camera, windows, plates. */
 import { CopyIconButton, cn } from "@compozy/ui";
@@ -10,6 +12,7 @@ import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion
 import { SHOT_SIZES, WHOLE, focusToTransform, type Focus } from "@/components/site/layout";
 
 export function InstallCommand({ command, className }: { command: string; className?: string }) {
+  const locale = useSiteLocale();
   return (
     <div
       className={cn(
@@ -23,7 +26,7 @@ export function InstallCommand({ command, className }: { command: string; classN
       <code className="truncate font-mono text-[13.5px] text-fg">{command}</code>
       <CopyIconButton
         value={command}
-        copyLabel="Copy command"
+        copyLabel={messages.site_download_copy_command({}, { locale })}
         size="icon-sm"
         variant="quiet"
         className="[&_svg]:size-3.5 data-[copied=true]:text-brand-strong data-[copy-state=failed]:text-destructive"

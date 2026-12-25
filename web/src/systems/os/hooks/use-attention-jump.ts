@@ -1,9 +1,16 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
-import { sessionDetailOptions, SessionNotFoundError } from "@/systems/session";
+import {
+  requestSessionFind,
+  sessionDetailOptions,
+  SessionNotFoundError,
+  type SessionFindTarget,
+} from "@/systems/session";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import type { OsOpenTarget } from "../lib/os-types";
@@ -35,11 +42,11 @@ export interface AttentionJumpTarget {
    */
   reuseSessionWindow?: boolean;
   replaceSessionId?: string;
+  /** Opens the session at a message of a search, with Find on its words. */
+  find?: SessionFindTarget;
 }
 
 export type AttentionJump = (target: AttentionJumpTarget) => void;
-
-const OPEN_FAILURE = "Couldn't open this session. Try again.";
 
 function sessionRoute(agentName: string, sessionId: string, computerId: ComputerId) {
   return {
@@ -57,6 +64,7 @@ function sessionRoute(agentName: string, sessionId: string, computerId: Computer
  * detail supplies the missing agent route.
  */
 export function useAttentionJump(): AttentionJump {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const open = useOpenTarget();
   const activationRef = useRef(0);
@@ -67,10 +75,15 @@ export function useAttentionJump(): AttentionJump {
     const binding = ownerDataScope(target.workspaceId);
     const activation = ++activationRef.current;
     if (sessionId === "") {
-      notifyUser({ message: OPEN_FAILURE, tone: "error" });
+      notifyUser({
+        message: m.shell_commands_couldnt_open_this_session_try_again({}, { locale }),
+        tone: "error",
+      });
       return;
     }
-    const land = (agentName: string) =>
+    const land = (agentName: string) => {
+      // In memory only: a window route is saved, and the text of a search is not.
+      if (target.find) requestSessionFind({ computerId, sessionId }, target.find);
       open(
         {
           app: "session",
@@ -89,8 +102,9 @@ export function useAttentionJump(): AttentionJump {
             : {}),
           ...(target.reuseSessionWindow ? { reuseSessionWindow: true } : {}),
         },
-        OPEN_FAILURE
+        m.shell_commands_couldnt_open_this_session_try_again({}, { locale })
       );
+    };
     const agentName = target.agentName?.trim();
     if (agentName) {
       land(agentName);
@@ -105,7 +119,10 @@ export function useAttentionJump(): AttentionJump {
         if (activation !== activationRef.current) return;
         const resolvedAgentName = session.agent_name.trim();
         if (resolvedAgentName === "") {
-          notifyUser({ message: OPEN_FAILURE, tone: "error" });
+          notifyUser({
+            message: m.shell_commands_couldnt_open_this_session_try_again({}, { locale }),
+            tone: "error",
+          });
           return;
         }
         land(resolvedAgentName);
@@ -113,7 +130,10 @@ export function useAttentionJump(): AttentionJump {
       .catch(error => {
         if (activation !== activationRef.current) return;
         notifyUser({
-          message: error instanceof SessionNotFoundError ? "Session not found" : OPEN_FAILURE,
+          message:
+            error instanceof SessionNotFoundError
+              ? m.shell_commands_session_not_found({}, { locale })
+              : m.shell_commands_couldnt_open_this_session_try_again({}, { locale }),
           tone: "error",
         });
       });

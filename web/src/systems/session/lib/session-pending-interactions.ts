@@ -1,3 +1,10 @@
+import {
+  interactionBlocksAgent,
+  pendingInteractions,
+  type PermissionRequest,
+} from "@compozy/client-core";
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * Reads over the sanitized pending-interaction projection the daemon embeds on
  * every session payload. These are the only source of a needs-you *reason* on
@@ -13,43 +20,15 @@
 // catalog stream, which a payload read (and every view that renders one) must not load.
 import { terminalAttentionReason } from "@/systems/terminal/lib/terminal-permission-copy";
 
-import type {
-  PermissionRequest,
-  SessionInteractionRecord,
-  SessionPayload,
-  SessionPendingInteraction,
-} from "../types";
-
-const PENDING_STATUSES: ReadonlySet<string> = new Set(["pending", "orphaned"]);
+import type { SessionInteractionRecord, SessionPayload } from "../types";
 
 /** Daemon resolution written when boot reconciliation expires a pre-crash decision. */
 export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
 
-export function pendingInteractions(session: SessionPayload): SessionPendingInteraction[] {
-  return (session.pending_interactions ?? []).filter(interaction =>
-    PENDING_STATUSES.has(interaction.status)
-  );
-}
-
-/**
- * A pending permission row as the dock's request. Decisions go to the session and request that
- * asked, so any surface that shows another session's ask answers it in place.
- */
-export function pendingInteractionPermission(ask: SessionPendingInteraction): PermissionRequest {
-  return {
-    requestId: ask.provider_request_id,
-    ...(ask.tool_id ? { toolId: ask.tool_id } : {}),
-    toolName: ask.tool_id || ask.title || "unknown",
-    toolInput: {},
-    action: "",
-    resource: "",
-    supportedDecisions: ask.decisions,
-    turnId: ask.turn_id,
-  };
-}
-
 function countOfKind(session: SessionPayload, kind: string): number {
-  return pendingInteractions(session).filter(interaction => interaction.kind === kind).length;
+  return pendingInteractions(session).filter(
+    interaction => interaction.kind === kind && interactionBlocksAgent(interaction)
+  ).length;
 }
 
 export function pendingClarifyCount(session: SessionPayload): number {
@@ -65,12 +44,15 @@ export function pendingPermissionCount(session: SessionPayload): number {
  * sanitized title. Returns null when the daemon reports no pending content, so
  * callers fall back to the state word instead of guessing.
  */
-export function pendingInteractionReason(session: SessionPayload): string | null {
-  const rows = pendingInteractions(session);
+export function pendingInteractionReason(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): string | null {
+  const rows = pendingInteractions(session).filter(interactionBlocksAgent);
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];
-  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id);
+  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
   if (rewritten) return rewritten;
   const title = preferred?.title?.trim();
   return title ? title : null;
@@ -81,12 +63,28 @@ export function pendingInteractionReason(session: SessionPayload): string | null
  * hides a pending question on the row, so the row names how many are waiting
  * behind it. Null when nothing is masked.
  */
-export function maskedAttentionNote(session: SessionPayload, badge: string): string | null {
+export function maskedAttentionNote(
+  session: SessionPayload,
+  badge: string,
+  locale: Locale
+): string | null {
   if (badge !== "waiting-for-auth") return null;
   const questions = pendingClarifyCount(session);
   if (questions === 0) return null;
-  return questions === 1 ? "+1 question" : `+${questions} questions`;
+  return questions === 1
+    ? m.transcript_status_1_question({}, { locale })
+    : m.transcript_status_questions_questions({ questions }, { locale });
 }
+
+const EMPTY_INTERACTIONS: ReadonlyMap<string, SessionInteractionRecord> = new Map();
+const expiredByRows = new WeakMap<
+  readonly SessionInteractionRecord[],
+  ReadonlyMap<string, SessionInteractionRecord>
+>();
+const resolvedByRows = new WeakMap<
+  readonly SessionInteractionRecord[],
+  ReadonlyMap<string, SessionInteractionRecord>
+>();
 
 /**
  * Settled decisions keyed by permission occurrence or clarification request id. Canceled and timed-out
@@ -95,6 +93,9 @@ export function maskedAttentionNote(session: SessionPayload, badge: string): str
 export function expiredInteractionsByRequest(
   rows: readonly SessionInteractionRecord[]
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  if (rows.length === 0) return EMPTY_INTERACTIONS;
+  const cached = expiredByRows.get(rows);
+  if (cached) return cached;
   const byRequest = new Map<string, SessionInteractionRecord>();
   for (const row of rows) {
     if (row.status !== "canceled" && row.status !== "timed_out") continue;
@@ -111,7 +112,9 @@ export function expiredInteractionsByRequest(
         row
       );
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_INTERACTIONS : byRequest;
+  expiredByRows.set(rows, result);
+  return result;
 }
 
 export function permissionOccurrenceKey(
@@ -140,13 +143,18 @@ export function interactionExpiredByRestart(
 export function resolvedInteractionsByRequest(
   rows: readonly SessionInteractionRecord[]
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  if (rows.length === 0) return EMPTY_INTERACTIONS;
+  const cached = resolvedByRows.get(rows);
+  if (cached) return cached;
   const byRequest = new Map<string, SessionInteractionRecord>();
   for (const row of rows) {
     if (row.kind !== "permission" || row.status !== "resolved") continue;
     const requestId = row.provider_request_id.trim();
     if (requestId) byRequest.set(requestId, row);
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_INTERACTIONS : byRequest;
+  resolvedByRows.set(rows, result);
+  return result;
 }
 
 /**
@@ -173,12 +181,15 @@ export type PermissionDecisionActor =
  */
 export function permissionDecisionActor(
   row: SessionInteractionRecord | undefined,
-  eventResolvedBy?: string
+  eventResolvedBy?: string,
+  originalDenialActor?: string
 ): PermissionDecisionActor {
   const fromEvent = eventResolvedBy?.trim() ?? "";
   const resolvedBy =
     fromEvent || (row?.status === "resolved" ? (row.resolved_by?.trim() ?? "") : "");
-  if (resolvedBy === "repeat_denied") return "repeat";
+  if (resolvedBy === "repeat_denied") {
+    return originalDenialActor?.trim() === "timeout" ? "timeout" : "repeat";
+  }
   if (resolvedBy === "rule") return "rule";
   if (resolvedBy === "policy") return "policy";
   if (resolvedBy === "operator" || resolvedBy.startsWith("operator:")) return "you";

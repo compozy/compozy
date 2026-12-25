@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { CommandDialog } from "@compozy/ui";
 
 import { useTerminalLauncher } from "../hooks/use-terminal-launcher";
@@ -15,13 +17,14 @@ function TerminalLauncherDialogBody({ onClose }: { onClose: () => void }) {
 
 /** The Terminal rail item on All projects: choose where it opens, without a window. */
 export function TerminalLauncherDialog({ open, onOpenChange }: TerminalLauncherDialogProps) {
+  const locale = useLocale();
   return (
     <CommandDialog
       className="sm:max-w-lg"
-      description="Start a terminal in a project or worktree, or go back to a running one"
+      description={m.shell_start_a_terminal_in_a_project_or_worktree({}, { locale })}
       onOpenChange={onOpenChange}
       open={open}
-      title="Open a terminal"
+      title={m.shell_open_a_terminal({}, { locale })}
     >
       {open ? <TerminalLauncherDialogBody onClose={() => onOpenChange(false)} /> : null}
     </CommandDialog>

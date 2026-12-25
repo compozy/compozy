@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive } from "@assistant-ui/react";
 import { type ComponentProps, useId } from "react";
 
@@ -8,6 +10,7 @@ import {
   useSessionInheritedPredecessor,
   useSessionInheritedTranscript,
 } from "@/systems/session";
+import { SessionFilePathLinksProvider } from "@/systems/session/components/session-file-path-links-provider";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
 
@@ -39,10 +42,12 @@ export function SessionInheritedConversation({
   onToggle,
   messageComponents,
 }: SessionInheritedConversationProps) {
+  const locale = useLocale();
+
   const panelId = useId();
   return (
     <section
-      aria-label="Earlier conversation"
+      aria-label={m.web_chat_earlier_conversation({}, { locale })}
       className="flex flex-col pt-2"
       data-expanded={expanded ? "true" : "false"}
       data-find-skip=""
@@ -146,6 +151,8 @@ function InheritedPredecessor({
   testSuffix: string;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const predecessor = useSessionInheritedPredecessor(workspaceId, sourceSessionId, enabled);
   switch (predecessor.status) {
     case "idle":
@@ -153,7 +160,7 @@ function InheritedPredecessor({
     case "pending":
       return (
         <p className={META_CLASS} role="status">
-          Loading the earlier conversation…
+          {m.web_chat_loading_the_earlier_conversation({}, { locale })}
         </p>
       );
     case "unavailable":
@@ -202,6 +209,8 @@ function InheritedBody({
   workspaceId: string;
   messageComponents: MessageComponents;
 }) {
+  const locale = useLocale();
+
   if (transcript.status === "error") {
     return <InheritedRetry retry={transcript.retry} />;
   }
@@ -215,7 +224,7 @@ function InheritedBody({
     return (
       <p className={`flex items-center gap-2 ${META_CLASS}`} role="status">
         <Spinner aria-hidden="true" />
-        Loading the earlier conversation…
+        {m.web_chat_loading_the_earlier_conversation({}, { locale })}
       </p>
     );
   }
@@ -227,43 +236,52 @@ function InheritedBody({
         sessionId={sourceSessionId}
         workspaceId={workspaceId}
       >
-        <SessionThreadReadOnlyProvider readOnly>
-          <ReadonlyThreadProvider messages={transcript.messages}>
-            <div data-testid={`session-inherited-messages${testSuffix}`}>
-              {transcript.messages.map(message => (
-                <ThreadPrimitive.Unstable_MessageById
-                  components={messageComponents}
-                  key={message.id}
-                  messageId={message.id}
-                />
-              ))}
-            </div>
-          </ReadonlyThreadProvider>
-        </SessionThreadReadOnlyProvider>
+        {/* A path written in the source session opens against that session's root. */}
+        <SessionFilePathLinksProvider>
+          <SessionThreadReadOnlyProvider readOnly>
+            <ReadonlyThreadProvider messages={transcript.messages}>
+              <div data-testid={`session-inherited-messages${testSuffix}`}>
+                {transcript.messages.map(message => (
+                  <ThreadPrimitive.Unstable_MessageById
+                    components={messageComponents}
+                    key={message.id}
+                    messageId={message.id}
+                  />
+                ))}
+              </div>
+            </ReadonlyThreadProvider>
+          </SessionThreadReadOnlyProvider>
+        </SessionFilePathLinksProvider>
       </SessionRuntimeRenderProvider>
     </>
   );
 }
 
 function InheritedRetry({ retry }: { retry: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-2" role="alert">
-      <span className={META_CLASS}>Couldn't load the earlier conversation.</span>
+      <span className={META_CLASS}>
+        {m.web_chat_couldnt_load_the_earlier_conversation({}, { locale })}
+      </span>
       <Button onClick={retry} size="xs" type="button" variant="ghost">
-        Try again
+        {m.web_chat_try_again({}, { locale })}
       </Button>
     </div>
   );
 }
 
 function InheritedUnavailable({ testSuffix }: { testSuffix: string }) {
+  const locale = useLocale();
+
   return (
     <p
       className={META_CLASS}
       data-testid={`session-inherited-unavailable${testSuffix}`}
       role="status"
     >
-      The source conversation is no longer available. The agent's carried context is unaffected.
+      {m.web_chat_the_source_conversation_is_no_longer_available_the({}, { locale })}
     </p>
   );
 }
@@ -275,6 +293,8 @@ function InheritedOlderControl({
   transcript: SessionInheritedTranscriptState;
   testSuffix: string;
 }) {
+  const locale = useLocale();
+
   // The source went away after the tail loaded: the rows already read stay, paging stops.
   if (transcript.olderUnavailable) return <InheritedUnavailable testSuffix={testSuffix} />;
   if (!transcript.hasOlder) return null;
@@ -282,7 +302,7 @@ function InheritedOlderControl({
     <div className="flex items-center gap-2">
       {transcript.olderFailed ? (
         <span className={META_CLASS} role="alert">
-          Couldn't load earlier messages.
+          {m.web_chat_couldnt_load_earlier_messages({}, { locale })}
         </span>
       ) : null}
       <Button
@@ -295,7 +315,9 @@ function InheritedOlderControl({
         variant="ghost"
       >
         {transcript.isFetchingOlder ? <Spinner aria-hidden="true" /> : null}
-        {transcript.olderFailed ? "Try again" : "Show earlier messages"}
+        {transcript.olderFailed
+          ? m.web_chat_try_again({}, { locale })
+          : m.web_chat_show_earlier_messages({}, { locale })}
       </Button>
     </div>
   );

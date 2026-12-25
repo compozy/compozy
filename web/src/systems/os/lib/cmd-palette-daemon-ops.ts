@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { PaletteClientOpHandler } from "./cmd-palette-client-op-context";
 import { paletteNavigationTarget } from "./cmd-palette-navigation";
 
@@ -23,8 +25,8 @@ function requiredString(value: unknown): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function refuse(op: string): never {
-  throw new Error(`malformed ${op} payload`);
+function refuse(op: string, locale: Locale = getLocale()): never {
+  throw new Error(m.shell_commands_malformed_payload({ op }, { locale }));
 }
 
 /**
@@ -40,7 +42,7 @@ export const CMD_PALETTE_DAEMON_OPS: ReadonlyMap<string, PaletteClientOpHandler>
     (context, payload) => {
       const action = daemonAction(payload);
       const view = action?.kind === "view" ? requiredString(action.view) : null;
-      if (view === null) refuse("view.open");
+      if (view === null) refuse("view.open", getLocale());
       context.shell.openPaletteView(view);
     },
   ],
@@ -49,7 +51,7 @@ export const CMD_PALETTE_DAEMON_OPS: ReadonlyMap<string, PaletteClientOpHandler>
     (context, payload) => {
       const action = daemonAction(payload);
       const app = action?.kind === "navigate" ? requiredString(action.app) : null;
-      if (app === null) refuse("navigate");
+      if (app === null) refuse("navigate", getLocale());
       const route = paletteNavigationTarget(daemonArgs(payload));
       context.navigate(app, route.pathname, route.search);
     },
@@ -59,7 +61,7 @@ export const CMD_PALETTE_DAEMON_OPS: ReadonlyMap<string, PaletteClientOpHandler>
     (context, payload) => {
       const action = daemonAction(payload);
       const url = action?.kind === "url" ? requiredString(action.url) : null;
-      if (url === null) refuse("url.open");
+      if (url === null) refuse("url.open", getLocale());
       context.openUrl(url);
     },
   ],

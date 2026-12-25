@@ -1,22 +1,27 @@
-/**
- * The marketing header and footer links (landing draft order). A link is current when the
- * pathname is its route or nested under it.
- */
-export const MARKETING_NAV_LINKS: readonly { label: string; href: string }[] = [
-  { label: "Docs", href: "/docs" },
-  { label: "Marketplace", href: "/marketplace" },
-  { label: "Pricing", href: "/pricing" },
-  { label: "Blog", href: "/blog" },
-  { label: "Changelog", href: "/changelog" },
-  { label: "Download", href: "/download" },
-] as const;
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site";
+import { basePath } from "./site-locale";
 
-export const LEGAL_NAV_LINKS: readonly { label: string; href: string }[] = [
-  { label: "Terms", href: "/legal/terms" },
-  { label: "Privacy", href: "/legal/privacy" },
-  { label: "Refunds", href: "/legal/refunds" },
-] as const;
+export function marketingNav(locale: Locale) {
+  return [
+    { label: m.site_docs({}, { locale }), href: "/docs" },
+    { label: "Marketplace", href: "/marketplace" },
+    { label: m.site_pricing({}, { locale }), href: "/pricing" },
+    { label: "Blog", href: "/blog" },
+    { label: m.site_changelog({}, { locale }), href: "/changelog" },
+    { label: m.site_download({}, { locale }), href: "/download" },
+  ];
+}
+
+export function legalNav(locale: Locale) {
+  return [
+    { label: m.site_terms({}, { locale }), href: "/legal/terms" },
+    { label: m.site_privacy({}, { locale }), href: "/legal/privacy" },
+    { label: m.site_refunds({}, { locale }), href: "/legal/refunds" },
+  ];
+}
 
 export function isCurrentSection(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const path = basePath(pathname);
+  return path === href || path.startsWith(`${href}/`);
 }

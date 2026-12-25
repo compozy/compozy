@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { Archive, Palette } from "@compozy/ui/icons";
 
 import { Button, Pill, Skeleton, SkeletonText } from "@compozy/ui";
@@ -37,6 +39,7 @@ export function ProfileSettingsList({
   onDelete,
   variant,
 }: ProfileSettingsListProps) {
+  const locale = useLocale();
   return (
     <div className={LIST_CLASS} data-testid={`profiles-${variant}-list`}>
       {profiles.map(profile => {
@@ -59,23 +62,23 @@ export function ProfileSettingsList({
             </span>
             {permanent ? (
               <Pill tone="neutral" size="xs">
-                Permanent
+                {m.profiles_permanent({}, { locale })}
               </Pill>
             ) : null}
             {archived ? (
               <Pill tone="info" size="xs">
                 <Archive aria-hidden="true" />
-                Archived
+                {m.profiles_archived_2({}, { locale })}
               </Pill>
             ) : null}
             {profile.needs_setup === true ? (
               <Pill form="plain" tone="warning" data-testid={`profile-needs-setup-${profile.name}`}>
                 <Pill.Dot />
-                Needs setup
+                {m.profiles_needs_setup_2({}, { locale })}
               </Pill>
             ) : null}
             <span className="ms-auto shrink-0 text-meta tabular-nums text-subtle">
-              {workItemsLabel(profile.work_items ?? 0)}
+              {workItemsLabel(profile.work_items ?? 0, locale)}
             </span>
             {manageable ? (
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @max-xl/profiles:basis-full">
@@ -83,7 +86,7 @@ export function ProfileSettingsList({
                   size="icon-sm"
                   className="pointer-coarse:size-10"
                   variant="quiet"
-                  aria-label={`Edit identity for ${profile.name}`}
+                  aria-label={m.profiles_edit_identity_for({ name: profile.name }, { locale })}
                   onClick={() => onEditIdentity(profile.name)}
                   data-testid={`profile-edit-identity-${profile.name}`}
                 >
@@ -96,7 +99,7 @@ export function ProfileSettingsList({
                     onClick={() => onUnarchive(profile.name)}
                     data-testid={`profile-unarchive-${profile.name}`}
                   >
-                    Unarchive
+                    {m.profiles_unarchive({}, { locale })}
                   </Button>
                 ) : (
                   <>
@@ -107,7 +110,7 @@ export function ProfileSettingsList({
                         onClick={() => onRename(profile.name)}
                         data-testid={`profile-rename-${profile.name}`}
                       >
-                        Rename
+                        {m.profiles_rename_2({}, { locale })}
                       </Button>
                     )}
                     {permanent ? null : (
@@ -117,7 +120,7 @@ export function ProfileSettingsList({
                         onClick={() => onArchive(profile.name)}
                         data-testid={`profile-archive-${profile.name}`}
                       >
-                        Archive
+                        {m.profiles_archive_2({}, { locale })}
                       </Button>
                     )}
                   </>
@@ -129,7 +132,7 @@ export function ProfileSettingsList({
                     onClick={() => onDelete(profile.name)}
                     data-testid={`profile-delete-${profile.name}`}
                   >
-                    Delete
+                    {m.profiles_delete_2({}, { locale })}
                   </Button>
                 ) : null}
               </div>

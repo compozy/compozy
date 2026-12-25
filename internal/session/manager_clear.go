@@ -80,7 +80,19 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 		return nil, err
 	}
 	spec.clearEventStoreOnOpen = true
-	return m.clearStoppedConversation(ctx, target, owner, &meta, &sanitized, &spec)
+	refs, err := m.checkpointRefs(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	m.removeFromSearch(ctx, target)
+	cleared, err := m.clearStoppedConversation(ctx, target, owner, &meta, &sanitized, &spec)
+	if err == nil {
+		// Another mark can start a read of the older text during the clear.
+		m.removeFromSearch(ctx, target)
+		m.forgetCheckpoints(ctx, target, refs)
+	}
+	m.markSearchPending(ctx, target)
+	return cleared, err
 }
 
 // prepareClearedConversationStart prepares readable storage and commits the new epoch.
@@ -216,6 +228,7 @@ func clearedConversationMeta(meta *store.SessionMeta, now time.Time) store.Sessi
 	cleared.StopDetail = ""
 	cleared.ACPSessionID = nil
 	cleared.AcceptedRoute = nil
+	cleared.EarlyStopRetry = store.SessionEarlyStopRetry{}
 	// A cleared conversation is a fresh context: the carried context and its derive
 	// record go with the transcript (lineage is kept).
 	cleared.Derivation = nil

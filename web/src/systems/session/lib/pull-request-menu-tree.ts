@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 /**
  * The one pull request menu: the topbar PR chip, a Linked work row and the session menu's
  * `Pull request #N ▸` submenu render this tree, so the three cannot drift. Each host passes only
@@ -40,11 +42,17 @@ const EXIT_ICON: Record<string, LucideIcon> = {
   open_pr: GitPullRequestCreateIcon,
 };
 
-const EXIT_BUSY_LABEL: Record<string, string> = {
-  commit_push: "Committing & pushing…",
-  push: "Pushing…",
-  open_pr: "Creating PR…",
-};
+const EXIT_BUSY_LABEL = (locale: Locale): Record<string, string> => ({
+  get commit_push() {
+    return m.session_status_committing_pushing({}, { locale });
+  },
+  get push() {
+    return m.session_status_pushing({}, { locale });
+  },
+  get open_pr() {
+    return m.session_status_creating_pr({}, { locale });
+  },
+});
 
 const ITEM_ICON: Record<Exclude<PullRequestMenuItem["id"], "exit">, LucideIcon> = {
   fix: WrenchIcon,
@@ -70,6 +78,8 @@ export interface PullRequestMenuTreeInput {
   branch?: string;
   /** Last successful observation; Refresh's hint. */
   observedAt?: string | null;
+  /** Clock reading for that hint; a host that stays mounted passes `useRelativeTick`. */
+  now?: number;
   /** User-controllable sessions on their own branch get exit actions and agent prompts. */
   controllable: boolean;
   exitPlan?: PullRequestExitPlanView;
@@ -105,15 +115,21 @@ const sep = (key: string, id: string): MenuTreeNode => ({
  * The next action first, then Open PR, Review changes and Refresh, then any remaining
  * "Ask the agent" prompt; then where the work lives and its link; then the link itself.
  */
-export function pullRequestMenuTree(input: PullRequestMenuTreeInput): MenuTreeNode[] {
+export function pullRequestMenuTree(
+  input: PullRequestMenuTreeInput,
+  locale: Locale = getLocale()
+): MenuTreeNode[] {
   const key = input.key ?? "";
   const testId = (id: PullRequestMenuActionId) => input.testId?.(id);
   const pr = input.pullRequest;
-  const model = pullRequestMenuModel({
-    pullRequest: pr,
-    controllable: input.controllable,
-    ...(input.exitPlan ? { exitPlan: input.exitPlan } : {}),
-  });
+  const model = pullRequestMenuModel(
+    {
+      pullRequest: pr,
+      controllable: input.controllable,
+      ...(input.exitPlan ? { exitPlan: input.exitPlan } : {}),
+    },
+    locale
+  );
   const run = (item: PullRequestMenuItem): (() => void) | undefined => {
     switch (item.id) {
       case "exit":
@@ -124,11 +140,11 @@ export function pullRequestMenuTree(input: PullRequestMenuTreeInput): MenuTreeNo
         return input.onRefresh;
       case "fix":
         return pr && input.onPrompt
-          ? () => input.onPrompt?.("fix", buildFixChecksPrompt(pr))
+          ? () => input.onPrompt?.("fix", buildFixChecksPrompt(pr, locale))
           : undefined;
       case "address":
         return pr && input.onPrompt
-          ? () => input.onPrompt?.("address", buildAddressReviewPrompt(pr))
+          ? () => input.onPrompt?.("address", buildAddressReviewPrompt(pr, locale))
           : undefined;
     }
   };
@@ -141,11 +157,11 @@ export function pullRequestMenuTree(input: PullRequestMenuTreeInput): MenuTreeNo
     const label = !busy
       ? item.label
       : item.id === "exit"
-        ? (EXIT_BUSY_LABEL[item.action] ?? "Working…")
-        : "Refreshing…";
+        ? (EXIT_BUSY_LABEL(locale)[item.action] ?? m.session_status_working_2({}, { locale }))
+        : m.session_status_refreshing({}, { locale });
     const hint =
       item.id === "refresh" && !busy && input.observedAt
-        ? formatRelativeTime(input.observedAt)
+        ? formatRelativeTime(input.observedAt, input.now ?? Date.now(), locale)
         : undefined;
     return [
       {
@@ -190,42 +206,57 @@ export function pullRequestMenuTree(input: PullRequestMenuTreeInput): MenuTreeNo
   return tidyMenuTree([
     ...(model.primary ? node(model.primary, model.primaryReason) : []),
     ...(open ? node(open) : []),
-    ...action("review-changes", "Review changes", FileDiffIcon, input.onReviewChanges),
+    ...action(
+      "review-changes",
+      m.session_status_review_changes({}, { locale }),
+      FileDiffIcon,
+      input.onReviewChanges
+    ),
     ...(refresh ? node(refresh) : []),
     {
       kind: "group",
       id: `${key}ask`,
-      label: "Ask the agent",
+      label: m.session_status_ask_the_agent({}, { locale }),
       children: model.prompts.flatMap(prompt => node(prompt)),
     },
     sep(key, "where"),
     ...(worktree
       ? action(
           "worktree",
-          `Worktree ${worktree.name}`,
+          m.session_status_worktree_name({ name: worktree.name }, { locale }),
           FolderGit2,
           worktree.onOpen,
-          worktree.runsHere ? "Runs here" : undefined
+          worktree.runsHere ? m.session_status_runs_here({}, { locale }) : undefined
         )
       : []),
-    ...action("open-session", "Open session", ArrowUpRight, input.onOpenSession),
+    ...action(
+      "open-session",
+      m.session_status_open_session({}, { locale }),
+      ArrowUpRight,
+      input.onOpenSession
+    ),
     ...(url
       ? action(
           "copy-link",
-          "Copy pull request link",
+          m.session_status_copy_pull_request_link({}, { locale }),
           Link2,
           onCopy ? () => onCopy(url, "Pull request link") : undefined
         )
       : branch
         ? action(
             "copy-branch",
-            "Copy branch name",
+            m.session_status_copy_branch_name({}, { locale }),
             GitBranch,
             onCopy ? () => onCopy(branch, "Branch name") : undefined
           )
         : []),
     sep(key, "link"),
-    ...action("link", "Link another…", Link2, input.onLink),
-    ...action("unlink", "Unlink from this session", Unlink, input.onUnlink),
+    ...action("link", m.session_status_link_another({}, { locale }), Link2, input.onLink),
+    ...action(
+      "unlink",
+      m.session_status_unlink_from_this_session({}, { locale }),
+      Unlink,
+      input.onUnlink
+    ),
   ]);
 }

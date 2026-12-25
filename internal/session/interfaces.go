@@ -41,8 +41,11 @@ type PromptOpts struct {
 type PromptDelivery string
 
 const (
-	PromptDeliveryNormal       PromptDelivery = ""
-	PromptDeliveryMaintenance  PromptDelivery = "maintenance"
+	PromptDeliveryNormal      PromptDelivery = ""
+	PromptDeliveryMaintenance PromptDelivery = "maintenance"
+	// PromptDeliveryAgentCommand sends the host slash command as exact text.
+	// Like maintenance, it BypassesContext(): no system prompt or sections are
+	// delivered, including on the first turn.
 	PromptDeliveryAgentCommand PromptDelivery = "agent_command"
 )
 
@@ -70,14 +73,23 @@ type PromptDeliveryInfo struct {
 // PromptDeliveryPreparer runs after the provider accepts a prompt and before its first event is pumped.
 type PromptDeliveryPreparer func(context.Context, PromptDeliveryInfo) error
 
-// WindowReconciler removes durable session windows after a session
-// deletion has committed its catalog mutation.
+// ErrWindowPartitionsUnavailable reports that a window reconciliation finished
+// every readable partition, and that the remaining partitions cannot recover
+// without a change outside the daemon, such as the return of a workspace root.
+var ErrWindowPartitionsUnavailable = errors.New("session: window partitions are unavailable")
+
+// WindowReconciler removes durable session windows after a session deletion has
+// committed its catalog mutation. ReconcileDeletedSessions visits every partition
+// one time for all sessions and bounds the work on each partition. It returns
+// ErrWindowPartitionsUnavailable when only unavailable partitions remain.
 type WindowReconciler interface {
-	ReconcileDeletedSession(ctx context.Context, profileID, workspaceID, sessionID string) error
+	ReconcileDeletedSessions(ctx context.Context, sessionIDs []string) error
 }
 
 // PromptRunIdentity is the complete authority tuple for one active prompt run.
 type PromptRunIdentity struct {
+	StartedAt   time.Time
+	LoopRunID   string
 	TurnID      string
 	WorkspaceID string
 	ProfileID   string
@@ -157,6 +169,7 @@ type AgentProcess struct {
 	exitStatusFn        func() (subprocess.ExitStatus, bool)
 	healthStateFn       func() subprocess.HealthState
 	capsSnapshotFn      func() acp.Caps
+	capsSnapshotOwned   bool
 	commandsSnapshotFn  func() ([]store.SessionAdvertisedCommand, bool)
 	pendingPermissionFn func() bool
 	approvePermissionFn func(context.Context, acp.ApproveRequest) error
@@ -281,7 +294,11 @@ func (p *AgentProcess) CapsSnapshot() acp.Caps {
 		return acp.Caps{}
 	}
 	if p.capsSnapshotFn != nil {
-		return acp.CloneCaps(p.capsSnapshotFn())
+		caps := p.capsSnapshotFn()
+		if p.capsSnapshotOwned {
+			return caps
+		}
+		return acp.CloneCaps(caps)
 	}
 	p.capsMu.RLock()
 	defer p.capsMu.RUnlock()
@@ -363,6 +380,7 @@ func wrapACPProcess(proc *acp.AgentProcess) *AgentProcess {
 		exitStatusFn:        proc.ExitStatus,
 		healthStateFn:       proc.HealthState,
 		capsSnapshotFn:      proc.CapsSnapshot,
+		capsSnapshotOwned:   true,
 		commandsSnapshotFn:  proc.LatestAdvertisedCommands,
 		pendingPermissionFn: proc.HasPendingPermission,
 		approvePermissionFn: func(ctx context.Context, req acp.ApproveRequest) error {

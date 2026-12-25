@@ -130,7 +130,7 @@ func (q *Queries) BillingStripeSubscriptionStale(ctx context.Context, arg Billin
 }
 
 const billingSubscription = `-- name: BillingSubscription :one
-SELECT id, source, account_id, stripe_customer_id, status, price_id, interval, current_period_end, cancel_at_period_end, last_payment_at, ends_at, granted_by, stripe_synced_at, updated_at, last_invoice_id, refundable_payment FROM subscriptions WHERE id = $1
+SELECT id, source, account_id, stripe_customer_id, status, price_id, interval, current_period_end, cancel_at_period_end, last_payment_at, ends_at, granted_by, stripe_synced_at, updated_at, last_invoice_id, refundable_payment, store_product_id, store_original_transaction_id, store_environment, store_status, revenuecat_synced_at FROM subscriptions WHERE id = $1
 `
 
 func (q *Queries) BillingSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -153,27 +153,32 @@ func (q *Queries) BillingSubscription(ctx context.Context, id string) (Subscript
 		&i.UpdatedAt,
 		&i.LastInvoiceID,
 		&i.RefundablePayment,
+		&i.StoreProductID,
+		&i.StoreOriginalTransactionID,
+		&i.StoreEnvironment,
+		&i.StoreStatus,
+		&i.RevenuecatSyncedAt,
 	)
 	return i, err
 }
 
 const endComplimentarySubscriptions = `-- name: EndComplimentarySubscriptions :exec
-UPDATE subscriptions SET ends_at = $2, updated_at = $2
-WHERE account_id = $1 AND source = 'complimentary' AND ends_at > $2
+UPDATE subscriptions SET ends_at = $1, updated_at = $1
+WHERE account_id = $2::text AND source = 'complimentary' AND ends_at > $1
 `
 
 type EndComplimentarySubscriptionsParams struct {
-	AccountID string
 	EndsAt    pgtype.Timestamptz
+	AccountID string
 }
 
 func (q *Queries) EndComplimentarySubscriptions(ctx context.Context, arg EndComplimentarySubscriptionsParams) error {
-	_, err := q.db.Exec(ctx, endComplimentarySubscriptions, arg.AccountID, arg.EndsAt)
+	_, err := q.db.Exec(ctx, endComplimentarySubscriptions, arg.EndsAt, arg.AccountID)
 	return err
 }
 
 const expiredComplimentaryAccounts = `-- name: ExpiredComplimentaryAccounts :many
-SELECT DISTINCT s.account_id FROM subscriptions s
+SELECT DISTINCT a.id AS account_id FROM subscriptions s
 JOIN accounts a ON a.id = s.account_id
 WHERE s.source = 'complimentary' AND s.ends_at <= $1::timestamptz AND a.state = 'active'
   AND (a.billing_reconciled_at IS NULL OR s.ends_at > a.billing_reconciled_at)
@@ -335,7 +340,7 @@ INSERT INTO subscriptions (
     id, account_id, source, stripe_customer_id, status, price_id, interval, current_period_end,
     cancel_at_period_end, last_payment_at, ends_at, last_invoice_id, refundable_payment, stripe_synced_at, updated_at
 ) VALUES (
-    $1, $2, 'stripe', $3, $4, $5,
+    $1, $2::text, 'stripe', $3, $4, $5,
     $6, $7, $8, $9,
     $10, $11, $12, $13, $13
 )
@@ -404,4 +409,15 @@ func (q *Queries) SetHostedPlanRetention(ctx context.Context, arg SetHostedPlanR
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const stripeEventRecorded = `-- name: StripeEventRecorded :one
+SELECT EXISTS (SELECT 1 FROM stripe_events WHERE event_id = $1)
+`
+
+func (q *Queries) StripeEventRecorded(ctx context.Context, eventID string) (bool, error) {
+	row := q.db.QueryRow(ctx, stripeEventRecorded, eventID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

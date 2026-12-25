@@ -1,5 +1,7 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/composer_states";
 import { type LevelProbe, openLevelProbe } from "./voice-dictation-parts";
-import { FALLBACK_MICROPHONE_NOTICE, microphoneErrorMessage } from "./voice-dictation-support";
+import { getFallbackMicrophoneNotice, microphoneErrorMessage } from "./voice-dictation-support";
 import type { MicrophoneSwitchResult, Part, VoiceDictationPhase } from "./voice-dictation-types";
 import { openMicrophone, saveMicrophoneId, stopTracks } from "./voice-microphone";
 
@@ -59,7 +61,7 @@ export async function switchMicrophone(
     opened = await openMicrophone(id);
   } catch (error) {
     if (moot()) return undefined;
-    target.onWarning(microphoneErrorMessage(error));
+    target.onWarning(microphoneErrorMessage(error, getLocale()));
     return null;
   }
   const { media, fellBack } = opened;
@@ -75,7 +77,10 @@ export async function switchMicrophone(
     part.release = undefined;
     stopTracks(media);
     target.onWarning(
-      "Could not record from that microphone. Still recording from the previous one."
+      m.composer_states_could_not_record_from_that_microphone_still_recording(
+        {},
+        { locale: getLocale() }
+      )
     );
     return null;
   }
@@ -87,6 +92,6 @@ export async function switchMicrophone(
   target.watchTracks(media);
   target.showStream(media);
   if (target.phase.current === "paused") target.recorder.current?.pause();
-  if (fellBack) target.onNotice(FALLBACK_MICROPHONE_NOTICE);
+  if (fellBack) target.onNotice(getFallbackMicrophoneNotice({}, { locale: getLocale() }));
   return fellBack ? "" : id;
 }

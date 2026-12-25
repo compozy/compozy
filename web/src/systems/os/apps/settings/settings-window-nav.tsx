@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { useState, type ComponentProps, type MouseEvent, type Ref } from "react";
 
@@ -16,12 +18,12 @@ import {
 // hooks, and this nav renders in prototypes from fixtures.
 import {
   filterSettingsSections,
-  SETTINGS_SECTION_GROUPS,
+  getSettingsSectionGroups,
   settingsSectionPath,
 } from "@/systems/settings/lib/sections";
 import type { SettingsSectionDescriptor, SettingsSectionSlug } from "@/systems/settings/types";
 
-export interface SettingsWindowNavProps extends Omit<ComponentProps<"nav">, "children"> {
+export interface SettingsWindowNavProps extends Omit<ComponentProps<"nav">, "children" | "ref"> {
   activeSlug: string;
   connection: ConnectionStatus;
   /** Optional count badges per section slug (e.g. warning count for new sign-ins on Account). */
@@ -49,31 +51,36 @@ export function SettingsWindowNav({
   className,
   ...navProps
 }: SettingsWindowNavProps) {
+  const locale = useLocale();
   const [query, setQuery] = useState("");
-  const visible = filterSettingsSections(query);
+  const visible = filterSettingsSections(query, locale);
 
   return (
     <SettingsNavFrame
+      activeSlug={activeSlug}
       className={className}
       footer={
-        <ConnectionIndicator label={settingsConnectionLabel(connection)} status={connection} />
+        <ConnectionIndicator
+          label={settingsConnectionLabel(connection, locale)}
+          status={connection}
+        />
       }
       search={
         <SearchInput
-          aria-label="Search settings"
+          aria-label={m.shell_apps_search_settings({}, { locale })}
           autoComplete="off"
           containerClassName="mt-2.5 w-full min-w-0 bg-canvas"
           data-testid="settings-nav-search"
           kbd="/"
           onChange={setQuery}
-          placeholder="Search settings"
+          placeholder={m.shell_apps_search_settings({}, { locale })}
           ref={searchInputRef}
           value={query}
         />
       }
       {...navProps}
     >
-      {SETTINGS_SECTION_GROUPS.map(group => {
+      {getSettingsSectionGroups(locale).map(group => {
         const sections = visible.filter(section => section.group === group.id);
         if (sections.length === 0) return null;
         return (
@@ -96,7 +103,7 @@ export function SettingsWindowNav({
           className="hidden px-2 py-3 text-form-label text-subtle @min-settings-takeover:block"
           data-testid="settings-nav-empty"
         >
-          No settings match “{query.trim()}”
+          {m.shell_apps_no_settings_match({ query: query.trim() }, { locale })}
         </p>
       ) : null}
     </SettingsNavFrame>

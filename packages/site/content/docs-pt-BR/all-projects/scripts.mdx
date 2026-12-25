@@ -1,0 +1,125 @@
+---
+title: "Consulte todos os projetos pela CLI e por HTTP"
+description: "Liste sessões, Loops, Goals, execuções, automações, worktrees, terminais e agentes de todos os projetos com --all-workspaces e all_workspaces=true."
+---
+
+O modo Todos os projetos do app web consulta os mesmos dados agregados disponíveis para scripts. Este guia apresenta primeiro a CLI e depois HTTP/UDS, com os resultados esperados.
+
+Reserve cerca de dez minutos.
+
+## Antes de começar
+
+- Use o daemon v0.4.0 ou posterior e execute os comandos como operador, fora de uma sessão de agente. Sessões de agente podem ler essas listas no modo `approve-all` ou no modo `approve-reads` com uma resposta válida para a sessão. A leitura também é possível quando o agente tem [acesso irrestrito](/docs/user-scope/unrestricted-agents). Nos demais casos, a operação retorna `agent_scope_denied`.
+- Registre dois projetos. Os exemplos usam `checkout-api` e `marketing-site`.
+
+## Etapa 1 — Use a mesma flag em todas as listas
+
+Adicione `--all-workspaces` a um comando de listagem. O comando lê todos os projetos registrados e o escopo do usuário no perfil em uso. A flag é incompatível com `--workspace`.
+
+```bash
+compozy agent list --all-workspaces
+```
+
+```text
+agents
+======
+PROJECT         NAME              PROVIDER
+-------         ----              --------
+User            code_implementer
+marketing-site  code_implementer
+checkout-api    code_implementer
+User            general
+```
+
+A saída está abreviada. A coluna `PROJECT` mostra o nome do projeto, `User` para o escopo do usuário ou `?` quando o projeto é desconhecido. As listas de sessões mantêm a coluna Workspace e as demais colunas existentes. Com `--all-workspaces`, acrescentam a coluna Project. A mesma flag funciona nos comandos a seguir.
+
+```bash
+compozy session list --all-workspaces
+compozy loop list --all-workspaces
+compozy loop runs --all-workspaces
+compozy loop executions --all-workspaces
+compozy loop requests --all-workspaces
+compozy automation jobs --all-workspaces
+compozy automation triggers --all-workspaces
+compozy automation runs --all-workspaces
+compozy automation suggestions --all-workspaces
+compozy worktree list --all-workspaces
+compozy terminal list --all-workspaces
+```
+
+## Etapa 2 — Localize todos os Goals em andamento
+
+Goals são execuções de Loop iniciadas em uma sessão.
+
+```bash
+compozy loop runs --all-workspaces --origin session --status running -o json
+```
+
+A saída JSON mantém `workspace_id` em cada execução. O campo fica vazio nas execuções do usuário. Para associar os nomes dos projetos, use `compozy workspace list -o json` ou `GET /api/workspaces`.
+
+## Etapa 3 — Use HTTP ou UDS
+
+Todas as consultas agregadas aceitam `all_workspaces=true`. Use o endereço HTTP informado por `compozy status`.
+
+```bash
+curl -s "http://localhost:2123/api/loop-runs?all_workspaces=true&origin=session&status=running"
+```
+
+As novas rotas de agregação exigem o parâmetro. Se você omiti-lo, receberá a resposta a seguir.
+
+```json
+{ "error": "choose workspace_id or all_workspaces=true", "code": "workspace_breadth_invalid" }
+```
+
+| Consulta                                | Rota                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| Sessões                                 | `GET /api/sessions?all_workspaces=true`                                   |
+| Visão geral de Início                   | `GET /api/observe/overview`                                               |
+| Execuções de Loops e Goals              | `GET /api/loop-runs?all_workspaces=true`                                  |
+| Execuções de Loops                      | `GET /api/loop-executions?all_workspaces=true`                            |
+| Nós de Loops que precisam de atenção    | `GET /api/loop-nodes?attention=true&all_workspaces=true`                  |
+| Solicitações de Loops                   | `GET /api/loop-requests?all_workspaces=true`                              |
+| Definições de Loops                     | `GET /api/loops?all_workspaces=true`                                      |
+| Jobs, gatilhos e execuções de automação | `GET /api/automation/jobs` (`/triggers`, `/runs`) `?all_workspaces=true`  |
+| Sugestões de automação                  | `GET /api/automation/suggestions?all_workspaces=true`                     |
+| Worktrees                               | `GET /api/worktrees?all_workspaces=true`                                  |
+| Terminais locais                        | `GET /api/terminals?all_workspaces=true`, `/api/terminals/catalog-stream` |
+| Agentes                                 | `GET /api/agents/aggregate?all_workspaces=true`                           |
+
+## Etapa 4 — Filtre por projeto
+
+Repita `workspace_ids` para manter apenas os projetos selecionados. `@user` mantém as linhas do usuário.
+
+```bash
+curl -s "http://localhost:2123/api/loop-runs?all_workspaces=true&workspace_ids=ws_a&workspace_ids=@user"
+```
+
+`workspace_ids` exige `all_workspaces=true`. Não combine `all_workspaces=true` com um seletor de projeto único.
+
+```json
+{
+  "error": "all_workspaces conflicts with a workspace selector",
+  "code": "workspace_breadth_invalid"
+}
+```
+
+As rotas de dados não reconhecem `global` como nome de projeto.
+
+```json
+{ "error": "global is reserved without a migration alias", "code": "workspace_reserved" }
+```
+
+## Etapa 5 — Percorra as páginas de resultados
+
+As respostas agregadas com paginação incluem um cursor. Reenvie-o com o **mesmo** alcance, os mesmos filtros e o mesmo perfil. Qualquer mudança invalida o cursor. Nesse caso, volte à primeira página.
+
+## Regras importantes
+
+- **Perfis.** `all_workspaces` mantém o alcance do perfil atual. Como operador, adicione `all_profiles=true` para ler todos os perfis. Definições de Loops e agentes exigem um único perfil específico e rejeitam `all_profiles=true`.
+- **Execuções de Loops** aparecem das mais recentes às mais antigas (`created_at DESC, id DESC`). `order=operational` exige um único workspace.
+- **Definições de Loops** retornam `entries`, `errors` por projeto e `truncated`. Os limites são 200 por projeto e 2.000 no total. Uma definição da camada de usuário ou perfil aparece uma vez na linha Usuário. Também aparece na linha de um projeto se tiver sido executada nele nos últimos 30 dias.
+- **Execuções de automação** incluem `workspace_id`, o projeto do job ou gatilho de origem, e `attribution`. Os valores possíveis são `recorded`, `derived` para execuções antigas cujo job ainda existe, ou `unknown`. Execuções de projeto desconhecido nunca aparecem nos resultados de um filtro `workspace_ids`.
+- **Worktrees** usam o estado em cache. As flags `--refresh` e `--all-workspaces` são incompatíveis.
+- **Terminais** só podem ser agregados no listener local.
+- **Tokens de app** são recusados nas novas rotas de agregação. O acesso permanece igual nas rotas já disponíveis para jobs, gatilhos e execuções de automação e em `/api/agents/catalog`.
+- **O sino de pendências** (`GET /api/notifications/attention`) sempre abrange todos os projetos e perfis. Os itens do usuário recebem o rótulo `"User"`.

@@ -14,7 +14,8 @@ const (
 
 func renderLoopReadTable(headers []string, rows [][]string) string {
 	tableRows := make([][]string, 0, len(rows)+1)
-	tableRows = append(tableRows, headers)
+	_, labels := humanTableLabels("", headers)
+	tableRows = append(tableRows, labels)
 	tableRows = append(tableRows, rows...)
 	widths := humanTableColumnWidths(tableRows)
 	var builder strings.Builder

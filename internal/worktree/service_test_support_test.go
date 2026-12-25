@@ -243,6 +243,11 @@ func (s *memoryWorktreeStore) List(_ context.Context, workspaceID string) ([]Wor
 	return items, nil
 }
 
+func (s *memoryWorktreeStore) ListUnremoved(ctx context.Context, workspaceID string) ([]Worktree, error) {
+	items, err := s.List(ctx, workspaceID)
+	return slices.DeleteFunc(items, func(item Worktree) bool { return item.State == StateRemoved }), err
+}
+
 func (s *memoryWorktreeStore) ListRecoverable(context.Context) ([]Worktree, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -465,6 +470,23 @@ func (s *memoryWorktreeStore) GetStatus(_ context.Context, workspaceID, id strin
 	}
 	cloned := status
 	return &cloned, nil
+}
+
+func (s *memoryWorktreeStore) ListStatuses(
+	_ context.Context,
+	workspaceID string,
+	includeRemoved bool,
+) (map[string]Status, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	statuses := make(map[string]Status)
+	for key, item := range s.items {
+		status, ok := s.statuses[key]
+		if ok && item.WorkspaceID == workspaceID && (includeRemoved || item.State != StateRemoved) {
+			statuses[item.ID] = status
+		}
+	}
+	return statuses, nil
 }
 
 func (s *memoryWorktreeStore) SaveForgeStatus(_ context.Context, workspaceID, id string, status ForgeStatus) error {

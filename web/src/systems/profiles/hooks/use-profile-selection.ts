@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
@@ -109,6 +111,10 @@ export interface ProfilePerProfileScope {
   listPending: boolean;
   /** The aggregate's profile list failed; `names` is empty for that reason. */
   listFailed: boolean;
+  /** Reads the aggregate's profile list again. */
+  retryList: () => void;
+  /** The aggregate's profile list is being read (a first read or a retry). */
+  listFetching: boolean;
 }
 
 /**
@@ -134,6 +140,8 @@ export function useProfilePerProfileScope(): ProfilePerProfileScope {
     destination: actingProfile(view, remembered),
     listPending: aggregate && profiles.isPending,
     listFailed: aggregate && profiles.isError && profiles.data === undefined,
+    retryList: () => void profiles.refetch(),
+    listFetching: aggregate && profiles.isFetching,
   };
 }
 
@@ -161,6 +169,7 @@ async function rememberProfileView(view: ProfileView): Promise<ProfileView> {
  * the daemon never stores it; the client keeps it across reloads instead.
  */
 export function useSwitchProfile() {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const invalidateSelection = (view: ProfileView) => {
     if (view.kind === "profile") {
@@ -200,7 +209,10 @@ export function useSwitchProfile() {
         failProfileSwitch(context.switchId, { refused: refusedWrite(error) });
       }
       notifyUser({
-        message: error instanceof Error ? error.message : "Could not switch profile.",
+        message:
+          error instanceof Error
+            ? error.message
+            : m.profiles_could_not_switch_profile({}, { locale }),
         tone: "error",
       });
     },

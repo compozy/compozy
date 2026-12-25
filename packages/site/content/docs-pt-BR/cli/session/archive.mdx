@@ -1,0 +1,64 @@
+---
+title: "compozy session archive"
+description: "Arquivar uma sessão parada ou usar --stop para parar e arquivar uma sessão ativa"
+---
+
+## compozy session archive
+
+Arquivar uma sessão parada ou usar --stop para parar e arquivar uma sessão ativa
+
+### Sinopse
+
+Arquive uma sessão pelo ID ou use --stopped para arquivar todas as conversas paradas de um projeto. Use --all-workspaces para incluir todos os projetos. Desfaça o arquivamento com `compozy session unarchive`.
+
+```
+compozy session archive (<id> | --stopped) [flags]
+```
+
+### Exemplos
+
+```
+  # Visualizar e arquivar todas as conversas paradas de um projeto
+  compozy session archive --stopped --workspace platform --dry-run
+  compozy session archive --stopped --workspace platform
+```
+
+### Opções
+
+```
+      --all-workspaces        Com --stopped: arquivar conversas paradas em todos os projetos
+      --dry-run               Com --stopped: visualizar o que seria arquivado
+  -h, --help                  ajuda para archive
+      --keep-processes        Manter os processos da sessão em execução (padrão)
+      --stop                  Parar a sessão ativa pelo fluxo normal antes de arquivá-la, cancelando qualquer turno ativo
+      --stopped               Arquivar todas as conversas paradas do projeto. Ignorar as ativas, em espera, na fila, fixadas, em Mais tarde e as principais das instâncias
+      --terminate-processes   Encerrar os processos em segundo plano e os terminais da sessão
+      --with-children         Arquivar também as sessões filhas de forma recursiva. Com --stop, nenhuma sessão é arquivada se a parada falhar
+      --workspace string      Com --stopped: ID, nome ou caminho do workspace (padrão: workspace atual)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session archive (<id> | --stopped) -o json
+```

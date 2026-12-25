@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/compozy/compozy/internal/resources"
 )
@@ -91,6 +92,9 @@ func (m *Manager) ApplyJobResourceState(ctx context.Context, plan resources.Proj
 	running := m.running
 	m.mu.Unlock()
 
+	if err := m.projectInstanceJobs(ctx, typed.jobs); err != nil {
+		return errors.Join(err, m.shutdownRuntimeComponent(ctx, "scheduler", typed.scheduler))
+	}
 	if running {
 		if err := typed.scheduler.Start(ctx); err != nil {
 			return errors.Join(err, m.shutdownRuntimeComponent(ctx, "scheduler", typed.scheduler))
@@ -99,7 +103,8 @@ func (m *Manager) ApplyJobResourceState(ctx context.Context, plan resources.Proj
 
 	nextJobs := jobMapFromSlice(typed.jobs)
 	m.resourceOverlayMu.Lock()
-	defer m.resourceOverlayMu.Unlock()
+	unlockOverlay := sync.OnceFunc(m.resourceOverlayMu.Unlock)
+	defer unlockOverlay()
 	if !running {
 		if err := m.pruneJobResourceOverlays(ctx, nextJobs); err != nil {
 			return errors.Join(err, m.shutdownRuntimeComponent(ctx, "scheduler", typed.scheduler))
@@ -132,6 +137,8 @@ func (m *Manager) ApplyJobResourceState(ctx context.Context, plan resources.Proj
 	m.jobRevision = typed.revision
 	m.mu.Unlock()
 
+	// The old scheduler can wait for a failed run that needs this lock to pause its job.
+	unlockOverlay()
 	if oldScheduler != nil {
 		if err := m.shutdownRuntimeComponent(ctx, "scheduler", oldScheduler); err != nil {
 			m.logger.Warn("automation.resource.job.cleanup_failed", "error", err)

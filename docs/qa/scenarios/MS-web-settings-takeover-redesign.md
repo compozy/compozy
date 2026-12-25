@@ -138,7 +138,7 @@ historical verdicts above are unchanged.
 2. Tab to Automations under Manage in Automation, then to Settings file changes in General. Verify the focus outline is visible within the panel, including at its edges. Activate each row and confirm that its destination or action is unchanged.
 3. Search Settings for **shell** and open Terminal. With help closed, confirm **Mark command boundaries** announces that agents can tell commands apart in terminal history. Focus **About command boundaries** and read how shell markers identify the start and end of each command. Press Escape, then open it by touch and tap outside. The switch and any pending edits stay unchanged. Confirm a validation error remains attached to its field when help is closed.
 4. In General, confirm **Pause idle agents after** announces that the next message resumes the agent. Open help for the memory benefit and the exception for agents that cannot resume. Dismiss and confirm the duration is unchanged.
-5. In Diagnostics, **Record activity** explains that every session step is saved for replay. Confirm the switch announces this effect with help closed. Open help to see `observability.enabled` and check that the switch stays unchanged. Retention and transcript consequences remain visible.
+5. In Diagnostics, **Record activity** explains that it logs agent messages, tool calls and token use. Confirm the switch announces this effect with help closed. Open help to read that conversations are always saved and that off stops the OpenTelemetry export and the automatic deletion. See `observability.enabled` and check that the switch stays unchanged. The retention row says that it deletes older activity while recording is on. The page has no transcript control.
 
 ### Right-to-left summaries
 
@@ -153,8 +153,24 @@ At 890px in a right-to-left window, open Hooks with two enabled hooks and three 
 
 ### Diagnostics and support consent
 
-In Diagnostics, read what saving a transcript retains without opening help. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
+In Diagnostics, open Advanced and read without help that the storage limit is a warning level and that nothing is deleted at the limit. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
 
 ### Appearance loading
 
-Compare the Appearance loading state to its final pane. Four text controls follow the theme and motion group before the wallpaper grid. Confirm that the custom folder placeholder stays within Skills on narrow screens and that an invalid folder points to the error in its own window.
+Compare the Appearance loading state to its final pane. The language row comes first, then the theme and motion group, then four text controls before the wallpaper grid. Confirm that the custom folder placeholder stays within Skills on narrow screens and that an invalid folder points to the error in its own window.
+
+
+QA impact 2026-12-15 (session labels): Settings includes `/settings/labels` under Workspace beside Profiles (searchable by "labels", "session labels", "groups", and registered as `settings.labels` in the command palette). Deep links (`?computer=&profile=`) and picker "Manage labels" open the initiating owner directly without silently falling back to local, support zero sessions, keyboard reorder (`Move up`/`Move down`), inline stale 409 reload, Single-mode conflict diagnostics, and Archived restore without generic config save or restart. Owning coverage: UT-004 (`sections.test.ts`, `settings-window-nav.test.tsx`, `session-label-settings.test.tsx`), E2E-002 (`settings.spec.ts`).
+
+QA impact 2026-12-24: not walked. Open General, Layouts, Shortcuts and Computers at 390px, in English
+and in Portuguese. The facts below the head wrap, and no line starts or ends with a dot. The sentence
+that described the Account page and the Computers page is gone, also in the views that ask for a
+sign-in. In Plugin marketplaces the long button goes below the group title.
+
+QA impact 2026-12-25: not walked. Open Extensions, Hooks and Marketplace from a link in a window 800px
+high. The nav shows the open section, and the search field stays at the top while the list scrolls.
+Repeat at 390px, where the strip shows the open section. Scroll the nav, then resize the window without
+a change from rail to strip, and confirm the nav stays where you left it. Compare the loading state of
+General with its loaded page: the five permission levels keep their height. Each switch at the end of a
+settings row has one size, also in Computers, Extensions and Account. **Last checked** in General uses
+the short date of the other pages.

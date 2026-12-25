@@ -84,6 +84,11 @@ func prepareAllGeneratedArtifacts(
 	if err != nil {
 		return allGeneratedArtifacts{}, err
 	}
+	browserWirePath := browserWirePathFor(openapiPath)
+	browserWire, err := generateBrowserWire(ctx, browserWirePath)
+	if err != nil {
+		return allGeneratedArtifacts{}, err
+	}
 	nativeCatalog, err := generateNativeToolCatalog()
 	if err != nil {
 		return allGeneratedArtifacts{}, err
@@ -98,6 +103,7 @@ func prepareAllGeneratedArtifacts(
 			{path: wirePaths.goOutput, content: wireGo},
 			{path: wirePaths.tsOutput, content: wireTS},
 			{path: wirePaths.docsOutput, content: wireDocs},
+			{path: browserWirePath, content: browserWire},
 			{path: nativeToolCatalogPath, content: nativeCatalog},
 		},
 		goFiles:         goContracts.Files,

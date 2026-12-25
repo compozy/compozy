@@ -20,6 +20,18 @@ func (r *InstanceRepo) InstanceCaller(ctx context.Context, sessionID string) (ag
 	return caller, err
 }
 
+// OriginatingInstanceID returns the instance that owns the session lineage, without its policy.
+func (r *InstanceRepo) OriginatingInstanceID(ctx context.Context, sessionID string) (string, error) {
+	if err := r.checkReady(ctx, "resolve originating instance"); err != nil {
+		return "", err
+	}
+	id, err := r.readQueries.GetOriginatingInstanceID(ctx, sessionID)
+	if err != nil {
+		return "", fmt.Errorf("store: read originating instance of session %q: %w", sessionID, err)
+	}
+	return id, nil
+}
+
 // MCPProjectionCaller returns the policy and the row it was decoded from.
 func (r *InstanceRepo) MCPProjectionCaller(
 	ctx context.Context, sessionID string,
@@ -112,7 +124,7 @@ func (r *InstanceRepo) MCPProjectionState(
 		}
 	}
 	if sessionType == "triage" {
-		binding, occurrence, err := r.CheckInSessionBinding(ctx, sessionID)
+		binding, occurrence, _, err := r.CheckInSessionBinding(ctx, sessionID)
 		if err != nil {
 			return agentinstance.ProjectionState{}, fmt.Errorf("store: read MCP check-in binding: %w", err)
 		}
@@ -146,34 +158,22 @@ func checkSessionSuperseded(ctx context.Context, queries *sqlcgen.Queries, sessi
 	if err != nil || !superseded {
 		return err
 	}
-	caller, err := queries.GetInstanceCaller(ctx, sessionID)
+	id, err := queries.GetSessionInstanceID(ctx, sessionID)
 	if err != nil {
 		return err
 	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return errors.New("store: invalid originating instance")
-	}
-	instance, err := queries.GetAgentInstance(ctx, id)
+	instance, err := queries.GetAgentInstance(ctx, id.String)
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: current main session %s", store.ErrSessionSuperseded, instance.MainSessionID.String)
+	return &store.SessionSupersededError{CurrentMainSessionID: instance.MainSessionID.String}
 }
 
 func (r *SessionRepo) SessionLineageInstanceID(ctx context.Context, sessionID string) (string, error) {
 	if err := r.checkReady(ctx, "resolve session instance lineage"); err != nil {
 		return "", err
 	}
-	row, err := r.readQueries.GetInstanceCaller(ctx, sessionID)
-	if err != nil {
-		return "", err
-	}
-	id, ok := row.OriginatingInstanceID.(string)
-	if !ok {
-		return "", errors.New("store: invalid originating instance")
-	}
-	return id, nil
+	return r.readQueries.GetOriginatingInstanceID(ctx, sessionID)
 }
 
 // RequireInstanceSessionActive is the dispatch boundary for direct Loop-owned prompts.
@@ -187,13 +187,9 @@ func (r *SessionRepo) RequireInstanceSessionActive(ctx context.Context, sessionI
 }
 
 func requireInstanceSessionActive(ctx context.Context, q *sqlcgen.Queries, sessionID string) error {
-	caller, err := q.GetInstanceCaller(ctx, sessionID)
+	id, err := q.GetOriginatingInstanceID(ctx, sessionID)
 	if err != nil {
 		return err
-	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return errors.New("store: invalid originating instance")
 	}
 	if id == "" {
 		return nil

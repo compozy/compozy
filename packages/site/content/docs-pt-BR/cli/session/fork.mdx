@@ -1,0 +1,61 @@
+---
+title: "compozy session fork"
+description: "Criar uma sessão derivada com o mesmo agente e o histórico completo ou até uma mensagem e seu turno"
+---
+
+## compozy session fork
+
+Criar uma sessão derivada com o mesmo agente e o histórico completo ou até uma mensagem e seu turno
+
+### Sinopse
+
+Inicie uma sessão com o mesmo agente, runtime e conta da origem. Sem --message-id, a nova sessão recebe a conversa até o último turno concluído. Com a flag, recebe a conversa até a mensagem indicada e seu turno, incluindo a resposta e as ferramentas do agente. Se o agente puder clonar a própria sessão, a nova sessão carrega o clone no primeiro prompt. A sessão original permanece intacta. Repetir o comando com a mesma --idempotency-key e os mesmos argumentos imprime o resultado salvo sem criar outra sessão.
+
+```
+compozy session fork <session-id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session fork sess_01J9R2K7M4T1
+  compozy session fork sess_01J9R2K7M4T1 --message-id msg_01J9R2N3V0QF --name "Migration cleanup (alt)"
+```
+
+### Opções
+
+```
+      --expected-epoch int          Época da transcrição que a origem ainda deve ter
+      --expected-generation int     Geração da transcrição que a origem ainda deve ter
+      --expected-max-sequence int   Sequência máxima de eventos que a origem ainda deve ter
+  -h, --help                        ajuda para fork
+      --idempotency-key string      Chave estável para nova tentativa (gerada se omitida)
+      --message-id string           Mensagem persistida do usuário até a qual derivar a sessão, incluindo o turno (sessão inteira se omitida)
+      --name string                 Nome da nova sessão (padrão: título da origem)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session fork <session-id> -o json
+```

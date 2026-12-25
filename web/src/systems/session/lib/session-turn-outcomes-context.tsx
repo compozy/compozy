@@ -1,19 +1,28 @@
+import { shallowEqual } from "@xstate/store";
 import type { ReactNode } from "react";
 
 import { useSessionTranscriptThreadState } from "../hooks/use-session-transcript-thread-messages";
 import { deriveTurnOutcomes, type SessionTurnOutcomes } from "./session-turn-outcomes";
+import { createThreadStableValue } from "./thread-stable-value";
 import {
   SessionActiveTurnContext,
+  SessionThreadRunningContext,
   SessionTurnOutcomesContext,
 } from "./session-turn-outcomes-context-value";
 
 // Cached by the message list's identity: a pure function of the loaded thread.
 const outcomesByMessages = new WeakMap<object, SessionTurnOutcomes>();
+// Every mounted message reads this context, so a delta that ends no turn keeps the same index.
+const stableOutcomes = createThreadStableValue<SessionTurnOutcomes>(
+  (held, next) =>
+    held.size === next.size &&
+    [...next].every(([turnId, outcome]) => shallowEqual(held.get(turnId), outcome))
+);
 
 function outcomesFor(messages: readonly object[]): SessionTurnOutcomes {
   const cached = outcomesByMessages.get(messages);
   if (cached) return cached;
-  const outcomes = deriveTurnOutcomes(messages);
+  const outcomes = stableOutcomes(messages, deriveTurnOutcomes(messages));
   outcomesByMessages.set(messages, outcomes);
   return outcomes;
 }
@@ -22,16 +31,20 @@ function outcomesFor(messages: readonly object[]): SessionTurnOutcomes {
 export function SessionTurnOutcomesProvider({
   children,
   activeTurnId,
+  running = false,
 }: {
   children: ReactNode;
   activeTurnId?: string;
+  running?: boolean;
 }) {
   const { messages } = useSessionTranscriptThreadState();
   return (
-    <SessionActiveTurnContext value={activeTurnId}>
-      <SessionTurnOutcomesContext value={outcomesFor(messages)}>
-        {children}
-      </SessionTurnOutcomesContext>
-    </SessionActiveTurnContext>
+    <SessionThreadRunningContext value={running}>
+      <SessionActiveTurnContext value={activeTurnId}>
+        <SessionTurnOutcomesContext value={outcomesFor(messages)}>
+          {children}
+        </SessionTurnOutcomesContext>
+      </SessionActiveTurnContext>
+    </SessionThreadRunningContext>
   );
 }

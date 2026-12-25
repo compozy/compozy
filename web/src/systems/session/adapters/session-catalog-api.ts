@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -5,9 +7,34 @@ import {
   type ComputerId,
 } from "@/lib/api-client";
 
+import {
+  expectedActiveGroupLabelIds,
+  isValidLabelBucketsContract,
+  isValidSessionCatalogPageLabelContract,
+  isValidSourceGroupedBuckets,
+  validateLabelBucketsContract,
+  validateSessionCatalogPageLabelContract,
+  validateSessionFacetsLabelContract,
+  validateSourceGroupedBuckets,
+  type LabelBucketsValidationOptions,
+  type LabelProjectionFailure,
+} from "../lib/session-catalog-label-contract";
 import { normalizeSessionListFilters } from "../lib/session-list-query";
 import type { SessionCatalogPageResponse, SessionsQuery, SessionsResponse } from "../types";
-import { throwSessionRequestError } from "./session-api-errors";
+import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
+
+export {
+  expectedActiveGroupLabelIds,
+  isValidLabelBucketsContract,
+  isValidSessionCatalogPageLabelContract,
+  isValidSourceGroupedBuckets,
+  validateLabelBucketsContract,
+  validateSessionCatalogPageLabelContract,
+  validateSessionFacetsLabelContract,
+  validateSourceGroupedBuckets,
+  type LabelBucketsValidationOptions,
+  type LabelProjectionFailure,
+};
 
 function normalizeSessionsQuery(query: SessionsQuery): SessionsQuery | undefined {
   const { cursor, ...filters } = query;
@@ -20,19 +47,38 @@ function normalizeSessionsQuery(query: SessionsQuery): SessionsQuery | undefined
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+function throwLabelProjectionFailure(failure: LabelProjectionFailure | null): void {
+  if (!failure) return;
+  throw new SessionApiError(failure.message, failure.status, undefined, { code: failure.code });
+}
+
 export async function fetchSessionCatalogPage(
   query: SessionsQuery = {},
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionCatalogPageResponse> {
+  const normalized = normalizeSessionsQuery(query);
   const { data, error, response } = await apiClientFor(computerId).GET("/api/sessions", {
-    params: { query: normalizeSessionsQuery(query) },
+    // The commands and the capabilities of a session come from the read of that session.
+    params: { query: { ...normalized, include_capabilities: false } },
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch sessions");
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_sessions({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch sessions");
+  const page = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_sessions({}, { locale: getLocale() })
+  );
+  throwLabelProjectionFailure(
+    validateSessionCatalogPageLabelContract(normalized, page, undefined, getLocale())
+  );
+  return page;
 }
 
 /** Exact counted catalog for consumers that present population totals. */
@@ -42,7 +88,10 @@ export async function fetchSessions(
   computerId?: ComputerId
 ): Promise<SessionsResponse> {
   const response = await fetchSessionCatalogPage(query, signal, computerId);
-  if (response.page.total == null) throw new Error("Session catalog count was not returned");
+  if (response.page.total == null)
+    throw new Error(
+      m.session_api_session_catalog_count_was_not_returned({}, { locale: getLocale() })
+    );
   return { ...response, page: { ...response.page, total: response.page.total } };
 }
 
@@ -51,11 +100,24 @@ export async function fetchSessionFacets(
   signal?: AbortSignal,
   computerId?: ComputerId
 ) {
+  const normalized = normalizeSessionsQuery(query);
   const { data, error, response } = await apiClientFor(computerId).GET("/api/sessions/facets", {
-    params: { query: normalizeSessionsQuery(query) },
+    params: { query: normalized },
     signal,
   });
   if (apiRequestFailed(response, error))
-    throwSessionRequestError(response, error, "Failed to fetch session counts");
-  return requireResponseData(data, response, "Failed to fetch session counts");
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_counts({}, { locale: getLocale() })
+    );
+  const facets = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_counts({}, { locale: getLocale() })
+  );
+  throwLabelProjectionFailure(
+    validateSessionFacetsLabelContract(normalized, facets, undefined, getLocale())
+  );
+  return facets;
 }

@@ -6,6 +6,10 @@ Use the direct Neon URL for the non-superuser role that owns the Compozy Cloud d
 
 After staging succeeds, create and push an immutable `cloud-v<semver>` tag on that exact main commit. The workflow verifies the staging job for that commit before asking the GitHub `production` environment reviewer to approve. Production uses the same migrations, gradual rollout and smoke sequence. Restrict creation of `cloud-v*` tags to release operators and keep the required reviewer enabled on `production`.
 
+## Release order for the mobile gate
+
+Deploy the cloud to production before you publish the first CompozyOS release that contains the mobile gate (`mobile_gate.v1`). A computer with the gate treats a device without a `kind` as a phone, and an older cloud sends no `kind`, so the opposite order locks out desktop devices.
+
 ## Runtime bindings
 
 Set these secrets in each GitHub deploy environment. Wrangler stores them separately on each Cloudflare Worker version and the Worker passes them to its containers. Store deploy credentials only in GitHub Actions.
@@ -15,14 +19,23 @@ Set these secrets in each GitHub deploy environment. Wrangler stores them separa
 | Neon | `COMPOZY_CLOUD_NEON_POOLED_URL`, `COMPOZY_CLOUD_NEON_DIRECT_URL` with `sslmode=verify-full` |
 | Signing and encryption | `COMPOZY_CLOUD_SIGNING_KEYS`, `COMPOZY_CLOUD_PKCE_ENC_KEY`, `COMPOZY_CLOUD_UNSUBSCRIBE_KEY` |
 | OAuth | `COMPOZY_CLOUD_GOOGLE_CLIENT_SECRET`, `COMPOZY_CLOUD_GITHUB_CLIENT_SECRET` |
+| Sign in with Apple (optional) | `COMPOZY_CLOUD_APPLE_PRIVATE_KEY` (the `.p8` key in PEM form) |
+| Store subscriptions (optional) | `COMPOZY_CLOUD_REVENUECAT_API_KEY`, `COMPOZY_CLOUD_REVENUECAT_WEBHOOK_AUTHORIZATION` |
 | Turnstile | `COMPOZY_CLOUD_TURNSTILE_SECRET_KEY` |
 | Hosted routes | `COMPOZY_CLOUD_CLOUDFLARE_TUNNEL_API_TOKEN` |
 | Deployment only | `COMPOZY_CLOUD_CLOUDFLARE_DEPLOY_API_TOKEN` |
 | Stripe | `COMPOZY_CLOUD_STRIPE_SECRET_KEY`, `COMPOZY_CLOUD_STRIPE_WEBHOOK_SECRET` |
 | Resend | `COMPOZY_CLOUD_RESEND_API_KEY`, `COMPOZY_CLOUD_RESEND_CONTACTS_API_KEY` |
+| Phone push (optional) | `COMPOZY_CLOUD_APNS_KEY` (the `.p8` key in PEM form), `COMPOZY_CLOUD_FCM_CREDENTIALS` (the Firebase service account JSON key) |
 | Observability | `COMPOZY_CLOUD_SENTRY_DSN`, `COMPOZY_CLOUD_GRAFANA_PROM_TOKEN`, optional `COMPOZY_CLOUD_METRICS_TOKEN` for authenticated account metrics |
 
-Use GitHub environment variables for `COMPOZY_CLOUD_GOOGLE_CLIENT_ID`, `COMPOZY_CLOUD_GITHUB_CLIENT_ID`, `COMPOZY_CLOUD_TURNSTILE_SITE_KEY`, `COMPOZY_CLOUD_CLOUDFLARE_ACCOUNT_ID`, `COMPOZY_CLOUD_CLOUDFLARE_RUN_ZONE_ID`, `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_ANNUAL`, `COMPOZY_CLOUD_RESEND_NEWS_SEGMENT`, `COMPOZY_CLOUD_GRAFANA_PROM_URL` and `COMPOZY_CLOUD_GRAFANA_PROM_USER`. Set the Access and product news variables listed in the [cloud admin and product news runbook](admin-and-product-news.md) on the same GitHub environment.
+Use GitHub environment variables for `COMPOZY_CLOUD_GOOGLE_CLIENT_ID`, `COMPOZY_CLOUD_GITHUB_CLIENT_ID`, `COMPOZY_CLOUD_TURNSTILE_SITE_KEY`, `COMPOZY_CLOUD_CLOUDFLARE_ACCOUNT_ID`, `COMPOZY_CLOUD_CLOUDFLARE_RUN_ZONE_ID`, `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_ANNUAL`, `COMPOZY_CLOUD_RESEND_NEWS_SEGMENT`, `COMPOZY_CLOUD_GRAFANA_PROM_URL`, `COMPOZY_CLOUD_GRAFANA_PROM_USER`, `COMPOZY_CLOUD_APNS_KEY_ID`, `COMPOZY_CLOUD_APNS_TEAM_ID` and `COMPOZY_CLOUD_APNS_TOPIC` (the iOS bundle ID). The variable `COMPOZY_CLOUD_DATABASE_MAX_CONNS` is optional and sets the [database connections](monitoring.md#database-connections) of each replica. A push platform without credentials stays off: the outbox records its rows as `provider_rejected` with code `not_configured`. Set the Access and product news variables listed in the [cloud admin and product news runbook](admin-and-product-news.md) on the same GitHub environment.
+
+For Sign in with Apple, also set the variables `COMPOZY_CLOUD_APPLE_TEAM_ID`, `COMPOZY_CLOUD_APPLE_KEY_ID`, `COMPOZY_CLOUD_APPLE_SERVICES_ID` and `COMPOZY_CLOUD_APPLE_BUNDLE_ID`. Apple sign-in stays off when all the Apple values are empty. The cloud does not start when only some of the required values are set. `COMPOZY_CLOUD_MOBILE_REDIRECT_URIS` is an optional comma-separated list of HTTPS app links. The default is `https://app.compozy.com/auth/callback`.
+
+Set both RevenueCat secrets together. Without them, store purchases are unavailable and the deletion of an account with a store subscription waits. Set the variable `COMPOZY_CLOUD_STORE_SANDBOX_ENTITLES` to `false` to stop Pro from sandbox purchases.
+
+Set `COMPOZY_CLOUD_GOOGLE_AUTHORIZE_URL`, `COMPOZY_CLOUD_GOOGLE_TOKEN_URL` and `COMPOZY_CLOUD_GOOGLE_JWKS_URL` only in the `staging` environment. They replace Google with the [mobile QA sign-in provider](mobile-e2e-staging.md). The workflow sends them only to staging. The deploy stops if a production run has one of them.
 
 | Required GitHub environment variable | Worker and container binding |
 | --- | --- |

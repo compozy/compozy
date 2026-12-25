@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { Cpu } from "@compozy/ui/icons";
 
 import {
@@ -42,6 +44,8 @@ export function SessionProcessesComposerControl({
   defaultOpen,
   ...list
 }: SessionProcessesComposerControlProps) {
+  const locale = useLocale();
+
   if (count <= 0) return null;
   const stoppingAll = list.stopping === "all";
   const canStopAll =
@@ -56,7 +60,7 @@ export function SessionProcessesComposerControl({
           <InputGroupButton
             type="button"
             size="tool"
-            aria-label={processControlLabel(count)}
+            aria-label={processControlLabel(count, locale)}
             data-testid="composer-processes-button"
             className="shrink-0 data-[popup-open]:bg-surface-2"
           />
@@ -73,9 +77,11 @@ export function SessionProcessesComposerControl({
       >
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-0.5">
           <PopoverTitle className="text-transcript-meta font-semibold text-fg-strong">
-            Processes
+            {m.composer_processes({}, { locale })}
           </PopoverTitle>
-          <span className="text-transcript-caption text-subtle">Started by this session</span>
+          <span className="text-transcript-caption text-subtle">
+            {m.composer_started_by_this_session({}, { locale })}
+          </span>
           {canStopAll ? (
             <Button
               type="button"
@@ -86,7 +92,9 @@ export function SessionProcessesComposerControl({
               onClick={onStopAll}
               data-testid="composer-processes-stop-all"
             >
-              {stoppingAll ? "Stopping…" : "Stop all"}
+              {stoppingAll
+                ? m.composer_stopping({}, { locale })
+                : m.composer_stop_all({}, { locale })}
             </Button>
           ) : null}
         </div>

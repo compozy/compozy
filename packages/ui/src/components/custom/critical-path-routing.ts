@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_controls";
 export const CRITICAL_PATH_VIEW_W = 1000;
 export const CRITICAL_PATH_ROW_H = 40;
 export const CRITICAL_PATH_BAR_H = 30;
@@ -37,14 +39,14 @@ export interface PackedLaneSpan<T extends PackableLaneSpan> {
   isCritical: boolean;
 }
 
-export function formatCompactDuration(ms: number): string {
+export function formatCompactDuration(ms: number, locale = getLocale()): string {
   const sec = Math.max(0, Math.round(ms / 1000));
   if (sec < 60) return `${sec}s`;
   const mins = Math.floor(sec / 60);
-  if (mins < 60) return `${mins}m`;
+  if (mins < 60) return m.ui_controls_minutes_short({ mins }, { locale });
   const hrs = Math.floor(mins / 60);
   const rem = mins % 60;
-  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+  return rem > 0 ? m.ui_controls_hours_minutes({ hrs, rem }, { locale }) : `${hrs}h`;
 }
 
 /**

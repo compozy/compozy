@@ -1,6 +1,8 @@
+import type { AgentEventPayload } from "@compozy/client-core";
+import { type Locale } from "@compozy/i18n";
 import { isProviderErrorEvent } from "../lib/provider-error";
 import { steerMarkerView } from "./steer-marker";
-import type { AgentEventPayload, TranscriptMarkerPayload } from "../types";
+import type { TranscriptMarkerPayload } from "../types";
 
 const RUNTIME_EVENT_TYPES = new Set(["runtime_progress", "runtime_warning"]);
 const OPERATIONAL_STATUS_EVENT_TYPES = new Set([
@@ -127,9 +129,9 @@ function isOperationalPromptKind(kind: string | undefined): boolean {
  * steer, a queued prompt reaching the turn, and a removed queued follow-up
  * keep their line (VC-07).
  */
-export function isSilentTranscriptMarker(event: AgentEventPayload): boolean {
+export function isSilentTranscriptMarker(event: AgentEventPayload, locale: Locale): boolean {
   if (!isTranscriptMarkerEvent(event)) return false;
   const marker = markerFromEvent(event);
-  if (!marker || steerMarkerView(marker) || isQueueRemovalMarker(marker)) return false;
+  if (!marker || steerMarkerView(marker, locale) || isQueueRemovalMarker(marker)) return false;
   return isOperationalPromptKind(marker.kind);
 }

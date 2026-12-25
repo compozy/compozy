@@ -2,8 +2,8 @@
  * Group, assignment, and attention item fixtures for Overview and Volume states.
  * Re-exported from `./swarm.ts`.
  */
-import type { PermissionRequest } from "@/systems/session/types";
 
+import type { PermissionRequest } from "@compozy/client-core";
 import type { SwarmAssignment, SwarmAttentionItem, SwarmGroup } from "../model";
 import { LONG_MEMBER_NAMES, VOLUME_MEMBERS } from "./members-volume";
 import { isoAgo } from "./time";

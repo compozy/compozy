@@ -1,6 +1,7 @@
 // Invariant: installed extension details preserve management, runtime evidence, and dev-overlay protection.
 // Owner: Marketplace installed-detail composition; canonical suite: marketplace-detail-manage.test.tsx.
 // HTTP, EventSource, and the profile-dialog navigation command are the mocked I/O boundaries.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -8,7 +9,7 @@ import {
   createMemoryHistory,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
@@ -230,7 +231,7 @@ function eventSource(): ExtensionLogEventSource {
   queueMicrotask(() => source.onopen?.(new Event("open")));
   return source;
 }
-async function renderDetail(data: MarketplaceCatalogEntryResponse) {
+function mountDetail(data: MarketplaceCatalogEntryResponse) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -249,6 +250,10 @@ async function renderDetail(data: MarketplaceCatalogEntryResponse) {
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
+  return client;
+}
+async function renderDetail(data: MarketplaceCatalogEntryResponse) {
+  const client = mountDetail(data);
   if (mocks.extensionError) await screen.findByTestId("marketplace-extension-manage-error");
   else {
     await screen.findByTestId("extension-environment-state");
@@ -431,6 +436,27 @@ describe("Marketplace installed-detail management", () => {
     expect(mocks.openProfileDialog).toHaveBeenCalledWith({ flow: "create", profile: "growth" });
   });
 
+  it("Should translate an absent restart delay and retain the extension profile ID", async () => {
+    const previous = getLocalePreference();
+    try {
+      const user = userEvent.setup();
+      await renderDetail(extensionDetailData());
+      const advanced = await openRailCard(user, "Advanced");
+      expect(within(advanced).getByTestId("extension-restart-backoff")).toHaveTextContent("none");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(within(advanced).getByTestId("extension-restart-backoff")).toHaveTextContent(
+        "nenhuma"
+      );
+      expect(within(advanced).getByRole("region", { name: "Pacote" })).toHaveTextContent("default");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should report crash-loop counters, integrity evidence, and the log stream state", async () => {
     const user = userEvent.setup();
     mocks.extensionConsecutiveFailures = 3;
@@ -569,6 +595,30 @@ describe("Marketplace installed-detail management", () => {
     expect(within(disabled).getByRole("button", { name: "Turn on" })).toBeInTheDocument();
   });
 
+  it("Should hold the sections of the page under one announcement while the record loads", async () => {
+    let releaseRecord!: () => void;
+    const record = new Promise<void>(resolve => (releaseRecord = resolve));
+    server.use(
+      http.get("*/api/extensions", async () => {
+        await record;
+        return HttpResponse.json({ extensions: [extensionPayload()] });
+      })
+    );
+    mountDetail(extensionDetailData());
+
+    const loading = await screen.findByTestId("marketplace-extension-manage-loading");
+    expect(screen.getAllByRole("status")).toEqual([loading]);
+    for (const title of ["What's inside", "Activity", "What it can do"]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: title })).not.toBeInTheDocument();
+    }
+
+    releaseRecord();
+    expect(await screen.findByRole("button", { name: /^What's inside/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Activity/ })).toBeVisible();
+    expect(screen.queryByTestId("marketplace-extension-manage-loading")).not.toBeInTheDocument();
+  });
+
   it("Should show a recoverable state when installed extension management fails", async () => {
     mocks.extensionError = new Error("Extension detail failed");
 
@@ -578,5 +628,7 @@ describe("Marketplace installed-detail management", () => {
       "Extension detail failed"
     );
     expect(screen.getByRole("button", { name: "Retry management" })).toBeInTheDocument();
+    // Nothing loads after a failure, so no section keeps a placeholder.
+    expect(screen.queryByText("What's inside")).not.toBeInTheDocument();
   });
 });

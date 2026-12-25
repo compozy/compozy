@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** The pill that floats up while there is something to save, and is gone when there isn't. */
 import { Button, cn } from "@compozy/ui";
 
@@ -15,6 +17,8 @@ export function UnsavedDock({
   onDiscard: () => void;
   onSave: () => void;
 }) {
+  const locale = useLocale();
+
   if (count === 0) return null;
   return (
     <div className="pointer-events-none sticky bottom-5 z-10 flex justify-center">
@@ -31,14 +35,18 @@ export function UnsavedDock({
             blocked ? "text-destructive" : "text-fg-2"
           )}
         >
-          {blocked ?? `${count} unsaved ${count === 1 ? "change" : "changes"}`}
+          {blocked ??
+            (count === 1 ? m.agent_editors_unsaved_count_one : m.agent_editors_unsaved_count_many)(
+              { count: count.toLocaleString(locale) },
+              { locale }
+            )}
         </span>
         <div className="flex items-center gap-1">
           <Button disabled={saving} onClick={onDiscard} size="sm" type="button" variant="ghost">
-            Discard
+            {m.agent_editors_discard({}, { locale })}
           </Button>
           <Button disabled={Boolean(blocked) || saving} onClick={onSave} size="sm" type="button">
-            Save
+            {m.agent_editors_save({}, { locale })}
           </Button>
         </div>
       </div>

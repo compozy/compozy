@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 import { useState } from "react";
 
@@ -40,6 +42,8 @@ export function SessionListProviderMark({
   onClick,
   delay,
 }: SessionListProviderMarkProps) {
+  const locale = useLocale();
+
   const { hoverAnchor, openHover, closeHover } = useDelayedHoverAnchor(delay);
   const [focusAnchor, setFocusAnchor] = useState<HTMLSpanElement | null>(null);
   const [dismissedFocus, setDismissedFocus] = useState<number | null>(null);
@@ -57,7 +61,8 @@ export function SessionListProviderMark({
     <>
       <KindIcon
         aria-hidden="true"
-        className="relative z-10 shrink-0"
+        // The OpenAI artwork has a one-sixth inset on each side of its viewBox.
+        className="relative z-10 shrink-0 p-px data-[kind=codex]:[&_svg]:scale-150 data-[kind=openai]:[&_svg]:scale-150"
         data-testid={`session-provider-mark-${sessionId}`}
         kind={runtime.provider}
         onClick={onClick}
@@ -67,7 +72,7 @@ export function SessionListProviderMark({
         onPointerLeave={closeHover}
         ref={keyboardOpen ? setFocusAnchor : undefined}
         registry={providerKindIconRegistry}
-        size="xs"
+        size="sm"
         tone="muted"
       />
       {tooltipAnchor !== null ? (
@@ -75,7 +80,9 @@ export function SessionListProviderMark({
           <TooltipContent anchor={tooltipAnchor}>
             {runtime.label}
             {runtime.next ? (
-              <span className="block">Next message: {runtime.next.label}</span>
+              <span className="block">
+                {m.session_sidebar_next_message({}, { locale })} {runtime.next.label}
+              </span>
             ) : null}
           </TooltipContent>
         </Tooltip>

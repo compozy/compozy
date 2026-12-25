@@ -7,7 +7,7 @@
 // Boundary IN: the route page, its page hook, and the settings/usage adapters
 // over a stubbed `fetch`. Boundary OUT: the router (only route matching).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,6 +90,8 @@ const NOW = Date.now();
 interface Daemon {
   /** The shell's remembered profile. */
   activeProfile?: string;
+  /** The profile-selection answer; held back to keep that read pending, or one per read. */
+  profileSelection?: Promise<Response> | (() => Response);
   /** The configured-providers answer; held back to keep that read pending, or one per read. */
   providers?: Promise<Response> | (() => Response);
   section: SettingsProviderUsageSection;
@@ -127,6 +129,12 @@ function serve(daemon: Daemon) {
         : (daemon.providers ?? json(PROVIDERS));
     }
     if (pathname === "/api/profiles/selection") {
+      if (typeof daemon.profileSelection === "function") {
+        return daemon.profileSelection();
+      }
+      if (daemon.profileSelection) {
+        return daemon.profileSelection.then(response => response.clone());
+      }
       return json([{ scope: "global", profile: daemon.activeProfile ?? "default" }]);
     }
     if (pathname === "/api/provider-usage") return json(daemon.usage);
@@ -149,6 +157,7 @@ function patchBodies(): Promise<unknown[]> {
 function renderPage(daemon: Partial<Daemon> = {}) {
   serve({
     activeProfile: daemon.activeProfile,
+    profileSelection: daemon.profileSelection,
     providers: daemon.providers,
     section: daemon.section ?? SECTION,
     usage: daemon.usage ?? usageEnvelope([codexOkTarget(NOW)], {}, NOW),
@@ -167,12 +176,16 @@ function renderPage(daemon: Partial<Daemon> = {}) {
 }
 
 beforeEach(() => {
+  resetProfileViews();
   vi.stubGlobal("fetch", vi.fn());
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
+  // Unmount before clearing profileViewStore so a still-mounted useActiveProfileView
+  // effect cannot re-enter the previous test's cached profile into the store.
+  cleanup();
   resetProfileViews();
+  vi.unstubAllGlobals();
 });
 
 describe("ProviderUsageSettingsPage", () => {
@@ -442,7 +455,66 @@ describe("ProviderUsageSettingsPage", () => {
 
   it("Should carry the active profile into the consent apply", async () => {
     const user = userEvent.setup();
-    renderPage({ activeProfile: "work", section: { ...SECTION, keychain_supported: true } });
+    let releaseProfile!: (response: Response) => void;
+    const profileSelection = new Promise<Response>(resolve => {
+      releaseProfile = resolve;
+    });
+    renderPage({
+      profileSelection,
+      section: { ...SECTION, keychain_supported: true },
+    });
+
+    const loading = await screen.findByTestId("settings-page-provider-usage-loading");
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    // Even after the section and provider list answer, the page holds its loading shape until
+    // profile selection resolves so Save never submits against the unresolved "default" fallback.
+    await waitFor(() => {
+      const urls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => (input as Request).url);
+      expect(urls.some(url => url.endsWith("/api/settings/provider-usage"))).toBe(true);
+      expect(urls.some(url => url.endsWith("/api/settings/providers"))).toBe(true);
+    });
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(screen.getByTestId("settings-page-provider-usage-loading")).toBe(loading);
+    expect(screen.queryByTestId("settings-provider-usage-keychain-claude")).toBeNull();
+    expect(
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.some(
+          ([input]) => new URL((input as Request).url).pathname === "/api/provider-usage"
+        )
+    ).toBe(false);
+
+    releaseProfile(json([{ scope: "global", profile: "work" }]));
+
+    await user.click(await screen.findByTestId("settings-provider-usage-keychain-claude"));
+    await user.click(screen.getByTestId("settings-page-provider-usage-save"));
+
+    await waitFor(() => {
+      const calls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => input as Request);
+      const patch = calls.find(request => request.method === "PATCH");
+      expect(patch?.url ? new URL(patch.url).searchParams.get("collection_profile") : null).toBe(
+        "work"
+      );
+      expect(
+        calls.some(request => {
+          const parsed = new URL(request.url);
+          return (
+            parsed.pathname === "/api/provider-usage" &&
+            parsed.searchParams.get("profile") === "work"
+          );
+        })
+      ).toBe(true);
+    });
+  });
+
+  it("Should fall back to the default profile when profile selection fails to load", async () => {
+    const user = userEvent.setup();
+    renderPage({
+      profileSelection: () => json({ error: "selection unavailable", code: "unavailable" }, 503),
+      section: { ...SECTION, keychain_supported: true },
+    });
 
     await user.click(await screen.findByTestId("settings-provider-usage-keychain-claude"));
     await user.click(screen.getByTestId("settings-page-provider-usage-save"));
@@ -452,7 +524,9 @@ describe("ProviderUsageSettingsPage", () => {
         .mocked(globalThis.fetch)
         .mock.calls.map(([input]) => input as Request)
         .find(request => request.method === "PATCH");
-      expect(new URL(patch?.url ?? "http://x").searchParams.get("collection_profile")).toBe("work");
+      expect(patch?.url ? new URL(patch.url).searchParams.get("collection_profile") : null).toBe(
+        "default"
+      );
     });
   });
 });

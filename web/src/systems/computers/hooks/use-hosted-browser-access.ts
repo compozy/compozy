@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -91,6 +94,8 @@ export function useHostedBrowserAccess({
   openExternal = defaultOpenExternal,
   pollIntervalMs = APPROVAL_POLL_INTERVAL_MS,
 }: UseHostedBrowserAccessOptions): HostedBrowserAccessModel {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [state, setState] = useState<HostedBrowserGateState>({ kind: "checking" });
   const [browserFingerprint, setBrowserFingerprint] = useState("");
@@ -115,7 +120,7 @@ export function useHostedBrowserAccess({
         redirectingRef.current = false;
         setState({
           kind: "sign_in",
-          errorMessage: "Couldn't start sign-in in this browser. Try again.",
+          errorMessage: m.computers_couldnt_start_sign_in_in_this_browser_try({}, { locale }),
         });
       });
   };
@@ -141,7 +146,10 @@ export function useHostedBrowserAccess({
         if (cancelled || isAbortError(err)) return;
         setState({
           kind: "sign_in",
-          errorMessage: "This browser couldn't initialize secure sign-in keys.",
+          errorMessage: m.computers_this_browser_couldnt_initialize_secure_sign_in_keys(
+            {},
+            { locale: getLocale() }
+          ),
         });
       });
 
@@ -277,7 +285,7 @@ export function useHostedBrowserAccess({
   const rawPeers = state.kind === "ready" ? state.peers : [];
   const scopes = state.kind === "ready" ? state.scopes : [];
   const peers = toHostedPeerViews(hostname, rawPeers);
-  const computer = toHostedComputerFixture(hostname, peers, scopes);
+  const computer = toHostedComputerFixture(hostname, peers, scopes, locale);
   const computerName = computer.name || hostedComputerNameFromHostname(hostname);
 
   const handleSignOut = () => {

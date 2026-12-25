@@ -24,7 +24,17 @@ const (
 // archiveRetiredMemorySettings moves retired memory and compaction settings into an inactive
 // comment archive at the end of the same document. A document that does not parse is returned
 // unchanged, so the config decoder reports the syntax error with its position.
+var retiredMemoryNeedles = [][]byte{
+	[]byte("memory"),
+	[]byte("dream"),
+	[]byte("checkpoint_summary"),
+	[]byte("compaction"),
+}
+
 func archiveRetiredMemorySettings(contents []byte, source string) ([]byte, []string, error) {
+	if !bytesContainsAny(contents, retiredMemoryNeedles...) {
+		return contents, nil, nil
+	}
 	var values map[string]any
 	if _, err := burnttoml.Decode(string(contents), &values); err != nil {
 		return contents, nil, nil

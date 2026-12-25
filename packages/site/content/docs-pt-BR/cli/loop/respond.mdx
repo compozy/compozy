@@ -1,0 +1,53 @@
+---
+title: "compozy loop respond"
+description: "Responder ou decidir uma solicitação de intervenção humana"
+---
+
+## compozy loop respond
+
+Responder ou decidir uma solicitação de intervenção humana
+
+```
+compozy loop respond [flags]
+```
+
+### Opções
+
+```
+      --decision string    Decisão sobre a solicitação
+      --generation int     Geração do Loop
+  -h, --help               ajuda para respond
+      --item int           Índice do item de distribuição
+      --node string        ID do nó de solicitação
+      --note string        Nota de resolução
+      --payload string     Conteúdo JSON da resposta
+      --payload-stdin      Ler o conteúdo JSON da resposta de stdin
+      --run-id string      ID da execução do Loop
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop respond -o json
+```

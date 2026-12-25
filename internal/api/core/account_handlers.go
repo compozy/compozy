@@ -15,7 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func AccountStatus(installation account.Installation) contract.AccountStatusResponse {
+func AccountStatus(installation *account.Installation) contract.AccountStatusResponse {
 	status := contract.AccountStatusResponse{
 		Gate:     installation.Gate,
 		State:    installation.State,
@@ -63,13 +63,13 @@ func (h *BaseHandlers) GetAccount(c *gin.Context) {
 	if !h.accountReady(c) {
 		return
 	}
-	if c.Query("refresh") == "true" {
+	if c.Query("refresh") == trueValue {
 		if err := h.Account.RefreshProfile(c.Request.Context()); err != nil {
 			h.accountResult(c, http.StatusOK, nil, err)
 			return
 		}
 	}
-	c.JSON(http.StatusOK, AccountStatus(h.Account.Status()))
+	c.JSON(http.StatusOK, AccountStatus(new(h.Account.Status())))
 }
 
 func (h *BaseHandlers) StartAccountLogin(c *gin.Context) {
@@ -176,7 +176,7 @@ func (h *BaseHandlers) AccountBillingPortal(c *gin.Context) {
 }
 
 func (h *BaseHandlers) accountReady(c *gin.Context) bool {
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	if h != nil && h.Account != nil {
 		return true
 	}
@@ -221,7 +221,7 @@ func (h *BaseHandlers) accountResult(c *gin.Context, status int, body any, err e
 			seconds := int64((remaining + time.Second - 1) / time.Second)
 			c.Header("Retry-After", strconv.FormatInt(seconds, 10))
 		}
-		c.JSON(failure.Status, payload)
+		c.JSON(FailureStatus(c, failure.Status, err), payload)
 		return
 	}
 	if err != nil {

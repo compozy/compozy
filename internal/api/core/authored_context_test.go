@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -829,20 +830,136 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 	}
 }
 
+// Invariant: every session read reports the child cap that the spawn engine applies: the stored
+// cap of the session, or session.spawn.max_children when the session stores none.
+func TestSessionReadsReportTheConfiguredSpawnCap(t *testing.T) {
+	t.Parallel()
+
+	sessionInfo := func(id string, storedCap int) *session.Info {
+		return &session.Info{
+			ID: id, WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID,
+			AgentName: "coder", Type: session.SessionTypeUser, State: session.StateActive,
+			Lineage: &store.SessionLineage{
+				RootSessionID: id, SpawnBudget: store.SessionSpawnBudget{MaxChildren: storedCap},
+			},
+		}
+	}
+	type sessionCap struct {
+		ID      string `json:"id"`
+		Lineage struct {
+			SpawnBudget contract.SpawnBudgetPayload `json:"spawn_budget"`
+		} `json:"lineage"`
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		read func([]byte) (map[string]int, error)
+		want map[string]int
+	}{
+		{
+			name: "Should report the caps in the session list",
+			path: "/sessions?all_workspaces=true",
+			read: func(body []byte) (map[string]int, error) {
+				var list struct {
+					Sessions []sessionCap `json:"sessions"`
+				}
+				err := json.Unmarshal(body, &list)
+				caps := make(map[string]int, len(list.Sessions))
+				for _, item := range list.Sessions {
+					caps[item.ID] = item.Lineage.SpawnBudget.MaxChildren
+				}
+				return caps, err
+			},
+			want: map[string]int{"sess-unset": 2, "sess-stored": 3},
+		},
+		{
+			name: "Should report the configured cap in the session detail",
+			path: "/workspaces/ws-stable/sessions/sess-unset",
+			read: func(body []byte) (map[string]int, error) {
+				var detail struct {
+					Session sessionCap `json:"session"`
+				}
+				err := json.Unmarshal(body, &detail)
+				return map[string]int{detail.Session.ID: detail.Session.Lineage.SpawnBudget.MaxChildren}, err
+			},
+			want: map[string]int{"sess-unset": 2},
+		},
+		{
+			name: "Should report the configured cap in the session status",
+			path: "/workspaces/ws-stable/sessions/sess-unset/status",
+			read: func(body []byte) (map[string]int, error) {
+				var status sessionCap
+				err := json.Unmarshal(body, &status)
+				return map[string]int{"sess-unset": status.Lineage.SpawnBudget.MaxChildren}, err
+			},
+			want: map[string]int{"sess-unset": 2},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fixture := newHandlerFixture(t, &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return sessionInfo(id, 0), nil
+				},
+				ListPageFn: func(context.Context, session.ListQuery) (session.ListPage, error) {
+					return session.ListPage{
+						Sessions: []*session.Info{sessionInfo("sess-unset", 0), sessionInfo("sess-stored", 3)},
+						Total:    2,
+						Limit:    session.DefaultListLimit,
+					}, nil
+				},
+			}, testutil.StubObserver{}, testutil.StubWorkspaceService{
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{
+						ID: "ws-registry", RootDir: t.TempDir(), WorkspaceID: "ws-stable",
+					}, nil
+				},
+			})
+			fixture.Handlers.Config.Session.Spawn.MaxChildren = 2
+			fixture.Handlers.SessionHealth = sessionHealthReaderStub{health: heartbeat.SessionHealth{
+				SessionID: "sess-unset", WorkspaceID: "ws-registry", AgentName: "coder",
+				State: heartbeat.SessionHealthStateIdle, Health: heartbeat.SessionHealthHealthy,
+			}}
+			fixture.Engine.GET(
+				"/workspaces/:workspace_id/sessions/:session_id/status",
+				fixture.Handlers.GetSessionStatus,
+			)
+
+			response := performRequest(t, fixture.Engine, http.MethodGet, tc.path, nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("response code = %d body=%s", response.Code, response.Body.String())
+			}
+			got, err := tc.read(response.Body.Bytes())
+			if err != nil {
+				t.Fatalf("Unmarshal(response) error = %v; body=%s", err, response.Body.String())
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("reported max_children = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // Invariant: the status attention names the cause of the badge it is returned with, so
-// a degraded runtime that outranks an early stop does not report the early-stop cause.
+// a degraded runtime that outranks an early stop or a failed turn does not report that cause.
 func TestSessionStatusEarlyStopAttentionFollowsBadge(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name          string
+		mark          string
 		health        heartbeat.SessionHealthStatus
 		wantAttention string
 	}{
-		{name: "Should report the early stop on a healthy runtime", health: heartbeat.SessionHealthHealthy,
-			wantAttention: session.EndedEarlyAttentionCode},
-		{name: "Should drop the early stop when a degraded runtime sets the badge",
+		{name: "Should report the early stop on a healthy runtime", mark: "turn-1",
+			health: heartbeat.SessionHealthHealthy, wantAttention: session.EndedEarlyAttentionCode},
+		{name: "Should drop the early stop when a degraded runtime sets the badge", mark: "turn-1",
 			health: heartbeat.SessionHealthDegraded},
+		{name: "Should report the failed turn on a healthy runtime", mark: store.FailedTurnMark("turn-1"),
+			health: heartbeat.SessionHealthHealthy, wantAttention: session.TurnFailedAttentionCode},
+		{name: "Should drop the failed turn when a degraded runtime sets the badge",
+			mark: store.FailedTurnMark("turn-1"), health: heartbeat.SessionHealthDegraded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -851,7 +968,7 @@ func TestSessionStatusEarlyStopAttentionFollowsBadge(t *testing.T) {
 				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 					return &session.Info{
 						ID: id, WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID,
-						AgentName: "coder", State: session.StateActive, EndedEarlyTurnID: "turn-1",
+						AgentName: "coder", State: session.StateActive, EndedEarlyTurnID: tc.mark,
 					}, nil
 				},
 			}
@@ -1963,6 +2080,82 @@ func TestSessionStatusReplyWatches(t *testing.T) {
 			payload.ReplyWatches[0].ID != "rw-1" ||
 			payload.ReplyWatches[0].TargetSessionID != "target" {
 			t.Fatalf("status = %d, %+v, %v; %s", recorder.Code, payload, err, recorder.Body.String())
+		}
+	})
+}
+
+func TestSessionStatusExplainsStop(t *testing.T) {
+	t.Run("Should return the stop, the failure and the runtime of a failed session", func(t *testing.T) {
+		t.Parallel()
+		const (
+			summary = "env: node: No such file or directory"
+			detail  = "start agent: " + summary
+		)
+		createdAt := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
+		manager := &testutil.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID:             id,
+				WorkspaceID:    "ws-registry",
+				ProfileID:      store.DefaultProfileID,
+				AgentName:      "coder",
+				State:          session.StateStopped,
+				StopReason:     store.StopError,
+				StopDetail:     detail,
+				Failure:        &store.SessionFailure{Kind: store.FailureStartup, Summary: summary},
+				RuntimeStatus:  session.RuntimeStatusFailed,
+				RuntimeFailure: summary,
+				Supervision: &session.SupervisionState{WorkSignals: []session.WorkSignal{
+					{Kind: session.WorkSignalAwaitingReply, Since: createdAt},
+				}},
+				ComputerMove: &store.SessionMove{MoveID: "mv-1"},
+				CreatedAt:    createdAt,
+			}, nil
+		}}
+		root := t.TempDir()
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+			ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+				return workspacepkg.ResolvedWorkspace{ID: "ws-registry", WorkspaceID: "ws-stable", RootDir: root}, nil
+			},
+		})
+		fixture.Handlers.SessionHealth = sessionHealthReaderStub{
+			health: heartbeat.SessionHealth{
+				SessionID:   "sess-failed",
+				WorkspaceID: "ws-registry",
+				AgentName:   "coder",
+				State:       heartbeat.SessionHealthStateStopped,
+				Health:      heartbeat.SessionHealthDead,
+			},
+		}
+		fixture.Engine.GET("/workspaces/:workspace_id/sessions/:session_id/status", fixture.Handlers.GetSessionStatus)
+
+		recorder := performRequest(
+			t, fixture.Engine, http.MethodGet, "/workspaces/ws-stable/sessions/sess-failed/status", nil,
+		)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body = %s", recorder.Code, recorder.Body.String())
+		}
+		var payload contract.SessionStatusResponse
+		decodeJSON(t, recorder.Body.Bytes(), &payload)
+		if payload.StopReason != store.StopError || payload.StopDetail != detail {
+			t.Fatalf("stop = %q/%q, want the stop of the session", payload.StopReason, payload.StopDetail)
+		}
+		if payload.Failure == nil || payload.Failure.Kind != store.FailureStartup ||
+			payload.Failure.Summary != summary {
+			t.Fatalf("failure = %#v, want the startup failure", payload.Failure)
+		}
+		if payload.Runtime == nil || payload.Runtime.Status != session.RuntimeStatusFailed ||
+			payload.Runtime.Failure != summary {
+			t.Fatalf("runtime = %#v, want the failed runtime", payload.Runtime)
+		}
+		if payload.Supervision == nil || len(payload.Supervision.WorkSignals) != 1 ||
+			payload.Supervision.WorkSignals[0].Kind != session.WorkSignalAwaitingReply {
+			t.Fatalf("supervision = %#v, want the awaited reply", payload.Supervision)
+		}
+		if payload.ComputerMove == nil || payload.ComputerMove.MoveID != "mv-1" {
+			t.Fatalf("computer_move = %#v, want the latest move", payload.ComputerMove)
+		}
+		if payload.CreatedAt == nil || !payload.CreatedAt.Equal(createdAt) {
+			t.Fatalf("created_at = %v, want %v", payload.CreatedAt, createdAt)
 		}
 	})
 }

@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"strconv"
-
 	"github.com/spf13/cobra"
 )
 
@@ -44,23 +42,32 @@ func newSessionUsageCommand(deps commandDeps) *cobra.Command {
 }
 
 func sessionUsageBundle(record SessionUsageRecord) outputBundle {
-	cost := formatCostProvenance(record.TotalCost, record.CostCurrency, record.CostStatus)
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
 			summary := renderHumanSection("Session Usage", []keyValue{
-				{Label: cliInputTokensValue, Value: stringOrDash(formatInt64Ptr(record.InputTokens))},
-				{Label: cliOutputTokensValue, Value: stringOrDash(formatInt64Ptr(record.OutputTokens))},
-				{Label: "Cache Read", Value: stringOrDash(formatInt64Ptr(record.CacheReadTokens))},
-				{Label: "Cache Write", Value: stringOrDash(formatInt64Ptr(record.CacheWriteTokens))},
-				{Label: "Total Tokens", Value: stringOrDash(formatInt64Ptr(record.TotalTokens))},
-				{Label: "Total Cost", Value: stringOrDash(cost)},
-				{Label: "Cost Status", Value: stringOrDash(string(record.CostStatus))},
-				{Label: "Cost Source", Value: stringOrDash(string(record.CostSource))},
-				{Label: cliTurnsValue, Value: strconv.FormatInt(record.TurnCount, 10)},
+				{Label: cliInputTokensValue, Value: stringOrDash(humanTokenCount(record.InputTokens))},
+				{Label: cliOutputTokensValue, Value: stringOrDash(humanTokenCount(record.OutputTokens))},
+				{Label: "Cache Read", Value: stringOrDash(humanTokenCount(record.CacheReadTokens))},
+				{Label: "Cache Write", Value: stringOrDash(humanTokenCount(record.CacheWriteTokens))},
+				{Label: "Total Tokens", Value: stringOrDash(humanTokenCount(record.TotalTokens))},
+				{
+					Label: "Total Cost",
+					Value: stringOrDash(
+						OutputHuman.costProvenance(record.TotalCost, record.CostCurrency, record.CostStatus),
+					),
+				},
+				{Label: "Cost Status", Value: stringOrDash(humanLabel(string(record.CostStatus)))},
+				{Label: "Cost Source", Value: stringOrDash(humanLabel(string(record.CostSource)))},
+				{Label: cliTurnsValue, Value: humanNumber(record.TurnCount)},
 			})
 			return renderHumanBlocks(summary, sessionContextHuman(record.Context)), nil
 		},
-		toon: func() (string, error) { return sessionUsageToon(record, cost), nil },
+		toon: func() (string, error) {
+			return sessionUsageToon(
+				record,
+				OutputToon.costProvenance(record.TotalCost, record.CostCurrency, record.CostStatus),
+			), nil
+		},
 	}
 }

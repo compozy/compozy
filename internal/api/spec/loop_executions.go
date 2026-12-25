@@ -147,7 +147,7 @@ func loopExecutionQueryParams() []ParameterSpec {
 	return []ParameterSpec{
 		queryParam("node_id", "Filter by node", false),
 		{
-			Name:        "kind",
+			Name:        specKindKey,
 			In:          specParameterInQuery,
 			Kind:        specArrayKind,
 			Description: "Repeatable execution kind: coordinator, worker, or goal_segment",

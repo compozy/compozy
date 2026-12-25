@@ -26,7 +26,26 @@ func (s *CatalogService) freshSelectedSource(
 	if err != nil {
 		return nil, false
 	}
-	return freshSourceStatuses(ctx, s.store, sources[0], opts.ProviderID, executionContext, now)
+	return acceptedSourceStatuses(ctx, s.store, sources[0], opts, executionContext, now)
+}
+
+// acceptedSourceStatuses returns the fresh stored statuses when none of them is older than the
+// credential change of the request.
+func acceptedSourceStatuses(
+	ctx context.Context,
+	store Store,
+	source Source,
+	opts RefreshOptions,
+	executionContext CatalogExecutionContext,
+	now time.Time,
+) ([]SourceStatus, bool) {
+	statuses, fresh := freshSourceStatuses(ctx, store, source, opts.ProviderID, executionContext, now)
+	if !fresh || slices.ContainsFunc(statuses, func(status SourceStatus) bool {
+		return status.LastRefresh.Before(opts.DiscardBefore)
+	}) {
+		return nil, false
+	}
+	return statuses, true
 }
 
 func (s *CatalogService) failedSourceRetryDue(

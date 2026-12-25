@@ -52,6 +52,7 @@ func newLoopListCommand(deps commandDeps) *cobra.Command {
 	configureProfileReadCommand(cmd, deps)
 	cmd.Flags().BoolVar(&allWorkspaces, "all-workspaces", false, "List every project and User scope")
 	cmd.MarkFlagsMutuallyExclusive("workspace", "all-workspaces")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -159,13 +160,13 @@ func loopListToonFields() []string {
 func loopListHumanRow(item contract.LoopCatalogEntryPayload) []string {
 	return []string{
 		item.Name,
-		string(loopListKind(item)),
+		humanLoopValue(string(loopListKind(item))),
 		stringOrDash(item.Catalog.Category),
-		stringOrDash(loopListLastStatus(item)),
-		formatOptionalInt64(loopListBestGeneration(item)),
-		formatOptionalFloat64(loopListBestScore(item)),
-		strconv.Itoa(item.Aggregate30d.Runs),
-		strconv.FormatFloat(item.SuccessRate30*100, 'f', 1, 64) + "%",
+		stringOrDash(humanLoopValue(loopListLastStatus(item))),
+		humanLoopGeneration(loopListBestGeneration(item)),
+		humanLoopDecimal(formatOptionalFloat64(loopListBestScore(item))),
+		OutputHuman.count(item.Aggregate30d.Runs),
+		humanLoopDecimal(strconv.FormatFloat(item.SuccessRate30*100, 'f', 1, 64)) + "%",
 	}
 }
 
@@ -184,9 +185,9 @@ func loopListToonRow(item contract.LoopCatalogEntryPayload) []string {
 
 func loopCatalogPageHuman(page contract.CountedCursorPagePayload) string {
 	return renderHumanSection("Page", []keyValue{
-		{Label: listTotalLabel, Value: strconv.Itoa(page.Total)},
-		{Label: listLimitLabel, Value: strconv.Itoa(page.Limit)},
-		{Label: listHasMoreLabel, Value: strconv.FormatBool(page.HasMore)},
+		{Label: listTotalLabel, Value: OutputHuman.count(page.Total)},
+		{Label: listLimitLabel, Value: OutputHuman.count(page.Limit)},
+		{Label: listHasMoreLabel, Value: humanBool(page.HasMore)},
 		{Label: listNextCursorLabel, Value: stringOrDash(page.NextCursor)},
 	})
 }

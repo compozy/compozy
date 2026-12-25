@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/spf13/cobra"
@@ -37,7 +36,7 @@ func newWorktreeDeliverCommand(deps commandDeps) *cobra.Command {
 				) (WorktreeExitOperationRecord, error)
 			})
 			if !ok {
-				return errors.New("cli: managed worktree delivery unavailable")
+				return cliErrorf("cli: managed worktree delivery unavailable")
 			}
 			operation, err := delivery.SubmitWorktreeDelivery(cmd.Context(), workspaceID, args[0], request, credentials)
 			if err != nil {

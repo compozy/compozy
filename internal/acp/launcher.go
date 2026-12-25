@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/acpadapter"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
@@ -23,13 +24,20 @@ type localLauncher struct {
 	// stderrSink receives live subprocess stderr. It stays nil for normal
 	// sessions; authentication flows set it to the operator's local writer so
 	// live login progress never enters persisted diagnostics.
-	stderrSink io.Writer
-	niceness   int
+	stderrSink    io.Writer
+	niceness      int
+	installations *npxInstallations
+	// prepareBudget limits the installs that a start waits for.
+	prepareBudget time.Duration
+	// adapters returns the store of this process, or nil when it has none.
+	adapters func() *acpadapter.Manager
 }
 
 type localProcessHandle struct {
 	process *subprocess.Process
 	cwd     string
+	// lease protects the files of a managed adapter while the process lives.
+	lease *acpadapter.Lease
 }
 
 // NewLocalLauncher returns the local daemon-host subprocess launcher.
@@ -45,9 +53,12 @@ func newLocalLauncher(logger *slog.Logger, stopTimeout time.Duration, niceness i
 		stopTimeout = defaultStopTimeout
 	}
 	return &localLauncher{
-		logger:      logger,
-		stopTimeout: stopTimeout,
-		niceness:    niceness,
+		logger:        logger,
+		stopTimeout:   stopTimeout,
+		niceness:      niceness,
+		installations: processInstallations,
+		prepareBudget: defaultNPXPrepareTimeout,
+		adapters:      processAdapters.Load,
 	}
 }
 
@@ -62,8 +73,14 @@ func (l *localLauncher) Launch(
 	if err != nil {
 		return nil, err
 	}
-	if err := l.prepareNPX(ctx, prepared); err != nil {
+	prepared, lease, err := l.selectAdapter(ctx, prepared)
+	if err != nil {
 		return nil, err
+	}
+	if lease == nil {
+		if err := l.prepareNPX(ctx, prepared); err != nil {
+			return nil, err
+		}
 	}
 
 	managed, err := subprocess.Launch(ctx, subprocess.LaunchConfig{
@@ -79,12 +96,17 @@ func (l *localLauncher) Launch(
 		Niceness:         l.niceness,
 	})
 	if err != nil {
+		lease.Release()
 		return nil, fmt.Errorf("acp: start subprocess %s: %w", launchCommandIdentity(prepared.Command), err)
+	}
+	if err := lease.Bind(managed.PID()); err != nil {
+		l.logger.Warn("acp: record adapter lease", "pid", managed.PID(), "error", err)
 	}
 
 	return &localProcessHandle{
 		process: managed,
 		cwd:     prepared.Cwd,
+		lease:   lease,
 	}, nil
 }
 
@@ -136,6 +158,7 @@ func (h *localProcessHandle) Wait() error {
 	if h == nil || h.process == nil {
 		return nil
 	}
+	defer h.lease.Release()
 	return h.process.Wait()
 }
 
@@ -150,5 +173,9 @@ func (h *localProcessHandle) Stop(ctx context.Context) error {
 	if h == nil || h.process == nil {
 		return nil
 	}
-	return h.process.Shutdown(ctx)
+	if err := h.process.Shutdown(ctx); err != nil {
+		return err
+	}
+	h.lease.Release()
+	return nil
 }

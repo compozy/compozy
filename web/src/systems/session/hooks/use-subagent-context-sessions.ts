@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
@@ -65,9 +66,10 @@ export function useSubagentContextSessions(
   }
   // Subscribing re-renders when a pending hop lands, which resolves the next one.
   useQueries({
-    queries: reads.map(request =>
-      sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId)
-    ),
+    queries: reads.map(request => ({
+      ...sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId),
+      refetchInterval: false as const,
+    })),
   });
   return withSubagentContext({
     sessions,
@@ -95,6 +97,8 @@ export function useSessionListContextThreads(
     revealed?: SessionPayload | null;
   }
 ) {
+  const locale = useLocale();
+
   const listed = useSubagentContextSessions(
     sessions,
     options.revealed ?? null,
@@ -102,5 +106,5 @@ export function useSessionListContextThreads(
     options.shelf === "archive",
     options.filtering === true
   );
-  return { listed, threads: buildSessionListThreads(listed, "") };
+  return { listed, threads: buildSessionListThreads(listed, "", undefined, locale) };
 }
